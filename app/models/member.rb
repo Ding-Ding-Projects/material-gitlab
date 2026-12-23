@@ -2,7 +2,6 @@
 
 class Member < ApplicationRecord
   extend ::Gitlab::Utils::Override
-  include EachBatch
   include AfterCommitQueue
   include Sortable
   include Importable
@@ -15,7 +14,7 @@ class Member < ApplicationRecord
   include UpdateHighestRole
   include RestrictedSignup
   include Gitlab::Experiment::Dsl
-  include Ci::PipelineScheduleOwnershipValidator
+  include Organizations::LinkedGroupMember
 
   ignore_column :last_activity_on, remove_with: '17.8', remove_after: '2024-12-23'
 
@@ -25,31 +24,33 @@ class Member < ApplicationRecord
   STATE_ACTIVE = 0
   STATE_AWAITING = 1
 
+  # Columns read by Member.authorizable and Gitlab::ProjectAuthorizations. Keep in sync with those.
+  AUTHORIZATION_COLUMNS = %w[access_level user_id source_id source_type requested_at state].freeze
+  # Changes to AUTHORIZATION_COLUMNS that can only grant access: an accepted invite
+  # sets the user, an accepted access request clears requested_at.
+  GRANT_ONLY_CHANGES = {
+    'user_id' => ->(from, _to) { from.nil? },
+    'requested_at' => ->(_from, to) { to.nil? }
+  }.freeze
+
   attr_accessor :raw_invite_token
 
-  # Transient flag set by callers that create a member for which an
-  # authorized projects refresh is provably unnecessary (e.g. the owner
-  # of a brand-new group, which has no projects yet). Currently only
-  # read in `GroupMember#refresh_member_authorized_projects` and set by
-  # Groups::CreateService when adding an owner to the newly created
-  # group (behind the skip_authorized_projects_refresh_for_new_group
-  # feature flag).
+  # Transient flag: do not run the authorized projects refresh for the save this
+  # was set for. Set by Members::DestroyService, which refreshes once per batch,
+  # and by Groups::CreateService, where the new group has nothing to authorize.
+  # Consumed by the after_commit below, so it never carries into a later save.
   attr_accessor :skip_authorized_projects_refresh
-  alias_method :skip_authorized_projects_refresh?, :skip_authorized_projects_refresh
 
   # Transient UserProjectAccessChangedService priority, set by callers
   # that destroy a member as part of destroying its user. Currently only
   # set by Users::DestroyService, and only for project bots as part of
-  # the nightly bulk deletion of inactive resource access token (behind
-  # the
-  # deprioritize_destroyed_project_bot_user_project_authorizations_refresh
-  # feature flag).
+  # the nightly bulk deletion of inactive resource access tokens.
   attr_writer :authorized_projects_refresh_priority
 
   belongs_to :created_by, class_name: "User"
   belongs_to :user
   belongs_to :source, polymorphic: true # rubocop:disable Cop/PolymorphicAssociations
-  belongs_to :member_namespace, inverse_of: :namespace_members, foreign_key: 'member_namespace_id', class_name: 'Namespace'
+  belongs_to :member_namespace, inverse_of: :namespace_members, class_name: 'Namespace'
 
   delegate :name, :username, :email, :last_activity_on, to: :user, prefix: true
 
@@ -129,6 +130,67 @@ class Member < ApplicationRecord
     ], remove_duplicates: false)
   end
 
+  # Whether `user_id` has an active membership in the hierarchy of `namespace`, directly or through a group
+  # invited to one of its groups or projects.
+  def self.user_in_hierarchy_or_invited_groups?(user_id, namespace)
+    root = namespace.root_ancestor
+    memberships = for_users(user_id).without_invites_and_requests
+
+    if user_anchored_cheaper?(user_id, root)
+      user_anchored_memberships(memberships, root)
+    else
+      hierarchy_anchored_memberships(memberships, root)
+    end.exists?
+  end
+
+  # Both queries cost about the same per row visited, so pick the smaller side. Unfiltered, the count is index-only.
+  def self.user_anchored_cheaper?(user_id, root)
+    hierarchy_size = root.self_and_descendant_ids.count + root.all_project_ids.count
+
+    for_users(user_id).limit(hierarchy_size + 1).count <= hierarchy_size
+  end
+  private_class_method :user_anchored_cheaper?
+
+  def self.user_anchored_memberships(memberships, namespace)
+    group_memberships = memberships.where(source_type: GroupMember::SOURCE_TYPE)
+    in_hierarchy = Namespace.by_root_id(namespace.traversal_ids.first)
+
+    Member.unscoped.from_union([
+      memberships.joins(:member_namespace).merge(in_hierarchy).select(:id),
+      # The link's access level caps the member's role, so a Minimal Access link grants no access.
+      group_memberships
+        .joins('INNER JOIN group_group_links ON group_group_links.shared_with_group_id = members.source_id')
+        .joins('INNER JOIN namespaces ON namespaces.id = group_group_links.shared_group_id')
+        .where('group_group_links.group_access > ?', MINIMAL_ACCESS)
+        .merge(in_hierarchy)
+        .select(:id),
+      group_memberships
+        .joins('INNER JOIN project_group_links ON project_group_links.group_id = members.source_id')
+        .joins('INNER JOIN projects ON projects.id = project_group_links.project_id')
+        .joins('INNER JOIN namespaces ON namespaces.id = projects.namespace_id')
+        .merge(in_hierarchy)
+        .select(:id)
+    ], remove_duplicates: false)
+  end
+  private_class_method :user_anchored_memberships
+
+  def self.hierarchy_anchored_memberships(memberships, root)
+    group_memberships = memberships.where(source_type: GroupMember::SOURCE_TYPE)
+    invited_group_ids = GroupGroupLink
+      .for_shared_groups(root.self_and_descendant_ids)
+      .where('group_group_links.group_access > ?', MINIMAL_ACCESS)
+      .select(:shared_with_group_id)
+    project_invited_group_ids = ProjectGroupLink.for_projects(root.all_project_ids).select(:group_id)
+
+    Member.unscoped.from_union([
+      memberships.where(source_type: GroupMember::SOURCE_TYPE, source_id: root.self_and_descendant_ids).select(:id),
+      memberships.where(source_type: ProjectMember::SOURCE_TYPE, source_id: root.all_project_ids).select(:id),
+      group_memberships.where(source_id: invited_group_ids).select(:id),
+      group_memberships.where(source_id: project_invited_group_ids).select(:id)
+    ], remove_duplicates: false)
+  end
+  private_class_method :hierarchy_anchored_memberships
+
   scope :including_user_ids, ->(user_ids) do
     where(user_id: user_ids)
   end
@@ -138,6 +200,9 @@ class Member < ApplicationRecord
   end
 
   scope :for_users, ->(user_ids) { where(user_id: user_ids) }
+  scope :in_organization, ->(organization) do
+    joins(:member_namespace).merge(Namespace.in_organization(organization))
+  end
 
   scope :count_by_access_level, ->(column_name = nil) do
     group(:access_level).count(column_name)
@@ -190,10 +255,10 @@ class Member < ApplicationRecord
   end
 
   # Like active, but without invites. For when a User is required.
-  scope :active_without_invites_and_requests, -> do
+  scope :active_without_invites_and_requests, ->(minimal_access: false) do
     left_join_users
       .where(users: { state: 'active' })
-      .without_invites_and_requests
+      .without_invites_and_requests(minimal_access: minimal_access)
       .reorder(nil)
   end
 
@@ -231,11 +296,7 @@ class Member < ApplicationRecord
   scope :guests, -> { active.where(access_level: GUEST) }
   scope :planners, -> { active.where(access_level: PLANNER) }
   scope :reporters, -> { active.where(access_level: REPORTER) }
-  scope :security_managers, -> {
-    return none unless Gitlab::Security::SecurityManagerConfig.enabled?
-
-    active.where(access_level: SECURITY_MANAGER)
-  }
+  scope :security_managers, -> { active.where(access_level: SECURITY_MANAGER) }
   scope :developers, -> { active.where(access_level: DEVELOPER) }
   scope :maintainers, -> { active.where(access_level: MAINTAINER) }
   scope :non_guests, -> { where('members.access_level > ?', GUEST) }
@@ -380,6 +441,7 @@ class Member < ApplicationRecord
   scope :with_static_role, -> { where(member_role_id: nil) }
 
   before_validation :set_member_namespace_id, on: :create
+  before_validation :prevent_concurrent_inserts, if: -> { new_record? || will_save_change_to_user_id? }
   before_validation :generate_invite_token, on: :create, if: ->(member) { member.invite_email.present? && !member.invite_accepted_at? }
 
   after_create :send_invite, if: :invite?, unless: :importing?
@@ -395,11 +457,15 @@ class Member < ApplicationRecord
   after_destroy :post_destroy_access_request_hook, if: [:request?, :hook_prerequisites_met?]
   after_destroy :update_two_factor_requirement, unless: :invite?
   after_save :log_invitation_token_cleanup
+  after_save :set_authorization_attributes_changed
 
   after_commit :send_request, if: :request?, unless: :importing?, on: [:create]
   after_commit :log_previous_state_on_update, unless: :importing?, on: [:update]
-  after_commit on: [:create, :update, :destroy], unless: :importing? do
-    refresh_member_authorized_projects
+  after_commit on: [:create, :update, :destroy] do
+    refresh_member_authorized_projects if authorized_projects_refresh_required?
+
+    self.skip_authorized_projects_refresh = false
+    @authorization_attributes_changed = nil
   end
 
   attribute :notification_level, default: -> { NotificationSetting.levels[:global] }
@@ -430,8 +496,18 @@ class Member < ApplicationRecord
       order.apply_cursor_conditions(scope).reorder(order)
     end
 
-    def search_invite_email(query)
-      invite.where(['invite_email ILIKE ?', "%#{query}%"])
+    def search_by_invite_email_or_user(query)
+      query = normalize_invited_search(query)
+      return none if query.blank?
+
+      users = User.arel_table
+
+      left_join_users.where(
+        arel_table[:invite_email].matches("%#{sanitize_sql_like(query)}%")
+          .or(User.fuzzy_arel_match(users[:name], query, use_minimum_char_limit: false))
+          .or(User.fuzzy_arel_match(users[:username], query, use_minimum_char_limit: false))
+          .or(users[:public_email].eq(query.downcase))
+      )
     end
 
     def filter_by_2fa(value)
@@ -473,10 +549,6 @@ class Member < ApplicationRecord
         .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/417456")
     end
 
-    def access_for_user_ids(user_ids)
-      with_user(user_ids).has_access.pluck(:user_id, :access_level).to_h
-    end
-
     def find_by_invite_token(raw_invite_token)
       invite_token = Devise.token_generator.digest(self, :invite_token, raw_invite_token)
       find_by(invite_token: invite_token)
@@ -486,8 +558,22 @@ class Member < ApplicationRecord
       Devise.email_regexp.match?(email)
     end
 
+    # Nothing in the database stops two writers adding the same user to a source at once, so
+    # writers take this lock before checking for an existing member. It is released when the
+    # transaction ends, so outside a transaction it protects nothing. A transaction that locks several
+    # sources takes them groups first, then projects, each in ascending id order, to avoid deadlocks.
+    def lock_source(source)
+      lock_key = connection.quote("members:#{source.class.polymorphic_name}:#{source.id}")
+
+      connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(#{lock_key}, 0))") # rubocop:disable Database/AvoidUsingConnectionExecute -- locks must be taken on the primary
+    end
+
     def pluck_user_ids
       pluck(:user_id)
+    end
+
+    def pluck_ids_user_ids_and_access_levels(max_rows)
+      limit(max_rows).pluck(:id, :user_id, :access_level)
     end
 
     def coerce_to_no_access
@@ -495,7 +581,7 @@ class Member < ApplicationRecord
     end
 
     def shared_members(group)
-      columns = member_columns_for_shared_members(group)
+      columns = member_columns_for_shared_members
 
       joins("JOIN group_group_links ON members.source_id = group_group_links.shared_with_group_id")
         .select(columns)
@@ -508,7 +594,11 @@ class Member < ApplicationRecord
 
     private
 
-    def member_columns_for_shared_members(group)
+    def normalize_invited_search(query)
+      query.strip.delete_prefix('@')
+    end
+
+    def member_columns_for_shared_members
       group_group_link_table = GroupGroupLink.arel_table
 
       column_names.map do |column_name|
@@ -517,7 +607,7 @@ class Member < ApplicationRecord
           args = [group_group_link_table[:group_access], arel_table[:access_level]]
           smallest_value_arel(args, 'access_level')
         when 'member_role_id'
-          member_role_id(group)
+          null_member_role_id_sql
         else
           arel_table[column_name]
         end
@@ -535,11 +625,6 @@ class Member < ApplicationRecord
     def no_access_arel
       Arel::Nodes::As.new(Arel::Nodes::SqlLiteral.new('0'), Arel::Nodes::SqlLiteral.new('access_level'))
     end
-
-    # overridden in EE
-    def member_role_id(_group)
-      null_member_role_id_sql
-    end
   end
 
   def real_source_type
@@ -551,7 +636,7 @@ class Member < ApplicationRecord
   end
 
   def invite?
-    self.invite_token.present?
+    invite_token.present?
   end
 
   def request?
@@ -571,7 +656,7 @@ class Member < ApplicationRecord
   def accept_request(current_user)
     return false unless request?
 
-    updated = self.update(requested_at: nil, created_by: current_user, request_accepted_at: Time.current.utc)
+    updated = update(requested_at: nil, created_by: current_user, request_accepted_at: Time.current.utc)
     after_accept_request if updated
 
     updated
@@ -582,12 +667,12 @@ class Member < ApplicationRecord
     return false unless new_user
 
     self.user = new_user
-    return false unless self.user.save
+    return false unless user.save
 
     self.invite_token = nil
     self.invite_accepted_at = Time.current.utc
 
-    saved = self.save
+    saved = save
 
     after_accept_invite if saved
 
@@ -597,7 +682,7 @@ class Member < ApplicationRecord
   def decline_invite!
     return false unless invite?
 
-    destroyed = self.destroy
+    destroyed = destroy
 
     after_decline_invite if destroyed
 
@@ -637,6 +722,9 @@ class Member < ApplicationRecord
   end
 
   def destroy_notification_setting
+    # Without a source, `notification_settings_for(nil)` resolves to the user's global setting.
+    return unless source
+
     notification_setting&.destroy
   end
 
@@ -680,7 +768,7 @@ class Member < ApplicationRecord
     Gitlab::Database::QueryAnalyzers::PreventCrossDatabaseModification.temporary_ignore_tables_in_transaction(
       %w[users user_details user_preferences], url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/424288'
     ) do
-      user.update_two_factor_requirement
+      Authn::Users::UpdateTwoFactorRequirementService.new(user).execute.success? # rubocop:disable CodeReuse/ServiceClass -- invoked from member lifecycle callbacks
     end
   end
 
@@ -702,7 +790,15 @@ class Member < ApplicationRecord
   # TODO: https://gitlab.com/groups/gitlab-org/-/epics/7054
   # temporary until we can we properly remove the source columns
   def set_member_namespace_id
-    self.member_namespace_id = self.source_id
+    self.member_namespace_id = source_id
+  end
+
+  # Runs inside the save transaction, so a concurrent insert, or an invite being accepted, for the
+  # same source waits here and then fails the uniqueness validation instead of adding a duplicate.
+  def prevent_concurrent_inserts
+    return unless source&.persisted? && Feature.enabled?(:lock_member_creation, source)
+
+    self.class.lock_source(source)
   end
 
   def access_level_inclusion
@@ -733,7 +829,14 @@ class Member < ApplicationRecord
     todo_service.create_member_access_request_todos(self)
   end
 
+  # Overridden in EE.
+  def send_access_notifications?
+    true
+  end
+
   def send_access_granted_notification
+    return true unless send_access_notifications?
+
     notifiable_options = case source
                          when Group
                            {}
@@ -747,6 +850,7 @@ class Member < ApplicationRecord
   end
 
   def send_access_level_updated_notification
+    return unless send_access_notifications?
     return unless notifiable?(:mention)
 
     Members::AccessGrantedMailer.with(member: self, member_source_type: real_source_type).email.deliver_later
@@ -769,9 +873,7 @@ class Member < ApplicationRecord
   end
 
   def post_update_hook
-    if saved_change_to_access_level?
-      run_after_commit { send_access_level_updated_notification }
-    end
+    run_after_commit { send_access_level_updated_notification } if saved_change_to_access_level?
 
     if saved_change_to_expires_at?
       run_after_commit { Members::ExpirationDateUpdatedMailer.with(member: self, member_source_type: real_source_type).email.deliver_later }
@@ -791,7 +893,7 @@ class Member < ApplicationRecord
   def log_previous_state_on_update
     Gitlab::AppLogger.info(
       message: 'Refresh member authorized projects on update',
-      user_id: self.user_id,
+      user_id: user_id,
       previous_changes: previous_changes.keys
     )
   end
@@ -810,9 +912,33 @@ class Member < ApplicationRecord
   end
 
   def authorized_projects_refresh_priority
-    @authorized_projects_refresh_priority || UserProjectAccessChangedService::HIGH_PRIORITY
+    return @authorized_projects_refresh_priority if @authorized_projects_refresh_priority
+    return UserProjectAccessChangedService::GRANT_PRIORITY if grants_access_only?
+
+    UserProjectAccessChangedService::HIGH_PRIORITY
   end
   # rubocop: enable CodeReuse/ServiceClass
+
+  def grants_access_only?
+    return false if destroyed?
+    return true if previously_new_record?
+
+    changed = saved_changes.slice(*AUTHORIZATION_COLUMNS)
+    changed.present? && changed.all? { |column, (from, to)| GRANT_ONLY_CHANGES[column]&.call(from, to) }
+  end
+
+  # Imports suppress member side effects like the other importing? guards above,
+  # and callers can opt out of a single save via the flag.
+  def authorized_projects_refresh_required?
+    return false if importing? || skip_authorized_projects_refresh
+    return true if previously_new_record? || destroyed?
+
+    @authorization_attributes_changed
+  end
+
+  def set_authorization_attributes_changed
+    @authorization_attributes_changed ||= saved_changes.keys.intersect?(AUTHORIZATION_COLUMNS)
+  end
 
   def after_accept_invite
     run_after_commit_or_now { Members::InviteAcceptedMailer.with(member: self).email.deliver_later }
@@ -823,7 +949,9 @@ class Member < ApplicationRecord
   end
 
   def after_decline_invite
-    Members::InviteDeclinedMailer.with(member: self).email.deliver_later
+    Members::InviteDeclinedMailer
+      .with(source: source, invite_email: invite_email, created_by: created_by)
+      .email.deliver_later
   end
 
   def after_accept_request
@@ -835,12 +963,6 @@ class Member < ApplicationRecord
   # rubocop: disable CodeReuse/ServiceClass
   def system_hook_service
     SystemHooksService.new
-  end
-  # rubocop: enable CodeReuse/ServiceClass
-
-  # rubocop: disable CodeReuse/ServiceClass
-  def notification_service
-    NotificationService.new
   end
   # rubocop: enable CodeReuse/ServiceClass
 
@@ -911,6 +1033,7 @@ class Member < ApplicationRecord
     return if source.organization.blank?
 
     Organizations::OrganizationUser.create_organization_record_for(user_id, source.organization_id)
+    create_linked_organization_user_record
   end
 
   def accepted_invite_or_request?

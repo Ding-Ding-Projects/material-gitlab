@@ -14,31 +14,31 @@ RSpec.describe Ci::RunnerPolicy, feature_category: :runner_core do
     it_behaves_like 'runner policy', :read_runner
   end
 
-  describe 'ability :read_builds' do
-    it_behaves_like 'runner policy not allowed for levels lower than maintainer', :read_builds
+  describe 'ability :read_runner_job' do
+    it_behaves_like 'runner policy not allowed for levels lower than maintainer', :read_runner_job
 
     context 'without access' do
       let_it_be(:user) { create(:user) }
 
-      it_behaves_like 'does not allow accessing runners/runner managers on any scope', :read_builds
+      it_behaves_like 'does not allow accessing runners/runner managers on any scope', :read_runner_job
     end
 
     context 'with guest access' do
       let(:user) { guest }
 
-      it_behaves_like 'does not allow accessing runners/runner managers on any scope', :read_builds
+      it_behaves_like 'does not allow accessing runners/runner managers on any scope', :read_runner_job
     end
 
     context 'with reporter access' do
       let(:user) { reporter }
 
-      it_behaves_like 'does not allow accessing runners/runner managers on any scope', :read_builds
+      it_behaves_like 'does not allow accessing runners/runner managers on any scope', :read_runner_job
     end
 
     context 'with developer access' do
       let(:user) { developer }
 
-      it_behaves_like 'does not allow accessing runners/runner managers on any scope', :read_builds
+      it_behaves_like 'does not allow accessing runners/runner managers on any scope', :read_runner_job
     end
 
     context 'with maintainer access' do
@@ -47,20 +47,20 @@ RSpec.describe Ci::RunnerPolicy, feature_category: :runner_core do
       context 'with instance runner' do
         let(:runner) { instance_runner }
 
-        it { expect_disallowed :read_builds }
+        it { expect_disallowed :read_runner_job }
       end
 
       context 'with group runner' do
         let(:runner) { group_runner }
 
-        it { expect_allowed :read_builds }
+        it { expect_allowed :read_runner_job }
       end
 
-      it_behaves_like 'runner policy with project runner', :read_builds
+      it_behaves_like 'runner policy with project runner', :read_runner_job
     end
 
-    it_behaves_like 'runner policy for user with owner access', :read_builds
-    it_behaves_like 'runner policy for admin user', :read_builds
+    it_behaves_like 'runner policy for user with owner access', :read_runner_job
+    it_behaves_like 'runner policy for admin user', :read_runner_job
   end
 
   describe 'ability :read_runner_sensitive_data' do
@@ -96,6 +96,18 @@ RSpec.describe Ci::RunnerPolicy, feature_category: :runner_core do
     context 'with maintainer access' do
       let(:user) { maintainer }
 
+      context 'with a project runner associated with one project' do
+        let(:runner) { create(:ci_runner, :project, projects: [owner_project]) }
+
+        it { expect_allowed :update_runner }
+
+        context 'when user is only a developer in the owning project' do
+          let_it_be(:user, freeze: false) { create(:user, developer_of: owner_project) }
+
+          it { expect_disallowed :update_runner }
+        end
+      end
+
       context 'with instance runner' do
         let(:runner) { instance_runner }
 
@@ -114,6 +126,42 @@ RSpec.describe Ci::RunnerPolicy, feature_category: :runner_core do
     it_behaves_like 'runner policy for user with owner access', :update_runner
   end
 
+  describe 'ability :reset_runner_authentication_token' do
+    it_behaves_like 'runner policy not allowed for levels lower than maintainer', :reset_runner_authentication_token
+
+    context 'with maintainer access' do
+      let(:user) { maintainer }
+
+      context 'with a project runner associated with one project' do
+        let(:runner) { create(:ci_runner, :project, projects: [owner_project]) }
+
+        it { expect_allowed :reset_runner_authentication_token }
+
+        context 'when user is only a developer in the owning project' do
+          let_it_be(:user, freeze: false) { create(:user, developer_of: owner_project) }
+
+          it { expect_disallowed :reset_runner_authentication_token }
+        end
+      end
+
+      context 'with instance runner' do
+        let(:runner) { instance_runner }
+
+        it { expect_disallowed :reset_runner_authentication_token }
+      end
+
+      context 'with group runner' do
+        let(:runner) { group_runner }
+
+        it { expect_disallowed :reset_runner_authentication_token }
+      end
+
+      it_behaves_like 'runner policy with project runner', :reset_runner_authentication_token
+    end
+
+    it_behaves_like 'runner policy for user with owner access', :reset_runner_authentication_token
+  end
+
   describe 'ability :read_ephemeral_token' do
     let_it_be(:runner) { create(:ci_runner, creator: owner) }
 
@@ -129,6 +177,50 @@ RSpec.describe Ci::RunnerPolicy, feature_category: :runner_core do
       let(:user) { create(:admin) }
 
       it { expect_disallowed :read_ephemeral_token }
+    end
+  end
+
+  context 'when the owner project is archived' do
+    let_it_be(:archived_project) { create(:project, :archived, owners: owner) }
+    let_it_be(:runner) { create(:ci_runner, :project, projects: [archived_project]) }
+
+    let(:user) { owner }
+
+    it 'allows reading and deleting the runner but not changing it' do
+      expect_allowed(:read_runner, :delete_runner)
+      expect_disallowed(:update_runner, :assign_runner)
+    end
+
+    context 'when the runner is also assigned to another project' do
+      let_it_be(:second_project) { create(:project, owners: owner) }
+      let_it_be(:runner) { create(:ci_runner, :project, projects: [archived_project, second_project]) }
+
+      it { expect_disallowed(:update_runner, :assign_runner) }
+    end
+
+    context 'with an admin user' do
+      let(:user) { create(:admin) }
+
+      it { expect_disallowed(:update_runner, :assign_runner, :delete_runner) }
+
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it 'allows deleting the runner but not changing it' do
+          expect_allowed(:delete_runner)
+          expect_disallowed(:update_runner, :assign_runner)
+        end
+      end
+    end
+  end
+
+  context 'when the owner group is archived' do
+    let_it_be(:archived_group) { create(:group, :archived, owners: owner) }
+    let_it_be(:runner) { create(:ci_runner, :group, groups: [archived_group]) }
+
+    let(:user) { owner }
+
+    it 'allows reading and deleting the runner but not changing it' do
+      expect_allowed(:read_runner, :delete_runner)
+      expect_disallowed(:update_runner)
     end
   end
 end

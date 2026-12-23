@@ -8,12 +8,13 @@ import {
   GlAlert,
   GlForm,
 } from '@gitlab/ui';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { visitUrl, visitUrlWithAlerts } from '~/lib/utils/url_utility';
+import { visitUrl } from '~/lib/utils/url_utility';
 import VirtualRegistriesCleanupPolicyForm from 'ee/packages_and_registries/settings/group/components/virtual_registries_cleanup_policy_form.vue';
 import getVirtualRegistriesCleanupPolicyDetails from 'ee/packages_and_registries/settings/group/graphql/queries/get_virtual_registries_cleanup_policy_details.query.graphql';
 import upsertVirtualRegistriesCleanupPolicy from 'ee/packages_and_registries/settings/group/graphql/mutations/upsert_virtual_registries_cleanup_policy.mutation.graphql';
@@ -22,6 +23,10 @@ import {
   virtualRegistriesCleanupPolicyMutationMock,
 } from '../mock_data';
 
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
+  visitUrlWithAlerts: jest.fn(),
+}));
 jest.mock('~/lib/utils/url_utility');
 
 Vue.use(VueApollo);
@@ -135,15 +140,17 @@ describe('VirtualRegistriesCleanupPolicyForm', () => {
       expect(findKeepNDaysInput().attributes('value')).toBe('7');
     });
 
-    it('disables form fields when policy is not enabled', () => {
-      expect(findCadenceSelect().attributes('disabled')).toBeDefined();
-      expect(findKeepNDaysInput().attributes('disabled')).toBeDefined();
-      expect(findNotifyOnSuccessCheckbox().attributes('disabled')).toBeDefined();
-      expect(findNotifyOnFailureCheckbox().attributes('disabled')).toBeDefined();
-    });
+    describe('when policy is not enabled', () => {
+      it('disables form fields', () => {
+        expect(findCadenceSelect().attributes('disabled')).toBeDefined();
+        expect(findKeepNDaysInput().attributes('disabled')).toBeDefined();
+        expect(findNotifyOnSuccessCheckbox().attributes('disabled')).toBeDefined();
+        expect(findNotifyOnFailureCheckbox().attributes('disabled')).toBeDefined();
+      });
 
-    it('shows "Not yet scheduled" for next run when disabled', () => {
-      expect(findNextRunText().text()).toBe('Not yet scheduled');
+      it('shows "Not yet scheduled" for next run', () => {
+        expect(findNextRunText().text()).toBe('Not yet scheduled');
+      });
     });
 
     it('save button is not in loading state', () => {
@@ -170,9 +177,11 @@ describe('VirtualRegistriesCleanupPolicyForm', () => {
       expect(findNextRunText().text()).toContain('December 15, 2025');
     });
 
-    it('enables form fields when policy is enabled', () => {
-      expect(findCadenceSelect().attributes('disabled')).toBeUndefined();
-      expect(findKeepNDaysInput().attributes('disabled')).toBeUndefined();
+    describe('when policy is enabled', () => {
+      it('enables form fields', () => {
+        expect(findCadenceSelect().attributes('disabled')).toBeUndefined();
+        expect(findKeepNDaysInput().attributes('disabled')).toBeUndefined();
+      });
     });
 
     it('save button is not in loading state', () => {
@@ -192,56 +201,66 @@ describe('VirtualRegistriesCleanupPolicyForm', () => {
       expect(findKeepNDaysFormGroup().attributes('invalid-feedback')).toBeUndefined();
     });
 
-    it('shows error when keepNDaysAfterDownload is less than 1 after blur', async () => {
-      await findKeepNDaysInput().vm.$emit('input', 0);
-      await findKeepNDaysInput().vm.$emit('blur');
+    describe('when keepNDaysAfterDownload is less than 1 after blur', () => {
+      beforeEach(async () => {
+        await findKeepNDaysInput().vm.$emit('input', 0);
+        await findKeepNDaysInput().vm.$emit('blur');
+      });
 
-      expect(findKeepNDaysFormGroup().attributes('invalid-feedback')).toBe(
-        'Must be at least 1 day.',
-      );
+      it('shows error', () => {
+        expect(findKeepNDaysFormGroup().props('invalidFeedback')).toBe('Must be at least 1 day.');
+      });
     });
 
-    it('shows error when keepNDaysAfterDownload is greater than 365 after blur', async () => {
-      await findKeepNDaysInput().vm.$emit('input', 400);
-      await findKeepNDaysInput().vm.$emit('blur');
+    describe('when keepNDaysAfterDownload is greater than 365 after blur', () => {
+      beforeEach(async () => {
+        await findKeepNDaysInput().vm.$emit('input', 400);
+        await findKeepNDaysInput().vm.$emit('blur');
+      });
 
-      expect(findKeepNDaysFormGroup().attributes('invalid-feedback')).toBe(
-        'Must be 365 days or less.',
-      );
+      it('shows error', () => {
+        expect(findKeepNDaysFormGroup().props('invalidFeedback')).toBe('Must be 365 days or less.');
+      });
     });
 
-    it('shows error when keepNDaysAfterDownload is not a whole number after blur', async () => {
-      await findKeepNDaysInput().vm.$emit('input', 30.5);
-      await findKeepNDaysInput().vm.$emit('blur');
+    describe('when keepNDaysAfterDownload is not a whole number after blur', () => {
+      beforeEach(async () => {
+        await findKeepNDaysInput().vm.$emit('input', 30.5);
+        await findKeepNDaysInput().vm.$emit('blur');
+      });
 
-      expect(findKeepNDaysFormGroup().attributes('invalid-feedback')).toBe(
-        'Must be a whole number.',
-      );
+      it('shows error', () => {
+        expect(findKeepNDaysFormGroup().props('invalidFeedback')).toBe('Must be a whole number.');
+      });
     });
 
-    it('shows required error when keepNDaysAfterDownload is empty after blur', async () => {
-      await findKeepNDaysInput().vm.$emit('input', '');
-      await findKeepNDaysInput().vm.$emit('blur');
+    describe('when keepNDaysAfterDownload is empty after blur', () => {
+      beforeEach(async () => {
+        await findKeepNDaysInput().vm.$emit('input', '');
+        await findKeepNDaysInput().vm.$emit('blur');
+      });
 
-      expect(findKeepNDaysFormGroup().attributes('invalid-feedback')).toBe(
-        'This field is required.',
-      );
+      it('shows required error', () => {
+        expect(findKeepNDaysFormGroup().props('invalidFeedback')).toBe('This field is required.');
+      });
     });
 
-    it('sets isFormValid to false when validation fails', async () => {
-      await findKeepNDaysInput().vm.$emit('input', 0);
+    describe('when validation fails', () => {
+      beforeEach(async () => {
+        await findKeepNDaysInput().vm.$emit('input', 0);
+      });
 
-      expect(wrapper.vm.isFormValid).toBe(false);
-    });
+      it('sets isFormValid to false', () => {
+        expect(wrapper.vm.isFormValid).toBe(false);
+      });
 
-    it('prevents form submission when form is invalid', async () => {
-      await findKeepNDaysInput().vm.$emit('input', 0);
+      it('prevents form submission', () => {
+        expect(wrapper.vm.isFormValid).toBe(false);
 
-      expect(wrapper.vm.isFormValid).toBe(false);
+        submitForm();
 
-      submitForm();
-
-      expect(wrapper.vm.isFormValid).toBe(false);
+        expect(wrapper.vm.isFormValid).toBe(false);
+      });
     });
   });
 
@@ -259,21 +278,28 @@ describe('VirtualRegistriesCleanupPolicyForm', () => {
   });
 
   describe('error handling', () => {
-    it('shows error alert when query fails', async () => {
-      createComponent({ queryError: new Error('Query failed') });
-      await waitForPromises();
+    describe('when query fails', () => {
+      beforeEach(async () => {
+        createComponent({ queryError: new Error('Query failed') });
+        await waitForPromises();
+      });
 
-      expect(findAlert().props('variant')).toBe('danger');
-      expect(findAlert().text()).toContain('Failed to load cleanup policy');
+      it('shows error alert', () => {
+        expect(findAlert().props('variant')).toBe('danger');
+        expect(findAlert().text()).toContain('Failed to load cleanup policy');
+      });
     });
 
-    it('dismisses error alert when dismiss event is emitted', async () => {
-      createComponent({ queryError: new Error('Query failed') });
-      await waitForPromises();
+    describe('when dismiss event is emitted', () => {
+      beforeEach(async () => {
+        createComponent({ queryError: new Error('Query failed') });
+        await waitForPromises();
+        await findAlert().vm.$emit('dismiss');
+      });
 
-      await findAlert().vm.$emit('dismiss');
-
-      expect(findAlert().exists()).toBe(false);
+      it('dismisses error alert', () => {
+        expect(findAlert().exists()).toBe(false);
+      });
     });
   });
 
@@ -287,43 +313,52 @@ describe('VirtualRegistriesCleanupPolicyForm', () => {
       jest.useFakeTimers({ legacyFakeTimers: true });
     });
 
-    it('calculates nextRunAt from lastRunAt when cadence is changed', async () => {
-      createComponent();
-      await waitForPromises();
-
-      findCadenceSelect().vm.$emit('input', 30);
-      await findCadenceSelect().vm.$emit('change', 30);
-
-      // lastRunAt (2025-12-01T10:00:00Z) + 30 days = 2025-12-31T10:00:00Z
-      expect(findNextRunText().text()).toContain('December 31, 2025');
-      expect(findNextRunText().text()).toContain('estimated cleanup time');
-    });
-
-    it('calculates nextRunAt from createdAt when policy has never run', async () => {
-      createComponent({
-        queryResponse: groupVirtualRegistriesCleanupPolicyMock({ lastRunAt: null }),
+    describe('when cadence is changed', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        findCadenceSelect().vm.$emit('input', 30);
+        await findCadenceSelect().vm.$emit('change', 30);
       });
-      await waitForPromises();
 
-      findCadenceSelect().vm.$emit('input', 30);
-      await findCadenceSelect().vm.$emit('change', 30);
-
-      // createdAt (2025-11-01T10:00:00Z) + 30 days = 2025-12-01T10:00:00Z
-      expect(findNextRunText().text()).toContain('December 1, 2025');
-      expect(findNextRunText().text()).toContain('estimated cleanup time');
+      it('calculates nextRunAt from lastRunAt', () => {
+        // lastRunAt (2025-12-01T10:00:00Z) + 30 days = 2025-12-31T10:00:00Z
+        expect(findNextRunText().text()).toContain('December 31, 2025');
+        expect(findNextRunText().text()).toContain('estimated cleanup time');
+      });
     });
 
-    it('calculates nextRunAt from current time when no policy exists', async () => {
-      createComponent({ queryResponse: groupVirtualRegistriesCleanupPolicyMock(null) });
-      await waitForPromises();
+    describe('when policy has never run', () => {
+      beforeEach(async () => {
+        createComponent({
+          queryResponse: groupVirtualRegistriesCleanupPolicyMock({ lastRunAt: null }),
+        });
+        await waitForPromises();
+        findCadenceSelect().vm.$emit('input', 30);
+        await findCadenceSelect().vm.$emit('change', 30);
+      });
 
-      await findEnableToggle().vm.$emit('change', true);
-      findCadenceSelect().vm.$emit('input', 30);
-      await findCadenceSelect().vm.$emit('change', 30);
+      it('calculates nextRunAt from createdAt', () => {
+        // createdAt (2025-11-01T10:00:00Z) + 30 days = 2025-12-01T10:00:00Z
+        expect(findNextRunText().text()).toContain('December 1, 2025');
+        expect(findNextRunText().text()).toContain('estimated cleanup time');
+      });
+    });
 
-      // System time (2025-01-15T12:00:00Z) + 30 days = 2025-02-14T12:00:00Z
-      expect(findNextRunText().text()).toContain('February 14, 2025');
-      expect(findNextRunText().text()).toContain('estimated cleanup time');
+    describe('when no policy exists', () => {
+      beforeEach(async () => {
+        createComponent({ queryResponse: groupVirtualRegistriesCleanupPolicyMock(null) });
+        await waitForPromises();
+        await findEnableToggle().vm.$emit('change', true);
+        findCadenceSelect().vm.$emit('input', 30);
+        await findCadenceSelect().vm.$emit('change', 30);
+      });
+
+      it('calculates nextRunAt from current time', () => {
+        // System time (2025-01-15T12:00:00Z) + 30 days = 2025-02-14T12:00:00Z
+        expect(findNextRunText().text()).toContain('February 14, 2025');
+        expect(findNextRunText().text()).toContain('estimated cleanup time');
+      });
     });
   });
 
@@ -366,57 +401,57 @@ describe('VirtualRegistriesCleanupPolicyForm', () => {
     });
 
     describe('error handling', () => {
-      it('shows error alert when mutation returns errors', async () => {
-        createComponent({
-          mutationResponse: virtualRegistriesCleanupPolicyMutationMock({
-            errors: ['Something went wrong'],
-          }),
+      describe('when mutation returns errors', () => {
+        beforeEach(async () => {
+          createComponent({
+            mutationResponse: virtualRegistriesCleanupPolicyMutationMock({
+              errors: ['Something went wrong'],
+            }),
+          });
+          await waitForPromises();
+          fillApolloCache();
+          submitForm();
+          await waitForPromises();
         });
-        await waitForPromises();
-        fillApolloCache();
 
-        submitForm();
-        await waitForPromises();
-
-        expect(findAlert().text()).toContain('Something went wrong');
+        it('shows error alert', () => {
+          expect(findAlert().text()).toContain('Something went wrong');
+        });
       });
 
-      it('shows error alert when mutation fails with network error', async () => {
-        createComponent({
-          mutationError: new Error('Network error'),
+      describe('when mutation fails with network error', () => {
+        beforeEach(async () => {
+          createComponent({
+            mutationError: new Error('Network error'),
+          });
+          await waitForPromises();
+          fillApolloCache();
+          submitForm();
+          await waitForPromises();
         });
-        await waitForPromises();
-        fillApolloCache();
 
-        submitForm();
-        await waitForPromises();
+        it('shows error alert', () => {
+          expect(findAlert().text()).toContain('Failed to save cleanup policy');
+        });
 
-        expect(findAlert().text()).toContain('Failed to save cleanup policy');
+        it('does not redirect', () => {
+          expect(visitUrlWithAlerts).not.toHaveBeenCalled();
+        });
       });
 
-      it('does not redirect when mutation fails', async () => {
-        createComponent({
-          mutationError: new Error('Network error'),
+      describe('when form is invalid', () => {
+        beforeEach(async () => {
+          createComponent();
+          await waitForPromises();
+          fillApolloCache();
+          await findKeepNDaysInput().vm.$emit('input', 0);
+          submitForm();
+          await waitForPromises();
         });
-        await waitForPromises();
-        fillApolloCache();
 
-        submitForm();
-        await waitForPromises();
-
-        expect(visitUrlWithAlerts).not.toHaveBeenCalled();
-      });
-
-      it('does not call mutation when form is invalid', async () => {
-        createComponent();
-        await waitForPromises();
-        fillApolloCache();
-
-        await findKeepNDaysInput().vm.$emit('input', 0);
-        submitForm();
-        await waitForPromises();
-
-        expect(mutationHandler).not.toHaveBeenCalled();
+        it('does not call mutation', () => {
+          expect(mutationHandler).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -427,20 +462,23 @@ describe('VirtualRegistriesCleanupPolicyForm', () => {
         fillApolloCache();
       });
 
-      it('sends updated values when form fields are changed', async () => {
-        await findEnableToggle().vm.$emit('change', false);
-        await findCadenceSelect().vm.$emit('input', 14);
-        await findKeepNDaysInput().vm.$emit('input', 60);
+      describe('when form fields are changed', () => {
+        beforeEach(async () => {
+          await findEnableToggle().vm.$emit('change', false);
+          await findCadenceSelect().vm.$emit('input', 14);
+          await findKeepNDaysInput().vm.$emit('input', 60);
+          submitForm();
+          await waitForPromises();
+        });
 
-        submitForm();
-        await waitForPromises();
-
-        expect(mutationHandler).toHaveBeenCalledWith({
-          input: expect.objectContaining({
-            enabled: false,
-            cadence: 14,
-            keepNDaysAfterDownload: 60,
-          }),
+        it('sends updated values', () => {
+          expect(mutationHandler).toHaveBeenCalledWith({
+            input: expect.objectContaining({
+              enabled: false,
+              cadence: 14,
+              keepNDaysAfterDownload: 60,
+            }),
+          });
         });
       });
     });

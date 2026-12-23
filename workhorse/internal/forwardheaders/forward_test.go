@@ -95,3 +95,20 @@ func TestForwardResponseHeaders(t *testing.T) {
 		require.Equal(t, tc.expectedResponseWriterHeaders, w.Header())
 	}
 }
+
+func TestForwardResponseHeadersDropsRouterCacheHeader(t *testing.T) {
+	for _, params := range []Params{
+		{Enabled: false},
+		{Enabled: true, AllowList: []string{"x-gitlab-http-router-cache", "etag"}},
+	} {
+		w := httptest.NewRecorder()
+		upstreamResp := &http.Response{Header: http.Header{
+			"X-Gitlab-Http-Router-Cache": []string{`ttl=600, key="a"`},
+			"Etag":                       []string{`"e"`},
+		}}
+
+		params.ForwardResponseHeaders(w, upstreamResp, nil, nil)
+
+		require.Equal(t, http.Header{"Etag": []string{`"e"`}}, w.Header())
+	}
+}

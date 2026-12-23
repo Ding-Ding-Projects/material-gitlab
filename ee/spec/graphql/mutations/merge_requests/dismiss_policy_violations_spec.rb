@@ -8,7 +8,7 @@ RSpec.describe Mutations::MergeRequests::DismissPolicyViolations, feature_catego
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:developer) { create(:user) }
   let_it_be(:guest) { create(:user) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:policy) { create(:security_policy, :enforcement_type_warn) }
   let_it_be(:approval_policy_rule) { create(:approval_policy_rule, security_policy: policy) }
 

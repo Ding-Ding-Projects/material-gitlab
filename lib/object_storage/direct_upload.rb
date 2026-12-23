@@ -22,13 +22,10 @@ module ObjectStorage
     MAXIMUM_MULTIPART_PARTS = 100
     MINIMUM_MULTIPART_SIZE = 5.megabytes
 
-    attr_reader :config, :credentials, :bucket_name, :object_name
-    attr_reader :has_length, :maximum_size, :skip_delete
+    attr_reader :config, :credentials, :bucket_name, :object_name, :has_length, :maximum_size, :skip_delete
 
     def initialize(config, object_name, has_length:, maximum_size: nil, skip_delete: false)
-      unless has_length
-        raise ArgumentError, 'maximum_size has to be specified if length is unknown' unless maximum_size
-      end
+      raise ArgumentError, 'maximum_size has to be specified if length is unknown' if !has_length && !maximum_size
 
       @config = config
       @credentials = config.credentials
@@ -255,7 +252,7 @@ module ObjectStorage
 
     def expire_at
       strong_memoize(:expire_at) do
-        Time.now + TIMEOUT + EXPIRE_OFFSET
+        Time.current + TIMEOUT + EXPIRE_OFFSET
       end
     end
 

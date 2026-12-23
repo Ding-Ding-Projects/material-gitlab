@@ -78,5 +78,22 @@ RSpec.describe 'Updating a squash option', feature_category: :source_code_manage
         }.from(nil).to('never')
       end
     end
+
+    context 'when continuous GitHub sync is on' do
+      let!(:squash_option) do
+        create(:branch_rule_squash_option, protected_branch: protected_branch, project: project)
+      end
+
+      let!(:import_sync_repository) do
+        project.update!(import_type: 'github')
+
+        create(:import_sync_repository, project: project,
+          authority_state: :provider_canonical)
+      end
+
+      it 'still allows the update, since GitHub sync never touches squash settings' do
+        expect { mutation_request }.to change { squash_option.reload.squash_option }.from('default_off').to('never')
+      end
+    end
   end
 end

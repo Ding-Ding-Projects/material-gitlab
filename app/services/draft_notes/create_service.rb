@@ -2,7 +2,15 @@
 
 module DraftNotes
   class CreateService < DraftNotes::BaseService
-    attr_accessor :in_draft_mode, :in_reply_to_discussion_id
+    prepend RateLimitedService
+
+    # Publishing charges notes_create, so creating drafts has its own key to avoid counting a review twice.
+    rate_limit key: :draft_notes_create, opts: {
+      scope: { user: :current_user },
+      users_allowlist: -> { Gitlab::CurrentSettings.notes_create_limit_allowlist }
+    }
+
+    attr_accessor :in_reply_to_discussion_id
 
     def initialize(merge_request, current_user, params = nil)
       @in_reply_to_discussion_id = params.delete(:in_reply_to_discussion_id)
@@ -11,13 +19,9 @@ module DraftNotes
 
     def execute
       if in_reply_to_discussion_id.present?
-        unless discussion
-          return base_error(_('Thread to reply to cannot be found'))
-        end
+        return base_error(_('Thread to reply to cannot be found')) unless discussion
 
-        if discussion.first_note.system?
-          return base_error(_('Replies to system notes are not allowed'))
-        end
+        return base_error(_('Replies to system notes are not allowed')) if discussion.first_note.system?
 
         params[:discussion_id] = discussion.reply_id
       end
@@ -32,17 +36,15 @@ module DraftNotes
 
       return draft_note unless draft_note.save
 
-      if in_reply_to_discussion_id.blank? && draft_note.diff_file&.unfolded?
-        merge_request.diffs.clear_cache
-      end
+      merge_request.diffs.clear_cache if in_reply_to_discussion_id.blank? && draft_note.diff_file&.unfolded?
 
-      if draft_note.persisted?
-        merge_request_activity_counter.track_create_review_note_action(user: current_user)
-      end
+      merge_request_activity_counter.track_create_review_note_action(user: current_user) if draft_note.persisted?
 
       draft_note.keep_around_commits if draft_note.on_diff?
 
       after_execute
+      MergeRequests::DraftNotesBroadcaster.new(merge_request)
+        .broadcast(current_user, action: 'created', draft_ids: draft_note.id)
 
       draft_note
     end

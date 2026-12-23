@@ -86,25 +86,30 @@ describe('GroupList', () => {
     });
   });
 
-  it('loads the next page of subgroups when scrolled to the bottom', async () => {
-    const queryHandler = jest.fn().mockResolvedValue(groupWithSubgroups);
+  describe('when scrolled to the bottom', () => {
+    let queryHandler;
 
-    await createComponent({ queryHandler });
+    beforeEach(async () => {
+      queryHandler = jest.fn().mockResolvedValue(groupWithSubgroups);
+      await createComponent({ queryHandler });
+    });
 
-    expect(queryHandler).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({ fullPath: 'a-group' }),
-    );
+    it('loads the next page of subgroups', async () => {
+      expect(queryHandler).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ fullPath: 'a-group' }),
+      );
 
-    await findIntersectionObserver().vm.$emit('appear');
+      await findIntersectionObserver().vm.$emit('appear');
 
-    expect(queryHandler).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        fullPath: 'a-group',
-        after: 'END_CURSOR',
-      }),
-    );
+      expect(queryHandler).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          fullPath: 'a-group',
+          after: 'END_CURSOR',
+        }),
+      );
+    });
   });
 
   it('shows an alert and reports to sentry on error', async () => {
@@ -140,18 +145,21 @@ describe('GroupList', () => {
       });
     });
 
-    it('updates the query when the search term changes', async () => {
-      const searchTermInitial = 'group A';
+    describe('when the search term changes', () => {
       const searchTermUpdated = 'group B';
 
-      await createComponent({ queryHandler, search: searchTermInitial });
+      beforeEach(async () => {
+        await createComponent({ queryHandler, search: 'group A' });
+      });
 
-      wrapper.setProps({ search: searchTermUpdated });
-      await waitForPromises();
+      it('updates the query', async () => {
+        wrapper.setProps({ search: searchTermUpdated });
+        await waitForPromises();
 
-      expect(queryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ search: searchTermUpdated }),
-      );
+        expect(queryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ search: searchTermUpdated }),
+        );
+      });
     });
 
     it('replaces short search term (less than 3 characters) with empty string', async () => {

@@ -193,6 +193,67 @@ RSpec.shared_examples Integrations::Base::AmazonQ do
         end
       end
     end
+
+    context 'when the integration belongs to a container', :request_store do
+      let_it_be(:locked_group) do
+        create(:group).tap do |group|
+          group.namespace_settings.update!(
+            duo_features_enabled: false, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: true
+          )
+        end
+      end
+
+      let_it_be(:unlocked_group) { create(:group) }
+      let(:data) { { object_kind: :merge_request, user: { id: user.id } } }
+
+      before do
+        ::Ai::Setting.for_organization(integration.send(:settings_organization)).update!(amazon_q_role_arn: 'role-arn')
+      end
+
+      # The row still says auto review is on: a project row with its own settings is not rewritten by a lock,
+      # and instance propagation can copy the flag back, so this is the state such a row can be in.
+      context 'with a project under an admin never_on lock' do
+        let_it_be(:project) { create(:project, group: locked_group) }
+
+        subject(:integration) do
+          create(:amazon_q_integration, instance: false, project: project, auto_review_enabled: true)
+        end
+
+        it 'does not send the event' do
+          expect(::Gitlab::Llm::QAi::Client).not_to receive(:new)
+
+          integration.execute(data)
+        end
+      end
+
+      context 'with a group under an admin never_on lock' do
+        subject(:integration) do
+          create(:amazon_q_integration, instance: false, group: locked_group, auto_review_enabled: true)
+        end
+
+        it 'does not send the event' do
+          expect(::Gitlab::Llm::QAi::Client).not_to receive(:new)
+
+          integration.execute(data)
+        end
+      end
+
+      context 'with a project whose Duo features are enabled' do
+        let_it_be(:project) { create(:project, group: unlocked_group) }
+
+        subject(:integration) do
+          create(:amazon_q_integration, instance: false, project: project, auto_review_enabled: true)
+        end
+
+        it 'sends the event' do
+          expect_next_instance_of(::Gitlab::Llm::QAi::Client, user) do |instance|
+            expect(instance).to receive(:create_event)
+          end
+
+          integration.execute(data)
+        end
+      end
+    end
   end
 
   describe '#auto_review_enabled' do

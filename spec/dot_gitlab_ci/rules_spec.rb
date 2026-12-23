@@ -10,6 +10,7 @@ PatternsList = Struct.new(:name, :patterns)
 RSpec.describe '.gitlab/ci/rules.gitlab-ci.yml', :unlimited_max_formatted_output_length, feature_category: :tooling do
   config = YAML.safe_load_file(
     File.expand_path('../../.gitlab/ci/rules.gitlab-ci.yml', __dir__),
+    permitted_classes: [Gitlab::Ci::Config::Yaml::Tags::Reference],
     aliases: true
   ).freeze
 
@@ -86,6 +87,8 @@ RSpec.describe '.gitlab/ci/rules.gitlab-ci.yml', :unlimited_max_formatted_output
 
     it 'expedite label rules have when: never' do
       expedite_condition = config['.if-merge-request-labels-pipeline-expedite']['if']
+      # These rule sets run on expedited MRs on purpose, only for the files in their `changes:`.
+      expedite_allowed = %w[.rails:rules:feature-flags-usage]
       violations = []
 
       config.each do |name, definition|
@@ -94,6 +97,7 @@ RSpec.describe '.gitlab/ci/rules.gitlab-ci.yml', :unlimited_max_formatted_output
         definition['rules'].each_with_index do |rule, index|
           next unless rule.is_a?(Hash)
           next unless rule['if'] == expedite_condition
+          next if expedite_allowed.include?(name) && rule['changes']
 
           unless rule['when'] == 'never'
             violations << "#{name} rule[#{index}] uses expedite label but when is '#{rule['when']}' (expected 'never')"
@@ -142,8 +146,6 @@ RSpec.describe '.gitlab/ci/rules.gitlab-ci.yml', :unlimited_max_formatted_output
         '.gitlab_workhorse_secret',
         '.gitlab_suggested_reviewers_secret',
         '.gitlab/changelog_config.yml',
-        'scripts/lint/excluded_methods.yml',
-        'scripts/lint/potential_methods_to_remove.yml',
         '.gitleaksignore',
         '.gitpod.yml',
         '.graphqlrc',
@@ -155,11 +157,8 @@ RSpec.describe '.gitlab/ci/rules.gitlab-ci.yml', :unlimited_max_formatted_output
         '.solargraph.yml.example',
         '.solargraph.yml',
         '.test_license_encryption_key.pub',
-        '.vale.ini',
         '.vscode/extensions.json',
         '.vscode/tasks.json',
-        'ee/frontend_islands/apps/duo_next/.vscode/extensions.json',
-        'ee/frontend_islands/apps/duo_next/.prettierignore',
         'ee/lib/ee/gitlab/background_migration/.rubocop.yml',
         'ee/LICENSE',
         'gems/error_tracking_open_api/.openapi-generator/FILES',
@@ -194,7 +193,6 @@ RSpec.describe '.gitlab/ci/rules.gitlab-ci.yml', :unlimited_max_formatted_output
       Dir.glob('public/assets/vite/.vite/**/*') +
       Dir.glob('changelogs/*') +
       Dir.glob('**/node_modules/**/*', File::FNM_DOTMATCH) +
-      Dir.glob('patches/*') +
       Dir.glob('public/assets/**/.*') +
       Dir.glob('qa/{,**/}.*') +
       Dir.glob('qa/.{,**/}*') +
@@ -211,7 +209,6 @@ RSpec.describe '.gitlab/ci/rules.gitlab-ci.yml', :unlimited_max_formatted_output
       Dir.glob('{auto_explain,crystalball,knapsack,rspec}/**/*') +
       Dir.glob('coverage/**/*', File::FNM_DOTMATCH) +
       Dir.glob('coverage-frontend/**/*', File::FNM_DOTMATCH) +
-      Dir.glob('ee/frontend_islands/apps/**/coverage/**/*', File::FNM_DOTMATCH) +
       Dir.glob('vendor/ruby/**/*', File::FNM_DOTMATCH) +
       Dir.glob('builds/**/*', File::FNM_DOTMATCH)
     ).freeze
@@ -286,6 +283,32 @@ RSpec.describe '.gitlab/ci/rules.gitlab-ci.yml', :unlimited_max_formatted_output
         backstage_files = config['.code-backstage-spec-patterns'].flat_map { |pattern| Dir.glob(pattern) }
 
         expect(jest_files - backstage_files).to be_empty
+      end
+    end
+
+    describe '.db-patterns' do
+      # .db-patterns names each db/ directory to leave out db/click_house/,
+      # so a new db/ directory would otherwise skip the database jobs.
+      it 'matches every file in the db/ directories except db/click_house/' do
+        db_files = Dir.glob('{,ee/,jh/}{,spec/}db/**/*').reject do |file|
+          File.directory?(file) || file.match?(%r{\A(?:ee/|jh/)?(?:spec/)?db/click_house/})
+        end
+        db_patterns_files = config['.db-patterns'].flat_map { |pattern| Dir.glob(pattern) }
+
+        expect(db_files - db_patterns_files).to be_empty
+      end
+    end
+
+    describe '.rails:rules:rspec-test-summary' do
+      # Must use *code-backstage-spec-patterns (not *code-backstage-patterns) so
+      # the summary job is scheduled for spec-only MRs - the exact case where it
+      # is most useful. See https://gitlab.com/gitlab-org/gitlab/-/issues/622058
+      it 'uses code-backstage-spec-patterns so it triggers on spec-only MRs' do
+        summary_rule = config['.rails:rules:rspec-test-summary']
+        default_refs_rule = summary_rule['rules'].find { |r| r.is_a?(Hash) && r['changes'] }
+        spec_patterns = config['.code-backstage-spec-patterns']
+
+        expect(default_refs_rule['changes']).to eq(spec_patterns)
       end
     end
   end

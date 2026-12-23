@@ -10,6 +10,7 @@
       "properties": {
         "id": { "type": "integer" },
         "description": { "type": "string" },
+        "uuid": { "type": "string" },
         "edit_path": { "type": "string" }
       }
     }

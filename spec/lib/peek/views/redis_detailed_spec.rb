@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Peek::Views::RedisDetailed, :request_store do
-  subject { described_class.new }
+  subject(:view) { described_class.new }
 
   using RSpec::Parameterized::TableSyntax
 
@@ -26,8 +26,8 @@ RSpec.describe Peek::Views::RedisDetailed, :request_store do
     end
 
     it 'scrubs Redis commands' do
-      expect(subject.results[:details].count).to eq(1)
-      expect(subject.results[:details].first)
+      expect(view.results[:details].count).to eq(1)
+      expect(view.results[:details].first)
         .to include({
           commands: expected_commands,
           cmd: expected_cmd,
@@ -38,7 +38,7 @@ RSpec.describe Peek::Views::RedisDetailed, :request_store do
     it 'does not mutate input variable for redacted commands' do
       input = commands.deep_dup
 
-      subject.results
+      view.results
 
       expect(commands).to eq(input)
     end
@@ -48,7 +48,7 @@ RSpec.describe Peek::Views::RedisDetailed, :request_store do
     commands = [[:auth, 'test']]
     Gitlab::Instrumentation::Redis::SharedState.detail_store << { commands: commands, duration: 1.second }
 
-    expect(subject.results[:details].first)
+    expect(view.results[:details].first)
         .to include({ commands: [[:auth, "<redacted>"]], cmd: 'auth <redacted>', duration: 1000 })
 
     expect(commands).to eq([[:auth, 'test']])
@@ -59,8 +59,8 @@ RSpec.describe Peek::Views::RedisDetailed, :request_store do
     Gitlab::Instrumentation::Redis::Cache.detail_store << { commands: [[:get, 'test']], duration: 1.second }
     Gitlab::Instrumentation::Redis::SharedState.detail_store << { commands: [[:get, 'test']], duration: 1.second }
 
-    expect(subject.results[:calls]).to eq(3)
-    expect(subject.results[:duration]).to eq('2001.00ms')
-    expect(subject.results[:details].count).to eq(3)
+    expect(view.results[:calls]).to eq(3)
+    expect(view.results[:duration]).to eq('2001.00ms')
+    expect(view.results[:details].count).to eq(3)
   end
 end

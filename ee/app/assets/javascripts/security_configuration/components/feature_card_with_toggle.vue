@@ -9,7 +9,7 @@ import {
   GlLoadingIcon,
   GlToastMixin,
 } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { FEATURE_DISABLED_TOOLTIP } from '~/security_configuration/constants';
 
 export default {
@@ -135,11 +135,7 @@ export default {
     },
   },
   i18n: {
-    enabled: s__('SecurityConfiguration|Enabled'),
-    notEnabled: s__('SecurityConfiguration|Not enabled'),
-    tooltipTitle: s__('SecurityConfiguration|Action unavailable'),
     accessLevelTooltipDescription: FEATURE_DISABLED_TOOLTIP,
-    learnMore: __('Learn more'),
   },
 };
 </script>
@@ -153,14 +149,18 @@ export default {
           <gl-icon v-if="showLock" :id="lockIconId" name="lock" class="gl-mb-1" />
         </h3>
         <gl-popover v-if="showLock" :target="lockIconId" placement="right">
-          <template #title>{{ $options.i18n.tooltipTitle }}</template>
+          <template #title>{{ s__('SecurityConfiguration|Action unavailable') }}</template>
           {{ $options.i18n.accessLevelTooltipDescription }}
         </gl-popover>
 
         <div class="gl-ml-auto gl-shrink-0" data-testid="feature-status">
           <span :class="toggleValue ? 'gl-text-success' : 'gl-text-disabled'">
             <gl-icon v-if="toggleValue" name="check-circle-filled" />
-            {{ toggleValue ? $options.i18n.enabled : $options.i18n.notEnabled }}
+            {{
+              toggleValue
+                ? s__('SecurityConfiguration|Enabled')
+                : s__('SecurityConfiguration|Not enabled')
+            }}
           </span>
         </div>
       </div>
@@ -169,7 +169,7 @@ export default {
     <p class="gl-mb-0">
       {{ featureDescription }}
       <gl-link v-if="featureHelpPath" :href="featureHelpPath" target="_blank">
-        {{ $options.i18n.learnMore }}.
+        {{ __('Learn more') }}.
       </gl-link>
     </p>
 

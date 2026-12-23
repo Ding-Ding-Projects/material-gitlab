@@ -20,7 +20,7 @@ const shiftColor = getParticipantColor(0);
 
 describe('ee/oncall_schedules/components/schedule/components/shifts/components/shift_item.vue', () => {
   let wrapper;
-  function createComponent({ props = {} } = {}) {
+  function createComponent() {
     wrapper = shallowMount(ShiftItem, {
       propsData: {
         shift,
@@ -28,7 +28,6 @@ describe('ee/oncall_schedules/components/schedule/components/shifts/components/s
         presetType: PRESET_TYPES.WEEKS, // Total grid time in MS: 1209600000
         timelineWidth: CELL_WIDTH * 14, // Total grid width in px: 700
         shiftColor,
-        ...props,
       },
     });
   }

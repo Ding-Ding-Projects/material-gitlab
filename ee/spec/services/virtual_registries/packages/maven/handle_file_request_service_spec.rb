@@ -38,27 +38,52 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
       end
     end
 
+    shared_context 'with a package file without md5' do
+      before do
+        ::Packages::PackageFile.id_in(package_file.id).update_all(file_md5: nil)
+      end
+    end
+
+    shared_examples 'serving the local file without md5' do
+      it 'serves the local file without md5' do
+        expect(execute.payload).to include(
+          action: :download_file,
+          action_params: a_hash_including(file_sha1: package_file.file_sha1)
+        )
+        expect(execute.payload[:action_params]).not_to have_key(:file_md5)
+      end
+    end
+
+    shared_examples 'serving the sha1 digest without md5' do
+      context 'in FIPS mode with a package file without md5', :fips_mode do
+        include_context 'with a package file without md5'
+
+        it 'serves the sha1 digest' do
+          expect(execute.payload).to eq(action: :download_digest, action_params: { digest: expected_digest })
+        end
+      end
+    end
+
     shared_examples 'returning a FIPS unsupported md5 error' do
       context 'in FIPS mode', :fips_mode do
         it { is_expected.to eq(described_class::ERRORS[:fips_unsupported_md5]) }
       end
     end
 
-    shared_examples 'returning a service response success response' do |action:, remote: true|
-      if remote && action.in?(%i[download_file download_digest])
-        it 'bumps the download count' do
-          cache_entry_class = ::VirtualRegistries::Packages::Maven::Cache::Remote::Entry
-          expect_next_found_instance_of(cache_entry_class) do |expected_cache_entry|
-            expect(expected_cache_entry).to receive(:bump_downloads_count)
-          end
-
-          execute
+    shared_examples 'returning a service response success response' do |action:, remote: true, overwrite: false|
+      it 'bumps the download count', if: remote && action.in?(%i[download_file download_digest]) do
+        cache_entry_class = ::VirtualRegistries::Packages::Maven::Cache::Remote::Entry
+        expect_next_found_instance_of(cache_entry_class) do |expected_cache_entry|
+          expect(expected_cache_entry).to receive(:bump_downloads_count)
         end
+
+        execute
       end
 
       it 'returns a success service response' do
         event_data = event_data_from(action)
-        expect(service).to receive(:can?).and_call_original
+        allow(Ability).to receive(:allowed?).and_call_original
+        expect(Ability).to receive(:allowed?).with(user, :read_virtual_registry, registry).and_call_original
 
         expect { execute }
           .to trigger_internal_events('pull_maven_package_file_through_virtual_registry')
@@ -70,7 +95,8 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
 
         case action
         when :workhorse_upload_url
-          expect(execute.payload[:action_params]).to eq(url: upstream_resource_url, upstream: upstream)
+          expect(execute.payload[:action_params])
+            .to eq(url: upstream_resource_url, upstream: upstream, overwrite: overwrite)
         when :download_file
           action_params = execute.payload[:action_params]
           if remote
@@ -319,6 +345,12 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
 
               execute
             end
+
+            context 'in FIPS mode with a package file without md5', :fips_mode do
+              include_context 'with a package file without md5'
+
+              it_behaves_like 'serving the local file without md5'
+            end
           end
 
           context 'when a local group upstream matches' do
@@ -444,6 +476,7 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
                 end
 
                 it_behaves_like 'returning a FIPS unsupported md5 error' if digest_format == :md5
+                it_behaves_like 'serving the sha1 digest without md5' if digest_format == :sha1
               end
 
               context 'when a local group upstream matches' do
@@ -483,8 +516,125 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
           )
         end
 
+        context 'when a higher-priority upstream also has an entry' do
+          let_it_be_with_refind(:other_upstream) do
+            create(:virtual_registries_packages_maven_upstream, registries: [registry])
+          end
+
+          # Created after cache_entry, so an unordered lookup tends to return cache_entry instead.
+          let_it_be(:other_entry) do
+            create(:virtual_registries_packages_maven_cache_remote_entry,
+              :upstream_checked,
+              upstream: other_upstream,
+              relative_path: "/#{path}",
+              group: registry.group,
+              file_sha1: 'b' * 40
+            )
+          end
+
+          before_all do
+            registry_upstreams = registry.registry_upstreams.index_by(&:upstream_id)
+            first_position = registry_upstreams[upstream.id].position
+            other_position = registry_upstreams[other_upstream.id].position
+
+            registry_upstreams[upstream.id].update_column(:position, other_position)
+            registry_upstreams[other_upstream.id].update_column(:position, first_position)
+          end
+
+          it 'serves the higher-priority upstream entry' do
+            expect(execute.payload[:action_params]).to include(file_sha1: other_entry.file_sha1)
+          end
+        end
+
+        context 'when a higher-priority upstream has a zero-byte entry' do
+          let_it_be_with_refind(:other_upstream) do
+            create(:virtual_registries_packages_maven_upstream,
+              registries: [registry],
+              url: 'https://gitlab.com/maven/other'
+            )
+          end
+
+          before_all do
+            create(:virtual_registries_packages_maven_cache_remote_entry,
+              :upstream_checked,
+              upstream: other_upstream,
+              relative_path: '/com/test/package/1.2.3/package-1.2.3.pom',
+              group: registry.group
+            ).update_column(:size, 0)
+
+            registry_upstreams = registry.registry_upstreams.index_by(&:upstream_id)
+            first_position = registry_upstreams[upstream.id].position
+            other_position = registry_upstreams[other_upstream.id].position
+
+            registry_upstreams[upstream.id].update_column(:position, other_position)
+            registry_upstreams[other_upstream.id].update_column(:position, first_position)
+          end
+
+          before do
+            cache_entry.update_column(:file_sha1, '2fd4e1c67a2d28fced849ee1bb76e7391b93eb12')
+          end
+
+          context 'when that upstream no longer has the file' do
+            before do
+              stub_request(:head, 'https://gitlab.com/maven/other/com/test/package/1.2.3/package-1.2.3.pom')
+                .to_return(status: 404, body: '')
+            end
+
+            it 'serves the file from the lower-priority entry' do
+              expect(execute.payload).to include(
+                action: :download_file,
+                action_params: a_hash_including(file_sha1: '2fd4e1c67a2d28fced849ee1bb76e7391b93eb12')
+              )
+            end
+
+            context 'when accessing the sha1 digest' do
+              let(:path) { 'com/test/package/1.2.3/package-1.2.3.pom.sha1' }
+
+              it 'serves the digest from the lower-priority entry without a download job' do
+                expect(VirtualRegistries::Packages::Maven::CreateCacheEntryWorker).not_to receive(:perform_async)
+
+                expect(execute.payload).to eq(
+                  action: :download_digest,
+                  action_params: { digest: '2fd4e1c67a2d28fced849ee1bb76e7391b93eb12' }
+                )
+              end
+            end
+          end
+
+          context 'when a deny rule blocks that upstream' do
+            before do
+              create(:virtual_registries_packages_maven_upstream_rule,
+                :group_id,
+                :wildcard,
+                :deny,
+                pattern: 'com.test',
+                remote_upstream: other_upstream)
+            end
+
+            context 'when accessing the sha1 digest' do
+              let(:path) { 'com/test/package/1.2.3/package-1.2.3.pom.sha1' }
+
+              it 'serves the digest from the allowed upstream entry without a download job' do
+                expect(VirtualRegistries::Packages::Maven::CreateCacheEntryWorker).not_to receive(:perform_async)
+
+                expect(execute.payload).to eq(
+                  action: :download_digest,
+                  action_params: { digest: '2fd4e1c67a2d28fced849ee1bb76e7391b93eb12' }
+                )
+              end
+            end
+          end
+        end
+
         context 'when remote' do
           it_behaves_like 'returning a service response success response', action: :download_file
+
+          it 'returns the original upstream modification time' do
+            modified_at = Time.utc(2026, 1, 2)
+            cache_entry.update!(upstream_last_modified_at: modified_at)
+
+            expect(execute.payload[:action_params][:upstream_last_modified_at]).to eq(modified_at)
+          end
 
           it 'does not invoke filtration service' do
             expect(VirtualRegistries::Packages::Maven::Upstreams::FiltrationService).not_to receive(:new)
@@ -510,7 +660,38 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
             context 'with a different etag as upstream' do
               let(:etag_returned_by_upstream) { "#{cache_entry.upstream_etag}_test" }
 
-              it_behaves_like 'returning a service response success response', action: :workhorse_upload_url
+              it_behaves_like 'returning a service response success response',
+                action: :workhorse_upload_url, overwrite: true
+
+              context 'when the file moved to a lower-priority upstream' do
+                let_it_be_with_refind(:other_upstream) do
+                  create(:virtual_registries_packages_maven_upstream, registries: [registry])
+                end
+
+                before do
+                  stub_external_registry_request(status: 404)
+                  stub_request(:head, other_upstream.url_for(path)).to_return(status: 200, body: '')
+                end
+
+                it 'does not overwrite when that upstream has no entry' do
+                  expect(execute.payload[:action_params]).to include(upstream: other_upstream, overwrite: false)
+                end
+
+                context 'when that upstream has its own entry' do
+                  before do
+                    create(:virtual_registries_packages_maven_cache_remote_entry,
+                      :upstream_checked,
+                      upstream: other_upstream,
+                      relative_path: "/#{path}",
+                      group: registry.group
+                    )
+                  end
+
+                  it 'overwrites that entry' do
+                    expect(execute.payload[:action_params]).to include(upstream: other_upstream, overwrite: true)
+                  end
+                end
+              end
             end
 
             context 'with a stored blank etag' do
@@ -518,7 +699,8 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
                 cache_entry.update!(upstream_etag: nil)
               end
 
-              it_behaves_like 'returning a service response success response', action: :workhorse_upload_url
+              it_behaves_like 'returning a service response success response',
+                action: :workhorse_upload_url, overwrite: true
             end
 
             context 'when the upstream redirects to a different host' do
@@ -541,6 +723,52 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
           context 'with upstream head raising an error' do
             before do
               stub_external_registry_request(raise_error: true)
+            end
+
+            it_behaves_like 'returning a service response success response', action: :download_file
+          end
+
+          context 'with a zero-byte entry' do
+            before do
+              cache_entry.update_column(:size, 0)
+            end
+
+            context 'when the entry never goes stale' do
+              before do
+                cache_entry.upstream.update_column(:cache_validity_hours, 0)
+              end
+
+              it_behaves_like 'returning a service response success response',
+                action: :workhorse_upload_url, overwrite: true
+
+              context 'when the upstream times out' do
+                before do
+                  stub_request(:head, upstream_resource_url).to_timeout
+                end
+
+                it 'returns the file not found error instead of the cached file' do
+                  expect(execute).to be_error
+                  expect(execute.reason).to eq(:file_not_found_on_upstreams)
+                end
+              end
+            end
+
+            context 'when the entry is stale with a matching etag' do
+              let(:etag_returned_by_upstream) { cache_entry.upstream_etag }
+
+              before do
+                cache_entry.update!(upstream_checked_at: 1.year.ago)
+              end
+
+              it_behaves_like 'returning a service response success response',
+                action: :workhorse_upload_url, overwrite: true
+            end
+          end
+
+          context 'with a one-byte entry that never goes stale' do
+            before do
+              cache_entry.update_column(:size, 1)
+              cache_entry.upstream.update_column(:cache_validity_hours, 0)
             end
 
             it_behaves_like 'returning a service response success response', action: :download_file
@@ -577,6 +805,16 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
 
             context 'with the same package file' do
               it_behaves_like 'returning a service response success response', action: :download_file, remote: false
+
+              it 'updates upstream_checked_at', :freeze_time do
+                expect { execute }.to change { cache_entry.reload.upstream_checked_at }.to(Time.zone.now)
+              end
+            end
+
+            context 'in FIPS mode with a package file without md5', :fips_mode do
+              include_context 'with a package file without md5'
+
+              it_behaves_like 'serving the local file without md5'
 
               it 'updates upstream_checked_at', :freeze_time do
                 expect { execute }.to change { cache_entry.reload.upstream_checked_at }.to(Time.zone.now)
@@ -621,6 +859,64 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
               it_behaves_like 'returning a service response success response', action: :download_digest
 
               it_behaves_like 'returning a FIPS unsupported md5 error' if digest_format == :md5
+
+              context 'with a zero-byte entry' do
+                before do
+                  cache_entry.update_column(:size, 0)
+                end
+
+                it_behaves_like 'returning a service response success response', action: :workhorse_send_url
+
+                it 'queues background job to create cache entry' do
+                  expect(VirtualRegistries::Packages::Maven::CreateCacheEntryWorker).to receive(:perform_async)
+                    .with(upstream.id, 'com/test/package/1.2.3/package-1.2.3.pom')
+
+                  execute
+                end
+
+                context 'when the upstream check raises an error' do
+                  before do
+                    stub_external_registry_request(raise_error: true)
+                  end
+
+                  it 'returns the upstream not available error' do
+                    expect(execute).to be_error
+                    expect(execute.message).to eq('Upstream not available')
+                    expect(execute.reason).to eq(:upstream_not_available)
+                  end
+                end
+
+                context 'when the file moved to a lower-priority upstream' do
+                  let_it_be_with_refind(:other_upstream) do
+                    create(:virtual_registries_packages_maven_upstream,
+                      registries: [registry],
+                      url: 'https://gitlab.com/maven/other'
+                    )
+                  end
+
+                  before do
+                    stub_external_registry_request(status: 404)
+                    stub_request(:head, 'https://gitlab.com/maven/other/com/test/package/1.2.3/package-1.2.3.pom')
+                      .to_return(status: 200, body: '')
+                  end
+
+                  it 'sends the digest from that upstream' do
+                    expect(execute.payload).to eq(
+                      action: :workhorse_send_url,
+                      action_params: {
+                        url: "https://gitlab.com/maven/other/com/test/package/1.2.3/package-1.2.3.pom.#{digest_format}"
+                      }
+                    )
+                  end
+
+                  it 'queues background job to create cache entry for that upstream' do
+                    expect(VirtualRegistries::Packages::Maven::CreateCacheEntryWorker).to receive(:perform_async)
+                      .with(other_upstream.id, 'com/test/package/1.2.3/package-1.2.3.pom')
+
+                    execute
+                  end
+                end
+              end
             end
 
             context 'for local upstreams' do
@@ -652,6 +948,35 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
               it_behaves_like 'returning a service response success response', action: :download_digest, remote: false
 
               it_behaves_like 'returning a FIPS unsupported md5 error' if digest_format == :md5
+
+              context 'with a zero-byte remote entry' do
+                let(:local_digest) do
+                  case digest_format
+                  when :sha1 then '42b1bdc80de64953b6876f5a8c644f20204011b0'
+                  when :md5 then '0a7392d24f42f83068fa3767c5310052'
+                  end
+                end
+
+                before do
+                  create(:virtual_registries_packages_maven_cache_remote_entry,
+                    :upstream_checked,
+                    upstream: upstream,
+                    relative_path: '/my/company/app/my-app/1.2.3/maven-metadata.xml',
+                    group: registry.group
+                  ).update_column(:size, 0)
+                end
+
+                it 'serves the local digest without counting a download of the zero-byte entry' do
+                  expect_next_found_instance_of(::VirtualRegistries::Packages::Maven::Cache::Remote::Entry) do |entry|
+                    expect(entry).not_to receive(:bump_downloads_count)
+                  end
+
+                  expect(execute.payload).to eq(
+                    action: :download_digest,
+                    action_params: { digest: local_digest }
+                  )
+                end
+              end
             end
           end
         end
@@ -685,6 +1010,12 @@ RSpec.describe VirtualRegistries::Packages::Maven::HandleFileRequestService, :ag
 
     context 'with no user' do
       let(:user) { nil }
+
+      it { is_expected.to eq(described_class::ERRORS[:unauthorized]) }
+    end
+
+    context 'with a user without access to the registry' do
+      let(:user) { create(:user) }
 
       it { is_expected.to eq(described_class::ERRORS[:unauthorized]) }
     end

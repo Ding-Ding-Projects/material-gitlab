@@ -6,7 +6,7 @@ module Types
       graphql_name 'InstanceExternalAuditEventDestination'
       description 'Represents an external resource to send instance audit events to'
 
-      authorize :admin_instance_external_audit_events
+      authorize :read_audit_event_streaming_destination
 
       implements ExternalAuditEventDestinationInterface
 

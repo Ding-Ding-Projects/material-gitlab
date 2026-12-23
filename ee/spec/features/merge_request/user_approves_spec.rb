@@ -2,13 +2,17 @@
 
 require 'spec_helper'
 
-# TODO: https://gitlab.com/gitlab-org/gitlab/issues/9430
-RSpec.xdescribe 'Merge request > User approves', :js, feature_category: :code_review_workflow do
+RSpec.describe(
+  'Merge request > User approves',
+  :js,
+  feature_category: :code_review_workflow,
+  skip: 'https://gitlab.com/gitlab-org/gitlab/issues/9430'
+) do
   let(:user) { create(:user) }
   let(:project) { create(:project, :public, :repository, approvals_before_merge: 1) }
   let(:merge_request) { create(:merge_request, source_project: project) }
 
-  context 'Approving by approvers from groups' do
+  context 'when approving by approvers from groups' do
     let(:other_user) { create(:user) }
     let(:group) { create :group }
 
@@ -29,7 +33,7 @@ RSpec.xdescribe 'Merge request > User approves', :js, feature_category: :code_re
       it 'I am able to approve' do
         approve_merge_request
 
-        expect(page).to have_content('Approved by')
+        expect(page).to have_text('Approved by')
         expect(page).to have_css('.js-approver-list-member')
       end
 
@@ -50,7 +54,7 @@ RSpec.xdescribe 'Merge request > User approves', :js, feature_category: :code_re
       it 'I am able to approve' do
         approve_merge_request
 
-        expect(page).to have_content('Approved by')
+        expect(page).to have_text('Approved by')
         expect(page).to have_css('.js-approver-list-member')
       end
 
@@ -65,7 +69,7 @@ RSpec.xdescribe 'Merge request > User approves', :js, feature_category: :code_re
     context 'when CI is running but no approval given' do
       before do
         create :approver_group, group: group, target: merge_request
-        pipeline = create(:ci_empty_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch)
+        pipeline = create(:ci_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch)
         merge_request.update!(head_pipeline: pipeline)
         visit project_merge_request_path(project, merge_request)
       end
@@ -97,8 +101,8 @@ RSpec.xdescribe 'Merge request > User approves', :js, feature_category: :code_re
     end
 
     it 'does not show checking ability text' do
-      expect(find('.js-mr-approvals')).not_to have_text('Checking if merge request can be merged')
-      expect(find('.js-mr-approvals')).to have_selector('.approvals-body')
+      expect(find('.js-mr-approvals')).to have_no_text('Checking if merge request can be merged')
+      expect(find('.js-mr-approvals')).to have_css('.approvals-body')
     end
   end
 end

@@ -2,23 +2,16 @@ import { nextTick } from 'vue';
 import { GlLoadingIcon, GlAlert } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import AxiosMockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_NOT_FOUND } from '@gitlab/frontend-utils';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import axios from '~/lib/utils/axios_utils';
 import waitForPromises from 'helpers/wait_for_promises';
-import { HTTP_STATUS_OK, HTTP_STATUS_NOT_FOUND } from '~/lib/utils/http_status';
 import CustomEmailWrapper from '~/projects/settings_service_desk/components/custom_email_wrapper.vue';
 import CustomEmailForm from '~/projects/settings_service_desk/components/custom_email_form.vue';
 import CustomEmail from '~/projects/settings_service_desk/components/custom_email.vue';
 import CustomEmailConfirmModal from '~/projects/settings_service_desk/components/custom_email_confirm_modal.vue';
 
-import {
-  FEEDBACK_ISSUE_URL,
-  I18N_GENERIC_ERROR,
-  I18N_TOAST_SAVED,
-  I18N_TOAST_DELETED,
-  I18N_TOAST_ENABLED,
-  I18N_TOAST_DISABLED,
-} from '~/projects/settings_service_desk/custom_email_constants';
+import { FEEDBACK_ISSUE_URL } from '~/projects/settings_service_desk/custom_email_constants';
 import {
   MOCK_CUSTOM_EMAIL_EMPTY,
   MOCK_CUSTOM_EMAIL_STARTED,
@@ -120,7 +113,9 @@ describe('CustomEmailWrapper', () => {
         expect(findCustomEmailForm().emitted('submit')).toEqual([[MOCK_CUSTOM_EMAIL_FORM_SUBMIT]]);
         await waitForPromises();
 
-        expect(showToast).toHaveBeenCalledWith(I18N_TOAST_SAVED);
+        expect(showToast).toHaveBeenCalledWith(
+          'Saved custom email address and started verification.',
+        );
 
         expect(findCustomEmail().props()).toEqual({
           ...defaultCustomEmailProps,
@@ -173,6 +168,60 @@ describe('CustomEmailWrapper', () => {
       });
     });
 
+    describe('when a toggle request fails', () => {
+      beforeEach(async () => {
+        axiosMock.onPut(defaultProps.customEmailEndpoint).replyOnce(HTTP_STATUS_NOT_FOUND);
+
+        findCustomEmail().vm.$emit('toggle', true);
+        await waitForPromises();
+      });
+
+      it('displays error alert', () => {
+        expect(findAlert().text()).toBe('An error occurred. Please try again.');
+      });
+
+      describe('when the custom email is reset', () => {
+        beforeEach(async () => {
+          axiosMock
+            .onDelete(defaultProps.customEmailEndpoint)
+            .reply(HTTP_STATUS_OK, MOCK_CUSTOM_EMAIL_EMPTY);
+
+          findCustomEmailConfirmModal().vm.$emit('remove');
+          await waitForPromises();
+        });
+
+        it('removes the alert', () => {
+          expect(findAlert().exists()).toBe(false);
+        });
+      });
+
+      describe('when the custom email is toggled again', () => {
+        beforeEach(async () => {
+          axiosMock
+            .onPut(defaultProps.customEmailEndpoint)
+            .reply(HTTP_STATUS_OK, MOCK_CUSTOM_EMAIL_STARTED);
+
+          findCustomEmail().vm.$emit('toggle', false);
+          await waitForPromises();
+        });
+
+        it('removes the alert', () => {
+          expect(findAlert().exists()).toBe(false);
+        });
+      });
+
+      describe('when polling fetches the details successfully', () => {
+        beforeEach(async () => {
+          jest.runOnlyPendingTimers();
+          await waitForPromises();
+        });
+
+        it('removes the alert', () => {
+          expect(findAlert().exists()).toBe(false);
+        });
+      });
+    });
+
     it('deletes custom email on remove event', async () => {
       axiosMock
         .onDelete(defaultProps.customEmailEndpoint)
@@ -182,7 +231,7 @@ describe('CustomEmailWrapper', () => {
       await waitForPromises();
 
       expect(axiosMock.history.delete).toHaveLength(1);
-      expect(showToast).toHaveBeenCalledWith(I18N_TOAST_DELETED);
+      expect(showToast).toHaveBeenCalledWith('Reset custom email address.');
 
       expect(findCustomEmailForm().exists()).toBe(true);
     });
@@ -258,7 +307,7 @@ describe('CustomEmailWrapper', () => {
       await waitForPromises();
 
       expect(axiosMock.history.put).toHaveLength(1);
-      expect(showToast).toHaveBeenCalledWith(I18N_TOAST_ENABLED);
+      expect(showToast).toHaveBeenCalledWith('Custom email enabled.');
 
       expect(findCustomEmail().props()).toEqual({
         ...defaultCustomEmailProps,
@@ -300,7 +349,7 @@ describe('CustomEmailWrapper', () => {
       await waitForPromises();
 
       expect(axiosMock.history.put).toHaveLength(1);
-      expect(showToast).toHaveBeenCalledWith(I18N_TOAST_DISABLED);
+      expect(showToast).toHaveBeenCalledWith('Custom email disabled.');
 
       expect(findCustomEmail().props()).toEqual({
         ...defaultCustomEmailProps,
@@ -324,7 +373,7 @@ describe('CustomEmailWrapper', () => {
       expect(findLoadingIcon().exists()).toBe(false);
 
       expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toBe(I18N_GENERIC_ERROR);
+      expect(findAlert().text()).toBe('An error occurred. Please try again.');
     });
 
     it('dismissing the alert removes it', async () => {

@@ -9,7 +9,7 @@ module GitlabSubscriptions
       data_consistency :always # rubocop:disable SidekiqLoadBalancing/WorkerDataConsistency -- need most up-to-date data
       idempotent!
       urgency :high
-      feature_category :duo_code_review
+      feature_category :dap_code_review
 
       def perform(namespace_id)
         namespace = Namespace.find_by_id(namespace_id)

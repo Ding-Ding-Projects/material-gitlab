@@ -34,15 +34,17 @@ module ClickHouse
       def tables
         columns_by_table = fetch_columns
         fetch_tables.map do |row|
+          engine_full = ClickHouse::SchemaDumpNormalizer.normalize(row['engine_full'])
+
           Table.new(
             name: row['name'],
             engine: row['engine'],
-            engine_full: row['engine_full'],
+            engine_full: engine_full,
             partition_key: row['partition_key'],
-            primary_key: row['primary_key'],
-            sorting_key: row['sorting_key'],
+            primary_key: ClickHouse::SchemaDumpNormalizer.normalize_key(row['primary_key']),
+            sorting_key: ClickHouse::SchemaDumpNormalizer.normalize_key(row['sorting_key']),
             sampling_key: row['sampling_key'],
-            settings: parse_settings(row['engine_full']),
+            settings: parse_settings(engine_full),
             columns: columns_by_table.fetch(row['name'], [])
           )
         end

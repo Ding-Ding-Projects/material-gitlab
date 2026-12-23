@@ -1,7 +1,8 @@
 <script>
-import { GlFormCheckbox, GlTableLite, GlTooltipDirective, GlSkeletonLoader } from '@gitlab/ui';
+import { GlFormCheckbox, GlTableLite, GlSkeletonLoader } from '@gitlab/ui';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { __, s__ } from '~/locale';
+import { InternalEvents } from '~/tracking';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import checkedRunnerIdsQuery from '../graphql/list/checked_runner_ids.query.graphql';
@@ -43,10 +44,7 @@ export default {
     RunnerStatusCell,
     RunnerOwnerCell,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
-  mixins: [glSlotsMixin],
+  mixins: [glSlotsMixin, InternalEvents.mixin()],
   apollo: {
     checkedRunnerIds: {
       query: checkedRunnerIdsQuery,
@@ -128,6 +126,10 @@ export default {
       return {};
     },
     onCheckboxChange(runner, isChecked) {
+      this.trackEvent('click_select_runner_checkbox', {
+        property: isChecked ? 'checked' : 'unchecked',
+      });
+
       this.localMutations.setRunnerChecked({
         runner,
         isChecked,
@@ -187,7 +189,7 @@ export default {
       <template #cell(summary)="{ item }">
         <runner-summary-cell :runner="item">
           <template v-if="glSlots()['runner-name']" #runner-name="{ runner }">
-            <slot name="runner-name" :runner="runner"></slot>
+            <slot name="runner-name" :runner="runner" />
           </template>
         </runner-summary-cell>
       </template>
@@ -208,7 +210,7 @@ export default {
       </template>
 
       <template v-if="glSlots()['runner-actions-cell']" #cell(actions)="{ item }">
-        <slot name="runner-actions-cell" :runner="item"></slot>
+        <slot name="runner-actions-cell" :runner="item" />
       </template>
     </gl-table-lite>
 

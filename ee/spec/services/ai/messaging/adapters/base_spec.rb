@@ -82,7 +82,24 @@ RSpec.describe Ai::Messaging::Adapters::Base, feature_category: :duo_agent_platf
     it 'raises Gitlab::AbstractMethodError for adapters that have not implemented it' do
       delta = Ai::DuoWorkflows::ProgressReader::Delta.new(messages: [], new_messages: [], cursor: {})
 
-      expect { concrete_adapter_class.new.on_progress(delta: delta, callback_context: {}) }
+      expect { concrete_adapter_class.new.on_progress(delta: delta, callback_context: {}, workflow: nil) }
+        .to raise_error(Gitlab::AbstractMethodError)
+    end
+  end
+
+  describe '.relays_child_sessions?' do
+    it 'defaults to false' do
+      expect(described_class.relays_child_sessions?).to be(false)
+    end
+  end
+
+  describe 'delegated session hooks' do
+    let(:adapter) { concrete_adapter_class.new }
+
+    it 'requires adapters that relay delegated sessions to implement them', :aggregate_failures do
+      expect { adapter.render_child_card(callback_context: {}, child: nil) }
+        .to raise_error(Gitlab::AbstractMethodError)
+      expect { adapter.deliver_child_result(callback_context: {}, child: nil, message: nil, error: nil) }
         .to raise_error(Gitlab::AbstractMethodError)
     end
   end
@@ -92,14 +109,11 @@ RSpec.describe Ai::Messaging::Adapters::Base, feature_category: :duo_agent_platf
 
     let(:adapter) { concrete_adapter_class.new(ctx: callback_context) }
 
-    let(:workflow_double) { instance_double(::Ai::DuoWorkflows::Workflow) }
+    let(:workflow_double) { instance_double(::Ai::DuoWorkflows::Workflow, id: 42) }
     let(:execute_result) { ServiceResponse.success(payload: { workflow: workflow_double }) }
-    let(:member_result) { ServiceResponse.success }
-    let(:member_service) { instance_double(::Ai::ServiceAccountMemberAddService, execute: member_result) }
     let(:workflow_service) { instance_double(::Ai::Catalog::ExecuteWorkflowService, execute: execute_result) }
 
     before do
-      allow(::Ai::ServiceAccountMemberAddService).to receive(:new).and_return(member_service)
       allow(::Ai::Catalog::ExecuteWorkflowService).to receive(:new).and_return(workflow_service)
     end
 
@@ -173,17 +187,407 @@ RSpec.describe Ai::Messaging::Adapters::Base, feature_category: :duo_agent_platf
       end
     end
 
-    context 'when ServiceAccountMemberAddService fails' do
-      let(:member_result) { ServiceResponse.error(message: 'Failed to add SA') }
+    context 'when the flow runs on Workhorse' do
+      let(:trigger_bundle) do
+        described_class::TriggerBundle.new(
+          current_user: current_user,
+          flow_reference: 'slack_assistant/v1',
+          container: project.namespace,
+          goal: 'What does this project do?'
+        )
+      end
 
-      it 'returns a service_account_error' do
+      let(:workflow_service) { instance_double(::Ai::DuoWorkflows::CreateWorkflowService, execute: execute_result) }
+
+      before do
+        allow(::Ai::DuoWorkflows::CreateWorkflowService).to receive(:new).and_return(workflow_service)
+        allow(::Ai::DuoWorkflows::ExecuteRunService).to receive(:new).and_return(
+          instance_double(::Ai::DuoWorkflows::ExecuteRunService, execute: execute_result)
+        )
+      end
+
+      it 'creates a namespace session and starts it through the entry point' do
+        result
+
+        expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new).with(
+          container: project.namespace,
+          current_user: current_user,
+          execution: nil,
+          params: hash_including(workflow_definition: 'slack_assistant/v1')
+        )
+        expect(::Ai::DuoWorkflows::ExecuteRunService).to have_received(:new).with(
+          workflow_double,
+          event: { type: :input, text: trigger_bundle.goal },
+          runtime: nil,
+          context: { client_context: nil },
+          forward_client_ip: false
+        )
+      end
+
+      context 'when the adapter opts into chat access parity' do
+        let(:parity_flows) { %w[slack_assistant/v1] }
+        let(:adapter) do
+          flows = parity_flows
+
+          Class.new(concrete_adapter_class) do
+            define_singleton_method(:chat_access_parity_flows) { flows }
+          end.new(ctx: callback_context)
+        end
+
+        it 'classifies the run as interactive' do
+          result
+
+          expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new) do |args|
+            expect(args[:execution]).to be_interactive
+          end
+        end
+
+        context 'when duo_interactive_flow_authorization is disabled' do
+          before do
+            stub_feature_flags(duo_interactive_flow_authorization: false)
+          end
+
+          it 'leaves the run unclassified, so it keeps the Developer floor' do
+            result
+
+            expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new) do |args|
+              expect(args[:execution]).to be_nil
+            end
+          end
+        end
+
+        context 'when the session has no container' do
+          let(:trigger_bundle) do
+            described_class::TriggerBundle.new(
+              current_user: current_user,
+              flow_reference: 'slack_assistant/v1',
+              container: nil,
+              goal: 'What does this project do?'
+            )
+          end
+
+          it 'leaves the run unclassified, so it keeps the Developer floor' do
+            result
+
+            expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new) do |args|
+              expect(args[:execution]).to be_nil
+            end
+          end
+        end
+
+        context 'when the flow is not on the adapter list' do
+          let(:parity_flows) { %w[other_flow/v1] }
+
+          it 'leaves the run unclassified, so it keeps the Developer floor' do
+            result
+
+            expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new) do |args|
+              expect(args[:execution]).to be_nil
+            end
+          end
+        end
+      end
+
+      # A namespace-enabled foundational flow has no AI Catalog item consumer, so
+      # passing the version would arm an access check it cannot satisfy.
+      it 'does not pass an ai_catalog_item_version to the access check' do
+        result
+
+        expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new) do |args|
+          expect(args[:params]).not_to have_key(:ai_catalog_item_version)
+        end
+      end
+
+      it 'builds the session from the Slack assistant flow attributes' do
+        flow = ::Ai::Catalog::FoundationalFlow.slack_assistant_v1
+
+        result
+
+        expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new) do |args|
+          expect(args[:params]).to include(
+            workflow_definition: 'slack_assistant/v1',
+            agent_privileges: flow.agent_privileges,
+            pre_approved_agent_privileges: flow.pre_approved_agent_privileges,
+            environment: flow.environment
+          )
+        end
+      end
+
+      # Asserted as a literal, not as flow.pre_approved_agent_privileges: this
+      # call site has already been reverted once to flow.agent_privileges, which
+      # would silently pre-approve every write the flow may make.
+      it 'pre-approves reads and flow starts only, so writes still need approval' do
+        result
+
+        expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new) do |args|
+          expect(args[:params][:pre_approved_agent_privileges]).to eq([
+            ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB,
+            ::Ai::DuoWorkflows::Workflow::AgentPrivileges::START_FLOWS
+          ])
+        end
+      end
+
+      context 'when the bundle runs another Workhorse flow' do
+        let(:issue) { build_stubbed(:issue, project: project) }
+        let(:read_only) { [::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB] }
+        let(:trigger_bundle) do
+          described_class::TriggerBundle.new(
+            current_user: current_user,
+            flow_reference: 'gitlab_duo/v1',
+            container: project,
+            resource: issue,
+            goal: 'What does this issue need?'
+          )
+        end
+
+        # The Workhorse branch once took every session's privileges from the Slack flow, which can write.
+        it 'builds the session from the privileges that flow declares', :aggregate_failures do
+          flow = ::Ai::Catalog::FoundationalFlow.gitlab_duo_v1
+          allow(::Ai::Catalog::FoundationalFlow).to receive(:find_by_reference).and_call_original
+          allow(::Ai::Catalog::FoundationalFlow).to receive(:find_by_reference).with('gitlab_duo/v1').and_return(flow)
+          allow(flow).to receive_messages(agent_privileges: read_only, pre_approved_agent_privileges: read_only)
+
+          result
+
+          expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new) do |args|
+            expect(args[:params]).to include(
+              workflow_definition: 'gitlab_duo/v1',
+              agent_privileges: read_only,
+              pre_approved_agent_privileges: read_only,
+              allow_agent_to_request_user: false
+            )
+          end
+        end
+      end
+
+      # Resume comes through ExecuteRunService (approvals / replies), not the
+      # adapter: every trigger creates a fresh session first. Interim behavior
+      # pinned until a thread-continuation surface is added deliberately.
+      it 'always creates a new session rather than resuming an existing one' do
+        result
+
+        expect(::Ai::DuoWorkflows::CreateWorkflowService).to have_received(:new)
+        expect(::Ai::DuoWorkflows::ExecuteRunService).to have_received(:new)
+          .with(workflow_double, event: { type: :input, text: trigger_bundle.goal }, runtime: nil,
+            context: { client_context: nil }, forward_client_ip: false)
+      end
+
+      # The turn runs in a Sidekiq job enqueued by ExecuteRunService; jobs inherit
+      # the enqueuer's context, so this is what puts the session id on their logs.
+      it 'starts the run with the session id in the application context' do
+        expect(::Ai::DuoWorkflows::ExecuteRunService).to receive(:new) do
+          expect(Gitlab::ApplicationContext.current_context_attribute(:duo_workflow_id)).to eq('42')
+          instance_double(::Ai::DuoWorkflows::ExecuteRunService, execute: execute_result)
+        end
+
+        result
+      end
+
+      context 'when the session is created but the run does not start' do
+        before do
+          allow(workflow_double).to receive(:claim_messaging_callback_delivery)
+          allow(::Ai::DuoWorkflows::ExecuteRunService).to receive(:new).and_return(
+            instance_double(::Ai::DuoWorkflows::ExecuteRunService,
+              execute: ServiceResponse.error(message: 'bad runtime', reason: :runtime_mismatch))
+          )
+        end
+
+        it 'returns the error with the created session in the payload', :aggregate_failures do
+          expect(result).to be_error
+          expect(result.reason).to eq(:runtime_mismatch)
+          expect(result.message).to eq('bad runtime')
+          expect(result.payload[:workflow]).to eq(workflow_double)
+        end
+      end
+
+      context 'when creating the session fails' do
+        let(:execute_result) { ServiceResponse.error(message: 'creation failed', reason: :invalid_event) }
+
+        it 'returns the error without starting a run', :aggregate_failures do
+          expect(::Ai::DuoWorkflows::ExecuteRunService).not_to receive(:new)
+
+          expect(result).to be_error
+          expect(result.reason).to eq(:invalid_event)
+        end
+      end
+
+      # CreateWorkflowService reports its refusal reason in payload[:reason]
+      # (ReturnServiceResponses#error), leaving response.reason nil.
+      context 'when creating the session is refused with a payload reason' do
+        let(:execute_result) do
+          ServiceResponse.error(
+            message: 'forbidden to access duo workflow',
+            payload: { reason: :cannot_create_workflow_pipeline }
+          )
+        end
+
+        it 'lifts the payload reason into the response', :aggregate_failures do
+          expect(result).to be_error
+          expect(result.reason).to eq(:cannot_create_workflow_pipeline)
+          expect(result.message).to eq('forbidden to access duo workflow')
+        end
+
+        it 'reports the lifted reason and the namespace to on_flow_failed' do
+          result
+
+          expect(adapter.flow_failed_args).to match(
+            callback_context: hash_including('namespace_path' => project.namespace.full_path),
+            error: :cannot_create_workflow_pipeline,
+            workflow: nil
+          )
+        end
+
+        context 'when the bundle has no container' do
+          let(:trigger_bundle) do
+            described_class::TriggerBundle.new(
+              current_user: current_user,
+              flow_reference: 'slack_assistant/v1',
+              goal: 'What does this project do?'
+            )
+          end
+
+          it 'reports the reason without a namespace' do
+            result
+
+            expect(adapter.flow_failed_args).to match(
+              callback_context: hash_excluding('namespace_path'),
+              error: :cannot_create_workflow_pipeline,
+              workflow: nil
+            )
+          end
+        end
+      end
+
+      context 'when creating the session fails without any reason' do
+        let(:execute_result) { ServiceResponse.error(message: 'creation failed') }
+
+        it 'falls back to :execute_workflow_failed' do
+          result
+
+          expect(adapter.flow_failed_args).to include(error: :execute_workflow_failed)
+        end
+      end
+
+      # The surface resolves the runtime once and sets it on the bundle; the
+      # adapter honours that decision instead of re-deriving it.
+      context 'when the bundle carries an explicit runtime' do
+        let(:trigger_bundle) do
+          described_class::TriggerBundle.new(
+            current_user: current_user,
+            flow_reference: 'slack_assistant/v1',
+            container: project.namespace,
+            goal: 'What does this project do?',
+            runtime: :workhorse
+          )
+        end
+
+        it 'passes it through to the entry point' do
+          result
+
+          expect(::Ai::DuoWorkflows::ExecuteRunService).to have_received(:new)
+            .with(workflow_double, event: { type: :input, text: trigger_bundle.goal }, runtime: :workhorse,
+              context: { client_context: nil }, forward_client_ip: false)
+        end
+      end
+
+      context 'when the bundle carries client context' do
+        let(:trigger_bundle) do
+          described_class::TriggerBundle.new(
+            current_user: current_user,
+            flow_reference: 'slack_assistant/v1',
+            container: project.namespace,
+            goal: 'What does this project do?',
+            client_context: 'Slack context'
+          )
+        end
+
+        it 'passes it through to the entry point' do
+          result
+
+          expect(::Ai::DuoWorkflows::ExecuteRunService).to have_received(:new)
+            .with(workflow_double, event: { type: :input, text: trigger_bundle.goal }, runtime: nil,
+              context: { client_context: 'Slack context' }, forward_client_ip: false)
+        end
+      end
+    end
+
+    context 'when a full-environment flow is pointed at Workhorse' do
+      let(:trigger_bundle) do
+        described_class::TriggerBundle.new(
+          current_user: current_user,
+          flow_reference: 'developer/v1',
+          container: project.namespace,
+          goal: 'Fix the pipeline',
+          runtime: :workhorse
+        )
+      end
+
+      it 'refuses before creating a session, so no row is left behind', :aggregate_failures do
+        expect(::Ai::DuoWorkflows::CreateWorkflowService).not_to receive(:new)
+        expect(::Ai::DuoWorkflows::ExecuteRunService).not_to receive(:new)
+
+        expect(result).to be_error
+        expect(result.reason).to eq(:unsupported_environment)
+      end
+    end
+
+    context 'when the bundle names a flow that is not registered' do
+      let(:trigger_bundle) do
+        described_class::TriggerBundle.new(
+          current_user: current_user,
+          flow_reference: 'unregistered_flow/v1',
+          container: project.namespace,
+          goal: 'What does this project do?',
+          runtime: :workhorse
+        )
+      end
+
+      before do
+        allow(::Ai::DuoWorkflows::ExecuteRunService).to receive(:supports?).and_return(true)
+      end
+
+      it 'refuses before creating a session', :aggregate_failures do
+        expect(::Ai::DuoWorkflows::CreateWorkflowService).not_to receive(:new)
+
+        expect(result).to be_error
+        expect(result.reason).to eq(:unknown_flow)
+      end
+    end
+
+    it 'leaves service-account provisioning to the CI runtime, which keeps adding the membership' do
+      expect(::Ai::ServiceAccountMemberAddService).not_to receive(:new)
+      expect(::Gitlab::Auth::Identity).not_to receive(:link_from_web_request)
+
+      result
+
+      expect(::Ai::Catalog::ExecuteWorkflowService).to have_received(:new)
+        .with(current_user, hash_including(runtime: :ci, provision_membership: true))
+    end
+
+    context 'when the CI runtime fails to provision the service account' do
+      let(:execute_result) { ServiceResponse.error(message: 'Failed to add SA', reason: :service_account_error) }
+
+      it 'returns the runtime reason' do
         expect(result).to be_error
         expect(result.reason).to eq(:service_account_error)
       end
 
-      it 'calls on_flow_failed with workflow: nil' do
+      it 'calls on_flow_failed with that reason and workflow: nil' do
         result
         expect(adapter.flow_failed_args).to include(error: :service_account_error, workflow: nil)
+      end
+
+      context 'when the session was already created' do
+        let(:execute_result) do
+          ServiceResponse.error(message: 'Failed to add SA', reason: :service_account_error,
+            payload: { workflow: workflow_double })
+        end
+
+        it 'claims its delivery so the stuck-workflow reaper does not report the failure again' do
+          expect(workflow_double).to receive(:claim_messaging_callback_delivery)
+
+          result
+        end
       end
     end
 
@@ -218,7 +622,7 @@ RSpec.describe Ai::Messaging::Adapters::Base, feature_category: :duo_agent_platf
     end
 
     context 'when on_flow_failed raises during SA failure' do
-      let(:member_result) { ServiceResponse.error(message: 'Failed to add SA') }
+      let(:execute_result) { ServiceResponse.error(message: 'Failed to add SA', reason: :service_account_error) }
 
       let(:adapter) do
         klass = Class.new(concrete_adapter_class) do
@@ -416,70 +820,6 @@ RSpec.describe Ai::Messaging::Adapters::Base, feature_category: :duo_agent_platf
         result
       end
     end
-
-    describe 'composite identity linking' do
-      # Use let (not let_it_be) for state mutated via update! and stub_feature_flags.
-      let(:service_account) { create(:user, :service_account) }
-      let(:oauth_app) { create(:oauth_application, name: 'Duo Workflow', scopes: %w[ai_workflows mcp user:*]) }
-
-      before do
-        service_account.update!(composite_identity_enforced: true)
-        ::Ai::Setting.for_organization(project.organization).update!(duo_workflow_oauth_application: oauth_app)
-      end
-
-      it 'calls link_from_web_request' do
-        expect(::Gitlab::Auth::Identity).to receive(:link_from_web_request).with(
-          service_account: service_account,
-          scoped_user: current_user
-        )
-
-        result
-      end
-
-      context 'when oauth application is not configured' do
-        before do
-          ::Ai::Setting.for_organization(project.organization).update!(duo_workflow_oauth_application: nil)
-        end
-
-        it 'does not call link_from_web_request' do
-          expect(::Gitlab::Auth::Identity).not_to receive(:link_from_web_request)
-          result
-        end
-      end
-
-      context 'when organization-scoped AI settings are enabled' do
-        let(:organization_oauth_app) do
-          create(:oauth_application, name: 'Duo Workflow Org', scopes: %w[ai_workflows mcp user:*])
-        end
-
-        before do
-          ::Ai::Setting.for_organization(project.organization).update!(duo_workflow_oauth_application: nil)
-          ::Ai::Setting.for_organization(project.organization).update!(
-            duo_workflow_oauth_application: organization_oauth_app
-          )
-        end
-
-        it 'calls link_from_web_request' do
-          expect(::Gitlab::Auth::Identity).to receive(:link_from_web_request).with(
-            service_account: service_account,
-            scoped_user: current_user
-          )
-
-          result
-        end
-      end
-
-      context 'when SA does not enforce composite identity' do
-        before do
-          service_account.update!(composite_identity_enforced: false)
-        end
-
-        it 'does not call link_from_web_request' do
-          expect(::Gitlab::Auth::Identity).not_to receive(:link_from_web_request)
-          result
-        end
-      end
-    end
   end
 
   describe '#with_lifecycle_hooks' do
@@ -526,10 +866,18 @@ RSpec.describe Ai::Messaging::Adapters::Base, feature_category: :duo_agent_platf
       end
 
       it 'still delivers a failure when the block returns a workflow (no silent limbo)' do
+        allow(workflow_double).to receive(:claim_messaging_callback_delivery)
+
         adapter.with_lifecycle_hooks { |_ctx| [ServiceResponse.error(message: 'x'), workflow_double] }
 
         expect(adapter.flow_enqueued_args).to be_nil
         expect(adapter.flow_failed_args).to include(error: :execute_workflow_failed, workflow: nil)
+      end
+
+      it 'claims the delivery so a later drop does not report the same failure' do
+        expect(workflow_double).to receive(:claim_messaging_callback_delivery)
+
+        adapter.with_lifecycle_hooks { |_ctx| [ServiceResponse.error(message: 'x'), workflow_double] }
       end
     end
 
@@ -658,6 +1006,12 @@ RSpec.describe Ai::Messaging::Adapters::Base, feature_category: :duo_agent_platf
     describe '#on_flow_completed' do
       it 'is a no-op by default' do
         expect(adapter.on_flow_completed(callback_context: {}, workflow: nil)).to be_nil
+      end
+    end
+
+    describe '#on_approval_required' do
+      it 'reports success by default so CallbackWorker does not retry a surface with nothing to render' do
+        expect(adapter.on_approval_required(callback_context: {}, workflow: nil)).to be(true)
       end
     end
 

@@ -23,7 +23,12 @@ FactoryBot.modify do
 
     trait :duo_workflow_input_required do
       action { Todo::DUO_WORKFLOW_INPUT_REQUIRED }
-      target { association(:duo_workflows_workflow) }
+      target { project ? association(:duo_workflows_workflow, project: project) : association(:duo_workflows_workflow) }
+    end
+
+    trait :orbit_access do
+      action { Todo::ORBIT_ACCESS_GRANTED }
+      target { user }
     end
   end
 end

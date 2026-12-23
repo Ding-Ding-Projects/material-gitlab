@@ -16,11 +16,11 @@ RSpec.describe WorkItems::ParentLinks::BaseService, feature_category: :portfolio
   let(:described_class_descendant) { WorkItems::ParentLinksService }
 
   describe '#execute' do
-    subject { described_class_descendant.new(work_item, user, params).execute }
+    subject(:execute_service) { described_class_descendant.new(work_item, user, params).execute }
 
     context 'when user has sufficient permissions' do
       it 'raises NotImplementedError' do
-        expect { subject }.to raise_error(NotImplementedError)
+        expect { execute_service }.to raise_error(NotImplementedError)
       end
     end
   end

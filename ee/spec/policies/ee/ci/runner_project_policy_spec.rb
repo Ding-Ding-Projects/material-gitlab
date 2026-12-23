@@ -62,22 +62,22 @@ RSpec.describe Ci::RunnerProjectPolicy, feature_category: :runner_core do
       end
 
       context 'when user has other custom permissions but not admin_runners' do
-        let!(:role) { create(:member_role, :guest, :read_runners, namespace: group) }
-        let!(:membership) { create(:group_member, :guest, member_role: role, user: user, source: group) }
+        let_it_be(:role) { create(:member_role, :guest, :read_runners, namespace: group) }
+        let_it_be(:membership) { create(:group_member, :guest, member_role: role, user: user, source: group) }
 
         it { expect_disallowed :unassign_runner }
       end
 
       context 'when user is a member without custom roles' do
-        let!(:membership) { create(:group_member, :guest, user: user, source: group) }
+        let_it_be(:membership) { create(:group_member, :guest, user: user, source: group) }
 
         it { expect_disallowed :unassign_runner }
       end
 
       context 'when user has admin_runners permission on different group' do
         let_it_be(:other_group) { create(:group) }
-        let!(:role) { create(:member_role, :guest, :admin_runners, namespace: other_group) }
-        let!(:membership) { create(:group_member, :guest, member_role: role, user: user, source: other_group) }
+        let_it_be(:role) { create(:member_role, :guest, :admin_runners, namespace: other_group) }
+        let_it_be(:membership) { create(:group_member, :guest, member_role: role, user: user, source: other_group) }
 
         it { expect_disallowed :unassign_runner }
       end

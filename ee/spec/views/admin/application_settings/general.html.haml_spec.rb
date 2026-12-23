@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'admin/application_settings/general.html.haml' do
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be(:user) { create(:admin) }
   let_it_be(:app_settings) { build(:application_setting) }
+  let(:user) { build_stubbed(:admin) }
 
   subject { rendered }
 
@@ -28,7 +28,7 @@ RSpec.describe 'admin/application_settings/general.html.haml' do
       let(:license_allows) { false }
 
       it 'does not show the Maintenance mode section' do
-        expect(rendered).not_to have_css('#js-maintenance-mode-toggle')
+        expect(rendered).to have_no_css('#js-maintenance-mode-toggle')
       end
     end
 

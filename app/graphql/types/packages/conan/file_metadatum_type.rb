@@ -10,6 +10,7 @@ module Types
         implements Types::Packages::FileMetadataType
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :conan_file_type, ::Types::Packages::Conan::MetadatumFileTypeEnum, null: false,
           description: 'Type of the Conan file.'

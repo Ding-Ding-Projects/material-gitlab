@@ -22,6 +22,11 @@ const REVIEW_STATE_ICONS = {
     backgroundClass: 'gl-bg-status-neutral',
     foregroundClass: 'gl-fill-status-neutral',
   },
+  REVIEW_FAILED: {
+    name: 'warning',
+    backgroundClass: 'gl-bg-status-warning',
+    foregroundClass: 'gl-fill-status-warning',
+  },
 };
 
 export default {

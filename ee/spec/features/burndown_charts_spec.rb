@@ -13,6 +13,9 @@ RSpec.describe 'Burndown charts', :js, feature_category: :team_planning do
     let(:project) { create(:project) }
     let(:milestone_1) { create(:milestone, start_date: Date.current, due_date: Date.tomorrow, project: project) }
     let(:milestone_empty) { create(:milestone, start_date: nil, due_date: nil, project: project) }
+    let(:milestone_without_issues) do
+      create(:milestone, start_date: Date.current, due_date: Date.tomorrow, project: project)
+    end
 
     before do
       project.add_maintainer(current_user)
@@ -20,13 +23,19 @@ RSpec.describe 'Burndown charts', :js, feature_category: :team_planning do
     end
 
     it 'presents no issues alert' do
-      visit project_milestone_path(milestone_empty.project, milestone_empty)
-      expect(page).to have_content('Assign some issues to this milestone.')
+      visit project_milestone_path(milestone_without_issues.project, milestone_without_issues)
+      expect(page).to have_text('No work items in this milestone')
     end
 
     it 'presents no dates alert' do
       visit project_milestone_path(milestone_empty.project, milestone_empty)
-      expect(page).to have_content('Add a start date and due date')
+      expect(page).to have_text('Add a start date and due date')
+    end
+
+    it 'hides the no issues alert while the dates are missing', :aggregate_failures do
+      visit project_milestone_path(milestone_empty.project, milestone_empty)
+      expect(page).to have_text('Add a start date and due date')
+      expect(page).to have_no_text('No work items in this milestone')
     end
 
     it 'presents burndown charts when available' do
@@ -34,7 +43,7 @@ RSpec.describe 'Burndown charts', :js, feature_category: :team_planning do
       visit project_milestone_path(milestone_1.project, milestone_1)
 
       expect(page).to have_css('.burndown-chart')
-      expect(page).to have_content('Burndown chart')
+      expect(page).to have_text('Burndown chart')
     end
   end
 
@@ -51,7 +60,7 @@ RSpec.describe 'Burndown charts', :js, feature_category: :team_planning do
 
     it 'presents no dates alert' do
       visit group_milestone_path(milestone_empty.group, milestone_empty)
-      expect(page).to have_content('Add a start date and due date')
+      expect(page).to have_text('Add a start date and due date')
     end
 
     it 'presents burndown charts when available' do
@@ -60,7 +69,7 @@ RSpec.describe 'Burndown charts', :js, feature_category: :team_planning do
       visit group_milestone_path(milestone_1.group, milestone_1)
 
       expect(page).to have_css('div.burndown-chart')
-      expect(page).to have_content('Burndown chart')
+      expect(page).to have_text('Burndown chart')
     end
   end
 end

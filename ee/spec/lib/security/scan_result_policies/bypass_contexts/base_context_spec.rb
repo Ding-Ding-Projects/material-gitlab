@@ -16,17 +16,17 @@ RSpec.describe Security::ScanResultPolicies::BypassContexts::BaseContext, featur
   end
 
   describe '#audit_name' do
-    it 'raises NotImplementedError' do
-      expect { context.audit_name(:user) }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { context.audit_name(:user) }.to raise_error(Gitlab::AbstractMethodError)
     end
   end
 
   describe '#audit_message' do
-    it 'raises NotImplementedError' do
+    it 'raises Gitlab::AbstractMethodError' do
       expect do
         context.audit_message(bypass_type: :user, identifier: 1,
           branch_name: 'main', project: project, user: user, security_policy: security_policy)
-      end.to raise_error(NotImplementedError)
+      end.to raise_error(Gitlab::AbstractMethodError)
     end
   end
 

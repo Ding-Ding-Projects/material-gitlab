@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUserMergeRequestsWithAppliedScanResultPoliciesMetric do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUserMergeRequestsWithAppliedScanResultPoliciesMetric, feature_category: :security_policy_management do
   let_it_be(:user_1) { create(:user) }
   let_it_be(:user_2) { create(:user) }
 

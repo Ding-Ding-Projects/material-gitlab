@@ -40,6 +40,7 @@ RSpec.describe Types::Repository::BlobType, feature_category: :source_code_manag
       :project_blob_path_root,
       :simple_viewer,
       :rich_viewer,
+      :auxiliary_viewer,
       :plain_data,
       :can_modify_blob,
       :can_modify_blob_with_web_ide,

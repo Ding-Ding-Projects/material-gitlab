@@ -1,0 +1,10 @@
+---
+name: ai_flow_schedule_transient_failures
+description: Count transient scheduled automation failures by time and count instead of the 3-strike rule
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/639879
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284877
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/650210
+milestone: '19.8'
+group: group::dap events
+type: gitlab_com_derisk
+default_enabled: false

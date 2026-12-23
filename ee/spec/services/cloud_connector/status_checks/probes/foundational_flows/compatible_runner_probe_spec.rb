@@ -50,7 +50,7 @@ RSpec.describe CloudConnector::StatusChecks::Probes::FoundationalFlows::Compatib
 
     def create_eligible_runner(runner_type:, active: true, tags: [duo_tag], executor: :docker, **runner_args)
       runner = create(:ci_runner, runner_type, active: active, tag_list: tags, **runner_args)
-      create(:ci_runner_machine, runner: runner, executor_type: executor) if executor
+      create(:ci_runner_manager, runner: runner, executor_type: executor) if executor
       runner
     end
 
@@ -111,8 +111,8 @@ RSpec.describe CloudConnector::StatusChecks::Probes::FoundationalFlows::Compatib
     context 'with multiple managers where at least one is docker-compatible' do
       before do
         runner = create(:ci_runner, :instance, active: true, tag_list: [duo_tag])
-        create(:ci_runner_machine, runner: runner, executor_type: :shell)
-        create(:ci_runner_machine, runner: runner, executor_type: :kubernetes)
+        create(:ci_runner_manager, runner: runner, executor_type: :shell)
+        create(:ci_runner_manager, runner: runner, executor_type: :kubernetes)
       end
 
       it_behaves_like 'a successful probe'
@@ -121,7 +121,7 @@ RSpec.describe CloudConnector::StatusChecks::Probes::FoundationalFlows::Compatib
     context 'when the persisted executor_type column is stale but the cached value is docker-compatible' do
       before do
         runner = create(:ci_runner, :instance, active: true, tag_list: [duo_tag])
-        manager = create(:ci_runner_machine, runner: runner, executor_type: :unknown)
+        manager = create(:ci_runner_manager, runner: runner, executor_type: :unknown)
         manager.cache_attributes(executor_type: 'docker')
       end
 

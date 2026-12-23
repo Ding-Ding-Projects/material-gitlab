@@ -1,0 +1,15 @@
+inherit_from:
+  - ../config/rubocop.yml
+
+# This gem does not depend on ActiveSupport, so it has no squish, pluck or index_by.
+Rails/IndexBy:
+  Enabled: false
+
+Rails/Pluck:
+  Enabled: false
+
+Rails/SquishedSQLHeredocs:
+  Enabled: false
+
+RSpec/MultipleMemoizedHelpers:
+  Max: 15

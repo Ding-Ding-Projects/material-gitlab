@@ -33,7 +33,7 @@ describe('StorageUsageStatistics', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
   let wrapper;
 
-  const createComponent = ({ props = {}, provide = {}, apolloData = defaultApolloData } = {}) => {
+  const createComponent = ({ provide = {}, apolloData = defaultApolloData } = {}) => {
     const queryHandlerMock = jest.fn().mockResolvedValue({
       data: apolloData,
     });
@@ -51,7 +51,6 @@ describe('StorageUsageStatistics', () => {
         additionalPurchasedStorageSize: namespace.additionalPurchasedStorageSize,
         usedStorage: namespace.rootStorageStatistics.storageSize,
         loading: false,
-        ...props,
       },
       provide: {
         ...defaultNamespaceProvideValues,
@@ -150,8 +149,10 @@ describe('StorageUsageStatistics', () => {
           await nextTick();
         });
 
-        it('shows modal when button is clicked', () => {
-          expect(findLimitedAccessModal().isVisible()).toBe(true);
+        describe('when button is clicked', () => {
+          it('shows modal', () => {
+            expect(findLimitedAccessModal().isVisible()).toBe(true);
+          });
         });
       });
 
@@ -271,13 +272,18 @@ describe('StorageUsageStatistics', () => {
   });
 
   describe('NamespaceLimitsTotalStorageAvailableBreakdownCard', () => {
-    it('does not render when not in the namespace storage enforcement', () => {
-      createComponent({
-        provide: {
-          isUsingNamespaceEnforcement: false,
-        },
+    describe('when not in the namespace storage enforcement', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            isUsingNamespaceEnforcement: false,
+          },
+        });
       });
-      expect(findNamespaceLimitsTotalStorageAvailableBreakdownCard().exists()).toBe(false);
+
+      it('does not render', () => {
+        expect(findNamespaceLimitsTotalStorageAvailableBreakdownCard().exists()).toBe(false);
+      });
     });
 
     it('does not render if there is no plan information', () => {
@@ -290,91 +296,126 @@ describe('StorageUsageStatistics', () => {
       expect(findNamespaceLimitsTotalStorageAvailableBreakdownCard().exists()).toBe(false);
     });
 
-    it('renders when not in the namespace storage enforcement but IS in pre-enforcement', () => {
-      createComponent({
-        provide: {
-          isUsingNamespaceEnforcement: false,
-          isInNamespaceLimitsPreEnforcement: true,
-        },
+    describe('when not in the namespace storage enforcement but IS in pre-enforcement', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            isUsingNamespaceEnforcement: false,
+            isInNamespaceLimitsPreEnforcement: true,
+          },
+        });
       });
 
-      expect(findNamespaceLimitsTotalStorageAvailableBreakdownCard().exists()).toBe(true);
+      it('renders', () => {
+        expect(findNamespaceLimitsTotalStorageAvailableBreakdownCard().exists()).toBe(true);
+      });
     });
 
-    it('passes correct props when the namespace is using namespace enforcement', () => {
-      createComponent();
+    describe('when the namespace is using namespace enforcement', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findNamespaceLimitsTotalStorageAvailableBreakdownCard().props()).toEqual({
-        purchasedStorage: namespace.additionalPurchasedStorageSize,
-        loading: false,
+      it('passes correct props', () => {
+        expect(findNamespaceLimitsTotalStorageAvailableBreakdownCard().props()).toEqual({
+          purchasedStorage: namespace.additionalPurchasedStorageSize,
+          loading: false,
+        });
       });
     });
   });
 
   describe('NoLimitsPurchasedStorageBreakdownCard', () => {
-    it('does not render when namespace is using namespace enforcement', () => {
-      createComponent();
-      expect(findNoLimitsPurchasedStorageBreakdownCard().exists()).toBe(false);
-    });
-
-    it('does not render when namespace is using project enforcement with limits', () => {
-      createComponent({
-        provide: {
-          isUsingNamespaceEnforcement: false,
-          isUsingProjectEnforcementWithLimits: true,
-          perProjectStorageLimit: 1,
-        },
-      });
-      expect(findNoLimitsPurchasedStorageBreakdownCard().exists()).toBe(false);
-    });
-
-    it('does not render when namespace IS using project enforcement with no limits but IS in pre-enforcement', () => {
-      createComponent({
-        provide: {
-          isInNamespaceLimitsPreEnforcement: true,
-          isUsingNamespaceEnforcement: false,
-          isUsingProjectEnforcementWithNoLimits: true,
-          perProjectStorageLimit: 0,
-        },
+    describe('when namespace is using namespace enforcement', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findNoLimitsPurchasedStorageBreakdownCard().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findNoLimitsPurchasedStorageBreakdownCard().exists()).toBe(false);
+      });
     });
 
-    it('passes correct props when namespace IS using project enforcement with no limits', () => {
-      createComponent({
-        provide: {
-          isUsingNamespaceEnforcement: false,
-          isUsingProjectEnforcementWithNoLimits: true,
-          perProjectStorageLimit: 0,
-        },
+    describe('when namespace is using project enforcement with limits', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            isUsingNamespaceEnforcement: false,
+            isUsingProjectEnforcementWithLimits: true,
+            perProjectStorageLimit: 1,
+          },
+        });
       });
 
-      expect(findNoLimitsPurchasedStorageBreakdownCard().props()).toEqual({
-        purchasedStorage: namespace.additionalPurchasedStorageSize,
-        loading: false,
+      it('does not render', () => {
+        expect(findNoLimitsPurchasedStorageBreakdownCard().exists()).toBe(false);
+      });
+    });
+
+    describe('when namespace IS using project enforcement with no limits but IS in pre-enforcement', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            isInNamespaceLimitsPreEnforcement: true,
+            isUsingNamespaceEnforcement: false,
+            isUsingProjectEnforcementWithNoLimits: true,
+            perProjectStorageLimit: 0,
+          },
+        });
+      });
+
+      it('does not render', () => {
+        expect(findNoLimitsPurchasedStorageBreakdownCard().exists()).toBe(false);
+      });
+    });
+
+    describe('when namespace IS using project enforcement with no limits', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            isUsingNamespaceEnforcement: false,
+            isUsingProjectEnforcementWithNoLimits: true,
+            perProjectStorageLimit: 0,
+          },
+        });
+      });
+
+      it('passes correct props', () => {
+        expect(findNoLimitsPurchasedStorageBreakdownCard().props()).toEqual({
+          purchasedStorage: namespace.additionalPurchasedStorageSize,
+          loading: false,
+        });
       });
     });
   });
 
   describe('ProjectLimitsExcessStorageBreakdownCard', () => {
-    it('does not render when the namespace is NOT using project enforcement with limits', () => {
-      createComponent();
-      expect(findProjectLimitsExcessStorageBreakdownCard().exists()).toBe(false);
-    });
-
-    it('passes correct props when the namespace IS using project enforcement with limits', () => {
-      createComponent({
-        provide: {
-          isUsingNamespaceEnforcement: false,
-          isUsingProjectEnforcementWithLimits: true,
-        },
+    describe('when the namespace is NOT using project enforcement with limits', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findProjectLimitsExcessStorageBreakdownCard().props()).toEqual({
-        purchasedStorage: namespace.additionalPurchasedStorageSize,
-        limitedAccessModeEnabled: false,
-        loading: false,
+      it('does not render', () => {
+        expect(findProjectLimitsExcessStorageBreakdownCard().exists()).toBe(false);
+      });
+    });
+
+    describe('when the namespace IS using project enforcement with limits', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            isUsingNamespaceEnforcement: false,
+            isUsingProjectEnforcementWithLimits: true,
+          },
+        });
+      });
+
+      it('passes correct props', () => {
+        expect(findProjectLimitsExcessStorageBreakdownCard().props()).toEqual({
+          purchasedStorage: namespace.additionalPurchasedStorageSize,
+          limitedAccessModeEnabled: false,
+          loading: false,
+        });
       });
     });
 
@@ -391,7 +432,7 @@ describe('StorageUsageStatistics', () => {
     });
 
     describe('when namespace is subject to high limit and not above size limit', () => {
-      it('hides ProjectLimitsExcessStorageBreakdownCard when subject', () => {
+      beforeEach(() => {
         createComponent({
           provide: {
             isUsingNamespaceEnforcement: false,
@@ -400,6 +441,9 @@ describe('StorageUsageStatistics', () => {
             aboveSizeLimit: false,
           },
         });
+      });
+
+      it('hides ProjectLimitsExcessStorageBreakdownCard', () => {
         expect(findProjectLimitsExcessStorageBreakdownCard().exists()).toBe(false);
       });
     });

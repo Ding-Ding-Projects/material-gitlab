@@ -13,6 +13,8 @@ RSpec.describe Ci::JobDefinition, feature_category: :continuous_integration do
     let!(:parent) { model.project }
   end
 
+  it_behaves_like 'a CI model that detaches archived partitions'
+
   describe 'associations' do
     it { is_expected.to belong_to(:project) }
   end
@@ -36,6 +38,14 @@ RSpec.describe Ci::JobDefinition, feature_category: :continuous_integration do
           end
 
           it { is_expected.to be_valid }
+
+          context 'with a target audience' do
+            let(:config) do
+              { id_tokens: { TEST_JWT_TOKEN: { aud: 'https://gitlab.test', target_audience: 'registry' } } }
+            end
+
+            it { is_expected.to be_valid }
+          end
         end
 
         context 'with interruptible' do
@@ -54,6 +64,18 @@ RSpec.describe Ci::JobDefinition, feature_category: :continuous_integration do
           let(:config) { { options: { script: ['echo test'] } } }
 
           it { is_expected.to be_valid }
+
+          context 'with a description' do
+            let(:config) { { options: { script: ['echo test'], description: 'Unit tests' } } }
+
+            it { is_expected.to be_valid }
+          end
+
+          context 'with a description longer than 128 characters' do
+            let(:config) { { options: { script: ['echo test'], description: 'a' * 129 } } }
+
+            it { is_expected.not_to be_valid }
+          end
 
           context 'for release with type and direct_asset_path in asset links' do
             let(:config) do
@@ -139,6 +161,12 @@ RSpec.describe Ci::JobDefinition, feature_category: :continuous_integration do
                 }
               }
             end
+
+            it { is_expected.to be_valid }
+          end
+
+          context 'with inputs_order' do
+            let(:config) { { options: { inputs_order: %w[environment_name a] } } }
 
             it { is_expected.to be_valid }
           end
@@ -269,6 +297,15 @@ RSpec.describe Ci::JobDefinition, feature_category: :continuous_integration do
                 'object property at `/options/release/assets/links/0/unknown_prop` is a disallowed additional property')
             end
           end
+
+          context 'when inputs_order contains a non-string' do
+            let(:config) { { options: { inputs_order: ['a', 1] } } }
+
+            it 'is invalid' do
+              expect(job_definition).not_to be_valid
+              expect(job_definition.errors[:config]).to include('value at `/options/inputs_order/1` is not a string')
+            end
+          end
         end
 
         context 'with invalid id_tokens' do
@@ -279,6 +316,16 @@ RSpec.describe Ci::JobDefinition, feature_category: :continuous_integration do
             expect(job_definition.errors[:config]).to include(
               'object property at `/id_tokens/TEST_JWT_TOKEN/id_token` is a disallowed additional property',
               'object at `/id_tokens/TEST_JWT_TOKEN` is missing required properties: aud')
+          end
+
+          context 'when the target audience is not a string' do
+            let(:config) { { id_tokens: { TEST_JWT_TOKEN: { aud: 'https://gitlab.test', target_audience: ['registry'] } } } }
+
+            it 'is invalid' do
+              expect(job_definition).not_to be_valid
+              expect(job_definition.errors[:config]).to include(
+                'value at `/id_tokens/TEST_JWT_TOKEN/target_audience` is not a string')
+            end
           end
         end
 

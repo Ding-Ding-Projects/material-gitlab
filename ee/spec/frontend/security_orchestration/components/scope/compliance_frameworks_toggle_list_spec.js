@@ -64,20 +64,24 @@ describe('ComplianceFrameworksToggleList', () => {
       expect(editButton.text()).toBe('Edit compliance framework');
     });
 
-    it('does not render edit button when editPath is not provided', () => {
+    it('renders no edit button for the framework without an editPath', () => {
       expect(findAllButtons()).toHaveLength(3);
     });
   });
 
   describe('projects exceed page size', () => {
-    it('renders correct label when project list is bigger then default page size', () => {
-      createComponent({
-        propsData: {
-          defaultProjectPageSize: 2,
-        },
+    describe('when project list is bigger than default page size', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            defaultProjectPageSize: 2,
+          },
+        });
       });
 
-      expect(findHeader().text()).toBe('2+ projects which have compliance framework:');
+      it('renders correct label', () => {
+        expect(findHeader().text()).toBe('2+ projects which have compliance framework:');
+      });
     });
   });
 

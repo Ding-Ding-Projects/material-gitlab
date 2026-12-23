@@ -16,7 +16,7 @@ RSpec.describe 'Profile > CI shared runner limits', :freeze_time, feature_catego
     create(:project, :repository, namespace: namespace, shared_runners_enabled: true)
   end
 
-  let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project, sha: project.commit.sha, ref: 'master') }
+  let_it_be(:pipeline) { create(:ci_pipeline, project: project, sha: project.commit.sha, ref: 'master') }
   let_it_be(:job) { create(:ci_build, pipeline: pipeline) }
 
   before do

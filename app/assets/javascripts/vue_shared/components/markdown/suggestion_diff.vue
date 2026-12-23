@@ -24,6 +24,11 @@ export default {
       required: false,
       default: false,
     },
+    hideActions: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     helpPagePath: {
       type: String,
       required: true,
@@ -88,6 +93,7 @@ export default {
       :default-commit-message="defaultCommitMessage"
       :inapplicable-reason="suggestion.inapplicable_reason"
       :failed-to-load-metadata="failedToLoadMetadata"
+      :hide-actions="hideActions"
       @apply="applySuggestion"
       @apply-batch="applySuggestionBatch"
       @add-to-batch="addSuggestionToBatch"

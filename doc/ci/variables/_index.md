@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD variables
 description: Configuration, usage, and security.
 ---
@@ -124,7 +124,7 @@ all variables become available to the pipeline.
 
 {{< history >}}
 
-- Default visibility [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195494) from **Visible** to **Masked** in GitLab 18.3.
+- Default visibility [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195494) from {{< ui text="CiVariables|Visible" >}} to {{< ui text="CiVariables|Masked" >}} in GitLab 18.3.
 
 {{< /history >}}
 
@@ -136,22 +136,22 @@ Prerequisites:
 
 To add or update variables in the project settings:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. Select **Add variable** and fill in the details:
-   - **Key**: Must be one line, with no spaces, using only letters, numbers, or `_`.
-   - **Value**: The value is limited to 10,000 characters, but also bounded by any limits in the
-     runner's operating system. The value has extra limitations if **Visibility** is set to **Masked**
-     or **Masked and hidden**.
-   - **Type**: `Variable` (default) or [`File`](#use-file-type-cicd-variables).
-   - **Environment scope**: Optional. **All (default)** (`*`), a specific [environment](../environments/_index.md),
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Select {{< ui text="CiVariables|Add variable" >}} and fill in the details:
+   - {{< ui text="Key" >}}: Must be one line, with no spaces, using only letters, numbers, or `_`.
+   - {{< ui text="Value" >}}: The value is limited to 10,000 characters, but also bounded by any limits in the
+     runner's operating system. The value has extra limitations if {{< ui text="Visibility" >}} is set to {{< ui text="CiVariables|Masked" >}}
+     or {{< ui text="CiVariables|Masked and hidden" >}}.
+   - {{< ui text="Type" >}}: `Variable` (default) or [`File`](#use-file-type-cicd-variables).
+   - {{< ui text="Environments" >}}: Optional. {{< ui text="All (default)" >}} (`*`), a specific [environment](../environments/_index.md),
      or a wildcard environment scope.
-   - **Protect variable** Optional. If selected, the variable is only available in pipelines
+   - {{< ui text="CiVariables|Protect variable" >}} Optional. If selected, the variable is only available in pipelines
      that run on protected branches or protected tags.
-   - **Visibility**: Select **Visible**, **Masked** (default), or **Masked and hidden**.
-   - **Expand variable reference**: Optional. If selected, the variable can reference another variable.
-     It is not possible to reference another variable if **Visibility** is set to **Masked** or **Masked and hidden**.
+   - {{< ui text="Visibility" >}}: Select {{< ui text="CiVariables|Visible" >}}, {{< ui text="CiVariables|Masked" >}} (default), or {{< ui text="CiVariables|Masked and hidden" >}}.
+   - {{< ui text="CiVariables|Expand variable reference" >}}: Optional. If selected, the variable can reference another variable.
+     It is not possible to reference another variable if {{< ui text="Visibility" >}} is set to {{< ui text="CiVariables|Masked" >}} or {{< ui text="CiVariables|Masked and hidden" >}}.
 
 Alternatively, project variables can be added [by using the API](../../api/project_level_variables.md).
 
@@ -159,11 +159,11 @@ Alternatively, project variables can be added [by using the API](../../api/proje
 
 {{< history >}}
 
-- Default visibility [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195494) from **Visible** to **Masked** in GitLab 18.3.
+- Default visibility [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195494) from {{< ui text="CiVariables|Visible" >}} to {{< ui text="CiVariables|Masked" >}} in GitLab 18.3.
 
 {{< /history >}}
 
-You can make a CI/CD variable available to all projects in a group. Groups can have a maximum of 30000 CI/CD variables.
+You can make a CI/CD variable available to all projects in a group. Groups can have a maximum of 30,000 CI/CD variables, or 1,000 on GitLab.com.
 
 Prerequisites:
 
@@ -171,23 +171,23 @@ Prerequisites:
 
 To add a group variable:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. Select **Add variable** and fill in the details:
-   - **Key**: Must be one line, with no spaces, using only letters, numbers, or `_`.
-   - **Value**: The value is limited to 10,000 characters, but also bounded by any limits in the
-     runner's operating system. The value has extra limitations if **Visibility** is set to **Masked**
-     or **Masked and hidden**.
-   - **Type**: `Variable` (default) or [`File`](#use-file-type-cicd-variables).
-   - **Protect variable** Optional. If selected, the variable is only available in pipelines
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Select {{< ui text="CiVariables|Add variable" >}} and fill in the details:
+   - {{< ui text="Key" >}}: Must be one line, with no spaces, using only letters, numbers, or `_`.
+   - {{< ui text="Value" >}}: The value is limited to 10,000 characters, but also bounded by any limits in the
+     runner's operating system. The value has extra limitations if {{< ui text="Visibility" >}} is set to {{< ui text="CiVariables|Masked" >}}
+     or {{< ui text="CiVariables|Masked and hidden" >}}.
+   - {{< ui text="Type" >}}: `Variable` (default) or [`File`](#use-file-type-cicd-variables).
+   - {{< ui text="CiVariables|Protect variable" >}} Optional. If selected, the variable is only available in pipelines
      that run on protected branches or protected tags.
-   - **Visibility**: Select **Visible**, **Masked** (default), **Masked and hidden**.
-   - **Expand variable reference**: Optional. If selected, the variable can reference another variable.
-     It is not possible to reference another variable if **Visibility** is set to **Masked** or **Masked and hidden**.
+   - {{< ui text="Visibility" >}}: Select {{< ui text="CiVariables|Visible" >}}, {{< ui text="CiVariables|Masked" >}} (default), {{< ui text="CiVariables|Masked and hidden" >}}.
+   - {{< ui text="CiVariables|Expand variable reference" >}}: Optional. If selected, the variable can reference another variable.
+     It is not possible to reference another variable if {{< ui text="Visibility" >}} is set to {{< ui text="CiVariables|Masked" >}} or {{< ui text="CiVariables|Masked and hidden" >}}.
 
 The group variables that are available in a project are listed in the project's
-**Settings** > **CI/CD** > **Variables** section. Variables from subgroups are recursively inherited.
+{{< ui text="Settings" >}} > {{< ui text="CI/CD" >}} > {{< ui text="Variables" >}} section. Variables from subgroups are recursively inherited.
 
 Alternatively, group variables can be added [by using the API](../../api/group_level_variables.md).
 
@@ -201,11 +201,11 @@ Alternatively, group variables can be added [by using the API](../../api/group_l
 
 To set a group CI/CD variable to only be available for certain environments:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. To the right of the variable, select **Edit** ({{< icon name="pencil" >}}).
-1. For **Environment scope**, select **All (default)** (`*`), a specific [environment](../environments/_index.md),
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. To the right of the variable, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
+1. For {{< ui text="Environments" >}}, select {{< ui text="All (default)" >}} (`*`), a specific [environment](../environments/_index.md),
    or a wildcard environment scope.
 
 ### For an instance
@@ -219,8 +219,8 @@ To set a group CI/CD variable to only be available for certain environments:
 
 {{< history >}}
 
-- Default visibility [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195494) from **Visible** to **Masked** in GitLab 18.3.
-- **Masked and hidden** option [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/592708) in GitLab 19.0.
+- Default visibility [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195494) from {{< ui text="CiVariables|Visible" >}} to {{< ui text="CiVariables|Masked" >}} in GitLab 18.3.
+- {{< ui text="CiVariables|Masked and hidden" >}} option [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/592708) in GitLab 19.0.
 
 {{< /history >}}
 
@@ -232,21 +232,56 @@ Prerequisites:
 
 To add an instance variable:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. Select **Add variable** and fill in the details:
-   - **Key**: Must be one line, with no spaces, using only letters, numbers, or `_`.
-   - **Value**: The value is limited to 10,000 characters, but also bounded by any limits in the
-     runner's operating system. No other limitations if **Visibility** set to **Visible**.
-   - **Type**: `Variable` (default) or `File`.
-   - **Protect variable** Optional. If selected, the variable is only available in pipelines
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Select {{< ui text="CiVariables|Add variable" >}} and fill in the details:
+   - {{< ui text="Key" >}}: Must be one line, with no spaces, using only letters, numbers, or `_`.
+   - {{< ui text="Value" >}}: The value is limited to 10,000 characters, but also bounded by any limits in the
+     runner's operating system. No other limitations if {{< ui text="Visibility" >}} set to {{< ui text="CiVariables|Visible" >}}.
+   - {{< ui text="Type" >}}: `Variable` (default) or `File`.
+   - {{< ui text="CiVariables|Protect variable" >}} Optional. If selected, the variable is only available in pipelines
      that run on protected branches or tags.
-   - **Visibility**: Select **Visible**, **Masked** (default), or **Masked and hidden**.
-   - **Expand variable reference**: Optional. If selected, the variable can reference another variable.
-     It is not possible to reference another variable if **Visibility** is set to **Masked** or **Masked and hidden**.
+   - {{< ui text="Visibility" >}}: Select {{< ui text="CiVariables|Visible" >}}, {{< ui text="CiVariables|Masked" >}} (default), or {{< ui text="CiVariables|Masked and hidden" >}}.
+   - {{< ui text="CiVariables|Expand variable reference" >}}: Optional. If selected, the variable can reference another variable.
+     It is not possible to reference another variable if {{< ui text="Visibility" >}} is set to {{< ui text="CiVariables|Masked" >}} or {{< ui text="CiVariables|Masked and hidden" >}}.
 
 Alternatively, instance variables can be added [by using the API](../../api/instance_level_ci_variables.md).
+
+### Project and group variable limits
+
+{{< history >}}
+
+- Value size limits [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267953) in GitLab 19.7 [with feature flags](../../administration/feature_flags/_index.md) named `ci_project_variable_limits` and `ci_group_variable_limits`. Enabled by default. Disabled on GitLab.com.
+- [Count limits per plan](../../administration/cicd/limits.md#count-limits-per-plan) [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/613420) in GitLab 19.7 with the same feature flags. Enabled by default. Disabled on GitLab.com.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/639853) for group variables in GitLab 19.7.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/639853) for group variables in GitLab 19.8. Feature flag `ci_group_variable_limits` removed.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Project and group variables have a
+[count limit](../../administration/cicd/limits.md#group-and-project-cicd-variable-limits),
+and values are bound by the [shared size limits](../../administration/cicd/limits.md#limit-cicd-variable-values).
+
+| Limit                           | GitLab.com | Default (GitLab Self-Managed and GitLab Dedicated) |
+|---------------------------------|------------|----------------------------------------------------|
+| Variables per project           | 8,000      | 8,000                                              |
+| Variables per group             | 1,000      | 30,000                                             |
+| Value size                      | 128 KiB    | Not set                                            |
+| Value size, file type variables | 1 MiB      | Not set                                            |
+
+GitLab checks the count limit when you add a variable, and the size limits when
+you change a variable value or type. When a limit is exceeded, the variable is
+not saved and GitLab returns an error. For a size limit, the error names the variable.
+
+Existing data is not affected. A project or group that already holds more
+variables than the limit keeps working and can still be edited, and a variable
+whose stored value is already over the size limit keeps working until someone
+changes it.
 
 ## CI/CD variable security
 
@@ -293,7 +328,8 @@ valid [secrets file](../../administration/backup_restore/troubleshooting_backup_
 > [!warning]
 > Masking a CI/CD variable is not a guaranteed way to prevent malicious users from
 > accessing variable values. To ensure security of sensitive information,
-> consider using [external secrets](../secrets/_index.md) and [file type variables](#use-file-type-cicd-variables)
+> consider using [GitLab Secrets Manager](../secrets/secrets_manager/_index.md),
+> [external secrets](../secrets/_index.md), or [file type variables](#use-file-type-cicd-variables)
 > to prevent commands such as `env` or `printenv` from printing secret variables.
 
 You can mask a CI/CD variable for a project, group, or instance to prevent
@@ -307,15 +343,15 @@ Prerequisites:
 
 To mask a variable:
 
-1. For the group, project, or in the **Admin** area, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. Next to the variable you want to protect, select **Edit**.
-1. Under **Visibility**, select **Mask variable**.
-1. Recommended. Clear the [**Expand variable reference**](#allow-cicd-variable-expansion) checkbox.
+1. For the group, project, or in the {{< ui text="Navigation|Admin" >}} area, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Next to the variable you want to protect, select {{< ui text="Edit" >}}.
+1. Under {{< ui text="Visibility" >}}, select {{< ui text="CiVariables|Masked" >}}.
+1. Recommended. Clear the [{{< ui text="CiVariables|Expand variable reference" >}}](#allow-cicd-variable-expansion) checkbox.
    If variable expansion is enabled, the only non-alphanumeric characters you can use in
    the variable value are: `_`, `:`, `@`, `-`, `+`, `.`, `~`, `=`, `/`, and `~`.
    When the setting is disabled, all characters can be used.
-1. Select **Update variable**.
+1. Select {{< ui text="Save changes" >}}.
 
 The value of the variable must:
 
@@ -342,7 +378,7 @@ When `CI_DEBUG_SERVICES` is enabled, the variable value might be revealed. For m
 {{< /history >}}
 
 In addition to masking, you can also prevent the value of CI/CD variables from being revealed
-in the **CI/CD** settings page. Hiding a variable is only possible when creating a new variable,
+in the {{< ui text="CI/CD" >}} settings page. Hiding a variable is only possible when creating a new variable,
 you cannot update an existing variable to be hidden.
 
 Prerequisites:
@@ -350,7 +386,7 @@ Prerequisites:
 - You must have the same role or access level as required to [add a CI/CD variable in the UI](#define-a-cicd-variable-in-the-ui).
 - The variable value must match the [requirements for masked variables](#mask-a-cicd-variable).
 
-To hide a variable, select **Masked and hidden** in the **Visibility** section when
+To hide a variable, select {{< ui text="CiVariables|Masked and hidden" >}} in the {{< ui text="Visibility" >}} section when
 you [add a new CI/CD variable in the UI](#define-a-cicd-variable-in-the-ui).
 After you save the variable, the variable can be used in CI/CD pipelines, but cannot
 be revealed in the UI again.
@@ -369,11 +405,11 @@ Prerequisites:
 
 To set a variable as protected:
 
-1. For the project or group, go to **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. Next to the variable you want to protect, select **Edit**.
-1. Select the **Protect variable** checkbox.
-1. Select **Update variable**.
+1. For the project or group, go to {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Next to the variable you want to protect, select {{< ui text="Edit" >}}.
+1. Select the {{< ui text="CiVariables|Protect variable" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 The variable is available for all subsequent pipelines.
 
@@ -398,6 +434,8 @@ File type variables:
   - The CI/CD variable key as the environment variable name.
   - The CI/CD variable value saved to a temporary file.
   - The path to the temporary file as the environment variable value.
+- Use their value, not the file path, when GitLab uses them outside job scripts,
+  for example for pipeline configuration in `rules:if` or `environment:url`.
 
 Use file type CI/CD variables for tools that need a file as input.
 
@@ -440,11 +478,18 @@ job:
 {{< history >}}
 
 - **Expand variable** option [disabled](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209144) by default in GitLab 18.6.
+- Expanded variable size limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265796) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_variable_expansion_size_limit`. Enabled by default.
+- Expanded variable size limit [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/637322) in GitLab 19.7. Feature flag `ci_variable_expansion_size_limit` removed.
 
 {{< /history >}}
 
 You can set a variable to treat values with the `$` character as a reference to another variable.
 When the pipeline runs, the reference expands to use the value of the referenced variable.
+
+Expanded references can add at most 10 MiB to a job's variables. If a job goes over this limit,
+pipeline creation fails with the error ``expanded variables exceed the limit of 10 MiB at variable `<name>` ``.
+Keywords that expand variables, like `environment`, have the same limit for each value.
+A value over the limit is not expanded.
 
 CI/CD variables defined in the UI are not expanded by default. For CI/CD variables defined in
 the `.gitlab-ci.yml` file, control variable expansion with the [`variables:expand` keyword](../yaml/_index.md#variablesexpand).
@@ -455,11 +500,11 @@ Prerequisites:
 
 To enable variable expansion for the variable:
 
-1. For the project or group, go to **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. Next to the variable you do not want expanded, select **Edit**.
-1. Select the **Expand variable reference** checkbox.
-1. Select **Update variable**.
+1. For the project or group, go to {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Next to the variable you do not want expanded, select {{< ui text="Edit" >}}.
+1. Select the {{< ui text="CiVariables|Expand variable reference" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 > [!note]
 > Do not [mask](#mask-a-cicd-variable) a variable value if you want to use variable expansion.
@@ -468,49 +513,85 @@ To enable variable expansion for the variable:
 
 ## CI/CD variable precedence
 
-You can use CI/CD variables with the same name in different places, but the values
-can overwrite each other. The type of variable and where they are defined determines
-which variables take precedence.
+You can define CI/CD variables with the same name in more than one place.
+When a job runs, GitLab uses the value from the source with the highest precedence.
+The highest-precedence value that exists overrides all lower-precedence values.
 
-The order of precedence for variables is (from highest to lowest):
+From highest to lowest, the order of precedence is:
 
-1. [Pipeline execution policy variables](../../user/application_security/policies/pipeline_execution_policies.md#cicd-variables).
-1. [Scan execution policy variables](../../user/application_security/policies/scan_execution_policies.md).
-1. [Pipeline variables](#use-pipeline-variables). These variables all have the same precedence:
-   - Variables passed to downstream pipelines.
-   - Trigger variables.
-   - Scheduled pipeline variables.
-   - Manual pipeline variables.
-   - Variables added when creating a pipeline with the API.
-   - Manual job variables.
-1. Project variables.
-1. Group variables. If the same variable name exists in a group and its subgroups,
+1. Variables defined in a
+   [pipeline execution policy](../../user/application_security/policies/pipeline_execution_policies.md#cicd-variables)
+   or a [scan execution policy](../../user/application_security/policies/scan_execution_policies.md).
+   These variables apply only to the jobs a policy adds to a pipeline, not to the other jobs in the
+   pipeline.
+1. Manual job variables, set when you run a manual job.
+1. [Pipeline variables](#use-pipeline-variables), from:
+   - The {{< ui text="Pipeline|Run new pipeline" >}} page
+   - A pipeline schedule
+   - The pipelines API
+   - The triggers API
+   - The `ci.variable` push option
+   - An upstream pipeline
+1. [Project variables](#for-a-project).
+1. [Group variables](#for-a-group). If the same variable name exists in a group and its subgroups,
    the job uses the value from the closest subgroup. For example, if you have
    `Group > Subgroup 1 > Subgroup 2 > Project`, the variable defined in `Subgroup 2` takes precedence.
-1. Instance variables.
-1. [Variables from `dotenv` reports](dotenv_variables.md#pass-variables-to-later-jobs).
-1. Job variables, defined in jobs in the `.gitlab-ci.yml` file.
-1. Default variables for all jobs, defined at the top-level of the `.gitlab-ci.yml` file.
+1. [Instance variables](#for-an-instance).
+1. Variables from [`dotenv` reports](dotenv_variables.md#pass-variables-to-later-jobs) in jobs
+   listed in `dependencies` or `needs`.
+1. Variables in the `.gitlab-ci.yml` file, from highest to lowest precedence:
+   1. [`rules:variables`](../yaml/_index.md#rulesvariables) in the job.
+   1. `variables` in the job.
+   1. [`workflow:rules:variables`](../yaml/_index.md#workflowrulesvariables).
+   1. [Default `variables`](../yaml/_index.md#default-variables) at the top level of the file.
 1. [Deployment variables](predefined_variables.md#deployment-variables).
-1. [Predefined variables](predefined_variables.md).
+1. [Predefined variables](predefined_variables.md). Not all predefined variables have the lowest
+   precedence. You cannot override `CI_ENVIRONMENT_ID`, `CI_ENVIRONMENT_SLUG`, `CI_ENVIRONMENT_URL`,
+   or `CI_PAGES_URL`.
 
-For example:
+For example, your project has a `DEPLOY_TARGET` project variable set to `production`, and this
+`.gitlab-ci.yml` file:
 
 ```yaml
 variables:
-  API_TOKEN: "default"
+  DEPLOY_TARGET: "staging"
 
-job1:
+deploy:
   variables:
-    API_TOKEN: "secure"
+    DEPLOY_TARGET: "review"
   script:
-    - echo "The variable is '$API_TOKEN'"
+    - echo "Deploying to $DEPLOY_TARGET"
 ```
 
-In this example, `job1` outputs `The variable is 'secure'` because variables defined in jobs in the `.gitlab-ci.yml` file
-have higher precedence than default variables.
+In this example:
+
+- The `deploy` job prints `Deploying to production`, because a project variable outranks both
+  values set in the `.gitlab-ci.yml` file.
+- Without the project variable, the job prints `Deploying to review`, because a variable defined
+  in a job outranks a default variable.
+- If you run the pipeline manually and set `DEPLOY_TARGET` to `canary`, the job prints
+  `Deploying to canary`, because a pipeline variable outranks a project variable.
+
+Additional details:
+
+- Values from [`secrets`](../yaml/_index.md#secrets) are not part of this order of precedence.
+  The runner retrieves them from the external secrets manager when the job runs.
+
+- [Inputs](../inputs/_index.md) are not CI/CD variables and take no part in this order of precedence.
+  GitLab replaces inputs with their values when the pipeline is created, so a project, group, or
+  instance variable cannot change an input value.
 
 ## Use pipeline variables
+
+{{< history >}}
+
+- Pipeline variable size limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261789) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_enforce_pipeline_variables_total_size_limit`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
 
 Pipeline variables are variables that are specified when running a new pipeline.
 
@@ -533,11 +614,37 @@ You can specify a pipeline variable when you:
 - Pass variables to a downstream pipeline by using either the [`variables` keyword](../pipelines/downstream_pipelines.md#pass-cicd-variables-to-a-downstream-pipeline),
   [`trigger:forward` keyword](../yaml/_index.md#triggerforward) or [`dotenv` variables](../pipelines/downstream_pipelines.md#pass-dotenv-variables-created-in-a-job).
 
-These variables have higher precedence and can override other defined variables,
-including predefined variables.
+These variables have high precedence and can override variables with the same name defined in the
+project, group, or instance settings, or in the `.gitlab-ci.yml` file.
 
 > [!warning]
 > You should avoid overriding predefined variables in most cases, as it can cause the pipeline to behave unexpectedly.
+
+The total size of all pipeline variables in a pipeline, including keys and values, is limited to 10 MiB.
+If the pipeline variables exceed this limit, the pipeline is not created and fails with the error
+`Failed to build pipeline variables: total size exceeds the limit of 10 MiB`.
+
+### Pipeline variable limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253433) in GitLab 19.6.
+
+{{< /history >}}
+
+Pipeline variables have a [count limit](../../administration/cicd/limits.md#limit-pipeline-variables),
+and values are bound by the [shared size limits](../../administration/cicd/limits.md#limit-cicd-variable-values).
+Variables defined in the `.gitlab-ci.yml` file are not checked, except when a trigger job passes them to a
+[downstream pipeline](../pipelines/downstream_pipelines.md#pass-cicd-variables-to-a-downstream-pipeline).
+All variables that a trigger job passes downstream count as pipeline variables of the downstream pipeline.
+For pipelines created with the trigger API, the [`TRIGGER_PAYLOAD`](../triggers/_index.md#access-webhook-payload)
+and [`TRIGGER_REQUEST_BODY`](../triggers/_index.md#access-only-the-request-body) variables also count toward these limits.
+
+| Limit                           | GitLab.com | Default (GitLab Self-Managed and GitLab Dedicated) |
+|---------------------------------|------------|----------------------------------------------------|
+| Variables per pipeline          | 1200       | Not set                                            |
+| Value size                      | 128 KiB    | Not set                                            |
+| Value size, file type variables | 1 MiB      | Not set                                            |
 
 ### Restrict pipeline variables
 
@@ -560,8 +667,8 @@ Prerequisites:
 
 To limit the use of pipeline variables to only the Maintainer role and higher:
 
-- Go to **Settings** > **CI/CD** > **Variables**.
-- Under **Minimum role to use pipeline variables**, select one of:
+- Go to {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}} > {{< ui text="Variables" >}}.
+- Under {{< ui text="CiVariables|Minimum role to use pipeline variables" >}}, select one of:
   - `no_one_allowed`: No pipelines can run with pipeline variables.
     Default for new projects in new namespaces on GitLab.com.
     After the setting is at this value, only the Owner role can change it.
@@ -574,11 +681,28 @@ To limit the use of pipeline variables to only the Maintainer role and higher:
 You can also use [the projects API](../../api/projects.md#update-a-project) to set
 the role for the `ci_pipeline_variables_minimum_override_role` setting.
 
-This restriction does not affect the use of CI/CD variables from the project or group settings.
-Most jobs can still use the `variables` keyword in the YAML configuration, but not
-jobs that use the `trigger` keyword to trigger downstream pipelines. Trigger jobs
-pass variables to a downstream pipelines as pipeline variables, which is also controlled
-by this setting.
+This restriction does not affect CI/CD variables from the project or group settings.
+Most jobs can still use the `variables` keyword in the YAML configuration.
+Jobs that use the `trigger` keyword to start a [multi-project pipeline](../pipelines/downstream_pipelines.md#multi-project-pipelines)
+cannot, because these jobs pass their variables to the downstream pipeline as pipeline variables.
+
+For these jobs:
+
+- The setting in the downstream project applies. GitLab checks the user's role in the
+  downstream project. Their role in the upstream project has no effect.
+- If their role is lower than the minimum role set in the downstream project, the trigger job
+  fails with an `Insufficient permissions to set pipeline variables` error, and GitLab does not
+  create the downstream pipeline.
+- A trigger job that passes no variables is not restricted. Trigger jobs inherit
+  [default `variables`](../yaml/_index.md#default-variables), so a job with no `variables`
+  keyword can still pass variables. To prevent this, use
+  [`inherit:variables: false`](../yaml/_index.md#inheritvariables).
+- The restriction also applies to variables forwarded with
+  [`trigger:forward:pipeline_variables`](../pipelines/downstream_pipelines.md#control-what-type-of-variables-to-forward-to-downstream-pipelines).
+  This forwarding is disabled by default.
+
+Jobs that trigger a [parent-child pipeline](../pipelines/downstream_pipelines.md#parent-child-pipelines)
+in the same project are not restricted by this setting.
 
 #### Enable pipeline variable restriction for multiple projects
 
@@ -590,7 +714,7 @@ by this setting.
 
 For groups with many projects, you can disable pipeline variables
 in all projects that don't use them. This option sets the
-**Minimum role to use pipeline variables** setting to `no_one_allowed` for projects
+{{< ui text="CiVariables|Minimum role to use pipeline variables" >}} setting to `no_one_allowed` for projects
 that have never used pipeline variables.
 
 Prerequisites:
@@ -599,11 +723,11 @@ Prerequisites:
 
 To enable the pipeline variable restriction setting in projects in the group:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. In the **Disable pipeline variables in projects that don't use them** section,
-   select **Start migration**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. In the {{< ui text="CiVariables|Disable pipeline variables in projects that don't use them" >}} section,
+   select {{< ui text="CiVariables|Start migration" >}}.
 
 The migration runs in the background. You receive an email notification
 when the migration is complete. Project maintainers can later change the setting

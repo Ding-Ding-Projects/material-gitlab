@@ -13,7 +13,7 @@ query workItemMetadata($fullPath: ID!) {
     }
     userPermissions {
       createWorkItem
-      adminLabel
+      createLabel
       createProjects
       adminIssue
       adminProject

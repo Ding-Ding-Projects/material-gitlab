@@ -137,8 +137,12 @@ module VirtualRegistries
       service_type == ::Auth::ContainerProxyAuthenticationService::SERVICE_TYPE_VIRTUAL_REGISTRY
     end
 
+    def can_sign_in?(_user_or_token)
+      false
+    end
+
     def check_rate_limit_for_virtual_registry!
-      check_rate_limit!(:virtual_registries_endpoints_api_limit, scope: [request.ip, registry&.group])
+      check_rate_limit!(:virtual_registries_endpoints_api_limit, scope: { ip: request.ip, group: registry&.group })
     end
 
     def path
@@ -152,19 +156,25 @@ module VirtualRegistries
       when :download_file
         send_cached_file(action_params)
       when :workhorse_upload_url
-        workhorse_upload_url(**action_params.slice(:url, :upstream))
+        workhorse_upload_url(**action_params.slice(:url, :upstream, :overwrite))
       end
     end
 
     def send_cached_file(action_params)
       file = action_params[:file]
       content_type = action_params[:content_type]
-      upstream_etag = action_params[:upstream_etag]
+      digest = action_params[:digest].presence || action_params[:upstream_etag]
 
       extra_headers = EXTRA_RESPONSE_HEADERS.dup
       extra_headers['Content-Type'] = content_type if content_type.present?
-      extra_headers['Docker-Content-Digest'] = upstream_etag if manifest_request? && upstream_etag.present?
+      extra_headers['Docker-Content-Digest'] = digest if manifest_request? && digest.present?
       extra_headers.each { |key, value| response.headers[key] = value }
+
+      # Sending the file on HEAD yields Content-Length: 0, which containerd rejects.
+      if request.head? && action_params[:size].present?
+        response.headers['Content-Length'] = action_params[:size].to_s
+        return head :ok
+      end
 
       send_upload(
         file,
@@ -179,23 +189,29 @@ module VirtualRegistries
       )
     end
 
-    def workhorse_upload_url(url:, upstream:)
-      headers.store(*Gitlab::Workhorse.send_dependency(
-        upstream.headers(path),
-        url,
-        response_headers: EXTRA_RESPONSE_HEADERS,
-        allow_localhost: allow_localhost?,
-        allowed_endpoints: allowed_endpoints,
-        ssrf_filter: true,
-        upload_config: {
-          headers: { UPSTREAM_GID_HEADER => upstream.to_global_id.to_s },
-          authorized_upload_response: authorized_upload_response(upstream)
-        },
-        restrict_forwarded_response_headers: {
-          enabled: true,
-          allow_list: ALLOWED_RESPONSE_HEADERS
-        }
-      ))
+    def workhorse_upload_url(url:, upstream:, overwrite: false)
+      # Reached from the #show (pull) action, whose before_action only verifies
+      # the Workhorse JWT for :upload. This senddata payload carries the upstream
+      # registry's Basic-auth credentials, so gate the emit itself (via the
+      # SendFileUpload helper) rather than relying on the action-level guard.
+      store_workhorse_send_data! do
+        Gitlab::Workhorse.send_dependency(
+          upstream.headers(path),
+          url,
+          response_headers: EXTRA_RESPONSE_HEADERS,
+          allow_localhost: allow_localhost?,
+          allowed_endpoints: allowed_endpoints,
+          ssrf_filter: true,
+          upload_config: {
+            headers: { UPSTREAM_GID_HEADER => upstream.to_global_id.to_s },
+            authorized_upload_response: authorized_upload_response(upstream, overwrite:)
+          },
+          restrict_forwarded_response_headers: {
+            enabled: true,
+            allow_list: ALLOWED_RESPONSE_HEADERS
+          }
+        )
+      end
 
       response.content_type = 'application/octet-stream'
       EXTRA_RESPONSE_HEADERS.each { |key, value| response.headers[key] = value }
@@ -203,14 +219,20 @@ module VirtualRegistries
       head :ok
     end
 
-    def authorized_upload_response(upstream)
+    # object_storage_key is read-only, so a refetch uploads to a temp path.
+    # The cache entry service then copies it onto the entry's existing key.
+    def authorized_upload_response(upstream, overwrite:)
+      final_store_path_options =
+        if overwrite
+          {}
+        else
+          { use_final_store_path: true, final_store_path_config: { override_path: upstream.object_storage_key } }
+        end
+
       ::VirtualRegistries::Cache::EntryUploader.workhorse_authorize(
         has_length: true,
         maximum_size: MAX_FILE_SIZE,
-        use_final_store_path: true,
-        final_store_path_config: {
-          override_path: upstream.object_storage_key
-        }
+        **final_store_path_options
       )
     end
 
@@ -234,7 +256,7 @@ module VirtualRegistries
         access_denied!(service_response.message)
       when :no_upstreams, :file_not_found_on_upstreams
         render_404
-      when :upstream_not_available
+      when :upstream_not_available, :cache_entry_removed
         render_503(service_response.message)
       when :upstream_auth_error
         render json: { message: service_response.message }, status: :bad_gateway
@@ -255,13 +277,9 @@ module VirtualRegistries
       {
         path: path,
         file: permitted_params[:file],
-        etag: sanitize_etag(request.headers['Etag']),
+        etag: ::VirtualRegistries::Container.sanitize_etag(request.headers['Etag']),
         content_type: request.headers[Gitlab::Workhorse::SEND_DEPENDENCY_CONTENT_TYPE_HEADER]
       }
-    end
-
-    def sanitize_etag(etag)
-      etag&.delete('"')
     end
   end
 end

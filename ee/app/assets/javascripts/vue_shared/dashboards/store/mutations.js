@@ -1,6 +1,7 @@
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { createAlert, VARIANT_WARNING } from '~/alert';
 import AccessorUtilities from '~/lib/utils/accessor';
-import { parseIntPagination, normalizeHeaders } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { __ } from '~/locale';
 import * as types from './mutation_types';
 
@@ -9,7 +10,8 @@ export const updatePageInfo = (state, headers) => {
   const copy = { ...state.pageInfo };
   copy.currentPage = page;
   copy.nextPage = nextPage;
-  copy.totalResults = total;
+  // Searches can omit X-Total; 0 makes the project selector show no total
+  copy.totalResults = Number.isNaN(total) ? 0 : total;
   copy.totalPages = totalPages;
 
   state.pageInfo = copy;

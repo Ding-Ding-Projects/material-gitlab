@@ -82,10 +82,12 @@ describe('DuoAvailabilityNamespaces', () => {
       expect(findTable().props('enabled')).toBe(true);
     });
 
-    it('collapses again when clicked a second time', async () => {
-      await findToggleButton().vm.$emit('click');
+    describe('when clicked a second time', () => {
+      it('collapses again', async () => {
+        await findToggleButton().vm.$emit('click');
 
-      expect(findCollapse().props('visible')).toBe(false);
+        expect(findCollapse().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -94,17 +96,21 @@ describe('DuoAvailabilityNamespaces', () => {
       expect(findTable().props('filter')).toEqual({ adminLocked: true });
     });
 
-    it('updates the filter passed to the table when the filter component emits filter', async () => {
-      await findFilter().vm.$emit('filter', { search: 'foo' });
+    describe('when the filter component emits filter', () => {
+      it('updates the filter passed to the table', async () => {
+        await findFilter().vm.$emit('filter', { search: 'foo' });
 
-      expect(findTable().props('filter')).toEqual({ search: 'foo' });
+        expect(findTable().props('filter')).toEqual({ search: 'foo' });
+      });
     });
 
-    it('clears the filter passed to the table when the filter component emits an empty filter', async () => {
-      await findFilter().vm.$emit('filter', { search: 'foo' });
-      await findFilter().vm.$emit('filter', {});
+    describe('when the filter component emits an empty filter', () => {
+      it('clears the filter passed to the table', async () => {
+        await findFilter().vm.$emit('filter', { search: 'foo' });
+        await findFilter().vm.$emit('filter', {});
 
-      expect(findTable().props('filter')).toEqual({});
+        expect(findTable().props('filter')).toEqual({});
+      });
     });
   });
 });

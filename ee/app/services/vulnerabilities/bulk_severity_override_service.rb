@@ -130,7 +130,9 @@ module Vulnerabilities
     end
 
     def audit_severity_changes(vulnerability_attrs)
-      vulnerabilities_audit_attrs = vulnerability_attrs.map do |_, severity, _, _, project, vulnerability|
+      vulnerabilities_audit_attrs = vulnerability_attrs.filter_map do |_, severity, _, _, project, vulnerability|
+        next if severity.to_s == @new_severity.to_s
+
         {
           old_severity: severity,
           project: project,
@@ -241,6 +243,10 @@ module Vulnerabilities
         field: :severity,
         error: error
       ).execute
+    end
+
+    def required_permission
+      :update_vulnerability_severity
     end
   end
 end

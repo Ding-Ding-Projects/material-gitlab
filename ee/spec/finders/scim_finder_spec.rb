@@ -31,7 +31,7 @@ RSpec.describe ScimFinder, feature_category: :system_access do
       end
     end
 
-    context 'SCIM/SAML is not enabled' do
+    context 'when SCIM/SAML is not enabled' do
       before do
         create(:saml_provider, group: group, enabled: false)
       end

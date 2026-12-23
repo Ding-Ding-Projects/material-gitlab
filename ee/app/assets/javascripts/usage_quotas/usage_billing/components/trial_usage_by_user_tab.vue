@@ -21,6 +21,9 @@ export default {
     namespacePath: {
       default: null,
     },
+    organizationId: {
+      default: null,
+    },
   },
   data() {
     return {
@@ -40,6 +43,7 @@ export default {
       variables() {
         return {
           namespacePath: this.namespacePath,
+          organizationId: this.organizationId,
           first: this.pageInfo.first,
           last: this.pageInfo.last,
           after: this.pageInfo.after,

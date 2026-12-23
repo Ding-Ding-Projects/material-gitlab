@@ -1,68 +1,59 @@
-import { GlDrawer } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import {
   SETUP_SECTION_INSTALL,
   SETUP_SECTION_PUBLISH,
 } from 'ee/packages_and_registries/artifact_registry/constants';
+import InstructionsDrawer from 'ee/packages_and_registries/artifact_registry/components/instructions_drawer.vue';
 import SetupDrawer from 'ee/packages_and_registries/artifact_registry/repositories/detail/setup_instructions/setup_drawer.vue';
 import SetupSnippets from 'ee/packages_and_registries/artifact_registry/repositories/detail/setup_instructions/setup_snippets.vue';
 import ToolSelector from 'ee/packages_and_registries/artifact_registry/repositories/detail/setup_instructions/tool_selector.vue';
+import { buildRepositoryClientUrl } from 'ee/packages_and_registries/artifact_registry/utils';
 import { CLIENT_BASE_URL, SLUG } from '../../../mock_data';
-
-jest.mock('~/lib/utils/dom_utils', () => ({
-  getContentWrapperHeight: () => '123',
-}));
 
 describe('ArtifactRegistrySetupDrawer', () => {
   let wrapper;
 
-  const findDrawer = () => wrapper.findComponent(GlDrawer);
-  const findTitle = () => wrapper.find('h2');
+  const findDrawer = () => wrapper.findComponent(InstructionsDrawer);
   const findTabLinks = () => wrapper.findAll('[role="tab"]').wrappers.map((tab) => tab.text());
   const findSelector = () => wrapper.findComponent(ToolSelector);
   const findSnippets = () => wrapper.findAllComponents(SetupSnippets);
-  const MountingPortalStub = {
-    name: 'MountingPortalStub',
-    template: '<div><slot /></div>',
-  };
 
-  const createComponent = ({ format = 'MAVEN', open = true } = {}) => {
+  const createComponent = ({ format = 'MAVEN', kind = 'HOSTED', open = true } = {}) => {
     wrapper = mountExtended(SetupDrawer, {
-      propsData: { name: 'my-repository', format, open },
+      propsData: { name: 'my-repository', format, kind, open },
       provide: { slug: SLUG, clientBaseUrl: CLIENT_BASE_URL },
-      stubs: { MountingPortal: MountingPortalStub },
+      stubs: {
+        InstructionsDrawer: stubComponent(InstructionsDrawer, {
+          template: '<div><slot /></div>',
+        }),
+      },
     });
   };
 
   describe('the drawer it renders', () => {
     beforeEach(() => createComponent());
 
-    it('wires the drawer the way the layout requires', () => {
-      expect(findDrawer().props()).toMatchObject({
-        open: true,
-        headerHeight: '123',
-        headerSticky: true,
-        zIndex: 252,
+    it('titles the shared drawer and passes its open state through', () => {
+      expect(findDrawer().props()).toMatchObject({ title: 'Setup instructions', open: true });
+    });
+
+    describe('when the drawer asks to be closed', () => {
+      beforeEach(() => {
+        findDrawer().vm.$emit('close');
       });
-    });
 
-    it('names itself, because a drawer carries no accessible name of its own', () => {
-      expect(findTitle().text()).toBe('Setup instructions');
-      expect(findDrawer().attributes('aria-labelledby')).toBe(findTitle().attributes('id'));
-    });
-
-    it('closes when the drawer asks to be closed', () => {
-      findDrawer().vm.$emit('close');
-
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('closes', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 
   describe('the tabs', () => {
     beforeEach(() => createComponent());
 
-    it('offers Install before Publish', () => {
+    it('offers Install before Publish on a hosted repository', () => {
       expect(findTabLinks()).toEqual(['Install', 'Publish']);
     });
 
@@ -85,6 +76,58 @@ describe('ArtifactRegistrySetupDrawer', () => {
         }),
       ]);
     });
+  });
+
+  describe('on a remote repository', () => {
+    beforeEach(() => createComponent({ kind: 'REMOTE' }));
+
+    it('offers the Install tab alone', () => {
+      expect(findTabLinks()).toEqual(['Install']);
+    });
+
+    it('renders the install section and nothing else', () => {
+      expect(findSnippets().wrappers.map((snippet) => snippet.props('section'))).toEqual([
+        SETUP_SECTION_INSTALL,
+      ]);
+    });
+
+    it('keeps the tool selector, which the install snippets still read from', () => {
+      expect(findSelector().props()).toMatchObject({ format: 'MAVEN', selected: 'maven' });
+    });
+  });
+
+  describe('on a virtual repository', () => {
+    it.each([
+      ['MAVEN', 'maven'],
+      ['NPM', 'npm'],
+      ['DOCKER', 'docker'],
+      ['OCI', 'docker'],
+    ])(
+      'offers the Install tab alone for a %s repository, on its first tool and its own URL',
+      async (format, tool) => {
+        createComponent({ kind: 'VIRTUAL', format });
+        await nextTick();
+
+        expect(findTabLinks()).toEqual(['Install']);
+        expect(findSelector().props()).toMatchObject({ format, selected: tool });
+        expect(findSnippets().wrappers.map((snippet) => snippet.props())).toEqual([
+          expect.objectContaining({
+            name: 'my-repository',
+            format,
+            kind: 'VIRTUAL',
+            section: SETUP_SECTION_INSTALL,
+          }),
+        ]);
+        expect(wrapper.text()).toContain(
+          buildRepositoryClientUrl({
+            clientBaseUrl: CLIENT_BASE_URL,
+            slug: SLUG,
+            format,
+            name: 'my-repository',
+          }).replace('https://', ''),
+        );
+      },
+    );
   });
 
   describe('the tool selector', () => {

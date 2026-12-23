@@ -32,7 +32,7 @@ FactoryBot.define do
       version.designs += specific_designs
 
       unless evaluator.designs_count == 0 || version.designs.present?
-        version.designs << create(:design, issue: version.issue)
+        version.designs << evaluator.association(:design, issue: version.issue)
       end
     end
 
@@ -55,8 +55,8 @@ FactoryBot.define do
       needed = evaluator.designs_count
       have = version.designs.size
 
-      create_list(:design, [0, needed - have].max, issue: version.issue).each do |d|
-        version.designs << d
+      [0, needed - have].max.times do
+        version.designs << evaluator.association(:design, strategy: :create, issue: version.issue)
       end
 
       version.actions.reset
@@ -74,20 +74,22 @@ FactoryBot.define do
       end
 
       after :create do |version, evaluator|
-        lfs_object = create(:lfs_object, file: evaluator.raw_file, oid: evaluator.lfs_pointer.sha256, size: evaluator.lfs_pointer.size)
-        create(:lfs_objects_project, project: version.project, lfs_object: lfs_object, repository_type: :design)
+        lfs_object = evaluator.association(:lfs_object,
+          strategy: :create, file: evaluator.raw_file, oid: evaluator.lfs_pointer.sha256, size: evaluator.lfs_pointer.size)
+        evaluator.association(:lfs_objects_project,
+          strategy: :create, project: version.project, lfs_object: lfs_object, repository_type: :design)
       end
     end
 
     # This trait is for versions that must be present in the git repository.
     trait :committed do
       transient do
-        file { File.join(Rails.root, 'spec/fixtures/dk.png') }
+        file { Rails.root.join("spec/fixtures/dk.png").to_s }
       end
 
       after :create do |version, evaluator|
         project = version.issue.project
-        repository = project.design_repository
+        repository = DesignManagement.repository_for(project)
         repository.create_if_not_exists
 
         designs = version.designs_by_event

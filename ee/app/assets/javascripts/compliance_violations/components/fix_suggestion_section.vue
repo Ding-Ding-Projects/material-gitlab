@@ -1,5 +1,7 @@
 <script>
 import { GlButton } from '@gitlab/ui';
+import { newProjectIssuePath } from '~/lib/utils/path_helpers/issues';
+import { editProjectPath } from '~/lib/utils/path_helpers/project';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { statusesInfo } from '../../compliance_dashboard/components/standards_adherence_report/components/details_drawer/statuses_info';
 
@@ -24,10 +26,10 @@ export default {
       return statusesInfo[this.controlId]?.fixes || [];
     },
     newIssueUrl() {
-      return `${this.projectPath}/-/issues/new`;
+      return newProjectIssuePath(this.projectPath);
     },
     projectSettingsUrl() {
-      return `${this.projectPath}/edit`;
+      return editProjectPath(this.projectPath);
     },
   },
 };

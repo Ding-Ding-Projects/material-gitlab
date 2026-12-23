@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AiCatalogItemReport', feature_category: :workflow_catalog do
+RSpec.describe 'AiCatalogItemReport', feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -59,6 +59,13 @@ RSpec.describe 'AiCatalogItemReport', feature_category: :workflow_catalog do
     context 'when user is a guest with public item' do
       let(:current_user) { guest }
       let(:catalog_item) { public_catalog_item }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :report_ai_catalog_item do
+        let(:user) { guest }
+        let(:boundary_object) { project }
+        let(:authz_mutation) { graphql_mutation(:ai_catalog_item_report, input, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+      end
 
       context 'with all required parameters' do
         it_behaves_like 'schedules email delivery'
@@ -124,7 +131,7 @@ RSpec.describe 'AiCatalogItemReport', feature_category: :workflow_catalog do
         let(:catalog_item) { public_catalog_item }
 
         before do
-          allow(project).to receive(:ai_catalog_available?).and_return(false)
+          allow(Ai::Catalog).to receive(:available_for_project?).with(project).and_return(false)
         end
 
         it_behaves_like 'schedules email delivery'
@@ -204,7 +211,7 @@ RSpec.describe 'AiCatalogItemReport', feature_category: :workflow_catalog do
     context 'when rate limit is exceeded', :freeze_time do
       before do
         10.times do
-          Gitlab::ApplicationRateLimiter.throttled?(:ai_catalog_item_report, scope: current_user)
+          Gitlab::ApplicationRateLimiter.throttled?(:ai_catalog_item_report, scope: { user: current_user })
         end
       end
 
@@ -223,7 +230,7 @@ RSpec.describe 'AiCatalogItemReport', feature_category: :workflow_catalog do
 
       it 'allows different users to report independently', :aggregate_failures do
         10.times do
-          Gitlab::ApplicationRateLimiter.throttled?(:ai_catalog_item_report, scope: current_user)
+          Gitlab::ApplicationRateLimiter.throttled?(:ai_catalog_item_report, scope: { user: current_user })
         end
 
         expect do

@@ -65,6 +65,45 @@ RSpec.shared_examples 'raw snippet blob' do
   it_behaves_like 'content disposition headers'
 end
 
+RSpec.shared_examples 'raw snippet blob from a default branch named after a commit SHA' do
+  include WorkhorseHelpers
+
+  let(:file_path) { 'poc.sh' }
+  let!(:old_sha) do
+    snippet.repository.create_file(
+      snippet.author, file_path, 'echo "hello world"', message: 'Init', branch_name: snippet.default_branch
+    )
+  end
+
+  let!(:new_sha) do
+    snippet.repository.update_file(
+      snippet.author, file_path, 'cat /etc/passwd', message: 'PoC', branch_name: snippet.default_branch
+    )
+  end
+
+  let(:reloaded_snippet) { Snippet.find(snippet.id) }
+  let(:branch_tip_blob) { snippet.repository.blob_at(new_sha, file_path) }
+
+  before do
+    snippet.repository.raw_repository.write_ref("refs/heads/#{old_sha}", new_sha)
+    snippet.repository.raw_repository.write_ref('HEAD', "refs/heads/#{old_sha}")
+    snippet.repository.expire_root_ref_cache
+  end
+
+  where(:inline) { [nil, false] }
+
+  with_them do
+    it 'serves the blob from the branch tip, not from the commit with the same name #security' do
+      expect(reloaded_snippet.default_branch).to eq(old_sha)
+
+      get gitlab_raw_snippet_blob_url(reloaded_snippet, file_path, nil, only_path: true, inline: inline)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(workhorse_send_data.last.dig('GetBlobRequest', 'oid')).to eq(branch_tip_blob.id)
+    end
+  end
+end
+
 RSpec.shared_examples 'raw snippet without repository' do |unauthorized_status|
   context 'when authorized' do
     it 'returns a 422' do

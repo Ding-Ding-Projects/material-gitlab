@@ -174,13 +174,24 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyScopeFetcher, :agg
         }
       end
 
-      it 'still returns associated projects' do
-        response = service.execute
+      if fetch_all_frameworks
+        it 'still returns associated projects' do
+          response = service.execute
 
-        expect(response[:compliance_frameworks]).to contain_exactly(framework1)
-        expect(response[:including_projects]).to contain_exactly(project1)
-        expect(response[:excluding_projects]).to contain_exactly(project2)
-        expect(response[:match_mode]).to eq('all')
+          expect(response[:compliance_frameworks]).to contain_exactly(framework1)
+          expect(response[:including_projects]).to contain_exactly(project1)
+          expect(response[:excluding_projects]).to contain_exactly(project2)
+          expect(response[:match_mode]).to eq('all')
+        end
+      else
+        it 'does not return projects outside the namespace hierarchy' do
+          response = service.execute
+
+          expect(response[:compliance_frameworks]).to contain_exactly(framework1)
+          expect(response[:including_projects]).to be_empty
+          expect(response[:excluding_projects]).to be_empty
+          expect(response[:match_mode]).to eq('all')
+        end
       end
     end
 
@@ -220,7 +231,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyScopeFetcher, :agg
 
   shared_examples 'scoped security attributes' do |scope_key:, template_type:, including_key:, excluding_key:,
     attribute_1_name:, attribute_2_name:|
-
     let_it_be(:category) do
       create(:security_category, namespace: namespace, template_type: template_type, name: template_type.to_s.humanize)
     end
@@ -286,26 +296,31 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyScopeFetcher, :agg
         expect(response[excluding_key]).to be_empty
       end
     end
-
-    context 'when security_attributes_policy_scope feature flag is disabled' do
-      before do
-        stub_feature_flags(security_attributes_policy_scope: false)
-      end
-
-      let(:policy_scope) { { scope_key => { including: [{ id: attribute_1.id }] } } }
-
-      it 'returns empty arrays' do
-        response = service.execute
-
-        expect(response[including_key]).to be_empty
-        expect(response[excluding_key]).to be_empty
-      end
-    end
   end
 
   describe '#execute' do
     context 'when container is a group' do
       it_behaves_like 'returns policy_scope'
+
+      context 'when project and group belong to a different organization' do
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:other_organization_project) { create(:project, organization: other_organization) }
+        let_it_be(:other_organization_group) { create(:group, organization: other_organization) }
+
+        let(:policy_scope) do
+          {
+            projects: { including: [{ id: other_organization_project.id }] },
+            groups: { including: [{ id: other_organization_group.id }] }
+          }
+        end
+
+        it 'does not return them' do
+          response = service.execute
+
+          expect(response[:including_projects]).to be_empty
+          expect(response[:including_groups]).to be_empty
+        end
+      end
     end
 
     context 'when container is a project' do
@@ -323,11 +338,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyScopeFetcher, :agg
     context 'when container is a nil' do
       let_it_be_with_refind(:container) { nil }
 
-      context 'when on SaaS' do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
-
+      context 'when on SaaS', :saas_gitlab_com_subscriptions do
         context 'when compliance framework is not associated with the namespace' do
           let_it_be(:framework) { create(:compliance_framework) }
           let(:policy_scope) do

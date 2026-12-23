@@ -51,10 +51,10 @@ RSpec.describe 'Work Items List', :js, feature_category: :planning_views do
         end
 
         it 'display issue related metadata' do
-          within(all('[data-testid="issuable-container"]')[0]) do
+          within(first('[data-testid="issuable-container"]')) do
             expect(find_by_testid('issuable-weight-content-title').text).to have_text(5)
             expect(find_by_testid('status-text').text).to have_text('On track')
-            expect(find_by_testid('iteration-attribute')).to have_content(iteration_period(iteration,
+            expect(find_by_testid('iteration-attribute')).to have_text(iteration_period(iteration,
               use_thin_space: false))
           end
         end
@@ -82,7 +82,7 @@ RSpec.describe 'Work Items List', :js, feature_category: :planning_views do
         end
 
         it 'display epic related metadata' do
-          within(all('[data-testid="issuable-container"]')[0]) do
+          within(first('[data-testid="issuable-container"]')) do
             expect(page).to have_link(label.name)
             expect(page).to have_text(%r{created .* by #{epic_with_metadata.author.name}})
             expect(page).to have_link(user.name, href: user_path(user))

@@ -1,30 +1,19 @@
 <script>
-import { GlToken } from '@gitlab/ui';
-import { __ } from '~/locale';
-import {
-  FLOW_TRIGGER_TYPES,
-  FLOW_TRIGGER_TYPE_MERGE_REQUEST,
-  FLOW_TRIGGER_TYPE_PIPELINE_HOOKS,
-  FLOW_TRIGGER_TYPE_WORK_ITEM,
-} from 'ee/ai/duo_agents_platform/constants';
-import {
-  mergeRequestActionLabels,
-  normalizeMergeRequestEventTypes,
-  pipelineStatusLabels,
-  workItemActionLabels,
-} from 'ee/ai/duo_agents_platform/utils';
-
-// Builds the action/status labels appended to an event type's token, keyed by event type id.
-const TOKEN_LABEL_BUILDERS = {
-  [FLOW_TRIGGER_TYPE_PIPELINE_HOOKS.valueInt]: pipelineStatusLabels,
-  [FLOW_TRIGGER_TYPE_MERGE_REQUEST.valueInt]: mergeRequestActionLabels,
-  [FLOW_TRIGGER_TYPE_WORK_ITEM.valueInt]: workItemActionLabels,
-};
+import { GlBadge, GlToken, GlTooltipDirective } from '@gitlab/ui';
+import { FLOW_TRIGGER_TYPE_SCHEDULE } from 'ee/ai/duo_agents_platform/constants';
+import { flowTriggerEventTokens } from 'ee/ai/duo_agents_platform/utils';
 
 export default {
   name: 'FlowTriggerEventTokens',
   components: {
+    GlBadge,
     GlToken,
+  },
+  directives: {
+    GlTooltip: GlTooltipDirective,
+  },
+  inject: {
+    timezoneData: { default: () => [] },
   },
   props: {
     flowTrigger: {
@@ -32,40 +21,33 @@ export default {
       required: true,
     },
   },
+  SCHEDULE_EVENT_TYPE: FLOW_TRIGGER_TYPE_SCHEDULE.valueInt,
   computed: {
-    // Triggers are stored denormalized (merge_request_ready/code_conflict as their own event
-    // types alongside merge_request). Fold them back into the single merge_request event type
-    // so the tokens mirror the picker: one "Merge request" token listing its actions.
     tokens() {
-      const { eventTypes, filter } = normalizeMergeRequestEventTypes({
-        eventTypes: this.flowTrigger.eventTypes,
-        filter: this.flowTrigger.filter,
-      });
-
-      if (!Array.isArray(eventTypes)) return [];
-
-      return eventTypes.map((eventType) => ({
-        eventType,
-        text: this.tokenText(eventType, filter),
-      }));
-    },
-  },
-  methods: {
-    tokenText(eventType, filter) {
-      const baseName =
-        FLOW_TRIGGER_TYPES.find((type) => type.valueInt === eventType)?.text || __('Unknown');
-
-      const labels = TOKEN_LABEL_BUILDERS[eventType]?.(filter) ?? [];
-      return labels.length ? `${baseName} (${labels.join(', ')})` : baseName;
+      return flowTriggerEventTokens(this.flowTrigger, { timezoneData: this.timezoneData });
     },
   },
 };
 </script>
 
 <template>
-  <div class="gl-flex gl-flex-wrap gl-gap-2 gl-whitespace-nowrap">
-    <gl-token v-for="token in tokens" :key="token.eventType" view-only>
-      {{ token.text }}
-    </gl-token>
+  <div class="gl-flex gl-flex-wrap gl-items-center gl-gap-2 gl-whitespace-nowrap">
+    <template v-for="token in tokens">
+      <gl-token
+        :key="token.eventType"
+        v-gl-tooltip="token.tooltip"
+        :tabindex="token.tooltip ? 0 : null"
+        view-only
+      >
+        {{ token.text }}
+      </gl-token>
+      <gl-badge
+        v-if="token.eventType === $options.SCHEDULE_EVENT_TYPE"
+        :key="`${token.eventType}-beta`"
+        data-testid="schedule-beta-badge"
+      >
+        {{ s__('DuoAgentsPlatform|Beta') }}
+      </gl-badge>
+    </template>
   </div>
 </template>

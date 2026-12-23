@@ -1,7 +1,7 @@
 import { shallowMount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import createMockApollo from 'helpers/mock_apollo_helper';
+import createMockApollo, { createControlledMockApollo } from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import RelatedIssues from 'ee/compliance_violations/components/related_issues.vue';
 import linkProjectComplianceViolationIssue from 'ee/compliance_violations/graphql/mutations/link_project_compliance_violation_issue.mutation.graphql';
@@ -28,7 +28,7 @@ describe('Compliance Violation related issues component', () => {
     referencePath: 'project/path#3',
     state: 'opened',
     title: 'First issue',
-    webUrl: 'http://gitlab.com/issues/3',
+    webPath: '/project/path/-/issues/3',
   };
   const issue2 = {
     id: 'gid://gitlab/Issue/25',
@@ -36,7 +36,7 @@ describe('Compliance Violation related issues component', () => {
     referencePath: 'other/project#25',
     state: 'closed',
     title: 'Second issue',
-    webUrl: 'http://gitlab.com/issues/25',
+    webPath: '/other/project/-/issues/25',
   };
 
   const defaultProps = {
@@ -60,7 +60,7 @@ describe('Compliance Violation related issues component', () => {
                 referencePath: 'project/path#99',
                 state: 'opened',
                 title: 'New issue',
-                webUrl: 'http://gitlab.com/issues/99',
+                webPath: '/project/path/-/issues/99',
               },
             ],
           },
@@ -84,7 +84,6 @@ describe('Compliance Violation related issues component', () => {
 
   const createWrapper = ({
     props = {},
-    data = {},
     linkMutationHandler = jest.fn().mockResolvedValue(mockLinkMutationSuccess),
     unlinkMutationHandler = jest.fn().mockResolvedValue(mockUnlinkMutationSuccess),
   } = {}) => {
@@ -98,14 +97,8 @@ describe('Compliance Violation related issues component', () => {
         ...defaultProps,
         ...props,
       },
-      data: () => data,
       apolloProvider: mockApollo,
     });
-
-    // Need this special check because RelatedIssues creates the store and uses its state in the data function
-    if (data.state) {
-      wrapper.vm.store.state = data.state;
-    }
   };
 
   const relatedIssuesBlock = () => wrapper.findComponent(RelatedIssuesBlock);
@@ -121,33 +114,68 @@ describe('Compliance Violation related issues component', () => {
   });
 
   it('passes the expected props to the RelatedIssuesBlock component', () => {
-    const data = {
-      isFetching: true,
-      isSubmitting: true,
-      isFormVisible: true,
-      inputValue: 'input value',
-      state: {
-        relatedIssues: [{}, {}, {}],
-        pendingReferences: ['#1', '#2', '#3'],
-      },
-    };
-
-    createWrapper({ data });
+    createWrapper();
 
     expect(relatedIssuesBlock().props()).toMatchObject({
-      isFetching: data.isFetching,
-      isSubmitting: data.isSubmitting,
-      relatedIssues: data.state.relatedIssues,
+      isFetching: false,
+      isSubmitting: false,
       canAdmin: true,
-      pendingReferences: data.state.pendingReferences,
-      isFormVisible: data.isFormVisible,
-      inputValue: data.inputValue,
+      pendingReferences: [],
+      isFormVisible: false,
+      inputValue: '',
       autoCompleteSources: window.gl.GfmAutoComplete.dataSources,
       issuableType: TYPE_ISSUE,
       pathIdSeparator: PathIdSeparator.Issue,
       showCategorizedIssues: false,
       headerText: 'Related issues',
       addButtonText: 'Add existing issue',
+    });
+  });
+
+  it('passes form state from RelatedIssuesBlock events back to it', async () => {
+    createWrapper();
+
+    blockEmit('show-form');
+    blockEmit('add-issuable-form-input', {
+      untouchedRawReferences: ['#1', '#2', '#3'],
+      touchedReference: 'input value',
+    });
+    await nextTick();
+
+    expect(relatedIssuesBlock().props()).toMatchObject({
+      pendingReferences: ['#1', '#2', '#3'],
+      isFormVisible: true,
+      inputValue: 'input value',
+    });
+  });
+
+  it('marks the block as submitting until the link request finishes', async () => {
+    const { apolloProvider, resolveMutation } = createControlledMockApollo([
+      [linkProjectComplianceViolationIssue, jest.fn().mockResolvedValue(mockLinkMutationSuccess)],
+    ]);
+    wrapper = shallowMount(RelatedIssues, { propsData: defaultProps, apolloProvider });
+
+    blockEmit('add-issuable-form-submit', { pendingReferences: '#99' });
+    await nextTick();
+
+    expect(blockProp('isSubmitting')).toBe(true);
+
+    await resolveMutation(linkProjectComplianceViolationIssue);
+
+    expect(blockProp('isSubmitting')).toBe(false);
+  });
+
+  describe('when RelatedIssuesBlock emits hide-form', () => {
+    beforeEach(async () => {
+      createWrapper();
+      blockEmit('show-form');
+      await nextTick();
+      blockEmit('hide-form');
+      await nextTick();
+    });
+
+    it('hides the form', () => {
+      expect(blockProp('isFormVisible')).toBe(false);
     });
   });
 
@@ -160,7 +188,7 @@ describe('Compliance Violation related issues component', () => {
         id: 3, // converted from GraphQL ID
         iid: 3, // converted from string
         state: issue1.state,
-        path: issue1.webUrl, // webUrl is mapped to path
+        path: issue1.webPath,
         reference: issue1.reference,
         projectPath: 'project/path',
       });
@@ -168,7 +196,7 @@ describe('Compliance Violation related issues component', () => {
         id: 25,
         iid: 25,
         state: issue2.state,
-        path: issue2.webUrl,
+        path: issue2.webPath,
         reference: issue2.referencePath, // shows different project reference path
         projectPath: 'other/project',
       });
@@ -182,39 +210,36 @@ describe('Compliance Violation related issues component', () => {
   });
 
   describe('add related issue', () => {
-    let linkMutationHandler;
+    describe('with the default link handler', () => {
+      let linkMutationHandler;
 
-    beforeEach(() => {
-      linkMutationHandler = jest.fn().mockResolvedValue(mockLinkMutationSuccess);
-      createWrapper({
-        data: { isFormVisible: true },
-        linkMutationHandler,
+      beforeEach(() => {
+        linkMutationHandler = jest.fn().mockResolvedValue(mockLinkMutationSuccess);
+        createWrapper({ linkMutationHandler });
+        blockEmit('show-form');
       });
-    });
 
-    it('adds related issue successfully', async () => {
-      blockEmit('add-issuable-form-submit', { pendingReferences: '#99' });
-      await waitForPromises();
+      it('adds related issue successfully', async () => {
+        blockEmit('add-issuable-form-submit', { pendingReferences: '#99' });
+        await waitForPromises();
 
-      expect(linkMutationHandler).toHaveBeenCalledWith({
-        input: {
-          violationId,
-          projectPath,
-          issueIid: '99',
-        },
+        expect(linkMutationHandler).toHaveBeenCalledWith({
+          input: {
+            violationId,
+            projectPath,
+            issueIid: '99',
+          },
+        });
+        expect(blockProp('inputValue')).toBe('');
       });
-      // Form visibility depends on whether there are errors
-      expect(blockProp('inputValue')).toBe('');
-    });
 
-    it('adds multiple issues', async () => {
-      blockEmit('add-issuable-form-submit', { pendingReferences: '#1 #2 #3' });
-      await waitForPromises();
+      it('adds multiple issues', async () => {
+        blockEmit('add-issuable-form-submit', { pendingReferences: '#1 #2 #3' });
+        await waitForPromises();
 
-      expect(linkMutationHandler).toHaveBeenCalledTimes(3);
-      // Form stays visible if there are errors, but we're mocking success so it should be hidden
-      // However, the component might keep it visible during processing
-      expect(blockProp('inputValue')).toBe('');
+        expect(linkMutationHandler).toHaveBeenCalledTimes(3);
+        expect(blockProp('inputValue')).toBe('');
+      });
     });
 
     it('handles mutation errors', async () => {
@@ -225,10 +250,8 @@ describe('Compliance Violation related issues component', () => {
           },
         },
       });
-      createWrapper({
-        data: { isFormVisible: true },
-        linkMutationHandler: errorHandler,
-      });
+      createWrapper({ linkMutationHandler: errorHandler });
+      blockEmit('show-form');
 
       blockEmit('add-issuable-form-submit', { pendingReferences: '#99' });
       await waitForPromises();
@@ -240,10 +263,8 @@ describe('Compliance Violation related issues component', () => {
 
     it('handles network errors', async () => {
       const errorHandler = jest.fn().mockRejectedValue(new Error('Network error'));
-      createWrapper({
-        data: { isFormVisible: true },
-        linkMutationHandler: errorHandler,
-      });
+      createWrapper({ linkMutationHandler: errorHandler });
+      blockEmit('show-form');
 
       blockEmit('add-issuable-form-submit', { pendingReferences: '#99' });
       await waitForPromises();
@@ -255,13 +276,13 @@ describe('Compliance Violation related issues component', () => {
 
   describe('related issues form', () => {
     it('resets form and hides it', async () => {
-      createWrapper({
-        data: {
-          inputValue: 'some input value',
-          isFormVisible: true,
-          state: { pendingReferences: ['135', '246'], relatedIssues: [] },
-        },
+      createWrapper();
+      blockEmit('show-form');
+      blockEmit('add-issuable-form-input', {
+        untouchedRawReferences: ['135', '246'],
+        touchedReference: 'some input value',
       });
+      await nextTick();
 
       blockEmit('add-issuable-form-cancel');
       await nextTick();
@@ -277,7 +298,8 @@ describe('Compliance Violation related issues component', () => {
       const pendingReferences = ['135', '246'];
       const untouchedRawReferences = ['357', '468'];
       const touchedReference = 'touchedReference';
-      createWrapper({ data: { state: { pendingReferences, relatedIssues: [] } } });
+      createWrapper();
+      blockEmit('add-issuable-form-blur', pendingReferences.join(' '));
 
       blockEmit('add-issuable-form-input', { untouchedRawReferences, touchedReference });
       await nextTick();
@@ -298,9 +320,8 @@ describe('Compliance Violation related issues component', () => {
     });
 
     it('removes pending reference', async () => {
-      createWrapper({
-        data: { state: { pendingReferences: ['135', '246', '357'], relatedIssues: [] } },
-      });
+      createWrapper();
+      blockEmit('add-issuable-form-blur', '135 246 357');
       blockEmit('pending-issuable-remove-request', 1);
       await nextTick();
 
@@ -313,62 +334,57 @@ describe('Compliance Violation related issues component', () => {
 
     beforeEach(() => {
       unlinkMutationHandler = jest.fn().mockResolvedValue(mockUnlinkMutationSuccess);
-      createWrapper({ unlinkMutationHandler });
     });
 
-    it('removes related issue successfully using the correct project path', async () => {
-      blockEmit('related-issue-remove-request', 3);
-      await waitForPromises();
-
-      expect(unlinkMutationHandler).toHaveBeenCalledWith({
-        input: {
-          violationId,
-          projectPath: 'project/path',
-          issueIid: '3',
-        },
+    describe('when the issues have project paths', () => {
+      beforeEach(() => {
+        createWrapper({ unlinkMutationHandler });
       });
-    });
 
-    it('removes issue from different project using its project path', async () => {
-      blockEmit('related-issue-remove-request', 25);
-      await waitForPromises();
+      it('removes related issue successfully using the correct project path', async () => {
+        blockEmit('related-issue-remove-request', 3);
+        await waitForPromises();
 
-      expect(unlinkMutationHandler).toHaveBeenCalledWith({
-        input: {
-          violationId,
-          projectPath: 'other/project',
-          issueIid: '25',
-        },
-      });
-    });
-
-    it('falls back to component project path when issue project path is not available', async () => {
-      // Create an issue without projectPath to test fallback
-      const issueWithoutProjectPath = {
-        id: 3,
-        iid: 3,
-        projectPath: null, // No project path available
-      };
-
-      createWrapper({
-        data: {
-          state: {
-            relatedIssues: [issueWithoutProjectPath],
-            pendingReferences: [],
+        expect(unlinkMutationHandler).toHaveBeenCalledWith({
+          input: {
+            violationId,
+            projectPath: 'project/path',
+            issueIid: '3',
           },
-        },
-        unlinkMutationHandler,
+        });
       });
 
-      blockEmit('related-issue-remove-request', 3);
-      await waitForPromises();
+      it('removes issue from different project using its project path', async () => {
+        blockEmit('related-issue-remove-request', 25);
+        await waitForPromises();
 
-      expect(unlinkMutationHandler).toHaveBeenCalledWith({
-        input: {
-          violationId,
-          projectPath, // Falls back to component's project path
-          issueIid: '3',
-        },
+        expect(unlinkMutationHandler).toHaveBeenCalledWith({
+          input: {
+            violationId,
+            projectPath: 'other/project',
+            issueIid: '25',
+          },
+        });
+      });
+    });
+
+    describe('when issue project path is not available', () => {
+      beforeEach(async () => {
+        const { referencePath, ...issueWithoutReferencePath } = issue1;
+
+        createWrapper({ props: { issues: [issueWithoutReferencePath] }, unlinkMutationHandler });
+        blockEmit('related-issue-remove-request', 3);
+        await waitForPromises();
+      });
+
+      it('falls back to component project path', () => {
+        expect(unlinkMutationHandler).toHaveBeenCalledWith({
+          input: {
+            violationId,
+            projectPath,
+            issueIid: '3',
+          },
+        });
       });
     });
 
@@ -408,9 +424,9 @@ describe('Compliance Violation related issues component', () => {
       const linkMutationHandler = jest.fn().mockResolvedValue(mockLinkMutationSuccess);
       createWrapper({
         props: { projectPath: '/root/test' },
-        data: { isFormVisible: true },
         linkMutationHandler,
       });
+      blockEmit('show-form');
 
       blockEmit('add-issuable-form-submit', { pendingReferences: '#99' });
       await waitForPromises();

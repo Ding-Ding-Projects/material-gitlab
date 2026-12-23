@@ -25,9 +25,14 @@ RSpec.describe Resolvers::Analytics::CustomDashboards::DashboardResolver, featur
   let(:dashboard) { org_dashboard }
   let(:args) { { id: dashboard.to_global_id } }
   let(:current_user) { user }
+  let(:request_organization) { organization }
 
   subject(:resolved_dashboard) do
-    result = resolve(described_class, args: args, ctx: { current_user: current_user })
+    result = resolve(
+      described_class,
+      args: args,
+      ctx: { current_user: current_user, current_organization: request_organization }
+    )
     sync(result)
   end
 
@@ -77,6 +82,26 @@ RSpec.describe Resolvers::Analytics::CustomDashboards::DashboardResolver, featur
 
       context 'with dashboard from different organization' do
         let(:dashboard) { other_org_dashboard }
+
+        it 'returns nil' do
+          expect(resolved_dashboard).to be_nil
+        end
+      end
+
+      context 'when the request is scoped to another organization' do
+        let(:request_organization) { create(:organization) }
+
+        it 'returns nil' do
+          expect(resolved_dashboard).to be_nil
+        end
+      end
+
+      context 'when no current organization is available' do
+        let(:request_organization) { nil }
+
+        before do
+          stub_current_organization(nil)
+        end
 
         it 'returns nil' do
           expect(resolved_dashboard).to be_nil

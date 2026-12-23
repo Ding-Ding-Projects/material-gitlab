@@ -3,7 +3,7 @@
 FactoryBot.define do
   factory :dast_profile_schedule, class: 'Dast::ProfileSchedule' do
     project
-    dast_profile
+    dast_profile { association(:dast_profile, project: project) }
     owner { association(:user) }
     timezone { ActiveSupport::TimeZone.all.map { |tz| tz.tzinfo.identifier }.sample }
     starts_at { Time.now }

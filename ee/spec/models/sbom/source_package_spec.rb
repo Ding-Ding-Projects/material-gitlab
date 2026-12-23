@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Sbom::SourcePackage, type: :model, feature_category: :dependency_management do
+RSpec.describe Sbom::SourcePackage, feature_category: :dependency_management do
   describe 'enums' do
     it_behaves_like 'purl_types enum'
   end

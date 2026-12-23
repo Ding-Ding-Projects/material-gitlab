@@ -19,10 +19,6 @@ RSpec.describe 'Admin updates search settings', :js, :elastic_delete_by_query, :
     end
   end
 
-  let(:subtask) do
-    create(:elastic_reindexing_subtask, documents_count: 0, documents_count_target: 0, reindexing_task: task)
-  end
-
   before do
     stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
     sign_in(admin)
@@ -80,13 +76,13 @@ RSpec.describe 'Admin updates search settings', :js, :elastic_delete_by_query, :
     namespace = create(:namespace)
 
     within_testid('elasticsearch-settings') do
-      expect(page).not_to have_content('Namespaces to index')
-      expect(page).not_to have_content('Projects to index')
+      expect(page).to have_no_text('Namespaces to index')
+      expect(page).to have_no_text('Projects to index')
 
       click_unchecked_field s_('AdminSettings|Limit the amount of namespace and project data to index')
 
-      expect(page).to have_content('Namespaces to index')
-      expect(page).to have_content('Projects to index')
+      expect(page).to have_text('Namespaces to index')
+      expect(page).to have_text('Projects to index')
 
       click_button 'Select namespaces to index'
       find('.gl-listbox-search-input').set(namespace.path)
@@ -117,16 +113,16 @@ RSpec.describe 'Admin updates search settings', :js, :elastic_delete_by_query, :
     visit search_admin_application_settings_path
 
     within_testid('elasticsearch-settings') do
-      expect(page).to have_content('Namespaces to index')
-      expect(page).to have_content('Projects to index')
-      expect(page).to have_content(namespace.full_path)
-      expect(page).to have_content(project.full_path)
+      expect(page).to have_text('Namespaces to index')
+      expect(page).to have_text('Projects to index')
+      expect(page).to have_text(namespace.full_path)
+      expect(page).to have_text(project.full_path)
 
       find('.js-limit-namespaces button[data-testid="remove-index-entity"]').click
       find('.js-limit-projects button[data-testid="remove-index-entity"]').click
 
-      expect(page).not_to have_content(namespace.full_path)
-      expect(page).not_to have_content(project.full_path)
+      expect(page).to have_no_text(namespace.full_path)
+      expect(page).to have_no_text(project.full_path)
 
       expect_save_settings
     end
@@ -137,7 +133,7 @@ RSpec.describe 'Admin updates search settings', :js, :elastic_delete_by_query, :
 
   it 'zero-downtime reindexing shows popup' do
     within_testid('elasticsearch-reindexing-settings') do
-      expect(page).to have_content 'Trigger cluster reindexing'
+      expect(page).to have_text 'Trigger cluster reindexing'
       click_button 'Trigger cluster reindexing'
     end
 
@@ -152,7 +148,7 @@ RSpec.describe 'Admin updates search settings', :js, :elastic_delete_by_query, :
     end
 
     it 'cannot access the page' do
-      expect(page).not_to have_content("Advanced Search with Elasticsearch")
+      expect(page).to have_no_text("Advanced Search with Elasticsearch")
     end
   end
 end

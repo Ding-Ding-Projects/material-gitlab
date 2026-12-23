@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlCard, GlIntersectionObserver, GlLink } from '@gitlab/ui';
-import { formatNumber, s__, sprintf } from '~/locale';
+import { __, formatNumber, s__, sprintf } from '~/locale';
 import { PROMO_URL } from '~/constants';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import Tracking from '~/tracking';
@@ -47,41 +47,50 @@ export default {
     },
     cardTitle() {
       if (this.showMonthlyCommitmentVariant) {
-        return this.$options.i18n.gitlabCreditsTitle;
+        return s__('AiPowered|GitLab Credits');
       }
-      return this.$options.i18n.buyCreditsTitle;
+      return s__('AiPowered|Buy Credits');
     },
     cardSubtitle() {
       if (this.showGeneralizedCredits) {
-        return this.$options.i18n.creditsGeneralizedSubtitle;
+        return s__('AiPowered|Buy GitLab Credits');
       }
       if (this.showMonthlyCommitmentVariant) {
-        return this.$options.i18n.monthlyCommitmentsSubtitle;
+        return s__('AiPowered|Save with monthly commitments');
       }
-      return this.$options.i18n.agentPlatformSubtitle;
+      return s__('AiPowered|GitLab Duo Agent Platform');
     },
     cardDescription() {
       if (this.showGeneralizedCredits) {
-        return sprintf(this.$options.i18n.creditsGeneralizedDescription, {
-          minPrice: formatNumber(1),
-        });
+        return sprintf(
+          s__(
+            'AiPowered|Buy monthly credits for AI capabilities, additional compute, and GitLab add-ons. Credits from $%{minPrice}, with volume discounts.',
+          ),
+          {
+            minPrice: formatNumber(1),
+          },
+        );
       }
       if (this.showMonthlyCommitmentVariant) {
-        return this.$options.i18n.monthlyCommitmentsDescription;
+        return s__(
+          'AiPowered|Monthly commitments offer significant discounts off list price. Pool GitLab Credits across your namespace for flexibility and predictable monthly costs.',
+        );
       }
-      return this.$options.i18n.agentPlatformDescription;
+      return s__(
+        'AiPowered|Orchestrate AI agents across your entire software lifecycle to automate complex workflows, accelerate delivery, and keep your team in flow.',
+      );
     },
     buttonLabel() {
       if (this.hasGitlabCredits) {
-        return this.$options.i18n.increaseCredits;
+        return s__('AiPowered|Increase credits');
       }
-      return this.$options.i18n.purchaseCredits;
+      return s__('AiPowered|Purchase credits');
     },
     buttonAriaLabel() {
       if (this.hasGitlabCredits) {
-        return this.$options.i18n.increaseCreditsAriaLabel;
+        return s__('AiPowered|Increase credits (opens in new window)');
       }
-      return this.$options.i18n.purchaseCreditsAriaLabel;
+      return s__('AiPowered|Purchase credits (opens in new window)');
     },
     learnMorePath() {
       return helpPagePath('subscriptions/gitlab_credits');
@@ -103,26 +112,8 @@ export default {
     },
   },
   i18n: {
-    buyCreditsTitle: s__('AiPowered|Buy Credits'),
-    gitlabCreditsTitle: s__('AiPowered|GitLab Credits'),
-    agentPlatformSubtitle: s__('AiPowered|GitLab Duo Agent Platform'),
-    creditsGeneralizedSubtitle: s__('AiPowered|Buy GitLab Credits'),
-    creditsGeneralizedDescription: s__(
-      'AiPowered|Buy monthly credits for AI capabilities, additional compute, and GitLab add-ons. Credits from $%{minPrice}, with volume discounts.',
-    ),
-    monthlyCommitmentsSubtitle: s__('AiPowered|Save with monthly commitments'),
-    agentPlatformDescription: s__(
-      'AiPowered|Orchestrate AI agents across your entire software lifecycle to automate complex workflows, accelerate delivery, and keep your team in flow.',
-    ),
-    monthlyCommitmentsDescription: s__(
-      'AiPowered|Monthly commitments offer significant discounts off list price. Pool GitLab Credits across your namespace for flexibility and predictable monthly costs.',
-    ),
-    purchaseCredits: s__('AiPowered|Purchase credits'),
-    purchaseCreditsAriaLabel: s__('AiPowered|Purchase credits (opens in new window)'),
-    increaseCredits: s__('AiPowered|Increase credits'),
-    increaseCreditsAriaLabel: s__('AiPowered|Increase credits (opens in new window)'),
     talkToSales: s__('AiPowered|Talk to Sales'),
-    learnMore: s__('AiPowered|Learn more'),
+    learnMore: __('Learn more'),
     learnMoreAriaLabel: s__('AiPowered|Learn more about GitLab Credits (opens in new window)'),
   },
   SALES_URL: `${PROMO_URL}/sales/`,

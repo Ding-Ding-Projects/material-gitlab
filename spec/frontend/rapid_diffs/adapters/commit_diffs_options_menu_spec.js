@@ -78,7 +78,7 @@ describe('Commit Diffs File Options Menu Adapter', () => {
     expect(get('serverButton')).not.toBeNull();
   });
 
-  it('replaces the server-rendered button with a Vue CommitDiffsFileOptionsDropdown when the button is clicked', async () => {
+  it('replaces the server-rendered button with a Vue CommitDiffsFileOptionsDropdown on click', async () => {
     mount();
     const button = get('serverButton');
 

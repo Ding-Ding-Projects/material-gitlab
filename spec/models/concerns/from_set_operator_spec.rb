@@ -12,7 +12,7 @@ RSpec.describe FromSetOperator do
         'groups'
       end
 
-      def from(*args)
+      def from(*_args)
         ''
       end
     end
@@ -44,26 +44,26 @@ RSpec.describe FromSetOperator do
     end
 
     shared_examples 'set operator called with correct members' do
-      it do
+      it 'passes the members to Gitlab::SQL::Union as an array' do
         expect(Gitlab::SQL::Union).to receive(:new).with(groups, anything).and_call_original
         subject
       end
     end
 
     context 'as array' do
-      subject { from_set_operator.new.from_union(groups) }
+      subject(:union) { from_set_operator.new.from_union(groups) }
 
       it_behaves_like 'set operator called with correct members'
 
-      it { expect { subject }.not_to make_queries }
+      it { expect { union }.not_to make_queries }
     end
 
     context 'as multiple parameters' do
-      subject { from_set_operator.new.from_union(*groups) }
+      subject(:union) { from_set_operator.new.from_union(*groups) }
 
       it_behaves_like 'set operator called with correct members'
 
-      it { expect { subject }.not_to make_queries }
+      it { expect { union }.not_to make_queries }
     end
   end
 end

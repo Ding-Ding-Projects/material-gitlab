@@ -4,7 +4,7 @@ RSpec.shared_examples 'handle quickactions without Duo access' do
   let(:duo_bot) { ::Users::Internal.in_organization(project.organization_id).duo_code_review_bot }
 
   before do
-    allow(Ai::DuoCodeReview).to receive(:enabled?)
+    allow(Gitlab::Duo::CodeReview).to receive(:enabled?)
       .with(user: user, container: project)
       .and_return(has_duo_access)
   end

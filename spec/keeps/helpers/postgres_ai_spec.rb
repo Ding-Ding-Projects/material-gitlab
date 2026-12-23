@@ -17,7 +17,7 @@ RSpec.describe Keeps::Helpers::PostgresAi, feature_category: :tooling do
 
   describe '#initialize' do
     shared_examples 'no credentials supplied' do
-      it do
+      it 'raises a "No credentials supplied" error' do
         expect { described_class.new }.to raise_error(described_class::Error, "No credentials supplied")
       end
     end
@@ -40,7 +40,7 @@ RSpec.describe Keeps::Helpers::PostgresAi, feature_category: :tooling do
     let(:query) do
       <<~SQL
       SELECT id, created_at, updated_at, finished_at, started_at, status, job_class_name,
-      gitlab_schema, total_tuple_count
+      gitlab_schema, total_tuple_count, table_name, column_name, job_arguments
       FROM batched_background_migrations
       WHERE job_class_name = $1::text
       SQL
@@ -78,57 +78,171 @@ RSpec.describe Keeps::Helpers::PostgresAi, feature_category: :tooling do
   end
 
   describe '#fetch_postgres_table_size' do
-    let(:table_name) { '_test_table' }
-    let(:query) do
-      <<~SQL
-        SELECT
-          size_in_bytes,
-          CASE
-            WHEN size_in_bytes < 10 * 1024^3 THEN 'small'
-            WHEN size_in_bytes < 50 * 1024^3 THEN 'medium'
-            WHEN size_in_bytes < 100 * 1024^3 THEN 'large'
-            ELSE 'over_limit'
-          END AS classification
-        FROM postgres_table_sizes
-        WHERE table_name = $1::text
-      SQL
+    include Database::DatabaseHelpers
+
+    let(:connection) { ApplicationRecord.connection }
+
+    # ActiveRecord's raw connection has a type map installed, so `is_partition` arrives as a Ruby
+    # boolean; a plain PG.connect, as used in production, returns 't' and 'f'. Normalise through
+    # Gitlab::Utils.to_boolean, which is what the keep applies to the value, so the assertions
+    # are about the column's meaning rather than the driver's type mapping.
+    subject(:result) do
+      described_class.new.fetch_postgres_table_size(table_name).to_a.map do |row|
+        row.merge('is_partition' => Gitlab::Utils.to_boolean(row.fetch('is_partition')))
+      end
     end
 
-    let(:query_response) { double }
+    # Run the query against the test database so the partition resolution is exercised for real.
+    # The view is swapped for a table so realistic production sizes can be recorded for the
+    # relations involved.
+    before do
+      allow(PG).to receive(:connect).with(connection_string, password: password).and_return(connection.raw_connection)
 
-    subject(:result) { described_class.new.fetch_postgres_table_size(table_name) }
+      swapout_view_for_table(:postgres_table_sizes, connection: connection)
+    end
 
-    it 'fetches table size data from Postgres AI' do
-      expect(pg_client).to receive(:exec_params).with(query, [table_name]).and_return(query_response)
-      expect(result).to eq(query_response)
+    def record_size(schema_name, relation_name, size_in_bytes)
+      create(
+        :postgres_table_size,
+        identifier: "#{schema_name}.#{relation_name}",
+        schema_name: schema_name,
+        table_name: relation_name,
+        size_in_bytes: size_in_bytes
+      )
+    end
+
+    context 'with an unpartitioned table' do
+      let(:table_name) { '_test_table' }
+
+      before do
+        record_size('public', '_test_table', 20.gigabytes)
+        # A same-named relation outside the public schema (a clone leftover, for example) must
+        # not decide the classification.
+        record_size('gitlab_partitions_static', '_test_table', 200.gigabytes)
+      end
+
+      it 'classifies the table from its own row in the public schema' do
+        expect(result).to contain_exactly(
+          a_hash_including(
+            'identifier' => 'public._test_table',
+            'is_partition' => false,
+            'classification' => 'medium'
+          )
+        )
+      end
+    end
+
+    context 'with a hash-partitioned table' do
+      let(:table_name) { '_test_partitioned_table' }
+
+      before do
+        connection.execute(<<~SQL)
+          CREATE TABLE _test_partitioned_table (
+            id bigint NOT NULL,
+            project_id bigint NOT NULL,
+            PRIMARY KEY (id, project_id)
+          ) PARTITION BY HASH (project_id);
+
+          CREATE TABLE gitlab_partitions_static._test_partitioned_table_00
+            PARTITION OF _test_partitioned_table FOR VALUES WITH (MODULUS 2, REMAINDER 0);
+
+          CREATE TABLE gitlab_partitions_static._test_partitioned_table_01
+            PARTITION OF _test_partitioned_table FOR VALUES WITH (MODULUS 2, REMAINDER 1);
+        SQL
+
+        record_size('gitlab_partitions_static', '_test_partitioned_table_00', 5.gigabytes)
+        record_size('gitlab_partitions_static', '_test_partitioned_table_01', 42.gigabytes)
+        # Shares the table's name prefix but is not one of its partitions, so it must be ignored.
+        record_size('public', '_test_partitioned_table_archive', 200.gigabytes)
+      end
+
+      context 'when the empty parent has a row in the view' do
+        before do
+          record_size('public', '_test_partitioned_table', 0)
+        end
+
+        it 'classifies the table by its largest partition rather than the empty parent' do
+          expect(result).to contain_exactly(
+            a_hash_including(
+              'identifier' => 'gitlab_partitions_static._test_partitioned_table_01',
+              'is_partition' => true,
+              'classification' => 'medium'
+            )
+          )
+        end
+      end
+
+      context 'when the parent has no row in the view' do
+        it 'still classifies the table by its largest partition' do
+          expect(result).to contain_exactly(
+            a_hash_including(
+              'identifier' => 'gitlab_partitions_static._test_partitioned_table_01',
+              'is_partition' => true,
+              'classification' => 'medium'
+            )
+          )
+        end
+      end
+    end
+
+    context 'with a table that has no row in the view' do
+      let(:table_name) { '_test_missing_table' }
+
+      it 'returns no rows' do
+        expect(result).to be_empty
+      end
     end
   end
 
-  describe '#table_has_data?' do
+  describe '#table_write_locked?' do
     let(:table_name) { "test_table" }
-    let(:table_name_quoted) { "\"table_name\"" }
-    let(:query) { "SELECT EXISTS (SELECT 1 FROM #{table_name_quoted} LIMIT 1)" }
+    let(:query) do
+      <<~SQL
+        SELECT EXISTS (
+          SELECT 1
+          FROM pg_trigger
+          INNER JOIN pg_class ON pg_class.oid = pg_trigger.tgrelid
+          INNER JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
+          INNER JOIN pg_proc ON pg_proc.oid = pg_trigger.tgfoid
+          WHERE pg_class.relname = $1::text
+            AND pg_namespace.nspname = 'public'
+            AND pg_proc.proname = 'gitlab_schema_prevent_write'
+        )
+      SQL
+    end
 
-    let(:query_response) { [{ 'exists' => 't' }] }
+    subject(:result) { described_class.new.table_write_locked?(table_name) }
 
-    subject(:result) { described_class.new.table_has_data?(table_name) }
-
-    context 'when the table contains data from Postgres AI' do
-      it 'return true', :aggregate_failures do
-        expect(pg_client).to receive(:exec_params).with(query).and_return(query_response)
-        expect(pg_client).to receive(:quote_ident).with(table_name).and_return(table_name_quoted)
+    context 'when the table has a lock-writes trigger' do
+      it 'returns true' do
+        expect(pg_client).to receive(:exec_params)
+          .with(query, [table_name])
+          .and_return([{ 'exists' => 't' }])
 
         expect(result).to be(true)
       end
     end
 
-    context 'when the table does not exist' do
-      it 'returns false', :aggregate_failures do
-        expect(pg_client).to receive(:exec_params).with(query).and_raise(PG::UndefinedTable)
-        expect(pg_client).to receive(:quote_ident).with(table_name).and_return(table_name_quoted)
+    context 'when the table has no lock-writes trigger' do
+      it 'returns false' do
+        expect(pg_client).to receive(:exec_params)
+          .with(query, [table_name])
+          .and_return([{ 'exists' => 'f' }])
 
         expect(result).to be(false)
       end
+    end
+  end
+
+  describe '#host' do
+    subject(:host) { described_class.new.host }
+
+    it { is_expected.to eq('localhost') }
+
+    context 'when the connection string has no host' do
+      let(:connection_string) { 'user=user dbname=dbname' }
+
+      it { is_expected.to be_nil }
     end
   end
 

@@ -206,7 +206,7 @@ module Gitlab
           @lineno_in_section = 0
         end
 
-        def handle_section_end(section, timestamp)
+        def handle_section_end(section, _timestamp)
           return unless @sections.include?(section)
 
           # close all sections up to section
@@ -243,10 +243,11 @@ module Gitlab
         end
 
         def evaluate_command_stack(stack)
-          return unless command = stack.shift
+          command = stack.shift
+          return unless command
 
-          if self.respond_to?("on_#{command}", true)
-            self.__send__("on_#{command}", stack) # rubocop:disable GitlabSecurity/PublicSend
+          if respond_to?("on_#{command}", true)
+            __send__("on_#{command}", stack) # rubocop:disable GitlabSecurity/PublicSend
           end
 
           evaluate_command_stack(stack)
@@ -273,9 +274,7 @@ module Gitlab
             fg_color = @fg_color
             # Most terminals show bold colored text in the light color variant
             # Let's mimic that here
-            if @style_mask & STYLE_SWITCHES[:bold] != 0
-              fg_color.sub!(/fg-([a-z]{2,}+)/, 'fg-l-\1')
-            end
+            fg_color.sub!(/fg-([a-z]{2,}+)/, 'fg-l-\1') if @style_mask & STYLE_SWITCHES[:bold] != 0
 
             css_classes << fg_color
           end
@@ -336,7 +335,7 @@ module Gitlab
 
         def restore_state(new_state, stream)
           state = Base64.urlsafe_decode64(new_state)
-          state = Gitlab::Json.parse(state, symbolize_names: true)
+          state = Gitlab::Json.safe_parse(state, symbolize_names: true)
           return if state[:offset].to_i > stream.size
 
           STATE_PARAMS.each do |param|

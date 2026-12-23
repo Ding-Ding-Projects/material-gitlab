@@ -54,7 +54,7 @@ RSpec.describe API::ProjectGoogleCloudIntegration, feature_category: :system_acc
       ]
     end
 
-    it do
+    it 'returns bad request for invalid Google project IDs' do
       invalid_google_project_ids.each do |project_id|
         get(api(path, owner), params: {
           enable_google_cloud_artifact_registry: true,

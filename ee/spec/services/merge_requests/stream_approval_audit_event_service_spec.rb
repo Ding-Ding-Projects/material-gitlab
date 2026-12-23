@@ -13,11 +13,11 @@ RSpec.describe MergeRequests::StreamApprovalAuditEventService, feature_category:
     it 'sends the audit streaming event' do
       audit_context = {
         name: 'merge_request_approval_operation',
-        stream_only: true,
         author: user,
         scope: merge_request.project,
         target: merge_request,
-        message: 'Approved merge request'
+        message: 'Approved merge request',
+        organization: merge_request.project.organization
       }
       expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context).and_call_original
 

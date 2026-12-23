@@ -9,13 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v19/proto/go/gitalypb"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/helper"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/secret"
@@ -90,6 +91,32 @@ func TestPreAuthorizeFixedPath_OK(t *testing.T) {
 	require.Equal(t, "HELLO!!", resp.TempPath, "sanity check: successful API call")
 }
 
+func TestPreAuthorizeFixedPath_RootNamespace(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	for _, namespace := range []string{"my-group", ""} {
+		t.Run("namespace="+namespace, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if namespace != "" {
+					w.Header().Set("X-Gitlab-Namespace", namespace)
+				}
+				w.Header().Set("Content-Type", ResponseContentType)
+				io.WriteString(w, `{"RootNamespace":"from-body"}`)
+			}))
+			defer ts.Close()
+
+			req, err := http.NewRequest("GET", "/original/request/path", nil)
+			require.NoError(t, err)
+
+			api := NewAPI(helper.URLMustParse(ts.URL), "123", http.DefaultTransport)
+			resp, err := api.PreAuthorizeFixedPath(req, "POST", customPath)
+			require.NoError(t, err)
+
+			require.Equal(t, namespace, resp.RootNamespace)
+		})
+	}
+}
+
 func TestPreAuthorizeFixedPath_Unauthorized(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != customPath {
@@ -108,6 +135,37 @@ func TestPreAuthorizeFixedPath_Unauthorized(t *testing.T) {
 	require.Nil(t, resp)
 	preAuthError := &PreAuthorizeFixedPathError{StatusCode: 401, Status: "Unauthorized 401"}
 	require.ErrorAs(t, err, &preAuthError)
+}
+
+func TestNewRequest_StripsHTTPRouterHeaders(t *testing.T) {
+	// A decoy header that merely contains the router prefix string, but not as
+	// a leading prefix, must not be stripped.
+	const decoyHeader = "X-Something-X-Gitlab-Http-Router-Rule-Action"
+
+	routerHeaders := []string{
+		"X-Gitlab-Http-Router-Rule-Action",
+		"X-Gitlab-Http-Router-Rule-Type",
+		"X-Gitlab-Http-Router-Matched-Path",
+		"X-Gitlab-Http-Router-Something-New",
+	}
+
+	req, err := http.NewRequest("GET", "/original/request/path", nil)
+	require.NoError(t, err)
+
+	for _, header := range routerHeaders {
+		req.Header.Set(header, "some-value")
+	}
+	req.Header.Set("Authorization", "Bearer sometoken")
+	req.Header.Set(decoyHeader, "not-a-router-header")
+
+	api := NewAPI(helper.URLMustParse("http://backend"), "123", http.DefaultTransport)
+	authReq := api.newRequest(req, customPath)
+
+	for _, header := range routerHeaders {
+		require.Empty(t, authReq.Header.Get(header), "%s must not propagate to the subrequest", header)
+	}
+	require.Equal(t, "Bearer sometoken", authReq.Header.Get("Authorization"), "unrelated headers must still propagate")
+	require.Equal(t, "not-a-router-header", authReq.Header.Get(decoyHeader), "headers that merely contain the router prefix elsewhere must still propagate")
 }
 
 func TestPreAuthorizeHandler_NotFound(t *testing.T) {
@@ -129,6 +187,51 @@ func TestPreAuthorizeHandler_NotFound(t *testing.T) {
 	handler.ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+func TestPreAuthorizeHandlerWithRejection(t *testing.T) {
+	tests := []struct {
+		name       string
+		handled    bool
+		wantStatus int
+	}{
+		{name: "handler answers the rejection", handled: true, wantStatus: http.StatusTeapot},
+		{name: "handler declines the rejection", handled: false, wantStatus: http.StatusTooManyRequests},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testhelper.ConfigureSecret()
+
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			defer ts.Close()
+
+			req, err := http.NewRequest("GET", "/original/request/path", nil)
+			require.NoError(t, err)
+
+			api := NewAPI(helper.URLMustParse(ts.URL), "123", http.DefaultTransport)
+
+			var seenStatus int
+			onRejected := func(w http.ResponseWriter, _ *http.Request, rejection *http.Response) bool {
+				seenStatus = rejection.StatusCode
+				if tt.handled {
+					w.WriteHeader(http.StatusTeapot)
+				}
+				return tt.handled
+			}
+			handler := api.PreAuthorizeHandlerWithRejection(func(_ http.ResponseWriter, _ *http.Request, _ *Response) {
+				t.Fatal("next must not run for a rejected request")
+			}, "/api/v4/internal/authorized_request", onRejected)
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusTooManyRequests, seenStatus)
+			require.Equal(t, tt.wantStatus, rr.Code)
+		})
+	}
 }
 
 func getGeoProxyDataGivenResponse(t *testing.T, givenInternalAPIResponse string) (*GeoProxyData, error) {
@@ -241,28 +344,27 @@ func TestSendGitAuditEvent(t *testing.T) {
 
 func Test_passResponseBack(t *testing.T) {
 	t.Run("filters out sensitive headers", func(t *testing.T) {
-		sensitiveData := []string{"sensitive-data"}
+		sensitiveData := "sensitive-data"
 		safeData := "safe-data"
 
 		httpResp := &http.Response{
 			StatusCode: http.StatusOK,
 			Body:       io.NopCloser(bytes.NewBufferString("")),
-			Header: http.Header{
-				"gitlab-workhorse-send-data": sensitiveData,
-				"gitlab-sv":                  sensitiveData,
-				"gitlab-lb":                  sensitiveData,
-				"Safe-Header":                []string{safeData},
-			},
+			Header:     http.Header{},
 		}
+		httpResp.Header.Set("Gitlab-Workhorse-Send-Data", sensitiveData)
+		httpResp.Header.Set("Gitlab-Sv", sensitiveData)
+		httpResp.Header.Set("Gitlab-Lb", sensitiveData)
+		httpResp.Header.Set("Safe-Header", safeData)
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", "/", nil)
 
 		passResponseBack(httpResp, w, r)
 
-		require.Empty(t, w.Header().Get("gitlab-workhorse-send-data"))
-		require.Empty(t, w.Header().Get("gitlab-sv"))
-		require.Empty(t, w.Header().Get("gitlab-lb"))
+		require.Empty(t, w.Header().Get("Gitlab-Workhorse-Send-Data"))
+		require.Empty(t, w.Header().Get("Gitlab-Sv"))
+		require.Empty(t, w.Header().Get("Gitlab-Lb"))
 		require.Equal(t, safeData, w.Header().Get("Safe-Header"))
 	})
 }
@@ -281,4 +383,39 @@ func TestDuoWorkflowWithServerCapabilities(t *testing.T) {
 	require.Equal(t, []string{"advanced_search"}, duoWorkflow.ServerCapabilities)
 	require.True(t, duoWorkflow.LockConcurrentFlow)
 	require.NotNil(t, duoWorkflow.Service)
+}
+
+func TestResponseLocalTempDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	otherDir := t.TempDir()
+
+	testCases := []struct {
+		desc     string
+		response Response
+		expected string
+	}{
+		{
+			desc:     "TempPath wins over LocalTempPath",
+			response: Response{TempPath: tmpDir, LocalTempPath: otherDir},
+			expected: tmpDir,
+		},
+		{
+			desc:     "LocalTempPath used when TempPath is empty",
+			response: Response{LocalTempPath: tmpDir},
+			expected: tmpDir,
+		},
+		{
+			desc:     "falls back to os.TempDir when both are empty",
+			response: Response{},
+			expected: os.TempDir(),
+		},
+	}
+
+	// Response holds a sync.Mutex via gitalypb.Repository, so range by index to avoid copying it.
+	for i := range testCases {
+		tc := &testCases[i]
+		t.Run(tc.desc, func(t *testing.T) {
+			require.Equal(t, tc.expected, tc.response.LocalTempDir())
+		})
+	}
 }

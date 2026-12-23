@@ -10,15 +10,10 @@ module Gitlab
 
             RESOURCE_NAME = 'ci build'
             NAME = "BuildReader"
-            HUMAN_NAME = 'Build Search'
 
             PROVIDER_PROMPT_CLASSES = {
               ai_gateway: ::Gitlab::Llm::Chain::Tools::BuildReader::Prompts::Anthropic
             }.freeze
-
-            def use_ai_gateway_agent_prompt?
-              true
-            end
 
             def unit_primitive
               'build_reader'

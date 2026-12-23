@@ -2,8 +2,9 @@
 
 module DuoChatPanel
   class TrialExpiredComponent < ViewComponent::Base
-    include DuoChatPanel::DuoChatHelper
+    include DuoChatPanel::PanelCommon
     include DuoChatPanel::LegacyCallout
+    include DuoChatPanel::MfeData
 
     def initialize(container:, user:)
       @user = user
@@ -16,12 +17,13 @@ module DuoChatPanel
 
     def data
       {
+        testid: 'duo-chat-panel-trial-expired',
         is_trial_expired: 'true',
         buy_addon_path: (strategy.expired_buy_path if strategy.can_buy_addon?),
         can_buy_addon: strategy.can_buy_addon?.to_s,
         can_start_trial: 'false',
         auto_expand: auto_expanded?(user).to_s
-      }.compact
+      }.merge(mfe_data).compact
     end
 
     class GitlabComStrategy
@@ -40,7 +42,7 @@ module DuoChatPanel
           namespace_id: root_namespace.id
         ).execute
 
-        premium_plan = find_plan(plans_data, ::Plan::PREMIUM) if plans_data
+        premium_plan = find_plan(plans_data, ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM) if plans_data
         ::GitlabSubscriptions::PurchaseUrlBuilder.new(plan_id: premium_plan&.id, namespace: root_namespace).build
       end
 

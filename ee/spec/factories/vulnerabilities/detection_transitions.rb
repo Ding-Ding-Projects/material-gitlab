@@ -2,8 +2,8 @@
 
 FactoryBot.define do
   factory :vulnerability_detection_transition, class: 'Vulnerabilities::DetectionTransition' do
-    project
-    finding { association(:vulnerabilities_finding) }
+    project { finding.project }
+    finding { association(:vulnerabilities_finding, **@overrides.slice(:project).compact) }
     detected { true }
 
     trait :detected do

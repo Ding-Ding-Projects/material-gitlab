@@ -61,7 +61,7 @@ module Gitlab
             user,
             unit_primitive_name: unit_primitive_name,
             tracking_context: tracking_context,
-            root_namespace: resource.try(:resource_parent)&.root_ancestor || find_root_namespace
+            root_namespace: root_namespace
           )
         end
 
@@ -108,11 +108,21 @@ module Gitlab
           TOOLS
         end
 
+        def root_namespace
+          resource.try(:resource_parent)&.root_ancestor || find_root_namespace
+        end
+        strong_memoize_attr :root_namespace
+
         def find_root_namespace
           return unless options[:root_namespace_id]
 
-          root_namespace_id = GlobalID.parse(options[:root_namespace_id])
-          ::Gitlab::Graphql::Lazy.force(GitlabSchema.find_by_gid(root_namespace_id))
+          namespace = ::Gitlab::Graphql::Lazy.force(
+            GitlabSchema.find_by_gid(GlobalID.parse(options[:root_namespace_id]))
+          )
+          return unless namespace
+          return unless Ability.allowed?(user, :read_namespace_via_membership, namespace)
+
+          namespace.root_ancestor
         end
 
         def response_post_processing
@@ -122,7 +132,8 @@ module Gitlab
           service_options = {
             request_id: tracking_context[:request_id],
             message_id: prompt_message.id,
-            question: prompt_message.content
+            question: prompt_message.content,
+            root_namespace_id: root_namespace&.id
           }
           ::Llm::ExecuteMethodService.new(user, user, :categorize_question, service_options).execute
         end
@@ -199,7 +210,8 @@ module Gitlab
           return if ::CloudConnector.self_managed_cloud_connected?
 
           Gitlab::AiGateway.push_feature_flag(:expanded_ai_logging, user)
-          Gitlab::AiGateway.push_feature_flag(:ai_gateway_multi_default_models, user)
+          Gitlab::AiGateway.push_feature_flag(:ai_model_release, user)
+          Gitlab::AiGateway.push_feature_flag(:ai_model_catalog, user)
         end
       end
     end

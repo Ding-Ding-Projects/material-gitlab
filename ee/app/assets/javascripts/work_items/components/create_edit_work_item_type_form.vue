@@ -417,7 +417,7 @@ export default {
         data-testid="work-item-type-submit-button"
         @click="handleSubmit"
       >
-        {{ s__('WorkItem|Save') }}
+        {{ __('Save') }}
       </gl-button>
     </template>
   </gl-modal>

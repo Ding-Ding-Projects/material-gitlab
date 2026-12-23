@@ -6,12 +6,12 @@ require 'spec_helper'
 RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events do
   let(:test_class) { Class.new { include AuditEvents::HeadersSyncHelper } }
   let(:helper) { test_class.new }
+  let_it_be(:group) { create(:group) }
 
   describe '#sync_legacy_headers' do
-    let_it_be(:group) { create(:group) }
     let_it_be_with_reload(:legacy_destination) { create(:external_audit_event_destination, group: group) }
-    let_it_be_with_reload(:stream_destination) do
-      create(:audit_events_group_external_streaming_destination, group: group,
+    let(:stream_destination) do
+      build_stubbed(:audit_events_group_external_streaming_destination, group: group,
         config: {
           'url' => 'http://example.com',
           'headers' => {
@@ -22,7 +22,6 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
     end
 
     before do
-      stream_destination.update_column(:legacy_destination_ref, legacy_destination.id)
       allow(stream_destination).to receive(:http?).and_return(true)
     end
 
@@ -52,8 +51,8 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
 
     context 'with instance level destination' do
       let_it_be(:instance_destination) { create(:instance_external_audit_event_destination) }
-      let_it_be_with_reload(:instance_stream_destination) do
-        create(:audit_events_instance_external_streaming_destination, :http,
+      let(:instance_stream_destination) do
+        build_stubbed(:audit_events_instance_external_streaming_destination, :http,
           config: {
             'url' => 'http://example.com',
             'headers' => {
@@ -63,7 +62,6 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
       end
 
       before do
-        instance_stream_destination.update_column(:legacy_destination_ref, instance_destination.id)
         allow(instance_stream_destination).to receive(:http?).and_return(true)
         allow(instance_destination).to receive(:instance_level?).and_return(true)
       end
@@ -99,7 +97,6 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
   end
 
   describe '#sync_header_to_streaming_destination' do
-    let_it_be(:group) { create(:group) }
     let_it_be_with_reload(:legacy_destination) { create(:external_audit_event_destination, group: group) }
     let_it_be_with_reload(:stream_destination) do
       create(:audit_events_group_external_streaming_destination, group: group,
@@ -112,7 +109,6 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
     end
 
     before do
-      legacy_destination.update_column(:stream_destination_id, stream_destination.id)
       allow(helper).to receive(:should_sync_http?).and_return(true)
       allow(legacy_destination).to receive(:stream_destination).and_return(stream_destination)
       allow(stream_destination).to receive(:update).and_return(true)
@@ -225,10 +221,9 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
   end
 
   describe '#sync_header_deletion_to_streaming_destination' do
-    let_it_be(:group) { create(:group) }
-    let_it_be_with_reload(:legacy_destination) { create(:external_audit_event_destination, group: group) }
-    let_it_be_with_reload(:stream_destination) do
-      create(:audit_events_group_external_streaming_destination, group: group,
+    let(:legacy_destination) { build_stubbed(:external_audit_event_destination, group: group) }
+    let(:stream_destination) do
+      build_stubbed(:audit_events_group_external_streaming_destination, group: group,
         config: {
           'url' => 'http://example.com',
           'headers' => {
@@ -239,7 +234,6 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
     end
 
     before do
-      legacy_destination.update_column(:stream_destination_id, stream_destination.id)
       allow(helper).to receive(:should_sync_http?).and_return(true)
       allow(legacy_destination).to receive(:stream_destination).and_return(stream_destination)
       allow(stream_destination).to receive(:update).and_return(true)
@@ -282,7 +276,6 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
   end
 
   describe '#sync_http_destination' do
-    let_it_be(:group) { create(:group) }
     let_it_be_with_reload(:legacy_destination) { create(:external_audit_event_destination, group: group) }
     let_it_be_with_reload(:stream_destination) do
       create(:audit_events_group_external_streaming_destination, group: group,
@@ -294,10 +287,7 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
         })
     end
 
-    before do
-      stream_destination.update_column(:legacy_destination_ref, legacy_destination.id)
-      allow(stream_destination).to receive(:http?).and_return(true)
-
+    before_all do
       config = stream_destination.config.dup
       config['headers']['X-Gitlab-Event-Streaming-Token'] = { 'value' => 'token-value', 'active' => true }
       stream_destination.update_column(:config, config)
@@ -314,6 +304,10 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
         value: 'existing-value',
         external_audit_event_destination: legacy_destination
       )
+    end
+
+    before do
+      allow(stream_destination).to receive(:http?).and_return(true)
     end
 
     it 'removes streaming token from stream destination config' do
@@ -342,19 +336,20 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
   end
 
   describe '#remove_streaming_token_from_headers' do
-    let(:stream_destination) do
-      destination = create(:audit_events_group_external_streaming_destination,
+    let_it_be_with_reload(:stream_destination) do
+      create(:audit_events_group_external_streaming_destination,
         config: {
           'url' => 'http://example.com',
           'headers' => {
             'Other-Header' => { 'value' => 'other-value', 'active' => true }
           }
         })
+    end
 
-      config = destination.config.dup
+    before_all do
+      config = stream_destination.config.dup
       config['headers']['X-Gitlab-Event-Streaming-Token'] = { 'value' => 'token-value', 'active' => true }
-      destination.update_column(:config, config)
-      destination
+      stream_destination.update_column(:config, config)
     end
 
     it 'removes streaming token header from config' do
@@ -429,10 +424,9 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
   end
 
   describe '#remove_legacy_streaming_token_headers' do
-    let_it_be(:group) { create(:group) }
     let_it_be_with_reload(:legacy_destination) { create(:external_audit_event_destination, group: group) }
 
-    before do
+    before_all do
       streaming_token_header = build(:audit_events_streaming_header,
         key: 'X-Gitlab-Event-Streaming-Token',
         value: 'token-value',
@@ -491,11 +485,9 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
   end
 
   describe 'header.destination' do
-    let_it_be(:group) { create(:group) }
-
     context 'with regular header' do
-      let!(:destination) { create(:external_audit_event_destination, group: group) }
-      let!(:header) { create(:audit_events_streaming_header, external_audit_event_destination: destination) }
+      let(:destination) { build_stubbed(:external_audit_event_destination, group: group) }
+      let(:header) { build_stubbed(:audit_events_streaming_header, external_audit_event_destination: destination) }
 
       it 'finds regular destination' do
         expect(header.destination).to eq(destination)
@@ -503,9 +495,9 @@ RSpec.describe AuditEvents::HeadersSyncHelper, feature_category: :audit_events d
     end
 
     context 'with instance header' do
-      let!(:destination) { create(:instance_external_audit_event_destination) }
-      let!(:header) do
-        create(:instance_audit_events_streaming_header, instance_external_audit_event_destination: destination)
+      let(:destination) { build_stubbed(:instance_external_audit_event_destination) }
+      let(:header) do
+        build_stubbed(:instance_audit_events_streaming_header, instance_external_audit_event_destination: destination)
       end
 
       it 'finds instance destination' do

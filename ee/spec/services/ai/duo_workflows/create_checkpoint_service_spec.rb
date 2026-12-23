@@ -6,8 +6,7 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
   describe '#execute' do
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, group: group) }
-    let(:workflow) { create(:duo_workflows_workflow, **container_params) }
-    let(:container_params) { { project: project } }
+    let_it_be_with_refind(:workflow) { create(:duo_workflows_workflow, project: project) }
     let(:thread_ts) { Gitlab::Utils.uuid_v7 }
     let(:parent_ts) { Gitlab::Utils.uuid_v7 }
     let(:metadata) { { another_key: 'another value' } }
@@ -41,8 +40,9 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
 
     context 'with messaging progress delivery' do
       context 'when the workflow is not messaging-triggered' do
-        it 'does not enqueue a progress delivery' do
+        it 'does not enqueue a progress delivery', :aggregate_failures do
           expect(Ai::Messaging::ProgressDeliveryWorker).not_to receive(:perform_in)
+          expect(Ai::Messaging::ChildSessionCardWorker).not_to receive(:perform_in)
 
           execute
         end
@@ -73,16 +73,302 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
           execute
         end
       end
+
+      context 'when a delegated session' do
+        let_it_be(:user) { create(:user) }
+        let(:parent_context) { { 'adapter' => 'slack', 'channel_id' => 'C1' } }
+        let(:parent) do
+          create(:duo_workflows_workflow, user: user, project: project, messaging_callback_context: parent_context)
+        end
+
+        let(:workflow) do
+          create(:duo_workflows_workflow, user: user, project: project, trigger_source: :flow,
+            parent_workflow: parent)
+        end
+
+        it "enqueues a debounced update of its card on the parent's surface", :aggregate_failures do
+          expect(Ai::Messaging::ChildSessionCardWorker)
+            .to receive(:perform_in)
+            .with(Ai::Messaging::ChildSessionCardWorker::DEBOUNCE_INTERVAL, workflow.id)
+          expect(Ai::Messaging::ProgressDeliveryWorker).not_to receive(:perform_in)
+
+          execute
+        end
+
+        context "when the parent's surface does not show delegated sessions" do
+          let(:parent_context) { { 'adapter' => 'gitlab_duo_note' } }
+
+          it 'enqueues nothing' do
+            expect(Ai::Messaging::ChildSessionCardWorker).not_to receive(:perform_in)
+
+            execute
+          end
+        end
+
+        context 'when resolving the parent fails' do
+          before do
+            allow(Ai::Messaging::ChildSession).to receive(:relayed?).and_raise(ActiveRecord::StatementInvalid)
+            allow(Gitlab::ErrorTracking).to receive(:track_exception)
+          end
+
+          it 'still saves the checkpoint', :aggregate_failures do
+            expect(execute).to be_success
+            expect(Gitlab::ErrorTracking).to have_received(:track_exception)
+          end
+        end
+      end
     end
 
     context 'when namespace-level workflow' do
-      let(:container_params) { { namespace: group } }
+      let_it_be_with_refind(:workflow) { create(:duo_workflows_workflow, namespace: group) }
 
       it 'creates a new checkpoint' do
         expect { execute }.to change { workflow.reload.checkpoints.count }.by(1)
         expect(execute[:checkpoint]).to be_a(Ai::DuoWorkflows::Checkpoint)
         expect(execute[:checkpoint].workflow).to eq(workflow)
         expect(execute[:checkpoint].namespace).to eq(group)
+      end
+    end
+
+    describe 'consuming mailbox messages', :aggregate_failures do
+      let(:message) { create(:duo_workflows_event, :mailbox_message, workflow: workflow) }
+      let(:consumed_message_ids) { [message.correlation_id] }
+      let(:params) do
+        { thread_ts: thread_ts, parent_ts: parent_ts, checkpoint: { 'v' => 1 }, metadata: metadata,
+          consumed_message_ids: consumed_message_ids }
+      end
+
+      def stored_checkpoints
+        workflow.incremental_checkpoints_enabled? ? workflow.checkpoint_headers.count : workflow.checkpoints.count
+      end
+
+      where(incremental: [true, false])
+
+      with_them do
+        let(:workflow) do
+          create(:duo_workflows_workflow, project: project, incremental_checkpoints_enabled: incremental)
+        end
+
+        it 'consumes the message with the checkpoint' do
+          expect { execute }.to change { stored_checkpoints }.by(1)
+
+          expect(execute).to be_success
+          expect(message.reload).to be_consumed
+        end
+
+        it 'logs that the save consumed messages, without their IDs or text' do
+          allow(Gitlab::AppLogger).to receive(:info)
+
+          execute
+
+          expect(Gitlab::AppLogger).to have_received(:info).with({
+            Labkit::Fields::CLASS_NAME => described_class.name,
+            'message' => 'Duo Workflow checkpoint consumed mailbox messages',
+            Labkit::Fields::DUO_WORKFLOW_ID => workflow.id,
+            Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
+            'consumed_message_ids_count' => 1
+          })
+        end
+
+        # The checkpoint writes lock the workflow row. The messages must be locked after it.
+        it 'locks the messages after it has written the checkpoint' do
+          # The service is made first: the recorder must not see the inserts of the lazy `let` records.
+          service = described_class.new(workflow: workflow, params: params)
+          queries = ActiveRecord::QueryRecorder.new { service.execute }.log
+          lock = queries.index { |query| query.include?('FOR NO KEY UPDATE') }
+
+          expect(queries.first(lock).grep(/\AINSERT INTO/)).not_to be_empty
+          expect(queries.drop(lock).grep(/\AINSERT INTO/)).to be_empty
+        end
+
+        it 'accepts the same save again' do
+          2.times { expect(described_class.new(workflow: workflow, params: params).execute).to be_success }
+
+          expect(message.reload).to be_consumed
+          expect(stored_checkpoints).to eq(2)
+        end
+
+        context 'when a named message was returned' do
+          let(:consumed_message_ids) do
+            [message.correlation_id,
+              create(:duo_workflows_event, :mailbox_message, workflow: workflow, event_status: :returned)
+                .correlation_id]
+          end
+
+          it 'answers with a conflict, stores no checkpoint and consumes no message' do
+            expect { execute }.to not_change { stored_checkpoints }
+
+            expect(execute).to be_error
+            expect(execute.http_status).to eq(:conflict)
+            expect(message.reload).to be_queued
+            expect(GraphqlTriggers).not_to have_received(:workflow_events_updated)
+          end
+
+          it 'logs that the save was refused, without the IDs or text of the messages' do
+            allow(Gitlab::AppLogger).to receive(:info)
+
+            execute
+
+            expect(Gitlab::AppLogger).to have_received(:info).with({
+              Labkit::Fields::CLASS_NAME => described_class.name,
+              'message' => 'Duo Workflow checkpoint refused: a named mailbox message is not consumable',
+              Labkit::Fields::DUO_WORKFLOW_ID => workflow.id,
+              Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
+              'consumed_message_ids_count' => 2
+            })
+            expect(Gitlab::AppLogger).not_to have_received(:info)
+              .with(hash_including('message' => 'Duo Workflow checkpoint consumed mailbox messages'))
+          end
+        end
+
+        context 'when an ID has upper-case letters' do
+          let(:consumed_message_ids) { [message.correlation_id.upcase] }
+
+          it 'consumes the message with the checkpoint' do
+            expect { execute }.to change { stored_checkpoints }.by(1)
+
+            expect(execute).to be_success
+            expect(message.reload).to be_consumed
+          end
+        end
+
+        # The transaction is committed when the workflow attributes are written.
+        context 'when a step after the commit fails' do
+          let(:params) do
+            super().merge(model_metadata_json: 'a' * (Ai::DuoWorkflows::Workflow::MODEL_METADATA_JSON_MAX_LENGTH + 1))
+          end
+
+          it 'answers with success, keeps the checkpoint and the consumed message, and tracks the failure' do
+            workflow.update_column(:updated_at, 2.hours.ago)
+            expect(Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(an_instance_of(ActiveRecord::RecordInvalid), workflow_id: workflow.id)
+
+            expect { execute }.to change { stored_checkpoints }.by(1).and change { workflow.reload.updated_at }
+
+            expect(execute).to be_success
+            expect(message.reload).to be_consumed
+            expect(workflow.reload.model_metadata_json).to be_blank
+            expect(GraphqlTriggers).to have_received(:workflow_events_updated)
+          end
+        end
+
+        context 'when the database cannot lock the messages in time' do
+          where(:exception) do
+            [ActiveRecord::LockWaitTimeout, ActiveRecord::QueryCanceled, ActiveRecord::Deadlocked]
+          end
+
+          with_them do
+            before do
+              allow(Ai::DuoWorkflows::Event).to receive(:consume_mailbox_messages)
+                .and_raise(exception, 'PG::Error: ERROR: canceling statement')
+            end
+
+            it 'answers with service unavailable and a fixed message, and stores nothing' do
+              expect(Gitlab::ErrorTracking).to receive(:track_exception)
+                .with(an_instance_of(exception), workflow_id: workflow.id)
+
+              expect { execute }.to not_change { stored_checkpoints }
+
+              expect(execute).to be_error
+              expect(execute.http_status).to eq(:service_unavailable)
+              expect(execute.message).to eq('The checkpoint was not stored because the database was busy. Try again.')
+              expect(message.reload).to be_queued
+              expect(GraphqlTriggers).not_to have_received(:workflow_events_updated)
+            end
+          end
+        end
+
+        context 'when the checkpoint write, and not the message lock, times out' do
+          where(:exception) do
+            [ActiveRecord::LockWaitTimeout, ActiveRecord::QueryCanceled, ActiveRecord::Deadlocked]
+          end
+
+          with_them do
+            before do
+              allow(Ai::DuoWorkflows::Checkpoint).to receive(:new).and_wrap_original do |original, *args|
+                original.call(*args).tap do |checkpoint|
+                  allow(checkpoint).to receive(incremental ? :valid? : :save)
+                    .and_raise(exception, 'PG::Error: ERROR: canceling statement')
+                end
+              end
+            end
+
+            it 'answers with service unavailable and a fixed message, and stores nothing' do
+              expect(Gitlab::ErrorTracking).to receive(:track_exception)
+                .with(an_instance_of(exception), workflow_id: workflow.id)
+
+              expect { execute }.to not_change { stored_checkpoints }
+
+              expect(execute).to be_error
+              expect(execute.http_status).to eq(:service_unavailable)
+              expect(execute.message).to eq('The checkpoint was not stored because the database was busy. Try again.')
+              expect(message.reload).to be_queued
+              expect(GraphqlTriggers).not_to have_received(:workflow_events_updated)
+            end
+          end
+        end
+
+        context 'when the checkpoint write fails with a non-transient database error' do
+          before do
+            allow(Ai::DuoWorkflows::Checkpoint).to receive(:new).and_wrap_original do |original, *args|
+              original.call(*args).tap do |checkpoint|
+                allow(checkpoint).to receive(incremental ? :valid? : :save)
+                  .and_raise(ActiveRecord::NotNullViolation, 'null value in column')
+              end
+            end
+          end
+
+          it 'answers with a bad request and the error message, and tracks nothing' do
+            expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+            expect(execute).to be_error
+            expect(execute.http_status).to eq(:bad_request)
+            expect(execute.message).to eq('null value in column')
+            expect(message.reload).to be_queued
+          end
+        end
+
+        context 'when the checkpoint is invalid' do
+          let(:thread_ts) { '' }
+
+          it 'answers with a bad request and consumes no message' do
+            expect { execute }.to not_change { stored_checkpoints }
+
+            expect(execute.http_status).to eq(:bad_request)
+            expect(message.reload).to be_queued
+          end
+        end
+
+        context 'when no message is named' do
+          where(:consumed_message_ids) { [[nil], [[]]] }
+
+          with_them do
+            it 'stores the checkpoint, consumes no message and logs nothing about messages' do
+              message
+              allow(Gitlab::AppLogger).to receive(:info)
+
+              expect { execute }.to change { stored_checkpoints }.by(1)
+              expect(message.reload).to be_queued
+              expect(Gitlab::AppLogger).not_to have_received(:info)
+                .with(hash_including('message' => a_string_including('mailbox message')))
+            end
+          end
+        end
+      end
+
+      context 'when a blob fails to decode' do
+        let(:workflow) { create(:duo_workflows_workflow, project: project, incremental_checkpoints_enabled: true) }
+        let(:params) do
+          super().merge(channel_blobs: [{ channel: 'messages', version: '1', write_type: 'json',
+                                          step_action: 'conversation', data: 'not base64' }])
+        end
+
+        it 'answers with a bad request and consumes no message' do
+          expect { execute }.to not_change { stored_checkpoints }
+
+          expect(execute.http_status).to eq(:bad_request)
+          expect(message.reload).to be_queued
+        end
       end
     end
 
@@ -206,6 +492,67 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
             expect(workflow.reload.goal.length).to eq(Ai::DuoWorkflows::Workflow::GOAL_MAX_LENGTH)
           end
         end
+
+        context 'when a multibyte goal is within the character limit but over the byte limit' do
+          # 4 bytes per character, so the character cut alone leaves it over GOAL_MAX_BYTESIZE.
+          let(:goal) { "\u{1F98A}" * Ai::DuoWorkflows::Workflow::GOAL_MAX_LENGTH }
+
+          it 'truncates the goal to the maximum bytesize without raising', :aggregate_failures do
+            expect { execute }.not_to raise_error
+
+            saved_goal = workflow.reload.goal
+            expect(saved_goal.bytesize).to be <= Ai::DuoWorkflows::Workflow::GOAL_MAX_BYTESIZE
+            expect(saved_goal).to eq("\u{1F98A}" * (Ai::DuoWorkflows::Workflow::GOAL_MAX_BYTESIZE / 4))
+          end
+        end
+
+        context 'when the goal transitions from blank to present' do
+          before do
+            workflow.update_columns(goal: '')
+          end
+
+          it 're-enqueues GenerateWorkflowTitleWorker so a title is generated' do
+            expect(Ai::DuoWorkflows::GenerateWorkflowTitleWorker).to receive(:perform_async).with(workflow.id)
+
+            execute
+          end
+        end
+
+        context 'when the workflow was triggered by the system' do
+          let(:workflow) { create(:duo_workflows_workflow, project: project, trigger_source: :system, goal: '') }
+
+          it 'does not enqueue GenerateWorkflowTitleWorker' do
+            expect(Ai::DuoWorkflows::GenerateWorkflowTitleWorker).not_to receive(:perform_async)
+
+            execute
+          end
+        end
+
+        context 'when the workflow already had a goal' do
+          before do
+            workflow.update_columns(goal: 'An earlier goal')
+          end
+
+          it 'does not re-enqueue GenerateWorkflowTitleWorker' do
+            expect(Ai::DuoWorkflows::GenerateWorkflowTitleWorker).not_to receive(:perform_async)
+
+            execute
+          end
+        end
+
+        context 'when the goal stays blank' do
+          let(:goal) { '' }
+
+          before do
+            workflow.update_columns(goal: '')
+          end
+
+          it 'does not re-enqueue GenerateWorkflowTitleWorker' do
+            expect(Ai::DuoWorkflows::GenerateWorkflowTitleWorker).not_to receive(:perform_async)
+
+            execute
+          end
+        end
       end
 
       context 'when not first checkpoint' do
@@ -245,6 +592,44 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
         end
       end
 
+      context 'when not the first checkpoint' do
+        let(:model_metadata) { '{"model":"claude-3"}' }
+        let(:params) do
+          { thread_ts: thread_ts, parent_ts: parent_ts, checkpoint: { key: 'value' },
+            metadata: metadata, model_metadata_json: model_metadata }
+        end
+
+        let!(:existing_checkpoint) { create(:duo_workflows_checkpoint, workflow: workflow) }
+
+        before do
+          workflow.update_columns(model_metadata_json: stored_metadata)
+        end
+
+        context 'when the model changed mid-session' do
+          let(:stored_metadata) { '{"model":"fable-5-1"}' }
+
+          it 'overwrites the model metadata the earlier checkpoint recorded' do
+            expect { execute }.to change { workflow.reload.model_metadata_json }.to(model_metadata)
+          end
+
+          it 'does not regenerate the title' do
+            expect(Ai::DuoWorkflows::GenerateWorkflowTitleWorker).not_to receive(:perform_async)
+
+            execute
+          end
+        end
+
+        context 'when the model is unchanged' do
+          let(:stored_metadata) { model_metadata }
+
+          it 'does not write the workflow row' do
+            expect(workflow).not_to receive(:update!)
+
+            execute
+          end
+        end
+      end
+
       context 'when model_metadata_json is blank' do
         let(:params) do
           { thread_ts: thread_ts, parent_ts: parent_ts, checkpoint: { key: 'value' },
@@ -265,7 +650,7 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
 
     describe 'persisting flow metadata' do
       context 'when flow_metadata_json is present' do
-        let(:flow_metadata) { '{"flow":"software_development"}' }
+        let(:flow_metadata) { '{"flow_id":"software_development","flow_version":"1.0.0"}' }
         let(:params) do
           { thread_ts: thread_ts, parent_ts: parent_ts, checkpoint: { key: 'value' },
             metadata: metadata, flow_metadata_json: flow_metadata }
@@ -279,6 +664,22 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
         it 'does not pass flow_metadata_json to the checkpoint' do
           execute
           expect(execute[:checkpoint].reload.attributes).not_to have_key('flow_metadata_json')
+        end
+
+        context 'when the report carries keys other than the flow identity' do
+          let(:flow_metadata) do
+            { flow_id: 'bl_security', flow_version: '1.0.0', flow_version_constraint: '1.0.0',
+              run_flow_version: '1.0.0' }.to_json
+          end
+
+          it 'keeps only the identity keys, so the session gets no trusted flow claims', :aggregate_failures do
+            execute
+
+            stored = workflow.reload.flow_metadata_json
+            expect(::Gitlab::Json::SafeParser.parse(stored)).to eq('flow_id' => 'bl_security',
+              'flow_version' => '1.0.0')
+            expect(::Ai::DuoWorkflows::FlowMetadata.run_claims(stored)).to eq({})
+          end
         end
       end
 
@@ -298,10 +699,47 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
           expect { execute }.to not_change { workflow.reload.flow_metadata_json }
         end
       end
+
+      context 'when Rails recorded the flow the session started with' do
+        let(:started) do
+          { flow_id: 'developer', schema_version: 'v1', flow_version: '^4.0.0', flow_version_constraint: '^4.0.0' }
+        end
+
+        let(:params) do
+          { thread_ts: thread_ts, parent_ts: parent_ts, checkpoint: { key: 'value' },
+            metadata: metadata, flow_metadata_json: reported.to_json }
+        end
+
+        before do
+          workflow.update!(flow_metadata_json: started.to_json)
+        end
+
+        context 'when the reported version fits the recorded constraint' do
+          let(:reported) { { flow_id: 'developer', schema_version: 'v1', flow_version: '4.0.0' } }
+
+          it 'narrows the recorded version' do
+            execute
+
+            expect(::Gitlab::Json::SafeParser.parse(workflow.reload.flow_metadata_json))
+              .to eq(started.merge(flow_version: '4.0.0').stringify_keys)
+          end
+        end
+
+        context 'when the reported version does not fit' do
+          let(:reported) { { flow_id: 'developer', schema_version: 'v1', flow_version: '9.0.0-dev' } }
+
+          it 'keeps the recorded flow' do
+            expect { execute }.to not_change { workflow.reload.flow_metadata_json }
+          end
+        end
+      end
     end
 
     context 'with channel_blobs and incremental checkpoints enabled on the workflow' do
-      let(:workflow) { create(:duo_workflows_workflow, incremental_checkpoints_enabled: true, **container_params) }
+      let_it_be_with_refind(:workflow) do
+        create(:duo_workflows_workflow, incremental_checkpoints_enabled: true, project: project)
+      end
+
       let(:channel_blobs) do
         [
           { channel: 'messages', version: '1', write_type: 'msgpack',
@@ -316,16 +754,11 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
           channel_blobs: channel_blobs, current_thread: 2 }
       end
 
-      before do
-        stub_feature_flags(duo_workflow_write_incremental_only: false)
-      end
-
-      it 'creates the checkpoint and blobs atomically' do
-        expect { execute }.to change { workflow.reload.checkpoints.count }.by(1)
+      it 'creates the header and blobs atomically' do
+        expect { execute }.to change { workflow.reload.checkpoint_headers.count }.by(1)
           .and change { workflow.reload.checkpoint_blobs.count }.by(2)
 
-        checkpoint = workflow.checkpoints.order(:id).last
-        expect(checkpoint.current_thread).to eq(2)
+        expect(workflow.checkpoint_headers.order(:id).last.current_thread).to eq(2)
 
         blobs = workflow.checkpoint_blobs.order(:id)
         expect(blobs.map(&:channel)).to eq(%w[messages search])
@@ -336,10 +769,23 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
         expect(blobs.map(&:data)).to eq(%w[blob1 blob2])
       end
 
-      it 'returns success with the checkpoint' do
-        result = execute
-        expect(result[:status]).to eq(:success)
-        expect(result[:checkpoint]).to be_a(Ai::DuoWorkflows::Checkpoint)
+      context 'when the blob insert is cancelled by a statement timeout' do
+        before do
+          allow(Gitlab::ErrorTracking).to receive(:track_exception)
+          allow(workflow.checkpoint_blobs).to receive(:bulk_insert!)
+            .and_raise(ActiveRecord::QueryCanceled, 'PG::QueryCanceled: ERROR: canceling statement')
+        end
+
+        it 'answers with service unavailable and rolls back the header', :aggregate_failures do
+          expect { execute }.to not_change { workflow.checkpoint_headers.count }
+            .and not_change { workflow.checkpoint_blobs.count }
+
+          expect(execute).to be_error
+          expect(execute.http_status).to eq(:service_unavailable)
+          expect(execute.message).to eq('The checkpoint was not stored because the database was busy. Try again.')
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception)
+            .with(an_instance_of(ActiveRecord::QueryCanceled), workflow_id: workflow.id).at_least(:once)
+        end
       end
 
       context 'when the workflow is also updated in the same request' do
@@ -375,7 +821,7 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
 
       it 'skips duplicate blobs when the same delta is re-sent' do
         # A redundant re-send repeats the same thread_ts, so blobs collide on the
-        # unique index and are skipped; only the checkpoint row (not deduped) doubles.
+        # unique index and are skipped; only the header (not deduped) doubles.
         described_class.new(workflow: workflow, params: params).execute
         expect(workflow.reload.checkpoint_blobs.count).to eq(2)
 
@@ -405,19 +851,28 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
         end
       end
 
-      context 'when checkpoint save fails' do
-        let(:thread_ts) { '' }
+      context 'when a blob fails to decode after the header is written' do
+        let(:channel_blobs) do
+          [{ channel: 'messages', version: '1', write_type: 'msgpack',
+             step_action: 'conversation', data: 'not base64' }]
+        end
 
-        it 'rolls back blobs and returns error', :aggregate_failures do
+        it 'rolls back the header and the blobs together', :aggregate_failures do
           result = nil
-          expect { result = execute }.not_to change { Ai::DuoWorkflows::CheckpointBlob.count }
+
+          expect { result = execute }
+            .to not_change { workflow.reload.checkpoint_headers.count }
+            .and not_change { workflow.checkpoint_blobs.count }
           expect(result[:status]).to eq(:error)
         end
       end
     end
 
     context 'with incremental checkpoints enabled on the workflow' do
-      let(:workflow) { create(:duo_workflows_workflow, incremental_checkpoints_enabled: true, **container_params) }
+      let_it_be_with_refind(:workflow) do
+        create(:duo_workflows_workflow, incremental_checkpoints_enabled: true, project: project)
+      end
+
       let(:checkpoint) do
         { 'v' => 1, 'channel_versions' => { 'messages' => '1' },
           'channel_values' => { 'messages' => %w[a b], 'ui_chat_log' => [{ 'x' => 1 }] } }
@@ -427,11 +882,7 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
         { thread_ts: thread_ts, parent_ts: parent_ts, checkpoint: checkpoint, metadata: metadata, current_thread: 2 }
       end
 
-      before do
-        stub_feature_flags(duo_workflow_write_incremental_only: false)
-      end
-
-      it 'shadow-writes a slim header with channel_values stripped' do
+      it 'writes a slim header with channel_values stripped' do
         expect { execute }.to change { workflow.reload.checkpoint_headers.count }.by(1)
 
         written = workflow.checkpoint_headers.order(:id).last
@@ -441,6 +892,128 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
         expect(written.metadata).to eq(metadata.stringify_keys)
         # channel_values lives in the blobs; the header keeps only the rest.
         expect(written.checkpoint).to eq({ 'v' => 1, 'channel_versions' => { 'messages' => '1' } })
+      end
+
+      it 'records the live channel membership' do
+        execute
+
+        expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to eq(%w[messages ui_chat_log])
+      end
+
+      context 'when a channel has a version but no value (consumed since the last checkpoint)' do
+        let(:checkpoint) do
+          { 'v' => 1, 'channel_versions' => { 'messages' => '1', 'branch:to:agent' => '2' },
+            'channel_values' => { 'messages' => %w[a b] } }
+        end
+
+        # channel_versions keeps consumed channels, so it cannot stand in for membership.
+        it 'records only the channels that still have a value' do
+          execute
+
+          expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to eq(%w[messages])
+        end
+      end
+
+      context 'when the checkpoint has no channel_values' do
+        let(:checkpoint) { { 'v' => 1, 'channel_versions' => {} } }
+
+        it 'writes no membership, which the read path reads as "not recorded"' do
+          execute
+
+          expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to be_nil
+        end
+      end
+
+      context 'when channel_values is empty' do
+        let(:checkpoint) { { 'v' => 1, 'channel_values' => {} } }
+
+        it 'writes an empty membership, distinct from "not recorded"' do
+          execute
+
+          expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to eq([])
+        end
+      end
+
+      context 'when channel_values is not a hash' do
+        let(:checkpoint) { { 'v' => 1, 'channel_values' => %w[messages] } }
+
+        it 'writes no membership instead of raising' do
+          expect { execute }.to change { workflow.reload.checkpoint_headers.count }.by(1)
+
+          expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to be_nil
+        end
+      end
+
+      # The endpoint caps the param, so only the derived list can exceed the column's
+      # check constraint. A raw PG::CheckViolation would reach the caller otherwise.
+      context 'when channel_values has more channels than the header can record' do
+        let(:limit) { Ai::DuoWorkflows::CheckpointHeader::CHANNEL_KEYS_LIMIT }
+        let(:checkpoint) do
+          { 'v' => 1, 'channel_values' => (0..limit).to_h { |i| ["chan#{i}", "v#{i}"] } }
+        end
+
+        it 'returns a legible error and writes nothing' do
+          result = nil
+
+          expect { result = execute }.to not_change { workflow.reload.checkpoint_headers.count }
+
+          expect(result[:status]).to eq(:error)
+          expect(result[:message]).to eq(
+            "channel_values has #{limit + 1} channels, more than the #{limit} a checkpoint header can record"
+          )
+        end
+
+        it 'accepts exactly the limit' do
+          at_limit = { 'v' => 1, 'channel_values' => (1..limit).to_h { |i| ["chan#{i}", "v#{i}"] } }
+          result = described_class.new(workflow: workflow, params: params.merge(checkpoint: at_limit)).execute
+
+          expect(result[:status]).to eq(:success)
+          expect(workflow.checkpoint_headers.order(:id).last.channel_keys.size).to eq(limit)
+        end
+
+        # The param path is already capped, and it wins, so the derived list is not read.
+        it 'is not reached when the param is given' do
+          result = described_class.new(
+            workflow: workflow, params: params.merge(channel_keys: %w[messages])
+          ).execute
+
+          expect(result[:status]).to eq(:success)
+          expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to eq(%w[messages])
+        end
+      end
+
+      context 'with a channel_keys param' do
+        let(:params) do
+          { thread_ts: thread_ts, parent_ts: parent_ts, checkpoint: checkpoint, metadata: metadata,
+            current_thread: 2, channel_keys: %w[messages] }
+        end
+
+        # The gateway knows the live membership; channel_values is only a stand-in.
+        it 'records the param, not the channel_values keys' do
+          execute
+
+          expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to eq(%w[messages])
+        end
+
+        context 'when the param is an empty array' do
+          let(:params) { super().merge(channel_keys: []) }
+
+          it 'records an empty membership, distinct from "not recorded"' do
+            execute
+
+            expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to eq([])
+          end
+        end
+
+        context 'when the param is not an array' do
+          let(:params) { super().merge(channel_keys: 'messages') }
+
+          it 'falls back to the channel_values keys instead of raising' do
+            expect { execute }.to change { workflow.reload.checkpoint_headers.count }.by(1)
+
+            expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to eq(%w[messages ui_chat_log])
+          end
+        end
       end
 
       context 'with a checkpoint_ns' do
@@ -482,10 +1055,8 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
       context 'when the checkpoint is only channel_values (slim header is empty)' do
         let(:checkpoint) { { 'channel_values' => { '__start__' => { 'goal' => 'g' } } } }
 
-        it 'still persists the checkpoint and writes an (empty) header' do
-          expect { execute }
-            .to change { workflow.reload.checkpoints.count }.by(1)
-            .and change { workflow.reload.checkpoint_headers.count }.by(1)
+        it 'still writes an (empty) header' do
+          expect { execute }.to change { workflow.reload.checkpoint_headers.count }.by(1)
 
           expect(execute[:status]).to eq(:success)
           expect(workflow.checkpoint_headers.order(:id).last.checkpoint).to eq({})
@@ -519,8 +1090,11 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
       end
     end
 
-    context 'with incremental checkpoints enabled and write_incremental_only enabled' do
-      let(:workflow) { create(:duo_workflows_workflow, incremental_checkpoints_enabled: true, **container_params) }
+    context 'with incremental checkpoints enabled, channel_values and channel_blobs' do
+      let_it_be_with_refind(:workflow) do
+        create(:duo_workflows_workflow, incremental_checkpoints_enabled: true, project: project)
+      end
+
       let(:checkpoint) do
         { 'v' => 1, 'channel_versions' => { 'messages' => '1' },
           'channel_values' => { 'messages' => %w[a b] } }
@@ -543,13 +1117,110 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
           .and not_change { workflow.reload.checkpoints.count }
       end
 
+      # The shape the gateway sends in this mode: the skeleton drops channel_values,
+      # so the param is the only source of the membership.
+      context 'when the checkpoint has no channel_values and channel_keys is given' do
+        let(:checkpoint) { { 'v' => 1, 'channel_versions' => { 'messages' => '1' } } }
+        let(:params) { super().merge(channel_keys: %w[messages ui_chat_log]) }
+
+        it 'records the param on the header' do
+          execute
+
+          expect(workflow.checkpoint_headers.order(:id).last.channel_keys).to eq(%w[messages ui_chat_log])
+        end
+      end
+
       it 'returns success with the (unpersisted) checkpoint' do
         result = execute
 
         expect(result[:status]).to eq(:success)
         expect(result[:checkpoint]).to be_a(Ai::DuoWorkflows::Checkpoint)
         expect(result[:checkpoint]).not_to be_persisted
-        expect(GraphqlTriggers).to have_received(:workflow_events_updated).with(result[:checkpoint])
+      end
+
+      it 'publishes the header just written instead of the unsaved checkpoint' do
+        execute
+
+        expect(GraphqlTriggers).to have_received(:workflow_events_updated).with(
+          an_instance_of(Ai::DuoWorkflows::CheckpointHeader).and(having_attributes(thread_ts: thread_ts))
+        )
+      end
+
+      context 'when the checkpoint belongs to a nested lineage' do
+        let(:params) { super().merge(checkpoint_ns: 'delegation:1') }
+
+        before do
+          create(:duo_workflows_checkpoint_header, workflow: workflow)
+        end
+
+        it 'publishes the header of that lineage, not the newest top-level one' do
+          execute
+
+          expect(GraphqlTriggers).to have_received(:workflow_events_updated).with(
+            having_attributes(checkpoint_ns: 'delegation:1', thread_ts: thread_ts)
+          )
+        end
+      end
+
+      it 'publishes the second header when the same workflow instance writes twice' do
+        published = []
+        allow(GraphqlTriggers).to receive(:workflow_events_updated) { |event| published << event }
+        first_ts, second_ts = Array.new(2) { Gitlab::Utils.uuid_v7 }.sort
+
+        described_class.new(workflow: workflow, params: params.merge(thread_ts: first_ts)).execute
+        described_class.new(workflow: workflow, params: params.merge(thread_ts: second_ts, parent_ts: first_ts)).execute
+
+        expect(published.map(&:thread_ts)).to eq([first_ts, second_ts])
+      end
+
+      it 'still succeeds when publishing the checkpoint fails' do
+        allow(GraphqlTriggers).to receive(:workflow_events_updated).and_raise(ActiveRecord::QueryCanceled)
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(an_instance_of(ActiveRecord::QueryCanceled), workflow_id: workflow.id)
+
+        expect(execute[:status]).to eq(:success)
+        expect(workflow.reload.checkpoint_headers.count).to eq(1)
+      end
+
+      # The file-wide stub never serializes the payload, so it hid a Global ID error
+      # for the unsaved checkpoint: https://gitlab.com/gitlab-com/gl-infra/production/-/issues/23280
+      it 'serializes the published header for the GraphQL subscription' do
+        allow(GraphqlTriggers).to receive(:workflow_events_updated).and_call_original
+        expect(GraphQL::Subscriptions::Serialize).to receive(:dump).and_call_original
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        expect(execute[:status]).to eq(:success)
+      end
+
+      it 'writes the workflow row once when the first checkpoint persists attributes' do
+        allow_next_instance_of(described_class) do |service|
+          allow(service).to receive(:persist_workflow_updates).and_return(true)
+        end
+
+        expect(workflow).not_to receive(:touch)
+
+        expect(execute[:status]).to eq(:success)
+      end
+
+      it 'still succeeds when touching the workflow fails' do
+        allow(workflow).to receive(:touch).and_raise(ActiveRecord::LockWaitTimeout)
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(an_instance_of(ActiveRecord::LockWaitTimeout), workflow_id: workflow.id)
+
+        expect(execute[:status]).to eq(:success)
+        expect(workflow.reload.checkpoint_headers.count).to eq(1)
+      end
+
+      it 'touches the workflow so CleanStuckWorkflowsService does not fail it' do
+        workflow.update_column(:updated_at, 2.hours.ago)
+
+        expect { execute }.to change { workflow.reload.updated_at }
+
+        expect(Ai::DuoWorkflows::Workflow.stale_since(
+          Ai::DuoWorkflows::CleanStuckWorkflowsService::EXPIRATION_IN_MINUTES.minutes.ago
+        )).not_to include(workflow)
       end
 
       context 'when the checkpoint payload is invalid' do
@@ -574,6 +1245,13 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
         it 'backfills the workflow goal from the header (no full row exists)' do
           expect { execute }.to change { workflow.reload.goal }.to('Hello, World!')
         end
+
+        # Regression: the checkpoint was built on the `@workflow.checkpoints`
+        # association, so the goal backfill's `@workflow.update!` autosaved it and
+        # wrote the legacy row that incremental-only exists to skip.
+        it 'still writes no full checkpoint row' do
+          expect { execute }.to not_change { workflow.reload.checkpoints.count }
+        end
       end
 
       context 'when it is not the first checkpoint' do
@@ -591,18 +1269,109 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
           expect { execute }.to not_change { workflow.reload.goal }
         end
       end
+
+      # The gateway drops channel_values from the payload once Rails advertises
+      # incremental_checkpoints_only, so the checkpoint is the skeleton and the blobs carry the state.
+      context 'when the payload carries no channel_values' do
+        let(:checkpoint) do
+          { 'v' => 3, 'ts' => '2026-08-13T10:00:00Z', 'id' => thread_ts,
+            'channel_versions' => { '__start__' => '1' }, 'versions_seen' => {}, 'updated_channels' => nil }
+        end
+
+        let(:start_blob_data) { Zlib::Deflate.deflate({ 'goal' => 'Fix the flaky spec' }.to_json) }
+        let(:channel_blobs) do
+          [{ channel: '__start__', version: '1', write_type: 'json',
+             step_action: 'compaction', data: Base64.strict_encode64(start_blob_data) }]
+        end
+
+        it 'writes the whole skeleton to the header, plus the blobs', :aggregate_failures do
+          expect { execute }
+            .to change { workflow.reload.checkpoint_headers.count }.by(1)
+            .and change { workflow.reload.checkpoint_blobs.count }.by(1)
+            .and not_change { workflow.reload.checkpoints.count }
+
+          expect(execute[:status]).to eq(:success)
+          expect(workflow.checkpoint_headers.order(:id).last.checkpoint).to eq(checkpoint)
+        end
+
+        it 'backfills the workflow goal from the __start__ blob' do
+          expect { execute }.to change { workflow.reload.goal }.to('Fix the flaky spec')
+        end
+
+        context 'when the goal is nested under context (pre-created CLI workflow)' do
+          let(:start_blob_data) do
+            Zlib::Deflate.deflate({ 'context' => { 'goal' => 'What was the last commit?' } }.to_json)
+          end
+
+          it 'backfills the goal from the nested context goal' do
+            expect { execute }.to change { workflow.reload.goal }.to('What was the last commit?')
+          end
+        end
+
+        context 'when the __start__ blob is not decodable' do
+          let(:start_blob_data) { 'not zlib' }
+
+          it 'writes the checkpoint and leaves the goal alone', :aggregate_failures do
+            expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(instance_of(::Gitlab::DuoWorkflow::ChannelValuesReconstructor::CorruptBlobError),
+                workflow_id: workflow.id)
+
+            result = nil
+            expect { result = execute }
+              .to change { workflow.reload.checkpoint_blobs.count }.by(1)
+              .and not_change { workflow.reload.goal }
+            expect(result[:status]).to eq(:success)
+          end
+        end
+
+        # The backfill runs after the header and blobs commit, so no decode failure,
+        # whatever its class, may turn an already-written checkpoint into an error.
+        context 'when decoding the __start__ blob fails unexpectedly' do
+          before do
+            allow(::Gitlab::DuoWorkflow::ChannelValuesReconstructor)
+              .to receive(:decode).and_raise(TypeError, 'no implicit conversion')
+          end
+
+          it 'writes the checkpoint and leaves the goal alone', :aggregate_failures do
+            expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(instance_of(TypeError), workflow_id: workflow.id)
+
+            result = nil
+            expect { result = execute }
+              .to change { workflow.reload.checkpoint_blobs.count }.by(1)
+              .and not_change { workflow.reload.goal }
+            expect(result[:status]).to eq(:success)
+          end
+        end
+
+        context 'when no blob carries __start__' do
+          let(:channel_blobs) do
+            [{ channel: 'ui_chat_log', version: '1', write_type: 'json', step_action: 'conversation',
+               data: Base64.strict_encode64(Zlib::Deflate.deflate([{ 'content' => 'hi' }].to_json)) }]
+          end
+
+          it 'leaves the goal alone' do
+            expect { execute }.to not_change { workflow.reload.goal }
+          end
+        end
+      end
     end
 
     context 'with incremental checkpoints disabled on the workflow' do
-      let(:workflow) { create(:duo_workflows_workflow, incremental_checkpoints_enabled: false, **container_params) }
+      let_it_be_with_refind(:workflow) do
+        create(:duo_workflows_workflow, incremental_checkpoints_enabled: false, project: project)
+      end
 
-      it 'does not shadow-write a header' do
+      it 'does not write a header' do
         expect { execute }.to not_change { Ai::DuoWorkflows::CheckpointHeader.count }
       end
     end
 
     context 'with channel_blobs and incremental checkpoints disabled on the workflow' do
-      let(:workflow) { create(:duo_workflows_workflow, incremental_checkpoints_enabled: false, **container_params) }
+      let_it_be_with_refind(:workflow) do
+        create(:duo_workflows_workflow, incremental_checkpoints_enabled: false, project: project)
+      end
+
       let(:channel_blobs) do
         [{ channel: 'messages', version: '1', write_type: 'msgpack',
            step_action: 'conversation', data: Base64.strict_encode64('blob') }]
@@ -611,6 +1380,23 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCheckpointService, feature_category: :d
       it 'ignores channel_blobs and creates the checkpoint only' do
         expect { execute }.to change { workflow.reload.checkpoints.count }.by(1)
           .and not_change { Ai::DuoWorkflows::CheckpointBlob.count }
+      end
+
+      context 'when the payload carries no channel_values' do
+        let(:channel_blobs) do
+          [{ channel: '__start__', version: '1', write_type: 'json', step_action: 'compaction',
+             data: Base64.strict_encode64(Zlib::Deflate.deflate({ 'goal' => 'From a blob' }.to_json)) }]
+        end
+
+        let(:params) do
+          { thread_ts: thread_ts, parent_ts: parent_ts, checkpoint: { 'id' => thread_ts },
+            metadata: metadata, channel_blobs: channel_blobs }
+        end
+
+        # These blobs are never stored, so the goal must not come from them.
+        it 'does not read the goal from the blobs' do
+          expect { execute }.to not_change { workflow.reload.goal }
+        end
       end
     end
   end

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: コードベースのエキスパートを定義し、ファイルの種類または場所に基づいてレビュー要件を設定するには、コードオーナーを使用します。
 title: GitLabコードオーナー
 ---
@@ -24,7 +24,7 @@ title: GitLabコードオーナー
 
 コードオーナーとマージリクエストの[承認ルール](../merge_requests/approvals/rules.md)を組み合わせて、柔軟な承認ワークフローを構築します:
 
-- GitLabコードオーナーを使用して品質を確保します。リポジトリ内の特定のパスに関する専門知識を持つユーザーを定義します。
+- コードオーナーを使用して品質を確保します。リポジトリ内の特定のパスに関する専門知識を持つユーザーを定義します。
 - 承認ルールを使用して、リポジトリ内の特定のファイルパスに対応しない専門知識の領域を定義します。承認ルールは、マージリクエストの作成者が、フロントエンドの開発者やセキュリティチームなど、適切なレビュアーを決定するのに役立ちます。
 
 次に例を示します:
@@ -45,7 +45,7 @@ title: GitLabコードオーナー
 
 承認者またはコードオーナーとしてマージリクエストを承認する資格のあるユーザーの詳細については、[メンバーシップタイプ別の承認者](../merge_requests/approvals/rules.md#approver-by-membership-type)を参照してください。
 
-## GitLabコードオーナーと保護ブランチ {#code-owners-and-protected-branches}
+## コードオーナーと保護ブランチ {#code-owners-and-protected-branches}
 
 [`CODEOWNERS`ファイル](#codeowners-file)で指定されたコードオーナーによりマージリクエストの変更を確実にレビューおよび承認するには、マージリクエストのターゲットブランチが[保護](../repository/branches/protected.md)されており、[コードオーナーの承認](../repository/branches/protected.md#require-code-owner-approval)が有効になっている必要があります。
 
@@ -74,7 +74,7 @@ title: GitLabコードオーナー
 
 **プッシュを許可**権限がないユーザーからのすべての変更は、マージリクエストを介してルーティングする必要があります。
 
-## ファイルまたはディレクトリのGitLabコードオーナーを表示する {#view-code-owners-of-a-file-or-directory}
+## ファイルまたはディレクトリのコードオーナーを表示する {#view-code-owners-of-a-file-or-directory}
 
 ファイルまたはディレクトリのコードオーナーは、次の手順で表示できます:
 
@@ -87,7 +87,7 @@ GitLabでは、ページの上部にコードオーナーを表示します。
 
 ## GitLabコードオーナーを設定する {#set-up-code-owners}
 
-前提要件:
+前提条件:
 
 - デフォルトブランチにプッシュするか、またはマージリクエストを作成する権限が必要です。
 

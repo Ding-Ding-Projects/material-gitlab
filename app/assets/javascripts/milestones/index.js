@@ -2,7 +2,6 @@ import initDatePicker from '~/behaviors/date_picker';
 import Milestone from '~/milestones/milestone';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import { mountMarkdownEditor } from '~/vue_shared/components/markdown/mount_markdown_editor';
-import Sidebar from '~/right_sidebar';
 import MountMilestoneSidebar from '~/sidebar/mount_milestone_sidebar';
 import ZenMode from '~/zen_mode';
 import TaskList from '~/task_list';
@@ -23,7 +22,6 @@ export function initForm() {
 
 export function initShow() {
   new Milestone(); // eslint-disable-line no-new
-  new Sidebar(); // eslint-disable-line no-new
   new MountMilestoneSidebar(); // eslint-disable-line no-new
 
   renderGFM(document.querySelector(MILESTONE_DESCRIPTION_ELEMENT));

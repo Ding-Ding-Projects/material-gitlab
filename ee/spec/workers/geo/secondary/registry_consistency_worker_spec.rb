@@ -58,6 +58,7 @@ RSpec.describe Geo::Secondary::RegistryConsistencyWorker, :geo, feature_category
         nuget_symbol = create(:nuget_symbol)
         supply_chain_attestation = create(:supply_chain_attestation)
         helm_metadata_cache = create(:helm_metadata_cache)
+        duo_workflows_session_file = create(:duo_workflows_session_file)
         packages_debian_project_component_file = create(:debian_project_component_file)
 
         expect(Geo::ContainerRepositoryRegistry.where(container_repository_id: container_repository.id).count).to eq(0)
@@ -79,6 +80,7 @@ RSpec.describe Geo::Secondary::RegistryConsistencyWorker, :geo, feature_category
         expect(Geo::PackagesNugetSymbolRegistry.where(packages_nuget_symbol_id: nuget_symbol.id).count).to eq(0)
         expect(Geo::SupplyChainAttestationRegistry.where(supply_chain_attestation_id: supply_chain_attestation.id).count).to eq(0)
         expect(Geo::PackagesHelmMetadataCacheRegistry.where(packages_helm_metadata_cache_id: helm_metadata_cache.id).count).to eq(0)
+        expect(Geo::DuoWorkflowsSessionFileRegistry.where(duo_workflows_session_file_id: duo_workflows_session_file.id).count).to eq(0)
         expect(Geo::PackagesDebianProjectComponentFileRegistry.where(packages_debian_project_component_file_id: packages_debian_project_component_file.id).count).to eq(0)
 
         subject.perform
@@ -101,6 +103,7 @@ RSpec.describe Geo::Secondary::RegistryConsistencyWorker, :geo, feature_category
         expect(Geo::PackagesNugetSymbolRegistry.where(packages_nuget_symbol_id: nuget_symbol.id).count).to eq(1)
         expect(Geo::SupplyChainAttestationRegistry.where(supply_chain_attestation_id: supply_chain_attestation.id).count).to eq(1)
         expect(Geo::PackagesHelmMetadataCacheRegistry.where(packages_helm_metadata_cache_id: helm_metadata_cache.id).count).to eq(1)
+        expect(Geo::DuoWorkflowsSessionFileRegistry.where(duo_workflows_session_file_id: duo_workflows_session_file.id).count).to eq(1)
         expect(Geo::PackagesDebianProjectComponentFileRegistry.where(packages_debian_project_component_file_id: packages_debian_project_component_file.id).count).to eq(1)
       end
     end
@@ -197,7 +200,6 @@ RSpec.describe Geo::Secondary::RegistryConsistencyWorker, :geo, feature_category
         achievement_upload = create(:geo_achievement_upload)
         bulk_import_export_upload_upload = create(:geo_bulk_import_export_upload_upload)
         design_management_action_upload = create(:geo_design_management_action_upload)
-        ai_vectorizable_file_upload = create(:geo_ai_vectorizable_file_upload)
         import_export_upload_upload = create(:geo_import_export_upload_upload)
 
         expect(Geo::AbuseReportUploadRegistry.where(abuse_report_upload_id: abuse_report_upload.id).count).to eq(0)
@@ -216,7 +218,6 @@ RSpec.describe Geo::Secondary::RegistryConsistencyWorker, :geo, feature_category
         expect(Geo::VulnerabilityExportUploadRegistry.where(vulnerability_export_upload_id: vulnerability_export_upload.id).count).to eq(0)
         expect(Geo::UserPermissionExportUploadUploadRegistry.where(user_permission_export_upload_upload_id: user_permission_export_upload_upload.id).count).to eq(0)
         expect(Geo::AchievementUploadRegistry.where(achievement_upload_id: achievement_upload.id).count).to eq(0)
-        expect(Geo::AiVectorizableFileUploadRegistry.where(ai_vectorizable_file_upload_id: ai_vectorizable_file_upload.id).count).to eq(0)
         expect(Geo::ImportExportUploadUploadRegistry.where(import_export_upload_upload_id: import_export_upload_upload.id).count).to eq(0)
         expect(Geo::BulkImportExportUploadUploadRegistry.where(bulk_import_export_upload_upload_id: bulk_import_export_upload_upload.id).count).to eq(0)
         expect(Geo::DesignManagementActionUploadRegistry.where(design_management_action_upload_id: design_management_action_upload.id).count).to eq(0)
@@ -243,7 +244,6 @@ RSpec.describe Geo::Secondary::RegistryConsistencyWorker, :geo, feature_category
         expect(Geo::BulkImportExportUploadUploadRegistry.where(bulk_import_export_upload_upload_id: bulk_import_export_upload_upload.id).count).to eq(1)
         expect(Geo::ProjectImportExportRelationExportUploadUploadRegistry.where(project_import_export_relation_export_upload_upload_id: project_import_export_relation_export_upload_upload.id).count).to eq(1)
         expect(Geo::AchievementUploadRegistry.where(achievement_upload_id: achievement_upload.id).count).to eq(1)
-        expect(Geo::AiVectorizableFileUploadRegistry.where(ai_vectorizable_file_upload_id: ai_vectorizable_file_upload.id).count).to eq(1)
         expect(Geo::ImportExportUploadUploadRegistry.where(import_export_upload_upload_id: import_export_upload_upload.id).count).to eq(1)
         expect(Geo::DesignManagementActionUploadRegistry.where(design_management_action_upload_id: design_management_action_upload.id).count).to eq(1)
         expect(Geo::GroupUploadRegistry.where(group_upload_id: group_upload.id).count).to eq(1)

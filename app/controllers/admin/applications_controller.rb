@@ -14,7 +14,9 @@ class Admin::ApplicationsController < Admin::ApplicationController
     @applications_total_count = applications.count
   end
 
-  def show; end
+  def show
+    @application.preload_granular_scopes if Feature.enabled?(:granular_oauth_tokens, current_user)
+  end
 
   def new
     @application = Authn::OauthApplication.new
@@ -23,12 +25,16 @@ class Admin::ApplicationsController < Admin::ApplicationController
   def edit; end
 
   def create
-    @application = Applications::CreateService.new(current_user, request, application_params).execute
+    service = Applications::CreateService.new(current_user, request, application_params_with_granular_scopes)
+    @application = service.execute
 
     if @application.persisted?
       flash[:notice] = I18n.t(:notice, scope: [:doorkeeper, :flash, :applications, :create])
+      warning = granular_scopes_warning(service.declaration)
+      flash.now[:warning] = warning if warning
 
       @created = true
+      @application.preload_granular_scopes if Feature.enabled?(:granular_oauth_tokens, current_user)
       render :show
     else
       render :new
@@ -36,8 +42,9 @@ class Admin::ApplicationsController < Admin::ApplicationController
   end
 
   def update
-    if @application.update(application_params)
-      redirect_to admin_application_path(@application), notice: _('Application was successfully updated.')
+    if update_application
+      redirect_to admin_application_path(@application), notice: _('Application was successfully updated.'),
+        flash: { warning: @granular_scopes_warning }.compact
     else
       render :edit
     end
@@ -81,6 +88,28 @@ class Admin::ApplicationsController < Admin::ApplicationController
       params[:owner] = nil
       params[:organization] = admin_current_organization
     end
+  end
+
+  def update_application
+    # update_oauth_application does not cover a self-registered application, so it keeps the plain update
+    if @application.self_registered?
+      audit = Authn::OauthApplications::AuditUpdateService.new(@application, current_user: current_user)
+      updated = @application.update(application_params)
+      audit.execute if updated
+
+      return updated
+    end
+
+    result = Authn::OauthApplications::UpdateService.new(
+      @application, current_user: current_user, params: application_update_params_with_granular_scopes
+    ).execute
+    @granular_scopes_warning = granular_scopes_warning(result.payload[:declaration])
+
+    result.success?
+  end
+
+  def granular_scopes_warning(declaration)
+    declaration&.payload&.dig(:warnings).presence&.to_sentence
   end
 
   def pagination_params

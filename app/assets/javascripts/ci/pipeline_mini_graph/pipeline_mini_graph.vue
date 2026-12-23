@@ -92,6 +92,9 @@ export default {
     />
     <gl-icon
       v-if="hasUpstreamPipeline"
+      v-gl-tooltip.hover
+      :title="s__('Pipelines|Upstream pipeline')"
+      :aria-label="s__('Pipelines|Upstream pipeline')"
       :class="$options.arrowStyles"
       name="arrow-right"
       data-testid="upstream-arrow-icon"
@@ -105,6 +108,9 @@ export default {
     />
     <gl-icon
       v-if="hasDownstreamPipelines"
+      v-gl-tooltip.hover
+      :title="s__('Pipelines|Downstream pipelines')"
+      :aria-label="s__('Pipelines|Downstream pipelines')"
       :class="$options.arrowStyles"
       name="arrow-right"
       data-testid="downstream-arrow-icon"

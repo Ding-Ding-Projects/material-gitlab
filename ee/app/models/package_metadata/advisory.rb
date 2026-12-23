@@ -2,9 +2,9 @@
 
 module PackageMetadata
   class Advisory < ApplicationRecord
-    include Gitlab::Utils::StrongMemoize
-
     MAX_URL_SIZE = 512
+    SCAN_STATE_KEY_PREFIX = 'package_metadata:advisory_scan_started_at'
+    SCAN_STATE_TTL = 30.days
     CVE_REGEX = /\ACVE-\d{4}-\d{4,15}\z/
 
     has_many :affected_packages, inverse_of: :advisory, foreign_key: :pm_advisory_id
@@ -12,7 +12,7 @@ module PackageMetadata
     # the position of this line is important - it needs to be after the has_many declaration
     include BulkInsertSafe
 
-    enum :source_xid, ::Enums::PackageMetadata.advisory_sources
+    enum :source_xid, ::PackageMetadata::Enums.advisory_sources
 
     attribute :cvss_v2, Gitlab::Database::Type::CvssVector.new
     attribute :cvss_v3, Gitlab::Database::Type::CvssVector.new
@@ -46,13 +46,55 @@ module PackageMetadata
     }
     scope :created_after, ->(date) { where('created_at > ?', date) }
     scope :updated_after, ->(date) { where('updated_at > ?', date) }
+    scope :by_advisory_and_source_xids, ->(advisory_xids, source_xids) {
+      where(advisory_xid: advisory_xids, source_xid: source_xids)
+    }
+
+    # @param ids [Array<Integer>] advisories whose scan is about to be queued
+    def self.mark_scan_queued!(ids)
+      id_in(ids).update_all(scan_queued_at: Time.current)
+    end
 
     def self.find_by_identifier(identifier)
       by_identifiers(Array(identifier)).first
     end
 
+    # @note Clears the marker only when no newer scan was queued since this one was loaded. A change that
+    #   lands during the scan marks the advisory again, so the marker stays and it is scanned again.
+    def clear_scan_queued!
+      self.class.where(id: id, scan_queued_at: scan_queued_at).update_all(scan_queued_at: nil)
+    end
+
+    def record_scan_started!(started_at)
+      with_scan_state { |redis| redis.set(scan_state_key, started_at.to_f, ex: SCAN_STATE_TTL) }
+    end
+
+    # @note Nil when no scan is recorded or Redis fails. The time is only logged, whether a scan is recorded
+    #   is what decides a skip.
+    def last_scan_started_at
+      value = with_scan_state { |redis| redis.get(scan_state_key) }
+      Time.zone.at(value.to_f) if value
+    end
+
+    def forget_scan_started!
+      with_scan_state { |redis| redis.del(scan_state_key) }
+    end
+
     def from_container_scanning?
       source_xid == 'trivy-db'
+    end
+
+    private
+
+    def scan_state_key
+      "#{SCAN_STATE_KEY_PREFIX}:#{id}"
+    end
+
+    def with_scan_state
+      Gitlab::Redis::SharedState.with { |redis| yield redis }
+    rescue ::Redis::BaseError, ::RedisClient::Error, ::ConnectionPool::TimeoutError => e
+      Gitlab::ErrorTracking.track_exception(e, advisory_id: id)
+      nil
     end
   end
 end

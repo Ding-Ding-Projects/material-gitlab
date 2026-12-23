@@ -2,7 +2,7 @@ import CompactCodeDropdown from './compact_code_dropdown.vue';
 
 export default {
   component: CompactCodeDropdown,
-  title: 'repository/code_dropdown/compact_code_dropdown',
+  title: 'repository/components/code_dropdown/compact_code_dropdown',
 };
 
 const Template = (args, { argTypes }) => ({

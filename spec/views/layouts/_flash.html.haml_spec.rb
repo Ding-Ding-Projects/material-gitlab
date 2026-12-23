@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'layouts/_flash', feature_category: :shared do
+RSpec.describe 'layouts/_flash', feature_category: :design_system do
   let_it_be(:template) { 'layouts/_flash' }
   let_it_be(:flash_container_no_margin_class) { 'flash-container-no-margin' }
 
@@ -17,7 +17,7 @@ RSpec.describe 'layouts/_flash', feature_category: :shared do
 
   describe 'default' do
     it 'does not render flash container no margin class' do
-      expect(rendered).not_to have_selector(".#{flash_container_no_margin_class}")
+      expect(rendered).to have_no_css(".#{flash_container_no_margin_class}")
     end
   end
 
@@ -49,11 +49,67 @@ RSpec.describe 'layouts/_flash', feature_category: :shared do
     end
   end
 
+  describe 'with a hash flash message' do
+    context 'with a title' do
+      let(:flash) { { 'alert' => { title: 'Something needs your attention', message: 'Here is why' } } }
+
+      it 'renders the title alongside the message' do
+        expect(rendered).to have_css('.gl-alert-title', text: 'Something needs your attention')
+        expect(rendered).to have_css('.gl-alert-body', text: 'Here is why')
+      end
+    end
+
+    context 'without a title' do
+      let(:flash) { { 'alert' => { message: 'Here is why' } } }
+
+      it 'renders the message on its own' do
+        expect(rendered).to have_no_css('.gl-alert-title')
+        expect(rendered).to have_css('.gl-alert-body', text: 'Here is why')
+      end
+    end
+
+    context 'with an action button' do
+      let(:flash) do
+        { 'alert' => { message: 'Here is why', button_text: 'Fix it', button_path: '/fix' } }
+      end
+
+      it 'renders the button in the alert actions' do
+        expect(rendered).to have_css('.gl-alert-actions a[href="/fix"]', text: 'Fix it')
+      end
+    end
+
+    context 'with only half of the action button' do
+      let(:flash) { { 'alert' => { message: 'Here is why', button_text: 'Fix it' } } }
+
+      it 'renders no button' do
+        expect(rendered).to have_no_css('.gl-alert-actions')
+      end
+    end
+  end
+
+  describe 'with a plain string flash message' do
+    let(:flash) { { 'alert' => 'Here is why' } }
+
+    it 'renders the message without a title or actions' do
+      expect(rendered).to have_css('.gl-alert-body', text: 'Here is why')
+      expect(rendered).to have_no_css('.gl-alert-title')
+      expect(rendered).to have_no_css('.gl-alert-actions')
+    end
+  end
+
   describe 'with flash_class in locals' do
     let(:locals) { { flash_container_no_margin: true } }
 
     it 'adds class to flash-container' do
-      expect(rendered).to have_selector(".flash-container.#{flash_container_no_margin_class}")
+      expect(rendered).to have_css(".flash-container.#{flash_container_no_margin_class}")
+    end
+  end
+
+  describe 'with extra_flash_class in locals' do
+    let(:locals) { { extra_flash_class: 'container-fluid container-limited' } }
+
+    it 'adds the classes to flash-container' do
+      expect(rendered).to have_css('.flash-container.container-fluid.container-limited')
     end
   end
 
@@ -71,7 +127,7 @@ RSpec.describe 'layouts/_flash', feature_category: :shared do
     it 'renders message with registration button' do
       expect(rendered).to include('Sign in or sign up before continuing')
       expect(rendered).not_to include('js-close')
-      expect(rendered).to have_selector(".btn[href='/users/sign_up']")
+      expect(rendered).to have_css(".btn[href='/users/sign_up']")
     end
 
     context 'when signup is disabled' do
@@ -81,7 +137,7 @@ RSpec.describe 'layouts/_flash', feature_category: :shared do
         expect(rendered).to include('Sign in before continuing.')
         expect(rendered).not_to include('Sign in or sign up before continuing')
         expect(rendered).not_to include('Register now')
-        expect(rendered).not_to have_selector(".btn[href='/users/sign_up']")
+        expect(rendered).to have_no_css(".btn[href='/users/sign_up']")
       end
     end
 
@@ -90,7 +146,7 @@ RSpec.describe 'layouts/_flash', feature_category: :shared do
 
       it 'does not render the sign in or register banner', :aggregate_failures do
         expect(rendered).not_to include('Sign in or sign up before continuing')
-        expect(rendered).not_to have_selector(".btn[href='/users/sign_up']")
+        expect(rendered).to have_no_css(".btn[href='/users/sign_up']")
       end
     end
   end

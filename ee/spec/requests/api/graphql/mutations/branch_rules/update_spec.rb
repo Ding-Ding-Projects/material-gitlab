@@ -61,6 +61,60 @@ RSpec.describe 'BranchRuleUpdate', feature_category: :source_code_management do
     end
   end
 
+  context 'when the branch rule is for all branches' do
+    let(:branch_rule) { Projects::AllBranchesRule.new(project) }
+
+    it_behaves_like 'a mutation that returns a top-level access error'
+  end
+
+  context 'when the branch rule is for all protected branches' do
+    let(:branch_rule) { Projects::AllProtectedBranchesRule.new(project) }
+
+    it 'returns an error' do
+      post_mutation
+
+      expect(mutation_response['errors']).to include('All protected branches rules cannot be updated.')
+    end
+  end
+
+  context 'when continuous GitHub sync is on' do
+    before_all do
+      project.add_maintainer(user)
+    end
+
+    let!(:import_sync_repository) do
+      project.update!(import_type: 'github')
+
+      create(:import_sync_repository, project: project,
+        authority_state: :provider_canonical)
+    end
+
+    before do
+      stub_licensed_features(code_owner_approval_required: true)
+    end
+
+    it 'lets a maintainer update the branch rule' do
+      expect { post_mutation }.to change { protected_branch.reload.name }.to(name)
+      expect(graphql_errors).to be_nil
+    end
+  end
+
+  context 'when an invalid global id is given' do
+    let(:global_id) { project.to_gid.to_s }
+    let(:error_message) { %("#{global_id}" does not represent an instance of Projects::BranchRule) }
+    let(:global_id_error) { a_hash_including('message' => a_string_including(error_message)) }
+
+    it 'returns an error' do
+      post_mutation
+
+      expect(graphql_errors).to include(global_id_error)
+    end
+
+    it 'does not update the branch rule' do
+      expect { post_mutation }.not_to change { protected_branch.reload.attributes }
+    end
+  end
+
   context 'with member_role_id' do
     let_it_be(:group) { project.namespace.root_ancestor }
     let_it_be(:member_role) { create(:member_role, namespace: group) }
@@ -93,21 +147,6 @@ RSpec.describe 'BranchRuleUpdate', feature_category: :source_code_management do
 
         expect(mutation_response['errors']).to include(
           'Merge access levels member role must belong to the same root namespace as the project or group'
-        )
-      end
-    end
-
-    context 'when feature flag is disabled' do
-      before do
-        stub_feature_flags(custom_roles_for_protected_branches: false)
-      end
-
-      it 'returns errors in mutation response', :aggregate_failures do
-        post_mutation
-
-        expect(mutation_response['errors']).to include(
-          'Merge access levels member role is not licensed for the root namespace',
-          'Push access levels member role is not licensed for the root namespace'
         )
       end
     end

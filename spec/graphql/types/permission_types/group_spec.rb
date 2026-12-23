@@ -25,6 +25,35 @@ RSpec.describe Types::PermissionTypes::Group, feature_category: :groups_and_proj
     end
   end
 
+  describe '#view_edit_page' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:user) { create(:user) }
+
+    subject(:view_edit_page) { resolve_field(:view_edit_page, group, current_user: user) }
+
+    it 'is false without any of the edit page permissions' do
+      expect(view_edit_page).to be(false)
+    end
+
+    it 'is true with remove_group' do
+      stub_ability(user, group, remove_group: true)
+
+      expect(view_edit_page).to be(true)
+    end
+
+    it 'is true with archive_group' do
+      stub_ability(user, group, archive_group: true)
+
+      expect(view_edit_page).to be(true)
+    end
+
+    it 'is true with update_merge_request_setting' do
+      stub_ability(user, group, update_merge_request_setting: true)
+
+      expect(view_edit_page).to be(true)
+    end
+  end
+
   describe '#can_leave' do
     let_it_be(:group) { create(:group) }
 
@@ -41,8 +70,8 @@ RSpec.describe Types::PermissionTypes::Group, feature_category: :groups_and_proj
           it { is_expected.to be(true) }
         end
 
-        context 'when user has no permission to leave the group' do
-          let_it_be(:group_owner) { create(:group_member, :owner, user: user) }
+        context 'when user is the only owner of the group' do
+          let_it_be(:group_owner) { create(:group_member, :owner, group: group, user: user) }
 
           it { is_expected.to be(false) }
         end

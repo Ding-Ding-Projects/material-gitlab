@@ -138,19 +138,25 @@ describe('buildGlobeConnections', () => {
     expect(groups.connectionsGroup.add).toHaveBeenCalledTimes(1);
   });
 
-  it('emits a label sprite when the edge declares a type', () => {
-    // eslint-disable-next-line global-require
-    const labels = require('ee/orbit/utils/three_labels');
-    const nodes = [buildNode(1, 0, 0), buildNode(0, 1, 0)];
-    const edges = [{ source: 0, target: 1, type: 'OWNS' }];
+  describe('when the edge declares a type', () => {
+    let labels;
 
-    buildGlobeConnections({
-      edges,
-      nodes,
-      darkMode: false,
-      ...groups,
+    beforeEach(() => {
+      // eslint-disable-next-line global-require
+      labels = require('ee/orbit/utils/three_labels');
+      const nodes = [buildNode(1, 0, 0), buildNode(0, 1, 0)];
+      const edges = [{ source: 0, target: 1, type: 'OWNS' }];
+
+      buildGlobeConnections({
+        edges,
+        nodes,
+        darkMode: false,
+        ...groups,
+      });
     });
 
-    expect(labels.createEdgeLabelSprite).toHaveBeenCalledWith('OWNS', false);
+    it('emits a label sprite', () => {
+      expect(labels.createEdgeLabelSprite).toHaveBeenCalledWith('OWNS', false);
+    });
   });
 });

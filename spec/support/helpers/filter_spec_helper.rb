@@ -101,9 +101,9 @@ module FilterSpecHelper
       reference.gsub(/\d+\]\z/) { |i| "#{i[0..-2].to_i + 10_000}]" }
     when /\A(.+@)?(#{Gitlab::Git::Commit::RAW_SHA_PATTERN}\z)/o
       # SHA-based reference with optional prefix
-      reference.gsub(/#{Gitlab::Git::Commit::RAW_SHA_PATTERN}\z/o) { |v| v.reverse }
+      reference.gsub(/#{Gitlab::Git::Commit::RAW_SHA_PATTERN}\z/o, &:reverse)
     else
-      reference.gsub(/\w+\z/) { |v| v.reverse }
+      reference.gsub(/\w+\z/, &:reverse)
     end
   end
 

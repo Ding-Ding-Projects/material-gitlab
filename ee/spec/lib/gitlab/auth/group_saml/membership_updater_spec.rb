@@ -135,7 +135,6 @@ RSpec.describe Gitlab::Auth::GroupSaml::MembershipUpdater, feature_category: :sy
     let_it_be(:auth_hash) { {} }
 
     before do
-      stub_feature_flags(bso_minimal_access_fallback: true)
       stub_licensed_features(minimal_access_role: true)
     end
 
@@ -163,8 +162,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::MembershipUpdater, feature_category: :sy
             group_path: group.full_path,
             user_id: user.id,
             requested_access_level: Gitlab::Access::DEVELOPER,
-            adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS,
-            feature_flag: 'bso_minimal_access_fallback'
+            adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS
           )
         )
 

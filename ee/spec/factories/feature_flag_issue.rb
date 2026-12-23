@@ -3,6 +3,6 @@
 FactoryBot.define do
   factory :feature_flag_issue do
     feature_flag factory: :operations_feature_flag
-    issue
+    issue { association(:issue, project: feature_flag.project) }
   end
 end

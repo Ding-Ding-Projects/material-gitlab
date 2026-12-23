@@ -3,24 +3,23 @@
 module Mutations
   module MergeRequests
     module WorkItemRelations
-      class Destroy < Base
+      class Destroy < ::Mutations::MergeRequests::Base
         graphql_name 'MergeRequestDestroyWorkItemRelations'
         description 'Removes relations between a merge request and work items.'
 
         authorize_granular_token permissions: :update_merge_request,
           boundary_argument: :project_path, boundary_type: :project
 
-        argument :ids, [::Types::GlobalIDType[::MergeRequestsClosingIssues]],
+        argument :ids, [::Types::GlobalIDType[::MergeRequestIssue]],
           required: true,
           description: 'Global IDs of the relations to remove.'
 
-        field :removed_relation_ids, [::Types::GlobalIDType[::MergeRequestsClosingIssues]],
+        field :removed_relation_ids, [::Types::GlobalIDType[::MergeRequestIssue]],
           null: true,
           description: 'Global IDs of the removed relations.'
 
         def resolve(project_path:, iid:, ids:)
           merge_request = authorized_find!(project_path: project_path, iid: iid)
-          raise_resource_not_available_error! unless feature_enabled?(merge_request)
 
           result = ::MergeRequests::WorkItemRelations::DestroyService.new(
             merge_request: merge_request,

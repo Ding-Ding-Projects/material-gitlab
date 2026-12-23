@@ -24,7 +24,7 @@ RSpec.describe 'admin/users/_head.html.haml', feature_category: :user_management
       allow(user).to receive(:ldap_user?).and_return(false)
       render
 
-      expect(rendered).not_to have_css('.badge-info', text: 'LDAP')
+      expect(rendered).to have_no_css('.badge-info', text: 'LDAP')
     end
   end
 end

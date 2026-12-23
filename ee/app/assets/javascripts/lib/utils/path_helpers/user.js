@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -15,17 +15,20 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * - controller#action: `omniauth_kerberos#negotiate`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const usersAuthKerberosNegotiatePath = /*#__PURE__*/ (...args) => {
   const _organizationUsersAuthKerberosNegotiatePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"auth"],[2,[7,"/"],[2,[6,"kerberos"],[2,[7,"/"],[2,[6,"negotiate"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
   const _usersAuthKerberosNegotiatePath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"auth"],[2,[7,"/"],[2,[6,"kerberos"],[2,[7,"/"],[2,[6,"negotiate"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationUsersAuthKerberosNegotiatePath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationUsersAuthKerberosNegotiatePath(organizationPath, ...routeArgs);
   }
 
-  return _usersAuthKerberosNegotiatePath(...args);
+  return _usersAuthKerberosNegotiatePath(...routeArgs);
 };
 
 /**
@@ -37,39 +40,45 @@ export const usersAuthKerberosNegotiatePath = /*#__PURE__*/ (...args) => {
  * - controller#action: `passwords#complexity`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const usersPasswordComplexityPath = /*#__PURE__*/ (...args) => {
   const _organizationUsersPasswordComplexityPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"password"],[2,[7,"/"],[2,[6,"complexity"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _usersPasswordComplexityPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"password"],[2,[7,"/"],[2,[6,"complexity"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationUsersPasswordComplexityPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationUsersPasswordComplexityPath(organizationPath, ...routeArgs);
   }
 
-  return _usersPasswordComplexityPath(...args);
+  return _usersPasswordComplexityPath(...routeArgs);
 };
 
 /**
  * Generates the Rails route:
  *
- * - href: `/-/users/targeted_message_dismissals(.:format)`
- * - Path helper: `targeted_message_dismissals_path`
- * - URL helper: `targeted_message_dismissals_url`
- * - controller#action: `users/targeted_message_dismissals#create`
+ * - href: `/users/auth/-/import/github/callback/sync_reconnect(.:format)`
+ * - Path helper: `users_import_github_sync_reconnect_callback_path`
+ * - URL helper: `users_import_github_sync_reconnect_callback_url`
+ * - controller#action: `import/sync/github_reconnects#callback`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const targetedMessageDismissalsPath = /*#__PURE__*/ (...args) => {
-  const _organizationTargetedMessageDismissalsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"targeted_message_dismissals"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _targetedMessageDismissalsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"targeted_message_dismissals"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+export const usersImportGithubSyncReconnectCallbackPath = /*#__PURE__*/ (...args) => {
+  const _organizationUsersImportGithubSyncReconnectCallbackPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"auth"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"import"],[2,[7,"/"],[2,[6,"github"],[2,[7,"/"],[2,[6,"callback"],[2,[7,"/"],[2,[6,"sync_reconnect"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
+  const _usersImportGithubSyncReconnectCallbackPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"auth"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"import"],[2,[7,"/"],[2,[6,"github"],[2,[7,"/"],[2,[6,"callback"],[2,[7,"/"],[2,[6,"sync_reconnect"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationTargetedMessageDismissalsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationUsersImportGithubSyncReconnectCallbackPath(organizationPath, ...routeArgs);
   }
 
-  return _targetedMessageDismissalsPath(...args);
+  return _usersImportGithubSyncReconnectCallbackPath(...routeArgs);
 };
 
 /**
@@ -81,105 +90,20 @@ export const targetedMessageDismissalsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `registrations/trial_welcome#show`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const usersSignUpWelcomePath = /*#__PURE__*/ (...args) => {
   const _organizationUsersSignUpWelcomePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"welcome"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _usersSignUpWelcomePath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"welcome"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationUsersSignUpWelcomePath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationUsersSignUpWelcomePath(organizationPath, ...routeArgs);
   }
 
-  return _usersSignUpWelcomePath(...args);
-};
-
-/**
- * Generates the Rails route:
- *
- * - href: `/users/sign_up/company/new(.:format)`
- * - Path helper: `new_users_sign_up_company_path`
- * - URL helper: `new_users_sign_up_company_url`
- * - controller#action: `registrations/company#new`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const newUsersSignUpCompanyPath = /*#__PURE__*/ (...args) => {
-  const _newOrganizationUsersSignUpCompanyPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"company"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-  const _newUsersSignUpCompanyPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"company"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationUsersSignUpCompanyPath(gon.current_organization.path, ...args);
-  }
-
-  return _newUsersSignUpCompanyPath(...args);
-};
-
-/**
- * Generates the Rails route:
- *
- * - href: `/users/sign_up/company(.:format)`
- * - Path helper: `users_sign_up_company_path`
- * - URL helper: `users_sign_up_company_url`
- * - controller#action: `registrations/company#create`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const usersSignUpCompanyPath = /*#__PURE__*/ (...args) => {
-  const _organizationUsersSignUpCompanyPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"company"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _usersSignUpCompanyPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"company"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationUsersSignUpCompanyPath(gon.current_organization.path, ...args);
-  }
-
-  return _usersSignUpCompanyPath(...args);
-};
-
-/**
- * Generates the Rails route:
- *
- * - href: `/users/sign_up/groups(.:format)`
- * - Path helper: `users_sign_up_groups_path`
- * - URL helper: `users_sign_up_groups_url`
- * - controller#action: `registrations/groups#create`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const usersSignUpGroupsPath = /*#__PURE__*/ (...args) => {
-  const _organizationUsersSignUpGroupsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _usersSignUpGroupsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationUsersSignUpGroupsPath(gon.current_organization.path, ...args);
-  }
-
-  return _usersSignUpGroupsPath(...args);
-};
-
-/**
- * Generates the Rails route:
- *
- * - href: `/users/sign_up/groups/new(.:format)`
- * - Path helper: `new_users_sign_up_group_path`
- * - URL helper: `new_users_sign_up_group_url`
- * - controller#action: `registrations/groups#new`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const newUsersSignUpGroupPath = /*#__PURE__*/ (...args) => {
-  const _newOrganizationUsersSignUpGroupPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-  const _newUsersSignUpGroupPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationUsersSignUpGroupPath(gon.current_organization.path, ...args);
-  }
-
-  return _newUsersSignUpGroupPath(...args);
+  return _usersSignUpWelcomePath(...routeArgs);
 };
 
 /**
@@ -191,17 +115,20 @@ export const newUsersSignUpGroupPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `registrations/customers_portal_redirect#show`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const usersSignUpCustomersPortalRedirectPath = /*#__PURE__*/ (...args) => {
   const _organizationUsersSignUpCustomersPortalRedirectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"customers_portal_redirect"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _usersSignUpCustomersPortalRedirectPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"sign_up"],[2,[7,"/"],[2,[6,"customers_portal_redirect"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationUsersSignUpCustomersPortalRedirectPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationUsersSignUpCustomersPortalRedirectPath(organizationPath, ...routeArgs);
   }
 
-  return _usersSignUpCustomersPortalRedirectPath(...args);
+  return _usersSignUpCustomersPortalRedirectPath(...routeArgs);
 };
 
 /**
@@ -216,16 +143,7 @@ export const usersSignUpCustomersPortalRedirectPath = /*#__PURE__*/ (...args) =>
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const userAvailableProjectTemplatesPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserAvailableProjectTemplatesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"available_project_templates"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userAvailableProjectTemplatesPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"available_project_templates"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationUserAvailableProjectTemplatesPath(gon.current_organization.path, ...args);
-  }
-
-  return _userAvailableProjectTemplatesPath(...args);
-};
+export const userAvailableProjectTemplatesPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"available_project_templates"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -239,14 +157,5 @@ export const userAvailableProjectTemplatesPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const userAvailableGroupTemplatesPath = /*#__PURE__*/ (...args) => {
-  const _organizationUserAvailableGroupTemplatesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"available_group_templates"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _userAvailableGroupTemplatesPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"available_group_templates"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationUserAvailableGroupTemplatesPath(gon.current_organization.path, ...args);
-  }
-
-  return _userAvailableGroupTemplatesPath(...args);
-};
+export const userAvailableGroupTemplatesPath = /*#__PURE__*/ __jsr.r({"username":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"username"],[2,[7,"/"],[2,[6,"available_group_templates"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 

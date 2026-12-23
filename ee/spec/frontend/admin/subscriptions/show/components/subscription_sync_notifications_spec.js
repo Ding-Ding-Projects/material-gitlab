@@ -1,14 +1,20 @@
 import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
+import Vue from 'vue';
 import SubscriptionSyncNotifications, {
   i18n,
 } from 'ee/admin/subscriptions/show/components/subscription_sync_notifications.vue';
+import { subscriptionSyncStatus } from 'ee/admin/subscriptions/show/constants';
+import { useAdminSubscription } from 'ee/admin/subscriptions/show/store';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
-import * as initialStore from 'ee/admin/subscriptions/show/store';
+
+Vue.use(PiniaVuePlugin);
 
 describe('Subscription Sync Notifications', () => {
+  let pinia;
+  let store;
   let wrapper;
 
   const connectivityHelpURL = 'connectivity/help/url';
@@ -18,32 +24,20 @@ describe('Subscription Sync Notifications', () => {
   const findSuccessAlert = () => wrapper.findComponentByTestId('sync-success-alert');
   const findLink = () => wrapper.findComponent(GlLink);
 
-  const createStore = ({
-    didSyncFail = false,
-    didSyncSucceed = false,
-    dismissMock = jest.fn(),
-  } = {}) => {
-    return new Vuex.Store({
-      ...initialStore,
-      getters: {
-        didSyncFail: () => didSyncFail,
-        didSyncSucceed: () => didSyncSucceed,
-      },
-      actions: {
-        dismissAlert: dismissMock,
-      },
-    });
-  };
-
-  const createComponent = ({ stubs, store = createStore() } = {}) => {
+  const createComponent = ({ stubs } = {}) => {
     wrapper = extendedWrapper(
       shallowMount(SubscriptionSyncNotifications, {
-        store,
+        global: { plugins: [pinia] },
         provide: { connectivityHelpURL },
         stubs,
       }),
     );
   };
+
+  beforeEach(() => {
+    pinia = createTestingPinia();
+    store = useAdminSubscription();
+  });
 
   describe('idle state', () => {
     it('displays no alert', () => {
@@ -54,15 +48,10 @@ describe('Subscription Sync Notifications', () => {
   });
 
   describe('sync info notification', () => {
-    let spy;
-
     beforeEach(() => {
-      spy = jest.fn();
-      const store = createStore({ didSyncSucceed: true, dismissMock: spy });
+      store.subscriptionSyncStatus = subscriptionSyncStatus.SYNC_SUCCESS;
 
-      createComponent({
-        store,
-      });
+      createComponent();
     });
 
     it('displays an info alert', () => {
@@ -77,23 +66,22 @@ describe('Subscription Sync Notifications', () => {
       expect(findSuccessAlert().text()).toBe(i18n.MANUAL_SYNC_SUCCESS_TEXT);
     });
 
-    it('triggers dismissAlert action when dismiss event is emitted', () => {
-      findSuccessAlert().vm.$emit('dismiss');
+    describe('when dismiss event is emitted', () => {
+      beforeEach(() => {
+        findSuccessAlert().vm.$emit('dismiss');
+      });
 
-      expect(spy).toHaveBeenCalled();
+      it('triggers dismissAlert action', () => {
+        expect(store.dismissAlert).toHaveBeenCalled();
+      });
     });
   });
 
   describe('sync failure notification', () => {
-    let spy;
-
     beforeEach(() => {
-      spy = jest.fn();
+      store.subscriptionSyncStatus = subscriptionSyncStatus.SYNC_FAILURE;
 
-      createComponent({
-        store: createStore({ didSyncFail: true, dismissMock: spy }),
-        stubs: { GlSprintf },
-      });
+      createComponent({ stubs: { GlSprintf } });
     });
 
     it('displays an alert with a failure title', () => {
@@ -106,10 +94,14 @@ describe('Subscription Sync Notifications', () => {
       );
     });
 
-    it('does not trigger dismissAlert action when dismiss event is emitted', () => {
-      findFailureAlert().vm.$emit('dismiss');
+    describe('when dismiss event is emitted', () => {
+      beforeEach(() => {
+        findFailureAlert().vm.$emit('dismiss');
+      });
 
-      expect(spy).not.toHaveBeenCalled();
+      it('does not trigger dismissAlert action', () => {
+        expect(store.dismissAlert).not.toHaveBeenCalled();
+      });
     });
 
     it('displays a link', () => {

@@ -71,10 +71,9 @@ RSpec.describe Gitlab::Duo::Administration::VerifySetup, feature_category: :ai_a
 
     before do
       allow(::Project).to receive(:find_by_full_path).with(project.full_path).and_return(project)
-      allow(project).to receive_messages(
-        auto_duo_code_review_settings_available?: settings_available,
-        duo_code_review_dap_available?: dap_available
-      )
+      allow(::Gitlab::Duo::CodeReview).to receive(:dap_available?).with(project).and_return(dap_available)
+      allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?)
+        .with(project).and_return(settings_available)
       allow(project.namespace).to receive(:has_active_add_on_purchase?)
         .with([:duo_enterprise]).and_return(has_enterprise_addon)
       allow(group).to receive(:consented_to?).with(:code_review_flow_dap_routing).and_return(consent_given)

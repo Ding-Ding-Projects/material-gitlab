@@ -41,9 +41,8 @@ RSpec.describe 'Delete instance Amazon S3 configuration', feature_category: :aud
       context 'when there is an error during destroy' do
         before do
           expect_next_found_instance_of(AuditEvents::Instance::AmazonS3Configuration) do |config|
-            allow(config).to receive(:destroy).and_return(false)
             errors = ActiveModel::Errors.new(config).tap { |e| e.add(:base, 'error message') }
-            allow(config).to receive(:errors).and_return(errors)
+            allow(config).to receive_messages(destroy: false, errors: errors)
           end
         end
 

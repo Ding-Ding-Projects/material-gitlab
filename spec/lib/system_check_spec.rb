@@ -21,18 +21,18 @@ RSpec.describe SystemCheck, :silence_stdout do
   end
 
   describe '.run' do
-    subject { described_class }
+    subject(:check_class) { described_class }
 
     it 'detects execution of SimpleCheck' do
       is_expected.to execute_check(SimpleCheck)
 
-      subject.run('Test', [SimpleCheck])
+      check_class.run('Test', [SimpleCheck])
     end
 
     it 'detects exclusion of OtherCheck in execution' do
       is_expected.not_to execute_check(OtherCheck)
 
-      subject.run('Test', [SimpleCheck])
+      check_class.run('Test', [SimpleCheck])
     end
   end
 end

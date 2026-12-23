@@ -1,9 +1,9 @@
 <script>
 import { GlButton, GlButtonGroup, GlTooltipDirective } from '@gitlab/ui';
-import { isGid, getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import Tracking from '~/tracking';
 import { BUTTON_TOOLTIP_RETRY, BUTTON_TOOLTIP_CANCEL, TRACKING_CATEGORIES } from '~/ci/constants';
-import PipelineMultiActions from './pipeline_multi_actions.vue';
+import PipelineArtifactsDropdown from '~/ci/common/pipeline_artifacts_dropdown.vue';
 import PipelinesManualActions from './pipelines_manual_actions.vue';
 import PipelineStopModal from './pipeline_stop_modal.vue';
 
@@ -17,7 +17,7 @@ export default {
   components: {
     GlButton,
     GlButtonGroup,
-    PipelineMultiActions,
+    PipelineArtifactsDropdown,
     PipelinesManualActions,
     PipelineStopModal,
   },
@@ -39,28 +39,19 @@ export default {
   },
   computed: {
     fullPath() {
-      return this.pipeline?.project?.fullPath || this.pipeline?.project?.full_path.slice(1);
+      return this.pipeline?.project?.fullPath;
     },
     hasActions() {
-      const hasRESTActions =
-        this.pipeline?.details?.has_manual_actions || this.pipeline?.details?.has_scheduled_actions;
-      const hasGraphQLActions =
-        this.pipeline?.hasManualActions || this.pipeline?.hasScheduledActions;
-
-      return hasRESTActions || hasGraphQLActions;
+      return this.pipeline?.hasManualActions || this.pipeline?.hasScheduledActions;
     },
     isRetryable() {
-      return this.pipeline?.flags?.retryable || this.pipeline?.retryable;
+      return this.pipeline?.retryable && this.pipeline?.userPermissions?.updatePipeline;
     },
     isCancelable() {
-      return this.pipeline?.flags?.cancelable || this.pipeline?.cancelable;
+      return this.pipeline?.cancelable && this.pipeline?.userPermissions?.cancelPipeline;
     },
     pipelineId() {
-      if (isGid(this.pipeline.id)) {
-        return getIdFromGraphQLId(this.pipeline.id);
-      }
-
-      return this.pipeline.id;
+      return getIdFromGraphQLId(this.pipeline.id);
     },
     pipelineIid() {
       // GraphQL returns a string, pipeline manual actions expects a number
@@ -118,7 +109,7 @@ export default {
     />
 
     <gl-button-group>
-      <slot name="duo-workflow-action"></slot>
+      <slot name="duo-workflow-action" />
       <pipelines-manual-actions
         v-if="hasActions"
         :iid="pipelineIid"
@@ -158,7 +149,7 @@ export default {
         @click="handleCancelClick"
       />
 
-      <pipeline-multi-actions :pipeline-id="pipelineId" :full-path="fullPath" />
+      <pipeline-artifacts-dropdown :pipeline-id="pipelineId" :full-path="fullPath" />
     </gl-button-group>
   </div>
 </template>

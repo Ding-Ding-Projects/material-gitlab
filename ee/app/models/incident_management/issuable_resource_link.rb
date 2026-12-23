@@ -2,8 +2,6 @@
 
 module IncidentManagement
   class IssuableResourceLink < ApplicationRecord
-    DEFAULT_LINK_TYPE = 'general'
-
     self.table_name = 'issuable_resource_links'
     attribute :is_unique, default: true # TODO: to remove after https://gitlab.com/gitlab-org/gitlab/-/issues/437902
 
@@ -26,7 +24,6 @@ module IncidentManagement
 
     scope :order_by_created_at_asc, -> { reorder(created_at: :asc) }
     scope :slack_links, -> { where(link_type: :slack) }
-    scope :zoom_links, -> { where(link_type: :zoom) }
     scope :pagerduty_links, -> { where(link_type: :pagerduty) }
   end
 end

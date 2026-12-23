@@ -31,8 +31,9 @@ module EE
                 groups/virtual_registries/maven/upstreams
                 groups/virtual_registries/container] },
               item_id: :virtual_registry,
-              description: _('Proxy and cache packages from upstream registries'),
-              library_icon: 'archive'
+              description: _('Cache packages from upstream registries'),
+              library_icon: 'archive',
+              tier: tier_for(:packages_virtual_registry)
             )
           end
 

@@ -37,7 +37,7 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Item, feature_category: :pipel
     end
 
     shared_examples 'raises error for invalid type' do
-      it do
+      it 'raises an ArgumentError requiring a String or nil value' do
         expect { described_class.new(key: variable_key, value: variable_value) }
           .to raise_error ArgumentError, /`#{variable_key}` must be of type String or nil value, while it was:/
       end
@@ -146,6 +146,14 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Item, feature_category: :pipel
         end
       end
     end
+
+    %w[% ${].each do |prefix|
+      it "returns no dependencies for a long unclosed #{prefix} reference" do
+        item = described_class.new(key: 'VAR', value: prefix + ('a' * 500_000))
+
+        Timeout.timeout(5) { expect(item.depends_on).to eq([]) }
+      end
+    end
   end
 
   describe '.fabricate' do
@@ -208,7 +216,7 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Item, feature_category: :pipel
     it 'returns false when :raw is not specified' do
       item = described_class.new(**variable)
 
-      expect(item.raw?).to eq false
+      expect(item.raw?).to be false
     end
 
     context 'when :raw is specified as true' do
@@ -219,7 +227,7 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Item, feature_category: :pipel
       it 'returns true' do
         item = described_class.new(**variable)
 
-        expect(item.raw?).to eq true
+        expect(item.raw?).to be true
       end
     end
   end
@@ -230,7 +238,7 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Item, feature_category: :pipel
 
     context 'when :masked is not specified' do
       it 'returns false' do
-        expect(item.masked?).to eq(false)
+        expect(item.masked?).to be(false)
       end
     end
 
@@ -238,7 +246,7 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Item, feature_category: :pipel
       let(:variable_hash) { { key: variable_key, value: variable_value, masked: true } }
 
       it 'returns true' do
-        expect(item.masked?).to eq(true)
+        expect(item.masked?).to be(true)
       end
     end
   end

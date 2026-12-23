@@ -34,13 +34,13 @@ RSpec.describe Namespaces::FreeUserCap::PreEnforcementAlertComponent, :with_tria
     it 'renders the alert' do
       render_inline(component)
 
-      expect(page).to have_content(title)
+      expect(page).to have_text(title)
       expect(page).to have_link("the #{free_user_limit} user limit", href: help_page_path('user/free_user_limit.md'))
 
-      expect(page).to have_content(
+      expect(page).to have_text(
         "Free top-level namespaces with private visibility cannot have more than #{free_user_limit} users."
       )
-      expect(page).to have_content('August 15, 2026')
+      expect(page).to have_text('August 15, 2026')
       expect(page).to have_link('a read-only state',
         href: help_page_path('user/read_only_namespaces.md', anchor: 'read-only-namespaces')
       )
@@ -88,7 +88,7 @@ RSpec.describe Namespaces::FreeUserCap::PreEnforcementAlertComponent, :with_tria
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(title)
+        expect(page).to have_no_text(title)
       end
     end
 
@@ -98,7 +98,7 @@ RSpec.describe Namespaces::FreeUserCap::PreEnforcementAlertComponent, :with_tria
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(title)
+        expect(page).to have_no_text(title)
       end
     end
   end
@@ -111,7 +111,7 @@ RSpec.describe Namespaces::FreeUserCap::PreEnforcementAlertComponent, :with_tria
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 
@@ -121,7 +121,7 @@ RSpec.describe Namespaces::FreeUserCap::PreEnforcementAlertComponent, :with_tria
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 end

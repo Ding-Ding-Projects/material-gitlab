@@ -4,10 +4,6 @@ module Cd
   class Deployment < ApplicationRecord
     self.table_name = 'cd_deployments'
 
-    ignore_column :rollout_id, remove_with: '19.3', remove_after: '2026-08-15'
-    ignore_column :version_set_entry_id, remove_with: '19.3', remove_after: '2026-08-15'
-    ignore_column :group_id, remove_with: '19.2', remove_after: '2026-07-15'
-
     TERMINAL_STATES = %i[healthy degraded failed cancelled].freeze
 
     belongs_to :service, class_name: 'Cd::Service', optional: false
@@ -18,6 +14,8 @@ module Cd
       class_name: 'Cd::DeploymentTransition', inverse_of: :deployment
 
     populate_sharding_key :organization_id, source: :service
+
+    scope :for_service, ->(service) { where(service: service) }
 
     validates :service_id, uniqueness: { scope: :rollout_environment_id,
                                          message: ->(*) { _('already has a deployment in this rollout environment') } }
@@ -57,6 +55,12 @@ module Cd
         deployment.finished_at = Time.current
       end
 
+      # Stopgap: applications don't report health yet, so a finished deployment
+      # records it. Remove once real health reporting lands.
+      after_transition any => [:healthy, :degraded] do |deployment|
+        ::Cd::ServiceEnvironmentHealth.record_deployment!(deployment)
+      end
+
       # after_transition never fires on creation, so a newly inserted pending
       # deployment leaves the parent's state untouched.
       #
@@ -64,6 +68,21 @@ module Cd
       # transitions with a principal: https://gitlab.com/gitlab-org/gitlab/-/work_items/607142
       after_transition any => any do |deployment|
         deployment.reload_rollout_environment.sync_state_from_deployments!
+      end
+
+      # BulkInsertSafe forbids after_commit, so use after_all_transactions_commit
+      # (like Cd::RolloutStep).
+      after_transition any => TERMINAL_STATES do |deployment|
+        ActiveRecord.after_all_transactions_commit do
+          GraphqlTriggers.cd_service_updated(deployment.service)
+          GraphqlTriggers.cd_environment_service_updated(deployment)
+        end
+      end
+
+      after_transition any => any do |deployment|
+        ActiveRecord.after_all_transactions_commit do
+          GraphqlTriggers.cd_deployment_updated(deployment)
+        end
       end
     end
 

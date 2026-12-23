@@ -83,7 +83,7 @@ module Gitlab
       def validate!
         return if all.empty?
 
-        candidate = ::Gitlab::CurrentSettings.current_application_settings.dup
+        candidate = ::Gitlab::CurrentSettings.writable_application_settings.dup
         candidate.assign_attributes(all)
         candidate.valid?
 
@@ -100,17 +100,22 @@ module Gitlab
 
       # Persists the managed values onto the application settings record so the enforced values
       # are stored in the database. Validates first, so an invalid value prevents boot. No-op
-      # when disabled or when the database is not ready (migrations, asset compilation).
+      # when disabled or when the database is not ready (unreachable, table missing, a managed
+      # column not yet migrated, or migrations pending).
       #
       # @raise [InvalidConfigurationError] when a recognized column has an invalid value
       # @return [void]
       def apply!
         return unless enabled?
-        return unless database_ready?
+
+        unless database_ready?
+          Gitlab::AppLogger.info(message: 'Skipping managed settings, database not ready or migrations pending')
+          return
+        end
 
         validate!
 
-        settings = ::Gitlab::CurrentSettings.current_application_settings
+        settings = ::Gitlab::CurrentSettings.writable_application_settings
         changes = all.select { |attr, value| settings.read_attribute(attr) != value }
         return if changes.empty?
 
@@ -169,9 +174,11 @@ module Gitlab
       end
 
       def database_ready?
-        ::ApplicationSetting.connection.active? &&
-          ::ApplicationSetting.database.cached_table_exists? &&
-          !::ApplicationSetting.connection_pool.migration_context.needs_migration?
+        return false unless ::ApplicationSetting.database.cached_table_exists?
+        return false unless keys.all? { |attr| ::ApplicationSetting.database.cached_column_exists?(attr) }
+
+        # Validating the model touches every column it knows about, so pending migrations break boot.
+        !::Gitlab::ApplicationSettingFetcher.needs_migration?
       rescue ActiveRecord::ActiveRecordError, PG::Error
         false
       end

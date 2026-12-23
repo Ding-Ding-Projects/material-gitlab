@@ -24,11 +24,11 @@ RSpec.describe "User removes labels", feature_category: :team_planning do
         click_button('Delete')
       end
 
-      expect(page).to have_content("#{label.title} will be permanently deleted from #{project.name}. This cannot be undone.")
+      expect(page).to have_text("#{label.title} will be permanently deleted from #{project.name}. This cannot be undone.")
 
       first(:link, "Delete label").click
 
-      expect(page).to have_content("#{label.title} was removed").and have_no_content("#{label.title}</span>")
+      expect(page).to have_text("#{label.title} was removed").and have_no_css("#project_label_#{label.id}")
     end
   end
 
@@ -51,14 +51,10 @@ RSpec.describe "User removes labels", feature_category: :team_planning do
         end
         click_link("Delete label")
 
-        if remaining > 1
-          expect(page).to have_css(".js-label-list-item", count: remaining - 1)
-        else
-          expect(page).to have_content("Generate a default set of labels")
-        end
+        expect(page).to have_css(".js-label-list-item", count: remaining - 1)
       end
 
-      expect(page).to have_content("Generate a default set of labels").and have_content("New label")
+      expect(page).to have_text("Generate a default set of labels").and have_text("New label")
     end
   end
 end

@@ -6,7 +6,9 @@ module Mutations
       class Update < BaseMutation
         graphql_name 'CustomFieldUpdate'
 
-        authorize :admin_custom_field
+        authorize :update_custom_field
+        authorize_granular_token permissions: :update_custom_field, boundary_argument: :id,
+          boundary: :namespace, boundary_type: :group
 
         field :custom_field, Types::Issuables::CustomFieldType,
           null: true,

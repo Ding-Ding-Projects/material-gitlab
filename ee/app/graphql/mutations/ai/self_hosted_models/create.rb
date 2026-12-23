@@ -10,8 +10,11 @@ module Mutations
 
         arguments_for_model_attributes
 
+        authorize_granular_token permissions: :create_ai_self_hosted_model,
+          boundary: :instance, boundary_type: :instance
+
         def resolve(**args)
-          check_feature_access!
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :create_ai_self_hosted_model)
 
           result = ::Ai::SelfHostedModels::CreateService.new(current_user, args).execute
 

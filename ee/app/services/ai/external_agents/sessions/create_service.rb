@@ -4,6 +4,8 @@ module Ai
   module ExternalAgents
     module Sessions
       class CreateService
+        include ::Gitlab::InternalEventsTracking
+
         def initialize(project:, current_user:, params:)
           @project = project
           @current_user = current_user
@@ -11,6 +13,16 @@ module Ai
         end
 
         def execute
+          result = create_session
+          ::Ai::ExternalAgents::AgentIdentity.record_sync(params[:agent_identity_id]) if result.success?
+          result
+        end
+
+        private
+
+        attr_reader :project, :current_user, :params
+
+        def create_session
           return ServiceResponse.error(message: 'Unauthorized') unless authorized?
           return ServiceResponse.error(message: 'Agent identity not found', reason: :not_found) unless valid_identity?
 
@@ -23,55 +35,100 @@ module Ai
           end
 
           session = find_or_build_session
-          return ServiceResponse.success(payload: { session: session }) if session.persisted?
+          return complete_session(session) if session.persisted?
 
           begin
-            session.start!
+            session.status = :running
+            session.save!
+            track_creation(session)
+            ::Ai::ExternalAgents::Sessions::AuditEventService.new(session: session, kind: :started).execute
+
             ServiceResponse.success(payload: { session: session })
           rescue ActiveRecord::RecordNotUnique
             existing = existing_session
-            ServiceResponse.success(payload: { session: existing }) if existing
-          rescue StateMachines::InvalidTransition, ActiveRecord::RecordInvalid => e
+            if existing
+              complete_session(existing)
+            else
+              ServiceResponse.error(message: 'Session already exists for this idempotency key')
+            end
+          rescue ActiveRecord::RecordInvalid => e
             ServiceResponse.error(message: e.message)
           end
         end
 
-        private
+        # The token mint creates the session before audit sync registers it, so the first sync from the same identity
+        # fills in what the mint could not know. A sync type on the row means a sync already registered it.
+        # session_started_at keeps the mint's time: it is in the ClickHouse primary key, which must never change.
+        def complete_session(session)
+          if fill_from_sync?(session)
+            session.with_lock do
+              next unless session.sync_type.nil?
 
-        attr_reader :project, :current_user, :params
+              session.update!(
+                sync_type: params[:sync_type],
+                flow_type: session.flow_type || params[:workflow_definition],
+                glab_version: session.glab_version || params[:glab_version],
+                agent_version: session.agent_version || params[:agent_version]
+              )
+            end
+          end
+
+          ServiceResponse.success(payload: { session: session })
+        rescue ActiveRecord::RecordInvalid => e
+          ServiceResponse.error(message: e.message)
+        end
+
+        def fill_from_sync?(session)
+          session.sync_type.nil? && params[:sync_type].present? &&
+            session.agent_identity_id == params[:agent_identity_id] && session.agent_type == params[:agent_type]
+        end
 
         def authorized?
-          current_user.can?(:create_ai_agent_session, project)
+          Ability.allowed?(current_user, :create_ai_agent_session, project)
         end
 
         def find_or_build_session
           return existing_session if params[:idempotency_key].present? && existing_session
 
-          ::Ai::DuoWorkflows::Workflow.new(
+          ::Ai::Governance::Session.new(
             user: current_user,
+            namespace: project.project_namespace,
             project: project,
-            environment: :external,
-            workflow_definition: 'external_agent',
+            source: :claude_code_glab,
+            external_xid: params[:idempotency_key] || SecureRandom.uuid,
+            parent_external_xid: params[:parent_idempotency_key],
             agent_type: params[:agent_type],
             agent_identity_id: params[:agent_identity_id],
+            flow_type: params[:workflow_definition],
+            glab_version: params[:glab_version],
+            agent_version: params[:agent_version],
             sync_type: params[:sync_type],
-            goal: params[:goal],
-            created_at: params[:started_at],
-            idempotency_key: params[:idempotency_key]
+            session_started_at: params[:started_at] || Time.current,
+            status: :created
+          )
+        end
+
+        def track_creation(session)
+          track_internal_event(
+            'create_external_agent_session',
+            user: current_user,
+            project: project,
+            additional_properties: { label: session.agent_type, property: params[:sync_type] }
           )
         end
 
         def existing_session
-          @existing_session ||= ::Ai::DuoWorkflows::Workflow
-            .find_external_session_by_idempotency_key(
-              project: project,
-              user_id: current_user.id,
-              idempotency_key: params[:idempotency_key]
-            )
+          return if params[:idempotency_key].blank?
+
+          @existing_session ||= ::Ai::Governance::Session.find_by_external_xid(
+            namespace_id: project.project_namespace_id,
+            external_xid: params[:idempotency_key],
+            user_id: current_user.id
+          )
         end
 
         def valid_identity?
-          return true unless params[:agent_identity_id].present?
+          return false if params[:agent_identity_id].blank?
 
           ::Ai::ExternalAgents::AgentIdentity.owned_by?(
             id: params[:agent_identity_id],

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Go::VersionFinder do
+RSpec.describe Packages::Go::VersionFinder, feature_category: :package_registry do
   let_it_be(:user) { create :user }
   let_it_be(:project) { create :project_empty_repo, creator: user, path: 'my-go-lib' }
 
@@ -25,7 +25,7 @@ RSpec.describe Packages::Go::VersionFinder do
 
   shared_examples '#execute' do |*expected|
     it "returns #{expected.empty? ? 'nothing' : expected.join(', ')}" do
-      actual = finder.execute.map { |x| x.name }
+      actual = finder.execute.map(&:name)
       expect(actual.to_set).to eq(expected.to_set)
     end
   end
@@ -151,7 +151,8 @@ RSpec.describe Packages::Go::VersionFinder do
     end
 
     context 'with a pseudo-version with an invalid timestamp' do
-      it_behaves_like '#find with an invalid argument', 'invalid pseudo-version: does not match version-control timestamp' do
+      it_behaves_like '#find with an invalid argument',
+        'invalid pseudo-version: does not match version-control timestamp' do
         let(:commit) { project.repository.head_commit }
         let(:target) { "v0.0.0-#{'0' * 14}-#{commit.sha[0..11]}" }
       end

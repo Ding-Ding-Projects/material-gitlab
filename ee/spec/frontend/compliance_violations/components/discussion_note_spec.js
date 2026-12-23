@@ -129,7 +129,7 @@ describe('DiscussionNote', () => {
       const avatarLink = findAvatarLink();
 
       expect(avatarLink.exists()).toBe(true);
-      expect(avatarLink.attributes('href')).toBe(mockNote.author.webUrl);
+      expect(avatarLink.attributes('href')).toBe(mockNote.author.webPath);
       expect(avatarLink.attributes('data-user-id')).toBe('456');
       expect(avatarLink.attributes('data-username')).toBe(mockNote.author.username);
       expect(avatarLink.classes()).toContain('js-user-link');
@@ -196,16 +196,20 @@ describe('DiscussionNote', () => {
       expect(editButton.attributes('aria-label')).toBe('Edit comment');
     });
 
-    it('does not render reply button when isFirstNote is false', () => {
-      expect(findReplyButton().exists()).toBe(false);
+    describe('when isFirstNote is false', () => {
+      it('does not render reply button', () => {
+        expect(findReplyButton().exists()).toBe(false);
+      });
     });
 
     it('does not render edit comment form initially', () => {
       expect(findEditCommentForm().exists()).toBe(false);
     });
 
-    it('does not render EditedAt component when note has not been edited', () => {
-      expect(findEditedAt().exists()).toBe(false);
+    describe('when note has not been edited', () => {
+      it('does not render EditedAt component', () => {
+        expect(findEditedAt().exists()).toBe(false);
+      });
     });
 
     it('renders with correct timeline structure', () => {
@@ -214,18 +218,26 @@ describe('DiscussionNote', () => {
   });
 
   describe('note targeting', () => {
-    it('applies target class when note is targeted', () => {
-      getLocationHash.mockReturnValue('note_123');
-      createComponent();
+    describe('when note is targeted', () => {
+      beforeEach(() => {
+        getLocationHash.mockReturnValue('note_123');
+        createComponent();
+      });
 
-      expect(findTimelineEntryItem().classes()).toContain('target');
+      it('applies target class', () => {
+        expect(findTimelineEntryItem().classes()).toContain('target');
+      });
     });
 
-    it('does not apply target class when note is not targeted', () => {
-      getLocationHash.mockReturnValue('note_456');
-      createComponent();
+    describe('when note is not targeted', () => {
+      beforeEach(() => {
+        getLocationHash.mockReturnValue('note_456');
+        createComponent();
+      });
 
-      expect(findTimelineEntryItem().classes()).not.toContain('target');
+      it('does not apply target class', () => {
+        expect(findTimelineEntryItem().classes()).not.toContain('target');
+      });
     });
   });
 
@@ -234,17 +246,23 @@ describe('DiscussionNote', () => {
       setWindowLocation('https://example.com/compliance/violations/123');
     });
 
-    it('copies the correct URL when copy link is clicked', async () => {
-      const { stub, mockClose } = createDropdownStub();
-      createComponent({ stubs: stub });
+    describe('when copy link is clicked', () => {
+      let mockClose;
 
-      await findCopyLinkAction().vm.$emit('action');
+      beforeEach(async () => {
+        const dropdownStub = createDropdownStub();
+        ({ mockClose } = dropdownStub);
+        createComponent({ stubs: dropdownStub.stub });
+        await findCopyLinkAction().vm.$emit('action');
+      });
 
-      expect(copyToClipboard).toHaveBeenCalledWith(
-        'https://example.com/compliance/violations/123#note_123',
-      );
-      expect(toast).toHaveBeenCalledWith('Link copied to clipboard.');
-      expect(mockClose).toHaveBeenCalled();
+      it('copies the correct URL', () => {
+        expect(copyToClipboard).toHaveBeenCalledWith(
+          'https://example.com/compliance/violations/123#note_123',
+        );
+        expect(toast).toHaveBeenCalledWith('Link copied to clipboard.');
+        expect(mockClose).toHaveBeenCalled();
+      });
     });
   });
 
@@ -258,19 +276,22 @@ describe('DiscussionNote', () => {
       });
     });
 
-    it('deletes note successfully when modal is confirmed', async () => {
-      const modal = findDeleteNoteModal();
-
-      await modal.vm.$emit('primary');
-      await waitForPromises();
-
-      expect(deleteNoteMutationHandler).toHaveBeenCalledTimes(1);
-      expect(deleteNoteMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: mockNote.id,
-        },
+    describe('when modal is confirmed', () => {
+      beforeEach(async () => {
+        const modal = findDeleteNoteModal();
+        await modal.vm.$emit('primary');
+        await waitForPromises();
       });
-      expect(toast).toHaveBeenCalledWith('Comment deleted successfully.');
+
+      it('deletes note successfully', () => {
+        expect(deleteNoteMutationHandler).toHaveBeenCalledTimes(1);
+        expect(deleteNoteMutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: mockNote.id,
+          },
+        });
+        expect(toast).toHaveBeenCalledWith('Comment deleted successfully.');
+      });
     });
 
     it('handles mutation errors', async () => {
@@ -316,133 +337,165 @@ describe('DiscussionNote', () => {
       createComponent();
     });
 
-    it('shows edit form when edit button is clicked', async () => {
-      expect(findNoteText().exists()).toBe(true);
-      expect(findEditCommentForm().exists()).toBe(false);
+    describe('when the note is not being edited', () => {
+      it('shows edit form after edit is clicked', async () => {
+        expect(findNoteText().exists()).toBe(true);
+        expect(findEditCommentForm().exists()).toBe(false);
 
-      await findEditButton().vm.$emit('click');
-      await nextTick();
+        await findEditButton().vm.$emit('click');
+        await nextTick();
 
-      expect(findNoteText().exists()).toBe(false);
-      expect(findEditCommentForm().exists()).toBe(true);
+        expect(findNoteText().exists()).toBe(false);
+        expect(findEditCommentForm().exists()).toBe(true);
+      });
+
+      it('hides note actions after edit is clicked', async () => {
+        expect(findActionsDropdown().exists()).toBe(true);
+        expect(findEditButton().exists()).toBe(true);
+
+        await findEditButton().vm.$emit('click');
+        await nextTick();
+
+        expect(findActionsDropdown().exists()).toBe(false);
+        expect(findEditButton().exists()).toBe(false);
+      });
     });
 
-    it('hides note actions when in edit mode', async () => {
-      expect(findActionsDropdown().exists()).toBe(true);
-      expect(findEditButton().exists()).toBe(true);
+    describe('when form emits cancel', () => {
+      beforeEach(async () => {
+        await findEditButton().vm.$emit('click');
+        await nextTick();
+        await findEditCommentForm().vm.$emit('cancel');
+        await waitForPromises();
+      });
 
-      await findEditButton().vm.$emit('click');
-      await nextTick();
-
-      expect(findActionsDropdown().exists()).toBe(false);
-      expect(findEditButton().exists()).toBe(false);
+      it('exits edit mode', () => {
+        expect(findNoteText().exists()).toBe(true);
+        expect(findActionsDropdown().exists()).toBe(true);
+      });
     });
 
-    it('exits edit mode when form emits cancel', async () => {
-      await findEditButton().vm.$emit('click');
-      await nextTick();
+    describe('when comment is updated', () => {
+      beforeEach(async () => {
+        await findEditButton().vm.$emit('click');
+        await nextTick();
+        await findEditCommentForm().vm.$emit('comment-updated');
+        await waitForPromises();
+      });
 
-      await findEditCommentForm().vm.$emit('cancel');
-      await waitForPromises();
-
-      expect(findNoteText().exists()).toBe(true);
-      expect(findActionsDropdown().exists()).toBe(true);
+      it('exits edit mode', () => {
+        expect(findNoteText().exists()).toBe(true);
+        expect(findActionsDropdown().exists()).toBe(true);
+      });
     });
 
-    it('exits edit mode when comment is updated', async () => {
-      await findEditButton().vm.$emit('click');
-      await nextTick();
+    describe('when edit form emits error', () => {
+      let errorMessage;
 
-      await findEditCommentForm().vm.$emit('comment-updated');
-      await waitForPromises();
+      beforeEach(async () => {
+        errorMessage = 'Failed to update form';
+        await findEditButton().vm.$emit('click');
+        await nextTick();
+        await findEditCommentForm().vm.$emit('error', errorMessage);
+        await waitForPromises();
+      });
 
-      expect(findNoteText().exists()).toBe(true);
-      expect(findActionsDropdown().exists()).toBe(true);
-    });
-
-    it('emits error event when edit form emits error', async () => {
-      const errorMessage = 'Failed to update form';
-      await findEditButton().vm.$emit('click');
-      await nextTick();
-
-      await findEditCommentForm().vm.$emit('error', errorMessage);
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      });
     });
   });
 
   describe('edited note display', () => {
-    it('renders EditedAt component when note has been edited', () => {
-      createComponent({
-        props: {
-          note: mockNoteWithEdit,
-        },
+    describe('when note has been edited', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            note: mockNoteWithEdit,
+          },
+        });
       });
 
-      const editedAt = findEditedAt();
-      expect(editedAt.exists()).toBe(true);
+      it('renders EditedAt component', () => {
+        const editedAt = findEditedAt();
+        expect(editedAt.exists()).toBe(true);
+      });
     });
 
-    it('does not render EditedAt component when in edit mode', async () => {
-      createComponent({
-        props: {
-          note: mockNoteWithEdit,
-        },
+    describe('when the note is not being edited', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            note: mockNoteWithEdit,
+          },
+        });
       });
 
-      expect(findEditedAt().exists()).toBe(true);
-
-      await findEditButton().vm.$emit('click');
-      await nextTick();
-
-      expect(findEditedAt().exists()).toBe(false);
+      it('does not render EditedAt component after edit is clicked', async () => {
+        expect(findEditedAt().exists()).toBe(true);
+        await findEditButton().vm.$emit('click');
+        await nextTick();
+        expect(findEditedAt().exists()).toBe(false);
+      });
     });
   });
 
   describe('empty content handling', () => {
-    it('renders when bodyHtml is empty', () => {
-      createComponent({
-        props: {
-          note: {
-            ...mockNote,
-            bodyHtml: '',
+    describe('when bodyHtml is empty', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            note: {
+              ...mockNote,
+              bodyHtml: '',
+            },
           },
-        },
+        });
       });
 
-      const noteText = findNoteText();
-      expect(noteText.exists()).toBe(true);
-      expect(noteText.text()).toBe('');
+      it('renders', () => {
+        const noteText = findNoteText();
+        expect(noteText.exists()).toBe(true);
+        expect(noteText.text()).toBe('');
+      });
     });
   });
 
   describe('reply button', () => {
-    it('renders reply button when isFirstNote is true', () => {
-      createComponent({ props: { isFirstNote: true } });
+    describe('when isFirstNote is true', () => {
+      beforeEach(() => {
+        createComponent({ props: { isFirstNote: true } });
+      });
 
-      const replyButton = findReplyButton();
-      expect(replyButton.exists()).toBe(true);
+      it('renders reply button', () => {
+        const replyButton = findReplyButton();
+        expect(replyButton.exists()).toBe(true);
+      });
     });
 
-    it('emits start-replying when reply button is clicked', async () => {
-      createComponent({ props: { isFirstNote: true } });
+    describe('when reply button is clicked', () => {
+      beforeEach(async () => {
+        createComponent({ props: { isFirstNote: true } });
+        await findReplyButton().vm.$emit('click');
+      });
 
-      await findReplyButton().vm.$emit('click');
-
-      expect(wrapper.emitted('start-replying')).toBeDefined();
-      expect(wrapper.emitted('start-replying')).toHaveLength(1);
+      it('emits start-replying', () => {
+        expect(wrapper.emitted('start-replying')).toBeDefined();
+        expect(wrapper.emitted('start-replying')).toHaveLength(1);
+      });
     });
 
-    it('does not render reply button when in edit mode', async () => {
-      createComponent({ props: { isFirstNote: true } });
+    describe('when the note is not being edited', () => {
+      beforeEach(() => {
+        createComponent({ props: { isFirstNote: true } });
+      });
 
-      expect(findReplyButton().exists()).toBe(true);
-
-      await findEditButton().vm.$emit('click');
-      await nextTick();
-
-      expect(findReplyButton().exists()).toBe(false);
+      it('does not render reply button after edit is clicked', async () => {
+        expect(findReplyButton().exists()).toBe(true);
+        await findEditButton().vm.$emit('click');
+        await nextTick();
+        expect(findReplyButton().exists()).toBe(false);
+      });
     });
   });
 
@@ -456,86 +509,108 @@ describe('DiscussionNote', () => {
     });
 
     describe('emoji picker', () => {
-      it('does not render emoji picker when in edit mode', async () => {
-        createComponent();
+      describe('when the note is not being edited', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findEmojiPicker().exists()).toBe(true);
-
-        await findEditButton().vm.$emit('click');
-        await nextTick();
-
-        expect(findEmojiPicker().exists()).toBe(false);
+        it('does not render emoji picker after edit is clicked', async () => {
+          expect(findEmojiPicker().exists()).toBe(true);
+          await findEditButton().vm.$emit('click');
+          await nextTick();
+          expect(findEmojiPicker().exists()).toBe(false);
+        });
       });
 
-      it('calls setAwardEmoji when emoji is selected', async () => {
-        const toggleAwardEmojiMutationHandler = jest
-          .fn()
-          .mockResolvedValue(mockToggleAwardEmojiSuccess);
-        createComponent({ toggleAwardEmojiMutationHandler });
+      describe('when emoji is selected', () => {
+        let toggleAwardEmojiMutationHandler;
 
-        const emojiPicker = findEmojiPicker();
-        await emojiPicker.vm.$emit('click', 'thumbsup');
-        await waitForPromises();
+        beforeEach(async () => {
+          toggleAwardEmojiMutationHandler = jest
+            .fn()
+            .mockResolvedValue(mockToggleAwardEmojiSuccess);
+          createComponent({ toggleAwardEmojiMutationHandler });
+          const emojiPicker = findEmojiPicker();
+          await emojiPicker.vm.$emit('click', 'thumbsup');
+          await waitForPromises();
+        });
 
-        expect(toggleAwardEmojiMutationHandler).toHaveBeenCalledWith({
-          awardableId: mockNote.id,
-          name: 'thumbsup',
+        it('calls setAwardEmoji', () => {
+          expect(toggleAwardEmojiMutationHandler).toHaveBeenCalledWith({
+            awardableId: mockNote.id,
+            name: 'thumbsup',
+          });
         });
       });
     });
 
     describe('awards list', () => {
-      it('does not render awards list when note has no awards', () => {
-        createComponent();
-
-        const awardsList = findAwardsList();
-        expect(awardsList.exists()).toBe(false);
-      });
-
-      it('renders awards list when note has awards', () => {
-        createComponent({
-          props: {
-            note: mockNoteWithAwards,
-          },
+      describe('when note has no awards', () => {
+        beforeEach(() => {
+          createComponent();
         });
 
-        const awardsList = findAwardsList();
-        expect(awardsList.exists()).toBe(true);
+        it('does not render awards list', () => {
+          const awardsList = findAwardsList();
+          expect(awardsList.exists()).toBe(false);
+        });
       });
 
-      it('does not render awards list when in edit mode', async () => {
-        createComponent({
-          props: {
-            note: mockNoteWithAwards,
-          },
+      describe('when note has awards', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              note: mockNoteWithAwards,
+            },
+          });
         });
 
-        expect(findAwardsList().exists()).toBe(true);
-
-        await findEditButton().vm.$emit('click');
-        await nextTick();
-
-        expect(findAwardsList().exists()).toBe(false);
+        it('renders awards list', () => {
+          const awardsList = findAwardsList();
+          expect(awardsList.exists()).toBe(true);
+        });
       });
 
-      it('calls setAwardEmoji when award is clicked', async () => {
-        const toggleAwardEmojiMutationHandler = jest
-          .fn()
-          .mockResolvedValue(mockToggleAwardEmojiSuccess);
-        createComponent({
-          props: {
-            note: mockNoteWithAwards,
-          },
-          toggleAwardEmojiMutationHandler,
+      describe('when the note is not being edited', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              note: mockNoteWithAwards,
+            },
+          });
         });
 
-        const awardsList = findAwardsList();
-        await awardsList.vm.$emit('award', 'heart');
-        await waitForPromises();
+        it('does not render awards list after edit is clicked', async () => {
+          expect(findAwardsList().exists()).toBe(true);
+          await findEditButton().vm.$emit('click');
+          await nextTick();
+          expect(findAwardsList().exists()).toBe(false);
+        });
+      });
 
-        expect(toggleAwardEmojiMutationHandler).toHaveBeenCalledWith({
-          awardableId: mockNote.id,
-          name: 'heart',
+      describe('when award is clicked', () => {
+        let toggleAwardEmojiMutationHandler;
+
+        beforeEach(async () => {
+          toggleAwardEmojiMutationHandler = jest
+            .fn()
+            .mockResolvedValue(mockToggleAwardEmojiSuccess);
+          createComponent({
+            props: {
+              note: mockNoteWithAwards,
+            },
+            toggleAwardEmojiMutationHandler,
+          });
+          const awardsList = findAwardsList();
+          await awardsList.vm.$emit('award', 'heart');
+          await waitForPromises();
+        });
+
+        it('calls setAwardEmoji', () => {
+          expect(toggleAwardEmojiMutationHandler).toHaveBeenCalledWith({
+            awardableId: mockNote.id,
+            name: 'heart',
+          });
         });
       });
     });

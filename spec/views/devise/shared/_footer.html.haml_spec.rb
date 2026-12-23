@@ -10,8 +10,8 @@ RSpec.describe 'devise/shared/_footer', feature_category: :system_access do
       allow(view).to receive(:public_visibility_restricted?).and_return(true)
     end
 
-    it { is_expected.not_to have_link(_('Explore'), href: explore_root_path) }
-    it { is_expected.not_to have_link(_('Help'), href: help_path) }
+    it { is_expected.to have_no_link(_('Explore'), href: explore_root_path) }
+    it { is_expected.to have_no_link(_('Help'), href: help_path) }
   end
 
   context 'when public visibility is not restricted' do
@@ -39,7 +39,7 @@ RSpec.describe 'devise/shared/_footer', feature_category: :system_access do
       allow(view).to receive(:one_trust_enabled?).and_return(false)
     end
 
-    it { is_expected.not_to have_button(_('Cookie Preferences'), class: 'ot-sdk-show-settings') }
+    it { is_expected.to have_no_button(_('Cookie Preferences'), class: 'ot-sdk-show-settings') }
   end
 
   context 'with disable_preferred_language_cookie feature flag disabled (default)' do
@@ -51,6 +51,6 @@ RSpec.describe 'devise/shared/_footer', feature_category: :system_access do
   end
 
   context 'with disable_preferred_language_cookie feature flag enabled' do
-    it { is_expected.not_to have_css('.js-language-switcher') }
+    it { is_expected.to have_no_css('.js-language-switcher') }
   end
 end

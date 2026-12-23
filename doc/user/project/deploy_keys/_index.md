@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Deploy keys
 description: Public SSH keys, repository access, bot users, and read-only access.
 ---
@@ -44,6 +44,10 @@ A deploy key is given a permission level when it is created:
 - **Read-only**: A read-only deploy key can only read from the repository.
 - **Read-write**: A read-write deploy key can read from, and write to, the repository.
 
+A deploy key can also read from the project's [wiki](../wiki/_index.md) repository. This includes
+wikis with visibility set to {{< ui text="Only Project Members" >}}.
+A deploy key cannot read from a disabled wiki.
+
 You can change a deploy key's permission level after creating it. Changing a project deploy key's
 permissions only applies for the current project.
 
@@ -79,7 +83,7 @@ As with all sensitive information, you should ensure only those who need access 
 For human interactions, use credentials tied to users such as personal access tokens.
 
 To help detect a potential secret leak, you can use the
-[audit event](../../compliance/audit_event_schema.md#example-audit-event-payloads-for-git-over-ssh-events-with-deploy-key) feature.
+[audit event](../../compliance/audit_event_schema.md#git-operation-fields) feature.
 
 ## View deploy keys
 
@@ -95,7 +99,7 @@ The deploy keys available are listed:
 - **Privately accessible deploy keys**: Project deploy keys that don't have access to the project.
 - **Public accessible deploy keys**: Public deploy keys that don't have access to the project.
 
-The [GitLab CLI](../../../editor_extensions/gitlab_cli/_index.md) provides a `glab deploy-key list` command.
+The [GitLab CLI](https://docs.gitlab.com/cli/) provides a `glab deploy-key list` command.
 
 ## Create a project deploy key
 
@@ -117,7 +121,7 @@ Prerequisites:
 A project deploy key is enabled when it is created. You can modify only a project deploy key's
 name and permissions. If the deploy key is enabled in more than one project, you can't modify the deploy key name.
 
-The [GitLab CLI](../../../editor_extensions/gitlab_cli/_index.md) provides a `glab deploy-key add` command.
+The [GitLab CLI](https://docs.gitlab.com/cli/) provides a `glab deploy-key add` command.
 
 ## Create a public deploy key
 
@@ -137,7 +141,7 @@ Prerequisites:
 To create a public deploy key:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Deploy keys**.
+1. In the left sidebar, select **Access** > **Deploy keys**.
 1. Select **New deploy key**.
 1. Complete the fields.
    - Use a meaningful description for **Name**. For example, include the name of the external host
@@ -226,13 +230,13 @@ To resolve this issue:
 There are a few scenarios where a deploy key fails to push to a
 [protected branch](../repository/branches/protected.md).
 
-- The owner associated to a deploy key does not have [membership](../members/_index.md) to the project of the protected branch.
-- The owner associated to a deploy key has [project membership permissions](../../permissions.md#project-permissions) lower than required to **View project code**.
+- The owner associated with a deploy key does not have [membership](../members/_index.md) to the project of the protected branch.
+- The owner associated with a deploy key has [project membership permissions](../../permissions.md#project-permissions) lower than required to **View project code**.
 - The deploy key does not have [read-write permissions for the project](#edit-project-access-permissions-of-a-deploy-key).
 - The deploy key has been [revoked](#revoke-project-access-of-a-deploy-key).
 - **No one** is selected in [the **Allowed to push and merge** section](../repository/branches/protected.md#protect-a-branch) of the protected branch.
 
-This issue occurs because all deploy keys are associated to an account. Because the permissions for an account can change, this might lead to scenarios where a deploy key that was working is suddenly unable to push to a protected branch.
+This issue occurs because all deploy keys are associated with an account. Because the permissions for an account can change, this might lead to scenarios where a deploy key that was working is suddenly unable to push to a protected branch.
 
 To resolve this issue, you can use the deploy keys API to create deploy keys for project service account users, instead of for your own users:
 

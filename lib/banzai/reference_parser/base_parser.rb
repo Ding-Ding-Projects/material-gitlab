@@ -65,7 +65,7 @@ module Banzai
       end
 
       # Returns all the nodes containing references that the user can refer to.
-      def nodes_user_can_reference(user, nodes)
+      def nodes_user_can_reference(_user, nodes)
         nodes
       end
 
@@ -171,9 +171,7 @@ module Banzai
         values = Set.new
 
         nodes.each do |node|
-          if node.has_attribute?(attribute)
-            values << node.attr(attribute)
-          end
+          values << node.attr(attribute) if node.has_attribute?(attribute)
         end
 
         values.to_a
@@ -191,9 +189,7 @@ module Banzai
           cache = collection_cache[collection_cache_key(collection)]
           to_query = ids - cache.keys
 
-          unless to_query.empty?
-            collection.where(id: to_query).each { |row| cache[row.id] = row }
-          end
+          collection.where(id: to_query).each { |row| cache[row.id] = row } unless to_query.empty? # rubocop:disable Rails/FindEach -- IDs are bounded by the references being rendered; results are keyed by id, so batching adds nothing
 
           ids.each_with_object([]) do |id, array|
             row = cache[id]
@@ -238,11 +234,12 @@ module Banzai
       #     { node => project }
       #
       def projects_for_nodes(nodes)
-        @projects_for_nodes ||= grouped_objects_for_nodes(nodes, Project.includes(:project_feature), 'data-project')
+        @projects_for_nodes ||=
+          grouped_objects_for_nodes(nodes, reference_resolver.projects.includes(:project_feature), 'data-project')
       end
 
       def groups_for_nodes(nodes)
-        @groups_for_nodes ||= grouped_objects_for_nodes(nodes, Group, 'data-group')
+        @groups_for_nodes ||= grouped_objects_for_nodes(nodes, reference_resolver.groups, 'data-group')
       end
 
       def can?(user, permission, subject = :global)
@@ -250,7 +247,7 @@ module Banzai
       end
 
       def find_projects_for_hash_keys(hash)
-        collection_objects_for_ids(Project, hash.keys)
+        collection_objects_for_ids(reference_resolver.projects, hash.keys)
       end
 
       private
@@ -259,6 +256,10 @@ module Banzai
 
       def current_user
         context.current_user
+      end
+
+      def reference_resolver
+        context.reference_resolver
       end
 
       # When a feature is disabled or visible only for
@@ -275,7 +276,8 @@ module Banzai
       end
 
       def collection_cache
-        Gitlab::SafeRequestStore[:banzai_collection_cache] ||= Hash.new do |hash, key|
+        store_key = reference_resolver.request_store_key(:banzai_collection_cache)
+        Gitlab::SafeRequestStore[store_key] ||= Hash.new do |hash, key|
           hash[key] = {}
         end
       end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'ActiveRecord locking' do
+RSpec.describe 'ActiveRecord locking', feature_category: :database do
   let(:issue) { create(:issue) }
 
   shared_examples 'locked model' do

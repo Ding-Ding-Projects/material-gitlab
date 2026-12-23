@@ -2,8 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Insights::Serializers::Chartjs::MultiSeriesSerializer do
+RSpec.describe Gitlab::Insights::Serializers::Chartjs::MultiSeriesSerializer, feature_category: :value_stream_management do
   include_context 'Insights serializers context'
+
+  subject(:presented) { described_class.present(input) }
 
   let!(:expected) do
     {
@@ -49,7 +51,7 @@ RSpec.describe Gitlab::Insights::Serializers::Chartjs::MultiSeriesSerializer do
 
     with_them do
       it 'raises an error if the input is not in the correct format' do
-        expect { subject }.to raise_error(described_class::WrongInsightsFormatError, /Expected `input` to be of the form `Hash\[Symbol\|String, Hash\[Symbol\|String, Integer\]\]`, .+ given!/)
+        expect { presented }.to raise_error(described_class::WrongInsightsFormatError, /Expected `input` to be of the form `Hash\[Symbol\|String, Hash\[Symbol\|String, Integer\]\]`, .+ given!/)
       end
     end
   end

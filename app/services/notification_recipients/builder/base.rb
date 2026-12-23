@@ -16,8 +16,15 @@ module NotificationRecipients
       end
 
       def filter!
+        users = recipients.map(&:user)
+
         preload_notification_settings
         recipients.select!(&:notifiable?)
+
+        return unless scoped_notification_settings_preload?
+
+        recipients.each(&:notification_email)
+        reset_notification_settings(users)
       end
 
       def acting_user
@@ -53,8 +60,8 @@ module NotificationRecipients
       # rubocop: disable CodeReuse/ActiveRecord
       def add_recipients(users, type, reason)
         if users.is_a?(ActiveRecord::Relation)
-          users = users.includes(:notification_settings)
-            .allow_cross_joins_across_databases(url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/421821')
+          users = users.includes(:notification_settings) unless scoped_notification_settings_preload?
+          users = users.allow_cross_joins_across_databases(url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/421821')
         end
 
         users = Array(users).compact
@@ -66,7 +73,7 @@ module NotificationRecipients
 
       # rubocop: disable CodeReuse/ActiveRecord
       def user_scope
-        User.includes(:notification_settings)
+        scoped_notification_settings_preload? ? User.all : User.includes(:notification_settings)
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
@@ -211,6 +218,27 @@ module NotificationRecipients
           records: recipients.map(&:user), associations: [:notification_settings],
           scope: NotificationSetting.by_sources(sources)
         ).call
+      end
+
+      # Preloading every setting of a recipient makes the scoped preload in
+      # {#filter!} a no-op, so the cost of a job grows with each recipient's rows.
+      #
+      # @return [Boolean]
+      def scoped_notification_settings_preload?
+        Feature.enabled?(:notification_recipients_scoped_settings_preload, project)
+      end
+      strong_memoize_attr :scoped_notification_settings_preload?
+
+      # The scoped preload holds only some of each user's settings, and the users
+      # can be objects the caller holds (for example, a target's assignees), so
+      # it's reset for filtered-out users too.
+      #
+      # @param users [Array<User>] every user considered as a recipient
+      # @return [void]
+      def reset_notification_settings(users)
+        users.each { |user| user.association(:notification_settings).reset }
+
+        nil
       end
 
       def preload_users_namespace_bans(_users)

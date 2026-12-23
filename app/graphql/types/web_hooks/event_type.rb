@@ -7,7 +7,9 @@ module Types
 
       include Gitlab::Graphql::Authorize::AuthorizeResource
 
-      authorize :read_web_hook
+      authorize :read_webhook_event
+
+      authorize_granular_token parent_authorizes: :read_webhook_event
 
       field :id, Types::GlobalIDType[::WebHookLog],
         null: false,

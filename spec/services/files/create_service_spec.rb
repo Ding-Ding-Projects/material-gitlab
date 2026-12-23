@@ -3,6 +3,8 @@
 require "spec_helper"
 
 RSpec.describe Files::CreateService, feature_category: :source_code_management do
+  include ProjectForksHelper
+
   let(:project) { create(:project, :repository) }
   let(:repository) { project.repository }
   let(:user) { create(:user, :commit_email) }
@@ -26,21 +28,87 @@ RSpec.describe Files::CreateService, feature_category: :source_code_management d
 
   let(:commit) { repository.head_commit }
 
-  subject { described_class.new(project, user, commit_params) }
+  subject(:service) { described_class.new(project, user, commit_params) }
 
   before do
     project.add_maintainer(user)
   end
 
   describe "#execute" do
+    context 'with a start project' do
+      let_it_be(:upstream) { create(:project, :public, :repository) }
+      let_it_be(:unrelated) { create(:project, :public, :repository) }
+
+      let(:project) { fork_project(upstream, user, namespace: user.namespace, repository: true) }
+      let(:branch_name) { 'new-branch' }
+      let(:start_branch) { 'master' }
+      let(:commit_params) { super().merge(start_project: start_project) }
+
+      context 'when the project was forked from the start project' do
+        let(:start_project) { upstream }
+
+        it 'creates the commit on the new branch' do
+          result = service.execute
+
+          expect(result[:status]).to eq(:success)
+          expect(project.repository.branch_exists?(branch_name)).to be(true)
+        end
+
+        context 'when the user cannot read the start project code' do
+          before do
+            upstream.project_feature.update!(
+              repository_access_level: ProjectFeature::PRIVATE,
+              merge_requests_access_level: ProjectFeature::PRIVATE,
+              builds_access_level: ProjectFeature::PRIVATE
+            )
+          end
+
+          it 'returns a forbidden error' do
+            result = service.execute
+
+            expect(result[:status]).to eq(:error)
+            expect(result[:http_status]).to eq(:forbidden)
+            expect(result[:message]).to eq("Project is not included in the fork network for #{upstream.full_name}")
+          end
+        end
+      end
+
+      context 'when the start project is not upstream of the project' do
+        let(:start_project) { unrelated }
+
+        it 'returns a forbidden error' do
+          result = service.execute
+
+          expect(result[:status]).to eq(:error)
+          expect(result[:http_status]).to eq(:forbidden)
+          expect(result[:message]).to eq("Project is not included in the fork network for #{unrelated.full_name}")
+        end
+      end
+    end
+
     context 'when commit message is missing' do
       let(:commit_message) { nil }
 
       it 'returns an error' do
-        result = subject.execute
+        result = service.execute
 
         expect(result[:status]).to eq(:error)
         expect(result[:message]).to eq('You must provide a commit message')
+      end
+    end
+
+    context 'when the file path is an existing directory' do
+      # 'files/ruby' is a directory in the test repository.
+      let(:file_path) { 'files/ruby' }
+
+      it 'rejects the commit and leaves the directory untouched' do
+        pending 'UserCommitFiles replaces the directory instead of reporting a collision: ' \
+          'https://gitlab.com/gitlab-org/gitaly/-/merge_requests/9267'
+
+        result = service.execute
+
+        expect(result[:status]).to eq(:error)
+        expect(repository.commit(branch_name).tree_entry(file_path)[:type]).to eq(:tree)
       end
     end
 
@@ -52,11 +120,11 @@ RSpec.describe Files::CreateService, feature_category: :source_code_management d
         it 'skips gitattributes check' do
           expect(repository).not_to receive(:attributes_at)
 
-          subject.execute
+          service.execute
         end
 
         it "doesn't create LFS pointers" do
-          subject.execute
+          service.execute
 
           blob = repository.blob_at('lfs', file_path)
 
@@ -71,7 +139,7 @@ RSpec.describe Files::CreateService, feature_category: :source_code_management d
         end
 
         it 'creates an LFS pointer' do
-          subject.execute
+          service.execute
 
           blob = repository.blob_at('lfs', file_path)
 
@@ -79,25 +147,25 @@ RSpec.describe Files::CreateService, feature_category: :source_code_management d
         end
 
         it "creates an LfsObject with the file's content" do
-          subject.execute
+          service.execute
 
           expect(LfsObject.last.file.read).to eq file_content
         end
 
         it 'links the LfsObject to the project' do
           expect do
-            subject.execute
+            service.execute
           end.to change { project.lfs_objects.count }.by(1)
         end
       end
     end
   end
 
-  context 'commit attribute' do
+  context 'with commit attributes' do
     let(:file_path) { 'test-commit-attributes.txt' }
 
     it 'uses the commit email' do
-      subject.execute
+      service.execute
 
       expect(user.commit_email).not_to eq(user.email)
       expect(commit.author_email).to eq(user.commit_email)

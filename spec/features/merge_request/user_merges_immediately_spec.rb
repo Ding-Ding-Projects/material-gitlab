@@ -44,7 +44,7 @@ RSpec.describe 'Merge requests > User merges immediately', :js, feature_category
         end
       end
 
-      expect(find_by_testid('merging-state')).to have_content('Merging!')
+      expect(find_by_testid('merging-state')).to have_text('Merging!')
 
       wait_for_requests
     end

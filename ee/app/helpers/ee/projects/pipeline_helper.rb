@@ -4,12 +4,13 @@ module EE
   module Projects
     module PipelineHelper
       extend ::Gitlab::Utils::Override
+      include ::Gitlab::Utils::StrongMemoize
 
       override :js_pipeline_tabs_data
       def js_pipeline_tabs_data(project, pipeline, user)
         super.merge(
           can_generate_codequality_reports: pipeline.can_generate_codequality_reports?.to_json,
-          can_manage_licenses: user&.can?(:admin_software_license_policy, project).to_s,
+          can_manage_licenses: Ability.allowed?(user, :admin_software_license_policy, project).to_s,
           codequality_report_download_path: codequality_report_download_path(project, pipeline),
           expose_license_scanning_data: expose_license_scanning_data?(project, pipeline).to_json,
           expose_security_dashboard: pipeline.expose_security_dashboard?.to_json,
@@ -30,16 +31,23 @@ module EE
           identity_verification_required: identity_verification_required?(pipeline).to_s,
           identity_verification_path: identity_verification_path,
           merge_trains_available: project.licensed_feature_available?(:merge_trains).to_s,
-          can_read_merge_train: can?(current_user, :read_merge_train, project).to_s,
+          can_read_merge_train: Ability.allowed?(current_user, :read_merge_train, project).to_s,
           merge_trains_path: project_merge_trains_path(project),
           merge_request_path: merge_request_path_for_pipeline(project, pipeline)
         )
       end
 
+      override :identity_verification_required?
+      def identity_verification_required?(pipeline)
+        return false unless pipeline.user_not_verified?
+        return false unless current_user && pipeline.user&.identity_verification_resolvable_by?(current_user)
+        return false if pipeline_user_can_run_jobs?(pipeline)
+
+        true
+      end
+
       def licenses_api_path(project, pipeline)
-        if project.licensed_feature_available?(:license_scanning)
-          licenses_project_pipeline_path(project, pipeline)
-        end
+        licenses_project_pipeline_path(project, pipeline) if project.licensed_feature_available?(:license_scanning)
       end
 
       def expose_license_scanning_data?(project, pipeline)
@@ -59,20 +67,15 @@ module EE
       private
 
       def scanner_for_pipeline(project, pipeline)
-        @scanner_for_pipeline ||= ::Gitlab::LicenseScanning.scanner_for_pipeline(project, pipeline)
+        @scanner_for_pipeline ||= ::Gitlab::LicenseScanning.scanner_for_pipeline(project, pipeline,
+          self_and_project_descendants: ::Feature.enabled?(:include_child_pipeline_sboms_in_pipeline_licenses, project))
       end
 
-      def identity_verification_required?(pipeline)
-        user = pipeline.user
-
-        return false unless user
-        return false if current_user != user
-
-        user_can_run_pipelines = ::Users::IdentityVerification::AuthorizeCi.new(
-          user: current_user, project: pipeline.project
-        ).user_can_run_jobs?
-
-        pipeline.user_not_verified? && !user_can_run_pipelines
+      def pipeline_user_can_run_jobs?(pipeline)
+        strong_memoize_with(:pipeline_user_can_run_jobs, pipeline.id) do
+          ::Users::IdentityVerification::AuthorizeCi.new(user: pipeline.user, project: pipeline.project)
+            .user_can_run_jobs?
+        end
       end
 
       def sbom_reports_errors(pipeline)

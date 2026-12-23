@@ -5,6 +5,13 @@ module Mutations
     module Lists
       class UpdateLimitMetrics < ::Mutations::BaseMutation
         graphql_name 'BoardListUpdateLimitMetrics'
+        feature_category :planning_views
+
+        authorize_granular_token permissions: :update_issue_board_list,
+          boundaries: [
+            { boundary_argument: :list_id, boundary: :project, boundary_type: :project },
+            { boundary_argument: :list_id, boundary: :group, boundary_type: :group }
+          ]
 
         argument :list_id,
           ::Types::GlobalIDType[::List],

@@ -14,6 +14,15 @@ const testCases = [
     ],
     baseExpected: '/groups/foo/bar/-/edit.json?search=foo%20bar&page=1#js-visibility-settings',
   },
+  {
+    pathHelperName: 'editGroupPath',
+    args: ['o/acme/foo'],
+    baseExpected: '/groups/o/acme/foo/-/edit',
+  },
 ];
 
-sharedPathHelperTests({ pathHelpersFilePath: '~/lib/utils/path_helpers/group', testCases });
+sharedPathHelperTests({
+  pathHelpersFilePath: '~/lib/utils/path_helpers/group',
+  testCases,
+  organizationScoped: false,
+});

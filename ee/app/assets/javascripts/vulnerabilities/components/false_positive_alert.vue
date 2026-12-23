@@ -1,6 +1,5 @@
 <script>
 import { GlAlert, GlSprintf, GlLink } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { DOC_PATH_VULNERABILITY_DETAILS } from 'ee/security_dashboard/constants';
 
 export default {
@@ -15,12 +14,6 @@ export default {
       default: false,
     },
   },
-  i18n: {
-    title: s__('Vulnerability|False positive detected'),
-    message: s__(
-      'Vulnerability|The scanner determined this vulnerability to be a false positive. Verify the evaluation before changing its status. %{linkStart}Learn more about false positive detection.%{linkEnd}',
-    ),
-  },
   DOC_PATH_VULNERABILITY_DETAILS,
 };
 </script>
@@ -28,12 +21,18 @@ export default {
 <template>
   <gl-alert
     v-if="canViewFalsePositive"
-    :title="$options.i18n.title"
+    :title="s__('Vulnerability|False positive detected')"
     :dismissible="false"
     variant="warning"
     data-testid="false-positive-alert"
   >
-    <gl-sprintf :message="$options.i18n.message">
+    <gl-sprintf
+      :message="
+        s__(
+          'Vulnerability|The scanner determined this vulnerability to be a false positive. Verify the evaluation before changing its status. %{linkStart}Learn more about false positive detection.%{linkEnd}',
+        )
+      "
+    >
       <template #link="{ content }">
         <gl-link :href="$options.DOC_PATH_VULNERABILITY_DETAILS" target="_blank">
           {{ content }}

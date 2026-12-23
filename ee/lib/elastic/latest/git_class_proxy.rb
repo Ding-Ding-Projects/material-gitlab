@@ -56,7 +56,7 @@ module Elastic
           }
         end
 
-        if languages.any? && type == :blob && (!options[:count_only] || options[:aggregation])
+        if languages.any? && type == :blob
           filters << {
             terms: {
               _name: context.name(type, :match, :languages),
@@ -77,13 +77,12 @@ module Elastic
 
         bool_expr = ::Search::Elastic::BoolExpr.new
 
-        options[:no_join_project] = true
         options[:index_name] = Elastic::Latest::CommitConfig.index_name
         options[:project_id_field] = 'rid'
 
         query_hash = {
           query: { bool: bool_expr },
-          size: (options[:count_only] ? 0 : per),
+          size: per,
           from: per * (page - 1),
           sort: [:_score]
         }
@@ -98,8 +97,7 @@ module Elastic
           name: context.name(:commit, :match, :search_terms),
           fields: fields,
           query: query_with_prefix,
-          bool_expr: bool_expr,
-          count_only: options[:count_only]
+          bool_expr: bool_expr
         )
 
         # add the document type filter
@@ -118,7 +116,7 @@ module Elastic
 
         options[:order] = :default if options[:order].blank?
 
-        if options[:highlight] && !options[:count_only]
+        if options[:highlight]
           es_fields = fields.map { |field| field.split('^').first }.each_with_object({}) do |f, memo|
             memo[f.to_sym] = {}
           end
@@ -227,11 +225,9 @@ module Elastic
         result.dig('_source', 'group_id')
       end
 
-      # rubocop:disable Metrics/PerceivedComplexity
       # rubocop:disable Metrics/CyclomaticComplexity
       def blob_query(query, type: 'blob', page: 1, per: 20, options: {})
         aggregation = options[:aggregation]
-        count_only = options[:count_only]
 
         query = ::Gitlab::Search::Query.new(query) do
           filter :filename, field: :file_name
@@ -244,10 +240,9 @@ module Elastic
         end
 
         bool_expr = ::Search::Elastic::BoolExpr.new
-        count_or_aggregation_query = count_only || aggregation
         query_hash = {
           query: { bool: bool_expr },
-          size: (count_or_aggregation_query ? 0 : per)
+          size: (aggregation ? 0 : per)
         }
 
         unless aggregation
@@ -255,16 +250,13 @@ module Elastic
           query_hash[:sort] = [:_score]
         end
 
-        options[:no_join_project] = disable_project_joins_for_blob? if options[:scope].eql?('blob')
-
         fields = %w[blob.content blob.file_name blob.path]
 
         bool_expr = apply_simple_query_string(
           name: context.name(:blob, :match, :search_terms),
           query: query.term,
           fields: fields,
-          bool_expr: bool_expr,
-          count_only: options[:count_only]
+          bool_expr: bool_expr
         )
 
         query_hash = ::Search::Elastic::Filters.by_search_level_and_membership(query_hash: query_hash, options: options)
@@ -290,7 +282,7 @@ module Elastic
         bool_expr[:filter] += options_filter_context[:filter] if options_filter_context[:filter].any?
         options[:order] = :default if options[:order].blank? && !aggregation
 
-        if options[:highlight] && !count_or_aggregation_query
+        if options[:highlight] && !aggregation
           # Highlighted text fragments do not work well for code as we want to show a few whole lines of code.
           # Set number_of_fragments to 0 to get the whole content to determine the exact line number that was
           # highlighted.
@@ -323,15 +315,10 @@ module Elastic
         [query_hash, options]
       end
       # rubocop:enable Metrics/AbcSize
-      # rubocop:enable Metrics/PerceivedComplexity
       # rubocop:enable Metrics/CyclomaticComplexity
 
       def archived_filter_applicable_for_blob_search?(options)
         !options[:include_archived] && options[:search_level] != 'project'
-      end
-
-      def disable_project_joins_for_blob?
-        true
       end
     end
   end

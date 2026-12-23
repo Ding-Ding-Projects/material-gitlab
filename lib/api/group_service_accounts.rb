@@ -9,7 +9,6 @@ module API
     before do
       authenticate!
       authorize! :admin_service_accounts, user_group
-      set_current_organization
     end
 
     helpers ::API::Helpers::PersonalAccessTokensHelpers
@@ -25,7 +24,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group.'
     end
 
     resource 'groups/:id', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -43,14 +42,24 @@ module API
         end
 
         params do
-          optional :name, type: String, desc: 'Name of the user'
-          optional :username, type: String, desc: 'Username of the user'
-          optional :email, type: String, desc: 'Custom email address for the user'
+          optional :name, type: String, desc: 'Name of the user. If omitted when creating a new service account, ' \
+                                          'uses `Service account user`.'
+          optional :username, type: String, desc: 'Username of the user account. If omitted when creating a new ' \
+                                              'service account, generates a username prefixed with ' \
+                                              '`service_account_group_`.'
+          optional :email, type: String,
+            desc: 'Email address of the user account. If omitted when creating a new service account, generates an ' \
+              'email address prefixed with `service_account_group_`. Custom email addresses require confirmation, ' \
+              'unless the top-level group has a matching [verified ' \
+              'domain](https://docs.gitlab.com/user/enterprise_user/#manage-group-domains) or email confirmation ' \
+              'settings are [turned ' \
+              'off](https://docs.gitlab.com/administration/settings/sign_up_restrictions/#confirm-user-email). ' \
+              '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/181456) in GitLab 17.9.'
         end
 
         route_setting :authorization, permissions: :create_service_account, boundary_type: :group
         post do
-          check_rate_limit!(:service_account_creation, scope: current_user)
+          check_rate_limit!(:service_account_creation, scope: { user: current_user })
 
           organization_id = user_group.organization_id
           service_params = declared_params.merge({ organization_id: organization_id, namespace_id: user_group.id })
@@ -68,8 +77,9 @@ module API
 
         desc 'List all group service accounts' do
           detail 'Lists all service accounts in a specified group. Use the `page` and `per_page` pagination ' \
-            'parameters to filter the results.'
+            'parameters to filter the results. This feature was introduced in GitLab 17.1.'
           success Entities::ServiceAccount
+          is_array true
           failure [
             { code: 400, message: '400 Bad request' },
             { code: 401, message: '401 Unauthorized' },
@@ -82,8 +92,9 @@ module API
         params do
           use :pagination
           optional :order_by, type: String, values: %w[id username], default: 'id',
-            desc: 'Attribute to sort by'
-          optional :sort, type: String, values: %w[asc desc], default: 'desc', desc: 'Order of sorting'
+            desc: 'Sort results by the specified field.'
+          optional :sort, type: String, values: %w[asc desc], default: 'desc', desc: 'Sort results in ascending or ' \
+                                                                                 'descending order.'
         end
 
         # rubocop: disable CodeReuse/ActiveRecord -- for the user or reorder
@@ -97,8 +108,34 @@ module API
         end
         # rubocop: enable CodeReuse/ActiveRecord
 
+        desc 'Get a single group service account' do
+          detail 'Gets a specified service account in a specified group. Returns `404 Not Found` if the service ' \
+            'account does not exist in the group, and `400 Bad Request` if the user exists in the group but is not ' \
+            'a service account.'
+          success Entities::ServiceAccount
+          failure [
+            { code: 400, message: '400 Bad request' },
+            { code: 401, message: '401 Unauthorized' },
+            { code: 403, message: '403 Forbidden' },
+            { code: 404, message: '404 User not found' }
+          ]
+          tags ['service_accounts']
+        end
+
+        params do
+          requires :user_id, type: Integer, desc: 'ID of the service account.'
+        end
+
+        route_setting :authorization, permissions: :read_service_account, boundary_type: :group
+        get ":user_id" do
+          validate_service_account_user
+
+          present user, with: Entities::ServiceAccount, current_user: current_user
+        end
+
         desc 'Delete a group service account' do
-          detail 'Deletes a specified group service account. Available only for group Owners and administrators.'
+          detail 'Deletes a specified group service account. Available only for group Owners and administrators. ' \
+            'This feature was introduced in GitLab 17.1.'
           success code: 204, message: 'Resource deleted'
           failure [
             { code: 400, message: '400 Bad request' },
@@ -110,8 +147,11 @@ module API
         end
 
         params do
-          requires :user_id, type: Integer, desc: 'The ID of the service account'
-          optional :hard_delete, type: Boolean, desc: "Whether to remove a user's contributions"
+          requires :user_id, type: Integer, desc: 'ID of the service account.'
+          optional :hard_delete, type: Boolean,
+            desc: 'If `true`, contributions that would usually be [moved to a ghost ' \
+              'user](https://docs.gitlab.com/user/profile/account/delete_account/#associated-records) are deleted ' \
+              'instead, along with groups owned solely by this service account.'
         end
 
         route_setting :authorization, permissions: :delete_service_account, boundary_type: :group
@@ -132,7 +172,8 @@ module API
         end
 
         desc 'Update a group service account' do
-          detail 'Update a specified group service account.'
+          detail 'Update a specified group service account. The username of a service account associated with a ' \
+            'composite identity cannot be updated. This feature was introduced in GitLab 17.10.'
           success Entities::ServiceAccount
           failure [
             { code: 400, message: '400 Bad request' },
@@ -144,10 +185,20 @@ module API
         end
 
         params do
-          requires :user_id, type: Integer, desc: 'The ID of the service account'
-          optional :name, type: String, desc: 'Name of the user'
-          optional :username, type: String, desc: 'Username of the user'
-          optional :email, type: String, desc: 'Custom email address for the user'
+          requires :user_id, type: Integer, desc: 'ID of the service account.'
+          optional :name, type: String, desc: 'Name of the user. If omitted when creating a new service account, ' \
+                                          'uses `Service account user`.'
+          optional :username, type: String, desc: 'Username of the user account. If omitted when creating a new ' \
+                                              'service account, generates a username prefixed with ' \
+                                              '`service_account_group_`.'
+          optional :email, type: String,
+            desc: 'Email address of the user account. If omitted when creating a new service account, generates an ' \
+              'email address prefixed with `service_account_group_`. Custom email addresses require confirmation, ' \
+              'unless the top-level group has a matching [verified ' \
+              'domain](https://docs.gitlab.com/user/enterprise_user/#manage-group-domains) or email confirmation ' \
+              'settings are [turned ' \
+              'off](https://docs.gitlab.com/administration/settings/sign_up_restrictions/#confirm-user-email). ' \
+              '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196309) in GitLab 18.2.'
         end
 
         route_setting :authorization, permissions: :update_service_account, boundary_type: :group
@@ -169,8 +220,14 @@ module API
 
         resource ":user_id/personal_access_tokens" do
           desc 'List all personal access tokens for a group service account' do
-            detail 'Lists all personal access tokens for a specified group service account'
+            detail 'Lists all personal access tokens for a specified group service account. For tokens created ' \
+              'with granular scopes, the response also includes a `granular_scopes` attribute. The ' \
+              '`last_used_ips` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4. The ' \
+              '`granular_scopes` attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633317) in ' \
+              'GitLab 19.6. This feature was introduced in GitLab 17.11.'
             success Entities::PersonalAccessToken
+            is_array true
             failure [
               { code: 400, message: 'Bad Request' },
               { code: 401, message: '401 Unauthorized' },
@@ -191,15 +248,28 @@ module API
 
             merged_params = declared(params, include_missing: false).merge({ user: user, impersonation: false })
             service_account_pats = ::PersonalAccessTokensFinder.new(merged_params, user).execute
+              .preload_users
+              .preload_last_used_ips
+            paginated_tokens = paginate_with_strategies(service_account_pats)
 
-            present paginate_with_strategies(service_account_pats), with: Entities::PersonalAccessToken
+            present paginated_tokens, with: Entities::PersonalAccessToken,
+              **granular_scopes_options_for(paginated_tokens)
           end
 
           desc 'Create a personal access token for a group service account' do
             detail 'Creates a personal access token for a specified group service account. ' \
               'Available only for group Owners and administrators. ' \
+              'The `last_used_ips` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4. ' \
               'This feature was introduced in GitLab 16.1.'
             success Entities::PersonalAccessTokenWithToken
+            failure [
+              { code: 400, message: 'Bad Request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not Found' },
+              { code: 422, message: 'Unprocessable entity' }
+            ]
             tags %w[access_tokens service_accounts]
           end
 
@@ -207,7 +277,8 @@ module API
             use :create_personal_access_token_params
             requires :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
               values: ::Gitlab::Auth.all_available_scopes.map(&:to_s),
-              desc: 'The array of scopes of the personal access token'
+              desc: 'Array of approved scopes. For a list of possible values, see [access token ' \
+                'scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/).'
           end
 
           route_setting :authorization, permissions: :create_service_account_personal_access_token,
@@ -216,7 +287,7 @@ module API
             validate_service_account_user
 
             response = ::PersonalAccessTokens::CreateService.new(
-              current_user: current_user, target_user: user, organization_id: Current.organization.id,
+              current_user: current_user, target_user: user, organization_id: user.organization_id,
               params: declared_params.merge(
                 group: user_group,
                 creation_source: PersonalAccessToken::CREATION_SOURCE_API
@@ -231,7 +302,8 @@ module API
           end
 
           desc 'Revoke a personal access token for a group service account' do
-            detail 'Revokes a specified personal access token for a group service account.'
+            detail 'Revokes a specified personal access token for a group service account. This feature was ' \
+              'introduced in GitLab 17.11.'
             success code: 204
             failure [
               { code: 400, message: 'Bad Request' },
@@ -242,7 +314,7 @@ module API
             tags %w[access_tokens service_accounts]
           end
           params do
-            requires :token_id, type: Integer, desc: 'The ID of the personal access token'
+            requires :token_id, type: Integer, desc: 'ID of the personal access token.'
           end
           route_setting :authorization, permissions: :revoke_service_account_personal_access_token,
             boundary_type: :group
@@ -261,15 +333,30 @@ module API
 
           desc 'Rotate a personal access token for a group service account' do
             detail 'Rotates a specified personal access token for a group service account. This revokes the ' \
-              'existing token and creates a token with the same name, description, and scopes.'
+              'existing token and creates a token with the same name, description, and scopes. Rotating a token ' \
+              'with granular scopes returns those scopes in a `granular_scopes` attribute on the new token. The ' \
+              '`last_used_ips` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4. The ' \
+              '`granular_scopes` attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632896) in ' \
+              'GitLab 19.5.'
             success Entities::PersonalAccessTokenWithToken
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags %w[access_tokens service_accounts]
           end
           params do
-            requires :token_id, type: Integer, desc: 'The ID of the personal access token'
+            requires :token_id, type: Integer, desc: 'ID of the personal access token.'
             optional :expires_at,
               type: Date,
-              desc: "The expiration date of the token",
+              desc: 'Date when the access token expires. ' \
+                '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/505671) in GitLab 17.9. If omitted, the ' \
+                'new token expires one week after rotation when [token expiry is ' \
+                'enforced](https://docs.gitlab.com/user/profile/personal_access_tokens/#access-token-expiration), ' \
+                'and does not expire otherwise.',
               documentation: { example: '2021-01-31' }
           end
           route_setting :authorization, permissions: :rotate_service_account_personal_access_token,
@@ -289,7 +376,8 @@ module API
                 status :ok
 
                 new_token = response.payload[:personal_access_token]
-                present new_token, with: Entities::PersonalAccessTokenWithToken
+                present new_token, with: Entities::PersonalAccessTokenWithToken,
+                  **granular_scopes_options_for([new_token])
               else
                 bad_request!(response.message)
               end

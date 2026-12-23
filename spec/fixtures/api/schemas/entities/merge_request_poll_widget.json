@@ -37,12 +37,6 @@
     "ff_only_enabled": {
       "type": "boolean"
     },
-    "merge_user": {
-      "type": [
-        "object",
-        "null"
-      ]
-    },
     "pipeline": {
       "type": [
         "object",
@@ -60,12 +54,6 @@
         "string",
         "null"
       ]
-    },
-    "mergeable": {
-      "type": "boolean"
-    },
-    "default_merge_commit_message_with_description": {
-      "type": "string"
     },
     "mergeable_discussions_state": {
       "type": "boolean"
@@ -85,12 +73,15 @@
         "null"
       ]
     },
-    "pipeline_coverage_delta": {
+    "pipeline_unavailable_reason": {
       "type": [
         "string",
         "null"
       ],
-      "format": "float"
+      "enum": [
+        "missing",
+        null
+      ]
     },
     "builds_with_coverage": {
       "type": [
@@ -117,29 +108,16 @@
         "null"
       ]
     },
-    "create_issue_to_resolve_discussions_path": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "current_user": {
       "type": "object",
       "required": [
         "can_remove_source_branch",
-        "can_revert_on_current_merge_request",
         "can_cherry_pick_on_current_merge_request",
         "can_create_issue"
       ],
       "properties": {
         "can_remove_source_branch": {
           "type": "boolean"
-        },
-        "can_revert_on_current_merge_request": {
-          "type": [
-            "boolean",
-            "null"
-          ]
         },
         "can_cherry_pick_on_current_merge_request": {
           "type": [
@@ -155,12 +133,6 @@
     },
     "can_push_to_source_branch": {
       "type": "boolean"
-    },
-    "new_blob_path": {
-      "type": [
-        "string",
-        "null"
-      ]
     },
     "rebase_path": {
       "type": [

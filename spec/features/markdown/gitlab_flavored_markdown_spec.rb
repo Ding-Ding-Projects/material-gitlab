@@ -22,7 +22,6 @@ RSpec.describe "GitLab Flavored Markdown", feature_category: :markdown do
     let(:commit) { project.commit }
 
     before do
-      stub_feature_flags(project_commits_refactor: false)
       project.repository.commit_files(
         user,
         branch_name: 'master',
@@ -31,8 +30,8 @@ RSpec.describe "GitLab Flavored Markdown", feature_category: :markdown do
       )
     end
 
-    it "renders title in commits#index" do
-      visit project_commits_path(project, 'master', limit: 1)
+    it "renders title in commits#index", :js do
+      visit project_commits_path(project, 'master')
 
       expect(page).to have_link(issue.to_reference)
     end
@@ -97,7 +96,7 @@ RSpec.describe "GitLab Flavored Markdown", feature_category: :markdown do
   end
 
   describe "for merge requests" do
-    let(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project, :repository) }
 
     before do
       @merge_request = create(:merge_request, source_project: project, target_project: project, title: "fix #{issue.to_reference}")

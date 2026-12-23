@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab 인스턴스에서 DevSecOps 채택을 모니터링하고, 기능 사용을 추적하며, 팀 성과에 대한 인사이트를 확인합니다."
 title: 인스턴스별 DevOps 채택
 ---

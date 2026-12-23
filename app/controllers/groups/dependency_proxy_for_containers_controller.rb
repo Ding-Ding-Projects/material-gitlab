@@ -9,7 +9,7 @@ class Groups::DependencyProxyForContainersController < ::Groups::DependencyProxy
 
   before_action :ensure_group
   before_action :ensure_feature_enabled!
-  before_action :ensure_token_granted!, only: [:blob, :manifest]
+  before_action :ensure_token_granted!, only: [:manifest]
   skip_before_action(
     :authenticate_user_from_jwt_token!,
     :verify_dependency_proxy_available!,
@@ -22,6 +22,7 @@ class Groups::DependencyProxyForContainersController < ::Groups::DependencyProxy
     only: [:authorize_upload_blob, :upload_blob, :authorize_upload_manifest, :upload_manifest]
   skip_before_action :verify_authenticity_token,
     only: [:authorize_upload_blob, :upload_blob, :authorize_upload_manifest, :upload_manifest]
+  before_action :ensure_uploaded_file!, only: %i[upload_blob upload_manifest]
 
   attr_reader :token
 
@@ -58,6 +59,9 @@ class Groups::DependencyProxyForContainersController < ::Groups::DependencyProxy
 
       send_upload(blob.file, ssrf_params: ssrf_params)
     else
+      ensure_token_granted!
+      return if performed?
+
       send_dependency(
         token_header,
         DependencyProxy::Registry.blob_url(image, permitted_params[:sha]),
@@ -192,14 +196,22 @@ class Groups::DependencyProxyForContainersController < ::Groups::DependencyProxy
   def ensure_token_granted!
     result = DependencyProxy::RequestTokenService.new(image:, dependency_proxy_setting:).execute
 
-    if result[:status] == :success
-      @token = result[:token]
-    else
-      render status: result[:http_status], json: result[:message]
-    end
+    return @token = result[:token] if result[:status] == :success
+    return if result[:reason] == :upstream_request_failed
+
+    render status: result[:http_status], json: result[:message]
+  end
+
+  # `file` can be missing or a plain form field, since these endpoints are reachable
+  # outside Workhorse's upload flow. Uploaded files arrive as `::UploadedFile` or
+  # `ActionDispatch::Http::UploadedFile`; both expose `original_filename`.
+  def ensure_uploaded_file!
+    head :bad_request unless permitted_params[:file].respond_to?(:original_filename)
   end
 
   def token_header
+    return {} unless token.present?
+
     { Authorization: ["Bearer #{token}"] }
   end
 

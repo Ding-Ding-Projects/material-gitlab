@@ -16,70 +16,54 @@ module Users
   class RefreshAuthorizedProjectsService
     attr_reader :user, :source
 
-    LEASE_TIMEOUT = 1.minute.to_i
-
     # user - The User for which to refresh the authorized projects.
     def initialize(user, source: nil, incorrect_auth_found_callback: nil, missing_auth_found_callback: nil)
       @user = user
       @source = source
       @incorrect_auth_found_callback = incorrect_auth_found_callback
       @missing_auth_found_callback = missing_auth_found_callback
-
-      @start_time = current_monotonic_time
-      @duration_statistics = {}
-    end
-
-    def execute
-      lease_key = "refresh_authorized_projects:#{user.id}"
-      lease = Gitlab::ExclusiveLease.new(lease_key, timeout: LEASE_TIMEOUT)
-
-      until uuid = lease.try_obtain
-        # Keep trying until we obtain the lease. If we don't do so we may end up
-        # not updating the list of authorized projects properly. To prevent
-        # hammering Redis too much we'll wait for a bit between retries.
-        sleep(0.1)
-      end
-
-      reset_timer_and_store_duration(:obtain_redis_lease)
-
-      begin
-        # We need an up to date User object that has access to all relations that
-        # may have been created earlier. The only way to ensure this is to reload
-        # the User object.
-        user.reset
-        execute_without_lease
-      ensure
-        Gitlab::ExclusiveLease.cancel(lease_key, uuid)
-      end
     end
 
     # This method returns the updated User object.
-    def execute_without_lease
+    def execute
+      # We need an up to date User object that has access to all relations that
+      # may have been created earlier.
+      user.reset
+
+      return user if Authz::ProjectAuthorizations::BlockedUserRefreshSkip.skip_and_log?(user, skipped_in: :user_refresh)
+
+      wait_for_writers
+
       remove, add = AuthorizedProjectUpdate::FindRecordsDueForRefreshService.new(
         user,
         source: source,
         incorrect_auth_found_callback: incorrect_auth_found_callback,
-        missing_auth_found_callback: missing_auth_found_callback
+        missing_auth_found_callback: missing_auth_found_callback,
+        skip_projects_pending_refresh: safety_net_refresh?,
+        skip_deleted_projects: safety_net_refresh?,
+        read_current_from_primary: true
       ).execute
 
-      reset_timer_and_store_duration(:find_records_due_for_refresh)
+      # Most refreshes find nothing to change. Skipping `update_authorizations`
+      # for those avoids a per-refresh log document that carries no information;
+      # the refresh workers' Sidekiq job metrics still show volume and duration.
+      return user if remove.blank? && add.blank?
 
       update_authorizations(remove, add)
     end
+
+    private
+
+    attr_reader :incorrect_auth_found_callback, :missing_auth_found_callback
 
     # Updates the list of authorizations for the current user.
     #
     # remove - The project IDs of the authorization rows to remove.
     # add - Rows to insert in the form `[{ user_id: user_id, project_id: project_id, access_level: access_level}, ...]`
-    def update_authorizations(remove = [], add = [])
-      authorization_changes = ProjectAuthorizations::Changes.new do |changes|
-        changes.add(add)
-        changes.remove_projects_for_user(user, remove)
-      end.apply!
+    def update_authorizations(remove, add)
+      authorization_changes = write_through_shared_path(remove, add)
 
-      user.update!(project_authorizations_recalculated_at: Time.zone.now) if remove.any? || add.any?
-
-      reset_timer_and_store_duration(:update_authorizations)
+      user.update!(project_authorizations_recalculated_at: Time.zone.now)
 
       log_refresh_details(authorization_changes, remove, add)
 
@@ -88,9 +72,23 @@ module Users
       user.reset
     end
 
-    private
+    # Runs before the comparison reads stored rows; otherwise a writer still holding the lock could commit an
+    # older result after it. The wait's transaction counts as a write, so it mustn't stick the calculation to the
+    # primary; the finder reads just the stored rows from there instead.
+    def wait_for_writers
+      ::Gitlab::Database::LoadBalancing::SessionMap.current(ProjectAuthorization.load_balancer).without_sticky_writes do
+        Authz::ProjectAuthorizations::WriteBatchService.wait_for_user_writers(user.id)
+      end
+    end
 
-    attr_reader :incorrect_auth_found_callback, :missing_auth_found_callback
+    # Rechecks the changed projects under the user's lock and writes them there, so this refresh can't
+    # overwrite a newer result from another writer on the shared path.
+    def write_through_shared_path(remove, add)
+      project_ids = remove | add.map { |row| row.fetch(:project_id) }
+
+      Authz::ProjectAuthorizations::RecalculateUserService.new(user.id, project_ids: project_ids)
+        .execute.payload[:written]
+    end
 
     def log_refresh_details(changes, remove, add)
       record_safety_net_refresh_metrics(changes)
@@ -107,11 +105,15 @@ module Users
         'authorized_projects_refresh.trigger': refresh_trigger,
         'authorized_projects_refresh.rows_deleted_count': changes.rows_deleted,
         'authorized_projects_refresh.rows_added_count': changes.rows_added,
+        # Compared with the counts above, these show when a write differed from what the refresh found.
+        'authorized_projects_refresh.requested_remove_count': remove.size,
+        'authorized_projects_refresh.requested_add_count': add.size,
         # most often there's only a few entries in remove and add, but limit it to the first 5
         # entries to avoid flooding the logs
         'authorized_projects_refresh.rows_deleted_slice': remove.first(5),
-        'authorized_projects_refresh.rows_added_slice': add.first(5).map(&:values),
-        **@duration_statistics
+        # Logged arrays should have uniformly typed values.
+        'authorized_projects_refresh.rows_added_slice':
+          add.first(5).map { |row| row.values_at(:user_id, :project_id, :access_level) }
       )
     end
 
@@ -119,12 +121,14 @@ module Users
       Gitlab::ApplicationContext.current_context_attribute('meta.related_class').presence
     end
 
-    def record_safety_net_refresh_metrics(changes)
-      refresh_purpose = Gitlab::ApplicationContext.current_context_attribute(
+    def safety_net_refresh?
+      Gitlab::ApplicationContext.current_context_attribute(
         'meta.authorized_projects_refresh_purpose'
-      )
+      ) == UserProjectAccessChangedService::SAFETY_NET_REFRESH_PURPOSE
+    end
 
-      return unless refresh_purpose == UserProjectAccessChangedService::SAFETY_NET_REFRESH_PURPOSE
+    def record_safety_net_refresh_metrics(changes)
+      return unless safety_net_refresh?
 
       labels = { trigger: refresh_trigger.to_s }
 
@@ -135,19 +139,6 @@ module Users
 
       counter.increment(labels.merge(direction: 'deleted'), changes.rows_deleted) if changes.rows_deleted > 0
       counter.increment(labels.merge(direction: 'added'), changes.rows_added) if changes.rows_added > 0
-    end
-
-    def current_monotonic_time
-      ::Gitlab::Metrics::System.monotonic_time
-    end
-
-    def reset_timer_and_store_duration(operation_name)
-      duration_key = :"#{operation_name}_duration_s"
-      duration_value = (current_monotonic_time - @start_time).round(Gitlab::InstrumentationHelper::DURATION_PRECISION)
-
-      @duration_statistics[duration_key] = duration_value
-
-      @start_time = current_monotonic_time
     end
   end
 end

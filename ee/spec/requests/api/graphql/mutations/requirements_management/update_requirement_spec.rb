@@ -68,6 +68,13 @@ RSpec.describe 'Updating a Requirement', feature_category: :requirements_managem
         end
       end
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:update_requirement, :read_requirement] do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:mutation) { graphql_mutation(:update_requirement, mutation_params, 'requirement { id title } errors') }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
       context 'when identifying requirement by work item iid' do
         let(:base_params) { { project_path: project.full_path, work_item_iid: work_item_iid } }
 

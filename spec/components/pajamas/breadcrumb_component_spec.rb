@@ -2,20 +2,20 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::BreadcrumbComponent, type: :component, feature_category: :design_system do
+RSpec.describe Pajamas::BreadcrumbComponent, feature_category: :design_system do
   it 'uses the correct class on the root element' do
     render_inline described_class.new
-    expect(page).to have_selector('.gl-breadcrumbs')
+    expect(page).to have_css('.gl-breadcrumbs')
   end
 
   it 'adds the required classes to the list element' do
     render_inline described_class.new
-    expect(page).to have_selector('.gl-breadcrumb-list.breadcrumb.js-breadcrumbs-list')
+    expect(page).to have_css('.gl-breadcrumb-list.breadcrumb.js-breadcrumbs-list')
   end
 
   it 'applies any provided HTML attribute to the root element' do
     render_inline described_class.new(class: 'myClass', data: { foo: 'bar' }, id: 'myID')
-    expect(page).to have_selector('.gl-breadcrumbs.myClass#myID[data-foo="bar"]')
+    expect(page).to have_css('.gl-breadcrumbs.myClass#myID[data-foo="bar"]')
   end
 
   it 'renders one GlBreadcrumbItem per item slot' do
@@ -24,7 +24,7 @@ RSpec.describe Pajamas::BreadcrumbComponent, type: :component, feature_category:
       c.with_item(text: 'Second', href: '#')
     end
 
-    expect(page).to have_selector('.gl-breadcrumb-item', count: 2)
+    expect(page).to have_css('.gl-breadcrumb-item', count: 2)
     expect(page).to have_content('First')
     expect(page).to have_content('Second')
   end

@@ -1,9 +1,17 @@
 import { cloneDate } from '~/lib/utils/datetime_utility';
 
-import { getLocaleOffsetDays } from '../utils/roadmap_utils';
+import { DAYS_IN_WEEK } from '../constants';
 
 export default {
   methods: {
+    /**
+     * Return zero-based position of a weekday (`Date#getDay`) within the
+     * current timeframe week, which starts on the "First day of the week"
+     * preference (Sunday, Monday or Saturday).
+     */
+    getDayIndexInWeek(day) {
+      return (day - this.timeframeItem.getDay() + DAYS_IN_WEEK) % DAYS_IN_WEEK;
+    },
     /**
      * Check if current epic starts within current week (timeline cell)
      */
@@ -48,7 +56,7 @@ export default {
      * positioning it to ensure that;
      *
      * 1. Timeline bar starts at correct position based on start date.
-     * 2. Bar starts exactly at the start of cell in case start date is `1`.
+     * 2. Bar starts at the start of the start date's day, so a bar ends at the end of its due date.
      * 3. A "triangle" shape is shown at the beginning of timeline bar
      *    when startDate is out of range.
      *
@@ -58,8 +66,7 @@ export default {
     getTimelineBarStartOffsetForWeeks(roadmapItem) {
       const daysInWeek = 7;
       const dayWidth = this.$options.cellWidth / daysInWeek;
-      const startDate = this.startDateValues.day + getLocaleOffsetDays();
-      const firstDayOfWeek = this.timeframeItem.getDay() + 1;
+      const startDate = this.getDayIndexInWeek(this.startDateValues.day) + 1;
 
       if (
         roadmapItem.startDateOutOfRange ||
@@ -67,13 +74,13 @@ export default {
       ) {
         return '';
       }
-      if (startDate === firstDayOfWeek) {
+      if (startDate === 1) {
         /* eslint-disable-next-line @gitlab/require-i18n-strings */
         return 'left: 0;';
       }
 
       /* eslint-disable-next-line @gitlab/require-i18n-strings */
-      return `left: ${startDate * dayWidth - dayWidth / 2}px;`;
+      return `left: ${(startDate - 1) * dayWidth}px;`;
     },
     /**
      * This method is externally only called when current timeframe cell has timeline
@@ -102,26 +109,23 @@ export default {
 
       const indexOfCurrentWeek = this.timeframe.indexOf(this.timeframeItem);
       const { cellWidth } = this.$options;
-      const itemStartDate = this.startDateValues;
-      const itemEndDate = this.endDateValues;
+      const startDay = this.getDayIndexInWeek(this.startDateValues.day);
+      const endDay = this.getDayIndexInWeek(this.endDateValues.day);
 
       for (let i = indexOfCurrentWeek; i < this.timeframe.length; i += 1) {
         if (i === indexOfCurrentWeek) {
           if (this.isTimeframeUnderEndDateForWeek(this.timeframe[i])) {
-            timelineBarWidth += this.getBarWidthForSingleWeek(
-              cellWidth,
-              itemEndDate.day - itemStartDate.day + 1,
-            );
+            timelineBarWidth += this.getBarWidthForSingleWeek(cellWidth, endDay - startDay + 1);
             break;
           } else {
-            const date = itemStartDate.day === 0 ? 7 : 7 - itemStartDate.day;
-            timelineBarWidth += this.getBarWidthForSingleWeek(cellWidth, date);
+            timelineBarWidth += this.getBarWidthForSingleWeek(cellWidth, DAYS_IN_WEEK - startDay);
           }
         } else if (this.isTimeframeUnderEndDateForWeek(this.timeframe[i])) {
-          timelineBarWidth += this.getBarWidthForSingleWeek(cellWidth, itemEndDate.day);
+          // endDay is zero-based, so +1 includes the due date itself.
+          timelineBarWidth += this.getBarWidthForSingleWeek(cellWidth, endDay + 1);
           break;
         } else {
-          timelineBarWidth += this.getBarWidthForSingleWeek(cellWidth, 7);
+          timelineBarWidth += this.getBarWidthForSingleWeek(cellWidth, DAYS_IN_WEEK);
         }
       }
 

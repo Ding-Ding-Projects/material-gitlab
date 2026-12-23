@@ -72,8 +72,8 @@ module FeatureFlags
     def changed_attributes_messages(feature_flag)
       feature_flag.changes.slice(*AUDITABLE_ATTRIBUTES).map do |attribute_name, changes|
         "Updated #{attribute_name} " \
-        "from \"#{changes.first}\" to " \
-        "\"#{changes.second}\"."
+          "from \"#{changes.first}\" to " \
+          "\"#{changes.second}\"."
       end
     end
 
@@ -90,7 +90,7 @@ module FeatureFlags
     end
 
     def deleted_strategy_message(strategy)
-      scopes = strategy.scopes.map { |scope| scope.environment_scope }.join(', ')
+      scopes = strategy.scopes.map(&:environment_scope).join(', ')
       "Deleted strategy #{strategy.name} with environment scopes #{scopes}."
     end
 

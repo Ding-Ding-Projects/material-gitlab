@@ -20,31 +20,43 @@ describe('Project path validation', () => {
   });
 
   describe('validateProjectPath', () => {
-    it('shows the error and sets ARIA attributes when the path is invalid', () => {
-      input.value = '-bad';
+    describe('when the path is invalid', () => {
+      let result;
 
-      const result = validateProjectPath(input, error);
+      beforeEach(() => {
+        input.value = '-bad';
+        result = validateProjectPath(input, error);
+      });
 
-      expect(result).toBe(true);
-      expect(error.innerText).toBe('Project slug must start with a letter or digit.');
-      expect(error.classList.contains('gl-hidden')).toBe(false);
-      expect(input.getAttribute('aria-invalid')).toBe('true');
-      expect(input.getAttribute('aria-describedby')).toBe('js-project-path-error');
+      it('shows the error and sets ARIA attributes', () => {
+        expect(result).toBe(true);
+        expect(error.innerText).toBe('Project slug must start with a letter or digit.');
+        expect(error.classList.contains('gl-hidden')).toBe(false);
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        expect(input.getAttribute('aria-describedby')).toBe('js-project-path-error');
+      });
     });
 
-    it('hides the error and removes ARIA attributes when the path is valid', () => {
-      input.value = 'my-awesome-project';
+    describe('when the path is valid', () => {
+      let result;
 
-      const result = validateProjectPath(input, error);
+      beforeEach(() => {
+        input.value = 'my-awesome-project';
+        result = validateProjectPath(input, error);
+      });
 
-      expect(result).toBe(false);
-      expect(error.classList.contains('gl-hidden')).toBe(true);
-      expect(input.getAttribute('aria-invalid')).toBe('false');
-      expect(input.getAttribute('aria-describedby')).toBe(null);
+      it('hides the error and removes ARIA attributes', () => {
+        expect(result).toBe(false);
+        expect(error.classList.contains('gl-hidden')).toBe(true);
+        expect(input.getAttribute('aria-invalid')).toBe('false');
+        expect(input.getAttribute('aria-describedby')).toBe(null);
+      });
     });
 
-    it('returns false when the error element is missing', () => {
-      expect(validateProjectPath(input, null)).toBe(false);
+    describe('when the error element is missing', () => {
+      it('returns false', () => {
+        expect(validateProjectPath(input, null)).toBe(false);
+      });
     });
 
     it('returns false for an empty path', () => {

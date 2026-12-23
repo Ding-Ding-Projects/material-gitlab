@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.shared_context 'when handling retried jobs' do |url|
+RSpec.shared_context 'when handling retried jobs' do |_url|
   let(:set_name) { 'retry' }
   # Account for Sidekiq retry jitter
   # https://github.com/mperham/sidekiq/blob/3575ccb44c688dd08bfbfd937696260b12c622fb/lib/sidekiq/job_retry.rb#L217

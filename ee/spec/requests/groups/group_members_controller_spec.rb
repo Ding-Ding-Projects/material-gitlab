@@ -5,15 +5,15 @@ require 'spec_helper'
 RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_projects do
   include ExternalAuthorizationServiceHelpers
 
-  let(:user)  { create(:user) }
-  let(:group) { create(:group, :public) }
+  let(:user) { create(:user) }
 
   before do
-    group.add_owner(user)
     sign_in(user)
   end
 
   describe 'GET /groups/*group_id/-/group_members' do
+    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, :public, owners: user) }
     let(:params) { {} }
 
     subject(:get_group_members) do
@@ -21,13 +21,15 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
     end
 
     context 'with banned members' do
-      let(:banned_member) { create(:group_member, :developer, group: group) }
       let(:licensed_feature_available) { true }
+      let_it_be(:banned_member) { create(:group_member, :developer, group: group) }
+
+      before_all do
+        create(:namespace_ban, namespace: group, user: banned_member.user)
+      end
 
       before do
         stub_licensed_features(unique_project_download_limit: licensed_feature_available)
-
-        create(:namespace_ban, namespace: group, user: banned_member.user)
       end
 
       it 'sets @banned to include banned group members' do
@@ -72,7 +74,7 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
     end
 
     context 'with member pending promotions' do
-      let!(:pending_member_approvals) do
+      let_it_be(:pending_member_approvals) do
         create_list(:gitlab_subscription_member_management_member_approval, 2, :for_group_member, member_namespace: group)
       end
 
@@ -94,9 +96,7 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
         end
 
         context 'when user cannot admin group' do
-          before do
-            group.add_developer(user)
-          end
+          let!(:role_assignment) { group.add_developer(user) }
 
           it 'does not assigns @pending_promotion_members_count' do
             get_group_members
@@ -138,7 +138,9 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
   end
 
   describe 'PUT /groups/*group_id/-/group_members/:id/ban' do
-    let(:member) { create(:group_member, :developer, group: group) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group, :public, owners: user) }
+    let_it_be(:member) { create(:group_member, :developer, group: group) }
 
     subject(:ban_group_member) do
       put ban_group_group_member_path(group_id: group, id: member)
@@ -186,9 +188,7 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
     end
 
     context 'when current user is not an owner' do
-      before do
-        group.add_maintainer(user)
-      end
+      let!(:role_assignment) { group.add_maintainer(user) }
 
       it 'returns 403' do
         ban_group_member
@@ -198,12 +198,13 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
     end
 
     context 'when current user is not an owner but can admin_group_member' do
+      let_it_be(:admin_group_member_role) { create(:member_role, :guest, namespace: group, admin_group_member: true) }
+
+      let!(:role_assignment) { group.add_guest(user).update!(member_role: admin_group_member_role) }
+
       before do
         stub_licensed_features(custom_roles: true)
-        group.add_guest(user).update!(member_role: admin_group_member_role)
       end
-
-      let(:admin_group_member_role) { create(:member_role, :guest, namespace: group, admin_group_member: true) }
 
       it 'returns 403' do
         ban_group_member
@@ -214,8 +215,10 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
   end
 
   describe 'PUT /groups/*group_id/-/group_members/:id/unban' do
-    let(:banned_member) { create(:group_member, :developer, group: group) }
-    let!(:namespace_ban) { create(:namespace_ban, namespace: group, user: banned_member.user) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group, :public, owners: user) }
+    let_it_be(:banned_member) { create(:group_member, :developer, group: group) }
+    let_it_be_with_reload(:namespace_ban) { create(:namespace_ban, namespace: group, user: banned_member.user) }
 
     subject(:unban_group_member) do
       put unban_group_group_member_path(group_id: group, id: banned_member)
@@ -242,9 +245,9 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       it_behaves_like 'unbans the user'
 
       context 'when unbanning a subgroup member' do
-        let(:subgroup) { create(:group, parent: group) }
-        let(:banned_member) { create(:group_member, group: subgroup) }
-        let(:namespace_ban) { create(:namespace_ban, namespace: group, user: banned_member.user) }
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:banned_member) { create(:group_member, group: subgroup) }
+        let_it_be(:namespace_ban) { create(:namespace_ban, namespace: group, user: banned_member.user) }
 
         it_behaves_like 'unbans the user'
       end
@@ -280,9 +283,7 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
     end
 
     context 'when user is not an owner' do
-      before do
-        group.add_maintainer(user)
-      end
+      let!(:role_assignment) { group.add_maintainer(user) }
 
       it 'returns 404' do
         unban_group_member
@@ -311,17 +312,18 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
   end
 
   describe 'PUT /groups/*group_id/-/group_members/:id' do
-    context 'when group has email domain feature enabled' do
-      let(:email) { 'test@gitlab.com' }
-      let(:member_user) { create(:user, email: email) }
-      let!(:member) { group.add_guest(member_user) }
+    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, :public, owners: user) }
 
+    context 'when group has email domain feature enabled' do
       let(:params) { { group_member: { access_level: 50 } } }
+
+      before_all do
+        create(:allowed_email_domain, group: group)
+      end
 
       before do
         stub_licensed_features(group_allowed_email_domains: true)
-
-        create(:allowed_email_domain, group: group)
       end
 
       subject(:invite) do
@@ -329,6 +331,9 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       end
 
       context 'for a user with an email belonging to the allowed domain' do
+        let_it_be(:member_user) { create(:user, email: 'test@gitlab.com') }
+        let_it_be(:member) { group.add_guest(member_user) }
+
         it 'returns error status' do
           invite
 
@@ -337,7 +342,8 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       end
 
       context 'for a user with an un-verified email belonging to a domain different from the allowed domain' do
-        let(:email) { 'test@gmail.com' }
+        let_it_be(:member_user) { create(:user, email: 'test@gmail.com') }
+        let_it_be(:member) { group.add_guest(member_user) }
 
         it 'returns error status' do
           invite
@@ -354,13 +360,15 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
     end
 
     context 'with block seat overages enabled', :saas do
-      before do
+      let_it_be(:member_user) { create(:user) }
+      let_it_be_with_reload(:member) { group.add_guest(member_user) }
+
+      before_all do
         create(:gitlab_subscription, :ultimate, namespace: group, seats: 1)
         group.namespace_settings.update!(seat_control: :block_overages)
       end
 
       it 'rejects promoting a member if there is no billable seat available' do
-        member = group.add_guest(create(:user))
         params = { group_member: { access_level: ::Gitlab::Access::DEVELOPER } }
 
         put group_group_member_path(group_id: group, id: member.id), xhr: true, params: params
@@ -372,7 +380,6 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
 
       it 'promotes a member if there is a billable seat available' do
         group.gitlab_subscription.update!(seats: 2)
-        member = group.add_guest(create(:user))
         params = { group_member: { access_level: ::Gitlab::Access::DEVELOPER } }
 
         put group_group_member_path(group_id: group, id: member.id), xhr: true, params: params
@@ -385,6 +392,9 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
   end
 
   describe "GET /groups/*group_id/-/group_members/export_csv" do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group, :public, owners: user) }
+
     before do
       stub_licensed_features(export_user_permissions: true)
     end
@@ -397,6 +407,18 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       export
 
       expect(response).to redirect_to(group_group_members_path(group))
+    end
+
+    context 'when not signed in' do
+      before do
+        sign_out(user)
+      end
+
+      it 'renders 404' do
+        export
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
     end
 
     context 'when LDAP sync is enabled' do
@@ -419,6 +441,8 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       let_it_be_with_reload(:group) { create(:group_with_plan, plan: :premium_plan) }
       let_it_be(:member) { create(:group_member, :access_request, :developer, group: group) }
 
+      let!(:role_assignment) { group.add_owner(user) }
+
       before do
         group.namespace_settings.update!(seat_control: :block_overages)
       end
@@ -431,6 +455,33 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
         expect(response).to redirect_to(group_group_members_path)
         expect(flash[:alert]).to eq('No seat available')
       end
+    end
+  end
+
+  describe 'DELETE /groups/*group_id/-/group_members/:id when memberships are locked to LDAP' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:owner) { create(:user, owner_of: group) }
+    let_it_be(:member) { create(:group_member, :developer, group: group) }
+
+    before do
+      stub_application_setting(lock_memberships_to_ldap: true)
+    end
+
+    it 'does not let an owner remove a member' do
+      sign_in(owner)
+
+      delete group_group_member_path(group, member)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(group.members).to include(member)
+    end
+
+    it 'lets a member leave' do
+      sign_in(member.user)
+
+      delete leave_group_group_members_path(group)
+
+      expect(group.members.reload).not_to include(member)
     end
   end
 end

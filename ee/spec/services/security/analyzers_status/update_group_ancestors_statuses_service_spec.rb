@@ -19,7 +19,7 @@ RSpec.describe Security::AnalyzersStatus::UpdateGroupAncestorsStatusesService, f
     let_it_be(:new_parent_group) { create(:group, parent: root_group) }
     let!(:child_group) { create(:group, parent: original_parent_group) }
 
-    let!(:root_analyzer_status) do
+    let_it_be_with_reload(:root_analyzer_status) do
       create(:analyzer_namespace_status,
         namespace: root_group,
         analyzer_type: 'sast',
@@ -35,7 +35,7 @@ RSpec.describe Security::AnalyzersStatus::UpdateGroupAncestorsStatusesService, f
         failure: 1)
     end
 
-    let!(:root_sast_iac_analyzer_status) do
+    let_it_be_with_reload(:root_sast_iac_analyzer_status) do
       create(:analyzer_namespace_status,
         namespace: root_group,
         analyzer_type: 'sast_iac',
@@ -90,10 +90,11 @@ RSpec.describe Security::AnalyzersStatus::UpdateGroupAncestorsStatusesService, f
         child_group.update!(parent: new_parent_group)
       end
 
-      it 'decreases statuses from original ancestors and increases new ancestors' do
-        child_group.update!(parent: new_parent_group)
+      it 'decreases statuses from original ancestors, increases new ancestors, and updates traversal_ids' do
         original = original_parent_analyzer_status
         original_sast_iac = original_parent_sast_iac_analyzer_status
+        original_traversal_ids = child_analyzer_status.traversal_ids
+        expected_new_traversal_ids = [root_group.id, new_parent_group.id, child_group.id]
 
         expect { update_ancestors }
           .to change { Security::AnalyzerNamespaceStatus.count }.by(2)
@@ -102,6 +103,9 @@ RSpec.describe Security::AnalyzersStatus::UpdateGroupAncestorsStatusesService, f
           .and change { original_parent_sast_iac_analyzer_status.reload.stale }.from(original_sast_iac.stale).to(0)
           .and not_change { root_analyzer_status.reload }
           .and not_change { root_sast_iac_analyzer_status.reload }
+          .and change { child_analyzer_status.reload.traversal_ids }
+          .from(original_traversal_ids)
+          .to(expected_new_traversal_ids)
 
         new_parent_status = Security::AnalyzerNamespaceStatus
                               .find_by(namespace_id: new_parent_group.id, analyzer_type: 'sast')
@@ -111,18 +115,6 @@ RSpec.describe Security::AnalyzersStatus::UpdateGroupAncestorsStatusesService, f
         expect(new_parent_status&.success).to eq(2)
         expect(new_parent_status.failure).to eq(1)
         expect(new_parent_sast_iac_status&.stale).to eq(1)
-      end
-
-      it 'updates analyzer status traversal_ids' do
-        original_traversal_ids = child_analyzer_status.traversal_ids
-        expected_new_traversal_ids = [root_group.id, new_parent_group.id, child_group.id]
-
-        child_group.update!(parent: new_parent_group)
-
-        expect { update_ancestors }
-          .to change { child_analyzer_status.reload.traversal_ids }
-          .from(original_traversal_ids)
-          .to(expected_new_traversal_ids)
       end
     end
   end

@@ -19,7 +19,7 @@ RSpec.describe Ai::Context::Dependencies::ConfigFiles::Base, feature_category: :
         end
 
         def extract_libs
-          parsed = Gitlab::Json.parse(content)
+          parsed = ::Gitlab::Json::SafeParser.parse(content)
           libs = dig_in(parsed, 'parent_node', 'child_node')
           libs.try(:map) { |hash| self.class::Lib.new(**hash) }
         rescue JSON::ParserError
@@ -31,12 +31,12 @@ RSpec.describe Ai::Context::Dependencies::ConfigFiles::Base, feature_category: :
   end
 
   it 'defines the expected interface for child classes' do
-    blob = instance_double('Gitlab::Git::Blob', path: 'path/to/configfile', data: 'content')
-    project = instance_double('Project', id: 123)
+    blob = instance_double(Gitlab::Git::Blob, path: 'path/to/configfile', data: 'content')
+    project = instance_double(Project, id: 123)
 
-    expect { described_class.file_name_glob }.to raise_error(NotImplementedError)
-    expect { described_class.lang_name }.to raise_error(NotImplementedError)
-    expect { described_class.new(blob, project).parse! }.to raise_error(NotImplementedError)
+    expect { described_class.file_name_glob }.to raise_error(Gitlab::AbstractMethodError)
+    expect { described_class.lang_name }.to raise_error(Gitlab::AbstractMethodError)
+    expect { described_class.new(blob, project).parse! }.to raise_error(Gitlab::AbstractMethodError)
     expect(described_class.supports_multiple_files?).to be(false)
   end
 
@@ -59,6 +59,26 @@ RSpec.describe Ai::Context::Dependencies::ConfigFiles::Base, feature_category: :
     end
 
     let(:expected_formatted_lib_names) { ['lib1', 'lib2 (2.1.0)', 'lib3', 'lib4', 'lib5 (123)', 'lib6 (1.0)'] }
+  end
+
+  context 'when the file lists more libraries than a report keeps' do
+    before do
+      stub_const('Projects::XrayReport::MAX_LIBS', 2)
+    end
+
+    it_behaves_like 'parsing a valid dependency config file' do
+      let(:config_file_content) do
+        Gitlab::Json.dump({
+          'parent_node' => { 'child_node' => [
+            { name: 'lib1', version: '1.0' },
+            { name: 'lib2', version: '2.0' },
+            { name: 'lib3', version: '3.0' }
+          ] }
+        })
+      end
+
+      let(:expected_formatted_lib_names) { ['lib1 (1.0)', 'lib2 (2.0)'] }
+    end
   end
 
   context 'when a dependency name contains an invalid byte sequence' do
@@ -109,6 +129,51 @@ RSpec.describe Ai::Context::Dependencies::ConfigFiles::Base, feature_category: :
         let(:invalid_config_file_content) { Gitlab::Json.dump(content) }
         let(:expected_error_class_name) { 'ParsingErrors::UnexpectedNodeError' }
         let(:expected_error_message) { 'encountered unexpected node' }
+      end
+    end
+  end
+
+  describe '#no_dependencies?' do
+    let(:project) { instance_double(Project, id: 123) }
+    let(:blob) { double(path: 'path/to/file', data: content) }
+    let(:config_file) { config_file_class.new(blob, project).tap(&:parse!) }
+
+    where(:content, :no_dependencies) do
+      ''                                                     | true
+      '{}'                                                   | false
+      'invalid'                                              | false
+      '{"parent_node": 123}'                                 | false
+      '{"parent_node": {"child_node": [{"name": "lib1"}]}}' | false
+    end
+
+    with_them do
+      it 'is true only when the file is blank' do
+        expect(config_file.no_dependencies?).to be(no_dependencies)
+      end
+    end
+
+    context 'when the parser can tell that the file lists nothing' do
+      let(:config_file_class) do
+        Class.new(ConfigFileClass) do
+          private
+
+          def lists_dependencies?
+            false
+          end
+        end
+      end
+
+      where(:content, :no_dependencies) do
+        ''                                                     | true
+        '{}'                                                   | true
+        'invalid'                                              | false
+        '{"parent_node": {"child_node": [{"name": "lib1"}]}}' | false
+      end
+
+      with_them do
+        it 'is also true when the file yields no library' do
+          expect(config_file.no_dependencies?).to be(no_dependencies)
+        end
       end
     end
   end

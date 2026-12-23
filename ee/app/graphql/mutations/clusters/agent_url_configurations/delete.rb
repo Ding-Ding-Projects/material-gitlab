@@ -5,6 +5,7 @@ module Mutations
     module AgentUrlConfigurations
       class Delete < BaseMutation
         graphql_name 'ClusterAgentUrlConfigurationDelete'
+        feature_category :deployment_management
 
         authorize :admin_cluster
         authorize_granular_token permissions: :delete_cluster_agent_url_configuration,

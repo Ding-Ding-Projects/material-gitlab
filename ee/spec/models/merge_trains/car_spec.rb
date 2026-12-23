@@ -253,19 +253,14 @@ RSpec.describe MergeTrains::Car, feature_category: :merge_trains do
         expect(recorder.log).to include(a_string_matching(/partition_id/))
       end
     end
+  end
 
-    context 'when the partition_aware_pipeline_preload feature flag is disabled' do
-      before do
-        stub_feature_flags(partition_aware_pipeline_preload: false)
-      end
+  describe '.locking_enabled?' do
+    it 'is disabled when a lock_version column exists' do
+      allow(described_class).to receive(:columns_hash)
+        .and_return(described_class.columns_hash.merge('lock_version' => instance_double(ActiveRecord::ConnectionAdapters::Column)))
 
-      it 'falls back to a vanilla bulk preload' do
-        expect(Gitlab::Ci::Pipeline::BulkByIdLookup).not_to receive(:new)
-
-        cars = relation.load.to_a
-
-        expect(cars.map { |car| car.association(:pipeline).loaded? }).to all(be(true))
-      end
+      expect(described_class.locking_enabled?).to be(false)
     end
   end
 
@@ -663,10 +658,34 @@ RSpec.describe MergeTrains::Car, feature_category: :merge_trains do
   describe '#destroy' do
     subject { train_car.destroy! }
 
-    context 'when merge train has a pipeline' do
+    context 'when merge train has a pipeline', :sidekiq_inline do
       let(:train_car) { create(:merge_train_car, pipeline: pipeline) }
       let(:pipeline) { create(:ci_pipeline, :running) }
       let(:job) { create(:ci_build, :running, pipeline: pipeline) }
+
+      context 'when merge_trains_async_pipeline_cancellation is disabled' do
+        before do
+          stub_feature_flags(merge_trains_async_pipeline_cancellation: false)
+        end
+
+        it 'cancels the jobs inline' do
+          expect(MergeTrains::CancelPipelineWorker).not_to receive(:perform_async)
+
+          expect { subject }.to change { job.reload.status }.from('running').to('canceled')
+        end
+      end
+
+      context 'when merge_trains_async_pipeline_cancellation is enabled during the removal' do
+        before do
+          allow(Feature).to receive(:enabled?).and_call_original
+          allow(Feature).to receive(:enabled?)
+            .with(:merge_trains_async_pipeline_cancellation, anything).and_return(false, true)
+        end
+
+        it 'still cancels the jobs' do
+          expect { subject }.to change { job.reload.status }.from('running').to('canceled')
+        end
+      end
 
       context 'when canceling is not supported' do
         it 'cancels the jobs in the pipeline' do
@@ -680,6 +699,45 @@ RSpec.describe MergeTrains::Car, feature_category: :merge_trains do
         it 'cancels the jobs in the pipeline' do
           expect { subject }.to change { job.reload.status }.from('running').to('canceling')
         end
+      end
+    end
+
+    context 'when a refresh replaced the pipeline since the car was loaded' do
+      let(:train_car) { create(:merge_train_car) }
+      let(:replacement) { create(:ci_pipeline, project: train_car.project) }
+
+      it 'queues the pipeline linked at deletion' do
+        described_class.find(train_car.id).refresh_pipeline!(replacement.id)
+        expect(MergeTrains::CancelPipelineWorker).to receive(:perform_async).with(replacement.id, nil)
+
+        subject
+      end
+
+      it 'still cleans up the ref if enqueueing fails' do
+        allow(MergeTrains::CancelPipelineWorker).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(an_instance_of(Redis::CannotConnectError), anything)
+        expect(train_car).to receive(:try_cleanup_ref).with(async: false)
+
+        subject
+      end
+    end
+
+    context 'when merge train has no pipeline (skip_merged car rollback)' do
+      let(:merge_request) { create(:merge_request, :locked, target_project: project, source_project: project) }
+      let(:train_car) do
+        create(:merge_train_car,
+          merge_request: merge_request,
+          target_project: project,
+          pipeline: nil,
+          merged_at: Time.current,
+          status: described_class.state_machine.states[:skip_merged].value)
+      end
+
+      it 'destroys the car' do
+        expect(MergeTrains::CancelPipelineWorker).not_to receive(:perform_async)
+
+        expect { subject }.to change { described_class.exists?(train_car.id) }.from(true).to(false)
       end
     end
   end

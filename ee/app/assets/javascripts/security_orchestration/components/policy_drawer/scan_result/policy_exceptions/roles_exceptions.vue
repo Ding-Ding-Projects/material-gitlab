@@ -1,6 +1,6 @@
 <script>
 import { GlAccordion, GlAccordionItem } from '@gitlab/ui';
-import { s__, __, sprintf } from '~/locale';
+import { s__, sprintf } from '~/locale';
 import groupCustomRoles from 'ee/security_orchestration/graphql/queries/group_custom_roles.query.graphql';
 import projectCustomRoles from 'ee/security_orchestration/graphql/queries/project_custom_roles.query.graphql';
 import { isRoleApprover } from 'ee/security_orchestration/components/policy_editor/scan_result/lib';
@@ -9,9 +9,6 @@ import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import PolicyExceptionsLoader from './policy_exceptions_loader.vue';
 
 export default {
-  i18n: {
-    label: __('Loading custom roles'),
-  },
   name: 'RolesExceptions',
   components: {
     GlAccordion,
@@ -93,7 +90,7 @@ export default {
 </script>
 
 <template>
-  <gl-accordion :header-level="3">
+  <gl-accordion :header-level="5">
     <gl-accordion-item :title="title" @input="toggleAccordion">
       <ul class="gl-mb-0 gl-list-none gl-pl-4">
         <li v-for="role in roles" :key="role">
@@ -101,7 +98,11 @@ export default {
         </li>
       </ul>
       <div>
-        <policy-exceptions-loader v-if="loading" class="gl-mb-2" :label="$options.i18n.label" />
+        <policy-exceptions-loader
+          v-if="loading"
+          class="gl-mb-2"
+          :label="__('Loading custom roles')"
+        />
         <ul v-else class="gl-list-none gl-pl-4">
           <template v-if="loadingFailed">
             <li v-for="role in customRoles" :key="role.id">{{ __('id:') }} {{ role.id }}</li>

@@ -6,7 +6,7 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:user) { project.creator }
 
-  subject { described_class.new(project, user) }
+  subject(:import_service) { described_class.new(project, user) }
 
   before do
     allow(project).to receive(:lfs_enabled?).and_return(true)
@@ -27,7 +27,7 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
           hash_including(name: 'project_imported')
         ).and_call_original
 
-        expect { subject.execute }.to change { AuditEventReader.count }.by(1)
+        expect { import_service.execute }.to change { AuditEventReader.count }.by(1)
       end
     end
 
@@ -38,7 +38,7 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
       end
 
       it 'does not audit' do
-        expect { subject.execute }.not_to change { AuditEventReader.count }
+        expect { import_service.execute }.not_to change { AuditEventReader.count }
       end
     end
   end
@@ -52,7 +52,7 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
       end
 
       it 'does not audit' do
-        expect { subject.execute }.not_to change { AuditEventReader.count }
+        expect { import_service.execute }.not_to change { AuditEventReader.count }
       end
     end
 
@@ -62,7 +62,7 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
       end
 
       it 'does not audit' do
-        expect { subject.execute }.not_to change { AuditEventReader.count }
+        expect { import_service.execute }.not_to change { AuditEventReader.count }
       end
     end
   end
@@ -72,6 +72,54 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
       expect(service).to receive(:execute)
     end
 
-    subject.execute
+    import_service.execute
+  end
+
+  context 'when the project is a pull mirror and the git import source is disabled #security' do
+    let_it_be_with_reload(:project) { create(:project, :mirror) }
+
+    before do
+      stub_application_setting(import_sources: ['gitlab_project'])
+      project.import_url = 'https://github.com/vim/vim.git'
+      allow(project.repository).to receive(:import_repository).and_return(true)
+      allow_next_instance_of(Projects::LfsPointers::LfsImportService) do |service|
+        allow(service).to receive(:execute).and_return(status: :success)
+      end
+    end
+
+    context 'when pull mirroring is licensed and available' do
+      before do
+        stub_licensed_features(repository_mirrors: true)
+        stub_application_setting(mirror_available: true)
+      end
+
+      it 'imports the repository' do
+        expect(project.repository).to receive(:import_repository)
+
+        expect(import_service.execute[:status]).to eq(:success)
+      end
+    end
+
+    context 'when pull mirroring is unavailable' do
+      where(:licensed, :mirror_available) do
+        [[false, true], [true, false]]
+      end
+
+      with_them do
+        before do
+          stub_licensed_features(repository_mirrors: licensed)
+          stub_application_setting(mirror_available: mirror_available)
+        end
+
+        it 'fails as a disabled git import' do
+          expect(project.repository).not_to receive(:import_repository)
+
+          result = import_service.execute
+
+          expect(result[:status]).to eq(:error)
+          expect(result[:message]).to include('git import source is disabled')
+        end
+      end
+    end
   end
 end

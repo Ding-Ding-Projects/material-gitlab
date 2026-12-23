@@ -1,3 +1,4 @@
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import {
   getValueStreamStageMedian,
   getStageEvents,
@@ -10,7 +11,7 @@ import {
   I18N_VSA_ERROR_SELECTED_STAGE,
 } from '~/analytics/cycle_analytics/constants';
 import { createAlert } from '~/alert';
-import { normalizeHeaders, parseIntPagination } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { OVERVIEW_STAGE_CONFIG } from '../../constants';
 import { checkForDataError, alertErrorIfStatusNotOk, throwIfUserForbidden } from '../../utils';
 import * as types from '../mutation_types';

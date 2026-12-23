@@ -9,16 +9,15 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
   let_it_be(:valid_subgroup_label_title_1) { 'Support label foobar:sub::v.1' }
   let_it_be(:valid_new_label_title) { 'New & foo:feature::v.3' }
 
-  let(:user) { create(:user) }
-  let(:group) { create(:group) }
-  let(:subgroup) { create(:group, parent: group) }
-  let!(:group_member) { create(:group_member, group: group, user: user) }
-  let!(:group_label1) { create(:group_label, title: valid_group_label_title_1, group: group) }
-  let!(:group_label2) { create(:group_label, title: valid_group_label_title_2, group: group) }
-  let!(:subgroup_label) { create(:group_label, title: valid_subgroup_label_title_1, group: subgroup) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:group) { create(:group, owners: user) }
+  let_it_be(:subgroup) { create(:group, parent: group) }
+  let_it_be_with_reload(:group_label1) { create(:group_label, title: valid_group_label_title_1, group: group) }
+  let_it_be(:group_label2) { create(:group_label, title: valid_group_label_title_2, group: group) }
+  let_it_be(:subgroup_label) { create(:group_label, title: valid_subgroup_label_title_1, group: subgroup) }
 
   describe 'GET :id/labels' do
-    context 'get current group labels' do
+    context 'when getting current group labels' do
       let(:request) { get api("/groups/#{group.id}/labels", user) }
       let(:expected_labels) { [group_label1.name, group_label2.name] }
 
@@ -55,6 +54,23 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
             expect(json_response[0]['subscribed']).to be false
           end
         end
+
+        context 'and a label title matches exactly' do
+          before_all do
+            %w[S_TOAST_1 S_TOAST_2 Toast].each { |title| create(:group_label, title: title, group: group) }
+          end
+
+          it 'returns the exact match first, then the rest by title, across pages' do
+            get api("/groups/#{group.id}/labels", user), params: { search: 'toast', per_page: 2 }
+
+            expect(json_response.pluck('name')).to eq(%w[Toast S_TOAST_1])
+            expect(response.headers['X-Total']).to eq('3')
+
+            get api("/groups/#{group.id}/labels", user), params: { search: 'toast', per_page: 2, page: 2 }
+
+            expect(json_response.pluck('name')).to eq(%w[S_TOAST_2])
+          end
+        end
       end
 
       context 'when the with_counts parameter is set' do
@@ -71,9 +87,9 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
       end
 
       context 'when include_descendant_groups param is provided' do
-        let!(:project) { create(:project, group: group) }
-        let!(:project_label1) { create(:label, title: 'project-label1', project: project, priority: 3) }
-        let!(:project_label2) { create(:label, title: 'project-bug', project: project) }
+        let_it_be(:project) { create(:project, group: group, creator: user) }
+        let_it_be(:project_label1) { create(:label, title: 'project-label1', project: project, priority: 3) }
+        let_it_be(:project_label2) { create(:label, title: 'project-bug', project: project) }
 
         let(:request) { get api("/groups/#{group.id}/labels", user), params: { include_descendant_groups: true } }
         let(:expected_labels) { [group_label1.name, group_label2.name, subgroup_label.name] }
@@ -302,6 +318,33 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
       expect(response).to have_gitlab_http_status(:no_content)
     end
 
+    context 'when the user reaches the label delete limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(label_delete_limit: 1)
+      end
+
+      it 'returns 429 and keeps the label' do
+        delete api("/groups/#{group.id}/labels/#{create(:group_label, group: group).id}", user)
+        expect(response).to have_gitlab_http_status(:no_content)
+
+        delete api("/groups/#{group.id}/labels/#{valid_group_label_title_1_esc}", user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['message']['error'])
+          .to eq('This endpoint has been requested too many times. Try again later.')
+        expect(group.labels).to include(group_label1)
+      end
+
+      it 'does not throttle another user' do
+        other_user = create(:user, maintainer_of: group)
+
+        delete api("/groups/#{group.id}/labels/#{create(:group_label, group: group).id}", user)
+        delete api("/groups/#{group.id}/labels/#{create(:group_label, group: group).id}", other_user)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+      end
+    end
+
     it 'returns 404 for non existing label' do
       delete api("/groups/#{group.id}/labels/not_exists", user)
 
@@ -385,7 +428,7 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
 
       expect(response).to have_gitlab_http_status(:bad_request)
       expect(json_response['error']).to eq('new_name, color, description, archived are missing, ' \
-                                           'at least one parameter must be provided')
+        'at least one parameter must be provided')
     end
 
     it_behaves_like 'authorizing granular token permissions', :update_label do
@@ -444,7 +487,7 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
 
       expect(response).to have_gitlab_http_status(:bad_request)
       expect(json_response['error']).to eq('new_name, color, description, archived are missing, ' \
-                                           'at least one parameter must be provided')
+        'at least one parameter must be provided')
     end
 
     context 'when updating archived status' do
@@ -517,7 +560,7 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
   end
 
   describe 'POST /groups/:id/labels/:label_id/unsubscribe' do
-    before do
+    before_all do
       group_label1.subscribe(user)
     end
 
@@ -566,6 +609,34 @@ RSpec.describe API::GroupLabels, feature_category: :team_planning do
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
+    end
+  end
+
+  describe 'label permissions by role' do
+    let_it_be(:guest) { create(:user, guest_of: group) }
+    let_it_be(:reporter) { create(:user, reporter_of: group) }
+    let_it_be_with_reload(:label) { create(:group_label, title: 'Role label', group: group) }
+
+    it 'lets a reporter create, update and delete a label', :aggregate_failures do
+      post api("/groups/#{group.id}/labels", reporter), params: { name: 'Reporter label', color: '#FFAABB' }
+      expect(response).to have_gitlab_http_status(:created)
+
+      put api("/groups/#{group.id}/labels/#{label.id}", reporter), params: { new_name: 'Renamed' }
+      expect(response).to have_gitlab_http_status(:ok)
+
+      delete api("/groups/#{group.id}/labels/#{label.id}", reporter)
+      expect(response).to have_gitlab_http_status(:no_content)
+    end
+
+    it 'does not let a guest create, update or delete a label', :aggregate_failures do
+      post api("/groups/#{group.id}/labels", guest), params: { name: 'Guest label', color: '#FFAABB' }
+      expect(response).to have_gitlab_http_status(:forbidden)
+
+      put api("/groups/#{group.id}/labels/#{label.id}", guest), params: { new_name: 'Renamed' }
+      expect(response).to have_gitlab_http_status(:forbidden)
+
+      delete api("/groups/#{group.id}/labels/#{label.id}", guest)
+      expect(response).to have_gitlab_http_status(:forbidden)
     end
   end
 end

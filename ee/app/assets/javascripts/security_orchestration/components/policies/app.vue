@@ -1,11 +1,12 @@
 <script>
+import { GlAlert } from '@gitlab/ui';
 import { groupBy } from 'lodash-es';
 import { s__ } from '~/locale';
 import getSppLinkedProjectsGroups from 'ee/security_orchestration/graphql/queries/get_spp_linked_projects_groups.graphql';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
-import { createAlert } from '~/alert';
+import { createAlert } from 'ee/security_orchestration/services';
 import { getParameterByName } from '~/lib/utils/url_utility';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { DEFAULT_FEATURES } from 'ee/security_orchestration/features';
 import {
   exceedsActionLimit,
   exceedsScheduleRulesLimit,
@@ -22,7 +23,8 @@ import {
   VULNERABILITY_MANAGEMENT_POLICY_TYPE,
 } from 'ee/security_orchestration/components/constants';
 import projectSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/project_security_policies.query.graphql';
-import groupSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/group_security_policies.query.graphql';
+import namespaceSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/security_policies.query.graphql';
+import { PERMISSIONS_STATE, policyPermissionsMixin } from '../../policy_permissions';
 import { isGroup } from '../utils';
 import ListHeader from './list_header.vue';
 import ListComponent from './list_component.vue';
@@ -36,7 +38,7 @@ import {
 
 const NAMESPACE_QUERY_DICT_COMBINED_LIST = {
   [NAMESPACE_TYPES.PROJECT]: projectSecurityPoliciesQuery,
-  [NAMESPACE_TYPES.GROUP]: groupSecurityPoliciesQuery,
+  [NAMESPACE_TYPES.GROUP]: namespaceSecurityPoliciesQuery,
 };
 
 const createPolicyFetchError = ({ gqlError, networkError }) => {
@@ -50,18 +52,20 @@ const createPolicyFetchError = ({ gqlError, networkError }) => {
 };
 
 export default {
+  name: 'PoliciesApp',
   components: {
+    GlAlert,
     ListHeader,
     ListComponent,
   },
-  mixins: [glFeatureFlagMixin()],
-  inject: [
-    'assignedPolicyProject',
-    'namespacePath',
-    'namespaceType',
-    'maxScanExecutionPolicyActions',
-    'maxScanExecutionPolicySchedules',
-  ],
+  mixins: [policyPermissionsMixin],
+  inject: {
+    assignedPolicyProject: {},
+    namespacePath: {},
+    namespaceType: {},
+    maxScanExecutionPolicySchedules: {},
+    features: { default: () => DEFAULT_FEATURES },
+  },
   apollo: {
     linkedSppItems: {
       query: getSppLinkedProjectsGroups,
@@ -104,11 +108,18 @@ export default {
   },
   data() {
     const selectedPolicySource = extractSourceParameter(getParameterByName('source'));
-    const selectedPolicyType = extractTypeParameter(getParameterByName('type'));
+    const rawPolicyType = extractTypeParameter(getParameterByName('type'));
+    const selectedPolicyType =
+      rawPolicyType === POLICY_TYPE_FILTER_OPTIONS.DEPENDENCY_FIREWALL.value &&
+      !this.features.dependency_firewall_access
+        ? POLICY_TYPE_FILTER_OPTIONS.ALL.value
+        : rawPolicyType;
     const type = PIPELINE_TYPE_COMBINED_TYPE_MAP[selectedPolicyType] || '';
 
     return {
-      hasPolicyProject: Boolean(this.assignedPolicyProject?.id),
+      hasPolicyProject: Boolean(
+        this.assignedPolicyProject?.id || this.assignedPolicyProject?.linkedButUnreadable,
+      ),
       selectedPolicySource,
       selectedPolicyType,
       shouldUpdatePolicyList: false,
@@ -119,11 +130,17 @@ export default {
     };
   },
   computed: {
+    permissionsDenied() {
+      return this.permissionsState === PERMISSIONS_STATE.DENIED;
+    },
+    disableSecurityPolicyProject() {
+      return !this.securityPolicyPermissions?.updateSecurityOrchestrationPolicyProject;
+    },
     queryVariables() {
       return {
         fullPath: this.namespacePath,
         relationship: this.selectedPolicySource,
-        includeAttributeScopes: Boolean(this.glFeatures.securityAttributesPolicyScope),
+        includeAttributeScopes: true,
       };
     },
     hasExceedingScheduledLimitPolicies() {
@@ -157,10 +174,7 @@ export default {
       );
     },
     hasDependencyFirewallEnabled() {
-      return this.glFeatures.dependencyFirewallPhase1;
-    },
-    showMalwareRolloutBanner() {
-      return Boolean(this.glFeatures.securityPoliciesMalwareAttribute);
+      return this.features.dependency_firewall_access;
     },
     flattenedPolicies() {
       return flattenPolicies(this.securityPolicies);
@@ -237,14 +251,32 @@ export default {
 <template>
   <div>
     <list-header
+      :disable-scan-policy-update="disableScanPolicyUpdate"
+      :disable-security-policy-project="disableSecurityPolicyProject"
       :has-exceeding-scheduled-limit-policies="hasExceedingScheduledLimitPolicies"
       :has-exceeding-action-limit-policies="hasExceedingActionLimitPolicies"
       :has-invalid-policies="hasInvalidPolicies"
       :has-deprecated-custom-scan-policies="hasDeprecatedCustomScanPolicies"
-      :show-malware-rollout-banner="showMalwareRolloutBanner"
       @update-policy-list="handleUpdatePolicyList"
     />
+    <gl-alert
+      v-if="hasPermissionsError"
+      class="gl-mb-5"
+      variant="warning"
+      :dismissible="false"
+      :primary-button-text="__('Retry')"
+      data-testid="permissions-error-alert"
+      @primary-action="retryPermissions"
+    >
+      {{
+        s__(
+          "SecurityOrchestration|Couldn't check your permissions. You can view policies, but editing is off until your permissions load.",
+        )
+      }}
+    </gl-alert>
     <list-component
+      :disable-scan-policy-update="disableScanPolicyUpdate"
+      :permissions-denied="permissionsDenied"
       :has-policy-project="hasPolicyProject"
       :should-update-policy-list="shouldUpdatePolicyList"
       :is-loading-policies="isLoadingPolicies"

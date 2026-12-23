@@ -43,7 +43,7 @@ import {
   TOKEN_TYPE_SUBSCRIBED,
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import EmptyResult from '~/vue_shared/components/empty_result.vue';
-import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
+import IssuableList from '~/issuable/list/components/issuable_list_root.vue';
 import {
   emptyIssuesQueryResponse,
   issuesCountsQueryResponse,
@@ -69,13 +69,11 @@ describe('IssuesDashboardApp component', () => {
     emptyStateWithFilterSvgPath: 'empty/state/with/filter/svg/path.svg',
     emptyStateWithoutFilterSvgPath: 'empty/state/with/filter/svg/path.svg',
     hasBlockedIssuesFeature: true,
-    hasIssueDateFilterFeature: true,
     hasIssuableHealthStatusFeature: true,
     hasIssueWeightsFeature: true,
-    hasOkrsFeature: true,
-    hasQualityManagementFeature: true,
     hasScopedLabelsFeature: true,
     hasStatusFeature: true,
+    hasStatusSortFeature: false,
     initialSort: CREATED_DESC,
     isPublicVisibilityRestricted: false,
     isSignedIn: true,
@@ -185,8 +183,7 @@ describe('IssuesDashboardApp component', () => {
             hasBlockedIssuesFeature: defaultProvide.hasBlockedIssuesFeature,
             hasIssuableHealthStatusFeature: defaultProvide.hasIssuableHealthStatusFeature,
             hasIssueWeightsFeature: defaultProvide.hasIssueWeightsFeature,
-            hasStatusFeature:
-              defaultProvide.hasStatusFeature && gon.features?.workItemStatusOnDashboard,
+            hasStatusFeature: defaultProvide.hasStatusSortFeature,
             hasManualSort: false,
           }),
         );
@@ -318,12 +315,12 @@ describe('IssuesDashboardApp component', () => {
 
       it('still passes a user-selected type filter through', async () => {
         const issuesQueryHandler = jest.fn().mockResolvedValue(defaultQueryResponse);
-        setWindowLocation('?search=find+issues&type[]=incident');
+        setWindowLocation('?search=find+issues&type[]=1');
         mountComponent({ issuesQueryHandler });
         await waitForPromises();
 
         expect(issuesQueryHandler).toHaveBeenCalledWith(
-          expect.objectContaining({ workItemTypeIds: 'gid://gitlab/WorkItems::Type/INCIDENT' }),
+          expect.objectContaining({ workItemTypeIds: 'gid://gitlab/WorkItems::Type/1' }),
         );
       });
     });
@@ -373,12 +370,14 @@ describe('IssuesDashboardApp component', () => {
     });
 
     describe('sort options', () => {
-      describe('when workItemStatusOnDashboard=true', () => {
-        it('includes Status in sort options', () => {
+      describe('when status sorting is available', () => {
+        beforeEach(() => {
           mountComponent({
-            provide: { hasStatusFeature: true, glFeatures: { workItemStatusOnDashboard: true } },
+            provide: { hasStatusSortFeature: true },
           });
+        });
 
+        it('includes Status in sort options', () => {
           expect(findIssuableList().props('sortOptions')).toEqual([
             expect.objectContaining({ title: 'Priority' }),
             expect.objectContaining({ title: 'Created date' }),
@@ -397,12 +396,14 @@ describe('IssuesDashboardApp component', () => {
         });
       });
 
-      describe('when workItemStatusOnDashboard=false', () => {
-        it('does not include Status in sort options', () => {
+      describe('when status sorting is unavailable', () => {
+        beforeEach(() => {
           mountComponent({
-            provide: { hasStatusFeature: true, glFeatures: { workItemStatusOnDashboard: false } },
+            provide: { hasStatusSortFeature: false },
           });
+        });
 
+        it('does not include Status in sort options', () => {
           expect(findIssuableList().props('sortOptions')).toEqual([
             expect.objectContaining({ title: 'Priority' }),
             expect.objectContaining({ title: 'Created date' }),
@@ -459,7 +460,7 @@ describe('IssuesDashboardApp component', () => {
       });
     });
 
-    it('clears error message when "dismiss-alert" event is emitted from IssuableList', async () => {
+    it('clears error message after IssuableList emits "dismiss-alert"', async () => {
       mountComponent({ issuesQueryHandler: jest.fn().mockRejectedValue(new Error()) });
 
       findIssuableList().vm.$emit('dismiss-alert');
@@ -528,25 +529,32 @@ describe('IssuesDashboardApp component', () => {
       ]);
     });
 
-    it('does not render type token when workItemTypes query fails', async () => {
-      mountComponent({
-        typesInOrganizationQueryHandler: jest.fn().mockRejectedValue(new Error('no organization')),
+    describe('when workItemTypes query fails', () => {
+      beforeEach(async () => {
+        mountComponent({
+          typesInOrganizationQueryHandler: jest
+            .fn()
+            .mockRejectedValue(new Error('no organization')),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
-      const preloadedUsers = [{ ...mockCurrentUser, id: mockCurrentUser.id }];
 
-      expect(findIssuableList().props('searchTokens')).toMatchObject([
-        { type: TOKEN_TYPE_ASSIGNEE, preloadedUsers },
-        { type: TOKEN_TYPE_AUTHOR, preloadedUsers },
-        { type: TOKEN_TYPE_CLOSED },
-        { type: TOKEN_TYPE_CONFIDENTIAL },
-        { type: TOKEN_TYPE_CREATED },
-        { type: TOKEN_TYPE_LABEL },
-        { type: TOKEN_TYPE_MILESTONE },
-        { type: TOKEN_TYPE_MY_REACTION },
-        { type: TOKEN_TYPE_SEARCH_WITHIN },
-        { type: TOKEN_TYPE_SUBSCRIBED },
-      ]);
+      it('does not render type token', () => {
+        const preloadedUsers = [{ ...mockCurrentUser, id: mockCurrentUser.id }];
+
+        expect(findIssuableList().props('searchTokens')).toMatchObject([
+          { type: TOKEN_TYPE_ASSIGNEE, preloadedUsers },
+          { type: TOKEN_TYPE_AUTHOR, preloadedUsers },
+          { type: TOKEN_TYPE_CLOSED },
+          { type: TOKEN_TYPE_CONFIDENTIAL },
+          { type: TOKEN_TYPE_CREATED },
+          { type: TOKEN_TYPE_LABEL },
+          { type: TOKEN_TYPE_MILESTONE },
+          { type: TOKEN_TYPE_MY_REACTION },
+          { type: TOKEN_TYPE_SEARCH_WITHIN },
+          { type: TOKEN_TYPE_SUBSCRIBED },
+        ]);
+      });
     });
   });
 
@@ -586,7 +594,7 @@ describe('IssuesDashboardApp component', () => {
 
     describe('when "sort" event is emitted by IssuableList', () => {
       it.each(Object.keys(urlSortParams))(
-        'updates to the new sort when payload is `%s`',
+        'updates to the new sort for payload `%s`',
         async (sortKey) => {
           // Ensure initial sort key is different so we can trigger an update when emitting a sort key
           if (sortKey === CREATED_DESC) {
@@ -614,16 +622,20 @@ describe('IssuesDashboardApp component', () => {
           expect(mutationMock).toHaveBeenCalledWith({ input: { issuesSort: UPDATED_DESC } });
         });
 
-        it('captures error when mutation response has errors', async () => {
-          const mutationMock = jest
-            .fn()
-            .mockResolvedValue(setSortPreferenceMutationResponseWithErrors);
-          mountComponent({ sortPreferenceMutationHandler: mutationMock });
+        describe('when mutation response has errors', () => {
+          beforeEach(() => {
+            const mutationMock = jest
+              .fn()
+              .mockResolvedValue(setSortPreferenceMutationResponseWithErrors);
+            mountComponent({ sortPreferenceMutationHandler: mutationMock });
+          });
 
-          findIssuableList().vm.$emit('sort', UPDATED_DESC);
-          await waitForPromises();
+          it('captures error', async () => {
+            findIssuableList().vm.$emit('sort', UPDATED_DESC);
+            await waitForPromises();
 
-          expect(Sentry.captureException).toHaveBeenCalledWith(new Error('oh no!'));
+            expect(Sentry.captureException).toHaveBeenCalledWith(new Error('oh no!'));
+          });
         });
       });
 

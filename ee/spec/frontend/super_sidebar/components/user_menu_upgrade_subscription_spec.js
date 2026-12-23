@@ -1,6 +1,7 @@
 import MockAdapter from 'axios-mock-adapter';
 import { nextTick } from 'vue';
 import { GlDisclosureDropdownGroup, GlFormInput, GlIcon, GlModal } from '@gitlab/ui';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -8,7 +9,7 @@ import UserMenuUpgradeSubscription from 'ee/super_sidebar/components/user_menu_u
 import { createAlert } from '~/alert';
 import { PROMO_URL } from '~/constants';
 import axios from '~/lib/utils/axios_utils';
-import { visitUrl, visitUrlWithAlerts } from '~/lib/utils/url_utility';
+import { visitUrl } from '~/lib/utils/url_utility';
 import { HTTP_STATUS_OK, HTTP_STATUS_UNPROCESSABLE_ENTITY } from '~/lib/utils/http_status';
 
 jest.mock('~/alert');
@@ -17,9 +18,13 @@ jest.mock('~/helpers/help_page_helper', () => ({
   helpPagePath: jest.fn((path, options) => `/help/${path}${options.anchor}`),
 }));
 
-jest.mock('~/lib/utils/url_utility', () => ({
-  visitUrl: jest.fn(),
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
   visitUrlWithAlerts: jest.fn(),
+}));
+jest.mock('~/lib/utils/url_utility', () => ({
+  ...jest.requireActual('~/lib/utils/url_utility'),
+  visitUrl: jest.fn(),
 }));
 
 describe('UserMenuUpgradeSubscription component', () => {
@@ -124,11 +129,15 @@ describe('UserMenuUpgradeSubscription component', () => {
           expect(findConfirmModal().props('title')).toBe('Confirm group assignment');
         });
 
-        it('disables confirm button when phrase does not match', async () => {
-          findUpgradeSubscriptionItem().vm.$emit('action');
-          await nextTick();
+        describe('when phrase does not match', () => {
+          beforeEach(async () => {
+            findUpgradeSubscriptionItem().vm.$emit('action');
+            await nextTick();
+          });
 
-          expect(findConfirmModal().props('actionPrimary').attributes.disabled).toBe(true);
+          it('disables confirm button', () => {
+            expect(findConfirmModal().props('actionPrimary').attributes.disabled).toBe(true);
+          });
         });
 
         it('renders the confirmation phrase as the input label', async () => {
@@ -142,60 +151,70 @@ describe('UserMenuUpgradeSubscription component', () => {
           ).toBe('off');
         });
 
-        it('enables confirm button when phrase matches', async () => {
-          findUpgradeSubscriptionItem().vm.$emit('action');
-          await nextTick();
+        describe('when phrase matches', () => {
+          beforeEach(async () => {
+            findUpgradeSubscriptionItem().vm.$emit('action');
+            await nextTick();
+            await findConfirmInput().setValue(upgradeLink.project_full_path);
+          });
 
-          await findConfirmInput().setValue(upgradeLink.project_full_path);
-
-          expect(findConfirmModal().props('actionPrimary').attributes.disabled).toBe(false);
+          it('enables confirm button', () => {
+            expect(findConfirmModal().props('actionPrimary').attributes.disabled).toBe(false);
+          });
         });
 
-        it('resets confirmation phrase when modal is opened', async () => {
-          findUpgradeSubscriptionItem().vm.$emit('action');
-          await nextTick();
+        describe('when modal is opened', () => {
+          beforeEach(async () => {
+            findUpgradeSubscriptionItem().vm.$emit('action');
+            await nextTick();
+            await findConfirmInput().setValue('leftover-text');
+            findUpgradeSubscriptionItem().vm.$emit('action');
+            await nextTick();
+          });
 
-          await findConfirmInput().setValue('leftover-text');
-
-          findUpgradeSubscriptionItem().vm.$emit('action');
-          await nextTick();
-
-          expect(findConfirmInput().element.value).toBe('');
+          it('resets confirmation phrase', () => {
+            expect(findConfirmInput().element.value).toBe('');
+          });
         });
 
-        it('does not transfer when modal is dismissed', async () => {
-          findUpgradeSubscriptionItem().vm.$emit('action');
-          await nextTick();
+        describe('when modal is dismissed', () => {
+          beforeEach(async () => {
+            findUpgradeSubscriptionItem().vm.$emit('action');
+            await nextTick();
+            findConfirmModal().vm.$emit('change', false);
+            await waitForPromises();
+          });
 
-          findConfirmModal().vm.$emit('change', false);
-          await waitForPromises();
-
-          expect(visitUrlWithAlerts).not.toHaveBeenCalled();
+          it('does not transfer', () => {
+            expect(visitUrlWithAlerts).not.toHaveBeenCalled();
+          });
         });
 
-        it('makes a PUT request and redirects with success alert when confirmed', async () => {
-          const redirectUrl = '/groups/new-test-group/-/billings';
-          const groupName = 'new-test-group';
+        describe('when confirmed', () => {
+          let redirectUrl;
+          let groupName;
+          beforeEach(async () => {
+            redirectUrl = '/groups/new-test-group/-/billings';
+            groupName = 'new-test-group';
+            mock
+              .onPut(upgradeLink.url)
+              .reply(HTTP_STATUS_OK, { redirect_to: redirectUrl, group_name: groupName });
+            findUpgradeSubscriptionItem().vm.$emit('action');
+            await nextTick();
+            await findConfirmInput().setValue(upgradeLink.project_full_path);
+            findConfirmModal().vm.$emit('primary');
+            await waitForPromises();
+          });
 
-          mock
-            .onPut(upgradeLink.url)
-            .reply(HTTP_STATUS_OK, { redirect_to: redirectUrl, group_name: groupName });
-
-          findUpgradeSubscriptionItem().vm.$emit('action');
-          await nextTick();
-
-          await findConfirmInput().setValue(upgradeLink.project_full_path);
-
-          findConfirmModal().vm.$emit('primary');
-          await waitForPromises();
-
-          expect(visitUrlWithAlerts).toHaveBeenCalledWith(redirectUrl, [
-            {
-              id: 'transfer-personal-project-success',
-              message: `Your personal project was assigned to ${groupName} for billing.`,
-              variant: 'success',
-            },
-          ]);
+          it('makes a PUT request and redirects with success alert', () => {
+            expect(visitUrlWithAlerts).toHaveBeenCalledWith(redirectUrl, [
+              {
+                id: 'transfer-personal-project-success',
+                message: `Your personal project was assigned to ${groupName} for billing.`,
+                variant: 'success',
+              },
+            ]);
+          });
         });
 
         describe('when the api responds with an error', () => {

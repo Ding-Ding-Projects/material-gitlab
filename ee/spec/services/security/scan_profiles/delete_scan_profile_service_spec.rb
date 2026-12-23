@@ -24,9 +24,10 @@ RSpec.describe Security::ScanProfiles::DeleteScanProfileService, feature_categor
   describe '#execute' do
     let_it_be(:namespace) { create(:group) }
     let_it_be(:scan_profile) { create(:security_scan_profile, namespace: namespace) }
-    let_it_be(:project1) { create(:project, group: namespace) }
-    let_it_be(:project2) { create(:project, group: namespace) }
-    let_it_be(:project3) { create(:project, group: namespace) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project1) { create(:project, group: namespace, creator: user) }
+    let_it_be(:project2) { create(:project, group: namespace, creator: user) }
+    let_it_be(:project3) { create(:project, group: namespace, creator: user) }
 
     let(:scan_profile_id) { scan_profile.id }
     let(:service) { described_class.new(scan_profile_id: scan_profile_id) }
@@ -46,6 +47,47 @@ RSpec.describe Security::ScanProfiles::DeleteScanProfileService, feature_categor
           .and change { Security::ScanProfile.count }.by(-1)
 
         expect(Security::ScanProfile.exists?(scan_profile.id)).to be(false)
+      end
+
+      it 'does not schedule the triage coverage update worker for a non-remediation scan type' do
+        expect(Security::TriageCoverage::ScheduleUpdateWorker).not_to receive(:perform_async)
+
+        execute
+      end
+    end
+
+    context 'when the scan profile has a remediation scan_type' do
+      let_it_be(:remediation_scan_profile) do
+        create(:security_scan_profile, :triage_and_remediation, namespace: namespace)
+      end
+
+      let(:scan_profile_id) { remediation_scan_profile.id }
+      let!(:connection1) do
+        create(:security_scan_profile_project, scan_profile: remediation_scan_profile, project: project1)
+      end
+
+      let!(:connection2) do
+        create(:security_scan_profile_project, scan_profile: remediation_scan_profile, project: project2)
+      end
+
+      it 'schedules the triage coverage update worker with the affected project ids' do
+        expect(Security::TriageCoverage::ScheduleUpdateWorker).to receive(:perform_async)
+          .with(contain_exactly(project1.id, project2.id))
+
+        execute
+      end
+
+      context 'when there is more than one batch' do
+        before do
+          stub_const("#{described_class}::BATCH_SIZE", 1)
+        end
+
+        it 'schedules the triage coverage update worker once per batch with disjoint project ids' do
+          expect(Security::TriageCoverage::ScheduleUpdateWorker).to receive(:perform_async).with([project1.id])
+          expect(Security::TriageCoverage::ScheduleUpdateWorker).to receive(:perform_async).with([project2.id])
+
+          execute
+        end
       end
     end
 
@@ -98,7 +140,7 @@ RSpec.describe Security::ScanProfiles::DeleteScanProfileService, feature_categor
 
         execute
 
-        expect(Security::ScanProfileProject.for_scan_profile(scan_profile.id)).to be_empty
+        expect(Security::ScanProfileProject.for_scan_profiles(scan_profile.id)).to be_empty
         expect(Security::ScanProfileProjectStatus.for_scan_profile(scan_profile.id)).to be_empty
       end
     end
@@ -106,7 +148,7 @@ RSpec.describe Security::ScanProfiles::DeleteScanProfileService, feature_categor
     context 'when scan profile belongs to another namespace' do
       let_it_be(:other_namespace) { create(:group) }
       let_it_be(:other_scan_profile) { create(:security_scan_profile, namespace: other_namespace) }
-      let_it_be(:other_project) { create(:project, group: other_namespace) }
+      let_it_be(:other_project) { create(:project, group: other_namespace, creator: user) }
 
       let!(:connection1) { create(:security_scan_profile_project, scan_profile: scan_profile, project: project1) }
       let!(:other_connection) do

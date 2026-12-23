@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'grape_entity'
 
 RSpec.describe ::API::Entities::Geo::PipelineRefs, feature_category: :geo_replication do
   let(:pipeline_refs) { ['foo'] }

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitHub 가져오기 모니터링
 description: "Prometheus 메트릭을 사용하여 GitLab 셀프 관리형 인스턴스로의 GitHub 가져오기를 모니터링합니다."
 ---

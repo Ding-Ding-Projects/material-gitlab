@@ -145,22 +145,15 @@ RSpec.describe 'Adding a LatestDiffNote', feature_category: :code_review_workflo
     end
 
     context 'with an internal note' do
-      let(:variables) do
-        {
-          noteable_id: GitlabSchema.id_from_object(noteable).to_s,
-          body: body,
-          file_path: file_path,
-          new_line: 14,
-          internal: true,
-          head_sha: diff_refs.head_sha
-        }
-      end
+      let(:variables) { super().merge(internal: true) }
 
-      it 'returns an error because DiffNotes do not support internal/confidential' do
-        post_graphql_mutation(mutation, current_user: current_user)
+      it_behaves_like 'a diff Note mutation that rejects internal notes'
+    end
 
-        expect(mutation_response['errors']).to include('Confidential can not be set for this type of note')
-      end
+    context 'with internal set to false' do
+      let(:variables) { super().merge(internal: false) }
+
+      it_behaves_like 'a Note mutation that creates a Note'
     end
 
     it_behaves_like 'a Note mutation when there are active record validation errors', model: DiffNote

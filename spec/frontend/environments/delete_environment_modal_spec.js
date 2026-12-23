@@ -17,11 +17,10 @@ describe('~/environments/components/delete_environment_modal.vue', () => {
   let deleteResolver;
   let wrapper;
 
-  const createComponent = ({ props = {}, apolloProvider } = {}) => {
+  const createComponent = ({ apolloProvider } = {}) => {
     wrapper = shallowMount(DeleteEnvironmentModal, {
       propsData: {
         environment: resolvedEnvironment,
-        ...props,
       },
       apolloProvider,
     });

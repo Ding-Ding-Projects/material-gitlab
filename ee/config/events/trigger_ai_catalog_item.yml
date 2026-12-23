@@ -38,9 +38,9 @@ additional_properties:
     description: Comma-separated MCP server IDs used by the item.
   components:
     description: Comma-separated component types defined in the flow.
-product_group: workflow_catalog
+product_group: ai_catalog
 product_categories:
-- workflow_catalog
+- ai_catalog_curation
 milestone: '18.4'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/203415
 tiers:

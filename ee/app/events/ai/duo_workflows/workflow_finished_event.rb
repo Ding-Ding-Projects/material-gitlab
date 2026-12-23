@@ -6,6 +6,9 @@ module Ai
     # successfully). Only emitted for messaging-triggered workflows. Lets
     # @GitLabDuo/Slack replies be delivered at finish time instead of waiting for
     # the later Ci::Workloads::WorkloadFinishedEvent (CI pipeline finalization).
+    #
+    # Deprecated: will be replaced by WorkflowFinishedCloudEvent once the messaging
+    # CallbackWorker moves to it.
     class WorkflowFinishedEvent < ::Gitlab::EventStore::Event
       def schema
         {

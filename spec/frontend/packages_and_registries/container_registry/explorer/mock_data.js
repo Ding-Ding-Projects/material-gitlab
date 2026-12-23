@@ -11,7 +11,6 @@ export const imagesListResponse = [
     name: 'rails-12009',
     path: 'gitlab-org/gitlab-test/rails-12009',
     status: null,
-    migrationState: 'default',
     location: '0.0.0.0:5000/gitlab-org/gitlab-test/rails-12009',
     createdAt: '2020-05-17T14:23:32Z',
     expirationPolicyStartedAt: null,
@@ -20,7 +19,9 @@ export const imagesListResponse = [
       id: 'gid://gitlab/Project/22',
       name: 'gitlab-test',
       path: 'GITLAB-TEST',
-      webUrl: 'http://localhost:3000/gitlab-org/gitlab-test',
+      webPath: '/gitlab-org/gitlab-test',
+      isSelfArchived: false,
+      userPermissions: { archiveProject: false, __typename: 'ProjectPermissions' },
     },
     protectionRuleExists: false,
     ...userPermissionsData,
@@ -31,7 +32,6 @@ export const imagesListResponse = [
     name: 'rails-20572',
     path: 'gitlab-org/gitlab-test/rails-20572',
     status: null,
-    migrationState: 'default',
     location: '0.0.0.0:5000/gitlab-org/gitlab-test/rails-20572',
     createdAt: '2020-09-21T06:57:43Z',
     expirationPolicyStartedAt: null,
@@ -40,7 +40,9 @@ export const imagesListResponse = [
       id: 'gid://gitlab/Project/22',
       name: 'gitlab-test',
       path: 'GITLAB-TEST',
-      webUrl: 'http://localhost:3000/gitlab-org/gitlab-test',
+      webPath: '/gitlab-org/gitlab-test',
+      isSelfArchived: false,
+      userPermissions: { archiveProject: false, __typename: 'ProjectPermissions' },
     },
     protectionRuleExists: false,
     ...userPermissionsData,
@@ -167,6 +169,8 @@ export const containerRepositoryMock = {
     visibility: 'public',
     path: 'gitlab-test',
     id: '1',
+    isSelfArchived: false,
+    userPermissions: { archiveProject: false, __typename: 'ProjectPermissions' },
     containerTagsExpirationPolicy: {
       enabled: false,
       nextRunAt: '2020-11-27T08:59:27Z',
@@ -325,26 +329,6 @@ export const graphQLImageDetailsMock = (override) => ({
     },
   },
 });
-
-export const graphQLImageDetailsEmptyTagsMock = {
-  data: {
-    containerRepository: {
-      ...containerRepositoryMock,
-      tags: {
-        nodes: [],
-        pageInfo: {
-          __typename: 'PageInfo',
-          hasNextPage: false,
-          hasPreviousPage: false,
-          startCursor: '',
-          endCursor: '',
-        },
-        __typename: 'ContainerRepositoryTagConnection',
-      },
-      __typename: 'ContainerRepositoryDetails',
-    },
-  },
-};
 
 export const graphQLDeleteImageRepositoryTagsMock = {
   data: {

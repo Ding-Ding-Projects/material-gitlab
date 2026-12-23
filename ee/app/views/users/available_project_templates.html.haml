@@ -25,5 +25,5 @@
         %p
           = _("There are no custom project templates set up for this GitLab instance. They are enabled from GitLab's Admin area. Contact your GitLab instance administrator to setup custom project templates.")
       - c.with_actions do
-        = render Pajamas::ButtonComponent.new(href: help_page_path("administration/project_templates.md")) do
+        = render Pajamas::ButtonComponent.new(size: :small, href: help_page_path("administration/project_templates.md")) do
           = _("Learn more about custom project templates")

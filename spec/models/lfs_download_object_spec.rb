@@ -8,18 +8,18 @@ RSpec.describe LfsDownloadObject do
   let(:size) { 1 }
   let(:headers) { { test: "asdf" } }
 
-  subject { described_class.new(oid: oid, size: size, link: link, headers: headers) }
+  subject(:lfs_object) { described_class.new(oid: oid, size: size, link: link, headers: headers) }
 
   describe '#headers' do
     it 'returns specified Hash' do
-      expect(subject.headers).to eq(headers)
+      expect(lfs_object.headers).to eq(headers)
     end
 
     context 'with nil headers' do
       let(:headers) { nil }
 
       it 'returns a Hash' do
-        expect(subject.headers).to eq({})
+        expect(lfs_object.headers).to eq({})
       end
     end
   end
@@ -33,20 +33,20 @@ RSpec.describe LfsDownloadObject do
         'headers' => headers
       }
 
-      expect(subject.to_hash).to eq(expected_hash)
+      expect(lfs_object.to_hash).to eq(expected_hash)
     end
   end
 
   describe '#has_authorization_header?' do
     it 'returns false' do
-      expect(subject.has_authorization_header?).to be false
+      expect(lfs_object.has_authorization_header?).to be false
     end
 
     context 'with uppercase form' do
       let(:headers) { { 'Authorization' => 'Basic 12345' } }
 
       it 'returns true' do
-        expect(subject.has_authorization_header?).to be true
+        expect(lfs_object.has_authorization_header?).to be true
       end
     end
 
@@ -54,7 +54,7 @@ RSpec.describe LfsDownloadObject do
       let(:headers) { { 'authorization' => 'Basic 12345' } }
 
       it 'returns true' do
-        expect(subject.has_authorization_header?).to be true
+        expect(lfs_object.has_authorization_header?).to be true
       end
     end
   end
@@ -73,7 +73,7 @@ RSpec.describe LfsDownloadObject do
 
       it 'must contain only hexadecimal characters' do
         aggregate_failures do
-          expect(subject).to be_valid
+          expect(lfs_object).to be_valid
           expect(described_class.new(oid: 'g' * 64, size: size, link: link)).to be_invalid
         end
       end
@@ -95,7 +95,7 @@ RSpec.describe LfsDownloadObject do
       end
 
       context 'when localhost or local network addresses' do
-        subject { described_class.new(oid: oid, size: size, link: 'http://192.168.1.1') }
+        subject(:local_lfs_object) { described_class.new(oid: oid, size: size, link: 'http://192.168.1.1') }
 
         before do
           allow(ApplicationSetting)
@@ -106,13 +106,13 @@ RSpec.describe LfsDownloadObject do
         context 'are allowed' do
           let(:setting) { true }
 
-          it { expect(subject).to be_valid }
+          it { expect(local_lfs_object).to be_valid }
         end
 
         context 'are not allowed' do
           let(:setting) { false }
 
-          it { expect(subject).to be_invalid }
+          it { expect(local_lfs_object).to be_invalid }
         end
       end
     end

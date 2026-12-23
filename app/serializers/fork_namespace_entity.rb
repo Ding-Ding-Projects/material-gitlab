@@ -13,9 +13,8 @@ class ForkNamespaceEntity < Grape::Entity
   end
 
   expose :forked_project_path do |namespace, options|
-    if forked_project = options.dig(:forked_projects, namespace.id)
-      project_path(forked_project)
-    end
+    forked_project = options.dig(:forked_projects, namespace.id)
+    project_path(forked_project) if forked_project
   end
 
   expose :permission do |namespace, options|
@@ -30,8 +29,10 @@ class ForkNamespaceEntity < Grape::Entity
     markdown_description(namespace)
   end
 
-  # Deprecated in favor of :self_deletion_scheduled
-  expose :self_deletion_scheduled?, as: :marked_for_deletion
+  expose :marked_for_deletion do |namespace|
+    namespace.self_deletion_scheduled? || namespace.self_deletion_in_progress?
+  end
+
   expose :self_deletion_scheduled?, as: :self_deletion_scheduled
 
   private

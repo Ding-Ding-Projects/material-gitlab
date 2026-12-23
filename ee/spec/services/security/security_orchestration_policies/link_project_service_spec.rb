@@ -178,9 +178,9 @@ RSpec.describe Security::SecurityOrchestrationPolicies::LinkProjectService, '#ex
             stub_feature_flags(scan_execution_policy_project_schedule_creation: false)
           end
 
-          it 'does not delete scan execution project schedules' do
+          it 'still deletes scan execution project schedules' do
             expect { service.execute }
-              .not_to change { Security::ScanExecutionProjectSchedule.count }
+              .to change { Security::ScanExecutionProjectSchedule.count }.by(-1)
           end
         end
       end

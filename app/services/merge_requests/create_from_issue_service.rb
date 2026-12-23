@@ -31,6 +31,8 @@ module MergeRequests
       return error('Not allowed to create merge request') unless can_create_merge_request?
       return error('Invalid issue iid') unless @issue_iid.present? && issue.present?
 
+      rate_limiter_scoped_and_keyed.rate_limit!(self)
+
       result = ::Branches::CreateService.new(target_project, current_user).execute(branch_name, ref)
       return result if result[:status] == :error
 
@@ -51,7 +53,7 @@ module MergeRequests
     private
 
     def can_create_merge_request?
-      can?(current_user, :create_merge_request_from, target_project)
+      Ability.allowed?(current_user, :create_merge_request_from, target_project)
     end
 
     # rubocop: disable CodeReuse/ActiveRecord

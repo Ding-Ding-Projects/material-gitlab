@@ -5,21 +5,13 @@ import CascadingLockIcon from '~/namespaces/cascading_settings/components/cascad
 
 export default {
   name: 'DuoAuditEventStorageForm',
-  i18n: {
-    sectionTitle: s__('AiPowered|AI audit event storage'),
-    checkboxLabel: s__('AiPowered|Store AI audit events'),
-    checkboxHelpText: s__(
-      'AiPowered|When you turn on this setting, GitLab stores new AI audit events to the database or ClickHouse. Real-time streaming of AI audit events is not affected.',
-    ),
-    disabledTooltip: s__('AiPowered|This setting only applies when GitLab Duo is available.'),
-  },
   components: {
     GlFormCheckbox,
     GlFormGroup,
     CascadingLockIcon,
   },
   directives: {
-    tooltip: GlTooltipDirective,
+    GlTooltip: GlTooltipDirective,
   },
   inject: ['aiAuditEventsStorageEnabled', 'aiAuditEventsStorageCascadingSettings'],
   props: {
@@ -27,6 +19,16 @@ export default {
       type: Boolean,
       required: false,
       default: false,
+    },
+    disabledTooltip: {
+      type: String,
+      required: false,
+      default: () => s__('AiPowered|This setting only applies when GitLab Duo is available.'),
+    },
+    checked: {
+      type: Boolean,
+      required: false,
+      default: null,
     },
   },
   emits: ['change'],
@@ -49,6 +51,11 @@ export default {
       );
     },
   },
+  watch: {
+    checked(value) {
+      if (value !== null) this.auditEventsStorageEnabled = value;
+    },
+  },
   methods: {
     checkboxChanged() {
       this.$emit('change', this.auditEventsStorageEnabled);
@@ -58,7 +65,7 @@ export default {
 </script>
 <template>
   <div>
-    <gl-form-group :label="$options.i18n.sectionTitle">
+    <gl-form-group :label="s__('AiPowered|AI audit event storage')">
       <div class="gl-flex gl-items-center gl-gap-2">
         <gl-form-checkbox
           v-model="auditEventsStorageEnabled"
@@ -68,11 +75,16 @@ export default {
         >
           <span
             id="ai-audit-events-storage-checkbox-label"
-            v-tooltip="disabledCheckbox ? $options.i18n.disabledTooltip : ''"
-            >{{ $options.i18n.checkboxLabel }}</span
+            v-gl-tooltip="disabledCheckbox ? disabledTooltip : ''"
+            data-testid="ai-audit-events-storage-label"
+            >{{ s__('AiPowered|Store AI audit events') }}</span
           >
           <template #help>
-            {{ $options.i18n.checkboxHelpText }}
+            {{
+              s__(
+                'AiPowered|When you turn on this setting, GitLab stores new AI audit events to the database or ClickHouse and to the audit log file (audit_json.log). Real-time streaming of AI audit events is not affected.',
+              )
+            }}
           </template>
         </gl-form-checkbox>
         <cascading-lock-icon

@@ -121,10 +121,10 @@ DOCKER_AUTH_CONFIG: '{"auths":{"registry.gitlab.com":{"username":"$SNYK_PROJECT_
 Update the component path in the `.gitlab-ci.yml` file so that the pipeline can successfully reference the Snyk component.
 
 ```yaml
- - component: $CI_SERVER_FQDN/gitlab-com/product-accelerator/work-streams/packaging/snyk/snyk@1.0.0 #snky sast scan, this examples uses the component in GitLab the product accelerator group. Please update the path and stage accordingly.
-    inputs:
-      stage: prebuild
-      token: $SNYK_TOKEN
+- component: $CI_SERVER_FQDN/gitlab-com/product-accelerator/work-streams/packaging/snyk/snyk@1.0.0 # Snyk SAST scan. This example uses the component in the GitLab product accelerator group. Update the path and stage for your project.
+  inputs:
+    stage: prebuild
+    token: $SNYK_TOKEN
 ```
 
 ### Sauce Labs Integration

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_stream_management do
+RSpec.describe 'Groups > Contribution analytics', :js, feature_category: :value_stream_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
   let_it_be(:empty_project) { create(:project, namespace: group) }
@@ -25,23 +25,23 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
     stub_feature_flags(contributions_analytics_dashboard: false)
   end
 
-  describe 'visit Contribution Analytics page for group' do
+  describe 'visit Contribution analytics page for group' do
     before do
       visit_contribution_analytics
     end
 
-    it 'displays Contribution Analytics' do
-      expect(page).to have_content "Contribution analytics for issues, merge requests and push"
+    it 'displays Contribution analytics' do
+      expect(page).to have_text "Contribution analytics for issues, merge requests and push"
     end
 
     it 'displays text indicating no pushes, merge requests and issues' do
-      expect(page).to have_content "No pushes for the selected time period."
-      expect(page).to have_content "No merge requests for the selected time period."
-      expect(page).to have_content "No issues for the selected time period."
+      expect(page).to have_text "No pushes for the selected time period."
+      expect(page).to have_text "No merge requests for the selected time period."
+      expect(page).to have_text "No issues for the selected time period."
     end
   end
 
-  describe 'Contribution Analytics Tabs' do
+  describe 'Contribution analytics Tabs' do
     before do
       visit group_contribution_analytics_path(group)
     end
@@ -76,7 +76,7 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
     end
   end
 
-  describe('Contribution Analytics data source') do
+  describe('Contribution analytics data source') do
     let(:using_clickhouse_badge) { find_by_testid('using-clickhouse-badge') }
 
     context 'when ClickHouse is the data source' do
@@ -96,7 +96,7 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
         using_clickhouse_badge.hover
 
         page.within('.gl-popover') do
-          expect(page).to have_content(
+          expect(page).to have_text(
             'This page sources data from the analytical database ClickHouse, ' \
             'with a few minutes of delay.'
           )
@@ -112,7 +112,7 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
 
       it 'does not display `Using ClickHouse` badge' do
         within_testid('contribution-analytics-header') do
-          expect(page).not_to have_content('Using ClickHouse')
+          expect(page).to have_no_text('Using ClickHouse')
         end
       end
     end
@@ -151,16 +151,16 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
 
       it 'displays contribution data in all charts', :aggregate_failures do
         within_testid('push-content') do
-          expect(page).to have_content('1 push')
-          expect(page).to have_content('1 contributor')
+          expect(page).to have_text('1 push')
+          expect(page).to have_text('1 contributor')
         end
 
         within_testid('merge-request-content') do
-          expect(page).to have_content('1 created')
+          expect(page).to have_text('1 created')
         end
 
         within_testid('issue-content') do
-          expect(page).to have_content('1 closed')
+          expect(page).to have_text('1 closed')
         end
       end
     end
@@ -186,9 +186,9 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
         visit group_contribution_analytics_path(group)
         wait_for_all_requests
 
-        expect(page).to have_content('No pushes for the selected time period.')
-        expect(page).to have_content('No merge requests for the selected time period.')
-        expect(page).to have_content('No issues for the selected time period.')
+        expect(page).to have_text('No pushes for the selected time period.')
+        expect(page).to have_text('No merge requests for the selected time period.')
+        expect(page).to have_text('No issues for the selected time period.')
       end
 
       it 'displays chart data when start_date includes the events', :aggregate_failures do
@@ -196,16 +196,16 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
         wait_for_all_requests
 
         within_testid('push-content') do
-          expect(page).to have_content('1 push')
-          expect(page).to have_content('1 contributor')
+          expect(page).to have_text('1 push')
+          expect(page).to have_text('1 contributor')
         end
 
         within_testid('merge-request-content') do
-          expect(page).to have_content('1 created')
+          expect(page).to have_text('1 created')
         end
 
         within_testid('issue-content') do
-          expect(page).to have_content('1 closed')
+          expect(page).to have_text('1 closed')
         end
       end
 
@@ -220,16 +220,16 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
         wait_for_all_requests
 
         within_testid('push-content') do
-          expect(page).to have_content('1 push')
-          expect(page).to have_content('1 contributor')
+          expect(page).to have_text('1 push')
+          expect(page).to have_text('1 contributor')
         end
 
         within_testid('merge-request-content') do
-          expect(page).to have_content('1 created')
+          expect(page).to have_text('1 created')
         end
 
         within_testid('issue-content') do
-          expect(page).to have_content('1 closed')
+          expect(page).to have_text('1 closed')
         end
       end
     end
@@ -247,7 +247,7 @@ RSpec.describe 'Groups > Contribution Analytics', :js, feature_category: :value_
     it 'redirects to the new dashboard page', :aggregate_failures do
       expect(page).to have_current_path(group_analytics_dashboards_path(group, vueroute: 'contributions_dashboard'),
         ignore_query: true)
-      expect(page).to have_content _('Contributions Dashboard')
+      expect(page).to have_text _('Contributions Dashboard')
     end
   end
 end

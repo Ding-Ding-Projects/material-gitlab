@@ -8,9 +8,9 @@ module API
       expose :type, documentation: { type: 'String', example: 'tree' }
       expose :path, documentation: { type: 'String', example: 'files/html' }
 
-      expose :mode, documentation: { type: 'String', example: '040000' } do |obj, options|
+      expose :mode, documentation: { type: 'String', example: '040000' } do |obj, _options|
         filemode = obj.mode
-        filemode = "0" + filemode if filemode.length < 6
+        filemode = "0#{filemode}" if filemode.length < 6
         filemode
       end
 

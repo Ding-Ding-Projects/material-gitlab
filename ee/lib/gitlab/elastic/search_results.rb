@@ -5,6 +5,7 @@ module Gitlab
     class SearchResults
       include ActionView::Helpers::NumberHelper
       include Gitlab::Utils::StrongMemoize
+      include ::Search::ScopeHandlers::Delegation
 
       ELASTIC_COUNT_LIMIT = 10000
       DEFAULT_PER_PAGE = Gitlab::SearchResults::DEFAULT_PER_PAGE
@@ -119,6 +120,8 @@ module Gitlab
       end
 
       def failed?(scope)
+        return false if handler_for_scope(scope)
+
         result = send(scope) # rubocop:disable GitlabSecurity/PublicSend -- scope method must be defined in class
         result.respond_to?(:failed?) ? result.failed? : false
       end
@@ -129,11 +132,15 @@ module Gitlab
       end
 
       def error_type(scope)
+        return if handler_for_scope(scope)
+
         result = send(scope) # rubocop:disable GitlabSecurity/PublicSend -- scope method must be defined in class
         result.respond_to?(:error_type) ? result.error_type : nil
       end
 
       def error(scope)
+        return false if handler_for_scope(scope)
+
         result = send(scope) # rubocop:disable GitlabSecurity/PublicSend -- scope method must be defined in class
         result.respond_to?(:error) ? result.error : false
       end
@@ -141,6 +148,14 @@ module Gitlab
       def objects(scope, page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
         page = (page || 1).to_i
 
+        if handler_for_scope(scope)
+          return delegate_to_handler(scope, :objects, page: page, per_page: per_page, preload_method: preload_method)
+        end
+
+        scoped_objects(scope, page: page, per_page: per_page, preload_method: preload_method)
+      end
+
+      def scoped_objects(scope, page:, per_page:, preload_method:)
         case scope
         when 'projects'
           eager_load(projects, page, per_page, preload_method, [:route, :namespace, :topics, :creator])
@@ -151,7 +166,7 @@ module Gitlab
         when 'merge_requests'
           eager_load(merge_requests, page, per_page, preload_method, target_project: [:route, :namespace])
         when 'milestones'
-          eager_load(milestones, page, per_page, preload_method, project: [:route, :namespace])
+          eager_load(milestones, page, per_page, preload_method, project: [:route, :namespace], group: :route)
         when 'notes'
           eager_load(notes, page, per_page, preload_method, project: [:invited_groups, :route, :namespace])
         when 'epics'
@@ -172,6 +187,8 @@ module Gitlab
       # Pull the highlight attribute out of Elasticsearch results
       # and map it to the result id
       def highlight_map(scope)
+        return delegate_to_handler(scope, :highlight_map) if handler_for_scope(scope)
+
         case scope
         when 'projects'
           create_map(projects)
@@ -193,6 +210,12 @@ module Gitlab
       end
 
       def formatted_count(scope)
+        return delegate_to_handler(scope, :formatted_count) if handler_for_scope(scope)
+
+        scoped_formatted_count(scope)
+      end
+
+      def scoped_formatted_count(scope)
         case scope
         when 'projects'
           elastic_search_limited_counter_with_delimiter(projects_count)
@@ -222,91 +245,47 @@ module Gitlab
       end
 
       def projects_count
-        @projects_count ||= if strong_memoized?(:projects)
-                              projects.total_count
-                            else
-                              projects(count_only: true).total_count
-                            end
+        projects.total_count
       end
 
       def notes_count
-        @notes_count ||= if strong_memoized?(:notes)
-                           notes.total_count
-                         else
-                           notes(count_only: true).total_count
-                         end
+        notes.total_count
       end
 
       def users_count
-        @users_count ||= if strong_memoized?(:users)
-                           users.total_count
-                         else
-                           users(count_only: true).total_count
-                         end
+        users.total_count
       end
 
       def blobs_count
-        @blobs_count ||= if strong_memoized?(:blobs)
-                           blobs.total_count
-                         else
-                           blobs(count_only: true).total_count
-                         end
+        blobs.total_count
       end
 
       def wiki_blobs_count
-        @wiki_blobs_count ||= if strong_memoized?(:wiki_blobs)
-                                wiki_blobs.total_count
-                              else
-                                wiki_blobs(count_only: true).total_count
-                              end
+        wiki_blobs.total_count
       end
 
       def commits_count
-        @commits_count ||= if strong_memoized?(:commits)
-                             commits.total_count
-                           else
-                             commits(count_only: true).total_count
-                           end
+        commits.total_count
       end
 
       def issues_count
-        @issues_count ||= if strong_memoized?(:issues)
-                            issues.total_count
-                          else
-                            issues(scope: 'issues', count_only: true).total_count
-                          end
+        issues.total_count
       end
 
       def work_items_count
-        @work_items_count ||= if strong_memoized?(:work_items)
-                                work_items.total_count
-                              else
-                                work_items(count_only: true).total_count
-                              end
+        work_items.total_count
       end
 
       def merge_requests_count
-        @merge_requests_count ||= if strong_memoized?(:merge_requests)
-                                    merge_requests.total_count
-                                  else
-                                    merge_requests(count_only: true).total_count
-                                  end
+        merge_requests.total_count
       end
 
       def epics_count
-        @epics_count ||= if strong_memoized?(:epics)
-                           epics.total_count
-                         else
-                           epics(count_only: true).total_count
-                         end
+        epics.total_count
       end
 
       def milestones_count
-        @milestones_count ||= if strong_memoized?(:milestones)
-                                milestones.total_count
-                              else
-                                milestones(count_only: true).total_count
-                              end
+        milestones.total_count
       end
 
       # mbergeron: these aliases act as an adapter to the Gitlab::SearchResults
@@ -387,16 +366,10 @@ module Gitlab
         case scope
         when :projects
           base_options.merge(filters.slice(:include_archived, :autocomplete))
-        when :notes, :commits
+        when :notes, :commits, :milestones
           base_options.merge(filters.slice(:include_archived))
         when :merge_requests
           base_options.merge(add_related_ids(merge_request_scope_options, MergeRequest.name))
-        when :milestones
-          # Must pass 'issues' and 'merge_requests' to check
-          # if any of the features is available for projects in ApplicationClassProxy#project_ids_query
-          # Otherwise it will ignore project_ids and return milestones
-          # from projects with milestones disabled.
-          base_options.merge({ features: [:issues, :merge_requests] }, filters.slice(:include_archived))
         when :issues
           add_related_ids(work_item_scope_options(scope: 'issues'), Issue.name)
         when :work_items
@@ -440,7 +413,27 @@ module Gitlab
           work_item_scope_options.delete(:not_work_item_type_ids)
         end
 
-        work_item_scope_options
+        map_label_name_filter(work_item_scope_options)
+      end
+
+      # @note Reads the indexed label_names field so global search runs no unbounded LabelsFinder query.
+      #   A None or Any sentinel wins over real names, as in Issuables::LabelFilter.
+      def map_label_name_filter(options)
+        names = Array(options.delete(:label_name))
+        return options if names.empty?
+
+        names = names.map(&:to_s)
+
+        if names.any? { |name| name.casecmp?('none') }
+          options[:none_label_names] = true
+        elsif names.any? { |name| name.casecmp?('any') }
+          options[:any_label_names] = true
+        else
+          label_names = (Array(options[:label_names]) + names).uniq
+          options[:label_names] = label_names
+        end
+
+        options
       end
 
       def user_scope_options
@@ -453,26 +446,19 @@ module Gitlab
         )
       end
 
-      def scope_results(scope, klass, count_only:)
-        options = scope_options(scope).merge(count_only: count_only)
-
-        strong_memoize(memoize_key(scope, count_only: count_only)) do
-          klass.elastic_search(query, options: options)
+      def scope_results(scope, klass)
+        strong_memoize(scope) do
+          klass.elastic_search(query, options: scope_options(scope))
         end
       end
 
-      def memoize_key(scope, count_only:)
-        count_only ? :"#{scope}_results_count" : scope
+      def projects
+        scope_results :projects, Project
       end
 
-      def projects(count_only: false)
-        scope_results :projects, Project, count_only: count_only
-      end
-
-      def issues(scope: 'issues', page: 1, per_page: DEFAULT_PER_PAGE, count_only: false, preload_method: nil)
-        strong_memoize(memoize_key('issues', count_only: count_only)) do
-          options = scope_options(scope.to_sym).merge(count_only: count_only, per_page: per_page,
-            page: page, preload_method: preload_method)
+      def issues(scope: 'issues', page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
+        strong_memoize(:issues) do
+          options = scope_options(scope.to_sym).merge(per_page: per_page, page: page, preload_method: preload_method)
 
           search_query = ::Search::Elastic::WorkItemQueryBuilder.build(query: query, options: options)
 
@@ -482,43 +468,41 @@ module Gitlab
         end
       end
 
-      def work_items(page: 1, per_page: DEFAULT_PER_PAGE, count_only: false, preload_method: nil)
-        strong_memoize(memoize_key('work_items', count_only: count_only)) do
+      def work_items(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
+        strong_memoize(:work_items) do
           issues(
             scope: 'work_items',
             page: page,
             per_page: per_page,
-            count_only: count_only,
             preload_method: preload_method
           )
         end
       end
 
-      def milestones(count_only: false)
-        scope_results :milestones, Milestone, count_only: count_only
+      def milestones
+        scope_results :milestones, Milestone
       end
 
-      def merge_requests(count_only: false)
-        scope_results :merge_requests, MergeRequest, count_only: count_only
+      def merge_requests
+        scope_results :merge_requests, MergeRequest
       end
 
-      def notes(count_only: false)
-        scope_results :notes, Note, count_only: count_only
+      def notes
+        scope_results :notes, Note
       end
 
       def related_ids_for_notes(noteable_type)
         strong_memoize_with(:related_ids_for_notes, noteable_type) do
-          options = scope_options(:notes).merge(count_only: false, noteable_type: noteable_type, related_ids_only: true)
+          options = scope_options(:notes).merge(noteable_type: noteable_type, related_ids_only: true)
 
           notes_response = Note.elastic_search(query, options: options).response
           notes_response['hits']['hits'].filter_map { |hit| hit['_source']['noteable_id'] }.uniq
         end
       end
 
-      def epics(page: 1, per_page: DEFAULT_PER_PAGE, count_only: false, preload_method: nil)
-        strong_memoize(memoize_key('epics', count_only: count_only)) do
-          options = scope_options(:epics)
-            .merge(count_only: count_only, per_page: per_page, page: page, preload_method: preload_method)
+      def epics(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
+        strong_memoize(:epics) do
+          options = scope_options(:epics).merge(per_page: per_page, page: page, preload_method: preload_method)
           search_query = ::Search::Elastic::WorkItemQueryBuilder.build(query: query, options: options)
           ::Gitlab::Search::Client.execute_search(query: search_query, options: options) do |response|
             ::Search::Elastic::ResponseMapper.new(response, options)
@@ -526,38 +510,38 @@ module Gitlab
         end
       end
 
-      def users(page: 1, per_page: DEFAULT_PER_PAGE, count_only: false, preload_method: nil)
+      def users(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
         return Kaminari.paginate_array([]) unless allowed_to_read_users?
 
-        strong_memoize(memoize_key(:users, count_only: count_only)) do
-          users = scope_results(:users, User, count_only: count_only)
+        strong_memoize(:users) do
+          users = scope_results(:users, User)
           eager_load(users, page, per_page, preload_method, [:status])
         end
       end
 
-      def blobs(page: 1, per_page: DEFAULT_PER_PAGE, count_only: false, preload_method: nil)
+      def blobs(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
         return Kaminari.paginate_array([]) if query.blank?
 
-        strong_memoize(memoize_key(:blobs, count_only: count_only)) do
+        strong_memoize(:blobs) do
           Repository.__elasticsearch__.elastic_search_as_found_blob(
             query,
             page: (page || 1).to_i,
             per: per_page,
-            options: scope_options(:blobs).merge(count_only: count_only),
+            options: scope_options(:blobs),
             preload_method: preload_method
           )
         end
       end
 
-      def wiki_blobs(page: 1, per_page: DEFAULT_PER_PAGE, count_only: false)
+      def wiki_blobs(page: 1, per_page: DEFAULT_PER_PAGE)
         return Kaminari.paginate_array([]) if query.blank?
 
-        strong_memoize(memoize_key(:wiki_blobs, count_only: count_only)) do
+        strong_memoize(:wiki_blobs) do
           Wiki.__elasticsearch__.elastic_search_as_wiki_page(
             query,
             page: (page || 1).to_i,
             per: per_page,
-            options: scope_options(:wiki_blobs).merge(count_only: count_only)
+            options: scope_options(:wiki_blobs)
           )
         end
       end
@@ -568,15 +552,15 @@ module Gitlab
       # hitting ES twice for any page that's not page 1, and that's something we want to avoid.
       #
       # It is safe to memoize the page we get here because this method is _always_ called before `#commits_count`
-      def commits(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil, count_only: false)
+      def commits(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
         return Kaminari.paginate_array([]) if query.blank?
 
-        strong_memoize(memoize_key(:commits, count_only: count_only)) do
+        strong_memoize(:commits) do
           Repository.find_commits_by_message_with_elastic(
             query,
             page: (page || 1).to_i,
             per_page: per_page,
-            options: scope_options(:commits).merge(count_only: count_only),
+            options: scope_options(:commits),
             preload_method: preload_method
           )
         end
@@ -646,6 +630,12 @@ module Gitlab
           :not_target_branch,
           :author_username,
           :not_author_username,
+          :assignee_ids,
+          :not_assignee_ids,
+          :created_after,
+          :created_before,
+          :updated_after,
+          :updated_before,
           :label_name,
           :fields
         )

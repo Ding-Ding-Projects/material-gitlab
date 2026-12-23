@@ -16,20 +16,20 @@ RSpec.describe 'admin/users/_user_type.html.haml', feature_category: :user_manag
   end
 
   it 'renders frontend placeholder' do
-    expect(rendered).to have_selector "#js-user-type[data-user-type='regular']"
-    expect(rendered).to have_selector "#js-user-type[data-is-current-user='false']"
+    expect(rendered).to have_css "#js-user-type[data-user-type='regular']"
+    expect(rendered).to have_css "#js-user-type[data-is-current-user='false']"
   end
 
   it 'renders loading icon' do
-    expect(rendered).to have_selector '#js-user-type .gl-spinner-container.gl-mb-6.gl-inline-block'
-    expect(rendered).to have_selector '.gl-spinner-md'
+    expect(rendered).to have_css '#js-user-type .gl-spinner-container.gl-mb-6.gl-inline-block'
+    expect(rendered).to have_css '.gl-spinner-md'
   end
 
   context 'when user is current user' do
     let_it_be(:is_current_user) { true }
 
     it 'renders frontend placeholder' do
-      expect(rendered).to have_selector "#js-user-type[data-is-current-user='true']"
+      expect(rendered).to have_css "#js-user-type[data-is-current-user='true']"
     end
   end
 end

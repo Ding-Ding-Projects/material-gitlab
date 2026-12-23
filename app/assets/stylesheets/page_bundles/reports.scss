@@ -42,10 +42,6 @@
   display: flex;
 }
 
-.report-block-list-issue-description-text::after {
-  content: '\00a0';
-}
-
 .report-block-list-issue-description {
   align-content: space-around;
   align-items: flex-start;

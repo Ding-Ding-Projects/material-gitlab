@@ -1,11 +1,11 @@
 import { nextTick } from 'vue';
 import { GlLoadingIcon, GlAvatar, GlFilteredSearchToken } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
+import { HTTP_STATUS_NOT_FOUND } from '@gitlab/frontend-utils';
 import { stubComponent } from 'helpers/stub_component';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import AuditFilterToken from 'ee/audit_events/components/tokens/shared/audit_filter_token.vue';
 import { createAlert } from '~/alert';
-import { HTTP_STATUS_NOT_FOUND } from '~/lib/utils/http_status';
 
 jest.mock('~/alert');
 
@@ -27,6 +27,7 @@ describe('AuditFilterToken', () => {
     wrapper.findAllComponentsByTestId('audit-filter-suggestion');
   const findFilteredSearchToken = () => wrapper.findComponentByTestId('filtered-search-token');
   const findItemAvatar = () => wrapper.findComponentByTestId('audit-filter-item-avatar');
+  // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
   const findLoadingIcon = (type) => wrapper.find(type).findComponent(GlLoadingIcon);
   const findViewLoadingIcon = () => findLoadingIcon('.view');
   const findSuggestionsLoadingIcon = () => findLoadingIcon('.suggestions');

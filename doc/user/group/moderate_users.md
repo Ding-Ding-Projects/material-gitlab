@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Moderate users
 ---
 
@@ -32,7 +32,7 @@ You should ban a user when you want to block them from the group.
 
 A banned user:
 
-- Cannot access the group or any of repositories.
+- Cannot access the group or any of its repositories.
 - Cannot use [slash commands](../project/integrations/gitlab_slack_application.md#slash-commands).
 - Does not occupy a [seat](../free_user_limit.md).
 
@@ -55,7 +55,7 @@ To manually ban a user:
 
 ### Unban a user
 
-To unban a user with the GraphQL API, see [`Mutation.namespaceBanDestroy`](../../api/graphql/reference/_index.md#mutationnamespacebandestroy).
+To unban a user with the GraphQL API, see [`Mutation.namespaceBanDestroy`](../../api/graphql/reference/mutations.md#namespacebandestroy).
 
 <i class="fa-youtube-play" aria-hidden="true"></i>
 For a demo on unbanning a user at the group level, see [Namespace level ban - Unbanning a user](https://www.youtube.com/watch?v=mTQVbP3MQrs).
@@ -85,6 +85,7 @@ To unban a user:
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461339) in GitLab 17.1 [with a feature flag](../../administration/feature_flags/_index.md) named `group_remove_dormant_members`. Disabled by default.
 - [Released](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/178851) as a [beta](../../policy/development_stages_support.md#beta) feature in GitLab 17.9.
+- Feature flag `group_remove_dormant_members` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/461567) in GitLab 18.0.
 
 {{< /history >}}
 

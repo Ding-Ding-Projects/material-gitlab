@@ -41,7 +41,7 @@ describe('isValidFilter', () => {
     ${'verified'} | ${null}        | ${false}
     ${'verified'} | ${undefined}   | ${false}
     ${'verified'} | ${[]}          | ${false}
-  `('returns $expected when data is $data and array is $array', ({ data, array, expected }) => {
+  `('returns $expected for data $data and array $array', ({ data, array, expected }) => {
     expect(isValidFilter(data, array)).toBe(expected);
   });
 });
@@ -78,7 +78,7 @@ describe('processFilters', () => {
 });
 
 describe('extractFiltersFromQuery', () => {
-  it('returns empty array when no query parameters provided', () => {
+  it('returns empty array if no query parameters are provided', () => {
     expect(extractFiltersFromQuery({})).toStrictEqual([]);
   });
 

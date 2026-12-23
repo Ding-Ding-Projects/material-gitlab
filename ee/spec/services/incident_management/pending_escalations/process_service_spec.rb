@@ -54,7 +54,8 @@ RSpec.describe IncidentManagement::PendingEscalations::ProcessService, feature_c
     end
 
     shared_examples 'sends an on-call notification email' do
-      let(:notification_async) { double(NotificationService::Async) }
+      # `.async` returns NotificationService::Async, which only has method_missing; the EE prepend defines these methods on NotificationService.
+      let(:notification_async) { instance_double(NotificationService) }
 
       specify do
         allow(NotificationService).to receive_message_chain(:new, :async).and_return(notification_async)

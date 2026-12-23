@@ -19,7 +19,7 @@ RSpec.describe Vulnerabilities::OrphanedRemediationsCleanupWorker, feature_categ
     create_list(:vulnerabilities_remediation, 2, findings: [])
   end
 
-  let(:service_double) { instance_double('Vulnerabilities::Remediations::BatchDestroyService', :execute) }
+  let(:service_double) { instance_double(Vulnerabilities::Remediations::BatchDestroyService, :execute) }
   let(:service_response) { ServiceResponse.success(payload: { rows_deleted: orphaned_remediations.count }) }
 
   before do
@@ -69,8 +69,8 @@ RSpec.describe Vulnerabilities::OrphanedRemediationsCleanupWorker, feature_categ
       context 'when a batch raise an exception' do
         let(:expected_metadata) { { batches: 1, rows_deleted: 1 } }
 
-        let(:service_double) { instance_double('Vulnerabilities::Remediations::BatchDestroyService', :execute) }
-        let(:failing_double) { instance_double('Vulnerabilities::Remediations::BatchDestroyService', :execute) }
+        let(:service_double) { instance_double(Vulnerabilities::Remediations::BatchDestroyService, :execute) }
+        let(:failing_double) { instance_double(Vulnerabilities::Remediations::BatchDestroyService, :execute) }
 
         before do
           allow(service_double).to receive(:execute).and_return(ServiceResponse.success(payload: { rows_deleted: 1 }))

@@ -83,7 +83,7 @@ export default {
   <section-layout :show-remove-button="false">
     <template #content>
       <gl-disclosure-dropdown
-        v-gl-tooltip.right.viewport
+        v-gl-tooltip.right
         :disabled="disabled"
         fluid-width
         :items="filtersWithExtraAttributes"
@@ -98,7 +98,7 @@ export default {
 
         <template #list-item="{ item }">
           <div
-            v-gl-tooltip.right.viewport="{
+            v-gl-tooltip.right="{
               disabled: !filterDisabled(item.value),
               title: filterTooltip(item),
             }"

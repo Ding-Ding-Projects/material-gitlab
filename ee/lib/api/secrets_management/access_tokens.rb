@@ -12,7 +12,7 @@ module API
       helpers do
         def issue_access_token(secrets_manager)
           require_token_authentication!
-          not_found! unless secrets_manager&.active?
+          not_found! unless secrets_manager&.usable_after_refresh?
 
           result = ::SecretsManagement::ApiAccess::IssueTokenService
             .new(secrets_manager, current_user, auth_via: secrets_manager_auth_via)
@@ -52,6 +52,7 @@ module API
           desc 'Create a Secrets Manager access token for a project' do
             detail 'Mints a short-lived JWT for reading the project secrets directly from OpenBao. ' \
               'Introduced in GitLab 19.2.'
+            hidden true
             success ::API::Entities::SecretsManagement::AccessToken
             failure [
               { code: 401, message: 'Unauthorized' },
@@ -82,6 +83,7 @@ module API
           desc 'Create a Secrets Manager access token for a group' do
             detail 'Mints a short-lived JWT for reading the group secrets directly from OpenBao. ' \
               'Introduced in GitLab 19.2.'
+            hidden true
             success ::API::Entities::SecretsManagement::AccessToken
             failure [
               { code: 401, message: 'Unauthorized' },

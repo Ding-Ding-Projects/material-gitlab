@@ -4,8 +4,7 @@
  * Used in environments table.
  */
 
-import { GlTooltipDirective, GlButton, GlModalDirective } from '@gitlab/ui';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { GlTooltipDirective, GlButton, GlModalDirective, hideGlTooltip } from '@gitlab/ui';
 import { s__, sprintf } from '~/locale';
 import setEnvironmentToStopMutation from '../graphql/mutations/set_environment_to_stop.mutation.graphql';
 import isEnvironmentStoppingQuery from '../graphql/queries/is_environment_stopping.query.graphql';
@@ -33,11 +32,6 @@ export default {
       },
     },
   },
-  i18n: {
-    stopTitle: s__('Environments|Stop environment'),
-    stopLabel: s__('Environments|Stop environment %{environmentName}'),
-    stoppingTitle: s__('Environments|Stopping environment'),
-  },
   data() {
     return {
       isLoading: false,
@@ -49,15 +43,19 @@ export default {
       return this.environment.state === 'stopping' || this.isEnvironmentStopping || this.isLoading;
     },
     title() {
-      return this.isLoadingState ? this.$options.i18n.stoppingTitle : this.$options.i18n.stopTitle;
+      return this.isLoadingState
+        ? s__('Environments|Stopping environment')
+        : s__('Environments|Stop environment');
     },
     stopLabel() {
-      return sprintf(this.$options.i18n.stopLabel, { environmentName: this.environment?.name });
+      return sprintf(s__('Environments|Stop environment %{environmentName}'), {
+        environmentName: this.environment?.name,
+      });
     },
   },
   methods: {
     onClick() {
-      this.$root.$emit(BV_HIDE_TOOLTIP, this.$options.stopEnvironmentTooltipId);
+      hideGlTooltip(this.$options.stopEnvironmentTooltipId);
       this.$apollo.mutate({
         mutation: setEnvironmentToStopMutation,
         variables: { environment: this.environment },

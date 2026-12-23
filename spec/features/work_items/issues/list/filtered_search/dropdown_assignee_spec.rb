@@ -10,8 +10,11 @@ RSpec.describe 'Dropdown assignee', :js, feature_category: :planning_views do
   let_it_be(:issue) { create(:issue, project: project) }
 
   describe 'behavior' do
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
+
+    before do
       sign_in(user)
 
       visit project_work_items_path(project)
@@ -33,8 +36,11 @@ RSpec.describe 'Dropdown assignee', :js, feature_category: :planning_views do
   end
 
   describe 'selecting from dropdown without Ajax call' do
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
+
+    before do
       sign_in(user)
 
       visit project_work_items_path(project)
@@ -55,7 +61,7 @@ RSpec.describe 'Dropdown assignee', :js, feature_category: :planning_views do
     end
   end
 
-  context 'assignee suggestions' do
+  context 'with assignee suggestions' do
     let!(:group) { create(:group) }
     let!(:group_project) { create(:project, namespace: group) }
     let!(:group_user) { create(:user) }
@@ -107,7 +113,7 @@ RSpec.describe 'Dropdown assignee', :js, feature_category: :planning_views do
       expect(page).to have_text subgroup_user.name
       expect(page).to have_text invited_to_project_group_user.name
       expect(page).to have_text invited_to_group_group_user.name
-      expect(page).not_to have_text subsubgroup_user.name
+      expect(page).to have_no_text subsubgroup_user.name
     end
   end
 end

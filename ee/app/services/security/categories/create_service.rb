@@ -40,7 +40,7 @@ module Security
       end
 
       def permitted?
-        current_user.can?(:admin_security_attributes, root_namespace)
+        Ability.allowed?(current_user, :admin_security_attributes, root_namespace)
       end
 
       def predefined_service_failed?
@@ -71,6 +71,7 @@ module Security
           target: category,
           message: "Created security category #{category.name}",
           additional_details: {
+            organization_id: root_namespace.organization_id,
             category_name: category.name,
             category_description: category.description,
             multiple_selection: category.multiple_selection,

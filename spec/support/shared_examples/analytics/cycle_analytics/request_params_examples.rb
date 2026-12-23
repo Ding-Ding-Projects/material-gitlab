@@ -78,7 +78,7 @@ RSpec.shared_examples 'unlicensed cycle analytics request params' do
 
   describe 'optional `value_stream`' do
     context 'when `value_stream` is not empty' do
-      let(:value_stream) { instance_double('Analytics::CycleAnalytics::ValueStream') }
+      let(:value_stream) { instance_double(Analytics::CycleAnalytics::ValueStream) }
 
       before do
         params[:value_stream] = value_stream

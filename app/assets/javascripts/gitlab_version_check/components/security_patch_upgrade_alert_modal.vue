@@ -1,7 +1,7 @@
 <script>
 import { GlModal, GlSprintf, GlLink, GlButton } from '@gitlab/ui';
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import { glEmojiTag } from '~/emoji';
+import { buildGlEmojiTag } from '~/emoji/gl_emoji_tag';
 import { s__, sprintf } from '~/locale';
 import Tracking from '~/tracking';
 import { getHideAlertModalCookie, setHideAlertModalCookie } from '../utils';
@@ -15,22 +15,6 @@ import {
 
 export default {
   name: 'SecurityPatchUpgradeAlertModal',
-  i18n: {
-    modalTitle: s__('VersionCheck|Important notice - Critical patch release'),
-    modalBodyNoStableVersions: s__(
-      'VersionCheck|You are currently on version %{currentVersion}! We strongly recommend upgrading your GitLab installation immediately.',
-    ),
-    modalBodyStableVersions: s__(
-      'VersionCheck|You are currently on version %{currentVersion}! We strongly recommend upgrading your GitLab installation to one of the following versions immediately: %{latestStableVersions}.',
-    ),
-    additionalAvailablePatch: s__(
-      'VersionCheck|Additionally, there is an available stable patch for your current GitLab minor version: %{latestStableVersionOfMinor}',
-    ),
-    modalDetails: s__('VersionCheck|%{details}'),
-    learnMore: s__('VersionCheck|Learn more about this critical patch release.'),
-    primaryButtonText: s__('VersionCheck|Upgrade now'),
-    secondaryButtonText: s__('VersionCheck|Remind me again in 3 days'),
-  },
   components: {
     GlModal,
     GlSprintf,
@@ -69,24 +53,35 @@ export default {
   },
   computed: {
     alertEmoji() {
-      return glEmojiTag('rotating_light');
+      return buildGlEmojiTag('rotating_light');
+    },
+    // Guards against a stale response recommending the version already running.
+    recommendedStableVersions() {
+      return (this.latestStableVersions || []).filter((v) => v !== this.currentVersion);
     },
     modalBody() {
-      if (this.latestStableVersions?.length > 0) {
-        return this.$options.i18n.modalBodyStableVersions;
+      if (this.recommendedStableVersions.length > 0) {
+        return s__(
+          'VersionCheck|You are currently on version %{currentVersion}! We strongly recommend upgrading your GitLab installation to one of the following versions immediately: %{latestStableVersions}.',
+        );
       }
 
-      return this.$options.i18n.modalBodyNoStableVersions;
+      return s__(
+        'VersionCheck|You are currently on version %{currentVersion}! We strongly recommend upgrading your GitLab installation immediately.',
+      );
     },
     modalDetails() {
-      return sprintf(this.$options.i18n.modalDetails, { details: this.details });
+      return sprintf(s__('VersionCheck|%{details}'), { details: this.details });
     },
     latestStableVersionsStrings() {
-      return this.latestStableVersions?.length > 0 ? this.latestStableVersions.join(', ') : '';
+      return this.recommendedStableVersions.length > 0
+        ? this.recommendedStableVersions.join(', ')
+        : '';
     },
     showLatestStableVersionOfMinor() {
       return (
         this.latestStableVersionOfMinor &&
+        this.latestStableVersionOfMinor !== this.currentVersion &&
         !this.latestStableVersionsStrings.includes(this.latestStableVersionOfMinor)
       );
     },
@@ -138,7 +133,9 @@ export default {
   >
     <template #modal-title>
       <span v-safe-html:[$options.safeHtmlConfig]="alertEmoji"></span>
-      <span data-testid="alert-modal-title">{{ $options.i18n.modalTitle }}</span>
+      <span data-testid="alert-modal-title">{{
+        s__('VersionCheck|Important notice - Critical patch release')
+      }}</span>
     </template>
     <template #default>
       <div data-testid="alert-modal-body" class="gl-mb-6">
@@ -151,7 +148,13 @@ export default {
           </template>
         </gl-sprintf>
         <div v-if="showLatestStableVersionOfMinor" class="gl-mt-6">
-          <gl-sprintf :message="$options.i18n.additionalAvailablePatch">
+          <gl-sprintf
+            :message="
+              s__(
+                'VersionCheck|Additionally, there is an available stable patch for your current GitLab minor version: %{latestStableVersionOfMinor}',
+              )
+            "
+          >
             <template #latestStableVersionOfMinor>
               <span class="gl-font-bold">{{ latestStableVersionOfMinor }}</span>
             </template>
@@ -162,19 +165,19 @@ export default {
         {{ modalDetails }}
       </div>
       <gl-link :href="$options.ABOUT_RELEASES_PAGE" @click="trackLearnMoreClick">{{
-        $options.i18n.learnMore
+        s__('VersionCheck|Learn more about this critical patch release.')
       }}</gl-link>
     </template>
     <template #modal-footer>
       <gl-button data-testid="alert-modal-remind-button" @click="trackRemindMeLaterClick">{{
-        $options.i18n.secondaryButtonText
+        s__('VersionCheck|Remind me again in 3 days')
       }}</gl-button>
       <gl-button
         data-testid="alert-modal-upgrade-button"
         :href="$options.UPGRADE_DOCS_URL"
         variant="confirm"
         @click="trackUpgradeNowClick"
-        >{{ $options.i18n.primaryButtonText }}</gl-button
+        >{{ s__('VersionCheck|Upgrade now') }}</gl-button
       >
     </template>
   </gl-modal>

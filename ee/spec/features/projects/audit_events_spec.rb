@@ -12,11 +12,10 @@ RSpec.describe 'Projects > Audit events', :js, feature_category: :audit_events d
 
   before do
     project.add_maintainer(user)
-    stub_feature_flags(show_role_details_in_drawer: false)
     sign_in(user)
   end
 
-  context 'unlicensed' do
+  context 'when unlicensed' do
     before do
       stub_licensed_features(audit_events: false)
     end
@@ -32,11 +31,11 @@ RSpec.describe 'Projects > Audit events', :js, feature_category: :audit_events d
     it 'does not have audit events button in head nav bar' do
       visit edit_project_path(project)
 
-      expect(page).not_to have_link('Audit events')
+      expect(page).to have_no_link('Audit events')
     end
   end
 
-  context 'unlicensed but we show promotions' do
+  context 'when unlicensed but we show promotions' do
     before do
       stub_licensed_features(audit_events: false)
       allow(License).to receive(:current).and_return(nil)
@@ -65,7 +64,7 @@ RSpec.describe 'Projects > Audit events', :js, feature_category: :audit_events d
     it 'does not have Project audit events in the header' do
       visit project_audit_events_path(project)
 
-      expect(page).not_to have_content('Project audit events')
+      expect(page).to have_no_content('Project audit events')
     end
   end
 
@@ -102,7 +101,7 @@ RSpec.describe 'Projects > Audit events', :js, feature_category: :audit_events d
 
       click_button 'Remove deploy key'
 
-      expect(page).not_to have_button('Remove deploy key', wait: 10)
+      expect(page).to have_no_button('Remove deploy key', wait: 10)
 
       visit project_audit_events_path(project)
 
@@ -114,16 +113,14 @@ RSpec.describe 'Projects > Audit events', :js, feature_category: :audit_events d
   end
 
   describe 'changing a user access level' do
-    before do
+    before_all do
       project.add_developer(pete)
     end
 
     it "appears in the project's audit events" do
       visit project_project_members_path(project)
 
-      page.within find_member_row(pete) do
-        select_from_listbox 'Maintainer', from: 'Developer'
-      end
+      update_role_in_drawer(find_member_row(pete), from: 'Developer', to: 'Maintainer')
 
       wait_for_all_requests
 
@@ -138,9 +135,12 @@ RSpec.describe 'Projects > Audit events', :js, feature_category: :audit_events d
   end
 
   describe 'changing merge request approval permission for authors and reviewers' do
+    before_all do
+      project.add_developer(pete)
+    end
+
     before do
       stub_licensed_features(merge_request_approvers: true)
-      project.add_developer(pete)
     end
 
     it "appears in the project's audit events", :js do
@@ -198,15 +198,15 @@ RSpec.describe 'Projects > Audit events', :js, feature_category: :audit_events d
       it_behaves_like 'audit events date filter'
     end
 
-    context 'signed in as a developer' do
+    context 'when signed in as a developer' do
       before do
         project.add_developer(pete)
         sign_in(pete)
       end
 
       describe 'filter by author' do
-        let_it_be(:audit_event_1) { create(:audit_events_project_audit_event, project_id: project.id, created_at: Date.today, ip_address: '1.1.1.1', author_id: pete.id) }
-        let_it_be(:audit_event_2) { create(:audit_events_project_audit_event, project_id: project.id, created_at: Date.today, ip_address: '0.0.0.0', author_id: user.id) }
+        let_it_be(:audit_event_1) { create(:audit_events_project_audit_event, project_id: project.id, created_at: Date.current, ip_address: '1.1.1.1', author_id: pete.id) }
+        let_it_be(:audit_event_2) { create(:audit_events_project_audit_event, project_id: project.id, created_at: Date.current, ip_address: '0.0.0.0', author_id: user.id) }
         let_it_be(:author) { user }
 
         it_behaves_like 'audit events author filtering without entity admin permission'

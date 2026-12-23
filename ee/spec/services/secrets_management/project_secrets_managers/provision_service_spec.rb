@@ -11,12 +11,19 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::ProvisionService, :git
   subject(:result) { service.execute }
 
   before do
-    stub_feature_flags(secrets_manager_paid_experience: false)
+    stub_secrets_manager_entitlement
   end
 
   describe '#execute' do
     it_behaves_like 'a secrets manager entitlement gate' do
       let(:gated_action) { 'provisioned' }
+    end
+
+    it 'records the activation for readers on lagging replicas' do
+      expect(SecretsManagement::ProjectSecretsManager.sticking)
+        .to receive(:stick).with(:project_secrets_manager, project.id).and_call_original
+
+      expect(result).to be_success
     end
 
     it 'enables the secret engine for the project and activates the secret manager', :aggregate_failures do
@@ -81,25 +88,14 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::ProvisionService, :git
 
     it_behaves_like 'an operation requiring an exclusive project secret operation lease', 120.seconds
 
-    context 'when the secrets manager is already active' do
-      before do
-        secrets_manager.activate!
-      end
+    context 'with shared provision behaviour' do
+      let(:full_namespace_path) { secrets_manager.full_project_namespace_path }
+      let(:privileged_jwt_class) { SecretsManagement::ProjectSecretsManagerJwt }
+      let(:payload_key) { :project_secrets_manager }
 
-      it 'completes successfully without changing the status' do
-        expect(result).to be_success
-        expect(secrets_manager.reload).to be_active
-
-        # Verify the engines are still mounted
-        expect_kv_secret_engine_to_be_mounted(
-          secrets_manager.full_project_namespace_path,
-          secrets_manager.ci_secrets_mount_path
-        )
-        expect_jwt_auth_engine_to_be_mounted(
-          secrets_manager.full_project_namespace_path,
-          secrets_manager.ci_auth_mount
-        )
-      end
+      it_behaves_like 'a secrets manager provision service'
+      it_behaves_like 'a secrets manager provision service granting the Maintainer default'
+      it_behaves_like 'a secrets manager provision service granting the Developer default'
     end
 
     context 'when the parent namespace has already been enabled' do
@@ -284,7 +280,7 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::ProvisionService, :git
         expect(jwt_role).to be_present
 
         # Verify the specifics of JWT role configuration
-        expect(jwt_role["bound_audiences"]).to include('http://127.0.0.1:9800')
+        expect(jwt_role["bound_audiences"]).to include(SecretsManagement::OpenbaoTestSetup::SERVER_ADDRESS_WITH_HTTP)
       end
     end
 
@@ -330,7 +326,6 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::ProvisionService, :git
       jwt = sign_test_jwt(
         {
           project_id: project.id.to_s,
-          groups: [101, 102, 103],
           user_id: user.id.to_s,
           sub: "user:#{user.username}",
           member_role_id: '7',
@@ -351,9 +346,6 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::ProvisionService, :git
       expect(policies).to include(
         "users/direct/user_#{user.id}",
         "users/direct/member_role_7",
-        "users/direct/group_101",
-        "users/direct/group_102",
-        "users/direct/group_103",
         "users/roles/deploy"
       )
     end
@@ -515,16 +507,17 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::ProvisionService, :git
       end
     end
 
-    it 'assign groups more than 25 groups' do
+    # Group grants are deprecated. Rails no longer sends the claim, and the CEL
+    # no longer maps it, so a forged claim must not attach group policies either.
+    it 'ignores a groups claim' do
       result
 
-      many = (1..30).to_a
       jwt = sign_test_jwt(
         project_id: project.id.to_s,
         user_id: user.id.to_s,
         sub: "user:#{user.username}",
         secrets_manager_scope: 'user',
-        groups: many
+        groups: [101, 102, 103]
       )
 
       client = secrets_manager_client.with_namespace(secrets_manager.full_project_namespace_path)
@@ -536,8 +529,33 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::ProvisionService, :git
 
       policies = resp.dig('auth', 'policies') || []
 
-      group_policies = policies.grep(%r{\Ausers/direct/group_})
-      expect(group_policies.size).to eq(30)
+      expect(policies).to be_present
+      expect(policies.grep(%r{\Ausers/direct/group_})).to be_empty
+    end
+
+    it 'ignores a groups claim on the API mount' do
+      result
+
+      jwt = sign_test_jwt(
+        project_id: project.id.to_s,
+        user_id: user.id.to_s,
+        sub: "user:#{user.username}",
+        secrets_manager_scope: 'api',
+        auth_via: 'personal_access_token',
+        groups: [101, 102, 103]
+      )
+
+      client = secrets_manager_client.with_namespace(secrets_manager.full_project_namespace_path)
+      resp = client.cel_login_jwt(
+        mount_path: secrets_manager.api_auth_mount,
+        role: secrets_manager.api_auth_role,
+        jwt: jwt
+      )
+
+      policies = resp.dig('auth', 'policies') || []
+
+      expect(policies).to be_present
+      expect(policies.grep(%r{\Aapi/users/direct/group_})).to be_empty
     end
   end
 

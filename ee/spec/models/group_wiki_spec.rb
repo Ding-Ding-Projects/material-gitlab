@@ -16,16 +16,14 @@ RSpec.describe GroupWiki, feature_category: :wiki do
 
       it 'tracks the repository storage in the database' do
         # Use a custom storage shard value, to make sure we're not falling back to the default.
-        allow(subject).to receive(:repository_storage).and_return(shard)
-        allow(subject).to receive(:default_branch).and_return('bar')
+        allow(wiki).to receive_messages(repository_storage: shard, default_branch: 'bar', repository_exists?: true)
 
         # Don't actually create the repository, because the storage shard doesn't exist.
-        expect(subject.repository).to receive(:create_if_not_exists)
-        allow(subject).to receive(:repository_exists?).and_return(true)
+        expect(wiki.repository).to receive(:create_if_not_exists)
 
-        expect(subject).to receive(:track_wiki_repository).with(shard)
+        expect(wiki).to receive(:track_wiki_repository).with(shard)
 
-        subject.create_wiki_repository
+        wiki.create_wiki_repository
       end
     end
 
@@ -36,15 +34,15 @@ RSpec.describe GroupWiki, feature_category: :wiki do
         let(:wiki_container) { wiki_container_without_repo }
 
         it 'creates a new entry' do
-          expect { subject.track_wiki_repository(shard) }.to change { wiki_container.group_wiki_repository }
+          expect { wiki.track_wiki_repository(shard) }.to change { wiki_container.group_wiki_repository }
             .from(nil).to(kind_of(GroupWikiRepository))
         end
 
         it 'tracks the storage location' do
-          subject.track_wiki_repository(shard)
+          wiki.track_wiki_repository(shard)
 
           expect(wiki_container.group_wiki_repository).to have_attributes(
-            disk_path: subject.storage.disk_path,
+            disk_path: wiki.storage.disk_path,
             shard_name: shard
           )
         end
@@ -55,20 +53,20 @@ RSpec.describe GroupWiki, feature_category: :wiki do
           end
 
           it 'does not attempt to create a new entry' do
-            expect { subject.track_wiki_repository(shard) }.not_to change { wiki_container.group_wiki_repository }
+            expect { wiki.track_wiki_repository(shard) }.not_to change { wiki_container.group_wiki_repository }
           end
         end
       end
 
       context 'when a tracking entry exists' do
         it 'does not create a new entry in the database' do
-          expect { subject.track_wiki_repository(shard) }.not_to change { wiki_container.group_wiki_repository }
+          expect { wiki.track_wiki_repository(shard) }.not_to change { wiki_container.group_wiki_repository }
         end
 
         it 'updates the storage location' do
-          expect(subject.storage).to receive(:disk_path).and_return('fancy/new/path')
+          expect(wiki.storage).to receive(:disk_path).and_return('fancy/new/path')
 
-          subject.track_wiki_repository(shard)
+          wiki.track_wiki_repository(shard)
 
           expect(wiki_container.group_wiki_repository).to have_attributes(
             disk_path: 'fancy/new/path',
@@ -82,9 +80,9 @@ RSpec.describe GroupWiki, feature_category: :wiki do
           end
 
           it 'does not update the storage location' do
-            allow(subject.storage).to receive(:disk_path).and_return('fancy/new/path')
+            allow(wiki.storage).to receive(:disk_path).and_return('fancy/new/path')
 
-            subject.track_wiki_repository(shard)
+            wiki.track_wiki_repository(shard)
 
             expect(wiki_container.group_wiki_repository).not_to have_attributes(
               disk_path: 'fancy/new/path',
@@ -97,7 +95,7 @@ RSpec.describe GroupWiki, feature_category: :wiki do
 
     describe '#storage' do
       it 'uses the group repository prefix' do
-        expect(subject.storage.base_dir).to start_with('@groups/')
+        expect(wiki.storage.base_dir).to start_with('@groups/')
       end
     end
 
@@ -105,26 +103,26 @@ RSpec.describe GroupWiki, feature_category: :wiki do
       it 'gets the repository storage from the container' do
         expect(wiki.container).to receive(:repository_storage).and_return('foo')
 
-        expect(subject.repository_storage).to eq 'foo'
+        expect(wiki.repository_storage).to eq 'foo'
       end
     end
 
     describe '#hashed_storage?' do
       it 'returns true' do
-        expect(subject.hashed_storage?).to be(true)
+        expect(wiki.hashed_storage?).to be(true)
       end
     end
 
     describe '#disk_path' do
       it 'returns the repository storage path' do
-        expect(subject.disk_path).to eq("#{subject.storage.disk_path}.wiki")
+        expect(wiki.disk_path).to eq("#{wiki.storage.disk_path}.wiki")
       end
     end
 
     describe '#after_wiki_activity' do
       context 'when a group_wiki_repository exists', :freeze_time do
         it 'updates last_repository_updated_at' do
-          expect { subject.send(:after_wiki_activity) }
+          expect { wiki.send(:after_wiki_activity) }
             .to change { wiki_container.group_wiki_repository.reload.last_repository_updated_at }
             .to(Time.current)
         end
@@ -136,7 +134,7 @@ RSpec.describe GroupWiki, feature_category: :wiki do
         end
 
         it 'does nothing' do
-          expect { subject.send(:after_wiki_activity) }.not_to raise_error
+          expect { wiki.send(:after_wiki_activity) }.not_to raise_error
         end
       end
 
@@ -146,7 +144,7 @@ RSpec.describe GroupWiki, feature_category: :wiki do
         end
 
         it 'does nothing' do
-          expect { subject.send(:after_wiki_activity) }.not_to change {
+          expect { wiki.send(:after_wiki_activity) }.not_to change {
             wiki_container.group_wiki_repository.reload.last_repository_updated_at
           }
         end
@@ -157,7 +155,7 @@ RSpec.describe GroupWiki, feature_category: :wiki do
       it 'updates group statistics' do
         expect(Groups::UpdateStatisticsWorker).to receive(:perform_async).with(wiki.container.id, [:wiki_size])
 
-        subject.send(:after_post_receive)
+        wiki.send(:after_post_receive)
       end
     end
 
@@ -177,7 +175,7 @@ RSpec.describe GroupWiki, feature_category: :wiki do
     end
 
     it 'does use Elasticsearch' do
-      expect(subject).to be_a(Elastic::WikiRepositoriesSearch)
+      expect(wiki).to be_a(Elastic::WikiRepositoriesSearch)
     end
   end
 

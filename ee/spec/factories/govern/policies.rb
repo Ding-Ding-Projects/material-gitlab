@@ -5,7 +5,7 @@ FactoryBot.define do
     namespace { association(:group) }
     organization { namespace.organization }
     sequence(:name) { |n| "govern-policy-#{n}" }
-    trigger_type { :deployment_requested }
+    trigger_type { :'project.before_settings_update' }
 
     trait :without_namespace do
       namespace { nil }

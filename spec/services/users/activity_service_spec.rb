@@ -7,16 +7,16 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
 
   let(:user) { create(:user, last_activity_on: last_activity_on) }
 
-  subject { described_class.new(author: user) }
+  subject(:service) { described_class.new(author: user) }
 
-  describe '#execute', :clean_gitlab_redis_shared_state do
+  describe '#execute', :clean_gitlab_redis_shared_state, :freeze_time do
     shared_examples 'does not update last_activity_on' do
       it 'does not update user attribute' do
-        expect { subject.execute }.not_to change { user.last_activity_on }
+        expect { service.execute }.not_to change { user.last_activity_on }
       end
 
       it 'does not track Snowplow event' do
-        subject.execute
+        service.execute
 
         expect_no_snowplow_event
       end
@@ -26,25 +26,32 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
       let(:last_activity_on) { nil }
 
       it 'updates last_activity_on for the user' do
-        expect { subject.execute }
-          .to change { user.last_activity_on }.from(last_activity_on).to(Date.today)
+        expect { service.execute }
+          .to change { user.last_activity_on }.from(last_activity_on).to(Date.current)
       end
     end
 
     context 'when last activity is in the past' do
-      let(:last_activity_on) { Date.today - 1.week }
+      let(:last_activity_on) { Date.current - 1.week }
 
       it 'updates last_activity_on for the user' do
-        expect { subject.execute }
+        expect { service.execute }
           .to change { user.last_activity_on }
                 .from(last_activity_on)
-                .to(Date.today)
+                .to(Date.current)
       end
 
       it 'tries to obtain ExclusiveLease' do
         expect(Gitlab::ExclusiveLease).to receive(:new).with("activity_service:#{user.id}", anything).and_call_original
 
-        subject.execute
+        service.execute
+      end
+
+      it 'excludes the write from query counting' do
+        recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { service.execute }
+
+        expect(user.reload.last_activity_on).to eq(Date.current)
+        expect(recorder.log).not_to include(a_string_including('UPDATE "users"'))
       end
 
       it 'tracks RedisHLL event' do
@@ -52,7 +59,7 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
           .to receive(:track_event)
           .with('unique_active_user', values: user.id)
 
-        subject.execute
+        service.execute
       end
 
       it_behaves_like 'Snowplow event tracking with RedisHLL context' do
@@ -87,14 +94,14 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
     end
 
     context 'when last activity is today' do
-      let(:last_activity_on) { Date.today }
+      let(:last_activity_on) { Date.current }
 
       it_behaves_like 'does not update last_activity_on'
 
       it 'does not try to obtain ExclusiveLease' do
         expect(Gitlab::ExclusiveLease).not_to receive(:new).with("activity_service:#{user.id}", anything)
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -116,7 +123,7 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
       end
 
       it 'does not raise' do
-        expect { subject.execute }.not_to raise_error
+        expect { service.execute }.not_to raise_error
       end
     end
 
@@ -131,11 +138,37 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
     end
   end
 
+  describe '#execute in a time zone ahead of the system zone', :clean_gitlab_redis_shared_state do
+    let(:last_activity_on) { nil }
+
+    around do |example|
+      Time.use_zone('Pacific/Kiritimati') do
+        travel_to(Time.utc(2026, 12, 17, 10, 5)) { example.run }
+      end
+    end
+
+    it 'records the date in Time.zone rather than the system zone' do
+      service.execute
+
+      expect(user.reload.last_activity_on).to eq(Date.new(2026, 12, 18))
+    end
+
+    context 'when last_activity_on is already the Time.zone date' do
+      let(:last_activity_on) { Date.new(2026, 12, 18) }
+
+      it 'does not try to obtain ExclusiveLease' do
+        expect(Gitlab::ExclusiveLease).not_to receive(:new).with("activity_service:#{user.id}", anything)
+
+        service.execute
+      end
+    end
+  end
+
   context 'with DB Load Balancing' do
     let(:user) { create(:user, last_activity_on: last_activity_on) }
 
     context 'when last activity is in the past' do
-      let(:user) { create(:user, last_activity_on: Date.today - 1.week) }
+      let(:user) { create(:user, last_activity_on: Date.current - 1.week) }
       let(:lb) { User.load_balancer }
 
       context 'database load balancing is configured' do
@@ -156,7 +189,7 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
 
           service.execute
 
-          expect(user.last_activity_on).to eq(Date.today)
+          expect(user.last_activity_on).to eq(Date.current)
           expect(::Gitlab::Database::LoadBalancing::SessionMap.current(lb)).to be_performed_write
           expect(::Gitlab::Database::LoadBalancing::SessionMap.current(lb)).not_to be_using_primary
         end
@@ -168,7 +201,7 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
         it 'updates user without error' do
           service.execute
 
-          expect(user.last_activity_on).to eq(Date.today)
+          expect(user.last_activity_on).to eq(Date.current)
         end
       end
     end

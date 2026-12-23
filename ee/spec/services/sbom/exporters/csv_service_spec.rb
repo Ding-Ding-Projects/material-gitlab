@@ -166,6 +166,31 @@ RSpec.describe Sbom::Exporters::CsvService, feature_category: :dependency_manage
       end
     end
 
+    context 'when the dependency is at a path inside an image' do
+      let_it_be(:source) do
+        create(:sbom_source,
+          source: { 'input_file' => { 'path' => 'usr/lib/ruby/bundler.gemspec', 'in_repository' => false } })
+      end
+
+      let_it_be(:image_occurrence) do
+        create(:sbom_occurrence, project: project, input_file_path: 'usr/lib/ruby/bundler.gemspec', source: source)
+      end
+
+      it 'writes the path as the location' do
+        expect(csv[0]['Location']).to eq('usr/lib/ruby/bundler.gemspec')
+      end
+    end
+
+    context 'when the dependency has no recorded file' do
+      let_it_be(:default_path_occurrence) do
+        create(:sbom_occurrence, project: project, input_file_path: Gitlab::Ci::Parsers::Sbom::Normalizer::DEFAULT_PATH)
+      end
+
+      it 'writes the default path as the location' do
+        expect(csv[0]['Location']).to eq(Gitlab::Ci::Parsers::Sbom::Normalizer::DEFAULT_PATH)
+      end
+    end
+
     context 'when license overrides are configured' do
       let_it_be(:bundler, freeze: false) { create(:sbom_component, :bundler) }
       let_it_be(:bundler_v1, freeze: false) { create(:sbom_component_version, component: bundler, version: '1.0.0') }

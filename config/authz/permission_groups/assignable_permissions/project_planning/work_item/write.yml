@@ -2,6 +2,9 @@
 name: write_work_item
 description: Grants the ability to create and update work items
 deprecated: true
+replaced_by:
+  - create_work_item
+  - update_work_item
 boundaries:
   - group
   - project

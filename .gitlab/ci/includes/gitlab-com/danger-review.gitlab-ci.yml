@@ -10,6 +10,7 @@ include:
       dry_run: true
 
 danger-review:
+  description: "Checks MR hygiene such as reviewers, labels, changelog and feature flag files, and posts hints"
   extends:
     - .default-retry
     - .ruby-node-cache
@@ -19,12 +20,14 @@ danger-review:
     - job: cache:node-modules
       optional: true
   before_script:
-    - (command -v git &> /dev/null && git config --global http.https://gitlab.com/gitlab-org/gitlab.proactiveAuth basic) || true
+    - git config --local http.proactiveAuth basic
     - source scripts/utils.sh
     - bundle_install_script
-    - yarn_install_script
+    - otel_span --kind dependency_install -- yarn_install_script
+    - fetch_merge_request_history_to_diff_base
   # extending from .review:rules:danger doesn't work
   rules: !reference [.review:rules:danger, rules]
 
 danger-review dry-run:
+  description: "Catches Danger rule changes that break the local Dangerfile run, without posting comments"
   rules: !reference [.review:rules:danger-local, rules]

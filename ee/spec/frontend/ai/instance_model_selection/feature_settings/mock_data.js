@@ -43,6 +43,7 @@ export const mockGitlabManagedModels = [
     modelProvider: 'Anthropic',
     modelDescription: 'Fast, cost-effective responses',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   {
     name: 'Claude Sonnet 3.7',
@@ -50,6 +51,7 @@ export const mockGitlabManagedModels = [
     modelProvider: 'Anthropic',
     modelDescription: 'Fast, cost-effective responses',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   {
     name: 'Claude Sonnet 4.6 - Anthropic',
@@ -57,6 +59,7 @@ export const mockGitlabManagedModels = [
     modelProvider: 'Anthropic',
     modelDescription: 'Fast, cost-effective responses',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
 ];
 
@@ -66,7 +69,22 @@ export const mockDefaultGitlabModel = {
   modelProvider: 'Anthropic',
   modelDescription: 'Fast, cost-effective responses',
   costIndicator: '$$$',
+  requiresPaidCredits: false,
 };
+
+export const mockLoadBalancedDefaultModel = {
+  name: 'Claude Sonnet 4.6',
+  ref: '__default__duo_agent_platform_agentic_chat',
+  modelProvider: 'Load-balanced',
+  modelDescription: 'Fast, cost-effective responses',
+  costIndicator: '$$$',
+  requiresPaidCredits: false,
+};
+
+export const mockModelsWithLoadBalancedDefault = [
+  mockLoadBalancedDefaultModel,
+  ...mockGitlabManagedModels,
+];
 
 export const mockCodeSuggestionsFeatureSettings = [
   {
@@ -78,6 +96,7 @@ export const mockCodeSuggestionsFeatureSettings = [
     selfHostedModel: null,
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
@@ -91,6 +110,7 @@ export const mockCodeSuggestionsFeatureSettings = [
     selfHostedModel: null,
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
@@ -106,10 +126,12 @@ export const mockDuoChatFeatureSettings = [
     provider: 'self_hosted',
     selfHostedModel: {
       id: 'gid://gitlab/Ai::SelfHostedModel/1',
+      name: 'Model 1',
       releaseState: 'GA',
     },
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
@@ -122,10 +144,12 @@ export const mockDuoChatFeatureSettings = [
     provider: 'self_hosted',
     selfHostedModel: {
       id: 'gid://gitlab/Ai::SelfHostedModel/1',
+      name: 'Model 1',
       releaseState: 'GA',
     },
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
@@ -138,17 +162,34 @@ export const mockDuoChatFeatureSettings = [
     provider: 'self_hosted',
     selfHostedModel: {
       id: 'gid://gitlab/Ai::SelfHostedModel/1',
+      name: 'Model 1',
       releaseState: 'GA',
     },
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
   },
 ];
 
-export const mockMergeRequestFeatureSettings = [
+export const mockInstanceModelSelectionFeatureSettings = mockDuoChatFeatureSettings.map(
+  (setting) => ({
+    ...setting,
+    provider: 'vendored',
+    selfHostedModel: null,
+    gitlabModel: mockGitlabManagedModels[0],
+    pinnedGitlabModel: {
+      name: mockGitlabManagedModels[0].name,
+      ref: mockGitlabManagedModels[0].ref,
+    },
+    defaultGitlabModel: mockGitlabManagedModels[0],
+    validGitlabModels: { nodes: mockGitlabManagedModels },
+  }),
+);
+
+const mockMergeRequestFeatureSettings = [
   {
     feature: 'summarize_review',
     title: 'Code Review Summary',
@@ -158,6 +199,7 @@ export const mockMergeRequestFeatureSettings = [
     selfHostedModel: null,
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
@@ -170,17 +212,19 @@ export const mockMergeRequestFeatureSettings = [
     provider: 'self_hosted',
     selfHostedModel: {
       id: 'gid://gitlab/Ai::SelfHostedModel/1',
+      name: 'Model 1',
       releaseState: 'GA',
     },
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
   },
 ];
 
-export const mockIssueFeatureSettings = [
+const mockIssueFeatureSettings = [
   {
     feature: 'duo_chat_summarize_comments',
     title: 'Discussion Summary',
@@ -190,13 +234,14 @@ export const mockIssueFeatureSettings = [
     selfHostedModel: null,
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
   },
 ];
 
-export const mockDuoAgentPlatformFeatureSettings = [
+const mockDuoAgentPlatformFeatureSettings = [
   {
     feature: 'duo_agent_platform',
     title: 'GitLab Duo Agent Platform - all agents',
@@ -205,10 +250,12 @@ export const mockDuoAgentPlatformFeatureSettings = [
     provider: 'self_hosted',
     selfHostedModel: {
       id: 'gid://gitlab/Ai::SelfHostedModel/1',
+      name: 'Model 1',
       releaseState: 'GA',
     },
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,
@@ -229,6 +276,11 @@ export const mockAgenticChatFeatureSetting = {
     modelProvider: 'Anthropic',
     modelDescription: 'Fast, cost-effective responses',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
+  },
+  pinnedGitlabModel: {
+    name: 'Claude Sonnet 4.6 - Anthropic',
+    ref: 'claude_sonnet_4_6',
   },
   defaultGitlabModel: mockDefaultGitlabModel,
   validGitlabModels: { nodes: mockGitlabManagedModels },
@@ -241,6 +293,7 @@ export const mockAgenticChatFeatureSetting = {
           name: 'Claude Sonnet 4.0',
           modelDescription: 'Fast, cost-effective responses',
           costIndicator: '$$$',
+          requiresPaidCredits: false,
           allowed: true,
         },
         {
@@ -248,6 +301,7 @@ export const mockAgenticChatFeatureSetting = {
           name: 'Claude Sonnet 3.7',
           modelDescription: 'Fast, cost-effective responses',
           costIndicator: '$$$',
+          requiresPaidCredits: false,
           allowed: false,
         },
         {
@@ -256,6 +310,7 @@ export const mockAgenticChatFeatureSetting = {
           modelProvider: 'Anthropic',
           modelDescription: 'Fast, cost-effective responses',
           costIndicator: '$$$',
+          requiresPaidCredits: false,
           allowed: true,
         },
       ],
@@ -263,7 +318,18 @@ export const mockAgenticChatFeatureSetting = {
   },
 };
 
-export const mockOtherDuoFeaturesSettings = [
+export const mockDuoDeveloperFeatureSetting = {
+  feature: 'duo_developer',
+  title: 'Duo Developer',
+  provider: 'unassigned',
+  validModels: { nodes: [] },
+  validGitlabModels: { nodes: mockGitlabManagedModels },
+  defaultGitlabModel: mockDefaultGitlabModel,
+  gitlabModel: null,
+  pinnedGitlabModel: null,
+};
+
+const mockOtherDuoFeaturesSettings = [
   {
     feature: 'glab_ask_git_command',
     title: 'GitLab Duo for CLI',
@@ -273,6 +339,7 @@ export const mockOtherDuoFeaturesSettings = [
     selfHostedModel: null,
     validModels: { nodes: mockSelfHostedModels },
     gitlabModel: null,
+    pinnedGitlabModel: null,
     defaultGitlabModel: null,
     validGitlabModels: { nodes: [] },
     allowList: null,

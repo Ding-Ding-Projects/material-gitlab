@@ -13,42 +13,56 @@ RSpec.describe Geo::VerificationState, feature_category: :geo_replication do
       stub_current_geo_node(primary_node)
     end
 
-    context 'when verification state is stored in the model table' do
+    context 'with a dummy model and its state table' do
       before_all do
-        create_dummy_model_table
+        create_dummy_verifiable_model_tables
       end
 
       after(:all) do
-        drop_dummy_model_table
+        drop_dummy_verifiable_model_tables
       end
 
       before do
-        stub_dummy_replicator_class
-        stub_dummy_model_class
+        stub_dummy_replicator_class(model_class: 'DummyVerifiableModel')
+        stub_dummy_verifiable_model_class
         stub_dummy_replication_feature_flag
+        stub_dummy_verification_feature_flag
       end
 
-      subject(:model_record) { DummyModel.new }
+      subject(:model_record) { DummyVerifiableModel.new }
 
-      context 'state machine' do
+      # @note Loads the state now, as a separate worker would, so later writes elsewhere do not update it.
+      def load_worker_copy(record)
+        DummyVerifiableModel.includes(:dummy_verifiable_model_state).find(record.id)
+      end
+
+      def create_with_state(**state_attributes)
+        DummyVerifiableModel.new.tap { |record| record.update!(state_attributes) }
+      end
+
+      context 'for state machine' do
+        before do
+          model_record.save!
+        end
+
         context 'when failed' do
           before do
-            subject.verification_started
-            subject.verification_failed_with_message!('foo')
+            model_record.verification_started
+            model_record.verification_failed_with_message!('foo')
           end
 
           context 'and transitioning to pending' do
             it 'marks verification as pending' do
-              subject.verification_pending!
+              model_record.verification_pending!
 
-              expect(subject.reload.verification_pending?).to be_truthy
+              expect(model_record.reload.verification_pending?).to be_truthy
             end
 
             it 'does not clear retry attributes' do
-              subject.verification_pending!
+              model_record.verification_pending!
 
-              expect(subject.reload).to have_attributes(
-                verification_state: DummyModel.verification_state_value(:verification_pending),
+              expect(model_record.reload).to have_attributes(
+                verification_state: DummyVerifiableModel.verification_state_value(:verification_pending),
                 verification_retry_count: 1,
                 verification_retry_at: be_present
               )
@@ -58,9 +72,8 @@ RSpec.describe Geo::VerificationState, feature_category: :geo_replication do
               expect(Gitlab::Geo::Logger).to receive(:debug).with(
                 hash_including(
                   message: 'Verification state transition',
-                  class: model_record.class.name,
+                  class: DummyVerifiableModelState.name,
                   id: model_record.id,
-                  model_record_id: model_record.id,
                   from: 'verification_failed',
                   to: 'verification_pending',
                   result: true
@@ -72,132 +85,183 @@ RSpec.describe Geo::VerificationState, feature_category: :geo_replication do
           end
         end
 
+        context 'with a stale in-memory verification_failure' do
+          before do
+            # A nil count would make the reset to zero dirty and hide a stale-copy failure.
+            model_record.update!(verification_retry_count: 0, verification_retry_at: nil)
+          end
+
+          it 'lets the stale writer lose when a stale pending copy races a concurrent failure', :aggregate_failures do
+            stale = load_worker_copy(model_record)
+
+            model_record.verification_failed_with_message!('foo')
+
+            stale.verification_pending!
+
+            expect(stale.reload).to be_verification_failed
+            expect(stale.verification_failure).to eq('foo')
+            expect(stale.verification_retry_count).to eq(1)
+            expect(stale.verification_retry_at).to be_present
+            expect(stale).to be_valid
+          end
+
+          it 'issues no UPDATE on a clean pending-to-pending transition' do
+            stale = load_worker_copy(model_record)
+
+            recorder = ActiveRecord::QueryRecorder.new { stale.verification_pending! }
+
+            expect(recorder.log.select { |query| query.include?('UPDATE') }).to be_empty
+          end
+
+          it 'clears a concurrently-written message when moving from disabled to pending', :aggregate_failures do
+            model_record.verification_disabled!
+            stale = load_worker_copy(model_record)
+
+            model_record.verification_started!
+            model_record.verification_failed_with_message!('foo')
+
+            stale.verification_pending!
+
+            expect(stale.reload).to be_verification_pending
+            expect(stale.verification_failure).to be_nil
+            expect(stale.verification_retry_count).to eq(1)
+            expect(stale.verification_retry_at).to be_present
+          end
+
+          it 'clears a concurrently-written message when moving from started to pending', :aggregate_failures do
+            model_record.verification_started!
+            stale = load_worker_copy(model_record)
+
+            load_worker_copy(model_record).verification_failed_with_message!('foo')
+
+            stale.verification_pending!
+
+            expect(stale.reload).to be_verification_pending
+            expect(stale.verification_failure).to be_nil
+            expect(stale.verification_retry_count).to eq(0)
+            expect(stale.verification_retry_at).to be_nil
+          end
+
+          it 'clears concurrent failure fields when moving from succeeded to pending', :aggregate_failures do
+            model_record.verification_started!
+            model_record.verification_succeeded_with_checksum!('abc', Time.current)
+            stale = load_worker_copy(model_record)
+
+            model_record.verification_failed_with_message!('foo')
+
+            stale.verification_pending!
+
+            expect(stale.reload).to be_verification_pending
+            expect(stale.verification_failure).to be_nil
+            expect(stale.verification_retry_count).to eq(0)
+            expect(stale.verification_retry_at).to be_nil
+          end
+
+          it 'clears a concurrently-written message when moving from started to succeeded', :aggregate_failures do
+            model_record.verification_started!
+            stale = load_worker_copy(model_record)
+            stale.verification_checksum = 'abc'
+
+            load_worker_copy(model_record).verification_failed_with_message!('foo')
+
+            stale.verification_succeeded!
+
+            expect(stale.reload).to be_verification_succeeded
+            expect(stale.verification_failure).to be_nil
+            expect(stale.verification_retry_count).to eq(0)
+            expect(stale.verification_retry_at).to be_nil
+          end
+        end
+
         it 'logs verification state transitions' do
-          model_record.save!
-
-          expect(Gitlab::Geo::Logger).to receive(:debug).with(
-            hash_including(
-              message: 'Verification state transition',
-              class: model_record.class.name,
-              id: model_record.id,
-              model_record_id: model_record.id,
-              from: 'verification_pending',
-              to: 'verification_started',
-              result: true
+          [
+            [:debug, 'verification_pending', 'verification_started', -> { model_record.verification_started }],
+            [:debug, 'verification_started', 'verification_succeeded',
+              -> { model_record.verification_succeeded_with_checksum!('123', Time.current) }],
+            [:debug, 'verification_succeeded', 'verification_started', -> { model_record.verification_started }],
+            [:warn, 'verification_started', 'verification_failed',
+              -> { model_record.verification_failed_with_message!('foo') }],
+            [:info, 'verification_failed', 'verification_disabled', -> { model_record.verification_disabled }]
+          ].each do |level, from, to, transition|
+            expect(Gitlab::Geo::Logger).to receive(level).with(
+              hash_including(
+                message: 'Verification state transition',
+                class: DummyVerifiableModelState.name,
+                id: model_record.id,
+                from: from,
+                to: to,
+                result: true
+              )
             )
-          )
 
-          model_record.verification_started
+            transition.call
+          end
+        end
+      end
 
-          expect(Gitlab::Geo::Logger).to receive(:debug).with(
-            hash_including(
-              message: 'Verification state transition',
-              class: model_record.class.name,
-              id: model_record.id,
-              model_record_id: model_record.id,
-              from: 'verification_started',
-              to: 'verification_succeeded',
-              result: true
-            )
-          )
+      describe '.verification_state_value' do
+        it 'returns the integer for a symbol or string key', :aggregate_failures do
+          expect(DummyVerifiableModel.verification_state_value(:verification_failed)).to eq(3)
+          expect(DummyVerifiableModel.verification_state_value('verification_failed')).to eq(3)
+        end
 
-          model_record.verification_succeeded_with_checksum!('123', Time.current)
+        it 'raises for an unknown key' do
+          expect { DummyVerifiableModel.verification_state_value(:verification_bogus) }
+            .to raise_error(KeyError, 'key not found: "verification_bogus"')
+        end
 
-          expect(Gitlab::Geo::Logger).to receive(:debug).with(
-            hash_including(
-              message: 'Verification state transition',
-              class: model_record.class.name,
-              id: model_record.id,
-              model_record_id: model_record.id,
-              from: 'verification_succeeded',
-              to: 'verification_started',
-              result: true
-            )
-          )
-
-          model_record.verification_started
-
-          expect(Gitlab::Geo::Logger).to receive(:warn).with(
-            hash_including(
-              message: 'Verification state transition',
-              class: model_record.class.name,
-              id: model_record.id,
-              model_record_id: model_record.id,
-              from: 'verification_started',
-              to: 'verification_failed',
-              result: true
-            )
-          )
-
-          model_record.verification_failed_with_message!('foo')
-
-          expect(Gitlab::Geo::Logger).to receive(:info).with(
-            hash_including(
-              message: 'Verification state transition',
-              class: model_record.class.name,
-              id: model_record.id,
-              model_record_id: model_record.id,
-              from: 'verification_failed',
-              to: 'verification_disabled',
-              result: true
-            )
-          )
-
-          model_record.verification_disabled
+        it 'raises for nil' do
+          expect { DummyVerifiableModel.verification_state_value(nil) }
+            .to raise_error(KeyError, 'key not found: nil')
         end
       end
 
       describe '.verification_pending_batch' do
-        # Insert 2 records for a total of 3 with subject
-        let!(:other_pending_records) do
-          DummyModel.insert_all(
-            [
-              { verification_state: pending_value, verified_at: 7.days.ago },
-              { verification_state: pending_value, verified_at: 6.days.ago }
-            ], returning: [:id])
+        let(:pending_value) { DummyVerifiableModel.verification_state_value(:verification_pending) }
+
+        # 2 records for a total of 3 with model_record
+        let!(:other_pending_ids) do
+          [7.days.ago, 6.days.ago].map { |verified_at| create_with_state(verification_state: pending_value, verified_at: verified_at).id }
         end
 
-        let(:pending_value) { DummyModel.verification_state_value(:verification_pending) }
-        let(:other_pending_ids) { other_pending_records.map { |result| result['id'] } }
-
         before do
-          subject.save!
+          model_record.save!
         end
 
         it 'returns IDs of rows pending verification' do
-          expect(subject.class.verification_pending_batch(batch_size: 3)).to include(subject.id)
+          expect(model_record.class.verification_pending_batch(batch_size: 3)).to include(model_record.id)
         end
 
         it 'marks verification as started' do
-          subject.class.verification_pending_batch(batch_size: 3)
+          model_record.class.verification_pending_batch(batch_size: 3)
 
-          expect(subject.reload.verification_started?).to be_truthy
-          expect(subject.verification_started_at).to be_present
+          expect(model_record.reload.verification_started?).to be_truthy
+          expect(model_record.verification_started_at).to be_present
         end
 
         it 'limits with batch_size and orders records by verified_at with NULLs first' do
-          expected = [subject.id, other_pending_ids.first]
+          expected = [model_record.id, other_pending_ids.first]
 
           # `match_array` instead of `eq` because the UPDATE query does not
           # guarantee that results are returned in the same order as the subquery
           # used to SELECT the correct batch.
-          expect(subject.class.verification_pending_batch(batch_size: 2)).to match_array(expected)
+          expect(model_record.class.verification_pending_batch(batch_size: 2)).to match_array(expected)
         end
 
-        context 'other verification states' do
+        context 'for other verification states' do
           it 'does not include them' do
-            subject.verification_started!
+            model_record.verification_started!
 
-            expect(subject.class.verification_pending_batch(batch_size: 3)).not_to include(subject.id)
+            expect(model_record.class.verification_pending_batch(batch_size: 3)).not_to include(model_record.id)
 
-            subject.verification_succeeded_with_checksum!('foo', Time.current)
+            model_record.verification_succeeded_with_checksum!('foo', Time.current)
 
-            expect(subject.class.verification_pending_batch(batch_size: 3)).not_to include(subject.id)
+            expect(model_record.class.verification_pending_batch(batch_size: 3)).not_to include(model_record.id)
 
-            subject.verification_started
-            subject.verification_failed_with_message!('foo')
+            model_record.verification_started
+            model_record.verification_failed_with_message!('foo')
 
-            expect(subject.class.verification_pending_batch(batch_size: 3)).not_to include(subject.id)
+            expect(model_record.class.verification_pending_batch(batch_size: 3)).not_to include(model_record.id)
           end
         end
 
@@ -217,61 +281,57 @@ RSpec.describe Geo::VerificationState, feature_category: :geo_replication do
       end
 
       describe '.verification_failed_batch' do
-        # Insert 2 records for a total of 3 with subject
-        let!(:other_failed_records) do
-          DummyModel.insert_all(
-            [
-              { verification_state: failed_value, verification_retry_at: 7.days.ago },
-              { verification_state: failed_value, verification_retry_at: 6.days.ago }
-            ], returning: [:id])
+        let(:failed_value) { DummyVerifiableModel.verification_state_value(:verification_failed) }
+
+        # 2 records for a total of 3 with model_record
+        let!(:other_failed_ids) do
+          [7.days.ago, 6.days.ago].map do |retry_at|
+            create_with_state(verification_state: failed_value, verification_failure: 'error', verification_retry_at: retry_at).id
+          end
         end
 
-        let(:failed_value) { DummyModel.verification_state_value(:verification_failed) }
-        let(:other_failed_ids) { other_failed_records.map { |result| result['id'] } }
-
         before do
-          subject.verification_started
-          subject.verification_failed_with_message!('foo')
+          model_record.save!
+          model_record.verification_started
+          model_record.verification_failed_with_message!('foo')
         end
 
         context 'with a failed record with retry due' do
           before do
-            subject.update!(verification_retry_at: 1.minute.ago)
+            model_record.update!(verification_retry_at: 1.minute.ago)
           end
 
           it 'returns IDs of rows pending verification' do
-            expect(subject.class.verification_failed_batch(batch_size: 3)).to include(subject.id)
+            expect(model_record.class.verification_failed_batch(batch_size: 3)).to include(model_record.id)
           end
 
           it 'marks verification as started' do
-            subject.class.verification_failed_batch(batch_size: 3)
+            model_record.class.verification_failed_batch(batch_size: 3)
 
-            expect(subject.reload.verification_started?).to be_truthy
-            expect(subject.verification_started_at).to be_present
+            expect(model_record.reload.verification_started?).to be_truthy
+            expect(model_record.verification_started_at).to be_present
           end
 
           it 'limits with batch_size and orders records by verification_retry_at with NULLs first' do
-            expected = other_failed_ids
-
             # `match_array` instead of `eq` because the UPDATE query does not
             # guarantee that results are returned in the same order as the subquery
             # used to SELECT the correct batch.
-            expect(subject.class.verification_failed_batch(batch_size: 2)).to match_array(expected)
+            expect(model_record.class.verification_failed_batch(batch_size: 2)).to match_array(other_failed_ids)
           end
 
-          context 'other verification states' do
+          context 'for other verification states' do
             it 'does not include them' do
-              subject.verification_started!
+              model_record.verification_started!
 
-              expect(subject.class.verification_failed_batch(batch_size: 5)).not_to include(subject.id)
+              expect(model_record.class.verification_failed_batch(batch_size: 5)).not_to include(model_record.id)
 
-              subject.verification_succeeded_with_checksum!('foo', Time.current)
+              model_record.verification_succeeded_with_checksum!('foo', Time.current)
 
-              expect(subject.class.verification_failed_batch(batch_size: 5)).not_to include(subject.id)
+              expect(model_record.class.verification_failed_batch(batch_size: 5)).not_to include(model_record.id)
 
-              subject.verification_pending!
+              model_record.verification_pending!
 
-              expect(subject.class.verification_failed_batch(batch_size: 5)).not_to include(subject.id)
+              expect(model_record.class.verification_failed_batch(batch_size: 5)).not_to include(model_record.id)
             end
           end
 
@@ -292,189 +352,186 @@ RSpec.describe Geo::VerificationState, feature_category: :geo_replication do
 
         context 'when verification_retry_at is in the future' do
           it 'does not return the row' do
-            subject.update!(verification_retry_at: 1.minute.from_now)
+            model_record.update!(verification_retry_at: 1.minute.from_now)
 
-            expect(subject.class.verification_failed_batch(batch_size: 3)).not_to include(subject.id)
+            expect(model_record.class.verification_failed_batch(batch_size: 3)).not_to include(model_record.id)
           end
         end
       end
 
-      describe '.needs_verification' do
-        it 'includes verification_pending' do
-          subject.save!
-
-          expect(subject.class.needs_verification).to include(subject)
-        end
-
-        it 'includes verification_failed and verification_retry_due' do
-          subject.verification_started
-          subject.verification_failed_with_message!('foo')
-          subject.update!(verification_retry_at: 1.minute.ago)
-
-          expect(subject.class.needs_verification).to include(subject)
-        end
-
-        it 'excludes verification_failed with future verification_retry_at' do
-          subject.verification_started
-          subject.verification_failed_with_message!('foo')
-          subject.update!(verification_retry_at: 1.minute.from_now)
-
-          expect(subject.class.needs_verification).not_to include(subject)
-        end
-      end
-
-      describe '.needs_reverification' do
-        let(:pending_value) { DummyModel.verification_state_value(:verification_pending) }
-        let(:failed_value) { DummyModel.verification_state_value(:verification_failed) }
-        let(:succeeded_value) { DummyModel.verification_state_value(:verification_succeeded) }
-
-        it 'includes verification_succeeded with expired checksum' do
-          DummyModel.insert_all(
-            [
-              { verification_state: succeeded_value, verified_at: 15.days.ago }
-            ])
-
-          expect(subject.class.needs_reverification.count).to eq 1
-        end
-
-        it 'excludes non-success verification states and fresh checksums' do
-          DummyModel.insert_all(
-            [
-              { verification_state: pending_value, verified_at: 7.days.ago },
-              { verification_state: failed_value, verified_at: 6.days.ago },
-              { verification_state: succeeded_value, verified_at: 3.days.ago }
-            ])
-
-          expect(subject.class.needs_reverification.count).to eq 0
-        end
-      end
-
       describe '.reverify_batch' do
-        let!(:other_verified_records) do
-          DummyModel.insert_all(
-            [
-              { verification_state: succeeded_value, verified_at: 3.days.ago },
-              { verification_state: succeeded_value, verified_at: 4.days.ago }
-            ])
-        end
-
-        let(:succeeded_value) { DummyModel.verification_state_value(:verification_succeeded) }
+        let(:succeeded_value) { DummyVerifiableModel.verification_state_value(:verification_succeeded) }
 
         before do
-          subject.verification_started
-          subject.verification_succeeded_with_checksum!('foo', Time.current)
+          [3.days.ago, 4.days.ago].each do |verified_at|
+            create_with_state(verification_state: succeeded_value, verification_checksum: 'abc', verified_at: verified_at)
+          end
 
-          subject.update!(verified_at: 15.days.ago)
+          model_record.save!
+          model_record.verification_started
+          model_record.verification_succeeded_with_checksum!('foo', Time.current)
+
+          model_record.update!(verified_at: 15.days.ago)
         end
 
         it 'sets pending status to records with outdated verification' do
           expect do
-            expect(subject.class.reverify_batch(batch_size: 100)).to eq 1
-          end.to change { subject.reload.verification_pending? }.to be_truthy
+            expect(model_record.class.reverify_batch(batch_size: 100)).to eq 1
+          end.to change { model_record.reload.verification_pending? }.to be_truthy
         end
 
         it 'limits the update with batch_size' do
-          DummyModel.update_all(verified_at: 15.days.ago)
+          DummyVerifiableModelState.update_all(verified_at: 15.days.ago)
 
-          expect(subject.class.reverify_batch(batch_size: 2)).to eq 2
-          expect(DummyModel.verification_pending.count).to eq 2
+          expect(model_record.class.reverify_batch(batch_size: 2)).to eq 2
+          expect(DummyVerifiableModel.verification_pending.count).to eq 2
         end
       end
 
       describe '.fail_verification_timeouts' do
         before do
-          subject.verification_started!
+          model_record.save!
+          model_record.verification_started!
         end
 
         context 'when verification has not timed out for a record' do
           it 'does not update verification state' do
-            subject.update!(verification_started_at: (described_class::VERIFICATION_TIMEOUT - 1.minute).ago)
+            model_record.update!(verification_started_at: (described_class::VERIFICATION_TIMEOUT - 1.minute).ago)
 
-            DummyModel.fail_verification_timeouts
+            DummyVerifiableModel.fail_verification_timeouts
 
-            expect(subject.reload.verification_started?).to be_truthy
+            expect(model_record.reload.verification_started?).to be_truthy
           end
         end
 
         context 'when verification has timed out for a record' do
+          before do
+            model_record.update!(verification_started_at: (described_class::VERIFICATION_TIMEOUT + 1.minute).ago)
+          end
+
           it 'sets verification state to failed' do
-            subject.update!(verification_started_at: (described_class::VERIFICATION_TIMEOUT + 1.minute).ago)
+            DummyVerifiableModel.fail_verification_timeouts
 
-            DummyModel.fail_verification_timeouts
-
-            expect(subject.reload.verification_failed?).to be_truthy
-            expect(subject.reload.verification_failure).to eq("Verification timed out after #{described_class::VERIFICATION_TIMEOUT}")
+            expect(model_record.reload.verification_failed?).to be_truthy
+            expect(model_record.verification_failure).to eq("Verification timed out after #{described_class::VERIFICATION_TIMEOUT}")
           end
 
           it 'logs the verification state transition' do
-            model_record.update!(verification_started_at: (described_class::VERIFICATION_TIMEOUT + 1.minute).ago)
-
             expect(Gitlab::Geo::Logger).to receive(:warn).with(
               hash_including(
                 message: 'Verification state transition',
-                class: DummyModel.verification_state_table_class.name,
+                class: DummyVerifiableModel.verification_state_table_class.name,
                 id: model_record.id,
-                model_record_id: model_record.id,
                 from: 'verification_started',
                 to: 'verification_failed',
                 result: true
               )
             )
 
-            DummyModel.fail_verification_timeouts
+            DummyVerifiableModel.fail_verification_timeouts
           end
         end
       end
 
       describe '#track_checksum_attempt!', :aggregate_failures do
+        before do
+          model_record.save!
+        end
+
         context 'when verification was not yet started' do
           it 'starts verification' do
             expect do
-              subject.track_checksum_attempt! do
+              model_record.track_checksum_attempt! do
                 'a_checksum_value'
               end
-            end.to change { subject.verification_started_at }.from(nil)
+            end.to change { model_record.verification_started_at }.from(nil)
           end
 
           it 'sets verification_succeeded' do
             expect do
-              subject.track_checksum_attempt! do
+              model_record.track_checksum_attempt! do
                 'a_checksum_value'
               end
-            end.to change { subject.verification_succeeded? }.from(false).to(true)
+            end.to change { model_record.verification_succeeded? }.from(false).to(true)
           end
         end
 
         context 'when verification was started' do
           it 'does not update verification_started_at' do
-            subject.verification_started!
-            expected = subject.verification_started_at
+            model_record.verification_started!
+            expected = model_record.verification_started_at
 
-            subject.track_checksum_attempt! do
+            model_record.track_checksum_attempt! do
               'a_checksum_value'
             end
 
-            expect(subject.verification_started_at).to be_within(1.second).of(expected)
+            expect(model_record.verification_started_at).to be_within(1.second).of(expected)
           end
         end
 
         it 'yields to the checksum calculation' do
           expect do |probe|
-            subject.track_checksum_attempt!(&probe)
+            model_record.track_checksum_attempt!(&probe)
           end.to yield_with_no_args
         end
 
         context 'when an error occurs while yielding' do
           context 'when the record was failed' do
             it 'sets verification_failed and increments verification_retry_count' do
-              subject.verification_failed_with_message!('foo')
+              model_record.verification_failed_with_message!('foo')
 
-              subject.track_checksum_attempt! do
+              model_record.track_checksum_attempt! do
                 raise 'an error'
               end
 
-              expect(subject.reload.verification_failed?).to be_truthy
-              expect(subject.verification_retry_count).to eq(2)
+              expect(model_record.reload.verification_failed?).to be_truthy
+              expect(model_record.verification_retry_count).to eq(2)
+            end
+          end
+        end
+
+        context 'when the replicable is excluded from verification while yielding' do
+          let(:raise_excluded_error) do
+            proc do
+              raise ::Geo::Errors::ReplicableExcludedFromVerificationError.new(
+                model_class: model_record.class.name, model_record_id: model_record.id)
+            end
+          end
+
+          it 'sets verification_disabled and saves the error message' do
+            model_record.track_checksum_attempt!(&raise_excluded_error)
+
+            expect(model_record.reload.verification_disabled?).to be_truthy
+            expect(model_record.verification_failure).to include('excluded from verification')
+          end
+
+          it 'stops the record being selected for verification after the retry backoff' do
+            model_record.track_checksum_attempt!(&raise_excluded_error)
+
+            # The retry backoff is capped at about one hour, so a failed record would be due again
+            travel(2.hours)
+
+            expect(DummyVerifiableModel.needs_verification).not_to include(model_record)
+            expect(DummyVerifiableModel.verification_pending_batch(batch_size: 3)).not_to include(model_record.id)
+            expect(DummyVerifiableModel.verification_failed_batch(batch_size: 3)).not_to include(model_record.id)
+          end
+
+          context 'when the record was failed' do
+            it 'sets verification_disabled and clears the checksum and retry fields' do
+              model_record.verification_started
+              model_record.verification_failed_with_message!('foo')
+              model_record.update!(
+                verification_checksum: 'abc123', verification_retry_count: 5, verification_retry_at: 1.minute.ago
+              )
+
+              model_record.track_checksum_attempt!(&raise_excluded_error)
+
+              expect(model_record.reload).to have_attributes(
+                verification_disabled?: true,
+                verification_checksum: nil,
+                verification_retry_count: 0,
+                verification_retry_at: nil
+              )
             end
           end
         end
@@ -482,21 +539,21 @@ RSpec.describe Geo::VerificationState, feature_category: :geo_replication do
         context 'when the yielded block returns nil' do
           context 'when the record was pending' do
             it 'sets verification_failed and sets verification_retry_count to 1' do
-              subject.track_checksum_attempt! { nil }
+              model_record.track_checksum_attempt! { nil }
 
-              expect(subject.reload.verification_failed?).to be_truthy
-              expect(subject.verification_retry_count).to eq(1)
+              expect(model_record.reload.verification_failed?).to be_truthy
+              expect(model_record.verification_retry_count).to eq(1)
             end
           end
 
           context 'when the record was failed' do
             it 'sets verification_failed and increments verification_retry_count' do
-              subject.verification_failed_with_message!('foo')
+              model_record.verification_failed_with_message!('foo')
 
-              subject.track_checksum_attempt! { nil }
+              model_record.track_checksum_attempt! { nil }
 
-              expect(subject.reload.verification_failed?).to be_truthy
-              expect(subject.verification_retry_count).to eq(2)
+              expect(model_record.reload.verification_failed?).to be_truthy
+              expect(model_record.verification_retry_count).to eq(2)
             end
           end
         end
@@ -504,226 +561,180 @@ RSpec.describe Geo::VerificationState, feature_category: :geo_replication do
 
       describe '#verification_succeeded_with_checksum!' do
         before do
-          subject.verification_started!
+          model_record.save!
+          model_record.verification_started!
         end
 
         context 'when the resource was updated during checksum calculation' do
-          let(:calculation_started_at) { subject.verification_started_at - 1.second }
+          let(:calculation_started_at) { model_record.verification_started_at - 1.second }
 
           it 'sets state to pending' do
-            subject.verification_succeeded_with_checksum!('abc123', calculation_started_at)
+            model_record.verification_succeeded_with_checksum!('abc123', calculation_started_at)
 
-            expect(subject.reload.verification_pending?).to be_truthy
+            expect(model_record.reload.verification_pending?).to be_truthy
           end
         end
 
         context 'when the resource was not updated during checksum calculation' do
-          let(:calculation_started_at) { subject.verification_started_at + 1.second }
+          let(:calculation_started_at) { model_record.verification_started_at + 1.second }
 
           it 'saves the checksum' do
-            subject.verification_succeeded_with_checksum!('abc123', calculation_started_at)
+            model_record.verification_succeeded_with_checksum!('abc123', calculation_started_at)
 
-            expect(subject.reload.verification_succeeded?).to be_truthy
-            expect(subject.reload.verification_checksum).to eq('abc123')
-            expect(subject.verified_at).not_to be_nil
+            expect(model_record.reload.verification_succeeded?).to be_truthy
+            expect(model_record.reload.verification_checksum).to eq('abc123')
+            expect(model_record.verified_at).not_to be_nil
           end
         end
 
-        context 'primary node' do
+        context 'on primary node' do
           it 'calls replicator.geo_handle_after_checksum_succeeded' do
             stub_current_geo_node(primary_node)
 
-            expect(subject.replicator).to receive(:geo_handle_after_checksum_succeeded)
+            expect(model_record.replicator).to receive(:geo_handle_after_checksum_succeeded)
 
-            subject.verification_succeeded_with_checksum!('abc123', Time.current)
+            model_record.verification_succeeded_with_checksum!('abc123', Time.current)
           end
         end
 
-        context 'secondary node' do
+        context 'on secondary node' do
           it 'does not call replicator.geo_handle_after_checksum_succeeded' do
             stub_current_geo_node(secondary_node)
 
-            expect(subject.replicator).not_to receive(:geo_handle_after_checksum_succeeded)
+            expect(model_record.replicator).not_to receive(:geo_handle_after_checksum_succeeded)
 
-            subject.verification_succeeded_with_checksum!('abc123', Time.current)
+            model_record.verification_succeeded_with_checksum!('abc123', Time.current)
           end
         end
       end
 
-      describe '#verification_failed_with_message!' do
+      describe '#verification_failed_with_message!', :aggregate_failures do
+        before do
+          model_record.save!
+        end
+
         it 'saves the error message and increments retry counter' do
           error = double('error', message: 'An error message')
 
-          subject.verification_started!
-          subject.verification_failed_with_message!('Failure to calculate checksum', error)
+          model_record.verification_started!
+          model_record.verification_failed_with_message!('Failure to calculate checksum', error)
 
-          expect(subject.reload.verification_failed?).to be_truthy
-          expect(subject.reload.verification_failure).to eq 'Failure to calculate checksum: An error message'
-          expect(subject.verification_retry_count).to be 1
-          expect(subject.verification_checksum).to be_nil
+          expect(model_record.reload.verification_failed?).to be_truthy
+          expect(model_record.reload.verification_failure).to eq 'Failure to calculate checksum: An error message'
+          expect(model_record.verification_retry_count).to be 1
+          expect(model_record.verification_checksum).to be_nil
         end
 
         it 'does not raise an error when failure message is too long' do
           error = double('error', message: 'An error message')
           failure = 'Failure to calculate checksum is too long' * 10
 
-          subject.verification_started!
+          model_record.verification_started!
 
-          expect { subject.verification_failed_with_message!(failure, error) }.not_to raise_error
+          expect { model_record.verification_failed_with_message!(failure, error) }.not_to raise_error
 
-          expect(subject.reload.verification_failed?).to be_truthy
-          expect(subject.reload.verification_failure.length).to be 255
-          expect(subject.verification_retry_count).to be 1
-          expect(subject.verification_checksum).to be_nil
+          expect(model_record.reload.verification_failed?).to be_truthy
+          expect(model_record.reload.verification_failure.length).to be 255
+          expect(model_record.verification_retry_count).to be 1
+          expect(model_record.verification_checksum).to be_nil
+        end
+
+        it 'persists the message even when it matches the stale in-memory value' do
+          model_record.verification_started!
+          model_record.verification_failed_with_message!('foo')
+
+          stale = load_worker_copy(model_record)
+          model_record.verification_pending!
+          stale.verification_started
+
+          stale.verification_failed_with_message!('foo')
+
+          expect(model_record.reload).to be_verification_failed
+          expect(model_record.verification_failure).to eq 'foo'
         end
 
         it 'logs errors in geo.log' do
           original_error = StandardError.new('foo')
-          allow(subject).to receive(:verification_failed!).and_raise(StandardError, 'bar')
-          subject.verification_started!
+          allow(model_record).to receive(:verification_failed!).and_raise(StandardError, 'bar')
+          model_record.verification_started!
 
           expect(Gitlab::Geo::Logger).to receive(:error).with(hash_including(
             message: 'Error during verification',
             error: 'foo',
-            id: subject.id
+            id: model_record.id
           ))
           expect(Gitlab::Geo::Logger).to receive(:error).with(hash_including(
             message: 'Error when saving failed verification',
             error: 'bar',
-            id: subject.id
+            id: model_record.id
           ))
           expect do
-            subject.verification_failed_with_message!('Error during verification', original_error)
+            model_record.verification_failed_with_message!('Error during verification', original_error)
           end.to raise_error(StandardError, 'bar')
         end
       end
 
-      describe '#verification_started!' do
-        it 'flips the state to started state' do
-          expect { subject.verification_started! }.to change { subject.verification_state }.from(0).to(1)
-        end
-      end
+      describe '#verification_disabled_with_message!' do
+        it 'saves the truncated message and clears the checksum and retry fields' do
+          model_record.update!(verification_checksum: 'abc123', verification_retry_count: 3,
+            verification_retry_at: 1.hour.from_now)
 
-      context 'with verification not pending / not disabled' do
-        let(:pending) { DummyModel.new }
-        let(:started) { DummyModel.new }
-        let(:succeeded) { DummyModel.new }
-        let(:failed) { DummyModel.new }
-        let(:disabled) { DummyModel.new }
+          model_record.verification_disabled_with_message!('a' * 300)
 
-        before do
-          pending.update!(verification_state: DummyModel.verification_state_value(:verification_pending))
-          started.update!(verification_state: DummyModel.verification_state_value(:verification_started))
-          succeeded.update!(verification_state: DummyModel.verification_state_value(:verification_succeeded), verification_checksum: 'abc')
-          failed.update!(verification_state: DummyModel.verification_state_value(:verification_failed), verification_failure: 'error')
-          disabled.update!(verification_state: DummyModel.verification_state_value(:verification_disabled))
-        end
-
-        describe '.verification_not_disabled' do
-          it 'returns available verifiables, excluding verification_disabled' do
-            expect(subject.class.verification_not_disabled).to match_array([pending, started, succeeded, failed])
-          end
-        end
-
-        describe '.verification_not_pending' do
-          it 'returns available verifiables, excluding verification_pending' do
-            expect(subject.class.verification_not_pending).to match_array([started, succeeded, failed, disabled])
-          end
-        end
-      end
-    end
-
-    context 'when verification state is stored in a separate table' do
-      before_all do
-        create_dummy_model_with_separate_state_table
-      end
-
-      after(:all) do
-        drop_dummy_model_with_separate_state_table
-      end
-
-      before do
-        stub_dummy_replicator_class(model_class: 'TestDummyModelWithSeparateState')
-        stub_dummy_model_with_separate_state_class
-        stub_dummy_replication_feature_flag
-        stub_dummy_verification_feature_flag
-      end
-
-      subject(:model_record) { TestDummyModelWithSeparateState.new }
-
-      describe '.fail_verification_timeouts' do
-        before do
-          state = model_record.verification_state_object
-          state.update!(verification_started_at: (described_class::VERIFICATION_TIMEOUT + 1.minute).ago,
-            verification_state: 1)
-        end
-
-        it 'sets verification state to failed' do
-          TestDummyModelWithSeparateState.fail_verification_timeouts
-
-          expect(model_record.reload.verification_failed?).to be_truthy
-        end
-
-        it 'logs the verification state transition' do
-          expect(Gitlab::Geo::Logger).to receive(:warn).with(
-            hash_including(
-              message: 'Verification state transition',
-              class: TestDummyModelWithSeparateState.verification_state_table_class.name,
-              id: Integer,
-              model_record_id: anything,
-              from: 'verification_started',
-              to: 'verification_failed',
-              result: true
-            )
+          expect(model_record.reload).to have_attributes(
+            verification_disabled?: true,
+            verification_failure: "#{'a' * 252}...",
+            verification_checksum: nil,
+            verification_retry_count: 0,
+            verification_retry_at: nil
           )
-          TestDummyModelWithSeparateState.fail_verification_timeouts
         end
       end
 
       describe '#verification_started!' do
         it 'flips the state to started state without reseting/reloading the original object (only state record)' do
-          subject.verification_failure = 'draft changes'
+          model_record.verification_failure = 'draft changes'
 
-          expect { subject.verification_started! }.to change { subject.verification_state }.from(0).to(1)
-          expect(subject.verification_failure).to eq('draft changes')
+          expect { model_record.verification_started! }.to change { model_record.verification_state }.from(0).to(1)
+          expect(model_record.verification_failure).to eq('draft changes')
         end
       end
 
       describe '.needs_verification' do
         it 'includes verification_pending' do
-          subject.save!
+          model_record.save!
 
-          expect(subject.class.needs_verification).to include(subject)
+          expect(model_record.class.needs_verification).to include(model_record)
         end
 
         it 'includes verification_failed and verification_retry_due' do
-          subject.verification_started
-          subject.verification_failed_with_message!('foo')
-          subject.update!(verification_retry_at: 1.minute.ago)
+          model_record.verification_started
+          model_record.verification_failed_with_message!('foo')
+          model_record.update!(verification_retry_at: 1.minute.ago)
 
-          expect(subject.class.needs_verification).to include(subject)
+          expect(model_record.class.needs_verification).to include(model_record)
         end
 
         it 'excludes verification_failed with future verification_retry_at' do
-          subject.verification_started
-          subject.verification_failed_with_message!('foo')
-          subject.update!(verification_retry_at: 1.minute.from_now)
+          model_record.verification_started
+          model_record.verification_failed_with_message!('foo')
+          model_record.update!(verification_retry_at: 1.minute.from_now)
 
-          expect(subject.class.needs_verification).not_to include(subject)
+          expect(model_record.class.needs_verification).not_to include(model_record)
         end
       end
 
       describe '.needs_reverification' do
-        let(:pending_value) { TestDummyModelWithSeparateState.verification_state_value(:verification_pending) }
-        let(:failed_value) { TestDummyModelWithSeparateState.verification_state_value(:verification_failed) }
-        let(:succeeded_value) { TestDummyModelWithSeparateState.verification_state_value(:verification_succeeded) }
+        let(:pending_value) { DummyVerifiableModel.verification_state_value(:verification_pending) }
+        let(:failed_value) { DummyVerifiableModel.verification_state_value(:verification_failed) }
+        let(:succeeded_value) { DummyVerifiableModel.verification_state_value(:verification_succeeded) }
 
         it 'includes verification_succeeded with expired checksum' do
           model_record.verification_state_object.update!(verification_state: succeeded_value,
             verified_at: 15.days.ago,
             verification_checksum: 'abc')
 
-          expect(subject.class.needs_reverification.first).to eq(model_record)
+          expect(model_record.class.needs_reverification.first).to eq(model_record)
         end
 
         it 'excludes non-success verification states and fresh checksums' do
@@ -732,37 +743,55 @@ RSpec.describe Geo::VerificationState, feature_category: :geo_replication do
             state_params = state_params.merge(verification_checksum: 'abc') if state == succeeded_value
             state_params = state_params.merge(verification_failure: 'error') if state == failed_value
 
-            TestDummyModelWithSeparateState.new.update!(state_params)
+            DummyVerifiableModel.new.update!(state_params)
           end
 
-          expect(subject.class.needs_reverification.count).to eq 0
+          expect(model_record.class.needs_reverification.count).to eq 0
+        end
+      end
+
+      describe '.reverification_batch_relation' do
+        let(:succeeded_value) { DummyVerifiableModel.verification_state_value(:verification_succeeded) }
+
+        def create_succeeded(verified_at:)
+          create_with_state(verification_state: succeeded_value, verified_at: verified_at, verification_checksum: 'abc')
+        end
+
+        it 'returns the records verified longest ago first' do
+          newer = create_succeeded(verified_at: 15.days.ago)
+          oldest = create_succeeded(verified_at: 30.days.ago)
+          older = create_succeeded(verified_at: 20.days.ago)
+          create_succeeded(verified_at: 1.day.ago)
+
+          expect(DummyVerifiableModel.reverification_batch_relation(batch_size: 10))
+            .to eq([oldest, older, newer])
         end
       end
 
       context 'with verification not pending / not disabled' do
-        let(:pending) { TestDummyModelWithSeparateState.new }
-        let(:started) { TestDummyModelWithSeparateState.new }
-        let(:succeeded) { TestDummyModelWithSeparateState.new }
-        let(:failed) { TestDummyModelWithSeparateState.new }
-        let(:disabled) { TestDummyModelWithSeparateState.new }
+        let(:pending) { DummyVerifiableModel.new }
+        let(:started) { DummyVerifiableModel.new }
+        let(:succeeded) { DummyVerifiableModel.new }
+        let(:failed) { DummyVerifiableModel.new }
+        let(:disabled) { DummyVerifiableModel.new }
 
         before do
-          pending.update!(verification_state: TestDummyModelWithSeparateState.verification_state_value(:verification_pending))
-          started.update!(verification_state: TestDummyModelWithSeparateState.verification_state_value(:verification_started))
-          succeeded.update!(verification_state: TestDummyModelWithSeparateState.verification_state_value(:verification_succeeded), verification_checksum: 'abc')
-          failed.update!(verification_state: TestDummyModelWithSeparateState.verification_state_value(:verification_failed), verification_failure: 'error')
-          disabled.update!(verification_state: TestDummyModelWithSeparateState.verification_state_value(:verification_disabled))
+          pending.update!(verification_state: DummyVerifiableModel.verification_state_value(:verification_pending))
+          started.update!(verification_state: DummyVerifiableModel.verification_state_value(:verification_started))
+          succeeded.update!(verification_state: DummyVerifiableModel.verification_state_value(:verification_succeeded), verification_checksum: 'abc')
+          failed.update!(verification_state: DummyVerifiableModel.verification_state_value(:verification_failed), verification_failure: 'error')
+          disabled.update!(verification_state: DummyVerifiableModel.verification_state_value(:verification_disabled))
         end
 
         describe '.verification_not_disabled' do
           it 'returns available verifiables, excluding verification_disabled' do
-            expect(subject.class.verification_not_disabled).to match_array([pending, started, succeeded, failed])
+            expect(model_record.class.verification_not_disabled).to match_array([pending, started, succeeded, failed])
           end
         end
 
         describe '.verification_not_pending' do
           it 'returns available verifiables, excluding verification_pending' do
-            expect(subject.class.verification_not_pending).to match_array([started, succeeded, failed, disabled])
+            expect(model_record.class.verification_not_pending).to match_array([started, succeeded, failed, disabled])
           end
         end
       end

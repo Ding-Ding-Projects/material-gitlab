@@ -12,11 +12,13 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
   let(:current_user) { user }
   let(:namespace_id) { nil }
   let(:project_id) { nil }
+  let(:client_type) { nil }
 
   let(:query) do
     query_arguments = {
       namespaceId: namespace_id,
-      projectId: project_id
+      projectId: project_id,
+      clientType: client_type
     }.compact
 
     <<~QUERY
@@ -39,6 +41,8 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
   end
 
   before do
+    stub_feature_flags(duo_cli_developer_4: false)
+
     allow_next_instance_of(::Ai::DuoWorkflow::DuoWorkflowService::Client) do |client|
       allow(client).to receive(:list_capabilities)
         .and_return(ServiceResponse.success(payload: { capabilities: [] }))
@@ -57,16 +61,15 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
     it 'always includes the static Rails capabilities' do
       expect(graphql_data_at(:ai_flows_metadata, :capabilities)).to include(
         { 'name' => 'job_trace_pagination', 'metadata' => nil },
-        { 'name' => 'tool_call_approval_source', 'metadata' => nil }
+        { 'name' => 'tool_call_approval_source', 'metadata' => nil },
+        { 'name' => 'incremental_checkpoints', 'metadata' => nil },
+        { 'name' => 'incremental_checkpoints_only', 'metadata' => nil },
+        { 'name' => 'idle_status_event', 'metadata' => nil }
       )
     end
   end
 
   context 'when namespace_id is not provided' do
-    before do
-      stub_feature_flags(duo_workflow_incremental_checkpoints: false)
-    end
-
     context 'with default feature flag state' do
       before do
         request
@@ -77,25 +80,28 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
       it 'always includes the static Rails capabilities' do
         expect(graphql_data_at(:ai_flows_metadata, :capabilities)).to include(
           { 'name' => 'job_trace_pagination', 'metadata' => nil },
-          { 'name' => 'tool_call_approval_source', 'metadata' => nil }
+          { 'name' => 'tool_call_approval_source', 'metadata' => nil },
+          { 'name' => 'incremental_checkpoints', 'metadata' => nil },
+          { 'name' => 'incremental_checkpoints_only', 'metadata' => nil },
+          { 'name' => 'idle_status_event', 'metadata' => nil }
         )
       end
 
       it 'does not include namespace-scoped capabilities' do
         names = graphql_data_at(:ai_flows_metadata, :capabilities).pluck('name')
 
-        expect(names).not_to include('advanced_search', 'incremental_checkpoints')
+        expect(names).not_to include('advanced_search')
       end
     end
 
-    context 'when duo_cli_default_flow is enabled for the current user' do
+    context 'when no clientType is given' do
       before do
-        stub_feature_flags(duo_cli_default_flow: user)
+        stub_feature_flags(duo_cli_default_flow: user, duo_cli_local_review: false)
 
         request
       end
 
-      it 'includes the duo_developer capability with the registry coordinates' do
+      it 'includes the duo_developer capability as a backwards-compatible fallback' do
         expect(graphql_data_at(:ai_flows_metadata, :capabilities)).to include(
           {
             'name' => 'duo_developer',
@@ -108,6 +114,135 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
         )
       end
     end
+
+    context 'when clientType is CLI' do
+      let(:client_type) { :CLI }
+
+      context 'when duo_cli_default_flow is enabled' do
+        before do
+          stub_feature_flags(duo_cli_default_flow: user, duo_cli_local_review: false)
+
+          request
+        end
+
+        it 'includes the duo_developer capability' do
+          expect(graphql_data_at(:ai_flows_metadata, :capabilities)).to include(
+            {
+              'name' => 'duo_developer',
+              'metadata' => {
+                'flow_config_id' => 'developer',
+                'flow_config_schema_version' => 'v1',
+                'flow_version' => '2.0.0-interactive'
+              }
+            }
+          )
+        end
+      end
+
+      context 'when duo_cli_local_review is enabled' do
+        before do
+          stub_feature_flags(duo_cli_local_review: user)
+
+          request
+        end
+
+        it 'advertises the review-enabled flow version' do
+          expect(graphql_data_at(:ai_flows_metadata, :capabilities)).to include(
+            {
+              'name' => 'duo_developer',
+              'metadata' => {
+                'flow_config_id' => 'developer',
+                'flow_config_schema_version' => 'v1',
+                'flow_version' => '2.1.0-interactive'
+              }
+            }
+          )
+        end
+      end
+
+      context 'when duo_cli_developer_4 is enabled for the user' do
+        before do
+          stub_feature_flags(duo_cli_default_flow: user, duo_cli_local_review: user, duo_cli_developer_4: user)
+
+          request
+        end
+
+        it 'advertises developer 4.x in duo_developer and duo_developer_glab' do
+          capabilities = graphql_data_at(:ai_flows_metadata, :capabilities).index_by { |c| c['name'] }
+
+          expect(capabilities.dig('duo_developer_glab', 'metadata', 'flow_version')).to eq('^4.0.0')
+          expect(capabilities.dig('duo_developer', 'metadata', 'flow_version')).to eq('^4.0.0')
+        end
+      end
+
+      context 'when duo_cli_default_flow is disabled' do
+        before do
+          stub_feature_flags(duo_cli_default_flow: false)
+
+          request
+        end
+
+        it 'does not include the duo_developer capability' do
+          names = graphql_data_at(:ai_flows_metadata, :capabilities).pluck('name')
+
+          expect(names).not_to include('duo_developer')
+        end
+      end
+    end
+
+    context 'when clientType is IDE' do
+      let(:client_type) { :IDE }
+
+      context 'when duo_ide_default_flow is enabled' do
+        before do
+          stub_feature_flags(duo_ide_default_flow: user, duo_cli_local_review: false)
+
+          request
+        end
+
+        it 'includes the duo_developer capability' do
+          expect(graphql_data_at(:ai_flows_metadata, :capabilities)).to include(
+            {
+              'name' => 'duo_developer',
+              'metadata' => {
+                'flow_config_id' => 'developer',
+                'flow_config_schema_version' => 'v1',
+                'flow_version' => '2.0.0-interactive'
+              }
+            }
+          )
+        end
+      end
+
+      context 'when duo_cli_developer_4 is enabled for the user' do
+        before do
+          stub_feature_flags(duo_ide_default_flow: user, duo_cli_developer_4: user)
+
+          request
+        end
+
+        it 'advertises developer 4.x in duo_developer and duo_developer_glab' do
+          capabilities = graphql_data_at(:ai_flows_metadata, :capabilities).index_by { |c| c['name'] }
+
+          expect(capabilities.dig('duo_developer_glab', 'metadata', 'flow_version')).to eq('^4.0.0')
+          expect(capabilities.dig('duo_developer', 'metadata', 'flow_version')).to eq('^4.0.0')
+        end
+      end
+
+      context 'when duo_ide_default_flow is disabled' do
+        before do
+          stub_feature_flags(duo_ide_default_flow: false)
+
+          request
+        end
+
+        it 'does not include the duo_developer capability' do
+          names = graphql_data_at(:ai_flows_metadata, :capabilities).pluck('name')
+
+          expect(names).not_to include('duo_developer')
+        end
+      end
+    end
   end
 
   context 'when namespace_id is provided' do
@@ -117,7 +252,6 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
       before do
         allow(::Gitlab::CurrentSettings).to receive(:search_using_elasticsearch?)
           .with(scope: group).and_return(true)
-        stub_feature_flags(duo_workflow_incremental_checkpoints: group)
 
         request
       end
@@ -127,7 +261,7 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
       it 'includes the namespace-scoped capabilities' do
         names = graphql_data_at(:ai_flows_metadata, :capabilities).pluck('name')
 
-        expect(names).to include('advanced_search', 'incremental_checkpoints')
+        expect(names).to include('advanced_search')
       end
     end
 
@@ -226,6 +360,44 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
       it_behaves_like 'a query that returns a top-level access error'
     end
 
+    context 'when a tool rule asks for approval of the review tool in local sessions' do
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:standard_available?).and_return(false)
+        allow(::Gitlab::Duo::CodeReview).to receive(:standard_available?).with(project: project).and_return(true)
+        create(:ai_tool_rule, namespace: project.root_ancestor, tool_name: 'mcp__duo__review', local_access: :ask)
+
+        request
+      end
+
+      it 'advertises checkout_code_review with the verdict' do
+        expect(graphql_data_at(:ai_flows_metadata, :capabilities)).to include(
+          { 'name' => 'checkout_code_review', 'metadata' => { 'tool_verdict' => 'ask' } }
+        )
+      end
+    end
+
+    context 'when only the paying group of the user denies the review tool in local sessions',
+      :saas_gitlab_com_subscriptions do
+      let_it_be(:paying_group) { create(:group) }
+
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:standard_available?).and_return(false)
+        allow(::Gitlab::Duo::CodeReview).to receive(:standard_available?).with(project: project).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(paying_group)
+        end
+        create(:ai_tool_rule, namespace: paying_group, tool_name: 'mcp__duo__review', local_access: :deny)
+
+        request
+      end
+
+      it 'does not advertise checkout_code_review' do
+        names = graphql_data_at(:ai_flows_metadata, :capabilities).pluck('name')
+
+        expect(names).not_to include('checkout_code_review')
+      end
+    end
+
     context 'when the Duo Workflow Service returns capabilities' do
       before do
         allow_next_instance_of(::Ai::DuoWorkflow::DuoWorkflowService::Client) do |client|
@@ -265,6 +437,50 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
     end
   end
 
+  context 'with an ai_workflows OAuth token' do
+    let_it_be(:ai_workflows_oauth_token) do
+      create(:oauth_access_token, user: user, scopes: [:ai_workflows])
+    end
+
+    subject(:request) { post_graphql(query, token: { oauth_access_token: ai_workflows_oauth_token }) }
+
+    shared_examples 'a query readable with the ai_workflows scope' do
+      it 'returns the capabilities' do
+        request
+
+        expect(graphql_data_at(:ai_flows_metadata, :capabilities)).to include(
+          { 'name' => 'job_trace_pagination', 'metadata' => nil }
+        )
+      end
+    end
+
+    it_behaves_like 'a query readable with the ai_workflows scope'
+
+    context 'when namespace_id is provided' do
+      let(:namespace_id) { group.to_global_id.to_s }
+
+      it_behaves_like 'a query readable with the ai_workflows scope'
+    end
+
+    context 'when project_id is provided' do
+      let(:project_id) { project.to_global_id.to_s }
+
+      it_behaves_like 'a query readable with the ai_workflows scope'
+    end
+
+    context 'when the user cannot read the namespace' do
+      let_it_be(:private_group) { create(:group, :private) }
+
+      let(:namespace_id) { private_group.to_global_id.to_s }
+
+      before do
+        request
+      end
+
+      it_behaves_like 'a query that returns a top-level access error'
+    end
+  end
+
   it_behaves_like 'authorizing granular token permissions for GraphQL', :read_flows_metadata do
     let(:boundary_object) { group }
     let(:namespace_id) { group.to_global_id.to_s }
@@ -287,7 +503,7 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
     let(:boundary_object) { group }
     let(:namespace_id) { group.to_global_id.to_s }
     let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
-    let(:skipped_data_path) { %i[ai_flows_metadata capabilities] }
+    let(:skipped_data_path) { [:ai_flows_metadata, :capabilities, 0, :name] }
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
@@ -295,13 +511,13 @@ RSpec.describe 'Query.aiFlowsMetadata', feature_category: :duo_agent_platform do
     let(:boundary_object) { project }
     let(:project_id) { project.to_global_id.to_s }
     let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
-    let(:skipped_data_path) { %i[ai_flows_metadata capabilities] }
+    let(:skipped_data_path) { [:ai_flows_metadata, :capabilities, 0, :name] }
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
     :read_flows_metadata do
     let(:boundary_object) { :instance }
     let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
-    let(:skipped_data_path) { %i[ai_flows_metadata capabilities] }
+    let(:skipped_data_path) { [:ai_flows_metadata, :capabilities, 0, :name] }
   end
 end

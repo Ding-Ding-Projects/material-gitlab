@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use approval rules to define the users or groups who should approve merge requests. Approvers can be optional or required.
 title: Merge request approval rules
 ---
@@ -70,7 +70,7 @@ to existing merge requests:
 - If approval rule overrides are not allowed, all changes to default rules
   are applied to existing merge requests. Any approval rules that were previously
   manually [overridden](#edit-or-override-merge-request-approval-rules) during the
-  period when approval rule overrides where allowed, are not modified.
+  period when approval rule overrides were allowed, are not modified.
 
 ## Edit an approval rule
 
@@ -110,6 +110,7 @@ To delete a merge request approval rule:
 ## Multiple approval rules
 
 To enforce multiple approval rules on a merge request, add multiple default approval rules for a project.
+You can add any number of approval rules to a project or merge request.
 
 When an [eligible approver](#eligible-approvers) approves a merge request, it
 reduces the number of approvals left (the **Approvals** column) for all rules that the approver belongs to:
@@ -132,6 +133,20 @@ You can override the merge request approval rules for a project by either:
 
 - Editing an existing merge request.
 - Creating a new merge request.
+
+When you create a merge request and you can edit its approval rules, GitLab copies the project's
+approval rules to the merge request, so you can change them for that merge request only.
+If you cannot edit approval rules, GitLab does not copy them,
+and the merge request uses the project approval rules.
+
+For open merge requests:
+
+- If the project allows editing approval rules, the merge request uses its own approval rules.
+  If it has none, it uses the project approval rules.
+- If the project prevents editing approval rules, the merge request uses the project approval rules,
+  even if it has its own rules from before the setting was enabled.
+- Code Owner approval rules, approval rules from merge request approval policies,
+  and coverage check approval rules apply in both cases.
 
 Prerequisites:
 
@@ -236,7 +251,7 @@ To enable approval permissions for these users without granting them push access
 {{< /details >}}
 
 You can use [merge request approval policies](../../../application_security/policies/merge_request_approval_policies.md#merge-request-approval-policy-editor) to define security approvals based on the status of vulnerabilities in the merge request and the default branch.
-Details for each security policy is shown in the Security Approvals section of your Merge Request configuration.
+Details for each security policy are shown in the Security Approvals section of your Merge Request configuration.
 
 The security approval rules are applied to all merge requests until the pipeline is complete. The application of the
 security approval rules prevents users from merging in code before the security scans run. After the pipeline is
@@ -288,7 +303,7 @@ become eligible approvers in the project. To enable this merge request approval 
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Merge requests**.
-1. In the **Merge request approvals** section, in the **Approval rules** section, locate the **All eligible users** rule.
+1. In the **Merge request approvals** section, in the **Approval rules** section, locate the **Minimum required approvals** rule.
 1. In the **Approvals required** column, enter the number of approvals required.
 
 You can also
@@ -339,7 +354,7 @@ like `@group-name`, only direct members of eligible groups can provide approvals
 You can add a group of users as approvers. All direct members of this group
 can approve the rule. Inherited members cannot approve the rule.
 
-Typically the group is a subgroup in your top-level namespace, unless you are
+Typically, the group is a subgroup in your top-level namespace, unless you are
 collaborating with an external group. If you are collaborating with another group
 and want to use members of that group as approvers, you can either:
 
@@ -376,9 +391,9 @@ For more information about this validation error, read
 
 ### Groups need explicit or inherited Developer role on a project
 
-A group created to handle approvals may be created in a different area of the
+A group created to handle approvals might be created in a different area of the
 project hierarchy than the project requiring review. If this happens, members of the
-group may not have permission to approve the merge request as they do not have access to it.
+group might not have permission to approve the merge request as they do not have access to it.
 
 For example:
 

@@ -6,7 +6,10 @@ module Types
     # rubocop:disable Graphql/AuthorizeTypes
     class ApprovalSummaryType < BaseObject
       graphql_name 'DeploymentApprovalSummary'
+      feature_category :continuous_delivery
       description 'Approval summary of the deployment.'
+
+      authorize_granular_token parent_authorizes: :read_deployment
 
       field :total_required_approvals,
         GraphQL::Types::Int,

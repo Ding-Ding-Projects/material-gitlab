@@ -23,7 +23,7 @@ RSpec.describe 'Delete Epic', :js, feature_category: :portfolio_management do
     it 'does not show the `Delete epic` button' do
       click_button _('More actions'), match: :first
 
-      expect(page).not_to have_button _('Delete epic')
+      expect(page).to have_no_button _('Delete epic')
     end
   end
 
@@ -35,14 +35,14 @@ RSpec.describe 'Delete Epic', :js, feature_category: :portfolio_management do
 
     it 'deletes the issue and redirect to epic list' do
       click_button _('More actions'), match: :first
-      click_button _('Delete Epic')
+      click_button _('Delete epic')
       within_modal do
-        click_button _('Delete Epic')
+        click_button _('Delete epic')
       end
 
       within('.issuable-list') do
-        expect(page).to have_content(epic2.title)
-        expect(page).not_to have_content(epic.title)
+        expect(page).to have_text(epic2.title)
+        expect(page).to have_no_text(epic.title)
       end
     end
   end

@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure external storage for merge request diffs on your GitLab instance.
 title: Merge request diffs storage
 ---
@@ -182,7 +182,7 @@ conditions become true:
 
 - A newer version of the merge request diff exists
 - The merge request was merged more than seven days ago
-- The merge request was closed more than seven day ago
+- The merge request was closed more than seven days ago
 
 These rules strike a balance between space and performance by only storing
 frequently-accessed diffs in the database. Diffs that are less likely to be

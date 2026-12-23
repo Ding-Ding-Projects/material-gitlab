@@ -8,7 +8,7 @@ module Mutations
 
         include FindsProject
 
-        authorize :manage_trigger
+        authorize :create_trigger
         authorize_granular_token permissions: :create_trigger, boundary_argument: :project_path,
           boundary_type: :project
 
@@ -38,7 +38,7 @@ module Mutations
 
           {
             pipeline_trigger: trigger,
-            errors: trigger.errors.full_messages
+            errors: trigger ? trigger.errors.full_messages : response.errors
           }
         end
       end

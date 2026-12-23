@@ -44,6 +44,8 @@ module GitlabSubscriptions
                   end
 
                   status 200
+                  # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+                  body 200
                 rescue ActiveRecord::RecordInvalid => e
                   render_api_error!({ error: e.record.errors.full_messages.join(', ') }, 500)
                 end

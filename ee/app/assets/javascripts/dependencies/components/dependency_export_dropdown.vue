@@ -1,5 +1,5 @@
 <script>
-import { GlDisclosureDropdown, GlDisclosureDropdownItem, GlTooltipDirective } from '@gitlab/ui';
+import { GlDisclosureDropdown, GlDisclosureDropdownItem } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapActions, mapState } from 'vuex';
 import { s__ } from '~/locale';
@@ -48,9 +48,6 @@ export default {
   components: {
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     // Used in availability check.

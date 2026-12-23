@@ -1,5 +1,6 @@
 <script>
 export default {
+  name: 'InsightsChartError',
   props: {
     error: {
       type: String,

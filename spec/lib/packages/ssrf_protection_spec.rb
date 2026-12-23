@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Packages::SsrfProtection, feature_category: :package_registry do
   let_it_be(:project) { create(:project) }
   let_it_be(:generic_package) { create(:generic_package, project: project) }
-  let_it_be(:unsupported_package) { create(:conan_package, project: project) }
+  let_it_be(:unsupported_package) { create(:conan_package, project: project, without_package_files: true) }
 
   describe '.params_for' do
     context 'when package is nil' do

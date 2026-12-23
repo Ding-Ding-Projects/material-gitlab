@@ -15,7 +15,7 @@ RSpec.describe 'Registrations', :with_current_organization, feature_category: :a
 
       wait_for_requests
 
-      expect(page).not_to have_content(I18n.t('devise.failure.already_authenticated'))
+      expect(page).to have_no_content(I18n.t('devise.failure.already_authenticated'))
     end
   end
 

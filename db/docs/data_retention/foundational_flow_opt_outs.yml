@@ -1,0 +1,10 @@
+---
+exclude:
+  reason: indefinite_retention
+# Kept as long as its project: the projects foreign key cascades its deletion.
+retention_window: -1
+enforcement_strategy: none
+enforcing: false
+pause_mechanism:
+  type: none
+work_item: https://gitlab.com/gitlab-org/gitlab/-/work_items/639300

@@ -19,7 +19,7 @@ module API
         end
 
         params :search_params do
-          optional :search, type: String, default: '', desc: 'Search for a specific LDAP group'
+          optional :search, type: String, default: '', desc: 'Search for a specific LDAP group.'
         end
       end
 
@@ -33,7 +33,7 @@ module API
         use :search_params
       end
       route_setting :authorization, permissions: :read_ldap_group, boundary_type: :instance
-      get 'groups' do
+      get 'groups' do # rubocop:disable API/ListEndpointPagination -- LDAP search capped at 20 groups
         provider = Gitlab::Auth::Ldap::Config.available_servers.first['provider_name']
         groups = get_group_list(provider, params[:search])
         present groups, with: ::API::Entities::LdapGroup
@@ -46,11 +46,11 @@ module API
         tags ldap_groups_tags
       end
       params do
-        requires :provider, type: String, desc: 'The LDAP provider name'
+        requires :provider, type: String, desc: 'Name of the LDAP provider.'
         use :search_params
       end
       route_setting :authorization, permissions: :read_ldap_group, boundary_type: :instance
-      get ':provider/groups' do
+      get ':provider/groups' do # rubocop:disable API/ListEndpointPagination -- LDAP search capped at 20 groups
         groups = get_group_list(params[:provider], params[:search])
         present groups, with: ::API::Entities::LdapGroup
       end

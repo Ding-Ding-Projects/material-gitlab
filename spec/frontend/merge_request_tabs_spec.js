@@ -2,13 +2,13 @@ import MockAdapter from 'axios-mock-adapter';
 import $ from 'jquery';
 import htmlMergeRequestsWithTaskList from 'test_fixtures/merge_requests/merge_request_with_task_list.html';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
+import waitForPromises from 'helpers/wait_for_promises';
 import initMrPage from 'helpers/init_vue_mr_page_helper';
-import { stubPerformanceWebAPI } from 'helpers/performance';
 import setWindowLocation from 'helpers/set_window_location_helper';
+import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 import { scrollTo } from '~/lib/utils/scroll_utils';
 import axios from '~/lib/utils/axios_utils';
 import MergeRequestTabs, { getActionFromHref, pageBundles } from '~/merge_request_tabs';
-import * as domUtils from '~/lib/utils/dom_utils';
 import Diff from '~/diff';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { NO_SCROLL_TO_HASH_CLASS } from '~/lib/utils/constants';
@@ -17,17 +17,29 @@ import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useDiscussions } from '~/notes/store/discussions';
 import { useBatchComments } from '~/batch_comments/store';
-import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import InternalEvents from '~/tracking/internal_events';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
+import initAiOverviewApp from 'ee_else_ce/merge_requests/ai_overview';
+import initCommitSessionRows from 'ee_else_ce/commit/init_commit_session_rows';
+import { initVueApp, unmountVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import { checkMrWidgetData } from 'jest/vue_merge_request_widget/mock_data';
 
-jest.mock('~/lib/utils/webpack', () => ({
-  resetServiceWorkersPublicPath: jest.fn(),
+jest.mock('ee_else_ce/merge_requests/ai_overview', () => ({
+  __esModule: true,
+  default: jest.fn(),
 }));
+
+jest.mock('ee_else_ce/commit/init_commit_session_rows');
 
 jest.mock('~/lib/utils/url_utility', () => ({
   ...jest.requireActual('~/lib/utils/url_utility'),
   visitUrl: jest.fn(),
+}));
+
+jest.mock('~/lib/utils/vue3compat/init_vue_app', () => ({
+  ...jest.requireActual('~/lib/utils/vue3compat/init_vue_app'),
+  initVueApp: jest.fn(() => ({})),
+  unmountVueApp: jest.fn(),
 }));
 
 jest.mock('~/lib/utils/scroll_utils', () => ({
@@ -49,8 +61,6 @@ describe('MergeRequestTabs', () => {
   };
 
   beforeEach(() => {
-    stubPerformanceWebAPI();
-
     initMrPage();
 
     testContext.class = new MergeRequestTabs({ stubLocation });
@@ -136,28 +146,32 @@ describe('MergeRequestTabs', () => {
         metakeyEvent = $.Event('click', { keyCode: 91, ctrlKey: true });
       });
 
-      it('opens page when commits link is clicked', () => {
-        jest.spyOn(window, 'open').mockImplementation((url, name) => {
-          expect(url).toEqual(tabUrl);
-          expect(name).toEqual(windowTarget);
+      describe('when commits link is clicked', () => {
+        it('opens page', () => {
+          jest.spyOn(window, 'open').mockImplementation((url, name) => {
+            expect(url).toEqual(tabUrl);
+            expect(name).toEqual(windowTarget);
+          });
+
+          testContext.class.bindEvents();
+          $('.merge-request-tabs .commits-tab a').trigger(metakeyEvent);
+
+          expect(visitUrl).toHaveBeenCalledWith(expect.any(String), true);
         });
-
-        testContext.class.bindEvents();
-        $('.merge-request-tabs .commits-tab a').trigger(metakeyEvent);
-
-        expect(visitUrl).toHaveBeenCalledWith(expect.any(String), true);
       });
 
-      it('opens page when commits badge is clicked', () => {
-        jest.spyOn(window, 'open').mockImplementation((url, name) => {
-          expect(url).toEqual(tabUrl);
-          expect(name).toEqual(windowTarget);
+      describe('when commits badge is clicked', () => {
+        it('opens page', () => {
+          jest.spyOn(window, 'open').mockImplementation((url, name) => {
+            expect(url).toEqual(tabUrl);
+            expect(name).toEqual(windowTarget);
+          });
+
+          testContext.class.bindEvents();
+          $('.merge-request-tabs .commits-tab a .badge').trigger(metakeyEvent);
+
+          expect(visitUrl).toHaveBeenCalledWith(expect.any(String), true);
         });
-
-        testContext.class.bindEvents();
-        $('.merge-request-tabs .commits-tab a .badge').trigger(metakeyEvent);
-
-        expect(visitUrl).toHaveBeenCalledWith(expect.any(String), true);
       });
     });
 
@@ -192,6 +206,46 @@ describe('MergeRequestTabs', () => {
       testContext.class.clickTab({ ...clickTabParams, which: 2 });
 
       expect(visitUrl).toHaveBeenCalledWith(expect.any(String), true);
+    });
+  });
+
+  describe('loadCommits', () => {
+    let mock;
+    const row = (sha) => `<li class="commit" id="commit-${sha}"></li>`;
+
+    beforeEach(() => {
+      mock = new MockAdapter(axios);
+      setHTMLFixture('<span class="js-commits-count"></span><div id="commits"></div>');
+    });
+
+    afterEach(() => {
+      mock.restore();
+    });
+
+    describe('when more are loaded', () => {
+      let commitsDiv;
+      let firstRow;
+
+      beforeEach(async () => {
+        commitsDiv = document.querySelector('#commits');
+        mock
+          .onGet('/commits.json', { params: { page: 1, per_page: 100 } })
+          .reply(200, { html: row('a'), count: 2, next_page: 2 })
+          .onGet('/commits.json', { params: { page: 2, per_page: 100 } })
+          .reply(200, { html: row('b'), count: 2, next_page: null });
+        testContext.class.loadCommits('/commits');
+        await waitForPromises();
+        firstRow = document.querySelector('#commit-a');
+        testContext.class.loadCommits('/commits', 2);
+        await waitForPromises();
+      });
+
+      it('keeps the loaded rows and mounts session rows', () => {
+        expect(document.querySelector('#commit-a')).toBe(firstRow);
+        expect(document.querySelector('#commit-b')).not.toBeNull();
+        expect(initCommitSessionRows).toHaveBeenCalledTimes(2);
+        expect(initCommitSessionRows).toHaveBeenCalledWith(commitsDiv, 'merge_request_commits');
+      });
     });
   });
 
@@ -352,23 +406,30 @@ describe('MergeRequestTabs', () => {
   });
 
   describe('resetViewContainer', () => {
-    it('does not add `container-limited` CSS class when fluid layout is preferred', () => {
-      testContext.class.resetViewContainer();
+    describe('when fluid layout is preferred', () => {
+      beforeEach(() => {
+        testContext.class.resetViewContainer();
+      });
 
-      expect($('.content-wrapper .container-limited')).toHaveLength(0);
+      it('does not add `container-limited` CSS class', () => {
+        expect($('.content-wrapper .container-limited')).toHaveLength(0);
+      });
     });
 
-    it('adds `container-limited` CSS class back when fixed layout is preferred', () => {
-      document.body.innerHTML = '';
-      initMrPage();
-      $('.content-wrapper .container-fluid').addClass('container-limited');
-      // recreate the instance so that `isFixedLayoutPreferred` is re-evaluated
-      testContext.class = new MergeRequestTabs({ stubLocation });
-      $('.content-wrapper .container-fluid').removeClass('container-limited');
+    describe('when fixed layout is preferred', () => {
+      beforeEach(() => {
+        document.body.innerHTML = '';
+        initMrPage();
+        $('.content-wrapper .container-fluid').addClass('container-limited');
+        // recreate the instance so that `isFixedLayoutPreferred` is re-evaluated
+        testContext.class = new MergeRequestTabs({ stubLocation });
+        $('.content-wrapper .container-fluid').removeClass('container-limited');
+        testContext.class.resetViewContainer();
+      });
 
-      testContext.class.resetViewContainer();
-
-      expect($('.content-wrapper .container-limited')).toHaveLength(1);
+      it('adds `container-limited` CSS class back', () => {
+        expect($('.content-wrapper .container-limited')).toHaveLength(1);
+      });
     });
 
     it('removes the diff-specific width-limiter', () => {
@@ -424,22 +485,6 @@ describe('MergeRequestTabs', () => {
       testContext.class.expandSidebar.forEach((el) => {
         expect(el.classList.contains('!gl-hidden')).toBe(hides);
       });
-    });
-
-    it.each`
-      tab          | hidden
-      ${'show'}    | ${true}
-      ${'diffs'}   | ${false}
-      ${'commits'} | ${true}
-    `('rapid diffs toggle hidden=$hidden on $tab tab', ({ tab, hidden }) => {
-      const toggle = document.createElement('div');
-      toggle.id = 'js-rapid-diffs-toggle';
-      document.body.appendChild(toggle);
-
-      testContext.class = new MergeRequestTabs({ stubLocation });
-      testContext.class.tabShown(tab, 'foobar');
-
-      expect(toggle.classList.contains('!gl-hidden')).toBe(hidden);
     });
 
     describe('when switching tabs', () => {
@@ -550,6 +595,34 @@ describe('MergeRequestTabs', () => {
           expect(show).toHaveBeenCalledTimes(1);
         });
 
+        describe('showDiffsTab', () => {
+          const getShowDiffsTab = () => createRapidDiffsApp.mock.calls[0][0].showDiffsTab;
+
+          beforeEach(async () => {
+            testContext.class = new MergeRequestTabs({ stubLocation, createRapidDiffsApp });
+            await testContext.class.tabShown('diffs', 'not-a-vue-page');
+          });
+
+          it('switches to the diffs tab without restoring its scroll position', async () => {
+            await testContext.class.tabShown('new', 'not-a-vue-page');
+            jest.spyOn(testContext.class, 'storeScroll');
+            jest.spyOn(testContext.class, 'tabShown');
+
+            await getShowDiffsTab()();
+
+            expect(testContext.class.storeScroll).toHaveBeenCalled();
+            expect(testContext.class.tabShown).toHaveBeenCalledWith('diffs', null, false);
+          });
+
+          it('does nothing on the diffs tab', async () => {
+            jest.spyOn(testContext.class, 'tabShown');
+
+            await getShowDiffsTab()();
+
+            expect(testContext.class.tabShown).not.toHaveBeenCalled();
+          });
+        });
+
         it('tracks the Rapid Diffs SPA visit once', async () => {
           testContext.class = new MergeRequestTabs({ stubLocation, createRapidDiffsApp });
 
@@ -564,24 +637,25 @@ describe('MergeRequestTabs', () => {
           });
         });
 
-        it('does not track Rapid Diffs when the diffs tab was the backend-rendered page', async () => {
-          testContext.class = new MergeRequestTabs({
-            action: 'diffs',
-            stubLocation,
-            createRapidDiffsApp,
+        describe('when the diffs tab was the backend-rendered page', () => {
+          beforeEach(async () => {
+            testContext.class = new MergeRequestTabs({
+              action: 'diffs',
+              stubLocation,
+              createRapidDiffsApp,
+            });
+            await testContext.class.tabShown('diffs', '/diffs');
           });
 
-          await testContext.class.tabShown('diffs', '/diffs');
-
-          expect(createRapidDiffsApp).toHaveBeenCalledTimes(1);
-          expect(InternalEvents.trackEvent).not.toHaveBeenCalled();
+          it('does not track Rapid Diffs', () => {
+            expect(createRapidDiffsApp).toHaveBeenCalledTimes(1);
+            expect(InternalEvents.trackEvent).not.toHaveBeenCalled();
+          });
         });
 
         describe('when diff refs are missing', () => {
-          let rdAppNoDiffs;
-
           beforeEach(() => {
-            rdAppNoDiffs = document.createElement('article');
+            const rdAppNoDiffs = document.createElement('article');
             rdAppNoDiffs.dataset.rapidDiffs = 'true';
             rdAppNoDiffs.dataset.appData = JSON.stringify({ versions: null });
             document.querySelector.mockImplementation((selector) => {
@@ -592,22 +666,29 @@ describe('MergeRequestTabs', () => {
             });
           });
 
-          it('navigates to full page instead of SPA when clicking diffs tab', () => {
-            testContext.class = new MergeRequestTabs({
-              stubLocation,
-              createRapidDiffsApp,
+          describe('when clicking diffs tab', () => {
+            let diffsHref;
+
+            beforeEach(() => {
+              testContext.class = new MergeRequestTabs({
+                stubLocation,
+                createRapidDiffsApp,
+              });
+              diffsHref = '/project/-/merge_requests/1/diffs';
+              testContext.class.clickTab({
+                stopImmediatePropagation: jest.fn(),
+                preventDefault: jest.fn(),
+                currentTarget: {
+                  dataset: { action: 'diffs' },
+                  getAttribute: () => diffsHref,
+                },
+              });
             });
-            const diffsHref = '/project/-/merge_requests/1/diffs';
-            testContext.class.clickTab({
-              stopImmediatePropagation: jest.fn(),
-              preventDefault: jest.fn(),
-              currentTarget: {
-                dataset: { action: 'diffs' },
-                getAttribute: () => diffsHref,
-              },
+
+            it('navigates to full page instead of SPA', () => {
+              expect(visitUrl).toHaveBeenCalledWith(diffsHref);
+              expect(createRapidDiffsApp).not.toHaveBeenCalled();
             });
-            expect(visitUrl).toHaveBeenCalledWith(diffsHref);
-            expect(createRapidDiffsApp).not.toHaveBeenCalled();
           });
 
           it('does not redirect on initial page load', async () => {
@@ -621,55 +702,19 @@ describe('MergeRequestTabs', () => {
           });
         });
       });
-
-      describe('legacy diffs', () => {
-        let originalDiffsBundle;
-
-        beforeEach(() => {
-          originalDiffsBundle = pageBundles.diffs;
-          pageBundles.diffs = jest.fn(() => Promise.resolve({ default: jest.fn() }));
-          jest.spyOn(domUtils, 'isInVueNoteablePage').mockReturnValue(true);
-        });
-
-        afterEach(() => {
-          pageBundles.diffs = originalDiffsBundle;
-        });
-
-        it('tracks the legacy diffs SPA visit when the bundle loads', async () => {
-          testContext.class = new MergeRequestTabs({ action: 'show', stubLocation });
-
-          await testContext.class.tabShown('diffs', '/diffs');
-
-          expect(InternalEvents.trackEvent).toHaveBeenCalledWith('view_merge_request_diffs', {
-            label: 'legacy_diffs',
-            property: 'spa_navigation',
-          });
-        });
-
-        it('does not track when the bundle is already loaded', async () => {
-          testContext.class = new MergeRequestTabs({ action: 'diffs', stubLocation });
-
-          await testContext.class.tabShown('diffs', '/diffs');
-
-          expect(InternalEvents.trackEvent).not.toHaveBeenCalled();
-        });
-      });
     });
 
     describe('trackSpaVisit', () => {
       useMockInternalEventsTracking();
 
-      it.each(['rapid_diffs', 'legacy_diffs'])(
-        'fires view_merge_request_diffs internal event with %s label',
-        (label) => {
-          testContext.class.trackSpaVisit(label);
+      it('fires view_merge_request_diffs internal event with the rapid_diffs label', () => {
+        testContext.class.trackSpaVisit('rapid_diffs');
 
-          expect(InternalEvents.trackEvent).toHaveBeenCalledWith('view_merge_request_diffs', {
-            label,
-            property: 'spa_navigation',
-          });
-        },
-      );
+        expect(InternalEvents.trackEvent).toHaveBeenCalledWith('view_merge_request_diffs', {
+          label: 'rapid_diffs',
+          property: 'spa_navigation',
+        });
+      });
     });
 
     describe('destroyPipelines', () => {
@@ -678,7 +723,7 @@ describe('MergeRequestTabs', () => {
         testContext.class.mergeRequestTabPanes = document.createElement('div');
         testContext.class.currentTab = 'pipelines';
         testContext.class.commitsTab = document.createElement('div');
-        testContext.class.mergeRequestPipelinesTable = { $destroy: jest.fn() };
+        testContext.class.mergeRequestPipelinesTable = {};
         document.body.innerHTML += '<div id="commit-pipeline-table-view"></div>';
       });
 
@@ -686,28 +731,127 @@ describe('MergeRequestTabs', () => {
         document.querySelector('#commit-pipeline-table-view')?.remove();
       });
 
-      it.each`
+      describe.each`
         tab
         ${'commits'}
         ${'new'}
         ${'diffs'}
         ${'reports'}
         ${'show'}
-      `('destroys pipelines when switching to $tab tab', ({ tab }) => {
-        const { $destroy } = testContext.class.mergeRequestPipelinesTable;
+      `('when switching to $tab tab', ({ tab }) => {
+        let table;
 
-        testContext.class.tabShown(tab, 'foobar');
+        beforeEach(() => {
+          table = testContext.class.mergeRequestPipelinesTable;
 
-        expect($destroy).toHaveBeenCalled();
-        expect(testContext.class.mergeRequestPipelinesTable).toBeNull();
+          testContext.class.tabShown(tab, 'foobar');
+        });
+
+        it('destroys pipelines', () => {
+          expect(unmountVueApp).toHaveBeenCalledWith(table);
+          expect(testContext.class.mergeRequestPipelinesTable).toBeNull();
+        });
       });
 
-      it('does not destroy pipelines when switching to pipelines tab', () => {
-        const { $destroy } = testContext.class.mergeRequestPipelinesTable;
+      describe('when switching to pipelines tab', () => {
+        beforeEach(() => {
+          testContext.class.tabShown('pipelines', 'foobar');
+        });
 
-        testContext.class.tabShown('pipelines', 'foobar');
+        it('does not destroy pipelines', () => {
+          expect(unmountVueApp).not.toHaveBeenCalled();
+        });
+      });
+    });
 
-        expect($destroy).not.toHaveBeenCalled();
+    describe('mountPipelinesView', () => {
+      beforeEach(() => {
+        initVueApp.mockClear();
+      });
+
+      afterEach(() => {
+        delete gl.mrWidgetData;
+      });
+
+      it('mounts the pipelines table on a child element, with props from the merge request', () => {
+        const pipelinesEl = document.querySelector('#commit-pipeline-table-view');
+        pipelinesEl.dataset.projectId = '1';
+        gl.mrWidgetData = checkMrWidgetData({
+          iid: 5,
+          can_create_pipeline_in_target_project: true,
+          source_project_full_path: 'group/source',
+          target_project_full_path: 'group/target',
+        });
+
+        testContext.class.mountPipelinesView();
+
+        const [[options]] = initVueApp.mock.calls;
+        expect(options.name).toBe('MergeRequestPipelinesTableRoot');
+        expect(options.el.parentElement).toBe(pipelinesEl);
+        expect(options.props).toMatchObject({
+          canCreatePipelineInTargetProject: true,
+          sourceProjectFullPath: 'group/source',
+          targetProjectFullPath: 'group/target',
+          projectId: '1',
+          mergeRequestId: 5,
+        });
+        expect(testContext.class.mergeRequestPipelinesTable).toBe(initVueApp.mock.results[0].value);
+      });
+
+      it('provides the mounted merge request URL to the pipelines table', () => {
+        window.gon.gitlab_url = 'https://gitlab.example.com/git';
+        gl.mrWidgetData = checkMrWidgetData({
+          merge_request_path: '/git/group/project/-/merge_requests/5',
+        });
+
+        testContext.class.mountPipelinesView();
+
+        const [[options]] = initVueApp.mock.calls;
+        expect(options.provide.mergeRequestPath).toBe(
+          'https://gitlab.example.com/git/group/project/-/merge_requests/5',
+        );
+      });
+
+      describe('on the new merge request page', () => {
+        const dataset = {
+          sourceProjectFullPath: 'group/source',
+          targetProjectFullPath: 'group/target',
+          sourceBranch: 'feature',
+          sourceSha: 'abc123',
+          targetBranch: 'main',
+        };
+
+        let pipelinesEl;
+
+        beforeEach(() => {
+          pipelinesEl = document.querySelector('#commit-pipeline-table-view');
+          Object.assign(pipelinesEl.dataset, dataset);
+        });
+
+        afterEach(() => {
+          delete pipelinesEl.dataset.pipelinesCountLimit;
+        });
+
+        it('mounts the new merge request pipelines list on a child element', () => {
+          pipelinesEl.dataset.pipelinesCountLimit = '1000';
+
+          testContext.class.mountPipelinesView();
+
+          const [[options]] = initVueApp.mock.calls;
+          expect(options.name).toBe('NewMergeRequestPipelinesListRoot');
+          expect(options.el.parentElement).toBe(pipelinesEl);
+          expect(options.props).toEqual({ ...dataset, pipelinesCountLimit: 1000 });
+        });
+
+        describe('when the data attribute is missing', () => {
+          beforeEach(() => {
+            testContext.class.mountPipelinesView();
+          });
+
+          it('passes no count limit', () => {
+            expect(initVueApp.mock.calls[0][0].props.pipelinesCountLimit).toBeNull();
+          });
+        });
       });
     });
   });
@@ -746,18 +890,24 @@ describe('MergeRequestTabs', () => {
       expect(findCurrentLinks()).toEqual(['pipelines']);
     });
 
-    it('moves aria-current when switching tabs', () => {
-      testContext.class.tabShown('pipelines', 'foobar');
-      testContext.class.tabShown('show', 'foobar');
+    describe('when switching tabs', () => {
+      it('moves aria-current', () => {
+        testContext.class.tabShown('pipelines', 'foobar');
+        testContext.class.tabShown('show', 'foobar');
 
-      expect(findCurrentLinks()).toEqual(['show']);
+        expect(findCurrentLinks()).toEqual(['show']);
+      });
     });
 
-    it('clears aria-current when the shown tab has no link rendered', () => {
-      testContext.class.tabShown('pipelines', 'foobar');
-      testContext.class.tabShown('reports', 'foobar');
+    describe('when the shown tab has no link rendered', () => {
+      beforeEach(() => {
+        testContext.class.tabShown('pipelines', 'foobar');
+        testContext.class.tabShown('reports', 'foobar');
+      });
 
-      expect(findCurrentLinks()).toEqual([]);
+      it('clears aria-current', () => {
+        expect(findCurrentLinks()).toEqual([]);
+      });
     });
   });
 
@@ -846,6 +996,34 @@ describe('MergeRequestTabs', () => {
     });
   });
 
+  describe('pageBundles.show', () => {
+    afterEach(() => {
+      document.getElementById('js-ai-overview')?.remove();
+    });
+
+    it('loads the notes app by default', async () => {
+      const bundle = await pageBundles.show();
+
+      expect(bundle).toBe(await import('~/mr_notes/mount_app'));
+    });
+
+    describe('when the AI overview mount point is present', () => {
+      let el;
+
+      beforeEach(async () => {
+        el = document.createElement('div');
+        el.id = 'js-ai-overview';
+        document.body.appendChild(el);
+        const { default: init } = await pageBundles.show();
+        init();
+      });
+
+      it('mounts the AI overview app instead', () => {
+        expect(initAiOverviewApp).toHaveBeenCalledWith(el);
+      });
+    });
+  });
+
   describe('navigateToDiffNote', () => {
     const discussion = {
       active: true,
@@ -866,79 +1044,106 @@ describe('MergeRequestTabs', () => {
       testContext.class.createRapidDiffsApp = jest.fn();
     });
 
-    describe('legacy fallbacks', () => {
-      it('follows discussion_path when Rapid Diffs is not enabled', async () => {
-        testContext.class.createRapidDiffsApp = null;
-        await testContext.class.navigateToDiffNote(discussion);
-        expect(visitUrl).toHaveBeenCalledWith(discussion.discussion_path);
-      });
+    describe('full page fallbacks', () => {
+      const discussionUrl = `${window.location.origin}${discussion.discussion_path}`;
 
-      it.each(['for_commit', 'commit_id'])(
-        'navigates to legacy diffs when discussion has %s',
-        async (field) => {
+      describe.each(['for_commit', 'commit_id'])('when discussion has %s', (field) => {
+        beforeEach(async () => {
           const disc = { ...discussion, [field]: 'abc123' };
           await testContext.class.navigateToDiffNote(disc);
-          const url = new URL(visitUrl.mock.calls[0][0]);
-          expect(url.searchParams.get('rapid_diffs_disabled')).toBe('true');
-          expect(url.searchParams.get('reason')).toBe('unsupported');
-        },
-      );
+        });
 
-      it('navigates to legacy diffs when discussion has no position', async () => {
-        const disc = { ...discussion, original_position: undefined, position: undefined };
-        await testContext.class.navigateToDiffNote(disc);
-        const url = new URL(visitUrl.mock.calls[0][0]);
-        expect(url.searchParams.get('rapid_diffs_disabled')).toBe('true');
+        it('follows discussion_path', () => {
+          expect(visitUrl).toHaveBeenCalledWith(discussionUrl);
+        });
+      });
+
+      describe('when discussion has no position', () => {
+        beforeEach(async () => {
+          const disc = { ...discussion, original_position: undefined, position: undefined };
+          await testContext.class.navigateToDiffNote(disc);
+        });
+
+        it('follows discussion_path', () => {
+          expect(visitUrl).toHaveBeenCalledWith(discussionUrl);
+        });
+      });
+
+      describe('when discussion_path only differs from the current URL by its hash', () => {
+        useMockLocationHelper();
+
+        it('reloads the page at the discussion hash', async () => {
+          window.location.href = `${window.location.origin}/project/-/merge_requests/1/diffs`;
+
+          await testContext.class.navigateToDiffNote({ ...discussion, commit_id: 'abc123' });
+
+          expect(visitUrl).not.toHaveBeenCalled();
+          expect(window.location.hash).toBe('#abc');
+          expect(window.location.reload).toHaveBeenCalled();
+        });
+      });
+
+      describe('when discussion_path is missing', () => {
+        beforeEach(async () => {
+          const disc = { ...discussion, commit_id: 'abc123', discussion_path: null };
+          await testContext.class.navigateToDiffNote(disc);
+        });
+
+        it('does nothing', () => {
+          expect(visitUrl).not.toHaveBeenCalled();
+        });
       });
     });
 
     describe('full page navigation', () => {
-      it('navigates when discussion is not active and app is not loaded', async () => {
-        const disc = { ...discussion, active: false };
-        await testContext.class.navigateToDiffNote(disc);
-        const url = new URL(visitUrl.mock.calls[0][0]);
-        expect(url.pathname).toBe('/project/-/merge_requests/1/diffs');
-      });
+      describe('when discussion is not active and app is not loaded', () => {
+        let url;
 
-      it('navigates when app is loaded but version does not match', async () => {
-        testContext.class.rapidDiffsApp = { scrollToDiffNote: jest.fn() };
-        useMergeRequestVersions().$patch({
-          sourceVersions: [{ selected: true, base_sha: 'x', head_sha: 'y' }],
-          targetVersions: [{ selected: true, start_sha: 'z' }],
+        beforeEach(async () => {
+          const disc = { ...discussion, active: false };
+          await testContext.class.navigateToDiffNote(disc);
+          url = new URL(visitUrl.mock.calls[0][0]);
         });
-        await testContext.class.navigateToDiffNote(discussion);
-        expect(visitUrl).toHaveBeenCalled();
+
+        it('navigates', () => {
+          expect(url.pathname).toBe('/project/-/merge_requests/1/diffs');
+        });
       });
 
-      it('includes linked file params from discussion position', async () => {
-        const disc = { ...discussion, active: false };
-        await testContext.class.navigateToDiffNote(disc);
-        const url = new URL(visitUrl.mock.calls[0][0]);
-        expect(url.searchParams.get('old_path')).toBe('old/file.js');
-        expect(url.searchParams.get('new_path')).toBe('new/file.js');
+      describe('when app is loaded but version does not match', () => {
+        beforeEach(async () => {
+          testContext.class.rapidDiffsApp = { scrollToDiffNote: jest.fn() };
+          useMergeRequestVersions().$patch({
+            sourceVersions: [{ selected: true, base_sha: 'x', head_sha: 'y' }],
+            targetVersions: [{ selected: true, start_sha: 'z' }],
+          });
+          await testContext.class.navigateToDiffNote(discussion);
+        });
+
+        it('navigates', () => {
+          expect(visitUrl).toHaveBeenCalled();
+        });
       });
 
-      it('includes note hash', async () => {
-        const disc = { ...discussion, active: false };
-        await testContext.class.navigateToDiffNote(disc);
-        const url = new URL(visitUrl.mock.calls[0][0]);
-        expect(url.hash).toBe('#note_100');
+      it('follows discussion_path', async () => {
+        await testContext.class.navigateToDiffNote({ ...discussion, active: false });
+        expect(visitUrl).toHaveBeenCalledWith(
+          `${window.location.origin}${discussion.discussion_path}`,
+        );
       });
 
-      it('uses file_path when paths are the same', async () => {
-        const disc = {
-          ...discussion,
-          active: false,
-          original_position: {
-            ...discussion.original_position,
-            old_path: 'same.js',
-            new_path: 'same.js',
-          },
-        };
-        await testContext.class.navigateToDiffNote(disc);
-        const url = new URL(visitUrl.mock.calls[0][0]);
-        expect(url.searchParams.get('file_path')).toBe('same.js');
-        expect(url.searchParams.has('old_path')).toBe(false);
+      describe('when discussion_path is missing', () => {
+        beforeEach(async () => {
+          await testContext.class.navigateToDiffNote({
+            ...discussion,
+            active: false,
+            discussion_path: null,
+          });
+        });
+
+        it('does nothing', () => {
+          expect(visitUrl).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -1001,39 +1206,59 @@ describe('MergeRequestTabs', () => {
         expect(visitUrl).not.toHaveBeenCalled();
       });
 
-      it('sets linked file data on store when app is not yet loaded', async () => {
-        const store = useDiffsList();
-        jest.spyOn(store, 'setLinkedFileData');
-        await navigate();
-        expect(store.setLinkedFileData).toHaveBeenCalledWith({
-          old_path: 'old/file.js',
-          new_path: 'new/file.js',
+      describe('when app is not yet loaded', () => {
+        let store;
+
+        beforeEach(async () => {
+          store = useDiffsList();
+          jest.spyOn(store, 'setLinkedFileData');
+          await navigate();
+        });
+
+        it('sets linked file data on store', () => {
+          expect(store.setLinkedFileData).toHaveBeenCalledWith({
+            old_path: 'old/file.js',
+            new_path: 'new/file.js',
+          });
         });
       });
 
-      it('does not set linked file data when app is already loaded', async () => {
-        testContext.class.rapidDiffsApp = { scrollToDiffNote: jest.fn() };
-        const store = useDiffsList();
-        jest.spyOn(store, 'setLinkedFileData');
-        await navigate();
-        expect(store.setLinkedFileData).not.toHaveBeenCalled();
+      describe('when app is already loaded', () => {
+        let store;
+
+        beforeEach(async () => {
+          testContext.class.rapidDiffsApp = { scrollToDiffNote: jest.fn() };
+          store = useDiffsList();
+          jest.spyOn(store, 'setLinkedFileData');
+          await navigate();
+        });
+
+        it('does not set linked file data', () => {
+          expect(store.setLinkedFileData).not.toHaveBeenCalled();
+        });
       });
     });
 
     describe('drafts always navigate through SPA', () => {
-      it('scrolls even when the app is loaded and the version does not match', async () => {
-        testContext.class.rapidDiffsApp = { scrollToDiffNote: jest.fn() };
-        useMergeRequestVersions().$patch({
-          sourceVersions: [{ selected: true, base_sha: 'x', head_sha: 'y' }],
-          targetVersions: [{ selected: true, start_sha: 'z' }],
+      describe('when the app is loaded and the version does not match', () => {
+        let draft;
+
+        beforeEach(async () => {
+          testContext.class.rapidDiffsApp = { scrollToDiffNote: jest.fn() };
+          useMergeRequestVersions().$patch({
+            sourceVersions: [{ selected: true, base_sha: 'x', head_sha: 'y' }],
+            targetVersions: [{ selected: true, start_sha: 'z' }],
+          });
+          jest.spyOn(testContext.class, 'tabShown').mockResolvedValue();
+          draft = { isDraft: true, position: discussion.original_position };
+
+          await testContext.class.navigateToDiffNote(draft);
         });
-        jest.spyOn(testContext.class, 'tabShown').mockResolvedValue();
-        const draft = { isDraft: true, position: discussion.original_position };
 
-        await testContext.class.navigateToDiffNote(draft);
-
-        expect(visitUrl).not.toHaveBeenCalled();
-        expect(testContext.class.rapidDiffsApp.scrollToDiffNote).toHaveBeenCalledWith(draft);
+        it('scrolls', () => {
+          expect(visitUrl).not.toHaveBeenCalled();
+          expect(testContext.class.rapidDiffsApp.scrollToDiffNote).toHaveBeenCalledWith(draft);
+        });
       });
     });
   });
@@ -1043,11 +1268,9 @@ describe('MergeRequestTabs', () => {
       setHTMLFixture(htmlMergeRequestsWithTaskList);
       testContext.class = new MergeRequestTabs({ stubLocation });
       testContext.class.createRapidDiffsApp = jest.fn();
-      useLegacyDiffs();
       useNotes().noteableData.diff_head_sha = 'current-sha';
       jest.spyOn(testContext.class, 'navigateToDiffNote').mockResolvedValue();
       jest.spyOn(useBatchComments(), 'scrollToDraft').mockImplementation();
-      jest.spyOn(useLegacyDiffs(), 'goToFile').mockResolvedValue();
     });
 
     it('scrolls to a regular note on the Overview tab', async () => {
@@ -1090,32 +1313,6 @@ describe('MergeRequestTabs', () => {
       expect(testContext.class.navigateToDiffNote).not.toHaveBeenCalled();
       expect(visitUrl).toHaveBeenCalledWith(expect.stringContaining('commit_id=old-sha'));
       expect(visitUrl).toHaveBeenCalledWith(expect.stringContaining('#draft_7'));
-    });
-
-    describe('legacy diffs', () => {
-      beforeEach(() => {
-        testContext.class.createRapidDiffsApp = null;
-      });
-
-      it('scrolls to the draft without opening a file', async () => {
-        const note = { id: 1, position: { head_sha: 'current-sha' } };
-
-        await testContext.class.navigateToNote(note);
-
-        expect(useLegacyDiffs().goToFile).not.toHaveBeenCalled();
-        expect(useBatchComments().scrollToDraft).toHaveBeenCalledWith(note);
-        expect(testContext.class.navigateToDiffNote).not.toHaveBeenCalled();
-      });
-
-      it('opens the file first in file-by-file mode', async () => {
-        useLegacyDiffs().viewDiffsFileByFile = true;
-        const note = { id: 1, file_path: 'foo', position: { head_sha: 'current-sha' } };
-
-        await testContext.class.navigateToNote(note);
-
-        expect(useLegacyDiffs().goToFile).toHaveBeenCalledWith({ path: 'foo' });
-        expect(useBatchComments().scrollToDraft).toHaveBeenCalledWith(note);
-      });
     });
   });
 

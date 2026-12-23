@@ -2,6 +2,7 @@
 import RoleSelector from 'ee/roles_and_permissions/components/role_selector.vue';
 
 export default {
+  name: 'GroupLinkRoleSelector',
   components: {
     RoleSelector,
   },

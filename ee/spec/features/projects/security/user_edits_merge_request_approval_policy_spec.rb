@@ -21,5 +21,8 @@ RSpec.describe "User edits merge request approval policy", :js, feature_category
 
   let_it_be(:policy_path) { project_security_policies_path(project) }
 
+  # Frontend half: ee/spec/frontend/integration/security_policies/editor/edit_spec.js. Kept
+  # because this is the only test where the backend's own `Empty policy name`, from
+  # ValidatePolicyService, is proven to reach the editor's alert.
   it_behaves_like 'editing merge request approval policy with invalid properties'
 end

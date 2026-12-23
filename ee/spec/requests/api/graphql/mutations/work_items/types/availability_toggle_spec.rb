@@ -46,12 +46,30 @@ RSpec.describe 'Toggling work item type availability', feature_category: :team_p
     stub_licensed_features(configurable_work_item_types: true)
   end
 
-  shared_examples 'toggles work item type availability' do
-    before do
-      stub_saas_features(namespace_scoped_work_item_types: true)
-      create(:work_item_settings, namespace: namespace.root_ancestor, customizable_type_visibility: true)
-    end
+  shared_examples 'a toggle request that is not authorized' do
+    it 'returns authorization error' do
+      post_graphql_mutation(mutation, current_user: current_user)
 
+      expect(response).to have_gitlab_http_status(:success)
+      expect_graphql_errors_to_include(unauthorized_error_message)
+    end
+  end
+
+  %i[project group].each do |boundary_type|
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item_type_visibility do
+      let(:boundary_object) { public_send(boundary_type) }
+      let(:user) { create(:user, maintainer_of: boundary_object) }
+      let(:full_path) { boundary_object.full_path }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: true)
+        create(:work_item_settings, namespace: group, customizable_type_visibility: true)
+      end
+    end
+  end
+
+  shared_examples 'toggling work item type availability' do
     context 'when customizable_type_visibility is enabled' do
       let(:mutation) { graphql_mutation(:work_item_availability_toggle, params, 'workItemType { id enabled }') }
 
@@ -177,53 +195,55 @@ RSpec.describe 'Toggling work item type availability', feature_category: :team_p
         expect(mutation_response['errors']).to include('something went wrong')
       end
     end
-
-    context 'with a custom work item type (SaaS, namespace-scoped)' do
-      let(:target_type) { custom_work_item_type }
-
-      it 'creates a visibility record for the custom type' do
-        expect do
-          post_graphql_mutation(mutation, current_user: current_user)
-        end.to change { WorkItems::TypesFramework::Visibility.count }.by(1)
-
-        expect(response).to have_gitlab_http_status(:success)
-        expect_graphql_errors_to_be_empty
-        expect(mutation_response['workItemType']).to include('id' => custom_work_item_type.to_global_id.to_s)
-        expect(mutation_response['errors']).to be_empty
-      end
-    end
   end
 
-  context 'with a custom work item type (self-managed, organization-scoped)' do
-    let(:target_type) { sm_custom_work_item_type }
-    let(:mutation) { graphql_mutation(:work_item_availability_toggle, params) }
+  shared_examples 'toggles work item type availability' do
+    context 'when on SaaS with namespace-scoped settings' do
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: true)
+        create(:work_item_settings, namespace: namespace.root_ancestor, customizable_type_visibility: true)
+      end
 
-    before do
-      stub_saas_features(namespace_scoped_work_item_types: false)
-      create(:work_item_settings, namespace: nil, organization: group.organization, customizable_type_visibility: true)
+      it_behaves_like 'toggling work item type availability'
+
+      context 'with a custom work item type' do
+        let(:target_type) { custom_work_item_type }
+
+        it 'creates a visibility record for the custom type' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { WorkItems::TypesFramework::Visibility.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['workItemType']).to include('id' => custom_work_item_type.to_global_id.to_s)
+          expect(mutation_response['errors']).to be_empty
+        end
+      end
     end
 
-    it 'creates a visibility record for the custom type' do
-      expect do
-        post_graphql_mutation(mutation, current_user: current_user)
-      end.to change { WorkItems::TypesFramework::Visibility.count }.by(1)
+    context 'when on self-managed with organization-scoped settings' do
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: false)
+        create(:work_item_settings, :for_organization, organization: namespace.organization,
+          customizable_type_visibility: true)
+      end
 
-      expect(response).to have_gitlab_http_status(:success)
-      expect_graphql_errors_to_be_empty
-      expect(mutation_response['workItemType']).to include('id' => sm_custom_work_item_type.to_global_id.to_s)
-      expect(mutation_response['errors']).to be_empty
-    end
+      it_behaves_like 'toggling work item type availability'
 
-    context 'when disabling a type' do
-      let(:action) { 'DISABLE' }
+      context 'with a custom work item type' do
+        let(:target_type) { sm_custom_work_item_type }
 
-      it 'creates a visibility record with enabled: false' do
-        post_graphql_mutation(mutation, current_user: current_user)
+        it 'creates a visibility record for the custom type' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { WorkItems::TypesFramework::Visibility.count }.by(1)
 
-        expect(response).to have_gitlab_http_status(:success)
-        expect_graphql_errors_to_be_empty
-        visibility = WorkItems::TypesFramework::Visibility.last
-        expect(visibility.enabled).to be false
+          expect(response).to have_gitlab_http_status(:success)
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['workItemType']).to include('id' => sm_custom_work_item_type.to_global_id.to_s)
+          expect(mutation_response['errors']).to be_empty
+        end
       end
     end
   end
@@ -303,6 +323,11 @@ RSpec.describe 'Toggling work item type availability', feature_category: :team_p
   context 'when work item type does not exist' do
     let(:work_item_type_id) { "gid://gitlab/WorkItems::Type/#{non_existing_record_id}" }
 
+    before do
+      stub_saas_features(namespace_scoped_work_item_types: true)
+      create(:work_item_settings, namespace: group, customizable_type_visibility: true)
+    end
+
     it 'returns a top-level error' do
       post_graphql_mutation(mutation, current_user: current_user)
 
@@ -313,6 +338,8 @@ RSpec.describe 'Toggling work item type availability', feature_category: :team_p
 
   context 'when current user cannot read the work item type' do
     before do
+      stub_saas_features(namespace_scoped_work_item_types: true)
+      create(:work_item_settings, namespace: group, customizable_type_visibility: true)
       allow(Ability).to receive(:allowed?).and_call_original
       allow(Ability).to receive(:allowed?).with(current_user, :read_work_item_type, work_item_type).and_return(false)
     end
@@ -329,6 +356,8 @@ RSpec.describe 'Toggling work item type availability', feature_category: :team_p
     let(:target_type) { custom_work_item_type }
 
     before do
+      stub_saas_features(namespace_scoped_work_item_types: true)
+      create(:work_item_settings, namespace: group, customizable_type_visibility: true)
       allow(Ability).to receive(:allowed?).and_call_original
       allow(Ability).to receive(:allowed?)
         .with(current_user, :read_work_item_type, custom_work_item_type).and_return(false)
@@ -367,29 +396,41 @@ RSpec.describe 'Toggling work item type availability', feature_category: :team_p
   end
 
   context 'when customizable_type_visibility is disabled' do
-    before do
-      stub_saas_features(namespace_scoped_work_item_types: true)
-      create(:work_item_settings, namespace: group, customizable_type_visibility: false)
+    context 'when on SaaS with namespace-scoped settings' do
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: true)
+        create(:work_item_settings, namespace: group, customizable_type_visibility: false)
+      end
+
+      it_behaves_like 'a toggle request that is not authorized'
     end
 
-    it 'returns authorization error' do
-      post_graphql_mutation(mutation, current_user: current_user)
+    context 'when on self-managed with organization-scoped settings' do
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: false)
+        create(:work_item_settings, :for_organization, organization: group.organization,
+          customizable_type_visibility: false)
+      end
 
-      expect(response).to have_gitlab_http_status(:success)
-      expect_graphql_errors_to_include(unauthorized_error_message)
+      it_behaves_like 'a toggle request that is not authorized'
     end
   end
 
   context 'when no settings record exists' do
-    before do
-      stub_saas_features(namespace_scoped_work_item_types: true)
+    context 'when on SaaS' do
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: true)
+      end
+
+      it_behaves_like 'a toggle request that is not authorized'
     end
 
-    it 'returns authorization error' do
-      post_graphql_mutation(mutation, current_user: current_user)
+    context 'when on self-managed' do
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: false)
+      end
 
-      expect(response).to have_gitlab_http_status(:success)
-      expect_graphql_errors_to_include(unauthorized_error_message)
+      it_behaves_like 'a toggle request that is not authorized'
     end
   end
 end

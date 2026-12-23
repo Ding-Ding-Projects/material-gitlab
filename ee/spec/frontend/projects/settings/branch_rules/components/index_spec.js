@@ -113,7 +113,8 @@ describe('View branch rules in enterprise edition', () => {
       apolloProvider: fakeApollo,
       provide: {
         canAdminGroupProtectedBranches,
-        canAdminProtectedBranches: true,
+        canUpdateProtectedBranches: true,
+        canReadProtectedBranches: true,
         canReadSquashOption,
         canUpdateSquashOption,
         groupSettingsRepositoryPath,
@@ -178,6 +179,40 @@ describe('View branch rules in enterprise edition', () => {
     it('does not show edit for squash settings when canUpdateSquashOption is false', async () => {
       await createComponent({ canUpdateSquashOption: false });
       expect(findSquashSettingContent().props('isEditAvailable')).toBe(false);
+    });
+
+    describe('when a group-level rule with the same name is listed first', () => {
+      const prependGroupLevelRule = (response, buildGroupLevelRule) => {
+        const result = cloneDeep(response);
+        const { nodes } = result.data.project.branchRules;
+        nodes.unshift({
+          ...buildGroupLevelRule(nodes[0]),
+          id: 'gid://gitlab/Projects/BranchRule/10',
+          isGroupLevel: true,
+        });
+        return result;
+      };
+
+      beforeEach(() =>
+        createComponent(
+          {},
+          prependGroupLevelRule(branchProtectionsMockResponse, (rule) => ({
+            ...rule,
+            branchProtection: { ...rule.branchProtection, isGroupLevel: true },
+          })),
+          prependGroupLevelRule(squashOptionMockResponse, (rule) => ({
+            ...rule,
+            squashOption: null,
+          })),
+        ),
+      );
+
+      it('renders the squash option of the project-level rule', () => {
+        expect(findSquashSettingContent().text()).toContain('Encourage');
+        expect(findSquashSettingContent().text()).toContain(
+          'Checkbox is visible and selected by default.',
+        );
+      });
     });
   });
 
@@ -408,7 +443,7 @@ describe('View branch rules in enterprise edition', () => {
         it('omits push access levels from the update when editing merge access', async () => {
           findAllowedToMerge().vm.$emit('edit');
           await waitForPromises();
-          findAccessLevelsDrawer().vm.$emit('editRule', [{ accessLevel: 30 }]);
+          findAccessLevelsDrawer().vm.$emit('edit-rule', [{ accessLevel: 30 }]);
           await waitForPromises();
 
           const { branchProtection } = editBranchRuleSuccessHandler.mock.calls[0][0].input;
@@ -422,7 +457,7 @@ describe('View branch rules in enterprise edition', () => {
         it('omits allowForcePush from the update when editing merge access', async () => {
           findAllowedToMerge().vm.$emit('edit');
           await waitForPromises();
-          findAccessLevelsDrawer().vm.$emit('editRule', [{ accessLevel: 30 }]);
+          findAccessLevelsDrawer().vm.$emit('edit-rule', [{ accessLevel: 30 }]);
           await waitForPromises();
 
           const { branchProtection } = editBranchRuleSuccessHandler.mock.calls[0][0].input;
@@ -526,13 +561,13 @@ describe('View branch rules in enterprise edition', () => {
   });
 
   describe('custom role access levels', () => {
-    it('passes memberRoleId in GlobalID form through to the mutation when the drawer emits editRule', async () => {
+    it('passes memberRoleId in GlobalID form through to the mutation when the drawer emits `edit-rule`', async () => {
       await createComponent();
       findAllowedToMerge().vm.$emit('edit');
       await waitForPromises();
 
       const customRolePayload = [{ memberRoleId: 'gid://gitlab/MemberRole/1' }];
-      findAccessLevelsDrawer().vm.$emit('editRule', customRolePayload);
+      findAccessLevelsDrawer().vm.$emit('edit-rule', customRolePayload);
       await waitForPromises();
 
       expect(editBranchRuleSuccessHandler).toHaveBeenCalledWith(

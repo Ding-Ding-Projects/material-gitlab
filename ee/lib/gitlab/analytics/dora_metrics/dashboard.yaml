@@ -12,6 +12,7 @@ filters:
       - 180d
       - custom
     numberOfDaysLimit: 180
+    numberOfDaysHistoryLimit: 730
 panels:
   - title: Deployment frequency average
     gridAttributes:

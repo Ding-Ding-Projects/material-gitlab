@@ -15,7 +15,8 @@ export default {
     {
       key: 'title',
       label: __('Title'),
-      tdClass: '@md/panel:gl-w-30 gl-break-anywhere',
+      // Table cell width is only a hint, and break-anywhere lets the column shrink to one character.
+      tdClass: '@md/panel:gl-w-30 @md/panel:gl-min-w-30 gl-break-anywhere',
     },
     {
       key: 'provider_url',

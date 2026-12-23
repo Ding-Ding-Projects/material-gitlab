@@ -1,7 +1,7 @@
 ---
 key_path: counts.visited_dashboard_projects_weekly
 description: Count of distinct projects with at least one Analytics dashboard view in the last 7 days
-product_group: platform_insights
+product_group: optimize
 product_categories:
 - custom_dashboards_foundation
 value_type: number

@@ -1,12 +1,13 @@
-import { GlSkeletonLoader, GlAlert } from '@gitlab/ui';
+import { GlAlert } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import WikiContent from '~/wikis/components/wiki_content.vue';
+import DetailLayoutSkeleton from '~/vue_shared/components/detail_layout_skeleton.vue';
 import * as printTableScale from '~/wikis/utils/print_table_scale';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import waitForPromises from 'helpers/wait_for_promises';
 import { handleLocationHash } from '~/lib/utils/common_utils';
 
@@ -25,7 +26,6 @@ describe('wikis/components/wiki_content', () => {
       },
       propsData: { ...propsData },
       stubs: {
-        GlSkeletonLoader,
         GlAlert,
       },
     });
@@ -36,7 +36,7 @@ describe('wikis/components/wiki_content', () => {
   });
 
   const findGlAlert = () => wrapper.findComponent(GlAlert);
-  const findGlSkeletonLoader = () => wrapper.findComponent(GlSkeletonLoader);
+  const findSkeleton = () => wrapper.findComponent(DetailLayoutSkeleton);
   const findContent = () => wrapper.findByTestId('wiki-page-content');
 
   describe('when loading content', () => {
@@ -45,12 +45,18 @@ describe('wikis/components/wiki_content', () => {
     });
 
     it('renders skeleton loader', () => {
-      expect(findGlSkeletonLoader().exists()).toBe(true);
+      expect(findSkeleton().exists()).toBe(true);
     });
 
     it('does not render content container or error alert', () => {
       expect(findGlAlert().exists()).toBe(false);
       expect(findContent().exists()).toBe(false);
+    });
+
+    it('emits that it is loading', async () => {
+      await nextTick();
+
+      expect(wrapper.emitted('loading')).toEqual([[true]]);
     });
   });
 
@@ -69,7 +75,11 @@ describe('wikis/components/wiki_content', () => {
 
     it('does not render skeleton loader or error alert', () => {
       expect(findGlAlert().exists()).toBe(false);
-      expect(findGlSkeletonLoader().exists()).toBe(false);
+      expect(findSkeleton().exists()).toBe(false);
+    });
+
+    it('emits that it stopped loading', () => {
+      expect(wrapper.emitted('loading')).toEqual([[true], [false]]);
     });
 
     it('calls renderGFM after nextTick', async () => {
@@ -85,6 +95,30 @@ describe('wikis/components/wiki_content', () => {
     });
   });
 
+  describe('when content has headings', () => {
+    const content = '<h2><a href="#first">First</a></h2><h3><a href="#second">Second</a></h3>';
+
+    beforeEach(() => {
+      mock.onGet(PATH, { params: { render_html: true } }).replyOnce(HTTP_STATUS_OK, { content });
+      buildWrapper();
+      return waitForPromises();
+    });
+
+    it('emits the headings for the table of contents', () => {
+      expect(wrapper.emitted('headings')).toEqual([
+        [
+          [
+            expect.objectContaining({
+              text: 'First',
+              href: '#first',
+              subHeadings: [expect.objectContaining({ text: 'Second', href: '#second' })],
+            }),
+          ],
+        ],
+      ]);
+    });
+  });
+
   describe('when loading content fails', () => {
     beforeEach(() => {
       mock.onGet(PATH).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR, '');
@@ -96,9 +130,13 @@ describe('wikis/components/wiki_content', () => {
       expect(findGlAlert().exists()).toBe(true);
     });
 
+    it('emits that it stopped loading', () => {
+      expect(wrapper.emitted('loading')).toEqual([[true], [false]]);
+    });
+
     it('does not render skeleton loader or content container', () => {
       expect(findContent().exists()).toBe(false);
-      expect(findGlSkeletonLoader().exists()).toBe(false);
+      expect(findSkeleton().exists()).toBe(false);
     });
   });
 

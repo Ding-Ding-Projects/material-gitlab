@@ -38,9 +38,12 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
   describe 'GET #new' do
     let(:new_work_item_url) { new_project_work_item_url(project) }
 
+    before_all do
+      project.add_developer(current_user)
+    end
+
     before do
       sign_in(current_user)
-      project.add_developer(current_user)
     end
 
     context 'when related_issue is provided' do
@@ -88,6 +91,17 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
     end
   end
 
+  describe 'Redirect after sign in' do
+    let_it_be(:public_project) { create(:project, :public) }
+
+    it 'stores the create form path so the user returns to it after signing in' do
+      get new_project_work_item_path(public_project, type: 'Issue')
+
+      expect(response).to redirect_to(new_user_session_path)
+      expect(session['user_return_to']).to eq(new_project_work_item_path(public_project, type: 'Issue'))
+    end
+  end
+
   describe 'GET /:namespace/:project/-/work_items' do
     context 'when the user can read the project' do
       before do
@@ -101,30 +115,25 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
       end
     end
 
-    context 'for work_items_client_side_boards feature flag' do
+    context 'for todo_for_comment feature flag' do
       before do
         sign_in(current_user)
-        stub_feature_flags(work_items_client_side_boards: current_user)
       end
 
       it 'provides the feature flag set to true' do
+        stub_feature_flags(todo_for_comment: current_user)
+
         get project_work_items_url(work_item.project)
 
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(response.body).to have_pushed_frontend_feature_flags(workItemsClientSideBoards: true)
+        expect(response.body).to have_pushed_frontend_feature_flags(todoForComment: true)
       end
 
-      context 'when disabled' do
-        before do
-          stub_feature_flags(work_items_client_side_boards: false)
-        end
+      it 'provides the feature flag set to false when disabled' do
+        stub_feature_flags(todo_for_comment: false)
 
-        it 'provides the feature flag set to false' do
-          get project_work_items_url(work_item.project)
+        get project_work_items_url(work_item.project)
 
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to have_pushed_frontend_feature_flags(workItemsClientSideBoards: false)
-        end
+        expect(response.body).to have_pushed_frontend_feature_flags(todoForComment: false)
       end
     end
 
@@ -183,7 +192,7 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
         get work_items_path
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(response.headers['Content-Type']).to have_content('text/calendar')
+        expect(response.headers['Content-Type']).to have_text('text/calendar')
         expect(response.body).to have_text('BEGIN:VCALENDAR')
       end
 
@@ -206,6 +215,31 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
+    end
+  end
+
+  describe 'GET /:namespace/:project/-/work_items.atom' do
+    let(:rss_path) { project_work_items_url(work_item.project, format: :atom) }
+
+    before do
+      sign_in(current_user)
+    end
+
+    it 'renders one id and one link for each entry' do
+      get rss_path
+
+      expect(response).to have_gitlab_http_status(:ok)
+
+      entry = Nokogiri::XML(response.body).remove_namespaces!.at_xpath('//entry')
+
+      expect(entry.xpath('id').size).to eq(1)
+      expect(entry.xpath('link').size).to eq(1)
+    end
+
+    it 'loads the work items with a single query' do
+      recorder = ActiveRecord::QueryRecorder.new { get rss_path }
+
+      expect(recorder.log.count { |query| query.include?(%q(FROM "issues")) }).to eq(1)
     end
   end
 
@@ -246,6 +280,27 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
 
         expect(response.body).not_to include("#{work_item.title} (#{work_item.to_reference})")
         expect(response.body).not_to include(work_item.work_item_type.name.pluralize)
+      end
+    end
+
+    context 'when the project is private' do
+      let_it_be(:private_work_item) { create(:work_item, project: create(:project, :private)) }
+      let_it_be(:guest) { create(:user, guest_of: private_work_item.project) }
+
+      subject(:request) { get project_work_item_url(private_work_item.project, private_work_item.iid) }
+
+      it 'renders show for a guest' do
+        sign_in(guest)
+
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'redirects an anonymous user to sign in' do
+        request
+
+        expect(response).to redirect_to(new_user_session_path)
       end
     end
   end
@@ -335,6 +390,30 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
 
     context 'with private project' do
       it_behaves_like 'handles authorisation'
+    end
+
+    context 'with rate limiting' do
+      let_it_be(:other_reporter) { create(:user, reporter_of: project) }
+
+      before_all do
+        project.add_reporter(current_user)
+      end
+
+      def import_as(requesting_user)
+        sign_in(requesting_user)
+
+        upload_file(fixture_file_upload("spec/fixtures/#{filename}"), workhorse_headers, params)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :issuable_csv_import do
+        def request
+          import_as(current_user)
+        end
+
+        def request_with_second_scope
+          import_as(other_reporter)
+        end
+      end
     end
 
     def upload_file(file, headers = {}, params = {})

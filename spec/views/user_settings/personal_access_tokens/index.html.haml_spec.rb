@@ -13,24 +13,10 @@ RSpec.describe 'user_settings/personal_access_tokens/index.html.haml', feature_c
     assign(:access_token_params, { name: 'new token', description: nil, scopes: [] })
   end
 
-  context 'when `granular_personal_access_tokens` feature flag is enabled' do
-    it 'shows the personal access tokens' do
-      render
+  it 'shows the personal access tokens' do
+    render
 
-      expect(rendered).to have_selector('div#js-personal-access-token-app[data-access-token-name="new token"]')
-    end
-  end
-
-  context 'when `granular_personal_access_tokens` feature flag is disabled' do
-    before do
-      stub_feature_flags(granular_personal_access_tokens: false)
-    end
-
-    it 'shows the personal access tokens' do
-      render
-
-      expect(rendered).to have_selector('div#js-shared-access-token-app[data-access-token-name="new token"]')
-    end
+    expect(rendered).to have_css('div#js-personal-access-token-app[data-access-token-name="new token"]')
   end
 
   context 'when `dpop_authentication` feature flag is disabled' do
@@ -41,7 +27,7 @@ RSpec.describe 'user_settings/personal_access_tokens/index.html.haml', feature_c
     it 'does not show dpop options' do
       render
 
-      expect(rendered).not_to have_selector('[data-testid="dpop-form"]')
+      expect(rendered).to have_no_css('[data-testid="dpop-form"]')
     end
   end
 
@@ -53,7 +39,7 @@ RSpec.describe 'user_settings/personal_access_tokens/index.html.haml', feature_c
     it 'shows dpop options' do
       render
 
-      expect(rendered).to have_selector('[data-testid="dpop-form"]')
+      expect(rendered).to have_css('[data-testid="dpop-form"]')
     end
 
     it 'shows ticked checkbox for DPoP when it is enabled' do
@@ -67,7 +53,7 @@ RSpec.describe 'user_settings/personal_access_tokens/index.html.haml', feature_c
       user.update!(dpop_enabled: false)
       render
 
-      expect(rendered).not_to have_checked_field('user[dpop_enabled]', class: 'custom-control-input')
+      expect(rendered).to have_no_checked_field('user[dpop_enabled]', class: 'custom-control-input')
     end
   end
 end

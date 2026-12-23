@@ -21,7 +21,7 @@ module GitlabSubscriptions
 
       return if purchased_paid_plan?(namespace, previous_plan_name)
 
-      send_cart_abandonment_lead(build_lead_params(user, namespace, product_interaction))
+      send_cart_abandonment_lead(user, build_lead_params(user, namespace, product_interaction))
     end
 
     private

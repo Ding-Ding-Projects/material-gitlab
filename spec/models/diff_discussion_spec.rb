@@ -5,18 +5,18 @@ require 'spec_helper'
 RSpec.describe DiffDiscussion do
   include RepoHelpers
 
-  subject { described_class.new([diff_note]) }
+  subject(:discussion) { described_class.new([diff_note]) }
 
-  let(:project) { create(:project, :repository) }
-  let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
   let(:diff_note) { create(:diff_note_on_merge_request, noteable: merge_request, project: project) }
 
   describe '#reply_attributes' do
     it 'includes position and original_position' do
-      attributes = subject.reply_attributes
+      attributes = discussion.reply_attributes
       expect(attributes[:position]).to eq(Gitlab::Json.dump(diff_note.position.to_h))
       expect(attributes[:original_position]).to eq(Gitlab::Json.dump(diff_note.original_position.to_h))
-      expect(attributes[:line_code]).to eq(subject.line_code)
+      expect(attributes[:line_code]).to eq(discussion.line_code)
     end
 
     context 'when the underlying position columns contain malformed YAML' do
@@ -25,7 +25,7 @@ RSpec.describe DiffDiscussion do
       end
 
       it 'falls back to an empty JSON object instead of raising' do
-        attributes = subject.reply_attributes
+        attributes = discussion.reply_attributes
         expect(attributes[:position]).to eq(Gitlab::Json.dump({}))
         expect(attributes[:original_position]).to eq(Gitlab::Json.dump({}))
       end
@@ -33,14 +33,14 @@ RSpec.describe DiffDiscussion do
   end
 
   describe '#merge_request_version_params' do
-    let(:merge_request) { create(:merge_request, source_project: project, target_project: project, importing: true) }
-    let!(:merge_request_diff1) { merge_request.merge_request_diffs.create!(head_commit_sha: '6f6d7e7ed97bb5f0054f2b1df789b39ca89b6ff9') }
-    let!(:merge_request_diff2) { merge_request.merge_request_diffs.create!(head_commit_sha: nil) }
-    let!(:merge_request_diff3) { merge_request.merge_request_diffs.create!(head_commit_sha: '5937ac0a7beb003549fc5fd26fc247adbce4a52e') }
+    let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project, target_project: project, importing: true) }
+    let_it_be(:merge_request_diff1) { merge_request.merge_request_diffs.create!(head_commit_sha: '6f6d7e7ed97bb5f0054f2b1df789b39ca89b6ff9') }
+    let_it_be(:merge_request_diff2) { merge_request.merge_request_diffs.create!(head_commit_sha: nil) }
+    let_it_be(:merge_request_diff3) { merge_request.merge_request_diffs.create!(head_commit_sha: '5937ac0a7beb003549fc5fd26fc247adbce4a52e') }
 
     context 'when the discussion is active' do
       it 'returns an empty hash, which will end up showing the latest version' do
-        expect(subject.merge_request_version_params).to eq({})
+        expect(discussion.merge_request_version_params).to eq({})
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe DiffDiscussion do
 
       context 'when commit_id is not present' do
         it 'returns the diff ID for the version to show' do
-          expect(subject.merge_request_version_params).to eq(diff_id: merge_request_diff1.id)
+          expect(discussion.merge_request_version_params).to eq(diff_id: merge_request_diff1.id)
         end
       end
 
@@ -74,7 +74,7 @@ RSpec.describe DiffDiscussion do
         end
 
         it 'includes the commit_id in the result' do
-          expect(subject.merge_request_version_params).to eq(diff_id: merge_request_diff1.id, commit_id: 'commit_123')
+          expect(discussion.merge_request_version_params).to eq(diff_id: merge_request_diff1.id, commit_id: 'commit_123')
         end
       end
     end
@@ -102,7 +102,7 @@ RSpec.describe DiffDiscussion do
 
       context 'when commit_id is not present' do
         it 'returns the diff ID and start sha of the versions to compare' do
-          expect(subject.merge_request_version_params).to eq(diff_id: merge_request_diff3.id, start_sha: merge_request_diff1.head_commit_sha)
+          expect(discussion.merge_request_version_params).to eq(diff_id: merge_request_diff3.id, start_sha: merge_request_diff1.head_commit_sha)
         end
       end
 
@@ -112,7 +112,7 @@ RSpec.describe DiffDiscussion do
         end
 
         it 'includes the commit_id in the result' do
-          expect(subject.merge_request_version_params).to eq(diff_id: merge_request_diff3.id, start_sha: merge_request_diff1.head_commit_sha, commit_id: 'commit_123')
+          expect(discussion.merge_request_version_params).to eq(diff_id: merge_request_diff3.id, start_sha: merge_request_diff1.head_commit_sha, commit_id: 'commit_123')
         end
       end
     end
@@ -127,7 +127,7 @@ RSpec.describe DiffDiscussion do
 
       context 'when commit_id is not present' do
         it 'returns empty hash' do
-          expect(subject.merge_request_version_params).to be_nil
+          expect(discussion.merge_request_version_params).to be_nil
         end
       end
 
@@ -137,7 +137,7 @@ RSpec.describe DiffDiscussion do
         end
 
         it 'returns the commit_id' do
-          expect(subject.merge_request_version_params).to eq(commit_id: 'commit_123')
+          expect(discussion.merge_request_version_params).to eq(commit_id: 'commit_123')
         end
       end
     end
@@ -148,7 +148,7 @@ RSpec.describe DiffDiscussion do
     let(:position_sha) { Digest::SHA1.hexdigest(diff_note.position.to_json) }
 
     it 'returns the cache key with the position sha' do
-      expect(subject.cache_key).to eq("#{described_class::CACHE_VERSION}:#{subject.id}:#{notes_sha}::#{position_sha}:")
+      expect(discussion.cache_key).to eq("#{described_class::CACHE_VERSION}:#{discussion.id}:#{notes_sha}::#{position_sha}:")
     end
 
     context 'when first note of discussion has diff_note_position' do
@@ -156,7 +156,7 @@ RSpec.describe DiffDiscussion do
       let(:positions_sha) { Digest::SHA1.hexdigest(diff_note_position.position.to_json) }
 
       it 'includes sha of diff_note_positions position' do
-        expect(subject.cache_key).to eq("#{described_class::CACHE_VERSION}:#{subject.id}:#{notes_sha}::#{position_sha}:#{positions_sha}")
+        expect(discussion.cache_key).to eq("#{described_class::CACHE_VERSION}:#{discussion.id}:#{notes_sha}::#{position_sha}:#{positions_sha}")
       end
     end
 
@@ -167,8 +167,8 @@ RSpec.describe DiffDiscussion do
 
       it 'returns a stable cache key with a nil-position digest', :aggregate_failures do
         nil_position_sha = Digest::SHA1.hexdigest(Gitlab::Json.dump(nil))
-        expect { subject.cache_key }.not_to raise_error
-        expect(subject.cache_key).to eq("#{described_class::CACHE_VERSION}:#{subject.id}:#{notes_sha}::#{nil_position_sha}:")
+        expect { discussion.cache_key }.not_to raise_error
+        expect(discussion.cache_key).to eq("#{described_class::CACHE_VERSION}:#{discussion.id}:#{notes_sha}::#{nil_position_sha}:")
       end
     end
   end

@@ -11,9 +11,9 @@ module EE
 
           override :find_snippets
           def find_snippets(user: current_user, params: {})
-            params.delete(:repository_storage) unless can?(current_user, :change_repository_storage)
+            params.delete(:repository_storage) unless Ability.allowed?(current_user, :change_repository_storage)
 
-            super(user: user, params: params)
+            super
           end
         end
       end

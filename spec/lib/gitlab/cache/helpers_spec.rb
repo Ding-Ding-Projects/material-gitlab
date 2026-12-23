@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Cache::Helpers, :use_clean_rails_redis_caching do
+RSpec.describe Gitlab::Cache::Helpers, :use_clean_rails_redis_caching, feature_category: :source_code_management do
   subject(:instance) { Class.new.include(described_class).new }
 
   let_it_be(:project) { create(:project, :small_repo) }
@@ -26,12 +26,14 @@ RSpec.describe Gitlab::Cache::Helpers, :use_clean_rails_redis_caching do
       }
     end
 
-    subject do
+    subject(:render_result) do
       instance.public_send(method, presentable, **kwargs)
     end
 
     context 'single object' do
-      let_it_be(:presentable) { create(:merge_request, source_project: project, source_branch: 'wip') }
+      let_it_be(:presentable) do
+        create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'wip')
+      end
 
       context 'when presenter is a serializer' do
         let(:expected_cache_key_prefix) { 'MergeRequestSerializer' }
@@ -52,8 +54,8 @@ RSpec.describe Gitlab::Cache::Helpers, :use_clean_rails_redis_caching do
 
       let_it_be(:presentable) do
         [
-          create(:merge_request, source_project: project, source_branch: 'fix'),
-          create(:merge_request, source_project: project, source_branch: 'master')
+          create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'fix'),
+          create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'master')
         ]
       end
 
@@ -64,11 +66,11 @@ RSpec.describe Gitlab::Cache::Helpers, :use_clean_rails_redis_caching do
       let(:presenter) { User }
 
       let_it_be(:presentable) do
-        create(:merge_request, source_project: project, source_branch: 'master')
+        create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'master')
       end
 
       it 'throws an exception' do
-        expect { subject }.to raise_exception(ArgumentError, "presenter User is not supported")
+        expect { render_result }.to raise_exception(ArgumentError, "presenter User is not supported")
       end
     end
   end

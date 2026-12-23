@@ -2,8 +2,8 @@
 
 module API
   module Entities
-    class ImpersonationToken < Entities::PersonalAccessTokenWithLastUsedIps
-      expose :impersonation
+    class ImpersonationToken < Entities::PersonalAccessToken
+      expose :impersonation, documentation: { type: 'Boolean', example: true }
     end
   end
 end

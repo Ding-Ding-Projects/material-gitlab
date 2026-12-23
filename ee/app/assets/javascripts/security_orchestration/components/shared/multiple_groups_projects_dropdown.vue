@@ -1,15 +1,11 @@
 <script>
 import { debounce, uniqBy } from 'lodash-es';
-import { __ } from '~/locale';
 import getSppLinkedPGroupsChildrenProjects from 'ee/security_orchestration/graphql/queries/get_spp_linked_groups_children_projects.query.graphql';
 import { searchInItemsProperties } from '~/lib/utils/search_utils';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import BaseItemsDropdown from './base_items_dropdown.vue';
 
 export default {
-  i18n: {
-    groupDropdownHeader: __('Select groups'),
-  },
   name: 'MultipleGroupsProjectsDropdown',
   components: {
     BaseItemsDropdown,
@@ -126,7 +122,7 @@ export default {
   created() {
     this.debouncedSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
@@ -158,7 +154,7 @@ export default {
     :variant="variant"
     :disabled="disabled"
     :loading="loading"
-    :header-text="$options.i18n.groupDropdownHeader"
+    :header-text="__('Select groups')"
     :items="listBoxItems"
     :searching="searching"
     :selected="selected"

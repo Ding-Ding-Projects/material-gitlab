@@ -4,8 +4,6 @@ module Llm
   class ChatService < BaseService
     include Gitlab::InternalEventsTracking
 
-    MISSING_RESOURCE_ID_MESSAGE = 'ResourceId is required for slash command request.'
-
     private
 
     def ai_action
@@ -13,12 +11,16 @@ module Llm
     end
 
     def perform
+      feature_namespace_ids = ::Ai::UserAuthorizer.for(user).allowed_by_namespace_ids(
+        :chat, unit_primitive_name: :duo_classic_chat
+      )
+
       track_internal_event(
         'request_duo_chat_response',
         user: user,
         project: project,
         namespace: namespace,
-        feature_enabled_by_namespace_ids: user.allowed_by_namespace_ids(:chat, unit_primitive_name: :duo_classic_chat)
+        feature_enabled_by_namespace_ids: feature_namespace_ids
       )
 
       prompt_message.save!
@@ -33,14 +35,6 @@ module Llm
 
     def user_can_send_to_ai?
       ::Gitlab::Llm::Chain::Utils::ChatAuthorizer.user(user: user).allowed?
-    end
-
-    def agent_not_found_message
-      _('Agent not found for provided id.')
-    end
-
-    def insufficient_agent_permission_message
-      _('User does not have permission to modify agent.')
     end
   end
 end

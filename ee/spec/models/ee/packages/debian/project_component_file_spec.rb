@@ -131,25 +131,23 @@ RSpec.describe Packages::Debian::ProjectComponentFile, feature_category: :packag
       let_it_be(:distribution_3) { create(:debian_project_distribution, container: project_3) }
 
       # Component file for the root group
-      let!(:first_replicable_and_in_selective_sync) do
+      let_it_be(:first_replicable_and_in_selective_sync) do
         create(:debian_project_component_file,
           component: create(:debian_project_component, distribution: distribution_1)).tap(&:reload)
       end
 
       # Component file for a subgroup
-      let!(:second_replicable_and_in_selective_sync) do
+      let_it_be(:second_replicable_and_in_selective_sync) do
         create(:debian_project_component_file,
           component: create(:debian_project_component, distribution: distribution_2)).tap(&:reload)
       end
 
-      # Debian ComponentFile does not include ObjectStorable, so Geo does not
-      # distinguish local vs remote file_store. Object storage tests are skipped
-      # for non-object-storable models. The shared example only references this
-      # variable conditionally.
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) { nil }
+      # Debian ComponentFile is not ObjectStorable, so Geo object storage tests are skipped.
+      # The shared example only references this variable conditionally.
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) { nil }
 
       # Component file for a group not in selective sync
-      let!(:last_replicable_and_not_in_selective_sync) do
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         create(:debian_project_component_file,
           component: create(:debian_project_component, distribution: distribution_3)).tap(&:reload)
       end

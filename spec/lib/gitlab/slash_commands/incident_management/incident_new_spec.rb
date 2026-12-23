@@ -8,7 +8,7 @@ RSpec.describe Gitlab::SlashCommands::IncidentManagement::IncidentNew, feature_c
   let_it_be(:chat_name) { create(:chat_name, user: user) }
   let_it_be(:regex_match) { described_class.match('incident declare') }
 
-  subject do
+  subject(:command) do
     described_class.new(project, chat_name)
   end
 
@@ -25,7 +25,7 @@ RSpec.describe Gitlab::SlashCommands::IncidentManagement::IncidentNew, feature_c
 
     context 'when invoked' do
       it 'sends ephemeral response' do
-        response = subject.execute(regex_match)
+        response = command.execute(regex_match)
 
         expect(response[:response_type]).to be(:ephemeral)
         expect(response[:text]).to eq('Please fill the incident creation form.')
@@ -56,7 +56,7 @@ RSpec.describe Gitlab::SlashCommands::IncidentManagement::IncidentNew, feature_c
           expect(finder).to receive(:execute)
         end
 
-        subject.collection
+        command.collection
       end
     end
   end

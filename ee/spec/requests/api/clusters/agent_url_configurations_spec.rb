@@ -194,7 +194,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
 
   describe 'POST /projects/:id/cluster_agents/:agent_id/url_configurations' do
     context 'when receptive agents feature is disabled because of the tier' do
-      let_it_be(:params) { { url: 'grpcs://localhost:4242' } }
+      let_it_be(:params) { { url: 'grpcs://agent.example.com:4242' } }
 
       before do
         stub_licensed_features(cluster_receptive_agents: false)
@@ -213,7 +213,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
       end
 
       context 'when using defaults' do
-        let_it_be(:params) { { url: 'grpcs://localhost:4242' } }
+        let_it_be(:params) { { url: 'grpcs://agent.example.com:4242' } }
 
         it 'creates a new agent url configuration', :aggregate_failures do
           post(api("/projects/#{project.id}/cluster_agents/#{agent.id}/url_configurations", user), params: params)
@@ -233,7 +233,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
 
         let_it_be(:params) do
           {
-            url: 'grpcs://localhost:4242',
+            url: 'grpcs://agent.example.com:4242',
             client_cert: client_cert,
             client_key: client_key
           }
@@ -256,7 +256,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
 
         let_it_be(:params) do
           {
-            url: 'grpcs://localhost:4242',
+            url: 'grpcs://agent.example.com:4242',
             ca_cert: ca_cert
           }
         end
@@ -275,7 +275,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
       context 'when providing tls host' do
         let_it_be(:params) do
           {
-            url: 'grpcs://localhost:4242',
+            url: 'grpcs://agent.example.com:4242',
             tls_host: 'example.com'
           }
         end
@@ -297,6 +297,17 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
         expect(response).to have_gitlab_http_status(:bad_request)
       end
 
+      # KAS connects to this URL, so a user must not be able to point it at the local network.
+      context 'with a url that points at the local network', :permit_dns do
+        it 'returns a 400 error' do
+          post api("/projects/#{project.id}/cluster_agents/#{agent.id}/url_configurations", user),
+            params: { url: 'grpcs://127.0.0.1:4242' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(response.body).to include('is blocked')
+        end
+      end
+
       it 'returns 404 error if project does not exist' do
         post api("/projects/#{non_existing_record_id}/cluster_agents/url_configurations", user)
 
@@ -306,7 +317,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
       it 'returns 404 error if agent does not exist' do
         post api("/projects/#{project.id}/cluster_agents/#{non_existing_record_id}/url_configurations", user),
           params: {
-            url: 'grpcs://localhost:4242'
+            url: 'grpcs://agent.example.com:4242'
           }
 
         expect(response).to have_gitlab_http_status(:not_found)
@@ -315,7 +326,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
       context 'with unauthorized user' do
         it 'prevents to create agent url configuration' do
           post api("/projects/#{project.id}/cluster_agents/#{agent.id}/url_configurations", unauthorized_user),
-            params: { url: "grpcs://localhost:4242" }
+            params: { url: "grpcs://agent.example.com:4242" }
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
@@ -325,7 +336,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
         let(:boundary_object) { project }
         let(:request) do
           post api("/projects/#{project.id}/cluster_agents/#{agent.id}/url_configurations",
-            personal_access_token: pat), params: { url: 'grpcs://localhost:4242' }
+            personal_access_token: pat), params: { url: 'grpcs://agent.example.com:4242' }
         end
       end
 
@@ -339,7 +350,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
 
         it 'returns a bad request (400) error', :aggregate_failures do
           params = {
-            url: 'grpcs://localhost:4242'
+            url: 'grpcs://agent.example.com:4242'
           }
           post(
             api("/projects/#{project.id}/cluster_agents/#{receptive_agent.id}/url_configurations", user),
@@ -355,7 +366,7 @@ RSpec.describe API::Clusters::AgentUrlConfigurations, feature_category: :deploym
     end
 
     context 'when receptive agents are disabled' do
-      let_it_be(:params) { { url: 'grpcs://localhost:4242' } }
+      let_it_be(:params) { { url: 'grpcs://agent.example.com:4242' } }
 
       before do
         stub_application_setting(receptive_cluster_agents_enabled: false)

@@ -202,6 +202,133 @@ RSpec.shared_examples Gitlab::BitbucketImport::StageMethods do
       end
     end
 
+    context 'when the Bitbucket API returns a non-retryable InvalidResponse error' do
+      let(:exception) { Bitbucket::Error::InvalidResponse.new('HTTP 401: Unauthorized', http_status: 401) }
+
+      before do
+        allow(worker).to receive(:import).and_raise(exception)
+      end
+
+      it 'fails the import immediately without re-raising' do
+        expect(Gitlab::Import::ImportFailureService)
+          .to receive(:track).with(
+            hash_including(
+              project_id: project.id,
+              exception: exception,
+              error_source: described_class.name,
+              fail_import: true,
+              message: 'import failed due to invalid Bitbucket API response',
+              extra_attributes: { http_status_code: 401 }
+            )
+          ).and_call_original
+
+        expect { worker.perform(project.id) }.not_to raise_error
+      end
+    end
+
+    context 'when a BlockedUrlError is raised' do
+      let(:blocked_url_message) { 'Requests to localhost are not allowed' }
+
+      let(:exception) do
+        Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError.new(blocked_url_message)
+      end
+
+      before do
+        allow(worker).to receive(:import).and_raise(exception)
+      end
+
+      it 'fails the import immediately without re-raising' do
+        expected_message = "Blocked import URL: #{blocked_url_message}"
+
+        expect(Gitlab::Import::ImportFailureService)
+          .to receive(:track).with(
+            hash_including(
+              project_id: project.id,
+              exception: an_instance_of(StandardError).and(having_attributes(message: expected_message)),
+              error_source: described_class.name,
+              fail_import: true,
+              message: 'import failed due to a blocked URL'
+            )
+          ).and_call_original
+
+        expect { worker.perform(project.id) }.not_to raise_error
+
+        expect(project.import_state.reload.status).to eq('failed')
+        expect(project.import_state.last_error).to include(expected_message)
+      end
+    end
+
+    context 'when the Bitbucket API returns a retryable InvalidResponse error' do
+      let(:exception) { Bitbucket::Error::InvalidResponse.new('HTTP 500: Internal Server Error', http_status: 500) }
+
+      before do
+        allow(worker).to receive(:import).and_raise(exception)
+      end
+
+      it 're-raises the error for Sidekiq retry' do
+        expect(Gitlab::Import::ImportFailureService)
+          .to receive(:track).with(
+            hash_including(
+              project_id: project.id,
+              exception: exception,
+              error_source: described_class.name,
+              fail_import: false,
+              message: 'retrying import due to transient Bitbucket API error',
+              extra_attributes: { http_status_code: 500 }
+            )
+          ).and_call_original
+
+        expect { worker.perform(project.id) }.to raise_error(exception)
+      end
+    end
+
+    context 'when the Bitbucket API returns an InvalidResponse error with 429 status' do
+      let(:exception) { Bitbucket::Error::InvalidResponse.new('HTTP 429: Too Many Requests', http_status: 429) }
+
+      before do
+        allow(worker).to receive(:import).and_raise(exception)
+      end
+
+      it 're-raises the error for Sidekiq retry' do
+        expect(Gitlab::Import::ImportFailureService)
+          .to receive(:track).with(
+            hash_including(
+              project_id: project.id,
+              exception: exception,
+              fail_import: false,
+              message: 'retrying import due to transient Bitbucket API error',
+              extra_attributes: { http_status_code: 429 }
+            )
+          ).and_call_original
+
+        expect { worker.perform(project.id) }.to raise_error(exception)
+      end
+    end
+
+    context 'when the Bitbucket API returns an InvalidResponse error without http_status' do
+      let(:exception) { Bitbucket::Error::InvalidResponse.new('Expected Hash response, got String: <html>Error</html>') }
+
+      before do
+        allow(worker).to receive(:import).and_raise(exception)
+      end
+
+      it 'treats nil status as retryable and re-raises for Sidekiq retry' do
+        expect(Gitlab::Import::ImportFailureService)
+          .to receive(:track).with(
+            hash_including(
+              project_id: project.id,
+              exception: exception,
+              error_source: described_class.name,
+              fail_import: false,
+              message: 'retrying import due to transient Bitbucket API error',
+              extra_attributes: {}
+            )
+          ).and_call_original
+
+        expect { worker.perform(project.id) }.to raise_error(Bitbucket::Error::InvalidResponse)
+      end
+    end
+
     context 'when the import is successful' do
       let(:import_logger_double) { instance_double(Gitlab::BitbucketImport::Logger) }
 

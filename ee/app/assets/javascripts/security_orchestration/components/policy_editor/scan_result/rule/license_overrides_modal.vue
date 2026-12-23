@@ -131,8 +131,9 @@ export default {
     purlErrorMessage(index) {
       const purl = this.localOverrides[index]?.purl;
       if (!purl) return '';
-      if (!this.$options.PURL_REGEX.test(purl)) return this.$options.i18n.purlFormatError;
-      if (this.isPurlDuplicate(purl)) return this.$options.i18n.duplicatePurlError;
+      if (!this.$options.PURL_REGEX.test(purl))
+        return s__('ScanResultPolicy|Enter a valid package URL (e.g. pkg:pypi/urllib3).');
+      if (this.isPurlDuplicate(purl)) return s__('ScanResultPolicy|Duplicate package URL.');
       return '';
     },
     updateMode(index, mode) {
@@ -160,12 +161,7 @@ export default {
     },
   },
   i18n: {
-    title: s__('ScanResultPolicy|Edit license overrides'),
-    addRow: s__('ScanResultPolicy|Add override'),
     purlPlaceholder: 'pkg:pypi/urllib3',
-    licenseSearchHeader: s__('ScanResultPolicy|Choose a license'),
-    duplicatePurlError: s__('ScanResultPolicy|Duplicate package URL.'),
-    purlFormatError: s__('ScanResultPolicy|Enter a valid package URL (e.g. pkg:pypi/urllib3).'),
   },
   fields: LICENSE_OVERRIDE_MODAL_FIELDS,
   modeItems: MODE_ITEMS,
@@ -182,7 +178,7 @@ export default {
     modal-id="license-overrides-modal"
     size="lg"
     scrollable
-    :title="$options.i18n.title"
+    :title="s__('ScanResultPolicy|Edit license overrides')"
     :action-primary="actionPrimary"
     :action-cancel="actionCancel"
     @primary="onSave"
@@ -202,7 +198,7 @@ export default {
       <template #cell(license)="{ index }">
         <gl-collapsible-listbox
           class="gl-max-w-30"
-          :header-text="$options.i18n.licenseSearchHeader"
+          :header-text="s__('ScanResultPolicy|Choose a license')"
           :items="licenseItemsForRow(index)"
           :toggle-text="licenseToggleText(index)"
           :selected="selectedLicenseValue(index)"
@@ -240,7 +236,7 @@ export default {
       data-testid="add-override-btn"
       @click="addRow"
     >
-      {{ $options.i18n.addRow }}
+      {{ s__('ScanResultPolicy|Add override') }}
     </gl-button>
   </gl-modal>
 </template>

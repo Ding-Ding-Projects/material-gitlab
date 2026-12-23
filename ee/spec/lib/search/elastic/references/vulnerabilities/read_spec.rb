@@ -45,6 +45,7 @@ RSpec.describe ::Search::Elastic::References::Vulnerabilities::Read, :elastic_he
         detected_at: be_within(0.1.seconds).of(object.vulnerability_occurrence.detected_at),
         resolved_at: nil,
         dismissed_at: nil,
+        remediated_at: nil,
         project_id: object.project_id,
         organization_id: object.project.namespace.organization_id,
         scanner_id: object.scanner_id,
@@ -77,7 +78,10 @@ RSpec.describe ::Search::Elastic::References::Vulnerabilities::Read, :elastic_he
         schema_version: described_class::SCHEMA_VERSION,
         security_project_tracked_context_id: object.security_project_tracked_context_id,
         is_default: [],
-        latest_flag: []
+        latest_flag: [],
+        due_date: [],
+        ascp_security_context: [],
+        merge_request_statuses: []
       }
     end
 
@@ -204,8 +208,10 @@ RSpec.describe ::Search::Elastic::References::Vulnerabilities::Read, :elastic_he
             allow(vulnerability_reference_object).to receive(:database_record).and_return(object)
           end
 
+          # This context leaves every migration stubbed as finished, so the version
+          # tracks the newest entry rather than is_default's own (26_02).
           it 'returns correct schema version' do
-            expect(indexed_json[:schema_version]).to eq(26_04)
+            expect(indexed_json[:schema_version]).to eq(described_class::SCHEMA_VERSION)
           end
 
           it 'includes is_default in the indexed json' do
@@ -223,12 +229,12 @@ RSpec.describe ::Search::Elastic::References::Vulnerabilities::Read, :elastic_he
 
         context 'when is_default migration has not completed' do
           before do
-            set_elasticsearch_migration_to(:add_latest_flag_field_to_vulnerability_reads, including: false)
             set_elasticsearch_migration_to(:add_is_default_to_vulnerability_reads, including: false)
           end
 
+          # 26_03 is the baseline now that the latest_flag migration is obsolete
           it 'returns schema version without is_default' do
-            expect(indexed_json[:schema_version]).to eq(26_01)
+            expect(indexed_json[:schema_version]).to eq(26_03)
           end
 
           it 'does not assign is_default on the indexed json' do
@@ -237,40 +243,237 @@ RSpec.describe ::Search::Elastic::References::Vulnerabilities::Read, :elastic_he
         end
       end
 
-      context 'with latest_flag migration mappings' do
-        context 'when latest_flag migration has finished' do
-          let(:flag_data) { { status: 'detected_as_fp', origin: 'ai_sast_fp_detection', confidence_score: 0.9 } }
+      context 'with latest_flag' do
+        let(:flag_data) { { status: 'detected_as_fp', origin: 'ai_sast_fp_detection', confidence_score: 0.9 } }
 
+        before do
+          allow(object).to receive(:latest_flag).and_return(flag_data)
+          allow(vulnerability_reference_object).to receive(:database_record).and_return(object)
+        end
+
+        it 'includes latest_flag in the indexed json' do
+          expect(indexed_json[:latest_flag]).to include(
+            'status' => 'detected_as_fp',
+            'origin' => 'ai_sast_fp_detection',
+            'confidence_score' => 0.9
+          )
+        end
+      end
+
+      context 'with remediated_at migration mappings' do
+        context 'when the migration has completed' do
           before do
-            allow(object).to receive(:latest_flag).and_return(flag_data)
-            allow(vulnerability_reference_object).to receive(:database_record).and_return(object)
-            set_elasticsearch_migration_to(:add_latest_flag_field_to_vulnerability_reads)
+            set_elasticsearch_migration_to(:add_remediated_at_to_vulnerability_reads)
           end
 
-          it 'returns correct schema version' do
-            expect(indexed_json[:schema_version]).to eq(26_03)
+          it 'returns the remediated_at schema version' do
+            expect(indexed_json[:schema_version]).to eq(26_05)
           end
 
-          it 'includes latest_flag in the indexed json' do
-            expect(indexed_json[:latest_flag]).to include(
-              'status' => 'detected_as_fp',
-              'origin' => 'ai_sast_fp_detection',
-              'confidence_score' => 0.9
+          context 'with both resolved_at and undetected_since' do
+            let(:resolved_at) { 3.days.ago }
+            let(:undetected_since) { 1.day.ago }
+            let(:object) do
+              create(:vulnerability, :with_read, project: project, resolved_at: resolved_at).vulnerability_read
+            end
+
+            before do
+              allow(object).to receive(:undetected_since).and_return(undetected_since)
+              allow(vulnerability_reference_object).to receive(:database_record).and_return(object)
+            end
+
+            it 'indexes the earlier of the two timestamps' do
+              expect(indexed_json[:remediated_at]).to be_within(0.1.seconds).of(resolved_at)
+            end
+
+            context 'when undetected_since is the earlier one' do
+              let(:resolved_at) { 1.day.ago }
+              let(:undetected_since) { 3.days.ago }
+
+              it 'indexes undetected_since' do
+                expect(indexed_json[:remediated_at]).to be_within(0.1.seconds).of(undetected_since)
+              end
+            end
+
+            context 'when undetected_since is nil' do
+              let(:undetected_since) { nil }
+
+              it 'indexes resolved_at' do
+                expect(indexed_json[:remediated_at]).to be_within(0.1.seconds).of(resolved_at)
+              end
+            end
+          end
+
+          context 'with only undetected_since' do
+            let(:undetected_since) { 2.days.ago }
+
+            before do
+              allow(object).to receive(:undetected_since).and_return(undetected_since)
+              allow(vulnerability_reference_object).to receive(:database_record).and_return(object)
+            end
+
+            it 'indexes undetected_since' do
+              expect(indexed_json[:remediated_at]).to be_within(0.1.seconds).of(undetected_since)
+            end
+          end
+
+          context 'when the record skipped preloading' do
+            it 'ignores the empty array fallback', :aggregate_failures do
+              expect(indexed_json[:undetected_since]).to eq([])
+              expect(indexed_json[:remediated_at]).to be_nil
+            end
+          end
+        end
+
+        context 'when the migration has not completed' do
+          before do
+            set_elasticsearch_migration_to(:add_organization_id_to_vulnerability_reads)
+          end
+
+          it 'returns schema version without remediated_at' do
+            expect(indexed_json[:schema_version]).to eq(26_04)
+          end
+
+          it 'does not assign remediated_at on the indexed json' do
+            expect(indexed_json).not_to have_key(:remediated_at)
+          end
+        end
+      end
+
+      context 'with due_date migration mappings' do
+        context 'when the migration has completed' do
+          before do
+            set_elasticsearch_migration_to(:add_due_date_to_vulnerability_reads)
+            allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?)
+              .with(:add_ascp_security_context_to_vulnerability_reads).and_return(false)
+            allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?)
+              .with(:add_merge_request_statuses_to_vulnerability_reads).and_return(false)
+          end
+
+          it 'returns the due_date schema version' do
+            expect(indexed_json[:schema_version]).to eq(26_06)
+          end
+
+          context 'when the finding has a due date' do
+            before do
+              allow(object).to receive(:due_date).and_return(Date.new(2026, 12, 1))
+              allow(vulnerability_reference_object).to receive(:database_record).and_return(object)
+            end
+
+            it 'includes due_date in the indexed json' do
+              expect(indexed_json[:due_date]).to eq(Date.new(2026, 12, 1))
+            end
+          end
+        end
+
+        context 'when the migration has not completed' do
+          before do
+            set_elasticsearch_migration_to(:add_remediated_at_to_vulnerability_reads)
+          end
+
+          it 'returns schema version without due_date' do
+            expect(indexed_json[:schema_version]).to eq(26_05)
+          end
+
+          it 'does not assign due_date on the indexed json' do
+            expect(indexed_json).not_to have_key(:due_date)
+          end
+        end
+      end
+
+      context 'with ascp_security_context migration mappings' do
+        before do
+          allow(object).to receive(:ascp_security_context).and_return({
+            security_boundary: %w[NETWORK_ACCESS],
+            authentication_model: 'true',
+            authorization_model: 'elevated',
+            data_sensitivity: 'false'
+          })
+          allow(vulnerability_reference_object).to receive(:database_record).and_return(object)
+        end
+
+        context 'when all ascp_security_context migrations have completed' do
+          it 'returns the latest schema version' do
+            expect(indexed_json[:schema_version]).to eq(26_09)
+          end
+
+          it 'includes every ascp_security_context field in the indexed json' do
+            expect(indexed_json[:ascp_security_context]).to eq(
+              'security_boundary' => %w[NETWORK_ACCESS],
+              'authentication_model' => 'true',
+              'authorization_model' => 'elevated',
+              'data_sensitivity' => 'false'
             )
           end
         end
 
-        context 'when latest_flag migration has not completed' do
+        context 'when the attributes migration has not completed' do
           before do
-            set_elasticsearch_migration_to(:add_latest_flag_field_to_vulnerability_reads, including: false)
+            set_elasticsearch_migration_to(
+              :add_ascp_security_context_attributes_to_vulnerability_reads, including: false
+            )
           end
 
-          it 'returns schema version without latest_flag' do
-            expect(indexed_json[:schema_version]).to eq(26_02)
+          it 'returns schema version without the attributes' do
+            expect(indexed_json[:schema_version]).to eq(26_08)
           end
 
-          it 'does not assign latest_flag on the indexed json' do
-            expect(indexed_json[:latest_flag]).to be_blank
+          it 'keeps only security_boundary in ascp_security_context' do
+            expect(indexed_json[:ascp_security_context]).to eq('security_boundary' => %w[NETWORK_ACCESS])
+          end
+        end
+
+        context 'when the ascp_security_context migration has not completed' do
+          before do
+            set_elasticsearch_migration_to(:add_ascp_security_context_to_vulnerability_reads, including: false)
+            allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?)
+              .with(:add_merge_request_statuses_to_vulnerability_reads).and_return(false)
+          end
+
+          it 'returns schema version without ascp_security_context' do
+            expect(indexed_json[:schema_version]).to eq(26_05)
+          end
+
+          it 'does not assign ascp_security_context on the indexed json' do
+            expect(indexed_json).not_to have_key(:ascp_security_context)
+          end
+        end
+      end
+
+      context 'with merge_request_statuses migration mappings' do
+        context 'when the migration has completed' do
+          before do
+            set_elasticsearch_migration_to(:add_merge_request_statuses_to_vulnerability_reads)
+          end
+
+          it 'returns the merge_request_statuses schema version' do
+            expect(indexed_json[:schema_version]).to eq(26_08)
+          end
+
+          context 'when the vulnerability has merge request links' do
+            before do
+              proxy = ::Search::Elastic::RecordProxy::Vulnerability
+                .create_with_enhancements(object, merge_request_statuses: %w[ai_workflow:merged unknown:created])
+              allow(vulnerability_reference_object).to receive(:database_record).and_return(proxy)
+            end
+
+            it 'includes merge_request_statuses in the indexed json' do
+              expect(indexed_json[:merge_request_statuses]).to eq(%w[ai_workflow:merged unknown:created])
+            end
+          end
+        end
+
+        context 'when the migration has not completed' do
+          before do
+            set_elasticsearch_migration_to(:add_merge_request_statuses_to_vulnerability_reads, including: false)
+          end
+
+          it 'returns schema version without merge_request_statuses' do
+            expect(indexed_json[:schema_version]).to eq(26_05)
+          end
+
+          it 'does not assign merge_request_statuses on the indexed json' do
+            expect(indexed_json).not_to have_key(:merge_request_statuses)
           end
         end
       end
@@ -443,6 +646,50 @@ RSpec.describe ::Search::Elastic::References::Vulnerabilities::Read, :elastic_he
       end
     end
 
+    context 'with due_date data' do
+      it 'preloads due_date', :aggregate_failures do
+        create(
+          :vulnerability_finding_due_date,
+          finding: vulnerability_read.vulnerability_occurrence,
+          due_date: Date.new(2026, 12, 1)
+        )
+
+        described_class.preload_indexing_data(refs)
+
+        expect(vulnerability_ref.database_record.due_date).to eq(Date.new(2026, 12, 1))
+        expect(user_vulnerability_ref.database_record.due_date).to be_nil
+      end
+    end
+
+    context 'with ascp_security_context data' do
+      it 'preloads ascp_security_context', :aggregate_failures do
+        security_context = create(:security_ascp_security_context, project: project,
+          security_boundary: %w[NETWORK_ACCESS USER_INPUT])
+        create(:vulnerability_finding_ascp_component_link, project: project,
+          vulnerability_finding: vulnerability_read.vulnerability_occurrence,
+          ascp_component: security_context.component)
+
+        described_class.preload_indexing_data(refs)
+
+        expect(vulnerability_ref.database_record.ascp_security_context)
+          .to include(security_boundary: %w[NETWORK_ACCESS USER_INPUT])
+        expect(user_vulnerability_ref.database_record.ascp_security_context).to be_nil
+      end
+    end
+
+    context 'with merge_request_statuses data' do
+      it 'preloads merge_request_statuses', :aggregate_failures do
+        merge_request = create(:merge_request, :skip_diff_creation, :merged, source_project: vulnerability_read.project)
+        create(:vulnerabilities_merge_request_link, vulnerability: vulnerability_read.vulnerability,
+          merge_request: merge_request, source: :ai_workflow)
+
+        described_class.preload_indexing_data(refs)
+
+        expect(vulnerability_ref.database_record.merge_request_statuses).to eq(%w[ai_workflow:merged])
+        expect(user_vulnerability_ref.database_record.merge_request_statuses).to eq([])
+      end
+    end
+
     context 'for database_record' do
       it 'without preloading returns an instance of model class' do
         expect(vulnerability_ref.database_record).to be_an_instance_of(described_class.model_klass)
@@ -501,6 +748,13 @@ RSpec.describe ::Search::Elastic::References::Vulnerabilities::Read, :elastic_he
         create(:vulnerability_detection_transition, finding: finding1, detected: false, created_at: 2.days.ago)
         create(:vulnerability_detection_transition, finding: finding2, detected: false, created_at: 1.day.ago)
 
+        create(:vulnerability_finding_due_date, finding: finding1)
+        create(:vulnerability_finding_due_date, finding: finding2)
+
+        merge_request = create(:merge_request, :skip_diff_creation, source_project: project1)
+        create(:vulnerabilities_merge_request_link, vulnerability: vulnerability1, merge_request: merge_request,
+          source: :ai_workflow)
+
         refs = [
           described_class.new(vulnerability_read1[:id], vulnerability_read1.es_parent)
         ]
@@ -533,6 +787,12 @@ RSpec.describe ::Search::Elastic::References::Vulnerabilities::Read, :elastic_he
         create(:finding_token_status, finding: finding3, project: project2, status: ::Security::TokenStatus::UNKNOWN)
 
         create(:vulnerability_detection_transition, finding: finding3, detected: false, created_at: 3.days.ago)
+
+        create(:vulnerability_finding_due_date, finding: finding3)
+
+        create(:vulnerabilities_merge_request_link, vulnerability: vulnerability2, merge_request: merge_request,
+          source: :ai_workflow)
+        create(:vulnerabilities_merge_request_link, vulnerability: vulnerability3, merge_request: merge_request)
 
         vulnerability4 = create(:vulnerability, :with_read, :dismissed,
           dismissed_by: create(:user, :security_policy_bot), project: project3, report_type: :secret_detection)

@@ -136,9 +136,9 @@ RSpec.shared_context 'for license_expression_checker allowlist AND operator' do
     ref(:empty_report) | ref(:mit_and_apache_and_gpl) | ['newly_detected'] | ['MIT License', 'GNU General Public License v3.0 only']                        | ref(:violation_mit_and_apache_and_gpl)
     ref(:empty_report) | ref(:mit_and_apache_and_gpl) | ['newly_detected'] | ['MIT License'] | ref(:violation_mit_and_apache_and_gpl)
 
-    ref(:mit_and_apache_and_gpl) | ref(:empty_report) | ['detected']       | ['MIT License', 'Apache License 2.0', 'GNU General Public License v3.0 only'] | nil
-    ref(:mit_and_apache_and_gpl) | ref(:empty_report) | ['detected']       | ['MIT License'] | ref(:violation_mit_and_apache_and_gpl)
-    ref(:empty_report)           | ref(:mit_and_apache_and_gpl) | ['detected'] | ['MIT License'] | nil
+    ref(:mit_and_apache_and_gpl) | ref(:empty_report)           | ['detected'] | ['MIT License', 'Apache License 2.0', 'GNU General Public License v3.0 only'] | nil
+    ref(:mit_and_apache_and_gpl) | ref(:empty_report)           | ['detected'] | ['MIT License']                                                               | ref(:violation_mit_and_apache_and_gpl)
+    ref(:empty_report)           | ref(:mit_and_apache_and_gpl) | ['detected'] | ['MIT License']                                                               | nil
 
     # -------------------------------------------------------------------------
     # Lowercase "and" operator

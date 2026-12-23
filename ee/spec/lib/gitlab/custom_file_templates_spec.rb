@@ -31,7 +31,7 @@ RSpec.describe Gitlab::CustomFileTemplates do
 
     with_them do
       let(:target_project) { project }
-      let(:template_finder) { double('template-finder') }
+      let(:template_finder) { class_double(Gitlab::Template::CustomLicenseTemplate) }
       let(:expected_result) { (instance_licensed && instance_enabled) || (namespace_licensed && namespace_enabled) }
 
       subject { templates.enabled? }
@@ -43,7 +43,10 @@ RSpec.describe Gitlab::CustomFileTemplates do
         )
 
         stub_ee_application_setting(file_template_project: instance_template_project) if instance_enabled
-        set_file_template_project_id(group, group_template_project.id) if namespace_enabled
+
+        if namespace_enabled
+          create(:namespace_template_setting, namespace: group, file_template_project_id: group_template_project.id)
+        end
       end
 
       it { is_expected.to eq(expected_result) }
@@ -63,16 +66,16 @@ RSpec.describe Gitlab::CustomFileTemplates do
 
       before do
         stub_ee_application_setting(file_template_project: instance_template_project)
-        set_file_template_project_id(group, group_template_project.id)
+        create(:namespace_template_setting, namespace: group, file_template_project_id: group_template_project.id)
       end
 
-      context 'unlicensed' do
+      context 'when unlicensed' do
         let(:target_project) { project }
 
         it { expect(result).to be_empty }
       end
 
-      context 'licensed' do
+      context 'when licensed' do
         before do
           stub_licensed_features(custom_file_templates: true, custom_file_templates_for_namespace: true)
         end
@@ -93,7 +96,7 @@ RSpec.describe Gitlab::CustomFileTemplates do
           let(:target_project) { subproject }
 
           before do
-            set_file_template_project_id(subgroup, subgroup_template_project.id)
+            create(:namespace_template_setting, namespace: subgroup, file_template_project_id: subgroup_template_project.id)
           end
 
           it 'orders results from most specific to least specific' do
@@ -122,17 +125,17 @@ RSpec.describe Gitlab::CustomFileTemplates do
 
       before do
         stub_ee_application_setting(file_template_project: instance_template_project)
-        set_file_template_project_id(group, group_template_project.id)
+        create(:namespace_template_setting, namespace: group, file_template_project_id: group_template_project.id)
       end
 
-      context 'unlicensed' do
+      context 'when unlicensed' do
         let(:target_project) { project }
 
         it { expect(templates.find(group_key)).to be_nil }
         it { expect(templates.find(instance_key)).to be_nil }
       end
 
-      context 'licensed' do
+      context 'when licensed' do
         before do
           stub_licensed_features(custom_file_templates: true, custom_file_templates_for_namespace: true)
         end
@@ -162,7 +165,7 @@ RSpec.describe Gitlab::CustomFileTemplates do
           let(:subgroup_key) { "subgroup_#{type}" }
 
           before do
-            set_file_template_project_id(subgroup, subgroup_template_project.id)
+            create(:namespace_template_setting, namespace: subgroup, file_template_project_id: subgroup_template_project.id)
           end
 
           it 'finds a template from the subgroup' do
@@ -183,10 +186,6 @@ RSpec.describe Gitlab::CustomFileTemplates do
 
           context 'when subgroup template names overlap with ancestor' do
             let(:subgroup_template_project) { create(:project, :custom_repo, namespace: subgroup, files: template_files('group')) }
-
-            before do
-              set_file_template_project_id(subgroup, subgroup_template_project.id)
-            end
 
             it 'returns a template from the subgroup' do
               expect(templates.find(group_key)).to be_template(group_key, "Group #{subgroup.full_name}")
@@ -248,16 +247,16 @@ RSpec.describe Gitlab::CustomFileTemplates do
 
       before do
         stub_ee_application_setting(file_template_project: instance_template_project)
-        set_file_template_project_id(group, group_template_project.id)
+        create(:namespace_template_setting, namespace: group, file_template_project_id: group_template_project.id)
       end
 
-      context 'unlicensed' do
+      context 'when unlicensed' do
         let(:target_project) { project }
 
         it { expect(result).to be_empty }
       end
 
-      context 'licensed' do
+      context 'when licensed' do
         before do
           stub_licensed_features(custom_file_templates: true, custom_file_templates_for_namespace: true)
         end
@@ -283,7 +282,7 @@ RSpec.describe Gitlab::CustomFileTemplates do
 
           context 'with nested group templates' do
             before do
-              set_file_template_project_id(subgroup, subgroup_template_project.id)
+              create(:namespace_template_setting, namespace: subgroup, file_template_project_id: subgroup_template_project.id)
             end
 
             it 'has the group names and instance as category' do
@@ -298,17 +297,13 @@ RSpec.describe Gitlab::CustomFileTemplates do
           context 'with templates missing for a nested group' do
             context 'when subgroup template config points to a project that has no templates' do
               before do
-                set_file_template_project_id(subgroup, subproject.id)
+                create(:namespace_template_setting, namespace: subgroup, file_template_project_id: subproject.id)
               end
 
               it_behaves_like 'does not list an empty category'
             end
 
             context 'when subgroup template config is not setup' do
-              before do
-                set_file_template_project_id(subgroup, nil)
-              end
-
               it_behaves_like 'does not list an empty category'
             end
           end

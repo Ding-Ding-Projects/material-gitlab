@@ -26,7 +26,7 @@ RSpec.describe 'user_settings/personal_access_tokens/granular_new.html.haml', fe
     it 'does not render the saml reauth notice' do
       render
 
-      expect(rendered).not_to have_selector('.js-saml-reauth-notice')
+      expect(rendered).to have_no_css('.js-saml-reauth-notice')
     end
   end
 end

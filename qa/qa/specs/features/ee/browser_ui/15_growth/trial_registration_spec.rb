@@ -2,7 +2,8 @@
 
 module QA
   RSpec.describe "Growth", :requires_admin, feature_category: :acquisition, only: { subdomain: :staging } do
-    describe "Trial registration" do
+    # Sign-ups reach the Legacy Cell, so this test cannot exercise a Cell: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/1036
+    describe "Trial registration", :skip_cells do
       # Resource::User derives first/last name from `name`; setting them directly is silently ignored.
       # Username/name must match the delete_test_users cleanup criteria (qa-user-* / "QA User") as a
       # fallback in case the example fails before the after hook can delete the user.

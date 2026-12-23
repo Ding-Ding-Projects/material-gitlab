@@ -6,17 +6,18 @@ module Boards
       def initialize(parent, user, params = {})
         @group = parent
 
-        super(parent, user, params)
+        super
       end
 
       def execute
         return ServiceResponse.error(message: 'This feature is not available') unless available?
-        return ServiceResponse.error(message: Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR) unless allowed?
+
+        unless allowed?
+          return ServiceResponse.error(message: Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+        end
 
         error = check_arguments
-        if error
-          return ServiceResponse.error(message: error)
-        end
+        return ServiceResponse.error(message: error) if error
 
         epic = ::WorkItems::LegacyEpics::CreateService
                  .new(group: group, current_user: current_user, params: params.merge(epic_params))
@@ -55,9 +56,7 @@ module Boards
       end
 
       def check_arguments
-        unless board && Ability.allowed?(current_user, :read_epic_board, board)
-          return 'Board not found'
-        end
+        return 'Board not found' unless board && Ability.allowed?(current_user, :read_epic_board, board)
 
         begin
           list

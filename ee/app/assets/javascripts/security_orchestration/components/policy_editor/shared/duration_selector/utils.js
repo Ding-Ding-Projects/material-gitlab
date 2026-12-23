@@ -1,4 +1,4 @@
-import { isNumeric } from '~/lib/utils/number_utils';
+import { isNumeric } from '@gitlab/frontend-utils';
 import { MAXIMUM_SECONDS, MINIMUM_SECONDS, TIME_UNITS } from './constants';
 
 /**

@@ -2,7 +2,19 @@
 
 module Security
   class SecurityPolicyBaseFinder
+    include ::Gitlab::Utils::StrongMemoize
+
     DESCENDANT_POLICY_CONFIGURATIONS_LIMIT = 50
+
+    # Maps a finder policy type to its top-level key in `policy.yml`. Types absent from this map
+    # (`:all_policies`) span the whole document and fall back to whole-document validation.
+    SCHEMA_POLICY_TYPES = {
+      pipeline_execution_policy: :pipeline_execution_policy,
+      pipeline_execution_schedule_policy: :pipeline_execution_schedule_policy,
+      scan_execution_policy: :scan_execution_policy,
+      scan_result_policies: :approval_policy,
+      vulnerability_management_policy: :vulnerability_management_policy
+    }.freeze
 
     def initialize(actor, object, policy_type, params)
       @actor = actor
@@ -66,14 +78,22 @@ module Security
     def default_policy_configurations
       return Array.wrap(policy_configuration) if params[:include_invalid]
 
-      Array.wrap(policy_configuration).select { |config| config&.policy_configuration_valid? }
+      Array.wrap(policy_configuration).select { |config| valid_for_policy_type?(config) }
+    end
+
+    def valid_for_policy_type?(config)
+      schema_policy_type = SCHEMA_POLICY_TYPES[policy_type]
+      return config.policy_configuration_valid? unless schema_policy_type
+
+      config.policy_configuration_valid_for_type?(schema_policy_type)
     end
 
     def merge_project_relationship(config)
       return [] unless config.respond_to? policy_type
 
       policies(config).filter_map do |policy|
-        next if !params[:include_unscoped] && !policy_scope_applicable?(policy, policy_configuration)
+        next unless enabled_status_matches?(policy)
+        next if !params[:include_unscoped] && !policy_scope_applicable?(policy, config)
 
         policy.merge(
           config: config,
@@ -109,11 +129,25 @@ module Security
       policies_with_type.select { |policy| policy[:type] == params[:type].to_s }
     end
 
+    # @param policy [Hash]
+    # @return [Boolean]
+    def enabled_status_matches?(policy)
+      params[:enabled].nil? || !!policy[:enabled] == params[:enabled]
+    end
+
     def policy_scope_applicable?(policy, config)
       return true unless object.is_a?(Project)
+      # Invalid YAML is enforced nowhere, and its scope can't be evaluated safely.
+      return false unless policy_type_valid?(config, policy[:type])
 
       policy_scope_checker = Security::SecurityOrchestrationPolicies::PolicyScopeChecker.new(project: object)
       policy_scope_checker.policy_applicable?(policy, configuration: config)
+    end
+
+    def policy_type_valid?(config, type)
+      strong_memoize_with(:policy_type_valid, config.id, type) do
+        config.policy_configuration_valid_for_type?(type)
+      end
     end
   end
 end

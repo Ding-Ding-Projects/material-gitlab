@@ -2,20 +2,20 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::PipelineArtifacts::CodeCoveragePresenter do
-  let(:pipeline_artifact) { create(:ci_pipeline_artifact, :with_code_coverage_with_multiple_files) }
+RSpec.describe Ci::PipelineArtifacts::CodeCoveragePresenter, feature_category: :code_testing do
+  let_it_be(:pipeline_artifact) { create(:ci_pipeline_artifact, :with_code_coverage_with_multiple_files) }
 
   subject(:presenter) { described_class.new(pipeline_artifact) }
 
   describe '#for_files' do
-    subject { presenter.for_files(filenames) }
+    subject(:coverage) { presenter.for_files(filenames) }
 
     context 'when code coverage has data' do
       context 'when filenames is empty' do
         let(:filenames) { %w[] }
 
         it 'returns hash without coverage' do
-          expect(subject).to match(files: {})
+          expect(coverage).to match(files: {})
         end
       end
 
@@ -23,7 +23,7 @@ RSpec.describe Ci::PipelineArtifacts::CodeCoveragePresenter do
         let(:filenames) { %w[demo.rb] }
 
         it 'returns hash without coverage' do
-          expect(subject).to match(files: {})
+          expect(coverage).to match(files: {})
         end
       end
 
@@ -32,7 +32,7 @@ RSpec.describe Ci::PipelineArtifacts::CodeCoveragePresenter do
           let(:filenames) { %w[file_a.rb] }
 
           it 'returns coverage for the given filename' do
-            expect(subject).to match(files: { "file_a.rb" => { "1" => 1, "2" => 1, "3" => 1 } })
+            expect(coverage).to match(files: { "file_a.rb" => { "1" => 1, "2" => 1, "3" => 1 } })
           end
         end
 
@@ -40,7 +40,7 @@ RSpec.describe Ci::PipelineArtifacts::CodeCoveragePresenter do
           let(:filenames) { %w[file_a.rb file_b.rb] }
 
           it 'returns coverage for a the given filenames' do
-            expect(subject).to match(
+            expect(coverage).to match(
               files: {
                 "file_a.rb" => {
                   "1" => 1,

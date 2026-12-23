@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for Git branches in GitLab.
 title: Branches API
 ---
@@ -19,6 +19,12 @@ To change the branch protections configured for a project, use the [protected br
 
 ## List all repository branches
 
+{{< history >}}
+
+- `422 Unprocessable Entity` response for an invalid `page_token` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272015) in GitLab 19.7.
+
+{{< /history >}}
+
 Lists all repository branches from a project, sorted by name alphabetically. Search by name, or
 use regular expressions to find specific branch patterns. Returns detailed information about the branch,
 including its protection status, merge status, and commit details.
@@ -35,8 +41,10 @@ Supported attributes:
 | Attribute | Type              | Required | Description |
 |-----------|-------------------|----------|-------------|
 | `id`      | integer or string | Yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
+| `page_token` | string | No | Token for the next page of results, from the `Link` header of the previous response. Do not create or edit this token. Used for keyset pagination. |
 | `regex`   | string            | No       | Return list of branches with names matching a [re2](https://github.com/google/re2/wiki/Syntax) regular expression. Cannot be used together with `search`. |
 | `search`  | string            | No       | Return list of branches containing the search string. You can use `^term` to find branches that begin with `term`, and `term$` to find branches that end with `term`. |
+| `sort`    | string            | No       | Return list of branches sorted by `name_asc`, `updated_asc`, or `updated_desc`. Default is `name_asc`. |
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -67,6 +75,7 @@ response attributes:
 | `name`                     | string              | Name of the branch. |
 | `protected`                | boolean             | If `true`, the branch is protected from force pushes and deletion. |
 | `web_url`                  | string              | URL to view the branch in the GitLab UI. |
+{.sortable}
 
 Example request:
 
@@ -159,6 +168,7 @@ response attributes:
 | `name`                   | string  | Name of the branch. |
 | `protected`              | boolean | Whether the branch is protected from force pushes and deletion. |
 | `web_url`                | string  | URL to view the branch in the GitLab UI. |
+{.sortable}
 
 Example request:
 
@@ -226,6 +236,7 @@ Supported attributes:
 | `id`      | integer or string | Yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `branch`  | string            | Yes      | Name of the branch. Cannot contain spaces or special characters except hyphens and underscores. |
 | `ref`     | string            | Yes      | Branch name or commit SHA to create the branch from. |
+| `skip_ci` | boolean           | No       | If `true`, applies the [`ci.skip` push option](../topics/git/commit.md#push-options-for-gitlab-cicd) when creating this branch. Pipeline execution policies and scan execution policies can prevent skipping. For more information, see [skip a pipeline](../ci/pipelines/_index.md#skip-a-pipeline). Defaults to `false`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272004) in GitLab 19.7. |
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -256,6 +267,7 @@ response attributes:
 | `name`                     | string  | Name of the branch. |
 | `protected`                | boolean | If `true`, the branch is protected from force pushes and deletion. |
 | `web_url`                  | string  | URL to view the branch in the GitLab UI. |
+{.sortable}
 
 Example request:
 
@@ -334,7 +346,21 @@ curl --request DELETE \
 
 ## Delete all merged branches
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269510) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `delete_merged_branches_rate_limit`. Disabled by default.
+- Rate limit made configurable with the `delete_merged_branches_limit` setting [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272637) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Deletes all branches that are merged into the project's default branch.
+
+This endpoint is [rate limited](../rate_limits/api/projects.md#configure-rate-limits-on-deleting-merged-branches).
+On GitLab.com, each user can make 60 requests every minute. The limit is shared with deleting merged
+branches in the UI. Requests over the limit return [`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 > [!note]
 > [Protected branches](../user/project/repository/branches/protected.md) are not deleted as part of this operation.

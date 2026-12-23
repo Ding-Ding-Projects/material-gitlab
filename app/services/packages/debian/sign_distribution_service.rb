@@ -3,8 +3,6 @@
 module Packages
   module Debian
     class SignDistributionService
-      include Gitlab::Utils::StrongMemoize
-
       def initialize(distribution, content, detach: false)
         @distribution = distribution
         @content = content

@@ -8,6 +8,8 @@ module Types
           graphql_name 'TerraformModuleMetadataOutput'
           description 'Terraform module metadata output'
 
+          authorize_granular_token parent_authorizes: :read_package
+
           field :description, GraphQL::Types::String, null: true, description: 'Description of the output field.'
           field :name, GraphQL::Types::String, null: false, description: 'Name of the output field.'
         end

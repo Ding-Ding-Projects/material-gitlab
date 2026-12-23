@@ -55,6 +55,31 @@ RSpec.describe ResourceEvents::ChangeLabelsService, feature_category: :team_plan
       described_class.new(resource, author).execute(added_labels: [labels[0]])
     end
 
+    describe 'the stored reference' do
+      it 'stores the reference computed for each label' do
+        foreign_label = create(:label)
+
+        described_class.new(resource, author).execute(added_labels: [labels[0]], removed_labels: [foreign_label])
+
+        expect(resource.resource_label_events.pluck(:label_id, :reference)).to contain_exactly(
+          [labels[0].id, labels[0].to_reference(format: :id)],
+          [foreign_label.id, foreign_label.to_reference(project, format: :id)]
+        )
+      end
+
+      it 'does not query per label for labels outside the parent' do
+        control_labels = Label.id_in([create(:label), create(:group_label)].map(&:id)).to_a
+        control = ActiveRecord::QueryRecorder.new do
+          described_class.new(resource, author).execute(added_labels: control_labels)
+        end
+
+        labels = Label.id_in((create_list(:label, 3) + create_list(:group_label, 3)).map(&:id)).to_a
+        expect do
+          described_class.new(resource, author).execute(added_labels: labels)
+        end.not_to exceed_query_limit(control)
+      end
+    end
+
     context 'when adding a label' do
       let(:added)   { [labels[0]] }
       let(:removed) { [] }
@@ -146,6 +171,61 @@ RSpec.describe ResourceEvents::ChangeLabelsService, feature_category: :team_plan
           expect_no_snowplow_event
 
           change_labels
+        end
+      end
+    end
+
+    describe 'Software Factory tracking' do
+      let_it_be(:software_factory_label) { create(:label, project: project, title: 'built-with-sf') }
+
+      let(:event) { 'add_software_factory_label_to_work_item' }
+
+      context 'when the built-with-sf label is added to a work item' do
+        let(:added) { [software_factory_label] }
+        let(:removed) { [] }
+
+        it 'tracks the event' do
+          expect { change_labels }
+            .to trigger_internal_events(event)
+            .with(
+              category: Gitlab::WorkItems::Instrumentation::TrackingService.name,
+              user: author,
+              project: project,
+              namespace: project.project_namespace,
+              additional_properties: {
+                label: issue.work_item_type.name,
+                property: issue.namespace.user_role(author),
+                work_item_id: issue.id
+              }
+            )
+        end
+      end
+
+      context 'when another label is added' do
+        let(:added) { [labels[0]] }
+        let(:removed) { [] }
+
+        it 'does not track the event' do
+          expect { change_labels }.not_to trigger_internal_events(event)
+        end
+      end
+
+      context 'when the built-with-sf label is removed' do
+        let(:added) { [] }
+        let(:removed) { [software_factory_label] }
+
+        it 'does not track the event' do
+          expect { change_labels }.not_to trigger_internal_events(event)
+        end
+      end
+
+      context 'when resource is a merge request' do
+        let(:resource) { create(:merge_request, source_project: project) }
+        let(:added) { [software_factory_label] }
+        let(:removed) { [] }
+
+        it 'does not track the event' do
+          expect { change_labels }.not_to trigger_internal_events(event)
         end
       end
     end

@@ -29,7 +29,7 @@ module API
     end
 
     params do
-      requires :id, type: String, desc: 'The ID of a group', documentation: { example: '1' }
+      requires :id, type: String, desc: 'ID or URL-encoded path of the group.', documentation: { example: '1' }
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       segment ':id/epic_boards' do
@@ -47,6 +47,7 @@ module API
         params do
           use :pagination
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :read_epic_board, boundary_type: :group
         get '/' do
           authorize! :read_epic_board, user_group
@@ -65,8 +66,9 @@ module API
           tags ['epics']
         end
         params do
-          requires :board_id, type: Integer, desc: 'The ID of an epic board', documentation: { example: 1 }
+          requires :board_id, type: Integer, desc: 'ID of the epic board.', documentation: { example: 1 }
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :read_epic_board, boundary_type: :group
         get '/:board_id' do
           authorize!(:read_epic_board, user_group)
@@ -76,13 +78,13 @@ module API
       end
 
       params do
-        requires :board_id, type: Integer, desc: 'The ID of an epic board', documentation: { example: 1 }
+        requires :board_id, type: Integer, desc: 'ID of the epic board.', documentation: { example: 1 }
       end
       segment ':id/epic_boards/:board_id' do
         desc 'List all group epic board lists' do
           detail 'Lists all group epic board lists for a specified board. Does not include `open` and ' \
             '`closed` lists. This feature was introduced in GitLab 15.9.'
-          success Entities::EpicBoards::List
+          success Entities::EpicBoards::ListDetails
           is_array true
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -94,6 +96,7 @@ module API
         params do
           use :pagination
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :read_epic_board_list, boundary_type: :group
         get '/lists' do
           authorize!(:read_epic_board, epic_board)
@@ -103,7 +106,7 @@ module API
 
         desc 'Retrieve a group epic board list' do
           detail 'Retrieves a specified group epic board list. This feature was introduced in GitLab 15.9.'
-          success Entities::EpicBoards::List
+          success Entities::EpicBoards::ListDetails
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
@@ -112,8 +115,9 @@ module API
           tags ['epics']
         end
         params do
-          requires :list_id, type: Integer, desc: 'The ID of a list', documentation: { example: 1 }
+          requires :list_id, type: Integer, desc: "ID of the epic board's list.", documentation: { example: 1 }
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :read_epic_board_list, boundary_type: :group
         get '/lists/:list_id' do
           authorize!(:read_epic_board, epic_board)

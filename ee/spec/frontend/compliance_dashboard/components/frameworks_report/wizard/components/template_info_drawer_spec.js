@@ -53,16 +53,28 @@ describe('TemplateInfoDrawer', () => {
   const findUseBtn = () => wrapper.findByTestId('drawer-use-template-btn');
   const findRequirementsCount = () => wrapper.findByTestId('drawer-requirements-count');
 
-  it('is closed when no template is provided', () => {
-    createComponent({ templateProp: null });
-    expect(findDrawer().props('open')).toBe(false);
+  describe('when no template is provided', () => {
+    beforeEach(() => {
+      createComponent({ templateProp: null });
+    });
+
+    it('closes the drawer', () => {
+      expect(findDrawer().props('open')).toBe(false);
+    });
   });
 
-  it('opens with the template name and description when a template is provided', () => {
-    createComponent();
-    expect(findDrawer().props('open')).toBe(true);
-    expect(wrapper.findByTestId('drawer-template-name').text()).toBe('GDPR');
-    expect(wrapper.findByTestId('drawer-template-description').text()).toContain('EU data privacy');
+  describe('when a template is provided', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('opens the drawer with the template name and description', () => {
+      expect(findDrawer().props('open')).toBe(true);
+      expect(wrapper.findByTestId('drawer-template-name').text()).toBe('GDPR');
+      expect(wrapper.findByTestId('drawer-template-description').text()).toContain(
+        'EU data privacy',
+      );
+    });
   });
 
   it('shows the requirements count', () => {
@@ -70,16 +82,26 @@ describe('TemplateInfoDrawer', () => {
     expect(findRequirementsCount().text()).toBe('2');
   });
 
-  it('emits use-template with the template payload when Use template is clicked', async () => {
-    createComponent();
-    await findUseBtn().trigger('click');
-    expect(wrapper.emitted('use-template')).toEqual([[template]]);
+  describe('when Use template is clicked', () => {
+    beforeEach(async () => {
+      createComponent();
+      await findUseBtn().trigger('click');
+    });
+
+    it('emits use-template with the template payload', () => {
+      expect(wrapper.emitted('use-template')).toEqual([[template]]);
+    });
   });
 
-  it('emits close when the drawer is closed', async () => {
-    createComponent();
-    await findDrawer().vm.$emit('close');
-    expect(wrapper.emitted('close')).toEqual([[]]);
+  describe('when the drawer emits close', () => {
+    beforeEach(async () => {
+      createComponent();
+      await findDrawer().vm.$emit('close');
+    });
+
+    it('emits close', () => {
+      expect(wrapper.emitted('close')).toEqual([[]]);
+    });
   });
 
   it('renders human-readable display values for each control', async () => {

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Queues::CodeBackfill, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Queues::CodeBackfill, feature_category: :semantic_code_search do
   before do
     allow(::ActiveContext).to receive_message_chain(:adapter, :full_collection_name)
       .and_return(ActiveContextHelpers.code_collection_name)
@@ -12,6 +12,14 @@ RSpec.describe Ai::ActiveContext::Queues::CodeBackfill, feature_category: :code_
     it 'inherits from Code queue' do
       expect(described_class).to be < Ai::ActiveContext::Queues::Code
     end
+  end
+
+  it_behaves_like 'processes Code collection queue' do
+    let(:embedding_model_key) { :next_indexing_embedding_model }
+  end
+
+  it_behaves_like 'limits throughput conditionally' do
+    let(:embedding_model_key) { :next_indexing_embedding_model }
   end
 
   describe '.preprocess_options' do
@@ -29,35 +37,9 @@ RSpec.describe Ai::ActiveContext::Queues::CodeBackfill, feature_category: :code_
     end
   end
 
-  describe 'queue processing properties' do
-    it 'returns default values' do
-      expect(described_class.number_of_shards).to eq(1)
-      expect(described_class.shard_limit).to eq(1000)
-    end
-
-    context 'when a Code collection record exists' do
-      let_it_be_with_reload(:collection) { create(:ai_active_context_collection, :code_collection) }
-
-      it 'returns default values' do
-        expect(described_class.number_of_shards).to eq(1)
-        expect(described_class.shard_limit).to eq(1000)
-      end
-
-      context 'when the collection queue-related options are set' do
-        before do
-          collection.update!(
-            options: {
-              queue_shard_count: 4,
-              queue_shard_limit: 250
-            }
-          )
-        end
-
-        it 'returns the values defined in the collection options' do
-          expect(described_class.number_of_shards).to eq(4)
-          expect(described_class.shard_limit).to eq(250)
-        end
-      end
+  describe '.failure_queue' do
+    it 'is the code retry queue' do
+      expect(described_class.failure_queue).to eq(Ai::ActiveContext::Queues::CodeRetry)
     end
   end
 

@@ -31,23 +31,23 @@ RSpec.describe Ci::CreatePipelineService,
 
   describe '#execute' do
     context 'when source is a dangling build' do
-      subject { service.execute(:ondemand_dast_scan, content: content).payload }
+      subject(:execute) { service.execute(:ondemand_dast_scan, content: content).payload }
 
       context 'parameter config content' do
         it 'creates a pipeline' do
-          expect(subject).to be_persisted
+          expect(execute).to be_persisted
         end
 
         it 'creates builds with the correct names' do
-          expect(subject.builds.pluck(:name)).to match_array %w[dast]
+          expect(execute.builds.pluck(:name)).to match_array %w[dast]
         end
 
         it 'creates stages with the correct names' do
-          expect(subject.stages.pluck(:name)).to match_array %w[dast]
+          expect(execute.stages.pluck(:name)).to match_array %w[dast]
         end
 
         it 'sets the correct config source' do
-          expect(subject.config_source).to eq 'parameter_source'
+          expect(execute.config_source).to eq 'parameter_source'
         end
       end
     end

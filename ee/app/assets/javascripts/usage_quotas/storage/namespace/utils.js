@@ -1,4 +1,4 @@
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { storageTypeHelpPaths as helpLinks } from '~/usage_quotas/storage/constants';
 
 // https://docs.gitlab.com/ee/user/storage_usage_quotas

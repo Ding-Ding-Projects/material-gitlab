@@ -19,8 +19,11 @@ RSpec.describe Ai::DuoWorkflows::Concerns::WorkloadMetrics, feature_category: :d
 
   describe '#track_workload_completion_metrics' do
     let(:pipeline) { create(:ci_pipeline, project: project, user: user, source: :duo_workflow) }
+    let(:runner) { create(:ci_runner) }
+    let(:yaml_variables) { [{ key: 'GIT_STRATEGY', value: 'fetch' }] }
     let!(:build) do
-      create(:ci_build, pipeline: pipeline, project: project, user: user).tap do |b|
+      create(:ci_build, pipeline: pipeline, project: project, user: user, runner: runner,
+        yaml_variables: yaml_variables).tap do |b|
         b.update_columns(
           queued_at: 2.minutes.ago,
           started_at: 1.minute.ago,
@@ -48,6 +51,16 @@ RSpec.describe Ai::DuoWorkflows::Concerns::WorkloadMetrics, feature_category: :d
         pipeline.update_columns(duration: 180, status: 'success')
       end
 
+      let(:expected_properties) do
+        {
+          label: 'success',
+          value: 180,
+          workflow_id: workflow.id.to_s,
+          workflow_definition: 'fix_pipeline/v1',
+          reference_repository: 'false'
+        }
+      end
+
       it 'emits the duo_workflow_workload_completed internal event', :freeze_time do
         expect(instance).to receive(:track_internal_event).with(
           'duo_workflow_workload_completed',
@@ -61,22 +74,118 @@ RSpec.describe Ai::DuoWorkflows::Concerns::WorkloadMetrics, feature_category: :d
           )
         )
 
-        instance.track_workload_completion_metrics(workflow, pipeline: pipeline, build: build)
+        instance.track_workload_completion_metrics(workflow, workload: workload)
       end
 
       it 'logs a structured message with pipeline and timing data' do
         expect(Gitlab::AppLogger).to receive(:info).with(
           hash_including(
             message: 'duo_workflow_workload_completed',
-            pipeline_id: pipeline.id,
-            pipeline_status: 'success',
             workflow_id: workflow.id,
             workflow_definition: 'fix_pipeline/v1',
-            project_id: project.id
+            project_id: project.id,
+            Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
+            pipeline_id: pipeline.id,
+            pipeline_status: 'success',
+            pipeline_duration: 180,
+            runner_id: runner.id
           )
         )
 
-        instance.track_workload_completion_metrics(workflow, pipeline: pipeline, build: build)
+        instance.track_workload_completion_metrics(workflow, workload: workload)
+      end
+
+      it 'reports a runner clone job as not using a reference repository' do
+        expect(instance).to receive(:track_internal_event).with(
+          'duo_workflow_workload_completed',
+          user: workflow.user,
+          project: workflow.project,
+          additional_properties: hash_including(reference_repository: 'false')
+        )
+        expect(Gitlab::AppLogger).to receive(:info).with(hash_including(reference_repository: false))
+
+        instance.track_workload_completion_metrics(workflow, workload: workload)
+      end
+
+      context 'when the job cloned using a reference repository' do
+        let(:yaml_variables) do
+          [
+            { key: 'GIT_STRATEGY', value: 'empty' },
+            { key: 'DUO_WORKFLOW_REFERENCE_REPOSITORY_PATH', value: '/opt/duo/ref.git' }
+          ]
+        end
+
+        it 'reports it in both the event and log' do
+          expect(instance).to receive(:track_internal_event).with(
+            'duo_workflow_workload_completed',
+            user: workflow.user,
+            project: workflow.project,
+            additional_properties: hash_including(reference_repository: 'true')
+          )
+          expect(Gitlab::AppLogger).to receive(:info).with(hash_including(reference_repository: true))
+
+          instance.track_workload_completion_metrics(workflow, workload: workload)
+        end
+      end
+
+      context 'when reading the job variables fails' do
+        before do
+          allow(::Gitlab::DuoWorkflow::GitStrategy).to receive(:reference_repository_workload?)
+            .and_raise(StandardError, 'boom')
+        end
+
+        it 'still reports the completion without reference_repository', :aggregate_failures do
+          expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(instance_of(StandardError), workflow_id: workflow.id)
+          expect(instance).to receive(:track_internal_event).with(
+            'duo_workflow_workload_completed',
+            user: workflow.user,
+            project: workflow.project,
+            additional_properties: hash_excluding(:reference_repository)
+          )
+          expect(Gitlab::AppLogger).to receive(:info).with(hash_including(reference_repository: nil))
+
+          instance.track_workload_completion_metrics(workflow, workload: workload)
+        end
+      end
+
+      it 'leaves flow_id out when Rails recorded no flow' do
+        expect { instance.track_workload_completion_metrics(workflow, workload: workload) }
+          .to trigger_internal_events('duo_workflow_workload_completed')
+          .with(category: 'InternalEventTracking', user: user, project: project,
+            additional_properties: expected_properties)
+      end
+
+      context 'when the flow metadata was reported by the client' do
+        before do
+          workflow.update!(flow_metadata_json: '{"flow_id":"code_review","flow_version":"1.0.0"}')
+        end
+
+        it 'leaves flow_id out' do
+          expect { instance.track_workload_completion_metrics(workflow, workload: workload) }
+            .to trigger_internal_events('duo_workflow_workload_completed')
+            .with(category: 'InternalEventTracking', user: user, project: project,
+              additional_properties: expected_properties)
+        end
+      end
+
+      context 'when Rails recorded the flow the session started with' do
+        before do
+          workflow.update!(flow_metadata_json: ::Ai::DuoWorkflows::FlowMetadata.started(
+            flow_config_id: 'standard_code_review', flow_version: '1.0.0'
+          ))
+        end
+
+        it 'reports the flow id in the event' do
+          expect { instance.track_workload_completion_metrics(workflow, workload: workload) }
+            .to trigger_internal_events('duo_workflow_workload_completed')
+            .with(
+              category: 'InternalEventTracking',
+              user: user,
+              project: project,
+              additional_properties: expected_properties.merge(flow_id: 'standard_code_review')
+            )
+        end
       end
 
       context 'with a different workflow definition' do
@@ -90,7 +199,7 @@ RSpec.describe Ai::DuoWorkflows::Concerns::WorkloadMetrics, feature_category: :d
             )
           )
 
-          instance.track_workload_completion_metrics(workflow, pipeline: pipeline, build: build)
+          instance.track_workload_completion_metrics(workflow, workload: workload)
         end
       end
 
@@ -118,17 +227,17 @@ RSpec.describe Ai::DuoWorkflows::Concerns::WorkloadMetrics, feature_category: :d
             )
           )
 
-          instance.track_workload_completion_metrics(workflow, pipeline: pipeline, build: build)
+          instance.track_workload_completion_metrics(workflow, workload: workload)
         end
       end
     end
 
-    context 'when pipeline is nil' do
+    context 'when workload is nil' do
       it 'does not emit any event or log' do
         expect(instance).not_to receive(:track_internal_event)
         expect(Gitlab::AppLogger).not_to receive(:info)
 
-        instance.track_workload_completion_metrics(workflow, pipeline: nil, build: nil)
+        instance.track_workload_completion_metrics(workflow, workload: nil)
       end
     end
   end

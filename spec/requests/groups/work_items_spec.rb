@@ -48,7 +48,7 @@ RSpec.describe 'Work Items', feature_category: :team_planning do
         get work_items_path
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(response.headers['Content-Type']).to have_content('text/calendar')
+        expect(response.headers['Content-Type']).to have_text('text/calendar')
         expect(response.body).to have_text('BEGIN:VCALENDAR')
       end
     end

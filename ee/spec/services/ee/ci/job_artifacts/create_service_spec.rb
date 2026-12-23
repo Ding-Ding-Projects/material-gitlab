@@ -44,7 +44,7 @@ RSpec.describe Ci::JobArtifacts::CreateService, :clean_gitlab_redis_shared_state
 
     context 'when artifacts file is uploaded' do
       it 'does not track the job user_id' do
-        subject
+        execute_service
 
         expect(unique_metrics_report_uploaders).to eq(0)
       end
@@ -58,7 +58,7 @@ RSpec.describe Ci::JobArtifacts::CreateService, :clean_gitlab_redis_shared_state
       let(:params) { { 'artifact_type' => 'metrics', 'artifact_format' => 'gzip' }.with_indifferent_access }
 
       it 'tracks the job user_id' do
-        subject
+        execute_service
 
         expect(unique_metrics_report_uploaders).to eq(1)
       end
@@ -76,7 +76,7 @@ RSpec.describe Ci::JobArtifacts::CreateService, :clean_gitlab_redis_shared_state
           expect(::ComplianceManagement::Standards::Gitlab::SastWorker).to receive(:perform_async)
             .with({ 'project_id' => project.id, 'user_id' => 123 })
 
-          subject
+          execute_service
         end
       end
 
@@ -94,7 +94,7 @@ RSpec.describe Ci::JobArtifacts::CreateService, :clean_gitlab_redis_shared_state
         it 'does not trigger the adherence worker' do
           expect(::ComplianceManagement::Standards::Gitlab::SastWorker).not_to receive(:perform_async)
 
-          subject
+          execute_service
         end
       end
     end
@@ -111,7 +111,7 @@ RSpec.describe Ci::JobArtifacts::CreateService, :clean_gitlab_redis_shared_state
           expect(::ComplianceManagement::Standards::Gitlab::DastWorker).to receive(:perform_async)
             .with({ 'project_id' => project.id, 'user_id' => 123 })
 
-          subject
+          execute_service
         end
       end
 
@@ -129,7 +129,7 @@ RSpec.describe Ci::JobArtifacts::CreateService, :clean_gitlab_redis_shared_state
         it 'does not trigger the adherence worker' do
           expect(::ComplianceManagement::Standards::Gitlab::DastWorker).not_to receive(:perform_async)
 
-          subject
+          execute_service
         end
       end
     end

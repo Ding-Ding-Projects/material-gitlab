@@ -18,7 +18,7 @@ module Resolvers
         # some authorization access errors are due to feature flags
         # so we should return null in this case
         return unless Ability.allowed?(current_user, :read_secret, group)
-        return unless group.secrets_manager&.active?
+        return unless group.secrets_manager&.usable_after_refresh?
 
         ::SecretsManagement::GroupSecretsCountService.new(group, current_user).execute
       end

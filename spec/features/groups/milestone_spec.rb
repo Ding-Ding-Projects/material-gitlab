@@ -15,7 +15,7 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
     sign_in(user)
   end
 
-  context 'create a milestone', :js do
+  context 'when creating a milestone', :js do
     before do
       visit new_group_milestone_path(group)
     end
@@ -29,7 +29,7 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
 
       preview = find('.js-vue-md-preview')
 
-      expect(preview).to have_content('Nothing to preview.')
+      expect(preview).to have_text('Nothing to preview.')
 
       click_button("Continue editing")
 
@@ -54,10 +54,8 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
       # Clicking the submit button does not wait for the resulting navigation.
       expect(page).to have_current_path(%r{/-/milestones/\d+\z})
 
-      expand_right_sidebar
-
-      page.within('.right-sidebar.right-sidebar-expanded') do
-        expect(find('.start_date')).to have_content(Date.today.at_beginning_of_month.strftime('%b %-d, %Y'))
+      page.within('.milestone-sidebar') do
+        expect(find('.start_date')).to have_text(Date.current.at_beginning_of_month.strftime('%b %-d, %Y'))
       end
     end
 
@@ -65,15 +63,15 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
       description = find('.note-textarea')
       description.native.send_keys('!')
 
-      expect(page).to have_selector('.atwho-view')
+      expect(page).to have_css('.atwho-view')
     end
   end
 
-  context 'milestones list' do
+  context 'with milestones list' do
     context 'when no milestones' do
       it 'renders no milestones text' do
         visit group_milestones_path(group)
-        expect(page).to have_content('Use milestones to track issues and merge requests')
+        expect(page).to have_text('Use milestones to track issues and merge requests')
       end
     end
 
@@ -106,15 +104,15 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
 
       it 'counts milestones correctly' do
         within_testid 'milestones-filter' do
-          expect(page).to have_content('Open 3')
-          expect(page).to have_content('Closed 3')
-          expect(page).to have_content('All 6')
+          expect(page).to have_text('Open 3')
+          expect(page).to have_text('Closed 3')
+          expect(page).to have_text('All 6')
         end
       end
 
       it 'lists group and project milestones' do
-        expect(page).to have_selector("#milestone_#{active_group_milestone.id}", count: 1)
-        expect(page).to have_selector("#milestone_#{active_project_milestone2.id}", count: 1)
+        expect(page).to have_css("#milestone_#{active_group_milestone.id}", count: 1)
+        expect(page).to have_css("#milestone_#{active_project_milestone2.id}", count: 1)
       end
 
       it 'shows milestone detail and supports its edit' do
@@ -122,12 +120,10 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
           click_link(active_group_milestone.title)
         end
 
-        page.within('.detail-page-header') do
-          find_by_testid('milestone-more-actions-dropdown-toggle').click
-          click_link('Edit')
-        end
+        find_by_testid('milestone-more-actions-dropdown-toggle').click
+        click_link('Edit')
 
-        expect(page).to have_selector('.milestone-form')
+        expect(page).to have_css('.milestone-form')
       end
 
       it 'shows milestone id' do
@@ -135,12 +131,10 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
           click_link(active_group_milestone.title)
         end
 
-        page.within('.detail-page-header') do
-          find_by_testid('milestone-more-actions-dropdown-toggle').click
-        end
+        find_by_testid('milestone-more-actions-dropdown-toggle').click
 
-        expect(page).to have_selector('[data-testid="copy-milestone-id"]')
-        expect(page).to have_content("Copy milestone ID: #{active_group_milestone.id}")
+        expect(page).to have_css('[data-testid="copy-milestone-id"]')
+        expect(page).to have_text("Copy milestone ID: #{active_group_milestone.id}")
       end
 
       it 'delete a milestone' do
@@ -148,15 +142,13 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
           click_link(active_group_milestone.title)
         end
 
-        page.within('.detail-page-header') do
-          find_by_testid('milestone-more-actions-dropdown-toggle').click
-          click_button('Delete')
-        end
+        find_by_testid('milestone-more-actions-dropdown-toggle').click
+        click_button('Delete')
 
         click_button('Delete milestone')
 
-        expect(page).to have_selector('.milestones')
-        expect(page).not_to have_selector(".milestones #milestone_#{active_group_milestone.id}")
+        expect(page).to have_css('.milestones')
+        expect(page).to have_no_css(".milestones #milestone_#{active_group_milestone.id}")
       end
 
       it 'renders milestones' do
@@ -164,11 +156,11 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
           'v1.0',
           href: project_milestone_path(project, active_project_milestone1)
         )
-        expect(first('.milestone')).to have_content('0/1 complete')
-        expect(first('.milestone')).to have_content('0%')
+        expect(first('.milestone')).to have_text('0/1 complete')
+        expect(first('.milestone')).to have_text('0%')
 
-        expect(page).to have_content('v1.1')
-        expect(page).to have_content('GL-113')
+        expect(page).to have_text('v1.1')
+        expect(page).to have_text('GL-113')
       end
     end
   end
@@ -193,8 +185,8 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
 
       it 'renders the issues tab' do
         within('#tab-issues') do
-          expect(page).to have_content project_issue.title
-          expect(page).to have_content other_project_issue.title
+          expect(page).to have_text project_issue.title
+          expect(page).to have_text other_project_issue.title
         end
       end
 
@@ -204,8 +196,8 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
         end
 
         within('#tab-merge-requests') do
-          expect(page).to have_content project_mr.title
-          expect(page).to have_content other_project_mr.title
+          expect(page).to have_text project_mr.title
+          expect(page).to have_text other_project_mr.title
         end
       end
 
@@ -215,8 +207,8 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
         end
 
         within('#tab-participants') do
-          expect(page).to have_content project_issue.assignees.first.name
-          expect(page).to have_content other_project_issue.assignees.first.name
+          expect(page).to have_text project_issue.assignees.first.name
+          expect(page).to have_text other_project_issue.assignees.first.name
         end
       end
 
@@ -226,29 +218,10 @@ RSpec.describe 'Group milestones', feature_category: :team_planning do
         end
 
         within('#tab-labels') do
-          expect(page).to have_content project_label.title
-          expect(page).to have_content other_project_label.title
+          expect(page).to have_text project_label.title
+          expect(page).to have_text other_project_label.title
         end
       end
     end
-  end
-
-  private
-
-  def expand_right_sidebar
-    expect(page).to have_css('body[data-right-sidebar-initialized]')
-
-    execute_script(<<~JS)
-      const sidebar = document.querySelector('aside.right-sidebar');
-      const layoutPage = document.querySelector('.layout-page');
-      if (sidebar) {
-        sidebar.classList.remove('right-sidebar-collapsed');
-        sidebar.classList.add('right-sidebar-expanded');
-      }
-      if (layoutPage) {
-        layoutPage.classList.remove('right-sidebar-collapsed');
-        layoutPage.classList.add('right-sidebar-expanded');
-      }
-    JS
   end
 end

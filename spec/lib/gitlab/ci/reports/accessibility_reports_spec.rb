@@ -31,7 +31,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
   end
 
   describe '#scans_count' do
-    subject { accessibility_report.scans_count }
+    subject(:scans_count) { accessibility_report.scans_count }
 
     context 'when data has errors' do
       let(:different_url) { 'https://about.gitlab.com' }
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the scans_count' do
-        expect(subject).to eq(2)
+        expect(scans_count).to eq(2)
       end
     end
 
@@ -52,7 +52,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the scans_count' do
-        expect(subject).to eq(1)
+        expect(scans_count).to eq(1)
       end
     end
 
@@ -62,13 +62,13 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the scans_count' do
-        expect(subject).to eq(0)
+        expect(scans_count).to eq(0)
       end
     end
   end
 
   describe '#passes_count' do
-    subject { accessibility_report.passes_count }
+    subject(:passes_count) { accessibility_report.passes_count }
 
     context 'when data has errors' do
       before do
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the passes_count' do
-        expect(subject).to eq(0)
+        expect(passes_count).to eq(0)
       end
     end
 
@@ -86,7 +86,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the passes_count' do
-        expect(subject).to eq(1)
+        expect(passes_count).to eq(1)
       end
     end
 
@@ -96,13 +96,13 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the scans_count' do
-        expect(subject).to eq(0)
+        expect(passes_count).to eq(0)
       end
     end
   end
 
   describe '#errors_count' do
-    subject { accessibility_report.errors_count }
+    subject(:errors_count) { accessibility_report.errors_count }
 
     context 'when data has errors' do
       let(:different_url) { 'https://about.gitlab.com' }
@@ -113,7 +113,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the errors_count' do
-        expect(subject).to eq(4)
+        expect(errors_count).to eq(4)
       end
     end
 
@@ -123,7 +123,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the errors_count' do
-        expect(subject).to eq(0)
+        expect(errors_count).to eq(0)
       end
     end
 
@@ -133,17 +133,17 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns the errors_count' do
-        expect(subject).to eq(0)
+        expect(errors_count).to eq(0)
       end
     end
   end
 
   describe '#add_url' do
-    subject { accessibility_report.add_url(url, data) }
+    subject(:add_url) { accessibility_report.add_url(url, data) }
 
     context 'when data has errors' do
       it 'adds urls and data to accessibility report' do
-        expect { subject }.not_to raise_error
+        expect { add_url }.not_to raise_error
 
         expect(accessibility_report.urls.keys).to eq([url])
         expect(accessibility_report.urls.values.flatten.size).to eq(2)
@@ -154,7 +154,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       let(:data) { [] }
 
       it 'adds data to accessibility report' do
-        expect { subject }.not_to raise_error
+        expect { add_url }.not_to raise_error
 
         expect(accessibility_report.urls.keys).to eq([url])
         expect(accessibility_report.urls.values.flatten.size).to eq(0)
@@ -166,7 +166,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       let(:data) { [{ message: "Protocol error (Page.navigate): Cannot navigate to invalid URL" }] }
 
       it 'sets error_message and decreases total' do
-        expect { subject }.not_to raise_error
+        expect { add_url }.not_to raise_error
 
         expect(accessibility_report.scans_count).to eq(0)
         expect(accessibility_report.error_message).to eq('Empty URL detected in gl-accessibility.json')
@@ -202,7 +202,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
   end
 
   describe '#all_errors' do
-    subject { accessibility_report.all_errors }
+    subject(:all_errors) { accessibility_report.all_errors }
 
     context 'when data has errors' do
       before do
@@ -210,7 +210,7 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns all errors' do
-        expect(subject.size).to eq(2)
+        expect(all_errors.size).to eq(2)
       end
     end
 
@@ -220,13 +220,13 @@ RSpec.describe Gitlab::Ci::Reports::AccessibilityReports do
       end
 
       it 'returns an empty array' do
-        expect(subject).to eq([])
+        expect(all_errors).to eq([])
       end
     end
 
     context 'when accessibility report has no data' do
       it 'returns an empty array' do
-        expect(subject).to eq([])
+        expect(all_errors).to eq([])
       end
     end
   end

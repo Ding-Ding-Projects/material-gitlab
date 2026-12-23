@@ -169,6 +169,28 @@ RSpec.describe 'Organization cdRollout nested reads', feature_category: :continu
       end
     end
 
+    context 'with awaitingApproval' do
+      let(:query) { build_query('awaitingApproval') }
+
+      it 'is false when the rollout has no open approval gate' do
+        post_query
+
+        expect(rollout_response['awaitingApproval']).to be(false)
+      end
+
+      context 'when the rollout has an open approval gate' do
+        let_it_be(:gate_transition) do
+          create(:cd_rollout_transition, rollout: rollout, event: 'request_approval')
+        end
+
+        it 'is true' do
+          post_query
+
+          expect(rollout_response['awaitingApproval']).to be(true)
+        end
+      end
+    end
+
     context 'with rollout environments and their back-references' do
       let(:query) do
         build_query(<<~SELECTION)
@@ -293,8 +315,16 @@ RSpec.describe 'Organization cdRollout nested reads', feature_category: :continu
   end
 
   context 'when traversing rollout environments down to deployment transitions' do
+    # Establishes a resolvable principalUser in the baseline query, so the N+1 check below
+    # proves batching (one query covering every resolvable principal) rather than trivially
+    # measuring zero-to-zero queries when no principal resolves to a user.
+    let_it_be(:known_principal_rollout_transition) do
+      create(:cd_rollout_transition, rollout: rollout, principal: "user:#{create(:user).id}")
+    end
+
     let(:query) do
       build_query(<<~SELECTION)
+        awaitingApproval
         rolloutEnvironments {
           nodes {
             id
@@ -442,6 +472,23 @@ RSpec.describe 'Organization cdRollout nested reads', feature_category: :continu
             }
           }
         SELECTION
+      end
+
+      let(:request) do
+        post_graphql(
+          query,
+          variables: { id: organization.to_global_id.to_s, rolloutId: rollout_gid },
+          token: { personal_access_token: pat }
+        )
+      end
+    end
+
+    # Covers the CdRolloutGate type.
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_cd_rollout, :read_organization] do
+      let(:user) { organization_owner }
+      let(:boundary_object) { :instance }
+      let(:query) do
+        build_query('gates { id state name reason resolutionReason resolvedAt resolvedBy { id } step { id } }')
       end
 
       let(:request) do

@@ -48,7 +48,7 @@ export default {
     {{ label }}
     <approval-settings-locked-icon v-if="locked" :label="label" :locked-text="lockedText" />
     <template v-if="glSlots().help" #help>
-      <slot name="help"></slot>
+      <slot name="help" />
     </template>
   </gl-form-checkbox>
 </template>

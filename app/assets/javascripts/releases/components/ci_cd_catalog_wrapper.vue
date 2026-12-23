@@ -27,14 +27,6 @@ import catalogReleasesQuery from '../graphql/queries/catalog_releases.query.grap
 
 export default normalizeRender({
   name: 'CiCdCatalogWrapper',
-  i18n: {
-    catalogResourceQueryError: s__(
-      'CiCatalog|There was a problem fetching the CI/CD Catalog setting.',
-    ),
-    catalogReleasesQueryError: s__(
-      'CiCatalog|There was a problem fetching the CI/CD Catalog releases.',
-    ),
-  },
   inject: ['projectPath'],
   props: {
     releasePath: {
@@ -46,11 +38,11 @@ export default normalizeRender({
   data() {
     return {
       catalogReleases: [],
-      isCiCdCatalogProject: false,
+      catalogSettings: { isCatalogResource: false, isPublished: false },
     };
   },
   apollo: {
-    isCiCdCatalogProject: {
+    catalogSettings: {
       query: getCiCatalogSettingsQuery,
       variables() {
         return {
@@ -58,10 +50,15 @@ export default normalizeRender({
         };
       },
       update({ project }) {
-        return project?.isCatalogResource || false;
+        return {
+          isCatalogResource: Boolean(project?.isCatalogResource),
+          isPublished: Boolean(project?.isPublished),
+        };
       },
       error() {
-        createAlert({ message: this.$options.i18n.catalogResourceQueryError });
+        createAlert({
+          message: s__('CiCatalog|There was a problem fetching the CI/CD Catalog setting.'),
+        });
       },
     },
     catalogReleases: {
@@ -78,11 +75,19 @@ export default normalizeRender({
         return ciCatalogResource?.versions?.nodes.map((version) => version.path) || [];
       },
       error() {
-        createAlert({ message: this.$options.i18n.catalogReleasesQueryError });
+        createAlert({
+          message: s__('CiCatalog|There was a problem fetching the CI/CD Catalog releases.'),
+        });
       },
     },
   },
   computed: {
+    isCiCdCatalogProject() {
+      return this.catalogSettings.isCatalogResource;
+    },
+    isPublished() {
+      return this.catalogSettings.isPublished;
+    },
     detailsPagePath() {
       return this.isCatalogRelease ? exploreCatalogPath(this.projectPath) : '';
     },
@@ -94,6 +99,7 @@ export default normalizeRender({
     return getSlotFunction(this)({
       isCatalogRelease: this.isCatalogRelease,
       isCiCdCatalogProject: this.isCiCdCatalogProject,
+      isPublished: this.isPublished,
       detailsPagePath: this.detailsPagePath,
     });
   },

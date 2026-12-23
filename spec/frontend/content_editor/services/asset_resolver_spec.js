@@ -1,3 +1,4 @@
+import { buildParagraphWithIframeEmbed } from 'helpers/iframe_embeds';
 import AssetResolver from '~/content_editor/services/asset_resolver';
 import {
   RESOLVED_ISSUE_HTML,
@@ -19,8 +20,47 @@ describe('content_editor/services/asset_resolver', () => {
   let assetResolver;
 
   beforeEach(() => {
-    renderMarkdown = jest.fn();
+    renderMarkdown = jest.fn().mockResolvedValue({});
     assetResolver = new AssetResolver({ renderMarkdown });
+  });
+
+  describe('when the same markdown is rendered twice', () => {
+    it('requests it once', async () => {
+      await assetResolver.resolveUrl('test-file.png');
+      await assetResolver.resolveUrl('test-file.png');
+
+      expect(renderMarkdown).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('when the request fails', () => {
+    beforeEach(() => {
+      renderMarkdown.mockRejectedValueOnce(new Error('Network Error'));
+    });
+
+    it.each`
+      resolver                | args                             | fallback
+      ${'resolveUrl'}         | ${['test-file.png']}             | ${'test-file.png'}
+      ${'resolveIframeSrc'}   | ${['https://example.com/video']} | ${{ src: 'https://example.com/video', providerId: null }}
+      ${'resolvePlaceholder'} | ${['%{project_name}']}           | ${null}
+      ${'resolveReference'}   | ${['#1']}                        | ${{}}
+      ${'explainQuickAction'} | ${['/close']}                    | ${''}
+      ${'renderDiagram'}      | ${['graph TD', 'mermaid']}       | ${''}
+    `('$resolver resolves to its fallback', async ({ resolver, args, fallback }) => {
+      expect(await assetResolver[resolver](...args)).toEqual(fallback);
+    });
+
+    it('requests it again on the next call', async () => {
+      await assetResolver.resolvePlaceholder('%{project_name}');
+      renderMarkdown.mockResolvedValueOnce({
+        body: '<p><span data-placeholder="%{project_name}">gitlab</span></p>',
+      });
+
+      expect(await assetResolver.resolvePlaceholder('%{project_name}')).toEqual({
+        placeholder: '%{project_name}',
+        value: 'gitlab',
+      });
+    });
   });
 
   describe('resolveUrl', () => {
@@ -33,35 +73,132 @@ describe('content_editor/services/asset_resolver', () => {
         '/group1/project1/-/wikis/test-file.png',
       );
     });
+
+    describe('when the URL contains Markdown link syntax', () => {
+      it('escapes it as the serializer does', async () => {
+        renderMarkdown.mockResolvedValue({});
+
+        await assetResolver.resolveUrl('test-file.png)[x](https://example.com/"x")');
+
+        expect(renderMarkdown).toHaveBeenCalledWith(
+          '[link](test-file.png\\)[x]\\(https://example.com/\\"x\\"\\))',
+        );
+      });
+    });
   });
 
   describe('resolveIframeSrc', () => {
-    it('resolves an iframe canonical URL to a transformed src', async () => {
+    it('resolves an iframe canonical URL to a transformed src and its provider', async () => {
       renderMarkdown.mockResolvedValue({
-        body: '<p><span class="media-container img-container"><img class="js-render-iframe" src="https://www.youtube.com/embed/abc" data-iframe-canonical-src="https://www.youtube.com/watch?v=abc"></span></p>',
+        body: buildParagraphWithIframeEmbed({
+          src: 'https://www.youtube.com/embed/abc',
+          canonicalSrc: 'https://www.youtube.com/watch?v=abc',
+        }).outerHTML,
       });
 
-      expect(await assetResolver.resolveIframeSrc('https://www.youtube.com/watch?v=abc')).toBe(
-        'https://www.youtube.com/embed/abc',
-      );
+      expect(await assetResolver.resolveIframeSrc('https://www.youtube.com/watch?v=abc')).toEqual({
+        src: 'https://www.youtube.com/embed/abc',
+        providerId: 'youtube',
+      });
     });
 
-    it('falls back to the input URL when no iframe element is found', async () => {
-      renderMarkdown.mockResolvedValue({
-        body: '<p><img src="https://example.com/image.png"></p>',
+    describe('when no iframe element is found', () => {
+      beforeEach(() => {
+        renderMarkdown.mockResolvedValue({
+          body: '<p><img src="https://example.com/image.png"></p>',
+        });
       });
 
-      expect(await assetResolver.resolveIframeSrc('https://example.com/image.png')).toBe(
-        'https://example.com/image.png',
-      );
+      it('falls back to the input URL', async () => {
+        expect(await assetResolver.resolveIframeSrc('https://example.com/image.png')).toEqual({
+          src: 'https://example.com/image.png',
+          providerId: null,
+        });
+      });
     });
 
-    it('falls back to the input URL when no HTML is returned', async () => {
-      renderMarkdown.mockResolvedValue({});
+    describe('when the URL contains Markdown link syntax', () => {
+      it('escapes it as the serializer does', async () => {
+        renderMarkdown.mockResolvedValue({});
 
-      expect(await assetResolver.resolveIframeSrc('https://example.com/video')).toBe(
-        'https://example.com/video',
-      );
+        await assetResolver.resolveIframeSrc(
+          'https://www.youtube.com/watch?v=abc)![x](https://example.com/"x")',
+        );
+
+        expect(renderMarkdown).toHaveBeenCalledWith(
+          '![image](https://www.youtube.com/watch?v=abc\\)![x]\\(https://example.com/\\"x\\"\\))',
+        );
+      });
+    });
+
+    describe('when no HTML is returned', () => {
+      beforeEach(() => {
+        renderMarkdown.mockResolvedValue({});
+      });
+
+      it('falls back to the input URL', async () => {
+        expect(await assetResolver.resolveIframeSrc('https://example.com/video')).toEqual({
+          src: 'https://example.com/video',
+          providerId: null,
+        });
+      });
+    });
+  });
+
+  describe('resolvePlaceholder', () => {
+    describe('when the server resolves the placeholder', () => {
+      it('returns the placeholder syntax and its value', async () => {
+        renderMarkdown.mockResolvedValue({
+          body: '<p><span data-placeholder="%{project_name}">gitlab</span></p>',
+        });
+
+        expect(await assetResolver.resolvePlaceholder('%{project_name}')).toEqual({
+          placeholder: '%{project_name}',
+          value: 'gitlab',
+        });
+      });
+    });
+
+    describe('when the server leaves the placeholder unresolved', () => {
+      it('returns a null value', async () => {
+        renderMarkdown.mockResolvedValue({
+          body: '<p><span data-placeholder>%{foo}</span></p>',
+        });
+
+        expect(await assetResolver.resolvePlaceholder('%{foo}')).toEqual({
+          placeholder: '%{foo}',
+          value: null,
+        });
+      });
+    });
+
+    describe('when the server resolves the placeholder to an empty value', () => {
+      it('returns a null value', async () => {
+        renderMarkdown.mockResolvedValue({
+          body: '<p><span data-placeholder="%{current_ref}"></span></p>',
+        });
+
+        expect(await assetResolver.resolvePlaceholder('%{current_ref}')).toEqual({
+          placeholder: '%{current_ref}',
+          value: null,
+        });
+      });
+    });
+
+    describe('when the server does not detect a placeholder', () => {
+      it('returns null', async () => {
+        renderMarkdown.mockResolvedValue({ body: '<p>%{foo}</p>' });
+
+        expect(await assetResolver.resolvePlaceholder('%{foo}')).toBeNull();
+      });
+    });
+
+    describe('when no HTML is returned', () => {
+      it('returns null', async () => {
+        renderMarkdown.mockResolvedValue({});
+
+        expect(await assetResolver.resolvePlaceholder('%{foo}')).toBeNull();
+      });
     });
   });
 
@@ -211,6 +348,21 @@ describe('content_editor/services/asset_resolver', () => {
       });
 
       expect(await assetResolver.renderDiagram('test')).toBe('url/to/some/diagram');
+    });
+
+    describe('when the same code is rendered in another language', () => {
+      it('renders it again', async () => {
+        renderMarkdown
+          .mockResolvedValueOnce({ body: '<p><img src="url/to/mermaid/diagram"></p>' })
+          .mockResolvedValueOnce({ body: '<p><img src="url/to/plantuml/diagram"></p>' });
+
+        expect(await assetResolver.renderDiagram('graph TD', 'mermaid')).toBe(
+          'url/to/mermaid/diagram',
+        );
+        expect(await assetResolver.renderDiagram('graph TD', 'plantuml')).toBe(
+          'url/to/plantuml/diagram',
+        );
+      });
     });
   });
 });

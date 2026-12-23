@@ -9,6 +9,33 @@ module EE
     include ::Gitlab::Utils::StrongMemoize
     extend ActiveSupport::Concern
 
+    # Geo partition model class names don't follow `model_type`, so the mapping is explicit.
+    # Strings avoid autoload cycles: the Geo classes inherit from ::Upload.
+    PARTITION_MODEL_CLASS_NAMES = {
+      'AbuseReport' => 'Geo::AbuseReportUpload',
+      'Achievements::Achievement' => 'Geo::AchievementUpload',
+      'AlertManagement::MetricImage' => 'Geo::AlertManagementMetricImageUpload',
+      'Appearance' => 'Geo::AppearanceUpload',
+      'BulkImports::ExportUpload' => 'Geo::BulkImportExportUploadUpload',
+      'Dependencies::DependencyListExport' => 'Geo::DependencyListExportUpload',
+      'Dependencies::DependencyListExport::Part' => 'Geo::DependencyListExportPartUpload',
+      'DesignManagement::Action' => 'Geo::DesignManagementActionUpload',
+      'ImportExportUpload' => 'Geo::ImportExportUploadUpload',
+      'IssuableMetricImage' => 'Geo::IssuableMetricImageUpload',
+      'Namespace' => 'Geo::GroupUpload',
+      'Organizations::OrganizationDetail' => 'Geo::OrganizationDetailUpload',
+      'Project' => 'Geo::ProjectUpload',
+      'Projects::ImportExport::RelationExportUpload' => 'Geo::ProjectImportExportRelationExportUploadUpload',
+      'Projects::Topic' => 'Geo::ProjectTopicUpload',
+      'Snippet' => 'Geo::PersonalSnippetUpload',
+      'User' => 'Geo::UserUpload',
+      'UserPermissionExportUpload' => 'Geo::UserPermissionExportUploadUpload',
+      'Vulnerabilities::ArchiveExport' => 'Geo::VulnerabilityArchiveExportUpload',
+      'Vulnerabilities::Export' => 'Geo::VulnerabilityExportUpload',
+      'Vulnerabilities::Export::Part' => 'Geo::VulnerabilityExportPartUpload',
+      'Vulnerabilities::Remediation' => 'Geo::VulnerabilityRemediationUpload'
+    }.freeze
+
     prepended do
       include ::Gitlab::SQL::Pattern
       include ::Geo::ReplicableModel
@@ -20,7 +47,6 @@ module EE
       with_replicator ::Geo::UploadReplicator
 
       scope :for_model, ->(model) { where(model_id: model.id, model_type: model.class.name) }
-      scope :with_verification_state, ->(state) { joins(:upload_state).where(upload_states: { verification_state: verification_state_value(state) }) }
       # SPIKE (gitlab-org/gitlab#602803): used by the Geo cleanup tools to find uploads whose
       # verification failure matches a known-error pattern. Mirrors the registry-side
       # Geo::ReplicableRegistry.with_sync_failure_matching scope. Matches free text, so it is
@@ -29,6 +55,7 @@ module EE
         verification_failed.where(verification_arel_table[:verification_failure].matches("%#{sanitize_sql_like(pattern)}%"))
       }
       scope :by_checksum, ->(value) { where(checksum: value) }
+      scope :for_uploader_and_path, ->(uploader_class, path) { for_uploader(uploader_class).where(path: path) }
 
       has_one :upload_state,
         autosave: false,
@@ -53,7 +80,7 @@ module EE
     # replication and verification so that verification state rows
     # can be migrated per-organization between GitLab instances.
     #
-    # The partition model is resolved by convention:
+    # The partition model is resolved via PARTITION_MODEL_CLASS_NAMES:
     #   model_type "AbuseReport" -> Geo::AbuseReportUpload
     #
     # This is a no-op for model types without a partition replicator.
@@ -116,7 +143,7 @@ module EE
     strong_memoize_attr :partition_record
 
     def partition_model_class
-      "Geo::#{model_type}Upload".safe_constantize
+      PARTITION_MODEL_CLASS_NAMES[model_type]&.constantize
     end
     strong_memoize_attr :partition_model_class
 

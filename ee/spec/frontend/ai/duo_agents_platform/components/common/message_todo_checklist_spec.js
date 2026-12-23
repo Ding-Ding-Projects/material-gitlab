@@ -1,7 +1,7 @@
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import MessageTodoChecklist from 'ee/ai/duo_agents_platform/components/common/message_todo_checklist.vue';
 import TodoChecklist from 'ee/ai/duo_agents_platform/components/common/todo_checklist.vue';
-import { WorkflowUtils } from 'ee/ai/duo_agentic_chat/utils/workflow_utils';
+import { ChatMessageUtils } from 'ee/ai/shared/utils/chat_message_utils';
 
 describe('MessageTodoChecklist', () => {
   let wrapper;
@@ -54,9 +54,9 @@ describe('MessageTodoChecklist', () => {
     });
   });
 
-  describe('when message is normalized via WorkflowUtils (real runtime shape)', () => {
+  describe('when message is normalized via ChatMessageUtils (real runtime shape)', () => {
     beforeEach(() => {
-      const [normalized] = WorkflowUtils.normalizeDuoMessages([
+      const [normalized] = ChatMessageUtils.normalizeDuoMessages([
         { messageType: 'tool', toolInfo: JSON.stringify(parsedToolInfo) },
       ]);
       createComponent({ message: normalized });

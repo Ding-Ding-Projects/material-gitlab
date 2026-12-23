@@ -22,8 +22,6 @@ module EE
 
       scope :project_id_in, ->(ids) { joins(:projects).merge(::Project.id_in(ids)) }
 
-      scope :with_verification_state, ->(state) { joins(:lfs_object_state).where(lfs_object_states: { verification_state: verification_state_value(state) }) }
-
       def verification_state_object
         lfs_object_state
       end

@@ -26,7 +26,21 @@ module Ci
     attr_reader :pipeline
 
     def sync_license_scanning_rules
-      ::Security::SyncLicenseScanningRulesService.execute(pipeline)
+      # Also covers jobs enqueued before the flag was enabled, and related MRs re-synced by
+      # Ci::UpdateApprovalRulesForRelatedMrsWorker.
+      if ::Security::ScanResultPolicies::SyncLicenseScanningRulesWorker.enabled_for?(pipeline.project)
+        enqueue_license_scanning_rules
+      else
+        ::Security::SyncLicenseScanningRulesService.execute(pipeline)
+      end
+    end
+
+    def enqueue_license_scanning_rules
+      ::Security::ScanResultPolicies::SyncLicenseScanningRulesWorker.perform_async_for(pipeline)
+    rescue ActiveRecord::ActiveRecordError => e
+      # A failed gate read must not skip the coverage sync; the worker deduplicates a repeat enqueue.
+      Gitlab::ErrorTracking.track_exception(e, Labkit::Fields::GL_PIPELINE_ID => pipeline.id)
+      ::Security::ScanResultPolicies::SyncLicenseScanningRulesWorker.perform_async(pipeline.id)
     end
 
     def sync_coverage_rules
@@ -35,7 +49,7 @@ module Ci
       pipeline.update_builds_coverage
       return unless pipeline.coverage.present?
 
-      remove_required_approvals_for(ApprovalMergeRequestRule.code_coverage, merge_requests_approved_coverage)
+      clear_coverage_rules_and_publish(merge_requests_approved_coverage)
     end
 
     def merge_requests_approved_coverage
@@ -45,29 +59,65 @@ module Ci
     end
 
     def require_coverage_approval?(merge_request)
-      if Feature.enabled?(:coverage_minimum_threshold, merge_request.target_project)
-        threshold = coverage_minimum_threshold_for(merge_request)
-        return true if threshold.present? && pipeline.coverage < threshold
-      end
+      threshold = if Feature.enabled?(:coverage_minimum_threshold, merge_request.target_project)
+                    coverage_minimum_threshold_for(merge_request)
+                  end
 
-      base_pipeline = merge_request.base_pipeline
-
-      # if base pipeline is missing we just default to not require approval.
-      return false unless base_pipeline.present?
-
-      return true unless base_pipeline.coverage.present?
-
-      pipeline.coverage < base_pipeline.coverage
+      ::Gitlab::Ci::CoverageApprovalCheck.check(
+        merge_request: merge_request,
+        pipeline: pipeline,
+        threshold: threshold
+      ).required?
     end
 
     def coverage_minimum_threshold_for(merge_request)
       merge_request.approval_rules.code_coverage.pick(:coverage_minimum_threshold)
     end
 
-    def remove_required_approvals_for(rules, merge_requests)
-      rules
-        .for_unmerged_merge_requests(merge_requests)
-        .update_all(approvals_required: 0)
+    # @param merge_requests [Array<MergeRequest>]
+    # @note Auto-merge listens for this, because its pipeline run can check approvals before this sync lands.
+    def clear_coverage_rules_and_publish(merge_requests)
+      rules = ApprovalMergeRequestRule.code_coverage.with_approvals_required
+        .for_unmerged_merge_requests(merge_requests).to_a
+      return if rules.empty?
+
+      ApprovalMergeRequestRule.id_in(rules.map(&:id)).update_all(approvals_required: 0)
+
+      cleared_merge_request_ids = rules.map(&:merge_request_id)
+      cleared_merge_requests = merge_requests.select do |merge_request|
+        merge_request.open? && cleared_merge_request_ids.include?(merge_request.id)
+      end
+      return if cleared_merge_requests.empty?
+
+      delete_approval_check_caches(cleared_merge_requests)
+
+      # Projects are already loaded, one copy per merge request, so preload on them directly.
+      ActiveRecord::Associations::Preloader.new(
+        records: cleared_merge_requests.map(&:target_project), associations: :organization
+      ).call
+
+      ::Gitlab::EventStore.publish_group(cleared_merge_requests.map do |merge_request|
+        ::MergeRequests::CoverageCheckPassedCloudEvent.build(merge_request: merge_request)
+      end)
+    end
+
+    # @param merge_requests [Array<MergeRequest>]
+    # @return [void]
+    # @note A cached "not approved" result makes the event's merge train auto-merge abort,
+    #   unless add_to_merge_train_skip_availability_check is on.
+    def delete_approval_check_caches(merge_requests)
+      merge_requests.each do |merge_request|
+        next if Feature.enabled?(:add_to_merge_train_skip_availability_check, merge_request.target_project)
+
+        merge_request.delete_approval_mergeability_cache
+      end
+
+      nil
+    rescue ::Redis::BaseError, ::RedisClient::Error => e
+      # The rule is already cleared, so no later sync would publish the event.
+      Gitlab::ErrorTracking.track_exception(e, pipeline_id: pipeline.id)
+
+      nil
     end
   end
 end

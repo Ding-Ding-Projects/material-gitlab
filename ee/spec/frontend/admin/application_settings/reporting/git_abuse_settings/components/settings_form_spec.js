@@ -28,19 +28,19 @@ import {
 describe('Git abuse rate limit settings form component', () => {
   let wrapper;
 
-  const findNumberOfReposFormGroup = () => wrapper.findByTestId('number-of-repos-group');
+  const findNumberOfReposFormGroup = () => wrapper.findComponentByTestId('number-of-repos-group');
   const findNumberOfReposInput = () => wrapper.findComponentByTestId('number-of-repos-input');
 
   const findReportingTimePeriodFormGroup = () =>
-    wrapper.findByTestId('reporting-time-period-group');
+    wrapper.findComponentByTestId('reporting-time-period-group');
   const findReportingTimePeriodInput = () =>
     wrapper.findComponentByTestId('reporting-time-period-input');
 
-  const findAllowedUsersFormGroup = () => wrapper.findByTestId('allowed-users-group');
+  const findAllowedUsersFormGroup = () => wrapper.findComponentByTestId('allowed-users-group');
 
   const findUsersAllowlist = () => wrapper.findComponentByTestId('allowed-users');
 
-  const findAlertedUsersFormGroup = () => wrapper.findByTestId('alerted-users-group');
+  const findAlertedUsersFormGroup = () => wrapper.findComponentByTestId('alerted-users-group');
 
   const findUsersAlertlist = () => wrapper.findComponentByTestId('alerted-users');
 
@@ -91,7 +91,7 @@ describe('Git abuse rate limit settings form component', () => {
       expect(findNumberOfReposInput().attributes('value')).toBe('10');
     });
 
-    it.each`
+    describe.each`
       value      | valid    | errorMessage
       ${'0'}     | ${true}  | ${''}
       ${'10'}    | ${true}  | ${''}
@@ -102,24 +102,28 @@ describe('Git abuse rate limit settings form component', () => {
       ${'abc'}   | ${false} | ${NUM_REPOS_NAN_ERROR}
     `(
       'when the input has a value of $value, then its validity should be $valid',
-      async ({ value, valid, errorMessage }) => {
-        findNumberOfReposInput().vm.$emit('input', value);
-        findNumberOfReposInput().vm.$emit('blur');
+      ({ value, valid, errorMessage }) => {
+        beforeEach(async () => {
+          findNumberOfReposInput().vm.$emit('input', value);
+          findNumberOfReposInput().vm.$emit('blur');
 
-        await nextTick();
-
-        const expectedState = valid ? 'true' : undefined;
-        const expectedButtonState = valid ? undefined : 'true';
-
-        expect(findNumberOfReposFormGroup().attributes()).toMatchObject({
-          'invalid-feedback': errorMessage,
+          await nextTick();
         });
 
-        expect(findNumberOfReposFormGroup().attributes('state')).toBe(expectedState);
+        it('updates the validation state of the form', () => {
+          const expectedState = valid ? 'true' : undefined;
+          const expectedButtonState = valid ? undefined : 'true';
 
-        expect(findNumberOfReposInput().classes('is-invalid')).toBe(!valid);
+          expect(findNumberOfReposFormGroup().props()).toMatchObject({
+            invalidFeedback: errorMessage,
+          });
 
-        expect(findSubmitButton().attributes().disabled).toBe(expectedButtonState);
+          expect(findNumberOfReposFormGroup().attributes('state')).toBe(expectedState);
+
+          expect(findNumberOfReposInput().classes('is-invalid')).toBe(!valid);
+
+          expect(findSubmitButton().attributes().disabled).toBe(expectedButtonState);
+        });
       },
     );
   });
@@ -146,7 +150,7 @@ describe('Git abuse rate limit settings form component', () => {
       expect(findReportingTimePeriodInput().attributes('value')).toBe('100');
     });
 
-    it.each`
+    describe.each`
       value       | valid    | errorMessage
       ${'0'}      | ${true}  | ${''}
       ${'600'}    | ${true}  | ${''}
@@ -157,24 +161,28 @@ describe('Git abuse rate limit settings form component', () => {
       ${'abc'}    | ${false} | ${TIME_PERIOD_NAN_ERROR}
     `(
       'when the input has a value of $value, then its validity should be $valid',
-      async ({ value, valid, errorMessage }) => {
-        findReportingTimePeriodInput().vm.$emit('input', value);
-        findReportingTimePeriodInput().vm.$emit('blur');
+      ({ value, valid, errorMessage }) => {
+        beforeEach(async () => {
+          findReportingTimePeriodInput().vm.$emit('input', value);
+          findReportingTimePeriodInput().vm.$emit('blur');
 
-        await nextTick();
-
-        const expectedState = valid ? 'true' : undefined;
-        const expectedButtonState = valid ? undefined : 'true';
-
-        expect(findReportingTimePeriodFormGroup().attributes()).toMatchObject({
-          'invalid-feedback': errorMessage,
+          await nextTick();
         });
 
-        expect(findReportingTimePeriodFormGroup().attributes('state')).toBe(expectedState);
+        it('updates the validation state of the form', () => {
+          const expectedState = valid ? 'true' : undefined;
+          const expectedButtonState = valid ? undefined : 'true';
 
-        expect(findReportingTimePeriodInput().classes('is-invalid')).toBe(!valid);
+          expect(findReportingTimePeriodFormGroup().props()).toMatchObject({
+            invalidFeedback: errorMessage,
+          });
 
-        expect(findSubmitButton().attributes().disabled).toBe(expectedButtonState);
+          expect(findReportingTimePeriodFormGroup().attributes('state')).toBe(expectedState);
+
+          expect(findReportingTimePeriodInput().classes('is-invalid')).toBe(!valid);
+
+          expect(findSubmitButton().attributes().disabled).toBe(expectedButtonState);
+        });
       },
     );
   });
@@ -202,11 +210,15 @@ describe('Git abuse rate limit settings form component', () => {
       expect(findUsersAllowlist().props('selected')).toEqual(['user1', 'user2']);
     });
 
-    it('should submit the allowed user names when selection has changed', () => {
-      findUsersAllowlist().vm.$emit('selection-changed', ['user111']);
+    describe('when selection has changed', () => {
+      beforeEach(() => {
+        findUsersAllowlist().vm.$emit('selection-changed', ['user111']);
+      });
 
-      expectSubmittedProperties({
-        allowlist: ['user111'],
+      it('should submit the allowed user names', () => {
+        expectSubmittedProperties({
+          allowlist: ['user111'],
+        });
       });
     });
 
@@ -222,9 +234,9 @@ describe('Git abuse rate limit settings form component', () => {
         );
         await nextTick();
 
-        expect(findAllowedUsersFormGroup().attributes()).toMatchObject({
-          'invalid-feedback': '',
-          state: 'true',
+        expect(findAllowedUsersFormGroup().props()).toMatchObject({
+          invalidFeedback: '',
+          state: true,
         });
       });
 
@@ -235,8 +247,8 @@ describe('Git abuse rate limit settings form component', () => {
         );
         await nextTick();
 
-        expect(findAllowedUsersFormGroup().attributes()).toMatchObject({
-          'invalid-feedback': ALLOWED_USERS_LIMIT_ERROR,
+        expect(findAllowedUsersFormGroup().props()).toMatchObject({
+          invalidFeedback: ALLOWED_USERS_LIMIT_ERROR,
         });
 
         expect(findAllowedUsersFormGroup().attributes('state')).toBe(undefined);
@@ -269,11 +281,15 @@ describe('Git abuse rate limit settings form component', () => {
       expect(findUsersAlertlist().props('selected')).toEqual([1, 2]);
     });
 
-    it('should submit the allowed user names when selection has changed', () => {
-      findUsersAlertlist().vm.$emit('selection-changed', [7, 77]);
+    describe('when selection has changed', () => {
+      beforeEach(() => {
+        findUsersAlertlist().vm.$emit('selection-changed', [7, 77]);
+      });
 
-      expectSubmittedProperties({
-        alertlist: [7, 77],
+      it('should submit the allowed user names', () => {
+        expectSubmittedProperties({
+          alertlist: [7, 77],
+        });
       });
     });
 
@@ -286,9 +302,9 @@ describe('Git abuse rate limit settings form component', () => {
         findUsersAlertlist().vm.$emit('selection-changed', [...Array(MAX_ALERTED_USERS).keys()]);
         await nextTick();
 
-        expect(findAlertedUsersFormGroup().attributes()).toMatchObject({
-          'invalid-feedback': '',
-          state: 'true',
+        expect(findAlertedUsersFormGroup().props()).toMatchObject({
+          invalidFeedback: '',
+          state: true,
         });
       });
 
@@ -298,8 +314,8 @@ describe('Git abuse rate limit settings form component', () => {
         ]);
         await nextTick();
 
-        expect(findAlertedUsersFormGroup().attributes()).toMatchObject({
-          'invalid-feedback': ALERTED_USERS_LIMIT_ERROR,
+        expect(findAlertedUsersFormGroup().props()).toMatchObject({
+          invalidFeedback: ALERTED_USERS_LIMIT_ERROR,
         });
 
         expect(findAlertedUsersFormGroup().attributes('state')).toBe(undefined);
@@ -313,8 +329,8 @@ describe('Git abuse rate limit settings form component', () => {
         ]);
         await nextTick();
 
-        expect(findAlertedUsersFormGroup().attributes()).toMatchObject({
-          'invalid-feedback': ALERTED_USERS_LIMIT_ERROR,
+        expect(findAlertedUsersFormGroup().props()).toMatchObject({
+          invalidFeedback: ALERTED_USERS_LIMIT_ERROR,
         });
 
         expect(findAlertedUsersFormGroup().attributes('state')).toBe(undefined);
@@ -353,17 +369,21 @@ describe('Git abuse rate limit settings form component', () => {
   });
 
   describe('Form submission', () => {
-    it('emits "submit" event with the correct arguments when form is submitted', () => {
-      createComponent({
-        props: { timePeriod: 1, allowlist: ['user1'], alertlist: [1], autoBanUsers: true },
+    describe('when form is submitted', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { timePeriod: 1, allowlist: ['user1'], alertlist: [1], autoBanUsers: true },
+        });
       });
 
-      expectSubmittedProperties({
-        maxDownloads: 0,
-        timePeriod: 1,
-        allowlist: ['user1'],
-        alertlist: [1],
-        autoBanUsers: true,
+      it('emits "submit" event with the correct arguments', () => {
+        expectSubmittedProperties({
+          maxDownloads: 0,
+          timePeriod: 1,
+          allowlist: ['user1'],
+          alertlist: [1],
+          autoBanUsers: true,
+        });
       });
     });
   });

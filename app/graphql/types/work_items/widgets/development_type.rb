@@ -10,9 +10,11 @@ module Types
         graphql_name 'WorkItemWidgetDevelopment'
         description 'Represents a development widget'
 
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_work_item
 
         implements ::Types::WorkItems::WidgetInterface
+
+        RelatedBranch = Struct.new(:name, :compare_path, :target, :project, keyword_init: true)
 
         def self.authorization_scopes
           super + [:ai_workflows]
@@ -23,12 +25,21 @@ module Types
           null: true,
           description: 'Merge requests that will close the work item when merged.',
           complexity: 10
+        field :closing_merge_requests_count, # rubocop:disable GraphQL/ExtractType -- a plain count, not worth its own type
+          GraphQL::Types::Int,
+          null: false,
+          description: 'Number of merge requests that will close the work item when merged.',
+          complexity: 1,
+          resolver: ::Resolvers::MergeRequestsCountResolver
         field :related_branches,
           ::Types::WorkItems::RelatedBranchType.connection_type,
           calls_gitaly: true,
           description: 'Branches that have referred to the work item, but do not have an associated merge request.',
           null: true,
-          complexity: 10 do
+          complexity: 10,
+          directives: granular_scope_directive(
+            permissions: :read_branch, boundary: :project, boundary_type: :project
+          ) do
             extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
           end
         field :related_merge_requests, # rubocop:disable GraphQL/ExtractType -- no need to extract to related
@@ -49,11 +60,13 @@ module Types
           complexity: 1
 
         def related_branches
-          return [] unless object.work_item.project
+          project = object.work_item.project
+          return [] unless project
 
           ::Issues::RelatedBranchesService
-            .new(container: object.work_item.project, current_user: current_user)
-            .execute(object.work_item)
+            .new(container: project, current_user: current_user)
+            .execute(object.work_item, with_pipeline_status: false)
+            .map { |branch| RelatedBranch.new(**branch, project: project) }
         end
 
         def closing_merge_requests

@@ -8,6 +8,8 @@ module Types
           graphql_name 'TerraformModuleMetadataRoot'
           description 'Metadata for Terraform root module'
 
+          authorize_granular_token parent_authorizes: :read_package
+
           implements SharedFieldsInterface
 
           field :dependencies, Types::Packages::TerraformModule::Metadatum::DependenciesType, null: true,

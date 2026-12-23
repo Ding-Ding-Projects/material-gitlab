@@ -4,6 +4,10 @@ module Namespaces
   module Storage
     module RepositoryLimit
       class AlertComponent < BaseAlertComponent
+        include Gitlab::Utils::StrongMemoize
+
+        HIGH_LIMIT_WARNING_CACHE_EXPIRY = 10.minutes
+
         private
 
         def render?
@@ -122,7 +126,7 @@ module Namespaces
         end
 
         def alert_message_cta
-          group_member_link = group_group_members_path(root_namespace)
+          group_member_link = purchase_owners_link
           purchase_more_link = help_page_path('user/storage_usage_quotas.md', anchor: 'purchase-more-storage')
           manage_storage_link = help_page_path('user/storage_usage_quotas.md', anchor: 'manage-storage-usage')
           text_args = {
@@ -147,7 +151,7 @@ module Namespaces
             )
           end
 
-          if Ability.allowed?(user, :admin_namespace, context)
+          if can_purchase_storage?
             return safe_format(
               s_(
                 "NamespaceStorageSize|To remove the read-only state, " \
@@ -192,10 +196,16 @@ module Namespaces
 
         def show_approaching_high_limit_message?
           return false unless root_storage_size.subject_to_high_limit?
-          return false if root_storage_size.above_size_limit?
 
-          root_storage_size.has_projects_over_high_limit_warning_threshold?
+          Rails.cache.fetch(
+            ['namespaces', root_namespace.id, 'repository_limit_high_limit_warning'],
+            expires_in: HIGH_LIMIT_WARNING_CACHE_EXPIRY
+          ) do
+            !root_storage_size.above_size_limit? &&
+              root_storage_size.has_projects_over_high_limit_warning_threshold?
+          end
         end
+        strong_memoize_attr :show_approaching_high_limit_message?
       end
     end
   end

@@ -49,39 +49,56 @@ describe('Schedule Common Mixins', () => {
   });
 
   describe('isToday', () => {
-    it('returns true when date is today', () => {
+    describe('when date is today', () => {
       const result = true;
-      jest.spyOn(dateTimeUtility, 'isToday').mockReturnValue(result);
-      mountComponent();
 
-      expect(wrapper.vm.isToday).toBe(result);
+      beforeEach(() => {
+        jest.spyOn(dateTimeUtility, 'isToday').mockReturnValue(result);
+        mountComponent();
+      });
+
+      it('returns true', () => {
+        expect(wrapper.vm.isToday).toBe(result);
+      });
     });
-    it('returns false when date is NOT today', () => {
-      const result = false;
-      jest.spyOn(dateTimeUtility, 'isToday').mockReturnValue(result);
-      mountComponent();
 
-      expect(wrapper.vm.isToday).toBe(result);
+    describe('when date is NOT today', () => {
+      const result = false;
+
+      beforeEach(() => {
+        jest.spyOn(dateTimeUtility, 'isToday').mockReturnValue(result);
+        mountComponent();
+      });
+
+      it('returns false', () => {
+        expect(wrapper.vm.isToday).toBe(result);
+      });
     });
   });
 
   describe('hasToday', () => {
-    it('returns true when today (January 3rd, 2018) is within the set week (January 1st, 2018)', () => {
-      // January 1st, 2018
-      mountComponent({
-        timeframeItem: new Date(2018, 0, 1),
+    describe('when today (January 3rd, 2018) is within the set week (January 1st, 2018)', () => {
+      beforeEach(() => {
+        mountComponent({
+          timeframeItem: new Date(2018, 0, 1),
+        });
       });
 
-      expect(wrapper.vm.hasToday).toBe(true);
+      it('returns true', () => {
+        expect(wrapper.vm.hasToday).toBe(true);
+      });
     });
 
-    it('returns false when today (January 3rd, 2018) is NOT within the set week (January 8th, 2018)', () => {
-      // February 1st, 2018
-      mountComponent({
-        timeframeItem: new Date(2018, 0, 8),
+    describe('when today (January 3rd, 2018) is NOT within the set week (January 8th, 2018)', () => {
+      beforeEach(() => {
+        mountComponent({
+          timeframeItem: new Date(2018, 0, 8),
+        });
       });
 
-      expect(wrapper.vm.hasToday).toBe(false);
+      it('returns false', () => {
+        expect(wrapper.vm.hasToday).toBe(false);
+      });
     });
   });
 

@@ -54,15 +54,6 @@ RSpec.describe Security::Ascp::Scan, feature_category: :static_application_secur
       end
     end
 
-    describe '.full_scans' do
-      it 'returns only full scans' do
-        full = create(:security_ascp_scan, :full, project: project)
-        create(:security_ascp_scan, :incremental, project: project, base_scan: full)
-
-        expect(described_class.by_project(project.id).full_scans).to contain_exactly(full)
-      end
-    end
-
     describe '.incremental_scans' do
       it 'returns only incremental scans' do
         full = create(:security_ascp_scan, :full, project: project)

@@ -1,10 +1,11 @@
 import { statusStrategy } from 'ee/work_items/board/grouping/status_strategy';
-import getBoardNamespaceStatusesQuery from 'ee/work_items/board/graphql/get_namespace_statuses.query.graphql';
 import {
   buildStatus,
   buildStatusWidget,
-  buildNamespaceStatusesResponse,
+  buildAllowedStatusesResponse,
+  buildStatusWorkItemType,
   buildWorkItemNode,
+  buildWorkItemTypesResponse,
 } from 'jest/work_items/board/mock_data';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 
@@ -25,13 +26,13 @@ describe('status grouping strategy', () => {
     expect(statusStrategy.label).toBe('Status');
   });
 
-  it('uses the namespace statuses query for its column values', () => {
-    expect(statusStrategy.valuesQuery).toBe(getBoardNamespaceStatusesQuery);
+  it('uses the namespace work item types query for its column values', () => {
+    expect(statusStrategy.valuesQuery).toBe(namespaceWorkItemTypesQuery);
   });
 
   describe('extractValues', () => {
-    it('returns the root namespace status nodes sorted by category', () => {
-      const { data } = buildNamespaceStatusesResponse([
+    it('returns the allowed statuses sorted by category', () => {
+      const { data } = buildAllowedStatusesResponse([
         buildStatus(1, 'Cancelled', 'canceled'),
         buildStatus(2, 'Done', 'done'),
         buildStatus(3, 'Triage', 'triage'),
@@ -48,27 +49,54 @@ describe('status grouping strategy', () => {
       ]);
     });
 
-    it('returns an empty array when statuses are absent', () => {
+    it('returns an empty array for absent statuses', () => {
       expect(statusStrategy.extractValues({})).toEqual([]);
       expect(statusStrategy.extractValues(undefined)).toEqual([]);
     });
+
+    it('orders statuses within a category by their position in the lifecycle', () => {
+      const inReview = buildStatus(1, 'In review', 'in_progress');
+      const inDev = buildStatus(2, 'In dev', 'in_progress');
+      const { data } = buildAllowedStatusesResponse([inDev, inReview]);
+
+      expect(statusStrategy.extractValues(data).map((status) => status.name)).toEqual([
+        'In dev',
+        'In review',
+      ]);
+    });
+
+    it('returns each status once across the types that allow it', () => {
+      const toDo = buildStatus(1, 'To do', 'to_do');
+      const done = buildStatus(2, 'Done', 'done');
+      const { data } = buildWorkItemTypesResponse([
+        buildStatusWorkItemType([toDo, done], { id: 1, name: 'Issue' }),
+        buildStatusWorkItemType([toDo], { id: 2, name: 'Task' }),
+      ]);
+
+      expect(statusStrategy.extractValues(data).map((status) => status.name)).toEqual([
+        'To do',
+        'Done',
+      ]);
+    });
   });
 
-  describe('columnFilter', () => {
-    it('filters the column work items by status name', () => {
-      expect(statusStrategy.columnFilter(value)).toEqual({ status: { name: 'In progress' } });
+  describe('groupFilter', () => {
+    it('filters the group work items by status name', () => {
+      expect(statusStrategy.groupFilter(value)).toEqual({ status: { name: 'In progress' } });
     });
   });
 
   describe('itemValueId', () => {
     it('returns the work item status id', () => {
-      const item = buildWorkItemNode(1, { widgets: [buildStatusWidget(value)] });
+      const item = buildWorkItemNode(1, {
+        features: { __typename: 'WorkItemFeatures', status: buildStatusWidget(value) },
+      });
 
       expect(statusStrategy.itemValueId(item)).toBe('gid://gitlab/Status/2');
     });
 
-    it('returns null when the item has no status widget', () => {
-      const item = buildWorkItemNode(1, { widgets: [] });
+    it('returns null for an item without a status widget', () => {
+      const item = buildWorkItemNode(1, { features: { __typename: 'WorkItemFeatures' } });
 
       expect(statusStrategy.itemValueId(item)).toBeNull();
     });
@@ -93,17 +121,14 @@ describe('status grouping strategy', () => {
   describe('patchCard', () => {
     it('refreshes the status widget display fields in place', () => {
       const node = {
-        widgets: [
-          {
-            type: 'STATUS',
-            status: { __typename: 'WorkItemStatusCustom', id: 'old', name: 'To do' },
-          },
-        ],
+        features: {
+          status: { status: { __typename: 'WorkItemStatusCustom', id: 'old', name: 'To do' } },
+        },
       };
 
       statusStrategy.patchCard(node, value);
 
-      expect(node.widgets[0].status).toEqual({
+      expect(node.features.status.status).toEqual({
         __typename: 'WorkItemStatusCustom',
         id: 'gid://gitlab/Status/2',
         name: 'In progress',
@@ -113,15 +138,15 @@ describe('status grouping strategy', () => {
       });
     });
 
-    it('does nothing when the node has no status widget', () => {
-      const node = { widgets: [] };
+    it('does nothing for a node without a status widget', () => {
+      const node = { features: {} };
 
       expect(() => statusStrategy.patchCard(node, value)).not.toThrow();
     });
   });
 
   describe('headerDecoration', () => {
-    it('returns an icon decoration when the value has an icon', () => {
+    it('returns an icon decoration for a value with an icon', () => {
       expect(statusStrategy.headerDecoration(value)).toEqual({
         type: 'icon',
         name: 'status-running',
@@ -129,7 +154,7 @@ describe('status grouping strategy', () => {
       });
     });
 
-    it('returns no decoration when the value has no icon', () => {
+    it('returns no decoration for a value without an icon', () => {
       expect(statusStrategy.headerDecoration({ name: 'No icon' })).toEqual({ type: 'none' });
     });
   });
@@ -139,43 +164,76 @@ describe('status grouping strategy', () => {
   });
 
   describe('extractGateData', () => {
-    const buildType = (id, allowedStatuses) => ({
+    const buildType = (id, name, allowedStatuses) => ({
       id,
+      name,
       widgetDefinitions: [{ type: 'STATUS', allowedStatuses }],
     });
 
-    it('maps each work item type id to its allowed statuses', () => {
+    it('maps each work item type id to its allowed statuses and collects the type names', () => {
       const allowed = [{ id: 'gid://gitlab/Status/2' }];
-      const data = { namespace: { workItemTypes: { nodes: [buildType('type-1', allowed)] } } };
+      const data = {
+        namespace: {
+          workItemTypes: {
+            nodes: [
+              buildType('type-1', 'Issue', allowed),
+              { id: 'type-2', name: 'Epic', widgetDefinitions: [{ type: 'LABELS' }] },
+            ],
+          },
+        },
+      };
 
-      expect(statusStrategy.extractGateData(data)).toEqual({ 'type-1': allowed });
+      expect(statusStrategy.extractGateData(data)).toEqual({
+        allowedStatusesByTypeId: { 'type-1': allowed },
+        typeNamesWithStatus: ['Issue'],
+      });
     });
 
-    it('returns an empty map when types are absent (e.g. CE)', () => {
-      expect(statusStrategy.extractGateData({})).toEqual({});
-      expect(statusStrategy.extractGateData(undefined)).toEqual({});
+    it('returns empty gate data for absent types (e.g. CE)', () => {
+      const empty = { allowedStatusesByTypeId: {}, typeNamesWithStatus: [] };
+
+      expect(statusStrategy.extractGateData({})).toEqual(empty);
+      expect(statusStrategy.extractGateData(undefined)).toEqual(empty);
+    });
+  });
+
+  describe('supportsWorkItemType', () => {
+    const gateData = { typeNamesWithStatus: ['Issue'] };
+
+    it('supports a type whose widgets include status', () => {
+      expect(statusStrategy.supportsWorkItemType({ typeName: 'Issue', gateData })).toBe(true);
+    });
+
+    it('does not support a type without a status widget', () => {
+      expect(statusStrategy.supportsWorkItemType({ typeName: 'Epic', gateData })).toBe(false);
+    });
+
+    it('does not support any type without gate data', () => {
+      expect(statusStrategy.supportsWorkItemType({ typeName: 'Issue', gateData: null })).toBe(
+        false,
+      );
     });
   });
 
   describe('isDropAllowed', () => {
-    const gateData = { 'type-1': [{ id: 'gid://gitlab/Status/2' }] };
+    const gateData = { allowedStatusesByTypeId: { 'type-1': [{ id: 'gid://gitlab/Status/2' }] } };
     const item = { workItemType: { id: 'type-1' } };
 
-    it('allows the drop when the value id is in the type allowed statuses', () => {
+    it('allows the drop for a value id in the type allowed statuses', () => {
       expect(statusStrategy.isDropAllowed({ item, value, gateData })).toBe(true);
     });
 
-    it('rejects the drop when the value id is not allowed for the type', () => {
+    it('rejects the drop for a value id not allowed for the type', () => {
       const other = { ...value, id: 'gid://gitlab/Status/99' };
 
       expect(statusStrategy.isDropAllowed({ item, value: other, gateData })).toBe(false);
     });
 
-    it('allows the drop when there is no gate data (CE / not yet loaded)', () => {
+    it('allows the drop without gate data (CE / not yet loaded)', () => {
       expect(statusStrategy.isDropAllowed({ item, value, gateData: null })).toBe(true);
     });
 
-    it('allows the drop when the type has no recorded constraint', () => {
+    it('allows the drop for a type without a recorded constraint', () => {
       expect(
         statusStrategy.isDropAllowed({
           item: { workItemType: { id: 'unknown' } },

@@ -47,13 +47,9 @@ RSpec.describe API::ComplianceExternalControls, feature_category: :compliance_ma
     before do
       allow(Gitlab::Redis::SharedState).to receive(:with).and_yield(mock_redis)
 
-      allow(mock_redis).to receive(:exists?)
-        .with("control_statuses:nonce:#{number_used_once}")
-        .and_return(false)
-
       allow(mock_redis).to receive(:set)
-        .with("control_statuses:nonce:#{number_used_once}", '1', ex: 16)
-        .and_return('OK')
+        .with("control_statuses:nonce:#{number_used_once}", '1', ex: 16, nx: true)
+        .and_return(true)
 
       allow(mock_redis).to receive(:incr).with(any_args).and_return(1)
       allow(mock_redis).to receive(:ttl).with(any_args).and_return(3600)
@@ -63,7 +59,7 @@ RSpec.describe API::ComplianceExternalControls, feature_category: :compliance_ma
 
     describe 'updates the control status' do
       it 'updates the control status' do
-        %w[pass fail].each do |status|
+        %w[pass fail not_applicable].each do |status|
           data = "status=#{status}"
           headers = generate_headers(path:, data:)
 
@@ -102,7 +98,9 @@ RSpec.describe API::ComplianceExternalControls, feature_category: :compliance_ma
       end
 
       it 'stores the nonce in Redis' do
-        expect(mock_redis).to receive(:set).with("control_statuses:nonce:#{number_used_once}", '1', ex: 16)
+        expect(mock_redis).to receive(:set)
+          .with("control_statuses:nonce:#{number_used_once}", '1', ex: 16, nx: true)
+          .and_return(true)
         headers = generate_headers(path: path, data: "status=pass")
 
         patch path, params: { status: 'pass' }, headers: headers
@@ -294,9 +292,9 @@ RSpec.describe API::ComplianceExternalControls, feature_category: :compliance_ma
         end
 
         it 'returns unauthorized when the nonce is already used' do
-          allow(mock_redis).to receive(:exists?)
-            .with("control_statuses:nonce:#{number_used_once}")
-            .and_return(true)
+          allow(mock_redis).to receive(:set)
+            .with("control_statuses:nonce:#{number_used_once}", '1', ex: 16, nx: true)
+            .and_return(false)
           headers = generate_headers(path: path, data: "status=pass")
 
           patch path, params: { status: 'pass' }, headers: headers
@@ -304,6 +302,31 @@ RSpec.describe API::ComplianceExternalControls, feature_category: :compliance_ma
           aggregate_failures do
             expect(response).to have_gitlab_http_status(:unauthorized)
             expect(json_response['error']).to eq('Invalid nonce')
+          end
+        end
+
+        context 'when the request is rejected' do
+          where(:timestamp_offset, :secret, :error) do
+            [
+              [0, 'wrong_secret', 'Invalid signature'],
+              [60, 'foo', 'Invalid timestamp'],
+              [-60, 'foo', 'Request has expired']
+            ]
+          end
+
+          with_them do
+            it 'does not store the nonce' do
+              expect(mock_redis).not_to receive(:set)
+              timestamp = (Time.now.to_i + timestamp_offset).to_s
+              headers = generate_headers(path: path, data: "status=pass", timestamp: timestamp, secret: secret)
+
+              patch path, params: { status: 'pass' }, headers: headers
+
+              aggregate_failures do
+                expect(response).to have_gitlab_http_status(:unauthorized)
+                expect(json_response['error']).to eq(error)
+              end
+            end
           end
         end
 

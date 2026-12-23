@@ -2,7 +2,13 @@
 
 RSpec.describe QA::Runtime::Release do
   context 'when release version has extension strategy' do
-    let(:strategy) { spy('strategy') }
+    let(:strategy_class) do
+      Class.new do
+        def self.some_method(*); end
+      end
+    end
+
+    let(:strategy) { class_spy(strategy_class) }
 
     before do
       stub_const('QA::CE::Strategy', strategy)

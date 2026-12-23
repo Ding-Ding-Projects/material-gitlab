@@ -19,8 +19,8 @@ module ElasticsearchIndexedContainer
     end
 
     def remove_all(except: [])
-      self.where.not(target_attr_name => except).each_batch do |batch, _index|
-        batch.destroy_all # #rubocop:disable Cop/DestroyAll
+      where.not(target_attr_name => except).each_batch do |batch, _index|
+        batch.destroy_all # rubocop:disable Cop/DestroyAll -- after_commit callbacks must remove docs from ES index
       end
     end
 

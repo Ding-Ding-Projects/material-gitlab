@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: REST API to add, retrieve, and delete emoji reactions on issues, merge requests, snippets, and comments.
 title: Emoji reactions API
 ---
 
@@ -384,5 +385,5 @@ Example request:
 ```shell
 curl --request DELETE \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  --url "https://gitlab.example.com/api/v4/projects/1/issues/80/award_emoji/345"
+  --url "https://gitlab.example.com/api/v4/projects/1/issues/80/notes/1/award_emoji/345"
 ```

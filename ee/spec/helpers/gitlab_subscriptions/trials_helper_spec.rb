@@ -22,15 +22,42 @@ RSpec.describe GitlabSubscriptions::TrialsHelper, feature_category: :acquisition
 
       before do
         stub_saas_features(subscriptions_trials: trials_available?)
-        allow(namespace).to receive(:paid?).and_return(paid?)
-        allow(namespace).to receive(:private?).and_return(private?)
-        allow(namespace).to receive(:eligible_for_trial?).and_return(eligible_for_trial?)
-        allow(helper).to receive(:can?).with(user, :read_billing, namespace).and_return(authorized)
+        allow(namespace).to receive_messages(paid?: paid?, private?: private?, eligible_for_trial?: eligible_for_trial?)
+        allow(helper).to receive(:can?).with(user, :read_gitlab_subscription, namespace).and_return(authorized)
       end
 
       subject { helper.show_tier_badge_for_new_trial?(namespace, user) }
 
       it { is_expected.to be(result) }
+    end
+
+    context 'when a pending trial marker is active',
+      :saas_subscriptions_trials, :use_clean_rails_memory_store_caching do
+      let(:namespace) { build(:namespace) }
+      let(:user) { build(:user) }
+
+      before do
+        allow(namespace).to receive_messages(paid?: false, private?: true, eligible_for_trial?: true)
+        allow(helper).to receive(:can?).with(user, :read_gitlab_subscription, namespace).and_return(true)
+        GitlabSubscriptions::Trials::PendingTrialMarker.set(namespace.id)
+      end
+
+      subject { helper.show_tier_badge_for_new_trial?(namespace, user) }
+
+      it 'returns false to suppress the badge while trial is pending' do
+        is_expected.to be(false)
+      end
+
+      it 'logs a structured message when suppressing the badge' do
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(
+          hash_including(
+            message: 'Free tier badge suppressed from pending trial marker',
+            namespace_id: namespace.id
+          )
+        )
+
+        helper.show_tier_badge_for_new_trial?(namespace, user)
+      end
     end
   end
 

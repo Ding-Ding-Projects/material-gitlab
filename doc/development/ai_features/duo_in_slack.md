@@ -18,21 +18,9 @@ To test the feature locally, you must:
 ## Prerequisites
 
 - A GDK with [GitLab Duo set up](_index.md#set-up-your-local-development-environment).
-- A CI/CD runner [registered against your GDK](https://gitlab.com/gitlab-org/gitlab-development-kit/blob/main/doc/howto/runner.md),
-  tagged `gitlab--duo`. Use the `docker` executor: flows run in a Docker image, so the `shell`
-  executor does not work. For more information, see
-  [Configure runners to execute flows](../../user/duo_agent_platform/flows/execution/_index.md#configure-runners-to-execute-flows).
 - A Slack workspace where you are an administrator. Use a
   [Slack developer sandbox](#use-a-slack-developer-sandbox), not the GitLab workspace.
-- The `slack_duo_agent` [feature flag](../feature_flags/_index.md) enabled globally:
-
-  ```ruby
-  Feature.enable(:slack_duo_agent)
-  ```
-
-- A [default GitLab Duo namespace](../../user/profile/preferences.md#set-a-default-gitlab-duo-namespace)
-  set on your user, with the [Developer Flow](../../user/duo_agent_platform/flows/foundational_flows/developer.md)
-  turned on for that top-level group.
+- A top-level group that you own, with GitLab Duo and the GitLab Duo Agent Platform turned on.
 
 ## Use a Slack developer sandbox
 
@@ -62,10 +50,17 @@ Slack must reach your GDK, so you need a reverse tunnel that gives your GDK a pu
 > prohibit circumventing the local firewall. Stop the tunnel when you finish.
 > See this [past security exception request](https://gitlab.com/gitlab-com/gl-security/corp/issue-tracker/-/work_items/5009) as an example.
 
-The following steps use [`ngrok`](https://ngrok.com/), but any tunnel that terminates TLS and
-forwards to your GDK works.
+Any tunnel that terminates TLS and forwards to your GDK works. The following steps cover
+`ngrok` and `cloudflared`. `ngrok` is blocked on GitLab-managed macOS devices: running it shows a
+dialog that says `ngrok is not allowed for use at GitLab` and points to the `#it_security_help`
+Slack channel. On a managed Mac, use `cloudflared` instead.
 
-1. Install `ngrok`, then add the authentication token from your
+In the following commands, replace `gdk.test:8080` with the host and port your GDK listens on.
+For example, if you run GDK without NGINX, use `gdk.test:3000`.
+
+### Use `ngrok`
+
+1. Install [`ngrok`](https://ngrok.com/), then add the authentication token from your
    [`ngrok` dashboard](https://dashboard.ngrok.com/get-started/your-authtoken):
 
    ```shell
@@ -82,15 +77,49 @@ forwards to your GDK works.
    ngrok http gdk.test:8080 --url=<your_static_domain>.ngrok-free.app
    ```
 
-1. Start GDK with the `RAILS_HOSTS` set to your `ngrok` domain:
+### Use `cloudflared`
+
+1. Install [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/):
 
    ```shell
-   RAILS_HOSTS=<your_static_domain>.ngrok-free.app gdk start
+   brew install cloudflared
    ```
+
+1. Start a Quick Tunnel to the host and port your GDK listens on:
+
+   ```shell
+   cloudflared tunnel --url "http://gdk.test:8080"
+   ```
+
+   The command prints a random `https://<random-words>.trycloudflare.com` hostname. Leave the
+   process running, because stopping it closes the tunnel.
+
+A Quick Tunnel has no static hostname, so every restart produces a new one. Each new hostname
+means you must update `RAILS_HOSTS` and the Slack app manifest, and reinstall the app both in
+Slack and from GitLab. For a stable hostname, create a
+[Cloudflare named tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/),
+which requires a Cloudflare account and a domain. GitLab team members can purchase a
+[non-trademark domain name](https://internal.gitlab.com/handbook/security/product_security/infrastructure_security/guides/domains-dns/#non-trademark-domain-names)
+without approval.
+
+### Allow the tunnel host in Rails
+
+1. Start GDK with `RAILS_HOSTS` set to your tunnel hostname:
+
+   ```shell
+   RAILS_HOSTS=<your_tunnel_hostname> gdk start
+   ```
+
+   `RAILS_HOSTS` takes a bare hostname, not a URL. With an `https://` prefix, the hostname never
+   matches and Rails keeps blocking the host.
 
 1. Confirm that the tunnel reaches your GDK by opening the tunnel URL in a browser. You should see your GDK sign-in page (It's fine if assets don't load).
 
 ## Create the Slack app
+
+> [!note]
+> The **Create Slack app** button does not appear when `GITLAB_SIMULATE_SAAS` is set.
+> If you don't see it, unset that variable and restart GDK before continuing.
 
 1. In your GDK, in the upper-right corner, select **Admin**.
 1. Select **Settings** > **General**, then expand **GitLab for Slack app**.
@@ -118,11 +147,17 @@ forwards to your GDK works.
 ## Give GitLab a bot token
 
 Installing the app from Slack does not give GitLab a bot token. Install the app once more from
-GitLab, which runs the OAuth exchange that stores the token on the `SlackIntegration` record:
+GitLab, on your top-level group. This runs the OAuth exchange that stores the token on the `SlackIntegration` record:
 
+1. In the top bar, select **Search or go to** and find your top-level group.
 1. In the left sidebar, select **Settings** > **Integrations**.
 1. Select **GitLab for Slack app** > **Install GitLab for Slack app**.
 1. In Slack, select your test workspace, then select **Allow**.
+
+The first top-level group install of a workspace makes that group the GitLab Duo group of the workspace.
+If you install the app for the instance from the Admin area instead, you must
+[choose the GitLab Duo group](../../user/project/integrations/gitlab_slack_application.md#choose-the-gitlab-duo-group-of-the-instance-workspace)
+in the Admin area.
 
 Repeat these steps whenever you reinstall the app in Slack, because reinstalling mints a new bot
 token that GitLab does not receive.
@@ -135,13 +170,60 @@ token that GitLab does not receive.
 1. If your Slack account is not linked to a GitLab user, the bot adds a lock reaction (🔒) and sends
    you an ephemeral message with an authorization link. Select the link, authorize, then mention the
    bot again.
-1. The bot reacts to your message, runs the Developer Flow as a CI/CD workload, and replies in the
-   thread with a link to the session in GitLab.
+1. The bot shows a status in the thread while it runs the GitLab Duo for Slack flow in the GitLab Duo group
+   of the workspace, then replies in the thread. If the session fails, the bot also sends you a link to the
+   session in GitLab, in a message only you can see.
+   The session runs on Workhorse, so it does not require a CI/CD runner.
 
-Run the first mention as a user who can create projects in the default GitLab Duo namespace. Slack
-mentions carry no project context, so `Ai::Messaging::DefaultProjectFlowResolver` derives one from
-your default GitLab Duo namespace and calls `Ai::Messaging::WorkspaceProjectService`, which finds the
-`duo-workspace` project in that namespace or creates it.
+## The GitLab Duo group of a Slack workspace
+
+Every session from a Slack workspace runs in one top-level group, the GitLab Duo group of the workspace.
+For the user-facing behavior, see
+[choose where GitLab Duo runs](../../user/project/integrations/gitlab_slack_application.md#choose-where-gitlab-duo-runs).
+
+To check the GitLab Duo group of a workspace, in a Rails console:
+
+```ruby
+Integrations::SlackWorkspace::Workspace.for_team('<team_id>')&.duo_namespace
+```
+
+To turn GitLab Duo off or on again, use the **GitLab Duo** section of the group's
+GitLab for Slack app settings. For a workspace installed for the instance, use the Admin area.
+
+To set up several groups, projects, and Slack workspaces in every state at once, use the
+[seed script in the implementation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/633566#note_4012898135).
+
+Where to look in the code:
+
+- `EE::Integrations::SlackEvents::AppMentionedService#run_in_duo_group` runs every mention on this path,
+  and `Integrations::SlackWorkspace::DuoMentionExecutionContainerResolver` finds the group.
+- `Integrations::SlackWorkspace::EnableDuoGroupService`, `DisableDuoGroupService`,
+  `ReleaseDuoGroupService`, and `ChangeDuoGroupService` write the `slack_workspaces` table.
+- `Integrations::SlackWorkspace::DuoGroupEligibility` decides whether a group can run GitLab Duo for
+  a workspace. It also says who decides: an Owner of the group, or an administrator for an
+  instance install.
+
+## Reset your local setup
+
+To start over from scratch, remove all Slack integration data from your GDK and delete the app from Slack:
+
+1. In a Rails console, run:
+
+   ```ruby
+   Integrations::SlackWorkspace::Workspace.delete_all
+   SlackIntegration.delete_all
+   Integrations::GitlabSlackApplication.delete_all
+   ChatName.delete_all
+   ApplicationSetting.current.update!(
+     slack_app_enabled: false,
+     slack_app_id: nil,
+     slack_app_secret: nil,
+     slack_app_signing_secret: nil,
+     slack_app_verification_token: nil
+   )
+   ```
+
+1. Go to [**Your Apps**](https://api.slack.com/apps) in Slack, open the app, and delete it.
 
 ## Troubleshooting
 
@@ -181,9 +263,13 @@ revoked bot token, so every call back to Slack fails.
 
 To resolve this error, give GitLab the current token again:
 
-1. Go to **Admin** > **Settings** > **Integrations** > **GitLab for Slack app**, and select the bin
-   icon to delete the integration.
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **Settings** > **Integrations**.
+1. Select **GitLab for Slack app**, then select the bin icon ({{< icon name="remove" >}}).
+   In the **Unlink Slack workspace?** dialog, select **Remove**.
 1. Select **Install GitLab for Slack app**, then select **Allow**.
+
+Reinstalling the app on the same group keeps it as the GitLab Duo group of the workspace.
 
 ### GitLab Duo `@mention` failures
 
@@ -192,24 +278,11 @@ When the bot posts an error back to the thread, match the message against
 which lists each message, its cause, and the fix. That page also describes the log fields to filter
 on in `log/integrations_json.log` and `log/sidekiq.log`.
 
-Two cases behave differently in local development:
-
-- The bot posts nothing at all. Check whether the mention reached your GDK before you assume the
-  tunnel is at fault. Slack requests reach your GDK through the tunnel and then NGINX, so a delivered
-  mention appears in `nginx/logs/access.log` in your GDK directory as a
-  `POST /api/v4/integrations/slack/events` from `Slackbot`, and in `log/integrations_json.log` with
-  Slack's IP address in `meta.remote_ip`. If neither log records the mention, Slack could not reach
-  your GDK: check that your tunnel is running and that `RAILS_HOSTS` includes the tunnel host, then
-  reverify the request URL in Slack. If the logs do record it, the mention arrived and the failure is
-  in the response, such as [`account_inactive`](#slack-api-returns-account_inactive).
-- The bot posts `Could not set up the service account for the Duo Developer flow`. The Developer Flow
-  might be turned off for your top-level group. In the group, go to **Settings** > **GitLab Duo**,
-  select **Change configuration**, and under **Flow execution**, turn on the Developer Flow.
-
-### Default Duo namespace project does not get initialized properly
-
-`Ai::Messaging::WorkspaceProjectService` creates the project with `initialize_with_readme: true`, so
-the repository has a `README.md` commit on the default branch.
-
-If the repository is not correctly initialized, flows have no default branch to check out and fail.
-If this happens, initialize the repository with a commit.
+If the bot posts nothing at all, check whether the mention reached your GDK before you assume the
+tunnel is at fault. Slack requests reach your GDK through the tunnel and then NGINX, so a delivered
+mention appears in `nginx/logs/access.log` in your GDK directory as a
+`POST /api/v4/integrations/slack/events` from `Slackbot`, and in `log/integrations_json.log` with
+a Slack IP address in `meta.remote_ip`. If neither log records the mention, Slack could not reach
+your GDK: check that your tunnel is running and that `RAILS_HOSTS` includes the tunnel host, then
+reverify the request URL in Slack. If the logs do record it, the mention arrived and the failure is
+in the response, such as [`account_inactive`](#slack-api-returns-account_inactive).

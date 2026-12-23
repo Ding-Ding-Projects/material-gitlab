@@ -254,18 +254,38 @@ RSpec.describe Gitlab::Licenses::SubmitLicenseUsageDataBanner, feature_category:
       end
     end
 
-    it 'returns the body' do
-      allow(banner).to receive(:display?).and_return(true)
+    context 'when the billable usage export is available' do
+      it 'tells the admin to upload the usage report to the Customers Portal' do
+        allow(banner).to receive(:display?).and_return(true)
+        allow(::Utilization::BillableUsage::Exports::Availability).to receive(:enabled?).and_return(true)
 
-      expect(body).to eq(
-        'For the GitLab Team to keep your subscription data up to date, this is a ' \
-        'reminder to report your license usage on a monthly basis, or at the ' \
-        'cadence set in your agreement with GitLab. This allows us to simplify ' \
-        'the billing process for overages and renewals. To report your usage data, ' \
-        "export your license usage file and email it to #{Gitlab::SubscriptionPortal::RENEWAL_SERVICE_EMAIL}. " \
-        'If you need an updated license, GitLab will send the license to the email ' \
-        'address registered in the Customers Portal, and you can upload this license to your instance.'
-      )
+        expect(body).to eq(
+          'For the GitLab Team to keep your subscription data up to date, this is a ' \
+          'reminder to report your license usage on a monthly basis, or at the ' \
+          'cadence set in your agreement with GitLab. This allows us to simplify ' \
+          'the billing process for overages and renewals. To report your usage data, ' \
+          'export your usage report and upload it to the Customers Portal. ' \
+          'If you need an updated license, GitLab will send the license to the email ' \
+          'address registered in the Customers Portal, and you can upload this license to your instance.'
+        )
+      end
+    end
+
+    context 'when the billable usage export is not available' do
+      it 'returns the body' do
+        allow(banner).to receive(:display?).and_return(true)
+        allow(::Utilization::BillableUsage::Exports::Availability).to receive(:enabled?).and_return(false)
+
+        expect(body).to eq(
+          'For the GitLab Team to keep your subscription data up to date, this is a ' \
+          'reminder to report your license usage on a monthly basis, or at the ' \
+          'cadence set in your agreement with GitLab. This allows us to simplify ' \
+          'the billing process for overages and renewals. To report your usage data, ' \
+          "export your license usage file and email it to #{Gitlab::SubscriptionPortal::RENEWAL_SERVICE_EMAIL}. " \
+          'If you need an updated license, GitLab will send the license to the email ' \
+          'address registered in the Customers Portal, and you can upload this license to your instance.'
+        )
+      end
     end
   end
 

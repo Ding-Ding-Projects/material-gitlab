@@ -17,6 +17,6 @@ RSpec.shared_examples 'ai permission to' do |ability|
       stub_licensed_features(ai_analytics: ai_analytics_licensed)
     end
 
-    it { is_expected.to(allowed ? be_allowed(ability) : be_disallowed(ability)) }
+    it { allowed ? expect_allowed(ability) : expect_disallowed(ability) }
   end
 end

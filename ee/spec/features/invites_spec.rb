@@ -19,7 +19,7 @@ RSpec.describe 'Group or Project invitations', :with_current_organization, :js, 
   it 'bypasses the setup_for_company question' do
     fill_in_sign_up_form(new_user, invite: true)
 
-    expect(page).not_to have_content('My company or team')
+    expect(page).to have_no_content('My company or team')
   end
 
   it_behaves_like 'creates a user with ArkoseLabs risk band' do

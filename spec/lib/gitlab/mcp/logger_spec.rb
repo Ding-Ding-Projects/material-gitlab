@@ -14,7 +14,7 @@ RSpec.describe Gitlab::Mcp::Logger, feature_category: :mcp_server do
     let(:base_payload) do
       {
         message: 'test',
-        event_name: 'tool_call',
+        event_name: 'tools_call',
         ai_component: 'mcp_server',
         tool_name: 'search',
         Labkit::Fields::GL_USER_ID => user.id
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Mcp::Logger, feature_category: :mcp_server do
     def log(namespace: nil)
       logger.conditional_info(user,
         message: 'test',
-        event_name: 'tool_call',
+        event_name: 'tools_call',
         ai_component: 'mcp_server',
         namespace: namespace,
         tool_name: 'search',

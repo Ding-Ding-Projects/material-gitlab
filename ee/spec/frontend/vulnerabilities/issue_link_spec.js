@@ -1,3 +1,4 @@
+import jiraLogo from '@gitlab/svgs/dist/illustrations/logos/jira.svg?url';
 import { GlIcon, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import IssueLink from 'ee/vulnerabilities/components/issue_link.vue';
@@ -11,6 +12,7 @@ describe('IssueLink component', () => {
     title: 'my-issue',
     iid: 12,
     webUrl: 'http://localhost/issues/~/12',
+    webPath: '/issues/~/12',
     ...options,
   });
 
@@ -30,7 +32,11 @@ describe('IssueLink component', () => {
   const findIssueLink = () => wrapper.findComponent(GlLink);
   const findIcon = () => wrapper.findComponent(GlIcon);
 
-  describe.each([true, false])('internal and Jira issues with "isJira" set to "%s"', (isJira) => {
+  describe.each`
+    isJira   | href
+    ${true}  | ${'http://localhost/issues/~/12'}
+    ${false} | ${'/issues/~/12'}
+  `('internal and Jira issues with "isJira" set to "$isJira"', ({ isJira, href }) => {
     const issue = createIssue();
 
     beforeEach(() => {
@@ -38,17 +44,24 @@ describe('IssueLink component', () => {
     });
 
     it('should contain a link to the issue', () => {
-      expect(findIssueLink().attributes('href')).toBe(issue.webUrl);
+      expect(findIssueLink().attributes('href')).toBe(href);
     });
 
-    it('should contain the title', () => {
-      const tooltip = getBinding(findIssueLink().element, 'gl-tooltip');
-      expect(tooltip).toBeDefined();
-      expect(tooltip.value).toBe(issue.title);
+    it('opens the link in a new tab', () => {
+      expect(findIssueLink().attributes('target')).toBe('_blank');
     });
   });
 
   describe('internal issues', () => {
+    beforeEach(() => {
+      wrapper = createWrapper({ propsData: { issue: createIssue() } });
+    });
+
+    it('should show the title in the tooltip', () => {
+      const tooltip = getBinding(findIssueLink().element, 'gl-tooltip');
+      expect(tooltip.value).toBe('my-issue');
+    });
+
     describe.each`
       state       | icon                 | shouldContainClosedText
       ${'opened'} | ${'work-item-issue'} | ${false}
@@ -78,8 +91,16 @@ describe('IssueLink component', () => {
       });
     });
 
-    it('should contain a Jira logo icon', () => {
-      expect(wrapper.findByTestId('jira-logo').exists()).toBe(true);
+    it('should not show a tooltip', () => {
+      const tooltip = getBinding(findIssueLink().element, 'gl-tooltip');
+      expect(tooltip.value).toBe('');
+    });
+
+    it('should contain a Jira logo image', () => {
+      const logo = wrapper.findByTestId('jira-logo');
+
+      expect(logo.element.src).toBe(jiraLogo);
+      expect(logo.attributes('alt')).toBe('');
     });
 
     it('should contain an external-link icon', () => {

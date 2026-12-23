@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Conversation::CleanupService, feature_category: :duo_chat do
+RSpec.describe Ai::Conversation::CleanupService, feature_category: :chat_engine do
   describe '#execute' do
     let(:service) { described_class.new }
 

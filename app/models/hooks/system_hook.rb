@@ -27,11 +27,22 @@ class SystemHook < WebHook
 
   belongs_to :organization, class_name: 'Organizations::Organization'
 
-  validates :url, system_hook_url: true, unless: ->(hook) { hook.url_variables? }
+  validates :url, system_hook_url: true, if: :default_organization?, unless: :url_variables?
   validates :organization_id, presence: true
+  validate :validate_organization_hooks_limit, on: :create, unless: :default_organization?
 
-  # Allow urls pointing localhost and the local network
+  scope :for_organization, ->(organization) { where(organization: organization) }
+
+  # Instance admins manage the default organization's hooks from /admin/hooks.
+  # Hooks in any other organization are managed by organization admins.
+  def default_organization?
+    Organizations::Organization.default?(organization_id)
+  end
+
+  override :allow_local_requests?
   def allow_local_requests?
+    return super unless default_organization?
+
     Gitlab::CurrentSettings.allow_local_requests_from_system_hooks?
   end
 
@@ -45,12 +56,37 @@ class SystemHook < WebHook
 
   override :validate_public_url?
   def validate_public_url?
-    false
+    !default_organization?
+  end
+
+  # Every system hook read must filter by organization, see the isolation shared examples.
+  # `ApplicationRecord` aliases `reset` to its own `reload`, so it needs aliasing again here.
+  override :reload
+  def reload(options = nil)
+    self.class.for_organization(organization_id).scoping(all_queries: true) { super }
+  end
+  alias_method :reset, :reload
+
+  # Instance-level only. SystemHook stays out of ENABLED_HOOK_TYPES, so the
+  # executable/disabled scopes don't reflect this, check #executable? per hook.
+  override :auto_disabling_enabled?
+  def auto_disabling_enabled?
+    !default_organization? && self.class.auto_disabling_feature_enabled?
   end
 
   override :application_context
   def application_context
     super.merge(organization: organization)
+  end
+
+  private
+
+  def validate_organization_hooks_limit
+    limits = ::GitlabSubscriptions::SystemDefined::Plan.default.actual_limits
+    return unless limits.exceeded?(:organization_hooks, self.class.for_organization(organization_id))
+
+    errors.add(:base, format(_("Maximum number of %{name} (%{count}) exceeded"),
+      name: 'organization hooks', count: limits.organization_hooks))
   end
 end
 

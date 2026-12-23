@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Pipeline execution policies manage and enforce the execution of CI/CD pipelines, helping with security and compliance.
 title: Pipeline execution policies
 ---
@@ -23,7 +23,7 @@ title: Pipeline execution policies
 Use pipeline execution policies to manage and enforce CI/CD jobs for multiple projects with a single configuration.
 
 > [!warning]
-> Do not enable pipeline execution policies until you have migrated existing [compliance pipelines](../../compliance/compliance_pipelines.md) in the same project. When both are configured, compliance pipelines replace the standard project pipeline but the pipeline execution policies apply based on the original project pipeline. This creates unpredictable behavior that varies depending on the pipeline execution policy strategy and CI/CD configurations, and can result in duplicated jobs, pipeline failures, or missing critical security and compliance checks. Compliance pipelines are [deprecated](../../../update/deprecations.md#compliance-pipelines). You should migrate existing compliance pipelines as soon as possible, and use pipeline execution policies for all new implementations.
+> Do not enable pipeline execution policies until you have migrated existing [compliance pipelines](../../compliance/compliance_pipelines.md) in the same project. When both are configured, compliance pipelines replace the standard project pipeline, but the pipeline execution policies apply based on the original project pipeline. This creates unpredictable behavior that varies depending on the pipeline execution policy strategy and CI/CD configurations, and can result in duplicated jobs, pipeline failures, or missing critical security and compliance checks. Compliance pipelines are [deprecated](../../../update/deprecations.md#compliance-pipelines). You should migrate existing compliance pipelines as soon as possible, and use pipeline execution policies for all new implementations.
 
 - <i class="fa-youtube-play" aria-hidden="true"></i> For a video walkthrough, see [Security Policies: Pipeline Execution Policy Type](https://www.youtube.com/watch?v=QQAOpkZ__pA).
 
@@ -39,9 +39,41 @@ Use pipeline execution policies to manage and enforce CI/CD jobs for multiple pr
 {{< /history >}}
 
 The YAML file with pipeline execution policies consists of an array of objects matching pipeline execution
-policy schema nested under the `pipeline_execution_policy` key. You can configure a maximum of five
-policies under the `pipeline_execution_policy` key per security policy project. Any other policies configured after
-the first five are not applied.
+policy schema nested under the `pipeline_execution_policy` key.
+
+The number of enabled policies GitLab evaluates for each security policy project is controlled by the
+`pipeline_execution_policies_per_configuration_limit` setting (default: five, maximum: 20).
+GitLab evaluates only the first N enabled policies and silently ignores the rest.
+Security scans or compliance checks defined in ignored policies do not run.
+
+> [!warning]
+> A `security_policy_limit_exceeded` audit event is recorded on the security policy project
+> (available from GitLab 18.2), listing the skipped policy names. To resolve this issue,
+> disable or remove policies to stay within the limit, or ask an administrator to raise the limit.
+
+Administrators can raise the limit for the instance or for a top-level group.
+
+To raise the limit for the instance:
+
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="Security and compliance" >}}.
+1. Expand {{< ui text="Security policies" >}}.
+1. Update {{< ui text="Maximum number of pipeline execution policies allowed per security policy configuration" >}}.
+1. Select {{< ui text="Save changes" >}}.
+
+To raise the limit for a top-level group:
+
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Instance overview" >}} > {{< ui text="Groups" >}}.
+1. In the row of the top-level group, select {{< ui text="Edit" >}}.
+1. In {{< ui text="Permissions and group features" >}}, update {{< ui text="Maximum number of pipeline execution policies allowed per security policy configuration" >}}.
+1. Select {{< ui text="Save changes" >}}.
+
+A group limit overrides the instance limit for that group's projects.
+Set the group limit to `0` to use the instance limit.
+
+You can also update the instance limit using the [application settings API](../../../api/settings.md)
+with the `pipeline_execution_policies_per_configuration_limit` parameter.
 
 When you save a new policy, GitLab validates its contents against [this JSON schema](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/security_orchestration_policy.json).
 If you're not familiar with how to read [JSON schemas](https://json-schema.org/),
@@ -49,7 +81,7 @@ the following sections and tables provide an alternative.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `pipeline_execution_policy` | `array` of pipeline execution policy | true | List of pipeline execution policies (maximum five) |
+| `pipeline_execution_policy` | `array` of pipeline execution policy | true | List of pipeline execution policies. The number evaluated is controlled by the configured limit (default: five). |
 
 ## `pipeline_execution_policy` schema
 
@@ -63,8 +95,9 @@ the following sections and tables provide an alternative.
 | `policy_scope` | `object` of [`policy_scope`](_index.md#configure-the-policy-scope) | false | Scopes the policy based on projects, groups, or compliance framework labels you specify.                                                                                                                                                                                                                                        |
 | `suffix` | `string` | false | Can either be `on_conflict` (default), or `never`. Defines the behavior for handling job naming conflicts. `on_conflict` applies a unique suffix to the job names for jobs that would break the uniqueness. `never` causes the pipeline to fail if the job names across the project and all applicable policies are not unique. |
 | `skip_ci` | `object` of [`skip_ci`](#skip_ci-type) | false | Defines whether users can apply the `skip-ci` directive. By default, the use of `skip-ci` is ignored and as a result, pipelines with pipeline execution policies cannot be skipped.                                                                                                                                             |
-| `no_pipeline` | `object` of [`no_pipeline`](#no_pipeline-type) | false | Defines whether users can apply the `no_pipeline` directive. By default, the use of `no_pipeline` is ignored and as a result, pipelines with pipeline execution policies cannot be not created.                                                                                                                                 |
+| `no_pipeline` | `object` of [`no_pipeline`](#no_pipeline-type) | false | Defines whether users can apply the `no_pipeline` directive. By default, the use of `no_pipeline` is ignored and as a result, pipelines with pipeline execution policies cannot be prevented from being created.                                                                                                                                 |
 | `variables_override` | `object` of [`variables_override`](#variables_override-type) | false | Controls whether users can override the behavior of policy variables in the jobs created by the policy. By default, the policy variables are enforced with the highest precedence and users cannot override them.                                                                                                               |
+| `enforce_on_child_pipelines` | `boolean` | false | When `true`, the policy is also enforced in child pipelines. Default is `false`. See [enforce the policy in child pipelines](#enforce-the-policy-in-child-pipelines). |
 
 Note the following:
 
@@ -87,25 +120,43 @@ Note the following:
 
 - Tier: Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
-- Status: Experiment
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/589650) in GitLab 18.11 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_policy_pipeline_check`. Disabled by default.
-- [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/issues/592205) in GitLab 18.11.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/589650) in GitLab 18.11 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_policy_pipeline_check`. Enabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/592205) in GitLab 19.7.
 
 {{< /history >}}
 
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
 When pipeline execution policies or [scan execution policies](scan_execution_policies.md) are configured
-for a project, the security policy pipeline check requires all pipelines for the latest commit to
-succeed before the merge request can be merged. This check applies to all pipelines that run because of the
+for a project and {{< ui text="ProjectSettings|All security policy pipelines must succeed" >}} is turned on,
+all pipelines for the latest commit must succeed before the merge request can be merged.
+This check applies to all pipelines that run because of the
 commit, not just pipelines created by security policies.
 
 The security policy pipeline check prevents merging when the merge request pipeline passes but
 another pipeline (such as a branch pipeline created by a security policy) fails, which could otherwise
 allow unverified code to be merged.
+
+This setting is turned off by default.
+The check does not run until you turn on the setting in each project.
+
+Prerequisites:
+
+- The Maintainer or Owner role for the project.
+
+To turn on the security policy pipeline check:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Merge requests" >}}.
+1. Under {{< ui text="ProjectSettings|Merge checks" >}}, select {{< ui text="ProjectSettings|All security policy pipelines must succeed" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
 The security policy pipeline check behaves as follows:
 
@@ -115,6 +166,11 @@ The security policy pipeline check behaves as follows:
   can still be set to [auto-merge](../../project/merge_requests/auto_merge.md).
 - If the project setting **Skipped pipelines are considered successful** is enabled, skipped pipelines
   are treated as if they passed.
+
+> [!warning]
+> If you migrate a project, imported pipelines retain their source status and can satisfy the
+> security policy pipeline check on the destination instance without running again.
+> Run a new pipeline on any imported merge requests before you merge them.
 
 ### `.pipeline-policy-pre` stage
 
@@ -177,7 +233,7 @@ The applied suffix has the following format:
 
 Example of the resulting job: `sast:policy-123456-0`.
 
-If multiple policies in on security policy project define the same job name, the numerical suffix corresponds to the index of the conflicting policy.
+If multiple policies in one security policy project define the same job name, the numerical suffix corresponds to the index of the conflicting policy.
 
 Example of the resulting jobs:
 
@@ -245,6 +301,7 @@ Prerequisites:
 
 - Users triggering pipelines run in those projects on which a policy containing the `content` type
   is enforced must have at minimum read-only access to the project containing the CI/CD
+  configuration.
 - In projects that enforce pipeline execution policies, users must have at least read-only access to the project that contains the CI/CD configuration to trigger the pipeline.
 
   In GitLab 17.4 and later, you can grant the required read-only access for the CI/CD configuration file
@@ -373,6 +430,59 @@ This configuration allows all user-defined variables except those that could dis
 > Any variable that is not explicitly listed in the `exceptions` can be injected by the users. As a result,
 > the policy configuration is not as well protected as when using the `allowlist` approach.
 
+### Enforce the policy in child pipelines
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632446) in GitLab 19.5.
+
+{{< /history >}}
+
+By default, pipeline execution policies are not enforced in child pipelines.
+Child pipelines are created with `trigger:include` and have `CI_PIPELINE_SOURCE` set to `parent_pipeline`.
+Multi-project downstream pipelines are not affected by this setting because
+they run the policies that apply to the downstream project.
+
+To enforce a policy in the child pipelines of the projects it applies to,
+set `enforce_on_child_pipelines: true` on the policy.
+The setting applies per policy, so other policies in the same file are unaffected.
+For example:
+
+```yaml
+pipeline_execution_policy:
+- name: Compliance jobs
+  description: Run compliance jobs in all pipelines, including child pipelines
+  enabled: true
+  pipeline_config_strategy: inject_policy
+  enforce_on_child_pipelines: true
+  content:
+    include:
+    - project: my-group/compliance-project
+      file: compliance-pipeline.yml
+```
+
+When you enable this setting:
+
+- Policy jobs run in every child pipeline, in addition to the parent pipeline.
+  To run a job in only one of them, use `rules` with `$CI_PIPELINE_SOURCE`.
+  For example, `if: $CI_PIPELINE_SOURCE == "parent_pipeline"` runs the job only in child pipelines,
+  and `if: $CI_PIPELINE_SOURCE != "parent_pipeline"` runs the job only in the parent pipeline.
+- With the [`override_project_ci`](#override_project_ci) strategy, the policy also replaces the child pipeline's
+  configuration, so jobs from the `trigger:include` file do not run.
+  To keep them, use `inject_policy`.
+- Policy jobs do not run in child pipelines that a policy's trigger job creates,
+  including a scheduled policy's trigger job. This prevents recursion.
+- A trigger job defined in a policy can create a child pipeline one level beyond the
+  [parent-child pipeline nesting limit](../../../ci/pipelines/downstream_pipelines.md#nested-child-pipelines),
+  so policy jobs can still run in the deepest pipeline of an existing hierarchy.
+
+> [!note]
+> The `enforce_on_child_pipelines` attribute replaces the `enforce_pipeline_policy_on_child_pipelines` experiment,
+> which you set in the `experiments` section of `.gitlab/security-policies/policy.yml`.
+> To migrate, set `enforce_on_child_pipelines: true` on each policy that should apply to child pipelines,
+> and remove the experiment.
+> Removal of the experiment is proposed in [issue 632456](https://gitlab.com/gitlab-org/gitlab/-/work_items/632456).
+
 ### `policy scope` schema
 
 To customize policy enforcement, you can define a policy's scope to either include, or exclude,
@@ -480,6 +590,11 @@ implicitly. The executed pipeline contains only the jobs defined in the pipeline
 > When a pipeline execution policy uses workflow rules that prevent policy jobs from running, the only jobs that
 > run are the project's CI/CD jobs. If the project uses workflow rules that prevent project CI/CD jobs from running,
 > the only jobs that run are the pipeline execution policy jobs.
+
+This means that a project `workflow:rules` configuration that prevents the project pipeline from
+running does not prevent the policy pipeline from being created. If the policy includes
+`Dependency-Scanning.v2.gitlab-ci.yml`, the policy can still create the dependency scanning merge
+request pipeline according to the value available in the policy context.
 
 #### Stages injection
 
@@ -816,6 +931,27 @@ compliance_job:
 > in a Git repository.
 
 By default, pipeline execution policies run in isolation, which means they do not apply any variables defined outside of the policy.
+This isolation also affects security scanning templates that use project or group CI/CD variables to
+choose a pipeline type. For example, when a pipeline execution policy injects
+`Dependency-Scanning.v2.gitlab-ci.yml`, the policy job does not automatically receive
+`AST_ENABLE_MR_PIPELINES` from the project or group. If the variable is unavailable, its value is
+`null`, and the dependency scanning v2 template treats `null` like `"true"`. As a result, the policy
+job can run in a merge request pipeline even when a project or group variable sets
+`AST_ENABLE_MR_PIPELINES: "false"`.
+
+To control this behavior, either define `AST_ENABLE_MR_PIPELINES` in the policy CI/CD configuration, or
+allow the variable through `variables_override`:
+
+```yaml
+variables_override:
+  allowed: false
+  exceptions:
+    - AST_ENABLE_MR_PIPELINES
+```
+
+Setting `allowed: false` blocks all project and group variables except those listed in
+`exceptions`. Setting `allowed: true` instead reverses this, which means listing a variable in
+`exceptions` blocks it rather than allowing it.
 
 When you enable the [`variables_override` setting](#variables_override-type) setting, pipeline execution policies can access the following user-defined variables:
 
@@ -830,7 +966,10 @@ However, even when the `variables_override` setting is enabled, pipeline executi
 
 When enabled, the `variables_override` setting allows the policy to access and apply the variables according to standard [CI/CD variable precedence](../../../ci/variables/_index.md#cicd-variable-precedence) rules.
 
-However, the precedence rules are more complex when using a pipeline execution policy as they can vary depending on the pipeline execution policy strategy:
+This means a variable allowed by `variables_override` and set in the group or project settings
+takes precedence over the same variable defined in the policy.
+
+When `variables_override` is not set, the precedence depends on the pipeline execution policy strategy:
 
 - `inject_policy` strategy: If the variable is defined in the pipeline execution policy, the job always uses this value. If a variable is not defined in a pipeline execution policy, the job applies the value from the group or project settings.
 - `inject_ci` strategy: If the variable is defined in the pipeline execution policy, the job always uses this value. If a variable is not defined in a pipeline execution policy, the job applies the value from the group or project settings.
@@ -937,7 +1076,7 @@ For more information, see [issue 600124](https://gitlab.com/gitlab-org/gitlab/-/
 
 To recreate a pipeline execution policy:
 
-<!-- markdownlint-disable MD044 -->
+<!-- vale gitlab_docs.Capitalization = NO -->
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Secure** > **Policies**.
@@ -950,7 +1089,7 @@ To recreate a pipeline execution policy:
 1. In the **.yaml mode**, paste the contents of the old policy.
 1. Select **Update via merge request** and merge the generated merge request.
 
-<!-- markdownlint-enable MD044 -->
+<!-- vale gitlab_docs.Capitalization = YES -->
 
 ## Ensuring that security-critical policies execute
 
@@ -1088,7 +1227,7 @@ sast:
 
 ## Behavior with `[no_pipeline]`
 
-By default, to prevent a regular pipeline from creating, users can push a commit to a protected branch with `[no_pipeline]` in push options. However, jobs defined with a pipeline execution policy are always triggered, as the policy ignores the `[no_pipeline]` directive. This prevents developers from skipping the execution of jobs defined in the policy, which ensures that critical security and compliance checks are always performed.
+By default, to prevent a regular pipeline from being created, users can push a commit to a protected branch with `[no_pipeline]` in push options. However, jobs defined with a pipeline execution policy are always triggered, as the policy ignores the `[no_pipeline]` directive. This prevents developers from skipping the execution of jobs defined in the policy, which ensures that critical security and compliance checks are always performed.
 
 For more flexible control over `[no_pipeline]` behavior, see the [`no_pipeline` type](#no_pipeline-type) section.
 
@@ -1569,3 +1708,61 @@ container_scanning: # override component with additional configuration
   before_script:
   - echo $CS_IMAGE # optionally add a before_script for additional debugging
 ```
+
+## Troubleshooting
+
+When working with pipeline execution policies, you might encounter the following issues.
+
+### Error: `Project ... not found or access denied!`
+
+When a pipeline is created in a project with an enforced pipeline execution policy,
+you might get an error that states:
+
+```plaintext
+Pipeline execution policy error: Project `my-group/my-ci-templates` not found or access denied! Make sure any includes in the pipeline configuration are correctly defined.
+```
+
+This error occurs when the policy CI/CD configuration, or any file it includes, uses `include:project`
+to reference a project the pipeline user cannot read. GitLab checks this access when the
+pipeline is created before any job runs.
+
+The pipeline user depends on how the pipeline was created:
+
+- For pipelines created by a push, the UI, or the API, it's the user who created the pipeline.
+- For pipelines created with a [pipeline trigger token](../../../ci/triggers/_index.md), it's the
+  user who owns the trigger token, not the caller.
+- For pipelines triggered with `CI_JOB_TOKEN`, it's the user who ran the upstream job.
+  A private included project must also have the upstream project in its
+  [job token allowlist](../../../ci/jobs/ci_job_token.md).
+- For scheduled pipeline execution policies, it's the
+  [Security Policy Bot](scheduled_pipeline_execution_policies.md#security-policy-bot-user).
+
+GitLab allows access to an included project if any of the following conditions are true:
+
+- The pipeline user can read the repository of the included project.
+  For example, the project is public, or the pipeline user has
+  the Reporter, Security Manager, Developer, Maintainer, or Owner role for the project.
+- The included project is the security policy project linked to the enforced project,
+  and its {{< ui text="ProjectSettings|Pipeline execution policies" >}} setting is turned on.
+  For more information, see [grant access automatically](#grant-access-automatically).
+- The included project has the {{< ui text="ProjectSettings|Allow access to CI/CD configuration files in this project." >}}
+  setting turned on, an allowed file pattern matches the `include:file` value,
+  and the enforced project is in the allowed group.
+  For more information, see [allow access to private or internal projects](#allow-access-to-private-or-internal-projects).
+
+To resolve this issue, do one of the following:
+
+- Add the pipeline user to the included project with
+  the Reporter, Security Manager, Developer, Maintainer, or Owner role.
+  For trigger tokens, add the user who owns the token.
+- For pipelines triggered with `CI_JOB_TOKEN`, add the upstream project to the
+  [job token allowlist](../../../ci/jobs/ci_job_token.md#add-a-group-or-project-to-the-job-token-allowlist)
+  of the included project.
+- Turn on the {{< ui text="ProjectSettings|Allow access to CI/CD configuration files in this project." >}} setting in the included project.
+  The allowed group must be in the same top-level group as the included project.
+- Move the CI/CD configuration file to the security policy project and turn on the
+  {{< ui text="ProjectSettings|Pipeline execution policies" >}} setting.
+
+Allowed file patterns do not match across directories with a single `*`.
+For example, `*.yml` matches `policy-ci.yml` but not `ci/policy-ci.yml`.
+Use `ci/*.yml` or `ci/**/*.yml` instead.

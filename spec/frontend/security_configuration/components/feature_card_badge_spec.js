@@ -28,7 +28,7 @@ describe('Feature card badge component', () => {
         createComponent({ badge, badgeHref });
       });
 
-      it('should show badge when badge given in configuration and available', () => {
+      it('shows the tooltip only if the badge has tooltip text', () => {
         expect(findTooltip().exists()).toBe(Boolean(badge && badge.tooltipText));
       });
 

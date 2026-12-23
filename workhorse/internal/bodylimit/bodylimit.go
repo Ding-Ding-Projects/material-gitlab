@@ -4,12 +4,15 @@
 package bodylimit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
+
+	"gitlab.com/gitlab-org/gitlab/workhorse/internal/log"
 )
 
 // Mode defines the behavior of the request body middleware
@@ -35,6 +38,37 @@ const (
 	ModeEnforced
 )
 
+// String returns the name of the mode, as written to the access log
+func (m Mode) String() string {
+	switch m {
+	case ModeUseGlobal:
+		return "use_global"
+	case ModeDisabled:
+		return "disabled"
+	case ModeLogging:
+		return "logging"
+	case ModeEnforced:
+		return "enforced"
+	default:
+		return fmt.Sprintf("unknown(%d)", int(m))
+	}
+}
+
+// Effective returns the body limit and mode for a request. The route's mode wins over
+// globalMode, and requests without a positive limit get 0 and ModeDisabled.
+func Effective(ctx context.Context, globalMode Mode) (int64, Mode) {
+	limit, ok := ctx.Value(BodyLimitKey).(int64)
+	if !ok || limit < 1 {
+		return 0, ModeDisabled
+	}
+
+	if mode, ok := ctx.Value(BodyLimitMode).(Mode); ok {
+		return limit, mode
+	}
+
+	return limit, globalMode
+}
+
 // RequestBodyTooLargeError is returned when a request body exceeds the configured size limit.
 type RequestBodyTooLargeError struct {
 	Limit int64
@@ -47,19 +81,33 @@ func (e *RequestBodyTooLargeError) Error() string {
 
 // countingReadCloser wraps an io.ReadCloser to count bytes read
 type countingReadCloser struct {
+	ctx    context.Context
 	reader io.ReadCloser
 	count  int64
 	limit  int64
 	mode   Mode
+	// Sticky because the probe consumed a byte: probing again could see EOF
+	// and report an oversized body as complete.
+	tooLarge       error
+	loggedTooLarge bool
 }
 
 func (crc *countingReadCloser) Read(p []byte) (n int, err error) {
 	// Validate the next read to avoid EOF errors
 	if crc.mode == ModeEnforced {
+		if crc.tooLarge != nil {
+			return 0, crc.tooLarge
+		}
 		currentCount := atomic.LoadInt64(&crc.count)
 		remaining := crc.limit - currentCount
 		if remaining <= 0 {
-			return 0, &RequestBodyTooLargeError{Limit: crc.limit, Read: currentCount}
+			// A body of exactly the limit ends here, so fail only if the reader has more.
+			var probe [1]byte
+			if probed, probeErr := crc.reader.Read(probe[:]); probed == 0 {
+				return 0, probeErr
+			}
+			crc.tooLarge = &RequestBodyTooLargeError{Limit: crc.limit, Read: currentCount}
+			return 0, crc.tooLarge
 		}
 		// Only read up to the remaining limit
 		if int64(len(p)) > remaining {
@@ -68,7 +116,15 @@ func (crc *countingReadCloser) Read(p []byte) (n int, err error) {
 	}
 
 	n, err = crc.reader.Read(p)
-	atomic.AddInt64(&crc.count, int64(n))
+	count := atomic.AddInt64(&crc.count, int64(n))
+
+	if crc.mode == ModeLogging && !crc.loggedTooLarge && count > crc.limit {
+		crc.loggedTooLarge = true
+		log.WithContextFields(crc.ctx, log.Fields{
+			"body_limit": crc.limit,
+			"bytes_read": count,
+		}).Warn("request body exceeds body limit")
+	}
 
 	return n, err
 }
@@ -93,21 +149,9 @@ func NewRoundTripper(next http.RoundTripper, mode Mode) http.RoundTripper {
 }
 
 func (t *roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
-	// If mode redefined for the request, use it
-	mode, ok := r.Context().Value(BodyLimitMode).(Mode)
-	if !ok {
-		// Otherwise, use mode from the global configuration
-		mode = t.mode
-	}
-
-	// If disabled, just pass through
+	// If disabled, or the request has no body limit, just pass through
+	bodyLimit, mode := Effective(r.Context(), t.mode)
 	if mode == ModeDisabled {
-		return t.next.RoundTrip(r)
-	}
-
-	// Extract limit from the provided context
-	bodyLimit, ok := r.Context().Value(BodyLimitKey).(int64)
-	if !ok || bodyLimit < 1 {
 		return t.next.RoundTrip(r)
 	}
 
@@ -117,7 +161,7 @@ func (t *roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 
 	// Use a custom reader to count
-	bytesCounter := &countingReadCloser{reader: r.Body, count: 0, limit: bodyLimit, mode: mode}
+	bytesCounter := &countingReadCloser{ctx: r.Context(), reader: r.Body, count: 0, limit: bodyLimit, mode: mode}
 	r.Body = bytesCounter
 
 	res, err := t.next.RoundTrip(r)

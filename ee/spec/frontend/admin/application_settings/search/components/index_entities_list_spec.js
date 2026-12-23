@@ -29,18 +29,26 @@ describe('IndexEntitiesList', () => {
     });
   });
 
-  it('emits the `remove` event when clicking on the `remove` button', () => {
-    createComponent();
-    wrapper.findComponent(GlButton).vm.$emit('click');
-
-    expect(wrapper.emitted('remove')).toStrictEqual([[entities[0].id]]);
-  });
-
-  it('renders an empty state when there are no entities', () => {
-    createComponent({
-      entities: [],
+  describe('when clicking on the `remove` button', () => {
+    beforeEach(() => {
+      createComponent();
+      wrapper.findComponent(GlButton).vm.$emit('click');
     });
 
-    expect(wrapper.text()).toBe(emptyText);
+    it('emits the `remove` event', () => {
+      expect(wrapper.emitted('remove')).toStrictEqual([[entities[0].id]]);
+    });
+  });
+
+  describe('when there are no entities', () => {
+    beforeEach(() => {
+      createComponent({
+        entities: [],
+      });
+    });
+
+    it('renders an empty state', () => {
+      expect(wrapper.text()).toBe(emptyText);
+    });
   });
 });

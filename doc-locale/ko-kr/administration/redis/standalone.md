@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Tenant Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Linux 패키지를 사용하여 독립 실행형 Redis 서버를 구성합니다. Redis 복제 또는 페일오버가 필요하지 않은 작은 GitLab 설치에 이 설정을 사용합니다.
 title: Linux 패키지를 사용하는 독립 실행형 Redis
 ---

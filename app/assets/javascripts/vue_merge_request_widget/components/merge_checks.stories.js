@@ -88,6 +88,6 @@ export const Loading = LoadingTemplate.bind({});
 Loading.args = {};
 
 export default {
-  title: 'vue_merge_request_widget/merge_checks',
+  title: 'vue_merge_request_widget/components/merge_checks',
   component: MergeChecks,
 };

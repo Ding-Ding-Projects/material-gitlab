@@ -58,24 +58,23 @@ module ContainerExpirationPolicies
     private
 
     def container_repository
-      strong_memoize(:container_repository) do
-        ContainerRepository.transaction do
-          repository = next_container_repository
+      ContainerRepository.transaction do
+        repository = next_container_repository
 
-          repository&.tap do |repo|
-            log_info(
-              project_id: repo.project_id,
-              container_repository_id: repo.id
-            )
+        repository&.tap do |repo|
+          log_info(
+            project_id: repo.project_id,
+            container_repository_id: repo.id
+          )
 
-            repo.start_expiration_policy!
-          end
+          repo.start_expiration_policy!
         end
       end
     end
+    strong_memoize_attr :container_repository
 
     def next_container_repository
-      # rubocop: disable CodeReuse/ActiveRecord
+      # rubocop: disable CodeReuse/ActiveRecord -- The queries need row locking, ordering and limits
       # We need a lock to prevent two workers from picking up the same row
       next_one_requiring = ContainerRepository.requiring_cleanup
                                               .where(id: next_ten_requiring_ids_from_replica)
@@ -107,22 +106,20 @@ module ContainerExpirationPolicies
     end
 
     def cleanup_scheduled_count
-      strong_memoize(:cleanup_scheduled_count) do
-        limit = max_running_jobs + 1
-        ContainerRepository.requiring_cleanup
-                           .limit(limit)
-                           .count
-      end
+      limit = max_running_jobs + 1
+      ContainerRepository.requiring_cleanup
+                         .limit(limit)
+                         .count
     end
+    strong_memoize_attr :cleanup_scheduled_count
 
     def cleanup_unfinished_count
-      strong_memoize(:cleanup_unfinished_count) do
-        limit = max_running_jobs + 1
-        ContainerRepository.with_unfinished_cleanup
-                           .limit(limit)
-                           .count
-      end
+      limit = max_running_jobs + 1
+      ContainerRepository.with_unfinished_cleanup
+                         .limit(limit)
+                         .count
     end
+    strong_memoize_attr :cleanup_unfinished_count
 
     def allowed_to_run?
       return false unless policy&.enabled && policy.next_run_at

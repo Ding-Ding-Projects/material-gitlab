@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequests::DuoCodeReviewChatWorker, feature_category: :duo_code_review do
+RSpec.describe MergeRequests::DuoCodeReviewChatWorker, feature_category: :dap_code_review do
   subject(:worker) { described_class.new }
 
   let_it_be(:project) { create(:project, :repository) }
@@ -11,7 +11,6 @@ RSpec.describe MergeRequests::DuoCodeReviewChatWorker, feature_category: :duo_co
 
   let(:note_type) { :diff_note_on_merge_request }
   let(:note_content) { "@#{duo_code_review_bot.username} Hello!" }
-  let(:expected_note_content) { ::Gitlab::Llm::Utils::CodeSuggestionFormatter.append_prompt(note.note) }
 
   let!(:first_discussion_note) do
     create(
@@ -44,287 +43,84 @@ RSpec.describe MergeRequests::DuoCodeReviewChatWorker, feature_category: :duo_co
   end
 
   describe '#perform' do
-    let(:chat_message) { instance_double(Gitlab::Llm::ChatMessage) }
-
-    let(:response_modifier) do
-      instance_double(
-        Gitlab::Llm::Chain::ResponseModifier,
-        response_body: 'chat response'
-      )
-    end
-
-    let(:additional_context) do
-      {
-        id: note.latest_diff_file_path,
-        category: 'file',
-        content: note.raw_truncated_diff_lines
-      }
-    end
+    let(:legacy_chat_handler) { instance_double(::Ai::DuoWorkflows::CodeReview::Mention::LegacyChatHandler) }
 
     before do
-      allow_next_instance_of(
-        Gitlab::Llm::Completions::Chat,
-        an_object_having_attributes(content: expected_note_content),
-        nil,
-        additional_context: additional_context,
-        is_duo_code_review: true
-      ) do |chat|
-        allow(chat)
-          .to receive(:execute)
-          .and_return(response_modifier)
-      end
+      allow(::Ai::DuoWorkflows::CodeReview::Mention::LegacyChatHandler)
+        .to receive(:new).with(note).and_return(legacy_chat_handler)
+      allow(legacy_chat_handler).to receive(:execute)
     end
 
-    shared_examples 'performing a Duo Code Review chat request' do
-      before do
-        # Stub intent classification to return nil so the chat path is taken.
-        stub_intent(nil)
-      end
-
-      it 'creates progress note and then note based on chat response' do
-        expect(Gitlab::Llm::ChatMessage)
-          .to receive(:new)
-          .with(
-            chat_message_params(
-              ::Gitlab::Llm::AiMessage::ROLE_ASSISTANT,
-              merge_request,
-              first_discussion_note.note
-            )
-          )
-          .and_call_original
-
-        expect(Gitlab::Llm::ChatMessage)
-          .not_to receive(:new)
-          .with(
-            chat_message_params(
-              ::Gitlab::Llm::AiMessage::ROLE_USER,
-              merge_request,
-              excluded_note.note
-            )
-          )
-
-        expect(Gitlab::Llm::ChatMessage)
-          .to receive(:new)
-          .with(
-            chat_message_params(
-              ::Gitlab::Llm::AiMessage::ROLE_USER,
-              merge_request,
-              expected_note_content
-            )
-          )
-          .and_call_original
-
-        progress_note_service = instance_double(::SystemNotes::MergeRequestsService)
-        progress_note = instance_double(Note, destroy: true)
-
-        expect(::SystemNotes::MergeRequestsService)
-          .to receive(:new)
-          .with(
-            noteable: merge_request,
-            container: merge_request.project,
-            author: duo_code_review_bot
-          )
-          .and_return(progress_note_service)
-          .ordered
-
-        expect(progress_note_service).to receive(:duo_code_review_chat_started).and_return(progress_note)
-
-        expect(Notes::CreateService)
-          .to receive(:new)
-          .with(
-            project,
-            duo_code_review_bot,
-            hash_including(
-              noteable: merge_request,
-              note: response_modifier.response_body,
-              in_reply_to_discussion_id: note.discussion_id,
-              type: note.type
-            )
-          )
-          .and_call_original
-          .ordered
-
-        worker.perform(note)
-      end
-
-      context 'when an error gets raised' do
-        let(:error_note) do
-          s_("DuoCodeReview|I encountered some problems while responding to your query. Please try again later.")
-        end
-
-        before do
-          allow(::Gitlab::Llm::ChatMessage).to receive(:new).and_raise('error')
-        end
-
-        it 'creates progress note and error note' do
-          progress_note_service = instance_double(::SystemNotes::MergeRequestsService)
-          progress_note = instance_double(Note, destroy: true)
-
-          expect(::SystemNotes::MergeRequestsService)
-            .to receive(:new)
-            .with(
-              noteable: merge_request,
-              container: merge_request.project,
-              author: duo_code_review_bot
-            )
-            .and_return(progress_note_service)
-            .ordered
-
-          expect(progress_note_service).to receive(:duo_code_review_chat_started).and_return(progress_note)
-
-          expect(Notes::CreateService)
-            .to receive(:new)
-            .with(
-              project,
-              duo_code_review_bot,
-              hash_including(
-                noteable: merge_request,
-                note: error_note,
-                in_reply_to_discussion_id: note.discussion_id,
-                type: note.type
-              )
-            )
-            .and_call_original
-            .ordered
-
-          worker.perform(note)
-        end
-      end
-
-      context 'when note cannot be found' do
-        it 'does not create note' do
-          expect(Notes::CreateService).not_to receive(:new)
-
-          worker.perform(note.id + 1)
-        end
-      end
-
-      context 'when note does not mention GitLab Duo' do
-        let(:note_content) { 'Hello' }
-
-        it 'does not create note' do
-          expect(Notes::CreateService).not_to receive(:new)
-
-          worker.perform(note.id)
-        end
-      end
-
-      context 'when chat response is blank' do
-        let(:response_modifier) do
-          instance_double(
-            Gitlab::Llm::Chain::ResponseModifier,
-            response_body: ''
-          )
-        end
-
-        it 'creates progress note but no response note' do
-          progress_note_service = instance_double(::SystemNotes::MergeRequestsService)
-          progress_note = instance_double(Note, destroy: true)
-
-          expect(::SystemNotes::MergeRequestsService)
-            .to receive(:new)
-            .with(
-              noteable: merge_request,
-              container: merge_request.project,
-              author: duo_code_review_bot
-            )
-            .and_return(progress_note_service)
-            .ordered
-
-          expect(progress_note_service).to receive(:duo_code_review_chat_started).and_return(progress_note)
-
-          worker.perform(note.id)
-        end
-      end
-    end
-
-    it_behaves_like 'performing a Duo Code Review chat request'
-
-    context 'when the response body includes code suggestion' do
-      let(:response_modifier) do
-        instance_double(
-          Gitlab::Llm::Chain::ResponseModifier,
-          response_body: response_body
-        )
-      end
-
-      let(:response_body) do
-        <<~RESPONSE
-        Comment with suggestions
-        <from>
-          first offending line
-            second offending line
-        </from>
-        <to>
-          first improved line
-            second improved line
-        </to>
-        Some more comments
-        RESPONSE
-      end
-
-      it 'creates progress note and then parses code suggestions' do
-        stub_intent(nil)
-
-        progress_note_service = instance_double(::SystemNotes::MergeRequestsService)
-        progress_note = instance_double(Note, destroy: true)
-
-        expect(::SystemNotes::MergeRequestsService)
-          .to receive(:new)
-          .with(
-            noteable: merge_request,
-            container: merge_request.project,
-            author: duo_code_review_bot
-          )
-          .and_return(progress_note_service)
-          .ordered
-
-        expect(progress_note_service).to receive(:duo_code_review_chat_started).and_return(progress_note)
-
-        expect(Notes::CreateService)
-          .to receive(:new)
-          .with(
-            project,
-            duo_code_review_bot,
-            hash_including(
-              noteable: merge_request,
-              in_reply_to_discussion_id: note.discussion_id,
-              type: note.type
-            )
-          )
-          .and_call_original
-          .ordered
+    shared_examples 'delegating to LegacyChatHandler' do
+      it 'delegates to LegacyChatHandler' do
+        expect(legacy_chat_handler).to receive(:execute)
 
         worker.perform(note.id)
-
-        expect(Note.last.note).to eq <<~NOTE_CONTENT
-        Comment with suggestions
-        ```suggestion:-0+1
-          first improved line
-            second improved line
-        ```
-        Some more comments
-        NOTE_CONTENT
       end
     end
 
-    context 'when the note is not a diff note' do
-      let(:expected_note_content) { note.note }
-      let(:note_type) { :discussion_note_on_merge_request }
-      let(:additional_context) do
-        {
-          id: 'reference',
-          category: 'merge_request',
-          content: "!#{merge_request.iid}"
-        }
+    context 'when intent is empty' do
+      before do
+        stub_intent(nil)
       end
 
-      it_behaves_like 'performing a Duo Code Review chat request'
+      it_behaves_like 'delegating to LegacyChatHandler'
+    end
+
+    context 'when note cannot be found' do
+      it 'does not create note' do
+        expect(::Ai::DuoWorkflows::CodeReview::Mention::LegacyChatHandler).not_to receive(:new)
+        expect(Notes::CreateService).not_to receive(:new)
+
+        worker.perform(note.id + 1)
+      end
+    end
+
+    context 'when note does not mention GitLab Duo' do
+      let(:note_content) { 'Hello' }
+
+      it 'does not create note' do
+        expect(::Ai::DuoWorkflows::CodeReview::Mention::LegacyChatHandler).not_to receive(:new)
+        expect(Notes::CreateService).not_to receive(:new)
+
+        worker.perform(note.id)
+      end
+    end
+
+    context 'when the handler raises an error' do
+      let(:error_note) do
+        s_("DuoCodeReview|I encountered some problems while responding to your query. Please try again later.")
+      end
+
+      before do
+        stub_intent(nil)
+        allow(legacy_chat_handler).to receive(:execute).and_raise('error')
+      end
+
+      it 'tracks the error and creates an error note', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(an_instance_of(RuntimeError))
+
+        expect(Notes::CreateService)
+          .to receive(:new)
+          .with(
+            project,
+            duo_code_review_bot,
+            hash_including(
+              noteable: merge_request,
+              note: error_note,
+              in_reply_to_discussion_id: note.discussion_id,
+              type: note.type
+            )
+          )
+          .and_call_original
+
+        worker.perform(note.id)
+      end
     end
 
     context 'when intent is code_review_request' do
       before do
-        stub_intent(described_class::INTENT_CODE_REVIEW)
+        stub_intent(described_class::CODE_REVIEW_REQUEST_INTENT)
       end
 
       it 'delegates to CodeReviewHandler and does not run the chat flow' do
@@ -332,43 +128,115 @@ RSpec.describe MergeRequests::DuoCodeReviewChatWorker, feature_category: :duo_co
         expect(::Ai::DuoWorkflows::CodeReview::Mention::CodeReviewHandler)
           .to receive(:new).with(note).and_return(handler)
         expect(handler).to receive(:execute)
-        expect(worker).not_to receive(:create_progress_note)
+        expect(::Ai::DuoWorkflows::CodeReview::Mention::LegacyChatHandler).not_to receive(:new)
 
         worker.perform(note.id)
       end
     end
 
-    context 'when intent is assistant_flow' do
-      context 'when use_assistant_flow? conditions are not met' do
-        before do
-          stub_intent(described_class::INTENT_ASSISTANT_FLOW)
-          allow_next_instance_of(described_class) do |w|
-            allow(w).to receive(:use_assistant_flow?).and_return(false)
-          end
-        end
+    describe 'routing of assistant_flow and unknown intents' do
+      let(:dap_mode) { true }
 
-        it_behaves_like 'performing a Duo Code Review chat request'
+      before do
+        stub_intent(intent)
+        allow(::Gitlab::Duo::CodeReview).to receive(:dap?)
+          .with(user: note.author, container: project)
+          .and_return(dap_mode)
       end
 
-      context 'when use_assistant_flow? conditions are met' do
-        before do
-          allow_next_instance_of(described_class) do |w|
-            allow(w).to receive_messages(
-              classify_intent: described_class::INTENT_ASSISTANT_FLOW,
-              use_assistant_flow?: true
-            )
-          end
-        end
-
-        it 'delegates to AssistantFlowHandler and does not run the chat flow', :aggregate_failures do
+      shared_examples 'delegating to AssistantFlowHandler' do
+        it 'delegates to AssistantFlowHandler and not to LegacyChatHandler', :aggregate_failures do
           handler = instance_double(::Ai::DuoWorkflows::CodeReview::Mention::AssistantFlowHandler)
           expect(::Ai::DuoWorkflows::CodeReview::Mention::AssistantFlowHandler)
             .to receive(:new).with(note).and_return(handler)
           expect(handler).to receive(:execute)
-          expect(worker).not_to receive(:create_progress_note)
+          expect(::Ai::DuoWorkflows::CodeReview::Mention::LegacyChatHandler).not_to receive(:new)
 
           worker.perform(note.id)
         end
+      end
+
+      shared_examples 'delegating to LegacyChatHandler only' do
+        it 'delegates to LegacyChatHandler and not to AssistantFlowHandler', :aggregate_failures do
+          expect(::Ai::DuoWorkflows::CodeReview::Mention::AssistantFlowHandler).not_to receive(:new)
+          expect(legacy_chat_handler).to receive(:execute)
+
+          worker.perform(note.id)
+        end
+      end
+
+      where(:intent) { [described_class::ASSISTANT_FLOW_INTENT, nil, '', 'write_actions', 'unknown'] }
+
+      with_them do
+        it_behaves_like 'delegating to AssistantFlowHandler'
+
+        context 'when the mode is not dap' do
+          let(:dap_mode) { false }
+
+          it_behaves_like 'delegating to LegacyChatHandler only'
+        end
+      end
+
+      context 'when duo_mention_dap_assistant_flow_fallback is disabled' do
+        before do
+          stub_feature_flags(duo_mention_dap_assistant_flow_fallback: false)
+        end
+
+        context 'when intent is assistant_flow' do
+          let(:intent) { described_class::ASSISTANT_FLOW_INTENT }
+
+          it_behaves_like 'delegating to AssistantFlowHandler'
+
+          context 'when the mode is not dap' do
+            let(:dap_mode) { false }
+
+            it_behaves_like 'delegating to LegacyChatHandler only'
+          end
+        end
+
+        where(:intent) { [nil, '', 'write_actions', 'unknown'] }
+
+        with_them do
+          it_behaves_like 'delegating to LegacyChatHandler only'
+        end
+      end
+    end
+
+    describe 'intent classification inputs' do
+      let(:classifier) do
+        instance_double(
+          ::Gitlab::Llm::AiGateway::Completions::ClassifyCodeReviewMentionIntent,
+          execute: { ai_message: instance_double(::Gitlab::Llm::AiMessage, content: described_class::CODE_REVIEW_REQUEST_INTENT) }
+        )
+      end
+
+      let(:code_review_handler) { instance_double(::Ai::DuoWorkflows::CodeReview::Mention::CodeReviewHandler) }
+
+      before do
+        allow(::Ai::DuoWorkflows::CodeReview::Mention::CodeReviewHandler)
+          .to receive(:new).and_return(code_review_handler)
+        allow(code_review_handler).to receive(:execute)
+      end
+
+      it 'sends the message and the review context of the mention' do
+        expect(::Gitlab::Llm::AiGateway::Completions::ClassifyCodeReviewMentionIntent)
+          .to receive(:new)
+          .with(
+            anything,
+            nil,
+            {
+              message: 'Hello!',
+              intent_context: {
+                thread: "<message author=\"GitLabDuo\">\nThis is a review comment from GitLab Duo\n</message>\n" \
+                  "<message author=\"@#{excluded_note.author.username}\">\n#{excluded_note.note}\n</message>",
+                thread_started_by_duo_review: true,
+                duo_review_state: 'not_reviewer'
+              }
+            }
+          )
+          .and_return(classifier)
+
+        worker.perform(note.id)
       end
     end
 
@@ -379,15 +247,9 @@ RSpec.describe MergeRequests::DuoCodeReviewChatWorker, feature_category: :duo_co
         end
       end
 
-      it 'tracks the classification error and falls back to chat' do
+      it 'tracks the classification error and falls back to LegacyChatHandler', :aggregate_failures do
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(an_instance_of(StandardError))
-
-        allow(worker).to receive_messages(
-          create_progress_note: instance_double(Note, destroy: true),
-          prepare_prompt_message: instance_double(Gitlab::Llm::ChatMessage),
-          execute_chat_request: instance_double(Gitlab::Llm::Chain::ResponseModifier, response_body: 'response'),
-          create_note_on: nil
-        )
+        expect(legacy_chat_handler).to receive(:execute)
 
         worker.perform(note.id)
       end
@@ -402,13 +264,9 @@ RSpec.describe MergeRequests::DuoCodeReviewChatWorker, feature_category: :duo_co
           note: "@#{duo_code_review_bot.username} can you review this?"
         )
 
-        allow(worker).to receive_messages(
-          classify_intent: nil,
-          create_progress_note: instance_double(Note, destroy: true),
-          prepare_prompt_message: instance_double(Note, destroy: true),
-          execute_chat_request: instance_double(Gitlab::Llm::Chain::ResponseModifier, response_body: 'response'),
-          create_note_on: nil
-        )
+        allow(worker).to receive(:classify_intent).and_return(nil)
+        allow(::Ai::DuoWorkflows::CodeReview::Mention::LegacyChatHandler)
+          .to receive(:new).with(note_with_mention).and_return(legacy_chat_handler)
 
         expect { worker.perform(note_with_mention.id) }
           .to trigger_internal_events('mention_gitlabduo_in_mr_comment')
@@ -422,16 +280,5 @@ RSpec.describe MergeRequests::DuoCodeReviewChatWorker, feature_category: :duo_co
     allow_next_instance_of(described_class) do |worker|
       allow(worker).to receive(:classify_intent).and_return(intent)
     end
-  end
-
-  def chat_message_params(role, resource, content)
-    {
-      ai_action: 'chat',
-      user: note.author,
-      content: content,
-      role: role,
-      context: an_object_having_attributes(resource: resource),
-      thread: an_instance_of(::Ai::Conversation::Thread)
-    }
   end
 end

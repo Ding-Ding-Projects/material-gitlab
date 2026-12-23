@@ -57,54 +57,23 @@ RSpec.describe GitlabSubscriptions::Members::SeatAssignments::SyncService, featu
 
       context 'when the user has no memberships in the namespace hierarchy' do
         context 'with an existing seat' do
-          before do
+          let!(:existing_seat_assignment) do
             create(:gitlab_subscription_seat_assignment,
               user: user,
+              seat_type: :base,
               namespace: root_namespace,
               organization_id: root_namespace.organization_id
             )
           end
 
-          it 'removes the seat' do
+          it 'retains the seat assignment' do
             expect { described_class.new([user.id], root_namespace).execute }
-              .to change { GitlabSubscriptions::SeatAssignment.count }.by(-1)
+              .not_to change { existing_seat_assignment.reload.seat_type }
           end
 
           it 'returns success response' do
             expect(described_class.new([user.id], root_namespace).execute).to be_success
           end
-        end
-
-        context 'with seats in different namespace hierarchies' do
-          let(:other_root_namespace) { create(:group) }
-          let!(:other_seat_assignment) do
-            create(:gitlab_subscription_seat_assignment,
-              user: user,
-              namespace: other_root_namespace,
-              organization_id: other_root_namespace.organization_id
-            )
-          end
-
-          before do
-            create(:gitlab_subscription_seat_assignment,
-              user: user,
-              namespace: root_namespace,
-              organization_id: root_namespace.organization_id
-            )
-          end
-
-          it 'only removes the seat within the provided namespace hierarchy' do
-            described_class.new([user.id], root_namespace).execute
-
-            expect(GitlabSubscriptions::SeatAssignment.find_by_namespace_and_user(root_namespace, user)).to be_nil
-            expect(GitlabSubscriptions::SeatAssignment.find_by_namespace_and_user(other_root_namespace, user))
-              .to eq(other_seat_assignment)
-          end
-        end
-
-        it 'does not create a seat' do
-          expect { described_class.new([user.id], root_namespace).execute }
-            .not_to change { GitlabSubscriptions::SeatAssignment.count }
         end
       end
 
@@ -134,6 +103,7 @@ RSpec.describe GitlabSubscriptions::Members::SeatAssignments::SyncService, featu
 
           expect(GitlabSubscriptions::SeatAssignment.all.pluck(:user_id)).to contain_exactly(
             user.id,
+            user_2.id,
             user_3.id
           )
         end
@@ -154,7 +124,6 @@ RSpec.describe GitlabSubscriptions::Members::SeatAssignments::SyncService, featu
           service = described_class.new([user.id, user.id], root_namespace)
 
           expect(service).to receive(:upsert_seat_assignments).with({ user.id => :base }).once
-          expect(service).not_to receive(:remove_seat_assignments)
 
           service.execute
         end
@@ -166,16 +135,37 @@ RSpec.describe GitlabSubscriptions::Members::SeatAssignments::SyncService, featu
         end
       end
 
-      context 'when the root namespace is not a group namespace' do
-        let(:user_namespace) { create(:user_namespace) }
+      context 'when the namespace is not a root group' do
+        let(:error_message) { 'Seat assignments require a root group namespace on GitLab.com' }
 
-        it 'returns error response' do
-          result = described_class.new([user.id], user_namespace).execute
+        it 'returns an error for a user namespace' do
+          result = described_class.new([user.id], build_stubbed(:user_namespace)).execute
 
           expect(result).to be_error
-          expect(result.message).to eq(
-            'Seat assignments unavailable for user namespaces on GitLab.com'
-          )
+          expect(result.message).to eq(error_message)
+        end
+
+        it 'returns an error for a subgroup' do
+          result = described_class.new([user.id], build_stubbed(:group, parent: root_namespace)).execute
+
+          expect(result).to be_error
+          expect(result.message).to eq(error_message)
+        end
+
+        it 'does not create seat assignments for a user namespace' do
+          user_namespace = create(:user_namespace)
+          create(:project, namespace: user_namespace).add_developer(user)
+
+          expect { described_class.new([user.id], user_namespace).execute }
+            .not_to change { GitlabSubscriptions::SeatAssignment.count }
+        end
+
+        it 'does not create seat assignments for a subgroup' do
+          subgroup = create(:group, parent: root_namespace)
+          subgroup.add_developer(user)
+
+          expect { described_class.new([user.id], subgroup).execute }
+            .not_to change { GitlabSubscriptions::SeatAssignment.count }
         end
       end
     end

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'clusters/clusters/show' do
-  let_it_be(:user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
 
   shared_examples 'cluster details section' do
     let(:cluster_presenter) { cluster.present(current_user: user) }
@@ -20,7 +20,7 @@ RSpec.describe 'clusters/clusters/show' do
     it 'displays the Cluster details section' do
       render
 
-      expect(rendered).to have_selector('[data-testid="cluster-details-tab"]', text: 'Details')
+      expect(rendered).to have_testid('cluster-details-tab', text: 'Details')
     end
   end
 

@@ -5,8 +5,10 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import AskDapPermissions from 'ee/personal_access_tokens/components/create_granular_token/ask_dap_permissions.vue';
 import OpenAgenticChatButton from 'ee/ai/shared/widgets/open_agentic_chat_button.vue';
-import { getExternalContextItems } from 'ee/ai/duo_agentic_chat/context/external_context_store';
-import getAccessTokenPermissions from '~/personal_access_tokens/graphql/get_access_token_permissions.query.graphql';
+import { setDuoChatContext } from 'ee/ai/duo_chat_host';
+import getAccessTokenPermissions from '~/vue_shared/access_tokens/graphql/get_access_token_permissions.query.graphql';
+
+jest.mock('ee/ai/duo_chat_host');
 
 Vue.use(VueApollo);
 
@@ -73,8 +75,6 @@ describe('AskDapPermissions', () => {
     createComponent();
   });
 
-  // Destroy after every test so the component's registered external-context
-  // provider is disposed and does not leak into the module-level store.
   afterEach(() => {
     wrapper?.destroy();
   });
@@ -95,10 +95,14 @@ describe('AskDapPermissions', () => {
       );
     });
 
-    it('does not render when agenticAvailable is false', () => {
-      createComponent({ agenticAvailable: false });
+    describe('when agenticAvailable is false', () => {
+      beforeEach(() => {
+        createComponent({ agenticAvailable: false });
+      });
 
-      expect(findOpenWithAgent().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findOpenWithAgent().exists()).toBe(false);
+      });
     });
   });
 
@@ -145,8 +149,8 @@ describe('AskDapPermissions', () => {
       findOpenWithAgent().vm.$emit('tool-completed', { name, args });
     };
 
-    beforeEach(() => {
-      wrapper.vm.permissions = mockPermissions;
+    beforeEach(async () => {
+      await waitForPromises();
     });
 
     it('emits the validated select scopes as permissions-selected', () => {
@@ -189,10 +193,14 @@ describe('AskDapPermissions', () => {
       ]);
     });
 
-    it('does not emit when no valid permissions exist', () => {
-      callHandler('set_form_permissions', { select: { namespace: ['not_a_valid_permission'] } });
+    describe('when no valid permissions exist', () => {
+      beforeEach(() => {
+        callHandler('set_form_permissions', { select: { namespace: ['not_a_valid_permission'] } });
+      });
 
-      expect(wrapper.emitted('permissions-selected')).toBeUndefined();
+      it('does not emit', () => {
+        expect(wrapper.emitted('permissions-selected')).toBeUndefined();
+      });
     });
 
     describe('boundary validation', () => {
@@ -236,12 +244,16 @@ describe('AskDapPermissions', () => {
         ]);
       });
 
-      it('does not emit when the only placement is in an invalid boundary', () => {
-        callHandler('set_form_permissions', {
-          select: { global: ['read_project'] },
+      describe('when the only placement is in an invalid boundary', () => {
+        beforeEach(() => {
+          callHandler('set_form_permissions', {
+            select: { global: ['read_project'] },
+          });
         });
 
-        expect(wrapper.emitted('permissions-selected')).toBeUndefined();
+        it('does not emit', () => {
+          expect(wrapper.emitted('permissions-selected')).toBeUndefined();
+        });
       });
     });
 
@@ -284,53 +296,52 @@ describe('AskDapPermissions', () => {
     });
   });
 
-  describe('form context injection', () => {
+  describe('form context', () => {
+    const formPermissions = (namespace) => ({ namespace, user: [], instance: [] });
+    const expectSentContext = (namespace) =>
+      expect(setDuoChatContext).toHaveBeenLastCalledWith('permissions_form_context', {
+        namespace,
+        user: [],
+        global: [],
+      });
+
     beforeEach(() => {
       wrapper.destroy();
+      setDuoChatContext.mockClear();
     });
 
-    it('registers a provider exposing the current form state to the chat', () => {
-      createComponent({
-        props: {
-          formPermissions: { namespace: ['read_project'], user: [], instance: [] },
-        },
+    describe('when mounted', () => {
+      beforeEach(() => {
+        createComponent({ props: { formPermissions: formPermissions(['read_project']) } });
       });
 
-      const [item] = getExternalContextItems();
-
-      expect(item.category).toBe('permissions_form_context');
-      expect(JSON.parse(item.content)).toEqual({
-        namespace: ['read_project'],
-        user: [],
-        global: [],
+      it('sends the form state to the chat', () => {
+        expectSentContext(['read_project']);
       });
     });
 
-    it('reads the latest form state each time it is read (not frozen)', async () => {
-      createComponent({
-        props: {
-          formPermissions: { namespace: ['read_project'], user: [], instance: [] },
-        },
+    describe('when the form changes', () => {
+      beforeEach(async () => {
+        createComponent({ props: { formPermissions: formPermissions(['read_project']) } });
+        await wrapper.setProps({
+          formPermissions: formPermissions(['read_project', 'write_project']),
+        });
       });
 
-      await wrapper.setProps({
-        formPermissions: { namespace: ['read_project', 'write_project'], user: [], instance: [] },
-      });
-
-      const [item] = getExternalContextItems();
-
-      expect(JSON.parse(item.content)).toEqual({
-        namespace: ['read_project', 'write_project'],
-        user: [],
-        global: [],
+      it('sends the form state again', () => {
+        expectSentContext(['read_project', 'write_project']);
       });
     });
 
-    it('unregisters the provider when destroyed', () => {
-      createComponent();
-      wrapper.destroy();
+    describe('when destroyed', () => {
+      beforeEach(() => {
+        createComponent();
+        wrapper.destroy();
+      });
 
-      expect(getExternalContextItems()).toEqual([]);
+      it('clears the form state', () => {
+        expect(setDuoChatContext).toHaveBeenLastCalledWith('permissions_form_context', null);
+      });
     });
   });
 });

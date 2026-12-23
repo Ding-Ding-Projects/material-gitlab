@@ -70,6 +70,16 @@ RSpec.describe DastSiteValidation do
         expect(result).to contain_exactly(another_dast_site_validation, more_dast_site_validations.last)
       end
     end
+
+    describe 'preload_project' do
+      it 'preloads the site token and its project' do
+        subject
+
+        result = described_class.preload_project.to_a
+
+        expect { result.each(&:project) }.not_to make_queries
+      end
+    end
   end
 
   describe 'enums' do
@@ -141,7 +151,7 @@ RSpec.describe DastSiteValidation do
       end
     end
 
-    context 'otherwise' do
+    context 'when in any other state' do
       it 'returns false' do
         expect(subject.retry).to be(false)
       end
@@ -157,7 +167,7 @@ RSpec.describe DastSiteValidation do
       end
     end
 
-    context 'otherwise' do
+    context 'when in any other state' do
       it 'returns true' do
         expect(subject.fail_op).to be(true)
       end
@@ -199,7 +209,7 @@ RSpec.describe DastSiteValidation do
       end
     end
 
-    context 'otherwise' do
+    context 'when in any other state' do
       it 'returns false' do
         expect(subject.pass).to be(false)
       end

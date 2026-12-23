@@ -25,7 +25,7 @@ RSpec.describe Notify, feature_category: :shared do
       aggregate_failures do
         is_expected.to have_header('Message-ID', /\A<.*@#{host}>\Z/)
         is_expected.to have_header('In-Reply-To', "<#{route_key}@#{host}>")
-        is_expected.to have_header('References',  /\A<reply\-.*@#{host}> <#{route_key}@#{host}>\Z/)
+        is_expected.to have_header('References',  /\A<reply-.*@#{host}> <#{route_key}@#{host}>\Z/)
         is_expected.to have_subject(/^Re: /)
       end
     end
@@ -83,7 +83,7 @@ RSpec.describe Notify, feature_category: :shared do
   context 'for a project' do
     context 'for merge requests' do
       describe 'that are approved' do
-        let_it_be(:last_approver, freeze: false) { create(:user) }
+        let_it_be_with_reload(:last_approver) { create(:user) }
 
         subject { described_class.approved_merge_request_email(recipient.id, merge_request.id, last_approver.id) }
 
@@ -143,10 +143,24 @@ RSpec.describe Notify, feature_category: :shared do
             is_expected.not_to have_body_text 'Assignee'
           end
         end
+
+        context 'when an approval does not match an approval rule' do
+          before_all do
+            create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 1, users: [assignee])
+          end
+
+          before do
+            stub_licensed_features(merge_request_approvers: true)
+          end
+
+          it 'counts only the approvals that match a rule' do
+            is_expected.to have_body_text('Merge request was approved (1/1)')
+          end
+        end
       end
 
       describe 'that are unapproved' do
-        let_it_be(:last_unapprover, freeze: false) { create(:user) }
+        let_it_be_with_reload(:last_unapprover) { create(:user) }
 
         subject { described_class.unapproved_merge_request_email(recipient.id, merge_request.id, last_unapprover.id) }
 
@@ -195,6 +209,20 @@ RSpec.describe Notify, feature_category: :shared do
             names.each { |name| is_expected.to have_body_text(name) }
           end
         end
+
+        context 'when an approval does not match an approval rule' do
+          before_all do
+            create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 1, users: [assignee2])
+          end
+
+          before do
+            stub_licensed_features(merge_request_approvers: true)
+          end
+
+          it 'counts only the approvals that match a rule' do
+            is_expected.to have_body_text('Merge request was unapproved (0/1)')
+          end
+        end
       end
     end
 
@@ -209,19 +237,114 @@ RSpec.describe Notify, feature_category: :shared do
         end
       end
     end
+
+    context 'for notes carrying a Duo Workplan question' do
+      let(:payload) do
+        {
+          type: 'closed',
+          question: 'Where should the limit live?',
+          multiple: false,
+          options: [
+            { id: 'shell', label: 'In gitlab-shell', recommended: true },
+            { id: 'api', label: 'In the internal API' }
+          ]
+        }.to_json
+      end
+
+      let(:body) { "Please pick one.\n\n```json:duo-question\n#{payload}\n```" }
+      let(:intro) { 'Choose one of these options, or answer in your own words:' }
+
+      it 'presents options from flow service accounts in both MIME parts', :request_store do
+        consumer = create(:ai_catalog_item_consumer, :for_flow, group: group, project: nil)
+        note = create(:note, project: project, noteable: issue, note: body, author: consumer.service_account)
+
+        expect(::Ai::Catalog::ItemConsumer).to receive(:for_service_account).once.and_call_original
+
+        mail = described_class.note_issue_email(recipient.id, note.id)
+
+        expect(mail.html_part.body.to_s).to include(intro)
+            .and include('In gitlab-shell')
+            .and exclude('json:duo-question')
+
+        # The full bullet, as the reader sees it. `(Recommended)` alone never passes
+        # through the escaping, so it would stay green even if escaping mangled the
+        # label around it.
+        expect(mail.text_part.body.to_s)
+          .to include('- **In gitlab-shell** (Recommended)')
+          .and include('- **In the internal API**')
+          .and exclude('json:duo-question')
+          .and exclude('gitlab\\-shell')
+      end
+
+      it 'rewrites without relying on the workflow link' do
+        consumer = create(:ai_catalog_item_consumer, :for_flow, group: group, project: nil)
+        note = Notes::CreateService.new(project, consumer.service_account,
+          { noteable: issue, note: body, internal: false }).execute
+
+        expect(note).to be_persisted
+        expect(note.duo_created_workflow_link).to be_nil
+
+        mail = described_class.note_issue_email(recipient.id, note.id)
+
+        expect(mail.text_part.body.to_s).to include(intro).and exclude('json:duo-question')
+      end
+
+      it 'still rewrites after the flow is disabled' do
+        consumer = create(:ai_catalog_item_consumer, :for_flow, group: group, project: nil, enabled: false)
+        note = create(:note, project: project, noteable: issue, note: body, author: consumer.service_account)
+
+        mail = described_class.note_issue_email(recipient.id, note.id)
+
+        expect(mail.text_part.body.to_s).to include(intro).and exclude('json:duo-question')
+      end
+
+      it 'leaves payloads from other authors unchanged' do
+        authors = [create(:user), create(:user, :service_account), create(:user, :project_bot)]
+
+        aggregate_failures do
+          authors.each do |author|
+            note = create(:note, project: project, noteable: issue, note: body, author: author)
+            mail = described_class.note_issue_email(recipient.id, note.id)
+
+            expect(mail.text_part.body.to_s).to include('json:duo-question').and exclude(intro)
+          end
+        end
+      end
+    end
+
+    context 'for a note referencing a scoped label' do
+      let_it_be(:scoped_label) { create(:label, name: 'pipeline::tier-3', project: project) }
+
+      let(:note) { create(:note_on_issue, noteable: issue, project: project, note: scoped_label.to_reference) }
+
+      subject { described_class.note_issue_email(recipient.id, note.id) }
+
+      before_all do
+        project.add_developer(recipient)
+      end
+
+      before do
+        stub_licensed_features(scoped_labels: true)
+      end
+
+      it 'draws the scope border with a literal colour', :aggregate_failures do
+        label = Nokogiri::HTML5.fragment(subject.html_part.body.to_s).at_css('.gl-label-scoped')
+
+        expect(label['style']).to include("border-color: #{scoped_label.color}")
+        expect(label.css('.gl-label-text, .gl-label-text-scoped').map(&:text)).to eq(%w[pipeline tier-3])
+      end
+    end
   end
 
   context 'for a group' do
-    let_it_be(:group) { create(:group) }
-
     describe 'for epics' do
-      let_it_be(:epic, freeze: false) { create(:epic, group: group) }
+      let_it_be_with_reload(:epic) { create(:epic, group: group) }
 
       before do
         stub_licensed_features(epics: true)
       end
 
-      context 'that are new' do
+      context 'when the epic is new' do
         subject { described_class.new_epic_email(recipient.id, epic.id) }
 
         it_behaves_like 'an epic email starting a new thread with reply-by-email enabled' do
@@ -252,7 +375,7 @@ RSpec.describe Notify, feature_category: :shared do
           is_expected.to have_body_text(epic.to_reference)
         end
 
-        context 'got deleted before notification' do
+        context 'when the epic got deleted before notification' do
           subject { described_class.new_epic_email(recipient.id, 0) }
 
           it 'does not send email' do
@@ -261,7 +384,7 @@ RSpec.describe Notify, feature_category: :shared do
         end
       end
 
-      context 'that changed status' do
+      context 'when the epic changed status' do
         let(:status) { 'reopened' }
 
         subject { described_class.epic_status_changed_email(recipient.id, epic.id, status, current_user.id) }
@@ -272,7 +395,7 @@ RSpec.describe Notify, feature_category: :shared do
       end
 
       context 'for epic notes' do
-        let_it_be(:note, freeze: false) { create(:note, project: nil, noteable: epic) }
+        let_it_be_with_reload(:note) { create(:note, project: nil, noteable: epic) }
 
         let(:note_author) { note.author }
 
@@ -283,6 +406,22 @@ RSpec.describe Notify, feature_category: :shared do
         end
 
         it_behaves_like 'a note email'
+
+        context 'when the note is deleted before the email is sent' do
+          subject { described_class.note_epic_email(recipient.id, non_existing_record_id) }
+
+          it_behaves_like 'a note email for a deleted note'
+        end
+
+        context 'when the recipient is deleted before the email is sent' do
+          subject { described_class.note_epic_email(non_existing_record_id, note.id) }
+
+          it_behaves_like 'a note email for a deleted note'
+
+          it 'does not record a sent notification' do
+            expect { subject.deliver_now }.not_to change { SentNotification.count }
+          end
+        end
       end
     end
 
@@ -379,8 +518,6 @@ RSpec.describe Notify, feature_category: :shared do
   end
 
   describe 'mirror was disabled' do
-    let_it_be(:project) { create(:project) }
-
     subject { described_class.mirror_was_disabled_email(project.id, user.id, 'deleted_user_name') }
 
     it_behaves_like 'an email sent from GitLab'
@@ -396,7 +533,7 @@ RSpec.describe Notify, feature_category: :shared do
       is_expected.to have_body_text('deleted_user_name')
     end
 
-    context 'user was deleted' do
+    context 'when the user was deleted' do
       before do
         user.destroy!
       end
@@ -432,8 +569,16 @@ RSpec.describe Notify, feature_category: :shared do
     expect(sender.address).to eq(gitlab_sender)
   end
 
+  shared_examples 'a plain-text email with an unpunctuated URL' do
+    it 'includes the URL without trailing punctuation in the plain-text email' do
+      body = subject.text_part.body.decoded
+
+      expect(body).to include(url)
+      expect(body).not_to match(/#{Regexp.escape(url)}[.,;:!?]/)
+    end
+  end
+
   describe 'project secret rotation reminder' do
-    let_it_be(:project, freeze: false) { create(:project) }
     let_it_be(:user) { create(:user, email: 'user@example.com') }
     let(:secret_name) { 'DATABASE_PASSWORD' }
 
@@ -455,10 +600,13 @@ RSpec.describe Notify, feature_category: :shared do
     it 'contains a link to the project secrets' do
       is_expected.to have_body_text(project_secrets_url(project))
     end
+
+    it_behaves_like 'a plain-text email with an unpunctuated URL' do
+      let(:url) { project_secrets_url(project, anchor: "/DATABASE_PASSWORD/details") }
+    end
   end
 
   describe 'group secret rotation reminder' do
-    let_it_be(:group) { create(:group) }
     let_it_be(:user) { create(:user, email: 'user@example.com') }
     let(:secret_name) { 'DATABASE_PASSWORD' }
 
@@ -479,6 +627,10 @@ RSpec.describe Notify, feature_category: :shared do
 
     it 'contains a link to the group secrets' do
       is_expected.to have_body_text(group_secrets_url(group))
+    end
+
+    it_behaves_like 'a plain-text email with an unpunctuated URL' do
+      let(:url) { group_secrets_url(group, anchor: "/DATABASE_PASSWORD/details") }
     end
   end
 end

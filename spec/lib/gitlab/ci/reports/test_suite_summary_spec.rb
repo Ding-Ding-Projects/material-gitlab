@@ -8,81 +8,81 @@ RSpec.describe Gitlab::Ci::Reports::TestSuiteSummary do
   let(:test_suite_summary) { described_class.new([build_report_result_1, build_report_result_2]) }
 
   describe '#name' do
-    subject { test_suite_summary.name }
+    subject(:name) { test_suite_summary.name }
 
     context 'when test suite summary has several build report results' do
       it 'returns the suite name' do
-        expect(subject).to eq("rspec")
+        expect(name).to eq("rspec")
       end
     end
   end
 
   describe '#build_ids' do
-    subject { test_suite_summary.build_ids }
+    subject(:build_ids) { test_suite_summary.build_ids }
 
     context 'when test suite summary has several build report results' do
       it 'returns the build ids' do
-        expect(subject).to contain_exactly(build_report_result_1.build_id, build_report_result_2.build_id)
+        expect(build_ids).to contain_exactly(build_report_result_1.build_id, build_report_result_2.build_id)
       end
     end
   end
 
   describe '#total_time' do
-    subject { test_suite_summary.total_time }
+    subject(:total_time) { test_suite_summary.total_time }
 
     context 'when test suite summary has several build report results' do
       it 'returns the total time' do
-        expect(subject).to eq(0.84)
+        expect(total_time).to eq(0.84)
       end
     end
   end
 
   describe '#success_count' do
-    subject { test_suite_summary.success_count }
+    subject(:success_count) { test_suite_summary.success_count }
 
     context 'when test suite summary has several build report results' do
       it 'returns the total success' do
-        expect(subject).to eq(2)
+        expect(success_count).to eq(2)
       end
     end
   end
 
   describe '#failed_count' do
-    subject { test_suite_summary.failed_count }
+    subject(:failed_count) { test_suite_summary.failed_count }
 
     context 'when test suite summary has several build report results' do
       it 'returns the total failed' do
-        expect(subject).to eq(0)
+        expect(failed_count).to eq(0)
       end
     end
   end
 
   describe '#error_count' do
-    subject { test_suite_summary.error_count }
+    subject(:error_count) { test_suite_summary.error_count }
 
     context 'when test suite summary has several build report results' do
       it 'returns the total errored' do
-        expect(subject).to eq(2)
+        expect(error_count).to eq(2)
       end
     end
   end
 
   describe '#skipped_count' do
-    subject { test_suite_summary.skipped_count }
+    subject(:skipped_count) { test_suite_summary.skipped_count }
 
     context 'when test suite summary has several build report results' do
       it 'returns the total skipped' do
-        expect(subject).to eq(0)
+        expect(skipped_count).to eq(0)
       end
     end
   end
 
   describe '#total_count' do
-    subject { test_suite_summary.total_count }
+    subject(:total_count) { test_suite_summary.total_count }
 
     context 'when test suite summary has several build report results' do
       it 'returns the total count' do
-        expect(subject).to eq(4)
+        expect(total_count).to eq(4)
       end
     end
   end
@@ -120,11 +120,11 @@ RSpec.describe Gitlab::Ci::Reports::TestSuiteSummary do
   end
 
   describe '#to_h' do
-    subject { test_suite_summary.to_h }
+    subject(:hash) { test_suite_summary.to_h }
 
     context 'when test suite summary has several build report results' do
       it 'returns the total as a hash' do
-        expect(subject).to include(:time, :count, :success, :failed, :skipped, :error, :suite_error)
+        expect(hash).to include(:time, :count, :success, :failed, :skipped, :error, :suite_error)
       end
     end
   end

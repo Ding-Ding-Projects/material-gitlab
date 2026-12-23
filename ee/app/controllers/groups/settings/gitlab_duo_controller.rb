@@ -10,10 +10,6 @@ module Groups
 
       include ::Nav::GitlabDuoSettingsPage
 
-      before_action do
-        push_frontend_feature_flag(:gitlab_duo_governance_settings, @group, type: :beta)
-      end
-
       def show
         render_404 unless show_gitlab_duo_settings_menu_item?(group)
       end

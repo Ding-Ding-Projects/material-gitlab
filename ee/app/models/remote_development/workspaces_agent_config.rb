@@ -11,7 +11,6 @@ module RemoteDevelopment
     columns_changing_default :dns_zone
 
     UNLIMITED_QUOTA = -1
-    MIN_HOURS_BEFORE_TERMINATION = 1
 
     has_paper_trail versions: {
       class_name: 'RemoteDevelopment::WorkspacesAgentConfigVersion'

@@ -9,7 +9,7 @@ describe('DisableScanProfileConfirmationModal', () => {
     wrapper = shallowMountExtended(DisableScanProfileConfirmationModal, {
       propsData: {
         visible: true,
-        scannerName: 'Secret Push Protection',
+        profileName: 'SAST (default)',
         ...props,
       },
       stubs: {
@@ -37,21 +37,21 @@ describe('DisableScanProfileConfirmationModal', () => {
       });
     });
 
-    it('renders modal title with scanner name', () => {
+    it('renders modal title with profile name', () => {
       const modal = findModal();
-      expect(modal.props('title')).toBe('Disable Secret Push Protection');
+      expect(modal.props('title')).toBe('Disable SAST (default)');
     });
 
-    it('renders confirmation message with scanner name', () => {
+    it('renders confirmation message with profile name', () => {
       expect(wrapper.text()).toContain(
-        'You are about to disable Secret Push Protection for this project. Are you sure you want to proceed?',
+        'You are about to disable the SAST (default) profile for this project. Are you sure you want to proceed?',
       );
     });
 
     it('renders primary action with danger variant', () => {
       const modal = findModal();
       expect(modal.props('actionPrimary')).toMatchObject({
-        text: 'Disable Secret Push Protection',
+        text: 'Disable SAST (default)',
         attributes: {
           variant: 'danger',
         },
@@ -67,25 +67,33 @@ describe('DisableScanProfileConfirmationModal', () => {
   });
 
   describe('visibility prop', () => {
-    it('passes visible true to modal when prop is true', () => {
-      createComponent({ visible: true });
+    describe('when prop is true', () => {
+      beforeEach(() => {
+        createComponent({ visible: true });
+      });
 
-      expect(findModal().props('visible')).toBe(true);
+      it('passes visible true to modal', () => {
+        expect(findModal().props('visible')).toBe(true);
+      });
     });
 
-    it('passes visible false to modal when prop is false', () => {
-      createComponent({ visible: false });
+    describe('when prop is false', () => {
+      beforeEach(() => {
+        createComponent({ visible: false });
+      });
 
-      expect(findModal().props('visible')).toBe(false);
+      it('passes visible false to modal', () => {
+        expect(findModal().props('visible')).toBe(false);
+      });
     });
   });
 
-  describe('scanner name prop', () => {
-    it('updates modal title when scanner name changes', () => {
-      createComponent({ scannerName: 'Test Scanner' });
+  describe('profile name prop', () => {
+    it('updates the title and message for another name', () => {
+      createComponent({ profileName: 'Test Profile' });
 
-      expect(findModal().props('title')).toBe('Disable Test Scanner');
-      expect(wrapper.text()).toContain('You are about to disable Test Scanner');
+      expect(findModal().props('title')).toBe('Disable Test Profile');
+      expect(wrapper.text()).toContain('You are about to disable the Test Profile profile');
     });
   });
 
@@ -94,16 +102,20 @@ describe('DisableScanProfileConfirmationModal', () => {
       createComponent();
     });
 
-    it('emits confirm event when primary action is clicked', () => {
-      findModal().vm.$emit('primary');
+    describe('when primary action is clicked', () => {
+      it('emits confirm event', () => {
+        findModal().vm.$emit('primary');
 
-      expect(wrapper.emitted('confirm')).toHaveLength(1);
+        expect(wrapper.emitted('confirm')).toHaveLength(1);
+      });
     });
 
-    it('emits cancel event when modal is hidden', () => {
-      findModal().vm.$emit('hidden');
+    describe('when modal is hidden', () => {
+      it('emits cancel event', () => {
+        findModal().vm.$emit('hidden');
 
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
+      });
     });
   });
 });

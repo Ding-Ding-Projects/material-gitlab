@@ -189,17 +189,20 @@ RSpec.describe Gitlab::ContentSecurityPolicy::ConfigLoader, feature_category: :s
     end
 
     describe 'Webpack dev server websocket connections' do
-      let(:webpack_dev_server_host) { 'webpack-dev-server.com' }
-      let(:webpack_dev_server_port) { '9999' }
-      let(:webpack_dev_server_https) { true }
+      let(:rspack_dev_server_host) { 'webpack-dev-server.com' }
+      let(:rspack_dev_server_port) { '9999' }
+      let(:rspack_dev_server_https) { true }
 
       before do
-        stub_config_setting(
-          webpack: { dev_server: {
-            host: webpack_dev_server_host,
-            webpack_dev_server_port: webpack_dev_server_port,
-            https: webpack_dev_server_https
-          } }
+        stub_config(
+          {
+            dev_server: {
+              'host' => rspack_dev_server_host,
+              'port' => rspack_dev_server_port,
+              'https' => rspack_dev_server_https
+            }
+          },
+          Settings.webpack
         )
       end
 
@@ -210,17 +213,17 @@ RSpec.describe Gitlab::ContentSecurityPolicy::ConfigLoader, feature_category: :s
 
         context 'with secure domain' do
           it 'does not include webpack dev server in connect-src' do
-            expect(connect_src).not_to include(webpack_dev_server_host)
-            expect(connect_src).not_to include(webpack_dev_server_port)
+            expect(connect_src).not_to include(rspack_dev_server_host)
+            expect(connect_src).not_to include(rspack_dev_server_port)
           end
         end
 
         context 'with insecure domain' do
-          let(:webpack_dev_server_https) { false }
+          let(:rspack_dev_server_https) { false }
 
           it 'does not include webpack dev server in connect-src' do
-            expect(connect_src).not_to include(webpack_dev_server_host)
-            expect(connect_src).not_to include(webpack_dev_server_port)
+            expect(connect_src).not_to include(rspack_dev_server_host)
+            expect(connect_src).not_to include(rspack_dev_server_port)
           end
         end
       end
@@ -232,24 +235,56 @@ RSpec.describe Gitlab::ContentSecurityPolicy::ConfigLoader, feature_category: :s
 
         context 'with secure domain' do
           before do
-            stub_config_setting(host: webpack_dev_server_host, port: webpack_dev_server_port, https: true)
+            stub_config_setting(host: rspack_dev_server_host, port: rspack_dev_server_port, https: true)
           end
 
           it 'includes secure websocket url for webpack dev server in connect-src' do
-            expect(connect_src).to include("wss://#{webpack_dev_server_host}:#{webpack_dev_server_port}")
-            expect(connect_src).not_to include("ws://#{webpack_dev_server_host}:#{webpack_dev_server_port}")
+            expect(connect_src).to include("wss://#{rspack_dev_server_host}:#{rspack_dev_server_port}")
+            expect(connect_src).not_to include("ws://#{rspack_dev_server_host}:#{rspack_dev_server_port}")
           end
         end
 
         context 'with insecure domain' do
           before do
-            stub_config_setting(host: webpack_dev_server_host, port: webpack_dev_server_port, https: false)
+            stub_config_setting(host: rspack_dev_server_host, port: rspack_dev_server_port, https: false)
           end
 
           it 'includes insecure websocket url for webpack dev server in connect-src' do
-            expect(connect_src).not_to include("wss://#{webpack_dev_server_host}:#{webpack_dev_server_port}")
-            expect(connect_src).to include("ws://#{webpack_dev_server_host}:#{webpack_dev_server_port}")
+            expect(connect_src).not_to include("wss://#{rspack_dev_server_host}:#{rspack_dev_server_port}")
+            expect(connect_src).to include("ws://#{rspack_dev_server_host}:#{rspack_dev_server_port}")
           end
+        end
+      end
+    end
+
+    describe 'Webpack dev server wildcard-port websocket connections' do
+      let(:rspack_dev_server_host) { 'webpack-dev-server.com' }
+
+      before do
+        stub_config(
+          { dev_server: { 'host' => rspack_dev_server_host, 'port' => '9999', 'https' => true } },
+          Settings.webpack
+        )
+      end
+
+      context 'when in development' do
+        before do
+          stub_rails_env('development')
+        end
+
+        it 'includes wildcard-port websocket urls for the dev server host in connect-src' do
+          expect(connect_src).to include("ws://#{rspack_dev_server_host}:* wss://#{rspack_dev_server_host}:*")
+        end
+      end
+
+      context 'when in production' do
+        before do
+          stub_rails_env('production')
+        end
+
+        it 'does not include wildcard-port websocket urls in connect-src' do
+          expect(connect_src).not_to include("ws://#{rspack_dev_server_host}:*")
+          expect(connect_src).not_to include("wss://#{rspack_dev_server_host}:*")
         end
       end
     end
@@ -316,6 +351,84 @@ RSpec.describe Gitlab::ContentSecurityPolicy::ConfigLoader, feature_category: :s
             it { expect(url_for_provider).to be_present }
 
             it { expect(directives['connect_src']).to include(url_for_provider) }
+
+            context 'with S3 host settings' do
+              using RSpec::Parameterized::TableSyntax
+
+              let(:lfs_config) { super().merge(remote_directory: bucket) }
+              let(:object_store_connection_config) { super().merge(connection_settings) }
+
+              where(:bucket, :connection_settings, :expected_url) do
+                'lfs-objects' | { region: 'eu-north-1' }                   | 'https://lfs-objects.s3.eu-north-1.amazonaws.com/'
+                'lfs-objects' | { region: 'us-east-1' }                    | 'https://lfs-objects.s3.amazonaws.com/'
+                'lfs-objects' | { region: 'eu-north-1', path_style: true } | 'https://s3.eu-north-1.amazonaws.com/lfs-objects/'
+                'lfs.objects' | { region: 'eu-north-1' }                   | 'https://s3.eu-north-1.amazonaws.com/lfs.objects/'
+                'lfs-objects' | { region: 'cn-north-1' }                   | 'https://lfs-objects.s3.cn-north-1.amazonaws.com.cn/'
+                'lfs-objects' | { region: 'gdk', endpoint: 'http://minio.example.com:9000', path_style: true } |
+                  'http://minio.example.com:9000/lfs-objects/'
+                'lfs-objects' | { region: 'us-east-1', endpoint: 'https://s3.example.com' } |
+                  'https://lfs-objects.s3.example.com/'
+              end
+
+              with_them do
+                it 'allows the origin of signed download URLs', :aggregate_failures do
+                  uploader = LfsObjectUploader.new(nil)
+                  fog = CarrierWave::Storage::Fog.new(uploader)
+                  signed_url = CarrierWave::Storage::Fog::File.new(uploader, fog, 'aa/bb/test').url
+
+                  expect(connect_src).to include(expected_url)
+                  expect(URI.join(url_for_provider, '/')).to eq(URI.join(signed_url, '/'))
+                end
+              end
+            end
+
+            context 'with an IAM profile' do
+              let(:object_store_connection_config) do
+                { provider: 'AWS', use_iam_profile: true, region: 'eu-north-1' }
+              end
+
+              it 'does not fetch IAM credentials', :aggregate_failures do
+                allow(Fog::AWS::Storage).to receive(:fetch_credentials).and_call_original
+                expect(Fog::AWS::Storage).not_to receive(:fetch_credentials).with(hash_including(use_iam_profile: true))
+
+                expect(connect_src).to include('https://lfs-objects.s3.eu-north-1.amazonaws.com/')
+              end
+
+              context 'without a region' do
+                let(:object_store_connection_config) { { provider: 'AWS', use_iam_profile: true } }
+
+                before do
+                  stub_env('AWS_REGION', 'eu-north-1')
+                end
+
+                it 'uses the region from the environment' do
+                  expect(connect_src).to include('https://lfs-objects.s3.eu-north-1.amazonaws.com/')
+                end
+              end
+            end
+
+            context 'when the S3 URL cannot be built' do
+              let(:previous_url) do
+                uploader = LfsObjectUploader.new(nil)
+                CarrierWave::Storage::Fog::File.new(uploader, CarrierWave::Storage::Fog.new(uploader), nil).public_url
+              end
+
+              context 'with an invalid connection option' do
+                let(:object_store_connection_config) { super().merge(aws_signature_version: 3) }
+
+                it 'tracks the error and keeps the previous LFS source', :aggregate_failures do
+                  expect(Gitlab::ErrorTracking).to receive(:track_exception).with(an_instance_of(RuntimeError))
+
+                  expect(connect_src).to include(previous_url)
+                end
+              end
+
+              context 'with a blank bucket' do
+                let(:lfs_config) { super().merge(remote_directory: '') }
+
+                it { expect(url_for_provider).to eq(previous_url) }
+              end
+            end
           end
 
           context 'when provider is AzureRM' do
@@ -428,8 +541,7 @@ RSpec.describe Gitlab::ContentSecurityPolicy::ConfigLoader, feature_category: :s
 
       context 'when sentry is configured' do
         before do
-          allow(Gitlab::CurrentSettings).to receive(:sentry_enabled).and_return(true)
-          allow(Gitlab::CurrentSettings).to receive(:sentry_clientside_dsn).and_return(dsn)
+          allow(Gitlab::CurrentSettings).to receive_messages(sentry_enabled: true, sentry_clientside_dsn: dsn)
         end
 
         it 'adds new sentry path to CSP' do
@@ -522,6 +634,44 @@ RSpec.describe Gitlab::ContentSecurityPolicy::ConfigLoader, feature_category: :s
 
         it 'adds letter_opener to CSP' do
           expect(frame_src).to include(letter_opener_url)
+        end
+      end
+    end
+
+    describe 'MFE dev server origin' do
+      let(:mfe_server_origin) { 'http://localhost:4001' }
+      let(:mfe_directive_names) { %w[connect_src script_src style_src font_src] }
+      let(:mfe_directives) { directives.values_at(*mfe_directive_names) }
+
+      before do
+        stub_env('MFE_SERVER_ORIGIN', mfe_server_origin)
+      end
+
+      context 'when in development' do
+        before do
+          stub_rails_env('development')
+        end
+
+        it 'adds MFE_SERVER_ORIGIN to connect-src, script-src, style-src and font-src' do
+          expect(mfe_directives).to all(include(mfe_server_origin))
+        end
+
+        it 'leaves the other directives unchanged' do
+          other_directives = directives.except(*mfe_directive_names)
+
+          stub_env('MFE_SERVER_ORIGIN', nil)
+
+          expect(described_class.default_directives.except(*mfe_directive_names)).to eq(other_directives)
+        end
+      end
+
+      context 'when in production' do
+        before do
+          stub_rails_env('production')
+        end
+
+        it 'does not add MFE_SERVER_ORIGIN to CSP' do
+          expect(mfe_directives).to all(exclude(mfe_server_origin))
         end
       end
     end

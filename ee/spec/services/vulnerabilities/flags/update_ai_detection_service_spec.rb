@@ -14,8 +14,10 @@ RSpec.describe Vulnerabilities::Flags::UpdateAiDetectionService, feature_categor
   end
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:vulnerability) { create(:vulnerability, :with_finding, project: project) }
-  let_it_be(:finding) { vulnerability.findings.first }
+  let_it_be_with_refind(:finding) { create(:vulnerabilities_finding, :identifier, project: project) }
+  let_it_be_with_refind(:vulnerability) do
+    create(:vulnerability, project: project, author: user, vulnerability_finding: finding, findings: [finding])
+  end
 
   before do
     stub_licensed_features(security_dashboard: true)
@@ -51,7 +53,7 @@ RSpec.describe Vulnerabilities::Flags::UpdateAiDetectionService, feature_categor
 
         context 'when vulnerability is secret_detection report type' do
           let_it_be(:sd_vulnerability) do
-            create(:vulnerability, :with_finding, report_type: :secret_detection, project: project)
+            create(:vulnerability, :with_finding, report_type: :secret_detection, project: project, author: user)
           end
 
           subject(:service) { described_class.new(user, sd_vulnerability, params) }
@@ -113,17 +115,6 @@ RSpec.describe Vulnerabilities::Flags::UpdateAiDetectionService, feature_categor
 
             result = service.execute
             expect(result).to be_success
-          end
-        end
-
-        context 'when vulnerability has no findings' do
-          let(:vulnerability_without_findings) { create(:vulnerability, project: project) }
-
-          subject(:service) { described_class.new(user, vulnerability_without_findings, params) }
-
-          it 'does not call sync_elasticsearch' do
-            expect(::Vulnerabilities::EsHelper).not_to receive(:sync_elasticsearch)
-            service.execute
           end
         end
 
@@ -210,7 +201,7 @@ RSpec.describe Vulnerabilities::Flags::UpdateAiDetectionService, feature_categor
       end
 
       context 'when updating an existing flag' do
-        let!(:existing_flag) do
+        let_it_be(:existing_flag) do
           create(:vulnerabilities_flag, :false_positive,
             finding: finding,
             origin: 'ai_sast_fp_detection',
@@ -307,16 +298,84 @@ RSpec.describe Vulnerabilities::Flags::UpdateAiDetectionService, feature_categor
         end
       end
 
-      context 'when vulnerability has multiple findings' do
-        let!(:older_finding) { create(:vulnerabilities_finding, vulnerability: vulnerability, project: project) }
-        let!(:newer_finding) { create(:vulnerabilities_finding, vulnerability: vulnerability, project: project) }
+      context 'when the vulnerability was created from a merge request finding' do
+        let_it_be_with_refind(:merge_request_finding) do
+          create(:vulnerabilities_finding, project: project,
+            project_tracked_context: create(:security_project_tracked_context, :untracked, project: project))
+        end
 
-        it 'uses the most recent finding' do
+        # The copy in the target branch's context, which ingestion moves the vulnerability onto after merge.
+        let_it_be_with_refind(:target_branch_finding) do
+          create(:vulnerabilities_finding, project: project,
+            project_tracked_context: create(:security_project_tracked_context, :default, project: project),
+            scanner: merge_request_finding.scanner, primary_identifier: merge_request_finding.primary_identifier,
+            location_fingerprint: merge_request_finding.location_fingerprint)
+        end
+
+        let(:vulnerability) do
+          create(:vulnerability, project: project, author: user,
+            vulnerability_finding: merge_request_finding, findings: [merge_request_finding, target_branch_finding])
+        end
+
+        it 'writes the flag to the finding of the branch the vulnerability is on' do
           result = service.execute
 
           expect(result).to be_success
-          flag = result.payload[:flag]
-          expect(flag.finding).to eq(newer_finding)
+          expect(result.payload[:flag].finding).to eq(merge_request_finding)
+        end
+      end
+
+      context 'when the finding has reached the flag limit' do
+        let_it_be(:existing_flag) do
+          create(:vulnerabilities_flag, :false_positive, finding: finding, origin: 'origin 1')
+        end
+
+        before do
+          stub_const('Vulnerabilities::Flag::MAX_FLAGS_PER_FINDING', 2)
+          create(:vulnerabilities_flag, :false_positive, finding: finding, origin: 'origin 2')
+        end
+
+        context 'with a new origin' do
+          let(:params) { { confidence_score: 90, description: 'New origin', origin: 'origin 3' } }
+
+          it 'returns an error and does not create a flag', :aggregate_failures do
+            expect(::Vulnerabilities::EsHelper).not_to receive(:sync_elasticsearch)
+
+            result = nil
+            expect { result = service.execute }.not_to change { Vulnerabilities::Flag.count }
+
+            expect(result).to be_error
+            expect(result.message).to eq('Finding has reached the limit of 2 flags')
+          end
+        end
+
+        context 'with an existing origin' do
+          let(:params) { { confidence_score: 90, description: 'Updated', origin: existing_flag.origin } }
+
+          it 'updates the existing flag', :aggregate_failures do
+            result = service.execute
+
+            expect(result).to be_success
+            expect(result.payload[:is_new_flag]).to be(false)
+            expect(existing_flag.reload.description).to eq('Updated')
+          end
+        end
+
+        context 'with the origin of a dismissed flag' do
+          let!(:dismissed_flag) do
+            create(:vulnerabilities_flag, :false_positive, finding: finding,
+              origin: 'manual_123_abc', status: :dismissed)
+          end
+
+          let(:params) { { confidence_score: 90, description: 'Undismiss', origin: dismissed_flag.origin } }
+
+          it 'returns an error and keeps the flag dismissed', :aggregate_failures do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.message).to eq('Finding has reached the limit of 2 flags')
+            expect(dismissed_flag.reload).to be_dismissed
+          end
         end
       end
 
@@ -336,6 +395,148 @@ RSpec.describe Vulnerabilities::Flags::UpdateAiDetectionService, feature_categor
 
           expect(result).to be_error
           expect(result.message).to eq('Description is too long')
+        end
+      end
+
+      context 'when a human writes the flag' do
+        it 'records no parent workflow and does not look one up' do
+          expect(::Ai::FlowTriggers::CallerContext).not_to receive(:authorized_parent_workflow)
+
+          flag = ::Gitlab::ApplicationContext.with_context(duo_workflow_id: '1') { service.execute }.payload[:flag]
+
+          expect(flag.workflow).to be_nil
+          expect(flag.parent_workflow_unresolved).to be(false)
+        end
+      end
+
+      context 'when a flow writes the flag with a composite identity', :request_store do
+        let_it_be(:flow_service_account) { create(:user, :service_account, composite_identity_enforced: true) }
+        let_it_be(:parent_workflow) { create(:duo_workflows_workflow, project: project, user: user) }
+
+        let(:duo_workflow_id) { parent_workflow.id.to_s }
+
+        subject(:flag) do
+          ::Gitlab::ApplicationContext.with_context(duo_workflow_id: duo_workflow_id) { service.execute }
+            .payload[:flag]
+        end
+
+        before do
+          ::Gitlab::Auth::Identity.fabricate(flow_service_account).link!(user, context: :authentication)
+
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, parent_workflow).and_return(true)
+        end
+
+        it 'records the parent workflow on the flag' do
+          expect(flag.reload.workflow).to eq(parent_workflow)
+          expect(flag.parent_workflow_unresolved).to be(false)
+        end
+
+        shared_examples 'flags the parent workflow as unresolved' do
+          it 'saves the flag without a parent workflow' do
+            expect(flag).to be_persisted
+            expect(flag.reload.workflow).to be_nil
+            expect(flag.parent_workflow_unresolved).to be(true)
+          end
+
+          it 'logs that the resolution workflow is skipped' do
+            allow(Gitlab::AppLogger).to receive(:info).and_call_original
+            expect(Gitlab::AppLogger).to receive(:info).with(hash_including(
+              message: a_string_including('without an authorized parent workflow'),
+              vulnerability_id: vulnerability.id,
+              Labkit::Fields::GL_PROJECT_ID => project.id
+            ))
+
+            flag
+          end
+        end
+
+        context 'without a workflow id' do
+          let(:duo_workflow_id) { nil }
+
+          it_behaves_like 'flags the parent workflow as unresolved'
+        end
+
+        context 'when the user may not update the workflow' do
+          let(:duo_workflow_id) { create(:duo_workflows_workflow, project: project).id.to_s }
+
+          it_behaves_like 'flags the parent workflow as unresolved'
+        end
+
+        context 'when an earlier write recorded a parent workflow' do
+          let(:duo_workflow_id) { nil }
+
+          before do
+            create(:vulnerabilities_flag, finding: finding, workflow: parent_workflow,
+              origin: described_class::AI_SAST_FP_DETECTION_ORIGIN)
+          end
+
+          it_behaves_like 'flags the parent workflow as unresolved'
+        end
+
+        context 'when ai_flow_trigger_chaining is disabled' do
+          before do
+            stub_feature_flags(ai_flow_trigger_chaining: false)
+          end
+
+          it 'records no parent workflow' do
+            expect(flag.reload.workflow).to be_nil
+            expect(flag.parent_workflow_unresolved).to be(false)
+          end
+        end
+      end
+
+      context 'when detection runs again' do
+        let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+        let_it_be_with_refind(:rerun_finding) { create(:vulnerabilities_finding, :identifier, project: project) }
+        let_it_be_with_refind(:vulnerability) do
+          create(:vulnerability, project: project, author: user,
+            vulnerability_finding: rerun_finding, findings: [rerun_finding])
+        end
+
+        let(:first_verdict) { { confidence_score: 85, description: 'Likely a false positive' } }
+        let!(:ai_flag) { described_class.new(user, vulnerability, first_verdict).execute.payload[:flag] }
+
+        def latest_flag
+          rerun_finding.reload.latest_flag
+        end
+
+        def flag_updates
+          ActiveRecord::QueryRecorder.new { yield }.log.count { |query| query.start_with?('UPDATE "vulnerability_flags"') }
+        end
+
+        context 'when a user removed the false positive flag' do
+          before do
+            travel(1.minute)
+            Vulnerabilities::Flags::DismissFalsePositiveService.new(maintainer, vulnerability).execute
+            travel(1.minute)
+          end
+
+          context 'with an identical verdict' do
+            let(:params) { first_verdict }
+
+            it 'makes the verdict the latest flag again' do
+              expect(latest_flag).to be_dismissed
+
+              result = service.execute
+
+              expect(result.payload).to include(flag: ai_flag, is_new_flag: false)
+              expect(latest_flag).to eq(ai_flag)
+              expect(latest_flag).to be_detected_as_fp
+            end
+          end
+        end
+
+        context 'when the verdict is still the latest flag' do
+          let(:params) { first_verdict }
+
+          it 'keeps it as the latest flag and records when it was confirmed' do
+            travel(1.minute)
+
+            expect(flag_updates { service.execute }).to eq(1)
+            expect(latest_flag).to eq(ai_flag)
+            expect(latest_flag.updated_at).to be > ai_flag.updated_at
+          end
         end
       end
     end
@@ -370,23 +571,6 @@ RSpec.describe Vulnerabilities::Flags::UpdateAiDetectionService, feature_categor
 
         expect(result).to be_error
         expect(result.message).to eq('Vulnerability not found')
-      end
-    end
-
-    context 'when vulnerability has no findings' do
-      let(:vulnerability_without_findings) { create(:vulnerability, project: project) }
-
-      subject(:service) { described_class.new(user, vulnerability_without_findings, params) }
-
-      before_all do
-        project.add_developer(user)
-      end
-
-      it 'returns a no current finding error' do
-        result = service.execute
-
-        expect(result).to be_error
-        expect(result.message).to eq('No current finding available')
       end
     end
 

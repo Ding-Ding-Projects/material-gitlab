@@ -4,6 +4,10 @@ module GitlabSubscriptions
   module API
     module Internal
       class AddOnPurchases < ::API::Base
+        skip_global_organization_setup!
+
+        helpers ::GitlabSubscriptions::API::Internal::Helpers
+
         feature_category :"add-on_provisioning"
         urgency :low
 
@@ -14,7 +18,9 @@ module GitlabSubscriptions
                 @namespace = find_namespace(params[:id])
                 not_found!('Namespace') unless @namespace
 
-                @add_on = find_or_create_subscription_add_on!(params[:add_on_name], @namespace) if params[:add_on_name]
+                set_current_organization_from_namespace(@namespace)
+
+                @add_on = find_subscription_add_on!(params[:add_on_name]) if params[:add_on_name]
               end
 
               desc 'Create or update multiple add-on purchases for the namespace' do
@@ -25,6 +31,7 @@ module GitlabSubscriptions
                   { code: 401, message: 'Unauthorized' },
                   { code: 404, message: 'Not found' }
                 ]
+                tags %w[add_on_purchases]
               end
 
               helpers do
@@ -48,9 +55,6 @@ module GitlabSubscriptions
                     use :add_on
                   end
                   optional :duo_enterprise, type: Array, desc: 'List of Duo Enterprise add-on purchases' do
-                    use :add_on
-                  end
-                  optional :product_analytics, type: Array, desc: 'List of product analytics add-on purchases' do
                     use :add_on
                   end
                 end
@@ -82,6 +86,7 @@ module GitlabSubscriptions
                   { code: 401, message: 'Unauthorized' },
                   { code: 404, message: 'Not found' }
                 ]
+                tags %w[add_on_purchases]
               end
               route_setting :authorization, skip_granular_token_authorization: :subscription_portal_jwt_auth
               get ":id/subscription_add_on_purchases/:add_on_name" do

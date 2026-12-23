@@ -6,6 +6,8 @@ module Types
       graphql_name 'GroupSecret'
       description 'Represents a group secret'
 
+      authorize_granular_token permissions: :read_secret, boundary: :group, boundary_type: :group
+
       authorize :read_secret
 
       field :group,
@@ -25,8 +27,8 @@ module Types
 
       field :environment,
         type: GraphQL::Types::String,
-        null: false,
-        description: 'Environments that can access the secret.'
+        null: true,
+        description: "Environments that can access the secret. Null if the secret's metadata was never written."
 
       field :protected, GraphQL::Types::Boolean,
         null: false,

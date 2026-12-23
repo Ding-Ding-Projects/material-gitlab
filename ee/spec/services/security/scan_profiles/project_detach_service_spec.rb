@@ -72,8 +72,8 @@ RSpec.describe Security::ScanProfiles::ProjectDetachService, feature_category: :
       it 'detaches the profile from all projects' do
         expect { execute_service }.to change { Security::ScanProfileProject.count }.by(-2)
 
-        expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profile(profile)).not_to exist
-        expect(Security::ScanProfileProject.by_project_id(project2).for_scan_profile(profile)).not_to exist
+        expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profiles(profile)).not_to exist
+        expect(Security::ScanProfileProject.by_project_id(project2).for_scan_profiles(profile)).not_to exist
       end
 
       it 'marks profile statuses as not_configured while preserving last_scan_at' do
@@ -117,6 +117,29 @@ RSpec.describe Security::ScanProfiles::ProjectDetachService, feature_category: :
 
         execute_service
       end
+
+      it 'does not schedule the triage coverage update worker for a non-remediation scan type' do
+        expect(Security::TriageCoverage::ScheduleUpdateWorker).not_to receive(:perform_async)
+
+        execute_service
+      end
+    end
+
+    context 'when profile scan_type is a remediation type' do
+      let(:profile) { create(:security_scan_profile, :triage_and_remediation, namespace: root_group) }
+      let(:projects) { [project1, project2] }
+
+      before do
+        create(:security_scan_profile_project, scan_profile: profile, project: project1)
+        create(:security_scan_profile_project, scan_profile: profile, project: project2)
+      end
+
+      it 'schedules the triage coverage update worker for detached projects' do
+        expect(Security::TriageCoverage::ScheduleUpdateWorker).to receive(:perform_async)
+          .with(contain_exactly(project1.id, project2.id))
+
+        execute_service
+      end
     end
 
     context 'when some projects do not have the profile attached' do
@@ -129,7 +152,7 @@ RSpec.describe Security::ScanProfiles::ProjectDetachService, feature_category: :
       it 'detaches only from projects that have the profile' do
         expect { execute_service }.to change { Security::ScanProfileProject.count }.by(-1)
 
-        expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profile(profile)).not_to exist
+        expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profiles(profile)).not_to exist
       end
 
       it 'schedules the analyzer status update worker only for detached projects' do
@@ -164,8 +187,8 @@ RSpec.describe Security::ScanProfiles::ProjectDetachService, feature_category: :
       it 'only detaches the specified profile' do
         expect { execute_service }.to change { Security::ScanProfileProject.count }.by(-1)
 
-        expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profile(profile)).not_to exist
-        expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profile(other_profile)).to exist
+        expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profiles(profile)).not_to exist
+        expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profiles(other_profile)).to exist
       end
 
       it 'schedules the analyzer status update worker only for detached projects' do
@@ -229,6 +252,7 @@ RSpec.describe Security::ScanProfiles::ProjectDetachService, feature_category: :
         audit_event = AuditEventReader.last
         expect(audit_event.details).to include(
           event_name: 'security_scan_profile_detached_from_project',
+          organization_id: project1.organization_id,
           author_name: user.name,
           profile_id: profile.id,
           profile_name: profile.name,
@@ -261,6 +285,121 @@ RSpec.describe Security::ScanProfiles::ProjectDetachService, feature_category: :
         it 'does not create audit events' do
           expect { execute_service }.not_to change { AuditEventReader.count }
         end
+      end
+    end
+  end
+
+  describe 'settings change gate', feature_category: :security_policy_management do
+    include Govern::SettingsGateHelpers
+
+    let_it_be(:gate_group) do
+      create(:group).tap { |group| group.namespace_settings.update!(policy_store_experiment_enabled: true) }
+    end
+
+    let_it_be_with_reload(:locked_project) { create(:project, group: gate_group) }
+    let_it_be(:push_profile) do
+      create(:security_scan_profile, namespace: gate_group, scan_type: :secret_detection, name: 'Push',
+        scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
+    end
+
+    # Stamped with the opted-in group: the batch policy set drops a policy
+    # whose container has not opted in.
+    let_it_be(:policy) do
+      create(:govern_policy, namespace: gate_group, organization: gate_group.organization,
+        trigger_type: 'project.before_settings_update', mode: :enforce, name: 'SPP baseline',
+        rules: [{ 'type' => 'setting_validation', 'rego' => 'package governance',
+                  'value' => { 'setting' => 'secret_push_protection_enabled', 'value' => true } }])
+    end
+
+    subject(:execute_service) do
+      described_class.execute(profile: push_profile, current_user: user, projects: [locked_project])
+    end
+
+    before do
+      stub_application_setting(policy_store_experiment_enabled: true)
+      allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(true)
+      stub_licensed_features(secret_push_protection: true, security_orchestration_policies: true,
+        security_scan_profiles: true)
+      stub_feature_flags(security_policies_v2: true)
+      locked_project.security_setting.update!(secret_push_protection_enabled: false)
+      create(:security_scan_profile_project, project: locked_project, scan_profile: push_profile)
+    end
+
+    context 'when a policy locks secret push protection on' do
+      before do
+        stub_settings_gate_lock(policy: policy, setting: 'secret_push_protection_enabled', value: true)
+      end
+
+      it 'refuses to detach the git push profile', :aggregate_failures do
+        expect(execute_service[:errors]).to contain_exactly(
+          "Project '#{locked_project.name}' (#{locked_project.full_path}): " \
+            "The setting secret_push_protection_enabled is locked by the policy 'SPP baseline'.")
+        expect(locked_project.security_scan_profiles).to contain_exactly(push_profile)
+      end
+
+      it 'detaches the profile when the project setting keeps secret push protection on', :aggregate_failures do
+        locked_project.security_setting.update!(secret_push_protection_enabled: true)
+
+        expect(execute_service[:errors]).to be_empty
+        expect(locked_project.security_scan_profiles).to be_empty
+      end
+
+      context 'when the project holds another git push profile' do
+        let_it_be(:other_push_profile) do
+          create(:security_scan_profile, namespace: gate_group, scan_type: :secret_detection, name: 'Push 2',
+            scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
+        end
+
+        before do
+          create(:security_scan_profile_project, project: locked_project, scan_profile: other_push_profile)
+        end
+
+        it 'detaches the profile', :aggregate_failures do
+          expect(execute_service[:errors]).to be_empty
+          expect(locked_project.security_scan_profiles).to contain_exactly(other_push_profile)
+        end
+
+        it 'withholds the project when a concurrent detach removes the other profile after the gate',
+          :aggregate_failures do
+          allow(Security::ScanProfileProject).to receive(:lock_git_push_links).and_wrap_original do |method, *args|
+            Security::ScanProfileProject.for_scan_profiles(other_push_profile.id).delete_all
+            method.call(*args)
+          end
+
+          expect(execute_service[:errors]).to contain_exactly(
+            "Project '#{locked_project.name}' (#{locked_project.full_path}): " \
+              "Update rejected because security policies failed to evaluate.")
+          expect(locked_project.security_scan_profiles).to contain_exactly(push_profile)
+        end
+      end
+
+      context 'when the profile has no git push trigger' do
+        let_it_be(:scheduled_profile) do
+          create(:security_scan_profile, namespace: gate_group, scan_type: :secret_detection, name: 'Scheduled')
+        end
+
+        it 'detaches the profile without evaluating the policy', :aggregate_failures do
+          Security::ScanProfileProject.by_project_id(locked_project.id).delete_all
+          create(:security_scan_profile_project, project: locked_project, scan_profile: scheduled_profile)
+
+          expect(::Gitlab::PolicyStore).not_to receive(:list)
+
+          result = described_class.execute(profile: scheduled_profile, current_user: user, projects: [locked_project])
+
+          expect(result[:errors]).to be_empty
+          expect(locked_project.security_scan_profiles).to be_empty
+        end
+      end
+    end
+
+    context 'when a policy locks secret push protection off' do
+      before do
+        stub_settings_gate_lock(policy: policy, setting: 'secret_push_protection_enabled', value: false)
+      end
+
+      it 'detaches the git push profile', :aggregate_failures do
+        expect(execute_service[:errors]).to be_empty
+        expect(locked_project.security_scan_profiles).to be_empty
       end
     end
   end

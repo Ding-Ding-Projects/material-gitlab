@@ -9,11 +9,11 @@ module DependencyManagement
     module Eligibility
       # Auto Remediation is only supported for a limited set of package managers.
       SUPPORTED_PACKAGE_MANAGERS = %w[bundler maven gradle pip pipenv poetry setuptools uv npm yarn pnpm bun go
-        cargo].freeze
+        cargo nuget pub swift].freeze
 
-      # The remediation configuration lives on a post-processing scan profile
-      # wired to the sbom-ingestion trigger.
-      POST_PROCESSING_PROFILE_TYPE = :dependency_scanning_post_processing
+      # Scan profile types that can carry the remediation configuration, wired to
+      # the sbom-ingestion trigger.
+      REMEDIATION_PROFILE_TYPES = Enums::Security.remediation_scan_profile_types.keys.freeze
       REMEDIATION_TRIGGER_TYPE = :sbom_ingested
 
       # This regex is used to filter out vulnerabilities that have a non-empty
@@ -25,6 +25,10 @@ module DependencyManagement
       # client side with this regex.
       UNKNOWN_SOLUTION_REGEX = /^Unfortunately,?\s*there is no solution available/i
 
+      # Postgres form of UNKNOWN_SOLUTION_REGEX for `~*` / `!~*`. `(?n)` makes `^` match at line
+      # starts. The pattern sticks to syntax both engines support; Postgres `\s` may match a wider whitespace set.
+      UNKNOWN_SOLUTION_SQL_REGEX = "(?n)#{UNKNOWN_SOLUTION_REGEX.source}".freeze
+
       module_function
 
       # Whether a fix is available for the given vulnerability, derived from its
@@ -34,15 +38,24 @@ module DependencyManagement
         solution.present? && !UNKNOWN_SOLUTION_REGEX.match?(solution)
       end
 
-      # The remediation configuration (post-processing scan profile) for the
-      # project, or nil when none is available. Both the automatic scheduler and
-      # the user-triggered remediation flow gate on this so the two stay
-      # consistent about when remediation may run.
+      def active_and_remediable?(vulnerability)
+        vulnerability.state.in?(::EE::Vulnerability::ACTIVE_STATES) && remediable?(vulnerability)
+      end
+
+      # Requests always target the default branch, and registry image scans report container
+      # contents with no manifest in the repository, so neither should start a run.
+      def trigger_pipeline?(pipeline)
+        pipeline.default_branch? && !pipeline.container_registry_push?
+      end
+
+      # The remediation scan profile for the project, or nil when none is
+      # available. Both the automatic scheduler and the user-triggered
+      # remediation flow gate on this so the two stay consistent about when
+      # remediation may run.
       def remediation_profile(project)
         return unless project
-        return unless Feature.enabled?(:security_remediation_profiles, project.root_ancestor)
 
-        project.security_scan_profile_for(POST_PROCESSING_PROFILE_TYPE, REMEDIATION_TRIGGER_TYPE)&.first
+        project.security_scan_profile_for(REMEDIATION_PROFILE_TYPES, REMEDIATION_TRIGGER_TYPE)
       end
 
       def remediation_configuration(project, profile: nil)

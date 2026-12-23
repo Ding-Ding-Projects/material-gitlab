@@ -38,7 +38,7 @@ module GitlabSubscriptions
           # rubocop:enable Cop/DestroyAll
 
           cache_keys = user_ids.map do |user_id|
-            User.duo_pro_cache_key_formatted(user_id)
+            ::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user_id)
           end
 
           Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do

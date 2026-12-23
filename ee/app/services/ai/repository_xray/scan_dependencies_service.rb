@@ -30,12 +30,18 @@ module Ai
 
       def process
         config_files = Ai::Context::Dependencies::ConfigFileParser.new(project).extract_config_files
-        return ServiceResponse.success(message: 'No dependency config files found') if config_files.none?
-
         valid_config_files = config_files.select(&:valid?)
         invalid_config_files = config_files - valid_config_files
 
-        save_xray_reports(valid_config_files) if valid_config_files.any?
+        # One transaction, after parsing: a failed save must not leave the project without a report it still had.
+        deleted_count = 0
+        Projects::XrayReport.transaction do
+          deleted_count = delete_stale_reports(config_files)
+          save_xray_reports(valid_config_files) if valid_config_files.any?
+        end
+        log_deleted_reports(deleted_count)
+
+        return ServiceResponse.success(message: 'No dependency config files found') if config_files.none?
 
         build_response(valid_config_files, invalid_config_files)
       end
@@ -54,11 +60,34 @@ module Ai
         Projects::XrayReport.upsert_all(reports_array, unique_by: [:project_id, :lang])
       end
 
+      # A report for a language whose dependency files left the default branch, or now list no dependencies,
+      # would keep feeding stale libraries to Code Suggestions. A file that fails to parse keeps its report.
+      def delete_stale_reports(config_files)
+        langs = config_files.reject(&:no_dependencies?).map { |config_file| config_file.class.lang }.uniq
+        Projects::XrayReport.for_project(project).excluding_langs(langs).delete_all
+      end
+
+      # Logged after the transaction, so a rolled-back delete is never reported as done.
+      def log_deleted_reports(deleted_count)
+        return if deleted_count == 0
+
+        Gitlab::AppJsonLogger.info(
+          Labkit::Fields::CLASS_NAME => self.class.name,
+          Labkit::Fields::GL_PROJECT_ID => project.id,
+          Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
+          Labkit::Fields::LOG_MESSAGE => 'Deleted X-Ray reports for languages without dependencies',
+          deleted_count: deleted_count
+        )
+      end
+
       def merge_payloads(config_files)
-        config_files.each_with_object({ file_paths: [], libs: [] }) do |config_file, merged|
+        payload = config_files.each_with_object({ file_paths: [], libs: [] }) do |config_file, merged|
           merged[:libs].concat(config_file.payload[:libs])
           merged[:file_paths] << config_file.payload[:file_path]
         end
+
+        payload[:libs] = payload[:libs].first(::Projects::XrayReport::MAX_LIBS)
+        payload
       end
 
       def build_response(valid_config_files, invalid_config_files)

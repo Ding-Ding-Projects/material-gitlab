@@ -481,6 +481,52 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
         end
       end
 
+      context 'with CI_ENVIRONMENT_TIER and CI_ENVIRONMENT_URL from a persisted environment' do
+        let(:config) do
+          <<-YAML
+          review:
+            script: "deploy"
+            environment: review/$CI_COMMIT_REF_NAME
+            rules:
+              - if: $CI_ENVIRONMENT_TIER == "staging" && $CI_ENVIRONMENT_URL == "https://review.example.com"
+
+          review-production:
+            script: "deploy"
+            environment: review/$CI_COMMIT_REF_NAME
+            rules:
+              - if: $CI_ENVIRONMENT_TIER == "production"
+
+          new-environment:
+            script: "deploy"
+            environment: new/$CI_COMMIT_REF_NAME
+            rules:
+              - if: $CI_ENVIRONMENT_URL == null
+          YAML
+        end
+
+        before do
+          create(:environment, project: project, name: 'review/master', tier: :staging,
+            external_url: 'https://review.example.com')
+        end
+
+        shared_examples 'jobs filtered by the persisted environment' do
+          it 'keeps the jobs whose rules match the persisted values' do
+            expect(pipeline).to be_persisted
+            expect(build_names).to contain_exactly('review', 'new-environment')
+          end
+        end
+
+        it_behaves_like 'jobs filtered by the persisted environment'
+
+        context 'when ci_variables_lazy_persisted_environment is disabled' do
+          before do
+            stub_feature_flags(ci_variables_lazy_persisted_environment: false)
+          end
+
+          it_behaves_like 'jobs filtered by the persisted environment'
+        end
+      end
+
       context 'with simple if: clauses' do
         let(:config) do
           <<-YAML
@@ -793,17 +839,6 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
         it 'evaluates changes against the net diff vs the target branch, excluding reverted files' do
           expect(pipeline).to be_persisted
           expect(build_names).to contain_exactly('changed-job')
-        end
-
-        context 'when the :mr_changed_paths_net_diff feature flag is disabled' do
-          before do
-            stub_feature_flags(mr_changed_paths_net_diff: false)
-          end
-
-          it 'evaluates changes against the per-commit union, including reverted files' do
-            expect(pipeline).to be_persisted
-            expect(build_names).to contain_exactly('changed-job', 'revert-job')
-          end
         end
       end
 
@@ -1495,6 +1530,65 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
       end
     end
 
+    context 'when include:rules filter out all includes leaving no visible jobs' do
+      # The included file does not need to exist: include:rules: filtering runs
+      # before the file is resolved, so a filtered-out include is never fetched.
+      let(:config) do
+        <<~YAML
+          workflow:
+            rules:
+              - if: $CI_COMMIT_REF_NAME =~ /wip$/
+                when: never
+              - when: always
+
+          include:
+            - local: .child.yml
+              rules:
+                - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+        YAML
+      end
+
+      context 'when workflow:rules block the pipeline' do
+        let(:ref) { 'refs/heads/wip' }
+
+        it 'does not persist the pipeline', :aggregate_failures do
+          expect(response).to be_error
+          expect(pipeline).not_to be_persisted
+          expect(pipeline.failure_reason).to eq('filtered_by_rules')
+        end
+      end
+
+      context 'when workflow:rules allow the pipeline' do
+        let(:ref) { 'refs/heads/master' }
+
+        it 'does not persist the pipeline', :aggregate_failures do
+          expect(response).to be_error
+          expect(pipeline).not_to be_persisted
+          expect(pipeline.failure_reason).to eq('filtered_by_rules')
+        end
+      end
+    end
+
+    context 'when config genuinely has no jobs and no includes' do
+      let(:config) do
+        <<~YAML
+          workflow:
+            rules:
+              - when: always
+          stages: [test]
+        YAML
+      end
+
+      let(:ref) { 'refs/heads/master' }
+
+      it 'persists a failed pipeline with config_error', :aggregate_failures do
+        expect(response).to be_error
+        expect(pipeline).to be_persisted
+        expect(pipeline.failure_reason).to eq('config_error')
+        expect(pipeline.errors.full_messages).to include(a_string_including('at least one visible job'))
+      end
+    end
+
     context 'when root variables are used' do
       let(:config) do
         <<-YAML
@@ -1865,6 +1959,189 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
         expect(response).not_to be_error
         expect(pipeline).to be_persisted
         expect(pipeline.name).to eq('Name 2 SOME_VAL')
+      end
+    end
+  end
+
+  # https://gitlab.com/gitlab-org/gitlab/-/issues/606330
+  context 'when a job rule cannot be evaluated' do
+    let(:config) do
+      <<~YAML
+        stages: [build, scan]
+
+        compile:
+          stage: build
+          script: echo
+
+        scan:
+          stage: scan
+          script: echo
+          rules:
+            - changes:
+                paths: ['README.md']
+                compare_to: 'invalid-ref'
+      YAML
+    end
+
+    before do
+      stub_ci_pipeline_yaml_file(config)
+    end
+
+    it 'creates the job as failed instead of dropping it', :aggregate_failures do
+      expect(response).not_to be_error
+      expect(pipeline).to be_persisted
+      expect(pipeline.yaml_errors).to be_nil
+
+      scan = pipeline.builds.find_by(name: 'scan')
+      expect(scan).to be_failed
+      expect(scan).to be_rules_parse_failure
+      expect(scan.allow_failure).to be(true)
+      expect(scan.retryable?).to be(false)
+      expect(scan.error_job_messages.map(&:content)).to contain_exactly(
+        'rules:changes:compare_to is not a valid ref'
+      )
+    end
+
+    context 'when every job has a rules error' do
+      let(:config) do
+        <<~YAML
+          scan:
+            script: echo
+            rules:
+              - changes:
+                  paths: ['README.md']
+                  compare_to: 'invalid-ref'
+        YAML
+      end
+
+      it 'does not create the pipeline, as when every job is excluded', :aggregate_failures do
+        expect(response).to be_error
+        expect(pipeline).not_to be_persisted
+        expect(pipeline.failure_reason).to eq('filtered_by_rules')
+      end
+    end
+
+    context 'when another job keeps the stage alive' do
+      let(:config) do
+        <<~YAML
+          stages: [build, scan]
+
+          compile:
+            stage: build
+            script: echo
+
+          scan:
+            stage: scan
+            script: echo
+            rules:
+              - changes:
+                  paths: ['README.md']
+                  compare_to: 'invalid-ref'
+
+          sibling:
+            stage: scan
+            script: echo
+        YAML
+      end
+
+      it 'still fails pipeline creation with a config error' do
+        expect(response).to be_error
+        expect(pipeline.errors.full_messages).to contain_exactly(
+          'Failed to parse rule for scan: rules:changes:compare_to is not a valid ref'
+        )
+      end
+    end
+
+    it 'keeps the stage and lets the rest of the pipeline run', :aggregate_failures do
+      expect(build_names).to contain_exactly('compile', 'scan')
+      expect(pipeline.stages.map(&:name)).to contain_exactly('build', 'scan')
+    end
+
+    context 'when the job is a trigger job' do
+      let(:config) do
+        <<~YAML
+          stages: [build, trigger]
+
+          compile:
+            stage: build
+            script: echo
+
+          downstream:
+            stage: trigger
+            trigger:
+              include: child.yml
+            rules:
+              - changes:
+                  paths: ['README.md']
+                  compare_to: 'invalid-ref'
+        YAML
+      end
+
+      it 'creates the bridge as failed with the clause error', :aggregate_failures do
+        expect(response).not_to be_error
+
+        bridge = pipeline.bridges.find_by(name: 'downstream')
+        expect(bridge).to be_failed
+        expect(bridge).to be_rules_parse_failure
+        expect(bridge.allow_failure).to be(true)
+        expect(bridge.downstream_errors).to contain_exactly('rules:changes:compare_to is not a valid ref')
+      end
+    end
+
+    context 'when another job needs the job whose rules cannot be evaluated' do
+      let(:config) do
+        <<~YAML
+          stages: [scan, deploy]
+
+          scan:
+            stage: scan
+            script: echo
+            rules:
+              - changes:
+                  paths: ['README.md']
+                  compare_to: 'invalid-ref'
+
+          deploy:
+            stage: deploy
+            script: echo
+            needs: ['scan']
+        YAML
+      end
+
+      it 'fails pipeline creation and names the rules error' do
+        expect(response).to be_error
+        expect(pipeline.errors.full_messages).to contain_exactly(
+          "'deploy' job needs 'scan' job, but the rules for 'scan' could not be evaluated: " \
+            'rules:changes:compare_to is not a valid ref'
+        )
+      end
+
+      context 'when the need is optional' do
+        let(:config) do
+          <<~YAML
+            stages: [scan, deploy]
+
+            scan:
+              stage: scan
+              script: echo
+              rules:
+                - changes:
+                    paths: ['README.md']
+                    compare_to: 'invalid-ref'
+
+            deploy:
+              stage: deploy
+              script: echo
+              needs:
+                - job: scan
+                  optional: true
+          YAML
+        end
+
+        it 'does not block the pipeline, matching current behaviour' do
+          expect(response).not_to be_error
+          expect(build_names).to contain_exactly('scan', 'deploy')
+        end
       end
     end
   end

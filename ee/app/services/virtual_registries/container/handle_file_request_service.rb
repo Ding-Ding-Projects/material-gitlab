@@ -43,11 +43,23 @@ module VirtualRegistries
         return false if cache_entry.upstream_etag.blank?
 
         response = head_upstream(upstream: cache_entry.upstream)
+        upstream_etag = response.headers['etag']
+        # The stored ETag has its quotes stripped on upload, but upstreams send it quoted.
+        if Feature.enabled?(:container_virtual_registry_cache_revalidation_fixes, registry.group)
+          upstream_etag = VirtualRegistries::Container.sanitize_etag(upstream_etag)
+        end
 
-        return false unless cache_entry.upstream_etag == response.headers['etag']
+        return false unless cache_entry.upstream_etag == upstream_etag
 
-        cache_entry.update_column(:upstream_checked_at, Time.current)
+        cache_entry.update_column(:upstream_checked_at, Time.current) if refresh_checked_at?
         true
+      end
+
+      # A digest lookup can return a tag entry. A matching digest says nothing about where the tag points now.
+      def refresh_checked_at?
+        return true unless Feature.enabled?(:container_virtual_registry_cache_revalidation_fixes, registry.group)
+
+        !digest_addressed_request? || cache_entry.digest_addressed?
       end
 
       def cache_entry
@@ -93,7 +105,7 @@ module VirtualRegistries
         return false unless current_user # anonymous users can't access virtual registries
 
         Rails.cache.fetch(permissions_cache_key, expires_in: PERMISSIONS_CACHE_TTL) do
-          can?(current_user, :read_virtual_registry, registry)
+          Ability.allowed?(current_user, :read_virtual_registry, registry)
         end
       end
 
@@ -131,7 +143,9 @@ module VirtualRegistries
               file: cache_entry.file,
               file_sha1: cache_entry.file_sha1,
               content_type: cache_entry.content_type,
-              upstream_etag: cache_entry.upstream_etag
+              upstream_etag: cache_entry.upstream_etag,
+              digest: cache_entry.digest,
+              size: cache_entry.size
             }
           }
         )
@@ -145,10 +159,18 @@ module VirtualRegistries
             action: :workhorse_upload_url,
             action_params: {
               url: upstream.url_for(path),
-              upstream: upstream
+              upstream: upstream,
+              overwrite: overwrite?(upstream)
             }
           }
         )
+      end
+
+      # The refetch writes to the picked upstream's entry, which can differ from the one cache_entry found.
+      def overwrite?(upstream)
+        return false unless Feature.enabled?(:container_virtual_registry_refetch_overwrite, upstream.group)
+
+        upstream.default_cache_entries.find_by_relative_path(relative_path).present?
       end
 
       def create_event(from_upstream:)

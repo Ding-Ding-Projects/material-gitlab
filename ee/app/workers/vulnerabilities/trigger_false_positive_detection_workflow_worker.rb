@@ -22,7 +22,7 @@ module Vulnerabilities
     concurrency_limit -> { 100 }
     sidekiq_options retry: 10
 
-    def perform(vulnerability_id, _execution_id = nil)
+    def perform(vulnerability_id, execution_id = nil)
       vulnerability = find_vulnerability(vulnerability_id)
       return unless vulnerability
 
@@ -46,18 +46,20 @@ module Vulnerabilities
         return
       end
 
-      service_account = find_service_account(consumer)
+      service_account = consumer.active_service_account
 
       unless service_account
         log_service_account_not_found(vulnerability, consumer, WORKFLOW_NAME)
         return
       end
 
-      result = trigger_workflow(vulnerability, user, consumer, service_account)
+      result = trigger_workflow(vulnerability, user, consumer, service_account, execution_id)
 
       if result.success?
         create_triggered_workflow_record(vulnerability, result)
         track_event(vulnerability)
+      elsif session_in_flight_for_another_request?(result, execution_id)
+        log_session_in_flight(vulnerability)
       else
         handle_error(result, vulnerability)
       end
@@ -77,7 +79,7 @@ module Vulnerabilities
       ::Vulnerability.find_by_id(vulnerability_id)
     end
 
-    def trigger_workflow(vulnerability, user, consumer, service_account)
+    def trigger_workflow(vulnerability, user, consumer, service_account, execution_id)
       project = vulnerability.project
 
       flow_params = {
@@ -85,8 +87,15 @@ module Vulnerabilities
         service_account: service_account,
         execute_workflow: true,
         event_type: 'sidekiq_worker',
-        user_prompt: vulnerability.id.to_s
+        source_type: :vulnerability_management,
+        user_prompt: vulnerability.id.to_s,
+        skip_title_generation: true
       }
+      # A bulk run is started by a person, so only automatic runs are system-triggered.
+      unless execution_id
+        flow_params[:trigger_source] = :system
+        flow_params[:workflow_attributes] = { billing_subject: :service_account }
+      end
 
       ::Ai::Catalog::Flows::ExecuteService.new(
         project: project,
@@ -99,19 +108,14 @@ module Vulnerabilities
       ::Ai::Catalog::ItemConsumersFinder.new(user, params: {
         project_id: project.id,
         item_type: Ai::Catalog::Item::FLOW_TYPE,
-        foundational_flow_reference: WORKFLOW_DEFINITION
+        foundational_flow_reference: WORKFLOW_DEFINITION,
+        include_inherited: false
       }).execute.first
     end
 
-    def find_service_account(consumer)
-      if consumer.project.present?
-        consumer.parent_item_consumer&.service_account
-      else
-        consumer.service_account
-      end
-    end
-
     def handle_error(result, vulnerability)
+      drop_unstarted_workflow(result)
+
       Gitlab::AppLogger.error(
         message: 'Failed to call SAST workflow service for vulnerability',
         vulnerability_id: vulnerability.id,
@@ -120,7 +124,7 @@ module Vulnerabilities
         reason: result.reason
       )
 
-      raise StartWorkflowServiceError, "Failed to call SAST workflow service for vulnerability #{result.message}"
+      raise_start_error(result, "Failed to call SAST workflow service for vulnerability #{result.message}")
     end
 
     def log_and_raise_exception(error, vulnerability_id)
@@ -138,6 +142,30 @@ module Vulnerabilities
       )
     end
 
+    def session_in_flight_for_another_request?(result, execution_id)
+      workflow_id = result.payload[:workflow_id]
+      return false unless result.reason == :session_in_flight && workflow_id
+
+      holder = ::Ai::DuoWorkflows::Workflow.find_by_id(workflow_id)
+      return false unless holder
+
+      job_is_automatic = execution_id.nil?
+      holder_is_automatic = holder.triggered_by_system?
+
+      same_kind_of_request = holder.source_vulnerability_management? && holder_is_automatic == job_is_automatic
+      own_leftover = same_kind_of_request && holder.created?
+
+      !own_leftover
+    end
+
+    def log_session_in_flight(vulnerability)
+      Gitlab::AppLogger.info(
+        message: 'SAST false positive detection session already in flight for vulnerability',
+        vulnerability_id: vulnerability.id,
+        project_id: vulnerability.project.id
+      )
+    end
+
     def log_not_eligible(vulnerability)
       Gitlab::AppLogger.info(
         message: 'Vulnerability not eligible for SAST false positive detection workflow',
@@ -148,9 +176,10 @@ module Vulnerabilities
 
     def create_triggered_workflow_record(vulnerability, response)
       ::Vulnerabilities::TriggeredWorkflow.create!(
-        vulnerability_occurrence_id: vulnerability.finding&.id,
+        vulnerability_occurrence_id: vulnerability.finding_id,
         workflow: response.payload[:workflow],
-        workflow_name: :sast_fp_detection
+        workflow_name: :sast_fp_detection,
+        commit_sha: vulnerability.vulnerability_finding.scanned_commit_sha
       )
     rescue ActiveRecord::RecordInvalid => error
       Gitlab::ErrorTracking.track_exception(
@@ -167,7 +196,8 @@ module Vulnerabilities
         additional_properties: {
           label: 'automatic',
           value: vulnerability.id,
-          property: vulnerability.severity
+          property: vulnerability.severity,
+          ref_type: vulnerability.security_flow_ref_type
         }
       )
     end

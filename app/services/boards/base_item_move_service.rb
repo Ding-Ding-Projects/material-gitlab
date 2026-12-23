@@ -23,7 +23,7 @@ module Boards
       ServiceResponse.error(payload: { issuable: issuable }, message: message)
     end
 
-    def issuable_params(issuable)
+    def issuable_params(_issuable)
       attrs = {}
 
       if move_between_lists?
@@ -52,7 +52,7 @@ module Boards
 
     def move_single_issuable(issuable, issuable_modification_params)
       ability_name = :"admin_#{issuable.to_ability_name}"
-      return unless can?(current_user, ability_name, issuable)
+      return unless Ability.allowed?(current_user, ability_name, issuable)
 
       update(issuable, issuable_modification_params)
     end
@@ -100,6 +100,8 @@ module Boards
     end
 
     def move_params_from_list_position(position)
+      return {} unless moving_to_list
+
       if position == LIST_END_POSITION
         { move_before_id: moving_to_list_items_relation.reverse_order.pick(:id), move_after_id: nil }
       else

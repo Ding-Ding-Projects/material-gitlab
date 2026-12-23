@@ -15,7 +15,7 @@ module SecretsManagement
 
       def obtain_lease_failure_response
         message = 'Another secret operation in progress'
-        ServiceResponse.error(message: message)
+        ServiceResponse.error(message: message, reason: :secret_operation_in_progress)
       end
 
       def lease_key(object)

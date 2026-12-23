@@ -7,9 +7,11 @@ RSpec.describe "User adds hook", feature_category: :webhooks do
   let_it_be(:user) { create(:user) }
   let_it_be(:url) { "http://example.org" }
 
-  before do
+  before_all do
     group.add_owner(user)
+  end
 
+  before do
     sign_in(user)
 
     visit(group_hooks_path(group))
@@ -26,7 +28,7 @@ RSpec.describe "User adds hook", feature_category: :webhooks do
     click_button("Add webhook")
 
     expect(page).to have_current_path group_hooks_path(group), ignore_query: true
-    expect(page).to have_content(url)
+    expect(page).to have_text(url)
     expect(GroupHook.count).to eq(initial_count + 1)
   end
 end

@@ -1,81 +1,9 @@
-export const enabledJobTokenScope = {
-  data: {
-    project: {
-      id: 1,
-      ciCdSettings: {
-        jobTokenScopeEnabled: true,
-        __typename: 'ProjectCiCdSetting',
-      },
-      __typename: 'Project',
-    },
-  },
-};
-
-export const disabledJobTokenScope = {
-  data: {
-    project: {
-      id: 1,
-      ciCdSettings: {
-        jobTokenScopeEnabled: false,
-        __typename: 'ProjectCiCdSetting',
-      },
-      __typename: 'Project',
-    },
-  },
-};
-
-export const projectsWithScope = {
-  data: {
-    project: {
-      __typename: 'Project',
-      id: 1,
-      ciJobTokenScope: {
-        __typename: 'CiJobTokenScopeType',
-        projects: {
-          __typename: 'ProjectConnection',
-          nodes: [
-            {
-              id: 2,
-              fullPath: 'root/332268-test',
-              name: 'root/332268-test',
-              webUrl: 'http://localhost/root/332268-test',
-              avatarUrl: 'http://localhost/avatar.png',
-            },
-          ],
-        },
-      },
-    },
-  },
-};
-
-export const removeProjectSuccess = {
-  data: {
-    ciJobTokenScopeRemoveProject: {
-      errors: [],
-      __typename: 'CiJobTokenScopeRemoveProjectPayload',
-    },
-  },
-};
-
-export const updateScopeSuccess = {
-  data: {
-    projectCiCdSettingsUpdate: {
-      ciCdSettings: {
-        jobTokenScopeEnabled: false,
-        __typename: 'ProjectCiCdSetting',
-      },
-      errors: [],
-      __typename: 'ProjectCiCdSettingsUpdatePayload',
-    },
-  },
-};
-
 export const mockGroups = [
   {
     id: 1,
     name: 'some-group',
     fullPath: 'some-group',
-    webUrl: 'http://localhost/some-group',
+    webPath: '/some-group',
     defaultPermissions: false,
     jobTokenPolicies: ['READ_JOBS', 'ADMIN_DEPLOYMENTS'],
     __typename: 'CiJobTokenAccessibleGroup',
@@ -84,7 +12,7 @@ export const mockGroups = [
     id: 2,
     name: 'another-group',
     fullPath: 'another-group',
-    webUrl: 'http://localhost/another-group',
+    webPath: '/another-group',
     defaultPermissions: true,
     jobTokenPolicies: [],
     __typename: 'CiJobTokenAccessibleGroup',
@@ -93,7 +21,7 @@ export const mockGroups = [
     id: 3,
     name: 'a-sub-group',
     fullPath: 'another-group/a-sub-group',
-    webUrl: 'http://localhost/a-sub-group',
+    webPath: '/a-sub-group',
     defaultPermissions: false,
     jobTokenPolicies: [],
     __typename: 'CiJobTokenAccessibleGroup',
@@ -109,7 +37,7 @@ export const mockProjects = [
       fullPath: 'root',
     },
     fullPath: 'root/merge-train-stuff',
-    webUrl: 'http://localhost/root/merge-train-stuff',
+    webPath: '/root/merge-train-stuff',
     defaultPermissions: false,
     jobTokenPolicies: ['READ_JOBS'],
     isLocked: false,
@@ -123,7 +51,7 @@ export const mockProjects = [
       fullPath: 'root',
     },
     fullPath: 'root/ci-project',
-    webUrl: 'http://localhost/root/ci-project',
+    webPath: '/root/ci-project',
     defaultPermissions: true,
     jobTokenPolicies: [],
     isLocked: true,
@@ -224,7 +152,7 @@ export const mockCiJobTokenScopeAllowlistResponse = () => ({
       name: 'my-repo',
       fullPath: 'root/my-repo',
       avatarUrl: '',
-      webUrl: 'http://localhost/root/my-repo',
+      webPath: '/root/my-repo',
       ciJobTokenScopeAllowlist: {
         groupsAllowlist: {
           nodes: [
@@ -236,7 +164,7 @@ export const mockCiJobTokenScopeAllowlistResponse = () => ({
                 name: 'zed',
                 fullPath: 'zed',
                 avatarUrl: '',
-                webUrl: 'http://localhost/zed',
+                webPath: '/zed',
                 __typename: 'CiJobTokenAccessibleGroup',
               },
               __typename: 'CiJobTokenScopeAllowlistEntry',
@@ -253,7 +181,7 @@ export const mockCiJobTokenScopeAllowlistResponse = () => ({
                 name: 'your-repo',
                 fullPath: 'root/your-repo',
                 avatarUrl: '',
-                webUrl: 'http://localhost/root/your-repo',
+                webPath: '/root/your-repo',
                 __typename: 'CiJobTokenAccessibleProject',
               },
               __typename: 'CiJobTokenScopeAllowlistEntry',
@@ -266,7 +194,7 @@ export const mockCiJobTokenScopeAllowlistResponse = () => ({
                 name: 'abc123',
                 fullPath: 'abc/123',
                 avatarUrl: '',
-                webUrl: 'http://localhost/abc/123',
+                webPath: '/abc/123',
                 __typename: 'CiJobTokenAccessibleProject',
               },
               __typename: 'CiJobTokenScopeAllowlistEntry',

@@ -16,6 +16,7 @@ permissions:
   - read_pages_access
   - read_project
   - read_project_invited_group
+  - read_project_transfer
   - read_project_transfer_location
   - read_share_location
   - read_starred_project

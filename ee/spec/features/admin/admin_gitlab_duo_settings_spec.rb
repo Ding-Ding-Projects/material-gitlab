@@ -17,13 +17,13 @@ RSpec.describe 'Admin GitLab Duo home page', feature_category: :ai_abstraction_l
       end
 
       it 'does not render Duo configuration info card' do
-        expect(page).not_to have_content('GitLab Duo Pro')
-        expect(page).not_to have_selector('[data-testid="duo-configuration-settings-info-card"]')
+        expect(page).to have_no_text('GitLab Duo Pro')
+        expect(page).to have_no_css('[data-testid="duo-configuration-settings-info-card"]')
       end
 
       it 'does not render Duo seat utilization info card' do
-        expect(page).not_to have_content('Seat utilization')
-        expect(page).not_to have_selector('[data-testid="duo-seat-utilization-info-card"]')
+        expect(page).to have_no_text('Seat utilization')
+        expect(page).to have_no_css('[data-testid="duo-seat-utilization-info-card"]')
       end
     end
 
@@ -46,6 +46,29 @@ RSpec.describe 'Admin GitLab Duo home page', feature_category: :ai_abstraction_l
         enable_admin_mode!(admin)
       end
 
+      context 'when changing the Code Suggestions setting' do
+        before do
+          create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_pro)
+          stub_licensed_features(code_suggestions: true, ai_features: true)
+        end
+
+        it 'turns Code Suggestions off for the instance and locks it', :aggregate_failures do
+          visit admin_gitlab_duo_configuration_index_path
+
+          within_testid('duo-code-suggestions-settings') do
+            uncheck 'Allow Code Suggestions'
+          end
+
+          click_button 'Save changes'
+
+          expect(page).to have_text('Application settings saved successfully')
+
+          settings = ::Gitlab::CurrentSettings.current_application_settings.reload
+          expect(settings.duo_code_suggestions_enabled).to be(false)
+          expect(settings.lock_duo_code_suggestions_enabled).to be(true)
+        end
+      end
+
       context 'when duo tier is not Duo Core' do
         before do
           create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_pro)
@@ -54,15 +77,15 @@ RSpec.describe 'Admin GitLab Duo home page', feature_category: :ai_abstraction_l
         it 'renders Duo seat utilization info card' do
           visit admin_gitlab_duo_path
 
-          expect(page).to have_content('Seat utilization')
-          expect(page).to have_selector('[data-testid="duo-seat-utilization-info-card"]')
+          expect(page).to have_text('Seat utilization')
+          expect(page).to have_css('[data-testid="duo-seat-utilization-info-card"]')
         end
 
         it 'renders Duo configuration info card' do
           visit admin_gitlab_duo_path
 
-          expect(page).to have_content('GitLab Duo Pro')
-          expect(page).to have_selector('[data-testid="duo-configuration-settings-info-card"]')
+          expect(find_by_testid('duo-configuration-settings-info')).to have_text(s_('AiPowered|Configuration'))
+          expect(page).to have_css('[data-testid="duo-configuration-settings-info-card"]')
         end
       end
 
@@ -74,15 +97,16 @@ RSpec.describe 'Admin GitLab Duo home page', feature_category: :ai_abstraction_l
         it 'does not render Duo seat utilization info card' do
           visit admin_gitlab_duo_path
 
-          expect(page).not_to have_content('Seat utilization')
-          expect(page).not_to have_selector('[data-testid="duo-seat-utilization-info-card"]')
+          expect(page).to have_css('[data-testid="duo-configuration-settings-info-card"]')
+          expect(page).to have_no_text('Seat utilization')
+          expect(page).to have_no_css('[data-testid="duo-seat-utilization-info-card"]')
         end
 
         it 'renders Duo configuration info card' do
           visit admin_gitlab_duo_path
 
-          expect(page).to have_content('GitLab Duo Core')
-          expect(page).to have_selector('[data-testid="duo-configuration-settings-info-card"]')
+          expect(find_by_testid('duo-configuration-settings-info')).to have_text(s_('AiPowered|Configuration'))
+          expect(page).to have_css('[data-testid="duo-configuration-settings-info-card"]')
         end
       end
     end

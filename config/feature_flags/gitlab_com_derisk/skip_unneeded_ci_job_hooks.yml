@@ -1,0 +1,10 @@
+---
+name: skip_unneeded_ci_job_hooks
+description: Skip CI job hooks when no webhook or integration handles the event
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/382999
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276457
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/643911
+milestone: '19.8'
+group: group::import
+type: gitlab_com_derisk
+default_enabled: false

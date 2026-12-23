@@ -41,6 +41,13 @@ RSpec.describe Gitlab::Ai::Catalog::ThirdPartyFlows::Seeder, feature_category: :
       expect(commands).to all(include(a_string_starting_with(install_command)).and(include(path_command)))
     end
 
+    # Without this, Claude loads the settings file from the checked-out project, letting
+    # This can lead to arbitrary code execution.
+    # See https://gitlab.com/gitlab-org/gitlab/-/work_items/607342 for more details
+    it 'runs claude without the project settings' do
+      expect(commands_in(claude_definition)).to include(a_string_including("--setting-sources ''"))
+    end
+
     # The documented examples are copied from these definitions, so a version
     # bump that leaves the docs behind would ship an outdated install command.
     it 'matches the flow examples in the documentation' do

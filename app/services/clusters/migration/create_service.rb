@@ -44,7 +44,7 @@ module Clusters
       private
 
       def validate_inputs
-        message = if !current_user.can?(:admin_cluster, cluster)
+        message = if !Ability.allowed?(current_user, :admin_cluster, cluster)
                     _('Unauthorized')
                   elsif configuration_project.nil?
                     s_('ClusterIntegration|Invalid configuration project')

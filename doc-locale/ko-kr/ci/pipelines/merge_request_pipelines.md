@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab CI/CD에서 머지 리퀘스트 파이프라인을 사용하여 변경 사항을 효율적으로 테스트하고, 대상 작업을 실행하며, 병합 전에 코드 품질을 개선하는 방법을 알아봅니다."
 title: 머지 리퀘스트 파이프라인
 ---

@@ -102,6 +102,10 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
     end
 
     context 'when commit message has no time tracking syntax' do
+      let(:project) { build_stubbed(:project) }
+      let(:commit) { build(:commit, project: project) }
+      let(:issue) { build_stubbed(:issue, project: project) }
+
       before do
         allow(commit).to receive(:safe_message).and_return("Fix bug in #{issue.to_reference}")
       end
@@ -439,7 +443,9 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
 
         before do
           allow(commit).to receive(:safe_message).and_return(message)
-          allow(project).to receive(:forked_from?).with(forked_issue.project).and_return(true)
+          lineage = instance_double(Projects::Forks::Lineage)
+          allow(Projects::Forks::Lineage).to receive(:new).with(project).and_return(lineage)
+          allow(lineage).to receive(:forked_from?).with(forked_issue.project).and_return(true)
 
           # Set up the time tracking extractor to return the forked issue
           allow_next_instance_of(Gitlab::WorkItems::TimeTrackingExtractor) do |instance|
@@ -453,106 +459,6 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
 
         it 'does not create system notes for issues from forked projects' do
           expect(&track_time).not_to change { Note.count }
-        end
-      end
-    end
-
-    describe '#validate_and_limit_time_tracking_references' do
-      let(:commit) { project.repository.commit('master') }
-      let(:validate_method) do
-        ->(message) {
-          worker.send(:validate_and_limit_time_tracking_references, message, commit, project, user)
-        }
-      end
-
-      context 'when message is blank' do
-        it 'returns nil' do
-          expect(validate_method.call('')).to be_nil
-          expect(validate_method.call(nil)).to be_nil
-        end
-      end
-
-      context 'when message has no time tracking syntax' do
-        it 'returns nil' do
-          message = "Fix bug in #123 and #456"
-          expect(validate_method.call(message)).to be_nil
-        end
-      end
-
-      context 'when message has time tracking but no issue references' do
-        it 'returns the original message' do
-          message = "General work @2h"
-          expect(validate_method.call(message)).to eq(message)
-        end
-      end
-
-      context 'when message has time tracking with 5 or fewer issue references' do
-        it 'returns the original message for exactly 5 references' do
-          message = "Fix bugs in #1 #2 #3 #4 #5 @2h"
-          expect(validate_method.call(message)).to eq(message)
-        end
-
-        it 'returns the original message for fewer than 5 references' do
-          message = "Fix bugs in #1 #2 #3 @2h"
-          expect(validate_method.call(message)).to eq(message)
-        end
-
-        it 'handles cross-project references' do
-          message = "Fix bugs in namespace/project#1 other/repo#2 #3 @2h"
-          expect(validate_method.call(message)).to eq(message)
-        end
-      end
-
-      context 'when message has time tracking with more than 5 issue references' do
-        let(:message) { "Fix bugs in #1 #2 #3 #4 #5 #6 @2h" }
-
-        before do
-          allow(worker).to receive(:user).and_return(user)
-        end
-
-        it 'logs a warning and returns nil' do
-          expect(Gitlab::AppLogger).to receive(:warn).with(
-            message: "Time tracking abuse prevented: too many issue references",
-            issue_count: 6,
-            commit_id: commit.id,
-            project_id: project.id,
-            author_id: commit.author&.id,
-            user_id: user.id
-          )
-
-          expect(validate_method.call(message)).to be_nil
-        end
-
-        it 'counts cross-project references' do
-          message = "Fix bugs in namespace/project#1 other/repo#2 #3 #4 #5 #6 @2h"
-
-          expect(Gitlab::AppLogger).to receive(:warn).with(
-            message: "Time tracking abuse prevented: too many issue references",
-            issue_count: 6,
-            commit_id: commit.id,
-            project_id: project.id,
-            author_id: commit.author&.id,
-            user_id: user.id
-          )
-
-          expect(validate_method.call(message)).to be_nil
-        end
-      end
-
-      context 'when edge cases' do
-        it 'does not count references that are part of URLs' do
-          message = "Fix bug https://example.com/#123 and work on #1 @2h"
-          expect(validate_method.call(message)).to eq(message)
-        end
-
-        it 'handles references at the beginning and end of message' do
-          message = "#1 fix bugs in the middle #2 #3 and at the end #4 @2h"
-          expect(validate_method.call(message)).to eq(message)
-        end
-
-        it 'handles references with punctuation' do
-          message = "Fix bugs in #1, #2, #3, #4, and #5. @2h"
-          expect(validate_method.call(message)).to eq(message)
         end
       end
     end
@@ -611,7 +517,8 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
   end
 
   describe '#validate_and_limit_time_tracking_references' do
-    let(:commit) { project.repository.commit('master') }
+    let(:project) { build_stubbed(:project) }
+    let(:commit) { build(:commit, project: project) }
     let(:validate_method) do
       ->(message) {
         worker.send(:validate_and_limit_time_tracking_references, message, commit, project, user)
@@ -657,6 +564,11 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
 
       it 'handles cross-project references' do
         message = "Fix bugs in namespace/project#1 namespace/project!2 #3 @2h"
+        expect(validate_method.call(message)).to eq(message)
+      end
+
+      it 'handles cross-project references to different projects' do
+        message = "Fix bugs in namespace/project#1 other/repo#2 #3 @2h"
         expect(validate_method.call(message)).to eq(message)
       end
     end
@@ -764,14 +676,14 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
           issue.metrics.update!(first_mentioned_in_commit_at: nil)
         end
 
-        subject do
+        subject(:perform_multiple_times) do
           perform_multiple([project.id, user.id, commit.to_hash], worker: worker)
         end
 
         it 'closes related issues' do
           expect { perform }.to change { Issues::CloseWorker.jobs.size }.by(1)
 
-          subject
+          perform_multiple_times
         end
       end
 
@@ -822,7 +734,7 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
           end
 
           it 'creates cross references' do
-            expect(commit).to receive(:create_cross_references!).with(user, [issue])
+            expect(commit).to receive(:create_cross_references!).with(user, [issue], apply_budget: false)
 
             perform
           end
@@ -891,6 +803,259 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
           end
         end
 
+        context 'when closing issues from the commit message', :clean_gitlab_redis_rate_limiting do
+          using RSpec::Parameterized::TableSyntax
+
+          let(:closed_issue) { create(:work_item, :closed, project: project) }
+          let(:other_issue) { create(:work_item, project: project) }
+          let(:referenced_issues) { [issue, other_issue] }
+          let(:throttle_results) { [] }
+
+          before do
+            allow(commit).to receive_messages(
+              safe_message: "Closes #{referenced_issues.map { |i| i.to_reference(project) }.join(', ')}",
+              author: author
+            )
+
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_wrap_original do |method, key, **kwargs|
+              method.call(key, **kwargs).tap { |result| throttle_results << result if key == :work_item_update }
+            end
+          end
+
+          def perform_again
+            described_class.new.perform(project_id, user_id, commit.to_hash, default)
+          end
+
+          describe 'skipping issues that are already closed' do
+            let(:referenced_issues) { [issue, closed_issue] }
+
+            where(:flag_enabled, :closed_issue_enqueued, :expected_throttle_results) do
+              true  | false | [false]
+              false | true  | []
+            end
+
+            with_them do
+              before do
+                stub_feature_flags(rate_limit_issue_closing_from_commits: flag_enabled)
+              end
+
+              it 'enqueues a close job only for the issues it can close' do
+                perform
+
+                enqueued_issue_ids = Issues::CloseWorker.jobs.map { |job| job['args'][1] }
+
+                expect(enqueued_issue_ids).to include(issue.id)
+                expect(enqueued_issue_ids.include?(closed_issue.id)).to eq(closed_issue_enqueued)
+                expect(throttle_results).to eq(expected_throttle_results)
+              end
+
+              it 'still leaves every closing issue out of the cross references' do
+                expect(commit).to receive(:create_cross_references!)
+                  .with(user, [issue, closed_issue], apply_budget: false)
+
+                perform
+              end
+            end
+
+            context 'when the flag is enabled only for the pusher' do
+              before do
+                stub_feature_flags(rate_limit_issue_closing_from_commits: user)
+              end
+
+              it 'skips the closed issue and counts the open one' do
+                expect { perform }.to change { Issues::CloseWorker.jobs.size }.by(1)
+                expect(throttle_results).to eq([false])
+              end
+            end
+
+            context 'when the flag is enabled only for the commit author' do
+              before do
+                stub_feature_flags(rate_limit_issue_closing_from_commits: author)
+              end
+
+              it 'enqueues every closing issue for the pusher and does not count them' do
+                expect { perform }.to change { Issues::CloseWorker.jobs.size }.by(2)
+                expect(throttle_results).to be_empty
+              end
+            end
+
+            context 'when every closing issue is already closed' do
+              let(:referenced_issues) { [closed_issue] }
+
+              it 'enqueues nothing and does not count against the limit' do
+                expect { perform }.not_to change { Issues::CloseWorker.jobs.size }
+                expect(throttle_results).to be_empty
+              end
+            end
+
+            context 'when the jobs run', :sidekiq_inline do
+              let(:user_id) { author.id }
+
+              where(:flag_enabled, :close_service_count) do
+                true  | 1
+                false | 2
+              end
+
+              with_them do
+                before do
+                  stub_feature_flags(rate_limit_issue_closing_from_commits: flag_enabled)
+                end
+
+                it 'closes the open issue and runs the close service only for the issues it enqueued' do
+                  expect(Issues::CloseService).to receive(:new).exactly(close_service_count).times.and_call_original
+
+                  expect { perform }.to change { issue.reload.closed? }.from(false).to(true)
+                  expect(closed_issue.reload.closed?).to be(true)
+                end
+              end
+            end
+          end
+
+          describe 'counting closes against the work item update limit' do
+            before do
+              stub_application_setting(work_item_update_limit: 5)
+            end
+
+            context 'with each combination of the flags' do
+              where(:flag_enabled, :limit_enforced, :expected_throttle_results, :expected_enqueues) do
+                true  | true  | [false, false, true]  | 2
+                true  | false | [false, false, false] | 3
+                false | true  | []                    | 3
+                false | false | []                    | 3
+              end
+
+              with_them do
+                before do
+                  stub_feature_flags(
+                    rate_limit_issue_closing_from_commits: flag_enabled,
+                    work_item_update_rate_limit: limit_enforced
+                  )
+                end
+
+                it 'charges one update for each issue and skips the closes over the limit' do
+                  expect(Issues::CloseWorker).to receive(:bulk_perform_async_with_contexts)
+                    .exactly(expected_enqueues).times
+
+                  3.times { perform_again }
+
+                  expect(throttle_results).to eq(expected_throttle_results)
+                end
+              end
+            end
+
+            context 'when some closing issues are already closed' do
+              let(:referenced_issues) { [issue, closed_issue] }
+
+              it 'counts only the issues that are still open' do
+                perform
+
+                expect(Gitlab::ApplicationRateLimiter).to have_received(:throttled?)
+                  .with(:work_item_update, scope: { user: user }, cost: 1)
+              end
+            end
+
+            context 'when the commit refers to an issue the pusher cannot update' do
+              let(:referenced_issues) { [create(:work_item, project: create(:project, :public))] }
+
+              it 'still enqueues it and counts it, and the close job checks the permission' do
+                expect { perform }.to change { Issues::CloseWorker.jobs.size }.by(1)
+                expect(throttle_results).to eq([false])
+              end
+            end
+
+            context 'when the commit refers to an external issue' do
+              let(:project) { create(:project, :with_jira_integration, :public, :small_repo) }
+              let(:referenced_issues) { [ExternalIssue.new('JIRA-123', project)] }
+
+              it 'enqueues it and counts it' do
+                perform
+
+                expect(Issues::CloseWorker.jobs.map { |job| job['args'][2] }).to eq(['ExternalIssue'])
+                expect(throttle_results).to eq([false])
+              end
+            end
+
+            it 'logs the number of issues it did not close' do
+              2.times { perform_again }
+
+              expect(worker).to receive(:log_hash_metadata_on_done).with(closing_issues_skipped_count: 2)
+
+              perform
+            end
+
+            context 'when the commit is throttled' do
+              before do
+                stub_application_setting(work_item_update_limit: 1)
+              end
+
+              it 'still leaves every closing issue out of the cross references' do
+                expect(commit).to receive(:create_cross_references!)
+                  .with(user, [issue, other_issue], apply_budget: false)
+
+                perform
+              end
+            end
+
+            context 'when a commit closes more issues than the limit' do
+              before do
+                stub_application_setting(work_item_update_limit: 1)
+              end
+
+              it 'closes none of them without counting against the limit' do
+                expect(worker).to receive(:log_hash_metadata_on_done).with(closing_issues_skipped_count: 2)
+
+                expect { perform }.not_to change { Issues::CloseWorker.jobs.size }
+                expect(throttle_results).to be_empty
+              end
+
+              context 'when the limit is not enforced' do
+                before do
+                  stub_feature_flags(work_item_update_rate_limit: false)
+                end
+
+                it 'counts them and closes them' do
+                  expect { perform }.to change { Issues::CloseWorker.jobs.size }.by(2)
+                  expect(throttle_results).to eq([false])
+                end
+              end
+            end
+
+            context 'when the limit is 0' do
+              before do
+                stub_application_setting(work_item_update_limit: 0)
+              end
+
+              it 'closes every issue and never blocks' do
+                expect(Issues::CloseWorker).to receive(:bulk_perform_async_with_contexts).exactly(3).times
+
+                3.times { perform_again }
+
+                expect(throttle_results).to eq([false, false, false])
+              end
+            end
+
+            context 'when the pusher is in the rate limit allowlist' do
+              before do
+                stub_application_setting(work_item_update_limit: 1)
+                allow(Gitlab::RackAttack).to receive(:user_allowlist).and_return(Set.new([user.id]))
+                Gitlab::ApplicationRateLimiter.clear_memoization(:gitlab_throttle_user_allowlist)
+              end
+
+              after do
+                Gitlab::ApplicationRateLimiter.clear_memoization(:gitlab_throttle_user_allowlist)
+              end
+
+              it 'closes every issue' do
+                expect(Issues::CloseWorker).to receive(:bulk_perform_async_with_contexts).twice
+
+                2.times { perform_again }
+
+                expect(throttle_results).to eq([false, false])
+              end
+            end
+          end
+        end
+
         context 'when commit has no issue references' do
           before do
             allow(commit).to receive(:safe_message).and_return("Lorem Ipsum")
@@ -932,8 +1097,14 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
           perform
         end
 
+        it 'does not count against the work item update limit' do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:work_item_update, anything)
+
+          perform
+        end
+
         it 'still creates cross references' do
-          expect(commit).to receive(:create_cross_references!).with(user, [])
+          expect(commit).to receive(:create_cross_references!).with(user, [], apply_budget: false)
 
           perform
         end
@@ -971,7 +1142,7 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
         end
 
         it 'creates cross references' do
-          expect(commit).to receive(:create_cross_references!).with(user, [issue])
+          expect(commit).to receive(:create_cross_references!).with(user, [issue], apply_budget: false)
 
           perform
         end
@@ -991,8 +1162,14 @@ RSpec.describe ProcessCommitWorker, feature_category: :source_code_management do
         perform
       end
 
+      it 'does not count against the work item update limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:work_item_update, anything)
+
+        perform
+      end
+
       it 'still creates cross references' do
-        expect(commit).to receive(:create_cross_references!).with(user, [])
+        expect(commit).to receive(:create_cross_references!).with(user, [], apply_budget: false)
 
         perform
       end

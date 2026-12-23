@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::ImportExport::Group::RelationFactory, feature_category: :importers do
   let(:group) { create(:group) }
-  let(:members_mapper) { double('members_mapper').as_null_object }
+  let(:members_mapper) { instance_double(Gitlab::ImportExport::MembersMapper).as_null_object }
   let(:admin) { create(:admin) }
   let(:importer_user) { admin }
   let(:excluded_keys) { [] }
@@ -22,7 +22,7 @@ RSpec.describe Gitlab::ImportExport::Group::RelationFactory, feature_category: :
     )
   end
 
-  context 'epic object' do
+  context 'with epic object' do
     let(:relation_sym) { :epics }
     let(:id) { random_id }
     let(:original_group_id) { random_id }
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::ImportExport::Group::RelationFactory, feature_category: :
       expect(created_object.group_id).to eq(group.id)
     end
 
-    context 'excluded attributes' do
+    context 'with excluded attributes' do
       let(:excluded_keys) { %w[description] }
 
       it 'are removed from the imported object' do
@@ -66,7 +66,7 @@ RSpec.describe Gitlab::ImportExport::Group::RelationFactory, feature_category: :
       end
     end
 
-    context 'overridden model' do
+    context 'with overridden model' do
       let(:relation_sym) { :parent }
 
       it 'does not raise errors' do

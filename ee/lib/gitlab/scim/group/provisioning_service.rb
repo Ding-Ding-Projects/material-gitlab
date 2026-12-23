@@ -8,6 +8,7 @@ module Gitlab
 
         def execute
           return error_response(errors: ["Missing params: #{missing_params}"]) unless missing_params.empty?
+          return error_response(errors: [username_too_long_error_message]) if username_too_long?
 
           if scheduled_for_deletion?
             return error_response(status: :conflict,

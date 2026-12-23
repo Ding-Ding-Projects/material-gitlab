@@ -10,12 +10,6 @@ import Api from '~/api';
 export default {
   ID: 'token-selector',
   name: 'ServiceAccountsTokenSelector',
-  i18n: {
-    tokensHeader: s__('ScanResultPolicy|Select access tokens'),
-    tokenTypeName: s__('ScanResultPolicy|token'),
-    popoverTitle: s__('ScanResultPolicy|No tokens available'),
-    popoverContent: s__('ScanResultPolicy|Select service account or create a token'),
-  },
   components: {
     GlCollapsibleListbox,
     GlPopover,
@@ -77,7 +71,7 @@ export default {
       return renderMultiSelectText({
         selected: this.selectedTokensIds.map(String),
         items: this.tokensItems,
-        itemTypeName: this.$options.i18n.tokenTypeName,
+        itemTypeName: s__('ScanResultPolicy|token'),
         useAllSelected: false,
       });
     },
@@ -95,7 +89,7 @@ export default {
   created() {
     this.debouncedSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
@@ -136,7 +130,7 @@ export default {
       :disabled="disabled"
       :loading="loading"
       :selected="selectedTokensIds"
-      :header-text="$options.i18n.tokensHeader"
+      :header-text="s__('ScanResultPolicy|Select access tokens')"
       :items="filteredItems"
       :toggle-text="toggleText"
       @search="debouncedSearch"
@@ -155,8 +149,8 @@ export default {
     <gl-popover
       v-if="disabled"
       placement="top"
-      :title="$options.i18n.popoverTitle"
-      :content="$options.i18n.popoverContent"
+      :title="s__('ScanResultPolicy|No tokens available')"
+      :content="s__('ScanResultPolicy|Select service account or create a token')"
       :show-close-button="false"
       :target="elementId"
     />

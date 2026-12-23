@@ -53,6 +53,8 @@ module Import
         save_error = project_save_error(project)
         log_and_return_error(save_error, save_error, :unprocessable_entity)
       end
+    rescue Bitbucket::Error::InvalidResponse => e
+      handle_invalid_response_error(e)
     rescue StandardError => e
       log_and_return_error("Import failed due to an error: #{e}", _("Import failed due to an error"), :bad_request)
     end
@@ -116,6 +118,43 @@ module Import
         message: 'BitBucket Cloud import failed',
         error: message
       )
+    end
+
+    # Returns the HTTP status symbol for InvalidResponse errors that are not
+    # handled specially (401 and 404 are handled in handle_invalid_response_error)
+    def invalid_response_error_type(http_status)
+      case http_status
+      when 403
+        :forbidden
+      else
+        :bad_request
+      end
+    end
+
+    def handle_invalid_response_error(exception)
+      http_status = exception.http_status
+
+      case http_status
+      when 401
+        log_and_return_error(
+          'Unable to authorize with Bitbucket. Check your credentials',
+          _('Unable to authorize with Bitbucket. Check your credentials'),
+          :unauthorized
+        )
+      when 404
+        log_and_return_error(
+          Kernel.format("Project %{repo_path} could not be found", repo_path: normalized_repo_path),
+          format(_("Project %{repo_path} could not be found"), repo_path: normalized_repo_path),
+          :unprocessable_entity
+        )
+      else
+        error_type = invalid_response_error_type(http_status)
+        log_and_return_error(
+          "Import failed due to an error: #{exception}",
+          _("Import failed due to an error"),
+          error_type
+        )
+      end
     end
   end
 end

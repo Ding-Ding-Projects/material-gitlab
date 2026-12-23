@@ -27,7 +27,10 @@ module Types
         null: true,
         description: 'User preference for initial sort order.',
         fallback_value: nil,
-        experiment: { milestone: '18.6' }
+        experiment: { milestone: '18.6' },
+        # Interfaces do not include AuthorizeGranularToken, so the helper is called on BaseObject.
+        directives: ::Types::BaseObject.granular_scope_directive(
+          permissions: :read_user_preference, boundary: :user, boundary_type: :user)
 
       field :is_issue_repositioning_disabled,
         GraphQL::Types::Boolean,

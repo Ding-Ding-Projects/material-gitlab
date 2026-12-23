@@ -7,9 +7,17 @@ RSpec.describe Mutations::MergeRequests::SetBlockingMergeRequests, feature_categ
 
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :repository) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, source_branch: 'feature-a') }
-  let_it_be(:blocking_mr1) { create(:merge_request, source_project: project, source_branch: 'feature-b') }
-  let_it_be(:blocking_mr2) { create(:merge_request, source_project: project, source_branch: 'feature-c') }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'feature-a')
+  end
+
+  let_it_be(:blocking_mr1) do
+    create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'feature-b')
+  end
+
+  let_it_be(:blocking_mr2) do
+    create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'feature-c')
+  end
 
   let(:current_user) { user }
   let(:blocking_references) { ["!#{blocking_mr1.iid}"] }
@@ -76,7 +84,10 @@ RSpec.describe Mutations::MergeRequests::SetBlockingMergeRequests, feature_categ
 
       context 'with cross-project reference' do
         let_it_be(:other_project) { create(:project, :repository) }
-        let_it_be(:other_mr) { create(:merge_request, source_project: other_project, source_branch: 'feature-d') }
+        let_it_be(:other_mr) do
+          create(:merge_request, :skip_diff_creation, source_project: other_project, source_branch: 'feature-d')
+        end
+
         let(:blocking_references) { ["#{other_project.full_path}!#{other_mr.iid}"] }
 
         before_all do

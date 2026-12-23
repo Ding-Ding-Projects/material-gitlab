@@ -3,5 +3,5 @@
     - c.with_body do
       %p= _('You have used all seats in your subscription, so you cannot add new users.')
     - c.with_actions do
-      = render Pajamas::ButtonComponent.new(variant: :confirm, href: help_page_path('subscriptions/manage_seats.md', anchor: 'buy-more-seats')) do
+      = render Pajamas::ButtonComponent.new(size: :small, variant: :confirm, href: help_page_path('subscriptions/manage_seats.md', anchor: 'buy-more-seats')) do
         = _('Purchase more seats')

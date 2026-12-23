@@ -117,7 +117,7 @@ constraints(Projects::ProjectUrlConstraint.new) do
             post :reset_cache
             put :reset_registration_token
             post :create_deploy_token, path: 'deploy_token/create', to: 'repository#create_deploy_token'
-            get :runner_setup_scripts, format: :json
+            get :runner_setup_scripts
             get :export_job_token_authorizations, defaults: { format: :csv }
           end
 
@@ -130,6 +130,7 @@ constraints(Projects::ProjectUrlConstraint.new) do
           resources :integrations, constraints: { id: %r{[^/]+} }, only: [:index, :edit, :update] do
             member do
               put :test
+              put :delivery_logging
             end
 
             resources :hook_logs, only: [:show], controller: :integration_hook_logs do
@@ -161,7 +162,7 @@ constraints(Projects::ProjectUrlConstraint.new) do
             end
 
             collection do
-              get :inactive, format: :json
+              get :inactive
             end
           end
 
@@ -191,7 +192,7 @@ constraints(Projects::ProjectUrlConstraint.new) do
           collection do
             delete :leave
 
-            get :invite_search, format: :json
+            get :invite_search
           end
 
           member do
@@ -340,8 +341,6 @@ constraints(Projects::ProjectUrlConstraint.new) do
 
             # This route is also defined in gitlab-workhorse. Make sure to update accordingly.
             get '/terminal.ws/authorize', to: 'environments#terminal_websocket_authorize', format: false
-
-            get '/prometheus/api/v1/*proxy_path', to: 'environments/prometheus_api#prometheus_proxy', as: :prometheus_api
           end
 
           collection do
@@ -360,21 +359,7 @@ constraints(Projects::ProjectUrlConstraint.new) do
 
         get 'alert_management/:id', to: 'alert_management#details', as: 'alert_management_alert'
 
-        get :work_items, to: 'work_items#calendar', constraints: ->(req) { req.format == :ics }
-        get :work_items, to: 'work_items#rss', constraints: ->(req) { req.format == :atom }
-
-        resources :saved_views, only: [:show], path: 'work_items/views'
-
-        resources :work_items, only: [:index, :new, :show, :edit], param: :iid, constraints: { iid: /\d+/ } do
-          collection do
-            post :import_csv
-            post 'import_csv/authorize', to: 'work_items#authorize'
-          end
-
-          member do
-            get '/designs(/*vueroute)', to: 'work_items#show', as: :designs, format: false
-          end
-        end
+        draw_all :work_items
 
         post 'incidents/integrations/pagerduty', to: 'incident_management/pager_duty_incidents#create'
 
@@ -407,9 +392,9 @@ constraints(Projects::ProjectUrlConstraint.new) do
         end
 
         namespace :design_management do
-          namespace :designs, path: 'designs/:design_id(/:sha)', constraints: ->(params) { params[:sha].nil? || Gitlab::Git.commit_id?(params[:sha]) } do
+          namespace :designs, path: 'designs/:design_id(/:sha)', constraints: ->(req) { req.params[:sha].nil? || Gitlab::Git.commit_id?(req.params[:sha]) } do
             resource :raw_image, only: :show
-            resources :resized_image, only: :show, constraints: ->(params) { ::DesignManagement::DESIGN_IMAGE_SIZES.include?(params[:id]) }
+            resources :resized_image, only: :show, constraints: ->(req) { ::DesignManagement::DESIGN_IMAGE_SIZES.include?(req.params[:id]) }
           end
         end
 
@@ -417,7 +402,7 @@ constraints(Projects::ProjectUrlConstraint.new) do
           to: 'snippets/blobs#raw',
           format: false,
           as: :snippet_blob_raw,
-          constraints: { snippet_id: /\d+/, ref: %r{[^\/]+} }
+          constraints: { snippet_id: /\d+/, ref: %r{[^/]+} }
 
         draw_all :issues
         draw_all :merge_requests
@@ -478,7 +463,7 @@ constraints(Projects::ProjectUrlConstraint.new) do
         end
 
         namespace :harbor do
-          resources :repositories, only: [:index, :show], constraints: { id: %r{[a-zA-Z./:0-9_\-]+} } do
+          resources :repositories, only: [:index, :show], constraints: { id: %r{[a-zA-Z./:0-9_-]+} } do
             resources :artifacts, only: [:index] do
               resources :tags, only: [:index]
             end
@@ -492,11 +477,10 @@ constraints(Projects::ProjectUrlConstraint.new) do
               get :promote
             end
           end
-          resources :models, only: [:index, :show, :edit, :destroy, :new], controller: 'models', param: :model_id do
+          resources :models, only: [:index, :show, :edit, :new], controller: 'models', param: :model_id do
             resources :versions, only: [:new], controller: 'model_versions'
             resources :versions, only: [:show, :edit], controller: 'model_versions', param: :model_version_id
           end
-          post :preview_markdown
         end
 
         namespace :service_desk do
@@ -521,6 +505,9 @@ constraints(Projects::ProjectUrlConstraint.new) do
         namespace :observability do
           resource :setup, only: [:show], controller: 'setup'
           resource :access_requests, only: [:create]
+          # Backend-for-frontend per-user SigNoz session exchange (gated by the
+          # observability_per_user_bff_auth feature flag).
+          resource :session, only: [:create], controller: 'sessions'
         end
         resources :observability, only: [:show], constraints: { id: %r{[a-zA-Z0-9._-]+} }, format: false
         get 'observability/*sub_path', to: 'observability#show', as: :observability_sub_path, format: false,
@@ -604,8 +591,6 @@ constraints(Projects::ProjectUrlConstraint.new) do
 
       resources :notes, only: [:create, :destroy, :update], concerns: :awardable, constraints: { id: /\d+/ } do # rubocop: disable Cop/PutProjectRoutesUnderScope
         member do
-          post :resolve # rubocop:todo Cop/PutProjectRoutesUnderScope
-          delete :resolve, action: :unresolve # rubocop:todo Cop/PutProjectRoutesUnderScope
           get :outdated_line_change # rubocop:todo Cop/PutProjectRoutesUnderScope
         end
       end
@@ -721,14 +706,14 @@ scope path: '(/-/jira)', constraints: Integrations::JiraEncodedUrlConstraint.new
   scope path: '*namespace_id/:project_id',
     namespace_id: Gitlab::Jira::Dvcs::ENCODED_ROUTE_REGEX,
     project_id: Gitlab::Jira::Dvcs::ENCODED_ROUTE_REGEX do
-    get '/', to: redirect { |params, req|
+    get '/', to: redirect { |params, _req|
       ::Gitlab::Jira::Dvcs.restore_full_path(
         namespace: params[:namespace_id],
         project: params[:project_id]
       )
     }
 
-    get 'commit/:id', constraints: { id: Gitlab::Git::Commit::SHA_PATTERN }, to: redirect { |params, req|
+    get 'commit/:id', constraints: { id: Gitlab::Git::Commit::SHA_PATTERN }, to: redirect { |params, _req|
       project_full_path = ::Gitlab::Jira::Dvcs.restore_full_path(
         namespace: params[:namespace_id],
         project: params[:project_id]
@@ -737,7 +722,7 @@ scope path: '(/-/jira)', constraints: Integrations::JiraEncodedUrlConstraint.new
       "/#{project_full_path}/commit/#{params[:id]}"
     }
 
-    get 'tree/*id', as: nil, to: redirect { |params, req|
+    get 'tree/*id', as: nil, to: redirect { |params, _req|
       project_full_path = ::Gitlab::Jira::Dvcs.restore_full_path(
         namespace: params[:namespace_id],
         project: params[:project_id]

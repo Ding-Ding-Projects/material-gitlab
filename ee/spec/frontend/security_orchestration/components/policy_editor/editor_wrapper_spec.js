@@ -2,6 +2,7 @@ import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import {
   APPROVAL_POLICY_TYPE,
@@ -13,7 +14,9 @@ import {
 import { SECURITY_POLICY_ACTIONS } from 'ee/security_orchestration/components/policy_editor/constants';
 import { goToPolicyMR } from 'ee/security_orchestration/components/policy_editor/utils';
 import getSecurityPolicyProjectSub from 'ee/security_orchestration/graphql/queries/security_policy_project_created.subscription.graphql';
+import securityPolicyPermissionsQuery from 'ee/security_orchestration/graphql/queries/security_policy_permissions.query.graphql';
 import EditorWrapper from 'ee/security_orchestration/components/policy_editor/editor_wrapper.vue';
+import DependencyFirewallPolicyEditor from 'ee/security_orchestration/components/policy_editor/dependency_firewall/editor_component.vue';
 import PipelineExecutionPolicyEditor from 'ee/security_orchestration/components/policy_editor/pipeline_execution/editor_component.vue';
 import ScanExecutionPolicyEditor from 'ee/security_orchestration/components/policy_editor/scan_execution/editor_component.vue';
 import ScanResultPolicyEditor from 'ee/security_orchestration/components/policy_editor/scan_result/editor_component.vue';
@@ -59,7 +62,44 @@ describe('EditorWrapper component', () => {
     },
   });
 
+  const getSecurityPolicyProjectSubscriptionPartialErrorHandlerMock = jest.fn().mockResolvedValue({
+    data: {
+      securityPolicyProjectCreated: {
+        project: {
+          name: 'New security policy project',
+          fullPath: 'path/to/new-project',
+          id: '01',
+          branch: {
+            rootRef: 'main',
+          },
+        },
+        status: 'ERROR',
+        errors: ['Failed adding users'],
+      },
+    },
+  });
+
   const defaultProjectPath = 'path/to/project';
+
+  const mockPermissionsResponse = (userPermissions) => ({
+    data: {
+      namespace: userPermissions
+        ? {
+            id: 'gid://gitlab/Namespaces::ProjectNamespace/1',
+            __typename: 'Namespace',
+            userPermissions: {
+              createSecurityPolicy: false,
+              modifySecurityPolicy: false,
+              updateSecurityOrchestrationPolicyProject: false,
+              ...userPermissions,
+              __typename: 'NamespacePermissions',
+            },
+          }
+        : null,
+    },
+  });
+
+  let permissionsHandlerMock;
 
   const findErrorAlert = () => wrapper.findComponentByTestId('error-alert');
   const findPipelineExecutionPolicyEditor = () =>
@@ -68,12 +108,18 @@ describe('EditorWrapper component', () => {
   const findScanResultPolicyEditor = () => wrapper.findComponent(ScanResultPolicyEditor);
   const findVulnerabilityManagementPolicyEditor = () =>
     wrapper.findComponent(VulnerabilityManagementPolicyEditor);
+  const findDependencyFirewallPolicyEditor = () =>
+    wrapper.findComponent(DependencyFirewallPolicyEditor);
 
   const factory = ({
     propsData = {},
     provide = {},
     subscriptionMock = getSecurityPolicyProjectSubscriptionHandlerMock,
+    permissionsHandler = jest
+      .fn()
+      .mockResolvedValue(mockPermissionsResponse({ modifySecurityPolicy: true })),
   } = {}) => {
+    permissionsHandlerMock = permissionsHandler;
     wrapper = shallowMountExtended(EditorWrapper, {
       propsData: {
         selectedPolicy: POLICY_TYPE_COMPONENT_OPTIONS.scanExecution,
@@ -84,13 +130,21 @@ describe('EditorWrapper component', () => {
         policyType: undefined,
         ...provide,
       },
-      apolloProvider: createMockApollo([[getSecurityPolicyProjectSub, subscriptionMock]]),
+      apolloProvider: createMockApollo([
+        [getSecurityPolicyProjectSub, subscriptionMock],
+        [securityPolicyPermissionsQuery, permissionsHandler],
+      ]),
     });
+  };
+
+  const createComponent = async (options) => {
+    factory(options);
+    await waitForPromises();
   };
 
   describe('when there is no existingPolicy', () => {
     describe('project-level', () => {
-      beforeEach(factory);
+      beforeEach(() => createComponent());
 
       it.each`
         component        | findComponent
@@ -128,8 +182,8 @@ describe('EditorWrapper component', () => {
         ${POLICY_TYPE_COMPONENT_OPTIONS.vulnerabilityManagement} | ${findVulnerabilityManagementPolicyEditor} | ${VULNERABILITY_MANAGEMENT_POLICY_TYPE}
       `(
         'renders the policy editor of type $policyType when selected',
-        ({ findComponent, policyType, selectedPolicyType }) => {
-          factory({ propsData: { selectedPolicy: policyType } });
+        async ({ findComponent, policyType, selectedPolicyType }) => {
+          await createComponent({ propsData: { selectedPolicy: policyType } });
           const component = findComponent();
           expect(component.exists()).toBe(true);
           expect(component.props('isEditing')).toBe(false);
@@ -140,8 +194,8 @@ describe('EditorWrapper component', () => {
   });
 
   describe('when there is existingPolicy attached', () => {
-    beforeEach(() => {
-      factory({
+    beforeEach(async () => {
+      await createComponent({
         provide: {
           existingPolicy: mockDastScanExecutionObject,
         },
@@ -154,14 +208,188 @@ describe('EditorWrapper component', () => {
     });
   });
 
+  describe('security policy permissions', () => {
+    const allowedResponse = mockPermissionsResponse({ modifySecurityPolicy: true });
+    const serverError = () =>
+      Object.assign(new Error('Internal Server Error'), { statusCode: 500 });
+
+    const findPermissionsLoader = () => wrapper.findByTestId('permissions-loader');
+    const findPermissionsErrorAlert = () =>
+      wrapper.findComponentByTestId('permissions-error-alert');
+
+    const advanceRetry = async (delay) => {
+      jest.advanceTimersByTime(delay);
+      await waitForPromises();
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Sentry, 'captureException');
+    });
+
+    it('requests the permissions of the namespace', async () => {
+      await createComponent();
+
+      expect(permissionsHandlerMock).toHaveBeenCalledWith({ fullPath: defaultProjectPath });
+    });
+
+    it('shows the skeleton instead of the editor while the permissions load', () => {
+      factory({ permissionsHandler: jest.fn().mockReturnValue(new Promise(() => {})) });
+
+      expect(findPermissionsLoader().exists()).toBe(true);
+      expect(findScanExecutionPolicyEditor().exists()).toBe(false);
+    });
+
+    it.each`
+      createSecurityPolicy | modifySecurityPolicy | disableScanPolicyUpdate
+      ${false}             | ${false}             | ${true}
+      ${true}              | ${false}             | ${false}
+      ${false}             | ${true}              | ${false}
+      ${true}              | ${true}              | ${false}
+    `(
+      'passes disableScanPolicyUpdate $disableScanPolicyUpdate with createSecurityPolicy $createSecurityPolicy and modifySecurityPolicy $modifySecurityPolicy',
+      async ({ createSecurityPolicy, modifySecurityPolicy, disableScanPolicyUpdate }) => {
+        await createComponent({
+          permissionsHandler: jest
+            .fn()
+            .mockResolvedValue(
+              mockPermissionsResponse({ createSecurityPolicy, modifySecurityPolicy }),
+            ),
+        });
+
+        expect(findPermissionsLoader().exists()).toBe(false);
+        expect(findScanExecutionPolicyEditor().props('disableScanPolicyUpdate')).toBe(
+          disableScanPolicyUpdate,
+        );
+      },
+    );
+
+    it('treats a namespace the user cannot read as no permission', async () => {
+      await createComponent({
+        permissionsHandler: jest.fn().mockResolvedValue(mockPermissionsResponse(null)),
+      });
+
+      expect(findScanExecutionPolicyEditor().props('disableScanPolicyUpdate')).toBe(true);
+    });
+
+    describe('with a server error', () => {
+      it('retries and shows the editor once a retry succeeds', async () => {
+        const permissionsHandler = jest
+          .fn()
+          .mockRejectedValueOnce(serverError())
+          .mockResolvedValue(allowedResponse);
+        await createComponent({ permissionsHandler });
+
+        expect(findPermissionsLoader().exists()).toBe(true);
+
+        await advanceRetry(1000);
+
+        expect(permissionsHandler).toHaveBeenCalledTimes(2);
+        expect(findPermissionsLoader().exists()).toBe(false);
+        expect(findScanExecutionPolicyEditor().props('disableScanPolicyUpdate')).toBe(false);
+        expect(Sentry.captureException).not.toHaveBeenCalled();
+      });
+
+      describe('that keeps failing', () => {
+        let permissionsHandler;
+
+        beforeEach(async () => {
+          permissionsHandler = jest.fn().mockRejectedValue(serverError());
+          await createComponent({ permissionsHandler });
+          await advanceRetry(1000);
+          await advanceRetry(3000);
+        });
+
+        it('stops after two retries and shows the warning alert instead of the editor', async () => {
+          await advanceRetry(10000);
+
+          expect(permissionsHandler).toHaveBeenCalledTimes(3);
+          expect(findPermissionsErrorAlert().props()).toMatchObject({
+            variant: 'warning',
+            dismissible: false,
+            primaryButtonText: 'Retry',
+          });
+          expect(findPermissionsErrorAlert().text()).toBe(
+            "Couldn't check your permissions. Editing is off until your permissions load.",
+          );
+          expect(findPermissionsLoader().exists()).toBe(false);
+          expect(findScanExecutionPolicyEditor().exists()).toBe(false);
+          expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+        });
+
+        it('shows the editor once Retry succeeds', async () => {
+          permissionsHandler.mockResolvedValue(allowedResponse);
+          findPermissionsErrorAlert().vm.$emit('primary-action');
+          await waitForPromises();
+
+          expect(permissionsHandler).toHaveBeenCalledTimes(4);
+          expect(findPermissionsErrorAlert().exists()).toBe(false);
+          expect(findScanExecutionPolicyEditor().props('disableScanPolicyUpdate')).toBe(false);
+        });
+      });
+    });
+
+    describe('with a GraphQL error', () => {
+      let permissionsHandler;
+
+      beforeEach(async () => {
+        permissionsHandler = jest
+          .fn()
+          .mockResolvedValue({ errors: [{ message: 'Something went wrong' }] });
+        await createComponent({ permissionsHandler });
+      });
+
+      it('shows the warning alert without retrying', async () => {
+        const requestCount = permissionsHandler.mock.calls.length;
+        await advanceRetry(4000);
+
+        expect(permissionsHandler).toHaveBeenCalledTimes(requestCount);
+        expect(findPermissionsErrorAlert().exists()).toBe(true);
+        expect(findScanExecutionPolicyEditor().exists()).toBe(false);
+        expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('without permission', () => {
+      const permissionsHandler = jest.fn().mockResolvedValue(mockPermissionsResponse({}));
+
+      it.each`
+        selectedPolicy                                     | findComponent
+        ${POLICY_TYPE_COMPONENT_OPTIONS.pipelineExecution} | ${findPipelineExecutionPolicyEditor}
+        ${POLICY_TYPE_COMPONENT_OPTIONS.scanExecution}     | ${findScanExecutionPolicyEditor}
+        ${POLICY_TYPE_COMPONENT_OPTIONS.approval}          | ${findScanResultPolicyEditor}
+      `(
+        'passes disableScanPolicyUpdate to the $selectedPolicy.value editor',
+        async ({ selectedPolicy, findComponent }) => {
+          await createComponent({ propsData: { selectedPolicy }, permissionsHandler });
+
+          expect(findComponent().props('disableScanPolicyUpdate')).toBe(true);
+        },
+      );
+
+      it.each`
+        selectedPolicy                                           | findComponent
+        ${POLICY_TYPE_COMPONENT_OPTIONS.vulnerabilityManagement} | ${findVulnerabilityManagementPolicyEditor}
+        ${POLICY_TYPE_COMPONENT_OPTIONS.dependencyFirewall}      | ${findDependencyFirewallPolicyEditor}
+      `(
+        'does not pass disableScanPolicyUpdate to the $selectedPolicy.value editor, which does not declare the prop',
+        async ({ selectedPolicy, findComponent }) => {
+          await createComponent({ propsData: { selectedPolicy }, permissionsHandler });
+
+          expect(findComponent().exists()).toBe(true);
+          expect(findComponent().attributes('disable-scan-policy-update')).toBeUndefined();
+        },
+      );
+    });
+  });
+
   describe('subscription', () => {
-    it('subscribes to the newlyCreatedPolicyProject subscription', () => {
-      factory();
+    it('subscribes to the newlyCreatedPolicyProject subscription', async () => {
+      await createComponent();
       expect(getSecurityPolicyProjectSubscriptionHandlerMock).toHaveBeenCalledTimes(1);
     });
 
     it('updates the project when the subscription fulfills with a project', async () => {
-      factory({
+      await createComponent({
         provide: {
           namespacePath: 'path/to/namespace',
         },
@@ -172,7 +400,7 @@ describe('EditorWrapper component', () => {
     });
 
     it('shows the errors when the subscription fails to create due to an SPP already existing with the same name, but not linked', async () => {
-      factory({
+      await createComponent({
         subscriptionMock: getSecurityPolicyProjectSubscriptionErrorAsDataHandlerMock,
       });
       await waitForPromises();
@@ -186,7 +414,7 @@ describe('EditorWrapper component', () => {
       const getSecurityPolicyProjectSubscriptionErrorHandlerMock = jest
         .fn()
         .mockRejectedValue({ message: 'error' });
-      factory({
+      await createComponent({
         subscriptionMock: getSecurityPolicyProjectSubscriptionErrorHandlerMock,
       });
       await waitForPromises();
@@ -199,7 +427,7 @@ describe('EditorWrapper component', () => {
 
     it('uses the new security policy project if creating a policy fails the first time', async () => {
       goToPolicyMR.mockRejectedValueOnce([{}]);
-      factory();
+      await createComponent();
       await waitForPromises();
       expect(getSecurityPolicyProjectSubscriptionHandlerMock).toHaveBeenCalledTimes(1);
       findScanExecutionPolicyEditor().vm.$emit('save', {
@@ -218,6 +446,7 @@ describe('EditorWrapper component', () => {
       expect(goToPolicyMR).toHaveBeenCalledTimes(2);
       expect(goToPolicyMR).toHaveBeenCalledWith({
         action: SECURITY_POLICY_ACTIONS.APPEND,
+        alerts: [],
         assignedPolicyProject: {
           branch: 'main',
           fullPath: 'path/to/new-project',
@@ -232,10 +461,68 @@ describe('EditorWrapper component', () => {
     });
   });
 
+  describe('when the policy project is created with errors', () => {
+    let resolveSubscription;
+
+    beforeEach(async () => {
+      const subscriptionMock = jest.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveSubscription = resolve;
+          }),
+      );
+      await createComponent({ subscriptionMock });
+    });
+
+    const createPolicyProject = async () => {
+      resolveSubscription(await getSecurityPolicyProjectSubscriptionPartialErrorHandlerMock());
+      await waitForPromises();
+    };
+
+    it('creates the MR and shows the errors on the MR page', async () => {
+      findScanExecutionPolicyEditor().vm.$emit('save', {
+        action: SECURITY_POLICY_ACTIONS.APPEND,
+        policy: mockDastScanExecutionManifest,
+      });
+      await createPolicyProject();
+
+      expect(goToPolicyMR).toHaveBeenCalledWith(
+        expect.objectContaining({
+          alerts: [
+            {
+              id: 'security-policy-project-errors',
+              message: 'Failed adding users',
+              variant: 'warning',
+            },
+          ],
+          assignedPolicyProject: expect.objectContaining({ fullPath: 'path/to/new-project' }),
+        }),
+      );
+    });
+
+    it('does not carry the errors over when retrying after the MR creation fails', async () => {
+      goToPolicyMR.mockRejectedValueOnce(new Error('MR creation failed'));
+      findScanExecutionPolicyEditor().vm.$emit('save', {
+        action: SECURITY_POLICY_ACTIONS.APPEND,
+        policy: mockDastScanExecutionManifest,
+      });
+      await createPolicyProject();
+
+      findScanExecutionPolicyEditor().vm.$emit('save', {
+        action: SECURITY_POLICY_ACTIONS.APPEND,
+        policy: mockDastScanExecutionManifest,
+      });
+      await waitForPromises();
+
+      expect(goToPolicyMR).toHaveBeenCalledTimes(2);
+      expect(goToPolicyMR).toHaveBeenLastCalledWith(expect.objectContaining({ alerts: [] }));
+    });
+  });
+
   describe('creating an MR with the policy changes', () => {
     describe('without an assigned policy project', () => {
       it('does not make the request to create the MR without an assigned policy project', async () => {
-        await factory({
+        await createComponent({
           subscriptionMock: getSecurityPolicyProjectSubscriptionErrorAsDataHandlerMock,
         });
         findScanExecutionPolicyEditor().vm.$emit('save', {
@@ -247,13 +534,40 @@ describe('EditorWrapper component', () => {
       });
     });
 
+    describe('with a linked policy project the user cannot read', () => {
+      beforeEach(() =>
+        createComponent({
+          provide: { assignedPolicyProject: { linkedButUnreadable: true } },
+        }),
+      );
+
+      it('shows the unreadable policy project alert', () => {
+        expect(wrapper.findByTestId('unreadable-policy-project-alert').text()).toBe(
+          'You cannot save policies because you do not have access to the linked security policy project.',
+        );
+      });
+
+      it('blocks the save instead of creating a policy project', async () => {
+        findScanExecutionPolicyEditor().vm.$emit('save', {
+          action: SECURITY_POLICY_ACTIONS.APPEND,
+          policy: mockDastScanExecutionManifest,
+        });
+        await waitForPromises();
+
+        expect(goToPolicyMR).not.toHaveBeenCalled();
+        expect(findErrorAlert().props('title')).toBe(
+          'You cannot save policies because you do not have access to the linked security policy project.',
+        );
+      });
+    });
+
     describe('existing policy', () => {
       it.each`
         status                            | action
         ${'to update an existing policy'} | ${SECURITY_POLICY_ACTIONS.REPLACE}
         ${'to delete an existing policy'} | ${SECURITY_POLICY_ACTIONS.REMOVE}
       `('makes the request to "goToPolicyMR" $status', async ({ action }) => {
-        factory({
+        await createComponent({
           provide: {
             existingPolicy: mockDastScanExecutionObject,
           },
@@ -267,6 +581,7 @@ describe('EditorWrapper component', () => {
         expect(goToPolicyMR).toHaveBeenCalledTimes(1);
         expect(goToPolicyMR).toHaveBeenCalledWith({
           action,
+          alerts: [],
           assignedPolicyProject: {
             name: 'New security policy project',
             fullPath: 'path/to/new-project',
@@ -283,7 +598,7 @@ describe('EditorWrapper component', () => {
 
     describe('compliance framework migration', () => {
       it('passes extra merge request input to goToPolicyMR', async () => {
-        factory({
+        await createComponent({
           provide: {
             existingPolicy: mockDastScanExecutionObject,
           },
@@ -315,7 +630,7 @@ describe('EditorWrapper component', () => {
       it('passes down an error with the cause of `approvers_ids` and does not display an error', async () => {
         const error = createError([approverCause]);
         goToPolicyMR.mockRejectedValue(error);
-        factory();
+        await createComponent();
         await findScanExecutionPolicyEditor().vm.$emit('save', {
           action: SECURITY_POLICY_ACTIONS.APPEND,
           policy: mockDastScanExecutionManifest,
@@ -332,7 +647,7 @@ describe('EditorWrapper component', () => {
       it('passes down an error with the cause of `action` and does not display an error', async () => {
         const error = createError([approverCause]);
         goToPolicyMR.mockRejectedValue(error);
-        factory();
+        await createComponent();
         await findScanExecutionPolicyEditor().vm.$emit('save', {
           action: SECURITY_POLICY_ACTIONS.APPEND,
           policy: mockDastScanExecutionManifest,
@@ -353,7 +668,7 @@ describe('EditorWrapper component', () => {
           cause: { field: 'branches' },
         };
         goToPolicyMR.mockRejectedValue(branchesError);
-        factory();
+        await createComponent();
         await findScanExecutionPolicyEditor().vm.$emit('save', {
           action: SECURITY_POLICY_ACTIONS.APPEND,
           policy: mockDastScanExecutionManifest,
@@ -372,7 +687,7 @@ describe('EditorWrapper component', () => {
 
       it('does not pass down an error with an unknown cause and displays an error', async () => {
         goToPolicyMR.mockRejectedValue(createError([unknownCause]));
-        factory();
+        await createComponent();
         await findScanExecutionPolicyEditor().vm.$emit('save', {
           action: SECURITY_POLICY_ACTIONS.APPEND,
           policy: mockDastScanExecutionManifest,
@@ -392,7 +707,7 @@ describe('EditorWrapper component', () => {
           cause: [{ field: 'time_window', index: 0 }],
         };
         goToPolicyMR.mockRejectedValueOnce(timeWindowError);
-        factory();
+        await createComponent();
 
         findScanExecutionPolicyEditor().vm.$emit('save', {
           action: SECURITY_POLICY_ACTIONS.APPEND,
@@ -416,7 +731,7 @@ describe('EditorWrapper component', () => {
       it('handles mixed errors', async () => {
         const error = createError([approverCause, branchesCause, unknownCause]);
         goToPolicyMR.mockRejectedValue(error);
-        factory();
+        await createComponent();
         await findScanExecutionPolicyEditor().vm.$emit('save', {
           action: SECURITY_POLICY_ACTIONS.APPEND,
           policy: mockDastScanExecutionManifest,

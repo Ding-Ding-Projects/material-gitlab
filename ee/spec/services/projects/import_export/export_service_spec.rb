@@ -12,7 +12,7 @@ RSpec.describe Projects::ImportExport::ExportService do
 
       let(:shared) { project_template.import_export_shared }
 
-      subject { described_class.new(project_template, user).execute }
+      subject(:execute) { described_class.new(project_template, user).execute }
 
       context 'instance-level custom project templates' do
         before do
@@ -20,21 +20,21 @@ RSpec.describe Projects::ImportExport::ExportService do
         end
 
         it 'succeeds' do
-          expect(Gitlab::ImportExport::Saver).to receive(:save).with(exportable: project_template, shared: shared, user: user).and_return(true)
+          expect(Gitlab::ImportExport::Saver).to receive(:save).with(exportable: project_template, shared: shared, user: user, upload: nil).and_return(true)
 
-          subject
+          execute
         end
       end
 
       context 'group-level custom project templates' do
         before do
-          group.update!(custom_project_templates_group_id: subgroup.id)
+          create(:namespace_template_setting, namespace: group, custom_project_templates_group_id: subgroup.id)
         end
 
         it 'succeeds' do
-          expect(Gitlab::ImportExport::Saver).to receive(:save).with(exportable: project_template, shared: shared, user: user).and_return(true)
+          expect(Gitlab::ImportExport::Saver).to receive(:save).with(exportable: project_template, shared: shared, user: user, upload: nil).and_return(true)
 
-          subject
+          execute
         end
       end
     end

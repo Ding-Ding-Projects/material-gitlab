@@ -1,5 +1,5 @@
 import { GlSprintf } from '@gitlab/ui';
-import { shallowMount } from '@vue/test-utils';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import IssueCount from '~/boards/components/item_count.vue';
 
 describe('IssueCount', () => {
@@ -8,10 +8,11 @@ describe('IssueCount', () => {
   let currentCount;
 
   const createComponent = (props) => {
-    wrapper = shallowMount(IssueCount, { propsData: props });
+    wrapper = shallowMountExtended(IssueCount, { propsData: props });
   };
 
   const findGlSprintf = () => wrapper.findComponent(GlSprintf);
+  const findItemsCount = () => wrapper.findByTestId('board-items-count');
 
   afterEach(() => {
     maxCount = 0;
@@ -26,9 +27,7 @@ describe('IssueCount', () => {
     });
 
     it('contains currentCount in the template', () => {
-      expect(wrapper.find('[data-testid="board-items-count"]').text()).toEqual(
-        String(currentCount),
-      );
+      expect(findItemsCount().text()).toEqual(String(currentCount));
     });
 
     it('does not contains maxCount in the template', () => {
@@ -45,17 +44,17 @@ describe('IssueCount', () => {
     });
 
     it('contains issueSize in the template', () => {
-      expect(wrapper.find('[data-testid="board-items-count"]').text()).toEqual(
-        String(currentCount),
-      );
+      expect(findItemsCount().text()).toEqual(String(currentCount));
     });
 
     it('contains maxCount in the template', () => {
       expect(findGlSprintf().attributes('message')).toContain(`/ %{maxCount}`);
     });
 
-    it('does not have red text when issueSize is less than maxCount', () => {
-      expect(wrapper.classes('.gl-text-red-700')).toBe(false);
+    describe('when issueSize is less than maxCount', () => {
+      it('does not have red text', () => {
+        expect(wrapper.find('.gl-text-red-700').exists()).toBe(false);
+      });
     });
   });
 
@@ -68,9 +67,7 @@ describe('IssueCount', () => {
     });
 
     it('contains issueSize in the template', () => {
-      expect(wrapper.find('[data-testid="board-items-count"]').text()).toEqual(
-        String(currentCount),
-      );
+      expect(findItemsCount().text()).toEqual(String(currentCount));
     });
 
     it('contains maxCount in the template', () => {

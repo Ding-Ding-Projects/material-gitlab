@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Google Play
 ---
 
@@ -31,7 +31,7 @@ Google Playインテグレーションは、[fastlane](https://fastlane.tools/)�
 
 ## GitLabでインテグレーションを有効にする {#enable-the-integration-in-gitlab}
 
-前提要件: 
+前提条件: 
 
 - [Google Play Console](https://play.google.com/console/developers)デベロッパーアカウントが必要です。
 - Google Cloud Consoleから[プロジェクトの新しいサービスアカウントキーを生成する](https://developers.google.com/android-publisher/getting_started)必要があります。
@@ -44,7 +44,7 @@ GitLabでGoogle Playインテグレーションを有効にするには:
 1. **インテグレーションを有効にする**で、**有効**チェックボックスを選択します。
 1. **Package name**（パッケージ名）に、アプリのパッケージ名を入力します（例: `com.gitlab.app_name`）。
 1. オプション。**保護ブランチと保護タグのみ**で、**保護ブランチと保護タグにのみ変数を設定する**チェックボックスを選択します。
-1. **サービスアカウントキー (.json)**で、キーファイルをドラッグまたはアップロードします。
+1. **サービスアカウントキー (.JSON)**で、キーファイルをドラッグまたはアップロードします。
 1. オプション。**テスト設定**を選択します。
 1. **変更を保存**を選択します。
 

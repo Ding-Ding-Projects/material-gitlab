@@ -2,16 +2,16 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::GitalyClient::ObjectPoolService, feature_category: :source_code_management do
+RSpec.describe Gitlab::GitalyClient::ObjectPoolService, :skip_gitaly_mvcc, feature_category: :source_code_management do
   let(:pool_repository) { create(:pool_repository) }
   let(:project) { pool_repository.source_project }
   let(:raw_repository) { project.repository.raw }
   let(:object_pool) { pool_repository.object_pool }
 
-  subject { described_class.new(object_pool) }
+  subject(:service) { described_class.new(object_pool) }
 
   before do
-    subject.create(raw_repository) # rubocop:disable Rails/SaveBang -- This is a gitaly call
+    service.create(raw_repository) # rubocop:disable Rails/SaveBang -- This is a gitaly call
     ::Gitlab::GitalyClient.clear_stubs!
   end
 
@@ -28,20 +28,20 @@ RSpec.describe Gitlab::GitalyClient::ObjectPoolService, feature_category: :sourc
           .and_return(instance_double(GRPC::ActiveCall::Operation, execute: nil, trailing_metadata: {}))
       end
 
-      subject.create(raw_repository) # rubocop:disable Rails/SaveBang -- This is a gitaly call
+      service.create(raw_repository) # rubocop:disable Rails/SaveBang -- This is a gitaly call
     end
   end
 
   describe '#delete' do
     it 'removes the repository from disk' do
-      subject.delete
+      service.delete
 
       expect(object_pool.repository.exists?).to be(false)
     end
 
     context 'when called twice' do
       it "doesn't raise an error" do
-        subject.delete
+        service.delete
 
         expect { object_pool.delete }.not_to raise_error
       end
@@ -51,7 +51,7 @@ RSpec.describe Gitlab::GitalyClient::ObjectPoolService, feature_category: :sourc
   describe '#fetch' do
     context 'without changes' do
       it 'fetches changes' do
-        expect(subject.fetch(project.repository)).to eq(Gitaly::FetchIntoObjectPoolResponse.new)
+        expect(service.fetch(project.repository)).to eq(Gitaly::FetchIntoObjectPoolResponse.new)
       end
     end
 
@@ -71,7 +71,7 @@ RSpec.describe Gitlab::GitalyClient::ObjectPoolService, feature_category: :sourc
         expect(project.repository.ref_exists?(source_ref)).to be(true)
         expect(object_pool.repository.ref_exists?(pool_ref)).to be(false)
 
-        subject.fetch(project.repository)
+        service.fetch(project.repository)
 
         # The fetch should've created the reference in the object pool.
         expect(object_pool.repository.ref_exists?(pool_ref)).to be(true)

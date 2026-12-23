@@ -24,7 +24,7 @@ module EE
       end
 
       def seats
-        @seats ||= root_namespace.gitlab_subscription.seats
+        @seats ||= root_namespace.actual_gitlab_subscription.seats
       end
     end
   end

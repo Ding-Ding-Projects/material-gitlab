@@ -3,8 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe BuildArtifactEntity do
-  let_it_be(:job) { create(:ci_build) }
-  let_it_be(:artifact) { create(:ci_job_artifact, :codequality, expire_at: 1.hour.from_now, job: job) }
+  let(:job) { build_stubbed(:ci_build) }
+  let(:artifact) do
+    build_stubbed(:ci_job_artifact, :codequality, expire_at: 1.hour.from_now, job: job, project: job.project)
+  end
 
   let(:options) { { request: double } }
 
@@ -13,22 +15,22 @@ RSpec.describe BuildArtifactEntity do
   end
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     it 'contains job name' do
-      expect(subject[:name]).to eq "test:codequality"
+      expect(json[:name]).to eq "test:codequality"
     end
 
     it 'exposes information about the file type' do
-      expect(subject).to include(:file_type)
+      expect(json).to include(:file_type)
     end
 
     it 'exposes information about expiration of artifacts' do
-      expect(subject).to include(:expired, :expire_at)
+      expect(json).to include(:expired, :expire_at)
     end
 
     it 'exposes the artifact download path' do
-      expect(subject[:path]).to include "jobs/#{job.id}/artifacts/download?file_type=codequality"
+      expect(json[:path]).to include "jobs/#{job.id}/artifacts/download?file_type=codequality"
     end
 
     context 'when project is specified in options' do
@@ -37,7 +39,7 @@ RSpec.describe BuildArtifactEntity do
       it 'doesnt get a project from the artifact' do
         expect(artifact).not_to receive(:project)
 
-        subject
+        json
       end
     end
   end

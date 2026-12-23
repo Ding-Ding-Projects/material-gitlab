@@ -12,9 +12,9 @@ module Gitlab
             valid = input.respond_to?(:values)
             valid &&= input.values.all? { |value| value.respond_to?(:to_i) }
 
-            unless valid
-              raise WrongInsightsFormatError, "Expected `input` to be of the form `Hash[Symbol|String, Integer]`, #{input} given!"
-            end
+            return if valid
+
+            raise WrongInsightsFormatError, "Expected `input` to be of the form `Hash[Symbol|String, Integer]`, #{input} given!"
           end
 
           # input - A hash of the form `Hash[Symbol|String, Integer]`, e.g.

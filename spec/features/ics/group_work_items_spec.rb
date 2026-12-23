@@ -15,7 +15,7 @@ RSpec.describe 'Group Work Items Calendar Feed', feature_category: :planning_vie
           sign_in user
           visit group_work_items_path(group, :ics)
 
-          expect(response_headers['Content-Type']).to have_content('text/calendar')
+          expect(response_headers['Content-Type']).to have_text('text/calendar')
           expect(body).to have_text('BEGIN:VCALENDAR')
         end
       end
@@ -26,7 +26,7 @@ RSpec.describe 'Group Work Items Calendar Feed', feature_category: :planning_vie
           page.driver.header('Referer', group_work_items_url(group, host: Settings.gitlab.base_url))
           visit group_work_items_path(group, :ics)
 
-          expect(response_headers['Content-Type']).to have_content('text/plain')
+          expect(response_headers['Content-Type']).to have_text('text/plain')
           expect(body).to have_text('BEGIN:VCALENDAR')
         end
       end
@@ -38,7 +38,7 @@ RSpec.describe 'Group Work Items Calendar Feed', feature_category: :planning_vie
 
         visit group_work_items_path(group, :ics, private_token: personal_access_token.token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end
@@ -47,7 +47,7 @@ RSpec.describe 'Group Work Items Calendar Feed', feature_category: :planning_vie
       it 'renders calendar feed' do
         visit group_work_items_path(group, :ics, feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end

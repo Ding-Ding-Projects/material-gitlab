@@ -6,7 +6,21 @@ class NoteDiffFile < ApplicationRecord
   include Importable
   include Notes::WithAssociatedNote
 
+  # Looks the notes up by `commit_id` first, in a materialized CTE, and filters on project and type
+  # afterwards. Filtering on `project_id` in the same query lets the planner pick a bitmap scan of
+  # `index_notes_on_project_id_and_noteable_type`, whose cost grows with the project's note count.
   scope :referencing_sha, ->(oids, project_id:) do
+    notes = Note.where(commit_id: oids).select(:id, :project_id, :type)
+    candidate_notes = Gitlab::SQL::CTE.new(:candidate_notes, notes)
+
+    with(candidate_notes.to_arel)
+      .joins('INNER JOIN candidate_notes ON candidate_notes.id = note_diff_files.diff_note_id')
+      .where(candidate_notes: { project_id: project_id, type: DiffNote.sti_name })
+  end
+
+  # Remove together with the bound_repository_cleanup_transactions feature flag.
+  # https://gitlab.com/gitlab-org/gitlab/-/work_items/638388
+  scope :legacy_referencing_sha, ->(oids, project_id:) do
     joins(:diff_note).where(notes: { project_id: project_id, commit_id: oids })
   end
 

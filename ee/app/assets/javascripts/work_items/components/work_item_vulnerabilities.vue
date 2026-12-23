@@ -4,7 +4,6 @@ import { n__, s__, sprintf } from '~/locale';
 import { createAlert } from '~/alert';
 import { VULNERABILITIES_ITEMS_ANCHOR } from '~/work_items/constants';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import WorkItemChildrenLoadMore from '~/work_items/components/shared/work_item_children_load_more.vue';
 import { findVulnerabilitiesWidget } from '~/work_items/utils';
 import workItemVulnerabilitiesQuery from '../graphql/work_item_vulnerabilities.query.graphql';
@@ -20,7 +19,6 @@ export default {
     WorkItemVulnerabilityItem,
     WorkItemChildrenLoadMore,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     workItemFullPath: {
       type: String,
@@ -65,7 +63,6 @@ export default {
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {

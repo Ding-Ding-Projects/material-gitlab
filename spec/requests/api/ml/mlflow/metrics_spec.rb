@@ -58,6 +58,8 @@ RSpec.describe API::Ml::Mlflow::Metrics, feature_category: :mlops do
       end
     end
 
+    it_behaves_like 'MLflow|tracks the internal event', 'get_mlflow_metric_history'
+
     it 'returns metric history ordered by step', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
 

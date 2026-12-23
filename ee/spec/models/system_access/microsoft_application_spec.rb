@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe SystemAccess::MicrosoftApplication, feature_category: :system_access do
   it { is_expected.to belong_to(:namespace).optional }
 
-  it do
+  it 'has one Microsoft Graph access token keyed by system_access_microsoft_application_id' do
     is_expected
       .to have_one(:system_access_microsoft_graph_access_token)
             .class_name('SystemAccess::MicrosoftGraphAccessToken')

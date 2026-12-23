@@ -58,12 +58,14 @@ describe('Packages Settings', () => {
   const findGenericSettings = () => wrapper.findByTestId('generic-settings');
   const findNugetSettings = () => wrapper.findByTestId('nuget-settings');
   const findTerraformModuleSettings = () => wrapper.findByTestId('terraform-module-settings');
+  const findRubygemsSettings = () => wrapper.findByTestId('rubygems-settings');
 
   const findMavenDuplicatedSettingsToggle = () => findMavenSettings().findComponent(GlToggle);
   const findGenericDuplicatedSettingsToggle = () => findGenericSettings().findComponent(GlToggle);
   const findNugetDuplicatedSettingsToggle = () => findNugetSettings().findComponent(GlToggle);
   const findTerraformModuleDuplicatedSettingsToggle = () =>
     findTerraformModuleSettings().findComponent(GlToggle);
+  const findRubygemsDuplicatedSettingsToggle = () => findRubygemsSettings().findComponent(GlToggle);
   const findMavenDuplicatedSettingsExceptionsInput = () =>
     findMavenSettings().findComponent(ExceptionsInput);
   const findGenericDuplicatedSettingsExceptionsInput = () =>
@@ -72,6 +74,8 @@ describe('Packages Settings', () => {
     findNugetSettings().findComponent(ExceptionsInput);
   const findTerraformModuleDuplicatedSettingsExceptionsInput = () =>
     findTerraformModuleSettings().findComponent(ExceptionsInput);
+  const findRubygemsDuplicatedSettingsExceptionsInput = () =>
+    findRubygemsSettings().findComponent(ExceptionsInput);
 
   const fillApolloCache = () => {
     apolloProvider.defaultClient.cache.writeQuery({
@@ -313,6 +317,65 @@ describe('Packages Settings', () => {
           terraformModuleDuplicateExceptionRegex: ')',
           namespacePath: 'foo_group_path',
         },
+      });
+    });
+  });
+
+  describe('rubygems settings', () => {
+    it('exists', () => {
+      mountComponent({ mountFn: mountExtended });
+
+      expect(findRubygemsSettings().find('td').text()).toBe('RubyGems');
+    });
+
+    it('renders toggle', () => {
+      mountComponent({ mountFn: mountExtended });
+
+      expect(findRubygemsDuplicatedSettingsToggle().props()).toMatchObject({
+        label: DUPLICATES_TOGGLE_LABEL,
+        value: false,
+        disabled: false,
+        labelPosition: 'hidden',
+      });
+    });
+
+    it('renders ExceptionsInput and assigns duplication allowness and exception props', () => {
+      mountComponent({ mountFn: mountExtended });
+
+      expect(findRubygemsDuplicatedSettingsExceptionsInput().props()).toMatchObject({
+        duplicateExceptionRegex: '',
+        duplicateExceptionRegexError: '',
+        loading: false,
+        name: 'rubygemsDuplicateExceptionRegex',
+        id: 'rubygems-duplicated-settings-regex-input',
+      });
+    });
+
+    it('on toggle change calls the mutation', () => {
+      const mutationResolver = jest.fn().mockResolvedValue(groupPackageSettingsMutationMock());
+      mountComponent({ mountFn: mountExtended, mutationResolver });
+
+      fillApolloCache();
+
+      findRubygemsDuplicatedSettingsToggle().vm.$emit('change', true);
+
+      expect(mutationResolver).toHaveBeenCalledWith({
+        input: { rubygemsDuplicatesAllowed: true, namespacePath: 'foo_group_path' },
+      });
+    });
+
+    it('on update event calls the mutation', () => {
+      const mutationResolver = jest.fn().mockResolvedValue(groupPackageSettingsMutationMock());
+      mountComponent({ mountFn: mountExtended, mutationResolver });
+
+      fillApolloCache();
+
+      findRubygemsDuplicatedSettingsExceptionsInput().vm.$emit('update', {
+        rubygemsDuplicateExceptionRegex: ')',
+      });
+
+      expect(mutationResolver).toHaveBeenCalledWith({
+        input: { rubygemsDuplicateExceptionRegex: ')', namespacePath: 'foo_group_path' },
       });
     });
   });

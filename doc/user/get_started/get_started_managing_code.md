@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Build, track, and deliver the code for your project.
 title: Get started managing code
 ---
@@ -74,7 +74,7 @@ To commit your changes, first copy them:
 To copy files between branches, you create a merge request.
 How you do this depends on where you authored the code and the tools you use to create it.
 But the idea is to create a merge request that takes the contents of your source branch
-and proposes combining it into the target branch.
+and proposes combining them into the target branch.
 
 For more information, see:
 

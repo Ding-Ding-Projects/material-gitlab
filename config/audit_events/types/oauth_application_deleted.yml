@@ -7,4 +7,4 @@ feature_category: authorization
 milestone: '19.0'
 saved_to_database: true
 streamed: true
-scope: [User]
+scope: [User, Group]

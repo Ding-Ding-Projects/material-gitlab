@@ -53,16 +53,16 @@ such as the value of a setting or the count of rows in a database table.
 
 ## Instrumentation
 
-- To create an instrumentation plan, use this [template](https://gitlab.com/gitlab-org/gitlab/-/issues/new?description_template=Usage+Data+Instrumentation).
+- To create an instrumentation plan, use this [template](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?description_template=Usage+Data+Instrumentation).
 - To instrument an event-based metric, see the [internal event tracking quick start guide](internal_event_instrumentation/quick_start.md).
 - To instrument a metric that observes the GitLab instances state, see [the metrics instrumentation](metrics/metrics_instrumentation.md).
 
 ## Data discovery
 
-Event and metrics data is ultimately stored in our [Snowflake data warehouse](https://handbook.gitlab.com/handbook/business-technology/data-team/platform/snowflake/).
-It can either be accessed directly via SQL in Snowflake for [ad-hoc analyses](https://handbook.gitlab.com/handbook/business-technology/data-team/platform/#snowflake-analyst) or visualized in our data visualization tool
-[Tableau](https://handbook.gitlab.com/handbook/business-technology/data-team/platform/tableau/), which has access to Snowflake.
-Both platforms need an access request ([Snowflake](https://handbook.gitlab.com/handbook/business-technology/data-team/platform/#warehouse-access), [Tableau](https://handbook.gitlab.com/handbook/business-technology/data-team/platform/tableau/#tableau-online-access)).
+Event and metrics data is ultimately stored in our [Snowflake data warehouse](https://handbook.gitlab.com/handbook/enterprise-data/platform/snowflake/).
+It can either be accessed directly via SQL in Snowflake for [ad-hoc analyses](https://handbook.gitlab.com/handbook/enterprise-data/platform/snowflake/#logging-in) or visualized in our data visualization tool
+[Tableau](https://handbook.gitlab.com/handbook/enterprise-data/platform/tableau/), which has access to Snowflake.
+Both platforms need an access request ([Snowflake](https://handbook.gitlab.com/handbook/enterprise-data/platform/#warehouse-access), [Tableau](https://handbook.gitlab.com/handbook/enterprise-data/platform/tableau/#access)).
 
 > [!note]
 > To track user interactions in the browser, Do-Not-Track (DNT) needs to be disabled. DNT is disabled by default for most browsers.
@@ -142,12 +142,12 @@ The [Product Analytics group's dashboard](https://gitlab.com/gitlab-org/analytic
 
 For GitLab there is an essential difference in analytics setup between GitLab.com and GitLab Self-Managed or GitLab Dedicated instances.
 
-### Self-Managed and Dedicated
+### GitLab Self-Managed and GitLab Dedicated
 
 > [!note]
-> Starting with version 18.0, we collect event-level data on both Self-Managed and Dedicated instances, providing more detailed insights into product usage.
+> Starting with version 18.0, we collect event-level data on both GitLab Self-Managed and Dedicated instances, providing more detailed insights into product usage.
 
-**For GitLab 18.0 and later**: Self-Managed and Dedicated instances collect event-level data, providing the same detailed insights available on GitLab.com.
+**For GitLab 18.0 and later**: GitLab Self-Managed and Dedicated instances collect event-level data, providing the same detailed insights available on GitLab.com.
 
 **For versions prior to 18.0**: Only aggregated metrics are available. These metrics are computed once per week on a randomly chosen day and forwarded to [Version App](https://version.gitlab.com) via a process called Service Ping. Only the metrics that were instrumented up to the version the instance is running are available. For example, if a metric is instrumented during the development of version 17.9, it will be available on instances running version 17.9 or later, but not on instances running earlier versions such as 17.8.
 The received payloads are imported into our Data Warehouse once per day.
@@ -169,7 +169,7 @@ The propagation process takes multiple hours to complete. The following diagram 
 
 #### Pre-computed metrics
 
-Metrics are computed once per week like on Self-Managed, with the only difference being that most of the computation takes place within the Warehouse rather than within the instance.
+Metrics are computed once per week like on GitLab Self-Managed, with the only difference being that most of the computation takes place within the Warehouse rather than within the instance.
 For GitLab.com this process is started on Monday morning and computes metrics for the time-frame from Sunday 23:59 UTC to this Sunday 23:59 UTC.
 
 The following diagram illustrates the process:
@@ -180,8 +180,8 @@ The following diagram illustrates the process:
 
 ## Data flow
 
-On SaaS and Self-Managed instances (starting with GitLab 18.0), event records are directly sent to a collection system called Snowplow and imported into our data warehouse.
-For Self-Managed instances on versions prior to 18.0, only event counts are recorded locally. Every week, a process called Service Ping sends the current
+On SaaS and GitLab Self-Managed instances (starting with GitLab 18.0), event records are directly sent to a collection system called Snowplow and imported into our data warehouse.
+For GitLab Self-Managed instances on versions prior to 18.0, only event counts are recorded locally. Every week, a process called Service Ping sends the current
 values for all pre-defined and active metrics to our data warehouse. For GitLab.com, metrics are calculated directly in the data warehouse.
 
 The following chart aims to illustrate this data flow:
@@ -213,9 +213,9 @@ flowchart LR;
 
 ## Data Privacy
 
-**For GitLab 18.0 and later**: GitLab collects event-level data from Self-Managed instances with pseudonymized identifiers to protect privacy.
+**For GitLab 18.0 and later**: GitLab collects event-level data from GitLab Self-Managed instances with pseudonymized identifiers to protect privacy.
 
-**For versions prior to 18.0**: GitLab only receives event counts or similarly aggregated information from Self-Managed instances. For the GitLab.com version, user identifiers for individual events are pseudonymized.
+**For versions prior to 18.0**: GitLab only receives event counts or similarly aggregated information from GitLab Self-Managed instances. For the GitLab.com version, user identifiers for individual events are pseudonymized.
 An exact description on what kind of data is being collected through the Internal Analytics system is given in our [handbook](https://handbook.gitlab.com/handbook/legal/privacy/customer-product-usage-information/).
 
 ## Contribution guidelines

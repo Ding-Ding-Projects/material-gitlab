@@ -16,6 +16,18 @@ export default {
       type: Boolean,
       required: true,
     },
+    // Renders the heading at the level the redesigned group settings use.
+    sectioned: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    sectionedHeadingTag: {
+      type: String,
+      required: false,
+      default: 'h3',
+      validator: (value) => ['h2', 'h3', 'h4'].includes(value),
+    },
   },
   emits: ['mcp-change'],
   methods: {
@@ -26,10 +38,14 @@ export default {
 };
 </script>
 <template>
-  <div v-if="showMcp" class="gl-flex gl-flex-col">
-    <h2 class="gl-heading-3 gl-mb-2 gl-mt-6" data-testid="tools-subsection-header">
+  <div v-if="showMcp" class="gl-mt-6">
+    <component
+      :is="sectioned ? sectionedHeadingTag : 'h2'"
+      :class="sectioned ? 'gl-heading-4 gl-mb-2' : 'gl-heading-3 gl-mb-2'"
+      data-testid="tools-subsection-header"
+    >
       {{ s__('AiPowered|Tools') }}
-    </h2>
+    </component>
     <p class="gl-text-subtle" data-testid="tools-subsection-description">
       {{ s__('AiPowered|Interact directly with GitLab and perform common GitLab operations.') }}
     </p>

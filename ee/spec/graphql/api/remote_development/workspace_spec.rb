@@ -2,12 +2,8 @@
 
 require 'spec_helper'
 
-#################################################################################################################
-#
-# NOTE: This spec only contains minimal coverage of core authorization policy behavior via GitlabSchema.execute.
-#       See requests specs under ee/spec/requests/api/graphql/remote_development/... for more extensive coverage.
-#
-#################################################################################################################
+# NOTE: This spec only has minimal authorization policy coverage via GitlabSchema.execute.
+#       See ee/spec/requests/api/graphql/remote_development/ for more extensive coverage.
 
 # noinspection RubyArgCount -- Rubymine detecting wrong types, it thinks some #create are from Minitest, not FactoryBot
 RSpec.describe 'workspaces', feature_category: :workspaces do

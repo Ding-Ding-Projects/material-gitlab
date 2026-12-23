@@ -3,7 +3,7 @@
 module Mutations
   module SavedReplies
     class Destroy < Base
-      authorize :destroy_saved_replies
+      authorize :delete_saved_reply
 
       def resolve(id:)
         saved_reply = authorized_find!(id: id)

@@ -15,7 +15,7 @@ import {
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import { s__ } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import ScrollScrim from '~/super_sidebar/components/scroll_scrim.vue';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
 import LifecycleDetail from './lifecycle_detail.vue';
 import namespaceStatusesQuery from './graphql/namespace_lifecycles.query.graphql';
 import namespaceDefaultLifecycleTemplatesQuery from './graphql/namespace_default_lifecycle_template.query.graphql';
@@ -38,9 +38,6 @@ export default {
     ScrollScrim,
   },
   mixins: [GlToastMixin],
-  i18n: {
-    createLifecycle: s__('WorkItem|Create lifecycle'),
-  },
   props: {
     visible: {
       type: Boolean,
@@ -238,7 +235,7 @@ export default {
 <template>
   <gl-modal
     :visible="visible"
-    :title="$options.i18n.createLifecycle"
+    :title="s__('WorkItem|Create lifecycle')"
     scrollable
     modal-id="create-lifecycle-modal"
     @close="closeModal"

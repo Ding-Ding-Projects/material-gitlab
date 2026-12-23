@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Frameworks
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Database load balancing
 ---
 
@@ -27,7 +27,7 @@ For external database services, only the `db_load_balancing` configuration is ne
 pooling can help manage connection counts at scale, but the right approach depends on your provider
 and is outside the scope of this guide.
 For connection management guidance, see
-[connection management](../reference_architectures/_index.md#connection-management).
+[connection pooling](../../install/cloud-services.md#connection-pooling).
 
 > [!note]
 > [AWS RDS Proxy](https://aws.amazon.com/rds/proxy/) is not validated for use with GitLab.
@@ -138,22 +138,24 @@ To configure service discovery with Consul:
 
    ```ruby
    gitlab_rails['db_load_balancing'] = { 'discover' => {
-       'nameserver' => 'localhost'
-       'record' => 'postgresql-ha.service.consul'
-       'record_type' => 'A'
-       'port' => '8600'
-       'interval' => '60'
-       'disconnect_timeout' => '120'
+       'nameserver' => '127.0.0.1',
+       'record' => 'postgresql-ha.service.consul',
+       'record_type' => 'A',
+       'port' => 8600,
+       'interval' => 60,
+       'disconnect_timeout' => 120
      }
    }
    ```
+
+   Numeric values must be integers, not strings.
 
 1. Save the file and [reconfigure GitLab](../restart_gitlab.md#reconfigure-a-linux-package-installation)
    for the changes to take effect.
 
 | Option               | Description                                                                                       | Default   |
 |----------------------|---------------------------------------------------------------------------------------------------|-----------|
-| `nameserver`         | The nameserver to use for looking up the DNS record.                                              | localhost |
+| `nameserver`         | The nameserver to use for looking up the DNS record. If `localhost` resolves to `::1` on your host, set this to `127.0.0.1`. | localhost |
 | `record`             | The record to look up. This option is required for service discovery to work.                     |           |
 | `record_type`        | Optional record type to look up. Can be either `A` or `SRV`.                                      | `A`       |
 | `port`               | The port of the nameserver.                                                                       | 8600      |
@@ -176,12 +178,6 @@ When the list of hosts is updated, old connections may take time to terminate. U
 `disconnect_timeout` to set an upper limit on how long this takes.
 
 ## Stale reads
-
-{{< history >}}
-
-- [Moved](https://gitlab.com/gitlab-org/gitlab/-/issues/327902) from GitLab Premium to GitLab Free in 14.0.
-
-{{< /history >}}
 
 GitLab checks each secondary's replication status before routing reads to it. If a secondary is
 lagging too far behind the primary, it is skipped until it catches up.

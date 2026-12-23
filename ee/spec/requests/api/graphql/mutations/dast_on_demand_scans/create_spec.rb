@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'Running a DAST Scan', feature_category: :dynamic_application_security_testing do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :small_repo) }
   let_it_be(:current_user) { create(:user) }
   let_it_be(:dast_site_profile) { create(:dast_site_profile, project: project) }
 
@@ -26,6 +26,12 @@ RSpec.describe 'Running a DAST Scan', feature_category: :dynamic_application_sec
   it_behaves_like 'an on-demand scan mutation when user cannot run an on-demand scan'
 
   it_behaves_like 'an on-demand scan mutation when user can run an on-demand scan' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_on_demand_dast_scan do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'returns a pipeline_url containing the correct path' do
       post_graphql_mutation(mutation, current_user: current_user)
       pipeline = Ci::Pipeline.last
@@ -67,8 +73,16 @@ RSpec.describe 'Running a DAST Scan', feature_category: :dynamic_application_sec
     end
 
     context 'when pipeline creation fails' do
-      let(:fake_pipeline) { instance_double('Ci::Pipeline', created_successfully?: false, full_error_messages: 'full error messages') }
-      let(:fake_service) { instance_double('Ci::CreatePipelineService', execute: ServiceResponse.error(message: 'error message', payload: fake_pipeline)) }
+      let(:fake_pipeline) do
+        instance_double(Ci::Pipeline, created_successfully?: false, full_error_messages: 'full error messages')
+      end
+
+      let(:fake_service) do
+        instance_double(
+          Ci::CreatePipelineService,
+          execute: ServiceResponse.error(message: 'error message', payload: fake_pipeline)
+        )
+      end
 
       before do
         allow(Ci::CreatePipelineService).to receive(:new).and_return(fake_service)

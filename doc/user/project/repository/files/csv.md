@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: How comma-separated values (CSV) files display in GitLab projects.
 title: CSV files
 ---
@@ -20,7 +20,7 @@ A CSV file typically stores tabular data (numbers and text) in plain text, in wh
 has the same number of fields.
 
 The CSV file format is not fully standardized. Other characters can be used as column delimiters.
-Fields may or may not be surrounded to escape special characters.
+Fields might or might not be surrounded to escape special characters.
 
 When added to a repository, files with a `.csv` extension are rendered as a table when viewed in
 GitLab:

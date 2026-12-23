@@ -109,11 +109,6 @@ RSpec.describe Ci::RunnerTagging, feature_category: :runner_core do
   describe 'partitioning' do
     context 'with runner' do
       let_it_be(:runner) { FactoryBot.build(:ci_runner, :group, groups: [group]) }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
       let_it_be(:runner_tagging, freeze: false) { FactoryBot.build(:ci_runner_tagging, runner: runner) }
 
       it 'sets runner_type to the current partition value' do
@@ -178,12 +173,7 @@ RSpec.describe Ci::RunnerTagging, feature_category: :runner_core do
     describe '.for_runner' do
       subject(:for_runner) { described_class.for_runner(runner_ids) }
 
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:runners, freeze: false) { create_list(:ci_runner, 3, :group, groups: [group]) }
+      let_it_be_with_reload(:runners) { create_list(:ci_runner, 3, :group, groups: [group]) }
 
       before_all do
         runners.first.update!(tag_list: 'a')
@@ -205,6 +195,14 @@ RSpec.describe Ci::RunnerTagging, feature_category: :runner_core do
         it 'returns requested runner namespaces' do
           is_expected.to eq(runners.first.taggings)
         end
+      end
+    end
+
+    describe '.scoped_taggables_in_partition' do
+      it 'correlates on the runner type so Postgres can prune partitions' do
+        expect(described_class.scoped_taggables_in_partition.to_sql.delete('"')).to include(
+          'ci_runner_taggings.runner_id = ci_runners.id AND ci_runner_taggings.runner_type = ci_runners.runner_type'
+        )
       end
     end
   end

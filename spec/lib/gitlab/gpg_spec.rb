@@ -2,17 +2,18 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Gpg do
+RSpec.describe Gitlab::Gpg, feature_category: :source_code_management do
   describe '.fingerprints_from_key' do
     before do
-      # make sure that each method is using the temporary keychain
-      expect(described_class).to receive(:using_tmp_keychain).and_call_original
+      allow(described_class).to receive(:using_tmp_keychain).and_call_original
     end
 
     it 'returns CurrentKeyChain.fingerprints_from_key' do
       expect(Gitlab::Gpg::CurrentKeyChain).to receive(:fingerprints_from_key).with(GpgHelpers::User1.public_key)
 
       described_class.fingerprints_from_key(GpgHelpers::User1.public_key)
+
+      expect(described_class).to have_received(:using_tmp_keychain).once
     end
   end
 
@@ -63,10 +64,12 @@ RSpec.describe Gitlab::Gpg do
     end
 
     it 'downcases the email' do
-      public_key = double(:key)
-      fingerprints = double(:fingerprints)
-      uid = double(:uid, name: +'Nannie Bernhard', email: +'NANNIE.BERNHARD@EXAMPLE.COM')
-      raw_key = double(:raw_key, uids: [uid])
+      public_key = GpgHelpers::User1.public_key
+      fingerprints = [GpgHelpers::User1.fingerprint]
+      uid = instance_double(
+        GPGME::UserID, name: +'Nannie Bernhard', email: +'NANNIE.BERNHARD@EXAMPLE.COM', revoked?: false
+      )
+      raw_key = instance_double(GPGME::Key, uids: [uid])
       allow(Gitlab::Gpg::CurrentKeyChain).to receive(:fingerprints_from_key).with(public_key).and_return(fingerprints)
       allow(GPGME::Key).to receive(:find).with(:public, anything).and_return([raw_key])
 
@@ -78,16 +81,200 @@ RSpec.describe Gitlab::Gpg do
     end
 
     it 'rejects non UTF-8 names and addresses' do
-      public_key = double(:key)
-      fingerprints = double(:fingerprints)
+      public_key = GpgHelpers::User1.public_key
+      fingerprints = [GpgHelpers::User1.fingerprint]
       email = (+"\xEEch@test.com").force_encoding('ASCII-8BIT')
-      uid = double(:uid, name: +'Test User', email: email)
-      raw_key = double(:raw_key, uids: [uid])
+      uid = instance_double(GPGME::UserID, name: +'Test User', email: email, revoked?: false)
+      raw_key = instance_double(GPGME::Key, uids: [uid])
       allow(Gitlab::Gpg::CurrentKeyChain).to receive(:fingerprints_from_key).with(public_key).and_return(fingerprints)
       allow(GPGME::Key).to receive(:find).with(:public, anything).and_return([raw_key])
 
       user_infos = described_class.user_infos_from_key(public_key)
       expect(user_infos).to eq([])
+    end
+
+    it 'rejects revoked uids and keeps the live ones' do
+      user_infos = described_class.user_infos_from_key(GpgHelpers::UserWithRevokedUid.public_key)
+
+      expect(user_infos).to eq([{
+        name: GpgHelpers::UserWithRevokedUid.names.first,
+        email: GpgHelpers::UserWithRevokedUid.emails.first
+      }])
+      expect(user_infos.pluck(:email))
+        .not_to include(GpgHelpers::UserWithRevokedUid.revoked_emails.first)
+    end
+
+    it 'returns an empty array when every uid of the key is revoked' do
+      user_infos = described_class.user_infos_from_key(GpgHelpers::UserWithOnlyRevokedUid.public_key)
+
+      expect(user_infos).to eq([])
+    end
+  end
+
+  describe '.merge_key' do
+    let(:stored_key) { GpgHelpers::User1.public_key }
+    let(:new_key) { GpgHelpers::User1.public_key_with_extra_signing_key }
+    let(:extra_subkey_fingerprint) { 'B549163445E929C75BE33C7EE481AAC4D2E3AE11' }
+
+    subject(:merged) { described_class.merge_key(stored_key, new_key) }
+
+    it 'works in a temporary keychain' do
+      expect(described_class).to receive(:using_tmp_keychain).and_call_original
+
+      merged
+    end
+
+    it 'merges the new version into the stored key', :aggregate_failures do
+      expect(merged).to have_attributes(
+        stored_fingerprints: [GpgHelpers::User1.fingerprint],
+        new_fingerprints: [GpgHelpers::User1.fingerprint],
+        secret_key_read: false,
+        changed: true,
+        trust: nil,
+        added_user_ids: []
+      )
+      expect(merged.subkey_fingerprints).to include(extra_subkey_fingerprint)
+      expect(merged.key).to start_with(GpgKey::KEY_PREFIX)
+      expect(described_class.subkeys_from_key(merged.key)[GpgHelpers::User1.primary_keyid])
+        .to include(a_hash_including(fingerprint: extra_subkey_fingerprint))
+    end
+
+    it 'lists the subkeys of the merged key as .subkeys_from_key does' do
+      expect(merged.subkeys).to eq(described_class.subkeys_from_key(merged.key)[GpgHelpers::User1.primary_keyid])
+    end
+
+    it 'lists the user IDs the new version adds' do
+      merged = described_class.merge_key(stored_key, GpgHelpers::User1.public_key_with_extra_uid)
+
+      expect(merged).to have_attributes(changed: true,
+        added_user_ids: ['Nannie Bernhard <nannie.bernhard@example.org>'])
+    end
+
+    context 'when the new version holds nothing the stored key lacks' do
+      let(:stored_key) { GpgHelpers::User1.public_key_with_extra_signing_key }
+      let(:new_key) { GpgHelpers::User1.public_key }
+
+      it 'keeps every subkey of the stored key and reports no change', :aggregate_failures do
+        expect(merged).to have_attributes(changed: false, added_user_ids: [])
+        expect(merged.subkey_fingerprints).to include(extra_subkey_fingerprint)
+      end
+    end
+
+    context 'when the new version revokes a subkey' do
+      let(:stored_key) { GpgHelpers::UserWithRevokedUid.public_key }
+      let(:new_key) { GpgHelpers::UserWithRevokedUid.public_key_with_revoked_subkey }
+
+      it 'keeps the revoked subkey and reports a change', :aggregate_failures do
+        expect(merged).to have_attributes(changed: true, trust: nil, added_user_ids: [])
+        expect(merged.subkey_fingerprints).to eq(GpgHelpers::UserWithRevokedUid.subkey_fingerprints)
+      end
+    end
+
+    context 'when the new version is older than the stored key' do
+      let(:stored_key) { GpgHelpers::UserWithRevokedUid.public_key_with_revoked_subkey }
+      let(:new_key) { GpgHelpers::UserWithRevokedUid.public_key }
+
+      it 'reports no change and keeps the subkey revocation', :aggregate_failures do
+        expect(merged.changed).to be(false)
+
+        subkey_fingerprint = GpgHelpers::UserWithRevokedUid.subkey_fingerprints.first
+        described_class.using_tmp_keychain do
+          described_class::CurrentKeyChain.add(merged.key)
+          subkeys = GPGME::Ctx.new { |ctx| ctx.keys(subkey_fingerprint).first }.subkeys
+
+          expect(subkeys.find { |subkey| subkey.fpr == subkey_fingerprint }.trust).to eq(:revoked)
+        end
+      end
+    end
+
+    context 'when the new text is another key' do
+      let(:new_key) { GpgHelpers::User2.public_key }
+
+      it 'reports its fingerprint and exports only the stored key', :aggregate_failures do
+        expect(merged.new_fingerprints).to eq([GpgHelpers::User2.fingerprint])
+        expect(described_class.fingerprints_from_key(merged.key)).to eq([GpgHelpers::User1.fingerprint])
+      end
+    end
+
+    context 'when the new text holds several keys' do
+      let(:new_key) do
+        GpgHelpers.public_keys_in_one_block(GpgHelpers::User1.public_key_with_extra_signing_key,
+          GpgHelpers::User2.public_key)
+      end
+
+      it 'reports every fingerprint' do
+        expect(merged.new_fingerprints).to contain_exactly(GpgHelpers::User1.fingerprint, GpgHelpers::User2.fingerprint)
+      end
+    end
+
+    context 'when the stored text holds several keys' do
+      let(:stored_key) { GpgHelpers.public_keys_in_one_block(GpgHelpers::User1.public_key, GpgHelpers::User2.public_key) }
+
+      it 'reports every stored fingerprint' do
+        expect(merged.stored_fingerprints)
+          .to contain_exactly(GpgHelpers::User1.fingerprint, GpgHelpers::User2.fingerprint)
+      end
+    end
+
+    context 'when the stored text holds no key' do
+      let(:stored_key) do
+        user_id_packet = "\xB4\x06nobody".b
+
+        "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n#{Base64.strict_encode64(user_id_packet)}\n" \
+          "-----END PGP PUBLIC KEY BLOCK-----\n"
+      end
+
+      it 'reports no stored key, subkey or added user ID', :aggregate_failures do
+        expect(merged).to have_attributes(key: nil, stored_fingerprints: [], subkeys: [], added_user_ids: [])
+        expect(merged.new_fingerprints).to eq([GpgHelpers::User1.fingerprint])
+      end
+    end
+
+    context 'when the stored text is not a key' do
+      let(:stored_key) { 'bogus' }
+
+      it 'reports no fingerprint and no change, and exports no key' do
+        expect(merged).to have_attributes(key: nil, stored_fingerprints: [], new_fingerprints: [], changed: false,
+          trust: nil, subkey_fingerprints: [])
+      end
+    end
+
+    context 'when the new text is not a key' do
+      let(:new_key) { 'bogus' }
+
+      it 'reports no fingerprint and no change', :aggregate_failures do
+        expect(merged.new_fingerprints).to be_empty
+        expect(merged.changed).to be(false)
+      end
+    end
+
+    context 'when the new text carries the secret key' do
+      let(:new_key) { GpgHelpers::User1.secret_key_labelled_public }
+
+      it 'rejects the secret key before importing it', :aggregate_failures do
+        expect(GPGME::Key).to receive(:import)
+          .with(Gitlab::Gpg::PacketGuard.dearmor_key(stored_key)).once.and_call_original
+
+        expect(merged.secret_key_read).to be(false)
+        expect(merged.new_fingerprints).to be_empty
+        expect(merged.changed).to be(false)
+      end
+    end
+
+    context 'when the new version revokes the key' do
+      let(:new_key) { GpgHelpers::User1.revoked_public_key }
+
+      it 'reports the merged key as revoked' do
+        expect(merged.trust).to eq(:revoked)
+      end
+    end
+
+    context 'when the new version lets the key expire' do
+      let(:new_key) { GpgHelpers::User1.expired_public_key }
+
+      it 'reports the merged key as expired' do
+        expect(merged.trust).to eq(:expired)
+      end
     end
   end
 
@@ -137,6 +324,7 @@ RSpec.describe Gitlab::Gpg do
       expect do
         described_class.using_tmp_keychain do
           described_class.using_tmp_keychain do
+            nil
           end
         end
       end.not_to raise_error
@@ -211,14 +399,14 @@ RSpec.describe Gitlab::Gpg do
       it "tries for #{seconds} or 15 times" do
         expect(Retriable).to receive(:retriable).with(a_hash_including(max_elapsed_time: seconds, tries: 15))
 
-        described_class.using_tmp_keychain {}
+        described_class.using_tmp_keychain { nil }
       end
 
       it 'tries at least 2 times to remove the tmp dir before raising', :aggregate_failures do
         expect(Retriable).to receive(:sleep).at_least(:twice)
         expect(FileUtils).to receive(:rm_rf).with(tmp_dir).at_least(:twice).and_raise('Deletion failed')
 
-        expect { described_class.using_tmp_keychain {} }.to raise_error(described_class::CleanupError)
+        expect { described_class.using_tmp_keychain { nil } }.to raise_error(described_class::CleanupError)
       end
 
       it 'does not attempt multiple times when the deletion succeeds' do
@@ -226,7 +414,7 @@ RSpec.describe Gitlab::Gpg do
         expect(FileUtils).to receive(:rm_rf).with(tmp_dir).once.and_raise('Deletion failed')
         expect(FileUtils).to receive(:rm_rf).with(tmp_dir).and_call_original
 
-        expect { described_class.using_tmp_keychain {} }.not_to raise_error
+        expect { described_class.using_tmp_keychain { nil } }.not_to raise_error
 
         expect(File.exist?(tmp_dir)).to be false
       end
@@ -244,7 +432,14 @@ RSpec.describe Gitlab::Gpg do
   end
 end
 
-RSpec.describe Gitlab::Gpg::CurrentKeyChain do
+RSpec.describe Gitlab::Gpg::CurrentKeyChain, feature_category: :source_code_management do
+  let(:key_with_oversized_uid) do
+    size = Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE + 1
+    binary = [0xC6, 1, 4].pack('C*') + [0xCD, 255, size].pack('CCN') + ('x' * size)
+
+    "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n#{Base64.strict_encode64(binary)}\n-----END PGP PUBLIC KEY BLOCK-----"
+  end
+
   around do |example|
     Gitlab::Gpg.using_tmp_keychain do
       example.run
@@ -252,6 +447,12 @@ RSpec.describe Gitlab::Gpg::CurrentKeyChain do
   end
 
   describe '.add' do
+    it 'does not import a key with an oversized user ID #security', :aggregate_failures do
+      expect(GPGME::Key).not_to receive(:import)
+
+      expect(described_class.add(key_with_oversized_uid)).to be_nil
+    end
+
     it 'stores the key in the keychain' do
       expect(GPGME::Key.find(:public, GpgHelpers::User1.fingerprint)).to eq []
 
@@ -267,6 +468,12 @@ RSpec.describe Gitlab::Gpg::CurrentKeyChain do
   end
 
   describe '.fingerprints_from_key' do
+    it 'returns no fingerprints for an oversized user ID without importing #security', :aggregate_failures do
+      expect(GPGME::Key).not_to receive(:import)
+
+      expect(described_class.fingerprints_from_key(key_with_oversized_uid)).to eq([])
+    end
+
     it 'returns the fingerprint' do
       expect(
         described_class.fingerprints_from_key(GpgHelpers::User1.public_key)
@@ -277,6 +484,54 @@ RSpec.describe Gitlab::Gpg::CurrentKeyChain do
       expect(
         described_class.fingerprints_from_key('bogus')
       ).to eq []
+    end
+  end
+
+  describe '.revoked_subkey?' do
+    let(:subkey_fingerprint) { GpgHelpers::UserWithRevokedUid.subkey_fingerprints.first }
+
+    it 'returns true for a subkey the key in the keychain revokes' do
+      described_class.add(GpgHelpers::UserWithRevokedUid.public_key_with_revoked_subkey)
+
+      expect(described_class.revoked_subkey?(subkey_fingerprint)).to be(true)
+    end
+
+    it 'returns false for a subkey that is not revoked' do
+      described_class.add(GpgHelpers::UserWithRevokedUid.public_key)
+
+      expect(described_class.revoked_subkey?(subkey_fingerprint)).to be(false)
+    end
+
+    it 'returns false for a subkey that is not in the keychain' do
+      expect(described_class.revoked_subkey?(subkey_fingerprint)).to be(false)
+    end
+
+    it 'returns false for the primary key of a key whose subkey is revoked' do
+      described_class.add(GpgHelpers::UserWithRevokedUid.public_key_with_revoked_subkey)
+
+      expect(described_class.revoked_subkey?(GpgHelpers::UserWithRevokedUid.fingerprint)).to be(false)
+    end
+
+    it 'returns false for a subkey that has expired' do
+      described_class.add(GpgHelpers::UserWithRevokedUid.public_key_with_expired_subkey)
+
+      expect(described_class.revoked_subkey?(subkey_fingerprint)).to be(false)
+    end
+
+    context 'when the key revokes another of its subkeys' do
+      before do
+        described_class.add(GpgHelpers::UserWithRevokedUid.public_key_with_revoked_second_subkey)
+      end
+
+      it 'returns true for the revoked subkey' do
+        revoked_fingerprint = GpgHelpers::UserWithRevokedUid.revoked_second_subkey_fingerprint
+
+        expect(described_class.revoked_subkey?(revoked_fingerprint)).to be(true)
+      end
+
+      it 'returns false for the subkey that is still valid' do
+        expect(described_class.revoked_subkey?(subkey_fingerprint)).to be(false)
+      end
     end
   end
 end

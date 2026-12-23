@@ -81,14 +81,27 @@ describe('Reviewers drawer approval summary component', () => {
       expect(wrapper.text()).toBe('Requires 1 approval from Code Owners.');
     });
 
-    it('renders approval given when approved', async () => {
-      createComponent({
-        resolver: jest.fn().mockResolvedValue(mockData({ approvalsLeft: 0 })),
-      });
+    it('wraps the summary so long rule names without spaces do not overflow', async () => {
+      createComponent();
 
       await waitForPromises();
 
-      expect(wrapper.text()).toBe('All required approvals given');
+      expect(wrapper.find('[data-testid="approvals-left-message"]').classes()).toEqual(
+        expect.arrayContaining(['gl-min-w-0', 'gl-wrap-anywhere']),
+      );
+    });
+
+    describe('when approved', () => {
+      beforeEach(async () => {
+        createComponent({
+          resolver: jest.fn().mockResolvedValue(mockData({ approvalsLeft: 0 })),
+        });
+        await waitForPromises();
+      });
+
+      it('renders approval given', () => {
+        expect(wrapper.text()).toBe('All required approvals given');
+      });
     });
   });
 
@@ -104,7 +117,7 @@ describe('Reviewers drawer approval summary component', () => {
     });
   });
 
-  it('updates text when subscription updates', async () => {
+  it('updates the text on a subscription update', async () => {
     createComponent();
 
     await waitForPromises();

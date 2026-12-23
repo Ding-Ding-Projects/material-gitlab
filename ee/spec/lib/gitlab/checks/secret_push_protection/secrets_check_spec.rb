@@ -17,6 +17,7 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::SecretsCheck, feature_categ
     context 'when application setting is disabled' do
       before do
         Gitlab::CurrentSettings.update!(secret_push_protection_available: false)
+        project.update!(visibility_level: Project::PRIVATE)
       end
 
       it_behaves_like 'skips the push check'
@@ -64,7 +65,7 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::SecretsCheck, feature_categ
             it_behaves_like 'scan detected secrets in diffs'
             it_behaves_like 'detects secrets with special characters in diffs'
             it_behaves_like 'processes hunk headers'
-            it_behaves_like 'scan detected secrets but some errors occured'
+            it_behaves_like 'scan detected secrets but some errors occurred'
             it_behaves_like 'scan timed out'
             it_behaves_like 'scan failed to initialize'
             it_behaves_like 'scan failed with invalid input'

@@ -20,7 +20,7 @@ module Gitlab
         project.team.max_member_access_for_user_ids(users.map(&:id))
 
         users_with_permission = users.select do |user|
-          user.can?(:update_merge_request, project)
+          Ability.allowed?(user, :update_merge_request, project)
         end
 
         error_usernames = possible_usernames - users_with_permission.map(&:username)

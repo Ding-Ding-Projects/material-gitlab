@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Subscription Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabのサブスクリプションを購入、表示、更新します。
 title: サブスクリプションを管理する
 ---
@@ -73,7 +73,7 @@ GitLab Self-ManagedインスタンスのGitLabにサブスクライブするに�
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -102,7 +102,7 @@ GitLab.comサブスクリプションのステータスを確認するには、�
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 
@@ -205,7 +205,7 @@ GitLab Self-Managedでは、新しい階層は、次回のサブスクリプシ�
 
 ### 自動更新 {#renew-automatically}
 
-前提要件: 
+前提条件: 
 
 - GitLab Self-Managedの場合、変更が確実に同期されるように、更新の少なくとも2日前に[サブスクリプションデータを同期させ](#subscription-data-synchronization)、アカウントを確認する必要があります。
 
@@ -334,7 +334,7 @@ GitLabが支払いを処理できない場合、またはその他の理由で�
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - GitLab Enterprise Edition（EE）
 - インターネットに接続されていて、オフライン環境ではない必要があります。

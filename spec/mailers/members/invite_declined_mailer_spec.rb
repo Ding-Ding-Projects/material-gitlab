@@ -8,25 +8,11 @@ RSpec.describe Members::InviteDeclinedMailer, feature_category: :groups_and_proj
 
   describe '#email' do
     let(:group) { build(:group) }
-    let(:invited_user) { build(:user) }
     let(:recipient) { build(:user, owner_of: group) }
-    let(:notifiable) { true }
-    let(:member) do
-      build(
-        :group_member,
-        :developer,
-        source: group,
-        invite_email: 'group_toto@example.com',
-        user: invited_user,
-        created_by: recipient
-      )
-    end
+    let(:source) { group }
+    let(:invite_email) { 'group_toto@example.com' }
 
-    before do
-      allow(member).to receive(:notifiable?).with(:subscription).and_return(notifiable)
-    end
-
-    subject(:email) { described_class.with(member: member).email }
+    subject(:email) { described_class.with(source: source, invite_email: invite_email, created_by: recipient).email }
 
     context 'for standard concerns' do
       it_behaves_like 'an email sent from GitLab' do
@@ -45,15 +31,7 @@ RSpec.describe Members::InviteDeclinedMailer, feature_category: :groups_and_proj
         is_expected.to have_subject 'Invitation declined'
         is_expected.to have_body_text group.name
         is_expected.to have_body_text group.web_url
-        is_expected.to have_body_text member.invite_email
-      end
-
-      context 'when member does not exist' do
-        let(:member) { nil }
-
-        it 'logs and does not send an email' do
-          expect(email.message).to be_a_kind_of(ActionMailer::Base::NullMail)
-        end
+        is_expected.to have_body_text invite_email
       end
 
       context 'when member does not have a created_by' do
@@ -80,16 +58,7 @@ RSpec.describe Members::InviteDeclinedMailer, feature_category: :groups_and_proj
     end
 
     context 'for project invitation' do
-      let(:member) do
-        build(
-          :project_member,
-          :developer,
-          source: build(:project),
-          invite_email: 'project_toto@example.com',
-          user: invited_user,
-          created_by: build(:user)
-        )
-      end
+      let(:source) { build(:project) }
 
       it 'has expected specific text' do
         is_expected.to have_body_text(/has .*declined.* your invitation to join the .* project./)

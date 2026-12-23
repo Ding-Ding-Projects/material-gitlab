@@ -51,7 +51,6 @@ describe('CreateTrialForm', () => {
   const createComponent = async ({
     userData = defaultUserData,
     namespaceData = defaultNamespaceData,
-    propsData = {},
     countriesLoading = false,
     statesLoading = false,
   } = {}) => {
@@ -81,7 +80,6 @@ describe('CreateTrialForm', () => {
         gtmSubmitEventLabel,
         border: true,
         canCreateGroup: true,
-        ...propsData,
       },
       stubs: {
         ListboxInput,
@@ -107,34 +105,43 @@ describe('CreateTrialForm', () => {
 
   describe('rendering', () => {
     describe('initialization', () => {
-      it('initializes items with create group option when createErrors exist', async () => {
+      describe('when the create group option is initially selected', () => {
         const createErrors = ['Group name already exists'];
-        wrapper = await createComponent({
-          namespaceData: {
-            ...defaultNamespaceData,
-            initialValue: '0',
-            createErrors,
-          },
+
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: {
+              ...defaultNamespaceData,
+              initialValue: '0',
+              createErrors,
+            },
+          });
         });
 
-        const createOption = {
-          value: '0',
-          text: 'Create group',
-        };
-        const itemsWithCreateGroup = [createOption].concat(items);
+        it('initializes items with create group option', () => {
+          const createOption = {
+            value: '0',
+            text: 'Create group',
+          };
+          const itemsWithCreateGroup = [createOption].concat(items);
 
-        expect(findGroupListboxInput().props('items')).toEqual(itemsWithCreateGroup);
+          expect(findGroupListboxInput().props('items')).toEqual(itemsWithCreateGroup);
+        });
       });
 
-      it('initializes items without create group option when no createErrors', async () => {
-        wrapper = await createComponent({
-          namespaceData: {
-            ...defaultNamespaceData,
-            createErrors: null,
-          },
+      describe('when another group is initially selected', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: {
+              ...defaultNamespaceData,
+              createErrors: null,
+            },
+          });
         });
 
-        expect(findGroupListboxInput().props('items')).toEqual(items);
+        it('initializes items without create group option', () => {
+          expect(findGroupListboxInput().props('items')).toEqual(items);
+        });
       });
     });
 
@@ -199,55 +206,75 @@ describe('CreateTrialForm', () => {
         expect(wrapper.vm.formValues.group).toBe(defaultNamespaceData.initialValue);
       });
 
-      it('is unset when initialValue is null', async () => {
-        wrapper = await createComponent({
-          namespaceData: { ...defaultNamespaceData, initialValue: '' },
+      describe('when initialValue is empty', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: { ...defaultNamespaceData, initialValue: '' },
+          });
         });
 
-        expect(wrapper.vm.formValues.group).toBe('');
+        it('is unset', () => {
+          expect(wrapper.vm.formValues.group).toBe('');
+        });
       });
 
-      it('does not exist when there are no eligible namespaces', async () => {
-        wrapper = await createComponent({
-          namespaceData: { ...defaultNamespaceData, anyTrialEligibleNamespaces: false },
+      describe('when there are no eligible namespaces', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: { ...defaultNamespaceData, anyTrialEligibleNamespaces: false },
+          });
         });
 
-        expect(fieldsProps()).not.toHaveProperty('group');
+        it('does not exist', () => {
+          expect(fieldsProps()).not.toHaveProperty('group');
+        });
       });
 
       describe('create group button', () => {
-        it('shows create group button when a regular group is selected', async () => {
-          wrapper = await createComponent({
-            namespaceData: {
-              ...defaultNamespaceData,
-              initialValue: '2',
-            },
+        describe('when a regular group is selected', () => {
+          beforeEach(async () => {
+            wrapper = await createComponent({
+              namespaceData: {
+                ...defaultNamespaceData,
+                initialValue: '2',
+              },
+            });
           });
 
-          expect(findCreateGroupButton().exists()).toBe(true);
-          expect(findCreateGroupButton().text()).toBe('Create group');
+          it('shows create group button', () => {
+            expect(findCreateGroupButton().exists()).toBe(true);
+            expect(findCreateGroupButton().text()).toBe('Create group');
+          });
         });
 
-        it('hides create group button when create group option is selected', async () => {
-          wrapper = await createComponent({
-            namespaceData: {
-              ...defaultNamespaceData,
-              initialValue: '0',
-            },
+        describe('when create group option is selected', () => {
+          beforeEach(async () => {
+            wrapper = await createComponent({
+              namespaceData: {
+                ...defaultNamespaceData,
+                initialValue: '0',
+              },
+            });
           });
 
-          expect(findCreateGroupButton().exists()).toBe(false);
+          it('hides create group button', () => {
+            expect(findCreateGroupButton().exists()).toBe(false);
+          });
         });
 
-        it('shows create group button when no group is initially selected', async () => {
-          wrapper = await createComponent({
-            namespaceData: {
-              ...defaultNamespaceData,
-              initialValue: '',
-            },
+        describe('when no group is initially selected', () => {
+          beforeEach(async () => {
+            wrapper = await createComponent({
+              namespaceData: {
+                ...defaultNamespaceData,
+                initialValue: '',
+              },
+            });
           });
 
-          expect(findCreateGroupButton().exists()).toBe(true);
+          it('shows create group button', () => {
+            expect(findCreateGroupButton().exists()).toBe(true);
+          });
         });
 
         it('handles create group button click correctly', async () => {
@@ -274,7 +301,7 @@ describe('CreateTrialForm', () => {
           expect(findGroupListboxInput().props('items')[0].text).toBe('Create group');
         });
 
-        it('removes create group option when group changes from create group to another option', async () => {
+        it('removes create group option after the group changes from create group to another option', async () => {
           wrapper = await createComponent({
             namespaceData: {
               ...defaultNamespaceData,
@@ -309,67 +336,93 @@ describe('CreateTrialForm', () => {
     });
 
     describe('new group name field', () => {
-      it('shows new group name field when there are no eligible namespaces', async () => {
-        wrapper = await createComponent({
-          namespaceData: {
-            ...defaultNamespaceData,
-            anyTrialEligibleNamespaces: false,
-          },
+      describe('when there are no eligible namespaces', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: {
+              ...defaultNamespaceData,
+              anyTrialEligibleNamespaces: false,
+            },
+          });
         });
 
-        expect(fieldsProps()).toHaveProperty('new_group_name');
+        it('shows new group name field', () => {
+          expect(fieldsProps()).toHaveProperty('new_group_name');
+        });
+
+        it('explains what a group is', () => {
+          expect(fieldsProps().new_group_name.groupAttrs.labelDescription).toBe(
+            'A group is your workspace for managing members and settings',
+          );
+        });
       });
 
-      it('shows new group name field when create group option is selected', async () => {
-        wrapper = await createComponent({
-          namespaceData: {
-            ...defaultNamespaceData,
-            initialValue: '0',
-          },
+      describe('when create group option is selected', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: {
+              ...defaultNamespaceData,
+              initialValue: '0',
+            },
+          });
         });
 
-        expect(fieldsProps()).toHaveProperty('new_group_name');
+        it('shows new group name field', () => {
+          expect(fieldsProps()).toHaveProperty('new_group_name');
+        });
       });
 
-      it('does not show new group name field when eligible namespaces exist and different group is selected', async () => {
-        wrapper = await createComponent({
-          namespaceData: {
-            ...defaultNamespaceData,
-            anyTrialEligibleNamespaces: true,
-            initialValue: '2',
-          },
+      describe('when eligible namespaces exist and different group is selected', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: {
+              ...defaultNamespaceData,
+              anyTrialEligibleNamespaces: true,
+              initialValue: '2',
+            },
+          });
         });
 
-        expect(fieldsProps()).not.toHaveProperty('new_group_name');
+        it('does not show new group name field', () => {
+          expect(fieldsProps()).not.toHaveProperty('new_group_name');
+        });
       });
     });
 
     describe('namespace create errors', () => {
-      it('passes namespace create errors to GlFormFields when createErrors exist', async () => {
+      describe('when createErrors exist', () => {
         const createErrors = ['Group name already exists'];
 
-        wrapper = await createComponent({
-          namespaceData: {
-            ...defaultNamespaceData,
-            createErrors,
-          },
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: {
+              ...defaultNamespaceData,
+              createErrors,
+            },
+          });
         });
 
-        expect(findFormFields().props('serverValidations')).toEqual({
-          new_group_name: createErrors,
+        it('passes namespace create errors to GlFormFields', () => {
+          expect(findFormFields().props('serverValidations')).toEqual({
+            new_group_name: createErrors,
+          });
         });
       });
 
-      it('passes empty server validations to GlFormFields when no createErrors', async () => {
-        wrapper = await createComponent({
-          namespaceData: {
-            ...defaultNamespaceData,
-            createErrors: null,
-          },
+      describe('when no createErrors', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            namespaceData: {
+              ...defaultNamespaceData,
+              createErrors: null,
+            },
+          });
         });
 
-        expect(findFormFields().props('serverValidations')).toEqual({
-          new_group_name: null,
+        it('passes empty server validations to GlFormFields', () => {
+          expect(findFormFields().props('serverValidations')).toEqual({
+            new_group_name: null,
+          });
         });
       });
     });
@@ -381,7 +434,7 @@ describe('CreateTrialForm', () => {
         });
       });
 
-      it('does not include name fields in fields prop when showNameFields is false', () => {
+      it('does not include name fields in fields prop', () => {
         expect(fieldsProps()).not.toHaveProperty('first_name');
         expect(fieldsProps()).not.toHaveProperty('last_name');
 
@@ -391,7 +444,7 @@ describe('CreateTrialForm', () => {
     });
 
     describe('country field', () => {
-      it('returns false when Apollo is loading countries', async () => {
+      it('does not render the country field while countries are loading', async () => {
         wrapper = await createComponent({ countriesLoading: true });
 
         await nextTick();
@@ -399,7 +452,7 @@ describe('CreateTrialForm', () => {
         expect(fieldsProps()).not.toHaveProperty('country');
       });
 
-      it('returns true when Apollo is not loading countries', async () => {
+      it('renders the country field once countries are loaded', async () => {
         wrapper = await createComponent();
 
         await nextTick();
@@ -409,7 +462,7 @@ describe('CreateTrialForm', () => {
     });
 
     describe('state field', () => {
-      it('returns false when Apollo is loading states', async () => {
+      it('does not render the state field while states are loading', async () => {
         wrapper = await createComponent({ statesLoading: true });
 
         await nextTick();
@@ -417,7 +470,7 @@ describe('CreateTrialForm', () => {
         expect(fieldsProps()).not.toHaveProperty('state');
       });
 
-      it('returns true when Apollo is not loading states', async () => {
+      it('renders the state field once states are loaded', async () => {
         wrapper = await createComponent();
 
         await nextTick();
@@ -627,18 +680,19 @@ describe('CreateTrialForm', () => {
   });
 
   describe('submitting', () => {
+    let submitSpy;
+
     beforeEach(async () => {
       wrapper = await createComponent();
       await nextTick();
 
       findFormFields().vm.$emit('input', wrapper.vm.formValues);
+
+      submitSpy = jest.fn();
+      wrapper.vm.$refs.form.$el.submit = submitSpy;
     });
 
     it('tracks the saas Trial submitting', async () => {
-      const submitSpy = jest.fn();
-      const formElement = wrapper.vm.$refs.form.$el;
-      formElement.submit = submitSpy;
-
       findFormFields().vm.$emit('submit');
       await nextTick();
 
@@ -648,6 +702,24 @@ describe('CreateTrialForm', () => {
       );
 
       expect(submitSpy).toHaveBeenCalled();
+    });
+
+    it('posts only once if the form is submitted twice', async () => {
+      findFormFields().vm.$emit('submit');
+      findFormFields().vm.$emit('submit');
+      await nextTick();
+
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+      expect(trackSaasTrialLeadSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    it('puts the submit button in a loading state once submitted', async () => {
+      expect(findSubmitButton().props('loading')).toBe(false);
+
+      findFormFields().vm.$emit('submit');
+      await nextTick();
+
+      expect(findSubmitButton().props('loading')).toBe(true);
     });
   });
 });

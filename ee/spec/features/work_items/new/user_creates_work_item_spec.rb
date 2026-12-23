@@ -72,7 +72,7 @@ RSpec.describe 'User creates work items', :js, feature_category: :team_planning 
 
       wait_for_all_requests
 
-      within(all(issuable_container)[0]) do
+      within(first(issuable_container)) do
         expect(page).to have_link(milestone.title)
           .and have_link(label.name)
           .and have_link(user.name, href: user_path(user))
@@ -84,9 +84,11 @@ RSpec.describe 'User creates work items', :js, feature_category: :team_planning 
     before do
       stub_licensed_features(epics: true, epic_colors: true, issuable_health_status: true, subepics: true)
       visit group_path(group)
-      find_by_testid('new-menu-toggle').click
-      find_by_testid('new-work-item-trigger').click
-      wait_for_all_requests
+      click_button 'Create new'
+      click_link 'New work item'
+
+      # Wait for the "create work item" modal to load
+      find_field 'Title'
     end
 
     it 'creates an epic with expected widgets', :aggregate_failures do
@@ -131,7 +133,7 @@ RSpec.describe 'User creates work items', :js, feature_category: :team_planning 
 
         expect do
           create_work_item_with_type('Issue')
-          expect(page).to have_content('Issue created.')
+          expect(page).to have_text('Issue created.')
         end.to change { project.work_items.count }.by(1)
 
         created_work_item = project.work_items.last

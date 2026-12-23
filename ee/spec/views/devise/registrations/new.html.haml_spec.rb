@@ -16,14 +16,16 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
 
   before do
     allow(view).to receive(:onboarding_status_presenter) { onboarding_status_presenter }
-    allow(view).to receive(:resource).and_return(resource)
-    allow(view).to receive(:resource_name).and_return(:user)
-
-    allow(view).to receive(:arkose_labs_enabled?).and_return(arkose_labs_enabled)
-    allow(view).to receive(:preregistration_tracking_label).and_return('free_registration')
-    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_public_api_key)
-      .and_return(arkose_labs_api_key)
-    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_labs_domain).and_return(arkose_labs_domain)
+    allow(view).to receive_messages(
+      resource: resource,
+      resource_name: :user,
+      arkose_labs_enabled?: arkose_labs_enabled,
+      preregistration_tracking_label: 'free_registration'
+    )
+    allow(::AntiAbuse::IdentityVerification::Settings).to receive_messages(
+      arkose_public_api_key: arkose_labs_api_key,
+      arkose_labs_domain: arkose_labs_domain
+    )
   end
 
   context 'for a trial sign-up', :saas_onboarding do
@@ -39,7 +41,7 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
       render
 
       expect(rendered).to have_css('[data-testid="registration-two-panel-layout"]')
-      expect(rendered).not_to have_css('.signup-page')
+      expect(rendered).to have_no_css('.signup-page')
     end
   end
 
@@ -52,7 +54,7 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
       render
 
       expect(rendered).to have_css('[data-testid="registration-two-panel-layout"]')
-      expect(rendered).not_to have_css('.signup-page')
+      expect(rendered).to have_no_css('.signup-page')
     end
 
     it 'sets the marketing-panel image and heading for the pipeline illustration', :aggregate_failures do
@@ -65,8 +67,10 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
 
     context 'when social signin is enabled' do
       before do
-        allow(view).to receive(:signup_button_based_providers_enabled?).and_return(true)
-        allow(view).to receive(:popular_enabled_button_based_providers).and_return([:github, :google_oauth2])
+        allow(view).to receive_messages(
+          signup_button_based_providers_enabled?: true,
+          popular_enabled_button_based_providers: [:github, :google_oauth2]
+        )
       end
 
       it 'prefixes the omniauth provider button labels with "Continue with"', :aggregate_failures do
@@ -78,16 +82,16 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
     end
   end
 
-  it { is_expected.to have_selector('#js-arkose-labs-challenge') }
-  it { is_expected.to have_selector("[data-api-key='#{arkose_labs_api_key}']") }
-  it { is_expected.to have_selector("[data-domain='#{arkose_labs_domain}']") }
+  it { is_expected.to have_css('#js-arkose-labs-challenge') }
+  it { is_expected.to have_css("[data-api-key='#{arkose_labs_api_key}']") }
+  it { is_expected.to have_css("[data-domain='#{arkose_labs_domain}']") }
 
   context 'when the feature is disabled' do
     let(:arkose_labs_enabled) { false }
 
-    it { is_expected.not_to have_selector('#js-arkose-labs-challenge') }
-    it { is_expected.not_to have_selector("[data-api-key='#{arkose_labs_api_key}']") }
-    it { is_expected.not_to have_selector("[data-domain='#{arkose_labs_domain}']") }
+    it { is_expected.to have_no_css('#js-arkose-labs-challenge') }
+    it { is_expected.to have_no_css("[data-api-key='#{arkose_labs_api_key}']") }
+    it { is_expected.to have_no_css("[data-domain='#{arkose_labs_domain}']") }
   end
 
   context 'for password form' do
@@ -119,7 +123,7 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
       render
 
       expect(rendered).to have_css('[data-testid="registration-two-panel-layout"]')
-      expect(rendered).not_to have_css('.signup-page')
+      expect(rendered).to have_no_css('.signup-page')
     end
 
     it 'renders the self-managed subtitle' do
@@ -141,14 +145,16 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
       it 'does not render omniauth provider buttons' do
         render
 
-        expect(rendered).not_to have_css('form[action*="/users/auth/"]')
+        expect(rendered).to have_no_css('form[action*="/users/auth/"]')
       end
     end
 
     context 'when social signin is enabled' do
       before do
-        allow(view).to receive(:signup_button_based_providers_enabled?).and_return(true)
-        allow(view).to receive(:enabled_button_based_providers_for_signup).and_return([:github, :google_oauth2])
+        allow(view).to receive_messages(
+          signup_button_based_providers_enabled?: true,
+          enabled_button_based_providers_for_signup: [:github, :google_oauth2]
+        )
       end
 
       it 'renders omniauth provider buttons' do
@@ -197,9 +203,11 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
 
   context 'for omniauth provider options in unification-enabled flows' do
     before do
-      allow(view).to receive(:signup_button_based_providers_enabled?).and_return(true)
-      allow(view).to receive(:unified_registration?).and_return(true)
-      allow(view).to receive(:popular_enabled_button_based_providers).and_return([:github, :google_oauth2])
+      allow(view).to receive_messages(
+        signup_button_based_providers_enabled?: true,
+        unified_registration?: true,
+        popular_enabled_button_based_providers: [:github, :google_oauth2]
+      )
     end
 
     it 'renders only the popular providers', :aggregate_failures do
@@ -207,15 +215,38 @@ RSpec.describe 'devise/registrations/new', feature_category: :system_access do
 
       expect(rendered).to have_css('form[action^="/users/auth/github"]')
       expect(rendered).to have_css('form[action^="/users/auth/google_oauth2"]')
-      expect(rendered).not_to have_css('form[action^="/users/auth/salesforce"]')
+      expect(rendered).to have_no_css('form[action^="/users/auth/salesforce"]')
+    end
+
+    context 'when the GitHub button starts the iam_ provider' do
+      before do
+        stub_feature_flags(iam_federated_login: true)
+        allow(view).to receive(:popular_enabled_button_based_providers).and_return(['iam_github'])
+        allow_next_instance_of(ActionDispatch::Routing::RoutesProxy) do |routes|
+          allow(routes).to receive(:user_iam_github_omniauth_authorize_path) do |params = {}|
+            ['/users/auth/iam_github', params.presence&.to_query].compact.join('?')
+          end
+        end
+      end
+
+      it 'tracks the click under the canonical provider name' do
+        render
+
+        expect(rendered).to have_css(
+          'form[action^="/users/auth/iam_github"] ' \
+            '[data-provider="github"][data-event-property="registration_form_github_sso"]'
+        )
+      end
     end
   end
 
   context 'for unified registration internal events tracking' do
     before do
-      allow(view).to receive(:signup_button_based_providers_enabled?).and_return(true)
-      allow(view).to receive(:popular_enabled_button_based_providers).and_return([:github, :google_oauth2])
-      allow(view).to receive(:unified_registration?).and_return(true)
+      allow(view).to receive_messages(
+        signup_button_based_providers_enabled?: true,
+        popular_enabled_button_based_providers: [:github, :google_oauth2],
+        unified_registration?: true
+      )
     end
 
     context 'when the registration type is unification-enabled for .com' do

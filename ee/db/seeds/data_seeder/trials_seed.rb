@@ -25,11 +25,11 @@ class DataSeeder
 
       next group unless uc[:add_on].present?
 
-      add_on_id = GitlabSubscriptions::AddOn.find_by(name: uc.dig(:add_on, :name)).id # rubocop:disable CodeReuse/ActiveRecord -- allowed in data seeder scripts:warn
+      add_on_id = GitlabSubscriptions::SystemDefined::AddOn.find_by(name: uc.dig(:add_on, :name).to_s).id # rubocop:disable CodeReuse/ActiveRecord -- allowed in data seeder scripts:warn
 
       # TODO: build+save! works here but create causes a unique name validation error (they should be equivalent)
       build(:gitlab_subscription_add_on_purchase, uc.dig(:add_on, :expired) ? :expired : :active, namespace: group,
-        subscription_add_on_id: add_on_id, trial: uc.dig(:add_on, :trial) || false).save!
+        subscription_add_on_uid: add_on_id, trial: uc.dig(:add_on, :trial) || false).save!
 
       group
     end

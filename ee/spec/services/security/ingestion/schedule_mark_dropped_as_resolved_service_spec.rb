@@ -161,11 +161,23 @@ RSpec.describe Security::Ingestion::ScheduleMarkDroppedAsResolvedService,
     end
   end
 
-  context 'when primary_identifiers do not reference existing types' do
+  context 'when every existing identifier is still reported by the scan' do
     subject(:service) { described_class.new(pipeline.project_id, 'sast', [dropped_ident1, dropped_ident2]).execute }
 
     it 'does not schedule a MarkDroppedAsResolvedWorker' do
       expect { service }.not_to change { ::Vulnerabilities::MarkDroppedAsResolvedWorker.jobs.count }
+    end
+  end
+
+  context 'when primary_identifiers do not reference existing types' do
+    let_it_be(:other_type_ident) { create(:vulnerabilities_identifier, external_type: 'cwe') }
+
+    subject(:service) { described_class.new(pipeline.project_id, 'sast', [other_type_ident]).execute }
+
+    it 'does not schedule a MarkDroppedAsResolvedWorker' do
+      expect(::Vulnerabilities::MarkDroppedAsResolvedWorker).not_to receive(:perform_in)
+
+      service
     end
   end
 end

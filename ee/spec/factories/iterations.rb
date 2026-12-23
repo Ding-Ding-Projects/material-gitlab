@@ -70,7 +70,10 @@ FactoryBot.define do
         # group_id will be removed from sprints and we won't need this feature.
         iteration.group = evaluator.iterations_cadence.group unless evaluator.group.present?
       else
-        iteration.iterations_cadence = iteration.group.iterations_cadences.first || create(:iterations_cadence, group: iteration.group) if iteration.group
+        if iteration.group
+          iteration.iterations_cadence = iteration.group.iterations_cadences.first || create(:iterations_cadence, group: iteration.group)
+        end
+
         iteration.iterations_cadence = create(:iterations_cadence, group_id: iteration.group_id) if iteration.group_id
       end
     end

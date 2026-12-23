@@ -12,6 +12,6 @@ RSpec.describe 'User activates irker (IRC gateway)', feature_category: :team_pla
 
     click_test_then_save_integration(expect_test_to_fail: false)
 
-    expect(page).to have_content('irker (IRC gateway) settings saved and active.')
+    expect(page).to have_text('irker (IRC gateway) settings saved and active.')
   end
 end

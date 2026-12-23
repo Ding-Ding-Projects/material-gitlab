@@ -25,7 +25,7 @@ RSpec.describe GeoNodeFinder, feature_category: :geo_replication do
     context 'when user can read all Geo', :enable_admin_mode do
       let_it_be(:user, freeze: true) { create(:user, :admin) }
 
-      context 'filtered by ID' do
+      context 'when filtered by ID' do
         context 'when multiple IDs are given' do
           let(:params) { { ids: [geo_node3.id, geo_node1.id] } }
 
@@ -51,7 +51,7 @@ RSpec.describe GeoNodeFinder, feature_category: :geo_replication do
         end
       end
 
-      context 'filtered by name' do
+      context 'when filtered by name' do
         context 'when multiple names are given' do
           let(:params) { { names: [geo_node3.name, geo_node1.name] } }
 
@@ -142,7 +142,7 @@ RSpec.describe GeoNodeFinder, feature_category: :geo_replication do
         end
       end
 
-      context 'not filtered by ID or name' do
+      context 'when not filtered by ID or name' do
         it 'returns all Geo nodes' do
           expect(geo_nodes.to_a).to eq([geo_node1, geo_node2, geo_node3])
         end

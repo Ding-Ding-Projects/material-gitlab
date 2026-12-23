@@ -131,7 +131,7 @@ module CycleAnalyticsHelpers
     repository = project.repository
     oldrev = repository.commit(branch_name)&.sha || Gitlab::Git::SHA1_BLANK_SHA
 
-    commit_shas = Array.new(count) do |index|
+    commit_shas = Array.new(count) do |_index|
       commit_sha = repository.create_file(user, generate(:branch), "content", message: message, branch_name: branch_name)
       repository.commit(commit_sha)
 
@@ -230,6 +230,8 @@ module CycleAnalyticsHelpers
   end
 
   def new_dummy_job(user, project, environment)
+    pipeline = dummy_pipeline(project)
+
     create(:ci_build,
       :with_deployment,
       project: project,
@@ -238,8 +240,8 @@ module CycleAnalyticsHelpers
       ref: 'master',
       tag: false,
       name: 'dummy',
-      stage: 'dummy',
-      pipeline: dummy_pipeline(project),
+      ci_stage: create(:ci_stage, name: 'dummy', pipeline: pipeline),
+      pipeline: pipeline,
       protected: false)
   end
 

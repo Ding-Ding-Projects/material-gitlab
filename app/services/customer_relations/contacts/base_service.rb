@@ -5,10 +5,6 @@ module CustomerRelations
     class BaseService < ::BaseGroupService
       private
 
-      def allowed?
-        current_user&.can?(:admin_crm_contact, group)
-      end
-
       def error(message)
         ServiceResponse.error(message: Array(message))
       end

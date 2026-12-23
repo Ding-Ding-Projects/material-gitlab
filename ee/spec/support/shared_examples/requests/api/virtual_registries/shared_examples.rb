@@ -97,6 +97,51 @@ RSpec.shared_examples 'virtual registry invalid oauth token' do
   end
 end
 
+RSpec.shared_examples 'virtual registry IAM oauth token' do |success_shared_example_name:|
+  include_context 'with IAM authentication setup'
+
+  let(:iam_scopes) { %w[api] }
+  let(:iam_token) do
+    create_iam_access_token(user: user, issuer: iam_issuer, private_key: private_key, kid: kid, scopes: iam_scopes)
+  end
+
+  let(:headers) { super().merge('Authorization' => "Bearer #{iam_token}") }
+
+  context 'with a valid IAM token in the bearer header' do
+    it_behaves_like success_shared_example_name
+  end
+
+  context 'with a valid IAM token in the access_token query param' do
+    let(:headers) { super().except('Authorization') }
+    let(:url) { "#{super()}?#{{ access_token: iam_token }.to_query}" }
+
+    it_behaves_like success_shared_example_name
+  end
+
+  context 'with an expired IAM token in the bearer header' do
+    let(:iam_token) do
+      create_iam_access_token(user: user, issuer: iam_issuer, private_key: private_key, kid: kid, scopes: iam_scopes,
+        issued_at: 1.hour.ago, expires_at: 2.minutes.ago)
+    end
+
+    it_behaves_like 'returning response status', :unauthorized
+  end
+
+  context 'with a revoked IAM token in the bearer header' do
+    before do
+      stub_iam_revocation_check(revoked: true)
+    end
+
+    it_behaves_like 'returning response status', :unauthorized
+  end
+
+  context 'with an IAM token with insufficient scope in the bearer header' do
+    let(:iam_scopes) { %w[read_user] }
+
+    it_behaves_like 'returning response status', :forbidden
+  end
+end
+
 RSpec.shared_examples 'container virtual registry feature not licensed' do
   before do
     stub_licensed_features(container_virtual_registry: false)
@@ -148,15 +193,8 @@ RSpec.shared_examples 'virtual registry non member user access' do |registry_fac
   using RSpec::Parameterized::TableSyntax
 
   context 'with a non member user' do
-    # We use `let` instead of `let_it_be` for user, group, and registry because:
-    #
-    # 1. We need a fresh group with a specific visibility level for each test case.
-    #    Previously this shared example modified the shared `let_it_be(:group)` with
-    #    `update!`, which persisted changes across examples causing test pollution.
-    #
-    # 2. The registry must belong to the fresh group for the access checks to work.
-    #
-    # 3. The user must be a non-member of the group (not added to the fresh group).
+    # Use a fresh group for each visibility level so changes don't leak across examples.
+    # The registry must belong to that group, and the user must not be a member.
     let(:non_member_user) { create(:user) }
     let(:user) { non_member_user }
 

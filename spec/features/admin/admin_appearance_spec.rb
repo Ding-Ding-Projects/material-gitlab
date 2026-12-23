@@ -145,7 +145,7 @@ RSpec.describe 'Admin Appearance', feature_category: :shared do
 
         visit project_project_members_path(project)
 
-        expect(page).not_to have_content 'Custom member guidelines, please 😄!'
+        expect(page).to have_no_content 'Custom member guidelines, please 😄!'
       end
     end
 
@@ -168,7 +168,7 @@ RSpec.describe 'Admin Appearance', feature_category: :shared do
 
         visit group_group_members_path(group)
 
-        expect(page).not_to have_content 'Custom member guidelines, please 😄!'
+        expect(page).to have_no_content 'Custom member guidelines, please 😄!'
       end
     end
   end
@@ -200,7 +200,7 @@ RSpec.describe 'Admin Appearance', feature_category: :shared do
     expect(page).to have_css(logo_selector)
 
     click_link 'Remove logo'
-    expect(page).not_to have_css(logo_selector)
+    expect(page).to have_no_css(logo_selector)
   end
 
   it 'appearance pwa icon' do
@@ -213,7 +213,7 @@ RSpec.describe 'Admin Appearance', feature_category: :shared do
     expect(page).to have_css(pwa_icon_selector)
 
     click_link 'Remove icon'
-    expect(page).not_to have_css(pwa_icon_selector)
+    expect(page).to have_no_css(pwa_icon_selector)
   end
 
   it 'header logos' do
@@ -226,7 +226,7 @@ RSpec.describe 'Admin Appearance', feature_category: :shared do
     expect(page).to have_css(header_logo_selector)
 
     click_link 'Remove header logo'
-    expect(page).not_to have_css(header_logo_selector)
+    expect(page).to have_no_css(header_logo_selector)
   end
 
   it 'Favicon' do
@@ -241,10 +241,10 @@ RSpec.describe 'Admin Appearance', feature_category: :shared do
 
     click_link 'Remove favicon'
 
-    expect(page).not_to have_css('.appearance-light-logo-preview')
+    expect(page).to have_no_css('.appearance-light-logo-preview')
 
     # allowed file types
-    attach_file(:appearance_favicon, Rails.root.join('spec', 'fixtures', 'sanitized.svg'))
+    attach_file(:appearance_favicon, Rails.root.join('spec/fixtures/sanitized.svg'))
     click_button 'Update appearance settings'
 
     expect(page).to have_content 'Favicon You are not allowed to upload "svg" files, allowed types: png, ico'
@@ -272,6 +272,6 @@ RSpec.describe 'Admin Appearance', feature_category: :shared do
   end
 
   def logo_fixture
-    Rails.root.join('spec', 'fixtures', 'dk.png')
+    Rails.root.join('spec/fixtures/dk.png')
   end
 end

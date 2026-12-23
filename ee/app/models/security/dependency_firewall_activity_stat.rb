@@ -2,7 +2,7 @@
 
 module Security
   # Pre-aggregated hourly counts of dependency firewall enforcement activity, per triggering
-  # project and (when one matched) per rule. Tracks blocked, warned and allowed outcomes.
+  # project and (when one matched) per rule. Tracks blocked, warned, allowed and monitored outcomes.
   # "allowed" rows always have a NULL rule_id (no rule matched) and power the "Total Triggers"
   # summary; blocked/warned rows carry the matched rule for the per-rule Activity column.
   # Buckets are hour-granular (stat_time = start of the hour, UTC), so the dashboard can sum
@@ -13,7 +13,7 @@ module Security
     self.table_name = 'dependency_firewall_activity_stats'
     self.write_buffer_options = { class: ::Security::DependencyFirewall::ActivityStatWriteBuffer }
 
-    enum :outcome, { blocked: 0, warned: 1, allowed: 2 }, prefix: true
+    enum :outcome, { blocked: 0, warned: 1, allowed: 2, monitored: 3 }, prefix: true
 
     belongs_to :dependency_firewall_policy_rule,
       class_name: 'Security::DependencyFirewallPolicyRule', optional: true
@@ -80,7 +80,7 @@ module Security
     def self.outcome_totals(project_ids:, time_range:)
       totals = for_projects(project_ids).in_time_range(time_range).group(:outcome).sum(:count)
 
-      { blocked: totals['blocked'].to_i, warned: totals['warned'].to_i, allowed: totals['allowed'].to_i }
+      outcomes.keys.to_h { |outcome| [outcome.to_sym, totals[outcome].to_i] }
     end
 
     private

@@ -14,17 +14,6 @@ RSpec.describe GitlabSubscriptions::Trials::Welcome::TrialFormComponent, :aggreg
     }.with_indifferent_access
   end
 
-  let(:registration_objective_options) do
-    [
-      { value: "0", text: "I want to learn the basics of Git" },
-      { value: "1", text: "I want to move my repository to GitLab from somewhere else" },
-      { value: "2", text: "I want to store my code" },
-      { value: "3", text: "I want to explore GitLab to see if it's worth switching to" },
-      { value: "4", text: "I want to use GitLab CI with my existing repository" },
-      { value: "5", text: "A different reason" }
-    ]
-  end
-
   let(:kwargs) do
     {
       user: user,
@@ -56,10 +45,10 @@ RSpec.describe GitlabSubscriptions::Trials::Welcome::TrialFormComponent, :aggreg
       }.with_indifferent_access
     end
 
-    it { is_expected.to have_content('Welcome to GitLab') }
+    it { is_expected.to have_text('Welcome to GitLab') }
 
     it 'has body content' do
-      is_expected.to have_content(
+      is_expected.to have_text(
         'Welcome to GitLab Set up your GitLab environment and answer a few questions to personalize your experience.'
       )
     end
@@ -345,6 +334,24 @@ RSpec.describe GitlabSubscriptions::Trials::Welcome::TrialFormComponent, :aggreg
       it 'sets showNameFields to true' do
         view_model = parsed_component_data
         expect(view_model.dig('userData', 'showNameFields')).to be(true)
+      end
+    end
+
+    context 'when a saved name is blank only by the Unicode rule' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:first_name, :last_name) do
+        "\u{85}" | 'Doe'
+        'John'   | "\u{85}"
+      end
+
+      with_them do
+        let(:user) { build(:user, first_name: first_name, last_name: last_name, company: 'Acme Corp') }
+
+        it 'sets showNameFields to true' do
+          view_model = parsed_component_data
+          expect(view_model.dig('userData', 'showNameFields')).to be(true)
+        end
       end
     end
 

@@ -17,23 +17,23 @@ class SessionsController < Devise::SessionsController
   include SkipsAlreadySignedInMessage
   include AcceptsPendingInvitations
   include SynchronizeBroadcastMessageDismissals
+  include SignInDashboardUxSli
+  include AcceptsIamLoginChallenge
   extend ::Gitlab::Utils::Override
 
-  skip_before_action :check_two_factor_requirement, only: [:destroy]
+  skip_before_action :check_two_factor_requirement, only: [:create, :destroy]
   skip_before_action :check_password_expiration, only: [:destroy]
-  # Authentication must remain available even when the organization is read-only.
-  # Session creation writes (session row, audit event, last-used timestamp) are
-  # the minimum required to let users sign in and then READ the read-only org.
-  # See https://gitlab.com/gitlab-org/gitlab/-/work_items/602813
-  skip_before_action :enforce_read_only_organization
 
   prepend_before_action :check_initial_setup, only: [:new]
   prepend_before_action :authenticate_with_two_factor,
     if: -> { action_name == 'create' && two_factor_enabled? }
   prepend_before_action :check_captcha, only: [:create]
-  prepend_before_action :store_redirect_uri, only: [:new]
+  prepend_before_action :start_time_for_sign_in_dashboard_ux_sli, only: [:create]
+  # Prepended so the session that `new` writes survives a redirect from a later filter.
+  prepend_before_action :allow_cross_cell_session_overwrite, only: [:new]
   prepend_before_action :ensure_password_authentication_enabled!,
     if: -> { action_name == 'create' && password_based_login? }
+  before_action :redirect_to_connector_provider, only: [:new]
   before_action :auto_sign_in_with_provider, only: [:new]
   before_action :init_preferred_language, only: :new
   before_action :store_unauthenticated_sessions, only: [:new]
@@ -60,12 +60,20 @@ class SessionsController < Devise::SessionsController
   # token mismatch.
   protect_from_forgery with: :exception, prepend: true, except: :destroy
 
+  # Runs right after require_no_authentication_without_flash, which already accepted the
+  # challenge if a user is signed in, and before any filter that can render.
+  prepend_before_action :reject_silent_login_challenge, only: [:new]
+
   # Runs before CSRF verification (protect_from_forgery). An already-signed-in user who
   # navigates "back" to a cached 2FA page and resubmits would otherwise hit a stale-token
   # error; redirecting them to their destination first avoids that. Safe to run before CSRF
   # because this guard only redirects (it never authenticates, so it does not clear the CSRF
   # token the way authenticate_with_two_factor does).
   prepend_before_action :require_no_authentication_without_flash, only: [:new, :create]
+
+  # Runs before require_no_authentication_without_flash, so a user signed back in
+  # by remember_user_token is redirected to the stored referer.
+  prepend_before_action :store_redirect_uri, only: [:new]
 
   # On the new action, runs before require_no_authentication_without_flash so
   # session[:login_challenge] is populated before that already-authenticated redirect guard
@@ -115,6 +123,8 @@ class SessionsController < Devise::SessionsController
       log_audit_event(current_user, resource, with: authentication_method)
       log_user_activity(current_user)
     end
+
+    store_start_time_for_sign_in_dashboard_ux_sli(response.redirect_url)
   end
 
   def destroy
@@ -150,28 +160,16 @@ class SessionsController < Devise::SessionsController
 
   override :after_sign_in_path_for
   def after_sign_in_path_for(resource)
-    return super unless iam_login_enabled? && session[:login_challenge].present?
-
-    challenge = session.delete(:login_challenge)
-    result = Authn::IamService::AcceptLoginChallengeService.new(challenge: challenge, user: resource).execute
-
-    if result.success?
-      result.payload[:redirect_to]
-    else
-      flash[:alert] = _('An error occurred. Please try again.')
-      super
-    end
+    iam_login_challenge_redirect_path(resource) || super
   end
 
   private
 
   # TODO: Replace !Group.exists? with a cookie-based approach in a follow-up MR.
   # See issue #579942 / epic #19488 for the onboarding presenter plan.
-  # Overridden in EE to add SaaS guard.
+  # Overridden in EE to add SaaS and Dedicated guards.
   def should_redirect_to_sm_onboarding?(resource)
-    !Gitlab::CurrentSettings.gitlab_dedicated_instance? &&
-      resource.can_admin_all_resources? &&
-      !Group.exists?
+    resource.can_admin_all_resources? && !Group.exists?
   end
 
   # Overridden in EE
@@ -263,6 +261,12 @@ class SessionsController < Devise::SessionsController
     Gitlab::AnonymousSession.new(request.remote_ip).count_session_ip
   end
 
+  # The router sends the password POST to the cell in the session cookie, so the cell
+  # that renders the sign-in form must own the cookie, even if another cell set it.
+  def allow_cross_cell_session_overwrite
+    Gitlab::Middleware::PreventCrossCellSessionOverwrite.allow_overwrite!(request)
+  end
+
   # Handle an "initial setup" state, where there's only one user, it's an admin,
   # and they require a password change.
   def check_initial_setup
@@ -291,26 +295,22 @@ class SessionsController < Devise::SessionsController
   end
 
   def find_user
-    strong_memoize(:find_user) do
-      if user_params[:login]
-        User.find_by_login(user_params[:login]) || User.find_for_database_authentication(login: user_params[:login])
-      elsif session[:otp_user_id]
-        User.find_by_id(session[:otp_user_id])
-      end
+    if user_params[:login]
+      User.find_by_login(user_params[:login]) || User.find_for_database_authentication(login: user_params[:login])
+    elsif session[:otp_user_id]
+      User.find_by_id(session[:otp_user_id])
     end
   end
+  strong_memoize_attr :find_user
 
   def stored_redirect_uri
     @redirect_to ||= stored_location_for(:redirect)
   end
 
   def store_redirect_uri
-    redirect_uri =
-      if request.referer.present? && (params.permit(:redirect_to_referer)[:redirect_to_referer] == 'yes')
-        URI(request.referer)
-      else
-        URI(request.url)
-      end
+    return unless request.referer.present? && (params.permit(:redirect_to_referer)[:redirect_to_referer] == 'yes')
+
+    redirect_uri = URI(request.referer)
 
     # Prevent a 'you are already signed in' message directly after signing:
     # we should never redirect to '/users/sign_in' after signing in successfully.
@@ -320,15 +320,25 @@ class SessionsController < Devise::SessionsController
 
     @redirect_to = redirect_to
     store_location_for(:redirect, redirect_to)
+  rescue URI::InvalidURIError
+    nil
   end
 
   def two_factor_enabled?
     find_user&.two_factor_enabled?
   end
 
-  def auto_sign_in_with_provider
-    return unless Gitlab::Auth.omniauth_enabled?
+  # @return [void]
+  def redirect_to_connector_provider
+    provider = session.delete(::Authn::ProviderSignInRedirect::SESSION_KEY)
+    return unless provider.present?
+    return unless ::Authn::ProviderSignInRedirect.enabled?(provider)
 
+    render_provider_redirect(helpers.sign_in_provider_for(provider))
+  end
+
+  # @return [void]
+  def auto_sign_in_with_provider
     provider = Gitlab.config.omniauth.auto_sign_in_with_provider
     return unless provider.present?
 
@@ -336,9 +346,16 @@ class SessionsController < Devise::SessionsController
     # Otherwise, the default is to auto sign-in.
     return if Gitlab::Utils.to_boolean(params.permit(:auto_sign_in)[:auto_sign_in]) == false
 
-    # Auto sign in with an Omniauth provider only if the standard "you need to sign-in" alert is
-    # registered or no alert at all. In case of another alert (such as a blocked user), it is safer
-    # to do nothing to prevent redirection loops with certain Omniauth providers.
+    render_provider_redirect(helpers.sign_in_provider_for(provider))
+  end
+
+  # Renders the intermediate page that auto-submits a POST to the Omniauth provider.
+  #
+  # Only redirects if the standard "you need to sign-in" alert is registered or there is no alert
+  # at all. In case of another alert (such as a blocked user), it is safer to do nothing to prevent
+  # redirection loops with certain Omniauth providers.
+  def render_provider_redirect(provider)
+    return unless Gitlab::Auth.omniauth_enabled?
     return unless flash[:alert].blank? || flash[:alert] == I18n.t('devise.failure.unauthenticated')
 
     # Prevent alert from popping up on the first page shown after authentication.
@@ -430,16 +447,55 @@ class SessionsController < Devise::SessionsController
     return if failed_login?
 
     session.delete(:login_challenge)
+    session.delete(:login_challenge_client_id)
 
     challenge = params.permit(:login_challenge)[:login_challenge]
     return unless challenge.present?
 
     session[:login_challenge] = challenge
+    # IAM puts the OAuth client on the login redirect so the consent facts sent
+    # back on accept can be looked up for it.
+    client_id = params.permit(:client_id)[:client_id]
+    session[:login_challenge_client_id] = client_id if client_id.present?
   end
 
-  def iam_login_enabled?
-    Feature.enabled?(:iam_svc_login, :instance) &&
-      Authn::IamAuthService.enabled?
+  # IAM sends silent=true for prompt=none, where no page may render.
+  def reject_silent_login_challenge
+    return unless iam_login_enabled?
+    return unless params.permit(:silent)[:silent] == 'true'
+    return if user_signed_in?
+
+    challenge = session.delete(:login_challenge)
+    return unless challenge
+
+    return head_silent_login_error(:too_many_requests) if silent_login_reject_throttled?
+
+    result = Authn::IamService::RejectLoginChallengeService.new(challenge: challenge).execute
+
+    if result.success?
+      redirect_to result.payload[:redirect_to]
+    else
+      head_silent_login_error(result.reason == :service_unavailable ? :bad_gateway : :bad_request)
+    end
+  end
+
+  # The only IAM call an anonymous request can start.
+  def silent_login_reject_throttled?
+    Gitlab::ApplicationRateLimiter.throttled_request?(
+      request, nil, :iam_silent_login_reject, scope: { ip: request.ip }
+    )
+  end
+
+  # Without the header, Workhorse replaces the error with its static page, and 502.html reloads
+  # every 5 seconds, which calls IAM again.
+  def head_silent_login_error(status)
+    response.headers['X-GitLab-Custom-Error'] = '1'
+    head(status)
+  end
+
+  override :known_sign_in_check_pending?
+  def known_sign_in_check_pending?
+    action_name == 'create'
   end
 
   # overridden by EE module

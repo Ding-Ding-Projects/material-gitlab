@@ -9,6 +9,9 @@ module Types
       graphql_name 'PipelineExecutionPolicyAttributesType'
       description 'Represents policy fields related to the pipeline execution policy.'
 
+      # Inherited by the policy types that subclass this one.
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       field :source, Types::SecurityOrchestration::SecurityPolicySourceType,
         null: false,
         description: 'Source of the policy. Its fields depend on the source type.'

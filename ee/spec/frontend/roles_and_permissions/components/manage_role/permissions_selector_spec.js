@@ -142,7 +142,7 @@ describe('Permissions Selector component', () => {
   });
 
   describe('dependent permissions', () => {
-    it.each`
+    describe.each`
       permission | expected
       ${'A'}     | ${['A']}
       ${'B'}     | ${['A', 'B']}
@@ -151,14 +151,18 @@ describe('Permissions Selector component', () => {
       ${'E'}     | ${['E', 'F']}
       ${'F'}     | ${['E', 'F']}
       ${'G'}     | ${['A', 'B', 'C', 'G']}
-    `('selects $expected when $permission is selected', async ({ permission, expected }) => {
-      await createComponent();
-      selectPermission(permission);
+    `('when $permission is selected', ({ permission, expected }) => {
+      beforeEach(async () => {
+        await createComponent();
+        selectPermission(permission);
+      });
 
-      expectSelectedPermissions(expected);
+      it('selects the expected permissions', () => {
+        expectSelectedPermissions(expected);
+      });
     });
 
-    it.each`
+    describe.each`
       permission | expected
       ${'A'}     | ${['E', 'F', 'READ_CODE']}
       ${'B'}     | ${['A', 'E', 'F', 'READ_CODE']}
@@ -168,29 +172,163 @@ describe('Permissions Selector component', () => {
       ${'F'}     | ${['A', 'B', 'C', 'D', 'G', 'READ_CODE']}
       ${'G'}     | ${['A', 'B', 'C', 'D', 'E', 'F', 'READ_CODE']}
     `(
-      'selects $expected when all permissions start off selected and $permission is unselected',
-      async ({ permission, expected }) => {
-        const permissions = mockDefaultPermissions.map((p) => p.value);
-        await createComponent({ permissions });
-        // Uncheck the permission by removing it from all permissions.
-        selectPermission(permission);
+      'when all permissions start off selected and $permission is unselected',
+      ({ permission, expected }) => {
+        beforeEach(async () => {
+          const permissions = mockDefaultPermissions.map((p) => p.value);
+          await createComponent({ permissions });
+          // Uncheck the permission by removing it from all permissions.
+          selectPermission(permission);
+        });
 
-        expectSelectedPermissions(expected);
+        it('selects the expected permissions', () => {
+          expectSelectedPermissions(expected);
+        });
       },
     );
   });
 
-  describe('validation state', () => {
-    it('shows error message when isValid prop is false', () => {
-      createComponent({ isValid: false });
+  describe('permissions included in a parent permission', () => {
+    const vulnerabilityPermission = (value, requirements = ['READ_VULNERABILITY']) => ({
+      value,
+      name: value,
+      description: value,
+      requirements,
+      enabledForGroupAccessLevels: null,
+      enabledForProjectAccessLevels: null,
+    });
+    const granularPermissions = [
+      'UPDATE_VULNERABILITY_SEVERITY',
+      'UPDATE_VULNERABILITY_STATUS',
+      'DISMISS_VULNERABILITY',
+    ];
+    const basePermissions = [
+      vulnerabilityPermission('READ_VULNERABILITY', null),
+      vulnerabilityPermission('ADMIN_VULNERABILITY'),
+    ];
+    const allPermissions = [
+      ...basePermissions,
+      ...granularPermissions.map((value) => vulnerabilityPermission(value)),
+    ];
+    const allValues = allPermissions.map(({ value }) => value);
 
-      expect(findValidationMessage().text()).toBe('Select at least one permission.');
+    const createWithPermissions = ({ nodes = allPermissions, permissions = [] } = {}) =>
+      createComponent({
+        permissions,
+        availablePermissionsHandler: jest
+          .fn()
+          .mockResolvedValue({ data: { memberRolePermissions: { nodes } } }),
+      });
+
+    describe('when the parent is selected', () => {
+      beforeEach(async () => {
+        await createWithPermissions();
+        selectPermission('ADMIN_VULNERABILITY');
+      });
+
+      it('selects the included permissions', () => {
+        expectSelectedPermissions(allValues);
+      });
     });
 
-    it('does not show error message when isValid prop is true', () => {
-      createComponent({ isValid: true });
+    describe('when the parent is deselected', () => {
+      beforeEach(async () => {
+        await createWithPermissions({ permissions: allValues });
+        selectPermission('ADMIN_VULNERABILITY');
+      });
 
-      expect(findValidationMessage().exists()).toBe(false);
+      it('keeps the included permissions', () => {
+        expectSelectedPermissions(['READ_VULNERABILITY', ...granularPermissions]);
+      });
+    });
+
+    describe('when an included permission is deselected', () => {
+      beforeEach(async () => {
+        await createWithPermissions({ permissions: allValues });
+        selectPermission('DISMISS_VULNERABILITY');
+      });
+
+      it('deselects the parent', () => {
+        expectSelectedPermissions([
+          'READ_VULNERABILITY',
+          'UPDATE_VULNERABILITY_SEVERITY',
+          'UPDATE_VULNERABILITY_STATUS',
+        ]);
+      });
+    });
+
+    describe('when an included permission is selected', () => {
+      beforeEach(async () => {
+        await createWithPermissions();
+        selectPermission('DISMISS_VULNERABILITY');
+      });
+
+      it('does not select the parent', () => {
+        expectSelectedPermissions(['DISMISS_VULNERABILITY', 'READ_VULNERABILITY']);
+      });
+    });
+
+    describe('when the permissions load', () => {
+      beforeEach(async () => {
+        await createWithPermissions({ permissions: ['READ_VULNERABILITY', 'ADMIN_VULNERABILITY'] });
+      });
+
+      it('selects the included permissions of a saved parent', () => {
+        expectSelectedPermissions(allValues);
+      });
+    });
+
+    describe('when the parent already has its included permissions', () => {
+      beforeEach(async () => {
+        await createWithPermissions({ permissions: allValues });
+      });
+
+      it('does not change the permissions on load', () => {
+        expect(wrapper.emitted('change')).toBeUndefined();
+      });
+    });
+
+    describe('when the parent is not selected', () => {
+      beforeEach(async () => {
+        await createWithPermissions({ permissions: ['READ_VULNERABILITY'] });
+      });
+
+      it('does not change the permissions on load', () => {
+        expect(wrapper.emitted('change')).toBeUndefined();
+      });
+    });
+
+    describe('when the included permissions are not available', () => {
+      beforeEach(async () => {
+        await createWithPermissions({ nodes: basePermissions });
+        selectPermission('ADMIN_VULNERABILITY');
+      });
+
+      it('selects only the available permissions', () => {
+        expectSelectedPermissions(['ADMIN_VULNERABILITY', 'READ_VULNERABILITY']);
+      });
+    });
+  });
+
+  describe('validation state', () => {
+    describe('when isValid prop is false', () => {
+      beforeEach(() => {
+        createComponent({ isValid: false });
+      });
+
+      it('shows error message', () => {
+        expect(findValidationMessage().text()).toBe('Select at least one permission.');
+      });
+    });
+
+    describe('when isValid prop is true', () => {
+      beforeEach(() => {
+        createComponent({ isValid: true });
+      });
+
+      it('does not show error message', () => {
+        expect(findValidationMessage().exists()).toBe(false);
+      });
     });
   });
 

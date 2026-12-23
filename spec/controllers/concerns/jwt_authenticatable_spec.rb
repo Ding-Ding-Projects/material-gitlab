@@ -2,10 +2,8 @@
 
 require 'spec_helper'
 
-# Other methods in this concern are tested indirectly via the controller specs for
-# Groups::DependencyProxy::ApplicationController and VirtualRegistries::ContainerController.
-# valid_service_type? is tested here directly because its default implementation
-# (returning false) is never reachable through those controllers, which all override it.
+# Test the default `valid_service_type?` directly because the dependency proxy and
+# container virtual registry controllers both override it.
 RSpec.describe JwtAuthenticatable, feature_category: :virtual_registry do
   include DependencyProxyHelpers
 

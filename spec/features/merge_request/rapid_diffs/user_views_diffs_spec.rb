@@ -11,8 +11,17 @@ RSpec.describe 'User views rapid diffs', :js, feature_category: :code_review_wor
   let(:diffs) { merge_request.diffs }
 
   before do
-    visit(diffs_project_merge_request_path(project, merge_request, rapid_diffs: true))
+    visit(diffs_project_merge_request_path(project, merge_request))
   end
 
   it_behaves_like 'Rapid Diffs application'
+
+  it 'highlights no file in the file browser' do
+    page.assert_selector('diff-file-mounted', count: diffs.diff_files.size, visible: :all)
+
+    find('body').send_keys('j')
+    all('[data-testid="file-row"]', minimum: 2)[1].click
+
+    expect(page).to have_no_css('[data-testid="file-row"][aria-current="true"]')
+  end
 end

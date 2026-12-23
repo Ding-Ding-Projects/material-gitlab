@@ -18,8 +18,10 @@ module EE
       override :filter_clusters
 
       def filter_clusters(agents)
-        agents = super(agents)
-        agents = agents.has_vulnerabilities(params[:has_vulnerabilities]) unless params[:has_vulnerabilities].nil?
+        filtered_agents = super
+        unless params[:has_vulnerabilities].nil?
+          filtered_agents = filtered_agents.has_vulnerabilities(params[:has_vulnerabilities])
+        end
 
         # TODO: clusterAgent.hasRemoteDevelopmentAgentConfig GraphQL is deprecated - remove in 17.10 - https://gitlab.com/gitlab-org/gitlab/-/issues/480769
         if !params[:has_workspaces_agent_config].nil? || !params[:has_remote_development_agent_config].nil?
@@ -27,15 +29,15 @@ module EE
             params[:has_workspaces_agent_config] == true || params[:has_remote_development_agent_config] == true
           case has_config
           when true
-            agents = agents.with_workspaces_agent_config
+            filtered_agents = filtered_agents.with_workspaces_agent_config
           when false
-            agents = agents.without_workspaces_agent_config
+            filtered_agents = filtered_agents.without_workspaces_agent_config
           end
         end
 
-        agents = agents.with_remote_development_enabled if params[:has_remote_development_enabled]
+        filtered_agents = filtered_agents.with_remote_development_enabled if params[:has_remote_development_enabled]
 
-        agents
+        filtered_agents
       end
     end
   end

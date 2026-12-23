@@ -42,7 +42,7 @@ RSpec.describe 'Groups > sidebar', :js, feature_category: :groups_and_projects d
       it 'does not have container registry link' do
         within_testid 'super-sidebar' do
           click_button 'Deploy'
-          expect(page).not_to have_link(_('Container registry'))
+          expect(page).to have_no_link(_('Container registry'))
         end
       end
     end

@@ -47,7 +47,8 @@ RSpec.describe Gitlab::Ci::Config::External::File::Component, feature_category: 
       .with(
         address: params[:component],
         current_user: context.user,
-        logger: context.logger
+        logger: context.logger,
+        pipeline_policy_context: context.pipeline_policy_context
       ).and_return(fetch_service)
 
     allow(fetch_service).to receive(:execute).and_return(response)
@@ -317,6 +318,76 @@ RSpec.describe Gitlab::Ci::Config::External::File::Component, feature_category: 
         )
 
         expect { external_resource.content }.to raise_error(Gitlab::Ci::Config::External::Context::TimeoutError)
+      end
+    end
+  end
+
+  context 'when the component resolved from a bundle' do
+    let(:bundle) do
+      Gitlab::Ci::Catalog::Bundle::Contents.new(
+        name: 'my_component',
+        version: '1.0.0',
+        sha: 'bundle_sha',
+        entry_path: 'templates/my_component.yml',
+        files: { 'templates/my_component.yml' => content }
+      )
+    end
+
+    let(:response) do
+      ServiceResponse.success(payload: {
+        content: content,
+        path: 'templates/my_component.yml',
+        bundle: bundle,
+        full_path: 'components/my_project',
+        reference: '1.0.0'
+      })
+    end
+
+    describe '#metadata' do
+      subject(:metadata) { external_resource.metadata }
+
+      it 'builds the component data from the bundle and returns no blob' do
+        is_expected.to include(
+          type: :component,
+          blob: nil,
+          raw: nil,
+          component: {
+            project: nil,
+            full_path: 'components/my_project',
+            sha: 'bundle_sha',
+            name: 'my_component',
+            version: '1.0.0',
+            reference: '1.0.0'
+          }
+        )
+      end
+    end
+
+    describe '#expand_context' do
+      subject { external_resource.send(:expand_context_attrs) }
+
+      it 'passes the bundle in place of the project and sha' do
+        is_expected.to include(
+          project: nil,
+          sha: nil,
+          bundle: bundle,
+          user: context.user,
+          variables: context.variables,
+          component_data: {
+            name: 'my_component',
+            sha: 'bundle_sha',
+            version: '1.0.0',
+            reference: '1.0.0'
+          }
+        )
+      end
+    end
+
+    describe '#valid?' do
+      it 'is valid' do
+        Gitlab::Ci::Config::External::Mapper::Verifier.new(context).process([external_resource])
+
+        expect(external_resource).to be_valid
       end
     end
   end

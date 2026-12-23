@@ -27,7 +27,7 @@ RSpec.describe Mutations::IncidentManagement::IssuableResourceLink::Create, feat
     end
 
     context 'when a user has permissions to create a resource link' do
-      before do
+      before_all do
         project.add_reporter(current_user)
       end
 
@@ -81,7 +81,7 @@ RSpec.describe Mutations::IncidentManagement::IssuableResourceLink::Create, feat
     end
 
     context 'when a user has no permissions to create issuable resource link' do
-      before do
+      before_all do
         project.add_guest(current_user)
       end
 

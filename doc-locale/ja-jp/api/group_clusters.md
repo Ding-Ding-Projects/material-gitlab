@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループクラスターAPI（証明書ベース）（非推奨）
 ---
 
@@ -27,7 +27,7 @@ title: グループクラスターAPI（証明書ベース）（非推奨）
 GET /groups/:id/clusters
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型           | 必須 | 説明                                                                   |
 | --------- | -------------- | -------- | ----------------------------------------------------------------------------- |
@@ -97,7 +97,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /groups/:id/clusters/:cluster_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性    | 型           | 必須 | 説明                                                                   |
 | ------------ | -------------- | -------- | ----------------------------------------------------------------------------- |
@@ -167,7 +167,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /groups/:id/clusters/user
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                                            | 型           | 必須 | 説明                                                                                         |
 | ---------------------------------------------------- | -------------- | -------- | --------------------------------------------------------------------------------------------------- |
@@ -247,7 +247,7 @@ curl --request POST \
 PUT /groups/:id/clusters/:cluster_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                                 | 型           | 必須 | 説明                                                                                |
 | ----------------------------------------- | -------------- | -------- | ------------------------------------------------------------------------------------------ |
@@ -338,7 +338,7 @@ curl --request PUT \
 DELETE /groups/:id/clusters/:cluster_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性    | 型           | 必須 | 説明                                                                   |
 | ------------ | -------------- | -------- | ----------------------------------------------------------------------------- |

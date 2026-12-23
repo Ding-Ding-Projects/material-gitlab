@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: Geo with Object storage
 ---
@@ -76,6 +76,8 @@ To enable GitLab replication:
 1. In the **Synchronization Settings** section, find the **Allow this secondary site to replicate content on Object Storage**
    checkbox to enable it.
 
+After you save, the secondary site can take up to 2 minutes, plus any database replication lag, to start using the new setting.
+
 For LFS, follow the documentation to
 [set up LFS object storage](../../lfs/_index.md#storing-lfs-objects-in-remote-object-storage).
 
@@ -120,7 +122,7 @@ have automatic replication between the bucket used by the primary site and
 the bucket used by secondary sites.
 
 If you are using Google Cloud Storage, consider using
-[Multi-Regional Storage](https://cloud.google.com/storage/docs/storage-classes#multi-regional).
+[Multi-Regional Storage](https://docs.cloud.google.com/storage/docs/locations#location-mr).
 Or you can use the [Storage Transfer Service](https://docs.cloud.google.com/storage-transfer/docs/overview),
 although this only supports daily synchronization.
 

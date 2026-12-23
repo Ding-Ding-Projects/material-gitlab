@@ -2,7 +2,8 @@
 
 module DuoChatPanel
   class AccessDeniedComponent < ViewComponent::Base
-    include DuoChatPanel::LegacyCallout
+    include ::Gitlab::Utils::StrongMemoize
+    include DuoChatPanel::MfeData
 
     def initialize(container:, user:)
       @container = container
@@ -15,10 +16,27 @@ module DuoChatPanel
 
     def data
       {
+        testid: 'duo-chat-panel-access-denied',
         access_denied: true.to_s,
         container_type: container.type,
-        auto_expand: auto_expanded?(user).to_s
-      }.compact
+        auto_expand: 'false'
+      }.merge(request_duo_data, mfe_data).compact
     end
+
+    def request_duo_data
+      return {} unless eligibility.eligible?
+
+      {
+        request_duo_group_id: eligibility.root.id,
+        request_duo_requested: eligibility.requested?.to_s
+      }
+    end
+
+    def eligibility
+      GitlabSubscriptions::PaintedDoorRequestEligibility.new(
+        user: user, namespace: container.root_ancestor, feature: :duo_panel
+      )
+    end
+    strong_memoize_attr :eligibility
   end
 end

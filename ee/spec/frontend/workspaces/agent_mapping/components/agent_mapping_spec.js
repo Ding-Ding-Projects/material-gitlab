@@ -33,7 +33,7 @@ describe('workspaces/agent_mapping/components/agent_mapping', () => {
           },
         }),
         GlTabs,
-        GlTab,
+        GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
         GlBadge,
       },
     });

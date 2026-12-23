@@ -3,11 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe Security::FindingsFinder, feature_category: :vulnerability_management do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:pipeline, freeze: false) { create(:ci_pipeline) }
   let_it_be(:build_1, freeze: false) { create(:ci_build, :success, name: 'dependency_scanning', pipeline: pipeline) }
   let_it_be(:build_2, freeze: false) { create(:ci_build, :success, name: 'sast', pipeline: pipeline) }
@@ -149,6 +144,24 @@ RSpec.describe Security::FindingsFinder, feature_category: :vulnerability_manage
           let(:result_uuids) { Security::Finding.pluck(:uuid) }
 
           it { is_expected.to match_array(expected_uuids) }
+        end
+
+        context 'when related_pipeline_ids is provided' do
+          let_it_be_with_reload(:related_pipeline) { create(:ci_pipeline, project: pipeline.project) }
+          let_it_be_with_reload(:related_scan) do
+            create(:security_scan, :latest_successful, project: pipeline.project, pipeline: related_pipeline,
+              scan_type: 'secret_detection')
+          end
+
+          let_it_be_with_reload(:related_finding) do
+            create(:security_finding, :with_finding_data, deduplicated: true, scan: related_scan)
+          end
+
+          let(:params) { { related_pipeline_ids: [related_pipeline.id] } }
+
+          it 'includes findings from the related pipelines' do
+            is_expected.to include(related_finding.uuid)
+          end
         end
 
         context 'when the uuid is provided' do
@@ -340,21 +353,63 @@ RSpec.describe Security::FindingsFinder, feature_category: :vulnerability_manage
             end
           end
         end
+
+        context 'when there is a partial scan of an incomplete dependency graph' do
+          let(:ds_scan) { Security::Scan.find_by(scan_type: 'dependency_scanning') }
+
+          before do
+            create(:vulnerabilities_partial_scan, mode: :incomplete_graph, scan: ds_scan)
+          end
+
+          context 'when scan_mode is full' do
+            let(:params) { { scan_mode: 'full' } }
+            let(:result_uuids) { Security::Finding.pluck(:uuid) }
+
+            it 'returns its results with the full scan results' do
+              is_expected.to match_array(expected_uuids)
+            end
+          end
+
+          context 'when scan_mode is partial' do
+            let(:params) { { scan_mode: 'partial' } }
+
+            it 'returns no results' do
+              is_expected.to be_empty
+            end
+          end
+        end
+      end
+    end
+
+    describe '#execute with lean findings' do
+      let(:params) { { lean: true } }
+      let(:result_uuids) { Security::Finding.pluck(:uuid) }
+
+      before do
+        stub_licensed_features(sast: true, dependency_scanning: true)
+      end
+
+      it 'returns the same findings with only the comparison columns' do
+        expect(findings.map(&:uuid)).to match_array(expected_uuids)
+        expect(findings.first.attributes.keys).to match_array(described_class::LEAN_COLUMNS)
+      end
+
+      it 'does not load the finding data or the associations' do
+        finding = findings.first
+
+        expect { finding.finding_data }.to raise_error(ActiveModel::MissingAttributeError)
+        expect(finding.association(:scan)).not_to be_loaded
+        expect(finding.association(:vulnerability)).not_to be_loaded
       end
     end
 
     context 'when there are downstream child pipelines with findings' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:child_pipeline, freeze: false) { create(:ci_pipeline, child_of: pipeline) }
-      let_it_be(:child_sast_build, freeze: false) do
+      let_it_be_with_reload(:child_pipeline) { create(:ci_pipeline, child_of: pipeline) }
+      let_it_be_with_reload(:child_sast_build) do
         create(:ci_build, :success, name: 'sast', pipeline: child_pipeline)
       end
 
-      let_it_be(:child_artifact_sast, freeze: false) do
+      let_it_be_with_reload(:child_artifact_sast) do
         create(:ee_ci_job_artifact, :sast_bandit, job: child_sast_build)
       end
 
@@ -410,14 +465,9 @@ RSpec.describe Security::FindingsFinder, feature_category: :vulnerability_manage
         end
 
         context 'when child pipeline findings are in a different partition than active_partition_number' do
-          # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-          # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-          # subject, or an in-memory mutation that survives reload/refind). Do not
-          # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-          # (see gitlab-org/gitlab#602925).
-          let_it_be(:parent_pipeline, freeze: false) { create(:ci_pipeline) }
-          let_it_be(:child_pipeline, freeze: false) { create(:ci_pipeline, child_of: parent_pipeline) }
-          let_it_be(:child_build, freeze: false) { create(:ci_build, :success, name: 'sast', pipeline: child_pipeline) }
+          let_it_be_with_reload(:parent_pipeline) { create(:ci_pipeline) }
+          let_it_be_with_reload(:child_pipeline) { create(:ci_pipeline, child_of: parent_pipeline) }
+          let_it_be_with_reload(:child_build) { create(:ci_build, :success, name: 'sast', pipeline: child_pipeline) }
           let(:bumped_partition_number) { Security::Finding.active_partition_number + 1 }
 
           let(:service_object) { described_class.new(parent_pipeline, params: {}) }

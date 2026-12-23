@@ -7,6 +7,9 @@ module Resolvers
         class ProjectComponentUsagesResolver < BaseResolver
           include Gitlab::Graphql::Authorize::AuthorizeResource
 
+          authorize_granular_token permissions: :read_project_component_usages, boundary: :project,
+            boundary_type: :project
+
           type [::Types::Ci::Catalog::Resources::ProjectUsageType], null: true
 
           argument :version_id, ::Types::GlobalIDType[::Ci::Catalog::Resources::Version],
@@ -45,7 +48,7 @@ module Resolvers
           private
 
           def authorized?(**_args)
-            current_user&.can?(:read_project_component_usages, catalog_resource.project)
+            Ability.allowed?(current_user, :read_project_component_usages, catalog_resource.project)
           end
 
           def feature_available?
@@ -67,11 +70,56 @@ module Resolvers
           def fetch_visible_projects(usages)
             project_ids = usages.map(&:used_by_project_id).uniq
 
-            Project
+            projects = Project
               .id_in(project_ids)
               .public_or_visible_to_user(current_user)
               .non_archived
-              .index_by(&:id)
+              # rubocop: disable CodeReuse/ActiveRecord -- preload what token_reads_project? and ProjectPolicy read per project
+              .preload(:project_namespace, :namespace, :group)
+              # rubocop: enable CodeReuse/ActiveRecord
+              .to_a
+
+            preload_granular_token_enforcement(projects)
+            preload_user_access(projects)
+
+            projects.select { |project| token_reads_project?(project) }.index_by(&:id)
+          end
+
+          def access_token
+            token = context[:access_token]
+            token if token.respond_to?(:subject_to_granular_authorization?)
+          end
+
+          # @note A legacy token is checked against a consumer project only when its root namespace
+          #   enforces fine-grained tokens, so read that setting for every root namespace at once,
+          #   as the boundary preloader does for the nodes of a type.
+          def preload_granular_token_enforcement(projects)
+            return unless access_token&.subject_to_granular_enforcement?
+
+            ::Authz::Tokens::EnforcementCache.new.any_enforced?(
+              projects.filter_map { |project| ::Authz::Boundary.for(project).root_namespace_id }
+            )
+          end
+
+          # @note For a consumer project the token cannot read, the scopes service asks whether the
+          #   user can read the boundary, which reads the user's access to that project, so read it
+          #   for every project at once.
+          def preload_user_access(projects)
+            return unless access_token&.subject_to_granular_authorization?
+
+            ::Preloaders::UserMaxAccessLevelInProjectsPreloader.new(projects, current_user).execute
+          end
+
+          # @note `ProjectType` hides a consumer project the token cannot read, but not the usage
+          #   built around it, and the sort reads its name. A directive cannot drop list entries
+          #   before the resolver sorts them, so this check stays manual.
+          def token_reads_project?(project)
+            return true unless access_token&.subject_to_granular_authorization?
+
+            ::Authz::Tokens::AuthorizeGranularScopesService.new( # rubocop:disable Gitlab/Authz/UseGranularTokenDirective -- see above
+              boundaries: ::Authz::Boundary.for(project), permissions: :read_project,
+              token: access_token, allow_public_access: true
+            ).execute.success?
           end
 
           def build_project_usages(usages, visible_projects)

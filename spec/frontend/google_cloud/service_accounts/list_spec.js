@@ -68,11 +68,13 @@ describe('google_cloud/service_accounts/list', () => {
     });
 
     it('shows the title', () => {
-      expect(findTitle().text()).toBe(ServiceAccountsList.i18n.serviceAccountsTitle);
+      expect(findTitle().text()).toBe('Service accounts');
     });
 
     it('shows the description', () => {
-      expect(findDescription().text()).toBe(ServiceAccountsList.i18n.serviceAccountsDescription);
+      expect(findDescription().text()).toBe(
+        'Service Accounts keys authorize GitLab to deploy your Google Cloud project',
+      );
     });
 
     it('shows the table', () => {
@@ -96,10 +98,12 @@ describe('google_cloud/service_accounts/list', () => {
       expect(button.attributes('href')).toBe('#create-url');
     });
 
-    it('must contain secret managers tip', () => {
+    it('shows secret managers tip', () => {
       const tip = findSecretManagerTip();
-      const expectedText = ServiceAccountsList.i18n.secretManagersDescription.substr(0, 48);
-      expect(tip.text()).toContain(expectedText);
+
+      expect(tip.text()).toMatchInterpolatedText(
+        'Enhance security by storing service account keys in secret managers - learn more about secret management with GitLab',
+      );
     });
   });
 });

@@ -5,11 +5,11 @@ class ScheduleMigrateExternalDiffsWorker # rubocop:disable Scalability/Idempoten
 
   data_consistency :always
 
-  # rubocop:disable Scalability/CronWorkerContext:
+  # rubocop:disable Scalability/CronWorkerContext
   # This schedules the `MigrateExternalDiffsWorker`
   # issue for adding context: https://gitlab.com/gitlab-org/gitlab/issues/202100
   include CronjobQueue
-  # rubocop:enable Scalability/CronWorkerContext:
+  # rubocop:enable Scalability/CronWorkerContext
 
   include Gitlab::ExclusiveLeaseHelpers
 

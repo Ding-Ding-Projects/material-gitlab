@@ -18,6 +18,10 @@ module Ai
         ::MergeRequestSerializer.new(current_user: current_user) # rubocop: disable CodeReuse/Serializer -- existing serializer
                         .represent(resource, {
                           user: current_user,
+                          current_user: current_user,
+                          # current_user is for the read_milestone check; keep the read free of side effects
+                          skip_merge_status_recheck: true,
+                          include_subscribed: false,
                           notes_limit: content_limit,
                           serializer: 'ai',
                           resource: self,

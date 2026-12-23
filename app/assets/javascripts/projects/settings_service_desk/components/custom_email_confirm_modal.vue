@@ -1,12 +1,6 @@
 <script>
 import { GlModal, GlSprintf } from '@gitlab/ui';
-import {
-  I18N_MODAL_TITLE,
-  I18N_MODAL_CANCEL_BUTTON_LABEL,
-  I18N_RESET_BUTTON_LABEL,
-  I18N_MODAL_DISABLE_CUSTOM_EMAIL_PARAGRAPH,
-  I18N_MODAL_SET_UP_AGAIN_PARAGRAPH,
-} from '../custom_email_constants';
+import { s__ } from '~/locale';
 
 export default {
   name: 'CustomEmailConfirmModal',
@@ -14,10 +8,6 @@ export default {
     GlModal,
     GlSprintf,
   },
-  I18N_MODAL_TITLE,
-  I18N_RESET_BUTTON_LABEL,
-  I18N_MODAL_DISABLE_CUSTOM_EMAIL_PARAGRAPH,
-  I18N_MODAL_SET_UP_AGAIN_PARAGRAPH,
   props: {
     visible: {
       type: Boolean,
@@ -33,7 +23,7 @@ export default {
   computed: {
     primaryButtonAttributes() {
       return {
-        text: I18N_RESET_BUTTON_LABEL,
+        text: s__('ServiceDesk|Reset custom email'),
         attributes: {
           variant: 'danger',
         },
@@ -41,7 +31,7 @@ export default {
     },
     cancelButtonAttributes() {
       return {
-        text: I18N_MODAL_CANCEL_BUTTON_LABEL,
+        text: s__('ServiceDesk|Keep custom email'),
       };
     },
   },
@@ -51,7 +41,7 @@ export default {
 <template>
   <gl-modal
     modal-id="custom-email-confirm-modal"
-    :title="$options.I18N_MODAL_TITLE"
+    :title="s__('ServiceDesk|Reset custom email address and delete credentials')"
     :action-primary="primaryButtonAttributes"
     :action-cancel="cancelButtonAttributes"
     :visible="visible"
@@ -60,7 +50,13 @@ export default {
     @hidden="$emit('cancel')"
   >
     <p>
-      <gl-sprintf :message="$options.I18N_MODAL_DISABLE_CUSTOM_EMAIL_PARAGRAPH">
+      <gl-sprintf
+        :message="
+          s__(
+            'ServiceDesk|You are about to %{strongStart}disable the custom email address%{strongEnd} %{customEmail} %{strongStart}and delete its credentials%{strongEnd}.',
+          )
+        "
+      >
         <template #strong="{ content }">
           <strong>{{ content }}</strong>
         </template>
@@ -70,7 +66,11 @@ export default {
       </gl-sprintf>
     </p>
     <p>
-      {{ $options.I18N_MODAL_SET_UP_AGAIN_PARAGRAPH }}
+      {{
+        s__(
+          "ServiceDesk|To use a custom email address for this Service Desk, you'll need to configure and verify an email address again.",
+        )
+      }}
     </p>
   </gl-modal>
 </template>

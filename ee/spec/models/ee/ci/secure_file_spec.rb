@@ -33,7 +33,7 @@ RSpec.describe Ci::SecureFile, feature_category: :mobile_devops do
         end
 
         with_them do
-          it do
+          it 'returns only the record whose attribute matches the query' do
             result = described_class.search('any_keyword')
 
             expect(result).to contain_exactly(ci_secure_file1)
@@ -86,7 +86,7 @@ RSpec.describe Ci::SecureFile, feature_category: :mobile_devops do
       end
 
       # Secure file for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
         create(:ci_secure_file, :remote_store, project: project_1)
       end
 

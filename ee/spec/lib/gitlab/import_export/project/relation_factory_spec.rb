@@ -6,13 +6,13 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, feature_category:
   let(:user) { create(:user, admin: true) }
   let_it_be(:project, freeze: false) { create(:project) }
 
-  let(:group) { create(:group) }
+  let_it_be(:group) { create(:group) }
   let(:created_object) do
-    described_class.create( # rubocop:disable Rails/SaveBang
+    described_class.create( # rubocop:disable Rails/SaveBang -- Not an ActiveRecord method, returns object or nil
       relation_sym: relation_sym,
       relation_hash: relation_hash,
       relation_index: 1,
-      members_mapper: instance_double('Gitlab::ImportExport::MembersMapper', map: {}),
+      members_mapper: instance_double(Gitlab::ImportExport::MembersMapper, map: {}),
       object_builder: Gitlab::ImportExport::Project::ObjectBuilder,
       user: user,
       importable: project,
@@ -38,6 +38,63 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, feature_category:
     context 'when project has no group' do
       it 'does not create iteration' do
         expect(created_object).to be_nil
+      end
+    end
+
+    context 'when iteration cannot be found' do
+      let_it_be(:project) { create(:project, group: group, import_type: 'gitlab_project') }
+      let(:relation_hash) do
+        {
+          'iid' => 1,
+          'start_date' => '2022-01-01',
+          'due_date' => '2022-02-02',
+          'iterations_cadence' => nil
+        }
+      end
+
+      it 'logs that the iteration link is dropped' do
+        expect(::Import::Framework::Logger).to receive(:warn).with(
+          hash_including(
+            message: '[Project/Group Import] Iteration not found, dropping iteration link',
+            import_type: 'gitlab_project',
+            Labkit::Fields::GL_PROJECT_ID => project.id,
+            relation_index: 1,
+            iteration_iid: 1,
+            iteration_start_date: '2022-01-01',
+            iteration_due_date: '2022-02-02'
+          )
+        )
+
+        expect(created_object).to be_nil
+      end
+    end
+  end
+
+  describe 'iterations cadence' do
+    let(:relation_sym) { :iterations_cadence }
+    let(:relation_hash) { { 'title' => 'iterations cadence' } }
+
+    context 'when project has no group' do
+      it 'returns nil' do
+        expect(created_object).to be_nil
+      end
+    end
+
+    context 'when project belongs to a group' do
+      let_it_be(:project) { create(:project, group: group) }
+
+      context 'when a cadence with the same title exists in the group hierarchy' do
+        let!(:cadence) { create(:iterations_cadence, group: group, title: 'iterations cadence') }
+
+        it 'returns the existing cadence' do
+          expect(created_object).to eq(cadence)
+        end
+      end
+
+      context 'when no cadence with the same title exists' do
+        it 'returns nil without building or creating a cadence' do
+          expect { expect(created_object).to be_nil }.not_to change { Iterations::Cadence.count }
+        end
       end
     end
   end
@@ -255,7 +312,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, feature_category:
       end
 
       let(:other_object) do
-        described_class.create( # rubocop:disable Rails/SaveBang
+        described_class.create( # rubocop:disable Rails/SaveBang -- Not an ActiveRecord method, returns object or nil
           relation_sym: relation_sym,
           relation_hash: other_relation_hash,
           relation_index: 2,

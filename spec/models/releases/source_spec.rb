@@ -2,16 +2,16 @@
 
 require 'spec_helper'
 
-RSpec.describe Releases::Source do
+RSpec.describe Releases::Source, feature_category: :release_orchestration do
   let_it_be(:project) { create(:project) }
 
   let(:tag_name) { 'v1.0' }
 
   describe '.all' do
-    subject { described_class.all(project, tag_name) }
+    subject(:sources) { described_class.all(project, tag_name) }
 
     it 'returns all formats of sources' do
-      expect(subject.map(&:format))
+      expect(sources.map(&:format))
         .to match_array(Gitlab::Workhorse::ARCHIVE_FORMATS)
     end
   end

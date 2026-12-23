@@ -12,7 +12,7 @@ RSpec.describe MetricsServer, feature_category: :durability_metrics do
   # we need to reset it after testing.
   let!(:old_multiprocess_files_dir) { prometheus_config.multiprocess_files_dir }
 
-  let(:ruby_sampler_double) { double(Gitlab::Metrics::Samplers::RubySampler) }
+  let(:ruby_sampler_double) { instance_double(Gitlab::Metrics::Samplers::RubySampler) }
 
   before do
     # Make sure we never actually spawn any new processes in a unit test.
@@ -117,7 +117,7 @@ RSpec.describe MetricsServer, feature_category: :durability_metrics do
 
   shared_examples 'a metrics exporter' do |target, expected_name|
     describe '#start' do
-      let(:exporter_double) { double('exporter', start: true) }
+      let(:exporter_double) { instance_double(Gitlab::Metrics::Exporter::BaseExporter, start: true) }
       let(:wipe_metrics_dir) { true }
 
       subject(:metrics_server) { described_class.new(target, metrics_dir, wipe_metrics_dir) }
@@ -130,7 +130,7 @@ RSpec.describe MetricsServer, feature_category: :durability_metrics do
       end
 
       it 'ensures that metrics directory exists in correct mode (0700)' do
-        expect(FileUtils).to receive(:mkdir_p).with(metrics_dir, mode: 0700)
+        expect(FileUtils).to receive(:mkdir_p).with(metrics_dir, mode: 0o700)
 
         metrics_server.start
       end
@@ -167,7 +167,7 @@ RSpec.describe MetricsServer, feature_category: :durability_metrics do
     end
 
     describe '#name' do
-      let(:exporter_double) { double('exporter', start: true) }
+      let(:exporter_double) { instance_double(Gitlab::Metrics::Exporter::BaseExporter, start: true) }
 
       subject(:name) { described_class.new(target, metrics_dir, true).name }
 
@@ -203,6 +203,10 @@ RSpec.describe MetricsServer, feature_category: :durability_metrics do
 
     before do
       allow(Gitlab::ProcessSupervisor).to receive(:instance).and_return(supervisor)
+      # Ensure that the `at_exit` hook is not registered as this will be called
+      # outside the test when RSpec exits. This would call `supervisor.shutdown`
+      # on the mock object and raise an `OutsideOfExampleError`
+      allow(described_class).to receive(:at_exit)
     end
 
     it 'spawns a server process and supervises it' do
@@ -210,6 +214,15 @@ RSpec.describe MetricsServer, feature_category: :durability_metrics do
         include('METRICS_SERVER_TARGET' => 'puma'), end_with('bin/metrics-server'), anything
       ).once.and_return(42)
       expect(supervisor).to receive(:supervise).with(42)
+
+      described_class.start_for_puma
+    end
+
+    it 'registers an at_exit hook that shuts down the supervisor' do
+      expect(supervisor).to receive(:supervise)
+
+      expect(described_class).to receive(:at_exit).and_yield
+      expect(supervisor).to receive(:shutdown)
 
       described_class.start_for_puma
     end

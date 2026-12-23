@@ -13,7 +13,7 @@ RSpec.describe DeploymentCluster, feature_category: :continuous_delivery do
   it { is_expected.to belong_to(:cluster).required }
   it { is_expected.to belong_to(:project).optional }
 
-  it do
+  it 'has the given cluster, deployment, and kubernetes namespace' do
     is_expected.to have_attributes(
       cluster_id: cluster.id,
       deployment_id: deployment.id,

@@ -54,9 +54,7 @@ FactoryBot.modify do
             relative_position: work_item.synced_epic.id
           )
 
-          work_item.update_columns(
-            relative_position: work_item.synced_epic.id
-          )
+          work_item.work_item_position.update_columns(relative_position: work_item.synced_epic.id)
         end
       end
     end
@@ -64,16 +62,16 @@ FactoryBot.modify do
     trait :satisfied_status do
       association :work_item_type, :requirement, factory: :work_item_system_defined_type
 
-      after(:create) do |work_item|
-        create(:test_report, requirement_issue: work_item, state: :passed)
+      after(:create) do |work_item, evaluator|
+        evaluator.association(:test_report, requirement_issue: work_item, state: :passed, strategy: :create)
       end
     end
 
     trait :failed_status do
       association :work_item_type, :requirement, factory: :work_item_system_defined_type
 
-      after(:create) do |work_item|
-        create(:test_report, requirement_issue: work_item, state: :failed)
+      after(:create) do |work_item, evaluator|
+        evaluator.association(:test_report, requirement_issue: work_item, state: :failed, strategy: :create)
       end
     end
 

@@ -56,6 +56,30 @@ RSpec.describe 'AscpComponentCreate', feature_category: :static_application_secu
 
   describe 'GraphQL mutation' do
     context 'when user has permissions' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:create_ascp_component, :read_ascp_component, :read_ascp_scan] do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'when a granular token can create and read ASCP data' do
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+            permissions: [:create_ascp, :read_ascp])
+        end
+
+        it 'returns the created component', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect(mutation_result['errors']).to be_empty
+          expect(mutation_result['component']).to include(
+            'title' => 'Authentication Module',
+            'scan' => { 'id' => scan.to_global_id.to_s }
+          )
+        end
+      end
+
       it 'creates a component' do
         expect { post_graphql_mutation(mutation, current_user: current_user) }
           .to change { Security::Ascp::Component.count }.by(1)

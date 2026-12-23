@@ -1,10 +1,12 @@
 import {
   formatVulnerabilitiesBySeries,
+  formatMttrOverTimeSeries,
   constructVulnerabilitiesReportWithFiltersPath,
   generateGrid,
   getSeverityColors,
 } from 'ee/security_dashboard/utils/chart_utils';
 import * as CssUtils from '~/lib/utils/css_utils';
+import { getAttributeTokensFromUrl } from 'ee/security_dashboard/utils/attribute_utils';
 
 describe('Security Dashboard - Chart Utils', () => {
   const severities = ['Critical', 'High', 'Medium', 'Low', 'Info', 'Unknown'];
@@ -141,23 +143,39 @@ describe('Security Dashboard - Chart Utils', () => {
     });
 
     describe('groupBy parameter behavior', () => {
-      it('defaults to "severity" when no groupBy is provided', () => {
-        const result = formatVulnerabilitiesBySeries(mockVulnerabilitiesData);
-        expect(getSeriesNames(result)).toEqual(severities);
+      describe('when no groupBy is provided', () => {
+        let result;
+
+        beforeEach(() => {
+          result = formatVulnerabilitiesBySeries(mockVulnerabilitiesData);
+        });
+
+        it('defaults to "severity"', () => {
+          expect(getSeriesNames(result)).toEqual(severities);
+        });
       });
 
-      it('uses "reportType" when groupBy is set to "reportType"', () => {
-        const result = formatVulnerabilitiesBySeries(mockVulnerabilitiesData, {
-          groupBy: 'reportType',
+      describe('when groupBy is set to "reportType"', () => {
+        let result;
+
+        beforeEach(() => {
+          result = formatVulnerabilitiesBySeries(mockVulnerabilitiesData, {
+            groupBy: 'reportType',
+          });
         });
-        expect(getSeriesNames(result)).toEqual(reportTypes);
+
+        it('uses "reportType"', () => {
+          expect(getSeriesNames(result)).toEqual(reportTypes);
+        });
       });
     });
 
     describe('input validation', () => {
-      it.each([[], null, undefined])('returns an empty array when the input is "%s"', (input) => {
-        expect(formatVulnerabilitiesBySeries(input)).toEqual([]);
-        expect(formatVulnerabilitiesBySeries(input, { group: 'reportType' })).toEqual([]);
+      describe.each([[], null, undefined])('when the input is "%s"', (input) => {
+        it('returns an empty array', () => {
+          expect(formatVulnerabilitiesBySeries(input)).toEqual([]);
+          expect(formatVulnerabilitiesBySeries(input, { group: 'reportType' })).toEqual([]);
+        });
       });
     });
 
@@ -208,17 +226,23 @@ describe('Security Dashboard - Chart Utils', () => {
     });
 
     describe('additional filters', () => {
-      it('includes additional filters when provided', () => {
-        const result = constructVulnerabilitiesReportWithFiltersPath({
-          seriesId: 'CRITICAL',
-          filterKey: 'severity',
-          securityVulnerabilitiesPath,
-          additionalFilters: {
-            projectId: '123',
-          },
+      describe('when provided', () => {
+        let result;
+
+        beforeEach(() => {
+          result = constructVulnerabilitiesReportWithFiltersPath({
+            seriesId: 'CRITICAL',
+            filterKey: 'severity',
+            securityVulnerabilitiesPath,
+            additionalFilters: {
+              projectId: '123',
+            },
+          });
         });
 
-        expect(result).toBe(`${securityVulnerabilitiesPath}?severity=CRITICAL&projectId=123`);
+        it('includes additional filters', () => {
+          expect(result).toBe(`${securityVulnerabilitiesPath}?severity=CRITICAL&projectId=123`);
+        });
       });
 
       it('joins multiple values of the same filter key with commas', () => {
@@ -253,18 +277,44 @@ describe('Security Dashboard - Chart Utils', () => {
         expect(result).toBe(`${securityVulnerabilitiesPath}?severity=CRITICAL&reportType=SAST`);
       });
 
-      it('excludes securityAttributesFilters from the URL params', () => {
-        const result = constructVulnerabilitiesReportWithFiltersPath({
-          seriesId: 'CRITICAL',
-          filterKey: 'severity',
-          securityVulnerabilitiesPath,
-          additionalFilters: {
-            reportType: ['SAST'],
-            securityAttributesFilters: [{ operator: 'IS_ONE_OF', attributes: ['gid://1'] }],
-          },
+      describe('when no attributeTokens are given', () => {
+        let result;
+
+        beforeEach(() => {
+          result = constructVulnerabilitiesReportWithFiltersPath({
+            seriesId: 'CRITICAL',
+            filterKey: 'severity',
+            securityVulnerabilitiesPath,
+            additionalFilters: {
+              reportType: ['SAST'],
+              securityAttributesFilters: [{ operator: 'IS_ONE_OF', attributes: ['gid://1'] }],
+            },
+          });
         });
 
-        expect(result).toBe(`${securityVulnerabilitiesPath}?severity=CRITICAL&reportType=SAST`);
+        it('excludes securityAttributesFilters', () => {
+          expect(result).toBe(`${securityVulnerabilitiesPath}?severity=CRITICAL&reportType=SAST`);
+        });
+      });
+
+      describe('when attributeTokens is null', () => {
+        let result;
+
+        beforeEach(() => {
+          result = constructVulnerabilitiesReportWithFiltersPath({
+            seriesId: 'CRITICAL',
+            filterKey: 'severity',
+            securityVulnerabilitiesPath,
+            additionalFilters: {
+              securityAttributesFilters: [{ operator: 'IS_ONE_OF', attributes: ['gid://1'] }],
+            },
+            attributeTokens: null,
+          });
+        });
+
+        it('excludes securityAttributesFilters', () => {
+          expect(result).toBe(`${securityVulnerabilitiesPath}?severity=CRITICAL`);
+        });
       });
 
       it('skips empty additional filters', () => {
@@ -312,6 +362,125 @@ describe('Security Dashboard - Chart Utils', () => {
         expect(result).toBe(
           `${securityVulnerabilitiesPath}?severity=CRITICAL&reportType=SAST%2CDAST`,
         );
+      });
+    });
+
+    describe.each([
+      [
+        'loaded',
+        [
+          { type: 'attribute~business_impact', attributeOptions: [{ id: '10' }, { id: '8' }] },
+          { type: 'attribute~custom', attributeOptions: [{ id: '13' }] },
+        ],
+      ],
+      [
+        'placeholder',
+        getAttributeTokensFromUrl('?attribute~business_impact=10,8&not[attribute~custom]=13'),
+      ],
+    ])('security attribute filters with %s tokens', (_, attributeTokens) => {
+      const gid = (id) => `gid://gitlab/Security::Attribute/${id}`;
+
+      const getParams = ({ additionalFilters, seriesId = 'CRITICAL' }) => {
+        const result = constructVulnerabilitiesReportWithFiltersPath({
+          seriesId,
+          filterKey: 'severity',
+          securityVulnerabilitiesPath,
+          additionalFilters,
+          attributeTokens,
+        });
+
+        return new URLSearchParams(result.split('?')[1]);
+      };
+
+      it('serializes IS_ONE_OF filters to the attribute type param with numeric IDs', () => {
+        const params = getParams({
+          additionalFilters: {
+            securityAttributesFilters: [{ operator: 'IS_ONE_OF', attributes: [gid(10), gid(8)] }],
+          },
+        });
+
+        expect(params.get('attribute~business_impact')).toBe('10,8');
+        expect(params.has('not[attribute~business_impact]')).toBe(false);
+      });
+
+      it('serializes IS_NOT_ONE_OF filters to the negated attribute type param', () => {
+        const params = getParams({
+          additionalFilters: {
+            securityAttributesFilters: [{ operator: 'IS_NOT_ONE_OF', attributes: [gid(13)] }],
+          },
+        });
+
+        expect(params.get('not[attribute~custom]')).toBe('13');
+        expect(params.has('attribute~custom')).toBe(false);
+      });
+
+      it('appends the attribute params after the other filters', () => {
+        const result = constructVulnerabilitiesReportWithFiltersPath({
+          seriesId: 'CRITICAL',
+          filterKey: 'severity',
+          securityVulnerabilitiesPath,
+          additionalFilters: {
+            reportType: ['SAST'],
+            securityAttributesFilters: [
+              { operator: 'IS_ONE_OF', attributes: [gid(10)] },
+              { operator: 'IS_NOT_ONE_OF', attributes: [gid(13)] },
+            ],
+          },
+          attributeTokens,
+        });
+
+        expect(result).toBe(
+          `${securityVulnerabilitiesPath}?severity=CRITICAL&reportType=SAST&attribute%7Ebusiness_impact=10&not%5Battribute%7Ecustom%5D=13`,
+        );
+      });
+
+      it('merges the IDs of filters that map to the same param', () => {
+        const params = getParams({
+          additionalFilters: {
+            securityAttributesFilters: [
+              { operator: 'IS_ONE_OF', attributes: [gid(10)] },
+              { operator: 'IS_ONE_OF', attributes: [gid(8)] },
+            ],
+          },
+        });
+
+        expect(params.get('attribute~business_impact')).toBe('10,8');
+      });
+
+      it('skips attributes that belong to no token', () => {
+        const params = getParams({
+          additionalFilters: {
+            securityAttributesFilters: [
+              { operator: 'IS_ONE_OF', attributes: [gid(10), gid(999)] },
+              { operator: 'IS_NOT_ONE_OF', attributes: [gid(998)] },
+            ],
+          },
+        });
+
+        expect([...params.keys()]).toEqual(['severity', 'attribute~business_impact']);
+        expect(params.get('attribute~business_impact')).toBe('10');
+      });
+
+      it('adds no param for a filter without attributes', () => {
+        const params = getParams({
+          additionalFilters: {
+            securityAttributesFilters: [{ operator: 'IS_ONE_OF', attributes: [] }],
+          },
+        });
+
+        expect([...params.keys()]).toEqual(['severity']);
+      });
+
+      it('keeps the attribute params for the operational tab special case', () => {
+        const params = getParams({
+          seriesId: 'CLUSTER_IMAGE_SCANNING',
+          additionalFilters: {
+            securityAttributesFilters: [{ operator: 'IS_ONE_OF', attributes: [gid(10)] }],
+          },
+        });
+
+        expect(params.get('tab')).toBe('OPERATIONAL');
+        expect(params.get('attribute~business_impact')).toBe('10');
       });
     });
   });
@@ -402,6 +571,96 @@ describe('Security Dashboard - Chart Utils', () => {
         low: '#--severity-color-low',
         info: '#--severity-color-info',
         unknown: '#--severity-color-unknown',
+      });
+    });
+  });
+
+  describe('formatMttrOverTimeSeries', () => {
+    const mockMttrBuckets = [
+      {
+        startDate: '2022-04-18',
+        count: 5,
+        mttr: 20,
+        bySeverity: [
+          { severity: 'CRITICAL', mttr: 10 },
+          { severity: 'HIGH', mttr: null },
+        ],
+        byReportType: [{ reportType: 'SAST', mttr: 15 }],
+      },
+      {
+        startDate: '2022-04-25',
+        count: 0,
+        mttr: null,
+        bySeverity: [
+          { severity: 'CRITICAL', mttr: null },
+          { severity: 'HIGH', mttr: 30 },
+        ],
+        byReportType: [{ reportType: 'SAST', mttr: null }],
+      },
+    ];
+
+    it('returns the weekly count as a bar series', () => {
+      const { countSeries } = formatMttrOverTimeSeries(mockMttrBuckets, { groupBy: 'all' });
+
+      expect(countSeries).toEqual({
+        id: 'count',
+        name: 'Remediations (count)',
+        data: [
+          ['2022-04-18', 5],
+          ['2022-04-25', 0],
+        ],
+      });
+    });
+
+    describe('when groupBy is "all"', () => {
+      it('returns a single MTTR line with a null point for weeks without remediations', () => {
+        const { mttrSeries } = formatMttrOverTimeSeries(mockMttrBuckets, { groupBy: 'all' });
+
+        expect(mttrSeries).toEqual([
+          {
+            id: 'all',
+            name: 'MTTR',
+            data: [
+              ['2022-04-18', 20],
+              ['2022-04-25', null],
+            ],
+          },
+        ]);
+      });
+    });
+
+    describe('when groupBy is "severity"', () => {
+      it('returns one line per severity that has data, with null gaps', () => {
+        const { mttrSeries } = formatMttrOverTimeSeries(mockMttrBuckets, { groupBy: 'severity' });
+
+        expect(getSeriesNames(mttrSeries)).toEqual(['Critical', 'High']);
+        expect(getSeriesByName('Critical', mttrSeries).data).toEqual([
+          ['2022-04-18', 10],
+          ['2022-04-25', null],
+        ]);
+        expect(getSeriesByName('High', mttrSeries).data).toEqual([
+          ['2022-04-18', null],
+          ['2022-04-25', 30],
+        ]);
+      });
+    });
+
+    describe('when groupBy is "reportType"', () => {
+      it('returns one line per report type that has data', () => {
+        const { mttrSeries } = formatMttrOverTimeSeries(mockMttrBuckets, { groupBy: 'reportType' });
+
+        expect(getSeriesNames(mttrSeries)).toEqual(['SAST']);
+        expect(getSeriesByName('SAST', mttrSeries).data).toEqual([
+          ['2022-04-18', 15],
+          ['2022-04-25', null],
+        ]);
+      });
+    });
+
+    it.each([[], null, undefined])('returns empty series for %p buckets', (buckets) => {
+      expect(formatMttrOverTimeSeries(buckets, { groupBy: 'all' })).toEqual({
+        mttrSeries: [],
+        countSeries: null,
       });
     });
   });

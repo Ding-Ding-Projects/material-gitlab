@@ -24,7 +24,13 @@ module PhoneVerification
     private
 
     def callback
-      @callback ||= ::Telesign::TransactionCallback.new(request, params)
+      @callback ||= ::Telesign::TransactionCallback.new(request, callback_params)
+    end
+
+    # Must cover every path Telesign::TransactionCallbackPayload reads; anything
+    # omitted here silently arrives as nil.
+    def callback_params
+      params.permit(:reference_id, status: [:code, :description, :updated_on], errors: [:code, :description])
     end
 
     def exempt_user_from_phone_number_verification

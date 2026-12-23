@@ -22,7 +22,7 @@ RSpec.describe 'projects/attestations/show.html.haml', feature_category: :artifa
     it 'renders the empty state' do
       render
 
-      expect(rendered).not_to have_selector('[data-testid="attestation-details"]')
+      expect(rendered).to have_no_css('[data-testid="attestation-details"]')
       expect(rendered).to have_content('This attestation does not exist')
       expect(rendered).to have_link('View SLSA Component documentation', href: 'https://gitlab.com/components/slsa#slsa-supply-chain-levels-for-software-artifacts')
     end
@@ -38,7 +38,7 @@ RSpec.describe 'projects/attestations/show.html.haml', feature_category: :artifa
     it 'renders error message' do
       render
 
-      expect(rendered).not_to have_selector('[data-testid="attestation-details"]')
+      expect(rendered).to have_no_css('[data-testid="attestation-details"]')
       expect(rendered).to have_content('Unable to parse attestation metadata')
       expect(rendered).to have_link('View job for this attestation', href: project_job_path(project, build))
     end
@@ -58,7 +58,7 @@ RSpec.describe 'projects/attestations/show.html.haml', feature_category: :artifa
     it 'renders error message' do
       render
 
-      expect(rendered).not_to have_selector('[data-testid="certificate-table"]')
+      expect(rendered).to have_no_css('[data-testid="certificate-table"]')
       expect(rendered).to have_content('Unable to parse attestation certificate')
     end
   end
@@ -93,7 +93,7 @@ RSpec.describe 'projects/attestations/show.html.haml', feature_category: :artifa
     it 'renders download link' do
       render
 
-      expect(rendered).to have_selector('[data-testid="attestation-details"]')
+      expect(rendered).to have_css('[data-testid="attestation-details"]')
       expect(rendered).to have_link(href: download_namespace_project_attestation_path({
         namespace_id: project.namespace, project_id: project, id: attestation.iid
       }))

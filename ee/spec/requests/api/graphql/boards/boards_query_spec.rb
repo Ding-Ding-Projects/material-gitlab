@@ -113,6 +113,26 @@ RSpec.describe 'get list of boards', feature_category: :planning_views do
     it_behaves_like 'group and project boards query'
     it_behaves_like 'a board epics query'
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_group, :read_issue_board, :read_epic] do
+      let_it_be(:board) { create(:board, resource_parent: board_parent) }
+      let_it_be(:issue_project) { create(:project, group: board_parent) }
+      let_it_be(:epic) { create(:epic, group: board_parent) }
+      let_it_be(:epic_issue) { create(:epic_issue, issue: create(:issue, project: issue_project), epic: epic) }
+      let_it_be(:user) { create(:user, developer_of: board_parent) }
+      let_it_be(:preference) { create(:epic_user_preference, user: user, board: board, epic: epic, collapsed: true) }
+
+      let(:boundary_object) { board_parent }
+      let(:query) do
+        graphql_query_for(:group, { full_path: board_parent.full_path },
+          query_graphql_field(:boards, { first: 1 },
+            'nodes { epics(first: 1) { nodes { userPreferences { collapsed } } } }'))
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { [:group, :boards, :nodes, 0, :epics, :nodes, 0, :user_preferences] }
+    end
+
     it_behaves_like 'authorizing granular token permissions for GraphQL',
       [:read_group, :read_issue_board, :read_epic] do
       let_it_be(:board) { create(:board, resource_parent: board_parent) }
@@ -129,6 +149,50 @@ RSpec.describe 'get list of boards', feature_category: :planning_views do
       end
 
       let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    describe 'aggregate types of a board epic that skip granular token authorization' do
+      let_it_be(:board) { create(:board, resource_parent: board_parent) }
+      let_it_be(:issue_project) { create(:project, group: board_parent) }
+      let_it_be(:issue) { create(:issue, project: issue_project) }
+      let_it_be(:epic) { create(:epic, group: board_parent) }
+      let_it_be(:epic_issue) { create(:epic_issue, issue: issue, epic: epic) }
+
+      let(:user) { create(:user, developer_of: board_parent) }
+      let(:boundary_object) { board_parent }
+      let(:query) do
+        graphql_query_for(:group, { full_path: board_parent.full_path },
+          query_graphql_field(:boards, { first: 1 }, "nodes { epics(first: 1) { nodes { #{board_epic_fields} } } }"))
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      context 'when loading the descendant counts' do
+        let(:board_epic_fields) { 'descendantCounts { openedEpics openedIssues }' }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_group, :read_issue_board, :read_epic] do
+          let(:skipped_data_path) { [:group, :boards, :nodes, 0, :epics, :nodes, 0, :descendant_counts] }
+        end
+      end
+
+      context 'when loading the descendant weights' do
+        let(:board_epic_fields) { 'descendantWeightSum { openedIssuesTotal closedIssuesTotal }' }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_group, :read_issue_board, :read_epic] do
+          let(:skipped_data_path) { [:group, :boards, :nodes, 0, :epics, :nodes, 0, :descendant_weight_sum] }
+        end
+      end
+
+      context 'when loading the health status' do
+        let(:board_epic_fields) { 'healthStatus { issuesAtRisk issuesOnTrack }' }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_group, :read_issue_board, :read_epic] do
+          let(:skipped_data_path) { [:group, :boards, :nodes, 0, :epics, :nodes, 0, :health_status] }
+        end
+      end
     end
   end
 end

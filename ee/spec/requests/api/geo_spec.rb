@@ -3,7 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe API::Geo, :aggregate_failures, feature_category: :geo_replication do
-  include GitlabShellHelpers
   include TermsHelper
   include ApiHelpers
   include WorkhorseHelpers
@@ -184,6 +183,55 @@ RSpec.describe API::Geo, :aggregate_failures, feature_category: :geo_replication
         expect(secondary_node.reload.status.projects_count).to eq(10)
       end
 
+      it 'stores the logical replication subscriber fields and drops unknown status keys' do
+        data[:status].merge!(
+          logical_replication_enabled: true,
+          logical_replication_subscriptions_count: 2,
+          logical_replication_subscriptions_down_count: 1,
+          logical_replication_subscriptions_disabled_count: 1,
+          logical_replication_subscription_errors_count: 4,
+          logical_replication_relations_not_ready_count: 3,
+          unknown_field_count: 7
+        )
+
+        request
+
+        expect(response).to have_gitlab_http_status(:created)
+        status = secondary_node.reload.status
+
+        expect(status).to have_attributes(
+          logical_replication_enabled: true,
+          logical_replication_subscriptions_count: 2,
+          logical_replication_subscriptions_down_count: 1,
+          logical_replication_subscriptions_disabled_count: 1,
+          logical_replication_subscription_errors_count: 4,
+          logical_replication_relations_not_ready_count: 3
+        )
+        expect(status.status).to include(*GeoNodeStatus::SUBSCRIBER_STATUS_FIELDS)
+        expect(status.status).not_to have_key('unknown_field_count')
+      end
+
+      it 'stores a false logical replication flag from a streaming secondary' do
+        data[:status][:logical_replication_enabled] = false
+
+        request
+
+        expect(response).to have_gitlab_http_status(:created)
+        status = secondary_node.reload.status
+
+        expect(status.status).to have_key('logical_replication_enabled')
+        expect(status.logical_replication_enabled).to be(false)
+      end
+
+      it 'stores the status when the payload has no status hash' do
+        data.delete(:status)
+
+        request
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(secondary_node.reload.status.cursor_last_event_id).to eq(1)
+      end
+
       it 'ignores invalid attributes upon update' do
         GeoNodeStatus.create!(data)
         data.merge!(
@@ -299,265 +347,6 @@ RSpec.describe API::Geo, :aggregate_failures, feature_category: :geo_replication
           request
 
           expect(response).to have_gitlab_http_status(:unauthorized)
-        end
-      end
-    end
-  end
-
-  describe '/geo/proxy_git_ssh' do
-    let(:secret_token) { Gitlab::Shell.secret_token }
-    let(:primary_repo) { 'http://localhost:3001/testuser/repo.git' }
-    let(:data) { { primary_repo: primary_repo, gl_id: 'key-1', gl_username: 'testuser' } }
-
-    before do
-      stub_current_geo_node(secondary_node)
-    end
-
-    describe 'POST /geo/proxy_git_ssh/info_refs_upload_pack' do
-      context 'with all required params missing' do
-        it 'responds with 400' do
-          post api('/geo/proxy_git_ssh/info_refs_upload_pack'), params: nil, headers: gitlab_shell_internal_api_request_header
-
-          expect(response).to have_gitlab_http_status(:bad_request)
-          expect(json_response['error']).to eql('secret_token is missing, data is missing, data[gl_id] is missing, data[primary_repo] is missing')
-        end
-      end
-
-      context 'with all required params' do
-        let(:git_push_ssh_proxy) { double(Gitlab::Geo::GitSSHProxy) }
-
-        before do
-          allow(Gitlab::Geo::GitSSHProxy).to receive(:new).with(data).and_return(git_push_ssh_proxy)
-        end
-
-        context 'with an invalid jwt token' do
-          it 'responds with 401' do
-            post(api('/geo/proxy_git_ssh/info_refs_upload_pack'), params: { secret_token: 'invalid', data: data }, headers: gitlab_shell_internal_api_request_header(issuer: 'gitlab-workhorse'))
-
-            expect(response).to have_gitlab_http_status(:unauthorized)
-            expect(json_response['error']).to be_nil
-          end
-        end
-
-        context 'where an exception occurs' do
-          it 'responds with 500' do
-            expect(git_push_ssh_proxy).to receive(:info_refs_upload_pack).and_raise('deliberate exception raised')
-
-            post api('/geo/proxy_git_ssh/info_refs_upload_pack'), params: { secret_token: secret_token, data: data }, headers: gitlab_shell_internal_api_request_header
-
-            expect(response).to have_gitlab_http_status(:internal_server_error)
-            expect(json_response['message']).to include('RuntimeError (deliberate exception raised)')
-            expect(json_response['result']).to be_nil
-          end
-        end
-
-        context 'with a valid secret token' do
-          let(:http_response) { double(Net::HTTPOK, code: 200, body: 'something here') }
-          let(:api_response) { Gitlab::Geo::GitSSHProxy::APIResponse.from_http_response(http_response, primary_repo) }
-
-          before do
-            # Mocking a real Net::HTTPSuccess is very difficult as it's not
-            # easy to instantiate the class due to the way it sets the body
-            expect(http_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
-          end
-
-          it 'responds with 200' do
-            expect(git_push_ssh_proxy).to receive(:info_refs_upload_pack).and_return(api_response)
-
-            post api('/geo/proxy_git_ssh/info_refs_upload_pack'), params: { secret_token: secret_token, data: data }, headers: gitlab_shell_internal_api_request_header
-
-            expect(response).to have_gitlab_http_status(:ok)
-            expect(Base64.decode64(json_response['result'])).to eql('something here')
-          end
-        end
-      end
-    end
-
-    describe 'POST /geo/proxy_git_ssh/upload_pack' do
-      context 'with all required params missing' do
-        it 'responds with 400' do
-          post api('/geo/proxy_git_ssh/upload_pack'), params: nil
-
-          expect(response).to have_gitlab_http_status(:bad_request)
-          expect(json_response['error']).to eql('secret_token is missing, data is missing, data[gl_id] is missing, data[primary_repo] is missing, output is missing')
-        end
-      end
-
-      context 'with all required params' do
-        let(:output) { Base64.encode64('info_refs content') }
-        let(:git_push_ssh_proxy) { double(Gitlab::Geo::GitSSHProxy) }
-
-        before do
-          allow(Gitlab::Geo::GitSSHProxy).to receive(:new).with(data).and_return(git_push_ssh_proxy)
-        end
-
-        context 'with an invalid jwt token' do
-          it 'responds with 401' do
-            post(api('/geo/proxy_git_ssh/upload_pack'), params: { secret_token: 'invalid', data: data, output: output }, headers: gitlab_shell_internal_api_request_header(issuer: 'gitlab-workhorse'))
-
-            expect(response).to have_gitlab_http_status(:unauthorized)
-            expect(json_response['error']).to be_nil
-          end
-        end
-
-        context 'where an exception occurs' do
-          it 'responds with 500' do
-            expect(git_push_ssh_proxy).to receive(:upload_pack).and_raise('deliberate exception raised')
-            post api('/geo/proxy_git_ssh/upload_pack'), params: { secret_token: secret_token, data: data, output: output }, headers: gitlab_shell_internal_api_request_header
-
-            expect(response).to have_gitlab_http_status(:internal_server_error)
-            expect(json_response['message']).to include('RuntimeError (deliberate exception raised)')
-            expect(json_response['result']).to be_nil
-          end
-        end
-
-        context 'with a valid secret token' do
-          let(:http_response) { double(Net::HTTPCreated, code: 201, body: 'something here', class: Net::HTTPCreated) }
-          let(:api_response) { Gitlab::Geo::GitSSHProxy::APIResponse.from_http_response(http_response, primary_repo) }
-
-          before do
-            # Mocking a real Net::HTTPSuccess is very difficult as it's not
-            # easy to instantiate the class due to the way it sets the body
-            expect(http_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
-          end
-
-          it 'responds with 201' do
-            expect(git_push_ssh_proxy).to receive(:upload_pack).with(output).and_return(api_response)
-
-            post api('/geo/proxy_git_ssh/upload_pack'), params: { secret_token: secret_token, data: data, output: output }, headers: gitlab_shell_internal_api_request_header
-
-            expect(response).to have_gitlab_http_status(:created)
-            expect(Base64.decode64(json_response['result'])).to eql('something here')
-          end
-        end
-      end
-    end
-
-    describe 'POST /geo/proxy_git_ssh/info_refs_receive_pack' do
-      context 'with all required params missing' do
-        it 'responds with 400' do
-          post api('/geo/proxy_git_ssh/info_refs_receive_pack'), params: nil, headers: gitlab_shell_internal_api_request_header
-
-          expect(response).to have_gitlab_http_status(:bad_request)
-          expect(json_response['error']).to eql('secret_token is missing, data is missing, data[gl_id] is missing, data[primary_repo] is missing')
-        end
-      end
-
-      context 'with all required params' do
-        let(:git_push_ssh_proxy) { double(Gitlab::Geo::GitSSHProxy) }
-
-        before do
-          allow(Gitlab::Geo::GitSSHProxy).to receive(:new).with(data).and_return(git_push_ssh_proxy)
-        end
-
-        context 'with an invalid jwt token issuer' do
-          it 'responds with 401' do
-            post(api('/geo/proxy_git_ssh/info_refs_receive_pack'), params: { secret_token: '', data: data }, headers: gitlab_shell_internal_api_request_header(issuer: 'gitlab-workhorse'))
-
-            expect(response).to have_gitlab_http_status(:unauthorized)
-            expect(json_response['error']).to be_nil
-          end
-        end
-
-        context 'with a jwt token encoded by a different secret_token' do
-          it 'responds with 401' do
-            post(api('/geo/proxy_git_ssh/info_refs_receive_pack'), params: { secret_token: '', data: data }, headers: gitlab_shell_internal_api_request_header(secret_token: 'invalid'))
-
-            expect(response).to have_gitlab_http_status(:unauthorized)
-            expect(json_response['error']).to be_nil
-          end
-        end
-
-        context 'where an exception occurs' do
-          it 'responds with 500' do
-            expect(git_push_ssh_proxy).to receive(:info_refs_receive_pack).and_raise('deliberate exception raised')
-
-            post api('/geo/proxy_git_ssh/info_refs_receive_pack'), params: { secret_token: secret_token, data: data }, headers: gitlab_shell_internal_api_request_header
-
-            expect(response).to have_gitlab_http_status(:internal_server_error)
-            expect(json_response['message']).to include('RuntimeError (deliberate exception raised)')
-            expect(json_response['result']).to be_nil
-          end
-        end
-
-        context 'with a valid secret token' do
-          let(:http_response) { double(Net::HTTPOK, code: 200, body: 'something here') }
-          let(:api_response) { Gitlab::Geo::GitSSHProxy::APIResponse.from_http_response(http_response, primary_repo) }
-
-          before do
-            # Mocking a real Net::HTTPSuccess is very difficult as it's not
-            # easy to instantiate the class due to the way it sets the body
-            expect(http_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
-          end
-
-          it 'responds with 200' do
-            expect(git_push_ssh_proxy).to receive(:info_refs_receive_pack).and_return(api_response)
-
-            post api('/geo/proxy_git_ssh/info_refs_receive_pack'), params: { secret_token: secret_token, data: data }, headers: gitlab_shell_internal_api_request_header
-
-            expect(response).to have_gitlab_http_status(:ok)
-            expect(Base64.decode64(json_response['result'])).to eql('something here')
-          end
-        end
-      end
-    end
-
-    describe 'POST /geo/proxy_git_ssh/receive_pack' do
-      context 'with all required params missing' do
-        it 'responds with 400' do
-          post api('/geo/proxy_git_ssh/receive_pack'), params: nil
-
-          expect(response).to have_gitlab_http_status(:bad_request)
-          expect(json_response['error']).to eql('secret_token is missing, data is missing, data[gl_id] is missing, data[primary_repo] is missing, output is missing')
-        end
-      end
-
-      context 'with all required params' do
-        let(:output) { Base64.encode64('info_refs content') }
-        let(:git_push_ssh_proxy) { double(Gitlab::Geo::GitSSHProxy) }
-
-        before do
-          allow(Gitlab::Geo::GitSSHProxy).to receive(:new).with(data).and_return(git_push_ssh_proxy)
-        end
-
-        context 'with an invalid jwt token' do
-          it 'responds with 401' do
-            post(api('/geo/proxy_git_ssh/receive_pack'), params: { secret_token: 'invalid', data: data, output: output }, headers: gitlab_shell_internal_api_request_header(issuer: 'gitlab-workhorse'))
-
-            expect(response).to have_gitlab_http_status(:unauthorized)
-            expect(json_response['error']).to be_nil
-          end
-        end
-
-        context 'where an exception occurs' do
-          it 'responds with 500' do
-            expect(git_push_ssh_proxy).to receive(:receive_pack).and_raise('deliberate exception raised')
-            post api('/geo/proxy_git_ssh/receive_pack'), params: { secret_token: secret_token, data: data, output: output }, headers: gitlab_shell_internal_api_request_header
-
-            expect(response).to have_gitlab_http_status(:internal_server_error)
-            expect(json_response['message']).to include('RuntimeError (deliberate exception raised)')
-            expect(json_response['result']).to be_nil
-          end
-        end
-
-        context 'with a valid secret token' do
-          let(:http_response) { double(Net::HTTPCreated, code: 201, body: 'something here', class: Net::HTTPCreated) }
-          let(:api_response) { Gitlab::Geo::GitSSHProxy::APIResponse.from_http_response(http_response, primary_repo) }
-
-          before do
-            # Mocking a real Net::HTTPSuccess is very difficult as it's not
-            # easy to instantiate the class due to the way it sets the body
-            expect(http_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
-          end
-
-          it 'responds with 201' do
-            expect(git_push_ssh_proxy).to receive(:receive_pack).with(output).and_return(api_response)
-
-            post api('/geo/proxy_git_ssh/receive_pack'), params: { secret_token: secret_token, data: data, output: output }, headers: gitlab_shell_internal_api_request_header
-
-            expect(response).to have_gitlab_http_status(:created)
-            expect(Base64.decode64(json_response['result'])).to eql('something here')
-          end
         end
       end
     end
@@ -715,7 +504,7 @@ RSpec.describe API::Geo, :aggregate_failures, feature_category: :geo_replication
     context 'when rate limited' do
       before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-          .with(:geo_proxy, scope: ['127.0.0.1']).and_return(true)
+          .with(:geo_proxy, scope: { ip: '127.0.0.1' }).and_return(true)
       end
 
       it 'returns too many requests' do
@@ -801,7 +590,9 @@ RSpec.describe API::Geo, :aggregate_failures, feature_category: :geo_replication
     it 'returns a list of pipelines' do
       get api(api_path), headers: geo_base_request.headers
       expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response['pipeline_refs']).to eq(pipeline_refs)
+      # Asserts the full body: passing the options positionally bypassed the entity and leaked
+      # a `with` key on Grape 2.4, and returned `null` on Grape 3.x.
+      expect(json_response).to eq('pipeline_refs' => pipeline_refs)
     end
   end
 end

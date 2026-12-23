@@ -5,6 +5,8 @@ import {
   persistMetadataPreference,
   persistSortPreference,
   persistSidePanelPreference,
+  getSignedOutDisplaySettings,
+  saveSignedOutDisplaySettings,
 } from '~/work_items/list/display_settings_preferences';
 import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
 import updateWorkItemsDisplaySettings from '~/work_items/graphql/update_user_preferences.mutation.graphql';
@@ -54,39 +56,102 @@ describe('display_settings_preferences', () => {
   });
 
   describe('applicableMetadataFields', () => {
-    it('returns all fields for a non-group, non-service-desk list', () => {
-      expect(applicableMetadataFields({ isGroup: false, isServiceDeskList: false })).toEqual(
-        WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED,
+    const listFields = WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED.filter(
+      (field) => !field.isBoardOnly,
+    );
+    const licensedFeatures = {
+      hasIssuableHealthStatusFeature: true,
+      hasIterationsFeature: true,
+      hasIssueWeightsFeature: true,
+      hasStatusFeature: true,
+    };
+    const licensedBy = (features) => (feature) => Boolean(features[feature]);
+    const isFeatureLicensed = licensedBy(licensedFeatures);
+
+    it('returns all non board-only fields for a non-service-desk list', () => {
+      expect(applicableMetadataFields({ isServiceDeskList: false, isFeatureLicensed })).toEqual(
+        listFields,
       );
     });
 
+    describe('licensed fields', () => {
+      const keysFor = (features, viewMode) =>
+        applicableMetadataFields({
+          isServiceDeskList: false,
+          viewMode,
+          isFeatureLicensed: licensedBy(features),
+        }).map((field) => field.key);
+
+      it.each`
+        key                        | feature
+        ${METADATA_KEYS.HEALTH}    | ${'hasIssuableHealthStatusFeature'}
+        ${METADATA_KEYS.ITERATION} | ${'hasIterationsFeature'}
+        ${METADATA_KEYS.WEIGHT}    | ${'hasIssueWeightsFeature'}
+        ${METADATA_KEYS.STATUS}    | ${'hasStatusFeature'}
+      `('leaves out $key only when $feature is false', ({ key, feature }) => {
+        expect(keysFor({ ...licensedFeatures, [feature]: false })).not.toContain(key);
+        expect(keysFor({ ...licensedFeatures, [feature]: true })).toContain(key);
+      });
+
+      it('leaves out every licensed field when no feature check is given', () => {
+        const keys = applicableMetadataFields({ isServiceDeskList: false }).map((f) => f.key);
+
+        expect(keys).not.toContain(METADATA_KEYS.STATUS);
+        expect(keys).not.toContain(METADATA_KEYS.HEALTH);
+        expect(keys).not.toContain(METADATA_KEYS.ITERATION);
+        expect(keys).not.toContain(METADATA_KEYS.WEIGHT);
+        expect(keys).toContain(METADATA_KEYS.ASSIGNEE);
+      });
+
+      it('leaves out unlicensed fields in the board view too', () => {
+        const keys = keysFor({}, VIEW_MODE_BOARD);
+
+        expect(keys).not.toContain(METADATA_KEYS.STATUS);
+        expect(keys).not.toContain(METADATA_KEYS.HEALTH);
+        expect(keys).toContain(METADATA_KEYS.LABELS);
+      });
+    });
+
     it('excludes the status field for a service desk list', () => {
-      const keys = applicableMetadataFields({ isGroup: false, isServiceDeskList: true }).map(
+      const keys = applicableMetadataFields({ isServiceDeskList: true, isFeatureLicensed }).map(
         (f) => f.key,
       );
 
       expect(keys).not.toContain(METADATA_KEYS.STATUS);
     });
 
-    it('excludes fields not present in groups', () => {
-      const fields = applicableMetadataFields({ isGroup: true, isServiceDeskList: false });
-
-      expect(fields.every((f) => f.isPresentInGroup)).toBe(true);
-    });
-
-    it('returns all fields for the list view', () => {
+    it('returns all non board-only fields for the list view, including weight and iteration', () => {
       expect(
         applicableMetadataFields({
-          isGroup: false,
           isServiceDeskList: false,
           viewMode: VIEW_MODE_LIST,
+          isFeatureLicensed,
         }),
-      ).toEqual(WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED);
+      ).toEqual(listFields);
+    });
+
+    describe('AI session field', () => {
+      const keysFor = (params) => applicableMetadataFields(params).map((f) => f.key);
+
+      it('is offered in the board view when AI sessions are available', () => {
+        expect(keysFor({ viewMode: VIEW_MODE_BOARD, hasAiSessions: true })).toContain(
+          METADATA_KEYS.AI_SESSION,
+        );
+      });
+
+      it('is not offered in the board view without AI sessions', () => {
+        expect(keysFor({ viewMode: VIEW_MODE_BOARD })).not.toContain(METADATA_KEYS.AI_SESSION);
+      });
+
+      it('is not offered in the list view', () => {
+        expect(keysFor({ viewMode: VIEW_MODE_LIST, hasAiSessions: true })).not.toContain(
+          METADATA_KEYS.AI_SESSION,
+        );
+      });
     });
 
     it('excludes fields that are not available on boards for the board view', () => {
       const fields = applicableMetadataFields({
-        isGroup: false,
         isServiceDeskList: false,
         viewMode: VIEW_MODE_BOARD,
       });
@@ -250,6 +315,48 @@ describe('display_settings_preferences', () => {
       expect(
         result.currentUser.userPreferences.workItemsDisplaySettings.shouldOpenItemsInSidePanel,
       ).toBe(false);
+    });
+  });
+
+  describe('signed-out display settings', () => {
+    const storageKey = `${namespace}-work-items-display-settings`;
+    const displaySettings = { namespacePreferences: { hiddenMetadataKeys: ['labels'] } };
+
+    afterEach(() => {
+      localStorage.clear();
+    });
+
+    it('returns an empty object when nothing is stored', () => {
+      expect(getSignedOutDisplaySettings(namespace)).toEqual({});
+    });
+
+    it('returns the stored settings for the namespace', () => {
+      saveSignedOutDisplaySettings(namespace, displaySettings);
+
+      expect(JSON.parse(localStorage.getItem(storageKey))).toEqual(displaySettings);
+      expect(getSignedOutDisplaySettings(namespace)).toEqual(displaySettings);
+      expect(getSignedOutDisplaySettings('other/namespace')).toEqual({});
+    });
+
+    it('returns an empty object when the stored value is not valid JSON', () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      localStorage.setItem(storageKey, '{not json');
+
+      expect(getSignedOutDisplaySettings(namespace)).toEqual({});
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // The availability check writes a small test value, so only the real write fails here.
+    it('does not throw when storage is too full for the settings', () => {
+      const { setItem } = Storage.prototype;
+      jest
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(function setItemOrFail(key, value) {
+          if (key === storageKey) throw new Error('QuotaExceededError');
+          return setItem.call(this, key, value);
+        });
+
+      expect(() => saveSignedOutDisplaySettings(namespace, displaySettings)).not.toThrow();
     });
   });
 });

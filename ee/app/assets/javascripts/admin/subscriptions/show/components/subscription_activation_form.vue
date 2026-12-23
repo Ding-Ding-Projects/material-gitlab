@@ -53,7 +53,6 @@ export default {
     acceptTerms: subscriptionActivationForm.acceptTerms,
     activationCodeFeedback: subscriptionActivationForm.activationCodeFeedback,
     activateLabel,
-    activationCode: subscriptionActivationForm.activationCode,
     acceptTermsFeedback: subscriptionActivationForm.acceptTermsFeedback,
     pasteActivationCode: subscriptionActivationForm.pasteActivationCode,
     activationHelp: subscriptionActivationInsertCode,

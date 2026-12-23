@@ -3,10 +3,17 @@ import Vue from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
+import GeoSiteReplicableTitle from 'ee/geo_sites/components/details/geo_site_replicable_title.vue';
 import GeoSiteReplicationDetails from 'ee/geo_sites/components/details/secondary_site/geo_site_replication_details.vue';
 import GeoSiteReplicationDetailsResponsive from 'ee/geo_sites/components/details/secondary_site/geo_site_replication_details_responsive.vue';
 import GeoSiteReplicationStatusMobile from 'ee/geo_sites/components/details/secondary_site/geo_site_replication_status_mobile.vue';
-import { MOCK_SECONDARY_SITE, MOCK_SORTED_REPLICABLE_TYPES } from 'ee_jest/geo_sites/mock_data';
+import {
+  MOCK_SECONDARY_SITE,
+  MOCK_SORTED_REPLICABLE_TYPES,
+  MOCK_UPLOADS_GROUP_TYPE,
+  MOCK_UPLOAD_PARTITION_TYPES,
+} from 'ee_jest/geo_sites/mock_data';
 
 Vue.use(Vuex);
 
@@ -36,9 +43,9 @@ describe('GeoSiteReplicationDetails', () => {
   const createComponent = (props, getters) => {
     const store = new Vuex.Store({
       getters: {
-        syncInfo: () => () => [],
-        verificationInfo: () => () => [],
-        sortedReplicableTypes: () => MOCK_SORTED_REPLICABLE_TYPES,
+        groupedSyncInfo: () => () => [],
+        groupedVerificationInfo: () => () => [],
+        groupedReplicableTypes: () => MOCK_SORTED_REPLICABLE_TYPES,
         ...getters,
       },
     });
@@ -49,7 +56,7 @@ describe('GeoSiteReplicationDetails', () => {
         ...defaultProps,
         ...props,
       },
-      stubs: { GeoSiteReplicationDetailsResponsive, GlSprintf },
+      stubs: { GeoSiteReplicationDetailsResponsive, GeoSiteReplicableTitle, GlSprintf },
     });
   };
 
@@ -159,9 +166,9 @@ describe('GeoSiteReplicationDetails', () => {
     `('$description', ({ mockSyncData, mockVerificationData, expectedProps }) => {
       beforeEach(() => {
         createComponent(null, {
-          syncInfo: () => () => mockSyncData,
-          verificationInfo: () => () => mockVerificationData,
-          sortedReplicableTypes: () => [MOCK_SORTED_REPLICABLE_TYPES[1]],
+          groupedSyncInfo: () => () => mockSyncData,
+          groupedVerificationInfo: () => () => mockVerificationData,
+          groupedReplicableTypes: () => [MOCK_SORTED_REPLICABLE_TYPES[1]],
         });
       });
 
@@ -169,6 +176,7 @@ describe('GeoSiteReplicationDetails', () => {
         expect(findGeoMobileReplicationDetails().props()).toStrictEqual({
           replicationItems: expectedProps,
           siteId: MOCK_SECONDARY_SITE.id,
+          expandedGroups: [],
         });
       });
 
@@ -176,6 +184,102 @@ describe('GeoSiteReplicationDetails', () => {
         expect(findGeoDesktopReplicationDetails().props()).toStrictEqual({
           replicationItems: expectedProps,
           siteId: MOCK_SECONDARY_SITE.id,
+          expandedGroups: [],
+        });
+      });
+    });
+
+    describe('with a replicable group', () => {
+      const [groupUploads, projectUploads] = MOCK_UPLOAD_PARTITION_TYPES;
+      const childInfo = (replicable, values) => ({ namePlural: replicable.namePlural, values });
+
+      beforeEach(() => {
+        createComponent(null, {
+          groupedReplicableTypes: () => [MOCK_UPLOADS_GROUP_TYPE],
+          groupedSyncInfo: () => () => [
+            {
+              namePlural: MOCK_UPLOADS_GROUP_TYPE.namePlural,
+              values: { total: 30, success: 20, failed: 5 },
+              children: [
+                childInfo(groupUploads, { total: 10, success: 10, failed: 0 }),
+                childInfo(projectUploads, { total: 20, success: 10, failed: 5 }),
+              ],
+            },
+          ],
+          groupedVerificationInfo: () => () => [
+            {
+              namePlural: MOCK_UPLOADS_GROUP_TYPE.namePlural,
+              values: { total: 20, success: 20, failed: 0 },
+              children: [
+                childInfo(groupUploads, null),
+                childInfo(projectUploads, { total: 20, success: 20, failed: 0 }),
+              ],
+            },
+          ],
+        });
+      });
+
+      it('passes a group item without a replication view and its children with their own views', () => {
+        const replicationPath = (namePlural) =>
+          `/admin/geo/sites/${MOCK_SECONDARY_SITE.id}/replication/${namePlural}`;
+
+        expect(findGeoDesktopReplicationDetails().props('replicationItems')).toStrictEqual([
+          {
+            dataTypeTitle: MOCK_UPLOADS_GROUP_TYPE.dataTypeTitle,
+            namePlural: MOCK_UPLOADS_GROUP_TYPE.namePlural,
+            titlePlural: MOCK_UPLOADS_GROUP_TYPE.titlePlural,
+            replicationView: null,
+            syncValues: { total: 30, success: 20, failed: 5 },
+            verificationValues: { total: 20, success: 20, failed: 0 },
+            children: [
+              {
+                dataTypeTitle: groupUploads.dataTypeTitle,
+                namePlural: groupUploads.namePlural,
+                titlePlural: groupUploads.titlePlural,
+                replicationView: replicationPath(groupUploads.namePlural),
+                syncValues: { total: 10, success: 10, failed: 0 },
+                verificationValues: null,
+              },
+              {
+                dataTypeTitle: projectUploads.dataTypeTitle,
+                namePlural: projectUploads.namePlural,
+                titlePlural: projectUploads.titlePlural,
+                replicationView: replicationPath(projectUploads.namePlural),
+                syncValues: { total: 20, success: 10, failed: 5 },
+                verificationValues: { total: 20, success: 20, failed: 0 },
+              },
+            ],
+          },
+        ]);
+      });
+
+      describe('when a group is toggled in one layout', () => {
+        beforeEach(() => {
+          findGeoDesktopReplicationDetails().vm.$emit('toggle-group', {
+            namePlural: MOCK_UPLOADS_GROUP_TYPE.namePlural,
+          });
+        });
+
+        it('expands the group in both the desktop and mobile layouts', () => {
+          expect(findGeoDesktopReplicationDetails().props('expandedGroups')).toStrictEqual([
+            MOCK_UPLOADS_GROUP_TYPE.namePlural,
+          ]);
+          expect(findGeoMobileReplicationDetails().props('expandedGroups')).toStrictEqual([
+            MOCK_UPLOADS_GROUP_TYPE.namePlural,
+          ]);
+        });
+
+        describe('when toggled again', () => {
+          beforeEach(async () => {
+            await findGeoMobileReplicationDetails().vm.$emit('toggle-group', {
+              namePlural: MOCK_UPLOADS_GROUP_TYPE.namePlural,
+            });
+          });
+
+          it('collapses the group in both layouts', () => {
+            expect(findGeoDesktopReplicationDetails().props('expandedGroups')).toStrictEqual([]);
+            expect(findGeoMobileReplicationDetails().props('expandedGroups')).toStrictEqual([]);
+          });
         });
       });
     });
@@ -184,7 +288,7 @@ describe('GeoSiteReplicationDetails', () => {
       describe('when replication is disabled', () => {
         beforeEach(() => {
           createComponent(null, {
-            sortedReplicableTypes: () => [
+            groupedReplicableTypes: () => [
               { ...MOCK_SORTED_REPLICABLE_TYPES[2], replicationEnabled: false },
             ],
           });
@@ -209,11 +313,12 @@ describe('GeoSiteReplicationDetails', () => {
     `(
       'component links $description when replication is enabled',
       ({ relativeUrl, expectedUrl }) => {
+        useConfigurePathHelpers(relativeUrl);
+
         beforeEach(() => {
-          gon.relative_url_root = relativeUrl;
           createComponent(null, {
-            syncInfo: () => () => [mockSync],
-            sortedReplicableTypes: () => [
+            groupedSyncInfo: () => () => [mockSync],
+            groupedReplicableTypes: () => [
               { ...MOCK_SORTED_REPLICABLE_TYPES[1], replicationEnabled: true },
             ],
           });

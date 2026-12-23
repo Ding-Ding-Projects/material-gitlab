@@ -2,12 +2,21 @@
 
 module Vulnerabilities
   class ManuallyCreateService < CreateServiceBase
-    include Gitlab::Allowable
-
     METADATA_VERSION = "manual:1.0"
     CONFIRMED_MESSAGE = "confirmed_at can only be set when state is confirmed"
     RESOLVED_MESSAGE = "resolved_at can only be set when state is resolved"
     DISMISSED_MESSAGE = "dismissed_at can only be set when state is dismissed"
+    TIMESTAMP_MESSAGES = {
+      confirmed_at: CONFIRMED_MESSAGE,
+      resolved_at: RESOLVED_MESSAGE,
+      dismissed_at: DISMISSED_MESSAGE
+    }.freeze
+    STATES_AND_TIMESTAMPS_MAPPING = {
+      "detected" => nil,
+      "confirmed" => :confirmed_at,
+      "resolved" => :resolved_at,
+      "dismissed" => :dismissed_at
+    }.freeze
 
     def execute
       raise Gitlab::Access::AccessDeniedError unless authorized?
@@ -48,7 +57,8 @@ module Vulnerabilities
             security_project_tracked_context_id: finding.security_project_tracked_context_id
           },
           projects: @project,
-          update_all_vulnerabilities: true
+          update_all_vulnerabilities: true,
+          findings: [finding]
         ).execute
 
         update_security_statistics!
@@ -59,13 +69,15 @@ module Vulnerabilities
         ServiceResponse.success(payload: { vulnerability: vulnerability })
       end
 
-      project.mark_as_vulnerable!
+      mark_project_as_vulnerable!
 
       process_archival_and_traversal_ids_changes if response.success?
 
       response
+    rescue Security::ProjectTrackedContexts::BusyError => e
+      error(message: e.message)
     rescue ActiveRecord::RecordNotUnique => e
-      Gitlab::AppLogger.error(e.message)
+      Gitlab::ErrorTracking.log_exception(e, project_id: project.id)
       error(message: "Vulnerability with those details already exists")
     rescue ActiveRecord::RecordInvalid => e
       error(message: e.message, errors: e.record.errors.full_messages)
@@ -107,22 +119,19 @@ module Vulnerabilities
       @params.dig(:vulnerability, :state)
     end
 
+    # A state may only carry its own timestamp. `detected` has none, so it may carry no timestamp.
     def match_state_fields_with_state
-      case state
-      when "detected"
-        return CONFIRMED_MESSAGE if exists_in_vulnerability_params?(:confirmed_at)
-        return RESOLVED_MESSAGE if exists_in_vulnerability_params?(:resolved_at)
+      return unless STATES_AND_TIMESTAMPS_MAPPING.key?(state)
 
-        DISMISSED_MESSAGE if exists_in_vulnerability_params?(:dismissed_at)
-      when "confirmed"
-        return RESOLVED_MESSAGE if exists_in_vulnerability_params?(:resolved_at)
+      own_timestamp = STATES_AND_TIMESTAMPS_MAPPING[state]
 
-        DISMISSED_MESSAGE if exists_in_vulnerability_params?(:dismissed_at)
-      when "resolved"
-        return CONFIRMED_MESSAGE if exists_in_vulnerability_params?(:confirmed_at)
+      TIMESTAMP_MESSAGES.each do |timestamp, message|
+        next if timestamp == own_timestamp
 
-        DISMISSED_MESSAGE if exists_in_vulnerability_params?(:dismissed_at)
+        return message if exists_in_vulnerability_params?(timestamp)
       end
+
+      nil
     end
 
     def exists_in_vulnerability_params?(column_name)
@@ -130,9 +139,9 @@ module Vulnerabilities
     end
 
     def ensure_timestamps!
-      return unless %w[confirmed resolved dismissed].include?(state)
+      timestamp = STATES_AND_TIMESTAMPS_MAPPING[state]
 
-      timestamp = :"#{state}_at"
+      return unless timestamp
 
       @params[:vulnerability][timestamp] = @params[:vulnerability][timestamp].presence || Time.zone.now
     end

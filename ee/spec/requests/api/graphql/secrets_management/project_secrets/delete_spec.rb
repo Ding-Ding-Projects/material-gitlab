@@ -141,23 +141,37 @@ RSpec.describe 'Delete project secret', :gitlab_secrets_manager, feature_categor
       end
     end
 
-    context 'and secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(secrets_manager: false)
-      end
-
-      it_behaves_like 'a mutation on an unauthorized resource'
-    end
-
     it_behaves_like 'an API request requiring an exclusive project secret operation lease'
 
     it_behaves_like 'a secrets manager mutation blocked on an inactive namespace' do
       let(:inactive_namespace) { project }
     end
 
-    it_behaves_like 'a secrets manager mutation blocked on entitlement' do
+    it_behaves_like 'a secrets manager delete mutation gated on entitlement' do
       let(:payload_key) { 'projectSecret' }
       let(:service_class) { SecretsManagement::ProjectSecrets::DeleteService }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'a secret mutation payload read with read_secret', :delete_secret, :project_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:secret_name) { project_secret_attributes[:name] }
+    end
+
+    context 'when the namespace is trial eligible outside the beta cohort' do
+      before do
+        allow(SecretsManagement::Entitlement).to receive(:for)
+          .and_return(SecretsManagement::Entitlement.new(state: :trial_eligible))
+      end
+
+      # The project is hidden in this state, so the entitlement reason is not disclosed.
+      it_behaves_like 'a mutation on an unauthorized resource'
     end
   end
 end

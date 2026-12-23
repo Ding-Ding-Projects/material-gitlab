@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe HistoricalDataWorker, feature_category: :seat_cost_management do
-  subject { described_class.new }
+  subject(:worker) { described_class.new }
 
   describe '#perform' do
     context 'with a trial license' do
@@ -14,7 +14,7 @@ RSpec.describe HistoricalDataWorker, feature_category: :seat_cost_management do
       it 'does not track historical data' do
         expect(HistoricalData).not_to receive(:track!)
 
-        subject.perform
+        worker.perform
       end
     end
 
@@ -26,7 +26,7 @@ RSpec.describe HistoricalDataWorker, feature_category: :seat_cost_management do
       it 'tracks historical data' do
         expect(HistoricalData).to receive(:track!)
 
-        subject.perform
+        worker.perform
       end
     end
 
@@ -36,7 +36,7 @@ RSpec.describe HistoricalDataWorker, feature_category: :seat_cost_management do
 
         expect(HistoricalData).not_to receive(:track!)
 
-        subject.perform
+        worker.perform
       end
     end
   end

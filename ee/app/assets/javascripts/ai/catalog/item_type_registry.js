@@ -1,3 +1,4 @@
+import { helpPagePath } from '~/helpers/help_page_helper';
 import { s__, sprintf } from '~/locale';
 
 import {
@@ -6,18 +7,28 @@ import {
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+  AI_CATALOG_TYPE_SKILL,
   AGENT_VISIBILITY_LEVEL_DESCRIPTIONS,
   FLOW_VISIBILITY_LEVEL_DESCRIPTIONS,
+  SKILL_VISIBILITY_LEVEL_DESCRIPTIONS,
+  NAMESPACE_AGENTS_PATH,
+  NAMESPACE_FLOWS_PATH,
   TRACK_EVENT_TYPE_AGENT,
   TRACK_EVENT_TYPE_FLOW,
   TRACK_EVENT_TYPE_THIRD_PARTY_FLOW,
+  TRACK_EVENT_TYPE_SKILL,
   VISIBILITY_LEVEL_PRIVATE,
   VISIBILITY_LEVEL_RESTRICTED,
 } from 'ee/ai/catalog/constants';
-import { isAiCatalogItemRestricted } from './capabilities';
 import AiCatalogAgentForm from './components/ai_catalog_agent_form.vue';
 import AiCatalogFlowForm from './components/ai_catalog_flow_form.vue';
-import { AGENT_MESSAGES, FLOW_MESSAGES, THIRD_PARTY_FLOW_MESSAGES } from './messages';
+import {
+  AGENT_MESSAGES,
+  FLOW_MESSAGES,
+  THIRD_PARTY_FLOW_MESSAGES,
+  SKILL_MESSAGES,
+} from './messages';
+import { showDisableActionItem } from './capabilities';
 import {
   AI_CATALOG_AGENTS_SHOW_ROUTE,
   AI_CATALOG_AGENTS_ROUTE,
@@ -28,14 +39,23 @@ import {
   AI_CATALOG_FLOWS_DUPLICATE_ROUTE,
   AI_CATALOG_FLOWS_EDIT_ROUTE,
   AI_CATALOG_FOUNDATIONAL_AGENTS_SHOW_ROUTE,
+  AI_CATALOG_SKILLS_SHOW_ROUTE,
+  AI_CATALOG_SKILLS_ROUTE,
 } from './router/constants';
 import { canCreateAiCatalogAgent, canCreateAiCatalogFlow } from './permissions';
 
 export const itemTypeValidator = (type) =>
-  [AI_CATALOG_TYPE_AGENT, AI_CATALOG_TYPE_FLOW, AI_CATALOG_TYPE_FOUNDATIONAL_AGENT].includes(type);
+  [
+    AI_CATALOG_TYPE_AGENT,
+    AI_CATALOG_TYPE_FLOW,
+    AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+    AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+    AI_CATALOG_TYPE_SKILL,
+  ].includes(type);
 
 const AGENT_CONFIG = {
   ...AGENT_MESSAGES.common,
+  namespacePath: NAMESPACE_AGENTS_PATH,
   disable: AGENT_MESSAGES.disable,
   formComponent: AiCatalogAgentForm,
   mutations: AI_CATALOG_ITEM_TYPE_APOLLO_CONFIG[AI_CATALOG_TYPE_AGENT].mutations,
@@ -57,14 +77,13 @@ const AGENT_CONFIG = {
       mcpTools: item.latestVersion.mcpTools ?? [],
       mcpServers: (item.latestVersion.mcpServers?.nodes ?? []).map((s) => s.id),
       definition: item.latestVersion.definition ?? '',
-      public: item.public,
       itemType: item.itemType,
       visibility: item.visibility,
     }),
   },
   duplicate: {
     ...AGENT_MESSAGES.duplicate,
-    buildInitialValues: (item, { activeVersion, glFeatures = {} }) => ({
+    buildInitialValues: (item, { activeVersion, isGlobalNamespace }) => ({
       name: sprintf(s__('AICatalog|Copy of %{name}'), { name: item.name }),
       description: item.description,
       systemPrompt: activeVersion.systemPrompt,
@@ -72,11 +91,11 @@ const AGENT_CONFIG = {
       mcpTools: activeVersion.mcpTools ?? [],
       mcpServers: (activeVersion.mcpServers?.nodes ?? []).map((s) => s.id),
       definition: activeVersion.definition ?? '',
-      public: false,
       itemType: item.itemType,
-      visibility: isAiCatalogItemRestricted(item, glFeatures)
-        ? VISIBILITY_LEVEL_RESTRICTED
-        : VISIBILITY_LEVEL_PRIVATE,
+      visibility:
+        item.visibility === VISIBILITY_LEVEL_RESTRICTED && !isGlobalNamespace
+          ? VISIBILITY_LEVEL_RESTRICTED
+          : VISIBILITY_LEVEL_PRIVATE,
     }),
   },
   show: {
@@ -99,7 +118,7 @@ const AGENT_CONFIG = {
         return { ...item, isUpdateAvailable: latest !== pinned };
       });
     },
-    showActionItem: (item, canAdminConsumer) => canAdminConsumer && !item.foundational,
+    showActionItem: showDisableActionItem,
   },
   visibilityDescriptions: AGENT_VISIBILITY_LEVEL_DESCRIPTIONS,
 };
@@ -108,6 +127,7 @@ const ITEM_TYPE_REGISTRY = {
   [AI_CATALOG_TYPE_AGENT]: AGENT_CONFIG,
   [AI_CATALOG_TYPE_FLOW]: {
     ...FLOW_MESSAGES.common,
+    namespacePath: NAMESPACE_FLOWS_PATH,
     disable: FLOW_MESSAGES.disable,
     formComponent: AiCatalogFlowForm,
     mutations: AI_CATALOG_ITEM_TYPE_APOLLO_CONFIG[AI_CATALOG_TYPE_FLOW].mutations,
@@ -124,21 +144,20 @@ const ITEM_TYPE_REGISTRY = {
         projectId: item.project?.id,
         name: item.name,
         description: item.description,
-        public: item.public,
         definition: item.latestVersion.definition ?? '',
         visibility: item.visibility,
       }),
     },
     duplicate: {
       ...FLOW_MESSAGES.duplicate,
-      buildInitialValues: (item, { activeVersion, glFeatures = {} }) => ({
+      buildInitialValues: (item, { activeVersion, isGlobalNamespace }) => ({
         name: sprintf(s__('AICatalog|Copy of %{name}'), { name: item.name }),
-        public: false,
         description: item.description,
         definition: activeVersion.definition ?? '',
-        visibility: isAiCatalogItemRestricted(item, glFeatures)
-          ? VISIBILITY_LEVEL_RESTRICTED
-          : VISIBILITY_LEVEL_PRIVATE,
+        visibility:
+          item.visibility === VISIBILITY_LEVEL_RESTRICTED && !isGlobalNamespace
+            ? VISIBILITY_LEVEL_RESTRICTED
+            : VISIBILITY_LEVEL_PRIVATE,
       }),
     },
     show: {
@@ -154,7 +173,7 @@ const ITEM_TYPE_REGISTRY = {
       ...FLOW_MESSAGES.index,
       explorePathKey: 'exploreAiCatalogFlowsPath',
       managedItemsUpdate: (data) => data?.project?.aiCatalogItems?.nodes || [],
-      showActionItem: (_item, canAdminConsumer) => canAdminConsumer,
+      showActionItem: showDisableActionItem,
     },
     visibilityDescriptions: FLOW_VISIBILITY_LEVEL_DESCRIPTIONS,
   },
@@ -169,6 +188,7 @@ const ITEM_TYPE_REGISTRY = {
   },
   [AI_CATALOG_TYPE_FOUNDATIONAL_AGENT]: {
     ...AGENT_MESSAGES.common,
+    namespacePath: NAMESPACE_AGENTS_PATH,
     queries: AI_CATALOG_ITEM_TYPE_APOLLO_CONFIG[AI_CATALOG_TYPE_FOUNDATIONAL_AGENT].queries,
     routes: {
       show: AI_CATALOG_FOUNDATIONAL_AGENTS_SHOW_ROUTE,
@@ -177,8 +197,36 @@ const ITEM_TYPE_REGISTRY = {
     show: {
       ...AGENT_MESSAGES.show,
     },
+    visibilityDescriptions: AGENT_VISIBILITY_LEVEL_DESCRIPTIONS,
+  },
+  [AI_CATALOG_TYPE_SKILL]: {
+    ...SKILL_MESSAGES.common,
+    queries: AI_CATALOG_ITEM_TYPE_APOLLO_CONFIG[AI_CATALOG_TYPE_SKILL].queries,
+    acceptedTypes: [AI_CATALOG_TYPE_SKILL],
+    trackLabel: TRACK_EVENT_TYPE_SKILL,
+    hideUsageCount: true,
+    disable: SKILL_MESSAGES.disable,
+    show: {
+      ...SKILL_MESSAGES.show,
+    },
+    routes: {
+      show: AI_CATALOG_SKILLS_SHOW_ROUTE,
+      list: AI_CATALOG_SKILLS_ROUTE,
+    },
+    index: {
+      ...SKILL_MESSAGES.index,
+      explorePathKey: 'exploreAiCatalogSkillsPath',
+      exploreEmptyStateHelpPath: helpPagePath('user/duo_agent_platform/customize/agent_skills', {
+        anchor: 'create-skills',
+      }),
+      managedItemsUpdate: (data) => data?.project?.aiCatalogItems?.nodes || [],
+      showActionItem: (_item, canAdminConsumer) => canAdminConsumer,
+    },
+    visibilityDescriptions: SKILL_VISIBILITY_LEVEL_DESCRIPTIONS,
   },
 };
+
+export const getRegistryTypes = () => Object.keys(ITEM_TYPE_REGISTRY);
 
 export const getRegistryItem = (type) => {
   const config = ITEM_TYPE_REGISTRY[type];

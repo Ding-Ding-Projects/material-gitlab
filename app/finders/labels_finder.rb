@@ -58,7 +58,7 @@ class LabelsFinder < UnionFinder
     else
       item_ids << Label.where(group_id: group_ids_for(group)) if group?
 
-      item_ids << Label.where(group_id: projects.group_ids)
+      item_ids << Label.in_groups_of_projects(projects)
       item_ids << Label.where(project_id: ids_user_can_read_labels(projects)) unless only_group_labels?
     end
 
@@ -68,11 +68,12 @@ class LabelsFinder < UnionFinder
 
   # rubocop: disable CodeReuse/ActiveRecord
   def sort(items)
-    return items.reorder(title: :asc) unless params[:sort]
+    return items.sorted_by_similarity_desc(params[:search]) if sort_by_similarity?
+    return items.order_by(params[:sort]) if params[:sort]
+    return items.order_contiguous_matches_first(params[:search], search_in: params[:search_in]) if fuzzy_search?
+    return items.order_exact_title_matches_first(params[:search]) if search?
 
-    return items.sorted_by_similarity_desc(params[:search]) if params[:sort] == 'relevance' && params[:search].present?
-
-    items.order_by(params[:sort])
+    items.reorder(title: :asc)
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
@@ -88,7 +89,7 @@ class LabelsFinder < UnionFinder
   def by_search(labels)
     return labels unless search?
 
-    labels.search(params[:search], search_in: params[:search_in])
+    labels.search(params[:search], search_in: params[:search_in], fuzzy_search: params[:fuzzy_search])
   end
 
   def by_subscription(labels)
@@ -133,6 +134,14 @@ class LabelsFinder < UnionFinder
 
   def search?
     params[:search].present?
+  end
+
+  def sort_by_similarity?
+    params[:sort] == 'relevance' && search?
+  end
+
+  def fuzzy_search?
+    params[:fuzzy_search].present? && search?
   end
 
   def title
@@ -193,12 +202,17 @@ class LabelsFinder < UnionFinder
   def groups_user_can_read_items(groups)
     return groups if group? && user_can_access_all_subgroup_labels?
 
+    # Anonymous users can only read public groups. Legacy public projects in non-public groups break that rule:
+    # group searches return only the labels of the group directly holding one (Label.in_groups_of_projects), by design.
+    # Project searches keep the policy check so visitors to those projects still see their labels.
+    groups = groups.select(&:public?) if group? && current_user.nil? && !skip_authorization
+
     super
   end
 
   def user_can_access_all_subgroup_labels?
     ancestor_group = include_ancestor_groups? ? group.root_ancestor : group
 
-    Ability.allowed?(current_user, :read_all_resources) || ancestor_group.member?(current_user)
+    Ability.allowed?(current_user, :read_all_resources) || ancestor_group.member?(current_user, ::Gitlab::Access::GUEST)
   end
 end

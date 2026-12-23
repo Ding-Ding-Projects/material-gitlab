@@ -12,7 +12,7 @@ RSpec.describe DesignManagement::DeleteDesignsService, feature_category: :design
   # ActiveRecord record (or memoizes internal state); freezing raises
   # FrozenError and reload/refind are no-ops on it. Keep as-is (see
   # gitlab-org/gitlab#602925).
-  let_it_be(:design_repository, freeze: false) { project.find_or_create_design_management_repository.repository }
+  let_it_be(:design_repository, freeze: false) { DesignManagement.repository_for(project) }
 
   let!(:design) { create(:design, :with_lfs_file, issue: issue) }
 

@@ -114,17 +114,27 @@ module Gitlab
       # case-insensitive match to tolerate types whose stored name does not match
       # `titleize` output (e.g. acronyms like `API`).
       def find_work_item_type_by_name(type_name)
-        name_str = type_name.to_s.strip.delete_prefix('"').delete_suffix('"')
+        name_str = normalize_type_name(type_name)
         return if name_str.empty?
 
         types = ::WorkItems::TypesFramework::Provider.new(quick_action_target.namespace).filtered_types
         types.find { |type| type.name.casecmp(name_str) == 0 }
       end
 
+      # Shared with the EE override of `find_work_item_type_by_name`, which needs the same
+      # quote/whitespace handling when resolving a type name against a different namespace.
+      def normalize_type_name(type_name)
+        type_name.to_s.strip.delete_prefix('"').delete_suffix('"')
+      end
+
       def validate_type(type)
         return error_msg(:not_found) unless type.present?
         return error_msg(:same_type) if quick_action_target.work_item_type == type
-        return error_msg(:forbidden) unless current_user.can?(:"create_#{type.base_type}", quick_action_target)
+        return error_msg(:not_convertible) unless type.can_be_conversion_target?
+
+        unless Ability.allowed?(current_user, :"create_#{type.base_type}", quick_action_target)
+          return error_msg(:forbidden)
+        end
 
         nil
       end
@@ -141,7 +151,7 @@ module Gitlab
       def validate_promote_to(type)
         return error_msg(:not_found, action: 'promote') unless type && supports_promote_to?(type.name)
         return error_msg(:forbidden, action: 'promote') unless promotion_allowed?
-        return if current_user.can?(:"create_#{type.base_type}", quick_action_target)
+        return if Ability.allowed?(current_user, :"create_#{type.base_type}", quick_action_target)
 
         error_msg(:forbidden, action: 'promote')
       end
@@ -155,11 +165,13 @@ module Gitlab
       end
 
       def promotion_allowed?
-        current_user.can?(:update_work_item, quick_action_target)
+        Ability.allowed?(current_user, :update_work_item, quick_action_target)
       end
 
       def type_change_allowed?
-        true
+        return true unless quick_action_target.persisted?
+
+        Ability.allowed?(current_user, :update_work_item, quick_action_target)
       end
 
       def supports_promote_to?(type_name)
@@ -174,7 +186,8 @@ module Gitlab
         message = {
           not_found: 'Provided type is not supported',
           forbidden: 'You have insufficient permissions',
-          same_type: 'Types are the same'
+          same_type: 'Types are the same',
+          not_convertible: 'Work items cannot be converted to this type'
         }.freeze
 
         format(_("Failed to %{action} this work item: %{reason}."),
@@ -185,6 +198,7 @@ module Gitlab
         {
           type: _('Type changed successfully.'),
           promote_to: _("Promoted successfully."),
+          promote_to_incident: _('Promoted successfully.'),
           set_parent: _('Parent item set successfully.'),
           remove_parent: _('Parent item removed successfully.'),
           add_child: _('Child items added successfully.'),
@@ -207,11 +221,11 @@ module Gitlab
       end
 
       def can_admin_link?
-        current_user.can?(:admin_issue_link, quick_action_target)
+        Ability.allowed?(current_user, :admin_issue_link, quick_action_target)
       end
 
       def can_admin_set_relation?
-        current_user.can?(:admin_issue_relation, quick_action_target)
+        Ability.allowed?(current_user, :admin_issue_relation, quick_action_target)
       end
 
       # rubocop:disable Gitlab/ModuleWithInstanceVariables -- @updates is already defined and part of
@@ -255,7 +269,7 @@ module Gitlab
         child_work_item = fetch_child_work_item(child)
 
         # If the parent doesn't exist, or the current user can't access it
-        unless parent && current_user.can?(:read_work_item, parent)
+        unless parent && Ability.allowed?(current_user, :read_work_item, parent)
           return _("This parent item does not exist or you don't have sufficient permission.")
         end
 

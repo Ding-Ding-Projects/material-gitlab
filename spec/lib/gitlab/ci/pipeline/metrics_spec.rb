@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe ::Gitlab::Ci::Pipeline::Metrics do
+RSpec.describe ::Gitlab::Ci::Pipeline::Metrics, feature_category: :continuous_integration do
   describe '.pipeline_creation_step_duration_histogram' do
     around do |example|
       described_class.clear_memoization(:pipeline_creation_step_histogram)
@@ -35,6 +35,19 @@ RSpec.describe ::Gitlab::Ci::Pipeline::Metrics do
         )
 
       described_class.job_token_authorization_failures_counter
+    end
+  end
+
+  describe '.component_bundle_resolutions_counter' do
+    it 'returns a counter for component bundle resolutions' do
+      expect(::Gitlab::Metrics).to receive(:counter)
+        .with(
+          :gitlab_ci_component_bundle_resolutions_total,
+          'Count of GitLab-maintained component includes by how they resolved against the bundle',
+          { result: nil, ref_kind: nil }
+        )
+
+      described_class.component_bundle_resolutions_counter
     end
   end
 end

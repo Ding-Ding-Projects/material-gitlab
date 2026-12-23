@@ -7,20 +7,22 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
   include IconsHelper
   include BadgesHelper
 
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- examples read blobs and root ref from the Gitaly repository
   let_it_be(:public_personal_snippet) { create(:personal_snippet, :public, :repository) }
   let_it_be(:public_project_snippet) { create(:project_snippet, :public, :repository) }
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
   describe '#embedded_raw_snippet_button' do
     let(:blob) { snippet.blobs.first }
     let(:ref) { blob.repository.root_ref }
 
-    subject { embedded_raw_snippet_button(snippet, blob) }
+    subject(:raw_button) { embedded_raw_snippet_button(snippet, blob) }
 
     context 'for Personal Snippets' do
       let(:snippet) { public_personal_snippet }
 
       it 'returns view raw button of embedded snippets' do
-        expect(subject).to eq(download_link("http://test.host/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"))
+        expect(raw_button).to eq(download_link("http://test.host/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"))
       end
     end
 
@@ -28,12 +30,18 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
       let(:snippet) { public_project_snippet }
 
       it 'returns view raw button of embedded snippets' do
-        expect(subject).to eq(download_link("http://test.host/#{snippet.project.path_with_namespace}/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"))
+        expect(raw_button).to eq(
+          download_link(
+            "http://test.host/#{snippet.project.path_with_namespace}/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"
+          )
+        )
       end
     end
 
     def download_link(url)
-      "<a rel=\"noopener noreferrer\" title=\"Open raw\" class=\"gl-button btn btn-md btn-default \" target=\"_blank\" href=\"#{url}\"><span class=\"gl-button-text\">\n#{external_snippet_icon('doc-code')}\n</span>\n\n</a>"
+      "<a rel=\"noopener noreferrer\" title=\"Open raw\" class=\"gl-button btn btn-md btn-default \" " \
+        "target=\"_blank\" href=\"#{url}?ref_type=heads\"><span class=\"gl-button-text\">\n" \
+        "#{external_snippet_icon('doc-code')}\n</span>\n\n</a>"
     end
   end
 
@@ -41,13 +49,13 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
     let(:blob) { snippet.blobs.first }
     let(:ref) { blob.repository.root_ref }
 
-    subject { embedded_snippet_download_button(snippet, blob) }
+    subject(:download_button) { embedded_snippet_download_button(snippet, blob) }
 
     context 'for Personal Snippets' do
       let(:snippet) { public_personal_snippet }
 
       it 'returns download button of embedded snippets' do
-        expect(subject).to eq(download_link("http://test.host/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"))
+        expect(download_button).to eq(download_link("http://test.host/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"))
       end
     end
 
@@ -55,12 +63,18 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
       let(:snippet) { public_project_snippet }
 
       it 'returns download button of embedded snippets' do
-        expect(subject).to eq(download_link("http://test.host/#{snippet.project.path_with_namespace}/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"))
+        expect(download_button).to eq(
+          download_link(
+            "http://test.host/#{snippet.project.path_with_namespace}/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"
+          )
+        )
       end
     end
 
     def download_link(url)
-      "<a rel=\"noopener noreferrer\" title=\"Download\" class=\"gl-button btn btn-md btn-default \" target=\"_blank\" href=\"#{url}?inline=false\"><span class=\"gl-button-text\">\n#{external_snippet_icon('download')}\n</span>\n\n</a>"
+      "<a rel=\"noopener noreferrer\" title=\"Download\" class=\"gl-button btn btn-md btn-default \" " \
+        "target=\"_blank\" href=\"#{url}?inline=false&amp;ref_type=heads\"><span class=\"gl-button-text\">\n" \
+        "#{external_snippet_icon('download')}\n</span>\n\n</a>"
     end
   end
 
@@ -68,13 +82,13 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
     let(:blob) { snippet.blobs.first }
     let(:ref) { blob.repository.root_ref }
 
-    subject { embedded_copy_snippet_button(blob) }
+    subject(:copy_snippet_button) { embedded_copy_snippet_button(blob) }
 
     context 'for Personal Snippets' do
       let(:snippet) { public_personal_snippet }
 
       it 'returns copy button of embedded snippets' do
-        expect(subject).to eq(copy_button(blob.id.to_s))
+        expect(copy_snippet_button).to eq(copy_button(blob.id.to_s))
       end
     end
 
@@ -83,7 +97,7 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
       let(:project) { snippet.project }
 
       it 'returns copy button of embedded snippets' do
-        expect(subject).to eq(copy_button(blob.id.to_s))
+        expect(copy_snippet_button).to eq(copy_button(blob.id.to_s))
       end
 
       describe 'path helpers' do
@@ -102,20 +116,23 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
     end
 
     def copy_button(blob_id)
-      "<button title=\"Copy snippet contents\" onclick=\"copyToClipboard(&#39;.blob-content[data-blob-id=&quot;#{blob_id}&quot;] &gt; pre&#39;)\" type=\"button\" class=\"gl-button btn btn-md btn-default \"><span class=\"gl-button-text\">\n#{external_snippet_icon('copy-to-clipboard')}\n</span>\n\n</button>"
+      "<button title=\"Copy snippet contents\" " \
+        "onclick=\"copyToClipboard(&#39;.blob-content[data-blob-id=&quot;#{blob_id}&quot;] &gt; pre&#39;)\" " \
+        "type=\"button\" class=\"gl-button btn btn-md btn-default \"><span class=\"gl-button-text\">\n" \
+        "#{external_snippet_icon('copy-to-clipboard')}\n</span>\n\n</button>"
     end
   end
 
   describe '#snippet_badge' do
     let(:snippet) { build(:personal_snippet, visibility) }
 
-    subject { snippet_badge(snippet) }
+    subject(:badge) { snippet_badge(snippet) }
 
     context 'when snippet is private' do
       let(:visibility) { :private }
 
       it 'returns the snippet badge' do
-        expect(subject).to eq gl_badge_tag('private', icon: 'lock')
+        expect(badge).to eq gl_badge_tag('private', icon: 'lock')
       end
     end
 
@@ -123,7 +140,7 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
       let(:visibility) { :public }
 
       it 'does not return anything' do
-        expect(subject).to be_nil
+        expect(badge).to be_nil
       end
     end
 
@@ -131,27 +148,27 @@ RSpec.describe SnippetsHelper, feature_category: :source_code_management do
       let(:visibility) { :internal }
 
       it 'does not return anything' do
-        expect(subject).to be_nil
+        expect(badge).to be_nil
       end
     end
   end
 
   describe '#snippet_report_abuse_path' do
-    let(:snippet) { public_personal_snippet }
-    let(:current_user) { create(:user) }
+    let(:snippet) { build_stubbed(:personal_snippet, :public) }
+    let(:current_user) { build_stubbed(:user) }
 
-    subject { snippet_report_abuse_path(snippet) }
+    subject(:abuse_path) { snippet_report_abuse_path(snippet) }
 
     it 'returns false if the user cannot submit the snippet as spam' do
       allow(snippet).to receive(:submittable_as_spam_by?).and_return(false)
 
-      expect(subject).to be_falsey
+      expect(abuse_path).to be_falsey
     end
 
     it 'returns true if the user can submit the snippet as spam' do
       allow(snippet).to receive(:submittable_as_spam_by?).and_return(true)
 
-      expect(subject).to be_truthy
+      expect(abuse_path).to be_truthy
     end
   end
 end

@@ -5,7 +5,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import MergeChecksComponent from '~/vue_merge_request_widget/components/merge_checks.vue';
 import StateContainer from '~/vue_merge_request_widget/components/state_container.vue';
-import { COMPONENTS } from '~/vue_merge_request_widget/components/checks/constants';
+import RequestedChanges from 'ee/vue_merge_request_widget/components/checks/requested_changes.vue';
 import requestedChangesQuery from 'ee/vue_merge_request_widget/components/checks/queries/requested_changes.query.graphql';
 
 Vue.use(VueApollo);
@@ -66,9 +66,9 @@ describe('Merge request merge checks component', () => {
   });
 
   it.each`
-    identifier             | componentName
-    ${'requested_changes'} | ${'requested_changes'}
-  `('renders $identifier merge check', async ({ identifier, componentName }) => {
+    identifier             | component
+    ${'requested_changes'} | ${RequestedChanges}
+  `('renders $identifier merge check', async ({ identifier, component }) => {
     shallowMountComponent({
       mergeabilityChecks: [{ status: 'failed', identifier }],
     });
@@ -76,8 +76,6 @@ describe('Merge request merge checks component', () => {
     wrapper.findComponent(StateContainer).vm.$emit('toggle');
 
     await waitForPromises();
-
-    const { default: component } = await COMPONENTS[componentName]();
 
     expect(wrapper.findComponent(component).exists()).toBe(true);
   });

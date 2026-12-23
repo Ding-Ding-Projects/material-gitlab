@@ -24,7 +24,7 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
   end
 
   describe '#perform' do
-    subject { worker.perform }
+    subject(:perform) { worker.perform }
 
     context 'when feature is licensed' do
       before do
@@ -37,7 +37,7 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
         end
 
         def record_preloaded_queries
-          recorder = ActiveRecord::QueryRecorder.new { subject }
+          recorder = ActiveRecord::QueryRecorder.new { perform }
           recorder.data.values.flat_map { |v| v[:occurrences] }.select do |query|
             ['FROM "projects"', 'FROM "users"', 'FROM "dast_profile"', 'FROM "dast_profile_schedule"'].any? do |s|
               query.include?(s)
@@ -60,7 +60,7 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
           end
 
           it 'sets active to false' do
-            expect { subject }.to change { Dast::ProfileSchedule.where(active: false).count }.to(5)
+            expect { perform }.to change { Dast::ProfileSchedule.where(active: false).count }.to(5)
           end
         end
 
@@ -75,7 +75,7 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
           it 'sets active to false', :aggregate_failures do
             expect(service).to receive(:execute)
 
-            subject
+            perform
 
             expect(Dast::ProfileSchedule.where(active: false).count).to eq(2)
           end
@@ -94,13 +94,13 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
 
           expect(service).to receive(:execute)
 
-          subject
+          perform
         end
 
         it 'calls the service that creates dast scans with the correct parameters' do
           expect(::AppSec::Dast::Scans::CreateService).to receive(:new).with(container: project, current_user: owner, params: { dast_profile: schedule.dast_profile })
 
-          subject
+          perform
         end
 
         context 'when the schedule owner is invalid' do
@@ -110,7 +110,7 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
           end
 
           it 'sets active to false' do
-            expect { subject }.to change { schedule.reload.active }.to(false)
+            expect { perform }.to change { schedule.reload.active }.to(false)
           end
         end
       end
@@ -128,7 +128,7 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
             .to receive(:info)
                   .with(a_hash_including('message' => error_message))
 
-          subject
+          perform
         end
       end
 
@@ -140,7 +140,7 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
         it 'does not execute the service that creates dast scans' do
           expect(::AppSec::Dast::Scans::CreateService).not_to receive(:new)
 
-          subject
+          perform
         end
       end
 
@@ -152,7 +152,7 @@ RSpec.describe AppSec::Dast::ProfileScheduleWorker, feature_category: :dynamic_a
         it 'sets active to false', :aggregate_failures do
           expect(schedule.repeat?).to be(false)
 
-          subject
+          perform
 
           expect(schedule.reload.active).to be(false)
         end

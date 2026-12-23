@@ -2,8 +2,6 @@
 
 module Vulnerabilities
   class FindingLink < ::SecApplicationRecord
-    include EachBatch
-
     self.table_name = 'vulnerability_finding_links'
 
     belongs_to :finding, class_name: 'Vulnerabilities::Finding', inverse_of: :finding_links, foreign_key: 'vulnerability_occurrence_id'

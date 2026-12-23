@@ -14,13 +14,13 @@ RSpec.describe Banzai::Pipeline::BroadcastMessagePipeline, feature_category: :ma
 
   it_behaves_like 'sanitize pipeline'
 
-  context "allows `a` elements" do
+  context "with `a` elements" do
     let(:exp) { "<a>Link</a>" }
 
     it { is_expected.to eq("<p>#{exp}</p>") }
   end
 
-  context "allows `br` elements" do
+  context "with `br` elements" do
     let(:exp) { "Hello<br>World" }
 
     it { is_expected.to eq("<p>#{exp}</p>") }

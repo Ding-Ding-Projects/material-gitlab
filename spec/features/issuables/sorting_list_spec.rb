@@ -31,7 +31,7 @@ RSpec.describe 'Sort Issuable List', feature_category: :planning_views do
       MergeRequest.all
     end
 
-    context 'default sort order' do
+    context 'with default sort order' do
       context 'in the "merge requests" tab', :js do
         let(:issuable_type) { :merge_request }
 
@@ -92,7 +92,7 @@ RSpec.describe 'Sort Issuable List', feature_category: :planning_views do
       end
     end
 
-    context 'custom sorting', :js do
+    context 'with custom sorting', :js do
       let(:issuable_type) { :merge_request }
 
       it 'supports sorting in asc and desc order' do
@@ -127,14 +127,14 @@ RSpec.describe 'Sort Issuable List', feature_category: :planning_views do
       Issue.all
     end
 
-    context 'default sort order' do
+    context 'with default sort order' do
       context 'in the "issues" tab', :js do
         let(:issuable_type) { :issue }
 
         it 'is "created date"' do
           visit_issues project
 
-          click_button 'Display'
+          click_button 'Display options'
           expect(page).to have_button 'Created date'
           expect(first_issue).to include(last_created_issuable.title)
           expect(last_issue).to include(first_created_issuable.title)
@@ -149,7 +149,7 @@ RSpec.describe 'Sort Issuable List', feature_category: :planning_views do
         end
 
         it 'shows the sort order as created date' do
-          click_button 'Display'
+          click_button 'Display options'
           expect(page).to have_button 'Created date'
           expect(first_issue).to include(last_created_issuable.title)
           expect(last_issue).to include(first_created_issuable.title)
@@ -157,13 +157,13 @@ RSpec.describe 'Sort Issuable List', feature_category: :planning_views do
       end
     end
 
-    context 'custom sorting', :js do
+    context 'with custom sorting', :js do
       let(:issuable_type) { :issue }
 
       it 'supports sorting in asc and desc order' do
         visit_issues_with_state(project, 'opened')
 
-        click_button 'Display'
+        click_button 'Display options'
         pajamas_sort_by 'Updated date', from: 'Created date'
 
         expect(page).to have_css('.issue:first-child', text: last_updated_issuable.title)

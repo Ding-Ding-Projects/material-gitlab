@@ -2,10 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::GitlabSubscriptions::TrialUsage::UserType, feature_category: :consumables_cost_management do
+RSpec.describe Types::GitlabSubscriptions::TrialUsage::UserType, feature_category: :usage_visibility do
   let_it_be(:user) { create(:user, name: 'Test User', username: 'testuser') }
-
-  let(:subscription_usage_client) { instance_double(Gitlab::SubscriptionPortal::SubscriptionUsageClient) }
 
   it 'has the expected fields' do
     expected_fields = %w[

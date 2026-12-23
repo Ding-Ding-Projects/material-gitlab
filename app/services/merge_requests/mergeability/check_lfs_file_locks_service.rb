@@ -12,6 +12,7 @@ module MergeRequests
       DESC
 
       CACHE_KEY = 'merge_request:%{id}:%{sha}:lfs_file_locks_mergeability:%{epoch}'
+      LOCKS_PRESENT_STORE_KEY = 'lfs_file_locks_mergeability:project:%{project_id}:locks_present'
 
       def execute
         return inactive if check_inactive?
@@ -25,7 +26,10 @@ module MergeRequests
       end
 
       def cacheable?
-        true
+        return false if check_inactive?
+
+        # Lock-free projects need no Redis round trip for a cached result
+        lfs_file_locks_present_in_request?
       end
 
       def cache_key
@@ -54,10 +58,21 @@ module MergeRequests
         project.lfs_file_locks.for_paths(paths).not_for_users(author_id).exists?
       end
 
+      # Reuses the request-wide answer only when cacheable? fetched it, so merges (use_cache: false) query fresh
       def has_lfs_file_locks?
+        return lfs_file_locks_present_in_request? if strong_memoized?(:lfs_file_locks_present_in_request?)
+
         project.lfs_file_locks.any?
       end
       strong_memoize_attr :has_lfs_file_locks?
+
+      # Shared across the request so a page of merge requests queries each project once
+      def lfs_file_locks_present_in_request?
+        Gitlab::SafeRequestStore.fetch(format(LOCKS_PRESENT_STORE_KEY, project_id: project.id)) do
+          project.lfs_file_locks.any?
+        end
+      end
+      strong_memoize_attr :lfs_file_locks_present_in_request?
 
       def check_inactive?
         !project.lfs_enabled?

@@ -88,7 +88,6 @@ const workItemTypesResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: true,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: true,
@@ -159,16 +158,24 @@ describe('Incidents Service Level Agreement', () => {
   }
 
   describe('Incident SLA field', () => {
-    it('displays the column when the feature is available', async () => {
-      await mountComponent({ slaFeatureAvailable: true });
+    describe('when the feature is available', () => {
+      beforeEach(async () => {
+        await mountComponent({ slaFeatureAvailable: true });
+      });
 
-      expect(findIncidentSlaHeader().text()).toContain('Time to SLA');
+      it('displays the column', () => {
+        expect(findIncidentSlaHeader().text()).toContain('Time to SLA');
+      });
     });
 
-    it('does not display the column when the feature is not available', async () => {
-      await mountComponent({ slaFeatureAvailable: false });
+    describe('when the feature is not available', () => {
+      beforeEach(async () => {
+        await mountComponent({ slaFeatureAvailable: false });
+      });
 
-      expect(findIncidentSlaHeader().exists()).toBe(false);
+      it('does not display the column', () => {
+        expect(findIncidentSlaHeader().exists()).toBe(false);
+      });
     });
 
     it('renders an SLA for each incident with an SLA', async () => {

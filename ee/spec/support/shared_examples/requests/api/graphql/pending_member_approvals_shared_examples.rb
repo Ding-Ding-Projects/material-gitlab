@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'graphql pending members approval list spec' do
+RSpec.shared_examples 'graphql pending members approval list spec' do |parent_permission|
   include GraphqlHelpers
 
   let_it_be(:member_approvals, freeze: false) do
@@ -80,6 +80,39 @@ RSpec.shared_examples 'graphql pending members approval list spec' do
 
     it 'returns valid count' do
       expect(result.dig('data', parent_key, 'pendingMemberApprovals')).to be_nil
+    end
+  end
+
+  context 'with a granular token' do
+    let(:user) { create(:user, owner_of: parent) }
+    let(:boundary_object) { parent }
+    let(:request) { post_graphql(granular_query, token: { personal_access_token: pat }) }
+    let(:granular_query) do
+      graphql_query_for(parent_key, { 'fullPath' => parent.full_path }, 'pendingMemberApprovals { nodes { status } }')
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [parent_permission, :read_member_approval]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', parent_permission do
+      let(:parent_data_path) { [parent_key] }
+      let(:field_data_path) { [parent_key, :pending_member_approvals] }
+    end
+
+    context 'when the token can read member approvals' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(boundary_object),
+          permissions: [parent_permission, :read_member_approval].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      it 'returns the pending member approvals', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(parent_key, :pending_member_approvals, :nodes, :status))
+          .to match_array(member_approvals.map(&:status))
+      end
     end
   end
 end

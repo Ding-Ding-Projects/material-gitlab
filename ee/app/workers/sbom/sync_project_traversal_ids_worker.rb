@@ -9,6 +9,8 @@ module Sbom
     data_consistency :always
 
     feature_category :dependency_management
+    concurrency_limit -> { 25 }
+    defer_on_database_health_signal :gitlab_sec, [:sbom_occurrences], 1.minute
 
     def perform(project_id)
       ::Sbom::SyncTraversalIdsService.execute(project_id)

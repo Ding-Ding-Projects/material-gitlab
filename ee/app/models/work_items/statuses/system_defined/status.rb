@@ -71,11 +71,16 @@ module WorkItems
         def allowed_for_work_item?(work_item)
           return false unless work_item.present?
 
-          lifecycle = Lifecycle.of_work_item_base_type(work_item.work_item_type.base_type.to_sym)
+          type = work_item.work_item_type
+          lifecycle = Lifecycle.of_work_item_base_type(type.base_type.to_sym)
           return false unless lifecycle.present?
 
-          # Doesn't rely on widget availability but on the list of supported types.
-          # Widget availability controls which data is exposed and whether system notes are created.
+          # A lifecycle-masked type must not be considered status-capable at the
+          # validation layer while its status widget is unavailable, otherwise a
+          # disabled type would not be fully dormant. Issue and task keep the
+          # base-type behavior unchanged.
+          return false if masked_type_without_status_widget?(type, work_item)
+
           lifecycle.has_status_id?(id)
         end
 
@@ -98,11 +103,28 @@ module WorkItems
         def in_use_in_namespace?(namespace, work_item_type_ids: nil)
           relation = WorkItem.joins(:namespace)
             .where(namespace_id: namespace.self_and_descendant_ids(skope: Namespace))
-            .with_system_defined_status(self)
+            .with_system_defined_status(self, namespace: namespace)
 
           relation = relation.where(work_item_type_id: work_item_type_ids) if work_item_type_ids
 
           relation.exists?
+        end
+
+        private
+
+        # Only lifecycle-masked types are checked here; issue and task keep the
+        # base-type-only behavior. A masked type requires the status widget to be
+        # present, which composes BOTH the license and per-type availability,
+        # so it stays disallowed when either is missing and stays fully dormant at
+        # the validation layer.
+        def masked_type_without_status_widget?(type, work_item)
+          return false unless ::WorkItems::Statuses::Availability
+            .lifecycle_masked_base_types.include?(type.base_type.to_s)
+
+          resource_parent = work_item.resource_parent
+          return true unless resource_parent
+
+          type.widgets(resource_parent).none? { |widget_def| widget_def.widget_type == 'status' }
         end
       end
     end

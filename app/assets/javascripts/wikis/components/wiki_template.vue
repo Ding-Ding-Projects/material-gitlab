@@ -29,6 +29,10 @@ export default {
       type: String,
       required: true,
     },
+    disabled: {
+      type: Boolean,
+      required: true,
+    },
   },
   emits: ['input'],
   data() {
@@ -92,11 +96,6 @@ export default {
         : escape(text);
     },
   },
-  i18n: {
-    searchTemplates: __('Search templates'),
-    noMatchingTemplates: __('No matching templates'),
-    chooseTemplate: __('Choose a template'),
-  },
   safeHtmlConfig: { ALLOWED_TAGS: ['strong'] },
 };
 </script>
@@ -105,12 +104,13 @@ export default {
   <gl-collapsible-listbox
     v-model="selectedTemplatePath"
     :items="templatesList"
+    :disabled="disabled"
     searchable
     block
     :toggle-text="toggleText"
-    :search-placeholder="$options.i18n.searchTemplates"
-    :no-results-text="$options.i18n.noMatchingTemplates"
-    :header-text="$options.i18n.chooseTemplate"
+    :search-placeholder="__('Search templates')"
+    :no-results-text="__('No matching templates')"
+    :header-text="__('Choose a template')"
     @search="filterTemplates"
     @select="selectTemplate"
   >

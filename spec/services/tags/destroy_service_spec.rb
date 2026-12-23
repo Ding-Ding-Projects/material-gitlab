@@ -42,7 +42,8 @@ RSpec.describe Tags::DestroyService, feature_category: :source_code_management d
         end
 
         it 'calls the RefDeleteUnlockArtifactsWorker' do
-          expect(Ci::RefDeleteUnlockArtifactsWorker).to receive(:perform_async).with(project.id, user.id, "refs/tags/#{tag_name}")
+          expect(Ci::RefDeleteUnlockArtifactsWorker).to receive(:perform_async)
+            .with(project.id, user.id, "refs/tags/#{tag_name}")
 
           execute
         end
@@ -53,7 +54,7 @@ RSpec.describe Tags::DestroyService, feature_category: :source_code_management d
           end
 
           it 'destroys the release' do
-            expect { subject }.to change { project.releases.count }.by(-1)
+            expect { execute }.to change { project.releases.count }.by(-1)
           end
         end
       end

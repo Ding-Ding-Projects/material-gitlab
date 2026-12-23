@@ -68,7 +68,19 @@ RSpec.describe Boards::Issues::ListService, :services, feature_category: :planni
       let!(:list2)     { create(:list, board: board, label: testing, position: 1) }
       let!(:closed)    { board.lists.closed.first }
 
-      context 'milestone lists' do
+      it 'filters the positioning root in WHERE for non-label lists', :aggregate_failures do
+        root_id = group.work_item_positioning_root.id
+        root_condition = %("work_item_positions"."relative_positioning_namespace_id" = #{root_id})
+
+        [user_list, milestone_list, iteration_list, custom_status_list].each do |list|
+          sql = described_class.new(parent, user, board_id: board.id, id: list.id).execute.to_sql
+
+          expect(sql).to include(root_condition)
+          expect(sql).not_to include(%("work_item_positions"."work_item_id" = "issues"."id" AND #{root_condition}))
+        end
+      end
+
+      context 'with milestone lists' do
         let!(:milestone_issue) { create(:labeled_issue, project: project, milestone: milestone_list.milestone, labels: [p3]) }
 
         it 'returns issues from milestone persisted in the list' do
@@ -79,7 +91,7 @@ RSpec.describe Boards::Issues::ListService, :services, feature_category: :planni
           expect(issues).to contain_exactly(milestone_issue)
         end
 
-        context 'backlog list context' do
+        context 'with backlog list context' do
           it 'returns issues without milestones and without milestones from other lists' do
             params = { board_id: board.id, id: backlog.id }
 
@@ -94,7 +106,7 @@ RSpec.describe Boards::Issues::ListService, :services, feature_category: :planni
         end
       end
 
-      context 'iteration lists' do
+      context 'with iteration lists' do
         let!(:iteration_issue) { create(:labeled_issue, project: project, iteration: iteration, labels: [p3]) }
 
         let(:params) { { board_id: board.id, id: iteration_list.id } }
@@ -105,7 +117,7 @@ RSpec.describe Boards::Issues::ListService, :services, feature_category: :planni
           expect(issues).to contain_exactly(iteration_issue)
         end
 
-        context 'backlog list' do
+        context 'with backlog list' do
           let(:params) { { board_id: board.id, id: backlog.id } }
 
           it 'excludes issues in the iteration list' do
@@ -124,7 +136,11 @@ RSpec.describe Boards::Issues::ListService, :services, feature_category: :planni
         end
       end
 
-      context 'status lists' do
+      context 'with status lists' do
+        before do
+          stub_feature_flags(work_item_status_single_column_filter: false)
+        end
+
         shared_examples_for 'includes status issue' do
           it 'includes issues from the status list' do
             expect(issues).to include(status_issue)
@@ -144,7 +160,8 @@ RSpec.describe Boards::Issues::ListService, :services, feature_category: :planni
 
           context 'with statuses set explicitly' do
             let!(:current_status) do
-              create(:work_item_current_status, status_type => send(status_type), work_item_id: status_issue.id)
+              build(:work_item_current_status, status_type => send(status_type), work_item_id: status_issue.id)
+                .tap { |status| status.save!(validate: false) }
             end
 
             it_behaves_like 'includes status issue'
@@ -240,6 +257,72 @@ RSpec.describe Boards::Issues::ListService, :services, feature_category: :planni
 
           expect(metadata[:size]).to eq(0)
           expect(metadata[:total_weight]).to eq(0)
+        end
+
+        it 'aggregates the filtered issues without re-selecting them by id' do
+          params = { board_id: board.id, id: backlog.id }
+
+          recorder = ActiveRecord::QueryRecorder.new do
+            described_class.new(parent, user, params).metadata
+          end
+
+          count_query = recorder.log.find { |query| query.include?('COUNT(*)') }
+
+          expect(count_query).to be_present
+          expect(count_query).not_to include('"issues"."id" IN (')
+        end
+
+        context 'when filtering' do
+          let_it_be(:epic) { create(:epic, group: group) }
+          let_it_be(:epic_issue) { create(:epic_issue, epic: epic, issue: opened_issue1) }
+          let_it_be(:iteration_issue) { create(:issue, project: project, iteration: iteration, weight: 3) }
+          # Non-Latin terms skip full-text search and take the CTE-fenced fuzzy search path
+          let_it_be(:non_latin_issue) { create(:issue, project: project1, title: '課題テスト', weight: 2) }
+
+          before do
+            stub_licensed_features(epics: true, iterations: true)
+          end
+
+          where(:list_name, :filters) do
+            [
+              [:backlog, -> { {} }],
+              [:backlog, -> { { label_name: [p2.title] } }],
+              [:backlog, -> { { not: { label_name: [bug.title] } } }],
+              [:backlog, -> { { or: { label_name: [bug.title, p2.title] } } }],
+              [:backlog, -> { { milestone_title: [m1.title] } }],
+              [:backlog, -> { { milestone_wildcard_id: 'NONE' } }],
+              [:backlog, -> { { iteration_id: [iteration.id.to_s] } }],
+              [:backlog, -> { { iteration_wildcard_id: 'ANY' } }],
+              [:backlog, -> { { epic_id: epic.id.to_s } }],
+              [:backlog, -> { { epic_wildcard_id: 'ANY' } }],
+              [:backlog, -> { { weight: '9' } }],
+              [:backlog, -> { { search: 'Issue' } }],
+              [:backlog, -> { { search: non_latin_issue.title } }],
+              [:backlog, -> { { author_username: opened_issue1.author.username } }],
+              [:backlog, -> { { or: { author_username: [opened_issue1.author.username, opened_issue2.author.username] } } }],
+              [:backlog, -> { { assignee_wildcard_id: 'NONE' } }],
+              [:user_list, -> { { assignee_username: [user_list.user.username] } }],
+              [:backlog, -> { { confidential: false } }],
+              [:list1, -> { {} }],
+              [:list1, -> { { label_name: [p1.title] } }],
+              [:user_list, -> { {} }],
+              [:milestone_list, -> { {} }],
+              [:iteration_list, -> { {} }],
+              [:closed, -> { {} }]
+            ]
+          end
+
+          with_them do
+            it 'matches the issues returned by #execute', :aggregate_failures do
+              params = instance_exec(&filters).merge(board_id: board.id, id: public_send(list_name).id)
+              issues = described_class.new(parent, user, params).execute.to_a
+
+              metadata = described_class.new(parent, user, params).metadata
+
+              expect(metadata[:size]).to eq(issues.size)
+              expect(metadata[:total_weight]).to eq(issues.sum { |issue| issue.weight.to_i })
+            end
+          end
         end
 
         context 'when total_issue_weight is not included in the required_fields' do
@@ -432,6 +515,83 @@ RSpec.describe Boards::Issues::ListService, :services, feature_category: :planni
           expect(described_class.new(parent, user, params).execute).to be_empty
         end
       end
+    end
+  end
+
+  describe 'items without a status record' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:user) { create(:user, reporter_of: group) }
+    let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+    let_it_be(:new_status) { create(:work_item_custom_status, :triage, name: 'New', namespace: group) }
+    let_it_be(:start_status) { create(:work_item_custom_status, :to_do, name: 'Start', namespace: group) }
+    let_it_be(:lifecycle) do
+      create(:work_item_custom_lifecycle, namespace: group).tap do |lifecycle|
+        build(:work_item_type_custom_lifecycle, namespace: group, work_item_type: issue_type, lifecycle: lifecycle)
+          .save!(validate: false)
+      end
+    end
+
+    let_it_be(:issue_without_record) { create(:issue, project: project) }
+    let_it_be(:board) { create(:board, project: project) }
+    let_it_be(:backlog) { create(:backlog_list, board: board) }
+    let_it_be(:new_list) do
+      # Skip validations: the status list type needs a license, which let_it_be cannot stub.
+      build(:status_list, :with_custom_status, board: board, project_id: project.id, position: 0,
+        custom_status: new_status).tap { |list| list.save!(validate: false) }
+    end
+
+    before_all do
+      create(:work_item_custom_lifecycle_status, lifecycle: lifecycle, status: start_status)
+      create(:work_item_custom_lifecycle_status, lifecycle: lifecycle, status: new_status)
+      ::WorkItems::Statuses::Custom::Lifecycle.find(lifecycle.id).update!(default_open_status: new_status)
+    end
+
+    before do
+      stub_licensed_features(work_item_status: true, board_status_lists: true)
+      stub_feature_flags(work_item_status_single_column_filter: false)
+    end
+
+    def ids_in(list)
+      described_class.new(project, user, board_id: board.id, id: list.id).execute.pluck(:id)
+    end
+
+    it 'shows the issue in the list of its default status' do
+      expect(ids_in(new_list)).to contain_exactly(issue_without_record.id)
+    end
+
+    it 'does not also show the issue in the open list' do
+      expect(ids_in(backlog)).not_to include(issue_without_record.id)
+    end
+  end
+
+  describe 'an issue promoted to an incident and then closed' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:user) { create(:user, developer_of: group) }
+    let_it_be(:in_progress) { build(:work_item_system_defined_status, :in_progress) }
+    let_it_be(:board) { create(:board, project: project) }
+    let_it_be(:closed_list) { board.lists.closed.first }
+
+    let(:in_progress_list) { create(:status_list, board: board, position: 0, system_defined_status: in_progress) }
+    let(:promoted_issue) { create(:issue, project: project) }
+
+    before do
+      stub_licensed_features(work_item_status: true, board_status_lists: true)
+      create(:work_item_current_status, work_item_id: promoted_issue.id, system_defined_status_id: in_progress.id)
+
+      Issues::UpdateService.new(container: project, current_user: user, params: { issue_type: 'incident' })
+        .execute(promoted_issue)
+      Issues::CloseService.new(container: project, current_user: user).execute(promoted_issue)
+    end
+
+    def ids_in(list)
+      described_class.new(project, user, board_id: board.id, id: list.id).execute.pluck(:id)
+    end
+
+    it 'shows the incident only in the closed list', :aggregate_failures do
+      expect(ids_in(in_progress_list)).not_to include(promoted_issue.id)
+      expect(ids_in(closed_list)).to include(promoted_issue.id)
     end
   end
 end

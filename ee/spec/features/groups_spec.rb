@@ -30,11 +30,11 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
       let(:group_wiki_licensed_feature) { false }
 
       it 'does not show the wiki settings menu' do
-        expect(page).not_to have_content('Group-level wiki is disabled.')
+        expect(page).to have_no_content('Group-level wiki is disabled.')
       end
     end
 
-    context 'wiki_access_level setting' do
+    context 'with wiki_access_level setting' do
       it 'saves new settings', :aggregate_failures do
         expect(page).to have_content('Group-level wiki is disabled.')
 
@@ -59,6 +59,10 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
     let_it_be_with_refind(:user) { create(:user) }
     let_it_be(:storage_banner_text) { "A namespace storage limit of 5 GiB will soon be enforced" }
 
+    before_all do
+      group.add_guest(user)
+    end
+
     before do
       stub_ee_application_setting(automatic_purchased_storage_allocation: true)
       stub_saas_features(namespaces_storage_limit: true)
@@ -66,7 +70,6 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
       set_used_storage(group, megabytes: 13)
       set_notification_limit(group, megabytes: 12)
       set_dashboard_limit(group, megabytes: 5_120, enabled: false)
-      group.add_guest(user)
       sign_in(user)
     end
 
@@ -83,7 +86,7 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
 
         it 'does not display the alert' do
           visit group_path(group)
-          expect(page).not_to have_text storage_banner_text
+          expect(page).to have_no_text storage_banner_text
         end
       end
     end
@@ -108,8 +111,11 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
     end
 
     context 'when owner' do
-      before do
+      before_all do
         group.add_owner(user)
+      end
+
+      before do
         sign_in(user)
         exceed_user_cap(group)
         enforce_free_user_caps
@@ -137,14 +143,17 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
         it 'does not display the alert' do
           visit group_path(group)
 
-          expect(page).not_to have_text alert
+          expect(page).to have_no_text alert
         end
       end
     end
 
     context 'when non owner' do
-      before do
+      before_all do
         group.add_maintainer(user)
+      end
+
+      before do
         sign_in(user)
         exceed_user_cap(group)
         enforce_free_user_caps
@@ -159,8 +168,8 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
           visit group_path(group)
 
           expect(page).to have_text alert
-          expect(page).not_to have_text 'Explore paid plans'
-          expect(page).not_to have_text 'Manage usage'
+          expect(page).to have_no_text 'Explore paid plans'
+          expect(page).to have_no_text 'Manage usage'
         end
       end
 
@@ -172,7 +181,7 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
         it 'does not display the alert' do
           visit group_path(group)
 
-          expect(page).not_to have_text alert
+          expect(page).to have_no_text alert
         end
       end
     end
@@ -195,6 +204,7 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
     context 'when the user has reached the maximum number of created groups' do
       before do
         create_list(:group, ::Gitlab::CurrentSettings.unverified_account_group_creation_limit, creator: user)
+        AntiAbuse::UserMetadata.where(user_id: user.id).delete_all
       end
 
       context 'when the user has not completed identity verification' do
@@ -217,7 +227,7 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
           fill_in 'Group name', with: 'Paid user group'
           click_button 'Create group'
 
-          expect(page).to have_selector 'h1', text: 'Paid user group'
+          expect(page).to have_css 'h1', text: 'Paid user group'
         end
       end
 
@@ -231,7 +241,7 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
           fill_in 'Group URL', with: 'identity_verification_group'
           click_button 'Create group'
 
-          expect(page).to have_selector 'h1', text: 'identity-verification-group'
+          expect(page).to have_css 'h1', text: 'identity-verification-group'
         end
       end
 
@@ -247,7 +257,7 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
           click_button 'Create subgroup'
 
           expect(page).to have_current_path(group_path('parent/identity-verification-subgroup'), ignore_query: true)
-          expect(page).to have_selector 'h1', text: 'identity-verification-subgroup'
+          expect(page).to have_css 'h1', text: 'identity-verification-subgroup'
         end
       end
     end
@@ -258,7 +268,7 @@ RSpec.describe 'Group', :with_trial_types, :with_current_organization, feature_c
         fill_in 'Group URL', with: 'identity_verification_group'
         click_button 'Create group'
 
-        expect(page).to have_selector 'h1', text: 'identity-verification-group'
+        expect(page).to have_css 'h1', text: 'identity-verification-group'
       end
     end
   end

@@ -23,14 +23,16 @@ module Types
       description: "Find projects visible to the current admin."
     field :board_list, ::Types::BoardListType,
       null: true,
-      resolver: Resolvers::BoardListResolver
+      resolver: Resolvers::BoardListResolver,
+      feature_category: :planning_views
     field :ci_application_settings, Types::Ci::ApplicationSettingType,
       null: true,
       description: 'CI related settings that apply to the entire instance.'
 
     field :ci_config, resolver: Resolvers::Ci::ConfigResolver, complexity: 126, # AUTHENTICATED_MAX_COMPLEXITY / 2 + 1
+      feature_category: :pipeline_composition,
       deprecated: {
-        reason: 'Use CiLint mutation: <https://docs.gitlab.com/api/graphql/reference/#mutationcilint>',
+        reason: 'Use CiLint mutation: <https://docs.gitlab.com/api/graphql/reference/mutations/#cilint>',
         milestone: '18.1'
       }
 
@@ -42,13 +44,16 @@ module Types
 
     field :ci_catalog_resources,
       ::Types::Ci::Catalog::ResourceType.connection_type,
+      feature_category: :pipeline_composition,
       null: true,
+      max_page_size: 20,
       experiment: { milestone: '15.11' },
       description: 'All CI/CD Catalog resources under a common namespace, visible to an authorized user',
       resolver: ::Resolvers::Ci::Catalog::ResourcesResolver
 
     field :ci_catalog_resource,
       ::Types::Ci::Catalog::ResourceType,
+      feature_category: :pipeline_composition,
       null: true,
       experiment: { milestone: '16.1' },
       description: 'A single CI/CD Catalog resource visible to an authorized user',
@@ -56,10 +61,20 @@ module Types
 
     field :ci_catalog_bundled_resources,
       ::Types::Ci::Catalog::BundledResourceType.connection_type,
+      feature_category: :pipeline_composition,
       null: true,
       experiment: { milestone: '19.3' },
       description: 'GitLab-maintained bundled CI/CD Catalog resources available on the current cell.',
       resolver: ::Resolvers::Ci::Catalog::BundledResourcesResolver
+
+    field :ci_catalog_bundled_resource,
+      ::Types::Ci::Catalog::BundledResourceType,
+      feature_category: :pipeline_composition,
+      null: true,
+      experiment: { milestone: '19.7' },
+      description: 'GitLab-maintained bundled CI/CD Catalog resource available on the current cell, ' \
+        'found by its server FQDN and full path.',
+      resolver: ::Resolvers::Ci::Catalog::BundledResourceResolver
 
     field :ci_variables,
       Types::Ci::InstanceVariableType.connection_type,
@@ -94,11 +109,13 @@ module Types
     field :group, Types::GroupType,
       null: true,
       resolver: Resolvers::GroupResolver,
-      description: "Find a group."
+      description: "Find a group.",
+      scopes: [:api, :read_api, :ai_workflows]
     field :groups, Types::GroupType.connection_type,
       null: true,
       resolver: Resolvers::GroupsResolver,
-      description: "Find groups."
+      description: "Find groups.",
+      scopes: [:api, :read_api, :ai_workflows]
     field :issue, Types::IssueType,
       null: true,
       description: 'Find an issue.' do
@@ -227,7 +244,8 @@ module Types
     field :topics, Types::Projects::TopicType.connection_type,
       null: true,
       resolver: Resolvers::TopicsResolver,
-      description: "Find project topics."
+      description: "Find project topics. Returns no topics for unauthenticated users when the " \
+        "`project_topics_require_authentication` application setting is enabled."
     field :usage_trends_measurements,
       null: true,
       description: 'Get statistics on the instance.',
@@ -281,6 +299,13 @@ module Types
       null: true,
       description: 'Find a machine learning experiment.',
       resolver: Resolvers::Ml::ExperimentDetailResolver
+
+    field :ml_candidate, ::Types::Ml::CandidateType,
+      null: true,
+      experiment: { milestone: '19.7' },
+      description: 'Find a machine learning candidate. ' \
+        'Returns `null` if the `ml_candidate_metrics_pagination` feature flag is disabled.',
+      resolver: Resolvers::Ml::CandidateDetailResolver
 
     field :integration_exclusions, Types::Integrations::ExclusionType.connection_type,
       null: true,

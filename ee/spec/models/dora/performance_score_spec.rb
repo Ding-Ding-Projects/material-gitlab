@@ -12,7 +12,7 @@ RSpec.describe Dora::PerformanceScore, feature_category: :value_stream_managemen
 
   describe '.refresh!' do
     let_it_be(:project) { create :project }
-    let(:date) { Date.today }
+    let(:date) { Date.current }
     let(:calculated_scores) do
       { 'deployment_frequency' => 'low',
         'lead_time_for_changes' => 'medium',

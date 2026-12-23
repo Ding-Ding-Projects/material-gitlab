@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Package information
 ---
 
@@ -14,7 +14,7 @@ title: Package information
 
 The Linux package is bundled with all dependencies required for GitLab
 to function correctly. More details can be found
-at [bundling dependencies document](omnibus_packages.md).
+at the [bundling dependencies document](omnibus_packages.md).
 
 ## Package Version
 

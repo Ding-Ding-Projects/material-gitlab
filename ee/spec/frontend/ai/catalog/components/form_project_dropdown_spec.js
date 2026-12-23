@@ -86,18 +86,29 @@ describe('FormProjectDropdown', () => {
     beforeEach(() => {
       createComponent();
     });
-    it('emits input event when SingleSelectDropdown emits input', async () => {
-      await waitForPromises();
+    describe('when SingleSelectDropdown emits input', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+        findSingleSelectDropdown().vm.$emit('input', mockProjects[0]);
+      });
 
-      findSingleSelectDropdown().vm.$emit('input', mockProjects[0]);
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([[mockProjects[0].id]]);
+      });
 
-      expect(wrapper.emitted('input')).toEqual([[mockProjects[0].id]]);
+      it('emits select event with the full project', () => {
+        expect(wrapper.emitted('select')).toEqual([[mockProjects[0]]]);
+      });
     });
 
-    it('emits error event when SingleSelectDropdown emits error', () => {
-      findSingleSelectDropdown().vm.$emit('error');
+    describe('when SingleSelectDropdown emits error', () => {
+      beforeEach(() => {
+        findSingleSelectDropdown().vm.$emit('error');
+      });
 
-      expect(wrapper.emitted('error')).toEqual([['Failed to load projects']]);
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toEqual([['Failed to load projects']]);
+      });
     });
   });
 

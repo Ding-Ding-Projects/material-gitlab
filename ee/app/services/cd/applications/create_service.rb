@@ -12,6 +12,7 @@ module Cd
 
       def execute
         application = ::Cd::Application.new(params.merge(organization: parent))
+        created_artifact_source_ids = []
 
         ::Cd::Application.transaction do
           application.save!
@@ -21,9 +22,14 @@ module Cd
             service = application.services.create!(service_params.merge(organization: parent))
 
             artifact_sources.each do |artifact_source_params|
-              service.artifact_sources.create!(artifact_source_params.merge(organization: parent))
+              artifact_source = service.artifact_sources.create!(artifact_source_params.merge(organization: parent))
+              created_artifact_source_ids << artifact_source.id
             end
           end
+        end
+
+        created_artifact_source_ids.each do |id|
+          ::Cd::Versions::BackfillFromArtifactSourceWorker.perform_async(id)
         end
 
         ServiceResponse.success(payload: { application: application })

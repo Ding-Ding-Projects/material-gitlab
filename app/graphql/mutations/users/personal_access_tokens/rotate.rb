@@ -24,12 +24,10 @@ module Mutations
           description: 'Expiration date of the token.'
 
         def resolve(id:, **args)
-          if Feature.disabled?(:granular_personal_access_tokens, current_user)
-            raise_resource_not_available_error! '`granular_personal_access_tokens` feature flag is disabled.'
-          end
-
           token = find_object(id)
-          raise_resource_not_available_error! unless current_user.can?(:rotate_personal_access_token, token&.user)
+          unless Ability.allowed?(current_user, :rotate_personal_access_token, token&.user)
+            raise_resource_not_available_error!
+          end
 
           params = { expires_at: args[:expires_at] || token.expires_at,
                      creation_source: PersonalAccessToken::CREATION_SOURCE_API }.compact

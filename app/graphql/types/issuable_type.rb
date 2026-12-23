@@ -7,7 +7,7 @@ module Types
 
     possible_types Types::IssueType, Types::MergeRequestType, Types::WorkItemType
 
-    def self.resolve_type(object, context)
+    def self.resolve_type(object, _context)
       case object
       when WorkItem
         Types::WorkItemType

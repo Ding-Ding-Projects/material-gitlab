@@ -64,46 +64,63 @@ describe('AssigneeTitle component', () => {
     expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
   });
 
-  it('renders spinner when loading', () => {
-    wrapper = createComponent({
-      loading: true,
-      numberOfAssignees: 0,
-      editable: false,
+  describe('when loading', () => {
+    beforeEach(() => {
+      wrapper = createComponent({
+        loading: true,
+        numberOfAssignees: 0,
+        editable: false,
+      });
     });
 
-    expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+    it('renders spinner', () => {
+      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+    });
   });
 
-  it('does not render edit link when not editable', () => {
-    wrapper = createComponent({
-      numberOfAssignees: 0,
-      editable: false,
+  describe('when not editable', () => {
+    beforeEach(() => {
+      wrapper = createComponent({
+        numberOfAssignees: 0,
+        editable: false,
+      });
     });
 
-    expect(wrapper.vm.$el.querySelector('.edit-link')).toBeNull();
+    it('does not render edit link', () => {
+      expect(wrapper.vm.$el.querySelector('.edit-link')).toBeNull();
+    });
   });
 
-  it('renders edit link when editable', () => {
-    wrapper = createComponent({
-      numberOfAssignees: 0,
-      editable: true,
+  describe('when editable', () => {
+    beforeEach(() => {
+      wrapper = createComponent({
+        numberOfAssignees: 0,
+        editable: true,
+      });
     });
 
-    expect(wrapper.vm.$el.querySelector('.edit-link')).not.toBeNull();
+    it('renders edit link', () => {
+      expect(wrapper.vm.$el.querySelector('.edit-link')).not.toBeNull();
+    });
   });
 
-  it('tracks the event when edit is clicked', () => {
-    wrapper = createComponent({
-      numberOfAssignees: 0,
-      editable: true,
+  describe('when edit is clicked', () => {
+    let spy;
+
+    beforeEach(() => {
+      wrapper = createComponent({
+        numberOfAssignees: 0,
+        editable: true,
+      });
+      spy = mockTracking('_category_', wrapper.element, jest.spyOn);
+      triggerEvent('.js-sidebar-dropdown-toggle');
     });
 
-    const spy = mockTracking('_category_', wrapper.element, jest.spyOn);
-    triggerEvent('.js-sidebar-dropdown-toggle');
-
-    expect(spy).toHaveBeenCalledWith('_category_', 'click_edit_button', {
-      label: 'right_sidebar',
-      property: 'assignee',
+    it('tracks the event', () => {
+      expect(spy).toHaveBeenCalledWith('_category_', 'click_edit_button', {
+        label: 'right_sidebar',
+        property: 'assignee',
+      });
     });
   });
 });

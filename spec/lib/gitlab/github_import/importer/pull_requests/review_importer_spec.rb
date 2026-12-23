@@ -20,7 +20,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewImporter, :cl
   let(:submitted_at) { Time.new(2017, 1, 1, 12).utc }
   let(:client_double) do
     instance_double(
-      'Gitlab::GithubImport::Client',
+      Gitlab::GithubImport::Client,
       user: { id: 999, login: 'author', email: 'author@email.com' },
       web_endpoint: 'https://github.com'
     )
@@ -109,6 +109,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewImporter, :cl
             expect(last_note.author).to eq(author)
             expect(last_note.created_at).to eq(submitted_at)
             expect(last_note.system_note_metadata.action).to eq('approved')
+            expect(subject.imported_note).to eq(last_note)
           end
 
           it 'pushes placeholder references for reviewer and system note', if: push_placeholder_references do
@@ -138,6 +139,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewImporter, :cl
               expect { subject.execute }
                 .to not_change { Note.count }
                 .and not_change { Approval.count }
+              expect(subject.imported_note).to be_nil
             end
 
             it 'only pushes placeholder references for reviewer', if: push_placeholder_references do
@@ -163,6 +165,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewImporter, :cl
 
           it 'does not create note for the review' do
             expect { subject.execute }.not_to change { Note.count }
+            expect(subject.imported_note).to be_nil
           end
 
           it 'only pushes placeholder references for reviewer', if: push_placeholder_references do
@@ -219,12 +222,23 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewImporter, :cl
             expect(note.note).to eq("**Review:** Approved\n\nnote")
             expect(note.author).to eq(author)
             expect(note.created_at).to eq(submitted_at)
+            expect(subject.imported_note).to eq(note)
 
             system_note = merge_request.notes.where(system: true).last
             expect(system_note.note).to eq('approved this merge request')
             expect(system_note.author).to eq(author)
             expect(system_note.created_at).to eq(submitted_at)
             expect(system_note.system_note_metadata.action).to eq('approved')
+          end
+
+          context 'when add_review_note option is false' do
+            it 'adds only the approval' do
+              expect { subject.execute(add_review_note: false) }.to change { Note.count }.by(1)
+                .and change { Approval.count }.by(1)
+
+              expect(merge_request.notes.where(system: false)).to be_empty
+              expect(subject.imported_note).to eq(merge_request.notes.find_by(system: true))
+            end
           end
 
           it 'pushes placeholder references for reviewer, system note, and reviewer note',
@@ -331,120 +345,42 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewImporter, :cl
 
       it_behaves_like 'importing a review', push_placeholder_references: false
     end
-  end
 
-  context 'when user mapping is disabled' do
-    before_all do
-      project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
-    end
+    context 'when applying later changes to a review' do
+      let_it_be(:author) { source_user.mapped_user }
+      let(:updated_at) { Time.new(2017, 1, 2, 12).utc }
+      let(:review_importer) { described_class.new(review, project, client_double) }
 
-    context 'when the review author can be mapped to a gitlab user' do
-      let_it_be(:author) { create(:user, email: 'author@email.com') }
+      describe '#update_review_note!' do
+        let(:review) { create_review(type: 'APPROVED', note: 'edited text', updated_at: updated_at.to_s) }
+        let!(:review_note) do
+          create(:note, project: project, noteable: merge_request, author: author,
+            note: "**Review:** Approved\n\nold text", created_at: submitted_at, updated_at: submitted_at)
+        end
 
-      context 'when the review has no note text' do
-        context 'when the review is "APPROVED"' do
-          let(:review) { create_review(type: 'APPROVED', note: '') }
+        it 'rewrites the note text from the review and keeps the note' do
+          expect { review_importer.update_review_note!(review_note) }.not_to change { Note.count }
 
-          it_behaves_like 'imports an approval for the Merge Request'
-          it_behaves_like 'imports a reviewer for the Merge Request'
+          expect(review_note.reload).to have_attributes(
+            note: "**Review:** Approved\n\nedited text", created_at: submitted_at, updated_at: updated_at
+          )
+        end
 
-          it 'creates a note for the review' do
-            expect { subject.execute }.to change { Note.count }.by(1)
+        context 'when the review is dismissed' do
+          let(:review) { create_review(type: 'DISMISSED', note: 'edited text', updated_at: updated_at.to_s) }
 
-            last_note = merge_request.notes.last
-            expect(last_note.note).to eq('approved this merge request')
-            expect(last_note.author).to eq(author)
-            expect(last_note.created_at).to eq(submitted_at)
-            expect(last_note.system_note_metadata.action).to eq('approved')
-          end
+          it 'rewrites the header to the dismissed state' do
+            review_importer.update_review_note!(review_note)
 
-          context 'when the user already approved the merge request' do
-            before do
-              create(:approval, merge_request: merge_request, user: author)
-            end
-
-            it 'does not import second approve and note' do
-              expect { subject.execute }
-                .to not_change { Note.count }
-                .and not_change { Approval.count }
-            end
+            expect(review_note.reload.note).to eq("**Review:** Dismissed\n\nedited text")
           end
         end
 
-        context 'when the review is "COMMENTED"' do
-          let(:review) { create_review(type: 'COMMENTED', note: '') }
+        it 'leaves a system note alone' do
+          system_note = create(:system_note, project: project, noteable: merge_request, author: author,
+            note: 'approved this merge request')
 
-          it_behaves_like 'imports a reviewer for the Merge Request'
-
-          it 'does not create note for the review' do
-            expect { subject.execute }.not_to change { Note.count }
-          end
-        end
-
-        context 'when the review is "CHANGES_REQUESTED"' do
-          let(:review) { create_review(type: 'CHANGES_REQUESTED', note: '') }
-
-          it_behaves_like 'imports a reviewer for the Merge Request'
-
-          it 'does not create a note for the review' do
-            expect { subject.execute }.not_to change { Note.count }
-          end
-        end
-      end
-
-      context 'when the review has a note text' do
-        context 'when the review is "APPROVED"' do
-          let(:review) { create_review(type: 'APPROVED') }
-
-          it_behaves_like 'imports an approval for the Merge Request'
-          it_behaves_like 'imports a reviewer for the Merge Request'
-
-          it 'creates a note for the review' do
-            expect { subject.execute }.to change { Note.count }.by(2)
-
-            note = merge_request.notes.where(system: false).last
-            expect(note.note).to eq("**Review:** Approved\n\nnote")
-            expect(note.author).to eq(author)
-            expect(note.created_at).to eq(submitted_at)
-
-            system_note = merge_request.notes.where(system: true).last
-            expect(system_note.note).to eq('approved this merge request')
-            expect(system_note.author).to eq(author)
-            expect(system_note.created_at).to eq(submitted_at)
-            expect(system_note.system_note_metadata.action).to eq('approved')
-          end
-        end
-
-        context 'when the review is "COMMENTED"' do
-          let(:review) { create_review(type: 'COMMENTED') }
-
-          it 'creates a note for the review' do
-            expect { subject.execute }
-              .to change { Note.count }.by(1)
-              .and not_change(Approval, :count)
-
-            last_note = merge_request.notes.last
-
-            expect(last_note.note).to eq("**Review:** Commented\n\nnote")
-            expect(last_note.author).to eq(author)
-            expect(last_note.created_at).to eq(submitted_at)
-          end
-        end
-
-        context 'when the review is "CHANGES_REQUESTED"' do
-          let(:review) { create_review(type: 'CHANGES_REQUESTED') }
-
-          it 'creates a note for the review' do
-            expect { subject.execute }
-              .to change { Note.count }.by(1)
-              .and not_change(Approval, :count)
-
-            last_note = merge_request.notes.last
-
-            expect(last_note.note).to eq("**Review:** Changes requested\n\nnote")
-            expect(last_note.author).to eq(author)
-            expect(last_note.created_at).to eq(submitted_at)
-          end
+          expect { review_importer.update_review_note!(system_note) }.not_to change { system_note.reload.note }
         end
       end
     end

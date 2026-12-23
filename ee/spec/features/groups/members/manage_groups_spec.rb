@@ -29,7 +29,7 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
       visit group_group_members_path(group)
       invite_group(group_to_add.name, role: 'Maintainer')
 
-      expect(page).to have_content('Invited group allowed email domains must contain a subset of the '\
+      expect(page).to have_text('Invited group allowed email domains must contain a subset of the '\
         'allowed email domains of the root ancestor group')
     end
   end
@@ -42,16 +42,16 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
       visit group_group_members_path(group)
       invite_group(group_to_add.name, role: role)
 
-      expect(page).to have_content('Group was successfully invited.')
-      expect(page).not_to have_button 'Continue'
+      expect(page).to have_text('Group was successfully invited.')
+      expect(page).to have_no_button 'Continue'
 
       page.refresh
 
       click_groups_tab
 
       page.within(first_row) do
-        expect(page).to have_content(group_to_add.name)
-        expect(page).to have_content(role)
+        expect(page).to have_text(group_to_add.name)
+        expect(page).to have_text(role)
       end
     end
   end
@@ -67,8 +67,8 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
       click_groups_tab
 
       page.within(first_row) do
-        expect(page).to have_content(group_to_add.name)
-        expect(page).to have_content(role)
+        expect(page).to have_text(group_to_add.name)
+        expect(page).to have_text(role)
       end
     end
   end
@@ -103,11 +103,11 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
         add_group_with_one_extra_user
         click_button 'Back'
 
-        expect(page).to have_content("You're inviting a group to the #{group.name} group.")
+        expect(page).to have_text("You're inviting a group to the #{group.name} group.")
 
         click_button 'Cancel'
 
-        expect(page).not_to have_link 'Groups'
+        expect(page).to have_no_link 'Groups'
       end
     end
   end
@@ -124,12 +124,12 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
 
   describe 'inviting group with restricted email domain' do
     shared_examples 'restricted membership by email domain' do
-      context 'shared group has membership restricted by allowed email domains' do
+      context 'when shared group has membership restricted by allowed email domains' do
         before do
           create(:allowed_email_domain, group: group.root_ancestor, domain: 'gitlab.com')
         end
 
-        context 'shared with group with a subset of allowed email domains' do
+        context 'when shared with group with a subset of allowed email domains' do
           before do
             create(:allowed_email_domain, group: group_to_add.root_ancestor, domain: 'gitlab.com')
           end
@@ -137,7 +137,7 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
           it_behaves_like 'adds group without validation error'
         end
 
-        context 'shared with group containing domains outside the shared group allowed email domains' do
+        context 'when shared with group containing domains outside the shared group allowed email domains' do
           before do
             create(:allowed_email_domain, group: group_to_add.root_ancestor, domain: 'example.com')
           end
@@ -145,13 +145,13 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
           it_behaves_like 'inviting group fails with allowed email domain error'
         end
 
-        context 'shared with group does not have membership restricted by allowed domains' do
+        context 'when shared with group does not have membership restricted by allowed domains' do
           it_behaves_like 'inviting group fails with allowed email domain error'
         end
       end
 
-      context 'shared group does not have membership restricted by allowed domains' do
-        context 'shared with group has membership restricted by allowed email domains' do
+      context 'when shared group does not have membership restricted by allowed domains' do
+        context 'when shared with group has membership restricted by allowed email domains' do
           before do
             create(:allowed_email_domain, group: group_to_add.root_ancestor, domain: 'example.com')
           end
@@ -159,13 +159,13 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
           it_behaves_like 'adds group without validation error'
         end
 
-        context 'shared with group does not have membership restricted by allowed domains' do
+        context 'when shared with group does not have membership restricted by allowed domains' do
           it_behaves_like 'adds group without validation error'
         end
       end
     end
 
-    context 'shared group is the root ancestor' do
+    context 'when shared group is the root ancestor' do
       let(:group) { create(:group) }
       let(:group_to_add) { create(:group) }
 
@@ -176,7 +176,7 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared group is a subgroup' do
+    context 'when shared group is a subgroup' do
       let(:parent_group) { create(:group) }
       let(:group) { create(:group, parent: parent_group) }
       let(:group_to_add) { create(:group) }
@@ -189,7 +189,7 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared with group is a subgroup' do
+    context 'when shared with group is a subgroup' do
       let(:group) { create(:group) }
       let(:group_to_add) { create(:group, parent: create(:group)) }
 
@@ -200,7 +200,7 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared and shared with group are subgroups' do
+    context 'when shared and shared with group are subgroups' do
       let(:parent_group) { create(:group) }
       let(:group) { create(:group, parent: parent_group) }
       let(:group_to_add) { create(:group, parent: create(:group)) }
@@ -232,7 +232,7 @@ RSpec.describe 'Groups > Members > Manage groups', :js, :saas, feature_category:
     visit group_group_members_path(group)
     invite_group(group_to_add.name, role: role)
 
-    expect(page).to have_content("Your subscription includes 1 seat. If you continue, the #{group.root_ancestor.name} "\
+    expect(page).to have_text("Your subscription includes 1 seat. If you continue, the #{group.root_ancestor.name} "\
       "group will have 2 seats in use and will be billed for the overage. Learn more.")
   end
 end

@@ -14,7 +14,7 @@ RSpec.describe Resolvers::Analytics::AiUsage::CodeSuggestionEventsResolver, feat
   let_it_be(:params) do
     {
       start_date: 20.days.ago.to_date,
-      end_date: 1.day.from_now.to_date
+      end_date: Date.current
     }
   end
 

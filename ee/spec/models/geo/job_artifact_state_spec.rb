@@ -2,23 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::JobArtifactState, :geo, type: :model, feature_category: :geo_replication do
-  include Ci::PartitioningHelpers
-
-  describe 'partitioning' do
-    let_it_be(:job_artifact, freeze: true) { build(:ee_ci_job_artifact, partition_id: ci_testing_partition_id) }
-    let(:state) { build(:geo_job_artifact_state, job_artifact: job_artifact) }
-
-    it 'copies the partition_id from the job_artifact' do
-      expect { state.valid? }.to change { state.partition_id }.to(ci_testing_partition_id)
-    end
-
-    context 'when it is already set' do
-      let(:state) { build(:geo_job_artifact_state, job_artifact: job_artifact, partition_id: ci_testing_partition_id) }
-
-      it 'does not change the partition_id value' do
-        expect(state.partition_id).to eq(ci_testing_partition_id)
-      end
-    end
+RSpec.describe Geo::JobArtifactState, :geo, feature_category: :geo_replication do
+  it 'belongs to a job artifact through composite keys, with job_artifact_state as the inverse' do
+    is_expected.to belong_to(:job_artifact).class_name('Ci::JobArtifact')
+      .with_query_constraints([:job_artifact_id, :partition_id]).with_primary_key([:id, :partition_id])
+      .inverse_of(:job_artifact_state)
   end
 end

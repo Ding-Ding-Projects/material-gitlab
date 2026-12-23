@@ -42,9 +42,9 @@ describe('GitlabManagedModelsDisclaimerModal', () => {
   });
 
   it('renders the correct title and description', () => {
-    expect(findModal().props('title')).toMatch('GitLab managed model');
+    expect(findModal().props('title')).toMatch('GitLab-managed model');
     expect(findModalGlSprintf().attributes('message')).toMatch(
-      'By selecting %{selectedGitlabManagedModel}, you consent to using a GitLab managed model and sending data to the GitLab AI gateway.',
+      'By selecting %{selectedGitlabManagedModel}, you consent to using a GitLab-managed model and sending data to the GitLab AI Gateway.',
     );
   });
 

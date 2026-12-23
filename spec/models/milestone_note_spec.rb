@@ -9,7 +9,7 @@ RSpec.describe MilestoneNote do
     let(:noteable) { create(:issue, author: author, project: project) }
     let(:event) { create(:resource_milestone_event, issue: noteable) }
 
-    subject { described_class.from_event(event, resource: noteable, resource_parent: project) }
+    subject(:note) { described_class.from_event(event, resource: noteable, resource_parent: project) }
 
     it_behaves_like 'a synthetic note', 'milestone'
 
@@ -20,11 +20,11 @@ RSpec.describe MilestoneNote do
       it 'creates the expected note' do
         reference = milestone.to_reference(noteable, format: :iid, full: true, absolute_path: true)
 
-        expect(subject.note_html).to include('removed milestone')
-        expect(subject.note_html).to include("data-original=\"#{reference}\"")
-        expect(subject.note_html).not_to include('changed milestone to')
-        expect(subject.created_at).to eq(event.created_at)
-        expect(subject.updated_at).to eq(event.created_at)
+        expect(note.note_html).to include('removed milestone')
+        expect(note.note_html).to include("data-original=\"#{reference}\"")
+        expect(note.note_html).not_to include('changed milestone to')
+        expect(note.created_at).to eq(event.created_at)
+        expect(note.updated_at).to eq(event.created_at)
       end
     end
   end

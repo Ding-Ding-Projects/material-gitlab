@@ -88,6 +88,50 @@ RSpec.describe 'Query.project(fullPath).releases()', feature_category: :release_
     end
   end
 
+  describe 'with a fine-grained personal access token' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:project, freeze: false) { create(:project, :repository, :private) }
+    let_it_be(:release, freeze: false) { create(:release, :with_evidence, project: project) }
+    let_it_be(:release_link, freeze: false) { create(:release_link, release: release) }
+
+    let(:user) { reporter }
+    let(:boundary_object) { project }
+    let(:release_fields) { 'tagName' }
+    let(:releases_fields) { "nodes { #{release_fields} }" }
+    let(:request) do
+      post_graphql(graphql_query_for(:project, { full_path: project.full_path }, "releases { #{releases_fields} }"),
+        token: { personal_access_token: pat })
+    end
+
+    before_all do
+      project.add_reporter(reporter)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_release]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:releases_fields) { 'count' }
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project releases] }
+    end
+
+    where(:release_fields, :child_path) do
+      'assets { count }' | [:assets, :count]
+      'assets { links { nodes { name } } }' | [:assets, :links, :nodes, 0, :name]
+      'assets { sources { nodes { format } } }' | [:assets, :sources, :nodes, 0, :format]
+      'evidences { nodes { sha } }' | [:evidences, :nodes, 0, :sha]
+      'links { selfUrl }' | [:links, :self_url]
+    end
+
+    with_them do
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_release] do
+        let(:skipped_data_path) { [:project, :releases, :nodes, 0, *child_path] }
+      end
+    end
+  end
+
   describe 'sorting and pagination' do
     let_it_be(:sort_project, freeze: false) { create(:project, :public) }
 

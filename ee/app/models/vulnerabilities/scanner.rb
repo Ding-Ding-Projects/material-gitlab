@@ -2,8 +2,6 @@
 
 module Vulnerabilities
   class Scanner < ::SecApplicationRecord
-    include EachBatch
-
     self.table_name = "vulnerability_scanners"
 
     attr_accessor :scan_type
@@ -31,7 +29,7 @@ module Vulnerabilities
     end
 
     def self.sbom_scanner(project_id:)
-      find_by(external_id:  Gitlab::VulnerabilityScanning::SecurityScanner::EXTERNAL_ID, project_id: project_id)
+      find_by(external_id: Gitlab::VulnerabilityScanning::SecurityScanner::EXTERNAL_ID, project_id: project_id)
     end
 
     def report_type

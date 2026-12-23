@@ -29,15 +29,15 @@ module Gitlab
         private
 
         def paths
-          @paths ||= [Rails.root.join('config', 'events', '*.yml'), Rails.root.join('ee', 'config', 'events', '*.yml')]
+          @paths ||= [Rails.root.join('config/events/*.yml'), Rails.root.join('ee/config/events/*.yml')]
         end
 
         def load_from_file(path)
           definition = File.read(path)
-          definition = YAML.safe_load(definition)
-          definition.deep_symbolize_keys!
+          # freeze: true deduplicates the strings repeated across thousands of definition files
+          definition = YAML.safe_load(definition, symbolize_names: true, freeze: true)
 
-          self.new(path, definition)
+          new(path, definition)
         rescue StandardError => e
           Gitlab::ErrorTracking.track_and_raise_for_dev_exception(Gitlab::Tracking::InvalidEventError.new(e.message))
         end

@@ -163,6 +163,34 @@ RSpec.describe 'Query.projectComponentUsages', feature_category: :pipeline_compo
           expect(projects_data).to all(satisfy { |project| project['componentUsages']['nodes'].empty? })
         end
       end
+
+      context 'when authenticated with a granular token' do
+        let(:user) { current_user }
+        let(:boundary_object) { project_1 }
+
+        let(:request) do
+          post_graphql(
+            graphql_query_for('project', { 'fullPath' => project_1.full_path }, 'componentUsages { nodes { name } }'),
+            token: { personal_access_token: pat }
+          )
+        end
+
+        before_all do
+          group.add_maintainer(current_user)
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_ci_component_usage]
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_project, :read_ci_component_usage] do
+          let(:skipped_data_path) { [:project, :componentUsages, :nodes, 0, :name] }
+        end
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+          let(:parent_data_path) { [:project] }
+          let(:field_data_path) { [:project, :componentUsages] }
+        end
+      end
     end
 
     context 'when user is an admin', :enable_admin_mode do

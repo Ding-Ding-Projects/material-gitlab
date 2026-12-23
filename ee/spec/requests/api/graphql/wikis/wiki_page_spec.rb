@@ -29,6 +29,12 @@ RSpec.describe 'getting a wiki page', feature_category: :wiki do
 
     it_behaves_like 'a working graphql query that returns data'
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_wiki do
+      let(:boundary_object) { group }
+      let(:wiki_page_fields) { 'id title' }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
     it 'returns all fields' do
       expect(wiki_page_data).to include(
         'id' => global_id,

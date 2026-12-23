@@ -6,7 +6,7 @@ classification: duo
 identifiers:
 - project
 - user
-product_group: dap_repository_flows
+product_group: dap_adoption
 product_categories:
 - code_suggestions
 milestone: '17.11'

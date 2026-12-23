@@ -19,7 +19,10 @@ build-qa-image:
     - e2e
   retry:
     max: 2
-    when: runner_system_failure
+    when:
+      - runner_system_failure
+      - runner_external_dependency_failure
+      - runner_interrupted
   script:
     - echo "SUITE_RAN=true" > "${QA_SUITE_STATUS_ENV_FILE}"
     - export QA_COMMAND="bundle exec gitlab-qa ${QA_SCENARIO:=Test::Instance::Image} $RELEASE $GITLAB_QA_OPTS -- $QA_TESTS $QA_RSPEC_TAGS $RSPEC_REPORT_OPTS"

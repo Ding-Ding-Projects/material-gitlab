@@ -51,6 +51,22 @@ RSpec.describe Releases::CreateService, feature_category: :continuous_integratio
 
     it_behaves_like 'a successful release creation'
 
+    it_behaves_like 'a release write counted toward the release write limits' do
+      let(:new_tags) { %w[v9.0.0 v9.0.1 v9.0.2] }
+
+      def write_release
+        described_class.new(project, user, params.merge(tag: new_tags.shift, ref: 'master')).execute
+      end
+    end
+
+    it_behaves_like 'a release write that renders the description before the save transaction' do
+      let(:description) { '**Awesome** release!' }
+
+      def execute_service(**overrides)
+        described_class.new(project, user, params.merge(overrides)).execute
+      end
+    end
+
     context 'when the tag does not exist' do
       let(:tag_name) { 'non-exist-tag' }
 
@@ -117,6 +133,14 @@ RSpec.describe Releases::CreateService, feature_category: :continuous_integratio
 
         context 'the release is valid' do
           it_behaves_like 'a successful release creation with catalog publish'
+
+          it_behaves_like 'a release write that renders the description before the save transaction' do
+            let(:description) { '**Awesome** release!' }
+
+            def execute_service(**overrides)
+              described_class.new(project, user, params.merge(overrides)).execute
+            end
+          end
         end
 
         context 'the project does not have components' do
@@ -438,8 +462,8 @@ RSpec.describe Releases::CreateService, feature_category: :continuous_integratio
       end
 
       it 'uses the last pipeline for evidence', :sidekiq_inline do
-        create(:ci_empty_pipeline, sha: sha, project: project) # old pipeline
-        pipeline = create(:ci_empty_pipeline, sha: sha, project: project)
+        create(:ci_pipeline, sha: sha, project: project) # old pipeline
+        pipeline = create(:ci_pipeline, sha: sha, project: project)
 
         expect_next_instance_of(Releases::CreateEvidenceService, anything, pipeline: pipeline) do |service|
           expect(service).to receive(:execute).and_call_original
@@ -449,8 +473,8 @@ RSpec.describe Releases::CreateService, feature_category: :continuous_integratio
       end
 
       context 'when old evidence_pipeline is passed to service' do
-        let!(:old_pipeline) { create(:ci_empty_pipeline, sha: sha, project: project) }
-        let!(:new_pipeline) { create(:ci_empty_pipeline, sha: sha, project: project) }
+        let!(:old_pipeline) { create(:ci_pipeline, sha: sha, project: project) }
+        let!(:new_pipeline) { create(:ci_pipeline, sha: sha, project: project) }
         let(:params) do
           super().merge(
             evidence_pipeline: old_pipeline
@@ -467,10 +491,10 @@ RSpec.describe Releases::CreateService, feature_category: :continuous_integratio
       end
 
       it 'pipeline is still being used for evidence if new pipeline is being created for tag', :sidekiq_inline do
-        pipeline = create(:ci_empty_pipeline, sha: sha, project: project)
+        pipeline = create(:ci_pipeline, sha: sha, project: project)
 
         expect(project.repository).to receive(:add_tag).and_wrap_original do |m, *args|
-          create(:ci_empty_pipeline, sha: sha, project: project)
+          create(:ci_pipeline, sha: sha, project: project)
           m.call(*args)
         end
 
@@ -486,8 +510,8 @@ RSpec.describe Releases::CreateService, feature_category: :continuous_integratio
 
         expect(project.repository.find_tag('v0.1')).to be_present
 
-        create(:ci_empty_pipeline, sha: sha, project: project) # old pipeline
-        pipeline = create(:ci_empty_pipeline, sha: sha, project: project)
+        create(:ci_pipeline, sha: sha, project: project) # old pipeline
+        pipeline = create(:ci_pipeline, sha: sha, project: project)
 
         expect_next_instance_of(Releases::CreateEvidenceService, anything, pipeline: pipeline) do |service|
           expect(service).to receive(:execute).and_call_original
@@ -527,6 +551,39 @@ RSpec.describe Releases::CreateService, feature_category: :continuous_integratio
       end
 
       include_examples 'uses the right pipeline for evidence'
+
+      it 'returns no warnings' do
+        expect(subject[:warnings]).to eq([])
+      end
+
+      context 'when the evidence would exceed the size limit' do
+        before do
+          stub_application_setting(release_evidence_max_size_bytes: 1)
+        end
+
+        it 'creates the release without queuing CreateEvidenceWorker' do
+          expect { subject }.to change { project.releases.count }.by(1)
+            .and not_change { Releases::CreateEvidenceWorker.jobs.size }
+        end
+
+        it 'returns a success with a warning that no evidence was collected' do
+          expect(subject).to include(
+            status: :success,
+            warnings: [Releases::EvidenceSizeLimit.new(last_release).warning_message]
+          )
+        end
+
+        context 'when the release_evidence_size_limit feature flag is disabled' do
+          before do
+            stub_feature_flags(release_evidence_size_limit: false)
+          end
+
+          it 'queues CreateEvidenceWorker without a warning' do
+            expect { subject }.to change { Releases::CreateEvidenceWorker.jobs.size }.by(1)
+            expect(subject[:warnings]).to eq([])
+          end
+        end
+      end
     end
 
     context 'upcoming release' do
@@ -550,6 +607,23 @@ RSpec.describe Releases::CreateService, feature_category: :continuous_integratio
         subject
 
         expect(last_release.upcoming_release?).to be_truthy
+      end
+
+      it 'returns no warnings' do
+        expect(subject[:warnings]).to eq([])
+      end
+
+      context 'when the evidence would exceed the size limit' do
+        before do
+          stub_application_setting(release_evidence_max_size_bytes: 1)
+        end
+
+        it 'returns a success with a warning that evidence will not be collected on the release date' do
+          expect(subject).to include(
+            status: :success,
+            warnings: [Releases::EvidenceSizeLimit.new(last_release).upcoming_release_warning_message]
+          )
+        end
       end
     end
   end

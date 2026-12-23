@@ -10,7 +10,7 @@ module Import
       end
 
       def allowed?
-        return false unless reassigned_by_user.can?(:admin_namespace, group)
+        return false unless Ability.allowed?(reassigned_by_user, :admin_namespace, group)
         return false unless assignee_user&.service_account?
         return service_account_provisioned_by_group? if group_service_account?
 

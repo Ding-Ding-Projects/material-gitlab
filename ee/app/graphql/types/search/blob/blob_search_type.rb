@@ -8,6 +8,8 @@ module Types
         graphql_name 'BlobSearch'
         description 'Full JSON structure of multi-match results in a single file'
 
+        authorize_granular_token parent_authorizes: :use_global_search
+
         field :duration_s, ::GraphQL::Types::Float, null: true, experiment: { milestone: '18.0' },
           description: 'Duration of the request in seconds.'
         field :file_count, GraphQL::Types::Int, null: true, experiment: { milestone: '17.2' },

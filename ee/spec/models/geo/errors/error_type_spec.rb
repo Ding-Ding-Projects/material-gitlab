@@ -30,6 +30,13 @@ RSpec.describe Geo::Errors::ErrorType, feature_category: :geo_replication do
     end
   end
 
+  describe 'validations' do
+    subject(:error_type) { described_class.new }
+
+    it { is_expected.to validate_inclusion_of(:severity).in_array(described_class::SEVERITIES) }
+    it { is_expected.to validate_inclusion_of(:site).in_array(described_class::SITES) }
+  end
+
   describe '.find_by' do
     it 'looks up an entry by name' do
       expect(described_class.find_by(name: 'url_blocked')).to have_attributes(name: 'url_blocked')

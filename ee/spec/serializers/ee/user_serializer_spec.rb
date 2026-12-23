@@ -3,12 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe UserSerializer do
-  let_it_be(:user1, freeze: false) { create(:user) }
-  let_it_be(:user2, freeze: false) { create(:user) }
-  let_it_be(:merge_request, freeze: false) { create(:merge_request) }
-  let_it_be(:project, freeze: false) { merge_request.project }
-  let_it_be(:protected_branch, freeze: false) { create(:protected_branch, project: project, name: merge_request.target_branch) }
-  let_it_be(:approval_project_rule, freeze: false) do
+  let_it_be_with_reload(:user1) { create(:user) }
+  let_it_be_with_reload(:user2) { create(:user) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation) }
+  let_it_be_with_reload(:project) { merge_request.project }
+  let_it_be_with_reload(:protected_branch) { create(:protected_branch, project: project, name: merge_request.target_branch) }
+  let_it_be_with_reload(:approval_project_rule) do
     create(:approval_project_rule, name: 'Project Rule', project: project, users: [user1], protected_branches: [protected_branch])
   end
 
@@ -79,7 +79,7 @@ RSpec.describe UserSerializer do
   context 'without merge_request_iid' do
     let(:options) { {} }
 
-    context 'wsee/spec/serializers/ee/user_serializer_spec.rbthout approval_rules' do
+    context 'without approval_rules' do
       it_behaves_like 'user without applicable_approval_rules'
     end
 

@@ -1,3 +1,4 @@
+# @feature_category: team_planning
 mutation updateIssueDueDate($input: UpdateIssueInput!) {
   issuableSetDate: updateIssue(input: $input) {
     issuable: issue {

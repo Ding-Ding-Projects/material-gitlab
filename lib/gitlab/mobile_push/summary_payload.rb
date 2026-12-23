@@ -2,10 +2,10 @@
 
 module Gitlab
   module MobilePush
-    # Generic per-user alert sent once when the per-user push rate limit is
-    # first exceeded within a window. Carries no todo content; further
-    # per-todo alerts are suppressed until the window resets, so the badge
-    # and this fixed sentence are all the device receives.
+    # Generic per-user alert: sent once when the per-user push rate limit is
+    # first exceeded within a window, and once when a user's working hours
+    # begin (HeldSummary). Carries no todo content; the badge and this fixed
+    # sentence are all the device receives.
     class SummaryPayload
       BODY = 'You have new to-dos'
 
@@ -43,6 +43,10 @@ module Gitlab
 
       def gitlab_data
         { version: 1, type: 'summary', user_id: user.id }
+      end
+
+      def gitlab_data_for(_subscription)
+        gitlab_data
       end
 
       private

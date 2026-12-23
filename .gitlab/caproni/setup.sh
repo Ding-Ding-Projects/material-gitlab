@@ -14,9 +14,18 @@
 #   - kubectl configured and pointing at the Caproni cluster
 #   - A running gitlab-webservice-default deployment in the target namespace
 #   - The GitLab Rails repo checked out locally
+#   - Ruby 2.6 or later, to build the test: block of config/gitlab.yml
 #
 # Usage:
 #   .gitlab/caproni/setup.sh [--namespace <ns>] [--context <kubectl-context>]
+#
+# Environment variables:
+#   NAMESPACE           Namespace of the GitLab pods. Default: gitlab.
+#                       The --namespace flag takes precedence.
+#   PG_NAMESPACE        Namespace of the PostgreSQL pod. Default: gitlab-dev-stack.
+#   POD_CREATE_TIMEOUT  How long to wait for the pods to be created. Default: 60s.
+#   POD_READY_TIMEOUT   How long to wait for the pods to be Ready. Default: 240s.
+#   Use a kubectl duration with a unit for either timeout (for example, 600s or 15m).
 
 set -euo pipefail
 
@@ -39,38 +48,78 @@ success(){
 }
 
 # Relies on globals: KUBECTL, PG_NAMESPACE, PG_POD.
+db_exists() {
+  local result
+  result=$($KUBECTL exec -n "$PG_NAMESPACE" "$PG_POD" -c postgres -- \
+    psql -X -U postgres -d postgres -tAc \
+      "SELECT 1 FROM pg_database WHERE datname='$1'" 2>/dev/null || true)
+  [[ "$result" =~ 1 ]]
+}
+
+# Relies on globals: KUBECTL, PG_NAMESPACE, PG_POD.
+allow_production_connections() {
+  $KUBECTL exec -n "$PG_NAMESPACE" "$PG_POD" -c postgres -- \
+    psql -X -U postgres -d postgres -qc \
+      "ALTER DATABASE gitlabhq_production ALLOW_CONNECTIONS true" >/dev/null 2>&1 || true
+}
+
+# Relies on globals: KUBECTL, PG_NAMESPACE, PG_POD.
 create_db_from_production() {
   local db_name="$1"
 
   echo ""
   echo "==> Creating $db_name database (if it does not exist)..."
 
-  local db_exists
-  db_exists=$($KUBECTL exec -n "$PG_NAMESPACE" "$PG_POD" -c postgres -- \
-    psql -U postgres -d postgres -tAc \
-      "SELECT 1 FROM pg_database WHERE datname='$db_name'" 2>/dev/null || true)
-
-  if [[ "$db_exists" =~ 1 ]]; then
+  if db_exists "$db_name"; then
+    allow_production_connections
     echo "  ✓ $db_name already exists – skipping creation."
     return 0
   fi
 
-  echo "  Terminating active sessions on gitlabhq_production..."
+  # CREATE DATABASE ... TEMPLATE fails while anything is connected to the template, and the
+  # in-cluster Puma and Sidekiq reconnect at once, so block new connections until the copy is done.
+  echo "  Blocking connections to gitlabhq_production and terminating active sessions..."
+  trap allow_production_connections EXIT
   local terminated
   terminated=$($KUBECTL exec -n "$PG_NAMESPACE" "$PG_POD" -c postgres -- \
-    psql -U postgres -d postgres -tAc \
-      "SELECT count(*) FROM (SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='gitlabhq_production' AND pid <> pg_backend_pid()) t" || echo "?")
+    psql -X -U postgres -d postgres -qtA \
+      -c "ALTER DATABASE gitlabhq_production ALLOW_CONNECTIONS false" \
+      -c "SELECT count(*) FROM (SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='gitlabhq_production' AND pid <> pg_backend_pid()) t" \
+      -c "CREATE DATABASE \"$db_name\" TEMPLATE gitlabhq_production OWNER \"gitlab-dev-stack\"" \
+      -c "ALTER DATABASE gitlabhq_production ALLOW_CONNECTIONS true" || echo "?")
+  allow_production_connections
+  trap - EXIT
   echo "  Terminated $terminated sessions."
 
-  echo "  Creating $db_name from template gitlabhq_production..."
-  if $KUBECTL exec -n "$PG_NAMESPACE" "$PG_POD" -c postgres -- \
-    psql -U postgres -d postgres -c \
-      "CREATE DATABASE \"$db_name\" TEMPLATE gitlabhq_production OWNER \"gitlab-dev-stack\""; then
+  if db_exists "$db_name"; then
     success "  ✓ $db_name created successfully."
   else
     error "Failed to create $db_name."
     exit 1
   fi
+}
+
+ready_pod() {
+  local label="$1"
+
+  echo >&2 ""
+  echo >&2 "==> Waiting for pods in $NAMESPACE with label $label to be Ready..."
+
+  # Two calls: kubectl before 1.36 keeps only the last --for, and condition=Ready alone fails at once when no pod matches.
+  if ! $KUBECTL wait --for=create pod -l "$label" -n "$NAMESPACE" --timeout="$POD_CREATE_TIMEOUT" >&2; then
+    error "No pod with label $label appeared in namespace '$NAMESPACE' within $POD_CREATE_TIMEOUT, or kubectl failed (see above)."
+    exit 1
+  fi
+
+  if ! $KUBECTL wait --for=condition=Ready pod -l "$label" -n "$NAMESPACE" --timeout="$POD_READY_TIMEOUT" >&2; then
+    error "Pods with label $label in namespace '$NAMESPACE' were not Ready within $POD_READY_TIMEOUT, or kubectl failed (see above)."
+    error "       Check: kubectl get pods -n $NAMESPACE -l $label"
+    error "       Pods can take longer on a new cluster. To wait longer, set POD_READY_TIMEOUT (for example, POD_READY_TIMEOUT=15m)."
+    exit 1
+  fi
+
+  $KUBECTL get pod -n "$NAMESPACE" -l "$label" \
+    --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}'
 }
 
 
@@ -117,110 +166,17 @@ echo "==> Namespace        : $NAMESPACE"
 [[ -n "$KUBE_CONTEXT" ]] && echo "==> Context          : $KUBE_CONTEXT"
 
 # ---------------------------------------------------------------------------
-# 1. Locate a running pod from the gitlab-webservice-default deployment
-#    Picks the first Running pod; aborts if none is found.
+# 1. Locate Ready webservice and sidekiq pods; aborts if none is Ready in time.
 # ---------------------------------------------------------------------------
 
-echo ""
-echo "==> Locating a running pod in $NAMESPACE with label $DEPLOYMENT_LABEL..."
+POD_CREATE_TIMEOUT="${POD_CREATE_TIMEOUT:-60s}"
+POD_READY_TIMEOUT="${POD_READY_TIMEOUT:-240s}"
 
-POD_NAME=""
-MAX_RETRIES=120
-RETRY_INTERVAL=2
-ATTEMPT=0
+POD_NAME=$(ready_pod "$DEPLOYMENT_LABEL")
+success "==> Found pod: $POD_NAME"
 
-# Waiting for pod to be found with label webservice
-# Logs pod name and status along with namespace if the pod is found but with status other than Running
-# Logs "Pod not found with label <label> in naespace <namespace>, retrying in Xs (attempt x/y)" if pod not found
-while [[ $ATTEMPT -lt $MAX_RETRIES ]]; do
-  POD_NAME=$(
-    $KUBECTL get pod -n "$NAMESPACE" \
-      -l "$DEPLOYMENT_LABEL" \
-      -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true
-  )
-
-  if [[ -z "$POD_NAME" ]]; then
-    ATTEMPT=$((ATTEMPT + 1))
-    if [[ $ATTEMPT -lt $MAX_RETRIES ]]; then
-      echo "Pod not found with label $DEPLOYMENT_LABEL in namespace $NAMESPACE, retrying in ${RETRY_INTERVAL}s (attempt $ATTEMPT/$MAX_RETRIES)..."
-      sleep "$RETRY_INTERVAL"
-    fi
-    continue
-  fi
-
-  POD_STATUS=$(
-    $KUBECTL get pod -n "$NAMESPACE" \
-      -l "$DEPLOYMENT_LABEL" \
-      -o jsonpath='{.items[0].status.phase}' 2>/dev/null || true
-  )
-
-  if [[ "$POD_STATUS" == "Running" ]]; then
-    success "==> Found pod: $POD_NAME in $POD_STATUS status"
-    break
-  fi
-
-  ATTEMPT=$((ATTEMPT + 1))
-  if [[ $ATTEMPT -lt $MAX_RETRIES ]]; then
-    echo "Pod $POD_NAME status: $POD_STATUS, retrying in ${RETRY_INTERVAL}s (attempt $ATTEMPT/$MAX_RETRIES)..."
-    sleep "$RETRY_INTERVAL"
-  fi
-done
-
-if [[ -z "$POD_NAME" ]] || [[ "$POD_STATUS" != "Running" ]]; then
-  error "No Running webservice pod found in namespace '$NAMESPACE' after $((MAX_RETRIES * RETRY_INTERVAL))s."
-  error "       Check: kubectl get pods -n $NAMESPACE -l app=webservice" >&2
-  exit 1
-fi
-
-# ---------------------------------------------------------------------------
-# 1b. Locate a running pod from the gitlab-sidekiq-all-in-1-v2 deployment
-# ---------------------------------------------------------------------------
-
-echo ""
-echo "==> Locating a running pod in $NAMESPACE with label $SIDEKIQ_DEPLOYMENT_LABEL..."
-
-SIDEKIQ_POD_NAME=""
-ATTEMPT=0
-
-while [[ $ATTEMPT -lt $MAX_RETRIES ]]; do
-  SIDEKIQ_POD_NAME=$(
-    $KUBECTL get pod -n "$NAMESPACE" \
-      -l "$SIDEKIQ_DEPLOYMENT_LABEL" \
-      -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true
-  )
-
-  if [[ -z "$SIDEKIQ_POD_NAME" ]]; then
-    ATTEMPT=$((ATTEMPT + 1))
-    if [[ $ATTEMPT -lt $MAX_RETRIES ]]; then
-      echo "Pod not found with label $SIDEKIQ_DEPLOYMENT_LABEL in namespace $NAMESPACE, retrying in ${RETRY_INTERVAL}s (attempt $ATTEMPT/$MAX_RETRIES)..."
-      sleep "$RETRY_INTERVAL"
-    fi
-    continue
-  fi
-
-  SIDEKIQ_POD_STATUS=$(
-    $KUBECTL get pod -n "$NAMESPACE" \
-      -l "$SIDEKIQ_DEPLOYMENT_LABEL" \
-      -o jsonpath='{.items[0].status.phase}' 2>/dev/null || true
-  )
-
-  if [[ "$SIDEKIQ_POD_STATUS" == "Running" ]]; then
-    success "==> Found pod: $SIDEKIQ_POD_NAME in $SIDEKIQ_POD_STATUS status"
-    break
-  fi
-
-  ATTEMPT=$((ATTEMPT + 1))
-  if [[ $ATTEMPT -lt $MAX_RETRIES ]]; then
-    echo "Pod $SIDEKIQ_POD_NAME status: $SIDEKIQ_POD_STATUS, retrying in ${RETRY_INTERVAL}s (attempt $ATTEMPT/$MAX_RETRIES)..."
-    sleep "$RETRY_INTERVAL"
-  fi
-done
-
-if [[ -z "$SIDEKIQ_POD_NAME" ]] || [[ "$SIDEKIQ_POD_STATUS" != "Running" ]]; then
-  error "No Running sidekiq pod found in namespace '$NAMESPACE' after $((MAX_RETRIES * RETRY_INTERVAL))s."
-  error "       Check: kubectl get pods -n $NAMESPACE -l $SIDEKIQ_DEPLOYMENT_LABEL" >&2
-  exit 1
-fi
+SIDEKIQ_POD_NAME=$(ready_pod "$SIDEKIQ_DEPLOYMENT_LABEL")
+success "==> Found pod: $SIDEKIQ_POD_NAME"
 
 # ---------------------------------------------------------------------------
 # 1c. Remove stale deprecated config files left over from older clusters.
@@ -247,8 +203,10 @@ CONFIG_FILES=(
   "config/resque.yml"
   "config/session_store.yml"
   "config/secrets.yml"
+  "config/click_house.yml"
   "config/initializers/smtp_settings.rb"
   "config/puma.rb"
+  "config/puma_ipv6.rb"
 )
 
 COPIED_FILES=()
@@ -371,6 +329,7 @@ ENV_REWRITE_FILES=(
   "config/resque.yml"
   "config/session_store.yml"
   "config/secrets.yml"
+  "config/click_house.yml"
 )
 
 MODIFIED_FILES=()
@@ -529,7 +488,8 @@ fi
 #     RSpec requires a `test` environment.  For each config file that was
 #     rewritten from production → development, append a `test:` block by
 #     duplicating the `development:` section.  database.yml gets an extra
-#     rewrite (gitlabhq_development → gitlabhq_test).
+#     rewrite (gitlabhq_development → gitlabhq_test).  gitlab.yml is the
+#     exception: its test: block comes from config/gitlab.yml.example.
 # ---------------------------------------------------------------------------
 
 echo ""
@@ -542,6 +502,7 @@ TEST_SECTION_FILES=(
   "config/resque.yml"
   "config/session_store.yml"
   "config/secrets.yml"
+  "config/click_house.yml"
 )
 
 for file in "${TEST_SECTION_FILES[@]}"; do
@@ -558,21 +519,32 @@ for file in "${TEST_SECTION_FILES[@]}"; do
   fi
 
   if [[ "$file" == "config/gitlab.yml" ]]; then
-    # gitlab.yml: rewrite /srv/gitlab paths to local tmp/tests so tests
-    # don't try to write to cluster-only paths, and rewrite gitaly_address
-    # from tcp:// to a local unix socket for the test Gitaly process.
+    # gitlab.yml: CI also takes test: from .example. The cluster's
+    # development: would leave test settings it lacks at defaults such as
+    # ~/.ssh/authorized_keys, which authorized_keys_spec.rb deletes.
+    ruby -ryaml -e '
+      path, example = ARGV
+      config = YAML.safe_load(File.read(path), aliases: true)
+      config["test"] = YAML.safe_load(File.read(example), aliases: true).fetch("test")
+      File.write(path, config.to_yaml)
+    ' "$file_path" "$GITLAB_DIR/config/gitlab.yml.example"
+  elif [[ "$file" == "config/click_house.yml" ]]; then
+    # click_house.yml: the cluster database is gitlab_main (no *_development
+    # suffix), so point test: at gitlab_clickhouse_test, which the RSpec
+    # hooks drop and recreate, and run mutations synchronously as in
+    # config/click_house.yml.example.
     {
       echo ""
-      awk -v repo="$GITLAB_DIR" '
-        BEGIN { gsub(/[&\\]/, "\\\\&", repo) }
+      awk '
         /^development:/{found=1; print "test:"; next}
         found && /^[^ ]/{exit}
         found{
-          gsub(/\/srv\/gitlab/, repo "/tmp/tests")
-          gsub(/\/home\/git/, repo "/tmp/tests")
-          gsub(/gitaly_address: tcp:\/\/[^ ]+/, "gitaly_address: unix:" repo "/tmp/tests/gitaly/praefect.socket")
-          gsub(/_development/, "_test")
+          sub(/database: .*/, "database: \"gitlab_clickhouse_test\"")
           print
+          if ($0 ~ /^ *variables:/) {
+            match($0, /^ */)
+            print substr($0, 1, RLENGTH) "  mutations_sync: 1"
+          }
         }
       ' "$file_path"
     } >> "$file_path"
@@ -590,121 +562,74 @@ for file in "${TEST_SECTION_FILES[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# 5e. Enable pages.local_store only in the test: block of gitlab.yml
+# 5h. Give edit mode and tests their own Redis databases
 #
-#     The cluster config has pages.local_store.enabled: false because prod
-#     uses object storage. RSpec's TestEnv resolves pages_path via
-#     Gitlab::Pages::Settings#path, which raises DiskAccessDenied unless
-#     local_store is enabled. We flip it to true for test: only, leaving
-#     development: matching cluster prod.
+#     The cluster pods use Redis DB 0 with gitlabhq_production. Sharing it
+#     lets each side run the other's Sidekiq jobs against the wrong
+#     database, and RSpec's before(:suite) flushdb would wipe the pods'
+#     queues, cron schedule and sessions.
+# ---------------------------------------------------------------------------
+
+REDIS_DEVELOPMENT_DB=1
+REDIS_TEST_DB=2
+
+echo ""
+echo "==> Pointing development at Redis DB $REDIS_DEVELOPMENT_DB and test at DB $REDIS_TEST_DB..."
+
+for file in config/resque.yml config/cable.yml; do
+  file_path="$GITLAB_DIR/$file"
+  if [[ ! -f "$file_path" ]]; then
+    warn "$file not found – skipping Redis DB rewrite"
+    continue
+  fi
+
+  # Only rewrites bare scheme://[auth@]host[:port][/db] URLs, leaving anything
+  # else (query strings, comments) alone. Exits non-zero unless both
+  # development: and test: had a url: rewritten.
+  if awk -v dev="$REDIS_DEVELOPMENT_DB" -v test="$REDIS_TEST_DB" '
+    /^development:/ { db = dev; env = "development" }
+    /^test:/        { db = test; env = "test" }
+    /^[^ ]/ && !/^(development|test):/ { db = "" }
+    db != "" && /^ +url:[[:space:]]+rediss?:\/\/[^\/?#[:space:]]+(\/[0-9]+)?[[:space:]]*$/ {
+      sub(/(\/[0-9]+)?[[:space:]]*$/, "/" db); rewritten[env] = 1
+    }
+    { print }
+    END { exit !(rewritten["development"] && rewritten["test"]) }
+  ' "$file_path" > "$file_path.tmp"; then
+    echo "  ✓ $file"
+  else
+    warn "$file: could not set the Redis DB under both development: and test: (no plain redis:// url: line) – they may still share DB 0 with the cluster pods"
+  fi
+  mv "$file_path.tmp" "$file_path"
+done
+
+WORKHORSE_TOML="$GITLAB_DIR/workhorse/workhorse-config.toml"
+if [[ -f "$WORKHORSE_TOML" ]]; then
+  sed -i.bak -E "s/^DB[[:space:]]*=[[:space:]]*[0-9]+[[:space:]]*$/DB = $REDIS_DEVELOPMENT_DB/" "$WORKHORSE_TOML"
+  rm "$WORKHORSE_TOML.bak"
+  if grep -q "^DB = $REDIS_DEVELOPMENT_DB$" "$WORKHORSE_TOML"; then
+    echo "  ✓ workhorse/workhorse-config.toml"
+  else
+    warn "workhorse/workhorse-config.toml: no DB = line found – edit-mode Workhorse may still use Redis DB 0"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 6. Set duo_workflow.service_url before Puma and Sidekiq cache their config
+#     at boot. Sidekiq reads config/gitlab-sidekiq.yml instead of gitlab.yml;
+#     without the setting it falls back to the cloud Duo Workflow Service.
 # ---------------------------------------------------------------------------
 
 GITLAB_YML="$GITLAB_DIR/config/gitlab.yml"
-if [[ -f "$GITLAB_YML" ]]; then
-  echo ""
-  echo "==> Enabling pages.local_store in the test: block of config/gitlab.yml..."
-  awk '
-    /^test:/                        { in_test = 1 }
-    in_test && /^    local_store:$/ { print; getline; sub(/false/, "true"); print; next }
-    { print }
-  ' "$GITLAB_YML" > "$GITLAB_YML.tmp" && mv "$GITLAB_YML.tmp" "$GITLAB_YML"
-  echo "  ✓ config/gitlab.yml"
-fi
-
-# ---------------------------------------------------------------------------
-# 5f. Clear /etc/ paths in the test: block of gitlab.yml
-#
-#     The cluster config points various secret/key/keytab/ca_file settings
-#     at /etc/gitlab/... or /etc/krb5.keytab, none of which exist on local
-#     machines during tests.  Any setting whose value points under /etc/ is
-#     blanked.  For features with sensible defaults (workhorse,
-#     gitlab_shell) Rails falls back to the default file relative to
-#     Rails.root.  For features that are disabled (kerberos, smartcard,
-#     iam_auth_service, pages) the value is never read.  For enabled
-#     features that lack a default (registry), specs stub the config.
-# ---------------------------------------------------------------------------
-
-if [[ -f "$GITLAB_YML" ]]; then
-  echo ""
-  echo "==> Clearing /etc/ paths in the test: block of config/gitlab.yml..."
-  awk '
-    /^test:/                             { in_test = 1 }
-    in_test && /^[^ ]/ && !/^test:/      { in_test = 0 }
-    in_test && /^ +[a-zA-Z_]+:[ ]+.*\/etc\// {
-      sub(/:[ ]+.*/, ":")
-      print
-      next
-    }
-    { print }
-  ' "$GITLAB_YML" > "$GITLAB_YML.tmp" && mv "$GITLAB_YML.tmp" "$GITLAB_YML"
-  echo "  ✓ config/gitlab.yml"
-fi
-
-# ---------------------------------------------------------------------------
-# 5g. Disable object_store.enabled in every block of the test: section
-#
-#     The cluster config points uploads/artifacts/LFS/external_diffs/etc. at
-#     the in-cluster minio (gitlab-minio-svc.gitlab.svc:9000) with
-#     object_store.enabled: true. RSpec loads WebMock and blocks real HTTP,
-#     so fixtures that touch storage (e.g. Duo Bot avatar upload during user
-#     seeding) fail with WebMock::NetConnectNotAllowedError.
-#
-#     GitLab CI / GDK seed test config from config/gitlab.yml.example, whose
-#     test: block sets object_store.enabled: false at every level. We can't
-#     swap to .example wholesale (we'd lose the cluster-derived development:
-#     section), so flip every object_store.enabled within the test: block.
-# ---------------------------------------------------------------------------
-
-if [[ -f "$GITLAB_YML" ]]; then
-  echo ""
-  echo "==> Disabling object_store.enabled in the test: block of config/gitlab.yml..."
-  awk '
-    BEGIN { in_test = 0; in_object_store = 0; os_indent = -1 }
-    /^test:/                             { in_test = 1; in_object_store = 0; print; next }
-    in_test && /^[a-zA-Z]/               { in_test = 0; in_object_store = 0 }
-    in_test && /^[[:space:]]+object_store:[[:space:]]*$/ {
-      match($0, /^ +/)
-      os_indent = RLENGTH
-      in_object_store = 1
-      print; next
-    }
-    in_test && in_object_store {
-      match($0, /^ */)
-      this_indent = RLENGTH
-      if ($0 !~ /^[[:space:]]*$/ && this_indent <= os_indent) {
-        in_object_store = 0
-      } else if ($0 ~ /^[[:space:]]+enabled:[[:space:]]+true[[:space:]]*$/) {
-        sub(/true/, "false")
-      }
-    }
-    { print }
-  ' "$GITLAB_YML" > "$GITLAB_YML.tmp" && mv "$GITLAB_YML.tmp" "$GITLAB_YML"
-  echo "  ✓ config/gitlab.yml"
-fi
-
-# ---------------------------------------------------------------------------
-# 6. Remove leftover config/vite.gdk.json from earlier versions of this script.
-# ---------------------------------------------------------------------------
-
-VITE_GDK_JSON="$GITLAB_DIR/config/vite.gdk.json"
-if [[ -f "$VITE_GDK_JSON" ]]; then
-  echo ""
-  echo "==> Removing leftover config/vite.gdk.json from previous setup runs..."
-  rm -f "$VITE_GDK_JSON"
-  echo "  ✓ removed config/vite.gdk.json"
-fi
-
-# ---------------------------------------------------------------------------
-# 6a. Set duo_workflow.service_url before Puma caches config/gitlab.yml at boot.
-# ---------------------------------------------------------------------------
-
-if [[ -f "$GITLAB_YML" ]] && ! grep -q '^  duo_workflow:' "$GITLAB_YML"; then
-  echo ""
-  echo "==> Setting duo_workflow.service_url in config/gitlab.yml..."
-  awk '/^development:/ && !d {print; print "  duo_workflow:"; print "    service_url: ai-gateway.ai-gateway.svc.cluster.local:50052"; print "    secure: false"; d=1; next} 1' \
-    "$GITLAB_YML" > "$GITLAB_YML.tmp" && mv "$GITLAB_YML.tmp" "$GITLAB_YML"
-  echo "  ✓ config/gitlab.yml duo_workflow.service_url set."
-fi
+for yml in "$GITLAB_YML" "$SIDEKIQ_GITLAB_YML"; do
+  if [[ -f "$yml" ]] && ! grep -q '^  duo_workflow:' "$yml"; then
+    echo ""
+    echo "==> Setting duo_workflow.service_url in config/$(basename "$yml")..."
+    awk '/^development:/ && !d {print; print "  duo_workflow:"; print "    service_url: ai-gateway.ai-gateway.svc.cluster.local:50052"; print "    secure: false"; d=1; next} 1' \
+      "$yml" > "$yml.tmp" && mv "$yml.tmp" "$yml"
+    echo "  ✓ config/$(basename "$yml") duo_workflow.service_url set."
+  fi
+done
 
 # ---------------------------------------------------------------------------
 # 7. Summary

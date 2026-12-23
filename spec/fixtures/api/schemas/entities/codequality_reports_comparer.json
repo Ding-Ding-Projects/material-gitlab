@@ -4,8 +4,7 @@
     "status",
     "summary",
     "new_errors",
-    "resolved_errors",
-    "existing_errors"
+    "resolved_errors"
   ],
   "properties": {
     "status": {
@@ -37,12 +36,6 @@
       }
     },
     "resolved_errors": {
-      "type": "array",
-      "items": {
-        "$ref": "codequality_degradation.json"
-      }
-    },
-    "existing_errors": {
       "type": "array",
       "items": {
         "$ref": "codequality_degradation.json"

@@ -6,8 +6,7 @@ module Gitlab
   module Usage
     module ServicePing
       class InstrumentedPayload
-        attr_reader :metrics_key_paths
-        attr_reader :output_method
+        attr_reader :metrics_key_paths, :output_method
 
         def initialize(metrics_key_paths, output_method)
           @metrics_key_paths = metrics_key_paths

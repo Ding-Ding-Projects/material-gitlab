@@ -1,6 +1,5 @@
 <script>
 import { GlCollapse } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { CRITICAL, HIGH } from 'ee/vulnerabilities/constants';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import SeverityFilter from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/severity_filter.vue';
@@ -16,9 +15,6 @@ import ScannerHeader from 'ee/security_orchestration/components/policy_editor/sc
 
 export default {
   NEWLY_DETECTED,
-  i18n: {
-    title: s__('SecurityOrchestration|Secret Detection Scanning Rule'),
-  },
   name: 'SecretDetectionScanner',
   components: {
     GlCollapse,
@@ -102,7 +98,7 @@ export default {
 <template>
   <div>
     <scanner-header
-      :title="$options.i18n.title"
+      :title="s__('SecurityOrchestration|Secret Detection Scanning Rule')"
       :visible="localVisible"
       :is-default-configuration="isDefaultConfiguration"
       :show-default-rule-badge="showDefaultRuleBadge"

@@ -5,10 +5,9 @@ module Packages
     class PackagesFinder
       include ::Packages::FinderHelper
 
-      def initialize(project, channel, with_recent_limit: true)
+      def initialize(project, channel)
         @project = project
         @channel = channel
-        @with_recent_limit = with_recent_limit
       end
 
       def execute
@@ -18,11 +17,7 @@ module Packages
 
         # we use a subquery to get unique packages and at the same time
         # order + limit them.
-        query = ::Packages::Package.id_in(pkg_files.select(:package_id))
-
-        query = query.limit_recent(max_packages_count) if @with_recent_limit
-
-        query
+        ::Packages::Package.id_in(pkg_files.select(:package_id)).limit_recent(max_packages_count)
       end
 
       private

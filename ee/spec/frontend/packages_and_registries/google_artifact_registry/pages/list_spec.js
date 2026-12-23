@@ -144,12 +144,16 @@ describe('List', () => {
       });
     });
 
-    it('hides the list table when artifactRepositoryResolver errors', async () => {
-      const artifactRepositoryResolver = jest.fn().mockRejectedValue(new Error('error'));
-      createComponent({ artifactRepositoryResolver });
-      await waitForPromises();
+    describe('when artifactRepositoryResolver errors', () => {
+      beforeEach(async () => {
+        const artifactRepositoryResolver = jest.fn().mockRejectedValue(new Error('error'));
+        createComponent({ artifactRepositoryResolver });
+        await waitForPromises();
+      });
 
-      expect(findListTable().exists()).toBe(false);
+      it('hides the list table', () => {
+        expect(findListTable().exists()).toBe(false);
+      });
     });
 
     it('renders the list table with error prop', async () => {
@@ -224,18 +228,20 @@ describe('List', () => {
         );
       });
 
-      it('resets pagination params when sorted', async () => {
-        await waitForPromises();
+      describe('when sorted', () => {
+        beforeEach(async () => {
+          await waitForPromises();
+          findListTable().vm.$emit('sort-changed', { sortBy: 'updateTime', sortDesc: false });
+          await waitForPromises();
+        });
 
-        findListTable().vm.$emit('sort-changed', { sortBy: 'updateTime', sortDesc: false });
-
-        await waitForPromises();
-
-        expect(resolver).toHaveBeenCalledTimes(3);
-        expect(resolver).toHaveBeenNthCalledWith(3, {
-          first: 20,
-          fullPath: 'gitlab-org/gitlab',
-          sort: 'UPDATE_TIME_ASC',
+        it('resets pagination params', () => {
+          expect(resolver).toHaveBeenCalledTimes(3);
+          expect(resolver).toHaveBeenNthCalledWith(3, {
+            first: 20,
+            fullPath: 'gitlab-org/gitlab',
+            sort: 'UPDATE_TIME_ASC',
+          });
         });
       });
     });

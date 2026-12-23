@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::UpdateAssigneesService, feature_category: :code_review_workflow do
   let_it_be(:group) { create(:group, :public) }
-  let_it_be(:project) { create(:project, :private, :repository, group: group) }
+  let_it_be(:project) { create(:project, :private, :small_repo, group: group) }
   let_it_be(:user) { create(:user, maintainer_of: project) }
   let_it_be(:user2) { create(:user, developer_of: project) }
   let_it_be(:user3) { create(:user, developer_of: project) }

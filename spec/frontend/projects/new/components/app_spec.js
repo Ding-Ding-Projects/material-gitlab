@@ -29,54 +29,66 @@ describe('Experimental new project creation app', () => {
     expect(findNewNamespacePage().props('panels')).toMatchSnapshot();
   });
 
-  it.each`
+  describe.each`
     isCiCdAvailable | outcome
-    ${false}        | ${'do not show CI/CD panel'}
-    ${true}         | ${'show CI/CD panel'}
-  `('$outcome when isCiCdAvailable is $isCiCdAvailable', ({ isCiCdAvailable }) => {
-    createComponent({
-      isCiCdAvailable,
+    ${false}        | ${'does not show CI/CD panel'}
+    ${true}         | ${'shows CI/CD panel'}
+  `('when isCiCdAvailable is $isCiCdAvailable', ({ isCiCdAvailable, outcome }) => {
+    beforeEach(() => {
+      createComponent({
+        isCiCdAvailable,
+      });
     });
 
-    expect(
-      Boolean(
+    it(`${outcome}`, () => {
+      expect(
+        Boolean(
+          findNewNamespacePage()
+            .props()
+            .panels.find((p) => p.name === 'cicd_for_external_repo'),
+        ),
+      ).toBe(isCiCdAvailable);
+    });
+  });
+
+  describe.each`
+    canImportProjects | outcome
+    ${false}          | ${'does not show Import panel'}
+    ${true}           | ${'shows Import panel'}
+  `('when canImportProjects is $canImportProjects', ({ canImportProjects, outcome }) => {
+    beforeEach(() => {
+      createComponent({
+        canImportProjects,
+      });
+    });
+
+    it(`${outcome}`, () => {
+      expect(
         findNewNamespacePage()
           .props()
-          .panels.find((p) => p.name === 'cicd_for_external_repo'),
-      ),
-    ).toBe(isCiCdAvailable);
-  });
-
-  it.each`
-    canImportProjects | outcome
-    ${false}          | ${'do not show Import panel'}
-    ${true}           | ${'show Import panel'}
-  `('$outcome when canImportProjects is $canImportProjects', ({ canImportProjects }) => {
-    createComponent({
-      canImportProjects,
+          .panels.some((p) => p.name === 'import_project'),
+      ).toBe(canImportProjects);
     });
-
-    expect(
-      findNewNamespacePage()
-        .props()
-        .panels.some((p) => p.name === 'import_project'),
-    ).toBe(canImportProjects);
   });
 
-  it.each`
+  describe.each`
     showBuiltInProjectTemplates | outcome
     ${false}                    | ${'forwards showBuiltInProjectTemplates as false'}
     ${true}                     | ${'forwards showBuiltInProjectTemplates as true'}
   `(
-    '$outcome when showBuiltInProjectTemplates is $showBuiltInProjectTemplates',
-    ({ showBuiltInProjectTemplates }) => {
-      createComponent({
-        showBuiltInProjectTemplates,
+    'when showBuiltInProjectTemplates is $showBuiltInProjectTemplates',
+    ({ showBuiltInProjectTemplates, outcome }) => {
+      beforeEach(() => {
+        createComponent({
+          showBuiltInProjectTemplates,
+        });
       });
 
-      expect(findNewNamespacePage().props('showBuiltInProjectTemplates')).toBe(
-        showBuiltInProjectTemplates,
-      );
+      it(`${outcome}`, () => {
+        expect(findNewNamespacePage().props('showBuiltInProjectTemplates')).toBe(
+          showBuiltInProjectTemplates,
+        );
+      });
     },
   );
 
@@ -86,7 +98,7 @@ describe('Experimental new project creation app', () => {
     expect(findNewNamespacePage().props('initialBreadcrumbs')).toEqual([
       { href: '/', text: 'Your work' },
       { href: '/dashboard/projects', text: 'Projects' },
-      { href: '#', text: 'New project' },
+      { href: '#index', text: 'New project' },
     ]);
   });
 
@@ -95,7 +107,7 @@ describe('Experimental new project creation app', () => {
 
     expect(findNewNamespacePage().props('initialBreadcrumbs')).toEqual([
       { href: '/parent-group', text: 'Parent Group' },
-      { href: '#', text: 'New project' },
+      { href: '#index', text: 'New project' },
     ]);
   });
 });

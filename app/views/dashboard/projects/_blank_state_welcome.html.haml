@@ -13,7 +13,7 @@
     icon: 'earth',
     href: explore_projects_path)
 
-  - if current_user.can_create_group?
+  - if can?(current_user, :create_group)
     = render Onboarding::ActionCardComponent.new(title: _('Create a group'),
       description: _('Groups are the best way to manage projects and members.'),
       icon: 'group',

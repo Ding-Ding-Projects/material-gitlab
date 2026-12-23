@@ -18,8 +18,10 @@ module WorkItems
           new_lifecycles = new_root_namespace.custom_lifecycles
 
           old_lifecycles.each do |old_lifecycle|
+            # Direct rows only: a type masked to a lifecycle (epic) must not be
+            # copied or matched, so it stays masked in the new root namespace.
             new_lifecycle = new_lifecycles.find do |lifecycle|
-              (old_lifecycle.work_item_types(old_root_namespace) & lifecycle.work_item_types(new_root_namespace)).any?
+              (old_lifecycle.work_item_type_ids & lifecycle.work_item_type_ids).any?
             end
 
             # if a custom lifecycle already exists, we do not re-create it
@@ -48,7 +50,7 @@ module WorkItems
             statuses: new_statuses,
             name: old_lifecycle.name,
             created_by: old_lifecycle.created_by,
-            work_item_types: old_lifecycle.work_item_types,
+            work_item_type_ids: old_lifecycle.work_item_type_ids,
             default_open_status: find_default_status_for(old_lifecycle.default_open_status, new_statuses),
             default_closed_status: find_default_status_for(old_lifecycle.default_closed_status, new_statuses),
             default_duplicate_status: find_default_status_for(old_lifecycle.default_duplicate_status, new_statuses)

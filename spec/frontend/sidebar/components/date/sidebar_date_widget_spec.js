@@ -68,10 +68,12 @@ describe('Sidebar date Widget', () => {
     fakeApollo = null;
   });
 
-  it('passes a `loading` prop as true to editable item when query is loading', () => {
-    createComponent();
+  describe('when query is loading', () => {
+    it('passes a `loading` prop as true to editable item', () => {
+      createComponent();
 
-    expect(findEditableItem().props('loading')).toBe(true);
+      expect(findEditableItem().props('loading')).toBe(true);
+    });
   });
 
   it('dateType is due date by default', () => {
@@ -142,58 +144,75 @@ describe('Sidebar date Widget', () => {
     });
   });
 
-  it.each`
-    canInherit | component               | componentName             | expected
-    ${true}    | ${SidebarFormattedDate} | ${'SidebarFormattedDate'} | ${false}
-    ${true}    | ${SidebarInheritDate}   | ${'SidebarInheritDate'}   | ${true}
-    ${false}   | ${SidebarFormattedDate} | ${'SidebarFormattedDate'} | ${true}
-    ${false}   | ${SidebarInheritDate}   | ${'SidebarInheritDate'}   | ${false}
-  `(
-    'when canInherit is $canInherit, $componentName display is $expected',
-    async ({ canInherit, component, expected }) => {
+  describe.each`
+    canInherit | formattedDateExists | inheritDateExists
+    ${true}    | ${false}            | ${true}
+    ${false}   | ${true}             | ${false}
+  `('when canInherit is $canInherit', ({ canInherit, formattedDateExists, inheritDateExists }) => {
+    beforeEach(async () => {
       createComponent({ canInherit });
       await waitForPromises();
-
-      expect(wrapper.findComponent(component).exists()).toBe(expected);
-    },
-  );
-
-  it('does not render SidebarInheritDate when canInherit is true and date is loading', () => {
-    createComponent({ canInherit: true });
-
-    expect(wrapper.findComponent(SidebarInheritDate).exists()).toBe(false);
-  });
-
-  it('displays an alert message when query is rejected', async () => {
-    createComponent({
-      dueDateQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
     });
-    await waitForPromises();
 
-    expect(createAlert).toHaveBeenCalled();
+    it(`SidebarFormattedDate display is ${formattedDateExists}`, () => {
+      expect(wrapper.findComponent(SidebarFormattedDate).exists()).toBe(formattedDateExists);
+    });
+
+    it(`SidebarInheritDate display is ${inheritDateExists}`, () => {
+      expect(wrapper.findComponent(SidebarInheritDate).exists()).toBe(inheritDateExists);
+    });
   });
 
-  it.each`
+  describe('when canInherit is true and date is loading', () => {
+    it('does not render SidebarInheritDate', () => {
+      createComponent({ canInherit: true });
+
+      expect(wrapper.findComponent(SidebarInheritDate).exists()).toBe(false);
+    });
+  });
+
+  describe('when query is rejected', () => {
+    beforeEach(async () => {
+      createComponent({
+        dueDateQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+      });
+      await waitForPromises();
+    });
+
+    it('displays an alert message', () => {
+      expect(createAlert).toHaveBeenCalled();
+    });
+  });
+
+  describe.each`
     dateType       | text            | mockedResponse               | issuableType | queryHandler
     ${'dueDate'}   | ${'Due date'}   | ${issuableDueDateResponse}   | ${'issue'}   | ${'dueDateQueryHandler'}
     ${'startDate'} | ${'Start date'} | ${issuableStartDateResponse} | ${'epic'}    | ${'startDateQueryHandler'}
   `(
-    'when dateType is $dateType, component renders $text',
-    async ({ dateType, text, mockedResponse, issuableType, queryHandler }) => {
-      createComponent({
-        dateType,
-        issuableType,
-        [queryHandler]: jest.fn().mockResolvedValue(mockedResponse(date)),
+    'when dateType is $dateType',
+    ({ dateType, text, mockedResponse, issuableType, queryHandler }) => {
+      beforeEach(async () => {
+        createComponent({
+          dateType,
+          issuableType,
+          [queryHandler]: jest.fn().mockResolvedValue(mockedResponse(date)),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(wrapper.text()).toContain(text);
+      it(`renders ${text}`, () => {
+        expect(wrapper.text()).toContain(text);
+      });
     },
   );
 
-  it('displays icon popover when issuable can inherit date', () => {
-    createComponent({ canInherit: true });
+  describe('when issuable can inherit date', () => {
+    beforeEach(() => {
+      createComponent({ canInherit: true });
+    });
 
-    expect(findPopoverIcon().exists()).toBe(true);
+    it('displays icon popover', () => {
+      expect(findPopoverIcon().exists()).toBe(true);
+    });
   });
 });

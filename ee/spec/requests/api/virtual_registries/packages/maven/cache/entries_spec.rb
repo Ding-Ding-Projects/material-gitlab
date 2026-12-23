@@ -26,11 +26,11 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Cache::Entries, :aggrega
         api_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to contain_exactly(
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to contain_exactly(
           cache_entry
             .as_json
             .merge('id' => cache_entry.generate_id)
-            .except('object_storage_key', 'file', 'file_store', 'status', 'iid')
+            .except('object_storage_key', 'file', 'file_store', 'status', 'iid', 'upstream_last_modified_at')
         )
       end
     end

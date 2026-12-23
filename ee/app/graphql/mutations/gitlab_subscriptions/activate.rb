@@ -8,7 +8,8 @@ module Mutations
       authorize :update_gitlab_subscription
 
       authorize_granular_token permissions: :update_gitlab_subscription, boundary: :instance,
-        boundary_type: :instance
+        boundary_type: :instance,
+        assignable_when: [:admin, :self_managed]
 
       argument :activation_code, GraphQL::Types::String,
         required: true,

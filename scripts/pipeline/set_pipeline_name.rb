@@ -20,11 +20,15 @@ class SetPipelineName
   DOCS = ['docs-lint markdown', 'docs-lint links'].freeze
   RSPEC_PREDICTIVE = ['rspec:predictive:trigger', 'rspec-ee:predictive:trigger'].freeze
   CODE = ['retrieve-tests-metadata'].freeze
-  E2E_GDK = ['e2e:test-on-gdk'].freeze
   E2E_CNG = ['e2e:test-on-cng'].freeze
   E2E_OMNIBUS = ['e2e:test-on-omnibus-ee', 'e2e:test-on-omnibus-ce'].freeze
   # Ordered by expected duration, DESC
-  PIPELINE_TYPES_ORDERED = %w[e2e-omnibus e2e-gdk e2e-cng code rspec-predictive docs].freeze
+  PIPELINE_TYPES_ORDERED = %w[e2e-omnibus e2e-cng code rspec-predictive docs].freeze
+  EXPERIMENT_NAME_REGEX = /\A(?!.*spec-only)[a-z0-9_-]+\z/
+
+  def self.valid_experiment_name?(name)
+    name.to_s.match?(EXPERIMENT_NAME_REGEX)
+  end
 
   # We need an access token that isn't CI_JOB_TOKEN because we are querying
   # the pipelines API to fetch jobs and bridge jobs.
@@ -37,15 +41,16 @@ class SetPipelineName
   end
 
   def execute
-    # If we already added metadata to the pipeline name, we discard it, and recompute it.
-    #
-    # This is in case we retry a CI job that runs this script.
-    pipeline_name = ENV['CI_PIPELINE_NAME'].sub(/ \[.*\]\z/, '')
+    # Replace metadata already in the name: the experiment tag from `workflow:name`
+    # (sometimes the whole name), or our own metadata when this job is retried.
+    pipeline_name = ENV['CI_PIPELINE_NAME'].sub(/\s*\[.*\]\z/, '')
 
     pipeline_suffixes         = {}
     pipeline_suffixes[:tier]  = pipeline_tier || 'N/A'
     pipeline_suffixes[:types] = pipeline_types.join(',')
     pipeline_suffixes[:opts]  = pipeline_opts.join(',')
+    experiment                     = pipeline_experiment
+    pipeline_suffixes[:experiment] = experiment if experiment
 
     pipeline_suffix = pipeline_suffixes.map { |key, value| "#{key}:#{value}" }.join(', ')
     pipeline_name += " [#{pipeline_suffix}]"
@@ -133,10 +138,19 @@ class SetPipelineName
     opts_label.map { |opt_label| opt_label.delete_prefix('pipeline:') }
   end
 
+  def pipeline_experiment
+    experiment = ENV.fetch('GLCI_PIPELINE_EXPERIMENT', '').strip
+    return if experiment.empty?
+    return experiment if self.class.valid_experiment_name?(experiment)
+
+    puts "Ignoring GLCI_PIPELINE_EXPERIMENT=#{experiment.inspect}. " \
+      "Use only lowercase letters, digits, - and _, without spec-only."
+    nil
+  end
+
   def pipeline_types_for(job)
     types = Set.new
     types << 'rspec-predictive' if RSPEC_PREDICTIVE.include?(job.name)
-    types << 'e2e-gdk'          if E2E_GDK.include?(job.name)
     types << 'e2e-cng'          if E2E_CNG.include?(job.name)
     # omnibus e2e tests are manual in mr pipelines and are only executed on demand
     types << 'e2e-omnibus'      if E2E_OMNIBUS.include?(job.name) && job.status != 'manual'

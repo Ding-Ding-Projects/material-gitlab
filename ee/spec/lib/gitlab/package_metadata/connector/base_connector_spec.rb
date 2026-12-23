@@ -11,17 +11,9 @@ RSpec.describe Gitlab::PackageMetadata::Connector::BaseConnector, feature_catego
 
     let_it_be(:purl_type) { nil }
 
-    context 'when version_format v2' do
-      let(:version_format) { 'v2' }
+    let_it_be(:version_format) { 'v2' }
 
-      it { is_expected.to be(::Gitlab::PackageMetadata::Connector::NdjsonDataFile) }
-    end
-
-    context 'when version_format v1' do
-      let(:version_format) { 'v1' }
-
-      it { is_expected.to be(::Gitlab::PackageMetadata::Connector::CsvDataFile) }
-    end
+    it { is_expected.to be(::Gitlab::PackageMetadata::Connector::NdjsonDataFile) }
   end
 
   describe '#file_prefix' do

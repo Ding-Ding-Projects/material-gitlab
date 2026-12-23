@@ -1,6 +1,5 @@
 <script>
 import { GlFormTextarea } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
 
 import ParameterFormGroup from './parameter_form_group.vue';
 
@@ -17,10 +16,6 @@ export default {
     },
   },
   emits: ['change'],
-  translations: {
-    rolloutUserIdsDescription: __('Enter one or more user ID separated by commas'),
-    rolloutUserIdsLabel: s__('FeatureFlag|User IDs'),
-  },
   computed: {
     userIds() {
       return this.strategy?.parameters?.userIds ?? '';
@@ -39,8 +34,8 @@ export default {
 </script>
 <template>
   <parameter-form-group
-    :label="$options.translations.rolloutUserIdsLabel"
-    :description="$options.translations.rolloutUserIdsDescription"
+    :label="s__('FeatureFlag|User IDs')"
+    :description="__('Enter one or more user ID separated by commas')"
   >
     <template #default="{ inputId }">
       <gl-form-textarea :id="inputId" :value="userIds" no-resize @input="onUserIdsChange" />

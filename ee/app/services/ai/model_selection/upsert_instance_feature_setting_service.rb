@@ -5,32 +5,37 @@ module Ai
     class UpsertInstanceFeatureSettingService
       include Gitlab::InternalEventsTracking
 
-      def initialize(user, feature, offered_model_ref)
+      def initialize(user, feature, offered_model_ref, catalog: nil)
         @feature = feature
         @offered_model_ref = offered_model_ref
         @user = user
+        @catalog = catalog
         @setting = nil
       end
 
       def execute
-        catalog = ::Ai::ModelSelection::ModelDefinitions.fetch(@user)
-
-        return ServiceResponse.error(message: catalog.error_message) unless catalog.success?
-
-        model_definitions = catalog.payload
-
         @setting = ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting.find_or_initialize_by_feature(
           @feature
         )
 
-        if @setting.update(offered_model_ref: @offered_model_ref, model_definitions: model_definitions)
+        # Nothing to validate, save, audit or track when a vendored feature keeps the same selection.
+        return ServiceResponse.success(payload: @setting) if skip_unchanged_selection?
+
+        unless ::Gitlab::Ai::ModelSelection::RestrictedNamespaceModels.instance_eligible?(@offered_model_ref)
+          return ServiceResponse.error(message: _('This model is not available for this instance.'))
+        end
+
+        return ServiceResponse.error(message: catalog.error_message) unless catalog.success?
+
+        if @setting.update(offered_model_ref: @offered_model_ref, model_definitions: catalog.payload)
           audit_event
           track_update_event
           ServiceResponse.success(payload: @setting)
         else
           ServiceResponse.error(
             payload: @setting,
-            message: @setting.errors.full_messages.join(", ")
+            message: @setting.errors.full_messages.join(", "),
+            reason: error_reason
           )
         end
       end
@@ -57,6 +62,29 @@ module Ai
             selection_scope_gid: nil
           }
         )
+      end
+
+      private
+
+      def catalog
+        @catalog ||= ::Ai::ModelSelection::ModelDefinitions.fetch(@user)
+      end
+
+      def error_reason
+        :model_requires_credits if @setting.errors.of_kind?(:offered_model_ref, :model_requires_credits)
+      end
+
+      def skip_unchanged_selection?
+        @setting.persisted? && feature_vendored? && same_model_ref?
+      end
+
+      def feature_vendored?
+        ::Ai::FeatureSetting.find_by_feature(@feature)&.vendored?
+      end
+
+      def same_model_ref?
+        # nil and "" both mean the GitLab default model.
+        @setting.offered_model_ref.to_s == @offered_model_ref.to_s
       end
     end
   end

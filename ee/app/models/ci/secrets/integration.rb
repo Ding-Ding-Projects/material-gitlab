@@ -11,7 +11,7 @@ module Ci
         "aws_secrets_manager" => :aws
       }.freeze
 
-      GROUP_SOURCE_REGEX = %r{\Agroup/([a-zA-Z0-9_\-\./]+)\z}
+      GROUP_SOURCE_REGEX = %r{\Agroup/([a-zA-Z0-9_\-./]+)\z}
 
       def initialize(variables:, project:)
         @variables = variables

@@ -3,8 +3,6 @@
 module Iterations
   module Cadences
     class CreateService
-      include Gitlab::Allowable
-
       attr_accessor :group, :current_user, :params
 
       def initialize(group, user, params = {})
@@ -14,7 +12,9 @@ module Iterations
       end
 
       def execute
-        return ::ServiceResponse.error(message: _('Operation not allowed'), http_status: 403) unless can_create_iteration_cadence?
+        unless can_create_iteration_cadence?
+          return ::ServiceResponse.error(message: _('Operation not allowed'), http_status: 403)
+        end
 
         iteration_cadence = group.iterations_cadences.new(params)
 
@@ -28,7 +28,7 @@ module Iterations
       private
 
       def can_create_iteration_cadence?
-        can?(current_user, :create_iteration_cadence, group)
+        Ability.allowed?(current_user, :create_iteration_cadence, group)
       end
     end
   end

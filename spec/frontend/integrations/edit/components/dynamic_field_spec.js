@@ -24,7 +24,7 @@ describe('DynamicField', () => {
 
     wrapper = mount(DynamicField, {
       propsData: { ...mockField, ...props },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -63,8 +63,10 @@ describe('DynamicField', () => {
             );
           });
 
-          it(`renders GlFormCheckbox with correct text content when checkboxLabel is ${checkboxLabel}`, () => {
-            expect(findGlFormCheckbox().text()).toContain(checkboxLabel ?? mockField.title);
+          describe(`when checkboxLabel is ${checkboxLabel}`, () => {
+            it('renders GlFormCheckbox with correct text content', () => {
+              expect(findGlFormCheckbox().text()).toContain(checkboxLabel ?? mockField.title);
+            });
           });
 
           it('does not render other types of input', () => {
@@ -234,13 +236,17 @@ describe('DynamicField', () => {
       });
     });
 
-    it('emits update event when model is changed', async () => {
-      createComponent();
-      findGlFormInput().vm.$emit('input', 'example');
+    describe('when model is changed', () => {
+      beforeEach(async () => {
+        createComponent();
+        findGlFormInput().vm.$emit('input', 'example');
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('update')).toEqual([['example']]);
+      it('emits update event', () => {
+        expect(wrapper.emitted('update')).toEqual([['example']]);
+      });
     });
 
     describe('label text', () => {

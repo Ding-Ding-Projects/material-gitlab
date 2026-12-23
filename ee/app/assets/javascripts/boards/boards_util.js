@@ -1,4 +1,3 @@
-import { sortBy } from 'lodash-es';
 import {
   FiltersInfo as FiltersInfoCE,
   formatIssueInput as formatIssueInputCe,
@@ -9,8 +8,6 @@ import {
   TYPENAME_ITERATION,
   TYPENAME_ITERATIONS_CADENCE,
   TYPENAME_EPIC,
-  TYPENAME_MILESTONE,
-  TYPENAME_USER,
 } from '~/graphql_shared/constants';
 import { getIdFromGraphQLId, convertToGraphQLId } from '~/graphql_shared/utils';
 import { objectToQuery, queryToObject } from '~/lib/utils/url_utility';
@@ -19,7 +16,6 @@ import {
   IterationFilterType,
   IterationIDs,
   HealthStatusFilterType,
-  ListType,
   MilestoneFilterType,
   MilestoneIDs,
   WeightFilterType,
@@ -30,27 +26,13 @@ import epicBoardQuery from './graphql/epic_board.query.graphql';
 
 export {
   formatBoardLists,
-  formatListIssues,
-  formatListsPageInfo,
-  formatIssue,
-  updateListPosition,
-  moveItemListHelper,
-  getMoveData,
   filterVariables,
   fullBoardId,
   calculateNewPosition,
 } from '~/boards/boards_util';
 
-export function getMilestone({ milestone }) {
-  return milestone || null;
-}
-
 export function fullEpicId(epicId) {
   return convertToGraphQLId(TYPENAME_EPIC, epicId);
-}
-
-export function fullMilestoneId(milestoneId) {
-  return convertToGraphQLId(TYPENAME_MILESTONE, milestoneId);
 }
 
 function fullIterationId(id) {
@@ -77,75 +59,12 @@ function fullIterationCadenceId(id) {
   return convertToGraphQLId(TYPENAME_ITERATIONS_CADENCE, getIdFromGraphQLId(id));
 }
 
-export function fullUserId(userId) {
-  return convertToGraphQLId(TYPENAME_USER, userId);
-}
-
 export function fullEpicBoardId(epicBoardId) {
   return convertToGraphQLId(TYPENAME_EPIC_BOARD, epicBoardId);
 }
 
 export function calculateSwimlanesBufferSize(listTopCoordinate) {
   return Math.ceil((window.innerHeight - listTopCoordinate) / EPIC_LANE_BASE_HEIGHT);
-}
-
-export function formatEpic(epic) {
-  return {
-    ...epic,
-    labels: epic.labels?.nodes || [],
-    // Epics don't support assignees as of now
-    // but `<board-card-inner>` expects it.
-    // So until https://gitlab.com/gitlab-org/gitlab/-/issues/238444
-    // is addressed, we need to pass empty array.
-    assignees: [],
-  };
-}
-
-export function formatListEpics(listEpics) {
-  const boardItems = {};
-  let listItemsCount;
-
-  const listData = listEpics.nodes.reduce((map, list) => {
-    listItemsCount = list.epicsCount;
-    const sortedEpics = list.epics.nodes;
-
-    return {
-      ...map,
-      [list.id]: sortedEpics.map((i) => {
-        const { id } = i;
-
-        const listEpic = {
-          ...i,
-          labels: i.labels?.nodes || [],
-          assignees: i.assignees?.nodes || [],
-        };
-
-        boardItems[id] = listEpic;
-
-        return id;
-      }),
-    };
-  }, {});
-
-  return { listData, boardItems, listItemsCount };
-}
-
-export function formatEpicListsPageInfo(lists) {
-  const listData = lists.nodes.reduce((map, list) => {
-    return {
-      ...map,
-      [list.id]: list.epics.pageInfo,
-    };
-  }, {});
-  return listData;
-}
-
-export function formatEpicInput(epicInput, boardConfig) {
-  const { labelIds = [], ...restEpicInput } = epicInput;
-  return {
-    ...restEpicInput,
-    addLabelIds: [...labelIds, ...boardConfig.labelIds.map((id) => getIdFromGraphQLId(id))],
-  };
 }
 
 function iterationObj(iterationId) {
@@ -286,24 +205,11 @@ export function getBoardQuery(boardType, isEpicBoard) {
 }
 
 export function formatListIssuesForLanes(listIssues) {
+  // Keep server order: relativePosition is null when a position does not fit in a GraphQL Int.
   return listIssues.reduce((map, list) => {
-    let sortedIssues = list.issues.nodes;
-    if (list.listType !== ListType.closed) {
-      sortedIssues = sortBy(sortedIssues, 'relativePosition');
-    }
-
     return {
       ...map,
-      [list.id]: sortedIssues,
+      [list.id]: list.issues.nodes,
     };
   }, {});
 }
-
-export default {
-  getMilestone,
-  fullEpicId,
-  fullMilestoneId,
-  fullUserId,
-  fullEpicBoardId,
-  transformBoardConfig,
-};

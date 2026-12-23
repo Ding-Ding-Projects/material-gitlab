@@ -3,6 +3,8 @@
 module Resolvers
   module Security
     class SecurityPolicyEligibleProjectsResolver < BaseResolver
+      include ::Security::ProjectIdParsing
+
       MAX_FILTER_IDS = 100
 
       type Types::ProjectType.connection_type, null: true
@@ -23,12 +25,6 @@ module Resolvers
         ::Security::SecurityPolicyEligibleProjectsFinder
           .new(current_user, object, args)
           .execute
-      end
-
-      private
-
-      def parse_project_ids(global_ids)
-        GitlabSchema.parse_gids(global_ids, expected_type: ::Project).map(&:model_id)
       end
     end
   end

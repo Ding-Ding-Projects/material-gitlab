@@ -18,6 +18,7 @@ module Ml
 
       if model_version.destroy
         audit_destroy_event
+        destroy_orphaned_package
         ServiceResponse.success(payload: payload)
       else
         ServiceResponse.error(message: model_version.errors.full_messages, payload: payload)
@@ -28,6 +29,12 @@ module Ml
 
     def payload
       { model_version: model_version }
+    end
+
+    def destroy_orphaned_package
+      return unless model_version.package_id
+
+      ::Packages::MlModel::DestroyOrphanedPackagesService.new([model_version.package_id]).execute
     end
 
     def audit_destroy_event

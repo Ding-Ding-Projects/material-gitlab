@@ -6,7 +6,28 @@ module EE
       extend ::Gitlab::Utils::Override
       extend ActiveSupport::Concern
       include ::Gitlab::InternalEventsTracking
+      include ::Ai::DuoWorkflows::CodeReview::DefaultLevelChangeTracking
+      include ::Ai::ModelSelection::AutoRoutingChangeTracking
       include ::GitlabSubscriptions::MemberManagement::PromotionManagementUtils
+
+      DUO_AGENT_PLATFORM_CHILD_SETTINGS = %i[
+        duo_remote_flows
+        duo_foundational_flows
+        duo_scheduled_automations
+        duo_custom_agents
+        duo_custom_flows
+        duo_external_agents
+      ].freeze
+
+      AI_SETTING_PARAMS = %i[
+        foundational_agents_default_enabled
+        duo_agent_platform_enabled
+        duo_cli_enabled
+        duo_project_memory_enabled
+        ai_audit_events_streaming_enabled
+        duo_token_usage_tracking_enabled
+        duo_workflow_file_attachments_enabled
+      ].freeze
 
       override :execute
       def execute
@@ -27,6 +48,10 @@ module EE
         params[:enable_member_promotion_management] = get_enable_member_promotion_management
 
         filter_auto_duo_code_review_param
+        filter_duo_code_review_decision_params
+        filter_duo_code_review_level_params
+        cascade_disable_duo_agent_platform_child_settings
+        default_auto_model_routing_on_feature_preview
 
         default_organization, previous_statuses, default_enabled, new_statuses = prepare_organization_settings
         handle_organization_settings(default_organization, new_statuses)
@@ -34,7 +59,11 @@ module EE
         duo_namespace_access_rules = params[:duo_namespace_access_rules]
         handle_duo_namespace_access_rules
 
+        ai_setting = prepare_ai_setting
+
         if result = super
+          save_ai_setting(ai_setting)
+
           find_or_create_elasticsearch_index if params.keys.any? { |key| key.to_s.start_with?('elasticsearch') }
           update_elasticsearch_containers(ElasticsearchIndexedNamespace, elasticsearch_namespace_ids)
           update_elasticsearch_containers(ElasticsearchIndexedProject, elasticsearch_project_ids)
@@ -42,34 +71,48 @@ module EE
             number_of_shards: elasticsearch_shards)
 
           cascade_duo_features_settings
+          track_duo_code_review_default_level_changed(application_setting, 'instance')
           cascade_built_in_project_templates_enabled_setting
 
           audit_duo_namespace_access_rules_update(duo_namespace_access_rules) if duo_namespace_access_rules
 
           track_deletion_protection_toggle
+          track_instance_auto_model_routing_setting_changed
 
-          # There are cases when current user is passed as nil like in elastic.rake
-          # we should not log audit events in such cases
-          if current_user
-            log_audit_events
-            audit_organization_foundational_agent_status_changes(default_organization, new_statuses,
-              previous_statuses, default_enabled)
-          end
-
+          audit_changes(default_organization, new_statuses, previous_statuses, default_enabled, ai_setting)
         end
 
         result
       end
 
       def prepare_organization_settings
+        reject_invalid_foundational_agents_statuses
+
         return [nil, nil, nil, nil] unless params.has_key?(:foundational_agents_statuses)
 
         default_organization = ::Organizations::Organization.default_organization
         previous_statuses = default_organization.foundational_agents_statuses
         default_enabled = default_organization.foundational_agents_default_enabled
-        new_statuses = params.delete(:foundational_agents_statuses)
+        new_statuses = with_unlisted_agent_statuses(params.delete(:foundational_agents_statuses), previous_statuses)
 
         [default_organization, previous_statuses, default_enabled, new_statuses]
+      end
+
+      # @note The settings page lists only the agents the instance can use, and a save replaces every stored
+      #   status, so the stored status of an agent the page does not list must survive the save.
+      def with_unlisted_agent_statuses(submitted, previous_statuses)
+        return submitted unless submitted
+
+        submitted_references = submitted.map { |status| status.with_indifferent_access[:reference] }
+        unlisted_references = ::Ai::FoundationalChatAgent.except_duo_chat_agent
+          .reject { |agent| agent.listed_for_instance?(current_user) }.map(&:reference)
+
+        kept = previous_statuses.select do |status|
+          !status[:enabled].nil? && unlisted_references.include?(status[:reference]) &&
+            submitted_references.exclude?(status[:reference])
+        end
+
+        [*submitted, *kept.map { |status| status.slice(:reference, :enabled) }]
       end
 
       def handle_organization_settings(default_organization, new_statuses)
@@ -138,10 +181,47 @@ module EE
       private
 
       def filter_auto_duo_code_review_param
-        return unless params.key?(:auto_duo_code_review_enabled)
-        return if application_setting.auto_duo_code_review_settings_available?
+        return if ::Gitlab::Duo::CodeReview.automatic_review_available?(application_setting)
 
         params.delete(:auto_duo_code_review_enabled)
+        params.delete(:auto_duo_code_review_on_push_enabled)
+      end
+
+      def filter_duo_code_review_level_params
+        return if ::Gitlab::Duo::CodeReview.level_settings_available?(application_setting)
+
+        params.delete(:duo_code_review_depth_allowed)
+        params.delete(:duo_code_review_default_depth)
+      end
+
+      def filter_duo_code_review_decision_params
+        return if ::Gitlab::Duo::CodeReview.decisions_settings_available?(application_setting)
+
+        params.delete(:duo_code_review_decisions_enabled)
+      end
+
+      # @note The REST API passes on the list as the client sent it, so it can be any JSON value.
+      def reject_invalid_foundational_agents_statuses
+        statuses = params[:foundational_agents_statuses]
+        return if statuses.nil? || ::Ai::FoundationalAgentsStatusable.list_of_statuses?(statuses)
+
+        params.delete(:foundational_agents_statuses)
+        application_setting.errors.add(
+          :foundational_agents_statuses, ::Ai::FoundationalAgentsStatusable::INVALID_LIST_MESSAGE
+        )
+      end
+
+      # Mirrors the admin UI, which disables all child settings when DAP is turned off.
+      # Conflicting child params are dropped so the result doesn't depend on assignment order.
+      def cascade_disable_duo_agent_platform_child_settings
+        return unless params.key?(:duo_agent_platform_enabled)
+        return unless ::Gitlab::Utils.to_boolean(params[:duo_agent_platform_enabled]) == false
+
+        DUO_AGENT_PLATFORM_CHILD_SETTINGS.each do |setting|
+          params.delete(:"#{setting}_enabled")
+          params.delete(:"lock_#{setting}_enabled")
+          params[:"#{setting}_availability"] = false
+        end
       end
 
       def cascade_duo_features_settings
@@ -152,19 +232,46 @@ module EE
           :duo_remote_flows_enabled,
           :auto_duo_code_review_enabled,
           :duo_foundational_flows_enabled,
+          :duo_scheduled_triggers_enabled,
+          :duo_code_suggestions_enabled,
           :duo_custom_agents_enabled,
           :duo_custom_flows_enabled,
           :duo_external_agents_enabled,
-          :ai_audit_events_storage_enabled
+          :ai_audit_events_storage_enabled,
+          :ai_governance_enabled,
+          :ai_governance_dap_dashboard_enabled,
+          :ai_governance_external_agents_dashboard_enabled,
+          :ai_governance_mcp_auditing_enabled,
+          :duo_auto_mode_enabled,
+          :ai_agent_governance_enforcement,
+          :duo_code_review_depth_allowed,
+          :duo_code_review_default_depth
         ]
 
-        # Collect all changed AI settings and their values
+        # Collect all changed AI settings and their values.
+        # On create, `columns_changing_default` lists unchanged values as changes, so compare them.
         changed_ai_settings = cascading_ai_settings.filter_map do |setting|
-          [setting.to_s, application_setting.attributes[setting.to_s]] if previous_changes.include?(setting)
+          from, to = previous_changes[setting]
+          [setting.to_s, application_setting.read_attribute(setting)] if from != to
         end.to_h
+
+        add_audit_storage_synced_settings!(changed_ai_settings)
         return if changed_ai_settings.empty?
 
         ::AppConfig::CascadeDuoSettingsWorker.perform_async(changed_ai_settings)
+      end
+
+      # @note Storage changes also cascade the AI Governance settings, even if the instance already had those values.
+      def add_audit_storage_synced_settings!(changed_ai_settings)
+        return unless changed_ai_settings.key?('ai_audit_events_storage_enabled')
+
+        storage = application_setting.ai_audit_events_storage_enabled
+
+        ::Ai::Governance::SyncsWithAuditEventStorage.synced_settings(storage).each do |setting|
+          next if changed_ai_settings.key?(setting.to_s)
+
+          changed_ai_settings[setting.to_s] = application_setting.read_attribute(setting)
+        end
       end
 
       def cascade_built_in_project_templates_enabled_setting
@@ -181,7 +288,7 @@ module EE
       end
 
       def log_audit_events
-        AppConfig::ApplicationSettingChangesAuditor.new(current_user, application_setting).execute
+        ::AppConfig::ApplicationSettingChangesAuditor.new(current_user, application_setting).execute
       end
 
       def user_cap_increased?
@@ -242,18 +349,73 @@ module EE
         ).execute
       end
 
+      def prepare_ai_setting
+        attributes = params.extract!(*AI_SETTING_PARAMS)
+        return if attributes.empty?
+
+        ::Ai::Setting.for_organization(::Organizations::Organization.default_organization).tap do |ai_setting|
+          ai_setting.assign_attributes(attributes)
+          next if ai_setting.valid?
+
+          message = ai_setting.errors.full_messages.join(', ')
+          attributes.each_key { |name| application_setting.errors.add(name, message) }
+        end
+      end
+
+      def save_ai_setting(ai_setting)
+        return unless ai_setting
+
+        ai_setting.save!
+
+        # A rake task can run this service without a user, and an audit event needs one.
+        ::Ai::DuoSettings::ChangesAuditor.new(current_user, ai_setting).execute if current_user
+      end
+
+      def audit_changes(default_organization, new_statuses, previous_statuses, default_enabled, ai_setting)
+        # There are cases when current user is passed as nil like in elastic.rake
+        # we should not log audit events in such cases
+        return unless current_user
+
+        log_audit_events
+        audit_organization_foundational_agent_status_changes(default_organization, new_statuses,
+          previous_statuses, default_enabled, ai_setting)
+      end
+
       def audit_organization_foundational_agent_status_changes(
         default_organization, new_statuses,
-        previous_statuses, default_enabled)
-        return unless default_organization
+        previous_statuses, default_enabled, ai_setting)
+        return unless default_organization && new_statuses
+
+        new_default_enabled = ai_setting ? ai_setting.foundational_agents_default_enabled : default_enabled
 
         ::Ai::FoundationalAgentStatusAuditor.new(
           current_user: current_user,
           scope: ::Gitlab::Audit::InstanceScope.new,
           previous_statuses: previous_statuses,
           new_statuses: new_statuses,
-          default_enabled: default_enabled
+          default_enabled: default_enabled || false,
+          new_default_enabled: new_default_enabled || false
         ).execute
+      end
+
+      # Instances that turn on Feature preview get Auto on in the same save, unless an admin already chose a value.
+      # Instances that had Feature preview on before stay unset (off) until an admin turns Auto on.
+      def default_auto_model_routing_on_feature_preview
+        return unless ::Feature.enabled?(:duo_developer_model_routing, current_user)
+        return unless ::Gitlab::Utils.to_boolean(params[:instance_level_ai_beta_features_enabled])
+        return if application_setting.instance_level_ai_beta_features_enabled
+        return if params.key?(:auto_model_routing_enabled)
+        return unless application_setting.auto_model_routing_enabled.nil?
+
+        params[:auto_model_routing_enabled] = true
+        @auto_model_routing_defaulted = true # rubocop:disable Gitlab/ModuleWithInstanceVariables -- Reason: read by the event tracked after save
+      end
+
+      def track_instance_auto_model_routing_setting_changed
+        track_auto_model_routing_setting_changed(
+          application_setting, 'instance',
+          defaulted: @auto_model_routing_defaulted # rubocop:disable Gitlab/ModuleWithInstanceVariables -- Reason: set before save by default_auto_model_routing_on_feature_preview
+        )
       end
 
       def track_deletion_protection_toggle

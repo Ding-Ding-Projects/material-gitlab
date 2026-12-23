@@ -42,6 +42,12 @@ RSpec.describe IncidentManagement::EscalationPolicies::CreateService, feature_ca
       it_behaves_like 'error response', 'You have insufficient permissions to configure escalation policies for this project'
     end
 
+    context 'when the user is anonymous' do
+      let(:user) { nil }
+
+      it_behaves_like 'error response', 'You have insufficient permissions to configure escalation policies for this project'
+    end
+
     context 'when license is not enabled' do
       before do
         stub_licensed_features(oncall_schedules: true, escalation_policies: false)

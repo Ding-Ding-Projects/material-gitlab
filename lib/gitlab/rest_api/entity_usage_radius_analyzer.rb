@@ -6,9 +6,9 @@ module Gitlab
       THRESHOLD = 15
 
       # Mirrors the cop's Include globs in .rubocop.yml for API/EntityExposureGrowth:
-      # 'lib/**/api/entities/**/*.rb' and 'ee/lib/**/api/entities/**/*.rb'.
+      # 'lib/**/api/entities/**/*.rb' and 'ee/lib/**/api/entities/**/*.rb', also inside domains/<name>/.
       # Only entities the cop can actually inspect are worth reporting.
-      COP_SCOPE_PATTERN = %r{\A(ee/)?lib/(.+/)?api/entities/.+\.rb\z}
+      COP_SCOPE_PATTERN = %r{\A(?:domains/[^/]+/)?(ee/)?lib/(.+/)?api/entities/.+\.rb\z}
 
       def self.entity_file_path(entity_class)
         location = Object.const_source_location(entity_class.name)
@@ -36,7 +36,7 @@ module Gitlab
         source.ast.each_descendant(:send, :csend) do |node|
           next unless node.method_name == :expose
 
-          syms = node.arguments.select(&:sym_type?).map { |a| a.value.to_s }
+          syms = node.arguments.select { |a| a.type?(:sym, :str) }.map { |a| a.value.to_s }
           field_names.concat(syms)
         end
 

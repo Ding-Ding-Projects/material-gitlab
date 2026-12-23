@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: License approval policies
 description: Understand how to specify criteria using license approval policy for approval of a merge request before it can be merged. Applies to protected target branches only.
 ---
@@ -13,7 +13,7 @@ description: Understand how to specify criteria using license approval policy fo
 
 {{< /details >}}
 
-Use license approval policies to specify criteria that determines when approval is required before a merge request can be merged.
+Use license approval policies to specify criteria that determine when approval is required before a merge request can be merged.
 
 License approval policies apply only to [protected](../project/repository/branches/protected.md) target branches.
 

@@ -1,9 +1,8 @@
-import Vue from 'vue';
+import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { setCookie, handleLocationHash, historyPushState } from '~/lib/utils/common_utils';
 import { scrollToElement } from '~/lib/utils/scroll_utils';
 import { createAlert, VARIANT_WARNING } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import Poll from '~/lib/utils/poll';
 import {
   mergeUrlParams,
@@ -34,9 +33,6 @@ import {
   INLINE_DIFF_LINES_KEY,
   DIFF_FILE_MANUAL_COLLAPSE,
   DIFF_FILE_AUTOMATIC_COLLAPSE,
-  EVT_PERF_MARK_FILE_TREE_START,
-  EVT_PERF_MARK_FILE_TREE_END,
-  EVT_PERF_MARK_DIFF_FILES_START,
   TRACKING_CLICK_DIFF_VIEW_SETTING,
   TRACKING_DIFF_VIEW_INLINE,
   TRACKING_DIFF_VIEW_PARALLEL,
@@ -48,7 +44,6 @@ import {
   TRACKING_MULTIPLE_FILES_MODE,
   EVT_MR_PREPARED,
   FILE_DIFF_POSITION_TYPE,
-  EVT_DISCUSSIONS_ASSIGNED,
   OLD_LINE_TYPE,
 } from '../../constants';
 import {
@@ -148,8 +143,6 @@ export async function prefetchSingleFile(treeEntry) {
       );
 
       this[types.SET_DIFF_DATA_BATCH]({ diff_files: diffData.diff_files });
-
-      eventHub.$emit('diffFilesModified');
     } catch (e) {
       useFileBrowser().setTreeEntryDiffLoading(treeEntry.filePaths.new, false);
     }
@@ -165,8 +158,6 @@ export async function fetchFileByFile() {
   const treeEntry = id
     ? useFileBrowser().flatBlobsList.find(({ fileHash }) => fileHash === id)
     : useFileBrowser().flatBlobsList[0];
-
-  eventHub.$emit(EVT_PERF_MARK_DIFF_FILES_START);
 
   if (treeEntry && !treeEntry.diffLoaded && !this.getDiffFileByHash(id)) {
     // Overloading "batch" loading indicators so the UI stays mostly the same
@@ -201,8 +192,6 @@ export async function fetchFileByFile() {
         }
 
         this[types.SET_BATCH_LOADING_STATE]('loaded');
-
-        eventHub.$emit('diffFilesModified');
       })
       .catch((error) => {
         const gitalyErrorMessage = extractGitalyErrorMessage(error);
@@ -237,7 +226,6 @@ export function fetchDiffFilesBatch(linkedFileLoading = false) {
     this[types.SET_RETRIEVING_BATCHES](true);
     this[types.SET_GITALY_ERROR_MESSAGE](null);
   }
-  eventHub.$emit(EVT_PERF_MARK_DIFF_FILES_START);
 
   const getBatch = (page = startPage) =>
     axios
@@ -272,7 +260,6 @@ export function fetchDiffFilesBatch(linkedFileLoading = false) {
           }
 
           if (index >= 0) {
-            eventHub.$emit('scrollToIndex', index);
             scrolledVirtualScroller = true;
           }
         }
@@ -287,7 +274,6 @@ export function fetchDiffFilesBatch(linkedFileLoading = false) {
 
         if (totalLoaded === pagination.total_pages || pagination.total_pages === null) {
           this[types.SET_RETRIEVING_BATCHES](false);
-          eventHub.$emit('doneLoadingBatches');
 
           // We need to check that the currentDiffFileId points to a file that exists
           if (
@@ -368,9 +354,7 @@ export function fetchDiffFilesMeta() {
       this[types.SET_MERGE_REQUEST_DIFFS](data.merge_request_diffs || []);
       this[types.SET_DIFF_METADATA](strippedData);
 
-      eventHub.$emit(EVT_PERF_MARK_FILE_TREE_START);
       useFileBrowser().setTreeData(data.diff_files);
-      eventHub.$emit(EVT_PERF_MARK_FILE_TREE_END);
 
       return data;
     })
@@ -463,10 +447,6 @@ export function assignDiscussionsToDiff(discussions) {
     this.setCurrentDiffFileIdFromNote(id.split('_').pop());
   }
 
-  Vue.nextTick(() => {
-    eventHub.$emit(EVT_DISCUSSIONS_ASSIGNED);
-  });
-
   return Promise.resolve();
 }
 
@@ -493,7 +473,6 @@ export function renderFileForDiscussionId(discussionId) {
 
     if (file) {
       if (file.viewer.automaticallyCollapsed) {
-        notesEventHub.$emit(`loadCollapsedDiff/${file.file_hash}`);
         scrollToElement(document.getElementById(file.file_hash));
       } else if (file.viewer.manuallyCollapsed) {
         this[types.SET_FILE_COLLAPSED]({
@@ -629,7 +608,9 @@ export function toggleFileDiscussionWrappers(diff) {
   const lineHasDiscussion = (line) => Boolean(line?.discussions.length);
   const registerDiscussionLine = (line) => lineCodesWithDiscussions.add(line.line_code);
 
-  diff[INLINE_DIFF_LINES_KEY].filter(lineHasDiscussion).forEach(registerDiscussionLine);
+  diff[INLINE_DIFF_LINES_KEY].filter((line) => lineHasDiscussion(line)).forEach((line) =>
+    registerDiscussionLine(line),
+  );
 
   if (lineCodesWithDiscussions.size) {
     Array.from(lineCodesWithDiscussions).forEach((lineCode) => {
@@ -788,8 +769,6 @@ export function scrollToFile({ path }) {
   this[types.SET_CURRENT_DIFF_FILE](fileHash);
 
   if (this.isVirtualScrollingEnabled) {
-    eventHub.$emit('scrollToFileHash', fileHash);
-
     setTimeout(() => {
       window.history.replaceState(null, null, `#${fileHash}`);
     });
@@ -827,7 +806,6 @@ export async function setShowWhitespace({
   }
 
   this[types.SET_SHOW_WHITESPACE](showWhitespace);
-  notesEventHub.$emit('refetchDiffData');
 
   if (trackClick) {
     const events = [TRACKING_CLICK_WHITESPACE_SETTING];
@@ -939,6 +917,9 @@ export function toggleFullDiff(filePath) {
 }
 
 export function switchToFullDiffFromRenamedFile({ diffFile }) {
+  // Dropped by the backend for paths with traversal segments; nothing to expand.
+  if (!diffFile.context_lines_path) return Promise.reject();
+
   return axios
     .get(diffFile.context_lines_path, {
       params: {
@@ -1177,8 +1158,6 @@ export function fetchLinkedFile(linkedFileUrl) {
       setTimeout(() => {
         handleLocationHash();
       });
-
-      eventHub.$emit('diffFilesModified');
     })
     .catch((error) => {
       const gitalyErrorMessage = extractGitalyErrorMessage(error);

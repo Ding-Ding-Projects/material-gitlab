@@ -3,11 +3,16 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Template::MergeRequestTemplate do
-  let(:project) { create(:project, :repository, create_templates: :merge_request) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:group) { create(:group) }
+  let_it_be(:project) { create(:project, :repository, create_templates: :merge_request, group: group, creator: user) }
+  let_it_be(:empty_project) { create(:project, group: group, creator: user) }
 
   describe '.all' do
     it 'strips the md suffix' do
-      expect(described_class.all(project).first.name).not_to end_with('.issue_template')
+      templates = described_class.all(project)
+
+      expect(templates.first.name).not_to end_with('.issue_template')
     end
 
     it 'combines the globals and rest' do
@@ -39,8 +44,6 @@ RSpec.describe Gitlab::Template::MergeRequestTemplate do
     end
 
     context 'when repo is bare or empty' do
-      let(:empty_project) { create(:project) }
-
       it "returns empty array" do
         templates = described_class.by_category('', empty_project)
 
@@ -63,8 +66,6 @@ RSpec.describe Gitlab::Template::MergeRequestTemplate do
     end
 
     context "when repo is empty" do
-      let(:empty_project) { create(:project) }
-
       it "raises file not found" do
         issue_template = described_class.new('.gitlab/merge_request_templates/not_existent.md', empty_project)
 

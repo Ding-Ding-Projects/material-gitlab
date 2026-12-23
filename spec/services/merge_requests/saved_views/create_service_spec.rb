@@ -24,7 +24,7 @@ RSpec.describe MergeRequests::SavedViews::CreateService, feature_category: :code
     end
 
     it 'locks the user, so that concurrent creates cannot exceed the views limit', :lock_recorder do
-      expect { execute }.to lock_rows(current_user => 'FOR UPDATE')
+      expect { execute }.to lock_rows(current_user => 'FOR NO KEY UPDATE')
     end
 
     context 'when filters use symbol keys' do

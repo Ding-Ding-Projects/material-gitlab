@@ -15,7 +15,8 @@ module Search
       # Including classes may optionally define:
       # - `FIELDS_WITH_MIGRATIONS`: a Hash mapping field name (String) to the migration
       #   name (Symbol) that must have finished before `#set_field` assigns that field.
-      #   Defaults to `{}` when not defined, meaning no field is gated.
+      #   Defaults to `{}` when not defined, meaning no field is gated. A `'field.sub_field'`
+      #   key gates one key of a Hash value, for sub-fields added to an existing object mapping.
       module SchemaVersionedReference
         extend ActiveSupport::Concern
 
@@ -26,7 +27,10 @@ module Search
         def set_field(fields, name)
           return if waiting_on_migration?(name)
 
-          fields[name] = yield
+          value = yield
+          value = value.reject { |key, _| waiting_on_migration?("#{name}.#{key}") } if value.is_a?(Hash)
+
+          fields[name] = value
         end
 
         def waiting_on_migration?(field)

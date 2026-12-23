@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Ci::Build::Policy, feature_category: :pipeline_composition do
-  let(:policy) { spy('policy specification') }
+  let(:policy) { class_spy(Gitlab::Ci::Build::Policy::Specification) }
 
   before do
     stub_const("#{described_class}::Something", policy)

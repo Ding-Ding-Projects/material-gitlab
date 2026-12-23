@@ -173,7 +173,7 @@ RSpec.shared_context 'with duo pro addon' do
     # we first search by active purchases and are trying to not create
     # entities twice because it will cause an ActiveRecord error in tests
     active_purchase = GitlabSubscriptions::AddOnPurchase.find_by(namespace: group)
-    add_on = GitlabSubscriptions::AddOn.find_or_create_by_name(:code_suggestions, group)
+    add_on = GitlabSubscriptions::AddOn.find_or_create_by_name(:code_suggestions)
     active_purchase ||= create(:gitlab_subscription_add_on_purchase, add_on: add_on, namespace: group)
 
     assign_duo_add_on_seat(active_purchase)

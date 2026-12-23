@@ -10,23 +10,30 @@
             "object",
             "null"
           ],
-          "patternProperties": {
+          "properties": {
             "default": {
               "type": [
                 "array",
                 "boolean",
-                "integer",
-                "string"
+                "number",
+                "string",
+                "null"
               ]
             },
             "regex": {
               "type": "string"
             },
-            "^type$": {
+            "type": {
               "type": "string"
             }
           }
         }
+      }
+    },
+    "inputs_order": {
+      "type": "array",
+      "items": {
+        "type": "string"
       }
     },
     "component": {

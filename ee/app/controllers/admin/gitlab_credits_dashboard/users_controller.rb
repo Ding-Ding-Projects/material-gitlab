@@ -3,13 +3,12 @@
 module Admin
   module GitlabCreditsDashboard
     class UsersController < Admin::ApplicationController
-      feature_category :consumables_cost_management
+      feature_category :usage_visibility
       urgency :low
 
       before_action :ensure_feature_available!
       before_action do
         push_application_setting(:display_gitlab_credits_user_data)
-        push_frontend_feature_flag(:wallet_agnostic_credits_dashboard, :instance)
       end
 
       def show

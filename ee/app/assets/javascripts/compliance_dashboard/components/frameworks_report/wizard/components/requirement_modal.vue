@@ -16,6 +16,7 @@ import {
   GlToggle,
 } from '@gitlab/ui';
 import { cloneDeep, omit } from 'lodash-es';
+import { isExactBranchName } from '~/lib/utils/ref_validator';
 import { isValidURL } from '~/lib/utils/url_utility';
 import { s__, __, sprintf } from '~/locale';
 import {
@@ -29,6 +30,8 @@ import { statusesInfo } from '../../../standards_adherence_report/components/det
 
 const MAX_NAME_LENGTH = 255;
 const MAX_DESCRIPTION_LENGTH = 500;
+const MAX_EXPRESSION_LENGTH = 255;
+const EXACT_BRANCH_NAME_CONTROL = 'default_branch_name_matches';
 
 export default {
   name: 'RequirementModal',
@@ -57,10 +60,6 @@ export default {
     },
     gitlabStandardControls: {
       type: Array,
-      required: true,
-    },
-    isNewFramework: {
-      type: Boolean,
       required: true,
     },
   },
@@ -103,17 +102,11 @@ export default {
         .sort((a, b) => a.text.localeCompare(b.text));
     },
     modalButtonProps() {
-      const { createButtonText, editText, existingFrameworkButtonText } = this.$options.i18n;
-
-      let text = existingFrameworkButtonText;
-
-      if (this.isNewFramework) {
-        text = this.isEdit ? editText : createButtonText;
-      }
+      const { createButtonText, editText } = this.$options.i18n;
 
       return {
         primary: {
-          text,
+          text: this.isEdit ? editText : createButtonText,
           attributes: { category: 'primary', variant: 'confirm' },
         },
         cancel: {
@@ -174,6 +167,10 @@ export default {
           return {
             ...baseControl,
             expression: control.expression,
+            expectedBranchName:
+              control.name === EXACT_BRANCH_NAME_CONTROL
+                ? this.branchNameFromExpression(control.expression)
+                : undefined,
           };
         });
       } else {
@@ -197,7 +194,14 @@ export default {
       if (!control) return true;
 
       const validations = {
-        internal: () => true,
+        internal: () => {
+          if (!this.isExactBranchNameControl(control)) return true;
+
+          const branchName =
+            isExactBranchName(control.expectedBranchName) &&
+            Array.from(this.branchNameExpression(control)).length <= MAX_EXPRESSION_LENGTH;
+          return { isValid: branchName, branchName };
+        },
         external: () => {
           const urlValid =
             this.showExternalControlSummary(control) || isValidURL(control.externalUrl);
@@ -214,6 +218,41 @@ export default {
 
       const validator = validations[control.controlType];
       return validator ? validator() : true;
+    },
+    isExactBranchNameControl(control) {
+      return control?.name === EXACT_BRANCH_NAME_CONTROL;
+    },
+    branchNameFromExpression(expression) {
+      if (!expression) return '';
+      if (typeof expression === 'string') {
+        try {
+          return JSON.parse(expression).value || '';
+        } catch (error) {
+          return '';
+        }
+      }
+      return expression.value || '';
+    },
+    branchNameExpression(control) {
+      const expression =
+        typeof control.expression === 'string'
+          ? JSON.parse(control.expression)
+          : control.expression;
+      return JSON.stringify({
+        ...omit(expression, '__typename'),
+        value: control.expectedBranchName,
+      });
+    },
+    validateExactBranchNameControl(control, index) {
+      const { branchName } = this.validateControl(control);
+      this.controlValidation = {
+        ...this.controlValidation,
+        [index]: {
+          ...this.controlValidation[index],
+          branchName,
+        },
+      };
+      return branchName;
     },
     validateExternalControl(control, index) {
       if (!control || control.controlType !== 'external') {
@@ -250,6 +289,7 @@ export default {
             externalControlName: validation.nameValid,
             externalUrl: validation.urlValid,
             secretToken: validation.secretValid,
+            branchName: validation.branchName,
           };
           return validation.isValid;
         }
@@ -271,6 +311,9 @@ export default {
             this.controls.forEach((control, index) => {
               if (control?.controlType === 'external') {
                 this.validateExternalControl(control, index);
+              }
+              if (this.isExactBranchNameControl(control)) {
+                this.validateExactBranchNameControl(control, index);
               }
             });
           },
@@ -294,26 +337,35 @@ export default {
             if (!control) return null;
             if (!control.name) return null;
 
-            if (control.expression) {
-              if (typeof control.expression === 'string') {
+            const rest = omit(control, 'expectedBranchName');
+
+            if (rest.name === EXACT_BRANCH_NAME_CONTROL) {
+              return {
+                ...rest,
+                expression: this.branchNameExpression(control),
+              };
+            }
+
+            if (rest.expression) {
+              if (typeof rest.expression === 'string') {
                 return {
-                  ...control,
-                  expression: control.expression,
+                  ...rest,
+                  expression: rest.expression,
                 };
               }
-              const expressionWithoutTypename = omit(control.expression, '__typename');
+              const expressionWithoutTypename = omit(rest.expression, '__typename');
               const expression = Object.keys(expressionWithoutTypename).length
                 ? JSON.stringify(expressionWithoutTypename)
                 : null;
               return {
-                ...control,
+                ...rest,
                 expression,
               };
             }
 
-            const controlWithoutSecretToken = this.showExternalControlSummary(control)
-              ? omit(control, 'secretToken')
-              : control;
+            const controlWithoutSecretToken = this.showExternalControlSummary(rest)
+              ? omit(rest, 'secretToken')
+              : rest;
 
             return {
               ...controlWithoutSecretToken,
@@ -382,6 +434,10 @@ export default {
           expression: selectedControl.expression,
           displayName: selectedControl.name,
           controlType: 'internal',
+          expectedBranchName:
+            selectedControl.id === EXACT_BRANCH_NAME_CONTROL
+              ? this.branchNameFromExpression(selectedControl.expression)
+              : undefined,
         });
       }
     },
@@ -402,6 +458,13 @@ export default {
       return control?.id && !this.visibleExternalControls[control.id];
     },
 
+    toggleExternalControlEdit(control) {
+      if (this.showExternalControlSummary(control)) {
+        this.enableExternalControlEdit(control);
+      } else {
+        this.disableExternalControlEdit(control);
+      }
+    },
     enableExternalControlEdit(control) {
       this.visibleExternalControls = {
         ...this.visibleExternalControls,
@@ -434,7 +497,6 @@ export default {
     createTitle: s__('ComplianceFrameworks|Create new requirement'),
     editText: s__('ComplianceFrameworks|Edit requirement'),
     createButtonText: s__('ComplianceFrameworks|Create requirement'),
-    existingFrameworkButtonText: s__('ComplianceFrameworks|Save changes to the framework'),
     nameInput: sprintf(s__('ComplianceFrameworks|Name (max %{maxLength} characters)'), {
       maxLength: MAX_NAME_LENGTH,
     }),
@@ -476,6 +538,8 @@ export default {
       "ComplianceFrameworks|When enabled, GitLab pings this external control every 12 hours to reset its status to 'pending'. To manage the control status exclusively through the API, disable this setting.",
     ),
     pingDisabled: s__('ComplianceFrameworks|Disabled'),
+    expectedBranchName: s__('ComplianceFrameworks|Expected branch name'),
+    expectedBranchNameInvalid: s__('ComplianceFrameworks|Enter a valid branch name, such as main'),
     EXTERNAL_CONTROL_LABEL,
   },
 };
@@ -658,28 +722,32 @@ export default {
             </div>
           </template>
         </gl-collapsible-listbox>
+        <gl-form-group
+          v-if="isExactBranchNameControl(control)"
+          class="gl-mt-3"
+          :label="$options.i18n.expectedBranchName"
+          :label-for="`expected-branch-name-input-${index}`"
+          :invalid-feedback="$options.i18n.expectedBranchNameInvalid"
+          :state="controlInputState(index, 'branchName')"
+          :data-testid="`expected-branch-name-group-${index}`"
+        >
+          <gl-form-input
+            :id="`expected-branch-name-input-${index}`"
+            v-model="control.expectedBranchName"
+            type="text"
+            :data-testid="`expected-branch-name-input-${index}`"
+          />
+        </gl-form-group>
       </div>
 
-      <template v-if="showExternalControlFieldToggle(control)">
-        <template v-if="showExternalControlSummary(control)">
-          <gl-button
-            :aria-label="$options.i18n.removeControl"
-            category="tertiary"
-            icon="pencil"
-            :data-testid="`external-control-edit-button-${index}`"
-            @click="enableExternalControlEdit(control)"
-          />
-        </template>
-        <template v-else>
-          <gl-button
-            :aria-label="$options.i18n.removeControl"
-            category="tertiary"
-            icon="close"
-            :data-testid="`external-control-close-button-${index}`"
-            @click="disableExternalControlEdit(control)"
-          />
-        </template>
-      </template>
+      <gl-button
+        v-if="showExternalControlFieldToggle(control)"
+        :aria-label="$options.i18n.removeControl"
+        category="tertiary"
+        :icon="showExternalControlSummary(control) ? 'pencil' : 'close'"
+        :data-testid="`external-control-${showExternalControlSummary(control) ? 'edit' : 'close'}-button-${index}`"
+        @click="toggleExternalControlEdit(control)"
+      />
       <gl-button
         :aria-label="$options.i18n.removeControl"
         category="tertiary"

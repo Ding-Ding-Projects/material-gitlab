@@ -1,3 +1,9 @@
+import {
+  GL_COLOR_BLUE_400,
+  GL_COLOR_GREEN_500,
+  GL_COLOR_ORANGE_400,
+  GL_COLOR_RED_400,
+} from '@gitlab/ui/src/tokens/build/js/tokens';
 import { s__, __ } from '~/locale';
 /**
  * TODO replace with actual statuses from backend
@@ -50,27 +56,27 @@ export const SUMMARY_STATUS_STYLE_MAP = {
   [PRE_SCAN_VERIFICATION_STATUS.IN_PROGRESS]: {
     icon: 'status_running',
     iconColor: 'gl-text-blue-500',
-    borderColor: 'border-color: #428fdc',
+    borderColor: `border-color: ${GL_COLOR_BLUE_400}`,
   },
   [PRE_SCAN_VERIFICATION_STATUS.COMPLETE]: {
     icon: 'check-circle',
     iconColor: 'gl-text-success',
-    borderColor: 'border-color: #108548',
+    borderColor: `border-color: ${GL_COLOR_GREEN_500}`,
   },
   [PRE_SCAN_VERIFICATION_STATUS.COMPLETE_WITH_ERRORS]: {
     icon: 'status_warning',
     iconColor: 'gl-text-warning',
-    borderColor: 'border-color: #c17d10',
+    borderColor: `border-color: ${GL_COLOR_ORANGE_400}`,
   },
   [PRE_SCAN_VERIFICATION_STATUS.FAILED]: {
     icon: 'status_failed',
     iconColor: 'gl-text-danger',
-    borderColor: 'border-color: #ec5941',
+    borderColor: `border-color: ${GL_COLOR_RED_400}`,
   },
   [PRE_SCAN_VERIFICATION_STATUS.INVALIDATED]: {
     icon: 'status_failed',
     iconColor: 'gl-text-danger',
-    borderColor: 'border-color: #ec5941',
+    borderColor: `border-color: ${GL_COLOR_RED_400}`,
   },
 };
 

@@ -86,11 +86,24 @@ RSpec.describe Gitlab::Database::AsyncIndexes::IndexCreator, feature_category: :
       end
     end
 
-    it 'creates the index while controlling statement timeout' do
+    it 'creates the index with a raised statement timeout and restores the previous value' do
+      timeout_while_creating = nil
+
       allow(connection).to receive(:execute).and_call_original
-      expect(connection).to receive(:execute).with("SET statement_timeout TO '72000s'").ordered.and_call_original
+      allow(connection).to receive(:execute).with(async_index.definition).and_wrap_original do |original, sql|
+        timeout_while_creating = connection.select_value('SHOW statement_timeout')
+        original.call(sql)
+      end
+
+      expect { subject.perform }.not_to change { connection.select_value('SHOW statement_timeout') }
+      expect(timeout_while_creating).to eq('20h')
+    end
+
+    it 'creates the index while the transaction timeout matches the statement timeout' do
+      allow(connection).to receive(:execute).and_call_original
+      expect(Gitlab::Database::TransactionTimeout).to receive(:set).with(connection, 20.hours).ordered
       expect(connection).to receive(:execute).with(async_index.definition).ordered.and_call_original
-      expect(connection).to receive(:execute).with("RESET statement_timeout").ordered.and_call_original
+      expect(Gitlab::Database::TransactionTimeout).to receive(:reset).with(connection).ordered
 
       subject.perform
     end

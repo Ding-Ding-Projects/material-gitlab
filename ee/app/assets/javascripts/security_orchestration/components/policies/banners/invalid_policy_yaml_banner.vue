@@ -1,14 +1,7 @@
 <script>
 import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
-  i18n: {
-    bannerTitle: s__('SecurityOrchestration|policy.yml file has syntax errors'),
-    bannerDescription: s__(
-      "SecurityOrchestration|Security policies cannot be enforced due to invalid YAML syntax in the linked security policy project's %{linkStart}policy.yml%{linkEnd}.",
-    ),
-  },
   name: 'InvalidPolicyYamlBanner',
   components: {
     GlAlert,
@@ -27,13 +20,22 @@ export default {
 <template>
   <gl-alert
     variant="danger"
-    :title="$options.i18n.bannerTitle"
+    :title="s__('SecurityOrchestration|policy.yml file has syntax errors')"
     class="gl-mb-5"
     :dismissible="false"
   >
-    <gl-sprintf :message="$options.i18n.bannerDescription">
+    <gl-sprintf
+      :message="
+        s__(
+          'SecurityOrchestration|Security policies cannot be enforced due to invalid YAML syntax in the linked security policy project\'s %{linkStart}policy.yml%{linkEnd}.',
+        )
+      "
+    >
       <template #link="{ content }">
-        <gl-link :href="policyYamlPath" target="_blank">{{ content }}</gl-link>
+        <gl-link v-if="policyYamlPath" :href="policyYamlPath" target="_blank">{{
+          content
+        }}</gl-link>
+        <template v-else>{{ content }}</template>
       </template>
     </gl-sprintf>
   </gl-alert>

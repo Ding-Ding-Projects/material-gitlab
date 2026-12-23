@@ -16,33 +16,33 @@ RSpec.describe BuildActionEntity, feature_category: :continuous_integration do
   end
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     it 'contains original job name' do
-      expect(subject[:name]).to eq 'test_job'
+      expect(json[:name]).to eq 'test_job'
     end
 
     it 'contains path to the action play' do
-      expect(subject[:path]).to include "jobs/#{job.id}/play"
+      expect(json[:path]).to include "jobs/#{job.id}/play"
     end
 
     it 'contains whether it is playable' do
-      expect(subject[:playable]).to eq job.playable?
+      expect(json[:playable]).to eq job.playable?
     end
 
     context 'when job is scheduled' do
       let(:job) { build_stubbed(:ci_build, :scheduled) }
 
       it 'returns scheduled' do
-        expect(subject[:scheduled]).to be_truthy
+        expect(json[:scheduled]).to be_truthy
       end
 
       it 'returns scheduled_at' do
-        expect(subject[:scheduled_at]).to eq(job.scheduled_at)
+        expect(json[:scheduled_at]).to eq(job.scheduled_at)
       end
 
       it 'returns unschedule path' do
-        expect(subject[:unschedule_path]).to include "jobs/#{job.id}/unschedule"
+        expect(json[:unschedule_path]).to include "jobs/#{job.id}/unschedule"
       end
     end
   end

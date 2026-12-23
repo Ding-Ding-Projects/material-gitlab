@@ -11,6 +11,8 @@ module Mutations
         include ::SecretsManagement::MutationErrorHandling
 
         authorize :delete_secrets_manager_enrollment
+        authorize_granular_token permissions: :delete_secrets_manager_enrollment,
+          boundary_argument: :namespace_path, boundary_type: :group
 
         argument :namespace_path,
           GraphQL::Types::ID,

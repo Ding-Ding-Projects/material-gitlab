@@ -26,11 +26,18 @@ module MergeTrains
     # Non-persistent/virtual attribute, calculated in using .indexed to avoid N+1s
     attribute :index
 
+    before_destroy :remember_linked_pipeline
+
     after_destroy do |car|
       run_after_commit do
-        ::Ci::CancelPipelineService.new( # rubocop: disable CodeReuse/ServiceClass
-          pipeline: car.pipeline,
-          current_user: nil).force_execute
+        if @cancel_pipeline_async
+          MergeTrains::CancelPipelineWorker.enqueue(@linked_pipeline_id) if @linked_pipeline_id
+        else
+          ::Ci::CancelPipelineService.new( # rubocop: disable CodeReuse/ServiceClass -- Inline fallback during rollout
+            pipeline: car.pipeline,
+            current_user: nil).force_execute
+        end
+
         car.try_cleanup_ref(async: false)
       end
     end
@@ -114,16 +121,19 @@ module MergeTrains
         .merge(MergeRequest.preload_routables)
     end
 
+    # Rails locks every save once a lock_version column exists. Locking will be
+    # enabled selectively, see https://gitlab.com/gitlab-org/gitlab/-/work_items/637147.
+    def self.locking_enabled?
+      false
+    end
+
     # The purpose of creating a skip-merged car is to include a merge request
     # in the completed car history to avoid refreshing the train after an
     # immediate merge of the associated merge request
     def self.insert_skip_merged_car_for(merge_request, merged_by)
-      # We currently create this Car directly after the git merge,
-      # in EE::MergeRequests::MergeService#after_merge, before the
-      # PostMergeService actually marks the MR as merged. If we
-      # change the order of operations, we should change this guard.
-      # But right now we're writing this to be used in as specific
-      # of a use case as possible.
+      # Created BEFORE the git push (inside EE::MergeRequests::MergeService#commit,
+      # while the MR is locked) so sha_exists_in_history? covers the race window.
+      # See: https://gitlab.com/gitlab-org/gitlab/-/issues/741014
       return unless merge_request.locked?
 
       merge_request.create_merge_train_car(
@@ -133,6 +143,10 @@ module MergeTrains
         merged_at: Time.current,
         status: MergeTrains::Car.state_machine.states[:skip_merged].value
       )
+    end
+
+    def async_pipeline_cancellation?
+      Feature.enabled?(:merge_trains_async_pipeline_cancellation, Project.actor_from_id(target_project_id))
     end
 
     def all_prev_active
@@ -150,12 +164,13 @@ module MergeTrains
         .last
     end
 
-    def any_next
+    def any_next(lock: false)
       MergeTrains::Car
         .for_target(target_project_id, target_branch)
         .where(MergeTrains::Car.arel_table[:id].gt(id))
         .where.not(status: MergeTrains::Car.state_machines[:status].states[:skip_merged].value)
         .by_id
+        .lock(lock)
         .first
     end
 
@@ -222,6 +237,15 @@ module MergeTrains
     end
 
     private
+
+    # @note Read the flag once per removal, so the lookup and the cancellation agree.
+    #   Hold the lock until deletion so a concurrent refresh cannot replace the pipeline we cancel.
+    def remember_linked_pipeline
+      @cancel_pipeline_async = async_pipeline_cancellation?
+      return unless @cancel_pipeline_async
+
+      @linked_pipeline_id = self.class.id_in(id).lock.pick(:pipeline_id)
+    end
 
     def cleanup_ref(async: true)
       # Since we don't have any hooks for GeneratedrefMergeRequestCommit, we can use delete_all here.

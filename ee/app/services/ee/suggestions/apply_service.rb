@@ -19,7 +19,9 @@ module EE
 
       def track_fix_pipeline_suggestion_applied
         suggestions = suggestion_set.suggestions
-        ActiveRecord::Associations::Preloader.new(records: suggestions, associations: { note: :author }).call
+        ActiveRecord::Associations::Preloader.new(
+          records: suggestions, associations: { note: { duo_created_workflow_link: :workflow } }
+        ).call
 
         suggestions.each do |suggestion|
           next unless fix_pipeline_suggestion?(suggestion)
@@ -38,10 +40,10 @@ module EE
       end
 
       def fix_pipeline_suggestion?(suggestion)
-        author = suggestion.note.author
-        return false unless author&.ai_service_account?
+        session = suggestion.note.agent_session
+        return false unless session
 
-        consumer = ::Ai::Catalog::ItemConsumer.for_service_account(author.id).first
+        consumer = ::Ai::Catalog::ItemConsumer.for_service_account(session.service_account_id).first
         consumer&.item&.foundational_flow_reference == "fix_pipeline/v1"
       end
     end

@@ -1,12 +1,15 @@
 - flash_container_no_margin = local_assigns.fetch(:flash_container_no_margin, false)
-- flash_container_class = ('flash-container-no-margin' if flash_container_no_margin)
+- flash_container_class = [('flash-container-no-margin' if flash_container_no_margin), local_assigns[:extra_flash_class]]
 
 -# We currently only support `alert`, `notice`, `success`, `warning`, 'toast', and 'raw'
 - type_to_variant = {'alert' => 'danger', 'notice' => 'info', 'success' => 'success', 'warning' => 'warning'}
 - closable = %w[alert notice success]
+.rate-limit-alert-container.flash-container-page.sticky{ class: flash_container_class }
+  .js-rate-limit-alert-container
 .flash-container.flash-container-page.sticky{ data: { testid: 'flash-container' }, class: flash_container_class }
   - flash.each do |key, value|
     - next if key == 'timedout' # used by Warden for state tracking, not meant to be rendered
+    - next if key == 'branch_created' # rendered by projects/_branch_created
     - next if value == I18n.t('devise.failure.unauthenticated') && current_user
 
     - if key == 'toast' && value
@@ -23,15 +26,13 @@
     - elsif value == I18n.t('devise.failure.unauthenticated')
       = render 'shared/sign_in_or_register_notice'
     - elsif value
-      - is_value_hash = value.is_a?(Hash)
-      = render Pajamas::AlertComponent.new(title: is_value_hash ? value[:title] : nil, variant: type_to_variant[key], dismissible: closable.include?(key), alert_options: {class: "flash-#{key}", data: { testid: "alert-#{type_to_variant[key]}" }}) do |c|
+      -# A flash is usually a bare message; the hash form adds a title and an action button.
+      - alert = value.is_a?(Hash) ? value : { message: value }
+      = render Pajamas::AlertComponent.new(title: alert[:title], variant: type_to_variant[key], dismissible: closable.include?(key), alert_options: {class: "flash-#{key}", data: { testid: "alert-#{type_to_variant[key]}" }}) do |c|
         = c.with_body do
-          - if is_value_hash
-            = value[:message]
-          - else
-            = value
-        - if is_value_hash && value[:button_text] && value[:button_path]
+          = alert[:message]
+        - if alert[:button_text] && alert[:button_path]
           = c.with_actions do
-            = render Pajamas::ButtonComponent.new(variant: :confirm, href: value[:button_path]) do
-              = value[:button_text]
+            = render Pajamas::ButtonComponent.new(size: :small, variant: :confirm, href: alert[:button_path]) do
+              = alert[:button_text]
   #js-global-alerts

@@ -4,19 +4,21 @@ require 'spec_helper'
 
 RSpec.describe Security::FindingTokenStatus, feature_category: :secret_detection do
   describe 'factory' do
+    let_it_be(:project) { create(:project) }
+
     it 'creates a valid security finding token status' do
-      token_status = build(:security_finding_token_status)
+      token_status = build(:security_finding_token_status, project: project)
       expect(token_status).to be_valid
     end
 
     it 'creates a security finding token status with inactive status' do
-      token_status = build(:security_finding_token_status, :inactive)
+      token_status = build(:security_finding_token_status, :inactive, project: project)
       expect(token_status).to be_valid
       expect(token_status.status_inactive?).to be true
     end
 
     it 'creates a security finding token status with unknown status' do
-      token_status = build(:security_finding_token_status, :unknown)
+      token_status = build(:security_finding_token_status, :unknown, project: project)
       expect(token_status).to be_valid
       expect(token_status.status_unknown?).to be true
     end

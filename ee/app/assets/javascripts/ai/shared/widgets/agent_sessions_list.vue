@@ -1,5 +1,5 @@
 <script>
-import { GlButton, GlAnimatedChevronLgDownUpIcon, GlCollapse } from '@gitlab/ui';
+import { GlAlert, GlButton, GlAnimatedChevronLgDownUpIcon, GlCollapse } from '@gitlab/ui';
 import { __, n__, sprintf } from '~/locale';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import AgentSessionsGroup from './agent_sessions_group.vue';
@@ -32,6 +32,7 @@ export default {
   name: 'AgentSessionsList',
   components: {
     CrudComponent,
+    GlAlert,
     GlButton,
     GlAnimatedChevronLgDownUpIcon,
     GlCollapse,
@@ -47,6 +48,21 @@ export default {
       required: false,
       default: false,
     },
+    hasError: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    showEmptyState: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    errorMessage: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   data() {
     return {
@@ -56,6 +72,13 @@ export default {
   computed: {
     hasSessions() {
       return this.sessions.length > 0;
+    },
+    isVisible() {
+      return this.hasSessions || this.hasError || this.showEmptyState;
+    },
+    isCollapsed() {
+      // Errors and sessions awaiting input stay expanded; an empty list collapses to the header.
+      return !this.hasError && !this.awaitingInputGroup;
     },
     sessionCount() {
       return this.sessions.length || null;
@@ -101,17 +124,29 @@ export default {
 
 <template>
   <crud-component
-    v-if="hasSessions"
+    v-if="isVisible"
     :title="s__('DuoAgentPlatform|Sessions')"
     icon="session-ai"
     :count="sessionCount"
-    :is-loading="isLoading"
+    :is-loading="isLoading && !hasSessions"
     :is-collapsible="true"
-    :collapsed="!awaitingInputGroup"
+    :collapsed="isCollapsed"
     body-class="!gl-py-2"
     data-testid="agent-sessions-widget"
   >
-    <div class="gl-flex gl-flex-col gl-gap-2" data-testid="agent-sessions-list">
+    <template v-if="!hasSessions && !hasError" #empty>
+      {{ s__('DuoAgentPlatform|No agent sessions') }}
+    </template>
+    <gl-alert
+      v-if="hasError"
+      variant="danger"
+      :dismissible="false"
+      :class="{ 'gl-mb-2': hasSessions }"
+      data-testid="agent-sessions-error"
+    >
+      {{ errorMessage }}
+    </gl-alert>
+    <div v-if="hasSessions" class="gl-flex gl-flex-col gl-gap-2" data-testid="agent-sessions-list">
       <agent-sessions-group
         v-if="awaitingInputGroup"
         :group="awaitingInputGroup"
@@ -128,7 +163,7 @@ export default {
                 category="tertiary"
                 size="small"
                 :aria-expanded="`${!otherCollapsed}`"
-                class="-gl-ml-1 gl-flex gl-w-fit gl-flex-row gl-items-center gl-gap-2 gl-font-semibold"
+                class="-gl-ml-2 gl-flex gl-w-fit gl-flex-row gl-items-center gl-gap-2 gl-font-semibold"
                 button-text-classes="gl-flex gl-flex-row gl-gap-2 gl-text-sm"
                 data-testid="toggle-sessions-other"
                 @click="otherCollapsed = !otherCollapsed"

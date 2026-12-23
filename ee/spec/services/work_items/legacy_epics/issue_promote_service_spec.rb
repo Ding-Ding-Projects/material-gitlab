@@ -67,6 +67,18 @@ RSpec.describe WorkItems::LegacyEpics::IssuePromoteService, :aggregate_failures,
           end
         end
 
+        context 'when the promotion returns several errors' do
+          before do
+            allow(service).to receive(:data_sync_action)
+              .and_return(ServiceResponse.error(message: ['First error', 'second error']))
+          end
+
+          it 'raises them as one sentence' do
+            expect { service.execute(issue) }
+              .to raise_error(described_class::PromoteError, 'First error and second error')
+          end
+        end
+
         context 'with published event' do
           it 'publishes an WorkItemCreatedEvent' do
             expect { service.execute(issue) }

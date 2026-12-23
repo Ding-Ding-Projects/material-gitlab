@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe RateLimitedService, feature_category: :rate_limiting do
   let(:key) { :issues_create }
-  let(:scope) { [:container, :current_user] }
+  let(:scope) { { project: :container, user: :current_user } }
   let(:opts) { { scope: scope, users_allowlist: -> { [build_stubbed(:support_bot).username] } } }
   let(:rate_limiter) { ::Gitlab::ApplicationRateLimiter }
 
@@ -40,7 +40,7 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
       let_it_be(:current_user) { create(:user) }
 
       let(:service) { instance_double(Issues::CreateService, container: project, current_user: current_user) }
-      let(:evaluated_scope) { [project, current_user] }
+      let(:evaluated_scope) { { project: project, user: current_user } }
       let(:evaluated_opts) { { scope: evaluated_scope, users_allowlist: %w[support-bot] } }
 
       context 'when rate limiting is not in effect' do
@@ -60,12 +60,25 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
           expect { subject.rate_limit!(service) }.to raise_error(described_class::RateLimitedError, 'This endpoint has been requested too many times. Try again later.')
         end
       end
+
+      context 'when called more than once' do
+        let(:allowlist) { -> { %w[support-bot] } }
+        let(:opts) { { scope: scope, users_allowlist: allowlist } }
+
+        it 'reads the allowlist on every call' do
+          allow(rate_limiter).to receive(:throttled?).and_return(false)
+          expect(allowlist).to receive(:call).twice.and_call_original
+
+          2.times { subject.rate_limit!(service) }
+        end
+      end
     end
   end
 
   describe '#execute_without_rate_limiting' do
     let(:rate_limiter_scoped_and_keyed) { instance_double(RateLimitedService::RateLimiterScopedAndKeyed) }
-    let(:subject) do
+
+    subject do
       local_key = key
       local_opts = opts
 
@@ -74,7 +87,7 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
 
         rate_limit key: local_key, opts: local_opts
 
-        def execute(*args, **kwargs)
+        def execute(*_args, **_kwargs)
           'main logic here'
         end
       end.new
@@ -95,7 +108,7 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
 
   describe '#execute' do
     context 'when rate_limit has not been called' do
-      let(:subject) { Class.new { prepend RateLimitedService }.new }
+      subject { Class.new { prepend RateLimitedService }.new }
 
       it 'raises an RateLimitedNotSetupError exception' do
         expect { subject.execute }.to raise_error(described_class::RateLimitedNotSetupError)
@@ -104,7 +117,8 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
 
     context 'when rate_limit has been called' do
       let(:rate_limiter_scoped_and_keyed) { instance_double(RateLimitedService::RateLimiterScopedAndKeyed) }
-      let(:subject) do
+
+      subject do
         local_key = key
         local_opts = opts
 
@@ -113,7 +127,7 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
 
           rate_limit key: local_key, opts: local_opts
 
-          def execute(*args, **kwargs)
+          def execute(*_args, **_kwargs)
             'main logic here'
           end
         end.new
@@ -134,6 +148,18 @@ RSpec.describe RateLimitedService, feature_category: :rate_limiting do
       context 'but does not apply rate limiting' do
         it 'calls super' do
           expect(rate_limiter_scoped_and_keyed).to receive(:rate_limit!).with(subject).and_return(nil)
+
+          expect(subject.execute).to eq('main logic here')
+        end
+      end
+
+      context 'when the service exempts the caller' do
+        before do
+          allow(subject).to receive(:rate_limit_exempt?).and_return(true)
+        end
+
+        it 'calls super without rate limiting' do
+          expect(rate_limiter_scoped_and_keyed).not_to receive(:rate_limit!)
 
           expect(subject.execute).to eq('main logic here')
         end

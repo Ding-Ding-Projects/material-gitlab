@@ -6,7 +6,7 @@ RSpec.describe Gitlab::EtagCaching::Store, :clean_gitlab_redis_cache do
   let(:store) { described_class.new }
 
   describe '#get' do
-    subject { store.get(key) }
+    subject(:get) { store.get(key) }
 
     context 'with invalid keys' do
       let(:key) { 'a' }
@@ -14,14 +14,14 @@ RSpec.describe Gitlab::EtagCaching::Store, :clean_gitlab_redis_cache do
       it 'raises errors' do
         expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).and_call_original
 
-        expect { subject }.to raise_error Gitlab::EtagCaching::Store::InvalidKeyError
+        expect { get }.to raise_error Gitlab::EtagCaching::Store::InvalidKeyError
       end
 
       it 'does not raise errors in production' do
         expect(store).to receive(:skip_validation?).and_return true
         expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
 
-        subject
+        get
       end
     end
 
@@ -44,10 +44,20 @@ RSpec.describe Gitlab::EtagCaching::Store, :clean_gitlab_redis_cache do
         is_expected.to eq(etag)
       end
     end
+
+    context 'with a key whose project path carries an organization prefix' do
+      let(:key) { '/o/my-org/my-group/my-project/builds/234.json' }
+
+      it 'does not read the value stored under the unprefixed key' do
+        store.touch('/my-group/my-project/builds/234.json')
+
+        is_expected.to be_nil
+      end
+    end
   end
 
   describe '#touch' do
-    subject { store.touch(key) }
+    subject(:touch) { store.touch(key) }
 
     context 'with invalid keys' do
       let(:key) { 'a' }
@@ -55,7 +65,7 @@ RSpec.describe Gitlab::EtagCaching::Store, :clean_gitlab_redis_cache do
       it 'raises errors' do
         expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).and_call_original
 
-        expect { subject }.to raise_error Gitlab::EtagCaching::Store::InvalidKeyError
+        expect { touch }.to raise_error Gitlab::EtagCaching::Store::InvalidKeyError
       end
     end
 
@@ -67,6 +77,17 @@ RSpec.describe Gitlab::EtagCaching::Store, :clean_gitlab_redis_cache do
 
         expect(etag).to be_present
         expect(store.get(key)).to eq(etag)
+      end
+    end
+
+    context 'with a key whose project path carries an organization prefix' do
+      let(:key) { '/o/my-org/my-group/my-project/-/issues/1/realtime_changes' }
+
+      it 'stores the value under the key as given' do
+        etag = touch
+
+        expect(store.get(key)).to eq(etag)
+        expect(store.get('/my-group/my-project/-/issues/1/realtime_changes')).to be_nil
       end
     end
 

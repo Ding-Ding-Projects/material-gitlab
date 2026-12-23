@@ -15,6 +15,9 @@ export default {
     loadingRemove: (state) => {
       return state.loadingRemove || false;
     },
+    loadingRestore: (state) => {
+      return state.loadingRestore || false;
+    },
   },
   Mutation: {
     addDataToTerraformState: (_, { terraformState }, { client }) => {
@@ -37,6 +40,7 @@ export default {
             errorMessages: terraformState.errorMessages,
             loadingLock: terraformState.loadingLock,
             loadingRemove: terraformState.loadingRemove,
+            loadingRestore: terraformState.loadingRestore || false,
           },
         });
       }

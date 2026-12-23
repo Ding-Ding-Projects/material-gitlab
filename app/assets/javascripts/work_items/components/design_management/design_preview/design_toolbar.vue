@@ -12,11 +12,8 @@ export default {
   name: 'DesignToolbar',
   i18n: {
     downloadButtonLabel: s__('DesignManagement|Download design'),
-    hideCommentsButtonLabel: s__('DesignManagement|Hide comments'),
-    showCommentsButtonLabel: s__('DesignManagement|Show comments'),
     archiveButtonLabel: s__('DesignManagement|Archive design'),
   },
-  isLoggedIn: isLoggedIn(),
   components: {
     GlButton,
     GlIcon,
@@ -65,13 +62,21 @@ export default {
       type: Boolean,
       required: false,
     },
+    isTodoUpdating: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
-  emits: ['archive-design', 'todosUpdated', 'toggle-sidebar'],
+  emits: ['archive-design', 'toggle-todo', 'toggle-sidebar'],
   computed: {
+    isLoggedIn() {
+      return isLoggedIn();
+    },
     toggleCommentsButtonLabel() {
       return this.isSidebarOpen
-        ? this.$options.i18n.hideCommentsButtonLabel
-        : this.$options.i18n.showCommentsButtonLabel;
+        ? s__('DesignManagement|Hide comments')
+        : s__('DesignManagement|Show comments');
     },
   },
 };
@@ -100,11 +105,12 @@ export default {
       class="gl-mr-5 gl-flex gl-shrink-0 md:gl-ml-auto md:gl-flex-row"
     >
       <todos-toggle
-        v-if="$options.isLoggedIn"
-        :item-id="design.id"
+        v-if="isLoggedIn"
         :current-user-todos="currentUserDesignTodos"
+        :is-updating="isTodoUpdating"
         todos-button-type="tertiary"
-        @todosUpdated="$emit('todosUpdated', $event)"
+        size="medium"
+        @toggle="$emit('toggle-todo')"
       />
       <gl-button
         v-gl-tooltip.bottom

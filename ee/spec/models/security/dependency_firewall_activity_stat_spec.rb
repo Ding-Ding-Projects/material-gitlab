@@ -50,7 +50,10 @@ RSpec.describe Security::DependencyFirewallActivityStat, feature_category: :depe
   end
 
   describe 'enums' do
-    it { is_expected.to define_enum_for(:outcome).with_values(blocked: 0, warned: 1, allowed: 2).with_prefix }
+    it 'defines the outcomes' do
+      is_expected.to define_enum_for(:outcome)
+        .with_values(blocked: 0, warned: 1, allowed: 2, monitored: 3).with_prefix
+    end
   end
 
   describe 'check_allowed_outcome_has_null_rule constraint' do
@@ -184,6 +187,20 @@ RSpec.describe Security::DependencyFirewallActivityStat, feature_category: :depe
         hash_including(dependency_firewall_policy_rule_id: nil, count: 2)
       )
     end
+
+    it 'buffers monitored outcomes with a rule id and without one' do
+      described_class.increment!(rule_id: rule.id, project_id: project.id, outcome: :monitored)
+      described_class.increment!(project_id: project.id, outcome: :monitored)
+
+      expect(buffered_rows).to contain_exactly(
+        hash_including(
+          dependency_firewall_policy_rule_id: rule.id, outcome: described_class.outcomes['monitored'], count: 1
+        ),
+        hash_including(
+          dependency_firewall_policy_rule_id: nil, outcome: described_class.outcomes['monitored'], count: 1
+        )
+      )
+    end
   end
 
   describe '.bulk_increment!' do
@@ -266,7 +283,20 @@ RSpec.describe Security::DependencyFirewallActivityStat, feature_category: :depe
         project_ids: [project.id], time_range: 1.day.ago..Time.current
       )
 
-      expect(totals).to eq(blocked: 4, warned: 0, allowed: 96)
+      expect(totals).to eq(blocked: 4, warned: 0, allowed: 96, monitored: 0)
+    end
+
+    it 'sums monitored rows with and without a rule next to the other outcomes' do
+      create(:dependency_firewall_activity_stat, dependency_firewall_policy_rule: rule, project: project,
+        outcome: :monitored, count: 7)
+      create(:dependency_firewall_activity_stat, dependency_firewall_policy_rule: nil, project: project,
+        outcome: :monitored, count: 3)
+
+      totals = described_class.outcome_totals(
+        project_ids: [project.id], time_range: 1.day.ago..Time.current
+      )
+
+      expect(totals).to eq(blocked: 4, warned: 0, allowed: 96, monitored: 10)
     end
 
     it 'excludes activity from projects outside the requested set' do
@@ -278,7 +308,7 @@ RSpec.describe Security::DependencyFirewallActivityStat, feature_category: :depe
         project_ids: [project.id], time_range: 1.day.ago..Time.current
       )
 
-      expect(totals).to eq(blocked: 4, warned: 0, allowed: 96)
+      expect(totals).to eq(blocked: 4, warned: 0, allowed: 96, monitored: 0)
     end
 
     it 'excludes activity outside the requested time window' do
@@ -289,7 +319,7 @@ RSpec.describe Security::DependencyFirewallActivityStat, feature_category: :depe
         project_ids: [project.id], time_range: 6.hours.ago..Time.current
       )
 
-      expect(totals).to eq(blocked: 4, warned: 0, allowed: 96)
+      expect(totals).to eq(blocked: 4, warned: 0, allowed: 96, monitored: 0)
     end
   end
 

@@ -17,8 +17,6 @@
 
 = render 'ci/variables/attributes'
 
-= render_if_exists 'ci/variables/nudge_secrets_manager'
-
 #js-ci-variables{ data: { endpoint: save_endpoint,
   is_project: is_project.to_s,
   project_id: @project&.id || '',
@@ -28,7 +26,8 @@
   group_path: @group&.full_path,
   maskable_raw_regex: ci_variable_maskable_raw_regex,
   maskable_regex: ci_variable_maskable_regex,
-  protected_by_default: ci_variable_protected_by_default?.to_s } }
+  protected_by_default: ci_variable_protected_by_default?.to_s,
+  secrets_manager_cta_in_variables: ci_variables_secrets_manager_cta_in_variables_data(@group || @project) } }
 
 - if !@group && @project.group
   = render 'ci/group_variables/header'

@@ -111,13 +111,14 @@ describe('AuditEventsFilter', () => {
   });
 
   describe('view-only state', () => {
-    it.each([true, false])(
-      'passes the view-only value to the filtered search component when %s',
-      (viewOnly) => {
+    describe.each([true, false])('when viewOnly is %s', (viewOnly) => {
+      beforeEach(() => {
         initComponent({ viewOnly });
+      });
 
+      it('passes the view-only value to the filtered search component', () => {
         expect(findFilteredSearch().props('viewOnly')).toBe(viewOnly);
-      },
-    );
+      });
+    });
   });
 });

@@ -9,6 +9,8 @@ module Types
           description 'Represents a Maven virtual registry upstream and its relationship to the registry.'
 
           authorize :read_virtual_registry
+          authorize_granular_token permissions: :read_maven_virtual_registry_upstream, boundary: :group,
+            boundary_type: :group
 
           implements Types::VirtualRegistries::RegistryUpstreamInterface
 

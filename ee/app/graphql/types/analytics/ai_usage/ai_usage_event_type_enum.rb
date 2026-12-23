@@ -21,6 +21,10 @@ module Types
         declare_event('code_suggestion_rejected_in_ide', "Code Suggestion was rejected in IDE.")
         declare_event('code_suggestion_direct_access_token_refresh', "Code Suggestion token was refreshed.")
         declare_event('request_duo_chat_response', "Duo Chat response was requested.")
+        declare_event('tool_succeeded_duo_chat', "Duo Chat tool call succeeded.")
+        declare_event('tool_failed_duo_chat', "Duo Chat tool call failed.")
+        declare_event('report_duo_chat_token_usage', "Duo Chat agent turn reported its token usage per model.")
+        declare_event('complete_duo_chat_response', "Duo Chat response was completed, with an answer or an error.")
         declare_event('troubleshoot_job', "Troubleshoot job feature was used.")
         declare_event('agent_platform_session_created', "Agent platform session was created.")
         declare_event('agent_platform_session_started', "Agent platform session was started.")
@@ -28,6 +32,9 @@ module Types
         declare_event('agent_platform_session_dropped', "Agent platform session was dropped.")
         declare_event('agent_platform_session_stopped', "Agent platform session was stopped.")
         declare_event('agent_platform_session_resumed', "Agent platform session was resumed.")
+        declare_event('agent_platform_session_input_required', "Agent platform session paused to wait for user input.")
+        declare_event('report_agent_platform_token_usage',
+          "Agent platform session checkpoint reported its token usage per model.")
         declare_event('encounter_duo_code_review_error_during_review', "Duo Code Review encountered an error.")
         declare_event('find_no_issues_duo_code_review_after_review',
           "Duo Code Review found no issues after review.")
@@ -43,6 +50,10 @@ module Types
           "Non-author requested Duo Code Review on MR.")
         declare_event('excluded_files_from_duo_code_review', "Files were excluded from Duo Code Review.")
         declare_event('publish_duo_code_review_comments', "Duo Code Review comments were published.")
+        declare_event('create_duo_suggested_reviewers', "Duo suggested reviewers for a merge request.")
+        declare_event('assign_duo_suggested_reviewer',
+          "Duo suggested reviewers were added as reviewers to a merge request.")
+        declare_event('approve_merge_request_duo_code_review', "Duo Code Review approved a merge request.")
         declare_event('duo_workflow_workload_completed', "Duo Workflow workload was completed.")
         declare_event('fix_pipeline_suggestion_applied', "Fix pipeline suggestion was applied.")
         declare_event('fix_pipeline_suggestion_posted', "Fix pipeline suggestion was posted.")
@@ -64,6 +75,11 @@ module Types
           "An AI vulnerability resolution was requested with GitLab Duo.")
         declare_event('explain_vulnerability', "An AI explanation of a vulnerability was requested with GitLab Duo.")
         declare_event('resolve_feature_discovery_search', "Feature discovery search was resolved.")
+        declare_event('trigger_slack_duo', "Duo agent was triggered from a Slack mention.")
+        declare_event('fix_code', "Code fix was requested with the GitLab Duo Chat /fix command.")
+        declare_event('refactor_code', "Code refactor was requested with the GitLab Duo Chat /refactor command.")
+        declare_event('write_tests', "Test generation was requested with the GitLab Duo Chat /tests command.")
+        declare_event('explain_code', "Code explanation was requested with the GitLab Duo Chat /explain command.")
       end
     end
   end

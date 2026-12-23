@@ -12,6 +12,16 @@ module Gitlab
                                                 .to_i
                                                 .clamp(0, 1_000_000)
 
+          # The cache keeps up to 4 bytes (one UTF-8 character) over the limit, so a cached
+          # message that was cut is still longer than the limit and is reported as truncated.
+          TAG_MESSAGE_CACHE_SIZE_IN_BYTES = MAX_COMMIT_MESSAGE_SIZE_IN_BYTES + 4
+
+          def self.cached_tag_message(project, ref)
+            max_bytes = TAG_MESSAGE_CACHE_SIZE_IN_BYTES if Feature.enabled?(:ci_truncate_commit_tag_message, project)
+
+            project.repository.cached_tag_message(ref, max_bytes: max_bytes)
+          end
+
           def initialize(pipeline)
             @pipeline = pipeline
           end
@@ -89,22 +99,41 @@ module Gitlab
           def predefined_commit_tag_variables
             Gitlab::Ci::Variables::Collection.new.tap do |variables|
               append_variable(variables, key: 'CI_COMMIT_TAG') do
-                pipeline.ref if git_tag
+                pipeline.ref unless git_tag_message.nil?
               end
 
               append_variable(variables, key: 'CI_COMMIT_TAG_MESSAGE') do
-                next unless git_tag
+                strip_signature(git_tag_message_truncated) unless git_tag_message.nil?
+              end
 
-                strip_signature(git_tag.message)
+              if truncate_tag_message?
+                append_variable(variables, key: 'CI_COMMIT_TAG_MESSAGE_IS_TRUNCATED') do
+                  git_tag_message_truncated?.to_s unless git_tag_message.nil?
+                end
               end
             end
           end
           strong_memoize_attr :predefined_commit_tag_variables
 
-          def git_tag
-            pipeline.project.repository.find_tag(pipeline.ref)
+          def git_tag_message
+            self.class.cached_tag_message(pipeline.project, pipeline.ref)
           end
-          strong_memoize_attr :git_tag
+          strong_memoize_attr :git_tag_message
+
+          def git_tag_message_truncated
+            return git_tag_message unless git_tag_message_truncated?
+
+            truncate_in_bytes(git_tag_message, MAX_COMMIT_MESSAGE_SIZE_IN_BYTES).scrub('')
+          end
+
+          def git_tag_message_truncated?
+            truncate_tag_message? && git_tag_message.bytesize > MAX_COMMIT_MESSAGE_SIZE_IN_BYTES
+          end
+
+          def truncate_tag_message?
+            Feature.enabled?(:ci_truncate_commit_tag_message, pipeline.project)
+          end
+          strong_memoize_attr :truncate_tag_message?
 
           def predefined_merge_request_variables
             Gitlab::Ci::Variables::Collection.new.tap do |variables|
@@ -115,6 +144,13 @@ module Gitlab
               if merge_request_diff.present?
                 variables.append(key: 'CI_MERGE_REQUEST_DIFF_ID', value: merge_request_diff.id.to_s)
                 variables.append(key: 'CI_MERGE_REQUEST_DIFF_BASE_SHA', value: merge_request_diff.base_commit_sha)
+              end
+
+              # The target project is the actor so that fork pipelines, which run in the source project, follow it.
+              append_variable(variables, key: 'CI_MERGE_REQUEST_PIPELINE_BASE_SHA') do
+                if Feature.enabled?(:ci_merge_request_pipeline_base_sha, pipeline.merge_request.target_project)
+                  merge_request_pipeline_base_sha
+                end
               end
 
               variables.concat(pipeline.merge_request.predefined_variables)
@@ -135,6 +171,24 @@ module Gitlab
             pipeline.merge_request_diff
           end
           strong_memoize_attr :merge_request_diff
+
+          # @return [String, nil] the target branch commit that the pipeline builds on.
+          #   A two-dot diff from it to CI_COMMIT_SHA shows only the changes of the merge request.
+          def merge_request_pipeline_base_sha
+            return pipeline.target_sha if pipeline.target_sha.present?
+            return merge_request_diff.base_commit_sha if merge_request_diff&.base_commit_sha.present?
+
+            # No viewable diff has the pipeline commit as head, for example in an empty merge request,
+            # whose merge base is the pipeline commit itself.
+            merge_request = pipeline.merge_request
+            target_branch_sha = merge_request.target_branch_sha
+            return unless target_branch_sha
+
+            merge_request.target_project.repository.merge_base(pipeline.sha, target_branch_sha)
+          rescue Gitlab::Git::Repository::NoRepository
+            nil
+          end
+          strong_memoize_attr :merge_request_pipeline_base_sha
 
           def non_default_branch_pipeline?
             pipeline.branch? && !pipeline.default_branch?
@@ -188,7 +242,7 @@ module Gitlab
           strong_memoize_attr :git_commit_description
 
           def truncate_in_bytes(text, max_size)
-            text.byteslice(0, max_size)
+            text.truncate_bytes(max_size, omission: '')
           end
 
           def append_variable(variables, key:, &block)

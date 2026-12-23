@@ -17,7 +17,8 @@ module QA
       end
     end
 
-    describe 'Dora Metrics' do
+    # The optimize-vsa-test fixture group only exists on the legacy cell: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
+    describe 'Dora Metrics', :skip_cells do
       let(:admin_api_client) { Runtime::API::Client.as_admin }
 
       let(:group) { build(:sandbox, api_client: admin_api_client, path: 'optimize-vsa-test').reload! }

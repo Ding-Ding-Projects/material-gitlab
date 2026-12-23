@@ -8,7 +8,7 @@ export default {
   <section class="issuable-discussion">
     <div>
       <ul class="notes main-notes-list timeline">
-        <slot name="discussion"></slot>
+        <slot name="discussion" />
       </ul>
     </div>
   </section>

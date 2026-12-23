@@ -63,7 +63,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
         sign_in(first_owner)
       end
 
-      context 'mirror_user is unset' do
+      context 'when mirror_user is unset' do
         it 'sets up a pull mirror with the mirror user set to the signed-in user' do
           expect(project.mirror_user).to be_nil
 
@@ -76,7 +76,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
         end
       end
 
-      context 'mirror_user is not the current user' do
+      context 'when mirror_user is not the current user' do
         it 'sets up a pull mirror with the mirror user set to the signed-in user' do
           new_user = create(:user)
           project.add_maintainer(new_user)
@@ -145,6 +145,24 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
         end
       end
     end
+
+    context 'when the git import source is disabled #security' do
+      before do
+        stub_application_setting(import_sources: [])
+        sign_in(first_owner)
+      end
+
+      where(attribute: %i[import_url username_only_import_url])
+
+      with_them do
+        it 'does not store the URL without a pull mirror' do
+          do_put(project, mirror: false, attribute => url)
+
+          expect(flash[:alert]).to eq('git import source is disabled')
+          expect(project.reload.import_url).to be_nil
+        end
+      end
+    end
   end
 
   describe 'forcing an update on a pull mirror' do
@@ -158,12 +176,28 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
           .by(1)
       end
     end
+
+    context 'when sync_remote is given' do
+      it 'updates the remote mirrors instead of pulling' do
+        project = create(:project, :mirror, :remote_mirror)
+        sign_in(project.first_owner)
+
+        expect_next_found_instance_of(Project) do |found_project|
+          expect(found_project).to receive(:update_remote_mirrors)
+        end
+
+        put :update_now, params: {
+          namespace_id: project.namespace.to_param, project_id: project.to_param, sync_remote: true
+        }
+
+        expect(flash[:notice]).to eq('The remote repository is being updated...')
+      end
+    end
   end
 
   describe '#update' do
     let(:project) { create(:project, :mirror, :remote_mirror) }
     let(:first_owner) { project.first_owner }
-    let(:attributes) { { project: { mirror_user_id: first_owner.id, mirror_trigger_builds: 0 }, namespace_id: project.namespace.to_param, project_id: project.to_param } }
 
     before do
       sign_in(first_owner)
@@ -173,7 +207,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       Sidekiq::Testing.fake! { example.run }
     end
 
-    context 'JSON' do
+    context 'for JSON' do
       it 'processes a successful update' do
         do_put(project, { mirror: true, import_url: 'https://updated.example.com' }, format: :json)
 
@@ -308,7 +342,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       end
     end
 
-    context 'setting up project mirror branches setting' do
+    context 'when setting up project mirror branches setting' do
       it 'mirror all branches' do
         do_put(project, mirror: true, only_mirror_protected_branches: false, mirror_branch_regex: nil)
         project.reload

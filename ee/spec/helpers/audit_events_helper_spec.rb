@@ -160,12 +160,17 @@ RSpec.describe AuditEventsHelper, feature_category: :audit_events do
 
   describe '#audit_log_app_data' do
     let_it_be(:group) { build_stubbed(:group, :private) }
-    let_it_be(:events) { build_list(:group_audit_event, 5, entity_id: group.id) }
+    let_it_be(:user) { build_stubbed(:user) }
+    let_it_be(:events) { build_list(:audit_events_group_audit_event, 5, target_group: group) }
     let_it_be(:audit_event_definitions) do
       [
         { event_name: :add_gpg_key, feature_category: "compliance_management" },
         { event_name: :allow_author_approval_updated, feature_category: "compliance_management" }
       ]
+    end
+
+    before do
+      allow(helper).to receive(:current_user).and_return(user)
     end
 
     it 'returns the correct data' do

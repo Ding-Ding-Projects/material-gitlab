@@ -161,7 +161,7 @@ export default {
           <template v-for="(milestone, index) in milestonesToDisplay">
             <gl-link
               :key="milestone.id"
-              :href="milestone.webUrl"
+              :href="milestone.webPath"
               :data-milestone="milestone.id"
               :data-original="`%\&quot;${milestone.title}\&quot;`"
               data-reference-type="milestone"

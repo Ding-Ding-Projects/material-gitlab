@@ -14,7 +14,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
   let(:lfs_object) { LfsDownloadObject.new(oid: oid, size: size, link: download_link) }
   let(:local_request_setting) { false }
 
-  subject { described_class.new(project, lfs_object) }
+  subject(:service) { described_class.new(project, lfs_object) }
 
   before_all do
     ApplicationSetting.create_from_defaults
@@ -25,45 +25,29 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
     allow(project).to receive(:lfs_enabled?).and_return(true)
   end
 
-  shared_examples 'lfs temporal file is removed' do
-    it 'removes temporary file when process is completed' do
-      subject.execute
-
-      expect(File.exist?(subject.send(:tmp_filename))).to be false
-    end
-  end
-
   shared_examples 'no lfs object is created' do
-    it 'keeps the same lfs object count' do
-      expect { subject.execute }.not_to change { LfsObject.count }
+    it 'does not create an lfs object, logs the error, and removes the temp file', :aggregate_failures do
+      expect(service).to receive(:log_error)
+
+      result = nil
+      expect { result = service.execute }.not_to change { LfsObject.count }
+
+      expect(result[:status]).to eq :error
+      expect(File.exist?(service.send(:tmp_filename))).to be false
     end
-
-    it 'returns error result' do
-      expect(subject.execute[:status]).to eq :error
-    end
-
-    it 'an error is logged' do
-      expect(subject).to receive(:log_error)
-
-      subject.execute
-    end
-
-    it_behaves_like 'lfs temporal file is removed'
   end
 
   shared_examples 'lfs object is created' do
-    it 'creates and associate the LFS object to project' do
-      expect(subject).to receive(:download_and_save_file!).and_call_original
+    it 'creates and associates the LFS object to project, and removes the temp file', :aggregate_failures do
+      expect(service).to receive(:download_and_save_file!).and_call_original
 
-      expect { subject.execute }.to change { LfsObject.count }.by(1)
+      result = nil
+      expect { result = service.execute }.to change { LfsObject.count }.by(1)
+
       expect(LfsObject.first.projects).to include(project)
+      expect(result[:status]).to eq :success
+      expect(File.exist?(service.send(:tmp_filename))).to be false
     end
-
-    it 'returns success result' do
-      expect(subject.execute[:status]).to eq :success
-    end
-
-    it_behaves_like 'lfs temporal file is removed'
   end
 
   describe '#execute' do
@@ -74,21 +58,11 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
 
       it_behaves_like 'lfs object is created'
 
-      it 'has the same oid' do
-        subject.execute
+      it 'stores the correct oid, size, and content', :aggregate_failures do
+        service.execute
 
         expect(LfsObject.first.oid).to eq oid
-      end
-
-      it 'has the same size' do
-        subject.execute
-
         expect(LfsObject.first.size).to eq size
-      end
-
-      it 'stores the content' do
-        subject.execute
-
         expect(File.binread(LfsObject.first.file.file.file)).to eq lfs_content
       end
 
@@ -97,7 +71,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
 
         expect(Gitlab::HTTP).to receive(:get).with(anything, expected_options)
 
-        subject.execute
+        service.execute
       end
 
       it 'skips read_total_timeout', :aggregate_failures do
@@ -105,7 +79,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
 
         expect(ProjectCacheWorker).to receive(:perform_async).once
         expect(Gitlab::Metrics::System).not_to receive(:monotonic_time)
-        expect(subject.execute).to include(status: :success)
+        expect(service.execute).to include(status: :success)
       end
     end
 
@@ -117,9 +91,9 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
       it_behaves_like 'no lfs object is created'
 
       it 'raise StandardError exception' do
-        expect(subject).to receive(:download_and_save_file!).and_raise(StandardError)
+        expect(service).to receive(:download_and_save_file!).and_raise(StandardError)
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -131,7 +105,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
       it_behaves_like 'no lfs object is created'
 
       it 'retries to get LFS object 3 times before raising exception' do
-        subject.execute
+        service.execute
 
         expect(Gitlab::HTTP).to have_received(:get).exactly(3).times
       end
@@ -141,14 +115,16 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
       let(:redirect_link) { 'http://external-link' }
 
       before do
-        stub_full_request(download_link).to_return(status: 301, body: 'You are being redirected', headers: { 'Location' => redirect_link })
+        stub_full_request(download_link).to_return(
+          status: 301, body: 'You are being redirected', headers: { 'Location' => redirect_link }
+        )
         stub_full_request(redirect_link).to_return(body: lfs_content)
       end
 
       it_behaves_like 'lfs object is created'
 
       it 'correctly stores lfs object' do
-        subject.execute
+        service.execute
 
         new_lfs_object = LfsObject.first
 
@@ -167,29 +143,33 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
       it_behaves_like 'no lfs object is created'
 
       it 'raise SizeError exception' do
-        expect(subject).to receive(:download_and_save_file!).and_raise(described_class::SizeError)
+        expect(service).to receive(:download_and_save_file!).and_raise(described_class::SizeError)
 
-        subject.execute
+        service.execute
       end
     end
 
     context 'when downloaded lfs file has a different oid' do
       before do
         stub_full_request(download_link).to_return(body: lfs_content)
-        allow_any_instance_of(Digest::SHA256).to receive(:hexdigest).and_return('foobar')
+        allow_next_instance_of(Digest::SHA256) do |digest|
+          allow(digest).to receive(:hexdigest).and_return('foobar')
+        end
       end
 
       it_behaves_like 'no lfs object is created'
 
       it 'raise OidError exception' do
-        expect(subject).to receive(:download_and_save_file!).and_raise(described_class::OidError)
+        expect(service).to receive(:download_and_save_file!).and_raise(described_class::OidError)
 
-        subject.execute
+        service.execute
       end
     end
 
     context 'when an lfs object with the same oid already exists' do
-      let!(:existing_lfs_object) { create(:lfs_object, oid: oid) }
+      let_it_be(:lfs_content) { SecureRandom.random_bytes(10) }
+      let_it_be(:oid) { Digest::SHA256.hexdigest(lfs_content) }
+      let_it_be_with_reload(:existing_lfs_object) { create(:lfs_object, oid: oid) }
 
       before do
         stub_full_request(download_link).to_return(body: lfs_content)
@@ -198,7 +178,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
       it_behaves_like 'no lfs object is created'
 
       it 'does not update the file attached to the existing LfsObject' do
-        expect { subject.execute }
+        expect { service.execute }
           .not_to change { existing_lfs_object.reload.file.file.file }
       end
     end
@@ -206,21 +186,28 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
     context 'when credentials present' do
       let(:download_link_with_credentials) { "http://user:password@gitlab.com/#{oid}" }
       let(:lfs_object) { LfsDownloadObject.new(oid: oid, size: size, link: download_link_with_credentials) }
-      let!(:request_stub) { stub_full_request(download_link).with(headers: { 'Authorization' => 'Basic dXNlcjpwYXNzd29yZA==' }).to_return(body: lfs_content) }
+      let!(:request_stub) do
+        stub_full_request(download_link)
+          .with(headers: { 'Authorization' => 'Basic dXNlcjpwYXNzd29yZA==' })
+          .to_return(body: lfs_content)
+      end
 
       it 'the request adds authorization headers' do
-        subject.execute
+        service.execute
 
         expect(request_stub).to have_been_requested
       end
 
       context 'when Authorization header is present' do
         let(:auth_header) { { 'Authorization' => 'Basic 12345' } }
-        let(:lfs_object) { LfsDownloadObject.new(oid: oid, size: size, link: download_link_with_credentials, headers: auth_header) }
+        let(:lfs_object) do
+          LfsDownloadObject.new(oid: oid, size: size, link: download_link_with_credentials, headers: auth_header)
+        end
+
         let!(:request_stub) { stub_full_request(download_link).with(headers: auth_header).to_return(body: lfs_content) }
 
         it 'request uses the header auth' do
-          subject.execute
+          service.execute
 
           expect(request_stub).to have_been_requested
         end
@@ -243,15 +230,15 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
 
       with_them do
         it 'does not download the file' do
-          expect(subject).not_to receive(:download_lfs_file!)
+          expect(service).not_to receive(:download_lfs_file!)
 
-          expect { subject.execute }.not_to change { LfsObject.count }
+          expect { service.execute }.not_to change { LfsObject.count }
         end
       end
     end
 
     context 'when the URL points to a redirected URL' do
-      context 'that is blocked' do
+      context 'when it is blocked' do
         where(redirect_link: ['ftp://example.com', 'http://127.0.0.2', 'http://192.168.2.120'])
 
         with_them do
@@ -264,7 +251,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
         end
       end
 
-      context 'that is not blocked' do
+      context 'when it is not blocked' do
         let(:redirect_link) { "http://example.com/" }
 
         before do
@@ -279,23 +266,21 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
     context 'when the lfs object attributes are invalid' do
       let(:oid) { 'foobar' }
 
-      before do
-        expect(lfs_object).to be_invalid
-      end
-
       it_behaves_like 'no lfs object is created'
 
       it 'does not download the file' do
-        expect(subject).not_to receive(:download_lfs_file!)
+        expect(lfs_object).to be_invalid
+        expect(service).not_to receive(:download_lfs_file!)
 
-        subject.execute
+        service.execute
       end
     end
 
     context 'when a large lfs object with the same oid already exists' do
-      let!(:existing_lfs_object) { create(:lfs_object, :with_file, :correct_oid) }
+      let_it_be(:existing_lfs_object) { create(:lfs_object, :with_file, :correct_oid) }
 
       before do
+        project.reload
         stub_const("#{described_class}::LARGE_FILE_SIZE", 500)
         stub_full_request(download_link).to_return(body: lfs_content)
       end
@@ -304,17 +289,13 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
         let(:lfs_content) { existing_lfs_object.file.read }
 
         it 'calls link_existing_lfs_object!' do
-          expect(subject).to receive(:link_existing_lfs_object!)
+          expect(service).to receive(:link_existing_lfs_object!)
 
-          subject.execute
+          service.execute
         end
 
-        it 'returns success' do
-          expect(subject.execute).to eq({ status: :success })
-        end
-
-        it 'links existing lfs object to the project' do
-          expect { subject.execute }
+        it 'returns success and links existing lfs object to the project' do
+          expect { expect(service.execute).to eq({ status: :success }) }
             .to change { project.lfs_objects.include?(existing_lfs_object) }.from(false).to(true)
         end
       end
@@ -323,15 +304,13 @@ RSpec.describe Projects::LfsPointers::LfsDownloadService, feature_category: :sou
         let(:lfs_content) { SecureRandom.random_bytes(1000) }
         let(:oid) { existing_lfs_object.oid }
 
-        it 'raises oid mismatch error' do
-          expect(subject.execute).to eq({
-            status: :error,
-            message: "LFS file with oid #{oid} cannot be linked with an existing LFS object"
-          })
-        end
-
-        it 'does not change lfs objects' do
-          expect { subject.execute }.not_to change { project.lfs_objects }
+        it 'raises oid mismatch error without changing lfs objects' do
+          expect do
+            expect(service.execute).to eq({
+              status: :error,
+              message: "LFS file with oid #{oid} cannot be linked with an existing LFS object"
+            })
+          end.not_to change { project.lfs_objects }
         end
       end
     end

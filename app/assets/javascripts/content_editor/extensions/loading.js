@@ -15,6 +15,7 @@ export const loadingPlugin = new Plugin({
       return DecorationSet.empty;
     },
     apply(tr, set) {
+      // eslint-disable-next-line unicorn/no-array-callback-reference -- ProseMirror maps document positions.
       let transformedSet = set.map(tr.mapping, tr.doc);
       const action = tr.getMeta(this);
 
@@ -59,6 +60,10 @@ export default Node.create({
         default: null,
       },
     };
+  },
+
+  renderHTML() {
+    return ['span'];
   },
 
   addProseMirrorPlugins() {

@@ -9,7 +9,7 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import ProjectAttributesUpdateDrawer from 'ee/security_configuration/security_attributes/components/project_attributes_update_drawer.vue';
 import ProjectAttributesUpdateForm from 'ee/security_configuration/security_attributes/components/project_attributes_update_form.vue';
-import getSecurityCategoriesAndAttributes from 'ee/security_configuration/graphql/group_security_categories_and_attributes.query.graphql';
+import getProjectSecurityCategoriesAndAttributes from 'ee/security_configuration/graphql/project_security_categories_and_attributes.query.graphql';
 import ProjectSecurityAttributesUpdateMutation from 'ee/security_configuration/graphql/project_security_attributes_update.mutation.graphql';
 import { DRAWER_FLASH_CONTAINER_CLASS } from 'ee/security_configuration/components/security_attributes/constants';
 import { mockSecurityAttributeCategories } from './mock_data';
@@ -22,10 +22,10 @@ jest.mock('~/alert');
 describe('ProjectAttributesUpdateDrawer', () => {
   let wrapper;
 
-  const groupCategoriesQueryHandler = jest.fn().mockResolvedValue({
+  const projectCategoriesQueryHandler = jest.fn().mockResolvedValue({
     data: {
-      group: {
-        id: 'gid://gitlab/Group/group',
+      project: {
+        id: 'gid://gitlab/Project/1',
         securityCategories: mockSecurityAttributeCategories,
       },
     },
@@ -43,16 +43,16 @@ describe('ProjectAttributesUpdateDrawer', () => {
 
   const createComponent = (mountFn = shallowMountExtended) => {
     const apolloProvider = createMockApollo([
-      [getSecurityCategoriesAndAttributes, groupCategoriesQueryHandler],
+      [getProjectSecurityCategoriesAndAttributes, projectCategoriesQueryHandler],
       [ProjectSecurityAttributesUpdateMutation, updateAttributesMock],
     ]);
 
     wrapper = mountFn(ProjectAttributesUpdateDrawer, {
       propsData: {
         projectId: 'gid://gitlab/Project/1',
+        projectFullPath: 'path/to/project',
         selectedAttributes: [{ id: '1' }, { id: '2' }],
       },
-      provide: { groupFullPath: 'path/to/group' },
       apolloProvider,
       stubs: { GlDrawer },
       mocks: { $toast: { show: jest.fn() } },
@@ -97,6 +97,10 @@ describe('ProjectAttributesUpdateDrawer', () => {
   });
 
   describe('ready state', () => {
+    it('queries security categories through the project', () => {
+      expect(projectCategoriesQueryHandler).toHaveBeenCalledWith({ fullPath: 'path/to/project' });
+    });
+
     it('renders the form and hides the skeleton loader after loading', () => {
       expect(findForm().exists()).toBe(true);
       expect(findSkeleton().exists()).toBe(false);
@@ -155,8 +159,10 @@ describe('ProjectAttributesUpdateDrawer', () => {
       expect(findCancelButton().exists()).toBe(true);
     });
 
-    it('disables Save button when no changes are made', () => {
-      expect(findSubmitButton().props('disabled')).toBe(true);
+    describe('when no changes are made', () => {
+      it('disables Save button', () => {
+        expect(findSubmitButton().props('disabled')).toBe(true);
+      });
     });
 
     it('enables Save button after attributes update event from form', async () => {
@@ -167,9 +173,14 @@ describe('ProjectAttributesUpdateDrawer', () => {
       expect(findSubmitButton().props('disabled')).toBe(false);
     });
 
-    it('closes drawer when Cancel button is clicked', async () => {
-      await findCancelButton().vm.$emit('click');
-      expect(findDrawer().props('open')).toBe(false);
+    describe('when Cancel button is clicked', () => {
+      beforeEach(async () => {
+        await findCancelButton().vm.$emit('click');
+      });
+
+      it('closes drawer', () => {
+        expect(findDrawer().props('open')).toBe(false);
+      });
     });
   });
 });

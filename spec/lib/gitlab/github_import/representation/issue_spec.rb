@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe Gitlab::GithubImport::Representation::Issue, feature_category: :importers do
   let_it_be(:work_item_type_id) { build(:work_item_system_defined_type, :issue).id }
 
-  let(:created_at) { Time.new(2017, 1, 1, 12, 00) }
-  let(:updated_at) { Time.new(2017, 1, 1, 12, 15) }
+  let(:created_at) { Time.zone.local(2017, 1, 1, 12, 0) }
+  let(:updated_at) { Time.zone.local(2017, 1, 1, 12, 15) }
 
   shared_examples 'an Issue' do
     it 'returns an instance of Issue' do
@@ -67,7 +67,7 @@ RSpec.describe Gitlab::GithubImport::Representation::Issue, feature_category: :i
       end
 
       it 'is not a pull request' do
-        expect(issue.pull_request?).to eq(false)
+        expect(issue.pull_request?).to be(false)
       end
     end
   end
@@ -150,13 +150,13 @@ RSpec.describe Gitlab::GithubImport::Representation::Issue, feature_category: :i
     it 'returns true when the issue has labels assigned' do
       issue = described_class.new(label_names: %w[bug])
 
-      expect(issue.labels?).to eq(true)
+      expect(issue.labels?).to be(true)
     end
 
     it 'returns false when the issue has no labels assigned' do
       issue = described_class.new(label_names: [])
 
-      expect(issue.labels?).to eq(false)
+      expect(issue.labels?).to be(false)
     end
   end
 
@@ -164,13 +164,13 @@ RSpec.describe Gitlab::GithubImport::Representation::Issue, feature_category: :i
     it 'returns false for an issue' do
       issue = described_class.new(pull_request: false)
 
-      expect(issue.pull_request?).to eq(false)
+      expect(issue.pull_request?).to be(false)
     end
 
     it 'returns true for a pull request' do
       issue = described_class.new(pull_request: true)
 
-      expect(issue.pull_request?).to eq(true)
+      expect(issue.pull_request?).to be(true)
     end
   end
 
@@ -199,6 +199,39 @@ RSpec.describe Gitlab::GithubImport::Representation::Issue, feature_category: :i
       issue = described_class.new(github_identifiers.merge(other_attributes))
 
       expect(issue.github_identifiers).to eq(github_identifiers)
+    end
+  end
+
+  describe '#provider_id' do
+    let(:response) do
+      {
+        id: 1234,
+        number: 42,
+        title: 'My Issue',
+        body: 'This is my issue',
+        state: 'open',
+        assignees: [],
+        labels: [],
+        created_at: created_at,
+        updated_at: updated_at
+      }
+    end
+
+    it 'is the GitHub issue id from the API response' do
+      expect(described_class.from_api_response(response).provider_id).to eq(1234)
+    end
+
+    it 'survives the to_hash and from_json_hash round trip' do
+      issue = described_class.from_api_response(response)
+      round_tripped = described_class.from_json_hash(issue.to_hash.deep_stringify_keys)
+
+      expect(round_tripped.provider_id).to eq(1234)
+    end
+
+    it 'is nil for a payload serialized before provider_id existed' do
+      hash = described_class.from_api_response(response).to_hash.except(:provider_id)
+
+      expect(described_class.from_json_hash(hash.deep_stringify_keys).provider_id).to be_nil
     end
   end
 end

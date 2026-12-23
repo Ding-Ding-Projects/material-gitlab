@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use the Web Editor to create, upload, and edit text files directly in the GitLab UI.
 title: Web Editor
 ---
@@ -16,7 +16,7 @@ title: Web Editor
 The Web Editor is a browser-based tool for making changes to your GitLab repositories without
 local setup. You can:
 
-- Edit single files and view live Markdown previews.
+- Edit single files and preview your changes before you commit them.
 - Create new files and directories.
 - Upload and replace files.
 - Create branches and tags for version control.
@@ -48,17 +48,13 @@ To create a text file in the Web Editor:
 1. Select **Commit changes**.
 1. In the **Commit message** field, enter a reason for the commit.
 1. Choose one of the following options:
-
    - To create a file in the prefilled target branch, select **Commit changes**.
    - To create a file in a new branch and commit changes:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is cleared.
      1. Select **Commit changes**.
-
    - To create a file in a new branch, commit changes, and create a merge request:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is selected.
@@ -98,17 +94,13 @@ To edit a text file in the Web Editor:
 1. Select **Commit changes**.
 1. In the **Commit message** field, enter a reason for the commit.
 1. Choose one of the following options:
-
    - To edit a file from the prefilled target branch, select **Commit changes**.
    - To edit a file from a new branch and commit changes:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is cleared.
      1. Select **Commit changes**.
-
    - To edit a file from a new branch, commit changes, and create a merge request:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is selected.
@@ -120,19 +112,6 @@ To edit a text file in the Web Editor:
 > you can't commit your changes. The following error message is displayed:
 > `Someone edited the file the same time you did. Please check out the file and
 > make sure your change will not unintentionally remove theirs.`
-
-#### Markdown preview
-
-To preview a Markdown file in the Web Editor:
-
-1. In the top bar, select **Search or go to** and find your project.
-1. Go to the file you want to preview.
-1. Select **Edit** > **Edit single file**.
-1. Select the **Preview** tab.
-
-You can see a live Markdown preview alongside your content.
-
-To close the preview panel, select the **Write** tab.
 
 #### Link to specific lines
 
@@ -162,6 +141,27 @@ you can edit a file and commit changes. To do this:
    The following information is provided: `Your changes can be committed to <branch-name> because a merge request is open.`
 1. Select **Commit changes**.
 
+### Preview a file
+
+{{< history >}}
+
+- Preview for new files [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253963) in GitLab 19.4.
+
+{{< /history >}}
+
+When you create or edit a file in the Web Editor, you can preview your content before you commit it.
+
+To preview your content, select the **Preview** tab.
+What you see depends on the file extension:
+
+- Markdown files show a live preview beside your content that updates as you type.
+- Other markup files, such as AsciiDoc, Org, and reStructuredText, show rendered markup.
+- All other files show a diff of your changes.
+
+To go back to your content, select the **Write** tab.
+
+When you edit a file that is not a markup file, the tab is labeled **Preview changes**.
+
 ### Upload a file
 
 To upload a file in the Web Editor:
@@ -172,17 +172,13 @@ To upload a file in the Web Editor:
 1. Drop or upload the file you want to add.
 1. In the **Commit message** field, enter a reason for the commit.
 1. Choose one of the following options:
-
    - To upload a file from the prefilled target branch, select **Commit changes**.
    - To upload a file from a new branch and commit changes:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is cleared.
      1. Select **Commit changes**.
-
    - To upload a file from a new branch, commit changes, and create a merge request:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is selected.
@@ -198,17 +194,13 @@ To delete a file in the Web Editor:
 1. Select **Delete**.
 1. In **Commit message**, enter a reason for the commit.
 1. Choose between the following options:
-
    - To delete a file from the prefilled target branch, select **Commit changes**.
    - To delete a file from a new branch and commit changes:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is cleared.
      1. Select **Commit changes**.
-
    - To delete a file from a new branch, commit changes, and create a merge request:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is selected.
@@ -230,17 +222,13 @@ To replace a file in the Web Editor:
 1. Drop or upload the file you want to upload and replace the existing one.
 1. In **Commit message**, enter a reason for the commit.
 1. Choose between the following options:
-
    - To replace a file from the prefilled target branch, select **Commit changes**.
    - To replace a file from a new branch and commit changes:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is cleared.
      1. Select **Commit changes**.
-
    - To replace a file from a new branch, commit changes, and create a merge request:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is selected.
@@ -289,17 +277,13 @@ To create a directory in the Web Editor:
 1. In the **Directory name** field, enter your directory name.
 1. In **Commit message**, enter a reason for the commit.
 1. Choose between the following options:
-
    - To create a directory from the prefilled target branch, select **Commit changes**.
    - To create a directory from a new branch and commit changes:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is cleared.
      1. Select **Commit changes**.
-
    - To create a directory from a new branch, commit changes, and create a merge request:
-
      1. Select **Commit to a new branch**.
      1. Enter a branch name.
      1. Ensure the **Create a merge request for this change** checkbox is selected.

@@ -4,5 +4,5 @@ class TriggerVariableEntity < Grape::Entity
   include RequestAwareEntity
 
   expose :key, :public
-  expose :value, if: ->(_, _) { can?(request.current_user, :admin_build, request.project) }
+  expose :value, if: ->(_, _) { Ability.allowed?(request.current_user, :admin_build, request.project) }
 end

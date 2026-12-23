@@ -1,12 +1,23 @@
 import { nextTick } from 'vue';
+import MockAdapter from 'axios-mock-adapter';
+import {
+  HTTP_STATUS_OK,
+  HTTP_STATUS_UNAUTHORIZED,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+} from '@gitlab/frontend-utils';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
 import simplePoll from '~/lib/utils/simple_poll';
 import App from '~/observability/components/app.vue';
-import { MAX_POLLING_ATTEMPTS, POLLING_TIMEOUT, TIMEOUTS } from '~/observability/constants';
+import {
+  MAX_POLLING_ATTEMPTS,
+  POLLING_TIMEOUT,
+  MAX_BFF_SESSION_ATTEMPTS,
+  BFF_SESSION_TIMEOUT,
+  TIMEOUTS,
+} from '~/observability/constants';
 import iframeNavigator from '~/observability/iframe_navigator';
-import * as cryptoModule from '~/observability/utils/nonce';
 import { AuthManager } from '~/observability/utils/auth_manager';
 
 jest.mock('~/observability/constants', () => ({
@@ -40,13 +51,6 @@ jest.mock('~/observability/iframe_navigator', () => ({
 }));
 
 jest.mock('~/observability/utils/nonce', () => ({
-  encryptPayload: jest.fn().mockResolvedValue({
-    encrypted: [1, 2, 3, 4],
-    salt: [5, 6, 7, 8],
-    iv: [9, 10, 11, 12],
-    algorithm: 'AES-GCM',
-    timestamp: Date.now(),
-  }),
   generateNonce: jest.fn(() => 'test-nonce-12345678901234567890123456'),
 }));
 
@@ -56,6 +60,7 @@ const DEFAULTS = {
   TOKENS: { accessJwt: 'access-token-123', refreshJwt: 'refresh-token-456' },
   TITLE: 'Observability',
   POLLING_ENDPOINT: '/-/observability/traces-explorer.json',
+  SESSION_ENDPOINT: '/groups/my-group/-/observability/session',
 };
 
 describe('Observability App Component', () => {
@@ -110,14 +115,6 @@ describe('Observability App Component', () => {
   beforeEach(() => {
     jest.useFakeTimers({ legacyFakeTimers: true });
     jest.clearAllMocks();
-
-    cryptoModule.encryptPayload.mockResolvedValue({
-      encrypted: [1, 2, 3, 4],
-      salt: [5, 6, 7, 8],
-      iv: [9, 10, 11, 12],
-      algorithm: 'AES-GCM',
-      timestamp: Date.now(),
-    });
 
     global.crypto = {
       getRandomValues: jest.fn((array) => array.fill(1)),
@@ -247,28 +244,36 @@ describe('Observability App Component', () => {
       axiosGetSpy.mockRestore();
     });
 
-    it.each([
+    describe.each([
       ['empty', {}],
       ['loading status', { status: 'loading' }],
-    ])('calls simplePoll when tokens are %s', async (_, authTokens) => {
-      simplePoll.mockClear();
-      axiosGetSpy.mockResolvedValueOnce({
-        data: { auth_tokens: { access_jwt: 'a', refresh_jwt: 'r' } },
+    ])('when tokens are %s', (_, authTokens) => {
+      beforeEach(async () => {
+        simplePoll.mockClear();
+        axiosGetSpy.mockResolvedValueOnce({
+          data: { auth_tokens: { access_jwt: 'a', refresh_jwt: 'r' } },
+        });
+
+        await setupComponent({ authTokens });
+        await waitForPromises();
       });
 
-      await setupComponent({ authTokens });
-      await waitForPromises();
-
-      expect(simplePoll).toHaveBeenCalledWith(expect.any(Function), {
-        timeout: POLLING_TIMEOUT,
+      it('calls simplePoll', () => {
+        expect(simplePoll).toHaveBeenCalledWith(expect.any(Function), {
+          timeout: POLLING_TIMEOUT,
+        });
       });
     });
 
-    it('skips polling when tokens are present', async () => {
-      simplePoll.mockClear();
-      await setupComponent({ authTokens: DEFAULTS.TOKENS });
+    describe('when tokens are present', () => {
+      beforeEach(async () => {
+        simplePoll.mockClear();
+        await setupComponent({ authTokens: DEFAULTS.TOKENS });
+      });
 
-      expect(simplePoll).not.toHaveBeenCalled();
+      it('skips polling', () => {
+        expect(simplePoll).not.toHaveBeenCalled();
+      });
     });
 
     it('initializes auth with tokens on successful poll', async () => {
@@ -288,44 +293,52 @@ describe('Observability App Component', () => {
       );
     });
 
-    it('shows error after auth timeout when iframe never loads', async () => {
-      axiosGetSpy.mockResolvedValueOnce({
-        data: { auth_tokens: { access_jwt: 'a', refresh_jwt: 'r' } },
-      });
-
-      await setupComponent({ authTokens: {} });
-      await waitForPromises();
-
-      expect(wrapper.findByTestId('o11y-loading-status').exists()).toBe(true);
-
-      jest.advanceTimersByTime(TIMEOUTS.AUTH_TIMEOUT);
-      await nextTick();
-
-      expect(wrapper.findByTestId('o11y-loading-status').exists()).toBe(false);
-      expect(wrapper.findByTestId('o11y-error-status').exists()).toBe(true);
-    });
-
-    it('updates authTokensStatus when status is present in response', async () => {
-      axiosGetSpy
-        .mockResolvedValueOnce({
-          data: { auth_tokens: { status: 'provisioning' } },
-        })
-        .mockResolvedValueOnce({
+    describe('when iframe never loads', () => {
+      beforeEach(async () => {
+        axiosGetSpy.mockResolvedValueOnce({
           data: { auth_tokens: { access_jwt: 'a', refresh_jwt: 'r' } },
         });
 
-      await setupComponent({ authTokens: {} });
-      await waitForPromises();
-      await nextTick();
+        await setupComponent({ authTokens: {} });
+        await waitForPromises();
+      });
 
-      expect(wrapper.findByTestId('o11y-loading-status').exists()).toBe(true);
+      it('shows error after auth timeout', async () => {
+        expect(wrapper.findByTestId('o11y-loading-status').exists()).toBe(true);
 
-      jest.runOnlyPendingTimers();
-      await waitForPromises();
-      await nextTick();
+        jest.advanceTimersByTime(TIMEOUTS.AUTH_TIMEOUT);
+        await nextTick();
 
-      expect(axiosGetSpy).toHaveBeenCalledTimes(2);
-      expect(AuthManager).toHaveBeenCalled();
+        expect(wrapper.findByTestId('o11y-loading-status').exists()).toBe(false);
+        expect(wrapper.findByTestId('o11y-error-status').exists()).toBe(true);
+      });
+    });
+
+    describe('when status is present in response', () => {
+      beforeEach(async () => {
+        axiosGetSpy
+          .mockResolvedValueOnce({
+            data: { auth_tokens: { status: 'provisioning' } },
+          })
+          .mockResolvedValueOnce({
+            data: { auth_tokens: { access_jwt: 'a', refresh_jwt: 'r' } },
+          });
+
+        await setupComponent({ authTokens: {} });
+        await waitForPromises();
+        await nextTick();
+      });
+
+      it('updates authTokensStatus', async () => {
+        expect(wrapper.findByTestId('o11y-loading-status').exists()).toBe(true);
+
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+        await nextTick();
+
+        expect(axiosGetSpy).toHaveBeenCalledTimes(2);
+        expect(AuthManager).toHaveBeenCalled();
+      });
     });
 
     it('shows error on terminal client error (4xx)', async () => {
@@ -353,25 +366,179 @@ describe('Observability App Component', () => {
       expect(AuthManager).toHaveBeenCalled();
     });
 
-    it('shows provisioning warning when max attempts reached with provisioning status', async () => {
-      for (let i = 0; i < MAX_POLLING_ATTEMPTS + 1; i += 1) {
-        axiosGetSpy.mockResolvedValueOnce({
-          data: { auth_tokens: { status: 'provisioning' } },
+    describe('when max attempts reached with provisioning status', () => {
+      beforeEach(async () => {
+        for (let i = 0; i < MAX_POLLING_ATTEMPTS + 1; i += 1) {
+          axiosGetSpy.mockResolvedValueOnce({
+            data: { auth_tokens: { status: 'provisioning' } },
+          });
+        }
+
+        await setupComponent({ authTokens: {} });
+
+        await Array.from({ length: MAX_POLLING_ATTEMPTS }).reduce(
+          (promise) =>
+            promise.then(() => waitForPromises()).then(() => jest.runOnlyPendingTimers()),
+          Promise.resolve(),
+        );
+        await waitForPromises();
+        await nextTick();
+      });
+
+      it('shows provisioning warning', () => {
+        expectSingleAlert({
+          variant: 'warning',
+          text: 'The observability service is still initializing. Please try again in a few minutes.',
         });
-      }
+      });
+    });
+  });
 
-      await setupComponent({ authTokens: {} });
+  describe('Backend-for-frontend session flow', () => {
+    let axiosMock;
 
-      await Array.from({ length: MAX_POLLING_ATTEMPTS }).reduce(
+    beforeEach(() => {
+      axiosMock = new MockAdapter(axios);
+    });
+
+    afterEach(() => {
+      axiosMock.restore();
+    });
+
+    const exhaustBffAttempts = async () => {
+      await Array.from({ length: MAX_BFF_SESSION_ATTEMPTS }).reduce(
         (promise) => promise.then(() => waitForPromises()).then(() => jest.runOnlyPendingTimers()),
         Promise.resolve(),
       );
       await waitForPromises();
       await nextTick();
+    };
 
-      expectSingleAlert({
-        variant: 'warning',
-        text: 'The observability service is still initializing. Please try again in a few minutes.',
+    describe('when sessionEndpoint is set and the BFF endpoint returns tokens', () => {
+      beforeEach(async () => {
+        AuthManager.mockClear();
+        axiosMock.onPost(DEFAULTS.SESSION_ENDPOINT).reply(HTTP_STATUS_OK, {
+          auth_tokens: { access_jwt: 'bff-access', refresh_jwt: 'bff-refresh' },
+        });
+
+        await setupComponent({
+          authTokens: {},
+          sessionEndpoint: DEFAULTS.SESSION_ENDPOINT,
+        });
+        await waitForPromises();
+      });
+
+      it('fetches the BFF session endpoint instead of polling', () => {
+        expect(axiosMock.history.post).toHaveLength(1);
+        expect(axiosMock.history.post[0].url).toBe(DEFAULTS.SESSION_ENDPOINT);
+        expect(axiosMock.history.get).toHaveLength(0);
+        expect(simplePoll).toHaveBeenCalledWith(expect.any(Function), {
+          timeout: BFF_SESSION_TIMEOUT,
+        });
+      });
+
+      it('initializes auth with the returned tokens', () => {
+        expect(AuthManager).toHaveBeenCalledWith(
+          expect.any(String),
+          { accessJwt: 'bff-access', refreshJwt: 'bff-refresh' },
+          expect.any(String),
+        );
+      });
+    });
+
+    describe.each([
+      [
+        'when the BFF endpoint returns no tokens',
+        () =>
+          axiosMock
+            .onPost(DEFAULTS.SESSION_ENDPOINT)
+            .reply(HTTP_STATUS_OK, { error: 'authentication failed' }),
+      ],
+      [
+        'when the BFF request rejects',
+        () => axiosMock.onPost(DEFAULTS.SESSION_ENDPOINT).reply(HTTP_STATUS_UNAUTHORIZED),
+      ],
+    ])('%s', (_, mockAxios) => {
+      beforeEach(async () => {
+        mockAxios();
+
+        await setupComponent({
+          authTokens: {},
+          sessionEndpoint: DEFAULTS.SESSION_ENDPOINT,
+        });
+        await exhaustBffAttempts();
+      });
+
+      it('shows the error state after exhausting retries', () => {
+        expect(axiosMock.history.post).toHaveLength(MAX_BFF_SESSION_ATTEMPTS);
+        expect(wrapper.findByTestId('o11y-error-status').exists()).toBe(true);
+      });
+    });
+
+    describe('when the first request fails transiently', () => {
+      beforeEach(async () => {
+        AuthManager.mockClear();
+        axiosMock
+          .onPost(DEFAULTS.SESSION_ENDPOINT)
+          .replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR)
+          .onPost(DEFAULTS.SESSION_ENDPOINT)
+          .reply(HTTP_STATUS_OK, {
+            auth_tokens: { access_jwt: 'bff-access', refresh_jwt: 'bff-refresh' },
+          });
+
+        await setupComponent({
+          authTokens: {},
+          sessionEndpoint: DEFAULTS.SESSION_ENDPOINT,
+        });
+        await waitForPromises();
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+      });
+
+      it('retries and initializes auth on success', () => {
+        expect(axiosMock.history.post).toHaveLength(2);
+        expect(AuthManager).toHaveBeenCalledWith(
+          expect.any(String),
+          { accessJwt: 'bff-access', refreshJwt: 'bff-refresh' },
+          expect.any(String),
+        );
+        expect(wrapper.findByTestId('o11y-error-status').exists()).toBe(false);
+      });
+    });
+
+    describe('when unmounted mid-request', () => {
+      let resolveResponse;
+
+      beforeEach(async () => {
+        AuthManager.mockClear();
+        let requestStarted;
+        const requestStartedPromise = new Promise((resolve) => {
+          requestStarted = resolve;
+        });
+        axiosMock.onPost(DEFAULTS.SESSION_ENDPOINT).reply(() => {
+          requestStarted();
+          return new Promise((resolve) => {
+            resolveResponse = () =>
+              resolve([
+                HTTP_STATUS_OK,
+                { auth_tokens: { access_jwt: 'bff-access', refresh_jwt: 'bff-refresh' } },
+              ]);
+          });
+        });
+
+        await setupComponent({
+          authTokens: {},
+          sessionEndpoint: DEFAULTS.SESSION_ENDPOINT,
+        });
+        await requestStartedPromise;
+        wrapper.destroy();
+      });
+
+      it('does not initialize auth after the response resolves', async () => {
+        resolveResponse();
+        await waitForPromises();
+
+        expect(AuthManager).not.toHaveBeenCalled();
       });
     });
   });
@@ -390,18 +557,22 @@ describe('Observability App Component', () => {
       expect(iframeSrc).toContain('search=myservice');
     });
 
-    it('builds a clean iframe URL when no query params are present', async () => {
-      delete window.location;
-      window.location = new URL('https://gitlab.com/group/project/-/observability');
+    describe('when no query params are present', () => {
+      beforeEach(async () => {
+        delete window.location;
+        window.location = new URL('https://gitlab.com/group/project/-/observability');
 
-      await setupComponent({
-        o11yUrl: 'https://o11y.gitlab.com',
-        path: 'traces-explorer',
+        await setupComponent({
+          o11yUrl: 'https://o11y.gitlab.com',
+          path: 'traces-explorer',
+        });
       });
 
-      expect(wrapper.find('iframe').attributes('src')).toBe(
-        'https://o11y.gitlab.com/traces-explorer',
-      );
+      it('builds a clean iframe URL', () => {
+        expect(wrapper.find('iframe').attributes('src')).toBe(
+          'https://o11y.gitlab.com/traces-explorer',
+        );
+      });
     });
 
     it('passes query params to AuthManager as part of targetPath', async () => {
@@ -425,19 +596,23 @@ describe('Observability App Component', () => {
       );
     });
 
-    it('passes only the pathname to AuthManager as targetPath when no query params are present', async () => {
-      AuthManager.mockClear();
+    describe('when no query params are present for AuthManager', () => {
+      beforeEach(async () => {
+        AuthManager.mockClear();
 
-      await setupComponent({
-        o11yUrl: 'https://o11y.gitlab.com',
-        path: 'logs/logs-explorer',
+        await setupComponent({
+          o11yUrl: 'https://o11y.gitlab.com',
+          path: 'logs/logs-explorer',
+        });
       });
 
-      expect(AuthManager).toHaveBeenCalledWith(
-        'https://o11y.gitlab.com',
-        DEFAULTS.TOKENS,
-        '/logs/logs-explorer',
-      );
+      it('passes only the pathname to AuthManager as targetPath', () => {
+        expect(AuthManager).toHaveBeenCalledWith(
+          'https://o11y.gitlab.com',
+          DEFAULTS.TOKENS,
+          '/logs/logs-explorer',
+        );
+      });
     });
   });
 
@@ -597,41 +772,65 @@ describe('Observability App Component', () => {
       expect(findExitButton().exists()).toBe(false);
     });
 
-    it('Escape key exits fullscreen when fullscreen is active', async () => {
-      await setupAuthenticated();
-      await clickEnterButton();
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      await nextTick();
-      expect(document.documentElement.classList.contains('o11y-fullscreen')).toBe(false);
+    describe('when fullscreen is active', () => {
+      beforeEach(async () => {
+        await setupAuthenticated();
+        await clickEnterButton();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await nextTick();
+      });
+
+      it('Escape key exits fullscreen', () => {
+        expect(document.documentElement.classList.contains('o11y-fullscreen')).toBe(false);
+      });
     });
 
-    it('Escape key does nothing when not in fullscreen', async () => {
-      await setupAuthenticated();
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      await nextTick();
-      expect(document.documentElement.classList.contains('o11y-fullscreen')).toBe(false);
+    describe('when not in fullscreen', () => {
+      beforeEach(async () => {
+        await setupAuthenticated();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await nextTick();
+      });
+
+      it('Escape key does nothing', () => {
+        expect(document.documentElement.classList.contains('o11y-fullscreen')).toBe(false);
+      });
     });
 
-    it('removes o11y-fullscreen class and keydown listener on beforeUnmount when fullscreen is active', async () => {
-      await setupAuthenticated();
-      await clickEnterButton();
+    describe('on beforeUnmount', () => {
+      let removeSpy;
 
-      const removeSpy = jest.spyOn(document, 'removeEventListener');
-      fullscreenWrapper.vm.$options.beforeUnmount.call(fullscreenWrapper.vm);
+      afterEach(() => {
+        removeSpy.mockRestore();
+      });
 
-      expect(document.documentElement.classList.contains('o11y-fullscreen')).toBe(false);
-      expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function));
-      removeSpy.mockRestore();
-    });
+      describe('with fullscreen active', () => {
+        beforeEach(async () => {
+          await setupAuthenticated();
+          await clickEnterButton();
 
-    it('does not remove keydown listener on beforeUnmount when not in fullscreen', async () => {
-      const removeSpy = jest.spyOn(document, 'removeEventListener');
-      await setupAuthenticated();
+          removeSpy = jest.spyOn(document, 'removeEventListener');
+          fullscreenWrapper.destroy();
+        });
 
-      fullscreenWrapper.vm.$options.beforeUnmount.call(fullscreenWrapper.vm);
+        it('removes o11y-fullscreen class and keydown listener', () => {
+          expect(document.documentElement.classList.contains('o11y-fullscreen')).toBe(false);
+          expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function));
+        });
+      });
 
-      expect(removeSpy).not.toHaveBeenCalledWith('keydown', expect.any(Function));
-      removeSpy.mockRestore();
+      describe('without fullscreen', () => {
+        beforeEach(async () => {
+          removeSpy = jest.spyOn(document, 'removeEventListener');
+          await setupAuthenticated();
+
+          fullscreenWrapper.destroy();
+        });
+
+        it('does not remove keydown listener', () => {
+          expect(removeSpy).not.toHaveBeenCalledWith('keydown', expect.any(Function));
+        });
+      });
     });
 
     it('announces entering fullscreen for screen readers', async () => {
@@ -679,7 +878,7 @@ describe('Observability App Component', () => {
     it('deregisters iframe navigator on destroy', async () => {
       await setupComponent();
 
-      wrapper.vm.$options.beforeUnmount.call(wrapper.vm);
+      wrapper.destroy();
 
       expect(iframeNavigator.deregister).toHaveBeenCalled();
     });

@@ -2,6 +2,7 @@
 import {
   GlTooltipDirective,
   GlLink,
+  GlButtonGroup,
   GlButton,
   GlSearchBoxByClick,
   GlSprintf,
@@ -22,15 +23,10 @@ export default {
     scrollToNextResult: s__('Job|Scroll to next result'),
     scrollToPreviousResult: s__('Job|Scroll to previous result'),
     showRawButtonLabel: s__('Job|Show complete raw'),
-    searchPlaceholder: s__('Job|Search visible log output'),
-    noResults: s__('Job|No search results found'),
-    logLineNumberNotFound: s__('Job|We could not find this element'),
-    enterFullscreen: s__('Job|Show full screen'),
-    exitFullScreen: s__('Job|Exit full screen'),
-    fullScreenNotAvailable: s__('Job|Full screen mode is not available'),
   },
   components: {
     GlLink,
+    GlButtonGroup,
     GlButton,
     GlSearchBoxByClick,
     GlSprintf,
@@ -122,10 +118,13 @@ export default {
     shouldDisableJumpToFailures() {
       return !this.hasFailures;
     },
+    fullScreenButtonLabel() {
+      return this.fullScreenEnabled ? s__('Job|Exit full screen') : s__('Job|Show full screen');
+    },
     fullScreenTooltipContent() {
       return this.fullScreenModeAvailable
-        ? this.$options.i18n.enterFullscreen
-        : this.$options.i18n.fullScreenNotAvailable;
+        ? this.fullScreenButtonLabel
+        : s__('Job|Full screen mode is not available');
     },
   },
   mounted() {
@@ -187,11 +186,8 @@ export default {
       this.$emit('scroll-job-log-bottom');
       this.failureIndex = 0;
     },
-    handleFullscreenMode() {
-      this.$emit('enter-fullscreen');
-    },
-    handleExitFullscreenMode() {
-      this.$emit('exit-fullscreen');
+    handleToggleFullscreenMode() {
+      this.$emit(this.fullScreenEnabled ? 'exit-fullscreen' : 'enter-fullscreen');
     },
     async searchJobLog() {
       this.searchResults = [];
@@ -235,10 +231,10 @@ export default {
 
           this.$toast.show(message);
         } else {
-          this.$toast.show(this.$options.i18n.logLineNumberNotFound);
+          this.$toast.show(s__('Job|We could not find this element'));
         }
       } else {
-        this.$toast.show(this.$options.i18n.noResults);
+        this.$toast.show(s__('Job|No search results found'));
       }
     },
   },
@@ -250,7 +246,7 @@ export default {
   <div
     class="top-bar js-job-log-top-bar gl-flex gl-flex-wrap gl-items-center gl-justify-between gl-gap-3"
   >
-    <div class="gl-hidden gl-truncate @sm/panel:gl-block">
+    <div class="gl-hidden gl-truncate @md/panel:gl-block">
       <!-- truncated log information -->
       <span data-testid="showing-last">
         <template v-if="isJobLogSizeVisible">
@@ -280,12 +276,12 @@ export default {
     </div>
 
     <div class="gl-flex gl-flex-wrap gl-gap-3">
-      <slot name="controllers"> </slot>
+      <slot name="controllers" />
 
       <gl-search-box-by-click
         v-model="searchTerm"
         class="gl-w-30 gl-grow gl-flex-nowrap"
-        :placeholder="$options.i18n.searchPlaceholder"
+        :placeholder="s__('Job|Search visible log output')"
         :wrapper-attributes="$options.jobLogTestId"
         @clear="handleClearSearch"
         @submit="searchJobLog"
@@ -293,29 +289,30 @@ export default {
 
       <div class="gl-flex gl-gap-2">
         <!-- links -->
-        <div v-gl-tooltip :title="$options.i18n.scrollToPreviousResult">
+        <gl-button-group>
           <gl-button
+            v-gl-tooltip
+            :title="$options.i18n.scrollToPreviousResult"
             :aria-label="$options.i18n.scrollToPreviousResult"
             :disabled="!canGoToPreviousResult"
             data-testid="job-scroll-to-prev-btn"
             icon="chevron-up"
             @click="scrollToSearchResult('prev')"
           />
-        </div>
-
-        <div v-gl-tooltip :title="$options.i18n.scrollToNextResult">
           <gl-button
+            v-gl-tooltip
+            :title="$options.i18n.scrollToNextResult"
             :aria-label="$options.i18n.scrollToNextResult"
             :disabled="!canGoToNextResult"
             data-testid="job-scroll-to-next-btn"
             icon="chevron-down"
             @click="scrollToSearchResult('next')"
           />
-        </div>
+        </gl-button-group>
 
         <gl-button
           v-if="rawPath"
-          v-gl-tooltip.body
+          v-gl-tooltip
           :title="$options.i18n.showRawButtonLabel"
           :aria-label="$options.i18n.showRawButtonLabel"
           :href="rawPath"
@@ -325,57 +322,47 @@ export default {
         <!-- eo links -->
 
         <!-- scroll buttons -->
-        <div v-gl-tooltip :title="$options.i18n.scrollToNextFailureButtonLabel">
+        <gl-button-group>
           <gl-button
+            v-gl-tooltip
+            :title="$options.i18n.scrollToNextFailureButtonLabel"
             :aria-label="$options.i18n.scrollToNextFailureButtonLabel"
             :disabled="shouldDisableJumpToFailures"
             data-testid="job-top-bar-scroll-to-failure"
             icon="soft-wrap"
             @click="handleScrollToNextFailure"
           />
-        </div>
-
-        <div v-gl-tooltip :title="$options.i18n.scrollToTopButtonLabel">
           <gl-button
+            v-gl-tooltip
+            :title="$options.i18n.scrollToTopButtonLabel"
             :disabled="isScrollTopDisabled"
             data-testid="job-top-bar-scroll-top"
             icon="scroll_up"
             :aria-label="$options.i18n.scrollToTopButtonLabel"
             @click="handleScrollToTop"
           />
-        </div>
-
-        <div v-gl-tooltip :title="$options.i18n.scrollToBottomButtonLabel">
           <gl-button
+            v-gl-tooltip
+            :title="$options.i18n.scrollToBottomButtonLabel"
             :disabled="isScrollBottomDisabled"
             data-testid="job-top-bar-scroll-bottom"
             icon="scroll_down"
             :aria-label="$options.i18n.scrollToBottomButtonLabel"
             @click="handleScrollToBottom"
           />
-        </div>
+        </gl-button-group>
         <!-- eo scroll buttons -->
 
-        <div v-gl-tooltip :title="fullScreenTooltipContent">
-          <gl-button
-            v-if="!fullScreenEnabled"
-            :disabled="!fullScreenModeAvailable"
-            :aria-label="$options.i18n.enterFullscreen"
-            data-testid="job-top-bar-enter-fullscreen"
-            icon="maximize"
-            @click="handleFullscreenMode"
-          />
-        </div>
-
-        <div v-gl-tooltip :title="$options.i18n.exitFullScreen">
-          <gl-button
-            v-if="fullScreenEnabled"
-            :aria-label="$options.i18n.exitFullScreen"
-            data-testid="job-top-bar-exit-fullscreen"
-            icon="minimize"
-            @click="handleExitFullscreenMode"
-          />
-        </div>
+        <gl-button
+          v-gl-tooltip
+          category="tertiary"
+          :title="fullScreenTooltipContent"
+          :aria-label="fullScreenButtonLabel"
+          :disabled="!fullScreenModeAvailable"
+          :icon="fullScreenEnabled ? 'minimize' : 'maximize'"
+          data-testid="job-top-bar-toggle-fullscreen"
+          @click="handleToggleFullscreenMode"
+        />
       </div>
     </div>
   </div>

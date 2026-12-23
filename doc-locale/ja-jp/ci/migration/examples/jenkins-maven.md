@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: MavenビルドをJenkinsからに移行する
 ---
 
@@ -83,7 +83,7 @@ pipeline {
 
 前の例はすべてわずかに異なりますが、同じパイプライン設定でに移行できます。
 
-前提要件: 
+前提条件: 
 
 - シェルexecutorを備えた
 - シェルランナーにインストールされているMaven 3.6.3およびJava 11 JDK
@@ -138,7 +138,7 @@ install-JAR:
 
 Jenkinsのサンプルと同様に、このビルド処理を処理するために永続的なマシンを使用する代わりに、この例では一時的なDockerコンテナを使用して実行を処理します。コンテナを使用すると、仮想マシンとそれにインストールされているMavenバージョンをメンテナンスする必要がなくなります。また、パイプラインの機能を展開および拡張する柔軟性も向上します。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトで使用できるDocker executorを備えた。GitLab.comを使用している場合は、パブリックインスタンスRunnerを使用できます。
 

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: To remove unwanted large files from a Git repository and reduce its storage size, use the filter-repo command.
 title: Reduce repository size
 ---
@@ -32,6 +32,10 @@ Information about commits, including file content, is cached in the database, an
 even after it has been removed from the repository. To remove sensitive data, use the method
 described in [remove blobs](../../user/project/repository/repository_size.md#remove-blobs).
 
+Start from a project export rather than a `git clone`.
+A clone does not include all internal Git references, but the export bundle does.
+The final cleanup step then removes the internal references that point to rewritten commits.
+
 Prerequisites:
 
 - You must install [`git filter-repo`](https://github.com/newren/git-filter-repo/blob/main/INSTALL.md).
@@ -45,7 +49,11 @@ To purge files from a GitLab repository:
 1. [Export the project](../../user/project/settings/import_export.md#export-a-project-and-its-data) that contains
    a copy of your repository, and download it.
 
-   - For large projects, you can use the [Project relations export API](../../api/project_relations_export.md).
+   - If the export fails because the project is too large, use the
+     [Project relations export API](../../api/project_relations_export.md) instead.
+     Your instance must meet the [direct transfer prerequisites](../../user/group/import/direct_transfer_migrations.md#prerequisites).
+     Schedule a relations export, then download only the `repository` relation.
+     In the next steps, extract `repository.tar.gz`, clone `repository.bundle`, and go to the `repository.git` directory.
 
 1. Decompress and extract the backup:
 

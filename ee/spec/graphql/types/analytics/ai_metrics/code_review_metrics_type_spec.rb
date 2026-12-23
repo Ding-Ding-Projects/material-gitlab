@@ -15,6 +15,9 @@ RSpec.describe Types::Analytics::AiMetrics::CodeReviewMetricsType, feature_categ
       request_review_duo_code_review_on_mr_by_non_author_event_count
       excluded_files_from_duo_code_review_event_count
       publish_duo_code_review_comments_event_count
+      create_duo_suggested_reviewers_event_count
+      assign_duo_suggested_reviewer_event_count
+      approve_merge_request_duo_code_review_event_count
     ]
 
     expect(described_class).to have_graphql_fields(*expected_fields).only

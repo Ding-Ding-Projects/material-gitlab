@@ -1,6 +1,5 @@
 <script>
 import { GlBadge, GlButton, GlDrawer, GlLabel } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import { getControls } from '../../../../utils';
@@ -50,13 +49,6 @@ export default {
     },
   },
   DRAWER_Z_INDEX,
-  i18n: {
-    useTemplate: s__('ComplianceFramework|Use template'),
-    description: s__('ComplianceFramework|Description'),
-    requirements: s__('ComplianceFramework|Requirements'),
-    controls: s__('ComplianceFramework|Controls'),
-    noControls: s__('ComplianceFramework|No controls'),
-  },
 };
 </script>
 
@@ -69,7 +61,9 @@ export default {
   >
     <template v-if="template" #title>
       <div class="gl-flex gl-flex-wrap gl-items-center gl-gap-4">
-        <h2 class="gl-heading-2" data-testid="drawer-template-name">{{ template.name }}</h2>
+        <h2 class="gl-heading-scale-500 gl-mb-5" data-testid="drawer-template-name">
+          {{ template.name }}
+        </h2>
         <gl-label
           v-if="template.color"
           class="gl-mb-5"
@@ -86,20 +80,20 @@ export default {
         data-testid="drawer-use-template-btn"
         @click="$emit('use-template', template)"
       >
-        {{ $options.i18n.useTemplate }}
+        {{ s__('ComplianceFramework|Use template') }}
       </gl-button>
     </template>
 
     <template v-if="template" #default>
       <div class="-gl-mx-5 gl-flex gl-flex-col">
         <div class="gl-mb-5 gl-px-5" data-testid="drawer-template-description">
-          <h3 class="gl-heading-3">{{ $options.i18n.description }}</h3>
+          <h3 class="gl-heading-3">{{ s__('ComplianceFramework|Description') }}</h3>
           <p class="gl-mb-0 gl-text-default">{{ template.description }}</p>
         </div>
 
         <div class="gl-border-t" data-testid="drawer-template-requirements">
           <div class="gl-flex gl-items-center gl-gap-1 gl-px-5">
-            <h3 class="gl-heading-3 gl-mt-5">{{ $options.i18n.requirements }}</h3>
+            <h3 class="gl-heading-3 gl-mt-5">{{ s__('ComplianceFramework|Requirements') }}</h3>
             <gl-badge class="gl-ml-2" variant="neutral" data-testid="drawer-requirements-count">{{
               requirements.length
             }}</gl-badge>
@@ -114,7 +108,7 @@ export default {
               </p>
               <template v-if="requirement.controls && requirement.controls.length">
                 <h5 class="gl-mb-2 gl-mt-3 gl-font-bold gl-text-default">
-                  {{ $options.i18n.controls }}:
+                  {{ s__('ComplianceFramework|Controls') }}:
                 </h5>
                 <ul class="gl-mb-0 gl-pl-5">
                   <li v-for="(control, idx) in displayControls(requirement.controls)" :key="idx">
@@ -122,7 +116,9 @@ export default {
                   </li>
                 </ul>
               </template>
-              <p v-else class="gl-mt-3 gl-text-subtle">{{ $options.i18n.noControls }}</p>
+              <p v-else class="gl-mt-3 gl-text-subtle">
+                {{ s__('ComplianceFramework|No controls') }}
+              </p>
             </template>
           </drawer-accordion>
         </div>

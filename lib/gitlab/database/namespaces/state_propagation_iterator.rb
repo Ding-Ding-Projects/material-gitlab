@@ -24,54 +24,89 @@ module Gitlab
       # "rewind" the cursor so the next batch resumes from somewhere safe --
       # typically the next sibling above the affected subtree.
       #
+      # The root's own state is never checked. Its propagations run one at a
+      # time in commit order, so a later change to the root is applied by the
+      # next propagation rather than by stopping this one.
+      #
       # See the ADR for the full design:
       # https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/group_and_project_operations_and_state_management/decisions/003_state_propagation_model/
       class StatePropagationIterator < ::Gitlab::Database::NamespaceEachBatch
-        def initialize(cursor:, state_filter:)
+        include Gitlab::Loggable
+
+        # @param cursor [Hash] starting position, `{ current_id:, depth: }`; `current_id` is the propagation root
+        # @param state_filter [Array<Symbol>] descendant states the walk may visit
+        # @param on_rewind [Proc, nil] called each time the walk rewinds past a boundary
+        # @param options [Hash] walk options
+        # @option options [Boolean] :preserve_descendants_deletion skip descendants with their own
+        #   `deletion_scheduled_at`, and their subtrees
+        def initialize(cursor:, state_filter:, on_rewind: nil, options: {})
           super(namespace_class: Namespace, cursor: cursor)
 
           @state_filter = state_filter
+          @options = options
+          @on_rewind = on_rewind
           @root_id = @cursor[:current_id]
         end
 
         private
 
-        attr_reader :state_filter
+        attr_reader :state_filter, :on_rewind, :options
 
         # Called by the base iterator after each batch is loaded but before it
         # is yielded. We use it to react to ancestors that changed state while
         # we were walking:
         #
         #   - :continue       -- nothing changed, yield the batch as usual.
-        #   - :stop           -- the propagation root itself changed, or there
-        #                       is nowhere safe left to resume from. End the walk.
+        #   - :stop           -- there is nowhere safe left to resume from. End
+        #                       the walk.
         #   - :reseed, cursor -- an ancestor changed; throw this batch away and
         #                       restart the walk from the rewound cursor (the
         #                       next safe place past the affected subtree).
         def next_iteration_action(new_cursor)
-          boundary_id = detect_boundary(new_cursor)
+          boundary_id, boundary_state = detect_boundary(new_cursor)
           return [:continue, nil] unless boundary_id
-          return [:stop, nil] if boundary_id == @root_id
 
           rewound = rewind_past_boundary(new_cursor, boundary_id)
           return [:stop, nil] if rewound.nil?
 
+          on_rewind&.call
+          log_cursor_rewind(boundary_id, boundary_state, new_cursor, rewound)
+
           [:reseed, rewound]
         end
 
-        def namespace_exists_query
-          super.with_state(state_filter)
+        def log_cursor_rewind(boundary_id, boundary_state, new_cursor, rewound)
+          Gitlab::AppLogger.info(build_structured_payload_labkit(
+            Labkit::Fields::LOG_MESSAGE => 'Namespace state propagation cursor rewound',
+            Labkit::Fields::GL_NAMESPACE_ID => @root_id,
+            boundary_id: boundary_id,
+            boundary_state: boundary_state.to_s,
+            depth_before: new_cursor[:depth].size,
+            depth_after: rewound[:depth].size
+          ))
         end
 
         def walk_down_lateral_query
-          super.with_state(state_filter)
+          exclude_own_deletion_schedule(super.with_state(state_filter))
         end
 
         def next_elements_lateral_query
-          super.with_state(state_filter)
+          exclude_own_deletion_schedule(super.with_state(state_filter))
         end
 
-        # Look at every ancestor on the path we just walked and return the
+        def exclude_own_deletion_schedule(relation)
+          return relation unless preserve_descendants_deletion?
+
+          relation.where_not_exists(own_deletion_schedule_query)
+        end
+
+        def own_deletion_schedule_query
+          ::Namespace::Detail
+            .where(::Namespace::Detail.arel_table[:namespace_id].eq(namespace_class.arel_table[:id]))
+            .where.not(deletion_scheduled_at: nil)
+        end
+
+        # Look at every ancestor below the root on the path we just walked and return [id, state] of the
         # first one (closest to the root) whose state is no longer in our
         # allow-list. That namespace is the "boundary" -- we must not touch it
         # or anything underneath it. Picking the shallowest one means the
@@ -80,10 +115,19 @@ module Gitlab
           depth = new_cursor[:depth]
           return if depth.empty?
 
-          boundary_ids = namespace_class.where(id: depth).where.not(state: state_filter).pluck(:id)
-          return if boundary_ids.empty?
+          boundaries = boundary_scope(depth).pluck(:id, :state)
+          return if boundaries.empty?
 
-          boundary_ids.min_by { |id| depth.index(id) }
+          boundaries.min_by { |(id, _state)| depth.index(id) }
+        end
+
+        def boundary_scope(depth)
+          below_root = namespace_class.where(id: depth - [@root_id])
+          scope = below_root.where.not(state: state_filter)
+          return scope unless preserve_descendants_deletion?
+
+          # The root is never an own-schedule boundary: it is the namespace cancelling its deletion.
+          scope.or(below_root.where_exists(own_deletion_schedule_query))
         end
 
         # Build a new cursor that lands just past the boundary's subtree so the
@@ -132,12 +176,13 @@ module Gitlab
           end
           conditions = or_conditions.reduce { |acc, cond| acc.or(cond) }
 
-          namespace_class
-            .where(conditions, *pairs.flatten)
-            .with_state(state_filter)
-            .group(:parent_id)
-            .pluck(:parent_id, Arel.sql('MIN(id)'))
-            .to_h
+          query = namespace_class.where(conditions, *pairs.flatten).with_state(state_filter)
+          query = exclude_own_deletion_schedule(query)
+          query.group(:parent_id).pluck(:parent_id, Arel.sql('MIN(id)')).to_h
+        end
+
+        def preserve_descendants_deletion?
+          options[:preserve_descendants_deletion] == true
         end
       end
     end

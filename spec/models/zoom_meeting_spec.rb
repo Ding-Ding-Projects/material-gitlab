@@ -47,24 +47,28 @@ RSpec.describe ZoomMeeting do
       it { is_expected.to validate_length_of(:url).is_at_most(255) }
 
       shared_examples 'invalid Zoom URL' do
-        it do
-          expect(subject).to be_invalid
-          expect(subject.errors[:url])
+        it 'is invalid with an error that the url must contain one valid Zoom URL' do
+          expect(meeting).to be_invalid
+          expect(meeting.errors[:url])
             .to contain_exactly('must contain one valid Zoom URL')
         end
       end
 
       context 'with non-Zoom URL' do
+        subject(:meeting) { described_class.new }
+
         before do
-          subject.url = %(https://non-zoom.url)
+          meeting.url = %(https://non-zoom.url)
         end
 
         include_examples 'invalid Zoom URL'
       end
 
       context 'with multiple Zoom-URLs' do
+        subject(:meeting) { described_class.new }
+
         before do
-          subject.url = %(https://zoom.us/j/123 https://zoom.us/j/456)
+          meeting.url = %(https://zoom.us/j/123 https://zoom.us/j/456)
         end
 
         include_examples 'invalid Zoom URL'
@@ -74,7 +78,7 @@ RSpec.describe ZoomMeeting do
     describe 'issue association' do
       let(:issue) { build(:issue, project: project) }
 
-      subject { build(:zoom_meeting, project: project, issue: issue) }
+      subject(:meeting) { build(:zoom_meeting, project: project, issue: issue) }
 
       context 'for the same project' do
         it { is_expected.to be_valid }
@@ -83,9 +87,9 @@ RSpec.describe ZoomMeeting do
       context 'for a different project' do
         let(:issue) { build(:issue) }
 
-        it do
-          expect(subject).to be_invalid
-          expect(subject.errors[:issue])
+        it 'is invalid with an error that the issue must belong to the same project' do
+          expect(meeting).to be_invalid
+          expect(meeting.errors[:issue])
             .to contain_exactly('must associate the same project')
         end
       end

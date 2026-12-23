@@ -7,8 +7,12 @@ module Mutations
         graphql_name 'RefreshSecurityFindingTokenStatus'
 
         include Gitlab::Graphql::Authorize::AuthorizeResource
+        include ::Mutations::Security::FindsSecurityFinding
 
         authorize :update_secret_detection_validity_check_status
+
+        authorize_granular_token permissions: :update_finding_token_status,
+          boundary_argument: :project_path, boundary_type: :project
 
         field :finding_token_status,
           ::Types::Security::FindingTokenStatusType,
@@ -20,8 +24,14 @@ module Mutations
           required: true,
           description: 'UUID of the Security::Finding whose token status should be refreshed (MR context).'
 
-        def resolve(security_finding_uuid:)
-          security_finding = ::Security::Finding.find_by_uuid(security_finding_uuid)
+        argument :project_path,
+          GraphQL::Types::ID,
+          required: false,
+          description: 'Full path of the project the finding belongs to. ' \
+            'Required when authenticating with a fine-grained access token.'
+
+        def resolve(security_finding_uuid:, project_path: nil)
+          security_finding = find_security_finding(security_finding_uuid, project_path)
           raise_resource_not_available_error! unless security_finding
 
           project = security_finding.project

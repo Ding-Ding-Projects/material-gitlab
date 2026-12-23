@@ -57,10 +57,7 @@ module EE
             # Only include widgets if the resource_parent has the appropriate license or if the widget is not licensed
             super
               .reject { |widget_def| !widget_def.licensed?(resource_parent) }
-              .reject do |widget_def|
-                widget_def.widget_type == 'agent_plan' &&
-                  ::Feature.disabled?(:workplan, resource_parent.try(:root_ancestor))
-              end
+              .reject { |widget_def| feature_flag_disabled?(widget_def, resource_parent) }
           end
 
           # Returns types this type can be converted to, resolved via the Provider so converted
@@ -93,7 +90,58 @@ module EE
             ::WorkItems::Statuses::SystemDefined::Lifecycle.of_work_item_base_type(base_type)
           end
 
+          override :use_legacy_view?
+          def use_legacy_view?(resource_parent)
+            return false if test_case? && ::Feature.enabled?(:work_item_test_case_migration,
+              resource_parent.try(:root_ancestor))
+
+            super
+          end
+
+          # @note Hides capabilities the definition adds for migrated test cases while the migration flag is off.
+          def legacy_test_case?(resource_parent)
+            test_case? && ::Feature.disabled?(:work_item_test_case_migration, resource_parent.try(:root_ancestor))
+          end
+
+          override :allowed_child_types_by_name
+          def allowed_child_types_by_name(resource_parent: nil)
+            return [] if legacy_test_case?(resource_parent)
+
+            reject_unavailable_test_case(super, resource_parent)
+          end
+
+          override :allowed_parent_types_by_name
+          def allowed_parent_types_by_name(resource_parent: nil)
+            return [] if legacy_test_case?(resource_parent)
+
+            reject_unavailable_test_case(super, resource_parent)
+          end
+
           private
+
+          # @note The hierarchy licenses only cover epics (Premium), but test cases need their own license (Ultimate).
+          def reject_unavailable_test_case(types, resource_parent)
+            types.reject do |type|
+              type.test_case? && (type.legacy_test_case?(resource_parent) ||
+                !feature_available_for_resource?(resource_parent, type.license_name))
+            end
+          end
+
+          def feature_flag_disabled?(widget_def, resource_parent)
+            actor = resource_parent.try(:root_ancestor)
+
+            case widget_def.widget_type
+            when 'agent_plan' then ::Feature.disabled?(:workplan, actor)
+            # Legacy test case view must not gain assignees (e.g. `/assign`) or custom fields before the
+            # migration flag is on.
+            when 'assignees', 'custom_fields'
+              test_case? && ::Feature.disabled?(:work_item_test_case_migration, actor)
+            when 'decision_log' then ::Feature.disabled?(:decision_log, actor)
+            # Status is root-ancestor scoped; types without a rollout flag (issue, task) are always enabled.
+            when 'status' then !::WorkItems::Statuses::Availability.status_enabled_for_base_type?(base_type, actor)
+            else false
+            end
+          end
 
           # Excludes the source from its own conversion list. Compares by identity (class + id)
           # rather than base_type so sibling custom types (e.g. "Bug" and "Access request", both
@@ -125,6 +173,7 @@ module EE
           override :supported_conversion_base_types
           def supported_conversion_base_types(resource_parent, user)
             return [] unless supports_conversion?
+            return [] if legacy_test_case?(resource_parent)
 
             ce_types = super - ee_base_type_names
             ee_types = licensed_conversion_types(resource_parent)
@@ -162,6 +211,7 @@ module EE
           def licensed_conversion_types(resource_parent)
             self.class.all.filter_map do |type|
               next unless type.licensed? && type.can_be_conversion_target?
+              next if type.legacy_test_case?(resource_parent)
               next unless feature_available_for_resource?(resource_parent, type.license_name.to_sym)
 
               type.base_type.to_s

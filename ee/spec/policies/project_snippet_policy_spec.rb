@@ -9,21 +9,21 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
   let(:author_permissions) do
     [
       :update_snippet,
-      :admin_snippet
+      :delete_snippet
     ]
   end
 
   subject { described_class.new(current_user, snippet) }
 
-  context 'private snippet' do
+  context 'when snippet is private' do
     let(:snippet_visibility) { :private }
 
-    context 'auditor user' do
+    context 'when user is an auditor' do
       let(:current_user) { create(:user, :auditor) }
 
-      it do
-        is_expected.to be_allowed(:read_snippet)
-        is_expected.to be_disallowed(*author_permissions)
+      it 'allows reading the snippet but not updating or administering it' do
+        expect_allowed(:read_snippet)
+        expect_disallowed(*author_permissions)
       end
     end
   end

@@ -9,38 +9,71 @@ RSpec.describe Ai::SettingPolicy, :enable_admin_mode, feature_category: :"self-h
   let_it_be_with_reload(:current_user) { create(:admin) }
   let_it_be(:license) { create(:license, plan: License::ULTIMATE_PLAN) }
 
+  describe 'read_duo_setting' do
+    context 'when user is nil' do
+      let!(:current_user) { nil }
+
+      it { expect_disallowed(:read_duo_setting) }
+    end
+
+    context 'when user is not an admin' do
+      let(:current_user) { create(:user) }
+
+      it { expect_disallowed(:read_duo_setting) }
+    end
+
+    context 'when user is an admin' do
+      it { expect_allowed(:read_duo_setting) }
+    end
+
+    context 'when user is an admin without admin mode', :do_not_mock_admin_mode do
+      it { expect_disallowed(:read_duo_setting) }
+    end
+  end
+
   describe 'read_ai_gateway_timeout' do
     context 'when user can manage self-hosted models' do
-      it { is_expected.to be_allowed(:read_ai_gateway_timeout) }
+      it { expect_allowed(:read_ai_gateway_timeout) }
     end
 
     context 'when user cannot manage self-hosted models but can update AIGW timeout' do
       before do
-        allow(current_user).to receive(:can?).with(:manage_self_hosted_models_settings).and_return(false)
-        allow(current_user).to receive(:can?).with(:update_ai_gateway_timeout, :global).and_return(true)
+        stub_licensed_features(self_hosted_models: false)
       end
 
-      it { is_expected.to be_allowed(:read_ai_gateway_timeout) }
+      it { expect_allowed(:read_ai_gateway_timeout) }
     end
 
     context 'when user cannot manage self-hosted models or update AIGW timeout' do
       let(:current_user) { create(:user) }
 
-      it { is_expected.to be_disallowed(:read_ai_gateway_timeout) }
+      it { expect_disallowed(:read_ai_gateway_timeout) }
     end
   end
 
-  describe 'read_self_hosted_models_settings' do
+  describe 'read_ai_self_hosted_model_setting' do
+    context 'when user is nil' do
+      let!(:current_user) { nil }
+
+      it { expect_disallowed(:read_ai_self_hosted_model_setting) }
+    end
+
+    context 'when user is not an admin' do
+      let(:current_user) { create(:user) }
+
+      it { expect_disallowed(:read_ai_self_hosted_model_setting) }
+    end
+
     context 'when user is authorized to manage Duo self-hosted settings' do
-      it { is_expected.to be_allowed(:read_self_hosted_models_settings) }
+      it { expect_allowed(:read_ai_self_hosted_model_setting) }
     end
 
     context 'when user is not authorized to manage Duo self-hosted settings' do
       before do
-        allow(current_user).to receive(:can?).with(:manage_self_hosted_models_settings).and_return(false)
+        stub_licensed_features(self_hosted_models: false)
       end
 
-      it { is_expected.to be_disallowed(:read_self_hosted_models_settings) }
+      it { expect_disallowed(:read_ai_self_hosted_model_setting) }
     end
   end
 
@@ -48,7 +81,7 @@ RSpec.describe Ai::SettingPolicy, :enable_admin_mode, feature_category: :"self-h
     context 'when user is nil' do
       let!(:current_user) { nil }
 
-      it { is_expected.to be_disallowed(:read_duo_core_settings) }
+      it { expect_disallowed(:read_duo_core_settings) }
     end
 
     context 'when user is not authorized to manage Duo Core settings' do
@@ -56,11 +89,11 @@ RSpec.describe Ai::SettingPolicy, :enable_admin_mode, feature_category: :"self-h
         stub_licensed_features(code_suggestions: false, ai_chat: false)
       end
 
-      it { is_expected.to be_disallowed(:read_duo_core_settings) }
+      it { expect_disallowed(:read_duo_core_settings) }
     end
 
     context 'when user is authorized to manage Duo Core settings' do
-      it { is_expected.to be_allowed(:read_duo_core_settings) }
+      it { expect_allowed(:read_duo_core_settings) }
     end
   end
 
@@ -68,7 +101,7 @@ RSpec.describe Ai::SettingPolicy, :enable_admin_mode, feature_category: :"self-h
     context 'when user is nil' do
       let!(:current_user) { nil }
 
-      it { is_expected.to be_disallowed(:update_ai_role_based_permission_settings) }
+      it { expect_disallowed(:update_ai_role_based_permission_settings) }
     end
 
     context 'when user is not authorized to manage Duo Core settings' do
@@ -76,11 +109,11 @@ RSpec.describe Ai::SettingPolicy, :enable_admin_mode, feature_category: :"self-h
         stub_licensed_features(code_suggestions: false, ai_chat: false)
       end
 
-      it { is_expected.to be_disallowed(:update_ai_role_based_permission_settings) }
+      it { expect_disallowed(:update_ai_role_based_permission_settings) }
     end
 
     context 'when user is authorized to manage Duo Core settings' do
-      it { is_expected.to be_allowed(:update_ai_role_based_permission_settings) }
+      it { expect_allowed(:update_ai_role_based_permission_settings) }
     end
   end
 
@@ -88,7 +121,7 @@ RSpec.describe Ai::SettingPolicy, :enable_admin_mode, feature_category: :"self-h
     context 'when user is nil' do
       let!(:current_user) { nil }
 
-      it { is_expected.to be_disallowed(:read_ai_role_based_permission_settings) }
+      it { expect_disallowed(:read_ai_role_based_permission_settings) }
     end
 
     context 'when user is not authorized to manage Duo Core settings' do
@@ -96,11 +129,11 @@ RSpec.describe Ai::SettingPolicy, :enable_admin_mode, feature_category: :"self-h
         stub_licensed_features(code_suggestions: false, ai_chat: false)
       end
 
-      it { is_expected.to be_disallowed(:read_ai_role_based_permission_settings) }
+      it { expect_disallowed(:read_ai_role_based_permission_settings) }
     end
 
     context 'when user is authorized to manage Duo Core settings' do
-      it { is_expected.to be_allowed(:read_ai_role_based_permission_settings) }
+      it { expect_allowed(:read_ai_role_based_permission_settings) }
     end
   end
 end

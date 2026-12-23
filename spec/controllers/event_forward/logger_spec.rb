@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EventForward::Logger, feature_category: :product_analytics do
+RSpec.describe EventForward::Logger, feature_category: :application_instrumentation do
   subject(:logger) { described_class.new('/dev/null') }
 
   it_behaves_like 'a json logger', {}

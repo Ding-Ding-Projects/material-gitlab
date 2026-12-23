@@ -32,13 +32,13 @@ RSpec.describe StatusPage::IncidentCommentsFinder, feature_category: :incident_m
       stub_const("#{described_class}::MAX_LIMIT", limit)
     end
 
-    context 'when limit is higher than the colletion size' do
+    context 'when limit is higher than the collection size' do
       let(:limit) { notes_to_publish.size + 1 }
 
       it { is_expected.to eq(sorted_notes) }
     end
 
-    context 'when limit is lower than the colletion size' do
+    context 'when limit is lower than the collection size' do
       let(:limit) { notes_to_publish.size - 1 }
 
       it { is_expected.to eq(sorted_notes.first(1)) }

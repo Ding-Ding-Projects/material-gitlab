@@ -81,6 +81,8 @@ namespace :gitlab do
     task status: :environment do
       abort GEO_LICENSE_ERROR_TEXT unless Gitlab::Geo.license_allows?
 
+      Gitlab::Geo::GeoTasks.abort_if_tracking_database_not_migrated!
+
       current_node_status = GeoNodeStatus.current_node_status
       abort 'Gitlab Geo is not configured for this site' unless current_node_status
 

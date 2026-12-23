@@ -1,11 +1,13 @@
 <script>
 import { debounce, uniqBy } from 'lodash-es';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import Api, { DEFAULT_PER_PAGE } from '~/api';
-import { normalizeHeaders, parseIntPagination } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { searchInItemsProperties } from '~/lib/utils/search_utils';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
-import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { reportError } from 'ee/security_orchestration/services';
 import BaseItemsDropdown from './base_items_dropdown.vue';
+import { withUnresolvedSelections } from './project_dropdown_utils';
 
 export default {
   name: 'InstanceProjectsDropdown',
@@ -36,7 +38,6 @@ export default {
       projects: [],
       loading: false,
       currentPage: 1,
-      totalPages: 1,
       hasNextPage: false,
     };
   },
@@ -93,7 +94,7 @@ export default {
       await this.fetchProjectsByIds();
     }
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
@@ -115,12 +116,11 @@ export default {
           this.mergeInNewProjects(data);
         }
 
-        // Parse pagination info from headers
-        const { total } = parseIntPagination(normalizeHeaders(headers));
-        this.totalPages = total;
-        this.hasNextPage = this.currentPage < this.totalPages;
+        // Searches can omit X-Total, so page on X-Next-Page, which is always sent
+        const { nextPage } = parseIntPagination(normalizeHeaders(headers));
+        this.hasNextPage = Boolean(nextPage);
       } catch (error) {
-        Sentry.captureException(error);
+        reportError(error);
         this.$emit('projects-query-error');
       } finally {
         this.loading = false;
@@ -141,7 +141,7 @@ export default {
 
         this.mergeInNewProjects(validProjects);
       } catch (error) {
-        Sentry.captureException(error);
+        reportError(error);
         this.$emit('projects-query-error');
       }
     },
@@ -160,7 +160,13 @@ export default {
     },
     selectItems(selected) {
       const selectedItems = this.projects.filter(({ id }) => selected.includes(id));
-      this.$emit('select', selectedItems);
+      this.$emit(
+        'select',
+        withUnresolvedSelections(selectedItems, this.notLoadedSelectedProjectIds),
+      );
+    },
+    clearAll() {
+      this.$emit('select', []);
     },
   },
 };
@@ -180,7 +186,7 @@ export default {
     :selected="existingSelectedProjectIds"
     @bottom-reached="fetchMoreItems"
     @search="debouncedSearch"
-    @reset="selectItems([])"
+    @reset="clearAll"
     @select="selectItems"
     @select-all="selectItems"
   />

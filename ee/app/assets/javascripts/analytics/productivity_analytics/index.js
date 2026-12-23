@@ -1,7 +1,6 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import DateRange from '~/analytics/shared/components/daterange.vue';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import createDefaultClient from '~/lib/graphql';
@@ -79,128 +78,103 @@ export default () => {
 
   let filterManager;
 
-  // eslint-disable-next-line no-new
-  new Vue({
+  const initFilteredSearch = ({
+    groupNamespace,
+    groupId,
+    projectNamespace = '',
+    projectId = null,
+  }) => {
+    // let's unbind attached event handlers first and reset the template
+    if (filterManager) {
+      filterManager.cleanup();
+
+      // eslint-disable-next-line no-unsanitized/property
+      searchBarContainer.innerHTML = issueFilterHtml;
+    }
+
+    searchBarContainer.classList.remove('hide');
+
+    const filteredSearchInput = searchBarContainer.querySelector('.filtered-search');
+    const labelsEndpoint = getLabelsEndpoint(groupNamespace, projectNamespace);
+    const milestonesEndpoint = getMilestonesEndpoint(groupNamespace, projectNamespace);
+
+    filteredSearchInput.dataset.groupId = groupId;
+
+    if (projectId) {
+      filteredSearchInput.dataset.projectId = projectId;
+    }
+
+    filteredSearchInput.dataset.labelsEndpoint = labelsEndpoint;
+    filteredSearchInput.dataset.milestonesEndpoint = milestonesEndpoint;
+    filterManager = new FilteredSearchProductivityAnalytics({ isGroup: false });
+    filterManager.setup();
+  };
+
+  // let's not fetch any data by default since we might not have a valid group yet
+  let skipFetch = true;
+
+  store.dispatch('setEndpoint', endpoint);
+
+  if (group) {
+    initFilteredSearch({
+      groupNamespace: group.full_path,
+      groupId: group.id,
+      projectNamespace: project?.path_with_namespace || null,
+      projectId: container.dataset.projectId || null,
+    });
+
+    // let's fetch data now since we do have a valid group
+    skipFetch = false;
+  }
+
+  store.dispatch('filters/setInitialData', { skipFetch, data: initialData });
+
+  initVueApp({
     el: groupProjectSelectContainer,
     name: 'FilterDropdownsRoot',
     apolloProvider,
     store,
-    created() {
-      // let's not fetch any data by default since we might not have a valid group yet
-      let skipFetch = true;
-
-      this.setEndpoint(endpoint);
-
-      if (group) {
-        this.initFilteredSearch({
-          groupNamespace: group.full_path,
-          groupId: group.id,
-          projectNamespace: project?.path_with_namespace || null,
-          projectId: container.dataset.projectId || null,
-        });
-
-        // let's fetch data now since we do have a valid group
-        skipFetch = false;
-      }
-
-      this.setInitialData({ skipFetch, data: initialData });
+    component: FilterDropdowns,
+    props: {
+      group,
+      project,
     },
-    methods: {
-      ...mapActions(['setEndpoint']),
-      ...mapActions('filters', ['setInitialData']),
-      onGroupSelected({ groupNamespace, groupId }) {
-        this.initFilteredSearch({ groupNamespace, groupId });
-      },
-      onProjectSelected({ groupNamespace, groupId, projectNamespace, projectId }) {
-        this.initFilteredSearch({
+    events: {
+      'project-selected': ({ groupNamespace, groupId, projectNamespace, projectId }) =>
+        initFilteredSearch({
           groupNamespace,
           groupId,
           projectNamespace,
           projectId: getIdFromGraphQLId(projectId),
-        });
-      },
-      initFilteredSearch({ groupNamespace, groupId, projectNamespace = '', projectId = null }) {
-        // let's unbind attached event handlers first and reset the template
-        if (filterManager) {
-          filterManager.cleanup();
-
-          // eslint-disable-next-line no-unsanitized/property
-          searchBarContainer.innerHTML = issueFilterHtml;
-        }
-
-        searchBarContainer.classList.remove('hide');
-
-        const filteredSearchInput = searchBarContainer.querySelector('.filtered-search');
-        const labelsEndpoint = getLabelsEndpoint(groupNamespace, projectNamespace);
-        const milestonesEndpoint = getMilestonesEndpoint(groupNamespace, projectNamespace);
-
-        filteredSearchInput.dataset.groupId = groupId;
-
-        if (projectId) {
-          filteredSearchInput.dataset.projectId = projectId;
-        }
-
-        filteredSearchInput.dataset.labelsEndpoint = labelsEndpoint;
-        filteredSearchInput.dataset.milestonesEndpoint = milestonesEndpoint;
-        filterManager = new FilteredSearchProductivityAnalytics({ isGroup: false });
-        filterManager.setup();
-      },
-    },
-    render(h) {
-      return h(FilterDropdowns, {
-        props: {
-          group,
-          project,
-        },
-        on: {
-          groupSelected: this.onGroupSelected,
-          'project-selected': this.onProjectSelected,
-        },
-      });
+        }),
     },
   });
 
-  // eslint-disable-next-line no-new
-  new Vue({
+  initVueApp({
     el: timeframeContainer,
     name: 'DateRangeRoot',
-    store,
-    computed: {
-      ...mapState('filters', ['groupNamespace', 'startDate', 'endDate']),
+    component: DateRange,
+    props: {
+      // Only setInitialData, above, writes groupNamespace, so it is final here.
+      show: store.state.filters.groupNamespace !== null,
+      startDate: mergedAfterDate,
+      endDate: mergedBeforeDate,
+      minDate,
     },
-    methods: {
-      ...mapActions('filters', ['setDateRange']),
-      onDateRangeChange({ startDate, endDate }) {
-        this.setDateRange({ startDate, endDate });
-      },
-    },
-    render(h) {
-      return h(DateRange, {
-        props: {
-          show: this.groupNamespace !== null,
-          startDate: mergedAfterDate,
-          endDate: mergedBeforeDate,
-          minDate,
-        },
-        on: {
-          change: this.onDateRangeChange,
-        },
-      });
+    events: {
+      change: ({ startDate, endDate }) =>
+        store.dispatch('filters/setDateRange', { startDate, endDate }),
     },
   });
 
-  // eslint-disable-next-line no-new
-  new Vue({
+  initVueApp({
     el: appContainer,
     name: 'ProductivityAnalyticsAppRoot',
     store,
-    render(h) {
-      return h(ProductivityAnalyticsApp, {
-        props: {
-          emptyStateSvgPath,
-          noAccessSvgPath,
-        },
-      });
+    component: ProductivityAnalyticsApp,
+    props: {
+      emptyStateSvgPath,
+      noAccessSvgPath,
     },
   });
 };

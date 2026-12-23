@@ -13,6 +13,7 @@ import autoMergeEnabledQuery from 'ee/vue_merge_request_widget/queries/states/au
 import waitForPromises from 'helpers/wait_for_promises';
 import StateContainer from '~/vue_merge_request_widget/components/state_container.vue';
 import MrWidgetAuthor from '~/vue_merge_request_widget/components/mr_widget_author.vue';
+import { checkMrWidgetData } from 'jest/vue_merge_request_widget/mock_data';
 
 function convertPropsToGraphqlState(props) {
   return {
@@ -23,7 +24,7 @@ function convertPropsToGraphqlState(props) {
       id: props.mergeUserId,
       name: '',
       username: '',
-      webUrl: '',
+      webPath: '',
       avatarUrl: '',
       ...props.setToAutoMergeBy,
     },
@@ -103,9 +104,7 @@ describe('MRWidgetAutoMergeEnabled', () => {
       poll: jest.fn(),
     };
     window.gl = {
-      mrWidgetData: {
-        defaultAvatarUrl: 'no_avatar.png',
-      },
+      mrWidgetData: checkMrWidgetData({ defaultAvatarUrl: 'no_avatar.png' }),
     };
   });
 

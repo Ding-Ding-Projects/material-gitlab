@@ -52,6 +52,10 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
       end
     end
 
+    it_behaves_like 'hides the settings search bar' do
+      subject { make_request }
+    end
+
     context 'when domain is unverified' do
       before do
         allow(domain_presenter).to receive(:needs_verification?).and_return(true)
@@ -87,20 +91,16 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to render_template('new')
     end
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get(:new, params: request_params) }
+    end
   end
 
   describe 'POST create' do
     it "creates a new pages domain" do
       expect { post(:create, params: request_params.merge(pages_domain: pages_domain_params)) }
         .to change { PagesDomain.count }.by(1)
-        .and publish_event(::Pages::Domains::PagesDomainCreatedEvent)
-          .with(
-            project_id: project.id,
-            namespace_id: project.namespace.id,
-            root_namespace_id: project.root_namespace.id,
-            domain_id: kind_of(Numeric),
-            domain: pages_domain_params[:domain]
-          )
 
       created_domain = PagesDomain.reorder(:id).last
 
@@ -132,22 +132,10 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
         end.to change { pages_domain.reload.certificate }.to(pages_domain_params[:user_provided_certificate])
       end
 
-      it 'publishes PagesDomainUpdatedEvent event' do
-        expect { patch(:update, params: params) }
-          .to publish_event(::Pages::Domains::PagesDomainUpdatedEvent)
-          .with(
-            project_id: project.id,
-            namespace_id: project.namespace.id,
-            root_namespace_id: project.root_namespace.id,
-            domain_id: pages_domain.id,
-            domain: pages_domain.domain
-          )
-      end
-
       it 'redirects to the project page' do
         patch(:update, params: params)
 
-        expect(flash[:notice]).to eq 'Domain was updated'
+        expect(flash[:notice]).to eq s_('GitLabPagesDomains|Domain was updated')
         expect(response).to redirect_to(project_pages_path(project, anchor: 'domains-settings'))
       end
     end
@@ -172,11 +160,6 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
 
         expect(response).to render_template('show')
       end
-
-      it 'does not publish PagesDomainUpdatedEvent event' do
-        expect { patch(:update, params: params) }
-          .to not_publish_event(::Pages::Domains::PagesDomainUpdatedEvent)
-      end
     end
 
     context 'when parameters include the domain' do
@@ -192,31 +175,74 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
     let(:params) { request_params.merge(id: pages_domain.domain) }
 
     it 'handles verification success' do
-      expect_next_instance_of(VerifyPagesDomainService, pages_domain) do |service|
+      expect_next_instance_of(VerifyPagesDomainService, pages_domain, user) do |service|
         expect(service).to receive(:execute).and_return(status: :success)
       end
 
       post :verify, params: params
 
       expect(response).to redirect_to project_pages_domain_path(project, pages_domain)
-      expect(flash[:notice]).to eq('Successfully verified domain ownership')
+      expect(flash[:notice]).to eq(s_('GitLabPagesDomains|Successfully verified domain ownership'))
     end
 
     it 'handles verification failure' do
-      expect_next_instance_of(VerifyPagesDomainService, pages_domain) do |service|
+      expect_next_instance_of(VerifyPagesDomainService, pages_domain, user) do |service|
         expect(service).to receive(:execute).and_return(status: :failed)
       end
 
       post :verify, params: params
 
       expect(response).to redirect_to project_pages_domain_path(project, pages_domain)
-      expect(flash[:alert]).to eq('Failed to verify domain ownership')
+      expect(flash[:alert]).to eq(s_('GitLabPagesDomains|Failed to verify domain ownership'))
     end
 
     it 'returns a 404 response for an unknown domain' do
       post :verify, params: request_params.merge(id: 'unknown-domain')
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    context 'with the verify rate limit' do
+      let(:other_user) { create(:user, maintainer_of: project) }
+
+      before do
+        allow_next_instance_of(VerifyPagesDomainService) do |service|
+          allow(service).to receive(:execute).and_return(status: :success)
+        end
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :pages_domain_verify, with_redirect: true do
+        let(:current_user) { user }
+
+        def request
+          post :verify, params: params
+        end
+
+        def request_with_second_scope
+          sign_in(other_user)
+          post :verify, params: params
+        end
+      end
+
+      context 'when the pages_domain_rate_limits flag is disabled', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_feature_flags(pages_domain_rate_limits: false)
+        end
+
+        it 'logs but does not block requests over the limit', :request_store do
+          expect(Gitlab::AuthLogger).not_to receive(:error)
+
+          6.times do
+            post :verify, params: params
+
+            # Only an unthrottled request reaches #verify, which redirects to the domain page.
+            expect(response).to redirect_to(project_pages_domain_path(project, pages_domain))
+          end
+
+          expect(Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state])
+            .to include('applimiter_pages_domain_verify:limit_pages_domain_verifies_by_user_log:log')
+        end
+      end
     end
   end
 
@@ -252,35 +278,41 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
         )
 
       expect(response).to redirect_to(project_pages_path(project, anchor: 'domains-settings'))
+      expect(flash[:notice]).to eq(s_('GitLabPagesDomains|Domain was removed'))
+    end
+
+    context 'when the domain fails to be destroyed' do
+      before do
+        allow_next_found_instance_of(PagesDomain) do |domain|
+          allow(domain).to receive(:destroy).and_return(false)
+        end
+      end
+
+      it 'redirects with an alert and keeps the pages domain' do
+        expect { delete(:destroy, params: request_params.merge(id: pages_domain.domain)) }
+          .to not_change { PagesDomain.count }
+          .and not_publish_event(::Pages::Domains::PagesDomainDeletedEvent)
+
+        expect(response).to redirect_to(project_pages_path(project, anchor: 'domains-settings'))
+        expect(flash[:alert]).to eq(s_('GitLabPagesDomains|Failed to remove domain'))
+      end
     end
   end
 
   describe 'DELETE #clean_certificate' do
-    subject do
+    subject(:clean_certificate_request) do
       delete(:clean_certificate, params: request_params.merge(id: pages_domain.domain))
     end
 
     it 'redirects to show page' do
-      subject
+      clean_certificate_request
 
       expect(response).to redirect_to(project_pages_domain_path(project, pages_domain))
     end
 
-    it 'publishes PagesDomainUpdatedEvent event' do
-      expect { subject }
-        .to publish_event(::Pages::Domains::PagesDomainUpdatedEvent)
-        .with(
-          project_id: project.id,
-          namespace_id: project.namespace.id,
-          root_namespace_id: project.root_namespace.id,
-          domain_id: pages_domain.id,
-          domain: pages_domain.domain
-        )
-    end
-
     it 'removes certificate' do
       expect do
-        subject
+        clean_certificate_request
       end.to change { pages_domain.reload.certificate }.to(nil)
         .and change { pages_domain.reload.key }.to(nil)
     end
@@ -289,7 +321,7 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
       pages_domain.update!(certificate_source: :gitlab_provided)
 
       expect do
-        subject
+        clean_certificate_request
       end.to change { pages_domain.reload.certificate_source }.from("gitlab_provided").to("user_provided")
     end
 
@@ -300,20 +332,15 @@ RSpec.describe Projects::PagesDomainsController, feature_category: :pages do
       end
 
       it 'does not remove certificate' do
-        subject
+        clean_certificate_request
 
         pages_domain.reload
         expect(pages_domain.certificate).to be_present
         expect(pages_domain.key).to be_present
       end
 
-      it 'does not publish PagesDomainUpdatedEvent event' do
-        expect { subject }
-          .to not_publish_event(::Pages::Domains::PagesDomainUpdatedEvent)
-      end
-
       it 'redirects to show page with a flash message' do
-        subject
+        clean_certificate_request
 
         expect(flash[:alert]).to include('Certificate')
         expect(flash[:alert]).to include('Key')

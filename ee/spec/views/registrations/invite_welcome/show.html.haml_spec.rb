@@ -23,16 +23,16 @@ RSpec.describe 'registrations/invite_welcome/show', feature_category: :onboardin
     end
 
     it 'renders a select and text field for additional information' do
-      is_expected.to have_selector('select[name="user[onboarding_status_registration_objective]"]')
-      is_expected.to have_selector('.js-jobs-to-be-done-other-group.hidden')
-      is_expected.to have_selector('input[name="jobs_to_be_done_other"]')
+      is_expected.to have_select('user[onboarding_status_registration_objective]')
+      is_expected.to have_css('.js-jobs-to-be-done-other-group.hidden')
+      is_expected.to have_field('jobs_to_be_done_other')
     end
 
     it 'renders role dropdown with translated options' do
-      expect(rendered).to have_selector('select[name="user[onboarding_status_role]"]')
-      expect(rendered).to have_selector('option', text: 'Software Developer')
-      expect(rendered).to have_selector('option', text: 'Development Team Lead')
-      expect(rendered).to have_selector('option', text: 'Other')
+      expect(rendered).to have_select('user[onboarding_status_role]')
+      expect(rendered).to have_css('option', text: 'Software Developer')
+      expect(rendered).to have_css('option', text: 'Development Team Lead')
+      expect(rendered).to have_css('option', text: 'Other')
     end
   end
 end

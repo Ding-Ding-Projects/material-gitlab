@@ -24,7 +24,7 @@ module Tooling
 
       # For regular pages, prompt for a TW review
       DOCS_UPDATE_SHORT_MESSAGE = <<~MSG
-        This merge request adds or changes documentation files and requires Technical Writing review. The review should happen before merge, but can be post-merge if the merge request is time sensitive.
+        This merge request makes documentation changes and requires Technical Writing review before merge. For time-sensitive exceptions, request a post-merge review. If possible, check GitLab Duo comments before assigning a writer.
       MSG
 
       DOCS_UPDATE_LONG_MESSAGE_TEMPLATE = <<~MSG
@@ -34,16 +34,16 @@ module Tooling
 
         %<doc_paths_to_review>s
 
-        The review does not need to block merging this merge request. See the:
+        Technical Writing review should happen before merge. For time-sensitive exceptions, request a post-merge review. If possible, check GitLab Duo comments before assigning a writer. See the:
 
-        - [Metadata for the `*.md` files](https://docs.gitlab.com/ee/development/documentation/#metadata) that you've changed. The first few lines of each `*.md` file identify the stage and group most closely associated with your docs change.
-        - The [Technical Writer assigned](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments) for that stage and group.
+        - [Metadata for the `*.md` files](https://docs.gitlab.com/development/documentation/metadata/) that you've changed. The first few lines of each `*.md` file identify the stage and group most closely associated with your documentation changes.
+        - The [Technical Writer assigned](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments) for that stage and group.
         - [Documentation workflows](https://docs.gitlab.com/development/documentation/workflow/) for information on when to assign a merge request for review.
       MSG
 
       # Documentation should be updated for feature::addition and feature::enhancement
       DOCUMENTATION_UPDATE_MISSING = <<~MSG
-        ~"feature::addition" and ~"feature::enhancement" merge requests normally have a documentation change. Consider adding a documentation update or confirming the documentation plan with the [Technical Writer counterpart](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments).
+        ~"feature::addition" and ~"feature::enhancement" merge requests typically have a documentation change. Consider adding a documentation update or confirming the documentation plan with the [assigned Technical Writer](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments).
 
         For more information, see:
 

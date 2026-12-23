@@ -12,6 +12,10 @@ module EE
         argument :verification_status_widget, ::Types::WorkItems::Widgets::VerificationStatusFilterInputType,
           required: false,
           description: 'Input for verification status widget filter.'
+        argument :progress_widget, ::Types::WorkItems::Widgets::ProgressFilterInputType,
+          required: false,
+          experiment: { milestone: '19.7' },
+          description: 'Filter by progress. Only work items with a progress value are returned.'
         argument :requirement_legacy_widget, ::Types::WorkItems::Widgets::RequirementLegacyFilterInputType,
           required: false,
           deprecated: { reason: 'Use work item IID filter instead', milestone: '15.9' },

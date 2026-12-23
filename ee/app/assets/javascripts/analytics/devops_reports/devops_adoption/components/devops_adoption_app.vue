@@ -152,7 +152,7 @@ export default {
     this.selectTab();
     this.startPollingTableData();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     clearInterval(this.pollingTableData);
   },
   methods: {

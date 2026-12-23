@@ -37,14 +37,15 @@ describe('Form component', () => {
       expect(findEnabledCheckbox().exists()).toBe(true);
     });
 
-    it.each([[true], [false]])(
-      'when the checkbox is %s then the project deletion settings visibility is set to %s',
-      (visible) => {
+    describe.each([[true], [false]])('when the checkbox is %s', (visible) => {
+      beforeEach(() => {
         createComponent(shallowMountExtended, { deleteDormantProjects: visible });
+      });
 
+      it(`sets the project deletion settings visibility to ${visible}`, () => {
         expect(findProjectDeletionSettings().exists()).toBe(visible);
-      },
-    );
+      });
+    });
   });
 
   describe('Minimum size for deletion', () => {
@@ -64,20 +65,21 @@ describe('Form component', () => {
       expect(findMinSizeInputGroupText().text()).toContain('MB');
     });
 
-    it.each`
+    describe.each`
       value    | valid
       ${'0'}   | ${true}
       ${'250'} | ${true}
       ${'-1'}  | ${false}
-    `(
-      'when the minimum size input has a value of $value, then its validity should be $valid',
-      async ({ value, valid }) => {
+    `('when the minimum size input has a value of $value', ({ value, valid }) => {
+      beforeEach(async () => {
         await findMinSizeInput().find('input').setValue(value);
+      });
 
+      it(`has validity ${valid}`, () => {
         expect(findMinSizeGroup().classes('is-valid')).toBe(valid);
         expect(findMinSizeInput().classes('is-valid')).toBe(valid);
-      },
-    );
+      });
+    });
   });
 
   describe('Delete project after', () => {
@@ -93,20 +95,21 @@ describe('Form component', () => {
       expect(findDeleteAfterMonthsInputGroupText().text()).toContain('months');
     });
 
-    it.each`
+    describe.each`
       value  | valid
       ${'0'} | ${false}
       ${'1'} | ${false /* Less than the default send warning email months */}
       ${'2'} | ${true}
-    `(
-      'when the delete after months input has a value of $value, then its validity should be $valid',
-      async ({ value, valid }) => {
+    `('when the delete after months input has a value of $value', ({ value, valid }) => {
+      beforeEach(async () => {
         await findDeleteAfterMonthsInput().find('input').setValue(value);
+      });
 
+      it(`has validity ${valid}`, () => {
         expect(findDeleteAfterMonthsGroup().classes('is-valid')).toBe(valid);
         expect(findDeleteAfterMonthsInput().classes('is-valid')).toBe(valid);
-      },
-    );
+      });
+    });
   });
 
   describe('Send warning email', () => {
@@ -128,19 +131,20 @@ describe('Form component', () => {
       expect(findSendWarningEmailAfterMonthsInputGroupText().text()).toContain('months');
     });
 
-    it.each`
+    describe.each`
       value  | valid
       ${'2'} | ${true}
       ${'0'} | ${false}
-    `(
-      'when the minimum size input has a value of $value, then its validity should be $valid',
-      async ({ value, valid }) => {
+    `('when the send warning email input has a value of $value', ({ value, valid }) => {
+      beforeEach(async () => {
         await findSendWarningEmailAfterMonthsInput().find('input').setValue(value);
+      });
 
+      it(`has validity ${valid}`, () => {
         expect(findSendWarningEmailAfterMonthsGroup().classes('is-valid')).toBe(valid);
         expect(findSendWarningEmailAfterMonthsInput().classes('is-valid')).toBe(valid);
-      },
-    );
+      });
+    });
   });
 
   describe('HTML validity', () => {
@@ -155,33 +159,45 @@ describe('Form component', () => {
       findSendWarningEmailAfterMonthsInput().vm.$el.setCustomValidity = jest.fn();
     });
 
-    // Test case covering edge case customer bug: https://gitlab.com/gitlab-org/gitlab/-/issues/454772
-    it('when Delete project after is set to <= Send warning email, and then Send warning email is set to < Delete project after, it properly sets and clears the error', async () => {
-      await findDeleteAfterMonthsInput().find('input').setValue(2);
+    describe('when Delete project after is set to <= Send warning email', () => {
+      // Test case covering edge case customer bug: https://gitlab.com/gitlab-org/gitlab/-/issues/454772
+      beforeEach(async () => {
+        await findDeleteAfterMonthsInput().find('input').setValue(2);
+      });
 
-      expect(findDeleteAfterMonthsInput().vm.$el.setCustomValidity).toHaveBeenCalledWith(
-        "You can't delete projects before the warning email is sent.",
-      );
+      it('sets the error, then clears it once Send warning email is set below Delete project after', async () => {
+        expect(findDeleteAfterMonthsInput().vm.$el.setCustomValidity).toHaveBeenCalledWith(
+          "You can't delete projects before the warning email is sent.",
+        );
 
-      await findSendWarningEmailAfterMonthsInput().find('input').setValue(1);
+        await findSendWarningEmailAfterMonthsInput().find('input').setValue(1);
 
-      expect(findDeleteAfterMonthsInput().vm.$el.setCustomValidity).toHaveBeenCalledWith('');
+        expect(findDeleteAfterMonthsInput().vm.$el.setCustomValidity).toHaveBeenCalledWith('');
+      });
     });
 
-    it('when Delete project after is set to 0, it sets HTML error', async () => {
-      await findDeleteAfterMonthsInput().find('input').setValue(0);
+    describe('when Delete project after is set to 0', () => {
+      beforeEach(async () => {
+        await findDeleteAfterMonthsInput().find('input').setValue(0);
+      });
 
-      expect(findDeleteAfterMonthsInput().vm.$el.setCustomValidity).toHaveBeenCalledWith(
-        "You can't delete projects before the warning email is sent.",
-      );
+      it('sets HTML error', () => {
+        expect(findDeleteAfterMonthsInput().vm.$el.setCustomValidity).toHaveBeenCalledWith(
+          "You can't delete projects before the warning email is sent.",
+        );
+      });
     });
 
-    it('when Send warning email is set to 0, it sets HTML error', async () => {
-      await findSendWarningEmailAfterMonthsInput().find('input').setValue(0);
+    describe('when Send warning email is set to 0', () => {
+      beforeEach(async () => {
+        await findSendWarningEmailAfterMonthsInput().find('input').setValue(0);
+      });
 
-      expect(findSendWarningEmailAfterMonthsInput().vm.$el.setCustomValidity).toHaveBeenCalledWith(
-        'Setting must be greater than 0.',
-      );
+      it('sets HTML error', () => {
+        expect(
+          findSendWarningEmailAfterMonthsInput().vm.$el.setCustomValidity,
+        ).toHaveBeenCalledWith('Setting must be greater than 0.');
+      });
     });
   });
 });

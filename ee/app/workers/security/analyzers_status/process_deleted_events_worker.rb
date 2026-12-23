@@ -20,7 +20,10 @@ module Security
 
         # Deleting project triggers async delete with loose foreign keys. Verify no records exist before recalculating
         AnalyzerProjectStatus.by_projects(project_id).delete_all
-        Security::AnalyzerNamespaceStatuses::RecalculateService.execute(group)
+        Security::AnalyzerNamespaceStatuses::RecalculateWorker.perform_in(
+          Security::AnalyzerNamespaceStatuses::RecalculateWorker::RECALCULATE_DELAY,
+          group.id
+        )
       end
     end
   end

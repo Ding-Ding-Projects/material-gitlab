@@ -15,17 +15,19 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
   let(:board_list_header) { first('[data-testid="board-list-header"]') }
   let(:project_select_dropdown) { find_by_testid('project-select-dropdown') }
 
-  context 'authorized user' do
-    before do
+  context 'with authorized user' do
+    before_all do
       project.add_maintainer(user)
+    end
 
+    before do
       sign_in(user)
 
       visit project_board_path(project, board)
 
       wait_for_requests
 
-      expect(page).to have_selector('.board', count: 3)
+      expect(page).to have_css('.board', count: 3)
     end
 
     it 'displays new issue button' do
@@ -34,7 +36,7 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
 
     it 'does not display new issue button in closed list' do
       page.within('[data-testid="board-list"]:nth-child(3)') do
-        expect(page).not_to have_button('Create new issue')
+        expect(page).to have_no_button('Create new issue')
       end
     end
 
@@ -42,7 +44,7 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
       page.within(first('.board')) do
         click_button 'Create new issue'
 
-        expect(page).to have_selector('.board-new-issue-form')
+        expect(page).to have_css('.board-new-issue-form')
       end
     end
 
@@ -50,11 +52,11 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
       page.within(first('.board')) do
         click_button 'Create new issue'
 
-        expect(page).to have_selector('.board-new-issue-form')
+        expect(page).to have_css('.board-new-issue-form')
 
         click_button 'Cancel'
 
-        expect(page).not_to have_selector('.board-new-issue-form')
+        expect(page).to have_no_css('.board-new-issue-form')
       end
     end
 
@@ -71,7 +73,7 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
       wait_for_requests
 
       page.within(first('.board [data-testid="issue-count-badge"]')) do
-        expect(page).to have_content('2')
+        expect(page).to have_text('2')
       end
 
       page.within(first('.board-card')) do
@@ -79,16 +81,35 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
 
         expect(issue.relative_position).to be < existing_issue.relative_position
 
-        expect(page).to have_content(issue.to_reference)
+        expect(page).to have_text(issue.to_reference)
         expect(page).to have_link(issue.title, href: /#{issue_path(issue)}/)
       end
 
-      expect(page).to have_selector('[data-testid="work-item-detail-panel"]')
+      expect(page).to have_css('[data-testid="work-item-detail-panel"]')
 
       within_testid('work-item-labels') do
         click_button 'Edit'
 
         expect_listbox_item('Label 1')
+      end
+    end
+
+    context 'when the list overflows' do
+      before_all do
+        create_list(:issue, 8, project: project)
+      end
+
+      it 'still shows the count footer after an issue is added' do
+        within_testid('board-list', match: :first) do
+          expect(page).to have_text('Showing all issues')
+
+          click_button 'Create new issue'
+          fill_in 'Title', with: 'bug'
+          click_button 'Create issue'
+
+          expect(page).to have_testid('board-card', count: 10)
+          expect(page).to have_text('Showing all issues')
+        end
       end
     end
 
@@ -113,30 +134,30 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
         wait_for_all_requests
 
         page.within('.board-card') do
-          expect(page).to have_content 'new issue'
+          expect(page).to have_text 'new issue'
         end
       end
     end
   end
 
-  context 'unauthorized user' do
+  context 'with unauthorized user' do
     before do
       visit project_board_path(project, board)
       wait_for_requests
     end
 
     it 'does not display new issue button in open list' do
-      expect(first('.board')).not_to have_button('Create new issue')
+      expect(first('.board')).to have_no_button('Create new issue')
     end
 
     it 'does not display new issue button in label list' do
       page.within('[data-testid="board-list"]:nth-child(2)') do
-        expect(page).not_to have_button('Create new issue')
+        expect(page).to have_no_button('Create new issue')
       end
     end
   end
 
-  context 'group boards' do
+  context 'with group boards' do
     let_it_be(:group) { create(:group, :public) }
     let_it_be(:project) { create(:project, namespace: group, name: "root project") }
     let_it_be(:subgroup) { create(:group, parent: group) }
@@ -155,29 +176,31 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
       context 'when backlog does not exist' do
         it 'does not display new issue button in label list' do
           page.within('[data-testid="board-list"].is-draggable') do
-            expect(page).not_to have_button('Create new issue')
+            expect(page).to have_no_button('Create new issue')
           end
         end
       end
 
       context 'when backlog list already exists' do
         it 'does not display new issue button in open list' do
-          expect(first('.board')).not_to have_button('Create new issue')
+          expect(first('.board')).to have_no_button('Create new issue')
         end
 
         it 'does not display new issue button in label list' do
           page.within('[data-testid="board-list"].is-draggable') do
-            expect(page).not_to have_button('Create new issue')
+            expect(page).to have_no_button('Create new issue')
           end
         end
       end
     end
 
     context 'for authorized users' do
-      before do
+      before_all do
         project.add_reporter(user)
         subproject1.add_reporter(user)
+      end
 
+      before do
         sign_in(user)
         visit group_board_path(group, group_board)
         wait_for_requests
@@ -193,7 +216,7 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
         end
       end
 
-      context 'project select dropdown' do
+      context 'with project select dropdown' do
         before do
           page.within(board_list_header) do
             click_button 'Create new issue'
@@ -206,15 +229,15 @@ RSpec.describe 'Issue Boards new issue', :js, feature_category: :planning_views 
         end
 
         it 'lists a project which is a direct descendant of the top-level group' do
-          expect(project_select_dropdown).to have_selector("li", text: "root project")
+          expect(project_select_dropdown).to have_css("li", text: "root project")
         end
 
         it 'lists a project that belongs to a subgroup' do
-          expect(project_select_dropdown).to have_selector("li", text: "sub project1")
+          expect(project_select_dropdown).to have_css("li", text: "sub project1")
         end
 
         it "does not list projects to which user doesn't have access" do
-          expect(project_select_dropdown).not_to have_selector("li", text: "sub project2")
+          expect(project_select_dropdown).to have_no_css("li", text: "sub project2")
         end
       end
     end

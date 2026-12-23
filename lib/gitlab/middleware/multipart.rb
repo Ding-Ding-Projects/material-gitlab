@@ -41,7 +41,7 @@ module Gitlab
         end
 
         def with_open_files
-          @rewritten_fields.keys.each do |field|
+          @rewritten_fields.each_key do |field|
             raise "invalid field: #{field.inspect}" unless valid_field_name?(field)
 
             parsed_field = Rack::Utils.parse_nested_query(field)
@@ -68,15 +68,11 @@ module Gitlab
 
         # This function calls itself recursively
         def decorate_params_value(hash_path, value_hash)
-          unless hash_path.is_a?(Hash) && hash_path.count == 1
-            raise "invalid path: #{hash_path.inspect}"
-          end
+          raise "invalid path: #{hash_path.inspect}" unless hash_path.is_a?(Hash) && hash_path.count == 1
 
           path_key, path_value = hash_path.first
 
-          unless value_hash.is_a?(Hash) && value_hash[path_key]
-            raise "invalid value hash: #{value_hash.inspect}"
-          end
+          raise "invalid value hash: #{value_hash.inspect}" unless value_hash.is_a?(Hash) && value_hash[path_key]
 
           case path_value
           when nil
@@ -163,7 +159,7 @@ module Gitlab
             # dedicated uploader class forcing no direct upload
             ::Packages::Npm::PackageFileUploader.workhorse_local_upload_path,
             ::Repositories::CommitsUploader.workhorse_local_upload_path,
-            File.join(Rails.root, 'public/uploads/tmp')
+            Rails.root.join("public/uploads/tmp").to_s
           ] + package_allowed_paths
         end
       end

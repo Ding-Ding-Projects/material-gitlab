@@ -13,7 +13,7 @@ RSpec.describe Gitlab::JiraImport::LabelsImporter, :clean_gitlab_redis_shared_st
 
   let(:importer) { described_class.new(project) }
 
-  subject { importer.execute }
+  subject(:execute) { importer.execute }
 
   before do
     stub_const('Gitlab::JiraImport::LabelsImporter::MAX_LABELS', 2)
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::JiraImport::LabelsImporter, :clean_gitlab_redis_shared_st
       let_it_be(:no_label_jira_import) { create(:jira_import_state, label: nil, project: project) }
 
       it 'raises error' do
-        expect { subject }.to raise_error(Projects::ImportService::Error, 'Failed to find import label for Jira import.')
+        expect { execute }.to raise_error(Projects::ImportService::Error, 'Failed to find import label for Jira import.')
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe Gitlab::JiraImport::LabelsImporter, :clean_gitlab_redis_shared_st
         it 'caches import label' do
           expect(Gitlab::Cache::Import::Caching.read(Gitlab::JiraImport.import_label_cache_key(project.id))).to be_nil
 
-          subject
+          execute
 
           expect(Gitlab::JiraImport.get_import_label_id(project.id).to_i).to eq(label.id)
         end
@@ -59,7 +59,7 @@ RSpec.describe Gitlab::JiraImport::LabelsImporter, :clean_gitlab_redis_shared_st
           expect(Gitlab::JiraImport::HandleLabelsService).to receive(:new).with(project, %w[backend bug]).and_return(double(execute: [1, 2]))
           expect(Gitlab::JiraImport::HandleLabelsService).to receive(:new).with(project, %w[feature]).and_return(double(execute: [3]))
 
-          subject
+          execute
         end
       end
 
@@ -80,7 +80,7 @@ RSpec.describe Gitlab::JiraImport::LabelsImporter, :clean_gitlab_redis_shared_st
           expect(client).to receive(:get).with(expected_request_first_page).and_return(jira_labels_1)
           expect(client).to receive(:get).with(expected_request_second_page).and_return(jira_labels_2)
 
-          subject
+          execute
         end
       end
 
@@ -89,7 +89,7 @@ RSpec.describe Gitlab::JiraImport::LabelsImporter, :clean_gitlab_redis_shared_st
           it 'does not call Gitlab::JiraImport::HandleLabelsService' do
             expect(Gitlab::JiraImport::HandleLabelsService).not_to receive(:new)
 
-            subject
+            execute
           end
         end
 

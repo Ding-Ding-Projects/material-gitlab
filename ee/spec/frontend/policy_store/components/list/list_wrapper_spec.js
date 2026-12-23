@@ -1,39 +1,40 @@
-import { GlButton, GlEmptyState, GlLink, GlTable } from '@gitlab/ui';
+import { GlEmptyState, GlLink, GlTable } from '@gitlab/ui';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
+import ConfigInfo from 'ee/policy_store/components/list/config_info.vue';
 import ListWrapper from 'ee/policy_store/components/list/list_wrapper.vue';
 import StatsBar from 'ee/policy_store/components/list/stats_bar.vue';
 
 const mockPolicies = [
   {
-    id: 1,
+    id: '1',
     name: 'Production Deployment Approval',
     type: 'Deployment',
     mode: 'enforce',
     status: 'active',
-    scope: 3,
+    scopedProjectsCount: 3,
     updated_at: '2024-01-01T00:00:00Z',
-    editPath: 'policy_store/1/edit',
+    detailPath: 'policy_store/1',
   },
   {
-    id: 2,
+    id: '2',
     name: 'Staging Before Production',
     type: 'Deployment',
     mode: 'warn',
     status: 'active',
-    scope: 1,
+    scopedProjectsCount: 1,
     updated_at: '2024-01-02T00:00:00Z',
-    editPath: 'policy_store/2/edit',
+    detailPath: 'policy_store/2',
   },
   {
-    id: 3,
+    id: '3',
     name: 'Disabled policy',
     type: 'Merge Request',
     mode: 'audit',
     status: 'disabled',
-    scope: 5,
+    scopedProjectsCount: 5,
     updated_at: '2024-01-03T00:00:00Z',
-    editPath: 'policy_store/3/edit',
+    detailPath: 'policy_store/3',
   },
 ];
 
@@ -42,7 +43,12 @@ describe('ListWrapper', () => {
 
   const createComponent = (propsData = {}) => {
     wrapper = shallowMountExtended(ListWrapper, {
-      propsData: { policies: mockPolicies, evaluationsThisWeek: 1233, ...propsData },
+      propsData: {
+        policies: mockPolicies,
+        recentEvaluations: 1233,
+        canCreatePolicy: true,
+        ...propsData,
+      },
       provide: { emptyListSvgPath: '/empty.svg' },
       stubs: {
         GlTable: stubComponent(GlTable, { template: '<div><slot name="empty"></slot></div>' }),
@@ -56,7 +62,8 @@ describe('ListWrapper', () => {
   const findTable = () => wrapper.findComponent(GlTable);
   const findStatsBar = () => wrapper.findComponent(StatsBar);
   const findHeading = () => wrapper.findByTestId('policies-heading');
-  const findCreateButton = () => wrapper.findComponent(GlButton);
+  const findCreateButton = () => wrapper.findComponentByTestId('create-policy');
+  const findLoadMoreButton = () => wrapper.findComponentByTestId('load-more-policies');
 
   it('marks the table busy while the policies load', () => {
     createComponent({ loading: true });
@@ -76,24 +83,103 @@ describe('ListWrapper', () => {
     expect(findCreateButton().attributes('href')).toBe('policy_store/new');
   });
 
-  it('links each policy name to its edit path', () => {
+  it('offers no way to create a policy without the permission to create one', () => {
+    createComponent({ canCreatePolicy: false, policies: [] });
+
+    expect(findCreateButton().exists()).toBe(false);
+    expect(wrapper.findByTestId('empty-state-create-button').exists()).toBe(false);
+  });
+
+  describe('when there is no new policy path', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('hides the create button', () => {
+      expect(findCreateButton().exists()).toBe(false);
+    });
+  });
+
+  describe('when the container does not report recent evaluations', () => {
+    beforeEach(() => {
+      createComponent({ showRecentEvaluations: false });
+    });
+
+    it('hides the evaluations stat', () => {
+      expect(findStatsBar().props('showRecentEvaluations')).toBe(false);
+    });
+  });
+
+  it('links each policy name to its detail path', () => {
     wrapper = mountExtended(ListWrapper, {
-      propsData: { policies: mockPolicies, evaluationsThisWeek: 1233 },
+      propsData: { policies: mockPolicies, recentEvaluations: 1233, canCreatePolicy: true },
       provide: { emptyListSvgPath: '/empty.svg' },
     });
 
-    const links = wrapper.findAllComponents(GlLink).wrappers;
+    const table = wrapper.findComponent(GlTable);
+    const links = table.findAllComponents(GlLink).wrappers;
 
     expect(links.map((link) => link.attributes('href'))).toEqual(
-      mockPolicies.map((policy) => policy.editPath),
+      mockPolicies.map((policy) => policy.detailPath),
     );
   });
 
-  it('passes the active policy count and weekly evaluations to the stats bar', () => {
-    createComponent();
+  describe('when the policies have no detail path', () => {
+    beforeEach(() => {
+      wrapper = mountExtended(ListWrapper, {
+        propsData: { policies: mockPolicies.map((policy) => ({ ...policy, detailPath: '' })) },
+        provide: { emptyListSvgPath: '/empty.svg' },
+      });
+    });
 
-    expect(findStatsBar().props('activePolicies')).toBe(2);
-    expect(findStatsBar().props('evaluationsThisWeek')).toBe(1233);
+    it('renders policy names as plain text', () => {
+      expect(wrapper.findComponent(GlTable).findAllComponents(GlLink)).toHaveLength(0);
+      expect(wrapper.text()).toContain(mockPolicies[0].name);
+    });
+  });
+
+  describe('the source column', () => {
+    const group = { id: 'gid://gitlab/Group/11', name: 'Flight', fullPath: 'flightjs' };
+
+    const mountWith = (policy) => {
+      wrapper = mountExtended(ListWrapper, {
+        propsData: {
+          policies: [{ ...mockPolicies[0], ...policy }],
+          recentEvaluations: 1233,
+        },
+        provide: { emptyListSvgPath: '/empty.svg' },
+      });
+
+      return wrapper.findComponent(GlTable).find('tbody tr').findAll('td').at(2);
+    };
+
+    it.each`
+      description                      | policy                               | text
+      ${'a policy from an ancestor'}   | ${{ inherited: true, group }}        | ${'Inherited from Flight'}
+      ${'a policy from the org'}       | ${{ inherited: true, group: null }}  | ${'Inherited from the organization'}
+      ${'a policy this group owns'}    | ${{ inherited: false, group }}       | ${'Flight'}
+      ${'an organization-wide policy'} | ${{ inherited: false, group: null }} | ${'Organization'}
+    `('names $description as $text', ({ policy, text }) => {
+      expect(mountWith(policy).text().replace(/\s+/g, ' ')).toBe(text);
+    });
+
+    it("links a named group to that group's policy store", () => {
+      const cell = mountWith({ inherited: true, group });
+
+      expect(cell.findComponent(GlLink).attributes('href')).toBe(
+        '/groups/flightjs/-/security/policy_store',
+      );
+    });
+  });
+
+  it('passes the active policy count and the recent evaluations to the stats bar', () => {
+    createComponent({ recentEvaluationsLoading: true });
+
+    expect(findStatsBar().props()).toMatchObject({
+      activePolicies: 2,
+      recentEvaluations: 1233,
+      recentEvaluationsLoading: true,
+    });
   });
 
   it('excludes non-active policies from the active count', () => {
@@ -110,25 +196,118 @@ describe('ListWrapper', () => {
     expect(findTable().props('items')).toBe(mockPolicies);
   });
 
-  it('makes every column sortable', () => {
+  it('makes every data column sortable', () => {
     createComponent();
 
-    expect(
-      findTable()
-        .props('fields')
-        .every((field) => field.sortable),
-    ).toBe(true);
+    const dataFields = findTable()
+      .props('fields')
+      .filter(({ key }) => key !== 'configInfo');
+
+    expect(dataFields.every((field) => field.sortable)).toBe(true);
+  });
+
+  describe('config info', () => {
+    it('renders a details toggle for each row', () => {
+      wrapper = mountExtended(ListWrapper, {
+        propsData: { policies: mockPolicies, recentEvaluations: 1233, canCreatePolicy: true },
+        provide: { emptyListSvgPath: '/empty.svg' },
+      });
+
+      expect(wrapper.findAllByTestId('config-info-toggle')).toHaveLength(mockPolicies.length);
+    });
+
+    it('shows the config info for a row only once its toggle is clicked', async () => {
+      wrapper = mountExtended(ListWrapper, {
+        propsData: { policies: mockPolicies, recentEvaluations: 1233, canCreatePolicy: true },
+        provide: { emptyListSvgPath: '/empty.svg' },
+      });
+
+      expect(wrapper.findAllComponents(ConfigInfo)).toHaveLength(0);
+
+      await wrapper.findAllByTestId('config-info-toggle').at(0).trigger('click');
+
+      const details = wrapper.findAllComponents(ConfigInfo);
+      expect(details).toHaveLength(1);
+      expect(details.at(0).props('policy')).toMatchObject({ id: mockPolicies[0].id });
+    });
+  });
+
+  describe('load more', () => {
+    describe('when no further page exists', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('is hidden', () => {
+        expect(findLoadMoreButton().exists()).toBe(false);
+      });
+    });
+
+    // A real button, so that a disabled one swallows the click like it does for users.
+    const mountComponent = (propsData) => {
+      wrapper = mountExtended(ListWrapper, {
+        propsData: {
+          policies: mockPolicies,
+          recentEvaluations: 1233,
+          canCreatePolicy: true,
+          ...propsData,
+        },
+        provide: { emptyListSvgPath: '/empty.svg' },
+      });
+    };
+
+    it('emits load-more on click', () => {
+      mountComponent({ hasNextPage: true });
+
+      expect(findLoadMoreButton().text()).toBe('Load more');
+
+      findLoadMoreButton().trigger('click');
+
+      expect(wrapper.emitted('load-more')).toHaveLength(1);
+    });
+
+    it('is disabled with a spinner while the next page is in flight', () => {
+      mountComponent({ hasNextPage: true, loadingMore: true });
+
+      expect(findLoadMoreButton().props('loading')).toBe(true);
+      expect(findLoadMoreButton().attributes('aria-disabled')).toBe('true');
+
+      findLoadMoreButton().trigger('click');
+
+      expect(wrapper.emitted('load-more')).toBeUndefined();
+    });
+
+    describe('when the fetch failed', () => {
+      beforeEach(() => {
+        createComponent({ hasNextPage: true, error: true });
+      });
+
+      it('is hidden alongside the table', () => {
+        expect(findLoadMoreButton().exists()).toBe(false);
+      });
+    });
+
+    // A retry refetch and a load-more would otherwise race for the same cache entry.
+    it('is hidden while the first page is loading', () => {
+      createComponent({ hasNextPage: true, loading: true });
+
+      expect(findLoadMoreButton().exists()).toBe(false);
+    });
   });
 
   describe('empty state', () => {
     const findEmptyState = () => wrapper.findComponent(GlEmptyState);
 
-    it('renders the placeholder when there are no policies', () => {
-      createComponent({ policies: [] });
+    describe('when there are no policies', () => {
+      beforeEach(() => {
+        createComponent({ policies: [] });
+      });
 
-      expect(findEmptyState().props()).toMatchObject({
-        title: 'No policies found',
-        svgPath: '/empty.svg',
+      it('renders the placeholder', () => {
+        expect(findEmptyState().props()).toMatchObject({
+          title: 'No policies found',
+          svgPath: '/empty.svg',
+        });
       });
     });
 
@@ -140,10 +319,55 @@ describe('ListWrapper', () => {
       );
     });
 
-    it('does not render the placeholder when the fetch failed', () => {
-      createComponent({ policies: [], error: true });
+    describe('when the reader can create a policy', () => {
+      beforeEach(() => {
+        createComponent({ policies: [], newPolicyPath: 'policy_store/new' });
+      });
 
-      expect(findEmptyState().exists()).toBe(false);
+      it('invites the reader to create a policy', () => {
+        expect(findEmptyState().props('description')).toBe(
+          'Create a policy to enforce rules for deployments across your organization.',
+        );
+      });
+    });
+
+    describe('when the container allows authoring but the reader cannot', () => {
+      beforeEach(() => {
+        createComponent({
+          policies: [],
+          canCreatePolicy: false,
+          newPolicyPath: 'policy_store/new',
+        });
+      });
+
+      it('invites nothing', () => {
+        expect(wrapper.findByTestId('empty-state-create-button').exists()).toBe(false);
+        expect(findEmptyState().props('description')).toBe('');
+      });
+    });
+
+    describe('when the container is read-only', () => {
+      beforeEach(() => {
+        createComponent({ policies: [], canCreatePolicy: false });
+      });
+
+      it('hides the placeholder button and invites nothing', () => {
+        expect(wrapper.findByTestId('empty-state-create-button').exists()).toBe(false);
+        expect(findEmptyState().props('description')).toBe(
+          'Policies that apply here are created in the parent group or organization.',
+        );
+      });
+    });
+
+    describe('when the fetch failed', () => {
+      beforeEach(() => {
+        createComponent({ policies: [], error: true });
+      });
+
+      it('hides the table entirely', () => {
+        expect(findTable().exists()).toBe(false);
+        expect(findEmptyState().exists()).toBe(false);
+      });
     });
   });
 });

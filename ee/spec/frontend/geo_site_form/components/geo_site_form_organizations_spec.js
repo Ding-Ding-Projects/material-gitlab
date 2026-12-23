@@ -43,6 +43,13 @@ describe('GeoSiteFormOrganizations', () => {
   const responseWithNextPage = createMockResponse({
     pageInfo: { hasNextPage: true, endCursor: 'cursor' },
   });
+  const secondPageResponse = createMockResponse({
+    nodes: organizations.nodes.map((node) => ({
+      ...node,
+      id: node.id.replace(/\d+$/, (id) => String(Number(id) + 1000)),
+    })),
+    pageInfo: { hasNextPage: false },
+  });
 
   const createComponent = ({
     handler = jest.fn().mockResolvedValue(responseWithoutNextPage),
@@ -215,7 +222,13 @@ describe('GeoSiteFormOrganizations', () => {
 
     describe('when has next page', () => {
       beforeEach(async () => {
-        createComponent({ handler: jest.fn().mockResolvedValue(responseWithNextPage) });
+        createComponent({
+          handler: jest
+            .fn()
+            .mockResolvedValueOnce(responseWithNextPage)
+            .mockResolvedValueOnce(responseWithNextPage)
+            .mockResolvedValue(secondPageResponse),
+        });
 
         findGlCollapsibleListbox().vm.$emit('search', 'searchTerm');
         await waitForPromises();

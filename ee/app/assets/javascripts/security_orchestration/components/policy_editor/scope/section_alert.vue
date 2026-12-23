@@ -1,6 +1,6 @@
 <script>
 import { GlAlert } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import {
   ALL_PROJECTS_IN_GROUP,
   ALL_PROJECTS_IN_LINKED_GROUPS,
@@ -9,21 +9,6 @@ import {
 } from 'ee/security_orchestration/components/policy_editor/scope/constants';
 
 export default {
-  i18n: {
-    alertTitle: __('Error'),
-    complianceFrameworkErrorMessage: s__(
-      'SecurityOrchestration|You must select one or more compliance frameworks to which this policy should apply.',
-    ),
-    exceptionProjectsErrorMessage: s__(
-      'SecurityOrchestration|You must select one or more projects to be excluded from this policy.',
-    ),
-    linkedGroupsErrorMessage: s__(
-      'SecurityOrchestration|You must select one or more groups from this policy.',
-    ),
-    specificProjectsErrorMessage: s__(
-      'SecurityOrchestration|You must select one or more projects to which this policy should apply.',
-    ),
-  },
   name: 'ScopeSectionAlert',
   components: {
     GlAlert,
@@ -63,10 +48,18 @@ export default {
   computed: {
     errorDescription() {
       const typeErrorMap = {
-        [PROJECTS_WITH_FRAMEWORK]: this.$options.i18n.complianceFrameworkErrorMessage,
-        [ALL_PROJECTS_IN_LINKED_GROUPS]: this.$options.i18n.linkedGroupsErrorMessage,
-        [ALL_PROJECTS_IN_GROUP]: this.$options.i18n.exceptionProjectsErrorMessage,
-        [SPECIFIC_PROJECTS]: this.$options.i18n.specificProjectsErrorMessage,
+        [PROJECTS_WITH_FRAMEWORK]: s__(
+          'SecurityOrchestration|You must select one or more compliance frameworks to which this policy should apply.',
+        ),
+        [ALL_PROJECTS_IN_LINKED_GROUPS]: s__(
+          'SecurityOrchestration|You must select one or more groups from this policy.',
+        ),
+        [ALL_PROJECTS_IN_GROUP]: s__(
+          'SecurityOrchestration|You must select one or more projects to be excluded from this policy.',
+        ),
+        [SPECIFIC_PROJECTS]: s__(
+          'SecurityOrchestration|You must select one or more projects to which this policy should apply.',
+        ),
       };
 
       return typeErrorMap[this.projectScopeType];
@@ -113,7 +106,7 @@ export default {
 <template>
   <gl-alert
     v-if="showAlert"
-    :title="$options.i18n.alertTitle"
+    :title="__('Error')"
     class="gl-mb-5"
     variant="danger"
     :dismissible="false"

@@ -42,7 +42,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
       create(:resource_weight_event, issue: issues[3], weight: 4, created_at: timebox_start_date - 14.days)
       create(:resource_state_event, issue: issues[3], state: :closed, created_at: timebox_start_date - 6.days)
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:stats]).to eq({
         complete: { count: 2, weight: 7 },
         incomplete: { count: 2, weight: 3 },
@@ -58,6 +58,100 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
           completed_weight: 7
         }
       )
+    end
+
+    it 'returns a sparse series with one entry per change, not one per day' do
+      create(:"resource_#{timebox_type}_event", issue: issues[0], timebox_type => timebox, action: :add,
+        created_at: timebox_start_date)
+      create(:resource_weight_event, issue: issues[0], weight: 2, created_at: timebox_start_date)
+
+      series = response.payload[:burnup_time_series]
+
+      expect(response.success?).to be(true)
+      expect(series).to contain_exactly(
+        {
+          date: timebox_start_date,
+          scope_count: 1,
+          scope_weight: 2,
+          completed_count: 0,
+          completed_weight: 0
+        }
+      )
+    end
+
+    it 'rolls up a task into its parent issue' do
+      task = create(:work_item, :task, project: project)
+      create(:"resource_#{timebox_type}_event", issue: issues[0], timebox_type => timebox, action: :add,
+        created_at: timebox_start_date)
+      create(:"resource_#{timebox_type}_event", issue: task, timebox_type => timebox, action: :add,
+        created_at: timebox_start_date)
+      create(:resource_weight_event, issue: task, weight: 3, created_at: timebox_start_date)
+      create(:resource_link_event, issue: issues[0], child_work_item: task, created_at: timebox_start_date)
+      create(:resource_state_event, issue: task, state: :closed, created_at: timebox_start_date + 2.days)
+
+      expect(response.payload[:burnup_time_series]).to eq([
+        { date: timebox_start_date, scope_count: 1, scope_weight: 3, completed_count: 0, completed_weight: 0 },
+        { date: timebox_start_date + 2.days, scope_count: 1, scope_weight: 3, completed_count: 0, completed_weight: 3 }
+      ])
+    end
+
+    it 'returns an empty series when there are no events' do
+      expect(response.success?).to be(true)
+      expect(response.payload[:burnup_time_series]).to eq([])
+      expect(response.payload[:stats]).to eq(
+        complete: { count: 0, weight: 0 },
+        incomplete: { count: 0, weight: 0 },
+        total: { count: 0, weight: 0 }
+      )
+    end
+
+    it 'returns an error when the timebox has more change days than the limit' do
+      stub_const('Gitlab::Timebox::BurnchartBuilder::MAX_DATA_POINTS', 1)
+
+      create(:"resource_#{timebox_type}_event", issue: issues[0], timebox_type => timebox, action: :add,
+        created_at: timebox_start_date)
+      create(:resource_state_event, issue: issues[0], state: :closed, created_at: timebox_start_date + 2.days)
+      create(:resource_state_event, issue: issues[0], state: :reopened, created_at: timebox_start_date + 4.days)
+
+      expect(response).to be_error.and have_attributes(payload: { code: :too_many_data_points })
+    end
+
+    context 'when a task moves to another parent' do
+      let_it_be(:user) { create(:user, developer_of: project) }
+      let_it_be_with_reload(:previous_parent) { create(:work_item, :issue, project: project) }
+      let_it_be_with_reload(:new_parent) { create(:work_item, :issue, project: project) }
+      let_it_be_with_reload(:task) { create(:work_item, :task, project: project) }
+
+      before do
+        [previous_parent, new_parent, task].each do |item|
+          create(:"resource_#{timebox_type}_event", issue: item, timebox_type => timebox, action: :add,
+            created_at: timebox_start_date)
+        end
+        create(:resource_weight_event, issue: task, weight: 4, created_at: timebox_start_date)
+
+        travel_to(timebox_start_date + 12.hours) { set_parent(previous_parent) }
+        travel_to(timebox_start_date + 2.days + 12.hours) { set_parent(new_parent) }
+      end
+
+      it 'counts the task once, under its new parent' do
+        expect(WorkItems::ResourceLinkEvent.where(child_work_item: task).order(:id).pluck(:issue_id, :action))
+          .to eq([[previous_parent.id, 'add'], [new_parent.id, 'add']])
+        expect(response.payload[:burnup_time_series].last).to include(scope_count: 2, scope_weight: 4)
+      end
+
+      it 'counts the task once on its own after it is removed from its new parent' do
+        travel_to(timebox_start_date + 4.days + 12.hours) do
+          WorkItems::ParentLinks::DestroyService.new(task.reload.parent_link, user).execute
+        end
+
+        expect(WorkItems::ResourceLinkEvent.where(child_work_item: task).order(:id).pluck(:issue_id, :action))
+          .to eq([[previous_parent.id, 'add'], [new_parent.id, 'add'], [new_parent.id, 'remove']])
+        expect(response.payload[:burnup_time_series].last).to include(scope_count: 3, scope_weight: 4)
+      end
+
+      def set_parent(parent)
+        WorkItems::ParentLinks::CreateService.new(parent, user, { issuable_references: [task] }).execute
+      end
     end
 
     it 'updates counts and weight when the milestone is added or removed' do
@@ -100,7 +194,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
       create(:"resource_#{timebox_type}_event", issue: issues[0], timebox_type => timebox, action: :remove,
         created_at: timebox_start_date + 21.days)
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:stats]).to eq({
         complete: { count: 0, weight: 0 },
         incomplete: { count: 1, weight: 0 },
@@ -169,7 +263,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
         created_at: timebox_start_date + 8.days)
       create(:resource_state_event, issue: issues[1], state: :closed, created_at: timebox_start_date + 9.days)
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:stats]).to eq({
         complete: { count: 0, weight: 0 },
         incomplete: { count: 1, weight: 2 },
@@ -247,7 +341,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
         created_at: timebox_start_date + 4.days)
       create(:resource_weight_event, issue: issues[0], weight: 10, created_at: timebox_start_date + 5.days)
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:stats]).to eq({
         complete: { count: 1, weight: 1 },
         incomplete: { count: 0, weight: 0 },

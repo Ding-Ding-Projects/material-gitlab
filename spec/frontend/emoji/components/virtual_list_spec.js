@@ -72,6 +72,20 @@ describe('VirtualList component', () => {
     });
   });
 
+  describe('initial scroll position', () => {
+    it('scrolls the container to the scrollTop it is created with', () => {
+      createComponent({ scrollTop: 150 });
+
+      expect(findContainer().element.scrollTop).toBe(150);
+    });
+
+    it('leaves the container at the top without a scrollTop', () => {
+      createComponent();
+
+      expect(findContainer().element.scrollTop).toBe(0);
+    });
+  });
+
   describe('when user clicks on an emoji', () => {
     beforeEach(() => {
       createComponent();

@@ -1,12 +1,12 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import createMockApollo from 'helpers/mock_apollo_helper';
-import waitForPromises from 'helpers/wait_for_promises';
 import {
   HTTP_STATUS_SERVICE_UNAVAILABLE,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import eventHub from '~/merge_request_dashboard/event_hub';
 import MergeRequestQuery from '~/merge_request_dashboard/components/merge_requests_query.vue';
 import reviewerQuery from '~/merge_request_dashboard/queries/reviewer.query.graphql';
@@ -160,14 +160,18 @@ describe('Merge requests query component', () => {
     );
   });
 
-  it('renders `count` as `null` when count query hasnt completed', () => {
-    createComponent();
+  describe('when count query has not completed', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(slotSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        count: null,
-      }),
-    );
+    it('renders `count` as `null`', () => {
+      expect(slotSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          count: null,
+        }),
+      );
+    });
   });
 
   describe('when refetching', () => {
@@ -179,7 +183,7 @@ describe('Merge requests query component', () => {
 
       await waitForPromises();
 
-      eventHub.$emit('refetch.mergeRequests', 'reviewRequestedMergeRequests');
+      eventHub.$emit('refetch-merge-requests', 'reviewRequestedMergeRequests');
 
       await waitForPromises();
 
@@ -192,7 +196,7 @@ describe('Merge requests query component', () => {
 
       await waitForPromises();
 
-      eventHub.$emit('refetch.mergeRequests', 'assignedMergeRequests');
+      eventHub.$emit('refetch-merge-requests', 'assignedMergeRequests');
 
       await waitForPromises();
 
@@ -238,25 +242,31 @@ describe('Merge requests query component', () => {
     });
   });
 
-  it('returns error prop when error gets thrown', async () => {
-    const error = {
-      statusCode: HTTP_STATUS_INTERNAL_SERVER_ERROR,
-      result: {
-        errors: [{ message: 'Service temporarily unavailable' }],
-      },
-    };
+  describe('when error gets thrown', () => {
+    let error;
 
-    reviewerQueryMock = jest.fn().mockRejectedValueOnce(error);
+    beforeEach(async () => {
+      error = {
+        statusCode: HTTP_STATUS_INTERNAL_SERVER_ERROR,
+        result: {
+          errors: [{ message: 'Service temporarily unavailable' }],
+        },
+      };
 
-    createComponent();
+      reviewerQueryMock = jest.fn().mockRejectedValueOnce(error);
 
-    await waitForPromises();
+      createComponent();
 
-    expect(slotSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        error: true,
-        loading: false,
-      }),
-    );
+      await waitForPromises();
+    });
+
+    it('returns error prop', () => {
+      expect(slotSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: true,
+          loading: false,
+        }),
+      );
+    });
   });
 });

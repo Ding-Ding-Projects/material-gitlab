@@ -49,8 +49,8 @@ export default {
 </script>
 
 <template>
-  <div ref="wrapper" v-gl-tooltip:[containerId].d0.left.viewport="deleteTooltip">
-    <slot></slot>
+  <div ref="wrapper" v-gl-tooltip.d0.left="deleteTooltip">
+    <slot />
 
     <gl-popover
       v-if="hasDependentSecurityPolicies"

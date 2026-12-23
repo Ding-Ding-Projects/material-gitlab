@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupUserAddOnAssignmentWorker, feature_category: :seat_cost_management do
   describe '#perform' do
+    subject(:worker) { described_class.new }
+
     let_it_be(:namespace) { create(:group) }
     let_it_be(:remove_user) { create(:user) }
 
@@ -61,7 +63,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupUserAddOnAssignmentWo
 
         it 'removes the user addon assignment' do
           expect do
-            subject
+            perform_idempotent_work
           end.to change { GitlabSubscriptions::UserAddOnAssignment.where(user_id: user_id).count }.by(-1)
         end
 
@@ -76,16 +78,16 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupUserAddOnAssignmentWo
 
           it 'removes the user addon assignment' do
             expect do
-              subject
+              perform_idempotent_work
             end.to change { GitlabSubscriptions::UserAddOnAssignment.where(user_id: user_id).count }.by(-1)
           end
         end
 
         it 'expires the cache key for the user', :use_clean_rails_redis_caching do
-          cache_key = User.duo_pro_cache_key_formatted(user_id)
+          cache_key = ::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user_id)
           Rails.cache.write(cache_key, true, expires_in: 1.hour)
 
-          expect { subject }.to change { Rails.cache.read(cache_key) }.from(true).to(nil)
+          expect { perform_idempotent_work }.to change { Rails.cache.read(cache_key) }.from(true).to(nil)
         end
 
         context 'when the user is still eligible for seat usage' do
@@ -95,7 +97,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupUserAddOnAssignmentWo
 
           it 'does not removes the user addon assignment' do
             expect do
-              subject
+              perform_idempotent_work
             end.not_to change { GitlabSubscriptions::UserAddOnAssignment.count }
           end
         end
@@ -112,7 +114,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupUserAddOnAssignmentWo
         namespace: namespace.path
       )
 
-      subject.perform(root_namespace_id, user_id)
+      worker.perform(root_namespace_id, user_id)
     end
   end
 end

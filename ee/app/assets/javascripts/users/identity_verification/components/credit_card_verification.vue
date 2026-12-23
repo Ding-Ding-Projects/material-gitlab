@@ -2,7 +2,6 @@
 import { GlButton, GlIcon, GlSprintf, GlLink } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { s__ } from '~/locale';
 import Tracking from '~/tracking';
 import Zuora from 'ee/billings/components/zuora_simple.vue';
 import { I18N_GENERIC_ERROR, RELATED_TO_BANNED_USER, CONTACT_SUPPORT_URL } from '../constants';
@@ -135,16 +134,6 @@ export default {
         });
     },
   },
-  i18n: {
-    formInfo: s__(
-      'IdentityVerification|GitLab does not make any charges or store the details of your credit or debit card. Verification is not connected to any billing information for your groups.',
-    ),
-    contactSupport: s__(
-      'IdentityVerification|Having trouble? %{supportLinkStart}Contact support%{supportLinkEnd}.',
-    ),
-    formSubmit: s__('IdentityVerification|Verify credit card'),
-    verifyWithPhone: s__('IdentityVerification|Verify with a phone number instead?'),
-  },
   links: { contactSupportUrl: CONTACT_SUPPORT_URL },
   zuoraFormHeight: 328,
 };
@@ -167,10 +156,22 @@ export default {
       <gl-icon class="gl-mr-2 gl-mt-2 gl-shrink-0" name="information-o" :size="16" variant="info" />
 
       <div>
-        <p class="gl-mb-2">{{ $options.i18n.formInfo }}</p>
+        <p class="gl-mb-2">
+          {{
+            s__(
+              'IdentityVerification|GitLab does not make any charges or store the details of your credit or debit card. Verification is not connected to any billing information for your groups.',
+            )
+          }}
+        </p>
 
         <p class="gl-mb-2">
-          <gl-sprintf :message="$options.i18n.contactSupport">
+          <gl-sprintf
+            :message="
+              s__(
+                'IdentityVerification|Having trouble? %{supportLinkStart}Contact support%{supportLinkEnd}.',
+              )
+            "
+          >
             <template #supportLink="{ content }">
               <gl-link :href="$options.links.contactSupportUrl" target="_blank">{{
                 content
@@ -197,7 +198,7 @@ export default {
       :loading="isLoading"
       @click="submit"
     >
-      {{ $options.i18n.formSubmit }}
+      {{ s__('IdentityVerification|Verify credit card') }}
     </gl-button>
     <gl-button
       v-if="offerPhoneNumberExemption"
@@ -206,7 +207,7 @@ export default {
       class="gl-mt-5 gl-text-sm"
       data-testid="verify-with-phone-btn"
       @click="$emit('exemption-requested')"
-      >{{ $options.i18n.verifyWithPhone }}</gl-button
+      >{{ s__('IdentityVerification|Verify with a phone number instead?') }}</gl-button
     >
   </div>
 </template>

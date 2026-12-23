@@ -236,6 +236,7 @@ RSpec.describe CacheMarkdownField, :clean_gitlab_redis_cache, feature_category: 
       end
 
       it 'saves the changes' do
+        allow(thing).to receive(:markdown_cache_persistable?).and_return(true)
         expect(thing)
           .to receive(:save_markdown)
           .with({ "description_html" => updated_html, "title_html" => "", "cached_markdown_version" => cache_version })
@@ -256,6 +257,10 @@ RSpec.describe CacheMarkdownField, :clean_gitlab_redis_cache, feature_category: 
 
       it 'excludes author if the object lacks an author' do
         is_expected.not_to have_key(:author)
+      end
+
+      it 'passes no record if the object cannot answer for an organization' do
+        is_expected.not_to have_key(:record)
       end
 
       it 'raises if the context for an unrecognised field is requested' do
@@ -282,6 +287,15 @@ RSpec.describe CacheMarkdownField, :clean_gitlab_redis_cache, feature_category: 
         it 'sets the project in the context' do
           is_expected.to have_key(:project)
           expect(context[:project]).to eq(project)
+        end
+      end
+
+      context 'when the object answers for an organization' do
+        let(:thing) { thing_subclass(klass, :organization).new(title: markdown, title_html: html) }
+
+        it 'passes itself as the record to derive the organization from', :aggregate_failures do
+          expect(context[:record]).to equal(thing)
+          is_expected.not_to have_key(:organization)
         end
       end
 
@@ -462,6 +476,14 @@ RSpec.describe CacheMarkdownField, :clean_gitlab_redis_cache, feature_category: 
     it_behaves_like 'a class with cached markdown fields'
     it_behaves_like 'a class with mentionable markdown fields'
 
+    describe '#banzai_render_context' do
+      it 'leaves the organization of a record without project or group unloaded' do
+        snippet = PersonalSnippet.new(organization_id: project.organization_id)
+
+        expect { snippet.banzai_render_context(:title) }.not_to exceed_query_limit(0)
+      end
+    end
+
     describe '#attribute_invalidated?' do
       let(:thing) { klass.create!(project_id: project.id, namespace_id: project.project_namespace_id, description: markdown, description_html: html, cached_markdown_version: cache_version) }
 
@@ -496,6 +518,75 @@ RSpec.describe CacheMarkdownField, :clean_gitlab_redis_cache, feature_category: 
         thing.skip_markdown_cache_validation = true
 
         expect(thing.attribute_invalidated?(:description_html)).to be(false)
+      end
+    end
+
+    describe '#can_cache_field?' do
+      let(:klass) do
+        type_id = build(:work_item_system_defined_type, :issue).id
+
+        Class.new(ActiveRecord::Base) do
+          self.table_name = 'issues'
+          include CacheMarkdownField
+          cache_markdown_field :title, pipeline: :single_line
+          cache_markdown_field :description, invalidated_by: %i[confidential], if: ->(confidential:) { !confidential }
+
+          before_validation -> { self.work_item_type_id = type_id }
+        end
+      end
+
+      let(:thing) { klass.new(project_id: project.id, namespace_id: project.project_namespace_id, confidential: false) }
+
+      it 'allows caching a field without a condition' do
+        thing.confidential = true
+
+        expect(thing.can_cache_field?(:title)).to be(true)
+      end
+
+      it 'evaluates the condition against the declared inputs' do
+        expect { thing.confidential = true }.to change { thing.can_cache_field?(:description) }.from(true).to(false)
+      end
+
+      context 'when the condition takes an input the field does not declare' do
+        let(:klass) do
+          Class.new(ActiveRecord::Base) do
+            self.table_name = 'issues'
+            include CacheMarkdownField
+            cache_markdown_field :description, if: ->(confidential:) { !confidential }
+          end
+        end
+
+        it 'raises' do
+          expect { thing.can_cache_field?(:description) }.to raise_error(ArgumentError, /confidential/)
+        end
+      end
+    end
+
+    context 'when a field declares an invalidating input that is not a column' do
+      let(:klass) do
+        type_id = build(:work_item_system_defined_type, :issue).id
+
+        Class.new(ActiveRecord::Base) do
+          self.table_name = 'issues'
+          include CacheMarkdownField
+          cache_markdown_field :description, invalidated_by: %i[author], if: ->(author:) { author.nil? }
+
+          before_validation -> { self.work_item_type_id = type_id }
+        end
+      end
+
+      let(:thing) { klass.new(project_id: project.id, namespace_id: project.project_namespace_id, description: markdown) }
+
+      it 'raises when checking whether the field can be cached' do
+        expect { thing.can_cache_field?(:description) }.to raise_error(ArgumentError, /author/)
+      end
+
+      it 'raises when checking whether the cache is invalidated' do
+        expect { thing.attribute_invalidated?(:description_html) }.to raise_error(ArgumentError, /author/)
+      end
+
+      it 'raises when the record is saved' do
+        expect { thing.save! }.to raise_error(ArgumentError, /author/)
       end
     end
 
@@ -557,5 +648,24 @@ RSpec.describe CacheMarkdownField, :clean_gitlab_redis_cache, feature_category: 
     let(:klass) { other_class }
 
     it_behaves_like 'a class with cached markdown fields'
+  end
+
+  describe "organization of cached fields", :eager_load do
+    let(:instance_content) do
+      [
+        Appearance, ApplicationSetting, ApplicationSetting::Term, Ci::Catalog::BundledResources::Version,
+        System::BroadcastMessage
+      ]
+    end
+
+    it "can be derived for every model except instance content" do
+      models = ApplicationRecord.descendants.reject(&:abstract_class?).select { |model| model.include?(described_class) }
+
+      underivable = models.select do |model|
+        model.instance_method(:organization).owner == Organizations::Sharding && model.sharding_keys.empty?
+      end
+
+      expect(underivable).to match_array(instance_content)
+    end
   end
 end

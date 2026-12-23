@@ -1,5 +1,5 @@
 <script>
-import { GlPopover, GlLoadingIcon, GlTooltipDirective, GlLink } from '@gitlab/ui';
+import { GlPopover, GlLoadingIcon, GlLink } from '@gitlab/ui';
 import { n__ } from '~/locale';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { titleInLinkSafeHtmlConfig } from '~/lib/dompurify';
@@ -19,7 +19,6 @@ export default {
     WorkItemRelationshipPopoverMetadata,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     SafeHtml,
   },
   titleInLinkSafeHtmlConfig,
@@ -110,7 +109,7 @@ export default {
             :type-icon-name="workItem.workItemType.iconName"
           />
           <gl-link
-            :href="workItem.webUrl"
+            :href="workItem.webPath"
             class="gl-link gl-hyphens-auto gl-break-words gl-text-base gl-font-semibold gl-text-default hover:gl-text-default"
             @click.exact="$emit('click', $event)"
             @mouseover="$emit('mouseover')"

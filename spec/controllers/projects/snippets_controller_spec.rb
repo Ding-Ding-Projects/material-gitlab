@@ -22,7 +22,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       }
     end
 
-    subject { get :index, params: base_params }
+    subject(:index_request) { get :index, params: base_params }
 
     it_behaves_like 'paginated collection' do
       let(:collection) { project.snippets }
@@ -34,16 +34,32 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
     end
 
     it 'fetches snippet counts via the snippet count service' do
-      service = double(:count_service, execute: {})
+      service = instance_double(Snippets::CountService, execute: {})
       expect(Snippets::CountService)
         .to receive(:new).with(nil, organization_id: current_organization.id, project: project)
         .and_return(service)
 
-      subject
+      index_request
     end
 
     it_behaves_like 'snippets sort order' do
       let(:params) { base_params }
+    end
+
+    context 'when a scope is given' do
+      let_it_be(:private_snippet) { create(:project_snippet, :private, project: project, author: user) }
+      let_it_be(:public_snippet) { create(:project_snippet, :public, project: project, author: user) }
+
+      before do
+        sign_in(user)
+      end
+
+      it 'filters the snippets by that scope' do
+        get :index, params: base_params.merge(scope: 'are_private')
+
+        expect(assigns(:snippets)).to include(private_snippet)
+        expect(assigns(:snippets)).not_to include(public_snippet)
+      end
     end
 
     it_behaves_like 'snippets views' do
@@ -55,7 +71,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
 
       context 'when anonymous' do
         it 'does not include the private snippet' do
-          subject
+          index_request
 
           expect(assigns(:snippets)).not_to include(project_snippet)
           expect(response).to have_gitlab_http_status(:ok)
@@ -66,7 +82,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
         it 'renders the snippet' do
           sign_in(user)
 
-          subject
+          index_request
 
           expect(assigns(:snippets)).to include(project_snippet)
           expect(response).to have_gitlab_http_status(:ok)
@@ -77,7 +93,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
         it 'renders the snippet' do
           sign_in(other_user)
 
-          subject
+          index_request
 
           expect(assigns(:snippets)).to include(project_snippet)
           expect(response).to have_gitlab_http_status(:ok)
@@ -130,11 +146,13 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       context 'when the project snippet is private' do
         let_it_be(:project_snippet) { create(:project_snippet, :private, :repository, project: project, author: user) }
 
-        subject { get action, params: { namespace_id: project.namespace, project_id: project, id: project_snippet.to_param } }
+        subject(:action_request) do
+          get action, params: { namespace_id: project.namespace, project_id: project, id: project_snippet.to_param }
+        end
 
         context 'when anonymous' do
           it 'responds with status 404' do
-            subject
+            action_request
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -158,11 +176,13 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       end
 
       context 'when the project snippet does not exist' do
-        subject { get action, params: { namespace_id: project.namespace, project_id: project, id: 42 } }
+        subject(:action_request) do
+          get action, params: { namespace_id: project.namespace, project_id: project, id: 42 }
+        end
 
         context 'when anonymous' do
           it 'responds with status 404' do
-            subject
+            action_request
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -174,7 +194,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
           end
 
           it 'responds with status 404' do
-            subject
+            action_request
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -182,17 +202,21 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       end
 
       context 'when the project snippet is public' do
-        let_it_be(:project_snippet_public) { create(:project_snippet, :public, :repository, project: project, author: user) }
+        let_it_be(:project_snippet_public) do
+          create(:project_snippet, :public, :repository, project: project, author: user)
+        end
 
         context 'when attempting to access from a different project route' do
-          subject { get action, params: { namespace_id: project.namespace, project_id: 42, id: project_snippet_public.to_param } }
+          subject(:action_request) do
+            get action, params: { namespace_id: project.namespace, project_id: 42, id: project_snippet_public.to_param }
+          end
 
           before do
             sign_in(user)
           end
 
           it 'responds with status 404' do
-            subject
+            action_request
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -209,13 +233,22 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       sign_in(user)
     end
 
-    subject { get :show, params: { namespace_id: project.namespace, project_id: project, id: project_snippet.to_param, **extra_params }, format: :js }
+    subject(:show_request) do
+      get :show,
+        params: {
+          namespace_id: project.namespace,
+          project_id: project,
+          id: project_snippet.to_param,
+          **extra_params
+        },
+        format: :js
+    end
 
     context 'when snippet is private' do
       let(:snippet_permission) { :private }
 
       it 'responds with status 404' do
-        subject
+        show_request
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -225,7 +258,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       let(:snippet_permission) { :public }
 
       it 'renders the blob from the repository' do
-        subject
+        show_request
 
         expect(assigns(:snippet)).to eq(project_snippet)
         expect(assigns(:blobs).map(&:name)).to eq(project_snippet.blobs.map(&:name))
@@ -233,7 +266,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       end
 
       it 'does not show the blobs expanded by default' do
-        subject
+        show_request
 
         expect(assigns(:blobs).map(&:expanded?)).to be_all(false)
       end
@@ -242,7 +275,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
         let(:extra_params) { { expanded: true } }
 
         it 'shows all blobs expanded' do
-          subject
+          show_request
 
           expect(assigns(:blobs).map(&:expanded?)).to be_all(true)
         end
@@ -256,7 +289,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
         let(:project_snippet) { create(:project_snippet, :public, project: project, author: user) }
 
         it 'responds with status 404' do
-          subject
+          show_request
 
           expect(assigns(:snippet)).to eq(project_snippet)
           expect(response).to have_gitlab_http_status(:not_found)
@@ -278,7 +311,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       }
     end
 
-    subject { get :raw, params: params }
+    subject(:raw_request) { get :raw, params: params }
 
     context 'when repository is empty' do
       let_it_be(:content) { "first line\r\nsecond line\r\nthird line" }
@@ -293,7 +326,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
 
       let(:formatted_content) { content.gsub(/\r\n/, "\n") }
 
-      context 'CRLF line ending' do
+      context 'with CRLF line ending' do
         before do
           allow_next_instance_of(Blob) do |instance|
             allow(instance).to receive(:data).and_return(content)
@@ -301,7 +334,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
         end
 
         it 'returns LF line endings by default' do
-          subject
+          raw_request
 
           expect(response.body).to eq(formatted_content)
         end
@@ -310,7 +343,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
           let(:line_ending) { :raw }
 
           it 'does not convert line endings' do
-            subject
+            raw_request
 
             expect(response.body).to eq(content)
           end
@@ -328,7 +361,7 @@ RSpec.describe Projects::SnippetsController, feature_category: :source_code_mana
       end
 
       it 'sends the blob' do
-        subject
+        raw_request
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response.header[Gitlab::Workhorse::SEND_DATA_HEADER]).to start_with('git-blob:')

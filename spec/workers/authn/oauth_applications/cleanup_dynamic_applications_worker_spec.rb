@@ -76,6 +76,33 @@ RSpec.describe Authn::OauthApplications::CleanupDynamicApplicationsWorker, featu
       end
     end
 
+    context 'when cells claims are enabled for uid' do
+      before do
+        allow(Authn::OauthApplication).to receive(:cells_claims_enabled_for_attribute?).with(:uid).and_return(true)
+      end
+
+      it 'schedules the release of the deleted application uid claims' do
+        expected_metadata = dynamic_app.build_destroy_metadata_for_worker(:uid)
+
+        expect(Cells::BulkClaimsWorker).to receive(:perform_async)
+          .with(Authn::OauthApplication.name, 'uid', { 'destroy_metadata' => [expected_metadata] })
+
+        worker.perform
+      end
+    end
+
+    context 'when cells claims are disabled for uid' do
+      before do
+        allow(Authn::OauthApplication).to receive(:cells_claims_enabled_for_attribute?).with(:uid).and_return(false)
+      end
+
+      it 'does not schedule a claims release' do
+        expect(Cells::BulkClaimsWorker).not_to receive(:perform_async)
+
+        worker.perform
+      end
+    end
+
     context 'when the runtime limit is exceeded' do
       it 're-enqueues itself and stops processing' do
         runtime_limiter = instance_double(Gitlab::Metrics::RuntimeLimiter, over_time?: true)

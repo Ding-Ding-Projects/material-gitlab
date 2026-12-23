@@ -70,10 +70,12 @@ describe('Package History', () => {
   const findPackageHistoryAlert = () => wrapper.findComponent(GlAlert);
   const findTimeline = () => wrapper.findByTestId('timeline');
 
-  it('renders the loading container when loading', () => {
-    mountComponent();
+  describe('when loading', () => {
+    it('renders the loading container', () => {
+      mountComponent();
 
-    expect(findPackageHistoryLoader().exists()).toBe(true);
+      expect(findPackageHistoryLoader().exists()).toBe(true);
+    });
   });
 
   it('does not render the loading container once resolved', async () => {

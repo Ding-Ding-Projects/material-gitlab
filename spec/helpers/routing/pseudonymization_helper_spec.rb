@@ -2,16 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_analytics do
-  let_it_be(:group) { create(:group) }
-  let_it_be(:subgroup) { create(:group, parent: group) }
-  let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:subproject) { create(:project, group: subgroup) }
-  let_it_be(:issue) { create(:issue, project: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
-  let_it_be(:organization) { create(:organization) }
+RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :application_instrumentation do
+  using RSpec::Parameterized::TableSyntax
 
-  let(:subject) { helper.masked_page_url(group: group, project: project) }
+  let_it_be(:group) { create(:group) }
+  let_it_be(:project) { create(:project, group: group) }
+
+  let(:subgroup) { build_stubbed(:group) }
+  let(:subproject) { build_stubbed(:project, group: subgroup) }
+  let(:issue) { build_stubbed(:issue, project: project) }
+  let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
+  let(:organization) { build_stubbed(:organization) }
+
+  subject { helper.masked_page_url(group: group, project: project) }
 
   before do
     stub_feature_flags(mask_page_urls: true)
@@ -28,8 +31,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'with controller for MR' do
       let(:masked_url) { "http://localhost/namespace#{group.id}/project#{project.id}/-/merge_requests/#{merge_request.id}" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: "projects/merge_requests",
             action: "show",
@@ -53,8 +56,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'with controller for issue' do
       let(:masked_url) { "http://localhost/namespace#{group.id}/project#{project.id}/-/issues/#{issue.id}" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: "projects/issues",
             action: "show",
@@ -80,8 +83,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
       let(:group) { subgroup }
       let(:project) { subproject }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'projects',
             action: 'show',
@@ -105,8 +108,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
       let(:masked_url) { "http://localhost/groups/namespace#{subgroup.id}/-/shared" }
       let(:group) { subgroup }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'groups',
             action: 'show',
@@ -128,8 +131,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'with controller for blob with file path' do
       let(:masked_url) { "http://localhost/namespace#{group.id}/project#{project.id}/-/blob/:repository_path" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'projects/blob',
             action: 'show',
@@ -153,8 +156,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'with username in path parameters' do
       let(:masked_url) { "http://localhost/username" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'users',
             action: 'show',
@@ -176,8 +179,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'when assignee_username is present' do
       let(:masked_url) { "http://localhost/dashboard/issues?assignee_username=masked_assignee_username" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'dashboard',
             action: 'issues'
@@ -198,8 +201,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'when author_username is present' do
       let(:masked_url) { "http://localhost/dashboard/issues?author_username=masked_author_username&scope=all&state=opened" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'dashboard',
             action: 'issues'
@@ -220,8 +223,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'when some query params are not required to be masked' do
       let(:masked_url) { "http://localhost/dashboard/issues?author_username=masked_author_username&scope=all&state=masked_state&tab=2" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'dashboard',
             action: 'issues'
@@ -243,8 +246,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'when query string has keys with the same names as path params' do
       let(:masked_url) { "http://localhost/dashboard/issues?action=masked_action&scope=all&state=opened" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'dashboard',
             action: 'issues'
@@ -265,8 +268,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'when organization path is present' do
       let(:masked_url) { "http://localhost/o/organization#{organization.id}/-/overview" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'organizations/organizations',
             action: 'show',
@@ -288,8 +291,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
     context 'when organization is nil and organization_path is in path' do
       let(:masked_url) { "http://localhost/o/organization/-/overview" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'organizations/organizations',
             action: 'show',
@@ -311,8 +314,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
 
     context 'with organizations controller and organization_path' do
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'organizations/organizations',
             action: 'show',
@@ -347,8 +350,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
   describe 'when url has no params to mask' do
     let(:original_url) { 'http://localhost/-/security/vulnerabilities' }
     let(:request) do
-      double(
-        :Request,
+      instance_double(
+        ActionDispatch::Request,
         path_parameters: {
           controller: 'security/vulnerabilities',
           action: 'index'
@@ -373,8 +376,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
   describe 'when it raises exception' do
     context 'calls error tracking' do
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'dashboard',
             action: 'issues'
@@ -449,8 +452,8 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
           .with(original_url)
           .and_raise(ActionController::RoutingError, 'Some routing error')
         allow(helper).to receive(:request).and_return(
-          double(
-            :Request,
+          instance_double(
+            ActionDispatch::Request,
             original_url: original_url,
             original_fullpath: '/dashboard/issues?assignee_username=root'
           )
@@ -521,6 +524,68 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
 organization_path: organization.path })
 
         expect(helper.masked_referrer_url(original_url)).to eq(masked_url)
+      end
+    end
+
+    context 'when the instance host is in a different case' do
+      let(:original_url) { "http://LOCALHOST/#{project.full_path}" }
+      let(:masked_url) { 'http://localhost/namespace/project' }
+
+      it 'still route-masks the URL' do
+        expect(helper.masked_referrer_url(original_url)).to eq(masked_url)
+      end
+    end
+
+    context 'with an external referrer' do
+      before do
+        stub_config_setting(host: 'gitlab.com')
+        stub_application_setting(snowplow_enabled: true, snowplow_cookie_domain: '.gitlab.com')
+      end
+
+      it 'does not route-match the external URL' do
+        expect(Rails.application.routes).not_to receive(:recognize_path)
+
+        helper.masked_referrer_url('https://about.gitlab.com/')
+      end
+
+      where(:original_url, :masked_url) do
+        'https://about.gitlab.com/'                               | 'https://about.gitlab.com/'
+        'https://about.gitlab.com/pricing/?utm_campaign=q4#plans' | 'https://about.gitlab.com/'
+        'HTTPS://ABOUT.GitLab.com/free-trial/'                    | 'https://about.gitlab.com/'
+        'https://about.gitlab.com:8443/pricing/'                  | 'https://about.gitlab.com/'
+        'https://www.google.com/'                                 | nil
+        'https://notgitlab.com/'                                  | nil
+        'https://gitlab.com.example.com/'                         | nil
+        'ftp://about.gitlab.com/x'                                | nil
+        '//about.gitlab.com/pricing/'                             | nil
+        'not a url'                                               | nil
+        'http://[invalid'                                         | nil
+      end
+
+      with_them do
+        it 'keeps only the origin of hosts under the Snowplow cookie domain' do
+          expect(helper.masked_referrer_url(original_url)).to eq(masked_url)
+        end
+      end
+
+      context 'when Snowplow is disabled' do
+        before do
+          stub_application_setting(snowplow_enabled: false)
+        end
+
+        it 'drops the referrer' do
+          expect(helper.masked_referrer_url('https://about.gitlab.com/')).to be_nil
+        end
+      end
+
+      context 'when the Snowplow cookie domain is blank' do
+        before do
+          stub_application_setting(snowplow_cookie_domain: '')
+        end
+
+        it 'drops the referrer' do
+          expect(helper.masked_referrer_url('https://about.gitlab.com/')).to be_nil
+        end
       end
     end
   end

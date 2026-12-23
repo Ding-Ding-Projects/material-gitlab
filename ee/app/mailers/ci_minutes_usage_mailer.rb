@@ -2,6 +2,7 @@
 
 class CiMinutesUsageMailer < ApplicationMailer
   include ActionView::Helpers::NumberHelper
+  include GitlabRoutingHelper
 
   helper EmailsHelper
   helper NamespacesHelper
@@ -10,6 +11,7 @@ class CiMinutesUsageMailer < ApplicationMailer
 
   def notify(namespace, recipients)
     @namespace = namespace
+    @usage_quotas_url = usage_quotas_url(namespace.root_ancestor, anchor: 'pipelines-quota-tab')
 
     mail_with_locale(
       bcc: recipients,
@@ -19,6 +21,7 @@ class CiMinutesUsageMailer < ApplicationMailer
 
   def notify_limit(namespace, recipients, current_balance, total, percentage, stage_percentage)
     @namespace = namespace
+    @usage_quotas_url = usage_quotas_url(namespace.root_ancestor, anchor: 'pipelines-quota-tab')
     @current_balance = number_with_delimiter(current_balance)
     @total = number_with_delimiter(total)
     @percentage = percentage.round

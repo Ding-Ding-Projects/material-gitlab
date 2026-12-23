@@ -4,6 +4,10 @@ module AccessTokensHelper
   include AccountsHelper
   include ApplicationHelper
 
+  def show_group_access_tokens_premium_offer?(_group)
+    false
+  end
+
   def scope_description(prefix)
     case prefix
     when :project_access_token
@@ -63,8 +67,25 @@ module AccessTokensHelper
         revoke: expose_path(api_v4_personal_access_tokens_path),
         rotate: expose_path(api_v4_personal_access_tokens_path),
         show: "#{expose_path(api_v4_personal_access_tokens_path)}?user_id=:id",
-        granular_tokens_enforced: granular_tokens_enforced?(user).to_s,
+        granular_tokens_enforced: Gitlab::CurrentSettings.granular_tokens_enforced?.to_s,
         can_enable_sudo: user.can_admin_all_resources?.to_s
+      }
+    }
+  end
+
+  def impersonation_access_token_data(user)
+    sources = scope_description(:personal_access_token)
+    scopes = ::Gitlab::Auth.available_scopes_for(current_user)
+    impersonation_tokens_path = expose_path(api_v4_users_impersonation_tokens_path(user_id: user.id))
+    {
+      access_token: {
+        **expires_at_field_data,
+        available_scopes: filter_sort_scopes(scopes, sources).to_json,
+        create: impersonation_tokens_path,
+        revoke: impersonation_tokens_path,
+        # The impersonation API has no rotate endpoint. Admins can rotate any user's token through this one.
+        rotate: expose_path(api_v4_personal_access_tokens_path),
+        show: impersonation_tokens_path
       }
     }
   end
@@ -76,6 +97,10 @@ module AccessTokensHelper
       max_expiration_days: max_expiration_days,
       pat_expiration_required: Gitlab::CurrentSettings.require_personal_access_token_expiry?.to_s
     }
+  end
+
+  def show_project_access_token_upgrade_card?(_project)
+    false
   end
 
   private
@@ -90,12 +115,6 @@ module AccessTokensHelper
     return unless Gitlab::CurrentSettings.require_personal_access_token_expiry?
 
     ::PersonalAccessToken.max_expiration_lifetime_in_days
-  end
-
-  def granular_tokens_enforced?(user)
-    return false unless ::Feature.enabled?(:granular_personal_access_tokens, user)
-
-    Gitlab::CurrentSettings.granular_tokens_enforced?
   end
 end
 

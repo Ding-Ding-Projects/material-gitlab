@@ -34,7 +34,7 @@ module EE
 
       override :update_now
       def update_now
-        if params[:sync_remote]
+        if sync_remote_param
           project.update_remote_mirrors
           flash[:notice] = _('The remote repository is being updated...')
         else

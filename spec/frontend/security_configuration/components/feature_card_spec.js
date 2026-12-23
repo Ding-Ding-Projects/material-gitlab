@@ -319,7 +319,7 @@ describe('FeatureCard component', () => {
         createComponent({ feature });
       });
 
-      it('should show badge when badge given in configuration and available', () => {
+      it('shows the badge only if it is given in configuration and available', () => {
         expect(findBadge().exists()).toBe(Boolean(available && badge && badge.text));
       });
     });

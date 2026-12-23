@@ -131,18 +131,19 @@ describe('drawio/textareaMarkdownEditor', () => {
   describe('uploadDiagram', () => {
     it('sends a post request to the uploadsPath containing the diagram svg', async () => {
       const link = { markdown: '![](diagram.drawio.svg)' };
-      const blob = new Blob([diagramSvg], { type: 'image/svg+xml' });
-      const formData = new FormData();
 
-      formData.append('file', blob, filename);
-
-      axiosMock.onPost(uploadsPath, formData).reply(HTTP_STATUS_OK, {
+      axiosMock.onPost(uploadsPath).reply(HTTP_STATUS_OK, {
         link,
       });
 
       const response = await textareaMarkdownEditor.uploadDiagram({ diagramSvg, filename });
 
       expect(response).toEqual({ link });
+
+      const uploadedFile = axiosMock.history.post[0].data.get('file');
+      expect(uploadedFile.name).toBe(filename);
+      expect(uploadedFile.type).toBe('image/svg+xml');
+      expect(uploadedFile.size).toBe(diagramSvg.length);
     });
   });
 });

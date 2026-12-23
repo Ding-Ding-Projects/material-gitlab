@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Geo::LogHelpers, feature_category: :geo_replication do
     Thread.current[:sidekiq_context] = original_value
   end
 
-  context 'Sidekiq context' do
+  context 'with Sidekiq context' do
     it 'does not log empty job_id when running outside of job' do
       expect(Gitlab::Geo::Logger).to receive(:error).with({ class: 'FakeLogHelpersConsumer',
                                                             gitlab_host: 'localhost',

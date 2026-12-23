@@ -13,7 +13,7 @@ import {
 import { __ } from '~/locale';
 import Audio from '../../extensions/audio';
 import DrawioDiagram from '../../extensions/drawio_diagram';
-import Iframe from '../../extensions/iframe';
+import Iframe, { embedNotAllowedMessage } from '../../extensions/iframe';
 import Image from '../../extensions/image';
 import Video from '../../extensions/video';
 import EditorStateObserver from '../editor_state_observer.vue';
@@ -58,6 +58,7 @@ export default {
 
       isEditing: false,
       isUpdating: false,
+      embedError: null,
 
       uploading: false,
 
@@ -80,6 +81,15 @@ export default {
     isDrawioDiagram() {
       return this.mediaType === DrawioDiagram.name;
     },
+    isIframe() {
+      return this.mediaType === Iframe.name;
+    },
+    srcState() {
+      return this.embedError ? false : null;
+    },
+    altLabel() {
+      return this.isIframe ? __('Title') : __('Alt text');
+    },
   },
   methods: {
     shouldShow() {
@@ -96,6 +106,7 @@ export default {
 
     endEditingMedia() {
       this.isEditing = false;
+      this.embedError = null;
 
       this.updateMediaInfoToState();
     },
@@ -110,18 +121,32 @@ export default {
       this.isUpdating = true;
 
       const position = this.tiptapEditor.state.selection.from;
+      const canonicalSrc = this.mediaCanonicalSrc;
 
-      if (this.mediaType === Iframe.name) {
-        this.mediaSrc = await this.contentEditor.resolveIframeSrc(this.mediaCanonicalSrc);
+      let providerId;
+
+      if (this.isIframe) {
+        const embed = await this.contentEditor.resolveEmbed(canonicalSrc);
+
+        if (!embed) {
+          this.embedError = embedNotAllowedMessage();
+          this.isUpdating = false;
+          return;
+        }
+
+        this.mediaSrc = embed.src;
+        providerId = embed.providerId;
       } else {
-        this.mediaSrc = await this.contentEditor.resolveUrl(this.mediaCanonicalSrc);
+        this.mediaSrc = await this.contentEditor.resolveUrl(canonicalSrc);
       }
 
       const attrs = {
         src: this.mediaSrc,
         alt: this.mediaAlt,
-        canonicalSrc: this.mediaCanonicalSrc,
+        canonicalSrc,
       };
+
+      if (this.isIframe) attrs.providerId = providerId;
 
       this.tiptapEditor.chain().focus().updateAttributes(this.mediaType, attrs).run();
 
@@ -146,9 +171,16 @@ export default {
 
       this.uploading = uploading;
 
-      this.mediaSrc = await this.contentEditor.resolveUrl(this.mediaCanonicalSrc);
+      this.mediaSrc =
+        this.isIframe || uploading
+          ? src
+          : await this.contentEditor.resolveUrl(this.mediaCanonicalSrc);
 
       this.isUpdating = false;
+    },
+
+    onDocUpdate() {
+      if (this.uploading) this.updateMediaInfoToState();
     },
 
     onTransaction({ transaction }) {
@@ -159,6 +191,7 @@ export default {
     },
 
     resetMediaInfo() {
+      this.embedError = null;
       this.mediaAlt = null;
       this.mediaCanonicalSrc = null;
       this.uploading = false;
@@ -191,6 +224,7 @@ export default {
   <editor-state-observer
     :debounce="0"
     @selection-update="updateMediaInfoToState"
+    @doc-update="onDocUpdate"
     @transaction="onTransaction"
   >
     <bubble-menu
@@ -218,7 +252,7 @@ export default {
           @change="onFileSelect"
         />
         <gl-link
-          v-if="!showProgressIndicator"
+          v-if="!showProgressIndicator && !isIframe"
           v-gl-tooltip
           :href="mediaSrc"
           :aria-label="mediaCanonicalSrc"
@@ -254,15 +288,22 @@ export default {
         />
       </gl-button-group>
       <gl-form v-else class="bubble-menu-form gl-w-full gl-p-4" @submit.prevent="saveEditedMedia">
-        <gl-form-group :label="__('URL')" label-for="media-src">
+        <gl-form-group
+          :label="__('URL')"
+          label-for="media-src"
+          :state="srcState"
+          :invalid-feedback="embedError"
+        >
           <gl-form-input
             id="media-src"
             v-model="mediaCanonicalSrc"
             data-testid="media-src"
+            :state="srcState"
             autofocus
+            @input="embedError = null"
           />
         </gl-form-group>
-        <gl-form-group :label="__('Alt text')" label-for="media-alt">
+        <gl-form-group :label="altLabel" label-for="media-alt">
           <gl-form-input id="media-alt" v-model="mediaAlt" data-testid="media-alt" />
         </gl-form-group>
         <div class="gl-flex gl-justify-end">

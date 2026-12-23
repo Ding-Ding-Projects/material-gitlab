@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Jobs/Deploy.gitlab-ci.yml' do
+RSpec.describe 'Jobs/Deploy.gitlab-ci.yml', feature_category: :continuous_integration do
   include Ci::TemplateHelpers
 
   subject(:template) do

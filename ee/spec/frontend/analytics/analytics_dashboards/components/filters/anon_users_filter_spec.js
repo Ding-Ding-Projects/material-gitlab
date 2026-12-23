@@ -31,10 +31,14 @@ describe('AnonUsersFilter', () => {
       });
     });
 
-    it.each([true, false])('sets the toggle value when the value prop is %s', (value) => {
-      createWrapper({ value });
+    describe.each([true, false])('when the value prop is %s', (value) => {
+      beforeEach(() => {
+        createWrapper({ value });
+      });
 
-      expect(findToggle().props('value')).toBe(value);
+      it('sets the toggle value', () => {
+        expect(findToggle().props('value')).toBe(value);
+      });
     });
 
     it('bubbles up the "change" event', async () => {

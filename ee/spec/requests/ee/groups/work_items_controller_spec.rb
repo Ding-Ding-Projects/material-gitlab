@@ -135,6 +135,12 @@ RSpec.describe 'Group Level Work Items', feature_category: :team_planning do
         expect(response).to render_template('groups/work_items/rss')
         expect(assigns(:work_items)).to include(group_work_item, project_work_item)
       end
+
+      it 'loads the work items with a single query' do
+        recorder = ActiveRecord::QueryRecorder.new { get rss_path }
+
+        expect(recorder.log.count { |query| query.include?(%q(FROM "issues")) }).to eq(1)
+      end
     end
   end
 end

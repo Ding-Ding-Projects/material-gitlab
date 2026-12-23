@@ -92,7 +92,7 @@ module Geo
       end
 
       def base_log_data(message)
-        super(message).merge(worker_metadata)
+        super.merge(worker_metadata)
       end
 
       def db_retrieve_batch_size

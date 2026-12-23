@@ -127,11 +127,15 @@ describe('SidebarEscalationStatus', () => {
         expect(findStatusComponent().isVisible()).toBe(true);
       });
 
-      it('is hidden after clicking the edit button, when open already', async () => {
-        await clickEditButton();
-        await clickEditButton();
+      describe('when open already', () => {
+        beforeEach(async () => {
+          await clickEditButton();
+          await clickEditButton();
+        });
 
-        expect(findStatusComponent().isVisible()).toBe(false);
+        it('is hidden after clicking the edit button', () => {
+          expect(findStatusComponent().isVisible()).toBe(false);
+        });
       });
     });
 

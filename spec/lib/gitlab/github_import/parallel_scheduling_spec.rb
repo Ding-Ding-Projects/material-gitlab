@@ -31,7 +31,7 @@ RSpec.describe Gitlab::GithubImport::ParallelScheduling, feature_category: :impo
 
   let_it_be(:project) { create(:project, :import_started, import_source: 'foo/bar') }
 
-  let(:client) { double(:client) }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
 
   describe '#parallel?' do
     it 'returns true when running in parallel mode' do
@@ -48,7 +48,7 @@ RSpec.describe Gitlab::GithubImport::ParallelScheduling, feature_category: :impo
   describe '#execute' do
     it 'imports data in parallel when running in parallel mode' do
       importer = importer_class.new(project, client)
-      waiter = double(:waiter)
+      waiter = instance_double(Gitlab::JobWaiter)
 
       expect(importer)
         .to receive(:parallel_import)
@@ -235,11 +235,11 @@ RSpec.describe Gitlab::GithubImport::ParallelScheduling, feature_category: :impo
     let(:importer) { importer_class.new(project, client, parallel: false) }
 
     it 'imports data in sequence' do
-      repr_class = double(:representation_class)
-      repr_instance = double(:representation_instance)
-      gh_importer = double(:github_importer)
-      gh_importer_instance = double(:github_importer_instance)
-      object = double(:object)
+      repr_class = class_double(Gitlab::GithubImport::Representation::Issue)
+      repr_instance = instance_double(Gitlab::GithubImport::Representation::Issue)
+      gh_importer = class_double(Gitlab::GithubImport::Importer::IssueImporter)
+      gh_importer_instance = instance_double(Gitlab::GithubImport::Importer::IssueImporter)
+      object = {}
 
       expect(importer)
         .to receive(:each_object_to_import)
@@ -272,15 +272,12 @@ RSpec.describe Gitlab::GithubImport::ParallelScheduling, feature_category: :impo
 
   describe '#parallel_import', :clean_gitlab_redis_shared_state do
     let(:importer) { importer_class.new(project, client) }
-    let(:repr_class) { double(:representation) }
-    let(:worker_class) { double(:worker) }
-    let(:object) { double(:object) }
-    let(:batch_size) { 1000 }
-    let(:batch_delay) { 1.minute }
+    let(:repr_class) { class_double(Gitlab::GithubImport::Representation::Issue) }
+    let(:worker_class) { class_double(Gitlab::GithubImport::ImportIssueWorker) }
+    let(:object) { {} }
 
     before do
-      allow(importer).to receive(:representation_class).and_return(repr_class)
-      allow(importer).to receive(:sidekiq_worker_class).and_return(worker_class)
+      allow(importer).to receive_messages(representation_class: repr_class, sidekiq_worker_class: worker_class)
       allow(repr_class).to receive(:from_api_response).with(object, {})
         .and_return({ title: 'One' }, { title: 'Two' }, { title: 'Three' }, { title: 'Four' })
     end
@@ -312,8 +309,10 @@ RSpec.describe Gitlab::GithubImport::ParallelScheduling, feature_category: :impo
       it 'deducts the job runtime from the delay' do
         freeze_time do
           allow(::Gitlab::JobWaiter).to receive(:generate_key).and_return('waiter-key')
-          allow(importer).to receive(:parallel_import_batch).and_return({ size: 2, delay: 1.minute })
-          allow(importer).to receive(:job_started_at).and_return(45.seconds.ago)
+          allow(importer).to receive_messages(
+            parallel_import_batch: { size: 2, delay: 1.minute },
+            job_started_at: 45.seconds.ago
+          )
           allow(importer).to receive(:each_object_to_import)
             .and_yield(object).and_yield(object).and_yield(object).and_yield(object)
 
@@ -469,7 +468,7 @@ RSpec.describe Gitlab::GithubImport::ParallelScheduling, feature_category: :impo
     let(:importer) { importer_class.new(project, client) }
 
     it 'returns false when an object has not yet been imported' do
-      object = double(:object, id: 10)
+      object = Struct.new(:id).new(10)
 
       expect(importer)
         .to receive(:id_for_already_imported_cache)
@@ -477,11 +476,11 @@ RSpec.describe Gitlab::GithubImport::ParallelScheduling, feature_category: :impo
         .and_return(object.id)
 
       expect(importer.already_imported?(object))
-        .to eq(false)
+        .to be(false)
     end
 
     it 'returns true when an object has already been imported' do
-      object = double(:object, id: 10)
+      object = Struct.new(:id).new(10)
 
       allow(importer)
         .to receive(:id_for_already_imported_cache)
@@ -491,13 +490,13 @@ RSpec.describe Gitlab::GithubImport::ParallelScheduling, feature_category: :impo
       importer.mark_as_imported(object)
 
       expect(importer.already_imported?(object))
-        .to eq(true)
+        .to be(true)
     end
   end
 
   describe '#mark_as_imported', :clean_gitlab_redis_shared_state do
     it 'marks an object as already imported' do
-      object = double(:object, id: 10)
+      object = Struct.new(:id).new(10)
       importer = importer_class.new(project, client)
 
       expect(importer)

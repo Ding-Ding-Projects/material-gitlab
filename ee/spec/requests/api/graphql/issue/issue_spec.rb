@@ -11,7 +11,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
 
   let_it_be(:issue) { create(:issue, :confidential, project: project, epic: epic) }
 
-  let(:current_user) { create(:user) }
+  let_it_be_with_reload(:current_user) { create(:user) }
   let(:issue_params) { { 'id' => global_id_of(issue) } }
   let(:issue_data) { graphql_data['issue'] }
   let(:issue_fields) { ['hasEpic', 'epic { id }'] }
@@ -25,7 +25,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
   end
 
   context 'when user has no access to the epic' do
-    before do
+    before_all do
       project.add_developer(current_user)
     end
 
@@ -51,7 +51,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
   end
 
   context 'when user has access to the epic' do
-    before do
+    before_all do
       group.add_developer(current_user)
     end
 
@@ -60,6 +60,26 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
 
       expect(issue_data['hasEpic']).to be(true)
       expect(issue_data['epic']).to be_present
+    end
+  end
+
+  context 'when external authorization is enabled and the issue has a synced epic' do
+    include ExternalAuthorizationServiceHelpers
+
+    let_it_be(:issue) { create(:issue, :with_synced_epic, namespace: group) }
+
+    before_all do
+      group.add_reporter(current_user)
+    end
+
+    before do
+      enable_external_authorization_service_check
+    end
+
+    it 'does not return the issue' do
+      post_graphql(query, current_user: current_user)
+
+      expect(issue_data).to be_nil
     end
   end
 
@@ -147,7 +167,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
   context 'when selecting status' do
     let(:issue_fields) { ['status { id name iconName color }'] }
 
-    before do
+    before_all do
       project.add_developer(current_user)
     end
 
@@ -189,6 +209,31 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
           expect(issue_data['status']).to be_nil
         end
       end
+    end
+  end
+
+  context 'when reading metric images with a granular personal access token' do
+    let_it_be(:incident) { create(:incident, project: project) }
+    let_it_be(:metric_image) { create(:issuable_metric_image, issue: incident) }
+
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:issue_params) { { 'id' => global_id_of(incident) } }
+    let(:issue_fields) { 'metricImages { id }' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before do
+      project.add_developer(current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_issue, :read_issuable_metric_image] do
+      let(:skipped_data_path) { [:issue, :metric_images, 0, :id] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_issue do
+      let(:parent_data_path) { %i[issue] }
+      let(:field_data_path) { [:issue, :metric_images, 0] }
     end
   end
 end

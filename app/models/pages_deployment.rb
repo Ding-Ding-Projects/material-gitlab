@@ -3,12 +3,10 @@
 # PagesDeployment stores a zip archive containing GitLab Pages web-site
 class PagesDeployment < ApplicationRecord
   include GlobalID::Identification
-  include EachBatch
   include FromUnion
   include Sortable
   include FileStoreMounter
   include ObjectStorable
-  include Gitlab::Utils::StrongMemoize
 
   STORE_COLUMN = :file_store
 
@@ -29,6 +27,7 @@ class PagesDeployment < ApplicationRecord
   scope :upload_ready, -> { where(upload_ready: true) }
 
   scope :active, -> { upload_ready.where(deleted_at: nil) }
+  scope :inactive, -> { where(upload_ready: false).or(where.not(deleted_at: nil)) }
   scope :expired, -> { where('expires_at < ?', Time.now.utc).order(:expires_at, :id) }
   scope :deactivated, -> { where('deleted_at < ?', Time.now.utc) }
   scope :versioned, -> { where.not(path_prefix: [nil, '']) }
@@ -82,6 +81,10 @@ class PagesDeployment < ApplicationRecord
     update(deleted_at: Time.now.utc)
   end
 
+  def self.destroy_incomplete_for_build(build_id)
+    ci_build_id_in(build_id).where(upload_ready: false).find_each(&:destroy)
+  end
+
   def self.count_versioned_deployments_for(projects, limit, group_by_project: false, namespace_domain_only: false)
     query = project_id_in(projects).active.versioned
     query = query.for_namespace_domain_projects if namespace_domain_only
@@ -90,7 +93,7 @@ class PagesDeployment < ApplicationRecord
   end
 
   def active?
-    deleted_at.nil?
+    upload_ready? && deleted_at.nil?
   end
 
   def url

@@ -29,7 +29,8 @@
     "resource_deploy_token_events",
     "branch_filter_strategy",
     "token_present",
-    "signing_token_present"
+    "signing_token_present",
+    "duo_flow_callback_enabled"
   ],
   "optional": [
     "url_variables",
@@ -84,6 +85,12 @@
     "enable_ssl_verification": {
       "type": "boolean"
     },
+    "log_successful_deliveries": {
+      "type": "boolean"
+    },
+    "log_failed_deliveries": {
+      "type": "boolean"
+    },
     "issues_events": {
       "type": "boolean"
     },
@@ -133,6 +140,9 @@
       "type": "boolean"
     },
     "vulnerability_events": {
+      "type": "boolean"
+    },
+    "duo_flow_callback_enabled": {
       "type": "boolean"
     },
     "alert_status": {

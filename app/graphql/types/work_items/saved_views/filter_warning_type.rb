@@ -5,6 +5,11 @@ module Types
     module SavedViews
       class FilterWarningType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- Parent is already authorized
         graphql_name 'WorkItemSavedViewFilterWarningType'
+        feature_category :planning_views
+
+        # read_work_item_saved_view is not a project or group policy ability, which the
+        # granular validator requires here, so the type relies on the work item read permission.
+        authorize_granular_token parent_authorizes: :read_work_item
 
         field :field,
           GraphQL::Types::String,

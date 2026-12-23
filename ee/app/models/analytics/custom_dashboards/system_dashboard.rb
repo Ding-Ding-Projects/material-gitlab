@@ -5,23 +5,32 @@ module Analytics
     class SystemDashboard
       include GlobalID::Identification
 
-      attr_reader :slug, :config
+      attr_reader :slug, :config, :errors
 
-      def initialize(slug:, config:)
+      def initialize(slug:, config:, errors: [])
         @slug = slug
         @config = config
+        @errors = errors
       end
 
       def id
         "gitlab:dashboard:#{slug}"
       end
 
+      # A dashboard that failed schema validation may have no title; the GraphQL
+      # name field is non-null, so the slug stands in.
       def name
-        config['title']
+        config['title'].presence || slug
       end
 
       def description
         config['description']
+      end
+
+      # Default only an absent key; `constraints: false` or a bare `constraints:` must reach the
+      # policy as declared, so it is rejected instead of read as "no constraints".
+      def constraints
+        config.fetch('constraints', {})
       end
 
       def system?

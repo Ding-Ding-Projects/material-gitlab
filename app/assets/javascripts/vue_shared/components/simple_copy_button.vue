@@ -1,9 +1,9 @@
 <script>
-import { GlButton, GlTooltipDirective, GlToastMixin } from '@gitlab/ui';
+import { GlButton, GlTooltipDirective, hideGlTooltip } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
 import { __ } from '~/locale';
 import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
+import { I18N_ERROR_MESSAGE, FEEDBACK_DURATION_MS } from '~/behaviors/copy_to_clipboard';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 /**
@@ -13,14 +13,14 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
  * It is meant to supersede `<clipboard-button>`, should work
  * in modals and it does not have a ClipboardJS dependency.
  *
- * By default, shows a toast (where available) when contents are copied successfully.
+ * After copying, the icon briefly changes to a check (or an error icon when copying
+ * failed), and the result is announced to screen readers with `ariaNotify`.
  *
  * @example
  *
  * <simple-copy-button
  *   title="Copy URL"
  *   text="http://example.com"
- *   toast-message="URL copied to clipboard."
  * />
  *
  * Other customization options:
@@ -30,7 +30,6 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
  *   text="http://another.example.com"
  *   class="custom-class-1 custom-class-2"
  *   variant="confirm"
- *   :toast-message="false" # Skip success toast message if you want your own handling at `@copied`
  *   @copied="onCopied"
  *   @error="onError" # Rare, but can happen
  * />
@@ -40,13 +39,16 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 export default {
   name: 'SimpleCopyButton',
+  i18n: {
+    error: I18N_ERROR_MESSAGE,
+  },
+  FEEDBACK_DURATION_MS,
   components: {
     GlButton,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [GlToastMixin],
   props: {
     id: {
       type: String,
@@ -62,20 +64,10 @@ export default {
       required: false,
       default: __('Copy'),
     },
-    toastMessage: {
-      type: [String, Boolean],
-      required: false,
-      default: __('Copied to clipboard.'),
-    },
     tooltipPlacement: {
       type: String,
       required: false,
       default: 'top',
-    },
-    tooltipContainer: {
-      type: String,
-      required: false,
-      default: null,
     },
     category: {
       type: String,
@@ -99,23 +91,45 @@ export default {
     },
   },
   emits: ['copied', 'error'],
+  data() {
+    return {
+      feedbackIcon: null,
+      feedbackTimeout: null,
+    };
+  },
+  computed: {
+    currentIcon() {
+      return this.feedbackIcon || this.icon;
+    },
+  },
+  beforeUnmount() {
+    clearTimeout(this.feedbackTimeout);
+  },
   methods: {
     async onClick() {
       try {
         await copyToClipboard(this.text, this.$el);
 
-        if (typeof this.toastMessage === 'string' && this.toastMessage) {
-          this.$toast?.show(this.toastMessage);
-        }
+        this.showFeedback('check', __('Copied to clipboard.'));
         this.$emit('copied');
       } catch (e) {
+        this.showFeedback('error', this.$options.i18n.error);
         this.$emit('error', e);
         Sentry.captureException(e);
       }
     },
-    onMouseout() {
+    showFeedback(icon, message) {
+      this.feedbackIcon = icon;
+      this.$el.ariaNotify(message);
+
+      clearTimeout(this.feedbackTimeout);
+      this.feedbackTimeout = setTimeout(() => {
+        this.feedbackIcon = null;
+      }, FEEDBACK_DURATION_MS);
+    },
+    onMouseleave() {
       // Tooltip still appears after clicking focusing on the button, ensure it's hidden
-      this.$root.$emit(BV_HIDE_TOOLTIP, this.id);
+      hideGlTooltip(this.id);
     },
   },
 };
@@ -126,15 +140,13 @@ export default {
     v-gl-tooltip="{
       title,
       placement: tooltipPlacement,
-      container: tooltipContainer,
     }"
-    aria-live="polite"
     :aria-label="$attrs.ariaLabel || title"
     :category="category"
     :size="size"
-    :icon="icon"
+    :icon="currentIcon"
     :variant="variant"
     @click="onClick"
-    @mouseout="onMouseout"
+    @mouseleave="onMouseleave"
   />
 </template>

@@ -234,6 +234,133 @@ RSpec.describe Cd::Deployment, feature_category: :continuous_delivery do
           deployment
         end
       end
+
+      describe 'recording service environment health' do
+        let(:environment) { rollout_environment.environment }
+
+        def deployment_in_state(state)
+          fresh_service = create(:cd_service, application: application)
+
+          create(:cd_deployment, service: fresh_service, rollout_environment: rollout_environment).tap do |deployment|
+            deployment.update_column(:state, described_class.states[state.to_s])
+          end
+        end
+
+        def health_for(deployment)
+          ::Cd::ServiceEnvironmentHealth.find_by!(service: deployment.service, environment: environment)
+        end
+
+        it 'records healthy service health when the deployment finishes healthy' do
+          deployment = deployment_in_state(:deploying)
+
+          deployment.mark_healthy!
+
+          expect(health_for(deployment)).to be_healthy
+          expect(health_for(deployment).observed_at).to be_like_time(deployment.finished_at)
+        end
+
+        it 'records degraded service health when the deployment finishes degraded' do
+          deployment = deployment_in_state(:deploying)
+
+          deployment.mark_degraded!
+
+          expect(health_for(deployment)).to be_degraded
+        end
+
+        it 'overwrites the existing row for the same service and environment' do
+          deployment = deployment_in_state(:deploying)
+          existing = create(:cd_service_environment_health, service: deployment.service, environment: environment,
+            health: :failed)
+
+          expect { deployment.mark_healthy! }.not_to change { ::Cd::ServiceEnvironmentHealth.count }
+          expect(existing.reload).to be_healthy
+        end
+
+        it 'does not record service health for failed or cancelled deployments', :aggregate_failures do
+          %i[fail_deployment cancel].each do |event|
+            deployment = deployment_in_state(:deploying)
+
+            expect { deployment.public_send(:"#{event}!") }.not_to change { ::Cd::ServiceEnvironmentHealth.count }
+          end
+        end
+      end
+
+      describe 'triggering cd_service_updated and cd_environment_service_updated' do
+        let(:deploying_deployment) do
+          create(:cd_deployment, service: create(:cd_service, application: application)).tap do |deployment|
+            deployment.update_column(:state, described_class.states['deploying'])
+          end
+        end
+
+        %i[mark_healthy mark_degraded fail_deployment cancel].each do |event|
+          it "fires both subscription triggers on #{event}", :aggregate_failures do
+            expect(GraphqlTriggers).to receive(:cd_service_updated).with(deploying_deployment.service)
+            expect(GraphqlTriggers).to receive(:cd_environment_service_updated).with(deploying_deployment)
+
+            deploying_deployment.public_send(:"#{event}!")
+          end
+        end
+
+        it 'does not fire on a non-terminal transition', :aggregate_failures do
+          pending_deployment = create(:cd_deployment, service: create(:cd_service, application: application))
+
+          expect(GraphqlTriggers).not_to receive(:cd_service_updated)
+          expect(GraphqlTriggers).not_to receive(:cd_environment_service_updated)
+
+          pending_deployment.start_deploying!
+        end
+
+        it 'does not fire when the transaction is rolled back', :aggregate_failures do
+          expect(GraphqlTriggers).not_to receive(:cd_service_updated)
+          expect(GraphqlTriggers).not_to receive(:cd_environment_service_updated)
+
+          described_class.transaction do
+            deploying_deployment.mark_healthy!
+            raise ActiveRecord::Rollback
+          end
+        end
+      end
+
+      describe 'triggering cd_deployment_updated' do
+        [
+          { from: :pending,   event: :start_deploying },
+          { from: :deploying, event: :mark_healthy },
+          { from: :deploying, event: :mark_degraded },
+          { from: :deploying, event: :fail_deployment },
+          { from: :deploying, event: :cancel }
+        ].each do |transition|
+          it "fires the subscription trigger for the deployment on #{transition[:event]}" do
+            deployment = create(:cd_deployment, service: create(:cd_service, application: application))
+            deployment.update_column(:state, described_class.states[transition[:from].to_s])
+
+            expect(GraphqlTriggers).to receive(:cd_deployment_updated).with(deployment)
+
+            deployment.public_send(:"#{transition[:event]}!")
+          end
+        end
+
+        it 'does not fire when the transaction is rolled back' do
+          deployment = create(:cd_deployment, service: create(:cd_service, application: application))
+          deployment.update_column(:state, described_class.states['deploying'])
+
+          expect(GraphqlTriggers).not_to receive(:cd_deployment_updated)
+
+          described_class.transaction do
+            deployment.mark_healthy!
+            raise ActiveRecord::Rollback
+          end
+        end
+      end
+    end
+  end
+
+  describe '.for_service' do
+    it 'returns deployments for the given service' do
+      other_service = create(:cd_service, application: application)
+      matching = create(:cd_deployment, service: service, rollout_environment: rollout_environment)
+      create(:cd_deployment, service: other_service, rollout_environment: rollout_environment)
+
+      expect(described_class.for_service(service)).to contain_exactly(matching)
     end
   end
 

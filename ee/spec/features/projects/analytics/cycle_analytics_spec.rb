@@ -26,8 +26,8 @@ RSpec.describe 'Project > Value stream analytics', :js, feature_category: :value
     end
 
     it 'does not render the premium features' do
-      expect(page).not_to have_selector(value_stream_selector)
-      expect(page).not_to have_selector(duration_chart_selector)
+      expect(page).to have_no_selector(value_stream_selector)
+      expect(page).to have_no_selector(duration_chart_selector)
     end
 
     it 'renders vsa metrics' do
@@ -168,15 +168,15 @@ RSpec.describe 'Project > Value stream analytics', :js, feature_category: :value
             end
 
             # Not available on Premium level
-            expect(page).not_to have_css '#lead_time_for_changes'
-            expect(page).not_to have_css '#time_to_restore_service'
-            expect(page).not_to have_css '#change_failure_rate'
+            expect(page).to have_no_css '#lead_time_for_changes'
+            expect(page).to have_no_css '#time_to_restore_service'
+            expect(page).to have_no_css '#change_failure_rate'
 
-            expect(page).not_to have_content(_('Value Streams Dashboard | DORA'))
+            expect(page).to have_no_content(_('Value stream dashboard (DORA)'))
           end
 
           context "when the user has access to the project's group" do
-            before do
+            before_all do
               group.add_developer(user)
             end
 
@@ -184,13 +184,16 @@ RSpec.describe 'Project > Value stream analytics', :js, feature_category: :value
               visit_custom_value_stream
 
               expect(page).to have_content('Overview')
-              expect(page).to have_content(_('Value Streams Dashboard | DORA'))
+              expect(page).to have_content(_('Value stream dashboard (DORA)'))
             end
           end
 
           context 'as guest' do
-            before do
+            before_all do
               project.add_guest(guest)
+            end
+
+            before do
               sign_in(guest)
 
               visit_custom_value_stream
@@ -226,7 +229,7 @@ RSpec.describe 'Project > Value stream analytics', :js, feature_category: :value
           it 'does not render task by type chart' do
             task_by_type_chart_selector
             # Only rendered at group level
-            expect(page).not_to have_selector(task_by_type_chart_selector)
+            expect(page).to have_no_selector(task_by_type_chart_selector)
           end
         end
 
@@ -254,7 +257,7 @@ RSpec.describe 'Project > Value stream analytics', :js, feature_category: :value
             end
 
             it 'displays data on chart' do
-              expect(page).not_to have_content(
+              expect(page).to have_no_content(
                 _('No data available ' \
                   'Try adjusting the filters, or creating an issue or merge request to collect more data')
               )

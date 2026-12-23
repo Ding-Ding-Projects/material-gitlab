@@ -64,7 +64,7 @@ describe('RunnerGoogleCloudOptions', () => {
         await waitForPromises();
       });
 
-      it('shows', () => {
+      it('fetches the provisioning info', () => {
         expect(handlers[entityType]).toHaveBeenCalledWith({ fullPath: path });
       });
 
@@ -82,11 +82,15 @@ describe('RunnerGoogleCloudOptions', () => {
         expect(wrapper.emitted()).toEqual({ input: [['google_cloud']] });
       });
 
-      it('sets radio value when checked prop is passed', async () => {
-        createComponent({ props: { ...props, checked: 'google_cloud' } });
-        await waitForPromises();
+      describe('when checked prop is passed', () => {
+        beforeEach(async () => {
+          createComponent({ props: { ...props, checked: 'google_cloud' } });
+          await waitForPromises();
+        });
 
-        expect(findFormRadio().attributes('value')).toBe('google_cloud');
+        it('sets radio value', () => {
+          expect(findFormRadio().attributes('value')).toBe('google_cloud');
+        });
       });
     });
 

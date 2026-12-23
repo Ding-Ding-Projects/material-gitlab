@@ -10,7 +10,7 @@ RSpec.describe ProjectLabel, feature_category: :team_planning do
   describe 'validations' do
     it { is_expected.to validate_presence_of(:project) }
 
-    context 'validates if title must not exist at group level' do
+    context 'when validating if title must not exist at group level' do
       let(:group) { create(:group, name: 'gitlab-org') }
       let(:project) { create(:project, group: group) }
 
@@ -55,13 +55,15 @@ RSpec.describe ProjectLabel, feature_category: :team_planning do
     end
 
     context 'when attempting to add more than one priority to the project label' do
+      subject(:new_label) { described_class.new }
+
       it 'returns error' do
-        subject.priorities.build
-        subject.priorities.build
+        new_label.priorities.build
+        new_label.priorities.build
 
-        subject.valid?
+        new_label.valid?
 
-        expect(subject.errors[:priorities]).to include 'Number of permitted priorities exceeded'
+        expect(new_label.errors[:priorities]).to include 'Number of permitted priorities exceeded'
       end
     end
   end
@@ -77,13 +79,13 @@ RSpec.describe ProjectLabel, feature_category: :team_planning do
   describe '#to_reference' do
     let(:label) { create(:label) }
 
-    context 'using id' do
+    context 'when using id' do
       it 'returns a String reference to the object' do
         expect(label.to_reference).to eq "~#{label.id}"
       end
     end
 
-    context 'using name' do
+    context 'when using name' do
       it 'returns a String reference to the object' do
         expect(label.to_reference(format: :name)).to eq %(~"#{label.name}")
       end
@@ -94,24 +96,24 @@ RSpec.describe ProjectLabel, feature_category: :team_planning do
       end
     end
 
-    context 'using invalid format' do
+    context 'when using invalid format' do
       it 'raises error' do
         expect { label.to_reference(format: :invalid) }
           .to raise_error StandardError, /Unknown format/
       end
     end
 
-    context 'cross project reference' do
+    context 'for cross project reference' do
       let(:project) { create(:project) }
 
-      context 'using name' do
+      context 'when using name' do
         it 'returns cross reference with label name' do
           expect(label.to_reference(project, format: :name))
             .to eq %(#{label.project.full_path}~"#{label.name}")
         end
       end
 
-      context 'using id' do
+      context 'when using id' do
         it 'returns cross reference with label id' do
           expect(label.to_reference(project, format: :id))
             .to eq %(#{label.project.full_path}~#{label.id})
@@ -119,17 +121,17 @@ RSpec.describe ProjectLabel, feature_category: :team_planning do
       end
     end
 
-    context 'cross groups reference' do
+    context 'for cross groups reference' do
       let(:group) { build_stubbed(:group) }
 
-      context 'using name' do
+      context 'when using name' do
         it 'returns cross reference with label name' do
           expect(label.to_reference(group, format: :name))
             .to eq %(#{label.project.full_path}~"#{label.name}")
         end
       end
 
-      context 'using id' do
+      context 'when using id' do
         it 'returns cross reference with label id' do
           expect(label.to_reference(group, format: :id))
             .to eq %(#{label.project.full_path}~#{label.id})

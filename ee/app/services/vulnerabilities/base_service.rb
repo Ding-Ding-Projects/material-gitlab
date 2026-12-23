@@ -2,8 +2,6 @@
 
 module Vulnerabilities
   class BaseService
-    include Gitlab::Allowable
-
     def initialize(user, vulnerability)
       @user = user
       @vulnerability = vulnerability
@@ -38,7 +36,11 @@ module Vulnerabilities
     end
 
     def authorized?
-      can?(@user, :admin_vulnerability, @project)
+      Ability.allowed?(@user, required_permission, @project)
+    end
+
+    def required_permission
+      :admin_vulnerability
     end
   end
 end

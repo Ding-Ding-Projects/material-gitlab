@@ -1,31 +1,21 @@
+import { defineAsyncComponent } from 'vue';
 import { GlDisclosureDropdown, GlDisclosureDropdownGroup } from '@gitlab/ui';
 import { within } from '@testing-library/dom';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { setVueErrorHandler } from 'helpers/set_vue_error_handler';
+import waitForPromises from 'helpers/wait_for_promises';
 import HelpCenter from '~/super_sidebar/components/help_center.vue';
+import HelpCenterContent from '~/super_sidebar/components/help_center_content.vue';
 import WhatsNewForYouMenuItem from '~/whats_new/components/whats_new_for_you_menu_item.vue';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { FORUM_URL, PROMO_URL, CONTRIBUTE_URL } from '~/constants';
 import { mockTracking } from 'helpers/tracking_helper';
-import { stubExperiments } from 'helpers/experimentation_helper';
 import HelpCenterUpgradeSubscription from 'ee_component/super_sidebar/components/help_center_upgrade_subscription.vue';
-import { sidebarData } from '../mock_data';
+import { sidebarData, loggedOutSidebarData } from '../mock_data';
 
 describe('HelpCenter component', () => {
   let wrapper;
   let trackingSpy;
-  let origGl;
-
-  beforeEach(() => {
-    origGl = window.gl;
-    window.gl = { ...window.gl, experiments: {} };
-  });
-
-  afterEach(() => {
-    window.gl = origGl;
-  });
-
-  const GlEmoji = { template: '<img/>' };
-
   const findDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findAllGroups = () => wrapper.findAllComponents(GlDisclosureDropdownGroup);
   const findDropdownGroup = (i = 0) => findAllGroups().at(i);
@@ -34,10 +24,15 @@ describe('HelpCenter component', () => {
   const findUpgradeButton = () => wrapper.findComponent(HelpCenterUpgradeSubscription);
   const findWhatsNewForYouMenuItem = () => wrapper.findComponent(WhatsNewForYouMenuItem);
 
-  const createWrapper = (sidebarDataOverride = sidebarData, provide = {}) => {
+  const showDropdown = async () => {
+    findDropdown().vm.$emit('shown');
+    await waitForPromises();
+  };
+
+  const createWrapper = (sidebarDataOverride = sidebarData, provide = {}, stubs = {}) => {
     wrapper = mountExtended(HelpCenter, {
       propsData: { sidebarData: sidebarDataOverride },
-      stubs: { GlEmoji, HelpCenterUpgradeSubscription: true },
+      stubs: { HelpCenterUpgradeSubscription: true, ...stubs },
       provide: {
         isSaas: false,
         isIconOnly: false,
@@ -45,6 +40,11 @@ describe('HelpCenter component', () => {
       },
     });
     trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+  };
+
+  const createAndShowWrapper = async (sidebarDataOverride = sidebarData, provide = {}) => {
+    createWrapper(sidebarDataOverride, provide);
+    await showDropdown();
   };
 
   const trackingAttrs = (label) => {
@@ -56,7 +56,7 @@ describe('HelpCenter component', () => {
   };
 
   const PRIVACY_HELP_ITEM = {
-    text: HelpCenter.i18n.privacy,
+    text: 'Privacy statement',
     href: `${PROMO_URL}/privacy`,
     extraAttrs: trackingAttrs('privacy'),
   };
@@ -64,63 +64,183 @@ describe('HelpCenter component', () => {
   const getDefaultHelpItems = (customSidebarData = sidebarData) => [
     { text: HelpCenter.i18n.help, href: helpPagePath(), extraAttrs: trackingAttrs('help') },
     {
-      text: HelpCenter.i18n.support,
+      text: 'Support',
       href: customSidebarData.support_path,
       extraAttrs: trackingAttrs('support'),
     },
     {
-      text: HelpCenter.i18n.docs,
+      text: 'GitLab documentation',
       href: '/help/docs',
       extraAttrs: trackingAttrs('gitlab_documentation'),
     },
     {
-      text: HelpCenter.i18n.university,
+      text: 'GitLab University',
       href: 'https://university.gitlab.com',
       extraAttrs: trackingAttrs('gitlab_university'),
     },
     {
-      text: HelpCenter.i18n.plans,
+      text: 'Compare GitLab plans',
       href: customSidebarData.compare_plans_url,
       extraAttrs: trackingAttrs('compare_gitlab_plans'),
     },
     {
-      text: HelpCenter.i18n.forum,
+      text: 'GitLab community forum',
       href: FORUM_URL,
       extraAttrs: trackingAttrs('community_forum'),
     },
     {
-      text: HelpCenter.i18n.contribute,
+      text: 'Contribute to GitLab',
       href: CONTRIBUTE_URL,
       extraAttrs: trackingAttrs('contribute_to_gitlab'),
     },
     {
-      text: HelpCenter.i18n.feedback,
+      text: 'Provide feedback',
       href: `${PROMO_URL}/submit-feedback`,
       extraAttrs: trackingAttrs('submit_feedback'),
     },
   ];
 
-  describe('default', () => {
-    beforeEach(() => {
+  describe('lazy loading dropdown content', () => {
+    it('does not render dropdown content before the dropdown is shown', () => {
       createWrapper();
+
+      expect(findAllGroups()).toHaveLength(0);
+      expect(wrapper.findByTestId('help-center-loading').exists()).toBe(false);
+    });
+
+    it('shows a loading spinner while dropdown content is loading', async () => {
+      const { promise, resolve } = Promise.withResolvers();
+      createWrapper(sidebarData, {}, { HelpCenterContent: defineAsyncComponent(() => promise) });
+
+      await showDropdown();
+
+      expect(wrapper.findByTestId('help-center-loading').exists()).toBe(true);
+
+      // Avoid matching the loaded component against its own named stub.
+      resolve({ extends: HelpCenterContent });
+      await waitForPromises();
+
+      expect(wrapper.findByTestId('help-center-loading').exists()).toBe(false);
+      expect(findAllGroups()).toHaveLength(2);
+    });
+
+    it('reports chunk load failures to Sentry, renders an error state, and retries on reopening', async () => {
+      const chunkError = new Error('Loading chunk super_sidebar_help_center_content failed');
+      let mockError = chunkError;
+      let IsolatedHelpCenter;
+      let IsolatedSentry;
+      const LoadedContentStub = {
+        name: 'HelpCenterContent',
+        mounted() {
+          this.$emit('ready');
+        },
+        render(h) {
+          return h('div', { attrs: { 'data-testid': 'loaded-help-center-content' } });
+        },
+      };
+
+      // eslint-disable-next-line global-require
+      const sharedVue = require('vue');
+      // eslint-disable-next-line global-require
+      const sharedGitlabUi = require('@gitlab/ui');
+
+      jest.isolateModules(() => {
+        jest.doMock('vue', () => sharedVue);
+        jest.doMock('@gitlab/ui', () => sharedGitlabUi);
+        jest.doMock('~/super_sidebar/components/help_center_content.vue', () => {
+          if (mockError) {
+            throw mockError;
+          }
+          return {
+            __esModule: true,
+            default: LoadedContentStub,
+          };
+        });
+        // eslint-disable-next-line global-require
+        IsolatedSentry = require('~/sentry/sentry_browser_wrapper');
+        // eslint-disable-next-line global-require
+        IsolatedHelpCenter = require('~/super_sidebar/components/help_center.vue').default;
+      });
+
+      const captureSpy = jest
+        .spyOn(IsolatedSentry, 'captureException')
+        .mockImplementation(() => {});
+
+      try {
+        wrapper = mountExtended(IsolatedHelpCenter, {
+          propsData: { sidebarData },
+          stubs: { HelpCenterUpgradeSubscription: true },
+          provide: {
+            isSaas: false,
+            isIconOnly: false,
+          },
+        });
+
+        findDropdown().vm.$emit('shown');
+        await waitForPromises();
+
+        expect(captureSpy).toHaveBeenCalledWith(chunkError, {
+          tags: { feature_category: 'navigation' },
+        });
+        expect(wrapper.findByTestId('help-center-load-error').exists()).toBe(true);
+        expect(wrapper.findByTestId('help-center-loading').exists()).toBe(false);
+        expect(wrapper.findByTestId('loaded-help-center-content').exists()).toBe(false);
+
+        mockError = null;
+        findDropdown().vm.$emit('shown');
+        await waitForPromises();
+
+        expect(wrapper.findByTestId('help-center-load-error').exists()).toBe(false);
+        expect(wrapper.findByTestId('loaded-help-center-content').exists()).toBe(true);
+      } finally {
+        captureSpy.mockRestore();
+        jest.dontMock('~/super_sidebar/components/help_center_content.vue');
+      }
+    });
+
+    it('does not swallow errors from unrelated descendant components', async () => {
+      const childError = new Error('Child render failure');
+      const errorHandler = jest.fn();
+      const ThrowingWhatsNewForYouMenuItem = {
+        render() {
+          throw childError;
+        },
+      };
+      createWrapper(
+        loggedOutSidebarData,
+        {},
+        { WhatsNewForYouMenuItem: ThrowingWhatsNewForYouMenuItem },
+      );
+      setVueErrorHandler({ instance: wrapper.vm, handler: errorHandler });
+
+      await showDropdown();
+
+      expect(errorHandler).toHaveBeenCalledWith(childError, expect.anything(), expect.any(String));
+      expect(wrapper.findByTestId('help-center-load-error').exists()).toBe(false);
+    });
+  });
+
+  describe('default', () => {
+    beforeEach(async () => {
+      await createAndShowWrapper();
     });
 
     it('renders menu items', () => {
       expect(findDropdownGroup(0).props('group').items).toEqual(getDefaultHelpItems());
 
       expect(findDropdownGroup(1).props('group').items).toEqual([
-        expect.objectContaining({ text: HelpCenter.i18n.shortcuts }),
+        expect.objectContaining({ text: 'Keyboard shortcuts' }),
       ]);
     });
 
-    it('does not render privacy item if not in SaaS mode', () => {
-      createWrapper(sidebarData, { isSaas: false });
+    it('does not render privacy item if not in SaaS mode', async () => {
+      await createAndShowWrapper(sidebarData, { isSaas: false });
 
       expect(findDropdownGroup(0).props('group').items).toEqual(getDefaultHelpItems());
     });
 
-    it('renders privacy item if in SaaS mode', () => {
-      createWrapper(sidebarData, { isSaas: true });
+    it('renders privacy item if in SaaS mode', async () => {
+      await createAndShowWrapper(sidebarData, { isSaas: true });
 
       expect(findDropdownGroup(0).props('group').items).toEqual([
         ...getDefaultHelpItems(),
@@ -129,33 +249,33 @@ describe('HelpCenter component', () => {
     });
 
     describe('compare plans URL', () => {
-      it('uses the compare_plans_url provided in sidebarData', () => {
+      it('uses the compare_plans_url provided in sidebarData', async () => {
         const customSidebarData = {
           ...sidebarData,
           compare_plans_url: '/custom/billing/path',
         };
 
-        createWrapper(customSidebarData);
+        await createAndShowWrapper(customSidebarData);
 
         const helpItems = findDropdownGroup(0).props('group').items;
-        const plansItem = helpItems.find((item) => item.text === HelpCenter.i18n.plans);
+        const plansItem = helpItems.find((item) => item.text === 'Compare GitLab plans');
 
         expect(plansItem.href).toBe('/custom/billing/path');
       });
 
-      it('uses the compare_plans_url from sidebarData', () => {
-        createWrapper();
+      it('uses the compare_plans_url from sidebarData', async () => {
+        await createAndShowWrapper();
 
         const helpItems = findDropdownGroup(0).props('group').items;
-        const plansItem = helpItems.find((item) => item.text === HelpCenter.i18n.plans);
+        const plansItem = helpItems.find((item) => item.text === 'Compare GitLab plans');
 
         expect(plansItem.href).toBe(sidebarData.compare_plans_url);
       });
     });
 
     describe('with GitLab version check feature enabled', () => {
-      beforeEach(() => {
-        createWrapper({
+      beforeEach(async () => {
+        await createAndShowWrapper({
           ...sidebarData,
           show_version_check: true,
         });
@@ -164,7 +284,7 @@ describe('HelpCenter component', () => {
       it('shows version information as first item', () => {
         expect(findDropdownGroup(0).props('group').items).toEqual([
           {
-            text: HelpCenter.i18n.version,
+            text: 'Your GitLab version',
             href: helpPagePath('update/_index.md'),
             version: '16.0',
             extraAttrs: trackingAttrs('version_help_dropdown'),
@@ -174,18 +294,18 @@ describe('HelpCenter component', () => {
     });
 
     describe('when Terms of Service and Data Privacy is set', () => {
-      it('shows link to Terms of Service and Data Privacy', () => {
+      it('shows link to Terms of Service and Data Privacy', async () => {
         const customSidebarData = {
           ...sidebarData,
           has_terms: true,
         };
 
-        createWrapper(customSidebarData);
+        await createAndShowWrapper(customSidebarData);
 
         expect(findDropdownGroup(0).props('group').items).toEqual([
           ...getDefaultHelpItems(customSidebarData),
           expect.objectContaining({
-            text: HelpCenter.i18n.terms,
+            text: 'Terms and privacy',
             href: '/-/users/terms',
             extraAttrs: {
               ...trackingAttrs('terms'),
@@ -194,13 +314,13 @@ describe('HelpCenter component', () => {
         ]);
       });
 
-      it('does not show link to Terms of Service and Data Privacy on SaaS even if it is set', () => {
+      it('does not show link to Terms of Service and Data Privacy on SaaS even if it is set', async () => {
         const customSidebarData = {
           ...sidebarData,
           has_terms: true,
         };
 
-        createWrapper(customSidebarData, { isSaas: true });
+        await createAndShowWrapper(customSidebarData, { isSaas: true });
 
         expect(findDropdownGroup(0).props('group').items).toEqual([
           ...getDefaultHelpItems(customSidebarData),
@@ -210,8 +330,8 @@ describe('HelpCenter component', () => {
     });
 
     describe('when Terms of Service and Data Privacy is not set', () => {
-      beforeEach(() => {
-        createWrapper({
+      beforeEach(async () => {
+        await createAndShowWrapper({
           ...sidebarData,
           has_terms: false,
         });
@@ -248,83 +368,51 @@ describe('HelpCenter component', () => {
     });
 
     describe('dropdown toggle', () => {
-      it('tracks Snowplow event when dropdown is shown', () => {
-        findDropdown().vm.$emit('shown');
-        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_toggle', {
-          label: 'show_help_dropdown',
-          property: 'nav_help_menu',
+      describe('when dropdown is shown', () => {
+        beforeEach(() => {
+          findDropdown().vm.$emit('shown');
+        });
+
+        it('tracks Snowplow event', () => {
+          expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_toggle', {
+            label: 'show_help_dropdown',
+            property: 'nav_help_menu',
+          });
         });
       });
 
-      it('tracks Snowplow event when dropdown is hidden', () => {
-        findDropdown().vm.$emit('hidden');
-        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_toggle', {
-          label: 'hide_help_dropdown',
-          property: 'nav_help_menu',
+      describe('when dropdown is hidden', () => {
+        beforeEach(() => {
+          findDropdown().vm.$emit('hidden');
+        });
+
+        it('tracks Snowplow event', () => {
+          expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_toggle', {
+            label: 'hide_help_dropdown',
+            property: 'nav_help_menu',
+          });
         });
       });
     });
   });
 
   describe("What's new for you", () => {
-    describe('when not in the candidate variant', () => {
-      it('renders WhatsNewForYouMenuItem with help_menu placement (no experiment data)', () => {
-        createWrapper();
+    describe('when logged out', () => {
+      it('renders WhatsNewForYouMenuItem with help_menu placement', async () => {
+        await createAndShowWrapper(loggedOutSidebarData);
         const item = findWhatsNewForYouMenuItem();
+
         expect(item.exists()).toBe(true);
         expect(item.props('placement')).toBe('help_menu');
-        expect(item.props('sidebarData')).toBe(sidebarData);
-      });
-
-      it('renders the item when explicitly in control variant', () => {
-        stubExperiments({ whats_new_placement: 'control' });
-        createWrapper();
-        expect(findWhatsNewForYouMenuItem().exists()).toBe(true);
-      });
-
-      it('fires the render tracking event when the dropdown is opened', () => {
-        createWrapper();
-        findDropdown().vm.$emit('shown');
-        expect(trackingSpy).toHaveBeenCalledWith(
-          undefined,
-          'render_whats_new_for_you_menu_item',
-          expect.objectContaining({ property: 'help_menu' }),
-        );
+        expect(item.props('trackingProperty')).toBe('nav_help_menu');
+        expect(item.props('sidebarData')).toBe(loggedOutSidebarData);
       });
     });
 
-    describe('when in the candidate variant', () => {
-      beforeEach(() => {
-        stubExperiments({ whats_new_placement: 'candidate' });
-        createWrapper();
-      });
-
-      it('does not render WhatsNewForYouMenuItem in the help menu', () => {
+    describe('when logged in', () => {
+      it('does not render WhatsNewForYouMenuItem in the help menu', async () => {
+        await createAndShowWrapper();
         expect(findWhatsNewForYouMenuItem().exists()).toBe(false);
-      });
-
-      it('does not fire the render tracking event when the dropdown is opened', () => {
-        findDropdown().vm.$emit('shown');
-        expect(trackingSpy).not.toHaveBeenCalledWith(
-          undefined,
-          'render_whats_new_for_you_menu_item',
-          expect.anything(),
-        );
-      });
-    });
-
-    describe('when display_whats_new is false', () => {
-      beforeEach(() => {
-        createWrapper({ ...sidebarData, display_whats_new: false });
-      });
-
-      it('does not fire the render tracking event when the dropdown is opened', () => {
-        findDropdown().vm.$emit('shown');
-        expect(trackingSpy).not.toHaveBeenCalledWith(
-          undefined,
-          'render_whats_new_for_you_menu_item',
-          expect.anything(),
-        );
       });
     });
   });

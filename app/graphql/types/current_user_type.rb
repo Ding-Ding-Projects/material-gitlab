@@ -10,6 +10,12 @@ module Types
       resolver: Resolvers::MergeRequests::AssigneeOrReviewerMergeRequestsResolver,
       description: 'Merge requests the current user is an assignee or a reviewer of.'
 
+    field :merge_request_saved_views,
+      resolver: Resolvers::MergeRequests::SavedViewsResolver,
+      description: 'Saved views on the merge request dashboard for the current user. ' \
+        'Returns an empty result if the `mr_dashboard_saved_views` feature flag is disabled.',
+      experiment: { milestone: '19.4' }
+
     field :recently_viewed_issues,
       resolver: Resolvers::Users::RecentlyViewedIssuesResolver,
       description: 'Most-recently viewed issues for the current user.',
@@ -36,7 +42,15 @@ module Types
       resolver: ::Resolvers::WorkItems::UserPreferenceResolver,
       null: true,
       experiment: { milestone: '17.10' },
-      description: 'User preferences for the given work item type and namespace.'
+      description: 'User preferences for the given work item type and namespace.',
+      feature_category: :planning_views
+
+    field :import_source_users,
+      Types::Import::SourceUserType.connection_type,
+      null: true,
+      resolver: Resolvers::Import::ReassignedSourceUsersResolver,
+      experiment: { milestone: '19.5' },
+      description: 'Completed mappings of source users whose contributions were reassigned to the current user.'
 
     field :runners,
       Types::Ci::RunnerType.connection_type,

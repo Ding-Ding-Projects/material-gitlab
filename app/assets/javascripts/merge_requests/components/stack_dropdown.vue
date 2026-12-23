@@ -31,7 +31,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  inject: ['defaultBranch'],
   data() {
     return {
       stack: null,
@@ -44,6 +43,9 @@ export default {
     },
     mergeRequestId() {
       return convertToGraphQLId(TYPENAME_MERGE_REQUEST, this.getNoteableData.id);
+    },
+    bottomTargetBranch() {
+      return this.stack[0].targetBranch;
     },
     currentMergeRequestIndex() {
       return this.stack.findIndex((mr) => mr.id === this.mergeRequestId) + 1;
@@ -68,7 +70,7 @@ export default {
   <gl-disclosure-dropdown
     v-if="stack && stack.length"
     :items="dropdownItems"
-    class="gl-ml-2"
+    class="gl-ml-2 gl-self-center"
     fluid-width
   >
     <template #header>
@@ -85,7 +87,6 @@ export default {
         size="small"
         :aria-label="toggleLabel"
         :title="__('Stacked merge requests')"
-        class="merge-request-stack-toggle"
       >
         <gl-icon name="container-image" />
         <span>{{ toggleText }}</span>
@@ -115,11 +116,19 @@ export default {
               <gl-icon name="doc-new" :size="12" />
               <span>{{ item.diffStatsSummary.fileCount }}</span>
             </div>
-            <div class="gl-flex gl-items-center gl-text-success">
+            <div
+              v-if="item.diffStatsSummary.additions"
+              class="gl-flex gl-items-center gl-text-success"
+              data-testid="diff-stats-additions"
+            >
               <span>+</span>
               <span>{{ item.diffStatsSummary.additions }}</span>
             </div>
-            <div class="gl-flex gl-items-center gl-text-danger">
+            <div
+              v-if="item.diffStatsSummary.deletions"
+              class="gl-flex gl-items-center gl-text-danger"
+              data-testid="diff-stats-deletions"
+            >
               <span>−</span>
               <span>{{ item.diffStatsSummary.deletions }}</span>
             </div>
@@ -133,7 +142,9 @@ export default {
           <template #branch>
             <span
               class="ref-container gl-relative gl-top-1 gl-inline-flex gl-max-w-26 gl-gap-2 gl-truncate gl-rounded-base gl-px-2 gl-font-monospace gl-text-sm"
-              ><gl-icon name="branch" :size="12" class="gl-self-center" />{{ defaultBranch }}</span
+              ><gl-icon name="branch" :size="12" class="gl-self-center" />{{
+                bottomTargetBranch
+              }}</span
             >
           </template>
         </gl-sprintf>

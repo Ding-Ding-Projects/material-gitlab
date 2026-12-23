@@ -2,11 +2,11 @@ import { GlCollapsibleListbox } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import RepoDropdown from '~/projects/compare/components/repo_dropdown.vue';
-import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 import { revisionCardDefaultProps as defaultProps } from './mock_data';
 
 jest.mock('~/alert');
@@ -86,25 +86,28 @@ describe('RepoDropdown component', () => {
         );
       });
 
-      it('updates the hidden input value when dropdown item is selected', () => {
+      describe('when dropdown item is selected', () => {
         const repoId = '1';
-        findGlCollapsibleListbox().vm.$emit('select', repoId);
-        expect(findHiddenInput().attributes('value')).toBe(repoId);
-      });
 
-      it('emits `select-project` event when another target project is selected', async () => {
-        findGlCollapsibleListbox().vm.$emit('select', '1');
+        beforeEach(async () => {
+          findGlCollapsibleListbox().vm.$emit('select', repoId);
+          await nextTick();
+        });
 
-        await nextTick();
+        it('updates the hidden input value', () => {
+          expect(findHiddenInput().attributes('value')).toBe(repoId);
+        });
 
-        expect(wrapper.emitted('select-project')).toEqual([
-          [
-            {
-              direction: 'from',
-              project: { full_name: 'some-to-name', id: '1', text: 'some-to-name', value: '1' },
-            },
-          ],
-        ]);
+        it('emits `select-project` event', () => {
+          expect(wrapper.emitted('select-project')).toEqual([
+            [
+              {
+                direction: 'from',
+                project: { full_name: 'some-to-name', id: '1', text: 'some-to-name', value: '1' },
+              },
+            ],
+          ]);
+        });
       });
 
       it('sets items on drodpown to projects from API', () => {

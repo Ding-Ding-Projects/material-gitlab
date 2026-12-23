@@ -11,7 +11,8 @@ module Notes
   class QuickActionsService < BaseService
     attr_reader :interpret_service
 
-    delegate :commands_executed_count, to: :interpret_service, allow_nil: true
+    delegate :commands_executed_count, :remove_type_change_success_message,
+      to: :interpret_service, allow_nil: true
 
     SUPPORTED_NOTEABLES = %w[WorkItem Issue MergeRequest Commit].freeze
 
@@ -37,11 +38,11 @@ module Notes
       @interpret_service = QuickActions::InterpretService.new(
         container: note.resource_parent,
         current_user: current_user,
-        params: options.merge(discussion_id: note.discussion_id)
+        params: options.except(:original_text).merge(discussion_id: note.discussion_id)
       )
 
-      # NOTE: old_note would be nil if the note hasn't changed or it is a new record
-      old_note, _ = note.note_change
+      # Without `original_text`, old_note is nil if the note hasn't changed or it is a new record
+      old_note = options.fetch(:original_text) { note.note_change&.first }
 
       interpret_service.execute_with_original_text(note.note, note.noteable, original_text: old_note)
     end
@@ -53,9 +54,7 @@ module Notes
       return unless supported?(note)
 
       # We need the `id` after the note is persisted
-      if update_params[:spend_time]
-        update_params[:spend_time][:note_id] = note.id
-      end
+      update_params[:spend_time][:note_id] = note.id if update_params[:spend_time]
 
       service_response = execute_update_service(note, update_params)
       execute_triggers(note, update_params)
@@ -88,6 +87,9 @@ module Notes
                        end
 
       service_errors.blank? ? ServiceResponse.success : ServiceResponse.error(message: service_errors)
+    rescue ::RateLimitedService::RateLimitedError, ::Issuable::Callbacks::Base::Error => e
+      # The note is already saved by the time commands run, so report the failure as a command error
+      ServiceResponse.error(message: [e.message])
     end
 
     def noteable_update_service(note, update_params)

@@ -92,26 +92,30 @@ describe('WorkItemLinkChildMetadata', () => {
   });
 
   describe('parent metadata', () => {
-    it('does not render parent metadata when parent is not present', () => {
+    it('does not render parent metadata if parent is not present', () => {
       expect(findParentMetadata().exists()).toBe(false);
     });
 
-    it('renders parent metadata when parent is present', () => {
-      createComponent({
-        metadataWidgets: {
-          ...workItemObjectiveMetadataWidgets,
-          HIERARCHY: {
-            type: 'HIERARCHY',
-            hasChildren: false,
-            rolledUpCountsByType: [],
-            parent: mockParentWorkItem,
-            __typename: 'WorkItemWidgetHierarchy',
+    describe('when parent is present', () => {
+      beforeEach(() => {
+        createComponent({
+          metadataWidgets: {
+            ...workItemObjectiveMetadataWidgets,
+            HIERARCHY: {
+              type: 'HIERARCHY',
+              hasChildren: false,
+              rolledUpCountsByType: [],
+              parent: mockParentWorkItem,
+              __typename: 'WorkItemWidgetHierarchy',
+            },
           },
-        },
+        });
       });
 
-      expect(findParentMetadata().exists()).toBe(true);
-      expect(findParentMetadata().props('parent')).toEqual(mockParentWorkItem);
+      it('renders parent metadata', () => {
+        expect(findParentMetadata().exists()).toBe(true);
+        expect(findParentMetadata().props('parent')).toEqual(mockParentWorkItem);
+      });
     });
   });
 });

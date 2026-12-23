@@ -15,6 +15,10 @@ module CustomerRelations
 
       private
 
+      def allowed?
+        Ability.allowed?(current_user, :create_crm_contact, group)
+      end
+
       def error_creating(contact)
         error(contact&.errors&.full_messages || 'Failed to create contact')
       end

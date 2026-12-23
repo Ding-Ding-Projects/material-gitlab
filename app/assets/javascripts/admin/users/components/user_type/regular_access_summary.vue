@@ -14,7 +14,7 @@ export default {
 <template>
   <access-summary>
     <template v-if="glSlots().default" #admin-content>
-      <slot></slot>
+      <slot />
     </template>
     <template v-if="!glSlots().default" #admin-list>
       <li>{{ s__('AdminUsers|No access.') }}</li>

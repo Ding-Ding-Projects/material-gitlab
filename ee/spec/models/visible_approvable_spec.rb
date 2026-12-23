@@ -2,21 +2,20 @@
 
 require 'spec_helper'
 
-RSpec.describe VisibleApprovable, feature_category: :code_review_workflow do
-  let(:resource) { create(:merge_request, source_project: project) }
-  let!(:project) { create(:project, :small_repo) }
-  let!(:user) { project.creator }
+RSpec.describe VisibleApprovable, factory_default: :keep, feature_category: :code_review_workflow do
+  let_it_be(:organization) { create_default(:common_organization) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo) }
+  let_it_be_with_refind(:resource) { create(:merge_request, source_project: project) }
 
   describe '#overall_approvers' do
-    let(:approver) { create(:user) }
-    let(:code_owner) { build(:user) }
+    let_it_be_with_refind(:approver) { create(:user) }
+    let_it_be_with_refind(:code_owner) { create(:user) }
 
     let!(:project_regular_rule) { create(:approval_project_rule, project: project, users: [approver]) }
     let!(:code_owner_rule) { create(:code_owner_rule, merge_request: resource, users: [code_owner]) }
 
-    before do
-      project.add_developer(approver)
-      project.add_developer(code_owner)
+    before_all do
+      project.add_members([approver, code_owner], :developer)
     end
 
     subject { resource.overall_approvers }
@@ -34,7 +33,9 @@ RSpec.describe VisibleApprovable, feature_category: :code_review_workflow do
     end
 
     context 'when approvers are overwritten' do
-      let!(:merge_request_regular_rule) { create(:approval_merge_request_rule, merge_request: resource, users: [create(:user)]) }
+      let!(:merge_request_regular_rule) do
+        create(:approval_merge_request_rule, merge_request: resource, users: [create(:user)])
+      end
 
       it 'returns the list of all the merge request level approvers' do
         is_expected.to contain_exactly(*merge_request_regular_rule.users, code_owner)
@@ -42,7 +43,11 @@ RSpec.describe VisibleApprovable, feature_category: :code_review_workflow do
     end
 
     context 'when author is an approver' do
-      let!(:approver) { resource.author }
+      let_it_be_with_refind(:approver) { resource.author }
+
+      before_all do
+        project.add_developer(approver)
+      end
 
       it 'includes author regardless of project setting because filtering happens at rule level' do
         project.update!(merge_requests_author_approval: false)
@@ -60,8 +65,15 @@ RSpec.describe VisibleApprovable, feature_category: :code_review_workflow do
     end
 
     context 'when a committer is an approver' do
-      let!(:project) { create(:project, :repository) }
-      let!(:approver) { create(:user, email: resource.commits.without_merge_commits.first.committer_email) }
+      let_it_be_with_reload(:project) { create(:project, :repository, developers: [code_owner]) }
+      let_it_be_with_refind(:resource) { create(:merge_request, source_project: project) }
+      let_it_be_with_refind(:approver) do
+        create(:user, email: resource.commits.without_merge_commits.first.committer_email)
+      end
+
+      before_all do
+        project.add_developer(approver)
+      end
 
       it 'includes committer regardless of project setting because filtering happens at rule level' do
         project.update!(merge_requests_disable_committers_approval: true)
@@ -78,6 +90,27 @@ RSpec.describe VisibleApprovable, feature_category: :code_review_workflow do
   end
 
   describe '#reset_approval_cache!' do
+    let_it_be_with_refind(:resource) do
+      create(:merge_request, source_project: project, source_branch: 'reset-approval-cache-test')
+    end
+
+    it 'clears overall approver ID memoization', :aggregate_failures do
+      approver = create(:user)
+
+      approval_state = resource.approval_state
+
+      expect(approval_state.overall_approver_ids).to be_empty
+
+      create(:approval, merge_request: resource, user: approver)
+
+      expect { resource.reset_approval_cache! }
+        .to change { resource.approval_state.overall_approver_ids }
+        .from(Set.new)
+        .to(Set[approver.id])
+
+      expect(resource.approval_state).not_to be(approval_state)
+    end
+
     it 'deletes the approval mergeability cache', :clean_gitlab_redis_cache do
       check = MergeRequests::Mergeability::CheckApprovedService.new(merge_request: resource, params: {})
       cache_key = "#{check.cache_key}:#{Gitlab::MergeRequests::Mergeability::RedisInterface::VERSION}"

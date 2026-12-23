@@ -85,7 +85,7 @@ RSpec.shared_examples 'error tracking show page' do
   it 'renders the stack trace', quarantine: { issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24074' } do
     event_response['entries'][0]['data']['values'][0]['stacktrace']['frames'].each do |frame|
       expect(frame['filename']).not_to be_nil
-      expect(page).to have_selector("[data-clipboard-text='#{frame['filename']}']", visible: :all)
+      expect(page).to have_css("[data-clipboard-text='#{frame['filename']}']", visible: :all)
     end
   end
 

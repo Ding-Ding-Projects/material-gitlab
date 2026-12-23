@@ -10,11 +10,12 @@ import {
 } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapState, mapActions, mapGetters } from 'vuex';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
+import { VARIANT_SUCCESS, VARIANT_WARNING } from '~/alert';
 import { isSameOriginUrl, getParameterByName } from '~/lib/utils/url_utility';
-import { __, s__ } from '~/locale';
+import { __, s__, sprintf } from '~/locale';
 import MilestoneCombobox from '~/milestones/components/milestone_combobox.vue';
 import { BACK_URL_PARAM } from '~/releases/constants';
-import { putCreateReleaseNotification } from '~/releases/release_notification_service';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
 import AssetLinksForm from './asset_links_form.vue';
@@ -61,10 +62,10 @@ export default {
       'upcomingReleaseDocsPath',
       'releasesPagePath',
       'release',
+      'originalRelease',
       'newMilestonePath',
       'manageMilestonesPath',
       'projectId',
-      'projectPath',
       'groupId',
       'groupMilestonesAvailable',
       'isFetchingTagNotes',
@@ -166,11 +167,52 @@ export default {
       'updateIncludeTagNotes',
       'updateReleasedAt',
     ]),
-    submitForm() {
-      if (!this.isFormSubmissionDisabled) {
-        this.saveRelease();
-        putCreateReleaseNotification(this.projectPath, this.release.name);
-      }
+    async submitForm() {
+      if (this.isFormSubmissionDisabled) return;
+
+      const result = await this.saveRelease();
+      if (!result) return;
+
+      visitUrlWithAlerts(
+        result.url,
+        this.isExistingRelease ? [] : this.releaseCreatedAlerts(result.warnings),
+      );
+    },
+    async onDelete() {
+      const result = await this.deleteRelease();
+      if (!result) return;
+
+      visitUrlWithAlerts(result.url, [
+        {
+          id: 'release-deleted',
+          message: sprintf(__('Release %{deletedRelease} has been successfully deleted.'), {
+            deletedRelease: this.originalRelease.name,
+          }),
+          variant: VARIANT_SUCCESS,
+        },
+      ]);
+    },
+    releaseCreatedAlerts(warnings) {
+      const warningAlerts = warnings.map((message, index) => ({
+        id: `release-warning-${index}`,
+        message,
+        variant: VARIANT_WARNING,
+      }));
+      if (!this.release.name) return warningAlerts;
+
+      return [
+        {
+          id: 'release-created',
+          message: sprintf(
+            s__('Release|Release %{createdRelease} has been successfully created.'),
+            {
+              createdRelease: this.release.name,
+            },
+          ),
+          variant: VARIANT_SUCCESS,
+        },
+        ...warningAlerts,
+      ];
     },
   },
 };
@@ -200,6 +242,7 @@ export default {
       <gl-form-group
         :label="__('Release title')"
         :description="s__('Release|Leave blank to use the tag name as the release title.')"
+        label-for="release-title"
       >
         <gl-form-input
           id="release-title"
@@ -236,7 +279,12 @@ export default {
             </template>
           </gl-sprintf>
         </template>
-        <gl-datepicker id="release-released-at" v-model="releasedAt" :default-date="releasedAt" />
+        <gl-datepicker
+          v-model="releasedAt"
+          input-id="release-released-at"
+          :input-label="__('Release date')"
+          :default-date="releasedAt"
+        />
       </gl-form-group>
       <gl-form-group :label="__('Release notes')" data-testid="release-notes">
         <div class="common-note-form">
@@ -285,7 +333,7 @@ export default {
           </gl-button>
           <gl-button :href="cancelPath" class="js-cancel-button">{{ __('Cancel') }}</gl-button>
         </div>
-        <confirm-delete-modal v-if="isExistingRelease" @delete="deleteRelease" />
+        <confirm-delete-modal v-if="isExistingRelease" @delete="onDelete" />
       </div>
     </form>
   </div>

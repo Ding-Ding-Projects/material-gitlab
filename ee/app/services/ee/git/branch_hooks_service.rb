@@ -26,8 +26,14 @@ module EE
         return unless updating_branch?
         return unless current_user&.human?
         return unless ::Feature.enabled?(:sdlc_context_agent_trigger, project)
+        return unless foundational_flow_enabled?
+        return unless ::Vulnerabilities::AiTriage::Eligibility.vulnerability_context_auto_run?(project)
 
         ::Ai::DailyFlowOnPushWorker.perform_async(project.id, current_user.id)
+      end
+
+      def foundational_flow_enabled?
+        ::Ai::Catalog::EnabledFoundationalFlow.for_namespace(project.namespace.self_and_ancestor_ids).exists?
       end
     end
   end

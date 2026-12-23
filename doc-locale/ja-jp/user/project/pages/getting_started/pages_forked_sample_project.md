@@ -1,8 +1,8 @@
 ---
 stage: Plan
 group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: フォークしたサンプルプロジェクトからGitLab Pagesウェブサイトを作成
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+title: フォークしたサンプルプロジェクトからGitLab Pagesウェブサイトを作成する
 ---
 
 {{< details >}}
@@ -12,26 +12,26 @@ title: フォークしたサンプルプロジェクトからGitLab Pagesウェ�
 
 {{< /details >}}
 
-GitLabは、最も人気のある[静的サイトジェネレーター（SSG）](https://gitlab.com/pages)のサンプルプロジェクトを提供しています。サンプルプロジェクトのいずれかをフォークして、CI/CDパイプラインを実行し、Pagesウェブサイトを生成できます。
+GitLabは、最も一般的な[静的サイトジェネレーター（SSG）向けのサンプルプロジェクト](https://gitlab.com/pages)を提供しています。サンプルプロジェクトのいずれかをフォークし、CI/CDパイプラインを実行することで、Pagesウェブサイトを生成できます。
 
-GitLab Pagesをテストしたい場合、またはPagesサイトを生成するようにすでに構成されている新しいプロジェクトを開始したい場合は、サンプルプロジェクトをフォークしてください。
+GitLab Pagesをテストしたい場合や、Pagesサイトの生成があらかじめ設定された新しいプロジェクトを始めたい場合、サンプルプロジェクトをフォークしてください。
 
 <i class="fa-youtube-play" aria-hidden="true"></i>この機能の動作に関する[ビデオチュートリアル](https://www.youtube.com/watch?v=TWqh9MtT4Bg)をご覧ください。
 
 サンプルプロジェクトをフォークしてPagesウェブサイトを作成するには:
 
-1. [GitLab Pagesの例](https://gitlab.com/pages)グループに移動してサンプルプロジェクトを表示します。
-1. [フォーク](../../repository/forking_workflow.md#create-a-fork)したいプロジェクトの名前を選択します。
+1. [GitLab Pages examples](https://gitlab.com/pages)グループに移動して、サンプルプロジェクトを表示します。
+1. [フォーク](../../repository/forking_workflow.md#create-a-fork)したいプロジェクト名を選択します。
 1. 右上隅で**フォーク**を選択し、フォーク先のネームスペースを選択します。
 1. あなたのプロジェクトで、左サイドバーで**ビルド** > **パイプライン**、そして**新しいパイプライン**を選択します。GitLab CI/CDがサイトをビルドしてデプロイします。
 
 サイトのデプロイには約30分かかる場合があります。パイプラインが完了したら、**デプロイ** > **Pages**に移動してPagesウェブサイトへのリンクを見つけてください。
 
-あなたのリポジトリにプッシュされたすべての変更に対して、GitLab CI/CDは新しいパイプラインを実行し、Pagesサイトに変更を即座に公開します。
+リポジトリにプッシュされるたびに、GitLab CI/CDが新しいパイプラインを実行し、変更内容が即座にPagesサイトに公開されます。
 
 ## フォークの関係を削除する {#remove-the-fork-relationship}
 
-フォークしたプロジェクトにコントリビュートする場合は、フォークした関係を維持できます。それ以外の場合:
+フォーク元のプロジェクトにコントリビュートしたい場合は、フォーク関係を維持できます。それ以外の場合:
 
 1. 左側のサイドバーで、**設定** > **一般**を選択します。
 1. 展開**Advanced settings**。
@@ -39,7 +39,7 @@ GitLab Pagesをテストしたい場合、またはPagesサイトを生成する
 
 ## URLを変更する {#change-the-url}
 
-URLをネームスペースに合わせて変更できます。PagesサイトがGitLab.comでホストされている場合、`<namespace>.gitlab.io`に名前を変更できます。ここで、`<namespace>`はあなたのGitLabネームスペースです（プロジェクトをフォークしたときに選択したものです）。
+ネームスペースに合わせてURLを変更できます。PagesサイトがGitLab.comでホストされている場合、`<namespace>.gitlab.io`に名前を変更できます。ここで、`<namespace>`はあなたのGitLabネームスペースです（プロジェクトをフォークしたときに選択したものです）。
 
 1. 左側のサイドバーで、**設定** > **一般**を選択します。
 1. **高度な設定**を展開します。

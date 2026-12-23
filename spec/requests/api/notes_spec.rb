@@ -3,16 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe API::Notes, feature_category: :team_planning do
-  let!(:user) { create(:user) }
-  let!(:project) { create(:project, :public) }
-  let(:private_user) { create(:user) }
-
-  before do
-    project.add_reporter(user)
-  end
+  let_it_be(:user) { create(:user) }
+  let_it_be_with_reload(:project) { create(:project, :public, reporters: user) }
+  let_it_be(:private_user) { create(:user) }
 
   describe 'organization_id propagation to NotesFinder' do
-    let!(:issue) { create(:issue, project: project, author: user) }
+    let_it_be(:issue) { create(:issue, project: project, author: user) }
 
     it 'passes organization_id to NotesFinder' do
       expect(NotesFinder).to receive(:new).with(
@@ -34,8 +30,8 @@ RSpec.describe API::Notes, feature_category: :team_planning do
   end
 
   context "when noteable is an Issue" do
-    let!(:issue) { create(:issue, project: project, author: user) }
-    let!(:issue_note) { create(:note, noteable: issue, project: project, author: user) }
+    let_it_be_with_reload(:issue) { create(:issue, project: project, author: user) }
+    let_it_be_with_reload(:issue_note) { create(:note, noteable: issue, project: project, author: user) }
 
     it_behaves_like "noteable API with confidential notes", 'projects', 'issues', 'iid' do
       let(:parent) { project }
@@ -43,36 +39,49 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       let(:note) { issue_note }
     end
 
+    it_behaves_like 'a GET that leaves stale markdown caches to the refresh worker' do
+      let(:stale_note) { create(:system_note, noteable: issue, project: project) }
+      let(:perform_get) { get api("/projects/#{project.id}/issues/#{issue.iid}/notes", user) }
+    end
+
+    context 'when the note has text and a quick action' do
+      let_it_be(:milestone) { create(:milestone, project: project) }
+
+      it 'returns the quick action summary with the created note', :aggregate_failures do
+        post api("/projects/#{project.id}/issues/#{issue.iid}/notes", user),
+          params: { body: "Release update\n\n/milestone #{milestone.to_reference}" }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).to include('body' => 'Release update', 'summary' => [a_string_including('Set the milestone')])
+        expect(issue.reload.milestone).to eq(milestone)
+      end
+    end
+
     context 'when user does not have access to create noteable' do
-      let(:private_issue) { create(:issue, project: create(:project, :private)) }
+      let_it_be(:private_issue) { create(:issue, project: create(:project, :private, namespace: project.namespace)) }
 
       ##
       # We are posting to project user has access to, but we use issue id
       # from a different project, see #15577
       #
-      before do
+      it 'responds with resource not found error and does not create new note', :aggregate_failures do
         post api("/projects/#{private_issue.project.id}/issues/#{private_issue.iid}/notes", user),
           params: { body: 'Hi!' }
-      end
 
-      it 'responds with resource not found error' do
         expect(response).to have_gitlab_http_status(:not_found)
-      end
-
-      it 'does not create new note' do
         expect(private_issue.notes.reload).to be_empty
       end
     end
 
     context 'when system note with issue_email_participants action' do
-      let!(:email) { 'user@example.com' }
-      let!(:note_text) { "added #{email}" }
-      let!(:note) do
+      let_it_be(:email) { 'user@example.com' }
+      let_it_be(:note_text) { "added #{email}" }
+      let_it_be(:note) do
         create(:note, :system, project: project, noteable: issue, author: create(:support_bot), note: note_text)
       end
 
-      let!(:system_note_metadata) { create(:system_note_metadata, note: note, action: :issue_email_participants) }
-      let!(:another_user) { create(:user) }
+      let_it_be(:system_note_metadata) { create(:system_note_metadata, note: note, action: :issue_email_participants) }
+      let_it_be(:another_user) { create(:user) }
 
       let(:obfuscated_email) { 'us*****@e*****.c**' }
 
@@ -97,17 +106,14 @@ RSpec.describe API::Notes, feature_category: :team_planning do
 
     context "when referencing other project" do
       # For testing the cross-reference of a private issue in a public project
-      let(:private_project) do
-        create(:project, namespace: private_user.namespace)
-        .tap { |p| p.add_maintainer(private_user) }
-      end
+      let_it_be(:private_project) { create(:project, namespace: private_user.namespace, maintainers: private_user) }
 
-      let(:private_issue) { create(:issue, project: private_project) }
+      let_it_be(:private_issue) { create(:issue, project: private_project) }
 
-      let(:ext_proj)  { create(:project, :public) }
-      let(:ext_issue) { create(:issue, project: ext_proj) }
+      let_it_be(:ext_proj) { create(:project, :public, namespace: project.namespace) }
+      let_it_be_with_reload(:ext_issue) { create(:issue, project: ext_proj) }
 
-      let!(:cross_reference_note) do
+      let_it_be(:cross_reference_note) do
         create(
           :note,
           noteable: ext_issue, project: ext_proj,
@@ -117,7 +123,7 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       end
 
       describe "GET /projects/:id/noteable/:noteable_id/notes" do
-        context "current user cannot view the notes" do
+        context "when current user cannot view the notes" do
           it "returns an empty array", :aggregate_failures do
             get api("/projects/#{ext_proj.id}/issues/#{ext_issue.iid}/notes", user)
 
@@ -127,7 +133,7 @@ RSpec.describe API::Notes, feature_category: :team_planning do
             expect(json_response).to be_empty
           end
 
-          context "issue is confidential" do
+          context "when issue is confidential" do
             before do
               ext_issue.update!(confidential: true)
             end
@@ -140,7 +146,7 @@ RSpec.describe API::Notes, feature_category: :team_planning do
           end
         end
 
-        context "current user can view the note" do
+        context "when current user can view the note" do
           it "returns a non-empty array", :aggregate_failures do
             get api("/projects/#{ext_proj.id}/issues/#{ext_issue.iid}/notes", private_user)
 
@@ -151,8 +157,8 @@ RSpec.describe API::Notes, feature_category: :team_planning do
           end
         end
 
-        context "activity filters" do
-          let!(:user_reference_note) do
+        context "with activity filters" do
+          let_it_be(:user_reference_note) do
             create(
               :note,
               noteable: ext_issue, project: ext_proj,
@@ -163,24 +169,15 @@ RSpec.describe API::Notes, feature_category: :team_planning do
 
           let(:test_url) { "/projects/#{ext_proj.id}/issues/#{ext_issue.iid}/notes" }
 
-          shared_examples 'a notes request' do
-            it 'is a note array response', :aggregate_failures do
-              expect(response).to have_gitlab_http_status(:ok)
-              expect(response).to include_pagination_headers
-              expect(json_response).to be_an Array
-            end
-          end
-
           context "when not provided" do
             let(:count) { 2 }
 
-            before do
+            it 'returns all the notes', :aggregate_failures do
               get api(test_url, private_user)
-            end
 
-            it_behaves_like 'a notes request'
-
-            it 'returns all the notes' do
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response).to include_pagination_headers
+              expect(json_response).to be_an Array
               expect(json_response.count).to eq(count)
             end
           end
@@ -188,13 +185,12 @@ RSpec.describe API::Notes, feature_category: :team_planning do
           context "when all_notes provided" do
             let(:count) { 2 }
 
-            before do
-              get api(test_url + "?activity_filter=all_notes", private_user)
-            end
+            it 'returns all the notes', :aggregate_failures do
+              get api("#{test_url}?activity_filter=all_notes", private_user)
 
-            it_behaves_like 'a notes request'
-
-            it 'returns all the notes' do
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response).to include_pagination_headers
+              expect(json_response).to be_an Array
               expect(json_response.count).to eq(count)
             end
           end
@@ -203,18 +199,17 @@ RSpec.describe API::Notes, feature_category: :team_planning do
             using RSpec::Parameterized::TableSyntax
 
             where(:filter, :count, :system_notable) do
-              "only_comments" | 1  | false
-              "only_activity" | 1  | true
+              "only_comments" | 1 | false
+              "only_activity" | 1 | true
             end
 
             with_them do
-              before do
-                get api(test_url + "?activity_filter=#{filter}", private_user)
-              end
-
-              it_behaves_like 'a notes request'
-
               it "properly filters the returned notables", :aggregate_failures do
+                get api(test_url + "?activity_filter=#{filter}", private_user)
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(response).to include_pagination_headers
+                expect(json_response).to be_an Array
                 expect(json_response.count).to eq(count)
                 expect(json_response.first["system"]).to be system_notable
               end
@@ -224,7 +219,7 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       end
 
       describe "GET /projects/:id/noteable/:noteable_id/notes/:note_id" do
-        context "current user cannot view the notes" do
+        context "when current user cannot view the notes" do
           it "returns a 404 error" do
             get api("/projects/#{ext_proj.id}/issues/#{ext_issue.iid}/notes/#{cross_reference_note.id}", user)
 
@@ -244,7 +239,7 @@ RSpec.describe API::Notes, feature_category: :team_planning do
           end
         end
 
-        context "current user can view the note" do
+        context "when current user can view the note" do
           it "returns an issue note by id", :aggregate_failures do
             get api("/projects/#{ext_proj.id}/issues/#{ext_issue.iid}/notes/#{cross_reference_note.id}", private_user)
 
@@ -299,6 +294,33 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       end
     end
 
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+      let(:note_url) { "/projects/#{project.id}/issues/#{issue.iid}/notes/#{issue_note.id}" }
+
+      describe 'a put request updates an issue note' do
+        subject(:update_note) { put api(note_url, oauth_access_token: oauth_token), params: { body: 'Hello!' } }
+
+        it 'is successful and updates the note' do
+          update_note
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(issue_note.reload.note).to eq('Hello!')
+        end
+      end
+
+      describe 'a delete request deletes an issue note' do
+        subject(:delete_note) { delete api(note_url, oauth_access_token: oauth_token) }
+
+        it 'is forbidden and keeps the note' do
+          expect { delete_note }.not_to change { Note.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+    end
+
     describe 'granular token permissions for issue notes' do
       let(:url) { "/projects/#{project.id}/issues/#{issue.iid}/notes" }
       let(:note_url) { "/projects/#{project.id}/issues/#{issue.iid}/notes/#{issue_note.id}" }
@@ -341,8 +363,8 @@ RSpec.describe API::Notes, feature_category: :team_planning do
   end
 
   context "when noteable is a Snippet" do
-    let!(:snippet) { create(:project_snippet, project: project, author: user) }
-    let!(:snippet_note) { create(:note, noteable: snippet, project: project, author: user) }
+    let_it_be_with_reload(:snippet) { create(:project_snippet, project: project, author: user) }
+    let_it_be_with_reload(:snippet_note) { create(:note, noteable: snippet, project: project, author: user) }
 
     it_behaves_like "noteable API", 'projects', 'snippets', 'id' do
       let(:parent) { project }
@@ -392,10 +414,12 @@ RSpec.describe API::Notes, feature_category: :team_planning do
   end
 
   context "when noteable is a WikiPage::Meta" do
-    let!(:wiki_page_meta) { create(:wiki_page_meta, :for_wiki_page, container: project) }
-    let!(:wiki_page_meta_note) { create(:note, noteable: wiki_page_meta, project: project, author: user) }
+    let_it_be_with_reload(:wiki_page_meta) { create(:wiki_page_meta, :for_wiki_page, container: project) }
+    let_it_be_with_reload(:wiki_page_meta_note) do
+      create(:note, noteable: wiki_page_meta, project: project, author: user)
+    end
 
-    before do
+    before_all do
       project.add_developer(user)
     end
 
@@ -447,8 +471,14 @@ RSpec.describe API::Notes, feature_category: :team_planning do
   end
 
   context "when noteable is a Merge Request" do
-    let!(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: user) }
-    let!(:merge_request_note) { create(:note, noteable: merge_request, project: project, author: user) }
+    let_it_be_with_reload(:merge_request) do
+      create(:merge_request, source_project: project, target_project: project, author: user)
+    end
+
+    let_it_be_with_reload(:merge_request_note) do
+      create(:note, noteable: merge_request, project: project, author: user)
+    end
+
     let(:request_body) { 'Hi!' }
     let(:params) { { body: request_body } }
     let(:request_path) { "/projects/#{project.id}/merge_requests/#{merge_request.iid}/notes" }
@@ -457,6 +487,32 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       let(:parent) { project }
       let(:noteable) { merge_request }
       let(:note) { merge_request_note }
+    end
+
+    it_behaves_like 'a GET that leaves stale markdown caches to the refresh worker' do
+      let(:stale_note) { create(:system_note, noteable: merge_request, project: project) }
+      let(:perform_get) { get api(request_path, user) }
+    end
+
+    it 'renders the Markdown of system notes only' do
+      system_note = create(:system_note, noteable: merge_request, project: project)
+
+      expect_next_instance_of(Notes::RenderService) do |service|
+        expect(service).to receive(:execute).with([system_note]).and_call_original
+      end
+
+      get api(request_path, user)
+
+      expect(json_response.pluck('id')).to contain_exactly(system_note.id, merge_request_note.id)
+    end
+
+    it 'loads the project only once', :request_store do
+      path = api(request_path, user)
+      recorder = ActiveRecord::QueryRecorder.new { get path }
+      project_loads = /FROM (find_projects_by_id\(#{project.id}\)|"projects" WHERE .*"projects"\."id" = #{project.id}\b)/
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(recorder.log.grep(project_loads).size).to eq(1)
     end
 
     it_behaves_like 'enforcing job token policies', :read_merge_requests,
@@ -473,101 +529,152 @@ RSpec.describe API::Notes, feature_category: :team_planning do
       end
     end
 
-    subject { post api(request_path, user), params: params }
+    context 'when a note is posted with a composite identity token', :request_store, :aggregate_failures do
+      let_it_be(:human) { create(:user, developer_of: project) }
+      let_it_be(:service_account) do
+        create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
+      end
 
-    context 'a note with both text and invalid command' do
+      let_it_be(:application) { create(:oauth_application, owner: service_account) }
+      let_it_be(:human_todo) do
+        create(:todo, :pending, :mentioned, user: human, project: project, target: merge_request, author: user)
+      end
+
+      let_it_be(:service_account_todo) do
+        create(:todo, :pending, :mentioned, user: service_account, project: project, target: merge_request, author: user)
+      end
+
+      let(:token) do
+        OauthAccessToken.create!(
+          application_id: application.id, user: service_account, scopes: "user:#{human.id} api",
+          organization_id: project.organization_id
+        )
+      end
+
+      def post_note
+        post api(request_path), params: { body: 'Flow note', access_token: token.plaintext_token }
+      end
+
+      it 'leaves the scoped user to-dos pending and resolves the service account to-dos' do
+        post_note
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(Note.find(json_response['id']).author).to eq(service_account)
+        expect(human_todo.reload).to be_pending
+        expect(service_account_todo.reload).to be_done
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(todo_resolve_composite_identity_actor: false)
+        end
+
+        it 'resolves the scoped user to-dos' do
+          post_note
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(human_todo.reload).to be_done
+          expect(service_account_todo.reload).to be_pending
+        end
+      end
+    end
+
+    context 'with diff notes, suggestions, and resolved notes', :request_store do
+      let_it_be(:repository_project) { create(:project, :public, :repository, developers: user) }
+      let_it_be(:repository_merge_request) do
+        create(:merge_request, source_project: repository_project, target_project: repository_project)
+      end
+
+      let(:notes_path) { "/projects/#{repository_project.id}/merge_requests/#{repository_merge_request.iid}/notes" }
+
+      def create_notes
+        diff_note = create(:diff_note_on_merge_request, :resolved,
+          noteable: repository_merge_request, project: repository_project)
+        create(:suggestion, note: diff_note)
+        create(:system_note, noteable: repository_merge_request, project: repository_project)
+      end
+
+      it 'avoids N+1 queries, including cached ones' do
+        create_notes
+        get api(notes_path, user)
+        RequestStore.clear!
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(notes_path, user) }
+
+        create_notes
+        create_notes
+        RequestStore.clear!
+
+        expect { get api(notes_path, user) }.not_to exceed_all_query_limit(control)
+        expect(json_response.size).to eq(6)
+      end
+    end
+
+    subject(:create_note_request) { post api(request_path, user), params: params }
+
+    context 'for a note with both text and invalid command' do
       let(:request_body) { "hello world\n/spend hello" }
 
-      before do
+      before_all do
         project.add_developer(user)
       end
 
-      it 'returns 200 status' do
-        subject
+      it 'creates a new note without a system note or applying commands', :aggregate_failures, :sidekiq_inline do
+        expect { create_note_request }
+          .to change { Note.where(system: false).count }.by(1)
+          .and(not_change { Note.system.count })
+          .and(not_change { merge_request.reset.total_time_spent })
 
         expect(response).to have_gitlab_http_status(:created)
       end
-
-      it 'creates a new note' do
-        expect { subject }.to change { Note.where(system: false).count }.by(1)
-      end
-
-      it 'does not create a system note about the change', :sidekiq_inline do
-        expect { subject }.not_to change { Note.system.count }
-      end
-
-      it 'does not apply the commands' do
-        expect { subject }.not_to change { merge_request.reset.total_time_spent }
-      end
     end
 
-    context 'a blank note' do
+    context 'for a blank note' do
       let(:request_body) { "" }
 
-      before do
+      before_all do
         project.add_developer(user)
       end
 
       it 'returns a 400 and does not create a note' do
-        expect { subject }.not_to change { Note.where(system: false).count }
+        expect { create_note_request }.not_to change { Note.where(system: false).count }
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end
     end
 
-    context 'an invalid command-only note' do
+    context 'for an invalid command-only note' do
       let(:request_body) { "/spend asdf" }
 
-      before do
+      before_all do
         project.add_developer(user)
       end
 
-      it 'returns a 400 and does not create a note' do
-        expect { subject }.not_to change { Note.where(system: false).count }
+      it 'returns a 400, does not create a note or apply the command, and reports the errors', :aggregate_failures do
+        expect { create_note_request }
+          .to not_change { Note.where(system: false).count }
+          .and(not_change { merge_request.reset.total_time_spent })
 
         expect(response).to have_gitlab_http_status(:bad_request)
-      end
-
-      it 'does not apply the command' do
-        expect { subject }.not_to change { merge_request.reset.total_time_spent }
-      end
-
-      it 'reports the errors' do
-        subject
-
         expect(json_response).to eq({ "message" => "400 Bad request - Failed to apply commands." })
       end
     end
 
-    context 'a command only note' do
-      context '/spend' do
+    context 'for a command only note' do
+      context 'with /spend' do
         let(:request_body) { "/spend 1h" }
 
-        before do
+        before_all do
           project.add_developer(user)
         end
 
-        it 'returns 202 Accepted status' do
-          subject
+        it 'creates a system note, applies the command, and reports the changes', :aggregate_failures, :sidekiq_inline do
+          expect { create_note_request }
+            .to not_change { Note.where(system: false).count }
+            .and(change { Note.system.count }.by(1))
+            .and(change { merge_request.reset.total_time_spent })
 
           expect(response).to have_gitlab_http_status(:accepted)
-        end
-
-        it 'does not actually create a new note' do
-          expect { subject }.not_to change { Note.where(system: false).count }
-        end
-
-        it 'does however create a system note about the change', :sidekiq_inline do
-          expect { subject }.to change { Note.system.count }.by(1)
-        end
-
-        it 'applies the commands' do
-          expect { subject }.to change { merge_request.reset.total_time_spent }
-        end
-
-        it 'reports the changes' do
-          subject
-
           expect(json_response).to include(
             'commands_changes' => include(
               'spend_time' => include('duration' => 3600)
@@ -577,9 +684,9 @@ RSpec.describe API::Notes, feature_category: :team_planning do
         end
       end
 
-      context '/merge' do
+      context 'with /merge' do
         let(:request_body) { "/merge" }
-        let(:project) { create(:project, :public, :repository) }
+        let(:project) { create(:project, :public, :repository, namespace: private_user.namespace) }
         let(:merge_request) { create(:merge_request_with_diffs, source_project: project, target_project: project, author: user) }
         let(:params) { { body: request_body, merge_request_diff_head_sha: merge_request.diff_head_sha } }
 
@@ -587,23 +694,12 @@ RSpec.describe API::Notes, feature_category: :team_planning do
           project.add_developer(user)
         end
 
-        it 'returns 202 Accepted status' do
-          subject
+        it 'applies the merge command and reports the changes', :aggregate_failures do
+          expect { create_note_request }
+            .to not_change { Note.where(system: false).count }
+            .and(change { merge_request.reload.merge_jid.present? }.from(false).to(true))
 
           expect(response).to have_gitlab_http_status(:accepted)
-        end
-
-        it 'does not actually create a new note' do
-          expect { subject }.not_to change { Note.where(system: false).count }
-        end
-
-        it 'applies the commands' do
-          expect { subject }.to change { merge_request.reload.merge_jid.present? }.from(false).to(true)
-        end
-
-        it 'reports the changes' do
-          subject
-
           expect(json_response).to include(
             'commands_changes' => include(
               'merge' => merge_request.diff_head_sha
@@ -615,57 +711,74 @@ RSpec.describe API::Notes, feature_category: :team_planning do
     end
 
     context 'when the merge request discussion is locked' do
-      before do
+      before_all do
         merge_request.update_attribute(:discussion_locked, true)
       end
 
       context 'when a user is a team member' do
-        it 'returns 200 status' do
-          subject
+        it 'creates a new note', :aggregate_failures do
+          expect { create_note_request }.to change { Note.count }.by(1)
 
           expect(response).to have_gitlab_http_status(:created)
-        end
-
-        it 'creates a new note' do
-          expect { subject }.to change { Note.count }.by(1)
         end
       end
 
       context 'when a user is not a team member' do
-        subject { post api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/notes", private_user), params: { body: 'Hi!' } }
+        subject(:create_note_request) { post api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/notes", private_user), params: { body: 'Hi!' } }
 
-        it 'returns 403 status' do
-          subject
+        it 'does not create a new note', :aggregate_failures do
+          expect { create_note_request }.not_to change { Note.count }
 
           expect(response).to have_gitlab_http_status(:forbidden)
-        end
-
-        it 'does not create a new note' do
-          expect { subject }.not_to change { Note.count }
         end
       end
     end
 
     context 'when authenticated with a token that has the ai_workflows scope' do
-      let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
 
-      context 'a post request creates a merge request note' do
-        subject { post api(request_path, oauth_access_token: oauth_token), params: params }
+      context 'when a post request creates a merge request note' do
+        subject(:create_note_request) { post api(request_path, oauth_access_token: oauth_token), params: params }
 
         it 'is successful' do
-          subject
+          create_note_request
 
           expect(response).to have_gitlab_http_status(:created)
         end
       end
 
-      context 'a get request returns a list of merge request notes' do
-        subject { get api(request_path, oauth_access_token: oauth_token) }
+      context 'when a get request returns a list of merge request notes' do
+        subject(:get_notes) { get api(request_path, oauth_access_token: oauth_token) }
 
         it 'is successful' do
-          subject
+          get_notes
 
           expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when a put request updates a merge request note' do
+        subject(:update_note) do
+          put api("#{request_path}/#{merge_request_note.id}", oauth_access_token: oauth_token), params: { body: 'Hello!' }
+        end
+
+        it 'is successful and updates the note' do
+          update_note
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(merge_request_note.reload.note).to eq('Hello!')
+        end
+      end
+
+      context 'when a delete request deletes a merge request note' do
+        subject(:delete_note) do
+          delete api("#{request_path}/#{merge_request_note.id}", oauth_access_token: oauth_token)
+        end
+
+        it 'is forbidden and keeps the note' do
+          expect { delete_note }.not_to change { Note.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
         end
       end
     end

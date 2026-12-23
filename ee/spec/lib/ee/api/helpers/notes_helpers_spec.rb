@@ -4,13 +4,12 @@ require 'spec_helper'
 
 RSpec.describe 'NotesHelpers' do
   describe '#find_noteable' do
-    let!(:group) { create(:group, :public) }
-    let!(:other_group) { create(:group, :public) }
-    let!(:project) { create(:project, :public, namespace: group) }
-    let!(:user) { create(:group_member, :owner, group: group, user: create(:user)).user }
-    let!(:epic) { create(:epic, author: user, group: group) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group, :public, owners: user) }
+    let_it_be(:other_group) { create(:group, :public) }
+    let_it_be(:epic) { create(:epic, author: user, group: group) }
     let!(:parent_id) { group.id }
-    let!(:noteable_type) { Epic }
+    let(:noteable_type) { Epic }
 
     let(:klazz) do
       klazz = Class.new do
@@ -22,7 +21,7 @@ RSpec.describe 'NotesHelpers' do
           @user
         end
 
-        def can?(user, ability, noteable)
+        def can?(user, ability, _noteable)
           user == @user && ability == :read_epic
         end
       end

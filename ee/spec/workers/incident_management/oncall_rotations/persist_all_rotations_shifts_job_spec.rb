@@ -23,5 +23,12 @@ RSpec.describe IncidentManagement::OncallRotations::PersistAllRotationsShiftsJob
 
       perform
     end
+
+    it 'schedules the jobs within the organization context of the rotation project' do
+      Sidekiq::Testing.fake! { perform }
+
+      expect(::IncidentManagement::OncallRotations::PersistShiftsJob.jobs.pluck('meta.organization_id'))
+        .to contain_exactly(rotation.project.organization_id, rotation_2.project.organization_id)
+    end
   end
 end

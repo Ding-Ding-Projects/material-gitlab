@@ -8,6 +8,8 @@ module Types
       graphql_name 'TreeEntry'
       description 'Represents a directory'
 
+      authorize_granular_token parent_authorizes: :read_repository_tree
+
       implements Types::Tree::EntryType
       present_using TreeEntryPresenter
 

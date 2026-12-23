@@ -58,9 +58,7 @@ module MarkupHelper
     end
 
     # Add any custom CSS classes to the GFM-generated reference links
-    if html_options[:class]
-      fragment.css('a.gfm').add_class(html_options[:class])
-    end
+    fragment.css('a.gfm').add_class(html_options[:class]) if html_options[:class]
 
     fragment.to_html.html_safe
   end
@@ -82,7 +80,7 @@ module MarkupHelper
     text = sanitize(
       text,
       tags: tags,
-      attributes: Rails::Html::WhiteListSanitizer.allowed_attributes +
+      attributes: Rails::Html::SafeListSanitizer.allowed_attributes +
         %w[
           style data-src data-name data-unicode-version data-html data-fallback-src
           data-reference-type data-project-path data-iid data-mr-title
@@ -94,15 +92,21 @@ module MarkupHelper
   end
 
   def markdown(text, context = {}, postprocess = {})
-    return '' unless text.present?
+    markdown_with_result(text, context, postprocess).first
+  end
+
+  def markdown_with_result(text, context = {}, postprocess = {})
+    return ['', {}] unless text.present?
 
     context[:project] ||= @project
     context[:group] ||= @group
 
-    html = Markup::RenderingService.new(text, context: context,
-      postprocess_context: postprocess_context.merge!(postprocess)).execute
+    service = Markup::RenderingService.new(text, context: context,
+      postprocess_context: postprocess_context.merge!(postprocess))
 
-    Hamlit::RailsHelpers.preserve(html)
+    html = service.execute
+
+    [Hamlit::RailsHelpers.preserve(html), service.postprocess_result]
   end
 
   def markdown_field(object, field, context = {})
@@ -113,6 +117,14 @@ module MarkupHelper
     return redacted_field_html if redacted_field_html
 
     render_markdown_field(object, field, context)
+  end
+
+  def atom_markdown(text, context = {})
+    markdown(text, context.merge(Banzai::ATOM_CONTEXT))
+  end
+
+  def atom_markdown_field(object, field, context = {})
+    markdown_field(object, field, context.merge(Banzai::ATOM_CONTEXT))
   end
 
   def markup(file_name, text, context = {})
@@ -206,7 +218,6 @@ module MarkupHelper
   end
 
   def markdown_toolbar_button(options = {})
-    data = options[:data].merge({ container: 'body' })
     css_classes = %w[js-md has-tooltip] << options[:css_class].to_s
 
     render Pajamas::ButtonComponent.new(
@@ -215,7 +226,7 @@ module MarkupHelper
       icon: options[:icon],
       button_options: {
         class: css_classes.join(' '),
-        data: data,
+        data: options[:data],
         title: options[:title],
         aria: {
           label: options[:title]

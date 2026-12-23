@@ -7,23 +7,29 @@ module Issues
     include ::Services::ReturnServiceResponses
 
     rate_limit key: :issues_create,
-      opts: { scope: [:project, :current_user, :external_author] }
+      opts: { scope: { project: :project, user: :current_user, external_author: :external_author } }
 
-    def initialize(container:, current_user: nil, params: {}, build_service: nil, perform_spam_check: true)
+    def initialize(
+      container:, current_user: nil, params: {}, build_service: nil, perform_spam_check: true,
+      skip_spam_check_rate_limit: false)
       @extra_params = params.delete(:extra_params) || {}
       super(container: container, current_user: current_user, params: params)
       @perform_spam_check = perform_spam_check
+      @skip_spam_check_rate_limit = skip_spam_check_rate_limit
       @build_service = build_service ||
         BuildService.new(container: project, current_user: current_user, params: params)
     end
 
     def execute(skip_system_notes: false)
-      return error(_('Operation not allowed'), 403) unless @current_user.can?(authorization_action, container)
+      unless Ability.allowed?(@current_user, authorization_action, container)
+        return error(_('Operation not allowed'), 403)
+      end
 
       assign_description_from_template
       # We should not initialize the callback classes during the build service execution because these will be
       # initialized when we call #create below
       @issue = @build_service.execute(initialize_callbacks: false)
+      validate_ticket_creation(@issue)
 
       return error(@issue.errors.full_messages, 422, pass_back: { issue: @issue }) if @issue.errors.any?
 
@@ -43,6 +49,9 @@ module Issues
       else
         error(issue.errors.full_messages, 422, pass_back: { issue: issue })
       end
+    rescue WorkItemTypeUnavailableError => e
+      @issue.errors.add(:work_item_type, e.attribute_message)
+      error(@issue.errors.full_messages, 422, pass_back: { issue: @issue })
     end
 
     def external_author
@@ -50,7 +59,11 @@ module Issues
     end
 
     def before_create(issue)
-      issue.check_for_spam(user: current_user, action: :create) if perform_spam_check
+      check_work_item_type_availability!(issue)
+
+      if perform_spam_check
+        issue.check_for_spam(user: current_user, action: :create, skip_rate_limit: skip_spam_check_rate_limit)
+      end
 
       after_commit_tasks(current_user, issue)
     end
@@ -64,6 +77,7 @@ module Issues
       create_timeline_event(issue)
       try_to_associate_contacts(issue)
       publish_event(issue)
+      issue.run_after_commit_or_now { GraphqlTriggers.work_item_created(issue) }
 
       super
     end
@@ -114,13 +128,25 @@ module Issues
         current_user,
         one_or_more_discussions: discussions_to_resolve,
         follow_up_issue: issue
-      ).execute
+      ).execute_without_rate_limiting
     end
 
     private
 
     def authorization_action
       :create_issue
+    end
+
+    # Tickets are only created from Service Desk emails, which run as the Support Bot.
+    def ticket_creation_allowed?
+      current_user.support_bot?
+    end
+
+    def validate_ticket_creation(issue)
+      return unless issue.work_item_type.ticket?
+      return if ticket_creation_allowed?
+
+      issue.errors.add(:work_item_type, s_('WorkItem|ticket can only be created by Service Desk.'))
     end
 
     def skip_cloud_event_publish?(issue)
@@ -132,7 +158,7 @@ module Issues
       false
     end
 
-    attr_reader :perform_spam_check, :extra_params
+    attr_reader :perform_spam_check, :skip_spam_check_rate_limit, :extra_params
 
     def create_timeline_event(issue)
       return unless issue.work_item_type&.incident?
@@ -152,7 +178,7 @@ module Issues
 
     def try_to_associate_contacts(issue)
       return unless issue.external_author
-      return unless current_user.can?(:set_issue_crm_contacts, issue)
+      return unless Ability.allowed?(current_user, :set_issue_crm_contacts, issue)
 
       contacts = [issue.external_author]
       contacts.concat extra_params[:cc] unless extra_params[:cc].nil?

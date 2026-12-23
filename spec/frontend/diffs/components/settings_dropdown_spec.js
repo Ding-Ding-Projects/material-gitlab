@@ -42,14 +42,24 @@ describe('Diff settings dropdown component', () => {
   });
 
   describe('whitespace toggle', () => {
-    it('does not set as checked when showWhitespace is false', () => {
-      createComponent({ showWhitespace: false });
-      expect(findWhitespaceCheckbox().props('checked')).toBe(false);
+    describe('when showWhitespace is false', () => {
+      beforeEach(() => {
+        createComponent({ showWhitespace: false });
+      });
+
+      it('does not set as checked', () => {
+        expect(findWhitespaceCheckbox().props('checked')).toBe(false);
+      });
     });
 
-    it('sets as checked when showWhitespace is true', () => {
-      createComponent({ showWhitespace: true });
-      expect(findWhitespaceCheckbox().props('checked')).toBe(true);
+    describe('when showWhitespace is true', () => {
+      beforeEach(() => {
+        createComponent({ showWhitespace: true });
+      });
+
+      it('sets as checked', () => {
+        expect(findWhitespaceCheckbox().props('checked')).toBe(true);
+      });
     });
 
     it('emits toggle-whitespace event', () => {
@@ -72,18 +82,20 @@ describe('Diff settings dropdown component', () => {
       },
     );
 
-    it.each`
+    describe.each`
       viewDiffsFileByFile | eventValue
       ${true}             | ${false}
       ${false}            | ${true}
-    `(
-      'emits toggle-file-by-file event with $setting value when viewDiffsFileByFile is $viewDiffsFileByFile',
-      ({ viewDiffsFileByFile, eventValue }) => {
+    `('when viewDiffsFileByFile is $viewDiffsFileByFile', ({ viewDiffsFileByFile, eventValue }) => {
+      beforeEach(() => {
         createComponent({ viewDiffsFileByFile });
         findFileByFileCheckbox().vm.$emit('input', eventValue);
+      });
+
+      it('emits toggle-file-by-file event', () => {
         expect(wrapper.emitted('toggle-file-by-file')).toEqual([[eventValue]]);
-      },
-    );
+      });
+    });
 
     it('can be hidden', () => {
       createComponent({ fileByFileSupported: false });

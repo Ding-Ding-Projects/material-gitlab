@@ -5,6 +5,9 @@ module Types
   module Ci
     class JobTraceType < BaseObject
       graphql_name 'CiJobTrace'
+
+      authorize_granular_token parent_authorizes: :read_job
+
       MAX_SIZE_KB = 16
       MAX_SIZE_B = MAX_SIZE_KB * 1024
 
@@ -18,11 +21,21 @@ module Types
           description: 'Number of tail lines to return, up to a maximum of 100 lines.'
       end
 
+      field :size, GraphQL::Types::BigInt, null: false,
+        description: 'Size of the trace in bytes. For a running job, the size when the request is made. ' \
+          'This field can only be resolved for one job in any single request.' do
+        extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+      end
+
       def html_summary(last_lines:)
         object.html(
           last_lines: last_lines.clamp(1, 100),
           max_size: MAX_SIZE_B
         ).html_safe
+      end
+
+      def size
+        object.read { |stream| stream.size.to_i }
       end
     end
   end

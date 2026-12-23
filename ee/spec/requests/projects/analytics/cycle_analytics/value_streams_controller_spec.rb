@@ -50,4 +50,39 @@ RSpec.describe Projects::Analytics::CycleAnalytics::ValueStreamsController, feat
       end
     end
   end
+
+  context 'when the project is in a personal namespace' do
+    let_it_be(:owner) { create(:user, :with_namespace) }
+    let_it_be(:personal_project) { create(:project, namespace: owner.namespace) }
+    let_it_be(:value_stream) do
+      create(:cycle_analytics_value_stream, namespace: personal_project.project_namespace)
+    end
+
+    let(:path_params) { { namespace_id: owner.namespace.to_param, project_id: personal_project.to_param } }
+
+    before do
+      stub_licensed_features(license_name => true)
+      login_as(owner)
+    end
+
+    def vsa_settings_app
+      Nokogiri::HTML.parse(response.body).at_css('#js-vsa-settings-app')
+    end
+
+    it 'renders the new page without a group path' do
+      get new_namespace_project_analytics_cycle_analytics_value_stream_path(**path_params)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(vsa_settings_app['data-full-path']).to eq(personal_project.full_path)
+      expect(vsa_settings_app['data-group-path']).to be_nil
+    end
+
+    it 'renders the edit page without a group path' do
+      get edit_namespace_project_analytics_cycle_analytics_value_stream_path(**path_params, id: value_stream)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(vsa_settings_app['data-full-path']).to eq(personal_project.full_path)
+      expect(vsa_settings_app['data-group-path']).to be_nil
+    end
+  end
 end

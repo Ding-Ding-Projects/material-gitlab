@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe VirtualRegistries::Packages::Maven::Cache::Local::Entry, feature_category: :virtual_registry do
+  using RSpec::Parameterized::TableSyntax
+
   subject(:cache_entry) { build(:virtual_registries_packages_maven_cache_local_entry) }
 
   describe 'declarative policy' do
@@ -166,9 +168,31 @@ RSpec.describe VirtualRegistries::Packages::Maven::Cache::Local::Entry, feature_
   end
 
   describe '#content_type' do
+    let(:cache_entry) do
+      build(:virtual_registries_packages_maven_cache_local_entry, package_file: build(:package_file, file_name:))
+    end
+
     subject { cache_entry.content_type }
 
-    it { is_expected.to eq(cache_entry.file.content_type) }
+    where(:file_name, :expected_content_type) do
+      'my-app-1.0.jar'     | 'application/java-archive'
+      'maven-metadata.xml' | 'application/xml'
+      'my-app-1.0.pom'     | 'application/octet-stream'
+    end
+
+    with_them do
+      it { is_expected.to eq(expected_content_type) }
+    end
+
+    context 'with a jar package file' do
+      let(:file_name) { 'my-app-1.0.jar' }
+
+      it 'does not read the content type from the uploader' do
+        expect(cache_entry.file).not_to receive(:content_type)
+
+        cache_entry.content_type
+      end
+    end
   end
 
   it_behaves_like 'a local virtual registry object'

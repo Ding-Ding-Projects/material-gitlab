@@ -4,11 +4,11 @@ import Vue, { nextTick } from 'vue';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { TEST_HOST } from 'helpers/test_constants';
 import createEventHub from '~/helpers/event_hub_factory';
 import * as urlUtility from '~/lib/utils/url_utility';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import DiscussionFilter from '~/notes/components/discussion_filter.vue';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import Tracking from '~/tracking';
@@ -55,7 +55,7 @@ describe('DiscussionFilter component', () => {
     useDiscussions().discussions = discussions;
 
     wrapper = mount(DiscussionFilter, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         filters: discussionFiltersMock,
         selectedValue: DISCUSSION_FILTERS_DEFAULT_VALUE,
@@ -90,10 +90,12 @@ describe('DiscussionFilter component', () => {
       expect(findLocalStorageSync().props('asString')).toBe(true);
     });
 
-    it('calls setDiscussionSortDirection when update is emitted', () => {
-      findLocalStorageSync().vm.$emit('input', ASC);
+    describe('when update is emitted', () => {
+      it('calls setDiscussionSortDirection', () => {
+        findLocalStorageSync().vm.$emit('input', ASC);
 
-      expect(useNotes().setDiscussionSortDirection).toHaveBeenCalledWith({ direction: ASC });
+        expect(useNotes().setDiscussionSortDirection).toHaveBeenCalledWith({ direction: ASC });
+      });
     });
   });
 
@@ -157,10 +159,14 @@ describe('DiscussionFilter component', () => {
       );
     });
 
-    it('disables the dropdown when discussions are loading', () => {
-      useNotes().isLoading = true;
+    describe('when discussions are loading', () => {
+      beforeEach(() => {
+        useNotes().isLoading = true;
+      });
 
-      expect(wrapper.findComponent(GlDisclosureDropdown).props('disabled')).toBe(true);
+      it('disables the dropdown', () => {
+        expect(wrapper.findComponent(GlDisclosureDropdown).props('disabled')).toBe(true);
+      });
     });
 
     it('updates to the selected item', () => {
@@ -171,10 +177,12 @@ describe('DiscussionFilter component', () => {
       expect(filterItem.text().trim()).toBe('Show all activity');
     });
 
-    it('only updates when selected filter changes', () => {
-      findFilter(DISCUSSION_FILTER_TYPES.ALL).vm.$emit('action');
+    describe('when the current filter is selected again', () => {
+      it('does not fetch discussions', () => {
+        findFilter(DISCUSSION_FILTER_TYPES.ALL).vm.$emit('action');
 
-      expect(useNotes().filterDiscussion).not.toHaveBeenCalled();
+        expect(useNotes().filterDiscussion).not.toHaveBeenCalled();
+      });
     });
 
     it('disables timeline view if it was enabled', () => {
@@ -185,16 +193,20 @@ describe('DiscussionFilter component', () => {
       expect(useNotes().isTimelineEnabled).toBe(false);
     });
 
-    it('disables commenting when "Show history only" filter is applied', () => {
-      findFilter(DISCUSSION_FILTER_TYPES.HISTORY).vm.$emit('action');
+    describe('when "Show history only" filter is applied', () => {
+      it('disables commenting', () => {
+        findFilter(DISCUSSION_FILTER_TYPES.HISTORY).vm.$emit('action');
 
-      expect(useNotes().commentsDisabled).toBe(true);
+        expect(useNotes().commentsDisabled).toBe(true);
+      });
     });
 
-    it('enables commenting when "Show history only" filter is not applied', () => {
-      findFilter(DISCUSSION_FILTER_TYPES.ALL).vm.$emit('action');
+    describe('when "Show history only" filter is not applied', () => {
+      it('enables commenting', () => {
+        findFilter(DISCUSSION_FILTER_TYPES.ALL).vm.$emit('action');
 
-      expect(useNotes().commentsDisabled).toBe(false);
+        expect(useNotes().commentsDisabled).toBe(false);
+      });
     });
   });
 
@@ -214,11 +226,13 @@ describe('DiscussionFilter component', () => {
       window.mrTabs = undefined;
     });
 
-    it('only renders when discussion tab is active', async () => {
-      eventHub.$emit('MergeRequestTabChange', 'commit');
+    describe('when another merge request tab is active', () => {
+      it('does not render', async () => {
+        eventHub.$emit('MergeRequestTabChange', 'commit');
 
-      await nextTick();
-      expect(wrapper.find('*').exists()).toBe(false);
+        await nextTick();
+        expect(wrapper.find('*').exists()).toBe(false);
+      });
     });
   });
 
@@ -229,33 +243,47 @@ describe('DiscussionFilter component', () => {
       window.location.hash = '';
     });
 
-    it('does not update the filter when the current filter is "Show all activity"', async () => {
-      window.location.hash = `note_${discussionMock.notes[0].id}`;
-      mountComponent();
+    describe('when the current filter is "Show all activity"', () => {
+      let filtered;
 
-      await nextTick();
-      const filtered = findGlDisclosureDropdownItems().filter((el) => el.classes('is-active'));
+      beforeEach(async () => {
+        window.location.hash = `note_${discussionMock.notes[0].id}`;
+        mountComponent();
+        await nextTick();
+        filtered = findGlDisclosureDropdownItems().filter((el) => el.classes('is-active'));
+      });
 
-      expect(filtered).toHaveLength(1);
-      expect(filtered.at(0).text()).toBe(discussionFiltersMock[0].title);
+      it('does not update the filter', () => {
+        expect(filtered).toHaveLength(1);
+        expect(filtered.at(0).text()).toBe(discussionFiltersMock[0].title);
+      });
     });
 
-    it('only updates filter when the URL links to a note', async () => {
-      window.location.hash = `testing123`;
-      mountComponent();
+    describe('when the URL hash is not a note link', () => {
+      let filtered;
 
-      await nextTick();
-      const filtered = findGlDisclosureDropdownItems().filter((el) => el.classes('is-active'));
+      beforeEach(async () => {
+        window.location.hash = `testing123`;
+        mountComponent();
+        await nextTick();
+        filtered = findGlDisclosureDropdownItems().filter((el) => el.classes('is-active'));
+      });
 
-      expect(filtered).toHaveLength(1);
-      expect(filtered.at(0).text()).toBe(discussionFiltersMock[0].title);
+      it('keeps the default filter', () => {
+        expect(filtered).toHaveLength(1);
+        expect(filtered.at(0).text()).toBe(discussionFiltersMock[0].title);
+      });
     });
 
-    it('does not fetch discussions when there is no hash', async () => {
-      mountComponent();
+    describe('when there is no hash', () => {
+      beforeEach(async () => {
+        mountComponent();
+        await nextTick();
+      });
 
-      await nextTick();
-      expect(useNotes().filterDiscussion).not.toHaveBeenCalled();
+      it('does not fetch discussions', () => {
+        expect(useNotes().filterDiscussion).not.toHaveBeenCalled();
+      });
     });
 
     describe('selected value is not default state', () => {
@@ -264,16 +292,19 @@ describe('DiscussionFilter component', () => {
           propsData: { selectedValue: 2 },
         });
       });
-      it('fetch discussions when there is hash', async () => {
-        jest.spyOn(urlUtility, 'getLocationHash').mockReturnValueOnce('note_123');
+      describe('when there is hash', () => {
+        beforeEach(async () => {
+          jest.spyOn(urlUtility, 'getLocationHash').mockReturnValueOnce('note_123');
+          window.dispatchEvent(new Event('hashchange'));
+          await nextTick();
+        });
 
-        window.dispatchEvent(new Event('hashchange'));
-
-        await nextTick();
-        expect(useNotes().filterDiscussion).toHaveBeenCalledWith({
-          filter: 0,
-          path: 'http://test.host/example',
-          persistFilter: false,
+        it('fetch discussions', () => {
+          expect(useNotes().filterDiscussion).toHaveBeenCalledWith({
+            filter: 0,
+            path: 'http://test.host/example',
+            persistFilter: false,
+          });
         });
       });
     });

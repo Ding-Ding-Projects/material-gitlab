@@ -224,25 +224,93 @@ RSpec.describe Tooling::PredictiveTests::Executor, feature_category: :tooling do
         end
       end
 
-      context 'when in CI with CI_MERGE_REQUEST_TARGET_BRANCH_NAME set' do
+      context 'when in CI' do
         let(:ci) { true }
 
         before do
           stub_env('CI', 'true')
-          stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', 'master')
+          stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_SHA', target_branch_sha)
+          stub_env('CI_MERGE_REQUEST_DIFF_BASE_SHA', 'diffbase')
           allow(Open3).to receive(:capture2e)
-                            .with("git fetch origin master --depth=20")
+                            .with("git config --local http.proactiveAuth basic")
                             .and_return(['', instance_double(Process::Status, success?: true)])
           allow(Open3).to receive(:capture2e)
-                            .with("git diff origin/master...HEAD")
+                            .with("git fetch origin #{expected_base} --depth=1 --filter=blob:none")
+                            .and_return(['', instance_double(Process::Status, success?: true)])
+          allow(Open3).to receive(:capture2e)
+                            .with("git diff #{expected_base} HEAD")
                             .and_return(['ci diff content', instance_double(Process::Status, success?: true)])
         end
 
-        it 'passes CI diff content to TestSelector' do
-          predictive_tests.execute
-          expect(Tooling::PredictiveTests::TestSelector).to have_received(:new).with(
-            hash_including(git_diff_content: 'ci diff content')
-          )
+        context 'in a merged results pipeline' do
+          let(:target_branch_sha) { 'targetsha' }
+          let(:expected_base) { 'targetsha' }
+
+          it 'passes the diff against the target branch SHA to TestSelector' do
+            predictive_tests.execute
+            expect(Tooling::PredictiveTests::TestSelector).to have_received(:new).with(
+              hash_including(git_diff_content: 'ci diff content')
+            )
+          end
+
+          it 'authenticates git requests before it fetches the base commit' do
+            predictive_tests.execute
+
+            expect(Open3).to have_received(:capture2e).with("git config --local http.proactiveAuth basic").ordered
+            expect(Open3).to have_received(:capture2e)
+              .with("git fetch origin targetsha --depth=1 --filter=blob:none").ordered
+          end
+        end
+
+        context 'in a detached pipeline' do
+          let(:target_branch_sha) { nil }
+          let(:expected_base) { 'diffbase' }
+
+          it 'passes the diff against the MR diff base to TestSelector' do
+            predictive_tests.execute
+            expect(Tooling::PredictiveTests::TestSelector).to have_received(:new).with(
+              hash_including(git_diff_content: 'ci diff content')
+            )
+          end
+        end
+
+        context 'when the git config command fails' do
+          let(:target_branch_sha) { 'targetsha' }
+          let(:expected_base) { 'targetsha' }
+
+          before do
+            allow(Open3).to receive(:capture2e)
+                              .with("git config --local http.proactiveAuth basic")
+                              .and_return([
+                                'error: could not lock config file',
+                                instance_double(Process::Status, success?: false)
+                              ])
+          end
+
+          it 'raises with the git output' do
+            expect { predictive_tests.execute }.to raise_error(
+              RuntimeError, /'config --local http.proactiveAuth basic' failed!.*could not lock config file/
+            )
+          end
+        end
+
+        context 'when the base commit fetch fails' do
+          let(:target_branch_sha) { 'targetsha' }
+          let(:expected_base) { 'targetsha' }
+
+          before do
+            allow(Open3).to receive(:capture2e)
+                              .with("git fetch origin #{expected_base} --depth=1 --filter=blob:none")
+                              .and_return([
+                                'fatal: no such ref',
+                                instance_double(Process::Status, success?: false, exitstatus: 128)
+                              ])
+          end
+
+          it 'raises with the git output' do
+            expect { predictive_tests.execute }
+              .to raise_error(RuntimeError, 'git fetch origin targetsha failed (exit 128): fatal: no such ref')
+          end
         end
       end
 

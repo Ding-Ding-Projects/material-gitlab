@@ -7,7 +7,7 @@ module Mutations
         class Update < BaseMutation
           graphql_name 'AiCatalogThirdPartyFlowUpdate'
 
-          include ::Mutations::Ai::Catalog::ValidatesItemVisibility
+          include ::Mutations::Ai::Catalog::AiCatalogSaveRateLimitable
 
           field :item,
             ::Types::Ai::Catalog::ThirdPartyFlowType,
@@ -49,11 +49,16 @@ module Mutations
             description: 'Bump version, calculated from the last released version name.'
 
           authorize :admin_ai_catalog_item
+          authorize_granular_token permissions: :update_ai_catalog_third_party_flow,
+            boundary_argument: :id, boundary: :project, boundary_type: :project
 
           validates mutually_exclusive: [:public, :visibility]
 
           def resolve(args)
             flow = authorized_find!(id: args.delete(:id))
+
+            return { item: nil, errors: [ai_catalog_save_rate_limited_message] } if ai_catalog_save_rate_limited?
+
             params = args.merge(item: flow)
 
             result = ::Ai::Catalog::ThirdPartyFlows::UpdateService.new(

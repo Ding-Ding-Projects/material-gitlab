@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Documentation topic types (CTRT)
 ---
 
@@ -51,14 +51,14 @@ In general, for topic titles:
 - Use fewer than 70 characters when possible. The [markdownlint](../testing/markdownlint.md) rule:
   [`line-length` (MD013)](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.markdownlint-cli2.yaml)
 - Use articles and prepositions.
-- Follow [capitalization](../styleguide/_index.md#topic-titles) guidelines.
+- Follow [capitalization](../styleguide/language.md#topic-titles) guidelines.
 - Do not repeat text from earlier topic titles. For example, if the page is about merge requests,
   instead of `Troubleshooting merge requests`, use only `Troubleshooting`.
 - Review the specific guidance for the topic type. For example, do not use `Overview` or `Introduction` for [concept topic titles](concept.md#concept-topic-titles).
 - Avoid using hyphens to separate information.
   For example, instead of `Internal analytics - Architecture`, use `Internal analytics architecture` or `Architecture of internal analytics`.
 
-See also [guidelines for heading levels in Markdown](../styleguide/_index.md#heading-levels-in-markdown).
+See also [guidelines for heading levels in Markdown](../styleguide/markdown.md#heading-levels-in-markdown).
 
 ## Related topics
 

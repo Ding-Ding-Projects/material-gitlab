@@ -4,11 +4,8 @@ return if Rails.env.production?
 
 namespace :gitlab do
   require 'graphql/rake_task'
-  require_relative '../../../tooling/graphql/deprecated_docs/renderer'
 
-  OUTPUT_DIR = Rails.root.join("doc/api/graphql/reference")
   TEMP_SCHEMA_DIR = Rails.root.join('tmp/tests/graphql')
-  TEMPLATES_DIR = 'tooling/graphql/deprecated_docs/templates/'
 
   # Some schema items are SaaS-only, and as we want to document them,
   # simulate SaaS when generating the GraphQL documentation.
@@ -17,7 +14,7 @@ namespace :gitlab do
   # is hard-coded to be `false` unless in development:
   # https://gitlab.com/gitlab-org/gitlab/-/blob/bc4cbb5d5a4b5e5a7e817f995e8d377978f246d3/lib/gitlab.rb#L58.
   #
-  # `gitlab:graphql:check_docs` is run in our test pipelines so we need to
+  # `gitlab:graphql:docs:check` is run in our test pipelines so we need to
   # override `Gitlab.com?` to simulate SaaS
   task simulate_saas: :environment do
     next if Gitlab.com? # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- Necessary here.
@@ -62,7 +59,7 @@ namespace :gitlab do
 
   namespace :graphql do
     desc 'GitLab | GraphQL | Analyze queries'
-    task analyze: [:environment, :enable_feature_flags] do |t, args|
+    task analyze: [:environment, :enable_feature_flags] do |_t, args|
       queries = if args.to_a.present?
                   args.to_a.flat_map { |path| Gitlab::Graphql::Queries.find(path) }
                 else
@@ -97,8 +94,27 @@ namespace :gitlab do
       end
     end
 
+    desc 'GitLab | GraphQL | Score frontend operations under complexity rule sets and compare with production cost'
+    task :evaluate_complexity,
+      [:operations_csv] => [:environment, :simulate_saas, :enable_feature_flags, :generous_gitlab_schema] do |_t, args|
+      operations_csv, *names = args.to_a
+      if operations_csv.blank?
+        abort 'Usage: rake "gitlab:graphql:evaluate_complexity[operations.csv,current,example]" ' \
+          '(OUTPUT=scores.csv to choose where the per-operation scores go)'
+      end
+
+      rule_sets = (names.presence || [Gitlab::Graphql::Complexity::CurrentRuleSet::NAME])
+        .map { |name| Gitlab::Graphql::Complexity::RuleSets.find(name) }
+      output = ENV.fetch('OUTPUT', Rails.root.join('tmp/graphql_complexity_scores.csv').to_s)
+      evaluation = Gitlab::Graphql::Complexity::Evaluation.new(operations_csv, rule_sets: rule_sets)
+
+      evaluation.write_csv(output)
+      puts evaluation.summary
+      puts "Scores per operation: #{output}"
+    end
+
     desc 'GitLab | GraphQL | Validate queries'
-    task validate: [:environment, :enable_feature_flags, :generous_gitlab_schema] do |t, args|
+    task validate: [:environment, :enable_feature_flags, :generous_gitlab_schema] do |_t, args|
       queries = if args.to_a.present?
                   args.to_a.flat_map { |path| Gitlab::Graphql::Queries.find(path) }
                 else
@@ -137,39 +153,86 @@ namespace :gitlab do
       end
     end
 
-    desc 'GitLab | GraphQL | Generate GraphQL docs'
+    # TODO Remove all old GraphQL docs code in follow-up
+    # https://gitlab.com/gitlab-org/gitlab/-/work_items/593121
+    desc 'GitLab | GraphQL | Generate GraphQL docs (deprecated)'
     task compile_docs: [:simulate_saas, :environment, :enable_feature_flags] do
-      renderer = Tooling::Graphql::DeprecatedDocs::Renderer.new(GitlabSchema, **render_options)
-
-      renderer.write
-
-      puts "Documentation compiled."
+      Rake::Task['gitlab:graphql:docs:compile'].invoke
     end
 
-    desc 'GitLab | GraphQL | Check if GraphQL docs are up to date'
+    # TODO Remove all old GraphQL docs code in follow-up
+    # https://gitlab.com/gitlab-org/gitlab/-/work_items/593121
+    desc 'GitLab | GraphQL | Check if GraphQL docs are up to date (deprecated)'
     task check_docs: [:simulate_saas, :environment, :enable_feature_flags] do
-      renderer = Tooling::Graphql::DeprecatedDocs::Renderer.new(GitlabSchema, **render_options)
+      Rake::Task['gitlab:graphql:docs:check'].invoke
+    end
 
-      doc = File.read(Rails.root.join(OUTPUT_DIR, '_index.md'))
+    namespace :docs do
+      desc 'GitLab | GraphQL | Generate GraphQL docs'
+      task compile: [:simulate_saas, :environment, :enable_feature_flags] do
+        require_relative '../../../tooling/graphql/docs'
 
-      if doc == renderer.contents
-        puts "GraphQL documentation is up to date"
-      else
-        format_output('GraphQL documentation is outdated! Please update it by running `bundle exec rake gitlab:graphql:compile_docs`.')
+        Tooling::Graphql::Docs.compile!
+
+        puts 'GraphQL documentation compiled.'
+      end
+
+      desc 'GitLab | GraphQL | Check if GraphQL docs are up to date'
+      task check: [:simulate_saas, :environment, :enable_feature_flags] do
+        require_relative '../../../tooling/graphql/docs'
+
+        if Tooling::Graphql::Docs.stale?
+          format_output(
+            'GraphQL documentation is outdated!',
+            'Please update the documentation by running `bundle exec rake gitlab:graphql:docs:compile`.',
+            '',
+            'If this merge request does not change the GraphQL schema, the drift probably came',
+            'from master. This check runs against your branch alone, so a schema change that',
+            'landed after you branched fails here until you pick it up. Check with:',
+            '',
+            '  git fetch origin master',
+            '  git log --oneline HEAD..origin/master -- doc/api/graphql/reference/',
+            '',
+            'Rebase if that lists anything:',
+            '',
+            '  git rebase origin/master'
+          )
+          abort
+        else
+          puts 'GraphQL documentation is up to date.'
+        end
+      end
+    end
+
+    namespace :fields_without_feature_category do
+      desc 'GitLab | GraphQL | Remove todo entries for GraphQL fields that now have a feature category'
+      task update: :environment do
+        removed = Gitlab::Graphql::FieldsWithoutFeatureCategory.remove_stale_entries!
+
+        puts "Removed #{removed.size} entries from " \
+          "#{Gitlab::Graphql::FieldsWithoutFeatureCategory::TODO_PATH}."
+      end
+
+      desc 'GitLab | GraphQL | Check GraphQL fields without a feature category against the todo list'
+      task check: :environment do
+        checker = Gitlab::Graphql::FieldsWithoutFeatureCategory
+        new_fields = checker.new_fields
+        stale_entries = checker.stale_entries
+
+        if new_fields.empty? && stale_entries.empty?
+          puts 'GraphQL feature category check passed: no new fields without a feature category, and no stale entries.'
+          next
+        end
+
+        puts checker.new_fields_message(new_fields) if new_fields.any?
+        puts checker.stale_entries_message(stale_entries) if stale_entries.any?
         abort
       end
     end
 
     desc 'GitLab | GraphQL | Update GraphQL docs, schema, and introspection docs'
-    task update_all: [:compile_docs, 'schema:dump', :generate_all_introspection_schemas]
+    task update_all: ['docs:compile', 'schema:dump', :generate_all_introspection_schemas]
   end
-end
-
-def render_options
-  {
-    output_dir: OUTPUT_DIR,
-    template: Rails.root.join(TEMPLATES_DIR, 'default.md.haml')
-  }
 end
 
 def format_output(*strs)

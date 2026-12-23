@@ -20,7 +20,7 @@ RSpec.describe Mutations::GitlabSubscriptions::Activate, feature_category: :plan
       enable_admin_mode!(current_user)
 
       allow_next_instance_of(::GitlabSubscriptions::ActivateService) do |service|
-        expect(service).to receive(:execute).with(activation_code).and_return(result)
+        allow(service).to receive(:execute).with(activation_code).and_return(result)
       end
     end
 

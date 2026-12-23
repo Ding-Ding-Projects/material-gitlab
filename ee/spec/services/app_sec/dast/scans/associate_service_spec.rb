@@ -35,7 +35,7 @@ RSpec.describe AppSec::Dast::Scans::AssociateService, feature_category: :dynamic
     context 'when user is not allowed to create on demand scans' do
       it 'does not associate the dast_profile and the ci_pipeline', :aggregate_failures do
         expect do
-          expect(subject).to be_error.and have_attributes(message: 'Insufficient permissions')
+          expect(execute).to be_error.and have_attributes(message: 'Insufficient permissions')
         end.not_to change { pipeline.reload.dast_profile }
       end
     end
@@ -47,7 +47,7 @@ RSpec.describe AppSec::Dast::Scans::AssociateService, feature_category: :dynamic
 
       it 'associates the dast_profile and the ci_pipeline', :aggregate_failures do
         expect do
-          expect(subject).to be_success
+          expect(execute).to be_success
         end.to change { pipeline.reload.dast_profile }.from(nil).to(dast_profile)
       end
 
@@ -58,7 +58,7 @@ RSpec.describe AppSec::Dast::Scans::AssociateService, feature_category: :dynamic
 
         it 'is idempotent', :aggregate_failures do
           expect do
-            expect(subject).to be_success
+            expect(execute).to be_success
           end.not_to change { pipeline.reload.dast_profile }
         end
       end

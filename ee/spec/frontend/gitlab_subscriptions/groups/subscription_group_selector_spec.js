@@ -50,6 +50,8 @@ describe('SubscriptionGroupSelector component', () => {
   const findAccordion = () => wrapper.findComponent(GlAccordion);
   const findAccordionItem = () => wrapper.findComponent(GlAccordionItem);
   const findCollapsibleListbox = () => wrapper.findComponent(GlCollapsibleListbox);
+  const findListboxToggle = () =>
+    findCollapsibleListbox().find('[data-testid="base-dropdown-toggle"]');
   const findAllGroupNames = () =>
     wrapper.findAllByTestId('group-name').wrappers.map((w) => w.text());
   const findAllGroupPaths = () =>
@@ -204,73 +206,92 @@ describe('SubscriptionGroupSelector component', () => {
       expect(findGroupDescription().exists()).toBe(false);
     });
 
-    it('shows validation message when no group is selected', async () => {
-      await submitForm();
+    describe('when no group is selected', () => {
+      beforeEach(async () => {
+        await submitForm();
+      });
 
-      expect(findGroupIdValidationMessage().exists()).toBe(true);
-      expect(findCollapsibleListbox().props('variant')).toBe('danger');
+      it('shows validation message', () => {
+        expect(findGroupIdValidationMessage().exists()).toBe(true);
+        expect(findCollapsibleListbox().props('variant')).toBe('danger');
+      });
+
+      it('does not redirect', () => {
+        expect(visitUrl).not.toHaveBeenCalled();
+        expect(findContinueButton().props('loading')).toBe(false);
+      });
     });
 
-    it('does not redirect when no group is selected', async () => {
-      await submitForm();
-
-      expect(visitUrl).not.toHaveBeenCalled();
-      expect(findContinueButton().props('loading')).toBe(false);
-    });
-
-    it('shows appropriate toggle text when a group is selected', async () => {
+    describe('when a group is selected', () => {
       const selectedGroup = eligibleGroups[2];
 
-      await selectGroup(selectedGroup.id);
+      beforeEach(async () => {
+        await selectGroup(selectedGroup.id);
+      });
 
-      expect(findCollapsibleListbox().props().toggleText).toBe(selectedGroup.name);
+      it('shows appropriate toggle text', () => {
+        expect(findCollapsibleListbox().props().toggleText).toBe(selectedGroup.name);
+      });
     });
 
-    it('redirects to purchase flow when a valid group is selected', async () => {
+    describe('when a valid group is selected', () => {
       const selectedGroupId = eligibleGroups[2].id;
       const expectedUrl = `${plansData.purchaseLink.href}&gl_namespace_id=${selectedGroupId}&ref_source=subscription_group_select_page`;
 
-      await selectGroup(selectedGroupId);
-      await submitForm();
+      beforeEach(async () => {
+        await selectGroup(selectedGroupId);
+        await submitForm();
+      });
 
-      expect(visitUrl).toHaveBeenCalledWith(expectedUrl);
-      expect(findContinueButton().props('loading')).toBe(false);
+      it('redirects to purchase flow', () => {
+        expect(visitUrl).toHaveBeenCalledWith(expectedUrl);
+        expect(findContinueButton().props('loading')).toBe(false);
+      });
     });
 
-    it('includes promo_code in purchase URL when provided', async () => {
+    describe('when a promo code is provided', () => {
       const promoCode = 'TESTPROMO';
-
-      wrapper.destroy();
-      createComponent({ promoCode });
-
       const selectedGroupId = eligibleGroups[2].id;
       const expectedUrl = `${plansData.purchaseLink.href}&gl_namespace_id=${selectedGroupId}&promo_code=${promoCode}&ref_source=subscription_group_select_page`;
 
-      await selectGroup(selectedGroupId);
-      await submitForm();
+      beforeEach(async () => {
+        wrapper.destroy();
+        createComponent({ promoCode });
 
-      expect(visitUrl).toHaveBeenCalledWith(expectedUrl);
-      expect(findContinueButton().props('loading')).toBe(false);
+        await selectGroup(selectedGroupId);
+        await submitForm();
+      });
+
+      it('includes promo_code in purchase URL', () => {
+        expect(visitUrl).toHaveBeenCalledWith(expectedUrl);
+        expect(findContinueButton().props('loading')).toBe(false);
+      });
     });
 
-    it('does not call create group API when continuing with existing group', async () => {
-      await selectGroup(eligibleGroups[2].id);
-      await submitForm();
+    describe('when continuing with existing group', () => {
+      beforeEach(async () => {
+        await selectGroup(eligibleGroups[2].id);
+        await submitForm();
+      });
 
-      expect(subscriptionsCreateGroup).not.toHaveBeenCalled();
+      it('does not call create group API', () => {
+        expect(subscriptionsCreateGroup).not.toHaveBeenCalled();
+      });
     });
   });
 
   describe('when purchase link is missing', () => {
-    it('reports an error when no purchase link URL is provided', async () => {
-      const plansDataProp = { ...plansData, purchaseLink: null };
-      const error = `Missing purchase link for plan ${JSON.stringify(plansDataProp)}`;
+    const plansDataProp = { ...plansData, purchaseLink: null };
+    const error = `Missing purchase link for plan ${JSON.stringify(plansDataProp)}`;
 
+    beforeEach(async () => {
       createComponent({ plansData: plansDataProp });
 
       await selectGroup(eligibleGroups[2].id);
       await submitForm();
+    });
 
+    it('reports an error', () => {
       expect(visitUrl).not.toHaveBeenCalled();
       expect(findContinueButton().props('loading')).toBe(false);
       expect(Sentry.captureException).toHaveBeenCalledWith(error, {
@@ -281,11 +302,9 @@ describe('SubscriptionGroupSelector component', () => {
 
   describe('new group creation', () => {
     describe('when choosing to create a new group', () => {
-      let spy;
-
       beforeEach(async () => {
         createComponent();
-        spy = jest.spyOn(wrapper.vm.$refs.collapsibleList, 'close');
+        await findListboxToggle().trigger('click');
         await showNewGroupForm();
       });
 
@@ -306,7 +325,8 @@ describe('SubscriptionGroupSelector component', () => {
       });
 
       it('closes the collapsible list box', () => {
-        expect(spy).toHaveBeenCalled();
+        expect(findCollapsibleListbox().emitted('hidden')).toHaveLength(1);
+        expect(findListboxToggle().attributes('aria-expanded')).toBe('false');
       });
     });
 
@@ -353,48 +373,64 @@ describe('SubscriptionGroupSelector component', () => {
         await showNewGroupForm();
       });
 
-      it.each(['#test', '&test', '%test', '@test', '.test'])(
-        'shows validation message when group name starts with an invalid character',
-        async (groupName) => {
-          await changeGroupName(groupName);
+      describe.each(['#test', '&test', '%test', '@test', '.test'])(
+        'when group name "%s" starts with an invalid character',
+        (groupName) => {
+          beforeEach(async () => {
+            await changeGroupName(groupName);
 
-          await submitForm();
+            await submitForm();
+          });
 
-          expect(findGroupNameValidationMessage().text()).toBe(
-            groupNameStartsWithInvalidCharactersErrorMessage,
-          );
+          it('shows validation message', () => {
+            expect(findGroupNameValidationMessage().text()).toBe(
+              groupNameStartsWithInvalidCharactersErrorMessage,
+            );
+          });
         },
       );
 
-      it('shows validation message when group name contains an invalid character', async () => {
-        await changeGroupName('test#!@$%^&*=+|[]{};"?,<>');
+      describe('when group name contains an invalid character', () => {
+        beforeEach(async () => {
+          await changeGroupName('test#!@$%^&*=+|[]{};"?,<>');
 
-        await submitForm();
+          await submitForm();
+        });
 
-        expect(findGroupNameValidationMessage().text()).toBe(
-          groupNameContainsInvalidCharactersErrorMessage,
-        );
+        it('shows validation message', () => {
+          expect(findGroupNameValidationMessage().text()).toBe(
+            groupNameContainsInvalidCharactersErrorMessage,
+          );
+        });
       });
 
-      it.each(['test', '0test', '_test', '🤖test'])(
-        'does not show a validation message when group name starts with a valid character',
-        async (groupName) => {
-          await changeGroupName(groupName);
+      describe.each(['test', '0test', '_test', '🤖test'])(
+        'when group name "%s" starts with a valid character',
+        (groupName) => {
+          beforeEach(async () => {
+            await changeGroupName(groupName);
 
-          await submitForm();
+            await submitForm();
+          });
 
-          expect(findGroupNameValidationMessage().exists()).toBe(false);
+          it('does not show a validation message', () => {
+            expect(findGroupNameValidationMessage().exists()).toBe(false);
+          });
         },
       );
 
-      it.each(['test0-_. ()🤖test'])(
-        'does not show a validation message when group name does not contain an invalid character',
-        async (groupName) => {
-          await changeGroupName(groupName);
+      describe.each(['test0-_. ()🤖test'])(
+        'when group name "%s" does not contain an invalid character',
+        (groupName) => {
+          beforeEach(async () => {
+            await changeGroupName(groupName);
 
-          await submitForm();
+            await submitForm();
+          });
 
-          expect(findGroupNameValidationMessage().exists()).toBe(false);
+          it('does not show a validation message', () => {
+            expect(findGroupNameValidationMessage().exists()).toBe(false);
+          });
         },
       );
     });
@@ -640,7 +676,7 @@ describe('SubscriptionGroupSelector component', () => {
       expect(findCollapsibleListbox().exists()).toBe(false);
     });
 
-    it('does not show the accordion when no eligible groups exist', () => {
+    it('does not show the accordion', () => {
       expect(findAccordion().exists()).toBe(false);
     });
 
@@ -725,7 +761,7 @@ describe('SubscriptionGroupSelector component', () => {
         expect(alert.props('planName')).toBe('Premium');
       });
 
-      it('stops loading when eligibility error is set', () => {
+      it('stops loading', () => {
         expect(findContinueButton().props('loading')).toBe(false);
       });
     });
@@ -842,7 +878,7 @@ describe('SubscriptionGroupSelector component', () => {
         await waitForPromises();
       });
 
-      it('clears eligibility errors when a different group is selected', async () => {
+      it('clears eligibility errors', async () => {
         expect(findEligibilityErrorAlert().exists()).toBe(true);
 
         await selectGroup(eligibleGroups[1].id);

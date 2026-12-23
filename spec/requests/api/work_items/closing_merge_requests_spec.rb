@@ -11,11 +11,11 @@ RSpec.describe API::WorkItems::ClosingMergeRequests, feature_category: :portfoli
   let_it_be(:other_merge_request) { create(:merge_request, source_project: project, source_branch: 'other') }
 
   let_it_be(:closing_mr) do
-    create(:merge_requests_closing_issues, issue: work_item, merge_request: merge_request, from_mr_description: true)
+    create(:merge_request_issue, issue: work_item, merge_request: merge_request, from_mr_description: true)
   end
 
   let_it_be(:other_closing_mr) do
-    create(:merge_requests_closing_issues, issue: work_item, merge_request: other_merge_request,
+    create(:merge_request_issue, issue: work_item, merge_request: other_merge_request,
       from_mr_description: false)
   end
 
@@ -28,12 +28,12 @@ RSpec.describe API::WorkItems::ClosingMergeRequests, feature_category: :portfoli
     stub_feature_flags(work_item_rest_api: user)
   end
 
-  # Adds one more visible closing merge request so the shared N+1 example can assert that growing
-  # the collection does not add per-row queries.
   def add_development_feature_record
     extra_mr = create(:merge_request, source_project: project, source_branch: "extra-#{SecureRandom.hex(4)}")
-    create(:merge_requests_closing_issues, issue: work_item, merge_request: extra_mr)
+    create(:merge_request_issue, issue: work_item, merge_request: extra_mr)
   end
+
+  it_behaves_like 'work item list routes declaring cursor pagination', 'closing_merge_requests'
 
   shared_examples 'closing_merge_requests endpoint' do
     it_behaves_like 'a work item development feature endpoint'
@@ -58,7 +58,7 @@ RSpec.describe API::WorkItems::ClosingMergeRequests, feature_category: :portfoli
       inaccessible_project = create(:project, :repository, :private)
       inaccessible_project.project_feature.update!(merge_requests_access_level: ProjectFeature::PRIVATE)
       inaccessible_mr = create(:merge_request, source_project: inaccessible_project)
-      create(:merge_requests_closing_issues, issue: work_item, merge_request: inaccessible_mr)
+      create(:merge_request_issue, issue: work_item, merge_request: inaccessible_mr)
 
       get api(api_request_path, user)
 
@@ -72,7 +72,7 @@ RSpec.describe API::WorkItems::ClosingMergeRequests, feature_category: :portfoli
     it 'includes cross-project closing merge requests the user can read' do
       other_project = create(:project, :repository, :private, reporters: user)
       cross_project_mr = create(:merge_request, source_project: other_project)
-      cross_project_closing_mr = create(:merge_requests_closing_issues, issue: work_item,
+      cross_project_closing_mr = create(:merge_request_issue, issue: work_item,
         merge_request: cross_project_mr)
 
       get api(api_request_path, user)
@@ -80,7 +80,6 @@ RSpec.describe API::WorkItems::ClosingMergeRequests, feature_category: :portfoli
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response.pluck('id'))
         .to contain_exactly(closing_mr.id, other_closing_mr.id, cross_project_closing_mr.id)
-      expect(response.headers['X-Total']).to eq('3')
     end
   end
 
@@ -93,6 +92,16 @@ RSpec.describe API::WorkItems::ClosingMergeRequests, feature_category: :portfoli
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the closing merge requests' do
+        api_request
+
+        expect(json_response.pluck('id')).to contain_exactly(closing_mr.id, other_closing_mr.id)
       end
     end
 

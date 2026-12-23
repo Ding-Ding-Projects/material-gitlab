@@ -30,6 +30,10 @@ RSpec.describe Vulnerabilities::BulkSeverityOverrideService, :elastic, feature_c
       let(:perform_triage) { service.execute }
     end
 
+    it_behaves_like 'requires the granular vulnerability permission', :update_vulnerability_severity do
+      let(:action) { service.execute }
+    end
+
     context 'when the user is not authorized to update vulnerabilities from one of the projects' do
       let_it_be(:other_project) { create(:project) }
       let_it_be(:other_vulnerability) { create(:vulnerability, :with_findings, project: other_project) }
@@ -346,6 +350,26 @@ RSpec.describe Vulnerabilities::BulkSeverityOverrideService, :elastic, feature_c
 
         it 'does not update a vulnerability' do
           expect { service.execute }.not_to change { vulnerability.reload.updated_at }
+        end
+
+        it 'does not create an audit event', :request_store do
+          expect { service.execute }.not_to change { AuditEventReader.count }
+        end
+
+        context 'when other vulnerabilities in the batch change severity' do
+          let_it_be(:changed_vulnerability) do
+            create(:vulnerability, :with_findings, project: project, severity: original_severity)
+          end
+
+          let(:vulnerability_ids) { [vulnerability.id, changed_vulnerability.id] }
+
+          it 'creates an audit event only for the changed vulnerability', :request_store do
+            expect { service.execute }.to change { AuditEventReader.count }.by(1)
+
+            expect(AuditEventReader.last.details[:target_details]).to eq(
+              ::Gitlab::Routing.url_helpers.project_security_vulnerability_url(project, changed_vulnerability)
+            )
+          end
         end
       end
     end

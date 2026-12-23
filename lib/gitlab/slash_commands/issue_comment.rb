@@ -17,6 +17,7 @@ module Gitlab
 
         return not_found unless issue
         return access_denied unless can_create_note?(issue)
+        return rate_limited if rate_limited?
 
         note = create_note(issue: issue, note: note_body)
 
@@ -33,6 +34,14 @@ module Gitlab
         Ability.allowed?(current_user, :create_note, issue)
       end
 
+      def rate_limited?
+        ::Notes::CreateRateLimiter.new(author: current_user, project: project).throttled?
+      end
+
+      def rate_limited
+        Gitlab::SlashCommands::Presenters::Error.new(_('Comment limit reached. Wait a minute and try again.')).message
+      end
+
       def not_found
         Gitlab::SlashCommands::Presenters::Access.new.not_found
       end
@@ -42,7 +51,8 @@ module Gitlab
       end
 
       def create_note(issue:, note:)
-        note_params = { noteable: issue, note: note }
+        # The chat provider sends the request, so its IP is not the user's.
+        note_params = { noteable: issue, note: note, on_behalf_of_user: true }
 
         Notes::CreateService.new(project, current_user, note_params).execute
       end

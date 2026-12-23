@@ -4,8 +4,7 @@ module Deployments
   class UpdateEnvironmentService
     include Gitlab::Utils::StrongMemoize
 
-    attr_reader :deployment
-    attr_reader :deployable
+    attr_reader :deployment, :deployable
 
     delegate :environment, to: :deployment
     delegate :variables, to: :deployable
@@ -42,7 +41,7 @@ module Deployments
       end
 
       if environment_saved
-        deployment.update_merge_request_metrics! unless environment.stopped?
+        update_merge_request_metrics unless environment.stopped?
       else
         # If there is a validation error on environment update, such as
         # the external URL is malformed, the error message is recorded for debugging purpose.
@@ -57,6 +56,12 @@ module Deployments
     end
 
     private
+
+    def update_merge_request_metrics
+      LinkMergeRequestsService.new(deployment).execute if deployment.tag? && environment.production?
+
+      deployment.update_merge_request_metrics!
+    end
 
     def environment_options
       options&.dig(:environment) || {}
@@ -98,8 +103,12 @@ module Deployments
     end
 
     def kubernetes_namespace
+      namespace = dashboard_options[:namespace]
+      return ExpandVariables.expand(namespace, -> { expanded_variables }) if namespace.present?
+
       deployable&.expanded_kubernetes_namespace
     end
+    strong_memoize_attr :kubernetes_namespace
 
     def flux_resource_path
       dashboard_options[:flux_resource_path] || environment_options.dig(:kubernetes, :flux_resource_path)
@@ -110,25 +119,28 @@ module Deployments
     end
 
     def renew_external_url
-      if (url = expanded_environment_url)
-        environment.external_url = url
-      end
+      url = expanded_environment_url
+      return unless url
+
+      environment.external_url = url
     end
 
     def renew_auto_stop_in
       return unless deployable
 
-      if (value = deployable.expanded_auto_stop_in)
-        environment.auto_stop_in = value
-      end
+      value = deployable.expanded_auto_stop_in
+      return unless value
+
+      environment.auto_stop_in = value
     end
 
     def renew_deployment_tier
       return unless deployable
 
-      if (tier = deployable.expanded_deployment_tier)
-        environment.tier = tier
-      end
+      tier = deployable.expanded_deployment_tier
+      return unless tier
+
+      environment.tier = tier
     end
 
     def renew_cluster_agent

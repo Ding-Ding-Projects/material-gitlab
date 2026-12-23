@@ -16,6 +16,7 @@ RSpec.describe API::NpmGroupPackages, feature_category: :package_registry do
     end
 
     it_behaves_like 'handling get metadata requests for packages in multiple projects'
+    it_behaves_like 'handling get metadata requests from the project metadata cache'
 
     context 'with mixed group and project visibilities' do
       subject { get(url, headers: headers) }
@@ -120,14 +121,6 @@ RSpec.describe API::NpmGroupPackages, feature_category: :package_registry do
 
         it_behaves_like 'returning response status', params[:expected_status]
       end
-    end
-
-    context 'when metadata cache exists' do
-      let_it_be(:npm_metadata_cache) { create(:npm_metadata_cache, package_name: package.name, project_id: project.id) }
-
-      subject { get(url) }
-
-      it_behaves_like 'generates metadata response "on-the-fly"'
     end
 
     it_behaves_like 'updating personal access token last used' do

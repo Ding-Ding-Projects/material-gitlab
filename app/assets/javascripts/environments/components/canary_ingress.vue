@@ -2,7 +2,6 @@
 import { GlCollapsibleListbox } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
 import { BV_SHOW_MODAL } from '~/lib/utils/constants';
-import { s__ } from '~/locale';
 import { CANARY_UPDATE_MODAL } from '../constants';
 
 export default {
@@ -23,10 +22,6 @@ export default {
       const value = i * 5;
       return { value, text: value.toString() };
     }),
-  translations: {
-    stableLabel: s__('CanaryIngress|Stable'),
-    canaryLabel: s__('CanaryIngress|Canary'),
-  },
 
   CANARY_UPDATE_MODAL,
 
@@ -74,7 +69,7 @@ export default {
   <section class="gl-m-3 gl-flex gl-bg-default">
     <div class="gl-flex gl-flex-col">
       <label :for="stableWeightId" :class="$options.css.label" class="gl-rounded-tl-base">
-        {{ $options.translations.stableLabel }}
+        {{ s__('CanaryIngress|Stable') }}
       </label>
       <gl-collapsible-listbox
         :id="stableWeightId"
@@ -87,7 +82,7 @@ export default {
     </div>
     <div class="gl-flex gl-flex-col">
       <label :for="canaryWeightId" :class="$options.css.label" class="gl-rounded-tr-base">{{
-        $options.translations.canaryLabel
+        s__('CanaryIngress|Canary')
       }}</label>
       <gl-collapsible-listbox
         :id="canaryWeightId"

@@ -2,9 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe 'getting the effective version of an AI catalog item', :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe 'getting the effective version of an AI catalog item', :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
+  using RSpec::Parameterized::TableSyntax
 
   let_it_be(:guest_user) { create(:user) }
   let_it_be(:group) { create(:group, guests: guest_user) }
@@ -100,6 +101,58 @@ RSpec.describe 'getting the effective version of an AI catalog item', :with_curr
     context 'when not enabled for the project' do
       it_behaves_like 'resolves to', :latest_version
     end
+
+    context 'when the project does not exist' do
+      let(:project_arg) { %(projectId: "gid://gitlab/Project/#{non_existing_record_id}") }
+
+      it_behaves_like 'resolves to', :latest_version
+    end
+
+    context 'when the top-level group has an inheritance configuration with a pinned version' do
+      before do
+        create(:ai_catalog_item_consumer, :inheritance, item: catalog_item, group: group,
+          service_account: nil, pinned_version_prefix: '1.0.0')
+      end
+
+      it_behaves_like 'resolves to', :pinned_version
+
+      context 'when the current user is a member of the project only' do
+        let(:current_user) { create(:user, guest_of: project) }
+
+        it_behaves_like 'resolves to', :pinned_version
+      end
+
+      context 'when the project is in a subgroup' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:subgroup_project) { create(:project, group: subgroup, organization: current_organization) }
+
+        let(:project_arg) { %(projectId: "#{subgroup_project.to_global_id}") }
+
+        it_behaves_like 'resolves to', :pinned_version
+      end
+
+      context 'when the project has its own configuration without a pinned version' do
+        before do
+          create(:ai_catalog_item_consumer, item: catalog_item, project: project, pinned_version_prefix: nil)
+        end
+
+        it_behaves_like 'resolves to', :latest_version
+      end
+
+      context 'when the current user is not a member of the project' do
+        let(:current_user) { create(:user) }
+
+        it_behaves_like 'resolves to', :latest_version
+      end
+
+      context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+        end
+
+        it_behaves_like 'resolves to', :latest_version
+      end
+    end
   end
 
   describe 'group namespace' do
@@ -138,41 +191,42 @@ RSpec.describe 'getting the effective version of an AI catalog item', :with_curr
     it_behaves_like 'resolves to', :latest_version
   end
 
-  it 'avoids N+1 queries when resolving pinned versions across a page', :request_store do
-    pin_new_item = -> do
-      item = create(:ai_catalog_item, :public, project: project)
-      create(:ai_catalog_agent_version, :released, version: '1.0.0', item: item)
-      create(:ai_catalog_item_consumer, item: item, project: project, pinned_version_prefix: '1.0.0')
-    end
+  where(:consumer_traits, :container) do
+    []             | :project
+    [:inheritance] | :group
+  end
 
-    version_query = 'SELECT "ai_catalog_item_versions"'
-    list_query = <<~GRAPHQL
-      query {
-        aiCatalogItems {
-          nodes {
-            effectiveVersion(#{project_arg}) { id }
+  with_them do
+    it 'avoids N+1 queries when resolving pinned versions across a page', :request_store do
+      pin_new_item = -> do
+        item = create(:ai_catalog_item, :public, project: project)
+        create(:ai_catalog_agent_version, :released, version: '1.0.0', item: item)
+        create(:ai_catalog_item_consumer, *consumer_traits, item: item, container => send(container),
+          service_account: nil, pinned_version_prefix: '1.0.0')
+      end
+
+      list_query = <<~GRAPHQL
+        query {
+          aiCatalogItems {
+            nodes {
+              effectiveVersion(#{project_arg}) { id }
+            }
           }
         }
-      }
-    GRAPHQL
+      GRAPHQL
 
-    create(:ai_catalog_item_consumer, item: catalog_item, project: project, pinned_version_prefix: '1.0.0')
-    pin_new_item.call
+      2.times { pin_new_item.call }
 
-    post_graphql(list_query, current_user: current_user) # warm up one-time setup queries
+      post_graphql(list_query, current_user: current_user) # warm up one-time setup queries
 
-    control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-      post_graphql(list_query, current_user: current_user)
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        post_graphql(list_query, current_user: current_user)
+      end
+
+      pin_new_item.call
+
+      expect { post_graphql(list_query, current_user: current_user) }.not_to exceed_all_query_limit(control)
     end
-
-    pin_new_item.call
-
-    measurement = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-      post_graphql(list_query, current_user: current_user)
-    end
-
-    expect(measurement.occurrences_starting_with(version_query).values.sum)
-      .to eq(control.occurrences_starting_with(version_query).values.sum)
   end
 
   describe 'when both projectId and groupId are given' do

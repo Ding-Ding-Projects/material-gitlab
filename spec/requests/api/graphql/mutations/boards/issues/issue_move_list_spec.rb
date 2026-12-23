@@ -97,6 +97,26 @@ RSpec.describe 'Reposition and move issue within board lists', feature_category:
       end
     end
 
+    context 'when moving to a list would exceed the work item labels limit' do
+      # Moving between two label lists swaps labels, so only a move from the backlog grows the set.
+      let(:capped_issue) { create(:labeled_issue, project: project, labels: create_list(:label, 2, project: project)) }
+      let(:params) { { board_id: board_id, project_path: project.full_path, iid: capped_issue.iid.to_s } }
+      let(:issue_move_params) { { from_list_id: board.lists.backlog.first.id, to_list_id: list2.id } }
+
+      before do
+        stub_const('Issuable::MAX_NUMBER_OF_LABELS', 2)
+      end
+
+      it 'returns the error in the mutation errors and leaves the labels unchanged', :aggregate_failures do
+        post_graphql_mutation(mutation(params), current_user: current_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        mutation_response = json_response['data'][mutation_result_identifier]
+        expect(mutation_response['errors']).to include(a_string_matching(/Cannot add more than 2 labels/))
+        expect(capped_issue.reload.labels).not_to include(testing)
+      end
+    end
+
     context 'when moving an issue using position_in_list' do
       let(:issue_move_params) { { from_list_id: list1.id, to_list_id: list2.id, position_in_list: 0 } }
 
@@ -110,10 +130,53 @@ RSpec.describe 'Reposition and move issue within board lists', feature_category:
         expect(response_issue['relativePosition']).to be < existing_issue1.relative_position
       end
     end
+
+    # A project board, so that the token's project boundary covers the board that `boardId`
+    # loads as well as the issue.
+    context 'with a granular token on a project board' do
+      let_it_be(:project_board) { create(:board, project: project) }
+      let_it_be(:project_list1) { create(:list, board: project_board, label: development, position: 0) }
+      let_it_be(:project_list2) { create(:list, board: project_board, label: testing, position: 1) }
+
+      let(:board_id) { global_id_of(project_board) }
+      let(:issue_move_params) { { from_list_id: project_list1.id, to_list_id: project_list2.id } }
+      let(:pat) do
+        assignables = permissions.map do |permission|
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+        end.uniq
+
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: assignables)
+      end
+
+      before do
+        post_graphql_mutation(mutation(params), token: { personal_access_token: pat })
+      end
+
+      context 'when the token can update the issue' do
+        let(:permissions) { [:update_issue, :read_issue, :read_label] }
+
+        it 'moves the issue to the other list', :aggregate_failures do
+          expect(graphql_errors).to be_nil
+          response_issue = graphql_mutation_response(mutation_result_identifier)['issue']
+          expect(response_issue['iid']).to eq(issue1.iid.to_s)
+          expect(response_issue['labels']['edges'][0]['node']['title']).to eq(testing.title)
+        end
+      end
+
+      context 'when the token can only read the issue' do
+        let(:permissions) { [:read_issue] }
+
+        it 'denies the mutation' do
+          expect(graphql_errors).to include(
+            a_hash_including('message' => include('requires a fine-grained personal access token'))
+          )
+        end
+      end
+    end
   end
 
   context 'when user has no access to resources' do
-    context 'the user is not allowed to update the issue' do
+    context 'when the user is not allowed to update the issue' do
       let(:current_user) { create(:user) }
 
       it_behaves_like 'returns an error'

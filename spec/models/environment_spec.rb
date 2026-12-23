@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_category: :environment_management do
+RSpec.describe Environment, :use_clean_rails_memory_store_caching, :with_current_organization, feature_category: :environment_management do
   include ReactiveCachingHelpers
   using RSpec::Parameterized::TableSyntax
   include RepoHelpers
   include StubENV
   include CreateEnvironmentsHelpers
 
-  let(:project) { create(:project, :repository) }
+  let(:project) { create(:project, :repository, organization: current_organization) }
 
   subject(:environment) { create(:environment, project: project) }
 
@@ -175,7 +175,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   end
 
   describe '.order_by_last_deployed_at' do
-    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :repository, organization: current_organization) }
     let_it_be(:environment1) { create(:environment, project: project) }
     let_it_be(:environment2) { create(:environment, project: project) }
     let_it_be(:environment3) { create(:environment, project: project) }
@@ -224,7 +224,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   end
 
   describe ".stopped_review_apps" do
-    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :repository, organization: current_organization) }
     let_it_be(:old_stopped_review_env) { create(:environment, :with_review_app, :stopped, created_at: 31.days.ago, project: project) }
     let_it_be(:new_stopped_review_env) { create(:environment, :with_review_app, :stopped, project: project) }
     let_it_be(:old_active_review_env) { create(:environment, :with_review_app, :available, created_at: 31.days.ago, project: project) }
@@ -312,7 +312,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   describe '.for_name_like' do
     subject { project.environments.for_name_like(query, limit: limit) }
 
-    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :repository, organization: current_organization) }
     let_it_be(:environment) { create(:environment, name: 'production', project: project) }
     let(:query) { 'pro' }
     let(:limit) { 5 }
@@ -346,7 +346,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
     end
 
     context 'when query is nil' do
-      let(:query) {}
+      let(:query) { nil }
 
       it 'raises an error' do
         expect { subject }.to raise_error(NoMethodError)
@@ -373,7 +373,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   describe '.for_name_like_within_folder' do
     subject { project.environments.for_name_like_within_folder(query, limit: limit) }
 
-    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :repository, organization: current_organization) }
     let!(:environment) { create(:environment, name: 'review/test-app', project: project) }
     let!(:environment_a) { create(:environment, name: 'test-app', project: project) }
     let(:query) { 'test' }
@@ -429,7 +429,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
     end
 
     context 'when query is nil' do
-      let(:query) {}
+      let(:query) { nil }
 
       it 'raises an error' do
         expect { subject }.to raise_error(NoMethodError)
@@ -450,6 +450,15 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
       it 'prevents wildcard injection' do
         is_expected.to be_empty
       end
+    end
+  end
+
+  describe '.preload_project_and_organization' do
+    it 'preloads the project and its organization', :aggregate_failures do
+      environment = described_class.preload_project_and_organization.find(create(:environment).id)
+
+      expect(environment.association(:project)).to be_loaded
+      expect(environment.project.association(:organization)).to be_loaded
     end
   end
 
@@ -474,7 +483,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   describe '.long_stopping' do
     subject { described_class.long_stopping }
 
-    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be_with_reload(:project) { create(:project, organization: current_organization) }
     let(:environment) { create(:environment, project: project) }
     let(:long) { (described_class::LONG_STOP + 1.day).ago }
     let(:short) { (described_class::LONG_STOP - 1.day).ago }
@@ -523,7 +532,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   end
 
   describe '.with_deployment_accessible_project_features' do
-    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be_with_reload(:project) { create(:project, organization: current_organization) }
     let_it_be(:environment) { create(:environment, project: project) }
 
     subject(:result) { described_class.with_deployment_accessible_project_features }
@@ -758,7 +767,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   end
 
   describe '#includes_commit?' do
-    let(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project, :repository, organization: current_organization) }
 
     context 'without a last deployment' do
       it "returns false" do
@@ -859,7 +868,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
             environment.update!(state: :available)
           end
 
-          it do
+          it 'stops the environment and returns no actions' do
             actions = subject
 
             expect(environment).to be_stopped
@@ -885,7 +894,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
             environment.update!(state: :stopped)
           end
 
-          it do
+          it 'keeps the environment stopped' do
             subject
 
             expect(environment).to be_stopped
@@ -1133,6 +1142,24 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
       let(:factory_options) { { user: user, options: try(:options) }.compact }
     end
 
+    context 'when the stop action is a build' do
+      let(:pipeline) { create(:ci_pipeline, project: project) }
+      let(:job) { create(:ci_build, :success, pipeline: pipeline, user: user) }
+
+      before do
+        create(:deployment, :success, environment: environment, deployable: job, on_stop: 'close_app')
+        create(:ci_build, :manual, pipeline: pipeline, name: 'close_app', user: user)
+        environment.update!(state: :available)
+        project.add_developer(user)
+      end
+
+      it 'plays the stop action without the play rate limit' do
+        expect(Ci::PlayBuildService).to receive(:new).with(hash_including(rate_limit: false)).and_call_original
+
+        subject
+      end
+    end
+
     it_behaves_like 'stop with playing a teardown job' do
       let(:factory_type) { :ci_bridge }
       let(:factory_options) { { user: user, downstream: project, options: try(:options) }.compact }
@@ -1161,7 +1188,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
         stop_action
       end
 
-      let_it_be_with_reload(:project) { create(:project, :repository) }
+      let_it_be_with_reload(:project) { create(:project, :repository, organization: current_organization) }
       let_it_be(:environment) { create(:environment, project: project) }
 
       let_it_be(:successful_pipeline) { create(:ci_pipeline, project: project) }
@@ -1684,7 +1711,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
     subject { environment.terminals }
 
     before do
-      allow(environment).to receive(:deployment_platform).and_return(double)
+      allow(environment).to receive(:deployment_platform).and_return(instance_double(Clusters::Platforms::Kubernetes))
     end
 
     context 'reactive cache configuration' do
@@ -1801,9 +1828,12 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
     end
 
     it "doesn't change when the slug is nil initially" do
+      slug = environment.slug
       environment.slug = nil
 
-      expect(environment.ref_path).to eq(environment.ref_path)
+      expect(slug).to be_present
+      expect(environment.ref_path).to eq("refs/environments/#{slug}")
+      expect(environment.ref_path).to eq("refs/environments/#{slug}")
     end
   end
 
@@ -1889,14 +1919,14 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
 
     with_them do
       shared_examples 'for given values expected result is set' do
-        it do
+        it 'sets auto_stop_in to the expected value or raises the expected error' do
           freeze_time do
-            if expected_result.is_a?(Integer) || expected_result.nil?
+            if expected_result.is_a?(Class)
+              expect { subject }.to raise_error(expected_result)
+            else
               subject
 
               expect(environment.auto_stop_in).to eq(expected_result)
-            else
-              expect { subject }.to raise_error(expected_result)
             end
           end
         end
@@ -1970,7 +2000,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   describe '#has_opened_alert?' do
     subject { environment.has_opened_alert? }
 
-    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be_with_reload(:project) { create(:project, organization: current_organization) }
     let_it_be_with_reload(:environment) { create(:environment, project: project) }
 
     context 'when environment has an triggered alert' do
@@ -1993,7 +2023,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   describe '#cancel_deployment_jobs!' do
     subject { environment.cancel_deployment_jobs! }
 
-    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :repository, organization: current_organization) }
     let_it_be_with_reload(:environment) { create(:environment, project: project) }
 
     let!(:deployment) { create(:deployment, project: project, environment: environment, deployable: job) }
@@ -2076,7 +2106,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   describe '#ingresses' do
     subject { environment.ingresses }
 
-    let(:deployment_platform) { double(:deployment_platform) }
+    let(:deployment_platform) { instance_double(Clusters::Platforms::Kubernetes) }
     let(:deployment_namespace) { 'production' }
 
     before do
@@ -2086,7 +2116,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
 
     context 'when rollout status is available' do
       before do
-        allow(environment).to receive(:rollout_status_available?) { true }
+        allow(environment).to receive(:rollout_status_available?).and_return(true)
       end
 
       it 'fetches ingresses from the deployment platform' do
@@ -2098,7 +2128,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
 
     context 'when rollout status is not available' do
       before do
-        allow(environment).to receive(:rollout_status_available?) { false }
+        allow(environment).to receive(:rollout_status_available?).and_return(false)
       end
 
       it 'does nothing' do
@@ -2112,9 +2142,9 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   describe '#patch_ingress' do
     subject { environment.patch_ingress(ingress, data) }
 
-    let(:ingress) { double(:ingress) }
-    let(:data) { double(:data) }
-    let(:deployment_platform) { double(:deployment_platform) }
+    let(:ingress) { instance_double(Gitlab::Kubernetes::Ingress) }
+    let(:data) { { metadata: { annotations: {} } } }
+    let(:deployment_platform) { instance_double(Clusters::Platforms::Kubernetes) }
     let(:deployment_namespace) { 'production' }
 
     before do
@@ -2124,7 +2154,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
 
     context 'when rollout status is available' do
       before do
-        allow(environment).to receive(:rollout_status_available?) { true }
+        allow(environment).to receive(:rollout_status_available?).and_return(true)
       end
 
       it 'fetches ingresses from the deployment platform' do
@@ -2136,7 +2166,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
 
     context 'when rollout status is not available' do
       before do
-        allow(environment).to receive(:rollout_status_available?) { false }
+        allow(environment).to receive(:rollout_status_available?).and_return(false)
       end
 
       it 'does nothing' do

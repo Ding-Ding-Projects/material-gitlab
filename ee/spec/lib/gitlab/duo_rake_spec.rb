@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'gitlab:duo tasks', :gitlab_duo, :silence_stdout, feature_category: :duo_chat do
+RSpec.describe 'gitlab:duo tasks', :gitlab_duo, :silence_stdout, feature_category: :chat_engine do
   include RakeHelpers
 
   before_all do

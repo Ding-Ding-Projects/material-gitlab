@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemConsumers::BulkCreateWorker, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemConsumers::BulkCreateWorker, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:user) { create(:user) }
@@ -22,6 +22,14 @@ RSpec.describe Ai::Catalog::ItemConsumers::BulkCreateWorker, feature_category: :
 
   before do
     enable_ai_catalog
+  end
+
+  describe 'worker attributes' do
+    it 'has the expected attributes', :aggregate_failures do
+      expect(described_class.get_feature_category).to eq(:ai_catalog_curation)
+      expect(described_class.get_urgency).to eq(:low)
+      expect(described_class.get_concurrency_limit).to eq(10)
+    end
   end
 
   it_behaves_like 'an idempotent worker' do
@@ -56,7 +64,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::BulkCreateWorker, feature_category: :
       expect { perform_worker }.to change { Ai::Catalog::ItemConsumer.count }.by(3)
 
       consumer = Ai::Catalog::ItemConsumer.find_by(project: project_1, ai_catalog_item_id: item.id)
-      expect(consumer.flow_trigger.event_types).to contain_exactly(Ai::FlowTrigger::EVENT_TYPES[:mention])
+      expect(consumer.flow_triggers.sole.event_types).to contain_exactly(Ai::FlowTrigger::EVENT_TYPES[:mention])
     end
   end
 
@@ -80,7 +88,22 @@ RSpec.describe Ai::Catalog::ItemConsumers::BulkCreateWorker, feature_category: :
       expect { perform_worker }.to change { Ai::Catalog::ItemConsumer.count }.by(3)
 
       consumer = Ai::Catalog::ItemConsumer.find_by(project: project_1, ai_catalog_item_id: item.id)
-      expect(consumer.flow_trigger.filter).to eq(trigger_filter)
+      expect(consumer.flow_triggers.sole.filter).to eq(trigger_filter)
+    end
+  end
+
+  context 'when trigger_types and trigger_goals are provided' do
+    let_it_be(:item) { create(:ai_catalog_flow, :with_released_version, :public) }
+    let_it_be(:item_id) { item.id }
+
+    let(:trigger_goals) { { 'mention' => 'Summarise the thread.' } }
+    let(:params) { { 'trigger_types' => %w[mention], 'trigger_goals' => trigger_goals } }
+
+    it 'creates item consumers with the correct trigger goals', :aggregate_failures do
+      expect { perform_worker }.to change { Ai::Catalog::ItemConsumer.count }.by(3)
+
+      consumer = Ai::Catalog::ItemConsumer.find_by(project: project_1, ai_catalog_item_id: item.id)
+      expect(consumer.flow_triggers.sole.goals).to eq(trigger_goals)
     end
   end
 
@@ -131,16 +154,6 @@ RSpec.describe Ai::Catalog::ItemConsumers::BulkCreateWorker, feature_category: :
       expect(::Ai::Catalog::ItemConsumers::BulkCreateService).not_to receive(:new)
 
       perform_worker
-    end
-  end
-
-  context 'when the ai_catalog_bulk_item_consumer_create flag is disabled' do
-    before do
-      stub_feature_flags(ai_catalog_bulk_item_consumer_create: false)
-    end
-
-    it 'returns early and does not process the projects' do
-      expect { perform_worker }.not_to change { Ai::Catalog::ItemConsumer.count }
     end
   end
 

@@ -38,7 +38,8 @@ module ResolvesPipelines
       description: "Filter pipelines by their source."
     argument :ids, [GraphQL::Types::ID],
       required: false,
-      description: "Filter pipelines by their Global IDs. Maximum 20 IDs per request."
+      description: "Filter pipelines by their Global IDs. Maximum 20 IDs per request. " \
+        "Child pipelines are included when requested by ID."
 
     argument :updated_after, Types::TimeType,
       required: false,
@@ -74,7 +75,7 @@ module ResolvesPipelines
 
     extract_scope_from_params!(params)
 
-    pipelines = Ci::PipelinesFinder.new(project, context[:current_user], params).execute
+    pipelines = Ci::PipelinesFinder.new(project, context[:current_user], params).execute.preload_project
 
     if %w[branches tags].include?(params[:scope])
       # `branches` and `tags` scopes are ordered in a complex way that is not supported by the keyset pagination.

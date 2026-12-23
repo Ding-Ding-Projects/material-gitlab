@@ -66,7 +66,7 @@ module RemoteDevelopment
 
         # @return [ApplicationSetting]
         def self.application_settings
-          ::Gitlab::CurrentSettings.current_application_settings
+          ::Gitlab::CurrentSettings.writable_application_settings
         end
 
         private_class_method :oauth_application, :application_settings

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::HealthChecks::Server do
+RSpec.describe Gitlab::HealthChecks::Server, feature_category: :durability_metrics do
   context 'with running server thread' do
     subject(:server) { described_class.new(address: 'localhost', port: 8082) }
 

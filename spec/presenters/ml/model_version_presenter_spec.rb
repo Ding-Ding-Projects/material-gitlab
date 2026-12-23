@@ -47,9 +47,20 @@ RSpec.describe Ml::ModelVersionPresenter, feature_category: :mlops do
     it { is_expected.to be_nil }
   end
 
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- artifacts_count runs a SQL count
   describe '#artifacts_count' do
-    subject { presenter.artifacts_count }
+    let(:model_version) { create(:ml_model_versions, :with_package) }
 
-    it { is_expected.to eq(model_version.package.package_files.length) }
+    subject { model_version.present.artifacts_count }
+
+    before do
+      create(:package_file, package: model_version.package)
+      create(:package_file, :pending_destruction, package: model_version.package)
+    end
+
+    it 'counts the installable files' do
+      is_expected.to eq(1)
+    end
   end
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
 end

@@ -106,6 +106,45 @@ describe('BoardForm', () => {
     cacheUpdates.setError = jest.fn();
   });
 
+  describe('when the modal opens before the current board has resolved', () => {
+    describe('on the edit form', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { canAdminBoard: true, currentPage: formType.edit, currentBoard: {} },
+        });
+      });
+
+      it('opens with an empty form', () => {
+        expect(findInput().element.value).toBe('');
+      });
+
+      describe('when the current board resolves', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ currentBoard });
+        });
+
+        it('populates the form from the resolved board', () => {
+          expect(findInput().element.value).toBe('test');
+        });
+      });
+    });
+
+    describe('on the new board form', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { canAdminBoard: true, currentPage: formType.new, currentBoard: {} },
+        });
+        findInput().element.value = 'Typed name';
+        await findInput().trigger('input');
+        await wrapper.setProps({ currentBoard });
+      });
+
+      it('keeps the name typed while the board was resolving', () => {
+        expect(findInput().element.value).toBe('Typed name');
+      });
+    });
+  });
+
   describe('when creating a new epic board', () => {
     describe('on non-scoped-board', () => {
       beforeEach(() => {
@@ -148,8 +187,8 @@ describe('BoardForm', () => {
             ...defaultHandlers,
             create: jest.fn().mockResolvedValue({
               data: {
-                epicBoardCreate: {
-                  epicBoard: { id: 'gid://gitlab/Boards::EpicBoard/123', webPath: 'test-path' },
+                createBoard: {
+                  board: { id: 'gid://gitlab/Boards::EpicBoard/123', webPath: 'test-path' },
                 },
               },
             }),
@@ -169,8 +208,8 @@ describe('BoardForm', () => {
             ...defaultHandlers,
             create: jest.fn().mockResolvedValue({
               data: {
-                epicBoardCreate: {
-                  epicBoard: { id: 'gid://gitlab/Boards::EpicBoard/123', webPath: 'test-path' },
+                createBoard: {
+                  board: { id: 'gid://gitlab/Boards::EpicBoard/123', webPath: 'test-path' },
                   errors: [],
                 },
               },
@@ -190,6 +229,9 @@ describe('BoardForm', () => {
             projectPath: undefined,
           },
         });
+        expect(wrapper.emitted('add-board')).toEqual([
+          [{ id: 'gid://gitlab/Boards::EpicBoard/123', webPath: 'test-path' }],
+        ]);
       });
 
       it('sets error if GraphQL mutation fails', async () => {
@@ -212,56 +254,58 @@ describe('BoardForm', () => {
   });
 
   describe('when editing a scoped issue board', () => {
-    it('should use global ids for assignee, milestone and iteration when calling GraphQL mutation', async () => {
-      createComponent({
-        props: {
-          currentBoard: {
-            ...currentBoard,
-            assignee: {
-              id: 1,
-            },
-            milestone: {
-              id: 'gid://gitlab/Milestone/2',
-            },
-            iteration: {
-              id: 'gid://gitlab/Iteration/3',
-            },
-          },
-          canAdminBoard: true,
-          currentPage: formType.edit,
-          scopedIssueBoardFeatureEnabled: true,
-        },
-        isIssueBoard: true,
-        isEpicBoard: false,
-        handlers: {
-          updateBoard: jest.fn().mockResolvedValue({
-            data: {
-              updateBoard: {
-                board: { id: 'gid://gitlab/Board/321' },
-                errors: [],
+    describe('when calling GraphQL mutation', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            currentBoard: {
+              ...currentBoard,
+              assignee: {
+                id: 1,
+              },
+              milestone: {
+                id: 'gid://gitlab/Milestone/2',
+              },
+              iteration: {
+                id: 'gid://gitlab/Iteration/3',
               },
             },
-          }),
-        },
+            canAdminBoard: true,
+            currentPage: formType.edit,
+            scopedIssueBoardFeatureEnabled: true,
+          },
+          isIssueBoard: true,
+          isEpicBoard: false,
+          handlers: {
+            updateBoard: jest.fn().mockResolvedValue({
+              data: {
+                updateBoard: {
+                  board: { id: 'gid://gitlab/Board/321' },
+                  errors: [],
+                },
+              },
+            }),
+          },
+        });
+        findInputFormWrapper().trigger('submit');
+        await waitForPromises();
       });
 
-      findInputFormWrapper().trigger('submit');
-
-      await waitForPromises();
-
-      expect(requestHandlers.updateBoard).toHaveBeenCalledWith({
-        input: {
-          hideBacklogList: false,
-          hideClosedList: false,
-          id: currentBoard.id,
-          iterationCadenceId: null,
-          assigneeId: 'gid://gitlab/User/1',
-          milestoneId: 'gid://gitlab/Milestone/2',
-          labelIds: [],
-          iterationId: 'gid://gitlab/Iteration/3',
-          name: 'test',
-          weight: null,
-        },
+      it('should use global ids for assignee, milestone and iteration', () => {
+        expect(requestHandlers.updateBoard).toHaveBeenCalledWith({
+          input: {
+            hideBacklogList: false,
+            hideClosedList: false,
+            id: currentBoard.id,
+            iterationCadenceId: null,
+            assigneeId: 'gid://gitlab/User/1',
+            milestoneId: 'gid://gitlab/Milestone/2',
+            labelIds: [],
+            iterationId: 'gid://gitlab/Iteration/3',
+            name: 'test',
+            weight: null,
+          },
+        });
       });
     });
 
@@ -332,8 +376,8 @@ describe('BoardForm', () => {
         handlers: {
           update: jest.fn().mockResolvedValue({
             data: {
-              epicBoardUpdate: {
-                epicBoard: { id: currentEpicBoard.id, webPath: 'test-path' },
+              updateBoard: {
+                board: { id: currentEpicBoard.id, webPath: 'test-path' },
                 errors: [],
               },
             },
@@ -354,6 +398,9 @@ describe('BoardForm', () => {
           name: 'test',
         },
       });
+      expect(wrapper.emitted('update-board')).toEqual([
+        [{ id: currentEpicBoard.id, webPath: 'test-path' }],
+      ]);
     });
 
     it('sets error if GraphQL mutation fails', async () => {

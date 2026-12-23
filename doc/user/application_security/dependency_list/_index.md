@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Dependency list
 description: Vulnerabilities, licenses, filtering, and exporting.
 ---
@@ -29,8 +29,8 @@ or [container scanning](../container_scanning/_index.md) on the default branch o
 The dependency list also shows dependencies from any
 [CycloneDX reports](../../../ci/yaml/artifacts_reports.md#artifactsreportscyclonedx) uploaded from the
 latest default branch pipeline.
-The CycloneDX reports must comply with [the CycloneDX specification](https://github.com/CycloneDX/specification) version `1.4`, `1.5`, or `1.6`.
-You can use the [CycloneDX Web Tool](https://cyclonedx.github.io/cyclonedx-web-tool/validate) to validate CycloneDX reports.
+The CycloneDX reports must comply with [the CycloneDX specification](https://github.com/CycloneDX/specification) version `1.4`, `1.5`, `1.6`, or `1.7`.
+You can use the [CycloneDX Web Tool](https://cyclonedx.github.io/cyclonedx-web-tool) to validate CycloneDX reports.
 
 > [!note]
 > Although this is not mandatory for populating the dependency list, the SBOM document must include and comply with the
@@ -43,7 +43,9 @@ You can use the [CycloneDX Web Tool](https://cyclonedx.github.io/cyclonedx-web-t
 - In GitLab 17.2, the `location` field no longer links to the commit where the dependency was last detected when the feature flag `skip_sbom_occurrences_update_on_pipeline_id_change` is enabled. The flag is disabled by default.
 - In GitLab 17.3 the `location` field always links to the commit where the dependency was first detected. Feature flag `skip_sbom_occurrences_update_on_pipeline_id_change` removed.
 - View dependency paths option [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/519965) in GitLab 17.11 [with a feature flag](../../../administration/feature_flags/_index.md) named `dependency_paths`. Disabled by default.
-- View dependency paths option [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197224) in GitLab 18.2. Feature flag `dependency_paths` removed.
+- View dependency paths option [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/520269) in GitLab 18.2.
+- Malware badge [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/587758) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta) feature [with a feature flag](../../../administration/feature_flags/_index.md) named `dependency_malware_detection`. Enabled by default.
+- Malware badge [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/587758) in GitLab 19.5. Feature flag `dependency_malware_detection` removed.
 
 {{< /history >}}
 
@@ -66,8 +68,9 @@ Details of each dependency are listed, sorted by decreasing severity of vulnerab
 | Component                   | The dependency's name and version. |
 | Packager                    | The package manager used to install the dependency. Displays as "unknown" for unsupported package managers. |
 | Location                    | For system dependencies, this field lists the image that was scanned. For application dependencies, this field shows a link to the packager-specific lock file in your project that declared the dependency. It also shows the direct [dependents](#dependency-paths), if any. If there are transitive dependencies, selecting **View dependency paths** shows the full path of all dependents. Transitive dependencies are indirect dependents that have a direct dependent as an ancestor. |
-| License (for projects only) | Links to dependency's software licenses. A warning badge that includes the number of vulnerabilities detected in the dependency. |
+| License (for projects only) | Links to the dependency's software licenses. |
 | Projects (for groups only)  | Links to the project with the dependency. If multiple projects have the same dependency, the total number of these projects is shown. To go to a project with this dependency, select the **Projects** number, then search for and select its name. |
+| Risk                        | A warning badge that includes the number of vulnerabilities detected in the dependency. If the dependency has been identified as malware, a red **Malware** badge is also shown. Malware findings are based on [GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-advisories-for-malware). |
 
 ## Filter dependency list
 
@@ -78,8 +81,16 @@ Details of each dependency are listed, sorted by decreasing severity of vulnerab
 - Dependency version filtering introduced for [projects](https://gitlab.com/gitlab-org/gitlab/-/issues/520771) and [groups](https://gitlab.com/gitlab-org/gitlab/-/issues/523061) in GitLab 18.0 with [flags](../../../administration/feature_flags/_index.md) named `version_filtering_on_project_level_dependency_list` and `version_filtering_on_group_level_dependency_list`. Disabled by default.
 - Dependency version filtering [enabled](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/192291) on GitLab.com, GitLab Self-Managed, and GitLab Dedicated in GitLab 18.1.
 - Feature flags `version_filtering_on_project_level_dependency_list` and `version_filtering_on_group_level_dependency_list` removed.
+- Tracked ref filter for projects [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240011) in GitLab 19.2 [with flags](../../../administration/feature_flags/_index.md) named `vulnerabilities_across_contexts` and `project_dependency_tracked_ref`. `project_dependency_tracked_ref` is disabled by default.
+- Malware filter [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/587758) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta) feature [with flags](../../../administration/feature_flags/_index.md) named `dependency_malware_detection` and `malicious_packages_dependency_list_filtering`. Enabled by default.
+- Feature flag `malicious_packages_dependency_list_filtering` removed in GitLab 19.5.
+- Feature flag `dependency_malware_detection` removed in GitLab 19.5.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of the malware and tracked ref filters is controlled by feature flags.
+> For more information, see the history.
 
 You can filter the dependency list to focus on only a subset of dependencies. The dependency
 list is available for groups and projects.
@@ -90,13 +101,34 @@ For groups, you can filter by:
 - License
 - Components
 - Component version
+- Malware
 
 For projects, you can filter by:
 
 - Components
 - Component version
+- Malware
+- Tracked ref
 
 To filter by component version, you must filter by exactly one component first.
+
+You can filter dependencies based on whether they have been identified as malware. Select
+**Malware**, then select **Yes** or **No**. By default, the dependency list shows dependencies
+with any malware status.
+
+Malware detection runs only on a project's default branch, so the filter covers only dependencies
+on that branch. On project dependency lists, where you can also
+[filter by tracked ref](../vulnerability_report/_index.md#tracked-ref-filter), the filter
+is named **Malware (default branch only)**. On group dependency lists, which have no tracked ref
+filter, the filter is named **Malware**.
+
+You can select a malware status only when the tracked ref filter is set to the default branch on
+its own. For any other tracked ref selection, the filter shows the message
+`To filter by malware, remove the filter for other tracked refs` instead of the **Yes** and
+**No** options. If you already applied a malware filter and then change the tracked ref filter,
+GitLab removes the malware filter.
+
+This filter requires [advanced vulnerability management](../vulnerability_report/_index.md#advanced-vulnerability-management).
 
 Prerequisites:
 
@@ -117,15 +149,10 @@ The dependency list shows only dependencies that match your filters.
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/500551) in GitLab 17.9 [with a feature flag](../../../administration/feature_flags/_index.md) named `update_sbom_occurrences_vulnerabilities_on_cvs`. Disabled by default.
-- [Enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/514223) in GitLab 17.9.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/500551) in GitLab 17.9.
 - A change to make the dependency list display only `detected` and `confirmed` states introduced in GitLab 18.5.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of support for vulnerabilities associated with [SBOM-based dependency scanning](../dependency_scanning/dependency_scanning_sbom/_index.md) is controlled by a feature flag.
-> For more information, see the history.
 
 If a dependency has known vulnerabilities, view them by selecting the arrow next to the
 dependency's name or the badge that indicates how many known vulnerabilities exist. For each
@@ -133,7 +160,7 @@ vulnerability, its severity and description appears below it. To view more detai
 select the vulnerability's description. The [vulnerability's details](../vulnerabilities/_index.md) page is opened.
 The dependency list shows only vulnerabilities in the `detected` and `confirmed` states.
 When a vulnerability's state changes, the changes are not reflected on the dependency list
-until a new pipeline runs on the default branch containing an SBoM.
+until a new pipeline runs on the default branch containing an SBOM.
 
 ## Dependency paths
 
@@ -173,11 +200,21 @@ If the [dependency scanning](../dependency_scanning/_index.md) CI/CD job is conf
 
 ## Export
 
+{{< history >}}
+
+- `malware` field in the JSON export for projects [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/587758) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta) feature [with a feature flag](../../../administration/feature_flags/_index.md) named `dependency_malware_detection`. Enabled by default.
+- `malware` field in the JSON export for projects [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/587758) in GitLab 19.5. Feature flag `dependency_malware_detection` removed.
+
+{{< /history >}}
+
 You can export the dependency list in:
 
 - JSON
 - CSV
 - CycloneDX format (for projects only)
+
+The JSON export for projects also includes a `malware` field that indicates whether the dependency
+has been identified as malware.
 
 Prerequisites:
 
@@ -214,11 +251,11 @@ If the license appears as `unknown` upstream, it is expected that GitLab will sh
 
 #### License includes SPDX license expression
 
-[SPDX license expressions](https://spdx.github.io/spdx-spec/v2.3/SPDX-license-expressions/) are not supported. Dependencies with SPDX license expressions appear with a **License** that is `unknown`. An example of an SPDX license expression is `(MIT OR CC0-1.0)`. Read more in [issue 336878](https://gitlab.com/gitlab-org/gitlab/-/issues/336878).
+[SPDX license expressions](https://spdx.github.io/spdx-spec/v2.3/SPDX-license-expressions/) are supported in GitLab 19.4 and later. An example of an SPDX license expression is `(MIT OR CC0-1.0)`.
 
 #### Package version not in Package Metadata DB
 
-The specific version of the dependency package must exist in the [Package Metadata Database](../../../topics/offline/quick_start_guide.md#enabling-the-package-metadata-database). If it doesn't, the **License** for that dependency appears as `unknown`. Read more in [issue 440218](https://gitlab.com/gitlab-org/gitlab/-/issues/440218) about Go modules.
+The specific version of the dependency package must exist in the [Package Metadata Database](../../../topics/offline/package-metadata-database.md). If it doesn't, the **License** for that dependency appears as `unknown`. Read more in [issue 440218](https://gitlab.com/gitlab-org/gitlab/-/issues/440218) about Go modules.
 
 #### Package name contains special characters
 

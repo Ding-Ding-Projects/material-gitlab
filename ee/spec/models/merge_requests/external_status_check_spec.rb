@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequests::ExternalStatusCheck, type: :model do
+RSpec.describe MergeRequests::ExternalStatusCheck do
   subject { build(:external_status_check) }
 
   describe 'Associations' do
@@ -25,8 +25,8 @@ RSpec.describe MergeRequests::ExternalStatusCheck, type: :model do
     end
 
     describe 'protected_branches_must_belong_to_project_or_group_hierarchy' do
-      let_it_be(:group, freeze: false) { create(:group) }
-      let_it_be(:project, freeze: false) { create(:project, group: group) }
+      let_it_be_with_reload(:group) { create(:group) }
+      let_it_be_with_reload(:project) { create(:project, group: group) }
 
       let(:check) { build(:external_status_check, project: project, protected_branches: [protected_branch]) }
 
@@ -48,6 +48,10 @@ RSpec.describe MergeRequests::ExternalStatusCheck, type: :model do
 
       context 'with group-level protected branch' do
         let(:protected_branch) { create(:protected_branch, project: nil, group: group) }
+
+        before do
+          stub_licensed_features(group_protected_branches: true)
+        end
 
         context 'when protected branch belongs to group hierarchy' do
           it { is_expected.to be_empty }
@@ -498,7 +502,7 @@ RSpec.describe MergeRequests::ExternalStatusCheck, type: :model do
       end
     end
 
-    describe '#audit_creation external status check after :create' do
+    describe '#audit_deletion external status check after :destroy' do
       let(:action!) { external_status_check.destroy! }
       let(:message) { 'Removed QA status check' }
 

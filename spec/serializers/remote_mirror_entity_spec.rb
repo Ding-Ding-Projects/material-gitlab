@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe RemoteMirrorEntity do
+RSpec.describe RemoteMirrorEntity, feature_category: :source_code_management do
   let(:remote_mirror) { build_stubbed(:remote_mirror, url: "https://test:password@gitlab.com") }
   let(:entity) { described_class.new(remote_mirror) }
 

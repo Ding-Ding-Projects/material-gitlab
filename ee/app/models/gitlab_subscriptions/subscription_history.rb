@@ -3,6 +3,8 @@
 # GitlabSubscriptions::SubscriptionHistory records the previous value before change.
 module GitlabSubscriptions
   class SubscriptionHistory < ApplicationRecord
+    include ActiveRecord::FixedItemsModel::HasOne
+
     self.table_name = 'gitlab_subscription_histories'
 
     # `gitlab_subscription_created` change_type (id: 0) doesn't exist because there's no previous value before creation
@@ -12,7 +14,8 @@ module GitlabSubscriptions
     }
 
     belongs_to :namespace, optional: false
-    belongs_to :hosted_plan, class_name: 'Plan', inverse_of: :gitlab_subscription_histories
+    belongs_to_fixed_items :hosted_plan, fixed_items_class: ::GitlabSubscriptions::SystemDefined::Plan,
+      foreign_key: 'hosted_plan_name_uid'
 
     validates :gitlab_subscription_id, presence: true
 
@@ -39,23 +42,17 @@ module GitlabSubscriptions
       contract_overages_allowed
     ].freeze
 
-    # Attributes can be added to this list if they should not be tracked by the history table.
-    # By default, attributes should be tracked, and only added to this list if there is a
-    # good reason not to.
-    # We don't use this list other than to raise awareness of which attributes we should not track.
-    OMITTED_ATTRIBUTES = %w[
-      seats_owed
-      max_seats_used_changed_at
-      last_seat_refresh_at
-    ].freeze
-
     scope :with_all_ultimate_plans, -> do
-      joins(:hosted_plan).where(hosted_plan: { name: EE::Plan::ALL_ULTIMATE_PLANS })
+      where(hosted_plan_name_uid: ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(::GitlabSubscriptions::SystemDefined::Plan::ALL_ULTIMATE_PLANS))
     end
 
     scope :ended_on, ->(date) { where(end_date: date) }
 
-    scope :with_namespace_subscription, -> { includes(namespace: [gitlab_subscription: :hosted_plan]) }
+    scope :with_namespace_subscription, -> { includes(namespace: :gitlab_subscription) }
+
+    def self.latest_with_hosted_plan_name_uids(plan_name_uids)
+      where(hosted_plan_name_uid: plan_name_uids).order(id: :desc).first
+    end
 
     def self.create_from_change(change_type, attrs)
       create_attrs = attrs

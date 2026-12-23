@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Metrics::BootTimeTracker, feature_category: :observability do
-  let(:logger) { double('logger') }
-  let(:gauge) { double('gauge') }
-  let(:counter) { double('counter') }
+RSpec.describe Gitlab::Metrics::BootTimeTracker, feature_category: :scalability do
+  let(:logger) { instance_double(Gitlab::AppJsonLogger) }
+  let(:gauge) { instance_double(Prometheus::Client::Gauge) }
+  let(:counter) { instance_double(Prometheus::Client::Counter) }
 
   subject(:tracker) { described_class.instance }
 

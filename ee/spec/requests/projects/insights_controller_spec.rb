@@ -156,5 +156,118 @@ RSpec.describe Projects::InsightsController, feature_category: :value_stream_man
         expect(json_response['message']).to include('Try lowering the period_limit setting')
       end
     end
+
+    context 'when issues match a chart without group_by' do
+      let_it_be(:label_bug) { create(:label, project: project, title: 'bug') }
+
+      before_all do
+        create(:labeled_issue, project: project, labels: [label_bug])
+        create(:labeled_issue, project: project, labels: [label_bug], created_at: 1.year.ago)
+      end
+
+      it 'counts only issues created in the last 180 days' do
+        run_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['labels']).to eq(%w[bug undefined])
+        expect(json_response['datasets'].first['data']).to eq([1, 0])
+      end
+
+      it 'preloads labels for every matching issuable' do
+        run_request # first request of a session fills caches the control should not count
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { run_request }
+
+        create_list(:labeled_issue, 3, project: project, labels: [label_bug])
+
+        expect { run_request }.not_to exceed_all_query_limit(control)
+      end
+
+      context 'when insights_query_limits is disabled' do
+        before do
+          stub_feature_flags(insights_query_limits: false)
+        end
+
+        it 'keeps the finder preloads, which fail on the id-only select' do
+          expect { run_request }.to raise_error(ActiveModel::MissingAttributeError)
+        end
+      end
+
+      context 'with merged merge requests' do
+        before_all do
+          create(:labeled_merge_request, :merged, source_project: project, labels: [label_bug])
+          create(:labeled_merge_request, :merged_last_month, source_project: project, labels: [label_bug],
+            created_at: 200.days.ago)
+        end
+
+        before do
+          query_params[:query][:params].merge!(issuable_type: 'merge_request', issuable_state: 'merged')
+        end
+
+        it 'counts merge requests created in the last 180 days' do
+          run_request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['datasets'].first['data']).to eq([1, 0])
+        end
+
+        it 'does not join merge request metrics' do
+          recorder = ActiveRecord::QueryRecorder.new { run_request }
+
+          expect(recorder.log.grep(/merge_request_metrics/)).to be_empty
+        end
+      end
+    end
+
+    context 'when period_limit is over the maximum' do
+      before do
+        query_params[:query][:params].merge!(group_by: 'month', period_limit: 37)
+      end
+
+      it 'returns error response' do
+        run_request
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to include('Maximum for `:group_by` `month` is 36')
+      end
+    end
+
+    context 'when projects.only has too many entries' do
+      before do
+        query_params[:projects] = { only: Array.new(101) { |i| i } }
+      end
+
+      it 'returns error response' do
+        run_request
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to include('it can contain at most 100 entries')
+      end
+    end
+
+    context 'with the rate limit', :clean_gitlab_redis_rate_limiting do
+      let_it_be(:other_project) { create(:project, group: group) }
+
+      before do
+        stub_application_setting(insights_query_limit: 1)
+      end
+
+      it 'returns 429 with a JSON message after the limit' do
+        run_request
+        expect(response).to have_gitlab_http_status(:ok)
+
+        run_request
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['message']).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
+      end
+
+      it 'counts each project separately' do
+        run_request
+        post query_namespace_project_insights_path(
+          namespace_id: group, project_id: other_project, params: query_params, format: :json
+        )
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
   end
 end

@@ -18,13 +18,11 @@ RSpec.shared_examples 'a framework registry finder' do |registry_factory|
       replicator_class.verification_enabled? ? [:synced, :verification_succeeded] : [:synced]
     end
 
-    # rubocop:disable Rails/SaveBang  -- This is not creating a record but a factory.
-    # See Rubocop issue: https://github.com/thoughtbot/factory_bot/issues/1620
-    let!(:registry1) { create(registry_factory, :synced) }
-    let!(:registry2) { create(registry_factory, *factory_traits) }
-    let!(:registry3) { create(registry_factory) }
-    let!(:registry4) { create(registry_factory, *factory_traits) }
-    # rubocop:enable Rails/SaveBang
+    let(:registry_class) { replicator_class.registry_class }
+    let!(:registry1) { create_registry_without_model_record(:synced, registry_class: registry_class) }
+    let!(:registry2) { create_registry_without_model_record(*factory_traits, registry_class: registry_class) }
+    let!(:registry3) { create_registry_without_model_record(registry_class: registry_class) }
+    let!(:registry4) { create_registry_without_model_record(*factory_traits, registry_class: registry_class) }
 
     subject(:registries) { described_class.new(user, params).execute }
 
@@ -155,6 +153,9 @@ RSpec.shared_examples 'a framework registry finder' do |registry_factory|
                       for #{model_class} or searchable attributes are not defined."
             end
 
+            # A real record that does not match the keyword, so this example fails if the keyword is ignored.
+            create(registry_factory) # rubocop:disable Rails/SaveBang -- FactoryBot create, not ActiveRecord
+
             # Use update_column to bypass attribute validations like regex formatting, checksum, etc.
             replicable_record.update_column(searchable_attributes[0], 'any_keyword')
           end
@@ -193,10 +194,10 @@ RSpec.shared_examples 'a framework registry finder' do |registry_factory|
                 skip_if_verification_is_not_enabled
               end
 
-              it 'returns all registries sorted by verified_at desc' do
-                expected_result = [registry1, registry3, registry4, registry2]
-
-                expect(registries.to_a).to eq(expected_result)
+              it 'returns all registries sorted by verified_at desc', :aggregate_failures do
+                # registry1 and registry3 have no verified_at, so their relative order is undefined.
+                expect(registries.to_a.first(2)).to contain_exactly(registry1, registry3)
+                expect(registries.to_a.last(2)).to eq([registry4, registry2])
               end
             end
 

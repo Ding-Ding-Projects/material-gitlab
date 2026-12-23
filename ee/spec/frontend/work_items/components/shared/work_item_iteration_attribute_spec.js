@@ -3,7 +3,7 @@ import WorkItemIterationAttribute from 'ee/work_items/components/shared/work_ite
 import WorkItemAttribute from '~/vue_shared/components/work_item_attribute.vue';
 import { workItemObjectiveMetadataWidgetsEE } from '../../mock_data';
 
-describe('WorkItemIterations', () => {
+describe('WorkItemIterationAttribute', () => {
   let wrapper;
 
   const { ITERATION } = workItemObjectiveMetadataWidgetsEE;
@@ -31,8 +31,31 @@ describe('WorkItemIterations', () => {
       expect(findIteration().props('iconName')).toBe('iteration');
     });
 
-    it('renders iteration period in title slot', () => {
-      expect(wrapper.text()).toContain('Dec 19, 2023 – Jan 15, 2024');
+    it('renders iteration title in title slot', () => {
+      expect(wrapper.text()).toContain('Iteration title');
+    });
+
+    describe('when title is absent', () => {
+      beforeEach(() => {
+        createComponent({
+          iteration: { ...ITERATION.iteration, title: null },
+        });
+      });
+
+      it('falls back to iteration period', () => {
+        expect(wrapper.text()).toContain('Dec 19, 2023');
+      });
+    });
+
+    it('links to the iteration `webPath`', () => {
+      createComponent({
+        iteration: {
+          ...ITERATION.iteration,
+          webUrl: 'https://other.example.com/groups/gitlab-org/-/iterations/1',
+        },
+      });
+
+      expect(findIteration().props('href')).toBe('/groups/gitlab-org/-/iterations/1');
     });
 
     it('renders data attributes for popover', () => {

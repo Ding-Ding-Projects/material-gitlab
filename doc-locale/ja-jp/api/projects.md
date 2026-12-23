@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: プロジェクトとプロジェクト機能を作成、取得、更新、削除、管理するためのREST API。
 title: プロジェクトAPI
 ---
@@ -94,8 +94,8 @@ curl --request PUT \
 | 非推奨の属性     | 代替 |
 |:-------------------------|:------------|
 | `tag_list`               | 代わりに`topics`を使用してください。 |
-| `marked_for_deletion_at` | 代わりに`marked_for_deletion_on`を使用してください。PremiumおよびUltimateのみです。 |
-| `approvals_before_merge` | GitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/work_items/353097)になりました。代わりに[マージリクエストの承認API](merge_request_approvals.md)を使用してください。PremiumおよびUltimateのみです。 |
+| `marked_for_deletion_at` | 代わりに`marked_for_deletion_on`を使用してください。PremiumおよびUltimateのみで使用できます。 |
+| `approvals_before_merge` | GitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/work_items/353097)になりました。代わりに[マージリクエストの承認API](merge_request_approvals.md)を使用してください。PremiumおよびUltimateのみで使用できます。 |
 | `packages_enabled` | GitLab 17.10で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/work_items/454759)になりました。代わりに`package_registry_access_level`を使用してください。 |
 | `container_registry_enabled` | 代わりに`container_registry_access_level`を使用してください。 |
 | `public_builds` | 代わりに`public_jobs`を使用してください。 |
@@ -297,17 +297,17 @@ GET /projects/:id
 | `secret_push_protection_enabled` | ブール値 | シークレットプッシュ保護が有効になっているかどうか。 |
 | `pre_receive_secret_detection_enabled` | ブール値 | プリレシーブシークレット検出が有効になっているかどうかを示します。 |
 | `compliance_frameworks` | 文字列の配列 | プロジェクトに適用されるコンプライアンスフレームワーク。 |
-| `issues_template` | 文字列 | イシューのデフォルトの説明。説明は、GitLab Flavored Markdownを使用して解析されます。PremiumおよびUltimateのみです。 |
-| `merge_requests_template` | 文字列 | マージリクエストの説明のテンプレート。PremiumおよびUltimateのみです。 |
+| `issues_template` | 文字列 | イシューのデフォルトの説明。説明は、GitLab Flavored Markdownを使用して解析されます。PremiumおよびUltimateのみで使用できます。 |
+| `merge_requests_template` | 文字列 | マージリクエストの説明のテンプレート。PremiumおよびUltimateのみで使用できます。 |
 | `ci_restrict_pipeline_cancellation_role` | 文字列 | パイプラインをキャンセルするために必要な最小ロール。 |
 | `merge_pipelines_enabled` | ブール値 | マージパイプラインが有効になっているかどうかを示します。 |
 | `merge_trains_enabled` | ブール値 | マージトレインが有効になっているかどうかを示します。 |
 | `merge_trains_skip_train_allowed` | ブール値 | マージトレインのスキップが許可されているかどうかを示します。 |
 | `max_pipelines_per_merge_train` | 整数 | マージトレインあたりの並列パイプラインの最大数。 |
-| `only_allow_merge_if_all_status_checks_passed` | ブール値 | すべてのステータスチェックが合格した場合にのみマージが許可されるかどうか。Ultimateのみです。 |
+| `only_allow_merge_if_all_status_checks_passed` | ブール値 | すべてのステータスチェックが合格した場合にのみマージが許可されるかどうか。Ultimateのみで使用できます。 |
 | `allow_pipeline_trigger_approve_deployment` | ブール値 | パイプライントリガーがデプロイを承認できるかどうか。 |
 | `prevent_merge_without_jira_issue` | ブール値 | マージに連携されたJiraイシューが必要かどうかを示します。 |
-| `reviewer_assignment_strategy` | 文字列 | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。PremiumおよびUltimateのみです。 |
+| `reviewer_assignment_strategy` | 文字列 | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。PremiumおよびUltimateのみで使用できます。 |
 | `duo_remote_flows_enabled` | ブール値 | GitLab Duoリモートフローが有効になっているかどうかを示します。 |
 | `duo_foundational_flows_enabled` | ブール値 | GitLab Duo基本フローが有効になっているかどうかを示します。 |
 | `duo_sast_fp_detection_enabled` | ブール値 | GitLab DuoSAST誤検出判定が有効になっているかどうかを示します。 |
@@ -585,7 +585,7 @@ GET /projects
 | `min_access_level`            | 整数  | いいえ       | 現在のユーザーが少なくとも指定されたアクセスレベルを持つプロジェクトに限定します。使用可能な値: `5` （最小アクセス）、`10` （ゲスト）、`15` （プランナー）、`20` （レポーター）、`25` （セキュリティマネージャー）、`30` （デベロッパー）、`40` （メンテナー）、または`50` （オーナー）。 |
 | `order_by`                    | 文字列   | いいえ       | `id`、`name`、`path`、`created_at`、`updated_at`、`star_count`、`last_activity_at`、または`similarity`フィールドで並べ替えられたプロジェクトを返します。`repository_size`、`storage_size`、`packages_size`、または`wiki_size`フィールドは、管理者のみが使用できます。`similarity`は検索時にのみ使用可能であり、現在のユーザーがメンバーであるプロジェクトに限定されます。デフォルトは`created_at`です。 |
 | `owned`                       | ブール値  | いいえ       | 現在のユーザーが明示的に所有するプロジェクトで制限します。 |
-| `repository_checksum_failed`  | ブール値  | いいえ       | リポジトリチェックサムの計算に失敗したプロジェクトを制限します。PremiumおよびUltimateのみです。 |
+| `repository_checksum_failed`  | ブール値  | いいえ       | リポジトリチェックサムの計算に失敗したプロジェクトを制限します。PremiumおよびUltimateのみで使用できます。 |
 | `repository_storage`          | 文字列   | いいえ       | `repository_storage`に保存されているプロジェクトに結果を制限します。_（管理者のみ）_  |
 | `search_namespaces`           | ブール値  | いいえ       | 検索条件に一致するときに、祖先のネームスペースを含めます。デフォルトは`false`です。 |
 | `search`                      | 文字列   | いいえ       | `path`、`name`、または`description`が検索条件（大文字と小文字は区別されない、部分文字列一致）に一致するプロジェクトのリストを返します。複数の用語は、エスケープされたスペース（`+`または`%20`）で区切って指定できます。これらの用語はANDで結合されます。たとえば`one+two`は、部分文字列`one`および`two`（順不同）に一致します。 |
@@ -598,12 +598,12 @@ GET /projects
 | `updated_after`               | 日時 | いいえ       | 指定された時刻以降に最終更新が行われたプロジェクトに結果を制限します。形式: ISO 8601（`YYYY-MM-DDTHH:MM:SSZ`）。GitLab 15.10で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/393979)されました。このフィルターを機能させるには、`updated_at`を`order_by`属性として指定する必要もあります。 |
 | `updated_before`              | 日時 | いいえ       | 指定された時刻以前に最終更新が行われたプロジェクトに結果を制限します。形式: ISO 8601（`YYYY-MM-DDTHH:MM:SSZ`）。GitLab 15.10で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/393979)されました。このフィルターを機能させるには、`updated_at`を`order_by`属性として指定する必要もあります。 |
 | `visibility`                  | 文字列   | いいえ       | 表示レベル（`public`、`internal`、`private`）で制限します。 |
-| `wiki_checksum_failed`        | ブール値  | いいえ       | Wikiチェックサムの計算に失敗したプロジェクトを制限します。PremiumおよびUltimateのみです。 |
+| `wiki_checksum_failed`        | ブール値  | いいえ       | Wikiチェックサムの計算に失敗したプロジェクトを制限します。PremiumおよびUltimateのみで使用できます。 |
 | `with_custom_attributes`      | ブール値  | いいえ       | 応答に[カスタム属性](custom_attributes.md)を含めます。_（管理者のみ）_  |
 | `with_issues_enabled`         | ブール値  | いいえ       | 有効になっているイシュー機能で制限します。 |
 | `with_merge_requests_enabled` | ブール値  | いいえ       | 有効になっているマージリクエスト機能で制限します。 |
 | `with_programming_language`   | 文字列   | いいえ       | 指定されているプログラミング言語を使用するプロジェクトで制限します。 |
-| `marked_for_deletion_on`      | 日付     | いいえ       | プロジェクトが削除対象としてマークされた日付でフィルタリングします。GitLab 17.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/463939)されました。PremiumおよびUltimateのみです。 |
+| `marked_for_deletion_on`      | 日付     | いいえ       | プロジェクトが削除対象としてマークされた日付でフィルタリングします。GitLab 17.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/463939)されました。PremiumおよびUltimateのみで使用できます。 |
 | `active`                      | ブール値  | いいえ       | アーカイブされておらず、削除対象としてマークされていないプロジェクトで制限します。 |
 <!-- markdownlint-disable-next-line MD055 MD056 -->
 {.condensed}
@@ -731,16 +731,16 @@ GET /projects
 | `requirements_access_level` | 文字列 | 要件機能のアクセスレベル。 |
 | `security_and_compliance_enabled` | ブール値 | セキュリティとコンプライアンス機能が有効になっているかどうかを示します。 |
 | `compliance_frameworks` | 文字列の配列 | プロジェクトに適用されるコンプライアンスフレームワーク。 |
-| `issues_template` | 文字列 | イシューのデフォルトの説明。説明は、GitLab Flavored Markdownを使用して解析されます。PremiumおよびUltimateのみです。 |
-| `merge_requests_template` | 文字列 | マージリクエストの説明のテンプレート。PremiumおよびUltimateのみです。 |
+| `issues_template` | 文字列 | イシューのデフォルトの説明。説明は、GitLab Flavored Markdownを使用して解析されます。PremiumおよびUltimateのみで使用できます。 |
+| `merge_requests_template` | 文字列 | マージリクエストの説明のテンプレート。PremiumおよびUltimateのみで使用できます。 |
 | `merge_pipelines_enabled` | ブール値 | マージパイプラインが有効になっているかどうかを示します。 |
 | `merge_trains_enabled` | ブール値 | マージトレインが有効になっているかどうかを示します。 |
 | `merge_trains_skip_train_allowed` | ブール値 | マージトレインのスキップが許可されているかどうかを示します。 |
 | `max_pipelines_per_merge_train` | 整数 | マージトレインあたりの並列パイプラインの最大数。 |
-| `only_allow_merge_if_all_status_checks_passed` | ブール値 | すべてのステータスチェックが合格した場合にのみマージが許可されるかどうか。Ultimateのみです。 |
+| `only_allow_merge_if_all_status_checks_passed` | ブール値 | すべてのステータスチェックが合格した場合にのみマージが許可されるかどうか。Ultimateのみで使用できます。 |
 | `allow_pipeline_trigger_approve_deployment` | ブール値 | パイプライントリガーがデプロイを承認できるかどうか。 |
 | `prevent_merge_without_jira_issue` | ブール値 | マージに連携されたJiraイシューが必要かどうかを示します。 |
-| `reviewer_assignment_strategy` | 文字列 | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。PremiumおよびUltimateのみです。 |
+| `reviewer_assignment_strategy` | 文字列 | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。PremiumおよびUltimateのみで使用できます。 |
 | `duo_remote_flows_enabled` | ブール値 | GitLab Duoリモートフローが有効になっているかどうかを示します。 |
 | `duo_foundational_flows_enabled` | ブール値 | GitLab Duo基本フローが有効になっているかどうかを示します。 |
 | `duo_sast_fp_detection_enabled` | ブール値 | GitLab DuoSAST誤検出判定が有効になっているかどうかを示します。 |
@@ -1105,16 +1105,16 @@ GET /users/:user_id/projects
 | `requirements_access_level` | 文字列 | 要件機能のアクセスレベル。 |
 | `security_and_compliance_enabled` | ブール値 | セキュリティとコンプライアンス機能が有効になっているかどうかを示します。 |
 | `compliance_frameworks` | 文字列の配列 | プロジェクトに適用されるコンプライアンスフレームワーク。 |
-| `issues_template` | 文字列 | イシューのデフォルトの説明。説明は、GitLab Flavored Markdownを使用して解析されます。PremiumおよびUltimateのみです。 |
-| `merge_requests_template` | 文字列 | マージリクエストの説明のテンプレート。PremiumおよびUltimateのみです。 |
+| `issues_template` | 文字列 | イシューのデフォルトの説明。説明は、GitLab Flavored Markdownを使用して解析されます。PremiumおよびUltimateのみで使用できます。 |
+| `merge_requests_template` | 文字列 | マージリクエストの説明のテンプレート。PremiumおよびUltimateのみで使用できます。 |
 | `merge_pipelines_enabled` | ブール値 | マージパイプラインが有効になっているかどうかを示します。 |
 | `merge_trains_enabled` | ブール値 | マージトレインが有効になっているかどうかを示します。 |
 | `merge_trains_skip_train_allowed` | ブール値 | マージトレインのスキップが許可されているかどうかを示します。 |
 | `max_pipelines_per_merge_train` | 整数 | マージトレインあたりの並列パイプラインの最大数。 |
-| `only_allow_merge_if_all_status_checks_passed` | ブール値 | すべてのステータスチェックが合格した場合にのみマージが許可されるかどうか。Ultimateのみです。 |
+| `only_allow_merge_if_all_status_checks_passed` | ブール値 | すべてのステータスチェックが合格した場合にのみマージが許可されるかどうか。Ultimateのみで使用できます。 |
 | `allow_pipeline_trigger_approve_deployment` | ブール値 | パイプライントリガーがデプロイを承認できるかどうか。 |
 | `prevent_merge_without_jira_issue` | ブール値 | マージに連携されたJiraイシューが必要かどうかを示します。 |
-| `reviewer_assignment_strategy` | 文字列 | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。PremiumおよびUltimateのみです。 |
+| `reviewer_assignment_strategy` | 文字列 | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。PremiumおよびUltimateのみで使用できます。 |
 | `duo_remote_flows_enabled` | ブール値 | GitLab Duoリモートフローが有効になっているかどうかを示します。 |
 | `duo_foundational_flows_enabled` | ブール値 | GitLab Duo基本フローが有効になっているかどうかを示します。 |
 | `duo_sast_fp_detection_enabled` | ブール値 | GitLab DuoSAST誤検出判定が有効になっているかどうかを示します。 |
@@ -1563,16 +1563,16 @@ GET /users/:user_id/contributed_projects
 | `requirements_access_level` | 文字列 | 要件機能のアクセスレベル。 |
 | `security_and_compliance_enabled` | ブール値 | セキュリティとコンプライアンス機能が有効になっているかどうかを示します。 |
 | `compliance_frameworks` | 文字列の配列 | プロジェクトに適用されるコンプライアンスフレームワーク。 |
-| `issues_template` | 文字列 | イシューのデフォルトの説明。説明は、GitLab Flavored Markdownを使用して解析されます。PremiumおよびUltimateのみです。 |
-| `merge_requests_template` | 文字列 | マージリクエストの説明のテンプレート。PremiumおよびUltimateのみです。 |
+| `issues_template` | 文字列 | イシューのデフォルトの説明。説明は、GitLab Flavored Markdownを使用して解析されます。PremiumおよびUltimateのみで使用できます。 |
+| `merge_requests_template` | 文字列 | マージリクエストの説明のテンプレート。PremiumおよびUltimateのみで使用できます。 |
 | `merge_pipelines_enabled` | ブール値 | マージパイプラインが有効になっているかどうかを示します。 |
 | `merge_trains_enabled` | ブール値 | マージトレインが有効になっているかどうかを示します。 |
 | `merge_trains_skip_train_allowed` | ブール値 | マージトレインのスキップが許可されているかどうかを示します。 |
 | `max_pipelines_per_merge_train` | 整数 | マージトレインあたりの並列パイプラインの最大数。 |
-| `only_allow_merge_if_all_status_checks_passed` | ブール値 | すべてのステータスチェックが合格した場合にのみマージが許可されるかどうか。Ultimateのみです。 |
+| `only_allow_merge_if_all_status_checks_passed` | ブール値 | すべてのステータスチェックが合格した場合にのみマージが許可されるかどうか。Ultimateのみで使用できます。 |
 | `allow_pipeline_trigger_approve_deployment` | ブール値 | パイプライントリガーがデプロイを承認できるかどうか。 |
 | `prevent_merge_without_jira_issue` | ブール値 | マージに連携されたJiraイシューが必要かどうかを示します。 |
-| `reviewer_assignment_strategy` | 文字列 | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。PremiumおよびUltimateのみです。 |
+| `reviewer_assignment_strategy` | 文字列 | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。PremiumおよびUltimateのみで使用できます。 |
 | `duo_remote_flows_enabled` | ブール値 | GitLab Duoリモートフローが有効になっているかどうかを示します。 |
 | `duo_foundational_flows_enabled` | ブール値 | GitLab Duo基本フローが有効になっているかどうかを示します。 |
 | `duo_sast_fp_detection_enabled` | ブール値 | GitLab DuoSAST誤検出判定が有効になっているかどうかを示します。 |
@@ -2129,7 +2129,7 @@ POST /projects
 | `name`                                             | 文字列  | はい（`path`が指定されていない場合） | 新しいプロジェクトの名前。指定されていない場合はパスと等しくなります。 |
 | `path`                                             | 文字列  | はい（`name`が指定されていない場合） | 新しいプロジェクトのリポジトリ名。指定されていない場合は、名前に基づいて生成されます（小文字とダッシュを使用して生成）。パスの先頭と末尾には特殊文字を使用できません。また、連続する特殊文字を含めることはできません。 |
 | `allow_merge_on_skipped_pipeline`                  | ブール値 | いいえ                             | スキップされたジョブでマージリクエストをマージできるかどうかを設定します。 |
-| `approvals_before_merge`                           | 整数 | いいえ                             | デフォルトでマージリクエストを承認する必要がある承認者の数。承認ルールを設定するには、[マージリクエスト承認API](merge_request_approvals.md)を参照してください。GitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/353097)になりました。PremiumおよびUltimateのみです。 |
+| `approvals_before_merge`                           | 整数 | いいえ                             | デフォルトでマージリクエストを承認する必要がある承認者の数。承認ルールを設定するには、[マージリクエスト承認API](merge_request_approvals.md)を参照してください。GitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/353097)になりました。PremiumおよびUltimateのみで使用できます。 |
 | `auto_cancel_pending_pipelines`                    | 文字列  | いいえ                             | 保留中のパイプラインを自動的にキャンセルします。このアクションは、有効状態と無効状態を切り替えます。ブール値ではありません。 |
 | `auto_devops_deploy_strategy`                      | 文字列  | いいえ                             | 自動デプロイ戦略（`continuous`、`manual`、または`timed_incremental`）。 |
 | `auto_devops_enabled`                              | ブール値 | いいえ                             | このプロジェクトに対してAuto DevOpsを有効にします。 |
@@ -2144,9 +2144,9 @@ POST /projects
 | `description`                                      | 文字列  | いいえ                             | プロジェクトの短い説明。 |
 | `emails_disabled`                                  | ブール値 | いいえ                             | _（非推奨）_ メール通知を無効にします。代わりに`emails_enabled`を使用してください。 |
 | `emails_enabled`                                   | ブール値 | いいえ                             | メール通知を有効にします。 |
-| `external_authorization_classification_label`      | 文字列  | いいえ                             | プロジェクトの分類ラベル。PremiumおよびUltimateのみです。 |
+| `external_authorization_classification_label`      | 文字列  | いいえ                             | プロジェクトの分類ラベル。PremiumおよびUltimateのみで使用できます。 |
 | `group_runners_enabled`                            | ブール値 | いいえ                             | このプロジェクトのグループRunnerを有効にします。 |
-| `group_with_project_templates_id`                  | 整数 | いいえ                             | グループレベルのカスタムテンプレートの場合、すべてのカスタムプロジェクトテンプレートのソースとなるグループのIDを指定します。インスタンスレベルのテンプレートの場合は空のままにします。`use_custom_template`がtrueである必要があります。PremiumおよびUltimateのみです。 |
+| `group_with_project_templates_id`                  | 整数 | いいえ                             | グループレベルのカスタムテンプレートの場合、すべてのカスタムプロジェクトテンプレートのソースとなるグループのIDを指定します。インスタンスレベルのテンプレートの場合は空のままにします。`use_custom_template`がtrueである必要があります。PremiumおよびUltimateのみで使用できます。 |
 | `import_url`                                       | 文字列  | いいえ                             | リポジトリのインポート元のURL。URLの値が空でない場合は、`initialize_with_readme`を`true`に設定しないでください。[エラー](https://gitlab.com/gitlab-org/gitlab/-/issues/360266)（`not a git repository`）が発生する可能性があります。 |
 | `initialize_with_readme`                           | ブール値 | いいえ                             | `README.md`ファイルのみを使用してGitリポジトリを作成するかどうか。デフォルトは`false`です。このブール値がtrueの場合、`import_url`、またはリポジトリの代替コンテンツを指定するこのエンドポイントの他の属性を渡してはなりません。[エラー](https://gitlab.com/gitlab-org/gitlab/-/issues/360266)（`not a git repository`）が発生する可能性があります。 |
 | `issues_enabled`                                   | ブール値 | いいえ                             | _（非推奨）_ このプロジェクト用にイシューを有効にします。代わりに`issues_access_level`を使用してください。 |
@@ -2158,11 +2158,11 @@ POST /projects
 | `merge_trains_enabled`                             | ブール値 | いいえ                             | マージトレインを有効または無効にします。 |
 | `merge_trains_skip_train_allowed`                  | ブール値 | いいえ                             | パイプラインが完了するのを待たずに、マージトレインマージリクエストをマージできるようにします。 |
 | `max_pipelines_per_merge_train`                    | 整数 | いいえ                             | マージトレインあたりの並列パイプラインの最大数。 |
-| `mirror_trigger_builds`                            | ブール値 | いいえ                             | プルミラーリングがビルドをトリガーします。PremiumおよびUltimateのみです。 |
-| `mirror`                                           | ブール値 | いいえ                             | プロジェクトでプルミラーリングを有効にします。PremiumおよびUltimateのみです。 |
+| `mirror_trigger_builds`                            | ブール値 | いいえ                             | プルミラーリングがビルドをトリガーします。PremiumおよびUltimateのみで使用できます。 |
+| `mirror`                                           | ブール値 | いいえ                             | プロジェクトでプルミラーリングを有効にします。PremiumおよびUltimateのみで使用できます。 |
 | `namespace_id`                                     | 整数 | いいえ                             | 新しいプロジェクトのネームスペース。グループIDまたはサブグループIDを指定します。指定しない場合、デフォルトで現在のユーザーのパーソナルネームスペースが使用されます。 |
 | `only_allow_merge_if_all_discussions_are_resolved` | ブール値 | いいえ                             | すべてのディスカッションが解決された場合にのみマージリクエストをマージできるようにするかどうかを設定します。 |
-| `only_allow_merge_if_all_status_checks_passed`     | ブール値 | いいえ                             | すべてのステータスチェックに合格していなければ、マージリクエストのマージをブロックする必要があることを示します。デフォルトはfalseです。機能フラグ`only_allow_merge_if_all_status_checks_passed`をデフォルトで無効にして、GitLab 15.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/369859)されました。Ultimateのみです。 |
+| `only_allow_merge_if_all_status_checks_passed`     | ブール値 | いいえ                             | すべてのステータスチェックに合格していなければ、マージリクエストのマージをブロックする必要があることを示します。デフォルトはfalseです。機能フラグ`only_allow_merge_if_all_status_checks_passed`をデフォルトで無効にして、GitLab 15.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/369859)されました。Ultimateのみで使用できます。 |
 | `only_allow_merge_if_pipeline_succeeds`            | ブール値 | いいえ                             | マージリクエストを成功したパイプラインでのみマージできるようにするかどうかを設定します。この設定は、プロジェクト設定で[**パイプラインが完了している**](../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)という名前になります。 |
 | `packages_enabled`                                 | ブール値 | いいえ                             | GitLab 17.10で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/454759)になりました。パッケージリポジトリ機能を有効または無効にします。代わりに`package_registry_access_level`を使用してください。 |
 | `package_registry_access_level`                    | 文字列  | いいえ                             | パッケージリポジトリ機能を有効または無効にします。 |
@@ -2174,16 +2174,16 @@ POST /projects
 | `repository_storage`                               | 文字列  | いいえ                             | リポジトリが存在するストレージシャード。_（管理者のみ）_  |
 | `request_access_enabled`                           | ブール値 | いいえ                             | ユーザーがメンバーアクセスをリクエストできるようにします。 |
 | `resolve_outdated_diff_discussions`                | ブール値 | いいえ                             | プッシュで変更された行に関するマージリクエスト差分ディスカッションを自動的に解決します。 |
-| `reviewer_assignment_strategy`                     | 文字列  | いいえ                             | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。GitLab 19.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/601621)されました。PremiumおよびUltimateのみです。 |
+| `reviewer_assignment_strategy`                     | 文字列  | いいえ                             | マージリクエストにレビュアーを自動的に割り当てるために使用される戦略。`disabled`、`code_owners`、`dap_powered`のいずれかです。GitLab 19.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/601621)されました。PremiumおよびUltimateのみで使用できます。 |
 | `shared_runners_enabled`                           | ブール値 | いいえ                             | このプロジェクト用にインスタンスRunnerを有効にします。 |
 | `show_default_award_emojis`                        | ブール値 | いいえ                             | デフォルトの絵文字リアクションを表示します。 |
 | `snippets_enabled`                                 | ブール値 | いいえ                             | _（非推奨）_ このプロジェクト用にスニペットを有効にします。代わりに`snippets_access_level`を使用してください。 |
 | `squash_option`                                    | 文字列  | いいえ                             | `never`、`always`、`default_on`、`default_off`のいずれかです。 |
 | `tag_list`                                         | 配列   | いいえ                             | プロジェクトのタグのリスト。最終的にプロジェクトに割り当てる必要のあるタグの配列を指定します。GitLab 14.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/328226)になりました。代わりに`topics`を使用してください。 |
 | `template_name`                                    | 文字列  | いいえ                             | `use_custom_template`を指定せずに使用する場合は、[組み込みプロジェクトテンプレート](../user/project/_index.md#create-a-project-from-a-built-in-template)の名前。`use_custom_template`とともに使用する場合は、カスタムプロジェクトテンプレートの名前。 |
-| `template_project_id`                              | 整数 | いいえ                             | `use_custom_template`とともに使用する場合は、カスタムプロジェクトテンプレートのプロジェクトID。プロジェクトIDを使用する方法は、`template_name`を使用する方法よりも推奨されます。これは、`template_name`はあいまいになる可能性があるためです。PremiumおよびUltimateのみです。 |
+| `template_project_id`                              | 整数 | いいえ                             | `use_custom_template`とともに使用する場合は、カスタムプロジェクトテンプレートのプロジェクトID。プロジェクトIDを使用する方法は、`template_name`を使用する方法よりも推奨されます。これは、`template_name`はあいまいになる可能性があるためです。PremiumおよびUltimateのみで使用できます。 |
 | `topics`                                           | 配列   | いいえ                             | プロジェクトのトピックのリスト。最終的にプロジェクトに割り当てる必要のあるトピックの配列を指定します。 |
-| `use_custom_template`                              | ブール値 | いいえ                             | カスタム[インスタンス](../administration/project_templates.md)プロジェクトテンプレートまたは[グループ](../user/group/custom_project_templates.md)（`group_with_project_templates_id`付き）プロジェクトテンプレートのいずれかを使用します。PremiumおよびUltimateのみです。 |
+| `use_custom_template`                              | ブール値 | いいえ                             | カスタム[インスタンス](../administration/project_templates.md)プロジェクトテンプレートまたは[グループ](../user/group/custom_project_templates.md)（`group_with_project_templates_id`付き）プロジェクトテンプレートのいずれかを使用します。PremiumおよびUltimateのみで使用できます。 |
 | `visibility`                                       | 文字列  | いいえ                             | [プロジェクトの表示レベル](#project-visibility-level)を参照してください。 |
 | `warn_about_potentially_unwanted_characters`       | ブール値 | いいえ                             | このプロジェクトで不要である可能性がある文字の使用に関する警告を有効にします。 |
 | `wiki_enabled`                                     | ブール値 | いいえ                             | _（非推奨）_ このプロジェクト用にWikiを有効にします。代わりに`wiki_access_level`を使用してください。 |
@@ -2232,7 +2232,7 @@ POST /projects/user/:user_id
 | `name`                                             | 文字列  | はい      | 新しいプロジェクトの名前。 |
 | `user_id`                                          | 整数 | はい      | プロジェクトオーナーのユーザーID。 |
 | `allow_merge_on_skipped_pipeline`                  | ブール値 | いいえ       | スキップされたジョブでマージリクエストをマージできるかどうかを設定します。 |
-| `approvals_before_merge`                           | 整数 | いいえ       | デフォルトでマージリクエストを承認する必要がある承認者の数。GitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/353097)になりました。承認ルールを設定するには、[マージリクエスト承認API](merge_request_approvals.md)を参照してください。PremiumおよびUltimateのみです。 |
+| `approvals_before_merge`                           | 整数 | いいえ       | デフォルトでマージリクエストを承認する必要がある承認者の数。GitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/353097)になりました。承認ルールを設定するには、[マージリクエスト承認API](merge_request_approvals.md)を参照してください。PremiumおよびUltimateのみで使用できます。 |
 | `auto_cancel_pending_pipelines`                    | 文字列  | いいえ       | 保留中のパイプラインを自動的にキャンセルします。このアクションは、有効状態と無効状態を切り替えます。ブール値ではありません。 |
 | `auto_devops_deploy_strategy`                      | 文字列  | いいえ       | 自動デプロイ戦略（`continuous`、`manual`、または`timed_incremental`）。 |
 | `auto_devops_enabled`                              | ブール値 | いいえ       | このプロジェクトに対してAuto DevOpsを有効にします。 |
@@ -2247,9 +2247,9 @@ POST /projects/user/:user_id
 | `emails_disabled`                                  | ブール値 | いいえ       | _（非推奨）_ メール通知を無効にします。代わりに`emails_enabled`を使用してください。 |
 | `emails_enabled`                                   | ブール値 | いいえ       | メール通知を有効にします。 |
 | `enforce_auth_checks_on_uploads`                   | ブール値 | いいえ       | アップロード時に[認証チェック](../security/user_file_uploads.md#enable-authorization-checks-for-all-media-files)を強制します。 |
-| `external_authorization_classification_label`      | 文字列  | いいえ       | プロジェクトの分類ラベル。PremiumおよびUltimateのみです。 |
+| `external_authorization_classification_label`      | 文字列  | いいえ       | プロジェクトの分類ラベル。PremiumおよびUltimateのみで使用できます。 |
 | `group_runners_enabled`                            | ブール値 | いいえ       | このプロジェクトのグループRunnerを有効にします。 |
-| `group_with_project_templates_id`                  | 整数 | いいえ       | グループレベルのカスタムテンプレートの場合、すべてのカスタムプロジェクトテンプレートのソースとなるグループのIDを指定します。インスタンスレベルのテンプレートの場合は空のままにします。`use_custom_template`がtrueである必要があります。PremiumおよびUltimateのみです。 |
+| `group_with_project_templates_id`                  | 整数 | いいえ       | グループレベルのカスタムテンプレートの場合、すべてのカスタムプロジェクトテンプレートのソースとなるグループのIDを指定します。インスタンスレベルのテンプレートの場合は空のままにします。`use_custom_template`がtrueである必要があります。PremiumおよびUltimateのみで使用できます。 |
 | `import_url`                                       | 文字列  | いいえ       | リポジトリのインポート元のURL。 |
 | `initialize_with_readme`                           | ブール値 | いいえ       | デフォルトでは`false`です。 |
 | `issue_branch_template`                            | 文字列  | いいえ       | [イシューから作成されたブランチ](../user/project/merge_requests/creating_merge_requests.md#from-an-issue)の名前を提案するために使用されるテンプレート。_（GitLab 15.6で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/21243)されました）_  |
@@ -2260,11 +2260,11 @@ POST /projects/user/:user_id
 | `merge_method`                                     | 文字列  | いいえ       | プロジェクトの[マージ方法](../user/project/merge_requests/methods/_index.md)を設定します。`merge`（マージコミット）、`rebase_merge`（半線形履歴を使用するマージコミット）、または`ff`（早送りマージ）を指定できます。 |
 | `merge_requests_enabled`                           | ブール値 | いいえ       | _（非推奨）_ このプロジェクト用にマージリクエストを有効にします。代わりに`merge_requests_access_level`を使用してください。 |
 | `mr_default_title_template`                        | 文字列  | いいえ       | [テンプレート](../user/project/merge_requests/title_templates.md)はマージリクエストのデフォルトタイトルを設定するために使用されます。 |
-| `mirror_trigger_builds`                            | ブール値 | いいえ       | プルミラーリングがビルドをトリガーします。PremiumおよびUltimateのみです。 |
-| `mirror`                                           | ブール値 | いいえ       | プロジェクトでプルミラーリングを有効にします。PremiumおよびUltimateのみです。 |
+| `mirror_trigger_builds`                            | ブール値 | いいえ       | プルミラーリングがビルドをトリガーします。PremiumおよびUltimateのみで使用できます。 |
+| `mirror`                                           | ブール値 | いいえ       | プロジェクトでプルミラーリングを有効にします。PremiumおよびUltimateのみで使用できます。 |
 | `namespace_id`                                     | 整数 | いいえ       | 新しいプロジェクトのネームスペース（デフォルトは現在のユーザーのネームスペース）。 |
 | `only_allow_merge_if_all_discussions_are_resolved` | ブール値 | いいえ       | すべてのディスカッションが解決された場合にのみマージリクエストをマージできるようにするかどうかを設定します。 |
-| `only_allow_merge_if_all_status_checks_passed`     | ブール値 | いいえ       | すべてのステータスチェックに合格していなければ、マージリクエストのマージをブロックする必要があることを示します。デフォルトはfalseです。機能フラグ`only_allow_merge_if_all_status_checks_passed`をデフォルトで無効にして、GitLab 15.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/369859)されました。Ultimateのみです。 |
+| `only_allow_merge_if_all_status_checks_passed`     | ブール値 | いいえ       | すべてのステータスチェックに合格していなければ、マージリクエストのマージをブロックする必要があることを示します。デフォルトはfalseです。機能フラグ`only_allow_merge_if_all_status_checks_passed`をデフォルトで無効にして、GitLab 15.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/369859)されました。Ultimateのみで使用できます。 |
 | `only_allow_merge_if_pipeline_succeeds`            | ブール値 | いいえ       | マージリクエストを成功したジョブのみとマージできるようにするかどうかを設定します。 |
 | `packages_enabled`                                 | ブール値 | いいえ       | GitLab 17.10で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/454759)になりました。パッケージリポジトリ機能を有効または無効にします。代わりに`package_registry_access_level`を使用してください。 |
 | `package_registry_access_level`                    | 文字列  | いいえ       | パッケージリポジトリ機能を有効または無効にします。 |
@@ -2286,7 +2286,7 @@ POST /projects/user/:user_id
 | `tag_list`                                         | 配列   | いいえ       | _（GitLab 14.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/328226)になりました）_ プロジェクトのタグのリスト。最終的にプロジェクトに割り当てる必要があるタグの配列を指定します。代わりに`topics`を使用してください。 |
 | `template_name`                                    | 文字列  | いいえ       | `use_custom_template`を指定せずに使用する場合は、[組み込みプロジェクトテンプレート](../user/project/_index.md#create-a-project-from-a-built-in-template)の名前。`use_custom_template`とともに使用する場合は、カスタムプロジェクトテンプレートの名前。 |
 | `topics`                                           | 配列   | いいえ       | プロジェクトのトピックのリスト。 |
-| `use_custom_template`                              | ブール値 | いいえ       | カスタム[インスタンス](../administration/project_templates.md)プロジェクトテンプレートまたは[グループ](../user/group/custom_project_templates.md)（`group_with_project_templates_id`付き）プロジェクトテンプレートのいずれかを使用します。PremiumおよびUltimateのみです。 |
+| `use_custom_template`                              | ブール値 | いいえ       | カスタム[インスタンス](../administration/project_templates.md)プロジェクトテンプレートまたは[グループ](../user/group/custom_project_templates.md)（`group_with_project_templates_id`付き）プロジェクトテンプレートのいずれかを使用します。PremiumおよびUltimateのみで使用できます。 |
 | `visibility`                                       | 文字列  | いいえ       | [プロジェクトの表示レベル](#project-visibility-level)を参照してください。 |
 | `warn_about_potentially_unwanted_characters`       | ブール値 | いいえ       | このプロジェクトで不要である可能性がある文字の使用に関する警告を有効にします。 |
 | `wiki_enabled`                                     | ブール値 | いいえ       | _（非推奨）_ このプロジェクト用にWikiを有効にします。代わりに`wiki_access_level`を使用してください。 |
@@ -2321,13 +2321,13 @@ PUT /projects/:id
 |:---------------------------------------------------|:------------------|:---------|:------------|
 | `id`                                               | 整数または文字列 | はい      | プロジェクトのIDまたは[URLエンコードされたパス](rest/_index.md#namespaced-paths)。 |
 | `allow_merge_on_skipped_pipeline`                  | ブール値           | いいえ       | スキップされたジョブでマージリクエストをマージできるかどうかを設定します。 |
-| `allow_pipeline_trigger_approve_deployment`        | ブール値           | いいえ       | パイプラインのトリガー元がデプロイを承認できるかどうかを設定します。PremiumおよびUltimateのみです。 |
-| `only_allow_merge_if_all_status_checks_passed`     | ブール値           | いいえ       | すべてのステータスチェックに合格していなければ、マージリクエストのマージをブロックする必要があることを示します。デフォルトはfalseです。<br/><br/>機能フラグ`only_allow_merge_if_all_status_checks_passed`をデフォルトで無効にして、GitLab 15.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/369859)されました。この機能フラグは、GitLab 15.9でデフォルトで有効になりました。Ultimateのみです。 |
-| `approvals_before_merge`                           | 整数           | いいえ       | デフォルトでマージリクエストを承認する必要がある承認者の数。GitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/353097)になりました。承認ルールを設定するには、[マージリクエスト承認API](merge_request_approvals.md)を参照してください。PremiumおよびUltimateのみです。 |
+| `allow_pipeline_trigger_approve_deployment`        | ブール値           | いいえ       | パイプラインのトリガー元がデプロイを承認できるかどうかを設定します。PremiumおよびUltimateのみで使用できます。 |
+| `only_allow_merge_if_all_status_checks_passed`     | ブール値           | いいえ       | すべてのステータスチェックに合格していなければ、マージリクエストのマージをブロックする必要があることを示します。デフォルトはfalseです。<br/><br/>機能フラグ`only_allow_merge_if_all_status_checks_passed`をデフォルトで無効にして、GitLab 15.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/369859)されました。この機能フラグは、GitLab 15.9でデフォルトで有効になりました。Ultimateのみで使用できます。 |
+| `approvals_before_merge`                           | 整数           | いいえ       | デフォルトでマージリクエストを承認する必要がある承認者の数。GitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/353097)になりました。承認ルールを設定するには、[マージリクエスト承認API](merge_request_approvals.md)を参照してください。PremiumおよびUltimateのみで使用できます。 |
 | `auto_cancel_pending_pipelines`                    | 文字列            | いいえ       | 保留中のパイプラインを自動的にキャンセルします。このアクションは、有効状態と無効状態を切り替えます。ブール値ではありません。 |
 | `auto_devops_deploy_strategy`                      | 文字列            | いいえ       | 自動デプロイ戦略（`continuous`、`manual`、または`timed_incremental`）。 |
 | `auto_devops_enabled`                              | ブール値           | いいえ       | このプロジェクトに対してAuto DevOpsを有効にします。 |
-| `auto_duo_code_review_enabled`                     | ブール値           | いいえ       | マージリクエストでGitLab Duoによる自動レビューを有効にします。[GitLab Duoを使用してコードレビューをする](../user/project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code)を参照してください。Ultimateのみです。 |
+| `auto_duo_code_review_enabled`                     | ブール値           | いいえ       | マージリクエストでGitLab Duoによる自動レビューを有効にします。[GitLab Duoを使用してコードレビューをする](../user/project/merge_requests/duo_in_merge_requests.md#use-gitlab-duo-to-review-your-code)を参照してください。Ultimateのみで使用できます。 |
 | `autoclose_referenced_issues`                      | ブール値           | いいえ       | デフォルトブランチで参照されているイシューを自動的にクローズするかどうかを設定します。 |
 | `avatar`                                           | 混合             | いいえ       | プロジェクトのアバターの画像ファイル。 |
 | `build_git_strategy`                               | 文字列            | いいえ       | Git戦略。`fetch`がデフォルトです。 |
@@ -2341,7 +2341,7 @@ PUT /projects/:id
 | `ci_allow_fork_pipelines_to_run_in_parent_project` | ブール値           | いいえ       | [フォークからのマージリクエストに対して親プロジェクトでパイプラインを実行する](../ci/pipelines/merge_request_pipelines.md#run-pipelines-in-the-parent-project)を有効または無効にします。_（GitLab 15.3で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/325189)されました）_  |
 | `ci_id_token_sub_claim_components`                 | 配列             | いいえ       | [IDトークン](../ci/secrets/id_token_authentication.md)の`sub`クレームに含まれるフィールド。`project_path`または`project_id`で始まる配列を受け入れます。この配列には、`ref_type`、`ref`、`ref_protected`、`environment_protected`、および`deployment_tier`も含まれる場合があります。`["project_path", "ref_type", "ref"]`がデフォルトです。GitLab 17.10で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/477260)されました。`environment_protected`および`deployment_tier`のサポートはGitLab 18.7で導入されました。最初のコンポーネントとしての`project_id`のサポートはGitLab 19.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/600358)されました。 |
 | `ci_separated_caches`                              | ブール値           | いいえ       | キャッシュをブランチの保護状態に応じて[分離](../ci/caching/_index.md#cache-key-names)するかどうかを設定します。 |
-| `ci_restrict_pipeline_cancellation_role`           | 文字列            | いいえ       | [パイプラインまたはジョブをキャンセルするために必要なロール](../ci/pipelines/settings.md#restrict-roles-that-can-cancel-pipelines-or-jobs)を設定します。`developer`、`maintainer`、`no_one`のいずれかです。GitLab 16.8で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/429921)されました。PremiumおよびUltimateのみです。 |
+| `ci_restrict_pipeline_cancellation_role`           | 文字列            | いいえ       | [パイプラインまたはジョブをキャンセルするために必要なロール](../ci/pipelines/settings.md#restrict-roles-that-can-cancel-pipelines-or-jobs)を設定します。`developer`、`maintainer`、`no_one`のいずれかです。GitLab 16.8で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/429921)されました。PremiumおよびUltimateのみで使用できます。 |
 | `ci_pipeline_variables_minimum_override_role`      | 文字列            | いいえ       | 変数をオーバーライドできるロールを指定できます。`owner`、`maintainer`、`developer`、`no_one_allowed`のいずれかです。GitLab 17.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/440338)されました。GitLab 17.1～17.7では、`restrict_user_defined_variables`を有効にする必要があります。 |
 | `ci_push_repository_for_job_token_allowed`         | ブール値           | いいえ       | ジョブトークンを使用してプロジェクトリポジトリにプロジェクトをプッシュする機能を有効または無効にします。GitLab 17.2で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/389060)されました。 |
 | `container_expiration_policy_attributes`           | ハッシュ              | いいえ       | このプロジェクト用のイメージのクリーンアップポリシーを更新します。`cadence`（文字列）、`keep_n`（整数）、`older_than`（文字列）、`name_regex`（文字列）、`name_regex_delete`（文字列）、`name_regex_keep`（文字列）、`enabled`（ブール値）を指定できます。 |
@@ -2354,12 +2354,12 @@ PUT /projects/:id
 | `emails_disabled`                                  | ブール値           | いいえ       | _（非推奨）_ メール通知を無効にします。代わりに`emails_enabled`を使用してください。 |
 | `emails_enabled`                                   | ブール値           | いいえ       | メール通知を有効にします。 |
 | `enforce_auth_checks_on_uploads`                   | ブール値           | いいえ       | アップロード時に[認証チェック](../security/user_file_uploads.md#enable-authorization-checks-for-all-media-files)を強制します。 |
-| `external_authorization_classification_label`      | 文字列            | いいえ       | プロジェクトの分類ラベル。PremiumおよびUltimateのみです。 |
+| `external_authorization_classification_label`      | 文字列            | いいえ       | プロジェクトの分類ラベル。PremiumおよびUltimateのみで使用できます。 |
 | `group_runners_enabled`                            | ブール値           | いいえ       | このプロジェクトのグループRunnerを有効にします。 |
 | `import_url`                                       | 文字列            | いいえ       | リポジトリのインポート元URL。 |
 | `issues_enabled`                                   | ブール値           | いいえ       | _（非推奨）_ このプロジェクト用にイシューを有効にします。代わりに`issues_access_level`を使用してください。 |
-| `issues_template` | 文字列 | いいえ | 新しいイシューのデフォルトの説明。GitLab Flavored Markdownとしてフォーマットされます。PremiumおよびUltimateのみです。 |
-| `merge_requests_template` | 文字列 | いいえ | 新しいマージリクエストのデフォルトの説明。GitLab Flavored Markdownとしてフォーマットされます。PremiumおよびUltimateのみです。 |
+| `issues_template` | 文字列 | いいえ | 新しいイシューのデフォルトの説明。GitLab Flavored Markdownとしてフォーマットされます。PremiumおよびUltimateのみで使用できます。 |
+| `merge_requests_template` | 文字列 | いいえ | 新しいマージリクエストのデフォルトの説明。GitLab Flavored Markdownとしてフォーマットされます。PremiumおよびUltimateのみで使用できます。 |
 | `jobs_enabled`                                     | ブール値           | いいえ       | _（非推奨）_ このプロジェクト用にジョブを有効にします。代わりに`builds_access_level`を使用してください。 |
 | `keep_latest_artifact`                             | ブール値           | いいえ       | このプロジェクトの最新のアーティファクトを保持する機能を無効または有効にします。 |
 | `lfs_enabled`                                      | ブール値           | いいえ       | LFSを有効にします。 |
@@ -2372,19 +2372,19 @@ PUT /projects/:id
 | `merge_trains_enabled`                             | ブール値           | いいえ       | マージトレインを有効または無効にします。 |
 | `merge_trains_skip_train_allowed`                  | ブール値           | いいえ       | パイプラインが完了するのを待たずに、マージトレインマージリクエストをマージできるようにします。 |
 | `max_pipelines_per_merge_train`                    | 整数           | いいえ       | マージトレインあたりの並列パイプラインの最大数。 |
-| `mirror_overwrites_diverged_branches`              | ブール値           | いいえ       | プルミラーが、分岐したブランチを上書きします。PremiumおよびUltimateのみです。 |
-| `mirror_trigger_builds`                            | ブール値           | いいえ       | プルミラーリングがビルドをトリガーします。PremiumおよびUltimateのみです。 |
+| `mirror_overwrites_diverged_branches`              | ブール値           | いいえ       | プルミラーが、分岐したブランチを上書きします。PremiumおよびUltimateのみで使用できます。 |
+| `mirror_trigger_builds`                            | ブール値           | いいえ       | プルミラーリングがビルドをトリガーします。PremiumおよびUltimateのみで使用できます。 |
 | `mirror_user_id`                                   | 整数           | いいえ       | プルミラーイベントに関連するすべてのアクティビティを担当するユーザー。_（管理者のみ）_ PremiumとUltimateプランのみ。 |
-| `mirror`                                           | ブール値           | いいえ       | プロジェクトでプルミラーリングを有効にします。PremiumおよびUltimateのみです。 |
+| `mirror`                                           | ブール値           | いいえ       | プロジェクトでプルミラーリングを有効にします。PremiumおよびUltimateのみで使用できます。 |
 | `mr_default_target_self`                           | ブール値           | いいえ       | フォークされたプロジェクトの場合、マージリクエストのターゲットをこのプロジェクトに設定します。`false`の場合、ターゲットはアップストリームプロジェクトになります。 |
 | `name`                                             | 文字列            | いいえ       | プロジェクト名。 |
 | `only_allow_merge_if_all_discussions_are_resolved` | ブール値           | いいえ       | すべてのディスカッションが解決された場合にのみマージリクエストをマージできるようにするかどうかを設定します。 |
 | `only_allow_merge_if_pipeline_succeeds`            | ブール値           | いいえ       | マージリクエストを成功したジョブのみとマージできるようにするかどうかを設定します。 |
-| `only_mirror_protected_branches`                   | ブール値           | いいえ       | 保護ブランチのみをミラーリングします。PremiumおよびUltimateのみです。 |
+| `only_mirror_protected_branches`                   | ブール値           | いいえ       | 保護ブランチのみをミラーリングします。PremiumおよびUltimateのみで使用できます。 |
 | `packages_enabled`                                 | ブール値           | いいえ       | GitLab 17.10で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/454759)になりました。パッケージリポジトリ機能を有効または無効にします。代わりに`package_registry_access_level`を使用してください。 |
 | `package_registry_access_level`                    | 文字列  | いいえ                 | パッケージリポジトリ機能を有効または無効にします。 |
 | `path`                                             | 文字列            | いいえ       | プロジェクトのカスタムリポジトリ名。デフォルトでは、名前に基づいて生成されます。 |
-| `prevent_merge_without_jira_issue`                 | ブール値           | いいえ       | マージリクエストで、Jiraからの関連イシューを必須にするかどうかを設定します。Ultimateのみです。 |
+| `prevent_merge_without_jira_issue`                 | ブール値           | いいえ       | マージリクエストで、Jiraからの関連イシューを必須にするかどうかを設定します。Ultimateのみで使用できます。 |
 | `printing_merge_request_link_enabled`              | ブール値           | いいえ       | コマンドラインからプッシュするときに、マージリクエストを作成/表示するためのリンクを表示します。 |
 | `protect_merge_request_pipelines`                  | ブール値           | いいえ       | [control access to protected variables and runners](../ci/pipelines/merge_request_pipelines.md#control-access-to-protected-variables-and-runners)を有効または無効にします。 |
 | `public_builds`                                    | ブール値           | いいえ       | _（非推奨）_ `true`の場合、プロジェクトメンバー以外のユーザーもジョブを表示できます。代わりに`public_jobs`を使用してください。 |
@@ -2399,7 +2399,7 @@ PUT /projects/:id
 | `show_default_award_emojis`                        | ブール値           | いいえ       | デフォルトの絵文字リアクションを表示します。 |
 | `snippets_enabled`                                 | ブール値           | いいえ       | _（非推奨）_ このプロジェクト用にスニペットを有効にします。代わりに`snippets_access_level`を使用してください。 |
 | `issue_branch_template`                            | 文字列            | いいえ       | [イシューから作成されたブランチ](../user/project/merge_requests/creating_merge_requests.md#from-an-issue)の名前を提案するために使用されるテンプレート。_（GitLab 15.6で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/21243)されました）_  |
-| `spp_repository_pipeline_access`                   | ブール値           | いいえ       | ユーザーとトークンに、このプロジェクトからセキュリティポリシーの設定をフェッチするための読み取り専用アクセスを許可します。このプロジェクトをセキュリティポリシーソースとして使用するプロジェクトで、セキュリティポリシーを適用するために必要です。Ultimateのみです。 |
+| `spp_repository_pipeline_access`                   | ブール値           | いいえ       | ユーザーとトークンに、このプロジェクトからセキュリティポリシーの設定をフェッチするための読み取り専用アクセスを許可します。このプロジェクトをセキュリティポリシーソースとして使用するプロジェクトで、セキュリティポリシーを適用するために必要です。Ultimateのみで使用できます。 |
 | `squash_commit_template`                           | 文字列            | いいえ       | マージリクエストでスカッシュコミットメッセージを作成するために使用される[テンプレート](../user/project/merge_requests/commit_templates.md)。 |
 | `squash_option`                                    | 文字列            | いいえ       | `never`、`always`、`default_on`、`default_off`のいずれかです。 |
 | `suggestion_commit_message`                        | 文字列            | いいえ       | マージリクエストの提案を適用するために使用されるコミットメッセージ。 |
@@ -2819,7 +2819,7 @@ curl --request POST \
 
 {{< history >}}
 
-- GitLab 16.0で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/389557)になりました。PremiumおよびUltimateのみです。
+- GitLab 16.0で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/389557)になりました。PremiumおよびUltimateのみで使用できます。
 - GitLab 18.0で、GitLab PremiumからGitLab Freeに[移行](https://gitlab.com/groups/gitlab-org/-/epics/17208)しました。
 
 {{< /history >}}

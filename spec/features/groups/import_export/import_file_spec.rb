@@ -21,7 +21,7 @@ RSpec.describe 'Import/Export - Group Import', :with_current_organization, :js, 
   end
 
   context 'when the user uploads a valid export file' do
-    let(:file) { File.join(Rails.root, 'spec', %w[fixtures group_export.tar.gz]) }
+    let(:file) { Rails.root.join('spec/fixtures/group_export.tar.gz').to_s }
 
     context 'when using the pre-filled path', :sidekiq_inline do
       it 'successfully imports the group' do
@@ -93,7 +93,7 @@ RSpec.describe 'Import/Export - Group Import', :with_current_organization, :js, 
   end
 
   context 'when the user uploads an invalid export file' do
-    let(:file) { File.join(Rails.root, 'spec', %w[fixtures big-image.png]) }
+    let(:file) { Rails.root.join('spec/fixtures/big-image.png').to_s }
 
     it 'displays an error' do
       visit new_group_path

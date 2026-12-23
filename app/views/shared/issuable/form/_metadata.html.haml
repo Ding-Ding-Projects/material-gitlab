@@ -25,11 +25,12 @@
 
       = render_if_exists "shared/issuable/form/merge_request_blocks", issuable: issuable, form: form
 
-      - if issuable.is_a?(MergeRequest)
+      - if issuable.is_a?(MergeRequest) && !issuable.merged?
         .row
-          = form.label :merge_after, s_('MergeRequests|Merge can start'), class: 'gl-col-12'
+          = form.label :merge_after, s_('MergeRequests|Merge schedule'), class: 'gl-col-12'
           .js-merge-request-schedule-input{ data: {
             merge_after: issuable.merge_schedule&.merge_after&.strftime('%Y-%m-%dT%H:%M%z'),
+            merge_before: issuable.merge_schedule&.merge_before&.strftime('%Y-%m-%dT%H:%M%z'),
             param_key: issuable.class.model_name.param_key
           } }
           %p.gl-text-subtle.gl-col-12= s_('MergeRequests|Requires that merge checks pass.')

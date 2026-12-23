@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
-group: DAP Repository Flows
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: DAP Adoption
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Repository X-Ray gives Code Suggestions more insight into your project's codebase and dependencies.
 title: Repository X-Ray with Code Suggestions
 ---
@@ -32,8 +32,10 @@ in code suggestions that integrate more seamlessly and follow best practices for
 
 {{< /history >}}
 
-When you push a new commit to your project's default branch, Repository X-Ray triggers a background job.
-This job scans and parses the applicable configuration files in your repository.
+When you push a new commit to your project's default branch, Repository X-Ray triggers a background job
+that scans and parses the applicable configuration files in your repository. To reduce load, scans are
+throttled to at most one per day for each project. If you push again within that day,
+one more scan is scheduled for when the current one-day window ends, so your changes are still picked up.
 
 Typically, only one scanning job runs at a time in each project. If a second scan is triggered while a
 scan is already in progress, that second scan waits until the first scan is complete before executing.
@@ -54,6 +56,12 @@ The Repository X-Ray service is automatically enabled if your project has access
 
 ## Supported languages and dependency managers
 
+{{< history >}}
+
+- Maximum number of Python Pip configuration files [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/636137) in GitLab 19.6.
+
+{{< /history >}}
+
 The Repository X-Ray searches a maximum of two directory levels from the repository's root. For example, it supports `Gemfile.lock`, `api/Gemfile.lock`, or `api/client/Gemfile.lock`, but not `api/v1/client/Gemfile.lock`. For each language, only the first matching dependency manager is processed. Where available, lock files take precedence over their non-lock file counterparts.
 
 | Language   | Dependency manager | Configuration file                  | GitLab version |
@@ -69,10 +77,8 @@ The Repository X-Ray searches a maximum of two directory levels from the reposit
 | Kotlin     | Gradle             | `build.gradle.kts`                  | 17.5 or later  |
 | PHP        | Composer           | `composer.lock`, `composer.json`    | 17.5 or later  |
 | Python     | Conda              | `environment.yml`                   | 17.5 or later  |
-| Python     | Pip                | `*requirements*.txt` <sup>1</sup>   | 17.5 or later  |
+| Python     | Pip                | `*requirements*.txt`[^pip-configuration-files]   | 17.5 or later  |
 | Python     | Poetry             | `poetry.lock`, `pyproject.toml`     | 17.5 or later  |
 | Ruby       | RubyGems           | `Gemfile.lock`                      | 17.4 or later  |
 
-Footnotes:
-
-1. For Python Pip, all configuration files matching the `*requirements*.txt` glob pattern are processed.
+[^pip-configuration-files]: For Python Pip, Repository X-Ray processes up to 10 configuration files that match the `*requirements*.txt` glob pattern, starting with the files nearest the repository root.

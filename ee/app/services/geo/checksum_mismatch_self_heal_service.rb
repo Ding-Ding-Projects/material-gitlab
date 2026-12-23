@@ -9,6 +9,8 @@ module Geo
   # Trust boundary: the request originates from a secondary over the Geo API,
   # so entries are treated as untrusted. A record is only re-verified when the
   # primary can independently confirm it is worth doing - see `#eligible?`.
+  # Marking a repository suspected skips that check on purpose: the mark only asks
+  # the next verification to compare replica checksums.
   # Flipping an eligible record to `verification_pending` removes it from the
   # succeeded/failed candidate set, so concurrent or duplicate reports for the
   # same record are naturally no-ops.
@@ -42,25 +44,33 @@ module Geo
 
     def heal_replicable(replicable_name, entries)
       replicator_class = ::Gitlab::Geo::Replicator.for_replicable_name(replicable_name)
-      model = replicator_class.model
+      mark_suspected = replicator_class.include?(::Geo::RepositoryReplicatorStrategy) &&
+        ::Gitlab::Geo.replica_checksum_comparison_enabled?
       by_id = entries.index_by { |entry| entry[:replicable_id] }
 
-      records_for(model, by_id.keys).sum { |record| heal_record(record, by_id[record.id]) ? 1 : 0 }
+      records_for(replicator_class, by_id.keys, mark_suspected).sum do |record|
+        heal_record(record, by_id[record.id], mark_suspected) ? 1 : 0
+      end
     rescue NotImplementedError
       log_info('Unknown replicable_name reported for checksum mismatch self-heal', replicable_name: replicable_name)
       0
     end
 
-    # rubocop:disable CodeReuse/ActiveRecord -- resolving the replicator's model dynamically by replicable_name, so there is no model class to place this on
-    def records_for(model, ids)
-      scope = model.where(model.primary_key => ids)
-      scope = scope.includes(model.active_record_state_association.name) if model.separate_verification_state_table?
-      scope
-    end
-    # rubocop:enable CodeReuse/ActiveRecord
+    def records_for(replicator_class, ids, preload_storage)
+      records = replicator_class.model.primary_key_in(ids).with_state_details.to_a
+      return records unless preload_storage
 
-    def heal_record(record, entry)
+      associations = replicator_class.replica_comparison_storage_associations
+      return records if associations.empty?
+
+      ActiveRecord::Associations::Preloader.new(records: records, associations: associations).call
+
+      records
+    end
+
+    def heal_record(record, entry, mark_suspected)
       state = record.verification_state_object
+      mark_replica_comparison_suspected(state, entry) if mark_suspected && !plain_gitaly_storage?(record)
       return false unless eligible?(state, entry)
 
       state.verification_pending!
@@ -73,6 +83,30 @@ module Geo
       )
 
       true
+    end
+
+    def plain_gitaly_storage?(record)
+      storage = record.replicator.replica_comparison_storage
+
+      plain_gitaly_by_storage.fetch(storage) do
+        plain_gitaly_by_storage[storage] = ::Gitlab::Geo::PlainGitalyStorageCache.cached?(storage)
+      end
+    end
+
+    def plain_gitaly_by_storage
+      @plain_gitaly_by_storage ||= {}
+    end
+
+    # @note Runs before `eligible?`, so a repository verified within the cooldown is still marked.
+    def mark_replica_comparison_suspected(state, entry)
+      return unless state.mark_replica_comparison_suspected!
+
+      log_info(
+        'Marked repository as suspected for replica checksum comparison',
+        replicable_name: entry[:replicable_name],
+        replicable_id: entry[:replicable_id],
+        geo_node_id: geo_node_id
+      )
     end
 
     def eligible?(state, entry)

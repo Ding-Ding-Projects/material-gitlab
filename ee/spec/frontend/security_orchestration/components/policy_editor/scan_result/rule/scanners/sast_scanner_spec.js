@@ -81,8 +81,10 @@ describe('SastScanner', () => {
       expect(findSeverityFilter().props('selected')).toEqual(['high', 'critical']);
     });
 
-    it('renders status filters when vulnerability states are present', () => {
-      expect(findStatusFilters().exists()).toBe(true);
+    describe('when vulnerability states are present', () => {
+      it('renders status filters', () => {
+        expect(findStatusFilters().exists()).toBe(true);
+      });
     });
 
     it('renders attribute filter with false_positive attribute', () => {
@@ -97,14 +99,16 @@ describe('SastScanner', () => {
       createComponent();
     });
 
-    it('emits changed event when severity levels change', () => {
-      const severityLevels = ['critical'];
+    describe('when severity levels change', () => {
+      it('emits changed event', () => {
+        const severityLevels = ['critical'];
 
-      findSeverityFilter().vm.$emit('input', severityLevels);
+        findSeverityFilter().vm.$emit('input', severityLevels);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toMatchObject({
-        severity_levels: severityLevels,
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toMatchObject({
+          severity_levels: severityLevels,
+        });
       });
     });
 
@@ -116,31 +120,37 @@ describe('SastScanner', () => {
         });
       });
 
-      it('emits changed event when status filters change', () => {
-        const payload = { [NEWLY_DETECTED]: ['new_needs_triage'] };
+      describe('when status filters change', () => {
+        it('emits changed event', () => {
+          const payload = { [NEWLY_DETECTED]: ['new_needs_triage'] };
 
-        findStatusFilters().vm.$emit('input', payload);
+          findStatusFilters().vm.$emit('input', payload);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_states');
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_states');
+        });
       });
 
-      it('emits changed event when status group changes', () => {
-        const payload = {
-          [NEWLY_DETECTED]: ['new_needs_triage'],
-          [PREVIOUSLY_EXISTING]: null,
-        };
+      describe('when status group changes', () => {
+        it('emits changed event', () => {
+          const payload = {
+            [NEWLY_DETECTED]: ['new_needs_triage'],
+            [PREVIOUSLY_EXISTING]: null,
+          };
 
-        findStatusFilters().vm.$emit('change-status-group', payload);
+          findStatusFilters().vm.$emit('change-status-group', payload);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_states');
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_states');
+        });
       });
 
-      it('removes status filter when remove is triggered', () => {
-        findStatusFilters().vm.$emit('remove', NEWLY_DETECTED);
+      describe('when remove is triggered', () => {
+        it('removes status filter', () => {
+          findStatusFilters().vm.$emit('remove', NEWLY_DETECTED);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+        });
       });
     });
 
@@ -154,14 +164,16 @@ describe('SastScanner', () => {
         });
       });
 
-      it('emits changed event when attribute filter value changes', () => {
-        findAttributeFilter().vm.$emit('input', false);
+      describe('when attribute filter value changes', () => {
+        it('emits changed event', () => {
+          findAttributeFilter().vm.$emit('input', false);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toMatchObject({
-          vulnerability_attributes: {
-            [FALSE_POSITIVE]: false,
-          },
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toMatchObject({
+            vulnerability_attributes: {
+              [FALSE_POSITIVE]: false,
+            },
+          });
         });
       });
     });
@@ -172,55 +184,80 @@ describe('SastScanner', () => {
       createComponent();
     });
 
-    it('adds new status filter when selected', async () => {
-      expect(findFilterSelector().props('selected')[NEWLY_DETECTED]).toBe(true);
+    describe('when selected', () => {
+      it('adds new status filter', async () => {
+        expect(findFilterSelector().props('selected')[NEWLY_DETECTED]).toBe(true);
 
-      findFilterSelector().vm.$emit('select', STATUS);
-      await nextTick();
+        findFilterSelector().vm.$emit('select', STATUS);
+        await nextTick();
 
-      expect(findFilterSelector().props('selected')[PREVIOUSLY_EXISTING]).toBe(true);
+        expect(findFilterSelector().props('selected')[PREVIOUSLY_EXISTING]).toBe(true);
+      });
     });
   });
 
   describe('filter selector disabled state', () => {
-    it('is not disabled when no filters are selected', () => {
-      createComponent();
-
-      expect(findFilterSelector().props('shouldDisableFilter')(STATUS)).toBe(false);
-    });
-
-    it('status is not disabled when one status is selected', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_states: ['detected'],
+    describe('when no filters are selected', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findFilterSelector().props('shouldDisableFilter')(STATUS)).toBe(false);
+      it('is not disabled', () => {
+        expect(findFilterSelector().props('shouldDisableFilter')(STATUS)).toBe(false);
+      });
     });
 
-    it('status is disabled when both statuses are selected', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_states: ['new_needs_triage', 'detected'],
+    describe('when one status is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_states: ['detected'],
+        });
       });
 
-      expect(findFilterSelector().props('shouldDisableFilter')(STATUS)).toBe(true);
+      it('status is not disabled', () => {
+        expect(findFilterSelector().props('shouldDisableFilter')(STATUS)).toBe(false);
+      });
+    });
+
+    describe('when both statuses are selected', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_states: ['new_needs_triage', 'detected'],
+        });
+      });
+
+      it('status is disabled', () => {
+        expect(findFilterSelector().props('shouldDisableFilter')(STATUS)).toBe(true);
+      });
     });
   });
 
   describe('scan filter selector', () => {
-    it('passes correct filter state when no filters are selected', () => {
-      createComponent();
+    describe('when no filters are selected', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findFilterSelector().props('selected')).toMatchObject({
-        [STATUS]: false,
+      it('passes correct filter state', () => {
+        expect(findFilterSelector().props('selected')).toMatchObject({
+          [STATUS]: false,
+        });
       });
     });
 
-    it('passes correct filter state when status filter is selected', () => {
-      createComponent();
+    describe('when status filter is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_states: ['new_needs_triage', 'detected'],
+        });
+      });
 
-      expect(findFilterSelector().props('selected')[STATUS]).toBe(false);
+      it('passes correct filter state', () => {
+        expect(findFilterSelector().props('selected')[STATUS]).toBe(true);
+      });
     });
 
     it('only shows STATUS filter option', () => {
@@ -244,28 +281,36 @@ describe('SastScanner', () => {
       expect(findVulnerabilitiesAllowedSection().props('vulnerabilitiesAllowed')).toBe(5);
     });
 
-    it('emits changed with updated vulnerabilities_allowed when input changes', () => {
-      createComponent();
+    describe('when input changes', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findVulnerabilitiesAllowedSection().vm.$emit('input', 3);
+      it('emits changed with updated vulnerabilities_allowed', () => {
+        findVulnerabilitiesAllowedSection().vm.$emit('input', 3);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toMatchObject({
-        vulnerabilities_allowed: 3,
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toMatchObject({
+          vulnerabilities_allowed: 3,
+        });
       });
     });
   });
 
   describe('collapse behavior', () => {
-    it('toggles collapse when header emits toggle', async () => {
-      createComponent();
+    describe('when header emits toggle', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findCollapse().props('visible')).toBe(true);
+      it('toggles collapse', async () => {
+        expect(findCollapse().props('visible')).toBe(true);
 
-      findScannerHeader().vm.$emit('toggle');
-      await nextTick();
+        findScannerHeader().vm.$emit('toggle');
+        await nextTick();
 
-      expect(findCollapse().props('visible')).toBe(false);
+        expect(findCollapse().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -276,20 +321,28 @@ describe('SastScanner', () => {
       expect(findScannerHeader().props('showRemoveButton')).toBe(true);
     });
 
-    it('emits remove event when scanner header emits remove', () => {
-      createComponent();
+    describe('when scanner header emits remove', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findScannerHeader().vm.$emit('remove');
+      it('emits remove event', () => {
+        findScannerHeader().vm.$emit('remove');
 
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
   });
 
   describe('default configuration badge', () => {
-    it('passes isDefaultConfiguration to scanner header when provided', () => {
-      createComponent(defaultRule, { isDefaultConfiguration: true });
+    describe('when provided', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { isDefaultConfiguration: true });
+      });
 
-      expect(findScannerHeader().props('isDefaultConfiguration')).toBe(true);
+      it('passes isDefaultConfiguration to scanner header', () => {
+        expect(findScannerHeader().props('isDefaultConfiguration')).toBe(true);
+      });
     });
 
     it('passes false isDefaultConfiguration by default', () => {
@@ -298,10 +351,14 @@ describe('SastScanner', () => {
       expect(findScannerHeader().props('isDefaultConfiguration')).toBe(false);
     });
 
-    it('passes showDefaultRuleBadge to scanner header when provided', () => {
-      createComponent(defaultRule, { showDefaultRuleBadge: true });
+    describe('when showDefaultRuleBadge is provided', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { showDefaultRuleBadge: true });
+      });
 
-      expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(true);
+      it('passes showDefaultRuleBadge to scanner header', () => {
+        expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(true);
+      });
     });
 
     it('does not show default rule badge by default', () => {
@@ -310,12 +367,16 @@ describe('SastScanner', () => {
       expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(false);
     });
 
-    it('emits reset event when scanner header emits reset', () => {
-      createComponent(defaultRule, { isDefaultConfiguration: false });
+    describe('when scanner header emits reset', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { isDefaultConfiguration: false });
+      });
 
-      findScannerHeader().vm.$emit('reset');
+      it('emits reset event', () => {
+        findScannerHeader().vm.$emit('reset');
 
-      expect(wrapper.emitted('reset')).toHaveLength(1);
+        expect(wrapper.emitted('reset')).toHaveLength(1);
+      });
     });
   });
 });

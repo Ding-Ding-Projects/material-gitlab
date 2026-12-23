@@ -93,7 +93,7 @@ module Dast
       return if association.nil?
 
       unless project_id == association.project_id
-        errors.add(:project_id, _('must match %{association}.project_id') % { association: association.class.underscore })
+        errors.add(:project_id, format(_('must match %{association}.project_id'), association: association.class.underscore))
       end
     end
   end

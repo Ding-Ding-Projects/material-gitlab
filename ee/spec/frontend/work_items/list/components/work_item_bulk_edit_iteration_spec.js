@@ -52,16 +52,12 @@ describe('WorkItemBulkEditIteration component', () => {
 
   const iterationSearchQueryHandler = jest.fn().mockResolvedValue(groupIterationsResponse);
 
-  const createComponent = ({
-    props = {},
-    searchQueryHandler = iterationSearchQueryHandler,
-  } = {}) => {
+  const createComponent = ({ searchQueryHandler = iterationSearchQueryHandler } = {}) => {
     wrapper = mount(WorkItemBulkEditIteration, {
       apolloProvider: createMockApollo([[groupIterationsQuery, searchQueryHandler]]),
       propsData: {
         fullPath: 'group/project',
         isGroup: true,
-        ...props,
       },
       stubs: {
         GlCollapsibleListbox,
@@ -94,7 +90,7 @@ describe('WorkItemBulkEditIteration component', () => {
     });
   });
 
-  it('resets the selected iteration when the Reset button is clicked', async () => {
+  it('resets the selected iteration on clicking the Reset button', async () => {
     createComponent();
 
     await openListboxAndSelect('gid://gitlab/Iteration/1124');
@@ -114,25 +110,31 @@ describe('WorkItemBulkEditIteration component', () => {
       expect(iterationSearchQueryHandler).not.toHaveBeenCalled();
     });
 
-    it('is called when dropdown is shown', async () => {
-      createComponent();
+    describe('when dropdown is shown', () => {
+      beforeEach(async () => {
+        createComponent();
+        findListbox().vm.$emit('shown');
+        await nextTick();
+      });
 
-      findListbox().vm.$emit('shown');
-      await nextTick();
-
-      expect(iterationSearchQueryHandler).toHaveBeenCalled();
+      it('is called', () => {
+        expect(iterationSearchQueryHandler).toHaveBeenCalled();
+      });
     });
 
-    it('emits an error when there is an error in the call', async () => {
-      createComponent({ searchQueryHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+    describe('when there is an error in the call', () => {
+      beforeEach(async () => {
+        createComponent({ searchQueryHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+        findListbox().vm.$emit('shown');
+        await waitForPromises();
+      });
 
-      findListbox().vm.$emit('shown');
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: new Error('error!'),
-        message: 'Failed to load iterations. Please try again.',
+      it('emits an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: new Error('error!'),
+          message: 'Failed to load iterations. Please try again.',
+        });
       });
     });
   });

@@ -33,18 +33,26 @@ describe('Subscription Details User Info', () => {
   };
 
   describe('Users is subscription card', () => {
-    it('should display the value when present', () => {
-      const subscription = { ...license.ULTIMATE, usersInLicenseCount: 0, plan: 'premium' };
-      createComponent({ props: { subscription } });
+    describe('when the value is present', () => {
+      beforeEach(() => {
+        const subscription = { ...license.ULTIMATE, usersInLicenseCount: 0, plan: 'premium' };
+        createComponent({ props: { subscription } });
+      });
 
-      expect(findSubscriptionText()).toBe('0');
+      it('should display the value', () => {
+        expect(findSubscriptionText()).toBe('0');
+      });
     });
 
-    it('should display Unlimited when users in license is null', () => {
-      const subscription = { ...license.ULTIMATE, usersInLicenseCount: null, plan: 'premium' };
-      createComponent({ props: { subscription } });
+    describe('when users in license is null', () => {
+      beforeEach(() => {
+        const subscription = { ...license.ULTIMATE, usersInLicenseCount: null, plan: 'premium' };
+        createComponent({ props: { subscription } });
+      });
 
-      expect(findSubscriptionText()).toBe('Unlimited');
+      it('should display Unlimited', () => {
+        expect(findSubscriptionText()).toBe('Unlimited');
+      });
     });
 
     it('does not render card description', () => {

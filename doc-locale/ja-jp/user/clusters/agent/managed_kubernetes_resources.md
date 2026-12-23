@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://about.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab管理のKubernetesリソース
 ---
 
@@ -29,7 +29,7 @@ GitLab管理のKubernetesリソースを使用して、環境テンプレート�
 
 ## GitLab管理のKubernetesリソースの設定 {#configure-gitlab-managed-kubernetes-resources}
 
-前提要件: 
+前提条件: 
 
 - 構成済みの[Kubernetes向けGitLabエージェント](install/_index.md)が必要です。
 - 関連するプロジェクトまたはグループにアクセスするために[エージェントを承認](ci_cd_workflow.md#authorize-agent-access)しました。

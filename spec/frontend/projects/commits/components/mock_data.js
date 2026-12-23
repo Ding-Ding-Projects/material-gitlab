@@ -7,13 +7,16 @@ export const mockCommit = {
   titleHtml: 'Edit CODEOWNERS',
   description: 'Some commit description',
   descriptionHtml: '',
-  hasAgentSession: false,
   message: 'Edit CODEOWNERS',
   webPath: '/gitlab-org/gitlab-shell/-/commit/8e3336548a7aa36b7cae362fbd8c694793ecc110',
   webUrl: '/gitlab-org/gitlab-shell/-/tree/8e3336548a7aa36b7cae362fbd8c694793ecc110',
   authoredDate: '2025-06-23T18:03:33+00:00',
   committedDate: '2025-06-23T18:03:33+00:00',
+  agentSessions: null,
   authorName: 'Administrator with very very long name',
+  authorEmail: 'admin@example.com',
+  committerName: 'Administrator with very very long name',
+  committerEmail: 'admin@example.com',
   authorGravatar:
     'https://secure.gravatar.com/avatar/7272d4da0ca779e0ca6fdb7fdc7a17b232462e054839e1060934d03f6ded8609?s=80&d=identicon',
   author: {
@@ -24,30 +27,23 @@ export const mockCommit = {
     avatarUrl:
       'https://secure.gravatar.com/avatar/7272d4da0ca779e0ca6fdb7fdc7a17b232462e054839e1060934d03f6ded8609?s=80&d=identicon',
     webPath: '/root',
+    bot: false,
   },
   signature: {
     __typename: 'GpgSignature',
     gpgKeyPrimaryKeyid: '2CEAFD2671262EC2',
     verificationStatus: 'UNKNOWN_KEY',
   },
-  pipelines: {
-    __typename: 'PipelineConnection',
-    edges: [
-      {
-        __typename: 'PipelineEdge',
-        node: {
-          __typename: 'Pipeline',
-          id: 'gid://gitlab/Ci::Pipeline/621',
-          detailedStatus: {
-            __typename: 'DetailedStatus',
-            id: 'failed-621-621',
-            detailsPath: '/gitlab-org/gitlab-shell/-/pipelines/621',
-            icon: 'status_failed',
-            text: 'Failed',
-          },
-        },
-      },
-    ],
+  latestPipeline: {
+    __typename: 'Pipeline',
+    id: 'gid://gitlab/Ci::Pipeline/621',
+    detailedStatus: {
+      __typename: 'DetailedStatus',
+      id: 'failed-621-621',
+      detailsPath: '/gitlab-org/gitlab-shell/-/pipelines/621',
+      icon: 'status_failed',
+      text: 'Failed',
+    },
   },
   tags: ['V1.2.3'],
 };
@@ -62,14 +58,17 @@ const mockCommitSecond = {
     "GitLab currently doesn't support patches that involve a merge commit: add a commit here",
   description: '',
   descriptionHtml: '',
-  hasAgentSession: false,
   message:
     "GitLab currently doesn't support patches that involve a merge commit: add a commit here\n",
   webPath: '/gitlab-org/gitlab-test/-/commit/5f923865dde3436854e9ceb9cdb7815618d4e849',
   webUrl: '/gitlab-org/gitlab-test/-/commit/5f923865dde3436854e9ceb9cdb7815618d4e849',
   authoredDate: '2025-06-23T07:27:12+00:00',
   committedDate: '2025-06-23T07:27:12+00:00',
+  agentSessions: null,
   authorName: 'Stan Hu',
+  authorEmail: 'stanhu@example.com',
+  committerName: 'Stan Hu',
+  committerEmail: 'stanhu@example.com',
   authorGravatar:
     'https://secure.gravatar.com/avatar/0234fd3e726423a4d0b21773b3f2ae487b04bfad5d299f8a6e50fe29ca55c667?s=80&d=identicon',
   author: null,
@@ -78,24 +77,16 @@ const mockCommitSecond = {
     gpgKeyPrimaryKeyid: '2CEAFD2671262EC2',
     verificationStatus: 'VERIFIED',
   },
-  pipelines: {
-    __typename: 'PipelineConnection',
-    edges: [
-      {
-        __typename: 'PipelineEdge',
-        node: {
-          __typename: 'Pipeline',
-          id: 'gid://gitlab/Ci::Pipeline/621',
-          detailedStatus: {
-            __typename: 'DetailedStatus',
-            id: 'success-621-621',
-            detailsPath: '/gitlab-org/gitlab-shell/-/pipelines/621',
-            icon: 'status_success',
-            text: 'Passed',
-          },
-        },
-      },
-    ],
+  latestPipeline: {
+    __typename: 'Pipeline',
+    id: 'gid://gitlab/Ci::Pipeline/621',
+    detailedStatus: {
+      __typename: 'DetailedStatus',
+      id: 'success-621-621',
+      detailsPath: '/gitlab-org/gitlab-shell/-/pipelines/621',
+      icon: 'status_success',
+      text: 'Passed',
+    },
   },
   tags: ['very long tag to test out layout is doing okay'],
 };
@@ -109,13 +100,16 @@ const mockCommitThird = {
   titleHtml: 'Another commit on a different day',
   description: '',
   descriptionHtml: '',
-  hasAgentSession: false,
   message: 'Another commit on a different day\n',
   webPath: '/gitlab-org/gitlab-test/-/commit/abc123def456',
   webUrl: '/gitlab-org/gitlab-test/-/commit/abc123def456',
   authoredDate: '2025-06-21T18:03:33+00:00',
   committedDate: '2025-06-21T18:03:33+00:00',
+  agentSessions: null,
   authorName: 'Alfonzo Dickinson',
+  authorEmail: 'alfonzo@example.com',
+  committerName: 'Alfonzo Dickinson',
+  committerEmail: 'alfonzo@example.com',
   authorGravatar:
     'https://secure.gravatar.com/avatar/95ed2ed013f50a00587f6715b6f1e0d0ea50a6bb77bfd6e00556254f3efe25cd?s=80&d=identicon&width=96',
   author: {
@@ -126,13 +120,34 @@ const mockCommitThird = {
     avatarUrl:
       'https://secure.gravatar.com/avatar/95ed2ed013f50a00587f6715b6f1e0d0ea50a6bb77bfd6e00556254f3efe25cd?s=80&d=identicon&width=96',
     webPath: '/andera_welch',
+    bot: false,
   },
   signature: null,
-  pipelines: {
-    __typename: 'PipelineConnection',
-    edges: [],
-  },
+  latestPipeline: null,
   tags: [],
+};
+
+export const mockSshSignature = {
+  __typename: 'SshSignature',
+  verificationStatus: 'VERIFIED',
+  keyFingerprintSha256: 'SHA256:abc123',
+};
+
+export const mockX509Signature = {
+  __typename: 'X509Signature',
+  verificationStatus: 'VERIFIED',
+  x509Certificate: {
+    __typename: 'X509Certificate',
+    id: 'gid://gitlab/X509Certificate/1',
+    subject: 'CN=gitlab@example.org,OU=Example,O=World',
+    subjectKeyIdentifier: 'BC:BC:BC:BC:BC:BC:BC:BC',
+    x509Issuer: {
+      __typename: 'X509Issuer',
+      id: 'gid://gitlab/X509Issuer/1',
+      subject: 'CN=PKI,OU=Example,O=World',
+      subjectKeyIdentifier: 'AB:AB:AB:AB:AB:AB:AB:AB',
+    },
+  },
 };
 
 // Flat array of commits as returned by GraphQL
@@ -164,7 +179,15 @@ const createMockResponse = (nodes, pageInfo = {}) => ({
 
 export const mockCommitsQueryResponse = createMockResponse(mockCommitsNodes);
 
+export const mockCommitsWithSignaturesQueryResponse = createMockResponse([
+  mockCommit, // GPG
+  { ...mockCommitSecond, signature: mockSshSignature },
+  { ...mockCommitThird, signature: mockX509Signature },
+]);
+
 export const mockEmptyCommitsQueryResponse = createMockResponse([]);
+
+export const mockCommitsWithNullNodeQueryResponse = createMockResponse([...mockCommitsNodes, null]);
 
 export const mockCommitsQueryResponseWithNextPage = createMockResponse(mockCommitsNodes, {
   hasNextPage: true,

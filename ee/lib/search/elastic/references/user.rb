@@ -5,9 +5,23 @@ module Search
     module References
       class User < Reference
         include Search::Elastic::Concerns::DatabaseReference
+        include Search::Elastic::Concerns::SchemaVersionedReference
         include Gitlab::Utils::StrongMemoize
 
-        SCHEMA_VERSION = 25_06
+        # Fields that need a migration to be finished before they can be written.
+        # `organization_id` is the user's home organization, not a group membership;
+        # group membership is already covered by `namespace_ancestry_ids`.
+        FIELDS_WITH_MIGRATIONS = {
+          'organization_id' => :add_organization_fields_to_users
+        }.freeze
+
+        # Maps schema versions to their corresponding migration names.
+        # Set migration to nil for baseline versions that don't require migration completion.
+        SCHEMA_VERSIONS = {
+          26_02 => FIELDS_WITH_MIGRATIONS['organization_id'],
+          26_01 => nil
+        }.freeze
+        SCHEMA_VERSION = SCHEMA_VERSIONS.keys.max.freeze
 
         DEFAULT_INDEX_ATTRIBUTES = %i[
           id
@@ -94,8 +108,10 @@ module Search
           data['status_emoji'] = record.status&.emoji
           data['busy'] = record.status&.busy? || false
           data['namespace_ancestry_ids'] = record.search_membership_ancestry
-          data['schema_version'] = SCHEMA_VERSION
+          data['schema_version'] = fetch_schema_version
           data['type'] = DOC_TYPE
+
+          set_field(data, 'organization_id') { record.organization_id }
 
           data
         end

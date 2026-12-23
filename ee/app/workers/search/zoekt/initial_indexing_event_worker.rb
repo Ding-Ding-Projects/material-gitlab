@@ -6,10 +6,12 @@ module Search
       include Gitlab::EventStore::Subscriber
       include Search::Zoekt::EventWorker
       prepend ::Geo::SkipSecondary
+      include Search::Zoekt::SkipWalHealthIndicator
 
       idempotent!
 
-      defer_on_database_health_signal :gitlab_main, [:zoekt_repositories], 10.minutes
+      defer_on_database_health_signal :gitlab_main, [:zoekt_indices, :zoekt_repositories], 10.minutes
+      skip_wal_health_indicator :rollout
 
       BATCH_SIZE = 1_000
       INSERT_LIMIT = 10_000
@@ -24,10 +26,25 @@ module Search
         namespace = find_namespace(index.namespace_id)
         return if namespace.nil?
 
-        create_repositories(namespace: namespace, index: index) ? index.initializing! : reemit_event(index_id: index.id)
+        return reemit_event(index_id: index.id) unless create_repositories(namespace: namespace, index: index)
+
+        index.initializing!
+        publish_next_event(index)
       end
 
       private
+
+      def publish_next_event(index)
+        return unless Feature.enabled?(:zoekt_chain_replica_ready_events, :instance)
+
+        event = if index.initializing_with_all_finished_repositories?
+                  Search::Zoekt::IndexMarkedAsReadyEvent.new(data: {})
+                else
+                  Search::Zoekt::RepoToIndexEvent.new(data: {})
+                end
+
+        Gitlab::EventStore.publish(event)
+      end
 
       def find_index(index_id)
         Index.find_by_id(index_id)

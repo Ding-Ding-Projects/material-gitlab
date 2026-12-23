@@ -75,7 +75,7 @@ export default {
         <span ref="tooltipTrigger" data-testid="vsa-task-by-type-description">
           <gl-icon name="information-o" />
         </span>
-        <gl-tooltip :target="() => $refs.tooltipTrigger" boundary="viewport" placement="top">
+        <gl-tooltip :target="() => $refs.tooltipTrigger" placement="top">
           <span v-safe-html="tooltipText"></span>
         </gl-tooltip>
       </h4>

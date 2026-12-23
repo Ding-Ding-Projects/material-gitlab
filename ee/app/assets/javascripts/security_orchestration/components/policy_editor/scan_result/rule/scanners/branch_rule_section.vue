@@ -1,6 +1,5 @@
 <script>
 import { GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import BranchSelection from 'ee/security_orchestration/components/policy_editor/branch_selection.vue';
 import BranchExceptionSelector from 'ee/security_orchestration/components/policy_editor/branch_exception_selector.vue';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
@@ -9,12 +8,6 @@ import NumberRangeSelect from 'ee/security_orchestration/components/policy_edito
 
 export default {
   VULNERABILITIES_ALLOWED_OPERATORS,
-  i18n: {
-    scanResultRuleCopy: s__(
-      'SecurityOrchestration|Runs against %{branches} %{branchExceptions} and finds %{vulnerabilitiesNumber} vulnerability type that matches all the following criteria:',
-    ),
-    vulnerabilitiesAllowed: s__('SecurityOrchestration|vulnerabilities allowed'),
-  },
   name: 'BranchRuleSection',
   components: {
     BranchSelection,
@@ -53,7 +46,13 @@ export default {
 <template>
   <section-layout class="gl-bg-default" :show-remove-button="false">
     <template #content>
-      <gl-sprintf :message="$options.i18n.scanResultRuleCopy">
+      <gl-sprintf
+        :message="
+          s__(
+            'SecurityOrchestration|Runs against %{branches} %{branchExceptions} and finds %{vulnerabilitiesNumber} vulnerability type that matches all the following criteria:',
+          )
+        "
+      >
         <template #branches>
           <branch-selection
             :init-rule="scanner"
@@ -75,7 +74,7 @@ export default {
           <number-range-select
             id="vulnerabilities-allowed"
             :value="vulnerabilitiesAllowed"
-            :label="$options.i18n.vulnerabilitiesAllowed"
+            :label="s__('SecurityOrchestration|vulnerabilities allowed')"
             :selected="selectedOperator"
             :operators="$options.VULNERABILITIES_ALLOWED_OPERATORS"
             @operator-change="$emit('operator-change', $event)"

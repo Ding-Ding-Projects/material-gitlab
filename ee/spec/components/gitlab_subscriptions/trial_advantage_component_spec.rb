@@ -10,7 +10,7 @@ RSpec.describe GitlabSubscriptions::TrialAdvantageComponent, :aggregate_failures
   it 'renders the component' do
     render_inline(component)
 
-    expect(page).to have_selector("[data-testid='check-circle-icon']")
-    expect(page).to have_content(advantage)
+    expect(page).to have_css("[data-testid='check-circle-icon']")
+    expect(page).to have_text(advantage)
   end
 end

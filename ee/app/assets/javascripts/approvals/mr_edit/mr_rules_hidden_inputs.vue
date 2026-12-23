@@ -49,7 +49,7 @@ export default {
       value="true"
       :name="$options.INPUT_RESET_TO_DEFAULTS_ID"
     />
-    <div v-for="id in rulesToDelete" :key="id">
+    <div v-for="id in rulesToDelete" :key="`delete-${id}`">
       <input :value="id" :name="$options.INPUT_ID" type="hidden" />
       <input :value="1" :name="$options.INPUT_DELETE" type="hidden" />
     </div>
@@ -59,7 +59,7 @@ export default {
       :name="$options.INPUT_FALLBACK_APPROVALS_REQUIRED"
       type="hidden"
     />
-    <div v-for="rule in rules" :key="rule.id">
+    <div v-for="(rule, index) in rules" :key="`rule-${index}`">
       <input v-if="!rule.isNew" :value="rule.id" :name="$options.INPUT_ID" type="hidden" />
       <input v-else :name="$options.INPUT_ID" type="hidden" />
 
@@ -83,7 +83,7 @@ export default {
       />
       <input
         v-for="user in rule.users"
-        :key="user.id"
+        :key="`user-${user.id}`"
         :value="user.id"
         :name="$options.INPUT_USER_IDS"
         type="hidden"
@@ -96,7 +96,7 @@ export default {
       />
       <input
         v-for="group in rule.groups"
-        :key="group.id"
+        :key="`group-${group.id}`"
         :value="group.id"
         :name="$options.INPUT_GROUP_IDS"
         type="hidden"

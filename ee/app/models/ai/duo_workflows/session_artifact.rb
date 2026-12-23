@@ -15,6 +15,7 @@ module Ai
       validates :status, presence: true
       validates :workflow_definition, presence: true, length: { maximum: 255 }
       validates :model_used, length: { maximum: 255 }
+      validates :agent_type, length: { maximum: 50 }
 
       # Scopes for `Gitlab::Pagination::Keyset::InOperatorOptimization::QueryBuilder`.
       # `namespace_id` is the single sharding key and is populated on every row
@@ -27,6 +28,29 @@ module Ai
         where(arel_table[:workflow_id].eq(workflow_id_expression))
       }
       scope :for_workflow, ->(workflow_id) { where(workflow_id: workflow_id) }
+      scope :for_workflow_definition, ->(definition) { where(workflow_definition: definition) }
+      scope :excluding_workflow_definition, ->(definition) { where.not(workflow_definition: definition) }
+      scope :for_project, ->(project_id) { where(project_id: project_id) }
+      # NULL project_id rows (namespace-scoped sessions) must be preserved when
+      # excluding a specific project, because `WHERE project_id != X` evaluates
+      # to NULL for NULL rows and silently drops them.
+      scope :excluding_project, ->(project_id) {
+        where(project_id: nil).or(where.not(project_id: project_id))
+      }
+      scope :for_user, ->(user_id) { where(user_id: user_id) }
+      # user_id is NOT NULL in the database, so where.not drops no extra rows.
+      scope :excluding_user, ->(user_id) { where.not(user_id: user_id) }
+      # Named for_workflow_created_* to distinguish from the artifact's own created_at column.
+      scope :for_workflow_created_after, ->(time) do
+        # A session is never updated before it is created, so this also bounds the
+        # `workflow_updated_at` index the in-operator scan walks.
+        where(arel_table[:workflow_created_at].gteq(time)).where(arel_table[:workflow_updated_at].gteq(time))
+      end
+      scope :for_workflow_created_before, ->(time) { where(arel_table[:workflow_created_at].lteq(time)) }
+      # NULL `agent_type` means the session ran on the internal Duo Agent
+      # Platform; a value (for example `claude-code`) means an external agent.
+      scope :with_any_agent_type, -> { where.not(agent_type: nil) }
+      scope :with_no_agent_type, -> { where(agent_type: nil) }
       # `preload` (not `includes`) so the association loads via a separate query,
       # which survives the `FROM (subquery)` rewrite done by the in-operator optimization.
       scope :with_project, -> { preload(:project) }
@@ -65,6 +89,7 @@ module Ai
           namespace_id: workflow.namespace_id || workflow.project.project_namespace_id,
           status: workflow.status_before_type_cast,
           workflow_definition: workflow.workflow_definition,
+          agent_type: workflow.agent_type,
           workflow_created_at: workflow.created_at,
           workflow_updated_at: workflow.updated_at
         }, unique_by: :workflow_id)

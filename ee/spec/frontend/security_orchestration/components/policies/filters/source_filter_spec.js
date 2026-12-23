@@ -16,18 +16,22 @@ describe('SourceFilter component', () => {
 
   const findToggle = () => wrapper.findComponent(GlCollapsibleListbox);
 
-  it.each`
+  describe.each`
     value                                    | expectedToggleText
     ${POLICY_SOURCE_OPTIONS.ALL.value}       | ${POLICY_SOURCE_OPTIONS.ALL.text}
     ${POLICY_SOURCE_OPTIONS.DIRECT.value}    | ${POLICY_SOURCE_OPTIONS.DIRECT.text}
     ${POLICY_SOURCE_OPTIONS.INHERITED.value} | ${POLICY_SOURCE_OPTIONS.INHERITED.text}
-  `('selects the correct option when value is "$value"', ({ value, expectedToggleText }) => {
-    createWrapper(value);
+  `('when value is "$value"', ({ value, expectedToggleText }) => {
+    beforeEach(() => {
+      createWrapper(value);
+    });
 
-    expect(findToggle().props('toggleText')).toBe(expectedToggleText);
-    expect(findToggle().attributes('aria-label')).toBe(
-      `Select source, currently selected: ${expectedToggleText}`,
-    );
+    it('selects the correct option', () => {
+      expect(findToggle().props('toggleText')).toBe(expectedToggleText);
+      expect(findToggle().attributes('aria-label')).toBe(
+        `Select source, currently selected: ${expectedToggleText}`,
+      );
+    });
   });
 
   it('displays the "All policies" option first', () => {
@@ -38,15 +42,19 @@ describe('SourceFilter component', () => {
     );
   });
 
-  it('emits an event when an option is selected', () => {
-    createWrapper();
+  describe('when an option is selected', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
 
-    expect(wrapper.emitted('input')).toBeUndefined();
+    it('emits an event', () => {
+      expect(wrapper.emitted('input')).toBeUndefined();
 
-    wrapper
-      .findByTestId(`policy-source-${POLICY_SOURCE_OPTIONS.INHERITED.value}-option`)
-      .trigger('click');
+      wrapper
+        .findByTestId(`policy-source-${POLICY_SOURCE_OPTIONS.INHERITED.value}-option`)
+        .trigger('click');
 
-    expect(wrapper.emitted('input')).toEqual([[POLICY_SOURCE_OPTIONS.INHERITED.value]]);
+      expect(wrapper.emitted('input')).toEqual([[POLICY_SOURCE_OPTIONS.INHERITED.value]]);
+    });
   });
 });

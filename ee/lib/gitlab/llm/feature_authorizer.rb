@@ -15,7 +15,7 @@ module Gitlab
         return false unless container
         return false unless Gitlab::Llm::Utils::FlagChecker.flag_enabled_for_feature?(feature_name)
 
-        return false unless user.allowed_to_use?(
+        return false unless ::Ai::UserAuthorizer.for(user).allowed_to_use?(
           feature_name,
           licensed_feature: licensed_feature,
           root_namespace: container.root_ancestor

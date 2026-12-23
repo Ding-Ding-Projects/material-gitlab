@@ -5,6 +5,7 @@
 module Elastic
   module InstanceProxyUtil
     extend ActiveSupport::Concern
+    include ::Gitlab::Utils::StrongMemoize
 
     def initialize(target, use_separate_indices: false)
       super(target)
@@ -38,6 +39,35 @@ module Elastic
     end
 
     private
+
+    # Memoized: building one document consults the same migration several times, and a
+    # miss is a cache round trip or a request to the migrations index.
+    def migration_finished?(migration)
+      strong_memoize_with(:migration_finished, migration) do
+        ::Elastic::DataMigrationService.migration_has_finished?(migration)
+      end
+    end
+
+    # Highest version in `versions` (a Hash of schema version => the migration that must
+    # have finished for the fields it introduced to be written, or nil for a baseline)
+    # that this document can claim. A document must not claim a version whose fields it
+    # does not carry, or a `MigrationReindexBasedOnSchemaVersion` would skip it.
+    def highest_available_schema_version(versions)
+      versions.sort.reverse_each do |version, migration|
+        break version if migration.nil? || migration_finished?(migration)
+      end
+    end
+
+    # Organization fields for the Project or Namespace that owns the document. Both
+    # respond to `organization_id` and `elastic_namespace_ancestry`.
+    def build_organization_fields(container)
+      {
+        organization_id: container.organization_id,
+        organization_traversal_ids: ::Search.organization_traversal_ids(
+          container.organization_id, container.elastic_namespace_ancestry
+        )
+      }
+    end
 
     # Some attributes are actually complicated methods. Bad data can cause
     # them to raise exceptions. When this happens, we still want the remainder

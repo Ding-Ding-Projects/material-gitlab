@@ -10,15 +10,17 @@ RSpec.describe Gitlab::Redis::Queues, feature_category: :redis do
   include_examples "redis_shared_examples"
 
   describe '#raw_config_hash' do
+    subject(:instance) { described_class.new }
+
     before do
-      expect(subject).to receive(:fetch_config) { config }
+      expect(instance).to receive(:fetch_config) { config }
     end
 
     context 'when the config url is present' do
       let(:config) { { url: 'redis://localhost:1111' } }
 
       it 'sets the configured url' do
-        expect(subject.send(:raw_config_hash)).to eq(url: 'redis://localhost:1111')
+        expect(instance.send(:raw_config_hash)).to eq(url: 'redis://localhost:1111')
       end
     end
   end

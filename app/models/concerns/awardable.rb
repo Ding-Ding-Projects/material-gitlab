@@ -3,6 +3,9 @@
 module Awardable
   extend ActiveSupport::Concern
 
+  MAX_AWARD_EMOJI_PER_USER = 30
+  MAX_AWARD_EMOJI_NAMES = 50
+
   included do
     has_many :award_emoji, -> { includes(:user).order(:id) }, as: :awardable, inverse_of: :awardable, dependent: :destroy # rubocop:disable Cop/ActiveRecordDependent
 
@@ -26,26 +29,26 @@ module Awardable
     end
 
     def order_upvotes_desc
-      order_votes(AwardEmoji::UPVOTE_NAME, 'DESC')
+      order_votes(AwardEmoji.upvote_names, 'DESC')
     end
 
     def order_upvotes_asc
-      order_votes(AwardEmoji::UPVOTE_NAME, 'ASC')
+      order_votes(AwardEmoji.upvote_names, 'ASC')
     end
 
     def order_downvotes_desc
-      order_votes(AwardEmoji::DOWNVOTE_NAME, 'DESC')
+      order_votes(AwardEmoji.downvote_names, 'DESC')
     end
 
     # Order votes by emoji, optional sort order param `descending` defaults to true
-    def order_votes(emoji_name, direction, base_class_name = base_class.name, awardable_id_column = :id)
-      awardable_table = self.arel_table
+    def order_votes(emoji_names, direction, base_class_name = base_class.name, awardable_id_column = :id)
+      awardable_table = arel_table
       awards_table = AwardEmoji.arel_table
 
       join_clause = awardable_table
         .join(awards_table, Arel::Nodes::OuterJoin)
         .on(awards_table[:awardable_id].eq(awardable_table[awardable_id_column])
-              .and(awards_table[:awardable_type].eq(base_class_name).and(awards_table[:name].eq(emoji_name))))
+              .and(awards_table[:awardable_type].eq(base_class_name).and(awards_table[:name].in(Array(emoji_names)))))
         .join_sources
 
       joins(join_clause).group(awardable_table[:id]).reorder(
@@ -61,7 +64,7 @@ module Awardable
 
       emoji_name = opts[:name]
       base_class_name = opts[:base_class_name] || base_class.name
-      awardable_id_column = opts[:awardable_id_column] || self.arel_table[:id]
+      awardable_id_column = opts[:awardable_id_column] || arel_table[:id]
 
       inner_query =
         award_emoji_table
@@ -106,5 +109,15 @@ module Awardable
 
   def awarded_emoji?(emoji_name, current_user)
     award_emoji.named(emoji_name).awarded_by(current_user).exists?
+  end
+
+  def award_emoji_user_limit_reached?(user)
+    award_emoji.awarded_by(user).count >= MAX_AWARD_EMOJI_PER_USER
+  end
+
+  def award_emoji_names_limit_reached?(emoji_name)
+    return false if award_emoji.named(emoji_name).exists?
+
+    award_emoji.unscope(:includes, :order).distinct.limit(MAX_AWARD_EMOJI_NAMES).count(:name) >= MAX_AWARD_EMOJI_NAMES
   end
 end

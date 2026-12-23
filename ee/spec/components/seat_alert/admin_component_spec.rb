@@ -28,7 +28,7 @@ RSpec.describe SeatAlert::AdminComponent, :aggregate_failures, feature_category:
       end
 
       it 'renders the component' do
-        expect(component).to have_content('Your instance is approaching its seat limit')
+        expect(component).to have_text('Your instance is approaching its seat limit')
       end
     end
 
@@ -111,7 +111,7 @@ RSpec.describe SeatAlert::AdminComponent, :aggregate_failures, feature_category:
       end
 
       it 'still renders the component' do
-        expect(component).to have_content('Your instance is approaching its seat limit')
+        expect(component).to have_text('Your instance is approaching its seat limit')
       end
     end
 
@@ -124,7 +124,7 @@ RSpec.describe SeatAlert::AdminComponent, :aggregate_failures, feature_category:
       end
 
       it 'renders the component' do
-        expect(component).to have_content('Your instance is approaching its seat limit')
+        expect(component).to have_text('Your instance is approaching its seat limit')
       end
     end
   end

@@ -56,7 +56,6 @@ RSpec.shared_examples 'a GitHub-ish import controller: GET new' do
 
   it "redirects to status if we already have a token" do
     assign_session_token(provider)
-    allow(controller).to receive(:logged_in_with_provider?).and_return(false)
 
     get :new
 
@@ -218,7 +217,8 @@ RSpec.shared_examples 'a GitHub-ish import controller: GET status' do
 
       context 'when user is allowed to create projects in this namespace' do
         before do
-          allow(current_user).to receive(:can?).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :import_projects, namespace).and_return(true)
         end
 
         it 'provides namespace to the template' do
@@ -231,7 +231,8 @@ RSpec.shared_examples 'a GitHub-ish import controller: GET status' do
 
       context 'when user is not allowed to create projects in this namespace' do
         before do
-          allow(current_user).to receive(:can?).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :import_projects, namespace).and_return(false)
         end
 
         it 'renders 404' do
@@ -270,6 +271,18 @@ RSpec.shared_examples 'a GitHub-ish import controller: POST create' do
     post :create, params: { target_namespace: user.namespace }, format: :json
 
     expect(response).to have_gitlab_http_status(:ok)
+  end
+
+  it 'sets request_channel: :ui on the service' do
+    allow(Gitlab::LegacyGithubImport::ProjectCreator)
+      .to receive(:new).and_return(double(execute: project))
+
+    expect_next_instance_of(Import::GithubService) do |service|
+      expect(service).to receive(:request_channel=).with(:ui)
+      allow(service).to receive(:execute).and_return(status: :success, project: project)
+    end
+
+    post :create, params: { target_namespace: user.namespace }, format: :json
   end
 
   it 'returns 422 response with the base error when the project could not be imported' do
@@ -383,6 +396,32 @@ RSpec.shared_examples 'a GitHub-ish import controller: POST create' do
           .and_return(double(execute: project))
 
         post :create, params: { target_namespace: test_namespace.name, new_name: test_name }, format: :json
+      end
+    end
+
+    context 'user has chosen a namespace in a different organization than the current organization' do
+      context 'when user has permission to import into the namespace' do
+        let(:test_namespace) { create(:group, organization: create(:organization), owners: user) }
+
+        it 'takes the selected namespace' do
+          expect(Gitlab::LegacyGithubImport::ProjectCreator)
+            .to receive(:new).with(provider_repo, provider_repo[:name], test_namespace, user, type: provider, **access_params)
+            .and_return(double(execute: project))
+
+          post :create, params: { target_namespace: test_namespace.full_path }, format: :json
+        end
+      end
+
+      context 'when user does not have permission to import into the namespace' do
+        let(:test_namespace) { create(:group, organization: create(:organization)) }
+
+        it 'returns 422 response' do
+          expect(Gitlab::LegacyGithubImport::ProjectCreator).not_to receive(:new)
+
+          post :create, params: { target_namespace: test_namespace.full_path }, format: :json
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        end
       end
     end
 

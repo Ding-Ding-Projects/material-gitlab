@@ -1,16 +1,28 @@
 import { builders } from 'prosemirror-test-builder';
 import { CellSelection } from '@tiptap/pm/tables';
+import { GapCursor } from '@tiptap/pm/gapcursor';
+import { iframeProviders } from 'helpers/iframe_providers';
+import { buildIframeEmbed, buildParagraphWithIframeEmbed } from 'helpers/iframe_embeds';
 import CopyPaste from '~/content_editor/extensions/copy_paste';
 import CodeBlockHighlight from '~/content_editor/extensions/code_block_highlight';
 import Loading, { findAllLoaders } from '~/content_editor/extensions/loading';
 import Diagram from '~/content_editor/extensions/diagram';
 import Frontmatter from '~/content_editor/extensions/frontmatter';
 import Selection from '~/content_editor/extensions/selection';
+import HardBreak from '~/content_editor/extensions/hard_break';
 import Heading from '~/content_editor/extensions/heading';
+import HTMLComment from '~/content_editor/extensions/html_comment';
+import HorizontalRule from '~/content_editor/extensions/horizontal_rule';
 import Bold from '~/content_editor/extensions/bold';
+import Blockquote from '~/content_editor/extensions/blockquote';
 import BulletList from '~/content_editor/extensions/bullet_list';
+import OrderedList from '~/content_editor/extensions/ordered_list';
 import ListItem from '~/content_editor/extensions/list_item';
+import TaskList from '~/content_editor/extensions/task_list';
+import TaskItem from '~/content_editor/extensions/task_item';
 import Italic from '~/content_editor/extensions/italic';
+import Iframe from '~/content_editor/extensions/iframe';
+import Image from '~/content_editor/extensions/image';
 import Table from '~/content_editor/extensions/table';
 import TableCell from '~/content_editor/extensions/table_cell';
 import TableRow from '~/content_editor/extensions/table_row';
@@ -32,10 +44,18 @@ describe('content_editor/extensions/copy_paste', () => {
   let bold;
   let italic;
   let heading;
+  let htmlComment;
+  let horizontalRule;
+  let hardBreak;
   let codeBlock;
+  let blockquote;
   let bulletList;
+  let orderedList;
   let listItem;
+  let taskList;
+  let taskItem;
   let renderMarkdown;
+  let resolveRenderMarkdownPromise;
   let resolveRenderMarkdownPromiseAndWait;
 
   let eventHub;
@@ -46,6 +66,7 @@ describe('content_editor/extensions/copy_paste', () => {
     renderMarkdown = jest.fn().mockImplementation(
       () =>
         new Promise((resolve) => {
+          resolveRenderMarkdownPromise = (data) => resolve({ body: data });
           resolveRenderMarkdownPromiseAndWait = (data) =>
             waitUntilNextDocTransaction({ tiptapEditor, action: () => resolve({ body: data }) });
         }),
@@ -62,13 +83,22 @@ describe('content_editor/extensions/copy_paste', () => {
         CodeBlockHighlight,
         Diagram,
         Frontmatter,
+        HardBreak,
         Heading,
+        HTMLComment,
+        HorizontalRule,
+        Blockquote,
         BulletList,
+        OrderedList,
         ListItem,
+        TaskList,
+        TaskItem,
         Table,
         TableCell,
         TableRow,
         TableHeader,
+        Image,
+        Iframe,
         CopyPaste.configure({ renderMarkdown, eventHub, serializer: new MarkdownSerializer() }),
       ],
     });
@@ -79,9 +109,16 @@ describe('content_editor/extensions/copy_paste', () => {
       bold,
       italic,
       heading,
+      htmlComment,
+      horizontalRule,
+      hardBreak,
       codeBlock,
+      blockquote,
       bulletList,
+      orderedList,
       listItem,
+      taskList,
+      taskItem,
     } = builders(tiptapEditor.schema));
   });
 
@@ -153,37 +190,115 @@ describe('content_editor/extensions/copy_paste', () => {
     });
   });
 
-  describe('when copying content with a single table cell', () => {
-    it('sets the clipboard data properly', () => {
-      const event = buildClipboardEvent({ eventName: 'copy' });
-
-      tiptapEditor.commands.insertContent('<table><tr><td>Cell 1</td></tr></table>');
+  describe('when the selection contains an HTML comment', () => {
+    beforeEach(() => {
+      tiptapEditor.commands.setContent(
+        doc(htmlComment({ description: 'my comment' }), p('Some text')).toJSON(),
+      );
       tiptapEditor.commands.selectAll();
-      tiptapEditor.view.dispatchEvent(event);
+    });
 
-      expect(event.clipboardData.setData).toHaveBeenCalledWith('text/x-gfm', 'Cell 1');
+    describe.each`
+      eventName | expectedDoc
+      ${'cut'}  | ${() => doc(p())}
+      ${'copy'} | ${() => doc(htmlComment({ description: 'my comment' }), p('Some text'))}
+    `('when $eventName event is triggered', ({ eventName, expectedDoc }) => {
+      let event;
+
+      beforeEach(() => {
+        event = buildClipboardEvent({ eventName });
+
+        jest.spyOn(event, 'preventDefault');
+
+        tiptapEditor.view.dispatchEvent(event);
+      });
+
+      it('writes the comment to the HTML and markdown clipboard payloads', () => {
+        expect(event.clipboardData.setData).toHaveBeenCalledWith('text/plain', 'Some text');
+        expect(event.clipboardData.setData).toHaveBeenCalledWith(
+          'text/html',
+          '<comment data-description="my comment"></comment><p dir="auto">Some text</p>',
+        );
+        expect(event.clipboardData.setData).toHaveBeenCalledWith(
+          'text/x-gfm',
+          '<!--my comment-->\n\nSome text',
+        );
+        expect(event.preventDefault).toHaveBeenCalled();
+      });
+
+      it('modifies the document', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc().toJSON());
+      });
+    });
+
+    describe('when the comment is pasted back from its HTML clipboard payload', () => {
+      beforeEach(async () => {
+        const event = buildClipboardEvent({ eventName: 'copy' });
+        tiptapEditor.view.dispatchEvent(event);
+        const clipboard = Object.fromEntries(event.clipboardData.setData.mock.calls);
+
+        tiptapEditor.commands.setContent('<p></p>');
+
+        await triggerPasteEventHandler(
+          buildClipboardEvent({
+            types: ['text/plain', 'text/html'],
+            data: { 'text/plain': clipboard['text/plain'], 'text/html': clipboard['text/html'] },
+          }),
+        );
+        await waitForPromises();
+      });
+
+      it('restores the comment', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(htmlComment({ description: 'my comment' }), p('Some text')).toJSON(),
+        );
+      });
+    });
+  });
+
+  describe('when copying content with a single table cell', () => {
+    describe.each`
+      condition                         | html
+      ${'with no attributes'}           | ${'<table><tr><td>Cell 1</td></tr></table>'}
+      ${'with a header cell'}           | ${'<table><tr><th>Cell 1</th></tr></table>'}
+      ${'with attributes on the cell'}  | ${'<table><tr><td dir="ltr" lang="en">Cell 1</td></tr></table>'}
+      ${'with attributes on the row'}   | ${'<table><tr dir="rtl"><td>Cell 1</td></tr></table>'}
+      ${'with attributes on the table'} | ${'<table lang="ar"><tr><td>Cell 1</td></tr></table>'}
+    `('$condition', ({ html }) => {
+      it('sets the cell content as the GFM clipboard data', () => {
+        const event = buildClipboardEvent({ eventName: 'copy' });
+
+        tiptapEditor.commands.insertContent(html);
+        tiptapEditor.commands.selectAll();
+        tiptapEditor.view.dispatchEvent(event);
+
+        expect(event.clipboardData.setData).toHaveBeenCalledWith('text/x-gfm', 'Cell 1');
+      });
     });
   });
 
   describe('when copying content with a table with multiple cells', () => {
-    it('sets the clipboard data properly', () => {
-      const event = buildClipboardEvent({ eventName: 'copy' });
+    describe.each([
+      {
+        condition: 'with no attributes',
+        html: '<table><tr><td>Cell 1</td><td>Cell 2</td></tr></table>',
+        gfm: '<table>\n<tr>\n<td>Cell 1</td>\n<td>Cell 2</td>\n</tr>\n</table>\n\n',
+      },
+      {
+        condition: 'with attributes on a cell after the first',
+        html: '<table><tr><td>Cell 1</td><td dir="ltr">Cell 2</td></tr></table>',
+        gfm: '<table>\n<tr>\n<td>Cell 1</td>\n<td dir="ltr">Cell 2</td>\n</tr>\n</table>\n\n',
+      },
+    ])('$condition', ({ html, gfm }) => {
+      it('sets the whole table as the GFM clipboard data', () => {
+        const event = buildClipboardEvent({ eventName: 'copy' });
 
-      tiptapEditor.commands.insertContent('<table><tr><td>Cell 1</td><td>Cell 2</td></tr></table>');
-      tiptapEditor.commands.selectAll();
-      tiptapEditor.view.dispatchEvent(event);
+        tiptapEditor.commands.insertContent(html);
+        tiptapEditor.commands.selectAll();
+        tiptapEditor.view.dispatchEvent(event);
 
-      expect(event.clipboardData.setData).toHaveBeenCalledWith(
-        'text/x-gfm',
-        `<table>
-<tr>
-<td>Cell 1</td>
-<td>Cell 2</td>
-</tr>
-</table>
-
-`,
-      );
+        expect(event.clipboardData.setData).toHaveBeenCalledWith('text/x-gfm', gfm);
+      });
     });
   });
 
@@ -299,32 +414,14 @@ describe('content_editor/extensions/copy_paste', () => {
         ]);
       });
 
-      it('auto-expands the table when pasting more cells than remaining columns', async () => {
-        const result = await triggerPasteEventHandler(
-          buildClipboardEvent({
-            types: ['text/plain', 'text/html'],
-            data: {
-              'text/plain': 'X\tY\tZ',
-              'text/html': '<table><tr><td>X</td><td>Y</td><td>Z</td></tr></table>',
-            },
-          }),
-        );
-
-        expect(result).toBe(true);
-        expect(getTableRows()).toEqual([
-          ['X', 'Y', 'Z'],
-          ['C', 'D', ''],
-        ]);
-      });
-
-      it('distributes pasted cells when the table HTML is wrapped in div elements', async () => {
+      it('keeps an HTML comment inside a pasted cell', async () => {
         const result = await triggerPasteEventHandler(
           buildClipboardEvent({
             types: ['text/plain', 'text/html'],
             data: {
               'text/plain': 'X\tY',
               'text/html':
-                '<div><div data-sticky-header="true"><table><tbody><tr><td>X</td><td>Y</td></tr></tbody></table></div></div>',
+                '<table><tr><td><comment data-description="KEEP THIS COMMENT"></comment><p>X</p></td><td><p>Y</p></td></tr></table>',
             },
           }),
         );
@@ -334,25 +431,87 @@ describe('content_editor/extensions/copy_paste', () => {
           ['X', 'Y'],
           ['C', 'D'],
         ]);
+
+        const comments = [];
+        tiptapEditor.state.doc.descendants((node) => {
+          if (node.type.name === 'htmlComment') comments.push(node.attrs.description);
+          return true;
+        });
+        expect(comments).toEqual(['KEEP THIS COMMENT']);
       });
 
-      it('distributes pasted cells when the clipboard HTML contains orphan tr elements', async () => {
-        const result = await triggerPasteEventHandler(
-          buildClipboardEvent({
-            types: ['text/plain', 'text/html', 'text/x-gfm'],
-            data: {
-              'text/plain': 'X\tY',
-              'text/html': '<tr><td><p>X</p></td><td><p>Y</p></td></tr>',
-              'text/x-gfm': '<table><tr><td>X</td><td>Y</td></tr></table>',
-            },
-          }),
-        );
+      describe('when pasting more cells than remaining columns', () => {
+        let result;
 
-        expect(result).toBe(true);
-        expect(getTableRows()).toEqual([
-          ['X', 'Y'],
-          ['C', 'D'],
-        ]);
+        beforeEach(async () => {
+          result = await triggerPasteEventHandler(
+            buildClipboardEvent({
+              types: ['text/plain', 'text/html'],
+              data: {
+                'text/plain': 'X\tY\tZ',
+                'text/html': '<table><tr><td>X</td><td>Y</td><td>Z</td></tr></table>',
+              },
+            }),
+          );
+        });
+
+        it('auto-expands the table', () => {
+          expect(result).toBe(true);
+          expect(getTableRows()).toEqual([
+            ['X', 'Y', 'Z'],
+            ['C', 'D', ''],
+          ]);
+        });
+      });
+
+      describe('when the table HTML is wrapped in div elements', () => {
+        let result;
+
+        beforeEach(async () => {
+          result = await triggerPasteEventHandler(
+            buildClipboardEvent({
+              types: ['text/plain', 'text/html'],
+              data: {
+                'text/plain': 'X\tY',
+                'text/html':
+                  '<div><div data-sticky-header="true"><table><tbody><tr><td>X</td><td>Y</td></tr></tbody></table></div></div>',
+              },
+            }),
+          );
+        });
+
+        it('distributes pasted cells', () => {
+          expect(result).toBe(true);
+          expect(getTableRows()).toEqual([
+            ['X', 'Y'],
+            ['C', 'D'],
+          ]);
+        });
+      });
+
+      describe('when the clipboard HTML contains orphan tr elements', () => {
+        let result;
+
+        beforeEach(async () => {
+          result = await triggerPasteEventHandler(
+            buildClipboardEvent({
+              types: ['text/plain', 'text/html', 'text/x-gfm'],
+              data: {
+                'text/plain': 'X\tY',
+                'text/html': '<tr><td><p>X</p></td><td><p>Y</p></td></tr>',
+                'text/x-gfm': '<table><tr><td>X</td><td>Y</td></tr></table>',
+              },
+            }),
+          );
+        });
+
+        it('distributes pasted cells', () => {
+          expect(result).toBe(true);
+          expect(getTableRows()).toEqual([
+            ['X', 'Y'],
+            ['C', 'D'],
+          ]);
+        });
       });
 
       it('sanitizes pasted table HTML', async () => {
@@ -395,40 +554,237 @@ describe('content_editor/extensions/copy_paste', () => {
         expect(docJSON).not.toContain('"span"');
       });
 
-      it('does not use the table paste handler when pasting content without table cells', async () => {
-        const result = await triggerPasteEventHandler(
-          buildClipboardEvent({
-            types: ['text/plain', 'text/html'],
-            data: {
-              'text/plain': 'plain text',
-              'text/html': '<p>plain text</p>',
-            },
-          }),
-        );
+      describe('when pasting content without table cells', () => {
+        it('does not use the table paste handler', async () => {
+          const result = await triggerPasteEventHandler(
+            buildClipboardEvent({
+              types: ['text/plain', 'text/html'],
+              data: {
+                'text/plain': 'plain text',
+                'text/html': '<p>plain text</p>',
+              },
+            }),
+          );
 
-        expect(result).toBe(true);
-        expect(findAllLoaders(tiptapEditor.state)).toHaveLength(1);
+          expect(result).toBe(true);
+          expect(findAllLoaders(tiptapEditor.state)).toHaveLength(1);
+        });
       });
 
-      it('uses the markdown-based paste path when pasting a single cell', async () => {
-        const result = await triggerPasteEventHandler(
-          buildClipboardEvent({
-            types: ['text/plain', 'text/html', 'text/x-gfm'],
-            data: {
-              'text/plain': 'bold text',
-              'text/html': '<tr><td><p><strong>bold text</strong></p></td></tr>',
-              'text/x-gfm': '**bold text**',
-            },
-          }),
-        );
+      describe('clipboard menu commands', () => {
+        const mockClipboardRead = ({ gfm, html, text } = {}) => {
+          const items = [];
+          const makeItem = (type, content) => ({
+            types: [type],
+            getType: jest.fn().mockResolvedValue({ text: () => Promise.resolve(content) }),
+          });
+          if (gfm !== undefined) items.push(makeItem('text/x-gfm', gfm));
+          if (html !== undefined) items.push(makeItem('text/html', html));
+          if (text !== undefined) items.push(makeItem('text/plain', text));
 
-        // gfmContent path returns true and processes markdown asynchronously
-        expect(result).toBe(true);
-        expect(findAllLoaders(tiptapEditor.state)).toHaveLength(1);
-        expect(getTableRows()).not.toEqual([
-          ['bold text', 'B'],
-          ['C', 'D'],
-        ]);
+          jest.spyOn(navigator.clipboard, 'read').mockResolvedValue(items);
+        };
+
+        describe('pasteFromClipboardIntoCell', () => {
+          describe('when the clipboard contains table HTML', () => {
+            beforeEach(() => {
+              mockClipboardRead({
+                html: '<table><tr><td>X</td><td>Y</td></tr></table>',
+                text: 'X\tY',
+              });
+            });
+
+            it('pastes clipboard table HTML as a nested table inside the cell', async () => {
+              tiptapEditor.commands.pasteFromClipboardIntoCell();
+              await waitForPromises();
+
+              expect(getTableRows()).toEqual([
+                ['XYA', 'B'],
+                ['C', 'D'],
+              ]);
+
+              const docJSON = JSON.stringify(tiptapEditor.state.doc.toJSON());
+              expect(docJSON.match(/"type":"table"/g)).toHaveLength(2);
+            });
+          });
+
+          describe('when the clipboard exposes text/x-gfm', () => {
+            beforeEach(() => {
+              mockClipboardRead({
+                gfm: '**bold text**',
+                html: '<p>ignored</p>',
+                text: 'ignored',
+              });
+            });
+
+            it('prefers text/x-gfm over HTML', async () => {
+              tiptapEditor.commands.pasteFromClipboardIntoCell();
+              await waitForPromises();
+
+              expect(renderMarkdown).toHaveBeenCalledWith('**bold text**');
+            });
+          });
+
+          describe('when the clipboard is empty', () => {
+            beforeEach(() => {
+              mockClipboardRead();
+            });
+
+            it('does nothing', async () => {
+              const docBefore = tiptapEditor.state.doc.toJSON();
+
+              tiptapEditor.commands.pasteFromClipboardIntoCell();
+              await waitForPromises();
+
+              expect(tiptapEditor.state.doc.toJSON()).toEqual(docBefore);
+            });
+          });
+
+          describe('when reading the clipboard fails', () => {
+            beforeEach(() => {
+              jest.spyOn(navigator.clipboard, 'read').mockRejectedValue(new Error('denied'));
+            });
+
+            it('emits an alert', async () => {
+              tiptapEditor.commands.pasteFromClipboardIntoCell();
+              await waitForPromises();
+
+              expect(eventHub.$emit).toHaveBeenCalledWith(
+                ALERT_EVENT,
+                expect.objectContaining({ variant: VARIANT_DANGER }),
+              );
+            });
+          });
+        });
+
+        describe('pasteFromClipboardIntoTable', () => {
+          describe('when the clipboard contains table HTML', () => {
+            beforeEach(() => {
+              mockClipboardRead({
+                html: '<table><tr><td>X</td><td>Y</td></tr></table>',
+                text: 'X\tY',
+              });
+            });
+
+            it('distributes clipboard table cells across the table', async () => {
+              tiptapEditor.commands.pasteFromClipboardIntoTable();
+              await waitForPromises();
+
+              expect(getTableRows()).toEqual([
+                ['X', 'Y'],
+                ['C', 'D'],
+              ]);
+            });
+          });
+
+          describe('when the clipboard has no table cells', () => {
+            beforeEach(() => {
+              mockClipboardRead({ html: '<p>plain text</p>', text: 'plain text' });
+            });
+
+            it('falls back to a regular paste', async () => {
+              tiptapEditor.commands.pasteFromClipboardIntoTable();
+              await waitForPromises();
+
+              expect(tiptapEditor.state.doc.textContent).toContain('plain text');
+              expect(getTableRows()).toEqual([
+                ['plain textA', 'B'],
+                ['C', 'D'],
+              ]);
+            });
+          });
+
+          describe('when the clipboard exposes text/x-gfm for non-table content', () => {
+            beforeEach(() => {
+              mockClipboardRead({ gfm: '**bold text**', text: 'ignored' });
+            });
+
+            it('prefers text/x-gfm over plain text', async () => {
+              tiptapEditor.commands.pasteFromClipboardIntoTable();
+              await waitForPromises();
+
+              expect(renderMarkdown).toHaveBeenCalledWith('**bold text**');
+            });
+          });
+
+          describe('when reading the clipboard fails', () => {
+            beforeEach(() => {
+              jest.spyOn(navigator.clipboard, 'read').mockRejectedValue(new Error('denied'));
+            });
+
+            it('emits an alert', async () => {
+              tiptapEditor.commands.pasteFromClipboardIntoTable();
+              await waitForPromises();
+
+              expect(eventHub.$emit).toHaveBeenCalledWith(
+                ALERT_EVENT,
+                expect.objectContaining({ variant: VARIANT_DANGER }),
+              );
+            });
+          });
+        });
+
+        describe('shortcut: Mod-Alt-v', () => {
+          beforeEach(() => {
+            window.isSecureContext = true;
+            mockClipboardRead({
+              html: '<table><tr><td>X</td><td>Y</td></tr></table>',
+              text: 'X\tY',
+            });
+          });
+
+          it('pastes the clipboard table as a nested table inside the cell', async () => {
+            tiptapEditor.commands.keyboardShortcut('Mod-Alt-v');
+            await waitForPromises();
+
+            const docJSON = JSON.stringify(tiptapEditor.state.doc.toJSON());
+            expect(docJSON.match(/"type":"table"/g)).toHaveLength(2);
+          });
+
+          describe('when the Clipboard API is unavailable', () => {
+            let docBefore;
+
+            beforeEach(async () => {
+              window.isSecureContext = false;
+              docBefore = tiptapEditor.state.doc.toJSON();
+
+              tiptapEditor.commands.keyboardShortcut('Mod-Alt-v');
+              await waitForPromises();
+            });
+
+            it('does nothing', () => {
+              expect(tiptapEditor.state.doc.toJSON()).toEqual(docBefore);
+              expect(navigator.clipboard.read).not.toHaveBeenCalled();
+            });
+          });
+        });
+      });
+
+      describe('when pasting a single cell', () => {
+        let result;
+
+        beforeEach(async () => {
+          result = await triggerPasteEventHandler(
+            buildClipboardEvent({
+              types: ['text/plain', 'text/html', 'text/x-gfm'],
+              data: {
+                'text/plain': 'bold text',
+                'text/html': '<tr><td><p><strong>bold text</strong></p></td></tr>',
+                'text/x-gfm': '**bold text**',
+              },
+            }),
+          );
+        });
+
+        it('uses the markdown-based paste path', () => {
+          // gfmContent path returns true and processes markdown asynchronously
+          expect(result).toBe(true);
+          expect(findAllLoaders(tiptapEditor.state)).toHaveLength(1);
+          expect(getTableRows()).not.toEqual([
+            ['bold text', 'B'],
+            ['C', 'D'],
+          ]);
+        });
       });
     });
 
@@ -485,15 +841,106 @@ describe('content_editor/extensions/copy_paste', () => {
     });
   });
 
-  it('does not handle pasting when textContent is empty (eg. images)', async () => {
-    expect(
-      await triggerPasteEventHandler(
-        buildClipboardEvent({
-          types: ['text/plain'],
-          data: { 'text/plain': '' },
-        }),
-      ),
-    ).toBe(false);
+  describe('when textContent is empty (eg. images)', () => {
+    it('does not handle pasting', async () => {
+      expect(
+        await triggerPasteEventHandler(
+          buildClipboardEvent({
+            types: ['text/plain'],
+            data: { 'text/plain': '' },
+          }),
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe('shortcut: Mod-Alt-v outside a table', () => {
+    it('does nothing and lets the event fall through', async () => {
+      window.isSecureContext = true;
+      jest.spyOn(navigator.clipboard, 'read');
+
+      tiptapEditor.commands.insertContent('<p>Some text</p>');
+      const docBefore = tiptapEditor.state.doc.toJSON();
+
+      tiptapEditor.commands.keyboardShortcut('Mod-Alt-v');
+      await waitForPromises();
+
+      expect(tiptapEditor.state.doc.toJSON()).toEqual(docBefore);
+      expect(navigator.clipboard.read).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when the paste as plain text shortcut is pressed', () => {
+    beforeEach(() => {
+      tiptapEditor.view.dom.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true }),
+      );
+    });
+
+    describe('when indented markdown lines are pasted', () => {
+      beforeEach(async () => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({ data: { 'text/plain': '  **bold** text  \n    second line' } }),
+        );
+      });
+
+      it('inserts each line as literal text without its surrounding whitespace', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(p('**bold** text', hardBreak(), 'second line')).toJSON(),
+        );
+      });
+
+      it('does not render the text as markdown', () => {
+        expect(renderMarkdown).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when paragraphs separated by blank lines are pasted', () => {
+      beforeEach(async () => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({
+            data: { 'text/plain': '  first line\nsecond line\n\n   \n\n  third paragraph  \n' },
+          }),
+        );
+      });
+
+      it('inserts a paragraph for each block of lines', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(p('first line', hardBreak(), 'second line'), p('third paragraph')).toJSON(),
+        );
+      });
+    });
+
+    describe('when text with Windows line endings is pasted', () => {
+      beforeEach(async () => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({ data: { 'text/plain': 'one\r\ntwo\r\n\r\nthree' } }),
+        );
+      });
+
+      it('treats each line ending as a line break', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(p('one', hardBreak(), 'two'), p('three')).toJSON(),
+        );
+      });
+    });
+
+    describe('when the cursor is in a plaintext code block', () => {
+      beforeEach(async () => {
+        tiptapEditor.commands.setContent(doc(codeBlock({ language: 'plaintext' })).toJSON());
+        tiptapEditor.commands.setTextSelection(1);
+
+        await triggerPasteEventHandler(
+          buildClipboardEvent({ data: { 'text/plain': '  indented text' } }),
+        );
+      });
+
+      it('keeps the indentation', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(codeBlock({ language: 'plaintext' }, '  indented text')).toJSON(),
+        );
+      });
+    });
   });
 
   describe('when pasting raw markdown source', () => {
@@ -503,17 +950,19 @@ describe('content_editor/extensions/copy_paste', () => {
       expect(findAllLoaders(tiptapEditor.state)).toHaveLength(1);
     });
 
-    it('pastes in the correct position if some content is added before the markdown is processed', async () => {
-      const expectedDoc = doc(p(bold('some markdown'), 'some content'));
-      const resolvedValue = '<strong>some markdown</strong>';
+    describe('when some content is added before the markdown is processed', () => {
+      it('pastes in the correct position', async () => {
+        const expectedDoc = doc(p(bold('some markdown'), 'some content'));
+        const resolvedValue = '<strong>some markdown</strong>';
 
-      await triggerPasteEventHandler(buildClipboardEvent());
+        await triggerPasteEventHandler(buildClipboardEvent());
 
-      tiptapEditor.commands.insertContent('some content');
+        tiptapEditor.commands.insertContent('some content');
 
-      await resolveRenderMarkdownPromiseAndWait(resolvedValue);
+        await resolveRenderMarkdownPromiseAndWait(resolvedValue);
 
-      expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+      });
     });
 
     describe('when rendering markdown succeeds', () => {
@@ -579,6 +1028,86 @@ describe('content_editor/extensions/copy_paste', () => {
           expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
         });
       });
+
+      describe('when pasting over a fully selected document', () => {
+        beforeEach(async () => {
+          tiptapEditor.commands.setContent('<p>Some text</p>');
+          tiptapEditor.commands.selectAll();
+
+          await triggerPasteEventHandler(buildClipboardEvent());
+        });
+
+        it('replaces the document with only the pasted inline content', async () => {
+          const expectedDoc = doc(p(bold('bold text')));
+
+          resolveRenderMarkdownPromise(resolvedValue);
+          await waitForPromises();
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+        });
+
+        it('removes the loading indicator', async () => {
+          resolveRenderMarkdownPromise(resolvedValue);
+          await waitForPromises();
+
+          expect(findAllLoaders(tiptapEditor.state)).toHaveLength(0);
+        });
+
+        describe('when the pasted content contains multiple blocks', () => {
+          beforeEach(() => {
+            resolvedValue = '<h1>Heading</h1><p><strong>bold text</strong></p>';
+          });
+
+          it('replaces the document with only the pasted content', async () => {
+            const expectedDoc = doc(heading({ level: 1 }, 'Heading'), p(bold('bold text')));
+
+            resolveRenderMarkdownPromise(resolvedValue);
+            await waitForPromises();
+
+            expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+          });
+        });
+      });
+
+      describe('when pasting at a gap cursor at the start of the document', () => {
+        beforeEach(async () => {
+          tiptapEditor.commands.setContent('<hr><p></p>');
+          tiptapEditor.view.dispatch(
+            tiptapEditor.state.tr.setSelection(new GapCursor(tiptapEditor.state.doc.resolve(0))),
+          );
+
+          await triggerPasteEventHandler(buildClipboardEvent());
+        });
+
+        it('inserts the content at the start of the document and removes the loading indicator', async () => {
+          const expectedDoc = doc(p(bold('bold text')), horizontalRule(), p());
+
+          resolveRenderMarkdownPromise(resolvedValue);
+          await waitForPromises();
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+          expect(findAllLoaders(tiptapEditor.state)).toHaveLength(0);
+        });
+      });
+
+      describe('when the loading indicator is deleted before the markdown is processed', () => {
+        beforeEach(async () => {
+          tiptapEditor.commands.setContent('<p>Some text</p>');
+
+          await triggerPasteEventHandler(buildClipboardEvent());
+
+          tiptapEditor.commands.selectAll();
+          tiptapEditor.commands.deleteSelection();
+        });
+
+        it('does not insert the pasted content and leaves no loading indicator', async () => {
+          resolveRenderMarkdownPromise(resolvedValue);
+          await waitForPromises();
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(doc(p()).toJSON());
+          expect(findAllLoaders(tiptapEditor.state)).toHaveLength(0);
+        });
+      });
     });
 
     describe('when pasting html content', () => {
@@ -621,6 +1150,288 @@ describe('content_editor/extensions/copy_paste', () => {
         await resolveRenderMarkdownPromiseAndWait(resolvedValue);
 
         expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+      });
+    });
+
+    describe('when pasting into a block of the same kind as the pasted content', () => {
+      const LIST_ITEM = { gfm: '* one', html: '<ul dir="auto">\n<li>one</li>\n</ul>' };
+
+      // Sets the document and places the cursor at the <a> tag in the builder
+      const setContentWithCursor = (documentNode) => {
+        tiptapEditor.commands.setContent(documentNode.toJSON());
+        tiptapEditor.commands.setTextSelection(documentNode.tag.a);
+      };
+
+      const pasteMarkdown = async ({ gfm, html }) => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({
+            types: ['text/x-gfm', 'text/plain', 'text/html'],
+            data: { 'text/x-gfm': gfm, 'text/plain': gfm, 'text/html': html },
+          }),
+        );
+        await resolveRenderMarkdownPromiseAndWait(html);
+      };
+
+      it.each`
+        where                     | initialDoc                                                                    | expectedDoc
+        ${'at the end of the'}    | ${() => doc(bulletList(listItem(p('item one')), listItem(p('item two<a>'))))} | ${() => doc(bulletList(listItem(p('item one')), listItem(p('item twoone'))))}
+        ${'at the start of the'}  | ${() => doc(bulletList(listItem(p('item one')), listItem(p('<a>item two'))))} | ${() => doc(bulletList(listItem(p('item one')), listItem(p('oneitem two'))))}
+        ${'in the middle of the'} | ${() => doc(bulletList(listItem(p('item one')), listItem(p('item <a>two'))))} | ${() => doc(bulletList(listItem(p('item one')), listItem(p('item onetwo'))))}
+        ${'into an empty'}        | ${() => doc(bulletList(listItem(p('item one')), listItem(p('<a>'))))}         | ${() => doc(bulletList(listItem(p('item one')), listItem(p('one'))))}
+      `(
+        'inserts a copied list item inline $where list item under the cursor',
+        async ({ initialDoc, expectedDoc }) => {
+          setContentWithCursor(initialDoc());
+
+          await pasteMarkdown(LIST_ITEM);
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc().toJSON());
+        },
+      );
+
+      it.each`
+        description          | gfm            | html
+        ${'an ordered list'} | ${'1. one'}    | ${'<ol dir="auto">\n<li>one</li>\n</ol>'}
+        ${'a task list'}     | ${'* [ ] one'} | ${'<ul class="task-list" dir="auto">\n<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled> one</li>\n</ul>'}
+      `('treats an item copied from $description as a list item too', async ({ gfm, html }) => {
+        setContentWithCursor(doc(bulletList(listItem(p('item one')), listItem(p('item two<a>')))));
+
+        await pasteMarkdown({ gfm, html });
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(bulletList(listItem(p('item one')), listItem(p('item twoone')))).toJSON(),
+        );
+      });
+
+      it('inserts a list item copied as HTML from a web page inline too', async () => {
+        setContentWithCursor(doc(bulletList(listItem(p('item one')), listItem(p('item two<a>')))));
+
+        await triggerPasteEventHandler(
+          buildClipboardEvent({
+            types: ['text/plain', 'text/html'],
+            data: {
+              'text/plain': 'one',
+              'text/html': "<meta charset='utf-8'><ul><li>one</li></ul>",
+            },
+          }),
+        );
+        await waitForPromises();
+
+        expect(renderMarkdown).not.toHaveBeenCalled();
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(bulletList(listItem(p('item one')), listItem(p('item twoone')))).toJSON(),
+        );
+      });
+
+      it('inserts a bullet list item inline into a task list item', async () => {
+        setContentWithCursor(doc(taskList(taskItem(p('task one')), taskItem(p('task two<a>')))));
+
+        await pasteMarkdown(LIST_ITEM);
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(taskList(taskItem(p('task one')), taskItem(p('task twoone')))).toJSON(),
+        );
+      });
+
+      it('inserts an ordered list item inline into an ordered list item', async () => {
+        setContentWithCursor(doc(orderedList(listItem(p('step one')), listItem(p('step two<a>')))));
+
+        await pasteMarkdown({ gfm: '1. one', html: '<ol dir="auto">\n<li>one</li>\n</ol>' });
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(orderedList(listItem(p('step one')), listItem(p('step twoone')))).toJSON(),
+        );
+      });
+
+      describe('when several items are pasted', () => {
+        beforeEach(async () => {
+          setContentWithCursor(
+            doc(bulletList(listItem(p('item one')), listItem(p('item two<a>')))),
+          );
+
+          await pasteMarkdown({
+            gfm: '* a\n* b',
+            html: '<ul dir="auto">\n<li>a</li>\n<li>b</li>\n</ul>',
+          });
+        });
+
+        it('adds the remaining items as siblings', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(
+              bulletList(listItem(p('item one')), listItem(p('item twoa')), listItem(p('b'))),
+            ).toJSON(),
+          );
+        });
+      });
+
+      it('inserts inline into a nested list item', async () => {
+        setContentWithCursor(
+          doc(bulletList(listItem(p('outer'), bulletList(listItem(p('inner<a>')))))),
+        );
+
+        await pasteMarkdown(LIST_ITEM);
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(bulletList(listItem(p('outer'), bulletList(listItem(p('innerone')))))).toJSON(),
+        );
+      });
+
+      it('keeps the sub-items of the list item under the cursor', async () => {
+        setContentWithCursor(
+          doc(bulletList(listItem(p('item<a>'), bulletList(listItem(p('sub-item')))))),
+        );
+
+        await pasteMarkdown(LIST_ITEM);
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(bulletList(listItem(p('itemone'), bulletList(listItem(p('sub-item')))))).toJSON(),
+        );
+      });
+
+      it('continues the text after the cursor in the last pasted block', async () => {
+        setContentWithCursor(doc(bulletList(listItem(p('alpha<a> beta')), listItem(p('gamma')))));
+
+        await pasteMarkdown({
+          gfm: '* outer\n  * inner',
+          html: '<ul dir="auto">\n<li>outer\n<ul>\n<li>inner</li>\n</ul>\n</li>\n</ul>',
+        });
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(
+            bulletList(
+              listItem(p('alphaouter'), bulletList(listItem(p('inner beta')))),
+              listItem(p('gamma')),
+            ),
+          ).toJSON(),
+        );
+      });
+
+      it('keeps the marks of the pasted content', async () => {
+        setContentWithCursor(doc(bulletList(listItem(p('item<a>')))));
+
+        await pasteMarkdown({
+          gfm: '* **bold** one',
+          html: '<ul dir="auto">\n<li><strong>bold</strong> one</li>\n</ul>',
+        });
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(bulletList(listItem(p('item', bold('bold'), ' one')))).toJSON(),
+        );
+      });
+
+      it('replaces the selected text with the pasted item content', async () => {
+        const initialDoc = doc(bulletList(listItem(p('item one')), listItem(p('item <a>two<b>'))));
+        tiptapEditor.commands.setContent(initialDoc.toJSON());
+        tiptapEditor.commands.setTextSelection({ from: initialDoc.tag.a, to: initialDoc.tag.b });
+
+        await pasteMarkdown(LIST_ITEM);
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(bulletList(listItem(p('item one')), listItem(p('item one')))).toJSON(),
+        );
+      });
+
+      describe('when content is typed before the markdown is processed', () => {
+        beforeEach(async () => {
+          setContentWithCursor(doc(bulletList(listItem(p('item<a>')))));
+
+          await triggerPasteEventHandler(
+            buildClipboardEvent({
+              types: ['text/x-gfm', 'text/plain', 'text/html'],
+              data: {
+                'text/x-gfm': LIST_ITEM.gfm,
+                'text/plain': LIST_ITEM.gfm,
+                'text/html': LIST_ITEM.html,
+              },
+            }),
+          );
+          tiptapEditor.commands.insertContent(' typed');
+          await resolveRenderMarkdownPromiseAndWait(LIST_ITEM.html);
+        });
+
+        it('inserts at the loading indicator', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(bulletList(listItem(p('itemone typed')))).toJSON(),
+          );
+        });
+      });
+
+      it('inserts quoted text inline into the blockquote under the cursor', async () => {
+        setContentWithCursor(doc(blockquote(p('existing <a>quote'))));
+
+        await pasteMarkdown({
+          gfm: '> quoted',
+          html: '<blockquote dir="auto">\n<p dir="auto">quoted</p>\n</blockquote>',
+        });
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(blockquote(p('existing quotedquote'))).toJSON(),
+        );
+      });
+
+      it('inserts heading text inline into the heading under the cursor', async () => {
+        setContentWithCursor(doc(heading({ level: 2 }, 'Some <a>heading')));
+
+        await pasteMarkdown({ gfm: '# Title', html: '<h1 dir="auto">Title</h1>' });
+
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(heading({ level: 2 }, 'Some Titleheading')).toJSON(),
+        );
+      });
+
+      describe('when the cursor is not in the same kind of block', () => {
+        it('still pastes a list item as a list into an empty paragraph', async () => {
+          setContentWithCursor(doc(p('<a>')));
+
+          await pasteMarkdown(LIST_ITEM);
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(bulletList(listItem(p('one')))).toJSON(),
+          );
+        });
+
+        it('still pastes a list item as a list block inside a paragraph', async () => {
+          setContentWithCursor(doc(p('hello <a>world')));
+
+          await pasteMarkdown(LIST_ITEM);
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(p('hello '), bulletList(listItem(p('one'))), p('world')).toJSON(),
+          );
+        });
+
+        it('pastes a blockquote into an empty list item as the first block of the item', async () => {
+          setContentWithCursor(doc(bulletList(listItem(p('item one')), listItem(p('<a>')))));
+
+          await pasteMarkdown({
+            gfm: '> quoted',
+            html: '<blockquote dir="auto">\n<p dir="auto">quoted</p>\n</blockquote>',
+          });
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(bulletList(listItem(p('item one')), listItem(blockquote(p('quoted'))))).toJSON(),
+          );
+        });
+
+        it('still pastes a list item as a list block inside a blockquote paragraph', async () => {
+          setContentWithCursor(doc(blockquote(p('quote <a>text'))));
+
+          await pasteMarkdown(LIST_ITEM);
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(blockquote(p('quote '), bulletList(listItem(p('one'))), p('text'))).toJSON(),
+          );
+        });
+
+        it('still pastes a heading as a block inside a paragraph', async () => {
+          setContentWithCursor(doc(p('hello <a>world')));
+
+          await pasteMarkdown({ gfm: '# Title', html: '<h1 dir="auto">Title</h1>' });
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(p('hello '), heading({ level: 1 }, 'Title'), p('world')).toJSON(),
+          );
+        });
       });
     });
 
@@ -674,24 +1485,26 @@ describe('content_editor/extensions/copy_paste', () => {
         expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
       });
 
-      it('pastes as regular markdown if language is markdown', async () => {
-        const resolvedValue = '<p><strong>bold text</strong></p>';
+      describe('when the language is markdown', () => {
+        it('pastes as regular markdown', async () => {
+          const resolvedValue = '<p><strong>bold text</strong></p>';
 
-        const expectedDoc = doc(p(bold('bold text')));
+          const expectedDoc = doc(p(bold('bold text')));
 
-        await triggerPasteEventHandler(
-          buildClipboardEvent({
-            types: ['vscode-editor-data', 'text/plain', 'text/html'],
-            data: {
-              'vscode-editor-data': '{ "version": 1, "mode": "markdown" }',
-              'text/plain': '**bold text**',
-              'text/html': '<p><strong>bold text</strong></p>',
-            },
-          }),
-        );
-        await resolveRenderMarkdownPromiseAndWait(resolvedValue);
+          await triggerPasteEventHandler(
+            buildClipboardEvent({
+              types: ['vscode-editor-data', 'text/plain', 'text/html'],
+              data: {
+                'vscode-editor-data': '{ "version": 1, "mode": "markdown" }',
+                'text/plain': '**bold text**',
+                'text/html': '<p><strong>bold text</strong></p>',
+              },
+            }),
+          );
+          await resolveRenderMarkdownPromiseAndWait(resolvedValue);
 
-        expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+        });
       });
     });
 
@@ -708,6 +1521,112 @@ describe('content_editor/extensions/copy_paste', () => {
           message: expect.any(String),
           variant: VARIANT_DANGER,
         });
+      });
+
+      it('removes the loading indicator', async () => {
+        await triggerPasteEventHandler(buildClipboardEvent());
+        await waitForPromises();
+
+        expect(findAllLoaders(tiptapEditor.state)).toHaveLength(0);
+      });
+    });
+  });
+
+  describe('when pasting an iframe embed', () => {
+    const buildTableWithEmbed = () => {
+      const table = document.createElement('table');
+      const row = table.insertRow();
+      row.insertCell().appendChild(buildIframeEmbed());
+      row.insertCell().textContent = 'Y';
+      return table;
+    };
+
+    const findNodeTypes = () => {
+      const types = [];
+      tiptapEditor.state.doc.descendants((node) => {
+        types.push(node.type.name);
+      });
+      return types;
+    };
+
+    beforeEach(() => {
+      window.gon = {
+        iframe_rendering_providers: iframeProviders(),
+      };
+    });
+
+    describe('when the clipboard carries GFM', () => {
+      it('pastes an iframe node rendered by the backend', async () => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({
+            types: ['text/plain', 'text/html', 'text/x-gfm'],
+            data: {
+              'text/plain': 'https://www.youtube.com/watch?v=abc123',
+              'text/html': buildParagraphWithIframeEmbed().outerHTML,
+              'text/x-gfm': '![](https://www.youtube.com/watch?v=abc123)',
+            },
+          }),
+        );
+        await resolveRenderMarkdownPromiseAndWait(buildParagraphWithIframeEmbed().outerHTML);
+
+        expect(findNodeTypes()).toContain('iframe');
+      });
+    });
+
+    describe('when the clipboard carries only HTML', () => {
+      it('pastes the fallback link rather than an iframe node', async () => {
+        await triggerPasteEventHandler(
+          buildClipboardEvent({
+            types: ['text/plain', 'text/html'],
+            data: {
+              'text/plain': 'https://www.youtube.com/embed/abc123',
+              'text/html': buildParagraphWithIframeEmbed().outerHTML,
+            },
+          }),
+        );
+        await waitForPromises();
+
+        expect(findNodeTypes()).not.toContain('iframe');
+        expect(tiptapEditor.getText()).toBe('YouTube embed');
+      });
+    });
+
+    describe('when table HTML is pasted into a table', () => {
+      beforeEach(() => {
+        tiptapEditor.commands.insertContent(
+          '<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>',
+        );
+        tiptapEditor.commands.setTextSelection(4);
+      });
+
+      it('pastes the fallback link rather than an iframe node', async () => {
+        const result = await triggerPasteEventHandler(
+          buildClipboardEvent({
+            types: ['text/plain', 'text/html'],
+            data: {
+              'text/plain': 'X\tY',
+              'text/html': buildTableWithEmbed().outerHTML,
+            },
+          }),
+        );
+
+        expect(result).toBe(true);
+        expect(findNodeTypes()).not.toContain('iframe');
+        expect(tiptapEditor.getText()).toContain('YouTube embed');
+      });
+    });
+
+    describe('when ProseMirror parses the clipboard itself', () => {
+      it('parses the fallback link rather than an iframe node', () => {
+        const parser = tiptapEditor.view.someProp('clipboardParser');
+        const slice = parser.parseSlice(buildParagraphWithIframeEmbed());
+
+        const types = [];
+        slice.content.descendants((node) => {
+          types.push(node.type.name);
+        });
+
+        expect(types).toEqual(['text']);
       });
     });
   });

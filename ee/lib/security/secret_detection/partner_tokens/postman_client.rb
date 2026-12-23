@@ -8,17 +8,6 @@ module Security
 
         private
 
-        def valid_format?(token_value)
-          # Match Postman API key pattern based on secret detection rules
-          # Postman API keys are typically 64 character hexadecimal strings
-          # Pattern: PMAK-[a-f0-9]{24}-[a-f0-9]{34}
-          return false unless token_value
-
-          postman_api_key_pattern = /\APMAK-[a-f0-9]{24}-[a-f0-9]{34}\z/
-
-          token_value.match?(postman_api_key_pattern)
-        end
-
         # Postman /me endpoint approach:
         # Send API key via X-API-Key header to validate its status
         # - Valid token: 200 response with user details
@@ -43,8 +32,16 @@ module Security
             token_response(:active)
 
           when 401
-            # Invalid or revoked API key
-            token_response(:inactive)
+            # Only Postman's own invalid-key verdict maps to inactive. A 401 from
+            # an intermediary (gateway, bot mitigation) says nothing about the
+            # key, and mapping it to inactive marks live credentials revoked.
+            return token_response(:inactive) if invalid_key_response?(response)
+
+            Gitlab::AppLogger.warn(
+              message: 'Postman 401 without AuthenticationError body treated as unknown',
+              partner: 'postman'
+            )
+            token_response(:unknown)
 
           when 429
             # Postman rate limiting - strict 3 req/s limit
@@ -58,6 +55,14 @@ module Security
             # Other unexpected responses
             raise ResponseError, "Unexpected service error with code: #{response.code}"
           end
+        end
+
+        # https://www.postman.com/postman/postman-public-workspace/documentation/i2uqzpp/postman-api
+        def invalid_key_response?(response)
+          body = parse_json_response(response)
+          error = body.is_a?(Hash) ? body['error'] : nil
+
+          error.is_a?(Hash) && error['name'] == 'AuthenticationError'
         end
       end
     end

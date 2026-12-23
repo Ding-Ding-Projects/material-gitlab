@@ -73,7 +73,10 @@ module Ai
 
         def associate_issue(workflow, issue)
           workflow.update!(issue: issue)
-          SystemNoteService.agent_session_started(issue, project, workflow.id, current_user, service_account)
+          workflow.run_after_commit_or_now { ::Ai::DuoWorkflows::WorkItemSessionBroadcast.new(workflow).execute }
+          SystemNoteService.agent_session_started(
+            issue, project, workflow, current_user, workflow.output_author(service_account)
+          )
         end
 
         def create_issue
@@ -99,17 +102,14 @@ module Ai
           ::Ai::Catalog::ItemConsumersFinder.new(current_user, params: {
             project_id: project.id,
             item_type: Ai::Catalog::Item::FLOW_TYPE,
-            foundational_flow_reference: WORKFLOW_DEFINITION
+            foundational_flow_reference: WORKFLOW_DEFINITION,
+            include_inherited: false
           }).execute.first
         end
         strong_memoize_attr :item_consumer
 
         def service_account
-          if item_consumer.project.present?
-            item_consumer.parent_item_consumer&.service_account
-          else
-            item_consumer.service_account
-          end
+          item_consumer.active_service_account
         end
         strong_memoize_attr :service_account
 

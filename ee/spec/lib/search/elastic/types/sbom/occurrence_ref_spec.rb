@@ -54,6 +54,10 @@ RSpec.describe Search::Elastic::Types::Sbom::OccurrenceRef, feature_category: :d
     it 'maps malware as boolean' do
       expect(properties[:malware][:type]).to eq('boolean')
     end
+
+    it 'maps policy_violations as short' do
+      expect(properties[:policy_violations][:type]).to eq('short')
+    end
   end
 
   describe '#settings' do

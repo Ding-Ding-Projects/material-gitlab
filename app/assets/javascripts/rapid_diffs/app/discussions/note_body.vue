@@ -2,6 +2,10 @@
 import { gfm } from '~/vue_shared/directives/gfm';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { __, sprintf } from '~/locale';
+import { glEmojiTag } from '~/emoji';
+import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
+import { preferredVariant } from '~/emoji/skin_tone';
+import { UPDATE_COMMENT_FORM } from '~/notes/i18n';
 import NoteAttachment from '~/notes/components/note_attachment.vue';
 import NoteEditedText from '~/notes/components/note_edited_text.vue';
 import AwardsList from '~/vue_shared/components/awards_list.vue';
@@ -52,7 +56,7 @@ export default {
     saveNoteErrorMessages: {
       type: Object,
       required: false,
-      default: null,
+      default: () => UPDATE_COMMENT_FORM,
     },
     isFirstNote: {
       type: Boolean,
@@ -96,14 +100,15 @@ export default {
           codeStart: '<code>',
           botUser: `@${this.note.author.username}`,
           codeEnd: '</code>',
-          emoji:
-            '<gl-emoji data-name="thumbsup"></gl-emoji> <gl-emoji data-name="thumbsdown"></gl-emoji>',
+          emoji: this.defaultAwardsList.map((name) => glEmojiTag(name)).join(' '),
         },
         false,
       );
     },
     defaultAwardsList() {
-      return this.isDuoFirstReviewComment ? ['thumbsup', 'thumbsdown'] : [];
+      return this.isDuoFirstReviewComment
+        ? [EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN].map((name) => preferredVariant(name))
+        : [];
     },
   },
   safeHtmlConfig: {

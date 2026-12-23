@@ -1,7 +1,6 @@
 <script>
-import { GlCard, GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
 import { omit } from 'lodash-es';
-import { s__ } from '~/locale';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   FILTER_FIELD_ACTION,
@@ -14,7 +13,6 @@ import { parseFilterRuleValues } from 'ee/ai/duo_agents_platform/utils';
 export default {
   name: 'EventActionsConfiguration',
   components: {
-    GlCard,
     GlCollapsibleListbox,
     GlFormGroup,
   },
@@ -47,13 +45,16 @@ export default {
       required: true,
       validator: (actions) => actions.every((a) => a.text && a.value),
     },
-    cardTitle: {
-      type: String,
-      required: true,
-    },
     listboxHeaderText: {
       type: String,
       required: true,
+    },
+    // The flow of the trigger. Actions with a foundationalFlowReference field are only for that flow,
+    // and actions with an excludedFoundationalFlowReferences field are for every flow except those.
+    foundationalFlowReference: {
+      type: String,
+      required: false,
+      default: null,
     },
   },
   emits: ['input'],
@@ -61,6 +62,7 @@ export default {
     actionOptions() {
       return this.actions
         .filter((action) => !action.featureFlag || this.glFeatures[action.featureFlag])
+        .filter((action) => this.isAvailableForFlow(action))
         .map((action) => ({ text: action.text, value: action.value }));
     },
     selectedActions() {
@@ -73,7 +75,7 @@ export default {
     },
     toggleText() {
       if (!this.selectedActions.length) {
-        return s__('DuoAgentsPlatform|Select a condition');
+        return this.listboxHeaderText;
       }
       return this.actions
         .filter((action) => this.selectedActions.includes(action.value))
@@ -82,18 +84,31 @@ export default {
     },
   },
   methods: {
+    // A selected action stays listed after the flow changes, so the user can clear it.
+    isAvailableForFlow(action) {
+      if (this.selectedActions.includes(action.value)) return true;
+      if (action.excludedFoundationalFlowReferences?.includes(this.foundationalFlowReference)) {
+        return false;
+      }
+
+      return (
+        !action.foundationalFlowReference ||
+        action.foundationalFlowReference === this.foundationalFlowReference
+      );
+    },
     setSelectedActions(newSelected) {
+      // Only replace this component's own rule; other rules in the scope belong to sibling inputs.
+      const otherRules = (this.value?.[this.scope]?.rules ?? []).filter(
+        (rule) => rule.field !== this.field,
+      );
+      const rules = newSelected.length
+        ? [{ field: this.field, operator: FILTER_OPERATOR_IN, value: newSelected }, ...otherRules]
+        : otherRules;
+
       const nextValue = omit(this.value, this.scope);
-      if (newSelected.length > 0) {
-        nextValue[this.scope] = {
-          rules: [
-            {
-              field: this.field,
-              operator: FILTER_OPERATOR_IN,
-              value: newSelected,
-            },
-          ],
-        };
+      if (rules.length) {
+        // Without `match`, the scope matches only when all its rules match, as the form shows.
+        nextValue[this.scope] = { ...omit(this.value?.[this.scope], 'match'), rules };
       }
       this.$emit('input', nextValue);
     },
@@ -102,26 +117,21 @@ export default {
 </script>
 
 <template>
-  <gl-card>
-    <template #header>
-      <h2 class="gl-m-0 gl-text-base gl-font-semibold">{{ cardTitle }}</h2>
-    </template>
-    <gl-form-group
-      :label="s__('DuoAgentsPlatform|Trigger when')"
+  <gl-form-group
+    :label="s__('DuoAgentsPlatform|Run when')"
+    :state="!invalidFeedback"
+    :invalid-feedback="invalidFeedback"
+    class="!gl-mb-0"
+  >
+    <gl-collapsible-listbox
+      :items="actionOptions"
+      :selected="selectedActions"
+      :toggle-text="toggleText"
       :state="!invalidFeedback"
-      :invalid-feedback="invalidFeedback"
-      class="gl-mb-0"
-    >
-      <gl-collapsible-listbox
-        :items="actionOptions"
-        :selected="selectedActions"
-        :toggle-text="toggleText"
-        :state="!invalidFeedback"
-        :header-text="listboxHeaderText"
-        multiple
-        block
-        @select="setSelectedActions"
-      />
-    </gl-form-group>
-  </gl-card>
+      :header-text="listboxHeaderText"
+      multiple
+      block
+      @select="setSelectedActions"
+    />
+  </gl-form-group>
 </template>

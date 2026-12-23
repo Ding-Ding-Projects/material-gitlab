@@ -1,3 +1,4 @@
+# @feature_category: quality_management
 mutation updateTestCaseConfidential($input: IssueSetConfidentialInput!) {
   issuableSetConfidential: issueSetConfidential(input: $input) {
     issuable: issue {

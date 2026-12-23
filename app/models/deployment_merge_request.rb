@@ -1,13 +1,15 @@
 # frozen_string_literal: true
 
 class DeploymentMergeRequest < ApplicationRecord
-  ignore_column :deployment_id_convert_to_bigint, :merge_request_id_convert_to_bigint,
-    :environment_id_convert_to_bigint, remove_with: '18.5', remove_after: '2025-11-01'
-
   belongs_to :deployment, optional: false
   belongs_to :merge_request, optional: false
   belongs_to :project
   belongs_to :environment
+
+  # An environment links each merge request once, so the unique index orders its links by `merge_request_id`
+  def self.each_batch_for_environment(environment, of:, &block)
+    where(environment: environment).each_batch(of: of, column: :merge_request_id, &block)
+  end
 
   def self.join_deployments_for_merge_requests
     joins(deployment: :environment)

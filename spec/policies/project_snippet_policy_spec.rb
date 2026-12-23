@@ -12,7 +12,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
   let_it_be(:author_permissions) do
     [
       :update_snippet,
-      :admin_snippet
+      :delete_snippet
     ]
   end
 
@@ -56,8 +56,8 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
   end
 
   shared_examples 'regular user member permissions' do
-    context 'not snippet author' do
-      context 'member (guest)' do
+    context 'when user is not the snippet author' do
+      context 'as member (guest)' do
         before do
           membership_target.add_guest(current_user)
         end
@@ -65,7 +65,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         it_behaves_like 'allows reading and commenting but not author permissions'
       end
 
-      context 'member (reporter)' do
+      context 'as member (reporter)' do
         before do
           membership_target.add_reporter(current_user)
         end
@@ -73,7 +73,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         it_behaves_like 'allows reading and commenting but not author permissions'
       end
 
-      context 'member (developer)' do
+      context 'as member (developer)' do
         before do
           membership_target.add_developer(current_user)
         end
@@ -81,7 +81,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         it_behaves_like 'allows reading and commenting but not author permissions'
       end
 
-      context 'member (maintainer)' do
+      context 'as member (maintainer)' do
         before do
           membership_target.add_maintainer(current_user)
         end
@@ -92,21 +92,21 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
       end
     end
 
-    context 'snippet author' do
+    context 'when user is the snippet author' do
       let(:author) { current_user }
 
-      context 'member (guest)' do
+      context 'as member (guest)' do
         before do
           membership_target.add_guest(current_user)
         end
 
-        it 'allows reading, commenting and updating but not admin' do
+        it 'allows reading, commenting and updating but not deleting' do
           expect_allowed(:read_snippet, :create_note, :update_snippet)
-          expect_disallowed(:admin_snippet)
+          expect_disallowed(:delete_snippet)
         end
       end
 
-      context 'member (reporter)' do
+      context 'as member (reporter)' do
         before do
           membership_target.add_reporter(current_user)
         end
@@ -116,7 +116,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         end
       end
 
-      context 'member (developer)' do
+      context 'as member (developer)' do
         before do
           membership_target.add_developer(current_user)
         end
@@ -126,7 +126,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         end
       end
 
-      context 'member (maintainer)' do
+      context 'as member (maintainer)' do
         before do
           membership_target.add_maintainer(current_user)
         end
@@ -141,9 +141,9 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
   shared_examples 'regular user non-member author permissions' do
     let(:author) { current_user }
 
-    it 'allows reading, commenting and updating but not admin' do
+    it 'allows reading, commenting and updating but not deleting' do
       expect_allowed(:read_snippet, :create_note, :update_snippet)
-      expect_disallowed(:admin_snippet)
+      expect_disallowed(:delete_snippet)
     end
   end
 
@@ -153,7 +153,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
     context 'with public snippet' do
       let(:snippet_visibility) { :public }
 
-      context 'no user' do
+      context 'without user' do
         let(:current_user) { nil }
 
         it 'allows reading and caching but not author permissions' do
@@ -163,7 +163,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         end
       end
 
-      context 'regular user' do
+      context 'as regular user' do
         let(:current_user) { regular_user }
         let(:membership_target) { project }
 
@@ -182,7 +182,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         end
       end
 
-      context 'external user' do
+      context 'as external user' do
         let(:current_user) { external_user }
 
         it_behaves_like 'external user with member access allows reading and commenting'
@@ -192,7 +192,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
     context 'with internal snippet' do
       let(:snippet_visibility) { :internal }
 
-      context 'no user' do
+      context 'without user' do
         let(:current_user) { nil }
 
         it 'disallows reading and author permissions' do
@@ -201,7 +201,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         end
       end
 
-      context 'regular user' do
+      context 'as regular user' do
         let(:current_user) { regular_user }
         let(:membership_target) { project }
 
@@ -220,13 +220,13 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         end
       end
 
-      context 'external user' do
+      context 'as external user' do
         let(:current_user) { external_user }
 
         it_behaves_like 'disallows reading, commenting and author permissions'
 
         context 'when user is a member' do
-          before do
+          before_all do
             project.add_developer(external_user)
           end
 
@@ -238,7 +238,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
     context 'with private snippet' do
       let(:snippet_visibility) { :private }
 
-      context 'no user' do
+      context 'without user' do
         let(:current_user) { nil }
 
         it 'disallows reading, author permissions and caching' do
@@ -248,7 +248,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         end
       end
 
-      context 'regular user' do
+      context 'as regular user' do
         let(:current_user) { regular_user }
         let(:membership_target) { project }
 
@@ -267,28 +267,28 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
         end
       end
 
-      context 'inherited user' do
+      context 'as inherited user' do
         let(:current_user) { regular_user }
         let(:membership_target) { group }
 
         it_behaves_like 'regular user member permissions'
       end
 
-      context 'external user' do
+      context 'as external user' do
         let(:current_user) { external_user }
 
         it_behaves_like 'disallows reading, commenting and author permissions'
 
         context 'when user is a member' do
-          before do
-            project.add_developer(current_user)
+          before_all do
+            project.add_developer(external_user)
           end
 
           it_behaves_like 'allows reading and commenting but not author permissions'
         end
       end
 
-      context 'admin user' do
+      context 'as admin user' do
         let(:snippet_visibility) { :private }
         let(:current_user) { admin_user }
 
@@ -311,14 +311,14 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
 
     let(:snippet_visibility) { :private }
 
-    context 'inherited user' do
+    context 'as inherited user' do
       let(:current_user) { regular_user }
       let(:membership_target) { group }
 
       it_behaves_like 'regular user member permissions'
     end
 
-    context 'no user' do
+    context 'without user' do
       let(:current_user) { nil }
 
       context 'with public snippet' do
@@ -344,27 +344,27 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
     let(:project) { build(:project, :public, group: group) }
     let(:snippet) { build(:project_snippet, :public, project: project, author: banned_user) }
 
-    context 'no user' do
+    context 'without user' do
       let(:current_user) { nil }
 
       it_behaves_like 'disallows all snippet and note permissions'
     end
 
-    context 'regular user' do
+    context 'as regular user' do
       let(:current_user) { regular_user }
       let(:membership_target) { project }
 
       it_behaves_like 'disallows all snippet and note permissions'
     end
 
-    context 'external user' do
+    context 'as external user' do
       let(:current_user) { external_user }
       let(:membership_target) { project }
 
       it_behaves_like 'disallows all snippet and note permissions'
     end
 
-    context 'admin user', :enable_admin_mode do
+    context 'as admin user', :enable_admin_mode do
       let(:current_user) { admin_user }
       let(:membership_target) { project }
 
@@ -376,4 +376,42 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
       end
     end
   end
+
+  context 'when the project blocks snippet deletion' do
+    let_it_be(:maintainer) { create(:user) }
+    let_it_be_with_reload(:project) { create(:project, :public, group: group, maintainers: maintainer) }
+
+    let(:snippet) { build(:project_snippet, :public, project: project) }
+    let(:current_user) { maintainer }
+
+    it 'allows a maintainer to delete the snippet' do
+      expect_allowed(:delete_snippet)
+    end
+
+    context 'when the project is archived' do
+      before do
+        project.update!(archived: true)
+      end
+
+      it { expect_disallowed(:delete_snippet) }
+    end
+
+    context 'when the project is pending deletion' do
+      before do
+        project.update!(pending_delete: true)
+      end
+
+      it { expect_disallowed(:delete_snippet) }
+    end
+
+    context 'when snippets are disabled' do
+      before do
+        project.project_feature.update!(snippets_access_level: ProjectFeature::DISABLED)
+      end
+
+      it { expect_disallowed(:delete_snippet) }
+    end
+  end
+
+  it { expect(described_class).to delegate_to(ProjectPolicy) }
 end

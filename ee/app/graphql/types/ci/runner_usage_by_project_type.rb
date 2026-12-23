@@ -7,6 +7,8 @@ module Types
       graphql_name 'CiRunnerUsageByProject'
       description 'Runner usage in minutes by project.'
 
+      authorize_granular_token parent_authorizes: :read_runner_usage
+
       field :project, ::Types::ProjectType,
         null: true, description: 'Project that the usage refers to. Null means "Other projects".'
 

@@ -13,7 +13,7 @@ module EE
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'new_wiki_page',
             title: _('New wiki page'),
-            href: group_wikis_new_path(group)
+            href: group_wikis_new_path(group, back_url: request.fullpath)
           )
         end
       end

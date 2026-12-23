@@ -16,17 +16,17 @@ RSpec.describe 'Merge request > User marks merge request as draft', :js, feature
   end
 
   it 'toggles draft status' do
-    find('#new-actions-header-dropdown button').click
+    find('#new-actions-header-dropdown').click_button
     click_button 'Mark as draft'
 
-    expect(page).to have_content("Draft: #{merge_request.title}")
+    expect(page).to have_text("Draft: #{merge_request.title}")
 
-    find('#new-actions-header-dropdown button').click
+    find('#new-actions-header-dropdown').click_button
 
-    page.within('.detail-page-header') do
+    page.within('.panel-header-inner-actions') do
       click_button 'Mark as ready'
     end
 
-    expect(page).to have_content(merge_request.title)
+    expect(page).to have_text(merge_request.title)
   end
 end

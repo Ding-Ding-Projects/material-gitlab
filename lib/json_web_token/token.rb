@@ -4,15 +4,14 @@ require 'securerandom'
 
 module JSONWebToken
   class Token
-    attr_accessor :issuer, :subject, :audience, :id
-    attr_accessor :issued_at, :not_before, :expire_time
+    attr_accessor :issuer, :subject, :audience, :id, :issued_at, :not_before, :expire_time
 
     DEFAULT_NOT_BEFORE_TIME = 5
     DEFAULT_EXPIRE_TIME = 60
 
     def initialize
       @id = SecureRandom.uuid
-      @issued_at = Time.now
+      @issued_at = Time.current
       # we give a few seconds for time shift
       @not_before = issued_at - DEFAULT_NOT_BEFORE_TIME
       # default 60 seconds should be more than enough for this authentication token

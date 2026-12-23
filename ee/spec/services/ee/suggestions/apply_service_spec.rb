@@ -11,7 +11,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
     create(:merge_request, source_project: project, target_project: project, source_branch: 'master')
   end
 
-  def create_suggestion(author:, new_line: 9)
+  def create_suggestion(author:, new_line: 9, workflow: nil)
     position = Gitlab::Diff::Position.new(
       old_path: "files/ruby/popen.rb",
       new_path: "files/ruby/popen.rb",
@@ -22,6 +22,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
 
     diff_note = create(:diff_note_on_merge_request,
       noteable: merge_request, position: position, project: project, author: author)
+    create(:duo_workflows_workflow_note, workflow: workflow, note: diff_note) if workflow
 
     create(:suggestion, :content_from_repo, note: diff_note)
   end
@@ -33,7 +34,9 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
   describe '#execute' do
     let_it_be(:service_account) { create(:user, :ai_service_account, provisioned_by_group: group) }
 
-    context 'with a Fix Pipeline service account' do
+    let(:workflow) { create(:duo_workflows_workflow, project: project, user: user, service_account: service_account) }
+
+    context 'with a Fix Pipeline session' do
       let_it_be(:catalog_item) do
         create(:ai_catalog_item, :with_foundational_flow_reference, organization: group.organization)
       end
@@ -44,7 +47,23 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
       end
 
       it 'tracks fix_pipeline_suggestion_applied with correct properties' do
-        suggestion = create_suggestion(author: service_account)
+        suggestion = create_suggestion(author: service_account, workflow: workflow)
+
+        expect { described_class.new(user, suggestion).execute }
+          .to trigger_internal_events('fix_pipeline_suggestion_applied').with(
+            category: 'InternalEventTracking',
+            user: user,
+            project: project,
+            additional_properties: {
+              label: merge_request.id.to_s,
+              property: suggestion.id.to_s,
+              value: suggestion.note_id
+            }
+          )
+      end
+
+      it 'tracks when the session user is the stored author' do
+        suggestion = create_suggestion(author: user, workflow: workflow)
 
         expect { described_class.new(user, suggestion).execute }
           .to trigger_internal_events('fix_pipeline_suggestion_applied').with(
@@ -60,7 +79,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
       end
 
       it 'does not track when the apply fails' do
-        suggestion = create_suggestion(author: service_account)
+        suggestion = create_suggestion(author: service_account, workflow: workflow)
 
         allow_next_instance_of(::Files::MultiService) do |service|
           allow(service).to receive(:execute).and_return(status: :error, message: 'apply failed')
@@ -71,7 +90,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
       end
 
       it 'only tracks Fix Pipeline suggestions in a batch apply' do
-        fix_pipeline_suggestion = create_suggestion(author: service_account, new_line: 9)
+        fix_pipeline_suggestion = create_suggestion(author: service_account, new_line: 9, workflow: workflow)
         human_suggestion = create_suggestion(author: user, new_line: 15)
 
         expect { described_class.new(user, fix_pipeline_suggestion, human_suggestion).execute }
@@ -91,7 +110,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
         let_it_be(:target_project) { create(:project, :repository, group: group) }
 
         it 'tracks with target_project, not source_project' do
-          suggestion = create_suggestion(author: service_account)
+          suggestion = create_suggestion(author: service_account, workflow: workflow)
           allow(suggestion).to receive(:target_project).and_return(target_project)
           allow(Gitlab::InternalEvents).to receive(:track_event).and_call_original
 
@@ -114,7 +133,16 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
       end
     end
 
-    context 'when suggestion is from a service account for a different flow' do
+    context 'when the service account posted the suggestion outside a session' do
+      it 'does not track fix_pipeline_suggestion_applied' do
+        suggestion = create_suggestion(author: service_account)
+
+        expect { described_class.new(user, suggestion).execute }
+          .not_to trigger_internal_events('fix_pipeline_suggestion_applied')
+      end
+    end
+
+    context 'when a session for a different flow posted the suggestion' do
       let_it_be(:other_catalog_item) do
         create(:ai_catalog_flow, :public,
           foundational_flow_reference: "code_review/v1", organization: group.organization)
@@ -126,7 +154,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :continuous_integrat
       end
 
       it 'does not track fix_pipeline_suggestion_applied' do
-        suggestion = create_suggestion(author: service_account)
+        suggestion = create_suggestion(author: service_account, workflow: workflow)
 
         expect { described_class.new(user, suggestion).execute }
           .not_to trigger_internal_events('fix_pipeline_suggestion_applied')

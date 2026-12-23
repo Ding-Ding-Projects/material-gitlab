@@ -45,13 +45,38 @@ RSpec.describe Security::RelatedPipelinesFinder, feature_category: :security_pol
     create(:ci_pipeline, :success, project: project, source: Enums::Ci::Pipeline.sources[:web], sha: 'sha2')
   end
 
+  describe '.cached_ci_and_security_orchestration_pipeline_ids', :request_store do
+    subject(:cached_ids) { described_class.cached_ci_and_security_orchestration_pipeline_ids(pipeline) }
+
+    it 'returns the related pipeline ids for ci and security orchestration sources' do
+      expect(cached_ids).to contain_exactly(pipeline.id, web_pipeline.id, security_policy_pipeline.id,
+        merge_request_pipeline_2.id)
+    end
+
+    it 'memoizes the result per pipeline for the duration of the request' do
+      expect(described_class).to receive(:new).once.and_call_original
+
+      2.times { described_class.cached_ci_and_security_orchestration_pipeline_ids(pipeline) }
+    end
+
+    context 'when there are more related pipelines than MAX_WIDGET_RELATED_PIPELINES' do
+      before do
+        stub_const("#{described_class}::MAX_WIDGET_RELATED_PIPELINES", 2)
+      end
+
+      it 'returns at most MAX_WIDGET_RELATED_PIPELINES pipeline ids' do
+        expect(cached_ids.size).to eq(2)
+      end
+    end
+  end
+
   describe '#execute' do
     subject { described_class.new(pipeline, params).execute }
 
     context 'with sources' do
       let(:params) { { sources: Enums::Ci::Pipeline.ci_and_security_orchestration_sources.values } }
 
-      it do
+      it 'returns the completed pipeline ids at the same sha' do
         is_expected.to contain_exactly(pipeline.id, web_pipeline.id, security_policy_pipeline.id,
           merge_request_pipeline_2.id)
       end
@@ -75,9 +100,64 @@ RSpec.describe Security::RelatedPipelinesFinder, feature_category: :security_pol
         )
       end
 
-      it do
+      it 'excludes the tag pipeline at the same sha' do
         is_expected.to contain_exactly(pipeline.id, web_pipeline.id, security_policy_pipeline.id,
           merge_request_pipeline_2.id)
+      end
+    end
+
+    context 'when merge request pipelines at the sha belong to different merge requests' do
+      let_it_be(:merge_request) do
+        create(:merge_request, source_project: project, source_branch: 'feature', target_branch: 'master')
+      end
+
+      let_it_be(:other_merge_request) do
+        create(:merge_request, source_project: project, source_branch: 'feature', target_branch: 'improve/awesome')
+      end
+
+      let_it_be(:own_merge_request_pipeline) do
+        create(:ci_pipeline, :success, project: project, source: :merge_request_event, sha: sha,
+          merge_request: merge_request)
+      end
+
+      let_it_be(:other_merge_request_pipeline) do
+        create(:ci_pipeline, :success, project: project, source: :merge_request_event, sha: sha,
+          merge_request: other_merge_request)
+      end
+
+      let(:sources) { Enums::Ci::Pipeline.ci_and_security_orchestration_sources.values }
+      let(:params) { { sources: sources, merge_request: merge_request } }
+
+      it 'excludes the pipelines of the other merge request' do
+        is_expected.to contain_exactly(pipeline.id, web_pipeline.id, security_policy_pipeline.id,
+          own_merge_request_pipeline.id)
+      end
+
+      context 'without a merge request param for a merge request pipeline' do
+        subject { described_class.new(own_merge_request_pipeline, { sources: sources }).execute }
+
+        it 'scopes to the merge request of the pipeline' do
+          is_expected.to contain_exactly(pipeline.id, web_pipeline.id, security_policy_pipeline.id,
+            own_merge_request_pipeline.id)
+        end
+      end
+
+      context 'when the pipeline has no merge request and no merge request param is given' do
+        let(:params) { { sources: sources } }
+
+        it 'keeps the latest merge request pipeline of any merge request' do
+          is_expected.to contain_exactly(pipeline.id, web_pipeline.id, security_policy_pipeline.id,
+            other_merge_request_pipeline.id)
+        end
+      end
+
+      context 'when the merge request param differs from the merge request of the pipeline' do
+        subject { described_class.new(other_merge_request_pipeline, params).execute }
+
+        it 'scopes to the merge request param' do
+          is_expected.to contain_exactly(pipeline.id, web_pipeline.id, security_policy_pipeline.id,
+            own_merge_request_pipeline.id)
+        end
       end
     end
 
@@ -106,7 +186,7 @@ RSpec.describe Security::RelatedPipelinesFinder, feature_category: :security_pol
         create_source_pipeline(merge_request_pipeline_2, child_pipeline_3)
       end
 
-      it do
+      it 'includes the child pipelines of the related pipelines' do
         is_expected.to contain_exactly(
           pipeline.id, web_pipeline.id, security_policy_pipeline.id, merge_request_pipeline_2.id,
           child_pipeline_1.id, child_pipeline_2.id, child_pipeline_3.id

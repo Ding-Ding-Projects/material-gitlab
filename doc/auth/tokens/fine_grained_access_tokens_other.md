@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Fine-grained permissions for Git and other operations
 ---
 
@@ -38,17 +38,15 @@ following permissions:
 | ---------------------------------- | -------- | ---------- | ------------- |
 | Clone or pull a project repository | Code     | Download   | Project       |
 | Push to a project repository       | Code     | Push       | Project       |
-| Clone or pull a wiki               | Wiki     | Read       | Project, Group <sup>1</sup> |
-| Push to a wiki                     | Wiki     | Create     | Project, Group <sup>1</sup> |
-| Clone or pull a snippet            | Snippet  | Read       | Project, User <sup>2</sup> |
-| Push to a snippet                  | Snippet  | Update     | Project, User <sup>2</sup> |
+| Clone or pull a wiki               | Wiki     | Read       | Project, Group[^project-wikis-use] |
+| Push to a wiki                     | Wiki     | Create     | Project, Group[^project-wikis-use] |
+| Clone or pull a snippet            | Snippet  | Read       | Project, User[^project-snippets-use] |
+| Push to a snippet                  | Snippet  | Update     | Project, User[^project-snippets-use] |
 | Download Git LFS objects           | Code     | Download   | Project       |
 | Upload Git LFS objects             | Code     | Push       | Project       |
 
-**Footnotes**:
-
-1. Project wikis use the project boundary and group wikis use the group boundary.
-1. Project snippets use the project boundary and personal snippets use the user boundary.
+[^project-wikis-use]: Project wikis use the project boundary and group wikis use the group boundary.
+[^project-snippets-use]: Project snippets use the project boundary and personal snippets use the user boundary.
 
 ## Container registry
 
@@ -73,6 +71,18 @@ permissions:
 | Operation                                     | Resource         | Permission | Access |
 | --------------------------------------------- | ---------------- | ---------- | ------ |
 | Pull container images through the dependency proxy | Dependency Proxy | Read  | Group  |
+
+## Kubernetes API proxy
+
+A fine-grained personal access token used to
+[access a cluster with the Kubernetes API](../../user/clusters/agent/user_access.md#access-a-cluster-with-the-kubernetes-api)
+must have the following permissions:
+
+| Operation                                     | Resource             | Permission | Access  |
+| --------------------------------------------- | -------------------- | ---------- | ------- |
+| Make Kubernetes API calls through an agent    | Kubernetes API Proxy | Use        | Project |
+
+The project is the one where the agent is registered.
 
 ## Archive and release asset downloads
 
@@ -100,8 +110,13 @@ the following permissions:
 
 ## Other operations
 
-| Operation                                     | Resource         | Permission | Access         |
-| --------------------------------------------- | ---------------- | ---------- | -------------- |
-| Download a design management image            | Work Item        | Read       | Project        |
-| Forward editor extension telemetry events     | Editor Telemetry | Create     | User           |
-| Receive live comment updates over WebSocket   | Work Item        | Read       | Project, Group |
+| Operation                                     | Resource           | Permission | Access         |
+| --------------------------------------------- | ------------------ | ---------- | -------------- |
+| Download a design management image            | Work Item          | Read       | Project        |
+| Fetch a Go module from a private project      | Code               | Download   | Project        |
+| Forward editor extension telemetry events     | Editor Telemetry   | Create     | User           |
+| Read Observability data through MCP tools     | Observability Data | Read       | Group          |
+| Receive live comment updates over WebSocket   | Work Item          | Read       | Project, Group |
+
+To use the [GitLab MCP server Observability tools](../../user/model_context_protocol/mcp_server_tools_observability.md),
+the token must also have the [MCP tool resource and the Execute permission](fine_grained_access_tokens_rest.md#mcp-tool).

@@ -25,7 +25,8 @@ RSpec.describe Authz::RedactionService, feature_category: :permissions do
         'epic', 'vulnerability', 'ci_pipeline', 'ci_stage', 'ci_build', 'ci_runner',
         'label', 'note', 'security_scan', 'security_finding',
         'vulnerability_scanner', 'vulnerability_occurrence', 'vulnerability_identifier',
-        'deployment', 'environment', 'package', 'package_file', 'dependency', 'container_repository'
+        'deployment', 'environment', 'package', 'package_file', 'dependency', 'container_repository',
+        'sbom_occurrence', 'todo', 'duo_workflow', 'member_role', 'ai_catalog_item'
       )
     end
 
@@ -39,7 +40,8 @@ RSpec.describe Authz::RedactionService, feature_category: :permissions do
   describe '#execute' do
     subject(:result) { service.execute }
 
-    let(:service) { described_class.new(user: user, resources_by_type: resources_by_type, source: 'test') }
+    let(:current_user) { user }
+    let(:service) { described_class.new(user: current_user, resources_by_type: resources_by_type, source: 'test') }
 
     context 'with epics' do
       let_it_be(:public_epic) { create(:epic, group: group) }
@@ -363,6 +365,51 @@ RSpec.describe Authz::RedactionService, feature_category: :permissions do
 
         it 'denies access' do
           expect(result).to eq({ 'ci_stage' => { inaccessible_stage.id => false } })
+        end
+      end
+    end
+
+    context 'with ci_builds' do
+      let_it_be(:accessible_pipeline) { create(:ci_pipeline, project: private_project_with_access) }
+      let_it_be(:inaccessible_pipeline) { create(:ci_pipeline, project: private_project) }
+      let_it_be(:accessible_build) { create(:ci_build, pipeline: accessible_pipeline) }
+      let_it_be(:accessible_bridge) { create(:ci_bridge, pipeline: accessible_pipeline) }
+      let_it_be(:accessible_generic_status) { create(:generic_commit_status, pipeline: accessible_pipeline) }
+      let_it_be(:inaccessible_build) { create(:ci_build, pipeline: inaccessible_pipeline) }
+      let_it_be(:inaccessible_bridge) { create(:ci_bridge, pipeline: inaccessible_pipeline) }
+      let_it_be(:inaccessible_generic_status) { create(:generic_commit_status, pipeline: inaccessible_pipeline) }
+
+      context 'when user has project access' do
+        let(:resources_by_type) do
+          { 'ci_build' => { 'ids' => [accessible_build.id, accessible_bridge.id, accessible_generic_status.id],
+                            'ability' => 'read_build' } }
+        end
+
+        it 'allows builds, bridges, and generic commit statuses' do
+          expect(result).to eq({
+            'ci_build' => {
+              accessible_build.id => true,
+              accessible_bridge.id => true,
+              accessible_generic_status.id => true
+            }
+          })
+        end
+      end
+
+      context 'when user does not have project access' do
+        let(:resources_by_type) do
+          { 'ci_build' => { 'ids' => [inaccessible_build.id, inaccessible_bridge.id, inaccessible_generic_status.id],
+                            'ability' => 'read_build' } }
+        end
+
+        it 'denies builds, bridges, and generic commit statuses' do
+          expect(result).to eq({
+            'ci_build' => {
+              inaccessible_build.id => false,
+              inaccessible_bridge.id => false,
+              inaccessible_generic_status.id => false
+            }
+          })
         end
       end
     end
@@ -707,6 +754,443 @@ RSpec.describe Authz::RedactionService, feature_category: :permissions do
       end
     end
 
+    context 'with sbom occurrences' do
+      let_it_be(:reporter) { create(:user, reporter_of: private_project) }
+      let_it_be(:guest) { create(:user, guest_of: private_project) }
+      let_it_be(:occurrence) { create(:sbom_occurrence, project: private_project) }
+
+      let(:resources_by_type) do
+        { 'sbom_occurrence' => { 'ids' => [occurrence.id, non_existing_record_id], 'ability' => 'read_dependency' } }
+      end
+
+      before do
+        stub_licensed_features(dependency_scanning: true)
+      end
+
+      context 'when user is a reporter of the project' do
+        let(:current_user) { reporter }
+
+        it 'allows access' do
+          expect(result).to eq({ 'sbom_occurrence' => { occurrence.id => true, non_existing_record_id => false } })
+        end
+      end
+
+      context 'when user is a guest of the project' do
+        let(:current_user) { guest }
+
+        it 'denies access' do
+          expect(result).to eq({ 'sbom_occurrence' => { occurrence.id => false, non_existing_record_id => false } })
+        end
+      end
+
+      context 'when user is not a member of the project' do
+        it 'denies access' do
+          expect(result).to eq({ 'sbom_occurrence' => { occurrence.id => false, non_existing_record_id => false } })
+        end
+      end
+
+      context 'when dependency scanning is not licensed' do
+        let(:current_user) { reporter }
+
+        before do
+          stub_licensed_features(dependency_scanning: false)
+        end
+
+        it 'denies access' do
+          expect(result).to eq({ 'sbom_occurrence' => { occurrence.id => false, non_existing_record_id => false } })
+        end
+      end
+
+      context 'when the reporter is banned from the top-level group' do
+        let(:current_user) { reporter }
+
+        before do
+          stub_licensed_features(dependency_scanning: true, unique_project_download_limit: true)
+          create(:namespace_ban, namespace: private_group, user: reporter)
+          reporter.namespace_bans.reset
+        end
+
+        it 'denies access' do
+          expect(result).to eq({ 'sbom_occurrence' => { occurrence.id => false, non_existing_record_id => false } })
+        end
+      end
+    end
+
+    context 'with todos' do
+      let_it_be(:other_user) { create(:user) }
+      let_it_be(:issue) { create(:issue, project: project) }
+      let_it_be(:confidential_issue) { create(:issue, :confidential, project: project) }
+      let_it_be(:private_issue) { create(:issue, project: private_project_with_access) }
+      let_it_be(:internal_note) { create(:note, :confidential, noteable: issue, project: project) }
+
+      let_it_be(:own_todo) { create(:todo, user: user, project: project, target: issue) }
+      let_it_be(:own_private_todo) do
+        create(:todo, user: user, project: private_project_with_access, target: private_issue)
+      end
+
+      let_it_be(:other_user_todo) { create(:todo, user: other_user, project: project, target: issue) }
+      let_it_be(:confidential_target_todo) do
+        create(:todo, user: user, project: project, target: confidential_issue)
+      end
+
+      let_it_be(:internal_note_todo) do
+        create(:todo, :mentioned, user: user, project: project, target: issue, note: internal_note)
+      end
+
+      let_it_be(:group_todo) do
+        epic = create(:epic, group: private_group_with_access)
+        create(:todo, user: user, group: private_group_with_access, target: epic)
+      end
+
+      let_it_be(:inaccessible_group_todo) do
+        create(:todo, user: user, group: private_group, target: create(:epic, group: private_group))
+      end
+
+      let_it_be(:deleted_target_todo) do
+        create(:todo, user: user, project: project, target: issue).tap do |todo|
+          todo.update_column(:target_id, non_existing_record_id)
+        end
+      end
+
+      let(:resources_by_type) do
+        {
+          'todo' => {
+            'ids' => [own_todo.id, own_private_todo.id, other_user_todo.id, confidential_target_todo.id,
+              internal_note_todo.id, group_todo.id, inaccessible_group_todo.id, deleted_target_todo.id,
+              non_existing_record_id],
+            'ability' => 'read_todo'
+          }
+        }
+      end
+
+      it 'allows only own todos with a readable target' do
+        expect(result).to eq({
+          'todo' => {
+            own_todo.id => true,
+            own_private_todo.id => true,
+            other_user_todo.id => false,
+            confidential_target_todo.id => false,
+            internal_note_todo.id => false,
+            group_todo.id => true,
+            inaccessible_group_todo.id => false,
+            deleted_target_todo.id => false,
+            non_existing_record_id => false
+          }
+        })
+      end
+
+      context 'when the owner can read the confidential target and the internal note' do
+        before_all do
+          project.add_reporter(user)
+        end
+
+        it 'allows the own todos' do
+          expect(result['todo']).to include(confidential_target_todo.id => true, internal_note_todo.id => true)
+        end
+      end
+    end
+
+    context 'with an own todo behind an expired group SAML session' do
+      let_it_be(:saml_group) { create(:group, :private) }
+      let_it_be(:saml_provider) { create(:saml_provider, group: saml_group, enabled: true, enforced_sso: true) }
+      let_it_be(:saml_project) { create(:project, :private, group: saml_group, developers: user) }
+      let_it_be(:saml_todo) do
+        create(:todo, user: user, project: saml_project, target: create(:issue, project: saml_project))
+      end
+
+      let(:resources_by_type) { { 'todo' => { 'ids' => [saml_todo.id], 'ability' => 'read_todo' } } }
+      let(:web_session) { { 'warden.user.user.key' => [[user.id], user.authenticatable_salt] } }
+
+      before do
+        stub_licensed_features(group_saml: true)
+      end
+
+      it 'allows access as the product policy does, although the product masks the target fields' do
+        Gitlab::Session.with_session(web_session) do
+          expect(saml_todo.target.readable_by?(user)).to be(false)
+          expect(result).to eq({ 'todo' => { saml_todo.id => true } })
+        end
+      end
+    end
+
+    context 'with a todo on a commit' do
+      let_it_be(:repository_project) { create(:project, :repository, :private, group: private_group_with_access) }
+      let_it_be(:commit_todo) { create(:on_commit_todo, user: user, project: repository_project, author: user) }
+      let_it_be(:other_user_commit_todo) do
+        create(:on_commit_todo, user: create(:user), project: repository_project, author: user)
+      end
+
+      let(:resources_by_type) do
+        { 'todo' => { 'ids' => [commit_todo.id, other_user_commit_todo.id], 'ability' => 'read_todo' } }
+      end
+
+      it 'allows only the own todo' do
+        expect(result).to eq({ 'todo' => { commit_todo.id => true, other_user_commit_todo.id => false } })
+      end
+    end
+
+    context 'with duo workflows' do
+      let_it_be(:other_user) { create(:user, developer_of: private_project_with_access) }
+      let_it_be(:own_workflow) do
+        create(:duo_workflows_workflow, project: private_project_with_access, user: user, environment: :ide)
+      end
+
+      let_it_be(:other_user_workflow) do
+        create(:duo_workflows_workflow, project: private_project_with_access, user: other_user, environment: :ide)
+      end
+
+      let_it_be(:pipeline_workflow) do
+        create(:duo_workflows_workflow, project: private_project_with_access, user: other_user, environment: :ambient)
+      end
+
+      let_it_be(:private_messaging_workflow) do
+        create(:duo_workflows_workflow, project: private_project_with_access, user: other_user,
+          environment: :ambient, messaging_callback_context: { 'adapter' => 'slack' })
+      end
+
+      let_it_be(:other_user_chat) do
+        create(:duo_workflows_workflow, :agentic_chat, project: private_project_with_access, user: other_user)
+      end
+
+      let_it_be(:namespace_workflow) do
+        create(:duo_workflows_workflow, namespace: private_group_with_access, user: user, environment: :ide)
+      end
+
+      let_it_be(:inaccessible_workflow) do
+        create(:duo_workflows_workflow, project: private_project, user: create(:user, developer_of: private_project),
+          environment: :ambient)
+      end
+
+      let_it_be(:other_user_namespace_workflow) do
+        create(:duo_workflows_workflow, namespace: private_group_with_access, user: other_user, environment: :ide)
+      end
+
+      let_it_be(:inaccessible_namespace_workflow) do
+        create(:duo_workflows_workflow, namespace: private_group, user: create(:user), environment: :ide)
+      end
+
+      let(:resources_by_type) do
+        {
+          'duo_workflow' => {
+            'ids' => [own_workflow.id, other_user_workflow.id, pipeline_workflow.id, private_messaging_workflow.id,
+              other_user_chat.id, namespace_workflow.id, inaccessible_workflow.id, other_user_namespace_workflow.id,
+              inaccessible_namespace_workflow.id, non_existing_record_id],
+            'ability' => 'read_duo_workflow'
+          }
+        }
+      end
+
+      before do
+        allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+        end
+      end
+
+      it 'allows own workflows and pipeline-started workflows in readable projects' do
+        expect(result).to eq({
+          'duo_workflow' => {
+            own_workflow.id => true,
+            other_user_workflow.id => false,
+            pipeline_workflow.id => true,
+            private_messaging_workflow.id => false,
+            other_user_chat.id => false,
+            namespace_workflow.id => true,
+            inaccessible_workflow.id => false,
+            other_user_namespace_workflow.id => false,
+            inaccessible_namespace_workflow.id => false,
+            non_existing_record_id => false
+          }
+        })
+      end
+
+      context 'when the user cannot use Duo workflows' do
+        before do
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:allowed_to_use?).and_return(false)
+          end
+        end
+
+        it 'denies access' do
+          expect(result['duo_workflow'].values).to all(be(false))
+        end
+      end
+
+      context 'when the user is a compliance reviewer of the group' do
+        let_it_be(:reviewer) { create(:user, owner_of: private_group_with_access) }
+
+        let(:current_user) { reviewer }
+
+        before do
+          stub_licensed_features(project_level_compliance_dashboard: true, group_level_compliance_dashboard: true)
+        end
+
+        it 'allows the non-chat workflows of other users, but not their chats' do
+          expect(result['duo_workflow']).to include(
+            other_user_workflow.id => true,
+            pipeline_workflow.id => true,
+            other_user_chat.id => false,
+            private_messaging_workflow.id => false,
+            inaccessible_workflow.id => false
+          )
+        end
+      end
+    end
+
+    context 'with member roles' do
+      let_it_be(:accessible_role) { create(:member_role, namespace: private_group_with_access) }
+      let_it_be(:inaccessible_role) { create(:member_role, namespace: private_group) }
+      let_it_be(:instance_role) { create(:member_role, :instance) }
+      let_it_be(:admin_role) { create(:member_role, :read_admin_users) }
+      let_it_be(:root_guest) { create(:user, guest_of: private_group_with_access) }
+      let_it_be(:subgroup_member) do
+        create(:user).tap { |member| create(:group, :private, parent: private_group_with_access).add_developer(member) }
+      end
+
+      let(:resources_by_type) do
+        {
+          'member_role' => {
+            'ids' => [accessible_role.id, inaccessible_role.id, instance_role.id, admin_role.id,
+              non_existing_record_id],
+            'ability' => 'read_member_role'
+          }
+        }
+      end
+
+      context 'when custom roles are licensed' do
+        before do
+          stub_licensed_features(custom_roles: true)
+        end
+
+        it 'allows roles of readable groups and instance roles, but not admin roles' do
+          expect(result).to eq({
+            'member_role' => {
+              accessible_role.id => true,
+              inaccessible_role.id => false,
+              instance_role.id => true,
+              admin_role.id => false,
+              non_existing_record_id => false
+            }
+          })
+        end
+      end
+
+      context 'when custom roles are not licensed' do
+        before do
+          stub_licensed_features(custom_roles: false)
+        end
+
+        it 'denies access' do
+          expect(result['member_role'].values).to all(be(false))
+        end
+      end
+
+      context 'when the user is a guest of the top-level group' do
+        let(:current_user) { root_guest }
+
+        before do
+          stub_licensed_features(custom_roles: true)
+        end
+
+        it 'allows the group role' do
+          expect(result['member_role']).to include(accessible_role.id => true, inaccessible_role.id => false)
+        end
+      end
+
+      context 'when the user is a member of a subgroup only' do
+        let(:current_user) { subgroup_member }
+
+        before do
+          stub_licensed_features(custom_roles: true)
+        end
+
+        it 'denies the group role' do
+          expect(result['member_role']).to include(accessible_role.id => false, inaccessible_role.id => false)
+        end
+      end
+    end
+
+    context 'with ai catalog items' do
+      let_it_be(:public_item) { create(:ai_catalog_item, :public, project: private_project) }
+      let_it_be(:restricted_item) { create(:ai_catalog_item, :restricted, project: private_project_with_access) }
+      let_it_be(:inaccessible_restricted_item) { create(:ai_catalog_item, :restricted, project: private_project) }
+      let_it_be(:private_item) { create(:ai_catalog_item, :private, project: private_project_with_access) }
+      let_it_be(:inaccessible_private_item) { create(:ai_catalog_item, :private, project: private_project) }
+      let_it_be(:deleted_public_item) { create(:ai_catalog_item, :public, :soft_deleted, project: private_project) }
+
+      let(:resources_by_type) do
+        {
+          'ai_catalog_item' => {
+            'ids' => [public_item.id, restricted_item.id, inaccessible_restricted_item.id, private_item.id,
+              inaccessible_private_item.id, deleted_public_item.id, non_existing_record_id],
+            'ability' => 'read_ai_catalog_item'
+          }
+        }
+      end
+
+      before do
+        allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+      end
+
+      it 'allows public items and items in the hierarchy of the user' do
+        expect(result).to eq({
+          'ai_catalog_item' => {
+            public_item.id => true,
+            restricted_item.id => true,
+            inaccessible_restricted_item.id => false,
+            private_item.id => true,
+            inaccessible_private_item.id => false,
+            deleted_public_item.id => false,
+            non_existing_record_id => false
+          }
+        })
+      end
+
+      context 'when the AI catalog is not available in the project' do
+        before do
+          allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(false)
+        end
+
+        it 'allows only public items' do
+          expect(result['ai_catalog_item'].select { |_id, allowed| allowed }.keys).to eq([public_item.id])
+        end
+      end
+
+      context 'when the user has no AI catalog access' do
+        before do
+          create(:ai_instance_accessible_entity_rules, :duo_agent_platform)
+        end
+
+        it 'denies access to every item' do
+          expect(result['ai_catalog_item'].values).to all(be(false))
+        end
+      end
+
+      context 'with a third-party flow' do
+        let_it_be(:third_party_flow) do
+          create(:ai_catalog_third_party_flow, :private, project: private_project_with_access)
+        end
+
+        let(:resources_by_type) do
+          { 'ai_catalog_item' => { 'ids' => [third_party_flow.id], 'ability' => 'read_ai_catalog_item' } }
+        end
+
+        it 'allows access' do
+          expect(result).to eq({ 'ai_catalog_item' => { third_party_flow.id => true } })
+        end
+
+        context 'when third-party flows are disabled' do
+          before do
+            stub_feature_flags(ai_catalog_third_party_flows: false)
+          end
+
+          it 'denies access' do
+            expect(result).to eq({ 'ai_catalog_item' => { third_party_flow.id => false } })
+          end
+        end
+      end
+    end
+
     context 'with mixed CE and EE resource types' do
       let_it_be(:public_issue) { create(:issue, project: project) }
       let_it_be(:public_epic) { create(:epic, group: group) }
@@ -763,6 +1247,116 @@ RSpec.describe Authz::RedactionService, feature_category: :permissions do
           })
         end
       end
+    end
+  end
+
+  describe 'root ancestor preloading', :request_store do
+    let_it_be(:roots) { create_list(:group, 3) }
+    let_it_be(:projects) { roots.map { |root| create(:project, :public, group: create(:group, parent: root)) } }
+    let_it_be(:personal_project) { create(:project, :public) }
+
+    def execute_for(projects)
+      described_class.new(
+        user: user,
+        resources_by_type: { 'project' => { 'ids' => projects.map(&:id), 'ability' => 'read_code' } },
+        source: 'test'
+      ).execute
+    end
+
+    it 'does not query root ancestors once per root group' do
+      control = ActiveRecord::QueryRecorder.new { execute_for(projects.first(1)) }
+
+      expect { execute_for(projects) }.not_to exceed_query_limit(control)
+    end
+
+    it 'authorizes projects in personal namespaces' do
+      expect(execute_for([personal_project])).to eq({ 'project' => { personal_project.id => true } })
+    end
+  end
+
+  describe 'preloading of new resource types', :request_store do
+    let_it_be(:roots) { create_list(:group, 3, :private).each { |root| root.add_developer(user) } }
+    let_it_be(:projects) do
+      roots.map { |root| create(:project, :private, group: create(:group, :private, parent: root)) }
+    end
+
+    let(:builders) do
+      {
+        'sbom_occurrence' => ->(project) { create(:sbom_occurrence, project: project) },
+        'todo' => ->(project) { create(:todo, user: user, project: project, target: create(:issue, project: project)) },
+        'duo_workflow' => ->(project) { create(:duo_workflows_workflow, project: project, user: user) },
+        'member_role' => ->(project) { create(:member_role, namespace: project.root_ancestor) },
+        'ai_catalog_item' => ->(project) { create(:ai_catalog_item, :private, project: project) }
+      }
+    end
+
+    let(:abilities) do
+      {
+        'sbom_occurrence' => 'read_dependency',
+        'todo' => 'read_todo',
+        'duo_workflow' => 'read_duo_workflow',
+        'member_role' => 'read_member_role',
+        'ai_catalog_item' => 'read_ai_catalog_item'
+      }
+    end
+
+    def execute_for(type, records)
+      described_class.new(
+        user: user,
+        resources_by_type: { type => { 'ids' => records.map(&:id), 'ability' => abilities[type] } },
+        source: 'test'
+      ).execute
+    end
+
+    def control_for(type, records)
+      execute_for(type, records.first(1))
+      RequestStore.clear!
+      ActiveRecord::QueryRecorder.new { execute_for(type, records.first(1)) }.tap { RequestStore.clear! }
+    end
+
+    before do
+      stub_licensed_features(dependency_scanning: true, custom_roles: true, ai_workflows: true, ai_catalog: true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
+    end
+
+    %w[sbom_occurrence todo duo_workflow member_role ai_catalog_item].each do |type|
+      it "does not run queries per #{type} in the same parent" do
+        records = Array.new(3) { builders[type].call(projects.first) }
+        control = control_for(type, records)
+
+        expect { execute_for(type, records) }.not_to exceed_query_limit(control)
+        expect(execute_for(type, records).fetch(type).values).to all(be(true))
+      end
+    end
+
+    %w[sbom_occurrence member_role].each do |type|
+      it "does not run queries per parent of #{type}" do
+        records = projects.map { |project| builders[type].call(project) }
+        control = control_for(type, records)
+
+        expect { execute_for(type, records) }.not_to exceed_query_limit(control)
+        expect(execute_for(type, records).fetch(type).values).to all(be(true))
+      end
+    end
+
+    %w[duo_workflow ai_catalog_item].each do |type|
+      it "runs one Duo settings query per extra parent of #{type}" do
+        records = projects.map { |project| builders[type].call(project) }
+        control = control_for(type, records)
+
+        expect { execute_for(type, records) }.not_to exceed_query_limit(control).with_threshold(records.size - 1)
+        expect(execute_for(type, records).fetch(type).values).to all(be(true))
+      end
+    end
+
+    it 'does not run queries per parent of a namespace-level duo_workflow' do
+      records = roots.map { |root| create(:duo_workflows_workflow, namespace: root, user: user, environment: :ide) }
+      control = control_for('duo_workflow', records)
+
+      expect { execute_for('duo_workflow', records) }.not_to exceed_query_limit(control)
+      expect(execute_for('duo_workflow', records).fetch('duo_workflow').values).to all(be(true))
     end
   end
 

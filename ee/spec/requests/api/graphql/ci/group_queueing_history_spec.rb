@@ -42,6 +42,23 @@ RSpec.describe 'Query.group(fullPath).ciQueueingHistory', :click_house, feature_
 
   include_examples 'ciQueueingHistory'
 
+  context 'with a granular token' do
+    let(:boundary_object) { group }
+    let(:parent_data_path) { [:group] }
+
+    it_behaves_like 'ciQueueingHistory with a granular token', [:read_group, :read_jobs_statistics]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:user) { maintainer }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:field_data_path) { [:group, :ci_queueing_history] }
+
+      before do
+        stub_licensed_features(required_license => true)
+      end
+    end
+  end
+
   context 'when user is only a developer' do
     let(:current_user) { create(:user) { |user| group.add_developer(user) } }
 
@@ -82,7 +99,7 @@ RSpec.describe 'Query.group(fullPath).ciQueueingHistory', :click_house, feature_
           runner_manager: other_group_runner.runner_managers.first)
       ]
 
-      insert_ci_builds_to_click_house(builds)
+      insert_ci_builds_to_click_house_and_siphon(builds)
 
       expect(ci_queueing_history['timeSeries']).to eq([
         { 'p50' => 3, 'p75' => 3, 'p90' => 3, 'p95' => 3, 'p99' => 3,

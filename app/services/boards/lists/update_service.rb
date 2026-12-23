@@ -3,11 +3,11 @@
 module Boards
   module Lists
     class UpdateService < Boards::Lists::BaseUpdateService
-      def can_read?(list)
+      def can_read?(_list)
         Ability.allowed?(current_user, :read_issue_board_list, parent)
       end
 
-      def can_admin?(list)
+      def can_admin?(_list)
         Ability.allowed?(current_user, :admin_issue_board_list, parent)
       end
     end

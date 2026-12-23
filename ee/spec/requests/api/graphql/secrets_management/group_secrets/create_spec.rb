@@ -90,6 +90,40 @@ RSpec.describe 'Create group secret', :gitlab_secrets_manager, :freeze_time, fea
     end
   end
 
+  # Creation writes metadata twice, and the second write is an update as far as
+  # OpenBao is concerned. It runs as the application so `create` alone suffices.
+  context 'when current user was granted create but not write permissions in openbao' do
+    before_all do
+      group.add_maintainer(current_user)
+    end
+
+    before do
+      update_group_secrets_permission(
+        user: current_user, group: group, actions: %w[create read], principal: {
+          id: Gitlab::Access.sym_options[:maintainer], type: 'Role'
+        }
+      )
+    end
+
+    it_behaves_like 'a successful create request'
+  end
+
+  context 'when current user was granted update but not create permissions in openbao' do
+    before_all do
+      group.add_maintainer(current_user)
+    end
+
+    before do
+      update_group_secrets_permission(
+        user: current_user, group: group, actions: %w[update read], principal: {
+          id: Gitlab::Access.sym_options[:maintainer], type: 'Role'
+        }
+      )
+    end
+
+    it_behaves_like 'a mutation on an unauthorized resource'
+  end
+
   context 'when current user was granted write permissions in openbao' do
     before_all do
       group.add_maintainer(current_user)
@@ -128,14 +162,6 @@ RSpec.describe 'Create group secret', :gitlab_secrets_manager, :freeze_time, fea
 
       it_behaves_like 'internal event not tracked'
     end
-
-    context 'and group_secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(group_secrets_manager: false)
-      end
-
-      it_behaves_like 'a mutation on an unauthorized resource'
-    end
   end
 
   context 'when current user is group owner' do
@@ -144,6 +170,18 @@ RSpec.describe 'Create group secret', :gitlab_secrets_manager, :freeze_time, fea
     end
 
     it_behaves_like 'a successful create request'
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'a secret mutation payload read with read_secret', :create_secret, :group_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:secret_name) { params[:name] }
+    end
 
     it_behaves_like 'a secrets manager mutation blocked on an inactive namespace' do
       let(:inactive_namespace) { group }

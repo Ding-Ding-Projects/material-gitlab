@@ -2,7 +2,30 @@
 
 require 'spec_helper'
 
-RSpec.describe Event do
+RSpec.describe Event, feature_category: :user_profile do
+  describe 'associations' do
+    it 'has one `duo_created_workflow_link`' do
+      is_expected.to have_one(:duo_created_workflow_link)
+        .class_name('Ai::DuoWorkflows::WorkflowActivityEvent').with_foreign_key(:event_id)
+        .inverse_of(:event)
+    end
+  end
+
+  describe '#agent_session' do
+    let_it_be(:workflow) { create(:duo_workflows_workflow) }
+    let_it_be_with_reload(:event) { create(:event, project: workflow.project) }
+
+    it 'returns nil when no session created the event' do
+      expect(event.agent_session).to be_nil
+    end
+
+    it 'returns the session that created the event' do
+      create(:duo_workflows_workflow_activity_event, workflow: workflow, event: event, link_type: :created)
+
+      expect(event.agent_session).to eq(workflow)
+    end
+  end
+
   describe '#visible_to_user?' do
     let_it_be(:non_member) { create(:user) }
     let_it_be(:member) { create(:user) }
@@ -84,7 +107,7 @@ RSpec.describe Event do
       end
     end
 
-    context 'scopes' do
+    context 'for scopes' do
       describe '.for_projects_after' do
         let_it_be(:project1) { create(:project) }
         let_it_be(:project2) { create(:project) }
@@ -100,7 +123,7 @@ RSpec.describe Event do
       end
     end
 
-    context 'vulnerability event' do
+    context 'for vulnerability event' do
       let(:authorized_users) { [author, member] }
       let(:unauthorized_users) { [non_member, reporter, guest, admin] }
 
@@ -153,7 +176,7 @@ RSpec.describe Event do
       end
     end
 
-    context 'vulnerability note event' do
+    context 'for vulnerability note event' do
       let(:authorized_users) { [author, member] }
       let(:unauthorized_users) { [non_member, reporter, guest, admin] }
 
@@ -208,7 +231,7 @@ RSpec.describe Event do
       end
     end
 
-    context 'epic event' do
+    context 'for epic event' do
       let(:target) { epic }
 
       context 'on public group' do
@@ -224,7 +247,7 @@ RSpec.describe Event do
       end
     end
 
-    context 'epic note event' do
+    context 'for epic note event' do
       let(:target) { note_on_epic }
 
       context 'on public group' do
@@ -233,7 +256,7 @@ RSpec.describe Event do
         it_behaves_like 'visible to everybody'
       end
 
-      context 'private group' do
+      context 'for private group' do
         let(:group) { create(:group, :private) }
 
         it_behaves_like 'visible to group members only'

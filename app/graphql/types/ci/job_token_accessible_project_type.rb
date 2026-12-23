@@ -7,6 +7,8 @@ module Types
       graphql_name 'CiJobTokenAccessibleProject'
       description 'Project that can access the current project by authenticating with a CI/CD job token.'
 
+      authorize_granular_token parent_authorizes: :read_job_token_scope_allowlist
+
       field :id, GraphQL::Types::ID,
         null: false,
         description: 'ID of the project.'
@@ -23,7 +25,12 @@ module Types
         null: false,
         description: 'Full path of the project.'
 
-      field :web_url, GraphQL::Types::String,
+      field :web_path, GraphQL::Types::String,
+        null: true,
+        description: 'Web path of the project.',
+        feature_category: :continuous_integration
+
+      field :web_url, GraphQL::Types::String, # rubocop:disable GraphQL/ExtractType -- absolute URL vs. relative path
         null: true,
         description: 'Web URL of the project.'
 
@@ -34,6 +41,10 @@ module Types
 
       def avatar_url
         object.avatar_url(only_path: false)
+      end
+
+      def web_path
+        ::Gitlab::Routing.url_helpers.project_path(object)
       end
     end
   end

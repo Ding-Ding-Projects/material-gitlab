@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージレジストリ内のnpmパッケージ
 ---
 
@@ -370,7 +370,7 @@ GitLabのプロジェクト、グループ、またはインスタンスから�
 
 ### インスタンスからインストールする {#install-from-an-instance}
 
-前提要件: 
+前提条件: 
 
 - パッケージが、スコープ付き命名規則に従って公開されていること。
 
@@ -493,7 +493,7 @@ npmパッケージがパッケージレジストリにない場合、GitLabはHT
 
 パッケージを非推奨にすると、パッケージのフェッチ時に非推奨の警告を表示できます。
 
-前提要件:
+前提条件:
 
 - パッケージを削除するために必要な[権限](../../permissions.md)を持っていること。
 - パッケージレジストリに対して認証されていること。
@@ -588,7 +588,7 @@ GitLab CI/CDジョブで`npm dist-tag`コマンドを実行するには、次の
 - [`CI_JOB_TOKEN`](../../../ci/jobs/ci_job_token.md)
 - デプロイトークン
 
-前提要件:
+前提条件:
 
 - npmバージョン6.9.1以降が必要です。以前のバージョンでは、npm 6.9.0のバグによりディストリビューションタグの削除に失敗します。
 
@@ -607,7 +607,7 @@ GitLabは`npm audit`コマンドをサポートしており、既知の脆弱性
 
 #### `npm audit`を使用する {#use-npm-audit}
 
-前提要件:
+前提条件:
 
 - パッケージレジストリへの認証を設定します。
 - レジストリURLを設定します。

@@ -12,15 +12,11 @@ RSpec.describe Ci::Minutes::Usage, feature_category: :hosted_runners do
   let(:usage) { described_class.new(namespace) }
 
   describe '#enabled?' do
-    let(:project) { create(:project, namespace: namespace) }
-
     subject { usage.quota_enabled? }
 
     context 'when namespace is root' do
       context 'when namespace has any project with shared runners enabled' do
-        before do
-          project.update!(shared_runners_enabled: true)
-        end
+        let_it_be(:project) { create(:project, namespace: namespace, shared_runners_enabled: true) }
 
         context 'when namespace has minutes limit' do
           before do
@@ -40,8 +36,9 @@ RSpec.describe Ci::Minutes::Usage, feature_category: :hosted_runners do
       end
 
       context 'when namespace has a limit but does not have projects with shared runners enabled' do
+        let(:project) { create(:project, namespace: namespace, shared_runners_enabled: false) }
+
         before do
-          project.update!(shared_runners_enabled: false)
           allow(namespace).to receive(:shared_runners_minutes_limit).and_return(1000)
         end
 
@@ -55,8 +52,6 @@ RSpec.describe Ci::Minutes::Usage, feature_category: :hosted_runners do
       let!(:project) { create(:project, namespace: namespace, shared_runners_enabled: false) }
 
       before do
-        namespace.update!(parent: parent)
-        project.update!(shared_runners_enabled: false)
         allow(namespace).to receive(:shared_runners_minutes_limit).and_return(1000)
       end
 
@@ -270,9 +265,9 @@ RSpec.describe Ci::Minutes::Usage, feature_category: :hosted_runners do
 
       context 'when minutes are purchased' do
         where(:purchased_minutes, :monthly_minutes, :total_minutes_used, :result) do
-          1000   | 1000   | 2001 | true
-          1000   | 1000   | 2000 | true
-          1000   | 1000   | 1999 | false
+          1000 | 1000 | 2001 | true
+          1000 | 1000 | 2000 | true
+          1000 | 1000 | 1999 | false
         end
 
         with_them do
@@ -307,7 +302,7 @@ RSpec.describe Ci::Minutes::Usage, feature_category: :hosted_runners do
     subject(:reset_date) { usage.reset_date }
 
     around do |example|
-      travel_to(Date.new(2021, 07, 14)) { example.run }
+      travel_to(Date.new(2021, 7, 14)) { example.run }
     end
 
     context 'when there is 1 minutes shard' do
@@ -316,7 +311,7 @@ RSpec.describe Ci::Minutes::Usage, feature_category: :hosted_runners do
       end
 
       it 'corresponds to the beginning of the current month' do
-        expect(reset_date).to eq(Date.new(2021, 07, 1))
+        expect(reset_date).to eq(Date.new(2021, 7, 1))
       end
     end
 
@@ -326,7 +321,7 @@ RSpec.describe Ci::Minutes::Usage, feature_category: :hosted_runners do
       end
 
       it 'corresponds to the beginning of the current month' do
-        expect(reset_date).to eq(Date.new(2021, 07, 1))
+        expect(reset_date).to eq(Date.new(2021, 7, 1))
       end
     end
 
@@ -338,10 +333,10 @@ RSpec.describe Ci::Minutes::Usage, feature_category: :hosted_runners do
 
         it 'creates a current-month record and returns the beginning of the current month' do
           expect { reset_date }
-            .to change { Ci::Minutes::NamespaceMonthlyUsage.where(namespace: namespace, date: Date.new(2021, 07, 1)).count }
+            .to change { Ci::Minutes::NamespaceMonthlyUsage.where(namespace: namespace, date: Date.new(2021, 7, 1)).count }
             .from(0).to(1)
 
-          expect(reset_date).to eq(Date.new(2021, 07, 1))
+          expect(reset_date).to eq(Date.new(2021, 7, 1))
         end
       end
 

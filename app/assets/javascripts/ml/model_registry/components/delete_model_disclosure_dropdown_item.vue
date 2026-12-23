@@ -1,10 +1,5 @@
 <script>
-import {
-  GlModal,
-  GlTooltipDirective,
-  GlDisclosureDropdownItem,
-  GlModalDirective,
-} from '@gitlab/ui';
+import { GlModal, GlDisclosureDropdownItem, GlModalDirective } from '@gitlab/ui';
 import { __, s__, sprintf } from '~/locale';
 
 export default {
@@ -14,7 +9,6 @@ export default {
     GlDisclosureDropdownItem,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     GlModalDirective,
   },
   props: {
@@ -59,12 +53,6 @@ export default {
   },
   i18n: {
     actionPrimaryText: s__('MlModelRegistry|Delete model'),
-    deleteConfirmationText: s__(
-      'MlModelRegistry|Are you sure you would like to delete this model?',
-    ),
-    deleteConfirmationNote: s__(
-      'MlModelRegistry|Deleting this model also deletes all its versions, including any imported or uploaded artifacts, and their associated settings.',
-    ),
   },
 };
 </script>
@@ -88,11 +76,15 @@ export default {
         @primary="confirmDelete"
       >
         <p>
-          {{ $options.i18n.deleteConfirmationText }}
+          {{ s__('MlModelRegistry|Are you sure you would like to delete this model?') }}
         </p>
         <p data-testid="confirmation-note">
           <b>{{ __('Note:') }}</b>
-          {{ $options.i18n.deleteConfirmationNote }}
+          {{
+            s__(
+              'MlModelRegistry|Deleting this model also deletes all its versions, including any imported or uploaded artifacts, and their associated settings.',
+            )
+          }}
         </p>
       </gl-modal>
     </template>

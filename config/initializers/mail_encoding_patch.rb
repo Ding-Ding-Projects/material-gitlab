@@ -18,8 +18,8 @@ module Mail
       charset = self.charset if charset.nil?
 
       if multipart?
-        self.sort_parts!
-        encoded_parts = parts.map { |p| p.encoded }
+        sort_parts!
+        encoded_parts = parts.map(&:encoded)
         ([preamble] + encoded_parts).join(crlf_boundary) + end_boundary + epilogue.to_s
       else
         dec = Mail::Encodings.get_encoding(encoding)

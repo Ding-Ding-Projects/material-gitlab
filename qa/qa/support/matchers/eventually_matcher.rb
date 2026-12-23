@@ -27,7 +27,7 @@ module QA
           be_falsey
           be_empty
         ].each do |op|
-          RSpec::Matchers.define(:"eventually_#{op}") do |*expected|
+          RSpec::Matchers.define(:"eventually_#{op}") do |*_expected|
             chain(:within) do |kwargs = {}|
               @retry_args = kwargs
               @retry_args[:sleep_interval] = 0.5 unless kwargs[:sleep_interval]

@@ -30,6 +30,7 @@ RSpec.describe DesignManagement::DeleteDesignsService, feature_category: :design
 
   shared_examples 'a top-level error' do
     let(:expected_error) { StandardError }
+
     it 'raises an en expected error', :aggregate_failures do
       expect { run_service }.to raise_error(expected_error)
     end
@@ -69,13 +70,13 @@ RSpec.describe DesignManagement::DeleteDesignsService, feature_category: :design
         expect(service.send(:can_delete_designs?)).to be true
       end
 
-      context 'no designs were passed' do
+      context 'when no designs were passed' do
         let(:designs) { [] }
 
         it_behaves_like "a top-level error"
       end
 
-      context 'one design is passed' do
+      context 'when one design is passed' do
         before do
           create_designs(2)
         end
@@ -129,7 +130,7 @@ RSpec.describe DesignManagement::DeleteDesignsService, feature_category: :design
         end
       end
 
-      context 'more than one design is passed' do
+      context 'when more than one design is passed' do
         before do
           create_designs(1)
         end
@@ -151,7 +152,7 @@ RSpec.describe DesignManagement::DeleteDesignsService, feature_category: :design
 
         it_behaves_like "a success"
 
-        context 'after executing the service' do
+        context 'when the service has been executed' do
           let(:deleted_designs) { designs.map(&:reset) }
 
           let!(:version) { run_service[:version] }
@@ -205,7 +206,7 @@ RSpec.describe DesignManagement::DeleteDesignsService, feature_category: :design
         end
       end
 
-      context 'instrumentation tracking' do
+      context 'with instrumentation tracking' do
         let(:current_user) { user }
 
         def execute_service

@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequestBlock, feature_category: :code_review_workflow do
+  let_it_be(:block) { create(:merge_request_block) }
+
   describe 'associations' do
     it { is_expected.to belong_to(:blocking_merge_request).class_name('MergeRequest') }
     it { is_expected.to belong_to(:blocked_merge_request).class_name('MergeRequest') }
@@ -10,11 +12,18 @@ RSpec.describe MergeRequestBlock, feature_category: :code_review_workflow do
   end
 
   describe 'validations' do
-    subject(:block) { create(:merge_request_block) }
+    subject { block }
+
+    let_it_be_with_reload(:block) { create(:merge_request_block) }
+    let_it_be(:another_mr) { create(:merge_request) }
+    let_it_be(:other_organization) { create(:organization) }
+    let_it_be(:other_project) { create(:project, :repository, organization: other_organization) }
+    let_it_be(:blocking_mr_cross_org) do
+      create(:merge_request, :unique_branches, source_project: other_project, target_project: other_project)
+    end
 
     let(:blocking_mr) { block.blocking_merge_request }
     let(:blocked_mr) { block.blocked_merge_request }
-    let(:another_mr) { create(:merge_request) }
 
     it { is_expected.to validate_presence_of(:blocking_merge_request) }
     it { is_expected.to validate_presence_of(:blocked_merge_request) }
@@ -72,12 +81,6 @@ RSpec.describe MergeRequestBlock, feature_category: :code_review_workflow do
       end
 
       context 'when the blocking MR is from a different organization' do
-        let(:other_organization) { create(:organization) }
-        let(:other_project) { create(:project, :repository, organization: other_organization) }
-        let(:blocking_mr_cross_org) do
-          create(:merge_request, :unique_branches, source_project: other_project, target_project: other_project)
-        end
-
         it 'is invalid', :aggregate_failures do
           cross_org_block = described_class.new(
             blocking_merge_request: blocking_mr_cross_org,
@@ -116,12 +119,6 @@ RSpec.describe MergeRequestBlock, feature_category: :code_review_workflow do
       end
 
       context 'when the blocking MR is from a different organization' do
-        let(:other_organization) { create(:organization) }
-        let(:other_project) { create(:project, :repository, organization: other_organization) }
-        let(:blocking_mr_cross_org) do
-          create(:merge_request, :unique_branches, source_project: other_project, target_project: other_project)
-        end
-
         it 'is valid' do
           cross_org_block = described_class.new(
             blocking_merge_request: blocking_mr_cross_org,
@@ -170,10 +167,9 @@ RSpec.describe MergeRequestBlock, feature_category: :code_review_workflow do
   end
 
   describe '.with_blocking_mr_ids' do
-    let!(:block) { create(:merge_request_block) }
-    let!(:other_block) { create(:merge_request_block) }
-
     subject(:result) { described_class.with_blocking_mr_ids([block.blocking_merge_request_id]) }
+
+    let_it_be(:other_block) { create(:merge_request_block) }
 
     it 'returns blocks with a matching blocking_merge_request_id' do
       is_expected.to contain_exactly(block)
@@ -186,7 +182,6 @@ RSpec.describe MergeRequestBlock, feature_category: :code_review_workflow do
   end
 
   describe '.for_merge_requests' do
-    let!(:block) { create(:merge_request_block) }
     let(:mr1) { block.blocking_merge_request }
     let(:mr2) { block.blocked_merge_request }
 

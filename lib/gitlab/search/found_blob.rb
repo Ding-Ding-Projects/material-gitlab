@@ -17,7 +17,7 @@ module Gitlab
       def self.preload_blobs(blobs)
         to_fetch = blobs.select { |blob| blob.is_a?(self) && blob.blob_path }
 
-        to_fetch.each { |blob| blob.fetch_blob }
+        to_fetch.each(&:fetch_blob)
       end
 
       def initialize(opts = {})
@@ -121,16 +121,15 @@ module Gitlab
       end
 
       def parsed_content
-        strong_memoize(:parsed_content) do
-          if content_match
-            parse_search_result
-          elsif blob_path
-            fetch_blob
-          else
-            {}
-          end
+        if content_match
+          parse_search_result
+        elsif blob_path
+          fetch_blob
+        else
+          {}
         end
       end
+      strong_memoize_attr :parsed_content
 
       def parse_search_result
         ref = nil

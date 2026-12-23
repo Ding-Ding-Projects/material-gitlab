@@ -1,6 +1,5 @@
-import { GlPopover, GlLoadingIcon } from '@gitlab/ui';
+import { GlPopover, GlLoadingIcon, GlLink } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { createMockDirective } from 'helpers/vue_mock_directive';
 import WorkItemRelationshipPopover from '~/work_items/components/shared/work_item_relationship_popover.vue';
 import { mockLinkedItems } from '../../mock_data';
 
@@ -34,8 +33,7 @@ describe('WorkItemRelationshipPopover', () => {
         state: 'OPEN',
         createdAt: '2023-03-28T10:50:16Z',
         closedAt: null,
-        webUrl: '/gitlab-org/gitlab-test/-/work_items/57',
-        widgets: [],
+        webPath: '/gitlab-org/gitlab-test/-/work_items/57',
         __typename: 'WorkItem',
       },
       __typename: 'LinkedWorkItemType',
@@ -66,8 +64,7 @@ describe('WorkItemRelationshipPopover', () => {
       state: 'CLOSED',
       createdAt: '2023-03-28T10:50:16Z',
       closedAt: null,
-      webUrl: '/gitlab-org/gitlab-test/-/work_items/57',
-      widgets: [],
+      webPath: '/gitlab-org/gitlab-test/-/work_items/57',
       __typename: 'WorkItem',
     },
     __typename: 'LinkedWorkItemType',
@@ -78,9 +75,6 @@ describe('WorkItemRelationshipPopover', () => {
 
   const createComponent = ({ linkedWorkItems = linkedItems, loading = false } = {}) => {
     wrapper = shallowMountExtended(WorkItemRelationshipPopover, {
-      directives: {
-        GlTooltip: createMockDirective('gl-tooltip'),
-      },
       propsData: {
         linkedWorkItems,
         title: 'Blocking',
@@ -116,6 +110,17 @@ describe('WorkItemRelationshipPopover', () => {
     linkedItems.forEach((item) => {
       expect(findPopover().text()).toContain(item.workItem.title);
     });
+  });
+
+  it('links each linked item to its `webPath`', () => {
+    const [item] = linkedItems;
+    createComponent({
+      linkedWorkItems: [
+        { ...item, workItem: { ...item.workItem, webUrl: 'http://gdk.test/full-url' } },
+      ],
+    });
+
+    expect(wrapper.findComponent(GlLink).attributes('href')).toBe(item.workItem.webPath);
   });
 
   it('does not display closed linked items within the popover', () => {

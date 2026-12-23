@@ -1,3 +1,4 @@
+# @feature_category: duo_agent_platform
 query getBlobDuoWorkflowInfo($projectPath: ID!, $filePath: [String!]!, $ref: String) {
   project(fullPath: $projectPath) {
     __typename

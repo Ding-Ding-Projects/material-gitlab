@@ -1,9 +1,9 @@
 ---
 key_path: settings.count_projects_duo_features_enabled
 description: Count how many projects have their Duo enabled
-product_group: provision
+product_group: entitlements
 product_categories:
-- duo_setting
+- health_and_connectivity
 value_type: number
 status: active
 milestone: "18.2"

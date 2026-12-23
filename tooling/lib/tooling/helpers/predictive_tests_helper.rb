@@ -16,6 +16,11 @@ module Tooling
         extension_prefixes = ::GitlabEdition.extensions.map { |prefix| "#{prefix}/#{foss_prefix}" }
         [foss_prefix, *extension_prefixes]
       end
+
+      # Adds the same folders inside each domains/<name> root that has them.
+      def with_domain_folders(folders)
+        folders + folders.flat_map { |folder| Dir["domains/*/#{folder}", sort: true] }
+      end
     end
   end
 end

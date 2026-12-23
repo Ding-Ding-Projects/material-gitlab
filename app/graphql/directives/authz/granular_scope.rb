@@ -3,6 +3,12 @@
 module Directives
   module Authz
     class GranularScope < GraphQL::Schema::Directive
+      description <<~DESC.squish
+        Declares the granular personal access token permissions required to access a field or type,
+        along with the authorization boundary (project, group, user, or instance) those permissions apply to.
+        A field or type can also opt out of granular token authorization by giving a skip reason.
+      DESC
+
       repeatable true
 
       argument :permissions, [GraphQL::Types::String],
@@ -18,6 +24,11 @@ module Directives
         required: false,
         description: 'Reason the field or type intentionally opts out of granular token authorization. '
 
+      argument :parent_authorizes, [GraphQL::Types::String],
+        required: false,
+        description: 'Permissions a type skipped with `parent_authorizes` needs. Every field that returns the type ' \
+          "checks them on the boundary of the field's parent object."
+
       argument :boundary, GraphQL::Types::String,
         required: false,
         description: 'Method name to call on the resolved object to extract the authorization boundary ' \
@@ -28,13 +39,16 @@ module Directives
         description: 'Argument name containing the authorization boundary (path or GlobalID). ' \
           'Use for mutations and query fields where the boundary is passed as an argument.'
 
-      argument :traversal, GraphQL::Types::Boolean,
+      argument :per_target, GraphQL::Types::Boolean,
         required: false,
-        description: 'When true, this directive only verifies the token is scoped to the boundary ' \
-          '(read_boundary), without enforcing the listed permissions. Use for entry-point fields ' \
-          'like Query.group(fullPath:) where downstream fields enforce the real permissions. ' \
-          'Only applies to project and group boundary types. All other boundary types ' \
-          'fall back to the regular permission check.'
+        description: 'Whether the mutation checks the token on the project or group of each target while it ' \
+          'resolves, instead of on one boundary read from its arguments.'
+
+      argument :assignable_when, [GraphQL::Types::String],
+        required: false,
+        description: 'Conditions the current user must meet for the permissions to be offered in the token ' \
+          'creation UI. Not a security control: the type, mutation, or field must still enforce the conditions. ' \
+          "Valid values: #{::Authz::PermissionGroups::AssignableCondition::EVALUATORS.keys.join(', ')}."
 
       locations FIELD_DEFINITION, OBJECT
     end

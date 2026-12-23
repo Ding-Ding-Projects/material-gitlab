@@ -16,11 +16,12 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
 
   let(:client) { instance_double(Gitlab::GithubImport::Client, web_endpoint: 'https://github.com') }
   let(:discussion_id) { 'b0fa404393eeebb4e82becb8104f238812bb1fe6' }
-  let(:created_at) { Time.new(2017, 1, 1, 12, 00).utc }
+  let(:created_at) { Time.new(2017, 1, 1, 12, 0).utc }
   let(:updated_at) { Time.new(2017, 1, 1, 12, 15).utc }
   let(:note_body) { 'Hello' }
   let(:file_path) { 'files/ruby/popen.rb' }
   let(:end_line) { 15 }
+  let(:original_end_line) { nil }
 
   let(:diff_hunk) do
     '@@ -14 +14 @@
@@ -41,6 +42,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
       updated_at: updated_at,
       start_line: nil,
       end_line: end_line,
+      original_end_line: original_end_line,
       github_id: 1,
       diff_hunk: diff_hunk,
       side: 'RIGHT',
@@ -60,7 +62,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
         it 'does not import anything' do
           expect(ApplicationRecord).not_to receive(:legacy_bulk_insert)
 
-          expect { subject.execute }
+          expect { importer.execute }
             .to not_change(DiffNote, :count)
             .and not_change(LegacyDiffNote, :count)
         end
@@ -80,15 +82,21 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
         end
 
         it 'pushes placeholder references' do
-          subject.execute
+          importer.execute
 
           expect(cached_references).to contain_exactly(
             ['LegacyDiffNote', instance_of(Integer), 'author_id', source_user.id]
           )
         end
 
+        it 'exposes the id of the imported legacy diff note' do
+          importer.execute
+
+          expect(importer.imported_note_id).to eq(project.notes.diff_notes.take.id)
+        end
+
         it 'imports the note as legacy diff note' do
-          expect { subject.execute }
+          expect { importer.execute }
             .to change { LegacyDiffNote.count }
             .by(1)
 
@@ -107,7 +115,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
           expect(note.noteable_type).to eq('MergeRequest')
           expect(note.project_id).to eq(project.id)
           expect(note.st_diff).to eq(note_representation.diff_hash)
-          expect(note.system).to eq(false)
+          expect(note.system).to be(false)
           expect(note.type).to eq('LegacyDiffNote')
           expect(note.updated_at).to eq(updated_at)
         end
@@ -117,7 +125,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
           let(:expected_note_body) { "I said to `@sam_allen` the code should follow `@bob`'s advice. `@.ali-ce/group#9`?" }
 
           it 'formats the text correctly' do
-            subject.execute
+            importer.execute
 
             note = project.notes.diff_notes.take
             expect(note.note).to eq(expected_note_body)
@@ -135,11 +143,17 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
           end
 
           it 'pushes placeholder references' do
-            subject.execute
+            importer.execute
 
             expect(cached_references).to contain_exactly(
               ['DiffNote', instance_of(Integer), 'author_id', source_user.id]
             )
+          end
+
+          it 'exposes the id of the imported diff note' do
+            importer.execute
+
+            expect(importer.imported_note_id).to eq(DiffNote.last.id)
           end
 
           it 'imports the note as diff note' do
@@ -147,7 +161,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
               expect(service).to receive(:execute).with(importing: true).and_call_original
             end
 
-            expect { subject.execute }
+            expect { importer.execute }
               .to change { DiffNote.count }
               .by(1)
               .and not_change(LegacyDiffNote, :count)
@@ -160,7 +174,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
             expect(note.project_id).to eq(project.id)
             expect(note.namespace_id).to be_nil
             expect(note.author_id).to eq(source_user.mapped_user_id)
-            expect(note.system).to eq(false)
+            expect(note.system).to be(false)
             expect(note.discussion_id).to eq(discussion_id)
             expect(note.commit_id).to eq('original123abc')
             expect(note.line_code).to eq(note_representation.line_code)
@@ -176,7 +190,10 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
               new_path: file_path,
               old_path: file_path,
               position_type: 'text',
-              line_range: nil,
+              line_range: {
+                'start' => { 'line_code' => note.line_code, 'type' => 'new', 'old_line' => nil, 'new_line' => 15 },
+                'end' => { 'line_code' => note.line_code, 'type' => 'new', 'old_line' => nil, 'new_line' => 15 }
+              },
               ignore_whitespace_change: false
             })
             expect(note.note)
@@ -201,9 +218,25 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
                         }
                       )
 
-              expect { subject.execute }
+              expect { importer.execute }
                 .to change { LegacyDiffNote.count }
                       .and not_change(DiffNote, :count)
+            end
+          end
+
+          context 'when the diff position is outdated but original_end_line is still valid' do
+            let(:end_line) { nil }
+            let(:original_end_line) { 15 }
+
+            it 'imports the note as diff note using original_end_line' do
+              expect { importer.execute }
+                .to change { DiffNote.count }
+                .by(1)
+                .and not_change(LegacyDiffNote, :count)
+
+              note = project.notes.diff_notes.take
+              expect(note.position.new_line).to eq(15)
+              expect(note.position.old_line).to be_nil
             end
           end
 
@@ -226,7 +259,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
                   }
                 )
 
-              expect { subject.execute }
+              expect { importer.execute }
                 .to change { LegacyDiffNote.count }
                 .and not_change(DiffNote, :count)
             end
@@ -238,7 +271,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
             end
 
             it 'does not push any placeholder references' do
-              subject.execute
+              importer.execute
 
               expect(cached_references).to be_empty
             end
@@ -252,13 +285,13 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
             end
 
             it 'does not push any references' do
-              subject.execute
+              importer.execute
 
               expect(cached_references).to be_empty
             end
 
             it 'imports the diff note mapped to the personal namespace owner' do
-              expect { subject.execute }
+              expect { importer.execute }
                 .to change { DiffNote.count }
                 .by(1)
 
@@ -272,7 +305,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
           it 'fails validation' do
             expect(note_representation).to receive(:line_code).and_return(nil)
 
-            expect { subject.execute }.to raise_error(ActiveRecord::RecordInvalid)
+            expect { importer.execute }.to raise_error(ActiveRecord::RecordInvalid)
           end
         end
 
@@ -282,7 +315,7 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
           end
 
           it 'does not push any placeholder references' do
-            subject.execute
+            importer.execute
 
             expect(cached_references).to be_empty
           end
@@ -296,13 +329,13 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
           end
 
           it 'does not push any references' do
-            subject.execute
+            importer.execute
 
             expect(cached_references).to be_empty
           end
 
           it 'imports the legacy diff note mapped to the personal namespace owner' do
-            expect { subject.execute }
+            expect { importer.execute }
               .to change { LegacyDiffNote.count }
               .by(1)
 
@@ -312,201 +345,35 @@ RSpec.describe Gitlab::GithubImport::Importer::DiffNoteImporter, :aggregate_fail
         end
       end
     end
+  end
 
-    context 'when user mapping is disabled' do
-      before_all do
-        project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+  describe '#import_attributes', :clean_gitlab_redis_shared_state do
+    let!(:source_user) { generate_source_user(project, user.id) }
+    let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+
+    before do
+      allow_next_instance_of(Gitlab::GithubImport::IssuableFinder) do |finder|
+        allow(finder).to receive(:database_id).and_return(merge_request.id)
       end
+    end
 
-      context 'when the merge request no longer exists' do
-        it 'does not import anything' do
-          expect(ApplicationRecord).not_to receive(:legacy_bulk_insert)
+    it 'returns the attributes shared by both diff note types' do
+      expect(importer.import_attributes).to eq(
+        noteable_type: 'MergeRequest',
+        noteable_id: merge_request.id,
+        project_id: project.id,
+        author_id: source_user.mapped_user_id,
+        note: 'Hello',
+        discussion_id: discussion_id,
+        system: false,
+        created_at: created_at,
+        updated_at: updated_at,
+        imported_from: Import::HasImportSource::IMPORT_SOURCES[:github]
+      )
+    end
 
-          expect { subject.execute }
-            .to not_change(DiffNote, :count)
-            .and not_change(LegacyDiffNote, :count)
-        end
-      end
-
-      context 'when the merge request exists' do
-        let_it_be(:merge_request) do
-          create(:merge_request, source_project: project, target_project: project)
-        end
-
-        let(:gitlab_user_id) { user.id }
-
-        before do
-          expect_next_instance_of(Gitlab::GithubImport::UserFinder) do |finder|
-            expect(finder).to receive(:find).and_return(gitlab_user_id)
-          end
-
-          expect_next_instance_of(Gitlab::GithubImport::IssuableFinder) do |finder|
-            expect(finder)
-              .to receive(:database_id)
-              .and_return(merge_request.id)
-          end
-        end
-
-        it 'does not push placeholder references' do
-          subject.execute
-
-          expect(cached_references).to be_empty
-        end
-
-        it 'imports the note as legacy diff note' do
-          expect { subject.execute }
-            .to change { LegacyDiffNote.count }
-            .by(1)
-
-          note = project.notes.diff_notes.take
-          expect(note).to be_valid
-          expect(note.imported_from).to eq(::Import::SOURCE_GITHUB.to_s)
-          expect(note.author_id).to eq(user.id)
-          expect(note.commit_id).to eq('original123abc')
-          expect(note.created_at).to eq(created_at)
-          expect(note.diff).to be_an_instance_of(Gitlab::Git::Diff)
-          expect(note.discussion_id).to eq(discussion_id)
-          expect(note.line_code).to eq(note_representation.line_code)
-          expect(note.namespace_id).to be_nil
-          expect(note.note).to eq('Hello')
-          expect(note.noteable_id).to eq(merge_request.id)
-          expect(note.noteable_type).to eq('MergeRequest')
-          expect(note.project_id).to eq(project.id)
-          expect(note.st_diff).to eq(note_representation.diff_hash)
-          expect(note.system).to eq(false)
-          expect(note.type).to eq('LegacyDiffNote')
-          expect(note.updated_at).to eq(updated_at)
-        end
-
-        context 'when the author is not found' do
-          let(:gitlab_user_id) { nil }
-
-          it 'sets the project creator as the author with a "created by:" note' do
-            expect { subject.execute }
-              .to change { LegacyDiffNote.count }
-              .by(1)
-
-            note = project.notes.diff_notes.take
-            expect(note).to be_valid
-            expect(note.author_id).to eq(project.creator_id)
-            expect(note.note).to eq("*Created by: #{user.username}*\n\nHello")
-          end
-        end
-
-        context 'when the note has suggestions' do
-          let(:note_body) do
-            <<~MARKDOWN
-            Suggestion:
-            ```suggestion
-            what do you think to do it like this
-            ```
-            MARKDOWN
-          end
-
-          it 'does not push placeholder references' do
-            subject.execute
-
-            expect(cached_references).to be_empty
-          end
-
-          it 'imports the note as diff note' do
-            expect_next_instance_of(Import::Github::Notes::CreateService) do |service|
-              expect(service).to receive(:execute).with(importing: true).and_call_original
-            end
-
-            expect { subject.execute }
-              .to change { DiffNote.count }
-              .by(1)
-
-            note = project.notes.diff_notes.take
-            expect(note).to be_valid
-            expect(note.imported_from).to eq(::Import::SOURCE_GITHUB.to_s)
-            expect(note.noteable_type).to eq('MergeRequest')
-            expect(note.noteable_id).to eq(merge_request.id)
-            expect(note.project_id).to eq(project.id)
-            expect(note.namespace_id).to be_nil
-            expect(note.author_id).to eq(user.id)
-            expect(note.system).to eq(false)
-            expect(note.discussion_id).to eq(discussion_id)
-            expect(note.commit_id).to eq('original123abc')
-            expect(note.line_code).to eq(note_representation.line_code)
-            expect(note.type).to eq('DiffNote')
-            expect(note.created_at).to eq(created_at)
-            expect(note.updated_at).to eq(updated_at)
-            expect(note.position.to_h).to eq({
-              base_sha: merge_request.diffs.diff_refs.base_sha,
-              head_sha: merge_request.diffs.diff_refs.head_sha,
-              start_sha: merge_request.diffs.diff_refs.start_sha,
-              new_line: 15,
-              old_line: nil,
-              new_path: file_path,
-              old_path: file_path,
-              position_type: 'text',
-              line_range: nil,
-              ignore_whitespace_change: false
-            })
-            expect(note.note)
-              .to eq <<~NOTE
-              Suggestion:
-              ```suggestion:-0+0
-              what do you think to do it like this
-              ```
-              NOTE
-          end
-
-          context 'when the note diff file creation fails with DiffNoteCreationError due to outdated suggestion' do
-            let(:end_line) { nil }
-
-            it 'falls back to the LegacyDiffNote' do
-              expect(Gitlab::GithubImport::Logger)
-                .to receive(:warn)
-                      .with(
-                        {
-                          message: "Validation failed: Line code can't be blank, Line code must be a valid line code, Position is incomplete",
-                          'error.class': 'Gitlab::GithubImport::Importer::DiffNoteImporter::DiffNoteCreationError'
-                        }
-                      )
-
-              expect { subject.execute }
-                .to change { LegacyDiffNote.count }
-                      .and not_change(DiffNote, :count)
-            end
-          end
-
-          context 'when the note diff file creation fails with NoteDiffFileCreationError' do
-            it 'falls back to the LegacyDiffNote' do
-              exception = ::DiffNote::NoteDiffFileCreationError.new('Failed to create diff note file')
-
-              expect_next_instance_of(::Import::Github::Notes::CreateService) do |service|
-                expect(service)
-                  .to receive(:execute)
-                  .and_raise(exception)
-              end
-
-              expect(Gitlab::GithubImport::Logger)
-                .to receive(:warn)
-                .with(
-                  {
-                    message: 'Failed to create diff note file',
-                    'error.class': 'DiffNote::NoteDiffFileCreationError'
-                  }
-                )
-
-              expect { subject.execute }
-                .to change { LegacyDiffNote.count }
-                .and not_change(DiffNote, :count)
-            end
-          end
-        end
-
-        context 'when diff note is invalid' do
-          it 'fails validation' do
-            expect(note_representation).to receive(:line_code).and_return(nil)
-
-            expect { subject.execute }.to raise_error(ActiveRecord::RecordInvalid)
-          end
-        end
-      end
+    it 'returns the merge request id as the noteable id' do
+      expect(importer.find_noteable_id).to eq(merge_request.id)
     end
   end
 end

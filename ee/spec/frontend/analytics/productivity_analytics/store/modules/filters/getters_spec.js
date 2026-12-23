@@ -83,22 +83,35 @@ describe('Productivity analytics filter getters', () => {
     });
 
     describe('when a minDate exists', () => {
-      it('returns the minDate when the startDate (minus 30 days) is before to the minDate', () => {
-        const minDate = new Date('2019-08-15');
-        state.minDate = minDate;
+      describe('when the startDate (minus 30 days) is before to the minDate', () => {
+        let minDate;
+        let result;
 
-        const result = getters.scatterplotStartDate(state);
+        beforeEach(() => {
+          minDate = new Date('2019-08-15');
+          state.minDate = minDate;
 
-        expect(result).toBe(minDate);
+          result = getters.scatterplotStartDate(state);
+        });
+
+        it('returns the minDate', () => {
+          expect(result).toBe(minDate);
+        });
       });
 
-      it('returns a computed date when the startDate (minus 30 days) is after to the minDate', () => {
-        const minDate = new Date('2019-07-01');
-        state.minDate = minDate;
+      describe('when the startDate (minus 30 days) is after to the minDate', () => {
+        let result;
 
-        const result = getters.scatterplotStartDate(state);
+        beforeEach(() => {
+          const minDate = new Date('2019-07-01');
+          state.minDate = minDate;
 
-        expect(result).toEqual(new Date('2019-08-02'));
+          result = getters.scatterplotStartDate(state);
+        });
+
+        it('returns a computed date', () => {
+          expect(result).toEqual(new Date('2019-08-02'));
+        });
       });
     });
 

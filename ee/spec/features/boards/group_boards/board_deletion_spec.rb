@@ -26,8 +26,8 @@ RSpec.describe 'Group Boards', :js, feature_category: :planning_views do
 
     click_boards_dropdown
 
-    expect(page).not_to have_content(board_dev.name)
-    expect(page).to have_content(board_ux.name)
+    expect(page).to have_no_text(board_dev.name)
+    expect(page).to have_text(board_ux.name)
   end
 
   def click_boards_dropdown

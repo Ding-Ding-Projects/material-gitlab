@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Conan 2 packages in the package registry
 ---
 
@@ -19,9 +19,6 @@ title: Conan 2 packages in the package registry
 - [Enabled on GitLab.com](https://gitlab.com/groups/gitlab-org/-/work_items/14896) in GitLab 18.3. Feature flag `conan_package_revisions_support` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
 
 Publish Conan 2 packages in your project's package registry. Then install the
 packages whenever you need to use them as a dependency.
@@ -164,7 +161,7 @@ Follow the [official guide](https://docs.conan.io/2.17/examples/runners/docker/b
 ### Re-publishing a package with the same recipe
 
 When you publish a package that has the same recipe (`package-name/version@user/channel`)
-as an existing package, Conan skips the upload because they are already in the server.
+as an existing package, Conan skips the upload because they are already on the server.
 
 ## Install a Conan 2 package
 

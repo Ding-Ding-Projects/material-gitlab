@@ -1,5 +1,5 @@
 /* eslint-disable no-console */
-import { getCLS, getFID, getLCP } from 'web-vitals';
+import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals';
 import { PERFORMANCE_TYPE_MARK, PERFORMANCE_TYPE_MEASURE } from '~/performance/constants';
 
 const initVitalsLog = () => {
@@ -10,11 +10,13 @@ const initVitalsLog = () => {
   console.log(
     `${String.fromCodePoint(
       0x1f4d1,
-    )} To get the final web vital numbers report you may need to switch away and back to the tab`,
+    )} Web vitals are logged each time they change, CLS when you switch away from the tab. The latest line for each metric is its current value`,
   );
-  getCLS(reportVital);
-  getFID(reportVital);
-  getLCP(reportVital);
+  onCLS(reportVital); // Changes on every layout shift, so only log the final value
+  onFCP(reportVital, { reportAllChanges: true });
+  onINP(reportVital, { reportAllChanges: true });
+  onLCP(reportVital, { reportAllChanges: true });
+  onTTFB(reportVital, { reportAllChanges: true });
 };
 
 const logUserTimingMetrics = () => {

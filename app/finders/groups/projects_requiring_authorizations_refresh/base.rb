@@ -21,14 +21,9 @@ module Groups
         project_ids
       end
 
-      def ids_of_projects_shared_with_self_and_descendant_groups(group, batch_size: 50)
-        project_ids = Set.new
-
-        group.self_and_descendants_ids.each_slice(batch_size) do |group_ids|
-          project_ids.merge(ProjectGroupLink.in_group(group_ids).pluck(:project_id)) # rubocop: disable CodeReuse/ActiveRecord
-        end
-
-        project_ids
+      # One query, not one per batch of groups: a subtree can hold over 100k groups.
+      def ids_of_projects_shared_with_self_and_descendant_groups(group)
+        ProjectGroupLink.in_group(group.self_and_descendants.select(:id)).distinct.pluck(:project_id) # rubocop: disable CodeReuse/ActiveRecord -- one-off ID lookup used only by this finder
       end
     end
   end

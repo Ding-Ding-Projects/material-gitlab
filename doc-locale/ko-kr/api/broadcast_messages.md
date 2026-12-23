@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Acquisition
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 브로드캐스트 메시지 API
 description: "사용자 역할 타겟팅, 경로 필터링 및 사용자 지정 가능한 테마로 브로드캐스트 메시지를 관리합니다."
 ---

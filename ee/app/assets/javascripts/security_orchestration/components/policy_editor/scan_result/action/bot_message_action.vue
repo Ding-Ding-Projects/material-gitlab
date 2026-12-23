@@ -1,7 +1,6 @@
 <script>
 import { GlIcon, GlLink, GlSprintf } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { s__ } from '~/locale';
 import SectionLayout from '../../section_layout.vue';
 import { DISABLED_BOT_MESSAGE_ACTION } from '../lib';
 
@@ -13,12 +12,6 @@ export default {
       anchor: 'example-bot-messages',
     },
   ),
-  i18n: {
-    contentText: s__(
-      'SecurityOrchestration|%{boldStart}Send a bot message%{boldEnd} as comment to merge request creator.',
-    ),
-    linkText: s__('SecurityOrchestration|What does an example message look like?'),
-  },
   name: 'BotCommentAction',
   components: {
     GlIcon,
@@ -44,7 +37,13 @@ export default {
   >
     <template #content>
       <div class="gl-mt-3 gl-flex-col">
-        <gl-sprintf :message="$options.i18n.contentText">
+        <gl-sprintf
+          :message="
+            s__(
+              'SecurityOrchestration|%{boldStart}Send a bot message%{boldEnd} as comment to merge request creator.',
+            )
+          "
+        >
           <template #bold="{ content }">
             <b>{{ content }}</b>
           </template>
@@ -55,7 +54,7 @@ export default {
           target="_blank"
         >
           <gl-icon name="information-o" />
-          {{ $options.i18n.linkText }}
+          {{ s__('SecurityOrchestration|What does an example message look like?') }}
         </gl-link>
       </div>
     </template>

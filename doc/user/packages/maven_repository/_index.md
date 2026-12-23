@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Maven packages in the package registry
 ---
 
@@ -246,7 +246,7 @@ Add a `repositories` section to your
 
 Authentication for [SBT](https://www.scala-sbt.org/index.html) is based on
 [basic HTTP Authentication](https://developer.mozilla.org/en-US/docs/Web/HTTP/Authentication).
-You must to provide a name and a password.
+You must provide a name and a password.
 
 > [!note]
 > The name field must be named to match the token you chose.
@@ -905,7 +905,7 @@ To delete older package versions, consider using the Packages API or the UI.
 
 {{< /history >}}
 
-To prevent users from publishing duplicate Maven packages, you can use the [GraphQl API](../../../api/graphql/reference/_index.md#packagesettings) or the UI.
+To prevent users from publishing duplicate Maven packages, you can use the [GraphQL API](../../../api/graphql/reference/objects.md#packagesettings) or the UI.
 
 In the UI:
 
@@ -1229,7 +1229,7 @@ package:
 This usually indicates an authentication issue. Check that:
 
 - Your authentication token is valid and has not expired.
-- You're using the correct token type (personal access token, deploy token, or CI job token).
+- You're using the correct token type (personal access token, deploy token, CI/CD job token, or OAuth token).
 - The token has the necessary permissions (`api`, `read_api`, or `read_repository`).
 - For Maven projects, you're using the `-s` option with your mvn commands (for example, `mvn deploy -s settings.xml`). Without this option, Maven won't apply the authentication settings from your `settings.xml` file, leading to unauthorized errors.
 
@@ -1247,7 +1247,7 @@ For example, "1.0.0", "1.0-SNAPSHOT", and "1.0.0-alpha" are valid, but "1..0" or
 
 The `403 Forbidden` error with the message `Authorization failed` usually indicates either an authentication or permissions issue. Check that:
 
-- You're using the correct token type (personal access token, deploy token, or CI/CD job token). For more information, see [Authenticate to the package registry](#authenticate-to-the-package-registry).
+- You're using the correct token type (personal access token, deploy token, CI/CD job token, or OAuth token). For more information, see [Authenticate to the package registry](#authenticate-to-the-package-registry).
 - The token has the necessary permissions. Only users with the Developer, Maintainer, or Owner role can publish packages. For more information, see [GitLab permissions](../../permissions.md#project-packages-and-registries).
 - The package you're publishing is not protected by push protection rules. For more information about package protection rules, see [how to protect a package](../package_registry/package_protection_rules.md#protect-a-package).
 

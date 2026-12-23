@@ -22,7 +22,7 @@ RSpec.shared_examples 'search results filtered by language' do
       CONTRIBUTING.md
     ]
 
-    paths = blob_results.map { |blob| blob.binary_path }
+    paths = blob_results.map(&:binary_path)
     expect(blob_results.size).to eq(5)
     expect(paths).to match_array(expected_paths)
   end

@@ -5,13 +5,21 @@ module API
     module VirtualRegistries
       module Container
         class Upstream < Grape::Entity
-          expose :id, :name, :description, :group_id, :url, :username, :cache_validity_hours, :created_at, :updated_at
+          expose :id, documentation: { type: 'Integer' }
+          expose :name, documentation: { type: 'String' }
+          expose :description, documentation: { type: 'String' }
+          expose :group_id, documentation: { type: 'Integer' }
+          expose :url, documentation: { type: 'String' }
+          expose :username, documentation: { type: 'String' }
+          expose :cache_validity_hours, documentation: { type: 'Integer' }
+          expose :created_at, documentation: { type: 'DateTime' }
+          expose :updated_at, documentation: { type: 'DateTime' }
           expose :registry_upstream,
             if: ->(_upstream, options) { options[:with_registry_upstream] },
-            using: RegistryUpstream
+            using: ::API::Entities::VirtualRegistries::Container::RegistryUpstream
           expose :registry_upstreams,
             if: ->(_upstream, options) { options[:with_registry_upstreams] },
-            using: RegistryUpstream
+            using: ::API::Entities::VirtualRegistries::Container::RegistryUpstream, documentation: { is_array: true }
 
           private
 

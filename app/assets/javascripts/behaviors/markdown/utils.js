@@ -31,9 +31,12 @@ const toggleCheckboxPrecise = (line, sourcepos, checkboxChecked) => {
   // since the '[' character must come before it).
   if (sourcepos.start.column <= 0) return null;
 
-  const lineBefore = line.substr(0, sourcepos.start.column - 1);
-  const lineItem = line.substr(sourcepos.start.column - 1, 3);
-  const lineAfter = line.substr(sourcepos.start.column + 2);
+  const bytesBefore = new TextEncoder().encode(line).subarray(0, sourcepos.start.column - 1);
+  const charsBefore = new TextDecoder().decode(bytesBefore).length;
+
+  const lineBefore = line.substr(0, charsBefore);
+  const lineItem = line.substr(charsBefore, 3);
+  const lineAfter = line.substr(charsBefore + 3);
 
   if (checkboxChecked && lineItem.match(/\[\p{Space_Separator}\]/u)) {
     return `${lineBefore}[x]${lineAfter}`;

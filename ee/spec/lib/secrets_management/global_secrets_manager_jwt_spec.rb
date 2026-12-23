@@ -39,7 +39,7 @@ RSpec.describe SecretsManagement::GlobalSecretsManagerJwt, feature_category: :se
           nbf: now,
           exp: now + described_class::DEFAULT_TTL.to_i,
           jti: 'test-uuid',
-          aud: 'http://127.0.0.1:9800',
+          aud: SecretsManagement::OpenbaoTestSetup::SERVER_ADDRESS_WITH_HTTP,
           sub: 'gitlab_secrets_manager',
           secrets_manager_scope: 'privileged',
           correlation_id: 'test-correlation-id'
@@ -50,6 +50,14 @@ RSpec.describe SecretsManagement::GlobalSecretsManagerJwt, feature_category: :se
         expect(payload).to include(
           user_id: described_class::SYSTEM_UID
         )
+      end
+    end
+
+    context 'with a custom audience' do
+      subject(:jwt) { described_class.new(aud: 'https://openbao.example.com') }
+
+      it 'sets aud to the given audience' do
+        expect(payload[:aud]).to eq('https://openbao.example.com')
       end
     end
 
@@ -79,7 +87,7 @@ RSpec.describe SecretsManagement::GlobalSecretsManagerJwt, feature_category: :se
           nbf: now,
           exp: now + described_class::DEFAULT_TTL.to_i,
           jti: 'test-uuid',
-          aud: 'http://127.0.0.1:9800',
+          aud: SecretsManagement::OpenbaoTestSetup::SERVER_ADDRESS_WITH_HTTP,
           sub: 'gitlab_secrets_manager',
           secrets_manager_scope: 'privileged',
           correlation_id: 'test-correlation-id'

@@ -7,14 +7,19 @@ module SecretsManagement
     include Helpers::ErrorResponseHelper
     include EntitlementGate
 
-    def initialize(group, user = nil)
+    def initialize(group, user = nil, openbao_timeout: SecretsManagerClient::DEFAULT_TIMEOUT_SECONDS)
       @group = group
       @current_user = user
+      @openbao_timeout = openbao_timeout
     end
 
     private
 
-    attr_reader :group
+    attr_reader :group, :openbao_timeout
+
+    def secrets_manager_usable?
+      group.secrets_manager&.usable_after_refresh?
+    end
 
     def base_secrets_manager_client
       jwt = GroupSecretsManagerJwt.new(
@@ -22,7 +27,7 @@ module SecretsManagement
         group: group
       ).encoded
 
-      SecretsManagerClient.new(jwt: jwt)
+      SecretsManagerClient.new(jwt: jwt, timeout: openbao_timeout)
     end
     strong_memoize_attr :base_secrets_manager_client
 
@@ -55,7 +60,8 @@ module SecretsManagement
         auth_namespace: group.secrets_manager.full_group_namespace_path,
         auth_mount: group.secrets_manager.user_auth_mount,
         namespace: group.secrets_manager.full_group_namespace_path,
-        use_cel_auth: true
+        use_cel_auth: true,
+        timeout: openbao_timeout
       )
     end
     strong_memoize_attr :user_client

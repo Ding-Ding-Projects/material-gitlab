@@ -5,7 +5,9 @@ module API
     module Ci
       module JobRequest
         class Port < Grape::Entity
-          expose :number, :protocol, :name
+          expose :number, documentation: { type: 'Integer' }
+          expose :protocol, documentation: { type: 'String' }
+          expose :name, documentation: { type: 'String' }
         end
       end
     end

@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionProgress'
         description 'Represents a progress widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         implements ::Types::WorkItems::WidgetDefinitionInterface
 
         field :show_popover, GraphQL::Types::Boolean,

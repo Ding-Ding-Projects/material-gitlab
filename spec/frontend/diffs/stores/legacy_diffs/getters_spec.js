@@ -93,228 +93,332 @@ describe('Diffs Module Getters', () => {
     };
     const openFile = { viewer: { automaticallyCollapsed: false, manuallyCollapsed: false } };
 
-    it.each`
+    describe.each`
       description                                 | value    | files
       ${'all files are automatically collapsed'}  | ${true}  | ${[{ ...autoCollapsedFile }, { ...autoCollapsedFile }]}
       ${'all files are manually collapsed'}       | ${true}  | ${[{ ...manuallyCollapsedFile }, { ...manuallyCollapsedFile }]}
       ${'no files are collapsed in any way'}      | ${false} | ${[{ ...openFile }, { ...openFile }]}
       ${'some files are collapsed in either way'} | ${true}  | ${[{ ...manuallyCollapsedFile }, { ...autoCollapsedFile }, { ...openFile }]}
-    `('`any` is $value when $description', ({ value, files }) => {
-      store.diffFiles = files;
+    `('when $description', ({ value, files }) => {
+      beforeEach(() => {
+        store.diffFiles = files;
+      });
 
-      const getterResult = store.whichCollapsedTypes;
+      it(`\`any\` is ${value}`, () => {
+        const getterResult = store.whichCollapsedTypes;
 
-      expect(getterResult.any).toEqual(value);
+        expect(getterResult.any).toEqual(value);
+      });
     });
 
-    it.each`
+    describe.each`
       description                                 | value    | files
       ${'all files are automatically collapsed'}  | ${true}  | ${[{ ...autoCollapsedFile }, { ...autoCollapsedFile }]}
       ${'all files are manually collapsed'}       | ${false} | ${[{ ...manuallyCollapsedFile }, { ...manuallyCollapsedFile }]}
       ${'no files are collapsed in any way'}      | ${false} | ${[{ ...openFile }, { ...openFile }]}
       ${'some files are collapsed in either way'} | ${true}  | ${[{ ...manuallyCollapsedFile }, { ...autoCollapsedFile }, { ...openFile }]}
-    `('`automatic` is $value when $description', ({ value, files }) => {
-      store.diffFiles = files;
+    `('when $description', ({ value, files }) => {
+      beforeEach(() => {
+        store.diffFiles = files;
+      });
 
-      const getterResult = store.whichCollapsedTypes;
+      it(`\`automatic\` is ${value}`, () => {
+        const getterResult = store.whichCollapsedTypes;
 
-      expect(getterResult.automatic).toEqual(value);
+        expect(getterResult.automatic).toEqual(value);
+      });
     });
 
-    it.each`
+    describe.each`
       description                                 | value    | files
       ${'all files are automatically collapsed'}  | ${false} | ${[{ ...autoCollapsedFile }, { ...autoCollapsedFile }]}
       ${'all files are manually collapsed'}       | ${true}  | ${[{ ...manuallyCollapsedFile }, { ...manuallyCollapsedFile }]}
       ${'no files are collapsed in any way'}      | ${false} | ${[{ ...openFile }, { ...openFile }]}
       ${'some files are collapsed in either way'} | ${true}  | ${[{ ...manuallyCollapsedFile }, { ...autoCollapsedFile }, { ...openFile }]}
-    `('`manual` is $value when $description', ({ value, files }) => {
-      store.diffFiles = files;
+    `('when $description', ({ value, files }) => {
+      beforeEach(() => {
+        store.diffFiles = files;
+      });
 
-      const getterResult = store.whichCollapsedTypes;
+      it(`\`manual\` is ${value}`, () => {
+        const getterResult = store.whichCollapsedTypes;
 
-      expect(getterResult.manual).toEqual(value);
+        expect(getterResult.manual).toEqual(value);
+      });
     });
   });
 
   describe('commitId', () => {
-    it('returns commit id when is set', () => {
-      const commitID = '800f7a91';
-      store.commit = {
-        id: commitID,
-      };
+    describe('when a commit is set', () => {
+      let commitID;
 
-      expect(store.commitId).toEqual(commitID);
+      beforeEach(() => {
+        commitID = '800f7a91';
+        store.commit = {
+          id: commitID,
+        };
+      });
+
+      it('returns commit id', () => {
+        expect(store.commitId).toEqual(commitID);
+      });
     });
 
-    it('returns null when no commit is set', () => {
-      expect(store.commitId).toEqual(null);
+    describe('when no commit is set', () => {
+      it('returns null', () => {
+        expect(store.commitId).toEqual(null);
+      });
     });
   });
 
   describe('diffHasAllExpandedDiscussions', () => {
-    it('returns true when all discussions are expanded', () => {
-      getters = {
-        getDiffFileDiscussions: () => [discussionMock, discussionMock],
-      };
-      expect(store.diffHasAllExpandedDiscussions(diffFileMock)).toEqual(true);
+    describe('when all discussions are expanded', () => {
+      beforeEach(() => {
+        getters = {
+          getDiffFileDiscussions: () => [discussionMock, discussionMock],
+        };
+      });
+
+      it('returns true', () => {
+        expect(store.diffHasAllExpandedDiscussions(diffFileMock)).toEqual(true);
+      });
     });
 
-    it('returns false when there are no discussions', () => {
-      getters = {
-        getDiffFileDiscussions: () => [],
-      };
-      expect(store.diffHasAllExpandedDiscussions(diffFileMock)).toEqual(false);
+    describe('when there are no discussions', () => {
+      beforeEach(() => {
+        getters = {
+          getDiffFileDiscussions: () => [],
+        };
+      });
+
+      it('returns false', () => {
+        expect(store.diffHasAllExpandedDiscussions(diffFileMock)).toEqual(false);
+      });
     });
 
-    it('returns false when one discussions is collapsed', () => {
-      discussionMock1.expanded = false;
-      getters = {
-        getDiffFileDiscussions: () => [discussionMock, discussionMock1],
-      };
+    describe('when one discussions is collapsed', () => {
+      beforeEach(() => {
+        discussionMock1.expanded = false;
+        getters = {
+          getDiffFileDiscussions: () => [discussionMock, discussionMock1],
+        };
+      });
 
-      expect(store.diffHasAllExpandedDiscussions(diffFileMock)).toEqual(false);
+      it('returns false', () => {
+        expect(store.diffHasAllExpandedDiscussions(diffFileMock)).toEqual(false);
+      });
     });
   });
 
   describe('diffHasAllCollapsedDiscussions', () => {
-    it('returns true when all discussions are collapsed', () => {
-      discussionMock.diff_file.file_hash = diffFileMock.fileHash;
-      discussionMock.expanded = false;
-      getters = {
-        getDiffFileDiscussions: () => [discussionMock],
-      };
+    describe('when all discussions are collapsed', () => {
+      beforeEach(() => {
+        discussionMock.diff_file.file_hash = diffFileMock.fileHash;
+        discussionMock.expanded = false;
+        getters = {
+          getDiffFileDiscussions: () => [discussionMock],
+        };
+      });
 
-      expect(store.diffHasAllCollapsedDiscussions(diffFileMock)).toEqual(true);
+      it('returns true', () => {
+        expect(store.diffHasAllCollapsedDiscussions(diffFileMock)).toEqual(true);
+      });
     });
 
-    it('returns false when there are no discussions', () => {
-      getters = {
-        getDiffFileDiscussions: () => [],
-      };
-      expect(store.diffHasAllCollapsedDiscussions(diffFileMock)).toEqual(false);
+    describe('when there are no discussions', () => {
+      beforeEach(() => {
+        getters = {
+          getDiffFileDiscussions: () => [],
+        };
+      });
+
+      it('returns false', () => {
+        expect(store.diffHasAllCollapsedDiscussions(diffFileMock)).toEqual(false);
+      });
     });
 
-    it('returns false when one discussions is expanded', () => {
-      discussionMock1.expanded = false;
-      getters = {
-        getDiffFileDiscussions: () => [discussionMock, discussionMock1],
-      };
+    describe('when one discussions is expanded', () => {
+      beforeEach(() => {
+        discussionMock1.expanded = false;
+        getters = {
+          getDiffFileDiscussions: () => [discussionMock, discussionMock1],
+        };
+      });
 
-      expect(store.diffHasAllCollapsedDiscussions(diffFileMock)).toEqual(false);
+      it('returns false', () => {
+        expect(store.diffHasAllCollapsedDiscussions(diffFileMock)).toEqual(false);
+      });
     });
   });
 
   describe('diffHasExpandedDiscussions', () => {
-    it('returns true when one of the discussions is expanded', () => {
-      const diffFile = {
-        parallel_diff_lines: [],
-        highlighted_diff_lines: [
-          {
-            discussions: [discussionMock, discussionMock],
-            discussionsExpanded: true,
-          },
-        ],
-      };
+    describe('when one of the discussions is expanded', () => {
+      let diffFile;
 
-      expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(true);
+      beforeEach(() => {
+        diffFile = {
+          parallel_diff_lines: [],
+          highlighted_diff_lines: [
+            {
+              discussions: [discussionMock, discussionMock],
+              discussionsExpanded: true,
+            },
+          ],
+        };
+      });
+
+      it('returns true', () => {
+        expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(true);
+      });
     });
 
-    it('returns true when file discussion is expanded', () => {
-      const diffFile = {
-        discussions: [{ ...discussionMock, expandedOnDiff: true }],
-        highlighted_diff_lines: [],
-      };
+    describe('when file discussion is expanded', () => {
+      it('returns true', () => {
+        const diffFile = {
+          discussions: [{ ...discussionMock, expandedOnDiff: true }],
+          highlighted_diff_lines: [],
+        };
 
-      expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(true);
+        expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(true);
+      });
     });
 
-    it('returns false when file discussion is expanded', () => {
-      const diffFile = {
-        discussions: [{ ...discussionMock, expanded: false }],
-        highlighted_diff_lines: [],
-      };
+    describe('when file discussion is not expanded', () => {
+      it('returns false', () => {
+        const diffFile = {
+          discussions: [{ ...discussionMock, expanded: false }],
+          highlighted_diff_lines: [],
+        };
 
-      expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(false);
+        expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(false);
+      });
     });
 
-    it('returns false when there are no discussions', () => {
-      const diffFile = {
-        parallel_diff_lines: [],
-        highlighted_diff_lines: [
-          {
-            discussions: [],
-            discussionsExpanded: true,
-          },
-        ],
-      };
-      expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(false);
+    describe('when there are no discussions', () => {
+      let diffFile;
+
+      beforeEach(() => {
+        diffFile = {
+          parallel_diff_lines: [],
+          highlighted_diff_lines: [
+            {
+              discussions: [],
+              discussionsExpanded: true,
+            },
+          ],
+        };
+      });
+
+      it('returns false', () => {
+        expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(false);
+      });
     });
 
-    it('returns false when no discussion is expanded', () => {
-      const diffFile = {
-        parallel_diff_lines: [],
-        highlighted_diff_lines: [
-          {
-            discussions: [discussionMock, discussionMock],
-            discussionsExpanded: false,
-          },
-        ],
-      };
+    describe('when no discussion is expanded', () => {
+      let diffFile;
 
-      expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(false);
+      beforeEach(() => {
+        diffFile = {
+          parallel_diff_lines: [],
+          highlighted_diff_lines: [
+            {
+              discussions: [discussionMock, discussionMock],
+              discussionsExpanded: false,
+            },
+          ],
+        };
+      });
+
+      it('returns false', () => {
+        expect(store.diffHasExpandedDiscussions(diffFile)).toEqual(false);
+      });
     });
   });
 
   describe('diffHasDiscussions', () => {
-    it('returns true when getDiffFileDiscussions returns discussions', () => {
-      const diffFile = {
-        parallel_diff_lines: [],
-        highlighted_diff_lines: [
-          {
-            discussions: [discussionMock, discussionMock],
-            discussionsExpanded: false,
-          },
-        ],
-      };
+    describe('when getDiffFileDiscussions returns discussions', () => {
+      let diffFile;
 
-      expect(store.diffHasDiscussions(diffFile)).toEqual(true);
+      beforeEach(() => {
+        diffFile = {
+          parallel_diff_lines: [],
+          highlighted_diff_lines: [
+            {
+              discussions: [discussionMock, discussionMock],
+              discussionsExpanded: false,
+            },
+          ],
+        };
+      });
+
+      it('returns true', () => {
+        expect(store.diffHasDiscussions(diffFile)).toEqual(true);
+      });
     });
 
-    it('returns true when file has discussions', () => {
-      const diffFile = {
-        discussions: [discussionMock, discussionMock],
-        highlighted_diff_lines: [],
-      };
+    describe('when file has discussions', () => {
+      let diffFile;
 
-      expect(store.diffHasDiscussions(diffFile)).toEqual(true);
+      beforeEach(() => {
+        diffFile = {
+          discussions: [discussionMock, discussionMock],
+          highlighted_diff_lines: [],
+        };
+      });
+
+      it('returns true', () => {
+        expect(store.diffHasDiscussions(diffFile)).toEqual(true);
+      });
     });
 
-    it('returns false when getDiffFileDiscussions returns no discussions', () => {
-      const diffFile = {
-        parallel_diff_lines: [],
-        highlighted_diff_lines: [
-          {
-            discussions: [],
-            discussionsExpanded: false,
-          },
-        ],
-      };
+    describe('when getDiffFileDiscussions returns no discussions', () => {
+      let diffFile;
 
-      expect(store.diffHasDiscussions(diffFile)).toEqual(false);
+      beforeEach(() => {
+        diffFile = {
+          parallel_diff_lines: [],
+          highlighted_diff_lines: [
+            {
+              discussions: [],
+              discussionsExpanded: false,
+            },
+          ],
+        };
+      });
+
+      it('returns false', () => {
+        expect(store.diffHasDiscussions(diffFile)).toEqual(false);
+      });
     });
   });
 
   describe('getDiffFileDiscussions', () => {
-    it('returns an array with discussions when fileHash matches and the discussion belongs to a diff', () => {
-      discussionMock.diff_file.file_hash = diffFileMock.file_hash;
-      useDiscussions().discussions = [discussionMock];
+    describe('when fileHash matches and the discussion belongs to a diff', () => {
+      beforeEach(() => {
+        discussionMock.diff_file.file_hash = diffFileMock.file_hash;
+        useDiscussions().discussions = [discussionMock];
+      });
 
-      expect(store.getDiffFileDiscussions(diffFileMock)).toHaveLength(1);
+      it('returns an array with discussions', () => {
+        expect(store.getDiffFileDiscussions(diffFileMock)).toHaveLength(1);
+      });
     });
 
-    it('returns an empty array when no discussions are found in the given diff', () => {
-      useDiscussions().discussions = [];
-      expect(store.getDiffFileDiscussions(diffFileMock)).toHaveLength(0);
+    describe('when no discussions are found in the given diff', () => {
+      beforeEach(() => {
+        useDiscussions().discussions = [];
+      });
+
+      it('returns an empty array', () => {
+        expect(store.getDiffFileDiscussions(diffFileMock)).toHaveLength(0);
+      });
+    });
+
+    it('skips diff discussions without a diff_file', () => {
+      const fileDiscussion = { ...discussionMock, diff_file: { file_hash: 'abc' } };
+      useDiscussions().discussions = [fileDiscussion, { ...discussionMock, diff_file: null }];
+
+      expect(store.getDiffFileDiscussions({ file_hash: 'abc' })).toEqual([fileDiscussion]);
     });
   });
 
@@ -369,27 +473,37 @@ describe('Diffs Module Getters', () => {
       Object.assign(store.coverageFiles, { files: { 'app.js': { 1: 0, 2: 5 } } });
     });
 
-    it('returns empty object when no coverage data is available', () => {
-      Object.assign(store.coverageFiles, {});
+    describe('when no coverage data is available', () => {
+      beforeEach(() => {
+        store.coverageFiles = {};
+      });
 
-      expect(store.fileLineCoverage('test.js', 2)).toEqual({});
-    });
-
-    it('returns empty object when unknown filename is passed', () => {
-      expect(store.fileLineCoverage('test.js', 2)).toEqual({});
-    });
-
-    it('returns no-coverage info when correct filename and line is passed', () => {
-      expect(store.fileLineCoverage('app.js', 1)).toEqual({
-        text: 'No test coverage',
-        class: 'no-coverage',
+      it('returns empty object', () => {
+        expect(store.fileLineCoverage('test.js', 2)).toEqual({});
       });
     });
 
-    it('returns coverage info when correct filename and line is passed', () => {
-      expect(store.fileLineCoverage('app.js', 2)).toEqual({
-        text: 'Test coverage: 5 hits',
-        class: 'coverage',
+    describe('when unknown filename is passed', () => {
+      it('returns empty object', () => {
+        expect(store.fileLineCoverage('test.js', 2)).toEqual({});
+      });
+    });
+
+    describe('when the line has no hits', () => {
+      it('returns no-coverage info', () => {
+        expect(store.fileLineCoverage('app.js', 1)).toEqual({
+          text: 'No test coverage',
+          class: 'no-coverage',
+        });
+      });
+    });
+
+    describe('when the line has hits', () => {
+      it('returns coverage info', () => {
+        expect(store.fileLineCoverage('app.js', 2)).toEqual({
+          text: 'Test coverage: 5 hits',
+          class: 'coverage',
+        });
       });
     });
   });
@@ -441,7 +555,7 @@ describe('Diffs Module Getters', () => {
       },
     );
 
-    it.each`
+    describe.each`
       providedValues                                                          | output
       ${{ file_paths: 'path1, path2', suggestions_count: 1, files_count: 1 }} | ${'branch/pathnameuseruser usertonpath1, path211'}
       ${{ suggestions_count: 1, files_count: 1 }}                             | ${'branch/pathnameuseruser userton%{file_paths}11'}
@@ -449,9 +563,11 @@ describe('Diffs Module Getters', () => {
       ${{ file_paths: 'path1, path2', suggestions_count: 1 }}                 | ${'branch/pathnameuseruser usertonpath1, path21%{files_count}'}
       ${{ something_unused: 'CrAzY TeXt' }}                                   | ${'branch/pathnameuseruser userton%{file_paths}%{suggestions_count}%{files_count}'}
     `(
-      "fills in any missing interpolations ($providedValues) when they're provided at the getter callsite",
+      'when values are provided at the getter callsite ($providedValues)',
       ({ providedValues, output }) => {
-        expect(store.suggestionCommitMessage(providedValues)).toBe(output);
+        it('fills in any missing interpolations', () => {
+          expect(store.suggestionCommitMessage(providedValues)).toBe(output);
+        });
       },
     );
   });
@@ -485,16 +601,21 @@ describe('Diffs Module Getters', () => {
   });
 
   describe('allDiffDiscussionsExpanded', () => {
-    it('returns true when all line discussions are expanded', () => {
-      store.diffFiles = [
-        {
-          [INLINE_DIFF_LINES_KEY]: [
-            { discussionsExpanded: true, discussions: [{}] },
-            { discussionsExpanded: true, discussions: [{}] },
-          ],
-        },
-      ];
-      expect(store.allDiffDiscussionsExpanded).toBe(true);
+    describe('when all line discussions are expanded', () => {
+      beforeEach(() => {
+        store.diffFiles = [
+          {
+            [INLINE_DIFF_LINES_KEY]: [
+              { discussionsExpanded: true, discussions: [{}] },
+              { discussionsExpanded: true, discussions: [{}] },
+            ],
+          },
+        ];
+      });
+
+      it('returns true', () => {
+        expect(store.allDiffDiscussionsExpanded).toBe(true);
+      });
     });
 
     it('returns false if at least one line discussion is collapsed', () => {

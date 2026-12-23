@@ -1,6 +1,7 @@
 <script>
 import { GlBadge, GlTab, GlTabs, GlLoadingIcon } from '@gitlab/ui';
 import { s__ } from '~/locale';
+import { getParameterByName } from '~/lib/utils/url_utility';
 import { InternalEvents } from '~/tracking';
 import { SCOPE, MIN_ACCESS_LEVEL, TAB_NAME } from '~/ci/catalog/constants';
 
@@ -54,18 +55,26 @@ export default {
     showLoadingIcon() {
       return this.isLoading;
     },
+    // `sync-active-tab-with-query-params` applies the parameter a tick after mount, so
+    // GlTabs emits `input` twice. Binding it to `value` keeps that to a single `tab-change`.
+    activeTabIndex() {
+      const index = this.tabs.findIndex((tab) => tab.name === getParameterByName('tab'));
+
+      return index >= 0 ? index : 0;
+    },
   },
   methods: {
     onTabChange(tab) {
-      if (tab.name === TAB_NAME.analytics) {
-        this.trackEvent('click_analytics_tab_on_ci_catalog');
-      }
-
       this.$emit('tab-change', {
         name: tab.name,
         scope: tab.scope,
         minAccessLevel: tab.minAccessLevel,
       });
+    },
+    trackTabClick(tab) {
+      if (tab.name === TAB_NAME.analytics) {
+        this.trackEvent('click_analytics_tab_on_ci_catalog');
+      }
     },
   },
 };
@@ -73,12 +82,19 @@ export default {
 
 <template>
   <div class="gl-flex @lg/panel:gl-items-center">
-    <gl-tabs content-class="gl-py-0" class="gl-w-full">
+    <gl-tabs
+      :value="activeTabIndex"
+      sync-active-tab-with-query-params
+      content-class="gl-py-0"
+      class="gl-w-full"
+      @input="onTabChange(tabs[$event])"
+    >
       <gl-tab
         v-for="tab in tabs"
         :key="tab.text"
+        :query-param-value="tab.name"
         :data-testid="tab.testId"
-        @click="onTabChange(tab)"
+        @click="trackTabClick(tab)"
       >
         <template #title>
           <span>{{ tab.text }}</span>

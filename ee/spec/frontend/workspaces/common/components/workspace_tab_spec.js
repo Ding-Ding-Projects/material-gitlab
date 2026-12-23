@@ -49,9 +49,14 @@ describe('workspaces/common/components/workspace_tab.vue', () => {
   const findLoader = () => wrapper.findComponent(GlSkeletonLoader);
   const findEmptyState = () => wrapper.findComponent(WorkspaceEmptyState);
 
-  it('shows loading state when workspaces are being fetched', () => {
-    createWrapper({ loading: true });
-    expect(findLoader().exists()).toBe(true);
+  describe('when workspaces are being fetched', () => {
+    beforeEach(() => {
+      createWrapper({ loading: true });
+    });
+
+    it('shows loading state', () => {
+      expect(findLoader().exists()).toBe(true);
+    });
   });
 
   describe('when no workspaces are available', () => {
@@ -63,7 +68,7 @@ describe('workspaces/common/components/workspace_tab.vue', () => {
       expect(findTab().exists()).toBe(true);
     });
 
-    it('renders empty state when no workspaces are available', () => {
+    it('renders empty state', () => {
       const emptyState = findEmptyState();
 
       expect(emptyState.props()).toEqual({
@@ -102,14 +107,13 @@ describe('workspaces/common/components/workspace_tab.vue', () => {
   });
 
   describe('when pagination component emits events', () => {
-    it.each(['active', 'terminated'])(
-      'emits on-pagination-input event with correct variables for %s tab when input event is emitted',
-      async (tab) => {
-        const pageVariables = {
-          after: 'end',
-          first: 10,
-        };
+    describe.each(['active', 'terminated'])('for %s tab', (tab) => {
+      const pageVariables = {
+        after: 'end',
+        first: 10,
+      };
 
+      beforeEach(async () => {
         createWrapper({ tabName: tab });
 
         await waitForPromises();
@@ -117,37 +121,48 @@ describe('workspaces/common/components/workspace_tab.vue', () => {
         findPagination().vm.$emit('input', pageVariables);
 
         await waitForPromises();
+      });
 
+      it('emits on-pagination-input event with correct variables', () => {
         expect(wrapper.emitted('on-pagination-input')).toHaveLength(1);
         expect(wrapper.emitted('on-pagination-input')[0]).toEqual([
           { tab, paginationVariables: pageVariables },
         ]);
-      },
-    );
-
-    it('emits error event with error message when update-failed event is emitted', async () => {
-      const mockError = 'Failed to stop workspace';
-      createWrapper();
-
-      await waitForPromises();
-      findTable().vm.$emit('update-failed', { error: mockError });
-
-      await nextTick();
-
-      expect(wrapper.emitted('error')).toHaveLength(1);
-      expect(wrapper.emitted('error')[0]).toEqual([mockError]);
+      });
     });
 
-    it('emits error event with empty string when update-succeed event is emitted', async () => {
-      createWrapper();
+    describe('when update-failed event is emitted', () => {
+      const mockError = 'Failed to stop workspace';
 
-      await waitForPromises();
-      findTable().vm.$emit('update-succeed');
+      beforeEach(async () => {
+        createWrapper();
 
-      await nextTick();
+        await waitForPromises();
+        findTable().vm.$emit('update-failed', { error: mockError });
 
-      expect(wrapper.emitted('error')).toHaveLength(1);
-      expect(wrapper.emitted('error')[0]).toEqual(['']);
+        await nextTick();
+      });
+
+      it('emits error event with error message', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+        expect(wrapper.emitted('error')[0]).toEqual([mockError]);
+      });
+    });
+
+    describe('when update-succeed event is emitted', () => {
+      beforeEach(async () => {
+        createWrapper();
+
+        await waitForPromises();
+        findTable().vm.$emit('update-succeed');
+
+        await nextTick();
+      });
+
+      it('emits error event with empty string', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+        expect(wrapper.emitted('error')[0]).toEqual(['']);
+      });
     });
   });
 });

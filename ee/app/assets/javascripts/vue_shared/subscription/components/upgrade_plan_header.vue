@@ -44,6 +44,12 @@ export default {
       required: false,
       default: '',
     },
+    // Adds Premium to the subscription instead of starting a trial.
+    creditsOnlyUpgradePath: {
+      type: String,
+      required: false,
+      default: '',
+    },
     canAccessDuoChat: {
       type: Boolean,
       required: true,
@@ -56,6 +62,20 @@ export default {
   },
   computed: {
     attributes() {
+      if (!this.isSaas && this.creditsOnlyUpgradePath) {
+        return {
+          ...FEATURE_HIGHLIGHTS.creditsOnlySM,
+          features: FEATURE_HIGHLIGHTS.notInTrialSM.features,
+          ctaHref: this.creditsOnlyUpgradePath,
+          ctaPrimary: true,
+          ctaTrackingData: {
+            'data-track-action': 'click_button',
+            'data-track-label': 'plan_cta',
+            'data-track-property': 'premium',
+          },
+        };
+      }
+
       if (!this.isSaas) {
         return {
           ...FEATURE_HIGHLIGHTS.notInTrialSM,
@@ -63,7 +83,7 @@ export default {
           ctaTrackingData: {
             'data-event-tracking': 'click_sm_ultimate_trial_subscription_page',
           },
-          ctaSecondaryHref: `${PROMO_URL}/pricing/?deployment=self-managed-deployment`,
+          ctaSecondaryHref: `${PROMO_URL}/pricing/?deployment=self-managed`,
           ctaTrackingSecondaryData: {
             'data-event-tracking': 'click_sm_explore_plans_subscription_page',
           },
@@ -105,6 +125,13 @@ export default {
           'data-event-label': 'ultimate_and_duo_enterprise_trial',
         },
       };
+    },
+    isPrimaryCta() {
+      return (
+        this.trialActive ||
+        Boolean(this.attributes.secondaryCtaLabel) ||
+        Boolean(this.attributes.ctaPrimary)
+      );
     },
   },
   methods: {
@@ -202,12 +229,12 @@ export default {
       <gl-button
         data-testid="upgrade-link-cta"
         :class="{ 'gl-w-full': trialActive }"
-        :category="trialActive || attributes.secondaryCtaLabel ? 'primary' : 'secondary'"
-        :variant="trialActive || attributes.secondaryCtaLabel ? 'confirm' : 'default'"
+        :category="isPrimaryCta ? 'primary' : 'secondary'"
+        :variant="isPrimaryCta ? 'confirm' : 'default'"
         v-bind="attributes.ctaTrackingData"
         :href="attributes.ctaHref"
         referrerpolicy="no-referrer-when-downgrade"
-        :target="isSaas && '_blank'"
+        :target="isSaas ? '_blank' : null"
       >
         {{ attributes.ctaLabel }}
       </gl-button>

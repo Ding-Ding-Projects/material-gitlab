@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class ScimFinder
-  include ::Gitlab::Utils::StrongMemoize
-
   attr_reader :group, :saml_provider
 
   UnsupportedFilter = Class.new(StandardError)

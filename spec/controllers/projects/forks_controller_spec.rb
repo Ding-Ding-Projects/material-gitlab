@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Projects::ForksController, feature_category: :source_code_management do
+  include ProjectForksHelper
+
   let(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, :public, :repository) }
   let(:forked_project) { Projects::ForkService.new(project, user, name: 'Some name').execute[:project] }
@@ -56,7 +58,7 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
         expect(assigns[:private_forks_count]).to eq(0)
       end
 
-      context 'after search' do
+      context 'with search' do
         it 'forks counts are correct' do
           get_forks(search: 'Non-matching query')
 
@@ -161,6 +163,51 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
         end
       end
     end
+
+    context 'when there are no forks' do
+      it 'forks counts are zero', :aggregate_failures do
+        get_forks
+
+        expect(assigns[:total_forks_count]).to eq(0)
+        expect(assigns[:public_forks_count]).to eq(0)
+        expect(assigns[:internal_forks_count]).to eq(0)
+        expect(assigns[:private_forks_count]).to eq(0)
+      end
+
+      it 'counts forks with a single query' do
+        recorder = ActiveRecord::QueryRecorder.new { get_forks }
+
+        expect(recorder.log.grep(/GROUP BY "projects"."visibility_level"/).size).to eq(1)
+      end
+
+      it 'does not count forks for the JSON format', :aggregate_failures do
+        recorder = ActiveRecord::QueryRecorder.new do
+          get :index, format: :json, params: { namespace_id: project.namespace, project_id: project }
+        end
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(recorder.log.grep(/GROUP BY "projects"."visibility_level"/)).to be_empty
+      end
+    end
+
+    context 'when there are forks of every visibility level' do
+      before do
+        public_group = create(:group, :public)
+
+        [Project::PUBLIC, Project::PUBLIC, Project::INTERNAL, Project::PRIVATE].each do |level|
+          fork_project(project, user, namespace: public_group).update!(visibility_level: level)
+        end
+      end
+
+      it 'forks counts are correct', :aggregate_failures do
+        get_forks
+
+        expect(assigns[:total_forks_count]).to eq(4)
+        expect(assigns[:public_forks_count]).to eq(2)
+        expect(assigns[:internal_forks_count]).to eq(1)
+        expect(assigns[:private_forks_count]).to eq(1)
+      end
+    end
   end
 
   describe 'GET new' do
@@ -193,13 +240,15 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
           expect(json_response['namespaces'][1]['id']).to eq(group.id)
         end
 
-        context 'N+1 queries' do
+        context 'for N+1 queries' do
           before do
             create(:fork_network, root_project: project)
           end
 
           it 'avoids N+1 queries' do
-            do_request = -> { get :new, format: format, params: { namespace_id: project.namespace, project_id: project } }
+            do_request = -> do
+              get :new, format: format, params: { namespace_id: project.namespace, project_id: project }
+            end
 
             # warm up
             do_request.call
@@ -218,7 +267,7 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
       it 'redirects to the sign-in page' do
         sign_out(user)
 
-        subject
+        do_request
 
         expect(response).to redirect_to(new_user_session_path)
       end
@@ -243,7 +292,7 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
         .find_by_path(params.fetch(:path, project.path))
     end
 
-    subject do
+    subject(:create_request) do
       post :create, params: params
     end
 
@@ -253,7 +302,7 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
       end
 
       it 'responds with status 302' do
-        subject
+        create_request
 
         expect(response).to have_gitlab_http_status(:found)
         expect(response).to redirect_to(namespace_project_import_path(user.namespace, project))
@@ -264,7 +313,7 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
         let(:another_group) { create :group }
 
         it 'responds with :not_found' do
-          subject
+          create_request
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
@@ -276,7 +325,7 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
         end
 
         it 'responds with status 302' do
-          subject
+          create_request
 
           expect(response).to have_gitlab_http_status(:found)
           expect(response).to redirect_to(namespace_project_import_path(user.namespace, project))
@@ -291,14 +340,14 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
         end
 
         it 'responds with an error page' do
-          subject
+          create_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to render_template(:error)
         end
       end
 
-      context 'continue params' do
+      context 'with continue params' do
         let(:params) do
           {
             namespace_id: project.namespace,
@@ -316,18 +365,125 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
         end
 
         it 'passes continue params to the redirect' do
-          subject
+          create_request
 
           expect(response).to have_gitlab_http_status(:found)
-          expect(response).to redirect_to(namespace_project_import_path(user.namespace, project, continue: continue_params))
+          expect(response)
+            .to redirect_to(namespace_project_import_path(user.namespace, project, continue: continue_params))
+        end
+
+        context 'when coming from an edit flow' do
+          let(:helpers) { ApplicationController.helpers }
+          let(:continue_params) do
+            {
+              to: project_tree_path(project),
+              notice: "#{helpers.edit_in_new_fork_notice} Try to upload a file again.",
+              notice_now: helpers.edit_in_new_fork_notice_now
+            }
+          end
+
+          let(:existing_fork_notice) { "#{helpers.edit_in_existing_fork_notice} Try to upload a file again." }
+
+          shared_examples 'uses the existing fork' do
+            def set_import_status(status)
+              ProjectImportState.find_or_initialize_by(project: existing_fork).update!(status: status)
+            end
+
+            it 'redirects with a notice about the existing fork and creates no project' do
+              set_import_status(:finished)
+
+              expect { subject }.not_to change { Project.count }
+
+              expect(response).to redirect_to(project_tree_path(project))
+              expect(flash[:notice]).to eq(existing_fork_notice)
+            end
+
+            it 'keeps the existing fork notice while the fork is still importing' do
+              set_import_status(:started)
+
+              subject
+
+              expect(response).to redirect_to(
+                namespace_project_import_path(
+                  user.namespace, existing_fork,
+                  continue: continue_params.merge(
+                    notice: existing_fork_notice, notice_now: helpers.edit_in_existing_fork_notice_now
+                  )
+                )
+              )
+            end
+          end
+
+          context 'when the user has a fork at the same path' do
+            let!(:existing_fork) { forked_project }
+
+            it_behaves_like 'uses the existing fork'
+          end
+
+          context 'when the user renamed the path of their fork' do
+            let!(:existing_fork) do
+              fork_project(
+                project, user,
+                namespace: user.namespace,
+                target_project: create(:project, namespace: user.namespace, path: 'renamed-fork', name: project.name)
+              )
+            end
+
+            it_behaves_like 'uses the existing fork'
+          end
+
+          shared_examples 'explains the path conflict' do
+            it 'explains the path conflict and creates no fork' do
+              expect { subject }.not_to change { Project.count }
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response).to render_template(:error)
+              expect(assigns(:fork_response).message).to eq(
+                "You already have a project at #{unrelated_project.full_path}, so a fork can't be created there. " \
+                  "Choose a different project slug."
+              )
+            end
+          end
+
+          context 'when an unrelated project has the same path' do
+            let!(:unrelated_project) { create(:project, namespace: user.namespace, path: project.path) }
+
+            it_behaves_like 'explains the path conflict'
+          end
+
+          context 'when an unrelated project has the same path in a different case' do
+            let!(:unrelated_project) { create(:project, namespace: user.namespace, path: project.path.upcase) }
+
+            it_behaves_like 'explains the path conflict'
+          end
         end
       end
 
-      context 'custom attributes set' do
-        let(:params) { super().merge(path: 'something_custom', name: 'Something Custom', description: 'Something Custom', visibility: 'private') }
+      context 'when an unrelated project has the same path and no continue params are passed' do
+        before do
+          create(:project, namespace: user.namespace, path: project.path)
+        end
+
+        it 'renders the fork service error' do
+          create_request
+
+          expect(response).to render_template(:error)
+          expect(assigns(:fork_response).message).to include('Path has already been taken')
+        end
+      end
+
+      context 'with custom attributes set' do
+        let(:params) do
+          super().merge(
+            path: 'something_custom',
+            name: 'Something Custom',
+            description: 'Something Custom',
+            visibility: 'private'
+          )
+        end
 
         it 'creates a project with custom values' do
-          subject
+          create_request
 
           expect(response).to have_gitlab_http_status(:found)
           expect(response).to redirect_to(namespace_project_import_path(user.namespace, params[:path]))
@@ -343,7 +499,7 @@ RSpec.describe Projects::ForksController, feature_category: :source_code_managem
       it 'redirects to the sign-in page' do
         sign_out(user)
 
-        subject
+        create_request
 
         expect(response).to redirect_to(new_user_session_path)
       end

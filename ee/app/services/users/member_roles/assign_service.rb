@@ -15,7 +15,7 @@ module Users
       def execute
         return error('custom_roles licensed feature must be available') unless License.feature_available?(:custom_roles)
 
-        return error('Forbidden') unless current_user.can?(:admin_member_role)
+        return error('Forbidden') unless Ability.allowed?(current_user, :admin_member_role)
 
         return error('Only admin custom roles can be assigned directly to a user.') unless admin_related_role?
 
@@ -41,8 +41,13 @@ module Users
       end
 
       def create_or_update_record
-        record = Authz::UserAdminRole.klass(current_user).create_or_update(user: user_to_be_assigned,
-          member_role: admin_role)
+        record = if extract_admin_roles?
+                   create_or_update_user_admin_role
+                 else
+                   Users::UserMemberRole.create_or_update(user: user_to_be_assigned, member_role: admin_role)
+                 end
+
+        return error('Admin role not found') unless record
 
         if record.valid?
           log_audit_event(
@@ -55,20 +60,36 @@ module Users
         end
       end
 
+      # Callers pass a MemberRole, whose copy in admin_roles has the same id.
+      def create_or_update_user_admin_role
+        copied_admin_role = Authz::AdminRole.find_by_id(admin_role.id)
+        return unless copied_admin_role
+
+        Authz::UserAdminRole.create_or_update(user: user_to_be_assigned, admin_role: copied_admin_role)
+      end
+
       def destroy_record
-        record = Authz::UserAdminRole.klass(current_user).find_by_user_id(user_to_be_assigned.id)
+        record = if extract_admin_roles?
+                   Authz::UserAdminRole.find_by_user_id(user_to_be_assigned.id)
+                 else
+                   Users::UserMemberRole.find_by_user_id(user_to_be_assigned.id)
+                 end
 
         return success(nil) unless record
 
         if record.destroy
           log_audit_event(
             action: 'custom_admin_role_unassigned_from_user',
-            admin_role: record.member_role
+            admin_role: extract_admin_roles? ? record.admin_role : record.member_role
           )
           success(nil)
         else
           error(record.errors.full_messages.join(', '))
         end
+      end
+
+      def extract_admin_roles?
+        Feature.enabled?(:extract_admin_roles_from_member_roles, :instance)
       end
 
       def log_audit_event(action:, admin_role:)

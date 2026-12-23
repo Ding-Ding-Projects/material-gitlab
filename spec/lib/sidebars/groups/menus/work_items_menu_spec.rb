@@ -69,7 +69,7 @@ RSpec.describe Sidebars::Groups::Menus::WorkItemsMenu, feature_category: :naviga
   describe '#sprite_icon' do
     subject { menu.sprite_icon }
 
-    it { is_expected.to eq 'issues' }
+    it { is_expected.to eq 'work-item-issue' }
   end
 
   describe 'Feature Library metadata' do

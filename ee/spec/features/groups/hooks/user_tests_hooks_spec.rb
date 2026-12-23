@@ -25,7 +25,7 @@ RSpec.describe "User tests hooks", :js, feature_category: :webhooks do
 
       it "triggers a hook" do
         expect(page).to have_current_path(group_hooks_path(group), ignore_query: true)
-        expect(page).to have_selector('[data-testid="alert-info"]', text: "Hook executed successfully: HTTP 200")
+        expect(page).to have_css('[data-testid="alert-info"]', text: "Hook executed successfully: HTTP 200")
       end
     end
 
@@ -37,7 +37,7 @@ RSpec.describe "User tests hooks", :js, feature_category: :webhooks do
       end
 
       it "displays error message" do
-        expect(page).to have_selector('[data-testid="alert-danger"]', text: "Hook execution failed. Failed to open")
+        expect(page).to have_css('[data-testid="alert-danger"]', text: "Hook execution failed. Failed to open")
       end
     end
   end
@@ -50,7 +50,10 @@ RSpec.describe "User tests hooks", :js, feature_category: :webhooks do
     end
 
     it "displays error message" do
-      expect(page).to have_selector('[data-testid="alert-danger"]', text: 'Hook execution failed. Ensure the group has a project with commits.')
+      expect(page).to have_css(
+        '[data-testid="alert-danger"]',
+        text: 'Hook execution failed. Ensure the group has a project with commits.'
+      )
     end
   end
 

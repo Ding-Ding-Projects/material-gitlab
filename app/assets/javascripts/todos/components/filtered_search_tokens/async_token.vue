@@ -110,11 +110,7 @@ export default {
       v-if="glSlots()['token-value']"
       #view="{ viewTokenProps: { inputValue, activeTokenValue } }"
     >
-      <slot
-        name="token-value"
-        :input-value="inputValue"
-        :active-token-value="activeTokenValue"
-      ></slot>
+      <slot name="token-value" :input-value="inputValue" :active-token-value="activeTokenValue" />
     </template>
     <template #suggestions-list="{ suggestions }">
       <gl-filtered-search-suggestion
@@ -123,8 +119,8 @@ export default {
         :value="getValueIdentifier(suggestion)"
       >
         <template v-if="glSlots()['suggestion-display-name']" #default
-          ><slot name="suggestion-display-name" :suggestion="suggestion"></slot
-        ></template>
+          ><slot name="suggestion-display-name" :suggestion="suggestion"
+        /></template>
       </gl-filtered-search-suggestion>
     </template>
   </base-token>

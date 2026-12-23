@@ -3,6 +3,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { makeMockUserGroupCalloutDismisser } from 'helpers/mock_user_group_callout_dismisser';
 import EndOfTrialModal from 'ee/end_of_trial/components/end_of_trial_modal.vue';
+import FreeVsPremiumComparisonTable from 'ee/vue_shared/subscription/components/free_vs_premium_comparison_table.vue';
 import { DUO_CHAT_FEATURE_ID } from 'ee/vue_shared/subscription/components/constants';
 import UserGroupCalloutDismisser from '~/vue_shared/components/user_group_callout_dismisser.vue';
 
@@ -30,6 +31,7 @@ describe('EndOfTrialModal', () => {
       stubs: {
         GlModal,
         GlSprintf,
+        FreeVsPremiumComparisonTable,
         UserGroupCalloutDismisser: makeMockUserGroupCalloutDismisser({
           dismiss: userGroupCalloutDismissSpy,
         }),
@@ -82,14 +84,14 @@ describe('EndOfTrialModal', () => {
       const popovers = wrapper.findAllComponents(GlPopover);
       expect(popovers).toHaveLength(6);
 
-      const buttons = wrapper.findAllByTestId('end-of-trial-modal-popover-buttons');
+      const buttons = wrapper.findAllByTestId('comparison-table-popover-button');
       expect(buttons).toHaveLength(6);
     });
 
     it('renders DAP popover with purchase credits copy', () => {
       const popover = wrapper.findComponent(GlPopover);
 
-      expect(popover.props('target')).toBe(`${premiumFeatureId}EndOfTrialModal`);
+      expect(popover.props('target')).toBe(`${premiumFeatureId}FreeVsPremiumComparisonTable`);
       expect(popover.props('title')).toBe('GitLab Duo Agent Platform');
       expect(popover.text()).toContain(
         'AI-powered features for writing code and automating workflows.',
@@ -251,24 +253,27 @@ describe('EndOfTrialModal', () => {
       );
     });
 
-    it('tracks explore plans event on cancel when hasMonthlyCreditCommitment', () => {
-      wrapper.destroy();
-      createComponent({ hasMonthlyCreditCommitment: true });
-      trackingSpy = bindInternalEventDocument(wrapper.element).trackEventSpy;
-      trackingSpy.mockClear();
+    describe('when hasMonthlyCreditCommitment is true', () => {
+      beforeEach(() => {
+        wrapper.destroy();
+        createComponent({ hasMonthlyCreditCommitment: true });
+        trackingSpy = bindInternalEventDocument(wrapper.element).trackEventSpy;
+        trackingSpy.mockClear();
+        findGlModal().vm.$emit('cancel');
+      });
 
-      findGlModal().vm.$emit('cancel');
-
-      expect(trackingSpy).toHaveBeenCalledWith(
-        'click_explore_plans_end_of_trial_modal',
-        {},
-        undefined,
-      );
-      expect(trackingSpy).not.toHaveBeenCalledWith(
-        'click_purchase_credits_cta_active_trial',
-        expect.anything(),
-        expect.anything(),
-      );
+      it('tracks explore plans event on cancel', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(
+          'click_explore_plans_end_of_trial_modal',
+          {},
+          undefined,
+        );
+        expect(trackingSpy).not.toHaveBeenCalledWith(
+          'click_purchase_credits_cta_active_trial',
+          expect.anything(),
+          expect.anything(),
+        );
+      });
     });
 
     it('tracks click purchase credits event from duoChat popover', () => {
@@ -281,24 +286,27 @@ describe('EndOfTrialModal', () => {
       );
     });
 
-    it('does not track purchase credits event from duoChat popover when creditsGeneralizationUi is true', () => {
-      wrapper.destroy();
-      createComponent({ creditsGeneralizationUi: true });
-      trackingSpy = bindInternalEventDocument(wrapper.element).trackEventSpy;
-      trackingSpy.mockClear();
+    describe('when creditsGeneralizationUi is true', () => {
+      beforeEach(() => {
+        wrapper.destroy();
+        createComponent({ creditsGeneralizationUi: true });
+        trackingSpy = bindInternalEventDocument(wrapper.element).trackEventSpy;
+        trackingSpy.mockClear();
+        wrapper.findComponent(GlPopover).findComponent(GlButton).vm.$emit('click');
+      });
 
-      wrapper.findComponent(GlPopover).findComponent(GlButton).vm.$emit('click');
-
-      expect(trackingSpy).toHaveBeenCalledWith(
-        'click_cta_premium_feature_popover_end_of_trial_modal',
-        { property: premiumFeatureId },
-        undefined,
-      );
-      expect(trackingSpy).not.toHaveBeenCalledWith(
-        'click_purchase_credits_cta_active_trial',
-        expect.anything(),
-        expect.anything(),
-      );
+      it('does not track purchase credits event from duoChat popover', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(
+          'click_cta_premium_feature_popover_end_of_trial_modal',
+          { property: premiumFeatureId },
+          undefined,
+        );
+        expect(trackingSpy).not.toHaveBeenCalledWith(
+          'click_purchase_credits_cta_active_trial',
+          expect.anything(),
+          expect.anything(),
+        );
+      });
     });
 
     it('tracks dismiss event', () => {

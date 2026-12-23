@@ -6,5 +6,10 @@ FactoryBot.define do
     event_type { 'pause' }
     event_status { 'queued' }
     correlation_id_value { nil }
+
+    trait :mailbox_message do
+      event_type { 'mailbox_message' }
+      message { 'Fix the failing spec' }
+    end
   end
 end

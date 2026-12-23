@@ -8,7 +8,7 @@ RSpec.describe 'Subscriptions::Notes::Created', feature_category: :team_planning
 
   let_it_be(:guest) { create(:user) }
   let_it_be(:reporter) { create(:user) }
-  let_it_be(:project) { create(:project) }
+  let_it_be(:project) { create(:project, guests: guest, reporters: reporter) }
   let_it_be(:task) { create(:work_item, :task, project: project) }
 
   let(:current_user) { nil }
@@ -20,8 +20,6 @@ RSpec.describe 'Subscriptions::Notes::Created', feature_category: :team_planning
   before do
     stub_const('GitlabSchema', Graphql::Subscriptions::ActionCable::MockGitlabSchema)
     Graphql::Subscriptions::ActionCable::MockActionCable.clear_mocks
-    project.add_guest(guest)
-    project.add_reporter(reporter)
   end
 
   subject(:response) do

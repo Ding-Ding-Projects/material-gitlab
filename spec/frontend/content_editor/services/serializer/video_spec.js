@@ -15,3 +15,11 @@ it('serializes video with width and height', () => {
     ),
   ).toBe(`![video](video.mov){width=400 height=300}`);
 });
+
+it('serializes video with controlslist', () => {
+  expect(
+    serialize(
+      paragraph(video({ alt: 'video', canonicalSrc: 'video.mov', controlsList: 'nodownload' })),
+    ),
+  ).toBe(`![video](video.mov){controlslist=nodownload}`);
+});

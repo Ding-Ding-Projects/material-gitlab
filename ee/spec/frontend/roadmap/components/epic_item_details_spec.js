@@ -109,10 +109,10 @@ describe('EpicItemDetails', () => {
       createWrapper();
     });
 
-    it('is displayed with a link to the epic', () => {
+    it('is displayed with a relative link to the epic', () => {
       expect(getEpicTitleData()).toEqual({
         title: mockFormattedEpic.title,
-        link: mockFormattedEpic.webUrl,
+        link: '/groups/gitlab-org/marketing/-/epics/1',
       });
     });
   });
@@ -163,12 +163,17 @@ describe('EpicItemDetails', () => {
 
   describe('epic', () => {
     describe('expand icon', () => {
-      it('is hidden when it is child epic', () => {
-        const epic = createMockEpic({
-          isChildEpic: true,
+      describe('when it is child epic', () => {
+        beforeEach(() => {
+          const epic = createMockEpic({
+            isChildEpic: true,
+          });
+          createWrapper({ epic });
         });
-        createWrapper({ epic });
-        expect(getExpandIconButton().classes()).toContain('gl-invisible');
+
+        it('is hidden', () => {
+          expect(getExpandIconButton().classes()).toContain('gl-invisible');
+        });
       });
 
       describe('when epic has no child epics', () => {
@@ -212,9 +217,14 @@ describe('EpicItemDetails', () => {
           expect(getExpandIconButton().classes()).not.toContain('gl-invisible');
         });
 
-        it('emits `toggle-epic` event when clicked', () => {
-          getExpandIconButton().vm.$emit('click');
-          expect(wrapper.emitted('toggle-epic')).toEqual([[]]);
+        describe('when clicked', () => {
+          beforeEach(() => {
+            getExpandIconButton().vm.$emit('click');
+          });
+
+          it('emits `toggle-epic` event', () => {
+            expect(wrapper.emitted('toggle-epic')).toEqual([[]]);
+          });
         });
 
         describe('when child epics are expanded', () => {
@@ -310,36 +320,44 @@ describe('EpicItemDetails', () => {
       expect(findLabelsContainer().exists()).toBe(false);
     });
 
-    it('display labels with correct props when isShowingLabels setting is set to true', () => {
-      createWrapper({ allowScopedLabels: true, isShowingLabels: true });
-
-      expect(findLabelsContainer().exists()).toBe(true);
-
-      expect(findRegularLabel().props()).toMatchObject({
-        title: mockRegularLabel.title,
-        backgroundColor: mockRegularLabel.color,
-        description: mockRegularLabel.description,
-        scoped: false,
+    describe('when isShowingLabels setting is set to true', () => {
+      beforeEach(() => {
+        createWrapper({ allowScopedLabels: true, isShowingLabels: true });
       });
 
-      expect(findScopedLabel().props()).toMatchObject({
-        title: mockScopedLabel.title,
-        backgroundColor: mockScopedLabel.color,
-        description: mockScopedLabel.description,
-        scoped: true,
+      it('display labels with correct props', () => {
+        expect(findLabelsContainer().exists()).toBe(true);
+
+        expect(findRegularLabel().props()).toMatchObject({
+          title: mockRegularLabel.title,
+          backgroundColor: mockRegularLabel.color,
+          description: mockRegularLabel.description,
+          scoped: false,
+        });
+
+        expect(findScopedLabel().props()).toMatchObject({
+          title: mockScopedLabel.title,
+          backgroundColor: mockScopedLabel.color,
+          description: mockScopedLabel.description,
+          scoped: true,
+        });
       });
     });
 
-    it.each`
+    describe.each`
       assertionName       | allowScopedLabels | scopedLabel
       ${'do not display'} | ${false}          | ${false}
       ${'display'}        | ${true}           | ${true}
     `(
-      '$assertionName scoped labels when allowScopedLabels is $allowScopedLabels',
-      ({ allowScopedLabels, scopedLabel }) => {
-        createWrapper({ allowScopedLabels, isShowingLabels: true });
+      'when allowScopedLabels is $allowScopedLabels',
+      ({ assertionName, allowScopedLabels, scopedLabel }) => {
+        beforeEach(() => {
+          createWrapper({ allowScopedLabels, isShowingLabels: true });
+        });
 
-        expect(findScopedLabel().props('scoped')).toBe(scopedLabel);
+        it(`${assertionName} scoped labels`, () => {
+          expect(findScopedLabel().props('scoped')).toBe(scopedLabel);
+        });
       },
     );
 
@@ -403,6 +421,15 @@ describe('EpicItemDetails', () => {
       await waitForPromises();
 
       expect(findRelationshipIcons().exists()).toBe(assertion);
+    });
+
+    it('passes the relative epic path to the relationship icons', async () => {
+      createWrapper();
+      await waitForPromises();
+
+      expect(findRelationshipIcons().props('workItemWebUrl')).toBe(
+        '/groups/gitlab-org/marketing/-/epics/1',
+      );
     });
   });
 });

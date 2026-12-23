@@ -10,7 +10,7 @@ module Types
         graphql_name 'WorkItemWidgetNotes'
         description 'Represents a notes widget'
 
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_work_item
 
         implements ::Types::WorkItems::WidgetInterface
 
@@ -27,7 +27,6 @@ module Types
         # a list of issues we raise the complexity
         field :discussions, ::Types::Notes::DiscussionType.connection_type,
           null: true,
-          skip_type_authorization: [:read_note, :read_emoji],
           description: "Discussions on this work item.",
           resolver: Resolvers::WorkItems::WorkItemDiscussionsResolver,
           connection_extension: Gitlab::Graphql::Extensions::ForwardOnlyExternallyPaginatedArrayExtension

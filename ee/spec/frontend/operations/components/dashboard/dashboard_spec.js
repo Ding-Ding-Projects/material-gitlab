@@ -3,6 +3,7 @@ import Vue, { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import VueDraggable from '~/lib/utils/vue3compat/draggable_compat.vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import Dashboard from 'ee/operations/components/dashboard/dashboard.vue';
@@ -12,7 +13,6 @@ import createStore from 'ee/vue_shared/dashboards/store';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { mockProjectData, mockText } from '../../mock_data';
 
 Vue.use(Vuex);
@@ -139,24 +139,33 @@ describe('dashboard component', () => {
         expect(projectComponent.props().project).toEqual(oneProject);
       });
 
-      it('dispatches setProjects when projects changes', () => {
-        const dispatch = jest.spyOn(store, 'dispatch').mockImplementation(() => {});
-        const projects = mockProjectData(3);
+      describe('when the projects change', () => {
+        let dispatch;
+        let projects;
 
-        findVueDraggable().vm.$emit('input', projects);
+        beforeEach(() => {
+          dispatch = jest.spyOn(store, 'dispatch').mockImplementation(() => {});
+          projects = mockProjectData(3);
 
-        expect(dispatch).toHaveBeenCalledWith('setProjects', projects);
+          findVueDraggable().vm.$emit('input', projects);
+        });
+
+        it('dispatches setProjects with the new projects', () => {
+          expect(dispatch).toHaveBeenCalledWith('setProjects', projects);
+        });
       });
 
       describe('when a project is removed', () => {
-        it('immediately requests the project list again', async () => {
+        beforeEach(async () => {
           mockAxios.reset();
           mockAxios.onDelete(store.state.projects[0].remove_path).reply(HTTP_STATUS_OK);
           mockAxios.onGet(mockListEndpoint).replyOnce(HTTP_STATUS_OK, { projects: [] });
 
           findRemoveProjectButton().vm.$emit('click');
           await waitForPromises();
+        });
 
+        it('immediately requests the project list again', () => {
           expect(wrapper.findAllComponents(Project)).toHaveLength(0);
         });
       });
@@ -168,37 +177,49 @@ describe('dashboard component', () => {
         store.state.selectedProjects = mockProjectData(1);
       });
 
-      it('clears state when adding a valid project', async () => {
-        mockAxios.onPost(mockAddEndpoint).replyOnce(HTTP_STATUS_OK, { added: [1], invalid: [] });
+      describe('when a valid project is added', () => {
+        beforeEach(async () => {
+          mockAxios.onPost(mockAddEndpoint).replyOnce(HTTP_STATUS_OK, { added: [1], invalid: [] });
 
-        await nextTick();
-        findModal().vm.$emit('primary');
-        await waitForPromises();
+          await nextTick();
+          findModal().vm.$emit('primary');
+          await waitForPromises();
+        });
 
-        expect(store.state.projectSearchResults).toHaveLength(0);
-        expect(store.state.selectedProjects).toHaveLength(0);
+        it('clears the search results and selected projects', () => {
+          expect(store.state.projectSearchResults).toHaveLength(0);
+          expect(store.state.selectedProjects).toHaveLength(0);
+        });
       });
 
-      it('clears state when adding an invalid project', async () => {
-        mockAxios.onPost(mockAddEndpoint).replyOnce(HTTP_STATUS_OK, { added: [], invalid: [1] });
+      describe('when an invalid project is added', () => {
+        beforeEach(async () => {
+          mockAxios.onPost(mockAddEndpoint).replyOnce(HTTP_STATUS_OK, { added: [], invalid: [1] });
 
-        await nextTick();
+          await nextTick();
 
-        findModal().vm.$emit('primary');
-        await waitForPromises();
+          findModal().vm.$emit('primary');
+          await waitForPromises();
+        });
 
-        expect(store.state.projectSearchResults).toHaveLength(0);
-        expect(store.state.selectedProjects).toHaveLength(0);
+        it('clears the search results and selected projects', () => {
+          expect(store.state.projectSearchResults).toHaveLength(0);
+          expect(store.state.selectedProjects).toHaveLength(0);
+        });
       });
 
-      it('clears state when canceled', async () => {
-        await nextTick();
+      describe('when the modal is canceled', () => {
+        beforeEach(async () => {
+          await nextTick();
 
-        findModal().vm.$emit('canceled');
-        await waitForPromises();
+          findModal().vm.$emit('canceled');
+          await waitForPromises();
+        });
 
-        expect(store.state.projectSearchResults).toHaveLength(0);
-        expect(store.state.selectedProjects).toHaveLength(0);
+        it('clears the search results and selected projects', () => {
+          expect(store.state.projectSearchResults).toHaveLength(0);
+          expect(store.state.selectedProjects).toHaveLength(0);
+        });
       });
 
       it('clears state on error', async () => {

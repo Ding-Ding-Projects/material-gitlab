@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Redmine
 ---
 
@@ -12,7 +12,7 @@ title: Redmine
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトで[GitLab](../issues/_index.md)の内部イシュートラッキングを無効にする必要があります。GitLabイシューを無効にする手順と結果について詳しくは、[プロジェクトの表示レベルを変更する](../../public_access.md#change-project-visibility)と[プロジェクトの機能と権限を設定する](../settings/_index.md#configure-project-features-and-permissions)をご覧ください。
 

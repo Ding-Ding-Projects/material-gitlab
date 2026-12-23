@@ -5,8 +5,8 @@
 require 'spec_helper'
 
 RSpec.describe 'Dashboard > User filters todos', :js, feature_category: :notifications do
-  let(:user_1)    { create(:user, username: 'user_1', name: 'user_1') }
-  let(:user_2)    { create(:user, username: 'user_2', name: 'user_2') }
+  let(:user_1) { create(:user, username: 'user_1', name: 'user_1') }
+  let(:user_2) { create(:user, username: 'user_2', name: 'user_2') }
 
   let(:group1) { create(:group) }
   let(:group2) { create(:group) }
@@ -33,24 +33,24 @@ RSpec.describe 'Dashboard > User filters todos', :js, feature_category: :notific
   end
 
   it 'displays all todos without a filter' do
-    expect(page).to have_content issue1.to_reference(full: false)
-    expect(page).to have_content merge_request.to_reference(full: false)
-    expect(page).to have_content issue2.to_reference(full: false)
+    expect(page).to have_text issue1.to_reference(full: false)
+    expect(page).to have_text merge_request.to_reference(full: false)
+    expect(page).to have_text issue2.to_reference(full: false)
   end
 
   it 'filters by project' do
     set_filter('Project', project_1.full_path)
 
-    expect(page).to     have_content project_1.full_name
-    expect(page).not_to have_content project_2.full_name
+    expect(page).to have_text project_1.full_name
+    expect(page).to have_no_text project_2.full_name
   end
 
-  context 'Author filter' do
+  context 'with Author filter' do
     it 'filters by author' do
       set_filter('Author', user_1.name)
 
-      expect(find_by_testid('todo-item-list-container')).to     have_content '!'
-      expect(find_by_testid('todo-item-list-container')).not_to have_content '#'
+      expect(find_by_testid('todo-item-list-container')).to have_text '!'
+      expect(find_by_testid('todo-item-list-container')).to have_no_text '#'
     end
 
     it 'shows only authors of existing todos' do
@@ -74,9 +74,9 @@ RSpec.describe 'Dashboard > User filters todos', :js, feature_category: :notific
   it 'filters by category' do
     set_filter('Category', 'Issue')
 
-    expect(find_by_testid('todo-item-list-container')).to     have_content issue1.to_reference
-    expect(find_by_testid('todo-item-list-container')).to     have_content issue2.to_reference
-    expect(find_by_testid('todo-item-list-container')).not_to have_content merge_request.to_reference
+    expect(find_by_testid('todo-item-list-container')).to have_text issue1.to_reference
+    expect(find_by_testid('todo-item-list-container')).to have_text issue2.to_reference
+    expect(find_by_testid('todo-item-list-container')).to have_no_text merge_request.to_reference
   end
 
   describe 'filter by action' do
@@ -126,9 +126,9 @@ RSpec.describe 'Dashboard > User filters todos', :js, feature_category: :notific
       }
 
       action_name_text = action_names.delete(action_name)
-      expect(find_by_testid('todo-item-list-container')).to have_content action_name_text
+      expect(find_by_testid('todo-item-list-container')).to have_text action_name_text
       action_names.each_value do |other_action_text|
-        expect(find_by_testid('todo-item-list-container')).not_to have_content other_action_text
+        expect(find_by_testid('todo-item-list-container')).to have_no_text other_action_text
       end
     end
   end
@@ -136,12 +136,12 @@ RSpec.describe 'Dashboard > User filters todos', :js, feature_category: :notific
   describe 'todos tab count' do
     context 'when filtering by open todos' do
       it 'includes all open todos' do
-        expect(find_by_testid('pending-todos-count')).to have_content('3')
+        expect(find_by_testid('pending-todos-count')).to have_text('3')
       end
 
       it 'only counts open todos that match when filtered by project' do
         set_filter('Project', project_1.full_path)
-        expect(find_by_testid('pending-todos-count')).to have_content('1')
+        expect(find_by_testid('pending-todos-count')).to have_text('1')
       end
     end
   end

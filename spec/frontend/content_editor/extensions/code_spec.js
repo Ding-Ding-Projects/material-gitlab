@@ -26,19 +26,24 @@ describe('content_editor/extensions/code', () => {
     ({ doc, paragraph: p, bold, code, reference, referenceLabel } = builders(tiptapEditor.schema));
   });
 
-  it.each`
+  describe.each`
     markOrder           | description
     ${['bold', 'code']} | ${'bold is toggled before code'}
     ${['code', 'bold']} | ${'code is toggled before bold'}
-  `('has a lower loading priority, when $description', ({ markOrder }) => {
-    const initialDoc = doc(p('code block'));
-    const expectedDoc = doc(p(bold(code('code block'))));
+  `('when $description', ({ markOrder }) => {
+    beforeEach(() => {
+      const initialDoc = doc(p('code block'));
 
-    tiptapEditor.commands.setContent(initialDoc.toJSON());
-    tiptapEditor.commands.selectAll();
-    markOrder.forEach((mark) => tiptapEditor.commands.toggleMark(mark));
+      tiptapEditor.commands.setContent(initialDoc.toJSON());
+      tiptapEditor.commands.selectAll();
+      markOrder.forEach((mark) => tiptapEditor.commands.toggleMark(mark));
+    });
 
-    expect(tiptapEditor.getJSON()).toEqual(expectedDoc.toJSON());
+    it('has a lower loading priority', () => {
+      const expectedDoc = doc(p(bold(code('code block'))));
+
+      expect(tiptapEditor.getJSON()).toEqual(expectedDoc.toJSON());
+    });
   });
 
   describe('when parsing HTML', () => {
@@ -171,13 +176,17 @@ describe('content_editor/extensions/code', () => {
       expect(tiptapEditor.getJSON()).toEqual(doc(p('`code`')).toJSON());
     });
 
-    it('does not erase character before opening backtick when closing code span', () => {
-      tiptapEditor.commands.setContent('a`code');
-      tiptapEditor.commands.setTextSelection(tiptapEditor.state.doc.content.size);
+    describe('when closing code span', () => {
+      beforeEach(() => {
+        tiptapEditor.commands.setContent('a`code');
+        tiptapEditor.commands.setTextSelection(tiptapEditor.state.doc.content.size);
 
-      triggerNodeInputRule({ tiptapEditor, inputRuleText: '`' });
+        triggerNodeInputRule({ tiptapEditor, inputRuleText: '`' });
+      });
 
-      expect(tiptapEditor.getJSON()).toEqual(doc(p('a', code('code'))).toJSON());
+      it('does not erase character before opening backtick', () => {
+        expect(tiptapEditor.getJSON()).toEqual(doc(p('a', code('code'))).toJSON());
+      });
     });
   });
 });

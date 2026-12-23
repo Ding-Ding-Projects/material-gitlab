@@ -2,15 +2,17 @@
 
 require "spec_helper"
 
-RSpec.describe Projects::DisableLegacyOpenSourceLicenseForInactiveProjectsWorker, type: :worker, feature_category: :groups_and_projects do
+RSpec.describe Projects::DisableLegacyOpenSourceLicenseForInactiveProjectsWorker, feature_category: :groups_and_projects do
+  subject(:worker) { described_class.new }
+
   describe '#perform' do
     it 'invokes Projects::DisableLegacyInactiveProjectsService' do
-      service = instance_double('Projects::DisableLegacyInactiveProjectsService')
+      service = instance_double(Projects::DisableLegacyInactiveProjectsService)
       allow(Projects::DisableLegacyInactiveProjectsService).to receive(:new) { service }
 
       expect(service).to receive(:execute)
 
-      subject.perform
+      worker.perform
     end
   end
 end

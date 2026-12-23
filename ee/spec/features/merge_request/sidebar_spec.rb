@@ -16,19 +16,7 @@ RSpec.describe 'Merge Request sidebar', feature_category: :code_review_workflow 
     it 'does not show epics in MR sidebar' do
       visit project_merge_request_path(project, merge_request)
 
-      expect(page).not_to have_selector('.block.epic')
-    end
-  end
-
-  context 'when epics unavailable' do
-    before do
-      stub_licensed_features(epics: false)
-    end
-
-    it 'does not show epics promotion in MR sidebar' do
-      visit project_merge_request_path(project, merge_request)
-
-      expect(page).not_to have_selector('.js-epics-sidebar-callout')
+      expect(page).to have_no_css('.block.epic')
     end
   end
 end

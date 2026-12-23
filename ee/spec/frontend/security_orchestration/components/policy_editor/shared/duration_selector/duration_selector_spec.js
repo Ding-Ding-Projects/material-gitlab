@@ -51,69 +51,109 @@ describe('DurationSelector', () => {
       expect(findDurationInput().props('value')).toBe(6);
     });
 
-    it('uses minimum value when duration would be 0', () => {
-      createComponent({
-        minimumSeconds: 600,
-        timeWindow: getTimeWindowProp(0),
-        timeWindowRequired: true,
+    describe('when duration would be 0', () => {
+      beforeEach(() => {
+        createComponent({
+          minimumSeconds: 600,
+          timeWindow: getTimeWindowProp(0),
+          timeWindowRequired: true,
+        });
       });
-      expect(findDurationInput().props('value')).toBe(10);
+
+      it('uses minimum value', () => {
+        expect(findDurationInput().props('value')).toBe(10);
+      });
     });
 
-    it('uses 0 when time window is not required', () => {
-      createComponent({ timeWindow: getTimeWindowProp(0) });
-      expect(findDurationInput().props('value')).toBe(0);
+    describe('when time window is not required', () => {
+      beforeEach(() => {
+        createComponent({ timeWindow: getTimeWindowProp(0) });
+      });
+
+      it('uses 0', () => {
+        expect(findDurationInput().props('value')).toBe(0);
+      });
     });
   });
 
   describe('hasError prop', () => {
-    it('sets state to null on GlFormInput when hasError is false (default)', () => {
-      createComponent();
-      expect(findDurationInput().props('state')).toBeNull();
+    describe('when hasError is false (default)', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('sets state to null on GlFormInput', () => {
+        expect(findDurationInput().props('state')).toBeNull();
+      });
     });
 
-    it('sets state to false on GlFormInput when hasError is true', () => {
-      createComponent({ hasError: true });
-      expect(findDurationInput().props('state')).toBe(false);
+    describe('when hasError is true', () => {
+      beforeEach(() => {
+        createComponent({ hasError: true });
+      });
+
+      it('sets state to false on GlFormInput', () => {
+        expect(findDurationInput().props('state')).toBe(false);
+      });
     });
   });
 
   describe('event handling', () => {
-    it('updates time_window.value when duration value changes', async () => {
-      createComponent({ timeWindow: getTimeWindowProp(3600) });
-      await findDurationInput().vm.$emit('input', 2);
+    describe('when duration value changes', () => {
+      beforeEach(() => {
+        createComponent({ timeWindow: getTimeWindowProp(3600) });
+      });
 
-      expect(wrapper.emitted('changed')[0][0]).toEqual(
-        getTimeWindowProp(7200), // 2 hours = 7200 seconds
-      );
+      it('updates time_window.value', async () => {
+        await findDurationInput().vm.$emit('input', 2);
+
+        expect(wrapper.emitted('changed')[0][0]).toEqual(
+          getTimeWindowProp(7200), // 2 hours = 7200 seconds
+        );
+      });
     });
 
-    it('updates time_window.value with minimum limit when duration is too small', async () => {
-      createComponent({ timeWindow: getTimeWindowProp(1) });
-      await findDurationInput().vm.$emit('input', 1);
+    describe('when duration is too small', () => {
+      beforeEach(() => {
+        createComponent({ timeWindow: getTimeWindowProp(1) });
+      });
 
-      // With TIME_UNITS.MINUTE selected, 1 minute = 60 seconds, which is below MINIMUM_SECONDS (600)
-      // So it should be capped at MINIMUM_SECONDS
-      expect(wrapper.emitted('changed')[0][0].value).toBe(MINIMUM_SECONDS);
+      it('updates time_window.value with minimum limit', async () => {
+        await findDurationInput().vm.$emit('input', 1);
+
+        // With TIME_UNITS.MINUTE selected, 1 minute = 60 seconds, which is below MINIMUM_SECONDS (600)
+        // So it should be capped at MINIMUM_SECONDS
+        expect(wrapper.emitted('changed')[0][0].value).toBe(MINIMUM_SECONDS);
+      });
     });
 
-    it('updates time_window.value with maximum limit when duration is too large', async () => {
-      createComponent({ timeWindow: getTimeWindowProp(3600) });
-      // Set time unit to days first
-      await findTimeUnitDropdown().vm.$emit('select', TIME_UNITS.DAY);
+    describe('when duration is too large', () => {
+      beforeEach(() => {
+        createComponent({ timeWindow: getTimeWindowProp(3600) });
+      });
 
-      // Then set a very large number of days
-      await findDurationInput().vm.$emit('input', 100);
+      it('updates time_window.value with maximum limit', async () => {
+        // Set time unit to days first
+        await findTimeUnitDropdown().vm.$emit('select', TIME_UNITS.DAY);
 
-      // 100 days exceeds MAXIMUM_SECONDS, so it should be capped
-      expect(wrapper.emitted('changed')[1][0].value).toBe(MAXIMUM_SECONDS);
+        // Then set a very large number of days
+        await findDurationInput().vm.$emit('input', 100);
+
+        // 100 days exceeds MAXIMUM_SECONDS, so it should be capped
+        expect(wrapper.emitted('changed')[1][0].value).toBe(MAXIMUM_SECONDS);
+      });
     });
 
-    it('updates time_window.value with DEFAULT_TIME_PER_UNIT when time unit changes', async () => {
-      createComponent({ timeWindow: getTimeWindowProp(3600) });
-      await findTimeUnitDropdown().vm.$emit('select', TIME_UNITS.DAY);
+    describe('when time unit changes', () => {
+      beforeEach(() => {
+        createComponent({ timeWindow: getTimeWindowProp(3600) });
+      });
 
-      expect(wrapper.emitted('changed')[0][0].value).toBe(DEFAULT_TIME_PER_UNIT[TIME_UNITS.DAY]);
+      it('updates time_window.value with DEFAULT_TIME_PER_UNIT', async () => {
+        await findTimeUnitDropdown().vm.$emit('select', TIME_UNITS.DAY);
+
+        expect(wrapper.emitted('changed')[0][0].value).toBe(DEFAULT_TIME_PER_UNIT[TIME_UNITS.DAY]);
+      });
     });
 
     it.each(['', undefined, null, 'hello'])(

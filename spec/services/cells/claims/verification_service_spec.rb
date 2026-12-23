@@ -8,8 +8,8 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
   let(:fake_deadline) { 'fake-deadline' }
   let(:timeout) { 1.minute }
   let(:service) { described_class.new(User, timeout: timeout) }
-  let(:user_id_bucket_type) { Gitlab::Cells::TopologyService::Claims::V1::Bucket::Type::USER_IDS }
-  let(:username_bucket_type) { Gitlab::Cells::TopologyService::Claims::V1::Bucket::Type::USERNAMES }
+  let(:user_id_claim_type) { Cells::Claimable::CLAIMS_CLAIM_TYPE::CLAIM_TYPE_USER_ID }
+  let(:username_claim_type) { Cells::Claimable::CLAIMS_CLAIM_TYPE::CLAIM_TYPE_USERNAME }
   let(:begin_update_response) do
     Gitlab::Cells::TopologyService::Claims::V1::BeginUpdateResponse.new(
       lease_uuid: Gitlab::Cells::TopologyService::Types::V1::UUID.new(value: lease_uuid)
@@ -22,6 +22,8 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
     allow(mock_claim_service).to receive(:cell_id).and_return(1)
     allow(GRPC::Core::TimeConsts).to receive(:from_relative_time).and_return(fake_deadline)
     stub_const("#{described_class}::RECENTLY_CHANGED_THRESHOLD", 0.seconds)
+    # Most examples use TS records without organization_id; contexts below opt in explicitly.
+    allow(User).to receive(:cells_claims_organization_key).and_return(nil)
   end
 
   describe '#execute' do
@@ -29,7 +31,9 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
       let(:non_claimable_model) do
         Class.new(ApplicationRecord) do
           self.table_name = 'foobar'
-          def self.name = 'FooBar'
+          def self.name
+            'FooBar'
+          end
         end
       end
 
@@ -43,6 +47,56 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
         expect(Gitlab::AppLogger).to receive(:warn).with(
           hash_including(message: /FooBar model is not claimable/)
         )
+
+        service.execute
+      end
+    end
+
+    context 'when every claim attribute is disabled' do
+      before do
+        allow(User).to receive(:cells_claims_enabled_for_attribute?).and_return(false)
+      end
+
+      it 'returns zero creates and destroys without listing records' do
+        expect(mock_claim_service).not_to receive(:list_records)
+
+        expect(service.execute).to include(created: 0, destroyed: 0, over_time: false)
+      end
+
+      it 'logs a warning' do
+        expect(Gitlab::AppLogger).to receive(:warn).with(
+          hash_including(message: /User has no enabled claim attributes/)
+        )
+
+        service.execute
+      end
+    end
+
+    context 'when only some claim attributes are enabled' do
+      let_it_be(:user) { create(:user) }
+
+      before do
+        allow(User).to receive(:cells_claims_enabled_for_attribute?).with(:id).and_return(true)
+        allow(User).to receive(:cells_claims_enabled_for_attribute?).with(:username).and_return(false)
+        stub_list_records([])
+        stub_commit
+      end
+
+      it 'only lists the enabled claim types' do
+        expect(mock_claim_service).to receive(:list_records)
+          .with(hash_including(claim_types: [user_id_claim_type]))
+          .and_return(Gitlab::Cells::TopologyService::Claims::V1::ListRecordsResponse.new(records: []))
+
+        service.execute
+      end
+
+      it 'only creates claims for the enabled attribute' do
+        expect(mock_claim_service).to receive(:begin_update) do |args|
+          claims = args[:create_records].map { |r| r[:claim].each_key.first }
+          expect(claims).to contain_exactly(:user_id)
+
+          begin_update_response
+        end
 
         service.execute
       end
@@ -152,8 +206,31 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
       it 'tracks drift to Sentry as missing_record_in_local' do
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
           have_attributes(message: 'Claims drift detected: missing_record_in_local'),
-          hash_including(model: 'User', ts_value: (user.id + 9999).to_s)
+          hash_including(model: 'User', ts_value: user.id + 9999)
         )
+
+        service.execute
+      end
+    end
+
+    context 'when a Topology Service record has no claim' do
+      let_it_be(:user) { create(:user) }
+      let(:ts_record_without_claim) do
+        build_ts_record(user.id + 9999, subject_id: user.organization_id).tap do |record|
+          record.metadata.claim = nil
+        end
+      end
+
+      before do
+        stub_list_records([ts_record_without_claim])
+        stub_commit
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+      end
+
+      it 'destroys the record with an empty claim' do
+        expect(mock_claim_service).to receive(:begin_update).with(
+          hash_including(destroy_records: [hash_including(claim: {})])
+        ).and_return(begin_update_response)
 
         service.execute
       end
@@ -176,6 +253,156 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
       it 'returns zero creates and destroys' do
         expect(service.execute).to include(created: 0, destroyed: 0, over_time: false)
       end
+
+      context 'when the model resolves an organization_id' do
+        before do
+          allow(User).to receive(:cells_claims_organization_key).and_return(:organization_id)
+        end
+
+        context 'and the Topology Service records carry the same organization_id' do
+          let(:ts_records) { build_ts_records_for(user, organization_id: user.organization_id) }
+
+          it 'does not call begin_update' do
+            expect(mock_claim_service).not_to receive(:begin_update)
+
+            service.execute
+          end
+        end
+
+        context 'and the Topology Service records have no organization_id' do
+          before do
+            stub_commit
+          end
+
+          it 'recreates the records with organization_id and destroys them without it' do
+            expected_creates = user.cells_claims_metadata.map { |m| m.except(:record) }
+
+            expect(expected_creates).to all(include(organization_id: user.organization_id))
+            expect(mock_claim_service).to receive(:begin_update).with(
+              hash_including(
+                create_records: match_array(expected_creates),
+                destroy_records: be_present.and(all(satisfy { |record| !record.key?(:organization_id) }))
+              )
+            ).and_return(begin_update_response)
+
+            service.execute
+          end
+
+          it 'does not track drift to Sentry' do
+            expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+            service.execute
+          end
+        end
+
+        context 'and the Topology Service records carry a different organization_id' do
+          let(:ts_records) { build_ts_records_for(user, organization_id: user.organization_id + 1) }
+
+          before do
+            stub_commit
+          end
+
+          it 'tracks drift to Sentry as changed' do
+            expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+              have_attributes(message: 'Claims drift detected: changed'),
+              hash_including(model: 'User')
+            ).twice
+
+            service.execute
+          end
+
+          it 'destroys the stale records without organization_id' do
+            allow(Gitlab::ErrorTracking).to receive(:track_exception)
+            expect(mock_claim_service).to receive(:begin_update).with(
+              hash_including(destroy_records: be_present.and(all(satisfy { |record| !record.key?(:organization_id) })))
+            ).and_return(begin_update_response)
+
+            service.execute
+          end
+        end
+      end
+
+      context 'when the Topology Service records carry an organization_id the model does not resolve' do
+        let(:ts_records) { build_ts_records_for(user, organization_id: user.organization_id) }
+
+        it 'does not call begin_update' do
+          expect(mock_claim_service).not_to receive(:begin_update)
+
+          service.execute
+        end
+      end
+    end
+
+    context 'when the model builds its claim from two columns' do
+      let_it_be(:identity) { create(:identity, provider: 'github', extern_uid: '12345') }
+
+      let(:two_column_model) do
+        Class.new(ActiveRecord::Base) do
+          self.table_name = 'identities'
+
+          include Cells::Claimable
+
+          cells_claims_attribute :extern_uid,
+            type: Cells::Claimable::CLAIMS_CLAIM_TYPE::CLAIM_TYPE_IDENTITY, with: :provider
+          cells_claims_metadata subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::USER, subject_key: :user_id
+        end
+      end
+
+      let(:service) { described_class.new(two_column_model, timeout: timeout) }
+
+      around do |example|
+        example.run
+      ensure
+        Cells::Claimable.models_with_claims.delete(two_column_model)
+      end
+
+      def build_ts_identity_record(extern_uid:)
+        Gitlab::Cells::TopologyService::Claims::V1::Record.new(
+          metadata: Gitlab::Cells::TopologyService::Claims::V1::Metadata.new(
+            claim: Cells::Claimable::CLAIMS_CLAIM.new(identity: { provider: 'github', extern_uid: extern_uid }),
+            subject: Gitlab::Cells::TopologyService::Claims::V1::Subject.new(
+              type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::USER,
+              id: identity.user_id
+            ),
+            source: Gitlab::Cells::TopologyService::Claims::V1::Source.new(
+              type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_IDENTITIES,
+              rails_primary_key_id: Cells::Serialization.to_bytes(identity.id)
+            )
+          )
+        )
+      end
+
+      context 'when the Topology Service has the same two values' do
+        before do
+          stub_list_records([build_ts_identity_record(extern_uid: '12345')])
+        end
+
+        it 'does not call begin_update' do
+          expect(mock_claim_service).not_to receive(:begin_update)
+
+          service.execute
+        end
+      end
+
+      context 'when the Topology Service has a different value' do
+        before do
+          stub_list_records([build_ts_identity_record(extern_uid: '67890')])
+          stub_commit
+        end
+
+        it 'replaces the claim' do
+          expect(mock_claim_service).to receive(:begin_update) do |args|
+            expect(args[:destroy_records].pluck(:claim))
+              .to eq([{ identity: { provider: 'github', extern_uid: '67890' } }])
+            expect(args[:create_records].pluck(:claim))
+              .to eq([{ identity: { provider: 'github', extern_uid: '12345' } }])
+
+            begin_update_response
+          end
+
+          service.execute
+        end
+      end
     end
 
     context 'when local and Topology Service records have different values' do
@@ -184,7 +411,7 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
         records = build_ts_records_for(user)
         # Override the username record with a stale value
         records[1] = build_ts_record(user.id, subject_id: user.organization_id,
-          bucket_type: username_bucket_type, bucket_value: "old_username")
+          claim_type: username_claim_type, claim_value: "old_username")
         records
       end
 
@@ -213,12 +440,10 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
         expect(mock_claim_service).to receive(:begin_update).with(
           hash_including(
             create_records: match_array([hash_including(
-              bucket: { type: Gitlab::Cells::TopologyService::Claims::V1::Bucket::Type::USERNAMES,
-                        value: user.username }
+              claim: { username: user.username }
             )]),
             destroy_records: match_array([hash_including(
-              bucket: { type: Gitlab::Cells::TopologyService::Claims::V1::Bucket::Type::USERNAMES,
-                        value: "old_username" }
+              claim: { username: "old_username" }
             )])
           )
         ).and_return(begin_update_response)
@@ -236,7 +461,7 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
       let(:ts_records) do
         # TS only has USER_IDS, missing USERNAMES (as if a new claim attribute was added locally)
         [build_ts_record(user.id, subject_id: user.organization_id,
-          bucket_type: user_id_bucket_type, bucket_value: user.id.to_s)]
+          claim_type: user_id_claim_type, claim_value: user.id.to_s)]
       end
 
       before do
@@ -248,7 +473,7 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
         expect(mock_claim_service).to receive(:begin_update).with(
           hash_including(
             create_records: [hash_including(
-              bucket: { type: username_bucket_type, value: user.username }
+              claim: { username: user.username }
             )],
             destroy_records: []
           )
@@ -262,13 +487,13 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
       end
     end
 
-    context 'when Topology Service has an extra bucket type not in local' do
+    context 'when Topology Service has an extra claim type not in local' do
       let_it_be(:user) { create(:user) }
-      let(:extra_bucket_type) { Gitlab::Cells::TopologyService::Claims::V1::Bucket::Type::EMAILS }
+      let(:extra_claim_type) { Cells::Claimable::CLAIMS_CLAIM_TYPE::CLAIM_TYPE_EMAIL }
       let(:ts_records) do
         build_ts_records_for(user) + [
           build_ts_record(user.id, subject_id: user.organization_id,
-            bucket_type: extra_bucket_type, bucket_value: "stale@example.com")
+            claim_type: extra_claim_type, claim_value: "stale@example.com")
         ]
       end
 
@@ -281,7 +506,7 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
       it 'destroys the extra TS record' do
         expect(mock_claim_service).to receive(:begin_update).with(
           hash_including(destroy_records: [hash_including(
-            bucket: hash_including(value: "stale@example.com")
+            claim: { email: "stale@example.com" }
           )])
         ).and_return(begin_update_response)
 
@@ -537,7 +762,7 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
         stub_list_records([])
         stub_commit
         allow_any_instance_of(User).to receive(:cells_claims_metadata).and_return([ # rubocop:disable RSpec/AnyInstanceOf -- need to stub on DB-loaded instances
-          { bucket: { type: :user_ids, value: user.id.to_s }, subject: { type: :user, id: 1 },
+          { claim: { user_id: user.id }, subject: { type: :user, id: 1 },
             source: { type: :rails_table_users, rails_primary_key_id: Cells::Serialization.to_bytes(user.id) } }
         ])
       end
@@ -563,6 +788,11 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
         expect(mock_claim_service).not_to receive(:begin_update)
         service.execute
       end
+
+      it 'does not track drift to Sentry' do
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+        service.execute
+      end
     end
 
     context 'when a claimable attribute value is blank' do
@@ -570,7 +800,7 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
 
       before do
         # Bypass validations to leave a claimable attribute (username) blank on the row, mirroring
-        # the production data that triggered an invalid empty bucket value in the Topology Service.
+        # the production data that triggered an invalid empty claim value in the Topology Service.
         # The service loads its own instances from the database, so update at the DB level.
         User.where(id: user.id).update_all(username: '')
         stub_list_records([])
@@ -579,10 +809,10 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
 
       it 'excludes the blank attribute from the created records', :aggregate_failures do
         expect(mock_claim_service).to receive(:begin_update) do |args|
-          bucket_types = args[:create_records].map { |record| record[:bucket][:type] }
+          claim_fields = args[:create_records].map { |record| record[:claim].each_key.first }
 
-          expect(bucket_types).to include(user_id_bucket_type)
-          expect(bucket_types).not_to include(username_bucket_type)
+          expect(claim_fields).to include(:user_id)
+          expect(claim_fields).not_to include(:username)
 
           begin_update_response
         end
@@ -675,6 +905,35 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
       end
     end
 
+    context 'when changed claims exceed MAX_RECORDS_PER_CHUNK' do
+      let_it_be(:users) { create_list(:user, 3) }
+
+      before do
+        stub_const("Cells::Claims::BaseService::MAX_RECORDS_PER_CHUNK", 4)
+        allow(User).to receive(:cells_claims_organization_key).and_return(:organization_id)
+        stub_commit
+
+        # The claims in TS have no organization_id, so every claim is destroyed and created again
+        stub_list_records(users.flat_map { |user| build_ts_records_for(user) })
+      end
+
+      it 'sends the destroy and the create of a claim in the same begin_update call' do
+        calls = []
+        allow(mock_claim_service).to receive(:begin_update) do |args|
+          calls << args
+          begin_update_response
+        end
+
+        result = service.execute
+
+        expect(result).to include(created: 6, destroyed: 6)
+        expect(calls.size).to eq(3)
+        expect(calls).to all(satisfy do |args|
+          args[:create_records].pluck(:claim) == args[:destroy_records].pluck(:claim)
+        end)
+      end
+    end
+
     context 'when records exceed the gRPC message size limit' do
       let_it_be(:users) { create_list(:user, 3) }
       let(:large_value) { 'x' * 2.megabytes }
@@ -683,10 +942,14 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
         stub_const("Cells::Claims::BaseService::MAX_GRPC_MESSAGE_BYTES", 3.megabytes)
         stub_list_records([])
         stub_commit
-        allow_any_instance_of(User).to receive(:cells_claims_metadata).and_return([ # rubocop:disable RSpec/AnyInstanceOf -- need to stub on DB-loaded instances
-          { bucket: { type: :user_ids, value: large_value }, subject: { type: :user, id: 1 },
-            source: { type: :rails_table_users, rails_primary_key_id: Cells::Serialization.to_bytes(1) } }
-        ])
+        allow_next_found_instance_of(User) do |user|
+          allow(user).to receive(:cells_claims_metadata) do
+            [
+              { claim: { username: large_value }, subject: { type: :user, id: user.id },
+                source: { type: :rails_table_users, rails_primary_key_id: Cells::Serialization.to_bytes(user.id) } }
+            ]
+          end
+        end
       end
 
       it 'splits records across multiple begin_update calls' do
@@ -746,8 +1009,8 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
             build_ts_record(
               user.id,
               subject_id: user.organization_id,
-              bucket_type: r.metadata.bucket.type,
-              bucket_value: "stale_value",
+              claim_type: Cells::Claimable::CLAIMS_CLAIM.descriptor.lookup(r.metadata.claim.claim.to_s).number,
+              claim_value: "stale_value",
               updated_at: 30.minutes.ago
             )
           end
@@ -824,14 +1087,13 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
 
   # Builds a single TS claim record. Use build_ts_records_for to build all claims for a user.
   def build_ts_record(
-    user_id, subject_id:, bucket_type: user_id_bucket_type, bucket_value: user_id.to_s,
-    updated_at: nil
+    user_id, subject_id:, claim_type: user_id_claim_type, claim_value: user_id.to_s,
+    updated_at: nil, organization_id: nil
   )
     attrs = {
       metadata: Gitlab::Cells::TopologyService::Claims::V1::Metadata.new(
-        bucket: Gitlab::Cells::TopologyService::Claims::V1::Bucket.new(
-          type: bucket_type,
-          value: bucket_value
+        claim: Cells::Claimable::CLAIMS_CLAIM.new(
+          **User.cells_claims_claim_hash(claim_type, claim_value)
         ),
         subject: Gitlab::Cells::TopologyService::Claims::V1::Subject.new(
           type: Gitlab::Cells::TopologyService::Claims::V1::Subject::Type::ORGANIZATION,
@@ -840,7 +1102,8 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
         source: Gitlab::Cells::TopologyService::Claims::V1::Source.new(
           type: Gitlab::Cells::TopologyService::Claims::V1::Source::Type::RAILS_TABLE_USERS,
           rails_primary_key_id: Cells::Serialization.to_bytes(user_id)
-        )
+        ),
+        organization_id: organization_id
       )
     }
     attrs[:updated_at] = Google::Protobuf::Timestamp.new(seconds: updated_at.to_i) if updated_at
@@ -848,13 +1111,13 @@ RSpec.describe Cells::Claims::VerificationService, feature_category: :cell do
     Gitlab::Cells::TopologyService::Claims::V1::Record.new(**attrs)
   end
 
-  # Builds TS records for all claim attributes (USER_IDS + USERNAMES) matching a local user.
-  def build_ts_records_for(user)
+  # Builds TS records for all claim attributes (user_id + username) matching a local user.
+  def build_ts_records_for(user, organization_id: nil)
     [
       build_ts_record(user.id, subject_id: user.organization_id,
-        bucket_type: user_id_bucket_type, bucket_value: user.id.to_s),
+        claim_type: user_id_claim_type, claim_value: user.id.to_s, organization_id: organization_id),
       build_ts_record(user.id, subject_id: user.organization_id,
-        bucket_type: username_bucket_type, bucket_value: user.username)
+        claim_type: username_claim_type, claim_value: user.username, organization_id: organization_id)
     ]
   end
 

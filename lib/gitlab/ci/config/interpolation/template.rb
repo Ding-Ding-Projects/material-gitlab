@@ -8,14 +8,39 @@ module Gitlab
           attr_reader :blocks, :ctx
 
           MAX_BLOCKS = 10_000
+          TOO_LARGE_ERROR = 'interpolated config is too large'
           BLOCK_REGEXP = Gitlab::UntrustedRegexp.new('(?<block>\$\[\[\s*(?<data>\S{1}.*?\S{1})\s*\]\])')
           BLOCK_PREFIX = '$[['
+          INPUTS_CONTEXT = 'inputs'
 
-          def initialize(config, ctx)
+          # @note Includes inputs read through fallbacks such as `default(inputs.<name>)`.
+          #   The blocks are collected without being evaluated.
+          def self.input_names(value)
+            return [] unless value.is_a?(String) && value.include?(BLOCK_PREFIX)
+
+            BLOCK_REGEXP.scan(value).flat_map do |_block, data|
+              access, *functions = data.split('|').map(&:strip)
+              fallbacks = functions.filter_map do |function|
+                Functions::Default.function_expression_pattern.match(function)&.[](:access)
+              end
+
+              [access, *fallbacks].filter_map do |path|
+                context, name = path.to_s.split('.', 3)
+                next unless context == INPUTS_CONTEXT && name
+
+                # An indexed access such as `inputs.list[0]` still reads the `list` input.
+                name.split('[').first
+              end
+            end
+          end
+
+          def initialize(config, ctx, size_tracker: nil)
             @config = Interpolation::Config.fabricate(config)
             @ctx = Interpolation::Context.fabricate(ctx)
+            @size_tracker = size_tracker
             @errors = []
             @blocks = {}
+            @value_bytesizes = {}
 
             interpolate! if valid?
           end
@@ -37,6 +62,8 @@ module Gitlab
           end
 
           private
+
+          attr_reader :size_tracker
 
           def interpolate!
             @result = @config.replace! do |node|
@@ -72,16 +99,58 @@ module Gitlab
             if used_inside_a_string?(node, blocks)
               interpolate_string_node!(node, blocks)
             else
-              blocks.first.value
+              interpolate_whole_node!(blocks.first)
             end
           end
 
           def interpolate_string_node!(node, blocks)
-            blocks.reduce(node) do |interpolated_node, block|
-              # Use the block form of `gsub` so that backslash sequences in the
-              # interpolated value are not interpreted as backreferences.
-              interpolated_node.gsub(block.to_s) { block.value.to_s }
+            return too_large! unless fits?(interpolated_size(node, blocks))
+
+            position = 0
+
+            interpolated_node = blocks.each_with_object(+'') do |block, result|
+              start = node.index(block.to_s, position)
+
+              result << node[position...start] << block.value.to_s
+              position = start + block.length
             end
+
+            interpolated_node << node[position..]
+            size_tracker&.add(interpolated_node.bytesize)
+            interpolated_node
+          end
+
+          def interpolate_whole_node!(block)
+            return block.value unless size_tracker
+
+            bytes = value_bytesize(block)
+            return too_large! unless fits?(bytes)
+
+            size_tracker.add(bytes)
+            block.value
+          end
+
+          def interpolated_size(node, blocks)
+            blocks.sum(node.bytesize) { |block| value_bytesize(block) - block.to_s.bytesize }
+          end
+
+          def value_bytesize(block)
+            @value_bytesizes[block.to_s] ||= block.value.to_s.bytesize
+          end
+
+          def fits?(bytes)
+            return true unless size_tracker
+            return true if size_tracker.fits?(bytes)
+            return true unless ::Gitlab::Ci::Config::FeatureFlags.enabled?(:ci_limit_interpolated_config_size)
+
+            size_tracker.reject(bytes)
+            false
+          end
+
+          def too_large!
+            @errors.push(TOO_LARGE_ERROR)
+
+            nil
           end
 
           def used_inside_a_string?(node, blocks)

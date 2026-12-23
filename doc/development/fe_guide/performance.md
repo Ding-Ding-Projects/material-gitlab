@@ -24,7 +24,7 @@ There are 3 recommended high impact metrics (core web vitals) to review on each 
 - [Interaction to Next Paint](https://web.dev/articles/inp)
 - [Cumulative Layout Shift](https://web.dev/articles/cls)
 
-For these metrics, lower numbers are better as it means that the website is more performant.
+For these metrics, lower numbers are better because that means the website is more performant.
 
 The dashboard also surfaces [Total Blocking Time (TBT)](https://web.dev/articles/tbt), which measures how long the main thread is blocked during page load. TBT is not a Core Web Vital (it is a lab metric, not measurable in the field), but it is a useful diagnostic for identifying interactivity problems and is available on the Sitespeed dashboard.
 
@@ -102,7 +102,7 @@ It takes several arguments of which the measurement's name is the only one requi
   performance.measure('My component', undefined, 'my-component-end')
   ```
 
-To query a particular `measure`, You can use the same API, as for `mark`:
+To query a particular `measure`, you can use the same API, as for `mark`:
 
 ```javascript
 performance.getEntriesByName('My component')
@@ -136,8 +136,8 @@ In return, the entries in the `measures` array are objects with the following AP
 | Attribute   | Type     | Required | Description           |
 |:------------|:---------|:---------|:----------------------|
 | `name`      | `String` | yes      | The name for the measurement. Used for retrieving the mark later. Must be specified for every measure object, otherwise JavaScript fails. |
-| `start`     | `String` | no       | The name of a mark **from** which the measurement should be taken. |
-| `end`       | `String` | no       | The name of a mark **to** which the measurement should be taken. |
+| `start`     | `String` | no       | The name of a mark from which the measurement should be taken. |
+| `end`       | `String` | no       | The name of a mark to which the measurement should be taken. |
 
 Example:
 
@@ -145,12 +145,11 @@ Example:
 import { performanceMarkAndMeasure } from '~/performance/utils';
 ...
 performanceMarkAndMeasure({
-  mark: MR_DIFFS_MARK_DIFF_FILES_END,
+  mark: REPO_BLOB_LOAD_VIEWER_FINISH,
   measures: [
     {
-      name: MR_DIFFS_MEASURE_DIFF_FILES_DONE,
-      start: MR_DIFFS_MARK_DIFF_FILES_START,
-      end: MR_DIFFS_MARK_DIFF_FILES_END,
+      name: REPO_BLOB_LOAD_VIEWER,
+      start: REPO_BLOB_LOAD_VIEWER_START,
     },
   ],
 });
@@ -234,7 +233,7 @@ app-*-end   // for an end 'mark'
 app-*       // for 'measure'
 ```
 
-For example, `'webide-init-editor-start`, `mr-diffs-mark-file-tree-end`, and so on. We do it to
+For example, `webide-init-editor-start`, `blobviewer-load-viewer-finish`, and so on. We do it to
 help identify marks and measures coming from the different apps on the same page.
 
 ## Best Practices
@@ -291,7 +290,7 @@ properties once, and handle the actual animation with transforms.
 
 In addition to prefetching data from the [API](graphql.md#making-initial-queries-early-with-graphql-startup-calls)
 we allow prefetching the named JavaScript "chunks" as
-[defined in the Webpack configuration](https://gitlab.com/gitlab-org/gitlab/-/blob/master/config/webpack.config.js).
+[defined in the Rspack configuration](https://gitlab.com/gitlab-org/gitlab/-/blob/master/config/rspack/cache_groups.js).
 We support two types of prefetching for the chunks:
 
 - The [`prefetch` link type](https://developer.mozilla.org/en-US/docs/Web/HTML/Attributes/rel/prefetch)
@@ -304,15 +303,15 @@ Both `prefetch` and `preload` links bring the loading performance benefit to the
 fetched asynchronously, but contrary to [deferring the loading](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/script#attr-defer)
 of the assets which is used for other JavaScript resources in the product by default, `prefetch` and
 `preload` neither parse nor execute the fetched script unless explicitly imported in any JavaScript
-module. This allows to cache the fetched resources without blocking the execution of the
+module. This allows the fetched resources to be cached without blocking the execution of the
 remaining page resources.
 
 To prefetch a JavaScript chunk in a HAML view, `:prefetch_asset_tags` with the combination of
-the `webpack_preload_asset_tag` helper is provided:
+the `rspack_preload_asset_tag` helper is provided:
 
 ```javascript
 - content_for :prefetch_asset_tags do
-  - webpack_preload_asset_tag('monaco')
+  - rspack_preload_asset_tag('monaco')
 ```
 
 This snippet will add a new `<link rel="preload">` element into the resulting HTML page:
@@ -321,13 +320,13 @@ This snippet will add a new `<link rel="preload">` element into the resulting HT
 <link rel="preload" href="/assets/webpack/monaco.chunk.js" as="script" type="text/javascript">
 ```
 
-By default, `webpack_preload_asset_tag` will `preload` the chunk. You don't need to worry about
+By default, `rspack_preload_asset_tag` will `preload` the chunk. You don't need to worry about
 `as` and `type` attributes for preloading the JavaScript chunks. However, when a chunk is not
 critical, for the current navigation, one has to explicitly request `prefetch`:
 
 ```javascript
 - content_for :prefetch_asset_tags do
-  - webpack_preload_asset_tag('monaco', prefetch: true)
+  - rspack_preload_asset_tag('monaco', prefetch: true)
 ```
 
 This snippet will add a new `<link rel="prefetch">` element into the resulting HTML page:
@@ -341,7 +340,7 @@ This snippet will add a new `<link rel="prefetch">` element into the resulting H
 ### Universal code
 
 Code that is contained in `main.js` and `commons/index.js` is loaded and
-run on _all_ pages. **Do not add** anything to these files unless it is truly
+run on _all_ pages. Do not add anything to these files unless it is truly
 needed _everywhere_. These bundles include ubiquitous libraries like `vue`,
 `axios`, and `jQuery`, as well as code for the main navigation and sidebar.
 Where possible we should aim to remove modules from these bundles to reduce our
@@ -349,7 +348,7 @@ code footprint.
 
 ### Page-specific JavaScript
 
-Webpack has been configured to automatically generate entry point bundles based
+Rspack has been configured to automatically generate entry point bundles based
 on the file structure in `app/assets/javascripts/pages/*`. The directories
 in the `pages` directory correspond to Rails controllers and actions. These
 auto-generated bundles are automatically included on the corresponding
@@ -358,13 +357,13 @@ pages.
 For example, if you were to visit <https://gitlab.com/gitlab-org/gitlab/-/issues>,
 you would be accessing the `app/controllers/projects/issues_controller.rb`
 controller with the `index` action. If a corresponding file exists at
-`pages/projects/issues/index/index.js`, it is compiled into a webpack
+`pages/projects/issues/index/index.js`, it is compiled into a
 bundle and included on the page.
 
 Previously, GitLab encouraged the use of
 `content_for :page_specific_javascripts` in HAML files, along with
-manually generated webpack bundles. However under this new system you should
-not ever need to manually add an entry point to the `webpack.config.js` file.
+manually generated bundles. However under this new system you should
+not ever need to manually add an entry point to the Rspack configuration.
 
 > [!note]
 > When unsure what controller and action corresponds to a page,
@@ -372,12 +371,9 @@ not ever need to manually add an entry point to the `webpack.config.js` file.
 > browser's developer console from any page in GitLab.
 
 TROUBLESHOOTING:
-If using Vite, keep in mind that support for it is new and you may encounter unexpected effects from time to
-time. If the entrypoint is correctly configured but the JavaScript is not loading,
-try clearing the Vite cache and restarting the service:
-`rm -rf tmp/cache/vite && gdk restart vite`
-
-Alternatively, you can opt to use Webpack instead. Follow these [instructions for disabling Vite and using Webpack](https://gitlab-org.gitlab.io/gitlab-development-kit/configuration/#vite-settings).
+If the entrypoint is correctly configured but the JavaScript is not loading,
+try clearing the frontend caches and restarting the service:
+`yarn clean && gdk restart rspack`
 
 #### Important Considerations
 

@@ -2,49 +2,50 @@
 
 require 'spec_helper'
 
-RSpec.describe ContainerRepositoriesSerializer do
-  let(:user) { create(:user) }
-  let(:project) { create(:project) }
-  let(:resource) { create(:container_repository, name: 'image', project: project) }
+RSpec.describe ContainerRepositoriesSerializer, feature_category: :container_registry do
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
+  let(:resource) { build_stubbed(:container_repository, name: 'image', project: project) }
   let(:params) { { current_user: user, project: project } }
 
   before do
-    project.add_developer(user)
-
     stub_container_registry_config(enabled: true)
     stub_container_registry_tags(repository: /image/, tags: %w[rootA latest])
+    allow(project).to receive(:max_member_access_for_user).with(user).and_return(Gitlab::Access::DEVELOPER)
   end
 
   describe '#represent' do
-    subject do
+    subject(:serialized) do
       described_class.new(params).represent(resource)
     end
 
     it 'has basic attributes' do
-      expect(subject).to include(:id, :name, :path, :location, :created_at, :tags_path, :destroy_path)
+      expect(serialized).to include(:id, :name, :path, :location, :created_at, :tags_path, :destroy_path)
     end
   end
 
   describe '#represent_read_only' do
-    subject do
+    subject(:serialized) do
       described_class.new(current_user: user, project: project).represent_read_only(resource)
     end
 
     it 'does not include destroy_path' do
-      expect(subject).to include(:id, :name, :path, :location, :created_at, :tags_path)
-      expect(subject).not_to include(:destroy_path)
+      expect(serialized).to include(:id, :name, :path, :location, :created_at, :tags_path)
+      expect(serialized).not_to include(:destroy_path)
     end
   end
 
   describe '#with_pagination' do
     let(:request) do
-      double(
-        url: "#{Gitlab.config.gitlab.url}:8080/#{project.namespace_id}/#{project.id}/container_registry?#{query.to_query}",
+      instance_double(
+        ActionDispatch::Request,
+        url: "#{Gitlab.config.gitlab.url}:8080/#{project.namespace_id}/#{project.id}/" \
+          "container_registry?#{query.to_query}",
         query_parameters: query
       )
     end
 
-    let(:response) { spy('response') }
+    let(:response) { instance_spy(ActionDispatch::Response) }
     let(:resource) { ContainerRepository.all }
     let(:query) { { page: 1, per_page: 2 } }
 
@@ -54,7 +55,7 @@ RSpec.describe ContainerRepositoriesSerializer do
         .with_pagination(request, response)
     end
 
-    subject do
+    subject(:serialized) do
       serializer.represent(resource)
     end
 
@@ -63,21 +64,23 @@ RSpec.describe ContainerRepositoriesSerializer do
     end
 
     context 'when multiple ContainerRepository objects are serialized' do
-      before do
-        create_list(:container_repository, 5, project: project)
+      before_all do
+        # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the serializer paginates ContainerRepository.all, which queries the DB
+        create_list(:container_repository, 3, project: create(:project))
+        # rubocop:enable RSpec/FactoryBot/AvoidCreate
       end
 
       it 'serializes appropriate number of objects' do
-        expect(subject.count).to be 2
+        expect(serialized.count).to be 2
       end
 
       it 'appends relevant headers' do
         expect(response).to include_pagination_headers
-        expect(response).to receive(:[]=).with('X-Total', '5')
-        expect(response).to receive(:[]=).with('X-Total-Pages', '3')
+        expect(response).to receive(:[]=).with('X-Total', '3')
+        expect(response).to receive(:[]=).with('X-Total-Pages', '2')
         expect(response).to receive(:[]=).with('X-Per-Page', '2')
 
-        subject
+        serialized
       end
     end
   end

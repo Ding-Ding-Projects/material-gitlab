@@ -51,8 +51,10 @@ RSpec.describe 'GitLab metrics server', :aggregate_failures, feature_category: :
     context "targeting #{target}" do
       let(:metrics_dir) { Dir.mktmpdir }
 
+      let(:spawned_pids) { [] }
+
       subject(:start_server!) do
-        @pid = MetricsServer.spawn(target, metrics_dir: metrics_dir)
+        spawned_pids << MetricsServer.spawn(target, metrics_dir: metrics_dir)
       end
 
       before do
@@ -66,15 +68,15 @@ RSpec.describe 'GitLab metrics server', :aggregate_failures, feature_category: :
       after do
         webmock_enable!
 
-        if @pid
-          pgrp = Process.getpgid(@pid)
+        spawned_pids.each do |pid|
+          pgrp = Process.getpgid(pid)
 
           Timeout.timeout(10) do
             Process.kill('TERM', -pgrp)
-            Process.waitpid(@pid)
+            Process.waitpid(pid)
           end
 
-          expect(Gitlab::ProcessManagement.process_alive?(@pid)).to be(false)
+          expect(Gitlab::ProcessManagement.process_alive?(pid)).to be(false)
         end
       rescue Errno::ESRCH, Errno::ECHILD => _
         # 'No such process' or 'No child processes' means the process died before

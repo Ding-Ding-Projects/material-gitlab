@@ -1,7 +1,16 @@
-import chalk from 'chalk';
+import fs from 'node:fs';
+import path from 'node:path';
+import { styleText } from 'node:util';
+import domainPackagesImportSharedLayerOnlyTodo from '../.dependency_cruiser_todo/domain-packages-import-shared-layer-only.mjs';
 import noImportsFromEntrypointsTodo from '../.dependency_cruiser_todo/no-imports-from-entrypoints.mjs';
 import noSharedLayerImportsFromFeaturesTodo from '../.dependency_cruiser_todo/no-shared-layer-imports-from-features.mjs';
-import { ASSET_ROOT, ENTRYPOINTS, SHARED_LAYER, group } from './frontend_packages.mjs';
+import {
+  ASSET_ROOT,
+  DOMAIN_PACKAGES,
+  ENTRYPOINTS,
+  SHARED_LAYER,
+  group,
+} from './frontend_packages.mjs';
 
 /**
  * The boundary rules below are ratchets: every violation that exists today is listed in
@@ -21,10 +30,49 @@ const escapeForRegExp = (value) => value.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&
 const todo = (list) =>
   revealDepsTodo ? [] : list.files.map((file) => `^${escapeForRegExp(file)}$`);
 
+const DOMAIN_SUFFIX = '_domain';
+
+/**
+ * Every `DOMAIN_PACKAGES` entry ends in `_domain`, and every `_domain` folder is listed, so no
+ * domain package escapes its rule. A listed folder may not exist yet.
+ */
+function checkDomainPackages() {
+  const rootPath = path.resolve(import.meta.dirname, '..');
+  const domainFolders = ['', 'ee/']
+    .map((prefix) => path.join(rootPath, prefix, 'app/assets/javascripts'))
+    .filter((root) => fs.existsSync(root))
+    .flatMap((root) => fs.readdirSync(root, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && entry.name.endsWith(DOMAIN_SUFFIX))
+    .map((entry) => entry.name);
+
+  const unlistedFolders = new Set(domainFolders.filter((name) => !DOMAIN_PACKAGES.includes(name)));
+
+  const errors = DOMAIN_PACKAGES.filter((name) => !name.endsWith(DOMAIN_SUFFIX))
+    .map((name) => `The DOMAIN_PACKAGES entry "${name}" does not end in "${DOMAIN_SUFFIX}".`)
+    .concat(
+      Array.from(
+        unlistedFolders,
+        (name) => `The ${name}/ folder ends in "${DOMAIN_SUFFIX}" but is not in DOMAIN_PACKAGES.`,
+      ),
+    );
+
+  if (errors.length) {
+    throw new Error(
+      [
+        ...errors,
+        'Fix DOMAIN_PACKAGES in config/frontend_packages.mjs.',
+        'See https://docs.gitlab.com/development/fe_guide/package_boundaries/#domains',
+      ].join('\n'),
+    );
+  }
+}
+
+checkDomainPackages();
+
 let exclusionsListRegExp = ['^node_modules/.*'];
 /**
  * NOTE: Do not use dependency-cruiser to generate exclusions and combine it with `--ignore-known`
- * flag, it'll fail; dependency-cruiser uses `webpack.config.js` to resolve aliases, and aliases
+ * flag, it'll fail; dependency-cruiser uses `config/rspack/resolve.js` to resolve aliases, and aliases
  * change at **runtime** based on whether we use FOSS (CE) or EE. So, even if the exclusions are
  * ignored in a normal run, they'll fail when the job is started with `as-if-foss`, which removes
  * the `ee/` directory and causes the aliases to resolves to CE imports.
@@ -32,17 +80,18 @@ let exclusionsListRegExp = ['^node_modules/.*'];
 
 if (!process.env.DISABLE_EXCLUSIONS) {
   const msg = [
-    `Known ${chalk.bold('no-circular')} violations are hidden. To see the full list, run the command ${chalk.bold.cyan('DISABLE_EXCLUSIONS=1 yarn deps:check:all')}.`,
+    `Known ${styleText('bold', 'no-circular')} violations are hidden. To see the full list, run the command ${styleText(['bold', 'cyan'], 'DISABLE_EXCLUSIONS=1 yarn deps:check:all')}.`,
     `If you have fixed existing circular dependencies or find false positives, you can add/remove them from the`,
     `exclusions list in the 'config/dependency_cruiser.mjs' file.`,
     '',
-    `The package boundary rules keep their known violations in ${chalk.bold("'.dependency_cruiser_todo/'")} instead.`,
-    `To see the full list for those, run ${chalk.bold.cyan('REVEAL_DEPS_TODO=1 yarn deps:check:all')}.`,
+    `The package boundary rules keep their known violations in ${styleText('bold', "'.dependency_cruiser_todo/'")} instead.`,
+    `To see the full list for those, run ${styleText(['bold', 'cyan'], 'REVEAL_DEPS_TODO=1 yarn deps:check:all')}.`,
     '',
-    chalk.italic(
+    styleText(
+      'italic',
       'If the above command fails because of memory issues, increase the memory by prepending it with the following',
     ),
-    chalk.bold.cyan('NODE_OPTIONS="--max-old-space-size=4096"'),
+    styleText(['bold', 'cyan'], 'NODE_OPTIONS="--max-old-space-size=4096"'),
   ];
   console.log(msg.join('\n'));
 
@@ -72,7 +121,6 @@ if (!process.env.DISABLE_EXCLUSIONS) {
 }
 
 /** @type {import('dependency-cruiser').IConfiguration} */
-// eslint-disable-next-line import/no-default-export -- dependency-cruiser's config loader reads the default export
 export default {
   forbidden: [
     {
@@ -119,6 +167,23 @@ export default {
         pathNot: `${ASSET_ROOT}/${group(SHARED_LAYER)}/`,
       },
     },
+    {
+      name: 'domain-packages-import-shared-layer-only',
+      severity: 'error',
+      comment:
+        'Domain packages (see DOMAIN_PACKAGES in config/frontend_packages.mjs) are imported by ' +
+        'their features, so they may only import the shared layer. If a domain package needs a ' +
+        'value from a feature, move that value into the domain package instead.',
+      from: {
+        path: `${ASSET_ROOT}/(${DOMAIN_PACKAGES.join('|')})/`,
+        pathNot: todo(domainPackagesImportSharedLayerOnlyTodo),
+      },
+      // `$1` is the package captured in `from.path`, so a package may still import itself.
+      to: {
+        path: `${ASSET_ROOT}/[^/]+/`,
+        pathNot: [`${ASSET_ROOT}/${group(SHARED_LAYER)}/`, `${ASSET_ROOT}/$1/`],
+      },
+    },
   ],
   options: {
     /*
@@ -139,9 +204,9 @@ export default {
     exclude: {
       path: [],
     },
-    // NOTE: This option is required to resolve aliases from the webpack config
+    // NOTE: This option is required to resolve aliases from the rspack config
     webpackConfig: {
-      fileName: './config/webpack.config.js',
+      fileName: './config/rspack/resolve.js',
     },
     // The cache key covers the files on disk, not the rule set, so a cached report can be replayed
     // for a different rule set. `REVEAL_DEPS_TODO` changes the effective rules without touching a

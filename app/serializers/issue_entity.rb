@@ -16,7 +16,9 @@ class IssueEntity < IssuableEntity
   expose :updated_by_id
   expose :created_at, format_with: :iso8601
   expose :updated_at, format_with: :iso8601
-  expose :milestone, using: API::Entities::Milestone
+  expose :milestone, using: API::Entities::Milestone do |issue|
+    issue.milestone if Ability.allowed?(request.current_user, :read_milestone, issue.milestone)
+  end
   expose :labels, using: LabelEntity
   expose :lock_version
   expose :author_id
@@ -27,15 +29,13 @@ class IssueEntity < IssuableEntity
   expose :project_id
 
   expose :moved_to_id do |issue|
-    if issue.moved? && can?(request.current_user, :read_issue, issue.moved_to)
-      issue.moved_to_id
-    end
+    issue.moved_to_id if issue.moved? && Ability.allowed?(request.current_user, :read_issue, issue.moved_to)
   end
 
   expose :duplicated_to_id do |issue|
-    if issue.duplicated? && can?(request.current_user, :read_issue, issue.duplicated_to)
-      issue.duplicated_to_id
-    end
+    next unless issue.duplicated? && Ability.allowed?(request.current_user, :read_issue, issue.duplicated_to)
+
+    issue.duplicated_to_id
   end
 
   expose :web_url do |issue|
@@ -44,23 +44,23 @@ class IssueEntity < IssuableEntity
 
   expose :current_user do
     expose :can_create_note do |issue|
-      can?(request.current_user, :create_note, issue)
+      Ability.allowed?(request.current_user, :create_note, issue)
     end
 
     expose :can_create_confidential_note do |issue|
-      can?(request.current_user, :mark_note_as_internal, issue)
+      Ability.allowed?(request.current_user, :mark_note_as_internal, issue)
     end
 
     expose :can_update do |issue|
-      can?(request.current_user, :update_issue, issue)
+      Ability.allowed?(request.current_user, :update_issue, issue)
     end
 
     expose :can_set_issue_metadata do |issue|
-      can?(request.current_user, :set_issue_metadata, issue)
+      Ability.allowed?(request.current_user, :set_issue_metadata, issue)
     end
 
     expose :can_award_emoji do |issue|
-      can?(request.current_user, :award_emoji, issue)
+      Ability.allowed?(request.current_user, :award_emoji, issue)
     end
   end
 

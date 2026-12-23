@@ -198,7 +198,7 @@ export default {
 
     <div v-for="(step, index) in steps" :key="index">
       <div v-if="index === currentStepIndex" class="gl-pt-6" :data-testid="'step-content-' + index">
-        <slot :name="`step-${index}`" :step-data="step" :step-index="index"></slot>
+        <slot :name="`step-${index}`" :step-data="step" :step-index="index" />
       </div>
     </div>
 

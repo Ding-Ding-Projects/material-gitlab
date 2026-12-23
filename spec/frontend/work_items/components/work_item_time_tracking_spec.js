@@ -5,16 +5,13 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import SetTimeEstimateForm from '~/sidebar/components/time_tracking/set_time_estimate_form.vue';
 import WorkItemTimeTracking from '~/work_items/components/work_item_time_tracking.vue';
 import workItemTimeTrackingQuery from '~/work_items/graphql/work_item_time_tracking.query.graphql';
 
 Vue.use(VueApollo);
 
-const buildTimeTrackingQueryResponse = ({
-  timeEstimate = 0,
-  totalTimeSpent = 0,
-  useFeatures = false,
-} = {}) => {
+const buildTimeTrackingQueryResponse = ({ timeEstimate = 0, totalTimeSpent = 0 } = {}) => {
   const widget = {
     __typename: 'WorkItemWidgetTimeTracking',
     type: 'TIME_TRACKING',
@@ -35,8 +32,7 @@ const buildTimeTrackingQueryResponse = ({
         workItem: {
           __typename: 'WorkItem',
           id: 'gid://gitlab/WorkItem/13',
-          widgets: useFeatures ? null : [widget],
-          features: useFeatures ? { __typename: 'WorkItemFeatures', timeTracking: widget } : null,
+          features: { __typename: 'WorkItemFeatures', timeTracking: widget },
         },
       },
     },
@@ -234,6 +230,38 @@ describe('WorkItemTimeTracking component', () => {
           variant: 'danger',
         });
         expect(getProgressBarTooltip().value).toContain('2h over');
+      });
+    });
+  });
+
+  describe('when the language is not English', () => {
+    const hours = (value) =>
+      new Intl.NumberFormat('de', { style: 'unit', unit: 'hour', unitDisplay: 'short' }).format(
+        value,
+      );
+
+    beforeEach(async () => {
+      document.querySelector('html').setAttribute('lang', 'de');
+      await createComponent({ timeEstimate: 18000, totalTimeSpent: 10800 });
+    });
+
+    afterEach(() => {
+      document.querySelector('html').removeAttribute('lang');
+    });
+
+    it('shows time spent and time estimate with localized units', () => {
+      expect(findTimeTrackingBody().text()).toContain(hours(3));
+      expect(findTimeTrackingBody().text()).toContain(hours(5));
+      expect(findTimeTrackingBody().text()).not.toContain('5h');
+    });
+
+    it('shows the progress bar tooltip with localized units', () => {
+      expect(getProgressBarTooltip().value).toContain(hours(2));
+    });
+
+    it('passes the estimate in the input syntax to the estimate form', () => {
+      expect(wrapper.findComponent(SetTimeEstimateForm).props('timeTracking')).toMatchObject({
+        humanTimeEstimate: '5h',
       });
     });
   });

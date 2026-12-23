@@ -14,7 +14,8 @@ sample projects, and administrator access with which you can test functionality.
 
 If you prefer to use GDK in a local container, use the steps in [Configure GDK-in-a-box](configure-dev-env-gdk-in-a-box.md).
 
-[View an interactive demo of this step](https://gitlab.navattic.com/xtk20s8x).
+For a click-through demo, see [First contribution: installing GDK](https://click-through-demo-generator-v-2-d63870.gitlab.io/demos/first-contribution-installing-gdk/).
+<!-- Demo published on 2026-12-17 -->
 
 ## Install and configure GitLab Development Kit (GDK)
 

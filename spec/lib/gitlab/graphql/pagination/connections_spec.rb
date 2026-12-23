@@ -89,6 +89,16 @@ RSpec.describe ::Gitlab::Graphql::Pagination::Connections do
     include_examples 'it maps to a specific connection class', Gitlab::Graphql::Pagination::ExternallyPaginatedArrayConnection
   end
 
+  describe 'WindowedArray' do
+    let(:nodes) do
+      ::Gitlab::Graphql::WindowedArray.new(raw_values.size, ->(offset, limit) {
+        raw_values[offset, limit].map { |x| node.new(x) }
+      })
+    end
+
+    include_examples 'it maps to a specific connection class', Gitlab::Graphql::Pagination::WindowedArrayConnection
+  end
+
   describe 'Array' do
     let(:nodes) { raw_values.map { |x| node.new(x) } }
 

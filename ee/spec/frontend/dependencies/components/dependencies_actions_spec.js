@@ -32,7 +32,7 @@ describe('DependenciesActions component', () => {
   };
 
   const findSorting = () => wrapper.findComponent(GlSorting);
-  const emitSortByChange = (value) => findSorting().vm.$emit('sortByChange', value);
+  const emitSortByChange = (value) => findSorting().vm.$emit('sort-by-change', value);
 
   describe('Filtered Search', () => {
     describe.each`
@@ -75,7 +75,7 @@ describe('DependenciesActions component', () => {
     );
 
     it('dispatches the toggleSortOrder action and re-fetches dependencies on clicking the sort order button', () => {
-      findSorting().vm.$emit('sortDirectionChange');
+      findSorting().vm.$emit('sort-direction-change');
 
       expect(store.dispatch.mock.calls).toEqual([
         ['toggleSortOrder'],
@@ -108,7 +108,7 @@ describe('DependenciesActions component', () => {
       );
 
       it('dispatches the toggleSortOrder action and falls back to fetchDependencies on clicking the sort order button', () => {
-        findSorting().vm.$emit('sortDirectionChange');
+        findSorting().vm.$emit('sort-direction-change');
 
         expect(store.dispatch.mock.calls).toEqual([['toggleSortOrder'], ['fetchDependencies']]);
       });

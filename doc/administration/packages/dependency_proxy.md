@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Dependency Proxy administration
 description: Administrator's guide to managing a GitLab dependency proxy for frequently-accessed upstream artifacts, including container images and packages.
 ---
@@ -12,13 +12,6 @@ description: Administrator's guide to managing a GitLab dependency proxy for fre
 - Offering: GitLab Self-Managed
 
 {{< /details >}}
-
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/7934) in [GitLab Premium](https://about.gitlab.com/pricing/) 11.11.
-- [Moved](https://gitlab.com/gitlab-org/gitlab/-/issues/273655) from GitLab Premium to GitLab Free in 13.6.
-
-{{< /history >}}
 
 You can use GitLab as a dependency proxy for frequently-accessed upstream artifacts, including container images and packages.
 
@@ -271,7 +264,7 @@ sudo find /var/opt/gitlab/gitlab-rails/shared/dependency_proxy -type f | grep -v
 ## Changing the JWT expiration
 
 The Dependency Proxy follows the [Docker v2 token authentication flow](https://distribution.github.io/distribution/spec/auth/token/),
-issuing the client a JWT to use for the pull requests. The token expiration time is a configurable
+issuing the client a JWT to use for the pull requests. The token expiration time is configurable
 using the application setting `container_registry_token_expire_delay`. It can be changed from the
 rails console:
 

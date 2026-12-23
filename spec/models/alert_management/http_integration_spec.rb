@@ -54,7 +54,7 @@ RSpec.describe AlertManagement::HttpIntegration, feature_category: :incident_man
 
       context 'with invalid JSON schema' do
         shared_examples 'is invalid record' do
-          it do
+          it 'is invalid with a json schema error on payload_attribute_mapping' do
             expect(subject).to be_invalid
             expect(subject.errors.messages[:payload_attribute_mapping]).to eq(['must be a valid json schema'])
           end
@@ -254,7 +254,7 @@ RSpec.describe AlertManagement::HttpIntegration, feature_category: :incident_man
   describe '#url' do
     subject { integration.url }
 
-    it do
+    it 'returns the http integration url with the name slug' do
       is_expected.to eq(
         project_alert_http_integration_url(
           integration.project,
@@ -268,7 +268,7 @@ RSpec.describe AlertManagement::HttpIntegration, feature_category: :incident_man
     context 'when name is not defined' do
       let(:integration) { described_class.new(project: project) }
 
-      it do
+      it 'returns the http integration url with the default http-endpoint slug' do
         is_expected.to eq(
           project_alert_http_integration_url(
             integration.project,
@@ -283,7 +283,7 @@ RSpec.describe AlertManagement::HttpIntegration, feature_category: :incident_man
     context 'for a legacy integration' do
       let(:integration) { build(:alert_management_http_integration, :legacy) }
 
-      it do
+      it 'returns the alerts notify url' do
         is_expected.to eq(
           project_alerts_notify_url(
             integration.project,
@@ -296,7 +296,7 @@ RSpec.describe AlertManagement::HttpIntegration, feature_category: :incident_man
     context 'for a prometheus integration' do
       let(:integration) { build(:alert_management_prometheus_integration) }
 
-      it do
+      it 'returns the http integration url with the name slug' do
         is_expected.to eq(
           project_alert_http_integration_url(
             integration.project,
@@ -310,7 +310,7 @@ RSpec.describe AlertManagement::HttpIntegration, feature_category: :incident_man
       context 'for a legacy integration' do
         let(:integration) { build(:alert_management_prometheus_integration, :legacy) }
 
-        it do
+        it 'returns the prometheus alerts notify url' do
           is_expected.to eq(
             notify_project_prometheus_alerts_url(
               integration.project,

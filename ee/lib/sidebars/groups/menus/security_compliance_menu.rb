@@ -4,9 +4,24 @@ module Sidebars
   module Groups
     module Menus
       class SecurityComplianceMenu < ::Sidebars::Menu
-        include Gitlab::Utils::StrongMemoize
-        include ::SecretsManagement::EnrollmentHelper
         include ::SecretsManagement::Concerns::ShowsNavBadge
+        include ::Security::Concerns::ShowsNavIndicator
+
+        def self.group_level_secrets_manager_available?(context)
+          return false unless Ability.allowed?(context.current_user, :read_secret, context.group)
+          return true if context.group.secrets_manager&.active?
+
+          can_set_up_group_secrets_manager?(context)
+        end
+
+        # The abilities the setup page's actions authorize; provisioning is a write, denied in read-only states.
+        def self.can_set_up_group_secrets_manager?(context)
+          root = context.group.root_ancestor
+
+          Ability.allowed?(context.current_user, :start_secrets_manager_trial, root) ||
+            Ability.allowed?(context.current_user, :enable_secrets_manager_add_on, root) ||
+            Ability.allowed?(context.current_user, :provision_secrets_manager, context.group)
+        end
 
         override :configure_menu_items
         def configure_menu_items
@@ -75,7 +90,7 @@ module Sidebars
             item_id: :security_dashboard,
             description: _('View security findings and trends'),
             library_icon: 'shield',
-            tier: :ultimate
+            tier: tier_for(:security_dashboard)
           )
         end
 
@@ -92,7 +107,7 @@ module Sidebars
             item_id: :vulnerability_report,
             description: _('Monitor and address security vulnerabilities'),
             library_icon: 'review-warning',
-            tier: :ultimate
+            tier: tier_for(:security_dashboard)
           )
         end
 
@@ -107,16 +122,15 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::SecureMenu,
             active_routes: { path: 'inventory#show' },
             item_id: :security_inventory,
+            badge: security_nav_indicator_badge(:inventory, context.group),
             description: _('Inventory of security assets'),
             library_icon: 'security-inventory',
-            tier: :ultimate
+            tier: tier_for(:security_inventory)
           )
         end
 
         def secrets_manager_menu_item
-          unless group_level_secrets_manager_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :secrets_manager)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :secrets_manager) unless group_level_secrets_manager_available?
 
           ::Sidebars::MenuItem.new(
             title: _('Secrets manager'),
@@ -126,14 +140,13 @@ module Sidebars
             item_id: :secrets_manager,
             badge: secrets_manager_badge,
             description: _('Store and manage group secrets'),
-            library_icon: 'secrets-manager'
+            library_icon: 'secrets-manager',
+            tier: :add_on
           )
         end
 
         def dependencies_menu_item
-          unless read_group_level_dependencies_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :dependency_list)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :dependency_list) unless read_group_level_dependencies_available?
 
           ::Sidebars::MenuItem.new(
             title: _('Dependency list'),
@@ -141,16 +154,14 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::SecureMenu,
             active_routes: { path: 'dependencies#index' },
             item_id: :dependency_list,
-            description: _('Monitor open source libraries and their known vulnerabilities'),
+            description: _('Track dependencies and known vulnerabilities'),
             library_icon: 'dependency-list',
-            tier: :ultimate
+            tier: tier_for(:security_dashboard)
           )
         end
 
         def compliance_menu_item
-          unless group_level_compliance_dashboard_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :compliance)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :compliance) unless group_level_compliance_dashboard_available?
 
           ::Sidebars::MenuItem.new(
             title: _('Compliance center'),
@@ -158,33 +169,23 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::SecureMenu,
             active_routes: { path: 'compliance_dashboards#show' },
             item_id: :compliance,
-            description: _('Monitor and enforce compliance status and reports'),
+            description: _('Monitor and enforce compliance'),
             library_icon: 'compliance',
-            tier: :premium
+            tier: tier_for(:group_level_compliance_dashboard)
           )
         end
 
         def group_level_compliance_dashboard_available?
           context.group.licensed_feature_available?(:group_level_compliance_dashboard) &&
-            can?(context.current_user, :read_compliance_dashboard, context.group)
+            Ability.allowed?(context.current_user, :read_compliance_dashboard, context.group)
         end
 
         def group_level_secrets_manager_available?
-          return false unless can?(context.current_user, :read_secret, context.group)
-
-          # With the paid experience, the link is shown before provisioning (e.g. the trial empty state).
-          group_secrets_manager_paid_experience? ||
-            secrets_manager_available_and_active_for_group?(context.group)
-        end
-
-        def group_secrets_manager_paid_experience?
-          ::Feature.enabled?(:secrets_manager_paid_experience, context.group.root_ancestor)
+          self.class.group_level_secrets_manager_available?(context)
         end
 
         def credentials_menu_item
-          unless group_level_credentials_inventory_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :credentials)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :credentials) unless group_level_credentials_inventory_available?
 
           ::Sidebars::MenuItem.new(
             title: _('Credentials'),
@@ -194,18 +195,16 @@ module Sidebars
             item_id: :credentials,
             description: _('Manage group credentials inventory'),
             library_icon: 'credentials',
-            tier: :ultimate
+            tier: tier_for(:credentials_inventory)
           )
         end
 
         def group_level_credentials_inventory_available?
-          can?(context.current_user, :read_group_credentials_inventory, context.group)
+          Ability.allowed?(context.current_user, :read_group_credentials_inventory, context.group)
         end
 
         def scan_policies_menu_item
-          unless group_level_security_policies_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :scan_policies)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :scan_policies) unless group_level_security_policies_available?
 
           ::Sidebars::MenuItem.new(
             title: _('Policies'),
@@ -215,18 +214,16 @@ module Sidebars
             item_id: :scan_policies,
             description: _('Set rules to protect your projects and data'),
             library_icon: 'policy',
-            tier: :ultimate
+            tier: tier_for(:security_orchestration_policies)
           )
         end
 
         def group_level_security_policies_available?
-          can?(context.current_user, :read_security_orchestration_policies, context.group)
+          Ability.allowed?(context.current_user, :read_security_orchestration_policies, context.group)
         end
 
         def policy_store_menu_item
-          unless policy_store_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :policy_store)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :policy_store) unless policy_store_available?
 
           ::Sidebars::MenuItem.new(
             title: _('Policy store'),
@@ -234,9 +231,9 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::SecureMenu,
             active_routes: { controller: ['groups/security/policy_store'] },
             item_id: :policy_store,
-            description: _('Manage security policies in the experimental Policy Store'),
+            description: _('Experimental store for security policies'),
             library_icon: 'policy',
-            tier: :ultimate
+            tier: tier_for(:security_orchestration_policies)
           )
         end
 
@@ -245,9 +242,7 @@ module Sidebars
         end
 
         def dependency_firewall_menu_item
-          unless dependency_firewall_dashboard_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :dependency_firewall)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :dependency_firewall) unless dependency_firewall_page_available?
 
           ::Sidebars::MenuItem.new(
             title: s_('DependencyFirewall|Dependency firewall'),
@@ -258,15 +253,16 @@ module Sidebars
           )
         end
 
-        def dependency_firewall_dashboard_available?
-          ::Security::DependencyFirewall::Availability.enforced_for?(context.group) &&
+        def dependency_firewall_page_available?
+          if ::Security::DependencyFirewall::Availability.accessible_for?(context.group)
             group_level_security_policies_available?
+          else
+            can?(context.current_user, :read_dependency_firewall, context.group)
+          end
         end
 
         def audit_events_menu_item
-          unless group_level_audit_events_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :audit_events)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :audit_events) unless group_level_audit_events_available?
 
           ::Sidebars::MenuItem.new(
             title: _('Audit events'),
@@ -274,16 +270,14 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::SecureMenu,
             active_routes: { path: 'audit_events#index' },
             item_id: :audit_events,
-            description: _('See a complete record of all changes and access events'),
+            description: _('Review a record of changes and access events'),
             library_icon: 'audit-events',
-            tier: :premium
+            tier: tier_for(:audit_events)
           )
         end
 
         def configuration_menu_item
-          unless can_access_group_security_configuration?
-            return ::Sidebars::NilMenuItem.new(item_id: :configuration)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :configuration) unless can_access_group_security_configuration?
 
           ::Sidebars::MenuItem.new(
             title: _('Security configuration'),
@@ -291,6 +285,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::SecureMenu,
             active_routes: { controller: ['groups/security/configuration'] },
             item_id: :configuration,
+            badge: security_nav_indicator_badge(:configuration, context.group.root_ancestor),
             description: _('Configure security scanning and settings'),
             library_icon: 'secrets-manager',
             tier: :ultimate
@@ -299,30 +294,30 @@ module Sidebars
 
         def group_level_audit_events_available?
           context.group.licensed_feature_available?(:audit_events) &&
-            can?(context.current_user, :read_audit_event, context.group)
+            Ability.allowed?(context.current_user, :read_audit_event, context.group)
         end
 
         def read_group_level_dependencies_available?
           context.group.licensed_feature_available?(:security_dashboard) &&
-            can?(context.current_user, :read_dependency, context.group)
+            Ability.allowed?(context.current_user, :read_dependency, context.group)
         end
 
         def can_access_group_security_dashboard_and_vulnerability_report?
           context.group.licensed_feature_available?(:security_dashboard) &&
-            can?(context.current_user, :read_vulnerability, context.group)
+            Ability.allowed?(context.current_user, :read_vulnerability, context.group)
         end
 
         def can_access_security_inventory_dashboard?
-          can?(context.current_user, :read_security_inventory, context.group)
+          Ability.allowed?(context.current_user, :read_security_inventory, context.group)
         end
 
         def can_access_group_security_attributes?
-          can?(context.current_user, :admin_security_attributes, context.group.root_ancestor) &&
+          Ability.allowed?(context.current_user, :admin_security_attributes, context.group.root_ancestor) &&
             context.group.licensed_feature_available?(:security_attributes)
         end
 
         def can_access_group_security_scan_profiles?
-          can?(context.current_user, :read_security_scan_profiles, context.group.root_ancestor) &&
+          Ability.allowed?(context.current_user, :read_security_scan_profiles, context.group.root_ancestor) &&
             context.group.licensed_feature_available?(:security_scan_profiles)
         end
 

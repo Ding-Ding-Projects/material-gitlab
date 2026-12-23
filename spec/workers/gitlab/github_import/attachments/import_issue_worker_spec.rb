@@ -9,7 +9,7 @@ RSpec.describe Gitlab::GithubImport::Attachments::ImportIssueWorker, feature_cat
     let(:import_state) { create(:import_state, :started) }
     let(:project) { create(:project, import_state: import_state) }
 
-    let(:client) { instance_double('Gitlab::GithubImport::Client', web_endpoint: "https://github.com") }
+    let(:client) { instance_double(Gitlab::GithubImport::Client, web_endpoint: "https://github.com") }
 
     let(:issue_hash) do
       {

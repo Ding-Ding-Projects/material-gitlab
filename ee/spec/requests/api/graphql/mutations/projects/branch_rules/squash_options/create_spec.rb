@@ -24,6 +24,25 @@ RSpec.describe 'Creating a squash option', feature_category: :source_code_manage
     stub_licensed_features(branch_rule_squash_options: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_squash_option do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
+  context 'with a granular token that can create branch rules' do
+    let(:pat) do
+      create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+        permissions: [:create_branch_rule])
+    end
+
+    it 'responds with the created squash option' do
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(mutation_response['squashOption']).to include('option' => 'Do not allow')
+    end
+  end
+
   context 'when the user does not have permission' do
     let_it_be(:current_user) { create(:user, developer_of: project) }
 

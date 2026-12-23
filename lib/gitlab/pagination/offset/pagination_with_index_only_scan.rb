@@ -48,11 +48,13 @@ module Gitlab
         attr_reader :scope, :page, :per_page, :model, :original_order_values
 
         def build_module_for_load
-          optimized_scope = build_optimized_scope
-            .includes(scope.includes_values)
-            .preload(scope.preload_values)
-            .eager_load(scope.eager_load_values)
-            .select(scope.select_values)
+          optimized_scope = ->(limit, offset) do
+            build_optimized_scope(limit, offset)
+              .includes(scope.includes_values)
+              .preload(scope.preload_values)
+              .eager_load(scope.eager_load_values)
+              .select(scope.select_values)
+          end
 
           # Extend the current ActiveRecord::Relation and override the load method where we
           # use our optimized query to load the actual records.
@@ -69,10 +71,15 @@ module Gitlab
           # The optimized query has the ORDER BY, LIMIT and OFFSET clauses in a subquery which
           # makes building the correct pagination headers impossible. Kaminari calls offset_value
           # and limit_value on the original scope.
+          #
+          # Reason 3: reading the limit when loading
+          #
+          # Without a count, Kaminari raises the limit by one to detect the next page, so the
+          # optimized query takes its LIMIT and OFFSET from the relation at load time.
           Module.new do
             define_method :load do |&block|
               if !loaded? || scheduled?
-                @records = optimized_scope.to_a
+                @records = optimized_scope.call(limit_value, offset_value).to_a
                 @loaded = true
               end
 
@@ -81,7 +88,7 @@ module Gitlab
           end
         end
 
-        def build_optimized_scope
+        def build_optimized_scope(limit, offset)
           index_only_scan_query = Arel::Table.new(CTE_NAME)
             .project(*keyset_order_by_columns.map(&:attribute_name))
             .as(SUBQUERY_NAME.to_s)
@@ -93,7 +100,7 @@ module Gitlab
             "LATERAL (#{row_loader_query.to_sql}) #{model.quoted_table_name}"
           ].join(', ')
 
-          build_cte
+          build_cte(limit, offset)
             .apply_to(model.where({}))
             .from(from)
         end
@@ -130,14 +137,13 @@ module Gitlab
           lateral_scope
         end
 
-        def build_cte
+        def build_cte(limit, offset)
           select_list = keyset_order_by_columns.map do |column|
             column.column_expression.as(column.attribute_name)
           end
 
-          inner_scope = keyset_aware_scope.reselect(*select_list)
-          # Build kaminari-based offset-pagination, ideally this should make an index only scan
-          inner_scope = inner_scope.page(page).per(per_page)
+          # Ideally this makes an index only scan
+          inner_scope = keyset_aware_scope.reselect(*select_list).limit(limit).offset(offset)
 
           Gitlab::SQL::CTE.new(CTE_NAME, inner_scope)
         end

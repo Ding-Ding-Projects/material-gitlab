@@ -1,14 +1,14 @@
 ---
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Build Security
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SLSA provenance specification
 ---
 
 {{< details >}}
 
 - Tier: Ultimate
-- Offering: GitLab.com
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - Status: Experiment
 
 {{< /details >}}
@@ -55,7 +55,7 @@ The external parameters:
 |--------------|-------|
 | `source`     | The URL of the project. |
 | `entryPoint` | The name of the CI/CD job that triggered the build. |
-| `variables`  | The names and values of any CI/CD or environment variables available during the build command execution. If the variable is [masked or hidden](../../../variables/_index.md) the value of the variable is set to `[MASKED]`. |
+| `variables`  | The values of these CI/CD variables for the build: `CI_PIPELINE_ID`, `CI_PIPELINE_URL`, `CI_JOB_ID`, `CI_JOB_URL`, `CI_JOB_NAME`, `CI_PROJECT_ID`, and `CI_PROJECT_NAME`. |
 
 ### Internal parameters
 
@@ -88,18 +88,16 @@ This example shows the format of a GitLab-generated provenance statement:
     "buildDefinition": {
       "buildType": "<Link to Build Type>",
       "externalParameters": {
-        "source": "http://gdk.test:3000/root/repo_name",
+        "source": "http://gitlab.example.com/root/repo_name",
         "entryPoint": "build-job",
         "variables": {
           "CI_PIPELINE_ID": "576",
-          "CI_PIPELINE_URL": "http://gdk.test:3000/root/repo_name/-/pipelines/576",
+          "CI_PIPELINE_URL": "http://gitlab.example.com/root/repo_name/-/pipelines/576",
           "CI_JOB_ID": "412",
-
-          [... additional environment variables ...]
-
-          "masked_and_hidden_variable": "[MASKED]",
-          "masked_variable": "[MASKED]",
-          "visible_variable": "visible_variable",
+          "CI_JOB_URL": "http://gitlab.example.com/root/repo_name/-/jobs/412",
+          "CI_JOB_NAME": "job_name",
+          "CI_PROJECT_ID": "123",
+          "CI_PROJECT_NAME": "repo_name"
         }
       },
       "internalParameters": {
@@ -110,7 +108,7 @@ This example shows the format of a GitLab-generated provenance statement:
       },
       "resolvedDependencies": [
         {
-          "uri": "http://gdk.test:3000/root/repo_name",
+          "uri": "http://gitlab.example.com/root/repo_name",
           "digest": {
             "gitCommit": "a288201509dd9a85da4141e07522bad412938dbe"
           }
@@ -119,7 +117,7 @@ This example shows the format of a GitLab-generated provenance statement:
     },
     "runDetails": {
       "builder": {
-        "id": "http://gdk.test:3000/groups/user/-/runners/33",
+        "id": "http://gitlab.example.com/groups/user/-/runners/33",
         "version": {
           "gitlab-runner": "4d7093e1"
         }

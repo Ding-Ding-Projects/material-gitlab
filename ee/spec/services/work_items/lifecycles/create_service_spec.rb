@@ -59,6 +59,12 @@ RSpec.describe WorkItems::Lifecycles::CreateService, feature_category: :team_pla
       expect(lifecycle.default_duplicate_status.name).to eq("New Duplicate")
     end
 
+    it 'schedules the backfill of status rows written before the conversion' do
+      expect(::WorkItems::Statuses::BackfillConvertedStatusIdsWorker).to receive(:perform_async).with(group.id)
+
+      result
+    end
+
     context 'with statuses not ordered by category' do
       let(:params) do
         {
@@ -198,6 +204,12 @@ RSpec.describe WorkItems::Lifecycles::CreateService, feature_category: :team_pla
     context 'when another custom lifecycle exists' do
       let_it_be(:existing_lifecycle) { create(:work_item_custom_lifecycle, namespace: group) }
 
+      it 'does not schedule the status row backfill' do
+        expect(::WorkItems::Statuses::BackfillConvertedStatusIdsWorker).not_to receive(:perform_async)
+
+        result
+      end
+
       context 'when passing existing statuses' do
         let(:params) do
           super().merge(statuses: [
@@ -256,6 +268,98 @@ RSpec.describe WorkItems::Lifecycles::CreateService, feature_category: :team_pla
           expect(lifecycle.default_open_status.name).to eq(existing_lifecycle.default_open_status.name)
           expect(lifecycle.default_closed_status.name).to eq("Completed")
           expect(lifecycle.default_duplicate_status.name).to eq(existing_lifecycle.default_duplicate_status.name)
+        end
+      end
+
+      context 'when reusing a status from another lifecycle under a different category' do
+        let(:shared_status) { existing_lifecycle.default_open_status }
+
+        let(:params) do
+          super().merge(statuses: [
+            { name: "New To do", color: "#000000", category: "to_do" },
+            { name: "New Done", color: "#000000", category: "done" },
+            { name: "New Duplicate", color: "#000000", category: "canceled" },
+            {
+              id: shared_status.to_global_id,
+              name: shared_status.name,
+              color: shared_status.color,
+              category: "in_progress"
+            }
+          ])
+        end
+
+        let(:expected_error_message) { 'keeps its category in every lifecycle' }
+
+        it_behaves_like 'lifecycle service returns validation error'
+        it_behaves_like 'lifecycle service does not create custom lifecycle'
+
+        it 'leaves the shared status category unchanged' do
+          expect { result }.not_to change { shared_status.reload.category }
+        end
+      end
+
+      context 'when reusing a status not used in any lifecycle under a different category' do
+        let_it_be_with_reload(:orphan_status) do
+          create(:work_item_custom_status, name: 'Parked', category: :to_do, namespace: group)
+        end
+
+        let(:params) do
+          super().merge(statuses: [
+            { name: "New To do", color: "#000000", category: "to_do" },
+            { name: "New Done", color: "#000000", category: "done" },
+            { name: "New Duplicate", color: "#000000", category: "canceled" },
+            {
+              id: orphan_status.to_global_id,
+              name: orphan_status.name,
+              color: orphan_status.color,
+              category: "in_progress"
+            }
+          ])
+        end
+
+        it_behaves_like 'lifecycle service creates custom lifecycle'
+
+        it 'reuses the status and updates its category' do
+          expect(result).not_to be_error
+          expect(orphan_status.reload.category).to eq('in_progress')
+        end
+      end
+
+      context 'when reusing a mapping target under a category that crosses open and closed' do
+        let_it_be(:mapping_target) do
+          create(:work_item_custom_status, name: 'Target', category: :to_do, namespace: group)
+        end
+
+        let_it_be(:mapping_source) do
+          create(:work_item_custom_status, name: 'Waiting', category: :to_do, namespace: group)
+        end
+
+        let(:params) do
+          super().merge(statuses: [
+            { name: "New To do", color: "#000000", category: "to_do" },
+            { name: "New Done", color: "#000000", category: "done" },
+            { name: "New Duplicate", color: "#000000", category: "canceled" },
+            {
+              id: mapping_target.to_global_id,
+              name: mapping_target.name,
+              color: mapping_target.color,
+              category: "done"
+            }
+          ])
+        end
+
+        let(:expected_error_message) { 'between open and closed states' }
+
+        before_all do
+          create(:work_item_custom_status_mapping,
+            namespace: group, old_status: mapping_source, new_status: mapping_target)
+        end
+
+        it_behaves_like 'lifecycle service returns validation error'
+        it_behaves_like 'lifecycle service does not create custom lifecycle'
+
+        it 'leaves the mapping target category unchanged' do
+          expect { result }.not_to change { mapping_target.reload.category }
         end
       end
     end

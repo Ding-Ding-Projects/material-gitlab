@@ -5,6 +5,13 @@ require 'spec_helper'
 RSpec.describe Ai::DuoWorkflows::WorkflowWorkItem, feature_category: :duo_agent_platform do
   subject(:workflow_work_item) { build(:duo_workflows_workflow_work_item) }
 
+  let_it_be(:project) { create(:project) }
+  let_it_be(:workflow) { create(:duo_workflows_workflow, project: project) }
+
+  it_behaves_like 'a duo workflow link model with project_xor_namespace validation' do
+    let(:link_model) { workflow_work_item }
+  end
+
   it { is_expected.to belong_to(:workflow) }
   it { is_expected.to belong_to(:work_item) }
   it { is_expected.to belong_to(:project) }
@@ -40,9 +47,102 @@ RSpec.describe Ai::DuoWorkflows::WorkflowWorkItem, feature_category: :duo_agent_
     end
   end
 
+  describe '.created_for_work_items_order_by_id_asc' do
+    let_it_be(:other_workflow) { create(:duo_workflows_workflow, project: project) }
+    let_it_be(:work_item) { create(:work_item, project: project) }
+    let_it_be(:other_work_item) { create(:work_item, project: project) }
+    let_it_be(:source_link) do
+      create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: work_item, link_type: :source)
+    end
+
+    let_it_be(:first_created) do
+      create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: work_item, link_type: :created)
+    end
+
+    let_it_be(:second_created) do
+      create(:duo_workflows_workflow_work_item, workflow: other_workflow, work_item: work_item, link_type: :created)
+    end
+
+    let_it_be(:other_created) do
+      create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: other_work_item, link_type: :created)
+    end
+
+    it 'excludes source links and orders by id' do
+      expect(described_class.created_for_work_items_order_by_id_asc([work_item.id]))
+        .to eq([first_created, second_created])
+    end
+
+    it 'covers every requested work item' do
+      expect(described_class.created_for_work_items_order_by_id_asc([other_work_item.id, work_item.id]))
+        .to match_array([first_created, second_created, other_created])
+    end
+  end
+
+  describe '.first_created_for_work_items' do
+    let_it_be(:other_workflow) { create(:duo_workflows_workflow, project: project) }
+    let_it_be(:work_item) { create(:work_item, project: project) }
+    let_it_be(:other_work_item) { create(:work_item, project: project) }
+
+    let_it_be(:source_link) do
+      create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: work_item, link_type: :source)
+    end
+
+    let_it_be(:first_created) do
+      create(:duo_workflows_workflow_work_item, workflow: other_workflow, work_item: work_item, link_type: :created)
+    end
+
+    let_it_be(:second_created) do
+      create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: work_item, link_type: :created)
+    end
+
+    let_it_be(:other_created) do
+      create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: other_work_item, link_type: :created)
+    end
+
+    it 'returns the earliest created link per work item and ignores source links' do
+      pairs = described_class.first_created_for_work_items([work_item.id, other_work_item.id])
+        .map { |link| [link.work_item_id, link.workflow_id] }
+
+      expect(pairs).to match_array([
+        [work_item.id, other_workflow.id],
+        [other_work_item.id, workflow.id]
+      ])
+    end
+  end
+
+  describe '.workflows_for_first_created_links' do
+    let_it_be(:other_workflow) { create(:duo_workflows_workflow, project: project) }
+    let_it_be(:work_item) { create(:work_item, project: project) }
+
+    let_it_be(:source_link) do
+      create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: work_item, link_type: :source)
+    end
+
+    let_it_be(:first_created) do
+      create(:duo_workflows_workflow_work_item, workflow: other_workflow, work_item: work_item, link_type: :created)
+    end
+
+    let_it_be(:second_created) do
+      create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: work_item, link_type: :created)
+    end
+
+    it 'returns one workflow per work item, the one with the earliest created link' do
+      expect(described_class.workflows_for_first_created_links([work_item.id])).to contain_exactly(other_workflow)
+    end
+
+    it 'ignores workflows that only have a source link' do
+      expect(described_class.workflows_for_first_created_links([work_item.id])).not_to include(workflow)
+    end
+
+    it 'aliases the work item id as presence_work_item_id' do
+      expect(described_class.workflows_for_first_created_links([work_item.id]).map(&:presence_work_item_id))
+        .to eq([work_item.id])
+    end
+  end
+
   describe 'uniqueness' do
     it 'is enforced per workflow, work item, and link type by the database', :aggregate_failures do
-      existing = create(:duo_workflows_workflow_work_item)
+      existing = create(:duo_workflows_workflow_work_item, workflow: workflow)
 
       duplicate = build(:duo_workflows_workflow_work_item,
         workflow: existing.workflow, work_item: existing.work_item, link_type: existing.link_type)
@@ -52,31 +152,29 @@ RSpec.describe Ai::DuoWorkflows::WorkflowWorkItem, feature_category: :duo_agent_
   end
 
   describe '.ensure_link' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:workflow) { create(:duo_workflows_workflow, project: project) }
     let_it_be(:work_item) { create(:work_item, project: project) }
 
-    subject(:errors) do
-      described_class.ensure_link(workflow: workflow, artifact: work_item, link_type: :source)
-    end
+    let(:artifact) { work_item }
+    let(:link_type) { :source }
+    let(:artifact_attr) { :work_item }
 
-    it 'creates a link carrying the workflow project and namespace and reports no errors' do
-      expect { errors }.to change { described_class.count }.by(1)
-      expect(errors).to be_empty
+    it_behaves_like 'a duo workflow link model with ensure_link'
 
-      expect(described_class.last).to have_attributes(
-        workflow: workflow,
-        work_item: work_item,
-        project_id: workflow.project_id,
-        namespace_id: workflow.namespace_id,
-        link_type: 'source'
-      )
+    it 'raises for an extra attribute the model does not have' do
+      expect do
+        described_class.ensure_link(workflow: workflow, artifact: work_item, link_type: :source,
+          extra_attributes: { idempotency_key: 'no-such-column' })
+      end.to raise_error(ActiveModel::UnknownAttributeError)
     end
 
     context 'when the workflow is namespace-scoped' do
       let_it_be(:group) { create(:group) }
       let_it_be(:workflow) { create(:duo_workflows_workflow, project: nil, namespace: group) }
       let_it_be(:work_item) { create(:work_item, :group_level, namespace: group) }
+
+      subject(:errors) do
+        described_class.ensure_link(workflow: workflow, artifact: work_item, link_type: :source)
+      end
 
       it 'creates a link with the namespace set and project null' do
         expect { errors }.to change { described_class.count }.by(1)
@@ -90,57 +188,6 @@ RSpec.describe Ai::DuoWorkflows::WorkflowWorkItem, feature_category: :duo_agent_
           link_type: 'source'
         )
       end
-    end
-
-    context 'when the link is invalid' do
-      before do
-        # Both project_id and namespace_id present violates the project-xor-namespace rule.
-        allow(workflow).to receive(:namespace_id).and_return(project.project_namespace_id)
-      end
-
-      it 'reports errors and creates nothing' do
-        expect { errors }.not_to change { described_class.count }
-        expect(errors.full_messages).to include('either project_id or namespace_id must be present')
-      end
-    end
-
-    context 'when a matching link already exists' do
-      let_it_be(:existing_link) do
-        create(:duo_workflows_workflow_work_item, workflow: workflow, work_item: work_item, link_type: :source)
-      end
-
-      it 'reports no errors and creates no duplicate' do
-        expect { errors }.not_to change { described_class.count }
-        expect(errors).to be_empty
-      end
-    end
-  end
-
-  describe '#project_xor_namespace_present' do
-    it 'is valid with only a project' do
-      workflow_work_item.assign_attributes(project: build_stubbed(:project), namespace: nil)
-
-      expect(workflow_work_item).to be_valid
-    end
-
-    it 'is valid with only a namespace' do
-      workflow_work_item.assign_attributes(project: nil, namespace: build_stubbed(:group))
-
-      expect(workflow_work_item).to be_valid
-    end
-
-    it 'is invalid without a project or namespace', :aggregate_failures do
-      workflow_work_item.assign_attributes(project: nil, namespace: nil)
-
-      expect(workflow_work_item).to be_invalid
-      expect(workflow_work_item.errors[:base]).to include('either project_id or namespace_id must be present')
-    end
-
-    it 'is invalid with both a project and a namespace', :aggregate_failures do
-      workflow_work_item.assign_attributes(project: build_stubbed(:project), namespace: build_stubbed(:group))
-
-      expect(workflow_work_item).to be_invalid
-      expect(workflow_work_item.errors[:base]).to include('either project_id or namespace_id must be present')
     end
   end
 end

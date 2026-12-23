@@ -1,5 +1,5 @@
 ---
-description: User clicks a copy-to-clipboard button in the Orbit Get Started section (CLI install command or MCP endpoint URL)
+description: User copies the CLI install command in the Orbit Overview Quickstart
 internal_events: true
 action: click_orbit_copy_to_clipboard
 identifiers:
@@ -8,8 +8,8 @@ identifiers:
 - project
 additional_properties:
   label:
-    description: Which copy button was clicked. One of "CLI" or "MCP".
-product_group: knowledge_graph
+    description: Which copy button was clicked. Always "CLI".
+product_group: context_systems
 product_categories:
 - knowledge_graph
 milestone: '19.1'

@@ -6,7 +6,7 @@ import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import { stubComponent } from 'helpers/stub_component';
 import SearchResultFocusLayover from '~/super_sidebar/components/global_search/components/global_search_focus_overlay.vue';
 
-describe('FrequentlyVisitedItem', () => {
+describe('FrequentItem', () => {
   let wrapper;
 
   const mockItem = {

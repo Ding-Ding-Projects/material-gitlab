@@ -13,7 +13,8 @@ module Mutations
           authorize :update_model_selection_allowlist
 
           authorize_granular_token permissions: :update_model_selection_allowlist, boundary_argument: :group_id,
-            boundary_type: :group
+            boundary_type: :group,
+            assignable_when: [:saas]
 
           argument :group_id, ::Types::GlobalIDType[::Group],
             required: true,
@@ -42,6 +43,7 @@ module Mutations
 
             result = ::Ai::ModelSelection::Namespace::UpdateAllowlistService.new(
               group,
+              user: current_user,
               feature: feature,
               enabled: allowlist_enabled,
               model_refs: allowlist_model_refs

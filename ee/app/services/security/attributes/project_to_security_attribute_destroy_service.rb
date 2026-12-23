@@ -49,14 +49,13 @@ module Security
 
       def delete_associations_for_attribute(attribute_id)
         total_deleted = 0
-        # rubocop: disable CodeReuse/ActiveRecord -- Using pluck here is safe, already batching with batch size 100
-        Security::ProjectToSecurityAttribute
-          .where(security_attribute_id: attribute_id)
-          .find_in_batches(batch_size: BATCH_SIZE) do |batch|
-          deleted_count = Security::ProjectToSecurityAttribute.where(id: batch.pluck(:id)).delete_all # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- see above
-          total_deleted += deleted_count
+
+        loop do
+          deleted = Security::ProjectToSecurityAttribute.by_attribute_id(attribute_id).limit(BATCH_SIZE).delete_all
+          total_deleted += deleted
+          break if deleted < BATCH_SIZE
         end
-        # rubocop: enable CodeReuse/ActiveRecord
+
         total_deleted
       end
     end

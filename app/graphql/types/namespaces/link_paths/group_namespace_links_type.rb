@@ -7,6 +7,8 @@ module Types
         graphql_name 'GroupNamespaceLinks'
         implements ::Types::Namespaces::LinkPaths
 
+        authorize_granular_token parent_authorizes: :read_namespace
+
         alias_method :group, :object
 
         def issues_list

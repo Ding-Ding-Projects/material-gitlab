@@ -9,18 +9,18 @@ import { createIntegrationWrapper, EXPLORE_PROVIDE, ROUTE_PRESETS } from './help
 const createAgentsQueryHandler = (response) => jest.fn().mockResolvedValue(response);
 
 describe('Agent — list page integration', () => {
-  const mountListPage = ({ queryHandler, provide = {}, glFeatures = {} } = {}) => {
+  const mountListPage = ({ queryHandler, glFeatures = {} } = {}) => {
     const handler = queryHandler || createAgentsQueryHandler(mockCatalogItemsResponse);
     return createIntegrationWrapper(AiCatalogItemsIndex, {
       props: { itemType: AI_CATALOG_TYPE_AGENT },
-      provide: { ...EXPLORE_PROVIDE, glFeatures, ...provide },
+      provide: { ...EXPLORE_PROVIDE, glFeatures },
       apolloHandlers: [[aiCatalogItemsQuery, handler]],
       route: ROUTE_PRESETS.agentList,
     });
   };
 
   it('renders agent items from query response', async () => {
-    const { wrapper } = mountListPage();
+    const { wrapper } = await mountListPage();
     await waitForPromises();
 
     const items = wrapper.findAllByTestId('ai-catalog-item');
@@ -30,7 +30,7 @@ describe('Agent — list page integration', () => {
   });
 
   it('shows empty state when no agents exist', async () => {
-    const { wrapper } = mountListPage({
+    const { wrapper } = await mountListPage({
       queryHandler: createAgentsQueryHandler(mockCatalogEmptyItemsResponse),
     });
     await waitForPromises();
@@ -41,7 +41,7 @@ describe('Agent — list page integration', () => {
 
   it('includes third-party flows in query when aiCatalogThirdPartyFlows feature is enabled', async () => {
     const handler = createAgentsQueryHandler(mockCatalogItemsResponse);
-    mountListPage({ queryHandler: handler, glFeatures: { aiCatalogThirdPartyFlows: true } });
+    await mountListPage({ queryHandler: handler, glFeatures: { aiCatalogThirdPartyFlows: true } });
     await waitForPromises();
 
     expect(handler).toHaveBeenCalledWith(
@@ -53,7 +53,7 @@ describe('Agent — list page integration', () => {
 
   it('excludes third-party flows in query when feature is disabled', async () => {
     const handler = createAgentsQueryHandler(mockCatalogItemsResponse);
-    mountListPage({ queryHandler: handler, glFeatures: { aiCatalogThirdPartyFlows: false } });
+    await mountListPage({ queryHandler: handler, glFeatures: { aiCatalogThirdPartyFlows: false } });
     await waitForPromises();
 
     expect(handler).toHaveBeenCalledWith(
@@ -65,12 +65,12 @@ describe('Agent — list page integration', () => {
 
   it('sends search term to query when user submits search', async () => {
     const handler = createAgentsQueryHandler(mockCatalogItemsResponse);
-    const { wrapper } = mountListPage({ queryHandler: handler });
+    const { wrapper } = await mountListPage({ queryHandler: handler });
     await waitForPromises();
 
     wrapper
       .findComponent(FilteredSearchBar)
-      .vm.$emit('onFilter', [{ type: 'filtered-search-term', value: { data: 'user search' } }]);
+      .vm.$emit('on-filter', [{ type: 'filtered-search-term', value: { data: 'user search' } }]);
     await waitForPromises();
 
     expect(handler).toHaveBeenCalledWith(
@@ -83,7 +83,7 @@ describe('Agent — list page integration', () => {
   it('pre-populates search input and sends search term from URL to query', async () => {
     const handler = createAgentsQueryHandler(mockCatalogItemsResponse);
 
-    const { wrapper } = createIntegrationWrapper(AiCatalogItemsIndex, {
+    const { wrapper } = await createIntegrationWrapper(AiCatalogItemsIndex, {
       props: { itemType: AI_CATALOG_TYPE_AGENT },
       provide: EXPLORE_PROVIDE,
       apolloHandlers: [[aiCatalogItemsQuery, handler]],
@@ -103,10 +103,10 @@ describe('Agent — list page integration', () => {
 
   it('sends sort value to query when user changes sort option', async () => {
     const handler = createAgentsQueryHandler(mockCatalogItemsResponse);
-    const { wrapper } = mountListPage({ queryHandler: handler });
+    const { wrapper } = await mountListPage({ queryHandler: handler });
     await waitForPromises();
 
-    wrapper.findComponent(FilteredSearchBar).vm.$emit('onSort', 'STAR_COUNT_DESC');
+    wrapper.findComponent(FilteredSearchBar).vm.$emit('on-sort', 'STAR_COUNT_DESC');
     await waitForPromises();
 
     expect(handler).toHaveBeenCalledWith(
@@ -118,7 +118,7 @@ describe('Agent — list page integration', () => {
 
   it('passes null sort to query by default (catalog priority ordering)', async () => {
     const handler = createAgentsQueryHandler(mockCatalogItemsResponse);
-    mountListPage({ queryHandler: handler });
+    await mountListPage({ queryHandler: handler });
     await waitForPromises();
 
     expect(handler).toHaveBeenCalledWith(

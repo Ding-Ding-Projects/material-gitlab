@@ -57,6 +57,11 @@ module EmailHelpers
     ActionMailer::Base.deliveries.find { |d| d.to.include?(to) }
   end
 
+  # Pull the numeric verification/OTP code out of a delivered email's body.
+  def email_verification_code_from(mail)
+    mail.body.parts.first.to_s[/\d{#{Users::EmailVerification::GenerateTokenService::TOKEN_LENGTH}}/o]
+  end
+
   def have_referable_subject(referable, include_project: true, reply: false)
     prefix = if include_project && referable.project
                "#{referable.project.name} | "
@@ -101,6 +106,57 @@ module EmailHelpers
     sender = subject.header[:from].addrs[0]
     expect(sender.display_name).to eq("#{user.name} (@#{user.username})")
     expect(sender.address).to eq(sender_email.presence || gitlab_sender)
+  end
+
+  def expect_x_gitlab_project_headers(project)
+    full_path_as_domain = "#{project.path}.#{project.namespace.path}"
+    is_expected.to have_header('X-GitLab-Project', /#{project.name}/)
+    is_expected.to have_header('X-GitLab-Project-Id', /#{project.id}/)
+    is_expected.to have_header('X-GitLab-Project-Path', /#{project.full_path}/)
+    is_expected.to have_header('List-Id', "#{project.full_path} <#{project.id}.#{full_path_as_domain}.#{Gitlab.config.gitlab.host}>")
+  end
+
+  def expect_x_gitlab_group_headers(group)
+    is_expected.to have_header('X-GitLab-Group', /#{group.name}/)
+    is_expected.to have_header('X-GitLab-Group-Id', /#{group.id}/)
+    is_expected.to have_header('X-GitLab-Group-Path', /#{group.full_path}/)
+    is_expected.to have_header('List-Id', "#{group.full_path} <#{group.id}.#{group.path}.#{Gitlab.config.gitlab.host}>")
+  end
+
+  def expect_x_gitlab_id_headers(model)
+    prefix = "X-GitLab-#{model.class.name}"
+    work_item_type = model.work_item_type.name if model.is_a?(WorkItem) && model.respond_to?(:work_item_type)
+
+    is_expected.to have_header "#{prefix.gsub(/::/, '-')}-ID", model.id.to_s
+    expect_header_or_none("#{prefix}-IID", (model.iid.to_s if model.respond_to?(:iid)))
+    expect_header_or_none("#{prefix}-State", (model.state.to_s if model.respond_to?(:state)))
+    expect_header_or_none("#{prefix}-Type", work_item_type)
+  end
+
+  def expect_header_or_none(name, value)
+    if value
+      is_expected.to have_header name, value
+    else
+      expect(subject.header[name]).to be_nil
+    end
+  end
+
+  def expect_new_thread_headers(model)
+    host = Gitlab.config.gitlab.host
+    route_key = "#{model.class.model_name.singular_route_key}_#{model.id}"
+
+    is_expected.to have_header('Message-ID', "<#{route_key}@#{host}>")
+    is_expected.to have_header('References', /\A<reply-.*@#{host}>\Z/)
+  end
+
+  def expect_thread_answer_headers(model)
+    host = Gitlab.config.gitlab.host
+    route_key = "#{model.class.model_name.singular_route_key}_#{model.id}"
+
+    is_expected.to have_header('Message-ID', /\A<.*@#{host}>\Z/)
+    is_expected.to have_header('In-Reply-To', "<#{route_key}@#{host}>")
+    is_expected.to have_header('References', /\A<reply-.*@#{host}> <#{route_key}@#{host}>\Z/)
+    is_expected.to have_subject(/^Re: /)
   end
 
   def expect_service_desk_custom_email_delivery_options(service_desk_setting)

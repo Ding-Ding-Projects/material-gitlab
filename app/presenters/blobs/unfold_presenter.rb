@@ -54,10 +54,9 @@ module Blobs
     end
 
     def lines
-      strong_memoize(:lines) do
-        limit(highlight(to: to).lines).map(&:html_safe)
-      end
+      limit(highlight(to: to).lines).map(&:html_safe)
     end
+    strong_memoize_attr :lines
 
     def match_line_text
       return '' if bottom?
@@ -84,10 +83,9 @@ module Blobs
     end
 
     def all_lines_size
-      strong_memoize(:all_lines_size) do
-        all_lines.size
-      end
+      all_lines.size
     end
+    strong_memoize_attr :all_lines_size
 
     def add_match_line(diff_lines)
       return unless unfold?
@@ -109,15 +107,14 @@ module Blobs
     end
 
     def limited_blob_lines
-      strong_memoize(:limited_blob_lines) do
-        limit(all_lines)
-      end
+      limit(all_lines)
     end
+    strong_memoize_attr :limited_blob_lines
 
     def limit(lines)
       return lines if full?
 
-      lines[since - 1..to - 1] || []
+      lines[(since - 1)..(to - 1)] || []
     end
   end
 end

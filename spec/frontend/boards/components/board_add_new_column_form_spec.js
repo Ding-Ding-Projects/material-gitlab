@@ -18,12 +18,12 @@ describe('BoardAddNewColumnForm', () => {
   const formTitle = () => wrapper.findByTestId('board-add-column-form-title').text();
   const cancelButton = () => wrapper.findComponentByTestId('cancelAddNewColumn');
   const submitButton = () => wrapper.findComponentByTestId('addNewColumnButton');
-  const formGroup = () => wrapper.findByTestId('boardValueDropdown');
+  const formGroup = () => wrapper.findComponentByTestId('boardValueDropdown');
 
   it('shows form title', () => {
     mountComponent();
 
-    expect(formTitle()).toEqual(BoardAddNewColumnForm.i18n.newList);
+    expect(formTitle()).toEqual('New list');
   });
 
   it('clicking cancel hides the form', () => {
@@ -41,14 +41,17 @@ describe('BoardAddNewColumnForm', () => {
       expect(submitButton().props('disabled')).toBe(false);
     });
 
-    it('emits add-list event on click when an ID is selected', () => {
-      mountComponent({
-        selectedId: mockLabelList.label.id,
+    describe('when an ID is selected', () => {
+      beforeEach(() => {
+        mountComponent({
+          selectedId: mockLabelList.label.id,
+        });
+        submitButton().vm.$emit('click');
       });
 
-      submitButton().vm.$emit('click');
-
-      expect(wrapper.emitted('add-list')).toEqual([[]]);
+      it('emits add-list event on click', () => {
+        expect(wrapper.emitted('add-list')).toEqual([[]]);
+      });
     });
   });
 
@@ -62,7 +65,7 @@ describe('BoardAddNewColumnForm', () => {
     it('has the correct label-for attribute for the dropdown', () => {
       mountComponent({ searchLabel: 'Test Label' });
 
-      expect(formGroup().attributes('label-for')).toBe('board-value-dropdown');
+      expect(formGroup().props('labelFor')).toBe('board-value-dropdown');
     });
 
     describe('when field is not valid', () => {
@@ -75,9 +78,7 @@ describe('BoardAddNewColumnForm', () => {
       });
 
       it('shows the correct invalid feedback message', () => {
-        expect(formGroup().attributes('invalid-feedback')).toBe(
-          BoardAddNewColumnForm.i18n.valueRequiredFieldFeedback,
-        );
+        expect(formGroup().props('invalidFeedback')).toBe('Value field is required.');
       });
     });
   });

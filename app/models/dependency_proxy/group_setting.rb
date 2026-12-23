@@ -1,21 +1,23 @@
 # frozen_string_literal: true
 
-class DependencyProxy::GroupSetting < ApplicationRecord
-  belongs_to :group
+module DependencyProxy
+  class GroupSetting < ApplicationRecord
+    belongs_to :group
 
-  encrypts :identity
-  encrypts :secret
+    encrypts :identity
+    encrypts :secret
 
-  validates :group, presence: true
-  validates :identity, presence: true, if: :secret?
-  validates :secret, presence: true, if: :identity?
-  validates :identity, :secret, length: { maximum: 255 }
+    validates :group, presence: true
+    validates :identity, presence: true, if: :secret?
+    validates :secret, presence: true, if: :identity?
+    validates :identity, :secret, length: { maximum: 255 }
 
-  def authorization_header
-    return {} unless identity? && secret?
+    def authorization_header
+      return {} unless identity? && secret?
 
-    authorization = ActionController::HttpAuthentication::Basic.encode_credentials(identity, secret)
+      authorization = ActionController::HttpAuthentication::Basic.encode_credentials(identity, secret)
 
-    { Authorization: authorization }
+      { Authorization: authorization }
+    end
   end
 end

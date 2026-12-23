@@ -10,7 +10,7 @@ module Banzai
         group_attr = 'data-group'
 
         projects = lazy { projects_for_nodes(nodes) }
-        groups = lazy { grouped_objects_for_nodes(nodes, Group, group_attr) }
+        groups = lazy { grouped_objects_for_nodes(nodes, reference_resolver.groups, group_attr) }
 
         preload_associations(projects, user)
 

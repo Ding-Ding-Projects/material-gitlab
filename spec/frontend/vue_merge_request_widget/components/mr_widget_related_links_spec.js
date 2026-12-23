@@ -83,28 +83,36 @@ describe('MRWidgetRelatedLinks', () => {
   });
 
   describe('should have correct assign issues link', () => {
-    it.each([
+    describe.each([
       [1, 'Assign yourself to this issue'],
       [2, 'Assign yourself to these issues'],
-    ])('when issue count is %s, link displays correct text', (unassignedCount, text) => {
+    ])('when issue count is %s', (unassignedCount, text) => {
       const assignToMe = '/assign';
 
-      createComponent({
-        relatedLinks: { assignToMe, unassignedCount },
+      beforeEach(() => {
+        createComponent({
+          relatedLinks: { assignToMe, unassignedCount },
+        });
       });
 
-      const glLinkWrapper = wrapper.findComponent(GlLink);
+      it('link displays correct text', () => {
+        const glLinkWrapper = wrapper.findComponent(GlLink);
 
-      expect(glLinkWrapper.attributes('href')).toBe(assignToMe);
-      expect(glLinkWrapper.text()).toBe(text);
+        expect(glLinkWrapper.attributes('href')).toBe(assignToMe);
+        expect(glLinkWrapper.text()).toBe(text);
+      });
     });
 
-    it('when no link is present', () => {
-      createComponent({
-        relatedLinks: { assignToMe: '#', unassignedCount: 0 },
+    describe('when no link is present', () => {
+      beforeEach(() => {
+        createComponent({
+          relatedLinks: { assignToMe: '#', unassignedCount: 0 },
+        });
       });
 
-      expect(wrapper.findComponent(GlLink).exists()).toBe(false);
+      it('does not render the link', () => {
+        expect(wrapper.findComponent(GlLink).exists()).toBe(false);
+      });
     });
   });
 });

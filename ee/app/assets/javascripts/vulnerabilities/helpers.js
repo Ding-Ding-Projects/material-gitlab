@@ -4,7 +4,6 @@ import {
   REGEXES,
   SUPPORTED_IDENTIFIER_TYPE_CWE,
   SUPPORTED_IDENTIFIER_TYPE_OWASP,
-  VULNERABILITY_TAB_INDEX_TO_NAME,
 } from './constants';
 
 // Get the issue in the format expected by the descendant components of related_issues_block.vue.
@@ -104,49 +103,51 @@ export const isSupportedIdentifier = (externalType) => {
 };
 
 export const getRefFromBlobPath = (path) => {
-  // Matches the 40-character hex string of the Git SHA in the blob path, for example:
+  // Matches a 40 (SHA1) or 64 (SHA256) character Git SHA in the blob path, for example:
   // "/group/project/-/blob/cdeda7ae724a332e008d17245209d5edd9ba6499/src/file.js"
   // will match "cdeda7ae724a332e008d17245209d5edd9ba6499".
   if (typeof path === 'string') {
-    const match = path.match(/blob\/([a-f0-9]{40})/);
+    const match = path.match(/blob\/([a-f0-9]{64}|[a-f0-9]{40})(?=[/?#]|$)/);
     return match ? match[1] : '';
   }
   return '';
 };
 
-/**
- *  Determines the tab index for code flow based on the route query parameters.
- */
-export const getTabIndexForCodeFlowPage = (route) => {
-  if (route?.query?.tab) {
-    return 1;
+export const dedentLines = (content, startLine, endLine) => {
+  if (!content) return content;
+
+  // Dedent only the visible snippet so the rest of the file stays intact for highlighting.
+  const lines = content.split('\n');
+  const start = Math.max(startLine - 1, 0);
+  const end = Math.min(endLine, lines.length);
+  let prefix;
+
+  for (let i = start; i < end; i += 1) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+
+    if (prefix === undefined) {
+      [prefix] = line.match(/^[ \t]*/);
+    } else {
+      let length = 0;
+      while (length < prefix.length && line[length] === prefix[length]) {
+        length += 1;
+      }
+      prefix = prefix.slice(0, length);
+    }
+
+    if (!prefix) return content;
   }
-  return 0;
+
+  if (!prefix) return content;
+
+  for (let i = start; i < end; i += 1) {
+    const line = lines[i];
+    lines[i] = line.startsWith(prefix) ? line.slice(prefix.length) : line.trimStart();
+  }
+
+  return lines.join('\n');
 };
 
-/**
- * @typedef {Object} TabNavigationParams
- * @property {string} path - The current route path.
- * @property {number} index - The index of the tab to be set.
- * @property {number} [selectedIndex] - The currently selected tab index. This is optional as it might be undefined.
- */
-
-/**
- * Updates the route to reflect the selected tab index.
- * This function is used to update the URL when switching between different views
- * of the vulnerability, between 'details' and 'code flow'
- * @param {Object} router - The router object used for navigation.
- * @param {TabNavigationParams} routeProps - The route properties including path and tab indices.
- */
-export const setTabIndexForCodeFlowPage = (router, routeProps) => {
-  const { path, index, selectedIndex } = routeProps;
-
-  // Don't set the tab index if it's the same. This prevents some querystring bugs.
-  if (index === selectedIndex) {
-    return;
-  }
-  router.push({
-    path,
-    query: { tab: VULNERABILITY_TAB_INDEX_TO_NAME[index] },
-  });
-};
+export const latestNonClosedMergeRequest = (mergeRequests) =>
+  (mergeRequests ?? []).filter((m) => m.state !== 'closed').at(-1);

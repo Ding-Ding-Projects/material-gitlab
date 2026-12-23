@@ -13,6 +13,10 @@ RSpec.describe Types::Analytics::AiUsage::AiUsageEventTypeEnum, feature_category
       ),
       'CODE_SUGGESTION_SHOWN_IN_IDE' => have_attributes(value: 'code_suggestion_shown_in_ide'),
       'REQUEST_DUO_CHAT_RESPONSE' => have_attributes(value: 'request_duo_chat_response'),
+      'TOOL_SUCCEEDED_DUO_CHAT' => have_attributes(value: 'tool_succeeded_duo_chat'),
+      'TOOL_FAILED_DUO_CHAT' => have_attributes(value: 'tool_failed_duo_chat'),
+      'REPORT_DUO_CHAT_TOKEN_USAGE' => have_attributes(value: 'report_duo_chat_token_usage'),
+      'COMPLETE_DUO_CHAT_RESPONSE' => have_attributes(value: 'complete_duo_chat_response'),
       'TROUBLESHOOT_JOB' => have_attributes(value: 'troubleshoot_job'),
       'ENCOUNTER_DUO_CODE_REVIEW_ERROR_DURING_REVIEW' => have_attributes(
         value: 'encounter_duo_code_review_error_during_review'
@@ -43,6 +47,9 @@ RSpec.describe Types::Analytics::AiUsage::AiUsageEventTypeEnum, feature_category
       'PUBLISH_DUO_CODE_REVIEW_COMMENTS' => have_attributes(
         value: 'publish_duo_code_review_comments'
       ),
+      'CREATE_DUO_SUGGESTED_REVIEWERS' => have_attributes(value: 'create_duo_suggested_reviewers'),
+      'ASSIGN_DUO_SUGGESTED_REVIEWER' => have_attributes(value: 'assign_duo_suggested_reviewer'),
+      'APPROVE_MERGE_REQUEST_DUO_CODE_REVIEW' => have_attributes(value: 'approve_merge_request_duo_code_review'),
       'START_MCP_TOOL_CALL' => have_attributes(value: 'start_mcp_tool_call'),
       'FINISH_MCP_TOOL_CALL' => have_attributes(value: 'finish_mcp_tool_call'),
       'AGENT_PLATFORM_SESSION_CREATED' => have_attributes(value: 'agent_platform_session_created'),
@@ -51,6 +58,8 @@ RSpec.describe Types::Analytics::AiUsage::AiUsageEventTypeEnum, feature_category
       'AGENT_PLATFORM_SESSION_DROPPED' => have_attributes(value: 'agent_platform_session_dropped'),
       'AGENT_PLATFORM_SESSION_STOPPED' => have_attributes(value: 'agent_platform_session_stopped'),
       'AGENT_PLATFORM_SESSION_RESUMED' => have_attributes(value: 'agent_platform_session_resumed'),
+      'AGENT_PLATFORM_SESSION_INPUT_REQUIRED' => have_attributes(value: 'agent_platform_session_input_required'),
+      'REPORT_AGENT_PLATFORM_TOKEN_USAGE' => have_attributes(value: 'report_agent_platform_token_usage'),
       'DUO_WORKFLOW_WORKLOAD_COMPLETED' => have_attributes(value: 'duo_workflow_workload_completed'),
       'FIX_PIPELINE_SUGGESTION_APPLIED' => have_attributes(value: 'fix_pipeline_suggestion_applied'),
       'FIX_PIPELINE_SUGGESTION_POSTED' => have_attributes(value: 'fix_pipeline_suggestion_posted'),
@@ -70,7 +79,17 @@ RSpec.describe Types::Analytics::AiUsage::AiUsageEventTypeEnum, feature_category
       'AI_DUO_MESSAGING_FEEDBACK_SUBMITTED' => have_attributes(value: 'ai_duo_messaging_feedback_submitted'),
       'REQUEST_DUO_VULNERABILITY_RESOLUTION' => have_attributes(value: 'request_duo_vulnerability_resolution'),
       'EXPLAIN_VULNERABILITY' => have_attributes(value: 'explain_vulnerability'),
-      'RESOLVE_FEATURE_DISCOVERY_SEARCH' => have_attributes(value: 'resolve_feature_discovery_search')
+      'RESOLVE_FEATURE_DISCOVERY_SEARCH' => have_attributes(value: 'resolve_feature_discovery_search'),
+      'TRIGGER_SLACK_DUO' => have_attributes(value: 'trigger_slack_duo'),
+      'FIX_CODE' => have_attributes(value: 'fix_code'),
+      'REFACTOR_CODE' => have_attributes(value: 'refactor_code'),
+      'WRITE_TESTS' => have_attributes(value: 'write_tests'),
+      'EXPLAIN_CODE' => have_attributes(value: 'explain_code')
     )
+  end
+
+  it 'marks deprecated events as old data only' do
+    expect(described_class.values['RESOLVE_FEATURE_DISCOVERY_SEARCH'].description)
+      .to eq('Feature discovery search was resolved. Old data only.')
   end
 end

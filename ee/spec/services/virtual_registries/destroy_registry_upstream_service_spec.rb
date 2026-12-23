@@ -9,8 +9,8 @@ RSpec.describe ::VirtualRegistries::DestroyRegistryUpstreamService, feature_cate
   let(:service) { described_class.new(registry_upstream: registry_upstream, current_user: current_user) }
 
   describe '#available?' do
-    it 'raises NotImplementedError' do
-      expect { service.send(:available?) }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { service.send(:available?) }.to raise_error(::Gitlab::AbstractMethodError)
     end
   end
 end

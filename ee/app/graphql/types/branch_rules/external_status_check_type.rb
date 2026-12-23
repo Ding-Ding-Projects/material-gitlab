@@ -6,6 +6,7 @@ module Types
       graphql_name 'ExternalStatusCheck'
       description 'Describes an external status check.'
       authorize :read_external_status_check
+      authorize_granular_token permissions: :read_external_status_check, boundary: :project, boundary_type: :project
       accepts ::MergeRequests::ExternalStatusCheck
 
       field :id,

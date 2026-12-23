@@ -11,7 +11,7 @@ RSpec.describe BulkImports::ProcessService, feature_category: :importers do
   before do
     allow(BulkImports::SourceInternalUserFinder).to receive(:new)
       .and_return(source_internal_user_finder)
-    allow(source_internal_user_finder).to receive(:set_ghost_user_id)
+    allow(source_internal_user_finder).to receive(:fetch_and_cache_ghost_id_from_source_instance)
   end
 
   context 'when importing a project' do

@@ -12,8 +12,6 @@ module Geo
     ### Remove it after data migration
     # Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/371667
     #
-    # rubocop:disable Gitlab/NoCodeCoverageComment
-    # :nocov: undercoverage spec keeps failing here but this method is covered with tests
     def state
       case value = read_attribute('state')
       when '0', 'pending', nil
@@ -28,9 +26,38 @@ module Geo
         value
       end
     end
-    # :nocov:
-    # rubocop:enable Gitlab/NoCodeCoverageComment
     ### Remove it after data migration
+
+    # Mark the registry as failed using atomic conditions, setting the same
+    # fields as failed!. If the state is no longer started, pending! was called
+    # during the sync, so the caller needs to reschedule a new sync.
+    #
+    # @param [String] message error information
+    # @param [StandardError] error exception
+    # @return [Boolean] whether the update was successful
+    def mark_failed_atomically(message:, error: nil)
+      failure = message
+      failure += ": #{error.message}" if error.respond_to?(:message)
+      failed_retry_count = retry_count + 1
+
+      num_rows = self.class
+                     .where(self.class.model_foreign_key => model_record_id)
+                     .with_state(:started)
+                     .update_all(
+                       state: Geo::ReplicableRegistry::STATE_VALUES[:failed],
+                       last_sync_failure: failure.truncate(255),
+                       retry_count: failed_retry_count,
+                       retry_at: next_retry_time(failed_retry_count, custom_max_retry_wait_time)
+                     )
+
+      return false unless num_rows > 0
+
+      log_warning("Sync state transition", {
+        registry_id: id, model_record_id: model_record_id, from: 'started', to: 'failed'
+      })
+
+      true
+    end
 
     class << self
       include Delay
@@ -57,6 +84,11 @@ module Geo
         value = set_state(state)
 
         where(state: value)
+      end
+
+      override :raw_state_values
+      def raw_state_values(state)
+        set_state(state)
       end
 
       def set_state(state)

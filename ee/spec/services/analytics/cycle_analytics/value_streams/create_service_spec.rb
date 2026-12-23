@@ -103,7 +103,7 @@ RSpec.describe Analytics::CycleAnalytics::ValueStreams::CreateService, feature_c
 
           expect(result).not_to be_success
           stream = result.payload[:value_stream]
-          expect(stream.errors.added?(:stages, :taken)).to eq(true)
+          expect(stream.errors.added?(:stages, :taken)).to be(true)
         end
       end
 

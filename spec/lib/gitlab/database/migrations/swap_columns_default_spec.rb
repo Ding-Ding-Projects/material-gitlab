@@ -41,8 +41,8 @@ RSpec.describe Gitlab::Database::Migrations::SwapColumnsDefault, feature_categor
 
       it 'swaps the default correctly' do
         expect { execute_service }
-          .to change { find_column_by(column1).default }.to('100')
-          .and change { find_column_by(column2).default }.to('8')
+          .to change { column_default(column1) }.to('100')
+          .and change { column_default(column2) }.to('8')
           .and not_change { find_column_by(column1).default_function }.from(nil)
           .and not_change { find_column_by(column2).default_function }.from(nil)
       end
@@ -72,9 +72,9 @@ RSpec.describe Gitlab::Database::Migrations::SwapColumnsDefault, feature_categor
       it 'swaps the default correctly' do
         recorder = nil
         expect { recorder = ActiveRecord::QueryRecorder.new { execute_service } }
-          .to change { find_column_by(column1).default }.to('100')
+          .to change { column_default(column1) }.to('100')
           .and change { find_column_by(column1).default_function }.to(nil)
-          .and change { find_column_by(column2).default }.to(nil)
+          .and change { column_default(column2) }.to(nil)
           .and change {
             find_column_by(column2).default_function
           }.to("nextval('_test_swap_columns_and_defaults_seq'::regclass)")
@@ -101,9 +101,9 @@ RSpec.describe Gitlab::Database::Migrations::SwapColumnsDefault, feature_categor
       it 'does nothing' do
         recorder = nil
         expect { recorder = ActiveRecord::QueryRecorder.new { execute_service } }
-          .to not_change { find_column_by(column1).default }
+          .to not_change { column_default(column1) }
           .and not_change { find_column_by(column1).default_function }
-          .and not_change { find_column_by(column2).default }
+          .and not_change { column_default(column2) }
           .and not_change { find_column_by(column2).default_function }
         expect(recorder.log).not_to include(/ALTER TABLE/)
       end
@@ -113,6 +113,12 @@ RSpec.describe Gitlab::Database::Migrations::SwapColumnsDefault, feature_categor
 
     def find_column_by(name)
       connection.columns(table).find { |c| c.name == name.to_s }
+    end
+
+    # Rails 8.1 type-casts column defaults, so an integer default reads back
+    # as 100 rather than "100". Compare them by value, not by type.
+    def column_default(name)
+      find_column_by(name).default&.to_s
     end
   end
 end

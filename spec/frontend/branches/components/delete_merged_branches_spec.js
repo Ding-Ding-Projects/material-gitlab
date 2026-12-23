@@ -67,13 +67,16 @@ describe('Delete merged branches component', () => {
       );
     });
 
-    it('opens modal when clicked', () => {
-      createComponent(mount, stubsData);
-      const deleteItem = findDropdown().props('items')[0];
+    describe('when clicked', () => {
+      beforeEach(() => {
+        createComponent(mount, stubsData);
+        const deleteItem = findDropdown().props('items')[0];
+        deleteItem.action();
+      });
 
-      deleteItem.action();
-
-      expect(modalShowSpy).toHaveBeenCalled();
+      it('opens modal', () => {
+        expect(modalShowSpy).toHaveBeenCalled();
+      });
     });
   });
 
@@ -119,31 +122,91 @@ describe('Delete merged branches component', () => {
       expect(findConfirmationButton().props('disabled')).toBe(true);
     });
 
-    it('keeps disabled state when wrong input is provided', async () => {
-      findFormInput().vm.$emit('input', 'hello');
-      await nextTick();
-      expect(findConfirmationButton().props('disabled')).toBe(true);
+    describe('when wrong input is provided', () => {
+      beforeEach(async () => {
+        findFormInput().vm.$emit('input', 'hello');
+        await nextTick();
+      });
+
+      it('keeps disabled state', () => {
+        expect(findConfirmationButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('enables the button when correct input is provided', async () => {
-      findFormInput().vm.$emit('input', 'delete');
-      await nextTick();
-      expect(findConfirmationButton().props('disabled')).toBe(false);
+    describe('when correct input is provided', () => {
+      beforeEach(async () => {
+        findFormInput().vm.$emit('input', 'delete');
+        await nextTick();
+      });
+
+      it('enables the button', () => {
+        expect(findConfirmationButton().props('disabled')).toBe(false);
+      });
     });
 
-    it('calls hide on the modal when cancel button is clicked', () => {
-      findCancelButton().vm.$emit('click');
+    describe('when cancel button is clicked', () => {
+      beforeEach(() => {
+        findCancelButton().vm.$emit('click');
+      });
 
-      expect(modalHideSpy).toHaveBeenCalled();
+      it('calls hide on the modal', () => {
+        expect(modalHideSpy).toHaveBeenCalled();
+      });
     });
 
-    it('resets the input field when the modal is closed', async () => {
+    it('resets the input field once the modal is closed', async () => {
       const inputValue = 'hello';
       findFormInput().vm.$emit('input', inputValue);
       await nextTick();
+
       expect(findFormInput().props('value')).toBe(inputValue);
       await findModal().vm.$emit('hidden');
       expect(findFormInput().props('value')).toBe('');
+    });
+  });
+
+  describe('with a translated confirmation message', () => {
+    const enterConfirmation = async (value) => {
+      findFormInput().vm.$emit('input', value);
+      await nextTick();
+    };
+
+    beforeEach(() => {
+      jest.replaceProperty(
+        DeleteMergedBranches.i18n,
+        'confirmationMessage',
+        'Gib zur Bestätigung Folgendes ein: %{code}.',
+      );
+      createComponent(shallowMountExtended, stubsData);
+    });
+
+    it('renders the untranslated delete keyword inside the translated message', () => {
+      expect(findModal().text()).toContain('Gib zur Bestätigung Folgendes ein: delete.');
+      expect(
+        findModal()
+          .findAll('code')
+          .map((code) => code.text()),
+      ).toContain('delete');
+    });
+
+    describe('when the translated delete keyword is entered', () => {
+      beforeEach(async () => {
+        await enterConfirmation('löschen');
+      });
+
+      it('keeps the button disabled', () => {
+        expect(findConfirmationButton().props('disabled')).toBe(true);
+      });
+    });
+
+    describe('when the delete keyword is entered with different casing and surrounding whitespace', () => {
+      beforeEach(async () => {
+        await enterConfirmation(' DELETE ');
+      });
+
+      it('enables the button', () => {
+        expect(findConfirmationButton().props('disabled')).toBe(false);
+      });
     });
   });
 });

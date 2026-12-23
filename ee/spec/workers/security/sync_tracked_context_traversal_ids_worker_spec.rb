@@ -14,6 +14,20 @@ RSpec.describe Security::SyncTrackedContextTraversalIdsWorker, feature_category:
 
   it_behaves_like 'an idempotent worker'
 
+  it 'has the correct concurrency limit' do
+    expect(described_class.get_concurrency_limit).to eq(25)
+  end
+
+  describe 'deferring on database health' do
+    it 'watches the security_project_tracked_contexts table on the sec database' do
+      expect(described_class.database_health_check_attrs).to include(
+        gitlab_schema: :gitlab_sec,
+        tables: [:security_project_tracked_contexts],
+        delay_by: 1.minute
+      )
+    end
+  end
+
   it 'changes the traversal_ids of the record' do
     tracked_context.update_column(:traversal_ids, [])
 

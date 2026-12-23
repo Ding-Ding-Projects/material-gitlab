@@ -32,6 +32,13 @@ RSpec.describe 'Gitlab OAuth2 Device Authorization Grant', feature_category: :sy
       allow(instance).to receive(:organization).and_return(organization)
     end
     sign_in(user)
+
+    # verification_uri is generated via Gitlab::Routing.url_helpers, which
+    # uses Rails' default_url_options host rather than the request host.
+    # Align it with the integration test session's actual default host so
+    # posting back to verification_uri hits the same session/cookies.
+    allow(Gitlab::Application.routes).to receive(:default_url_options)
+      .and_return(protocol: 'http', host: 'www.example.com', script_name: '')
   end
 
   def fetch_device_code
@@ -55,11 +62,12 @@ RSpec.describe 'Gitlab OAuth2 Device Authorization Grant', feature_category: :sy
 
   describe 'Device Authorization Request' do
     context 'with valid client_id and scope' do
-      it 'returns device code and verification URI' do
+      it 'returns device code and verification URI', :aggregate_failures do
         response_body = fetch_device_code
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(response_body).to include('device_code', 'user_code', 'verification_uri', 'expires_in')
+        expect(response_body).to include('device_code', 'user_code', 'expires_in')
+        expect(response_body['verification_uri']).to eq('http://www.example.com/oauth/device')
         expect(json_response['expires_in']).to be(300) # device_code_expires_in default
       end
     end
@@ -70,6 +78,22 @@ RSpec.describe 'Gitlab OAuth2 Device Authorization Grant', feature_category: :sy
 
         expect(response).to have_gitlab_http_status(:unauthorized)
         expect(json_response['error']).to eq('invalid_client')
+      end
+    end
+
+    context 'when relative_url_root is configured' do
+      before do
+        allow(Gitlab::Application.routes).to receive(:default_url_options)
+          .and_return(protocol: 'http', host: 'www.example.com', script_name: '/gitlab')
+      end
+
+      it 'includes relative_url_root in verification_uri and verification_uri_complete',
+        :aggregate_failures do
+        response_body = fetch_device_code
+
+        expect(response_body['verification_uri']).to eq('http://www.example.com/gitlab/oauth/device')
+        expect(response_body['verification_uri_complete'])
+          .to start_with('http://www.example.com/gitlab/oauth/device?user_code=')
       end
     end
 
@@ -129,6 +153,63 @@ RSpec.describe 'Gitlab OAuth2 Device Authorization Grant', feature_category: :sy
         expect(token_response).to include('access_token', 'token_type', 'expires_in', 'refresh_token')
         expect(json_response['expires_in']).to be(Gitlab::CurrentSettings.oauth_access_token_expires_in)
       end
+
+      it 'returns a routable access token for the user and organization' do
+        verify_device_code(device_code_response)
+        token_response = fetch_access_token(device_code)
+
+        expect(Authn::TokenField::Decoders::V1::RoutablePayload.new(token_response['access_token']).decode)
+          .to include('o' => organization.id, 'u' => user.id)
+      end
+    end
+
+    context 'when the grants the user approved were revoked after the approval' do
+      before do
+        verify_device_code(device_code_response)
+
+        Authn::OauthDeviceGrants::RevokeAllForUserService.new(user, revoked_by: create(:user)).execute
+      end
+
+      it 'refuses the device code and issues no token', :aggregate_failures do
+        fetch_access_token(device_code)
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('invalid_grant')
+        expect(OauthAccessToken.where(resource_owner_id: user.id)).to be_empty
+      end
+
+      it 'refuses the device code on every poll and issues no token', :aggregate_failures do
+        errors = Array.new(2) { fetch_access_token(device_code)['error'] }
+
+        expect(errors).to eq(%w[invalid_grant invalid_grant])
+        expect(OauthAccessToken.where(resource_owner_id: user.id)).to be_empty
+      end
+    end
+
+    context 'when the grants of another user are revoked after the approval' do
+      it 'returns access token' do
+        verify_device_code(device_code_response)
+        Authn::OauthDeviceGrants::RevokeAllForUserService.new(create(:user), revoked_by: user).execute
+
+        fetch_access_token(device_code)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the grant is revoked after the token request has read it' do
+      it 'issues no token', :aggregate_failures do
+        verify_device_code(device_code_response)
+        allow_next_found_instance_of(Doorkeeper::DeviceAuthorizationGrant::DeviceGrant) do |grant|
+          allow(grant).to receive(:transaction).and_wrap_original do |original, *args, &block|
+            Authn::OauthDeviceGrants::RevokeAllForUserService.new(user, revoked_by: user).execute
+            original.call(*args, &block)
+          end
+        end
+
+        expect { fetch_access_token(device_code) }.to raise_error(ActiveRecord::RecordNotFound)
+        expect(OauthAccessToken.where(resource_owner_id: user.id)).to be_empty
+      end
     end
 
     context 'with invalid device code' do
@@ -181,6 +262,79 @@ RSpec.describe 'Gitlab OAuth2 Device Authorization Grant', feature_category: :sy
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response.body).to include('The user code is invalid')
+    end
+  end
+
+  describe 'for a granular application', :aggregate_failures do
+    let_it_be(:group) { create(:group, organization: organization) }
+    let_it_be(:granular_application) do
+      create(:oauth_application, :granular, :with_device_code_enabled, redirect_uri: 'urn:ietf:wg:oauth:2.0:oob',
+        confidential: false, scopes: 'api', boundary: Authz::Boundary.for(group), permissions: :read_group)
+    end
+
+    let(:client_id) { granular_application.uid }
+    let(:device_authorization_params) { { client_id: client_id, scope: 'api' } }
+    let(:device_code_response) { fetch_device_code }
+
+    def active_grant
+      Authz::OauthConsentGrant.active_for_user_and_application(user.id, granular_application.id)
+    end
+
+    it 'records the consent grant and mints a granular token' do
+      verify_device_code(device_code_response)
+
+      expect(active_grant).to be_doorkeeper
+
+      token_response = fetch_access_token(device_code_response['device_code'])
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(token_response['scope']).to eq('granular')
+    end
+
+    it 'lists the declared permissions on the confirmation page' do
+      post confirm_oauth_device_path, params: { user_code: device_code_response['user_code'] }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to have_testid('granular-scopes', text: group.full_path)
+      expect(response.body).to have_testid('granular-scopes', text: 'Group: Read')
+    end
+
+    context 'when the consent grant cannot be recorded' do
+      before do
+        allow_next_instance_of(Authz::OauthConsentGrants::CreateService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'error'))
+        end
+      end
+
+      it 'does not authorize the device' do
+        verify_device_code(device_code_response)
+        follow_redirect!
+
+        expect(response.body).to include('Your consent for this application could not be recorded')
+
+        fetch_access_token(device_code_response['device_code'])
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('authorization_pending')
+
+        device_grant = Doorkeeper::DeviceAuthorizationGrant::DeviceGrant
+          .by_device_code(device_code_response['device_code'])
+        expect(device_grant.scopes.to_s).to eq('api')
+      end
+    end
+
+    context 'when the granular_oauth_tokens feature flag is disabled' do
+      before do
+        stub_feature_flags(granular_oauth_tokens: false)
+      end
+
+      it 'mints a legacy token and records no consent grant' do
+        verify_device_code(device_code_response)
+        token_response = fetch_access_token(device_code_response['device_code'])
+
+        expect(token_response['scope']).to eq('api')
+        expect(active_grant).to be_nil
+      end
     end
   end
 end

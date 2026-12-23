@@ -17,6 +17,47 @@ RSpec.describe Geo::BaseRegistry, :geo, feature_category: :geo_replication do
     end
   end
 
+  describe '.insert_for_model_ids' do
+    it 'inserts a registry for each model ID and returns the new registry IDs' do
+      ids = registry_class.insert_for_model_ids([1, 2])
+
+      expect(ids.size).to eq(2)
+      expect(registry_class.pluck(:file_id)).to contain_exactly(1, 2)
+    end
+
+    it 'inserts in id order' do
+      expect(registry_class).to receive(:bulk_insert!)
+        .with(satisfy { |records| records.map(&:file_id) == [1, 2, 3] }, returns: :ids, skip_duplicates: true)
+        .and_call_original
+
+      registry_class.insert_for_model_ids([3, 1, 2])
+    end
+
+    context 'when a registry already exists for one of the model IDs' do
+      it 'skips the duplicate and inserts the rest of the batch' do
+        registry_class.insert_for_model_ids([1])
+
+        expect { registry_class.insert_for_model_ids([1, 2]) }
+          .to change { registry_class.count }.by(1)
+
+        expect(registry_class.pluck(:file_id)).to contain_exactly(1, 2)
+      end
+    end
+
+    context 'when registries already exist for all of the model IDs' do
+      it 'returns an empty array without raising' do
+        registry_class.insert_for_model_ids([1, 2])
+
+        ids = nil
+
+        expect { ids = registry_class.insert_for_model_ids([1, 2]) }
+          .not_to change { registry_class.count }
+
+        expect(ids).to eq([])
+      end
+    end
+  end
+
   describe '.graphql_enum_key' do
     it 'generates GraphQL enum key from class name' do
       expect(described_class.graphql_enum_key).to eq('BASE_REGISTRY')

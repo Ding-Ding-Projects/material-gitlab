@@ -236,16 +236,23 @@ describe('three_nodes', () => {
       );
     });
 
-    it('is a no-op when nodeGeometry is null', () => {
-      expect(() =>
-        resetHighlighting({
-          nodes: [],
-          nodeGeometry: null,
-          originalNodeColors: null,
-          connections: [],
-          nodeLabelsGroup: createMockGroup(),
-        }),
-      ).not.toThrow();
+    describe('when nodeGeometry is null', () => {
+      let reset;
+
+      beforeEach(() => {
+        reset = () =>
+          resetHighlighting({
+            nodes: [],
+            nodeGeometry: null,
+            originalNodeColors: null,
+            connections: [],
+            nodeLabelsGroup: createMockGroup(),
+          });
+      });
+
+      it('is a no-op', () => {
+        expect(reset).not.toThrow();
+      });
     });
   });
 

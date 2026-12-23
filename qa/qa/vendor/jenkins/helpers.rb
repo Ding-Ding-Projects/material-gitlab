@@ -20,9 +20,9 @@ module QA
           check_network_error(response)
           set_cookies(response)
 
-          unless (data = try_parse(response.body))
-            raise NotParseableError, "Code: #{response.code}\nBody: #{response.body}"
-          end
+          data = try_parse(response.body)
+
+          raise NotParseableError, "Code: #{response.code}\nBody: #{response.body}" unless data
 
           data
         end

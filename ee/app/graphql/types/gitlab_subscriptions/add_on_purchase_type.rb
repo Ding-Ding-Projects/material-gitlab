@@ -6,7 +6,13 @@ module Types
       graphql_name 'AddOnPurchase'
       description 'Represents AddOn purchase for Namespace'
 
-      authorize :admin_add_on_purchase
+      authorize :read_add_on_purchase
+
+      authorize_granular_token permissions: :read_add_on_purchase,
+        boundaries: [
+          { boundary: :namespace, boundary_type: :group },
+          { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+        ]
 
       field :id, ::Types::GlobalIDType[::GitlabSubscriptions::AddOnPurchase],
         null: false, description: 'ID of AddOnPurchase.'

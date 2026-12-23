@@ -30,8 +30,8 @@ export default {
   computed: {
     formFieldProps() {
       return {
-        'aria-label': this.$options.i18n.replyText,
-        placeholder: this.$options.i18n.placeholderText,
+        'aria-label': s__('ComplianceViolation|Reply to comment'),
+        placeholder: s__('ComplianceViolation|Write a comment or drag your files here…'),
         id: `compliance-violation-reply-${this.discussionId}`,
         name: `compliance-violation-reply-${this.discussionId}`,
       };
@@ -125,8 +125,6 @@ export default {
     },
   },
   i18n: {
-    replyText: s__('ComplianceViolation|Reply to comment'),
-    placeholderText: s__('ComplianceViolation|Write a comment or drag your files here…'),
     createReplyError: s__(
       'ComplianceViolation|Something went wrong when creating the reply. Please try again.',
     ),

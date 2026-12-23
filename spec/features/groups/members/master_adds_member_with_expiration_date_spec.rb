@@ -7,13 +7,12 @@ RSpec.describe 'Groups > Members > Owner adds member with expiration date', :js,
   include Features::InviteMembersModalHelpers
 
   let_it_be(:user1) { create(:user, name: 'John Doe') }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, owners: user1) }
   let_it_be(:expiration_date) { 5.days.from_now.to_date }
 
   let(:new_member) { create(:user, name: 'Mary Jane') }
 
   before do
-    group.add_owner(user1)
     sign_in(user1)
   end
 

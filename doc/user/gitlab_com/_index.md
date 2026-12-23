@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab.com settings
 description: Configuration for the GitLab.com instance.
 ---
@@ -26,11 +26,12 @@ the default value [is the same as for GitLab Self-Managed instances](../../admin
 
 | Setting                                                                                                                                                                                                            | GitLab.com default |
 |--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
-| [Repository size including LFS](../../administration/settings/account_and_limit_settings.md#repository-size-limit)                                                                                                 | 10 GB              |
+| [Repository size including LFS](../storage_usage_quotas.md#free-limit) - Free                                                                                                                                      | 10 GiB             |
+| [Repository size including LFS](../storage_usage_quotas.md#fixed-project-limit) - Premium and Ultimate                                                                                                             | 500 GiB            |
 | [Maximum import size](../project/settings/import_export.md#import-a-project-and-its-data)                                                                                                                          | 5 GiB              |
 | [Maximum export size](../project/settings/import_export.md#export-a-project-and-its-data)                                                                                                                          | 40 GiB             |
 | [Maximum remote file size for imports from external object storages](../../administration/settings/import_and_export_settings.md#maximum-remote-file-size-for-imports)                                             | 10 GiB             |
-| [Maximum download file size when importing from source GitLab instances by direct transfer](../../administration/settings/import_and_export_settings.md#maximum-download-file-size-for-imports-by-direct-transfer) | 5 GiB              |
+| [Maximum download file size when importing from source GitLab instances by direct transfer](../../administration/settings/import_and_export_settings.md#maximum-download-file-size-for-imports-by-direct-or-offline-transfer) | 5 GiB              |
 | Maximum attachment size                                                                                                                                                                                            | 100 MiB            |
 | [Maximum decompressed file size for imported archives](../../administration/settings/import_and_export_settings.md#maximum-decompressed-file-size-for-imported-archives)                                           | 25 GiB             |
 | [Maximum push size](../../administration/settings/account_and_limit_settings.md#max-push-size)                                                                                                                     | 5 GiB              |
@@ -70,11 +71,13 @@ the related documentation:
 
 | Setting                                                                          | GitLab.com                                                                                                 | Default (GitLab Self-Managed) |
 |----------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------|-------------------------------|
+| Artifacts CDN domain name                                                        | `cdn.artifacts.gitlab-static.net`                                                                          |                               |
 | Artifacts maximum size (compressed)                                              | 1 GB                                                                                                       | See [Maximum artifacts size](../../administration/cicd/limits.md#maximum-artifacts-size). |
 | Artifacts [expiry time](../../ci/yaml/_index.md#artifactsexpire_in)              | 30 days unless otherwise specified                                                                         | See [Default artifacts expiration](../../administration/settings/continuous_integration.md#set-default-artifacts-expiration). Artifacts created before June 22, 2020 have no expiry. |
 | Security scan [finding](../application_security/detect/security_scanning_results.md) retention   | 30 days                                                                                                    | See [Security scan retention period](../../administration/settings/security_and_compliance.md#security-scan-retention-period). |
 | Scheduled Pipeline Cron                                                          | `*/5 * * * *`                                                                                              | See [Pipeline schedules advanced configuration](../../administration/cicd/limits.md#maximum-scheduled-pipeline-frequency). |
 | Maximum jobs in a single pipeline                                                | `500` for Free tier, `1000` for all trial tiers, `1500` for Premium, and `2000` for Ultimate.              | See [Maximum number of jobs in a pipeline](../../administration/cicd/limits.md#maximum-number-of-jobs-in-a-pipeline). |
+| Maximum jobs defined in a pipeline configuration                                 | `3000`                                                                                                     | See [Maximum number of jobs defined in a pipeline configuration](../../administration/cicd/limits.md#maximum-number-of-jobs-defined-in-a-pipeline-configuration). |
 | Maximum jobs in active pipelines                                                 | `500` for Free tier, `1000` for all trial tiers, `20000` for Premium, and `60000` for Ultimate.            | See [Number of jobs in active pipelines](../../administration/cicd/limits.md#number-of-jobs-in-active-pipelines). |
 | Maximum CI/CD subscriptions to a project                                         | `2`                                                                                                        | See [Number of CI/CD subscriptions to a project](../../administration/cicd/limits.md#number-of-cicd-subscriptions-to-a-project). |
 | Maximum number of pipeline triggers in a project                                 | `25000`                                                                                                    | See [Limit the number of pipeline triggers](../../administration/cicd/limits.md#limit-the-number-of-pipeline-triggers). |
@@ -85,7 +88,34 @@ the related documentation:
 | Maximum test cases for each [unit test report](../../ci/testing/unit_test_reports.md) | `500000`                                                                                              | Unlimited.                    |
 | Maximum registered runners                                                       | Free tier: `50` for each group and `50`for each project<br/>All paid tiers: `1000` for each group and `1000` for each project | See [Number of registered runners for each scope](../../administration/cicd/limits.md#number-of-registered-runners-for-groups-and-projects). |
 | Limit of dotenv variables                                                        | Free tier: `50`<br>Premium tier: `100`<br>Ultimate tier: `150`                                             | See [Limit dotenv variables](../../administration/cicd/limits.md#limit-dotenv-variables). |
+| Maximum number of CI/CD inputs in a single pipeline                              | `20`                                                                                                       | See [Maximum number of CI/CD inputs](../../administration/cicd/limits.md#maximum-number-of-cicd-inputs). |
+| Maximum pipeline variables in a pipeline                                         | `1200`                                                                                                     | See [Limit pipeline variables](../../administration/cicd/limits.md#limit-pipeline-variables). |
+| Maximum size of a CI/CD variable value                                           | `128 KiB`, or `1 MiB` for file type variables                                                              | See [Limit CI/CD variable values](../../administration/cicd/limits.md#limit-cicd-variable-values). |
+| Maximum CI/CD variables in a project                                             | `8000`                                                                                                     | See [Group and project CI/CD variable limits](../../administration/cicd/limits.md#group-and-project-cicd-variable-limits). |
+| Maximum CI/CD variables in a group                                               | `1000`                                                                                                     | See [Group and project CI/CD variable limits](../../administration/cicd/limits.md#group-and-project-cicd-variable-limits). |
+| Maximum job variables in a job                                                   | `200`                                                                                                      | See [Limit job variables](../../administration/cicd/limits.md#limit-job-variables). |
+| Maximum variables in a pipeline schedule                                         | `1200`                                                                                                     | See [Limit pipeline schedule variables](../../administration/cicd/limits.md#limit-pipeline-schedule-variables). |
 | Maximum downstream pipeline trigger rate (for a given project, user, and commit) | `350` each minute                                                                                          | See [Maximum downstream pipeline trigger rate](../../administration/cicd/limits.md#limit-downstream-pipeline-trigger-rate). |
+| Maximum pipeline cancellation rate per pipeline (for a given user) | `5` each minute   | See [Pipeline cancellation rate limits](../../administration/cicd/limits.md#pipeline-cancellation-rate-limits). |
+| Maximum pipeline cancellation rate per project (for a given user)  | `120` each minute | See [Pipeline cancellation rate limits](../../administration/cicd/limits.md#pipeline-cancellation-rate-limits). |
+| Maximum pipeline retry rate per pipeline (for a given user) | `5` each minute   | See [Pipeline retry rate limits](../../administration/cicd/limits.md#pipeline-retry-rate-limits). |
+| Maximum pipeline retry rate per project (for a given user)  | `200` each minute | See [Pipeline retry rate limits](../../administration/cicd/limits.md#pipeline-retry-rate-limits). |
+| Maximum pipeline schedule change rate per user | `300` each minute | See [Pipeline schedule management rate limits](../../administration/cicd/limits.md#pipeline-schedule-management-rate-limits). |
+| Maximum pipeline trigger token change rate per user | `300` each minute | See [Pipeline trigger token management rate limits](../../administration/cicd/limits.md#pipeline-trigger-token-management-rate-limits). |
+| Maximum merge train removal rate per user | `30` each minute | See [Merge train removal rate limits](../../administration/cicd/limits.md#merge-train-removal-rate-limits). |
+| Maximum job retry rate per job (for a given user)                                | `3` each minute                                                                                            | See [Job retry and manual job run rate limits](../../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits). |
+| Maximum job retry rate per project (for a given user)                            | `320` each minute                                                                                          | See [Job retry and manual job run rate limits](../../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits). |
+| Maximum manual job run rate per job (for a given user)                           | `3` each minute                                                                                            | See [Job retry and manual job run rate limits](../../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits). |
+| Maximum manual job run rate per project (for a given user)                       | `200` each minute                                                                                          | See [Job retry and manual job run rate limits](../../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits). |
+| Maximum pipeline deletion rate per pipeline (for a given user) | `5` each minute   | See [Pipeline deletion rate limits](../../administration/cicd/limits.md#pipeline-deletion-rate-limits). |
+| Maximum pipeline deletion rate per project (for a given user)  | `400` each minute | See [Pipeline deletion rate limits](../../administration/cicd/limits.md#pipeline-deletion-rate-limits). |
+| Maximum job erasure rate per job (for a given user)                              | `5` each minute                                                                                            | See [Job erasure rate limits](../../administration/cicd/limits.md#job-erasure-rate-limits). |
+| Maximum job erasure rate per project (for a given user)                          | `400` each minute                                                                                          | See [Job erasure rate limits](../../administration/cicd/limits.md#job-erasure-rate-limits). |
+| Maximum job cancellation rate per job (for a given user)                         | `5` each minute                                                                                            | See [Job cancellation rate limits](../../administration/cicd/limits.md#job-cancellation-rate-limits). |
+| Maximum job cancellation rate per project (for a given user)                     | `150` each minute                                                                                          | See [Job cancellation rate limits](../../administration/cicd/limits.md#job-cancellation-rate-limits). |
+| Maximum runner job list rate filtered by completed status (for a given user) | `330` each minute | See [Runner job list rate limits](../../administration/cicd/limits.md#runner-job-list-rate-limits). |
+| Maximum runner job list rate filtered to user projects (for a given user) | `330` each minute | See [Runner job list rate limits for user projects](../../administration/cicd/limits.md#runner-job-list-rate-limits-for-user-projects). |
+| Maximum runner managers listed (for a given user) | `300000` each minute | See [Runner manager list rate limits](../../administration/cicd/limits.md#runner-manager-list-rate-limits). |
 | Maximum number of downstream pipelines in a pipeline's hierarchy tree            | `1000`                                                                                                     | See [Limit pipeline hierarchy size](../../administration/cicd/limits.md#limit-pipeline-hierarchy-size). |
 | Maximum number of pipeline creation requests per project, commit, and user (per minute) | `25`                                                                                                | See [pipeline creation rate limits](../../administration/cicd/limits.md#pipeline-creation-rate-limits). |
 
@@ -194,7 +224,7 @@ Some settings for [GitLab Pages](../project/pages/_index.md) differ from the
 The maximum size of your Pages site depends on the maximum artifact size,
 which is part of the [GitLab CI/CD settings](#cicd).
 
-[Rate limits](#rate-limits-on-gitlabcom) also exist for GitLab Pages.
+[Rate limits](rate_limits.md#current-rate-limits) also exist for GitLab Pages.
 
 ## GitLab.com at scale
 
@@ -229,7 +259,7 @@ High Performance TCP/HTTP Load Balancer:
 
 ### Prometheus
 
-Prometheus complete our monitoring stack:
+Prometheus completes our monitoring stack:
 
 - [`gitlab-cookbooks` / `gitlab-prometheus` · GitLab](https://gitlab.com/gitlab-cookbooks/gitlab-prometheus)
 
@@ -301,12 +331,10 @@ repository mirroring come from these IP addresses. You should allow these connec
 - Outgoing connections from CI/CD runners - We don't provide static IP addresses for outgoing
   connections from CI/CD runners. However, these guidelines can help:
   - Linux GPU-enabled and Linux Arm64 runners are deployed into Google Cloud, in `us-central1`.
-  - Other GitLab.com instance runners are deployed into Google Cloud in `us-east1`.
+  - Other GitLab.com instance runners are deployed into Google Cloud in `us-east1`, `us-east4`, and `us-east5`.
   - macOS runners are hosted on AWS in the `us-east-1` region, with runner managers hosted on Google Cloud.
 
-To configure an IP-based firewall, you must allow both [AWS IP address ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html) and [Google Cloud IP address ranges](https://cloud.google.com/compute/docs/faq#find_ip_range).
-
-See how to look up [IP address ranges or CIDR blocks for GCP](https://cloud.google.com/compute/docs/faq#find_ip_range).
+To configure an IP-based firewall, you must allow both [AWS IP address ranges](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html) and [Google Cloud IP address ranges](https://docs.cloud.google.com/compute/docs/faq#find_ip_range).
 
 ## Maximum number of reviewers and assignees
 
@@ -370,8 +398,8 @@ Settings related to the deletion of projects and groups.
 
 {{< history >}}
 
-- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in 18.0.
-- [Increased deletion period](https://gitlab.com/groups/gitlab-org/-/work_items/17375) from seven days to 30 days in 18.0.2.
+- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in GitLab 18.0.
+- Deletion period [changed](https://gitlab.com/groups/gitlab-org/-/work_items/17375) from seven days to 30 days in GitLab 18.0.2.
 
 {{< /history >}}
 
@@ -420,162 +448,12 @@ GitLab.com uses the default of 60 seconds for [Puma request timeouts](../../admi
 
 ## Rate limits on GitLab.com
 
-> [!note]
-> See [Rate limits](../../rate_limits/_index.md) for administrator
-> documentation.
+Rate limits on GitLab.com vary by subscription plan and apply both per user and per top-level
+group. Each plan has an hourly limit that governs your usage and a per-minute burst limit, and the
+hourly limit takes precedence. Authenticated requests receive your plan's full allowance.
 
-When a request is rate limited, GitLab responds with a `429` status
-code. The client should wait before attempting the request again. There
-may also be informational headers with this response detailed in
-[rate limiting responses](#rate-limiting-responses). Rate limiting responses
-for the Projects, Groups, and Users APIs do not include informational headers.
-
-The following table describes the rate limits for GitLab.com:
-
-| Rate limit                                                       | Setting                         |
-|:-----------------------------------------------------------------|:--------------------------------|
-| Protected paths for an IP address                                | 10 requests each minute         |
-| Raw endpoint traffic for a project, commit, or file path         | 300 requests each minute        |
-| Unauthenticated raw endpoint traffic for a project               | 800 requests each minute        |
-| Unauthenticated traffic from an IP address                       | 500 requests each minute        |
-| Authenticated API traffic for a user                             | 2,000 requests each minute      |
-| Authenticated non-API HTTP traffic for a user                    | 1,000 requests each minute      |
-| Authenticated Git HTTPS traffic for a user                       | 10,000 requests each minute     |
-| Unauthenticated Git HTTPS traffic from an IP address             | 15,000 requests each minute     |
-| All traffic from an IP address                                   | 2,000 requests each minute      |
-| Issue creation                                                   | 200 requests each minute        |
-| Note creation on issues and merge requests                       | 60 requests each minute         |
-| Advanced, project, or group search API for an IP address         | 10 requests each minute         |
-| GitLab Pages requests for an IP address                          | 1,000 requests every 50 seconds |
-| GitLab Pages requests for a GitLab Pages domain                  | 5,000 requests every 10 seconds |
-| GitLab Pages TLS connections for an IP address                   | 1,000 requests every 50 seconds |
-| GitLab Pages TLS connections for a GitLab Pages domain           | 400 requests every 10 seconds   |
-| Pipeline creation requests for a project, user, or commit        | 25 requests each minute         |
-| Alert integration endpoint requests for a project                | 3,600 requests every hour       |
-| GitLab Duo `aiAction`  requests                                  | 160 requests every 8 hours      |
-| [Pull mirroring](../project/repository/mirror/pull.md) intervals | 5 minutes                       |
-| API requests from a user to `/api/v4/users/:id`                  | 300 requests every 10 minutes   |
-| GitLab package hosting system requests for an IP address | 3,000 requests each minute      |
-| GitLab repository files | 500 requests each minute        |
-| User followers requests (`/api/v4/users/:id/followers`)            | 100 requests each minute        |
-| User following requests (`/api/v4/users/:id/following`)            | 100 requests each minute        |
-| User status requests (`/api/v4/users/:user_id/status`)             | 240 requests each minute        |
-| User SSH keys requests (`/api/v4/users/:user_id/keys`)             | 120 requests each minute        |
-| Single SSH key requests (`/api/v4/users/:id/keys/:key_id`)         | 120 requests each minute        |
-| User GPG keys requests (`/api/v4/users/:id/gpg_keys`)              | 120 requests each minute        |
-| Single GPG key requests (`/api/v4/users/:id/gpg_keys/:key_id`)     | 120 requests each minute        |
-| User projects requests (`/api/v4/users/:user_id/projects`)         | 300 requests each minute        |
-| User contributed projects requests (`/api/v4/users/:user_id/contributed_projects`) | 100 requests each minute        |
-| User starred projects requests (`/api/v4/users/:user_id/starred_projects`) | 100 requests each minute        |
-| Projects list requests (`/api/v4/projects`)                        | 2,000 requests every 10 minutes |
-| Group projects requests (`/api/v4/groups/:id/projects`)            | 600 requests each minute        |
-| Single project requests (`/api/v4/projects/:id`)                   | 400 requests each minute        |
-| Groups list requests (`/api/v4/groups`)                            | 200 requests each minute        |
-| Single group requests (`/api/v4/groups/:id`)                       | 400 requests each minute        |
-| Runner jobs requests using a runner token (`/api/v4/jobs/request`) | 2,000 requests each minute      |
-| Runner job trace patch requests using a job token (`/api/v4/jobs/trace`) | 200 requests each minute      |
-| Runner jobs requests using a job token (`/api/v4/jobs/*`)          | 200 requests each minute        |
-| List all project members in a project                              | 200 requests each minute        |
-
-More details are available on the rate limits for
-[protected paths](#protected-paths-throttle) and
-[raw endpoints](../../administration/settings/rate_limits_on_raw_endpoints.md).
-
-GitLab can rate-limit requests at several layers. The rate limits listed here
-are configured in the application. These limits are the most
-restrictive for each IP address.
-
-### Group and project import by uploading export files
-
-To help avoid abuse, GitLab.com uses rate limits:
-
-- Project and group imports.
-- Group and project exports that use files.
-- Export downloads.
-
-For more information, see:
-
-- [Project import/export rate limits](../project/settings/import_export.md#rate-limits).
-- [Group import/export rate limits](../project/settings/import_export.md#rate-limits-1).
-
-### IP blocks
-
-IP blocks can occur when GitLab.com receives unusual traffic from a single
-IP address that the system views as potentially malicious. This can be based on
-rate limit settings. After the unusual traffic ceases, the IP address is
-automatically released depending on the type of block, as described in a
-following section.
-
-If you receive a `403 Forbidden` error for all requests to GitLab.com,
-check for any automated processes that may be triggering a block. For
-assistance, contact [GitLab Support](https://support.gitlab.com)
-with details, such as the affected IP address.
-
-#### Git and container registry failed authentication ban
-
-GitLab.com responds with HTTP status code `403` for 15 minutes when a single IP address
-sends 300 failed authentication requests in a 1-minute period.
-
-This applies only to Git requests and container registry (`/jwt/auth`) requests
-(combined).
-
-This limit:
-
-- Is reset by requests that authenticate successfully. For example, 299
-  failed authentication requests followed by 1 successful request, followed by
-  299 more failed authentication requests, does not trigger a ban.
-- Does not apply to JWT requests authenticated by `gitlab-ci-token`.
-
-No response headers are provided.
-
-`git` requests over `https` always send an unauthenticated request first, which for private repositories results in a `401` error.
-`git` then attempts an authenticated request with a username, password, or access token (if available).
-These requests might lead to a temporary IP block if too many requests are sent simultaneously.
-To resolve this issue, use [SSH keys to communicate with GitLab](../ssh.md).
-
-### Non-configurable limits
-
-For more information about non-configurable rate limits used on GitLab.com, see
-[non-configurable limits](../../rate_limits/non_configurable.md)
-
-### Pagination response headers
-
-For performance reasons, if a query returns more than 10,000 records,
-[GitLab excludes some headers](../../api/rest/_index.md#pagination-response-headers).
-
-### Protected paths throttle
-
-If the same IP address sends more than 10 POST requests in a minute to protected paths, GitLab.com
-returns a `429` HTTP status code.
-
-See the source below for which paths are protected. They include user creation,
-user confirmation, user sign in, and password reset.
-
-[User and IP rate limits](../../administration/settings/user_and_ip_rate_limits.md#response-headers)
-includes a list of the headers responded to blocked requests.
-
-See [Protected Paths](../../administration/settings/protected_paths.md) for more details.
-
-### Rate limiting responses
-
-For information on rate limiting responses, see:
-
-- [List of headers on responses to blocked requests](../../administration/settings/user_and_ip_rate_limits.md#response-headers).
-- [Customizable response text](../../administration/settings/user_and_ip_rate_limits.md#use-a-custom-rate-limit-response).
-
-### SSH maximum number of connections
-
-GitLab.com defines the maximum number of concurrent, unauthenticated SSH
-connections by using the [`MaxStartups` setting](https://man.openbsd.org/sshd_config.5#MaxStartups).
-If more than the maximum number of allowed connections occur concurrently, they
-are dropped and users get
-[an `ssh_exchange_identification` error](../../topics/git/troubleshooting_git.md#ssh_exchange_identification-error).
-
-### Visibility settings
-
-Projects, groups, and snippets have the
-[Internal visibility](../public_access.md#internal-projects-and-groups)
-setting [disabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/12388).
+For each plan's limits, when they take effect, and how to handle a `429 Too Many Requests`
+response, see [GitLab.com rate limits](rate_limits.md).
 
 ## Sidekiq
 
@@ -588,7 +466,7 @@ The current settings are in the
 ## SSH keys and authentication
 
 Settings related to authentication with SSH. For information about maximum connections,
-see [SSH maximum number of connections](#ssh-maximum-number-of-connections).
+see [SSH maximum number of connections](rate_limits.md#ssh-maximum-number-of-connections).
 
 ### Alternative SSH port
 
@@ -626,6 +504,7 @@ In the instance configuration, you see the **SSH host key fingerprints**:
 |------------------|------------------|---------|
 | ECDSA            | `f1:d0:fb:46:73:7a:70:92:5a:ab:5d:ef:43:e2:1c:35` | `SHA256:HbW3g8zUjNSksFbqTiUWPWg2Bq1x8xdGUrliXFzSnUw` |
 | ED25519          | `2e:65:6a:c8:cf:bf:b2:8b:9a:bd:6d:9f:11:5c:12:16` | `SHA256:eUXGGm1YGsMAS7vkcx6JOJdOGHPem5gQp4taiCfCLB8` |
+| MLDSA44_ED25519  | `ab:14:f5:7c:6a:b3:b0:ee:02:d0:65:17:9f:82:c7:b6` | `SHA256:GPQejtZppT30ZIAkUg/zDhPJ8CDF7Zrn7bBE0EJO+co` |
 | RSA              | `b6:03:0e:39:97:9e:d0:e7:24:ce:a3:77:3e:01:42:09` | `SHA256:ROQFvPThGrW4RuWLoL9tq9I9zJ42fK4XywyRtbOz/EQ` |
 
 The first time you connect to a GitLab.com repository, one of these keys is
@@ -643,7 +522,14 @@ To skip manual fingerprint confirmation in SSH, add the following to `.ssh/known
 gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
 gitlab.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCsj2bNKTBSpIYDEGk9KxsGh3mySTRgMtXL583qmBpzeQ+jqCMRgBqB98u3z++J1sKlXHWfM9dyhSevkMwSbhoR8XIq/U0tCNyokEi/ueaBMCvbcTHhO7FcwzY92WK4Yt0aGROY5qX2UKSeOvuP4D6TPqKF1onrSzH9bx9XUf2lEdWT/ia1NEKjunUqu1xOB/StKDHMoX4/OKyIzuS0q/T1zOATthvasJFoPrAjkohTyaDUz2LN5JoH839hViyEG82yB+MjcFV5MU3N1l1QL3cVUCh93xSaua1N85qivl+siMkPGbO5xR/En4iEY6K2XPASUEMaieWVNTRCtJ4S8H+9
 gitlab.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFSMqzJeV9rUzU4kWitGjeR4PWSa29SPqJ1fVkhtj3Hw9xjLVXVYrU9QlYWrOLXBpQ6KWjbjTDTdDkoohFzgbEY=
+gitlab.com ssh-mldsa44-ed25519 AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTkAAAVA0Uz39fSn2FbwvYI1Le2MiR8Xh7UrNeYM9n4jxTKNhkSqi3UwE1WqE45/Qbj2C8jvfi78FaveeBiz47OTBulQFW6e4AmDvsVfH7fRDjrY5Lcyrz8NgpEYcQncofqsA+ugWwtZ+zZQ/fdr9jxCkhQ3BLjGYFnKJofMOIeQRyQet/x4lwme1Q20AwqcDX/dMFE2bglT68M/86W06ShiQTSFYQV2FlgFdIUJDT4d+tFWVAAm6ywf+cZXHVwqdAqZeAGDLIuvpiqRmx5gb2KJlUwPe4XSGxe/tGIYcuCzRhONY2AX/VNKKHxDltf1p5myKenVRgJrIi3PpwXe12jlmDNDVSI3SCyhf55wTXhYBD/OZsxLDevIsffXcejwVud97h6JyH10NveKQjVa2aewkj01H7OgGx573EKpXe9CnImVZX3KZGYF5X5kcewgr868xjgZ68XdjrPMZvFmKjydQ8jBWz0lv22CD1Mq9UANNrDNRbbTC2UpngOVkGR3Ww+8Kqoa9QxTvuer0pOhBy29O20bEUlNY0z8ili38kgZfLdQA2P8RauifITDULMCF3Sm/70O7HKgz4gGNJxDmps3QVbXEfxjuemPVgCoGrce2ERX8nR1FaULpKAHhTDaB0e8eDWaCi4vcZQXo9RbieGBbwoFaYFbyfeVfvyFyg6hO/bHiyBpOdX7ndEtoLsY5I+lLqGaPFpOfh+8b0OFjRj+O7+jUW0NZXcvAYHZ51dRGImq/e1UK+o4UUrRkjDVE/+6QQuSP4qn07bOY0EHXzFufRwrKPq14ViCwfGbUO1tX+UVEeuvfz1IrcEzaFrNFcUT+CxXwPF/In85eRBoMR6tzvbjDsyZ9fyGNkrjMw92VcOHzBGgUKaMc1tRJZeWZGlwgMjhBKx1sf09Q/99LuqYeHwanRI+8PvjOaeE+gIRaIY9kRBeWbdGgYCj/jjmsjiXtxsEkZGWWiUnUGRMUU2UNIL2DvQ3ZcrM6/hB+QhOmotCM5Rmn2+U5sbvudvpTurpWGWOL7zoDOO5nJYQxEOCNrfPPCrcfdXKJyYhAZ90ibZBZ2DtNqlF56qWlUdQTJX0N6KUt+rWrmw6hVchVhwyjRf2LhYjrLfJvRvHow6jmmJ/5i8u2WcHWR9L30i0KqphNmNoxvB5u8GseTCdyVvHoYSsIzSH50d8pCAvP/GIQr6oAAfAGe3AAlJfwvAPyhKCEiy12ezOElj4i4UPTV7QBe2Jt6G0cYtdrfyPZYfuaoGh1+NCLBq5CaFoOWZxEc3NnX0gj7T040Ai+HMap4Jduure2r4+lSKY/hwe/EqcK7sErtzMvV2SsuE83pc+MEOtvMffN1DQrqLtiRd1tuwYAR5mhn6Gdylr+dNNlNuGzMX7+9salZ4nteChaHawBusSJBYSvQY5VdwxkeKz4QHOxnnv8scgmoqDsVkBKFvRPbLxklqqeN6BLcI4IFWJhX8HWb7VDyWFBxSxoPktyoD6FBrWwGO0d5zuZXieJm9/11ifVONA/PXKxWuPE833hG4wP7YrnXd0MptzEuA2lDDrufDpt9ZkfJBmht94jKAYiFMhT+qMn9lJnhj/7h8rb9Gx5FCsGRg9H2yblaffyVQHUT1zYJm4Nl+Krj8ovZ7oG+bQ0iXcTRmvxJwI6dZ2hLgf7WgdtH6P/MCFodOMFh6e695QB5g3S3frm5sAGPSg9fj7mtIEunrqPRul1RUMi1E89MdUroq1kD8GprQsvrBtOOmK3wsTvx5Iz8V+U6Ht+5wIPeXydfGEoDdREsso80yHCF9o
 ```
+
+## Visibility settings
+
+Projects, groups, and snippets have the
+[Internal visibility](../public_access.md#internal-projects-and-groups)
+setting [disabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/12388).
 
 ## Webhooks
 
@@ -672,6 +558,11 @@ When rate limited, a badge appears next to the webhook in the webhook list. On t
 page, a message states how many times per minute the namespace limit was exceeded and when webhooks
 are re-enabled.
 
+System hooks managed by [organization](../organization/_index.md) administrators can be called
+`500` times each minute for each organization. All system hooks in the organization share this limit.
+When the limit is reached, the organization's system hooks are temporarily disabled and
+automatically re-enabled in the next minute.
+
 ### Security policy limits
 
 The maximum number of policies that you can add to a security policy project. These limits apply to each policy type individually. For example, you can have five merge request approval policies and five scan execution policies in the same security policy project.
@@ -687,7 +578,7 @@ The maximum number of policies that you can add to a security policy project. Th
 
 | Setting                                                             | Default for GitLab.com |
 |:--------------------------------------------------------------------|:-----------------------|
-| Number of webhooks                                                  | 100 for each project, 50 for each group (subgroup webhooks are not counted towards parent group limits ) |
+| Number of webhooks                                                  | 100 for each project, 50 for each group (subgroup webhooks are not counted towards parent group limits) |
 | Maximum payload size                                                | 25 MB                  |
 | Timeout                                                             | 10 seconds             |
 | [Parallel Pages deployments](../project/pages/parallel_deployments.md#limits) | 100 extra deployments (Premium tier), 500 extra deployments (Ultimate tier) |

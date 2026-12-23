@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Agent Foundations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 소프트웨어 개발 수명 주기 전반에 걸쳐 작업을 자동화하는 AI 기반 에이전트 및 플로우를 살펴봅시다.
 title: GitLab Duo AI 에이전트 플랫폼
 ---

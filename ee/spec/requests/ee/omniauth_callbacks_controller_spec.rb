@@ -82,36 +82,18 @@ RSpec.describe OmniauthCallbacksController, feature_category: :system_access do
       with_omniauth_full_host { example.run }
     end
 
-    shared_examples 'records the failed-login audit event' do
-      it 'creates a security event for the rejected login' do
-        expect { post '/users/auth/atlassian_oauth2/callback' }
-          .to change { AuditEventReader.where(entity_type: 'User', entity_id: -1).count }.from(0).to(1)
+    it 'creates a security event for the rejected login' do
+      expect { post '/users/auth/atlassian_oauth2/callback' }
+        .to change { AuditEventReader.where(entity_type: 'Gitlab::Audit::InstanceScope').count }.from(0).to(1)
 
-        expect(request.env['warden']).not_to be_authenticated
-        expect(AuditEventReader.last.details).to include(failed_login: 'ATLASSIAN_OAUTH2')
-      end
+      expect(request.env['warden']).not_to be_authenticated
+      expect(AuditEventReader.last.details).to include(failed_login: 'ATLASSIAN_OAUTH2')
     end
-
-    it_behaves_like 'records the failed-login audit event'
 
     it 'diverts to the identity-link prompt' do
       post '/users/auth/atlassian_oauth2/callback'
 
       expect(response).to redirect_to(new_user_session_path)
-    end
-
-    context 'when link_omniauth_to_existing_user_on_login is disabled' do
-      before do
-        stub_feature_flags(link_omniauth_to_existing_user_on_login: false)
-      end
-
-      it_behaves_like 'records the failed-login audit event'
-
-      it 'renders the 422 error page' do
-        post '/users/auth/atlassian_oauth2/callback'
-
-        expect(response).to have_gitlab_http_status(:unprocessable_entity)
-      end
     end
   end
 end

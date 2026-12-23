@@ -2,18 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Pages::Settings do
+RSpec.describe Gitlab::Pages::Settings, feature_category: :pages do
   let(:settings) { double(path: 'the path', local_store: 'local store') }
 
   describe '#path' do
-    subject { described_class.new(settings).path }
+    subject(:path) { described_class.new(settings).path }
 
     it { is_expected.to eq('the path') }
 
     context 'when running under a web server outside of test mode' do
       before do
-        allow(::Gitlab::Runtime).to receive(:test_suite?).and_return(false)
-        allow(::Gitlab::Runtime).to receive(:puma?).and_return(true)
+        allow(::Gitlab::Runtime).to receive_messages(test_suite?: false, puma?: true)
       end
 
       it 'logs a DiskAccessDenied error' do
@@ -21,7 +20,7 @@ RSpec.describe Gitlab::Pages::Settings do
           instance_of(described_class::DiskAccessDenied)
         )
 
-        subject
+        path
       end
     end
 
@@ -43,7 +42,7 @@ RSpec.describe Gitlab::Pages::Settings do
           instance_of(described_class::DiskAccessDenied)
         )
 
-        subject
+        path
       end
     end
   end

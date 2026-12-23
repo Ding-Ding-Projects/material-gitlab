@@ -17,8 +17,8 @@ RSpec.describe Gitlab::FogbugzImport::Importer, feature_category: :importers do
       fOpen: bug_fopen,
       sTitle: 'Bug title',
       sLatestTextSummary: "",
-      dtOpened: Time.now.to_s,
-      dtLastUpdated: Time.now.to_s,
+      dtOpened: Time.current.to_s,
+      dtLastUpdated: Time.current.to_s,
       events: { event: bug_events }
     }.with_indifferent_access
   end
@@ -55,6 +55,47 @@ RSpec.describe Gitlab::FogbugzImport::Importer, feature_category: :importers do
     end
   end
 
+  context 'when the bug author is mapped to a GitLab user' do
+    let_it_be(:gitlab_user) { create(:user) }
+
+    let(:import_data) do
+      {
+        'repo' => fogbugz_project,
+        'user_map' => { '7' => { 'name' => 'Fog User', 'gitlab_user' => gitlab_user.id } }
+      }
+    end
+
+    let(:bug) { super().merge(ixPersonOpenedBy: '7') }
+
+    it 'attributes the issue to the mapped user', :aggregate_failures do
+      importer.execute
+
+      issue = Issue.where(project_id: project.id).find_by_title(bug[:sTitle])
+
+      expect(issue.author_id).to eq(gitlab_user.id)
+      expect(issue.description).to include("*By @#{gitlab_user.username} on")
+    end
+  end
+
+  context 'when the bug author is mapped without a GitLab user' do
+    let(:import_data) do
+      {
+        'repo' => fogbugz_project,
+        'user_map' => { '7' => { 'name' => 'Fog User', 'gitlab_user' => nil } }
+      }
+    end
+
+    let(:bug) { super().merge(ixPersonOpenedBy: '7') }
+
+    it 'credits the FogBugz name in the issue description' do
+      importer.execute
+
+      issue = Issue.where(project_id: project.id).find_by_title(bug[:sTitle])
+
+      expect(issue.description).to include("*By Fog User on")
+    end
+  end
+
   context 'when importing multiple bugs' do
     let(:fogbugz_bugs) { [bug, bug] }
 
@@ -64,7 +105,7 @@ RSpec.describe Gitlab::FogbugzImport::Importer, feature_category: :importers do
   end
 
   context 'when imported bug contains events' do
-    let(:event_time) { Time.now.to_s }
+    let(:event_time) { Time.current.to_s }
     let(:bug_events) do
       [
         { sVerb: 'Opened', s: 'First event', dt: event_time },
@@ -85,6 +126,17 @@ RSpec.describe Gitlab::FogbugzImport::Importer, feature_category: :importers do
         updated_at: expected_note_timestamp
       )
     end
+
+    # The API's `imported` and `imported_from` descriptions name FogBugz notes as imported notes with no
+    # recorded source.
+    it 'records no import source on the note', :aggregate_failures do
+      subject.execute
+
+      note = Note.where(project_id: project.id).last
+
+      expect(note.imported_from).to eq('none')
+      expect(note).not_to be_imported
+    end
   end
 
   describe 'IID pre-allocation' do
@@ -94,8 +146,8 @@ RSpec.describe Gitlab::FogbugzImport::Importer, feature_category: :importers do
         fOpen: bug_fopen,
         sTitle: 'Bug title',
         sLatestTextSummary: "",
-        dtOpened: Time.now.to_s,
-        dtLastUpdated: Time.now.to_s,
+        dtOpened: Time.current.to_s,
+        dtLastUpdated: Time.current.to_s,
         events: { event: bug_events }
       }.with_indifferent_access
     end
@@ -117,8 +169,8 @@ RSpec.describe Gitlab::FogbugzImport::Importer, feature_category: :importers do
           fOpen: 'true',
           sTitle: 'Another bug',
           sLatestTextSummary: "",
-          dtOpened: Time.now.to_s,
-          dtLastUpdated: Time.now.to_s,
+          dtOpened: Time.current.to_s,
+          dtLastUpdated: Time.current.to_s,
           events: { event: [] }
         }.with_indifferent_access
       end
@@ -153,8 +205,8 @@ RSpec.describe Gitlab::FogbugzImport::Importer, feature_category: :importers do
           fOpen: bug_fopen,
           sTitle: 'Bug title',
           sLatestTextSummary: "",
-          dtOpened: Time.now.to_s,
-          dtLastUpdated: Time.now.to_s,
+          dtOpened: Time.current.to_s,
+          dtLastUpdated: Time.current.to_s,
           events: { event: bug_events }
         }.with_indifferent_access
       end

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::RequestsRackMiddleware, :aggregate_failures, feature_category: :error_budgets do
-  let(:app) { double('app') }
+  let(:app) { instance_double(Proc) }
 
   subject { described_class.new(app) }
 
@@ -113,13 +113,15 @@ RSpec.describe Gitlab::Metrics::RequestsRackMiddleware, :aggregate_failures, fea
     end
 
     context '@app.call throws exception' do
-      let(:http_request_duration_seconds) { double('http_request_duration_seconds') }
-      let(:http_requests_total) { double('http_requests_total') }
+      let(:http_request_duration_seconds) { instance_double(Prometheus::Client::Histogram) }
+      let(:http_requests_total) { instance_double(Prometheus::Client::Counter) }
 
       before do
         allow(app).to receive(:call).and_raise(StandardError)
-        allow(described_class).to receive(:http_request_duration_seconds).and_return(http_request_duration_seconds)
-        allow(described_class).to receive(:http_requests_total).and_return(http_requests_total)
+        allow(described_class).to receive_messages(
+          http_request_duration_seconds: http_request_duration_seconds,
+          http_requests_total: http_requests_total
+        )
       end
 
       it 'tracks the correct metrics' do
@@ -219,8 +221,8 @@ RSpec.describe Gitlab::Metrics::RequestsRackMiddleware, :aggregate_failures, fea
             end
 
             let(:endpoint) do
-              route = double(:route, request_method: 'GET', path: '/:version/projects/:id/archive(.:format)')
-              double(:endpoint,
+              route = instance_double(Grape::Router::Route, request_method: 'GET', path: '/:version/projects/:id/archive(.:format)')
+              instance_double(Grape::Endpoint,
                 route: route, options: { for: api_handler, path: [":id/archive"] }, namespace: "/projects")
             end
 
@@ -298,8 +300,8 @@ RSpec.describe Gitlab::Metrics::RequestsRackMiddleware, :aggregate_failures, fea
 
         context 'Grape API without expected duration' do
           let(:endpoint) do
-            route = double(:route, request_method: 'GET', path: '/:version/projects/:id/archive(.:format)')
-            double(:endpoint,
+            route = instance_double(Grape::Router::Route, request_method: 'GET', path: '/:version/projects/:id/archive(.:format)')
+            instance_double(Grape::Endpoint,
               route: route, options: { for: api_handler, path: [":id/archive"] }, namespace: "/projects")
           end
 
@@ -489,7 +491,13 @@ RSpec.describe Gitlab::Metrics::RequestsRackMiddleware, :aggregate_failures, fea
 
         described_class.initialize_slis!
 
-        expect(described_class.http_requests_total.values.keys).to contain_exactly(*expected_labels)
+        expect(described_class.http_requests_total.values.keys).to match_array(expected_labels)
+      end
+
+      it 'builds the rate limiter endpoint resolver' do
+        expect(Gitlab::RackAttack::LabkitRateLimit::EndpointResolver).to receive(:instance)
+
+        described_class.initialize_slis!
       end
 
       it 'sets labels for http_request_duration_seconds' do

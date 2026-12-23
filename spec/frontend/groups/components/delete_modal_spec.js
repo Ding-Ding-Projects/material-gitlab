@@ -154,16 +154,20 @@ describe('DeleteModal', () => {
       expect(findSecretsCountError().exists()).toBe(false);
     });
 
-    it('shows error message when secrets count cannot be fetched', async () => {
-      await createComponent();
+    describe('when secrets count cannot be fetched', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findSecretsCountError().exists()).toBe(false);
+      it('shows error message', async () => {
+        expect(findSecretsCountError().exists()).toBe(false);
 
-      findSecretsCount().vm.$emit('fetch-error');
-      await nextTick();
+        findSecretsCount().vm.$emit('fetch-error');
+        await nextTick();
 
-      expect(findSecretsCountError().exists()).toBe(true);
-      expect(findSecretsCountError().text()).toBe('Failed to fetch secrets count.');
+        expect(findSecretsCountError().exists()).toBe(true);
+        expect(findSecretsCountError().text()).toBe('Failed to fetch secrets count.');
+      });
     });
   });
 });

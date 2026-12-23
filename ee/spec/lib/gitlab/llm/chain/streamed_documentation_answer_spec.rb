@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::StreamedDocumentationAnswer, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::StreamedDocumentationAnswer, feature_category: :chat_engine do
   describe '#next_chunk' do
     let(:streamed_answer) { described_class.new }
 

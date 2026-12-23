@@ -21,6 +21,7 @@ class Create<%= class_name %>Registry < Gitlab::Database::Migration[<%= migratio
       t.binary :verification_checksum_mismatched
       t.text :verification_failure, limit: 255
       t.text :last_sync_failure, limit: 255
+<%= registry_extra_columns -%>
 
       t.index :<%= foreign_key_name %>, name: :index_<%= registry_table_name %>_on_<%= foreign_key_name %>, unique: true
       t.index :retry_at

@@ -6,6 +6,8 @@ module Types
     graphql_name 'EpicDescendantWeights'
     description 'Total weight of open and closed descendant issues'
 
+    authorize_granular_token parent_authorizes: :read_epic
+
     field :closed_issues,
       GraphQL::Types::Int,
       null: true,

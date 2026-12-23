@@ -1,9 +1,11 @@
 import Vue from 'vue';
 import VueRouter from 'vue-router';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { pinia } from '~/pinia/instance';
 
-import { convertObjectPropsToCamelCase, parseBoolean } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { setUTCTime } from '~/lib/utils/datetime_utility';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { parseRailsFormFields } from '~/lib/utils/forms';
 import Translate from '~/vue_shared/translate';
 import AccessTokens from '~/vue_shared/access_tokens/components/access_tokens.vue';
@@ -35,7 +37,7 @@ export const initAccessTokenTableApp = () => {
 
   const initialActiveAccessTokens = JSON.parse(initialActiveAccessTokensJson);
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'AccessTokenTableRoot',
     provide: {
@@ -45,9 +47,7 @@ export const initAccessTokenTableApp = () => {
       noActiveTokensMessage,
       showRole,
     },
-    render(h) {
-      return h(AccessTokenTableApp);
-    },
+    component: AccessTokenTableApp,
   });
 };
 
@@ -60,16 +60,14 @@ export const initInactiveAccessTokenTableApp = () => {
 
   const { noInactiveTokensMessage, paginationUrl } = el.dataset;
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'InactiveAccessTokenTableRoot',
     provide: {
       noInactiveTokensMessage,
       paginationUrl,
     },
-    render(h) {
-      return h(InactiveAccessTokenTableApp);
-    },
+    component: InactiveAccessTokenTableApp,
   });
 };
 
@@ -83,19 +81,16 @@ export const initExpiresAtField = () => {
   const { expiresAt: inputAttrs } = parseRailsFormFields(el);
   const { minDate, maxDate, defaultDateOffset, description } = el.dataset;
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'ExpiresAtFieldRoot',
-    render(h) {
-      return h(ExpiresAtField, {
-        props: {
-          inputAttrs,
-          minDate: setUTCTime(minDate),
-          maxDate: maxDate && setUTCTime(maxDate),
-          defaultDateOffset: defaultDateOffset ? Number(defaultDateOffset) : undefined,
-          description,
-        },
-      });
+    component: ExpiresAtField,
+    props: {
+      inputAttrs,
+      minDate: setUTCTime(minDate),
+      maxDate: maxDate && setUTCTime(maxDate),
+      defaultDateOffset: defaultDateOffset ? Number(defaultDateOffset) : undefined,
+      description,
     },
   });
 };
@@ -109,19 +104,17 @@ export const initNewAccessTokenApp = () => {
 
   const { accessTokenType } = el.dataset;
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'NewAccessTokenRoot',
     provide: {
       accessTokenType,
     },
-    render(h) {
-      return h(NewAccessTokenApp);
-    },
+    component: NewAccessTokenApp,
   });
 };
 
-export const initSharedAccessTokenApp = () => {
+export const initSharedAccessTokenApp = ({ tokenType } = {}) => {
   const el = document.querySelector('#js-shared-access-token-app');
 
   if (!el) {
@@ -148,7 +141,7 @@ export const initSharedAccessTokenApp = () => {
     routes: [{ path: '*', component: { render: () => null } }],
   });
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'AccessTokensRoot',
     router,
@@ -164,15 +157,13 @@ export const initSharedAccessTokenApp = () => {
       accessTokenShow,
       accessTokenTableUrl,
     },
-    render(createElement) {
-      return createElement(AccessTokens, {
-        props: {
-          id: gon.current_user_id,
-          tokenName: accessTokenName,
-          tokenDescription: accessTokenDescription,
-          tokenScopes: accessTokenScopes && JSON.parse(accessTokenScopes),
-        },
-      });
+    component: AccessTokens,
+    props: {
+      id: gon.current_user_id,
+      tokenName: accessTokenName,
+      tokenDescription: accessTokenDescription,
+      tokenScopes: accessTokenScopes && JSON.parse(accessTokenScopes),
+      tokenType,
     },
   });
 };
@@ -192,14 +183,12 @@ export const initTokensApp = () => {
     [STATIC_OBJECT_TOKEN]: tokensData[STATIC_OBJECT_TOKEN],
   };
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'TokensAppRoot',
     provide: {
       tokenTypes,
     },
-    render(createElement) {
-      return createElement(TokensApp);
-    },
+    component: TokensApp,
   });
 };

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe WorkItems::UserPreference, feature_category: :team_planning do
+RSpec.describe WorkItems::UserPreference, feature_category: :planning_views do
   describe 'associations' do
     it { is_expected.to belong_to(:user) }
     it { is_expected.to belong_to(:namespace) }
@@ -344,6 +344,114 @@ RSpec.describe WorkItems::UserPreference, feature_category: :team_planning do
 
           expect(preferences).not_to be_valid
           expect(preferences.errors[:display_settings]).to include('must be a valid json schema')
+        end
+      end
+
+      context 'with tableColumnOrder property' do
+        it 'is valid with column keys' do
+          preferences = described_class.new(
+            namespace: namespace,
+            display_settings: { 'tableColumnOrder' => %w[status reference labels] }
+          )
+
+          expect(preferences).to be_valid
+        end
+
+        it 'is invalid with duplicate column keys' do
+          preferences = described_class.new(
+            namespace: namespace,
+            display_settings: { 'tableColumnOrder' => %w[status status] }
+          )
+
+          expect(preferences).not_to be_valid
+          expect(preferences.errors[:display_settings]).to include('must be a valid json schema')
+        end
+
+        it 'is invalid with non-string column keys' do
+          preferences = described_class.new(namespace: namespace, display_settings: { 'tableColumnOrder' => [1] })
+
+          expect(preferences).not_to be_valid
+          expect(preferences.errors[:display_settings]).to include('must be a valid json schema')
+        end
+
+        it 'is invalid when more than 100 columns are ordered' do
+          preferences = described_class.new(
+            namespace: namespace,
+            display_settings: { 'tableColumnOrder' => (1..101).map { |i| "column#{i}" } }
+          )
+
+          expect(preferences).not_to be_valid
+          expect(preferences.errors[:display_settings]).to include('must be a valid json schema')
+        end
+      end
+
+      context 'with showEmptyGroups property' do
+        it 'is valid with a boolean value' do
+          preferences = described_class.new(namespace: namespace, display_settings: { 'showEmptyGroups' => true })
+
+          expect(preferences).to be_valid
+          expect(preferences.display_settings['showEmptyGroups']).to be(true)
+        end
+
+        it 'is invalid with a non-boolean value', :aggregate_failures do
+          ['true', nil].each do |value|
+            invalid_display_settings = { 'showEmptyGroups' => value }
+            preferences = described_class.new(namespace: namespace, display_settings: invalid_display_settings)
+
+            expect(preferences).not_to be_valid
+            expect(preferences.errors[:display_settings]).to include('must be a valid json schema')
+          end
+        end
+      end
+
+      context 'with groupSort property' do
+        it 'is valid with each supported sort direction' do
+          %w[asc desc manual].each do |sort_direction|
+            preferences = described_class.new(namespace: namespace,
+              display_settings: { 'groupSort' => sort_direction })
+
+            expect(preferences).to be_valid
+          end
+        end
+
+        it 'is invalid with an unsupported value' do
+          preferences = described_class.new(namespace: namespace, display_settings: { 'groupSort' => 'random' })
+
+          expect(preferences).not_to be_valid
+          expect(preferences.errors[:display_settings]).to include('must be a valid json schema')
+        end
+      end
+
+      context 'with groupBy property' do
+        where(:group_by, :valid) do
+          [
+            [{ 'property' => 'status' }, true],
+            [{ 'property' => 'label' }, true],
+            [{ 'property' => 'status', 'key' => 'a' }, true],
+            [{ 'property' => 'status', 'key' => 'a' * 256 }, true],
+            [{ 'property' => 'milestone' }, false],
+            [{ 'property' => 'status', 'key' => '' }, false],
+            [{ 'property' => 'status', 'key' => 'a' * 257 }, false],
+            [{ 'property' => 'status', 'extra' => true }, false],
+            [{ 'key' => 'priority' }, false],
+            [{}, false],
+            ['status', false],
+            [nil, false]
+          ]
+        end
+
+        with_them do
+          it 'validates the grouping' do
+            preferences = described_class.new(namespace: namespace, display_settings: { 'groupBy' => group_by })
+
+            expect(preferences.valid?).to be(valid)
+          end
+        end
+
+        it 'is valid when groupBy is absent' do
+          preferences = described_class.new(namespace: namespace, display_settings: { 'groupSort' => 'asc' })
+
+          expect(preferences).to be_valid
         end
       end
     end

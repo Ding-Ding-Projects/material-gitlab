@@ -36,21 +36,12 @@ export default {
           message: error?.message ?? String(error),
           helpLink: error?.help_link ?? null,
         })),
-        accordionTitle: sprintf(this.$options.i18n.ACCORDION_TITLE, {
+        accordionTitle: sprintf(s__('SbomErrors|report-%{index} (%{length})'), {
           index: index + 1,
           length: reportErrors.length,
         }),
       }));
     },
-  },
-  i18n: {
-    SBOM_ERROR_ALERT_TITLE: s__('SbomErrors|Error parsing SBOM reports'),
-    DEFAULT_SBOM_ERROR_DESCRIPTION,
-    SBOM_ERROR_ACTION: s__(
-      'SbomErrors|Please investigate the provided reports and ensure they conform to %{helpPageLinkStart}the requirements for SBOM documents%{helpPageLinkEnd}.',
-    ),
-    ACCORDION_TITLE: s__('SbomErrors|report-%{index} (%{length})'),
-    LEARN_MORE: s__('SbomErrors|Learn more'),
   },
 };
 </script>
@@ -58,14 +49,20 @@ export default {
 <template>
   <gl-alert variant="danger" :dismissible="false">
     <strong role="heading">
-      {{ $options.i18n.SBOM_ERROR_ALERT_TITLE }}
+      {{ s__('SbomErrors|Error parsing SBOM reports') }}
     </strong>
 
     <p class="gl-mt-3" data-testid="sbom-error-description">
       <gl-sprintf :message="errorDescription" />
     </p>
     <p>
-      <gl-sprintf :message="$options.i18n.SBOM_ERROR_ACTION">
+      <gl-sprintf
+        :message="
+          s__(
+            'SbomErrors|Please investigate the provided reports and ensure they conform to %{helpPageLinkStart}the requirements for SBOM documents%{helpPageLinkEnd}.',
+          )
+        "
+      >
         <template #helpPageLink="{ content }">
           <help-page-link
             href="user/application_security/dependency_list/_index"
@@ -98,7 +95,7 @@ export default {
               target="_blank"
               class="gl-shrink-0"
             >
-              {{ $options.i18n.LEARN_MORE }}
+              {{ __('Learn more') }}
             </help-page-link>
           </li>
         </ul>

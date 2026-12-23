@@ -7,6 +7,9 @@ module Gitlab
     class HandleMalformedStrings
       include ActionController::HttpAuthentication::Basic
 
+      # TODO: Remove with the Rack 3 upgrade: https://gitlab.com/gitlab-org/gitlab/-/issues/369420
+      RACK_3 = Gem::Version.new(Rack.release) >= Gem::Version.new('3')
+
       attr_reader :app
 
       def initialize(app)
@@ -24,9 +27,12 @@ module Gitlab
       def request_contains_malformed_string?(env)
         return false if ENV['DISABLE_REQUEST_VALIDATION'] == '1'
 
-        # Duplicate the env, so it is not modified when accessing the parameters
-        # https://github.com/rails/rails/blob/34991a6ae2fc68347c01ea7382fa89004159e019/actionpack/lib/action_dispatch/http/parameters.rb#L59
-        # The modification causes problems with our multipart middleware
+        # Rack 3 reads the body only once and caches the parsed form in env, so the copy below must reuse it.
+        # Rack 2 rewinds the input itself, and Rails on Rack 2 would edit a shared multipart hash in place.
+        parse_form(env) if RACK_3
+
+        # Duplicate the env so Rails' parameter caches stay out of it. Those caches cause problems with our
+        # multipart middleware: https://github.com/rails/rails/blob/34991a6ae2fc68347c01ea7382fa89004159e019/actionpack/lib/action_dispatch/http/parameters.rb#L59
         request = ActionDispatch::Request.new(env.dup)
 
         return true if malformed_path?(request.path) || malformed_path?(request.referer)
@@ -35,12 +41,21 @@ module Gitlab
         request.params.values.any? do |value|
           param_has_null_byte?(value)
         end
-      rescue ActionController::BadRequest, ActionDispatch::Http::Parameters::ParseError
+      rescue ActionController::BadRequest, ActionDispatch::Http::Parameters::ParseError, ActionDispatch::ParamError,
+        EOFError
         # If we can't build an ActionDispatch::Request something's wrong
         # This would also happen if `#params` contains invalid UTF-8
         # in this case we'll return a 400
         #
         true
+      end
+
+      # @note Rack 3 leaves the input at EOF, so rewind it for apps that read the raw body.
+      def parse_form(env)
+        Rack::Request.new(env).POST
+      ensure
+        input = env[Rack::RACK_INPUT]
+        input.rewind if input.respond_to?(:rewind)
       end
 
       def malformed_path?(path)

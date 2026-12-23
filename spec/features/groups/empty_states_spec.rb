@@ -22,9 +22,15 @@ RSpec.describe 'Group empty states', feature_category: :groups_and_projects do
     sign_in(user)
   end
 
+  project_relations = { issue: :project, merge_request: :source_project }
+  open_empty_texts = { issue: 'No results found', merge_request: 'There are no open merge requests' }
+  closed_empty_texts = { issue: 'No results found', merge_request: 'There are no closed merge requests' }
+
   [:issue, :merge_request].each do |issuable|
     issuable_name = issuable.to_s.humanize.downcase
-    project_relation = issuable == :issue ? :project : :source_project
+    project_relation = project_relations.fetch(issuable)
+    open_empty_text = open_empty_texts.fetch(issuable)
+    closed_empty_text = closed_empty_texts.fetch(issuable)
 
     context "for #{issuable_name}s" do
       let(:path) { public_send(:"#{issuable}s_group_path", group) }
@@ -35,10 +41,10 @@ RSpec.describe 'Group empty states', feature_category: :groups_and_projects do
             create(issuable, project_relation => project)
 
             visit path
-            expect(page).not_to have_selector('[data-testid="issuable-empty-state"]')
+            expect(page).to have_no_css('[data-testid="issuable-empty-state"]')
           end
 
-          it "displays link to create new #{issuable} when no open #{issuable} is found", :js do
+          it "displays empty state text when no open #{issuable} is found", :js do
             create("closed_#{issuable}", project_relation => project)
             issuable_link_fn = "project_#{issuable}s_path"
 
@@ -47,13 +53,18 @@ RSpec.describe 'Group empty states', feature_category: :groups_and_projects do
             wait_for_all_requests
 
             within_testid('issuable-empty-state') do
-              if issuable == :issue
-                expect(page).to have_content('No results found')
-                expect(page).to have_link('New item')
-              else
-                expect(page).to have_content("There are no open #{issuable.to_s.humanize.downcase}")
-                expect(find('a')['href']).to have_content(project_new_merge_request_path(project))
-              end
+              expect(page).to have_content(open_empty_text)
+            end
+          end
+
+          it 'displays link to create new merge request when no open merge request is found', :js,
+            if: issuable == :merge_request do
+            create(:closed_merge_request, source_project: project)
+
+            visit project_merge_requests_path(project)
+
+            within_testid('issuable-empty-state') do
+              expect(page).to have_link(href: project_new_merge_request_path(project))
             end
           end
 
@@ -79,11 +90,7 @@ RSpec.describe 'Group empty states', feature_category: :groups_and_projects do
             wait_for_all_requests
 
             within_testid('issuable-empty-state') do
-              if issuable == :issue
-                expect(page).to have_content('No results found')
-              else
-                expect(page).to have_content("There are no closed #{issuable.to_s.humanize.downcase}")
-              end
+              expect(page).to have_content(closed_empty_text)
             end
           end
         end
@@ -94,7 +101,7 @@ RSpec.describe 'Group empty states', feature_category: :groups_and_projects do
           end
 
           it 'displays an empty state' do
-            expect(page).to have_selector('[data-testid="issuable-empty-state"]')
+            expect(page).to have_css('[data-testid="issuable-empty-state"]')
           end
 
           it "shows a new #{issuable_name} button", skip: 'Button does not exist in Vue version' do
@@ -111,12 +118,12 @@ RSpec.describe 'Group empty states', feature_category: :groups_and_projects do
 
       shared_examples "no projects" do
         it 'displays an empty state', :js do
-          expect(page).to have_selector('[data-testid="issuable-empty-state"]')
+          expect(page).to have_css('[data-testid="issuable-empty-state"]')
         end
 
         it "does not show a new #{issuable_name} button", :js do
           within_testid('issuable-empty-state') do
-            expect(page).not_to have_link("create #{issuable_name}")
+            expect(page).to have_no_link("create #{issuable_name}")
           end
         end
       end
@@ -133,7 +140,7 @@ RSpec.describe 'Group empty states', feature_category: :groups_and_projects do
             end
 
             it 'does not display an empty state' do
-              expect(page).not_to have_selector('[data-testid="issuable-empty-state"]')
+              expect(page).to have_no_css('[data-testid="issuable-empty-state"]')
             end
           end
 
@@ -143,7 +150,7 @@ RSpec.describe 'Group empty states', feature_category: :groups_and_projects do
             end
 
             it 'displays an empty state', :js do
-              expect(page).to have_selector('[data-testid="issuable-empty-state"]')
+              expect(page).to have_css('[data-testid="issuable-empty-state"]')
             end
           end
         end

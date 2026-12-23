@@ -14,7 +14,8 @@ RSpec.describe Todo, feature_category: :notifications do
         [described_class::ADDED_APPROVER, :added_approver],
         [described_class::OKR_CHECKIN_REQUESTED, :okr_checkin_requested],
         [described_class::MERGE_TRAIN_REMOVED, :merge_train_removed],
-        [described_class::DUO_WORKFLOW_INPUT_REQUIRED, :duo_workflow_input_required]
+        [described_class::DUO_WORKFLOW_INPUT_REQUIRED, :duo_workflow_input_required],
+        [described_class::ORBIT_ACCESS_GRANTED, :orbit_access_granted]
       ]
     end
 
@@ -54,6 +55,16 @@ RSpec.describe Todo, feature_category: :notifications do
         todo = build(:todo, :duo_workflow_input_required, target: workflow)
 
         expect(todo.body).to eq('fix_pipeline/v1')
+      end
+    end
+
+    context 'for orbit access granted notification' do
+      it 'returns the orbit message' do
+        todo = build(:todo, :orbit_access, user: current_user)
+
+        expect(todo.body).to eq(
+          'GitLab Orbit is on for your group. Open the GitLab Orbit page to connect GitLab Duo or your own agent.'
+        )
       end
     end
 
@@ -114,6 +125,12 @@ RSpec.describe Todo, feature_category: :notifications do
 
         it { is_expected.to eq url }
       end
+    end
+
+    context 'when todo is for Orbit access being granted' do
+      let(:todo) { build(:todo, :orbit_access, user: current_user) }
+
+      it { is_expected.to eq(::Gitlab::Routing.url_helpers.dashboard_orbit_path(quickstart: true)) }
     end
 
     context 'when the todo is coming from a vulnerability' do

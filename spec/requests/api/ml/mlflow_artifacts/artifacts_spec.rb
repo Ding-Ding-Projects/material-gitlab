@@ -32,7 +32,7 @@ RSpec.describe API::Ml::MlflowArtifacts::Artifacts, feature_category: :mlops do
   let(:default_params) { {} }
   let(:params) { default_params }
   let(:request) { get api(route), params: params, headers: headers }
-  let(:json_response) { Gitlab::Json.parse(api_response.body) }
+  let(:json_response) { Gitlab::Json::SafeParser.parse(api_response.body) }
 
   subject(:api_response) do
     request
@@ -99,6 +99,22 @@ RSpec.describe API::Ml::MlflowArtifacts::Artifacts, feature_category: :mlops do
       end
     end
 
+    context 'when the model is marked for deletion' do
+      before do
+        Ml::Model.id_in(model.id).update_all(deleted_on: Time.current)
+      end
+
+      it 'returns not found' do
+        is_expected.to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the path is missing' do
+      let(:route) { "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow-artifacts/artifacts" }
+
+      it_behaves_like 'MLflow|Not Found - Resource Does Not Exist'
+    end
+
     context 'when the model version is a candidate version' do
       let(:route) do
         "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow-artifacts/artifacts?path=candidate:#{candidate.iid}/MlModel"
@@ -109,6 +125,35 @@ RSpec.describe API::Ml::MlflowArtifacts::Artifacts, feature_category: :mlops do
         expect(json_response).to have_key('files')
         expect(json_response['files']).to be_an_instance_of(Array)
         expect(json_response['files']).to be_empty
+      end
+    end
+
+    context 'when the package has several files' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:model_version_param) { model_version.id }
+      let(:candidate_param) { "candidate:#{candidate.iid}" }
+
+      def list_artifacts
+        get api("/projects/#{project_id}/ml/mlflow/api/2.0/mlflow-artifacts/artifacts?path=#{version_param}"),
+          headers: headers
+      end
+
+      where(:owner, :version_param) do
+        ref(:model_version) | ref(:model_version_param)
+        ref(:candidate)     | ref(:candidate_param)
+      end
+
+      with_them do
+        it 'does not run queries per file', :aggregate_failures do
+          list_artifacts
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { list_artifacts }
+
+          create_list(:package_file, 2, :ml_model, package: owner.package)
+
+          expect { list_artifacts }.not_to exceed_all_query_limit(control)
+          expect(Gitlab::Json::SafeParser.parse(response.body)['files'].size).to eq(3)
+        end
       end
     end
 
@@ -159,6 +204,47 @@ RSpec.describe API::Ml::MlflowArtifacts::Artifacts, feature_category: :mlops do
       it 'returns not found' do
         is_expected.to have_gitlab_http_status(:not_found)
       end
+    end
+
+    context 'when the model is marked for deletion' do
+      before do
+        Ml::Model.id_in(model.id).update_all(deleted_on: Time.current)
+      end
+
+      it 'returns not found' do
+        is_expected.to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when no package exists for the requested version' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:unknown_model_version) { non_existing_record_id }
+      let(:unknown_candidate) { "candidate:#{non_existing_record_iid}" }
+      let(:model_version_without_package) { model_version_no_package.id }
+      let(:route) do
+        "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow-artifacts/artifacts/#{version_param}/#{file_path}"
+      end
+
+      where(:scenario, :version_param) do
+        'unknown model version id'      | ref(:unknown_model_version)
+        'unknown candidate iid'         | ref(:unknown_candidate)
+        'non-numeric model version id'  | 'abc'
+        'model version without package' | ref(:model_version_without_package)
+      end
+
+      with_them do
+        it_behaves_like 'MLflow|Not Found - Resource Does Not Exist'
+      end
+    end
+
+    context 'when the candidate has no package' do
+      let(:route) do
+        "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow-artifacts/artifacts/" \
+          "candidate:#{model_version_no_package.candidate.iid}/#{file_path}"
+      end
+
+      it_behaves_like 'MLflow|Not Found - Resource Does Not Exist'
     end
 
     context 'when the user lacks read_model_registry rights' do

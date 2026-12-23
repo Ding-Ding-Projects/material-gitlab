@@ -3,7 +3,6 @@
 import { mapState, mapGetters } from 'vuex';
 import { GlAlert } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import ChartSkeletonLoader from '~/vue_shared/components/resizable_chart/skeleton_loader.vue';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import {
@@ -26,7 +25,6 @@ export default {
     OverviewChart,
     StageChart,
   },
-  mixins: [glFeatureFlagsMixin()],
   data() {
     return {
       averageDurations: null,

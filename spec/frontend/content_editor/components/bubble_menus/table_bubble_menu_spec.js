@@ -1,6 +1,6 @@
 import { nextTick } from 'vue';
 import { GlDisclosureDropdown } from '@gitlab/ui';
-import { CellSelection } from '@tiptap/pm/tables';
+import { CellSelection, cellAround } from '@tiptap/pm/tables';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import BubbleMenu from '~/content_editor/components/bubble_menus/bubble_menu.vue';
 import TableBubbleMenu from '~/content_editor/components/bubble_menus/table_bubble_menu.vue';
@@ -44,9 +44,38 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
     return cellPos;
   }
 
+  function tableAlignments() {
+    const rows = [];
+
+    tiptapEditor.state.doc.descendants((node) => {
+      if (node.type.name === 'tableRow') {
+        const row = [];
+        node.forEach((cell) => row.push(cell.attrs.align));
+        rows.push(row);
+      }
+
+      return true;
+    });
+
+    return rows;
+  }
+
+  function cellPositionContaining(text) {
+    const textPos = selectCellContaining(text);
+
+    return cellAround(tiptapEditor.state.doc.resolve(textPos)).pos;
+  }
+
+  function selectCellsBetween(anchorText, headText) {
+    const anchor = cellPositionContaining(anchorText);
+    const head = cellPositionContaining(headText);
+    const { tr } = tiptapEditor.state;
+
+    tiptapEditor.view.dispatch(tr.setSelection(CellSelection.create(tr.doc, anchor, head)));
+  }
+
   function selectColumnContaining(text) {
-    const pos = selectCellContaining(text);
-    const resolved = tiptapEditor.state.doc.resolve(pos - 2);
+    const resolved = tiptapEditor.state.doc.resolve(cellPositionContaining(text));
     const { tr } = tiptapEditor.state;
 
     tiptapEditor.view.dispatch(tr.setSelection(CellSelection.colSelection(resolved)));
@@ -92,6 +121,7 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
   };
 
   beforeEach(() => {
+    window.isSecureContext = true;
     buildEditor();
     buildWrapper();
   });
@@ -111,16 +141,24 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
   });
 
   describe('bubble menu visibility', () => {
-    it('is visible when Table is active', () => {
-      jest.spyOn(tiptapEditor, 'isActive').mockReturnValue(true);
+    describe('when Table is active', () => {
+      beforeEach(() => {
+        jest.spyOn(tiptapEditor, 'isActive').mockReturnValue(true);
+      });
 
-      expect(wrapper.vm.shouldShow({ editor: tiptapEditor })).toBe(true);
+      it('is visible', () => {
+        expect(wrapper.vm.shouldShow({ editor: tiptapEditor })).toBe(true);
+      });
     });
 
-    it('is not visible when Table is not active', () => {
-      jest.spyOn(tiptapEditor, 'isActive').mockReturnValue(false);
+    describe('when Table is not active', () => {
+      beforeEach(() => {
+        jest.spyOn(tiptapEditor, 'isActive').mockReturnValue(false);
+      });
 
-      expect(wrapper.vm.shouldShow({ editor: tiptapEditor })).toBe(false);
+      it('is not visible', () => {
+        expect(wrapper.vm.shouldShow({ editor: tiptapEditor })).toBe(false);
+      });
     });
   });
 
@@ -149,11 +187,13 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
 
     describe('common actions', () => {
       describe.each`
-        label                    | action
-        ${'Insert column left'}  | ${'addColumnBefore'}
-        ${'Insert column right'} | ${'addColumnAfter'}
-        ${'Insert row below'}    | ${'addRowAfter'}
-        ${'Delete table'}        | ${'deleteTable'}
+        label                           | action
+        ${'Insert column left'}         | ${'addColumnBefore'}
+        ${'Insert column right'}        | ${'addColumnAfter'}
+        ${'Insert row below'}           | ${'addRowAfter'}
+        ${'Paste into cell'}            | ${'pasteFromClipboardIntoCell'}
+        ${'Paste and merge into table'} | ${'pasteFromClipboardIntoTable'}
+        ${'Delete table'}               | ${'deleteTable'}
       `('action: $label', ({ label, action }) => {
         const cells = [
           'Header 1',
@@ -176,8 +216,8 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
           }
         });
 
-        it(`executes a command to run action ${action}`, async () => {
-          commands = mockChainedCommands(tiptapEditor, [action, 'run']);
+        it(`returns focus to the editor and runs ${action}`, async () => {
+          commands = mockChainedCommands(tiptapEditor, ['focus', action, 'run']);
 
           for (const text of cells) {
             selectCellContaining(text);
@@ -186,8 +226,65 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
             // eslint-disable-next-line no-await-in-loop
             await wrapper.findByRole('button', { name: label }).trigger('click');
 
+            expect(commands.focus).toHaveBeenCalled();
             expect(commands[action]).toHaveBeenCalled();
           }
+        });
+      });
+    });
+
+    describe('paste actions keyboard shortcut hints', () => {
+      it.each`
+        label                           | kbdText         | ariaKeyshortcuts
+        ${'Paste into cell'}            | ${'Ctrl+Alt+V'} | ${'Control+Alt+V'}
+        ${'Paste and merge into table'} | ${'Ctrl+V'}     | ${'Control+V'}
+      `(
+        'renders the $kbdText hint on the "$label" item',
+        async ({ label, kbdText, ariaKeyshortcuts }) => {
+          selectCellContaining('Row 1 Cell 1');
+          await showBubbleMenu();
+
+          const kbd = wrapper
+            .findAll('kbd')
+            .wrappers.find((w) => w.element.closest('li').textContent.includes(label));
+
+          expect(kbd.text()).toBe(kbdText);
+          expect(kbd.attributes('aria-hidden')).toBe('true');
+          expect(kbd.element.closest('button').getAttribute('aria-keyshortcuts')).toBe(
+            ariaKeyshortcuts,
+          );
+        },
+      );
+    });
+
+    describe('paste actions availability', () => {
+      it('are not visible in an insecure context', async () => {
+        window.isSecureContext = false;
+
+        selectCellContaining('Row 1 Cell 1');
+        await showBubbleMenu();
+
+        expect(wrapper.text()).not.toContain('Paste into cell');
+        expect(wrapper.text()).not.toContain('Paste and merge into table');
+      });
+
+      describe('when clipboard.read is unavailable', () => {
+        let read;
+
+        beforeEach(async () => {
+          ({ read } = navigator.clipboard);
+          delete navigator.clipboard.read;
+          selectCellContaining('Row 1 Cell 1');
+          await showBubbleMenu();
+        });
+
+        afterEach(() => {
+          navigator.clipboard.read = read;
+        });
+
+        it('are not visible', () => {
+          expect(wrapper.text()).not.toContain('Paste into cell');
+          expect(wrapper.text()).not.toContain('Paste and merge into table');
         });
       });
     });
@@ -206,7 +303,7 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
       });
 
       it('executes a command to insert row above', async () => {
-        commands = mockChainedCommands(tiptapEditor, ['addRowBefore', 'run']);
+        commands = mockChainedCommands(tiptapEditor, ['focus', 'addRowBefore', 'run']);
 
         selectCellContaining('Row 1 Cell 1');
         await showBubbleMenu();
@@ -229,24 +326,36 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
         expect(wrapper.text()).not.toContain('Align column left');
       });
 
-      it('is visible when a th is not aligned left', async () => {
-        selectCellContaining('Header 2');
-        await showBubbleMenu();
-        expect(wrapper.text()).toContain('Align column left');
+      describe('when a th is not aligned left', () => {
+        beforeEach(async () => {
+          selectCellContaining('Header 2');
+          await showBubbleMenu();
+        });
 
-        selectCellContaining('Header 3');
-        await showBubbleMenu();
-        expect(wrapper.text()).toContain('Align column left');
+        it('is visible', async () => {
+          expect(wrapper.text()).toContain('Align column left');
+
+          selectCellContaining('Header 3');
+          await showBubbleMenu();
+          expect(wrapper.text()).toContain('Align column left');
+        });
       });
 
-      it('executes a command to align column left', async () => {
-        commands = mockChainedCommands(tiptapEditor, ['alignColumnLeft', 'run']);
-
-        selectCellContaining('Header 2');
+      it('aligns the column left and keeps the cursor in the cell', async () => {
+        const cursor = selectCellContaining('Header 2');
         await showBubbleMenu();
         await wrapper.findByRole('button', { name: 'Align column left' }).trigger('click');
 
-        expect(commands.alignColumnLeft).toHaveBeenCalled();
+        expect(tableAlignments()).toEqual([
+          [null, 'left', 'right'],
+          [null, 'left', null],
+          [null, 'left', null],
+        ]);
+        expect(tiptapEditor.state.selection.toJSON()).toEqual({
+          type: 'text',
+          anchor: cursor,
+          head: cursor,
+        });
       });
     });
 
@@ -263,24 +372,36 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
         expect(wrapper.text()).not.toContain('Align column center');
       });
 
-      it('is visible when a th is not aligned center', async () => {
-        selectCellContaining('Header 1');
-        await showBubbleMenu();
-        expect(wrapper.text()).toContain('Align column center');
+      describe('when a th is not aligned center', () => {
+        beforeEach(async () => {
+          selectCellContaining('Header 1');
+          await showBubbleMenu();
+        });
 
-        selectCellContaining('Header 3');
-        await showBubbleMenu();
-        expect(wrapper.text()).toContain('Align column center');
+        it('is visible', async () => {
+          expect(wrapper.text()).toContain('Align column center');
+
+          selectCellContaining('Header 3');
+          await showBubbleMenu();
+          expect(wrapper.text()).toContain('Align column center');
+        });
       });
 
-      it('executes a command to align column center', async () => {
-        commands = mockChainedCommands(tiptapEditor, ['alignColumnCenter', 'run']);
-
-        selectCellContaining('Header 1');
+      it('aligns the column center and keeps the cursor in the cell', async () => {
+        const cursor = selectCellContaining('Header 1');
         await showBubbleMenu();
         await wrapper.findByRole('button', { name: 'Align column center' }).trigger('click');
 
-        expect(commands.alignColumnCenter).toHaveBeenCalled();
+        expect(tableAlignments()).toEqual([
+          ['center', 'center', 'right'],
+          ['center', null, null],
+          ['center', null, null],
+        ]);
+        expect(tiptapEditor.state.selection.toJSON()).toEqual({
+          type: 'text',
+          anchor: cursor,
+          head: cursor,
+        });
       });
     });
 
@@ -297,25 +418,68 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
         expect(wrapper.text()).not.toContain('Align column right');
       });
 
-      it('is visible when a th is not aligned right', async () => {
-        selectCellContaining('Header 1');
-        await showBubbleMenu();
-        expect(wrapper.text()).toContain('Align column right');
+      describe('when a th is not aligned right', () => {
+        beforeEach(async () => {
+          selectCellContaining('Header 1');
+          await showBubbleMenu();
+        });
 
-        selectCellContaining('Header 2');
-        await showBubbleMenu();
-        expect(wrapper.text()).toContain('Align column right');
+        it('is visible', async () => {
+          expect(wrapper.text()).toContain('Align column right');
+
+          selectCellContaining('Header 2');
+          await showBubbleMenu();
+          expect(wrapper.text()).toContain('Align column right');
+        });
       });
 
-      it('executes a command to align column right', async () => {
-        commands = mockChainedCommands(tiptapEditor, ['alignColumnRight', 'run']);
-
-        selectCellContaining('Header 1');
+      it('aligns the column right and keeps the cursor in the cell', async () => {
+        const cursor = selectCellContaining('Header 1');
         await showBubbleMenu();
         await wrapper.findByRole('button', { name: 'Align column right' }).trigger('click');
 
-        expect(commands.alignColumnRight).toHaveBeenCalled();
+        expect(tableAlignments()).toEqual([
+          ['right', 'center', 'right'],
+          ['right', null, null],
+          ['right', null, null],
+        ]);
+        expect(tiptapEditor.state.selection.toJSON()).toEqual({
+          type: 'text',
+          anchor: cursor,
+          head: cursor,
+        });
       });
+    });
+
+    describe('align actions on a selection spanning several columns', () => {
+      it('offers every alignment the selected columns do not all share', async () => {
+        selectCellsBetween('Header 1', 'Header 2');
+        await showBubbleMenu();
+
+        expect(wrapper.text()).toContain('Align column left');
+        expect(wrapper.text()).toContain('Align column center');
+        expect(wrapper.text()).toContain('Align column right');
+      });
+
+      it.each`
+        anchor        | head          | action                   | expected
+        ${'Header 1'} | ${'Header 2'} | ${'Align column center'} | ${['center', 'center', 'right']}
+        ${'Header 3'} | ${'Header 2'} | ${'Align column left'}   | ${[null, 'left', 'left']}
+      `(
+        '$action aligns every column from "$anchor" to "$head" and keeps the selection',
+        async ({ anchor, head, action, expected }) => {
+          selectCellsBetween(anchor, head);
+          const selection = tiptapEditor.state.selection.toJSON();
+          await showBubbleMenu();
+          await wrapper.findByRole('button', { name: action }).trigger('click');
+
+          expect(tableAlignments()[0]).toEqual(expected);
+          expect(tiptapEditor.state.selection.toJSON()).toEqual(selection);
+
+          await showBubbleMenu();
+          expect(wrapper.text()).not.toContain(action);
+        },
+      );
     });
 
     describe('action: Delete row', () => {
@@ -331,26 +495,30 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
         expect(wrapper.text()).toContain('Delete row');
       });
 
-      it('is not visible when there is only one row', async () => {
-        await insertTable(`
+      describe('when there is only one row', () => {
+        beforeEach(async () => {
+          await insertTable(`
           <table>
             <tbody>
               <tr><td>Single Row Cell 1</td><td>Single Row Cell 2</td></tr>
             </tbody>
           </table>
         `);
+          selectCellContaining('Single Row Cell 1');
+          await showBubbleMenu();
+        });
 
-        selectCellContaining('Single Row Cell 1');
-        await showBubbleMenu();
-        expect(wrapper.text()).not.toContain('Delete row');
+        it('is not visible', async () => {
+          expect(wrapper.text()).not.toContain('Delete row');
 
-        selectCellContaining('Single Row Cell 2');
-        await showBubbleMenu();
-        expect(wrapper.text()).not.toContain('Delete row');
+          selectCellContaining('Single Row Cell 2');
+          await showBubbleMenu();
+          expect(wrapper.text()).not.toContain('Delete row');
+        });
       });
 
       it('executes a command to delete row', async () => {
-        commands = mockChainedCommands(tiptapEditor, ['deleteRow', 'run']);
+        commands = mockChainedCommands(tiptapEditor, ['focus', 'deleteRow', 'run']);
 
         selectCellContaining('Row 1 Cell 1');
         await showBubbleMenu();
@@ -371,8 +539,9 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
         expect(wrapper.text()).toContain('Delete column');
       });
 
-      it('is not visible when there is only one column', async () => {
-        await insertTable(`
+      describe('when there is only one column', () => {
+        beforeEach(async () => {
+          await insertTable(`
           <table>
             <tbody>
               <tr><td>Single Column Cell 1</td></tr>
@@ -380,18 +549,21 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
             </tbody>
           </table>
         `);
+          selectCellContaining('Single Column Cell 1');
+          await showBubbleMenu();
+        });
 
-        selectCellContaining('Single Column Cell 1');
-        await showBubbleMenu();
-        expect(wrapper.text()).not.toContain('Delete column');
+        it('is not visible', async () => {
+          expect(wrapper.text()).not.toContain('Delete column');
 
-        selectCellContaining('Single Column Cell 2');
-        await showBubbleMenu();
-        expect(wrapper.text()).not.toContain('Delete column');
+          selectCellContaining('Single Column Cell 2');
+          await showBubbleMenu();
+          expect(wrapper.text()).not.toContain('Delete column');
+        });
       });
 
       it('executes a command to delete column', async () => {
-        commands = mockChainedCommands(tiptapEditor, ['deleteColumn', 'run']);
+        commands = mockChainedCommands(tiptapEditor, ['focus', 'deleteColumn', 'run']);
 
         selectCellContaining('Row 1 Cell 1');
         await showBubbleMenu();
@@ -446,8 +618,9 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
         expect(wrapper.text()).not.toContain('Merge cells');
       });
 
-      it('is visible when multiple cells are selected', async () => {
-        await insertTable(`
+      describe('when multiple cells are selected', () => {
+        beforeEach(async () => {
+          await insertTable(`
           <table>
             <tbody>
               <tr><td>Cell 1</td><td>Cell 2</td></tr>
@@ -455,10 +628,13 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
             </tbody>
           </table>
         `);
+          selectColumnContaining('Cell 3');
+          await showBubbleMenu();
+        });
 
-        selectColumnContaining('Cell 3');
-        await showBubbleMenu();
-        expect(wrapper.text()).toContain('Merge 2 cells');
+        it('is visible', () => {
+          expect(wrapper.text()).toContain('Merge 2 cells');
+        });
       });
 
       it('executes a command to merge cells', async () => {
@@ -471,7 +647,7 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
           </table>
         `);
 
-        commands = mockChainedCommands(tiptapEditor, ['mergeCells', 'run']);
+        commands = mockChainedCommands(tiptapEditor, ['focus', 'mergeCells', 'run']);
 
         selectColumnContaining('Cell 3');
         await showBubbleMenu();
@@ -483,8 +659,11 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
   });
 
   describe('getReferenceClientRect', () => {
-    it('returns correct rect when selection is within a text node', async () => {
-      await insertTable(`
+    describe('when selection is within a text node', () => {
+      let rect;
+
+      beforeEach(async () => {
+        await insertTable(`
         <table>
           <tbody>
             <tr><td>Cell 1</td><td>Cell 2</td></tr>
@@ -492,25 +671,26 @@ describe('content_editor/components/bubble_menus/table_bubble_menu', () => {
           </tbody>
         </table>
       `);
-
-      // Position selection wholly within the "Cell 1" cell (and not at any boundary),
-      // such that `view.domAtPos(textPos).node` is a Text node and not an Element.
-      const { doc } = tiptapEditor.state;
-      let textPos = 0;
-      doc.descendants((node, pos) => {
-        if (node.isText && node.text === 'Cell 1') {
-          textPos = pos + 2;
-          return false;
-        }
-        return true;
+        // Position selection wholly within the "Cell 1" cell (and not at any boundary),
+        // such that `view.domAtPos(textPos).node` is a Text node and not an Element.
+        const { doc } = tiptapEditor.state;
+        let textPos = 0;
+        doc.descendants((node, pos) => {
+          if (node.isText && node.text === 'Cell 1') {
+            textPos = pos + 2;
+            return false;
+          }
+          return true;
+        });
+        tiptapEditor.commands.setTextSelection(textPos);
+        await showBubbleMenu();
+        rect = wrapper.vm.getReferenceClientRect();
       });
-      tiptapEditor.commands.setTextSelection(textPos);
 
-      await showBubbleMenu();
-
-      const rect = wrapper.vm.getReferenceClientRect();
-      expect(rect).toBeDefined();
-      expect(typeof rect.width).toBe('number');
+      it('returns correct rect', () => {
+        expect(rect).toBeDefined();
+        expect(typeof rect.width).toBe('number');
+      });
     });
   });
 });

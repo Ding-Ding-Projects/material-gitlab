@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe MergeRequestUserEntity do
   let_it_be_with_reload(:user) { create(:user) }
-  let_it_be(:merge_request) { create(:merge_request, assignees: [user]) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, assignees: [user]) }
 
   let(:request) { EntityRequest.new(project: merge_request.target_project, current_user: user) }
 
@@ -59,7 +59,7 @@ RSpec.describe MergeRequestUserEntity do
     describe 'performance' do
       let_it_be(:user_a) { create(:user) }
       let_it_be(:user_b) { create(:user) }
-      let_it_be(:merge_request_b) { create(:merge_request) }
+      let_it_be(:merge_request_b) { create(:merge_request, :skip_diff_creation) }
 
       it 'is linear in the number of merge requests' do
         pending "See: https://gitlab.com/gitlab-org/gitlab/-/issues/322549"

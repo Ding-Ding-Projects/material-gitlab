@@ -56,11 +56,15 @@ describe('Sidebar Confidentiality Form', () => {
     findConfidentialToggle().vm.$emit('click', new MouseEvent('click'));
   };
 
-  it('emits a `close-form` event when Cancel button is clicked', () => {
-    createComponent();
-    findCancelButton().vm.$emit('click');
+  describe('when Cancel button is clicked', () => {
+    beforeEach(() => {
+      createComponent();
+      findCancelButton().vm.$emit('click');
+    });
 
-    expect(wrapper.emitted()['close-form']).toHaveLength(1);
+    it('emits a `close-form` event', () => {
+      expect(wrapper.emitted('close-form')).toHaveLength(1);
+    });
   });
 
   it('renders a loading state after clicking on turn on/off button', async () => {

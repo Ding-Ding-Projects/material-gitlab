@@ -33,13 +33,16 @@ module EE::Groups::GroupMembersHelper
       promotion_request: { enabled: member_promotion_management_enabled?, total_items: pending_members_count },
       can_approve_access_requests: !::Namespaces::FreeUserCap::Enforcement.new(group.root_ancestor).reached_limit?,
       namespace_user_limit: ::Namespaces::FreeUserCap.dashboard_limit,
-      restrict_reassignment_to_enterprise: group.any_enterprise_users?
+      restrict_reassignment_to_enterprise: group.any_enterprise_users?,
+      allow_non_enterprise_placeholder_reassignment: group.allow_non_enterprise_placeholder_reassignment?
     })
   end
   # rubocop:enable Metrics/ParameterLists
 
   def group_member_header_subtext(group)
     unless current_user && can?(current_user, :invite_group_members, group)
+      return archived_group_member_subtext(group.name) if group.self_or_ancestors_archived?
+
       if Gitlab::Saas.feature_available?(:group_disable_invite_members)
         return cannot_invite_member_subtext(group.name, "group owner")
       end
@@ -80,6 +83,13 @@ module EE::Groups::GroupMembersHelper
   end
 
   private
+
+  def archived_group_member_subtext(group_name)
+    safe_format(
+      _("You cannot invite a new member to %{strong_start}%{name}%{strong_end}. " \
+        "The group, or its ancestor, is archived."),
+      tag_pair(tag.strong, :strong_start, :strong_end), name: group_name)
+  end
 
   def cannot_invite_member_subtext(group_name, actor)
     safe_format(

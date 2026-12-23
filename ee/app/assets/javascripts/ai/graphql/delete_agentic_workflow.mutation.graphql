@@ -1,3 +1,4 @@
+# @feature_category: web_chat
 mutation deleteDuoWorkflowsWorkflow($input: DeleteDuoWorkflowsWorkflowInput!) {
   deleteDuoWorkflowsWorkflow(input: $input) {
     clientMutationId

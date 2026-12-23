@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Release do
+RSpec.describe Release, feature_category: :release_orchestration do
   describe '.by_namespace_id' do
     let_it_be(:group) { create(:group) }
     let_it_be(:subgroup) { create(:group, parent: group) }

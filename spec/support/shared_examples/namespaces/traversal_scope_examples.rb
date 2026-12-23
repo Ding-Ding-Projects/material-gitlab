@@ -239,6 +239,16 @@ RSpec.shared_examples 'namespace traversal scopes' do
     include_examples '.self_and_descendant_ids'
   end
 
+  describe '.self_and_descendants_of_disjoint_roots' do
+    subject { described_class.where(id: [nested_group_1, group_2]).self_and_descendants_of_disjoint_roots }
+
+    it 'returns the namespaces and everything below them' do
+      is_expected.to contain_exactly(
+        nested_group_1, deep_nested_group_1, group_2, nested_group_2, deep_nested_group_2
+      )
+    end
+  end
+
   describe '.self_and_hierarchy' do
     let(:base_scope) { Group.where(id: base_groups) }
 

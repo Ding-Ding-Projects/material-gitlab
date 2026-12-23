@@ -1,8 +1,8 @@
 <script>
 import { GlIcon, GlLoadingIcon, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
+  name: 'RequirementStatus',
   components: {
     GlIcon,
     GlLoadingIcon,
@@ -21,6 +21,11 @@ export default {
       type: Number,
       required: true,
     },
+    notApplicableCount: {
+      type: Number,
+      required: false,
+      default: 0,
+    },
   },
   computed: {
     totalCount() {
@@ -32,8 +37,14 @@ export default {
     hasFailed() {
       return this.failCount > 0;
     },
+    // Matches backend: a requirement is N/A only when all its controls are N/A
+    isNotApplicable() {
+      return (
+        this.notApplicableCount > 0 && !this.hasFailed && !this.hasPending && this.passCount === 0
+      );
+    },
     isPassed() {
-      return !this.hasPending && !this.hasFailed;
+      return !this.hasPending && !this.hasFailed && !this.isNotApplicable;
     },
     config() {
       if (this.hasFailed) {
@@ -55,6 +66,17 @@ export default {
         };
       }
 
+      if (this.isNotApplicable) {
+        return {
+          component: GlIcon,
+          props: {
+            name: 'status_skipped',
+          },
+          text: 'gl-text-status-neutral',
+          fill: 'gl-fill-status-neutral',
+        };
+      }
+
       if (this.isPassed) {
         return {
           component: GlIcon,
@@ -70,9 +92,6 @@ export default {
       throw new Error('Invalid status');
     },
   },
-  i18n: {
-    failedControls: s__('ComplianceStandardsAdherence|%{failedCount}/%{totalCount} failed'),
-  },
 };
 </script>
 
@@ -81,7 +100,9 @@ export default {
     <component :is="config.component" v-bind="config.props" :class="config.fill" />
     <span :class="config.text">
       <template v-if="hasFailed">
-        <gl-sprintf :message="$options.i18n.failedControls">
+        <gl-sprintf
+          :message="s__('ComplianceStandardsAdherence|%{failedCount}/%{totalCount} failed')"
+        >
           <template #failedCount>{{ failCount }}</template>
           <template #totalCount>{{
             n__(
@@ -94,6 +115,9 @@ export default {
       </template>
       <template v-else-if="hasPending">
         {{ s__('ComplianceStandardsAdherence|Pending') }}
+      </template>
+      <template v-else-if="isNotApplicable">
+        {{ s__('ComplianceStandardsAdherence|Not applicable') }}
       </template>
       <template v-else>
         {{ s__('ComplianceStandardsAdherence|Passed') }}

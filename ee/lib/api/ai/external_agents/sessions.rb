@@ -16,6 +16,10 @@ module API
           before do
             forbidden! unless user_project.licensed_feature_available?(:ai_catalog)
             not_found! unless Feature.enabled?(:ai_agent_session_tracking, user_project)
+
+            if ::Ai::Governance::AgentGovernance.report_disabled_to?(current_user, user_project)
+              not_found!('AI agent governance')
+            end
           end
 
           namespace ':id/ai_agent/sessions' do
@@ -39,10 +43,11 @@ module API
                 values: ::Ai::ExternalAgents::AgentIdentity::AGENT_TYPES,
                 allow_blank: false
               requires :agent_identity_id, type: Integer,
-                desc: 'ID of the registered agent identity.'
+                desc: 'ID of the registered agent identity.',
+                allow_blank: false
               requires :sync_type, type: String,
                 desc: 'How the session was synced.',
-                values: %w[hook fallback manual]
+                values: ::Ai::Governance::Session.sync_types.keys
               optional :goal, type: String,
                 desc: 'User-provided session description.',
                 allow_blank: false
@@ -52,12 +57,29 @@ module API
                 desc: 'Client-generated UUID for retry safety.',
                 allow_blank: false,
                 limit: 255
+              optional :workflow_definition, type: String,
+                desc: 'Workflow definition identifier for the session.',
+                allow_blank: false
+              optional :glab_version, type: String,
+                desc: 'Version of the glab binary that created the session.',
+                allow_blank: false,
+                limit: 255
+              optional :agent_version, type: String,
+                desc: 'Version of the agent that ran the session.',
+                allow_blank: false,
+                limit: 255
+              optional :parent_idempotency_key, type: String,
+                desc: 'Client-generated key shared by the sessions of one agent run, ' \
+                  'one session for each project the agent worked in. Not used for idempotency.',
+                allow_blank: false,
+                limit: 255
             end
             route_setting :lifecycle, :experiment
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :create_ai_agent_session, boundary_type: :project
             post do
               authorize! :create_ai_agent_session, user_project
-              check_rate_limit!(:ai_agent_session_creation, scope: [current_user, user_project])
+              check_rate_limit!(:ai_agent_session_creation, scope: { user: current_user, project: user_project })
 
               result = ::Ai::ExternalAgents::Sessions::CreateService.new(
                 project: user_project,
@@ -77,8 +99,7 @@ module API
 
             desc 'Complete or fail an external agent session.' do
               detail 'Marks a session as completed or failed. The authenticated user must be ' \
-                'the creator of the session. Returns the existing record unchanged if ' \
-                'jsonl_sha256 matches the stored value.'
+                'the creator of the session.'
               success ::API::Entities::Ai::ExternalAgents::Session
               failure [
                 { code: 400, message: 'Bad request' },
@@ -100,12 +121,13 @@ module API
                 regexp: /\A\h{64}\z/
             end
             route_setting :lifecycle, :experiment
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :update_ai_agent_session, boundary_type: :project
             patch ':session_id' do
               authorize! :update_ai_agent_session, user_project
 
-              session = ::Ai::DuoWorkflows::Workflow.find_external_session(
-                project: user_project,
+              session = ::Ai::Governance::Session.find_external_session(
+                namespace_id: user_project.project_namespace_id,
                 session_id: params[:session_id]
               )
 
@@ -131,6 +153,7 @@ module API
             desc 'List external agent sessions for a project.' do
               detail 'Returns a paginated list of external agent sessions for the project.'
               success ::API::Entities::Ai::ExternalAgents::Session
+              is_array true
               failure [
                 { code: 401, message: 'Unauthorized' },
                 { code: 403, message: 'Forbidden' },
@@ -150,11 +173,18 @@ module API
               use :pagination
             end
             route_setting :lifecycle, :experiment
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :read_ai_agent_session, boundary_type: :project
             get do
               authorize! :read_ai_agent_session, user_project
 
-              sessions = ::Ai::DuoWorkflows::Workflow.external.for_project(user_project).for_user(current_user.id).ordered_by_id_desc
+              sessions = ::Ai::Governance::Session
+                .glab_external
+                .for_namespace(user_project.project_namespace_id)
+                .for_project(user_project)
+                .for_user(current_user.id)
+                .ordered_by_id_desc
+
               sessions = sessions.for_agent_type(params[:agent_type]) if params[:agent_type].present?
               sessions = sessions.for_status(params[:status]) if params[:status].present?
               sessions = sessions.created_after(params[:created_after]) if params[:created_after].present?

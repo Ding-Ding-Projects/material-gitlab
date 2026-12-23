@@ -63,7 +63,7 @@ describe('ee/workspaces/components/common/workspace_actions', () => {
     ${ACTUAL.stopped}           | ${'Start'}     | ${'Running'}
     ${ACTUAL.running}           | ${'Stop'}      | ${'Stopped'}
   `(
-    'when clicking "$text", emits "click" with "$actionDesiredState"',
+    'emits "click" with "$actionDesiredState" after clicking "$text"',
     async ({ workspaceDisplayState, text, actionDesiredState }) => {
       createWrapper({ workspaceDisplayState });
 

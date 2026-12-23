@@ -12,15 +12,22 @@ module Organizations
 
     before_action :event_filter, only: [:activity]
     before_action :authorize_read_organization!, only: [:activity, :show, :groups_and_projects]
-    before_action only: [:index] do
-      push_frontend_feature_flag(:organization_switching, current_user)
+    before_action :authorize_access_organization_admin_area!, only: [:users]
+    before_action only: [:groups_and_projects] do
+      push_frontend_organization_release(:org_linked_group, organization)
     end
 
     skip_before_action :authenticate_user!, only: [:activity, :show, :groups_and_projects]
+    # #new checks `org_creation` organization flag in `authorize_create_organization!`
+    # #index isn't scoped to an organization, so it checks `your_work_sidebar_org_menu_item`
+    # (the flag gating the nav item that links here) directly instead
+    skip_before_action :check_feature_flag!, only: [:new, :index]
 
     urgency :low, [:activity]
 
-    def index; end
+    def index
+      access_denied! unless Organizations::Release.enrolled?(current_user, flag: :your_work_sidebar_org_menu_item)
+    end
 
     def new
       authorize_create_organization!
@@ -49,9 +56,7 @@ module Organizations
 
     def groups_and_projects; end
 
-    def users
-      authorize_read_organization_user!
-    end
+    def users; end
 
     private
 
@@ -73,7 +78,7 @@ module Organizations
     end
 
     def groups
-      Organizations::GroupsFinder.new(current_user, params: { organization: organization })
+      Organizations::GroupsFinder.new(current_user, organization: organization)
         .execute
         .limit(DEFAULT_RESOURCE_LIMIT)
     end

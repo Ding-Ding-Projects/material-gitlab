@@ -45,6 +45,6 @@ RSpec.describe 'Projects > Members > Member leaves project', :with_current_organ
 
     visit project_project_members_path(project)
 
-    expect(members_table).not_to have_content(user.name)
+    expect(members_table).to have_no_content(user.name)
   end
 end

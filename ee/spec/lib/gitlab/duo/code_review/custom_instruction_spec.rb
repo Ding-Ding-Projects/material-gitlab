@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Duo::CodeReview::CustomInstruction, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Duo::CodeReview::CustomInstruction, feature_category: :dap_code_review do
   using RSpec::Parameterized::TableSyntax
 
   let(:name) { 'Test instruction' }

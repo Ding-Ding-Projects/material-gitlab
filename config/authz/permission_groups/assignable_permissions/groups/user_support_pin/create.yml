@@ -2,6 +2,8 @@
 name: create_user_support_pin
 description: Grants the ability to create user support PIN
 deprecated: true
+replaced_by:
+  - create_support_pin
 boundaries:
   - user
 available_for:

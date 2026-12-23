@@ -4,13 +4,13 @@ require 'spec_helper'
 
 RSpec.describe NotificationSetting do
   describe '.email_events' do
-    subject { described_class.email_events(target) }
+    subject(:email_events) { described_class.email_events(target) }
 
-    context 'group' do
+    context 'for group' do
       let(:target) { build_stubbed(:group) }
 
       it 'appends EE specific events' do
-        expect(subject).to match_array(
+        expect(email_events).to match_array(
           [
             :new_release,
             :new_note,
@@ -40,11 +40,11 @@ RSpec.describe NotificationSetting do
       end
     end
 
-    context 'project' do
+    context 'for project' do
       let(:target) { build_stubbed(:project) }
 
       it 'returns CE list' do
-        expect(subject).to match_array(
+        expect(email_events).to match_array(
           [
             :new_release,
             :new_note,
@@ -74,11 +74,11 @@ RSpec.describe NotificationSetting do
       end
     end
 
-    context 'global' do
+    context 'for global' do
       let(:target) { nil }
 
       it 'appends EE specific events' do
-        expect(subject).to match_array(
+        expect(email_events).to match_array(
           [
             :new_release,
             :new_note,

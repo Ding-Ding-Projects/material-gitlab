@@ -8,6 +8,7 @@ class LdapAllGroupsSyncWorker # rubocop:disable Scalability/IdempotentWorker
   # rubocop:disable Scalability/CronWorkerContext
   # This worker does not perform work scoped to a context
   include CronjobQueue
+
   # rubocop:enable Scalability/CronWorkerContext
 
   feature_category :user_management

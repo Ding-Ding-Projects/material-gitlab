@@ -38,7 +38,7 @@ RSpec.shared_examples GitlabSubscriptions::Trials::Ultimate::TrialFormComponent 
 
     it 'has body content' do
       is_expected
-        .to have_content(s_('Trial|We need a few more details from you to activate your trial.'))
+        .to have_content(s_('Trial|Add a few more details to activate your trial. You can change them later.'))
     end
 
     it 'renders form with correct attributes' do

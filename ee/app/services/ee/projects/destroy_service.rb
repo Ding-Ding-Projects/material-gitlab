@@ -5,6 +5,9 @@ module EE
     module DestroyService
       extend ::Gitlab::Utils::Override
 
+      CODE_OWNER_RULE_SYNCS_BATCH_SIZE = 1000
+      ITEM_CONSUMER_VARIABLES_BATCH_SIZE = 1000
+
       override :execute
       def execute
         # Secrets manager cleanup is driven by the database now. The FK
@@ -26,6 +29,10 @@ module EE
       def destroy_project_related_records(project)
         destroy_compliance_requirement_statuses!
         destroy_ai_catalog_items!
+        destroy_import_sync_attachment_uploads!
+        destroy_merge_request_code_owner_rule_syncs!
+        destroy_ai_catalog_item_consumer_variables!
+        destroy_model_boundaries!
 
         with_scheduling_epic_cache_update do
           super && log_destroy_events
@@ -34,7 +41,7 @@ module EE
 
       # rubocop:disable Scalability/BulkPerformWithContext
       def with_scheduling_epic_cache_update
-        ids = project.epic_ids_referenced_by_issues
+        ids = ::WorkItems::LegacyEpics::CachedMetadata.epic_ids_for_project_issues(project)
 
         yield
 
@@ -115,6 +122,40 @@ module EE
           project_id: nil,
           deleted_at: Time.zone.now
         )
+      end
+
+      def destroy_import_sync_attachment_uploads!
+        scope = ::Import::Sync::AttachmentUpload.for_project(project.id)
+
+        loop do
+          deleted_rows = scope.limit(::Projects::DestroyService::BATCH_SIZE).delete_all
+
+          break if deleted_rows < ::Projects::DestroyService::BATCH_SIZE
+        end
+      end
+
+      def destroy_merge_request_code_owner_rule_syncs!
+        scope = ::MergeRequests::CodeOwnerRuleSync.for_project(project.id)
+
+        loop do
+          deleted_rows = scope.limit(CODE_OWNER_RULE_SYNCS_BATCH_SIZE).delete_all
+
+          break if deleted_rows < CODE_OWNER_RULE_SYNCS_BATCH_SIZE
+        end
+      end
+
+      def destroy_ai_catalog_item_consumer_variables!
+        scope = ::Ai::Catalog::ItemConsumerVariable.for_project(project.id)
+
+        loop do
+          deleted_rows = scope.limit(ITEM_CONSUMER_VARIABLES_BATCH_SIZE).delete_all
+
+          break if deleted_rows < ITEM_CONSUMER_VARIABLES_BATCH_SIZE
+        end
+      end
+
+      def destroy_model_boundaries!
+        ::Ai::ModelBoundary.delete_for_tenant(project: project)
       end
     end
   end

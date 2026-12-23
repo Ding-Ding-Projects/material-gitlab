@@ -176,9 +176,23 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::PayloadProcessor, feature_c
         )
       end
 
+      let(:changed_path_3) do
+        instance_double(
+          Gitlab::Git::ChangedPath,
+          status: :DELETED,
+          path: 'deleted_file_3.txt',
+          old_mode: '100644',
+          new_mode: '000000',
+          old_blob_id: 'blob_id_3',
+          new_blob_id: Gitlab::Git::SHA256_BLANK_SHA,
+          old_path: 'deleted_file_3.txt',
+          commit_id: 'commit_3'
+        )
+      end
+
       before do
         allow(project.repository).to receive_messages(
-          find_changed_paths: [changed_path_1, changed_path_2],
+          find_changed_paths: [changed_path_1, changed_path_2, changed_path_3],
           diff_blobs_with_raw_info: [],
           diff_blobs: []
         )
@@ -293,6 +307,21 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::PayloadProcessor, feature_c
         expect(payload.id).to eq(blob_2_reference)
         expect(payload.data).to include("BASE_URL=https://foo.bar")
         expect(payload.offset).to eq(1)
+      end
+
+      describe 'checking the feature flag' do
+        before do
+          stub_const("#{described_class}::PATHS_BATCH_SIZE", 1)
+
+          allow(Feature).to receive(:enabled?).and_call_original
+        end
+
+        it 'checks the diff endpoint flag once for all path batches' do
+          payload_processor.standardize_payloads
+
+          expect(Feature)
+            .to have_received(:enabled?).with(:secret_detection_transition_to_raw_info_gitaly_endpoint, project).once
+        end
       end
 
       it 'tracks the changed paths count' do

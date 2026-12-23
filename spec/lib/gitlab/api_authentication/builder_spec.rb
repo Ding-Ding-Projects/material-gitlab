@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::APIAuthentication::Builder do
+RSpec.describe Gitlab::APIAuthentication::Builder, feature_category: :system_access do
   describe '#build' do
     shared_examples 'builds the correct result' do |token_type:, sent_through:, builds:|
       context "with #{token_type.size} token type(s) and #{sent_through.size} sent through(s)" do

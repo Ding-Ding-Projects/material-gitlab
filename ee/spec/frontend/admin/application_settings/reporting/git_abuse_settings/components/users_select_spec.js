@@ -124,15 +124,25 @@ describe('Users Select component', () => {
       await waitForPromises();
     });
 
-    it('renders search term is too short message when it is less than 3 characters', async () => {
-      await setUserSelectorInputValue('us');
-      expect(findUserSelectorDropdown().text()).toBe(SEARCH_TERM_TOO_SHORT);
-      expect(findUserSelector().props('dropdownItems')).toHaveLength(0);
+    describe('when search term is less than 3 characters', () => {
+      beforeEach(async () => {
+        await setUserSelectorInputValue('us');
+      });
+
+      it('renders search term is too short message', () => {
+        expect(findUserSelectorDropdown().text()).toBe(SEARCH_TERM_TOO_SHORT);
+        expect(findUserSelector().props('dropdownItems')).toHaveLength(0);
+      });
     });
 
-    it('renders users when search term is 3 characters or more', async () => {
-      await setUserSelectorInputValue('user');
-      expect(findUserSelectorDropdown().text()).toContain(mockUser2.username);
+    describe('when search term is 3 characters or more', () => {
+      beforeEach(async () => {
+        await setUserSelectorInputValue('user');
+      });
+
+      it('renders users', () => {
+        expect(findUserSelectorDropdown().text()).toContain(mockUser2.username);
+      });
     });
   });
 

@@ -3,8 +3,6 @@
 module Search
   module Elastic
     class ReindexingTask < ApplicationRecord
-      include EachBatch
-
       DELETE_FAILED_INDEX_AFTER = 30.days
 
       HUMAN_STATES = {

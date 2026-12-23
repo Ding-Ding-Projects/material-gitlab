@@ -2,6 +2,8 @@
 name: create_bitbucket_server_import
 description: Grants the ability to import a repository from Bitbucket Server
 deprecated: true
+replaced_by:
+  - create_import
 boundaries:
   - instance
 available_for:

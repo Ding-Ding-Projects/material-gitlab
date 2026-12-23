@@ -2,13 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe ArtifactRegistry::RendersErrors, feature_category: :artifact_registry do
+RSpec.describe ArtifactRegistry::RendersErrors, :aggregate_failures, feature_category: :artifact_registry do
   let(:test_class) do
     Class.new do
       include ::ArtifactRegistry::RendersErrors
 
       def run(operation: :query, errors: nil, &block)
         render_artifact_registry_response(operation: operation, errors: errors, &block)
+      end
+
+      def read_or_nil(&block)
+        read_artifact_registry_or_nil(&block)
       end
     end
   end
@@ -37,7 +41,9 @@ RSpec.describe ArtifactRegistry::RendersErrors, feature_category: :artifact_regi
         ArtifactRegistry::Client::AuthorizationError.new('forbidden', status: 403, request_id: 'req-1')
       end
 
-      it 'renders null on a query (existence-hiding)' do
+      it 'renders null on a query (existence-hiding) and leaves the report to the client', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).not_to receive(:log_exception)
+
         expect(renderer.run(operation: :query) { raise error }).to be_nil
       end
 
@@ -60,6 +66,26 @@ RSpec.describe ArtifactRegistry::RendersErrors, feature_category: :artifact_regi
       end
     end
 
+    context 'with a ConfigurationError (AR base URL absent or malformed)' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:error) { ArtifactRegistry::Client::ConfigurationError.new('base_url is required') }
+
+      where(:case_name, :operation, :errors) do
+        'on a query'    | :query    | nil
+        'on a mutation' | :mutation | []
+      end
+
+      with_them do
+        it 'raises ServiceUnavailable naming no setting' do
+          expect { renderer.run(operation: operation, errors: errors) { raise error } }
+            .to raise_error(Gitlab::Graphql::Errors::ArtifactRegistry::ServiceUnavailable) do |raised|
+              expect(raised.message).to eq('The Artifact Central service is unavailable.')
+            end
+        end
+      end
+    end
+
     context 'with an UnavailableError (transport / 5xx / 429)' do
       let(:error) do
         ArtifactRegistry::Client::UnavailableError.new('down', status: 503, request_id: 'req-2')
@@ -73,6 +99,26 @@ RSpec.describe ArtifactRegistry::RendersErrors, feature_category: :artifact_regi
           .to raise_error(Gitlab::Graphql::Errors::ArtifactRegistry::ServiceUnavailable) do |raised|
             expect(raised.extensions).to include(request_id: 'req-2')
           end
+      end
+
+      it 'omits retry_after when AR sent no hint' do
+        expect { renderer.run { raise error } }
+          .to raise_error(Gitlab::Graphql::Errors::ArtifactRegistry::ServiceUnavailable) do |raised|
+            expect(raised.extensions).not_to have_key(:retry_after)
+          end
+      end
+
+      context 'when AR sent a Retry-After hint' do
+        let(:error) do
+          ArtifactRegistry::Client::UnavailableError.new('busy', status: 503, request_id: 'req-3', retry_after: 1)
+        end
+
+        it 'carries retry_after beside request_id' do
+          expect { renderer.run(operation: :mutation, errors: []) { raise error } }
+            .to raise_error(Gitlab::Graphql::Errors::ArtifactRegistry::ServiceUnavailable) do |raised|
+              expect(raised.extensions).to eq(request_id: 'req-3', retry_after: 1)
+            end
+        end
       end
     end
 
@@ -101,7 +147,33 @@ RSpec.describe ArtifactRegistry::RendersErrors, feature_category: :artifact_regi
         blank_error = ArtifactRegistry::Client::ApiError.new(nil, status: 422)
 
         expect { renderer.run(operation: :query) { raise blank_error } }
-          .to raise_error(Gitlab::Graphql::Errors::BaseError, 'Artifact Registry returned an error.')
+          .to raise_error(Gitlab::Graphql::Errors::BaseError, 'Artifact Central returned an error.')
+      end
+    end
+
+    context 'with a NamespaceStateError (403 that names a namespace state)' do
+      let(:error) do
+        ArtifactRegistry::Client::NamespaceStateError.new(
+          'namespace suspended', status: 403, code: 'namespace_suspended', request_id: 'req-4'
+        )
+      end
+
+      it 'raises a top-level error carrying the code on a query, not a silent null', :aggregate_failures do
+        expect { renderer.run(operation: :query) { raise error } }
+          .to raise_error(Gitlab::Graphql::Errors::BaseError, 'namespace suspended') do |raised|
+            expect(raised).not_to be_a(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect(raised.extensions).to include(code: 'namespace_suspended', request_id: 'req-4')
+          end
+      end
+
+      it 'appends the message to the payload errors on a mutation, not resource-not-available',
+        :aggregate_failures do
+        errors = []
+
+        result = renderer.run(operation: :mutation, errors: errors) { raise error }
+
+        expect(result).to be_nil
+        expect(errors).to contain_exactly('namespace suspended')
       end
     end
 
@@ -116,6 +188,50 @@ RSpec.describe ArtifactRegistry::RendersErrors, feature_category: :artifact_regi
       it 'raises rather than dropping recoverable errors into a throwaway array' do
         expect { renderer.run(operation: :mutation) { 'ok' } }
           .to raise_error(ArgumentError, '`errors:` is required when operation is :mutation')
+      end
+    end
+  end
+
+  describe '#read_artifact_registry_or_nil' do
+    it 'returns the yielded value unchanged' do
+      expect(renderer.read_or_nil { 'ok' }).to eq('ok')
+    end
+
+    context 'with an error the client already reported, or one that is expected' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:case_name, :error) do
+        'a namespace state'         | ArtifactRegistry::Client::NamespaceStateError.new('suspended', status: 403)
+        'a refusal AR sent'         | ArtifactRegistry::Client::AuthorizationError.new('forbidden', status: 403)
+        'an outage, a 429 or a 5xx' | ArtifactRegistry::Client::UnavailableError.new('down', status: 503)
+      end
+
+      with_them do
+        it 'returns null without tracking the error', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).not_to receive(:log_exception)
+
+          expect(renderer.read_or_nil { raise error }).to be_nil
+        end
+      end
+    end
+
+    context 'with a refusal raised before any request' do
+      let(:error) { ArtifactRegistry::Client::AuthorizationError.new('no credentials') }
+
+      it 'returns null and tracks the error', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(error)
+
+        expect(renderer.read_or_nil { raise error }).to be_nil
+      end
+    end
+
+    context 'with any other client error' do
+      let(:error) { ArtifactRegistry::Client::ApiError.new('unexpected', status: 400, request_id: 'req-1') }
+
+      it 'returns null and tracks the error with its request id', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(error, request_id: 'req-1')
+
+        expect(renderer.read_or_nil { raise error }).to be_nil
       end
     end
   end

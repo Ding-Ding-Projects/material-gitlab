@@ -85,7 +85,7 @@ RSpec.describe Ci::PipelineScheduleInput, feature_category: :continuous_integrat
         expect(input).to be_valid
       end
 
-      context 'when the serialized length of the value is less than the maximum permitted size' do
+      context 'when the serialized size in bytes is less than the maximum permitted size' do
         it 'is valid' do
           input.value = [1, 2]
 
@@ -93,14 +93,56 @@ RSpec.describe Ci::PipelineScheduleInput, feature_category: :continuous_integrat
         end
       end
 
-      context 'when the serialized length of the value is greater than the maximum permitted size' do
-        it 'is invalid' do
+      context 'when the serialized size in bytes is greater than the maximum permitted size' do
+        it 'is invalid', :aggregate_failures do
           stub_const("#{described_class}::MAX_VALUE_SIZE", 4)
 
           input.value = [1, 2]
 
           expect(input).not_to be_valid
-          expect(input.errors.full_messages).to contain_exactly('Value exceeds max serialized size: 4 characters')
+          expect(input.errors.full_messages).to contain_exactly('Value exceeds max serialized size: 4 bytes')
+        end
+      end
+
+      context 'when the value has multi-byte characters within the character limit but over the byte limit' do
+        it 'is invalid', :aggregate_failures do
+          input.value = '😀' * 300
+
+          expect(input).not_to be_valid
+          expect(input.errors.full_messages).to contain_exactly('Value exceeds max serialized size: 1024 bytes')
+        end
+      end
+
+      context 'when the value has multi-byte characters under the byte limit' do
+        it 'is valid' do
+          input.value = '😀' * 200
+
+          expect(input).to be_valid
+        end
+      end
+
+      context 'when ci_input_value_bytesize_validation is disabled' do
+        before do
+          stub_feature_flags(ci_input_value_bytesize_validation: false)
+        end
+
+        context 'when the serialized size in characters is greater than the maximum permitted size' do
+          it 'is invalid', :aggregate_failures do
+            stub_const("#{described_class}::MAX_VALUE_SIZE", 4)
+
+            input.value = [1, 2]
+
+            expect(input).not_to be_valid
+            expect(input.errors.full_messages).to contain_exactly('Value exceeds max serialized size: 4 characters')
+          end
+        end
+
+        context 'when the value has multi-byte characters within the character limit but over the byte limit' do
+          it 'is valid' do
+            input.value = '😀' * 300
+
+            expect(input).to be_valid
+          end
         end
       end
     end
@@ -111,6 +153,26 @@ RSpec.describe Ci::PipelineScheduleInput, feature_category: :continuous_integrat
       expect(
         described_class.pluck_identifiers(pipeline_schedule.id, [persisted_input.name])
       ).to contain_exactly([persisted_input.id, persisted_input.name])
+    end
+
+    it 'matches stored inputs regardless of the current plan limit' do
+      second_input = create(:ci_pipeline_schedule_input, pipeline_schedule: pipeline_schedule, project: project)
+      pipeline_schedule.project.actual_limits.update!(ci_pipeline_inputs_count: 1)
+
+      result = described_class.pluck_identifiers(
+        pipeline_schedule.id, [persisted_input.name, second_input.name])
+
+      expect(result.size).to eq(2)
+    end
+
+    it 'caps the lookup at the maximum plan limit' do
+      stub_const('PlanLimits::MAX_CI_PIPELINE_INPUTS', 2)
+      other_inputs = create_list(:ci_pipeline_schedule_input, 2, pipeline_schedule: pipeline_schedule)
+      input_names = [persisted_input, *other_inputs].map(&:name)
+
+      result = described_class.pluck_identifiers(pipeline_schedule.id, input_names)
+
+      expect(result.size).to eq(2)
     end
   end
 end

@@ -2,9 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe VerifyPagesDomainService, feature_category: :pages do
+RSpec.describe VerifyPagesDomainService, factory_default: :keep, feature_category: :pages do
   using RSpec::Parameterized::TableSyntax
   include EmailHelpers
+
+  let_it_be(:project) { create_default(:project) }
 
   let(:service) { described_class.new(domain) }
 
@@ -12,8 +14,8 @@ RSpec.describe VerifyPagesDomainService, feature_category: :pages do
     subject(:service_response) { service.execute }
 
     where(:domain_sym, :code_sym) do
-      :domain              | :verification_code
-      :domain              | :keyed_verification_code
+      :domain | :verification_code
+      :domain | :keyed_verification_code
 
       :verification_domain | :verification_code
       :verification_domain | :keyed_verification_code
@@ -223,7 +225,7 @@ RSpec.describe VerifyPagesDomainService, feature_category: :pages do
     end
 
     context 'email notifications' do
-      let(:notification_service) { instance_double('NotificationService') }
+      let(:notification_service) { instance_double(NotificationService) }
 
       where(:factory, :verification_succeeds, :expected_notification) do
         nil         | true  | nil
@@ -254,6 +256,23 @@ RSpec.describe VerifyPagesDomainService, feature_category: :pages do
         it 'sends a notification if appropriate' do
           if expected_notification
             expect(notification_service).to receive(:"pages_domain_#{expected_notification}").with(domain)
+          end
+
+          service_response
+        end
+
+        it 'logs the state change if appropriate' do
+          allow(notification_service).to receive(:"pages_domain_#{expected_notification}") if expected_notification
+          allow(Gitlab::AppLogger).to receive(:info)
+
+          if expected_notification
+            expect(Gitlab::AppLogger).to receive(:info).with(
+              message: 'Pages domain changed state',
+              pages_domain: domain.domain,
+              state: expected_notification.to_s
+            )
+          else
+            expect(Gitlab::AppLogger).not_to receive(:info).with(hash_including(message: 'Pages domain changed state'))
           end
 
           service_response

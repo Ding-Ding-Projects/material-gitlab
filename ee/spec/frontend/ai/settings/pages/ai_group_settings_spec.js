@@ -1,32 +1,42 @@
+import { refreshCurrentPageWithAlerts, visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { updateGroupSettings } from 'ee/api/groups_api';
-import { refreshCurrentPageWithAlerts, visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import AiCommonSettings from 'ee/ai/settings/components/ai_common_settings.vue';
 import AiGroupSettings from 'ee/ai/settings/pages/ai_group_settings.vue';
 import DuoToolSettingsForm from 'ee/ai/settings/components/duo_tool_settings_form.vue';
+import DuoGroupAdditionalContextSection from 'ee/ai/settings/readiness/components/duo_group_additional_context_section.vue';
 import DuoWorkflowPromptInjectionForm from 'ee/ai/settings/components/duo_workflow_prompt_injection_form.vue';
 import AiUsageDataCollectionForm from 'ee/ai/settings/components/ai_usage_data_collection_form.vue';
 import AiCatalogRestrictedToGroupHierarchyForm from 'ee/ai/settings/components/ai_catalog_restricted_to_group_hierarchy_form.vue';
 import DuoAuditEventStorageForm from 'ee/ai/settings/components/duo_audit_event_storage_form.vue';
 import NetworkAccessSettings from 'ee/ai/settings/components/network_access_settings.vue';
+import ExecutionEnvironmentSandboxForm from 'ee/ai/settings/components/execution_environment_sandbox_form.vue';
+import DuoProjectMemoryForm from 'ee/ai/settings/components/duo_project_memory_form.vue';
+import DuoWebSearchForm from 'ee/ai/settings/components/duo_web_search_form.vue';
+import DuoWorkflowFileAttachmentsForm from 'ee/ai/settings/components/duo_workflow_file_attachments_form.vue';
 import waitForPromises from 'helpers/wait_for_promises';
+import { stubComponent } from 'helpers/stub_component';
 import { AVAILABILITY_OPTIONS } from 'ee/ai/settings/constants';
 import { mockAgentStatuses, expectedFilteredAgentStatuses } from '../../mocks';
 
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
+  refreshCurrentPageWithAlerts: jest.fn(),
+  visitUrlWithAlerts: jest.fn(),
+}));
 jest.mock('ee/api/groups_api');
-jest.mock('~/lib/utils/url_utility');
 jest.mock('~/alert');
 
 let wrapper;
 
-const createComponent = ({ props = {}, provide = {} } = {}) => {
+const createComponent = ({ provide = {}, stubs = {} } = {}) => {
   wrapper = shallowMount(AiGroupSettings, {
+    stubs,
     propsData: {
       redirectPath: '/groups/test-group',
       updateId: '100',
-      ...props,
     },
     provide: {
       duoAvailability: AVAILABILITY_OPTIONS.DEFAULT_ON,
@@ -41,14 +51,25 @@ const createComponent = ({ props = {}, provide = {} } = {}) => {
       aiAuditEventsStorageEnabled: false,
       promptInjectionProtectionLevel: 'interrupt',
       promptInjectionProtectionAvailable: true,
+      initialDuoProjectMemoryEnabled: false,
+      duoProjectMemoryAvailable: false,
+      initialWebSearchEnabled: false,
+      webSearchAvailable: false,
+      initialDuoWorkflowFileAttachmentsEnabled: false,
+      duoWorkflowFileAttachmentsAvailable: false,
       initialMinimumAccessLevelExecuteAsync: 30,
       initialMinimumAccessLevelExecuteSync: 30,
       glFeatures: {},
+      readinessCardEnabled: false,
       groupFullPath: 'test-group',
       includeRecommendedAllowedDomains: false,
       allowAllUnixSockets: false,
       allowProjectExtension: true,
+      requireSandbox: false,
+      requireSandboxAvailable: false,
       initialCodeReviewFlowConsentGiven: false,
+      initialDuoAgentPlatformEnabled: false,
+      foundationalAgentsDefaultEnabled: false,
       ...provide,
     },
   });
@@ -56,6 +77,7 @@ const createComponent = ({ props = {}, provide = {} } = {}) => {
 
 const findAiCommonSettings = () => wrapper.findComponent(AiCommonSettings);
 const findDuoToolSettingsForm = () => wrapper.findComponent(DuoToolSettingsForm);
+const findAdditionalContextSection = () => wrapper.findComponent(DuoGroupAdditionalContextSection);
 const findDuoWorkflowPromptInjectionForm = () =>
   wrapper.findComponent(DuoWorkflowPromptInjectionForm);
 const findAiUsageDataCollectionForm = () => wrapper.findComponent(AiUsageDataCollectionForm);
@@ -63,6 +85,18 @@ const findAiCatalogRestrictedToGroupHierarchyForm = () =>
   wrapper.findComponent(AiCatalogRestrictedToGroupHierarchyForm);
 const findDuoAuditEventStorageForm = () => wrapper.findComponent(DuoAuditEventStorageForm);
 const findNetworkAccessSettings = () => wrapper.findComponent(NetworkAccessSettings);
+const findExecutionEnvironmentSandboxForm = () =>
+  wrapper.findComponent(ExecutionEnvironmentSandboxForm);
+const findDuoProjectMemoryForm = () => wrapper.findComponent(DuoProjectMemoryForm);
+const findDuoWebSearchForm = () => wrapper.findComponent(DuoWebSearchForm);
+const duoProjectMemoryOnProvide = { duoProjectMemoryAvailable: true };
+const webSearchOnProvide = { webSearchAvailable: true };
+const findDuoWorkflowFileAttachmentsForm = () =>
+  wrapper.findComponent(DuoWorkflowFileAttachmentsForm);
+const duoWorkflowFileAttachmentsOnProvide = {
+  glFeatures: { dapWebChatFileAttachments: true },
+  duoWorkflowFileAttachmentsAvailable: true,
+};
 const emitSubmitNamespaceAccessRules = async (namespaceAccessRules) => {
   updateGroupSettings.mockResolvedValueOnce({});
   await findAiCommonSettings().vm.$emit('submit', {
@@ -78,84 +112,249 @@ describe('AiGroupSettings', () => {
       expect(wrapper.exists()).toBe(true);
     });
 
-    it.each`
+    describe.each`
       aiUsageDataCollectionAvailable | shouldRender
       ${true}                        | ${true}
       ${false}                       | ${false}
     `(
-      'renders AiUsageDataCollectionForm component as $shouldRender when aiUsageDataCollectionAvailable is $aiUsageDataCollectionAvailable',
+      'when aiUsageDataCollectionAvailable is $aiUsageDataCollectionAvailable',
       ({ aiUsageDataCollectionAvailable, shouldRender }) => {
-        createComponent({ provide: { aiUsageDataCollectionAvailable } });
+        beforeEach(() => {
+          createComponent({ provide: { aiUsageDataCollectionAvailable } });
+        });
 
-        expect(findAiUsageDataCollectionForm().exists()).toBe(shouldRender);
+        it(`renders AiUsageDataCollectionForm component: ${shouldRender}`, () => {
+          expect(findAiUsageDataCollectionForm().exists()).toBe(shouldRender);
+        });
       },
     );
 
-    it.each`
+    describe.each`
       aiCatalogRestrictedToGroupHierarchyAvailable | shouldRender
       ${true}                                      | ${true}
       ${false}                                     | ${false}
     `(
-      'renders AiCatalogRestrictedToGroupHierarchyForm as $shouldRender when aiCatalogRestrictedToGroupHierarchyAvailable is $aiCatalogRestrictedToGroupHierarchyAvailable',
+      'when aiCatalogRestrictedToGroupHierarchyAvailable is $aiCatalogRestrictedToGroupHierarchyAvailable',
       ({ aiCatalogRestrictedToGroupHierarchyAvailable, shouldRender }) => {
-        createComponent({ provide: { aiCatalogRestrictedToGroupHierarchyAvailable } });
-
-        expect(findAiCatalogRestrictedToGroupHierarchyForm().exists()).toBe(shouldRender);
-      },
-    );
-
-    it.each`
-      agentArtifactsPage | shouldRender
-      ${true}            | ${true}
-      ${false}           | ${false}
-    `(
-      'renders DuoAuditEventStorageForm as $shouldRender when agentArtifactsPage is $agentArtifactsPage',
-      ({ agentArtifactsPage, shouldRender }) => {
-        createComponent({
-          provide: { glFeatures: { agentArtifactsPage } },
+        beforeEach(() => {
+          createComponent({ provide: { aiCatalogRestrictedToGroupHierarchyAvailable } });
         });
 
-        expect(findDuoAuditEventStorageForm().exists()).toBe(shouldRender);
+        it(`renders AiCatalogRestrictedToGroupHierarchyForm: ${shouldRender}`, () => {
+          expect(findAiCatalogRestrictedToGroupHierarchyForm().exists()).toBe(shouldRender);
+        });
       },
     );
 
-    it('renders DuoWorkflowPromptInjectionForm component when duoWorkflowAvailable is true', () => {
-      createComponent({ provide: { duoWorkflowAvailable: true } });
-      expect(findDuoWorkflowPromptInjectionForm().exists()).toBe(true);
+    it('renders DuoAuditEventStorageForm', () => {
+      createComponent();
+
+      expect(findDuoAuditEventStorageForm().exists()).toBe(true);
     });
 
-    it('does not render DuoWorkflowPromptInjectionForm component when both are unavailable', () => {
-      createComponent({
-        provide: { duoWorkflowAvailable: false, promptInjectionProtectionAvailable: false },
+    describe('when duoWorkflowAvailable is true', () => {
+      beforeEach(() => {
+        createComponent({ provide: { duoWorkflowAvailable: true } });
       });
-      expect(findDuoWorkflowPromptInjectionForm().exists()).toBe(false);
+
+      it('renders DuoWorkflowPromptInjectionForm component', () => {
+        expect(findDuoWorkflowPromptInjectionForm().exists()).toBe(true);
+      });
     });
 
-    it('renders DuoToolSettingsForm with only MCP when protection is unavailable', () => {
-      createComponent({ provide: { promptInjectionProtectionAvailable: false } });
-      expect(findDuoWorkflowPromptInjectionForm().exists()).toBe(true);
-      expect(findDuoToolSettingsForm().props('showMcp')).toBe(true);
-      expect(findDuoWorkflowPromptInjectionForm().props('showProtection')).toBe(false);
+    describe('when both are unavailable', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { duoWorkflowAvailable: false, promptInjectionProtectionAvailable: false },
+        });
+      });
+
+      it('does not render DuoWorkflowPromptInjectionForm component', () => {
+        expect(findDuoWorkflowPromptInjectionForm().exists()).toBe(false);
+      });
     });
 
-    it('renders DuoWorkflowPromptInjectionForm with only protection when MCP is unavailable', () => {
-      createComponent({ provide: { duoWorkflowAvailable: false, duoWorkflowMcpAvailable: false } });
-      expect(findDuoWorkflowPromptInjectionForm().exists()).toBe(true);
-      expect(findDuoToolSettingsForm().props('showMcp')).toBe(false);
-      expect(findDuoWorkflowPromptInjectionForm().props('showProtection')).toBe(true);
+    describe('when protection is unavailable', () => {
+      beforeEach(() => {
+        createComponent({ provide: { promptInjectionProtectionAvailable: false } });
+      });
+
+      it('renders DuoToolSettingsForm with only MCP', () => {
+        expect(findDuoWorkflowPromptInjectionForm().exists()).toBe(true);
+        expect(findDuoToolSettingsForm().props('showMcp')).toBe(true);
+        expect(findDuoWorkflowPromptInjectionForm().props('showProtection')).toBe(false);
+      });
     });
 
-    it('passes correct props to DuoWorkflowPromptInjectionForm when rendered', () => {
-      createComponent({ provide: { duoWorkflowAvailable: true } });
-      expect(findDuoToolSettingsForm().props('isMcpEnabled')).toBe(false);
-      expect(findDuoWorkflowPromptInjectionForm().props('promptInjectionProtectionLevel')).toBe(
-        'interrupt',
+    describe('when MCP is unavailable', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { duoWorkflowAvailable: false, duoWorkflowMcpAvailable: false },
+        });
+      });
+
+      it('renders DuoWorkflowPromptInjectionForm with only protection', () => {
+        expect(findDuoWorkflowPromptInjectionForm().exists()).toBe(true);
+        expect(findDuoToolSettingsForm().props('showMcp')).toBe(false);
+        expect(findDuoWorkflowPromptInjectionForm().props('showProtection')).toBe(true);
+      });
+    });
+
+    describe('when rendered', () => {
+      beforeEach(() => {
+        createComponent({ provide: { duoWorkflowAvailable: true } });
+      });
+
+      it('passes correct props to DuoWorkflowPromptInjectionForm', () => {
+        expect(findDuoToolSettingsForm().props('isMcpEnabled')).toBe(false);
+        expect(findDuoWorkflowPromptInjectionForm().props('promptInjectionProtectionLevel')).toBe(
+          'interrupt',
+        );
+      });
+    });
+
+    describe.each`
+      duoProjectMemoryAvailable | shouldRender
+      ${true}                   | ${true}
+      ${false}                  | ${false}
+    `(
+      'when duoProjectMemoryAvailable is $duoProjectMemoryAvailable',
+      ({ duoProjectMemoryAvailable, shouldRender }) => {
+        beforeEach(() => {
+          createComponent({ provide: { duoProjectMemoryAvailable } });
+        });
+
+        it(`renders DuoProjectMemoryForm: ${shouldRender}`, () => {
+          expect(findDuoProjectMemoryForm().exists()).toBe(shouldRender);
+        });
+      },
+    );
+
+    describe('when Duo is never on and project memory is available', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            ...duoProjectMemoryOnProvide,
+            duoAvailability: AVAILABILITY_OPTIONS.NEVER_ON,
+          },
+        });
+      });
+
+      it('disables the project memory checkbox', () => {
+        expect(findDuoProjectMemoryForm().props('disabledCheckbox')).toBe(true);
+      });
+    });
+
+    describe.each`
+      webSearchAvailable | shouldRender
+      ${true}            | ${true}
+      ${false}           | ${false}
+    `('when webSearchAvailable is $webSearchAvailable', ({ webSearchAvailable, shouldRender }) => {
+      beforeEach(() => {
+        createComponent({ provide: { webSearchAvailable } });
+      });
+
+      it(`renders DuoWebSearchForm: ${shouldRender}`, () => {
+        expect(findDuoWebSearchForm().exists()).toBe(shouldRender);
+      });
+    });
+
+    describe('when Duo is never on', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { ...webSearchOnProvide, duoAvailability: AVAILABILITY_OPTIONS.NEVER_ON },
+        });
+      });
+
+      it('disables the web search checkbox', () => {
+        expect(findDuoWebSearchForm().props('disabledCheckbox')).toBe(true);
+      });
+    });
+
+    describe.each`
+      dapWebChatFileAttachments | duoWorkflowFileAttachmentsAvailable | shouldRender
+      ${true}                   | ${true}                             | ${true}
+      ${true}                   | ${false}                            | ${false}
+      ${false}                  | ${true}                             | ${false}
+    `(
+      'when the flag is $dapWebChatFileAttachments and duoWorkflowFileAttachmentsAvailable is $duoWorkflowFileAttachmentsAvailable',
+      ({ dapWebChatFileAttachments, duoWorkflowFileAttachmentsAvailable, shouldRender }) => {
+        beforeEach(() => {
+          createComponent({
+            provide: {
+              glFeatures: { dapWebChatFileAttachments },
+              duoWorkflowFileAttachmentsAvailable,
+            },
+          });
+        });
+
+        it(`renders DuoWorkflowFileAttachmentsForm: ${shouldRender}`, () => {
+          expect(findDuoWorkflowFileAttachmentsForm().exists()).toBe(shouldRender);
+        });
+      },
+    );
+
+    it('initializes the file attachments checkbox from the injected value', () => {
+      createComponent({
+        provide: {
+          ...duoWorkflowFileAttachmentsOnProvide,
+          initialDuoWorkflowFileAttachmentsEnabled: true,
+        },
+      });
+
+      expect(findDuoWorkflowFileAttachmentsForm().props('duoWorkflowFileAttachmentsEnabled')).toBe(
+        true,
       );
     });
 
     it('passes hasFormChanged prop to AiCommonSettings', () => {
       createComponent();
       expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(false);
+    });
+  });
+
+  describe('Additional context section', () => {
+    it('is not rendered while the group readiness flag is off', () => {
+      createComponent();
+
+      expect(findAdditionalContextSection().exists()).toBe(false);
+      expect(findDuoToolSettingsForm().props('showMcp')).toBe(true);
+    });
+
+    describe('when the readiness card is enabled', () => {
+      beforeEach(() => {
+        createComponent({ provide: { readinessCardEnabled: true } });
+      });
+
+      it('moves IDE access into the section and out of the tools form', () => {
+        expect(findAdditionalContextSection().props()).toMatchObject({
+          mcpAvailable: true,
+          mcpEnabled: false,
+        });
+        expect(findDuoToolSettingsForm().props('showMcp')).toBe(false);
+      });
+
+      it('tracks IDE access changes made from the section', async () => {
+        findAdditionalContextSection().vm.$emit('mcp-change', true);
+        await nextTick();
+
+        expect(findAdditionalContextSection().props('mcpEnabled')).toBe(true);
+        expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+      });
+
+      it('passes the foundation state from the form to the section', () => {
+        createComponent({
+          provide: { readinessCardEnabled: true },
+          stubs: {
+            AiCommonSettings: stubComponent(AiCommonSettings, {
+              template:
+                '<div><slot name="ai-common-settings-additional-context" v-bind="{ foundationOn: false }"></slot></div>',
+            }),
+          },
+        });
+
+        expect(findAdditionalContextSection().props('foundationOn')).toBe(false);
+      });
     });
   });
 
@@ -186,68 +385,114 @@ describe('AiGroupSettings', () => {
         'log_only',
       );
     });
+
+    it('initializes webSearchEnabled from injected value', () => {
+      createComponent({ provide: { ...webSearchOnProvide, initialWebSearchEnabled: true } });
+      expect(findDuoWebSearchForm().props('webSearchEnabled')).toBe(true);
+    });
   });
 
   describe('computed properties', () => {
     describe('hasFormChanged', () => {
-      it('returns false when duoWorkflowMcp, aiUsageDataCollection, and promptInjectionProtection match injected values', () => {
-        createComponent({
-          provide: {
-            duoWorkflowMcpEnabled: false,
-            aiUsageDataCollectionEnabled: false,
-            promptInjectionProtectionLevel: 'interrupt',
-          },
+      describe('when duoWorkflowMcp, aiUsageDataCollection, and promptInjectionProtection match injected values', () => {
+        beforeEach(() => {
+          createComponent({
+            provide: {
+              duoWorkflowMcpEnabled: false,
+              aiUsageDataCollectionEnabled: false,
+              promptInjectionProtectionLevel: 'interrupt',
+            },
+          });
         });
-        expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(false);
-      });
 
-      it('returns true when duoWorkflowMcp differs from injected value', async () => {
-        createComponent({ provide: { duoWorkflowMcpEnabled: false } });
-        findDuoToolSettingsForm().vm.$emit('mcp-change', true);
-        await nextTick();
-
-        expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
-      });
-
-      it('returns true when aiUsageDataCollection differs from injected value', async () => {
-        createComponent({ provide: { aiUsageDataCollectionEnabled: false } });
-        findAiUsageDataCollectionForm().vm.$emit('change', true);
-
-        await nextTick();
-
-        expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
-      });
-
-      it('returns true when aiCatalogRestrictedToGroupHierarchyValue differs from injected value', async () => {
-        createComponent({ provide: { aiCatalogRestrictedToGroupHierarchy: false } });
-        findAiCatalogRestrictedToGroupHierarchyForm().vm.$emit('change', true);
-
-        await nextTick();
-
-        expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
-      });
-
-      it('returns true when aiAuditEventsStorage differs from injected value', async () => {
-        createComponent({
-          provide: {
-            aiAuditEventsStorageEnabled: false,
-            glFeatures: { agentArtifactsPage: true },
-          },
+        it('returns false', () => {
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(false);
         });
-        findDuoAuditEventStorageForm().vm.$emit('change', true);
-
-        await nextTick();
-
-        expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
       });
 
-      it('returns true when promptInjectionProtection differs from injected value', async () => {
-        createComponent({ provide: { promptInjectionProtectionLevel: 'interrupt' } });
-        findDuoWorkflowPromptInjectionForm().vm.$emit('protection-level-change', 'log_only');
+      describe('when duoWorkflowMcp differs from injected value', () => {
+        beforeEach(() => {
+          createComponent({ provide: { duoWorkflowMcpEnabled: false } });
+        });
 
-        await nextTick();
+        it('returns true', async () => {
+          findDuoToolSettingsForm().vm.$emit('mcp-change', true);
+          await nextTick();
 
-        expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+        });
+      });
+
+      describe('when aiUsageDataCollection differs from injected value', () => {
+        beforeEach(() => {
+          createComponent({ provide: { aiUsageDataCollectionEnabled: false } });
+        });
+
+        it('returns true', async () => {
+          findAiUsageDataCollectionForm().vm.$emit('change', true);
+
+          await nextTick();
+
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+        });
+      });
+
+      describe('when aiCatalogRestrictedToGroupHierarchyValue differs from injected value', () => {
+        beforeEach(() => {
+          createComponent({ provide: { aiCatalogRestrictedToGroupHierarchy: false } });
+        });
+
+        it('returns true', async () => {
+          findAiCatalogRestrictedToGroupHierarchyForm().vm.$emit('change', true);
+
+          await nextTick();
+
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+        });
+      });
+
+      describe('when aiAuditEventsStorage differs from injected value', () => {
+        beforeEach(() => {
+          createComponent({
+            provide: { aiAuditEventsStorageEnabled: false },
+          });
+        });
+
+        it('returns true', async () => {
+          findDuoAuditEventStorageForm().vm.$emit('change', true);
+
+          await nextTick();
+
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+        });
+      });
+
+      describe('when promptInjectionProtection differs from injected value', () => {
+        beforeEach(() => {
+          createComponent({ provide: { promptInjectionProtectionLevel: 'interrupt' } });
+        });
+
+        it('returns true', async () => {
+          findDuoWorkflowPromptInjectionForm().vm.$emit('protection-level-change', 'log_only');
+
+          await nextTick();
+
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+        });
+      });
+
+      describe('when webSearchEnabled differs from injected value', () => {
+        beforeEach(() => {
+          createComponent({ provide: webSearchOnProvide });
+        });
+
+        it('returns true', async () => {
+          findDuoWebSearchForm().vm.$emit('change', true);
+
+          await nextTick();
+
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+        });
       });
     });
 
@@ -328,9 +573,7 @@ describe('AiGroupSettings', () => {
     describe('onAiAuditEventsStorageChanged', () => {
       describe('when change event is emitted', () => {
         it('updates aiAuditEventsStorage value and marks form as changed', async () => {
-          createComponent({
-            provide: { glFeatures: { agentArtifactsPage: true } },
-          });
+          createComponent();
 
           expect(wrapper.vm.aiAuditEventsStorage).toBe(false);
           expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(false);
@@ -362,9 +605,48 @@ describe('AiGroupSettings', () => {
         });
       });
     });
+
+    it('passes the group path to the web search form', () => {
+      createComponent({ provide: webSearchOnProvide });
+
+      expect(findDuoWebSearchForm().props('groupFullPath')).toBe('test-group');
+    });
+
+    describe('onWebSearchChanged', () => {
+      describe('when change event is emitted', () => {
+        it('updates webSearchEnabled value and marks form as changed', async () => {
+          createComponent({ provide: webSearchOnProvide });
+
+          expect(findDuoWebSearchForm().props('webSearchEnabled')).toBe(false);
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(false);
+
+          findDuoWebSearchForm().vm.$emit('change', true);
+          await nextTick();
+
+          expect(findDuoWebSearchForm().props('webSearchEnabled')).toBe(true);
+          expect(findAiCommonSettings().props('hasParentFormChanged')).toBe(true);
+        });
+      });
+    });
   });
 
   describe('updateSettings', () => {
+    describe('when the setting changed', () => {
+      beforeEach(() => {
+        createComponent();
+        updateGroupSettings.mockResolvedValue({});
+      });
+
+      it('sends duo_code_suggestions_availability', async () => {
+        await findAiCommonSettings().vm.$emit('submit', { duoCodeSuggestionsAvailability: false });
+
+        expect(updateGroupSettings).toHaveBeenCalledWith(
+          '100',
+          expect.objectContaining({ duo_code_suggestions_availability: false }),
+        );
+      });
+    });
+
     it('calls updateGroupSettings with correct parameters', async () => {
       createComponent();
 
@@ -376,6 +658,7 @@ describe('AiGroupSettings', () => {
         promptCacheEnabled: true,
         duoRemoteFlowsAvailability: false,
         duoFoundationalFlowsAvailability: false,
+        duoScheduledTriggersAvailability: false,
         duoCustomAgentsAvailability: true,
         duoCustomFlowsAvailability: true,
         duoExternalAgentsAvailability: true,
@@ -395,6 +678,7 @@ describe('AiGroupSettings', () => {
         model_prompt_cache_enabled: true,
         duo_remote_flows_availability: false,
         duo_foundational_flows_availability: false,
+        duo_scheduled_automations_availability: false,
         duo_custom_agents_availability: true,
         duo_custom_flows_availability: true,
         duo_external_agents_availability: true,
@@ -402,40 +686,53 @@ describe('AiGroupSettings', () => {
         enabled_foundational_flows: [],
         ai_settings_attributes: {
           duo_agent_platform_enabled: true,
-          duo_workflow_mcp_enabled: false,
-          ai_usage_data_collection_enabled: false,
-          ai_catalog_restricted_to_group_hierarchy: false,
-          prompt_injection_protection_level: 'interrupt',
           foundational_agents_default_enabled: true,
         },
         duo_namespace_access_rules: [{ through_namespace: { id: 1 }, features: ['duo_classic'] }],
         duo_template_project_id: null,
+        ai_audit_events_storage_enabled: false,
       });
     });
 
-    describe('when agentArtifactsPage feature flag is disabled', () => {
-      it('does not include ai_audit_events_storage_enabled in the API call', async () => {
-        createComponent({
-          provide: { glFeatures: { agentArtifactsPage: false } },
-        });
+    it('sends a new agent that was left unchecked as opted out', async () => {
+      createComponent();
 
-        updateGroupSettings.mockResolvedValue({});
-        await findAiCommonSettings().vm.$emit('submit', {});
-
-        expect(updateGroupSettings).toHaveBeenCalledWith(
-          '100',
-          expect.not.objectContaining({
-            ai_audit_events_storage_enabled: expect.anything(),
-          }),
-        );
+      updateGroupSettings.mockResolvedValue({});
+      await findAiCommonSettings().vm.$emit('submit', {
+        duoAvailability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
+        experimentFeaturesEnabled: true,
+        duoCoreFeaturesEnabled: true,
+        promptCacheEnabled: true,
+        duoRemoteFlowsAvailability: false,
+        duoFoundationalFlowsAvailability: false,
+        duoCustomAgentsAvailability: true,
+        duoCustomFlowsAvailability: true,
+        duoExternalAgentsAvailability: true,
+        foundationalAgentsEnabled: true,
+        foundationalAgentsStatuses: [
+          { reference: 'fresh', enabled: null, isNew: true },
+          { reference: 'planner', enabled: null },
+          { reference: 'security', enabled: true },
+        ],
+        selectedFoundationalFlowIds: [],
+        duoAgentPlatformEnabled: true,
+        namespaceAccessRules: [],
       });
+
+      expect(updateGroupSettings).toHaveBeenCalledWith(
+        '100',
+        expect.objectContaining({
+          foundational_agents_statuses: [
+            { reference: 'fresh', enabled: false, isNew: true },
+            { reference: 'security', enabled: true },
+          ],
+        }),
+      );
     });
 
-    describe('when agentArtifactsPage feature flag is enabled', () => {
+    describe('ai_audit_events_storage_enabled', () => {
       it('includes ai_audit_events_storage_enabled in the API call', async () => {
-        createComponent({
-          provide: { glFeatures: { agentArtifactsPage: true } },
-        });
+        createComponent();
 
         updateGroupSettings.mockResolvedValue({});
         findDuoAuditEventStorageForm().vm.$emit('change', true);
@@ -448,6 +745,164 @@ describe('AiGroupSettings', () => {
           expect.objectContaining({
             ai_audit_events_storage_enabled: true,
           }),
+        );
+      });
+    });
+
+    describe('when the project memory setting is unavailable', () => {
+      it('omits duo_project_memory_enabled from the API call', async () => {
+        createComponent();
+
+        updateGroupSettings.mockResolvedValue({});
+        await findAiCommonSettings().vm.$emit('submit', {});
+
+        const [, payload] = updateGroupSettings.mock.calls[0];
+
+        expect(payload.ai_settings_attributes).not.toHaveProperty('duo_project_memory_enabled');
+      });
+    });
+
+    describe('when duoProjectMemoryEnabled is changed', () => {
+      it('includes duo_project_memory_enabled in the API call', async () => {
+        createComponent({ provide: duoProjectMemoryOnProvide });
+
+        updateGroupSettings.mockResolvedValue({});
+        findDuoProjectMemoryForm().vm.$emit('change', true);
+        await nextTick();
+
+        await findAiCommonSettings().vm.$emit('submit', {});
+
+        expect(updateGroupSettings).toHaveBeenCalledWith(
+          '100',
+          expect.objectContaining({
+            ai_settings_attributes: expect.objectContaining({ duo_project_memory_enabled: true }),
+          }),
+        );
+      });
+    });
+
+    describe('when the web search setting is unavailable', () => {
+      it('omits web_search_enabled from the API call', async () => {
+        createComponent();
+
+        updateGroupSettings.mockResolvedValue({});
+        await findAiCommonSettings().vm.$emit('submit', {});
+
+        const [, payload] = updateGroupSettings.mock.calls[0];
+
+        expect(payload.ai_settings_attributes).not.toHaveProperty('web_search_enabled');
+      });
+    });
+
+    describe('when webSearchEnabled is changed', () => {
+      it('includes the updated web_search_enabled value in the API call', async () => {
+        createComponent({ provide: webSearchOnProvide });
+
+        updateGroupSettings.mockResolvedValue({});
+        findDuoWebSearchForm().vm.$emit('change', true);
+        await nextTick();
+
+        await findAiCommonSettings().vm.$emit('submit', {});
+
+        expect(updateGroupSettings).toHaveBeenCalledWith(
+          '100',
+          expect.objectContaining({
+            ai_settings_attributes: expect.objectContaining({ web_search_enabled: true }),
+          }),
+        );
+      });
+    });
+
+    describe('auto_model_routing_enabled', () => {
+      beforeEach(() => {
+        createComponent();
+        updateGroupSettings.mockResolvedValue({});
+      });
+
+      describe('when the setting is unchanged', () => {
+        it('is omitted', async () => {
+          await findAiCommonSettings().vm.$emit('submit', {});
+
+          const [, payload] = updateGroupSettings.mock.calls[0];
+
+          expect(payload.ai_settings_attributes).not.toHaveProperty('auto_model_routing_enabled');
+        });
+      });
+
+      describe('when the setting changes', () => {
+        it('is sent in ai_settings_attributes', async () => {
+          await findAiCommonSettings().vm.$emit('submit', { autoModelRoutingEnabled: false });
+
+          const [, payload] = updateGroupSettings.mock.calls[0];
+
+          expect(payload.ai_settings_attributes).toMatchObject({
+            auto_model_routing_enabled: false,
+          });
+        });
+      });
+    });
+
+    describe('auto_mode_classifier_enabled', () => {
+      beforeEach(() => {
+        createComponent();
+        updateGroupSettings.mockResolvedValue({});
+      });
+
+      describe('when the setting is unchanged', () => {
+        it('is omitted', async () => {
+          await findAiCommonSettings().vm.$emit('submit', {});
+
+          const [, payload] = updateGroupSettings.mock.calls[0];
+
+          expect(payload.ai_settings_attributes).not.toHaveProperty('auto_mode_classifier_enabled');
+        });
+      });
+
+      describe('when the setting changes', () => {
+        it('is sent in ai_settings_attributes', async () => {
+          await findAiCommonSettings().vm.$emit('submit', { autoModeClassifierEnabled: false });
+
+          const [, payload] = updateGroupSettings.mock.calls[0];
+
+          expect(payload.ai_settings_attributes).toMatchObject({
+            auto_mode_classifier_enabled: false,
+          });
+        });
+      });
+    });
+
+    describe('when duoWorkflowFileAttachmentsEnabled is changed', () => {
+      it('includes the updated duo_workflow_file_attachments_enabled value in the API call', async () => {
+        createComponent({ provide: duoWorkflowFileAttachmentsOnProvide });
+
+        updateGroupSettings.mockResolvedValue({});
+        findDuoWorkflowFileAttachmentsForm().vm.$emit('change', true);
+        await nextTick();
+
+        await findAiCommonSettings().vm.$emit('submit', {});
+
+        expect(updateGroupSettings).toHaveBeenCalledWith(
+          '100',
+          expect.objectContaining({
+            ai_settings_attributes: expect.objectContaining({
+              duo_workflow_file_attachments_enabled: true,
+            }),
+          }),
+        );
+      });
+    });
+
+    describe('when duoWorkflowFileAttachmentsEnabled is unchanged', () => {
+      it('omits duo_workflow_file_attachments_enabled from the API call', async () => {
+        createComponent({ provide: duoWorkflowFileAttachmentsOnProvide });
+
+        updateGroupSettings.mockResolvedValue({});
+        await findAiCommonSettings().vm.$emit('submit', {});
+
+        const [, payload] = updateGroupSettings.mock.calls[0];
+
+        expect(payload.ai_settings_attributes).not.toHaveProperty(
+          'duo_workflow_file_attachments_enabled',
         );
       });
     });
@@ -495,20 +950,24 @@ describe('AiGroupSettings', () => {
     });
 
     describe('without namespace access rules', () => {
-      it('does not include duo_namespace_access_rules when undefined', async () => {
-        createComponent();
+      describe('when undefined', () => {
+        beforeEach(() => {
+          createComponent();
+          updateGroupSettings.mockResolvedValue({});
+        });
 
-        updateGroupSettings.mockResolvedValue({});
-        await findAiCommonSettings().vm.$emit('submit', { namespaceAccessRules: undefined });
-        await waitForPromises();
+        it('does not include duo_namespace_access_rules', async () => {
+          await findAiCommonSettings().vm.$emit('submit', { namespaceAccessRules: undefined });
+          await waitForPromises();
 
-        expect(updateGroupSettings).toHaveBeenCalledTimes(1);
-        expect(updateGroupSettings).toHaveBeenCalledWith(
-          '100',
-          expect.not.objectContaining({
-            duo_namespace_access_rules: expect.anything(),
-          }),
-        );
+          expect(updateGroupSettings).toHaveBeenCalledTimes(1);
+          expect(updateGroupSettings).toHaveBeenCalledWith(
+            '100',
+            expect.not.objectContaining({
+              duo_namespace_access_rules: expect.anything(),
+            }),
+          );
+        });
       });
     });
 
@@ -536,9 +995,6 @@ describe('AiGroupSettings', () => {
             enabled_foundational_flows: [],
             ai_settings_attributes: {
               duo_workflow_mcp_enabled: true,
-              ai_usage_data_collection_enabled: false,
-              ai_catalog_restricted_to_group_hierarchy: false,
-              prompt_injection_protection_level: 'interrupt',
             },
           }),
         );
@@ -568,9 +1024,6 @@ describe('AiGroupSettings', () => {
           expect.objectContaining({
             enabled_foundational_flows: [],
             ai_settings_attributes: {
-              duo_workflow_mcp_enabled: false,
-              ai_usage_data_collection_enabled: false,
-              ai_catalog_restricted_to_group_hierarchy: false,
               prompt_injection_protection_level: 'log_only',
             },
           }),
@@ -602,10 +1055,7 @@ describe('AiGroupSettings', () => {
           expect.objectContaining({
             enabled_foundational_flows: [],
             ai_settings_attributes: {
-              duo_workflow_mcp_enabled: false,
               ai_usage_data_collection_enabled: true,
-              ai_catalog_restricted_to_group_hierarchy: false,
-              prompt_injection_protection_level: 'interrupt',
             },
           }),
         );
@@ -652,6 +1102,116 @@ describe('AiGroupSettings', () => {
       });
     });
 
+    describe('change gating of ai_settings_attributes', () => {
+      const unchangedPayload = {
+        duoAgentPlatformEnabled: false,
+        foundationalAgentsEnabled: false,
+        minimumAccessLevelExecuteSync: 30,
+        minimumAccessLevelExecuteAsync: 30,
+      };
+      const submittedAiSettings = () => updateGroupSettings.mock.calls[0][1].ai_settings_attributes;
+
+      beforeEach(() => {
+        updateGroupSettings.mockResolvedValue({});
+      });
+
+      describe('when no AI setting has changed', () => {
+        beforeEach(async () => {
+          createComponent({ provide: webSearchOnProvide });
+          await findAiCommonSettings().vm.$emit('submit', unchangedPayload);
+        });
+
+        it('submits no gated keys', () => {
+          expect(Object.keys(submittedAiSettings())).toEqual([]);
+        });
+      });
+
+      describe('when only duoAgentPlatformEnabled has changed', () => {
+        beforeEach(async () => {
+          createComponent();
+          await findAiCommonSettings().vm.$emit('submit', {
+            ...unchangedPayload,
+            duoAgentPlatformEnabled: true,
+          });
+        });
+
+        it('submits only duo_agent_platform_enabled', () => {
+          expect(submittedAiSettings()).toEqual({ duo_agent_platform_enabled: true });
+        });
+      });
+
+      describe('when only foundationalAgentsEnabled has changed', () => {
+        beforeEach(async () => {
+          createComponent();
+          await findAiCommonSettings().vm.$emit('submit', {
+            ...unchangedPayload,
+            foundationalAgentsEnabled: true,
+          });
+        });
+
+        it('submits only foundational_agents_default_enabled', () => {
+          expect(submittedAiSettings()).toEqual({ foundational_agents_default_enabled: true });
+        });
+      });
+
+      describe('when only aiCatalogRestrictedToGroupHierarchy has changed', () => {
+        beforeEach(async () => {
+          createComponent();
+          findAiCatalogRestrictedToGroupHierarchyForm().vm.$emit('change', true);
+          await nextTick();
+          await findAiCommonSettings().vm.$emit('submit', unchangedPayload);
+        });
+
+        it('submits only ai_catalog_restricted_to_group_hierarchy', () => {
+          expect(submittedAiSettings()).toEqual({ ai_catalog_restricted_to_group_hierarchy: true });
+        });
+      });
+
+      describe('when duoWorkflowMcp has changed but duoWorkflowAvailable is false', () => {
+        beforeEach(async () => {
+          createComponent({ provide: { duoWorkflowAvailable: false } });
+          findDuoToolSettingsForm().vm.$emit('mcp-change', true);
+          await nextTick();
+          await findAiCommonSettings().vm.$emit('submit', unchangedPayload);
+        });
+
+        it('omits duo_workflow_mcp_enabled', () => {
+          expect(submittedAiSettings()).toEqual({});
+        });
+      });
+
+      describe('when promptInjectionProtection has changed but protection is unavailable', () => {
+        beforeEach(async () => {
+          createComponent({ provide: { promptInjectionProtectionAvailable: false } });
+          findDuoWorkflowPromptInjectionForm().vm.$emit('protection-level-change', 'log_only');
+          await nextTick();
+          await findAiCommonSettings().vm.$emit('submit', unchangedPayload);
+        });
+
+        it('omits prompt_injection_protection_level', () => {
+          expect(submittedAiSettings()).toEqual({});
+        });
+      });
+    });
+
+    describe('while the request is pending', () => {
+      beforeEach(async () => {
+        createComponent();
+        updateGroupSettings.mockReturnValueOnce(new Promise(() => {}));
+        await findAiCommonSettings().vm.$emit('submit', {});
+      });
+
+      it('passes isSaving to AiCommonSettings', () => {
+        expect(findAiCommonSettings().props('isSaving')).toBe(true);
+      });
+
+      it('ignores a second submit', async () => {
+        await findAiCommonSettings().vm.$emit('submit', {});
+
+        expect(updateGroupSettings).toHaveBeenCalledTimes(1);
+      });
+    });
+
     describe('when update succeeds', () => {
       beforeEach(async () => {
         createComponent();
@@ -683,6 +1243,10 @@ describe('AiGroupSettings', () => {
 
       it('does not reload the page', () => {
         expect(refreshCurrentPageWithAlerts).not.toHaveBeenCalled();
+      });
+
+      it('keeps isSaving until the page changes', () => {
+        expect(findAiCommonSettings().props('isSaving')).toBe(true);
       });
     });
 
@@ -728,10 +1292,87 @@ describe('AiGroupSettings', () => {
       it('shows error message', () => {
         expect(createAlert).toHaveBeenCalledWith(
           expect.objectContaining({
-            message:
-              'An error occurred while retrieving your settings. Reload the page to try again.',
+            message: 'An error occurred while saving your settings. Reload the page to try again.',
             captureError: true,
             error: expect.any(Error),
+          }),
+        );
+      });
+
+      it('resets isSaving', () => {
+        expect(findAiCommonSettings().props('isSaving')).toBe(false);
+      });
+    });
+
+    describe('when update fails with a labelled field-level validation error', () => {
+      beforeEach(async () => {
+        createComponent();
+        const error = {
+          response: {
+            data: {
+              message: {
+                'namespace_settings.lock_duo_external_agents_enabled': [
+                  'cannot be changed because it is locked by an ancestor',
+                ],
+              },
+            },
+          },
+        };
+        updateGroupSettings.mockRejectedValue(error);
+        await findAiCommonSettings().vm.$emit('submit', {
+          duoAvailability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
+          experimentFeaturesEnabled: false,
+          duoCoreFeaturesEnabled: false,
+          promptCacheEnabled: true,
+          duoRemoteFlowsAvailability: false,
+          duoFoundationalFlowsAvailability: false,
+          selectedFoundationalFlowIds: [],
+        });
+        await waitForPromises();
+      });
+
+      it('appends the field label and message to the error message', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message:
+              'An error occurred while saving your settings. Reload the page to try again. ' +
+              'Allow external agents cannot be changed because it is locked by an ancestor',
+            captureError: true,
+          }),
+        );
+      });
+    });
+
+    describe('when update fails with only an unlabelled field-level validation error', () => {
+      beforeEach(async () => {
+        createComponent();
+        const error = {
+          response: {
+            data: {
+              message: {
+                some_internal_only_attribute: ['is invalid'],
+              },
+            },
+          },
+        };
+        updateGroupSettings.mockRejectedValue(error);
+        await findAiCommonSettings().vm.$emit('submit', {
+          duoAvailability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
+          experimentFeaturesEnabled: false,
+          duoCoreFeaturesEnabled: false,
+          promptCacheEnabled: true,
+          duoRemoteFlowsAvailability: false,
+          duoFoundationalFlowsAvailability: false,
+          selectedFoundationalFlowIds: [],
+        });
+        await waitForPromises();
+      });
+
+      it('falls back to the plain error message', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'An error occurred while saving your settings. Reload the page to try again.',
+            captureError: true,
           }),
         );
       });
@@ -765,12 +1406,8 @@ describe('AiGroupSettings', () => {
           duo_external_agents_availability: undefined,
           enabled_foundational_flows: [],
           duo_template_project_id: null,
-          ai_settings_attributes: {
-            duo_workflow_mcp_enabled: false,
-            ai_usage_data_collection_enabled: false,
-            ai_catalog_restricted_to_group_hierarchy: false,
-            prompt_injection_protection_level: 'interrupt',
-          },
+          ai_settings_attributes: {},
+          ai_audit_events_storage_enabled: false,
         });
         expect(updateGroupSettings).not.toHaveBeenCalledWith(
           expect.anything(),
@@ -814,57 +1451,57 @@ describe('AiGroupSettings', () => {
           updateGroupSettings.mockClear();
         });
 
-        it('excludes minimum_access_level_execute_async when unchanged', async () => {
-          createComponent({
-            provide: {
-              initialMinimumAccessLevelExecuteSync: 30,
-              initialMinimumAccessLevelExecuteAsync: 30,
-            },
+        describe('when unchanged', () => {
+          beforeEach(() => {
+            createComponent({
+              provide: {
+                initialMinimumAccessLevelExecuteSync: 30,
+                initialMinimumAccessLevelExecuteAsync: 30,
+              },
+            });
+            updateGroupSettings.mockResolvedValue({});
           });
 
-          updateGroupSettings.mockResolvedValue({});
-          await findAiCommonSettings().vm.$emit('submit', {
-            minimumAccessLevelExecuteSync: 10,
-            minimumAccessLevelExecuteAsync: 30,
+          it('excludes minimum_access_level_execute_async', async () => {
+            await findAiCommonSettings().vm.$emit('submit', {
+              minimumAccessLevelExecuteSync: 10,
+              minimumAccessLevelExecuteAsync: 30,
+            });
+
+            const callArgs = updateGroupSettings.mock.calls[0][1];
+            expect(callArgs.ai_settings_attributes.minimum_access_level_execute).toBe(10);
+            expect(
+              callArgs.ai_settings_attributes.minimum_access_level_execute_async,
+            ).toBeUndefined();
           });
 
-          const callArgs = updateGroupSettings.mock.calls[0][1];
-          expect(callArgs.ai_settings_attributes.minimum_access_level_execute).toBe(10);
-          expect(
-            callArgs.ai_settings_attributes.minimum_access_level_execute_async,
-          ).toBeUndefined();
+          it('excludes minimum_access_level_execute', async () => {
+            await findAiCommonSettings().vm.$emit('submit', {
+              minimumAccessLevelExecuteSync: 30,
+              minimumAccessLevelExecuteAsync: 50,
+            });
+
+            const callArgs = updateGroupSettings.mock.calls[0][1];
+            expect(callArgs.ai_settings_attributes.minimum_access_level_execute_async).toBe(50);
+            expect(callArgs.ai_settings_attributes.minimum_access_level_execute).toBeUndefined();
+          });
         });
 
-        it('excludes minimum_access_level_execute when unchanged', async () => {
-          createComponent({
-            provide: {
-              initialMinimumAccessLevelExecuteSync: 30,
-              initialMinimumAccessLevelExecuteAsync: 30,
-            },
+        describe('when neither has changed', () => {
+          beforeEach(() => {
+            createComponent();
+            updateGroupSettings.mockResolvedValue({});
           });
 
-          updateGroupSettings.mockResolvedValue({});
-          await findAiCommonSettings().vm.$emit('submit', {
-            minimumAccessLevelExecuteSync: 30,
-            minimumAccessLevelExecuteAsync: 50,
+          it('excludes both fields', async () => {
+            await findAiCommonSettings().vm.$emit('submit', {});
+
+            const callArgs = updateGroupSettings.mock.calls[0][1];
+            expect(callArgs.ai_settings_attributes.minimum_access_level_execute).toBeUndefined();
+            expect(
+              callArgs.ai_settings_attributes.minimum_access_level_execute_async,
+            ).toBeUndefined();
           });
-
-          const callArgs = updateGroupSettings.mock.calls[0][1];
-          expect(callArgs.ai_settings_attributes.minimum_access_level_execute_async).toBe(50);
-          expect(callArgs.ai_settings_attributes.minimum_access_level_execute).toBeUndefined();
-        });
-
-        it('excludes both fields when neither has changed', async () => {
-          createComponent();
-
-          updateGroupSettings.mockResolvedValue({});
-          await findAiCommonSettings().vm.$emit('submit', {});
-
-          const callArgs = updateGroupSettings.mock.calls[0][1];
-          expect(callArgs.ai_settings_attributes.minimum_access_level_execute).toBeUndefined();
-          expect(
-            callArgs.ai_settings_attributes.minimum_access_level_execute_async,
-          ).toBeUndefined();
         });
       });
     });
@@ -875,15 +1512,17 @@ describe('AiGroupSettings', () => {
       createComponent();
     });
 
-    it('does not include duo_namespace_access_rules when undefined', async () => {
-      await emitSubmitNamespaceAccessRules(undefined);
+    describe('when undefined', () => {
+      it('does not include duo_namespace_access_rules', async () => {
+        await emitSubmitNamespaceAccessRules(undefined);
 
-      expect(updateGroupSettings).toHaveBeenCalledWith(
-        '100',
-        expect.not.objectContaining({
-          duo_namespace_access_rules: expect.anything(),
-        }),
-      );
+        expect(updateGroupSettings).toHaveBeenCalledWith(
+          '100',
+          expect.not.objectContaining({
+            duo_namespace_access_rules: expect.anything(),
+          }),
+        );
+      });
     });
 
     it('correctly formats namespace access rules', async () => {
@@ -937,6 +1576,62 @@ describe('AiGroupSettings', () => {
 
     it('passes groupFullPath prop', () => {
       expect(findNetworkAccessSettings().props('groupFullPath')).toBe('test-group');
+    });
+  });
+
+  describe('ExecutionEnvironmentSandboxForm', () => {
+    describe('when the setting is unavailable', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render the form', () => {
+        expect(findExecutionEnvironmentSandboxForm().exists()).toBe(false);
+      });
+    });
+
+    describe('when the setting is available', () => {
+      beforeEach(() => {
+        createComponent({ provide: { requireSandboxAvailable: true } });
+      });
+
+      it('renders the form with the current setting', () => {
+        expect(findExecutionEnvironmentSandboxForm().props('requireSandbox')).toBe(false);
+      });
+
+      describe('when it changes', () => {
+        beforeEach(() => {
+          updateGroupSettings.mockResolvedValue({});
+        });
+
+        it('includes require_sandbox in the API call', async () => {
+          findExecutionEnvironmentSandboxForm().vm.$emit('change', true);
+          await nextTick();
+
+          await findAiCommonSettings().vm.$emit('submit', {});
+
+          expect(updateGroupSettings).toHaveBeenCalledWith(
+            '100',
+            expect.objectContaining({
+              ai_settings_attributes: expect.objectContaining({ require_sandbox: true }),
+            }),
+          );
+        });
+      });
+
+      describe('when it is unchanged', () => {
+        beforeEach(() => {
+          updateGroupSettings.mockResolvedValue({});
+        });
+
+        it('omits require_sandbox from the API call', async () => {
+          await findAiCommonSettings().vm.$emit('submit', {});
+
+          const [, payload] = updateGroupSettings.mock.calls[0];
+
+          expect(payload.ai_settings_attributes).not.toHaveProperty('require_sandbox');
+        });
+      });
     });
   });
 });

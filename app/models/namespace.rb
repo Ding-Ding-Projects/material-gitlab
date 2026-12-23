@@ -16,7 +16,6 @@ class Namespace < ApplicationRecord
   include Namespaces::AdjournedDeletable
   include Namespaces::Stateful
   include Organizations::Isolatable
-  include EachBatch
   include BlocksUnsafeSerialization
   include Ci::NamespaceSettings
   include Referable
@@ -27,13 +26,14 @@ class Namespace < ApplicationRecord
 
   extend Gitlab::Utils::Override
 
-  cells_claims_attribute :id, type: CLAIMS_BUCKET_TYPE::NAMESPACE_IDS, feature_flag: :cells_claims_namespaces
+  cells_claims_attribute :id, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_NAMESPACE_ID
 
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::ORGANIZATION, subject_key: :organization_id
 
-  ignore_column :file_template_project_id, remove_with: '19.2', remove_after: '2026-06-18'
-  ignore_column :custom_project_templates_group_id, remove_with: '19.2', remove_after: '2026-06-18'
-  ignore_column :push_rule_id, remove_with: '19.2', remove_after: '2026-06-18'
+  ignore_column :file_template_project_id, remove_with: '19.7', remove_after: '2026-11-13'
+  ignore_column :custom_project_templates_group_id, remove_with: '19.7', remove_after: '2026-11-13'
+  ignore_columns %i[marked_for_deletion_at marked_for_deletion_by_user_id], remove_with: '19.4', remove_after: '2026-09-17'
+  ignore_column :max_personal_access_token_lifetime, remove_with: '19.7', remove_after: '2026-11-13'
 
   columns_changing_default :organization_id
 
@@ -74,9 +74,9 @@ class Namespace < ApplicationRecord
   has_one :ci_cd_settings, inverse_of: :namespace, class_name: 'NamespaceCiCdSetting', autosave: true
   has_one :namespace_details, inverse_of: :namespace, class_name: 'Namespace::Detail', autosave: true
   has_one :namespace_statistics
-  has_one :namespace_route, foreign_key: :namespace_id, autosave: false, inverse_of: :namespace, class_name: 'Route'
+  has_one :namespace_route, autosave: false, inverse_of: :namespace, class_name: 'Route'
   has_one :catalog_verified_namespace, class_name: 'Namespaces::VerifiedNamespace', inverse_of: :namespace
-  has_one :isolated_record, class_name: 'Namespaces::NamespaceIsolation', foreign_key: :namespace_id,
+  has_one :isolated_record, class_name: 'Namespaces::NamespaceIsolation',
     inverse_of: :namespace, autosave: true
 
   has_many :namespace_members, foreign_key: :member_namespace_id, inverse_of: :member_namespace, class_name: 'Member'
@@ -88,7 +88,14 @@ class Namespace < ApplicationRecord
   has_one :observability_group_o11y_setting, class_name: 'Observability::GroupO11ySetting',
     foreign_key: :group_id, inverse_of: :namespace
 
+  has_many :observability_project_o11y_settings, class_name: 'Observability::ProjectO11ySetting',
+    inverse_of: :namespace
+
   attribute :description
+
+  # NULL is enforced as locked by project authorizations, so store it as locked.
+  normalizes :share_with_group_lock, with: ->(lock) { lock != false }, apply_to_nil: true
+
   accepts_nested_attributes_for :namespace_descendants, allow_destroy: true
 
   has_many :runner_namespaces, inverse_of: :namespace, class_name: 'Ci::RunnerNamespace'
@@ -119,17 +126,17 @@ class Namespace < ApplicationRecord
   has_many :work_items_dates_source, inverse_of: :namespace, class_name: 'WorkItems::DatesSource'
   has_many :issues, inverse_of: :namespace
 
-  has_many :timelog_categories, class_name: 'TimeTracking::TimelogCategory'
+  has_many :timelog_categories, class_name: 'TimeTracking::TimelogCategory', inverse_of: :namespace
   has_many :achievements, class_name: 'Achievements::Achievement'
   has_many :namespace_commit_emails, class_name: 'Users::NamespaceCommitEmail'
   has_many :namespace_consents, class_name: 'Namespaces::Consent', inverse_of: :namespace
   has_many :cycle_analytics_stages, class_name: 'Analytics::CycleAnalytics::Stage', foreign_key: :group_id, inverse_of: :namespace
   has_many :value_streams, class_name: 'Analytics::CycleAnalytics::ValueStream', foreign_key: :group_id, inverse_of: :namespace
 
-  has_many :jira_connect_subscriptions, class_name: 'JiraConnectSubscription', foreign_key: :namespace_id, inverse_of: :namespace
+  has_many :jira_connect_subscriptions, class_name: 'JiraConnectSubscription', inverse_of: :namespace
 
-  has_many :import_source_users, class_name: 'Import::SourceUser', foreign_key: :namespace_id, inverse_of: :namespace
-  has_one :namespace_import_user, class_name: 'Import::NamespaceImportUser', foreign_key: :namespace_id, inverse_of: :namespace
+  has_many :import_source_users, class_name: 'Import::SourceUser', inverse_of: :namespace
+  has_one :namespace_import_user, class_name: 'Import::NamespaceImportUser', inverse_of: :namespace
   has_one :import_user, class_name: 'User', through: :namespace_import_user, foreign_key: :user_id
 
   has_many :bot_user_details, class_name: 'UserDetail', foreign_key: 'bot_namespace_id', inverse_of: :bot_namespace
@@ -192,6 +199,10 @@ class Namespace < ApplicationRecord
     :creator=,
     :deletion_error,
     :deletion_error=,
+    :deletion_attempt_count,
+    :deletion_attempt_count=,
+    :deletion_last_failed_at,
+    :deletion_last_failed_at=,
     :description,
     :description=,
     :description_html,
@@ -199,6 +210,8 @@ class Namespace < ApplicationRecord
     :last_error=,
     :state_metadata,
     :state_metadata=,
+    :transfer_last_error,
+    :transfer_last_error=,
     :deletion_scheduled_at,
     :deletion_scheduled_at=,
     to: :namespace_details, allow_nil: true
@@ -212,7 +225,6 @@ class Namespace < ApplicationRecord
       :lock_resource_access_token_notify_inherited,
       :lock_resource_access_token_notify_inherited=,
       :resource_access_token_notify_inherited?,
-      :resource_access_token_notify_inherited_locked?,
       :resource_access_token_notify_inherited_locked_by_ancestor?,
       :resource_access_token_notify_inherited_locked_by_application_setting?
     delegate :jwt_ci_cd_job_token_enabled?
@@ -227,7 +239,7 @@ class Namespace < ApplicationRecord
       delegate :emails_enabled, :emails_enabled=
       delegate :web_based_commit_signing_enabled?, :lock_web_based_commit_signing_enabled?
       delegate :web_based_commit_signing_enabled, :lock_web_based_commit_signing_enabled
-      delegate :require_sha_for_merge?, :lock_require_sha_for_merge?
+      delegate :require_sha_for_merge?
       delegate :require_sha_for_merge, :lock_require_sha_for_merge
       delegate :granular_tokens_enforced?
     end
@@ -238,6 +250,7 @@ class Namespace < ApplicationRecord
   before_update :sync_share_with_group_lock_with_parent, if: :parent_changed?
   after_update :force_share_with_group_lock_on_descendants, if: -> { saved_change_to_share_with_group_lock? && share_with_group_lock? }
   after_update :expire_first_auto_devops_config_cache, if: -> { saved_change_to_auto_devops_enabled? }
+  after_update :schedule_sync_event_worker, if: -> { saved_change_to_organization_id? }
 
   after_commit :refresh_access_of_projects_invited_groups, on: :update, if: -> { previous_changes.key?('share_with_group_lock') }
 
@@ -269,6 +282,7 @@ class Namespace < ApplicationRecord
 
   scope :archived, -> { self_or_ancestors_archived }
   scope :self_or_ancestors_archived, -> { where(self_or_ancestors_archived_setting_subquery.exists) }
+  scope :self_archived, -> { joins(:namespace_settings).where(namespace_settings: { archived: true }) }
 
   scope :non_archived, -> { self_and_ancestors_non_archived }
   scope :self_and_ancestors_non_archived, -> { where.not(self_or_ancestors_archived_setting_subquery.exists) }
@@ -480,9 +494,19 @@ class Namespace < ApplicationRecord
       return namespace_settings_with_ancestors_inherited_settings.archived
     end
 
-    return namespace_settings&.archived.present? if parent_id.nil? # It's a top level, no need to check ancestors. Fixes N+1
+    # It's a top level, no need to check ancestors. Fixes N+1
+    return namespace_settings&.archived.present? if parent_id.nil?
 
     self_and_ancestors(skope: Namespace).archived.exists?
+  end
+
+  # Mirrors self_or_ancestors_archived?: reads the column computed by
+  # NamespaceSetting.with_ancestors_inherited_settings, so a preloaded collection answers this
+  # without a query per namespace.
+  def preloaded_self_or_ancestors_deletion_scheduled
+    return unless association(:namespace_settings_with_ancestors_inherited_settings).loaded?
+
+    namespace_settings_with_ancestors_inherited_settings&.self_or_ancestors_deletion_scheduled
   end
 
   def ancestors_archived?
@@ -602,13 +626,13 @@ class Namespace < ApplicationRecord
     if Gitlab::SafeRequestStore.active?
       forks_in_namespace = Gitlab::SafeRequestStore.fetch("namespaces:#{id}:forked_projects") do
         Hash.new do |found_forks, project|
-          found_forks[project] = project.fork_network.find_forks_in(projects).first
+          found_forks[project] = uncached_fork_of(project)
         end
       end
 
       forks_in_namespace[project]
     else
-      project.fork_network.find_forks_in(projects).first
+      uncached_fork_of(project)
     end
   end
 
@@ -683,10 +707,6 @@ class Namespace < ApplicationRecord
     false
   end
 
-  def all_project_ids_except(ids)
-    all_project_ids.where.not(id: ids)
-  end
-
   # Deprecated, use #licensed_feature_available? instead. Remove once Namespace#feature_available? isn't used anymore.
   def feature_available?(feature, _user = nil)
     licensed_feature_available?(feature)
@@ -699,7 +719,13 @@ class Namespace < ApplicationRecord
 
   def full_path_before_last_save
     if parent_id_before_last_save.nil?
-      path_before_last_save
+      # A root that gained a parent in this save holds its previous full path in the
+      # route. A root that is still a root keeps its organization prefix, which the
+      # path column does not carry.
+      return route.path_before_last_save if parent_id
+
+      prefix = ::Gitlab::Routing::OrganizationsHelper.route_path_prefix(full_path)
+      [prefix, path_before_last_save].compact.join('/')
     else
       previous_parent = Group.find_by(id: parent_id_before_last_save)
       "#{previous_parent.full_path}/#{path_before_last_save}"
@@ -766,10 +792,6 @@ class Namespace < ApplicationRecord
     ContainerRepository.for_project_id(all_projects)
   end
 
-  def any_project_with_pages_deployed?
-    all_projects.with_pages_deployed.any?
-  end
-
   def closest_setting(name)
     self_and_ancestors(hierarchy_order: :asc)
       .find { |n| !n.read_attribute(name).nil? }
@@ -777,7 +799,7 @@ class Namespace < ApplicationRecord
   end
 
   def actual_plan
-    Plan.default
+    ::GitlabSubscriptions::SystemDefined::Plan.default
   end
 
   def paid?
@@ -864,7 +886,9 @@ class Namespace < ApplicationRecord
 
   def enabled_git_access_protocol
     # If the instance-level setting is enabled, we defer to that
-    return ::Gitlab::CurrentSettings.enabled_git_access_protocol unless ::Gitlab::CurrentSettings.enabled_git_access_protocol.blank?
+    unless ::Gitlab::CurrentSettings.enabled_git_access_protocol.blank?
+      return ::Gitlab::CurrentSettings.enabled_git_access_protocol
+    end
 
     # Otherwise we use the stored setting on the group
     namespace_settings&.enabled_git_access_protocol
@@ -960,6 +984,13 @@ class Namespace < ApplicationRecord
 
   private
 
+  # A project is a member of its own fork network, so it has to be excluded
+  # from the candidates. Otherwise a project in this namespace is returned as
+  # a fork of itself.
+  def uncached_fork_of(project)
+    project.fork_network.find_forks_in(projects.excluding(project)).first
+  end
+
   def parent_organization_match
     return unless parent
     return if parent.organization_id == organization_id
@@ -1018,11 +1049,9 @@ class Namespace < ApplicationRecord
     saved_change_to_parent_id?
   end
 
-  def saved_change_to_path_or_parent?
-    saved_change_to_path? || saved_change_to_parent_id?
-  end
-
   def refresh_access_of_projects_invited_groups
+    return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+
     Project
       .where(namespace_id: id)
       .joins(:project_group_links)
@@ -1031,9 +1060,8 @@ class Namespace < ApplicationRecord
       AuthorizedProjectUpdate::ProjectRecalculateWorker.perform_async(project.id)
     end
 
-    # Until we compare the inconsistency rates of the new specialized worker and
-    # the old approach, we still run AuthorizedProjectsWorker
-    # but with some delay and lower urgency as a safety net.
+    # Low-priority safety net for the specialized refresh above, to catch
+    # authorizations it may have missed.
     enqueue_jobs_for_groups_requiring_authorizations_refresh(priority: UserProjectAccessChangedService::LOW_PRIORITY)
   end
 
@@ -1051,16 +1079,12 @@ class Namespace < ApplicationRecord
   end
 
   def nesting_level_allowed
-    if ancestors.count > Group::NUMBER_OF_ANCESTORS_ALLOWED
-      errors.add(:parent_id, _('has too deep level of nesting'))
-    end
+    errors.add(:parent_id, _('has too deep level of nesting')) if ancestors.count > Group::NUMBER_OF_ANCESTORS_ALLOWED
   end
 
   def validate_parent_type
     unless has_parent?
-      if project_namespace?
-        errors.add(:parent_id, _('must be set for a project namespace'))
-      end
+      errors.add(:parent_id, _('must be set for a project namespace')) if project_namespace?
 
       return
     end
@@ -1077,9 +1101,7 @@ class Namespace < ApplicationRecord
   end
 
   def sync_share_with_group_lock_with_parent
-    if parent&.share_with_group_lock?
-      self.share_with_group_lock = true
-    end
+    self.share_with_group_lock = true if parent&.share_with_group_lock?
   end
 
   def force_share_with_group_lock_on_descendants

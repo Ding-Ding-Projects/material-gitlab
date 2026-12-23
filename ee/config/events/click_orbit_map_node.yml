@@ -1,15 +1,12 @@
 ---
-description: User clicks a node in the Orbit SDLC map graph
+description: User clicks a node on the Orbit Overview globe
 internal_events: true
 action: click_orbit_map_node
 identifiers:
 - user
 - namespace
 - project
-additional_properties:
-  label:
-    description: The map projection the node was clicked in. One of "2d" or "3d".
-product_group: knowledge_graph
+product_group: context_systems
 product_categories:
 - knowledge_graph
 milestone: '19.1'

@@ -86,7 +86,7 @@ RSpec.describe BulkImports::LfsObjectsExportService, feature_category: :importer
           expect(instance).to receive(:url).and_return(remote_url)
         end
 
-        expect(subject).to receive(:download).with(remote_url, File.join(export_path, lfs_object.oid))
+        expect(service).to receive(:download).with(remote_url, File.join(export_path, lfs_object.oid))
 
         service.execute
       end

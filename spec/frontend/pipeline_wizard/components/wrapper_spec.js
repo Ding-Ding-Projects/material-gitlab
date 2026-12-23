@@ -3,11 +3,13 @@ import { GlProgressBar } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import { mockTracking } from 'helpers/tracking_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import PipelineWizardWrapper, { i18n } from '~/pipeline_wizard/components/wrapper.vue';
 import WizardStep from '~/pipeline_wizard/components/step.vue';
 import CommitStep from '~/pipeline_wizard/components/commit.vue';
 import YamlEditor from '~/pipeline_wizard/components/editor.vue';
 import { sprintf } from '~/locale';
+import pagesTemplate from '~/pipeline_wizard/templates/pages.yml?raw';
 import {
   steps as stepsYaml,
   compiledScenario1,
@@ -194,15 +196,19 @@ describe('Pipeline Wizard - wrapper.vue', () => {
       expect(wrapper.findByTestId('description').text()).toBe(i18n.overlayMessage);
     });
 
-    it('does not show overlay when content has changed', async () => {
-      const newCompiledDoc = new Document({ faa: 'bur' });
+    describe('when content has changed', () => {
+      beforeEach(async () => {
+        const newCompiledDoc = new Document({ faa: 'bur' });
 
-      await getStepWrapper().vm.$emit('update:compiled', newCompiledDoc);
-      await nextTick();
+        await getStepWrapper().vm.$emit('update:compiled', newCompiledDoc);
+        await nextTick();
+      });
 
-      const overlay = wrapper.findByTestId('placeholder-overlay');
+      it('does not show overlay', () => {
+        const overlay = wrapper.findByTestId('placeholder-overlay');
 
-      expect(overlay.exists()).toBe(false);
+        expect(overlay.exists()).toBe(false);
+      });
     });
   });
 
@@ -232,16 +238,19 @@ describe('Pipeline Wizard - wrapper.vue', () => {
       expect(wrapper.getComponent(YamlEditor).props('highlight')).toBe(highlight);
     });
 
-    it('removes the highlight when clicking through to the commit step', async () => {
-      // Simulate clicking through all steps until the last one
-      await Promise.all(
-        steps.map(async () => {
-          await getStepWrapper().vm.$emit('next');
-          await nextTick();
-        }),
-      );
+    describe('when clicking through to the commit step', () => {
+      beforeEach(async () => {
+        await Promise.all(
+          steps.map(async () => {
+            await getStepWrapper().vm.$emit('next');
+            await nextTick();
+          }),
+        );
+      });
 
-      expect(wrapper.getComponent(YamlEditor).props('highlight')).toBe(null);
+      it('removes the highlight', () => {
+        expect(wrapper.getComponent(YamlEditor).props('highlight')).toBe(null);
+      });
     });
   });
 
@@ -302,6 +311,20 @@ describe('Pipeline Wizard - wrapper.vue', () => {
 
         expect(getEditorContent()).toBe(compiledScenario3);
       });
+    });
+
+    it('passes list widget input from later steps to the commit step', async () => {
+      createComponent({ steps: parseDocument(pagesTemplate).get('steps') }, mountExtended);
+
+      await findFirstInputFieldForTarget('$BUILD_IMAGE').setValue('node:lts');
+      findFirstVisibleStep().vm.$emit('next');
+      await nextTick();
+      await findFirstInputFieldForTarget('$INSTALLATION_STEPS').setValue('npm ci');
+      await waitForPromises();
+
+      expect(wrapper.findComponent(CommitStep).props('fileContent')).toContain(
+        'before_script:\n    - npm ci',
+      );
     });
   });
 
@@ -413,19 +436,23 @@ describe('Pipeline Wizard - wrapper.vue', () => {
       });
     });
 
-    it('tracks when editor emits touch events', () => {
-      createComponent();
-      setUpTrackingSpy();
+    describe('when the editor emits touch events', () => {
+      beforeEach(() => {
+        createComponent();
+        setUpTrackingSpy();
 
-      wrapper.findComponent(YamlEditor).vm.$emit('touch');
+        wrapper.findComponent(YamlEditor).vm.$emit('touch');
+      });
 
-      expect(trackingSpy).toHaveBeenCalledWith(trackingCategory, 'edit', {
-        category: trackingCategory,
-        label: 'pipeline_wizard_editor_interaction',
-        extra: {
-          currentStep: 0,
-          features: expect.any(Object),
-        },
+      it('tracks the interaction', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(trackingCategory, 'edit', {
+          category: trackingCategory,
+          label: 'pipeline_wizard_editor_interaction',
+          extra: {
+            currentStep: 0,
+            features: expect.any(Object),
+          },
+        });
       });
     });
   });

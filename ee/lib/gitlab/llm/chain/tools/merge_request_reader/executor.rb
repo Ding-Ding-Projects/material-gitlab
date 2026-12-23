@@ -10,7 +10,6 @@ module Gitlab
 
             RESOURCE_NAME = 'merge request'
             NAME = "MergeRequestReader"
-            HUMAN_NAME = 'Merge Request Search'
             DESCRIPTION = 'Gets the content of the current merge request (also referenced as this or that, or MR) ' \
               'the user sees or a specific merge request identified by an ID or a URL.' \
               'In this context, "merge request" means part of work that is ready to be merged. ' \
@@ -109,10 +108,6 @@ module Gitlab
 
             def unit_primitive
               'merge_request_reader'
-            end
-
-            def use_ai_gateway_agent_prompt?
-              true
             end
 
             def reference_pattern_by_type

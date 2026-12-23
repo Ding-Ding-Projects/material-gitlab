@@ -13,7 +13,6 @@ module Features
     def invite_with_opened_modal(names, role: 'Guest', expires_at: nil)
       page.within invite_modal_selector do
         select_members(names)
-        send_keys :escape # dismiss dropdown
         choose_options(role, expires_at)
         submit_invites
       end
@@ -78,6 +77,7 @@ module Features
       page.within role_dropdown_selector do
         wait_for_requests
         toggle_listbox
+        expect_listbox_item(role) # panel is open and populated; retries if roles were still loading
         select_listbox_item(role)
       end
 
@@ -139,34 +139,34 @@ module Features
     end
 
     def expect_to_have_successful_invite_indicator(page, user)
-      expect(page).to have_selector("#{member_token_selector(user.id)} .gl-bg-green-100")
-      expect(page).not_to have_text("#{user.name}: ")
+      expect(page).to have_css("#{member_token_selector(user.id)} .gl-bg-green-100")
+      expect(page).to have_no_text("#{user.name}: ")
     end
 
     def expect_to_have_invalid_invite_indicator(page, user, message: true)
-      expect(page).to have_selector("#{member_token_selector(user.id)} .gl-bg-red-100")
-      expect(page).to have_selector(member_token_error_selector(user.id))
+      expect(page).to have_css("#{member_token_selector(user.id)} .gl-bg-red-100")
+      expect(page).to have_css(member_token_error_selector(user.id))
       expect(page).to have_text("#{user.name}: Access level should be greater than or equal to") if message
     end
 
     def expect_to_have_normal_invite_indicator(page, user)
-      expect(page).to have_selector(member_token_selector(user.id))
-      expect(page).not_to have_selector("#{member_token_selector(user.id)} .gl-bg-red-100")
-      expect(page).not_to have_selector("#{member_token_selector(user.id)} .gl-bg-green-100")
-      expect(page).not_to have_text("#{user.name}: ")
+      expect(page).to have_css(member_token_selector(user.id))
+      expect(page).to have_no_css("#{member_token_selector(user.id)} .gl-bg-red-100")
+      expect(page).to have_no_css("#{member_token_selector(user.id)} .gl-bg-green-100")
+      expect(page).to have_no_text("#{user.name}: ")
     end
 
     def expect_to_have_invite_removed(page, user)
-      expect(page).not_to have_selector(member_token_selector(user.id))
-      expect(page).not_to have_text("#{user.name}: Access level should be greater than or equal to")
+      expect(page).to have_no_css(member_token_selector(user.id))
+      expect(page).to have_no_text("#{user.name}: Access level should be greater than or equal to")
     end
 
     def expect_to_have_group(group)
-      expect(page).to have_selector("[data-testid='group-select-avatar-#{group.id}']")
+      expect(page).to have_css("[data-testid='group-select-avatar-#{group.id}']")
     end
 
     def expect_not_to_have_group(group)
-      expect(page).not_to have_selector("[data-testid='group-select-avatar-#{group.id}']")
+      expect(page).to have_no_css("[data-testid='group-select-avatar-#{group.id}']")
     end
   end
 end

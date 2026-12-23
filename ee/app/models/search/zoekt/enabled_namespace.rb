@@ -3,8 +3,6 @@
 module Search
   module Zoekt
     class EnabledNamespace < ApplicationRecord
-      include EachBatch
-
       self.table_name = 'zoekt_enabled_namespaces'
 
       belongs_to :namespace, class_name: 'Namespace',
@@ -24,20 +22,41 @@ module Search
       scope :for_root_namespace_id, ->(root_namespace_id) { where(root_namespace_id: root_namespace_id) }
       scope :preload_storage_statistics, -> { includes(namespace: :root_storage_statistics) }
       scope :recent, -> { order(id: :desc) }
+      scope :ordered_by_id, -> { order(:id) }
       scope :search_enabled, -> { where(search: true) }
       scope :search_disabled, -> { where(search: false) }
       scope :with_limit, ->(maximum) { limit(maximum) }
+      # ANY(ARRAY()) keeps the plan driven by the retiring replicas, which IN() stops doing at a few hundred of them.
+      scope :being_moved, -> do
+        where("#{table_name}.id = ANY(ARRAY(?))", Replica.retiring.select(:zoekt_enabled_namespace_id))
+      end
       scope :with_missing_indices, -> { left_joins(:indices).where(zoekt_indices: { zoekt_enabled_namespace_id: nil }) }
       scope :with_all_ready_indices, -> do
         raw_sql = 'min(zoekt_indices.state) = :state AND max(zoekt_indices.state) = :state'
         joins(:indices).group(:id).having(raw_sql, state: Search::Zoekt::Index.states[:ready])
       end
 
+      scope :with_paid_subscription, -> do
+        where_exists(
+          GitlabSubscription.with_a_paid_hosted_plan.not_expired
+            .where(GitlabSubscription.arel_table[:namespace_id].eq(arel_table[:root_namespace_id]))
+        )
+      end
+
+      scope :without_replicas, ->(after_id: 0) do
+        replica_namespace_id = Replica.arel_table[:zoekt_enabled_namespace_id]
+
+        replicas = Replica.where(replica_namespace_id.eq(arel_table[:id])).where(replica_namespace_id.gt(after_id))
+
+        where_not_exists(replicas).where(arel_table[:id].gt(after_id))
+      end
+
       scope :with_mismatched_replicas, -> do
         left_joins(:replicas)
           .group(:id)
           .having(
-            "COUNT(#{Replica.table_name}.#{Replica.primary_key}) != " \
+            "COUNT(#{Replica.table_name}.#{Replica.primary_key}) " \
+              "FILTER (WHERE #{Replica.table_name}.retiring_at IS NULL) != " \
               "COALESCE(#{table_name}.number_of_replicas_override, ?)",
             ::Search::Zoekt::Settings.default_number_of_replicas
           )

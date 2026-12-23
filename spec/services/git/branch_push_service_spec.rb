@@ -15,7 +15,13 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
   let(:ref)      { "refs/heads/#{branch}" }
   let(:push_options) { nil }
   let(:gitaly_context) { nil }
-  let(:params) { { change: { oldrev: oldrev, newrev: newrev, ref: ref }, push_options: push_options, gitaly_context: gitaly_context } }
+  let(:params) do
+    {
+      change: { oldrev: oldrev, newrev: newrev, ref: ref },
+      push_options: push_options,
+      gitaly_context: gitaly_context
+    }
+  end
 
   let(:service) do
     described_class.new(project, user, **params)
@@ -26,7 +32,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
   end
 
   describe 'Push branches' do
-    context 'new branch' do
+    context 'when pushing a new branch' do
       let(:oldrev) { blankrev }
 
       it { is_expected.to be_truthy }
@@ -34,27 +40,27 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
       it 'calls the after_push_commit hook' do
         expect(project.repository).to receive(:after_push_commit).with('master')
 
-        subject
+        execute_service
       end
 
       it 'calls the after_create_branch hook' do
         expect(project.repository).to receive(:after_create_branch)
 
-        subject
+        execute_service
       end
     end
 
-    context 'existing branch' do
+    context 'when pushing to an existing branch' do
       it { is_expected.to be_truthy }
 
       it 'calls the after_push_commit hook' do
         expect(project.repository).to receive(:after_push_commit).with('master')
 
-        subject
+        execute_service
       end
     end
 
-    context 'rm branch' do
+    context 'when removing a branch' do
       let(:newrev) { blankrev }
 
       it { is_expected.to be_truthy }
@@ -62,13 +68,13 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
       it 'calls the after_push_commit hook' do
         expect(project.repository).to receive(:after_push_commit).with('master')
 
-        subject
+        execute_service
       end
 
       it 'calls the after_remove_branch hook' do
         expect(project.repository).to receive(:after_remove_branch)
 
-        subject
+        execute_service
       end
     end
   end
@@ -90,15 +96,16 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
           checkout_sha: SeedRepo::Commit::ID,
           variables_attributes: [],
           push_options: nil,
-          gitaly_context: nil
+          gitaly_context: nil,
+          pipeline_creation_request: nil
         }
       ).and_call_original
 
-      subject
+      execute_service
     end
 
     it "creates a new pipeline" do
-      expect { subject }.to change { Ci::Pipeline.count }
+      expect { execute_service }.to change { Ci::Pipeline.count }
 
       pipeline = Ci::Pipeline.last
       expect(pipeline).to be_push
@@ -112,14 +119,14 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
       end
 
       it 'does not create a pipeline' do
-        expect { subject }.not_to change { Ci::Pipeline.count }
+        expect { execute_service }.not_to change { Ci::Pipeline.count }
       end
 
       context 'with push options' do
         let(:push_options) { { 'mr' => { 'create' => true } } }
 
         it 'does not create a pipeline' do
-          expect { subject }.not_to change { Ci::Pipeline.count }
+          expect { execute_service }.not_to change { Ci::Pipeline.count }
         end
       end
     end
@@ -130,7 +137,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
       end
 
       it 'persists an error pipeline' do
-        expect { subject }.to change { Ci::Pipeline.count }
+        expect { execute_service }.to change { Ci::Pipeline.count }
 
         pipeline = Ci::Pipeline.last
         expect(pipeline).to be_push
@@ -149,7 +156,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
         .with(project.id, user.id, blankrev, newrev, ref, { 'push_options' => nil, 'gitaly_context' => nil })
         .ordered
 
-      subject
+      execute_service
     end
   end
 
@@ -165,7 +172,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
         expect(project).to receive(:execute_hooks)
         expect(project.default_branch).to eq("master")
 
-        subject
+        execute_service
 
         expect(project.protected_branches).not_to be_empty
         expect(project.protected_branches.first.push_access_levels.map(&:access_level)).to eq([Gitlab::Access::MAINTAINER])
@@ -177,7 +184,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
 
         expect(project).to receive(:execute_hooks)
         expect(project.default_branch).to eq("master")
-        subject
+        execute_service
         expect(project.protected_branches).to be_empty
       end
 
@@ -187,7 +194,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
         expect(project).to receive(:execute_hooks)
         expect(project.default_branch).to eq("master")
 
-        subject
+        execute_service
 
         expect(project.protected_branches).not_to be_empty
         expect(project.protected_branches.last.push_access_levels.map(&:access_level)).to eq([Gitlab::Access::DEVELOPER])
@@ -202,7 +209,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
         expect(project.default_branch).to eq("master")
         expect(ProtectedBranches::CreateService).not_to receive(:new)
 
-        subject
+        execute_service
 
         expect(project.protected_branches).not_to be_empty
         expect(project.protected_branches.last.push_access_levels.map(&:access_level)).to eq([Gitlab::Access::NO_ACCESS])
@@ -214,7 +221,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
 
         expect(project).to receive(:execute_hooks)
         expect(project.default_branch).to eq("master")
-        subject
+        execute_service
         expect(project.protected_branches).not_to be_empty
         expect(project.protected_branches.first.push_access_levels.map(&:access_level)).to eq([Gitlab::Access::MAINTAINER])
         expect(project.protected_branches.first.merge_access_levels.map(&:access_level)).to eq([Gitlab::Access::DEVELOPER])
@@ -224,20 +231,44 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
     context "when pushing new commits to existing branch" do
       it "executes webhooks" do
         expect(project).to receive(:execute_hooks)
-        subject
+        execute_service
+      end
+    end
+
+    context "when removing a branch" do
+      let(:branch) { 'feature' }
+      let(:newrev) { blankrev }
+
+      it "executes push webhooks with a blank after SHA, no checkout SHA, and no commits" do
+        expect(project).to receive(:execute_hooks).with(
+          a_hash_including(
+            object_kind: 'push',
+            ref: ref,
+            after: blankrev,
+            checkout_sha: nil,
+            commits: [],
+            total_commits_count: 0
+          ),
+          :push_hooks
+        )
+
+        execute_service
       end
     end
   end
 
   describe "cross-reference notes" do
+    let_it_be(:commit_author) { create :user }
+
     let(:issue) { create :issue, project: project }
-    let(:commit_author) { create :user }
     let(:commit) { project.commit }
 
-    before do
+    before_all do
       project.add_developer(commit_author)
       project.add_developer(user)
+    end
 
+    before do
       allow(commit).to receive_messages(
         safe_message: "this commit \n mentions #{issue.to_reference}",
         references: [issue],
@@ -252,9 +283,9 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
     end
 
     it "creates a note if a pushed commit mentions an issue", :sidekiq_might_not_need_inline do
-      expect(SystemNoteService).to receive(:cross_reference).with(issue, commit, user)
+      expect(SystemNoteService).to receive(:cross_reference).with(issue, commit, user, note_author: nil)
 
-      subject
+      execute_service
     end
 
     it "only creates a cross-reference note if one doesn't already exist" do
@@ -262,7 +293,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
 
       expect(SystemNoteService).not_to receive(:cross_reference)
 
-      subject
+      execute_service
     end
 
     context "when first push on a non-default branch" do
@@ -277,23 +308,26 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
       end
 
       it "finds references", :sidekiq_inline do
-        expect(SystemNoteService).to receive(:cross_reference).with(issue, commit, user)
+        expect(SystemNoteService).to receive(:cross_reference).with(issue, commit, user, note_author: nil)
 
-        subject
+        execute_service
       end
     end
   end
 
   describe "issue metrics" do
+    let_it_be(:commit_author) { create :user }
+
     let(:issue) { create :issue, project: project }
-    let(:commit_author) { create :user }
     let(:commit) { project.commit }
     let(:commit_time) { Time.current }
 
-    before do
+    before_all do
       project.add_developer(commit_author)
       project.add_developer(user)
+    end
 
+    before do
       allow(commit).to receive_messages(
         safe_message: "this commit \n mentions #{issue.to_reference}",
         references: [issue],
@@ -308,16 +342,16 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
       allow(project.repository).to receive(:commits_between).and_return([commit])
     end
 
-    context "while saving the 'first_mentioned_in_commit_at' metric for an issue" do
+    context "when saving the 'first_mentioned_in_commit_at' metric for an issue" do
       it 'sets the metric for referenced issues', :sidekiq_inline, :use_clean_rails_redis_caching do
-        subject
+        execute_service
 
         expect(issue.reload.metrics.first_mentioned_in_commit_at).to be_like_time(commit_time)
       end
 
       it 'does not set the metric for non-referenced issues' do
         non_referenced_issue = create(:issue, project: project)
-        subject
+        execute_service
 
         expect(non_referenced_issue.reload.metrics.first_mentioned_in_commit_at).to be_nil
       end
@@ -325,10 +359,15 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
   end
 
   describe "closing issues from pushed commits containing a closing reference" do
+    let_it_be(:commit_author) { create :user }
+
     let(:issue) { create :issue, project: project }
     let(:other_issue) { create :issue, project: project }
-    let(:commit_author) { create :user }
     let(:closing_commit) { project.commit }
+
+    before_all do
+      project.add_maintainer(commit_author)
+    end
 
     before do
       allow(closing_commit).to receive_messages(
@@ -343,42 +382,41 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
 
       allow(Commit).to receive(:build_from_sidekiq_hash)
         .and_return(closing_commit)
-
-      project.add_maintainer(commit_author)
     end
 
-    context "to default branches" do
+    context "when pushing to default branches" do
       let(:user) { commit_author }
 
       it "closes issues", :sidekiq_might_not_need_inline do
-        subject
+        execute_service
         expect(Issue.find(issue.id)).to be_closed
       end
 
       it "adds a note indicating that the issue is now closed", :sidekiq_might_not_need_inline do
-        expect(SystemNoteService).to receive(:change_status).with(issue, project, commit_author, "closed", closing_commit)
-        subject
+        expect(SystemNoteService)
+          .to receive(:change_status).with(issue, project, commit_author, "closed", closing_commit)
+        execute_service
       end
 
       it "doesn't create additional cross-reference notes" do
         expect(SystemNoteService).not_to receive(:cross_reference)
-        subject
+        execute_service
       end
     end
 
-    context "to non-default branches" do
+    context "when pushing to non-default branches" do
       before do
         # Make sure the "default" branch is different
         allow(project).to receive(:default_branch).and_return('not-master')
       end
 
       it "creates cross-reference notes", :sidekiq_inline, :use_clean_rails_redis_caching do
-        expect(SystemNoteService).to receive(:cross_reference).with(issue, closing_commit, user)
-        subject
+        expect(SystemNoteService).to receive(:cross_reference).with(issue, closing_commit, user, note_author: nil)
+        execute_service
       end
 
       it "doesn't close issues" do
-        subject
+        execute_service
         expect(Issue.find(issue.id)).to be_opened
       end
     end
@@ -411,11 +449,12 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
         jira_tracker.destroy!
       end
 
-      context "mentioning an issue" do
+      context "when mentioning an issue" do
         let(:message) { "this is some work.\n\nrelated to JIRA-1" }
 
-        it "initiates one api call to jira server to mention the issue", :sidekiq_inline, :use_clean_rails_redis_caching do
-          subject
+        it "initiates one api call to jira server to mention the issue",
+          :sidekiq_inline, :use_clean_rails_redis_caching do
+          execute_service
 
           expect(WebMock).to have_requested(:post, jira_api_comment_url('JIRA-1')).with(
             body: /mentioned this issue in/
@@ -423,7 +462,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
         end
       end
 
-      context "closing an issue" do
+      context "when closing an issue" do
         let(:message) { "this is some work.\n\ncloses JIRA-1" }
         let(:comment_body) do
           {
@@ -434,24 +473,22 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
         before do
           open_issue   = JIRA::Resource::Issue.new(jira_tracker.client, attrs: { "id" => "JIRA-1" })
           closed_issue = open_issue.dup
-          allow(open_issue).to receive(:resolution).and_return(false)
-          allow(closed_issue).to receive(:resolution).and_return(true)
+          allow(open_issue).to receive_messages(resolution: false, key: "JIRA-1")
+          allow(closed_issue).to receive_messages(resolution: true, key: "JIRA-1")
           allow(JIRA::Resource::Issue).to receive(:find).and_return(open_issue, closed_issue)
-
-          allow_any_instance_of(JIRA::Resource::Issue).to receive(:key).and_return("JIRA-1")
         end
 
-        context "using right markdown", :sidekiq_might_not_need_inline do
+        context "when using right markdown", :sidekiq_might_not_need_inline do
           let(:user) { commit_author }
 
           it "initiates one api call to jira server to close the issue" do
-            subject
+            execute_service
 
             expect(WebMock).to have_requested(:post, jira_api_transition_url('JIRA-1')).once
           end
 
           it "initiates one api call to jira server to comment on the issue" do
-            subject
+            execute_service
 
             expect(WebMock)
               .to have_requested(:post, jira_api_comment_url('JIRA-1'))
@@ -460,7 +497,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
           end
         end
 
-        context "using internal issue reference" do
+        context "when using an internal issue reference" do
           let(:user) { commit_author }
 
           context 'when internal issues are disabled' do
@@ -472,13 +509,13 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
             let(:message) { "this is some work.\n\ncloses #1" }
 
             it "does not initiates one api call to jira server to close the issue" do
-              subject
+              execute_service
 
               expect(WebMock).not_to have_requested(:post, jira_api_transition_url('JIRA-1'))
             end
 
             it "does not initiates one api call to jira server to comment on the issue" do
-              subject
+              execute_service
 
               expect(WebMock).not_to have_requested(:post, jira_api_comment_url('JIRA-1')).with(
                 body: comment_body
@@ -491,13 +528,13 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
             let(:message) { "this is some work.\n\ncloses JIRA-1 \n\n closes #{issue.to_reference}" }
 
             it "initiates one api call to jira server to close the jira issue" do
-              subject
+              execute_service
 
               expect(WebMock).to have_requested(:post, jira_api_transition_url('JIRA-1')).once
             end
 
             it "initiates one api call to jira server to comment on the jira issue" do
-              subject
+              execute_service
 
               expect(WebMock).to have_requested(:post, jira_api_comment_url('JIRA-1')).with(
                 body: comment_body
@@ -505,14 +542,14 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
             end
 
             it "closes the internal issue" do
-              subject
+              execute_service
               expect(issue.reload).to be_closed
             end
 
             it "adds a note indicating that the issue is now closed" do
               expect(SystemNoteService).to receive(:change_status)
                 .with(issue, project, commit_author, "closed", closing_commit)
-              subject
+              execute_service
             end
           end
         end
@@ -527,34 +564,35 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
 
     before do
       allow(project).to receive(:default_branch).and_return('feature')
-      expect(project).to receive(:change_head) { 'feature' }
     end
 
     it 'push to first branch updates HEAD' do
-      subject
+      expect(project).to receive(:change_head).and_return('feature')
+
+      execute_service
     end
   end
 
   describe "CI environments" do
-    context 'create branch' do
+    context 'when creating a branch' do
       let(:oldrev) { blankrev }
 
       it 'does nothing' do
         expect(::Environments::StopService).not_to receive(:new)
 
-        subject
+        execute_service
       end
     end
 
-    context 'update branch' do
+    context 'when updating a branch' do
       it 'does nothing' do
         expect(::Environments::StopService).not_to receive(:new)
 
-        subject
+        execute_service
       end
     end
 
-    context 'delete branch' do
+    context 'when deleting a branch' do
       let(:newrev) { blankrev }
 
       it 'stops environments' do
@@ -564,44 +602,44 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
           expect(stop_service).to receive(:execute_for_branch).with(branch)
         end
 
-        subject
+        execute_service
       end
     end
   end
 
   describe 'artifacts' do
-    context 'create branch' do
+    context 'when creating a branch' do
       let(:oldrev) { blankrev }
 
       it 'does nothing' do
         expect(::Ci::RefDeleteUnlockArtifactsWorker).not_to receive(:perform_async)
 
-        subject
+        execute_service
       end
     end
 
-    context 'update branch' do
+    context 'when updating a branch' do
       it 'does nothing' do
         expect(::Ci::RefDeleteUnlockArtifactsWorker).not_to receive(:perform_async)
 
-        subject
+        execute_service
       end
     end
 
-    context 'delete branch' do
+    context 'when deleting a branch' do
       let(:newrev) { blankrev }
 
       it 'unlocks artifacts' do
         expect(::Ci::RefDeleteUnlockArtifactsWorker)
           .to receive(:perform_async).with(project.id, user.id, "refs/heads/#{branch}")
 
-        subject
+        execute_service
       end
     end
   end
 
   describe 'Hooks' do
-    context 'run on a branch' do
+    context 'when run on a branch' do
       let(:process_commit_worker_pool) { Gitlab::Git::ProcessCommitWorkerPool.new }
       let(:params) { super().merge(process_commit_worker_pool: process_commit_worker_pool) }
 
@@ -621,22 +659,22 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
           expect(hooks_service).to receive(:execute)
         end
 
-        subject
+        execute_service
       end
     end
 
-    context 'run on a tag' do
+    context 'when run on a tag' do
       let(:ref) { 'refs/tags/v1.1.0' }
 
       it 'does nothing' do
         expect(::Git::BranchHooksService).not_to receive(:new)
 
-        subject
+        execute_service
       end
     end
   end
 
-  context 'Jira Connect hooks' do
+  context 'with Jira Connect hooks' do
     let(:branch_to_sync) { nil }
     let(:commits_to_sync) { [] }
 
@@ -655,7 +693,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
               .and_call_original
           end
 
-          expect { subject }.to change { JiraConnect::SyncBranchWorker.jobs.size }.by(1)
+          expect { execute_service }.to change { JiraConnect::SyncBranchWorker.jobs.size }.by(1)
         end
       end
     end
@@ -663,7 +701,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
     shared_examples 'does not enqueue Jira sync worker' do
       specify do
         Sidekiq::Testing.fake! do
-          expect { subject }.not_to change { JiraConnect::SyncBranchWorker.jobs.size }
+          expect { execute_service }.not_to change { JiraConnect::SyncBranchWorker.jobs.size }
         end
       end
     end
@@ -673,18 +711,20 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
         create(:jira_connect_subscription, namespace: project.namespace)
       end
 
-      context 'branch name contains Jira issue key' do
+      context 'when the branch name contains a Jira issue key' do
         let(:branch_to_sync) { 'branch-JIRA-123' }
         let(:ref) { "refs/heads/#{branch_to_sync}" }
 
         it_behaves_like 'enqueues Jira sync worker'
       end
 
-      context 'commit message contains Jira issue key' do
+      context 'when the commit message contains a Jira issue key' do
         let(:commits_to_sync) { [newrev] }
+        let(:commit) { project.commit(newrev) }
 
         before do
-          allow_any_instance_of(Commit).to receive(:safe_message).and_return('Commit with key JIRA-123')
+          allow(commit).to receive(:safe_message).and_return('Commit with key JIRA-123')
+          allow(project.repository).to receive(:commits_between).and_return([commit])
         end
 
         it_behaves_like 'enqueues Jira sync worker'
@@ -696,7 +736,9 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
             # We have to stub this as we only have two valid commits to use
             stub_const('Git::BranchHooksService::JIRA_SYNC_BATCH_SIZE', 1)
 
-            expect_any_instance_of(Git::BranchHooksService).to receive(:filtered_commit_shas).and_return(commits_to_sync)
+            expect_next_instance_of(Git::BranchHooksService) do |service|
+              expect(service).to receive(:filtered_commit_shas).and_return(commits_to_sync)
+            end
 
             expect(JiraConnect::SyncBranchWorker)
               .to receive(:perform_in)
@@ -708,12 +750,12 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
               .with(10.seconds, project.id, branch_to_sync, [commits_to_sync.last], kind_of(Numeric))
               .and_call_original
 
-            subject
+            execute_service
           end
         end
       end
 
-      context 'branch name and commit message does not contain Jira issue key' do
+      context 'when the branch name and commit message do not contain a Jira issue key' do
         it_behaves_like 'does not enqueue Jira sync worker'
       end
     end
@@ -729,7 +771,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
     it 'calls enqueue_record_project_target_platforms on the project' do
       expect(project).to receive(:enqueue_record_project_target_platforms)
 
-      subject
+      execute_service
     end
   end
 end

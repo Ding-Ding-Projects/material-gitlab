@@ -375,6 +375,20 @@ RSpec.describe 'Custom field filters', feature_category: :team_planning do
       end
     end
 
+    context 'when selected option ids are null' do
+      let(:params) do
+        { custom_field: [{ custom_field_id: select_field.to_global_id.to_s, selected_option_ids: nil }] }
+      end
+
+      it 'returns an error' do
+        post_graphql(query, current_user: current_user)
+
+        expect_graphql_errors_to_include(
+          'One and only one of [selectedOptionIds, selectedOptionValues] arguments is required.'
+        )
+      end
+    end
+
     context 'when using or params for OR filtering' do
       let(:params) { { or: or_params } }
 

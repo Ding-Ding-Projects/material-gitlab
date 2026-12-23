@@ -397,7 +397,7 @@ RSpec.describe API::Scim::GroupScim, feature_category: :system_access do
       end
 
       it_behaves_like 'storing arguments in the application context for the API' do
-        let(:expected_params) { { root_namespace: group.full_path_components.first } }
+        let(:expected_params) { { root_namespace: group.root_ancestor.path } }
 
         subject { post scim_api("scim/v2/groups/#{group.full_path}/Users?params=#{post_params}") }
       end
@@ -784,5 +784,47 @@ RSpec.describe API::Scim::GroupScim, feature_category: :system_access do
     let(:identity) { create(:group_scim_identity, user: user, extern_uid: user.email) }
 
     it_behaves_like 'SCIM API endpoints'
+  end
+
+  describe 'Current.organization resolution' do
+    let(:organization) { create(:organization) }
+    let(:scim_group) { create(:group, organization: organization) }
+    let(:identity) { create(:group_scim_identity, user: user, extern_uid: generate(:username), group: scim_group) }
+
+    it 'assigns the organization of the authenticated group' do
+      expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+        expect(data.stringify_keys).to include('meta.organization_id' => organization.id)
+      end
+
+      get scim_api("scim/v2/groups/#{group.full_path}/Users")
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when an organization is already assigned' do
+      let(:other_organization) { create(:organization) }
+
+      before do
+        allow(::Current).to receive_messages(organization_assigned: true, organization: other_organization)
+      end
+
+      it 'does not overwrite the assigned organization' do
+        expect(::Current).not_to receive(:organization=)
+
+        get scim_api("scim/v2/groups/#{group.full_path}/Users")
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the group organization is in maintenance mode' do
+      let(:success_status) { :ok }
+
+      def request
+        get scim_api("scim/v2/groups/#{group.full_path}/Users")
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode'
+    end
   end
 end

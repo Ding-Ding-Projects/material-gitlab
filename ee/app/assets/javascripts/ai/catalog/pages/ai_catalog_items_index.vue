@@ -76,6 +76,15 @@ export default {
     itemRegistry() {
       return getRegistryItem(this.itemType);
     },
+    emptyState() {
+      const { index } = this.itemRegistry;
+      return {
+        title: index.exploreEmptyStateTitle,
+        description: index.exploreEmptyStateDescription,
+        buttonHref: index.exploreEmptyStateHelpPath,
+        buttonText: index.exploreEmptyStateHelpText,
+      };
+    },
     includeFoundationalItems() {
       return (
         this.itemType === AI_CATALOG_TYPE_AGENT &&
@@ -111,12 +120,6 @@ export default {
     },
     isLoading() {
       return this.$apollo.queries.aiCatalogItems.loading;
-    },
-    itemTypeConfig() {
-      return {
-        showRoute: this.itemRegistry.routes.show,
-        visibilityTooltip: this.itemRegistry.visibilityDescriptions,
-      };
     },
     ...sortingComputeds,
   },
@@ -179,10 +182,10 @@ export default {
     <ai-catalog-list-wrapper
       :is-loading="isLoading"
       :items="aiCatalogItems"
-      :item-type-config="itemTypeConfig"
       :page-info="pageInfo"
       :search-term="searchTerm"
       :initial-sort-by="initialSortBy"
+      :empty-state="emptyState"
       @next-page="handleNextPage"
       @prev-page="handlePrevPage"
       @filter="handleFilter"

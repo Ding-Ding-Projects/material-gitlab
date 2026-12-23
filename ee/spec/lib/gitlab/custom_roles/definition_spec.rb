@@ -160,18 +160,9 @@ RSpec.describe Gitlab::CustomRoles::Definition, feature_category: :permissions d
       let(:project_levels) { [10, 20, 25] }
       let(:group_levels) { [25, 30, 40] }
 
-      it 'retains it when enabled' do
+      it 'retains it', :aggregate_failures do
         expect(result[:enabled_for_project_access_levels]).to match_array([10, 20, 25])
         expect(result[:enabled_for_group_access_levels]).to match_array([25, 30, 40])
-      end
-
-      context 'when disabled', :disable_security_manager do
-        it 'strips it' do
-          expect(result[:enabled_for_project_access_levels]).to include(10, 20)
-          expect(result[:enabled_for_project_access_levels]).not_to include(25)
-          expect(result[:enabled_for_group_access_levels]).to include(30, 40)
-          expect(result[:enabled_for_group_access_levels]).not_to include(25)
-        end
       end
     end
   end

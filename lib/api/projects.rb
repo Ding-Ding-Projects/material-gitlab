@@ -2,6 +2,7 @@
 
 module API
   class Projects < ::API::Base
+    include ::API::Concerns::McpAccess
     include PaginationParams
     include Helpers::CustomAttributes
     include APIGuard
@@ -10,9 +11,9 @@ module API
 
     before do
       authenticate_non_get!
-      set_current_organization(user: current_user)
     end
 
+    allow_mcp_access_create
     allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
     feature_category :groups_and_projects, %w[
@@ -20,8 +21,6 @@ module API
       /projects/:id/custom_attributes/:key
       /projects/:id/share_locations
     ]
-
-    PROJECT_ATTACHMENT_SIZE_EXEMPT = 1.gigabyte
 
     helpers do
       # EE::API::Projects would override this method
@@ -37,7 +36,7 @@ module API
       end
 
       def verify_update_project_attrs!(project, attrs)
-        attrs.delete(:repository_storage) unless can?(current_user, :change_repository_storage, project)
+        attrs.delete(:repository_storage) unless Ability.allowed?(current_user, :change_repository_storage, project)
       end
 
       def authorize_project_update!(_project)
@@ -45,7 +44,7 @@ module API
       end
 
       def verify_project_filters!(attrs)
-        attrs.delete(:repository_storage) unless can?(current_user, :use_project_statistics_filters)
+        attrs.delete(:repository_storage) unless Ability.allowed?(current_user, :use_project_statistics_filters)
       end
 
       def validate_updated_at_order_and_filter!
@@ -56,7 +55,9 @@ module API
       end
 
       def track_high_page_offset
-        return if params[:page] * params[:per_page] <= Plan.default.actual_limits.offset_pagination_limit
+        if params[:page] * params[:per_page] <= ::GitlabSubscriptions::SystemDefined::Plan.default.actual_limits.offset_pagination_limit
+          return
+        end
 
         track_event(
           'request_projects_api_high_offset',
@@ -81,7 +82,7 @@ module API
       def verify_statistics_order_by_projects!
         return unless Helpers::ProjectsHelpers::STATISTICS_SORT_PARAMS.include?(params[:order_by])
 
-        params[:order_by] = if can?(current_user, :use_project_statistics_filters)
+        params[:order_by] = if Ability.allowed?(current_user, :use_project_statistics_filters)
                               "project_statistics.#{params[:order_by]}"
                             else
                               route.params['order_by'][:default]
@@ -108,6 +109,46 @@ module API
         elsif project.full_path != params[:full_path]
           '`full_path` is incorrect. You must enter the complete path for the project.'
         end
+      end
+
+      # Marking for deletion still writes to the primary DB, so it gets a loose limit.
+      # Permanent removal fans out destroy jobs straight away, so it gets a strict one.
+      def project_delete_rate_limit_key
+        if ::Gitlab::Utils.to_boolean(params[:permanently_remove])
+          :project_permanent_delete_api
+        else
+          :project_delete_api
+        end
+      end
+
+      def check_namespace_update_rate_limit!
+        return unless Feature.enabled?(:namespace_update_rate_limit, current_user)
+
+        check_rate_limit!(:namespace_update, scope: { user: current_user })
+      end
+
+      def check_project_archive_rate_limit!
+        return unless Feature.enabled?(:namespace_update_rate_limit, current_user)
+
+        check_rate_limit!(:project_archive, scope: { user: current_user })
+      end
+
+      def check_namespace_restore_rate_limit!
+        return unless Feature.enabled?(:namespace_update_rate_limit, current_user)
+
+        check_rate_limit!(:namespace_restore, scope: { user: current_user })
+      end
+
+      def check_group_link_rate_limit!
+        check_rate_limit!(:group_link_mutation, scope: { user: current_user })
+      end
+
+      def check_project_star_rate_limit!
+        check_rate_limit!(:project_star, scope: { user: current_user })
+      end
+
+      def check_member_import_rate_limit!
+        check_rate_limit!(:member_import, scope: { user: current_user })
       end
 
       def delete_project(user_project)
@@ -138,7 +179,7 @@ module API
       end
 
       def validate_projects_api_rate_limit_for_unauthenticated_users!
-        check_rate_limit!(:projects_api_rate_limit_unauthenticated, scope: [ip_address]) if current_user.blank?
+        check_rate_limit!(:projects_api_rate_limit_unauthenticated, scope: { ip: ip_address })
       end
 
       def validate_projects_api_rate_limit!
@@ -148,11 +189,29 @@ module API
           validate_projects_api_rate_limit_for_unauthenticated_users!
         end
       end
+
+      def check_namespace_relations_rate_limit!
+        return unless Feature.enabled?(:group_hierarchy_read_rate_limit, current_user)
+
+        check_rate_limit_by_user_or_ip!(:namespace_relations_api)
+      end
+
+      def check_transfer_locations_rate_limit!
+        return unless Feature.enabled?(:group_hierarchy_read_rate_limit, current_user)
+
+        check_rate_limit_by_user_or_ip!(:transfer_locations_api)
+      end
+
+      def check_project_groups_rate_limit!
+        return unless Feature.enabled?(:group_hierarchy_read_rate_limit, current_user)
+
+        check_rate_limit_by_user_or_ip!(:project_groups_api)
+      end
     end
 
     helpers do
       params :statistics_params do
-        optional :statistics, type: Boolean, default: false, desc: 'Include project statistics'
+        optional :statistics, type: Boolean, default: false, desc: 'If `true`, includes project statistics. Available only to users with the Reporter, Developer, Maintainer, or Owner role.'
       end
 
       params :collection_params do
@@ -161,7 +220,7 @@ module API
         use :pagination
 
         optional :simple, type: Boolean, default: false,
-          desc: 'Return only the ID, URL, name, and path of each project'
+          desc: 'If `true`, returns only limited fields for each project. Without authentication, only public projects with limited fields are returned, regardless of this setting.'
       end
 
       params :sort_params do
@@ -169,49 +228,49 @@ module API
           values: %w[id name path created_at updated_at last_activity_at similarity star_count] + Helpers::ProjectsHelpers::STATISTICS_SORT_PARAMS,
           default: 'created_at', desc: "Return projects ordered by field. #{Helpers::ProjectsHelpers::STATISTICS_SORT_PARAMS.join(', ')} are only available to admins. Similarity is available when searching and is limited to projects the user has access to."
         optional :sort, type: String, values: %w[asc desc], default: 'desc',
-          desc: 'Return projects sorted in ascending and descending order'
+          desc: 'Sort results in ascending or descending order.'
       end
 
       params :filter_params do
-        optional :archived, type: Boolean, desc: 'Limit by archived status'
+        optional :archived, type: Boolean, desc: 'If `true`, returns only archived projects.'
         optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values,
-          desc: 'Limit by visibility'
-        optional :search, type: String, desc: 'Return list of projects matching the search criteria'
-        optional :search_namespaces, type: Boolean, desc: "Include ancestor namespaces when matching search criteria"
-        optional :owned, type: Boolean, default: false, desc: 'Limit by owned by authenticated user'
-        optional :starred, type: Boolean, default: false, desc: 'Limit by starred status'
-        optional :imported, type: Boolean, default: false, desc: 'Limit by imported by authenticated user'
-        optional :membership, type: Boolean, default: false, desc: 'Limit by projects that the current user is a member of'
-        optional :with_issues_enabled, type: Boolean, default: false, desc: 'Limit by enabled issues feature'
-        optional :with_merge_requests_enabled, type: Boolean, default: false, desc: 'Limit by enabled merge requests feature'
-        optional :with_programming_language, type: String, desc: 'Limit to repositories which use the given programming language'
-        optional :min_access_level, type: Integer, values: Gitlab::Access.all_values, desc: 'Limit by minimum access level of authenticated user' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
-        optional :id_after, type: Integer, desc: 'Limit results to projects with IDs greater than the specified ID'
-        optional :id_before, type: Integer, desc: 'Limit results to projects with IDs less than the specified ID'
-        optional :last_activity_after, type: DateTime, desc: 'Limit results to projects with last_activity after specified time. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
-        optional :last_activity_before, type: DateTime, desc: 'Limit results to projects with last_activity before specified time. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
-        optional :repository_storage, type: String, desc: 'Which storage shard the repository is on. Available only to admins'
-        optional :topic, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Comma-separated list of topics. Limit results to projects having all topics'
-        optional :topic_id, type: Integer, desc: 'Limit results to projects with the assigned topic given by the topic ID'
-        optional :updated_before, type: DateTime, desc: 'Return projects updated before the specified datetime. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
-        optional :updated_after, type: DateTime, desc: 'Return projects updated after the specified datetime. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
-        optional :include_pending_delete, type: Boolean, desc: 'Include projects in pending delete state. Can only be set by admins'
-        optional :marked_for_deletion_on, type: Date, desc: 'Date when the project was marked for deletion'
-        optional :active, type: Boolean, desc: 'Limit by projects that are not archived and not marked for deletion'
+          desc: 'Return projects with the specified visibility.'
+        optional :search, type: String, desc: 'Return a list of projects with a `path`, `name`, or `description` matching the search criteria (case-insensitive, substring match). Multiple terms can be provided, separated by an escaped space, either `+` or `%20`, and are ANDed together. Example: `one+two` matches substrings `one` and `two` (in any order).'
+        optional :search_namespaces, type: Boolean, desc: 'If `true`, includes ancestor namespaces when matching search criteria. Default is `false`.'
+        optional :owned, type: Boolean, default: false, desc: 'If `true`, returns only projects explicitly owned by the current user.'
+        optional :starred, type: Boolean, default: false, desc: 'If `true`, returns only projects starred by the current user.'
+        optional :imported, type: Boolean, default: false, desc: 'If `true`, returns only projects that were imported from external systems by the authenticated user.'
+        optional :membership, type: Boolean, default: false, desc: 'If `true`, returns only projects that the current user is a member of.'
+        optional :with_issues_enabled, type: Boolean, default: false, desc: 'If `true`, returns only projects that have the issues feature enabled.'
+        optional :with_merge_requests_enabled, type: Boolean, default: false, desc: 'If `true`, returns only projects that have the merge requests feature enabled.'
+        optional :with_programming_language, type: String, desc: 'Return projects that use the given programming language.'
+        optional :min_access_level, type: Integer, values: Gitlab::Access.all_values, desc: 'Return results where the current user has at least the specified access level. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
+        optional :id_after, type: Integer, desc: 'Return projects with IDs greater than the specified ID.'
+        optional :id_before, type: Integer, desc: 'Return projects with IDs less than the specified ID.'
+        optional :last_activity_after, type: DateTime, desc: 'Return projects with last activity after the specified time.'
+        optional :last_activity_before, type: DateTime, desc: 'Return projects with last activity before the specified time.'
+        optional :repository_storage, type: String, desc: 'Return projects stored on the specified repository storage shard. Administrators only.'
+        optional :topic, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Comma-separated list of topics. Return projects having all topics.'
+        optional :topic_id, type: Integer, desc: 'Filter projects by the given topic ID.'
+        optional :updated_before, type: DateTime, desc: 'Return projects last updated on or before the specified time.'
+        optional :updated_after, type: DateTime, desc: 'Return projects last updated on or after the specified time.'
+        optional :include_pending_delete, type: Boolean, desc: 'If `true`, includes projects that are pending deletion in the response. Administrators only.'
+        optional :marked_for_deletion_on, type: Date, desc: 'Return projects that are marked for deletion on this date. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/463939) in GitLab 17.1.'
+        optional :active, type: Boolean, desc: 'If `true`, returns only projects that are not archived and not marked for deletion.'
 
         use :optional_filter_params_ee
       end
 
       params :create_params do
-        optional :namespace_id, type: Integer, desc: 'Namespace ID for the new project. Default to the user namespace.'
-        optional :import_url, type: String, desc: 'URL from which the project is imported'
-        optional :template_name, type: String, desc: "Name of template from which to create project"
-        optional :template_project_id, type: Integer, desc: "Project ID of template from which to create project"
+        optional :namespace_id, type: Integer, desc: 'Namespace ID for the new project. Accepts a group or subgroup ID. Default to the user namespace.'
+        optional :import_url, type: String, desc: 'URL from which the project is imported. When set, do not set `initialize_with_readme` to `true`, or the import can fail with `not a git repository`.'
+        optional :template_name, type: String, desc: "Name of template from which to create project. Without `use_custom_template`, the name of a built-in project template. With `use_custom_template`, the name of a custom project template."
+        optional :template_project_id, type: Integer, desc: "Project ID of template from which to create project. Use with `use_custom_template` for a custom project template. Preferred over `template_name`, which can be ambiguous. Premium and Ultimate only."
         mutually_exclusive :import_url, :template_name, :template_project_id
       end
 
       def load_projects
-        project_params = project_finder_params.merge(current_organization: Current.organization)
+        project_params = project_finder_params
         support_order_by_similarity!(project_params)
         verify_project_filters!(project_params)
         ProjectsFinder.new(current_user: current_user, params: project_params).execute
@@ -220,16 +279,33 @@ module API
       def present_project(project, options = {})
         options[:with].preload_resource(project) if options[:with].respond_to?(:preload_resource)
 
-        present project, options
+        present project, **options
+      end
+
+      def sort_projects(projects)
+        return projects.sort_without_index(params[:order_by], params[:sort]) if sort_membership_projects_without_index?
+
+        reorder_projects(projects)
+      end
+
+      # A user's own projects are few compared to all projects, so sorting them directly is cheaper than
+      # letting PostgreSQL walk a (column, id) index. See https://gitlab.com/gitlab-org/gitlab/-/work_items/605822
+      def sort_membership_projects_without_index?
+        current_user.present? &&
+          (params[:membership].present? || params[:min_access_level].present?) &&
+          Project::SORT_WITHOUT_INDEX_EXPRESSIONS.key?(params[:order_by]) &&
+          Feature.enabled?(:sort_membership_projects_without_index, current_user)
       end
 
       def present_projects(projects, options = {})
         verify_statistics_order_by_projects!
 
-        projects = reorder_projects(projects) unless order_by_similarity?(allow_unauthorized: false)
+        projects = sort_projects(projects) unless order_by_similarity?(allow_unauthorized: false)
         projects = apply_filters(projects)
 
-        records, options = paginate_with_strategies(projects, options[:request_scope], use_cursor: false) do |projects|
+        records, options = paginate_with_strategies(
+          projects, options[:request_scope], use_cursor: false, paginator_params: search_paginator_params
+        ) do |projects|
           projects, options = with_custom_attributes(projects, options)
 
           options = options.reverse_merge(
@@ -243,7 +319,17 @@ module API
           [options[:with].prepare_relation(projects, options), options]
         end
 
-        present records, options
+        present records, **options
+      end
+
+      # @note Counting a search match set walks the trigram indexes a second time, and a set over
+      #   MAX_COUNT_LIMIT reports no total anyway.
+      def search_paginator_params
+        return {} if declared_params(include_missing: false)[:search].blank?
+        return {} if keyset_pagination_enabled?
+        return {} unless Feature.enabled?(:projects_api_skip_search_count, current_user)
+
+        { without_count: true }
       end
 
       def present_groups(groups)
@@ -254,7 +340,7 @@ module API
 
         groups, options = with_custom_attributes(groups, options)
 
-        present paginate(groups), options
+        present paginate(groups), **options
       end
 
       def translate_params_for_compatibility(params)
@@ -268,6 +354,13 @@ module API
       def add_import_params(params)
         params[:import_type] = 'git' if params[:import_url].present?
         params
+      end
+
+      # Picked up by ProjectImportState#after_create when CreateService builds the import state.
+      def stash_import_request_channel(params)
+        return unless params[:import_url].present?
+
+        ::Gitlab::Import::RequestChannel.stash(::Gitlab::Import::RequestChannel.detect(request))
       end
 
       # `cicd_catalog_enabled` is not a project attribute. It is backed by the
@@ -307,6 +400,10 @@ module API
         forbidden!('You must have the Owner role in the namespace to set the project as a catalog resource.')
       end
 
+      def check_project_transfer_rate_limit!
+        check_rate_limit!(:project_transfer, scope: { user: current_user })
+      end
+
       def enqueue_async_transfer(project, namespace)
         service = ::Projects::TransferService.new(project, current_user)
         result = service.schedule_async_transfer(namespace)
@@ -317,29 +414,20 @@ module API
           render_api_error!(result.message, 400)
         end
       end
-
-      def execute_sync_transfer(project, namespace)
-        result = ::Projects::TransferService.new(project, current_user).execute(namespace)
-
-        if result
-          present_project project, with: Entities::Project, current_user: current_user
-        else
-          render_api_error!("Failed to transfer project #{project.errors.messages}", 400)
-        end
-      end
     end
 
     resource :users, requirements: ::API::USER_REQUIREMENTS do
       desc 'List all personal projects for a user' do
         detail 'Lists all personal projects for a specified user. Does not return group or subgroup projects. ' \
-          'If the user profile is private, returns only an empty list.'
-        success code: 200, model: Entities::BasicProjectDetails
+          'If the user profile is private, returns only an empty list. Unauthenticated requests return only public ' \
+          'projects. Offset-based pagination returns up to 50,000 projects. Use keyset-based pagination to list more.'
+        success code: 200, model: Entities::ProjectWithAccess
         failure [{ code: 404, message: '404 User Not Found' }]
         tags %w[projects]
         is_array true
       end
       params do
-        requires :user_id, type: String, desc: 'The ID or username of the user'
+        requires :user_id, type: String, desc: 'ID or username of the user.'
         use :collection_params
         use :statistics_params
         use :with_custom_attributes
@@ -359,18 +447,18 @@ module API
       desc 'List all projects contributions for a user' do
         detail 'Lists all contributions to visible projects for a specified user. Returns only contributions in the ' \
           'past year.'
-        success code: 200, model: Entities::BasicProjectDetails
+        success code: 200, model: Entities::ProjectWithAccess
         failure [{ code: 404, message: '404 User Not Found' }]
         tags %w[projects]
         is_array true
       end
       params do
-        requires :user_id, type: String, desc: 'The ID or username of the user'
+        requires :user_id, type: String, desc: 'ID or username of the user.'
         use :sort_params
         use :pagination
 
         optional :simple, type: Boolean, default: false,
-          desc: 'Return only the ID, URL, name, and path of each project'
+          desc: 'If `true`, returns only limited fields for each project. Without authentication, only public projects with limited fields are returned, regardless of this setting.'
       end
 
       route_setting :authorization, permissions: :read_contributed_project, boundary_type: :user
@@ -387,15 +475,16 @@ module API
       desc 'List all projects starred by a user' do
         detail 'Lists all visible projects starred by a specified user. Unauthenticated requests return only ' \
           'public projects.'
-        success code: 200, model: Entities::BasicProjectDetails
+        success code: 200, model: Entities::ProjectWithAccess
         failure [{ code: 404, message: '404 User Not Found' }]
         tags %w[projects]
         is_array true
       end
       params do
-        requires :user_id, type: String, desc: 'The ID or username of the user'
+        requires :user_id, type: String, desc: 'ID or username of the user.'
         use :collection_params
         use :statistics_params
+        use :with_custom_attributes
       end
 
       route_setting :authorization, permissions: :read_starred_project, boundary_type: :user
@@ -419,11 +508,12 @@ module API
         tags ['projects']
       end
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
       route_setting :authorization, permissions: :restore_project, boundary_type: :project
       post ':id/restore', feature_category: :system_access do
         authorize!(:remove_project, user_project)
+        check_namespace_restore_rate_limit!
 
         result = ::Projects::RestoreService.new(user_project, current_user).execute
         if result[:status] == :success
@@ -434,9 +524,11 @@ module API
       end
 
       desc 'List all projects' do
-        detail 'Lists all projects. Unauthenticated requests return only public projects with a limited subset of ' \
-          'attributes. You can filter responses by custom attributes.'
-        success code: 200, model: Entities::BasicProjectDetails
+        detail 'Lists all projects accessible to the authenticated user. Unauthenticated requests return only public ' \
+          'projects with a limited subset of attributes. Offset-based pagination returns up to 50,000 projects. Use ' \
+          'keyset-based pagination to list more. You can filter responses by custom attributes. To use the `updated_after` or ' \
+          '`updated_before` filters, you must also set `order_by` to `updated_at`.'
+        success code: 200, model: Entities::ProjectWithAccess
         failure [
           { code: 400, message: 'Bad request' }
         ]
@@ -471,17 +563,21 @@ module API
         tags %w[projects]
       end
       params do
-        optional :name, type: String, desc: 'The name of the project', documentation: { example: 'New Project' }
-        optional :path, type: String, desc: 'The path of the repository', documentation: { example: 'new_project' }
-        optional :default_branch, type: String, desc: 'The default branch of the project', documentation: { example: 'main' }
+        optional :name, type: String, desc: 'The name of the project. If not provided, defaults to `path`.', documentation: { example: 'New Project' }
+        optional :path, type: String, desc: 'The path of the repository. If not provided, generated from `name` as lowercase with dashes. Must not start or end with a special character, and must not contain consecutive special characters.', documentation: { example: 'new_project' }
+        optional :default_branch, type: String, desc: 'The default branch of the project. Accepts a branch name or a fully qualified reference such as `refs/heads/main`, from which the `refs/heads/` prefix is removed.', documentation: { example: 'main' }
         at_least_one_of :name, :path
         use :optional_create_project_params
         use :create_params
       end
+      route_setting :mcp, tool_name: :create_project,
+        params: Helpers::ProjectsHelpers.create_project_mcp_params,
+        annotations: { readOnlyHint: false, destructiveHint: false },
+        aggregators: [::Mcp::Tools::Projects::SaveProjectService]
       route_setting :authorization, permissions: :create_project, boundary_type: :user
       post urgency: :low do
         if Feature.enabled?(:namespace_create_rate_limit, current_user)
-          check_rate_limit!(:projects_create, scope: [current_user])
+          check_rate_limit!(:projects_create, scope: { user: current_user })
         end
 
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/issues/21139')
@@ -494,6 +590,7 @@ module API
         validate_cicd_catalog_owner_access!(attrs, cicd_catalog_enabled)
 
         validate_git_import_url!(params[:import_url])
+        stash_import_request_channel(attrs)
 
         project = ::Projects::CreateService.new(current_user, attrs).execute
 
@@ -501,12 +598,10 @@ module API
           update_cicd_catalog_setting!(project, cicd_catalog_enabled)
 
           present_project project, with: Entities::Projects::WithCatalogSetting,
-            user_can_admin_project: can?(current_user, :admin_project, project),
+            user_can_admin_project: Ability.allowed?(current_user, :admin_project, project),
             current_user: current_user
         else
-          if project.errors[:limit_reached].present?
-            error!(project.errors[:limit_reached], 403)
-          end
+          error!(project.errors[:limit_reached], 403) if project.errors[:limit_reached].present?
 
           forbidden! if project.errors[:import_source_disabled].present?
 
@@ -526,15 +621,15 @@ module API
       end
       params do
         requires :name, type: String, desc: 'The name of the project', documentation: { example: 'New Project' }
-        requires :user_id, type: Integer, desc: 'The ID of a user', documentation: { example: 1 }
-        optional :path, type: String, desc: 'The path of the repository', documentation: { example: 'new_project' }
+        requires :user_id, type: Integer, desc: 'ID of the user to assign as the project owner.', documentation: { example: 1 }
+        optional :path, type: String, desc: 'The path of the repository. If not provided, generated from `name`.', documentation: { example: 'new_project' }
         optional :default_branch, type: String, desc: 'The default branch of the project', documentation: { example: 'main' }
         use :optional_project_params
         use :optional_create_project_params
         use :create_params
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :create_project, boundary_type: :user
+      route_setting :authorization, permissions: :create_project, boundary_type: :user, assignable_when: [:admin]
       post "user/:user_id", feature_category: :groups_and_projects do
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/issues/21139')
         authenticated_as_admin!
@@ -548,6 +643,7 @@ module API
         filter_attributes_using_license!(attrs)
         validate_cicd_catalog_description!(attrs, cicd_catalog_enabled)
         validate_git_import_url!(params[:import_url])
+        stash_import_request_channel(attrs)
 
         project = ::Projects::CreateService.new(user, attrs).execute
 
@@ -555,7 +651,7 @@ module API
           update_cicd_catalog_setting!(project, cicd_catalog_enabled)
 
           present_project project, with: Entities::Projects::WithCatalogSetting,
-            user_can_admin_project: can?(current_user, :admin_project, project),
+            user_can_admin_project: Ability.allowed?(current_user, :admin_project, project),
             current_user: current_user
         else
           forbidden! if project.errors[:import_source_disabled].present?
@@ -566,15 +662,18 @@ module API
 
       desc 'List all groups available to invite to a project' do
         detail 'Lists all groups that can be invited to a project.'
-        success Entities::Group
+        success Entities::PublicGroupDetails
+        is_array true
         tags %w[projects groups]
       end
       params do
-        requires :id, type: Integer, desc: 'The id of the project'
-        optional :search, type: String, desc: 'Return list of groups matching the search criteria'
+        requires :id, type: Integer, desc: 'ID of the project.'
+        optional :search, type: String, desc: 'Return groups matching the search criteria.'
       end
       route_setting :authorization, permissions: :read_share_location, boundary_type: :project
       get ':id/share_locations' do
+        check_namespace_relations_rate_limit!
+
         groups = ::Groups::AcceptingProjectSharesFinder.new(current_user, user_project, declared_params(include_missing: false)).execute
 
         present_groups groups
@@ -584,7 +683,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Retrieve a project' do
@@ -598,7 +697,7 @@ module API
         use :with_custom_attributes
 
         optional :license, type: Boolean, default: false,
-          desc: 'Include project license data'
+          desc: 'If `true`, includes the project license data in the response.'
       end
       # TODO: Set higher urgency https://gitlab.com/gitlab-org/gitlab/-/issues/357622
       route_setting :authorization, permissions: :read_project, boundary_type: :project
@@ -608,7 +707,7 @@ module API
         options = {
           with: current_user ? Entities::Projects::WithAccessAndCatalogSetting : Entities::ProjectDetails,
           current_user: current_user,
-          user_can_admin_project: can?(current_user, :admin_project, user_project),
+          user_can_admin_project: Ability.allowed?(current_user, :admin_project, user_project),
           statistics: params[:statistics],
           license: params[:license]
         }
@@ -619,31 +718,54 @@ module API
       end
 
       desc 'Create a fork of a project' do
-        detail 'Creates a fork of a project.'
+        detail 'Creates a fork of a project. The fork runs asynchronously in a background job and the request returns immediately. ' \
+          'To check whether the fork has completed, query the `import_status` of the new project.'
         success code: 201, model: Entities::Project
         failure [
           { code: 403, message: 'Unauthenticated' },
           { code: 404, message: 'Not found' },
-          { code: 409, message: 'Conflict' }
+          { code: 409, message: 'Conflict' },
+          { code: 422, message: 'Unprocessable entity' }
         ]
         tags %w[projects]
       end
       params do
-        optional :namespace, type: String, desc: '(deprecated) The ID or name of the namespace that the project will be forked into', documentation: { example: 'gitlab' }
-        optional :namespace_id, type: Integer, desc: 'The ID of the namespace that the project will be forked into', documentation: { example: 1 }
-        optional :namespace_path, type: String, desc: 'The path of the namespace that the project will be forked into', documentation: { example: 'new_path/gitlab' }
-        optional :path, type: String, desc: 'The path that will be assigned to the fork', documentation: { example: 'fork' }
-        optional :name, type: String, desc: 'The name that will be assigned to the fork', documentation: { example: 'Fork' }
-        optional :description, type: String, desc: 'The description that will be assigned to the fork', documentation: { example: 'Description' }
-        optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values, desc: 'The visibility of the fork'
-        optional :mr_default_target_self, type: Boolean, desc: 'Merge requests of this forked project targets itself by default'
-        optional :branches, type: String, desc: 'Branches to fork'
+        optional :namespace, type: String, desc: 'ID or path of the namespace to fork the new project into. Deprecated. Use `namespace_id` or `namespace_path` instead.', documentation: { example: 'gitlab' }
+        optional :namespace_id, type: Integer, desc: 'ID of the namespace to fork the new project into.', documentation: { example: 1 }
+        optional :namespace_path, type: String, desc: 'Path of the namespace to fork the new project into.', documentation: { example: 'new_path/gitlab' }
+        optional :path, type: String, desc: 'Path assigned to the new project after forking.', documentation: { example: 'fork' }
+        optional :name, type: String, desc: 'Name assigned to the new project after forking.', documentation: { example: 'Fork' }
+        optional :description, type: String, desc: 'Description assigned to the new project after forking.', documentation: { example: 'Description' }
+        optional :visibility, type: String, values: Gitlab::VisibilityLevel.string_values, desc: '[Visibility level](https://docs.gitlab.com/api/projects/#project-visibility-level) assigned to the new project after forking. The resulting visibility is never less restrictive than the upstream project or the target namespace. A less restrictive value is replaced with a more restrictive one.'
+        optional :mr_default_target_self, type: Boolean, desc: 'If `true`, merge requests from the forked project target this project. If `false`, they target the upstream project.'
+        optional :branches, type: String, desc: 'Branches to fork. Leave empty to fork all branches.'
       end
+      route_setting :mcp, tool_name: :fork_repository, toolset: :repository,
+        description: 'Fork a GitLab project into a namespace. Use it when you cannot push to a project and need ' \
+          'your own copy to change and open a merge request from. The fork is created asynchronously: the ' \
+          'response returns the new project right away, before the fork is ready, so a call on the fork ' \
+          'can fail at first; retry after a short wait. ' \
+          'Set namespace_id or namespace_path to choose where the fork goes; omit both to fork into ' \
+          'your personal namespace. Fails with 409 when the fork cannot be created, for example when that ' \
+          'namespace already has a fork or the name or path is taken, and with 404 if the project or ' \
+          'namespace is not found or you cannot fork the project.',
+        params: [:id, :namespace_id, :namespace_path, :name, :path, :description, :visibility],
+        annotations: { title: 'Fork project', readOnlyHint: false, destructiveHint: false, idempotentHint: false,
+                       openWorldHint: false },
+        resource_name: "project",
+        container_arguments: {
+          record: {
+            namespace_id: ->(id) { governed_record(::Namespace, id) { ::Namespace.without_project_namespaces.find_by_id(id) } },
+            namespace_path: ->(path) do
+              governed_record(::Namespace, path) { ::Namespace.without_project_namespaces.find_by_full_path(path) }
+            end
+          }
+        }
       route_setting :authorization, permissions: :create_fork, boundary_type: :project
       post ':id/fork', feature_category: :source_code_management do
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/20759')
 
-        not_found! unless can?(current_user, :fork_project, user_project)
+        not_found! unless Ability.allowed?(current_user, :fork_project, user_project)
 
         fork_params = declared_params(include_missing: false)
 
@@ -658,7 +780,10 @@ module API
 
         service = ::Projects::ForkService.new(user_project, current_user, fork_params)
 
-        not_found!('Source Branch') if fork_params[:branches].present? && !service.valid_fork_branch?(fork_params[:branches])
+        if fork_params[:branches].present? && !service.valid_fork_branch?(fork_params[:branches])
+          not_found!('Source Branch')
+        end
+
         not_found!('Target Namespace') unless service.valid_fork_target?
 
         result = service.execute
@@ -666,22 +791,25 @@ module API
         if result.success?
           present_project result[:project], {
             with: Entities::Project,
-            user_can_admin_project: can?(current_user, :admin_project, result[:project]),
+            user_can_admin_project: Ability.allowed?(current_user, :admin_project, result[:project]),
             current_user: current_user
           }
+        elsif result.reason == :mvcc_reference_backend
+          unprocessable_entity!(result.message)
         else
           conflict!(result.message)
         end
       end
 
       desc 'List all forks of a project' do
-        detail 'Lists all forks of a project.'
+        detail 'Lists all forks of a project that are accessible to the authenticated user.'
         success code: 200, model: Entities::Project
         tags %w[projects]
         is_array true
       end
       params do
         use :collection_params
+        use :statistics_params
         use :with_custom_attributes
       end
       route_setting :authorization, permissions: :read_fork, boundary_type: :project
@@ -691,7 +819,8 @@ module API
         present_projects forks, request_scope: user_project
       end
 
-      desc 'Check pages access of this project' do
+      desc 'Verify Pages access to a project' do
+        detail 'Verifies if the current user can access GitLab Pages in a specified project.'
         success code: 200
         failure [
           { code: 403, message: 'Unauthenticated' }
@@ -702,12 +831,14 @@ module API
       get ':id/pages_access', urgency: :low, feature_category: :pages do
         authorize! :read_pages_content, user_project unless user_project.public_pages?
         status 200
+        # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+        body 200
       end
 
       desc 'Update a project' do
         detail 'Updates an existing project. If your HTTP repository is not publicly accessible, add authentication ' \
           'information to the URL `https://username:password@gitlab.company.com/group/project.git`, where `password` ' \
-          'is a public access key with the `api` scope.'
+          'is a public access key with the `api` scope. You must have the Maintainer or Owner role for the project.'
         success code: 200, model: Entities::Projects::WithCatalogSetting
         failure [
           { code: 400, message: 'Bad request' },
@@ -731,8 +862,9 @@ module API
         attrs = declared_params(include_missing: false)
         authorize! :rename_project, user_project if attrs[:name].present?
         authorize! :change_visibility_level, user_project if user_project.visibility_attribute_present?(attrs)
-        authorize! :destroy_pipeline, user_project if attrs.key?(:ci_delete_pipelines_in_seconds)
+        authorize! :delete_pipeline, user_project if attrs.key?(:ci_delete_pipelines_in_seconds)
         authorize! :add_catalog_resource, user_project if attrs.key?(:cicd_catalog_enabled)
+        check_namespace_update_rate_limit!
 
         cicd_catalog_enabled = attrs.delete(:cicd_catalog_enabled)
         attrs = translate_params_for_compatibility(attrs)
@@ -740,8 +872,9 @@ module API
         filter_attributes_using_license!(attrs)
         verify_update_project_attrs!(user_project, attrs)
 
-        user_project.remove_avatar! if attrs.key?(:avatar) && attrs[:avatar].nil?
-
+        # Blank avatar params are mapped to CarrierWave's `remove_avatar`
+        # virtual attribute by Projects::UpdateService, so removal happens
+        # inside the save lifecycle after validations pass.
         result = ::Projects::UpdateService.new(user_project, current_user, attrs).execute
 
         case result[:status]
@@ -749,11 +882,13 @@ module API
           update_cicd_catalog_setting!(user_project, cicd_catalog_enabled)
 
           present_project user_project, with: Entities::Projects::WithCatalogSetting,
-            user_can_admin_project: can?(current_user, :admin_project, user_project),
+            user_can_admin_project: Ability.allowed?(current_user, :admin_project, user_project),
             current_user: current_user
         when :api_error
           render_api_error!(result[:message], 400)
         when :error
+          forbidden! if user_project.errors.of_kind?(:base, :import_source_disabled)
+
           if user_project.errors.empty?
             render_api_error!(result[:message], :unprocessable_entity)
           else
@@ -776,6 +911,7 @@ module API
       route_setting :authorization, permissions: :archive_project, boundary_type: :project
       post ':id/archive', feature_category: :groups_and_projects do
         authorize!(:archive_project, user_project)
+        check_project_archive_rate_limit!
 
         result = ::Projects::ArchiveService.new(project: user_project, current_user: current_user).execute
 
@@ -787,7 +923,8 @@ module API
       end
 
       desc 'Unarchive a project' do
-        detail 'Unarchives a specified project. You must be an administrator or have the Owner role on the project.'
+        detail 'Unarchives a specified project. You must be an administrator or have the Owner role on the project. ' \
+          'Unarchiving a project that is not archived does not change the project.'
         success code: 201, model: Entities::Project
         failure [
           { code: 403, message: 'Unauthenticated' }
@@ -797,6 +934,7 @@ module API
       route_setting :authorization, permissions: :unarchive_project, boundary_type: :project
       post ':id/unarchive', feature_category: :groups_and_projects, urgency: :default do
         authorize!(:archive_project, user_project)
+        check_project_archive_rate_limit!
 
         result = ::Projects::UnarchiveService.new(project: user_project, current_user: current_user).execute
 
@@ -818,10 +956,13 @@ module API
       end
       route_setting :authorization, permissions: :star_project, boundary_type: :project
       post ':id/star', feature_category: :groups_and_projects do
-        if current_user.starred?(user_project)
+        authorize!(:read_project, user_project)
+        check_project_star_rate_limit!
+
+        if ::Projects::Stars.new(current_user).starred?(user_project)
           not_modified!
         else
-          current_user.toggle_star(user_project)
+          ::Projects::ToggleStarService.new(project: user_project, current_user: current_user).execute
           user_project.reset
 
           present_project user_project, with: Entities::Project, current_user: current_user
@@ -839,8 +980,11 @@ module API
       end
       route_setting :authorization, permissions: :unstar_project, boundary_type: :project
       post ':id/unstar', feature_category: :groups_and_projects do
-        if current_user.starred?(user_project)
-          current_user.toggle_star(user_project)
+        authorize!(:read_project, user_project)
+        check_project_star_rate_limit!
+
+        if ::Projects::Stars.new(current_user).starred?(user_project)
+          ::Projects::ToggleStarService.new(project: user_project, current_user: current_user).execute
           user_project.reset
 
           present_project user_project, with: Entities::Project, current_user: current_user
@@ -851,7 +995,7 @@ module API
 
       desc 'List all users who starred a project' do
         detail 'Lists all users who starred a specified project.'
-        success code: 200, model: Entities::UserBasic
+        success code: 200, model: Entities::UserStarsProject
         failure [
           { code: 403, message: 'Unauthenticated' },
           { code: 404, message: 'Not found' }
@@ -860,23 +1004,25 @@ module API
         tags %w[projects]
       end
       params do
-        optional :search, type: String, desc: 'Return list of users matching the search criteria', documentation: { example: 'user' }
+        optional :search, type: String, desc: 'Search for a specific user by their username or name.', documentation: { example: 'user' }
         use :pagination
       end
       route_setting :authorization, permissions: :read_starring_user, boundary_type: :project
       get ':id/starrers', feature_category: :groups_and_projects do
+        check_namespace_relations_rate_limit!
+
         starrers = UsersStarProjectsFinder.new(user_project, params, current_user: current_user).execute
 
         present paginate(starrers), with: Entities::UserStarsProject
       end
 
       desc 'Retrieve programming language usage information' do
-        detail 'Retrieves information about all programming languages used in a specified project.'
+        detail 'Retrieves information about all programming languages used in a specified project. Returns each ' \
+          'language with its usage percentage.'
         success code: 200
         failure [
           { code: 404, message: 'Not found' }
         ]
-        is_array true
         tags %w[projects]
       end
       route_setting :authorization, permissions: :read_language, boundary_type: :project
@@ -887,7 +1033,9 @@ module API
       end
 
       desc 'Delete a project' do
-        detail 'Deletes a specified project.'
+        detail 'Marks a specified project for deletion. Projects are deleted at the end of the retention period, which ' \
+          'is 30 days on GitLab.com and set in the instance settings on GitLab Self-Managed. You must be an ' \
+          'administrator or be assigned the Owner role on the project.'
         success code: 202
         failure [
           { code: 403, message: 'Unauthenticated' },
@@ -897,13 +1045,18 @@ module API
       end
       route_setting :authorization, permissions: :delete_project, boundary_type: :project
       delete ":id", feature_category: :groups_and_projects do
+        if Feature.enabled?(:group_and_project_delete_rate_limit, current_user)
+          check_rate_limit!(project_delete_rate_limit_key, scope: { user: current_user })
+        end
+
         authorize! :remove_project, user_project
 
         delete_project(user_project)
       end
 
       desc 'Create a fork relationship' do
-        detail 'Creates a fork relationship between a project and an upstream project.'
+        detail 'Creates a fork relationship between a project and an upstream project. You must be an administrator or ' \
+          'be assigned the Owner role on the project.'
         success code: 201, model: Entities::Project
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -913,7 +1066,7 @@ module API
         tags %w[projects]
       end
       params do
-        requires :forked_from_id, type: String, desc: 'The ID of the project it was forked from', documentation: { example: 'gitlab' }
+        requires :forked_from_id, type: String, desc: 'ID of the project that was forked from.', documentation: { example: 'gitlab' }
       end
       route_setting :authorization, permissions: :create_fork_relationship, boundary_type: :project
       post ":id/fork/:forked_from_id", feature_category: :source_code_management do
@@ -941,7 +1094,8 @@ module API
       end
 
       desc 'Delete a fork relationship' do
-        detail 'Deletes a fork relationship between projects.'
+        detail 'Deletes a fork relationship between projects. You must be an administrator or be assigned the Owner ' \
+          'role on the project.'
         success code: 204
         failure [
           { code: 304, message: 'Not modified' },
@@ -972,18 +1126,26 @@ module API
         tags %w[projects]
       end
       params do
-        requires :group_id, type: Integer, desc: 'The ID of a group', documentation: { example: 1 }
-        requires :group_access, type: Integer, values: Gitlab::Access.all_values, as: :link_group_access, desc: 'The group access level'
-        optional :expires_at, type: Date, desc: 'Share expiration date'
+        requires :group_id, type: Integer, desc: 'ID of the group to share the project with.', documentation: { example: 1 }
+        requires :group_access, type: Integer, values: Gitlab::Access.all_values, as: :link_group_access, desc: 'Access level to grant to the invited group. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).'
+        optional :expires_at, type: Date, desc: 'Date when the share expires.'
         use :share_project_params_ee
       end
       route_setting :authorization, permissions: :share_project, boundary_type: :project
       post ":id/share", feature_category: :groups_and_projects, urgency: :low do
         authorize! :admin_project, user_project
+        check_group_link_rate_limit!
         shared_with_group = Group.find_by_id(params[:group_id])
 
         unless user_project.allowed_to_share_with_group?
-          break render_api_error!("The project sharing with group is disabled", 400)
+          unless user_project.share_with_group_enabled?
+            break render_api_error!(
+              'The project cannot be shared with a group because the `share_with_group_lock` setting is enabled',
+              400
+            )
+          end
+
+          break render_api_error!('The project sharing with group is disabled', 400)
         end
 
         result = ::Projects::GroupLinks::CreateService
@@ -1006,12 +1168,13 @@ module API
         tags %w[projects]
       end
       params do
-        requires :group_id, type: Integer, desc: 'The ID of the group'
+        requires :group_id, type: Integer, desc: 'ID of the shared group.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :unshare_project, boundary_type: :project
       delete ":id/share/:group_id", feature_category: :groups_and_projects do
         authorize! :admin_project, user_project
+        check_group_link_rate_limit!
 
         link = user_project.project_group_links.find_by(group_id: params[:group_id])
         not_found!('Group Link') unless link
@@ -1019,9 +1182,7 @@ module API
         destroy_conditionally!(link) do
           result = ::Projects::GroupLinks::DestroyService.new(user_project, current_user).execute(link)
 
-          if result.error?
-            render_api_error!(result.message, result.reason)
-          end
+          render_api_error!(result.message, result.reason) if result.error?
         end
       end
       # rubocop: enable CodeReuse/ActiveRecord
@@ -1030,7 +1191,9 @@ module API
         detail 'Imports members from another project. If the role of the importing member for the target project is ' \
           'a Maintainer, then members with the Owner role for the source project are imported with the Maintainer ' \
           'role. If the importing member is an Owner, then members with the Owner role for the source project are ' \
-          'imported with the Owner role.'
+          'imported with the Owner role. On success, returns `{"status": "success"}`. If some members cannot be ' \
+          'imported, returns `status` `error`, a `message` object with an error for each username, and ' \
+          '`total_members_count`.'
         success code: 200
         failure [
           { code: 403, message: 'Unauthenticated' },
@@ -1041,16 +1204,22 @@ module API
         tags %w[projects]
       end
       params do
-        requires :project_id, type: Integer, desc: 'The ID of the source project to import the members from.'
+        requires :project_id, type: Integer, desc: 'ID of the source project to import the members from.'
       end
       route_setting :authorization, permissions: :import_member, boundary_type: :project
       post ":id/import_project_members/:project_id", feature_category: :groups_and_projects do
         ::Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/355916')
         authorize! :admin_project, user_project
 
+        check_member_import_rate_limit!
+
         source_project = Project.find_by_id(params[:project_id])
-        not_found!('Project') unless source_project && can?(current_user, :read_project, source_project)
-        forbidden!('Project') unless source_project && can?(current_user, :admin_project_member, source_project)
+        not_found!('Project') unless source_project && Ability.allowed?(current_user, :read_project, source_project)
+        # Importing copies the source's members, so the user must be able to add members there too.
+        # read_project_member alone would let any member copy a project's whole team.
+        unless source_project && Ability.allowed?(current_user, :create_project_member, source_project)
+          forbidden!('Project')
+        end
 
         result = ::Members::ImportProjectTeamService.new(current_user, params).execute
 
@@ -1074,8 +1243,8 @@ module API
         tags %w[projects]
       end
       params do
-        optional :search, type: String, desc: 'Return list of users matching the search criteria', documentation: { example: 'user' }
-        optional :skip_users, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Filter out users with the specified IDs'
+        optional :search, type: String, desc: 'Search for a specific user by their username or name.', documentation: { example: 'user' }
+        optional :skip_users, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Filter out members with the specified IDs.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_contributing_user, boundary_type: :project
@@ -1099,20 +1268,22 @@ module API
         tags %w[projects]
       end
       params do
-        optional :search, type: String, desc: 'Return list of groups matching the search criteria', documentation: { example: 'group' }
-        optional :skip_groups, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Array of group ids to exclude from list'
+        optional :search, type: String, desc: 'Return groups matching the search criteria.', documentation: { example: 'group' }
+        optional :skip_groups, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Skip the specified group IDs.'
         optional :with_shared, type: Boolean, default: false,
-          desc: 'Include shared groups'
+          desc: 'If `true`, includes groups the project is shared with.'
         optional :shared_visible_only, type: Boolean, default: false,
-          desc: 'Limit to shared groups user has access to'
+          desc: 'If `true`, returns only shared groups the authenticated user can access.'
         # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
         optional :shared_min_access_level, type: Integer, values: Gitlab::Access.all_values,
-          desc: 'Limit returned shared groups by minimum access level to the project'
+          desc: 'Return shared groups with at least the specified access level. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).'
         # rubocop:enable API/AccessLevelStringType
         use :pagination
       end
       route_setting :authorization, permissions: :read_ancestor_group, boundary_type: :project
       get ':id/groups', feature_category: :source_code_management do
+        check_project_groups_rate_limit!
+
         groups = ::Projects::GroupsFinder.new(project: user_project, current_user: current_user, params: declared_params(include_missing: false)).execute
         groups = groups.search(params[:search]) if params[:search].present?
 
@@ -1124,14 +1295,14 @@ module API
           'groups. Limited to 60 requests a minute per user account for authenticated requires and per ' \
           'IP address for unauthenticated requests. Supports offset-based pagination (up to 50,000 projects) and ' \
           'keyset-based pagination (greater than 50,000 projects).'
-        success Entities::Group
+        success Entities::PublicGroupDetails
         is_array true
         tags %w[projects]
       end
       params do
-        optional :relation, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, values: %w[direct inherited], desc: 'Filter by group relation'
-        optional :search, type: String, desc: 'Search for a specific group'
-        optional :min_access_level, type: Integer, values: Gitlab::Access.all_values, desc: 'Limit by minimum access level of authenticated user' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
+        optional :relation, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, values: %w[direct inherited], desc: 'Filter groups by relation.'
+        optional :search, type: String, desc: 'Return the list of authorized groups matching the search criteria.'
+        optional :min_access_level, type: Integer, values: Gitlab::Access.all_values, desc: 'Return results where the current user has at least the specified access level. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
 
         use :pagination
         use :with_custom_attributes
@@ -1197,7 +1368,10 @@ module API
       end
 
       desc 'Transfer a project to another namespace' do
-        detail 'Transfers a project to another namespace.'
+        detail 'Transfers a project to another namespace. The transfer runs asynchronously. To confirm it succeeded, ' \
+          'retrieve the project until its `namespace.id` matches the ID of the new namespace. If the transfer fails, ' \
+          'the user who requested it gets a to-do item with the `transfer_failed` action. To check if the transfer ' \
+          'is still running or why it failed, retrieve the transfer status.'
         success code: 200, model: Entities::Project
         failure [
           { code: 400, message: 'Bad request' },
@@ -1207,20 +1381,37 @@ module API
         tags %w[projects]
       end
       params do
-        requires :namespace, type: String, desc: 'The ID or path of the new namespace', documentation: { example: 'gitlab' }
+        requires :namespace, type: String, desc: 'ID or path of the namespace to transfer the project to.', documentation: { example: 'gitlab' }
       end
       route_setting :authorization, permissions: :transfer_project, boundary_type: :project
       put ":id/transfer", feature_category: :groups_and_projects do
         authorize! :change_namespace, user_project
+        check_project_transfer_rate_limit!
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/546376')
 
         namespace = find_namespace!(params[:namespace])
 
-        if Feature.enabled?(:groups_and_projects_async_transfer, user_project.root_ancestor)
-          enqueue_async_transfer(user_project, namespace)
-        else
-          execute_sync_transfer(user_project, namespace)
-        end
+        enqueue_async_transfer(user_project, namespace)
+      end
+
+      desc 'Retrieve the transfer status of a project' do
+        detail 'Retrieves the status of the latest transfer of a project, and the reason if it failed.'
+        success code: 200, model: Entities::Namespace::TransferStatus
+        failure [
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' },
+          { code: 429, message: 'Too many requests' }
+        ]
+        tags %w[projects]
+      end
+      route_setting :authorization, permissions: :read_project_transfer, boundary_type: :project
+      get ":id/transfer", feature_category: :groups_and_projects do
+        check_rate_limit_by_user_or_ip!(:transfer_status_api)
+        authenticate!
+        authorize! :read_project_transfer, user_project
+
+        present user_project.project_namespace, with: Entities::Namespace::TransferStatus
       end
 
       desc 'List all transferable namespaces for a project' do
@@ -1233,16 +1424,18 @@ module API
         tags %w[projects]
       end
       params do
-        optional :search, type: String, desc: 'Return list of namespaces matching the search criteria', documentation: { example: 'search' }
+        optional :search, type: String, desc: 'Group name to search for.', documentation: { example: 'search' }
         use :pagination
       end
       route_setting :authorization, permissions: :read_project_transfer_location, boundary_type: :project
       get ":id/transfer_locations", feature_category: :groups_and_projects do
+        check_transfer_locations_rate_limit!
+
         authorize! :change_namespace, user_project
         args = declared_params(include_missing: false)
         args[:permission_scope] = :transfer_projects
         args[:exact_matches_first] = true
-        args[:organization] = Current.organization
+        args[:organization] = user_project.organization
 
         groups = ::Groups::UserGroupsFinder.new(current_user, current_user, args).execute
         groups = groups.excluding_groups(user_project.group).with_route
@@ -1260,9 +1453,9 @@ module API
         tags %w[projects]
       end
       params do
-        requires :id, type: String, desc: 'ID of a project'
+        requires :id, type: String, desc: 'ID or URL-encoded path of the project.'
       end
-      route_setting :authorization, permissions: :read_storage, boundary_type: :project
+      route_setting :authorization, permissions: :read_storage, boundary_type: :project, assignable_when: [:admin]
       get ':id/storage', feature_category: :source_code_management do
         authenticated_as_admin!
 

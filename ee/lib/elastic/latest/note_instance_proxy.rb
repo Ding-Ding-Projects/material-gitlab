@@ -3,7 +3,24 @@
 module Elastic
   module Latest
     class NoteInstanceProxy < ApplicationInstanceProxy
-      SCHEMA_VERSION = 25_24
+      # Writes gate on the mapping: the notes index is `dynamic: 'strict'`, so
+      # a field cannot be indexed before its mapping exists.
+      HIDDEN_FIELD_MIGRATION = :add_hidden_to_notes
+      ORGANIZATION_FIELDS_MIGRATION = :add_organization_fields_to_notes
+
+      # Reads gate on the backfill instead -- see `Search::Elastic::NoteQueryBuilder`.
+      HIDDEN_BACKFILL_MIGRATION = :backfill_hidden_on_notes
+
+      # Schema version. The format is YYVV (year/version).
+      # YY is the two-digit year, VV is the version number (01-99) within that year.
+      # Maps each version to the migration that must have finished for the fields it
+      # introduced to be written. Please update if you're changing the schema of the document.
+      SCHEMA_VERSIONS = {
+        26_03 => ORGANIZATION_FIELDS_MIGRATION,
+        26_02 => HIDDEN_FIELD_MIGRATION,
+        25_24 => nil
+      }.freeze
+      SCHEMA_VERSION = SCHEMA_VERSIONS.keys.max
 
       # We're migrating the `confidential` Note column to `internal` and therefore write to both attributes.
       # https://gitlab.com/groups/gitlab-org/-/epics/9634
@@ -32,15 +49,13 @@ module Elastic
         data.merge!(build_traversal_ids)
         data.merge!(build_project_data)
         data.merge!(build_visibility_data)
+        data.merge!(build_hidden_data)
+        data.merge!(build_organization_data)
         data.merge!(build_project_feature_access_level_data)
         data.merge!(build_schema_version)
         data.merge!(generic_attributes)
 
         data.deep_stringify_keys
-      end
-
-      def generic_attributes
-        super.except('join_field')
       end
 
       private
@@ -49,6 +64,21 @@ module Elastic
         {
           visibility_level: target.project&.visibility_level || Gitlab::VisibilityLevel::PRIVATE
         }
+      end
+
+      def build_hidden_data
+        return {} unless migration_finished?(HIDDEN_FIELD_MIGRATION)
+
+        { hidden: target.hidden? }
+      end
+
+      def build_organization_data
+        return {} unless migration_finished?(ORGANIZATION_FIELDS_MIGRATION)
+
+        namespace = indexed_namespace
+        return {} if namespace.nil?
+
+        build_organization_fields(namespace)
       end
 
       def build_project_feature_access_level_data
@@ -91,15 +121,19 @@ module Elastic
       end
 
       def build_traversal_ids
-        namespace = noteable.try(:namespace) ||
-          noteable.try(:project)&.try(:namespace) ||
-          noteable.try(:target_project)&.try(:namespace)
+        namespace = indexed_namespace
 
         return {} if namespace.nil?
 
         {
           traversal_ids: namespace.elastic_namespace_ancestry
         }
+      end
+
+      def indexed_namespace
+        noteable.try(:namespace) ||
+          noteable.try(:project)&.try(:namespace) ||
+          noteable.try(:target_project)&.try(:namespace)
       end
 
       def build_schema_version
@@ -109,7 +143,7 @@ module Elastic
       end
 
       def schema_version
-        SCHEMA_VERSION
+        highest_available_schema_version(SCHEMA_VERSIONS)
       end
     end
   end

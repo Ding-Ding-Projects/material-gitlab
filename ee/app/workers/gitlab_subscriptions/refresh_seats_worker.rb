@@ -22,9 +22,17 @@ module GitlabSubscriptions
 
       subscription.refresh_seat_attributes
       subscription.save!
+
+      namespace = subscription.namespace
+      return unless Feature.enabled?(:shadow_seats_calculator_in_refresh_seats_worker, namespace)
+
+      # refresh_seat_attributes already memoized billed_user_ids on the namespace,
+      # so this call doesn't rerun the billable users scan
+      billed_user_ids = namespace.billed_user_ids
+      log_hash_metadata_on_done(SeatsCalculator::ParityCheck.new(namespace, billed_user_ids: billed_user_ids).result)
     end
 
-    def remaining_work_count(*args)
+    def remaining_work_count(*_args)
       subscriptions_requiring_refresh(max_running_jobs + 1).count
     end
 

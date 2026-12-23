@@ -7,9 +7,8 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
   include FeatureApprovalHelper
   include ListboxHelpers
 
-  let(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
   let(:project) { create(:project, :public, :repository) }
-  let(:config_selector) { '[data-testid="mr-approval-rules"]' }
   let(:drawer_selector) { '.gl-drawer' }
   let_it_be(:users_testid) { 'users-selector' }
   let_it_be(:groups_testid) { 'groups-selector' }
@@ -63,18 +62,20 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
     end
   end
 
-  context "Group approvers" do
+  context "with group approvers" do
     let_it_be(:project) { create(:project, :public, :repository) }
     let_it_be(:group) { create(:group) }
 
     context 'when creating an MR' do
-      let(:other_user) { create(:user) }
+      let_it_be_with_reload(:other_user) { create(:user) }
 
-      before do
+      before_all do
         project.add_maintainer(user)
         project.add_maintainer(other_user)
         group.add_maintainer(other_user)
+      end
 
+      before do
         sign_in(user)
       end
 
@@ -113,7 +114,7 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
         click_on("Create merge request")
         wait_for_all_requests
 
-        expect(page).to have_content("Requires 1 approval from eligible users.")
+        expect(page).to have_text("Requires 1 approval from eligible users.")
       end
 
       it 'allows delete approvers group when it is set in project', :sidekiq_inline do
@@ -139,7 +140,7 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
         click_button 'Expand eligible approvers'
         wait_for_requests
 
-        expect(page).to have_selector(".js-approvers img[alt='#{approver.name}']")
+        expect(page).to have_css(".js-approvers img[alt='#{approver.name}']")
       end
     end
 
@@ -147,9 +148,11 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
       let(:other_user) { create(:user) }
       let(:merge_request) { create(:merge_request, source_project: project) }
 
-      before do
+      before_all do
         project.add_maintainer(user)
+      end
 
+      before do
         sign_in(user)
       end
 
@@ -177,7 +180,7 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
         click_on("Save changes")
         wait_for_all_requests
 
-        expect(page).to have_content("Requires 1 approval from eligible users.")
+        expect(page).to have_text("Requires 1 approval from eligible users.")
       end
 
       it 'allows delete approvers group when it`s set in project' do
@@ -208,9 +211,9 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
         click_button 'Expand eligible approvers'
         wait_for_requests
 
-        expect(page).to have_selector(".js-approvers img[alt='#{approver.name}']")
-        expect(page).to have_content("Requires 1 approval from eligible users.")
-        expect(page).not_to have_selector(".js-approvers img[alt='#{other_user.name}']")
+        expect(page).to have_css(".js-approvers img[alt='#{approver.name}']")
+        expect(page).to have_text("Requires 1 approval from eligible users.")
+        expect(page).to have_no_css(".js-approvers img[alt='#{other_user.name}']")
       end
 
       it 'allows changing approvals number' do
@@ -222,9 +225,9 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
         wait_for_requests
 
         # project setting in the beginning on the show MR page
-        expect(page).to have_content("Requires 2 approvals from eligible users")
+        expect(page).to have_text("Requires 2 approvals from eligible users")
 
-        find('.detail-page-header').click_on 'Edit'
+        find('.panel-header-inner-actions').click_on 'Edit'
         click_button('Approval rules')
         within(find_by_testid('approvals-table-controls')) do
           click_button 'Edit'
@@ -243,10 +246,10 @@ RSpec.describe 'Merge request > User sets approvers', :js, feature_category: :co
         wait_for_all_requests
 
         # new MR setting on the show MR page
-        expect(page).to have_content("Requires 3 approvals from eligible users")
+        expect(page).to have_text("Requires 3 approvals from eligible users")
 
         # new MR setting on the edit MR page
-        find('.detail-page-header').click_on 'Edit'
+        find('.panel-header-inner-actions').click_on 'Edit'
         click_button('Approval rules')
         within(find_by_testid('approvals-table-controls')) do
           click_button 'Edit'

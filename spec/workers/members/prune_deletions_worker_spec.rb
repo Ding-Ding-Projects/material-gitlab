@@ -88,8 +88,111 @@ RSpec.describe Members::PruneDeletionsWorker, :saas, feature_category: :seat_cos
 
           it 'returns early' do
             expect(::Members::DestroyService).not_to receive(:new)
+            expect(UserProjectAccessChangedService).not_to receive(:new)
 
             perform_work
+          end
+        end
+      end
+
+      describe 'authorized projects refresh' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:project) { create(:project, group: subgroup) }
+
+        before_all do
+          subgroup.add_maintainer(user)
+          # a project role below the inherited maintainer role would fail validation
+          project.add_owner(user)
+        end
+
+        # The user has two group memberships and one project membership. Without the batch refresh, StubbedMember
+        # would run a refresh inline for each destroyed membership (AuthorizedProjectsWorker per group membership,
+        # ProjectRecalculatePerUserWorker per project membership).
+        it 'refreshes once for the whole batch instead of once per destroyed membership' do
+          expect_next_instances_of(UserProjectAccessChangedService, 1, false, user.id) do |service|
+            expect(service).to receive(:execute)
+              .with(priority: UserProjectAccessChangedService::MEDIUM_PRIORITY).and_call_original
+          end
+
+          expect(AuthorizedProjectsWorker).not_to receive(:new)
+          expect(AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker).not_to receive(:new)
+
+          expect { perform_work }.to change { Member.with_user(user).count }.from(3).to(0)
+        end
+
+        it 'enqueues the refresh unscheduled so a duplicate of a running refresh is rescheduled, not dropped' do
+          expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker)
+            .to receive(:bulk_perform_async).with([[user.id]])
+          expect(AuthorizedProjectUpdate::UserRefreshWithLowUrgencyWorker).not_to receive(:bulk_perform_in)
+
+          perform_work
+        end
+
+        it 'removes the authorizations of the pruned memberships', :sidekiq_inline do
+          expect(user.authorized_projects).to include(project)
+
+          perform_work
+
+          expect(user.authorized_projects).not_to include(project)
+        end
+
+        context 'when the memberships span several batches' do
+          before do
+            stub_const "Members::PruneDeletionsWorker::MEMBER_BATCH_SIZE", 2
+          end
+
+          it 'refreshes once per batch' do
+            allow(UserProjectAccessChangedService).to receive(:new).and_call_original
+
+            # each job in the chain is a new worker instance, like the re-enqueued jobs in production
+            expect { described_class.new.perform_work }
+              .to change { Member.with_user(user).count }.from(3).to(1)
+              .and not_change { Members::DeletionSchedule.count }
+            expect(UserProjectAccessChangedService).to have_received(:new).with(user.id).once
+
+            expect { described_class.new.perform_work }
+              .to change { Member.with_user(user).count }.from(1).to(0)
+              .and change { Members::DeletionSchedule.count }.by(-1)
+            expect(UserProjectAccessChangedService).to have_received(:new).with(user.id).twice
+          end
+        end
+
+        context 'when the time limit stops the batch early' do
+          before do
+            allow_next_instance_of(Gitlab::Utils::ExecutionTracker) do |instance|
+              allow(instance).to receive(:over_limit?).and_return(false, true)
+            end
+          end
+
+          it 'still refreshes once for the memberships it destroyed' do
+            expect(UserProjectAccessChangedService).to receive(:new).with(user.id).once.and_call_original
+
+            expect { perform_work }.to change { Member.with_user(user).count }.by(-1)
+              .and not_change { Members::DeletionSchedule.count }
+          end
+        end
+
+        context 'when the user has no memberships left' do
+          let_it_be(:other_user) { create(:user) }
+
+          before do
+            create(:members_deletion_schedules, user: other_user, namespace: group, scheduled_by: owner)
+          end
+
+          it 'removes the schedule and still refreshes, recovering a job killed after its last destroy' do
+            allow(UserProjectAccessChangedService).to receive(:new).and_call_original
+            expect(UserProjectAccessChangedService).to receive(:new).with(other_user.id).once.and_call_original
+
+            expect { perform_work }.to change { Members::DeletionSchedule.exists_for?(group, other_user) }.to(false)
+          end
+        end
+
+        context 'when the membership lookup raises' do
+          it 'raises the original error and does not refresh' do
+            allow(::Member).to receive(:in_hierarchy).and_raise(ActiveRecord::QueryCanceled)
+            expect(UserProjectAccessChangedService).not_to receive(:new)
+
+            expect { perform_work }.to raise_error(ActiveRecord::QueryCanceled)
           end
         end
       end

@@ -1,7 +1,7 @@
 ---
-stage: AI-powered
-group: AI Coding
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: AI Coding
+group: Code Review
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: マージリクエストのレビューでAIが使用する指示をカスタマイズします。
 title: GitLab Duoへのレビューの指示をカスタマイズする
 ---
@@ -16,27 +16,27 @@ title: GitLab Duoへのレビューの指示をカスタマイズする
 
 {{< history >}}
 
-- GitLab 18.2で`duo_code_review_custom_instructions`[フラグ](../../../administration/feature_flags/_index.md)とともに[ベータ版](../../../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/545136)されました。デフォルトでは無効になっています。
+- GitLab 18.2で`duo_code_review_custom_instructions`[機能フラグ](../../../administration/feature_flags/_index.md)とともに[ベータ版](../../../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/545136)されました。デフォルトでは無効になっています。
 - 機能フラグ`duo_code_review_custom_instructions`は、GitLab 18.3で[デフォルトで有効](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199802)になっています。
 - 機能フラグ`duo_code_review_custom_instructions`は、GitLab 18.4で[削除](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/202262)されました。
 - GitLab 19.1で`fileFilters`の和集合パターン（例: `{rb,ts}`）が[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237952)されました。
 
 {{< /history >}}
 
-マージリクエストのレビュー時にGitLab Duoが参照する標準を提供する、カスタムレビュー手順を作成します。
+マージリクエストをレビューする際にGitLab Duoが参照する標準を指定するには、カスタムレビュー指示を作成します。
 
 たとえば、GitLab DuoにRubyファイルはRubyのスタイル規約に、GoファイルはGoのスタイル規約に注目するよう指示できます。
 
 > [!note]
-> カスタムレビュー手順は、AIレビュアーへのヒントであり、強制されるポリシーではありません。GitLab Duoは、これらをレビューを形成するためのコンテキストとして使用しますが、すべての手順がすべての場合に適用されることを保証するものではありません。セキュリティ管理、コンプライアンス義務、または一貫した適用が必要なその他の要件のために、カスタム手順に依存しないでください。
+> カスタムレビュー指示はAIレビュアー向けのガイダンスであり、強制されるポリシーではありません。GitLab Duoは、これらをレビューを形成するためのコンテキストとして使用しますが、すべての指示がすべての場合に適用されることを保証するものではありません。一貫した適用が必要なセキュリティ制御、コンプライアンス上の義務、またはその他の要件に、カスタム指示を使用しないでください。
 
 GitLab Duoは、標準のレビュー基準を置き換えるのではなく、カスタムレビュー指示を追加する形で適用します。
 
-GitLab Duoコードレビューは、特定のプロジェクトまたはグループ内のすべてのプロジェクトに設定されたカスタムレビュー指示をサポートしています。
+GitLab Duoコードレビューは、プロジェクト、グループ、またはインスタンスに対するカスタムレビュー指示をサポートしています。
 
 ## プロジェクトのカスタムレビュー指示を設定する {#configure-custom-review-instructions-for-a-project}
 
-カスタムマージリクエストのレビュー指示を設定するには:
+カスタムマージリクエストレビュー指示を設定するには:
 
 1. リポジトリのルートで、`.gitlab/duo`ディレクトリが存在しない場合は作成します。
 1. `.gitlab/duo`ディレクトリに、`mr-review-instructions.yaml`という名前のファイルを作成します。
@@ -53,7 +53,7 @@ GitLab Duoコードレビューは、特定のプロジェクトまたはグル�
          <your_custom_review_instructions>
    ```
 
-   `fileFilters`セクションはオプションです。このセクションでは、globパターンを使用して、特定ファイルへの指示をターゲットにします。`fileFilters`を省略するか空のままにすると、GitLab Duoはマージリクエスト内のすべてのファイルに指示を適用します。
+   `fileFilters`セクションはオプションです。このセクションでglobパターンを使用して、特定のファイルを対象とする指示を適用します。`fileFilters`を省略するか空のままにすると、GitLab Duoはマージリクエスト内のすべてのファイルに指示を適用します。
 
    例: 
 
@@ -117,8 +117,8 @@ GitLab Duoコードレビューは、特定のプロジェクトまたはグル�
 1. 変更内容をレビューしてマージするための[マージリクエストを作成](../../project/merge_requests/creating_merge_requests.md)します:
 
    - ファイルパターンが一致した場合、GitLab Duoはカスタム指示を自動的に適用します。
-   - 複数の指示グループを1つのファイルに適用できます。
-   - カスタム指示によってトリガーされたレビューコメントについて、GitLab Duoは次の形式を使用します:
+   - 1つのファイルに複数の指示グループが適用される場合があります。
+   - カスタム指示によってトリガーされたレビューコメントでは、GitLab Duoは次の形式を使用します:
 
      ```plaintext
      According to custom instructions in '[instruction_name]': [feedback comments]
@@ -143,16 +143,56 @@ GitLab Duoコードレビューは、特定のプロジェクトまたはグル�
 
 GitLab Duoがコードレビューを実行すると、トップレベルグループの指示と、個々のプロジェクトで定義された指示が組み合わされます。
 
+> [!note]
+> グループに[自動レビュー除外ルール](../code_review.md#exclude-merge-requests-for-a-group)を保存するプロジェクトをすでに設定している場合は、`mr-review-instructions.yaml`を同じプロジェクトに保存してください。グループのコードレビューをカスタマイズできるプロジェクトは1つだけであるため、GitLabは自動的にそのプロジェクトのレビュー指示もチェックします。以下の手順を再度実行する必要はありません。
+
 前提条件: 
 
 - トップレベルグループのオーナーロール。
-- グループ内のプロジェクトに、テンプレートとして使用するカスタムレビュー指示が含まれていること。
+- グループ内のプロジェクトに、テンプレートとして使用するカスタムレビュー指示が含まれている。
+
+  > [!warning]
+  > `mr-review-instructions.yaml`に機密情報や秘匿情報を保存しないでください。グループ内のマージリクエストを表示できるユーザーは、ファイルを含むプロジェクトへのアクセス権がなくても、グループレビュー指示にアクセスできます。
 
 グループのカスタムレビュー指示を設定するには:
 
 1. 上部のバーで**検索または移動先**を選択して、トップレベルグループを見つけます。
-1. 左サイドバーで、**設定** > **一般** > **GitLab Duoの機能**を選択します。
-1. **グループのカスタムレビュー指示**の下で、グループのレビュー指示が記述された`.gitlab/duo/mr-review-instructions.yaml`ファイルを含むプロジェクトを選択します。
+1. 左側のサイドバーで、**設定** > **一般** > **GitLab Duoの機能**を選択します。
+1. **コードレビューをカスタマイズ**で、グループのレビュー指示が記述された`.gitlab/duo/mr-review-instructions.yaml`ファイルを含むプロジェクトを選択します。
+1. **変更を保存**を選択します。
+
+## インスタンスのカスタムレビュー指示を設定する {#configure-custom-review-instructions-for-an-instance}
+
+{{< details >}}
+
+- 提供形態: GitLab Self-Managed、GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- GitLab 19.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237573)されました。
+
+{{< /history >}}
+
+GitLab Self-ManagedおよびGitLab Dedicatedでは、テンプレートとして使用するプロジェクトを指定することで、インスタンス全体に適用されるカスタムレビュー指示を定義できます。テンプレートプロジェクトには、インスタンス上のすべてのプロジェクトに適用されるレビュー指示を含む`.gitlab/duo/mr-review-instructions.yaml`ファイルが必要です。
+
+GitLab Duoがコードレビューを実行する際、インスタンスの指示をグループおよびプロジェクトの指示と組み合わせます。
+
+前提条件: 
+
+- インスタンスへの管理者アクセス権。
+- インスタンス上のプロジェクトに、テンプレートとして使用するカスタムレビュー指示が含まれている。
+
+  > [!warning]
+  > `mr-review-instructions.yaml`に機密情報や秘匿情報を保存しないでください。インスタンスのマージリクエストを表示できるユーザーは、ファイルを含むプロジェクトへのアクセス権がなくても、インスタンスレビュー指示にアクセスできます。
+
+インスタンスのカスタムレビュー指示を設定するには:
+
+1. 右上隅で、**管理者**を選択します。
+1. 左側のサイドバーで、**GitLab Duo**を選択します。
+1. **設定の変更**を選択します。
+1. **このインスタンス内のすべてのグループに対する、コードレビューをカスタマイズ**で、レビュー指示が記述された`.gitlab/duo/mr-review-instructions.yaml`ファイルを含むプロジェクトを選択します。
 1. **変更を保存**を選択します。
 
 ## ベストプラクティス {#best-practices}
@@ -164,7 +204,7 @@ GitLab Duoがコードレビューを実行すると、トップレベルグル�
 - 最も重要な標準に焦点を当てる。
 - 有用な場合は、「理由」を説明する。
 - 簡単な指示から始め、必要に応じてより複雑な指示を追加する。
-- 指示は、強制ではなくヒントとして記述してください。指示は、レビューの動作を形成するヒントであり、GitLab Duoが従うことを義務付けられているポリシーではありません。「常にフラグを立てる」や「決して許可しない」のような表現は避けてください。この表現は、共同作業者をその動作が保証されていると誤解させる可能性があります。
+- 指示は、強制ではなくヒントとして記述してください。指示はレビューの動作に影響を与えるヒントであり、GitLab Duoが従うべきポリシーではありません。「必ず指摘する」や「決して許可しない」といった表現は避けてください。この表現は、共同作業者をその動作が保証されていると誤解させる可能性があります。
 
 例: 
 
@@ -181,7 +221,7 @@ instructions: |
 
 ## ファイルパターンのリファレンス {#file-pattern-reference}
 
-`fileFilters`では、globパターンを使用して特定のファイルをターゲットにします。
+`fileFilters`のglobパターンを使用して、特定のファイルをターゲットにします。
 
 たとえば、Rubyファイルを含むプロジェクトの場合は次のとおりです:
 
@@ -193,7 +233,7 @@ instructions: |
 | `!**/*.test.rb` | すべてのRubyテストファイルを除外する |
 | `!spec/**/*.rb` | `spec`ディレクトリとそのサブディレクトリ内のすべてのRubyファイルを除外する |
 | `!tests/**/*`   | `tests`ディレクトリとそのサブディレクトリ内のすべてのファイルを除外する |
-| `**/*.{js,jsx}` | すべてのディレクトリ内のJavaScriptファイルとJSXファイル（GitLab 19.1以降） |
+| `**/*.{js,jsx}` | すべてのディレクトリ内のJavaScriptファイルおよびJSXファイル（GitLab 19.1以降） |
 
 次の例は、`**/*.rb`と`*.rb`の違いを示しています:
 

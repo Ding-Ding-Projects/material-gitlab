@@ -5,27 +5,16 @@ module WikiHelper
 
   def wiki_page_title(page, action = nil)
     titles = [_('Wiki')]
+    add_to_breadcrumbs(_('Wiki'), wiki_path(page.wiki))
 
     if page.persisted?
       titles << page.human_title
       breadcrumb_title(page.human_title)
-      wiki_breadcrumb_collapsed_links(page.slug)
+      wiki_breadcrumb_items(page.slug).each { |item| add_to_breadcrumbs(item[:text], item[:href]) }
     end
 
     titles << action if action
     page_title(*titles.reverse)
-    add_to_breadcrumbs(_('Wiki'), wiki_path(page.wiki))
-  end
-
-  def wiki_sidebar_toggle_button
-    render Pajamas::ButtonComponent.new(
-      category: :secondary,
-      icon: 'sidebar',
-      button_options: {
-        title: _('Toggle sidebar'),
-        class: 'js-sidebar-wiki-toggle-open wiki-sidebar-toggle toggle-action-open gl-mr-2 has-tooltip',
-        "aria-label": _('Toggle sidebar')
-      })
   end
 
   # Produces a pure text breadcrumb for a given page.
@@ -58,12 +47,6 @@ module WikiHelper
     end
   end
 
-  def wiki_breadcrumb_collapsed_links(page_slug)
-    wiki_breadcrumb_items(page_slug).each do |item|
-      add_to_breadcrumb_collapsed_links(item, location: :after)
-    end
-  end
-
   def wiki_attachment_upload_url
     case @wiki.container
     when Project
@@ -71,21 +54,6 @@ module WikiHelper
     else
       raise TypeError, "Unsupported wiki container #{@wiki.container.class}"
     end
-  end
-
-  def wiki_sort_controls(wiki, direction, action: :pages)
-    link_class = 'has-tooltip reverse-sort-btn rspec-reverse-sort'
-    reversed_direction = direction == 'desc' ? 'asc' : 'desc'
-    icon_class = direction == 'desc' ? 'highest' : 'lowest'
-    title = direction == 'desc' ? _('Sort direction: Descending') : _('Sort direction: Ascending')
-
-    link_options = { action: action, direction: reversed_direction }
-
-    render Pajamas::ButtonComponent.new(
-      href: wiki_path(wiki, **link_options),
-      icon: "sort-#{icon_class}",
-      button_options: { class: link_class, title: title }
-    )
   end
 
   def wiki_404_messages
@@ -161,7 +129,7 @@ module WikiHelper
 
   def show_enable_confluence_integration?(container)
     container.is_a?(Project) &&
-      current_user&.can?(:admin_project, container) &&
+      Ability.allowed?(current_user, :admin_project, container) &&
       !container.has_confluence?
   end
 
@@ -178,7 +146,7 @@ module WikiHelper
   def wiki_page_render_api_endpoint_params(page)
     {
       id: page.container.id,
-      slug: ERB::Util.url_encode(page.slug).gsub(/%2f/i, '/'),
+      slug: ERB::Util.url_encode(page.page.url_path).gsub(/%2f/i, '/'),
       params: { version: page.version.id }
     }
   end
@@ -187,6 +155,7 @@ module WikiHelper
     {
       last_commit_sha: page.last_commit_sha,
       persisted: page.persisted?,
+      collaborative_editing_eligible: page.collaborative_editing_eligible?,
       title: page.title,
       content: page.content || '',
       front_matter: page.front_matter || {},
@@ -194,11 +163,12 @@ module WikiHelper
       uploads_path: uploads_path,
       slug: page.slug,
       path: wiki_page_path(page.wiki, page),
-      wiki_path: wiki_path(page.wiki),
+      wiki_path: wiki_path(page.wiki, action: :index),
       help_path: help_page_path('user/project/wiki/_index.md'),
       markdown_help_path: help_page_path('user/markdown.md'),
       markdown_preview_path: wiki_page_path(page.wiki, page, action: :preview_markdown),
-      create_path: wiki_path(page.wiki, action: :create)
+      create_path: wiki_path(page.wiki, action: :create),
+      container_full_path: page.wiki.container.full_path
     }
   end
 

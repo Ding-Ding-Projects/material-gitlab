@@ -145,18 +145,32 @@ RSpec.describe GitlabSubscriptions::MemberManagement::PromotionManagementUtils, 
     end
 
     context 'when all conditions are met' do
-      it 'publishes a MembershipModifiedByAdminEvent' do
+      before do
+        allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+      end
+
+      it 'publishes a MembershipModifiedByAdminCloudEvent' do
         expect(::Gitlab::EventStore).to receive(:publish).with(
-          an_instance_of(::Members::MembershipModifiedByAdminEvent)
+          an_instance_of(::Members::MembershipModifiedByAdminCloudEvent)
         )
 
         trigger_event
       end
 
       it 'includes the correct member user ID in the event data' do
-        expect(::Members::MembershipModifiedByAdminEvent).to receive(:new)
-                                                             .with(data: { member_user_id: member.user_id })
-                                                             .and_call_original
+        expect(::Gitlab::EventStore).to receive(:publish).with(
+          an_instance_of(::Members::MembershipModifiedByAdminCloudEvent).and(
+            having_attributes(event_data: { member_user_id: member.user_id })
+          )
+        )
+
+        trigger_event
+      end
+
+      it 'builds the cloud event without an acting user' do
+        expect(::Members::MembershipModifiedByAdminCloudEvent).to receive(:build)
+                                                                 .with(member: member, current_user: nil)
+                                                                 .and_call_original
 
         trigger_event
       end

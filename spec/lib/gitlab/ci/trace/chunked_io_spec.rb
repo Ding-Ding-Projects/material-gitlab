@@ -261,7 +261,7 @@ RSpec.describe Gitlab::Ci::Trace::ChunkedIO, :clean_gitlab_redis_cache do
     let(:string_io) { StringIO.new(sample_trace_raw) }
 
     shared_examples 'all line matching' do
-      it do
+      it 'reads each line of the trace in order' do
         (0...sample_trace_raw.lines.count).each do
           expect(chunked_io.readline).to eq(string_io.readline)
         end
@@ -342,7 +342,7 @@ RSpec.describe Gitlab::Ci::Trace::ChunkedIO, :clean_gitlab_redis_cache do
 
     context 'when data does not exist' do
       shared_examples 'writes a trace' do
-        it do
+        it 'returns the written byte count and stores the data' do
           is_expected.to eq(data.bytesize)
 
           chunked_io.seek(0, IO::SEEK_SET)
@@ -371,7 +371,7 @@ RSpec.describe Gitlab::Ci::Trace::ChunkedIO, :clean_gitlab_redis_cache do
       let(:exist_data) { 'exist data' }
 
       shared_examples 'appends a trace' do
-        it do
+        it 'returns the appended byte count and appends the data after the existing data' do
           chunked_io.seek(0, IO::SEEK_END)
           is_expected.to eq(data.bytesize)
 
@@ -405,7 +405,7 @@ RSpec.describe Gitlab::Ci::Trace::ChunkedIO, :clean_gitlab_redis_cache do
 
     context 'when data does not exist' do
       shared_examples 'truncates a trace' do
-        it do
+        it 'keeps only the bytes before the offset' do
           chunked_io.truncate(offset)
 
           chunked_io.seek(0, IO::SEEK_SET)

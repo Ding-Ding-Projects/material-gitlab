@@ -18,8 +18,56 @@ RSpec.describe SecretsManagement::PipelineJwt, feature_category: :secrets_manage
 
     subject(:payload) { ::JWT.decode(token, nil, false).first }
 
+    context 'when the project path was previously burned (reused deleted project path)' do
+      let_it_be(:previous_project) { create(:project) }
+
+      before do
+        Authn::BurnedProjectRoute.burn!(
+          organization_id: project.organization_id,
+          path: project.full_path,
+          project_id: previous_project.id
+        )
+      end
+
+      it 'does not raise OidcBurnedPathError' do
+        expect { described_class.for_build(build, aud: 'https://secrets.example') }
+          .not_to raise_error
+      end
+    end
+
     it 'includes secrets_manager_scope="pipeline" in the payload' do
       expect(payload['secrets_manager_scope']).to eq('pipeline')
+    end
+
+    describe 'iss claim' do
+      it 'is the issuer that OpenBao JWT auth mounts are configured with' do
+        expect(payload['iss']).to eq(SecretsManagement::BaseSecretsManager.jwt_issuer)
+      end
+
+      context 'when the CI/CD ID token issuer URL differs from the GitLab base URL' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:case_name, :ci_id_token_issuer_url) do
+          'a custom issuer, such as a public S3 bucket' | 'https://oidc-bucket.s3.example.com'
+          'the GitLab base URL with a path'             | "#{Gitlab.config.gitlab.base_url}/gitlab"
+        end
+
+        with_them do
+          before do
+            allow(Gitlab.config.ci_id_tokens).to receive(:issuer_url).and_return(ci_id_token_issuer_url)
+          end
+
+          it 'is the issuer that OpenBao JWT auth mounts are configured with' do
+            expect(payload['iss']).to eq(SecretsManagement::BaseSecretsManager.jwt_issuer)
+          end
+
+          it 'does not change the issuer of other CI/CD ID tokens' do
+            id_token = Gitlab::Ci::JwtV2.for_build(build, aud: 'https://aws.example')
+
+            expect(::JWT.decode(id_token, nil, false).first['iss']).to eq(ci_id_token_issuer_url)
+          end
+        end
+      end
     end
 
     context 'when project is not in a group' do

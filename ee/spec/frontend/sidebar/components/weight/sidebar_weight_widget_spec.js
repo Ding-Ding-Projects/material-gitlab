@@ -69,10 +69,12 @@ describe('Sidebar Weight Widget', () => {
     fakeApollo = null;
   });
 
-  it('passes a `loading` prop as true to editable item when query is loading', () => {
-    createComponent();
+  describe('when query is loading', () => {
+    it('passes a `loading` prop as true to editable item', () => {
+      createComponent();
 
-    expect(findEditableItem().props('loading')).toBe(true);
+      expect(findEditableItem().props('loading')).toBe(true);
+    });
   });
 
   describe('when issue has no weight', () => {
@@ -148,13 +150,17 @@ describe('Sidebar Weight Widget', () => {
     });
   });
 
-  it('displays an alert message when query is rejected', async () => {
-    createComponent({
-      weightQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+  describe('when query is rejected', () => {
+    beforeEach(async () => {
+      createComponent({
+        weightQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+      });
+      await waitForPromises();
     });
-    await waitForPromises();
 
-    expect(createAlert).toHaveBeenCalled();
+    it('displays an alert message', () => {
+      expect(createAlert).toHaveBeenCalled();
+    });
   });
 
   describe('real time issue weight', () => {

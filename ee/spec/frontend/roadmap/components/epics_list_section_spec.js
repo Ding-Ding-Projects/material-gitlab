@@ -84,12 +84,15 @@ describe('EpicsListSectionComponent', () => {
     );
   });
 
-  it('renders empty row container when number of epics is smaller than buffer size', async () => {
-    createComponent();
+  describe('when number of epics is smaller than buffer size', () => {
+    beforeEach(async () => {
+      createComponent();
+      await nextTick();
+    });
 
-    await nextTick();
-
-    expect(findEmptyRowEl().exists()).toBe(true);
+    it('renders empty row container', () => {
+      expect(findEmptyRowEl().exists()).toBe(true);
+    });
   });
 
   it('renders correct styles for container element based on sectionShellWidth', () => {
@@ -100,11 +103,15 @@ describe('EpicsListSectionComponent', () => {
     );
   });
 
-  it('does not set style attribute on empty row when no epics are available to render', async () => {
-    createComponent({ epics: [] });
-    await nextTick();
+  describe('when no epics are available to render', () => {
+    beforeEach(async () => {
+      createComponent({ epics: [] });
+      await nextTick();
+    });
 
-    expect(findEmptyRowEl().attributes('style')).not.toBeDefined();
+    it('does not set style attribute on empty row', () => {
+      expect(findEmptyRowEl().attributes('style')).not.toBeDefined();
+    });
   });
 
   describe('epics with associated parents', () => {
@@ -116,12 +123,15 @@ describe('EpicsListSectionComponent', () => {
       expect(findAllEpicItems()).toHaveLength(1);
     });
 
-    it('should return epics which match the applied filter when one of the epic in hierarchy is not matching the filter', async () => {
-      createComponent({ epics: mockEpicsWithSkippedParents });
+    describe('when one of the epic in hierarchy is not matching the filter', () => {
+      beforeEach(async () => {
+        createComponent({ epics: mockEpicsWithSkippedParents });
+        await nextTick();
+      });
 
-      await nextTick();
-
-      expect(findAllEpicItems()).toHaveLength(mockEpicsWithSkippedParents.length);
+      it('should return epics which match the applied filter', () => {
+        expect(findAllEpicItems()).toHaveLength(mockEpicsWithSkippedParents.length);
+      });
     });
 
     it('returns all epics if epicIid is specified', () => {
@@ -148,9 +158,62 @@ describe('EpicsListSectionComponent', () => {
     it('calls `scrollToCurrentDay` following the component render', () => {
       expect(scrollToCurrentDay).toHaveBeenCalledWith(wrapper.element);
     });
+  });
 
-    it('sets style attribute containing `height` on empty row', () => {
-      expect(findEmptyRowEl().attributes('style')).toBe('height: calc(100vh - 1px);');
+  describe('empty row height', () => {
+    let clientHeightSpy;
+    let offsetTopSpy;
+
+    const mountAndRunTimers = async (options) => {
+      createComponent(options);
+      await nextTick();
+      jest.runAllTimers();
+      await nextTick();
+    };
+
+    beforeEach(() => {
+      clientHeightSpy = jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get');
+      offsetTopSpy = jest.spyOn(HTMLElement.prototype, 'offsetTop', 'get');
+      clientHeightSpy.mockReturnValue(600);
+      offsetTopSpy.mockReturnValue(40);
+    });
+
+    afterEach(() => {
+      clientHeightSpy.mockRestore();
+      offsetTopSpy.mockRestore();
+    });
+
+    it('is set to the parent container height minus the row offset', async () => {
+      await mountAndRunTimers();
+
+      expect(findEmptyRowEl().attributes('style')).toBe('height: calc(600px - 40px);');
+    });
+
+    describe('when scoped to an epic', () => {
+      beforeEach(async () => {
+        clientHeightSpy.mockImplementation(function getClientHeight() {
+          return this === wrapper.vm.$root.$el ? 700 : 600;
+        });
+        await mountAndRunTimers({ epicIid: '1' });
+      });
+
+      it('is set to the root element height minus the row offset', () => {
+        expect(findEmptyRowEl().attributes('style')).toBe('height: calc(700px - 40px);');
+      });
+    });
+
+    describe('when the window is resized', () => {
+      beforeEach(async () => {
+        await mountAndRunTimers();
+        clientHeightSpy.mockReturnValue(900);
+        offsetTopSpy.mockReturnValue(50);
+        window.dispatchEvent(new Event('resize'));
+        await nextTick();
+      });
+
+      it('is recomputed', () => {
+        expect(findEmptyRowEl().attributes('style')).toBe('height: calc(900px - 50px);');
+      });
     });
   });
 
@@ -160,7 +223,7 @@ describe('EpicsListSectionComponent', () => {
 
       const bottomShadow = findBottomShadow();
 
-      eventHub.$emit('epicsListScrolled', {
+      eventHub.$emit('epics-list-scrolled', {
         scrollTop: 5,
         clientHeight: 5,
         scrollHeight: 15,
@@ -170,7 +233,7 @@ describe('EpicsListSectionComponent', () => {
       // Math.ceil(scrollTop) + clientHeight < scrollHeight
       expect(bottomShadow.isVisible()).toBe(true);
 
-      eventHub.$emit('epicsListScrolled', {
+      eventHub.$emit('epics-list-scrolled', {
         scrollTop: 15,
         clientHeight: 5,
         scrollHeight: 15,
@@ -189,30 +252,41 @@ describe('EpicsListSectionComponent', () => {
       expect(findIntersectionObserver().exists()).toBe(true);
     });
 
-    it('emits `scrolled-to-end` event when gl-intersection-observer appears in viewport', () => {
-      createComponent({ hasNextPage: true });
-
-      findIntersectionObserver().vm.$emit('appear');
-
-      expect(wrapper.emitted('scrolled-to-end')).toHaveLength(1);
-    });
-
-    it('renders loading icon when epicsFetchForNextPageInProgress is true', () => {
-      createComponent({ hasNextPage: true, epicsFetchNextPageInProgress: true });
-
-      expect(wrapper.findByTestId('next-page-loading').text()).toContain('Loading epics');
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
-    });
-
-    it('renders bottom shadow element when `showBottomShadow` prop is true', () => {
-      createComponent({ hasNextPage: true });
-      eventHub.$emit('epicsListScrolled', {
-        scrollTop: 5,
-        clientHeight: 5,
-        scrollHeight: 15,
+    describe('when gl-intersection-observer appears in viewport', () => {
+      beforeEach(() => {
+        createComponent({ hasNextPage: true });
+        findIntersectionObserver().vm.$emit('appear');
       });
 
-      expect(findBottomShadow().exists()).toBe(true);
+      it('emits `scrolled-to-end` event', () => {
+        expect(wrapper.emitted('scrolled-to-end')).toHaveLength(1);
+      });
+    });
+
+    describe('when epicsFetchForNextPageInProgress is true', () => {
+      beforeEach(() => {
+        createComponent({ hasNextPage: true, epicsFetchNextPageInProgress: true });
+      });
+
+      it('renders loading icon', () => {
+        expect(wrapper.findByTestId('next-page-loading').text()).toContain('Loading epics');
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+      });
+    });
+
+    describe('when `showBottomShadow` prop is true', () => {
+      beforeEach(() => {
+        createComponent({ hasNextPage: true });
+        eventHub.$emit('epics-list-scrolled', {
+          scrollTop: 5,
+          clientHeight: 5,
+          scrollHeight: 15,
+        });
+      });
+
+      it('renders bottom shadow element', () => {
+        expect(findBottomShadow().exists()).toBe(true);
+      });
     });
   });
 });

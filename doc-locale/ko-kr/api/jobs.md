@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "CI/CD 작업 세부 정보를 검색하고, 작업을 재시도 및 취소하며, 수동 작업을 실행하고, 작업 로그에 액세스할 수 있는 REST API입니다."
 title: 작업 API
 ---

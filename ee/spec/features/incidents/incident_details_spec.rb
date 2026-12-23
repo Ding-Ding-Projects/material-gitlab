@@ -9,7 +9,7 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
   let_it_be_with_reload(:incident) { create(:incident, :with_escalation_status, project: project) }
 
   let(:current_user) { reporter }
-  let(:sidebar) { page.find('.right-sidebar') }
+  let(:sidebar) { find_by_testid('issuable-sidebar') }
   let(:escalation_status_container) { find_by_testid('escalation_status_container') }
 
   before do
@@ -22,46 +22,40 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
 
     shared_examples 'hides the escalation policy widget' do
       specify do
-        visit_incident_with_expanded_sidebar
+        visit_incident
 
-        expect(sidebar).not_to have_selector('[data-testid="escalation_policy_container"]')
+        expect(sidebar).to have_no_testid('escalation_policy_container')
       end
     end
 
     shared_examples 'hides the edit button' do
       specify do
-        visit_incident_with_expanded_sidebar
+        visit_incident
 
-        expect(escalation_policy_container).not_to have_selector('[data-testid="escalation-policy-edit"]')
+        expect(escalation_policy_container).to have_no_testid('escalation-policy-edit')
       end
     end
 
     shared_examples 'shows the edit button' do
       specify do
-        visit_incident_with_expanded_sidebar
+        visit_incident
 
-        expect(escalation_policy_container).to have_selector('[data-testid="escalation-policy-edit"]')
+        expect(escalation_policy_container).to have_testid('escalation-policy-edit')
       end
     end
 
     shared_examples 'shows empty state for escalation policy' do
       specify do
-        visit_incident_with_expanded_sidebar
+        visit_incident
         assert_expanded_policy_values('None')
-
-        collapse_sidebar
-        assert_collapsed_policy_values('None', 'None')
       end
     end
 
     # Depends on escalation_policy being defined
     shared_examples 'shows attributes of assigned escalation policy' do
       specify do
-        visit_incident_with_expanded_sidebar
-        assert_expanded_policy_values(escalation_policy.name, href: true)
-
-        collapse_sidebar
-        assert_collapsed_policy_values('Paged', escalation_policy.name)
+        visit_incident
+        assert_expanded_policy_link(escalation_policy.name)
       end
     end
 
@@ -89,15 +83,15 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
             it_behaves_like 'shows empty state for escalation policy'
 
             it 'can set the policy for the incident' do
-              visit_incident_with_expanded_sidebar
+              visit_incident
 
               assert_edit_button_exists_and_click
               assert_policy_in_list.click
-              assert_expanded_policy_values(escalation_policy.name, href: true)
+              assert_expanded_policy_link(escalation_policy.name)
             end
 
             it 'can search for policies' do
-              visit_incident_with_expanded_sidebar
+              visit_incident
               assert_edit_button_exists_and_click
 
               # List all
@@ -133,7 +127,7 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
             it_behaves_like 'shows the edit button'
 
             it 'can remove the policy from the incident' do
-              visit_incident_with_expanded_sidebar
+              visit_incident
 
               assert_edit_button_exists_and_click
               assert_null_policy_in_list.click
@@ -184,7 +178,7 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
         it_behaves_like 'shows empty state for escalation policy'
 
         it 'lets users open, view, and close the escalation policy help menu' do
-          visit_incident_with_expanded_sidebar
+          visit_incident
 
           within(escalation_policy_container) { find_by_testid('help-button') }.click
 
@@ -193,7 +187,7 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
 
           within(escalation_policy_container) { find_by_testid('close-help-button') }.click
 
-          expect(escalation_policy_container).not_to have_content('Page your team')
+          expect(escalation_policy_container).to have_no_content('Page your team')
         end
       end
     end
@@ -210,7 +204,7 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
     before do
       stub_licensed_features(oncall_schedules: true, escalation_policies: true)
 
-      visit_incident_with_expanded_sidebar
+      visit_incident
 
       click_edit_status
     end
@@ -221,7 +215,7 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
     end
 
     it 'doesn\'t include help info as a subtext for status TRIGGERED' do
-      expect(find_by_testid('listbox-item-TRIGGERED')).not_to have_text(help_info_text)
+      expect(find_by_testid('listbox-item-TRIGGERED')).to have_no_text(help_info_text)
     end
   end
 
@@ -231,7 +225,7 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
     it 'by default, does not show timeline toggle button' do
       visit(incident_project_issues_path(project, incident))
 
-      expect(page).not_to have_css(toggle_button_selector)
+      expect(page).to have_no_css(toggle_button_selector)
     end
 
     it 'with incident_timeline_view feature, shows timeline toggle button' do
@@ -245,48 +239,25 @@ RSpec.describe 'Incident details', :js, feature_category: :incident_management d
 
   private
 
-  def visit_incident_with_collapsed_sidebar
+  def visit_incident
     visit incident_project_issues_path(project, incident)
     wait_for_requests
-    collapse_sidebar
-  end
-
-  def visit_incident_with_expanded_sidebar
-    visit incident_project_issues_path(project, incident)
-    wait_for_requests
-    expand_sidebar
-  end
-
-  def expand_sidebar
-    within(sidebar) { find_by_testid('chevron-double-lg-left-icon') }.click
-  end
-
-  def collapse_sidebar
-    within(sidebar) { find_by_testid('chevron-double-lg-right-icon') }.click
   end
 
   def click_edit_status
     within(escalation_status_container) { find_by_testid('edit-button') }.click
   end
 
-  def assert_collapsed_policy_values(collapsed_name, policy_name)
-    expect(escalation_policy_container).to have_selector('[data-testid="mobile-icon"]')
-    expect(escalation_policy_container).to have_content(collapsed_name)
-
-    escalation_policy_container.hover
-    expect(page).to have_content("Escalation policy: #{policy_name}")
+  def assert_expanded_policy_values(policy_name)
+    expect(escalation_policy_container).to have_content('Escalation policy')
+    expect(escalation_policy_container).to have_content(policy_name)
   end
 
-  def assert_expanded_policy_values(policy_name, href: false)
+  def assert_expanded_policy_link(policy_name)
     expect(escalation_policy_container).to have_content('Escalation policy')
-
-    if href
-      expect(escalation_policy_container).to have_link(
-        policy_name,
-        href: project_incident_management_escalation_policies_path(project)
-      )
-    else
-      expect(escalation_policy_container).to have_content(policy_name)
-    end
+    expect(escalation_policy_container).to have_link(
+      policy_name,
+      href: project_incident_management_escalation_policies_path(project)
+    )
   end
 end

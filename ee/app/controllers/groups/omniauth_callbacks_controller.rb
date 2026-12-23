@@ -12,18 +12,23 @@ class Groups::OmniauthCallbacksController < OmniauthCallbacksController
   urgency :low
 
   def group_saml
-    @unauthenticated_group = Group.find_by_full_path(params[:group_id])
+    @unauthenticated_group = Group.find_by_full_path(permitted_params[:group_id])
     @saml_provider = @unauthenticated_group.saml_provider
 
     identity_linker = Gitlab::Auth::GroupSaml::IdentityLinker.new(current_user, oauth, session, @saml_provider)
 
     store_location_for(:redirect, saml_redirect_path)
+    session.delete(:group_saml_link_login_challenge)
     omniauth_flow(Gitlab::Auth::GroupSaml, identity_linker: identity_linker)
   rescue Gitlab::Auth::Saml::IdentityLinker::UnverifiedRequest
     redirect_unverified_saml_initiation
   end
 
   private
+
+  def permitted_params
+    params.permit(:group_id, :RelayState, :SAMLResponse)
+  end
 
   override :allowed_new_user?
   def allowed_new_user?(auth_user)
@@ -48,6 +53,9 @@ class Groups::OmniauthCallbacksController < OmniauthCallbacksController
 
   override :redirect_identity_link_failed
   def redirect_identity_link_failed(error_message)
+    iam_path = iam_login_challenge_redirect_path(current_user)
+    return redirect_to iam_path if iam_path
+
     flash[:alert] = format(
       s_("GroupSAML|%{group_name} SAML authentication failed: %{message}"),
       group_name: @unauthenticated_group.name,
@@ -59,7 +67,8 @@ class Groups::OmniauthCallbacksController < OmniauthCallbacksController
 
   override :sign_in_and_redirect
   def sign_in_and_redirect(user, *args)
-    super.tap { flash[:notice] = "Signed in with SAML for #{@unauthenticated_group.name}" }
+    # An IAM login challenge can sign the user out again before this runs.
+    super.tap { flash[:notice] = "Signed in with SAML for #{@unauthenticated_group.name}" if user_signed_in? }
   end
 
   override :sign_in
@@ -100,6 +109,9 @@ class Groups::OmniauthCallbacksController < OmniauthCallbacksController
 
   override :after_sign_in_path_for
   def after_sign_in_path_for(resource)
+    iam_path = iam_login_challenge_redirect_path(resource)
+    return iam_path if iam_path
+
     path = saml_redirect_path
 
     # Ensure that if redirecting to the SAML group path, check the user has access first.
@@ -132,7 +144,11 @@ class Groups::OmniauthCallbacksController < OmniauthCallbacksController
 
     store_location_for(:redirect, after_gitlab_sign_in)
 
-    redirect_to new_user_session_path, notice: notice
+    challenge_params = pending_login_challenge_params
+    session[:group_saml_link_login_challenge] = challenge_params[:login_challenge]
+    session.delete(:login_challenge_signed_in_at)
+
+    redirect_to new_user_session_path(challenge_params), notice: notice
   end
 
   def saml_redirect_path
@@ -146,11 +162,11 @@ class Groups::OmniauthCallbacksController < OmniauthCallbacksController
   end
 
   def safe_relay_state
-    valid_gitlab_initiated_saml_request? && safe_redirect_path(params['RelayState'])
+    valid_gitlab_initiated_saml_request? && safe_redirect_path(permitted_params[:RelayState])
   end
 
   override :find_message
-  def find_message(kind, options = {})
+  def find_message(_kind, options = {})
     _('Unable to sign in to group with SAML: "%{reason}"') % options
   end
 
@@ -159,14 +175,21 @@ class Groups::OmniauthCallbacksController < OmniauthCallbacksController
     group_saml_failure_path(scope)
   end
 
-  def group_saml_failure_path(scope)
+  def group_saml_failure_path(_scope)
     group = Gitlab::Auth::GroupSaml::GroupLookup.new(request.env).group
 
     unless can?(current_user, :sign_in_with_saml_provider, group&.saml_provider)
       OmniAuth::Strategies::GroupSaml.invalid_group!(group&.path)
     end
 
-    if can?(current_user, :admin_group_saml, group)
+    challenge_params = pending_login_challenge_params
+    if current_user && challenge_params.present?
+      return new_user_session_path(challenge_params) if current_user.group_sso?(group)
+
+      return sso_group_saml_providers_path(group)
+    end
+
+    if can?(current_user, :read_saml_sso_setting, group)
       group_saml_providers_path(group)
     else
       sso_group_saml_providers_path(group)
@@ -213,6 +236,6 @@ class Groups::OmniauthCallbacksController < OmniauthCallbacksController
   end
 
   def log_saml_response
-    ParameterFilters::SamlResponse.log(params['SAMLResponse'].dup)
+    ParameterFilters::SamlResponse.log(permitted_params[:SAMLResponse].dup)
   end
 end

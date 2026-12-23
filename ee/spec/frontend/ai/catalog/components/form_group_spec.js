@@ -81,43 +81,52 @@ describe('FormGroup', () => {
         },
       };
 
-      it('validates as invalid when field is empty and required', async () => {
-        createComponent({
-          field: fieldWithRequired,
-          fieldValue: '',
+      describe('when field is empty and required', () => {
+        beforeEach(async () => {
+          createComponent({
+            field: fieldWithRequired,
+            fieldValue: '',
+          });
+          wrapper.vm.validate();
+          await nextTick();
         });
 
-        wrapper.vm.validate();
-        await nextTick();
-
-        expect(findFormGroup().props('state')).toBe(false);
-        expect(findFormGroup().props('invalidFeedback')).toBe('This field is required');
+        it('validates as invalid', () => {
+          expect(findFormGroup().props('state')).toBe(false);
+          expect(findFormGroup().props('invalidFeedback')).toBe('This field is required');
+        });
       });
 
-      it('validates as invalid when field is null and required', async () => {
-        createComponent({
-          field: fieldWithRequired,
-          fieldValue: null,
+      describe('when field is null and required', () => {
+        beforeEach(async () => {
+          createComponent({
+            field: fieldWithRequired,
+            fieldValue: null,
+          });
+          wrapper.vm.validate();
+          await nextTick();
         });
 
-        wrapper.vm.validate();
-        await nextTick();
-
-        expect(findFormGroup().props('state')).toBe(false);
-        expect(findFormGroup().props('invalidFeedback')).toBe('This field is required');
+        it('validates as invalid', () => {
+          expect(findFormGroup().props('state')).toBe(false);
+          expect(findFormGroup().props('invalidFeedback')).toBe('This field is required');
+        });
       });
 
-      it('validates as valid when field has value and is required', async () => {
-        createComponent({
-          field: fieldWithRequired,
-          fieldValue: 'some value',
+      describe('when field has value and is required', () => {
+        beforeEach(async () => {
+          createComponent({
+            field: fieldWithRequired,
+            fieldValue: 'some value',
+          });
+          wrapper.vm.validate();
+          await nextTick();
         });
 
-        wrapper.vm.validate();
-        await nextTick();
-
-        expect(findFormGroup().props('state')).toBe(true);
-        expect(findFormGroup().props('invalidFeedback')).toBe('This field is required');
+        it('validates as valid', () => {
+          expect(findFormGroup().props('state')).toBe(true);
+          expect(findFormGroup().props('invalidFeedback')).toBe('This field is required');
+        });
       });
     });
 
@@ -129,121 +138,148 @@ describe('FormGroup', () => {
         },
       };
 
-      it('validates as valid when field value is within max length', async () => {
-        createComponent({
-          field: fieldWithMaxLength,
-          fieldValue: 'short',
+      describe('when field value is within max length', () => {
+        beforeEach(async () => {
+          createComponent({
+            field: fieldWithMaxLength,
+            fieldValue: 'short',
+          });
+          wrapper.vm.validate();
+          await nextTick();
         });
 
-        wrapper.vm.validate();
-        await nextTick();
-
-        expect(findFormGroup().props('state')).toBe(true);
+        it('validates as valid', () => {
+          expect(findFormGroup().props('state')).toBe(true);
+        });
       });
 
-      it('validates as valid when field value equals max length', async () => {
-        createComponent({
-          field: fieldWithMaxLength,
-          fieldValue: '1234567890', // exactly 10 characters
+      describe('when field value equals max length', () => {
+        beforeEach(async () => {
+          createComponent({
+            field: fieldWithMaxLength,
+            fieldValue: '1234567890', // exactly 10 characters
+          });
+          wrapper.vm.validate();
+          await nextTick();
         });
 
-        wrapper.vm.validate();
-        await nextTick();
-
-        expect(findFormGroup().props('state')).toBe(true);
+        it('validates as valid', () => {
+          expect(findFormGroup().props('state')).toBe(true);
+        });
       });
 
-      it('validates as invalid when field value exceeds max length', async () => {
-        createComponent({
-          field: fieldWithMaxLength,
-          fieldValue: 'this is too long', // more than 10 characters
+      describe('when field value exceeds max length', () => {
+        beforeEach(async () => {
+          createComponent({
+            field: fieldWithMaxLength,
+            fieldValue: 'this is too long', // more than 10 characters
+          });
+          wrapper.vm.validate();
+          await nextTick();
         });
 
-        wrapper.vm.validate();
-        await nextTick();
-
-        expect(findFormGroup().props('state')).toBe(false);
+        it('validates as invalid', () => {
+          expect(findFormGroup().props('state')).toBe(false);
+        });
       });
     });
 
     describe('onBlur method', () => {
-      it('calls validate when onBlur is triggered', () => {
-        const validateSpy = jest.spyOn(wrapper.vm, 'validate');
-
-        wrapper.vm.onBlur();
-
-        expect(validateSpy).toHaveBeenCalled();
-      });
-
-      it('updates state and feedback when onBlur is called with invalid data', async () => {
-        createComponent({
-          field: {
-            ...defaultField,
-            validations: {
-              requiredLabel: 'Required field',
+      describe('when the slotted input calls the blur slot prop', () => {
+        beforeEach(async () => {
+          wrapper = shallowMountExtended(FormGroup, {
+            propsData: {
+              field: { ...defaultField, validations: { requiredLabel: 'Required field' } },
+              fieldValue: '',
             },
-          },
-          fieldValue: '',
+            scopedSlots: {
+              default: '<input data-testid="test-input" @blur="props.blur" />',
+            },
+            stubs: { GlFormGroup: GlFormGroupStub },
+          });
+          await findSlotContent().trigger('blur');
         });
 
-        wrapper.vm.onBlur();
-        await nextTick();
+        it('validates', () => {
+          expect(findFormGroup().props('state')).toBe(false);
+          expect(findFormGroup().props('invalidFeedback')).toBe('Required field');
+        });
+      });
 
-        expect(findFormGroup().props('state')).toBe(false);
-        expect(findFormGroup().props('invalidFeedback')).toBe('Required field');
+      describe('when onBlur is called with invalid data', () => {
+        beforeEach(async () => {
+          createComponent({
+            field: {
+              ...defaultField,
+              validations: {
+                requiredLabel: 'Required field',
+              },
+            },
+            fieldValue: '',
+          });
+          wrapper.vm.onBlur();
+          await nextTick();
+        });
+
+        it('updates state and feedback', () => {
+          expect(findFormGroup().props('state')).toBe(false);
+          expect(findFormGroup().props('invalidFeedback')).toBe('Required field');
+        });
       });
     });
 
     describe('prop changes', () => {
-      it('updates required validations when fieldValue prop changes', async () => {
-        const fieldWithRequired = {
-          ...defaultField,
-          validations: {
-            requiredLabel: 'This field is required',
-          },
-        };
-
-        createComponent({
-          field: fieldWithRequired,
-          fieldValue: '',
-        });
-
-        // Initially invalid
-        wrapper.vm.validate();
-        await nextTick();
-        expect(findFormGroup().props('state')).toBe(false);
-
-        // Update to valid value
-        await wrapper.setProps({ fieldValue: 'valid value' });
-        wrapper.vm.validate();
-        await nextTick();
-        expect(findFormGroup().props('state')).toBe(true);
-      });
-
-      it('updates maxLength validations when fieldValue prop changes', async () => {
-        createComponent({
-          field: {
+      describe('fieldValue prop', () => {
+        it('updates required validations', async () => {
+          const fieldWithRequired = {
             ...defaultField,
             validations: {
-              maxLength: 6,
+              requiredLabel: 'This field is required',
             },
-          },
-          fieldValue: 'test',
+          };
+
+          createComponent({
+            field: fieldWithRequired,
+            fieldValue: '',
+          });
+
+          // Initially invalid
+          wrapper.vm.validate();
+          await nextTick();
+          expect(findFormGroup().props('state')).toBe(false);
+
+          // Update to valid value
+          await wrapper.setProps({ fieldValue: 'valid value' });
+          wrapper.vm.validate();
+          await nextTick();
+          expect(findFormGroup().props('state')).toBe(true);
         });
 
-        // Initially no validations error
-        wrapper.vm.validate();
-        await nextTick();
-        expect(findFormGroup().props('state')).toBe(true);
+        it('updates maxLength validations', async () => {
+          createComponent({
+            field: {
+              ...defaultField,
+              validations: {
+                maxLength: 6,
+              },
+            },
+            fieldValue: 'test',
+          });
 
-        // Update field to have validations error
-        await wrapper.setProps({
-          fieldValue: 'test is too long',
+          // Initially no validations error
+          wrapper.vm.validate();
+          await nextTick();
+          expect(findFormGroup().props('state')).toBe(true);
+
+          // Update field to have validations error
+          await wrapper.setProps({
+            fieldValue: 'test is too long',
+          });
+
+          wrapper.vm.validate();
+          await nextTick();
+          expect(findFormGroup().props('state')).toBe(false);
         });
-
-        wrapper.vm.validate();
-        await nextTick();
-        expect(findFormGroup().props('state')).toBe(false);
       });
     });
 

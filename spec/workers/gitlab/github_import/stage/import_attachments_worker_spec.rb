@@ -18,27 +18,27 @@ RSpec.describe Gitlab::GithubImport::Stage::ImportAttachmentsWorker, feature_cat
   it_behaves_like Import::ResumableImportJob
 
   describe '#import' do
-    let(:client) { instance_double('Gitlab::GithubImport::Client') }
+    let(:client) { instance_double(Gitlab::GithubImport::Client) }
     let(:importers) do
       [
         {
           klass: Gitlab::GithubImport::Importer::Attachments::ReleasesImporter,
-          double: instance_double('Gitlab::GithubImport::Importer::Attachments::ReleasesImporter'),
+          double: instance_double(Gitlab::GithubImport::Importer::Attachments::ReleasesImporter),
           waiter: Gitlab::JobWaiter.new(2, '123')
         },
         {
           klass: Gitlab::GithubImport::Importer::Attachments::NotesImporter,
-          double: instance_double('Gitlab::GithubImport::Importer::Attachments::NotesImporter'),
+          double: instance_double(Gitlab::GithubImport::Importer::Attachments::NotesImporter),
           waiter: Gitlab::JobWaiter.new(3, '234')
         },
         {
           klass: Gitlab::GithubImport::Importer::Attachments::IssuesImporter,
-          double: instance_double('Gitlab::GithubImport::Importer::Attachments::IssuesImporter'),
+          double: instance_double(Gitlab::GithubImport::Importer::Attachments::IssuesImporter),
           waiter: Gitlab::JobWaiter.new(4, '345')
         },
         {
           klass: Gitlab::GithubImport::Importer::Attachments::MergeRequestsImporter,
-          double: instance_double('Gitlab::GithubImport::Importer::Attachments::MergeRequestsImporter'),
+          double: instance_double(Gitlab::GithubImport::Importer::Attachments::MergeRequestsImporter),
           waiter: Gitlab::JobWaiter.new(5, '456')
         }
       ]

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:user) { project.first_owner }
   let_it_be_with_reload(:experiment) do
     create(:ml_experiments, project: project, user: user).tap do |e|
@@ -61,6 +61,10 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
       it 'renders the template' do
         expect(response).to render_template('projects/ml/experiments/index')
       end
+
+      it 'uses the default request urgency' do
+        expect(response).to have_request_urgency(:default)
+      end
     end
 
     it_behaves_like 'requires read_model_experiments' do
@@ -78,6 +82,12 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
         expect(response).to render_template('projects/ml/experiments/show')
       end
 
+      it 'sets a low request urgency' do
+        show_experiment
+
+        expect(response).to have_request_urgency(:low)
+      end
+
       describe 'pagination' do
         let_it_be_with_reload(:candidates) do
           create_list(:ml_candidates, 5, experiment: experiment).tap do |c|
@@ -91,15 +101,17 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
 
         before do
           stub_const("Projects::Ml::ExperimentsController::MAX_CANDIDATES_PER_PAGE", 2)
-
-          show_experiment
         end
 
         it 'fetches only MAX_CANDIDATES_PER_PAGE candidates' do
+          show_experiment
+
           expect(assigns(:candidates).size).to eq(2)
         end
 
         it 'paginates' do
+          show_experiment
+
           received = assigns(:page_info)
 
           expect(received).to include({
@@ -119,6 +131,8 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
           end
 
           it 'paginates', :aggregate_failures do
+            show_experiment
+
             page = assigns(:candidates)
 
             expect(page.first).to eq(candidates.last)
@@ -130,7 +144,7 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
 
             new_page = assigns(:candidates)
 
-            expect(new_page.first).to eq(candidates[1])
+            expect(new_page).to eq([candidates[1]])
           end
         end
       end
@@ -147,26 +161,51 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
         end
 
         it 'formats and filters the parameters' do
-          expect(Projects::Ml::CandidateFinder).to receive(:new).and_call_original do |exp, params|
+          expect(Projects::Ml::CandidateFinder).to receive(:new).and_wrap_original do |original, exp, params|
             expect(params.to_h).to include({
               name: 'some_name',
               order_by: 'name',
               order_by_type: 'metric',
               sort: 'asc'
             })
+
+            original.call(exp, params)
           end
 
           show_experiment
         end
       end
 
-      it 'does not perform N+1 sql queries',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9505' do
-        control_count = ActiveRecord::QueryRecorder.new(skip_cached: false) { show_experiment }
+      shared_examples 'does not perform N+1 sql queries' do
+        it 'does not perform N+1 sql queries', :aggregate_failures do
+          create_candidates(2, created_by_ci_job: created_by_ci_job)
+          show_experiment
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { show_experiment }
 
-        create_list(:ml_candidates, 2, :with_metrics_and_params, experiment: experiment, project: experiment.project)
+          create_candidates(3, created_by_ci_job: created_by_ci_job)
 
-        expect { show_experiment }.not_to exceed_all_query_limit(control_count)
+          expect { show_experiment }.not_to exceed_all_query_limit(control)
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(assigns(:candidates).size).to eq(6)
+        end
+      end
+
+      it_behaves_like 'does not perform N+1 sql queries' do
+        let(:created_by_ci_job) { false }
+      end
+
+      context 'when the candidates were created by CI jobs' do
+        it_behaves_like 'does not perform N+1 sql queries' do
+          let(:created_by_ci_job) { true }
+        end
+      end
+
+      context 'when read_ml_candidate_latest_metrics is enabled' do
+        include_context 'with the latest ML run metrics read from their table'
+
+        it_behaves_like 'does not perform N+1 sql queries' do
+          let(:created_by_ci_job) { false }
+        end
       end
 
       describe '404' do
@@ -193,12 +232,53 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
         show_experiment_csv
       end
 
-      it 'does not perform N+1 sql queries' do
-        control_count = ActiveRecord::QueryRecorder.new(skip_cached: false) { show_experiment_csv }
+      context 'when ordered by a metric' do
+        let_it_be(:candidate_with_metric) do
+          create(:ml_candidates, experiment: experiment).tap { |c| c.metrics.create!(name: 'metric1', value: 0.3) }
+        end
 
-        create_list(:ml_candidates, 2, :with_metrics_and_params, experiment: experiment)
+        let(:params) { basic_params.merge(order_by: 'metric1', order_by_type: 'metric') }
 
-        expect { show_experiment_csv }.not_to exceed_all_query_limit(control_count)
+        it 'lists only the candidates with the metric' do
+          show_experiment_csv
+
+          expect(CSV.parse(response.body, headers: true).pluck('external_id')).to eq([candidate_with_metric.eid])
+        end
+
+        context 'when read_ml_candidate_latest_metrics is enabled' do
+          include_context 'with the latest ML run metrics read from their table'
+
+          before do
+            create(:ml_candidate_latest_metrics, metric: candidate_with_metric.metrics.first)
+          end
+
+          it 'lists the candidates without the metric too' do
+            show_experiment_csv
+
+            expect(CSV.parse(response.body, headers: true).map { |row| row.values_at('external_id', 'metric1') })
+              .to contain_exactly([candidate_with_metric.eid, '0.3'], [experiment.candidates.first.eid, nil])
+          end
+        end
+      end
+
+      shared_examples 'a CSV export without N+1 queries' do
+        it 'does not perform N+1 sql queries' do
+          create_candidates_with_metric_history(2)
+          show_experiment_csv
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { show_experiment_csv }
+
+          create_candidates_with_metric_history(3)
+
+          expect { show_experiment_csv }.not_to exceed_all_query_limit(control)
+        end
+      end
+
+      it_behaves_like 'a CSV export without N+1 queries'
+
+      context 'when read_ml_candidate_latest_metrics is enabled' do
+        include_context 'with the latest ML run metrics read from their table'
+
+        it_behaves_like 'a CSV export without N+1 queries'
       end
 
       describe '404' do
@@ -213,31 +293,49 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
   end
 
   describe 'DELETE #destroy' do
-    let_it_be_with_reload(:experiment_for_deletion) do
-      create(:ml_experiments, project: project, user: user).tap do |e|
-        create(:ml_candidates, experiment: e, user: user)
+    let(:params) { basic_params.merge(id: experiment.iid) }
+
+    it 'deletes the experiment through the service', :aggregate_failures do
+      expect(::Ml::DestroyExperimentService).to receive(:new).with(experiment).and_call_original
+
+      destroy_experiment
+
+      expect(response).to redirect_to(project_ml_experiments_path(project))
+      expect(flash[:notice]).to eq('Experiment removed')
+      expect(::Ml::Experiment.by_project_id_and_iid(project.id, experiment.iid)).to be_nil
+    end
+
+    it 'uses the default request urgency' do
+      destroy_experiment
+
+      expect(response).to have_request_urgency(:default)
+    end
+
+    context 'when the experiment belongs to a model' do
+      let(:experiment_iid) { create(:ml_models, project: project).default_experiment.iid }
+
+      it 'does not delete the experiment and shows the error', :aggregate_failures do
+        destroy_experiment
+
+        expect(response).to redirect_to(project_ml_experiments_path(project))
+        expect(flash[:alert]).to eq('Cannot delete an experiment associated to a model')
+        expect(::Ml::Experiment.by_project_id_and_iid(project.id, experiment_iid)).to be_present
       end
     end
 
-    let_it_be(:candidate_for_deletion) { experiment_for_deletion.candidates.first }
+    context 'with an invalid request' do
+      before do
+        destroy_experiment
+      end
 
-    let(:params) { basic_params.merge(id: experiment.iid) }
+      it_behaves_like '404 if experiment does not exist'
 
-    before do
-      destroy_experiment
-    end
+      describe 'requires write_model_experiments' do
+        let(:write_model_experiments) { false }
 
-    it 'deletes the experiment' do
-      expect { experiment.reload }.to raise_error(ActiveRecord::RecordNotFound)
-    end
-
-    it_behaves_like '404 if experiment does not exist'
-
-    describe 'requires write_model_experiments' do
-      let(:write_model_experiments) { false }
-
-      it 'is 404' do
-        expect(response).to have_gitlab_http_status(:not_found)
+        it 'is 404' do
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
       end
     end
   end
@@ -252,11 +350,35 @@ RSpec.describe Projects::Ml::ExperimentsController, feature_category: :mlops do
     show_experiment(format: :csv)
   end
 
+  def create_candidates_with_metric_history(count)
+    create_list(:ml_candidates, count, experiment: experiment, project: project, user: user).each do |candidate|
+      create_list(:ml_candidate_params, 2, candidate: candidate)
+
+      3.times do |step|
+        create(:ml_candidate_metrics, candidate: candidate, name: 'loss', step: step)
+        create(:ml_candidate_metrics, candidate: candidate, name: 'accuracy', step: step)
+      end
+
+      candidate.metrics.last(2).each { |metric| create(:ml_candidate_latest_metrics, metric: metric) }
+    end
+  end
+
   def list_experiments(new_params = nil)
     get project_ml_experiments_path(project), params: new_params || params
   end
 
   def destroy_experiment
     delete project_ml_experiment_path(project, experiment_iid), params: params
+  end
+
+  def create_candidates(count, created_by_ci_job: false)
+    Array.new(count) do
+      ci_build = create(:ci_build, project: project, user: create(:user)) if created_by_ci_job
+
+      create(:ml_candidates, :with_metrics_and_params, experiment: experiment, project: project, user: create(:user),
+        package: create(:ml_model_package, project: project), ci_build: ci_build).tap do |candidate|
+        candidate.metrics.each { |metric| create(:ml_candidate_latest_metrics, metric: metric) }
+      end
+    end
   end
 end

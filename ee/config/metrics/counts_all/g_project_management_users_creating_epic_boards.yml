@@ -5,9 +5,9 @@ data_category: optional
 # allow data aggregation.
 key_path: redis_hll_counters.epic_boards_usage.g_project_management_users_creating_epic_boards
 description: Count of unique active users creating epic boards
-product_group: product_planning
+product_group: planning_views
 product_categories:
-- portfolio_management
+- planning_views
 value_type: number
 status: active
 milestone: '13.12'

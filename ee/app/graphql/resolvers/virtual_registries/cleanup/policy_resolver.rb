@@ -17,7 +17,7 @@ module Resolvers
         private
 
         def authorized?(**_args)
-          ::VirtualRegistries.user_has_access?(group, current_user, :admin_virtual_registry)
+          ::VirtualRegistries.user_has_access?(group, current_user, :read_virtual_registry_cleanup_policy)
         end
 
         def virtual_registry_available?

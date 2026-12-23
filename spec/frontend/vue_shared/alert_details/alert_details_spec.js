@@ -119,7 +119,7 @@ describe('AlertDetails', () => {
           }),
           ...stubs,
         },
-        pinia,
+        global: { plugins: [pinia] },
       }),
     );
   }
@@ -249,28 +249,33 @@ describe('AlertDetails', () => {
     });
 
     describe('Create incident from alert', () => {
-      it('should display "View incident" button that links the incident page when incident exists', () => {
+      describe('when incident exists', () => {
         const iid = '3';
-        createComponent({
-          data: { alert: { ...mockAlert, issue: { iid } }, sidebarStatus: false },
-        });
 
-        expect(findViewIncidentBtn().exists()).toBe(true);
-        expect(findViewIncidentBtn().attributes('href')).toBe(
-          joinPaths(projectIssuesPath, 'incident', iid),
-        );
-        expect(findCreateIncidentBtn().exists()).toBe(false);
+        it('should display "View incident" button that links the incident page', () => {
+          createComponent({
+            data: { alert: { ...mockAlert, issue: { iid } }, sidebarStatus: false },
+          });
+
+          expect(findViewIncidentBtn().exists()).toBe(true);
+          expect(findViewIncidentBtn().attributes('href')).toBe(
+            joinPaths(projectIssuesPath, 'incident', iid),
+          );
+          expect(findCreateIncidentBtn().exists()).toBe(false);
+        });
       });
 
-      it('should display "Create incident" button when incident doesn\'t exist yet', async () => {
-        const issue = null;
-        createComponent({
-          data: { alert: { ...mockAlert, issue } },
-        });
+      describe("when incident doesn't exist yet", () => {
+        it('should display "Create incident" button', async () => {
+          const issue = null;
+          createComponent({
+            data: { alert: { ...mockAlert, issue } },
+          });
 
-        await nextTick();
-        expect(findViewIncidentBtn().exists()).toBe(false);
-        expect(findCreateIncidentBtn().exists()).toBe(true);
+          await nextTick();
+          expect(findViewIncidentBtn().exists()).toBe(false);
+          expect(findCreateIncidentBtn().exists()).toBe(true);
+        });
       });
 
       it('calls `$apollo.mutate` with `createIssueQuery`', () => {
@@ -287,21 +292,27 @@ describe('AlertDetails', () => {
         });
       });
 
-      it('shows error alert when incident creation fails', async () => {
+      describe('when incident creation fails', () => {
         const errorMsg = 'Something went wrong';
-        createComponent({
-          mountMethod: mount,
-          data: { alert: { ...mockAlert, alertIid: 1 } },
-          handlers: {
-            ...defaultHandlers,
-            createIssueMutationMock: jest.fn().mockRejectedValue(new Error(errorMsg)),
-          },
+
+        beforeEach(async () => {
+          createComponent({
+            mountMethod: mount,
+            data: { alert: { ...mockAlert, alertIid: 1 } },
+            handlers: {
+              ...defaultHandlers,
+              createIssueMutationMock: jest.fn().mockRejectedValue(new Error(errorMsg)),
+            },
+          });
+
+          findCreateIncidentBtn().trigger('click');
+
+          await waitForPromises();
         });
 
-        findCreateIncidentBtn().trigger('click');
-
-        await waitForPromises();
-        expect(findIncidentCreationAlert().text()).toBe(`Error: ${errorMsg}`);
+        it('shows error alert', () => {
+          expect(findIncidentCreationAlert().text()).toBe(`Error: ${errorMsg}`);
+        });
       });
     });
 
@@ -360,9 +371,14 @@ describe('AlertDetails', () => {
         expect(wrapper.findByTestId('html-error').exists()).toBe(true);
       });
 
-      it('does not display an error when dismissed', () => {
-        createComponent({ data: { errored: true, isErrorDismissed: true } });
-        expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+      describe('when dismissed', () => {
+        beforeEach(() => {
+          createComponent({ data: { errored: true, isErrorDismissed: true } });
+        });
+
+        it('does not display an error', () => {
+          expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+        });
       });
     });
 
@@ -425,19 +441,30 @@ describe('AlertDetails', () => {
       jest.spyOn(Tracking, 'event');
     });
 
-    it('should not track alert details page views when the tracking options do not exist', () => {
-      createComponent(mountOptions);
-      expect(Tracking.event).not.toHaveBeenCalled();
+    describe('when the tracking options do not exist', () => {
+      beforeEach(() => {
+        createComponent(mountOptions);
+      });
+
+      it('should not track alert details page views', () => {
+        expect(Tracking.event).not.toHaveBeenCalled();
+      });
     });
 
-    it('should track alert details page views when the tracking options exist', () => {
+    describe('when the tracking options exist', () => {
       const trackAlertsDetailsViewsOptions = {
         category: 'Alert Management',
         action: 'view_alert_details',
       };
-      createComponent({ ...mountOptions, provide: { trackAlertsDetailsViewsOptions } });
-      const { category, action } = trackAlertsDetailsViewsOptions;
-      expect(Tracking.event).toHaveBeenCalledWith(category, action);
+
+      beforeEach(() => {
+        createComponent({ ...mountOptions, provide: { trackAlertsDetailsViewsOptions } });
+      });
+
+      it('should track alert details page views', () => {
+        const { category, action } = trackAlertsDetailsViewsOptions;
+        expect(Tracking.event).toHaveBeenCalledWith(category, action);
+      });
     });
   });
 });

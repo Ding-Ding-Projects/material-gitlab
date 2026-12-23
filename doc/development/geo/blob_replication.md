@@ -1,5 +1,5 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Geo blob replication
@@ -7,7 +7,47 @@ title: Geo blob replication
 
 Blobs such as [uploads](../uploads/_index.md), LFS objects, and CI job artifacts, are replicated to the secondary site
 with the [Self-Service Framework](framework.md). To track the state of syncing, each model has a corresponding registry table,
-for example `Upload` has `Geo::UploadRegistry` in the [PostgreSQL Geo Tracking Database](../geo.md#tracking-database).
+for example `LfsObject` has `Geo::LfsObjectRegistry` in the [PostgreSQL Geo Tracking Database](../geo.md#tracking-database).
+
+## Change or remove a blob
+
+By default, Geo treats the file of a blob as immutable after the first upload.
+A secondary site finds and removes the file by its storage path.
+When your feature changes or removes a file after the first upload, follow these guidelines:
+
+- Store new content in a new record with a new path.
+  Do not replace the file of an existing record.
+  When a record that has a checksum is saved, the primary site does not calculate the checksum again
+  and does not publish an event.
+  A secondary site that already synced the record keeps the old file
+  until the primary site verifies the record again, by default up to 90 days after the last verification.
+  A secondary site that downloads the new file before then compares the file with the old checksum,
+  and the sync fails with `Downloaded file checksum mismatch`.
+- If the content of a blob type must change during regular use, make the replicator mutable
+  and register the `updated` event.
+  After each change commits, call `geo_handle_after_update`.
+  It publishes the event and marks the record for verification again,
+  even when a checksum of the old content is still running.
+  For an example, see [`Geo::PackagesHelmMetadataCacheReplicator`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/replicators/geo/packages_helm_metadata_cache_replicator.rb)
+  and [`EE::Packages::Helm::CreateMetadataCacheService`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/services/ee/packages/helm/create_metadata_cache_service.rb).
+- Remove records with `destroy`.
+  The `delete` and `delete_all` methods skip the callback that publishes the delete event,
+  so the secondary site can keep the file.
+  To remove many records at once, publish the delete events in bulk.
+  For an example, see [`EE::Ci::JobArtifacts::DestroyBatchService`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/services/ee/ci/job_artifacts/destroy_batch_service.rb).
+- Do not use the storage path of a removed record for a new record:
+  - A secondary site that syncs the new record for the first time can find the old file at that path.
+    The site then marks the new record as synced and does not download the file.
+    For object storage, the checksum is the file size,
+    so verification does not find an old file that has the same size.
+  - The delete event of the old record contains the path.
+    [Events can arrive late](../geo.md#handle-events-that-arrive-out-of-order).
+    A late delete event removes the file of the new record,
+    and the registry still reports the new record as synced.
+
+  Some existing types, such as LFS objects and Helm metadata caches,
+  build the path from the content or a key, so a new record can get the path of a removed record.
+  Do not use this kind of path for a new type.
 
 ## Blob replication happy path workflows between services
 

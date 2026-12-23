@@ -57,6 +57,7 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
       versions: versions,
       suggestions_help_path: suggestions_help_path,
       default_suggestion_commit_message: default_suggestion_commit_message,
+      suggestion_commit_message_values: { branch_name: 'feature' },
       new_comment_template_paths: new_comment_template_paths,
       linked_file: nil,
       initial_preparation?: false,
@@ -98,6 +99,7 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
         markdown_docs_path: markdown_docs_path,
         suggestions_help_path: suggestions_help_path,
         default_suggestion_commit_message: default_suggestion_commit_message,
+        suggestion_commit_message_values: { branch_name: 'feature' },
         new_comment_template_paths: new_comment_template_paths,
         versions: versions,
         coverage_endpoint: coverage_endpoint,
@@ -106,6 +108,8 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
         is_fork: merge_request.for_fork?.to_s,
         source_project_path: merge_request.source_project.path,
         source_project_default_url: merge_request.source_project.http_url_to_repo,
+        source_project_http_url: merge_request.source_project.http_url_to_repo,
+        source_project_ssh_url: merge_request.source_project.ssh_url_to_repo,
         reviewing_docs_path: '/help/user/project/merge_requests/merge_request_troubleshooting.md' \
           '#check-out-merge-requests-locally-through-the-head-ref'
       }
@@ -232,7 +236,7 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
   it 'does not render building message when empty_state_type is nil' do
     render_component
 
-    expect(page).not_to have_text('Building your merge request')
+    expect(page).to have_no_text('Building your merge request')
   end
 
   context 'when presenter reports already_merged empty_state_type' do
@@ -254,7 +258,7 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
   it 'does not render the already-merged message when empty_state_type is nil' do
     render_component
 
-    expect(page).not_to have_text('Changes already merged')
+    expect(page).to have_no_text('Changes already merged')
   end
 
   context "when user has permission to create notes" do
@@ -263,7 +267,10 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
     it "renders before_diffs_list slot with new discussion toggle" do
       render_component
 
-      expect(page).to have_selector('[data-new-discussion-toggle][data-click="newDiscussion"][hidden]', visible: :all)
+      expect(page).to have_css('[data-new-discussion-toggle][data-click="newDiscussion"][hidden]', visible: :all)
+
+      tooltip_title = 'Add a comment to this line or drag for multiple lines'
+      expect(page).to have_css(".rd-new-discussion-toggle.has-tooltip[title='#{tooltip_title}']", visible: :all)
     end
   end
 
@@ -273,14 +280,14 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
     it "does not render new discussion toggle" do
       render_component
 
-      expect(page).not_to have_selector('[data-new-discussion-toggle]', visible: :all)
+      expect(page).to have_no_css('[data-new-discussion-toggle]', visible: :all)
     end
   end
 
   it "always renders commit widget placeholder" do
     render_component
 
-    expect(page).to have_selector('[data-commit-widget]', visible: :all)
+    expect(page).to have_css('[data-commit-widget]', visible: :all)
   end
 
   def render_component

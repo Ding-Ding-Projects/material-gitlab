@@ -50,5 +50,45 @@ RSpec.describe JiraConnect::JiraCloudAppDeactivationWorker, feature_category: :i
       expect(other_jira_cloud_app_project_integration.reload).to be_active
       expect(other_jira_cloud_app_group_integration.reload).to be_active
     end
+
+    context 'when the namespace is a user namespace' do
+      let_it_be(:user_namespace) { create(:user_namespace) }
+      let_it_be(:user_namespace_integration) do
+        create(:jira_cloud_app_integration, project: nil, group_id: user_namespace.id)
+      end
+
+      subject(:perform) { described_class.new.perform(user_namespace.id) }
+
+      it 'deactivates only the user namespace integration' do
+        perform
+
+        expect(user_namespace_integration.reload).not_to be_active
+        expect(group_integration.reload).to be_active
+      end
+    end
+
+    context 'when a descendant integration is already inactive' do
+      let_it_be(:inactive_integration) do
+        create(:jira_cloud_app_integration, :inactive, project: create(:project, group: subgroup_2),
+          inherit_from_id: group_integration.id, updated_at: 1.day.ago)
+      end
+
+      it 'does not write it' do
+        expect { perform }.not_to change { inactive_integration.reload.updated_at }
+      end
+    end
+
+    context 'when a subgroup has a duplicate JiraCloudApp integration' do
+      let_it_be(:duplicate_integration) do
+        build(:jira_cloud_app_integration, :group, group: subgroup_1).tap { |i| i.save!(validate: false) }
+      end
+
+      it 'deactivates all of them' do
+        perform
+
+        expect(inheriting_jira_cloud_app_integration.reload).not_to be_active
+        expect(duplicate_integration.reload).not_to be_active
+      end
+    end
   end
 end

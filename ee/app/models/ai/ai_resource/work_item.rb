@@ -21,6 +21,24 @@ module Ai
       def current_page_type
         'work_item'
       end
+
+      def chat_questions
+        return Ai::AiResource::Epic::CHAT_QUESTIONS if epic_work_item?
+
+        super
+      end
+
+      def chat_unit_primitive
+        return Ai::AiResource::Epic::CHAT_UNIT_PRIMITIVE if epic_work_item?
+
+        super
+      end
+
+      private
+
+      def epic_work_item?
+        resource.epic_work_item?
+      end
     end
   end
 end

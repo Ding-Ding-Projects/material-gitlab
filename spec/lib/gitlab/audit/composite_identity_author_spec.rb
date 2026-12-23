@@ -35,6 +35,12 @@ RSpec.describe Gitlab::Audit::CompositeIdentityAuthor, feature_category: :audit_
     end
   end
 
+  describe '#human_author' do
+    it 'returns the authorizing human' do
+      expect(author.human_author).to eq(human_author)
+    end
+  end
+
   describe 'delegation' do
     it 'delegates unknown methods to the service account' do
       expect(author.username).to eq(service_account.username)

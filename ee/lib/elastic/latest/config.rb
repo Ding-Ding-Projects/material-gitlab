@@ -134,9 +134,18 @@ module Elastic
         indexes :author_id, type: :integer
         # For using prefix queries for an efficient search on items
         indexes :traversal_ids, type: :keyword
+        indexes :organization_id, type: :long
+        # `<org_id>/<elastic_namespace_ancestry>`, for example `24/9970-123-456-`. Keep the trailing
+        # separator: without it a prefix query for namespace 12 (`24/9970-12`) also matches 123.
+        indexes :organization_traversal_ids, type: :keyword
 
         ## Projects and Snippets
         indexes :visibility_level, type: :integer
+
+        indexes :project_visibility_level, type: :short
+
+        ### SNIPPETS
+        indexes :hidden, type: :boolean
 
         ### ISSUES
         indexes :confidential, type: :boolean

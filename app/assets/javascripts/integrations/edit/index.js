@@ -1,13 +1,10 @@
-import Vue from 'vue';
-import { GlToast } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { convertObjectPropsToCamelCase, parseBoolean } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { pinia } from '~/pinia/instance';
 
 import IntegrationForm from './components/integration_form.vue';
 import { useIntegrationForm } from './store';
-
-Vue.use(GlToast);
 
 function parseBooleanInData(data) {
   const result = {};
@@ -56,10 +53,14 @@ function parseDatasetToProps(data) {
     jwtClaims,
     redirectTo,
     upgradeSlackUrl,
+    slackAppUpdateHelpPath,
+    slackDuo,
+    slackDuoAdmin,
     ...booleanAttributes
   } = data;
   const {
     manualActivation,
+    propagatable,
     activated,
     operating,
     activateDisabled,
@@ -77,6 +78,7 @@ function parseDatasetToProps(data) {
     jiraAssigneeCheckEnabled,
     jiraStatusCheckEnabled,
     shouldUpgradeSlack,
+    shouldUpgradeSlackForDuo,
     customizeJiraIssueEnabled,
     amazonQReady,
     amazonQAutoReviewEnabled,
@@ -86,6 +88,7 @@ function parseDatasetToProps(data) {
     initialActivated: activated,
     operating,
     manualActivation,
+    propagatable,
     activateDisabled,
     type,
     cancelPath,
@@ -151,7 +154,13 @@ function parseDatasetToProps(data) {
     jwtClaims,
     redirectTo,
     shouldUpgradeSlack,
+    shouldUpgradeSlackForDuo,
     upgradeSlackUrl,
+    slackAppUpdateHelpPath,
+    slackDuo: slackDuo ? convertObjectPropsToCamelCase(JSON.parse(slackDuo), { deep: true }) : null,
+    slackDuoAdmin: slackDuoAdmin
+      ? convertObjectPropsToCamelCase(JSON.parse(slackDuoAdmin), { deep: true })
+      : null,
   };
 }
 

@@ -1,4 +1,4 @@
-import { GlAlert, GlTabs } from '@gitlab/ui';
+import { GlAlert, GlTab, GlTabs } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -122,6 +122,7 @@ describe('DevopsAdoptionApp', () => {
       },
       stubs: {
         GlTabs,
+        GlTab,
       },
     });
   }
@@ -354,10 +355,12 @@ describe('DevopsAdoptionApp', () => {
         expect(wrapper.vm.pollingTableData).toBe(mockIntervalId);
       });
 
-      it('clears pollTableData interval when destroying', () => {
-        wrapper.destroy();
+      describe('when destroying', () => {
+        it('clears pollTableData interval', () => {
+          wrapper.destroy();
 
-        expect(window.clearInterval).toHaveBeenCalledWith(mockIntervalId);
+          expect(window.clearInterval).toHaveBeenCalledWith(mockIntervalId);
+        });
       });
     });
   });
@@ -367,7 +370,7 @@ describe('DevopsAdoptionApp', () => {
       describe('event tracking', () => {
         const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
-        it(`tracks the ${event} event when clicked`, () => {
+        it(`tracks the ${event} event on click`, () => {
           const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
           wrapper.findComponentByTestId(testId).vm.$emit('click');
@@ -392,7 +395,7 @@ describe('DevopsAdoptionApp', () => {
           ${DEVOPS_ADOPTION_TABLE_CONFIGURATION[0].key} | ${0}
           ${DEVOPS_ADOPTION_TABLE_CONFIGURATION[1].key} | ${1}
           ${DEVOPS_ADOPTION_TABLE_CONFIGURATION[2].key} | ${2}
-        `('change the active tab when card title is clicked', async ({ key, index }) => {
+        `('change the active tab after the card title is clicked', async ({ key, index }) => {
           const overviewTab = wrapper.findComponent(DevopsAdoptionOverview);
           overviewTab.vm.$emit('card-selected', { key });
 

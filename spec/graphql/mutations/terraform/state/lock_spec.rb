@@ -17,16 +17,16 @@ RSpec.describe Mutations::Terraform::State::Lock do
   end
 
   it { expect(described_class.graphql_name).to eq('TerraformStateLock') }
-  it { expect(described_class).to require_graphql_authorizations(:admin_terraform_state) }
+  it { expect(described_class).to require_graphql_authorizations(:lock_terraform_state) }
 
   describe '#resolve' do
     let(:global_id) { state.to_global_id }
 
-    subject { mutation.resolve(id: global_id) }
+    subject(:result) { mutation.resolve(id: global_id) }
 
     context 'user does not have permission' do
       it 'raises an error', :aggregate_failures do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         expect(state.reload).not_to be_locked
       end
     end
@@ -37,7 +37,7 @@ RSpec.describe Mutations::Terraform::State::Lock do
       end
 
       it 'locks the state', :aggregate_failures do
-        expect(subject).to eq(errors: [])
+        expect(result).to eq(errors: [])
 
         expect(state.reload).to be_locked
         expect(state.locked_by_user).to eq(current_user)
@@ -50,7 +50,7 @@ RSpec.describe Mutations::Terraform::State::Lock do
         let(:state) { create(:terraform_state, :locked, locked_by_user: locked_by_user) }
 
         it 'does not modify the existing lock', :aggregate_failures do
-          expect(subject).to eq(errors: ['state is already locked'])
+          expect(result).to eq(errors: ['state is already locked'])
 
           expect(state.reload).to be_locked
           expect(state.locked_by_user).to eq(locked_by_user)
@@ -62,7 +62,7 @@ RSpec.describe Mutations::Terraform::State::Lock do
       let(:global_id) { current_user.to_global_id }
 
       it 'raises an error', :aggregate_failures do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         expect(state.reload).not_to be_locked
       end
     end

@@ -1,5 +1,5 @@
 <script>
-import { GlLink, GlIcon, GlCard, GlTooltipDirective } from '@gitlab/ui';
+import { GlLink, GlIcon, GlCard } from '@gitlab/ui';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import TrackEventDirective from '~/vue_shared/directives/track_event';
 import { trackClickErrorLinkToSentryOptions } from '../events_tracking';
@@ -18,7 +18,6 @@ export default {
     GlIcon,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     TrackEvent: TrackEventDirective,
   },
   props: {
@@ -29,10 +28,10 @@ export default {
   },
   computed: {
     firstReleaseLink() {
-      return `${this.error.externalBaseUrl}/releases/${this.error.firstReleaseVersion}`;
+      return this.externalReleaseLink(this.error.firstReleaseVersion);
     },
     lastReleaseLink() {
-      return `${this.error.externalBaseUrl}/releases/${this.error.lastReleaseVersion}`;
+      return this.externalReleaseLink(this.error.lastReleaseVersion);
     },
     shortFirstReleaseVersion() {
       return this.error.firstReleaseVersion?.substr(0, 10);
@@ -46,6 +45,10 @@ export default {
   },
   methods: {
     trackClickErrorLinkToSentryOptions,
+    externalReleaseLink(version) {
+      // eslint-disable-next-line @gitlab/no-hardcoded-urls -- External Sentry URL, not a GitLab route
+      return `${this.error.externalBaseUrl}/releases/${version}`;
+    },
   },
   CARD_CLASS,
   HEADER_CLASS,

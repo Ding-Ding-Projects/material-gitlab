@@ -1,6 +1,7 @@
 import { __, s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { stripTimezoneFromISODate } from '~/lib/utils/datetime/date_format_utility';
+import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 
 export const HELP_PAGE_PATH = helpPagePath('user/application_security/dast/on-demand_scan');
 
@@ -54,6 +55,7 @@ const STATUS_COLUMN = {
 const NAME_COLUMN = {
   label: __('Name'),
   key: 'name',
+  isRowHeader: true,
 };
 const SCAN_TYPE_COLUMN = {
   label: s__('OnDemandScans|Scan type'),
@@ -122,15 +124,8 @@ export const SCHEDULED_TAB_TABLE_FIELDS = [
       const date = new Date(item.dastProfileSchedule.nextRunAt);
       const time = new Date(stripTimezoneFromISODate(item.dastProfileSchedule.startsAt));
       return {
-        date: date.toLocaleDateString(window.navigator.language, {
-          year: 'numeric',
-          month: 'numeric',
-          day: 'numeric',
-        }),
-        time: time.toLocaleTimeString(window.navigator.language, {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
+        date: localeDateFormat.asDate.format(date),
+        time: localeDateFormat.asTime.format(time),
         timezone: item.dastProfileSchedule.timezone,
       };
     },

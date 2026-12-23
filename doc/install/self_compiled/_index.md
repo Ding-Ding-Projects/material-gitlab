@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install GitLab from source on Debian or Ubuntu by compiling and configuring each component manually.
 title: Self-compiled installation
 ---
@@ -14,18 +14,18 @@ title: Self-compiled installation
 {{< /details >}}
 
 This is the official installation guide to set up a production GitLab server
-using the source files. It was created for and tested on **Debian/Ubuntu** operating systems.
+using the source files. It was created for and tested on Debian/Ubuntu operating systems.
 Read [requirements.md](../requirements.md) for hardware and operating system requirements.
 If you want to install on RHEL/CentOS, you should use the [Linux packages](https://about.gitlab.com/install/).
 For many other installation options, see the [main installation page](../_index.md).
 
 This guide is long because it covers many cases and includes all commands you
-need. The following steps have been known to work. **Use caution when you deviate**
+need. The following steps have been known to work. Use caution when you deviate
 from this guide. Make sure you don't violate any assumptions GitLab makes about
 its environment. For example, many people run into permission problems because
 they changed the location of directories or run services as the wrong user.
 
-If you find a bug/error in this guide, **submit a merge request**
+If you find a bug/error in this guide, submit a merge request
 following the
 [contributing guide](https://gitlab.com/gitlab-org/gitlab/-/blob/master/CONTRIBUTING.md).
 
@@ -51,12 +51,12 @@ If the highest-numbered stable branch is unclear, check the [GitLab blog](https:
 
 | Software                | Minimum version | Notes                                                                                                                                                                                                                                                                                  |
 |:------------------------|:----------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [Ruby](#2-ruby)         | `3.2.x`         | From GitLab 16.7 to 17.4, Ruby 3.1 is required. In GitLab 17.5 and later, Ruby 3.2 is required. You must use the standard MRI implementation of Ruby. We love [JRuby](https://www.jruby.org/) and [Rubinius](https://github.com/rubinius/rubinius#the-rubinius-language-platform), but GitLab needs several Gems that have native extensions. |
-| [RubyGems](#3-rubygems) | `3.5.x`         | A specific RubyGems version is not required, but you should update to benefit from some known performance improvements. |
-| [Go](#4-go)             | `1.22.x`        | In GitLab 17.1 and later, Go 1.22 or later is required.                                                                                                                                                                                                                                        |
-| [Git](#git)             | `2.47.x`        | In GitLab 17.7 and later, Git 2.47.x and later is required. You should use the [Git version provided by Gitaly](#git).                                                                                                                                                   |
-| [Node.js](#5-node)      | `20.13.x`       | In GitLab 17.0 and later, Node.js 20.13 or later is required.                                                                                                                                                                                                                                  |
-| [PostgreSQL](#7-database) | `16.x`          | In GitLab 18.0 and later, PostgreSQL 16 or later is required.                                                                                                                                                                                                                                  |
+| [Ruby](#2-ruby)         | `3.3.13`        | From GitLab 16.7 to 17.4, Ruby 3.1 is required. From GitLab 17.5, Ruby 3.2 is required. In GitLab 19.0 and later, Ruby 3.3.13, 3.4.12, 4.0.9, or a later release in the same series is required, because earlier releases are affected by [CVE-2026-97229](https://www.cve.org/CVERecord?id=CVE-2026-97229). Ruby 3.4.10 and 3.4.11 are later than 3.3.13 but are not patched. You must use the standard MRI implementation of Ruby. We love [JRuby](https://www.jruby.org/) and [Rubinius](https://github.com/rubinius/rubinius#the-rubinius-language-platform), but GitLab needs several Gems that have native extensions. |
+| [RubyGems](#3-rubygems) | `3.6.x`         | A specific RubyGems version is not required, but you should update to benefit from some known performance improvements. |
+| [Go](#4-go)             | `1.27.5`        | GitLab 19.8 requires Go 1.27.5 or later in the 1.27 series. Go 1.27.0 to 1.27.2 still trust the compromised eMudhra certificate authority, and 1.27 releases before 1.27.5 lack the certified FIPS module.                                                                                                                                                                                                                                        |
+| [Git](#git)             | `2.51.x`        | GitLab 19.5 requires Git 2.51 or later. You should use the [Git version provided by Gitaly](#git).                                                                                                                                                   |
+| [Node.js](#5-node)      | `22.23.x`       | GitLab 19.5 requires Node.js 22.23 or later.                                                                                                                                                                                                                                  |
+| [PostgreSQL](#7-database) | `17.x`          | GitLab 19.5 requires PostgreSQL 17 or later.                                                                                                                                                                                                                                  |
 
 ## GitLab directory structure
 
@@ -78,8 +78,8 @@ The following directories are created as you go through the installation steps:
   cloning and other functionality.
 - `/home/git/repositories` - Bare repositories for all projects organized by
   namespace. This directory is where the Git repositories which are pushed/pulled are
-  maintained for all projects. **This area contains critical data for projects.
-  [Keep a backup](../../administration/backup_restore/_index.md)**.
+  maintained for all projects. This area contains critical data for projects.
+  [Keep a backup](../../administration/backup_restore/_index.md).
 
 The default locations for repositories can be configured in `config/gitlab.yml`
 of GitLab and `config.yml` of GitLab Shell.
@@ -121,9 +121,9 @@ Install the required packages (needed to compile Ruby and native extensions to R
 
 ```shell
 sudo apt-get install -y build-essential zlib1g-dev libyaml-dev libssl-dev libgdbm-dev libre2-dev \
-  libreadline-dev libncurses5-dev libffi-dev curl openssh-server libxml2-dev libxslt-dev \
+  libreadline-dev libncurses-dev libffi-dev curl openssh-server libxml2-dev libxslt-dev \
   libcurl4-openssl-dev libicu-dev libkrb5-dev logrotate rsync python3-docutils pkg-config cmake \
-  runit-systemd
+  runit
 ```
 
 > [!note]
@@ -217,6 +217,12 @@ The Ruby interpreter is required to run GitLab.
 See the [requirements section](#software-requirements) for the minimum
 Ruby requirements.
 
+> [!warning]
+> The fix for [CVE-2026-97229](https://www.cve.org/CVERecord?id=CVE-2026-97229) is in Ruby 3.3.13, 3.4.12, 4.0.9, and later releases in each series.
+> A higher version number alone is not sufficient. For example, Ruby 3.4.10 and 3.4.11 are later than 3.3.13 but are not patched.
+> Self-compiled installations use the system Ruby, so you must update Ruby separately from GitLab.
+> Upgrading GitLab alone does not apply the fix.
+
 Ruby version managers such as RVM, rbenv, or chruby can cause hard-to-diagnose problems with GitLab.
 You should instead [install Ruby](https://www.ruby-lang.org/en/documentation/installation/)
 from the official source code.
@@ -244,15 +250,21 @@ GitLab, you must install a Go compiler. The following instructions assume you us
 Linux. You can find downloads for other platforms at the
 [Go download page](https://go.dev/dl/).
 
+> [!warning]
+> Use Go 1.27.5 or later to build GitLab.
+> Go 1.27.3 and later distrust the compromised eMudhra certificate authority ([CVE-2026-111943](https://www.cve.org/CVERecord?id=CVE-2026-111943)).
+> This fix is in the Go standard library, so each Go binary applies it only when rebuilt with a patched toolchain.
+> Go 1.27.5 and later also ship the certified Go Cryptographic Module that GitLab FIPS builds use.
+
 ```shell
 # Remove former Go installation folder
 sudo rm -rf /usr/local/go
 
-curl --remote-name --location --progress-bar "https://go.dev/dl/go1.22.5.linux-amd64.tar.gz"
-echo '904b924d435eaea086515bc63235b192ea441bd8c9b198c507e85009e6e4c7f0  go1.22.5.linux-amd64.tar.gz' | shasum -a256 -c - && \
-  sudo tar -C /usr/local -xzf go1.22.5.linux-amd64.tar.gz
+curl --remote-name --location --progress-bar "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz"
+echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go1.27.5.linux-amd64.tar.gz' | shasum -a256 -c - && \
+  sudo tar -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
 sudo ln -sf /usr/local/go/bin/{go,gofmt} /usr/local/bin/
-rm go1.22.5.linux-amd64.tar.gz
+rm go1.27.5.linux-amd64.tar.gz
 ```
 
 ## 5. Node
@@ -261,23 +273,23 @@ GitLab requires the use of Node to compile JavaScript
 assets, and Yarn to manage JavaScript dependencies. The current minimum
 requirements for these are:
 
-- `node` 20.x releases (v20.13.0 or later).
-  [Other LTS versions of Node.js](https://github.com/nodejs/release#release-schedule) might be able to build assets, but we only guarantee Node.js 20.x.
-- `yarn` = v1.22.x (Yarn 2 is not supported yet)
+- `node` 22.x releases (v22.23.0 or later).
+  [Other LTS versions of Node.js](https://github.com/nodejs/release#release-schedule) might be able to build assets, but we only guarantee Node.js 22.x.
+- `yarn` 4.x. GitLab 19.6 and earlier require Yarn 1.22.
 
 In many distributions,
 the versions provided by the official package repositories are out of date, so
 we must install through the following commands:
 
 ```shell
-# install node v20.x
-curl --location "https://deb.nodesource.com/setup_20.x" | sudo bash -
+# install node v22.x
+curl --location "https://deb.nodesource.com/setup_22.x" | sudo bash -
 sudo apt-get install -y nodejs
 
-npm install --global yarn
+npm install --global @yarnpkg/cli-dist@4.18.1
 ```
 
-Visit the official websites for [node](https://nodejs.org/en/download) and [yarn](https://classic.yarnpkg.com/en/docs/install/) if you have any trouble with these steps.
+Visit the official websites for [node](https://nodejs.org/en/download) and [Yarn](https://yarnpkg.com/getting-started/install) if you have any trouble with these steps.
 
 ## 6. System users
 
@@ -291,7 +303,7 @@ sudo adduser --disabled-login --gecos 'GitLab' git
 
 > [!note]
 > Only PostgreSQL is supported.
-> In GitLab 18.0 and later, we [require PostgreSQL 16+](../requirements.md#postgresql).
+> In GitLab 19.0 and later, we [require PostgreSQL 17+](../requirements.md#postgresql).
 
 1. Install the database packages.
 
@@ -310,7 +322,7 @@ sudo adduser --disabled-login --gecos 'GitLab' git
    echo "deb [ signed-by=/etc/apt/keyrings/postgresql.asc ] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" |
         sudo tee /etc/apt/sources.list.d/pgdg.list
    sudo apt-get update
-   sudo apt-get -y install postgresql-16
+   sudo apt-get -y install postgresql-17
    ```
 
 1. Verify the PostgreSQL version you have is supported by the version of GitLab you're
@@ -646,10 +658,8 @@ connection [must be to the same database](../../administration/postgresql/_index
 > [!note]
 > As of Bundler 1.5.2, you can invoke `bundle install -jN` (where `N` is the number of your processor cores) and enjoy parallel gems installation with measurable difference in completion time (~60% faster). Check the number of your cores with `nproc`. For more information, see this [post](https://thoughtbot.com/blog/parallel-gem-installing-using-bundler).
 
-Make sure you have `bundle` (run `bundle -v`):
-
-- `>= 1.5.2`, because some [issues](https://devcenter.heroku.com/changelog-items/411) were [fixed](https://github.com/rubygems/bundler/pull/2817) in 1.5.2.
-- `< 2.x`.
+Make sure you have Bundler installed (run `bundle -v`).
+Use the Bundler version in the `BUNDLED WITH` section at the end of `/home/git/gitlab/Gemfile.lock`, or a later version.
 
 Install the gems (if you want to use Kerberos for user authentication, omit
 `kerberos` in the `--without` option in the following commands):
@@ -919,15 +929,12 @@ sudo -u git -H bundle exec rake gitlab:env:info RAILS_ENV=production
 ### Compile Assets
 
 ```shell
-sudo -u git -H yarn install --production --pure-lockfile
+sudo -u git -H env NODE_ENV=production yarn workspaces focus --production
 sudo -u git -H bundle exec rake gitlab:assets:compile RAILS_ENV=production NODE_ENV=production
 ```
 
-If `rake` fails with a `JavaScript heap out of memory` error, try to run it with `NODE_OPTIONS` set as follows.
-
-```shell
-sudo -u git -H bundle exec rake gitlab:assets:compile RAILS_ENV=production NODE_ENV=production NODE_OPTIONS="--max_old_space_size=4096"
-```
+The asset build sets the Node.js heap limit to 10240 MB, unless the `NODE_OPTIONS` environment variable is set.
+If `rake` fails with a `JavaScript heap out of memory` error, unset `NODE_OPTIONS`, or make sure `NODE_OPTIONS` includes `--max-old-space-size=10240`.
 
 ### Start Your GitLab Instance
 
@@ -1040,10 +1047,8 @@ you are redirected to a password reset screen to provide the password for the
 initial administrator account. Enter your desired password and you are
 redirected back to the login screen.
 
-The default account's username is **root**. Provide the password you created
+The default account's username is `root`. Provide the password you created
 earlier and log in. After login, you can change the username if you wish.
-
-**Enjoy!**
 
 To start and stop GitLab when using:
 
@@ -1252,7 +1257,7 @@ This can occur when Yarn kills a container that runs out of memory. To fix this:
 1. Run the `yarn` command again to resolve any conflicts:
 
    ```shell
-   sudo -u git -H yarn install --production --pure-lockfile
+   sudo -u git -H env NODE_ENV=production yarn workspaces focus --production
    ```
 
 1. Recompile the assets:

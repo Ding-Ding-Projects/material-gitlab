@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Approvable, feature_category: :code_review_workflow do
-  let(:merge_request) { create(:merge_request) }
+  let(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let(:user) { create(:user) }
 
   describe '#approved_by?' do
@@ -24,6 +24,7 @@ RSpec.describe Approvable, feature_category: :code_review_workflow do
     end
 
     context 'when a user is nil' do
+      let(:merge_request) { build_stubbed(:merge_request) }
       let(:user) { nil }
 
       it 'returns false' do
@@ -70,6 +71,7 @@ RSpec.describe Approvable, feature_category: :code_review_workflow do
     end
 
     context 'when a user is nil' do
+      let(:merge_request) { build_stubbed(:merge_request) }
       let(:user) { nil }
 
       it 'returns false' do
@@ -98,6 +100,7 @@ RSpec.describe Approvable, feature_category: :code_review_workflow do
     end
 
     context 'when a user is nil' do
+      let(:merge_request) { build_stubbed(:merge_request) }
       let(:user) { nil }
 
       it 'returns false' do
@@ -108,7 +111,7 @@ RSpec.describe Approvable, feature_category: :code_review_workflow do
 
   describe '#approvals_for_user_ids' do
     let_it_be(:user) { create(:user) }
-    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
     let_it_be(:approval) { create(:approval, merge_request: merge_request, user: user) }
     let_it_be(:approval2) { create(:approval, merge_request: merge_request, user: create(:user)) }
 
@@ -120,11 +123,11 @@ RSpec.describe Approvable, feature_category: :code_review_workflow do
   end
 
   describe '.not_approved_by_users_with_usernames' do
-    subject { MergeRequest.not_approved_by_users_with_usernames([user.username, user2.username]) }
+    subject(:merge_requests) { MergeRequest.not_approved_by_users_with_usernames([user.username, user2.username]) }
 
-    let!(:merge_request2) { create(:merge_request) }
-    let!(:merge_request3) { create(:merge_request) }
-    let!(:merge_request4) { create(:merge_request) }
+    let!(:merge_request2) { create(:merge_request, :skip_diff_creation) }
+    let!(:merge_request3) { create(:merge_request, :skip_diff_creation) }
+    let!(:merge_request4) { create(:merge_request, :skip_diff_creation) }
     let(:user2) { create(:user) }
     let(:user3) { create(:user) }
 
@@ -136,26 +139,27 @@ RSpec.describe Approvable, feature_category: :code_review_workflow do
     end
 
     it 'has the merge request that is not approved at all and not approved by either user' do
-      expect(subject).to contain_exactly(merge_request3, merge_request4)
+      expect(merge_requests).to contain_exactly(merge_request3, merge_request4)
     end
   end
 
   describe '.with_existing_approval' do
-    let_it_be(:project) { create(:project, :repository) }
-    let_it_be(:other_project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project) }
+    let_it_be(:other_project) { create(:project) }
     let_it_be(:approver1) { create(:user) }
     let_it_be(:approver2) { create(:user) }
 
     let_it_be(:merge_request_with_approval) do
-      create(:merge_request, source_project: project, source_branch: 'fix')
+      create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'fix')
     end
 
     let_it_be(:merge_request_with_multiple_approvals) do
-      create(:merge_request, source_project: other_project, target_project: other_project)
+      create(:merge_request, :skip_diff_creation, source_project: other_project, target_project: other_project)
     end
 
     let_it_be(:merge_request_without_approval) do
-      create(:merge_request, source_project: project, source_branch: 'fix', target_branch: 'staging')
+      create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'fix',
+        target_branch: 'staging')
     end
 
     subject(:scope) { MergeRequest.with_existing_approval }

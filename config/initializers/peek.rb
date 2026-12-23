@@ -27,9 +27,3 @@ Peek.into Peek::Views::Tracing if Labkit::Tracing.tracing_url_enabled?
 # via setup_subscribers, which is called in the initializer.
 # See https://github.com/peek/peek/blob/master/lib/peek/views/view.rb
 Peek.views
-
-ActiveSupport::Notifications.subscribe('format_response.grape') do |_name, _start, _finish, _id, payload|
-  if request_id = payload[:env]['action_dispatch.request_id']
-    Peek.adapter.save(request_id)
-  end
-end

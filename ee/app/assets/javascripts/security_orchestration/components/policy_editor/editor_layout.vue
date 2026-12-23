@@ -19,6 +19,10 @@ import DimDisableContainer from 'ee/security_orchestration/components/policy_edi
 import ScopeSection from 'ee/security_orchestration/components/policy_editor/scope/scope_section.vue';
 import PanelResizer from '~/vue_shared/components/panel_resizer.vue';
 import EditorLayoutCollapseHeader from 'ee/security_orchestration/components/policy_editor/editor_layout_collapse_header.vue';
+import {
+  POLICY_LIMITS_LOAD_ERROR,
+  securityPolicyLimitsMixin,
+} from 'ee/security_orchestration/security_policy_limits';
 import { NAMESPACE_TYPES } from '../../constants';
 import { APPROVAL_POLICY_TYPE, POLICY_TYPE_COMPONENT_OPTIONS } from '../constants';
 import {
@@ -44,6 +48,7 @@ const { scanExecution, legacyApproval, approval, vulnerabilityManagement, pipeli
 const POLICY_EDITOR_SPLIT_VIEW_WIDTH_LOCAL_STORAGE_KEY = 'policies_editor_split_view_width';
 
 export default {
+  name: 'EditorLayout',
   SPLIT_VIEW_MAX_WIDTH,
   SPLIT_VIEW_MIN_WIDTH,
   RULE_SECTION_INITIAL_WIDTH,
@@ -52,25 +57,10 @@ export default {
   RULE_SECTION_MAX_WIDTH,
   i18n: {
     DELETE_MODAL_CONFIG,
+    POLICY_LIMITS_LOAD_ERROR,
     POLICY_RUN_TIME_MESSAGE,
     POLICY_RUN_TIME_TOOLTIP,
     SCOPE_LABEL,
-    description: __('Description'),
-    failedValidationText: __('This field is required'),
-    name: __('Name'),
-    newProjectInfo: s__(
-      'SecurityOrchestration|A new project will be created to be used to store security policies. If a project already exists with security policies, link it via the policy list page.',
-    ),
-    toggleLabel: s__('SecurityOrchestration|Policy status'),
-    yamlPreview: s__('SecurityOrchestration|.yaml preview'),
-    rulesHeader: s__('SecurityOrchestration|Rules'),
-    yamlHeader: s__('SecurityOrchestration|Yaml'),
-    resizerLabel: s__("SecurityOrchestration|Drag with a mouse to adjust editor's width"),
-    saveExistingPolicyText: s__('SecurityOrchestration|Update via merge request'),
-    saveNewPolicyText: __('Configure with a merge request'),
-    saveNewProjectAndPolicyText: s__(
-      'SecurityOrchestration|Create new project with the new policy',
-    ),
   },
   STATUS_OPTIONS: [
     { value: true, text: __('Enabled') },
@@ -95,20 +85,8 @@ export default {
     ),
   },
   directives: { GlModal: GlModalDirective, GlTooltip: GlTooltipDirective },
-  inject: [
-    'assignedPolicyProject',
-    'namespaceType',
-    'policiesPath',
-    'maxActiveScanExecutionPoliciesReached',
-    'maxScanExecutionPoliciesAllowed',
-    'maxActiveScanResultPoliciesReached',
-    'maxScanResultPoliciesAllowed',
-    'maxActiveVulnerabilityManagementPoliciesReached',
-    'maxVulnerabilityManagementPoliciesAllowed',
-    'maxActivePipelineExecutionPoliciesReached',
-    'maxPipelineExecutionPoliciesAllowed',
-    'policyEditorEnabled',
-  ],
+  mixins: [securityPolicyLimitsMixin()],
+  inject: ['assignedPolicyProject', 'namespaceType', 'policiesPath', 'policyEditorEnabled'],
   props: {
     defaultEditorMode: {
       type: String,
@@ -178,11 +156,11 @@ export default {
       return this.ruleWidth !== RULE_SECTION_INITIAL_WIDTH;
     },
     computedRuleWidth() {
-      return this.hasNewSplitView ? { width: `${this.ruleWidth}px` } : {};
+      return this.hasNewSplitView ? { '--rule-section-width': `${this.ruleWidth}px` } : {};
     },
     computedYamlWidth() {
       const width = this.$options.SPLIT_VIEW_MAX_WIDTH - this.ruleWidth;
-      return this.hasNewSplitView ? { width: `${width}px` } : {};
+      return this.hasNewSplitView ? { '--yaml-section-width': `${width}px` } : {};
     },
     hasNewSplitView() {
       return this.policyEditorEnabled;
@@ -202,39 +180,27 @@ export default {
         (policy) => policy.urlParameter === this.policy.type,
       );
     },
-    policyLimitArgs() {
+    policyTypeLimits() {
       switch (this.policyType) {
         case scanExecution:
-          return {
-            policyLimitReached: this.maxActiveScanExecutionPoliciesReached,
-            policyLimit: this.maxScanExecutionPoliciesAllowed,
-          };
+          return this.securityPolicyLimits?.scanExecution;
         case legacyApproval:
         case approval:
-          return {
-            policyLimitReached: this.maxActiveScanResultPoliciesReached,
-            policyLimit: this.maxScanResultPoliciesAllowed,
-          };
+          return this.securityPolicyLimits?.approval;
         case vulnerabilityManagement:
-          return {
-            policyLimitReached: this.maxActiveVulnerabilityManagementPoliciesReached,
-            policyLimit: this.maxVulnerabilityManagementPoliciesAllowed,
-          };
+          return this.securityPolicyLimits?.vulnerabilityManagement;
         case pipelineExecution:
-          return {
-            policyLimitReached: this.maxActivePipelineExecutionPoliciesReached,
-            policyLimit: this.maxPipelineExecutionPoliciesAllowed,
-          };
+          return this.securityPolicyLimits?.pipelineExecution;
         default:
-          return {};
+          return null;
       }
     },
     policyLimitDetails() {
-      const { policyLimit, policyLimitReached } = this.policyLimitArgs;
+      const { maxAllowed, maxActiveReached } = this.policyTypeLimits || {};
       return getPolicyLimitDetails({
         type: this.policyType?.text?.toLowerCase() || scanExecution.text.toLowerCase(),
-        policyLimit,
-        policyLimitReached,
+        policyLimit: maxAllowed,
+        policyLimitReached: maxActiveReached,
         initialValue: this.isInitiallyEnabled,
       });
     },
@@ -248,12 +214,12 @@ export default {
     },
     saveButtonText() {
       if (this.isEditing) {
-        return this.$options.i18n.saveExistingPolicyText;
+        return s__('SecurityOrchestration|Update via merge request');
       }
 
       return this.hasSPP
-        ? this.$options.i18n.saveNewPolicyText
-        : this.$options.i18n.saveNewProjectAndPolicyText;
+        ? __('Configure with a merge request')
+        : s__('SecurityOrchestration|Create new project with the new policy');
     },
     shouldShowRuleEditor() {
       return this.selectedEditorMode === EDITOR_MODE_RULE;
@@ -291,6 +257,9 @@ export default {
     },
     updateYaml(manifest) {
       this.$emit('update-yaml', manifest);
+    },
+    onSizeUpdate(size) {
+      this.ruleWidth = size;
     },
     cacheTreeListWidth(size) {
       localStorage.setItem(POLICY_EDITOR_SPLIT_VIEW_WIDTH_LOCAL_STORAGE_KEY, size);
@@ -333,7 +302,7 @@ export default {
 
 <template>
   <section :class="layoutClass" class="gl-mt-6 gl-flex gl-flex-col @lg/panel:gl-grid">
-    <div class="gl-mb-5">
+    <div class="gl-mb-5 @lg/panel:gl-mb-0">
       <div
         v-if="!hasNewSplitView"
         class="gl-mb-6 gl-border-b-1 gl-border-default gl-pb-6 gl-border-b-solid"
@@ -342,7 +311,7 @@ export default {
       </div>
       <div class="gl-flex gl-flex-col @lg/panel:gl-flex-row">
         <section
-          class="gl-w-full"
+          class="security-policies-rule-section gl-w-full"
           data-testid="rule-section"
           :class="{ 'gl-relative @lg/panel:gl-pr-6': hasNewSplitView }"
           :style="computedRuleWidth"
@@ -351,92 +320,101 @@ export default {
             v-if="hasNewSplitView"
             class="gl-mb-4 gl-hidden @lg/panel:gl-flex"
             :has-reset-button="hasResetButton"
-            :header="$options.i18n.rulesHeader"
+            :header="s__('SecurityOrchestration|Rules')"
             :collapsed="ruleCollapsed"
             @reset-size="resetToDefaultSize"
             @toggle="collapseRule"
           />
-          <slot name="modal"></slot>
+          <slot name="modal" />
           <div v-if="shouldShowRuleEditor && !ruleCollapsed" data-testid="rule-editor">
             <gl-alert v-if="hasParsingError" class="gl-mb-5" variant="warning" :dismissible="false">
               {{ parsingError }}
             </gl-alert>
-
-            <gl-form-group
-              :label="$options.i18n.name"
-              label-for="policyName"
-              :invalid-feedback="$options.i18n.failedValidationText"
+            <gl-alert
+              v-if="securityPolicyLimitsFailed"
+              class="gl-mb-5"
+              variant="warning"
+              :dismissible="false"
+              data-testid="policy-limits-alert"
             >
-              <gl-form-input
-                id="policyName"
-                data-testid="policy-name-text"
+              {{ $options.i18n.POLICY_LIMITS_LOAD_ERROR }}
+            </gl-alert>
+
+            <slot name="policy-details">
+              <gl-form-group
+                :label="__('Name')"
+                label-for="policyName"
+                :invalid-feedback="__('This field is required')"
+              >
+                <gl-form-input
+                  id="policyName"
+                  data-testid="policy-name-text"
+                  :disabled="hasParsingError"
+                  :state="hasValidName || !showValidation"
+                  :value="policy.name"
+                  required
+                  @input="updateProperty('name', $event)"
+                />
+              </gl-form-group>
+
+              <gl-form-group :label="__('Description')" label-for="policyDescription" optional>
+                <gl-form-textarea
+                  id="policyDescription"
+                  data-testid="policy-description-text"
+                  :disabled="hasParsingError"
+                  :value="policy.description"
+                  no-resize
+                  @input="updateProperty('description', $event)"
+                />
+              </gl-form-group>
+
+              <gl-form-group
+                :label="s__('SecurityOrchestration|Policy status')"
                 :disabled="hasParsingError"
-                :state="hasValidName || !showValidation"
-                :value="policy.name"
-                required
-                @input="updateProperty('name', $event)"
-              />
-            </gl-form-group>
+                class="gl-mb-0"
+              >
+                <gl-form-radio-group
+                  v-gl-tooltip="{
+                    disabled: !policyLimitDetails.radioButton.disabled,
+                    title: policyLimitDetails.radioButton.text,
+                  }"
+                  class="gl-inline-block"
+                  data-testid="policy-status-selection"
+                  :options="$options.STATUS_OPTIONS"
+                  :disabled="hasParsingError || policyLimitDetails.radioButton.disabled"
+                  :checked="policy.enabled"
+                  @change="updateProperty('enabled', $event)"
+                />
+              </gl-form-group>
 
-            <gl-form-group
-              :label="$options.i18n.description"
-              label-for="policyDescription"
-              optional
-            >
-              <gl-form-textarea
-                id="policyDescription"
-                data-testid="policy-description-text"
-                :disabled="hasParsingError"
-                :value="policy.description"
-                no-resize
-                @input="updateProperty('description', $event)"
-              />
-            </gl-form-group>
+              <slot name="additional-status" />
+            </slot>
 
-            <gl-form-group
-              :label="$options.i18n.toggleLabel"
-              :disabled="hasParsingError"
-              class="gl-mb-0"
-            >
-              <gl-form-radio-group
-                v-gl-tooltip="{
-                  disabled: !policyLimitDetails.radioButton.disabled,
-                  title: policyLimitDetails.radioButton.text,
-                }"
-                class="gl-inline-block"
-                :options="$options.STATUS_OPTIONS"
-                :disabled="hasParsingError || policyLimitDetails.radioButton.disabled"
-                :checked="policy.enabled"
-                @change="updateProperty('enabled', $event)"
-              />
-            </gl-form-group>
+            <slot name="policy-scope">
+              <dim-disable-container :disabled="hasParsingError">
+                <template #title>
+                  <h4>{{ $options.i18n.SCOPE_LABEL }}</h4>
+                </template>
 
-            <slot name="additional-status"></slot>
+                <template #disabled>
+                  <div class="gl-rounded-base gl-bg-subtle gl-p-6"></div>
+                </template>
 
-            <dim-disable-container :disabled="hasParsingError">
-              <template #title>
-                <h4>{{ $options.i18n.SCOPE_LABEL }}</h4>
-              </template>
+                <scope-section
+                  :policy-scope="policy.policy_scope"
+                  @changed="updateProperty('policy_scope', $event)"
+                  @remove="removeProperty('policy_scope')"
+                />
+              </dim-disable-container>
+            </slot>
 
-              <template #disabled>
-                <div class="gl-rounded-base gl-bg-subtle gl-p-6"></div>
-              </template>
-
-              <scope-section
-                :policy-scope="policy.policy_scope"
-                @changed="updateProperty('policy_scope', $event)"
-                @remove="removeProperty('policy_scope')"
-              />
-            </dim-disable-container>
-
-            <slot name="actions-first"></slot>
-            <slot name="rules"></slot>
-            <slot name="actions"></slot>
-            <slot name="settings"></slot>
+            <slot name="actions-first" />
+            <slot name="rules" />
+            <slot name="actions" />
+            <slot name="settings" />
           </div>
           <yaml-editor
             v-if="shouldShowYamlEditor"
-            data-testid="policy-yaml-editor"
             :policy-type="policy.type"
             :value="yamlEditorValue"
             :read-only="false"
@@ -444,21 +422,23 @@ export default {
           />
 
           <panel-resizer
-            v-if="!yamlCollapsed && !ruleCollapsed"
+            v-if="hasNewSplitView && !yamlCollapsed && !ruleCollapsed"
             custom-class="security-policies-drag-handle"
             class="gl-hidden @lg/panel:gl-block"
-            :size.sync="ruleWidth"
             :start-size="ruleWidth"
             :min-size="$options.SPLIT_VIEW_MIN_WIDTH"
             :max-size="$options.RULE_SECTION_INITIAL_WIDTH"
             side="right"
+            @update:size="onSizeUpdate"
             @resize-end="cacheTreeListWidth"
             @reset-size="resetToDefaultSize"
           >
             <template #thumbnail>
               <gl-button
                 class="security-policies-drag-thumbnail !gl-min-h-7 !gl-min-w-5 !gl-rounded-none !gl-border-0 !gl-bg-strong"
-                :aria-label="$options.i18n.resizerLabel"
+                :aria-label="
+                  s__('SecurityOrchestration|Drag with a mouse to adjust editor\'s width')
+                "
                 icon="grip"
                 size="small"
               />
@@ -475,53 +455,58 @@ export default {
         <gl-icon v-gl-tooltip="$options.i18n.POLICY_RUN_TIME_TOOLTIP" name="information-o" />
         {{ $options.i18n.POLICY_RUN_TIME_MESSAGE }}
       </p>
+    </div>
+
+    <div
+      class="security-policies-actions gl-order-last gl-flex gl-flex-col gl-flex-wrap gl-items-baseline gl-gap-3 @lg/panel:gl-self-start"
+      :class="{ 'security-policies-actions-sidebar': ruleCollapsed }"
+    >
+      <p
+        v-if="shouldShowRuntimeMessage && hasNewSplitView"
+        class="gl-mb-0 gl-mt-5"
+        data-testid="scan-result-policy-run-time-info"
+      >
+        <gl-icon v-gl-tooltip="$options.i18n.POLICY_RUN_TIME_TOOLTIP" name="information-o" />
+        {{ $options.i18n.POLICY_RUN_TIME_MESSAGE }}
+      </p>
+
+      <p v-if="!hasSPP" class="gl-mb-0 gl-mt-5" data-testid="no-spp-info">
+        <gl-icon name="information-o" />
+        {{
+          s__(
+            'SecurityOrchestration|A new project will be created to be used to store security policies. If a project already exists with security policies, link it via the policy list page.',
+          )
+        }}
+      </p>
 
       <div
-        class="security-policies-actions gl-flex gl-flex-col gl-flex-wrap gl-items-baseline gl-gap-3"
-        :class="{ 'security-policies-actions-sidebar': ruleCollapsed }"
+        class="gl-mt-5 gl-flex gl-w-full gl-flex-wrap gl-gap-3"
+        :class="{ '!gl-mt-3': shouldShowRuntimeMessage }"
       >
-        <p
-          v-if="shouldShowRuntimeMessage && hasNewSplitView"
-          class="gl-mb-0 gl-mt-5"
-          data-testid="scan-result-policy-run-time-info"
+        <gl-button
+          type="submit"
+          variant="confirm"
+          data-testid="save-policy"
+          :loading="isUpdatingPolicy"
+          @click="savePolicy"
         >
-          <gl-icon v-gl-tooltip="$options.i18n.POLICY_RUN_TIME_TOOLTIP" name="information-o" />
-          {{ $options.i18n.POLICY_RUN_TIME_MESSAGE }}
-        </p>
+          {{ saveButtonText }}
+        </gl-button>
+        <gl-button category="secondary" :href="policiesPath">
+          {{ __('Cancel') }}
+        </gl-button>
 
-        <p v-if="!hasSPP" class="gl-mb-0 gl-mt-5" data-testid="no-spp-info">
-          <gl-icon name="information-o" /> {{ $options.i18n.newProjectInfo }}
-        </p>
-
-        <div
-          class="gl-mt-5 gl-flex gl-w-full gl-grow gl-flex-wrap gl-gap-3"
-          :class="{ '!gl-mt-3': shouldShowRuntimeMessage }"
+        <gl-button
+          v-if="isEditing"
+          v-gl-modal="'delete-modal'"
+          class="gl-self-end @md/panel:gl-ml-auto"
+          category="secondary"
+          variant="danger"
+          data-testid="delete-policy"
+          :loading="isRemovingPolicy"
         >
-          <gl-button
-            type="submit"
-            variant="confirm"
-            data-testid="save-policy"
-            :loading="isUpdatingPolicy"
-            @click="savePolicy"
-          >
-            {{ saveButtonText }}
-          </gl-button>
-          <gl-button category="secondary" :href="policiesPath">
-            {{ __('Cancel') }}
-          </gl-button>
-
-          <gl-button
-            v-if="isEditing"
-            v-gl-modal="'delete-modal'"
-            class="gl-self-end @md/panel:gl-ml-auto"
-            category="secondary"
-            variant="danger"
-            data-testid="delete-policy"
-            :loading="isRemovingPolicy"
-          >
-            {{ s__('SecurityOrchestration|Delete policy') }}
-          </gl-button>
-        </div>
+          {{ s__('SecurityOrchestration|Delete policy') }}
+        </gl-button>
       </div>
     </div>
 
@@ -536,7 +521,7 @@ export default {
         class="security-policies-preview security-policies-bg-subtle gl-p-5"
         data-testid="rule-editor-preview"
       >
-        <h5>{{ $options.i18n.yamlPreview }}</h5>
+        <h5>{{ s__('SecurityOrchestration|.yaml preview') }}</h5>
         <pre
           class="security-policies-bg-subtle gl-whitespace-pre-wrap gl-border-none gl-p-0"
           :class="{ 'gl-opacity-5': hasParsingError }"
@@ -548,14 +533,13 @@ export default {
           v-if="hasNewSplitView"
           class="gl-mb-4"
           is-right
-          :header="$options.i18n.yamlHeader"
+          :header="s__('SecurityOrchestration|Yaml')"
           :collapsed="yamlCollapsed"
           @toggle="collapseYaml"
         />
 
         <yaml-editor
           v-if="!yamlCollapsed"
-          data-testid="policy-yaml-editor"
           :policy-type="policy.type"
           :value="yamlEditorValue"
           :read-only="false"

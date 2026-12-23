@@ -3,19 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
-  let(:group) { create(:group) }
-  let(:user) { create(:user) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:group) { create(:group, owners: user) }
 
   describe 'GET /groups/:id/variables/:key' do
-    let!(:variable) { create(:ci_group_variable, group: group) }
-
-    before do
-      group.add_owner(user)
-    end
+    let_it_be(:variable) { create(:ci_group_variable, group: group) }
 
     context 'when there are two variables with the same key on different environments' do
-      let!(:var1) { create(:ci_group_variable, group: group, key: 'key1', environment_scope: 'staging') }
-      let!(:var2) { create(:ci_group_variable, group: group, key: 'key1', environment_scope: 'production') }
+      let_it_be(:var1) { create(:ci_group_variable, group: group, key: 'key1', environment_scope: 'staging') }
+      let_it_be(:var2) { create(:ci_group_variable, group: group, key: 'key1', environment_scope: 'production') }
 
       context 'when filter[environment_scope] is not passed' do
         it 'returns 409' do
@@ -59,7 +55,7 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
   end
 
   describe 'POST /groups/:id/variables' do
-    context 'scoped variables' do
+    context 'with scoped variables' do
       let(:params) do
         {
           key: 'KEY',
@@ -71,11 +67,10 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
       subject(:create_variable) { post api("/groups/#{group.id}/variables", user), params: params }
 
       before do
-        group.add_owner(user)
         stub_licensed_features(group_scoped_ci_variables: scoped_variables_available)
       end
 
-      context ':group_scoped_ci_variables licensed feature is available' do
+      context 'when :group_scoped_ci_variables licensed feature is available' do
         let(:scoped_variables_available) { true }
 
         it 'creates a variable with the provided environment scope' do
@@ -85,7 +80,7 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
           expect(json_response['environment_scope']).to eq('production')
         end
 
-        context 'a variable with the same key and scope exists already' do
+        context 'when a variable with the same key and scope exists already' do
           let!(:variable) { create(:ci_group_variable, group: group, key: 'KEY', environment_scope: 'production') }
 
           it 'does not create a variable' do
@@ -96,7 +91,7 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
         end
       end
 
-      context ':group_scoped_ci_variables licensed feature is not available' do
+      context 'when :group_scoped_ci_variables licensed feature is not available' do
         let(:scoped_variables_available) { false }
 
         it 'creates a variable, but does not use the provided environment scope' do
@@ -106,7 +101,7 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
           expect(json_response['environment_scope']).to eq('*')
         end
 
-        context 'a variable with the same key and scope exists already' do
+        context 'when a variable with the same key and scope exists already' do
           let!(:variable) { create(:ci_group_variable, group: group, key: 'KEY', environment_scope: '*') }
 
           it 'does not create a variable' do
@@ -120,17 +115,16 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
   end
 
   describe 'PUT /groups/:id/variables/:key' do
-    let!(:variable) { create(:ci_group_variable, group: group, environment_scope: '*') }
+    let_it_be_with_reload(:variable) { create(:ci_group_variable, group: group, environment_scope: '*') }
 
     subject(:update_variable) { put api("/groups/#{group.id}/variables/#{variable.key}", user), params: { environment_scope: 'production' } }
 
-    context 'scoped variables' do
+    context 'with scoped variables' do
       before do
-        group.add_owner(user)
         stub_licensed_features(group_scoped_ci_variables: scoped_variables_available)
       end
 
-      context ':group_scoped_ci_variables licensed feature is available' do
+      context 'when :group_scoped_ci_variables licensed feature is available' do
         let(:scoped_variables_available) { true }
 
         it 'updates the variable' do
@@ -141,7 +135,7 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
           expect(json_response['environment_scope']).to eq('production')
         end
 
-        context 'a variable with the same key and scope exists already' do
+        context 'when a variable with the same key and scope exists already' do
           let!(:conflicting_variable) { create(:ci_group_variable, group: group, key: variable.key, environment_scope: 'production') }
 
           it 'does not update the variable' do
@@ -153,8 +147,10 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
         end
 
         context 'when there are two variables with the same key on different environments' do
-          let!(:var1) { create(:ci_group_variable, group: group, key: 'key1', environment_scope: 'staging') }
-          let!(:var2) { create(:ci_group_variable, group: group, key: 'key1', environment_scope: 'production') }
+          let_it_be(:var1) { create(:ci_group_variable, group: group, key: 'key1', environment_scope: 'staging') }
+          let_it_be_with_reload(:var2) do
+            create(:ci_group_variable, group: group, key: 'key1', environment_scope: 'production')
+          end
 
           # Naturally we would expect a 409 (conflict) here, but
           # the PUT endpoint was originally introduced without
@@ -192,7 +188,7 @@ RSpec.describe API::GroupVariables, feature_category: :pipeline_composition do
         end
       end
 
-      context ':group_scoped_ci_variables licensed feature is not available' do
+      context 'when :group_scoped_ci_variables licensed feature is not available' do
         let(:scoped_variables_available) { false }
 
         it 'does not update the variable' do

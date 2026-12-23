@@ -2,9 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::Duo::EnableCodeReviewFlowService, feature_category: :duo_code_review do
-  let_it_be(:owner) { create(:user) }
-  let_it_be_with_reload(:namespace) { create(:group, creator: owner) }
+RSpec.describe GitlabSubscriptions::Duo::EnableCodeReviewFlowService, feature_category: :dap_code_review do
+  let_it_be(:default_organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- foundational flows are only seeded in the default organization
+  let_it_be_with_reload(:owner) { create(:user) }
+  let_it_be_with_reload(:namespace) { create(:group, creator: owner, organization: default_organization) }
 
   subject(:result) { described_class.new(namespace: namespace).execute }
 
@@ -68,6 +69,14 @@ RSpec.describe GitlabSubscriptions::Duo::EnableCodeReviewFlowService, feature_ca
       it_behaves_like 'does not enable the flow'
     end
 
+    context 'when the namespace has no active owner' do
+      before do
+        owner.block!
+      end
+
+      it_behaves_like 'does not enable the flow'
+    end
+
     context 'when enable_duo_code_review_by_default is not pending' do
       before do
         namespace.namespace_settings.enable_duo_code_review_by_default_never!
@@ -81,16 +90,29 @@ RSpec.describe GitlabSubscriptions::Duo::EnableCodeReviewFlowService, feature_ca
     end
 
     context 'when enable_duo_code_review_by_default is pending' do
+      let(:sync_result) { ServiceResponse.success(payload: { failures: [] }) }
+
       before do
         namespace.namespace_settings.enable_duo_code_review_by_default_pending!
+
+        allow_next_instance_of(
+          Ai::Catalog::Flows::SyncFoundationalFlowsService, namespace, current_user: owner
+        ) do |service|
+          allow(service).to receive(:execute).and_return(sync_result)
+        end
       end
 
       context 'when all steps succeed' do
-        it 'seeds foundational flows for the namespace organization' do
-          expect_next_instance_of(
-            Ai::Catalog::Flows::SeedFoundationalFlowsService,
-            organization: namespace.organization
-          ) do |service|
+        it 'cascades the settings as the namespace owner' do
+          expect(Ai::CascadeDuoSettingsService).to receive(:new)
+            .with(a_hash_including(auto_duo_code_review_enabled: true), current_user: owner)
+            .and_call_original
+
+          result
+        end
+
+        it 'seeds foundational flows' do
+          expect_next_instance_of(Ai::Catalog::Flows::SeedFoundationalFlowsService) do |service|
             expect(service).to receive(:execute).and_return(ServiceResponse.success)
           end
 
@@ -117,6 +139,58 @@ RSpec.describe GitlabSubscriptions::Duo::EnableCodeReviewFlowService, feature_ca
             .to change { namespace.namespace_settings.reload.enable_duo_code_review_by_default }
             .from('pending')
             .to('enabled')
+        end
+      end
+
+      context 'when the Code Review flow is not provisioned' do
+        let(:sync_result) { ServiceResponse.success(payload: { failures: [{ reason: :actor_not_allowed }] }) }
+
+        it 'returns an error without enabling anything' do
+          expect(Ai::CascadeDuoSettingsService).not_to receive(:new)
+          expect { result }.not_to change { ::Ai::Catalog::EnabledFoundationalFlow.count }
+          expect(result).to be_error
+          expect(result.reason).to eq(:code_review_flow_not_provisioned)
+          expect(namespace.namespace_settings.reload).to be_enable_duo_code_review_by_default_pending
+        end
+      end
+
+      context 'when provisioning the Code Review flow raises an error' do
+        before do
+          allow_next_instance_of(
+            Ai::Catalog::Flows::SyncFoundationalFlowsService, namespace, current_user: owner
+          ) do |service|
+            allow(service).to receive(:execute).and_raise(RuntimeError, 'Unexpected error')
+          end
+        end
+
+        it 'returns an error without enabling anything' do
+          expect { result }.not_to change { ::Ai::Catalog::EnabledFoundationalFlow.count }
+          expect(result).to be_error
+          expect(namespace.namespace_settings.reload).to be_enable_duo_code_review_by_default_pending
+        end
+
+        it 'restores the previous flow selection and returns the raised error' do
+          previous_flow = create(:ai_catalog_item, :with_foundational_flow_reference, :public,
+            organization: default_organization)
+          create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace,
+            catalog_item: previous_flow)
+
+          expect(result.message).to eq('Unexpected error')
+          expect(namespace.enabled_foundational_flow_records.reload.pluck(:catalog_item_id))
+            .to contain_exactly(previous_flow.id)
+        end
+      end
+
+      context 'when reading the current flow selection raises an error' do
+        before do
+          allow(namespace).to receive(:enabled_flow_catalog_item_ids).and_raise(RuntimeError, 'Unexpected error')
+        end
+
+        it 'returns the error without changing the flow selection' do
+          expect(Ai::Catalog::FoundationalFlows::SyncService).not_to receive(:new)
+
+          expect(result).to be_error
+          expect(result.message).to eq('Unexpected error')
         end
       end
 

@@ -58,8 +58,13 @@ module Elastic
           enabled_analyzers = custom_analyzers_enabled
 
           [].tap do |analyzers|
-            analyzers << 'smartcn' if enabled_analyzers.include?('smartcn') && ::Gitlab::CurrentSettings.elasticsearch_analyzers_smartcn_search
-            analyzers << 'kuromoji' if enabled_analyzers.include?('kuromoji') && ::Gitlab::CurrentSettings.elasticsearch_analyzers_kuromoji_search
+            if enabled_analyzers.include?('smartcn') && ::Gitlab::CurrentSettings.elasticsearch_analyzers_smartcn_search
+              analyzers << 'smartcn'
+            end
+
+            if enabled_analyzers.include?('kuromoji') && ::Gitlab::CurrentSettings.elasticsearch_analyzers_kuromoji_search
+              analyzers << 'kuromoji'
+            end
           end
         end
       end

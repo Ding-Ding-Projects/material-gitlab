@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['AiMessage'], feature_category: :duo_chat do
+RSpec.describe GitlabSchema.types['AiMessage'], feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:current_user) { build_stubbed(:user) }

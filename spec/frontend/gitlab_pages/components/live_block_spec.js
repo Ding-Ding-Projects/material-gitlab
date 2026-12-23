@@ -11,10 +11,11 @@ Vue.use(VueApollo);
 describe('PagesLiveBlock', () => {
   let wrapper;
 
-  const createComponent = ({ provide = {} } = {}) => {
+  const createComponent = ({ provide = {}, deployment = primaryDeployment } = {}) => {
     wrapper = mountExtended(LiveBlock, {
       propsData: {
-        deployment: primaryDeployment,
+        deployment,
+        isLoading: false,
       },
       provide: {
         projectFullPath: 'my-group/my-project',
@@ -60,20 +61,39 @@ describe('PagesLiveBlock', () => {
       expect(findVisitSite().attributes('href')).toBe(primaryDeployment.url);
     });
 
-    it('uses primaryDomain when set', () => {
+    describe('when primaryDomain is set', () => {
       const primaryDomain = 'https://primary.domain';
 
-      createComponent({
-        provide: {
-          primaryDomain,
-        },
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            primaryDomain,
+          },
+        });
       });
 
-      expect(findHeading().text().replace(/\s+/g, ' ')).toBe(
-        `Your Pages site is live at ${primaryDomain} 🎉`,
-      );
-      expect(findHeadingLink().attributes('href')).toBe(primaryDomain);
-      expect(findVisitSite().attributes('href')).toBe(primaryDomain);
+      it('uses primaryDomain', () => {
+        expect(findHeading().text().replace(/\s+/g, ' ')).toBe(
+          `Your Pages site is live at ${primaryDomain} 🎉`,
+        );
+        expect(findHeadingLink().attributes('href')).toBe(primaryDomain);
+        expect(findVisitSite().attributes('href')).toBe(primaryDomain);
+      });
+    });
+  });
+
+  describe('when the deployment has no CI build', () => {
+    beforeEach(() => {
+      createComponent({ deployment: { ...primaryDeployment, ciBuildId: null } });
+    });
+
+    it('does not render the deploy job link', () => {
+      expect(findDeployJobNumber().exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Deploy job');
+    });
+
+    it('still renders updated at', () => {
+      expect(findUpdatedAt().props('time')).toBe(primaryDeployment.updatedAt);
     });
   });
 });

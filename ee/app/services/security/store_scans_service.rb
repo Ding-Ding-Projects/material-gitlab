@@ -4,19 +4,23 @@ module Security
   class StoreScansService
     include ::Gitlab::Utils::StrongMemoize
 
-    def self.execute(pipeline)
-      new(pipeline).execute
+    def self.execute(pipeline, lease_owner: nil)
+      new(pipeline, lease_owner: lease_owner).execute
     end
 
-    def initialize(pipeline)
+    def initialize(pipeline, lease_owner: nil)
       @pipeline = pipeline
+      @lease_owner = lease_owner
     end
 
     def execute
       return if already_purged?
 
+      ensure_default_tracked_context
+
       store_security_scans
       store_sbom_scans
+      ::Security::AgenticAnalyzer.record_scan(pipeline) if security_report_artifacts.key?('sast')
 
       schedule_store_reports_worker
       schedule_scan_security_report_secrets_worker
@@ -27,13 +31,13 @@ module Security
 
     private
 
-    attr_reader :pipeline
+    attr_reader :pipeline, :lease_owner
 
     delegate :project, to: :pipeline, private: true
 
     def store_security_scans
       security_report_artifacts.map do |file_type, artifacts|
-        StoreGroupedScansService.execute(artifacts, pipeline, file_type)
+        StoreGroupedScansService.execute(artifacts, pipeline, file_type, lease_owner: lease_owner)
       end
     end
 
@@ -41,7 +45,7 @@ module Security
       return [] if sbom_report_artifacts.blank?
 
       sbom_report_artifacts.map do |file_type, artifacts|
-        StoreGroupedSbomScansService.execute(artifacts, pipeline, file_type)
+        StoreGroupedSbomScansService.execute(artifacts, pipeline, file_type, lease_owner: lease_owner)
       end
     end
 
@@ -49,10 +53,48 @@ module Security
       pipeline.security_scans.purged.any?
     end
 
+    # Failsafe for https://gitlab.com/gitlab-org/gitlab/-/issues/612930.
+    #
+    # A project's default branch is meant to have a tracked context created up front by
+    # the project-created handler. When that did not happen (an older project predating the
+    # handler, or a missed event), the default context does not exist when the store phase
+    # resolves it. The store phase resolves the context find-only, gets nil, and stores the
+    # findings with context-unaware (v1) UUIDs. Ingestion then find-or-creates the default
+    # context (v2) and re-parses with context-aware (v2) UUIDs, so the ingestion join misses
+    # on every finding and the whole slice is dropped.
+    #
+    # Creating the default context here, before the findings are stored, closes the hole: the
+    # store phase resolves the freshly created context and both phases agree on v2. This keeps
+    # the default branch on v2 (the intended end state) rather than falling back to v1.
+    #
+    # Retry contention before storing any findings, so storage and ingestion agree on UUIDs.
+    # Other failures retain the best-effort fallback to legacy behavior.
+    #
+    # Not gated on VAC: ingestion creates the v2 default context whether or not VAC is on.
+    def ensure_default_tracked_context
+      return unless pipeline.default_branch?
+      return if Security::ProjectTrackedContext.for_pipeline(pipeline).tracked.exists?
+
+      result = Security::ProjectTrackedContexts::FindOrCreateService.from_pipeline(pipeline).execute!
+
+      return if result.success?
+
+      Gitlab::AppJsonLogger.warn(
+        class: self.class.name,
+        message: 'Failed to ensure default tracked context before storing scans',
+        error_message: result.message,
+        project_id: project.id,
+        pipeline_id: pipeline.id
+      )
+    end
+
     def grouped_report_artifacts
+      # rubocop:disable CodeReuse/ActiveRecord -- the preload matches how this service walks artifacts and it's a unique need
       pipeline.job_artifacts
         .security_reports(file_types: security_report_file_types)
+        .preload(:project, job: [:job_source, :pipeline])
         .group_by(&:file_type)
+      # rubocop:enable CodeReuse/ActiveRecord
     end
     strong_memoize_attr :grouped_report_artifacts
 
@@ -92,7 +134,14 @@ module Security
       return unless Security::Ingestion.ingest_pipeline?(pipeline)
 
       Gitlab::Redis::SharedState.with do |redis|
-        redis.set(Security::StoreSecurityReportsByProjectWorker.cache_key(project_id: project.id), pipeline.id)
+        if Security::AgenticAnalyzer.default_branch_scan?(pipeline)
+          # A business logic security scan pipeline gets its own slot, so it and the regular
+          # default-branch pipeline cannot overwrite each other before the worker runs.
+          Security::StoreSecurityReportsByProjectWorker.store_agentic_scan_pipeline(redis, pipeline)
+        else
+          redis.set(Security::StoreSecurityReportsByProjectWorker.cache_key(project_id: project.id),
+            Security::StoreSecurityReportsByProjectWorker.slot_value(pipeline))
+        end
       end
 
       Security::StoreSecurityReportsByProjectWorker.perform_async(project.id)

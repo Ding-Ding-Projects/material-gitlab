@@ -25,16 +25,6 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
     it_behaves_like 'pushes saas feature', :group_project_permanent_deletion_confirmation
     it_behaves_like 'pushes dedicated feature', :group_project_permanent_deletion_confirmation
-
-    it 'pushes :secrets_manager_paid_experience with the root ancestor as actor',
-      feature_category: :secrets_management do
-      allow(controller).to receive(:push_frontend_feature_flag)
-
-      get :edit, params: { id: subgroup.to_param }
-
-      expect(controller).to have_received(:push_frontend_feature_flag)
-        .with(:secrets_manager_paid_experience, group)
-    end
   end
 
   describe 'GET #show' do
@@ -228,7 +218,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
     subject(:create_group) { post :create, params: { group: group_params } }
 
-    context 'authorization' do
+    context 'for authorization' do
       it 'allows an auditor with "can_create_group" set to true to create a group' do
         sign_in(create(:user, :auditor, can_create_group: true, organizations: [current_organization]))
 
@@ -258,7 +248,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         end
       end
 
-      context 'authenticated as an admin', :enable_admin_mode do
+      context 'when authenticated as an admin', :enable_admin_mode do
         let_it_be_with_reload(:user) { create(:admin) }
 
         where(:feature_enabled, :setting_enabled, :default_branch_protection) do
@@ -280,7 +270,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         end
       end
 
-      context 'authenticated a normal user' do
+      context 'when authenticated as a normal user' do
         where(:feature_enabled, :setting_enabled, :default_branch_protection) do
           false | false | Gitlab::Access::PROTECTION_NONE
           false | true  | Gitlab::Access::PROTECTION_NONE
@@ -332,6 +322,8 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
       end
 
       context 'when user is an admin with admin mode disabled' do
+        let(:user) { create(:admin) }
+
         it 'does not update max_pages_size' do
           request
 
@@ -344,87 +336,6 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
           request
 
           expect(group.reload.max_pages_size).to be_nil
-        end
-      end
-    end
-
-    context 'when `max_personal_access_token_lifetime` is specified' do
-      let_it_be(:managed_group) do
-        create(:group_with_managed_accounts, :private, max_personal_access_token_lifetime: 1)
-      end
-
-      let_it_be_with_reload(:user) { create(:user, :group_managed, managing_group: managed_group) }
-
-      let(:params) { { max_personal_access_token_lifetime: max_personal_access_token_lifetime } }
-      let(:max_personal_access_token_lifetime) { 10 }
-
-      subject(:update_group) do
-        put :update, params: { id: managed_group.to_param, group: params }
-      end
-
-      before_all do
-        managed_group.add_owner(user)
-      end
-
-      before do
-        allow_next_found_instance_of(Group) do |instance|
-          allow(instance).to receive(:enforced_group_managed_accounts?).and_return(true)
-        end
-
-        sign_in(user)
-      end
-
-      context 'without `personal_access_token_expiration_policy` licensed' do
-        before do
-          stub_licensed_features(personal_access_token_expiration_policy: false)
-        end
-
-        it 'does not update the attribute' do
-          expect { update_group }.not_to change { managed_group.reload.max_personal_access_token_lifetime }
-        end
-
-        it "doesn't call the update lifetime service" do
-          expect(::PersonalAccessTokens::Groups::UpdateLifetimeService).not_to receive(:new)
-
-          update_group
-        end
-      end
-
-      context 'with personal_access_token_expiration_policy licensed' do
-        before do
-          stub_licensed_features(personal_access_token_expiration_policy: true)
-        end
-
-        context 'when `max_personal_access_token_lifetime` is updated to a non-null value' do
-          it 'updates the attribute' do
-            update_group
-
-            expect(managed_group.reload.max_personal_access_token_lifetime).to eq(max_personal_access_token_lifetime)
-          end
-
-          it 'executes the update lifetime service' do
-            expect_next_instance_of(::PersonalAccessTokens::Groups::UpdateLifetimeService, managed_group) do |service|
-              expect(service).to receive(:execute)
-            end
-
-            update_group
-          end
-        end
-
-        context 'when `max_personal_access_token_lifetime` is updated to null value' do
-          let(:max_personal_access_token_lifetime) { nil }
-
-          it 'updates the attribute' do
-            update_group
-
-            expect(managed_group.reload.max_personal_access_token_lifetime).to eq(max_personal_access_token_lifetime)
-          end
-
-          it "doesn't call the update lifetime service" do
-            expect(::PersonalAccessTokens::Groups::UpdateLifetimeService).not_to receive(:new)
-
-            update_group
-          end
         end
       end
     end
@@ -445,7 +356,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         end
       end
 
-      context 'authenticated as admin', :enable_admin_mode do
+      context 'when authenticated as admin', :enable_admin_mode do
         let_it_be_with_reload(:user) { create(:admin) }
 
         where(:feature_enabled, :setting_enabled, :default_branch_protection) do
@@ -467,7 +378,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         end
       end
 
-      context 'authenticated as group owner' do
+      context 'when authenticated as group owner' do
         where(:feature_enabled, :setting_enabled, :default_branch_protection) do
           false | false | Gitlab::Access::PROTECTION_NONE
           false | true  | Gitlab::Access::PROTECTION_NONE
@@ -539,7 +450,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         end
       end
 
-      context 'authenticated as group owner' do
+      context 'when authenticated as group owner' do
         where(:feature_enabled, :prevent_forking_outside_group, :result) do
           false | false | nil
           false | true  | nil
@@ -567,7 +478,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
     end
 
     context 'when seat control is specified', :saas do
-      context 'authenticated as group owner' do
+      context 'when authenticated as group owner' do
         before_all do
           group.add_owner(user)
         end

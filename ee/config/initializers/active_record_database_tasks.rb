@@ -6,7 +6,7 @@ module ActiveRecord
       def migrate_status
         # rubocop:disable Database/MultipleDatabases -- From Rails base code which doesn't follow our style guide
         # rubocop:disable Rails/Output -- From Rails base code which doesn't follow our style guide
-        Kernel.abort "Schema migrations table does not exist yet." unless connection_pool.schema_migration.table_exists?
+        Kernel.abort "Schema migrations table does not exist yet." unless connection_pool.schema_migration.table_exists? # rubocop:disable Rails/Exit -- used only in rake tasks
 
         puts "\ndatabase: #{ActiveRecord::Base.connection_db_config.database}\n\n"
         puts "#{'Status'.center(8)}  #{'Migration ID'.ljust(14)}  #{'Type'.ljust(7)}  #{'Milestone'.ljust(11)}  Name"

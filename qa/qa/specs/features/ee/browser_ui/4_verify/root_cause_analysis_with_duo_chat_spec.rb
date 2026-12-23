@@ -8,7 +8,7 @@ module QA
       let(:pipeline_job_name) { 'test-root-cause-analysis' }
       let(:project) { create(:project, name: 'project-for-root-cause-analysis') }
       let(:root_cause_pattern) { /Root cause of failure|Root cause/i }
-      let(:solution_pattern) { /Example Fix|Solution|How to Fix/i }
+      let(:solution_pattern) { /\bFix\b|Solution/i }
       let(:root_cause_analysis_patterns) { [root_cause_pattern, solution_pattern] }
       let(:expected_command) { '/troubleshoot' }
 

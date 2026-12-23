@@ -17,15 +17,5 @@ module SecretsManagement
     def secrets_manager_available_for_project?(project)
       Availability.for_project?(project) && can?(current_user, :read_project_secrets_manager, project)
     end
-
-    def secrets_manager_available_and_active_for_group?(group)
-      Availability.for_group?(group) &&
-        GroupSecretsManager.find_by_group_id(group.id)&.active?
-    end
-
-    def secrets_manager_available_and_active_for_project?(project)
-      Availability.for_project?(project) &&
-        ProjectSecretsManager.find_by_project_id(project.id)&.active?
-    end
   end
 end

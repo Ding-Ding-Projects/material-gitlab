@@ -3,7 +3,7 @@
 require 'uri'
 
 module ApplicationHelper
-  include ViteHelper
+  include RspackHelper
 
   # See https://docs.gitlab.com/ee/development/ee_features.html#code-in-appviews
   # rubocop: disable CodeReuse/ActiveRecord
@@ -42,16 +42,6 @@ module ApplicationHelper
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
-  def error_css
-    Rails.application
-      .assets_manifest
-      .find_sources('errors.css')
-      .first
-      .to_s
-      .force_encoding('UTF-8') # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/145363
-      .html_safe # rubocop:disable Rails/OutputSafety -- No escaping needed
-  end
-
   # Check if a particular controller is the current one
   #
   # args - One or more controller names to check (using path notation when inside namespaces)
@@ -69,7 +59,8 @@ module ApplicationHelper
   #   current_controller?('gitlab/application') # => false
   def current_controller?(*args)
     args.any? do |v|
-      Gitlab::Utils.safe_downcase!(v.to_s) == controller.controller_name || Gitlab::Utils.safe_downcase!(v.to_s) == controller.controller_path
+      name = downcased_name(v)
+      name == controller.controller_name || name == controller.controller_path
     end
   end
 
@@ -84,7 +75,7 @@ module ApplicationHelper
   #   current_action?(:create)        # => false
   #   current_action?(:new, :create)  # => true
   def current_action?(*args)
-    args.any? { |v| Gitlab::Utils.safe_downcase!(v.to_s) == action_name }
+    args.any? { |v| downcased_name(v) == action_name }
   end
 
   def admin_section?
@@ -127,17 +118,21 @@ module ApplicationHelper
     Digest::SHA1.hexdigest string
   end
 
-  def simple_sanitize(str)
-    sanitize(str, tags: %w[a span])
-  end
-
   def body_data
     {
       page: body_data_page,
       page_type_id: controller.params[:id],
       group: @group&.path,
       group_full_path: @group&.full_path
-    }.merge(project_data)
+    }.merge(project_data).merge(password_manager_data)
+  end
+
+  def password_manager_data
+    return {} unless @ignore_password_managers
+
+    # 1Password only honours data-1p-ignore on <body> (or per field); without it, its DOM observers
+    # re-walk every node Rapid Diffs streams in and can freeze the page for seconds.
+    { '1p_ignore': '' }
   end
 
   def project_data
@@ -202,8 +197,7 @@ module ApplicationHelper
       aria: { label: l(time.to_time.in_time_zone, format: :timeago_tooltip) },
       data: {
         toggle: 'tooltip',
-        placement: placement,
-        container: 'body'
+        placement: placement
       }
   end
 
@@ -214,7 +208,8 @@ module ApplicationHelper
       timeago = time_ago_with_tooltip(editable_object.last_edited_at, placement: placement, html_class: html_class)
 
       if !exclude_author && editable_object.last_edited_by
-        author_link = link_to_member(editable_object.last_edited_by, avatar: false, extra_class: 'hover:gl-underline gl-text-subtle', author_class: nil)
+        author_link = link_to_member(editable_object.last_edited_by, avatar: false,
+          extra_class: 'hover:gl-underline gl-text-subtle', author_class: nil)
         output = safe_format(_("Edited %{timeago} by %{author}"), timeago: timeago, author: author_link)
       else
         output = safe_format(_("Edited %{timeago}"), timeago: timeago)
@@ -308,12 +303,9 @@ module ApplicationHelper
     class_names << 'epic-boards-page gl-overflow-auto' if current_controller?(:epic_boards)
     class_names << 'with-performance-bar' if performance_bar_enabled?
     class_names << 'with-header'
-    class_names << 'page-theme-background'
     class_names << 'page-with-panels'
-    class_names << 'with-gl-container-queries'
     class_names << system_message_class
     class_names << (current_user ? 'user-logged-in' : 'user-logged-out')
-    class_names << 'aura-tinted-themes' if Feature.enabled?(:aura_tinted_themes, current_user)
 
     class_names
   end
@@ -438,8 +430,12 @@ module ApplicationHelper
   end
 
   def add_work_items_stylesheet
-    add_page_specific_style('page_bundles/work_items')
+    add_page_specific_style('page_bundles/design_management')
+    add_page_specific_style('page_bundles/issuable_list')
+    add_page_specific_style('page_bundles/issues_list')
+    add_page_specific_style('page_bundles/issues_show')
     add_page_specific_style('page_bundles/notes_shared')
+    add_page_specific_style('page_bundles/work_items')
   end
 
   def add_issuable_stylesheet
@@ -519,11 +515,13 @@ module ApplicationHelper
     end
   end
 
-  def ai_panel_expanded?
-    cookies[:ai_panel_active_tab].present?
-  end
-
   private
+
+  # Symbol#to_s returns a chilled string in Ruby 3.4 that warns when mutated,
+  # so use the frozen Symbol#name to let safe_downcase! copy instead.
+  def downcased_name(value)
+    Gitlab::Utils.safe_downcase!(value.is_a?(Symbol) ? value.name : value.to_s)
+  end
 
   def browser_id
     browser.unknown? ? 'generic' : browser.id.to_s

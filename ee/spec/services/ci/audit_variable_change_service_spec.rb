@@ -38,8 +38,39 @@ RSpec.describe Ci::AuditVariableChangeService, feature_category: :pipeline_compo
       expect(audit_event.details[:target_details]).to eq(variable.key)
     end
 
+    it 'records the initial protection and masking of the variable' do
+      execute
+
+      expect(AuditEventReader.last.details).to include(protected: false, masked: false)
+    end
+
+    context 'when the variable is created protected and masked' do
+      before do
+        # Masking needs a value of at least 8 characters
+        variable.update!(protected: true, masked: true, value: 'masked-value-123')
+      end
+
+      it 'records protected and masked as true' do
+        execute
+
+        expect(AuditEventReader.last.details).to include(protected: true, masked: true)
+      end
+    end
+
     it_behaves_like 'sends correct event type in audit event stream' do
       let_it_be(:event_type) { event_type }
+    end
+  end
+
+  shared_examples 'audit creation with environment scope' do
+    let(:action) { :create }
+
+    it 'records the initial environment scope of the variable' do
+      variable.update!(environment_scope: 'production')
+
+      execute
+
+      expect(AuditEventReader.last.details).to include(environment_scope: 'production')
     end
   end
 
@@ -216,6 +247,15 @@ RSpec.describe Ci::AuditVariableChangeService, feature_category: :pipeline_compo
           let_it_be(:message) { 'Added ci instance variable' }
           let_it_be(:event_type) { "ci_instance_variable_created" }
         end
+
+        it 'does not record an environment scope' do
+          described_class.new(
+            container: container, current_user: user,
+            params: { action: :create, variable: variable }
+          ).execute
+
+          expect(AuditEventReader.last.details).not_to have_key(:environment_scope)
+        end
       end
 
       context 'when updating instance variable protection' do
@@ -239,6 +279,8 @@ RSpec.describe Ci::AuditVariableChangeService, feature_category: :pipeline_compo
           let_it_be(:message) { 'Added ci group variable' }
           let_it_be(:event_type) { "ci_group_variable_created" }
         end
+
+        it_behaves_like 'audit creation with environment scope'
       end
 
       context 'when updating group variable protection' do
@@ -269,6 +311,8 @@ RSpec.describe Ci::AuditVariableChangeService, feature_category: :pipeline_compo
           let_it_be(:message) { 'Added ci variable' }
           let_it_be(:event_type) { "ci_variable_created" }
         end
+
+        it_behaves_like 'audit creation with environment scope'
       end
 
       context 'when updating project variable protection' do

@@ -1,13 +1,11 @@
 <script>
-import { s__ } from '~/locale';
-import { createAlert } from '~/alert';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import AgentSessionsList from 'ee/ai/shared/widgets/agent_sessions_list.vue';
 import getDuoAgentSessionsOnMergeRequestQuery from 'ee/ai/shared/widgets/graphql/get_duo_agent_sessions_on_merge_request.query.graphql';
-import { eventHub, SHOW_SESSION } from 'ee/ai/events/panel';
+import { eventHub, REFETCH_SESSIONS, SHOW_SESSION } from 'ee/ai/events/panel';
 
 export default {
   name: 'WidgetAgentSessions',
-
   components: {
     AgentSessionsList,
   },
@@ -32,20 +30,21 @@ export default {
       update(data) {
         return data?.project?.mergeRequest?.duoWorkflows?.nodes ?? [];
       },
+      result({ error, errors }) {
+        if (!error && !errors?.length) {
+          this.hasError = false;
+        }
+      },
       error(err) {
-        createAlert({
-          message:
-            err?.message ||
-            s__('DuoAgentPlatform|Failed to load agent sessions for this merge request.'),
-          captureError: true,
-          error: err,
-        });
+        this.hasError = true;
+        Sentry.captureException(err);
       },
     },
   },
   data() {
     return {
       allSessions: [],
+      hasError: false,
     };
   },
   computed: {
@@ -55,17 +54,25 @@ export default {
   },
   created() {
     eventHub.$on(SHOW_SESSION, this.refetchSessions);
+    eventHub.$on(REFETCH_SESSIONS, this.refetchSessions);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     eventHub.$off(SHOW_SESSION, this.refetchSessions);
+    eventHub.$off(REFETCH_SESSIONS, this.refetchSessions);
   },
   methods: {
-    refetchSessions() {
-      this.$apollo.queries.allSessions.refetch();
+    refetchSessions({ waitFor } = {}) {
+      const refetch = this.$apollo.queries.allSessions.refetch();
+      waitFor?.(refetch);
     },
   },
 };
 </script>
 <template>
-  <agent-sessions-list :sessions="allSessions" :is-loading="isLoading" />
+  <agent-sessions-list
+    :sessions="allSessions"
+    :is-loading="isLoading"
+    :has-error="hasError"
+    :error-message="s__('DuoAgentPlatform|Failed to load agent sessions for this merge request.')"
+  />
 </template>

@@ -33,5 +33,7 @@ export const CATEGORY_LABELS = {
   [CATEGORY_ENFORCEMENT]: s__('PolicyStore|Enforcement'),
   [CATEGORY_ADVANCED]: s__('PolicyStore|Advanced'),
   [CATEGORY_DEPLOYMENT]: s__('PolicyStore|Deployment'),
+  [CATEGORY_AI]: s__('PolicyStore|AI'),
   [CATEGORY_CI_CD]: s__('PolicyStore|CI/CD'),
+  [CATEGORY_COMPLIANCE]: s__('PolicyStore|Compliance'),
 };

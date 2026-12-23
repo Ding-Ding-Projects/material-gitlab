@@ -36,15 +36,6 @@ export default {
   directives: {
     tooltip: GlTooltipDirective,
   },
-  i18n: {
-    searchInputPlaceholder: s__('Tracing|Filter traces'),
-    dateRangeLimitInfoMessage: s__(
-      'Tracing|Time range is currently limited to a maximum of 12 hours.',
-    ),
-    dateRangeWarningMessage: s__(
-      'Tracing|Time range is currently limited to a maximum of 12 hours. Please select a smaller range.',
-    ),
-  },
   props: {
     attributesFilters: {
       type: Object,
@@ -180,14 +171,14 @@ export default {
       recent-searches-storage-key="recent-tracing-filter-search"
       :initial-sort-by="initialSort"
       namespace="tracing-list-filtered-search"
-      :search-input-placeholder="$options.i18n.searchInputPlaceholder"
+      :search-input-placeholder="s__('Tracing|Filter traces')"
       :tokens="availableTokens"
       :initial-filter-value="attributesFilterValue"
       terms-as-tokens
       :sort-options="sortOptions"
       sync-filter-and-sort
-      @onFilter="onAttributesFilters"
-      @onSort="$emit('sort', $event)"
+      @on-filter="onAttributesFilters"
+      @on-sort="$emit('sort', $event)"
     />
 
     <hr class="gl-my-3" />
@@ -204,7 +195,7 @@ export default {
 
       <div class="gl-self-center">
         <gl-icon
-          v-tooltip="$options.i18n.dateRangeLimitInfoMessage"
+          v-tooltip="s__('Tracing|Time range is currently limited to a maximum of 12 hours.')"
           name="information-o"
           :size="16"
           variant="subtle"
@@ -213,7 +204,9 @@ export default {
     </div>
 
     <gl-alert v-if="!dateRangeValid" variant="danger" class="gl-my-3" :dismissible="false">{{
-      $options.i18n.dateRangeWarningMessage
+      s__(
+        'Tracing|Time range is currently limited to a maximum of 12 hours. Please select a smaller range.',
+      )
     }}</gl-alert>
   </div>
 </template>

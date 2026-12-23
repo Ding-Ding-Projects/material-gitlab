@@ -42,7 +42,7 @@ RSpec.describe 'User creates On-demand Scan', feature_category: :dynamic_applica
       click_button 'Save and run scan'
       wait_for_requests
 
-      expect(page).not_to have_current_path(on_demand_scans_path, ignore_query: true, wait: 1.minute)
+      expect(page).to have_no_current_path(on_demand_scans_path, ignore_query: true, wait: 1.minute)
     end
 
     it 'on save', :js do

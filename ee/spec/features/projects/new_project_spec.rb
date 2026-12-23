@@ -33,8 +33,7 @@ RSpec.describe 'New project', :js, feature_category: :importers do
         click_button('Create project')
       end
 
-      expect(page).to have_current_path(%r{#{user.username}}, ignore_query: true)
-      expect(page).to have_content("was successfully created")
+      expect(page).to have_current_path("/#{user.username}/project-with-premium-license", ignore_query: true)
       wait_for_requests
 
       project = Project.last
@@ -43,7 +42,8 @@ RSpec.describe 'New project', :js, feature_category: :importers do
     end
 
     it '"Import project" tab creates projects with features enabled' do
-      allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('http://foo.com/project.git').and_return(true)
+      allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?)
+        .with('http://foo.com/project.git', resolved_address: '').and_return(true)
 
       visit new_project_path
       click_link 'Import project'
@@ -63,9 +63,7 @@ RSpec.describe 'New project', :js, feature_category: :importers do
       click_button 'Create project'
 
       # Import projects redirect to the import status page (ProjectsController#show
-      # detects import_in_progress? and redirects to project_import_path), so the
-      # "successfully created" flash is lost in the double redirect. Wait for the
-      # import page content instead.
+      # detects import_in_progress? and redirects to project_import_path).
       expect(page).to have_content("Import in progress")
       wait_for_requests
 
@@ -143,14 +141,12 @@ RSpec.describe 'New project', :js, feature_category: :importers do
           allow(proxy).to receive(:repos).and_return({ repos: [repo] })
         end
         allow_next_instance_of(Gitlab::GithubImport::Client) do |client|
-          allow(client).to receive(:user).and_return({ login: 'my-user' })
           allow(client).to receive_message_chain(:octokit, :rate_limit)
-          allow(client).to receive(:octokit).and_return(octokit)
+          allow(client).to receive_messages(user: { login: 'my-user' }, octokit: octokit)
         end
 
         allow(octokit).to receive_message_chain(:rate_limit, :remaining).and_return(100)
-        allow(octokit).to receive(:repository).and_return({ status: 200 })
-        allow(octokit).to receive(:collaborators).and_return({ status: 200 })
+        allow(octokit).to receive_messages(repository: { status: 200 }, collaborators: { status: 200 })
 
         fill_in 'personal_access_token', with: 'fake-token'
 
@@ -232,7 +228,8 @@ RSpec.describe 'New project', :js, feature_category: :importers do
         visit new_project_path
         click_link 'Run CI/CD for external repository'
 
-        allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('http://foo.git').and_return(true)
+        allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?)
+          .with('http://foo.git', resolved_address: '').and_return(true)
 
         page.within '#ci-cd-project-pane' do
           find('.js-import-git-toggle-button').click
@@ -246,7 +243,7 @@ RSpec.describe 'New project', :js, feature_category: :importers do
           click_button 'Create project'
         end
 
-        expect(page).to have_content("was successfully created")
+        expect(page).to have_current_path(%r{/#{user.username}/ci-cd-project1}, ignore_query: true)
         wait_for_requests
 
         created_project = Project.last
@@ -274,7 +271,7 @@ RSpec.describe 'New project', :js, feature_category: :importers do
       it 'does not show CI/CD only tab' do
         visit new_project_path
 
-        expect(page).not_to have_text 'Run CI/CD for external repository'
+        expect(page).to have_no_text 'Run CI/CD for external repository'
       end
     end
   end
@@ -301,7 +298,7 @@ RSpec.describe 'New project', :js, feature_category: :importers do
           expect(page).to have_link('Instance', href: '#custom-instance-project-templates')
           expect(page).to have_link('Built-in', href: '#built-in')
           expect(page).to have_link('Group', href: '#custom-group-project-templates')
-          expect(page).not_to have_css('[data-testid="group-template-tab-badge-content"]')
+          expect(page).to have_no_css('[data-testid="group-template-tab-badge-content"]')
         end
 
         context 'when SaaS', :saas, :with_namespace_eligible_trials do
@@ -309,10 +306,10 @@ RSpec.describe 'New project', :js, feature_category: :importers do
             visit url
             click_link 'Create from template'
 
-            expect(page).not_to have_link('Instance', href: '#custom-instance-project-templates')
+            expect(page).to have_no_link('Instance', href: '#custom-instance-project-templates')
             expect(page).to have_link('Built-in', href: '#built-in')
             expect(page).to have_link('Group', href: '#custom-group-project-templates')
-            expect(page).not_to have_css('[data-testid="group-template-tab-badge-content"]')
+            expect(page).to have_no_css('[data-testid="group-template-tab-badge-content"]')
           end
         end
       end
@@ -333,7 +330,7 @@ RSpec.describe 'New project', :js, feature_category: :importers do
             visit url
             click_link 'Create from template'
 
-            expect(page).not_to have_link('Instance', href: '#custom-instance-project-templates')
+            expect(page).to have_no_link('Instance', href: '#custom-instance-project-templates')
             expect(page).to have_link('Built-in', href: '#built-in')
             expect(page).to have_link('Group', href: '#custom-group-project-templates')
             expect(page).to have_css('[data-testid="group-template-tab-badge-content"]')
@@ -399,7 +396,7 @@ RSpec.describe 'New project', :js, feature_category: :importers do
         visit url
         click_link 'Create from template'
 
-        expect(page).not_to have_css('.custom-group-project-templates-tab')
+        expect(page).to have_no_css('.custom-group-project-templates-tab')
       end
     end
   end
@@ -431,8 +428,8 @@ RSpec.describe 'New project', :js, feature_category: :importers do
         visit_create_from_built_in_templates_tab
 
         enterprise_templates.each do |template|
-          expect(page).not_to have_content(template.title)
-          expect(page).not_to have_link('Preview', href: template.preview)
+          expect(page).to have_no_content(template.title)
+          expect(page).to have_no_link('Preview', href: template.preview)
         end
       end
     end

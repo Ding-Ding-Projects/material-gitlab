@@ -56,7 +56,7 @@ RSpec.describe AppSec::Dast::SiteValidations::RevokeService, feature_category: :
         end
 
         external_dast_site_validations.each do |dast_site_validation|
-          expect { dast_site_validation_other_project.reload }.not_to raise_error
+          expect { dast_site_validation.reload }.not_to raise_error
         end
       end
 
@@ -73,9 +73,9 @@ RSpec.describe AppSec::Dast::SiteValidations::RevokeService, feature_category: :
 
         it 'is a noop' do
           aggregate_failures do
-            expect(service_response.payload[:count]).to be_zero
-
             expect { service_response }.not_to change { DastSiteValidation.count }
+
+            expect(service_response.payload[:count]).to be_zero
           end
         end
       end

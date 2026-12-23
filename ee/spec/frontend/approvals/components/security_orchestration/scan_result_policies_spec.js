@@ -36,6 +36,11 @@ const mockSecondPolicy = {
   enabled: true,
 };
 
+const mockDisabledPolicy = {
+  ...mockSecondPolicy,
+  yaml: mockSecondPolicyYaml.replace('enabled: true', 'enabled: false'),
+};
+
 const emptyPoliciesResponse = {
   data: {
     namespace: {
@@ -141,6 +146,40 @@ describe('ScanResultPolicies', () => {
 
         expect(findAllScanResultPolicies().at(0).props('policy').isSelected).toBe(true);
       });
+    });
+  });
+
+  describe('when all policies are disabled', () => {
+    beforeEach(async () => {
+      factory(projectSecurityPolicies([mockDisabledPolicy]));
+      await waitForPromises();
+    });
+
+    it('renders message for the empty state', () => {
+      expect(wrapper.text()).toContain(NO_SECURITY_POLICIES_MESSAGE);
+      expect(findAllScanResultPolicies()).toHaveLength(0);
+    });
+
+    it('shows zero count', () => {
+      expect(findCrudComponent().props('count')).toBe(0);
+    });
+  });
+
+  describe('when some policies are disabled', () => {
+    beforeEach(async () => {
+      factory(projectSecurityPolicies([mockProjectScanResultPolicyList, mockDisabledPolicy]));
+      await waitForPromises();
+    });
+
+    it('renders only enabled policies', () => {
+      expect(findAllScanResultPolicies()).toHaveLength(1);
+      expect(findAllScanResultPolicies().at(0).props('policy').name).toBe(
+        'critical vulnerability CS approvals',
+      );
+    });
+
+    it('shows count of enabled policies', () => {
+      expect(findCrudComponent().props('count')).toBe(1);
     });
   });
 

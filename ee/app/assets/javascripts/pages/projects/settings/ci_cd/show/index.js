@@ -6,5 +6,7 @@ import '~/pages/projects/settings/ci_cd/show/index';
 
 initGroupProtectedEnvironmentList();
 initProtectedEnvironments();
+
 initPipelineSubscriptionsApp();
+
 initProjectSecretsApp(false);

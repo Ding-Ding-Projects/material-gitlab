@@ -24,7 +24,7 @@ RSpec.describe 'Delete a namespace filter for group level external audit event d
   subject(:mutate) { post_graphql_mutation(mutation, current_user: current_user) }
 
   shared_examples 'does not delete the namespace filter' do
-    it do
+    it 'keeps the filter count unchanged and records no deletion audit event' do
       expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
                                                 .with(a_hash_including(name: 'deleted_group_namespace_filter'))
 

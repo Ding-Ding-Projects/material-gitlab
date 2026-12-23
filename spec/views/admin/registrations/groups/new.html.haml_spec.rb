@@ -46,14 +46,14 @@ RSpec.describe 'admin/registrations/groups/new', feature_category: :onboarding d
   it 'does not render hidden fields for visibility_level' do
     render
 
-    expect(rendered).not_to have_css("input[type='hidden'][name='group[visibility_level]']", visible: :hidden)
-    expect(rendered).not_to have_css("input[type='hidden'][name='project[visibility_level]']", visible: :hidden)
+    expect(rendered).to have_no_css("input[type='hidden'][name='group[visibility_level]']", visible: :hidden)
+    expect(rendered).to have_no_css("input[type='hidden'][name='project[visibility_level]']", visible: :hidden)
   end
 
   it 'does not render a hidden field for organization_id' do
     render
 
-    expect(rendered).not_to have_css("input[type='hidden'][name='group[organization_id]']", visible: :hidden)
+    expect(rendered).to have_no_css("input[type='hidden'][name='group[organization_id]']", visible: :hidden)
   end
 
   it 'renders the project template select with "Blank project (default)" as the default option' do

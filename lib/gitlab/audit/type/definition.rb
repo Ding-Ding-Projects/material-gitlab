@@ -7,8 +7,7 @@ module Gitlab
         include ActiveModel::Validations
         include ::Gitlab::Audit::Type::Shared
 
-        attr_reader :path
-        attr_reader :attributes
+        attr_reader :path, :attributes
 
         validate :validate_schema
         validate :validate_file_name
@@ -19,7 +18,7 @@ module Gitlab
 
         InvalidAuditEventTypeError = Class.new(StandardError)
 
-        AUDIT_EVENT_TYPE_SCHEMA_PATH = Rails.root.join('config', 'audit_events', 'types', 'type_schema.json')
+        AUDIT_EVENT_TYPE_SCHEMA_PATH = Rails.root.join('config/audit_events/types/type_schema.json')
         AUDIT_EVENT_TYPE_SCHEMA = JSONSchemer.schema(AUDIT_EVENT_TYPE_SCHEMA_PATH)
 
         PARAMS.each do |param|
@@ -65,7 +64,7 @@ module Gitlab
           include ::Gitlab::Utils::StrongMemoize
 
           def paths
-            @paths ||= [Rails.root.join('config', 'audit_events', 'types', '*.yml')]
+            @paths ||= [Rails.root.join('config/audit_events/types/*.yml')]
           end
 
           def definitions
@@ -110,7 +109,9 @@ module Gitlab
             Dir.glob(glob_path).each do |path|
               definition = load_from_file(path)
 
-              if previous = definitions[definition.key]
+              previous = definitions[definition.key]
+
+              if previous
                 raise InvalidAuditEventTypeError, "Audit event type '#{definition.key}' " \
                   "is already defined in '#{previous.path}'"
               end

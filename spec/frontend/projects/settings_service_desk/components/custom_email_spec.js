@@ -2,13 +2,6 @@ import { GlButton, GlToggle, GlBadge } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import CustomEmail from '~/projects/settings_service_desk/components/custom_email.vue';
-import {
-  I18N_STATE_VERIFICATION_STARTED,
-  I18N_STATE_VERIFICATION_FAILED,
-  I18N_STATE_VERIFICATION_FAILED_RESET_PARAGRAPH,
-  I18N_STATE_VERIFICATION_STARTED_RESET_PARAGRAPH,
-  I18N_STATE_VERIFICATION_FINISHED_RESET_PARAGRAPH,
-} from '~/projects/settings_service_desk/custom_email_constants';
 
 describe('CustomEmail', () => {
   let wrapper;
@@ -19,8 +12,6 @@ describe('CustomEmail', () => {
     smtpAddress: 'smtp.example.com',
     verificationState: 'started',
     verificationError: null,
-    enabled: false,
-    submitting: false,
   };
 
   const findButton = () => wrapper.findComponent(GlButton);
@@ -46,11 +37,13 @@ describe('CustomEmail', () => {
 
     it('displays badge with correct props', () => {
       expect(findBadge().props('variant')).toBe('info');
-      expect(findBadge().text()).toBe(I18N_STATE_VERIFICATION_STARTED);
+      expect(findBadge().text()).toBe('Verification started');
     });
 
     it('displays reset paragraph', () => {
-      expect(wrapper.text()).toContain(I18N_STATE_VERIFICATION_STARTED_RESET_PARAGRAPH);
+      expect(wrapper.text()).toContain(
+        'A verification email has been sent to a sub-address of your custom email address. This can take up to 30 minutes. The screen refreshes automatically.',
+      );
     });
   });
 
@@ -61,11 +54,13 @@ describe('CustomEmail', () => {
 
     it('displays badge with correct props', () => {
       expect(findBadge().props('variant')).toBe('danger');
-      expect(findBadge().text()).toBe(I18N_STATE_VERIFICATION_FAILED);
+      expect(findBadge().text()).toBe('Verification failed');
     });
 
     it('displays reset paragraph', () => {
-      expect(wrapper.text()).toContain(I18N_STATE_VERIFICATION_FAILED_RESET_PARAGRAPH);
+      expect(wrapper.text()).toContain(
+        'Please try again. Check email forwarding settings and credentials, and then restart verification.',
+      );
     });
   });
 
@@ -94,7 +89,9 @@ describe('CustomEmail', () => {
     });
 
     it('displays reset paragraph', () => {
-      expect(wrapper.text()).toContain(I18N_STATE_VERIFICATION_FINISHED_RESET_PARAGRAPH);
+      expect(wrapper.text()).toContain(
+        'Or reset and connect a new custom email address to this Service Desk.',
+      );
     });
 
     it('toggle value is false', () => {

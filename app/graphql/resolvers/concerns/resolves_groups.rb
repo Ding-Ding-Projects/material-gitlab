@@ -13,6 +13,7 @@ module ResolvesGroups
     custom_emoji: [:custom_emoji],
     full_path: [:route],
     path: [:route],
+    web_path: [:route],
     web_url: [:route],
     dependency_proxy_blob_count: [:dependency_proxy_blobs],
     dependency_proxy_blobs: [:dependency_proxy_blobs],
@@ -36,9 +37,8 @@ module ResolvesGroups
 
   private
 
-  # The resolver should implement this method.
-  def resolve_groups(**args)
-    raise NotImplementedError
+  def resolve_groups(**_args)
+    raise Gitlab::AbstractMethodError
   end
 
   def preloads

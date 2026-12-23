@@ -24,10 +24,6 @@ import { mapToListboxItems } from 'ee/security_orchestration/utils';
 export const EDITOR_MODE_RULE = 'rule';
 export const EDITOR_MODE_YAML = 'yaml';
 
-export const PARSING_ERROR_MESSAGE = s__(
-  'SecurityOrchestration|Rule mode is unavailable for this policy. In some cases, we cannot parse the YAML file back into the rules editor.',
-);
-
 export const ACTION_SECTION_DISABLE_ERROR = s__(
   'SecurityOrchestration|The current YAML syntax is invalid so you cannot edit the actions in rule mode. To resolve the issue, switch to YAML mode and fix the syntax.',
 );
@@ -38,6 +34,22 @@ export const RULES_SECTION_DISABLE_ERROR = s__(
 
 export const CONDITION_SECTION_DISABLE_ERROR = s__(
   'SecurityOrchestration|The current YAML syntax is invalid so you cannot edit the conditions in rule mode. To resolve the issue, switch to YAML mode and fix the syntax.',
+);
+
+export const UNSUPPORTED_CADENCE_TITLE = s__(
+  'SecurityOrchestration|Schedule not editable in rule mode',
+);
+
+export const UNSUPPORTED_CADENCE_DISABLE_ERROR = s__(
+  'SecurityOrchestration|This schedule uses a format rule mode cannot display, like a range, step, or minute offset. The YAML is valid and the policy still runs. Switch to YAML mode to change the schedule.',
+);
+
+export const UNSUPPORTED_BUSINESS_LOGIC_SCAN_TITLE = s__(
+  'SecurityOrchestration|Policy with business logic scanning',
+);
+
+export const UNSUPPORTED_BUSINESS_LOGIC_SCAN_DISABLE_ERROR = s__(
+  'SecurityOrchestration|This policy uses business logic scanning, which is not part of rule mode yet. The policy is valid and keeps running, so switch to YAML mode to change its actions. Scans run when the group has GitLab Credits available, GitLab Duo Agent Platform is on, experiment and beta features are on, and the Business Logic Security Scan flow is turned on for the top-level group.',
 );
 
 export const RULE_SECTION_DISABLE_ERROR = s__(

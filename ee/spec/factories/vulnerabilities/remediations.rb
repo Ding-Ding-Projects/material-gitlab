@@ -14,12 +14,9 @@ FactoryBot.define do
       Digest::SHA256.hexdigest(i.to_s)
     end
 
-    after(:create) do |remediation, evaluator|
-      evaluator.findings.each do |finding|
-        create(:vulnerability_finding_remediation,
-          remediation: remediation,
-          finding: finding
-        )
+    finding_remediations do
+      findings.map do |finding|
+        association(:vulnerability_finding_remediation, strategy: :build, remediation: instance, finding: finding)
       end
     end
   end

@@ -32,7 +32,7 @@ RSpec.describe 'Resolvers::Epics::ChildrenResolver', feature_category: :portfoli
     end
 
     context 'when user has access to the base epic group' do
-      before do
+      before_all do
         group.add_reporter(current_user)
       end
 
@@ -67,7 +67,7 @@ RSpec.describe 'Resolvers::Epics::ChildrenResolver', feature_category: :portfoli
       end
 
       context 'when user has access to all child epics groups' do
-        before do
+        before_all do
           other_group.add_reporter(current_user)
         end
 
@@ -81,12 +81,8 @@ RSpec.describe 'Resolvers::Epics::ChildrenResolver', feature_category: :portfoli
         end
 
         context 'with subgroups' do
-          let_it_be(:sub_group) { create(:group, :private, parent: group) }
+          let_it_be(:sub_group) { create(:group, :private, parent: group, developers: current_user) }
           let_it_be(:child3)    { create(:epic, group: sub_group, parent: base_epic) }
-
-          before do
-            sub_group.add_developer(current_user)
-          end
 
           it 'returns all children' do
             expect(resolve_children(base_epic)).to match_array([child3, child2, child1, closed_child])
@@ -96,7 +92,7 @@ RSpec.describe 'Resolvers::Epics::ChildrenResolver', feature_category: :portfoli
     end
 
     context 'when user is a guest in the base epic group' do
-      before do
+      before_all do
         group.add_guest(current_user)
       end
 

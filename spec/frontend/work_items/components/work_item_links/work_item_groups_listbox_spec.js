@@ -95,23 +95,31 @@ describe('WorkItemGroupsListbox', () => {
       expect(findDropdownItemFor('group-a').exists()).toBe(true);
     });
 
-    it('includes group when it matches search', async () => {
-      await createComponent();
-      findDropdown().vm.$emit('search', 'Group A');
-      await waitForPromises();
+    describe('when the group matches the search', () => {
+      beforeEach(async () => {
+        await createComponent();
+        findDropdown().vm.$emit('search', 'Group A');
+        await waitForPromises();
+      });
 
-      expect(findDropdownItemFor('group-a').exists()).toBe(true);
+      it('includes group', () => {
+        expect(findDropdownItemFor('group-a').exists()).toBe(true);
+      });
     });
 
-    it('excludes group when it does not match search', async () => {
-      await createComponent();
-      findDropdown().vm.$emit('search', 'Group B');
-      await waitForPromises();
+    describe('when the group does not match the search', () => {
+      beforeEach(async () => {
+        await createComponent();
+        findDropdown().vm.$emit('search', 'Group B');
+        await waitForPromises();
+      });
 
-      expect(findDropdownItemFor('group-a').exists()).toBe(false);
+      it('excludes group', () => {
+        expect(findDropdownItemFor('group-a').exists()).toBe(false);
+      });
     });
 
-    it('calls query when making a search', async () => {
+    it('calls query again with the search term after making a search', async () => {
       await createComponent();
 
       expect(namespaceGroupsFormLinksWidgetResolver).toHaveBeenCalledWith({
@@ -128,10 +136,14 @@ describe('WorkItemGroupsListbox', () => {
       });
     });
 
-    it('emits an error when query has an error', async () => {
-      await createComponent({ queryResolver: jest.fn().mockRejectedValue(new Error('whoops!')) });
+    describe('when query has an error', () => {
+      beforeEach(async () => {
+        await createComponent({ queryResolver: jest.fn().mockRejectedValue(new Error('whoops!')) });
+      });
 
-      expect(wrapper.emitted('error')).toEqual([['There was a problem fetching groups.']]);
+      it('emits an error', () => {
+        expect(wrapper.emitted('error')).toEqual([['There was a problem fetching groups.']]);
+      });
     });
   });
 });

@@ -31,9 +31,6 @@ This Rake task:
 
 The `e2e:perf-on-cng` child pipeline runs tests against a [Cloud Native GitLab](https://gitlab.com/gitlab-org/build/CNG) installation.
 
-Deployment is managed by the [`orchestrator`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/gems/gitlab-orchestrator/README.md)
-CLI tool, which you can also use to locally recreate CI/CD deployments.
-
 The `e2e:perf-on-cng` child pipeline is executed in merge requests and is a non blocking job. If any test fails, it won't block your merge requests from being merged.
 
 ### Setup
@@ -61,8 +58,8 @@ The child pipeline consists of several stages that support E2E test execution.
 This job triggers a downstream multi-project pipeline in [Component Performance testing](https://gitlab.com/gitlab-org/quality/component-performance-testing) project. This pipeline performs the following actions
 
 1. Creates two gpc instances in the same region and zone.
-   1. server instance: where CNG instance of GitLab is created using `orchestrator`
-      1. local k8s cluster setup using [`kind`](https://github.com/kubernetes-sigs/kind)
+   1. server instance: where CNG instance of GitLab is created using [Caproni](https://gitlab.com/gitlab-org/gitlab/-/tree/master/qa/caproni)
+      1. local k8s cluster setup using [`k3d`](https://k3d.io)
       1. GitLab installation using official [`helm` chart](https://gitlab.com/gitlab-org/charts/gitlab)
    1. test runner instance: which runs the k6 tests download as an artifact from `dotenv-vars` job and runs it against the CNG GitLab instance created on the server instance.
 
@@ -157,8 +154,8 @@ This happens because there might have been an update on the Gemfile which your m
 
 The `e2e:test-on-cng` child pipeline runs tests against a [Cloud Native GitLab](https://gitlab.com/gitlab-org/build/CNG) installation.
 
-Deployment is managed by the [`orchestrator`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/gems/gitlab-orchestrator/README.md)
-CLI tool, which you can also use to locally recreate CI/CD deployments.
+Deployment is managed by [Caproni](https://gitlab-org.gitlab.io/caproni/), which you can also use to
+[locally recreate CI/CD deployments](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/caproni/README.md#running-it-locally).
 
 The `e2e:test-on-cng` child pipeline is executed in merge requests and is part of pre-merge validation lifecycle. If any test fails, you can't merge introduced
 code changes.
@@ -181,8 +178,8 @@ The child pipeline consists of several stages that support E2E test execution.
 
 Jobs in `test` stage perform following actions:
 
-1. local k8s cluster setup using [`kind`](https://github.com/kubernetes-sigs/kind)
-1. GitLab installation using official [`helm` chart](https://gitlab.com/gitlab-org/charts/gitlab)
+1. local k8s cluster setup using [`k3d`](https://k3d.io)
+1. GitLab installation with Caproni, using the official [`helm` chart](https://gitlab.com/gitlab-org/charts/gitlab)
 1. E2E test execution against performed deployment
 
 Jobs in `test` stage:
@@ -190,9 +187,10 @@ Jobs in `test` stage:
 - `cng-instance` runs the full e2e suite, excluding orchestrated tests, against CNG
 - `cng-registry` runs tests in the registry scenario `Test::Integration::Registry` against CNG
 - `cng-relative-url` runs the smoke suite, `Test::Instance::Smoke`, but with a relative URL set for CNG
-- `cng-oauth` runs e2e spec for authentication between GitHub and GitLab with OmniAuth enabled.
+- `cng-oauth` (non-blocking) runs the OAuth scenario `Test::Integration::OAuth` against CNG, signing in to a second GitLab instance with the first one as the identity provider
 - `cng-secrets-manager` runs the Secrets Manager scenario `Test::Integration::SecretsManager` against CNG deployed with OpenBao enabled
-- `cng-vue3-rollout` runs the Vue 3 rollout scenario `Test::Instance::Vue3Rollout` against CNG deployed with the `vue3_migrate_jobs` feature flag enabled
+- `cng-instance-ff-inverse` runs the full e2e suite with changed feature flags inverted, and only when a feature flag definition file changes
+- `cng-duo-agent-platform` runs the Duo Agent Platform scenario against CNG, only when Duo Agent Platform code or the Caproni setup changes, and on the default branch
 
 ##### report
 
@@ -202,9 +200,8 @@ This stage is responsible for [allure test report](_index.md#allure-report) gene
 
 To help with debugging:
 
-- Each test job prints a list of arguments that you can pass to the [`orchestrator`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/gems/gitlab-orchestrator/README.md) to exactly recreate the same deployment for local debugging.
+- To recreate a test job's deployment locally, follow [Running it locally](https://gitlab.com/gitlab-org/gitlab/-/blob/master/qa/caproni/README.md#running-it-locally).
 - Cluster events log and all pod logs are saved in E2E test job artifacts.
-- `orchestrator` automatically outputs all cluster events with errors in the case of failed deployment.
 
 ## `e2e:test-on-omnibus-ee`
 
@@ -244,46 +241,35 @@ This stage is responsible for [allure test report](_index.md#allure-report) gene
 
 ## `e2e:test-on-gdk`
 
-The `e2e:test-on-gdk` child pipeline supports development of the GitLab platform by providing feedback to engineers on
-end-to-end test execution faster than via `e2e:test-on-omnibus-ee`.
+The `e2e:test-on-gdk` pipeline is retired and no longer runs.
+It ran end-to-end tests against a
+[GitLab Development Kit](https://gitlab.com/gitlab-org/gitlab-development-kit) (GDK) instance.
 
-This is achieved by running tests against the [GitLab Development Kit](https://gitlab.com/gitlab-org/gitlab-development-kit) (GDK),
-which can be built and installed in less time than when testing against [Omnibus GitLab](https://gitlab.com/gitlab-org/omnibus-gitlab).
-The trade-off is that Omnibus GitLab can be used to deploy a production installation, whereas the GDK is a development
-environment. Tests that run against the GDK might not catch bugs that depend on part of the process of preparing GitLab
-to run in a production environment, including pre-compiling assets, assigning configuration defaults as part of an official
-installation package, deploying GitLab services to multiple servers, and more. On the other hand, engineers who use the
-GDK day-to-day can benefit from automated tests catching bugs that only appear on the GDK.
+[`e2e:test-on-cng`](#e2etest-on-cng) covers merge requests, and `e2e:test-on-omnibus-ee` covers Linux
+package installs.
+Both are preferred because they run against production-like environments.
+For more information, see
+[Stop running E2E tests against GDK](https://gitlab.com/groups/gitlab-org/quality/test-governance/-/work_items/5).
 
 ### Setup
 
-This E2E test child pipeline is triggered by the `e2e:test-on-gdk` job using dynamically generated CI/CD YAML file stored as artifacts in the `e2e-test-pipeline-generate`
-CI/CD job. The CI/CD YAML file is generated by using a [template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/test-on-gdk/main.gitlab-ci.yml).
-
-#### `build-gdk-image`
-
-[The `build-gdk-image` job](https://gitlab.com/gitlab-org/gitlab/-/blob/07504c34b28ac656537cd60810992aa15e9e91b8/.gitlab/ci/build-images.gitlab-ci.yml#L32)
-uses the code from the merge request to build a Docker image that can be used in test jobs to launch a GDK instance in a container. The image is pushed to the container registry.
-
-The job also runs in pipelines on the default branch to build a base image that includes the GDK and GitLab components.
-This avoids building the entire image from scratch in merge requests. However, if the merge request includes changes to
-[certain GitLab components or code](https://gitlab.com/gitlab-org/gitlab/-/blob/24109c1a7ae1f29d4f6f1aeba3a13cbd8ea0e8e6/.gitlab/ci/rules.gitlab-ci.yml#L911)
-the job will rebuild the base image before building the image that will be used in the test jobs.
+This E2E test child pipeline was triggered by the `e2e:test-on-gdk` job using dynamically generated
+CI/CD YAML file stored as artifacts in the `e2e-test-pipeline-generate` CI/CD job.
 
 #### child pipeline jobs
 
-The child pipeline consists of several stages that support E2E test execution.
+The child pipeline consisted of several stages that supported E2E test execution.
 
 ##### test
 
-Jobs in the `test` stage perform following actions:
+Jobs in the `test` stage performed the following actions:
 
-1. Start an instance of GDK by using the Docker image built by the [`build-gdk-image`](#build-gdk-image) job.
-1. Run E2E tests against the running instance of GDK.
+1. Started an instance of GDK by using the Docker image built by the `build-gdk-image` job.
+1. Ran E2E tests against the running instance of GDK.
 
 #### report
 
-This stage is responsible for [allure test report](_index.md#allure-report) generation.
+This stage was responsible for [allure test report](_index.md#allure-report) generation.
 
 ## Test Licenses
 
@@ -337,7 +323,7 @@ Considering example above, perform the following steps to create a new job:
    ```yaml
    my-new-test-job:
      extends:
-       - .cng-test
+       - .caproni-test
      variables:
        QA_SCENARIO: Test::Integration::MyNewTestScenario
    ```

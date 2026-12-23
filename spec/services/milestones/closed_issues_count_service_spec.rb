@@ -15,11 +15,11 @@ RSpec.describe Milestones::ClosedIssuesCountService, :use_clean_rails_memory_sto
     create(:issue, :closed, :confidential, milestone: milestone, project: project)
   end
 
-  subject { described_class.new(milestone) }
+  subject(:count_service) { described_class.new(milestone) }
 
   it_behaves_like 'a counter caching service'
 
   it 'counts closed issues including confidential' do
-    expect(subject.count).to eq(2)
+    expect(count_service.count).to eq(2)
   end
 end

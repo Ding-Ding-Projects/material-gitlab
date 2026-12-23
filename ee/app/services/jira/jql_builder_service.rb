@@ -57,9 +57,12 @@ module Jira
     end
 
     def by_project
-      return if jira_project_keys.blank?
+      keys = jira_project_keys.to_s.split(',').map(&:strip).compact_blank
+      return if keys.empty?
 
-      %(project in \(#{escape_quotes(jira_project_keys)}\))
+      quoted_keys = keys.map { |key| %("#{escape_quotes(key)}") }.join(',')
+
+      %(project in \(#{quoted_keys}\))
     end
 
     def by_labels

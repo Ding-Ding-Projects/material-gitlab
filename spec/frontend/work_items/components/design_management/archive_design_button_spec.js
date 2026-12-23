@@ -21,11 +21,15 @@ describe('ArchiveDesignButton', () => {
     });
   }
 
-  it('renders disabled button when no selected designs provided', () => {
-    createComponent();
+  describe('when no selected designs provided', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findArchiveDesignButton().exists()).toBe(true);
-    expect(findArchiveDesignButton().props('disabled')).toBe(true);
+    it('renders disabled button', () => {
+      expect(findArchiveDesignButton().exists()).toBe(true);
+      expect(findArchiveDesignButton().props('disabled')).toBe(true);
+    });
   });
 
   it('renders modal and archives designs if designs are selected', async () => {

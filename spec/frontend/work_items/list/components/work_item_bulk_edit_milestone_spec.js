@@ -32,16 +32,12 @@ describe('WorkItemBulkEditMilestone component', () => {
 
   const milestoneSearchQueryHandler = jest.fn().mockResolvedValue(projectMilestonesResponse);
 
-  const createComponent = ({
-    props = {},
-    searchQueryHandler = milestoneSearchQueryHandler,
-  } = {}) => {
+  const createComponent = ({ searchQueryHandler = milestoneSearchQueryHandler } = {}) => {
     wrapper = mount(WorkItemBulkEditMilestone, {
       apolloProvider: createMockApollo([[projectMilestonesQuery, searchQueryHandler]]),
       propsData: {
         fullPath: 'group/project',
         isGroup: false,
-        ...props,
       },
       stubs: {
         GlCollapsibleListbox,
@@ -74,7 +70,7 @@ describe('WorkItemBulkEditMilestone component', () => {
     });
   });
 
-  it('resets the selected milestone when the Reset button is clicked', async () => {
+  it('resets the selected milestone on Reset button click', async () => {
     createComponent();
 
     await openListboxAndSelect('gid://gitlab/Milestone/5');
@@ -94,25 +90,31 @@ describe('WorkItemBulkEditMilestone component', () => {
       expect(milestoneSearchQueryHandler).not.toHaveBeenCalled();
     });
 
-    it('is called when dropdown is shown', async () => {
-      createComponent();
+    describe('when dropdown is shown', () => {
+      beforeEach(async () => {
+        createComponent();
+        findListbox().vm.$emit('shown');
+        await nextTick();
+      });
 
-      findListbox().vm.$emit('shown');
-      await nextTick();
-
-      expect(milestoneSearchQueryHandler).toHaveBeenCalled();
+      it('is called', () => {
+        expect(milestoneSearchQueryHandler).toHaveBeenCalled();
+      });
     });
 
-    it('emits an error when there is an error in the call', async () => {
-      createComponent({ searchQueryHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+    describe('when there is an error in the call', () => {
+      beforeEach(async () => {
+        createComponent({ searchQueryHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+        findListbox().vm.$emit('shown');
+        await waitForPromises();
+      });
 
-      findListbox().vm.$emit('shown');
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: new Error('error!'),
-        message: 'Failed to load milestones. Please try again.',
+      it('emits an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: new Error('error!'),
+          message: 'Failed to load milestones. Please try again.',
+        });
       });
     });
   });

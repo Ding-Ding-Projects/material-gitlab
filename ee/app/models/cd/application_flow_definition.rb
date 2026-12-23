@@ -24,6 +24,8 @@ module Cd
       uniqueness: { scope: :application_id }
     validates :definition, presence: true, length: { maximum: DEFINITION_SIZE_LIMIT }
     validate :application_belongs_to_organization
+    validate :definition_is_valid_yaml, if: -> { definition.present? }
+    validate :definition_matches_flow_schema, if: -> { definition.present? && errors[:definition].empty? }
 
     scope :for_application, ->(application_id) { where(application_id: application_id) }
     scope :ordered, -> { order(version: :desc) }
@@ -72,6 +74,29 @@ module Cd
       return if application.organization_id == organization_id
 
       errors.add(:application, _('must belong to the same organization.'))
+    end
+
+    def definition_is_valid_yaml
+      parsed_definition
+    rescue Psych::Exception, ArgumentError, TypeError => e
+      # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
+      errors.add(:definition, format(_('is not valid YAML: %{message}'), message: e.message))
+    end
+
+    # Reuses the document parsed by definition_is_valid_yaml, which this validation
+    # only runs after, to avoid parsing (and rescuing) the same YAML twice.
+    def definition_matches_flow_schema
+      ::Cd::DeployDrivers::FlowDefinitionValidator.new(
+        document: parsed_definition, drivers: registered_drivers, organization_id: organization_id
+      ).errors.each { |message| errors.add(:definition, message) }
+    end
+
+    def parsed_definition
+      @parsed_definition ||= YAML.safe_load(definition)
+    end
+
+    def registered_drivers
+      ::Cd::DeployDrivers::Registry.driver_refs.filter_map { |ref| ::Cd::DeployDrivers::Registry.find(ref) }
     end
   end
 end

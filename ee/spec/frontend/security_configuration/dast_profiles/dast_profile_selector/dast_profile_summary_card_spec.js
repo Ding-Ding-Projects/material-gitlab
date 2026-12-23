@@ -35,9 +35,14 @@ describe('DastProfileSummaryCard', () => {
     expect(wrapper.element).toMatchSnapshot();
   });
 
-  it('emits correctly when a profile is selected', () => {
-    findProfileSelectBtn().vm.$emit('click');
-    expect(wrapper.emitted('select-profile')).toHaveLength(1);
+  describe('when a profile is selected', () => {
+    beforeEach(() => {
+      findProfileSelectBtn().vm.$emit('click');
+    });
+
+    it('emits correctly', () => {
+      expect(wrapper.emitted('select-profile')).toHaveLength(1);
+    });
   });
 
   describe('when selected profile is in use', () => {
@@ -69,24 +74,34 @@ describe('DastProfileSummaryCard', () => {
   });
 
   describe('profile select button', () => {
-    it('should not shown when allowSelection is false', () => {
-      createComponent({
-        propsData: {
-          ...propsData,
-          allowSelection: false,
-        },
+    describe('when allowSelection is false', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            ...propsData,
+            allowSelection: false,
+          },
+        });
       });
-      expect(findProfileSelectBtn().exists()).toBe(false);
+
+      it('should not be shown', () => {
+        expect(findProfileSelectBtn().exists()).toBe(false);
+      });
     });
 
-    it('should not be disabled when profile is not selected', () => {
-      createComponent({
-        propsData: {
-          ...propsData,
-          isProfileSelected: false,
-        },
+    describe('when profile is not selected', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            ...propsData,
+            isProfileSelected: false,
+          },
+        });
       });
-      expect(findProfileSelectBtn().props('disabled')).toBe(false);
+
+      it('should not be disabled', () => {
+        expect(findProfileSelectBtn().props('disabled')).toBe(false);
+      });
     });
   });
 

@@ -110,8 +110,7 @@ RSpec.describe Ci::Runners::CreateGkeProvisioningStepsService, feature_category:
 
         context 'when user does not have permissions to create runner' do
           before do
-            allow(Ability).to receive(:allowed?).and_call_original
-            allow(Ability).to receive(:allowed?).with(current_user, :create_runners, anything).and_return(false)
+            stub_ability(current_user, container, create_runners: false)
           end
 
           it 'returns an error' do

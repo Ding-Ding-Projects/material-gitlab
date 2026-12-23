@@ -15,7 +15,6 @@ describe('Harbor artifact list row', () => {
     ...RealListItem,
     data() {
       return {
-        detailsSlots: [],
         isDetailsShown: true,
       };
     },
@@ -122,17 +121,21 @@ describe('Harbor artifact list row', () => {
         );
       });
 
-      it('when size is missing', () => {
-        const artifactInfo = harborArtifactsList[0];
-        artifactInfo.size = null;
+      describe('when size is missing', () => {
+        beforeEach(() => {
+          const artifactInfo = harborArtifactsList[0];
+          artifactInfo.size = null;
 
-        mountComponent({
-          propsData: {
-            artifact: artifactInfo,
-          },
+          mountComponent({
+            propsData: {
+              artifact: artifactInfo,
+            },
+          });
         });
 
-        expect(findByTestId('size').text()).toBe('0 B');
+        it('shows 0 B', () => {
+          expect(findByTestId('size').text()).toBe('0 B');
+        });
       });
     });
   });

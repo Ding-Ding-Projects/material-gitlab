@@ -35,10 +35,20 @@ describe("What's new single feature", () => {
   const findDrawerBackButton = () => wrapper.findByTestId('whats-new-article-close');
   const findDrawerCloseButton = () => wrapper.find('[aria-label="Close drawer"]');
   const findUnreadArticleIcon = () => wrapper.findByTestId('unread-article-icon');
+  const findMarkAllAsReadButton = () => wrapper.findByTestId('whats-new-mark-all-as-read');
+  const findMarkAllAsReadGlButton = () =>
+    wrapper
+      .findAllComponents(GlButton)
+      .wrappers.find((button) => button.attributes('data-testid') === 'whats-new-mark-all-as-read');
 
-  const createWrapper = ({ feature, showUnread = false } = {}) => {
+  const createWrapper = ({
+    feature,
+    showUnread = false,
+    showMarkAllAsRead = false,
+    markingAllAsRead = false,
+  } = {}) => {
     wrapper = shallowMountExtended(Feature, {
-      propsData: { feature, showUnread },
+      propsData: { feature, showUnread, showMarkAllAsRead, markingAllAsRead },
       stubs: { GlDrawer, GlButton },
     });
   };
@@ -109,19 +119,37 @@ describe("What's new single feature", () => {
       });
     });
 
-    it('send an event when feature item is clicked', () => {
-      trackingSpy = mockTracking('_category_', wrapper.element, jest.spyOn);
+    describe('when feature item is clicked', () => {
+      beforeEach(() => {
+        trackingSpy = mockTracking('_category_', wrapper.element, jest.spyOn);
 
-      triggerEvent(findFeatureNameLink().element);
+        triggerEvent(findFeatureNameLink().element);
+      });
 
-      expect(trackingSpy.mock.calls[0]).toMatchObject([
-        '_category_',
-        'click_whats_new_item',
-        {
-          label: 'Compliance pipeline configurations',
-          property: `${DOCS_URL}/user/project/settings/#compliance-pipeline-configuration`,
-        },
-      ]);
+      it('send an event', () => {
+        expect(trackingSpy.mock.calls[0]).toMatchObject([
+          '_category_',
+          'click_whats_new_item',
+          {
+            label: 'Compliance pipeline configurations',
+            property: `${DOCS_URL}/user/project/settings/#compliance-pipeline-configuration`,
+          },
+        ]);
+      });
+    });
+
+    describe('when the back button in the header is clicked', () => {
+      beforeEach(async () => {
+        await nextTick();
+
+        findDrawerBackButton().trigger('click');
+
+        await nextTick();
+      });
+
+      it('closes the drawer', () => {
+        expect(findImageLink().exists()).toBe(false);
+      });
     });
   });
 
@@ -140,17 +168,77 @@ describe("What's new single feature", () => {
       expect(findReleaseHeading().element.tagName).toBe('H4');
     });
 
-    it('renders "Other updates" when no release is provided', () => {
-      createWrapper({ feature: { releaseHeading: true, release: undefined } });
+    describe('when no release is provided', () => {
+      beforeEach(() => {
+        createWrapper({ feature: { releaseHeading: true, release: undefined } });
+      });
 
-      expect(findReleaseHeading().text()).toBe('Other updates');
-      expect(findReleaseHeading().element.tagName).toBe('H4');
+      it('renders "Other updates"', () => {
+        expect(findReleaseHeading().text()).toBe('Other updates');
+        expect(findReleaseHeading().element.tagName).toBe('H4');
+      });
     });
 
     it('preserves trailing zeros in release number', () => {
       createWrapper({ feature: { releaseHeading: true, release: '17.10' } });
       expect(findReleaseHeading().text()).toBe('17.10 release');
       expect(findReleaseHeading().element.tagName).toBe('H4');
+    });
+
+    describe('when showMarkAllAsRead is false', () => {
+      beforeEach(() => {
+        createWrapper({ feature: { releaseHeading: true, release: 18 } });
+      });
+
+      it('does not render the mark all as read button', () => {
+        expect(findMarkAllAsReadButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when showMarkAllAsRead is true', () => {
+      beforeEach(() => {
+        createWrapper({ feature: { releaseHeading: true, release: 18 }, showMarkAllAsRead: true });
+      });
+
+      it('renders the mark all as read button outside the heading', () => {
+        expect(findMarkAllAsReadButton().text()).toBe('Mark all as read');
+        expect(findMarkAllAsReadGlButton().props('loading')).toBe(false);
+        expect(findReleaseHeading().text()).toBe('18.0 release');
+      });
+
+      describe('when clicked', () => {
+        beforeEach(() => {
+          findMarkAllAsReadButton().trigger('click');
+        });
+
+        it('emits mark-all-as-read', () => {
+          expect(wrapper.emitted('mark-all-as-read')).toHaveLength(1);
+        });
+      });
+    });
+
+    describe('when marking all as read is in progress', () => {
+      beforeEach(() => {
+        createWrapper({
+          feature: { releaseHeading: true, release: 18 },
+          showMarkAllAsRead: true,
+          markingAllAsRead: true,
+        });
+      });
+
+      it('shows the mark all as read button as loading', () => {
+        expect(findMarkAllAsReadGlButton().props('loading')).toBe(true);
+      });
+    });
+  });
+
+  describe('when the item is an article and showMarkAllAsRead is true', () => {
+    beforeEach(() => {
+      createWrapper({ feature: exampleFeature, showMarkAllAsRead: true });
+    });
+
+    it('does not render the mark all as read button', () => {
+      expect(findMarkAllAsReadButton().exists()).toBe(false);
     });
   });
 
@@ -163,62 +251,62 @@ describe("What's new single feature", () => {
   });
 
   describe('with showUnread', () => {
-    it('does not render the unread icon when showUnread is false', () => {
-      createWrapper({ feature: exampleFeature });
+    describe('when showUnread is false', () => {
+      beforeEach(() => {
+        createWrapper({ feature: exampleFeature });
+      });
 
-      expect(findUnreadArticleIcon().exists()).toBe(false);
+      it('does not render the unread icon', () => {
+        expect(findUnreadArticleIcon().exists()).toBe(false);
+      });
+
+      describe('when the drawer toggle is clicked', () => {
+        beforeEach(() => {
+          findDrawerToggle().trigger('click');
+        });
+
+        it('does not emit mark-article-as-read event', () => {
+          expect(wrapper.emitted('mark-article-as-read')).toBeUndefined();
+        });
+      });
     });
 
-    it('does not emit mark-article-as-read event when showUnread is false', () => {
+    describe('when showUnread is true', () => {
+      beforeEach(() => {
+        createWrapper({ feature: exampleFeature, showUnread: true });
+      });
+
+      it('renders the unread icon', () => {
+        expect(findUnreadArticleIcon().exists()).toBe(true);
+      });
+
+      describe('when the drawer toggle is clicked', () => {
+        beforeEach(() => {
+          findDrawerToggle().trigger('click');
+        });
+
+        it('emits mark-article-as-read event', () => {
+          expect(wrapper.emitted('mark-article-as-read')).toHaveLength(1);
+        });
+      });
+    });
+  });
+
+  describe('when the drawer is closed', () => {
+    beforeEach(async () => {
       createWrapper({ feature: exampleFeature });
 
       findDrawerToggle().trigger('click');
 
-      expect(wrapper.emitted('mark-article-as-read')).toBeUndefined();
+      await nextTick();
+
+      findDrawerCloseButton().trigger('click');
+
+      await nextTick();
     });
 
-    it('renders the unread icon when showUnread is true', () => {
-      createWrapper({ feature: exampleFeature, showUnread: true });
-
-      expect(findUnreadArticleIcon().exists()).toBe(true);
+    it('emits close-drawer event', () => {
+      expect(wrapper.emitted('close-drawer')).toHaveLength(1);
     });
-
-    it('emits mark-article-as-read event when the drawer toggle is clicked', () => {
-      createWrapper({ feature: exampleFeature, showUnread: true });
-
-      findDrawerToggle().trigger('click');
-
-      expect(wrapper.emitted('mark-article-as-read')).toHaveLength(1);
-    });
-  });
-
-  it('closes the drawer when the back button in the header is clicked', async () => {
-    createWrapper({ feature: exampleFeature });
-
-    findDrawerToggle().trigger('click');
-
-    await nextTick();
-
-    expect(findImageLink().exists()).toBe(true);
-
-    findDrawerBackButton().trigger('click');
-
-    await nextTick();
-
-    expect(findImageLink().exists()).toBe(false);
-  });
-
-  it('emits close-drawer event when the drawer is closed', async () => {
-    createWrapper({ feature: exampleFeature });
-
-    findDrawerToggle().trigger('click');
-
-    await nextTick();
-
-    findDrawerCloseButton().trigger('click');
-
-    await nextTick();
-
-    expect(wrapper.emitted('close-drawer')).toHaveLength(1);
   });
 });

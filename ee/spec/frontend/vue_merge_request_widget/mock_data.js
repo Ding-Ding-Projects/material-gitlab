@@ -1,6 +1,9 @@
-import mockData, { mockStore } from 'jest/vue_merge_request_widget/mock_data';
+import mockData, {
+  MR_WIDGET_DATA_EXTRA_KEYS,
+  checkMrWidgetData,
+} from 'jest/vue_merge_request_widget/mock_data';
 
-export default {
+const eeMockData = {
   ...mockData,
   can_read_vulnerabilities: true,
   enabled_reports: {
@@ -11,10 +14,34 @@ export default {
     license_management: false,
     secret_detection: false,
   },
-  discover_project_security_path: '/discover_project_security',
   merge_immediately_docs_path: '/merge_immediately_docs',
   saml_approval_path: '/group/saml_sso_path',
 };
+
+export default eeMockData;
+
+// EE page data keys that specs set on top of `eeMockData`. The store contract spec checks
+// that the server sends each one.
+export const EE_MR_WIDGET_DATA_EXTRA_KEYS = [
+  'api_status_checks_path',
+  'browser_performance',
+  'has_approvals_available',
+  'load_performance',
+  'merge_pipelines_enabled',
+  'metrics_reports_path',
+  'risk_classification_available',
+  'security_policies_path',
+  'source_branch_with_namespace_link',
+];
+
+export const checkEeMrWidgetData = (data) =>
+  checkMrWidgetData(data, {
+    base: eeMockData,
+    extraKeys: [...MR_WIDGET_DATA_EXTRA_KEYS, ...EE_MR_WIDGET_DATA_EXTRA_KEYS],
+  });
+
+export const mockEeMrWidgetData = (overrides = {}) =>
+  checkEeMrWidgetData({ ...eeMockData, ...overrides });
 
 // Browser Performance Testing
 export const headBrowserPerformance = [
@@ -129,8 +156,6 @@ export const codequalityParsedIssues = [
   },
 ];
 
-export { mockStore };
-
 export const mockEnforcedSecurityPolicyViolation = {
   dismissed: false,
   enforcementType: 'ENFORCE',
@@ -159,6 +184,8 @@ export const mockBypassStatus = {
   name: 'Prevent Critical Vulnerabilities',
 };
 
+export const mockBaseReportCreatedAt = '2026-11-30T10:00:00Z';
+
 export const mockFindingReportsComparerSuccessResponse = {
   data: {
     project: {
@@ -168,6 +195,7 @@ export const mockFindingReportsComparerSuccessResponse = {
         findingReportsComparer: {
           status: 'PARSED',
           report: {
+            baseReportCreatedAt: mockBaseReportCreatedAt,
             added: [
               {
                 title: 'Improper neutralization of directives in dynamically evaluated code',
@@ -188,7 +216,12 @@ export const mockFindingReportsComparerSuccessResponse = {
   },
 };
 
-export const mockFindingReportsComparerSuccessResponseWithFixed = {
+const [mockAddedFinding] =
+  mockFindingReportsComparerSuccessResponse.data.project.mergeRequest.findingReportsComparer.report
+    .added;
+
+// A comparison without a base pipeline: every head finding comes back as added.
+export const mockFindingReportsComparerNotComparedResponse = {
   data: {
     project: {
       id: 'gid://gitlab/Project/1',
@@ -197,19 +230,9 @@ export const mockFindingReportsComparerSuccessResponseWithFixed = {
         findingReportsComparer: {
           status: 'PARSED',
           report: {
-            added: [],
-            fixed: [
-              {
-                title: 'Improper neutralization of directives in dynamically evaluated code',
-                uuid: '561f85b8-0ca7-5ac4-9766-15b063f16e3b',
-                severity: 'HIGH',
-                state: 'DETECTED',
-                foundByPipelineIid: '4',
-                aiResolutionEnabled: true,
-                matchesAutoDismissPolicy: false,
-                __typename: 'ComparedSecurityReportFinding',
-              },
-            ],
+            baseReportCreatedAt: null,
+            added: [mockAddedFinding, { ...mockAddedFinding, uuid: 'not-compared-finding-2' }],
+            fixed: [],
           },
         },
       },
@@ -241,6 +264,7 @@ export const mockFindingReportsComparerEmptyResponse = {
         findingReportsComparer: {
           status: 'PARSED',
           report: {
+            baseReportCreatedAt: mockBaseReportCreatedAt,
             added: [],
             fixed: [],
           },
@@ -265,6 +289,7 @@ export const createMockFindingReportsComparerResponse = (
           status: 'PARSED',
           __typename: 'FindingReportsComparer',
           report: {
+            baseReportCreatedAt: mockBaseReportCreatedAt,
             ...findings,
             __typename: 'ComparedSecurityReport',
           },

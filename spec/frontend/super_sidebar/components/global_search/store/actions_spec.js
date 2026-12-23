@@ -1,10 +1,10 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import testAction from 'helpers/vuex_action_helper';
 import * as actions from '~/super_sidebar/components/global_search/store/actions';
 import * as types from '~/super_sidebar/components/global_search/store/mutation_types';
 import initState from '~/super_sidebar/components/global_search/store/state';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import {
   MOCK_SEARCH,
   MOCK_AUTOCOMPLETE_OPTIONS_RES,
@@ -12,6 +12,12 @@ import {
   MOCK_PROJECT,
   MOCK_SEARCH_CONTEXT,
 } from '../mock_data';
+
+const mockGetArcadeOptions = jest.fn(() => [{ id: 'arcade-cherry-pick' }]);
+
+jest.mock('ee_else_ce/super_sidebar/components/global_search/arcade_options', () => ({
+  getArcadeOptions: (...args) => mockGetArcadeOptions(...args),
+}));
 
 describe('Global Search Store Actions', () => {
   let state;
@@ -44,6 +50,50 @@ describe('Global Search Store Actions', () => {
           action: actions.fetchAutocompleteOptions,
           state,
           expectedMutations,
+        });
+      });
+    });
+  });
+
+  describe('fetchAutocompleteOptions with the arcade feature flag enabled', () => {
+    beforeEach(() => {
+      gon.features = { arcade: true };
+      state = createState({ search: 'cherry' });
+      mock = new MockAdapter(axios);
+      mock.onGet().reply(HTTP_STATUS_OK, []);
+    });
+
+    it('adds the matching arcade games to the autocomplete options', () => {
+      return testAction({
+        action: actions.fetchAutocompleteOptions,
+        state,
+        expectedMutations: [
+          { type: types.REQUEST_AUTOCOMPLETE },
+          { type: types.RECEIVE_AUTOCOMPLETE_SUCCESS, payload: [{ id: 'arcade-cherry-pick' }] },
+          { type: types.RECEIVE_AUTOCOMPLETE_SUCCESS, payload: [] },
+          { type: types.RECEIVE_AUTOCOMPLETE_SUCCESS, payload: [] },
+          { type: types.RECEIVE_AUTOCOMPLETE_COMPLETE },
+        ],
+      });
+    });
+
+    describe('when the arcade options fail to load', () => {
+      beforeEach(() => {
+        mockGetArcadeOptions.mockImplementationOnce(() => {
+          throw new Error('Loading chunk failed');
+        });
+      });
+
+      it('still returns the search results', () => {
+        return testAction({
+          action: actions.fetchAutocompleteOptions,
+          state,
+          expectedMutations: [
+            { type: types.REQUEST_AUTOCOMPLETE },
+            { type: types.RECEIVE_AUTOCOMPLETE_SUCCESS, payload: [] },
+            { type: types.RECEIVE_AUTOCOMPLETE_SUCCESS, payload: [] },
+            { type: types.RECEIVE_AUTOCOMPLETE_COMPLETE },
+          ],
         });
       });
     });

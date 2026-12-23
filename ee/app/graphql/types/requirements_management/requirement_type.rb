@@ -7,6 +7,7 @@ module Types
       description 'Represents a requirement'
 
       authorize :read_requirement
+      authorize_granular_token permissions: :read_requirement, boundary: :project, boundary_type: :project
 
       expose_permissions Types::PermissionTypes::Requirement
 
@@ -18,7 +19,7 @@ module Types
 
       field :work_item_iid, GraphQL::Types::String, null: false,
         description: 'Work item IID of the requirement, '\
-                     'will replace current IID as identifier soon.'
+          'will replace current IID as identifier soon.'
 
       field :title, GraphQL::Types::String, null: true, description: 'Title of the requirement.'
 

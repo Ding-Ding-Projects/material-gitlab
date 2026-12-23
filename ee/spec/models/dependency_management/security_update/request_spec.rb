@@ -91,12 +91,31 @@ RSpec.describe DependencyManagement::SecurityUpdate::Request, feature_category: 
     end
   end
 
+  describe '#dependency_names' do
+    it 'lists the one dependency' do
+      expect(request.dependency_names).to eq(['rails'])
+    end
+  end
+
+  describe '#requests' do
+    it 'answers like a batch of one' do
+      expect(request.requests).to eq([request])
+    end
+  end
+
+  describe '.sanitize_ref_segment' do
+    it 'lowercases and joins the alphanumeric runs with single hyphens' do
+      expect(described_class.sanitize_ref_segment('/Services/API__v1/Gemfile.lock'))
+        .to eq('services-api-v1-gemfile-lock')
+    end
+  end
+
   describe 'source branch name generation' do
     using RSpec::Parameterized::TableSyntax
 
-    # Eligibility::SUPPORTED_PACKAGE_MANAGERS lists 13 package managers, but they
-    # collapse onto these 5 purl types: gradle shares maven,
-    # pip/pipenv/poetry/setuptools/uv share pypi, and npm/yarn/pnpm/bun share npm.
+    # Eligibility::SUPPORTED_PACKAGE_MANAGERS collapse onto these purl types:
+    # gradle shares maven, pip/pipenv/poetry/setuptools/uv share pypi, and
+    # npm/yarn/pnpm/bun share npm.
     where(:purl_type, :dep_name, :version, :expected_branch) do
       # gem (bundler)
       :gem    | 'rails'                    | '6.0.0'                | 'dependency-management/rails-6.x'
@@ -133,6 +152,20 @@ RSpec.describe DependencyManagement::SecurityUpdate::Request, feature_category: 
         'dependency-management/github-com-gorilla-websocket-1.x'
       :golang | 'golang.org/x/net' | 'v0.0.0-20210220032951-036812b2e83c' |
         'dependency-management/golang-org-x-net-0.x'
+      # nuget
+      :nuget  | 'Newtonsoft.Json'          | '13.0.1'               | 'dependency-management/newtonsoft-json-13.x'
+      # NuGet allows a fourth revision segment, which semver_dialects still reads
+      :nuget  | 'System.Text.Json'         | '6.0.0.1'              | 'dependency-management/system-text-json-6.x'
+      :nuget  | 'Magick.NET-Q16-AnyCPU'    | '13.5.0-beta0001'      |
+        'dependency-management/magick-net-q16-anycpu-13.x'
+      # pub
+      :pub    | 'http'                     | '0.13.6'               | 'dependency-management/http-0.x'
+      :pub    | 'flutter_secure_storage'   | '9.2.2'                |
+        'dependency-management/flutter-secure-storage-9.x'
+      # swift
+      :swift  | 'github.com/apple/swift-log' | '1.4.0' |
+        'dependency-management/github-com-apple-swift-log-1.x'
+      :swift  | 'github.com/vapor/vapor' | '4.0.0-rc.3.12' | 'dependency-management/github-com-vapor-vapor-4.x'
     end
 
     with_them do

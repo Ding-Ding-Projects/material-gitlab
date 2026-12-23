@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ::API::Entities::AiSettings, feature_category: :workflow_catalog do
+RSpec.describe ::API::Entities::AiSettings, feature_category: :ai_catalog_curation do
   let_it_be(:group) { create(:group) }
   let_it_be(:ai_settings) { create(:namespace_ai_settings, namespace: group) }
 
@@ -16,8 +16,19 @@ RSpec.describe ::API::Entities::AiSettings, feature_category: :workflow_catalog 
         :foundational_agents_default_enabled,
         :ai_catalog_restricted_to_group_hierarchy,
         :ai_usage_data_collection_enabled,
-        :prompt_injection_protection_level
+        :prompt_injection_protection_level,
+        :web_search_enabled,
+        :external_agent_audit_event_content_enabled
       )
+    end
+  end
+
+  describe 'external_agent_audit_event_content_enabled' do
+    it 'is not exposed for a subgroup, where the top-level group decides' do
+      subgroup_settings = create(:group, parent: group).ai_settings
+
+      expect(described_class.new(subgroup_settings).as_json)
+        .not_to have_key(:external_agent_audit_event_content_enabled)
     end
   end
 
@@ -26,7 +37,8 @@ RSpec.describe ::API::Entities::AiSettings, feature_category: :workflow_catalog 
       expect(entity.keys).to include(
         :include_recommended_allowed,
         :allow_all_unix_sockets,
-        :allow_project_extension
+        :allow_project_extension,
+        :require_sandbox
       )
     end
   end

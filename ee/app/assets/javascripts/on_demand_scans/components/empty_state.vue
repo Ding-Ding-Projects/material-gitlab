@@ -4,6 +4,7 @@ import { s__ } from '~/locale';
 import { HELP_PAGE_PATH } from '../constants';
 
 export default {
+  name: 'EmptyState',
   HELP_PAGE_PATH,
   components: {
     GlEmptyState,
@@ -38,15 +39,12 @@ export default {
       };
 
       if (!this.noPrimaryButton) {
-        props.primaryButtonText = this.$options.i18n.primaryButtonText;
+        props.primaryButtonText = s__('OnDemandScans|New scan');
         props.primaryButtonLink = this.newDastScanPath;
       }
 
       return props;
     },
-  },
-  i18n: {
-    primaryButtonText: s__('OnDemandScans|New scan'),
   },
 };
 </script>

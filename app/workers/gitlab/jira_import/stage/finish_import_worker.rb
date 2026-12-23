@@ -16,3 +16,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::JiraImport::Stage::FinishImportWorker.prepend_mod

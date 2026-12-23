@@ -24,7 +24,7 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
   end
 
   describe 'initialization' do
-    context 'author commit info' do
+    context 'for author commit info' do
       it 'does not raise error if user is nil' do
         service = described_class.new(container: container, current_user: nil, params: opts)
 
@@ -51,7 +51,7 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
       end
     end
 
-    context 'commit message' do
+    context 'for commit message' do
       context 'when no commit message provided' do
         it 'sets a default commit message' do
           expect(service.instance_variable_get(:@commit_message)).to eq "Upload attachment #{opts[:file_name]}"
@@ -68,7 +68,7 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
       end
     end
 
-    context 'branch name' do
+    context 'for branch name' do
       context 'when no branch provided' do
         it 'sets the branch from the wiki default_branch' do
           expect(service.instance_variable_get(:@branch_name)).to eq container.wiki.default_branch
@@ -88,7 +88,7 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
 
   describe '#parse_file_name' do
     context 'when file_name' do
-      context 'has white spaces' do
+      context 'when it has white spaces' do
         let(:file_name) { 'file with spaces' }
 
         it "replaces all of them with '_'" do
@@ -99,7 +99,7 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
         end
       end
 
-      context 'has other invalid characters' do
+      context 'when it has other invalid characters' do
         let(:file_name) { "file\twith\tinvalid chars" }
 
         it "replaces all of them with '_'" do
@@ -110,7 +110,7 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
         end
       end
 
-      context 'is not present' do
+      context 'when it is not present' do
         let(:file_name) { nil }
 
         it 'returns error' do
@@ -121,8 +121,8 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
         end
       end
 
-      context 'length' do
-        context 'is bigger than 255' do
+      context 'for length' do
+        context 'when it is bigger than 255' do
           let(:file_name) { "#{'0' * 256}.jpg" }
 
           it 'truncates file name' do
@@ -134,7 +134,7 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
           end
         end
 
-        context 'is less or equal to 255 does not return error' do
+        context 'when it is less or equal to 255' do
           let(:file_name) { '0' * 255 }
 
           it 'does not return error' do
@@ -156,13 +156,13 @@ RSpec.describe Wikis::CreateAttachmentService, feature_category: :wiki do
         end
       end
 
-      context 'does not have permission' do
+      context 'when it does not have permission' do
         let(:user2) { create(:user) }
 
         it_behaves_like 'wiki attachment user validations'
       end
 
-      context 'is nil' do
+      context 'when it is nil' do
         let(:user2) { nil }
 
         it_behaves_like 'wiki attachment user validations'

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::OncallShift do
+RSpec.describe IncidentManagement::OncallShift, feature_category: :incident_management do
   let_it_be(:participant) { create(:incident_management_oncall_participant, :with_developer_access) }
 
   describe 'associations' do
@@ -24,7 +24,7 @@ RSpec.describe IncidentManagement::OncallShift do
       let_it_be(:shift_end) { shift_start + 1.day }
       let_it_be(:existing_shift) { create_shift(shift_start, shift_end, participant) }
 
-      subject { build_shift(starts_at, ends_at, participant) }
+      subject(:shift) { build_shift(starts_at, ends_at, participant) }
 
       context 'when the new shift does not conflict' do
         let(:starts_at) { shift_end }
@@ -38,8 +38,10 @@ RSpec.describe IncidentManagement::OncallShift do
         let(:ends_at) { shift_end + 5.hours }
 
         specify do
-          expect(subject).to be_invalid
-          expect(subject.errors.full_messages.to_sentence).to eq('Shift timeframe cannot overlap with other existing shifts')
+          expect(shift).to be_invalid
+          expect(shift.errors.full_messages.to_sentence).to eq(
+            'Shift timeframe cannot overlap with other existing shifts'
+          )
         end
       end
     end
@@ -103,7 +105,7 @@ RSpec.describe IncidentManagement::OncallShift do
     describe '.order_starts_at_desc' do
       subject { described_class.order_starts_at_desc }
 
-      it do
+      it 'returns all shifts ordered by start time, latest first' do
         is_expected.to eq [
           sat_to_sun,
           fri_to_sun,

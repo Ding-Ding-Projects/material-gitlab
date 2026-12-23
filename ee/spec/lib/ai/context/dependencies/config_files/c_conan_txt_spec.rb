@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Ai::Context::Dependencies::ConfigFiles::CConanTxt, feature_category: :code_suggestions do
   it 'returns the expected language value' do

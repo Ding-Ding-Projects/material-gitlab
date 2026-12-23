@@ -40,6 +40,34 @@ RSpec.describe ProjectSetting, feature_category: :groups_and_projects do
       is_expected.not_to allow_value({ exclusion_rules: ['.log'],
      extra_property: 'no' }).for(:duo_context_exclusion_settings)
     end
+
+    context 'with the size limit' do
+      let(:at_limit) { { exclusion_rules: ['a' * (64.kilobytes - 24)] } }
+      let(:over_limit) { { exclusion_rules: ['a' * (64.kilobytes - 23)] } }
+
+      it { is_expected.to allow_value(at_limit).for(:duo_context_exclusion_settings) }
+
+      it 'rejects rules larger than 64 KiB' do
+        is_expected.not_to allow_value(over_limit)
+          .for(:duo_context_exclusion_settings)
+          .with_message('is too large. Maximum size allowed is 64 KiB')
+      end
+
+      it 'does not block saving other settings when the stored rules are already over the limit' do
+        setting = create(:project_setting)
+        setting.update_column(:duo_context_exclusion_settings, over_limit)
+
+        expect(setting.reload.update(show_default_award_emojis: false)).to be(true)
+      end
+
+      context 'when duo_context_exclusion_settings_size_limit is disabled' do
+        before do
+          stub_feature_flags(duo_context_exclusion_settings_size_limit: false)
+        end
+
+        it { is_expected.to allow_value(over_limit).for(:duo_context_exclusion_settings) }
+      end
+    end
   end
 
   describe '.has_vulnerabilities' do
@@ -49,6 +77,34 @@ RSpec.describe ProjectSetting, feature_category: :groups_and_projects do
     subject { described_class.has_vulnerabilities }
 
     it { is_expected.to contain_exactly(setting_1) }
+  end
+
+  describe '#mark_as_vulnerable!' do
+    let_it_be_with_refind(:project) { create(:project) }
+
+    subject(:mark_as_vulnerable!) { project.project_setting.mark_as_vulnerable! }
+
+    it 'marks the project as vulnerable' do
+      expect { mark_as_vulnerable! }.to change { project.project_setting.has_vulnerabilities }.to(true)
+      expect(project.reload.project_setting.has_vulnerabilities).to be(true)
+    end
+
+    context 'when the project is already marked as vulnerable' do
+      before do
+        project.project_setting.update!(has_vulnerabilities: true)
+      end
+
+      it 'keeps the project marked as vulnerable', :aggregate_failures do
+        expect { mark_as_vulnerable! }.not_to change { project.project_setting.reload.updated_at }
+        expect(project.project_setting.reload.has_vulnerabilities).to be(true)
+      end
+
+      it 'does not query the database' do
+        project.project_setting.reload
+
+        expect { mark_as_vulnerable! }.not_to make_queries
+      end
+    end
   end
 
   describe '.has_confluence?' do
@@ -273,9 +329,214 @@ RSpec.describe ProjectSetting, feature_category: :groups_and_projects do
     it_behaves_like 'a cascading project setting boolean attribute', settings_attribute_name: :duo_features_enabled
   end
 
+  describe '#duo_features_enabled under nested locks' do
+    let_it_be_with_reload(:parent) { create(:group) }
+    let_it_be_with_reload(:locked) { create(:group, parent: parent) }
+    let_it_be(:project) { create(:project, group: create(:group, parent: locked)) }
+
+    before do
+      parent.namespace_settings.update_columns(duo_features_enabled: true, lock_duo_features_enabled: true)
+      locked.namespace_settings.update_columns(
+        duo_features_enabled: false, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: true
+      )
+    end
+
+    it 'reads the nearest locked ancestor' do
+      expect(project.project_setting.duo_features_enabled).to be(false)
+      expect(project.project_setting.duo_features_enabled_locked_ancestor.namespace_id).to eq(locked.id)
+    end
+  end
+
+  describe '#duo_features_enabled under a cascaded Owner lock' do
+    let_it_be_with_reload(:root) { create(:group) }
+    let_it_be_with_reload(:subgroup) { create(:group, parent: root) }
+    let_it_be(:project) { create(:project, group: subgroup) }
+
+    before do
+      root.namespace_settings.update_columns(duo_features_enabled: true, lock_duo_features_enabled: true)
+      subgroup.namespace_settings.update_columns(duo_features_enabled: nil, lock_duo_features_enabled: true)
+    end
+
+    it 'reads the root value instead of the NULL cascaded copy', :aggregate_failures do
+      setting = Project.find(project.id).project_setting
+
+      expect(setting.duo_features_enabled).to be(true)
+      expect(setting.duo_features_enabled_locked_ancestor.namespace_id).to eq(root.id)
+    end
+  end
+
   describe '#ai_audit_events_storage_enabled' do
     it_behaves_like 'a cascading project setting boolean attribute',
       settings_attribute_name: :ai_audit_events_storage_enabled
+  end
+
+  describe 'syncing AI Governance with audit event storage', feature_category: :ai_governance do
+    let_it_be_with_reload(:parent_group) { create(:group) }
+    let_it_be_with_reload(:project) { create(:project, group: parent_group) }
+    # Not let_it_be: reload keeps the memoized locked ancestor, which leaks between examples.
+    let(:record) { create(:project_setting, project: project) }
+
+    it_behaves_like 'syncs AI Governance settings with audit event storage'
+
+    it 'syncs when the storage change inserts the row' do
+      setting = project.project_setting
+      expect(setting).to be_new_record
+
+      setting.update!(ai_audit_events_storage_enabled: true)
+
+      expect(setting.reload).to have_attributes(
+        ai_governance_enabled: true,
+        ai_governance_dap_dashboard_enabled: true,
+        ai_governance_external_agents_dashboard_enabled: true,
+        ai_governance_mcp_auditing_enabled: true
+      )
+    end
+
+    context 'when an ancestor group locks a sub-setting' do
+      before do
+        parent_group.namespace_settings.update!(
+          ai_governance_mcp_auditing_enabled: true, lock_ai_governance_mcp_auditing_enabled: true)
+      end
+
+      it 'skips the locked sub-setting and saves' do
+        expect(record.update(ai_audit_events_storage_enabled: true)).to be(true)
+
+        expect(record.reload[:ai_governance_mcp_auditing_enabled]).to be(false)
+        expect(record).to have_attributes(
+          ai_governance_enabled: true,
+          ai_governance_dap_dashboard_enabled: true,
+          ai_governance_external_agents_dashboard_enabled: true
+        )
+      end
+    end
+  end
+
+  describe '#ai_governance_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :ai_governance_enabled
+  end
+
+  describe '#ai_governance_dap_dashboard_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :ai_governance_dap_dashboard_enabled
+  end
+
+  describe '#ai_governance_external_agents_dashboard_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :ai_governance_external_agents_dashboard_enabled
+  end
+
+  describe '#ai_governance_mcp_auditing_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :ai_governance_mcp_auditing_enabled
+  end
+
+  describe '#ai_agent_governance_enforcement' do
+    let_it_be_with_reload(:parent_group) { create(:group) }
+    let_it_be_with_reload(:group) { create(:group, parent: parent_group) }
+    let_it_be_with_reload(:project) { create(:project, group: group) }
+
+    let(:project_setting) { project.project_setting }
+
+    it 'defaults to off' do
+      expect(project_setting.read_attribute(:ai_agent_governance_enforcement)).to eq(0)
+    end
+
+    it 'reads the stored value, not a group value that has not cascaded yet' do
+      project_setting.save!
+      group.namespace_settings.update_column(:ai_agent_governance_enforcement, 2)
+
+      expect(project_setting.reload.ai_agent_governance_enforcement).to eq(0)
+    end
+
+    it 'uses the group value when a group locks it' do
+      project_setting.update!(ai_agent_governance_enforcement: 0)
+      parent_group.namespace_settings.update!(
+        ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true
+      )
+      project_setting.clear_memoization(:ai_agent_governance_enforcement)
+      project_setting.clear_memoization(:ai_agent_governance_enforcement_locked_ancestor)
+
+      expect(project_setting.ai_agent_governance_enforcement).to eq(2)
+    end
+
+    it 'uses the instance value over explicit group and project values when the instance locks it' do
+      group.namespace_settings.update!(ai_agent_governance_enforcement: 0)
+      project_setting.update!(ai_agent_governance_enforcement: 0)
+      stub_application_setting(ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true)
+
+      expect(project_setting.reload.ai_agent_governance_enforcement).to eq(2)
+    end
+
+    it 'does not allow the project value to change when a group locks it' do
+      parent_group.namespace_settings.update!(
+        ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true
+      )
+      project_setting.ai_agent_governance_enforcement = 1
+
+      expect(project_setting).not_to be_valid
+      expect(project_setting.errors[:ai_agent_governance_enforcement]).to be_present
+    end
+
+    it 'rejects an unknown mode' do
+      project_setting.ai_agent_governance_enforcement = 3
+
+      expect(project_setting).not_to be_valid
+      expect(project_setting.errors[:ai_agent_governance_enforcement]).to be_present
+    end
+
+    it 'does not validate the mode when it is unchanged' do
+      project_setting.save!
+      project_setting.update_column(:ai_agent_governance_enforcement, 3)
+
+      expect(described_class.find_by(project_id: project.id)).to be_valid
+    end
+
+    context 'when the value is not an integer' do
+      where(:value) { ['enforce', 'dry_run', true, false, '', ' '] }
+
+      with_them do
+        it 'rejects it instead of casting it to a mode' do
+          project_setting.ai_agent_governance_enforcement = value
+
+          expect(project_setting).not_to be_valid
+          expect(project_setting.errors[:ai_agent_governance_enforcement]).to be_present
+        end
+      end
+    end
+
+    context 'when the local mode is nil' do
+      let(:project_setting) { build_stubbed(:project_setting, project: project, ai_agent_governance_enforcement: nil) }
+
+      it 'rejects a fractional value that casts to the inherited mode', :aggregate_failures do
+        group.namespace_settings.update!(ai_agent_governance_enforcement: 2)
+
+        project_setting.ai_agent_governance_enforcement = 2.5
+
+        expect(project_setting).not_to be_valid
+        expect(project_setting.errors[:ai_agent_governance_enforcement]).to be_present
+      end
+    end
+
+    context 'when the project is in a personal namespace' do
+      let_it_be_with_reload(:personal_project) { create(:project) }
+
+      let(:project_setting) { personal_project.project_setting }
+
+      it 'reads the stored value, not an unlocked instance value' do
+        project_setting.save!
+        stub_application_setting(ai_agent_governance_enforcement: 2)
+
+        expect(project_setting.reload.ai_agent_governance_enforcement).to eq(0)
+      end
+
+      it 'uses the instance value when the instance locks it' do
+        project_setting.save!
+        stub_application_setting(ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true)
+
+        expect(project_setting.reload.ai_agent_governance_enforcement).to eq(2)
+      end
+    end
   end
 
   describe '#spp_repository_pipeline_access' do
@@ -291,6 +552,79 @@ RSpec.describe ProjectSetting, feature_category: :groups_and_projects do
   describe '#auto_duo_code_review_enabled' do
     it_behaves_like 'a cascading project setting boolean attribute',
       settings_attribute_name: :auto_duo_code_review_enabled
+
+    it 'does not mark an inherited boolean as changed when assigned its string value' do
+      group = create(:group)
+      project_setting = create(:project, group: group).project_setting
+      group.namespace_settings.update!(auto_duo_code_review_enabled: true)
+      project_setting.update!(auto_duo_code_review_enabled: nil)
+
+      project_setting.auto_duo_code_review_enabled = 'true'
+
+      expect(project_setting.will_save_change_to_auto_duo_code_review_enabled?).to be(false)
+    end
+  end
+
+  describe '#auto_duo_code_review_on_push_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :auto_duo_code_review_on_push_enabled
+  end
+
+  describe '#duo_code_review_decisions_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :duo_code_review_decisions_enabled
+  end
+
+  describe '#duo_code_review_approval_counts_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :duo_code_review_approval_counts_enabled
+  end
+
+  describe '#duo_code_review_depth_allowed' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :duo_code_review_depth_allowed
+  end
+
+  describe '#duo_code_review_default_depth' do
+    let_it_be_with_reload(:group) { create(:group) }
+    let_it_be_with_reload(:project) { create(:project, group: group) }
+    let(:project_setting) { project.project_setting }
+
+    context 'when the local depth is nil' do
+      let(:project_setting) { build_stubbed(:project_setting, project: project, duo_code_review_default_depth: nil) }
+
+      it 'does not mark an inherited depth as changed when assigned the same value', :aggregate_failures do
+        group.namespace_settings.update!(duo_code_review_default_depth: 'standard')
+
+        project_setting.duo_code_review_default_depth = 'standard'
+
+        expect(project_setting.will_save_change_to_duo_code_review_default_depth?).to be(false)
+        expect(project_setting.read_attribute(:duo_code_review_default_depth)).to be_nil
+        expect(project_setting.duo_code_review_default_depth).to eq('standard')
+      end
+
+      it 'marks a different depth as changed', :aggregate_failures do
+        group.namespace_settings.update!(duo_code_review_default_depth: 'standard')
+
+        different_depth = described_class.duo_code_review_default_depths.keys.find { |depth| depth != 'standard' }
+        project_setting.duo_code_review_default_depth = different_depth
+
+        expect(project_setting.will_save_change_to_duo_code_review_default_depth?).to be(true)
+        expect(project_setting.duo_code_review_default_depth).to eq(different_depth)
+      end
+    end
+
+    it 'keeps its own stored value over the group value' do
+      group.namespace_settings.update!(duo_code_review_default_depth: 'standard')
+
+      expect(project_setting.duo_code_review_default_depth).to eq('lite')
+    end
+
+    it 'resets Standard to Lite when standard reviews are not allowed' do
+      project_setting.update!(duo_code_review_default_depth: 'standard', duo_code_review_depth_allowed: false)
+
+      expect(project_setting.reload.duo_code_review_default_depth).to eq('lite')
+    end
   end
 
   describe '#duo_remote_flows_enabled' do
@@ -303,9 +637,24 @@ RSpec.describe ProjectSetting, feature_category: :groups_and_projects do
       settings_attribute_name: :duo_foundational_flows_enabled
   end
 
+  describe '#duo_scheduled_triggers_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :duo_scheduled_triggers_enabled
+  end
+
+  describe '#duo_code_suggestions_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :duo_code_suggestions_enabled
+  end
+
   describe '#tool_approval_for_session_enabled' do
     it_behaves_like 'a cascading project setting boolean attribute',
       settings_attribute_name: :tool_approval_for_session_enabled
+  end
+
+  describe '#duo_auto_mode_enabled' do
+    it_behaves_like 'a cascading project setting boolean attribute',
+      settings_attribute_name: :duo_auto_mode_enabled
   end
 
   describe '#enabled_foundational_flows' do
@@ -384,6 +733,17 @@ RSpec.describe ProjectSetting, feature_category: :groups_and_projects do
 
       it 'returns true' do
         expect(project_setting.reviewer_auto_assignment_enabled?).to be(true)
+      end
+    end
+
+    context 'when strategy is the retired dap_powered value' do
+      before do
+        stub_licensed_features(code_owners: true)
+        project_setting.update!(reviewer_assignment_strategy: 'dap_powered')
+      end
+
+      it 'returns false' do
+        expect(project_setting.reviewer_auto_assignment_enabled?).to be(false)
       end
     end
   end

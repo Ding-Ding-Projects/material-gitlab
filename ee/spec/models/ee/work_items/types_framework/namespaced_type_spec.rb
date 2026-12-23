@@ -12,6 +12,93 @@ RSpec.describe WorkItems::TypesFramework::NamespacedType, feature_category: :tea
     end
   end
 
+  describe 'test case migration' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
+    let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+
+    subject(:namespaced_type) { described_class.new(test_case_type, namespace: group) }
+
+    it 'exposes the migrated test case configuration', :aggregate_failures do
+      expect(namespaced_type.filterable_list_view?).to be(true)
+      expect(namespaced_type.filterable_board_view?).to be(true)
+      expect(namespaced_type.can_be_conversion_target?).to be(true)
+    end
+
+    context 'when work_item_test_case_migration is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'hides the migrated test case configuration', :aggregate_failures do
+        expect(namespaced_type.filterable_list_view?).to be(false)
+        expect(namespaced_type.filterable_board_view?).to be(false)
+        expect(namespaced_type.can_be_conversion_target?).to be(false)
+      end
+
+      it 'does not change other types', :aggregate_failures do
+        namespaced_issue_type = described_class.new(issue_type, namespace: group)
+
+        expect(namespaced_issue_type.filterable_list_view?).to be(true)
+        expect(namespaced_issue_type.filterable_board_view?).to be(true)
+        expect(namespaced_issue_type.can_be_conversion_target?).to be(true)
+      end
+    end
+
+    context 'when the type is not a conversion target' do
+      it 'returns false' do
+        requirement_type = build(:work_item_system_defined_type, :requirement)
+
+        expect(described_class.new(requirement_type, namespace: group).can_be_conversion_target?).to be(false)
+      end
+    end
+  end
+
+  describe '#can_user_create_items?' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
+    let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+
+    def namespaced(type, namespace: project.project_namespace, enabled: true)
+      described_class.new(type, enabled: enabled, namespace: namespace)
+    end
+
+    context 'when the work_item_test_case_migration feature flag is enabled for the root ancestor' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: group)
+      end
+
+      it 'returns true for test cases' do
+        expect(namespaced(test_case_type).can_user_create_items?).to be(true)
+      end
+
+      it 'returns false for test cases in another root namespace' do
+        expect(namespaced(test_case_type, namespace: other_project.project_namespace).can_user_create_items?)
+          .to be(false)
+      end
+
+      it 'returns false for test cases when the type is disabled' do
+        expect(namespaced(test_case_type, enabled: false).can_user_create_items?).to be(false)
+      end
+    end
+
+    context 'when the work_item_test_case_migration feature flag is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'returns false for test cases' do
+        expect(namespaced(test_case_type).can_user_create_items?).to be(false)
+      end
+
+      it 'does not change other types' do
+        expect(namespaced(issue_type).can_user_create_items?).to be(true)
+      end
+    end
+  end
+
   describe '#enabled_by_default_for_new_namespaces?', :request_store do
     let_it_be(:root_group) { create(:group) }
     let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }

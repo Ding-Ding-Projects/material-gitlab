@@ -12,7 +12,7 @@ module SawyerClassPatch
             "Sawyer method \"#{attribute}\" access is forbidden. Convert to a hash to access the attribute."
         end
 
-        define_method "#{attribute}=" do |value|
+        define_method "#{attribute}=" do |_value|
           raise Sawyer::Error,
             "Sawyer method \"#{attribute}=\" access is forbidden. Convert to a hash to access the attribute."
         end

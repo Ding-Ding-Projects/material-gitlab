@@ -175,7 +175,7 @@ RSpec.describe Tooling::Danger::Documentation, feature_category: :markdown do
       let(:docs) { ['doc/user/markdown.md', 'doc/security/_index.md'] }
 
       it_behaves_like "doesn't warn"
-      it_behaves_like 'adds messages', %r{adds or changes documentation files and requires Technical Writing review}
+      it_behaves_like 'adds messages', %r{makes documentation changes and requires Technical Writing review}
       it_behaves_like "doesn't add labels"
       it_behaves_like 'adds markdown',
         /#{Regexp.escape "* `doc/user/markdown.md` ([Link to current live version](https://docs.gitlab.com/user/markdown/))\n"}/

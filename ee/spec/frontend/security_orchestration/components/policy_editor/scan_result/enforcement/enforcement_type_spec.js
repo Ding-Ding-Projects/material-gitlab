@@ -99,20 +99,28 @@ describe('EnforcementType', () => {
   });
 
   describe('events', () => {
-    it('emits change with "warn" when the radio group selects warn', async () => {
-      factory({ enforcement: ENFORCE_VALUE });
+    describe('when the radio group selects warn', () => {
+      beforeEach(() => {
+        factory({ enforcement: ENFORCE_VALUE });
+      });
 
-      await findRadioGroup().vm.$emit('change', WARN_VALUE);
+      it('emits change with "warn"', async () => {
+        await findRadioGroup().vm.$emit('change', WARN_VALUE);
 
-      expect(wrapper.emitted('change')).toEqual([[WARN_VALUE]]);
+        expect(wrapper.emitted('change')).toEqual([[WARN_VALUE]]);
+      });
     });
 
-    it('emits change with "enforce" when the radio group selects enforce', async () => {
-      factory({ enforcement: WARN_VALUE });
+    describe('when the radio group selects enforce', () => {
+      beforeEach(() => {
+        factory({ enforcement: WARN_VALUE });
+      });
 
-      await findRadioGroup().vm.$emit('change', ENFORCE_VALUE);
+      it('emits change with "enforce"', async () => {
+        await findRadioGroup().vm.$emit('change', ENFORCE_VALUE);
 
-      expect(wrapper.emitted('change')).toEqual([[ENFORCE_VALUE]]);
+        expect(wrapper.emitted('change')).toEqual([[ENFORCE_VALUE]]);
+      });
     });
   });
 });

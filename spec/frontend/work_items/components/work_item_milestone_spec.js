@@ -8,16 +8,19 @@ import { mockTracking } from 'helpers/tracking_helper';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { TRACKING_CATEGORY_SHOW } from '~/work_items/constants';
+import { newWorkItemId } from '~/work_items/utils';
 import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutation.graphql';
 import projectMilestonesQuery from '~/sidebar/queries/project_milestones.query.graphql';
 import { ISSUE_MR_CHANGE_MILESTONE } from '~/behaviors/shortcuts/keybindings';
 import {
   updateWorkItemMutationErrorResponse,
-  updateWorkItemMutationResponse,
+  updateWorkItemMutationResponseFactory,
   projectMilestonesResponse,
   projectMilestonesResponseWithNoMilestones,
   mockMilestoneWidgetResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
+
+const updateWorkItemMutationResponse = updateWorkItemMutationResponseFactory();
 
 describe('WorkItemMilestone component', () => {
   Vue.use(VueApollo);
@@ -37,7 +40,7 @@ describe('WorkItemMilestone component', () => {
     .fn()
     .mockResolvedValue(updateWorkItemMutationResponse);
 
-  const showDropdown = () => findSidebarDropdownWidget().vm.$emit('dropdownShown');
+  const showDropdown = () => findSidebarDropdownWidget().vm.$emit('dropdown-shown');
 
   const createComponent = ({
     mountFn = shallowMountExtended,
@@ -46,7 +49,7 @@ describe('WorkItemMilestone component', () => {
     searchQueryHandler = successSearchQueryHandler,
     mutationHandler = successUpdateWorkItemMutationHandler,
     isGroup = false,
-    provide = {},
+    id = workItemId,
   } = {}) => {
     wrapper = mountFn(WorkItemMilestone, {
       apolloProvider: createMockApollo([
@@ -57,12 +60,9 @@ describe('WorkItemMilestone component', () => {
         fullPath: 'full-path',
         canUpdate,
         workItemMilestone: milestone,
-        workItemId,
+        workItemId: id,
         workItemType,
         isGroup,
-      },
-      provide: {
-        ...provide,
       },
     });
   };
@@ -109,12 +109,16 @@ describe('WorkItemMilestone component', () => {
   });
 
   describe('Dropdown search', () => {
-    it('shows no matching results when no items', () => {
-      createComponent({
-        searchQueryHandler: successSearchWithNoMatchingMilestones,
+    describe('when no items', () => {
+      beforeEach(() => {
+        createComponent({
+          searchQueryHandler: successSearchWithNoMatchingMilestones,
+        });
       });
 
-      expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(0);
+      it('shows no matching results', () => {
+        expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(0);
+      });
     });
   });
 
@@ -123,40 +127,47 @@ describe('WorkItemMilestone component', () => {
       createComponent({ canUpdate: true });
     });
 
-    it('calls successSearchQueryHandler with variables when dropdown is opened', async () => {
-      showDropdown();
+    describe('when dropdown is opened', () => {
+      beforeEach(async () => {
+        showDropdown();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(successSearchQueryHandler).toHaveBeenCalledWith({
-        first: 20,
-        fullPath: 'full-path',
-        state: 'active',
-        title: '',
+      it('calls successSearchQueryHandler with variables', () => {
+        expect(successSearchQueryHandler).toHaveBeenCalledWith({
+          first: 20,
+          fullPath: 'full-path',
+          state: 'active',
+          title: '',
+        });
       });
     });
 
-    it('shows the skeleton loader when the items are being fetched on click', async () => {
-      showDropdown();
+    describe('when the items are being fetched on click', () => {
+      it('shows the skeleton loader', async () => {
+        showDropdown();
+        await nextTick();
 
-      await nextTick();
-
-      expect(findSidebarDropdownWidget().props('loading')).toBe(true);
+        expect(findSidebarDropdownWidget().props('loading')).toBe(true);
+      });
     });
 
-    it('shows the milestones in dropdown when the items have finished fetching', async () => {
-      showDropdown();
+    describe('when the items have finished fetching', () => {
+      beforeEach(async () => {
+        showDropdown();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findSidebarDropdownWidget().props('loading')).toBe(false);
-      expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(
-        projectMilestonesResponse.data.namespace.attributes.nodes.length,
-      );
+      it('shows the milestones in dropdown', () => {
+        expect(findSidebarDropdownWidget().props('loading')).toBe(false);
+        expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(
+          projectMilestonesResponse.data.namespace.attributes.nodes.length,
+        );
+      });
     });
 
-    it('changes the milestone to null when clicked on Clear', async () => {
-      findSidebarDropdownWidget().vm.$emit('updateValue', null);
+    it('changes the milestone to null on clear', async () => {
+      findSidebarDropdownWidget().vm.$emit('update-value', null);
 
       await nextTick();
 
@@ -168,7 +179,6 @@ describe('WorkItemMilestone component', () => {
             milestoneId: null,
           },
         },
-        useWorkItemFeatures: false,
       });
 
       await waitForPromises();
@@ -176,13 +186,16 @@ describe('WorkItemMilestone component', () => {
       expect(findSidebarDropdownWidget().props('itemValue')).toBe(null);
     });
 
-    it('clears the autofilled parent milestone when user clicks on Clear', async () => {
-      findSidebarDropdownWidget().vm.$emit('updateValue', null);
+    describe('when user clicks on Clear', () => {
+      beforeEach(async () => {
+        findSidebarDropdownWidget().vm.$emit('update-value', null);
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(wrapper.emitted('parentMilestone')).toEqual([[null]]);
-      expect(findSidebarDropdownWidget().props('itemValue')).toBe(null);
+      it('clears the autofilled parent milestone', () => {
+        expect(wrapper.emitted('parent-milestone')).toEqual([[null]]);
+        expect(findSidebarDropdownWidget().props('itemValue')).toBe(null);
+      });
     });
 
     it('changes the milestone to the selected milestone', async () => {
@@ -191,7 +204,7 @@ describe('WorkItemMilestone component', () => {
       showDropdown();
 
       await waitForPromises();
-      findSidebarDropdownWidget().vm.$emit('updateValue', milestoneAtIndex.id);
+      findSidebarDropdownWidget().vm.$emit('update-value', milestoneAtIndex.id);
 
       await nextTick();
 
@@ -199,27 +212,43 @@ describe('WorkItemMilestone component', () => {
     });
   });
 
+  describe('when creating a new work item', () => {
+    it('emits `update-widget-draft` with the selected milestone path', async () => {
+      const milestoneAtIndex = projectMilestonesResponse.data.namespace.attributes.nodes[0];
+      createComponent({ id: newWorkItemId(workItemType) });
+
+      showDropdown();
+      await waitForPromises();
+      findSidebarDropdownWidget().vm.$emit('update-value', milestoneAtIndex.id);
+
+      expect(wrapper.emitted('update-widget-draft')).toEqual([
+        [{ milestone: expect.objectContaining({ webPath: milestoneAtIndex.webPath }) }],
+      ]);
+    });
+  });
+
   describe('Error handlers', () => {
-    it.each`
+    describe.each`
       errorType          | expectedErrorMessage                                                 | mockValue                              | resolveFunction
       ${'graphql error'} | ${'Something went wrong while updating the Task. Please try again.'} | ${updateWorkItemMutationErrorResponse} | ${'mockResolvedValue'}
       ${'network error'} | ${'Something went wrong while updating the Task. Please try again.'} | ${new Error()}                         | ${'mockRejectedValue'}
-    `(
-      'emits an error when there is a $errorType',
-      async ({ mockValue, expectedErrorMessage, resolveFunction }) => {
+    `('with a $errorType', ({ mockValue, expectedErrorMessage, resolveFunction }) => {
+      beforeEach(async () => {
         createComponent({
           mutationHandler: jest.fn()[resolveFunction](mockValue),
           canUpdate: true,
         });
 
         showDropdown();
-        findSidebarDropdownWidget().vm.$emit('updateValue', null);
+        findSidebarDropdownWidget().vm.$emit('update-value', null);
 
         await waitForPromises();
+      });
 
+      it('emits an error', () => {
         expect(wrapper.emitted('error')).toEqual([[expectedErrorMessage]]);
-      },
-    );
+      });
+    });
   });
 
   describe('Tracking event', () => {
@@ -228,7 +257,7 @@ describe('WorkItemMilestone component', () => {
       createComponent({ canUpdate: true });
 
       showDropdown();
-      findSidebarDropdownWidget().vm.$emit('updateValue', null);
+      findSidebarDropdownWidget().vm.$emit('update-value', null);
 
       await waitForPromises();
 
@@ -238,24 +267,6 @@ describe('WorkItemMilestone component', () => {
         property: 'type_Task',
         extra: { viewContext: 'full_screen' },
       });
-    });
-  });
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    it('passes useWorkItemFeatures as true to the mutation', async () => {
-      createComponent({
-        canUpdate: true,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-
-      showDropdown();
-      findSidebarDropdownWidget().vm.$emit('updateValue', null);
-
-      await waitForPromises();
-
-      expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
     });
   });
 });

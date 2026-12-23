@@ -1,7 +1,7 @@
 ---
 key_path: usage_activity_by_stage.count_distinct_project_id_with_resolved_sast_vulnerabilities
 description: Count of distinct projects with resolved SAST vulnerabilities
-product_group: static_analysis
+product_group: code_scanning
 product_categories:
 - static_application_security_testing
 value_type: number

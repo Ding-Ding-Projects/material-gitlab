@@ -14,11 +14,11 @@ RSpec.describe ElasticsearchIndexedProject, feature_category: :global_search do
 
   let(:required_attribute) { :project_id }
 
-  let(:index_action) do
+  def index_action
     expect(Elastic::ProcessBookkeepingService).to receive(:track!).with(project)
   end
 
-  let(:delete_action) do
+  def delete_action
     expect(ElasticDeleteProjectWorker).to receive(:perform_async)
       .with(project.id, project.es_id, 'delete_project' => false)
   end

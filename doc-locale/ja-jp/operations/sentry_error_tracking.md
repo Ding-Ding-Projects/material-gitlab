@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: プロジェクトでエラートラッキングを行うために、SentryをGitLabに接続します。
 title: Sentryエラートラッキング
 ---
@@ -21,7 +21,7 @@ GitLabは、クラウドでホストされている[Sentry](https://sentry.io)�
 
 GitLabには、Sentryをプロジェクトに接続する方法が用意されています。
 
-前提要件:
+前提条件:
 
 - プロジェクトのメンテナー以上のロールを持っている必要があります。
 
@@ -61,7 +61,7 @@ Sentryエラーのリストを表示するには、プロジェクトのサイ�
 
 接続を試みると、オンプレミスのSentryインテグレーションでこの問題が発生する可能性があります。
 
-このイシューを解決するには、次の手順に従います:
+この問題を解決するには:
 
 1. 左側のサイドバーの下部で、**管理者**を選択します。
 1. 左側のサイドバーの下部にある**設定** > **ネットワーク**を選択します。

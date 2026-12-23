@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :code_review_workflow do
   include Spec::Support::Helpers::ModalHelpers
+  include RapidDiffsDiscussionHelpers
 
   let_it_be(:merge_request) { create(:merge_request) }
   let(:project) { merge_request.source_project }
@@ -13,7 +14,6 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
   before do
     project.add_developer(user)
     sign_in(user)
-    set_cookie('rapid_diffs_enabled', 'true')
   end
 
   context 'when hovering over a parallel view diff file' do
@@ -23,41 +23,41 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
 
     context 'with an old line on the left and no line on the right' do
       it 'allows commenting on the left side' do
-        should_allow_commenting(find_line('line_6eb14e003_23'), 'left')
+        should_allow_commenting(line_by_number('files/ruby/regex.rb', 'old', 23), 'left')
       end
 
       it 'does not allow commenting on the right side' do
-        should_not_allow_commenting(find_line('line_6eb14e003_23'), 'right')
+        should_not_allow_commenting(line_by_number('files/ruby/regex.rb', 'old', 23), 'right')
       end
     end
 
     context 'with no line on the left and a new line on the right' do
       it 'does not allow commenting on the left side' do
-        should_not_allow_commenting(find_line('line_2f6fcd96b_A15'), 'left')
+        should_not_allow_commenting(line_by_number('files/ruby/popen.rb', 'new', 15), 'left')
       end
 
       it 'allows commenting on the right side' do
-        should_allow_commenting(find_line('line_2f6fcd96b_A15'), 'right')
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'new', 15), 'right')
       end
     end
 
     context 'with an old line on the left and a new line on the right' do
       it 'allows commenting on the left side' do
-        should_allow_commenting(find_line('line_2f6fcd96b_9'), 'left')
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'old', 9), 'left')
       end
 
       it 'allows commenting on the right side' do
-        should_allow_commenting(find_line('line_2f6fcd96b_9'), 'right')
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'old', 9), 'right')
       end
     end
 
     context 'with an unchanged line on the left and an unchanged line on the right' do
       it 'allows commenting on the left side' do
-        should_allow_commenting(find_line('line_2f6fcd96b_7'), 'left')
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'old', 7), 'left')
       end
 
       it 'allows commenting on the right side' do
-        should_allow_commenting(find_line('line_2f6fcd96b_7'), 'right')
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'old', 7), 'right')
       end
     end
 
@@ -69,18 +69,16 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
 
     context 'with an unfolded line' do
       before do
-        within_diff_file('a5cc2925ca8258af241be7e5b0381edf30266302') do
-          find('button[data-expand-direction]', match: :first).click
-        end
+        expand_first_hunk('.gitignore')
       end
 
       it 'allows commenting on the left side' do
-        should_allow_commenting(first_unfolded_line('a5cc2925ca8258af241be7e5b0381edf30266302'), 'left')
+        should_allow_commenting(first_unfolded_line('.gitignore'), 'left')
       end
 
       it 'allows commenting on the right side' do
         # Automatically shifts comment box to left side.
-        should_allow_commenting(first_unfolded_line('a5cc2925ca8258af241be7e5b0381edf30266302'), 'right')
+        should_allow_commenting(first_unfolded_line('.gitignore'), 'right')
       end
     end
   end
@@ -90,38 +88,41 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
       visit diffs_project_merge_request_path(project, merge_request, view: 'inline')
     end
 
-    context 'after deleting a note' do
+    context 'when deleting a note' do
       it 'allows commenting' do
-        should_allow_commenting(find_line('line_2f6fcd96b_A9'))
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'new', 9))
 
         accept_gl_confirm(button_text: 'Delete comment') do
-          find('[title="More actions"] button', match: :first).click
-          click_button 'Delete comment'
+          within(next_discussion_row(line_by_number('files/ruby/popen.rb', 'new', 9))) do
+            find('[title="More actions"]', match: :first).click_button
+            click_button 'Delete comment'
+          end
         end
 
         # Wait for the discussion row to be removed before commenting again,
         # so the second click doesn't race the in-flight delete request.
-        expect(find_line('line_2f6fcd96b_A9')).to have_no_xpath('./following-sibling::*[@data-discussion-row][1]')
+        expect(line_by_number('files/ruby/popen.rb', 'new', 9))
+          .to have_no_xpath('./following-sibling::*[@data-discussion-row][1]')
 
-        should_allow_commenting(find_line('line_2f6fcd96b_A9'))
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'new', 9))
       end
     end
 
     context 'with a new line' do
       it 'allows commenting' do
-        should_allow_commenting(find_line('line_2f6fcd96b_A9'))
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'new', 9))
       end
     end
 
     context 'with an old line' do
       it 'allows commenting' do
-        should_allow_commenting(find_line('line_6eb14e003_22'))
+        should_allow_commenting(line_by_number('files/ruby/regex.rb', 'old', 22))
       end
     end
 
     context 'with an unchanged line' do
       it 'allows commenting' do
-        should_allow_commenting(find_line('line_2f6fcd96b_7'))
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'old', 7))
       end
     end
 
@@ -133,14 +134,12 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
 
     context 'with an unfolded line' do
       before do
-        within_diff_file('a5cc2925ca8258af241be7e5b0381edf30266302') do
-          find('button[data-expand-direction]', match: :first).click
-        end
+        expand_first_hunk('.gitignore')
       end
 
       # The first expand button unfolds upwards, so the first line of the file
       # becomes the first hunk-lines row.
-      let(:line_holder) { first_unfolded_line('a5cc2925ca8258af241be7e5b0381edf30266302') }
+      let(:line_holder) { first_unfolded_line('.gitignore') }
 
       it 'allows commenting' do
         should_allow_commenting line_holder
@@ -149,7 +148,7 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
 
     context 'when hovering over a diff discussion' do
       before do
-        should_allow_commenting(find_line('line_2f6fcd96b_7'))
+        should_allow_commenting(line_by_number('files/ruby/popen.rb', 'old', 7))
         click_on 'Overview'
       end
 
@@ -163,6 +162,34 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
     end
   end
 
+  context 'when the repository uses the SHA256 object format' do
+    let(:feature_branch) { 'feature' }
+    let(:project) do
+      create(
+        :project,
+        :custom_repo,
+        object_format: Repository::FORMAT_SHA256,
+        files: { 'README.md' => 'Test' }
+      ).tap do |p|
+        p.repository.create_file(p.creator, 'foo', 'bar', message: 'Add foo', branch_name: feature_branch)
+      end
+    end
+
+    let(:merge_request) do
+      create(:merge_request, source_project: project, source_branch: feature_branch, target_branch: 'master')
+    end
+
+    before do
+      visit diffs_project_merge_request_path(project, merge_request, view: 'inline')
+    end
+
+    it 'allows commenting on a diff line' do
+      should_allow_commenting(line_by_number('foo', 'new', 1))
+
+      expect(merge_request.notes.diff_notes.last.position.head_sha.length).to eq(64)
+    end
+  end
+
   context 'when cancelling the comment addition' do
     before do
       visit diffs_project_merge_request_path(project, merge_request, view: 'inline')
@@ -170,7 +197,7 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
 
     context 'with a new line' do
       it 'allows dismissing a comment' do
-        should_allow_dismissing_a_comment(find_line('line_2f6fcd96b_A9'))
+        should_allow_dismissing_a_comment(line_by_number('files/ruby/popen.rb', 'new', 9))
       end
     end
   end
@@ -178,72 +205,34 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
   describe 'with multiple note forms' do
     before do
       visit diffs_project_merge_request_path(project, merge_request, view: 'inline')
-      click_diff_line(find_line('line_2f6fcd96b_A9'))
+      click_diff_line(line_by_number('files/ruby/popen.rb', 'new', 9))
     end
 
     describe 'posting a note' do
       it 'adds as discussion' do
-        should_allow_commenting(find_line('line_6eb14e003_22'), asset_form_reset: false)
+        should_allow_commenting(line_by_number('files/ruby/regex.rb', 'old', 22), asset_form_reset: false)
         expect(page).to have_css('[data-testid="noteable-note-container"]', count: 1)
         expect(page).to have_field('Reply…')
       end
     end
   end
 
-  def find_line(id)
-    find("##{id}")
-  end
-
-  def within_diff_file(file_hash, &block)
-    within("diff-file##{file_hash}", &block)
-  end
-
-  def first_unfolded_line(file_hash)
-    find("diff-file##{file_hash} [data-hunk-lines][data-expanded]", match: :first)
-  end
-
-  def line_cell(line_holder, diff_side = nil)
-    if diff_side.nil?
-      line_holder.find('[data-position="old"]', match: :first)
-    else
-      position = diff_side == 'left' ? 'old' : 'new'
-      line_holder.find("[data-position='#{position}']", match: :first)
-    end
-  end
-
-  def line_link(line_holder, diff_side = nil)
-    if diff_side.nil?
-      line_holder.find('[data-line-number]', match: :first)
-    else
-      position = diff_side == 'left' ? 'old' : 'new'
-      line_holder.find("[data-position='#{position}'] [data-line-number]")
-    end
-  end
-
-  def next_discussion_row(line_holder)
-    line_holder.find(:xpath, './following-sibling::*[@data-discussion-row][1]')
-  end
-
-  # Hovers the row's line-number link until the new-discussion toggle actually
-  # lands inside the row, then clicks it. Retrying the hover guards against
-  # the toggle controller not having attached its listeners yet -- the first
-  # hover can be dropped silently if the rapid-diffs init has not finished.
-  # The retry is what a human would do when nothing happens on first move.
-  def click_diff_line(line_holder, diff_side = nil)
-    scroll_to_center(line_holder)
-    link = line_link(line_holder, diff_side)
-    wait_for('new-discussion toggle to appear on the row') do
-      link.hover
-
-      has_testid?('new_discussion_toggle', context: line_holder, wait: 0.2).tap do |has_toggle|
-        find_by_testid('super-topbar-search-button').hover unless has_toggle
+  # The expand button does nothing until the file's scripts attach, so click until the lines appear.
+  # It is disabled while its request is in flight and removed once the lines land, so only an
+  # enabled button is clicked, and a missing one is not waited for.
+  def expand_first_hunk(file_path)
+    within_diff_file(file_path) do
+      wait_for('lines to expand above the first hunk') do
+        has_css?('[data-hunk-lines][data-expanded]', wait: 0) || begin
+          first('button[data-expand-direction]:not([disabled])', minimum: 0, wait: 0)&.click
+          has_css?('[data-hunk-lines][data-expanded]', wait: 1)
+        end
       end
     end
-    find_by_testid('new_discussion_toggle', context: line_holder).click
   end
 
-  def scroll_to_center(element)
-    page.execute_script("arguments[0].scrollIntoView({ block: 'center' })", element.native)
+  def first_unfolded_line(file_path)
+    diff_file(file_path).find('[data-hunk-lines][data-expanded]', match: :first)
   end
 
   def write_comment_on_line(line_holder, diff_side)
@@ -288,14 +277,14 @@ RSpec.describe 'Merge request > User posts diff notes', :js, feature_category: :
   def assert_comment_persistence(line_holder, asset_form_reset:)
     discussion_row = next_discussion_row(line_holder)
 
-    expect(discussion_row).to have_content(test_note_comment)
+    expect(discussion_row).to have_text(test_note_comment)
 
-    assert_form_is_reset if asset_form_reset
+    asset_form_reset && assert_form_is_reset
   end
 
   def assert_comment_dismissal(line_holder)
     expect(line_holder).to have_no_xpath('./following-sibling::*[@data-discussion-row][1]')
-    expect(page).not_to have_content(test_note_comment)
+    expect(page).to have_no_text(test_note_comment)
 
     assert_form_is_reset
   end

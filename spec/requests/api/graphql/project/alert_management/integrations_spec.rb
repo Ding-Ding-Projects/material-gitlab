@@ -48,8 +48,11 @@ RSpec.describe 'getting Alert Management Integrations', feature_category: :incid
     end
 
     context 'with project permissions' do
-      before do
+      before_all do
         project.add_maintainer(current_user)
+      end
+
+      before do
         post_graphql(query, current_user: current_user)
       end
 

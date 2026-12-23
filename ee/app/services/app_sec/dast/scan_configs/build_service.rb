@@ -4,13 +4,16 @@ module AppSec
   module Dast
     module ScanConfigs
       class BuildService < BaseContainerService
-        STAGE_NAME = 'dast'
-
         include Gitlab::Utils::StrongMemoize
+
+        STAGE_NAME = 'dast'
 
         def execute
           return ServiceResponse.error(message: 'Dast site profile was not provided') unless dast_site_profile.present?
-          return ServiceResponse.error(message: 'Cannot run active scan against unvalidated target') unless active_scan_allowed?
+
+          unless active_scan_allowed?
+            return ServiceResponse.error(message: 'Cannot run active scan against unvalidated target')
+          end
 
           ServiceResponse.success(
             payload: {
@@ -50,9 +53,7 @@ module AppSec
             }
           }
 
-          if dast_profile&.tags.present?
-            ci_config['dast']['tags'] = dast_profile.tag_list
-          end
+          ci_config['dast']['tags'] = dast_profile.tag_list if dast_profile&.tags.present?
 
           ci_config.to_yaml
         end

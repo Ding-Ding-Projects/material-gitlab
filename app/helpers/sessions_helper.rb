@@ -14,16 +14,31 @@ module SessionsHelper
   end
 
   def session_expire_modal_data
-    { session_timeout: Gitlab::Auth::SessionExpireFromInitEnforcer.session_expires_at(session) * 1000,
-      sign_in_url: new_session_url(:user, redirect_to_referer: 'yes') }
+    return unless Gitlab::Sessions::Expiry.reported?(current_user)
+
+    last_write_at = Gitlab::Sessions::CacheStore.last_write_at_after_commit(
+      session, request.session_options[:redis_expiry]
+    )
+    expires_at = Gitlab::Sessions::Expiry.expires_at(session, last_write_at: last_write_at, user: current_user)
+
+    return unless expires_at
+
+    { session_timeout: expires_at * 1000,
+      remember_me_expires_at: remember_me_expires_at_ms,
+      sign_in_url: new_session_url(:user, redirect_to_referer: 'yes') }.compact
+  end
+  strong_memoize_attr :session_expire_modal_data
+
+  # Only the activity deadline can be pushed back; one measured from sign-in is fixed.
+  def remember_me_expires_at_ms
+    return if Gitlab::Auth::SessionExpireFromInitEnforcer.enabled?
+
+    expires_at = Gitlab::Sessions::RememberMe.expires_at(current_user, cookies)
+    expires_at * 1000 if expires_at
   end
 
   def remember_me_enabled?
     Gitlab::CurrentSettings.allow_user_remember_me?
-  end
-
-  def render_email_otp_fallback_for_totp?(user)
-    fallback_to_email_otp_permitted?(user) && !user.two_factor_webauthn_enabled?
   end
 
   def verification_data(user)
@@ -46,29 +61,36 @@ module SessionsHelper
   def passkey_authentication_data(params)
     {
       path: users_passkeys_sign_in_path,
-      remember_me: params.fetch(:remember_me, '0'),
-      sign_in_path: root_path
+      remember_me: params.fetch(:remember_me, '0')
     }
   end
 
-  def webauthn_authentication_data(user:, params:, admin_mode: false)
+  def two_factor_authentication_app_data(user:, params:, admin_mode: false)
     target_path = admin_mode ? admin_session_path : user_session_path
     render_remember_me = admin_mode ? false : remember_me_enabled?
     user_params = params[:user].presence || params
-    remember_me_value = user_params.fetch(:remember_me, 0)
-
-    send_email_otp_path = fallback_to_email_otp_permitted?(user) ? users_fallback_to_email_otp_path : nil
+    # Email OTP is a sign-in fallback that is not offered during admin-mode re-authentication.
+    email_otp_available = !admin_mode && fallback_to_email_otp_permitted?(user)
 
     data = {
-      target_path: target_path,
-      render_remember_me: render_remember_me.to_s,
-      remember_me: remember_me_value,
-      send_email_otp_path: send_email_otp_path,
-      username: user.username
+      path: target_path,
+      admin_mode: admin_mode.to_s,
+      active_method: params[:two_factor_method].presence,
+      remember_me: user_params.fetch(:remember_me, 0),
+      remember_me_enabled: render_remember_me.to_s,
+      totp_enabled: user.two_factor_otp_enabled?.to_s,
+      webauthn_enabled: user.can_use_existing_webauthn_authenticator_for_2fa?.to_s,
+      email_enabled: email_otp_available.to_s
     }
 
-    # This is additional data needed to complete the email verification workflow
-    data[:email_verification_data] = verification_data(user).to_json if send_email_otp_path
+    if email_otp_available
+      data[:send_email_otp_path] = users_fallback_to_email_otp_path
+      # email_code.vue reads only these four; skip_path / show_resend_after are unused on the
+      # 2FA screen, and verification_data stays whole for the identity-verification flow that
+      # renders email_verification.vue.
+      data[:email_verification_data] =
+        verification_data(user).slice(:obfuscated_email, :verify_path, :resend_path, :username).to_json
+    end
 
     data
   end

@@ -1,15 +1,12 @@
 <script>
-import Vue from 'vue';
-import { GlDisclosureDropdownItem, GlToast, GlToastMixin } from '@gitlab/ui';
+import { GlDisclosureDropdownItem, GlToastMixin } from '@gitlab/ui';
 import { __ } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import { keysFor, PROJECT_FILES_COPY_FILE_PERMALINK } from '~/behaviors/shortcuts/keybindings';
 import { Mousetrap } from '~/lib/mousetrap';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { hashState, updateHash } from '~/blob/state';
 import { getAbsolutePermalinkPath } from './utils';
-
-Vue.use(GlToast);
 
 export default {
   name: 'PermalinkDropdownItem',
@@ -38,7 +35,7 @@ export default {
       return keysFor(PROJECT_FILES_COPY_FILE_PERMALINK)[0];
     },
     shortcutsDisabled() {
-      return shouldDisableShortcuts();
+      return keyboardShortcutsDisabled();
     },
     currentQueryParams() {
       const params = {};
@@ -60,7 +57,7 @@ export default {
     this.mousetrap.bind(keysFor(PROJECT_FILES_COPY_FILE_PERMALINK), this.triggerCopyPermalink);
     window.addEventListener('hashchange', this.onHashChange);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.mousetrap.unbind(keysFor(PROJECT_FILES_COPY_FILE_PERMALINK));
     window.removeEventListener('hashchange', this.onHashChange);
   },

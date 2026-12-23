@@ -8,20 +8,20 @@ RSpec.describe Sidebars::Projects::Menus::CiCdMenu, feature_category: :navigatio
   let(:can_view_pipeline_editor) { true }
   let(:context) { Sidebars::Projects::Context.new(current_user: user, container: project, current_ref: 'master', can_view_pipeline_editor: can_view_pipeline_editor) }
 
-  subject { described_class.new(context) }
+  subject(:menu) { described_class.new(context) }
 
   describe '#render?' do
     context 'when user cannot read builds' do
       let(:user) { nil }
 
       it 'returns false' do
-        expect(subject.render?).to eq false
+        expect(menu.render?).to be false
       end
     end
 
     context 'when user can read builds' do
       it 'returns true' do
-        expect(subject.render?).to eq true
+        expect(menu.render?).to be true
       end
     end
   end
@@ -98,7 +98,7 @@ RSpec.describe Sidebars::Projects::Menus::CiCdMenu, feature_category: :navigatio
     end
 
     it 'gives every item a description and a unique library_icon', :aggregate_failures do
-      serialized = subject.renderable_items.map(&:serialize_for_super_sidebar)
+      serialized = menu.renderable_items.map(&:serialize_for_super_sidebar)
 
       expect(serialized).to all(include(:description, :library_icon))
       icons = serialized.map { |item| item[:library_icon] }

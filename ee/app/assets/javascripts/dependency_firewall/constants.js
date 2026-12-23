@@ -1,24 +1,40 @@
 import { s__ } from '~/locale';
 
-export const MODE_ENFORCE = 'ENFORCE';
 export const NAMESPACE_GROUP = 'group';
 export const NAMESPACE_PROJECT = 'project';
+
+// Matches the real backend wire values (Security::DependencyFirewallPolicyRule#mode).
+export const MODE_ENFORCE = 'ENFORCE';
+export const MODE_WARN = 'WARN';
+
+// Matches the SecurityPolicyRelationType GraphQL enum wire value.
+export const SOURCE_RELATIONSHIP_DESCENDANT = 'DESCENDANT';
+export const SOURCE_RELATIONSHIP_DIRECT = 'DIRECT';
+
+export const PACKAGE_RULE_DENY = 'deny';
+export const PACKAGE_RULE_ALLOW = 'allow';
+
+// Match the DependencyFirewallEnforcementState and DependencyFirewallMonitoringReason GraphQL enum wire values.
+export const ENFORCEMENT_STATE_MONITORING = 'MONITORING';
+export const MONITORING_REASON_TOGGLE_OFF = 'TOGGLE_OFF';
+
 export const ICON_BLOCKED = 'status-failed';
 export const ICON_WARNED = 'status-alert';
-export const ICON_NEUTRAL = 'trigger-source';
 
-// Maps the backend `ruleType` enum (Security::DependencyFirewallPolicyRule)
-export const RULE_TYPE_LABELS = {
-  LICENSE: s__('DependencyFirewall|License compliance rule'),
-  VULNERABILITY: s__('DependencyFirewall|Vulnerability severity rule'),
-  MALICIOUS: s__('DependencyFirewall|Malicious package rule'),
+export const ICON_VARIANT_TEXT_CLASSES = {
+  danger: 'gl-text-danger',
+  warning: 'gl-text-warning',
 };
 
-export const RULE_TYPE_UNKNOWN_LABEL = s__('DependencyFirewall|Unknown policy type');
+// Matches the VulnerabilitySeverity GraphQL enum wire values (uppercase).
+export const SEVERITY_ICONS = {
+  CRITICAL: 'severity-critical',
+  HIGH: 'severity-high',
+};
 
 export const TIME_WINDOW_7_DAYS = 7;
 export const TIME_WINDOW_30_DAYS = 30;
-export const DEFAULT_TIME_WINDOW_DAYS = TIME_WINDOW_7_DAYS;
+export const DEFAULT_TIME_WINDOW_DAYS = TIME_WINDOW_30_DAYS;
 
 export const TIME_WINDOW_OPTIONS = [
   { value: TIME_WINDOW_7_DAYS, text: s__('DependencyFirewall|Last 7 days') },

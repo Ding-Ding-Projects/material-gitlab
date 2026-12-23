@@ -5,7 +5,7 @@ fragment FindingFields on ComparedSecurityReportFinding {
   state
   foundByPipelineIid
   aiResolutionEnabled
-  matchesAutoDismissPolicy @gl_introduced(version: "18.9.0")
+  matchesAutoDismissPolicy
 }
 
 # @feature_category: vulnerability_management
@@ -22,6 +22,7 @@ query FindingReportsComparer(
       findingReportsComparer(reportType: $reportType, scanMode: $scanMode) {
         status
         report {
+          baseReportCreatedAt
           added {
             ...FindingFields
           }

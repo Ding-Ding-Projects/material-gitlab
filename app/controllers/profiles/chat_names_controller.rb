@@ -27,7 +27,7 @@ class Profiles::ChatNamesController < Profiles::ApplicationController
     end
 
     delete_chat_name_token
-    redirect_to user_settings_integration_accounts_path
+    redirect_to after_create_path(new_chat_name)
   end
 
   def deny
@@ -43,6 +43,7 @@ class Profiles::ChatNamesController < Profiles::ApplicationController
     @chat_name = chat_names.find(params.permit(:id)[:id])
 
     if @chat_name.destroy
+      after_destroy(@chat_name)
       flash[:notice] = safe_format(_("Deleted account nickname: %{chat_name}!"), chat_name: @chat_name.chat_name)
     else
       flash[:alert] = safe_format(_("Could not delete account nickname %{chat_name}."), chat_name: @chat_name.chat_name)
@@ -53,6 +54,12 @@ class Profiles::ChatNamesController < Profiles::ApplicationController
 
   private
 
+  def after_create_path(_chat_name)
+    user_settings_integration_accounts_path
+  end
+
+  def after_destroy(_chat_name); end
+
   def set_hide_search_settings
     @hide_search_settings = true
   end
@@ -62,7 +69,15 @@ class Profiles::ChatNamesController < Profiles::ApplicationController
   end
 
   def chat_name_params
-    @chat_name_params ||= chat_name_token.get || render_404
+    @chat_name_params ||= chat_name_token.get || render_expired_token
+  end
+
+  # @note Token missing from Redis means it either expired (10-minute TTL) or was already used.
+  def render_expired_token
+    respond_to do |format|
+      format.html { render 'expired', status: :gone, layout: 'errors' }
+      format.any { head :gone }
+    end
   end
 
   def chat_name_token
@@ -83,7 +98,12 @@ class Profiles::ChatNamesController < Profiles::ApplicationController
   end
 
   def slack_app_params?
-    chat_name_params[:team_id].start_with?('T') &&
-      chat_name_params[:chat_id].start_with?('U', 'W')
+    slack_app_account?(chat_name_params[:team_id], chat_name_params[:chat_id])
+  end
+
+  def slack_app_account?(team_id, chat_id)
+    team_id.start_with?('T') && chat_id.start_with?('U', 'W')
   end
 end
+
+Profiles::ChatNamesController.prepend_mod

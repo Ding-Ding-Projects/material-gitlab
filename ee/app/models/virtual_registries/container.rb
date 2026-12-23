@@ -16,6 +16,10 @@ module VirtualRegistries
       path[MANIFEST_DIGEST_REGEX, 1] || path[BLOB_DIGEST_REGEX, 1]
     end
 
+    def self.sanitize_etag(etag)
+      etag&.delete('"')
+    end
+
     def self.feature_prerequisites_met?(group)
       group.dependency_proxy_feature_available? &&
         ::Feature.enabled?(:container_virtual_registries, group) &&

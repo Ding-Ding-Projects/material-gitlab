@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 gitlab_dedicated: no
 title: GitLabとLDAPのインテグレーション
 description: 集中認証のためのディレクトリサービスを統合します。
@@ -82,7 +82,7 @@ LDAPインテグレーションは、LDAPユーザーが以下を実行できな
 
 ## LDAPを設定する {#configure-ldap}
 
-前提要件:
+前提条件:
 
 - メールアドレスを使用してサインインするかどうかにかかわらず、LDAPを使用するにはメールアドレスが必要です。
 
@@ -1090,7 +1090,7 @@ LDAPサーバーおよびGitLabにおけるスマートカードの使用の詳�
 
 LDAPインテグレーションの認証情報を設定ファイルにプレーンテキストで保存する代わりに、オプションで、暗号化されたファイルを使用することもできます。
 
-前提要件:
+前提条件:
 
 - 暗号化された認証情報を使用するには、まず[暗号化設定](../../encrypted_configuration.md)を有効にする必要があります。
 

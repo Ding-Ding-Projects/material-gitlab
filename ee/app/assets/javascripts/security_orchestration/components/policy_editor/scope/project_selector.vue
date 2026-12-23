@@ -23,10 +23,9 @@ import LinkedGroupsProjectsDropdown from 'ee/security_orchestration/components/s
 import EligibleProjectsDropdown from 'ee/security_orchestration/components/shared/eligible_projects_dropdown.vue';
 import InstanceProjectsDropdown from 'ee/security_orchestration/components/shared/instance_projects_dropdown.vue';
 import ScopedGroupsDropdown from 'ee/security_orchestration/components/shared/scoped_groups_dropdown.vue';
-import { isGroup } from 'ee/security_orchestration/components/utils';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_PROJECT, TYPENAME_GROUP } from '~/graphql_shared/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { DEFAULT_FEATURES } from 'ee/security_orchestration/features';
 
 export default {
   GROUP_EXCEPTION_TYPE_LISTBOX_ITEMS,
@@ -34,7 +33,6 @@ export default {
   GROUP_EXCEPTION_TYPE_PAYLOADS,
   i18n: {
     groupProjectErrorDescription: s__('SecurityOrchestration|Failed to load group projects'),
-    groupErrorDescription: s__('SecurityOrchestration|Failed to load groups'),
   },
   name: 'ScopeProjectSelector',
   components: {
@@ -45,11 +43,10 @@ export default {
     InstanceProjectsDropdown,
     ScopedGroupsDropdown,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
+    features: { default: () => DEFAULT_FEATURES },
     designatedAsCsp: { default: false },
     assignedPolicyProject: { default: null },
-    namespaceType: { default: '' },
   },
   props: {
     disabled: {
@@ -60,7 +57,6 @@ export default {
     projects: {
       type: Object,
       required: true,
-      default: () => ({}),
     },
     groups: {
       type: Object,
@@ -91,6 +87,11 @@ export default {
       type: String,
       required: false,
       default: null,
+    },
+    useLinkedGroupsProjects: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   emits: ['error', 'changed', 'select-exception-type', 'select-group-exception-type'],
@@ -159,18 +160,15 @@ export default {
         !this.projectsEmpty || this.exceptionType === EXCEPT_PERSONAL_PROJECTS || !this.isDirty
       );
     },
-    isGroupLevel() {
-      return isGroup(this.namespaceType);
-    },
     useSppProjectsDropdown() {
       // Load projects from all groups linked to the SPP when:
-      // 1. We are at group level, AND
+      // 1. The parent asks for linked groups projects (group level), AND
       // 2. A security policy project is already assigned
       // For new policies in groups without an assigned SPP, load projects from the group namespace only
-      return this.isGroupLevel && Boolean(this.assignedPolicyProject?.fullPath);
+      return this.useLinkedGroupsProjects && Boolean(this.assignedPolicyProject?.fullPath);
     },
     sppProjectsDropdown() {
-      return this.glFeatures.securityPolicyEligibleProjectsDropdown
+      return this.features.security_policy_eligible_projects_dropdown
         ? EligibleProjectsDropdown
         : LinkedGroupsProjectsDropdown;
     },
@@ -269,7 +267,7 @@ export default {
         :selected="excludingGroupIds"
         :state="true"
         :use-descendant-groups="!designatedAsCsp"
-        @linked-items-query-error="emitError($options.i18n.groupErrorDescription)"
+        @linked-items-query-error="emitError(s__('SecurityOrchestration|Failed to load groups'))"
         @select="setSelectedItems($event, { key: 'groups', payloadKey: 'excluding' })"
       />
     </template>

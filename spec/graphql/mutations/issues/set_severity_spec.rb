@@ -29,14 +29,14 @@ RSpec.describe Mutations::Issues::SetSeverity, feature_category: :api do
       let(:current_user) { guest }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
 
       context 'and also author' do
         let!(:issue) { create(:incident, project: project, author: current_user) }
 
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -44,7 +44,7 @@ RSpec.describe Mutations::Issues::SetSeverity, feature_category: :api do
         let!(:issue) { create(:incident, project: project, assignee_ids: [current_user.id]) }
 
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
     end

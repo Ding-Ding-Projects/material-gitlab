@@ -56,6 +56,24 @@ RSpec.describe Projects::Settings::IntegrationsController, feature_category: :in
 
         expect(active_services).to include('Integrations::GitlabSlackApplication')
       end
+
+      it 'does not show the deprecated Slack notifications integration' do
+        get :index, params: { namespace_id: project.namespace, project_id: project }
+
+        expect(active_services).not_to include('Integrations::Slack')
+      end
+
+      context 'when the project already has a Slack notifications integration' do
+        before do
+          create(:integrations_slack, project: project)
+        end
+
+        it 'shows the deprecated Slack notifications integration' do
+          get :index, params: { namespace_id: project.namespace, project_id: project }
+
+          expect(active_services).to include('Integrations::Slack')
+        end
+      end
     end
   end
 
@@ -246,6 +264,22 @@ RSpec.describe Projects::Settings::IntegrationsController, feature_category: :in
   end
 
   describe 'PUT #update' do
+    context 'when inheriting settings and the save fails' do
+      let(:instance_integration) { create(:jira_integration, :instance) }
+
+      before do
+        allow_next_found_instance_of(Integrations::Jira) do |instance|
+          allow(instance).to receive(:save).and_return(false)
+        end
+      end
+
+      it 'does not propagate the settings' do
+        expect(Integrations::Propagation::BulkUpdateService).not_to receive(:new)
+
+        put :update, params: project_params(service: { inherit_from_id: instance_integration.id })
+      end
+    end
+
     describe 'as HTML' do
       let(:integration_params) { { active: true } }
       let(:params) { project_params(service: integration_params) }
@@ -410,6 +444,18 @@ RSpec.describe Projects::Settings::IntegrationsController, feature_category: :in
           end
         end
       end
+
+      context 'with Telegram integration' do
+        let_it_be(:integration) { create(:telegram_integration, project: project) }
+        let(:integration_params) { { active: true, disable_link_previews: 'true' } }
+        let(:message) { 'Telegram settings saved and active.' }
+
+        it_behaves_like 'integration update'
+
+        it 'saves the disable_link_previews setting' do
+          expect(integration.reload.disable_link_previews).to be(true)
+        end
+      end
     end
 
     describe 'as JSON' do
@@ -472,6 +518,18 @@ RSpec.describe Projects::Settings::IntegrationsController, feature_category: :in
         end
       end
     end
+
+    context 'when the deprecated Slack notifications integration is hidden from the list' do
+      before do
+        stub_application_setting(slack_app_enabled: true)
+
+        get :edit, params: project_params(id: 'slack')
+      end
+
+      it 'still renders the edit page, so existing links and the API keep working' do
+        expect(response).to be_successful
+      end
+    end
   end
 
   private
@@ -482,5 +540,66 @@ RSpec.describe Projects::Settings::IntegrationsController, feature_category: :in
       project_id: project,
       id: integration.to_param
     )
+  end
+
+  describe 'permission checks' do
+    let(:project_params) { { namespace_id: project.namespace, project_id: project } }
+    let(:integration_route_params) { project_params.merge(id: integration.to_param) }
+
+    def deny_permission(permission)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, permission, project).and_return(false)
+    end
+
+    it 'checks read_integration to list integrations' do
+      deny_permission(:read_integration)
+
+      get :index, params: project_params
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'checks update_integration to edit an integration' do
+      deny_permission(:update_integration)
+
+      get :edit, params: integration_route_params
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'checks update_integration to update an integration' do
+      deny_permission(:update_integration)
+
+      put :update, params: integration_route_params.merge(integration: integration_params)
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'checks update_integration to test an integration' do
+      deny_permission(:update_integration)
+
+      put :test, params: integration_route_params.merge(integration: integration_params)
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    context 'when the project is archived' do
+      let_it_be(:archived_project) { create(:project, :archived, maintainers: user) }
+      let_it_be(:archived_integration) { create(:jira_integration, project: archived_project) }
+
+      let(:archived_params) { { namespace_id: archived_project.namespace, project_id: archived_project } }
+
+      it 'lists integrations' do
+        get :index, params: archived_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not show the edit form' do
+        get :edit, params: archived_params.merge(id: archived_integration.to_param)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 end

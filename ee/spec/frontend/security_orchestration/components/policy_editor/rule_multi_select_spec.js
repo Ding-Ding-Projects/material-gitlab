@@ -46,9 +46,14 @@ describe('Rule Multi Select', () => {
       expect(findDropdown().props('resetButtonLabel')).toBe('Clear all');
     });
 
-    it('updates the selected property when the value prop updates', async () => {
-      await wrapper.setProps({ value: ['start'] });
-      expect(findDropdown().props('selected')).toEqual(['start']);
+    describe('when the value prop updates', () => {
+      beforeEach(async () => {
+        await wrapper.setProps({ value: ['start'] });
+      });
+
+      it('updates the selected property', () => {
+        expect(findDropdown().props('selected')).toEqual(['start']);
+      });
     });
 
     describe('without any selected item', () => {
@@ -117,13 +122,20 @@ describe('Rule Multi Select', () => {
         expect(findDropdown().props('toggleText')).toBe(expectedValue);
       });
 
-      it('has no select all item selected when at least one item is selected', () => {
-        expect(findAllSelectedItem().exists()).toBe(false);
+      describe('when at least one item is selected', () => {
+        it('has no select all item selected', () => {
+          expect(findAllSelectedItem().exists()).toBe(false);
+        });
       });
 
-      it('has select all item selected when no items', () => {
-        createComponent();
-        expect(findAllSelectedItem().exists()).toBe(true);
+      describe('when no items', () => {
+        beforeEach(() => {
+          createComponent();
+        });
+
+        it('has select all item selected', () => {
+          expect(findAllSelectedItem().exists()).toBe(true);
+        });
       });
     });
   });
@@ -213,6 +225,63 @@ describe('Rule Multi Select', () => {
     });
   });
 
+  describe('with searchable set to true', () => {
+    beforeEach(() => {
+      createComponent({ searchable: true });
+    });
+
+    it('passes searchable to the dropdown', () => {
+      expect(findDropdown().props('searchable')).toBe(true);
+    });
+
+    it('filters items by search term case-insensitively', async () => {
+      await findDropdown().vm.$emit('search', 'almost');
+      expect(findDropdown().props('items')).toEqual([{ value: 'middle', text: 'Almost there' }]);
+    });
+
+    describe('when the search term is cleared', () => {
+      beforeEach(async () => {
+        await findDropdown().vm.$emit('search', 'almost');
+        await findDropdown().vm.$emit('search', '');
+      });
+
+      it('shows all items again', () => {
+        expect(findDropdown().props('items')).toHaveLength(itemsLength);
+      });
+    });
+
+    it('select-all only selects the items matching the active search term', async () => {
+      await findDropdown().vm.$emit('search', 'almost');
+      await findDropdown().vm.$emit('select-all');
+      expect(wrapper.emitted().input).toEqual([[['middle']]]);
+    });
+  });
+
+  describe('with searchable set to false (default)', () => {
+    it('does not filter items even if a search event is somehow emitted', async () => {
+      await findDropdown().vm.$emit('search', 'almost');
+      expect(findDropdown().props('items')).toHaveLength(itemsLength);
+    });
+  });
+
+  describe('fluidWidth', () => {
+    it('does not pass fluid-width to the dropdown by default', () => {
+      createComponent();
+
+      expect(findDropdown().props('fluidWidth')).toBe(false);
+    });
+
+    describe('when set', () => {
+      beforeEach(() => {
+        createComponent({ fluidWidth: true });
+      });
+
+      it('passes fluid-width to the dropdown', () => {
+        expect(findDropdown().props('fluidWidth')).toBe(true);
+      });
+    });
+  });
+
   describe('with toggleTextOverride', () => {
     it('displays override text instead of computed text', () => {
       createComponent({ value: ['start'], toggleTextOverride: 'Custom text' });
@@ -220,16 +289,24 @@ describe('Rule Multi Select', () => {
       expect(findDropdown().props('toggleText')).toBe('Custom text');
     });
 
-    it('falls back to computed text when override is empty', () => {
-      createComponent({ value: ['start'], toggleTextOverride: '' });
+    describe('when override is empty', () => {
+      beforeEach(() => {
+        createComponent({ value: ['start'], toggleTextOverride: '' });
+      });
 
-      expect(findDropdown().props('toggleText')).toBe(items.start);
+      it('falls back to computed text', () => {
+        expect(findDropdown().props('toggleText')).toBe(items.start);
+      });
     });
 
-    it('falls back to computed text when override is whitespace-only', () => {
-      createComponent({ value: ['start'], toggleTextOverride: '   ' });
+    describe('when override is whitespace-only', () => {
+      beforeEach(() => {
+        createComponent({ value: ['start'], toggleTextOverride: '   ' });
+      });
 
-      expect(findDropdown().props('toggleText')).toBe(items.start);
+      it('falls back to computed text', () => {
+        expect(findDropdown().props('toggleText')).toBe(items.start);
+      });
     });
   });
 });

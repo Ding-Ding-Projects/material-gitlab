@@ -2,7 +2,7 @@ import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { mockTracking } from 'helpers/tracking_helper';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { Mousetrap } from '~/lib/mousetrap';
 import { newDate } from '~/lib/utils/datetime/date_calculation_utility';
@@ -13,8 +13,10 @@ import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutati
 import {
   mockWorkItemFeaturesData,
   updateWorkItemMutationErrorResponse,
-  updateWorkItemMutationResponse,
+  updateWorkItemMutationResponseFactory,
 } from 'ee_else_ce_jest/work_items/mock_data';
+
+const updateWorkItemMutationResponse = updateWorkItemMutationResponseFactory();
 
 Vue.use(VueApollo);
 
@@ -70,34 +72,50 @@ describe('WorkItemDueDate component', () => {
 
   describe('when in default state', () => {
     describe('start date', () => {
-      it('is rendered correctly when it is passed to the component', () => {
-        createComponent({ startDate: '2022-01-01' });
+      describe('when it is passed to the component', () => {
+        beforeEach(() => {
+          createComponent({ startDate: '2022-01-01' });
+        });
 
-        expect(findStartDateValue().text()).toBe('Jan 1, 2022');
-        expect(findStartDateValue().classes('gl-text-subtle')).toBe(false);
+        it('is rendered correctly', () => {
+          expect(findStartDateValue().text()).toBe('Jan 1, 2022');
+          expect(findStartDateValue().classes('gl-text-subtle')).toBe(false);
+        });
       });
 
-      it('renders `None` when it is not passed to the component`', () => {
-        createComponent();
+      describe('when it is not passed to the component', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findStartDateValue().text()).toBe('None');
-        expect(findStartDateValue().classes('gl-text-subtle')).toBe(true);
+        it('renders `None`', () => {
+          expect(findStartDateValue().text()).toBe('None');
+          expect(findStartDateValue().classes('gl-text-subtle')).toBe(true);
+        });
       });
     });
 
     describe('end date', () => {
-      it('is rendered correctly when it is passed to the component', () => {
-        createComponent({ dueDate: '2022-01-01' });
+      describe('when it is passed to the component', () => {
+        beforeEach(() => {
+          createComponent({ dueDate: '2022-01-01' });
+        });
 
-        expect(findDueDateValue().text()).toContain('Jan 1, 2022');
-        expect(findDueDateValue().classes('gl-text-subtle')).toBe(false);
+        it('is rendered correctly', () => {
+          expect(findDueDateValue().text()).toContain('Jan 1, 2022');
+          expect(findDueDateValue().classes('gl-text-subtle')).toBe(false);
+        });
       });
 
-      it('renders `None` when it is not passed to the component`', () => {
-        createComponent();
+      describe('when it is not passed to the component', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findDueDateValue().text()).toContain('None');
-        expect(findDueDateValue().classes('gl-text-subtle')).toBe(true);
+        it('renders `None`', () => {
+          expect(findDueDateValue().text()).toContain('None');
+          expect(findDueDateValue().classes('gl-text-subtle')).toBe(true);
+        });
       });
     });
 
@@ -116,7 +134,7 @@ describe('WorkItemDueDate component', () => {
   });
 
   describe('when in editing state', () => {
-    it('updates datepicker props when component startDate and dueDate props are updated', async () => {
+    it('updates datepicker props as the component startDate and dueDate props are updated', async () => {
       createComponent({ canUpdate: true });
       findEditButton().vm.$emit('click');
       await nextTick();
@@ -179,21 +197,29 @@ describe('WorkItemDueDate component', () => {
         findStartDatePicker().vm.$emit('input', new Date('2022-01-01T00:00:00.000Z'));
       });
 
-      it('widget is closed and dates are updated, when date picker is focused', async () => {
-        findDatePickersWrapper().trigger('keydown.esc');
-        await nextTick();
+      describe('when date picker is focused', () => {
+        beforeEach(async () => {
+          findDatePickersWrapper().trigger('keydown.esc');
+          await nextTick();
+        });
 
-        expect(updateWorkItemMutationHandler).toHaveBeenCalled();
-        expect(findStartDatePicker().exists()).toBe(false);
+        it('widget is closed and dates are updated', () => {
+          expect(updateWorkItemMutationHandler).toHaveBeenCalled();
+          expect(findStartDatePicker().exists()).toBe(false);
+        });
       });
 
-      it('widget is closed and dates are updated, when date picker is not focused', async () => {
-        findStartDatePicker().trigger('blur');
-        Mousetrap.trigger('esc');
-        await nextTick();
+      describe('when date picker is not focused', () => {
+        beforeEach(async () => {
+          findStartDatePicker().trigger('blur');
+          Mousetrap.trigger('esc');
+          await nextTick();
+        });
 
-        expect(updateWorkItemMutationHandler).toHaveBeenCalled();
-        expect(findStartDatePicker().exists()).toBe(false);
+        it('widget is closed and dates are updated', () => {
+          expect(updateWorkItemMutationHandler).toHaveBeenCalled();
+          expect(findStartDatePicker().exists()).toBe(false);
+        });
       });
     });
 
@@ -221,11 +247,10 @@ describe('WorkItemDueDate component', () => {
                 startDate: '2022-01-01',
               },
             },
-            useWorkItemFeatures: false,
           });
         });
 
-        it('edit button is disabled when mutation is in flight', () => {
+        it('disables the edit button while the mutation is in flight', () => {
           expect(findEditButton().props('disabled')).toBe(true);
         });
 
@@ -244,7 +269,7 @@ describe('WorkItemDueDate component', () => {
         });
       });
 
-      describe('when workItemFeaturesField feature flag is enabled', () => {
+      describe('when the work item carries features', () => {
         let mutationHandler;
 
         beforeEach(async () => {
@@ -267,13 +292,12 @@ describe('WorkItemDueDate component', () => {
             startDate: '2022-12-31',
             mutationHandler,
             workItem: { ...baseWorkItem, features: featuresFragment },
-            provide: { glFeatures: { workItemFeaturesField: true } },
           });
 
           await editAndApplyStartDate('2022-01-01T00:00:00.000Z');
         });
 
-        it('passes useWorkItemFeatures as true to the mutation', () => {
+        it('sends the dates to the mutation', () => {
           expect(mutationHandler).toHaveBeenCalledWith({
             input: {
               id: workItemId,
@@ -282,7 +306,6 @@ describe('WorkItemDueDate component', () => {
                 startDate: '2022-01-01',
               },
             },
-            useWorkItemFeatures: true,
           });
         });
       });
@@ -326,6 +349,50 @@ describe('WorkItemDueDate component', () => {
           ]);
         });
       });
+    });
+  });
+
+  describe('clicks in a real datepicker calendar while editing', () => {
+    beforeEach(async () => {
+      wrapper = mountExtended(WorkItemDates, {
+        apolloProvider: createMockApollo([[updateWorkItemMutation, updateWorkItemMutationHandler]]),
+        propsData: {
+          canUpdate: true,
+          dueDate: null,
+          startDate: null,
+          workItemType: 'Task',
+          workItem: updateWorkItemMutationResponse.data.workItemUpdate.workItem,
+        },
+      });
+      findEditButton().vm.$emit('click');
+      await nextTick();
+    });
+
+    it.each`
+      picker     | findPicker
+      ${'start'} | ${findStartDatePicker}
+      ${'due'}   | ${findDueDatePicker}
+    `('keeps editing after a click in the $picker calendar', async ({ findPicker }) => {
+      findPicker().vm.show();
+      const weekday = document.querySelector('.pika-single:not(.is-hidden) .pika-table th');
+
+      expect(document.body.contains(weekday)).toBe(true);
+      expect(wrapper.element.contains(weekday)).toBe(false);
+
+      weekday.click();
+      await nextTick();
+
+      expect(findDatePickersWrapper().exists()).toBe(true);
+      expect(findWorkItemSidebarWidget().emitted('stop-editing')).toBeUndefined();
+      expect(updateWorkItemMutationHandler).not.toHaveBeenCalled();
+    });
+
+    it('stops editing after a click outside the widget and the calendars', async () => {
+      document.body.click();
+      await nextTick();
+
+      expect(findDatePickersWrapper().exists()).toBe(false);
+      expect(findWorkItemSidebarWidget().emitted('stop-editing')).toHaveLength(1);
     });
   });
 });

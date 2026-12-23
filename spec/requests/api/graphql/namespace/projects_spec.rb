@@ -99,7 +99,7 @@ RSpec.describe 'getting projects', feature_category: :groups_and_projects do
     let(:ns_args) { { full_path: ns.full_path } }
     let(:search) { 'test' }
 
-    before do
+    before_all do
       ns.add_owner(current_user)
     end
 
@@ -146,6 +146,62 @@ RSpec.describe 'getting projects', feature_category: :groups_and_projects do
       end.not_to exceed_all_query_limit(control)
 
       expect_graphql_errors_to_be_empty
+    end
+  end
+
+  context 'with fields that read per-project data' do
+    let_it_be(:language) { create(:programming_language) }
+
+    let(:query) do
+      graphql_query_for(
+        'namespace',
+        { 'fullPath' => group.full_path },
+        <<~QUERY
+        projects(includeSubgroups: true) {
+          nodes { id fullPath #{project_fields} }
+        }
+        QUERY
+      )
+    end
+
+    # @note Each project gets its own subgroup, so `archived` reads the inherited settings of a
+    #   different namespace for every project.
+    def create_project_with_language
+      create(:project, :small_repo, group: create(:group, parent: group), detected_repository_languages: true,
+        archived: archived_projects)
+        .tap { |project| create(:repository_language, project: project, programming_language: language) }
+    end
+
+    where(:project_fields, :archived_projects) do
+      [
+        ['archived', false],
+        ['archived', true],
+        ['languages { name share }', false],
+        ['repository { empty rootRef }', false],
+        ['group { id fullPath description }', false]
+      ]
+    end
+
+    with_them do
+      it 'does not execute N+1 queries', :request_store, :use_sql_query_cache, :aggregate_failures do
+        create_project_with_language
+        post_graphql(query, current_user: user)
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          post_graphql(query, current_user: user)
+        end
+
+        expect_graphql_errors_to_be_empty
+
+        2.times { create_project_with_language }
+
+        expect { post_graphql(query, current_user: user) }.to issue_same_number_of_queries_as(control)
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:namespace, :projects, :nodes).size).to eq(group.all_projects.count)
+        expect(graphql_data_at(:namespace, :projects, :nodes).count { |node| node['archived'] })
+          .to eq(archived_projects ? 3 : 0)
+      end
     end
   end
 end

@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabコンテナレジストリを設定および管理します。これには、ストレージバックエンド、ガベージコレクション、および認証が含まれます。
 title: GitLabコンテナレジストリの管理
 ---
@@ -173,7 +173,7 @@ registry_nginx['listen_port'] = 5678
      port: 5050
    ```
 
-1. ファイルを保存して、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)し、変更を有効にします。
+1. ファイルを保存し、変更を反映するために[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
 1. NGINXでも、関連する変更（ドメイン、ポート、TLS証明書パス）を行います。
 
 {{< /tab >}}
@@ -233,7 +233,7 @@ registry_nginx['ssl_certificate_key'] = "/etc/gitlab/ssl/certificate.key"
      host: <registry.gitlab.example.com>
    ```
 
-1. ファイルを保存して、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)し、変更を有効にします。
+1. ファイルを保存し、変更を反映するために[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
 1. NGINXでも、関連する変更（ドメイン、ポート、TLS証明書パス）を行います。
 
 {{< /tab >}}
@@ -290,7 +290,7 @@ docker login <registry.gitlab.example.com>
      enabled: false
    ```
 
-1. ファイルを保存して、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)し、変更を有効にします。
+1. ファイルを保存し、変更を反映するために[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
 
 {{< /tab >}}
 
@@ -329,7 +329,7 @@ docker login <registry.gitlab.example.com>
      container_registry: false
    ```
 
-1. ファイルを保存して、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)し、変更を有効にします。
+1. ファイルを保存し、変更を反映するために[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
 
 {{< /tab >}}
 
@@ -485,7 +485,7 @@ Linuxパッケージのインストールでイメージが保存されるデフ
      path: shared/registry
    ```
 
-1. ファイルを保存して、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)し、変更を有効にします。
+1. ファイルを保存し、変更を反映するために[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
 
 {{< /tab >}}
 
@@ -618,7 +618,7 @@ Azure Storageドライバーは、Microsoft Azure Blob Storageと連携します
 > 
 > レガシーAzureストレージドライバーはGitLab 17.10で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/523096)となり、GitLab 19.0での削除が予定されています。
 >
-> 代わりに`azure_v2`ドライバー（ベータ）を使用してください。このドライバーでは、パフォーマンスと信頼性が向上しており、最新の認証方法がサポートされます。これは破壊的な変更ですが、新しいドライバーは広範にテストされており、ほとんどの設定でスムーズな移行を行うことができます。
+> 代わりに`azure_v2`ドライバー（ベータ）を使用してください。このドライバーでは、パフォーマンスと信頼性が向上しており、最新の認証方法がサポートされます。これは破壊的変更ですが、新しいドライバーは広範にテストされており、ほとんどの設定でスムーズな移行を行うことができます。
 >
 > 本番環境にデプロイする前に、非本番環境で新しいドライバーをテストして、環境および使用パターンに固有のエッジケースを特定して対処してください。
 >
@@ -752,7 +752,7 @@ storage:
 
    これらのコマンドの出力は、`_uploads`ディレクトリとそのサブディレクトリの内容を除いて一致するはずです。
 1. [ストレージにS3バケットを使用](#use-object-storage)するようにレジストリを設定します。
-1. 変更を有効にするには、レジストリを`read-write`モードに戻し、[GitLabを再設定](../restart_gitlab.md#reconfigure-a-linux-package-installation)します。
+1. 変更を反映するために、レジストリを`read-write`モードに戻し、[GitLabを再設定](../restart_gitlab.md#reconfigure-a-linux-package-installation)します。
 
 #### Azureオブジェクトストレージに移行する {#moving-to-azure-object-storage}
 
@@ -841,7 +841,7 @@ storage:
        enabled: true
    ```
 
-1. ファイルを保存して、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)し、変更を有効にします。
+1. ファイルを保存し、変更を反映するために[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
 
 {{< /tab >}}
 
@@ -891,7 +891,7 @@ SSE-S3の場合は、レジストリ設定の`encrypt`オプションを有効�
        encrypt: true
    ```
 
-1. ファイルを保存して、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)し、変更を有効にします。
+1. ファイルを保存し、変更を反映するために[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
 
 {{< /tab >}}
 
@@ -928,7 +928,7 @@ SSE-S3の場合は、レジストリ設定の`encrypt`オプションを有効�
      addr: localhost:5010
    ```
 
-1. ファイルを保存して、レジストリサーバーを再起動します。
+1. ファイルを保存し、レジストリサーバーを再起動します。
 
 {{< /tab >}}
 
@@ -1017,7 +1017,7 @@ GitLabを外部コンテナレジストリの認証エンドポイントとし�
 
    これらのパラメータの意味については、[こちら](#enable-the-container-registry)をご覧ください。
 
-1. ファイルを保存して、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)し、変更を有効にします。
+1. ファイルを保存し、変更を反映するために[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
 
 ## コンテナレジストリ通知を設定する {#configure-container-registry-notifications}
 
@@ -1314,7 +1314,7 @@ sudo gitlab-ctl registry-garbage-collect -m
    }
    ```
 
-1. 保存してGitLabを再設定します。
+1. 保存し、GitLabを再設定します。
 
    ```shell
    sudo gitlab-ctl reconfigure
@@ -1349,7 +1349,7 @@ sudo gitlab-ctl registry-garbage-collect -m
    }
    ```
 
-1. 保存してGitLabを再設定します。
+1. 保存し、GitLabを再設定します。
 
    ```shell
    sudo gitlab-ctl reconfigure

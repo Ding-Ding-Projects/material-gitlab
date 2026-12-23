@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Middleware::Multipart do
   include MultipartHelpers
 
   describe '#call' do
-    let(:app) { double(:app) }
+    let(:app) { instance_double(Proc) }
     let(:middleware) { described_class.new(app) }
     let(:secret) { Gitlab::Workhorse.secret }
     let(:issuer) { 'gitlab-workhorse' }

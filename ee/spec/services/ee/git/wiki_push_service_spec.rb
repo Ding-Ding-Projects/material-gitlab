@@ -23,7 +23,9 @@ RSpec.describe Git::WikiPushService, feature_category: :source_code_management d
       end
 
       describe 'when changes include main ref' do
-        let_it_be(:changes, freeze: false) { +"123456 789012 refs/heads/tést\n654321 210987 refs/tags/tag\n423423 797823 refs/heads/main" }
+        let_it_be(:changes, freeze: false) do
+          +"123456 789012 refs/heads/tést\n654321 210987 refs/tags/tag\n423423 797823 refs/heads/main"
+        end
 
         before do
           allow(wiki.repository).to receive(:raw_changes_between).once.with('423423', '797823').and_return([])
@@ -65,7 +67,9 @@ RSpec.describe Git::WikiPushService, feature_category: :source_code_management d
       end
 
       describe 'when changes include main ref' do
-        let_it_be(:changes, freeze: false) { +"123456 789012 refs/heads/tést\n654321 210987 refs/tags/tag\n423423 797823 refs/heads/main" }
+        let_it_be(:changes, freeze: false) do
+          +"123456 789012 refs/heads/tést\n654321 210987 refs/tags/tag\n423423 797823 refs/heads/main"
+        end
 
         it 'does nothing even if changes include main ref' do
           expect(wiki).not_to receive(:index_wiki_blobs)

@@ -24,7 +24,7 @@ RSpec.describe 'New/edit issue', :js, feature_category: :team_planning do
     sign_in(user)
   end
 
-  context 'new issue' do
+  context 'when creating a new issue' do
     before do
       visit new_project_issue_path(project)
     end
@@ -41,7 +41,7 @@ RSpec.describe 'New/edit issue', :js, feature_category: :team_planning do
 
           expect(page).to have_link user.name
           expect(page).to have_link user2.name
-          expect(page).not_to have_button 'assign yourself'
+          expect(page).to have_no_button 'assign yourself'
 
           click_button 'Edit'
           click_button 'Clear'

@@ -74,7 +74,9 @@ RSpec.describe UniqueByIndexChecker, feature_category: :tooling do
 
       let(:migrate_content) do
         <<~RUBY
-          add_concurrent_index :some_table, %i[project_id user_id], unique: true
+          def up
+            add_concurrent_index :some_table, %i[project_id user_id], unique: true
+          end
         RUBY
       end
 
@@ -315,6 +317,244 @@ RSpec.describe UniqueByIndexChecker, feature_category: :tooling do
         expect(checker.run).to eq(0)
       end
     end
+
+    context 'when unique_by names an index in the base schema' do
+      let(:changed_files) { ['app/models/some_model.rb'] }
+      let(:code_diff) { "+        unique_by: :idx_unique_pending_processing\n" }
+      let(:base_structure) do
+        <<~SQL
+          CREATE UNIQUE INDEX idx_unique_pending_processing ON some_table USING btree (namespace_id, target_state) WHERE (status = ANY (ARRAY[0, 1]));
+        SQL
+      end
+
+      before do
+        allow(File).to receive(:exist?).and_return(true)
+        allow(Open3).to receive(:capture3).with('git', 'diff', anything, '--', anything)
+          .and_return([code_diff, '', success_status])
+        allow(Open3).to receive(:capture3).with('git', 'show', anything)
+          .and_return([base_structure, '', success_status])
+      end
+
+      it 'returns 0' do
+        expect(checker.run).to eq(0)
+      end
+
+      context 'when the name is unknown' do
+        let(:code_diff) { "+        unique_by: :idx_unknown\n" }
+
+        it 'detects violation and returns 1' do
+          result = nil
+          expect { result = checker.run }.to output(/idx_unknown/).to_stdout
+          expect(result).to eq(1)
+        end
+      end
+    end
+
+    context 'when unique_by matches a primary key in the base schema' do
+      let(:changed_files) { ['app/models/some_model.rb'] }
+      let(:code_diff) { "+        unique_by: %i[id model_type]\n" }
+      let(:base_structure) do
+        <<~SQL
+          ADD CONSTRAINT uploads_pkey PRIMARY KEY (id, model_type);
+        SQL
+      end
+
+      before do
+        allow(File).to receive(:exist?).and_return(true)
+        allow(Open3).to receive(:capture3).with('git', 'diff', anything, '--', anything)
+          .and_return([code_diff, '', success_status])
+        allow(Open3).to receive(:capture3).with('git', 'show', anything)
+          .and_return([base_structure, '', success_status])
+      end
+
+      it 'returns 0' do
+        expect(checker.run).to eq(0)
+      end
+
+      context 'when unique_by names the primary key constraint' do
+        let(:code_diff) { "+        unique_by: :uploads_pkey\n" }
+
+        it 'detects violation and returns 1' do
+          result = nil
+          expect { result = checker.run }.to output(/uploads_pkey/).to_stdout
+          expect(result).to eq(1)
+        end
+      end
+    end
+
+    context 'when unique_by names an index added in db/migrate/' do
+      let(:changed_files) { ['app/models/some_model.rb', 'db/migrate/123_add_index.rb'] }
+      let(:code_diff) { "+        unique_by: :idx_new_unique\n" }
+      let(:migrate_content) do
+        <<~RUBY
+          INDEX_NAME = 'idx_new_unique'
+
+          def up
+            add_concurrent_index :some_table, %i[a b],
+              unique: true,
+              name: INDEX_NAME
+          end
+        RUBY
+      end
+
+      before do
+        allow(File).to receive(:exist?).and_return(true)
+        allow(Open3).to receive(:capture3).with('git', 'diff', anything, '--', anything)
+          .and_return([code_diff, '', success_status])
+        allow(Open3).to receive(:capture3).with('git', 'show', anything)
+          .and_return(['', '', success_status])
+        allow(File).to receive(:read).with('db/migrate/123_add_index.rb').and_return(migrate_content)
+      end
+
+      it 'returns 0' do
+        expect(checker.run).to eq(0)
+      end
+
+      context 'when the name is a string literal' do
+        let(:migrate_content) do
+          <<~RUBY
+            def up
+              add_concurrent_index :some_table, %i[a b], unique: true, name: 'idx_new_unique'
+            end
+          RUBY
+        end
+
+        it 'returns 0' do
+          expect(checker.run).to eq(0)
+        end
+      end
+
+      context 'when the constant holds a symbol' do
+        let(:migrate_content) do
+          <<~RUBY
+            INDEX_NAME = :idx_new_unique
+
+            def up
+              add_concurrent_index :some_table, %i[a b], unique: true, name: INDEX_NAME
+            end
+          RUBY
+        end
+
+        it 'returns 0' do
+          expect(checker.run).to eq(0)
+        end
+      end
+
+      context 'when the index is not unique' do
+        let(:migrate_content) do
+          <<~RUBY
+            def up
+              add_concurrent_index :some_table, %i[a b], name: 'idx_new_unique'
+            end
+          RUBY
+        end
+
+        it 'detects violation and returns 1' do
+          result = nil
+          expect { result = checker.run }.to output(/idx_new_unique/).to_stdout
+          expect(result).to eq(1)
+        end
+      end
+
+      context 'when only the next index statement is unique' do
+        let(:migrate_content) do
+          <<~RUBY
+            def up
+              add_concurrent_index :some_table, :a, name: 'idx_new_unique'
+              add_index :some_table, :b, unique: true, name: 'idx_other_unique'
+            end
+          RUBY
+        end
+
+        it 'detects violation and returns 1' do
+          result = nil
+          expect { result = checker.run }.to output(/idx_new_unique/).to_stdout
+          expect(result).to eq(1)
+        end
+      end
+
+      context 'when the index is only prepared asynchronously' do
+        let(:migrate_content) do
+          <<~RUBY
+            def up
+              prepare_async_index :some_table, %i[a b], unique: true, name: 'idx_new_unique'
+            end
+          RUBY
+        end
+
+        it 'detects violation and returns 1' do
+          result = nil
+          expect { result = checker.run }.to output(/idx_new_unique/).to_stdout
+          expect(result).to eq(1)
+        end
+      end
+    end
+
+    context 'when the index name is only in db/post_migrate/' do
+      let(:changed_files) { ['app/models/some_model.rb', 'db/post_migrate/123_add_index.rb'] }
+      let(:code_diff) { "+        unique_by: :idx_new_unique\n" }
+      let(:post_migrate_content) do
+        <<~RUBY
+          def up
+            add_concurrent_index :some_table, %i[a b], unique: true, name: 'idx_new_unique'
+          end
+        RUBY
+      end
+
+      before do
+        allow(File).to receive(:exist?).and_return(true)
+        allow(Open3).to receive(:capture3).with('git', 'diff', anything, '--', anything)
+          .and_return([code_diff, '', success_status])
+        allow(Open3).to receive(:capture3).with('git', 'show', anything)
+          .and_return(['', '', success_status])
+        allow(File).to receive(:read).with('db/post_migrate/123_add_index.rb').and_return(post_migrate_content)
+      end
+
+      it 'detects violation and returns 1' do
+        result = nil
+        expect { result = checker.run }.to output(/idx_new_unique/).to_stdout
+        expect(result).to eq(1)
+      end
+    end
+
+    context 'when unique_by is added in ee/db/' do
+      let(:changed_files) { ['ee/db/fixtures/development/49_vulnerability_exports.rb'] }
+
+      before do
+        allow(File).to receive(:exist?).and_return(true)
+        allow(Open3).to receive(:capture3).with('git', 'diff', anything, '--', anything)
+          .and_return(["+      unique_by: %i[id model_type])\n", '', success_status])
+        allow(Open3).to receive(:capture3).with('git', 'show', anything)
+          .and_return(['', '', success_status])
+      end
+
+      it 'returns 0' do
+        expect(checker.run).to eq(0)
+      end
+    end
+  end
+
+  describe '#changed_files' do
+    it 'lists the files changed since the base SHA' do
+      expect(Open3).to receive(:capture3).with('git', 'diff', '--name-only', 'abc123..HEAD')
+        .and_return(["app/models/a.rb\napp/models/b.rb\n", '', instance_double(Process::Status, success?: true)])
+
+      expect(described_class.new('abc123').send(:changed_files)).to eq(%w[app/models/a.rb app/models/b.rb])
+    end
+  end
+
+  describe '#diff_range' do
+    it 'diffs with three dots against origin/master without a base SHA' do
+      expect(checker.send(:diff_range)).to eq('origin/master...HEAD')
+    end
+
+    it 'diffs with two dots against the base SHA when one is given' do
+      expect(described_class.new('abc123').send(:diff_range)).to eq('abc123..HEAD')
+    end
+
+    it 'treats an empty base SHA as missing' do
+      expect(described_class.new('').send(:diff_range)).to eq('origin/master...HEAD')
+    end
   end
 
   describe '#run_git_command' do
@@ -406,6 +646,16 @@ RSpec.describe UniqueByIndexChecker, feature_category: :tooling do
 
     it 'returns false for spec files' do
       expect(checker.send(:code_file?, 'spec/models/user_spec.rb')).to be false
+    end
+
+    it 'returns false for EE and domain spec files', :aggregate_failures do
+      expect(checker.send(:code_file?, 'ee/spec/models/user_spec.rb')).to be false
+      expect(checker.send(:code_file?, 'domains/cd/spec/models/cd/application_spec.rb')).to be false
+      expect(checker.send(:code_file?, 'domains/cd/ee/spec/support/helpers/cd_helpers.rb')).to be false
+    end
+
+    it 'returns true for domain app files' do
+      expect(checker.send(:code_file?, 'domains/cd/ee/app/models/cd/application.rb')).to be true
     end
 
     it 'returns false for non-ruby files' do

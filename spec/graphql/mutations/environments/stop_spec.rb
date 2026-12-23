@@ -14,18 +14,18 @@ RSpec.describe Mutations::Environments::Stop, feature_category: :environment_man
   subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
   describe '#resolve' do
-    subject { mutation.resolve(id: environment_id, force: force) }
+    subject(:resolve) { mutation.resolve(id: environment_id, force: force) }
 
     let(:environment_id) { environment.to_global_id }
     let(:force) { false }
 
     context 'when service execution succeeded' do
       it 'returns no errors' do
-        expect(subject[:errors]).to be_empty
+        expect(resolve[:errors]).to be_empty
       end
 
       it 'stops the environment' do
-        expect(subject[:environment]).to be_stopped
+        expect(resolve[:environment]).to be_stopped
       end
     end
 
@@ -35,7 +35,7 @@ RSpec.describe Mutations::Environments::Stop, feature_category: :environment_man
       end
 
       it 'returns an error' do
-        expect(subject)
+        expect(resolve)
           .to eq({
             environment: environment,
             errors: ['Attempted to stop the environment but failed to change the status']
@@ -52,7 +52,7 @@ RSpec.describe Mutations::Environments::Stop, feature_category: :environment_man
         end
 
         it 'stops the environment' do
-          expect(subject[:environment]).to be_stopped
+          expect(resolve[:environment]).to be_stopped
         end
       end
     end
@@ -61,7 +61,7 @@ RSpec.describe Mutations::Environments::Stop, feature_category: :environment_man
       let(:current_user) { reporter }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
       end
     end
   end

@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: シークレット検出の除外
 ---
 
@@ -46,7 +46,7 @@ title: シークレット検出の除外
 
 シークレット検出からの誤検出を回避するために、除外を定義します。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのメンテナー以上のロールを持っている必要があります。
 

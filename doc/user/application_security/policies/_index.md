@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Policies
 description: Security policies, enforcement, compliance, approvals, and scans.
 ---
@@ -40,6 +40,8 @@ The following policy types are available:
   - [Scheduled pipeline execution policy](scheduled_pipeline_execution_policies.md). Enforce custom CI/CD jobs on a scheduled cadence across projects, independent of commit activity.
 - [Vulnerability management policy](vulnerability_management_policy.md). Automatically resolve
   vulnerabilities that are no longer detected in the default branch.
+- [Dependency firewall policy](../dependency_firewall/_index.md). Block packages with disallowed
+  licenses, high vulnerability risk, or malicious code before a package manager installs them.
 
 ## Configure the policy scope
 
@@ -72,11 +74,11 @@ categories and scope by those values, but you cannot scope by custom categories.
 | `match_mode` | `string` | `all`, `any` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/569793) in GitLab 18.10. Determines how the policy handles multiple scope conditions. Use `all` (default) to require that all conditions match, or `any` to require that at least one condition matches. |
 | `compliance_frameworks` | `array`  | Not applicable           | List of IDs of the compliance frameworks in scope for enforcement, in an array of objects with key `id`. |
 | `projects`              | `object` | `including`, `excluding` | Use `excluding:` or `including:` then list the IDs of the projects you wish to include or exclude, in an array of objects with key `id`. You can also exclude projects by type using `type: personal` for personal projects or `type: archived` for archived projects. |
-| `groups`                | `object` | `including`              | Use `including:` then list the IDs of the groups you wish to include, in an array of objects with key `id`. Only groups linked to the same security policy project can be listed in the policy. |
-| `business_impact` | `object` | `including`, `excluding` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227155) in GitLab 18.11 with a flag named `security_attributes_policy_scope` flag. Enabled by default. List the IDs of the Business Impact [security attribute](../attributes/_index.md) values to include or exclude, in an array of objects with key `id`. |
-| `application` | `object` | `including`, `excluding` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227155) in GitLab 18.11 with a flag named `security_attributes_policy_scope` flag. Enabled by default. List the IDs of the Application [security attribute](../attributes/_index.md) values to include or exclude, in an array of objects with key `id`. |
-| `business_unit` | `object` | `including`, `excluding` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227155) in GitLab 18.11 with a flag named `security_attributes_policy_scope` flag. Enabled by default. List the IDs of the Business Unit [security attribute](../attributes/_index.md) values to include or exclude, in an array of objects with key `id`. |
-| `exposure` | `object` | `including`, `excluding` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227155) in GitLab 18.11 with a flag named `security_attributes_policy_scope` flag. Enabled by default. List the IDs of the Exposure [security attribute](../attributes/_index.md) values to include or exclude, in an array of objects with key `id`. |
+| `groups`                | `object` | `including`, `excluding` | Use `excluding:` or `including:` then list the IDs of the groups you wish to include or exclude, in an array of objects with key `id`. Only groups linked to the same security policy project can be listed in the policy. |
+| `business_impact` | `object` | `including`, `excluding` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/228920) in GitLab 18.11 with a flag named `security_attributes_policy_scope`. Enabled by default. Feature flag [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241805) in GitLab 19.5. List the IDs of the Business Impact [security attribute](../attributes/_index.md) values to include or exclude, in an array of objects with key `id`. |
+| `application` | `object` | `including`, `excluding` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229939) in GitLab 19.0 with a flag named `security_attributes_policy_scope`. Enabled by default. Feature flag [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241805) in GitLab 19.5. List the IDs of the Application [security attribute](../attributes/_index.md) values to include or exclude, in an array of objects with key `id`. |
+| `business_unit` | `object` | `including`, `excluding` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/232179) in GitLab 19.0 with a flag named `security_attributes_policy_scope`. Enabled by default. Feature flag [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241805) in GitLab 19.5. List the IDs of the Business Unit [security attribute](../attributes/_index.md) values to include or exclude, in an array of objects with key `id`. |
+| `exposure` | `object` | `including`, `excluding` | [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234105) in GitLab 19.0 with a flag named `security_attributes_policy_scope`. Enabled by default. Feature flag [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241805) in GitLab 19.5. List the IDs of the Exposure [security attribute](../attributes/_index.md) values to include or exclude, in an array of objects with key `id`. |
 
 ### Empty collections in `policy_scope`
 
@@ -307,7 +309,7 @@ When specifying branch names in a policy, use a generic category of protected br
 **default branch** or **all protected branches**, not individual branch names.
 
 A policy is enforced on a project only if the specified branch exists in that project. For example,
-if your policy enforces rules on branch `main` but some projects in scope are using `production` as
+if your policy enforces rules on branch `main`, but some projects in scope are using `production` as
 their default branch, the policy is not applied for the latter.
 
 ### Push rules
@@ -389,6 +391,15 @@ Use the policy editor to create, edit, and delete policies:
 
    If you are a project owner and a security policy project is not associated with this project,
    a security policy project is created and linked to this project when the merge request is created.
+
+> [!warning]
+> GitLab synchronizes policy changes only when you merge a merge request into the security policy
+> project.
+> If you edit the `policy.yml` file directly, for example with a Git commit, the Commits API, or
+> an automated script, and push the change to the default branch without a merge request, GitLab
+> does not synchronize the policy.
+> To ensure your changes take effect, use the policy editor, or open and merge a merge request for
+> any direct edits to `policy.yml`.
 
 ### Standard and advanced editor layouts
 
@@ -494,6 +505,7 @@ The Security Policy Bot has the following characteristics:
 - Created automatically in every project where a security policy is enforced.
 - Runs with Guest role permissions in projects, with specific additional permissions.
 - Does not count toward license limits as it is marked as an internal user.
+- Is an [external user](../../../administration/external_users.md), so it can access internal projects only where it is a member.
 - Each project gets its own Security Policy Bot instance when policies are applied.
 
 ### Permissions and access
@@ -503,7 +515,35 @@ The Security Policy Bot operates with minimal but essential permissions:
 - Repository access: Read-only access to the repository content required for policy execution.
 - Pipeline creation: Ability to create and trigger pipelines for policy enforcement.
 - CI/CD variables: Access to project and group variables according to the variable precedence rules.
-- Registry access: Can authenticate to container registries when configured with appropriate credentials.
+- Registry access: Can pull images from the container registry of its own project. To pull images
+  from another project's container registry, see
+  [pull images from another project's container registry](#pull-images-from-another-projects-container-registry).
+
+### Pull images from another project's container registry
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257932) in GitLab 19.4.2.
+
+{{< /history >}}
+
+Jobs that the Security Policy Bot runs can use images from another project's container registry,
+for example a central project for scanner images. The Security Policy Bot is not a member
+of that project. The bot is an external user, so the project's internal visibility
+does not give it access either.
+
+The bot can pull images from a private or internal project when:
+
+- The project that runs the policy job, or one of its parent groups, is on the
+  [CI/CD job token allowlist](../../../ci/jobs/ci_job_token.md#add-a-group-or-project-to-the-job-token-allowlist).
+- The project that hosts the images has its job token allowlist enabled. It must not
+  [allow access from any project](../../../ci/jobs/ci_job_token.md#allow-any-project-to-access-your-project).
+- The project that hosts the images has its
+  [container registry visibility](../../packages/container_registry/_index.md#change-visibility-of-the-container-registry)
+  set to {{< ui text="Everyone With Access" >}}.
+
+If the project is public and its container registry visibility is set to {{< ui text="Everyone With Access" >}},
+the bot can pull images regardless of the job token allowlist settings.
 
 ### Limitations and restrictions
 
@@ -513,6 +553,29 @@ Be aware of the following limitations for the GitLab Security Policy Bot:
 - Cannot be modified: You cannot manually change the user settings or permissions.
 - Project-bound: Each bot instance is tied to a specific project and you cannot shared an instance across projects.
 - Policy-dependent: The bot's functionality is entirely dependent on the security policies configured for the project.
+
+### Remove bot after subscription change
+
+The Security Policy Bot is removed automatically when it is no longer needed:
+
+- When the associated project is deleted, a background worker removes the orphaned bot.
+- When your license or subscription expires or is downgraded to a tier that does not
+  support security policies, a scheduled worker unassigns the security policy project
+  and removes the bot from affected projects.
+
+Namespaces that were downgraded before this automated cleanup was introduced might
+still have the bot as a project member. A leftover bot:
+
+- Is not a billable user and does not count toward seat limits.
+- Runs pipelines and enforces policies only when the namespace has an eligible
+  subscription and active security policies.
+- Is created again only if the namespace has both an eligible subscription and
+  active security policies.
+
+A cleanup for these leftover bots is proposed in
+[issue 619403](https://gitlab.com/gitlab-org/gitlab/-/work_items/619403).
+You cannot remove the bot in the UI, even as an administrator. To remove a
+leftover bot, contact [GitLab Support](https://support.gitlab.com/hc/en-us/articles/11626483177756-GitLab-Support).
 
 ### Security troubleshooting
 
@@ -538,10 +601,12 @@ If the scheduled pipelines are not running as configured:
 
 #### Policy jobs failing
 
-If the policy job are failing:
+If the policy jobs are failing:
 
 - Verify the bot has access to required CI/CD variables.
 - Check that referenced CI/CD configuration files exist and are accessible.
+- If a job fails with `pull access denied` and `insufficient_scope: authorization failed`, check that
+  the bot can [pull images from another project's container registry](#pull-images-from-another-projects-container-registry).
 - Review pipeline logs for specific error messages.
 
 #### Container scanning not triggering

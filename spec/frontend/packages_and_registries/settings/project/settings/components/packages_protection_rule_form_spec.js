@@ -99,6 +99,7 @@ describe('Packages Protection Rule Form', () => {
           'NPM',
           'NUGET',
           'PYPI',
+          'RUBYGEMS',
           'TERRAFORM_MODULE',
         ]);
       });
@@ -248,7 +249,7 @@ describe('Packages Protection Rule Form', () => {
         ${' '}                                                          | ${true}
         ${createPackagesProtectionRuleMutationInput.packageNamePattern} | ${false}
       `(
-        'when packageNamePattern is "$packageNamePattern" then the disabled state of the submit button is $submitButtonDisabled',
+        'sets the disabled state of the submit button to $submitButtonDisabled for packageNamePattern "$packageNamePattern"',
         async ({ packageNamePattern, submitButtonDisabled }) => {
           mountComponent();
 
@@ -327,75 +328,93 @@ describe('Packages Protection Rule Form', () => {
         expect(updatePackagesProtectionRuleMutationResolver).not.toHaveBeenCalled();
       });
 
-      it('dispatches correct apollo mutation when no minimumAccessLevelForPush is selected', async () => {
-        const mutationResolver = jest
-          .fn()
-          .mockResolvedValue(createPackagesProtectionRuleMutationPayload());
+      describe('when no minimumAccessLevelForPush is selected', () => {
+        let mutationResolver;
 
-        mountComponentWithApollo({ mutationResolver });
+        beforeEach(async () => {
+          mutationResolver = jest
+            .fn()
+            .mockResolvedValue(createPackagesProtectionRuleMutationPayload());
 
-        await findPackageNamePatternInput().setValue(
-          createPackagesProtectionRuleMutationInput.packageNamePattern,
-        );
-        await setSelectValue(findMinimumAccessLevelForPushSelect(), '');
-        await setSelectValue(findMinimumAccessLevelForDeleteSelect(), 'ADMIN');
+          mountComponentWithApollo({ mutationResolver });
 
-        await submitForm();
+          await findPackageNamePatternInput().setValue(
+            createPackagesProtectionRuleMutationInput.packageNamePattern,
+          );
+          await setSelectValue(findMinimumAccessLevelForPushSelect(), '');
+          await setSelectValue(findMinimumAccessLevelForDeleteSelect(), 'ADMIN');
 
-        expect(mutationResolver).toHaveBeenCalledWith({
-          input: {
-            projectPath: 'path',
-            ...createPackagesProtectionRuleMutationInput,
-            minimumAccessLevelForPush: null,
-            minimumAccessLevelForDelete: 'ADMIN',
-          },
+          await submitForm();
+        });
+
+        it('dispatches correct apollo mutation', () => {
+          expect(mutationResolver).toHaveBeenCalledWith({
+            input: {
+              projectPath: 'path',
+              ...createPackagesProtectionRuleMutationInput,
+              minimumAccessLevelForPush: null,
+              minimumAccessLevelForDelete: 'ADMIN',
+            },
+          });
         });
       });
 
-      it('emits event "submit" when apollo mutation successful', async () => {
-        const mutationResolver = jest
-          .fn()
-          .mockResolvedValue(createPackagesProtectionRuleMutationPayload());
+      describe('when apollo mutation successful', () => {
+        beforeEach(async () => {
+          const mutationResolver = jest
+            .fn()
+            .mockResolvedValue(createPackagesProtectionRuleMutationPayload());
 
-        mountComponentWithApollo({ mutationResolver });
+          mountComponentWithApollo({ mutationResolver });
 
-        await submitForm();
-
-        expect(wrapper.emitted('submit')).toBeDefined();
-        const expectedEventSubmitPayload =
-          createPackagesProtectionRuleMutationPayload().data.createPackagesProtectionRule
-            .packageProtectionRule;
-        expect(wrapper.emitted('submit')[0]).toEqual([expectedEventSubmitPayload]);
-
-        expect(wrapper.emitted()).not.toHaveProperty('cancel');
-      });
-
-      it('shows error alert with general message when apollo mutation request responds with errors', async () => {
-        mountComponentWithApollo({
-          mutationResolver: jest.fn().mockResolvedValue(
-            createPackagesProtectionRuleMutationPayload({
-              errors: createPackagesProtectionRuleMutationPayloadErrors,
-            }),
-          ),
+          await submitForm();
         });
 
-        await submitForm();
+        it('emits event "submit"', () => {
+          expect(wrapper.emitted('submit')).toBeDefined();
+          const expectedEventSubmitPayload =
+            createPackagesProtectionRuleMutationPayload().data.createPackagesProtectionRule
+              .packageProtectionRule;
+          expect(wrapper.emitted('submit')[0]).toEqual([expectedEventSubmitPayload]);
 
-        expect(findAlert().isVisible()).toBe(true);
-        expect(findAlert().text()).toBe(createPackagesProtectionRuleMutationPayloadErrors[0]);
+          expect(wrapper.emitted()).not.toHaveProperty('cancel');
+        });
       });
 
-      it('shows error alert with general message when apollo mutation request fails', async () => {
-        mountComponentWithApollo({
-          mutationResolver: jest.fn().mockRejectedValue(new Error('GraphQL error')),
+      describe('when apollo mutation request responds with errors', () => {
+        beforeEach(async () => {
+          mountComponentWithApollo({
+            mutationResolver: jest.fn().mockResolvedValue(
+              createPackagesProtectionRuleMutationPayload({
+                errors: createPackagesProtectionRuleMutationPayloadErrors,
+              }),
+            ),
+          });
+
+          await submitForm();
         });
 
-        await submitForm();
+        it('shows error alert with general message', () => {
+          expect(findAlert().isVisible()).toBe(true);
+          expect(findAlert().text()).toBe(createPackagesProtectionRuleMutationPayloadErrors[0]);
+        });
+      });
 
-        expect(findAlert().isVisible()).toBe(true);
-        expect(findAlert().text()).toMatch(
-          'Something went wrong while saving the package protection rule',
-        );
+      describe('when apollo mutation request fails', () => {
+        beforeEach(async () => {
+          mountComponentWithApollo({
+            mutationResolver: jest.fn().mockRejectedValue(new Error('GraphQL error')),
+          });
+
+          await submitForm();
+        });
+
+        it('shows error alert with general message', () => {
+          expect(findAlert().isVisible()).toBe(true);
+          expect(findAlert().text()).toMatch(
+            'Something went wrong while saving the package protection rule',
+          );
+        });
       });
     });
 
@@ -443,57 +462,69 @@ describe('Packages Protection Rule Form', () => {
         });
       });
 
-      it('emits event "submit" when apollo mutation successful', async () => {
-        const mutationResolver = jest
-          .fn()
-          .mockResolvedValue(createPackagesProtectionRuleMutationPayload());
-
-        mountComponentWithApollo({
-          props: { rule },
-          mutationResolver,
-        });
-
-        await submitForm();
-
-        expect(wrapper.emitted('submit')).toBeDefined();
-        const expectedEventSubmitPayload =
-          updatePackagesProtectionRuleMutationPayload().data.updatePackagesProtectionRule
-            .packageProtectionRule;
-        expect(wrapper.emitted('submit')[0]).toEqual([expectedEventSubmitPayload]);
-
-        expect(wrapper.emitted()).not.toHaveProperty('cancel');
-      });
-
-      it('shows error alert with general message when apollo mutation request responds with errors', async () => {
-        mountComponentWithApollo({
-          props: { rule },
-          updatePackagesProtectionRuleMutationResolver: jest.fn().mockResolvedValue(
-            updatePackagesProtectionRuleMutationPayload({
-              errors: createPackagesProtectionRuleMutationPayloadErrors,
-            }),
-          ),
-        });
-
-        await submitForm();
-
-        expect(findAlert().isVisible()).toBe(true);
-        expect(findAlert().text()).toBe(createPackagesProtectionRuleMutationPayloadErrors[0]);
-      });
-
-      it('shows error alert with general message when apollo mutation request fails', async () => {
-        mountComponentWithApollo({
-          props: { rule },
-          updatePackagesProtectionRuleMutationResolver: jest
+      describe('when apollo mutation successful', () => {
+        beforeEach(async () => {
+          const mutationResolver = jest
             .fn()
-            .mockRejectedValue(new Error('GraphQL error')),
+            .mockResolvedValue(createPackagesProtectionRuleMutationPayload());
+
+          mountComponentWithApollo({
+            props: { rule },
+            mutationResolver,
+          });
+
+          await submitForm();
         });
 
-        await submitForm();
+        it('emits event "submit"', () => {
+          expect(wrapper.emitted('submit')).toBeDefined();
+          const expectedEventSubmitPayload =
+            updatePackagesProtectionRuleMutationPayload().data.updatePackagesProtectionRule
+              .packageProtectionRule;
+          expect(wrapper.emitted('submit')[0]).toEqual([expectedEventSubmitPayload]);
 
-        expect(findAlert().isVisible()).toBe(true);
-        expect(findAlert().text()).toMatch(
-          'Something went wrong while saving the package protection rule',
-        );
+          expect(wrapper.emitted()).not.toHaveProperty('cancel');
+        });
+      });
+
+      describe('when apollo mutation request responds with errors', () => {
+        beforeEach(async () => {
+          mountComponentWithApollo({
+            props: { rule },
+            updatePackagesProtectionRuleMutationResolver: jest.fn().mockResolvedValue(
+              updatePackagesProtectionRuleMutationPayload({
+                errors: createPackagesProtectionRuleMutationPayloadErrors,
+              }),
+            ),
+          });
+
+          await submitForm();
+        });
+
+        it('shows error alert with general message', () => {
+          expect(findAlert().isVisible()).toBe(true);
+          expect(findAlert().text()).toBe(createPackagesProtectionRuleMutationPayloadErrors[0]);
+        });
+      });
+
+      describe('when apollo mutation request fails', () => {
+        beforeEach(async () => {
+          mountComponentWithApollo({
+            props: { rule },
+            updatePackagesProtectionRuleMutationResolver: jest
+              .fn()
+              .mockRejectedValue(new Error('GraphQL error')),
+          });
+
+          await submitForm();
+        });
+
+        it('shows error alert with general message', () => {
+          expect(findAlert().isVisible()).toBe(true);
+          expect(findAlert().text()).toMatch(
+            'Something went wrong while saving the package protection rule',
+          );
+        });
       });
     });
   });

@@ -40,7 +40,7 @@ RSpec.describe 'User Index', :elastic, :sidekiq_inline, feature_category: :globa
   end
 
   describe 'dot-separated username with email-style display name' do
-    let!(:alex_randall) do
+    let_it_be(:alex_randall) do
       create_member(
         name: 'Alex.Randall1@corp.example.com',
         username: 'Alex.Randall1',
@@ -48,11 +48,12 @@ RSpec.describe 'User Index', :elastic, :sidekiq_inline, feature_category: :globa
       )
     end
 
-    let!(:alex_nguyen) { create_member(name: 'Alex Nguyen', username: 'AlexNguyen') }
-    let!(:ben_randolph) { create_member(name: 'Ben Randolph', username: 'BenRandolph') }
-    let!(:sara_rendell) { create_member(name: 'Sara Rendell', username: 'SaraRendell') }
+    let_it_be(:alex_nguyen) { create_member(name: 'Alex Nguyen', username: 'AlexNguyen') }
+    let_it_be(:ben_randolph) { create_member(name: 'Ben Randolph', username: 'BenRandolph') }
+    let_it_be(:sara_rendell) { create_member(name: 'Sara Rendell', username: 'SaraRendell') }
 
     before do
+      Elastic::ProcessBookkeepingService.track!(alex_randall, alex_nguyen, ben_randolph, sara_rendell)
       ensure_elasticsearch_index!
     end
 
@@ -74,9 +75,10 @@ RSpec.describe 'User Index', :elastic, :sidekiq_inline, feature_category: :globa
   end
 
   describe 'plain first and last name' do
-    let!(:alice_smith) { create_member(name: 'Alice Smith', username: 'alice.smith') }
+    let_it_be(:alice_smith) { create_member(name: 'Alice Smith', username: 'alice.smith') }
 
     before do
+      Elastic::ProcessBookkeepingService.track!(alice_smith)
       ensure_elasticsearch_index!
     end
 
@@ -97,9 +99,10 @@ RSpec.describe 'User Index', :elastic, :sidekiq_inline, feature_category: :globa
   end
 
   describe 'hyphenated last name' do
-    let!(:mary) { create_member(name: 'Mary Jones-Brown', username: 'mary.jones-brown') }
+    let_it_be(:mary) { create_member(name: 'Mary Jones-Brown', username: 'mary.jones-brown') }
 
     before do
+      Elastic::ProcessBookkeepingService.track!(mary)
       ensure_elasticsearch_index!
     end
 
@@ -118,15 +121,16 @@ RSpec.describe 'User Index', :elastic, :sidekiq_inline, feature_category: :globa
   end
 
   describe 'underscore-separated username' do
-    let!(:john_doe) { create_member(name: 'John Doe', username: 'john_doe') }
+    let_it_be(:john_doe) { create_member(name: 'John Doe', username: 'john_doe') }
 
     before do
+      Elastic::ProcessBookkeepingService.track!(john_doe)
       ensure_elasticsearch_index!
     end
 
     where(:query, :includes, :excludes) do
-      'john doe'  | [:john_doe] | []
-      'john_doe'  | [:john_doe] | []
+      'john doe' | [:john_doe] | []
+      'john_doe' | [:john_doe] | []
     end
 
     with_them do
@@ -139,10 +143,11 @@ RSpec.describe 'User Index', :elastic, :sidekiq_inline, feature_category: :globa
   end
 
   describe 'username with numeric suffix' do
-    let!(:jsmith1) { create_member(name: 'Jane Smith', username: 'jsmith1') }
-    let!(:jsmith2) { create_member(name: 'James Smith', username: 'jsmith2') }
+    let_it_be(:jsmith1) { create_member(name: 'Jane Smith', username: 'jsmith1') }
+    let_it_be(:jsmith2) { create_member(name: 'James Smith', username: 'jsmith2') }
 
     before do
+      Elastic::ProcessBookkeepingService.track!(jsmith1, jsmith2)
       ensure_elasticsearch_index!
     end
 
@@ -183,10 +188,11 @@ RSpec.describe 'User Index', :elastic, :sidekiq_inline, feature_category: :globa
   end
 
   describe 'namespace visibility filter' do
-    let!(:insider) { create_member(name: 'Inside User', username: 'insider_user') }
-    let!(:outsider) { create(:user, name: 'Outside User', username: 'outsider_user') }
+    let_it_be(:insider) { create_member(name: 'Inside User', username: 'insider_user') }
+    let_it_be(:outsider) { create(:user, name: 'Outside User', username: 'outsider_user') }
 
     before do
+      Elastic::ProcessBookkeepingService.track!(insider, outsider)
       ensure_elasticsearch_index!
     end
 

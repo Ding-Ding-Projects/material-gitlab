@@ -7,7 +7,7 @@ module EE
         extend ::Gitlab::Utils::Override
 
         override :log_events
-        def log_events(entity_type, entity_events)
+        def log_events(event_class, events)
           super.tap do |created_events|
             ::AuditEvents::ComplianceViolationScheduler.new(created_events).execute
           end

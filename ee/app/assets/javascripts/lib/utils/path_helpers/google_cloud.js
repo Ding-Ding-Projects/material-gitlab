@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths, splitProjectFullPath } from '~/lib/utils/path_helpers/utils';
+import { withProjectFullPath } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -18,18 +18,9 @@ import { hasOrganizationScopedPaths, splitProjectFullPath } from '~/lib/utils/pa
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const projectGoogleCloudArtifactRegistryIndexPath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectGoogleCloudArtifactRegistryIndexPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"google_cloud"],[2,[7,"/"],[2,[6,"artifact_registry"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
-  const _namespaceProjectGoogleCloudArtifactRegistryIndexPath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"google_cloud"],[2,[7,"/"],[2,[6,"artifact_registry"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-
-  const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationNamespaceProjectGoogleCloudArtifactRegistryIndexPath(gon.current_organization.path, namespacePath, projectPath, ...args);
-  }
-
-  return _namespaceProjectGoogleCloudArtifactRegistryIndexPath(namespacePath, projectPath, ...args);
-};
+export const projectGoogleCloudArtifactRegistryIndexPath = /*#__PURE__*/ withProjectFullPath(
+  () => /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"google_cloud"],[2,[7,"/"],[2,[6,"artifact_registry"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]])
+);
 
 /**
  * Generates the Rails route:
@@ -47,16 +38,7 @@ export const projectGoogleCloudArtifactRegistryIndexPath = /*#__PURE__*/ (projec
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const projectGoogleCloudArtifactRegistryImagePath = /*#__PURE__*/ (projectFullPath, ...args) => {
-  const _organizationNamespaceProjectGoogleCloudArtifactRegistryImagePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"namespace_id":{"r":true},"project_id":{"r":true},"project":{"r":true},"location":{"r":true},"repository":{"r":true},"image":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"google_cloud"],[2,[7,"/"],[2,[6,"artifact_registry"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[3,"project"],[2,[7,"/"],[2,[6,"locations"],[2,[7,"/"],[2,[3,"location"],[2,[7,"/"],[2,[6,"repositories"],[2,[7,"/"],[2,[3,"repository"],[2,[7,"/"],[2,[6,"dockerImages"],[2,[7,"/"],[2,[3,"image"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]);
-  const _namespaceProjectGoogleCloudArtifactRegistryImagePath = /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"project":{"r":true},"location":{"r":true},"repository":{"r":true},"image":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"google_cloud"],[2,[7,"/"],[2,[6,"artifact_registry"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[3,"project"],[2,[7,"/"],[2,[6,"locations"],[2,[7,"/"],[2,[3,"location"],[2,[7,"/"],[2,[6,"repositories"],[2,[7,"/"],[2,[3,"repository"],[2,[7,"/"],[2,[6,"dockerImages"],[2,[7,"/"],[2,[3,"image"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]]]]]]]]]);
-
-  const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationNamespaceProjectGoogleCloudArtifactRegistryImagePath(gon.current_organization.path, namespacePath, projectPath, ...args);
-  }
-
-  return _namespaceProjectGoogleCloudArtifactRegistryImagePath(namespacePath, projectPath, ...args);
-};
+export const projectGoogleCloudArtifactRegistryImagePath = /*#__PURE__*/ withProjectFullPath(
+  () => /*#__PURE__*/ __jsr.r({"namespace_id":{"r":true},"project_id":{"r":true},"project":{"r":true},"location":{"r":true},"repository":{"r":true},"image":{"r":true},"format":{}}, [2,[7,"/"],[2,[5,[3,"namespace_id"]],[2,[7,"/"],[2,[3,"project_id"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"google_cloud"],[2,[7,"/"],[2,[6,"artifact_registry"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[3,"project"],[2,[7,"/"],[2,[6,"locations"],[2,[7,"/"],[2,[3,"location"],[2,[7,"/"],[2,[6,"repositories"],[2,[7,"/"],[2,[3,"repository"],[2,[7,"/"],[2,[6,"dockerImages"],[2,[7,"/"],[2,[3,"image"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]]]]]]]]])
+);
 

@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Emoji reactions
+description: React with emoji on issues, comments, and other items to give feedback without writing a long comment thread.
 ---
 
 {{< details >}}
@@ -29,7 +30,7 @@ Emoji reactions make it much easier to give and receive feedback without a long
 comment thread.
 
 "Thumbs up" and "thumbs down" emoji are used to calculate an issue or merge request's position when
-[sorting by popularity](project/issues/sorting_issue_lists.md#sorting-by-popularity).
+[sorting by popularity](project/issues/sorting_issue_lists.md#sort-by-popularity).
 
 For more information, see the [emoji reactions API](../api/emoji_reactions.md).
 

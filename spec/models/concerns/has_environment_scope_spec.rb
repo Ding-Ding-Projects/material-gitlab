@@ -2,17 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe HasEnvironmentScope do
+RSpec.describe HasEnvironmentScope, feature_category: :pipeline_composition do
   let_it_be(:project) { create(:project) }
 
-  subject { build(:ci_variable) }
+  subject(:variable) { build(:ci_variable) }
 
   it { is_expected.to allow_value('*').for(:environment_scope) }
   it { is_expected.to allow_value('review/*').for(:environment_scope) }
   it { is_expected.not_to allow_value('').for(:environment_scope) }
   it { is_expected.not_to allow_value('!!()()').for(:environment_scope) }
 
-  it do
+  it 'validates uniqueness of key scoped to project and environment scope' do
     is_expected.to validate_uniqueness_of(:key)
       .scoped_to(:project_id, :environment_scope)
       .with_message(/\(\w+\) has already been taken/)
@@ -49,23 +49,23 @@ RSpec.describe HasEnvironmentScope do
   describe '#environment_scope=' do
     context 'when the new environment_scope is nil' do
       it 'strips leading and trailing whitespaces' do
-        subject.environment_scope = nil
+        variable.environment_scope = nil
 
-        expect(subject.environment_scope).to eq('')
+        expect(variable.environment_scope).to eq('')
       end
     end
 
     context 'when the new environment_scope has leadind and trailing whitespaces' do
       it 'strips leading and trailing whitespaces' do
-        subject.environment_scope = ' * '
+        variable.environment_scope = ' * '
 
-        expect(subject.environment_scope).to eq('*')
+        expect(variable.environment_scope).to eq('*')
       end
     end
   end
 
   describe '.for_environment' do
-    subject { project.variables.for_environment(environment) }
+    subject(:scoped_variables) { project.variables.for_environment(environment) }
 
     let_it_be(:variable1) do
       create(:ci_variable, project: project, environment_scope: '*')
@@ -86,7 +86,7 @@ RSpec.describe HasEnvironmentScope do
     end
 
     context 'when the environment is nil' do
-      let(:environment) {}
+      let(:environment) { nil }
 
       it { is_expected.to eq([variable1]) }
     end

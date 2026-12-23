@@ -4,9 +4,11 @@ module Gitlab
   module DuoWorkflow
     # Builds the shell commands that install and configure the glab CLI inside a
     # Duo Agent Platform workload.
+    #
+    # The config goes under GLAB_CONFIG_DIR, set by {Sandbox#environment_variables}.
     class GlabSetup
       # Version only enforced if glab is not already installed in the image.
-      VERSION = "1.111.0"
+      VERSION = "1.133.0"
 
       # Vetted digests from the release's checksums.txt. Pinning the digest as
       # well as the tag means a retagged release fails the install instead of
@@ -14,11 +16,11 @@ module Gitlab
       # without refreshing the digests raises rather than pairing a new release
       # with stale digests.
       CHECKSUMS = {
-        "1.111.0" => {
-          "darwin_amd64" => "bf97aee449ae37e31e0ce9c052dd42840487317fa6159a42bce633ebda4f7333",
-          "darwin_arm64" => "5cef8943f7aa73dcd619928d13ece8465a07962f1b036d74eef4f3d258d5cec3",
-          "linux_amd64" => "d3aa186428ce6668455e2e35184c6f60b013840d759c7ea4cf02bac68d2a1827",
-          "linux_arm64" => "13737967bf713574ac6c9b7316a8878c9a5920e1c1c3ccdc99772eafd274020a"
+        "1.133.0" => {
+          "darwin_amd64" => "62965e8361ce8ad52a5d6079f8ff155f9e3bc8bc4fb74e4c8e9c75d67043d803",
+          "darwin_arm64" => "d81ed2620b0d1374e2e0a8bfd90a3ef8945d177667d065a0945b301a1eada3e2",
+          "linux_amd64" => "b17f858b8d700f1607f8ec02fe092a455da6a8dd18dac3eb6ccb09db1befd4bf",
+          "linux_arm64" => "a529fd254824b0f3f8d2350080c9b46633b67ff3e2b11455836d7a680c498b09"
         }
       }.freeze
 
@@ -43,7 +45,7 @@ module Gitlab
                   *) echo "Unsupported architecture: $GLAB_ARCH" >&2; exit 1 ;;
                 esac &&
                 mkdir -p #{GLAB_BIN_DIR} #{GLAB_EXTRACT_DIR} &&
-                curl --silent --show-error --fail --location --output #{GLAB_ARCHIVE} "#{download_url}" &&
+                curl --silent --show-error --fail --location --connect-timeout 10 --max-time 60 --output #{GLAB_ARCHIVE} "#{download_url}" &&
                 #{checksum_verification_command} &&
                 tar --extract --gzip --file #{GLAB_ARCHIVE} --directory #{GLAB_EXTRACT_DIR} &&
                 mv #{GLAB_EXTRACT_DIR}/bin/glab #{GLAB_BIN_DIR}/
@@ -106,9 +108,9 @@ module Gitlab
 
       def config_commands
         [
-          "mkdir -p ~/.config/glab-cli",
+          'mkdir -p "$GLAB_CONFIG_DIR"',
           config_file_command,
-          "chmod 600 ~/.config/glab-cli/config.yml"
+          'chmod 600 "$GLAB_CONFIG_DIR/config.yml"'
         ]
       end
 
@@ -117,6 +119,7 @@ module Gitlab
         # them at startup and include them in the workspace_agent_skills context
         # sent to the AI Gateway. Global install (~/.agents/skills/) keeps
         # skill files outside the repo so they are not accidentally committed.
+        # The Orbit skill comes from {OrbitSetup}.
         [
           %(glab skills install --global || echo "Warning: glab skills install failed; continuing without glab skills")
         ]
@@ -142,10 +145,14 @@ module Gitlab
           "git_protocol" => protocol
         }
 
+        # umask 077 creates the file as 0600, so it is never readable by others
+        # before the chmod. The subshell keeps the umask from leaking into later
+        # commands.
         <<~GLAB_CONFIG_COMMAND.chomp
-          cat > ~/.config/glab-cli/config.yml <<'GLAB_CONFIG'
+          (umask 077 && cat > "$GLAB_CONFIG_DIR/config.yml" <<'GLAB_CONFIG'
           #{config.to_yaml.chomp}
           GLAB_CONFIG
+          )
         GLAB_CONFIG_COMMAND
       end
 

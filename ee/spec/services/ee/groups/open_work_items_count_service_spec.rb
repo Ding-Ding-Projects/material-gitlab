@@ -23,8 +23,18 @@ RSpec.describe Groups::OpenWorkItemsCountService, :use_clean_rails_memory_store_
     let_it_be(:test_case)   { create(:work_item, :test_case, :opened, project: project) }
     let_it_be(:requirement) { create(:work_item, :requirement, :opened, project: project) }
 
-    it 'excludes test_case and requirement work items, counting only filterable types' do
-      expect(service.count).to eq(1) # only the issue-type work_item
+    it 'excludes requirement work items, counting only filterable types' do
+      expect(service.count).to eq(2)
+    end
+
+    context 'when work_item_test_case_migration is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'excludes test_case and requirement work items' do
+        expect(service.count).to eq(1)
+      end
     end
 
     context 'when a custom work item type is disabled via type visibility' do
@@ -47,7 +57,7 @@ RSpec.describe Groups::OpenWorkItemsCountService, :use_clean_rails_memory_store_
       end
 
       it 'counts all filterable items including disabled types' do
-        expect(service.count).to eq(2)
+        expect(service.count).to eq(3)
       end
     end
   end
@@ -60,8 +70,20 @@ RSpec.describe Groups::OpenWorkItemsCountService, :use_clean_rails_memory_store_
 
       relation = service.send(:relation_for_count)
 
-      expect(relation).to include(work_item)
-      expect(relation).not_to include(test_case, requirement)
+      expect(relation).to include(work_item, test_case)
+      expect(relation).not_to include(requirement)
+    end
+
+    context 'when work_item_test_case_migration is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'excludes test cases from the relation' do
+        test_case = create(:work_item, :test_case, :opened, project: project)
+
+        expect(service.send(:relation_for_count)).not_to include(test_case)
+      end
     end
 
     it 'limits results to WorkItem::MAX_OPEN_WORK_ITEMS_COUNT' do

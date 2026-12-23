@@ -1,16 +1,14 @@
 import { GlProgressBar, GlLink, GlBadge, GlButton } from '@gitlab/ui';
 import { nextTick } from 'vue';
-import originalRelease from 'test_fixtures/api/releases/release.json';
+import originalOneReleaseQueryResponse from 'test_fixtures/graphql/releases/graphql/queries/one_release.query.graphql.json';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { trimText } from 'helpers/text_helper';
-import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import initIssuablePopovers from '~/issuable/popover';
 import ReleaseBlockMilestoneInfo from '~/releases/components/release_block_milestone_info.vue';
 import { MAX_MILESTONES_TO_DISPLAY } from '~/releases/constants';
+import { convertOneReleaseGraphQLResponse } from '~/releases/util';
 
-jest.mock('~/issuable/popover');
-
-const { milestones: originalMilestones } = originalRelease;
+jest.mock('~/issuable/popover', () => ({ __esModule: true, default: jest.fn() }));
 
 describe('Release block milestone info', () => {
   let wrapper;
@@ -25,7 +23,7 @@ describe('Release block milestone info', () => {
   };
 
   beforeEach(() => {
-    milestones = convertObjectPropsToCamelCase(originalMilestones, { deep: true });
+    milestones = convertOneReleaseGraphQLResponse(originalOneReleaseQueryResponse).data.milestones;
     initIssuablePopovers.mockClear();
   });
 
@@ -61,7 +59,7 @@ describe('Release block milestone info', () => {
         const milestoneLink = milestoneListContainer().findAllComponents(GlLink).at(i);
 
         expect(milestoneLink.text()).toBe(m.title);
-        expect(milestoneLink.attributes('href')).toBe(m.webUrl);
+        expect(milestoneLink.attributes('href')).toBe(m.webPath);
       });
     });
 
@@ -90,8 +88,7 @@ describe('Release block milestone info', () => {
       for (let i = 0; i < MAX_MILESTONES_TO_DISPLAY + 10; i += 1) {
         lotsOfMilestones.push({
           ...template,
-          id: template.id + i,
-          iid: template.iid + i,
+          id: `${template.id}-${i}`,
           title: `m-${i}`,
         });
       }
@@ -117,15 +114,26 @@ describe('Release block milestone info', () => {
       expect(milestoneListText()).toContain(`Milestones ${abbreviatedListString} • show 10 more`);
     });
 
-    it('renders all milestones when "show more" is clicked', async () => {
-      await clickShowMoreFewerButton();
-      expect(milestoneListText()).toContain(`Milestones ${fullListString} • show fewer`);
-    });
+    describe('when "show more" is clicked', () => {
+      beforeEach(async () => {
+        await clickShowMoreFewerButton();
+      });
 
-    it('returns to the original view when "show fewer" is clicked', async () => {
-      await clickShowMoreFewerButton();
-      await clickShowMoreFewerButton();
-      expect(milestoneListText()).toContain(`Milestones ${abbreviatedListString} • show 10 more`);
+      it('renders all milestones', () => {
+        expect(milestoneListText()).toContain(`Milestones ${fullListString} • show fewer`);
+      });
+
+      describe('when "show fewer" is clicked', () => {
+        beforeEach(async () => {
+          await clickShowMoreFewerButton();
+        });
+
+        it('returns to the original view', () => {
+          expect(milestoneListText()).toContain(
+            `Milestones ${abbreviatedListString} • show 10 more`,
+          );
+        });
+      });
     });
 
     it('re-initializes popovers after showing more milestones', async () => {

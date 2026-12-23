@@ -2,11 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::API::Internal::UpcomingReconciliations, :aggregate_failures, :api, feature_category: :subscription_management do
+RSpec.describe GitlabSubscriptions::API::Internal::UpcomingReconciliations, :aggregate_failures, :api, :saas_gitlab_com_subscriptions, feature_category: :subscription_management do
   include GitlabSubscriptions::InternalApiHelpers
 
   before do
-    stub_saas_features(gitlab_com_subscriptions: true)
     stub_application_setting(check_namespace_plan: true)
   end
 
@@ -34,8 +33,8 @@ RSpec.describe GitlabSubscriptions::API::Internal::UpcomingReconciliations, :agg
         context 'when upcoming reconciliation does not exist for namespace' do
           it 'creates new upcoming reconciliation' do
             params = {
-              next_reconciliation_date: Date.today + 5.days,
-              display_alert_from: Date.today - 2.days
+              next_reconciliation_date: Date.current + 5.days,
+              display_alert_from: Date.current - 2.days
             }
 
             expect { put upcoming_reconciliations_path(namespace.id), headers: internal_api_headers, params: params }
@@ -49,8 +48,8 @@ RSpec.describe GitlabSubscriptions::API::Internal::UpcomingReconciliations, :agg
           it 'updates the existing upcoming reconciliation' do
             create(:upcoming_reconciliation, :saas, namespace: namespace)
 
-            expected_next_reconciliation_date = Date.today + 5.days
-            expected_display_alert_from_date = Date.today + 2.days
+            expected_next_reconciliation_date = Date.current + 5.days
+            expected_display_alert_from_date = Date.current + 2.days
 
             params = {
               next_reconciliation_date: expected_next_reconciliation_date,
@@ -72,7 +71,7 @@ RSpec.describe GitlabSubscriptions::API::Internal::UpcomingReconciliations, :agg
         it 'returns an error' do
           params = {
             next_reconciliation_date: nil,
-            display_alert_from: Date.today - 2.days
+            display_alert_from: Date.current - 2.days
           }
 
           put upcoming_reconciliations_path(namespace.id), headers: internal_api_headers, params: params
@@ -84,8 +83,8 @@ RSpec.describe GitlabSubscriptions::API::Internal::UpcomingReconciliations, :agg
         context 'when namespace does not exist' do
           it 'returns namespace not found error' do
             params = {
-              next_reconciliation_date: Date.today + 5.days,
-              display_alert_from: Date.today - 2.days
+              next_reconciliation_date: Date.current + 5.days,
+              display_alert_from: Date.current - 2.days
             }
 
             put upcoming_reconciliations_path(-1), headers: internal_api_headers, params: params

@@ -14,6 +14,10 @@ RSpec.describe 'Commit diffs stream', feature_category: :source_code_management 
   end
 
   describe 'GET diffs_stream' do
+    before do
+      stub_feature_flags(rapid_diffs_diff_blobs: false)
+    end
+
     def go(**extra_params)
       params = {
         namespace_id: project.namespace,
@@ -35,9 +39,46 @@ RSpec.describe 'Commit diffs stream', feature_category: :source_code_management 
       end
     end
 
+    context 'when Current.token_info is set' do
+      let(:token_info) do
+        {
+          token_type: 'OauthAccessToken', token_id: 1, token_application_id: 2, token_granularity: 'legacy',
+          token_scopes: [:api, :mcp]
+        }
+      end
+
+      let(:payloads) { [] }
+
+      before do
+        allow(::Current).to receive(:token_info).and_return(token_info)
+
+        allow_next_instance_of(::Projects::CommitDiffsStreamController) do |controller|
+          allow(controller).to receive(:append_info_to_payload).and_wrap_original do |method, payload|
+            method.call(payload)
+            payloads << payload
+          end
+        end
+      end
+
+      it 'logs the token in the payload of the streamed response' do
+        go
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(payloads.size).to eq(1)
+        expect(payloads.first).to include(
+          token_type: 'OauthAccessToken', token_id: 1, token_application_id: 2, token_granularity: 'legacy',
+          token_scopes: [:api, :mcp], token_has_mcp_scope: true
+        )
+      end
+    end
+
     include_examples 'diffs stream tests'
 
-    include_examples 'with diffs_blobs param'
+    it_behaves_like 'diffs stream tests for anonymous users', ::Projects::CommitDiffsStreamController
+
+    it_behaves_like 'diffs stream tests with a relative URL root', ::Projects::CommitDiffsStreamController
+
+    include_examples 'with rapid_diffs_diff_blobs enabled'
 
     context 'with environment' do
       let(:environment) { create(:environment, project: project, external_url: 'https://example.com') }

@@ -64,6 +64,7 @@ RSpec.describe Search::Worker, feature_category: :global_search do
         Search::NamespaceIndexIntegrityWorker,
         # zoekt framework operations
         Search::Zoekt::IndexingTaskWorker,
+        Search::Zoekt::FallbackIndexingTaskWorker,
         Search::Zoekt::MetricsUpdateCronWorker,
         Search::Zoekt::RolloutWorker,
         Search::Zoekt::SchedulingWorker,

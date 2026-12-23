@@ -18,6 +18,10 @@ RSpec.describe Search::Zoekt::ProjectFeaturesChangedEventWorker, :zoekt_settings
 
   it_behaves_like 'subscribes to event'
 
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_repositories, :zoekt_tasks]
+
+  it_behaves_like 'a Zoekt worker skipping the WAL health indicator', :zoekt_indexing_skip_wal_health_check
+
   it_behaves_like 'an idempotent worker' do
     context 'when zoekt is disabled' do
       before do

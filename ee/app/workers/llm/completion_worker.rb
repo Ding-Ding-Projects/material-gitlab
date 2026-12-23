@@ -26,17 +26,19 @@ module Llm
       end
 
       def deserialize_message(message_hash, options)
-        # rubocop: disable Gitlab/NoFindInWorkers -- not ActiveRecordFind
-        message_hash['user'] &&= GitlabSchema.parse_gid(message_hash['user']).find
+        message_hash['user'] = User.find_by_id(GitlabSchema.parse_gid(message_hash['user']).model_id)
+        return unless message_hash['user']
+
         message_hash['context'] = begin
           message_hash['context']['resource'] &&= resource(message_hash)
           ::Gitlab::Llm::AiMessageContext.new(message_hash['context'])
         end
 
         if message_hash['thread_id']
-          message_hash['thread'] = message_hash['user'].ai_conversation_threads.find(message_hash['thread_id'])
+          message_hash['thread'] = message_hash['user'].ai_conversation_threads.find_by_id(message_hash['thread_id'])
+
+          return unless message_hash['thread']
         end
-        # rubocop: enable Gitlab/NoFindInWorkers
 
         ::Gitlab::Llm::AiMessage.for(action: message_hash['ai_action']).new(options.merge(message_hash))
       end
@@ -50,15 +52,19 @@ module Llm
 
       def resource(message_hash)
         resource_gid = GitlabSchema.parse_gid(message_hash['context']['resource'])
-        return resource_gid.find unless resource_gid.model_class == Commit # rubocop: disable Gitlab/NoFindInWorkers -- not ActiveRecordFind
+        return resource_gid.model_class.find_by_id(resource_gid.model_id) unless resource_gid.model_class == Commit
 
-        project = GitlabSchema.parse_gid(message_hash['context']['project']).find # rubocop: disable Gitlab/NoFindInWorkers -- not ActiveRecordFind
+        project = Project.find_by_id(GitlabSchema.parse_gid(message_hash['context']['project']).model_id)
         project&.commit_by(oid: resource_gid.model_id)
       end
     end
 
     def perform(prompt_message_hash, options = {})
       ai_prompt_message = self.class.deserialize_message(prompt_message_hash, options)
+      unless ai_prompt_message
+        log_extra_metadata_on_done(:skipped, 'user_or_thread_not_found')
+        return
+      end
 
       # set warden to ensure SsoEnforcer#in_context_of_user_web_activity? returns true
       session = Gitlab::Session.current
@@ -73,7 +79,7 @@ module Llm
 
       Internal::CompletionService.new(ai_prompt_message, options).execute
     ensure
-      log_extra_metadata_on_done(:ai_action, ai_prompt_message.ai_action)
+      log_extra_metadata_on_done(:ai_action, ai_prompt_message.ai_action) if ai_prompt_message
     end
   end
 end

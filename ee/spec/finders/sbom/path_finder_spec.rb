@@ -196,6 +196,62 @@ RSpec.describe Sbom::PathFinder, feature_category: :dependency_management do
       end
     end
 
+    context 'with an out of range limit' do
+      before do
+        stub_const("#{described_class}::MAX_LIMIT", 2)
+      end
+
+      it 'caps the limit at MAX_LIMIT' do
+        result = described_class.execute(grandgrandchild, limit: 1_000_000_000)
+
+        expect(result[:paths].size).to eq(2)
+        expect(result[:has_next_page]).to be(true)
+      end
+
+      it 'raises a non-positive limit to 1' do
+        result = described_class.execute(grandgrandchild, limit: -1)
+
+        expect(result[:paths].size).to eq(1)
+        expect(result[:has_next_page]).to be(true)
+      end
+    end
+
+    context 'with a disconnected subgraph that has its own top-level ancestors' do
+      let_it_be(:other_root) { create(:sbom_occurrence, project: project, ancestors: [{}]) }
+
+      let_it_be(:other_top_level) do
+        create(:sbom_occurrence, ancestors: [{ name: other_root.component_name, version: other_root.version }, {}],
+          input_file_path: other_root.input_file_path, project: project)
+      end
+
+      let_it_be(:other_leaf) do
+        create(:sbom_occurrence,
+          ancestors: [{ name: other_top_level.component_name, version: other_top_level.version }],
+          input_file_path: other_root.input_file_path, project: project)
+      end
+
+      it 'does not include top-level ancestors from the disconnected subgraph' do
+        result = described_class.execute(grandgrandchild)
+
+        expect(result[:paths]).to match_array([
+          { path: [ancestor, descendant, grandchild, grandgrandchild], is_cyclic: false },
+          { path: [ancestor, other_descendant, grandchild, grandgrandchild], is_cyclic: false },
+          { path: [descendant, grandchild, grandgrandchild], is_cyclic: false },
+          { path: [other_descendant, grandchild, grandgrandchild], is_cyclic: false },
+          { path: [grandchild, grandgrandchild], is_cyclic: false }
+        ])
+      end
+
+      it 'finds paths within the disconnected subgraph' do
+        result = described_class.execute(other_leaf)
+
+        expect(result[:paths]).to match_array([
+          { path: [other_root, other_top_level, other_leaf], is_cyclic: false },
+          { path: [other_top_level, other_leaf], is_cyclic: false }
+        ])
+      end
+    end
+
     context 'with pagination' do
       let_it_be(:root_occurrences) do
         create_list(:sbom_occurrence, 5, project: project, input_file_path: ancestor.input_file_path)
@@ -368,6 +424,52 @@ RSpec.describe Sbom::PathFinder, feature_category: :dependency_management do
           has_previous_page: false,
           has_next_page: false
         )
+      end
+
+      context 'when a cyclic member is top-level', :aggregate_failures do
+        before do
+          cyclic_component_1.update!(ancestors: cyclic_component_1.ancestors + [{}])
+
+          Sbom::BuildDependencyGraph.execute(project)
+        end
+
+        it 'also returns paths that start at the top-level member and still reports the cycle' do
+          expect(described_class.execute(deep_component)[:paths]).to match_array([
+            { path: [cyclic_component_1, cyclic_component_2, deep_component], is_cyclic: false },
+            { path: [ancestor, cyclic_component_1, cyclic_component_2, deep_component], is_cyclic: false },
+            { path: [cyclic_component_2, cyclic_component_1, cyclic_component_2, deep_component], is_cyclic: true }
+          ])
+
+          expect(described_class.execute(cyclic_component_2)[:paths]).to match_array([
+            { path: [cyclic_component_1, cyclic_component_2], is_cyclic: false },
+            { path: [ancestor, cyclic_component_1, cyclic_component_2], is_cyclic: false },
+            { path: [cyclic_component_2, cyclic_component_1, cyclic_component_2], is_cyclic: true }
+          ])
+        end
+
+        it 'returns a self path for the top-level member and the paths through its parents' do
+          expect(described_class.execute(cyclic_component_1)[:paths]).to match_array([
+            { path: [cyclic_component_1], is_cyclic: false },
+            { path: [ancestor, cyclic_component_1], is_cyclic: false },
+            { path: [cyclic_component_1, cyclic_component_2, cyclic_component_1], is_cyclic: true }
+          ])
+        end
+      end
+    end
+
+    describe 'top-level ancestor source', :aggregate_failures do
+      let(:targets) { [ancestor, descendant, other_descendant, grandchild, grandgrandchild, deep_one] }
+
+      def all_path_ids(targets, **options)
+        targets.map { |target| described_class.execute(target, **options)[:paths].map { |p| p[:path].map(&:id) } }
+      end
+
+      it 'does not need transitive rows' do
+        expected = all_path_ids(targets)
+
+        Sbom::GraphPath.by_projects(project.id).where.not(path_length: 1).delete_all
+
+        expect(all_path_ids(targets)).to eq(expected)
       end
     end
 

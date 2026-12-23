@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::ConnectionService, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::ConnectionService, feature_category: :semantic_code_search do
   let(:elastic_helper) { instance_double(Search::Elastic::Helper) }
 
   before do

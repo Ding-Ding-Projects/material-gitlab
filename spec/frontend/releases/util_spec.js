@@ -63,6 +63,12 @@ describe('releases/util.js', () => {
     });
 
     describe('commit', () => {
+      it('sets `commitPath` to the commit `webPath`', () => {
+        expect(convertedRelease.commitPath).toBe(
+          `/releases-namespace/releases-project/-/commit/${releaseFromResponse.commit.sha}`,
+        );
+      });
+
       it("handles releases that don't have any commit info", () => {
         expect(convertedRelease.commit).not.toBeUndefined();
 
@@ -75,6 +81,13 @@ describe('releases/util.js', () => {
     });
 
     describe('milestones', () => {
+      it('keeps the milestone `webPath`', () => {
+        expect(convertedRelease.milestones[0].webPath).toBe(
+          '/releases-namespace/releases-project/-/milestones/1',
+        );
+        expect(convertedRelease.milestones[0]).not.toHaveProperty('webUrl');
+      });
+
       it("handles releases that don't have any milestone stats", () => {
         expect(convertedRelease.milestones[0].issueStats).not.toBeUndefined();
 

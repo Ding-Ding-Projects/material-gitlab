@@ -25,10 +25,14 @@ describe('PackageTags', () => {
       expect(tagLabel().exists()).toBe(true);
     });
 
-    it('hides when hideLabel prop is set to true', () => {
-      createComponent(mockTags, { hideLabel: true });
+    describe('when hideLabel prop is set to true', () => {
+      beforeEach(() => {
+        createComponent(mockTags, { hideLabel: true });
+      });
 
-      expect(tagLabel().exists()).toBe(false);
+      it('hides the tag label', () => {
+        expect(tagLabel().exists()).toBe(false);
+      });
     });
   });
 
@@ -53,23 +57,31 @@ describe('PackageTags', () => {
     expect(moreBadge().text()).toContain('2');
   });
 
-  it('renders the configured tagDisplayLimit when set in props', () => {
-    createComponent(mockTags, { tagDisplayLimit: 1 });
+  describe('when tagDisplayLimit is set in props', () => {
+    beforeEach(() => {
+      createComponent(mockTags, { tagDisplayLimit: 1 });
+    });
 
-    expect(tagBadges()).toHaveLength(1);
-    expect(moreBadge().exists()).toBe(true);
-    expect(moreBadge().text()).toContain('3');
+    it('renders the configured number of tag badges', () => {
+      expect(tagBadges()).toHaveLength(1);
+      expect(moreBadge().exists()).toBe(true);
+      expect(moreBadge().text()).toContain('3');
+    });
   });
 
   describe('tagBadgeStyle', () => {
     const defaultStyle = ['badge', 'badge-info', 'gl-hidden'];
 
-    it('shows tag badge when there is only one', () => {
-      createComponent([mockTags[0]]);
+    describe('when there is only one tag', () => {
+      beforeEach(() => {
+        createComponent([mockTags[0]]);
+      });
 
-      const expectedStyle = [...defaultStyle, '!gl-flex', 'gl-ml-3'];
+      it('shows tag badge', () => {
+        const expectedStyle = [...defaultStyle, '!gl-flex', 'gl-ml-3'];
 
-      expect(tagBadges().at(0).classes()).toEqual(expect.arrayContaining(expectedStyle));
+        expect(tagBadges().at(0).classes()).toEqual(expect.arrayContaining(expectedStyle));
+      });
     });
 
     it('shows tag badge for medium or heigher resolutions', () => {
@@ -80,22 +92,28 @@ describe('PackageTags', () => {
       expect(tagBadges().at(1).classes()).toEqual(expect.arrayContaining(expectedStyle));
     });
 
-    it('correctly prepends left and appends right when there is more than one tag', () => {
-      createComponent(mockTags, {
-        tagDisplayLimit: 4,
+    describe('when there is more than one tag', () => {
+      beforeEach(() => {
+        createComponent(mockTags, {
+          tagDisplayLimit: 4,
+        });
       });
 
-      const expectedStyleWithoutAppend = [...defaultStyle, '@md/panel:!gl-flex'];
-      const expectedStyleWithAppend = [...expectedStyleWithoutAppend, 'gl-mr-2'];
+      it('correctly prepends left and appends right', () => {
+        const expectedStyleWithoutAppend = [...defaultStyle, '@md/panel:!gl-flex'];
+        const expectedStyleWithAppend = [...expectedStyleWithoutAppend, 'gl-mr-2'];
 
-      const allBadges = tagBadges();
+        const allBadges = tagBadges();
 
-      expect(allBadges.at(0).classes()).toEqual(
-        expect.arrayContaining([...expectedStyleWithAppend, 'gl-ml-3']),
-      );
-      expect(allBadges.at(1).classes()).toEqual(expect.arrayContaining(expectedStyleWithAppend));
-      expect(allBadges.at(2).classes()).toEqual(expect.arrayContaining(expectedStyleWithAppend));
-      expect(allBadges.at(3).classes()).toEqual(expect.arrayContaining(expectedStyleWithoutAppend));
+        expect(allBadges.at(0).classes()).toEqual(
+          expect.arrayContaining([...expectedStyleWithAppend, 'gl-ml-3']),
+        );
+        expect(allBadges.at(1).classes()).toEqual(expect.arrayContaining(expectedStyleWithAppend));
+        expect(allBadges.at(2).classes()).toEqual(expect.arrayContaining(expectedStyleWithAppend));
+        expect(allBadges.at(3).classes()).toEqual(
+          expect.arrayContaining(expectedStyleWithoutAppend),
+        );
+      });
     });
   });
 });

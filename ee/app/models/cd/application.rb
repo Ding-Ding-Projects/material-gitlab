@@ -22,35 +22,21 @@ module Cd
     scope :in_organization, ->(organization) { where(organization_id: organization) }
     scope :search, ->(query) { fuzzy_search(query, [:name, :description]) }
 
-    scope :with_worst_health, ->(health, organization:) {
-      severity_order = ::Cd::ServiceEnvironmentHealth::HEALTH_SEVERITY_ORDER
-      more_severe = severity_order[0...severity_order.index(health.to_s)]
-
-      scope = where(id: ::Cd::ServiceEnvironmentHealth.application_ids_with_health(health, organization: organization))
-      next scope if more_severe.blank?
-
-      scope.where.not(
-        id: ::Cd::ServiceEnvironmentHealth.application_ids_with_health(more_severe, organization: organization)
-      )
+    scope :with_worst_health, ->(healths, organization:) {
+      where(id: ::Cd::ServiceEnvironmentHealth.application_ids_with_worst_health(healths, organization: organization))
     }
 
     scope :deploying, ->(organization:) {
       where(id: ::Cd::Rollout.in_progress.in_organization(organization).select(:application_id))
     }
 
-    # awaiting_approval has no backend yet, so it matches nothing; a list of only
-    # unbacked statuses returns none.
-    scope :with_statuses, ->(statuses, organization:) {
-      matching = statuses.filter_map do |status|
-        case status
-        when 'healthy', 'degraded' then ::Cd::Application.with_worst_health(status, organization: organization)
-        when 'deploying' then ::Cd::Application.deploying(organization: organization)
-        end
+    scope :with_status, ->(status, organization:) {
+      case status
+      when 'healthy', 'degraded' then with_worst_health(status, organization: organization)
+      when 'deploying' then deploying(organization: organization)
+      # awaiting_approval has no backend yet, so it matches nothing.
+      else none
       end
-
-      next none if matching.empty?
-
-      where(id: matching.reduce { |combined, scope| combined.or(scope) }.select(:id))
     }
 
     # Caps how many of the application's most recent rollouts are considered
@@ -63,14 +49,15 @@ module Cd
     RECENT_ROLLOUTS_LIMIT = 100
 
     # Single most-urgent status for each of the given applications, keyed by
-    # id, derived from the same signals as `.with_statuses` (worst service
+    # id, derived from the same signals as `.with_status` (worst service
     # health rollup, then an active rollout) collapsed to one value per
     # application: 'degraded' outranks 'deploying', which outranks 'healthy'.
     # Applications with no reported health (or a 'failed'/'unknown' rollup)
     # and no rollout in progress are omitted, so callers can distinguish "no
     # status" from an observed one.
     def self.statuses_by_id(application_ids)
-      healths = ::Cd::ServiceEnvironmentHealth.worst_health_by_application(application_ids)
+      healths = ::Cd::ServiceEnvironmentHealth.for_application(application_ids).worst_per_application
+        .to_h { |health| [health.application_id, health.health] }
       # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded to the given application_ids
       deploying_ids = ::Cd::Rollout.in_progress.where(application_id: application_ids).distinct.pluck(:application_id)
       # rubocop:enable Database/AvoidUsingPluckWithoutLimit

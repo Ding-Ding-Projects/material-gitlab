@@ -11,7 +11,7 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
   let(:request) { double('request') }
   let(:entity) { described_class.represent(feedback, request: request) }
 
-  subject { entity.as_json }
+  subject(:serialized_feedback) { entity.as_json }
 
   before do
     allow(request).to receive(:current_user).and_return(user)
@@ -29,7 +29,7 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
         end
 
         context 'when user can view issues' do
-          before do
+          before_all do
             project.add_developer(user)
           end
 
@@ -76,7 +76,7 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
         end
 
         context 'when user can view merge requests' do
-          before do
+          before_all do
             project.add_developer(user)
           end
 
@@ -113,10 +113,10 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
     let(:feedback) { build_stubbed(:vulnerability_feedback, :comment, project: project) }
 
     it 'exposes comment information' do
-      expect(subject).to include(:comment_details)
-      expect(subject[:comment_details]).to include(:comment)
-      expect(subject[:comment_details]).to include(:comment_timestamp)
-      expect(subject[:comment_details]).to include(:comment_author)
+      expect(serialized_feedback).to include(:comment_details)
+      expect(serialized_feedback[:comment_details]).to include(:comment)
+      expect(serialized_feedback[:comment_details]).to include(:comment_timestamp)
+      expect(serialized_feedback[:comment_details]).to include(:comment_author)
     end
   end
 
@@ -124,7 +124,7 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
     let(:feedback) { build_stubbed(:vulnerability_feedback, :issue, project: project, finding_uuid: nil) }
 
     it 'has a nil finding_uuid' do
-      expect(subject[:finding_uuid]).to be_nil
+      expect(serialized_feedback[:finding_uuid]).to be_nil
     end
   end
 
@@ -133,7 +133,7 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
     let(:feedback) { build_stubbed(:vulnerability_feedback, finding_uuid: finding.uuid, project: project) }
 
     it 'exposes finding_uuid' do
-      expect(subject[:finding_uuid]).to eq(finding.uuid)
+      expect(serialized_feedback[:finding_uuid]).to eq(finding.uuid)
     end
   end
 
@@ -141,7 +141,7 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
     let(:feedback) { build_stubbed(:vulnerability_feedback, :issue, project: project) }
 
     it "returns nil" do
-      expect(subject[:dismissal_reason]).to be_nil
+      expect(serialized_feedback[:dismissal_reason]).to be_nil
     end
   end
 
@@ -149,7 +149,7 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
     let(:feedback) { build_stubbed(:vulnerability_feedback, :dismissal, project: project) }
 
     it 'exposes dismissal_reason' do
-      expect(subject[:dismissal_reason]).to eq(feedback.dismissal_reason)
+      expect(serialized_feedback[:dismissal_reason]).to eq(feedback.dismissal_reason)
     end
   end
 
@@ -164,7 +164,7 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
     let(:request) { double('request') }
     let(:entity) { described_class.represent(feedback, request: request) }
 
-    subject { entity.as_json }
+    subject(:serialized_feedback) { entity.as_json }
 
     before do
       project.update!(group: group)
@@ -174,11 +174,11 @@ RSpec.describe Vulnerabilities::FeedbackEntity, feature_category: :vulnerability
 
     context 'when user can view the issue' do
       it 'generates issue_url without raising error' do
-        expect { subject[:issue_url] }.not_to raise_error
+        expect { serialized_feedback[:issue_url] }.not_to raise_error
       end
 
       it 'exposes issue_url with group-level path' do
-        expect(subject[:issue_url]).to match(
+        expect(serialized_feedback[:issue_url]).to match(
           %r{/groups/#{Regexp.escape(group.full_path)}/-/work_items/#{group_issue.iid}}
         )
       end

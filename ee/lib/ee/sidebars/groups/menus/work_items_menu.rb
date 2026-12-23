@@ -6,6 +6,7 @@ module EE
       module Menus
         module WorkItemsMenu
           extend ::Gitlab::Utils::Override
+          include ::Gitlab::Utils::StrongMemoize
 
           override :configure_menu_items
           def configure_menu_items
@@ -29,9 +30,9 @@ module EE
               super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
               active_routes: { path: iterations_paths },
               item_id: :iterations,
-              description: _('Group issues into time-boxed cycles to plan and track sprints'),
+              description: _('Plan and track work in time-boxed sprints'),
               library_icon: 'iteration',
-              tier: :premium
+              tier: tier_for(:iterations)
             )
           end
 
@@ -40,8 +41,8 @@ module EE
           end
 
           def user_can_access_iterations?
-            can?(context.current_user, :read_iteration_cadence, context.group) ||
-              can?(context.current_user, :read_iteration, context.group)
+            Ability.allowed?(context.current_user, :read_iteration_cadence, context.group) ||
+              Ability.allowed?(context.current_user, :read_iteration, context.group)
           end
 
           def iterations_link
@@ -49,12 +50,11 @@ module EE
           end
 
           def iterations_paths
-            strong_memoize(:iterations_paths) do
-              %w[iterations#index iterations#show iterations#new].tap do |paths|
-                paths << 'iteration_cadences#index'
-              end
+            %w[iterations#index iterations#show iterations#new].tap do |paths|
+              paths << 'iteration_cadences#index'
             end
           end
+          strong_memoize_attr :iterations_paths
         end
       end
     end

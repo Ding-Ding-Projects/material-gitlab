@@ -5,6 +5,8 @@ module Resolvers
     class DeployKeyResolver < BaseResolver
       include LooksAhead
 
+      authorize_granular_token permissions: :read_deploy_key, boundary: :itself, boundary_type: :project
+
       type Types::AccessLevels::DeployKeyType, null: true
 
       def resolve_with_lookahead(**args)

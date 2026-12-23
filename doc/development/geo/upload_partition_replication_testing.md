@@ -1,5 +1,5 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Test Geo replication of upload partitions
@@ -8,10 +8,14 @@ title: Test Geo replication of upload partitions
 Create test data for every upload partition and exercise the partition replicators end to end
 on the GitLab Development Kit (GDK) or on a reference environment.
 
-Geo replicates and verifies each partition of the `uploads` table with its own replicator.
+This page is a manual test procedure, not development guidance.
 
-It does not track the whole table with the single legacy `Geo::UploadReplicator`.
-Support for this is proposed in [epic 20933](https://gitlab.com/groups/gitlab-org/-/work_items/20933).
+In GitLab 19.5 and earlier, the legacy `Geo::UploadReplicator` replicates and verifies the whole
+`uploads` table by default, because the `geo_upload_replication` feature flag is on.
+In GitLab 19.6 and later, this flag is off by default and the partition replicators, which are
+enabled by default, replicate and verify each partition of the `uploads` table separately.
+For more information, see [issue 628308](https://gitlab.com/gitlab-org/gitlab/-/work_items/628308).
+To change which replicator runs, see [switch between the legacy and partition replicators](#switch-between-the-legacy-and-partition-replicators).
 
 ## Seed one upload per partition
 
@@ -36,14 +40,15 @@ the rows this run created.
 A partition reports `FAILED` when its recipe raised an error instead of creating a record.
 Check the corresponding `FAIL` line above the summary for the reason.
 
-## Switch to the partition replicators
+## Switch between the legacy and partition replicators
 
-The legacy and partition replicators are mutually exclusive. 
+The legacy and partition replicators are mutually exclusive.
 While the `geo_upload_replication` flag is turned on, the partition replicators do not emit
 events, and the partition registry consistency backfill is suppressed.
 
-To exercise the partition replicators, turn on every partition flag first, then turn off the
-legacy flag.
+With the default flag states, the partition replicators are active.
+If your environment has stored values for these flags, turn on every partition flag first,
+then turn off the legacy flag.
 If a flag is disabled when you disable the legacy flag, the partition stops replicating.
 
 On the primary site, run the following command in a Rails console:
@@ -56,7 +61,7 @@ end
 Feature.disable(:geo_upload_replication)
 ```
 
-To return to the legacy replicator, turn on `geo_upload_replication` again.
+To test the legacy replicator, turn on `geo_upload_replication`.
 
 ## Check verification on the primary site
 
@@ -115,7 +120,7 @@ dependency free and does not use test factories.
 1. Deploy the branch that contains the seed task, or run it from an existing checkout.
 1. Run `gitlab:seed:geo_uploads` on the primary site with a Rails runner or console.
    Confirm the uploads store to object storage when object storage is enabled.
-1. Set the feature flags through ChatOps, for example
+1. If the environment has stored values for the feature flags, set them through ChatOps, for example
    `/chatops run feature set geo_project_upload_replication true` for each partition, then
    `/chatops run feature set geo_upload_replication false`.
 1. Wait for the cron workers to run, then check

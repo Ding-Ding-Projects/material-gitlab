@@ -12,11 +12,14 @@ module Geo
     included do
       # If this hook turns out not to apply to all Models, perhaps we should extract a `ReplicableBlobModel`
       after_create_commit :geo_create_event!
-      after_destroy -> do
-        replicator.geo_handle_after_destroy if replicator.respond_to?(:geo_handle_after_destroy)
-      rescue StandardError => err
-        log_error("Geo replicator after_destroy failed", err)
-      end
+      # Inside the destroy transaction where possible, so the event is atomic with the delete.
+      # A model in another database (CI) waits for the commit: writing geo_events inside its
+      # transaction would modify two databases at once.
+      after_destroy :geo_destroy_event!, unless: :geo_events_in_another_database?
+      # Read in the transaction: blob deleted_params need the file path, which CarrierWave's
+      # own after_commit hook clears.
+      after_destroy :geo_capture_deleted_params!, if: :geo_events_in_another_database?
+      after_destroy_commit :geo_destroy_event!, if: :geo_events_in_another_database?
 
       delegate :geo_handle_after_create, to: :replicator
       delegate :geo_handle_after_destroy, to: :replicator
@@ -46,6 +49,31 @@ module Geo
         replicator.geo_handle_after_create if replicator.respond_to?(:geo_handle_after_create)
       rescue StandardError => err
         log_error("Geo replicator after_create_commit failed", err)
+      end
+
+      def geo_destroy_event!
+        return unless replicator.respond_to?(:geo_handle_after_destroy)
+
+        replicator.geo_handle_after_destroy(@geo_deleted_params)
+      rescue StandardError => err
+        log_error("Geo replicator after_destroy failed", err)
+      end
+
+      def geo_capture_deleted_params!
+        return unless ::Gitlab::Geo.primary? && replicator.respond_to?(:geo_handle_after_destroy)
+
+        @geo_deleted_params = replicator.deleted_params
+      rescue StandardError => err
+        log_error("Geo replicator could not read deleted params", err)
+      end
+
+      def geo_events_in_another_database?
+        # Use gitlab_schema, not the physical connection: in single-database mode
+        # the connections are equal but writing geo_events in this model's transaction
+        # is still a cross-schema (gitlab_ci + gitlab_main_cell_local) modification.
+        !::Gitlab::Database::GitlabSchema.cross_transactions_allowed?(
+          [self.class.table_name, ::Geo::Event.table_name]
+        )
       end
     end
 

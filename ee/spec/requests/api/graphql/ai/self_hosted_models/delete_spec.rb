@@ -31,12 +31,19 @@ RSpec.describe 'Deleting a self-hosted model', feature_category: :"self-hosted_m
     context 'when the user does not have write access' do
       let(:current_user) { create(:user) }
 
-      it_behaves_like 'performs the right authorization'
+      it_behaves_like 'performs the right authorization', :delete_ai_self_hosted_model
       it_behaves_like 'a mutation that returns a top-level access error'
     end
 
     context 'when the user has write access' do
-      it_behaves_like 'performs the right authorization'
+      it_behaves_like 'performs the right authorization', :delete_ai_self_hosted_model
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_ai_self_hosted_model do
+        let(:user) { current_user }
+        let(:boundary_object) { :instance }
+        let(:authz_mutation) { graphql_mutation(mutation_name, mutation_params, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+      end
 
       context 'when the self-hosted model is not found' do
         let(:mutation_params) { { id: "gid://gitlab/Ai::SelfHostedModel/#{non_existing_record_id}" } }

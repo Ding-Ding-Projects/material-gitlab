@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Git::Branch, feature_category: :source_code_management do
   it { is_expected.to be_kind_of Array }
 
   describe '.find' do
-    subject { described_class.find(repository, branch) }
+    subject(:result) { described_class.find(repository, branch) }
 
     before do
       allow(repository).to receive(:find_branch).with(branch)
@@ -22,8 +22,8 @@ RSpec.describe Gitlab::Git::Branch, feature_category: :source_code_management do
       let(:branch) { 'master' }
 
       it 'returns a branch object' do
-        expect(subject).to be_a(described_class)
-        expect(subject.name).to eq(branch)
+        expect(result).to be_a(described_class)
+        expect(result.name).to eq(branch)
 
         expect(repository).to have_received(:find_branch).with(branch)
       end
@@ -34,8 +34,8 @@ RSpec.describe Gitlab::Git::Branch, feature_category: :source_code_management do
       let(:branch) { described_class.new(repository, 'master', commit.sha, commit) }
 
       it 'returns a branch object' do
-        expect(subject).to be_a(described_class)
-        expect(subject).to eq(branch)
+        expect(result).to be_a(described_class)
+        expect(result).to eq(branch)
 
         expect(repository).not_to have_received(:find_branch).with(branch)
       end
@@ -47,36 +47,46 @@ RSpec.describe Gitlab::Git::Branch, feature_category: :source_code_management do
     let(:ref) { Gitlab::Git::Ref.new(repository, 'refs/heads/master', commit.sha, nil) }
 
     context 'without commit' do
-      subject { described_class.from_ref(repository, ref) }
+      subject(:result) { described_class.from_ref(repository, ref) }
 
       it 'creates a branch with correct name, target and repository' do
-        expect(subject).to be_a(described_class)
-        expect(subject.name).to eq('master')
-        expect(subject.target).to eq(commit.sha)
-        expect(subject.dereferenced_target).to be_nil
+        expect(result).to be_a(described_class)
+        expect(result.name).to eq('master')
+        expect(result.target).to eq(commit.sha)
+        expect(result.dereferenced_target).to be_nil
       end
     end
 
     context 'with commit' do
-      subject { described_class.from_ref(repository, ref, commit: commit) }
+      subject(:result) { described_class.from_ref(repository, ref, commit: commit) }
 
       it 'creates a branch with hydrated dereferenced_target' do
-        expect(subject).to be_a(described_class)
-        expect(subject.name).to eq('master')
-        expect(subject.target).to eq(commit.sha)
-        expect(subject.dereferenced_target).to eq(commit)
-        expect(subject.dereferenced_target.sha).to eq(commit.sha)
+        expect(result).to be_a(described_class)
+        expect(result.name).to eq('master')
+        expect(result.target).to eq(commit.sha)
+        expect(result.dereferenced_target).to eq(commit)
+        expect(result.dereferenced_target.sha).to eq(commit.sha)
       end
     end
   end
 
   describe "#cache_key" do
-    subject { repository.branches.first }
+    subject(:result) { repository.branches.first }
 
     it "returns a cache key that changes based on changeable values" do
-      digest = Digest::SHA1.hexdigest([subject.name, subject.target, subject.dereferenced_target.sha].join(":"))
+      digest = Digest::SHA1.hexdigest([result.name, result.target, result.dereferenced_target.sha].join(":"))
 
-      expect(subject.cache_key).to eq("branch:#{digest}")
+      expect(result.cache_key).to eq("branch:#{digest}")
+    end
+
+    context 'when dereferenced_target is nil' do
+      subject(:result) { described_class.new(repository, 'master', SeedRepo::LastCommit::ID, nil) }
+
+      it 'builds the key from the name and target only' do
+        digest = Digest::SHA1.hexdigest(['master', SeedRepo::LastCommit::ID, nil].join(':'))
+
+        expect(result.cache_key).to eq("branch:#{digest}")
+      end
     end
   end
 

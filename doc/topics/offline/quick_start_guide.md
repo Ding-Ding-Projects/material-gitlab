@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install, configure, and use a GitLab Self-Managed instance in an environment with no internet access.
 title: Install an offline GitLab Self-Managed instance
 ---
@@ -19,7 +19,7 @@ instance entirely offline.
 ## Installation
 
 > [!note]
-> This guide assumes the server is Ubuntu 20.04 using the [Linux package installation method](https://docs.gitlab.com/omnibus/) and is running GitLab [Enterprise Edition](https://about.gitlab.com/install/ce-or-ee/). Instructions for other servers may vary.
+> This guide assumes the server is Ubuntu 24.04 using the [Linux package installation method](../../install/package/_index.md) and is running GitLab Enterprise Edition. Instructions for other servers may vary.
 > This guide also assumes the server host resolves as `my-host.internal`, which you should replace with your
 > server's FQDN, and that you have access to a different server with Internet access to download the required package files.
 
@@ -55,7 +55,7 @@ If you are using Ubuntu, you can install the dependency `.deb` packages you copi
 
 ```shell
 # Go to the physical media device
-sudo cd /path/to/mount
+cd /path/to/mount
 
 # Install the dependency packages
 sudo dpkg -i <package_name>.deb
@@ -96,7 +96,11 @@ Follow these steps to enable SSL for your fresh instance. These steps reflect th
    ```shell
    sudo mkdir -p /etc/gitlab/ssl
    sudo chmod 755 /etc/gitlab/ssl
-   sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /etc/gitlab/ssl/my-host.internal.key -out /etc/gitlab/ssl/my-host.internal.crt
+   sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+     -subj "/CN=my-host.internal" \
+     -addext "subjectAltName=DNS:my-host.internal" \
+     -keyout /etc/gitlab/ssl/my-host.internal.key \
+     -out /etc/gitlab/ssl/my-host.internal.crt
    ```
 
 1. Reconfigure your instance to apply the changes:
@@ -113,9 +117,9 @@ Follow these steps to enable the container registry. These steps reflect those f
 1. Make the following changes to `/etc/gitlab/gitlab.rb`:
 
    ```ruby
-   # Change external_registry_url to match external_url, but append the port 4567
-   external_url "https://gitlab.example.com"
-   registry_external_url "https://gitlab.example.com:4567"
+   # Change registry_external_url to match external_url, but append the port 5050
+   external_url "https://my-host.internal"
+   registry_external_url "https://my-host.internal:5050"
    ```
 
 1. Reconfigure your instance to apply the changes:
@@ -130,13 +134,13 @@ Provide your Docker daemon with your certs by
 [following the steps for using trusted certificates with your registry](../../administration/packages/container_registry.md#configure-self-signed-certificates):
 
 ```shell
-sudo mkdir -p /etc/docker/certs.d/my-host.internal:5000
+sudo mkdir -p /etc/docker/certs.d/my-host.internal:5050
 
-sudo cp /etc/gitlab/ssl/my-host.internal.crt /etc/docker/certs.d/my-host.internal:5000/ca.crt
+sudo cp /etc/gitlab/ssl/my-host.internal.crt /etc/docker/certs.d/my-host.internal:5050/ca.crt
 ```
 
 Provide your GitLab Runner (to be installed next) with your certs by
-[following the steps for using trusted certificates with your runner](https://docs.gitlab.com/runner/install/docker/#installing-trusted-ssl-server-certificates):
+[following the steps for using trusted certificates with your runner](https://docs.gitlab.com/runner/install/docker/#install-trusted-ssl-server-certificates):
 
 ```shell
 sudo mkdir -p /etc/gitlab-runner/certs
@@ -193,9 +197,11 @@ certain versions of Docker require trusting the certificate chain at the OS leve
 In the case of Ubuntu, this involves using `update-ca-certificates`:
 
 ```shell
-sudo cp /etc/docker/certs.d/my-host.internal\:5000/ca.crt /usr/local/share/ca-certificates/my-host.internal.crt
+sudo cp /etc/docker/certs.d/my-host.internal\:5050/ca.crt /usr/local/share/ca-certificates/my-host.internal.crt
 
 sudo update-ca-certificates
+
+sudo systemctl restart docker
 ```
 
 If all goes well, this is what you should see:
@@ -206,13 +212,20 @@ Running hooks in /etc/ca-certificates/update.d...
 done.
 ```
 
-### Disable Version Check and Service Ping
+### Disable version check and Service Ping
 
-Version Check and Service Ping improve the GitLab user experience and ensure that
-users are on the most up-to-date instances of GitLab. These two services can be turned off for offline
-environments so that they do not attempt and fail to reach out to GitLab services.
+Stop offline instances from contacting `version.gitlab.com`.
 
-For more information, see [Enable or disable service ping](../../administration/settings/usage_statistics.md#enable-or-disable-service-ping).
+In GitLab 17.10 to 19.5, clearing **Enable version check** does not stop the version check.
+[Merge request 261398](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261398) fixes this in GitLab 19.6.
+
+To stop an offline instance from contacting `version.gitlab.com`:
+
+1. [Disable version check](../../administration/settings/usage_statistics.md#enable-or-disable-version-check).
+1. [Disable Service Ping](../../administration/settings/usage_statistics.md#enable-or-disable-service-ping).
+
+With an offline license, disabling Service Ping stops the instance from sending Service Ping.
+With another license, the instance might still send it.
 
 ### Disable runner version management
 
@@ -230,213 +243,59 @@ On offline instances, the [GitLab Geo check Rake task](../../administration/geo/
 always fails because it uses `pool.ntp.org`. This error can be ignored but you can
 [read more about how to work around it](../../administration/geo/replication/troubleshooting/common.md#message-machine-clock-is-synchronized--exception).
 
+## Hosts that an instance contacts by default
+
+{{< history >}}
+
+- Billable usage events no longer sent to `billing.prdsub.gitlab.net` when an offline license is active [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258078) in GitLab 19.5.
+- Observability alert requests to `observe.gitlab.com` no longer sent when an offline license is active [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/282656) in GitLab 19.8.
+
+{{< /history >}}
+
+By default, a GitLab instance with no internet access, or with controlled egress, tries to reach the hosts listed in the table below.
+
+Use the table to:
+
+- Decide which hosts to allow, if you're building a network allowlist.
+- Find the setting that stops an instance from contacting a host.
+
+GitLab Duo and the [Package Metadata Database](#enabling-the-package-metadata-database) contact additional hosts.
+
+| Host | Sent by | Setting that stops it | Stopped by an offline license |
+|------|---------|-----------------------|-------------------------------|
+| `events.gitlab.net` | [Event tracking](../../administration/settings/event_data.md). | Clear **Enable event tracking**.[^events] | {{< no >}} |
+| `observe.gitlab.com` | On GitLab Ultimate, a background job that runs every minute to fetch Observability alerts. | Clear {{< ui text="Fetch cloud observability alerts" >}}.[^observe] | {{< yes >}} |
+| `billing.prdsub.gitlab.net` | GitLab, when it emits billable usage events. | None. **Enable event tracking** does not apply. | {{< yes >}} |
+| `version.gitlab.com` | Version check and Service Ping. | Clear **Enable version check** and **Enable Service Ping**. For exceptions, see [disable version check and Service Ping](#disable-version-check-and-service-ping). | {{< no >}} |
+| `snowplowstg.trx.gitlab.net` | Service Ping, which sends a connectivity test request to this host while it generates its payload. | Clear **Enable Service Ping**. For exceptions, see [disable version check and Service Ping](#disable-version-check-and-service-ping). | {{< no >}} |
+| `gitlab.com` | Runner version management, when a registered runner has connected to the instance. | See [disable runner version management](#disable-runner-version-management). | {{< no >}} |
+| `storage.googleapis.com` | On a license with dependency scanning, a background job that runs every hour to download CVE enrichment data, which vulnerability findings use for [risk assessment](../../user/application_security/vulnerabilities/risk_assessment_data.md). The advisory sync of the [Package Metadata Database](#enabling-the-package-metadata-database) also uses this host. | None. **Package registry metadata to sync** stops the advisory sync but not this download. To read the data from a local copy instead, see [Package Metadata Database for offline instances](package-metadata-database.md). | {{< no >}} |
+
+[^events]: GitLab Duo events are still sent unless the instance has a self-hosted model configured.
+    For the steps, see [enable or disable event-level data collection](../../administration/settings/event_data.md#enable-or-disable-event-level-data-collection).
+[^observe]: On GitLab Ultimate instances without an offline license, use one of these methods:
+
+    - Clear {{< ui text="Fetch cloud observability alerts" >}} under {{< ui text="Admin" >}} > {{< ui text="Settings" >}} > {{< ui text="Network" >}}.
+    - Set `fetch_observability_alerts_from_cloud` to `false` with the
+      [application settings API](../../api/settings.md#update-application-settings).
+
+A GitLab instance with a host name that starts with `gitlab` and ends with `.test` instead sends:
+
+- Events to `events-stg.gitlab.net`.
+- Billable usage events to `billing.stgsub.gitlab.net`.
+
+In GitLab 19.5 and later, so does an instance where the `CUSTOMER_PORTAL_URL` environment variable points to the staging Customers Portal. For more
+information, see [merge request 256115](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256115).
+
 ## Enabling the Package Metadata Database
 
-Enabling the Package Metadata Database is required to enable
-[continuous vulnerability scanning](../../user/application_security/continuous_vulnerability_scanning/_index.md)
-and [license scanning of CycloneDX files](../../user/compliance/license_scanning_of_cyclonedx_files/_index.md).
-This process requires the use of License and/or Advisory Data under what is collectively called the Package Metadata Database, which is licensed under the [EE License](https://storage.googleapis.com/prod-export-license-bucket-1a6c642fc4de57d4/LICENSE).
-Note the following in relation to use of the Package Metadata Database:
-
-- We may change or discontinue all or any part of the Package Metadata Database, at any time and without notice, at our sole discretion.
-- The Package Metadata Database may contain links to third-party websites or resources. We provide these links only as a convenience and are not responsible for any third-party data, content, products, or services from those websites or resources or links displayed on such websites.
-- The Package Metadata Database is based in part on information made available by third parties, and GitLab is not responsible for the accuracy or completeness of content made available.
-
-Package metadata is stored in the following Google Cloud Provider (GCP) buckets which are maintained and owned by GitLab:
-
-- License Scanning - `prod-export-license-bucket-1a6c642fc4de57d4`
-- Dependency scanning - `prod-export-advisory-bucket-1a6c642fc4de57d4`
-
-### Using the gsutil tool to download the package metadata exports
-
-1. Install the [`gsutil`](https://docs.cloud.google.com/storage/docs/gsutil_install) tool.
-1. Find the root of the GitLab Rails directory.
-
-   ```shell
-   export GITLAB_RAILS_ROOT_DIR="$(gitlab-rails runner 'puts Rails.root.to_s')"
-   echo $GITLAB_RAILS_ROOT_DIR
-   ```
-
-1. Set the type of data you wish to sync.
-
-   ```shell
-   # For License Scanning
-   export PKG_METADATA_BUCKET=prod-export-license-bucket-1a6c642fc4de57d4
-   export DATA_DIR="licenses"
-
-   # For dependency scanning
-   export PKG_METADATA_BUCKET=prod-export-advisory-bucket-1a6c642fc4de57d4
-   export DATA_DIR="advisories"
-   ```
-
-1. Download the package metadata exports.
-
-   ```shell
-   # To download the package metadata exports, an outbound connection to Google Cloud Storage bucket must be allowed.
-   mkdir -p "$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/$DATA_DIR"
-   gsutil -m rsync -r -d gs://$PKG_METADATA_BUCKET "$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/$DATA_DIR"
-
-   # Alternatively, if the GitLab instance is not allowed to connect to the Google Cloud Storage bucket, the package metadata
-   # exports can be downloaded using a machine with the allowed access, and then copied to the root of the GitLab Rails directory.
-   rsync rsync://example_username@gitlab.example.com/package_metadata/$DATA_DIR "$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/$DATA_DIR"
-   ```
-
-### Using the Google Cloud Storage REST API to download the package metadata exports
-
-The package metadata exports can also be downloaded using the Google Cloud Storage API. The contents are available at <https://storage.googleapis.com/storage/v1/b/prod-export-license-bucket-1a6c642fc4de57d4/o> and <https://storage.googleapis.com/storage/v1/b/prod-export-advisory-bucket-1a6c642fc4de57d4/o>. The following is an example of how this can be downloaded using [cURL](https://curl.se/) and [jq](https://stedolan.github.io/jq/).
-
-```shell
-#!/bin/bash
-
-set -euo pipefail
-
-DATA_TYPE=$1
-
-GITLAB_RAILS_ROOT_DIR="$(gitlab-rails runner 'puts Rails.root.to_s')"
-
-if [ "$DATA_TYPE" == "license" ]; then
-  PKG_METADATA_DIR="$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/licenses"
-elif [ "$DATA_TYPE" == "advisory" ]; then
-  PKG_METADATA_DIR="$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/advisories"
-else
-  echo "Usage: import_script.sh [license|advisory]"
-  exit 1
-fi
-
-PKG_METADATA_BUCKET="prod-export-$DATA_TYPE-bucket-1a6c642fc4de57d4"
-PKG_METADATA_DOWNLOADS_OUTPUT_FILE="/tmp/package_metadata_${DATA_TYPE}_object_links.tsv"
-
-# Download the contents of the bucket
-# The script downloads all the objects and creates files with a maximum 1000 objects per file in JSON format.
-
-MAX_RESULTS=1000
-TEMP_FILE="out.json"
-
-curl --silent --show-error --request GET "https://storage.googleapis.com/storage/v1/b/$PKG_METADATA_BUCKET/o?maxResults=$MAX_RESULTS" >"$TEMP_FILE"
-NEXT_PAGE_TOKEN="$(jq -r '.nextPageToken' $TEMP_FILE)"
-jq -r '.items[] | [.name, .mediaLink] | @tsv' "$TEMP_FILE" >"$PKG_METADATA_DOWNLOADS_OUTPUT_FILE"
-
-while [ "$NEXT_PAGE_TOKEN" != "null" ]; do
-  curl --silent --show-error --request GET "https://storage.googleapis.com/storage/v1/b/$PKG_METADATA_BUCKET/o?maxResults=$MAX_RESULTS&pageToken=$NEXT_PAGE_TOKEN" >"$TEMP_FILE"
-  NEXT_PAGE_TOKEN="$(jq -r '.nextPageToken' $TEMP_FILE)"
-  jq -r '.items[] | [.name, .mediaLink] | @tsv' "$TEMP_FILE" >>"$PKG_METADATA_DOWNLOADS_OUTPUT_FILE"
-  #use for API rate-limiting
-  sleep 1
-done
-
-trap 'rm -f "$TEMP_FILE"' EXIT
-
-echo "Fetched $DATA_TYPE export manifest"
-
-# Parse the links and names for the bucket objects and output them into a tsv file
-
-echo -e "Saving package metadata exports to $PKG_METADATA_DIR\n"
-
-# Track how many objects will be downloaded
-INDEX=1
-TOTAL_OBJECT_COUNT="$(wc -l "$PKG_METADATA_DOWNLOADS_OUTPUT_FILE" | awk '{print $1}')"
-
-# Download the objects
-while IFS= read -r line; do
-  FILE="$(echo -n "$line" | awk '{print $1}')"
-  URL="$(echo -n "$line" | awk '{print $2}')"
-  OUTPUT_PATH="$PKG_METADATA_DIR/$FILE"
-
-  echo "Downloading $FILE"
-
-  if [ ! -f "$OUTPUT_PATH" ]; then
-    curl --progress-bar --create-dirs --output "$OUTPUT_PATH" --request "GET" "$URL"
-  else
-    echo "Existing file found"
-  fi
-
-  echo -e "$INDEX of $TOTAL_OBJECT_COUNT objects downloaded\n"
-
-  INDEX=$((INDEX + 1))
-done <"$PKG_METADATA_DOWNLOADS_OUTPUT_FILE"
-
-echo "All objects saved to $PKG_METADATA_DIR"
-```
-
-### Automatic synchronization
-
-Your GitLab instance is synchronized [regularly](https://gitlab.com/gitlab-org/gitlab/-/blob/63a187d47f6da353ba4514650bbbbeb99c356325/config/initializers/1_settings.rb#L840-842) with the contents of the `package_metadata` directory.
-To automatically update your local copy with the upstream changes, a cron job can be added to periodically download new exports. For example, the following crontabs can be added to set up a cron job that runs every 30 minutes.
-
-For License Scanning:
-
-```plaintext
-*/30 * * * * gsutil -m rsync -r -d -y "^v1\/" gs://prod-export-license-bucket-1a6c642fc4de57d4 $GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/licenses
-```
-
-For dependency scanning:
-
-```plaintext
-*/30 * * * * gsutil -m rsync -r -d gs://prod-export-advisory-bucket-1a6c642fc4de57d4 $GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/advisories
-```
-
-### Change note
-
-The directory for package metadata changed with the release of 16.2 from `vendor/package_metadata_db` to `vendor/package_metadata/licenses`. If this directory already exists on the instance and dependency scanning needs to be added then you need to take the following steps.
-
-1. Rename the licenses directory: `mv vendor/package_metadata_db vendor/package_metadata/licenses`.
-1. Update any automation scripts or commands saved to change `vendor/package_metadata_db` to `vendor/package_metadata/licenses`.
-1. Update any cron entries to change `vendor/package_metadata_db` to `vendor/package_metadata/licenses`.
-
-   ```shell
-   sed -i '.bckup' -e 's#vendor/package_metadata_db#vendor/package_metadata/licenses#g' [FILE ...]
-   ```
-
-### Troubleshooting
-
-#### Missing database data
-
-If license or advisory data is missing from the dependency list, vulnerability reports, or merge request pages, the database might not have synchronized with the export data.
-
-##### Confirm enabled package registry types
-
-`package_metadata` synchronization is triggered by using cron jobs ([advisory sync](https://gitlab.com/gitlab-org/gitlab/-/blob/16-3-stable-ee/config/initializers/1_settings.rb#L864-866) and [license sync](https://gitlab.com/gitlab-org/gitlab/-/blob/16-3-stable-ee/config/initializers/1_settings.rb#L855-857)). Only the package registry types enabled in [admin settings](../../administration/settings/security_and_compliance.md#choose-package-registry-metadata-to-sync) are imported.
-
-For example, if `maven` is selected, but `golang` is not, you will only see advisories and license information for Maven.
-
-##### Confirm correct file structure
-
-The file structure in `vendor/package_metadata` must coincide with the package registry type enabled previously. For example, to sync `maven` license or advisory data, the package metadata directory under the Rails directory must have the following structure where `$GITLAB_RAILS_ROOT_DIR` matches the output of the command `gitlab-rails runner 'puts Rails.root.to_s'`:
-
-- For licenses:`$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/licenses/v2/maven/**/*.ndjson`.
-- For advisories:`$GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/advisories/v2/maven/**/*.ndjson`.
-
-You can check if GitLab recognizes the file path in the [Rails console](../../administration/operations/rails_console.md):
-
-- For licenses: `sudo gitlab-rails runner "puts File.exist?(PackageMetadata::SyncConfiguration::Location::LICENSES_PATH)"`
-- For advisories: `sudo gitlab-rails runner "puts File.exist?(PackageMetadata::SyncConfiguration::Location::ADVISORIES_PATH)"`
-
-If the above commands return `false`, GitLab is not able to find the expected package path. All folders and files in the path must have `755` permissions. To update the permissions:
-
-`sudo chmod -R 755 $GITLAB_RAILS_ROOT_DIR/vendor/package_metadata/`
-
-##### Verify data
-
-After a sync job is successfully run, data under the `pm_` tables in the database should be populated.
-
-You can confirm by checking how many packages exist for a vendor by using the [Rails console](../../administration/operations/rails_console.md). For example, to confirm that Maven license and advisory data loaded, run:
-
-- For licenses: `sudo gitlab-rails runner "puts \"Package model has #{PackageMetadata::Package.where(purl_type: 'maven').size} packages\""`
-- For advisories: `sudo gitlab-rails runner "puts \"Advisory model has #{PackageMetadata::AffectedPackage.where(purl_type: 'maven').size} packages\""`
-
-Additionally, checkpoint data should exist for the particular package registry being synchronized. For Maven, for example, there should be a checkpoint created after a successful sync run:
-
-- For licenses: `sudo gitlab-rails runner "puts \"maven data has been synced up to #{PackageMetadata::Checkpoint.where(data_type: 'licenses', purl_type: 'maven')}\""`
-- For advisories: `sudo gitlab-rails runner "puts \"maven data has been synced up to #{PackageMetadata::Checkpoint.where(data_type: 'advisories', purl_type: 'maven')}\""`
-
-##### Logs
-
-The [`application_json.log`](../../administration/logs/_index.md#application_jsonlog) file will help verify the
-sync job has run and is without error. Events associated with the sync will have a `DEBUG` severity and the class is `PackageMetadata::SyncService`.
-Example:
-`{"severity":"DEBUG","time":"2026-01-07T02:15:49.618Z","meta.caller_id":"PackageMetadata::AdvisoriesSyncWorker","correlation_id":"43008e30dd708eadbe1ab16ad7fa953f","meta.root_caller_id":"Cronjob","meta.feature_category":"software_composition_analysis","meta.client_id":"ip/","class":"PackageMetadata::SyncService","message":"Evaluating data for advisories:offline//opt/gitlab/embedded/service/gitlab-rails/vendor/package_metadata/advisories/v2/maven/1761761049/0.ndjson"}`
-
-The [`sidekiq`](../../administration/logs/_index.md#sidekiq-logs) logs will show if any errors have occurred during the sync job. Events logged for the sync will mention the relevant classes:
-
-- For licenses: `PackageMetadata::LicensesSyncWorker`
-- For advisories: `PackageMetadata::AdvisoriesSyncWorker`
+[Continuous vulnerability scanning](../../user/application_security/continuous_vulnerability_scanning/_index.md)
+and [license scanning of CycloneDX files](../../user/compliance/license_scanning_of_cyclonedx_files/_index.md)
+read the Package Metadata Database.
+An offline instance cannot download it, so you download it on a machine with internet access and copy it
+to the instance.
+
+- For what the database holds and which data format version your GitLab version reads, see
+  [Package Metadata Database](../../user/application_security/detect/package-metadata-database.md).
+- For the download and copy procedures, see
+  [Package Metadata Database for offline instances](package-metadata-database.md).

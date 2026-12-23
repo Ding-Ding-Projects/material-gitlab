@@ -7,12 +7,12 @@ RSpec.describe Ci::PipelineArtifacts::DestroyAllExpiredService, :clean_gitlab_re
   let(:service) { described_class.new }
 
   describe '.execute' do
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     context 'when timeout happens' do
       before do
         stub_const('Ci::PipelineArtifacts::DestroyAllExpiredService::LOOP_TIMEOUT', 0.1.seconds)
-        allow(service).to receive(:destroy_batch) { true }
+        allow(service).to receive(:destroy_batch).and_return(true)
       end
 
       it 'returns 0 and does not continue destroying' do
@@ -22,7 +22,7 @@ RSpec.describe Ci::PipelineArtifacts::DestroyAllExpiredService, :clean_gitlab_re
 
     context 'when there are no artifacts' do
       it 'does not raise error' do
-        expect { subject }.not_to raise_error
+        expect { execute }.not_to raise_error
       end
     end
 
@@ -35,7 +35,7 @@ RSpec.describe Ci::PipelineArtifacts::DestroyAllExpiredService, :clean_gitlab_re
       end
 
       it 'destroys one artifact' do
-        expect { subject }.to change { Ci::PipelineArtifact.count }.by(-1)
+        expect { execute }.to change { Ci::PipelineArtifact.count }.by(-1)
       end
 
       it 'reports the number of destroyed artifacts' do
@@ -51,7 +51,7 @@ RSpec.describe Ci::PipelineArtifacts::DestroyAllExpiredService, :clean_gitlab_re
       end
 
       it 'destroys all expired artifacts' do
-        expect { subject }.to change { Ci::PipelineArtifact.count }.by(-2)
+        expect { execute }.to change { Ci::PipelineArtifact.count }.by(-2)
       end
 
       it 'reports the number of destroyed artifacts' do
@@ -65,7 +65,7 @@ RSpec.describe Ci::PipelineArtifacts::DestroyAllExpiredService, :clean_gitlab_re
       end
 
       it 'does not destroy pipeline artifacts' do
-        expect { subject }.not_to change { Ci::PipelineArtifact.count }
+        expect { execute }.not_to change { Ci::PipelineArtifact.count }
       end
 
       it 'reports the number of destroyed artifacts' do
@@ -79,7 +79,7 @@ RSpec.describe Ci::PipelineArtifacts::DestroyAllExpiredService, :clean_gitlab_re
       end
 
       it 'does not destroy pipeline artifacts' do
-        expect { subject }.not_to change { Ci::PipelineArtifact.count }
+        expect { execute }.not_to change { Ci::PipelineArtifact.count }
       end
 
       it 'reports the number of destroyed artifacts' do
@@ -95,7 +95,7 @@ RSpec.describe Ci::PipelineArtifacts::DestroyAllExpiredService, :clean_gitlab_re
       end
 
       it 'destroys all expired artifacts' do
-        expect { subject }.to change { Ci::PipelineArtifact.count }.by(-2)
+        expect { execute }.to change { Ci::PipelineArtifact.count }.by(-2)
         expect(not_expired_artifact.reload).to be_present
       end
 
@@ -106,7 +106,7 @@ RSpec.describe Ci::PipelineArtifacts::DestroyAllExpiredService, :clean_gitlab_re
         end
 
         it 'destroys one artifact' do
-          expect { subject }.to change { Ci::PipelineArtifact.count }.by(-1)
+          expect { execute }.to change { Ci::PipelineArtifact.count }.by(-1)
           expect(not_expired_artifact.reload).to be_present
         end
 

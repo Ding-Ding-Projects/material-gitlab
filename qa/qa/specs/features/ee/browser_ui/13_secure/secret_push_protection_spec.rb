@@ -3,6 +3,8 @@
 module QA
   RSpec.describe 'Secure', :requires_admin, feature_category: :secret_detection do
     describe 'Secret Push Protection' do
+      include Support::API
+
       let!(:project) do
         create(:project, :with_readme, name: 'secret-push-project', description: 'Secret Push Protection Project')
       end
@@ -66,27 +68,18 @@ module QA
       end
 
       def enable_secret_protection
-        Flow::Login.while_signed_in_as_admin do
-          Page::Main::Menu.perform(&:go_to_admin_area)
-          Page::Admin::Menu.perform(&:go_to_security_and_compliance_settings)
-          EE::Page::Admin::Settings::Securityandcompliance.perform do |settings|
-            settings.set_secret_push_protection_mode('available')
-          end
-        end
+        Runtime::ApplicationSettings.set_application_settings(secret_push_protection_available: true)
       end
 
       def enable_project_secret_protection
-        Flow::Login.while_signed_in do
-          project.visit!
-          Page::Project::Menu.perform(&:go_to_security_configuration)
-          Page::Project::Secure::ConfigurationForm.perform do |config_form|
-            expect(config_form).to have_false_secret_detection_status
+        response = put(
+          Runtime::API::Request.new(Runtime::User::Store.default_api_client,
+            "/projects/#{project.id}/security_settings").url,
+          { secret_push_protection_enabled: true }
+        )
 
-            config_form.enable_secret_detection
-
-            expect(config_form).to have_true_secret_detection_status
-          end
-        end
+        expect(response.code).to eq(Support::API::HTTP_STATUS_OK)
+        expect(parse_body(response)).to include(secret_push_protection_enabled: true)
       end
 
       def error_messages

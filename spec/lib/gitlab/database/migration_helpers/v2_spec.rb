@@ -79,7 +79,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
         migration.send(operation, :_test_table, :original, :renamed)
         model.reset_column_information
 
-        expect(migration.column_exists?(:_test_table, added_column)).to eq(true)
+        expect(migration.column_exists?(:_test_table, added_column)).to be(true)
 
         expect(existing_record_1.reload).to have_attributes(status: 0, original: 'existing', renamed: 'existing')
         expect(existing_record_2.reload).to have_attributes(status: 0, original: 'default value', renamed: 'default value')
@@ -123,7 +123,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
         migration.send(operation, :_test_table, :original, :renamed)
         model.reset_column_information
 
-        expect(migration.column_exists?(:_test_table, added_column)).to eq(true)
+        expect(migration.column_exists?(:_test_table, added_column)).to be(true)
 
         expect(existing_record_1.reload).to have_attributes(status: 0, original: 'existing', renamed: 'existing')
         expect(existing_record_2.reload).to have_attributes(status: 0, original: nil, renamed: nil)
@@ -162,7 +162,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
       migration.send(operation, :_test_table, :original, :renamed)
       model.reset_column_information
 
-      expect(migration.column_exists?(:_test_table, added_column)).to eq(true)
+      expect(migration.column_exists?(:_test_table, added_column)).to be(true)
 
       expect(existing_record_1.reload).to have_attributes(status: 0, original: 'existing', renamed: 'existing')
       expect(existing_record_2.reload).to have_attributes(status: 0, original: nil, renamed: nil)
@@ -288,11 +288,11 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
           expect_valid_function_trigger(:_test_table, trigger_name, function_name, event)
         end
 
-        expect(migration.column_exists?(:_test_table, added_column)).to eq(true)
+        expect(migration.column_exists?(:_test_table, added_column)).to be(true)
 
         migration.public_send(operation, :_test_table, :original, :renamed)
 
-        expect(migration.column_exists?(:_test_table, added_column)).to eq(false)
+        expect(migration.column_exists?(:_test_table, added_column)).to be(false)
 
         triggers.each do |(trigger_name, function_name, _)|
           expect_trigger_not_to_exist(:_test_table, trigger_name)
@@ -354,7 +354,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
     let(:env) { { 'DISABLE_LOCK_RETRIES' => 'true' } }
 
     it 'sets the migration class name in the logs' do
-      model.with_lock_retries(env: env, logger: in_memory_logger) {}
+      model.with_lock_retries(env: env, logger: in_memory_logger) { nil }
 
       buffer.rewind
       expect(buffer.read).to include("\"class_name\":\"#{model.class}\"")
@@ -368,7 +368,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
         expect(Gitlab::Database::WithLockRetries).to receive(:new).and_return(with_lock_retries)
         expect(with_lock_retries).to receive(:run).with(raise_on_exhaustion: raise_on_exhaustion)
 
-        model.with_lock_retries(env: env, logger: in_memory_logger, raise_on_exhaustion: raise_on_exhaustion) {}
+        model.with_lock_retries(env: env, logger: in_memory_logger, raise_on_exhaustion: raise_on_exhaustion) { nil }
       end
     end
 
@@ -377,7 +377,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
       expect(Gitlab::Database::WithLockRetries).to receive(:new).and_return(with_lock_retries)
       expect(with_lock_retries).to receive(:run).with(raise_on_exhaustion: true)
 
-      model.with_lock_retries(env: env, logger: in_memory_logger) {}
+      model.with_lock_retries(env: env, logger: in_memory_logger) { nil }
     end
 
     it 'defaults to disallowing sub-transactions' do
@@ -385,7 +385,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
       expect(Gitlab::Database::WithLockRetries).to receive(:new).with(hash_including(allow_savepoints: false)).and_return(with_lock_retries)
       expect(with_lock_retries).to receive(:run).with(raise_on_exhaustion: true)
 
-      model.with_lock_retries(env: env, logger: in_memory_logger) {}
+      model.with_lock_retries(env: env, logger: in_memory_logger) { nil }
     end
 
     context 'when in transaction' do
@@ -421,7 +421,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::V2, feature_category: :databa
 
         it 'raises an exception' do
           expect do
-            model.with_lock_retries(env: env, logger: in_memory_logger) {}
+            model.with_lock_retries(env: env, logger: in_memory_logger) { nil }
           end.to raise_error(error_msg)
         end
       end

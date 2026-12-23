@@ -16,8 +16,9 @@ module Gitlab
 
           PROCESSABLE_ALLOWED_KEYS = %i[extends stage only except rules variables
             inherit allow_failure when needs resource_group environment
-            interruptible].freeze
+            interruptible description].freeze
           MAX_NESTING_LEVEL = 10
+          MAX_DESCRIPTION_LENGTH = 128
 
           included do
             validations do
@@ -39,6 +40,7 @@ module Gitlab
                 validates :extends, array_of_strings_or_string: true
                 validates :rules, nested_array_of_hashes_or_arrays: { max_level: MAX_NESTING_LEVEL }
                 validates :resource_group, type: String
+                validates :job_description, type: String, length: { maximum: MAX_DESCRIPTION_LENGTH }
               end
             end
 
@@ -82,6 +84,9 @@ module Gitlab
               inherit: true
 
             attributes :extends, :rules, :resource_group
+
+            # `description` is already taken by `Gitlab::Config::Entry::Node`.
+            attributes :description, prefix: :job
           end
 
           def compose!(deps = nil)
@@ -112,10 +117,10 @@ module Gitlab
 
             last_rule = rules_value.last
 
-            if last_rule&.keys == [:when] && last_rule[:when] != 'never'
-              docs_url = 'read more: https://docs.gitlab.com/ee/ci/jobs/job_troubleshooting.html#job-may-allow-multiple-pipelines-to-run-for-a-single-action-warning'
-              add_warning("may allow multiple pipelines to run for a single action due to `rules:when` clause with no `workflow:rules` - #{docs_url}")
-            end
+            return unless last_rule&.keys == [:when] && last_rule[:when] != 'never'
+
+            docs_url = 'read more: https://docs.gitlab.com/ee/ci/jobs/job_troubleshooting.html#warning-job-may-allow-multiple-pipelines-to-run-for-a-single-action'
+            add_warning("may allow multiple pipelines to run for a single action due to `rules:when` clause with no `workflow:rules` - #{docs_url}")
           end
 
           def name
@@ -141,6 +146,7 @@ module Gitlab
               environment: environment_defined? ? environment_value : nil,
               environment_name: environment_defined? ? environment_value[:name] : nil,
               resource_group: resource_group,
+              description: job_description.presence,
               interruptible: interruptible_defined? ? interruptible_value : nil }.compact
           end
 

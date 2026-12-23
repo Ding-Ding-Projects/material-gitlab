@@ -40,7 +40,3 @@ export const toNounSeriesText = (items, { onlyCommas = false } = {}) => {
       : sprintf(s__('nounSeries|%{item}, %{nextItem}'), { item, nextItem }, false),
   );
 };
-
-export default {
-  toNounSeriesText,
-};

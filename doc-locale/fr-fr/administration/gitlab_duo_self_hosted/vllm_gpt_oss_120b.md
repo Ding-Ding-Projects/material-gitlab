@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Custom Models
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Un exemple de déploiement d'un modèle avec vLLM, utilisant GPT OSS 120B, de la sélection du GPU jusqu'à la surveillance en production."
 title: Exemple de déploiement de modèle avec vLLM
 ---

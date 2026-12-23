@@ -34,9 +34,13 @@ project:
   - export_work_items
   - read_advanced_dependency_management
   - read_agent_artifacts
+  - read_agent_transcript
+  - read_ai_agent_governance
   - read_ai_catalog_item_consumer
+  - read_ai_catalog_software_factory
   - read_ai_tool_rule
-  - read_alert_management_alert
+  - read_alert
+  - read_alert_metric_image
   - read_analytics
   - read_any_audit_event
   - read_approval_rule
@@ -47,8 +51,8 @@ project:
   - read_audit_event
   - read_avatar
   - read_badge
+  - read_boundary
   - read_branch
-  - read_branch_rule
   - read_build
   - read_cluster
   - read_code
@@ -68,18 +72,24 @@ project:
   - read_composer_package
   - read_confidential_issues
   - read_container_image
+  - read_container_registry_protection_tag_rule
+  - read_container_repository_protection_rule
   - read_contribution_analytics
   - read_cycle_analytics
   - read_dependency
   - read_deployment
+  - read_duo_chat_availability
   - read_environment
   - read_external_status_check_response
   - read_feature_flag
   - read_fork
+  - read_github_update
   - read_go_module
+  - read_govern_policy
   - read_incident_management_escalation_policy
   - read_incident_management_oncall_schedule
   - read_insights
+  - read_issuable_metric_image
   - read_issuable_resource_link
   - read_issue
   - read_issue_board
@@ -94,6 +104,7 @@ project:
   - read_licenses
   - read_merge_request
   - read_merge_request_approval_rule
+  - read_merge_request_approval_setting
   - read_merge_request_approval_state
   - read_merge_request_closes_issue
   - read_merge_request_commit
@@ -112,7 +123,6 @@ project:
   - read_milestone
   - read_namespace
   - read_namespace_cluster_agent_mapping
-  - read_namespace_via_membership
   - read_note
   - read_npm_package
   - read_npm_package_tag
@@ -121,6 +131,7 @@ project:
   - read_on_demand_dast_scan
   - read_package
   - read_package_pipeline
+  - read_package_protection_rule
   - read_pages
   - read_pipeline
   - read_project
@@ -129,8 +140,8 @@ project:
   - read_project_import
   - read_project_member
   - read_project_merge_request_analytics
-  - read_project_security_dashboard
   - read_project_security_exclusions
+  - read_project_transfer
   - read_pypi_package
   - read_release
   - read_repository_archive
@@ -145,14 +156,18 @@ project:
   - read_repository_tag
   - read_repository_tag_signature
   - read_repository_tree
-  - read_resource_access_tokens
+  - read_resource_access_token
+  - read_runner
+  - read_runner_job
   - read_runners
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
+  - read_security_attribute
+  - read_security_configuration
   - read_security_inventory
   - read_security_orchestration_policies
-  - read_security_project_tracked_ref
   - read_security_resource
+  - read_security_scan_profiles
   - read_security_settings
   - read_snippet
   - read_software_license_policy
@@ -161,6 +176,11 @@ project:
   - read_timelog_category
   - read_upload
   - read_vulnerability
+  - read_vulnerability_duo_workflow
+  - read_vulnerability_feedback
+  - read_vulnerability_issue_link
+  - read_webhook
+  - read_webhook_event
   - read_wiki
   - read_work_item
   - update_work_item_user_preference
@@ -173,53 +193,71 @@ group:
   - read_advanced_dependency_management
   - read_agent_artifacts
   - read_ai_domain_settings
+  - read_anthropic_compliance_integration
   - read_any_audit_event
   - read_approval_rule
   - read_audit_event
   - read_billable_member
-  - read_billing
+  - read_boundary
   - read_cluster
   - read_cluster_agent
   - read_compliance_adherence_report
   - read_compliance_dashboard
   - read_compliance_framework
+  - read_compliance_pipeline_configuration
   - read_compliance_violations_report
+  - read_compute_minutes
   - read_confidential_issues
   - read_container_image
   - read_contribution_analytics
   - read_custom_dashboard
   - read_cycle_analytics
   - read_dependency
+  - read_dependency_firewall
   - read_dependency_proxy
+  - read_devops_adoption
   - read_dora4_analytics
+  - read_duo_chat_availability
   - read_email_enterprise_user
   - read_enterprise_user
+  - read_gitlab_subscription
+  - read_govern_policy
   - read_group
   - read_group_all_available_runners
   - read_group_contribution_analytics
   - read_group_release_stats
   - read_group_repository_analytics
-  - read_group_security_dashboard
   - read_group_stage
+  - read_group_transfer
   - read_licenses
+  - read_merge_request_approval_setting
   - read_namespace_cluster_agent_mapping
+  - read_orbit_trial
   - read_package
   - read_package_within_public_registries
   - read_placeholder_reassignment
+  - read_productivity_analytics
   - read_protected_branch
   - read_provisioned_user
+  - read_runner
+  - read_runner_job
   - read_runners
   - read_saml_user
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
+  - read_security_attribute
   - read_security_inventory
   - read_security_orchestration_policies
   - read_security_resource
+  - read_security_scan_profiles
   - read_vulnerability
-  - read_vulnerability_statistics
+  - read_webhook
+  - read_webhook_event
   - read_wiki
   - update_work_item_user_preference
   - view_group_ci_cd_analytics
-  - view_group_devops_adoption
-  - view_productivity_analytics
-  - view_type_of_work_charts
+organization:
+  permissions: []
+  raw_permissions:
+  - read_gitlab_subscription
+  - read_user_access_level

@@ -1,8 +1,8 @@
 import { ApolloClient, InMemoryCache, ApolloLink, HttpLink } from '@apollo/client/core';
 import { BatchHttpLink } from '@apollo/client/link/batch-http';
 import { createUploadLink } from 'apollo-upload-client';
-import { persistCache } from 'apollo3-cache-persist';
 import ActionCableLink from '~/actioncable_link';
+import { apolloSessionExpiryLink } from '~/authentication/sessions/apollo_session_expiry_link';
 import { apolloCaptchaLink } from '~/captcha/apollo_captcha_link';
 import possibleTypes from '~/graphql_shared/possible_types.json';
 import { GRAPHQL_GET_QUERY_PARAM_KEYS } from '~/graphql_shared/constants';
@@ -10,13 +10,20 @@ import { StartupJSLink } from '~/lib/utils/apollo_startup_js_link';
 import csrf from '~/lib/utils/csrf';
 import { objectToQuery, queryToObject } from '~/lib/utils/url_utility';
 import PerformanceBarService from '~/performance_bar/services/performance_bar_service';
+import {
+  registerApolloClient,
+  startNonDedupedOperation,
+  finishNonDedupedOperation,
+} from './graphql_pending_requests';
 import { getInstrumentationLink } from './apollo/instrumentation_link';
 import { getSuppressNetworkErrorsDuringNavigationLink } from './apollo/suppress_network_errors_during_navigation_link';
+import { getRateLimitLink } from './apollo/rate_limit_alert_link';
 import { getPersistLink } from './apollo/persist_link';
 import { getOperationFinishedLink } from './apollo/operation_finished_link';
-import { persistenceMapper } from './apollo/persistence_mapper';
 import { sentryBreadcrumbLink } from './apollo/sentry_breadcrumb_link';
 import { correlationIdLink } from './apollo/correlation_id_link';
+import { backgroundRequestLink } from './apollo/background_request_link';
+import { createEtagFetch } from './apollo/etag_fetch';
 
 export const ERROR_POLICY_ALL = 'all';
 export const ERROR_POLICY_NONE = 'none';
@@ -45,6 +52,9 @@ export const typePolicies = {
   TimelogConnection: {
     merge: true,
   },
+  AiFlowTriggerConnection: {
+    merge: true,
+  },
   BranchList: {
     merge: true,
   },
@@ -55,6 +65,9 @@ export const typePolicies = {
     merge: true,
   },
   DesignCollection: {
+    merge: true,
+  },
+  DuoWorkflowEnablement: {
     merge: true,
   },
   TreeEntry: {
@@ -125,6 +138,18 @@ export const typePolicies = {
   },
 };
 
+/**
+ * Builds an InMemoryCache from a per-client `cacheConfig`, merging it over the global
+ * type policies and possibleTypes. Callers get the globals plus their own, and win on a
+ * key collision.
+ */
+export const createCache = (cacheConfig = { typePolicies: {}, possibleTypes: {} }) =>
+  new InMemoryCache({
+    ...cacheConfig,
+    typePolicies: { ...typePolicies, ...cacheConfig.typePolicies },
+    possibleTypes: { ...possibleTypes, ...cacheConfig.possibleTypes },
+  });
+
 export const stripWhitespaceFromQuery = (url, path) => {
   const [, params] = url.split(path);
 
@@ -132,8 +157,7 @@ export const stripWhitespaceFromQuery = (url, path) => {
     return url;
   }
 
-  const decoded = decodeURIComponent(params);
-  const paramsObj = queryToObject(decoded, {
+  const paramsObj = queryToObject(params, {
     preservePlusForKeys: GRAPHQL_GET_QUERY_PARAM_KEYS,
   });
 
@@ -151,30 +175,6 @@ export const stripWhitespaceFromQuery = (url, path) => {
   return `${path}?${reassembled}`;
 };
 
-const acs = [];
-
-let pendingApolloMutations = 0;
-
-// ### Why track pendingApolloMutations, but calculate pendingApolloRequests?
-//
-// In Apollo 2, we had a single link for counting operations.
-//
-// With Apollo 3, the `forward().map(...)` of deduped queries is never called.
-// So, we resorted to calculating the sum of `inFlightLinkObservables?.size`.
-// However! Mutations don't use `inFLightLinkObservables`, but since they are likely
-// not deduped we can count them...
-//
-// https://gitlab.com/gitlab-org/gitlab/-/merge_requests/55062#note_838943715
-// https://www.apollographql.com/docs/react/v2/networking/network-layer/#query-deduplication
-Object.defineProperty(window, 'pendingApolloRequests', {
-  get() {
-    return acs.reduce(
-      (sum, ac) => sum + (ac?.queryManager?.inFlightLinkObservables?.size || 0),
-      pendingApolloMutations,
-    );
-  },
-});
-
 function createApolloClient(resolvers = {}, config = {}) {
   const {
     baseUrl,
@@ -185,6 +185,11 @@ function createApolloClient(resolvers = {}, config = {}) {
     fetchCredentials = 'same-origin',
     // eslint-disable-next-line @gitlab/no-hardcoded-urls -- default GraphQL API path template, not a navigational URL
     path = '/api/graphql',
+    // Extra ApolloLinks prepended to the link chain (outermost position).
+    // Errors propagate outward from the terminating link, so the built-in
+    // suppress-during-navigation link swallows navigation-abort errors before
+    // these links (e.g. error reporting) can observe them.
+    links = [],
   } = config;
 
   let ac = null;
@@ -199,6 +204,8 @@ function createApolloClient(resolvers = {}, config = {}) {
   if (gon.version) {
     httpHeaders['x-gitlab-version'] = gon.version;
   }
+
+  httpHeaders['X-GitLab-Client-Type'] = 'browser';
 
   if (gon.current_organization?.id) {
     httpHeaders['X-GitLab-Organization-ID'] = gon.current_organization.id;
@@ -228,18 +235,26 @@ function createApolloClient(resolvers = {}, config = {}) {
     Apollo Client issue: https://github.com/apollographql/apollo-feature-requests/issues/182
   */
 
-  const fetchIntervention = (url, options) => {
+  const fetchIntervention = createEtagFetch((url, options) => {
     return fetch(stripWhitespaceFromQuery(url, uri), options);
+  });
+
+  // Lets a link tag its own request for the logs by appending `context.requestTag` to the query
+  // string — `json.path` has its query string stripped by Lograge, but `json.params` keeps it.
+  const requestUri = (operation) => {
+    const tag = operation.getContext().requestTag;
+    return tag ? `${uri}?${objectToQuery(tag)}` : uri;
   };
 
   const requestLink = ApolloLink.split(
     (operation) => operation.getContext().batchKey,
     new BatchHttpLink({
       ...httpOptions,
+      uri: requestUri,
       batchKey: (operation) => operation.getContext().batchKey,
       fetch: fetchIntervention,
     }),
-    new HttpLink({ ...httpOptions, fetch: fetchIntervention }),
+    new HttpLink({ ...httpOptions, uri: requestUri, fetch: fetchIntervention }),
   );
 
   const uploadsLink = ApolloLink.split(
@@ -278,15 +293,18 @@ function createApolloClient(resolvers = {}, config = {}) {
   const hasMutation = (operation) =>
     (operation?.query?.definitions || []).some((x) => x.operation === 'mutation');
 
-  const mutationCounterLink = getOperationFinishedLink({
+  const isNonDedupedOperation = (operation) =>
+    hasMutation(operation) || Boolean(operation.getContext().forceFetch);
+
+  const operationCounterLink = getOperationFinishedLink({
     started: (operation) => {
-      if (hasMutation(operation)) {
-        pendingApolloMutations += 1;
+      if (isNonDedupedOperation(operation)) {
+        startNonDedupedOperation();
       }
     },
     finished: (operation) => {
-      if (hasMutation(operation)) {
-        pendingApolloMutations -= 1;
+      if (isNonDedupedOperation(operation)) {
+        finishNonDedupedOperation();
       }
     },
   });
@@ -298,12 +316,16 @@ function createApolloClient(resolvers = {}, config = {}) {
     new ActionCableLink(),
     ApolloLink.from(
       [
+        ...links,
         getSuppressNetworkErrorsDuringNavigationLink(),
+        getRateLimitLink(),
         getInstrumentationLink(),
+        backgroundRequestLink,
         sentryBreadcrumbLink,
         correlationIdLink,
-        mutationCounterLink,
+        operationCounterLink,
         performanceBarLink,
+        apolloSessionExpiryLink,
         new StartupJSLink(),
         apolloCaptchaLink,
         persistLink,
@@ -313,17 +335,7 @@ function createApolloClient(resolvers = {}, config = {}) {
     ),
   );
 
-  const newCache = new InMemoryCache({
-    ...cacheConfig,
-    typePolicies: {
-      ...typePolicies,
-      ...cacheConfig.typePolicies,
-    },
-    possibleTypes: {
-      ...possibleTypes,
-      ...cacheConfig.possibleTypes,
-    },
-  });
+  const newCache = createCache(cacheConfig);
 
   ac = new ApolloClient({
     typeDefs,
@@ -338,40 +350,9 @@ function createApolloClient(resolvers = {}, config = {}) {
     },
   });
 
-  acs.push(ac);
+  registerApolloClient(ac);
 
   return { client: ac, cache: newCache };
-}
-
-export async function createApolloClientWithCaching(resolvers = {}, config = {}) {
-  const { localCacheKey = null } = config;
-  const { client, cache } = createApolloClient(resolvers, config);
-
-  if (localCacheKey) {
-    let storage;
-
-    // Test that we can use IndexedDB. If not, no persisting for you!
-    try {
-      const { IndexedDBPersistentStorage } = await import(
-        /* webpackChunkName: 'indexed_db_persistent_storage' */ './apollo/indexed_db_persistent_storage'
-      );
-
-      storage = await IndexedDBPersistentStorage.create();
-    } catch (error) {
-      return client;
-    }
-
-    await persistCache({
-      cache,
-      // we leave NODE_ENV here temporarily for visibility so developers can easily see caching happening in dev mode
-      debug: process.env.NODE_ENV === 'development',
-      storage,
-      key: localCacheKey,
-      persistenceMapper,
-    });
-  }
-
-  return client;
 }
 
 export default (resolvers = {}, config = {}) => {

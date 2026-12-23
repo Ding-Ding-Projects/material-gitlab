@@ -15,20 +15,20 @@ RSpec.describe Subscriptions::IssuableUpdated do
     let(:current_user) { issue.author }
     let(:issuable_id) { issue.to_gid }
 
-    subject { resolver.resolve_with_support(issuable_id: issuable_id) }
+    subject(:result) { resolver.resolve_with_support(issuable_id: issuable_id) }
 
     context 'initial subscription' do
       let(:resolver) { resolver_instance(described_class, ctx: query_context, subscription_update: false) }
 
       it 'returns nil' do
-        expect(subject).to eq(nil)
+        expect(result).to be_nil
       end
 
       context 'when user is unauthorized' do
         let(:current_user) { unauthorized_user }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(GraphQL::ExecutionError)
+          expect { result }.to raise_error(GraphQL::ExecutionError)
         end
       end
 
@@ -36,7 +36,7 @@ RSpec.describe Subscriptions::IssuableUpdated do
         let(:issuable_id) { GlobalID.parse("gid://gitlab/Issue/#{non_existing_record_id}") }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(GraphQL::ExecutionError)
+          expect { result }.to raise_error(GraphQL::ExecutionError)
         end
       end
     end
@@ -45,7 +45,7 @@ RSpec.describe Subscriptions::IssuableUpdated do
       let(:resolver) { resolver_instance(described_class, obj: issue, ctx: query_context, subscription_update: true) }
 
       it 'returns the resolved object' do
-        expect(subject).to eq(issue)
+        expect(result).to eq(issue)
       end
 
       context 'when user is unauthorized' do
@@ -53,7 +53,7 @@ RSpec.describe Subscriptions::IssuableUpdated do
 
         it 'unsubscribes the user' do
           # GraphQL::Execution::Skip is returned when unsubscribed
-          expect(subject).to be_an(GraphQL::Execution::Skip)
+          expect(result).to be_an(GraphQL::Execution::Skip)
         end
       end
     end

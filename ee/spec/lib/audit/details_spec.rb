@@ -6,7 +6,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
   let(:user) { create(:user) }
 
   describe '.humanize' do
-    context 'an impersonated event' do
+    context 'with an impersonated event' do
       let(:impersonated_action) do
         {
           add: 'user_access',
@@ -24,7 +24,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
       end
     end
 
-    context 'user' do
+    context 'with user' do
       let(:login_action) do
         {
           with: :ldap,
@@ -41,12 +41,12 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
       end
     end
 
-    context 'project' do
+    context 'with project' do
       let(:user_member) { create(:user) }
       let(:project) { create(:project) }
       let(:member) { create(:project_member, :developer, user: user_member, project: project) }
 
-      context 'add project member' do
+      context 'when adding project member' do
         let(:member_access_action) do
           {
             add: 'user_access',
@@ -122,7 +122,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
         end
       end
 
-      context 'remove member' do
+      context 'when removing member' do
         let(:member_access_action) do
           {
             remove: 'user_access',
@@ -159,8 +159,8 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
         end
       end
 
-      context 'update project member' do
-        context 'access expiry' do
+      context 'when updating project member' do
+        context 'with access expiry' do
           context 'when expiry details are present' do
             let(:member_access_action) do
               {
@@ -243,7 +243,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
         end
       end
 
-      context 'update merge request approval permissions' do
+      context 'when updating merge request approval permissions' do
         let(:merge_request_approval_action) do
           {
             change: 'prevent merge request approval from authors',
@@ -263,7 +263,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
       end
     end
 
-    context 'group' do
+    context 'with group' do
       let(:user_member) { create(:user) }
       let(:group) { create(:group) }
       let(:member) { create(:group_member, group: group, user: user_member) }
@@ -289,7 +289,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
       end
     end
 
-    context 'failed_login' do
+    context 'with failed_login' do
       let(:feature_flag) do
         {
           failed_login: 'google_oauth2',
@@ -308,7 +308,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
       end
     end
 
-    context 'deploy key' do
+    context 'with deploy key' do
       let(:removal_action) do
         {
           remove: 'deploy_key',
@@ -326,7 +326,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
       end
     end
 
-    context 'change email' do
+    context 'when changing email' do
       let(:action) do
         {
           change: 'email',
@@ -346,7 +346,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
       end
     end
 
-    context 'updated ref' do
+    context 'with updated ref' do
       let(:action) do
         {
           updated_ref: 'master',
@@ -364,7 +364,7 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
       end
     end
 
-    context 'system event' do
+    context 'with system event' do
       let(:user_member) { create(:user) }
       let(:project) { create(:project) }
       let(:member) { create(:project_member, :developer, user: user_member, project: project, expires_at: 1.day.from_now) }
@@ -384,6 +384,14 @@ RSpec.describe Audit::Details, feature_category: :compliance_management do
         string = described_class.humanize(system_event_action)
 
         expect(string).to eq("Removed user access via system job. Reason: access expired on #{member.expires_at}")
+      end
+
+      context 'without a reason' do
+        it 'humanizes system event without a reason' do
+          string = described_class.humanize(system_event_action.except(:reason))
+
+          expect(string).to eq('Removed user access via system job')
+        end
       end
     end
   end

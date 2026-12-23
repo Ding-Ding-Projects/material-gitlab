@@ -4,19 +4,19 @@ require 'spec_helper'
 
 RSpec.describe Groups::AcceptingProjectTransfersFinder, feature_category: :groups_and_projects do
   let_it_be(:user) { create(:user) }
-  let_it_be(:group_where_direct_owner) { create(:group) }
+  let_it_be(:group_where_direct_owner) { create(:group, owners: user) }
   let_it_be(:group_where_direct_owner_with_admin_project_creation_level) do
-    create(:group, project_creation_level: Gitlab::Access::ADMINISTRATOR_PROJECT_ACCESS)
+    create(:group, owners: user, project_creation_level: Gitlab::Access::ADMINISTRATOR_PROJECT_ACCESS)
   end
 
   let_it_be(:subgroup_of_group_where_direct_owner) { create(:group, parent: group_where_direct_owner) }
-  let_it_be(:group_where_direct_maintainer) { create(:group) }
+  let_it_be(:group_where_direct_maintainer) { create(:group, maintainers: user) }
 
   let_it_be(:group_where_direct_maintainer_but_cant_create_projects) do
     create(:group, project_creation_level: Gitlab::Access::NO_ONE_PROJECT_ACCESS)
   end
 
-  let_it_be(:group_where_direct_developer) { create(:group) }
+  let_it_be(:group_where_direct_developer) { create(:group, developers: user) }
   let_it_be(:shared_with_group_where_direct_owner_as_owner) { create(:group) }
   let_it_be(:shared_with_group_where_direct_owner_as_guest) { create(:group) }
   let_it_be(:shared_with_group_where_direct_owner_as_maintainer) { create(:group) }
@@ -26,11 +26,6 @@ RSpec.describe Groups::AcceptingProjectTransfersFinder, feature_category: :group
   end
 
   before do
-    group_where_direct_owner.add_owner(user)
-    group_where_direct_owner_with_admin_project_creation_level.add_owner(user)
-    group_where_direct_maintainer.add_maintainer(user)
-    group_where_direct_developer.add_developer(user)
-
     create(
       :group_group_link, :owner,
       shared_with_group: group_where_direct_owner,
@@ -72,6 +67,13 @@ RSpec.describe Groups::AcceptingProjectTransfersFinder, feature_category: :group
 
     context 'with admin user', :enable_admin_mode do
       let_it_be(:user) { create(:admin) }
+
+      before_all do
+        group_where_direct_owner.add_owner(user)
+        group_where_direct_owner_with_admin_project_creation_level.add_owner(user)
+        group_where_direct_maintainer.add_maintainer(user)
+        group_where_direct_developer.add_developer(user)
+      end
 
       it 'returns all accessible groups including with admin project creation level' do
         expect(result).to match_array([

@@ -1,7 +1,7 @@
 ---
 stage: Production Engineering
 group: Runners Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: ホストされたRunnerを使用して、GitLab DedicatedでCI/CDジョブを実行します。
 title: GitLab Dedicated用のホストされるRunner
 ---
@@ -89,7 +89,7 @@ Runnerは、`privileged`モードで実行するように設定されており�
 
 スイッチボードを使用して、GitLab DedicatedインスタンスのホストされたRunnerを作成および表示できます。
 
-前提要件: 
+前提条件: 
 
 - GitLab DedicatedのホストされたRunnerのサブスクリプションを購入する必要があります。
 
@@ -124,7 +124,7 @@ GitLab管理者は、[**管理者**エリア](../admin_area.md#administering-run
 
 Runnerページと[フリートダッシュボード](../../ci/runners/runner_fleet_dashboard.md)で、GitLab DedicatedインスタンスのホストされたRunnerを表示できます。
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 
@@ -142,7 +142,7 @@ GitLabでホストされたRunnerを表示するには:
 
 #### GitLabでホストされたRunnerを設定する {#configure-hosted-runners-in-gitlab}
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 

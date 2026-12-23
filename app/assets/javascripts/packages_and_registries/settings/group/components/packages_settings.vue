@@ -5,6 +5,7 @@ import {
   MAVEN_PACKAGE_FORMAT,
   NUGET_PACKAGE_FORMAT,
   TERRAFORM_MODULE_PACKAGE_FORMAT,
+  RUBYGEMS_PACKAGE_FORMAT,
   PACKAGE_FORMATS_TABLE_HEADER,
   PACKAGE_SETTINGS_HEADER,
   PACKAGE_SETTINGS_DESCRIPTION,
@@ -25,7 +26,6 @@ export default {
     PACKAGE_SETTINGS_HEADER,
     PACKAGE_SETTINGS_DESCRIPTION,
     PACKAGE_CRUD_HEADER,
-    DUPLICATES_SETTING_EXCEPTION_TITLE,
     DUPLICATES_TOGGLE_LABEL,
   },
   tableHeaderFields: [
@@ -121,6 +121,18 @@ export default {
           },
           testid: 'terraform-module-settings',
         },
+        {
+          id: 'rubygems-duplicated-settings-regex-input',
+          format: RUBYGEMS_PACKAGE_FORMAT,
+          duplicatesAllowed: this.packageSettings.rubygemsDuplicatesAllowed,
+          duplicateExceptionRegex: this.packageSettings.rubygemsDuplicateExceptionRegex,
+          duplicateExceptionRegexError: this.errors.rubygemsDuplicateExceptionRegex,
+          modelNames: {
+            allowed: 'rubygemsDuplicatesAllowed',
+            exception: 'rubygemsDuplicateExceptionRegex',
+          },
+          testid: 'rubygems-settings',
+        },
       ];
     },
   },
@@ -175,7 +187,6 @@ export default {
     :heading="$options.i18n.PACKAGE_SETTINGS_HEADER"
     :description="$options.i18n.PACKAGE_SETTINGS_DESCRIPTION"
     no-bottom-border
-    data-testid="package-registry-settings-content"
   >
     <crud-component :title="$options.i18n.PACKAGE_CRUD_HEADER">
       <gl-table-lite

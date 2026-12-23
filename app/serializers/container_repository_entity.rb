@@ -23,6 +23,6 @@ class ContainerRepositoryEntity < Grape::Entity
   end
 
   def can_destroy?
-    can?(request.current_user, :update_container_image, project)
+    Ability.allowed?(request.current_user, :update_container_image, project)
   end
 end

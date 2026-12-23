@@ -95,7 +95,7 @@ module Resolvers
     def ready?(**args)
       validate_starts_with_iid!(args)
 
-      super(**args)
+      super
     end
 
     def resolve_with_lookahead(**args)
@@ -200,7 +200,7 @@ module Resolvers
     end
 
     # https://gitlab.com/gitlab-org/gitlab/issues/205312
-    def self.complexity_multiplier(args)
+    def self.complexity_multiplier(_args)
       0.001
     end
 

@@ -9,12 +9,6 @@ export default {
   KEV_FILTER_HELP_PATH: helpPagePath('user/application_security/policies/_index.md'),
   i18n: {
     label: s__('ScanResultPolicy|KEV status'),
-    helpText: s__(
-      'ScanResultPolicy|Only show/block vulnerabilities that %{boldStart}are%{boldEnd} being exploited.',
-    ),
-    kevFilterPopoverContent: s__(
-      'ScanResultPolicy|Select this option if you want the policy to block the merge request (or warn the user if the policy is in warn mode) only if it includes vulnerabilities that are actively exploited according to their KEV status. %{linkStart}Learn more%{linkEnd}.',
-    ),
   },
   name: 'KevFilter',
   components: {
@@ -49,7 +43,13 @@ export default {
     <template #content>
       <gl-form-checkbox class="gl-mt-3" :checked="selected" @input="select">
         <template #default>
-          <gl-sprintf :message="$options.i18n.helpText">
+          <gl-sprintf
+            :message="
+              s__(
+                'ScanResultPolicy|Only show/block vulnerabilities that %{boldStart}are%{boldEnd} being exploited.',
+              )
+            "
+          >
             <template #bold="{ content }">
               <strong>{{ content }}</strong>
             </template>
@@ -58,7 +58,11 @@ export default {
       </gl-form-checkbox>
 
       <policy-popover
-        :content="$options.i18n.kevFilterPopoverContent"
+        :content="
+          s__(
+            'ScanResultPolicy|Select this option if you want the policy to block the merge request (or warn the user if the policy is in warn mode) only if it includes vulnerabilities that are actively exploited according to their KEV status. %{linkStart}Learn more%{linkEnd}.',
+          )
+        "
         :href="$options.KEV_FILTER_HELP_PATH"
         :title="$options.i18n.label"
         target="kev-filter-icon"

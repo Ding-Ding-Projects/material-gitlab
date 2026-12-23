@@ -18,7 +18,7 @@ export const packagePipelines = (extend) => [
     project: {
       id: '14',
       name: 'project14',
-      webUrl: 'http://gdk.test:3000/namespace14/project14',
+      webPath: '/namespace14/project14',
       __typename: 'Project',
     },
     user: {
@@ -93,7 +93,7 @@ export const dependencyLinks = () => [
 export const packageProject = () => ({
   id: '1',
   name: 'gitlab-test',
-  webUrl: 'http://gdk.test:3000/gitlab-org/gitlab-test',
+  webPath: '/gitlab-org/gitlab-test',
   __typename: 'Project',
 });
 

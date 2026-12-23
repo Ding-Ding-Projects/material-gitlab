@@ -6,7 +6,7 @@ module Mutations
       # This is a Base class for the Note update mutations and is not
       # mounted as a GraphQL mutation itself.
       class Base < Mutations::Notes::Base
-        authorize :admin_note
+        authorize :update_note
 
         authorize_granular_token permissions: :update_note,
           boundaries: [
@@ -20,6 +20,8 @@ module Mutations
           description: 'Global ID of the note to update.'
 
         def resolve(args)
+          verify_notes_update_rate_limit!
+
           note = authorized_find!(id: args[:id])
 
           pre_update_checks!(note, args)
@@ -27,7 +29,7 @@ module Mutations
           updated_note = ::Notes::UpdateService.new(
             note.project,
             current_user,
-            note_params(note, args)
+            note_params(note, args).merge(scope_validator: context[:scope_validator])
           ).execute(note)
 
           {
@@ -35,12 +37,14 @@ module Mutations
             errors: updated_note.destroyed? ? [] : errors_on_object(updated_note),
             quick_actions_status: updated_note.destroyed? ? nil : updated_note.quick_actions_status&.to_h
           }
+        rescue QuickActions::InterpretService::QuickActionsNotAllowedError => error
+          raise_resource_not_available_error!(error.message)
         end
 
         private
 
         def pre_update_checks!(_note, _args)
-          raise NotImplementedError
+          raise Gitlab::AbstractMethodError
         end
 
         def note_params(_note, args)

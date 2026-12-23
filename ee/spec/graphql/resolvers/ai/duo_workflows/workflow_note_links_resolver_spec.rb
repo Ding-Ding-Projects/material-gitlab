@@ -7,5 +7,6 @@ RSpec.describe Resolvers::Ai::DuoWorkflows::WorkflowNoteLinksResolver, feature_c
 
   it_behaves_like 'a workflow links resolver',
     type: Types::Ai::DuoWorkflows::WorkflowNoteLinkType,
-    association: :note_links
+    association: :note_links,
+    arguments: %w[linkType excludeSessionEvents]
 end

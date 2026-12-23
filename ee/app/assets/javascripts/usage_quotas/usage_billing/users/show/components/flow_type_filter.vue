@@ -17,6 +17,11 @@ export default {
       type: Array,
       required: true,
     },
+    loading: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['apply'],
   data() {
@@ -98,6 +103,7 @@ export default {
         multiple
         searchable
         fluid-width
+        :loading="loading"
         :header-text="s__('UsageBillingUserDetails|Filter flow types')"
         :reset-button-label="s__('UsageBillingUserDetails|Clear')"
         :show-select-all-button-label="s__('UsageBillingUserDetails|Select all')"

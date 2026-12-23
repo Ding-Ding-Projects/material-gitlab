@@ -112,6 +112,40 @@ RSpec.describe 'tw:codeowners', :silence_stdout, feature_category: :gitlab_docs 
     end
   end
 
+  describe 'unassigned contributor docs owners' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:path, :owner) do
+      '/doc/development/fe_guide/style/vue.md'                 | '@gitlab-org/maintainers/frontend'
+      '/doc/development/testing_guide/frontend_testing.md'     | '@gitlab-org/maintainers/frontend'
+      '/doc/development/testing_guide/end_to_end/_index.md'    | '@gl-dx/maintainers'
+      '/doc/development/testing_guide/best_practices.md'       | '@gitlab-org/maintainers/rails-backend'
+      '/doc/development/sidekiq/_index.md'                     | nil
+    end
+
+    with_them do
+      it 'returns the owner for the first matching path' do
+        expect(TwCodeowners.writer_for_group('unassigned', path)).to eq(owner)
+      end
+    end
+  end
+
+  describe 'Agentic Preview contributor docs owners' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:path, :owner) do
+      '/doc/development/remote_development/_index.md' |
+        '@gitlab-org/maintainers/workspaces/backend @gitlab-org/maintainers/workspaces/frontend'
+      '/doc/development/gitlab_shell/_index.md' | nil
+    end
+
+    with_them do
+      it 'returns the owner only for remote development pages' do
+        expect(TwCodeowners.writer_for_group('Agentic Preview', path)).to eq(owner)
+      end
+    end
+  end
+
   def stub_files(files)
     allow(Dir).to receive(:glob).and_call_original
     glob_stubber = allow(Dir).to receive(:glob).with(Rails.root.join('doc/**/*.md'))

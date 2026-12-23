@@ -91,6 +91,26 @@ RSpec.describe 'Create a continuous deployment artifact source', feature_categor
       end
     end
 
+    context 'when source_config is provided' do
+      let(:input) { super().merge(source_config: { name: 'api', type: 'oci_image' }) }
+
+      it 'creates the artifact source with the given source_config' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .to change { ::Cd::ArtifactSource.count }.by(1)
+
+        expect(mutation_response['errors']).to be_empty
+        expect(::Cd::ArtifactSource.last.source_config).to eq('name' => 'api', 'type' => 'oci_image')
+      end
+    end
+
+    context 'when source_config is not provided' do
+      it 'defaults source_config to an empty hash' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(::Cd::ArtifactSource.last.source_config).to eq({})
+      end
+    end
+
     context 'when name is not provided' do
       let(:input) { super().tap { |i| i.delete(:name) } }
 

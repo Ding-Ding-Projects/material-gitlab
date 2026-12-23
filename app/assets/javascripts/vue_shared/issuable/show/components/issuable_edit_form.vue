@@ -46,6 +46,7 @@ export default {
       required: true,
     },
   },
+  emits: ['keydown-title', 'keydown-description'],
   data() {
     return {
       issuableMeta: {
@@ -79,8 +80,8 @@ export default {
     },
   },
   created() {
-    eventHub.$on('update.issuable', this.resetAutosave);
-    eventHub.$on('close.form', this.resetAutosave);
+    eventHub.$on('update-issuable', this.resetAutosave);
+    eventHub.$on('close-form', this.resetAutosave);
   },
   mounted() {
     if (this.enableAutosave) this.initAutosave();
@@ -88,9 +89,9 @@ export default {
     // eslint-disable-next-line no-new
     if (this.enableZenMode) new ZenMode();
   },
-  beforeDestroy() {
-    eventHub.$off('update.issuable', this.resetAutosave);
-    eventHub.$off('close.form', this.resetAutosave);
+  beforeUnmount() {
+    eventHub.$off('update-issuable', this.resetAutosave);
+    eventHub.$off('close-form', this.resetAutosave);
   },
   methods: {
     initAutosave() {
@@ -156,7 +157,7 @@ export default {
       />
     </gl-form-group>
     <div data-testid="actions" class="gl-my-3 gl-flex gl-flex-col gl-gap-3">
-      <slot name="edit-form-actions" :issuable-meta="issuableMeta"></slot>
+      <slot name="edit-form-actions" :issuable-meta="issuableMeta" />
     </div>
   </gl-form>
 </template>

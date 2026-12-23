@@ -4,9 +4,11 @@ module Ai
   module Catalog
     module Flows
       class SeedFoundationalFlowsService
-        def initialize(organization:)
+        # Foundational flows live in the default organization, whichever organization triggers seeding:
+        # https://gitlab.com/gitlab-org/gitlab/-/work_items/637664
+        def initialize
           @errors = []
-          @default_organization = organization
+          @default_organization = ::Organizations::Organization.default_organization # rubocop:disable Gitlab/AvoidDefaultOrganization -- foundational flows are shared, see comment above
 
           raise StandardError, 'Default organization not found' unless @default_organization
         end
@@ -32,6 +34,7 @@ module Ai
           foundational_reference = workflow_def.foundational_flow_reference
 
           item = ::Ai::Catalog::Item
+                   .in_organization(default_organization)
                    .with_foundational_flow_reference(foundational_reference)
                    .first_or_initialize
 
@@ -41,11 +44,10 @@ module Ai
             name: workflow_name,
             description: workflow_def.description,
             item_type: ::Ai::Catalog::Item::FLOW_TYPE,
-            organization_id: default_organization.id,
             verification_level: :gitlab_maintained,
             visibility: :public,
             project_id: nil,
-            foundational_flow_reference: foundational_reference
+            foundational_flow_reference: item.foundational_flow_reference || foundational_reference
           )
 
           build_initial_version(item) if is_new_record

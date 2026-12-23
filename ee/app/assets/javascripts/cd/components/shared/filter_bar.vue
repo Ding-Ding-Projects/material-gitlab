@@ -15,7 +15,8 @@ export default {
   props: {
     filters: {
       type: Array,
-      required: true,
+      required: false,
+      default: () => [],
       // Array of { id: String, text: String, count: Number }, e.g. { id: 'ALL', text: 'All', count: 1 }
     },
     selectedFilterId: {
@@ -71,7 +72,7 @@ export default {
       this.$emit('search', value);
     }, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.debouncedSearch.cancel();
   },
   methods: {
@@ -91,7 +92,7 @@ export default {
   <div class="gl-flex gl-flex-wrap gl-gap-3 @lg:gl-flex-nowrap">
     <!-- searchFirst decides whether the search box renders before or after the filters, keeping DOM order in sync with tab order. -->
     <gl-search-box-by-type v-if="searchFirst" v-bind="searchBoxAttributes" @input="onSearchInput" />
-    <gl-button-group class="gl-max-w-full">
+    <gl-button-group v-if="filters.length" class="gl-max-w-full">
       <gl-button
         v-for="filter in filters"
         :key="filter.id"

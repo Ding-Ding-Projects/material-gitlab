@@ -8,7 +8,7 @@ import BoardSettingsSidebar from '~/boards/components/board_settings_sidebar.vue
 describe('ee/BoardSettingsSidebar', () => {
   let wrapper;
 
-  const createComponent = ({ isWipLimitsOn = false, list = {}, provide = {} } = {}) => {
+  const createComponent = ({ isWipLimitsOn = false, list = {} } = {}) => {
     wrapper = shallowMount(BoardSettingsSidebar, {
       provide: {
         glLicensedFeatures: {
@@ -19,11 +19,9 @@ describe('ee/BoardSettingsSidebar', () => {
         isIssueBoard: true,
         boardType: 'group',
         issuableType: 'issue',
-        ...provide,
       },
       propsData: {
         listId: list.id,
-        boardId: 'gid://gitlab/Board/1',
         list,
         queryVariables: {},
       },
@@ -46,11 +44,15 @@ describe('ee/BoardSettingsSidebar', () => {
     expect(wrapper.findComponent(BoardSettingsListTypes).exists()).toBe(true);
   });
 
-  it('passes scoped prop to label when label is scoped', () => {
-    createComponent({
-      list: { ...mockLabelList, label: { ...mockLabelList.label, title: 'foo::bar' } },
+  describe('when label is scoped', () => {
+    beforeEach(() => {
+      createComponent({
+        list: { ...mockLabelList, label: { ...mockLabelList.label, title: 'foo::bar' } },
+      });
     });
 
-    expect(wrapper.findComponent(GlLabel).props('scoped')).toBe(true);
+    it('passes scoped prop to label', () => {
+      expect(wrapper.findComponent(GlLabel).props('scoped')).toBe(true);
+    });
   });
 });

@@ -45,6 +45,11 @@ RSpec.describe Vulnerabilities::FindingDueDate, feature_category: :vulnerability
       expect(result).to match_array([due_date1, due_date2])
     end
 
+    it 'plucks the matching finding ids' do
+      expect(described_class.by_finding_ids([finding1.id, finding2.id]).pluck_finding_ids)
+        .to match_array([finding1.id, finding2.id])
+    end
+
     it 'returns empty when no ids match' do
       result = described_class.by_finding_ids([-1])
 

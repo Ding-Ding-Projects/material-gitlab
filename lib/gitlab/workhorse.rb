@@ -11,16 +11,16 @@ module Gitlab
 
     SEND_DATA_HEADER = 'Gitlab-Workhorse-Send-Data'
     SEND_DEPENDENCY_CONTENT_TYPE_HEADER = 'Workhorse-Proxy-Content-Type'
+    SENDFILE_LAST_MODIFIED_HEADER = 'Gitlab-Workhorse-Sendfile-Last-Modified'
     VERSION_FILE = 'GITLAB_WORKHORSE_VERSION'
     INTERNAL_API_CONTENT_TYPE = 'application/vnd.gitlab-workhorse+json'
     INTERNAL_API_REQUEST_HEADER = 'Gitlab-Workhorse-Api-Request'
     NOTIFICATION_PREFIX = 'workhorse:notifications:'
     ALLOWED_GIT_HTTP_ACTIONS = %w[git_receive_pack git_upload_pack info_refs].freeze
     DETECT_HEADER = 'Gitlab-Workhorse-Detect-Content-Type'
-    # Body formats the send-url streaming rewrite understands. Must stay in step
-    # with the switch in workhorse/internal/sendurl/sendurl.go.
-    TRANSFORM_FORMATS = %i[json html].freeze
     ARCHIVE_FORMATS = %w[zip tar.gz tar.bz2 tar].freeze
+
+    CI_JOB_CLIENT_NAME = 'gitlab-ci-job'
 
     # Maximum age of the Gitlab-Workhorse-Api-Request JWT accepted by
     # `verify_api_request!`. Workhorse stamps `iat` on every request (see
@@ -42,7 +42,7 @@ module Gitlab
     class << self
       def git_http_ok(
         repository, repo_type, user, action, show_all_refs: false, need_audit: false,
-        authentication_context: {})
+        authentication_context: {}, pending_repository_default_branch: nil)
         raise "Unsupported action: #{action}" unless ALLOWED_GIT_HTTP_ACTIONS.include?(action.to_s)
 
         attrs = {
@@ -51,10 +51,13 @@ module Gitlab
           GL_USERNAME: user&.username,
           ShowAllRefs: show_all_refs,
           NeedAudit: need_audit,
+          BundleURIDedicatedRPC: Feature.enabled?(:bundle_uri_dedicated_rpc, repository.project),
+          PendingRepositoryCreation: pending_repository_default_branch.present?,
+          PendingRepositoryDefaultBranch: pending_repository_default_branch.to_s,
           Repository: repository.gitaly_repository.to_h,
           GitConfigOptions: [],
           GitalyServer: {
-            address: Gitlab::GitalyClient.address(repository.storage),
+            address: Gitlab::GitalyClient.address(repository.storage, container: repository.container),
             token: Gitlab::GitalyClient.token(repository.storage),
             call_metadata: Feature::Gitaly.server_feature_flags(
               user: ::Feature::Gitaly.user_actor(user),
@@ -69,9 +72,7 @@ module Gitlab
           attrs[:GlScopedUserID] = identity.scoped_user.id.to_s
         end
 
-        if authentication_context[:authentication_method] == :ci_job_token
-          attrs[:GlBuildID] = authentication_context[:authentication_method_id].to_s
-        end
+        attribute_ci_job(attrs, authentication_context)
 
         if repo_type == Gitlab::GlRepository::PROJECT
           project = repository.container
@@ -95,6 +96,16 @@ module Gitlab
         ).compact!
 
         attrs
+      end
+
+      def attribute_ci_job(attrs, authentication_context)
+        return unless authentication_context[:authentication_method] == :ci_job_token
+
+        attrs[:GlBuildID] = authentication_context[:authentication_method_id].to_s
+
+        return unless Feature.enabled?(:ci_job_token_gitaly_client_name, type: :gitlab_com_derisk)
+
+        attrs[:GitalyServer][:call_metadata]['client_name'] = CI_JOB_CLIENT_NAME
       end
 
       def send_git_blob(repository, blob)
@@ -137,7 +148,9 @@ module Gitlab
           format,
           append_sha: append_sha,
           path: path,
-          ref_type: ref_type
+          ref_type: ref_type,
+          include_lfs_blobs: include_lfs_blobs,
+          exclude_paths: exclude_paths
         )
 
         raise ArchiveNotFoundError, "Repository or ref not found" if metadata.empty?
@@ -171,9 +184,9 @@ module Gitlab
         ]
       end
 
-      def send_git_diff(repository, diff_refs)
+      def send_git_diff(repository, diff_refs, client_name: nil)
         params = {
-          'GitalyServer' => gitaly_server_hash(repository),
+          'GitalyServer' => gitaly_server_hash(repository, client_name: client_name),
           'RawDiffRequest' => Gitaly::RawDiffRequest.new(
             gitaly_diff_or_patch_hash(repository, diff_refs)
           ).to_json
@@ -265,7 +278,7 @@ module Gitlab
         response_headers: {},
         allowed_endpoints: [],
         restrict_forwarded_response_headers: {},
-        transform_config: {}
+        upstream_range: nil
       )
         params = {
           'URL' => url,
@@ -276,7 +289,8 @@ module Gitlab
           'Body' => body.to_s,
           'Header' => headers.transform_values { |v| Array.wrap(v) },
           'ResponseHeaders' => response_headers.transform_values { |v| Array.wrap(v) },
-          'Method' => method
+          'Method' => method,
+          'UpstreamRange' => upstream_range
         }.merge(restrict_forwarded_response_headers_params(restrict_forwarded_response_headers)).compact
 
         if timeouts.present?
@@ -293,8 +307,6 @@ module Gitlab
             params['TimeoutResponseStatus'] = Rack::Utils::SYMBOL_TO_STATUS_CODE[response_statuses[:timeout]]
           end
         end
-
-        params['TransformConfig'] = transform_config_params(transform_config) if transform_config.present?
 
         [
           SEND_DATA_HEADER,
@@ -444,7 +456,7 @@ module Gitlab
         metadata.merge!(Gitlab::GitalyClient.application_context_metadata)
 
         {
-          address: Gitlab::GitalyClient.address(repository.shard),
+          address: Gitlab::GitalyClient.address(repository.shard, container: repository.container),
           token: Gitlab::GitalyClient.token(repository.shard),
           call_metadata: metadata
         }
@@ -506,25 +518,6 @@ module Gitlab
               exclude: exclude_paths.map { |exclude_path| Gitlab::EncodingHelper.encode_binary(exclude_path) }
             ).to_proto
           )
-        }
-      end
-
-      def transform_config_params(transform_config)
-        raise ArgumentError, "transform_config requires :key, :from, and :to" \
-          unless transform_config[:key].present? && transform_config[:from].present? && transform_config[:to].present?
-
-        # Workhorse routes any format it does not recognise to the JSON transform,
-        # so an unknown or misspelled value would rewrite an HTML document as if it
-        # were JSON rather than fail.
-        format = transform_config.fetch(:format, :json)
-        raise ArgumentError, "transform_config :format must be one of #{TRANSFORM_FORMATS.join(', ')}" \
-          unless TRANSFORM_FORMATS.include?(format)
-
-        {
-          'Format' => format.to_s,
-          'Key' => transform_config[:key],
-          'From' => transform_config[:from],
-          'To' => transform_config[:to]
         }
       end
 

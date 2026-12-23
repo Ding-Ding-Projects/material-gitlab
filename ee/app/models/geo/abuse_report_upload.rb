@@ -32,11 +32,6 @@ module Geo
       inverse_of: :abuse_report_upload,
       class_name: 'Geo::AbuseReportUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:abuse_report_upload_state)
-        .where(abuse_report_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :organization_id_in, ->(ids) { where(organization_id: ids) }
 
     class << self

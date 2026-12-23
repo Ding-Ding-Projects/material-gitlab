@@ -69,7 +69,6 @@ describe('TotalIssuesAnalyticsChart', () => {
   };
 
   const createComponent = async ({
-    props = {},
     startDate = mockIssuesAnalyticsCountsStartDate,
     endDate = mockIssuesAnalyticsCountsEndDate,
     filters = {},
@@ -106,7 +105,6 @@ describe('TotalIssuesAnalyticsChart', () => {
         startDate,
         endDate,
         filters,
-        ...props,
       },
       provide: {
         fullPath,
@@ -160,21 +158,25 @@ describe('TotalIssuesAnalyticsChart', () => {
         fullPath,
       });
     });
-
-    it.each`
-      startDate                               | expectedXAxisTitle
-      ${new Date('2023-09-01T00:00:00.000Z')} | ${'Last 2 months (Sep 2023 – Nov 2023)'}
-      ${new Date('2023-10-01T00:00:00.000Z')} | ${'Last month (Oct 2023 – Nov 2023)'}
-      ${new Date('2023-11-01T00:00:00.000Z')} | ${'This month (Nov 2023)'}
-    `(
-      `should display the correct x-axis title when startDate=$startDate and endDate=${mockIssuesAnalyticsCountsEndDate}`,
-      async ({ startDate, expectedXAxisTitle }) => {
-        await createComponent({ startDate });
-
-        expect(findTotalIssuesAnalyticsChart().props('xAxisTitle')).toBe(expectedXAxisTitle);
-      },
-    );
   });
+
+  describe.each`
+    startDate                               | expectedXAxisTitle
+    ${new Date('2023-09-01T00:00:00.000Z')} | ${'Last 2 months (Sep 2023 – Nov 2023)'}
+    ${new Date('2023-10-01T00:00:00.000Z')} | ${'Last month (Oct 2023 – Nov 2023)'}
+    ${new Date('2023-11-01T00:00:00.000Z')} | ${'This month (Nov 2023)'}
+  `(
+    `when startDate=$startDate and endDate=${mockIssuesAnalyticsCountsEndDate}`,
+    ({ startDate, expectedXAxisTitle }) => {
+      beforeEach(async () => {
+        await createComponent({ startDate });
+      });
+
+      it('should display the correct x-axis title', () => {
+        expect(findTotalIssuesAnalyticsChart().props('xAxisTitle')).toBe(expectedXAxisTitle);
+      });
+    },
+  );
 
   describe('when fetching data', () => {
     beforeEach(() => {
@@ -282,21 +284,22 @@ describe('TotalIssuesAnalyticsChart', () => {
   });
 
   describe('when there is no data to present', () => {
-    it.each`
+    describe.each`
       description                    | issuesOpenedNoDataResponse | issuesClosedNoDataResponse
       ${'responses are null'}        | ${mockDataNullResponse}    | ${mockDataNullResponse}
       ${'response counts are all 0'} | ${issuesOpenedCountsEmpty} | ${issuesClosedCountsEmpty}
-    `(
-      'should display empty state and emit "hide-filtered-search-bar" event when $description',
-      async ({ issuesOpenedNoDataResponse, issuesClosedNoDataResponse }) => {
+    `('when $description', ({ issuesOpenedNoDataResponse, issuesClosedNoDataResponse }) => {
+      beforeEach(async () => {
         await createComponent({
           issuesOpenedResolver: issuesOpenedNoDataResponse,
           issuesClosedResolver: issuesClosedNoDataResponse,
         });
+      });
 
+      it('should display empty state and emit "hide-filtered-search-bar" event', () => {
         expect(findEmptyState().props('emptyStateType')).toBe('noData');
         expect(wrapper.emitted('hide-filtered-search-bar')).toHaveLength(1);
-      },
-    );
+      });
+    });
   });
 });

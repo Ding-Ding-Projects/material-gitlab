@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Rake tasks
 description: Administration and operational Rake tasks.
 ---
@@ -20,8 +20,8 @@ All Rake tasks must be run on a Rails node unless the documentation for a task s
 
 You can perform GitLab Rake tasks by using:
 
-- `gitlab-rake <raketask>` for [Linux package](https://docs.gitlab.com/omnibus/) and [GitLab Helm chart](https://docs.gitlab.com/charts/troubleshooting/kubernetes_cheat_sheet/#gitlab-specific-kubernetes-information) installations.
-- `bundle exec rake <raketask>` for [self-compiled](../../install/self_compiled/_index.md) installations.
+- `gitlab-rake <raketask>` for Linux package and GitLab Helm chart installations.
+- `bundle exec rake <raketask>` for self-compiled installations.
 
 ## Available Rake tasks
 
@@ -30,7 +30,7 @@ The following Rake tasks are available for use with GitLab:
 | Tasks                                                                                                 | Description |
 |:------------------------------------------------------------------------------------------------------|:------------|
 | [Access token expiration tasks](tokens/_index.md)                                                     | Bulk extend or remove expiration dates for access tokens. |
-| [AI Catalog external agents](ai_catalog.md)                                                           | Import AI Catalog external agents. |
+| [AI Catalog external agents](../../user/duo_agent_platform/agents/external.md#add-gitlab-managed-agents-to-other-instances) | Import AI Catalog external agents. |
 | [Back up and restore](../backup_restore/_index.md)                                                    | Back up, restore, and migrate GitLab instances between servers. |
 | [Clean up](cleanup.md)                                                                                | Clean up unneeded items from GitLab instances. |
 | Development                                                                                           | Tasks for GitLab contributors. For more information, see the development documentation. |
@@ -47,6 +47,8 @@ The following Rake tasks are available for use with GitLab:
 | [Project import/export](project_import_export.md)                                                     | Prepare for [project exports and imports](../../user/project/settings/import_export.md). |
 | [Sidekiq job migration](../sidekiq/sidekiq_job_migration.md)                                          | Migrate Sidekiq jobs scheduled for future dates to a new queue. |
 | [Secrets Manager maintenance](../secrets_manager/maintenance.md#enable-secrets-access-from-external-requests) | Enable API authentication from external requests to existing secrets managers. |
+| [Secrets Manager OpenBao policy](../secrets_manager/maintenance.md#update-the-openbao-policy-for-gitlab) | Update the OpenBao policy for GitLab on an existing OpenBao installation. |
+| [Secrets Manager recovery key](../secrets_manager/recovery_key.md)                                   | Store, view, and fetch the OpenBao recovery key, and generate a root token from it. |
 | [Service Desk email](service_desk_email.md)                                                           | Service Desk email-related tasks. |
 | [SMTP maintenance](smtp.md)                                                                           | SMTP-related tasks. |
 | [SPDX license list import](spdx.md)                                                                   | Import a local copy of the [SPDX license list](https://spdx.org/licenses/) for matching [License approval policies](../../user/compliance/license_approval_policies.md). |

@@ -43,10 +43,23 @@ module Mutations
         if result.duplicate_project_ids.include?(project.id)
           _('The project has already been added to your dashboard.')
         elsif result.not_licensed_project_ids.include?(project.id)
-          _('Only projects created under a Ultimate license are available in Security Dashboards.')
+          not_licensed_error_message(project)
         else
           _('Project was not found or you do not have permission to add this project to Security Dashboards.')
         end
+      end
+
+      def not_licensed_error_message(project)
+        if project.licensed_feature_available?(:security_dashboard) && security_and_compliance_disabled?(project)
+          return _('Security and compliance is disabled for this project. ' \
+            'Enable it in the project settings to add it to Security Dashboards.')
+        end
+
+        _('Only projects created under a Ultimate license are available in Security Dashboards.')
+      end
+
+      def security_and_compliance_disabled?(project)
+        project.security_and_compliance_access_level == ::ProjectFeature::DISABLED
       end
     end
   end

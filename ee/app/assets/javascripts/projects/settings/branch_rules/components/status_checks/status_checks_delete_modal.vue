@@ -1,5 +1,5 @@
 <script>
-import { GlModal, GlModalDirective, GlSprintf } from '@gitlab/ui';
+import { GlModal, GlSprintf } from '@gitlab/ui';
 import { __, s__ } from '~/locale';
 
 const i18n = {
@@ -14,9 +14,6 @@ export default {
   components: {
     GlModal,
     GlSprintf,
-  },
-  directives: {
-    GlModal: GlModalDirective,
   },
   props: {
     isOpen: {

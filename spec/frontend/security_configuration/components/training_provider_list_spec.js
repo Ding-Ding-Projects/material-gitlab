@@ -31,7 +31,6 @@ import {
   updateSecurityTrainingProvidersErrorResponse,
   testProjectPath,
   testProviderIds,
-  testProviderName,
 } from '../mock_data';
 
 Vue.use(VueApollo);
@@ -48,30 +47,6 @@ const TEST_TRAINING_PROVIDERS_ALL_ENABLED = getSecurityTrainingProvidersData({
   },
 });
 const TEST_TRAINING_PROVIDERS_DEFAULT = TEST_TRAINING_PROVIDERS_ALL_DISABLED;
-
-const TEMP_PROVIDER_LOGOS = {
-  Kontra: {
-    svg: '<svg>Kontra</svg>',
-  },
-  'Secure Code Warrior': {
-    svg: '<svg>Secure Code Warrior</svg>',
-  },
-};
-jest.mock('~/security_configuration/constants', () => {
-  return {
-    TEMP_PROVIDER_URLS: jest.requireActual('~/security_configuration/constants').TEMP_PROVIDER_URLS,
-    // NOTE: Jest hoists all mocks to the top so we can't use TEMP_PROVIDER_LOGOS
-    // here directly.
-    TEMP_PROVIDER_LOGOS: {
-      Kontra: {
-        svg: '<svg>Kontra</svg>',
-      },
-      'Secure Code Warrior': {
-        svg: '<svg>Secure Code Warrior</svg>',
-      },
-    },
-  };
-});
 
 describe('TrainingProviderList component', () => {
   let wrapper;
@@ -212,7 +187,7 @@ describe('TrainingProviderList component', () => {
           expect(tooltip.value).toBe(TrainingProviderList.i18n.primaryTrainingDescription);
         });
 
-        it('does not show loader when query is populated', () => {
+        it('does not show loader once the query is populated', () => {
           expect(findLoader().exists()).toBe(false);
         });
       });
@@ -223,20 +198,19 @@ describe('TrainingProviderList component', () => {
         await waitForQueryToBeLoaded();
       });
 
-      const providerIndexArray = [0, 1];
+      it.each([
+        [0, 'kontra-logo.svg'],
+        [1, 'scw-logo.svg'],
+        [2, 'secureflag-logo.svg'],
+      ])('renders a decorative image for provider %s', (index, filename) => {
+        const logo = findLogos().at(index);
 
-      it.each(providerIndexArray)('displays the correct width for provider %s', (provider) => {
-        expect(findLogos().at(provider).attributes('style')).toBe('width: 18px;');
-      });
-
-      it.each(providerIndexArray)('has a11y decorative attribute for provider %s', (provider) => {
-        expect(findLogos().at(provider).attributes('role')).toBe('presentation');
-      });
-
-      it.each(providerIndexArray)('renders the svg content for provider %s', (provider) => {
-        expect(findLogos().at(provider).html()).toContain(
-          TEMP_PROVIDER_LOGOS[testProviderName[provider]].svg,
-        );
+        expect(logo.element.tagName).toBe('IMG');
+        expect(logo.element.src).toBe(`file-mock-${filename}`);
+        expect(logo.attributes()).toMatchObject({
+          alt: '',
+          width: '18',
+        });
       });
     });
 
@@ -249,7 +223,7 @@ describe('TrainingProviderList component', () => {
         await toggleFirstProvider();
       });
 
-      it('calls mutation when toggle is changed', () => {
+      it('calls mutation after the toggle is changed', () => {
         expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith(
           expect.objectContaining({
             mutation: configureSecurityTrainingProvidersMutation,
@@ -265,7 +239,7 @@ describe('TrainingProviderList component', () => {
         );
       });
 
-      it('returns an optimistic response when calling the mutation', () => {
+      it('returns an optimistic response from the mutation call', () => {
         const optimisticResponse = updateSecurityTrainingOptimisticResponse({
           id: TEST_TRAINING_PROVIDERS_DEFAULT.data[0].id,
           isEnabled: true,
@@ -291,7 +265,7 @@ describe('TrainingProviderList component', () => {
         unmockTracking();
       });
 
-      it('tracks when a provider gets toggled', () => {
+      it('tracks the toggle event on provider toggle', () => {
         expect(trackingSpy).not.toHaveBeenCalled();
 
         toggleFirstProvider();
@@ -309,54 +283,60 @@ describe('TrainingProviderList component', () => {
         });
       });
 
-      it(`tracks when a provider's "Learn more" link is clicked`, () => {
-        const firstProviderLink = findLinks().at(0);
-        const [{ id: firstProviderId }] = TEST_TRAINING_PROVIDERS_DEFAULT.data;
+      describe(`a provider's "Learn more" link click`, () => {
+        it('is tracked', () => {
+          const firstProviderLink = findLinks().at(0);
+          const [{ id: firstProviderId }] = TEST_TRAINING_PROVIDERS_DEFAULT.data;
 
-        expect(trackingSpy).not.toHaveBeenCalled();
+          expect(trackingSpy).not.toHaveBeenCalled();
 
-        firstProviderLink.vm.$emit('click');
+          firstProviderLink.vm.$emit('click');
 
-        expect(trackingSpy).toHaveBeenCalledWith(
-          undefined,
-          TRACK_PROVIDER_LEARN_MORE_CLICK_ACTION,
-          {
-            label: TRACK_PROVIDER_LEARN_MORE_CLICK_LABEL,
-            property: firstProviderId,
-          },
-        );
+          expect(trackingSpy).toHaveBeenCalledWith(
+            undefined,
+            TRACK_PROVIDER_LEARN_MORE_CLICK_ACTION,
+            {
+              label: TRACK_PROVIDER_LEARN_MORE_CLICK_LABEL,
+              property: firstProviderId,
+            },
+          );
+        });
       });
     });
   });
 
   describe('primary provider settings', () => {
-    it.each`
-      description                                                                                 | initialProviderData                               | expectedMutationInput
-      ${'sets the provider to be non-primary when it gets disabled'}                              | ${TEST_TRAINING_PROVIDERS_FIRST_ENABLED.response} | ${{ providerId: TEST_TRAINING_PROVIDERS_FIRST_ENABLED.data[0].id, isEnabled: false, isPrimary: false }}
-      ${'sets a provider to be primary when it is the only one enabled'}                          | ${TEST_TRAINING_PROVIDERS_ALL_DISABLED.response}  | ${{ providerId: TEST_TRAINING_PROVIDERS_ALL_DISABLED.data[0].id, isEnabled: true, isPrimary: true }}
-      ${'sets the first other enabled provider to be primary when the primary one gets disabled'} | ${TEST_TRAINING_PROVIDERS_ALL_ENABLED.response}   | ${{ providerId: TEST_TRAINING_PROVIDERS_ALL_ENABLED.data[1].id, isEnabled: true, isPrimary: true }}
-    `('$description', async ({ initialProviderData, expectedMutationInput }) => {
-      createApolloProvider({
-        handlers: [
-          [securityTrainingProvidersQuery, jest.fn().mockResolvedValue(initialProviderData)],
-        ],
+    describe.each`
+      condition                               | outcome                                                  | initialProviderData                               | expectedMutationInput
+      ${'the provider gets disabled'}         | ${'sets the provider to be non-primary'}                 | ${TEST_TRAINING_PROVIDERS_FIRST_ENABLED.response} | ${{ providerId: TEST_TRAINING_PROVIDERS_FIRST_ENABLED.data[0].id, isEnabled: false, isPrimary: false }}
+      ${'a provider is the only one enabled'} | ${'sets that provider to be primary'}                    | ${TEST_TRAINING_PROVIDERS_ALL_DISABLED.response}  | ${{ providerId: TEST_TRAINING_PROVIDERS_ALL_DISABLED.data[0].id, isEnabled: true, isPrimary: true }}
+      ${'the primary provider gets disabled'} | ${'sets the first other enabled provider to be primary'} | ${TEST_TRAINING_PROVIDERS_ALL_ENABLED.response}   | ${{ providerId: TEST_TRAINING_PROVIDERS_ALL_ENABLED.data[1].id, isEnabled: true, isPrimary: true }}
+    `('when $condition, it $outcome', ({ initialProviderData, expectedMutationInput }) => {
+      beforeEach(async () => {
+        createApolloProvider({
+          handlers: [
+            [securityTrainingProvidersQuery, jest.fn().mockResolvedValue(initialProviderData)],
+          ],
+        });
+        jest.spyOn(apolloProvider.defaultClient, 'mutate');
+        createComponent();
+
+        await waitForQueryToBeLoaded();
+        await toggleFirstProvider();
       });
-      jest.spyOn(apolloProvider.defaultClient, 'mutate');
-      createComponent();
 
-      await waitForQueryToBeLoaded();
-      await toggleFirstProvider();
-
-      expect(apolloProvider.defaultClient.mutate).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          variables: {
-            input: expect.objectContaining({
-              ...expectedMutationInput,
-            }),
-          },
-        }),
-      );
+      it('sends the expected mutation input', () => {
+        expect(apolloProvider.defaultClient.mutate).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            variables: {
+              input: expect.objectContaining({
+                ...expectedMutationInput,
+              }),
+            },
+          }),
+        );
+      });
     });
   });
 

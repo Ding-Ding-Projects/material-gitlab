@@ -9,7 +9,9 @@ RSpec.describe RepositoryArchiveCleanUpService, feature_category: :source_code_m
     let(:sha) { "0" * 40 }
 
     it 'removes outdated archives and directories in a new-style path' do
-      in_directory_with_files("project-#{non_existing_record_id}/#{sha}", %w[tar tar.bz2 tar.gz zip], 3.hours) do |dirname, files|
+      in_directory_with_files(
+        "project-#{non_existing_record_id}/#{sha}", %w[tar tar.bz2 tar.gz zip], 3.hours
+      ) do |dirname, files|
         service.execute
 
         files.each { |filename| expect(File.exist?(filename)).to be_falsy }
@@ -19,7 +21,9 @@ RSpec.describe RepositoryArchiveCleanUpService, feature_category: :source_code_m
     end
 
     it 'removes outdated archives and directories in a versioned path' do
-      in_directory_with_files("project-#{non_existing_record_id}/#{sha}/@v2", %w[tar tar.bz2 tar.gz zip], 3.hours) do |dirname, files|
+      in_directory_with_files(
+        "project-#{non_existing_record_id}/#{sha}/@v2", %w[tar tar.bz2 tar.gz zip], 3.hours
+      ) do |dirname, files|
         service.execute
 
         files.each { |filename| expect(File.exist?(filename)).to be_falsy }
@@ -29,7 +33,7 @@ RSpec.describe RepositoryArchiveCleanUpService, feature_category: :source_code_m
     end
 
     it 'does not remove directories when they contain outdated non-archives' do
-      in_directory_with_files("project-#{non_existing_record_id}/#{sha}", %w[tar conf rb], 2.hours) do |dirname, files|
+      in_directory_with_files("project-#{non_existing_record_id}/#{sha}", %w[tar conf rb], 2.hours) do |dirname, _files|
         service.execute
 
         expect(File.directory?(dirname)).to be_truthy
@@ -37,7 +41,9 @@ RSpec.describe RepositoryArchiveCleanUpService, feature_category: :source_code_m
     end
 
     it 'does not remove in-date archives in a new-style path' do
-      in_directory_with_files("project-#{non_existing_record_id}/#{sha}", %w[tar tar.bz2 tar.gz zip], 1.hour) do |dirname, files|
+      in_directory_with_files(
+        "project-#{non_existing_record_id}/#{sha}", %w[tar tar.bz2 tar.gz zip], 1.hour
+      ) do |_dirname, files|
         service.execute
 
         files.each { |filename| expect(File.exist?(filename)).to be_truthy }

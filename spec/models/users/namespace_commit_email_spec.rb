@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Users::NamespaceCommitEmail, type: :model, feature_category: :source_code_management do
-  subject { build(:namespace_commit_email) }
+RSpec.describe Users::NamespaceCommitEmail, feature_category: :source_code_management do
+  subject(:namespace_commit_email) { build(:namespace_commit_email) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:user) }
@@ -28,11 +28,11 @@ RSpec.describe Users::NamespaceCommitEmail, type: :model, feature_category: :sou
       end
 
       context 'when subgroup' do
-        subject { build(:namespace_commit_email, namespace: create(:group, parent: root_group)) }
+        subject(:subgroup_email) { build(:namespace_commit_email, namespace: create(:group, parent: root_group)) }
 
         it 'is invalid and reports the relevant error' do
-          expect(subject).to be_invalid
-          expect(subject.errors[:namespace]).to include('must be a root group.')
+          expect(subgroup_email).to be_invalid
+          expect(subgroup_email.errors[:namespace]).to include('must be a root group.')
         end
       end
     end

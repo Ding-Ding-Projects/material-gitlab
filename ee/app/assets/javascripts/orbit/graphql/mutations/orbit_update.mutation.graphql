@@ -5,7 +5,9 @@ mutation orbitUpdate($input: OrbitUpdateInput!) {
       id
       name
       fullPath
-      knowledgeGraphEnabled
+      orbit {
+        enabled
+      }
     }
     errors
   }

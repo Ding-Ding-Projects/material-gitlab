@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::BitbucketImport::ParallelImporter, feature_category: :importers do
-  subject { described_class }
+  subject(:importer_class) { described_class }
 
   it { is_expected.to be_async }
 
@@ -15,13 +15,13 @@ RSpec.describe Gitlab::BitbucketImport::ParallelImporter, feature_category: :imp
         expect(metric).to receive(:track_start_import)
       end
 
-      subject.track_start_import(project)
+      importer_class.track_start_import(project)
     end
   end
 
   describe '#execute', :clean_gitlab_redis_shared_state do
     let_it_be_with_reload(:project) { create(:project) }
-    let(:importer) { subject.new(project) }
+    let(:importer) { importer_class.new(project) }
 
     before do
       create(:import_state, :started, project: project)
@@ -31,7 +31,7 @@ RSpec.describe Gitlab::BitbucketImport::ParallelImporter, feature_category: :imp
       expect(Gitlab::BitbucketImport::Stage::ImportRepositoryWorker)
         .to receive_message_chain(:with_status, :perform_async).with(project.id)
 
-      expect(importer.execute).to eq(true)
+      expect(importer.execute).to be(true)
     end
 
     it 'sets the JID in Redis' do

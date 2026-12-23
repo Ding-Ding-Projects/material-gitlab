@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Fork a Git repository when you want to contribute changes back to an upstream repository you don't have permission to contribute to directly.
 title: Update a fork
 ---
@@ -50,8 +50,9 @@ To update your fork from the command line:
 
 1. Update your fork:
 
-   1. In your local copy, check out the [default branch](../../user/project/repository/branches/default.md).
-      Replace `main` with the name of your default branch:
+   1. In your local copy, check out the branch you want to update, such as the
+      [default branch](../../user/project/repository/branches/default.md).
+      Replace `main` with the name of the branch:
 
       ```shell
       git checkout main
@@ -66,13 +67,15 @@ To update your fork from the command line:
       git fetch upstream
       ```
 
-   1. Pull the changes into your fork. Replace `main` with the name of the branch you're updating:
+   1. Pull the changes into your fork.
+      Replace `main` with the name of the upstream project's default branch:
 
       ```shell
       git pull upstream main
       ```
 
-   1. Push the changes to your fork repository on the server:
+   1. Push the changes to your fork repository on the server.
+      Replace `main` with the name of the branch you're updating:
 
       ```shell
       git push origin main

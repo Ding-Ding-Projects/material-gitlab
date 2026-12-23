@@ -23,6 +23,14 @@ module Ai
         true
       end
 
+      def credit_gated?(_model_ref)
+        false
+      end
+
+      def user_selected_model_credit_gated?(_model_ref)
+        false
+      end
+
       private
 
       attr_reader :feature_setting

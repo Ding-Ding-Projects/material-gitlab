@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Gitlab::Llm::Chain::Tools::EmbeddingsCompletion, feature_category: :duo_chat do
+RSpec.describe ::Gitlab::Llm::Chain::Tools::EmbeddingsCompletion, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be(:search_documents) { build_list(:vertex_gitlab_documentation, 2) }
 
   let(:question) { 'A question' }
   let(:answer) { 'The answer.' }
-  let(:logger) { instance_double('Gitlab::Llm::Logger') }
+  let(:logger) { instance_double(Gitlab::Llm::Logger) }
   let(:instance) { described_class.new(current_user: user, question: question, search_documents: search_documents) }
   let(:attrs) { search_documents.pluck(:id).map { |x| "CNT-IDX-#{x}" }.join(", ") }
   let(:completion_response) { { 'response' => "#{answer} ATTRS: #{attrs}" } }

@@ -1,4 +1,4 @@
-/* eslint-disable import/no-commonjs, max-classes-per-file */
+/* eslint-disable import-x/no-commonjs, max-classes-per-file */
 
 const { TestEnvironment } = require('jest-environment-jsdom');
 const { ErrorWithStack } = require('jest-util');
@@ -22,30 +22,19 @@ class CustomEnvironment extends TestEnvironment {
     this.jestConsoleWatcher = setupConsoleWatcher(this, context.console, {
       ignores: [
         /The updateQuery callback for fetchMore is deprecated/,
-        // TODO: Remove this and replace with localized calls to `ignoreVueConsoleWarnings`
+        // TODO: Remove this and ignore the warnings locally in the specs that cause them
         // https://gitlab.com/gitlab-org/gitlab/-/issues/396779#note_1788506238
-        /^\[Vue warn\]: Missing required prop/,
         /^\[Vue warn\]: Invalid prop/,
 
-        // pretty-format's ReactTestComponent plugin probes an unrelated `$$typeof` property
-        // on a reactive object while building a failed assertion's diff, which otherwise masks
-        // the real failure behind an unrelated console error.
-        /^\[Vue warn\]: Property or method ".*" is not defined on the instance but referenced during render/,
-        // @vue/compat's wording of the "unknown property accessed during render" warning.
-        /^\[Vue warn\]: Property .* was accessed during render but is not defined on instance/,
+        // When an assertion fails, Jest enumerates each value it compares or prints. Vue warns from
+        // its `ownKeys` trap when that value is a component instance, which would hide the diff.
+        /^\[Vue warn\]: Avoid app logic that relies on enumerating keys on a component instance/,
 
-        // Since @gitlab/ui 136.1.0 the toast plugin applies one shared mixin
-        // object, so a second `Vue.use(GlToastPlugin)` on a page warns. Around
-        // 76 modules still install the plugin, and any two of them loaded by
-        // the same spec collide.
-        // TODO: Remove once every component declares GlToastMixin instead.
-        // https://gitlab.com/gitlab-org/gitlab/-/issues/608169
-        /^\[Vue warn\]: Mixin has already been applied to target app/,
-
-        // TODO: Implement robust vue-demi switching logic.
-        // https://gitlab.com/groups/gitlab-org/-/epics/15340
-        /^\[Vue warn\]: \(deprecation GLOBAL_PRIVATE_UTIL\)/,
-        /^\[Vue warn\]: Slot ".*" invoked outside of the render function/,
+        // Pinia's Vue 2 plugin overwrites `pinia._a` with the current component instance on every
+        // `new Vue({ pinia })`, so a store's setup function looks for `runWithContext` there. No
+        // Vue instance defines it, and Pinia already falls back to running the callback directly
+        // when it is missing, so this warning does not signal an app bug.
+        /^\[Vue warn\]: Property (or method )?"runWithContext" (was accessed|is not defined)/,
       ],
       // TODO: Remove this and replace with localized calls to `useConsoleWatcherThrowsImmediately`
       // https://gitlab.com/gitlab-org/gitlab/-/issues/396779#note_1788506238

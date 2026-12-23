@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_workflow do
   include GraphqlHelpers
 
-  let(:merge_request) { create(:merge_request) }
+  let(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let(:user) { create(:user) }
   let(:query) { GraphQL::Query.new(empty_schema, document: nil, context: {}, variables: {}) }
   let(:context) { GraphQL::Query::Context.new(query: query, values: { current_user: user }) }
@@ -19,7 +19,7 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
     let(:arguments) { attributes }
     let(:mutated_merge_request) { subject[:merge_request] }
 
-    subject do
+    subject(:result) do
       mutation.resolve(project_path: merge_request.project.full_path, iid: merge_request.iid, **arguments)
     end
 
@@ -39,7 +39,7 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
           expect(mutated_merge_request).to eq(merge_request)
           expect(mutated_merge_request).to have_attributes(attributes)
           expect(mutated_merge_request.time_estimate).to eq(3600)
-          expect(subject[:errors]).to be_empty
+          expect(result[:errors]).to be_empty
         end
       end
 
@@ -78,8 +78,8 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
             expect { mutation.ready?(time_estimate: time_estimate) }
             .to raise_error(Gitlab::Graphql::Errors::ArgumentError,
               'timeEstimate must be greater than or equal to zero. ' \
-              'Remember that every new timeEstimate overwrites the previous value.')
-            expect { subject }.not_to change { merge_request.time_estimate }
+                'Remember that every new timeEstimate overwrites the previous value.')
+            expect { result }.not_to change { merge_request.time_estimate }
           end
         end
 
@@ -88,7 +88,7 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
 
           it 'resets the time estimate' do
             expect(mutated_merge_request.time_estimate).to eq(0)
-            expect(subject[:errors]).to be_empty
+            expect(result[:errors]).to be_empty
           end
         end
 
@@ -97,7 +97,7 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
 
           it 'updates the time estimate' do
             expect(mutated_merge_request.time_estimate).to eq(5400)
-            expect(subject[:errors]).to be_empty
+            expect(result[:errors]).to be_empty
           end
         end
       end
@@ -107,11 +107,11 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
 
         it 'returns a new merge request with merge_after' do
           expect(mutated_merge_request.merge_schedule.merge_after).to eq('2025-01-09T19:47:00.000Z')
-          expect(subject[:errors]).to be_empty
+          expect(result[:errors]).to be_empty
         end
       end
 
-      context 'the merge request is invalid' do
+      context 'when the merge request is invalid' do
         before do
           merge_request.allow_broken = true
           merge_request.update!(source_project: nil)
@@ -119,16 +119,16 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
 
         it 'returns error information, and changes were not applied' do
           expect(mutated_merge_request).not_to have_attributes(attributes)
-          expect(subject[:errors]).not_to be_empty
+          expect(result[:errors]).not_to be_empty
         end
       end
 
-      context 'our change is invalid' do
+      context 'when our change is invalid' do
         let(:attributes) { { target_branch: 'this is not a branch' } }
 
         it 'returns error information, and changes were not applied' do
           expect(mutated_merge_request).not_to have_attributes(attributes)
-          expect(subject[:errors]).not_to be_empty
+          expect(result[:errors]).not_to be_empty
         end
       end
 
@@ -136,7 +136,7 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
         let(:attributes) { { title: 'no, this title' } }
 
         it 'only changes the mentioned attributes' do
-          expect { subject }.not_to change { merge_request.reset.description }
+          expect { result }.not_to change { merge_request.reset.description }
 
           expect(mutated_merge_request).to have_attributes(attributes)
         end
@@ -181,7 +181,7 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
         let(:time_estimate) { '1e' }
 
         it 'raises an argument error' do
-          expect { subject }.to raise_error(
+          expect { ready }.to raise_error(
             Gitlab::Graphql::Errors::ArgumentError,
             'timeEstimate must be formatted correctly, for example `1h 30m`')
         end
@@ -191,7 +191,7 @@ RSpec.describe Mutations::MergeRequests::Update, feature_category: :code_review_
         let(:time_estimate) { '1d' }
 
         it 'returns true' do
-          expect(subject).to eq(true)
+          expect(ready).to be(true)
         end
       end
     end

@@ -1,6 +1,6 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlAlert, GlSprintf, GlIcon } from '@gitlab/ui';
+import { GlAlert, GlFormCheckbox, GlLink, GlSprintf, GlIcon } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -32,7 +32,7 @@ import {
   defaultPageInfo,
 } from 'ee_jest/security_orchestration/mocks/mock_apollo';
 
-describe('PolicyScope', () => {
+describe('ScopeSection', () => {
   let wrapper;
   let requestHandler;
 
@@ -65,6 +65,7 @@ describe('PolicyScope', () => {
     propsData,
     provide = {},
     handler = mockLinkedSppItemsResponse(),
+    stubs = {},
   } = {}) => {
     wrapper = shallowMountExtended(ScopeSection, {
       apolloProvider: createMockApolloProvider(handler),
@@ -86,6 +87,7 @@ describe('PolicyScope', () => {
         GlSprintf,
         SectionAlert,
         LoaderWithMessage,
+        ...stubs,
       },
     });
   };
@@ -300,6 +302,29 @@ describe('PolicyScope', () => {
     });
   });
 
+  describe('project selector level', () => {
+    it.each`
+      namespaceType              | expected
+      ${NAMESPACE_TYPES.GROUP}   | ${true}
+      ${NAMESPACE_TYPES.PROJECT} | ${false}
+    `(
+      'passes $expected for the linked groups projects on the $namespaceType level',
+      async ({ namespaceType, expected }) => {
+        const linkedItems = [
+          { id: '1', name: 'name1', fullPath: 'fullPath1', descendantGroups: { nodes: [] } },
+          { id: '2', name: 'name2', fullPath: 'fullPath2', descendantGroups: { nodes: [] } },
+        ];
+        createComponent({
+          provide: { namespaceType },
+          handler: createHandler({ projects: linkedItems }),
+        });
+        await waitForPromises();
+
+        expect(findProjectSelector().props('useLinkedGroupsProjects')).toBe(expected);
+      },
+    );
+  });
+
   describe('project level', () => {
     describe('security policy project', () => {
       const createComponentForSPP = async ({ provide = {} } = {}) => {
@@ -340,12 +365,16 @@ describe('PolicyScope', () => {
       });
 
       describe('project level with policy group scope', () => {
-        it('renders group selector when SPP has linked items', async () => {
-          await createComponentForSPP();
+        describe('when SPP has linked items', () => {
+          beforeEach(async () => {
+            await createComponentForSPP();
+          });
 
-          await findProjectScopeTypeDropdown().vm.$emit('select', ALL_PROJECTS_IN_LINKED_GROUPS);
-          expect(findGroupSelector().exists()).toBe(true);
-          expect(findGroupSelector().props('fullPath')).toBe('gitlab-org');
+          it('renders group selector', async () => {
+            await findProjectScopeTypeDropdown().vm.$emit('select', ALL_PROJECTS_IN_LINKED_GROUPS);
+            expect(findGroupSelector().exists()).toBe(true);
+            expect(findGroupSelector().props('fullPath')).toBe('gitlab-org');
+          });
         });
 
         it('selects policy group scope on project level for SPP', async () => {
@@ -365,17 +394,22 @@ describe('PolicyScope', () => {
           ]);
         });
 
-        it('does not render group selector when SPP has no linked items', async () => {
-          createComponent({
-            provide: {
-              namespaceType: NAMESPACE_TYPES.PROJECT,
-            },
+        describe('when SPP has no linked items', () => {
+          beforeEach(async () => {
+            createComponent({
+              provide: {
+                namespaceType: NAMESPACE_TYPES.PROJECT,
+              },
+            });
+            await waitForPromises();
           });
 
-          await waitForPromises();
-
-          expect(findProjectScopeTypeDropdown().exists()).toBe(false);
-          expect(findPolicyScopeProjectText().text()).toBe('Apply this policy to current project.');
+          it('does not render group selector', () => {
+            expect(findProjectScopeTypeDropdown().exists()).toBe(false);
+            expect(findPolicyScopeProjectText().text()).toBe(
+              'Apply this policy to current project.',
+            );
+          });
         });
       });
 
@@ -390,36 +424,42 @@ describe('PolicyScope', () => {
             expect(findDefaultScopeSelector().attributes('checked')).toBe('true');
           });
 
-          it('disables the scope dropdowns when default scope is set', () => {
-            expect(findProjectScopeTypeDropdown().exists()).toBe(true);
-            expect(findProjectScopeTypeDropdown().props('disabled')).toBe(true);
-            expect(findProjectSelector().props('disabled')).toBe(true);
+          describe('when default scope is set', () => {
+            it('disables the scope dropdowns', () => {
+              expect(findProjectScopeTypeDropdown().exists()).toBe(true);
+              expect(findProjectScopeTypeDropdown().props('disabled')).toBe(true);
+              expect(findProjectSelector().props('disabled')).toBe(true);
+            });
           });
 
-          it('enables the scope dropdowns when default scope is unchecked', async () => {
-            await findDefaultScopeSelector().vm.$emit('input', false);
-            expect(findProjectScopeTypeDropdown().props('disabled')).toBe(false);
-            expect(findProjectSelector().props('disabled')).toBe(false);
-          });
+          describe('when default scope is unchecked', () => {
+            it('enables the scope dropdowns', async () => {
+              await findDefaultScopeSelector().vm.$emit('input', false);
+              expect(findProjectScopeTypeDropdown().props('disabled')).toBe(false);
+              expect(findProjectSelector().props('disabled')).toBe(false);
+            });
 
-          it('adds the policy scope yaml when default scope is unchecked', async () => {
-            expect(wrapper.emitted('changed')).toEqual(undefined);
-            await findDefaultScopeSelector().vm.$emit('change');
-            expect(wrapper.emitted('changed')).toEqual([[{ projects: { excluding: [] } }]]);
+            it('adds the policy scope yaml', async () => {
+              expect(wrapper.emitted('changed')).toEqual(undefined);
+              await findDefaultScopeSelector().vm.$emit('change');
+              expect(wrapper.emitted('changed')).toEqual([[{ projects: { excluding: [] } }]]);
+            });
           });
 
           it('does not emit default policy scope on load', () => {
             expect(wrapper.emitted('changed')).toEqual(undefined);
           });
 
-          it('resets the selectors when default scope is checked', async () => {
-            await findDefaultScopeSelector().vm.$emit('change');
-            await findProjectScopeTypeDropdown().vm.$emit('select', SPECIFIC_PROJECTS);
-            expect(findProjectScopeTypeDropdown().props('selected')).toBe(SPECIFIC_PROJECTS);
+          describe('when default scope is checked', () => {
+            it('resets the selectors', async () => {
+              await findDefaultScopeSelector().vm.$emit('change');
+              await findProjectScopeTypeDropdown().vm.$emit('select', SPECIFIC_PROJECTS);
+              expect(findProjectScopeTypeDropdown().props('selected')).toBe(SPECIFIC_PROJECTS);
 
-            await findDefaultScopeSelector().vm.$emit('change', true);
-            expect(findProjectScopeTypeDropdown().props('selected')).toBe(ALL_PROJECTS_IN_GROUP);
-            expect(findProjectSelector().exists()).toBe(true);
+              await findDefaultScopeSelector().vm.$emit('change', true);
+              expect(findProjectScopeTypeDropdown().props('selected')).toBe(ALL_PROJECTS_IN_GROUP);
+              expect(findProjectSelector().exists()).toBe(true);
+            });
           });
         });
       });
@@ -482,21 +522,24 @@ describe('PolicyScope', () => {
       expect(findLoadingText().text()).toBe('Fetching the scope information.');
     });
 
-    it('shows error message when spp query fails', async () => {
-      createComponent({
-        provide: {
-          namespaceType: NAMESPACE_TYPES.PROJECT,
-        },
-        handler: jest.fn().mockRejectedValue({}),
+    describe('when spp query fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          provide: {
+            namespaceType: NAMESPACE_TYPES.PROJECT,
+          },
+          handler: jest.fn().mockRejectedValue({}),
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findErrorMessage().exists()).toBe(true);
-      expect(findErrorMessageText().text()).toBe(
-        'Failed to fetch the scope information. Please refresh the page to try again.',
-      );
-      expect(findIcon().props('name')).toBe('status_warning');
+      it('shows error message', () => {
+        expect(findErrorMessage().exists()).toBe(true);
+        expect(findErrorMessageText().text()).toBe(
+          'Failed to fetch the scope information. Please refresh the page to try again.',
+        );
+        expect(findIcon().props('name')).toBe('status_warning');
+      });
     });
 
     it('emits default policy scope on project level for SPP with multiple dependencies', async () => {
@@ -566,75 +609,87 @@ describe('PolicyScope', () => {
   describe('error message and validation', () => {
     const findScopeAlert = () => findSectionAlert().findComponent(GlAlert);
 
-    it('should show alert when compliance frameworks are empty', async () => {
-      createComponent({
-        propsData: {
-          policyScope: {
-            compliance_frameworks: [],
-          },
-        },
-      });
-
-      expect(findScopeAlert().exists()).toBe(false);
-      expect(findComplianceFrameworkSelector().props('showError')).toBe(false);
-
-      await findComplianceFrameworkSelector().vm.$emit('select', ['id1']);
-
-      expect(findScopeAlert().exists()).toBe(true);
-      expect(findComplianceFrameworkSelector().props('showError')).toBe(true);
-    });
-
-    it('should show alert when specific projects are empty', async () => {
-      createComponent({
-        propsData: {
-          policyScope: {
-            projects: {
-              including: [],
+    describe('when compliance frameworks are empty', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: {
+              compliance_frameworks: [],
             },
           },
-        },
+        });
       });
 
-      expect(findScopeAlert().exists()).toBe(false);
+      it('should show alert', async () => {
+        expect(findScopeAlert().exists()).toBe(false);
+        expect(findComplianceFrameworkSelector().props('showError')).toBe(false);
 
-      await findProjectSelector().vm.$emit('changed', { excluding: ['id1'] });
+        await findComplianceFrameworkSelector().vm.$emit('select', ['id1']);
 
-      expect(findScopeAlert().exists()).toBe(true);
-      expect(findSectionAlert().props()).toEqual({
-        complianceFrameworksEmpty: true,
-        isDirty: true,
-        isProjectsWithoutExceptions: true,
-        projectEmpty: true,
-        groupsEmpty: true,
-        projectScopeType: SPECIFIC_PROJECTS,
+        expect(findScopeAlert().exists()).toBe(true);
+        expect(findComplianceFrameworkSelector().props('showError')).toBe(true);
       });
     });
 
-    it('should show alert when excluding projects are empty', async () => {
-      createComponent({
-        propsData: {
-          policyScope: {
-            projects: {
-              excluding: [],
+    describe('when specific projects are empty', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: {
+              projects: {
+                including: [],
+              },
             },
           },
-        },
+        });
       });
 
-      expect(findScopeAlert().exists()).toBe(false);
+      it('should show alert', async () => {
+        expect(findScopeAlert().exists()).toBe(false);
 
-      await findProjectSelector().vm.$emit('select-exception-type', EXCEPT_PROJECTS);
-      await findProjectSelector().vm.$emit('changed', { excluding: ['id1'] });
+        await findProjectSelector().vm.$emit('changed', { excluding: ['id1'] });
 
-      expect(findScopeAlert().exists()).toBe(true);
+        expect(findScopeAlert().exists()).toBe(true);
+        expect(findSectionAlert().props()).toEqual({
+          complianceFrameworksEmpty: true,
+          isDirty: true,
+          isProjectsWithoutExceptions: true,
+          projectEmpty: true,
+          groupsEmpty: true,
+          projectScopeType: SPECIFIC_PROJECTS,
+        });
+      });
+    });
 
-      expect(findSectionAlert().props()).toEqual({
-        complianceFrameworksEmpty: true,
-        isDirty: true,
-        isProjectsWithoutExceptions: false,
-        projectEmpty: true,
-        groupsEmpty: true,
-        projectScopeType: ALL_PROJECTS_IN_GROUP,
+    describe('when excluding projects are empty', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: {
+              projects: {
+                excluding: [],
+              },
+            },
+          },
+        });
+      });
+
+      it('should show alert', async () => {
+        expect(findScopeAlert().exists()).toBe(false);
+
+        await findProjectSelector().vm.$emit('select-exception-type', EXCEPT_PROJECTS);
+        await findProjectSelector().vm.$emit('changed', { excluding: ['id1'] });
+
+        expect(findScopeAlert().exists()).toBe(true);
+
+        expect(findSectionAlert().props()).toEqual({
+          complianceFrameworksEmpty: true,
+          isDirty: true,
+          isProjectsWithoutExceptions: false,
+          projectEmpty: true,
+          groupsEmpty: true,
+          projectScopeType: ALL_PROJECTS_IN_GROUP,
+        });
       });
     });
   });
@@ -647,7 +702,7 @@ describe('PolicyScope', () => {
 
       it('has group scope type in scope dropdown', () => {
         expect(findProjectScopeTypeDropdown().props('items')).toEqual(
-          PROJECT_SCOPE_TYPE_LISTBOX_ITEMS.filter((i) => i.value !== SECURITY_CATEGORIES),
+          PROJECT_SCOPE_TYPE_LISTBOX_ITEMS,
         );
       });
 
@@ -801,7 +856,7 @@ describe('PolicyScope', () => {
 
       it('renders scope dropdown items', () => {
         expect(findProjectScopeTypeDropdown().props('items')).toEqual(
-          CSP_SCOPE_TYPE_WITHOUT_GROUP_LISTBOX_ITEMS.filter((i) => i.value !== SECURITY_CATEGORIES),
+          CSP_SCOPE_TYPE_WITHOUT_GROUP_LISTBOX_ITEMS,
         );
       });
 
@@ -908,26 +963,32 @@ describe('PolicyScope', () => {
         provide: { designatedAsCsp: true },
       });
 
-      expect(findProjectScopeTypeDropdown().props('items')).toEqual(
-        CSP_SCOPE_TYPE_LISTBOX_ITEMS.filter((i) => i.value !== SECURITY_CATEGORIES),
-      );
+      expect(findProjectScopeTypeDropdown().props('items')).toEqual(CSP_SCOPE_TYPE_LISTBOX_ITEMS);
     });
 
     describe('scope selection behavior', () => {
-      it('renders exception dropdown when instance scope is selected', async () => {
-        createComponent({ provide: { designatedAsCsp: true } });
+      describe('when instance scope is selected', () => {
+        beforeEach(() => {
+          createComponent({ provide: { designatedAsCsp: true } });
+        });
 
-        await findProjectScopeTypeDropdown().vm.$emit('select', ALL_PROJECTS_IN_GROUP);
+        it('renders exception dropdown', async () => {
+          await findProjectScopeTypeDropdown().vm.$emit('select', ALL_PROJECTS_IN_GROUP);
 
-        expect(findProjectSelector().exists()).toBe(true);
+          expect(findProjectSelector().exists()).toBe(true);
+        });
       });
 
-      it('updates toggle text when scope changes in CSP context', async () => {
-        createComponent({ provide: { designatedAsCsp: true } });
+      describe('when scope changes in CSP context', () => {
+        beforeEach(() => {
+          createComponent({ provide: { designatedAsCsp: true } });
+        });
 
-        await findProjectScopeTypeDropdown().vm.$emit('select', SPECIFIC_PROJECTS);
+        it('updates toggle text', async () => {
+          await findProjectScopeTypeDropdown().vm.$emit('select', SPECIFIC_PROJECTS);
 
-        expect(findProjectScopeTypeDropdown().props('toggleText')).toBe('specific projects');
+          expect(findProjectScopeTypeDropdown().props('toggleText')).toBe('specific projects');
+        });
       });
 
       it('handles select-group-exception-type event from ProjectSelector', async () => {
@@ -941,13 +1002,9 @@ describe('PolicyScope', () => {
   });
 
   describe('security categories scope', () => {
-    describe('when feature flag is enabled', () => {
+    describe('when the security_attributes_policy_scope experiment is enabled', () => {
       beforeEach(() => {
-        createComponent({
-          provide: {
-            glFeatures: { securityAttributesPolicyScope: true },
-          },
-        });
+        createComponent();
       });
 
       it('lists Security categories option in the scope-type dropdown', () => {
@@ -961,8 +1018,10 @@ describe('PolicyScope', () => {
         expect(categoryItem.text).toBe('security attributes');
       });
 
-      it('does not render AttributeRows when another scope type is selected', () => {
-        expect(findAttributeRows().exists()).toBe(false);
+      describe('when another scope type is selected', () => {
+        it('does not render AttributeRows', () => {
+          expect(findAttributeRows().exists()).toBe(false);
+        });
       });
 
       describe('when Security categories is selected', () => {
@@ -1008,20 +1067,24 @@ describe('PolicyScope', () => {
           ]);
         });
 
-        it('shows the alert when AttributeRows emits @error', async () => {
-          await findAttributeRows().vm.$emit('error');
+        describe('when AttributeRows emits @error', () => {
+          it('shows the alert', async () => {
+            await findAttributeRows().vm.$emit('error');
 
-          expect(findGlAlert().exists()).toBe(true);
+            expect(findGlAlert().exists()).toBe(true);
+          });
         });
 
-        it('clears the category scope when switching away to a structural type', async () => {
-          findAttributeRows().vm.$emit('changed', {
-            business_impact: { including: [{ id: 1 }] },
+        describe('when switching away to a structural type', () => {
+          it('clears the category scope', async () => {
+            findAttributeRows().vm.$emit('changed', {
+              business_impact: { including: [{ id: 1 }] },
+            });
+
+            await findProjectScopeTypeDropdown().vm.$emit('select', SPECIFIC_PROJECTS);
+
+            expect(wrapper.emitted('changed').at(-1)).toEqual([{ projects: { including: [] } }]);
           });
-
-          await findProjectScopeTypeDropdown().vm.$emit('select', SPECIFIC_PROJECTS);
-
-          expect(wrapper.emitted('changed').at(-1)).toEqual([{ projects: { including: [] } }]);
         });
       });
     });
@@ -1030,27 +1093,7 @@ describe('PolicyScope', () => {
       beforeEach(() => {
         createComponent({
           provide: {
-            glFeatures: { securityAttributesPolicyScope: true },
             enabledExperiments: [],
-          },
-        });
-      });
-
-      it('does not list Security categories in the scope-type dropdown', () => {
-        const items = findProjectScopeTypeDropdown().props('items');
-        expect(items.some((i) => i.value === SECURITY_CATEGORIES)).toBe(false);
-      });
-
-      it('does not render AttributeRows', () => {
-        expect(findAttributeRows().exists()).toBe(false);
-      });
-    });
-
-    describe('when feature flag is disabled', () => {
-      beforeEach(() => {
-        createComponent({
-          provide: {
-            glFeatures: { securityAttributesPolicyScope: false },
           },
         });
       });
@@ -1072,7 +1115,7 @@ describe('PolicyScope', () => {
             },
           },
           provide: {
-            glFeatures: { securityAttributesPolicyScope: false },
+            enabledExperiments: [],
           },
         });
 
@@ -1082,24 +1125,24 @@ describe('PolicyScope', () => {
     });
 
     describe('hydration', () => {
-      it('selects Security categories when policyScope has only category keys', async () => {
-        createComponent({
-          propsData: {
-            policyScope: {
-              business_impact: { including: [{ id: 1 }] },
+      describe('when policyScope has only category keys', () => {
+        beforeEach(async () => {
+          createComponent({
+            propsData: {
+              policyScope: {
+                business_impact: { including: [{ id: 1 }] },
+              },
             },
-          },
-          provide: {
-            glFeatures: { securityAttributesPolicyScope: true },
-          },
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findProjectScopeTypeDropdown().props('selected')).toBe(SECURITY_CATEGORIES);
-        expect(findAttributeRows().exists()).toBe(true);
-        expect(findAttributeRows().props('policyScope')).toEqual({
-          business_impact: { including: [{ id: 1 }] },
+        it('selects Security categories', () => {
+          expect(findProjectScopeTypeDropdown().props('selected')).toBe(SECURITY_CATEGORIES);
+          expect(findAttributeRows().exists()).toBe(true);
+          expect(findAttributeRows().props('policyScope')).toEqual({
+            business_impact: { including: [{ id: 1 }] },
+          });
         });
       });
 
@@ -1110,38 +1153,35 @@ describe('PolicyScope', () => {
               unrecognized_key: { including: [{ id: 1 }] },
             },
           },
-          provide: {
-            glFeatures: { securityAttributesPolicyScope: true },
-          },
         });
 
         expect(findProjectScopeTypeDropdown().props('selected')).toBe(ALL_PROJECTS_IN_GROUP);
         expect(findAttributeRows().exists()).toBe(false);
       });
 
-      it('selects a structural scope type when policyScope has structural keys', () => {
-        createComponent({
-          propsData: {
-            policyScope: {
-              projects: { including: [{ id: 'id1' }] },
+      describe('when policyScope has structural keys', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              policyScope: {
+                projects: { including: [{ id: 'id1' }] },
+              },
             },
-          },
-          provide: {
-            glFeatures: { securityAttributesPolicyScope: true },
-          },
+          });
         });
 
-        expect(findProjectScopeTypeDropdown().props('selected')).toBe(SPECIFIC_PROJECTS);
-        expect(findAttributeRows().exists()).toBe(false);
+        it('selects a structural scope type', () => {
+          expect(findProjectScopeTypeDropdown().props('selected')).toBe(SPECIFIC_PROJECTS);
+          expect(findAttributeRows().exists()).toBe(false);
+        });
       });
     });
 
-    describe('in CSP context with feature flag enabled', () => {
+    describe('in CSP context', () => {
       it('lists Security categories option with "security attributes" label', () => {
         createComponent({
           provide: {
             designatedAsCsp: true,
-            glFeatures: { securityAttributesPolicyScope: true },
           },
         });
 
@@ -1151,55 +1191,85 @@ describe('PolicyScope', () => {
         expect(categoryItem.text).toBe('security attributes');
       });
 
-      it('lists Security categories option when CSP has linked groups', () => {
-        createComponent({
-          provide: {
-            designatedAsCsp: true,
-            glFeatures: { securityAttributesPolicyScope: true },
-          },
-          propsData: { policyScope: { groups: { including: [{ id: 3 }] } } },
+      describe('when CSP has linked groups', () => {
+        beforeEach(() => {
+          createComponent({
+            provide: {
+              designatedAsCsp: true,
+            },
+            propsData: { policyScope: { groups: { including: [{ id: 3 }] } } },
+          });
         });
 
-        const items = findProjectScopeTypeDropdown().props('items');
-        expect(items.some((i) => i.value === SECURITY_CATEGORIES)).toBe(true);
+        it('lists Security categories option', () => {
+          const items = findProjectScopeTypeDropdown().props('items');
+          expect(items.some((i) => i.value === SECURITY_CATEGORIES)).toBe(true);
+        });
       });
 
-      it('shows "security attributes" as toggle text when selected', async () => {
-        createComponent({
-          provide: {
-            designatedAsCsp: true,
-            glFeatures: { securityAttributesPolicyScope: true },
-          },
+      describe('when selected', () => {
+        beforeEach(() => {
+          createComponent({
+            provide: {
+              designatedAsCsp: true,
+            },
+          });
         });
 
-        await findProjectScopeTypeDropdown().vm.$emit('select', SECURITY_CATEGORIES);
+        it('shows "security attributes" as toggle text', async () => {
+          await findProjectScopeTypeDropdown().vm.$emit('select', SECURITY_CATEGORIES);
 
-        expect(findProjectScopeTypeDropdown().props('toggleText')).toBe('security attributes');
-        expect(findAttributeRows().exists()).toBe(true);
+          expect(findProjectScopeTypeDropdown().props('toggleText')).toBe('security attributes');
+          expect(findAttributeRows().exists()).toBe(true);
+        });
       });
     });
 
     describe('when at project level', () => {
-      it('renders AttributeRows when Security categories is selected', async () => {
-        createComponent({
-          provide: {
-            namespaceType: NAMESPACE_TYPES.PROJECT,
-            glFeatures: { securityAttributesPolicyScope: true },
-          },
-          handler: mockLinkedSppItemsResponse({
-            projects: [
-              { id: '1', name: 'name1', fullPath: 'fullPath1' },
-              { id: '2', name: 'name2', fullPath: 'fullPath2' },
-            ],
-          }),
+      describe('when Security categories is selected', () => {
+        it('renders AttributeRows', async () => {
+          createComponent({
+            provide: {
+              namespaceType: NAMESPACE_TYPES.PROJECT,
+            },
+            handler: mockLinkedSppItemsResponse({
+              projects: [
+                { id: '1', name: 'name1', fullPath: 'fullPath1' },
+                { id: '2', name: 'name2', fullPath: 'fullPath2' },
+              ],
+            }),
+          });
+
+          await waitForPromises();
+
+          await findProjectScopeTypeDropdown().vm.$emit('select', SECURITY_CATEGORIES);
+
+          expect(findAttributeRows().exists()).toBe(true);
         });
-
-        await waitForPromises();
-
-        await findProjectScopeTypeDropdown().vm.$emit('select', SECURITY_CATEGORIES);
-
-        expect(findAttributeRows().exists()).toBe(true);
       });
+    });
+  });
+
+  describe('help link', () => {
+    beforeEach(async () => {
+      createComponent({
+        provide: { existingPolicy: { name: 'A' }, namespaceType: NAMESPACE_TYPES.PROJECT },
+        handler: createHandler({
+          projects: [
+            { id: '1', name: 'name1', fullPath: 'fullPath1', descendantGroups: { nodes: [] } },
+            { id: '2', name: 'name2', fullPath: 'fullPath2', descendantGroups: { nodes: [] } },
+          ],
+        }),
+        stubs: { GlFormCheckbox },
+      });
+
+      await waitForPromises();
+    });
+
+    it('links "How does scoping work?" to the security policies documentation', () => {
+      expect(wrapper.findComponent(GlLink).attributes('href')).toBe(
+        '/help/user/application_security/policies/_index.md',
+      );
     });
   });
 });

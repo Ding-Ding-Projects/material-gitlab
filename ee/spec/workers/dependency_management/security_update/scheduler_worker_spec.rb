@@ -4,7 +4,8 @@ require 'spec_helper'
 
 RSpec.describe DependencyManagement::SecurityUpdate::SchedulerWorker,
   feature_category: :dependency_management do
-  let_it_be(:pipeline) { create(:ci_pipeline) }
+  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: project.default_branch) }
 
   let(:event) { Sbom::SbomIngestedEvent.new(data: { pipeline_id: pipeline.id }) }
 
@@ -41,6 +42,18 @@ RSpec.describe DependencyManagement::SecurityUpdate::SchedulerWorker,
 
         expect(DependencyManagement::SecurityUpdate::SchedulerService)
           .to have_received(:execute).with(project: pipeline.project).once
+      end
+    end
+
+    context 'when the pipeline does not start a remediation run' do
+      let_it_be(:feature_pipeline) { create(:ci_pipeline, project: project, ref: 'feature') }
+
+      let(:event) { Sbom::SbomIngestedEvent.new(data: { pipeline_id: feature_pipeline.id }) }
+
+      it 'does not call SchedulerService' do
+        handle_event
+
+        expect(DependencyManagement::SecurityUpdate::SchedulerService).not_to have_received(:execute)
       end
     end
 

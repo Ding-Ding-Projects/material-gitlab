@@ -16,12 +16,14 @@ RSpec.describe 'User visits their profile', feature_category: :user_profile do
     expect(page).to have_content "This information will appear on your profile"
   end
 
-  it 'shows user readme' do
+  it 'shows user readme', :js do
     create(:project, :repository, :public, path: user.username, namespace: user.namespace)
 
     visit(user_path(user))
 
-    expect(find('.file-content')).to have_content('testme')
+    within_testid('blob-viewer-content') do
+      expect(page).to have_content('testme')
+    end
   end
 
   it 'hides empty user readme' do
@@ -39,7 +41,7 @@ RSpec.describe 'User visits their profile', feature_category: :user_profile do
 
     visit(user_path(user))
 
-    expect(page).not_to have_selector('.file-content')
+    expect(page).to have_no_css('#js-profile-readme')
   end
 
   context 'for tabs' do
@@ -118,7 +120,7 @@ RSpec.describe 'User visits their profile', feature_category: :user_profile do
       let_it_be(:project) { create(:project, :public) }
 
       before do
-        user.toggle_star(project)
+        Projects::ToggleStarService.new(project: project, current_user: user).execute
       end
 
       it_behaves_like 'shows expected content' do

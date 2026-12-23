@@ -106,13 +106,17 @@ describe('lineInlineFindingsAdapter', () => {
     resetHTMLFixture();
   });
 
-  it('does nothing when no findings have loaded', () => {
-    setupFixture();
-    mountWithAdapter();
+  describe('when no findings have loaded', () => {
+    beforeEach(() => {
+      setupFixture();
+      mountWithAdapter();
+    });
 
-    getSlots().forEach((slot) => {
-      expect(slot.dataset.inlineFindingsDecorated).toBeUndefined();
-      expect(getTrigger(slot)).toBe(null);
+    it('does nothing', () => {
+      getSlots().forEach((slot) => {
+        expect(slot.dataset.inlineFindingsDecorated).toBeUndefined();
+        expect(getTrigger(slot)).toBe(null);
+      });
     });
   });
 
@@ -172,21 +176,26 @@ describe('lineInlineFindingsAdapter', () => {
     expect(diffElement.dataset.inlineFindingsLoaded).toBe('true');
   });
 
-  it('does not reserve the gutter when SAST findings belong only to other files', async () => {
-    setupFixture();
-    mountWithAdapter();
-    const diffElement = document.querySelector('diff-file > div');
+  describe('when SAST findings belong only to other files', () => {
+    let diffElement;
 
-    sastFindings.value = {
-      added: [{ ...sastFinding(5), location: { file: 'other/file.rb', startLine: '5' } }],
-    };
-    await nextTick();
+    beforeEach(async () => {
+      setupFixture();
+      mountWithAdapter();
+      diffElement = document.querySelector('diff-file > div');
+      sastFindings.value = {
+        added: [{ ...sastFinding(5), location: { file: 'other/file.rb', startLine: '5' } }],
+      };
+      await nextTick();
+    });
 
-    expect(diffElement.dataset.inlineFindingsLoaded).toBeUndefined();
-    getSlots().forEach((slot) => expect(slot.dataset.inlineFindingsDecorated).toBeUndefined());
+    it('does not reserve the gutter', () => {
+      expect(diffElement.dataset.inlineFindingsLoaded).toBeUndefined();
+      getSlots().forEach((slot) => expect(slot.dataset.inlineFindingsDecorated).toBeUndefined());
+    });
   });
 
-  it('mounts the interactive dropdown only when the line is clicked', async () => {
+  it('mounts the interactive dropdown only on a line click', async () => {
     setupFixture();
     mountWithAdapter();
 
@@ -200,6 +209,20 @@ describe('lineInlineFindingsAdapter', () => {
 
     expect(typeof slot5.destroyFindings).toBe('function');
     expect(getTrigger(slot5)).toBe(null);
+  });
+
+  it('keeps the toggle class and focus on the opened dropdown', async () => {
+    setupFixture();
+    mountWithAdapter();
+
+    setCodeQuality({ [newPath]: [{ line: 5, description: 'Method too long', severity: 'major' }] });
+    await nextTick();
+
+    const [slot5] = getSlots();
+    clickSlot(slot5);
+
+    expect(slot5.firstElementChild.classList).toContain('rd-inline-findings-toggle');
+    expect(slot5.contains(document.activeElement)).toBe(true);
   });
 
   it('decorates lines revealed by EXPANDED_LINES', async () => {
@@ -233,14 +256,17 @@ describe('lineInlineFindingsAdapter', () => {
     expect(getTrigger(slot7)).not.toBe(null);
   });
 
-  it('does nothing when the file has no newPath', () => {
-    setupFixture({ filePath: '' });
-    mountWithAdapter();
+  describe('when the file has no newPath', () => {
+    beforeEach(() => {
+      setupFixture({ filePath: '' });
+      mountWithAdapter();
+      setCodeQuality({ '': [{ line: 5, description: 'x', severity: 'major' }] });
+    });
 
-    setCodeQuality({ '': [{ line: 5, description: 'x', severity: 'major' }] });
-
-    getSlots().forEach((slot) => {
-      expect(slot.dataset.inlineFindingsDecorated).toBeUndefined();
+    it('does nothing', () => {
+      getSlots().forEach((slot) => {
+        expect(slot.dataset.inlineFindingsDecorated).toBeUndefined();
+      });
     });
   });
 });

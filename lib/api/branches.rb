@@ -4,20 +4,23 @@ require 'mime/types'
 
 module API
   class Branches < ::API::Base
+    include ::API::Concerns::McpAccess
     include PaginationParams
     include APIGuard
 
     BRANCH_ENDPOINT_REQUIREMENTS = ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS.merge(branch: ::API::NO_SLASH_URL_PART_REGEX)
 
     allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? || request.post? }
+    allow_mcp_access_read
 
     after_validation { content_type "application/json" }
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     before do
       require_repository_enabled!
       authorize_read_code!
+      verify_pagination_params!
     end
 
     rescue_from Gitlab::Git::Repository::NoRepository do
@@ -26,9 +29,9 @@ module API
 
     helpers do
       params :filter_params do
-        optional :search, type: String, desc: 'Return list of branches matching the search criteria'
-        optional :regex, type: String, desc: 'Return list of branches matching the regex'
-        optional :sort, type: String, desc: 'Return list of branches sorted by the given field', values: %w[name_asc updated_asc updated_desc]
+        optional :search, type: String, desc: 'Return branches containing the search string. Use `^term` to find branches that begin with `term`, and `term$` to find branches that end with `term`.'
+        optional :regex, type: String, desc: 'Return branches with names matching an [RE2](https://github.com/google/re2/wiki/Syntax) regular expression. Cannot be used together with `search`.'
+        optional :sort, type: String, desc: 'Sort results by the specified field and direction.', values: %w[name_asc updated_asc updated_desc]
       end
 
       def build_branches_finder(repository, params)
@@ -45,16 +48,20 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all repository branches' do
         detail 'Lists all repository branches from a specified project, sorted alphabetically by name. Search by ' \
           'name, or use regular expressions to find specific branch patterns. Returns detailed information about the ' \
-          'branch, including its protection status, merge status, and commit details.'
+          'branch, including its protection status, merge status, and commit details. This endpoint can be ' \
+          'accessed without authentication if the repository is publicly accessible.'
         success Entities::Branch
         success code: 200, model: Entities::Branch
-        failure [{ code: 404, message: '404 Project Not Found' }]
+        failure [
+          { code: 404, message: '404 Project Not Found' },
+          { code: 422, message: 'Unprocessable entity' }
+        ]
         tags %w[branches]
         is_array true
       end
@@ -62,12 +69,26 @@ module API
         use :pagination
         use :filter_params
 
-        optional :page_token, type: String, desc: 'Name of branch to start the pagination from'
+        optional :page_token, type: String,
+          desc: 'Token for the next page of results, from the `Link` header of the previous response. ' \
+            'Do not create or edit this token. Used for keyset pagination.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, job_token_policies: :read_repositories,
         allow_public_access_for_enabled_project_features: :repository,
         permissions: :read_branch, boundary_type: :project
+      route_setting :mcp,
+        tool_name: :list_branches,
+        toolset: :repository,
+        description: 'List the branches of a GitLab project, sorted by name, with optional name filtering via ' \
+          'search. Returns each branch name with its protection and merge status and its latest commit. ' \
+          'Reads from GitLab, not the local checkout: for the branch you have checked out locally, use ' \
+          'local git instead. To create a ' \
+          'branch, use add_branch. To see the commits on a branch, use list_commits. Results are paginated ' \
+          'with page and per_page.',
+        params: [:id, :search, :page, :per_page],
+        annotations: { title: 'List branches', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+        resource_name: 'project'
       get ':id/repository/branches', urgency: :low do
         cache_action([user_project, :branches, current_user, declared_params], expires_in: 30.seconds) do
           repository = user_project.repository
@@ -95,18 +116,21 @@ module API
             }
           )
         end
+      rescue Gitlab::Git::InvalidPageToken => e
+        unprocessable_entity!(e.message)
       rescue RegexpError
         render_api_error!('Regex is invalid', 400)
       end
 
       params do
-        requires :branch, type: String, desc: 'The name of the branch'
+        requires :branch, type: String, desc: 'URL-encoded name of the branch.'
       end
       resource ':id/repository/branches/:branch', requirements: BRANCH_ENDPOINT_REQUIREMENTS do
         params do
-          requires :branch, type: String, desc: 'The name of the branch'
+          requires :branch, type: String, desc: 'URL-encoded name of the branch.'
         end
         desc 'Check if a branch exists' do
+          detail 'Checks whether a branch exists in the repository, without returning the branch.'
           success [{ code: 204, message: 'No Content' }]
           failure [{ code: 404, message: 'Not Found' }]
           tags %w[branches]
@@ -116,7 +140,8 @@ module API
           user_project.repository.branch_exists?(params[:branch]) ? no_content! : not_found!
         end
         desc 'Retrieve a repository branch' do
-          detail 'Retrieves a specified project repository branch.'
+          detail 'Retrieves a specified project repository branch. This endpoint can be accessed without ' \
+            'authentication if the repository is publicly accessible.'
           success Entities::Branch
           success code: 200, model: Entities::Branch
           failure [{ code: 404, message: 'Branch Not Found' }, { code: 404, message: 'Project Not Found' }]
@@ -135,15 +160,17 @@ module API
       # in `gitlab-org/gitlab-ce!5081`. The API interface has not been changed (to maintain compatibility),
       # but it works with the changed data model to infer `developers_can_merge` and `developers_can_push`.
       desc 'Protect a single branch' do
+        detail 'Protects a single branch, or updates its protection if it is already protected. Only users with ' \
+          'the Maintainer role can push or merge unless `developers_can_push` or `developers_can_merge` is `true`.'
         success Entities::Branch
         success code: 200, model: Entities::Branch
         failure [{ code: 404, message: '404 Branch Not Found' }]
         tags %w[branches]
       end
       params do
-        requires :branch, type: String, desc: 'The name of the branch', allow_blank: false
-        optional :developers_can_push, type: Boolean, desc: 'Flag if developers can push to that branch'
-        optional :developers_can_merge, type: Boolean, desc: 'Flag if developers can merge to that branch'
+        requires :branch, type: String, desc: 'Name of the branch.', allow_blank: false
+        optional :developers_can_push, type: Boolean, desc: 'If `true`, allows developers to push to the branch.'
+        optional :developers_can_merge, type: Boolean, desc: 'If `true`, allows developers to merge to the branch.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :create_protected_branch, boundary_type: :project
@@ -178,13 +205,14 @@ module API
 
       # Note: This API will be deprecated in favor of the protected branches API.
       desc 'Unprotect a single branch' do
+        detail 'Removes the protection from a single protected branch.'
         success Entities::Branch
         success code: 200, model: Entities::Branch
         failure [{ code: 404, message: '404 Project Not Found' }, { code: 404, message: '404 Branch Not Found' }]
         tags %w[branches]
       end
       params do
-        requires :branch, type: String, desc: 'The name of the branch', allow_blank: false
+        requires :branch, type: String, desc: 'Name of the branch.', allow_blank: false
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :delete_protected_branch, boundary_type: :project
@@ -194,7 +222,9 @@ module API
         branch = find_branch!(params[:branch])
         protected_branch = user_project.protected_branches.find_by(name: branch.name)
 
-        ::ProtectedBranches::DestroyService.new(user_project, current_user).execute(protected_branch) if protected_branch
+        if protected_branch
+          ::ProtectedBranches::DestroyService.new(user_project, current_user).execute(protected_branch)
+        end
 
         present branch, with: Entities::Branch, current_user: current_user, project: user_project
       end
@@ -208,15 +238,16 @@ module API
         tags %w[branches]
       end
       params do
-        requires :branch, type: String, desc: 'The name of the branch', allow_blank: false
-        requires :ref, type: String, desc: 'Create branch from commit sha or existing branch', allow_blank: false
+        requires :branch, type: String, desc: 'Name of the branch.', allow_blank: false
+        requires :ref, type: String, desc: 'Branch name or commit SHA to create the branch from.', allow_blank: false
+        optional :skip_ci, type: Boolean, default: false, desc: 'Skip CI for the new branch, subject to CI/CD policies.'
       end
       route_setting :authorization, permissions: :create_branch, boundary_type: :project
       post ':id/repository/branches' do
         authorize_push_project
 
         result = ::Branches::CreateService.new(user_project, current_user)
-                 .execute(params[:branch], params[:ref])
+                 .execute(params[:branch], params[:ref], skip_ci: params[:skip_ci])
 
         if result[:status] == :success
           present result[:branch],
@@ -229,13 +260,17 @@ module API
       end
 
       desc 'Delete a repository branch' do
-        detail 'Deletes a specified branch from the repository.'
+        detail 'Deletes a specified branch from the repository. If an error occurs, the response includes a ' \
+          'message that explains it. Deleting a branch does not completely erase all related data. Some ' \
+          'information persists to maintain project history and to support recovery processes.'
         success code: 204
         failure [{ code: 404, message: 'Branch Not Found' }]
         tags %w[branches]
       end
       params do
-        requires :branch, type: String, desc: 'The name of the branch', allow_blank: false
+        requires :branch, type: String, allow_blank: false,
+          desc: 'URL-encoded name of the branch. Cannot be the default branch. Only users with the Maintainer or ' \
+            'Owner role can delete a protected branch.'
       end
       route_setting :authorization, permissions: :delete_branch, boundary_type: :project
       delete ':id/repository/branches/:branch', requirements: BRANCH_ENDPOINT_REQUIREMENTS do
@@ -249,21 +284,27 @@ module API
           result = ::Branches::DeleteService.new(user_project, current_user)
                     .execute(params[:branch])
 
-          if result.error?
-            render_api_error!(result.message, result.http_status)
-          end
+          render_api_error!(result.message, result.http_status) if result.error?
         end
       end
 
       desc 'Delete all merged branches' do
-        detail 'Deletes all branches that are merged into the default branch for a project.'
+        detail 'Deletes all branches that are merged into the default branch for a project. Protected branches ' \
+          'are not deleted. This endpoint is rate-limited for each user. On GitLab.com, each user can make 60 ' \
+          'requests every minute. The limit is shared with deleting merged branches in the UI. An administrator ' \
+          'can change the limit with the `delete_merged_branches_limit` application setting. This rate limit is ' \
+          'behind a feature flag named `delete_merged_branches_rate_limit`, disabled by default.'
         success code: 202, message: '202 Accepted'
-        failure [{ code: 404, message: '404 Project Not Found' }]
+        failure [
+          { code: 404, message: '404 Project Not Found' },
+          { code: 429, message: '429 Too Many Requests' }
+        ]
         tags %w[branches]
       end
       route_setting :authorization, permissions: :delete_merged_branch, boundary_type: :project
       delete ':id/repository/merged_branches' do
         authorize_push_project
+        check_rate_limit!(:delete_merged_branches, scope: { user: current_user })
 
         ::Branches::DeleteMergedService.new(user_project, current_user).async_execute
 

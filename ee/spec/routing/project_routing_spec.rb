@@ -7,7 +7,7 @@ RSpec.describe 'EE-specific project routing' do
     allow(Project).to receive(:find_by_full_path).with('gitlab/gitlabhq', any_args).and_return(true)
   end
 
-  describe Projects::RequirementsManagement::RequirementsController, 'routing', type: :routing do
+  describe Projects::RequirementsManagement::RequirementsController, 'routing' do
     it "to #index" do
       expect(get("/gitlab/gitlabhq/-/requirements_management/requirements")).to route_to('projects/requirements_management/requirements#index', namespace_id: 'gitlab', project_id: 'gitlabhq')
     end
@@ -16,7 +16,7 @@ RSpec.describe 'EE-specific project routing' do
   # project_vulnerability_feedback  GET    /:project_id/vulnerability_feedback(.:format)     projects/vulnerability_feedback#index
   #                                 POST   /:project_id/vulnerability_feedback(.:format)     projects/vulnerability_feedback#create
   # project_vulnerability_feedback  DELETE /:project_id/vulnerability_feedback/:id(.:format) projects/vulnerability_feedback#destroy
-  describe Projects::VulnerabilityFeedbackController, 'routing', type: :routing do
+  describe Projects::VulnerabilityFeedbackController, 'routing' do
     it "to #index" do
       expect(get("/gitlab/gitlabhq/-/vulnerability_feedback")).to route_to('projects/vulnerability_feedback#index', namespace_id: 'gitlab', project_id: 'gitlabhq')
     end
@@ -59,7 +59,7 @@ RSpec.describe 'EE-specific project routing' do
     end
   end
 
-  describe Projects::Integrations::Jira::IssuesController, 'routing', type: :routing do
+  describe Projects::Integrations::Jira::IssuesController, 'routing' do
     it "to #index" do
       expect(get("/gitlab/gitlabhq/-/integrations/jira/issues")).to route_to('projects/integrations/jira/issues#index', namespace_id: 'gitlab', project_id: 'gitlabhq')
     end
@@ -99,7 +99,7 @@ RSpec.describe 'EE-specific project routing' do
     end
   end
 
-  describe Projects::Settings::ServiceAccountsController, 'routing', type: :routing do
+  describe Projects::Settings::ServiceAccountsController, 'routing' do
     it "to #index" do
       expect(get("/gitlab/gitlabhq/-/settings/service_accounts")).to route_to(
         'projects/settings/service_accounts#index',
@@ -134,6 +134,32 @@ RSpec.describe 'EE-specific project routing' do
         namespace_id: 'gitlab',
         project_id: 'gitlabhq',
         vueroute: 'agent-sessions/1'
+      )
+    end
+
+    it 'routes governance to automate/governance#index, not the catch-all' do
+      expect(get('/gitlab/gitlabhq/-/automate/governance')).to route_to(
+        'projects/automate/governance#index',
+        namespace_id: 'gitlab',
+        project_id: 'gitlabhq'
+      )
+    end
+
+    it 'routes skills to duo_agents_platform#show' do
+      expect(get('/gitlab/gitlabhq/-/automate/skills')).to route_to(
+        'projects/duo_agents_platform#show',
+        namespace_id: 'gitlab',
+        project_id: 'gitlabhq',
+        vueroute: 'skills'
+      )
+    end
+
+    it 'routes skills/:id to duo_agents_platform#show' do
+      expect(get('/gitlab/gitlabhq/-/automate/skills/1')).to route_to(
+        'projects/duo_agents_platform#show',
+        namespace_id: 'gitlab',
+        project_id: 'gitlabhq',
+        vueroute: 'skills/1'
       )
     end
   end

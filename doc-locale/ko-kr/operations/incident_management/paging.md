@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab에서 알림 및 페이징을 구성하고, Slack, 이메일, 그리고 온콜 응답자를 위한 에스컬레이션 정책을 포함하여 경고 및 인시던트를 관리합니다."
 title: 페이징 및 알림
 ---

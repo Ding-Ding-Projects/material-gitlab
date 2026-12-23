@@ -4,7 +4,7 @@ require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Proxy do
   describe '.detect_proxy' do
-    subject { described_class.detect_proxy }
+    subject(:proxies) { described_class.detect_proxy }
 
     context 'without any existing proxies' do
       before do
@@ -12,7 +12,7 @@ RSpec.describe Gitlab::Proxy do
       end
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(proxies).to be_empty
       end
     end
 
@@ -26,9 +26,9 @@ RSpec.describe Gitlab::Proxy do
 
       it 'returns a list of existing proxies' do
         aggregate_failures 'list of proxies' do
-          expect(subject).to include('http_proxy')
-          expect(subject).to include('HTTPS_PROXY')
-          expect(subject).not_to include('http_notaproxy')
+          expect(proxies).to include('http_proxy')
+          expect(proxies).to include('HTTPS_PROXY')
+          expect(proxies).not_to include('http_notaproxy')
         end
       end
     end

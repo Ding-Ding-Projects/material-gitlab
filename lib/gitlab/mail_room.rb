@@ -93,7 +93,8 @@ module Gitlab
         config[:log_path] = File.expand_path(config[:log_path], RAILS_ROOT_DIR)
 
         # override password/user from any encrypted secrets
-        if secrets = decrypted_secrets(config_key)
+        secrets = decrypted_secrets(config_key)
+        if secrets
           config[:password] = secrets[:password] if secrets[:password]
           config[:user] = secrets[:user] if secrets[:user]
         end
@@ -118,6 +119,16 @@ module Gitlab
         if gitlab_redis_queues.sentinels?
           config[:sentinels] = gitlab_redis_queues.sentinels
           config[:sentinel_password] = gitlab_redis_queues.sentinel_password
+        end
+
+        # Read the raw settings: mail_room builds the token itself, and #params
+        # needs classes that are not loaded in this process.
+        provider = gitlab_redis_queues.credentials_provider
+        if provider
+          provider = { provider: provider } unless provider.is_a?(Hash)
+          username = gitlab_redis_queues.username || provider[:username]
+          config[:redis_username] = username if username
+          config[:redis_credentials_provider] = provider.except(:username)
         end
 
         config

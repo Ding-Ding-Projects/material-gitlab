@@ -1,5 +1,4 @@
 <script>
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
 import groupRolesQuery from '../../graphql/group_roles.query.graphql';
 import RolesCrud from './roles_crud.vue';
@@ -8,7 +7,7 @@ import { showRolesFetchError, createNewCustomRoleOption } from './utils';
 export default {
   name: 'SaasGroupRolesCrud',
   components: { RolesCrud },
-  mixins: [glFeatureFlagsMixin(), glLicensedFeaturesMixin()],
+  mixins: [glLicensedFeaturesMixin()],
   inject: ['groupFullPath', 'newRolePath'],
   data() {
     return {

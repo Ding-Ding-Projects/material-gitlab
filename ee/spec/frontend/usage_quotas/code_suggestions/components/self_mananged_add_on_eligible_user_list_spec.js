@@ -217,12 +217,15 @@ describe('Add On Eligible User List', () => {
         );
       });
 
-      it('clears error alert when dismissed', async () => {
-        findAddOnEligibleUsersFetchError().vm.$emit('dismiss');
+      describe('when dismissed', () => {
+        beforeEach(async () => {
+          findAddOnEligibleUsersFetchError().vm.$emit('dismiss');
+          await nextTick();
+        });
 
-        await nextTick();
-
-        expect(findAddOnEligibleUsersFetchError().exists()).toBe(false);
+        it('clears error alert', () => {
+          expect(findAddOnEligibleUsersFetchError().exists()).toBe(false);
+        });
       });
     });
   });

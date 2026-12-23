@@ -101,6 +101,7 @@ func (s *errorPageResponseWriter) writeHTML() (string, []byte) {
 
 		// check if custom error page exists, serve this page instead
 		cleanPath := filepath.Clean(errorPageFile)
+		// #nosec G703 -- s.path is the configured document root and s.status is an int.
 		if data, err := os.ReadFile(cleanPath); err == nil {
 			return "text/html; charset=utf-8", data
 		}

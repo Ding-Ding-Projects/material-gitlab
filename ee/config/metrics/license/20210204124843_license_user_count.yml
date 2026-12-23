@@ -1,7 +1,7 @@
 ---
 key_path: license_user_count
 description: The number of seats included in the license
-product_group: provision
+product_group: entitlements
 product_categories:
 - plan_provisioning
 value_type: number

@@ -18,9 +18,9 @@ module Sbom
 
       attributes, vuln_ids = build_attributes_and_vulnerability_ids(result)
 
-      Sbom::OccurrencesVulnerability.upsert_all(attributes, unique_by: [:sbom_occurrence_id,
-        :vulnerability_id,
-        :project_id]
+      Sbom::OccurrencesVulnerability.insert_all(
+        attributes,
+        unique_by: [:sbom_occurrence_id, :vulnerability_id, :project_id]
       )
 
       ::Vulnerabilities::EsHelper.sync_elasticsearch(vuln_ids)
@@ -34,17 +34,16 @@ module Sbom
     def fetch_occurrence_data
       cte_sql = "WITH cte (uuid, purl_type, component_name, version, project_id, vulnerability_id) AS (#{cte_values})"
       select_sql = Sbom::Occurrence
-        .joins('INNER JOIN cte
-          ON cte.component_name = sbom_occurrences.component_name
-          AND cte.project_id = sbom_occurrences.project_id')
+        .joins('INNER JOIN cte ON cte.project_id = sbom_occurrences.project_id')
+        .joins('INNER JOIN sbom_components
+          ON sbom_components.id = sbom_occurrences.component_id
+          AND sbom_components.name = cte.component_name
+          AND cte.purl_type = sbom_components.purl_type')
         .joins('INNER JOIN sbom_component_versions
           ON sbom_component_versions.id = sbom_occurrences.component_version_id
           AND cte.version = sbom_component_versions.version')
-        .joins('INNER JOIN sbom_components
-          ON sbom_components.id = sbom_occurrences.component_id
-          AND cte.purl_type = sbom_components.purl_type')
         .joins('INNER JOIN vulnerabilities ON cte.vulnerability_id = vulnerabilities.id')
-        .select('cte.uuid', 'cte.project_id', 'sbom_occurrences.id').to_sql
+        .select('cte.uuid', 'cte.project_id', 'sbom_occurrences.id', 'vulnerabilities.finding_id').to_sql
 
       full_query = [cte_sql, select_sql].join("\n")
 
@@ -84,7 +83,8 @@ module Sbom
       {
         sbom_occurrence_id: data['id'],
         vulnerability_id: vulnerability_id,
-        project_id: data['project_id']
+        project_id: data['project_id'],
+        vulnerability_occurrence_id: data['finding_id']
       }
     end
   end

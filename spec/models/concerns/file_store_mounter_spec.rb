@@ -27,6 +27,7 @@ RSpec.describe FileStoreMounter, :aggregate_failures, feature_category: :shared 
       false  | :file
       false  | :signed_file
       true   | :signed_file
+      true   | :content_file
     end
 
     with_them do
@@ -53,7 +54,7 @@ RSpec.describe FileStoreMounter, :aggregate_failures, feature_category: :shared 
       let(:skip_store_file) { false }
       let(:file_field) { 'unknown' }
 
-      it do
+      it 'raises an ArgumentError naming the file_field' do
         expect { mount_file_store_uploader }.to raise_error(ArgumentError, 'file_field not allowed: unknown')
       end
     end

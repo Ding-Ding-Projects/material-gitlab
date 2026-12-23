@@ -52,6 +52,46 @@ RSpec.describe "Mutation.vulnerabilitiesDismiss", feature_category: :vulnerabili
         stub_licensed_features(security_dashboard: true)
       end
 
+      context 'with a granular token' do
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :dismiss_vulnerability do
+          let(:user) { current_user }
+          let(:boundary_object) { project }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+        end
+
+        context 'when a vulnerability belongs to a project the token does not cover' do
+          let_it_be(:other_project) { create(:project, maintainers: current_user) }
+          let_it_be(:other_vulnerability) { create(:vulnerability, :with_findings, project: other_project) }
+
+          let(:vulnerabilities) { [vulnerability_1, other_vulnerability] }
+
+          let(:pat) do
+            create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+              permissions: ::Authz::PermissionGroups::Assignable.preferred_for_permission(:dismiss_vulnerability).name)
+          end
+
+          it 'returns an access error and dismisses no vulnerability', :aggregate_failures do
+            expect { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+              .not_to change { ::Vulnerability.with_states(:dismissed).count }
+
+            expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+          end
+        end
+      end
+
+      context "when the comment exceeds the maximum length" do
+        let(:comment) { 'a' * (::Vulnerabilities::StateTransition::COMMENT_MAX_LENGTH + 1) }
+
+        it "returns a validation error and does not dismiss the vulnerabilities" do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .not_to change { Vulnerabilities::StateTransition.count }
+
+          expect(graphql_errors).to include(a_hash_including('message' => include('too long')))
+          expect(vulnerability_1.reload).not_to be_dismissed
+          expect(vulnerability_2.reload).not_to be_dismissed
+        end
+      end
+
       it "dismisses the vulnerabilities" do
         post_graphql_mutation(mutation, current_user: current_user)
 

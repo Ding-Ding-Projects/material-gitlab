@@ -3,14 +3,15 @@
 class Projects::PushRulesController < Projects::ApplicationController
   include RepositorySettingsRedirect
 
-  before_action :authorize_admin_push_rules!
+  before_action :authorize_create_push_rule!, unless: -> { project.push_rule }
+  before_action :authorize_update_push_rule!, if: -> { project.push_rule }
   before_action :check_push_rules_available!
 
   respond_to :html
 
   layout "project_settings"
 
-  feature_category :source_code_management
+  feature_category :repository_services
 
   def update
     service_response = PushRules::CreateOrUpdateService.new(
@@ -30,27 +31,18 @@ class Projects::PushRulesController < Projects::ApplicationController
 
   private
 
-  # Only allow a trusted parameter "white list" through.
   def push_rule_params
     allowed_fields = %i[deny_delete_tag commit_message_regex commit_message_negative_regex
       branch_name_regex author_email_regex
       member_check file_name_regex max_file_size prevent_secrets]
 
-    if can?(current_user, :change_reject_unsigned_commits, project)
-      allowed_fields << :reject_unsigned_commits
-    end
+    allowed_fields << :reject_unsigned_commits if can?(current_user, :change_reject_unsigned_commits, project)
 
-    if can?(current_user, :change_commit_committer_check, project)
-      allowed_fields << :commit_committer_check
-    end
+    allowed_fields << :commit_committer_check if can?(current_user, :change_commit_committer_check, project)
 
-    if can?(current_user, :change_commit_committer_name_check, project)
-      allowed_fields << :commit_committer_name_check
-    end
+    allowed_fields << :commit_committer_name_check if can?(current_user, :change_commit_committer_name_check, project)
 
-    if can?(current_user, :change_reject_non_dco_commits, project)
-      allowed_fields << :reject_non_dco_commits
-    end
+    allowed_fields << :reject_non_dco_commits if can?(current_user, :change_reject_non_dco_commits, project)
 
     params.require(:push_rule).permit(allowed_fields)
   end

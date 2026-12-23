@@ -5,6 +5,7 @@ module Mutations
     module EnvironmentDriverBindings
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdEnvironmentDriverBindingCreate'
+        feature_category :continuous_delivery
         description 'Creates a new versioned driver binding for a continuous deployment environment.'
 
         authorize :update_cd_environment

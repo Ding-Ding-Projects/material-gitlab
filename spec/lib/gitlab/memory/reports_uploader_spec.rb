@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Memory::ReportsUploader, :aggregate_failures do
+RSpec.describe Gitlab::Memory::ReportsUploader, :aggregate_failures, feature_category: :durability_metrics do
   let(:gcs_key) { 'test_gcs_key' }
   let(:gcs_project) { 'test_gcs_project' }
   let(:gcs_bucket) { 'test_gcs_bucket' }

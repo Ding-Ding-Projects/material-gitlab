@@ -8,7 +8,6 @@ module VirtualRegistries
 
         ignore_columns %i[username password], remove_with: '18.11', remove_after: '2026-03-14'
 
-        NPMJS_REGISTRY_URL = 'https://registry.npmjs.org'
         TRAILING_SLASHES_REGEX = %r{/+$}
 
         SAME_URL_AND_CREDENTIALS_ERROR = 'already has a remote upstream with the same url and credentials'

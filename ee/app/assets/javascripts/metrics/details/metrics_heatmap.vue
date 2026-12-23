@@ -1,6 +1,5 @@
 <script>
 import { GlHeatmap } from '@gitlab/ui/src/charts';
-import { s__ } from '~/locale';
 import { formatDate, convertNanoToMs } from '~/lib/utils/datetime_utility';
 
 // Histogram buckets are in (-Inf, +Inf) interval https://opentelemetry.io/docs/specs/otel/metrics/data-model/#histogram
@@ -9,9 +8,6 @@ export default {
   name: 'MetricsHeatmap',
   components: {
     GlHeatmap,
-  },
-  i18n: {
-    cancelledText: s__('ObservabilityMetrics|Metrics search has been cancelled.'),
   },
   props: {
     metricData: {
@@ -95,7 +91,7 @@ export default {
       };
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.chart?.off('mousemove', this.onMouseMove);
   },
   methods: {
@@ -143,14 +139,14 @@ export default {
       :option="chartOption"
       :show-tooltip="false"
       responsive
-      @chartItemClicked="chartItemClicked"
+      @chart-item-clicked="chartItemClicked"
       @created="chartCreated"
     />
     <div
       v-if="cancelled"
       class="gl-absolute gl-bottom-0 gl-left-0 gl-right-0 gl-top-0 gl-py-2 gl-text-center gl-text-lg gl-font-bold"
     >
-      <span>{{ $options.i18n.cancelledText }}</span>
+      <span>{{ s__('ObservabilityMetrics|Metrics search has been cancelled.') }}</span>
     </div>
   </div>
 </template>

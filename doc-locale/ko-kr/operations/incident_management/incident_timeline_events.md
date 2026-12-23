@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "인시던트를 보고, 생성하고, 편집하고, 해결하며, 인시던트 심각도, 상태 및 상향 보고 정책을 변경합니다."
 title: 타임라인 이벤트
 ---

@@ -16,4 +16,11 @@ RSpec.describe Types::UserStatusType do
 
     expect(described_class).to have_graphql_fields(*expected_fields).at_least
   end
+
+  it 'requires read_user_status on the user from a granular token', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:permissions]).to eq(%w[read_user_status])
+    expect(directive.arguments[:boundary_type]).to eq('user')
+  end
 end

@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Build and push container images to the container registry
 description: Build container images and push them to your GitLab registry with Docker commands or CI/CD pipelines.
 ---
@@ -37,6 +37,10 @@ You can use Docker commands to build and push container images to your container
 ## Use GitLab CI/CD
 
 Use [GitLab CI/CD](../../../ci/_index.md) to build, push, test, and deploy container images from the container registry.
+
+The CI/CD examples on this page use Docker-in-Docker, which requires `privileged` mode on the runner.
+If you cannot enable `privileged` mode, use a
+[Docker alternative](../../../ci/docker/using_docker_build.md#docker-alternatives).
 
 ### Configure your `.gitlab-ci.yml` file
 
@@ -140,9 +144,11 @@ build:
     - docker:24.0.5-dind
   script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
-    - docker build -t $CI_REGISTRY/group/project/image:latest .
-    - docker push $CI_REGISTRY/group/project/image:latest
+    - docker build -t $CI_REGISTRY/group/project/image:$CI_COMMIT_SHA .
+    - docker push $CI_REGISTRY/group/project/image:$CI_COMMIT_SHA
 ```
+
+Tagging the image with `$CI_COMMIT_SHA` gives each commit's image its own tag.
 
 You can use [CI/CD variables](../../../ci/variables/_index.md) in your `.gitlab-ci.yml` file. For example:
 

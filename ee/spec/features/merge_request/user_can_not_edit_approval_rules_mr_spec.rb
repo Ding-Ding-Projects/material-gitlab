@@ -21,8 +21,8 @@ RSpec.describe 'Merge request > User edits MR with approval rules', :js, feature
     click_button 'Approval rules'
 
     page.within(find_by_testid('mr-approval-rules')) do
-      expect(page).to have_selector('input[disabled]')
-      expect(page).not_to have_button('Add approval rule')
+      expect(page).to have_css('input[disabled]')
+      expect(page).to have_no_button('Add approval rule')
     end
   end
 

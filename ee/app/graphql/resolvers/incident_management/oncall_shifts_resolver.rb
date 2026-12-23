@@ -31,7 +31,7 @@ module Resolvers
       end
 
       # See https://gitlab.com/gitlab-org/gitlab/-/issues/324421
-      def self.complexity_multiplier(args)
+      def self.complexity_multiplier(_args)
         0.005
       end
     end

@@ -150,7 +150,7 @@ describe('RunnerUpdateForm', () => {
     beforeEach(async () => {
       createComponent({
         provide: {
-          glFeatures: {
+          glLicensedFeatures: {
             runnerMaintenanceNote: true,
           },
         },

@@ -6,10 +6,11 @@ module Mutations
       module InstanceEventTypeFilters
         class Create < BaseEventTypeFilters::BaseCreate
           graphql_name 'AuditEventsStreamingDestinationInstanceEventsAdd'
-          authorize :admin_instance_external_audit_events
+          authorize :update_audit_event_streaming_destination
 
           authorize_granular_token permissions: :update_audit_event_streaming_destination,
-            boundary: :instance, boundary_type: :instance
+            boundary: :instance, boundary_type: :instance,
+            assignable_when: [:admin]
 
           argument :destination_id, ::Types::GlobalIDType[::AuditEvents::InstanceExternalAuditEventDestination],
             required: true,

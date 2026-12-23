@@ -69,7 +69,7 @@ module QA
 
             expect(response.code).to eq(QA::Support::API::HTTP_STATUS_OK)
 
-            expect(response_body[:enabled]).to eq(false)
+            expect(response_body[:enabled]).to be(false)
             expect(response_body[:files_max_capacity]).to eq(1000)
             expect(response_body[:repos_max_capacity]).to eq(2000)
 

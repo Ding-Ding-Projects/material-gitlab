@@ -1,7 +1,7 @@
 ---
-stage: Security Risk Management
-group: Security Platform Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Governance
+group: Security Controls
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Security configuration
 description: Configuration, testing, compliance, scanning, and enablement.
 ---
@@ -19,8 +19,8 @@ becomes difficult to maintain at scale. For multiple projects or groups, shared 
 configuration provides easier management while still allowing some customization where needed.
 
 For example, if you have 10 projects with the same security scanning configuration applied manually,
-a single change must be made 10 times. If instead you create a shared CI/CD configuration, the
-single change only needs to be made once.
+a single change must be made 10 times.
+If instead you create a shared configuration, the single change only needs to be made once.
 
 ## Configure an individual project
 
@@ -34,10 +34,10 @@ To configure security scanning in an individual project, either:
 To manually enable security scanning of individual projects, either:
 
 - Enable individual security scanners.
-- Enable all security scanners by using AutoDevOps.
+- Enable all security scanners by using Auto DevOps.
 
-AutoDevOps provides a least-effort path to enabling most of the security scanners. However,
-customization options are limited, compared with enabling individual security scanners.
+Auto DevOps provides a least-effort path to enabling most of the security scanners.
+However, customization options are limited, compared with enabling individual security scanners.
 
 #### Enable individual security scanners
 
@@ -45,6 +45,9 @@ To enable individual security scanning tools with the option of customizing sett
 security scanner's templates to your `.gitlab-ci.yml` file.
 
 For instructions on how to enable individual security scanners, see their documentation.
+
+Pipeline secret detection with the `Jobs/Secret-Detection.gitlab-ci.yml` template is available in all tiers.
+For the capabilities that require GitLab Ultimate, see [pipeline secret detection availability](../secret_detection/pipeline/_index.md#availability).
 
 #### Enable security scanning by using Auto DevOps
 
@@ -116,12 +119,16 @@ documentation.
 To apply the same security scanning configuration to multiple projects, use one of the following
 methods:
 
-- [Scan execution policy](../policies/scan_execution_policies.md)
-- [Pipeline execution policy](../policies/pipeline_execution_policies.md)
+- [Security configuration profiles](../configuration/security_configuration_profiles.md):
+  Apply scanner settings to groups and projects without editing CI/CD files.
+- [Scan execution policies](../policies/scan_execution_policies.md):
+  Enforce GitLab security scans based on the security CI/CD templates.
+- [Pipeline execution policies](../policies/pipeline_execution_policies.md):
+  Enforce custom CI/CD jobs, including security scans, across multiple projects.
 
-Each of these methods allow a CI/CD configuration, including security scanning, to be defined once
-and applied to multiple projects and groups. These methods have several advantages over configuring
-each project individually, including:
+Scan execution policies and pipeline execution policies define a security scanning configuration
+once and apply it to multiple projects and groups.
+Policies have several advantages over configuring each project individually, including:
 
 - Configuration changes only have to be made once instead of for each project.
 - Permission to make configuration changes is restricted, providing separation of duties.
@@ -138,26 +145,35 @@ When customizing the security scanning configuration:
 - Test all customization of security scanning tools by using a merge request before merging changes
   to the default branch. Failure to do so can give unexpected results, including a large number of
   false positives.
-- [Include](../../../ci/yaml/_index.md#include) the scanning tool's CI/CD template. Don't copy the
-  content of the template.
+- [Include](../../../ci/yaml/_index.md#include) the scanning tool's CI/CD template.
+  Do not copy the content of the template.
 - Override values in the template only as needed. All other values are inherited from the template.
-- Use the stable edition of each template for production workflows. The stable edition changes less
-  often, and breaking changes are only made between major GitLab versions. The latest version
-  contains the most recent changes, but may have significant changes between minor GitLab versions.
+- Use the stable edition of each template for production workflows.
+  The stable edition changes less often, and breaking changes are only made between major
+  GitLab versions.
+  The latest version contains the most recent changes, but might have significant changes between
+  minor GitLab versions.
 
 ### Template editions
 
 GitLab application security tools have up to three template editions:
 
-- **Stable**: The stable template is the default. It offers a reliable and consistent application
-  security experience. You should use the stable template for most users and projects that require
-  stability and predictable behavior in their CI/CD pipelines.
-- **Latest**: The latest template is for those who want to access and test cutting-edge features. It
-  is identified by the word `latest` in the template's name. It is not considered stable and may
-  include breaking changes that are planned for the next major release. This template allows you to
-  try new features and updates before they become part of the stable release.
-- **Versioned**: A versioned template introduces breaking changes that are not backward compatible
-  with the stable template. Version templates have a version suffix (like `v2`, `v3`) in the
+Stable
+: The stable template is the default.
+  It offers a reliable and consistent application security experience.
+  You should use the stable template for most users and projects that require stability and
+  predictable behavior in their CI/CD pipelines.
+
+Latest
+: The latest template is for those who want to access and test cutting-edge features.
+  It is identified by the word `latest` in the template's name.
+  It is not considered stable and might include breaking changes that are planned for the next
+  major release.
+  Use this template to try new features and updates before they become part of the stable release.
+
+Versioned
+: A versioned template introduces breaking changes that are not backward compatible
+  with the stable template. Versioned templates have a version suffix (like `v2`, `v3`) in the
   template name. Each version is stable in its major version, but you must opt in to adopt it
   because of breaking changes. Only dependency scanning provides a versioned template
   (`Dependency-Scanning.v2.gitlab-ci.yml`), which runs
@@ -166,8 +182,8 @@ GitLab application security tools have up to three template editions:
   [migration guide](../dependency_scanning/migration_guide_to_sbom_based_scans.md).
 
 > [!note]
-> Don't mix **Stable** and **Latest** security templates in the same project. Mixing different security template editions can
-> cause both merge request and branch pipelines to run.
+> Do not mix stable and latest security templates in the same project.
+> Mixing different security template editions can cause both merge request and branch pipelines to run.
 
 ### Override the default registry base address
 
@@ -186,8 +202,11 @@ By default, the application security jobs are configured to run for branch pipel
 To use them with [merge request pipelines](../../../ci/pipelines/merge_request_pipelines.md),
 either:
 
-- Set the CI/CD variable `AST_ENABLE_MR_PIPELINES` to `"true"` ([introduced in 18.0](https://gitlab.com/gitlab-org/gitlab/-/issues/410880)) (Recommended)
-- Use the [`latest` edition template](#template-editions) which enables merge request pipelines by default.
+- Set the CI/CD variable `AST_ENABLE_MR_PIPELINES` to `"true"`,
+  [in GitLab 18.0 and later](https://gitlab.com/gitlab-org/gitlab/-/issues/410880).
+- Use the [`latest` edition template](#template-editions), which enables merge request pipelines by default.
+
+If either method works for your project, you should use the CI/CD variable.
 
 For example, to run both SAST and dependency scanning with merge request pipelines enabled, the following configuration is used:
 
@@ -202,9 +221,58 @@ variables:
 
 ### Use a custom scanning stage
 
-Security scanner templates use the predefined `test` stage by default. To have them instead run in
-a different stage, add the custom stage's name to the `stages:` section of the `.gitlab-ci.yml`
-file.
+Each security scanner template assigns its jobs to a stage. To run a scanner in a stage of your
+own:
+
+1. Add the stage to the `stages:` section of your `.gitlab-ci.yml` file.
+1. Set the stage of the scanner's jobs, as shown in the following table.
+
+Adding the stage to `stages:` does not move any job into it. The jobs stay in their default stage,
+and if that stage is not in `stages:`, the pipeline fails with an error like
+[`chosen stage test does not exist`](#error-chosen-stage-test-does-not-exist).
+
+| Scanner                         | Default stage | Where to set the stage |
+|---------------------------------|---------------|------------------------|
+| SAST                            | `test`        | The `sast` job. The SAST analyzer jobs extend it. |
+| Infrastructure as Code (IaC) scanning | `test`        | The `iac-sast` job. The `kics-iac-sast` job extends it. |
+| Pipeline secret detection       | `test`        | The `secret_detection` job. |
+| Dependency scanning             | `test`        | The `stage` input of the `Jobs/Dependency-Scanning.v2.gitlab-ci.yml` template. With the `Jobs/Dependency-Scanning.gitlab-ci.yml` template or its `latest` edition, the `dependency_scanning` job. The analyzer jobs take their stage from it. |
+| Container scanning              | `test`        | The `container_scanning` job. |
+| DAST                            | `dast`        | The `dast` job. |
+| API security testing            | `dast`        | The `api_security` job. |
+| Web API fuzz testing            | `fuzz`        | The `apifuzzer_fuzz` job. |
+
+For example, to run SAST, pipeline secret detection, dependency scanning, and container scanning in
+a stage named `security-scan`:
+
+```yaml
+stages:
+  - build
+  - security-scan
+  - deploy
+
+include:
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+    inputs:
+      stage: security-scan
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Container-Scanning.gitlab-ci.yml
+
+sast:
+  stage: security-scan
+
+secret_detection:
+  stage: security-scan
+
+container_scanning:
+  stage: security-scan
+```
+
+The dependency resolution jobs of the `Jobs/Dependency-Scanning.v2.gitlab-ci.yml` template run in the
+`.pre` stage, which is always available, so the example does not change them. To move them, set the
+template's `resolution_jobs_stage` input to a stage that comes before the stage of the
+`dependency-scanning` job. That job scans the files they generate.
 
 For more information about overriding security jobs, see:
 
@@ -226,7 +294,7 @@ This issue occurs when the stage used by the security scanning jobs isn't declar
 
 To resolve this, either:
 
-- Add a `test` stage in your `.gitlab-ci.yml`:
+- Add a `test` stage in your `.gitlab-ci.yml` file:
 
   ```yaml
   stages:

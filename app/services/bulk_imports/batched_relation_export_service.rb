@@ -23,7 +23,7 @@ module BulkImports
       @resolved_relation = portable.public_send(relation) # rubocop:disable GitlabSecurity/PublicSend
       @jid = jid
       @offline_export_id = offline_export_id
-      @config = FileTransfer.config_for(portable)
+      @config = FileTransfer.config_for(portable, offline: offline_export_id.present?)
     end
 
     def execute
@@ -32,7 +32,7 @@ module BulkImports
       log_export_restart if export.started? && export.batches.in_progress.present?
 
       start_export!
-      export.batches.destroy_all # rubocop: disable Cop/DestroyAll
+      export.remove_existing_batches!
       exported_count = enqueue_batch_exports
 
       # Record the totals that were actually enqueued. For the commit notes path, corrects the upfront
@@ -82,6 +82,11 @@ module BulkImports
     def finish_export!
       # Reached only when the relation is empty, so the totals are zero. Setting them explicitly
       # avoids a count query and resets any stale totals from a previous export attempt.
+      export.total_objects_count = 0
+
+      # Written before the transition so the offline export cannot finish without the metadata.
+      Import::Offline::Exports::WriteRelationMetadataService.new(export).execute
+
       update_export!('finish', total_objects_count: 0, batches_count: 0)
     end
 
@@ -154,7 +159,7 @@ module BulkImports
       cache_keys = export.batches.pluck(:id).map { |batch_id| self.class.cache_key(export.id, batch_id) }
       Gitlab::Cache::Import::Caching.del_multiple(cache_keys)
 
-      export.batches.destroy_all # rubocop: disable Cop/DestroyAll -- delete_all would nullify export_id (NOT NULL) instead of deleting rows, since the association has no `dependent:` option
+      export.remove_existing_batches!
     end
 
     def export_commit_notes_via_repo?

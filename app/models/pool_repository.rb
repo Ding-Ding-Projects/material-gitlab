@@ -5,6 +5,7 @@
 # repository on disk
 class PoolRepository < ApplicationRecord
   include Shardable
+  include ::Repositories::HasUuid
   include AfterCommitQueue
 
   belongs_to :source_project, class_name: 'Project'
@@ -19,7 +20,6 @@ class PoolRepository < ApplicationRecord
 
   validates :organization, presence: true
 
-  scope :by_source_project, ->(project) { where(source_project: project) }
   scope :by_disk_path, ->(disk_path) { where(disk_path: disk_path) }
   scope :by_disk_path_and_shard_name, ->(disk_path, shard_name) do
     by_disk_path(disk_path)
@@ -105,10 +105,31 @@ class PoolRepository < ApplicationRecord
     member_projects.id_not_in(repository.project.id).exists? || mark_obsolete
   end
 
+  def mark_obsolete_if_empty
+    mark_obsolete unless obsolete? || member_projects.exists?
+  end
+
+  # Clear membership before checking for remaining members, under a pool
+  # row lock, so concurrent leavers cannot both observe each other and
+  # skip mark_obsolete (https://gitlab.com/gitlab-org/gitlab/-/work_items/628444).
+  def remove_member(project)
+    with_lock do
+      # This compare-and-set protects a newer re-link to a different pool.
+      updated = Project.where(id: project.id, pool_repository_id: id).update_all(pool_repository_id: nil)
+
+      if updated > 0
+        project.pool_repository_id = nil
+        project.clear_attribute_changes([:pool_repository_id])
+      end
+
+      mark_obsolete unless member_projects.exists?
+    end
+  end
+
   def object_pool
     @object_pool ||= Gitlab::Git::ObjectPool.new(
       shard.name,
-      disk_path + '.git',
+      "#{disk_path}.git",
       source_project&.repository&.raw,
       source_project&.full_path
     )

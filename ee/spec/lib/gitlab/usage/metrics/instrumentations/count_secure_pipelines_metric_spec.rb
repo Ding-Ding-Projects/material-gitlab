@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountSecurePipelinesMetric, feature_category: :service_ping do
-  let(:error_rate) { Gitlab::Database::PostgresHll::BatchDistinctCounter::ERROR_RATE }
+  let(:error_rate) { 4.9 }
 
   let_it_be(:user) { create(:user, group_view: :security_dashboard, created_at: 3.days.ago) }
 
@@ -13,7 +13,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountSecurePipelinesMet
 
   before_all do
     travel_to(3.days.ago) do
-      ::Security::Scan.scan_types.except('cluster_image_scanning').each do |name, _|
+      ::Security::Scan.scan_types.except('cluster_image_scanning').each_key do |name|
         create(:ci_build, name: name.to_s, user: user)
       end
     end
@@ -35,7 +35,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountSecurePipelinesMet
       create(:ci_build, name: 'dast', user: user3)
     end
 
-    ::Security::Scan.scan_types.except('cluster_image_scanning').each do |name, _|
+    ::Security::Scan.scan_types.except('cluster_image_scanning').each_key do |name|
       it "has correct value for #{name}" do
         value = metric(name).value
 

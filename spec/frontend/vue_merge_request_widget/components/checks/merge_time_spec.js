@@ -9,61 +9,89 @@ import mergeTimeQuery from '~/vue_merge_request_widget/queries/states/merge_time
 
 Vue.use(VueApollo);
 
+const MR_PROPS = {
+  targetProjectFullPath: 'gitlab',
+  iid: '1',
+  targetBranch: 'main',
+};
+
+const MERGE_AFTER = '2024-10-17T18:23:00Z';
+const MERGE_BEFORE = '2024-10-18T09:00:00Z';
+
 let wrapper;
 
-function factory(propsData = {}) {
+function factory({ mrData = {}, check = { status: 'failed', identifier: 'merge_time' } } = {}) {
   const apolloProvider = createMockApollo([
     [
       mergeTimeQuery,
       jest.fn().mockResolvedValue({
         data: {
-          project: { id: 1, mergeRequest: { id: 1, mergeAfter: propsData.mr.mergeAfter } },
+          project: {
+            id: 1,
+            mergeRequest: {
+              id: 1,
+              mergeAfter: mrData.mergeAfter ?? null,
+              mergeBefore: mrData.mergeBefore ?? null,
+            },
+          },
         },
       }),
     ],
   ]);
 
   wrapper = mountExtended(MergeTimeComponent, {
-    propsData,
+    propsData: {
+      check,
+      mr: { ...MR_PROPS, ...mrData },
+    },
     apolloProvider,
   });
 }
 
 describe('Merge request merge checks merge time component', () => {
-  it('renders failure reason text', async () => {
-    factory({
-      check: { status: 'success', identifier: 'merge_time' },
-      mr: {
-        targetProjectFullPath: 'gitlab',
-        iid: '1',
-        targetBranch: 'main',
-        mergeAfter: '2024-10-17T18:23:00Z',
-      },
+  describe('failure reason text', () => {
+    it('renders merge_after-only message', async () => {
+      factory({ mrData: { mergeAfter: MERGE_AFTER } });
+      await waitForPromises();
+
+      expect(wrapper.text()).toBe('Merge must be after Oct 17, 2024, 6:23 PM');
     });
 
-    await waitForPromises();
+    it('renders both merge_after and merge_before message', async () => {
+      factory({ mrData: { mergeAfter: MERGE_AFTER, mergeBefore: MERGE_BEFORE } });
+      await waitForPromises();
 
-    expect(wrapper.text()).toBe('Cannot merge until Oct 17, 2024, 6:23 PM');
+      expect(wrapper.text()).toBe(
+        'Merge must be between Oct 17, 2024, 6:23 PM and Oct 18, 2024, 9:00 AM',
+      );
+    });
+
+    describe('when neither date is set', () => {
+      beforeEach(async () => {
+        factory({ mrData: {} });
+        await waitForPromises();
+      });
+
+      it('renders nothing', () => {
+        expect(wrapper.text()).toBe('');
+      });
+    });
   });
 
-  it.each`
-    status        | icon
-    ${'success'}  | ${'success'}
-    ${'failed'}   | ${'failed'}
-    ${'inactive'} | ${'neutral'}
-  `('renders $icon icon for $status result', async ({ status, icon }) => {
-    factory({
-      check: { status, identifier: 'merge_time' },
-      mr: {
-        targetProjectFullPath: 'gitlab',
-        iid: '1',
-        targetBranch: 'main',
-        mergeAfter: '2024-10-17T18:23:00Z',
-      },
+  describe('status icon', () => {
+    it.each`
+      status        | icon
+      ${'success'}  | ${'success'}
+      ${'failed'}   | ${'failed'}
+      ${'inactive'} | ${'neutral'}
+    `('renders $icon icon for $status result', async ({ status, icon }) => {
+      factory({
+        check: { status, identifier: 'merge_time' },
+        mrData: { mergeAfter: MERGE_AFTER },
+      });
+      await waitForPromises();
+
+      expect(wrapper.findComponent(StatusIcon).props('iconName')).toBe(icon);
     });
-
-    await waitForPromises();
-
-    expect(wrapper.findComponent(StatusIcon).props('iconName')).toBe(icon);
   });
 });

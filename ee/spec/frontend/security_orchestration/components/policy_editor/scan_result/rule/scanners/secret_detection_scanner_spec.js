@@ -89,8 +89,10 @@ describe('SecretDetectionScanner', () => {
       expect(findSeverityFilter().props('selected')).toEqual(['high', 'critical', 'medium']);
     });
 
-    it('renders status filter when vulnerability states are present', () => {
-      expect(findStatusFilter().exists()).toBe(true);
+    describe('when vulnerability states are present', () => {
+      it('renders status filter', () => {
+        expect(findStatusFilter().exists()).toBe(true);
+      });
     });
   });
 
@@ -99,14 +101,16 @@ describe('SecretDetectionScanner', () => {
       createComponent();
     });
 
-    it('emits changed event when severity levels change', () => {
-      const severityLevels = ['critical'];
+    describe('when severity levels change', () => {
+      it('emits changed event', () => {
+        const severityLevels = ['critical'];
 
-      findSeverityFilter().vm.$emit('input', severityLevels);
+        findSeverityFilter().vm.$emit('input', severityLevels);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toMatchObject({
-        severity_levels: severityLevels,
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toMatchObject({
+          severity_levels: severityLevels,
+        });
       });
     });
 
@@ -118,14 +122,16 @@ describe('SecretDetectionScanner', () => {
         });
       });
 
-      it('emits changed event when status filter changes', () => {
-        const payload = ['new_needs_triage'];
+      describe('when status filter changes', () => {
+        it('emits changed event', () => {
+          const payload = ['new_needs_triage'];
 
-        findStatusFilter().vm.$emit('input', payload);
+          findStatusFilter().vm.$emit('input', payload);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toMatchObject({
-          vulnerability_states: payload,
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toMatchObject({
+            vulnerability_states: payload,
+          });
         });
       });
     });
@@ -144,15 +150,19 @@ describe('SecretDetectionScanner', () => {
       expect(findCollapse().props('visible')).toBe(false);
     });
 
-    it('toggles collapse when header emits toggle', async () => {
-      createComponent();
+    describe('when header emits toggle', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findCollapse().props('visible')).toBe(true);
+      it('toggles collapse', async () => {
+        expect(findCollapse().props('visible')).toBe(true);
 
-      findScannerHeader().vm.$emit('toggle');
-      await nextTick();
+        findScannerHeader().vm.$emit('toggle');
+        await nextTick();
 
-      expect(findCollapse().props('visible')).toBe(false);
+        expect(findCollapse().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -185,11 +195,15 @@ describe('SecretDetectionScanner', () => {
       expect(statusFilter.props('selected')).toEqual(['new_needs_triage', 'new_dismissed']);
     });
 
-    it('defaults to all options selected when no vulnerability states are set', () => {
-      createComponent();
+    describe('when no vulnerability states are set', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      const statusFilter = findStatusFilter();
-      expect(statusFilter.props('selected')).toEqual(['new_needs_triage', 'new_dismissed']);
+      it('defaults to all options selected', () => {
+        const statusFilter = findStatusFilter();
+        expect(statusFilter.props('selected')).toEqual(['new_needs_triage', 'new_dismissed']);
+      });
     });
   });
 
@@ -206,14 +220,18 @@ describe('SecretDetectionScanner', () => {
       expect(findVulnerabilitiesAllowedSection().props('vulnerabilitiesAllowed')).toBe(5);
     });
 
-    it('emits changed with updated vulnerabilities_allowed when input changes', () => {
-      createComponent();
+    describe('when input changes', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findVulnerabilitiesAllowedSection().vm.$emit('input', 3);
+      it('emits changed with updated vulnerabilities_allowed', () => {
+        findVulnerabilitiesAllowedSection().vm.$emit('input', 3);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toMatchObject({
-        vulnerabilities_allowed: 3,
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toMatchObject({
+          vulnerabilities_allowed: 3,
+        });
       });
     });
   });
@@ -225,20 +243,28 @@ describe('SecretDetectionScanner', () => {
       expect(findScannerHeader().props('showRemoveButton')).toBe(true);
     });
 
-    it('emits remove event when scanner header emits remove', () => {
-      createComponent();
+    describe('when scanner header emits remove', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findScannerHeader().vm.$emit('remove');
+      it('emits remove event', () => {
+        findScannerHeader().vm.$emit('remove');
 
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
   });
 
   describe('default configuration badge', () => {
-    it('passes isDefaultConfiguration to scanner header when provided', () => {
-      createComponent(defaultRule, { isDefaultConfiguration: true });
+    describe('when provided', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { isDefaultConfiguration: true });
+      });
 
-      expect(findScannerHeader().props('isDefaultConfiguration')).toBe(true);
+      it('passes isDefaultConfiguration to scanner header', () => {
+        expect(findScannerHeader().props('isDefaultConfiguration')).toBe(true);
+      });
     });
 
     it('passes false isDefaultConfiguration by default', () => {
@@ -247,10 +273,14 @@ describe('SecretDetectionScanner', () => {
       expect(findScannerHeader().props('isDefaultConfiguration')).toBe(false);
     });
 
-    it('passes showDefaultRuleBadge to scanner header when provided', () => {
-      createComponent(defaultRule, { showDefaultRuleBadge: true });
+    describe('when showDefaultRuleBadge is provided', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { showDefaultRuleBadge: true });
+      });
 
-      expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(true);
+      it('passes showDefaultRuleBadge to scanner header', () => {
+        expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(true);
+      });
     });
 
     it('does not show default rule badge by default', () => {
@@ -259,12 +289,16 @@ describe('SecretDetectionScanner', () => {
       expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(false);
     });
 
-    it('emits reset event when scanner header emits reset', () => {
-      createComponent(defaultRule, { isDefaultConfiguration: false });
+    describe('when scanner header emits reset', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { isDefaultConfiguration: false });
+      });
 
-      findScannerHeader().vm.$emit('reset');
+      it('emits reset event', () => {
+        findScannerHeader().vm.$emit('reset');
 
-      expect(wrapper.emitted('reset')).toHaveLength(1);
+        expect(wrapper.emitted('reset')).toHaveLength(1);
+      });
     });
   });
 });

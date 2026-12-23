@@ -52,12 +52,15 @@ describe('CollapsedAssigneeList component', () => {
       expect(findNoUsersIcon().exists()).toBe(false);
     });
 
-    it('has correct "cannot merge" tooltip when user cannot merge', () => {
-      users[0].can_merge = false;
+    describe('when user cannot merge', () => {
+      beforeEach(() => {
+        users[0].can_merge = false;
+        createComponent({ users });
+      });
 
-      createComponent({ users });
-
-      expect(getTooltipTitle()).toContain('cannot merge');
+      it('has correct "cannot merge" tooltip', () => {
+        expect(getTooltipTitle()).toContain('cannot merge');
+      });
     });
 
     it('does not have "merge" word in tooltip if user can merge', () => {
@@ -115,40 +118,49 @@ describe('CollapsedAssigneeList component', () => {
       });
     });
 
-    it('has corrent "no one can merge" tooltip when no one can merge', () => {
-      users[0].can_merge = false;
-      users[1].can_merge = false;
-      users[2].can_merge = false;
-
-      createComponent({
-        users,
+    describe('when no one can merge', () => {
+      beforeEach(() => {
+        users[0].can_merge = false;
+        users[1].can_merge = false;
+        users[2].can_merge = false;
+        createComponent({
+          users,
+        });
       });
 
-      expect(getTooltipTitle()).toEqual(`${userNames} (no one can merge)`);
+      it('has correct "no one can merge" tooltip', () => {
+        expect(getTooltipTitle()).toEqual(`${userNames} (no one can merge)`);
+      });
     });
 
-    it('has correct "cannot merge" tooltip when one user can merge', () => {
-      users[0].can_merge = true;
-      users[1].can_merge = false;
-      users[2].can_merge = false;
-
-      createComponent({
-        users,
+    describe('when one user can merge', () => {
+      beforeEach(() => {
+        users[0].can_merge = true;
+        users[1].can_merge = false;
+        users[2].can_merge = false;
+        createComponent({
+          users,
+        });
       });
 
-      expect(getTooltipTitle()).toEqual(`${userNames} (1/3 can merge)`);
+      it('has correct tooltip with "1/3 can merge"', () => {
+        expect(getTooltipTitle()).toEqual(`${userNames} (1/3 can merge)`);
+      });
     });
 
-    it('has correct "cannot merge" tooltip when more than one user can merge', () => {
-      users[0].can_merge = false;
-      users[1].can_merge = true;
-      users[2].can_merge = true;
-
-      createComponent({
-        users,
+    describe('when more than one user can merge', () => {
+      beforeEach(() => {
+        users[0].can_merge = false;
+        users[1].can_merge = true;
+        users[2].can_merge = true;
+        createComponent({
+          users,
+        });
       });
 
-      expect(getTooltipTitle()).toEqual(`${userNames} (2/3 can merge)`);
+      it('has correct tooltip with "2/3 can merge"', () => {
+        expect(getTooltipTitle()).toEqual(`${userNames} (2/3 can merge)`);
+      });
     });
 
     it('does not have "merge" in tooltip if everyone can merge', () => {

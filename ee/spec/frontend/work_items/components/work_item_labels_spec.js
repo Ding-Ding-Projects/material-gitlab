@@ -27,7 +27,7 @@ describe('WorkItemLabels component', () => {
     wrapper = shallowMountExtended(WorkItemLabels, {
       apolloProvider: createMockApollo([[workItemByIidQuery, workItemQueryHandler]]),
       provide: {
-        canAdminLabel: true,
+        canCreateLabel: true,
         issuesListPath,
         epicsListPath,
         labelsManagePath: 'test-project-path/labels',
@@ -59,9 +59,13 @@ describe('WorkItemLabels component', () => {
     });
   });
 
-  it('uses the epicsListPath when the work item is an epic', async () => {
-    await createComponent();
+  describe('when the work item is an epic', () => {
+    beforeEach(async () => {
+      await createComponent();
+    });
 
-    expect(wrapper.findComponent(GlLabel).props('target')).toContain(epicsListPath);
+    it('uses the epicsListPath', () => {
+      expect(wrapper.findComponent(GlLabel).props('target')).toContain(epicsListPath);
+    });
   });
 });

@@ -159,13 +159,13 @@ RSpec.describe Gitlab::AlertManagement::Payload::Generic do
     subject { parsed_payload.resolved? }
 
     context 'without end time' do
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'with end time' do
       let(:raw_payload) { { 'end_time' => Time.current.to_s } }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
@@ -176,7 +176,7 @@ RSpec.describe Gitlab::AlertManagement::Payload::Generic do
 
     context 'with alerting integration provided' do
       before do
-        parsed_payload.integration = instance_double('::AlertManagement::HttpIntegration', name: 'INTEGRATION')
+        parsed_payload.integration = instance_double(::AlertManagement::HttpIntegration, name: 'INTEGRATION')
       end
 
       it { is_expected.to eq('INTEGRATION') }

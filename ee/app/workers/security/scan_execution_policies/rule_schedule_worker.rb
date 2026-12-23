@@ -2,10 +2,14 @@
 
 module Security
   module ScanExecutionPolicies
-    class RuleScheduleWorker # rubocop:disable Scalability/IdempotentWorker
+    class RuleScheduleWorker
       include ApplicationWorker
 
       data_consistency :sticky
+      # Declared only to enable deduplication. A retry of the same tick can still
+      # enqueue the pipelines again, as it could before deduplication was added.
+      idempotent!
+      deduplicate :until_executing, including_scheduled: true
 
       feature_category :security_policy_management
 

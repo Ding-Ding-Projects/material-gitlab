@@ -1,3 +1,4 @@
+# @feature_category: compliance_management
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 
 query projectsInGroupWithComplianceFramework(
@@ -18,7 +19,7 @@ query projectsInGroupWithComplianceFramework(
       nodes {
         id
         name
-        webUrl
+        webPath
         fullPath
       }
       count

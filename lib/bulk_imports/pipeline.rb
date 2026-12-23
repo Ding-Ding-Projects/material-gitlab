@@ -8,11 +8,12 @@ module BulkImports
     include Runner
 
     NotAllowedError = Class.new(StandardError)
-    ExpiredError = Class.new(StandardError)
-    FailedError = Class.new(StandardError)
+    # Inheriting RetryError keeps source instance export failures out of the
+    # Sidekiq execution error SLI and Sentry on each retry while preserving retries.
+    # See https://gitlab.com/gitlab-org/gitlab/-/issues/623275 for details.
+    ExpiredError = Class.new(::Gitlab::SidekiqMiddleware::RetryError)
+    FailedError = Class.new(::Gitlab::SidekiqMiddleware::RetryError)
 
-    CACHE_KEY_EXPIRATION = 2.hours
-    NDJSON_EXPORT_TIMEOUT = 90.minutes
     EXPORT_PENDING_TIMEOUT = 5.minutes
 
     def initialize(context)
@@ -58,7 +59,7 @@ module BulkImports
       # If pipeline implements instance method `extract` - use it
       # and ignore class `extractor` method implementation.
       def extractor
-        @extractor ||= self.respond_to?(:extract) ? self : instantiate(self.class.get_extractor)
+        @extractor ||= respond_to?(:extract) ? self : instantiate(self.class.get_extractor)
       end
 
       # Fetch pipeline transformers.
@@ -116,7 +117,7 @@ module BulkImports
       # If pipeline implements instance method `load` - use it
       # and ignore class `loader` method implementation.
       def loader
-        @loader ||= self.respond_to?(:load) ? self : instantiate(self.class.get_loader)
+        @loader ||= respond_to?(:load) ? self : instantiate(self.class.get_loader)
       end
 
       def pipeline
@@ -188,7 +189,7 @@ module BulkImports
       end
 
       def default_relation
-        self.name.demodulize.chomp('Pipeline').underscore
+        name.demodulize.chomp('Pipeline').underscore
       end
 
       private

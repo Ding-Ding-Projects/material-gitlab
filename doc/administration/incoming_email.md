@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: Incoming email
 description: Configure incoming email.
@@ -29,11 +29,12 @@ GitLab has several features based on receiving incoming email messages:
 
 ## Requirements
 
-You should use an email address that receives **only** messages that are intended for
+You should use an email address that receives only messages that are intended for
 the GitLab instance. Any incoming email messages not intended for GitLab receive a reject notice.
 
-Handling incoming email messages requires an [IMAP](https://en.wikipedia.org/wiki/Internet_Message_Access_Protocol)-enabled
-email account. GitLab requires one of the following three strategies:
+By default, GitLab reads incoming email messages with [IMAP](https://en.wikipedia.org/wiki/Internet_Message_Access_Protocol).
+For Exchange Online mailboxes, use the [Microsoft Graph API](#microsoft-graph) instead.
+GitLab requires one of the following three strategies:
 
 - Email sub-addressing (recommended)
 - Catch-all mailbox
@@ -46,7 +47,7 @@ Let's walk through each of these options.
 [Sub-addressing](https://en.wikipedia.org/wiki/Email_address#Sub-addressing) is
 a mail server feature where any email to `user+arbitrary_tag@example.com` ends up
 in the mailbox for `user@example.com` . It is supported by providers such as
-Gmail, Google Apps, Yahoo! Mail, Outlook.com, and iCloud, and the
+Gmail, Google Workspace, Yahoo! Mail, Outlook.com, and iCloud, and the
 [Postfix mail server](reply_by_email_postfix_setup.md), which you can run on-premises.
 Microsoft Exchange Server [does not support sub-addressing](#microsoft-exchange-server),
 and Microsoft Office 365 [does not support sub-addressing by default](#microsoft-office-365).
@@ -65,7 +66,7 @@ receives all email messages addressed to the domain that do not match any addres
 exist on the mail server.
 
 Catch-all mailboxes support the same features as
-email sub-addressing, but email sub-addressing remains our recommendation so that you
+email sub-addressing, but you should still use email sub-addressing so that you
 can reserve your catch-all mailbox for other purposes.
 
 ### Dedicated email address
@@ -120,16 +121,14 @@ containing the following headers:
 
 ## Set it up
 
-If you want to use Gmail / Google Apps for incoming email, make sure you have
-[IMAP access enabled](https://support.google.com/mail/answer/7126229)
-and [allowed less secure apps to access the account](https://support.google.com/accounts/answer/6010255)
-or [turn-on 2-step validation](https://support.google.com/accounts/answer/185839)
-and use [an application password](https://support.google.com/mail/answer/185833).
+If you want to use Gmail or Google Workspace for incoming email:
 
-If you want to use Office 365, and two-factor authentication is enabled, make sure
-you're using an
-[app password](https://support.microsoft.com/en-us/account-billing/app-passwords-for-a-work-or-school-account-d6dc8c6d-4bf7-4851-ad95-6d07799387e9)
-instead of the regular password for the mailbox.
+- Use an [app password](https://support.google.com/mail/answer/185833) as the email account password.
+  App passwords require [2-Step Verification](https://support.google.com/accounts/answer/185839),
+  and might not be available for work or school accounts, or for accounts with Advanced Protection.
+- For Google Workspace, a Google Workspace administrator must
+  [turn on IMAP access](https://support.google.com/a/answer/10547014).
+  IMAP is always turned on for personal Gmail accounts.
 
 To set up a basic Postfix mail server with IMAP access on Ubuntu, follow the
 [Postfix setup documentation](reply_by_email_postfix_setup.md).
@@ -154,7 +153,7 @@ merge request on the project owned by the attacker, allowing them to select the
 confirmation link and validate their account on your company's private Slack
 instance.
 
-We recommend receiving incoming email on a subdomain, such as
+You should receive incoming email on a subdomain, such as
 `incoming.hooli.com`, and ensuring that you do not employ any services that
 authenticate solely based on access to an email domain such as `*.hooli.com.`
 Alternatively, use a dedicated domain for GitLab email communications such as
@@ -174,9 +173,13 @@ for a real-world example of this exploit.
 Users can use the incoming email features without having to use two-factor authentication (2FA) to authenticate themselves first.
 This applies even if you have [enforced two-factor authentication](../security/two_factor_authentication.md) for your instance.
 
-### Linux package installations
+### Configure incoming email
 
-1. Find the `incoming_email` section in `/etc/gitlab/gitlab.rb`, enable the feature
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
+
+1. Find the `incoming_email` section in `/etc/gitlab/gitlab.rb`, turn on the feature
    and fill in the details for your specific IMAP server and email account (see [examples](#configuration-examples) below).
 
 1. Reconfigure GitLab for the changes to take effect:
@@ -195,9 +198,26 @@ This applies even if you have [enforced two-factor authentication](../security/t
    sudo gitlab-rake gitlab:incoming_email:check
    ```
 
-Reply by email should now be working.
+   On the Linux package, this check tests only IMAP credentials.
+   It does not test Microsoft Graph credentials or whether MailRoom is running.
+   To check that MailRoom is running:
 
-### Self-compiled installations
+   ```shell
+   sudo gitlab-ctl status mailroom
+   ```
+
+   To test the whole setup, reply to an issue or merge request notification email
+   that GitLab sent after you turned on incoming email. Check that your reply appears as a comment.
+
+{{< /tab >}}
+
+{{< tab title="Helm chart (Kubernetes)" >}}
+
+To configure incoming email for the Helm chart, see [incoming email](https://docs.gitlab.com/charts/charts/gitlab/mailroom/#incoming-email).
+
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
 
 1. Go to the GitLab installation directory:
 
@@ -214,7 +234,7 @@ Reply by email should now be working.
    > [!note]
    > This step is necessary to avoid thread deadlocks and to support the latest MailRoom features.
 
-1. Find the `incoming_email` section in `config/gitlab.yml`, enable the feature
+1. Find the `incoming_email` section in `config/gitlab.yml`, turn on the feature
    and fill in the details for your specific IMAP server and email account (see [examples](#configuration-examples) below).
 
 If you use systemd units to manage GitLab:
@@ -261,7 +281,7 @@ If you use systemd units to manage GitLab:
 
 If you use the SysV init script to manage GitLab:
 
-1. Enable `mail_room` in the init script at `/etc/default/gitlab`:
+1. Turn on `mail_room` in the init script at `/etc/default/gitlab`:
 
    ```shell
    sudo mkdir -p /etc/default
@@ -280,6 +300,10 @@ If you use the SysV init script to manage GitLab:
    sudo -u git -H bundle exec rake gitlab:incoming_email:check RAILS_ENV=production
    ```
 
+{{< /tab >}}
+
+{{< /tabs >}}
+
 Reply by email should now be working.
 
 ### Configuration examples
@@ -288,7 +312,9 @@ Reply by email should now be working.
 
 Example configuration for Postfix mail server. Assumes mailbox `incoming@gitlab.example.com`.
 
-Example for Linux package installations:
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
 
 ```ruby
 gitlab_rails['incoming_email_enabled'] = true
@@ -330,7 +356,9 @@ gitlab_rails['incoming_email_delete_after_delivery'] = true
 gitlab_rails['incoming_email_expunge_deleted'] = true
 ```
 
-Example for self-compiled installations:
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
 
 ```yaml
 incoming_email:
@@ -373,6 +401,10 @@ incoming_email:
     expunge_deleted: true
 ```
 
+{{< /tab >}}
+
+{{< /tabs >}}
+
 #### Gmail
 
 Example configuration for Gmail/Google Workspace. Assumes mailbox `gitlab-incoming@gmail.com`.
@@ -380,7 +412,9 @@ Example configuration for Gmail/Google Workspace. Assumes mailbox `gitlab-incomi
 > [!note]
 > `incoming_email_email` cannot be a Gmail alias account.
 
-Example for Linux package installations:
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
 
 ```ruby
 gitlab_rails['incoming_email_enabled'] = true
@@ -422,7 +456,9 @@ gitlab_rails['incoming_email_delete_after_delivery'] = true
 gitlab_rails['incoming_email_expunge_deleted'] = true
 ```
 
-Example for self-compiled installations:
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
 
 ```yaml
 incoming_email:
@@ -456,7 +492,7 @@ incoming_email:
     # The IDLE command timeout.
     idle_timeout: 60
 
-    # If you are using Microsoft Graph instead of IMAP, set this to falseto retain
+    # If you are using Microsoft Graph instead of IMAP, set this to false to retain
     # messages in the inbox because deleted messages are auto-expunged after some time.
     delete_after_delivery: true
 
@@ -465,9 +501,13 @@ incoming_email:
     expunge_deleted: true
 ```
 
+{{< /tab >}}
+
+{{< /tabs >}}
+
 #### Microsoft Exchange Server
 
-Example configurations for Microsoft Exchange Server with IMAP enabled. Because
+Example configurations for Microsoft Exchange Server with IMAP turned on. Because
 Exchange does not support sub-addressing, only two options exist:
 
 - [Catch-all mailbox](#catch-all-mailbox) (recommended for Exchange-only)
@@ -477,7 +517,9 @@ Exchange does not support sub-addressing, only two options exist:
 
 Assumes the catch-all mailbox `incoming@exchange.example.com`.
 
-Example for Linux package installations:
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
 
 ```ruby
 gitlab_rails['incoming_email_enabled'] = true
@@ -508,7 +550,9 @@ gitlab_rails['incoming_email_ssl'] = true
 gitlab_rails['incoming_email_expunge_deleted'] = true
 ```
 
-Example for self-compiled installations:
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
 
 ```yaml
 incoming_email:
@@ -543,6 +587,10 @@ incoming_email:
     expunge_deleted: true
 ```
 
+{{< /tab >}}
+
+{{< /tabs >}}
+
 ##### Dedicated email address
 
 > [!note]
@@ -551,7 +599,9 @@ incoming_email:
 
 Assumes the dedicated email address `incoming@exchange.example.com`.
 
-Example for Linux package installations:
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
 
 ```ruby
 gitlab_rails['incoming_email_enabled'] = true
@@ -576,7 +626,9 @@ gitlab_rails['incoming_email_ssl'] = true
 gitlab_rails['incoming_email_expunge_deleted'] = true
 ```
 
-Example for self-compiled installations:
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
 
 ```yaml
 incoming_email:
@@ -607,22 +659,34 @@ incoming_email:
     expunge_deleted: true
 ```
 
+{{< /tab >}}
+
+{{< /tabs >}}
+
 #### Microsoft Office 365
 
-Example configurations for Microsoft Office 365 with IMAP enabled.
+> [!note]
+> Exchange Online does not accept a password over IMAP.
+> Microsoft has permanently turned off
+> [Basic authentication in all tenants](https://learn.microsoft.com/en-us/exchange/clients-and-mobile-in-exchange-online/deprecation-of-basic-authentication-exchange-online).
+> The IMAP examples in this section sign in with a password, so they do not work with Exchange Online.
+> Use [Microsoft Graph](#microsoft-graph) instead.
+> The sub-addressing steps in this section also apply when you use Microsoft Graph.
+
+Example configurations for Microsoft Office 365 with IMAP turned on.
 
 ##### Sub-addressing mailbox
 
 > [!note]
 > As of September 2020 sub-addressing support
 > [has been added to Office 365](https://support.microsoft.com/en-us/office/uservoice-pages-430e1a78-e016-472a-a10f-dc2a3df3450a). This feature is not
-> enabled by default, and must be enabled through PowerShell.
+> turned on by default, and must be turned on through PowerShell.
 
-This series of PowerShell commands enables [sub-addressing](#email-sub-addressing)
+This series of PowerShell commands turns on [sub-addressing](#email-sub-addressing)
 at the organization level in Office 365. This allows all mailboxes in the organization
 to receive sub-addressed mail.
 
-To enable sub-addressing:
+To turn on sub-addressing:
 
 1. Download and install the `ExchangeOnlineManagement` module from the [PowerShell gallery](https://www.powershellgallery.com/packages/ExchangeOnlineManagement/3.7.1).
 1. In PowerShell, run the following commands:
@@ -635,7 +699,11 @@ To enable sub-addressing:
    Disconnect-ExchangeOnline
    ```
 
-This example for Linux package installations assumes the mailbox `incoming@office365.example.com`:
+This example assumes the mailbox `incoming@office365.example.com`:
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
 
 ```ruby
 gitlab_rails['incoming_email_enabled'] = true
@@ -664,7 +732,9 @@ gitlab_rails['incoming_email_ssl'] = true
 gitlab_rails['incoming_email_expunge_deleted'] = true
 ```
 
-This example for self-compiled installations assumes the mailbox `incoming@office365.example.com`:
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
 
 ```yaml
 incoming_email:
@@ -675,11 +745,11 @@ incoming_email:
     # address and not replaced by another value.
     # For example: emailaddress+%{key}@office365.example.com.
     # The placeholder must appear in the "user" part of the address (before the `@`).
-    address: "incoming+%{key}@office365.example.comm"
+    address: "incoming+%{key}@office365.example.com"
 
     # Email account username
     # Typically this is the userPrincipalName (UPN)
-    user: "incoming@office365.example.comm"
+    user: "incoming@office365.example.com"
     # Email account password
     password: "[REDACTED]"
 
@@ -694,9 +764,17 @@ incoming_email:
     expunge_deleted: true
 ```
 
+{{< /tab >}}
+
+{{< /tabs >}}
+
 ##### Catch-all mailbox
 
-This example for Linux package installations assumes the catch-all mailbox `incoming@office365.example.com`:
+This example assumes the catch-all mailbox `incoming@office365.example.com`:
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
 
 ```ruby
 gitlab_rails['incoming_email_enabled'] = true
@@ -725,7 +803,9 @@ gitlab_rails['incoming_email_ssl'] = true
 gitlab_rails['incoming_email_expunge_deleted'] = true
 ```
 
-This example for self-compiled installations assumes the catch-all mailbox `incoming@office365.example.com`:
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
 
 ```yaml
 incoming_email:
@@ -734,13 +814,13 @@ incoming_email:
     # The email address including the %{key} placeholder that will be replaced to reference the
     # item being replied to. This %{key} should be included in its entirety within the email
     # address and not replaced by another value.
-    # For example: emailaddress+%{key}@office365.example.com.
+    # For example: emailaddress-%{key}@office365.example.com.
     # The placeholder must appear in the "user" part of the address (before the `@`).
     address: "incoming-%{key}@office365.example.com"
 
     # Email account username
     # Typically this is the userPrincipalName (UPN)
-    user: "incoming@ad-domain.example.com"
+    user: "incoming@office365.example.com"
     # Email account password
     password: "[REDACTED]"
 
@@ -755,13 +835,21 @@ incoming_email:
     expunge_deleted: true
 ```
 
+{{< /tab >}}
+
+{{< /tabs >}}
+
 ##### Dedicated email address
 
 > [!note]
 > Supports [Reply by email](reply_by_email.md) only.
 > Cannot support [Service Desk](../user/project/service_desk/_index.md).
 
-This example for Linux package installations assumes the dedicated email address `incoming@office365.example.com`:
+This example assumes the dedicated email address `incoming@office365.example.com`:
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
 
 ```ruby
 gitlab_rails['incoming_email_enabled'] = true
@@ -785,7 +873,9 @@ gitlab_rails['incoming_email_ssl'] = true
 gitlab_rails['incoming_email_expunge_deleted'] = true
 ```
 
-This example for self-compiled installations assumes the dedicated email address `incoming@office365.example.com`:
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
 
 ```yaml
 incoming_email:
@@ -810,10 +900,18 @@ incoming_email:
     expunge_deleted: true
 ```
 
+{{< /tab >}}
+
+{{< /tabs >}}
+
 #### Microsoft Graph
 
 GitLab can read incoming email using the Microsoft Graph API instead of
-IMAP. Because [Microsoft is deprecating IMAP usage with Basic Authentication](https://techcommunity.microsoft.com/blog/exchange/announcing-oauth-2-0-support-for-imap-and-smtp-auth-protocols-in-exchange-online/1330432), the Microsoft Graph API is be required for new Microsoft Exchange Online mailboxes.
+IMAP. Because Microsoft has turned off Basic authentication for IMAP in Exchange Online, the Microsoft Graph API is required for Exchange Online mailboxes.
+
+Microsoft Graph replaces only the way GitLab reads the mailbox. The mailbox must still use
+one of the strategies in [requirements](#requirements): email sub-addressing,
+a catch-all mailbox, or a dedicated email address.
 
 To configure GitLab for Microsoft Graph, you need to register an
 OAuth 2.0 application in your Azure Active Directory that has the
@@ -825,7 +923,7 @@ Record the following when you configure your OAuth 2.0 application:
 
 - Tenant ID for your Azure Active Directory
 - Client ID for your OAuth 2.0 application
-- Client secret your OAuth 2.0 application
+- Client secret for your OAuth 2.0 application
 
 ##### Restrict mailbox access
 
@@ -833,13 +931,17 @@ For MailRoom to work as a service account, the application you create
 in Azure Active Directory requires that you set the `Mail.ReadWrite` property
 to read/write mail in all mailboxes.
 
-To mitigate security concerns, we recommend configuring an application access
+To mitigate security concerns, you should configure an application access
 policy which limits the mailbox access for all accounts, as described in
 [Microsoft documentation](https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac).
 
-This example for Linux package installations assumes you're using the following mailbox: `incoming@example.onmicrosoft.com`:
-
 ##### Configure Microsoft Graph
+
+This example assumes the mailbox `incoming@example.onmicrosoft.com`:
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
 
 ```ruby
 gitlab_rails['incoming_email_enabled'] = true
@@ -864,9 +966,40 @@ gitlab_rails['incoming_email_inbox_options'] = {
 }
 ```
 
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
+
+```yaml
+incoming_email:
+    enabled: true
+
+    # The email address including the %{key} placeholder that will be replaced to reference the
+    # item being replied to. This %{key} should be included in its entirety within the email
+    # address and not replaced by another value.
+    # For example: emailaddress+%{key}@example.onmicrosoft.com.
+    # The placeholder must appear in the "user" part of the address (before the `@`).
+    address: "incoming+%{key}@example.onmicrosoft.com"
+
+    # Email account username
+    user: "incoming@example.onmicrosoft.com"
+    delete_after_delivery: false
+
+    inbox_method: microsoft_graph
+    inbox_options:
+      tenant_id: "<YOUR-TENANT-ID>"
+      client_id: "<YOUR-CLIENT-ID>"
+      client_secret: "<YOUR-CLIENT-SECRET>"
+      poll_interval: 60  # Optional
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
 For Microsoft Cloud for US Government or [other Azure deployments](https://learn.microsoft.com/en-us/graph/deployments), configure the `azure_ad_endpoint` and `graph_endpoint` settings.
 
-- Example for Microsoft Cloud for US Government:
+Example for Microsoft Cloud for US Government:
 
 ```ruby
 gitlab_rails['incoming_email_inbox_options'] = {
@@ -879,8 +1012,6 @@ gitlab_rails['incoming_email_inbox_options'] = {
 }
 ```
 
-The Microsoft Graph API is not yet supported in self-compiled installations. See [issue 326169](https://gitlab.com/gitlab-org/gitlab/-/issues/326169) for more details.
-
 ### Use encrypted credentials
 
 Instead of having the incoming email credentials stored in plaintext in the configuration files, you can optionally
@@ -888,7 +1019,7 @@ use an encrypted file for the incoming email credentials.
 
 Prerequisites:
 
-- To use encrypted credentials, you must first enable the
+- To use encrypted credentials, you must first turn on the
   [encrypted configuration](encrypted_configuration.md).
 
 The supported configuration items for the encrypted file are:
@@ -940,10 +1071,8 @@ Use a Kubernetes secret to store the incoming email password. For more informati
 1. If initially your incoming email configuration in `docker-compose.yml` looked like:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -955,7 +1084,7 @@ Use a Kubernetes secret to store the incoming email password. For more informati
 1. Get inside the container, and edit the encrypted secret:
 
    ```shell
-   sudo docker exec -t <container_name> bash
+   sudo docker exec -it <container_name> /bin/bash
    gitlab-rake gitlab:incoming_email:secret:edit EDITOR=editor
    ```
 
@@ -989,7 +1118,7 @@ Use a Kubernetes secret to store the incoming email password. For more informati
 1. Edit the encrypted secret:
 
    ```shell
-   bundle exec rake gitlab:incoming_email:secret:edit EDITOR=vim RAILS_ENVIRONMENT=production
+   bundle exec rake gitlab:incoming_email:secret:edit EDITOR=vim RAILS_ENV=production
    ```
 
 1. Enter the unencrypted contents of the incoming email secret:

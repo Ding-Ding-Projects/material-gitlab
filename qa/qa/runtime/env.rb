@@ -190,16 +190,28 @@ module QA
         ENV['QA_COOKIES'] && ENV['QA_COOKIES'].split(';')
       end
 
+      # True when QA_RUNNING_ON_CELL is enabled or the legacy cell routing cookie is set.
       def running_against_cell?
+        enabled?(ENV['QA_RUNNING_ON_CELL'], default: false) || cell_routing_cookie?
+      end
+
+      # Legacy way to force routing to a cell: QA_COOKIES contains a `_gitlab_session` cookie with a cell prefix.
+      # Remove once no pipeline sets this cookie:
+      # https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
+      def cell_routing_cookie?
         return false unless qa_cookies
 
         qa_cookies.any? do |cookie|
-          cookie.start_with?("_gitlab_session=cell-")
+          cookie.strip.start_with?("_gitlab_session=cell-")
         end
       end
 
       def signup_disabled?
         enabled?(ENV['SIGNUP_DISABLED'], default: false)
+      end
+
+      def running_on_dedicated?
+        enabled?(ENV['QA_RUNNING_ON_DEDICATED'], default: false)
       end
 
       # PATs are disabled for FedRamp
@@ -309,6 +321,11 @@ module QA
 
       def github_password
         ENV['QA_GITHUB_PASSWORD']
+      end
+
+      # The second CNG GitLab that qa/caproni/caproni.oidc-consumer.yaml deploys
+      def oidc_consumer_url
+        ENV['QA_OIDC_CONSUMER_URL']
       end
 
       def jira_admin_username
@@ -565,6 +582,10 @@ module QA
 
       def max_capybara_wait_time
         ENV.fetch('MAX_CAPYBARA_WAIT_TIME', 10).to_i
+      end
+
+      def max_retry_after_wait_seconds
+        ENV.fetch('QA_MAX_RETRY_AFTER_SECONDS', 60).to_i
       end
 
       def use_public_ip_api?

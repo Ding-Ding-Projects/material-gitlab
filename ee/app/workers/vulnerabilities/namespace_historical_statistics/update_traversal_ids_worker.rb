@@ -10,6 +10,8 @@ module Vulnerabilities
       data_consistency :sticky
 
       feature_category :vulnerability_management
+      concurrency_limit -> { 25 }
+      defer_on_database_health_signal :gitlab_sec, [:vulnerability_namespace_historical_statistics], 1.minute
 
       def perform(group_id)
         group = Group.find_by_id(group_id)

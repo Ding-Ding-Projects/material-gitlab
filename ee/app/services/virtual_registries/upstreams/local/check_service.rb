@@ -30,7 +30,8 @@ module VirtualRegistries
             local_file = find_local_file_for(upstream:)
             next unless local_file
 
-            local_file = VirtualRegistries::Local::Upstream::File.from_raw_local_file(local_file)
+            local_file = local_upstream_file_for(local_file, upstream:)
+            next unless local_file
 
             return { upstream:, local_file: }
           end
@@ -38,6 +39,13 @@ module VirtualRegistries
           nil
         end
         strong_memoize_attr :upstream_and_file
+
+        def local_upstream_file_for(local_file, upstream:)
+          VirtualRegistries::Local::Upstream::File.from_raw_local_file(local_file)
+        rescue ArgumentError => e
+          Gitlab::ErrorTracking.log_exception(e, upstream_id: upstream.id, package_file_id: local_file.id)
+          nil
+        end
 
         def find_local_file_for(upstream:)
           local_files.find do |file|
@@ -52,7 +60,7 @@ module VirtualRegistries
 
         def traversal_ids_map
           # rubocop:disable CodeReuse/ActiveRecord, Database/AvoidUsingPluckWithoutLimit -- local_files is an array(L61), not an ActiveRecord relation
-          Project
+          ::Namespaces::ProjectLookup
             .group_by_namespace_traversal_ids(local_files.pluck(:project_id))
             .invert
             .transform_keys(&:first)

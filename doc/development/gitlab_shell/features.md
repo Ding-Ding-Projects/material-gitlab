@@ -1,6 +1,6 @@
 ---
 stage: Create
-group: Source Code
+group: Repository Services
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: GitLab Shell feature list
 ---
@@ -42,7 +42,7 @@ The `gitlab_shell_git_timeout` setting controls the timeout, in seconds, for Git
 
 #### Default value
 
-The default timeout is **10800 seconds (3 hours)**.
+The default timeout is 10800 seconds (3 hours).
 
 #### When to adjust this setting
 

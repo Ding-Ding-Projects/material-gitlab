@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog Integration (GraphQL fixtures)', type: :request, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog Integration (GraphQL fixtures)', type: :request, feature_category: :ai_catalog_curation do
   include ApiHelpers
   include GraphqlHelpers
   include JavaScriptFixturesHelpers
@@ -72,10 +72,21 @@ RSpec.describe 'AI Catalog Integration (GraphQL fixtures)', type: :request, feat
       item: flow_at_latest, project: project, pinned_version_prefix: '2.0.0')
   end
 
+  let_it_be(:flow_not_enabled, freeze: false) do
+    create(:ai_catalog_flow, :public, :with_released_version, project: project)
+  end
+
+  let_it_be(:developer, freeze: false) { create(:user) }
+  let_it_be(:flow_variable, freeze: false) do
+    create(:ai_catalog_item_consumer_variable, :unmasked, item_consumer: flow_consumer, key: 'SENTRY_ORG')
+  end
+
   base_output_path = 'graphql/ai_catalog/integration/'
 
   before_all do
+    project.project_setting.update!(duo_features_enabled: true)
     project.add_maintainer(user)
+    project.add_developer(developer)
   end
 
   before do
@@ -84,10 +95,10 @@ RSpec.describe 'AI Catalog Integration (GraphQL fixtures)', type: :request, feat
     sign_in(user)
   end
 
-  shared_examples 'item query fixture' do |item_ref:, query_path:, output_name:|
+  shared_examples 'item query fixture' do |item_ref:, query_path:, output_name:, user_ref: :user|
     it "#{base_output_path}#{output_name}" do
       query = get_graphql_query_as_string(query_path, ee: true)
-      post_graphql(query, current_user: user, variables: {
+      post_graphql(query, current_user: send(user_ref), variables: {
         id: send(item_ref).to_global_id.to_s,
         showSoftDeleted: false,
         projectId: project.to_global_id.to_s,
@@ -120,6 +131,55 @@ RSpec.describe 'AI Catalog Integration (GraphQL fixtures)', type: :request, feat
       query_path: 'ai/catalog/graphql/queries/ai_catalog_flow.query.graphql',
       output_name: 'ai_catalog_flow_pinned_to_latest.query.graphql.json'
 
+    include_examples 'item query fixture',
+      item_ref: :flow_not_enabled,
+      query_path: 'ai/catalog/graphql/queries/ai_catalog_flow.query.graphql',
+      output_name: 'ai_catalog_flow_not_enabled.query.graphql.json'
+
+    include_examples 'item query fixture',
+      item_ref: :flow,
+      query_path: 'ai/catalog/graphql/queries/ai_catalog_flow.query.graphql',
+      output_name: 'ai_catalog_flow_developer.query.graphql.json',
+      user_ref: :developer
+
+    it "#{base_output_path}ai_catalog_available_projects.query.graphql.json" do
+      query = get_graphql_query_as_string('ai/catalog/graphql/queries/ai_catalog_available_projects.query.graphql',
+        ee: true)
+      post_graphql(query, current_user: user, variables: {
+        itemId: flow_not_enabled.to_global_id.to_s,
+        search: '',
+        membership: true,
+        minAccessLevel: 'MAINTAINER',
+        sort: 'similarity',
+        searchNamespaces: true,
+        duoLicensedFeature: 'AI_CATALOG'
+      })
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:projects, :nodes).first).to include('id' => project.to_global_id.to_s)
+    end
+
+    it "#{base_output_path}ai_catalog_configured_items.query.graphql.json" do
+      query = get_graphql_query_as_string('ai/catalog/graphql/queries/ai_catalog_configured_items.query.graphql',
+        ee: true)
+      post_graphql(query, current_user: user, variables: {
+        itemTypes: ['FLOW'],
+        projectId: project.to_global_id.to_s,
+        includeFoundationalConsumers: true
+      })
+      expect_graphql_errors_to_be_empty
+    end
+
+    it "#{base_output_path}ai_catalog_project_consumer_for_item.query.graphql.json" do
+      query = get_graphql_query_as_string(
+        'ai/catalog/graphql/queries/ai_catalog_project_consumer.query.graphql', ee: true
+      )
+      post_graphql(query, current_user: user, variables: {
+        itemId: agent.to_global_id.to_s,
+        fullPath: project.full_path
+      })
+      expect_graphql_errors_to_be_empty
+    end
+
     it "#{base_output_path}ai_catalog_mcp_tools.query.graphql.json" do
       query = get_graphql_query_as_string(
         'ai/catalog/graphql/queries/ai_catalog_mcp_tools.query.graphql', ee: true
@@ -132,12 +192,112 @@ RSpec.describe 'AI Catalog Integration (GraphQL fixtures)', type: :request, feat
       query = get_graphql_query_as_string(
         'ai/catalog/graphql/queries/ai_catalog_projects_maintainer.query.graphql', ee: true
       )
-      post_graphql(query, current_user: user)
+      post_graphql(query, current_user: user, variables: { duoLicensedFeature: 'AI_CATALOG' })
       expect_graphql_errors_to_be_empty
     end
   end
 
+  describe GraphQL::Query, 'flow variables' do
+    shared_examples 'flow with variables fixture' do |user_ref:, output_name:|
+      it "#{base_output_path}#{output_name}" do
+        query = get_graphql_query_as_string('ai/catalog/graphql/queries/ai_catalog_flow.query.graphql', ee: true)
+        post_graphql(query, current_user: send(user_ref), variables: {
+          id: flow.to_global_id.to_s,
+          showSoftDeleted: true,
+          projectId: project.to_global_id.to_s,
+          hasProject: true,
+          groupId: group.to_global_id.to_s,
+          hasGroup: true,
+          versionForProjectId: project.to_global_id.to_s,
+          withVariables: true
+        })
+        expect_graphql_errors_to_be_empty
+      end
+    end
+
+    include_examples 'flow with variables fixture',
+      user_ref: :user, output_name: 'ai_catalog_flow_with_variables_maintainer.query.graphql.json'
+
+    include_examples 'flow with variables fixture',
+      user_ref: :developer, output_name: 'ai_catalog_flow_with_variables_developer.query.graphql.json'
+  end
+
   describe GraphQL::Query, 'mutations' do
+    let(:mutation_flow) { create(:ai_catalog_flow, :public, :with_released_version, project: project) }
+
+    def post_catalog_mutation(document, variables)
+      query = get_graphql_query_as_string("ai/catalog/graphql/mutations/#{document}.mutation.graphql", ee: true)
+      post_graphql(query, current_user: user, variables: variables)
+      expect_graphql_errors_to_be_empty
+    end
+
+    it "#{base_output_path}create_ai_catalog_flow.mutation.graphql.json" do
+      post_catalog_mutation('create_ai_catalog_flow', input: {
+        name: 'New flow',
+        description: flow.description,
+        definition: flow_v2.definition.fetch('yaml_definition').strip,
+        projectId: project.to_global_id.to_s,
+        visibility: 'PRIVATE'
+      })
+      expect(graphql_data_at(:ai_catalog_flow_create, :errors)).to be_empty
+    end
+
+    it "#{base_output_path}update_ai_catalog_flow.mutation.graphql.json" do
+      id = mutation_flow.to_global_id.to_s
+      travel 1.minute
+      post_catalog_mutation('update_ai_catalog_flow', input: {
+        id: id,
+        name: 'Updated flow',
+        definition: mutation_flow.latest_version.definition.fetch('yaml_definition').strip,
+        description: mutation_flow.description,
+        visibility: 'PUBLIC'
+      })
+      expect(graphql_data_at(:ai_catalog_flow_update, :errors)).to be_empty
+    end
+
+    it "#{base_output_path}delete_ai_catalog_flow.mutation.graphql.json" do
+      create(:ai_catalog_item_consumer, :for_flow, item: mutation_flow, project: project)
+      post_catalog_mutation('delete_ai_catalog_flow',
+        id: mutation_flow.to_global_id.to_s, forceHardDelete: false)
+      expect(graphql_data_at(:ai_catalog_flow_delete, :errors)).to be_empty
+    end
+
+    it "#{base_output_path}create_ai_catalog_item_consumer.mutation.graphql.json" do
+      parent = create(:ai_catalog_item_consumer, :parent_item_consumer, item: mutation_flow, group: group)
+      project.add_developer(parent.service_account)
+      post_catalog_mutation('create_ai_catalog_item_consumer', input: {
+        itemId: mutation_flow.to_global_id.to_s,
+        target: { projectId: project.to_global_id.to_s }
+      })
+      expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to be_empty
+    end
+
+    it "#{base_output_path}create_ai_catalog_item_consumer_bulk.mutation.graphql.json" do
+      post_catalog_mutation('create_ai_catalog_item_consumer_bulk', input: {
+        itemId: mutation_flow.to_global_id.to_s,
+        projectIds: [project.to_global_id.to_s],
+        triggerTypes: %w[mention assign assign_reviewer]
+      })
+      expect(graphql_data_at(:ai_catalog_item_consumer_bulk_create, :errors)).to be_empty
+    end
+
+    it "#{base_output_path}delete_ai_catalog_item_consumer.mutation.graphql.json" do
+      consumer = create(:ai_catalog_item_consumer, :for_flow, item: mutation_flow, project: project)
+      post_catalog_mutation('delete_ai_catalog_item_consumer',
+        id: consumer.to_global_id.to_s)
+      expect(graphql_data_at(:ai_catalog_item_consumer_delete, :errors)).to be_empty
+    end
+
+    it "#{base_output_path}report_ai_catalog_item.mutation.graphql.json" do
+      stub_application_setting(abuse_notification_email: 'admin@example.com')
+      post_catalog_mutation('report_ai_catalog_item', input: {
+        id: mutation_flow.to_global_id.to_s,
+        reason: 'SPAM_OR_LOW_QUALITY',
+        body: 'This flow is spam.'
+      })
+      expect(graphql_data_at(:ai_catalog_item_report, :errors)).to be_empty
+    end
+
     it "#{base_output_path}update_ai_catalog_item_consumer.mutation.graphql.json" do
       query = get_graphql_query_as_string(
         'ai/catalog/graphql/mutations/update_ai_catalog_item_consumer.mutation.graphql', ee: true

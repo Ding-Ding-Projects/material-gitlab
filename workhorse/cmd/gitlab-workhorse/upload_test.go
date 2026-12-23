@@ -153,6 +153,8 @@ func TestAcceleratedUpload(t *testing.T) {
 		{"POST", `/api/v4/groups`, false},
 		{"PUT", `/api/v4/groups/5`, false},
 		{"PUT", `/api/v4/groups/group%2Fsubgroup`, false},
+		{"POST", `/api/v4/groups/1/uploads`, true},
+		{"POST", `/api/v4/groups/group%2Fsubgroup/uploads`, true},
 		{"POST", `/api/v4/groups/1/wikis/attachments`, false},
 		{"POST", `/api/v4/groups/my%2Fsubgroup/wikis/attachments`, false},
 		{"PUT", `/api/v4/user/avatar`, false},
@@ -190,6 +192,8 @@ func TestAcceleratedUpload(t *testing.T) {
 		{"POST", "/api/v4/projects/group%2Fsubgroup%2Fproject/packages/helm/api/stable/charts", true},
 		{"POST", "/groups/my-group/-/group_members/bulk_reassignment_file", true},
 		{"POST", "/api/v4/jobs/123/sbom_scans", true},
+		{"POST", "/api/v4/ai/duo_workflows/workflows/123/session_files", true},
+		{"POST", "/api/v4/ai/duo_workflows/workflows/123/capsules", true},
 	}
 
 	allowedHashFunctions := map[string][]string{
@@ -247,6 +251,55 @@ func TestAcceleratedUpload(t *testing.T) {
 				resp.Body.Close()
 			})
 		}
+	}
+}
+
+func TestUploadsRouteAuthorization(t *testing.T) {
+	tests := []struct {
+		resource      string
+		attachmentURL bool // true: authorized via <resource>/authorize
+	}{
+		{"/group/project/uploads", true},
+		{"/my-group/my-project/uploads", true},
+		{"/group/subgroup/project/uploads", true},
+		{"/groups/group/-/uploads", true},
+		{"/groups/group/subgroup/-/uploads", true},
+		{"/o/organization/group/project/uploads", true},
+		{"/o/organization/group/subgroup/project/uploads", true},
+		{"/o/organization/groups/group/-/uploads", true},
+		{"/o/organization/groups/group/subgroup/-/uploads", true},
+		{"/o/org-/my-group-/my-project-/uploads", true},
+		{"/o/org-/groups/my-group-/-/uploads", true},
+		{"/group/project/-/create/main/directory/uploads", false},
+		{"/group/project/-/create_dir/main/directory/uploads", false},
+		{"/group/project/-/blob/main/directory/uploads", false},
+		{"/group/subgroup/project/-/create/main/directory/uploads", false},
+		{"/o/organization/group/project/-/create/main/directory/uploads", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.resource, func(t *testing.T) {
+			authorized := false
+			ts := signedUploadTestServer(t, func(r *http.Request) {
+				authorized = true
+				want := authorizeUploadPath
+				if tt.attachmentURL {
+					want = tt.resource + authorizeSuffix
+				}
+				assert.Equal(t, want, r.URL.Path)
+			}, nil)
+			ws := startWorkhorseServer(t, ts.URL)
+
+			reqBody, contentType, err := multipartBodyWithFile()
+			require.NoError(t, err)
+
+			resp, err := http.Post(ws.URL+tt.resource, contentType, reqBody)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+
+			require.True(t, authorized)
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+		})
 	}
 }
 

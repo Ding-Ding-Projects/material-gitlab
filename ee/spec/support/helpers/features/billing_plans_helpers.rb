@@ -9,7 +9,7 @@ module Features
     include HandRaiseLeadHelpers
 
     def should_have_hand_raise_lead_button
-      expect(page).to have_selector(".js-hand-raise-lead-trigger", visible: :hidden)
+      expect(page).to have_css(".js-hand-raise-lead-trigger", visible: :hidden)
     end
   end
 end

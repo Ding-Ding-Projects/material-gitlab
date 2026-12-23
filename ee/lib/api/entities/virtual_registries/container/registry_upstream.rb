@@ -5,9 +5,12 @@ module API
     module VirtualRegistries
       module Container
         class RegistryUpstream < Grape::Entity
-          expose :id, :position
-          expose :registry_id, unless: ->(_, options) { options[:exclude_registry_id] }
-          expose :upstream_id, unless: ->(_, options) { options[:exclude_upstream_id] }
+          expose :id, documentation: { type: 'Integer' }
+          expose :position, documentation: { type: 'Integer' }
+          expose :registry_id, documentation: { type: 'Integer' },
+            unless: ->(_, options) { options[:exclude_registry_id] }
+          expose :upstream_id, documentation: { type: 'Integer' },
+            unless: ->(_, options) { options[:exclude_upstream_id] }
         end
       end
     end

@@ -1,6 +1,5 @@
 <script>
 import { GlEmptyState, GlBadge } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { PROMO_URL } from '~/constants';
 
@@ -9,15 +8,6 @@ export default {
   components: {
     GlEmptyState,
     GlBadge,
-  },
-  i18n: {
-    title: s__('ComplianceReport|The compliance status report requires GitLab Ultimate'),
-    description: s__(
-      'ComplianceReport|Track requirement status across your projects with the compliance status report, available with GitLab Ultimate.',
-    ),
-    upgradeButtonText: s__('ComplianceReport|Upgrade your plan'),
-    learnMoreButtonText: __('Learn more'),
-    ultimateBadgeText: __('Ultimate'),
   },
   props: {
     upgradePath: {
@@ -32,15 +22,19 @@ export default {
 
 <template>
   <gl-empty-state
-    :description="$options.i18n.description"
+    :description="
+      s__(
+        'ComplianceReport|Track requirement status across your projects with the compliance status report, available with GitLab Ultimate.',
+      )
+    "
     :primary-button-link="upgradePath"
-    :primary-button-text="$options.i18n.upgradeButtonText"
+    :primary-button-text="s__('ComplianceReport|Upgrade your plan')"
     :secondary-button-link="$options.documentationPath"
-    :secondary-button-text="$options.i18n.learnMoreButtonText"
+    :secondary-button-text="__('Learn more')"
   >
     <template #title>
       <h1 class="gl-mb-0 gl-mt-0 gl-text-size-h-display">
-        {{ $options.i18n.title }}
+        {{ s__('ComplianceReport|The compliance status report requires GitLab Ultimate') }}
         <gl-badge
           variant="tier"
           icon="license"
@@ -48,7 +42,7 @@ export default {
           target="_blank"
           rel="noopener noreferrer"
         >
-          {{ $options.i18n.ultimateBadgeText }}
+          {{ __('Ultimate') }}
         </gl-badge>
       </h1>
     </template>

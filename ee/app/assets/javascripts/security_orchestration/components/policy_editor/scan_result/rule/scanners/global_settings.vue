@@ -1,13 +1,12 @@
 <script>
 import { isEmpty } from 'lodash-es';
-import { s__ } from '~/locale';
 import AgeFilter from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/age_filter.vue';
 import AttributeFilters from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/attribute_filters.vue';
 import ScanFilterSelector from 'ee/security_orchestration/components/policy_editor/scan_filter_selector.vue';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import SeverityFilter from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/severity_filter.vue';
 import StatusFilters from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/status_filters.vue';
-import { SEVERITY_LEVELS } from 'ee/security_dashboard/constants';
+import { SEVERITY_LEVELS } from 'ee/vulnerability_management_domain/constants';
 import {
   AGE,
   FILTERS,
@@ -30,12 +29,6 @@ import {
 
 export default {
   FILTERS,
-  i18n: {
-    title: s__('SecurityOrchestration|Global Settings'),
-    description: s__(
-      'SecurityOrchestration|Severity and status settings will apply to all scan rules',
-    ),
-  },
   name: 'GlobalSettings',
   components: {
     AgeFilter,
@@ -183,8 +176,12 @@ export default {
     <template #content>
       <div class="gl-w-full">
         <div>
-          <h5 class="gl-mb-2">{{ $options.i18n.title }}</h5>
-          <p class="gl-mb-0">{{ $options.i18n.description }}</p>
+          <h5 class="gl-mb-2">{{ s__('SecurityOrchestration|Global Settings') }}</h5>
+          <p class="gl-mb-0">
+            {{
+              s__('SecurityOrchestration|Severity and status settings will apply to all scan rules')
+            }}
+          </p>
         </div>
 
         <div class="gl-mt-4">

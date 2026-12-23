@@ -5,13 +5,26 @@ module EE
     extend ActiveSupport::Concern
     extend ::Gitlab::Utils::Override
 
+    DUO_AVAILABILITY_VALUES = %w[always_on default_on default_off never_on].freeze
+
     prepended do
+      include ::Ai::CodeReview::LevelSettings
+
+      after_update_commit :maintain_elasticsearch_group_active_state, if: :archived_previously_changed?
+
       DORMANT_REVIEW_PERIOD = 18.hours
 
       cascading_attr :duo_features_enabled, :model_prompt_cache_enabled, :auto_duo_code_review_enabled,
-        :duo_remote_flows_enabled, :duo_foundational_flows_enabled, :built_in_project_templates_enabled,
+        :duo_code_review_decisions_enabled, :duo_code_review_approval_counts_enabled,
+        :duo_remote_flows_enabled, :duo_foundational_flows_enabled, :duo_scheduled_triggers_enabled,
+        :duo_code_suggestions_enabled, :built_in_project_templates_enabled,
         :tool_approval_for_session_enabled, :duo_custom_agents_enabled, :duo_custom_flows_enabled,
-        :duo_external_agents_enabled, :ai_audit_events_storage_enabled
+        :duo_external_agents_enabled, :ai_audit_events_storage_enabled,
+        :auto_duo_code_review_on_push_enabled, :duo_auto_mode_enabled, :ai_governance_enabled,
+        :ai_agent_governance_enforcement, :ai_governance_dap_dashboard_enabled,
+        :ai_governance_external_agents_dashboard_enabled, :ai_governance_mcp_auditing_enabled
+
+      include ::Ai::Governance::SyncsWithAuditEventStorage
 
       scope :requiring_dormant_member_review, ->(limit) do
         # look for settings that have not been reviewed in more than
@@ -22,6 +35,22 @@ module EE
           .limit(limit)
       end
       scope :duo_features_set, ->(setting) { where(duo_features_enabled: setting) }
+      scope :distinct_from, ->(setting, value) { where(arel_table[setting].is_distinct_from(value)) }
+      # Rows where no namespace in the hierarchy locks `setting`. `below` ignores locks held by that group
+      # and its ancestors, so a group's own lock does not stop its own cascade.
+      scope :without_cascading_lock, ->(setting, below: nil) do
+        where(<<~SQL.squish)
+          NOT EXISTS (
+            SELECT 1
+            FROM namespaces
+            INNER JOIN namespace_settings AS locked ON locked.namespace_id = ANY(namespaces.traversal_ids)
+            WHERE namespaces.id = namespace_settings.namespace_id
+              AND locked.#{connection.quote_column_name("lock_#{setting}")} = TRUE
+              #{::NamespaceSetting.excluded_lock_owners_sql(below)}
+          )
+        SQL
+      end
+      scope :with_duo_code_suggestions_turned_off, -> { where(duo_code_suggestions_enabled: false) }
       scope :order_by_last_dormant_member_review_asc, -> do
         order("last_dormant_member_review_at ASC NULLS FIRST")
       end
@@ -37,15 +66,26 @@ module EE
         numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 10.days.to_i },
         presence: true
       validates :unique_project_download_limit_allowlist,
-        length: { maximum: 100, message: ->(object, data) { _("exceeds maximum length (100 usernames)") } },
+        length: { maximum: 100, message: ->(_object, _data) { _("exceeds maximum length (100 usernames)") } },
         allow_nil: false,
         user_existence: true,
         if: :unique_project_download_limit_allowlist_changed?
       validates :unique_project_download_limit_alertlist,
-        length: { maximum: 100, message: ->(object, data) { _("exceeds maximum length (100 user ids)") } },
+        length: { maximum: 100, message: ->(_object, _data) { _("exceeds maximum length (100 user ids)") } },
         allow_nil: false,
         user_id_existence: true,
         if: :unique_project_download_limit_alertlist_changed?
+      validates :ai_agent_governance_enforcement,
+        numericality: { only_integer: true },
+        inclusion: { in: ::Ai::Governance::AgentCredentialEnforcement::MODES.values },
+        allow_nil: true,
+        if: :will_save_change_to_ai_agent_governance_enforcement?
+      validates :ai_agent_governance_enforcement, 'ai/governance/enforcement_mode_input': true,
+        if: :will_save_change_to_ai_agent_governance_enforcement?
+      validates :ai_agent_governance_enforcement, presence: true,
+        if: -> {
+          will_save_change_to_ai_agent_governance_enforcement? && !ai_agent_governance_enforcement_in_database.nil?
+        }
 
       alias_attribute :duo_core_features_enabled, :duo_nano_features_enabled
 
@@ -97,7 +137,8 @@ module EE
       end
 
       jsonb_accessor :enterprise_user_settings,
-        allow_enterprise_user_account_deletion: [:boolean, { default: true }]
+        allow_enterprise_user_account_deletion: [:boolean, { default: true }],
+        allow_non_enterprise_placeholder_reassignment: [:boolean, { default: false }]
 
       validates :enterprise_user_settings,
         json_schema: { filename: "namespace_setting_enterprise_user_settings" }
@@ -118,8 +159,6 @@ module EE
       before_save :clear_new_user_signups_cap, unless: -> { seat_control_user_cap? }
       before_save :set_prevent_sharing_groups_outside_hierarchy
       before_save :mark_duo_code_review_by_default_as_disabled
-      before_save :sync_mcp_server_enabled,
-        if: -> { will_save_change_to_duo_features_enabled? || will_save_change_to_experiment_features_enabled? }
 
       after_commit :trigger_todo_creation, on: :update, if: :saved_change_to_duo_core_features_enabled?
       after_commit :track_restricted_access_disabled, on: :update, if: :restricted_access_disabled?
@@ -209,6 +248,28 @@ module EE
         self.lock_duo_foundational_flows_enabled = !value
       end
 
+      def duo_scheduled_triggers_availability
+        duo_scheduled_triggers_enabled
+      end
+
+      def duo_scheduled_triggers_availability=(value)
+        return if duo_scheduled_triggers_enabled_locked?(include_self: false)
+
+        self.duo_scheduled_triggers_enabled = value
+        self.lock_duo_scheduled_triggers_enabled = !value
+      end
+
+      def duo_code_suggestions_availability
+        duo_code_suggestions_enabled
+      end
+
+      def duo_code_suggestions_availability=(value)
+        return if duo_code_suggestions_enabled_locked?(include_self: false)
+
+        self.duo_code_suggestions_enabled = value
+        self.lock_duo_code_suggestions_enabled = !value
+      end
+
       def duo_custom_agents_availability
         duo_custom_agents_enabled
       end
@@ -254,6 +315,24 @@ module EE
 
         self.tool_approval_for_session_enabled = Ai::ToolApprovalHelper.enabled_for_session_availability(value)
         self.lock_tool_approval_for_session_enabled = Ai::ToolApprovalHelper.locked_for_session_availability(value)
+      end
+
+      def duo_auto_mode_availability
+        Ai::ToolApprovalHelper.to_session_availability(
+          duo_auto_mode_enabled,
+          duo_auto_mode_enabled_locked?(include_self: true)
+        )
+      end
+
+      def duo_auto_mode_availability=(value)
+        return if duo_auto_mode_enabled_locked?(include_self: false)
+        # The GitLab Duo settings form sends this on every save. While the group inherits, storing the inherited
+        # value would stop it following the instance and cascade it over explicit subgroup and project choices.
+        return if read_attribute(:duo_auto_mode_enabled).nil? && !lock_duo_auto_mode_enabled &&
+          value.to_s == duo_auto_mode_availability.to_s
+
+        self.duo_auto_mode_enabled = Ai::ToolApprovalHelper.enabled_for_session_availability(value)
+        self.lock_duo_auto_mode_enabled = Ai::ToolApprovalHelper.locked_for_session_availability(value)
       end
 
       def duo_availability
@@ -325,8 +404,8 @@ module EE
         return unless ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only)
         return unless duo_core_features_enabled
 
-        GitlabSubscriptions::GitlabCom::DuoCoreTodoNotificationWorker
-          .perform_in(GitlabSubscriptions::DuoCore::DELAY_TODO_NOTIFICATION, namespace_id)
+        ::GitlabSubscriptions::GitlabCom::DuoCoreTodoNotificationWorker
+          .perform_in(::GitlabSubscriptions::DuoCore::DELAY_TODO_NOTIFICATION, namespace_id)
       end
 
       def enabling_user_cap?
@@ -359,12 +438,6 @@ module EE
         self.enable_duo_code_review_by_default = :disabled
       end
 
-      def sync_mcp_server_enabled
-        return unless namespace&.root?
-
-        self.mcp_server_enabled = duo_features_enabled? && experiment_features_enabled?
-      end
-
       def active_owner_ids
         return [] unless namespace&.group_namespace?
 
@@ -388,6 +461,12 @@ module EE
     class_methods do
       extend ::Gitlab::Utils::Override
 
+      def excluded_lock_owners_sql(group)
+        return '' unless group
+
+        "AND locked.namespace_id NOT IN (#{group.traversal_ids.map(&:to_i).join(',')})"
+      end
+
       EE_NAMESPACE_SETTINGS_PARAMS = %i[
         unique_project_download_limit
         unique_project_download_limit_interval_in_seconds
@@ -406,24 +485,47 @@ module EE
         lock_duo_features_enabled
         lock_duo_remote_flows_enabled
         auto_duo_code_review_enabled
+        auto_duo_code_review_on_push_enabled
+        lock_auto_duo_code_review_on_push_enabled
+        duo_code_review_decisions_enabled
+        duo_code_review_depth_allowed
+        duo_code_review_default_depth
         duo_remote_flows_enabled
         duo_remote_flows_availability
         enterprise_users_extensions_marketplace_opt_in_status
         allow_enterprise_bypass_placeholder_confirmation
+        allow_non_enterprise_placeholder_reassignment
         web_based_commit_signing_enabled
         lock_web_based_commit_signing_enabled
         ai_audit_events_storage_enabled
         lock_ai_audit_events_storage_enabled
+        ai_governance_enabled
+        lock_ai_governance_enabled
+        ai_governance_dap_dashboard_enabled
+        lock_ai_governance_dap_dashboard_enabled
+        ai_governance_external_agents_dashboard_enabled
+        lock_ai_governance_external_agents_dashboard_enabled
+        ai_governance_mcp_auditing_enabled
+        lock_ai_governance_mcp_auditing_enabled
+        ai_agent_governance_enforcement
+        lock_ai_agent_governance_enforcement
         built_in_project_templates_enabled
         lock_built_in_project_templates_enabled
         duo_foundational_flows_enabled
         lock_duo_foundational_flows_enabled
         duo_foundational_flows_availability
+        duo_scheduled_triggers_enabled
+        lock_duo_scheduled_triggers_enabled
+        duo_scheduled_triggers_availability
+        duo_code_suggestions_enabled
+        lock_duo_code_suggestions_enabled
+        duo_code_suggestions_availability
         enabled_foundational_flows
         allow_personal_snippets
         allow_enterprise_user_account_deletion
         tool_approval_for_session_enabled
         lock_tool_approval_for_session_enabled
+        tool_approval_for_session_availability
         duo_custom_agents_enabled
         lock_duo_custom_agents_enabled
         duo_custom_agents_availability
@@ -435,6 +537,9 @@ module EE
         duo_external_agents_availability
         policy_store_experiment_enabled
         dependency_firewall_enabled
+        duo_auto_mode_enabled
+        lock_duo_auto_mode_enabled
+        duo_auto_mode_availability
       ].freeze
 
       def admin_locked_duo_features_for_ancestors_locked(namespace)
@@ -451,10 +556,90 @@ module EE
           .includes(:namespace)
       end
 
+      # @note An admin lock wins over Owner locks. Owner locks below the top-most one are cascade
+      #   copies that can hold NULL. ancestor_ids must be nearest first.
+      def effective_duo_features_enabled_locked_ancestor(ancestor_ids)
+        return if ancestor_ids.empty?
+
+        locked_settings = where(namespace_id: ancestor_ids, lock_duo_features_enabled: true)
+          .select(:namespace_id, :lock_duo_features_enabled, :duo_features_enabled, :admin_locked_duo_features_enabled)
+
+        pick_duo_features_enabled_locked_ancestor(locked_settings, ancestor_ids)
+      end
+
+      def pick_duo_features_enabled_locked_ancestor(locked_settings, ancestor_ids)
+        admin_locked, owner_locked = locked_settings.partition(&:admin_locked_duo_features_enabled)
+
+        admin_locked.min_by { |setting| ancestor_ids.index(setting.namespace_id) } ||
+          owner_locked.max_by { |setting| ancestor_ids.index(setting.namespace_id) }
+      end
+
+      # Returns the IDs in namespace_ids that are, or sit below, an admin-locked descendant of namespace.
+      # Both queries are bounded by the size of namespace_ids, not by the size of the hierarchy.
+      def admin_locked_duo_features_subtree_ids(namespace, namespace_ids)
+        traversal_ids_by_id = ::Namespace.id_in(namespace_ids)
+          .limit(namespace_ids.size)
+          .pluck(:id, :traversal_ids)
+          .to_h
+        candidate_ids = traversal_ids_by_id.values.flatten.uniq - namespace.traversal_ids
+        return [] if candidate_ids.empty?
+
+        locked_ids = where(namespace_id: candidate_ids, admin_locked_duo_features_enabled: true)
+          .limit(candidate_ids.size)
+          .pluck(:namespace_id)
+        return [] if locked_ids.empty?
+
+        traversal_ids_by_id.filter_map { |id, traversal_ids| id if traversal_ids.intersect?(locked_ids) }
+      end
+
       override :allowed_namespace_settings_params
       def allowed_namespace_settings_params
         super + EE_NAMESPACE_SETTINGS_PARAMS
       end
     end
+
+    def maintain_elasticsearch_group_active_state
+      return unless namespace.group_namespace?
+
+      ::Search::Elastic::GroupActiveStateWorker.perform_async(namespace_id)
+    end
+
+    # Descendants read a locked ancestor's stored column, so a locked namespace keeps
+    # its explicit value instead of the cascade storing NULL when it matches the parent.
+    def before_save_ai_agent_governance_enforcement
+      return if lock_ai_agent_governance_enforcement?
+
+      super
+    end
+    private :before_save_ai_agent_governance_enforcement
+
+    # An admin-locked namespace keeps its explicit value. Storing NULL would make it inherit
+    # the parent's value, so a later parent change would override the admin's choice.
+    def before_save_duo_features_enabled
+      return if admin_locked_duo_features_enabled?
+
+      super
+    end
+    private :before_save_duo_features_enabled
+
+    # An admin lock is a boundary for duo_features_enabled. The admin-locked namespace keeps its own
+    # value, and namespaces below it read the admin lock, even when an Owner lock sits closer.
+    def locked_ancestor(attribute)
+      return super unless attribute.to_sym == :duo_features_enabled
+      return if admin_locked_duo_features_enabled?
+      return unless namespace.has_parent?
+
+      strong_memoize(:duo_features_enabled_locked_ancestor) do
+        self.class.effective_duo_features_enabled_locked_ancestor(namespace_ancestor_ids)
+      end
+    end
+    private :locked_ancestor
+
+    def clear_descendant_duo_features_enabled_locks
+      self.class
+        .where(namespace_id: descendants, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: false)
+        .update_all(lock_duo_features_enabled: false)
+    end
+    private :clear_descendant_duo_features_enabled_locks
   end
 end

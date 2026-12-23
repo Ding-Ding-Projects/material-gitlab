@@ -19,12 +19,8 @@ export default {
   name: 'StatusChecks',
   i18n: {
     statusChecksCreateSuccessMessage: s__('BranchRules|Status check created'),
-    statusChecksUpdateSuccessMessage: s__('BranchRules|Status check updated'),
     statusChecksDeleteSuccessMessage: s__('BranchRules|Status check deleted'),
-    createStatusCheckError: s__('StatusChecks|Unable to create status check. Please try again.'),
-    updateStatusCheckError: s__('StatusChecks|Unable to update status check. Please try again.'),
     deleteStatusCheckError: s__('StatusChecks|Unable to delete status check. Please try again.'),
-    noChangesToast: s__('StatusChecks|No changes were made to the status check.'),
   },
   components: {
     StatusChecksTable,
@@ -136,7 +132,9 @@ export default {
           },
         )
         .catch(() => {
-          this.errorMessages.push(this.$options.i18n.createStatusCheckError);
+          this.errorMessages.push(
+            s__('StatusChecks|Unable to create status check. Please try again.'),
+          );
         })
         .finally(() => {
           this.isStatusChecksLoading = false;
@@ -146,7 +144,7 @@ export default {
       const hasChanges = this.checkForChanges(this.selectedStatusCheck, statusCheck);
       if (!hasChanges) {
         this.closeStatusCheckDrawer();
-        this.$toast.show(this.$options.i18n.noChangesToast);
+        this.$toast.show(s__('StatusChecks|No changes were made to the status check.'));
         return;
       }
 
@@ -173,11 +171,13 @@ export default {
               label: BRANCH_RULE_DETAILS_LABEL,
             });
             this.closeStatusCheckDrawer();
-            this.$toast.show(this.$options.i18n.statusChecksUpdateSuccessMessage);
+            this.$toast.show(s__('BranchRules|Status check updated'));
           },
         )
         .catch(() => {
-          this.errorMessages.push(this.$options.i18n.updateStatusCheckError);
+          this.errorMessages.push(
+            s__('StatusChecks|Unable to update status check. Please try again.'),
+          );
         })
         .finally(() => {
           this.isStatusChecksLoading = false;

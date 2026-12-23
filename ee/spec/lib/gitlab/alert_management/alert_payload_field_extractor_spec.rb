@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::AlertManagement::AlertPayloadFieldExtractor do
+RSpec.describe Gitlab::AlertManagement::AlertPayloadFieldExtractor, feature_category: :incident_management do
   let(:project) { build_stubbed(:project) }
   let(:extractor) { described_class.new(project) }
   let(:payload) { {} }

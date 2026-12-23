@@ -9,7 +9,7 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:inactive_dast_profile_schedule) { create(:dast_profile_schedule, active: false, project: project) }
 
-  subject { dast_profile_schedule }
+  subject(:dast_schedule) { dast_profile_schedule }
 
   describe 'associations' do
     it { is_expected.to belong_to(:project) }
@@ -18,11 +18,24 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
   end
 
   describe 'validations' do
-    let(:timezones) { ActiveSupport::TimeZone.all.map { |tz| tz.tzinfo.identifier } }
-
     it { is_expected.to be_valid }
     it { is_expected.to validate_presence_of(:timezone) }
-    it { is_expected.to validate_inclusion_of(:timezone).in_array(timezones) }
+
+    describe 'timezone' do
+      # Rails 8.1 renamed Europe/Kiev, Asia/Rangoon and America/Godthab in ActiveSupport::TimeZone.all,
+      # so both the old and the new identifiers have to stay valid.
+      it 'accepts IANA timezone identifiers, including renamed ones' do
+        is_expected.to allow_values(
+          'UTC', 'Europe/Kiev', 'Europe/Kyiv', 'Asia/Rangoon', 'Asia/Yangon', 'America/Godthab', 'America/Nuuk'
+        ).for(:timezone)
+      end
+
+      it 'rejects values that are not IANA timezone identifiers' do
+        is_expected.not_to allow_values('Invalid/Zone', 'Eastern Time (US & Canada)', 'Kyiv')
+          .for(:timezone).with_message('is not included in the list')
+      end
+    end
+
     it { is_expected.to validate_presence_of(:starts_at) }
     it { is_expected.to validate_uniqueness_of(:dast_profile_id) }
 
@@ -63,7 +76,7 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
 
   describe 'validate' do
     describe 'validate_plan_limit_not_exceeded_while_activating' do
-      subject { build(:dast_profile_schedule, project: project, dast_profile: create(:dast_profile)) }
+      subject(:new_schedule) { build(:dast_profile_schedule, project: project, dast_profile: create(:dast_profile)) }
 
       let_it_be_with_reload(:plan_limits) { create(:plan_limits, :default_plan) }
 
@@ -73,11 +86,11 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
         end
 
         it 'can activate the schedule' do
-          expect { subject.save! }.to change { described_class.count }
+          expect { new_schedule.save! }.to change { described_class.count }
 
-          subject.active = true
+          new_schedule.active = true
 
-          expect(subject.save).to be true
+          expect(new_schedule.save).to be true
         end
       end
 
@@ -85,13 +98,13 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
         let_it_be_with_reload(:inactive_schedule) { create(:dast_profile_schedule, project: project, dast_profile: create(:dast_profile), active: false) }
 
         before do
-          plan_limits.update!(subject.class.limit_name => 1)
+          plan_limits.update!(new_schedule.class.limit_name => 1)
 
           create(:dast_profile_schedule, project: create(:project), dast_profile: create(:dast_profile), active: true)
         end
 
         it 'prevents the schedule from being activated', :aggregate_failures do
-          expect { subject.dup.save! }.to change { described_class.count }
+          expect { new_schedule.dup.save! }.to change { described_class.count }
 
           inactive_schedule.active = true
 
@@ -100,7 +113,7 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
         end
 
         it 'allows the schedule to be deactivated', :aggregate_failures do
-          active_schedule = subject.dup
+          active_schedule = new_schedule.dup
 
           expect { active_schedule.save! }.to change { described_class.count }
           expect(active_schedule.update(active: false)).to be true
@@ -115,7 +128,7 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
         result = described_class.active
 
         aggregate_failures do
-          expect(result).to include(subject)
+          expect(result).to include(dast_schedule)
           expect(result).not_to include(inactive_dast_profile_schedule)
         end
       end
@@ -174,17 +187,17 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
     describe '#set_cron' do
       context 'when repeat? is true' do
         it 'sets the cron value', :freeze_time do
-          cron_statement = Gitlab::Ci::CronParser.parse_natural_with_timestamp(subject.starts_at, subject.cadence)
+          cron_statement = Gitlab::Ci::CronParser.parse_natural_with_timestamp(dast_schedule.starts_at, dast_schedule.cadence)
 
-          expect(subject.cron).to eq cron_statement
+          expect(dast_schedule.cron).to eq cron_statement
         end
       end
 
       context 'when repeat? is false' do
-        subject { create(:dast_profile_schedule, cadence: {}) }
+        subject(:non_repeating_schedule) { create(:dast_profile_schedule, cadence: {}) }
 
         it 'sets the cron value to default when non repeating' do
-          expect(subject.cron).to eq Dast::ProfileSchedule::CRON_DEFAULT
+          expect(non_repeating_schedule.cron).to eq Dast::ProfileSchedule::CRON_DEFAULT
         end
       end
     end
@@ -223,19 +236,19 @@ RSpec.describe Dast::ProfileSchedule, :dynamic_analysis,
 
     context 'when repeat? is true' do
       it 'sets active to true' do
-        subject.schedule_next_run!
+        dast_schedule.schedule_next_run!
 
-        expect(subject.active).to be true
+        expect(dast_schedule.active).to be true
       end
     end
 
     context 'when repeat? is false' do
       it 'sets active to false' do
-        subject.update_column(:cadence, {})
+        dast_schedule.update_column(:cadence, {})
 
-        subject.schedule_next_run!
+        dast_schedule.schedule_next_run!
 
-        expect(subject.active).to be false
+        expect(dast_schedule.active).to be false
       end
     end
   end

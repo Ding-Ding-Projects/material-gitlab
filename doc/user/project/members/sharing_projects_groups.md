@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Sharing projects and groups
 description: Invitations, group inheritance, and project visibility.
 ---
@@ -43,13 +43,11 @@ The following table provides an overview of the group members that get access to
 |----------------------------------------------------------------------|--------------------------|
 | Direct member of the group that is invited                           | {{< yes >}}              |
 | Inherited member of the group that is invited                        | {{< yes >}}              |
-| Shared member of the group that is invited <sup>1</sup>              | {{< yes >}}              |
+| Shared member of the group that is invited[^supports-extending-project]              | {{< yes >}}              |
 | Direct member of a subgroup, but not of the group that is invited    | {{< no >}}               |
 | Inherited member of a subgroup, but not of the group that is invited | {{< no >}}               |
 
-**Footnotes**:
-
-1. GitLab supports extending project access to shared group members, but this approach is not recommended. [Epic 122](https://gitlab.com/groups/gitlab-org/-/epics/122) proposes changing this behavior and transitioning to a teams model for sharing groups.
+[^supports-extending-project]: GitLab supports extending project access to shared group members, but this approach is not recommended. [Epic 122](https://gitlab.com/groups/gitlab-org/-/epics/122) proposes changing this behavior and transitioning to a teams model for sharing groups.
 
 The [visibility level](../../public_access.md) of the group you're inviting can't be more restrictive than the project.
 For example, you can invite:
@@ -155,8 +153,7 @@ The **Members** tab shows:
 
 - Members who were directly added to the project.
 - Inherited members of the group [namespace](../../namespace/_index.md) that the project was added to.
-
-The members of the invited group are not displayed on the **Members** tab unless the `webui_members_inherited_users` feature flag is enabled.
+- Members of the invited group.
 
 #### Examples
 
@@ -291,7 +288,7 @@ Similar to how you invite a group to a project, you can invite a group to anothe
 Prerequisites:
 
 - You must have the Owner role for the group you want to invite others to.
-- You must be able to access the group you want to invite.
+- You must be a member of the invited group or subgroup.
 
 To invite a group to your group:
 

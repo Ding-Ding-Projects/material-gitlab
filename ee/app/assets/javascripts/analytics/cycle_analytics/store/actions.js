@@ -1,7 +1,7 @@
+import { HTTP_STATUS_FORBIDDEN, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
-import { constructPathWithNamespace } from '~/analytics/cycle_analytics/utils';
-import { LABELS_ENDPOINT, MILESTONES_ENDPOINT } from '~/analytics/cycle_analytics/constants';
-import { HTTP_STATUS_FORBIDDEN, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
+import { groupLabelsPath, groupMilestonesPath } from '~/lib/utils/path_helpers/group';
+import { projectLabelsPath, projectMilestonesPath } from '~/lib/utils/path_helpers/project';
 import { __ } from '~/locale';
 import * as types from './mutation_types';
 
@@ -19,10 +19,12 @@ export const setPaths = ({
         projectEndpoint: namespace.restApiRequestPath,
       }
     : {};
+  const labelsPath = isProjectNamespace ? projectLabelsPath : groupLabelsPath;
+  const milestonesPath = isProjectNamespace ? projectMilestonesPath : groupMilestonesPath;
 
   return dispatch('filters/setEndpoints', {
-    labelsEndpoint: constructPathWithNamespace(namespace, LABELS_ENDPOINT),
-    milestonesEndpoint: constructPathWithNamespace(namespace, MILESTONES_ENDPOINT),
+    labelsEndpoint: labelsPath(namespace.path, { format: 'json' }),
+    milestonesEndpoint: milestonesPath(namespace.path, { format: 'json' }),
     groupEndpoint: groupPath,
     ...projectPaths,
   });

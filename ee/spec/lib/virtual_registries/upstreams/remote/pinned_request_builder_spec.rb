@@ -154,10 +154,8 @@ RSpec.describe VirtualRegistries::Upstreams::Remote::PinnedRequestBuilder, featu
       end
     end
 
-    # Contract test: drive the real Ethon option path to guard against
-    # regressions where the builder produces an option shape Ethon rejects
-    # (e.g. Array<String> for :resolve, which raised Ethon::Errors::InvalidValue
-    # at runtime and was missed by every stubbed / WebMock-based test).
+    # Exercise Ethon directly because stubs don't catch unsupported option shapes,
+    # such as passing an array of strings to `:resolve`.
     context 'for Ethon option-acceptance contract' do
       before do
         allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate_url_with_proxy!).and_return(validation_result)

@@ -129,4 +129,25 @@ describe('CodeSuggestionsUsageStatisticsCard', () => {
       });
     });
   });
+
+  describe('progress bar variant', () => {
+    describe.each`
+      usageValue | totalValue | variant
+      ${0}       | ${100}     | ${'primary'}
+      ${74}      | ${100}     | ${'primary'}
+      ${75}      | ${100}     | ${'warning'}
+      ${99}      | ${100}     | ${'warning'}
+      ${299}     | ${300}     | ${'warning'}
+      ${100}     | ${100}     | ${'danger'}
+      ${101}     | ${100}     | ${'danger'}
+    `('when $usageValue of $totalValue seats are used', ({ usageValue, totalValue, variant }) => {
+      beforeEach(() => {
+        return createComponent({ usageValue, totalValue });
+      });
+
+      it(`is ${variant}`, () => {
+        expect(findUsageStatistics().attributes('progress-bar-variant')).toBe(variant);
+      });
+    });
+  });
 });

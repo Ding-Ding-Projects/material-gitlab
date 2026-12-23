@@ -28,9 +28,10 @@ module IdentityVerification
       arkose_risk_band.present? || assumed_low_risk?
     end
 
-    def assume_low_risk!(reason:)
-      create_custom_attribute(ASSUMED_LOW_RISK_ATTR_KEY, reason)
-      log_assumed_risk(level: 'low', reason: reason)
+    def assume_arkose_fallback_risk!(reason:)
+      return if arkose_verified?
+
+      assume_low_risk!(reason: reason)
     end
 
     def assume_high_risk!(reason:)
@@ -77,7 +78,9 @@ module IdentityVerification
 
     def assume_high_risk_if_phone_verification_limit_exceeded!
       return unless user
-      return unless ::Gitlab::ApplicationRateLimiter.peek(:soft_phone_verification_transactions_limit, scope: :global)
+
+      return unless ::Gitlab::ApplicationRateLimiter.peek(:soft_phone_verification_transactions_limit,
+        scope: { scope: :global })
 
       user.assume_high_risk!(reason: 'Phone verification daily transaction limit exceeded')
     end
@@ -103,6 +106,11 @@ module IdentityVerification
       custom_attribute(key).tap do |custom_attr|
         custom_attr&.destroy && clear_memoization(:user_custom_attributes)
       end
+    end
+
+    def assume_low_risk!(reason:)
+      create_custom_attribute(ASSUMED_LOW_RISK_ATTR_KEY, reason)
+      log_assumed_risk(level: 'low', reason: reason)
     end
 
     def assumed_low_risk?

@@ -7,8 +7,23 @@ module Ai
         include Gitlab::Utils::StrongMemoize
         include Ai::ActiveContext::Concerns::Loggable
 
-        TIMEOUT = '30m'
-        Error = Class.new(StandardError)
+        # Keep below the LEASE_TTL of the workers that run the indexer, so the lease
+        # outlives the subprocess and no second run starts against the same project.
+        # Revisit in https://gitlab.com/gitlab-org/gitlab/-/work_items/630736
+        TIMEOUT = '45m'
+
+        class Error < StandardError
+          attr_reader :failure_reason
+
+          def initialize(message = nil, failure_reason: :unknown)
+            super(message)
+            @failure_reason = failure_reason
+          end
+        end
+
+        # A deploy signal killed the subprocess. Not a real failure.
+        # RetryError lets Sidekiq retry as usual. Sentry never sees it (see Gitlab::ErrorTracking#before_send).
+        Interrupted = Class.new(Gitlab::SidekiqMiddleware::RetryError)
 
         def initialize(active_context_repository)
           # `active_context_repository` refers to `Ai::ActiveContext::Code::Repository`
@@ -84,7 +99,8 @@ module Ai
           params = {
             message: message,
             ai_active_context_code_repository_id: active_context_repository.id,
-            project_id: active_context_repository.project_id
+            Labkit::Fields::GL_PROJECT_ID => active_context_repository.project_id,
+            Labkit::Fields::GL_ORGANIZATION_ID => project&.organization_id
           }.merge(extra_params)
 
           build_structured_payload(**params)

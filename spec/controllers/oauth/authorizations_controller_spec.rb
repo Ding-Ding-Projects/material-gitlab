@@ -64,6 +64,16 @@ RSpec.describe Oauth::AuthorizationsController, feature_category: :system_access
   describe 'GET #new' do
     subject { get :new, params: params }
 
+    context 'when X-GitLab-Organization-ID names no organization', :without_current_organization do
+      it 'returns 404' do
+        request.headers['X-GitLab-Organization-ID'] = non_existing_record_id.to_s
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
     context 'when the user is confirmed' do
       context 'when there is already an access token for the application with a matching scope' do
         before do
@@ -94,6 +104,76 @@ RSpec.describe Oauth::AuthorizationsController, feature_category: :system_access
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(response).to render_template('doorkeeper/authorizations/new')
+          end
+        end
+      end
+
+      # doorkeeper-openid_connect >= 1.10 changed prompt=none to auto-issue a code
+      # whenever an active token covers the request. These specs pin GitLab's stance
+      # on that change: silent issuance stays confidential-only, public clients keep
+      # the pre-1.10 consent behavior (see #oidc_matching_subset_token? override).
+      context 'with an OIDC prompt=none request and an active token' do
+        let(:application_scopes) { 'openid profile' }
+
+        let(:params) do
+          {
+            response_type: 'code',
+            client_id: application.uid,
+            redirect_uri: application.redirect_uri,
+            state: 'state',
+            scope: 'openid',
+            prompt: 'none'
+          }
+        end
+
+        before do
+          scopes = Doorkeeper::OAuth::Scopes.from_string('openid profile')
+
+          allow(Doorkeeper.configuration).to receive(:scopes).and_return(scopes)
+
+          create(:oauth_access_token, application: application, resource_owner_id: user.id, scopes: token_scopes)
+        end
+
+        context 'when the token scopes are a superset of the requested scopes' do
+          let(:token_scopes) { 'openid profile' }
+
+          context 'when application is confidential' do
+            let(:confidential) { true }
+
+            # Deliberately adopted gem 1.10 behavior: 1.9 refused superset-token
+            # silent reauth even for confidential clients.
+            it 'silently authorizes and shows the user a page that redirects' do
+              subject
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response).to render_template('doorkeeper/authorizations/redirect')
+            end
+          end
+
+          context 'when application is not confidential' do
+            let(:confidential) { false }
+
+            it 'refuses with consent_required instead of silently authorizing' do
+              subject
+
+              expect(response).to have_gitlab_http_status(:found)
+              expect(response.location).to include('error=consent_required')
+            end
+          end
+        end
+
+        context 'when the token scopes match the requested scopes exactly' do
+          let(:token_scopes) { 'openid' }
+
+          context 'when application is not confidential' do
+            let(:confidential) { false }
+
+            it 'renders the consent form instead of silently authorizing' do
+              subject
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response).to render_template('doorkeeper/authorizations/new')
+            end
           end
         end
       end
@@ -176,8 +256,9 @@ RSpec.describe Oauth::AuthorizationsController, feature_category: :system_access
             it 'displays the warning message' do
               subject
               expect(response.body).to have_css(
-                'p.gl-text-warning', text: "Make sure you trust #{application.name} before authorizing.")
-              expect(response.body).to have_css('[data-testid="warning-solid-icon"]')
+                '.gl-alert-warning .gl-alert-body',
+                text: "Make sure you trust #{application.name} before authorizing.")
+              expect(response.body).to have_css('[data-testid="warning-icon"]')
             end
           end
         end
@@ -441,6 +522,37 @@ RSpec.describe Oauth::AuthorizationsController, feature_category: :system_access
         expect(Gitlab::Audit::Auditor).not_to receive(:audit)
 
         controller.send(:audit_oauth_authorization)
+      end
+    end
+
+    context 'when there is no pre-authorization client' do
+      before do
+        allow(controller).to receive(:performed?).and_return(true)
+        allow(controller).to receive_message_chain(:response, :successful?).and_return(true)
+      end
+
+      context 'when pre_auth is nil' do
+        before do
+          allow(controller).to receive(:pre_auth).and_return(nil)
+        end
+
+        it 'does not create an audit event' do
+          expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          controller.send(:audit_oauth_authorization)
+        end
+      end
+
+      context 'when the client is nil' do
+        before do
+          allow(pre_auth).to receive(:client).and_return(nil)
+        end
+
+        it 'does not create an audit event' do
+          expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          controller.send(:audit_oauth_authorization)
+        end
       end
     end
   end

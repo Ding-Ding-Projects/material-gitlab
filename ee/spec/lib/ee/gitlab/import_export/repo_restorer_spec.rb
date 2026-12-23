@@ -2,14 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::RepoRestorer do
+RSpec.describe Gitlab::ImportExport::RepoRestorer, feature_category: :importers do
   describe 'restores group wiki bundles' do
     let(:group) { create(:group) }
     let(:shared) { Gitlab::ImportExport::Shared.new(group) }
     let(:export_path) { "#{Dir.tmpdir}/group_tree_saver_spec" }
     let(:bundle_path) { ::Gitlab::ImportExport.group_wiki_repo_bundle_full_path(shared, group_wiki.container.id) }
     let(:bundler) { Gitlab::ImportExport::WikiRepoSaver.new(exportable: group_wiki.container, shared: shared) }
-    let(:gitlab_shell) { Gitlab::Shell.new }
     let(:restorer) do
       described_class.new(path_to_bundle: bundle_path,
         shared: shared,

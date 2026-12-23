@@ -102,10 +102,116 @@ RSpec.describe Current, feature_category: :organization do
       end
 
       it 'triggers FallbackOrganizationTracker' do
-        expect(Gitlab::Organizations::FallbackOrganizationTracker).to receive(:trigger).and_call_original
+        expect(Gitlab::Organizations::FallbackOrganizationTracker)
+          .to receive(:trigger).and_call_original
 
         assigned_organization
       end
+    end
+  end
+
+  describe '.with_organization' do
+    it 'assigns the organization for the block only' do
+      described_class.with_organization(current_organization) do
+        expect(described_class.organization_assigned).to be(true)
+        expect(described_class.organization).to eq(current_organization)
+      end
+
+      expect(described_class.organization_assigned).to be_nil
+    end
+
+    it 'assigns a data context for the organization for the block only' do
+      isolated_organization = create(:organization, :isolated)
+
+      described_class.with_organization(isolated_organization) do
+        expect(described_class.data_context.context).to eq(isolated_organization)
+      end
+
+      expect(described_class.data_context).to be_nil
+    end
+
+    it 'restores the previous data context afterwards' do
+      previous = Gitlab::Current::DataContext.new
+      described_class.data_context = previous
+
+      described_class.with_organization(current_organization) do
+        expect(described_class.data_context).not_to eq(previous)
+      end
+
+      expect(described_class.data_context).to eq(previous)
+    end
+
+    it 'restores the organization when the block raises' do
+      expect do
+        described_class.with_organization(current_organization) { raise 'boom' }
+      end.to raise_error('boom')
+
+      expect(described_class.organization_assigned).to be_nil
+    end
+
+    it 'keeps other attributes assigned inside the block' do
+      described_class.with_organization(current_organization) do
+        described_class.token_info = { token_id: 1 }
+      end
+
+      expect(described_class.token_info).to eq(token_id: 1)
+    end
+
+    context 'when an organization is already assigned' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      before do
+        described_class.organization = other_organization
+      end
+
+      it 'overrides the organization for the block and restores it afterwards' do
+        described_class.with_organization(current_organization) do
+          expect(described_class.organization).to eq(current_organization)
+        end
+
+        expect(described_class.organization).to eq(other_organization)
+      end
+    end
+  end
+
+  describe '.data_context=' do
+    let_it_be(:organization) { create(:organization, :isolated) }
+    let(:data_context) { Gitlab::Current::DataContext.new(organization: organization) }
+
+    it 'assigns the data context' do
+      described_class.data_context = data_context
+
+      expect(described_class.data_context).to eq(data_context)
+    end
+
+    it 'adds the data context to the application context' do
+      Gitlab::ApplicationContext.with_context({}) do
+        described_class.data_context = data_context
+
+        expect(Gitlab::ApplicationContext.current_context_attribute(:data_context_organization_id))
+          .to eq(organization.id)
+      end
+    end
+
+    it 'adds the data context to jobs that are enqueued afterwards' do
+      worker = Class.new do
+        def self.name
+          'TestWorker'
+        end
+
+        include ApplicationWorker
+
+        def perform; end
+      end
+      stub_const('TestWorker', worker)
+
+      Gitlab::ApplicationContext.with_context({}) do
+        described_class.data_context = data_context
+
+        TestWorker.perform_async
+      end
+
+      expect(TestWorker.jobs.last).to include('meta.data_context_organization_id' => organization.id)
     end
   end
 
@@ -117,35 +223,35 @@ RSpec.describe Current, feature_category: :organization do
         described_class.cells_claims_leases = true
       end
 
-      it 'returns the cached value without re-evaluating flags' do
+      it 'returns the cached value without re-reading the cell config' do
         expect(Gitlab.config.cell).not_to receive(:enabled)
-        expect(Feature).not_to receive(:enabled)
         expect(cells_claims_leases?).to be(true)
       end
     end
 
     context 'when value is not yet set' do
-      before do
-        allow(Gitlab.config.cell).to receive(:enabled).and_return(cell_enabled)
-        stub_feature_flags(cells_unique_claims: feature_enabled)
+      it 'returns true and memoizes the value when the cell is enabled' do
+        allow(Gitlab.config.cell).to receive(:enabled).and_return(true)
+
+        expect(cells_claims_leases?).to be(true)
+        expect(Gitlab.config.cell).not_to receive(:enabled)
+        expect(described_class.cells_claims_leases?).to be(true)
       end
 
-      where(:cell_enabled, :feature_enabled, :expected_result) do
-        [
-          [true,  true,  true],
-          [true,  false, false],
-          [false, true,  false],
-          [false, false, false]
-        ]
+      it 'returns false and memoizes the value when the cell is disabled' do
+        allow(Gitlab.config.cell).to receive(:enabled).and_return(false)
+
+        expect(cells_claims_leases?).to be(false)
+        expect(Gitlab.config.cell).not_to receive(:enabled)
+        expect(described_class.cells_claims_leases?).to be(false)
       end
 
-      with_them do
-        it 'returns expected result and memoizes the value' do
-          expect(cells_claims_leases?).to eq(expected_result)
-          expect(Gitlab.config.cell).not_to receive(:enabled)
-          expect(Feature).not_to receive(:enabled?)
-          expect(described_class.cells_claims_leases?).to eq(expected_result)
-        end
+      it 'returns false when the cell is enabled but sequence alteration is skipped' do
+        allow(Gitlab.config.cell).to receive(:enabled).and_return(true)
+        allow(Gitlab.config.cell.database).to receive(:skip_sequence_alteration).and_return(true)
+
+        expect(cells_claims_leases?).to be(false)
+        expect(described_class.cells_claims_leases?).to be(false)
       end
     end
   end

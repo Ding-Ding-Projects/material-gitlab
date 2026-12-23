@@ -70,29 +70,29 @@ RSpec.describe Gitlab::Memory::Watchdog::EventReporter, feature_category: :durab
   end
 
   describe '#threshold_violated' do
-    subject { reporter.threshold_violated(:monitor_name) }
+    subject(:threshold_violated) { reporter.threshold_violated(:monitor_name) }
 
     it 'increments violations counter' do
       expect(violations_counter).to receive(:increment).with(reason: :monitor_name)
 
-      subject
+      threshold_violated
     end
 
     it 'does not increment handled violations counter' do
       expect(violations_handled_counter).not_to receive(:increment)
 
-      subject
+      threshold_violated
     end
 
     it 'does not log violation' do
       expect(logger).not_to receive(:warn)
 
-      subject
+      threshold_violated
     end
   end
 
   describe '#strikes_exceeded' do
-    subject { reporter.strikes_exceeded(:monitor_name, { message: 'dummy_text' }) }
+    subject(:strikes_exceeded) { reporter.strikes_exceeded(:monitor_name, { message: 'dummy_text' }) }
 
     before do
       allow(logger).to receive(:warn)
@@ -101,7 +101,7 @@ RSpec.describe Gitlab::Memory::Watchdog::EventReporter, feature_category: :durab
     it 'increments handled violations counter' do
       expect(violations_handled_counter).to receive(:increment).with(reason: :monitor_name)
 
-      subject
+      strikes_exceeded
     end
 
     it 'logs violation' do
@@ -113,7 +113,7 @@ RSpec.describe Gitlab::Memory::Watchdog::EventReporter, feature_category: :durab
           message: 'dummy_text'
         })
 
-      subject
+      strikes_exceeded
     end
   end
 end

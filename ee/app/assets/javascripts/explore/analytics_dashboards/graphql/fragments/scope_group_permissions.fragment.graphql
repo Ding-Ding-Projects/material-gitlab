@@ -1,0 +1,7 @@
+fragment AnalyticsDashboardScopeGroupPermissions on Group {
+  id
+  userPermissions {
+    readProAiAnalytics
+    readEnterpriseAiAnalytics
+  }
+}

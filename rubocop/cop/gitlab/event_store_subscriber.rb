@@ -50,9 +50,7 @@ module RuboCop
         end
 
         def on_def(node)
-          if is_subscriber && node.method?(:perform)
-            add_offense(node, message: FORBID_PERFORM_OVERRIDE)
-          end
+          add_offense(node, message: FORBID_PERFORM_OVERRIDE) if is_subscriber && node.method?(:perform)
 
           self.implements_handle_event ||= true if node.method?(:handle_event)
         end

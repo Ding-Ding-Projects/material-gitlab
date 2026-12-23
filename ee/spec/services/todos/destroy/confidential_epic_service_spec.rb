@@ -29,10 +29,10 @@ RSpec.describe Todos::Destroy::ConfidentialEpicService, feature_category: :team_
       group_link.shared_with_group.add_reporter(shared_user)
     end
 
-    subject { described_class.new(epic_id: epic_1.id).execute }
+    subject(:execute_service) { described_class.new(epic_id: epic_1.id).execute }
 
     it 'removes epic todos for users who can not access the confidential epic' do
-      expect { subject }.to change { Todo.count }.by(-2)
+      expect { execute_service }.to change { Todo.count }.by(-2)
     end
 
     context 'when provided epic is not confidential' do
@@ -41,7 +41,7 @@ RSpec.describe Todos::Destroy::ConfidentialEpicService, feature_category: :team_
       end
 
       it 'does not remove any todos' do
-        expect { subject }.not_to change { Todo.count }
+        expect { execute_service }.not_to change { Todo.count }
       end
     end
   end

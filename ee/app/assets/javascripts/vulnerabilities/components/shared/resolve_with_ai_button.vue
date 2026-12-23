@@ -49,6 +49,7 @@ export default {
     return {
       isResolving: false,
       createdVulnerabilityId: null,
+      hasRequestedResolution: false,
     };
   },
   apollo: {
@@ -64,15 +65,17 @@ export default {
             clientSubscriptionId: CLIENT_SUBSCRIPTION_ID,
           };
         },
+        // The AI request starts only once the server confirms the subscription. Otherwise the
+        // response can be sent before the subscription is ready, and it is lost.
+        context() {
+          return { onSubscriptionConfirmed: this.onSubscriptionConfirmed };
+        },
         async result({ data }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           const { errors, content } = data.aiCompletionResponse || {};
 
-          // Once the subscription is ready, we will receive a null aiCompletionResponse. Once we get this, it's safe to
-          // start the AI request mutation. Otherwise, it's possible that backend will send the AI response before the
-          // subscription is ready, and the AI response will be lost.
-          if (!data.aiCompletionResponse) {
-            this.resolveVulnerabilityWithAi();
-          } else if (errors?.length) {
+          if (errors?.length) {
             this.handleError(errors[0]);
           } else if (content) {
             this.stopResolveWithAISubscription();
@@ -134,7 +137,14 @@ export default {
         });
     },
     startResolveWithAISubscription() {
+      this.hasRequestedResolution = false;
       this.$apollo.subscriptions.aiCompletionResponse.start();
+    },
+    onSubscriptionConfirmed() {
+      // A reconnection confirms the subscription again. Request the resolution only once.
+      if (this.hasRequestedResolution) return;
+      this.hasRequestedResolution = true;
+      this.resolveVulnerabilityWithAi();
     },
     stopResolveWithAISubscription() {
       this.isResolving = false;

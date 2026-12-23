@@ -55,7 +55,7 @@ RSpec.shared_examples 'Rapid Diffs application' do
       diff_file.find_button('Show full file').click
       wait_for_requests
       # we're searching for a diff file again because the file is fully replaced when expanded
-      expect(page.find(id: id)).not_to have_selector('button[data-expand-direction]')
+      expect(page.find(id: id)).to have_no_css('button[data-expand-direction]')
     end
 
     describe 'line expansion' do
@@ -115,7 +115,7 @@ RSpec.shared_examples 'Rapid Diffs application' do
   describe 'view settings' do
     it 'switches to parallel view' do
       expect(page).to have_css('[data-testid="hunk-lines-inline"]')
-      expect(page).not_to have_css('[data-testid="hunk-lines-parallel"]')
+      expect(page).to have_no_css('[data-testid="hunk-lines-parallel"]')
 
       open_diff_view_preferences
       expect(inline_view_option['aria-selected']).to eq('true')
@@ -126,7 +126,7 @@ RSpec.shared_examples 'Rapid Diffs application' do
 
       expect(inline_view_option['aria-selected']).not_to eq('true')
       expect(parallel_view_option['aria-selected']).to eq('true')
-      expect(page).not_to have_css('[data-testid="hunk-lines-inline"]')
+      expect(page).to have_no_css('[data-testid="hunk-lines-inline"]')
       expect(page).to have_css('[data-testid="hunk-lines-parallel"]')
     end
 
@@ -197,8 +197,44 @@ RSpec.shared_examples 'Rapid Diffs application' do
     end
   end
 
-  it 'passes axe automated accessibility testing' do
-    # remove 'color-contrast' when code highlight themes conform to a contrast of 4.5:1
-    expect(page).to be_axe_clean.within('[data-rapid-diffs]').skipping :'color-contrast'
+  describe 'accessibility' do
+    light_mode = Gitlab::ColorModes::APPLICATION_LIGHT
+    dark_mode = Gitlab::ColorModes::APPLICATION_DARK
+    light_theme = Gitlab::ColorSchemes.available_schemes.find { |scheme| scheme.css_class == 'white' }.id
+    dark_theme = Gitlab::ColorSchemes.available_schemes.find { |scheme| scheme.css_class == 'dark' }.id
+
+    {
+      'light mode with the light syntax theme' => [light_mode, light_theme],
+      'light mode with the dark syntax theme' => [light_mode, dark_theme],
+      'dark mode with the dark syntax theme' => [dark_mode, dark_theme],
+      'dark mode with the light syntax theme' => [dark_mode, light_theme]
+    }.each do |description, (color_mode_id, color_scheme_id)|
+      context "in #{description}" do
+        before do
+          url = current_url
+          # Color preferences belong to a user, and some of these pages are viewed anonymously
+          user_id = page.evaluate_script('window.gon?.current_user_id')
+          unless user_id
+            user = create(:user, :with_namespace)
+            # Not `sign_in`: it signs in whichever request reaches the server next, possibly one this page left pending
+            gitlab_sign_in(user)
+            user_id = user.id
+          end
+
+          User.find(user_id).update!(color_mode_id: color_mode_id, color_scheme_id: color_scheme_id,
+            dark_color_scheme_id: color_scheme_id)
+          visit url
+          page.assert_selector('diff-file-mounted', count: diffs.diff_files.size, visible: :all)
+        end
+
+        it 'passes axe automated accessibility testing', :aggregate_failures do
+          expect(page).to be_axe_clean.within('[data-rapid-diffs]').skipping(:'color-contrast')
+          # Syntax highlighting themes fail contrast: https://gitlab.com/gitlab-org/gitlab/-/work_items/640311
+          # Only the code rows are excluded, so discussions and other rows inside the diff stay checked.
+          expect(page).to be_axe_clean.within('[data-rapid-diffs]').excluding('[data-hunk-lines]', '[data-hunk-header]')
+            .checking_only(:'color-contrast')
+        end
+      end
+    end
   end
 end

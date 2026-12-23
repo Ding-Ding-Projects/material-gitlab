@@ -29,15 +29,14 @@ describe('Password Checkbox Group', () => {
     beforeEach(() => {
       mountComponent();
     });
-    it.each`
+    describe.each`
       prop                           | propValue                    | expected                     | testId
       ${'passwordNumberRequired'}    | ${passwordNumberRequired}    | ${passwordNumberRequired}    | ${'password-number-required-checkbox'}
       ${'passwordLowercaseRequired'} | ${passwordLowercaseRequired} | ${passwordLowercaseRequired} | ${'password-lowercase-required-checkbox'}
       ${'passwordUppercaseRequired'} | ${passwordUppercaseRequired} | ${passwordUppercaseRequired} | ${'password-uppercase-required-checkbox'}
       ${'passwordSymbolRequired'}    | ${passwordSymbolRequired}    | ${passwordSymbolRequired}    | ${'password-symbol-required-checkbox'}
-    `(
-      'component form data should be $expected when prop $prop is set to $propValue',
-      async ({ prop, expected, testId }) => {
+    `('when prop $prop is set to $propValue', ({ prop, expected, testId }) => {
+      it(`sets the component form data to ${expected}`, async () => {
         const checkbox = wrapper.findComponentByTestId(testId);
         expect(checkbox.props('value')).toBe(expected);
         checkbox.vm.$emit('input', !expected);
@@ -48,7 +47,7 @@ describe('Password Checkbox Group', () => {
         expect(wrapper.emitted('set-password-complexity')[0]).toEqual([
           { name: prop, value: !expected },
         ]);
-      },
-    );
+      });
+    });
   });
 });

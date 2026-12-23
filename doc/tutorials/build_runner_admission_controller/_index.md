@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this tutorial, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: 'Tutorial: Build a runner admission controller'
 ---
 
@@ -47,7 +47,7 @@ Make sure you have:
   - [GitLab CLI (`glab`)](https://docs.gitlab.com/cli/) 1.85.0 or later, authenticated with `glab auth login`
   - `curl` or another HTTP client
 - Go 1.21 or later installed
-- [The `buf` CLI](https://buf.build/docs/installation) installed for generating Protobuf code
+- [The `buf` CLI](https://buf.build/docs/installation/) installed for generating Protobuf code
 - The following feature flags enabled on your GitLab instance:
   - `job_router`
   - `job_router_admission_control`

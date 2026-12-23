@@ -143,7 +143,7 @@ export default {
 <template>
   <gl-drawer :open="openDrawer" :header-sticky="true" @close="$emit('close-drawer')">
     <template #title>
-      <span class="gl-font-bold">{{ drawerTitle }}</span>
+      <h2 class="gl-heading-scale-500 gl-m-0">{{ drawerTitle }}</h2>
     </template>
 
     <div v-if="errorMessage" data-testid="error-message">{{ errorMessage }}</div>
@@ -181,12 +181,7 @@ export default {
       <pre
         v-if="resolvedJobData.trace?.htmlSummary && !resolvedJobData.failureMessage"
         class="gl-m-2 gl-w-full gl-border-none !gl-pb-0 gl-text-left"
-      >
-        <code
-          v-safe-html:[$options.allowedConfig]="traceSummary()" class="gl-bg-inherit gl-p-0"
-          data-testid="job-trace-summary">
-        </code>
-      </pre>
+      ><code v-safe-html:[$options.allowedConfig]="traceSummary()" class="gl-bg-inherit gl-p-0" data-testid="job-trace-summary"></code></pre>
     </template>
 
     <template #footer>

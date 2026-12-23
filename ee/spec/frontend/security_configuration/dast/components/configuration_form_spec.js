@@ -233,18 +233,22 @@ describe('EE - DAST Configuration Form', () => {
       );
     });
 
-    it('should close toggle drawers when one drawer opens', async () => {
-      findPreScanVerificationConfigurator().vm.$emit('open-drawer');
-      await nextTick();
+    describe('when one drawer opens', () => {
+      beforeEach(async () => {
+        findPreScanVerificationConfigurator().vm.$emit('open-drawer');
+        await nextTick();
+      });
 
-      expect(findDastProfilesConfigurator().props('open')).toBe(false);
-      expect(findPreScanVerificationConfigurator().props('open')).toBe(true);
+      it('should close toggle drawers', async () => {
+        expect(findDastProfilesConfigurator().props('open')).toBe(false);
+        expect(findPreScanVerificationConfigurator().props('open')).toBe(true);
 
-      findDastProfilesConfigurator().vm.$emit('open-drawer');
-      await nextTick();
+        findDastProfilesConfigurator().vm.$emit('open-drawer');
+        await nextTick();
 
-      expect(findDastProfilesConfigurator().props('open')).toBe(true);
-      expect(findPreScanVerificationConfigurator().props('open')).toBe(false);
+        expect(findDastProfilesConfigurator().props('open')).toBe(true);
+        expect(findPreScanVerificationConfigurator().props('open')).toBe(false);
+      });
     });
   });
 });

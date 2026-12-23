@@ -259,7 +259,7 @@ RSpec.describe Users::UpdateService, feature_category: :user_profile do
             :admin            | true                                                            | 'user_admin_status_updated'
             :auditor          | true                                                            | 'user_auditor_status_updated'
             :external         | true                                                            | 'user_external_status_updated'
-            :projects_limit   | lazy { (Gitlab::CurrentSettings.default_projects_limit + 10) }  | 'user_projects_limit_updated'
+            :projects_limit   | lazy { Gitlab::CurrentSettings.default_projects_limit + 10 }    | 'user_projects_limit_updated'
             :can_create_group | false                                                           | 'user_can_create_group_updated'
           end
 

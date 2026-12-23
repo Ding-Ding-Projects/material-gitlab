@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: スニペットAPI
 ---
 
@@ -22,7 +22,7 @@ title: スニペットAPI
 GET /snippets
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型     | 必須 | 説明 |
 |------------------|----------|----------|-------------|
@@ -115,7 +115,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /snippets/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明                |
 |-----------|---------|----------|----------------------------|
@@ -185,7 +185,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /snippets/:id/raw
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明                |
 |-----------|---------|----------|----------------------------|
@@ -214,7 +214,7 @@ rawファイルコンテンツをプレーンテキストとして返します�
 GET /snippets/:id/files/:ref/:file_path/raw
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型    | 必須 | 説明 |
 |-------------|---------|----------|-------------|
@@ -248,7 +248,7 @@ Hello World snippet
 POST /snippets
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型            | 必須 | 説明 |
 | ----------------- | --------------- | -------- | ----------- |
@@ -355,7 +355,7 @@ curl --request POST "https://gitlab.example.com/api/v4/snippets" \
 PUT /snippets/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性             | 型            | 必須      | 説明 |
 | --------------------- | --------------- | ------------- | ----------- |
@@ -461,7 +461,7 @@ curl --request PUT "https://gitlab.example.com/api/v4/snippets/1" \
 DELETE /snippets/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明              |
 |-----------|---------|----------|--------------------------|
@@ -490,7 +490,7 @@ curl --request DELETE \
 GET /snippets/public
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型     | 必須 | 説明 |
 |------------------|----------|----------|-------------|
@@ -580,7 +580,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /snippets/all
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性            | 型     | 必須 | 説明 |
 |----------------------|----------|----------|-------------|
@@ -705,7 +705,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /snippets/:id/user_agent_detail
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明    |
 |-----------|---------|----------|----------------|

@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ポリシー
 description: セキュリティポリシー、適用、コンプライアンス、承認、スキャン。
 ---
@@ -276,7 +276,7 @@ GitLab 17.3以前では、プッシュルールを使用して[ブランチ名�
 Branch name `update-policy-<timestamp>` does not follow the pattern `<branch_name_regex>`.
 ```
 
-GitLab 17.4以降、セキュリティポリシープロジェクトは、ブランチ名の検証を適用するプッシュルールから除外されます。
+GitLab 17.4以降では、セキュリティポリシープロジェクトは、ブランチ名の検証を強制するプッシュルールから除外されます。
 
 ### セキュリティポリシープロジェクト {#security-policy-projects}
 

@@ -17,7 +17,7 @@ RSpec.describe WorkItems::Callbacks::StartAndDueDate, feature_category: :team_pl
 
   shared_examples "updating work item's dates_source" do
     shared_examples "when widget does not exist in new type" do
-      let(:start_date) { Date.today }
+      let(:start_date) { Time.zone.today }
       let(:due_date) { 1.week.from_now.to_date }
 
       before do
@@ -39,7 +39,7 @@ RSpec.describe WorkItems::Callbacks::StartAndDueDate, feature_category: :team_pl
     end
 
     context "when using fixed dates" do
-      let(:start_date) { Date.today }
+      let(:start_date) { Time.zone.today }
       let(:due_date) { 1.week.from_now.to_date }
 
       shared_examples "sets fixed start and due date values" do

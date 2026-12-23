@@ -19,11 +19,6 @@ module QA
             element 'create-a-new-project-radio'
           end
 
-          view 'ee/app/assets/javascripts/registrations/groups/new/components/group_project_fields.vue' do
-            element 'group-name'
-            element 'project-name'
-          end
-
           def has_get_started_button?(wait: 0)
             has_element?('get-started-button', wait: wait)
           end
@@ -48,12 +43,6 @@ module QA
                 has_no_element?('get-started-button')
               end
             end
-          end
-
-          def create_initial_project(project: SecureRandom.hex(4), group: SecureRandom.hex(4))
-            fill_element('group-name', group)
-            fill_element('project-name', project)
-            click_button("Create project")
           end
         end
       end

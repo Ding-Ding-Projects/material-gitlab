@@ -17,6 +17,7 @@ export default {
     type: 'time',
     minInterval: msInOneDay,
     axisLabel: {
+      rotate: 45,
       formatter(value) {
         return dateFormat(value, 'dd mmm yyyy');
       },

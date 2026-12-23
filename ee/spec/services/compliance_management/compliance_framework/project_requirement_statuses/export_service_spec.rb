@@ -17,6 +17,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementStat
       pass_count: 2,
       fail_count: 0,
       pending_count: 1,
+      not_applicable_count: 3,
       project_id: project.id,
       compliance_requirement: requirement1,
       compliance_framework: framework
@@ -30,6 +31,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementStat
       pass_count: 0,
       fail_count: 3,
       pending_count: 0,
+      not_applicable_count: 1,
       project_id: project.id,
       compliance_requirement: requirement2,
       compliance_framework: framework
@@ -99,7 +101,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementStat
         header = csv[0]
 
         expected_header = [
-          "Passed", "Failed", "Pending", "Requirement", "Framework",
+          "Passed", "Failed", "Pending", "Not applicable", "Requirement", "Framework",
           "Project ID", "Project name", "Date of last update", "Control Statuses"
         ]
 
@@ -121,6 +123,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementStat
         expect(row1["Passed"]).to eq(status1.pass_count.to_s)
         expect(row1["Failed"]).to eq(status1.fail_count.to_s)
         expect(row1["Pending"]).to eq(status1.pending_count.to_s)
+        expect(row1["Not applicable"]).to eq(status1.not_applicable_count.to_s)
         expect(row1["Requirement"]).to eq(status1.compliance_requirement.name)
         expect(row1["Framework"]).to eq(status1.compliance_framework.name)
         expect(row1["Project ID"]).to eq(status1.project_id.to_s)
@@ -133,6 +136,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementStat
         expect(row2["Passed"]).to eq(status2.pass_count.to_s)
         expect(row2["Failed"]).to eq(status2.fail_count.to_s)
         expect(row2["Pending"]).to eq(status2.pending_count.to_s)
+        expect(row2["Not applicable"]).to eq(status2.not_applicable_count.to_s)
         expect(row2["Requirement"]).to eq(status2.compliance_requirement.name)
         expect(row2["Framework"]).to eq(status2.compliance_framework.name)
         expect(row2["Project ID"]).to eq(status2.project_id.to_s)
@@ -160,7 +164,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementStat
 
           expect(csv.length).to eq(1)
           expect(csv[0]).to match_array([
-            "Passed", "Failed", "Pending", "Requirement", "Framework",
+            "Passed", "Failed", "Pending", "Not applicable", "Requirement", "Framework",
             "Project ID", "Project name", "Date of last update", "Control Statuses"
           ])
         end

@@ -1,14 +1,14 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Create content for drawers
 ---
 
 In the GitLab UI, you can display help content in
 [a drawer component](https://design.gitlab.com/components/drawer/).
 The component for Markdown is
-[in the storybook](https://gitlab-org.gitlab.io/gitlab/storybook/?path=/story/vue-shared-markdown-drawer--default).
+[in the storybook](https://gitlab-org.gitlab.io/gitlab/storybook/?path=/story/vue-shared-components-markdown-drawer-markdown-drawer--default).
 
 The component points to a Markdown file. Any time you update the Markdown
 file, the contents of the drawer are updated.

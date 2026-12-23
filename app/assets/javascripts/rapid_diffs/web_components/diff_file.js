@@ -29,6 +29,12 @@ export class DiffFile extends HTMLElement {
     return document.querySelector(`diff-file[id="${hash}"]`);
   }
 
+  static findByPaths({ oldPath, newPath }) {
+    return DiffFile.getAll().find(
+      (file) => file.data.oldPath === oldPath && file.data.newPath === newPath,
+    );
+  }
+
   static getAll() {
     return Array.from(document.querySelectorAll('diff-file'));
   }
@@ -113,7 +119,6 @@ export class DiffFile extends HTMLElement {
 
   selectFile() {
     settledScrollIntoView(this, this.closest('[data-rapid-diffs]'));
-    // TODO: add outline for active file
   }
 
   async selectLine(oldLine, newLine) {

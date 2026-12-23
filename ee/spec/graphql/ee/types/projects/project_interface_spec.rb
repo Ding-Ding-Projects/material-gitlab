@@ -20,9 +20,10 @@ RSpec.describe Types::Projects::ProjectInterface, feature_category: :groups_and_
       subject { described_class.resolve_type(project, { current_user: user }) }
 
       before do
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:read_project, project).and_return(read_project)
-        allow(user).to receive(:can?).with(:read_project_metadata, project).and_return(read_project_metadata)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :read_project, project).and_return(read_project)
+        allow(Ability).to receive(:allowed?).with(user, :read_project_metadata, project)
+          .and_return(read_project_metadata)
       end
 
       it { is_expected.to eq resolved_type }

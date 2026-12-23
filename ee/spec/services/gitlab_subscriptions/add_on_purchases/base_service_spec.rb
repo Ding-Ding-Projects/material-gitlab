@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe GitlabSubscriptions::AddOnPurchases::BaseService, feature_category: :plan_provisioning do
   describe '#execute' do
     let_it_be(:namespace) { create(:group) }
-    let_it_be(:add_on) { create(:gitlab_subscription_add_on) }
+    let_it_be(:add_on) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'code_suggestions') }
 
     let(:params) do
       {
@@ -46,8 +46,6 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::BaseService, feature_categor
     context 'when add_on_purchase method was overridden' do
       let(:test_class) do
         Class.new(described_class) do
-          include Gitlab::Utils::StrongMemoize
-
           def execute
             add_on_purchase.save ? successful_response : error_response
           end

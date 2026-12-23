@@ -80,4 +80,10 @@ RSpec.describe Geo::GroupWikiRepositoryReplicator, feature_category: :geo_replic
       it_behaves_like 'a replicator with default no-op track_repository_after_org_migration!'
     end
   end
+
+  describe '#derived_disk_paths' do
+    it 'returns the same path as the group wiki repository' do
+      expect(model_record.replicator.derived_disk_paths).to eq([model_record.group.wiki.disk_path])
+    end
+  end
 end

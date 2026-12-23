@@ -2,6 +2,8 @@
 name: delete_user_email
 description: Grants the ability to delete user email addresses
 deprecated: true
+replaced_by:
+  - delete_email
 boundaries:
   - user
 available_for:

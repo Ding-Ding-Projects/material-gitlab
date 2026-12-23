@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.count_distinct_user_id_from_called_dependency_api
 description: Count of unique users who called the Dependency API
-product_group: security_infrastructure
+product_group: security_foundations
 product_categories:
 - dependency_management
 performance_indicator_type: []

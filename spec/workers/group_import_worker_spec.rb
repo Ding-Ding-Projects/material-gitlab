@@ -6,7 +6,7 @@ RSpec.describe GroupImportWorker, feature_category: :importers do
   let(:user) { create(:user) }
   let(:group) { create(:group) }
 
-  subject { described_class.new }
+  subject(:worker) { described_class.new }
 
   before do
     create(:group_import_state, group: group, user: user)
@@ -35,11 +35,11 @@ RSpec.describe GroupImportWorker, feature_category: :importers do
       end
 
       it 'calls the ImportService' do
-        subject.perform(user.id, group.id)
+        worker.perform(user.id, group.id)
       end
 
       it 'updates the existing state' do
-        expect { subject.perform(user.id, group.id) }
+        expect { worker.perform(user.id, group.id) }
           .not_to change { GroupImportState.count }
 
         expect(group.import_state.reload).to be_finished
@@ -47,11 +47,11 @@ RSpec.describe GroupImportWorker, feature_category: :importers do
     end
 
     context 'when it fails' do
-      it 'raises an exception when params are invalid' do
+      it 'does not call the ImportService when the user or group does not exist' do
         expect_any_instance_of(::Groups::ImportExport::ImportService).not_to receive(:execute)
 
-        expect { subject.perform(non_existing_record_id, group.id) }.to raise_exception(ActiveRecord::RecordNotFound)
-        expect { subject.perform(user.id, non_existing_record_id) }.to raise_exception(ActiveRecord::RecordNotFound)
+        expect { worker.perform(non_existing_record_id, group.id) }.not_to raise_error
+        expect { worker.perform(user.id, non_existing_record_id) }.not_to raise_error
       end
 
       context 'when the import service fails' do
@@ -62,7 +62,7 @@ RSpec.describe GroupImportWorker, feature_category: :importers do
         end
 
         it 'sets the group import status to failed' do
-          expect { subject.perform(user.id, group.id) }.to raise_exception(Gitlab::ImportExport::Error)
+          expect { worker.perform(user.id, group.id) }.to raise_exception(Gitlab::ImportExport::Error)
 
           expect(group.import_state.reload.status).to eq(-1)
         end

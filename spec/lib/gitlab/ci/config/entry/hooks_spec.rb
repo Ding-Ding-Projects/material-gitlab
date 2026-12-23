@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe Gitlab::Ci::Config::Entry::Hooks do
+RSpec.describe Gitlab::Ci::Config::Entry::Hooks, feature_category: :pipeline_composition do
   subject(:entry) { described_class.new(config) }
 
   before do

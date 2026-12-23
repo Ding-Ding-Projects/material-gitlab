@@ -6,7 +6,10 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
   let_it_be(:current_user, freeze: false) { create(:user) }
   let_it_be(:group, freeze: false) { create(:group) }
   let_it_be(:user, freeze: false) { create(:user) }
-  let_it_be(:project, freeze: false) { create(:project, :repository, namespace: group, approvals_before_merge: 1, reset_approvals_on_push: true) }
+  let_it_be(:project, freeze: false) do
+    create(:project, :repository, namespace: group, approvals_before_merge: 1, reset_approvals_on_push: true)
+  end
+
   let_it_be(:owner, freeze: false) { create(:user, username: 'co1', developer_of: project) }
   let_it_be(:approver, freeze: false) { create(:user, username: 'co2', developer_of: project) }
   let_it_be(:security, freeze: false) { create(:user) }
@@ -27,7 +30,7 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
   let(:commits) { merge_request.commits }
   let(:oldrev) { commits.last.id }
   let(:newrev) { commits.first.id }
-  let(:notification_service) { spy('notification_service') }
+  let(:notification_service) { instance_double(NotificationService).as_null_object }
 
   def approval_todos(merge_request)
     Todo.where(action: Todo::APPROVAL_REQUIRED, target: merge_request)
@@ -126,9 +129,13 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
       end
     end
 
-    shared_examples_for 'webhook events triggered' do |expected_action, expected_system_action = 'approvals_reset_on_push'|
+    shared_examples_for 'webhook events triggered' do |
+      expected_action,
+      expected_system_action = 'approvals_reset_on_push'
+    |
       it "triggers #{expected_action} webhook with system: true and system_action" do
-        expect(service).to receive(:execute_hooks).with(merge_request, expected_action, system: true, system_action: expected_system_action)
+        expect(service).to receive(:execute_hooks)
+          .with(merge_request, expected_action, system: true, system_action: expected_system_action)
         action
       end
     end
@@ -200,7 +207,9 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
       end
 
       it 'updates reviewers state' do
-        expect { execute_service(execute_method, 'refs/heads/master', newrev) }.to change { merge_request.merge_request_reviewers.first.state }.from("unreviewed").to("unapproved")
+        expect { execute_service(execute_method, 'refs/heads/master', newrev) }
+          .to change { merge_request.merge_request_reviewers.first.state }
+          .from("unreviewed").to("unapproved")
       end
 
       it 'resets all approvals and does not create new todos for approvers' do
@@ -263,10 +272,9 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
         end
       end
 
-      context 'when merge request is not currently approved' do
+      context 'when merge request is not approved with 2 of 3 required approvals' do
         before do
-          merge_request.update!(approvals_before_merge: 3) # Require 3 approvals
-          # approval_1 and approval_2 already exist (2 approvals), but we need 3, so MR is not approved and stays not approved
+          merge_request.update!(approvals_before_merge: 3)
         end
 
         it_behaves_like 'webhook events triggered', 'unapproval' do
@@ -465,7 +473,9 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
         # Create an approval that will be reset to test reviewer state change
         create(:approval, merge_request: merge_request, user: owner, patch_id_sha: patch_id_sha)
 
-        expect { service.execute('feature', feature_sha3) }.to change { merge_request.merge_request_reviewers.first.state }.from("unreviewed").to("unapproved")
+        expect { service.execute('feature', feature_sha3) }
+          .to change { merge_request.merge_request_reviewers.first.state }
+          .from("unreviewed").to("unapproved")
       end
 
       context 'when the latest push is related to codeowners' do
@@ -921,6 +931,64 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
         expect { service.execute('feature', feature_sha3) }.not_to exceed_query_limit(control)
       end
 
+      context 'when the policy, not the project setting, enables selective removals' do
+        before do
+          project.project_setting.update!(selective_code_owner_removals: false)
+        end
+
+        let(:security_policy) do
+          create(:security_policy,
+            content: { approval_settings: { remove_code_owner_approvals_with_new_commit: true } })
+        end
+
+        let(:approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
+
+        def enable_policy_removals_for(target_merge_request)
+          create(:scan_result_policy_violation,
+            merge_request: target_merge_request,
+            project: project,
+            scan_result_policy_read: create(:scan_result_policy_read, project: project),
+            approval_policy_rule: approval_policy_rule)
+        end
+
+        it 'removes only the code owner approvals whose files changed' do
+          enable_policy_removals_for(merge_request)
+          security_approval = create(:approval, merge_request: merge_request, user: security,
+            patch_id_sha: patch_id_sha)
+          js_approval = create(:approval, merge_request: merge_request, user: approver,
+            patch_id_sha: patch_id_sha)
+          create(:approval, merge_request: merge_request, user: owner, patch_id_sha: patch_id_sha)
+
+          service.execute('feature', feature_sha3)
+          merge_request.reload
+
+          expect(merge_request.approvals).to contain_exactly(security_approval, js_approval)
+        end
+
+        it 'does not produce N+1 queries when processing multiple merge requests' do
+          enable_policy_removals_for(merge_request)
+          create(:approval, merge_request: merge_request, user: approver, patch_id_sha: patch_id_sha)
+
+          control = ActiveRecord::QueryRecorder.new { service.execute('feature', feature_sha3) }
+
+          merge_request.approvals.delete_all
+
+          mr2 = create(:merge_request,
+            author: current_user,
+            source_project: project,
+            source_branch: 'feature',
+            target_branch: 'another-feature',
+            target_project: project,
+            reviewers: [owner])
+          enable_policy_removals_for(mr2)
+
+          create(:approval, merge_request: merge_request, user: approver, patch_id_sha: patch_id_sha)
+          create(:approval, merge_request: mr2, user: approver, patch_id_sha: patch_id_sha)
+
+          expect { service.execute('feature', feature_sha3) }.not_to exceed_query_limit(control)
+        end
+      end
+
       context 'when cause is not :new_push' do
         let!(:security_approval) do
           create(
@@ -976,10 +1044,6 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
         end
 
         context 'with oldrev' do
-          before do
-            stub_feature_flags(use_oldrev_for_approval_reset: project)
-          end
-
           it 'removes approvals using oldrev even when concurrent sync changes diff state' do
             allow(service).to receive(:approved_code_owner_rules).and_wrap_original do |method, *args|
               result = method.call(*args)
@@ -1016,6 +1080,135 @@ RSpec.describe MergeRequests::ResetApprovalsService, feature_category: :code_rev
 
             expect { service.execute('feature', feature_sha3) }.not_to raise_error
           end
+        end
+      end
+    end
+
+    context 'when the approval was given before the merge request diff existed' do
+      let(:preparing_merge_request) do
+        create(:merge_request, :skip_diff_creation,
+          author: current_user,
+          source_project: project,
+          target_project: project,
+          source_branch: 'feature',
+          target_branch: 'master')
+      end
+
+      let(:approval_params) { { sha: preparing_merge_request.source_branch_head.sha } }
+
+      def approve
+        ::MergeRequests::ApprovalService
+          .new(project: project, current_user: approver, params: approval_params)
+          .execute(preparing_merge_request)
+      end
+
+      def approve_then_reset
+        approve
+
+        # The diff row lands once NewMergeRequestWorker runs, which is after the
+        # approval in the race this covers.
+        preparing_merge_request.ensure_merge_request_diff
+
+        service.execute('refs/heads/feature', preparing_merge_request.reload.diff_head_sha)
+      end
+
+      it 'stamps the approval with the patch ID the diff goes on to report' do
+        expect(preparing_merge_request.merge_request_diff).not_to be_persisted
+
+        approve
+        approval = preparing_merge_request.approvals.last
+
+        preparing_merge_request.ensure_merge_request_diff
+
+        expect(approval.patch_id_sha).to eq(preparing_merge_request.reload.current_patch_id_sha)
+      end
+
+      it 'keeps the approval, because the push left the diff unchanged' do
+        approve_then_reset
+
+        expect(preparing_merge_request.reload.approvals.map(&:user_id)).to contain_exactly(approver.id)
+      end
+
+      context 'when the approver did not assert a head SHA' do
+        let(:approval_params) { {} }
+
+        it 'deletes the approval, since nothing records what was approved' do
+          approve_then_reset
+
+          expect(preparing_merge_request.reload.approvals).to be_empty
+        end
+      end
+    end
+  end
+
+  describe 'policy-driven selective code owner removals' do
+    let(:service) { described_class.new(project: project, current_user: current_user) }
+
+    subject(:from_policy) { service.send(:selective_code_owner_removals_from_policy?, merge_request) }
+
+    context 'when an enforced approval policy enables remove_code_owner_approvals_with_new_commit' do
+      let(:security_policy) do
+        create(:security_policy,
+          content: { approval_settings: { remove_code_owner_approvals_with_new_commit: true } })
+      end
+
+      before do
+        create(:scan_result_policy_violation,
+          merge_request: merge_request,
+          project: project,
+          scan_result_policy_read: create(:scan_result_policy_read, project: project),
+          approval_policy_rule: create(:approval_policy_rule, security_policy: security_policy))
+      end
+
+      it { is_expected.to be true }
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(approval_policy_selective_code_owner_removals: false)
+        end
+
+        it { is_expected.to be false }
+      end
+    end
+
+    context 'when no approval policy enables the setting' do
+      it { is_expected.to be false }
+    end
+
+    describe 'routing through #reset_approvals' do
+      before do
+        allow(service).to receive(:delete_approvals?).with(merge_request).and_return(false)
+        allow(merge_request.target_project.project_setting)
+          .to receive(:selective_code_owner_removals).and_return(false)
+      end
+
+      context 'when only the approval policy enables selective removal' do
+        before do
+          allow(service).to receive(:selective_code_owner_removals_from_policy?)
+            .with(merge_request).and_return(true)
+        end
+
+        it 'removes only the relevant code owner approvals' do
+          expect(service).to receive(:delete_code_owner_approvals).with(merge_request, anything)
+          expect(service).not_to receive(:delete_approvals)
+
+          service.send(:reset_approvals, merge_request, newrev)
+        end
+      end
+
+      context 'when neither the project setting nor a policy enables selective removal' do
+        before do
+          allow(service).to receive(:selective_code_owner_removals_from_policy?)
+            .with(merge_request).and_return(false)
+          # #reset_approvals? already rejects this combination, so force it open to reach the branch
+          allow(service).to receive(:reset_approvals?).with(merge_request, newrev).and_return(true)
+        end
+
+        it 'does not remove any approvals' do
+          expect(service).not_to receive(:delete_code_owner_approvals)
+          expect(service).not_to receive(:delete_approvals)
+
+          service.send(:reset_approvals, merge_request, newrev)
         end
       end
     end

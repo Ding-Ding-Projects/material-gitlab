@@ -38,17 +38,19 @@ describe('PreScanVerificationAlert', () => {
     expect(findAlert().props('variant')).toEqual(variant);
   });
 
-  it.each`
+  describe.each`
     pipelineCreatedAt            | expectedResult
     ${'2022-09-23 11:19:49 UTC'} | ${true}
     ${''}                        | ${false}
-  `(
-    'should render pipeline details when date is provided',
-    ({ pipelineCreatedAt, expectedResult }) => {
+  `('when pipelineCreatedAt is "$pipelineCreatedAt"', ({ pipelineCreatedAt, expectedResult }) => {
+    beforeEach(() => {
       createComponent({ pipelineCreatedAt });
+    });
+
+    it(`${expectedResult ? 'renders' : 'does not render'} the pipeline details`, () => {
       expect(findPipelineDetails().exists()).toBe(expectedResult);
-    },
-  );
+    });
+  });
 
   it('should dismiss alert', async () => {
     createComponent();

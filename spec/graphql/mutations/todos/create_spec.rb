@@ -39,7 +39,7 @@ RSpec.describe Mutations::Todos::Create, feature_category: :notifications do
 
     context 'with merge request as target' do
       it_behaves_like 'create todo mutation' do
-        let_it_be(:target) { create(:merge_request) }
+        let_it_be(:target) { create(:merge_request, :skip_diff_creation) }
       end
     end
 
@@ -50,6 +50,170 @@ RSpec.describe Mutations::Todos::Create, feature_category: :notifications do
 
       it_behaves_like 'create todo mutation' do
         let_it_be(:target) { create(:design) }
+      end
+    end
+
+    context 'with a note' do
+      let_it_be(:project) { create(:project, :public) }
+      let_it_be(:issue) { create(:issue, project: project) }
+      let_it_be(:note) { create(:note, project: project, noteable: issue) }
+
+      let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
+
+      subject(:resolve) { mutation.resolve(target_id: global_id_of(issue), note_id: global_id_of(note)) }
+
+      context 'when the todo_for_comment flag is enabled' do
+        it 'creates a todo on the target referencing the note' do
+          result = resolve
+
+          expect(result[:todo]).to be_valid
+          expect(result[:todo].target).to eq(issue)
+          expect(result[:todo].note).to eq(note)
+          expect(result[:todo].state).to eq('pending')
+        end
+
+        it 'tracks the create_todo_for_comment event' do
+          expect { resolve }
+            .to trigger_internal_events('create_todo_for_comment')
+            .with(
+              user: current_user,
+              project: project,
+              namespace: project.namespace,
+              category: 'Mutations::Todos::Create',
+              additional_properties: { label: 'issue' }
+            )
+            .and increment_usage_metrics(
+              'counts.count_total_create_todo_for_comment_weekly',
+              'counts.count_total_create_todo_for_comment_monthly',
+              'redis_hll_counters.count_distinct_user_id_from_create_todo_for_comment_weekly',
+              'redis_hll_counters.count_distinct_user_id_from_create_todo_for_comment_monthly'
+            )
+        end
+
+        context 'without a note' do
+          subject(:resolve) { mutation.resolve(target_id: global_id_of(issue)) }
+
+          it 'does not track the create_todo_for_comment event' do
+            expect { resolve }.not_to trigger_internal_events('create_todo_for_comment')
+          end
+        end
+
+        context 'when the target is a task' do
+          let_it_be(:task) { create(:work_item, :task, project: project) }
+          let_it_be(:task_note) { create(:note, project: project, noteable: task) }
+
+          subject(:resolve) { mutation.resolve(target_id: global_id_of(task), note_id: global_id_of(task_note)) }
+
+          it 'tracks the event with the work item type as the label' do
+            expect { resolve }
+              .to trigger_internal_events('create_todo_for_comment')
+              .with(user: current_user, project: project, namespace: project.namespace,
+                category: 'Mutations::Todos::Create', additional_properties: { label: 'task' })
+          end
+        end
+
+        context 'when the target is not an issue' do
+          let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+          let_it_be(:mr_note) { create(:note, project: project, noteable: merge_request) }
+
+          subject(:resolve) do
+            mutation.resolve(target_id: global_id_of(merge_request), note_id: global_id_of(mr_note))
+          end
+
+          it 'tracks the event with the target type as the label' do
+            expect { resolve }
+              .to trigger_internal_events('create_todo_for_comment')
+              .with(user: current_user, project: project, namespace: project.namespace,
+                category: 'Mutations::Todos::Create', additional_properties: { label: 'merge_request' })
+          end
+        end
+
+        context 'when the target is the work item for the note' do
+          it 'creates the todo referencing the note' do
+            result = mutation.resolve(
+              target_id: global_id_of(WorkItem.find(issue.id)), note_id: global_id_of(note)
+            )
+
+            expect(result[:todo]).to be_valid
+            expect(result[:todo].note).to eq(note)
+          end
+        end
+
+        context 'when the user already has a pending todo for the target' do
+          before do
+            mutation.resolve(target_id: global_id_of(issue), note_id: global_id_of(note))
+          end
+
+          it 'returns no todo and no errors' do
+            result = resolve
+
+            expect(result[:todo]).to be_nil
+            expect(result[:errors]).to be_nil
+          end
+
+          it 'does not track the create_todo_for_comment event' do
+            expect { resolve }.not_to trigger_internal_events('create_todo_for_comment')
+          end
+        end
+
+        context 'when the note does not exist' do
+          subject(:resolve) do
+            mutation.resolve(
+              target_id: global_id_of(issue),
+              note_id: global_id_of(id: non_existing_record_id, model_name: 'Note')
+            )
+          end
+
+          it 'raises a resource not available error' do
+            expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          end
+        end
+
+        context 'when the note does not belong to the target' do
+          let_it_be(:note) { create(:note, project: project, noteable: create(:issue, project: project)) }
+
+          it 'raises a resource not available error' do
+            expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          end
+        end
+
+        context 'when the user cannot read the note' do
+          let_it_be(:note) { create(:note, :confidential, project: project, noteable: issue) }
+
+          it 'raises a resource not available error' do
+            expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          end
+        end
+      end
+
+      context 'when the todo_for_comment flag is disabled' do
+        before do
+          stub_feature_flags(todo_for_comment: false)
+        end
+
+        it 'creates the todo without referencing the note' do
+          result = resolve
+
+          expect(result[:todo]).to be_valid
+          expect(result[:todo].target).to eq(issue)
+          expect(result[:todo].note).to be_nil
+        end
+
+        it 'does not track the create_todo_for_comment event' do
+          expect { resolve }.not_to trigger_internal_events('create_todo_for_comment')
+        end
+
+        context 'when the user cannot read the note' do
+          let_it_be(:note) { create(:note, :confidential, project: project, noteable: issue) }
+
+          it 'creates the todo without the note and does not validate it' do
+            result = resolve
+
+            expect(result[:todo]).to be_valid
+            expect(result[:todo].target).to eq(issue)
+            expect(result[:todo].note).to be_nil
+          end
+        end
       end
     end
   end

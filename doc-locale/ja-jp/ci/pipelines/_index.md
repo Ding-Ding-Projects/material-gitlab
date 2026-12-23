@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CDパイプライン
 description: 設定、自動化、ステージ、スケジュール、効率性。
 ---
@@ -59,7 +59,7 @@ VS Codeを使用してGitLab CI/CD設定を編集する場合、[VS Code用GitLa
 
 {{< history >}}
 
-- GitLab 17.7で、**パイプラインの実行**から**パイプラインを新規作成**に名称が[変更されました](https://gitlab.com/gitlab-org/gitlab/-/issues/482718)。
+- GitLab 17.7で**パイプラインの実行**から**新しいパイプライン**に[変更されました](https://gitlab.com/gitlab-org/gitlab/-/issues/482718)。
 - **入力**オプションは、GitLab 17.11で`ci_inputs_for_pipelines`[フラグ](../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/525504)されました。デフォルトでは有効になっています。
 - **入力**オプションは、GitLab 18.1で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/536548)になりました。機能フラグ`ci_inputs_for_pipelines`は削除されました。
 
@@ -73,12 +73,12 @@ VS Codeを使用してGitLab CI/CD設定を編集する場合、[VS Code用GitLa
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. **ビルド** > **パイプライン**を選択します。
-1. **パイプラインを新規作成**を選択します。
+1. **新しいパイプライン**を選択します。
 1. **ブランチ名またはタグで実行**フィールドで、パイプラインを実行するブランチまたはタグを選択します。
 1. オプション。以下を入力してください:
    - パイプラインを実行するために必要な[入力](../inputs/_index.md)。入力のデフォルト値は事前入力されていますが、変更可能です。入力値は、予期される型に従ったものでなければなりません。
    - [CI/CD変数](../variables/_index.md)。[フォームに値が事前入力される](#prefill-variables-in-manual-pipelines)ように変数を設定できます。パイプラインの動作を制御するために入力を使用すると、CI/CD変数よりもセキュリティと柔軟性が向上します。
-1. **パイプラインを新規作成**を選択します。
+1. **新しいパイプライン**を選択します。
 
 これでパイプラインは設定どおりにジョブを実行するようになります。
 
@@ -130,7 +130,7 @@ VS Codeを使用してGitLab CI/CD設定を編集する場合、[VS Code用GitLa
 
 ジョブレベル変数は事前入力できません。
 
-手動でトリガーされるパイプラインでは、**パイプラインを新規作成**ページに、`.gitlab-ci.yml`ファイルで`description`が定義されているパイプラインレベルの変数がすべて表示されます。説明は変数の下に表示されます。
+手動でトリガーされるパイプラインでは、**新しいパイプライン**ページに、`.gitlab-ci.yml`ファイルで`description`が定義されているパイプラインレベルの変数がすべて表示されます。説明は変数の下に表示されます。
 
 事前入力された値は変更できます。変更すると、その単一のパイプライン実行のみに対して[値がオーバーライド](../variables/_index.md#use-pipeline-variables)されます。このプロセスでオーバーライドされた変数は[展開](../variables/_index.md#allow-cicd-variable-expansion)され、[マスク](../variables/_index.md#mask-a-cicd-variable)されません。設定ファイルで変数の`value`を定義しない場合、変数名は一覧表示されますが、値フィールドは空白になります。
 
@@ -147,8 +147,8 @@ variables:
 
 この例では:
 
-- `DEPLOY_CREDENTIALS`は**パイプラインを新規作成**ページに表示されますが、値は設定されていません。ユーザーは、パイプラインを手動で実行するたびに値を定義する必要があります。
-- `DEPLOY_ENVIRONMENT`は、**パイプラインを新規作成**ページでデフォルト値として`canary`が事前入力され、メッセージにはその他のオプションについての説明があります。
+- `DEPLOY_CREDENTIALS`は**新しいパイプライン**ページに表示されますが、値は設定されていません。ユーザーは、パイプラインを手動で実行するたびに値を定義する必要があります。
+- `DEPLOY_ENVIRONMENT`は、**新しいパイプライン**ページでデフォルト値として`canary`が事前入力され、メッセージにはその他のオプションについての説明があります。
 
 > [!note]
 > [既知のイシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/382857)のため、[コンプライアンスパイプライン](../../user/compliance/compliance_pipelines.md)を使用するプロジェクトでは、パイプラインを手動で実行する際に事前入力変数が表示されない場合があります。この問題を回避するには、[コンプライアンスパイプライン設定を変更](../../user/compliance/compliance_pipelines.md#prefilled-variables-are-not-shown)します。
@@ -164,7 +164,7 @@ variables:
 
 {{< /history >}}
 
-パイプラインを手動で実行するときにユーザーが選択できるCI/CD変数値の配列を定義できます。これらの値は、**パイプラインを新規作成**ページのドロップダウンリストに表示されます。`options`に値オプションのリストを追加し、`value`でデフォルト値を設定します。`value`の文字列も`options`リストに含める必要があります。
+パイプラインを手動で実行するときにユーザーが選択できるCI/CD変数値の配列を定義できます。これらの値は、**新しいパイプライン**ページのドロップダウンリストに表示されます。`options`に値オプションのリストを追加し、`value`でデフォルト値を設定します。`value`の文字列も`options`リストに含める必要があります。
 
 例: 
 
@@ -181,7 +181,7 @@ variables:
 
 ### URLクエリ文字列を使用してパイプラインを実行する {#run-a-pipeline-by-using-a-url-query-string}
 
-クエリ文字列を使用して、**パイプラインを新規作成**ページに自動入力できます。たとえば、クエリ文字列が`.../pipelines/new?ref=my_branch&var[foo]=bar&file_var[file_foo]=file_bar`なら、**パイプラインを新規作成**ページに次の内容が自動入力されます。
+クエリ文字列を使用して、**新しいパイプライン**のページに事前入力できます。たとえば、クエリ文字列が`.../pipelines/new?ref=my_branch&var[foo]=bar&file_var[file_foo]=file_bar`なら、**新しいパイプライン**ページに次の内容が自動入力されます。
 
 - **実行**フィールド: `my_branch`。
 - **変数**セクション:

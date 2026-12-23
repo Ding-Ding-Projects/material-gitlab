@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Apprenez à utiliser les secrets HashiCorp Vault dans GitLab CI/CD, notamment l'authentification, la configuration de Vault, les politiques et les moteurs de secrets."
 title: 'Utiliser les secrets HashiCorp Vault dans GitLab CI/CD'
 ---

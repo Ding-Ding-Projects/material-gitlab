@@ -8,4 +8,8 @@ class RepositoryPresenter < Gitlab::View::Presenter::Delegated
 
     Gitlab::Routing.url_helpers.project_blob_path(project, File.join(ref, blob.path))
   end
+
+  def diverged_from_upstream(ref:)
+    project.mirror? && project.mirror_ever_updated_successfully? && diverged_from_upstream?(ref)
+  end
 end

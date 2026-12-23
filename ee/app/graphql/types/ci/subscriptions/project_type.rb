@@ -9,6 +9,10 @@ module Types
         connection_type_class Types::CountableConnectionType
 
         authorize :read_project_subscription
+        authorize_granular_token permissions: :read_pipeline_subscription, boundaries: [
+          { boundary: :upstream_project, boundary_type: :project },
+          { boundary: :downstream_project, boundary_type: :project }
+        ]
 
         field :id, Types::GlobalIDType[::Ci::Subscriptions::Project], description: "Global ID of the subscription."
 

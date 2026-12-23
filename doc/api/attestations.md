@@ -1,7 +1,7 @@
 ---
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Build Security
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Attestations API
 ---
 
@@ -28,23 +28,24 @@ Use this API to interact with [provenance attestations](../ci/pipeline_security/
 
 ## Provenance attestations
 
-Some endpoints return [Sigstore bundles](https://docs.sigstore.dev/about/bundle/) as part of the response. You
-can verify these using [glab](https://docs.gitlab.com/cli/) or
-[cosign](https://github.com/sigstore/cosign). For more information on
-provenance, see [SLSA provenance specification](../ci/pipeline_security/slsa/level_3/provenance_v1.md)
+Some endpoints return [Sigstore bundles](https://docs.sigstore.dev/about/bundle/) as part of the response.
+For attestations that use the `SIGSTORE` [attestation method](../ci/pipeline_security/slsa/level_3/_index.md#attestation-methods),
+you can verify these bundles with [glab](https://docs.gitlab.com/cli/) or [cosign](https://github.com/sigstore/cosign).
+For more information on provenance, see [SLSA provenance specification](../ci/pipeline_security/slsa/level_3/provenance_v1.md).
 
 ## List all attestations
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/205784) in 18.5.
+- `signing_method` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267389) in GitLab 19.6.
 
 {{< /history >}}
 
 Lists all attestations for a specified project and SHA-256 hash.
 
 ```plaintext
-GET /:id/attestations/:subject_digest
+GET /projects/:id/attestations/:subject_digest
 ```
 
 Supported attributes:
@@ -53,6 +54,24 @@ Supported attributes:
 | --------- | ---- | -------- | ----------- |
 | `id` | integer or string | yes | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
 | `subject_digest` | string | yes | The hex encoded SHA-256 hash of the artifact |
+
+If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
+
+| Attribute | Type | Description |
+| --------- | ---- | ----------- |
+| `build_id` | integer | ID of the CI/CD job that produced the attestation. |
+| `created_at` | datetime | Date and time the attestation was created. |
+| `download_url` | string | URL to download the attestation bundle. |
+| `expire_at` | datetime | Date and time the attestation expires. |
+| `id` | integer | ID of the attestation. |
+| `iid` | integer | Internal ID of the attestation in the project. |
+| `predicate_kind` | string | Kind of predicate. Possible values: `provenance` or `sbom`. |
+| `predicate_type` | string | URI of the predicate type. |
+| `project_id` | integer | ID of the project. |
+| `signing_method` | string | [Attestation method](../ci/pipeline_security/slsa/level_3/_index.md#attestation-methods) used to sign the attestation. Possible values: `sigstore` or `local_ca`. If `ATTEST_METHOD` is not set, defaults to `local_ca`, except for public projects on GitLab.com, which default to `sigstore`. |
+| `status` | string | Status of the attestation. Possible values: `success` or `error`. |
+| `subject_digest` | string | Hex-encoded SHA-256 hash of the artifact. |
+| `updated_at` | datetime | Date and time the attestation was last updated. |
 
 Example request:
 
@@ -77,6 +96,7 @@ Example response:
     "predicate_kind": "provenance",
     "predicate_type": "https://slsa.dev/provenance/v1",
     "subject_digest": "76c34666f719ef14bd2b124a7db51e9c05e4db2e12a84800296d559064eebe2c",
+    "signing_method": "sigstore",
     "download_url": "https://gitlab.example.com/api/v4/projects/1/attestations/1/download"
   }
 ]
@@ -95,7 +115,7 @@ The bundle itself is returned in the response body. For more information
 on this file format, see the relevant [Sigstore documentation](https://docs.sigstore.dev/about/bundle/).
 
 ```plaintext
-GET /:id/attestations/:attestation_iid/download
+GET /projects/:id/attestations/:attestation_iid/download
 ```
 
 Supported attributes:
@@ -109,7 +129,7 @@ Example request:
 
 ```shell
 curl --request GET \
-  --url "https://gitlab.example.com/api/v4/projects/72356192/attestations/1/download
+  --url "https://gitlab.example.com/api/v4/projects/72356192/attestations/1/download"
 ```
 
 Example response:
@@ -123,4 +143,63 @@ Example response:
     },
     "tlogEntries": [
 [...]
+```
+
+## List all signing certificates
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268757) in GitLab 19.6.
+
+{{< /history >}}
+
+Lists all unexpired signing certificates for a specified project.
+Signing certificates are the certificate authority (CA) certificates that GitLab creates for the project
+and uses for the `LOCAL_CA` attestation method.
+GitLab never returns the CA private key.
+To verify `LOCAL_CA` attestations, trust all returned certificates, including inactive ones.
+
+```plaintext
+GET /projects/:id/attestations/signing_certificates
+```
+
+Supported attributes:
+
+| Attribute | Type | Required | Description |
+| --------- | ---- | -------- | ----------- |
+| `id` | integer or string | yes | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
+
+Use the `page` and `per_page` [pagination](rest/_index.md#offset-based-pagination) parameters to
+control the pagination of results.
+
+If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
+
+| Attribute | Type | Description |
+| --------- | ---- | ----------- |
+| `active` | boolean | If `true`, GitLab uses this CA to issue certificates for new attestations. A project has at most one active certificate. |
+| `certificate` | string | PEM-encoded CA certificate, which contains the CA public key. |
+| `created_at` | datetime | Date and time the certificate was created. |
+| `expires_at` | datetime | Date and time the certificate expires. |
+| `id` | integer | ID of the signing certificate. |
+
+Example request:
+
+```shell
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/1/attestations/signing_certificates"
+```
+
+Example response:
+
+```json
+[
+  {
+    "id": 1,
+    "certificate": "-----BEGIN CERTIFICATE-----\nMIIBszCCAVqgAwIBAgIUJ...\n-----END CERTIFICATE-----\n",
+    "active": true,
+    "expires_at": "2036-10-22T07:08:25.000Z",
+    "created_at": "2026-10-22T07:08:25.643Z"
+  }
+]
 ```

@@ -3,6 +3,7 @@
 module Groups
   class SamlGroupLinksController < Groups::ApplicationController
     before_action :authorize_admin_saml_group_links!
+    before_action :set_hide_search_settings
 
     layout 'group_settings'
 
@@ -25,16 +26,26 @@ module Groups
     end
 
     def destroy
-      ::GroupSaml::SamlGroupLinks::DestroyService.new(
+      response = ::GroupSaml::SamlGroupLinks::DestroyService.new(
         current_user: current_user,
         group: group,
-        saml_group_link: group.saml_group_links.find(params[:id])
+        saml_group_link: group.saml_group_links.find(params.permit(:id)[:id])
       ).execute
 
-      redirect_to group_saml_group_links_path(@group), status: :found, notice: s_('GroupSAML|SAML group link was successfully removed.')
+      if response.success?
+        flash[:notice] = s_('GroupSAML|SAML group link was successfully removed.')
+      else
+        flash[:alert] = s_('GroupSAML|SAML group link could not be removed.')
+      end
+
+      redirect_to group_saml_group_links_path(@group)
     end
 
     private
+
+    def set_hide_search_settings
+      @hide_search_settings = true
+    end
 
     def authorize_admin_saml_group_links!
       access_denied! unless can?(current_user, :admin_saml_group_links, group)

@@ -29,14 +29,10 @@ const missingBadgeProps = {
 describe('RequirementStatusBadge', () => {
   let wrapper;
 
-  const createComponent = ({
-    testReport = mockTestReport,
-    lastTestReportManuallyCreated = false,
-  } = {}) => {
+  const createComponent = ({ testReport = mockTestReport } = {}) => {
     wrapper = shallowMount(RequirementStatusBadge, {
       propsData: {
         testReport,
-        lastTestReportManuallyCreated,
       },
     });
   };
@@ -50,11 +46,10 @@ describe('RequirementStatusBadge', () => {
       ${mockTestReport}        | ${successBadgeProps}
       ${mockTestReportFailed}  | ${failedBadgeProps}
       ${mockTestReportMissing} | ${missingBadgeProps}
-    `(`when the last test report's been automatically created`, ({ testReport, badgeProps }) => {
+    `('with a test report', ({ testReport, badgeProps }) => {
       beforeEach(() => {
         createComponent({
           testReport,
-          lastTestReportManuallyCreated: false,
         });
       });
 
@@ -79,17 +74,6 @@ describe('RequirementStatusBadge', () => {
             );
           }
         });
-      });
-    });
-
-    describe(`when the last test report's been manually created`, () => {
-      beforeEach(() => {
-        createComponent();
-      });
-
-      it('renders GlBadge component when status is "PASSED"', () => {
-        expect(findGlBadge().exists()).toBe(true);
-        expect(findGlBadge().text()).toBe('satisfied');
       });
     });
   });

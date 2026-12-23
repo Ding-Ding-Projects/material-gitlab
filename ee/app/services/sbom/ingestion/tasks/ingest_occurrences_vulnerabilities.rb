@@ -47,8 +47,38 @@ module Sbom
         def new_links
           ingested_links - existing_links
         end
-        alias_method :attributes, :new_links
         strong_memoize_attr :new_links
+
+        def attributes
+          new_links.map do |link|
+            key = link.values_at(:sbom_occurrence_id, :vulnerability_id)
+            vulnerability_occurrence_id = vulnerability_occurrence_ids_map[key]
+
+            log_missing_vulnerability_occurrence_id(link) if vulnerability_occurrence_id.nil?
+
+            link.merge(vulnerability_occurrence_id: vulnerability_occurrence_id)
+          end
+        end
+
+        def log_missing_vulnerability_occurrence_id(link)
+          Gitlab::AppJsonLogger.warn(
+            Labkit::Fields::CLASS_NAME => self.class.name,
+            message: 'Sbom occurrence vulnerability link created without a resolved vulnerability_occurrence_id',
+            project_id: project.id,
+            sbom_occurrence_id: link[:sbom_occurrence_id],
+            vulnerability_id: link[:vulnerability_id]
+          )
+        end
+
+        def vulnerability_occurrence_ids_map
+          insertable_maps.each_with_object({}) do |occurrence_map, map|
+            occurrence_map.vulnerability_ids.each do |vulnerability_id|
+              key = [occurrence_map.occurrence_id, vulnerability_id]
+              map[key] = occurrence_map.vulnerability_finding_ids_map[vulnerability_id]
+            end
+          end
+        end
+        strong_memoize_attr :vulnerability_occurrence_ids_map
 
         def no_longer_present_links
           existing_links - ingested_links

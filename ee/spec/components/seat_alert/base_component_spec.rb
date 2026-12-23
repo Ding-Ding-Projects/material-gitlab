@@ -30,7 +30,7 @@ RSpec.describe SeatAlert::BaseComponent, feature_category: :seat_cost_management
       end
 
       it 'renders the threshold component' do
-        expect(component).to have_content('Your instance is approaching its seat limit')
+        expect(component).to have_text('Your instance is approaching its seat limit')
       end
     end
 
@@ -44,7 +44,7 @@ RSpec.describe SeatAlert::BaseComponent, feature_category: :seat_cost_management
       end
 
       it 'renders the reached component' do
-        expect(component).to have_content('Your instance has reached its seat limit')
+        expect(component).to have_text('Your instance has reached its seat limit')
       end
     end
 
@@ -58,7 +58,7 @@ RSpec.describe SeatAlert::BaseComponent, feature_category: :seat_cost_management
       end
 
       it 'renders the overage component' do
-        expect(component).to have_content('Your instance has exceeded its seat limit')
+        expect(component).to have_text('Your instance has exceeded its seat limit')
       end
     end
   end

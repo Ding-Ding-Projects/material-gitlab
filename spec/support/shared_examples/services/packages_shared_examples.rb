@@ -203,23 +203,27 @@ end
 RSpec.shared_examples 'filters on each package_type' do |is_project: false|
   include_context 'package filter context'
 
-  let_it_be(:package1, freeze: false) { create(:conan_package, project: project) }
-  let_it_be(:package2, freeze: false) { create(:maven_package, project: project) }
-  let_it_be(:package3, freeze: false) { create(:npm_package, project: project) }
-  let_it_be(:package4, freeze: false) { create(:nuget_package, project: project) }
-  let_it_be(:package5, freeze: false) { create(:pypi_package, project: project) }
+  let_it_be(:package1, freeze: false) { create(:conan_package, project: project, without_package_files: true) }
+  let_it_be(:package2, freeze: false) { create(:maven_package, project: project, without_package_files: true) }
+  let_it_be(:package3, freeze: false) { create(:npm_package, project: project, without_package_files: true) }
+  let_it_be(:package4, freeze: false) { create(:nuget_package, project: project, without_package_files: true) }
+  let_it_be(:package5, freeze: false) { create(:pypi_package, project: project, without_package_files: true) }
   let_it_be(:package6, freeze: false) { create(:composer_package_sti, project: project) }
   let_it_be(:package7, freeze: false) { create(:generic_package, project: project) }
   let_it_be(:package8, freeze: false) { create(:golang_package, project: project) }
-  let_it_be(:package9, freeze: false) { create(:debian_package, project: project) }
-  let_it_be(:package10, freeze: false) { create(:rubygems_package, project: project) }
-  let_it_be(:package11, freeze: false) { create(:helm_package, project: project) }
-  let_it_be(:package12, freeze: false) { create(:terraform_module_package, project: project) }
+  let_it_be(:package9, freeze: false) { create(:debian_package, project: project, without_package_files: true) }
+  let_it_be(:package10, freeze: false) { create(:rubygems_package, project: project, without_package_files: true) }
+  let_it_be(:package11, freeze: false) { create(:helm_package, project: project, without_package_files: true) }
+  let_it_be(:package12, freeze: false) do
+    create(:terraform_module_package, project: project, without_package_files: true)
+  end
+
   let_it_be(:package13, freeze: false) { create(:rpm_package, project: project) }
   let_it_be(:package14, freeze: false) { create(:ml_model_package, project: project) }
-  let_it_be(:package15, freeze: false) { create(:cargo_package, project: project) }
+  let_it_be(:package15, freeze: false) { create(:cargo_package, project: project, without_package_files: true) }
+  let_it_be(:package16, freeze: false) { create(:swift_package, project: project) }
 
-  Packages::Package.package_types.keys.each do |package_type|
+  Packages::Package.package_types.each_key do |package_type|
     context "for package type #{package_type}" do
       let(:url) { is_project ? package_filter_url(:type, package_type) : group_filter_url(:type, package_type) }
 
@@ -252,7 +256,7 @@ end
 
 RSpec.shared_examples 'with versionless packages' do
   context 'with versionless package' do
-    let!(:versionless_package) { create(:maven_package, project: project, version: nil) }
+    let!(:versionless_package) { create(:maven_package, project: project, version: nil, without_package_files: true) }
 
     shared_examples 'not including the package' do
       it 'does not return the package' do
@@ -294,7 +298,7 @@ end
 
 RSpec.shared_examples 'with status param' do
   context 'hidden packages' do
-    let!(:hidden_package) { create(:maven_package, :hidden, project: project) }
+    let!(:hidden_package) { create(:maven_package, :hidden, project: project, without_package_files: true) }
 
     shared_examples 'not including the hidden package' do
       it 'does not return the package' do

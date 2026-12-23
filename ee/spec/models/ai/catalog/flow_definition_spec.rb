@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::FlowDefinition, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::FlowDefinition, feature_category: :ai_catalog_curation do
   let_it_be(:project) { create(:project) }
   let_it_be(:flow_item, freeze: false) { create(:ai_catalog_flow) }
   let_it_be(:agent_1) { create(:ai_catalog_agent) }

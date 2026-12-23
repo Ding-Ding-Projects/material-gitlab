@@ -226,16 +226,16 @@ RSpec.describe Gitlab::AlertManagement::Payload::Prometheus do
         'low'      | :low
         'info'     | :info
 
-        's1'       | :critical
-        's2'       | :high
-        's3'       | :medium
-        's4'       | :low
-        's5'       | :info
-        'p1'       | :critical
-        'p2'       | :high
-        'p3'       | :medium
-        'p4'       | :low
-        'p5'       | :info
+        's1' | :critical
+        's2' | :high
+        's3' | :medium
+        's4' | :low
+        's5' | :info
+        'p1' | :critical
+        'p2' | :high
+        'p3' | :medium
+        'p4' | :low
+        'p5' | :info
 
         'CRITICAL' | :critical
         'cRiTiCaL' | :critical
@@ -277,7 +277,7 @@ RSpec.describe Gitlab::AlertManagement::Payload::Prometheus do
 
     context 'with alerting integration provided' do
       before do
-        parsed_payload.integration = instance_double('::AlertManagement::HttpIntegration', name: 'INTEGRATION')
+        parsed_payload.integration = instance_double(::AlertManagement::HttpIntegration, name: 'INTEGRATION')
       end
 
       it { is_expected.to eq('INTEGRATION') }

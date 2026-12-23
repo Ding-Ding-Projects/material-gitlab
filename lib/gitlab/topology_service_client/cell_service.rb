@@ -5,6 +5,8 @@ module Gitlab
     CellNotFoundError = Class.new(StandardError)
 
     class CellService < BaseService
+      CLAIM_SEQUENCE_RANGE_TIMEOUT_IN_SECONDS = 10
+
       def get_cell_info
         response = client.get_cell(Gitlab::Cells::TopologyService::GetCellRequest.new(cell_id: cell_id))
         response.cell_info
@@ -17,6 +19,18 @@ module Gitlab
         return unless cell_info.present?
 
         cell_info.sequence_ranges
+      end
+
+      def claim_sequence_range(after_maxval:)
+        request = Gitlab::Cells::TopologyService::ClaimSequenceRangeRequest.new(
+          cell_id: cell_id,
+          after_maxval: after_maxval
+        )
+
+        client.claim_sequence_range(
+          request,
+          deadline: GRPC::Core::TimeConsts.from_relative_time(CLAIM_SEQUENCE_RANGE_TIMEOUT_IN_SECONDS)
+        )
       end
 
       private

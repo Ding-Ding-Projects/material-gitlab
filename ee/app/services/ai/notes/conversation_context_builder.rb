@@ -10,14 +10,12 @@ module Ai
     # completeness (a marker when whole, a read-only fetch notice with the IDs
     # needed to pull the rest when trimmed) so the goal template needn't hedge.
     #
-    # Usage:
-    #   context = Ai::Notes::ConversationContextBuilder.new(note).build
-    #   # => "<message author=\"@alice\">\nHello\n</message>\n..."
-    #
     class ConversationContextBuilder
       DEFAULT_MAX_NOTES = 15
 
-      FULL_THREAD_NOTICE = '<!-- This is the complete discussion thread; you have all of it. -->'
+      FULL_THREAD_NOTICE = '<!-- All non-system discussion messages through the triggering message are included. -->'
+      EARLIER_MESSAGES_NOTICE = '<!-- All earlier non-system messages of this discussion are included. -->'
+      TRUNCATION_FIRST_LINE = 'Earlier messages in this thread were trimmed; the triggering message is included.'
 
       # @param note [Note] the triggering note whose discussion to extract
       # @param max_notes [Integer] maximum number of recent notes to include
@@ -26,25 +24,31 @@ module Ai
         @max_notes = max_notes
       end
 
-      # @return [String] formatted conversation context
+      # @return [Ai::Messaging::Conversation] the rendered thread; the marker
+      #   keeps the fetch notice whenever the note cap already dropped messages.
       def build
         notes = fetch_discussion_notes
         truncated = notes.size > max_notes
         recent_notes = notes.last(max_notes)
+        notice = truncation_notice
+        earlier_notice = truncation_notice('Earlier messages in this thread were trimmed.')
 
-        messages = recent_notes.map { |n| format_note(n) }.join("\n")
-        notice = truncated ? truncation_notice : FULL_THREAD_NOTICE
-
-        "#{notice}\n#{messages}"
+        ::Ai::Messaging::Conversation.new(
+          messages: recent_notes.map { |n| format_note(n) },
+          marker: ->(count) { count == 0 && !truncated ? FULL_THREAD_NOTICE : notice },
+          earlier_marker: ->(count) { count == 0 && !truncated ? EARLIER_MESSAGES_NOTICE : earlier_notice }
+        )
       end
 
       private
 
       attr_reader :note, :max_notes
 
-      def truncation_notice
+      def truncation_notice(first_line = TRUNCATION_FIRST_LINE)
         [
-          '<!-- Earlier messages in this thread were trimmed to keep things short.',
+          "<!-- #{first_line}",
+          '     Messages after the trigger are outside this transcript.',
+          "     Triggering message ID: #{note.id}",
           "     Discussion ID: #{note.discussion_id}",
           "     URL: #{resource_url}",
           "     In case you need earlier context, fetch this discussion's notes " \
@@ -66,16 +70,19 @@ module Ai
           .with_noteable_type(note.noteable_type)
           .with_noteable_ids(note.noteable_id)
           .with_discussion_ids(note.discussion_id)
+          .up_to_note(note)
           .user
           .inc_author
+          .with_agent_session
           .order_created_at_id_asc
           .last(max_notes + 1)
       end
 
       def format_note(note)
-        username = note.author&.username || 'unknown'
+        username = note.posting_user&.username || 'unknown'
+        body = CGI.escapeHTML(note.note.to_s)
 
-        "<message id=\"#{note.id}\" author=\"@#{username}\">\n#{note.note}\n</message>"
+        "<message id=\"#{note.id}\" author=\"@#{username}\">\n#{body}\n</message>"
       end
     end
   end

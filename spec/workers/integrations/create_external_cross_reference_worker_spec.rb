@@ -10,7 +10,10 @@ RSpec.describe Integrations::CreateExternalCrossReferenceWorker, feature_categor
   let_it_be(:author) { create(:user) }
   let_it_be(:commit) { project.commit }
   let_it_be(:issue) { create(:issue, project: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+  end
+
   let_it_be(:note) { create(:note, project: project) }
   let_it_be(:snippet) { create(:project_snippet, project: project) }
 
@@ -35,7 +38,7 @@ RSpec.describe Integrations::CreateExternalCrossReferenceWorker, feature_categor
     end
 
     it 'can run multiple times with the same arguments' do
-      subject
+      perform_idempotent_work
 
       expect(project.external_issue_tracker).to have_received(:create_cross_reference_note)
         .exactly(worker_exec_times).times

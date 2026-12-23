@@ -3,7 +3,10 @@
 module API
   module Entities
     class ProjectDetails < BasicProjectDetails
-      expose :forked_from_project, using: ::API::Entities::BasicProjectDetails, if: ->(project, options) do
+      expose :forked_from_project, using: ::API::Entities::BasicProjectDetails, documentation: {
+        type: '::API::Entities::BasicProjectDetails',
+        desc: 'Project this project was forked from. Returned only if the user can read the upstream project.'
+      }, if: ->(project, options) do
         project.forked? && Ability.allowed?(options[:current_user], :read_project, project.forked_from_project)
       end
 
@@ -20,7 +23,7 @@ module API
       def self.execute_batch_counting(projects_relation)
         # Call the count methods on every project, so the BatchLoader would load them all at
         # once when the entities are rendered
-        projects_relation.filter_map(&:forked_from_project).each(&:forks_count)
+        projects_relation.filter_map(&:forked_from_project).each { |project| ::Projects::Forks::Counter.new(project).count }
 
         super
       end

@@ -62,6 +62,50 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
       end
     end
 
+    context 'when the project is synced from GitHub' do
+      let(:authority_state) { :provider_canonical }
+      let(:source) { :schedule }
+
+      let(:command) do
+        Gitlab::Ci::Pipeline::Chain::Command
+          .new(project: project, current_user: user, origin_ref: ref, source: source)
+      end
+
+      before do
+        stub_feature_flags(github_continuous_import_enforcement: true)
+
+        project.update!(import_type: 'github')
+        create(:import_sync_repository, project: project, authority_state: authority_state)
+        project.association(:import_sync_repository).reset
+      end
+
+      context 'when GitHub updates are on' do
+        it 'keeps the project read-only' do
+          expect(Import::Sync::Projects::WritePolicy.read_only?(project)).to be(true)
+        end
+
+        %i[web api trigger schedule].each do |pipeline_source|
+          context "with a #{pipeline_source} pipeline" do
+            let(:source) { pipeline_source }
+
+            it 'does not add errors' do
+              step.perform!
+
+              expect(pipeline.errors).to be_empty
+            end
+          end
+        end
+      end
+
+      context 'when GitHub updates have stopped' do
+        let(:authority_state) { :gitlab_canonical }
+
+        it 'keeps the project writable' do
+          expect(Import::Sync::Projects::WritePolicy.read_only?(project)).to be(false)
+        end
+      end
+    end
+
     context 'when the maintainer is blocked by IP restriction' do
       # Project must belong to a group to use IP restriction
       let_it_be_with_reload(:project) { create(:project, :in_group) }

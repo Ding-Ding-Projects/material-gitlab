@@ -8,20 +8,16 @@ module API
       expose :package_manager, documentation: { type: 'String' }
       expose :input_file_path, as: :dependency_file_path, documentation: { type: 'String' }
       expose :vulnerabilities, using: DependencyEntity::VulnerabilityEntity,
-        if: ->(_, opts) { can_read_vulnerabilities?(opts[:user], opts[:project]) }
+        if: ->(_, opts) { can_read_vulnerabilities?(opts[:user], opts[:project]) }, documentation: { is_array: true }
       expose :licenses, using: DependencyEntity::LicenseEntity,
-        if: ->(_, opts) { can_read_licenses?(opts[:user], opts[:project]) }
+        if: ->(_, opts) { can_read_licenses?(opts[:user], opts[:project]) }, documentation: { is_array: true }
       expose :malware,
         documentation: {
           type: 'Boolean',
-          desc: 'Malware status: true if a GLAM identifier is present, ' \
-            'false if the SSCS add-on is active but none found, ' \
-            'null if the SSCS add-on is inactive.'
+          desc: 'Malware status: true if the package version matches a malware advisory, ' \
+            'false otherwise. Omitted when the user cannot read security resources.'
         },
-        if: ->(_, opts) {
-          can_read_vulnerabilities?(opts[:user], opts[:project]) &&
-            ::Feature.enabled?(:dependency_malware_field_project, opts[:project], type: :wip)
-        } do |occurrence, _opts|
+        if: ->(_, opts) { can_read_vulnerabilities?(opts[:user], opts[:project]) } do |occurrence, _opts|
         occurrence.malware_status
       end
 

@@ -5,13 +5,11 @@ require 'spec_helper'
 RSpec.describe 'shared/credentials_inventory/personal_access_tokens/_personal_access_token.html.haml', feature_category: :system_access do
   let_it_be(:user) { create(:user) }
   let_it_be(:expiry_date) { 20.days.since }
-  let_it_be(:personal_access_token) { build_stubbed(:personal_access_token, user: user, expires_at: expiry_date) }
 
-  let(:granular_tokens_feature_flag) { true }
+  let(:personal_access_token) { build_stubbed(:personal_access_token, user: user, expires_at: expiry_date) }
 
   before do
     freeze_time
-    stub_feature_flags(granular_personal_access_tokens: granular_tokens_feature_flag)
 
     allow(view).to receive_messages(
       user_detail_path: 'abcd',
@@ -43,22 +41,22 @@ RSpec.describe 'shared/credentials_inventory/personal_access_tokens/_personal_ac
     let_it_be(:updated_at_date) { 10.days.ago }
 
     context 'when revoked is set' do
-      let_it_be(:personal_access_token) { build_stubbed(:personal_access_token, user: user, updated_at: updated_at_date, revoked: true) }
+      let(:personal_access_token) { build_stubbed(:personal_access_token, user: user, updated_at: updated_at_date, revoked: true) }
 
       it 'shows the revoked on date' do
         expect(rendered).to have_text(updated_at_date.to_date.to_s)
       end
 
       it 'does not show the revoke button' do
-        expect(rendered).not_to have_css('a.btn', text: 'Revoke')
+        expect(rendered).to have_no_css('a.btn', text: 'Revoke')
       end
     end
 
     context 'when revoked is not set' do
-      let_it_be(:personal_access_token) { build_stubbed(:personal_access_token, user: user, updated_at: updated_at_date) }
+      let(:personal_access_token) { build_stubbed(:personal_access_token, user: user, updated_at: updated_at_date) }
 
       it 'does not show the revoked on date' do
-        expect(rendered).not_to have_text(updated_at_date.to_date.to_s)
+        expect(rendered).to have_no_text(updated_at_date.to_date.to_s)
       end
 
       it 'shows the revoke button' do
@@ -70,7 +68,8 @@ RSpec.describe 'shared/credentials_inventory/personal_access_tokens/_personal_ac
   context 'scopes' do
     context 'when set' do
       let_it_be(:scopes) { %w[api read_user read_api] }
-      let_it_be(:personal_access_token) { build_stubbed(:personal_access_token, user: user, scopes: scopes) }
+
+      let(:personal_access_token) { build_stubbed(:personal_access_token, user: user, scopes: scopes) }
 
       it 'shows the scopes' do
         expect(rendered).to have_text(_('Scope'))
@@ -79,7 +78,7 @@ RSpec.describe 'shared/credentials_inventory/personal_access_tokens/_personal_ac
     end
 
     context 'when not set' do
-      let_it_be(:personal_access_token) { build_stubbed(:personal_access_token, user: user, scopes: []) }
+      let(:personal_access_token) { build_stubbed(:personal_access_token, user: user, scopes: []) }
 
       it 'shows no scopes message' do
         expect(rendered).to have_text(_('Scope'))
@@ -121,33 +120,15 @@ RSpec.describe 'shared/credentials_inventory/personal_access_tokens/_personal_ac
       end
 
       context 'when there are no granular scopes' do
-        let_it_be(:personal_access_token) { create(:granular_pat) }
+        let(:personal_access_token) { build_stubbed(:granular_pat) }
 
         it 'shows no scopes message' do
           expect(rendered).to have_text(_('No Scopes'))
         end
 
         it 'does not show permissions or access' do
-          expect(rendered).not_to have_text(s_('AccessTokens|Permissions:'))
-          expect(rendered).not_to have_text(s_('AccessTokens|Access:'))
-        end
-      end
-
-      context 'when `granular_personal_access_tokens` feature flag is disabled for the token owner' do
-        let_it_be(:other_user) { create(:user) }
-        let_it_be(:personal_access_token) { create(:granular_pat, user: other_user, boundary: boundary, permissions: permission) }
-
-        # feature flag is enabled only for current_user (user), not for the token owner (other_user)
-        let(:granular_tokens_feature_flag) { user }
-
-        it 'shows inactive warning' do
-          expect(rendered).to have_text(
-            s_('AccessTokens|Inactive: Requires the granular_personal_access_tokens feature flag.')
-          )
-        end
-
-        it 'does not show the revoke button' do
-          expect(rendered).not_to have_css('a.btn', text: 'Revoke')
+          expect(rendered).to have_no_text(s_('AccessTokens|Permissions:'))
+          expect(rendered).to have_no_text(s_('AccessTokens|Access:'))
         end
       end
     end

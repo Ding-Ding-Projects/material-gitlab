@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Environment Automation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Available AWS regions, data isolation, and high availability for GitLab Dedicated.
 title: Data residency and high availability
 ---
@@ -185,4 +185,4 @@ Grades help you make sustainable deployment decisions but don't reflect real-tim
 ## Related topics
 
 - [Create your GitLab Dedicated instance](_index.md)
-- [Disaster recovery for GitLab Dedicated](../disaster_recovery.md)
+- [Disaster recovery](../disaster_recovery.md)

@@ -9,7 +9,7 @@ module Projects
         return render_404 unless merge_request
         return render_404 unless approval_requires_saml_auth?
 
-        if approval_service.execute(merge_request)
+        if approval_service.execute(merge_request).success?
           flash[:notice] = _("Approved")
         else
           flash[:alert] = _("Approval rejected.")

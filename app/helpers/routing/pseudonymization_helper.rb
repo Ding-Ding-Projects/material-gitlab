@@ -116,6 +116,12 @@ module Routing
     def masked_referrer_url(url)
       return unless url
 
+      uri = parse_referrer_uri(url)
+      return unless uri
+
+      # recognize_path ignores the host, so only route-mask this instance's URLs
+      return external_referrer_origin(uri) unless instance_host?(uri.host)
+
       params = referrer_params(url)
 
       return unless params && params[:controller]
@@ -135,7 +141,7 @@ module Routing
       end
 
       mask_additional_params(params)
-      masked_query_params = masked_query_params(URI.parse(url))
+      masked_query_params = masked_query_params(uri)
 
       Gitlab::Routing.url_helpers.url_for(params.merge(params: masked_query_params))
     rescue ActionController::UrlGenerationError
@@ -162,6 +168,29 @@ module Routing
       end
 
       query_params
+    end
+
+    def parse_referrer_uri(url)
+      uri = URI.parse(url)
+      uri if uri.host.present? && %w[http https].include?(uri.scheme&.downcase)
+    rescue URI::InvalidURIError
+      nil
+    end
+
+    def instance_host?(host)
+      host.casecmp?(Gitlab.config.gitlab.host)
+    end
+
+    def external_referrer_origin(uri)
+      return unless Gitlab::CurrentSettings.snowplow_enabled?
+
+      cookie_domain = Gitlab::CurrentSettings.snowplow_cookie_domain.to_s.downcase.delete_prefix('.')
+      return if cookie_domain.blank?
+
+      host = uri.host.downcase
+      return unless host.end_with?(".#{cookie_domain}")
+
+      "#{uri.scheme.downcase}://#{host}/"
     end
 
     def referrer_params(url)

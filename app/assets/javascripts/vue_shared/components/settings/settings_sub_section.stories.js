@@ -2,7 +2,7 @@ import SettingsSubSection from './settings_sub_section.vue';
 
 export default {
   component: SettingsSubSection,
-  title: 'vue_shared/settings/settings_sub_section',
+  title: 'vue_shared/components/settings/settings_sub_section',
 };
 
 const Template = (args, { argTypes }) => ({

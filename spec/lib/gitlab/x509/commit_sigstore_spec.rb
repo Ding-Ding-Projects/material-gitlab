@@ -38,16 +38,13 @@ RSpec.describe Gitlab::X509::Commit, feature_category: :source_code_management d
   describe '#update_signature!' do
     let(:certificate) { nil }
 
-    it 'updates verification status' do
-      signature
+    it 'computes the signature without raising' do
+      expect { signature }.not_to raise_error
 
       cert = OpenSSL::X509::Certificate.new(X509Helpers::User2.trust_cert)
       store.add_cert(cert)
 
-      # stored_signature = CommitSignatures::X509CommitSignature.find_by_commit_sha(commit_sha)
-      # expect { described_class.new(commit).update_signature!(stored_signature) }.to(
-      #   change { signature.reload.verification_status }.from('unverified').to('verified')
-      # )  # TODO sigstore support pending
+      # TODO: assert unverified -> verified once sigstore support lands: https://gitlab.com/gitlab-org/gitlab/-/issues/364428
     end
   end
 end

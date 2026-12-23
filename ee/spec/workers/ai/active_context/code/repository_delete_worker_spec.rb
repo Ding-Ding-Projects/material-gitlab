@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::RepositoryDeleteWorker, :with_active_context_adapter_reset, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Code::RepositoryDeleteWorker, :with_active_context_adapter_reset, feature_category: :semantic_code_search do
   let(:worker) { described_class.new }
 
   it_behaves_like 'active_context pause-controlled worker' do
@@ -11,8 +11,10 @@ RSpec.describe Ai::ActiveContext::Code::RepositoryDeleteWorker, :with_active_con
 
   describe '#perform' do
     let_it_be_with_reload(:repository) { create(:ai_active_context_code_repository, state: :pending_deletion) }
+    let(:logger) { instance_double(::Gitlab::ActiveContext::Logger, info: nil) }
 
     before do
+      allow(::ActiveContext::Config).to receive(:logger).and_return(logger)
       allow(::Ai::ActiveContext::Collections::Code).to receive(:indexing?).and_return(true)
       allow(Ai::ActiveContext::Code::Deleter).to receive(:run!)
     end
@@ -24,6 +26,21 @@ RSpec.describe Ai::ActiveContext::Code::RepositoryDeleteWorker, :with_active_con
         end
 
         it 'calls Deleter.run! with the repository and marks it as deleted' do
+          expect(logger).to receive(:info).with({
+            'class_name' => described_class.name,
+            'message' => 'Deletion started',
+            'ai_active_context_code_repository_id' => repository.id,
+            'project_id' => repository.project_id,
+            'gl_organization_id' => repository.project.organization_id
+          })
+          expect(logger).to receive(:info).with({
+            'class_name' => described_class.name,
+            'message' => 'Deletion done',
+            'ai_active_context_code_repository_id' => repository.id,
+            'project_id' => repository.project_id,
+            'gl_organization_id' => repository.project.organization_id
+          })
+
           worker.perform(repository.id)
 
           expect(Ai::ActiveContext::Code::Deleter).to have_received(:run!).with(repository)
@@ -38,6 +55,13 @@ RSpec.describe Ai::ActiveContext::Code::RepositoryDeleteWorker, :with_active_con
         end
 
         it 'still marks the repository as deleted' do
+          expect(logger).to receive(:info).with(hash_including(
+            'message' => 'Deletion started', 'gl_organization_id' => nil
+          ))
+          expect(logger).to receive(:info).with(hash_including(
+            'message' => 'Deletion done', 'gl_organization_id' => nil
+          ))
+
           worker.perform(repository.id)
 
           expect(Ai::ActiveContext::Code::Deleter).to have_received(:run!)

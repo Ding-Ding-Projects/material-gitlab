@@ -13,7 +13,7 @@ RSpec.describe 'Signup on EE', :with_current_organization, :js, feature_category
 
   before do
     stub_application_setting(require_admin_approval_after_user_signup: false)
-    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(false)
+    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?).and_return(false)
   end
 
   context 'for SaaS', :saas do

@@ -67,7 +67,7 @@ module Gitlab
           parentSpanId: pipeline_span_id,
           name: "job: #{build[:name]}",
           kind: 1,
-          startTimeUnixNano: time_to_nanoseconds(build[:started_at]),
+          startTimeUnixNano: time_to_nanoseconds(build[:started_at] || build[:finished_at]),
           endTimeUnixNano: time_to_nanoseconds(build[:finished_at]),
           status: build_job_status(build),
           attributes: compact_attributes(job_legacy_attributes(build) + job_semconv_attributes(build))
@@ -75,8 +75,6 @@ module Gitlab
       end
 
       def parent_span_id_for_pipeline
-        return '' unless pipeline_data[:trace_correlation_enabled]
-
         bridge_id = pipeline_data.dig(:source_pipeline, :bridge_id)
         return '' unless bridge_id
 

@@ -45,6 +45,14 @@ RSpec.describe 'Query.ciQueueingHistory', :click_house, feature_category: :fleet
     let(:runner) { instance_runner }
   end
 
+  context 'with admin mode enabled', :enable_admin_mode do
+    it_behaves_like 'ciQueueingHistory with a granular token', :read_jobs_statistics do
+      let(:runner) { instance_runner }
+      let(:boundary_object) { :instance }
+      let(:parent_data_path) { [] }
+    end
+  end
+
   context 'when user is not admin' do
     let(:current_user) { create(:user) }
 
@@ -74,7 +82,7 @@ RSpec.describe 'Query.ciQueueingHistory', :click_house, feature_category: :fleet
           runner_manager: project_runner.runner_managers.first)
       ]
 
-      insert_ci_builds_to_click_house(builds)
+      insert_ci_builds_to_click_house_and_siphon(builds)
 
       expect(ci_queueing_history['timeSeries']).to eq([
         { 'p50' => 3, 'p75' => 3, 'p90' => 3, 'p95' => 3, 'p99' => 3,

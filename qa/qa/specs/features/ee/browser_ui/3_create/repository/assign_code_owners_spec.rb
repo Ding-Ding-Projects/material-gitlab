@@ -40,7 +40,7 @@ module QA
         # Push a new CODEOWNERS file
         Resource::Repository::Push.fabricate! do |push|
           push.repository_http_uri = project.repository_http_location.uri
-          push.branch_name = branch_name + '-patch'
+          push.branch_name = "#{branch_name}-patch"
           push.file_name = 'CODEOWNERS'
           push.file_content = <<~CONTENT
             CODEOWNERS @#{non_approver.username}
@@ -48,13 +48,13 @@ module QA
         end
 
         # Wait for GitLab to process the new branch
-        project.wait_for_push_new_branch(branch_name + '-patch')
+        project.wait_for_push_new_branch("#{branch_name}-patch")
 
         # Create a merge request
         mr = Resource::MergeRequest.fabricate! do |merge_request|
           merge_request.project = project
           merge_request.target_new_branch = false
-          merge_request.source_branch = branch_name + '-patch'
+          merge_request.source_branch = "#{branch_name}-patch"
           merge_request.target_branch = branch_name
           merge_request.no_preparation = true
         end

@@ -1,7 +1,6 @@
 <script>
 import { GlLink, GlSprintf, GlTooltipDirective as GlTooltip } from '@gitlab/ui';
-import SeverityBadge from 'ee/vue_shared/security_reports/components/severity_badge.vue';
-import { s__ } from '~/locale';
+import SeverityBadge from 'ee/vulnerability_management_domain/components/severity_badge.vue';
 import TimeagoMixin from '~/vue_shared/mixins/timeago';
 import alertQuery from '../graphql/queries/environment.query.graphql';
 
@@ -44,11 +43,6 @@ export default {
       },
     },
   },
-  translations: {
-    alertText: s__(
-      'EnvironmentsAlert|%{severity} • %{title}. %{linkStart}View Details%{linkEnd} · %{startedAt} ',
-    ),
-  },
   computed: {
     severity() {
       return this.alert?.severity;
@@ -66,7 +60,13 @@ export default {
 </script>
 <template>
   <div v-if="alert" :class="$options.classes" data-testid="alert">
-    <gl-sprintf :message="$options.translations.alertText">
+    <gl-sprintf
+      :message="
+        s__(
+          'EnvironmentsAlert|%{severity} • %{title}. %{linkStart}View Details%{linkEnd} · %{startedAt} ',
+        )
+      "
+    >
       <template #severity>
         <severity-badge v-if="severity" :severity="severity" class="gl-inline" />
       </template>

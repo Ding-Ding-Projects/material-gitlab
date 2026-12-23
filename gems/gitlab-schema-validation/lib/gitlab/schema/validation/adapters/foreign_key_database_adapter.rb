@@ -10,7 +10,7 @@ module Gitlab
           end
 
           def name
-            "#{query_result['schema']}.#{query_result['foreign_key_name']}"
+            "#{query_result['schema']}.#{table_name}.#{query_result['foreign_key_name']}"
           end
 
           def table_name

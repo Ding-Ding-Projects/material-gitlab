@@ -5,7 +5,9 @@ module AppSec
     module Profiles
       class BuildConfigService < BaseProjectService
         def execute
-          return ServiceResponse.error(message: _('Insufficient permissions for dast_configuration keyword')) unless allowed?
+          unless allowed?
+            return ServiceResponse.error(message: _('Insufficient permissions for dast_configuration keyword'))
+          end
 
           build_config = { dast_site_profile: site_profile, dast_scanner_profile: scanner_profile }
 
@@ -17,7 +19,7 @@ module AppSec
         private
 
         def allowed?
-          can?(current_user, :create_on_demand_dast_scan, project)
+          Ability.allowed?(current_user, :create_on_demand_dast_scan, project)
         end
 
         def errors
@@ -41,7 +43,7 @@ module AppSec
 
           profile = yield(name).execute.first
 
-          unless can?(current_user, :read_on_demand_dast_scan, profile)
+          unless Ability.allowed?(current_user, :read_on_demand_dast_scan, profile)
             errors.push(format(_('DAST profile not found: %{name}'), name: name))
             return
           end

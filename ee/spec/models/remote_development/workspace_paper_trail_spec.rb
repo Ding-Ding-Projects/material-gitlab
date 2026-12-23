@@ -5,13 +5,9 @@ require "spec_helper"
 # noinspection RubyArgCount -- Rubymine detecting wrong types, it thinks some #create are from Minitest, not FactoryBot
 # noinspection RubyResolve -- RubyMine not detecting workspace.workspaces_agent_config_version association
 RSpec.describe RemoteDevelopment::Workspace, "paper_trail behavior", feature_category: :workspaces do
-  ##########
-  # NOTE: This spec tests the behavior of the paper_trail library and its usage by the Workspace#workspaces_agent_config
-  #       method. These are kept separate from the rest of the Workspace model specs in `workspace_spec.rb`, because
-  #       it makes many modifications to the fixture instances involved in the spec, which can cause them to be
-  #       brittle or interact in unexpected ways with the other fixtures/examples in the main `workspace_spec.rb`
-  #       There's also some still-unexplained behavior with equality checks - see the to-do comments below
-  #       related to https://gitlab.com/gitlab-org/gitlab/-/issues/494671.
+  # NOTE: Kept separate from `workspace_spec.rb` because it heavily modifies fixtures, which could make other specs
+  #       brittle. Some equality check behavior is still unexplained, see the to-do comments below and
+  #       https://gitlab.com/gitlab-org/gitlab/-/issues/494671.
 
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:agent) { create(:ee_cluster_agent) }
@@ -98,8 +94,7 @@ RSpec.describe RemoteDevelopment::Workspace, "paper_trail behavior", feature_cat
             expect(agent_config_on_workspace.updated_at).not_to eq(versions[1].reify.updated_at)
             expect(agent_config_on_workspace).not_to eq(versions[0].reify) # versions[0].reify will be nil
 
-            # TODO: Why don't these pass? Something seems off with equality checks or maybe fixtures...
-            #       We should understand this, or else it could cause unexpected behavior or bugs.
+            # TODO: Equality checks on reified versions behave unexpectedly, see
             #       https://gitlab.com/gitlab-org/gitlab/-/issues/494671
             # expect(agent_config_on_workspace).not_to eql(versions[1].reify)
           end
@@ -110,14 +105,9 @@ RSpec.describe RemoteDevelopment::Workspace, "paper_trail behavior", feature_cat
             agent_config_on_workspace = workspace.reload.workspaces_agent_config
             expect(agent_config_on_workspace.updated_at).not_to eq(agent_config.updated_at)
 
-            # TODO: Why don't these pass? Something seems off with equality checks or maybe fixtures...
-            #       We should understand this, or else it could cause unexpected behavior or bugs.
+            # TODO: Equality checks on reified versions behave unexpectedly, see
             #       https://gitlab.com/gitlab-org/gitlab/-/issues/494671
             # expect(agent_config == agent_config_on_workspace).to eq(false)
-            # expect(agent_config_on_workspace == agent_config).to eq(false)
-            # expect(agent_config_on_workspace).to_not eq(agent_config)
-            # expect(agent_config_on_workspace.eql?(agent_config)).to eq(false)
-            # expect(agent_config_on_workspace).to_not eql(agent_config)
           end
         end
       end

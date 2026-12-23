@@ -104,14 +104,15 @@ RSpec.describe Gitlab::Database::Partitioning::SlidingListStrategy, feature_cate
     it 'calls change_column_default on partition_key with the most default partition number' do
       connection.change_column_default(model.table_name, strategy.partitioning_key, 1)
 
-      expect(Gitlab::AppLogger).to receive(:warn).with(
-        message: 'Fixed default value of sliding_list_strategy partitioning_key',
-        connection_name: 'main',
-        old_value: 1,
-        new_value: 2,
-        table_name: table_name,
-        column: strategy.partitioning_key
-      )
+      expect(Gitlab::AppLogger).to receive(:warn).with({
+        'class_name' => described_class.name,
+        'message' => 'Fixed default value of sliding_list_strategy partitioning_key',
+        'connection_name' => 'main',
+        'old_value' => 1,
+        'new_value' => 2,
+        'table_name' => table_name,
+        'column' => strategy.partitioning_key
+      })
 
       expect(strategy.model.connection).to receive(:change_column_default).with(
         model.table_name, strategy.partitioning_key, 2
@@ -125,11 +126,12 @@ RSpec.describe Gitlab::Database::Partitioning::SlidingListStrategy, feature_cate
 
       expect(strategy.model.connection).not_to receive(:change_column_default)
 
-      expect(Gitlab::AppLogger).to receive(:warn).with(
-        message: 'Table partitions or partition key default value have been changed by another process',
-        table_name: table_name,
-        default_value: 2
-      )
+      expect(Gitlab::AppLogger).to receive(:warn).with({
+        'class_name' => described_class.name,
+        'message' => 'Table partitions or partition key default value have been changed by another process',
+        'table_name' => table_name,
+        'default_value' => 2
+      })
 
       strategy.validate_and_fix
     end
@@ -200,6 +202,44 @@ RSpec.describe Gitlab::Database::Partitioning::SlidingListStrategy, feature_cate
     end
   end
 
+  describe '#missing_partitions_for_replica' do
+    context 'when the active partition is empty' do
+      it 'is empty, because that partition is already the spare' do
+        expect(strategy.missing_partitions_for_replica).to be_empty
+      end
+    end
+
+    context 'when the active partition holds data' do
+      before do
+        connection.execute("INSERT INTO #{table_name} (partition, created_at) VALUES (2, now())")
+      end
+
+      it 'is the next partition in the series, without checking next_partition_if' do
+        missing = strategy.missing_partitions_for_replica
+
+        expect(missing.map(&:value)).to eq([3])
+      end
+    end
+
+    context 'when only an older partition holds data' do
+      before do
+        connection.execute("INSERT INTO #{table_name} (partition, created_at) VALUES (1, now())")
+      end
+
+      it 'is empty' do
+        expect(strategy.missing_partitions_for_replica).to be_empty
+      end
+    end
+
+    context 'when there are no partitions for the table' do
+      it 'returns a partition for value 1' do
+        connection.execute("drop table #{table_name}_1; drop table #{table_name}_2;")
+
+        expect(strategy.missing_partitions_for_replica.map(&:value)).to eq([1])
+      end
+    end
+  end
+
   describe '#extra_partitions' do
     before do
       (3..10).each do |i|
@@ -214,6 +254,19 @@ RSpec.describe Gitlab::Database::Partitioning::SlidingListStrategy, feature_cate
         # should not contain partition 2 since it's the default value for the partition column
         expect(strategy.extra_partitions.map(&:value)).to contain_exactly(1, 3, 4)
       end
+
+      it 'names the partition it refused to detach' do
+        expect(Gitlab::AppLogger).to receive(:error).with(
+          hash_including(
+            'class_name' => described_class.name,
+            'message' => /Inconsistent partition detected/,
+            'partition_name' => "#{table_name}_2",
+            'partition_number' => 2
+          )
+        )
+
+        strategy.extra_partitions
+      end
     end
 
     context 'when all partitions are true for detach_partition_if' do
@@ -224,6 +277,24 @@ RSpec.describe Gitlab::Database::Partitioning::SlidingListStrategy, feature_cate
 
         expect(strategy.current_partitions.map(&:value).max).to eq(10)
       end
+    end
+  end
+
+  describe '#detach_concurrently?' do
+    it { expect(strategy.detach_concurrently?).to be(false) }
+
+    context 'when the model opts in' do
+      subject(:strategy) do
+        described_class.new(
+          model,
+          :partition,
+          next_partition_if: next_partition_if,
+          detach_partition_if: detach_partition_if,
+          detach_concurrently: true
+        )
+      end
+
+      it { expect(strategy.detach_concurrently?).to be(true) }
     end
   end
 
@@ -352,13 +423,14 @@ RSpec.describe Gitlab::Database::Partitioning::SlidingListStrategy, feature_cate
         skip_if_shared_database(:ci)
         expect(strategy.model.connection).not_to receive(:change_column_default)
 
-        expect(Gitlab::AppLogger).to receive(:warn).with(
-          message: 'Skipping changing column default because connections mismatch',
-          model_connection_name: 'main',
-          shared_connection_name: 'ci',
-          table_name: table_name,
-          event: :partition_manager_after_adding_partitions_connection_mismatch
-        )
+        expect(Gitlab::AppLogger).to receive(:warn).with({
+          'class_name' => described_class.name,
+          'message' => 'Skipping changing column default because connections mismatch',
+          'model_connection_name' => 'main',
+          'shared_connection_name' => 'ci',
+          'table_name' => table_name,
+          'event' => :partition_manager_after_adding_partitions_connection_mismatch
+        })
 
         Gitlab::Database::SharedModel.using_connection(Ci::ApplicationRecord.connection) do
           strategy.after_adding_partitions
@@ -390,6 +462,10 @@ RSpec.describe Gitlab::Database::Partitioning::SlidingListStrategy, feature_cate
         detach_partition_if: detach_partition_if,
         analyze_interval: analyze_interval
       })
+    end
+
+    it_behaves_like 'a partitioning strategy with a default analyze_interval' do
+      let(:strategy_args) { { next_partition_if: next_partition_if, detach_partition_if: detach_partition_if } }
     end
   end
 

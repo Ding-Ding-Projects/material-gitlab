@@ -11,10 +11,10 @@ RSpec.describe Resolvers::AlertManagement::AlertStatusCountsResolver do
 
     let(:args) { {} }
 
-    subject { resolve_alert_status_counts(args) }
+    subject(:resolved) { resolve_alert_status_counts(args) }
 
     it { is_expected.to be_a(Gitlab::AlertManagement::AlertStatusCounts) }
-    specify { expect(subject.project).to eq(project) }
+    specify { expect(resolved.project).to eq(project) }
 
     private
 

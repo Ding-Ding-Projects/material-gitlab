@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CodeSuggestions::ModelDetails::Base, feature_category: :code_suggestions do
+RSpec.describe CodeSuggestions::ModelDetails::Base, :saas_gitlab_com_subscriptions, feature_category: :code_suggestions do
   let_it_be(:feature_setting_name) { 'code_generations' }
   let_it_be(:unit_primitive_name) { 'generate_code' }
   let_it_be(:user) { create(:user) }
@@ -15,10 +15,6 @@ RSpec.describe CodeSuggestions::ModelDetails::Base, feature_category: :code_sugg
       unit_primitive_name: unit_primitive_name, root_namespace: root_namespace)
   end
 
-  before do
-    stub_saas_features(gitlab_com_subscriptions: true)
-  end
-
   shared_context 'with a default duo namespace assigned' do
     let(:default_namespace) { create(:group) }
 
@@ -29,6 +25,7 @@ RSpec.describe CodeSuggestions::ModelDetails::Base, feature_category: :code_sugg
 
   shared_examples "feature_setting cannot be inferred for method" do |details_method_name, default_value|
     let(:default_namespace) { nil }
+
     subject(:model_details_call) { model_details.send(details_method_name) }
 
     it 'returns nil' do
@@ -231,7 +228,7 @@ RSpec.describe CodeSuggestions::ModelDetails::Base, feature_category: :code_sugg
       end
 
       context 'when is set to vendored' do
-        before do
+        before_all do
           create(
             :ai_feature_setting,
             feature: feature_setting_name,
@@ -345,9 +342,12 @@ RSpec.describe CodeSuggestions::ModelDetails::Base, feature_category: :code_sugg
   context 'when Amazon Q is connected' do
     let_it_be(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :duo_amazon_q) }
 
+    before_all do
+      Ai::Setting.for_organization(user.organization).update!(amazon_q_ready: true)
+    end
+
     before do
       stub_licensed_features(amazon_q: true)
-      Ai::Setting.for_organization(user.organization).update!(amazon_q_ready: true)
       allow(::Ai::AmazonQ).to receive(:connected?).and_return(true)
     end
 

@@ -14,7 +14,7 @@ include:
   - local: .gitlab/ci/version.yml
   - local: .gitlab/ci/global.gitlab-ci.yml
   - local: .gitlab/ci/ci-images.gitlab-ci.yml
-  - component: "gitlab.com/gitlab-org/quality/pipeline-common/allure-report@12.0.0"
+  - component: "gitlab.com/gitlab-org/quality/pipeline-common/allure-report@13.0.0"
     inputs:
       job_name: "e2e-test-report"
       job_stage: "report"
@@ -23,8 +23,11 @@ include:
       aws_secret_access_key_variable_name: "QA_ALLURE_AWS_SECRET_ACCESS_KEY"
       gitlab_auth_token_variable_name: "PROJECT_TOKEN_FOR_CI_SCRIPTS_API_USAGE"
       allure_job_name: "${QA_RUN_TYPE}"
+      # An empty value makes allure-report-publisher skip the merge request update, so the
+      # report is still uploaded but no bot comment is posted.
+      allure_mr_update_type: ""
   - project: gitlab-org/quality/pipeline-common
-    ref: 12.2.0
+    ref: 14.0.0
     file:
       - /ci/notify-slack.gitlab-ci.yml
       - /ci/qa-report.gitlab-ci.yml
@@ -55,7 +58,8 @@ stages:
     BUNDLE_SUPPRESS_INSTALL_USING_MESSAGES: "true"
     BUNDLE_SILENCE_ROOT_WARNING: "true"
   before_script:
-    - cd qa && bundle install
+    - source $CI_PROJECT_DIR/scripts/utils.sh
+    - cd qa && otel_span --kind dependency_install bundle-install -- bundle install
 
 .docker-in-docker:
   services:
@@ -70,7 +74,8 @@ stages:
     GL_DOCKER_REGISTRY_MIRROR: mirror.gcr.io
     GL_DOCKER_REGISTRY_MIRROR_ENDPOINT: https://${GL_DOCKER_REGISTRY_MIRROR}
     GL_DOCKER_DIND_OPTIONS: "--registry-mirror=$GL_DOCKER_REGISTRY_MIRROR_ENDPOINT"
-    HEALTHCHECK_TCP_PORT: "2375"
+    # With TLS on, dockerd listens only on 2376
+    HEALTHCHECK_TCP_PORT: "2376"
 
 .e2e-test-variables:
   variables:
@@ -92,12 +97,6 @@ stages:
     - .docker-in-docker
     - .qa-install
     - .e2e-test-variables
-  variables:
-    # variables related to failure issue reporting
-    # default values from /ci/qa-report.gitlab-ci.yml will work with gitlab-qa orchestrator but not with cng and gdk tests
-    QA_RSPEC_JSON_FILE_PATTERN: $CI_PROJECT_DIR/qa/tmp/rspec-*.json
-    QA_TEST_METRICS_JSON_FILE_PATTERN: $CI_PROJECT_DIR/qa/tmp/test-metrics-*.json
-    QA_SYSTEM_LOG_FILE_PATTERN: $CI_PROJECT_DIR/test_output/logs
   script:
     - source $CI_PROJECT_DIR/scripts/utils.sh
     - source $CI_PROJECT_DIR/scripts/rspec_helpers.sh
@@ -122,6 +121,7 @@ stages:
   allow_failure: true
   variables:
     QA_CODE_PATHS_MAPPING_FILE_PATTERN: $CI_PROJECT_DIR/qa/tmp/test-code-paths-mapping-*.json
+    GITLAB_API_TOKEN: $PROJECT_TOKEN_FOR_CI_SCRIPTS_API_USAGE
   script:
     - bundle exec rake "ci:export_code_paths_mapping[$QA_CODE_PATHS_MAPPING_FILE_PATTERN]"
   rules:
@@ -145,6 +145,7 @@ stages:
     - .with-ci-node-image
     - .yarn-cache
   stage: report
+  when: always
   allow_failure: true
   variables:
     NODE_ENV: "development"  # Need devDependencies for istanbul packages
@@ -152,7 +153,7 @@ stages:
     - cd $CI_PROJECT_DIR
     - source scripts/utils.sh
     - echo "Installing yarn packages with devDependencies..."
-    - yarn install --frozen-lockfile --production=false
+    - yarn install --immutable
   script:
     - echo "Collecting E2E backend coverage files..."
     - mkdir -p coverage-e2e-backend

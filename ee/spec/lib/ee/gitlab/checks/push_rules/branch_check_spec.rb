@@ -13,20 +13,26 @@ RSpec.describe EE::Gitlab::Checks::PushRules::BranchCheck, feature_category: :so
     it_behaves_like 'use predefined push rules'
 
     it 'rejects the branch that is not allowed' do
-      expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "Branch name 'a-branch-that-is-not-allowed' does not follow the pattern '^(w*)$'")
+      expect { change_check.validate! }.to raise_error(
+        Gitlab::GitAccess::ForbiddenError,
+        "Branch name 'a-branch-that-is-not-allowed' does not follow the pattern '^(w*)$'"
+      )
     end
 
     it 'returns an error if the regex is invalid' do
       push_rule.branch_name_regex = '+'
 
-      expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /\ARegular expression '\+' is invalid/)
+      expect { change_check.validate! }.to raise_error(
+        Gitlab::GitAccess::ForbiddenError,
+        /\ARegular expression '\+' is invalid/
+      )
     end
 
     context 'when the ref is not a branch ref' do
       let(:ref) { 'a/ref/thats/not/abranch' }
 
       it 'allows the creation' do
-        expect { subject.validate! }.not_to raise_error
+        expect { change_check.validate! }.not_to raise_error
       end
     end
 
@@ -36,7 +42,10 @@ RSpec.describe EE::Gitlab::Checks::PushRules::BranchCheck, feature_category: :so
       end
 
       it 'rejects the branch that is not allowed' do
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "Branch name 'a-branch-that-is-not-allowed' does not follow the pattern '^(w*)$'")
+        expect { change_check.validate! }.to raise_error(
+          Gitlab::GitAccess::ForbiddenError,
+          "Branch name 'a-branch-that-is-not-allowed' does not follow the pattern '^(w*)$'"
+        )
       end
     end
 
@@ -45,7 +54,7 @@ RSpec.describe EE::Gitlab::Checks::PushRules::BranchCheck, feature_category: :so
       let(:ref) { "refs/heads/#{project.default_branch}" }
 
       it 'allows the default branch even if it does not match push rule' do
-        expect { subject.validate! }.not_to raise_error
+        expect { change_check.validate! }.not_to raise_error
       end
     end
   end

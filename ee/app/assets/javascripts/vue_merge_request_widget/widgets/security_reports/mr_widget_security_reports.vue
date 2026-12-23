@@ -1,17 +1,20 @@
 <script>
-import { defineAsyncComponent } from 'vue';
-import { visitUrl, joinPaths } from '~/lib/utils/url_utility';
+import {
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_OK,
+  HTTP_STATUS_ACCEPTED,
+} from '@gitlab/frontend-utils';
+import { joinPaths } from '~/lib/utils/url_utility';
 import {
   SECURITY_SCAN_ROUTE,
   CLICK_VIEW_REPORT_ON_MERGE_REQUEST_WIDGET,
   TRACKING_LABEL_BY_ROUTE,
 } from '~/merge_requests/reports/constants';
-import { historyPushState } from '~/lib/utils/common_utils';
 import { InternalEvents } from '~/tracking';
 import MrWidget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import { s__ } from '~/locale';
 import enabledScansQuery from 'ee/vue_merge_request_widget/queries/enabled_scans.query.graphql';
-import SummaryHighlights from 'ee/vue_shared/security_reports/components/summary_highlights.vue';
+import SummaryHighlights from 'ee/vulnerability_management_domain/components/summary_highlights.vue';
 import {
   EXTENSION_ICONS,
   SECURITY_SCAN_TO_REPORT_TYPE,
@@ -19,28 +22,26 @@ import {
 import { helpPagePath } from '~/helpers/help_page_helper';
 import SmartInterval from '~/smart_interval';
 import { CRITICAL, HIGH } from 'ee/vulnerabilities/constants';
+import { MANUAL_STATUS } from '~/ci/constants';
 import findingReportsComparerQuery from 'ee/vue_merge_request_widget/queries/finding_reports_comparer.query.graphql';
-import {
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-  HTTP_STATUS_OK,
-  HTTP_STATUS_ACCEPTED,
-} from '~/lib/utils/http_status';
 import SummaryText, { MAX_NEW_VULNERABILITIES } from './summary_text.vue';
-import ReportDetails from './mr_widget_security_report_details.vue';
-import { i18n, reportTypes } from './i18n';
-import { highlightsFromReport, transformToEnabledScans } from './utils';
-
-const POLL_INTERVAL = 3000;
-const AI_COMMENT_FALLBACK_TIMEOUT_MS = 3000;
+import { i18n } from './i18n';
+import {
+  POLL_INTERVAL,
+  MAX_POLL_INTERVAL,
+  POLL_INTERVAL_GROWTH_FACTOR,
+  getPollInterval,
+  highlightsFromReport,
+  isReportNotCompared,
+  reportsFromScanTypes,
+  sumReports,
+  transformToEnabledScans,
+} from './utils';
 
 export default {
   name: 'WidgetSecurityReports',
   components: {
-    VulnerabilityFindingModal: defineAsyncComponent(
-      () => import('ee/security_dashboard/components/pipeline/vulnerability_finding_modal.vue'),
-    ),
     MrWidget,
-    ReportDetails,
     SummaryText,
     SummaryHighlights,
   },
@@ -51,13 +52,17 @@ export default {
       type: Object,
       required: true,
     },
+    level: {
+      type: Number,
+      required: false,
+      default: 1,
+    },
   },
-  emits: ['loaded'],
+  emits: ['loaded', 'empty'],
   data() {
     return {
       isLoading: true,
       hasAtLeastOneReportWithMaxNewVulnerabilities: false,
-      modalData: null,
       topLevelErrorMessage: '',
       /**
        * Example data structure with all available fields:
@@ -66,13 +71,8 @@ export default {
        *   full: {
        *     SAST: {
        *       reportType: 'SAST',
-       *       reportTypeDescription: 'SAST',
-       *.      numberOfNewFindings: 2,
-       *       numberOfFixedFindings: 2,
+       *       numberOfNewFindings: 2,
        *       added: [Array], // typeof Finding
-       *       fixed: [Array], // typeof Finding
-       *       findings: [Array] // typeof Finding,
-       *       testId: 'sast-scan-report'
        *     }
        *   }
        * }
@@ -86,6 +86,7 @@ export default {
         full: this.mr.enabledReports || {},
       },
       enabledScansTransformed: [],
+      scansReady: false,
     };
   },
   computed: {
@@ -99,52 +100,28 @@ export default {
      * ]
      */
     reports() {
-      return Object.keys(reportTypes)
-        .filter(
-          (reportType) =>
-            this.reportsByScanType.full[reportType] || this.reportsByScanType.partial[reportType],
-        )
-        .map((reportType) => ({
-          reportType,
-          full: this.reportsByScanType.full[reportType],
-          partial: this.reportsByScanType.partial[reportType],
-        }));
-    },
-
-    isCollapsible() {
-      return this.reports.some(
-        ({ full, partial }) =>
-          full?.numberOfNewFindings ||
-          full?.numberOfFixedFindings ||
-          partial?.numberOfNewFindings ||
-          partial?.numberOfFixedFindings,
-      );
+      return reportsFromScanTypes(this.reportsByScanType);
     },
 
     highlights() {
-      if (!this.isCollapsible) {
-        return {};
-      }
-
-      const highlights = {
+      const initialHighlights = {
         [HIGH]: 0,
         [CRITICAL]: 0,
         other: 0,
       };
 
-      this.reports.forEach((report) => highlightsFromReport(report, highlights));
-
-      return highlights;
+      return this.reports.reduce(
+        (acc, report) => highlightsFromReport(report, acc),
+        initialHighlights,
+      );
     },
 
     totalNewFindings() {
-      return this.reports.reduce((counter, current) => {
-        return (
-          counter +
-          (current.full?.numberOfNewFindings || 0) +
-          (current.partial?.numberOfNewFindings || 0)
-        );
-      }, 0);
+      return sumReports(this.reports, 'numberOfNewFindings');
+    },
+
+    allReportsNotCompared() {
+      return this.reports.length > 0 && this.reports.every(isReportNotCompared);
     },
 
     statusIconName() {
@@ -187,16 +164,17 @@ export default {
       );
     },
 
-    pipelineIid() {
-      const iid = this.modalData.vulnerability.foundByPipelineIid;
-      return iid ? Number(iid) : null;
+    // A blocked pipeline holds back jobs that need its manual job until someone plays it.
+    isPipelineBlocked() {
+      return this.mr.pipelineDetailedStatus?.group === MANUAL_STATUS;
     },
-    branchRef() {
-      return this.mr.sourceBranch;
+
+    isWaitingForBlockedPipeline() {
+      return this.isPipelineBlocked && !this.scansReady && this.hasEnabledScans;
     },
 
     shouldRenderMrWidget() {
-      if (this.isLoadingEnabledScans) {
+      if (this.isLoadingEnabledScans || this.isWaitingForBlockedPipeline) {
         return false;
       }
 
@@ -206,7 +184,13 @@ export default {
     isLoadingEnabledScans() {
       return this.$apollo.queries.enabledScans?.loading || this.$options.pollingInterval;
     },
+    rendersRow() {
+      return Boolean(
+        this.shouldRenderMrWidget || this.isLoadingEnabledScans || this.isWaitingForBlockedPipeline,
+      );
+    },
   },
+
   apollo: {
     enabledScans: {
       query: enabledScansQuery,
@@ -228,15 +212,12 @@ export default {
         const scans = project.pipeline;
 
         // We need to check only one of these because they make the same query in the backend
-        const isReady = scans.enabledSecurityScans?.ready === true;
+        this.scansReady = scans.enabledSecurityScans?.ready === true;
 
-        if (!isReady && !this.$options.pollingInterval) {
+        if (this.scansReady || this.isPipelineBlocked) {
+          this.stopPolling();
+        } else if (!this.$options.pollingInterval) {
           this.initPolling();
-        }
-
-        if (isReady && this.$options.pollingInterval) {
-          this.$options.pollingInterval.destroy();
-          this.$options.pollingInterval = undefined;
         }
 
         this.enabledScansTransformed = transformToEnabledScans(scans);
@@ -260,9 +241,32 @@ export default {
       },
     },
   },
-  beforeDestroy() {
-    this.cleanUpResolveWithAiHandlers();
+  watch: {
+    isPipelineBlocked(isBlocked) {
+      const query = this.$apollo.queries.enabledScans;
 
+      if (!isBlocked && !this.scansReady && !query.skip && !this.$options.pollingInterval) {
+        this.initPolling();
+      }
+    },
+  },
+  created() {
+    this.$watch(
+      () => this.rendersRow,
+      (rendersRow) => this.$emit('empty', !rendersRow),
+      { immediate: true },
+    );
+    this.$watch(
+      () => this.isWaitingForBlockedPipeline,
+      (isWaiting) => {
+        if (isWaiting) {
+          this.$emit('loaded', 0, EXTENSION_ICONS.neutral);
+        }
+      },
+      { immediate: true },
+    );
+  },
+  beforeUnmount() {
     if (this.$options.pollingInterval) {
       this.$options.pollingInterval.destroy();
     }
@@ -272,84 +276,49 @@ export default {
       this.$options.pollingInterval = new SmartInterval({
         callback: () => this.$apollo.queries.enabledScans.refetch(),
         startingInterval: POLL_INTERVAL,
-        incrementByFactorOf: 1,
+        maxInterval: MAX_POLL_INTERVAL,
+        incrementByFactorOf: POLL_INTERVAL_GROWTH_FACTOR,
         immediateExecution: true,
       });
     },
 
-    handleResolveWithAiSuccess(commentUrl) {
-      // the note's id is the hash of the url and also the DOM id which we want to scroll to
-      const [, commentNoteId] = commentUrl.split('#');
+    stopPolling() {
+      if (!this.$options.pollingInterval) return;
 
-      const isCommentOnPage = () => document.getElementById(commentNoteId) !== null;
-      const closeModalAndScrollToComment = () => {
-        this.clearModalData();
-        visitUrl(commentUrl);
-      };
-
-      if (isCommentOnPage()) {
-        closeModalAndScrollToComment();
-        return;
-      }
-
-      // as a fallback we set a timeout and then manually do a hard page reload
-      this.commentNoteFallbackTimeout = setTimeout(() => {
-        this.cleanUpResolveWithAiHandlers();
-        historyPushState(commentUrl);
-        window.location.reload();
-      }, AI_COMMENT_FALLBACK_TIMEOUT_MS);
-
-      // observe the DOM and scroll to the comment when it's added
-      this.commentMutationObserver = new MutationObserver((mutationList) => {
-        for (const mutation of mutationList) {
-          // check if the added notes within the mutation contains the comment we're looking for
-          if (mutation.addedNodes.length > 0 && isCommentOnPage()) {
-            this.cleanUpResolveWithAiHandlers();
-            closeModalAndScrollToComment();
-            return;
-          }
-        }
-      });
-
-      this.commentMutationObserver.observe(document.getElementById('notes') || document.body, {
-        childList: true,
-        subtree: true,
-      });
-    },
-
-    cleanUpResolveWithAiHandlers() {
-      if (this.commentNoteFallbackTimeout) {
-        clearTimeout(this.commentNoteFallbackTimeout);
-      }
-      if (this.commentMutationObserver) {
-        this.commentMutationObserver.disconnect();
-      }
-    },
-
-    updateFindingState(state) {
-      this.modalData.vulnerability.state = state;
+      this.$options.pollingInterval.destroy();
+      this.$options.pollingInterval = undefined;
     },
 
     handleIsLoading(value) {
       this.isLoading = value;
+
+      if (!value) {
+        const hasFailedReport = this.reports.some(
+          ({ full, partial }) => full?.error || partial?.error,
+        );
+
+        this.$emit(
+          'loaded',
+          this.totalNewFindings,
+          hasFailedReport ? EXTENSION_ICONS.failed : this.statusIconName,
+        );
+      }
     },
 
     fetchCollapsedData() {
-      return this.enabledScansTransformed.map(({ reportType, scanMode }) => () => {
-        return this.fetchFindingReports(reportType, scanMode);
+      return this.enabledScansTransformed.map(({ reportType, scanMode }) => {
+        let attempt = 0;
+
+        return () => {
+          const request = this.fetchFindingReports(reportType, scanMode, attempt);
+          attempt += 1;
+          return request;
+        };
       });
     },
 
-    fetchFindingReports(reportType, scanMode = 'FULL') {
+    fetchFindingReports(reportType, scanMode = 'FULL', attempt = 0) {
       const scanModeKey = scanMode === 'PARTIAL' ? 'partial' : 'full';
-      const defaultReportStructure = {
-        reportType,
-        reportTypeDescription: reportTypes[reportType],
-        numberOfNewFindings: 0,
-        numberOfFixedFindings: 0,
-        added: [],
-        fixed: [],
-      };
 
       return this.$apollo
         .query({
@@ -371,43 +340,34 @@ export default {
           if (data?.status !== 'PARSED') {
             // Need to pass "poll-interval" header to trigger MrWidget's polling mechanism
             return {
-              headers: { 'poll-interval': POLL_INTERVAL },
+              headers: { 'poll-interval': getPollInterval(attempt) },
               status: HTTP_STATUS_ACCEPTED,
               data: {},
             };
           }
 
-          // GraphQL responses are read-only, so clone to enable mutations
-          // Allows "updateFindingState" to show dismissed badge changes immediately without refresh
-          const added = data.report?.added?.map((finding) => ({ ...finding })) || [];
-          const fixed = data.report?.fixed?.map((finding) => ({ ...finding })) || [];
+          const added = data.report?.added || [];
 
           if (added.length === MAX_NEW_VULNERABILITIES) {
             this.hasAtLeastOneReportWithMaxNewVulnerabilities = true;
           }
 
           const report = {
-            ...defaultReportStructure,
-            ...data,
+            reportType,
             added,
-            fixed,
-            findings: [...added, ...fixed],
             numberOfNewFindings: added.length,
-            numberOfFixedFindings: fixed.length,
-            testId: this.$options.testId[reportType],
+            notCompared: data.report?.baseReportCreatedAt === null,
           };
 
           this.reportsByScanType[scanModeKey] = {
             ...this.reportsByScanType[scanModeKey],
             [reportType]: report,
           };
-          this.$emit('loaded', added.length);
-
           // Pass empty header (no "poll-interval") to stop MrWidget's polling mechanism
           return { headers: {}, status: HTTP_STATUS_OK, data: report };
         })
         .catch((error) => {
-          const report = { ...defaultReportStructure, error: true };
+          const report = { reportType, error: true };
 
           this.reportsByScanType[scanModeKey] = {
             ...this.reportsByScanType[scanModeKey],
@@ -423,18 +383,6 @@ export default {
           return { headers: {}, status: HTTP_STATUS_INTERNAL_SERVER_ERROR, data: report };
         });
     },
-
-    setModalData(finding) {
-      this.modalData = {
-        error: null,
-        title: finding.title,
-        vulnerability: finding,
-      };
-    },
-
-    clearModalData() {
-      this.modalData = null;
-    },
   },
   widgetHelpPopover: {
     options: { title: i18n.helpPopoverTitle },
@@ -445,15 +393,6 @@ export default {
       }),
     },
   },
-  testId: {
-    SAST: 'sast-scan-report',
-    DAST: 'dast-scan-report',
-    DEPENDENCY_SCANNING: 'dependency-scan-report',
-    SECRET_DETECTION: 'secret-detection-report',
-    CONTAINER_SCANNING: 'container-scan-report',
-    COVERAGE_FUZZING: 'coverage-fuzzing-report',
-    API_FUZZING: 'api-fuzzing-report',
-  },
   pollingInterval: undefined,
 };
 </script>
@@ -461,14 +400,13 @@ export default {
 <template>
   <mr-widget
     v-if="shouldRenderMrWidget"
+    :level="level"
     :error-text="topLevelErrorMessage || $options.i18n.error"
     :has-error="Boolean(topLevelErrorMessage)"
     :fetch-collapsed-data="fetchCollapsedData"
     :status-icon-name="statusIconName"
     :widget-name="$options.name"
     :is-collapsible="false"
-    :expand-button-label="s__('SecurityReports|Expand security scanning details')"
-    :collapse-button-label="s__('SecurityReports|Collapse security scanning details')"
     :help-popover="$options.widgetHelpPopover"
     :action-buttons="actionButtons"
     multi-polling
@@ -480,33 +418,9 @@ export default {
         :total-new-vulnerabilities="totalNewFindings"
         :is-loading="isLoading"
         :show-at-least-hint="hasAtLeastOneReportWithMaxNewVulnerabilities"
+        :source-branch-only="allReportsNotCompared"
       />
       <summary-highlights v-if="!isLoading && totalNewFindings > 0" :highlights="highlights" />
-    </template>
-    <template #content>
-      <vulnerability-finding-modal
-        v-if="modalData"
-        :finding-uuid="modalData.vulnerability.uuid"
-        :pipeline-iid="pipelineIid"
-        :branch-ref="branchRef"
-        :project-full-path="mr.targetProjectFullPath"
-        :source-project-full-path="mr.sourceProjectFullPath"
-        :show-ai-resolution="true"
-        :merge-request-id="mr.id"
-        data-testid="vulnerability-finding-modal"
-        @hidden="clearModalData"
-        @dismissed="updateFindingState('dismissed')"
-        @detected="updateFindingState('detected')"
-        @resolve-with-ai-success="handleResolveWithAiSuccess"
-      />
-      <report-details
-        v-for="report in reports"
-        :key="report.reportType"
-        :widget-name="$options.name"
-        :report="report"
-        :mr="mr"
-        @modal-data="setModalData"
-      />
     </template>
   </mr-widget>
   <!--
@@ -521,6 +435,7 @@ export default {
   <mr-widget
     v-else-if="isLoadingEnabledScans"
     key="mr-widget-loading"
+    :level="level"
     :is-collapsible="false"
     :widget-name="$options.name"
     loading-state="collapsed"
@@ -529,5 +444,16 @@ export default {
     <template #summary>
       <summary-text is-loading :total-new-vulnerabilities="0" />
     </template>
+  </mr-widget>
+  <mr-widget
+    v-else-if="isWaitingForBlockedPipeline"
+    key="mr-widget-blocked-pipeline"
+    :level="level"
+    :is-collapsible="false"
+    :widget-name="$options.name"
+    :help-popover="$options.widgetHelpPopover"
+    data-testid="vulnerability-report-grouped"
+  >
+    <template #summary>{{ $options.i18n.blockedPipeline }}</template>
   </mr-widget>
 </template>

@@ -114,10 +114,14 @@ describe('LdapSyncItem component', () => {
           });
         });
 
-        it('emits delete event when clicked', () => {
-          findDeleteButton().vm.$emit('click');
+        describe('when clicked', () => {
+          beforeEach(() => {
+            findDeleteButton().vm.$emit('click');
+          });
 
-          expect(wrapper.emitted('delete')).toHaveLength(1);
+          it('emits delete event', () => {
+            expect(wrapper.emitted('delete')).toHaveLength(1);
+          });
         });
       });
     },
@@ -182,11 +186,15 @@ describe('LdapSyncItem component', () => {
         expect(findDds()).toHaveLength(4);
       });
 
-      it('shows chevron up icon when more details button is clicked', async () => {
-        findMoreDetailsButton().vm.$emit('click');
-        await nextTick();
+      describe('when more details button is clicked', () => {
+        beforeEach(async () => {
+          findMoreDetailsButton().vm.$emit('click');
+          await nextTick();
+        });
 
-        expect(findMoreDetailsButton().findComponent(GlIcon).props('name')).toBe('chevron-up');
+        it('shows chevron up icon', () => {
+          expect(findMoreDetailsButton().findComponent(GlIcon).props('name')).toBe('chevron-up');
+        });
       });
     });
 

@@ -7,10 +7,10 @@ RSpec.describe Gitlab::Search::FoundWikiPage, feature_category: :global_search d
     let(:project) { build_stubbed(:project, :repository) }
     let(:found_blob) { Gitlab::Search::FoundBlob.new(project: project) }
 
-    subject { described_class.new(found_blob) }
+    subject(:wiki_page) { described_class.new(found_blob) }
 
     it 'works with policy' do
-      expect(Ability.allowed?(project.creator, :read_wiki_page, subject)).to be_truthy
+      expect(Ability.allowed?(project.creator, :read_wiki_page, wiki_page)).to be_truthy
     end
   end
 end

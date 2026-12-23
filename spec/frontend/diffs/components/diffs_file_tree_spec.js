@@ -76,6 +76,13 @@ describe('DiffsFileTree', () => {
     expect(wrapper.emitted('click-file')).toStrictEqual([[obj]]);
   });
 
+  it('re-emits select-file event', () => {
+    const obj = {};
+    createComponent();
+    wrapper.findComponent(TreeList).vm.$emit('select-file', obj);
+    expect(wrapper.emitted('select-file')).toStrictEqual([[obj]]);
+  });
+
   it('re-emits toggle-folder event', () => {
     const obj = {};
     createComponent();
@@ -98,7 +105,7 @@ describe('DiffsFileTree', () => {
         createComponent();
       });
 
-      it('sets initial width when no localStorage has been set', () => {
+      it('sets initial width', () => {
         checkWidth(320);
       });
     });
@@ -117,18 +124,28 @@ describe('DiffsFileTree', () => {
       checkWidth(WIDTH);
     });
 
-    it('passes down hideFileStats as true when width is less than 260', async () => {
-      createComponent();
-      wrapper.findComponent(PanelResizer).vm.$emit('update:size', 200);
-      await nextTick();
-      expect(wrapper.findComponent(TreeList).props('hideFileStats')).toBe(true);
+    describe('when width is less than 260', () => {
+      beforeEach(async () => {
+        createComponent();
+        wrapper.findComponent(PanelResizer).vm.$emit('update:size', 200);
+        await nextTick();
+      });
+
+      it('passes down hideFileStats as true', () => {
+        expect(wrapper.findComponent(TreeList).props('hideFileStats')).toBe(true);
+      });
     });
 
-    it('passes down hideFileStats as false when width is bigger than 260', async () => {
-      createComponent();
-      wrapper.findComponent(PanelResizer).vm.$emit('update:size', 300);
-      await nextTick();
-      expect(wrapper.findComponent(TreeList).props('hideFileStats')).toBe(false);
+    describe('when width is bigger than 260', () => {
+      beforeEach(async () => {
+        createComponent();
+        wrapper.findComponent(PanelResizer).vm.$emit('update:size', 300);
+        await nextTick();
+      });
+
+      it('passes down hideFileStats as false', () => {
+        expect(wrapper.findComponent(TreeList).props('hideFileStats')).toBe(false);
+      });
     });
 
     describe('persistence', () => {
@@ -210,6 +227,19 @@ describe('DiffsFileTree', () => {
       expect(style.top).toBe('');
     });
 
+    it.each`
+      width  | hidden
+      ${200} | ${true}
+      ${300} | ${false}
+    `('toggles file stats while dragging to $width', async ({ width, hidden }) => {
+      createComponent({ floatingResize: true });
+      wrapper.findComponent(PanelResizer).vm.$emit('resize-start');
+      await nextTick();
+      wrapper.findComponent(PanelResizer).vm.$emit('update:size', width);
+      await nextTick();
+      expect(wrapper.findComponent(TreeList).props('hideFileStats')).toBe(hidden);
+    });
+
     it('sets sizings after timeout', async () => {
       createComponent({ floatingResize: true });
       wrapper.findComponent(PanelResizer).vm.$emit('resize-start');
@@ -264,14 +294,18 @@ describe('DiffsFileTree', () => {
       expect(wrapper.findComponent(FileBrowserHeight).props('enableStickyHeight')).toBe(true);
     });
 
-    it('swaps to narrow view when breakpoint changes', async () => {
-      createComponent();
-      await nextTick();
+    describe('when breakpoint changes', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+      });
 
-      triggerBreakpointChange('sm');
-      await nextTick();
+      it('swaps to narrow view', async () => {
+        triggerBreakpointChange('sm');
+        await nextTick();
 
-      expect(wrapper.findComponent(FileBrowserHeight).props('enableStickyHeight')).toBe(false);
+        expect(wrapper.findComponent(FileBrowserHeight).props('enableStickyHeight')).toBe(false);
+      });
     });
   });
 
@@ -298,14 +332,18 @@ describe('DiffsFileTree', () => {
       expect(wrapper.findComponent(FileBrowserHeight).props('enableStickyHeight')).toBe(false);
     });
 
-    it('swaps to widescreen view when breakpoint changes', async () => {
-      createComponent();
-      await nextTick();
+    describe('when breakpoint changes', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+      });
 
-      triggerBreakpointChange('lg');
-      await nextTick();
+      it('swaps to widescreen view', async () => {
+        triggerBreakpointChange('lg');
+        await nextTick();
 
-      expect(wrapper.findComponent(FileBrowserHeight).props('enableStickyHeight')).toBe(true);
+        expect(wrapper.findComponent(FileBrowserHeight).props('enableStickyHeight')).toBe(true);
+      });
     });
   });
 

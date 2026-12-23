@@ -158,8 +158,18 @@ RSpec.describe Security::ScanResultPolicies::VulnerabilitiesFinder, feature_cate
   context 'when filtered by fix_available' do
     let_it_be(:vuln_with_fix) { create(:vulnerability, project: project) }
     let_it_be(:vuln_without_fix) { create(:vulnerability, project: project) }
+    let_it_be(:vuln_with_empty_solution) { create(:vulnerability, project: project) }
     let_it_be(:finding) { create(:vulnerabilities_finding, vulnerability: vuln_with_fix, solution: 'test fix') }
     let_it_be(:finding_without_fix) { create(:vulnerabilities_finding, solution: nil, vulnerability: vuln_without_fix) }
+    let_it_be(:finding_with_empty_solution) do
+      create(:vulnerabilities_finding, solution: '', vulnerability: vuln_with_empty_solution)
+    end
+
+    let_it_be(:vuln_with_placeholder_solution) { create(:vulnerability, project: project) }
+    let_it_be(:finding_with_placeholder_solution) do
+      create(:vulnerabilities_finding, vulnerability: vuln_with_placeholder_solution,
+        solution: 'Unfortunately, there is no solution available yet.')
+    end
 
     context 'when fix_available is true' do
       let(:filters) { { fix_available: true } }
@@ -167,13 +177,20 @@ RSpec.describe Security::ScanResultPolicies::VulnerabilitiesFinder, feature_cate
       it 'returns vulnerabilities with fix' do
         is_expected.to contain_exactly(vuln_with_fix)
       end
+
+      it 'excludes vulnerabilities whose findings have an empty-string solution' do
+        is_expected.not_to include(vuln_with_empty_solution)
+      end
     end
 
     context 'when fix_available is false' do
       let(:filters) { { fix_available: false } }
 
       it 'returns vulnerabilities without fix' do
-        is_expected.to contain_exactly(vuln_without_fix, vulnerability1, vulnerability2, vulnerability3)
+        is_expected.to contain_exactly(
+          vuln_without_fix, vuln_with_empty_solution, vuln_with_placeholder_solution,
+          vulnerability1, vulnerability2, vulnerability3
+        )
       end
     end
   end

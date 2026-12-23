@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabプロジェクトで変更履歴を構築、自動化、およびカスタマイズします。
 title: 変更履歴
 ---
@@ -75,7 +75,7 @@ APIを使用して`curl`コマンドで変更履歴を生成するには、API�
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - バージョン1.30.0以降の[GitLab CLI](../../editor_extensions/gitlab_cli/_index.md)をインストールし、設定していること。
 - リポジトリのタグ命名スキーマが[想定されるタグ命名形式](#customize-the-tag-format-when-extracting-versions)と一致していること。

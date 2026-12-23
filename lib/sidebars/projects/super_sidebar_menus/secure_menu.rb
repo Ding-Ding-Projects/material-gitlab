@@ -24,6 +24,7 @@ module Sidebars
             :audit_events,
             :compliance,
             :scan_policies,
+            :policy_store,
             :on_demand_scans,
             :configuration
           ].each { |id| add_item(::Sidebars::NilMenuItem.new(item_id: id)) }

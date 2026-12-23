@@ -9,31 +9,40 @@ describe('releases_empty_state.vue', () => {
 
   let wrapper;
 
-  const createComponent = () => {
+  const createComponent = ({ canCreateRelease = true } = {}) => {
     wrapper = shallowMountExtended(ReleasesEmptyState, {
       provide: {
         documentationPath,
-        newReleasePath,
         illustrationPath,
+        ...(canCreateRelease ? { newReleasePath } : {}),
       },
     });
   };
 
-  beforeEach(() => {
-    createComponent();
-  });
+  const findEmptyState = () => wrapper.findComponent(GlEmptyState);
 
   it('renders a GlEmptyState and provides it with the correct props', () => {
-    const emptyStateProps = wrapper.findComponent(GlEmptyState).props();
+    createComponent();
 
-    expect(emptyStateProps).toMatchObject({
-      title: ReleasesEmptyState.i18n.emptyStateTitle,
+    expect(findEmptyState().props()).toMatchObject({
+      title: 'Getting started with releases',
       svgPath: illustrationPath,
-      description: ReleasesEmptyState.i18n.emptyStateText,
+      description:
+        "Releases are based on Git tags and mark specific points in a project's development history. They can contain information about the type of changes and can also deliver binaries, like compiled versions of your software.",
       primaryButtonLink: newReleasePath,
-      primaryButtonText: ReleasesEmptyState.i18n.newRelease,
+      primaryButtonText: 'Create a new release',
       secondaryButtonLink: documentationPath,
-      secondaryButtonText: ReleasesEmptyState.i18n.releasesDocumentation,
+      secondaryButtonText: 'Learn more about releases',
+    });
+  });
+
+  describe('when the user cannot create a release', () => {
+    beforeEach(() => {
+      createComponent({ canCreateRelease: false });
+    });
+
+    it('passes no primary button link, so GlEmptyState hides the button', () => {
+      expect(findEmptyState().props('primaryButtonLink')).toBe(null);
     });
   });
 });

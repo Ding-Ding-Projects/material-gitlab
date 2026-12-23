@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: ユーザーファイルのアップロード
 ---
 
@@ -51,7 +51,7 @@ GitLabは、認証されていないユーザーがURLを推測できないよ�
 
 プライベートまたは内部プロジェクトの画像ファイルに認証要件を適用するには:
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのメンテナーロールまたはオーナーロールを持っている必要があります。
 - プロジェクトの表示レベルの設定は、**プライベート**または**内部**である必要があります。

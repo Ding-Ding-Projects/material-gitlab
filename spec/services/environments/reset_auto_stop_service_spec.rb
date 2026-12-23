@@ -11,7 +11,7 @@ RSpec.describe Environments::ResetAutoStopService, feature_category: :continuous
   let(:service) { described_class.new(project, user) }
 
   describe '#execute' do
-    subject { service.execute(environment) }
+    subject(:execute) { service.execute(environment) }
 
     context 'when environment will be stopped automatically' do
       let(:environment) { create(:environment, :will_auto_stop, project: project) }
@@ -19,17 +19,17 @@ RSpec.describe Environments::ResetAutoStopService, feature_category: :continuous
       it 'resets auto stop' do
         expect(environment).to receive(:reset_auto_stop).and_call_original
 
-        expect(subject[:status]).to eq(:success)
+        expect(execute[:status]).to eq(:success)
       end
 
       context 'when failed to reset auto stop' do
         before do
-          expect(environment).to receive(:reset_auto_stop) { false }
+          expect(environment).to receive(:reset_auto_stop).and_return(false)
         end
 
         it 'returns error' do
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to eq('Failed to cancel auto stop because failed to update the environment.')
+          expect(execute[:status]).to eq(:error)
+          expect(execute[:message]).to eq('Failed to cancel auto stop because failed to update the environment.')
         end
       end
 
@@ -37,8 +37,8 @@ RSpec.describe Environments::ResetAutoStopService, feature_category: :continuous
         let(:user) { reporter }
 
         it 'returns error' do
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to eq('Failed to cancel auto stop because you do not have permission to update the environment.')
+          expect(execute[:status]).to eq(:error)
+          expect(execute[:message]).to eq('Failed to cancel auto stop because you do not have permission to update the environment.')
         end
       end
     end
@@ -47,8 +47,8 @@ RSpec.describe Environments::ResetAutoStopService, feature_category: :continuous
       let(:environment) { create(:environment, project: project) }
 
       it 'returns error' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to eq('Failed to cancel auto stop because the environment is not set as auto stop.')
+        expect(execute[:status]).to eq(:error)
+        expect(execute[:message]).to eq('Failed to cancel auto stop because the environment is not set as auto stop.')
       end
     end
   end

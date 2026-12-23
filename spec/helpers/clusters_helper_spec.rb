@@ -36,7 +36,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
     let_it_be(:project) { create(:project) }
     let_it_be(:clusterable) { ClusterablePresenter.fabricate(project, current_user: current_user) }
 
-    subject { helper.js_clusters_list_data(clusterable) }
+    subject(:clusters_list_data) { helper.js_clusters_list_data(clusterable) }
 
     before do
       helper.send(:default_branch_name, clusterable)
@@ -44,53 +44,53 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
     end
 
     it 'displays endpoint path' do
-      expect(subject[:endpoint]).to eq("#{project_path(project)}/-/clusters.json")
+      expect(clusters_list_data[:endpoint]).to eq("#{project_path(project)}/-/clusters.json")
     end
 
     it 'generates svg image data', :aggregate_failures do
-      expect(subject.dig(:img_tags, :aws, :path)).to match(%r{/illustrations/logos/amazon_eks|svg})
-      expect(subject.dig(:img_tags, :default, :path)).to match(%r{/illustrations/logos/kubernetes|svg})
-      expect(subject.dig(:img_tags, :gcp, :path)).to match(%r{/illustrations/logos/google_gke|svg})
+      expect(clusters_list_data.dig(:img_tags, :aws, :path)).to match(%r{/illustrations/logos/amazon_eks|svg})
+      expect(clusters_list_data.dig(:img_tags, :default, :path)).to match(%r{/illustrations/logos/kubernetes|svg})
+      expect(clusters_list_data.dig(:img_tags, :gcp, :path)).to match(%r{/illustrations/logos/google_gke|svg})
 
-      expect(subject.dig(:img_tags, :aws, :text)).to eq('Amazon EKS')
-      expect(subject.dig(:img_tags, :default, :text)).to eq('Kubernetes Cluster')
-      expect(subject.dig(:img_tags, :gcp, :text)).to eq('Google GKE')
+      expect(clusters_list_data.dig(:img_tags, :aws, :text)).to eq('Amazon EKS')
+      expect(clusters_list_data.dig(:img_tags, :default, :text)).to eq('Kubernetes Cluster')
+      expect(clusters_list_data.dig(:img_tags, :gcp, :text)).to eq('Google GKE')
     end
 
     it 'displays and ancestor_help_path' do
-      expect(subject[:ancestor_help_path]).to eq(help_page_path('user/group/clusters/_index.md', anchor: 'cluster-precedence'))
+      expect(clusters_list_data[:ancestor_help_path]).to eq(help_page_path('user/group/clusters/_index.md', anchor: 'cluster-precedence'))
     end
 
     it 'displays empty image path' do
-      expect(subject[:clusters_empty_state_image]).to match(%r{/illustrations/empty-state/empty-state-clusters|svg})
-      expect(subject[:empty_state_image]).to match(%r{/illustrations/empty-state/empty-environment-md|svg})
+      expect(clusters_list_data[:clusters_empty_state_image]).to match(%r{/illustrations/empty-state/empty-state-clusters|svg})
+      expect(clusters_list_data[:empty_state_image]).to match(%r{/illustrations/empty-state/empty-environment-md|svg})
     end
 
     it 'displays add cluster using certificate path' do
-      expect(subject[:add_cluster_path]).to eq("#{project_path(project)}/-/clusters/connect")
+      expect(clusters_list_data[:add_cluster_path]).to eq("#{project_path(project)}/-/clusters/connect")
     end
 
     it 'displays create cluster path' do
-      expect(subject[:new_cluster_docs_path]).to eq("#{project_path(project)}/-/clusters/new_cluster_docs")
+      expect(clusters_list_data[:new_cluster_docs_path]).to eq("#{project_path(project)}/-/clusters/new_cluster_docs")
     end
 
     it 'displays project default branch' do
-      expect(subject[:default_branch_name]).to eq(project.default_branch)
+      expect(clusters_list_data[:default_branch_name]).to eq(project.default_branch)
     end
 
     it 'displays kas address' do
-      expect(subject[:kas_address]).to eq(Gitlab::Kas.external_url)
+      expect(clusters_list_data[:kas_address]).to eq(Gitlab::Kas.external_url)
     end
 
     it 'displays KAS versions' do
-      expect(subject[:kas_install_version]).to eq(Gitlab::Kas.install_version_info)
-      expect(subject[:kas_check_version]).to eq(Gitlab::Kas.display_version_info)
+      expect(clusters_list_data[:kas_install_version]).to eq(Gitlab::Kas.install_version_info)
+      expect(clusters_list_data[:kas_check_version]).to eq(Gitlab::Kas.display_version_info)
     end
 
     context 'user has no permissions to create a cluster' do
       it 'displays that user can\'t add cluster' do
-        expect(subject[:can_add_cluster]).to eq("false")
-        expect(subject[:can_admin_cluster]).to eq("false")
+        expect(clusters_list_data[:can_add_cluster]).to eq("false")
+        expect(clusters_list_data[:can_admin_cluster]).to eq("false")
       end
     end
 
@@ -100,51 +100,51 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
       end
 
       it 'displays that the user can add cluster' do
-        expect(subject[:can_add_cluster]).to eq("true")
-        expect(subject[:can_admin_cluster]).to eq("true")
+        expect(clusters_list_data[:can_add_cluster]).to eq("true")
+        expect(clusters_list_data[:can_admin_cluster]).to eq("true")
       end
     end
 
     context 'project cluster' do
       it 'doesn\'t display empty state help text' do
-        expect(subject[:empty_state_help_text]).to be_nil
+        expect(clusters_list_data[:empty_state_help_text]).to be_nil
       end
 
       it 'displays display_cluster_agents as true' do
-        expect(subject[:display_cluster_agents]).to eq("true")
+        expect(clusters_list_data[:display_cluster_agents]).to eq("true")
       end
 
       it 'displays full path as project path' do
-        expect(subject[:full_path]).to eq(project.full_path)
+        expect(clusters_list_data[:full_path]).to eq(project.full_path)
       end
 
       it 'displays is_group property as false' do
-        expect(subject[:is_group]).to eq("false")
+        expect(clusters_list_data[:is_group]).to eq("false")
       end
     end
 
     context 'group cluster' do
-      let_it_be(:group) { create(:group) }
-      let_it_be(:clusterable) { ClusterablePresenter.fabricate(group, current_user: current_user) }
+      let(:group) { build_stubbed(:group) }
+      let(:clusterable) { ClusterablePresenter.fabricate(group, current_user: current_user) }
 
       it 'displays empty state help text' do
-        expect(subject[:empty_state_help_text]).to eq(s_('ClusterIntegration|Adding an integration to your group will share the cluster across all your projects.'))
+        expect(clusters_list_data[:empty_state_help_text]).to eq(s_('ClusterIntegration|Adding an integration to your group will share the cluster across all your projects.'))
       end
 
       it 'displays display_cluster_agents as true' do
-        expect(subject[:display_cluster_agents]).to eq("true")
+        expect(clusters_list_data[:display_cluster_agents]).to eq("true")
       end
 
       it 'does not include a default branch' do
-        expect(subject[:default_branch_name]).to be_nil
+        expect(clusters_list_data[:default_branch_name]).to be_nil
       end
 
       it 'displays full path as group path' do
-        expect(subject[:full_path]).to eq(group.full_path)
+        expect(clusters_list_data[:full_path]).to eq(group.full_path)
       end
 
       it 'displays is_group property as true' do
-        expect(subject[:is_group]).to eq("true")
+        expect(clusters_list_data[:is_group]).to eq("true")
       end
     end
 
@@ -156,23 +156,23 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
       context 'feature flag is enabled' do
         let(:flag_enabled) { true }
 
-        it do
-          expect(subject[:certificate_based_clusters_enabled]).to eq('true')
+        it 'sets certificate_based_clusters_enabled to true' do
+          expect(clusters_list_data[:certificate_based_clusters_enabled]).to eq('true')
         end
       end
 
       context 'feature flag is disabled' do
         let(:flag_enabled) { false }
 
-        it do
-          expect(subject[:certificate_based_clusters_enabled]).to eq('false')
+        it 'sets certificate_based_clusters_enabled to false' do
+          expect(clusters_list_data[:certificate_based_clusters_enabled]).to eq('false')
         end
       end
     end
   end
 
   describe '#render_cluster_info_tab_content' do
-    subject { helper.render_cluster_info_tab_content(tab, expanded) }
+    subject(:render_tab) { helper.render_cluster_info_tab_content(tab, expanded) }
 
     let(:expanded) { true }
 
@@ -181,7 +181,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
 
       it 'renders environemtns tab' do
         expect(helper).to receive(:render_if_exists).with('clusters/clusters/environments')
-        subject
+        render_tab
       end
     end
 
@@ -190,7 +190,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
 
       it 'renders details tab' do
         expect(helper).to receive(:render).with('details', { expanded: expanded })
-        subject
+        render_tab
       end
     end
 
@@ -199,7 +199,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
 
       it 'renders apps tab' do
         expect(helper).to receive(:render).with('applications')
-        subject
+        render_tab
       end
     end
 
@@ -208,7 +208,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
 
       it 'renders details tab' do
         expect(helper).to receive(:render).with('details', { expanded: expanded })
-        subject
+        render_tab
       end
     end
 
@@ -217,7 +217,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
 
       it 'renders settings tab' do
         expect(helper).to receive(:render).with('advanced_settings_container')
-        subject
+        render_tab
       end
     end
 
@@ -226,7 +226,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
 
       it 'renders details tab' do
         expect(helper).to receive(:render).with('details', { expanded: expanded })
-        subject
+        render_tab
       end
     end
 
@@ -235,7 +235,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
 
       it 'renders migrate tab' do
         expect(helper).to receive(:render).with('migrate')
-        subject
+        render_tab
       end
     end
   end
@@ -276,33 +276,33 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
   end
 
   describe '#display_cluster_agents?' do
-    subject { helper.display_cluster_agents?(clusterable) }
+    subject(:display_cluster_agents) { helper.display_cluster_agents?(clusterable) }
 
     context 'when clusterable is a project' do
-      let(:clusterable) { build(:project) }
+      let(:clusterable) { build_stubbed(:project) }
 
       it 'allows agents to display' do
-        expect(subject).to be_truthy
+        expect(display_cluster_agents).to be_truthy
       end
     end
 
     context 'when clusterable is a group' do
-      let(:clusterable) { build(:group) }
+      let(:clusterable) { build_stubbed(:group) }
 
       it 'allows agents to display' do
-        expect(subject).to be_truthy
+        expect(display_cluster_agents).to be_truthy
       end
     end
   end
 
   describe '#default_branch_name' do
-    subject { default_branch_name(clusterable) }
+    subject(:branch_name) { default_branch_name(clusterable) }
 
     context 'when clusterable is a project without a repository' do
       let(:clusterable) { build(:project) }
 
       it 'allows default branch name to display default name from settings' do
-        expect(subject).to eq(Gitlab::CurrentSettings.default_branch_name)
+        expect(branch_name).to eq(Gitlab::CurrentSettings.default_branch_name)
       end
     end
 
@@ -311,15 +311,15 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
       let(:repository) { clusterable.repository }
 
       it 'allows default branch name to display repository root branch' do
-        expect(subject).to eq(repository.root_ref)
+        expect(branch_name).to eq(repository.root_ref)
       end
     end
 
     context 'when clusterable is a group' do
-      let(:clusterable) { build(:group) }
+      let(:clusterable) { build_stubbed(:group) }
 
       it 'does not allow default branch name to display' do
-        expect(subject).to be_nil
+        expect(branch_name).to be_nil
       end
     end
   end
@@ -327,7 +327,7 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
   describe '#migration_alert_config' do
     let_it_be(:error_message) { 'Something went wrong' }
 
-    subject { helper.migration_alert_config(migration) }
+    subject(:alert_config) { helper.migration_alert_config(migration) }
 
     context 'when migration is nil' do
       let(:migration) { nil }
@@ -336,10 +336,10 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
     end
 
     context 'when migration has in_progress status' do
-      let(:migration) { build(:cluster_agent_migration, agent_install_status: :in_progress) }
+      let(:migration) { build_stubbed(:cluster_agent_migration, agent_install_status: :in_progress) }
 
       it 'returns info alert config' do
-        expect(subject).to match(
+        expect(alert_config).to match(
           variant: :info,
           message: 'Installing agent in progress.'
         )
@@ -347,10 +347,10 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
     end
 
     context 'when migration has success status' do
-      let(:migration) { build(:cluster_agent_migration, agent_install_status: :success) }
+      let(:migration) { build_stubbed(:cluster_agent_migration, agent_install_status: :success) }
 
       it 'returns success alert config' do
-        expect(subject).to match(
+        expect(alert_config).to match(
           variant: :success,
           message: 'The agent connection is set up.'
         )
@@ -358,10 +358,10 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
     end
 
     context 'when migration has error status' do
-      let(:migration) { build(:cluster_agent_migration, agent_install_status: :error, agent_install_message: error_message) }
+      let(:migration) { build_stubbed(:cluster_agent_migration, agent_install_status: :error, agent_install_message: error_message) }
 
       it 'returns error alert config with details' do
-        expect(subject).to match(
+        expect(alert_config).to match(
           variant: :warning,
           title: 'Agent setup failed',
           message: 'The agent was not installed in the cluster.',
@@ -371,10 +371,10 @@ RSpec.describe ClustersHelper, feature_category: :deployment_management do
       end
 
       context 'when error message is nil' do
-        let(:migration) { build(:cluster_agent_migration, agent_install_status: :error, agent_install_message: nil) }
+        let(:migration) { build_stubbed(:cluster_agent_migration, agent_install_status: :error, agent_install_message: nil) }
 
         it 'returns error alert config without details' do
-          expect(subject[:details]).to be_nil
+          expect(alert_config[:details]).to be_nil
         end
       end
     end

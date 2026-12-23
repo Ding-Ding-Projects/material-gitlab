@@ -1,6 +1,9 @@
 import { GlAlert, GlKeysetPagination, GlLoadingIcon } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { trimText } from 'helpers/text_helper';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import SessionAuditEventsList from 'ee/agent_artifacts/components/session_audit_events_list.vue';
+import EventViolationBadge from 'ee/agent_artifacts/components/event_violation_badge.vue';
 
 const mockAuthor = {
   id: 'gid://gitlab/User/1',
@@ -8,6 +11,14 @@ const mockAuthor = {
   username: 'shampton',
   avatarUrl: 'https://gitlab.com/uploads/-/system/user/avatar/1/avatar.png',
   webPath: '/shampton',
+  __typename: 'UserCore',
+};
+
+const mockHumanAuthor = {
+  id: 'gid://gitlab/User/2',
+  name: 'Human User',
+  avatarUrl: 'https://gitlab.com/uploads/-/system/user/avatar/2/avatar.png',
+  webPath: '/human-user',
   __typename: 'UserCore',
 };
 
@@ -20,6 +31,7 @@ const mockEvents = [
     ipAddress: '127.0.0.1',
     workflowId: '1',
     author: mockAuthor,
+    humanAuthor: null,
     __typename: 'AiAuditEvent',
   },
   {
@@ -30,6 +42,7 @@ const mockEvents = [
     ipAddress: '127.0.0.1',
     workflowId: '1',
     author: mockAuthor,
+    humanAuthor: null,
     __typename: 'AiAuditEvent',
   },
 ];
@@ -65,6 +78,7 @@ describe('SessionAuditEventsList', () => {
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
   const findTitle = () => wrapper.find('h5');
   const findRows = () => wrapper.findAllByTestId('audit-event-row');
+  const findAttribution = () => wrapper.findAllByTestId('event-attribution');
 
   it('renders the section title', () => {
     createComponent();
@@ -129,6 +143,12 @@ describe('SessionAuditEventsList', () => {
       expect(eventNames.at(1).text()).toBe('Tool execution');
     });
 
+    it('marks each row with its violation badge', () => {
+      expect(
+        findRows().wrappers.map((row) => row.findComponent(EventViolationBadge).props('event')),
+      ).toEqual(mockEvents);
+    });
+
     it('renders event date for each event', () => {
       const eventDates = wrapper.findAllByTestId('event-date');
       expect(eventDates.at(0).text()).toContain('2026');
@@ -142,6 +162,54 @@ describe('SessionAuditEventsList', () => {
     it('renders author link for each event', () => {
       const authors = wrapper.findAllByTestId('event-author');
       expect(authors.at(0).attributes('href')).toBe('/shampton');
+    });
+
+    describe('when humanAuthor is absent', () => {
+      it('does not render the human author', () => {
+        expect(wrapper.findByTestId('event-human-author').exists()).toBe(false);
+      });
+    });
+
+    it('renders the author alone without the on-behalf-of phrasing', () => {
+      expect(trimText(findAttribution().at(0).text())).toBe('Scott Hampton');
+    });
+  });
+
+  describe('when an event has a humanAuthor (composite identity)', () => {
+    beforeEach(() => {
+      createComponent({
+        events: [{ ...mockEvents[0], humanAuthor: mockHumanAuthor }],
+      });
+    });
+
+    it('renders both actors in a single translated sentence', () => {
+      expect(trimText(findAttribution().at(0).text())).toBe(
+        'Scott Hampton on behalf of Human User',
+      );
+    });
+
+    it('renders the human author name', () => {
+      expect(wrapper.findByTestId('event-human-author').text()).toBe('Human User');
+    });
+
+    it('renders the human author link', () => {
+      expect(wrapper.findByTestId('event-human-author').attributes('href')).toBe('/human-user');
+    });
+
+    it('still renders the service account author', () => {
+      expect(wrapper.findByTestId('event-author').text()).toBe('Scott Hampton');
+    });
+  });
+
+  describe('when an event has no author', () => {
+    beforeEach(() => {
+      createComponent({
+        events: [{ ...mockEvents[0], author: null }],
+      });
+    });
+
+    it('does not render the attribution line', () => {
+      expect(findAttribution()).toHaveLength(0);
     });
   });
 
@@ -181,16 +249,20 @@ describe('SessionAuditEventsList', () => {
         expect(findPagination().exists()).toBe(true);
       });
 
-      it('emits next when pagination emits next', () => {
-        findPagination().vm.$emit('next', 'event-2');
+      describe('when pagination emits next', () => {
+        it('emits next', () => {
+          findPagination().vm.$emit('next', 'event-2');
 
-        expect(wrapper.emitted('next')).toEqual([['event-2']]);
+          expect(wrapper.emitted('next')).toEqual([['event-2']]);
+        });
       });
 
-      it('emits prev when pagination emits prev', () => {
-        findPagination().vm.$emit('prev', 'event-1');
+      describe('when pagination emits prev', () => {
+        it('emits prev', () => {
+          findPagination().vm.$emit('prev', 'event-1');
 
-        expect(wrapper.emitted('prev')).toEqual([['event-1']]);
+          expect(wrapper.emitted('prev')).toEqual([['event-1']]);
+        });
       });
     });
 
@@ -208,36 +280,98 @@ describe('SessionAuditEventsList', () => {
       createComponent();
     });
 
-    it('emits select with the event when a row is clicked', () => {
+    describe('when a row is clicked', () => {
+      it('emits select with the event', () => {
+        findRows().at(0).trigger('click');
+
+        expect(wrapper.emitted('select')).toHaveLength(1);
+        expect(wrapper.emitted('select')[0][0]).toMatchObject({ id: 'event-1' });
+      });
+    });
+
+    describe('when Enter is pressed on a row', () => {
+      it('emits select with the event', () => {
+        findRows().at(1).trigger('keydown.enter');
+
+        expect(wrapper.emitted('select')).toHaveLength(1);
+        expect(wrapper.emitted('select')[0][0]).toMatchObject({ id: 'event-2' });
+      });
+    });
+
+    describe('when Space is pressed on a row', () => {
+      it('emits select with the event', () => {
+        findRows().at(0).trigger('keydown.space');
+
+        expect(wrapper.emitted('select')).toHaveLength(1);
+        expect(wrapper.emitted('select')[0][0]).toMatchObject({ id: 'event-1' });
+      });
+    });
+
+    describe('when the author link is clicked', () => {
+      it('does not emit select', () => {
+        const authorLink = wrapper.findAllByTestId('event-author').at(0);
+        // The author <a> would navigate; jsdom can't and logs after teardown,
+        // failing CI. Cancel the default so only the @click.stop guard is exercised.
+        authorLink.element.addEventListener('click', (event) => event.preventDefault());
+
+        authorLink.trigger('click');
+
+        expect(wrapper.emitted('select')).toBeUndefined();
+      });
+    });
+  });
+
+  describe('tracking', () => {
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+    const LINKED_ITEM_EVENT = 'click_linked_item_on_ai_audit_events_report';
+
+    // The <a> would navigate, which jsdom cannot do. Cancel the default so only
+    // the click handler runs.
+    const clickWithoutNavigating = (link) => {
+      link.element.addEventListener('click', (event) => event.preventDefault());
+      link.trigger('click');
+    };
+
+    beforeEach(() => {
+      createComponent({ events: [{ ...mockEvents[0], humanAuthor: mockHumanAuthor }] });
+    });
+
+    it.each(['event-author', 'event-human-author'])(
+      'tracks a click on the %s link as a user link and keeps the row closed',
+      (testId) => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        clickWithoutNavigating(wrapper.findByTestId(testId));
+
+        expect(trackEventSpy).toHaveBeenCalledTimes(1);
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          LINKED_ITEM_EVENT,
+          { label: 'user', property: 'drawer' },
+          undefined,
+        );
+        expect(wrapper.emitted('select')).toBeUndefined();
+      },
+    );
+
+    it('tracks a click on an avatar link as a user link', () => {
+      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+      clickWithoutNavigating(findAttribution().at(0).find('a'));
+
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        LINKED_ITEM_EVENT,
+        { label: 'user', property: 'drawer' },
+        undefined,
+      );
+    });
+
+    it('does not track a row click', () => {
+      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
       findRows().at(0).trigger('click');
 
       expect(wrapper.emitted('select')).toHaveLength(1);
-      expect(wrapper.emitted('select')[0][0]).toMatchObject({ id: 'event-1' });
-    });
-
-    it('emits select with the event when Enter is pressed on a row', () => {
-      findRows().at(1).trigger('keydown.enter');
-
-      expect(wrapper.emitted('select')).toHaveLength(1);
-      expect(wrapper.emitted('select')[0][0]).toMatchObject({ id: 'event-2' });
-    });
-
-    it('emits select with the event when Space is pressed on a row', () => {
-      findRows().at(0).trigger('keydown.space');
-
-      expect(wrapper.emitted('select')).toHaveLength(1);
-      expect(wrapper.emitted('select')[0][0]).toMatchObject({ id: 'event-1' });
-    });
-
-    it('does not emit select when the author link is clicked', () => {
-      const authorLink = wrapper.findAllByTestId('event-author').at(0);
-      // The author <a> would navigate; jsdom can't and logs after teardown,
-      // failing CI. Cancel the default so only the @click.stop guard is exercised.
-      authorLink.element.addEventListener('click', (event) => event.preventDefault());
-
-      authorLink.trigger('click');
-
-      expect(wrapper.emitted('select')).toBeUndefined();
+      expect(trackEventSpy).not.toHaveBeenCalled();
     });
   });
 });

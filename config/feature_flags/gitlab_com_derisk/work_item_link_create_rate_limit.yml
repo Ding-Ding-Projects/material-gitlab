@@ -1,0 +1,10 @@
+---
+name: work_item_link_create_rate_limit
+description: Enforce the per-user rate limit on creating links between work items
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/604871
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284639
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/642925
+milestone: '19.8'
+group: group::portfolio planning
+type: gitlab_com_derisk
+default_enabled: false

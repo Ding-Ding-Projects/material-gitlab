@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::McpTool, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::McpTool, feature_category: :ai_catalog_curation do
   describe 'included modules' do
     subject { described_class }
 
@@ -63,38 +63,99 @@ RSpec.describe Ai::Catalog::McpTool, feature_category: :workflow_catalog do
       end
     end
 
-    context 'when a tool raises on description extraction' do
-      let(:broken_tool) do
-        Class.new do
-          def description
-            raise StandardError, 'unexpected extraction error'
-          end
-        end.new
+    it 'uses the human description of each tool rather than the LLM-facing description' do
+      tool = Mcp::Tools::Manager.new.list_tools.fetch('get_duo_session')
+      item = described_class.fixed_items.find { |i| i[:name] == 'get_duo_session' }
+
+      expect(item[:description]).to eq(tool.human_description)
+      expect(item[:description]).not_to eq(tool.description)
+    end
+
+    context 'when a tool has an unusable human description' do
+      let(:tool) do
+        instance_double(Mcp::Tools::Base::BaseService, human_description: human_description, unlisted?: false)
       end
 
-      let(:llm_logger) { instance_double(Gitlab::Llm::Logger) }
+      let(:description) { described_class.fixed_items.find { |i| i[:name] == 'bad_tool' }[:description] }
 
       before do
         manager = instance_double(Mcp::Tools::Manager)
         allow(Mcp::Tools::Manager).to receive(:new).and_return(manager)
-        allow(manager).to receive(:list_tools).and_return({ 'broken_tool' => broken_tool })
-        allow(Gitlab::Llm::Logger).to receive(:build).and_return(llm_logger)
+        allow(manager).to receive(:list_tools).and_return({ 'bad_tool' => tool })
       end
 
-      it 'logs the error and falls back to DEFAULT_DESCRIPTION' do
-        expect(llm_logger).to receive(:error).with(
-          hash_including(
-            message: 'Failed to extract MCP tool description',
-            event_name: 'mcp_tool_description_extraction_error',
-            ai_component: 'workflow_catalog',
-            error: 'unexpected extraction error'
-          )
-        )
+      context 'when it is missing' do
+        let(:human_description) { nil }
 
-        items = described_class.fixed_items
-
-        expect(items.first[:description]).to eq(described_class::DEFAULT_DESCRIPTION)
+        it 'falls back to DEFAULT_DESCRIPTION instead of breaking the catalog' do
+          expect(description).to eq(described_class::DEFAULT_DESCRIPTION)
+        end
       end
+
+      context 'when it is longer than the limit' do
+        let(:human_description) { 'a' * (Ai::Catalog::ToolDescription::MAX_LENGTH + 1) }
+
+        it 'truncates it to the limit' do
+          expect(description.length).to eq(Ai::Catalog::ToolDescription::MAX_LENGTH)
+        end
+      end
+    end
+  end
+
+  describe 'unlisted tools' do
+    it 'marks only intentionally retired tools as unlisted' do
+      orbit_names = ::API::Orbit::McpHandlers::ToolCatalog::COMMAND_TOOL_NAMES
+      discovered = described_class.fixed_items.reject { |item| orbit_names.include?(item[:name]) }
+      unlisted_names = discovered.select { |item| item[:unlisted] }.pluck(:name)
+
+      # Tools hidden from discovery because a replacement supersedes them. A tool
+      # showing up here unexpectedly means something unlisted itself by accident.
+      expect(unlisted_names).to contain_exactly(
+        'create_issue', 'get_workitem_notes', 'get_issue', 'get_merge_request_conflicts',
+        'get_merge_request_commits', 'get_merge_request_pipelines',
+        'get_merge_request_diffs', 'get_pipeline_jobs', 'get_merge_request_notes',
+        'manage_pipeline'
+      )
+    end
+
+    context 'when a tool marks itself unlisted' do
+      let(:unlisted_tool) do
+        Class.new do
+          def human_description
+            'Hidden tool'
+          end
+
+          def unlisted?
+            true
+          end
+        end.new
+      end
+
+      before do
+        manager = instance_double(Mcp::Tools::Manager)
+        allow(Mcp::Tools::Manager).to receive(:new).and_return(manager)
+        allow(manager).to receive(:list_tools).and_return({ 'hidden_tool' => unlisted_tool })
+      end
+
+      it 'carries the unlisted flag into the item' do
+        item = described_class.fixed_items.find { |i| i[:name] == 'hidden_tool' }
+
+        expect(item[:unlisted]).to be(true)
+      end
+    end
+  end
+
+  describe 'beta flag' do
+    it 'marks only the Orbit tools as beta' do
+      orbit_tool_names = ::API::Orbit::McpHandlers::ToolCatalog::COMMAND_TOOL_NAMES
+      orbit_tools, discovered_tools = described_class.all.partition do |tool|
+        orbit_tool_names.include?(tool.name)
+      end
+
+      expect(orbit_tools).not_to be_empty
+      expect(orbit_tools.map(&:beta)).to all(be(true))
+      expect(discovered_tools).not_to be_empty
+      expect(discovered_tools.map(&:beta)).to all(be(false))
     end
   end
 
@@ -109,6 +170,35 @@ RSpec.describe Ai::Catalog::McpTool, feature_category: :workflow_catalog do
 
     it 'returns nil when no tool matches' do
       expect(described_class.find_by_name('nonexistent_tool')).to be_nil
+    end
+  end
+
+  describe '.available_for' do
+    let(:user) { build_stubbed(:user) }
+    let(:available_tool) { instance_double(Mcp::Tools::Base::BaseService, available?: true) }
+    let(:unavailable_tool) { instance_double(Mcp::Tools::Base::BaseService, available?: false) }
+
+    before do
+      manager = instance_double(Mcp::Tools::Manager)
+      allow(Mcp::Tools::Manager).to receive(:new).and_return(manager)
+      allow(manager).to receive(:list_tools).and_return(
+        'available_tool' => available_tool, 'unavailable_tool' => unavailable_tool
+      )
+      allow(described_class).to receive(:all).and_return([
+        described_class.new(name: 'available_tool', title: 'Available'),
+        described_class.new(name: 'unavailable_tool', title: 'Unavailable'),
+        described_class.new(name: 'unmanaged_tool', title: 'Unmanaged')
+      ])
+    end
+
+    it 'drops tools the manager reports as unavailable and keeps tools unknown to the manager' do
+      expect(described_class.available_for(user).map(&:name)).to contain_exactly('available_tool', 'unmanaged_tool')
+    end
+
+    it 'checks availability for the given user' do
+      described_class.available_for(user)
+
+      expect(unavailable_tool).to have_received(:available?).with(user)
     end
   end
 

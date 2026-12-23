@@ -1,8 +1,8 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { defaultClient } from '~/graphql_shared/issuable_client';
 import MergeRequestsListApp from './components/merge_requests_list_app.vue';
 import issuableBulkUpdateActions from './issuable_bulk_update_actions';
@@ -23,6 +23,7 @@ export async function mountMergeRequestListsApp({
   getMergeRequestsQuery,
   getMergeRequestsCountsQuery,
   getMergeRequestsApprovalsQuery,
+  exportMergeRequestsCsvMutation,
   isProject = true,
 } = {}) {
   const el = document.querySelector('.js-merge-request-list-root');
@@ -49,7 +50,6 @@ export async function mountMergeRequestListsApp({
     showExportButton,
     issuableType,
     email,
-    exportCsvPath,
     rssUrl,
     releasesEndpoint,
     canBulkUpdate,
@@ -88,7 +88,6 @@ export async function mountMergeRequestListsApp({
       showExportButton: parseBoolean(showExportButton),
       issuableType,
       email,
-      exportCsvPath,
       rssUrl,
       releasesEndpoint,
       canBulkUpdate: parseBoolean(canBulkUpdate),
@@ -102,6 +101,7 @@ export async function mountMergeRequestListsApp({
       getMergeRequestsQuery,
       getMergeRequestsCountsQuery,
       getMergeRequestsApprovalsQuery,
+      exportMergeRequestsCsvMutation,
       isProject,
       namespaceId: namespaceId ? `${namespaceId}` : null,
       showNewResourceDropdown: parseBoolean(showNewResourceDropdown),

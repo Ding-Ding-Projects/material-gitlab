@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Label do
+RSpec.describe Label, feature_category: :team_planning do
   let_it_be(:group) { create(:group) }
 
   let_it_be(:development) { create(:group_label, group: group, name: 'Development') }

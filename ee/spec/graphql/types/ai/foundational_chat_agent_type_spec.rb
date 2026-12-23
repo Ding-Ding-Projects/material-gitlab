@@ -13,6 +13,7 @@ RSpec.describe Types::Ai::FoundationalChatAgentType, feature_category: :duo_agen
       description
       flow_config
       id
+      item_type
       name
       reference
       reference_with_version
@@ -20,6 +21,7 @@ RSpec.describe Types::Ai::FoundationalChatAgentType, feature_category: :duo_agen
       system_prompt
       tools
       version
+      visibility
     ]
 
     expect(described_class.own_fields.size).to eq(expected_fields.size)

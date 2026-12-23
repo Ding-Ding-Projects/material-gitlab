@@ -7,7 +7,7 @@ describe('FixSuggestionSection', () => {
   let wrapper;
 
   const mockControlId = 'minimum_approvals_required_2';
-  const mockProjectPath = 'https://localhost:3000/project/path';
+  const mockProjectPath = 'group/project';
 
   const createComponent = (props = {}) => {
     wrapper = shallowMountExtended(FixSuggestionSection, {
@@ -61,14 +61,14 @@ describe('FixSuggestionSection', () => {
       const projectSettingsLink = findProjectSettingsLink(0);
       expect(projectSettingsLink.exists()).toBe(true);
       expect(projectSettingsLink.text()).toBe('Go to project settings');
-      expect(projectSettingsLink.attributes('href')).toBe(`${mockProjectPath}/edit`);
+      expect(projectSettingsLink.attributes('href')).toBe('/group/project/edit');
     });
 
     it('renders create issue link', () => {
       const createIssueLink = findCreateIssueLink(0);
       expect(createIssueLink.exists()).toBe(true);
       expect(createIssueLink.text()).toBe('Create issue');
-      expect(createIssueLink.attributes('href')).toBe(`${mockProjectPath}/-/issues/new`);
+      expect(createIssueLink.attributes('href')).toBe('/group/project/-/issues/new');
     });
   });
 });

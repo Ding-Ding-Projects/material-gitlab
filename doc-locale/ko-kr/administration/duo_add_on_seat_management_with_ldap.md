@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: LDAP를 사용한 GitLab Duo 추가 기능 사용자 관리
 description: LDAP 그룹의 사용자 멤버십과 사용자 상태를 동기화하여 GitLab Duo 추가 기능 사용자 할당 및 제거를 자동화합니다.
 ---

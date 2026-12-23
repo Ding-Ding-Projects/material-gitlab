@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::TerraformStateVersionState, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::TerraformStateVersionState, :geo, feature_category: :geo_replication do
   describe 'associations' do
     it { is_expected.to belong_to(:terraform_state_version).inverse_of(:terraform_state_version_state) }
   end

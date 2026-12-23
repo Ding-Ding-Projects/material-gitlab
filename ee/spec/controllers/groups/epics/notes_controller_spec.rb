@@ -3,10 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Groups::Epics::NotesController, feature_category: :portfolio_management do
-  let(:user) { create(:user) }
-  let(:group) { create(:group) }
-  let(:epic) { create(:epic, group: group) }
-  let(:note) { create(:note, noteable: epic) }
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be(:group) { create(:group) }
+  let_it_be_with_reload(:epic) { create(:epic, group: group) }
+  let_it_be_with_reload(:note) { create(:note, noteable: epic) }
   let(:parsed_response) { json_response.with_indifferent_access }
 
   before do
@@ -24,10 +24,12 @@ RSpec.describe Groups::Epics::NotesController, feature_category: :portfolio_mana
 
     let(:note_json) { parsed_response[:notes].first }
 
-    before do
+    before_all do
       group.add_developer(user)
+    end
+
+    before do
       sign_in(user)
-      note
 
       request.headers['X-Last-Fetched-At'] = 0
     end
@@ -62,9 +64,12 @@ RSpec.describe Groups::Epics::NotesController, feature_category: :portfolio_mana
       }
     end
 
+    before_all do
+      group.add_developer(user)
+    end
+
     before do
       sign_in(user)
-      group.add_developer(user)
     end
 
     it "returns status 302 for html" do
@@ -171,7 +176,7 @@ RSpec.describe Groups::Epics::NotesController, feature_category: :portfolio_mana
       }
     end
 
-    before do
+    before_all do
       group.add_developer(user)
     end
 
@@ -213,8 +218,11 @@ RSpec.describe Groups::Epics::NotesController, feature_category: :portfolio_mana
       }
     end
 
-    before do
+    before_all do
       group.add_developer(user)
+    end
+
+    before do
       sign_in(user)
     end
 

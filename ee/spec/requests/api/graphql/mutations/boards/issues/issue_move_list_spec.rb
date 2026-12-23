@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Reposition and move issue within board lists', feature_category: :planning_views do
+RSpec.describe 'Reposition and move issue within board lists', :clean_gitlab_redis_shared_state,
+  feature_category: :planning_views do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -20,7 +21,10 @@ RSpec.describe 'Reposition and move issue within board lists', feature_category:
   end
 
   let_it_be(:board) { create(:board, group: group) }
-  let_it_be(:epic) { create(:epic, group: group) }
+  let_it_be(:epic) do
+    create(:epic, group: group).tap { |e| e.work_item.work_item_position.update_columns(relative_position: 1000) }
+  end
+
   let_it_be(:existing_issue1) { create(:labeled_issue, project: project, relative_position: 10) }
   let_it_be(:existing_issue2) { create(:labeled_issue, project: project, relative_position: 50) }
   let_it_be(:issue1) { create(:labeled_issue, project: project, relative_position: 3) }
@@ -44,7 +48,6 @@ RSpec.describe 'Reposition and move issue within board lists', feature_category:
 
   before do
     stub_licensed_features(epics: true)
-    stub_feature_flags(work_item_legacy_url: true)
   end
 
   context 'when user can admin issue' do
@@ -52,7 +55,14 @@ RSpec.describe 'Reposition and move issue within board lists', feature_category:
       it 'updates issue position and epic' do
         # TODO: remove threshold after epic-work item sync
         # issue: https://gitlab.com/gitlab-org/gitlab/-/issues/438295
-        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(172)
+        # Was 180. The token's last-used IP is now recorded; CI measures 181.
+        # See https://gitlab.com/gitlab-com/gl-infra/production-engineering/-/work_items/29728
+        # 181 -> 187: extra work_item_positions reads from the position write-cutover (MR !254713).
+        # 187 -> 189: storing the label event reference adds two queries.
+        # 189 -> 191: the ProjectPolicy scheduled-for-deletion condition, see
+        # https://gitlab.com/groups/gitlab-org/-/work_items/21607.
+        # 191 -> 192: resolving project access looks up memberships and shares (!263759).
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(192)
 
         post_graphql_mutation(mutation(params), current_user: user)
 
@@ -79,7 +89,13 @@ RSpec.describe 'Reposition and move issue within board lists', feature_category:
         it 'updates issue position and epic is unassigned' do
           # TODO: remove threshold after epic-work item sync
           # issue: https://gitlab.com/gitlab-org/gitlab/-/issues/438295
-          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(111)
+          # 111 -> 112: the ProjectPolicy scheduled-for-deletion condition, see
+          # https://gitlab.com/groups/gitlab-org/-/work_items/21607.
+          # 112 -> 113: the group archived check for update_work_item_hierarchy on the epic.
+          # 113 -> 114: resolving project access looks up memberships and shares (!263759).
+          # 114 -> 118: pinning the epic work item at 1000 avoids collisions; clean shared-state Redis
+          # makes Users::ActivityService write last_activity_on every time (+queries), unlike the old run.
+          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(118)
 
           post_graphql_mutation(mutation(params), current_user: user)
 

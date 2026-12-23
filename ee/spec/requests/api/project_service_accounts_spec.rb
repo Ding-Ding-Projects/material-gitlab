@@ -35,7 +35,7 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
         expect(json_response['username']).to start_with(username_prefix)
         expect(json_response['name']).to eq('Service account user')
         expect(json_response['email']).to start_with(username_prefix)
-        expect(json_response.keys).to match_array(%w[id name username email public_email])
+        expect(json_response.keys).to match_array(%w[id name username email public_email external])
 
         created_user = User.find(json_response['id'])
         expect(created_user.namespace.organization).to eq(current_organization)
@@ -59,7 +59,7 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
           expect(json_response['username']).to eq(params[:username])
           expect(json_response['name']).to eq(params[:name])
           expect(json_response['email']).to eq(params[:email])
-          expect(json_response.keys).to match_array(%w[id name username email public_email])
+          expect(json_response.keys).to match_array(%w[id name username email public_email external])
 
           created_user = User.find(json_response['id'])
           expect(created_user.namespace.organization).to eq(current_organization)
@@ -110,7 +110,7 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
         perform_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.keys).to match_array(%w[id name username email public_email])
+        expect(json_response.keys).to match_array(%w[id name username email public_email external])
         expect(json_response['name']).to eq(params[:name])
         expect(json_response['username']).to eq(params[:username])
       end
@@ -128,7 +128,7 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
           perform_request
 
           expect(response).to have_gitlab_http_status(:ok)
-          expect(json_response.keys).to match_array(%w[id name username email public_email unconfirmed_email])
+          expect(json_response.keys).to match_array(%w[id name username email public_email unconfirmed_email external])
           expect(json_response['unconfirmed_email']).to eq('test@test.com')
           expect(json_response['email']).not_to eq('test@test.com')
         end

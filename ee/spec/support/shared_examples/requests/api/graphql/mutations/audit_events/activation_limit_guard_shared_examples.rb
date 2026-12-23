@@ -64,13 +64,13 @@ RSpec.shared_examples 'activation limit guard for audit event streaming destinat
               allow(destination_class).to receive(:active_for_scope).with(destination.group).and_return(active_scope)
               allow(destination.group).to receive(:actual_limits).and_return(limits)
             else
-              plan = instance_double(Plan)
+              plan = instance_double(::GitlabSubscriptions::SystemDefined::Plan)
 
               allow(destination_class).to receive_messages(
                 limit_scope: Limitable::GLOBAL_SCOPE,
                 active: active_scope
               )
-              allow(Plan).to receive(:default).and_return(plan)
+              allow(::GitlabSubscriptions::SystemDefined::Plan).to receive(:default).and_return(plan)
               allow(plan).to receive(:actual_limits).and_return(limits)
             end
           end
@@ -99,13 +99,13 @@ RSpec.shared_examples 'activation limit guard for audit event streaming destinat
               allow(destination_class).to receive(:active_for_scope).with(destination.group).and_return(active_scope)
               allow(destination.group).to receive(:actual_limits).and_return(limits)
             else
-              plan = instance_double(Plan)
+              plan = instance_double(::GitlabSubscriptions::SystemDefined::Plan)
 
               allow(destination_class).to receive_messages(
                 limit_scope: Limitable::GLOBAL_SCOPE,
                 active: active_scope
               )
-              allow(Plan).to receive(:default).and_return(plan)
+              allow(::GitlabSubscriptions::SystemDefined::Plan).to receive(:default).and_return(plan)
               allow(plan).to receive(:actual_limits).and_return(limits)
             end
           end
@@ -133,13 +133,13 @@ RSpec.shared_examples 'activation limit guard for audit event streaming destinat
               allow(destination_class).to receive(:active_for_scope).with(destination.group).and_return(active_scope)
               allow(destination.group).to receive(:actual_limits).and_return(limits)
             else
-              plan = instance_double(Plan)
+              plan = instance_double(::GitlabSubscriptions::SystemDefined::Plan)
 
               allow(destination_class).to receive_messages(
                 limit_scope: Limitable::GLOBAL_SCOPE,
                 active: active_scope
               )
-              allow(Plan).to receive(:default).and_return(plan)
+              allow(::GitlabSubscriptions::SystemDefined::Plan).to receive(:default).and_return(plan)
               allow(plan).to receive(:actual_limits).and_return(limits)
             end
           end

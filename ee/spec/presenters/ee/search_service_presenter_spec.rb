@@ -38,21 +38,4 @@ RSpec.describe SearchServicePresenter, feature_category: :global_search do
       it { is_expected.not_to be_zoekt_enabled }
     end
   end
-
-  describe '#zoekt_language_aggregations_enabled?' do
-    let(:user) { build(:user) }
-    let(:search_service) { instance_double(SearchService) }
-
-    subject(:presenter) { described_class.new(search_service, current_user: user) }
-
-    it { is_expected.to be_zoekt_language_aggregations_enabled }
-
-    context 'when the zoekt_language_aggregations feature flag is disabled' do
-      before do
-        stub_feature_flags(zoekt_language_aggregations: false)
-      end
-
-      it { is_expected.not_to be_zoekt_language_aggregations_enabled }
-    end
-  end
 end

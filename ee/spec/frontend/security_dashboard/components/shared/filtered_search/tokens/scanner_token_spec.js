@@ -117,13 +117,17 @@ describe('ScannerToken', () => {
       expect(isOptionChecked('ALL')).toBe(false);
     });
 
-    it('selects only "All scanners" when that item is selected', async () => {
-      await clickDropdownItem('gitlab-api-fuzzing', 'zaproxy', 'ALL');
-
-      allOptionsExcept('ALL').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
+    describe('when "All scanners" is selected after other items', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('gitlab-api-fuzzing', 'zaproxy', 'ALL');
       });
-      expect(isOptionChecked('ALL')).toBe(true);
+
+      it('selects only "All scanners"', () => {
+        allOptionsExcept('ALL').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
+        expect(isOptionChecked('ALL')).toBe(true);
+      });
     });
   });
 
@@ -139,24 +143,39 @@ describe('ScannerToken', () => {
       await clickDropdownItem('ALL');
     });
 
-    it.each(MOCK_SCANNERS.map((i) => [i.external_id, i.name, i.vendor]))(
-      'when only "%s" is selected shows "%s" as placeholder text',
-      async (externalId, scannerName, vendor) => {
-        await clickDropdownItem(externalId);
-        expect(findViewSlot().text()).toBe(
-          `${scannerName}${vendor !== 'GitLab' ? ` (${vendor})` : ''}`,
-        );
+    describe.each(MOCK_SCANNERS.map((i) => [i.external_id, i.name, i.vendor]))(
+      'when only "%s" is selected',
+      (externalId, scannerName, vendor) => {
+        const expectedText = `${scannerName}${vendor !== 'GitLab' ? ` (${vendor})` : ''}`;
+
+        beforeEach(async () => {
+          await clickDropdownItem(externalId);
+        });
+
+        it(`shows "${expectedText}" as placeholder text`, () => {
+          expect(findViewSlot().text()).toBe(expectedText);
+        });
       },
     );
 
-    it('shows "OWASP Zed Attack Proxy (ZAP) +1 more" when "zaproxy" and another option is selected', async () => {
-      await clickDropdownItem('zaproxy', 'gitleaks');
-      expect(findViewSlot().text()).toBe('GitLeaks, OWASP Zed Attack Proxy (ZAP)');
+    describe('when "zaproxy" and another option is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('zaproxy', 'gitleaks');
+      });
+
+      it('shows "GitLeaks, OWASP Zed Attack Proxy (ZAP)"', () => {
+        expect(findViewSlot().text()).toBe('GitLeaks, OWASP Zed Attack Proxy (ZAP)');
+      });
     });
 
-    it('shows "All scanners" when "All scanners" is selected', async () => {
-      await clickDropdownItem('ALL');
-      expect(findViewSlot().text()).toBe('All scanners');
+    describe('when "All scanners" is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('ALL');
+      });
+
+      it('shows "All scanners"', () => {
+        expect(findViewSlot().text()).toBe('All scanners');
+      });
     });
   });
 });

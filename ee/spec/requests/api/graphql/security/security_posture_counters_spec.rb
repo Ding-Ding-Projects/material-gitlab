@@ -17,9 +17,11 @@ RSpec.describe 'Query.group.securityPostureCounters', feature_category: :securit
       query($fullPath: ID!) {
         group(fullPath: $fullPath) {
           securityPostureCounters {
+            total
             withScanners
             withFailures
             withStale
+            withTriageCoverage
           }
         }
       }
@@ -32,7 +34,7 @@ RSpec.describe 'Query.group.securityPostureCounters', feature_category: :securit
   subject(:execute_query) { post_graphql(query, current_user: current_user, variables: variables) }
 
   before do
-    stub_licensed_features(security_inventory: true)
+    stub_licensed_features(security_inventory: true, security_scan_profiles: true)
   end
 
   context 'when the user does not have permission' do
@@ -50,15 +52,88 @@ RSpec.describe 'Query.group.securityPostureCounters', feature_category: :securit
     end
 
     context 'when there are no inventory filters' do
-      it 'returns zero counts' do
+      it 'returns the unarchived project count as total and zero for the posture counters' do
         execute_query
 
         expect(graphql_errors).to be_nil
         expect(counters_data).to eq(
+          'total' => 3,
           'withScanners' => 0,
           'withFailures' => 0,
-          'withStale' => 0
+          'withStale' => 0,
+          'withTriageCoverage' => 0
         )
+      end
+    end
+
+    context 'when a project has a triage and remediation trigger enabled' do
+      let_it_be(:filter_with_triage_coverage) do
+        create(:security_inventory_filters, project: project1,
+          triage_capabilities: { sast_false_positive: [true, false] })
+      end
+
+      context 'when the security_scan_profiles license is available' do
+        before do
+          stub_licensed_features(security_inventory: true, security_scan_profiles: true)
+        end
+
+        it 'counts it towards withTriageCoverage' do
+          execute_query
+
+          expect(graphql_errors).to be_nil
+          expect(counters_data['withTriageCoverage']).to eq(1)
+        end
+
+        context 'when the user can read the security inventory but not security scan profiles' do
+          let_it_be(:member_role) do
+            create(:member_role, :guest, :read_vulnerability, :admin_vulnerability, namespace: group)
+          end
+
+          let_it_be(:custom_role_user) { create(:user) }
+
+          let(:current_user) { custom_role_user }
+
+          before_all do
+            create(:group_member, :guest, user: custom_role_user, source: group, member_role: member_role)
+          end
+
+          before do
+            stub_licensed_features(security_inventory: true, security_scan_profiles: true, custom_roles: true)
+          end
+
+          it 'returns null for withTriageCoverage' do
+            execute_query
+
+            expect(graphql_errors).to be_nil
+            expect(counters_data).to include('total' => 3, 'withTriageCoverage' => nil)
+          end
+        end
+
+        context 'when the user is an auditor' do
+          let_it_be(:auditor) { create(:user, :auditor) }
+
+          let(:current_user) { auditor }
+
+          it 'counts it towards withTriageCoverage' do
+            execute_query
+
+            expect(graphql_errors).to be_nil
+            expect(counters_data['withTriageCoverage']).to eq(1)
+          end
+        end
+      end
+
+      context 'when the security_scan_profiles license is unavailable' do
+        before do
+          stub_licensed_features(security_inventory: true, security_scan_profiles: false)
+        end
+
+        it 'returns null for withTriageCoverage instead of erroring' do
+          execute_query
+
+          expect(graphql_errors).to be_nil
+          expect(counters_data['withTriageCoverage']).to be_nil
+        end
       end
     end
 
@@ -83,14 +158,16 @@ RSpec.describe 'Query.group.securityPostureCounters', feature_category: :securit
 
         expect(graphql_errors).to be_nil
         expect(counters_data).to eq(
+          'total' => 3,
           'withScanners' => 2,
           'withFailures' => 1,
-          'withStale' => 1
+          'withStale' => 1,
+          'withTriageCoverage' => 0
         )
       end
 
       context 'when some projects are archived' do
-        let_it_be(:archived_project) { create(:project, namespace: group) }
+        let_it_be(:archived_project) { create(:project, :archived, namespace: group) }
         let_it_be(:archived_filter) do
           create(:security_inventory_filters, :archived_project, project: archived_project,
             has_scanners: true, has_failed_or_warning: true, has_stale: true)
@@ -101,10 +178,66 @@ RSpec.describe 'Query.group.securityPostureCounters', feature_category: :securit
 
           expect(graphql_errors).to be_nil
           expect(counters_data).to eq(
+            'total' => 3,
             'withScanners' => 2,
             'withFailures' => 1,
-            'withStale' => 1
+            'withStale' => 1,
+            'withTriageCoverage' => 0
           )
+        end
+      end
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let_it_be(:filter_with_triage_coverage) do
+        create(:security_inventory_filters, project: project1,
+          triage_capabilities: { sast_false_positive: [true, false] })
+      end
+
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, variables: variables, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', %i[read_group read_security_dashboard]
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        %i[read_group read_security_dashboard] do
+        let(:skipped_data_path) { %i[group security_posture_counters total] }
+      end
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+        let(:parent_data_path) { %i[group] }
+        let(:field_data_path) { %i[group security_posture_counters] }
+      end
+
+      context 'with the permissions of the counters' do
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group),
+            permissions: permissions.map do |permission|
+              ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+            end)
+        end
+
+        context 'without read_security_scan_profiles' do
+          let(:permissions) { %i[read_group read_security_dashboard] }
+
+          it 'returns the counters without the triage coverage', :aggregate_failures do
+            request
+
+            expect_graphql_errors_to_be_empty
+            expect(counters_data).to include('total' => 3, 'withTriageCoverage' => nil)
+          end
+        end
+
+        context 'with read_security_scan_profiles' do
+          let(:permissions) { %i[read_group read_security_dashboard read_security_scan_profiles] }
+
+          it 'returns the triage coverage', :aggregate_failures do
+            request
+
+            expect_graphql_errors_to_be_empty
+            expect(counters_data).to include('total' => 3, 'withTriageCoverage' => 1)
+          end
         end
       end
     end

@@ -11,6 +11,7 @@ import searchUserProjectsToMove from '~/work_items/graphql/search_user_projects_
 import workItemMoveTargetsQuery from '~/work_items/graphql/work_item_move_targets.query.graphql';
 import getWorkItemTreeQuery from '~/work_items/graphql/work_item_tree.query.graphql';
 import {
+  buildFeaturesTreeResponse,
   workItemHierarchyTreeResponse,
   mockHierarchyWidget,
 } from 'ee_else_ce_jest/work_items/mock_data';
@@ -50,19 +51,15 @@ const mockProjectsResponse = {
   },
 };
 
-const workItemHierarchyResponse = ({ hasChildren = false } = {}) => ({
-  data: {
-    workItem: {
-      ...workItemHierarchyTreeResponse.data.workItem,
-      widgets: [
-        {
-          ...mockHierarchyWidget,
-          hasChildren,
-        },
-      ],
+const workItemHierarchyResponse = ({ hasChildren = false } = {}) =>
+  buildFeaturesTreeResponse({
+    data: {
+      workItem: {
+        ...workItemHierarchyTreeResponse.data.workItem,
+        features: { hierarchy: { ...mockHierarchyWidget, hasChildren } },
+      },
     },
-  },
-});
+  });
 
 const searchProjectsSuccessHandler = jest.fn().mockResolvedValue(mockProjectsResponse);
 const workItemHierarchyTreeResponseHandler = jest.fn().mockResolvedValue(workItemHierarchyResponse);
@@ -71,7 +68,7 @@ const moveIssueSuccessHandler = jest.fn().mockResolvedValue({
     issueMove: {
       issue: {
         id: 'gid://gitlab/Issue/1',
-        webUrl: 'http://test.host/group/project-1/-/issues/1',
+        webPath: '/group/project-1/-/issues/1',
       },
       errors: [],
     },
@@ -205,42 +202,57 @@ describe('MoveWorkItemModal', () => {
   });
 
   describe('initial rendering', () => {
-    it('renders modal when visible prop is true', () => {
+    it('renders modal if visible prop is true', () => {
       expect(findModal().props('visible')).toBe(true);
     });
 
-    it('does not render modal when visible prop is false', () => {
-      createComponent({ props: { visible: false } });
+    describe('when visible prop is false', () => {
+      beforeEach(() => {
+        createComponent({ props: { visible: false } });
+      });
 
-      expect(findModal().props('visible')).toBe(false);
+      it('does not render modal', () => {
+        expect(findModal().props('visible')).toBe(false);
+      });
     });
   });
 
   describe('toggle text', () => {
-    it('renders "Select project" when there is no selected project', () => {
+    it('renders "Select project" if there is no selected project', () => {
       expect(findDropdown().props('toggleText')).toBe('Select project');
     });
 
-    it('renders project namespace and name when there is a selected project', async () => {
-      findDropdown().vm.$emit('select', mockProject1.id);
-      await nextTick();
+    describe('when there is a selected project', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('select', mockProject1.id);
+        await nextTick();
+      });
 
-      expect(findDropdown().props('toggleText')).toBe('Group / Project 1');
+      it('renders project namespace and name', () => {
+        expect(findDropdown().props('toggleText')).toBe('Group / Project 1');
+      });
     });
   });
 
   describe('project search', () => {
-    it('fetches projects when dropdown is shown', () => {
-      expect(searchProjectsSuccessHandler).toHaveBeenCalledWith({ search: '', sort: 'stars_desc' });
+    it('fetches projects after dropdown is shown', () => {
+      expect(searchProjectsSuccessHandler).toHaveBeenCalledWith({
+        search: '',
+        sort: 'stars_desc',
+      });
     });
 
-    it('updates projects list when search is performed', async () => {
-      findDropdown().vm.$emit('search', 'test');
-      await nextTick();
+    describe('when search is performed', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('search', 'test');
+        await nextTick();
+      });
 
-      expect(searchProjectsSuccessHandler).toHaveBeenCalledWith({
-        search: 'test',
-        sort: 'similarity',
+      it('updates projects list', () => {
+        expect(searchProjectsSuccessHandler).toHaveBeenCalledWith({
+          search: 'test',
+          sort: 'similarity',
+        });
       });
     });
 
@@ -263,60 +275,76 @@ describe('MoveWorkItemModal', () => {
   });
 
   describe('project selection', () => {
-    it('displays selected project namespace when project is selected', async () => {
-      findDropdown().vm.$emit('select', mockProject1.id);
-      await nextTick();
-
-      expect(findSelectedNamespace().text()).toBe(mockProject1.fullPath);
-    });
-
-    it('shows child items warning when project is selected if issue has children', async () => {
-      createComponent({
-        workItemHierarchyTreeHandler: jest
-          .fn()
-          .mockResolvedValue(workItemHierarchyResponse({ hasChildren: true })),
+    describe('when project is selected', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('select', mockProject1.id);
+        await nextTick();
       });
 
-      await triggerDropdown();
-
-      findDropdown().vm.$emit('select', mockProject1.id);
-      await nextTick();
-
-      expect(findChildItemsWarning().text()).toBe(
-        'All child items will also be moved to the selected location.',
-      );
+      it('displays selected project namespace', () => {
+        expect(findSelectedNamespace().text()).toBe(mockProject1.fullPath);
+      });
     });
 
-    it('does not show child items warning when project is selected if issue does not have children', async () => {
-      createComponent({
-        workItemHierarchyTreeHandler: jest
-          .fn()
-          .mockResolvedValue(workItemHierarchyResponse({ hasChildren: false })),
+    describe('when project is selected if issue has children', () => {
+      beforeEach(async () => {
+        createComponent({
+          workItemHierarchyTreeHandler: jest
+            .fn()
+            .mockResolvedValue(workItemHierarchyResponse({ hasChildren: true })),
+        });
+
+        await triggerDropdown();
+
+        findDropdown().vm.$emit('select', mockProject1.id);
+        await nextTick();
       });
 
-      await triggerDropdown();
+      it('shows child items warning', () => {
+        expect(findChildItemsWarning().text()).toBe(
+          'All child items will also be moved to the selected location.',
+        );
+      });
+    });
 
-      findDropdown().vm.$emit('select', mockProject1.id);
-      await nextTick();
+    describe('when project is selected if issue does not have children', () => {
+      beforeEach(async () => {
+        createComponent({
+          workItemHierarchyTreeHandler: jest
+            .fn()
+            .mockResolvedValue(workItemHierarchyResponse({ hasChildren: false })),
+        });
 
-      expect(findChildItemsWarning().exists()).toBe(false);
+        await triggerDropdown();
+
+        findDropdown().vm.$emit('select', mockProject1.id);
+        await nextTick();
+      });
+
+      it('does not show child items warning', () => {
+        expect(findChildItemsWarning().exists()).toBe(false);
+      });
     });
   });
 
   describe('move operation', () => {
-    it('calls move mutation with correct parameters when move is clicked', async () => {
-      await selectProject(mockProject1.id);
+    describe('when move is clicked', () => {
+      beforeEach(async () => {
+        await selectProject(mockProject1.id);
 
-      findModal().vm.$emit('primary', { preventDefault: jest.fn() });
-      await waitForPromises();
+        findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+        await waitForPromises();
+      });
 
-      expect(moveIssueSuccessHandler).toHaveBeenCalledWith({
-        moveIssueInput: {
-          projectPath: 'group/project',
-          iid: 'gid://gitlab/WorkItem/1',
-          targetProjectPath: mockProject1.fullPath,
-          targetWorkItemTypeId: ISSUE_GID,
-        },
+      it('calls move mutation with correct parameters', () => {
+        expect(moveIssueSuccessHandler).toHaveBeenCalledWith({
+          moveIssueInput: {
+            projectPath: 'group/project',
+            iid: 'gid://gitlab/WorkItem/1',
+            targetProjectPath: mockProject1.fullPath,
+            targetWorkItemTypeId: ISSUE_GID,
+          },
+        });
       });
     });
 
@@ -354,29 +382,33 @@ describe('MoveWorkItemModal', () => {
         },
       });
 
-      expect(visitUrl).toHaveBeenCalledWith('http://test.host/group/project-1/-/issues/1');
+      expect(visitUrl).toHaveBeenCalledWith('/group/project-1/-/issues/1');
       expect(findModal().props('visible')).toBe(false);
     });
 
-    it('shows error alert inside modal when move fails', async () => {
-      const moveIssueHandler = jest.fn().mockRejectedValue(new Error('Move failed'));
+    describe('when move fails', () => {
+      beforeEach(async () => {
+        const moveIssueHandler = jest.fn().mockRejectedValue(new Error('Move failed'));
 
-      createComponent({ moveIssueHandler });
+        createComponent({ moveIssueHandler });
 
-      await triggerDropdown();
+        await triggerDropdown();
 
-      await selectProject(mockProject1.id);
+        await selectProject(mockProject1.id);
 
-      findModal().vm.$emit('primary', { preventDefault: jest.fn() });
-      await waitForPromises();
+        findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+        await waitForPromises();
+      });
 
-      expect(findModal().props('visible')).toBe(true);
-      expect(findErrorMessage().text()).toBe(
-        'Could not be moved. Select another project or try again.',
-      );
+      it('shows error alert inside modal', () => {
+        expect(findModal().props('visible')).toBe(true);
+        expect(findErrorMessage().text()).toBe(
+          'Could not be moved. Select another project or try again.',
+        );
+      });
     });
 
-    it('disables move button when no project is selected', () => {
+    it('disables move button if no project is selected', () => {
       expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
     });
   });
@@ -430,37 +462,45 @@ describe('MoveWorkItemModal', () => {
       expect(findTypeSelect().attributes('value')).toBe(TASK_GID);
     });
 
-    it('does not pre-select anything when suggestedTargetType is null', async () => {
-      // Backend returns null for suggestedTargetType when no clear match exists;
-      // the user must pick manually.
-      await setupWithMoveTargets({
-        'group/project-1': makeMoveTargetsResponse({
-          targetFullPath: 'group/project-1',
-          suggestedTargetType: null,
-          validTargetTypes: [makeType(TASK_GID, 'Task')],
-        }),
+    describe('when suggestedTargetType is null', () => {
+      beforeEach(async () => {
+        // Backend returns null for suggestedTargetType when no clear match exists;
+        // the user must pick manually.
+        await setupWithMoveTargets({
+          'group/project-1': makeMoveTargetsResponse({
+            targetFullPath: 'group/project-1',
+            suggestedTargetType: null,
+            validTargetTypes: [makeType(TASK_GID, 'Task')],
+          }),
+        });
       });
 
-      expect(findTypeSelect().attributes('value')).toBeUndefined();
-      // Move stays enabled; the type selection is validated on submit instead.
-      expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
+      it('does not pre-select anything', () => {
+        expect(findTypeSelect().attributes('value')).toBeUndefined();
+        // Move stays enabled; the type selection is validated on submit instead.
+        expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
+      });
     });
 
-    it('shows a validation error and does not move when submitted without a selected type', async () => {
-      await setupWithMoveTargets({
-        'group/project-1': makeMoveTargetsResponse({
-          targetFullPath: 'group/project-1',
-          suggestedTargetType: null,
-          validTargetTypes: [makeType(TASK_GID, 'Task')],
-        }),
+    describe('when submitted without a selected type', () => {
+      beforeEach(async () => {
+        await setupWithMoveTargets({
+          'group/project-1': makeMoveTargetsResponse({
+            targetFullPath: 'group/project-1',
+            suggestedTargetType: null,
+            validTargetTypes: [makeType(TASK_GID, 'Task')],
+          }),
+        });
+
+        findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+        await waitForPromises();
       });
 
-      findModal().vm.$emit('primary', { preventDefault: jest.fn() });
-      await waitForPromises();
-
-      expect(findErrorMessage().text()).toBe('Select a type before moving this item.');
-      expect(moveIssueSuccessHandler).not.toHaveBeenCalled();
-      expect(findModal().props('visible')).toBe(true);
+      it('shows a validation error and does not move', () => {
+        expect(findErrorMessage().text()).toBe('Select a type before moving this item.');
+        expect(moveIssueSuccessHandler).not.toHaveBeenCalled();
+        expect(findModal().props('visible')).toBe(true);
+      });
     });
 
     it('clears the validation error once a type is selected', async () => {
@@ -482,22 +522,26 @@ describe('MoveWorkItemModal', () => {
       expect(findErrorMessage().exists()).toBe(false);
     });
 
-    it('shows a warning but keeps move enabled when there are no valid target types', async () => {
-      await setupWithMoveTargets({
-        'group/project-1': makeMoveTargetsResponse({
-          targetFullPath: 'group/project-1',
-          suggestedTargetType: null,
-          validTargetTypes: [],
-        }),
+    describe('when there are no valid target types', () => {
+      beforeEach(async () => {
+        await setupWithMoveTargets({
+          'group/project-1': makeMoveTargetsResponse({
+            targetFullPath: 'group/project-1',
+            suggestedTargetType: null,
+            validTargetTypes: [],
+          }),
+        });
       });
 
-      // The button stays enabled regardless of target types; the type
-      // selection is validated on submit instead of disabling the button.
-      expect(findNoValidTypesAlert().exists()).toBe(true);
-      expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
+      it('shows a warning but keeps move enabled', () => {
+        // The button stays enabled regardless of target types; the type
+        // selection is validated on submit instead of disabling the button.
+        expect(findNoValidTypesAlert().exists()).toBe(true);
+        expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
+      });
     });
 
-    it('resets the type selection when a different project is picked', async () => {
+    it('resets the type selection after a different project is picked', async () => {
       // First destination: backend suggests Issue. Second destination: backend
       // suggests nothing. Selection should clear when the project changes.
       await setupWithMoveTargets({
@@ -518,7 +562,7 @@ describe('MoveWorkItemModal', () => {
       expect(findTypeSelect().attributes('value')).toBeUndefined();
     });
 
-    it('does not render the type selector when workItemTypeId prop is missing', async () => {
+    it('does not render the type selector if workItemTypeId prop is missing', async () => {
       createComponent({ props: { workItemTypeId: '' } });
       await triggerDropdown();
       await selectProject(mockProject1.id);

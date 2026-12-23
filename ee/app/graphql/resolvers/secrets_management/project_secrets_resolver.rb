@@ -6,6 +6,7 @@ module Resolvers
       include Gitlab::Graphql::Authorize::AuthorizeResource
       include ResolvesProject
       include ::SecretsManagement::ResolverErrorHandling
+      include ::SecretsManagement::PaginatesSecrets
 
       type [::Types::SecretsManagement::ProjectSecretType], null: true
       extras [:lookahead]
@@ -16,19 +17,28 @@ module Resolvers
 
       authorize :read_project_secrets
 
-      def resolve(lookahead:, project_path:)
+      def resolve(lookahead:, project_path:, **arguments)
         project = authorized_find!(project_path: project_path)
+        backward = backward_pagination?(arguments)
+
+        unless backward
+          limit = page_size(arguments[:first])
+          return empty_page if limit <= 0
+
+          after = decode_cursor(arguments[:after])
+        end
 
         result = ::SecretsManagement::ProjectSecrets::ListService.new(
           project,
           current_user
-        ).execute(include_rotation_info: include_rotation_info?(lookahead))
+        ).execute(include_rotation_info: include_rotation_info?(lookahead), limit: limit, after: after)
 
-        if result.success?
-          result.payload[:secrets]
-        else
-          raise_resource_not_available_error!(result.message)
-        end
+        raise_resource_not_available_error!(result.message) unless result.success?
+
+        secrets = result.payload[:secrets]
+        return backward_page(secrets, arguments) if backward
+
+        paginated_secrets(secrets, has_next_page: result.payload[:has_next_page], has_previous_page: after.present?)
       end
 
       private

@@ -55,7 +55,6 @@ RSpec.describe 'Group routing', "routing" do
     end
   end
 
-  #      group_wikis_git_access GET    /:group_id/-/wikis/git_access(.:format) groups/wikis#git_access
   #           group_wikis_pages GET    /:group_id/-/wikis/pages(.:format)      groups/wikis#pages
   #             group_wikis_new GET    /:group_id/-/wikis/new(.:format)        groups/wikis#new
   #                             POST   /:group_id/-/wikis(.:format)            groups/wikis#create
@@ -179,7 +178,7 @@ RSpec.describe 'Group routing', "routing" do
   end
 
   describe Groups::Settings::GitlabCreditsDashboardController, 'routing',
-    feature_category: :consumables_cost_management do
+    feature_category: :usage_visibility do
     it 'routes / to #index' do
       expect(get('/groups/gitlabhq/-/settings/gitlab_credits_dashboard')).to route_to(
         controller: 'groups/settings/gitlab_credits_dashboard',
@@ -190,7 +189,7 @@ RSpec.describe 'Group routing', "routing" do
   end
 
   describe Groups::Settings::GitlabCreditsDashboard::UsersController, 'routing',
-    feature_category: :consumables_cost_management do
+    feature_category: :usage_visibility do
     it 'routes / to #show' do
       expect(get('/groups/gitlabhq/-/settings/gitlab_credits_dashboard/users/john_doe')).to route_to(
         controller: 'groups/settings/gitlab_credits_dashboard/users',
@@ -216,6 +215,13 @@ RSpec.describe 'Group routing', "routing" do
         'groups/duo_agents_platform#show',
         group_id: 'gitlabhq',
         vueroute: 'mcp-servers'
+      )
+    end
+
+    it 'routes governance to automate/governance#index, not the catch-all' do
+      expect(get('/groups/gitlabhq/-/automate/governance')).to route_to(
+        'groups/automate/governance#index',
+        group_id: 'gitlabhq'
       )
     end
   end

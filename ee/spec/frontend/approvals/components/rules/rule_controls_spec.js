@@ -57,15 +57,17 @@ describe('EE Approvals RuleControls', () => {
         expect(findEditButton().attributes('aria-label')).toBe('Edit test rule');
       });
 
-      it('when click, opens create modal', () => {
-        expect(store.modules.approvals.actions.requestEditRule).not.toHaveBeenCalled();
+      describe('when clicked', () => {
+        it('opens create modal', () => {
+          expect(store.modules.approvals.actions.requestEditRule).not.toHaveBeenCalled();
 
-        findEditButton().vm.$emit('click');
+          findEditButton().vm.$emit('click');
 
-        expect(store.modules.approvals.actions.requestEditRule).toHaveBeenCalledWith(
-          expect.anything(),
-          TEST_RULE,
-        );
+          expect(store.modules.approvals.actions.requestEditRule).toHaveBeenCalledWith(
+            expect.anything(),
+            TEST_RULE,
+          );
+        });
       });
     });
 
@@ -82,15 +84,17 @@ describe('EE Approvals RuleControls', () => {
         expect(findDeleteButton().attributes('aria-label')).toBe('Delete test rule');
       });
 
-      it('when click, opens delete modal', () => {
-        expect(store.modules.approvals.actions.requestDeleteRule).not.toHaveBeenCalled();
+      describe('when clicked', () => {
+        it('opens delete modal', () => {
+          expect(store.modules.approvals.actions.requestDeleteRule).not.toHaveBeenCalled();
 
-        findDeleteButton().vm.$emit('click');
+          findDeleteButton().vm.$emit('click');
 
-        expect(store.modules.approvals.actions.requestDeleteRule).toHaveBeenCalledWith(
-          expect.anything(),
-          TEST_RULE,
-        );
+          expect(store.modules.approvals.actions.requestDeleteRule).toHaveBeenCalledWith(
+            expect.anything(),
+            TEST_RULE,
+          );
+        });
       });
     });
   });

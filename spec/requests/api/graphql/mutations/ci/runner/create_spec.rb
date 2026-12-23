@@ -117,7 +117,7 @@ RSpec.describe 'RunnerCreate', feature_category: :runner_core do
       }.deep_merge(mutation_scope_params)
     end
 
-    it do
+    it 'returns the tag list and maximum timeout validation errors' do
       post_graphql_mutation(mutation, current_user: current_user)
 
       expect(response).to have_gitlab_http_status(:success)
@@ -143,7 +143,7 @@ RSpec.describe 'RunnerCreate', feature_category: :runner_core do
   end
 
   shared_examples 'when runner is created successfully' do
-    it do
+    it 'returns the runner with the requested attributes and an ephemeral token' do
       expected_args = { user: current_user, params: anything }
       expect_next_instance_of(::Ci::Runners::CreateRunnerService, expected_args) do |service|
         expect(service).to receive(:execute).and_call_original

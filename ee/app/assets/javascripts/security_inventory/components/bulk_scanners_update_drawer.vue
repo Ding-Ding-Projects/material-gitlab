@@ -26,7 +26,6 @@ export default {
     ScanProfileDetailsModal,
   },
   mixins: [InternalEvents.mixin(), GlToastMixin],
-  inject: ['groupFullPath'],
   props: {
     itemIds: {
       type: Array,
@@ -77,8 +76,20 @@ export default {
       this.previewModalVisible = false;
       this.previewProfileId = '';
     },
+    showMutationError(message, error) {
+      this.closePreview();
+      createAlert({
+        message,
+        containerSelector: `.${this.$options.DRAWER_FLASH_CONTAINER_CLASS}`,
+        error,
+        captureError: Boolean(error),
+      });
+    },
     async attachProfile(profileOrId) {
       const { id = profileOrId, name } = profileOrId;
+      const errorMessage = s__(
+        'SecurityInventory|An error has occurred while applying the scan profile.',
+      );
       await this.$apollo
         .mutate({
           mutation: SecurityScanProfileAttachMutation,
@@ -90,8 +101,13 @@ export default {
             },
           },
         })
-        .then(() => {
-          // set profile status when attach request succeeds
+        .then(({ data }) => {
+          const errors = data?.securityScanProfileAttach?.errors ?? [];
+          if (errors.length) {
+            this.showMutationError(errorMessage);
+            return;
+          }
+
           this.statusPatches[id] = { status: SCAN_PROFILE_STATUS_APPLIED };
           this.lastStatusPatch = `${id}:${SCAN_PROFILE_STATUS_APPLIED}`;
 
@@ -103,16 +119,11 @@ export default {
           this.closePreview();
         })
         .catch((error) => {
-          createAlert({
-            message: s__(
-              'SecurityInventory|An error has occurred while applying the scan profile.',
-            ),
-            containerSelector: `.${this.$options.DRAWER_FLASH_CONTAINER_CLASS}`,
-            error,
-          });
+          this.showMutationError(errorMessage, error);
         });
     },
     async detachProfile({ id, name }) {
+      const disableButtonText = sprintf(__('Disable %{name}'), { name });
       const confirmed = await confirmAction(
         sprintf(
           n__(
@@ -123,13 +134,17 @@ export default {
           { name, count: this.itemIds.length },
         ),
         {
-          primaryBtnText: sprintf(__('Disable %{name}'), { name }),
+          title: disableButtonText,
+          primaryBtnText: disableButtonText,
           primaryBtnVariant: 'danger',
         },
       );
       if (!confirmed) {
         return;
       }
+      const errorMessage = s__(
+        'SecurityInventory|An error has occurred while disabling the scan profile.',
+      );
       await this.$apollo
         .mutate({
           mutation: SecurityScanProfileDetachMutation,
@@ -141,21 +156,20 @@ export default {
             },
           },
         })
-        .then(() => {
-          // set profile status when detach request succeeds
+        .then(({ data }) => {
+          const errors = data?.securityScanProfileDetach?.errors ?? [];
+          if (errors.length) {
+            this.showMutationError(errorMessage);
+            return;
+          }
+
           this.statusPatches[id] = { status: SCAN_PROFILE_STATUS_DISABLED };
           this.lastStatusPatch = `${id}:${SCAN_PROFILE_STATUS_DISABLED}`;
 
           this.$toast.show(sprintf(s__('SecurityInventory|%{name} disabled'), { name }));
         })
         .catch((error) => {
-          createAlert({
-            message: s__(
-              'SecurityInventory|An error has occurred while disabling the scan profile.',
-            ),
-            containerSelector: `.${this.$options.DRAWER_FLASH_CONTAINER_CLASS}`,
-            error,
-          });
+          this.showMutationError(errorMessage, error);
         });
     },
   },
@@ -173,7 +187,7 @@ export default {
     @close="closeDrawer"
   >
     <template #title>
-      <h4 class="gl-my-0 gl-mr-3 gl-text-size-h2">
+      <h2 class="gl-heading-scale-500 gl-my-0 gl-mr-3">
         <gl-sprintf
           :message="
             n__(
@@ -185,7 +199,7 @@ export default {
         >
           <template #itemCount>{{ itemIds.length }}</template>
         </gl-sprintf>
-      </h4>
+      </h2>
     </template>
 
     <div :class="$options.DRAWER_FLASH_CONTAINER_CLASS" class="!gl-py-0"></div>

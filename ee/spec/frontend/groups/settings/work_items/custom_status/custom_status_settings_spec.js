@@ -161,13 +161,17 @@ describe('CustomStatusSettings', () => {
       });
     });
 
-    it('renders settings block with expanded prop when provided', () => {
-      createComponent({ props: { expanded: true } });
+    describe('when expanded prop is provided', () => {
+      beforeEach(() => {
+        createComponent({ props: { expanded: true } });
+      });
 
-      expect(findSettingsBlock().props('expanded')).toBe(true);
+      it('renders settings block with expanded prop', () => {
+        expect(findSettingsBlock().props('expanded')).toBe(true);
+      });
     });
 
-    it('emits toggle-expand event when settings block is toggled', async () => {
+    it('emits toggle-expand event on settings block toggle', async () => {
       createComponent();
 
       findSettingsBlock().vm.$emit('toggle-expand', true);
@@ -262,7 +266,7 @@ describe('CustomStatusSettings', () => {
       expect(Sentry.captureException).toHaveBeenCalledWith(error);
     });
 
-    it('hides alert when dismissed', async () => {
+    it('hides alert on dismissal', async () => {
       expect(findAlert().exists()).toBe(true);
 
       findAlert().vm.$emit('dismiss');
@@ -307,7 +311,7 @@ describe('CustomStatusSettings', () => {
     });
 
     describe('Edit Button Interactions', () => {
-      it('opens status modal when edit button is clicked', async () => {
+      it('opens status modal on edit button click', async () => {
         const lifecycleDetails = findLifecyclesDetails();
         const firstLifecycleDetail = lifecycleDetails.at(0);
         const editButton = firstLifecycleDetail.findComponent(GlButton);
@@ -369,14 +373,14 @@ describe('CustomStatusSettings', () => {
         expect(findStatusModal().props('fullPath')).toBe('gitlab-org');
       });
 
-      it('does not render modal when no lifecycle is selected', () => {
+      it('does not render modal without a selected lifecycle', () => {
         // Initially, no lifecycle should be selected
         expect(findStatusModal().exists()).toBe(false);
       });
     });
 
     describe('Modal Event Handling', () => {
-      it('closes modal when close event is emitted', async () => {
+      it('closes modal on close event', async () => {
         const lifecycleDetails = findLifecyclesDetails();
         const editButton = lifecycleDetails.at(0).findComponent(GlButton);
 
@@ -395,7 +399,7 @@ describe('CustomStatusSettings', () => {
         expect(findStatusModal().exists()).toBe(false);
       });
 
-      it('refetches lifecycles when lifecycle-updated event is emitted', async () => {
+      it('refetches lifecycles on lifecycle-updated event', async () => {
         const mockQueryHandler = jest.fn().mockResolvedValue(createQueryResponse());
         createComponent({
           queryHandler: mockQueryHandler,

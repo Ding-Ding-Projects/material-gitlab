@@ -79,16 +79,18 @@ describe('StatusFilter', () => {
       expect(wrapper.emitted('input')).toEqual([[['new_needs_triage', 'new_dismissed']]]);
     });
 
-    it('disregard previously selected values when changing filter', async () => {
-      await findPolicyRuleMultiSelect().vm.$emit('input', [testStateNew1]);
-      await findListBox().vm.$emit('select', PREVIOUSLY_EXISTING);
-      await findPolicyRuleMultiSelect().vm.$emit('input', [testStatePreviouslyDetected]);
+    describe('when changing filter', () => {
+      it('disregard previously selected values', async () => {
+        await findPolicyRuleMultiSelect().vm.$emit('input', [testStateNew1]);
+        await findListBox().vm.$emit('select', PREVIOUSLY_EXISTING);
+        await findPolicyRuleMultiSelect().vm.$emit('input', [testStatePreviouslyDetected]);
 
-      expect(wrapper.emitted('change-group')).toEqual([[PREVIOUSLY_EXISTING]]);
-      expect(wrapper.emitted('input')).toEqual([
-        [[testStateNew1]],
-        [[testStatePreviouslyDetected]],
-      ]);
+        expect(wrapper.emitted('change-group')).toEqual([[PREVIOUSLY_EXISTING]]);
+        expect(wrapper.emitted('input')).toEqual([
+          [[testStateNew1]],
+          [[testStatePreviouslyDetected]],
+        ]);
+      });
     });
   });
 
@@ -103,17 +105,21 @@ describe('StatusFilter', () => {
       expect(findPolicyRuleMultiSelect().props('value')).toEqual([testStateNew1, 'new_dismissed']);
     });
 
-    it('syncs filters when selected prop is updated with new values', async () => {
-      createComponent({ selected: [testStateNew1], filter: NEWLY_DETECTED });
+    describe('when selected prop is updated with new values', () => {
+      beforeEach(() => {
+        createComponent({ selected: [testStateNew1], filter: NEWLY_DETECTED });
+      });
 
-      expect(findPolicyRuleMultiSelect().props('value')).toEqual([testStateNew1]);
+      it('syncs filters', async () => {
+        expect(findPolicyRuleMultiSelect().props('value')).toEqual([testStateNew1]);
 
-      await wrapper.setProps({ selected: ['new_needs_triage', 'new_dismissed'] });
+        await wrapper.setProps({ selected: ['new_needs_triage', 'new_dismissed'] });
 
-      expect(findPolicyRuleMultiSelect().props('value')).toEqual([
-        'new_needs_triage',
-        'new_dismissed',
-      ]);
+        expect(findPolicyRuleMultiSelect().props('value')).toEqual([
+          'new_needs_triage',
+          'new_dismissed',
+        ]);
+      });
     });
   });
 
@@ -141,36 +147,52 @@ describe('StatusFilter', () => {
   });
 
   describe('remove', () => {
-    it('should remove filter when only one is present', async () => {
-      createComponent({ selected: [testStateNew1] });
+    describe('when only one filter is present', () => {
+      beforeEach(() => {
+        createComponent({ selected: [testStateNew1] });
+      });
 
-      await findSectionLayout().vm.$emit('remove');
+      it('should remove filter', async () => {
+        await findSectionLayout().vm.$emit('remove');
 
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
   });
 
   describe('tooltip', () => {
-    it('should not show tooltip icon when "newly detected" is selected', () => {
-      createComponent({ filter: NEWLY_DETECTED });
+    describe('when "newly detected" is selected', () => {
+      beforeEach(() => {
+        createComponent({ filter: NEWLY_DETECTED });
+      });
 
-      expectPopoverExists(false);
+      it('should not show tooltip icon', () => {
+        expectPopoverExists(false);
+      });
     });
 
-    it('should show tooltip icon when "previously existing" is selected', () => {
-      createComponent({ filter: PREVIOUSLY_EXISTING });
+    describe('when "previously existing" is selected', () => {
+      beforeEach(() => {
+        createComponent({ filter: PREVIOUSLY_EXISTING });
+      });
 
-      expectPopoverExists(true);
+      it('should show tooltip icon', () => {
+        expectPopoverExists(true);
+      });
     });
 
-    it('should show tooltip when switching to "previously existing"', async () => {
-      createComponent({ filter: NEWLY_DETECTED });
+    describe('when switching to "previously existing"', () => {
+      beforeEach(() => {
+        createComponent({ filter: NEWLY_DETECTED });
+      });
 
-      expectPopoverExists(false);
+      it('should show tooltip', async () => {
+        expectPopoverExists(false);
 
-      await findListBox().vm.$emit('select', PREVIOUSLY_EXISTING);
+        await findListBox().vm.$emit('select', PREVIOUSLY_EXISTING);
 
-      expectPopoverExists(true);
+        expectPopoverExists(true);
+      });
     });
 
     it('should have correct tooltip text with bold warning', () => {

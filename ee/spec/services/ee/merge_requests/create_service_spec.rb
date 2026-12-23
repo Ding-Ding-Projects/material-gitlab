@@ -79,6 +79,60 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
       end
     end
 
+    describe 'security policy violations' do
+      let!(:protected_branch) { create(:protected_branch, project: project, name: opts[:target_branch]) }
+      let!(:scan_result_policy_read) { create(:scan_result_policy_read, :targeting_commits, project: project) }
+      let!(:approval_project_rule) do
+        create(:approval_project_rule, :any_merge_request, project: project,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      before do
+        stub_licensed_features(security_orchestration_policies: true, report_approver_rules: true)
+      end
+
+      # NewMergeRequestWorker resolves the violations, so they must exist before it
+      # is enqueued or they can stay `running` forever.
+      shared_examples 'creates running violations before scheduling MR preparation' do
+        it 'creates running policy violations before NewMergeRequestWorker is enqueued' do
+          violations_at_enqueue = nil
+
+          allow(NewMergeRequestWorker).to receive(:perform_async) do |merge_request_id, _user_id|
+            violations_at_enqueue =
+              Security::ScanResultPolicyViolation.where(merge_request_id: merge_request_id).to_a
+          end
+
+          merge_request = service.execute
+
+          expect(violations_at_enqueue).not_to be_nil, 'NewMergeRequestWorker was never enqueued'
+          expect(violations_at_enqueue.map(&:status)).to eq(['running'])
+          expect(violations_at_enqueue.map(&:project_id)).to eq([merge_request.target_project_id])
+        end
+      end
+
+      it_behaves_like 'creates running violations before scheduling MR preparation'
+
+      context 'when the merge request comes from a personal-namespace fork' do
+        let(:forked_project) do
+          # An outer `before` references `service`, which evaluates this `let` before
+          # any hook in this context could run, so the membership is granted inline.
+          project.add_maintainer(user)
+
+          fork_project(project, user, repository: true, namespace: user.namespace)
+        end
+
+        let(:service) do
+          described_class.new(
+            project: forked_project,
+            current_user: user,
+            params: opts.merge(target_project_id: project.id)
+          )
+        end
+
+        it_behaves_like 'creates running violations before scheduling MR preparation'
+      end
+    end
+
     it_behaves_like 'new issuable with scoped labels' do
       let(:parent) { project }
       let(:service_result) { described_class.new(**args).execute }
@@ -155,20 +209,27 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
       let(:created_merge_request) { service.execute }
 
       before do
-        allow(project).to receive_messages(
-          auto_duo_code_review_enabled: auto_duo_code_review,
-          auto_duo_code_review_settings_available?: true
-        )
+        allow(project).to receive(:auto_duo_code_review_enabled).and_return(auto_duo_code_review)
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(project).and_return(true)
         allow(project.project_setting).to receive(:duo_features_enabled?).and_return(duo_enabled_project_setting)
         allow_next_instance_of(MergeRequest) do |merge_request|
-          allow(merge_request).to receive(:ai_review_merge_request_allowed?)
-            .with(user)
+          allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+            .with(user: user, merge_request: merge_request)
             .and_return(ai_review_allowed)
         end
       end
 
       it 'adds Duo as a reviewer' do
         expect(created_merge_request.reviewers).to eq [duo]
+      end
+
+      context 'when the author is in a different organization than the project' do
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:user) { create(:user, organization: other_organization) }
+
+        it 'adds the Duo Code Review bot of the organization of the project' do
+          expect(created_merge_request.reviewers).to eq [duo]
+        end
       end
 
       context 'when another reviewer exists' do
@@ -185,6 +246,23 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
         let(:ai_review_allowed) { false }
 
         it 'does not add Duo as a reviewer' do
+          expect(created_merge_request.reviewers).to be_empty
+        end
+      end
+
+      context 'when the merge request author cannot create a pipeline for the Code Review Flow' do
+        before do
+          allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
+          stub_ability(user, project, create_duo_workflow_for_ci: false)
+        end
+
+        it 'does not add Duo as a reviewer and logs the skip', :aggregate_failures do
+          allow(::Gitlab::AppLogger).to receive(:info).and_call_original
+          expect(::Gitlab::AppLogger).to receive(:info).with(hash_including(
+            message: 'Automatic Duo Code Review skipped: author cannot create the flow pipeline',
+            Labkit::Fields::GL_USER_ID => user.id
+          ))
+
           expect(created_merge_request.reviewers).to be_empty
         end
       end
@@ -209,7 +287,9 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
 
       context 'when an automated rule excludes the merge request' do
         before do
-          allow(project.repository).to receive(:code_review_automated_rules_for).and_return(
+          allow(project.repository).to receive(:blob_data_at).and_call_original
+          allow(project.repository).to receive(:blob_data_at)
+            .with(anything, ::Gitlab::Duo::CodeReview::AutomatedRulesParser::FILE_PATH).and_return(
             <<~YAML
               exclude:
                 target_branches:
@@ -224,7 +304,8 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
 
         context 'when the rule does not match the merge request' do
           before do
-            allow(project.repository).to receive(:code_review_automated_rules_for).and_return(
+            allow(project.repository).to receive(:blob_data_at)
+              .with(anything, ::Gitlab::Duo::CodeReview::AutomatedRulesParser::FILE_PATH).and_return(
               <<~YAML
                 exclude:
                   target_branches:
@@ -243,11 +324,160 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
         let(:duo_enabled_project_setting) { false }
 
         before do
-          allow(project).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+          allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(project).and_return(false)
         end
 
         it 'does not add Duo as a reviewer' do
           expect(created_merge_request.reviewers).to be_empty
+        end
+      end
+    end
+
+    describe 'Automatic Duo security review' do
+      let(:security_reviewer) { create(:user, :service_account) }
+      let(:flow_trigger) do
+        instance_double(::Ai::FlowTrigger, service_account: security_reviewer, service_account_id: security_reviewer.id)
+      end
+
+      let(:created_merge_request) { service.execute }
+
+      def attach_scan_profile(scan_type, configuration_values = nil)
+        profile = create(:security_scan_profile, namespace: project.root_ancestor, scan_type: scan_type,
+          projects: [project])
+        create(:security_scan_profile_trigger, scan_profile: profile, trigger_type: :merge_request_pipeline,
+          configuration_values: configuration_values)
+      end
+
+      before do
+        stub_licensed_features(security_scan_profiles: true)
+        attach_scan_profile(:business_logic, post_review_threads: true)
+        stub_application_setting(instance_level_ai_beta_features_enabled: true)
+        allow(::Gitlab::Duo::SecurityReview::Automatic).to receive(:trigger_for).and_return(flow_trigger)
+        stub_ability(user, project, trigger_ai_flow: true, create_duo_workflow_for_ci: true)
+      end
+
+      it 'adds the flow service account as a reviewer and leaves the start to AfterCreateService' do
+        expect(::Ai::FlowTriggers::AutomaticSecurityReviewWorker).not_to receive(:perform_async)
+        expect(::Ai::FlowTriggers::RunService).not_to receive(:new)
+
+        expect(created_merge_request.reviewers).to eq [security_reviewer]
+      end
+
+      it 'tells AfterCreateService to start the automatic review' do
+        expect(NewMergeRequestWorker).to receive(:perform_async)
+          .with(kind_of(Integer), user.id, { 'auto_security_review' => true })
+
+        created_merge_request
+      end
+
+      context 'when the flow service account is added as a reviewer by hand' do
+        let(:opts) { super().merge(reviewer_ids: [security_reviewer.id]) }
+
+        before do
+          project.add_developer(security_reviewer)
+          allow(service).to receive(:execute_flow_triggers)
+        end
+
+        it 'runs it once through the flow trigger and not through AfterCreateService', :aggregate_failures do
+          expect(NewMergeRequestWorker).to receive(:perform_async).with(kind_of(Integer), user.id, {})
+
+          created_merge_request
+
+          expect(service).to have_received(:execute_flow_triggers)
+            .with(kind_of(MergeRequest), [security_reviewer], :assign_reviewer).once
+        end
+      end
+
+      shared_examples 'does not add the flow service account as a reviewer' do
+        it 'does not add it' do
+          expect(created_merge_request.reviewers).not_to include(security_reviewer)
+        end
+      end
+
+      context 'when the merge request is a draft' do
+        let(:opts) { super().merge(title: 'Draft: Awesome merge_request') }
+
+        it_behaves_like 'does not add the flow service account as a reviewer'
+      end
+
+      context 'when the Business Logic scan profile is not attached' do
+        before do
+          Security::ScanProfileProject.by_project_id(project.id).delete_all
+        end
+
+        it_behaves_like 'does not add the flow service account as a reviewer'
+      end
+
+      context 'when only another scan type is attached' do
+        before do
+          Security::ScanProfileProject.by_project_id(project.id).delete_all
+          attach_scan_profile(:sast)
+        end
+
+        it_behaves_like 'does not add the flow service account as a reviewer'
+      end
+
+      context 'when the project has no Security Review Flow trigger' do
+        let(:flow_trigger) { nil }
+
+        it 'adds no reviewer' do
+          expect(created_merge_request.reviewers).to be_empty
+        end
+      end
+
+      context 'when the author cannot run the flow' do
+        before do
+          stub_ability(user, project, trigger_ai_flow: false)
+        end
+
+        it_behaves_like 'does not add the flow service account as a reviewer'
+      end
+
+      context 'when the merge request comes from a fork' do
+        let(:forked_project) do
+          # The outer `before` evaluates `service` first, so the membership is granted inline.
+          project.add_maintainer(user)
+
+          fork_project(project, user, repository: true, namespace: user.namespace)
+        end
+
+        let(:service) do
+          described_class.new(project: forked_project, current_user: user,
+            params: opts.merge(target_project_id: project.id))
+        end
+
+        it_behaves_like 'does not add the flow service account as a reviewer'
+      end
+    end
+
+    context 'when the description requests a Duo Code Review level' do
+      let(:duo) { ::Users::Internal.in_organization(project.organization_id).duo_code_review_bot }
+      let(:opts) { super().merge(description: "/assign_reviewer @#{duo.username} -lite") }
+
+      before do
+        stub_application_setting(instance_level_ai_beta_features_enabled: true)
+        allow_next_instance_of(MergeRequest) do |merge_request|
+          allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+            .with(user: user, merge_request: merge_request).and_return(true)
+        end
+      end
+
+      it 'passes the level to NewMergeRequestWorker' do
+        expect(NewMergeRequestWorker).to receive(:perform_async)
+          .with(kind_of(Integer), user.id, { 'duo_code_review_depth' => 'lite' })
+
+        expect(service.execute.reviewers).to contain_exactly(duo)
+      end
+
+      context 'when the duo_code_review_standard_flow feature flag is disabled' do
+        before do
+          stub_feature_flags(duo_code_review_standard_flow: false)
+        end
+
+        it 'enqueues NewMergeRequestWorker without a level' do
+          expect(NewMergeRequestWorker).to receive(:perform_async).with(kind_of(Integer), user.id, {})
+
+          service.execute
         end
       end
     end
@@ -263,7 +493,9 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
       before do
         allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
         stub_ee_application_setting(duo_features_enabled: true)
-        allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+        end
       end
 
       it 'records a created link from the workflow to the new merge request' do
@@ -275,6 +507,15 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
           merge_request_id: created_merge_request.id,
           link_type: 'created'
         )
+      end
+
+      it 'records the link before NewMergeRequestWorker is queued' do
+        expect(NewMergeRequestWorker).to receive(:perform_async) do |merge_request_id|
+          expect(Ai::DuoWorkflows::WorkflowMergeRequest.where(workflow: workflow, merge_request_id: merge_request_id))
+            .to exist
+        end
+
+        created_merge_request
       end
 
       context 'when no Duo workflow id is in the request context' do
@@ -300,6 +541,117 @@ RSpec.describe MergeRequests::CreateService, feature_category: :code_review_work
         expect(::Gitlab::ErrorTracking).to receive(:track_exception)
 
         expect(created_merge_request).to be_persisted
+      end
+
+      it 'does not fail merge request creation when the workflow lookup raises' do
+        allow(::Ai::DuoWorkflows::Workflow).to receive(:find_by_id).and_raise(StandardError)
+        expect(::Gitlab::ErrorTracking).to receive(:track_exception).at_least(:once)
+
+        expect(created_merge_request).to be_persisted
+      end
+
+      describe 'the closing link to the work item of the session' do
+        let(:work_item) { create(:work_item, :task, project: project) }
+        let(:workflow_user) { user }
+        let(:workflow) do
+          create(:duo_workflows_workflow, project: project, user: workflow_user, workflow_definition: 'developer/v1',
+            trigger_event_type: :work_item, work_item: work_item)
+        end
+
+        let(:closing_links) do
+          created_merge_request.merge_request_closing_issues.map { |link| [link.issue_id, link.from_mr_description] }
+        end
+
+        it 'links the work item as closed by the merge request, outside the description' do
+          expect(closing_links).to eq([[work_item.id, false]])
+        end
+
+        context 'when the current user is not authorized to update the workflow' do
+          let(:workflow_user) { create(:user) }
+
+          it 'links nothing', :aggregate_failures do
+            expect(::Ai::DuoWorkflows::LinkClosingWorkItemService).not_to receive(:new)
+
+            expect(closing_links).to be_empty
+          end
+        end
+
+        context 'when the link raises' do
+          before do
+            allow(::Ai::DuoWorkflows::LinkClosingWorkItemService).to receive(:new).and_raise(StandardError)
+          end
+
+          it 'creates the merge request and tracks the error', :aggregate_failures do
+            expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(an_instance_of(StandardError), workflow_id: workflow.id.to_s)
+
+            expect(created_merge_request).to be_persisted
+            expect(closing_links).to be_empty
+          end
+        end
+      end
+
+      context 'when the workflow runs a flow that reuses open merge requests' do
+        let(:workflow) do
+          create(:duo_workflows_workflow, project: project, user: user, workflow_definition: 'fix_pipeline/v1')
+        end
+
+        let(:pipeline) { create(:ci_pipeline, project: project) }
+        let(:expected_key) { "fix_pipeline/v1:pipeline-ref-sha:#{Digest::SHA256.hexdigest(pipeline.ref)}" }
+
+        before do
+          create(:duo_workflows_workflow_pipeline, workflow: workflow, pipeline: pipeline)
+        end
+
+        it 'stores the derived idempotency key on the link' do
+          expect(created_merge_request).to be_persisted
+
+          link = Ai::DuoWorkflows::WorkflowMergeRequest.order(:id).last
+          expect(link.idempotency_key).to eq(expected_key)
+        end
+
+        context 'when an open merge request already exists for the key' do
+          let!(:existing_merge_request) { create(:merge_request, source_project: project) }
+
+          before do
+            create(:duo_workflows_workflow_merge_request, workflow: workflow,
+              merge_request: existing_merge_request, link_type: :created, idempotency_key: expected_key)
+          end
+
+          it 'returns the existing merge request without creating a new one', :aggregate_failures do
+            expect { created_merge_request }.not_to change { MergeRequest.count }
+            expect(created_merge_request).to eq(existing_merge_request)
+          end
+        end
+
+        context 'when the merge request recorded for the key is not readable by the user' do
+          let_it_be(:other_project) { create(:project, :private, :repository) }
+          let_it_be(:unreadable_merge_request) { create(:merge_request, source_project: other_project) }
+
+          before do
+            create(:duo_workflows_workflow_merge_request, workflow: workflow,
+              merge_request: unreadable_merge_request, link_type: :created, idempotency_key: expected_key)
+          end
+
+          it 'creates a new merge request' do
+            expect(created_merge_request).to be_persisted
+            expect(created_merge_request).not_to eq(unreadable_merge_request)
+          end
+        end
+
+        context 'when the merge request recorded for the key is closed' do
+          let!(:closed_merge_request) { create(:merge_request, :closed, source_project: project) }
+
+          before do
+            create(:duo_workflows_workflow_merge_request, workflow: workflow,
+              merge_request: closed_merge_request, link_type: :created, idempotency_key: expected_key)
+          end
+
+          it 'creates a new merge request' do
+            expect(created_merge_request).to be_persisted
+            expect(created_merge_request).not_to eq(closed_merge_request)
+          end
+        end
       end
     end
   end

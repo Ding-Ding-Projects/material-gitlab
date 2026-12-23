@@ -80,7 +80,7 @@ RSpec.describe 'Admin interacts with merge requests approvals settings', :js, fe
 
     it 'shows the security approvals' do
       visit project_settings_merge_requests_path(project)
-      expect(find_by_testid('security-policies-approvals')).to have_content(policy_name)
+      expect(find_by_testid('security-policies-approvals')).to have_text(policy_name)
     end
   end
 end

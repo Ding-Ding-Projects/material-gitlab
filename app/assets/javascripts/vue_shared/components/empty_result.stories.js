@@ -2,7 +2,7 @@ import EmptyResult, { TYPES } from './empty_result.vue';
 
 export default {
   component: EmptyResult,
-  title: 'vue_shared/empty_result',
+  title: 'vue_shared/components/empty_result',
   argTypes: {
     type: {
       control: 'select',

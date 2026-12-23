@@ -39,7 +39,7 @@ describe('AccessTokenForm', () => {
 
   const createComponent = (props = {}, provide = {}) => {
     wrapper = mountExtended(AccessTokenForm, {
-      pinia,
+      global: { plugins: [pinia] },
       provide: {
         accessTokenMaxDate,
         accessTokenMinDate,
@@ -117,26 +117,39 @@ describe('AccessTokenForm', () => {
       });
     });
 
-    it('removes the expiration date when the datepicker is cleared', async () => {
-      createComponent();
-      const datepicker = findDatepicker();
-      expect(datepicker.props('value')).toBeDefined();
-      datepicker.vm.$emit('clear');
-      await nextTick();
+    describe('when the datepicker is cleared', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(datepicker.props('value')).toBeNull();
+      it('removes the expiration date', async () => {
+        const datepicker = findDatepicker();
+        expect(datepicker.props('value')).toBeDefined();
+        datepicker.vm.$emit('clear');
+        await nextTick();
+
+        expect(datepicker.props('value')).toBeNull();
+      });
     });
 
-    it('hides the clear button when a max date is set', () => {
-      createComponent();
+    describe('when a max date is set', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findDatepicker().props('showClearButton')).toBe(false);
+      it('hides the clear button', () => {
+        expect(findDatepicker().props('showClearButton')).toBe(false);
+      });
     });
 
-    it('shows the clear button when no max date is set', () => {
-      createComponent({}, { accessTokenMaxDate: null });
+    describe('when no max date is set', () => {
+      beforeEach(() => {
+        createComponent({}, { accessTokenMaxDate: null });
+      });
 
-      expect(findDatepicker().props('showClearButton')).toBe(true);
+      it('shows the clear button', () => {
+        expect(findDatepicker().props('showClearButton')).toBe(true);
+      });
     });
   });
 

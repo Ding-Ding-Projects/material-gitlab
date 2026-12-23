@@ -4,7 +4,7 @@ module Gitlab
   module SidekiqMiddleware
     module SizeLimiter
       class Server
-        def call(worker, job, queue)
+        def call(_worker, job, _queue)
           # This middleware should always decompress jobs regardless of the
           # limiter mode or size limit. Otherwise, this could leave compressed
           # payloads in queues that are then not able to be processed.

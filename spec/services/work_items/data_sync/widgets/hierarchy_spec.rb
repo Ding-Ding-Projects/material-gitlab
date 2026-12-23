@@ -68,6 +68,24 @@ RSpec.describe WorkItems::DataSync::Widgets::Hierarchy, feature_category: :team_
         end
       end
 
+      context 'when the work item move limit is reached', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          allow(target_work_item).to receive(:get_widget).with(:hierarchy).and_return(true)
+          stub_application_setting(work_item_move_limit: 5)
+        end
+
+        it 'still moves every child item and debits one unit per child' do
+          callback.after_save_commit
+
+          expect(target_work_item.reload.work_item_children.where(moved_to_id: nil).size).to eq(2)
+
+          throttled = Array.new(4) do
+            Gitlab::ApplicationRateLimiter.throttled?(:work_item_move, scope: { user: current_user })
+          end
+          expect(throttled).to eq([false, false, false, true])
+        end
+      end
+
       context 'when target work item does not have hierarchy widget' do
         before do
           target_work_item.reload

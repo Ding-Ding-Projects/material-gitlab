@@ -42,7 +42,7 @@ module Epics
     def permissioned_groups(ability: :read_epic, preload: false)
       groups = preload ? Group.preload_root_saml_providers(epic_groups) : epic_groups
 
-      Group.groups_user_can(groups, current_user, ability)
+      Ability.filter_allowed(current_user, ability, groups)
     end
 
     def epic_groups

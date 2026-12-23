@@ -3,20 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::BillingDuoWorkflowServiceProbe,
-  feature_category: :duo_setting do
+  feature_category: :duo_service_infra do
   subject(:probe) { described_class.new(user) }
 
   let(:user) { build(:user) }
   let(:host) { 'duo-workflow-svc.runway.gitlab.net:443' }
   let(:secure) { true }
-  let(:token) { 'token-abc' }
   let(:duo_workflow_client) { instance_double(Ai::DuoWorkflow::DuoWorkflowService::Client) }
 
   before do
     allow(Ai::DuoWorkflow::DuoWorkflowService::Client).to receive(:new).and_return(duo_workflow_client)
     allow(Gitlab::DuoWorkflow::Client).to receive(:cloud_connected_url).with(user: user).and_return(host)
     allow(Gitlab::DuoWorkflow::Client).to receive(:secure?).and_return(secure)
-    allow(CloudConnector::Tokens).to receive(:get).and_return(token)
   end
 
   describe '#execute' do
@@ -36,7 +34,7 @@ RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::BillingDuoWorkf
         )
       end
 
-      it 'builds the client with the cloud-connected URL, secure flag, and cloud-connector token',
+      it 'builds the client with the cloud-connected URL, secure flag, and feature setting',
         :aggregate_failures do
         probe.execute
 
@@ -44,14 +42,9 @@ RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::BillingDuoWorkf
           duo_workflow_service_url: host,
           current_user: user,
           secure: secure,
-          token: token
-        )
-        expect(Gitlab::DuoWorkflow::Client).to have_received(:cloud_connected_url).with(user: user)
-        expect(CloudConnector::Tokens).to have_received(:get).with(
-          unit_primitive: :duo_agent_platform,
-          resource: user,
           feature_setting: have_attributes(self_hosted?: false)
         )
+        expect(Gitlab::DuoWorkflow::Client).to have_received(:cloud_connected_url).with(user: user)
       end
     end
 

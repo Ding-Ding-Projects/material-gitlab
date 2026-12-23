@@ -74,14 +74,19 @@ describe('lineLinkAdapter', () => {
     expect(preventScrollToFragment).toHaveBeenCalled();
   });
 
-  it('does nothing when file becomes invisible', () => {
-    mount();
-    show();
-    hide();
-    const link = getLink();
-    link.addEventListener('click', (e) => e.preventDefault());
-    link.click();
-    expect(preventScrollToFragment).not.toHaveBeenCalled();
+  describe('when file becomes invisible', () => {
+    beforeEach(() => {
+      mount();
+      show();
+      hide();
+      const link = getLink();
+      link.addEventListener('click', (e) => e.preventDefault());
+      link.click();
+    });
+
+    it('does nothing', () => {
+      expect(preventScrollToFragment).not.toHaveBeenCalled();
+    });
   });
 
   it('scrolls to legacy line link', () => {
@@ -110,38 +115,50 @@ describe('lineLinkAdapter', () => {
       setWindowLocation('https://example.com/merge_requests/1');
     });
 
-    it('adds linked file params to line links when file becomes visible', () => {
-      mount({
-        fileData: {
-          oldPath: 'app/models/old_user.rb',
-          newPath: 'app/models/new_user.rb',
-        },
-      });
-      show();
+    describe('when file becomes visible', () => {
+      let links;
 
-      const links = getAllLinks();
-      links.forEach((link) => {
-        expect(link.href).toContain('old_path=app%2Fmodels%2Fold_user.rb');
-        expect(link.href).toContain('new_path=app%2Fmodels%2Fnew_user.rb');
-        expect(link.linked).toBe(true);
+      beforeEach(() => {
+        mount({
+          fileData: {
+            oldPath: 'app/models/old_user.rb',
+            newPath: 'app/models/new_user.rb',
+          },
+        });
+        show();
+        links = getAllLinks();
+      });
+
+      it('adds linked file params to line links', () => {
+        links.forEach((link) => {
+          expect(link.href).toContain('old_path=app%2Fmodels%2Fold_user.rb');
+          expect(link.href).toContain('new_path=app%2Fmodels%2Fnew_user.rb');
+          expect(link.linked).toBe(true);
+        });
       });
     });
 
-    it('adds file_path param when old and new paths are the same', () => {
-      mount({
-        fileData: {
-          oldPath: 'app/models/user.rb',
-          newPath: 'app/models/user.rb',
-        },
-      });
-      show();
+    describe('when old and new paths are the same', () => {
+      let links;
 
-      const links = getAllLinks();
-      links.forEach((link) => {
-        expect(link.href).toContain('file_path=app%2Fmodels%2Fuser.rb');
-        expect(link.href).not.toContain('old_path');
-        expect(link.href).not.toContain('new_path');
-        expect(link.linked).toBe(true);
+      beforeEach(() => {
+        mount({
+          fileData: {
+            oldPath: 'app/models/user.rb',
+            newPath: 'app/models/user.rb',
+          },
+        });
+        show();
+        links = getAllLinks();
+      });
+
+      it('adds file_path param', () => {
+        links.forEach((link) => {
+          expect(link.href).toContain('file_path=app%2Fmodels%2Fuser.rb');
+          expect(link.href).not.toContain('old_path');
+          expect(link.href).not.toContain('new_path');
+          expect(link.linked).toBe(true);
+        });
       });
     });
 
@@ -204,17 +221,22 @@ describe('lineLinkAdapter', () => {
       });
     });
 
-    it('only processes line links once when visible', () => {
-      mount();
-      show();
+    describe('when visible', () => {
+      let link;
+      let originalHref;
 
-      const link = getLink();
-      const originalHref = link.href;
+      beforeEach(() => {
+        mount();
+        show();
+        link = getLink();
+        originalHref = link.href;
+        show();
+        show();
+      });
 
-      show();
-      show();
-
-      expect(link.href).toBe(originalHref);
+      it('only processes line links once', () => {
+        expect(link.href).toBe(originalHref);
+      });
     });
 
     it('preserves existing query parameters in the URL', () => {

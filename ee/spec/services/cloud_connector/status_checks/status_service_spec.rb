@@ -3,7 +3,7 @@
 require 'spec_helper'
 require_relative 'probes/test_probe'
 
-RSpec.describe CloudConnector::StatusChecks::StatusService, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::StatusService, feature_category: :duo_service_infra do
   let_it_be(:license) { create(:license) }
   let(:succeeded_probe) { CloudConnector::StatusChecks::Probes::TestProbe.new(success: true) }
   let(:failed_probe) { CloudConnector::StatusChecks::Probes::TestProbe.new(success: false) }
@@ -105,6 +105,74 @@ RSpec.describe CloudConnector::StatusChecks::StatusService, feature_category: :d
             default_probes_without_dap + self_hosted_only_probes + [duo_agent_platform_probe]
           )
         end
+      end
+    end
+
+    context 'with an offline cloud license' do
+      let(:offline_self_hosted_probes) { self_hosted_only_probes + foundational_flows_probes }
+
+      before do
+        allow(license).to receive(:offline_cloud_license?).and_return(true)
+      end
+
+      [nil, ''].each do |url|
+        context "when self-hosted AI Gateway URL is #{url.inspect}" do
+          before do
+            allow(::Gitlab::AiGateway).to receive(:self_hosted_url).and_return(url)
+          end
+
+          it 'uses self-hosted probes' do
+            expect(service.probes).to match(offline_self_hosted_probes)
+          end
+        end
+      end
+
+      context 'when self-hosted AI Gateway URL is set up' do
+        before do
+          allow(::Gitlab::AiGateway).to receive(:self_hosted_url).and_return(ai_gateway_url)
+        end
+
+        it 'uses self-hosted probes' do
+          expect(service.probes).to match(offline_self_hosted_probes)
+        end
+      end
+
+      context 'when self-hosted AI Gateway URL is set up and a feature is vendored' do
+        before do
+          allow(::Gitlab::AiGateway).to receive(:self_hosted_url).and_return(ai_gateway_url)
+          create(:ai_feature_setting, feature: :code_completions, provider: :vendored)
+        end
+
+        it 'uses self-hosted probes and reports the vendored feature' do
+          expect(service.probes).to match(
+            self_hosted_only_probes +
+              [an_instance_of(CloudConnector::StatusChecks::Probes::SelfHosted::VendoredFeaturesProbe)] +
+              foundational_flows_probes
+          )
+        end
+
+        it 'probes only the self-hosted AI Gateway' do
+          allow(::Gitlab::HTTP).to receive(:head)
+          expect(::Gitlab::HTTP).not_to receive(:post)
+
+          failures = service.execute.payload[:probe_results].reject(&:success?).map(&:message)
+
+          expect(::Gitlab::HTTP).to have_received(:head).once
+          expect(failures).to include(
+            'GitLab-managed models are not available with an offline cloud license. ' \
+              'Assign a self-hosted model in Model selection to these features: Code Completion.'
+          )
+        end
+      end
+
+      it 'reports the missing URL without an HTTP request' do
+        allow(::Gitlab::AiGateway).to receive(:self_hosted_url).and_return(nil)
+        expect(::Gitlab::HTTP).not_to receive(:head)
+        expect(::Gitlab::HTTP).not_to receive(:post)
+
+        failures = service.execute.payload[:probe_results].reject(&:success?).map(&:message)
+
+        expect(failures).to include('Local AI Gateway URL is not set. Set it in the GitLab Duo configuration.')
       end
     end
 

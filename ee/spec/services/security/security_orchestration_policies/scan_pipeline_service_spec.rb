@@ -10,9 +10,9 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
     let_it_be(:project) { create(:project, :small_repo, group: group) }
     let_it_be(:user) { create(:user) }
 
-    let(:pipeline_scan_config) { subject[:pipeline_scan] }
-    let(:on_demand_config) { subject[:on_demand] }
-    let(:variables_config) { subject[:variables] }
+    let(:pipeline_scan_config) { execute[:pipeline_scan] }
+    let(:on_demand_config) { execute[:on_demand] }
+    let(:variables_config) { execute[:variables] }
     let(:service) { described_class.new(context, branch: branch, pipeline_source: pipeline_source) }
     let(:context) { Gitlab::Ci::Config::External::Context.new(project: project, user: user) }
     let(:pipeline) { nil }
@@ -83,7 +83,16 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
 
     shared_examples 'returns empty result' do
       it 'returns empty result' do
-        expect(subject.values_at(:pipeline_scan, :on_demand, :variables)).to all(be_empty)
+        expect(execute.values_at(:pipeline_scan, :on_demand, :variables)).to all(be_empty)
+      end
+    end
+
+    context 'when a job_name_suffix is given' do
+      let(:actions) { [{ scan: 'secret_detection' }, { scan: 'sast' }] }
+      let(:service) { described_class.new(context, job_name_suffix: 'profile') }
+
+      it 'suffixes every generated job name', :aggregate_failures do
+        expect(pipeline_scan_config.keys).to include(:'secret-detection-profile-0', :'sast-profile-1')
       end
     end
 
@@ -103,7 +112,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
       it 'does not observe histogram' do
         expect(::Security::SecurityOrchestrationPolicies::ObserveHistogramsService).not_to receive(:measure)
 
-        subject
+        execute
       end
     end
 
@@ -111,6 +120,77 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
       let(:actions) { [{ scan: 'secret_detection' }] }
 
       it_behaves_like 'creates scan jobs', pipeline_scan_job_templates: %w[Jobs/Secret-Detection], variables: { 'secret-detection-0': { 'SECRET_DETECTION_EXCLUDED_PATHS' => '', 'SECRET_DETECTION_HISTORIC_SCAN' => 'false' } }
+    end
+
+    context 'when the action is dependency scanning' do
+      # Injected regardless of which template the action resolves to, so DS_EXCLUDED_PATHS must match the
+      # `excluded_paths` input default in Jobs/Dependency-Scanning.v2.gitlab-ci.yml, which it shadows there.
+      ds_variables = {
+        'DS_EXCLUDED_PATHS' => '**/spec,**/test,**/tests,**/tmp,**/node_modules,**/.bundle,**/vendor,**/.git',
+        'DS_EXCLUDED_ANALYZERS' => ''
+      }
+
+      context 'when no template is specified' do
+        let(:actions) { [{ scan: 'dependency_scanning' }] }
+
+        it_behaves_like 'creates scan jobs',
+          pipeline_scan_job_templates: %w[Jobs/Dependency-Scanning],
+          variables: {
+            'dependency-scanning-0': ds_variables,
+            'gemnasium-dependency-scanning-0': ds_variables,
+            'gemnasium-maven-dependency-scanning-0': ds_variables,
+            'gemnasium-python-dependency-scanning-0': ds_variables
+          }
+      end
+
+      context "when the template is 'v2'" do
+        let(:actions) { [{ scan: 'dependency_scanning', template: 'v2' }] }
+
+        it 'injects the variables into every generated job' do
+          expect(variables_config.keys).to include(:'dependency-scanning-0')
+          expect(variables_config.values).to all(eq(ds_variables))
+        end
+      end
+    end
+
+    context 'when action contains inputs' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:actions) { [{ scan: 'sast', inputs: inputs }] }
+      let(:template_with_inputs) do
+        <<~YAML
+          ---
+          spec:
+            inputs:
+              analyzer_image:
+                default: default-image
+          ---
+          my-job:
+            script: ['echo']
+            image: $[[ inputs.analyzer_image ]]
+        YAML
+      end
+
+      before do
+        finder = instance_double(::TemplateFinder, execute: instance_double(
+          ::Gitlab::Template::GitlabCiYmlTemplate, content: template_with_inputs
+        ))
+        allow(::TemplateFinder).to receive(:build).and_return(finder)
+      end
+
+      where(:inputs, :expected_image) do
+        { analyzer_image: 'custom-image' } | 'custom-image'
+        nil                                | 'default-image'
+        'str'                              | 'default-image'
+        [1]                                | 'default-image'
+        1                                  | 'default-image'
+      end
+
+      with_them do
+        it 'applies hash inputs to the job and ignores other values' do
+          expect(pipeline_scan_config.dig(:'my-job-0', :image)).to eq(expected_image)
+        end
+      end
     end
 
     context 'when action contains variables overriding predefined ones' do
@@ -124,7 +204,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
             .with(actions.first, { 'DEFAULT_SAST_EXCLUDED_PATHS' => 'spec, test, tests, tmp', 'SAST_EXCLUDED_ANALYZERS' => 'semgrep', 'SAST_EXCLUDED_PATHS' => 'spec, test, tests, tmp, other_location', 'ADVANCED_SAST_PARTIAL_SCAN' => 'false' }, context, 0).and_call_original
         end
 
-        subject
+        execute
       end
     end
 
@@ -140,7 +220,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
               .with(actions.first, { 'SECRET_DETECTION_HISTORIC_SCAN' => 'false', 'SECRET_DETECTION_EXCLUDED_PATHS' => '' }, context, 0).and_call_original
           end
 
-          subject
+          execute
         end
       end
 
@@ -159,7 +239,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
               .with(actions.first, { 'SECRET_DETECTION_HISTORIC_SCAN' => 'true', 'SECRET_DETECTION_EXCLUDED_PATHS' => '' }, context, 0).and_call_original
           end
 
-          subject
+          execute
         end
       end
     end
@@ -175,7 +255,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
               .with(actions.first, { 'SECRET_DETECTION_HISTORIC_SCAN' => 'false', 'SECRET_DETECTION_EXCLUDED_PATHS' => '' }, context, 0).and_call_original
           end
 
-          subject
+          execute
         end
       end
 
@@ -185,15 +265,30 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
         let(:previous_sha) { OpenSSL::Digest.hexdigest('SHA256', 'previous') }
         let(:pipeline_source) { :security_orchestration_policy }
 
-        context 'when no previous pipeline was executed for that source' do
+        shared_examples 'runs a historic scan' do
           it 'sets the value for SECRET_DETECTION_HISTORIC_SCAN to true' do
             expect_next_instance_of(::Security::SecurityOrchestrationPolicies::CiConfigurationService) do |ci_configuration_service|
               expect(ci_configuration_service).to receive(:execute).once
                 .with(actions.first, { 'SECRET_DETECTION_HISTORIC_SCAN' => 'true', 'SECRET_DETECTION_EXCLUDED_PATHS' => '' }, context, 0).and_call_original
             end
 
-            subject
+            execute
           end
+        end
+
+        shared_examples 'scans the commits since the previous scan' do
+          it 'sets the value for SECRET_DETECTION_LOG_OPTIONS to proper range' do
+            expect_next_instance_of(::Security::SecurityOrchestrationPolicies::CiConfigurationService) do |ci_configuration_service|
+              expect(ci_configuration_service).to receive(:execute).once
+                .with(actions.first, { 'SECRET_DETECTION_HISTORIC_SCAN' => 'false', 'SECRET_DETECTION_EXCLUDED_PATHS' => '', 'SECRET_DETECTION_LOG_OPTIONS' => "#{previous_sha}..#{current_sha}" }, context, 0).and_call_original
+            end
+
+            execute
+          end
+        end
+
+        context 'when no previous pipeline was executed for that source' do
+          it_behaves_like 'runs a historic scan'
         end
 
         context 'when there is a pipeline was executed for that source' do
@@ -203,13 +298,56 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanPipelineService,
               scan_type: 'secret_detection', project: project, pipeline: previous_pipeline)
           end
 
-          it 'sets the value for SECRET_DETECTION_LOG_OPTIONS to propper range' do
-            expect_next_instance_of(::Security::SecurityOrchestrationPolicies::CiConfigurationService) do |ci_configuration_service|
-              expect(ci_configuration_service).to receive(:execute).once
-                .with(actions.first, { 'SECRET_DETECTION_HISTORIC_SCAN' => 'false', 'SECRET_DETECTION_EXCLUDED_PATHS' => '', 'SECRET_DETECTION_LOG_OPTIONS' => "#{previous_sha}..#{current_sha}" }, context, 0).and_call_original
+          it_behaves_like 'scans the commits since the previous scan'
+
+          context 'when its scan did not succeed' do
+            before do
+              security_scan.update!(status: :job_failed)
             end
 
-            subject
+            it_behaves_like 'runs a historic scan'
+          end
+
+          context 'when its scan is of another scan type' do
+            before do
+              security_scan.update!(scan_type: :sast)
+            end
+
+            it_behaves_like 'runs a historic scan'
+          end
+
+          context 'when a newer pipeline has a failed secret detection scan' do
+            before do
+              newer_pipeline = create(:ci_pipeline, project: project, ref: project.default_branch_or_main, source: :security_orchestration_policy)
+              create(:security_scan, build: create(:ci_build, pipeline: newer_pipeline), status: :job_failed,
+                scan_type: 'secret_detection', project: project, pipeline: newer_pipeline)
+            end
+
+            it_behaves_like 'scans the commits since the previous scan'
+
+            context 'when a batch holds one pipeline' do
+              before do
+                stub_const("#{described_class}::LAST_SCAN_PIPELINE_BATCH_SIZE", 1)
+              end
+
+              it_behaves_like 'scans the commits since the previous scan'
+            end
+
+            context 'when the previous pipeline was not created by a scan execution policy' do
+              before do
+                previous_pipeline.update!(source: :push)
+              end
+
+              it_behaves_like 'runs a historic scan'
+
+              context 'when a batch holds one pipeline' do
+                before do
+                  stub_const("#{described_class}::LAST_SCAN_PIPELINE_BATCH_SIZE", 1)
+                end
+
+                it_behaves_like 'runs a historic scan'
+              end
+            end
           end
         end
       end

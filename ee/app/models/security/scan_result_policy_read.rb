@@ -2,7 +2,6 @@
 
 module Security
   class ScanResultPolicyRead < ApplicationRecord
-    include EachBatch
     include ::Gitlab::Utils::StrongMemoize
     include ::GitlabSubscriptions::SubscriptionHelper
 
@@ -54,7 +53,13 @@ module Security
       where(approval_policy_rule: approval_policy_rules)
     }
     scope :for_policy_index, ->(policy_index) { where(orchestration_policy_idx: policy_index) }
-    scope :for_rule_index, ->(rule_index) { where(rule_idx: rule_index) }
+    scope :with_stale_policy_index, -> do
+      joins(approval_policy_rule: :security_policy)
+        .where('scan_result_policies.orchestration_policy_idx <> security_policies.policy_index')
+        .select('scan_result_policies.*', 'security_policies.policy_index AS current_policy_index')
+    end
+    # NO KEY UPDATE serialises realigns without blocking FK checks of MR syncs inserting rules for these reads.
+    scope :locked_for_realign, -> { lock('FOR NO KEY UPDATE OF scan_result_policies') }
     scope :targeting_commits, -> { where.not(commits: nil) }
     scope :preload_approval_policy_rule, -> { preload(:approval_policy_rule) }
     scope :blocking_branch_modification, -> do
@@ -62,12 +67,6 @@ module Security
     end
     scope :prevent_pushing_and_force_pushing, -> do
       where("project_approval_settings->>'prevent_pushing_and_force_pushing' = 'true'")
-    end
-    scope :without_warn_mode_policy, -> do
-      left_joins(approval_policy_rule: :security_policy)
-        .where(
-          "approval_policy_rule_id IS NULL OR (security_policies.content->>'enforcement_type' IS DISTINCT FROM ?)",
-          Security::Policy::ENFORCEMENT_TYPE_WARN)
     end
 
     def fail_open?
@@ -94,6 +93,10 @@ module Security
 
     def bot_message_disabled?
       send_bot_message['enabled'] == false
+    end
+
+    def bot_message_internal?
+      send_bot_message['visibility'] == 'internal'
     end
 
     def approval_policy_rule

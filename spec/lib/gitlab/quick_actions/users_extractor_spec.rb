@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::QuickActions::UsersExtractor do
+RSpec.describe Gitlab::QuickActions::UsersExtractor, feature_category: :team_planning do
   subject(:extractor) { described_class.new(current_user, project: project, group: group, target: target, text: text) }
 
   let_it_be(:current_user) { create(:user) }
@@ -84,7 +84,7 @@ RSpec.describe Gitlab::QuickActions::UsersExtractor do
       let(:text) { group.to_reference }
 
       it 'reports an error' do
-        [pancakes, waffles].each { group.add_developer(_1) }
+        [pancakes, waffles].each { |user| group.add_developer(user) }
 
         expect { extractor.execute }.to raise_error(described_class::MissingError, include('breakfast-foods'))
       end

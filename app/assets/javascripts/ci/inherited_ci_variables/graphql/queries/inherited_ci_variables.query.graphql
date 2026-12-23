@@ -1,9 +1,14 @@
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 
-query getInheritedCiVariables($after: String, $first: Int, $fullPath: ID!) {
+query getInheritedCiVariables(
+  $after: String
+  $first: Int
+  $fullPath: ID!
+  $sort: CiGroupVariablesSort = KEY_ASC
+) {
   project(fullPath: $fullPath) {
     id
-    inheritedCiVariables(after: $after, first: $first) {
+    inheritedCiVariables(after: $after, first: $first, sort: $sort) {
       pageInfo {
         ...PageInfo
       }

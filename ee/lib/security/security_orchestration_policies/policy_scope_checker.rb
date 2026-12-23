@@ -95,7 +95,6 @@ module Security
       end
 
       def security_attributes_scope_enabled?(configuration)
-        return false unless Feature.enabled?(:security_attributes_policy_scope, project.group)
         return false unless configuration
 
         configuration.experiment_enabled?(:security_attributes_policy_scope)

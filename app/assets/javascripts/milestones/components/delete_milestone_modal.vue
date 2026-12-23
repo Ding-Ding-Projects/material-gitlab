@@ -1,8 +1,8 @@
 <script>
 import { GlSprintf, GlModal } from '@gitlab/ui';
+import { HTTP_STATUS_NOT_FOUND } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_NOT_FOUND } from '~/lib/utils/http_status';
 import { visitUrl, stripPathTail } from '~/lib/utils/url_utility';
 import { __, n__, s__, sprintf } from '~/locale';
 import eventHub from '../event_hub';

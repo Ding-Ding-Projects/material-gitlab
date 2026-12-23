@@ -44,8 +44,6 @@ export const formType = {
   edit: 'edit',
 };
 
-export const INCIDENT = 'INCIDENT';
-
 export const flashAnimationDuration = 2000;
 
 export const boardQuery = {
@@ -104,23 +102,18 @@ export const listIssuablesQueries = {
       confidential: false,
       closedAt: null,
       dueDate: null,
-      emailsEnabled: true,
       hidden: false,
-      humanTimeEstimate: null,
-      humanTotalTimeSpent: null,
       id: 'gid://gitlab/Issue/-1',
       iid: '-1',
       labels: { nodes: [], __typename: 'LabelConnection' },
       milestone: null,
       referencePath: '',
-      relativePosition: null,
-      severity: 'UNKNOWN',
       timeEstimate: 0,
       title: '',
       titleHtml: '',
-      totalTimeSpent: 0,
       type: 'ISSUE',
       webUrl: '',
+      webPath: '',
       weight: null,
       workItemType: {
         id: 'gid://gitlab/WorkItems::Type/-1',
@@ -136,17 +129,20 @@ export const listIssuablesQueries = {
 export const FilterFields = {
   [TYPE_ISSUE]: [
     'assigneeUsername',
+    'assigneeUsernames',
     'assigneeWildcardId',
     'authorUsername',
+    'authorUsernames',
     'confidential',
     'labelName',
+    'labelNames',
     'milestoneTitle',
     'milestoneWildcardId',
     'myReactionEmoji',
     'releaseTag',
     'search',
-    'types',
     'weight',
+    'workItemTypeIds',
     'status',
   ],
 };
@@ -175,11 +171,6 @@ export const MilestoneIDs = {
   NONE: 0,
   ANY: -1,
 };
-
-export default {
-  ListType,
-};
-
 export const DEFAULT_BOARD_LIST_ITEMS_SIZE = 10;
 
 export const BOARD_CARD_MOVE_TO_POSITIONS_START_OPTION = s__('Boards|Move to start of list');

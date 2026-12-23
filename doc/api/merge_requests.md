@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for merge requests in GitLab.
 title: Merge requests API
 ---
@@ -20,7 +20,6 @@ title: Merge requests API
 - `reference` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) in GitLab 12.7.
 - `merged_by` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/350534) in GitLab 14.7.
 - `merge_status` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204) in favor of `detailed_merge_status` in GitLab 15.6.
-- `with_merge_status_recheck` [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115948) in GitLab 15.11 [with a feature flag](../administration/feature_flags/_index.md) named `restrict_merge_status_recheck` to be ignored for requests from users with insufficient permissions. Disabled by default.
 - `approvals_before_merge` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119503) in GitLab 16.0.
 - `merge_user_id` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) in GitLab 17.0.
 - `merge_user_username` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) in GitLab 17.0.
@@ -29,6 +28,7 @@ title: Merge requests API
 - `security_policy_violations` [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/473704) in GitLab 18.4. Feature flag `policy_mergability_check` removed.
 - `draft` filter parameter [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) in GitLab 19.0.
 - `wip` filter parameter [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) in GitLab 19.0.
+- `author.bot` response attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256381/) in GitLab 19.5.
 
 {{< /history >}}
 
@@ -100,7 +100,7 @@ Supported attributes:
 | `not`                       | hash          | No       | Returns merge requests that do not match the parameters supplied. Accepts: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
 | `order_by`                  | string        | No       | Returns merge requests ordered by `created_at`, `updated_at`, `merged_at` ([introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052) in GitLab 17.2), `label_priority`, `priority`, `milestone_due`, `popularity`, or `title` fields. Default is `created_at`. |
 | `reviewer_id`               | integer or string | No   | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given user `id`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_username`. |
-| `reviewer_username`         | string        | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_id`. |
+| `reviewer_username`         | string        | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. Mutually exclusive with `reviewer_id`. |
 | `scope`                     | string        | No       | Returns merge requests for the given scope: `created_by_me`, `assigned_to_me`, `reviews_for_me`, or `all`. `reviews_for_me` returns merge requests where the current user is assigned as a reviewer. Defaults to `created_by_me`. |
 | `search`                    | string        | No       | Search merge requests against their `title` and `description`. Combine with `in` attribute. |
 | `sort`                      | string        | No       | Returns merge requests sorted in `asc` or `desc` order. Default is `desc`. |
@@ -113,7 +113,7 @@ Supported attributes:
 | `draft`                         | boolean        | No       | Filter merge requests by their `draft` status. `true` returns only draft merge requests, `false` returns non-draft merge requests. Mutually exclusive with `wip`. |
 | `wip`                           | string         | No       | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) in GitLab 19.0. Use `draft` instead. Filter merge requests by their `wip` status. `yes` returns only draft merge requests, `no` returns non-draft merge requests. |
 | `with_labels_details`       | boolean       | No       | If `true`, response returns more details for each label in labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`. |
-| `with_merge_status_recheck` | boolean       | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. Enable the `restrict_merge_status_recheck` [feature flag](../administration/feature_flags/_index.md) to ignore this attribute when requested by users without the Developer, Maintainer, or Owner role. |
+| `with_merge_status_recheck` | boolean       | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. GitLab ignores this attribute when it is requested by users without the Developer, Maintainer, or Owner role. |
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes). If `view` is set to `simple`,
 returns a subset of fields. Otherwise, response attributes include:
@@ -135,6 +135,7 @@ returns a subset of fields. Otherwise, response attributes include:
 | `assignees.web_url`                      | string   | Full URL to the assignee's profile page. |
 | `author[]`                               | object   | Object with information about the user who created the merge request. |
 | `author.avatar_url`                      | string   | Full URL to the author's avatar image. |
+| `author.bot`                             | boolean  | If `true`, the author is a bot. For a list of bot account types, see [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26). |
 | `author.id`                              | integer  | The unique ID of the user who created the merge request. |
 | `author.locked`                          | boolean  | If `true`, the author's account is locked due to failed authentication attempts, and they cannot sign in until the lock expires or an administrator unlocks the account. |
 | `author.name`                            | string   | Display name of the author. Might be redacted, based on current user's permissions. |
@@ -195,7 +196,7 @@ returns a subset of fields. Otherwise, response attributes include:
 | `milestone.title`                        | string   | Name of the milestone. |
 | `milestone.updated_at`                   | dateTime | Timestamp when the milestone was last updated. |
 | `milestone.web_url`                      | string   | Full web URL to view the milestone. |
-| `prepared_at`                            | dateTime | Timestamp of when the merge request was prepared. This field populates one time, only after all the [preparation steps](#preparation-steps) complete, and is not updated if more changes are added. |
+| `prepared_at`                            | dateTime | Timestamp of when the merge request was prepared. This field populates one time, after the [preparation steps](#preparation-steps) are complete or scheduled, and is not updated if more changes are added. |
 | `project_id`                             | integer  | The ID of the project containing the merge request. |
 | `reference`                              | string   | Deprecated. Use `references` instead. |
 | `references[]`                           | object   | Object with all internal references of the merge request. |
@@ -285,6 +286,7 @@ Example response:
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -421,7 +423,7 @@ Supported attributes:
 | `not`                           | hash           | No       | Returns merge requests that do not match the parameters supplied. Accepts: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
 | `order_by`                      | string         | No       | Returns merge requests ordered by `created_at`, `updated_at`, `merged_at` ([introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052) in GitLab 17.2), `label_priority`, `priority`, `milestone_due`, `popularity`, or `title` fields. Default is `created_at`. |
 | `reviewer_id`                   | integer or string | No    | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given user `id`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_username`.  |
-| `reviewer_username`             | string         | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_id`. |
+| `reviewer_username`             | string         | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. Mutually exclusive with `reviewer_id`. |
 | `scope`                         | string         | No       | Returns merge requests for the given scope: `created_by_me`, `assigned_to_me`, `reviews_for_me`, or `all`. `reviews_for_me` returns merge requests where the current user is assigned as a reviewer. Defaults to `all`. |
 | `search`                        | string         | No       | Search merge requests against their `title` and `description`. Combine with `in` attribute. |
 | `sort`                          | string         | No       | Returns merge requests sorted in `asc` or `desc` order. Default is `desc`. |
@@ -434,7 +436,7 @@ Supported attributes:
 | `draft`                     | boolean           | No       | Filter merge requests by their `draft` status. `true` returns only draft merge requests, `false` returns non-draft merge requests. Mutually exclusive with `wip`. |
 | `wip`                       | string            | No       | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) in GitLab 19.0. Use `draft` instead. Filter merge requests by their `wip` status. `yes` returns only draft merge requests, `no` returns non-draft merge requests. |
 | `with_labels_details`           | boolean        | No       | If `true`, response returns more details for each label in labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`. |
-| `with_merge_status_recheck`     | boolean        | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. Enable the `restrict_merge_status_recheck` [feature flag](../administration/feature_flags/_index.md) to ignore this attribute when requested by users without the Developer, Maintainer, or Owner role. |
+| `with_merge_status_recheck`     | boolean        | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. GitLab ignores this attribute when it is requested by users without the Developer, Maintainer, or Owner role. |
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -447,6 +449,7 @@ response attributes:
 | `[].assignee`                      | object   | First assignee of the merge request. |
 | `[].assignees`                     | array    | Assignees of the merge request. |
 | `[].author`                        | object   | User who created this merge request. |
+| `[].author.bot`                    | boolean  | If `true`, the author is a bot. For a list of bot account types, see [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26). |
 | `[].blocking_discussions_resolved` | boolean  | Indicates if all discussions are resolved only if all are required before the merge request can be merged. |
 | `[].closed_at`                     | datetime | Timestamp of when the merge request was closed. |
 | `[].closed_by`                     | object   | User who closed this merge request. |
@@ -466,7 +469,7 @@ response attributes:
 | `[].merged_at`                     | datetime | Timestamp of when the merge request was merged. |
 | `[].merged_by`                     | object   | User who merged this merge request or set it to auto-merge. [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/350534) in GitLab 14.7, and scheduled for removal in [API version 5](https://gitlab.com/groups/gitlab-org/-/work_items/8115). Use `merge_user` instead. <!-- Do not remove line until field is actually removed --> |
 | `[].milestone`                     | object   | Milestone of the merge request. |
-| `[].prepared_at`                   | datetime | Timestamp of when the merge request was prepared. This field is populated one time, only after all the [preparation steps](#preparation-steps) are completed, and is not updated if more changes are added. |
+| `[].prepared_at`                   | datetime | Timestamp of when the merge request was prepared. This field populates one time, after the [preparation steps](#preparation-steps) are complete or scheduled, and is not updated if more changes are added. |
 | `[].project_id`                    | integer  | ID of the project where the merge request resides. Always equal to `target_project_id`. |
 | `[].reference`                     | string   | Internal reference of the merge request. Returned in shortened format by default. [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) in GitLab 12.7, and scheduled for removal in [API version 5](https://gitlab.com/groups/gitlab-org/-/work_items/8115). Use `references` instead. <!-- Do not remove line until field is actually removed --> |
 | `[].references`                    | object   | Internal references of the merge request. Includes `short`, `relative`, and `full` references. `references.relative` is relative to the merge request's group or project. When fetched from the merge request's project, `relative` and `short` formats are identical. When requested across groups or projects, `relative` and `full` formats are identical. |
@@ -540,6 +543,7 @@ Example response:
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -675,7 +679,7 @@ Supported attributes:
 | `not`                       | hash              | No       | Returns merge requests that do not match the parameters supplied. Accepts: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
 | `order_by`                  | string            | No       | Returns merge requests ordered by `created_at`, `updated_at`, `merged_at` ([introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052) in GitLab 17.2), `label_priority`, `priority`, `milestone_due`, `popularity`, or `title` fields. Default is `created_at`. |
 | `reviewer_id`               | integer or string | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given user `id`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_username`. |
-| `reviewer_username`         | string            | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. `None` returns merge requests with no reviewers. `Any` returns merge requests with any reviewer. Mutually exclusive with `reviewer_id`. |
+| `reviewer_username`         | string            | No       | Returns merge requests which have the user as a [reviewer](../user/project/merge_requests/reviews/_index.md) with the given `username`. Mutually exclusive with `reviewer_id`. |
 | `scope`                     | string            | No       | Returns merge requests for the given scope: `created_by_me`, `assigned_to_me`, `reviews_for_me`, or `all`. `reviews_for_me` returns merge requests where the current user is assigned as a reviewer. Defaults to `all`. |
 | `search`                    | string            | No       | Search merge requests against their `title` and `description`. Combine with `in` attribute. |
 | `sort`                      | string            | No       | Returns merge requests sorted in `asc` or `desc` order. Default is `desc`. |
@@ -689,7 +693,7 @@ Supported attributes:
 | `draft`                     | boolean           | No       | Filter merge requests by their `draft` status. `true` returns only draft merge requests, `false` returns non-draft merge requests. Mutually exclusive with `wip`. |
 | `wip`                       | string            | No       | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) in GitLab 19.0. Use `draft` instead. Filter merge requests by their `wip` status. `yes` returns only draft merge requests, `no` returns non-draft merge requests. |
 | `with_labels_details`       | boolean           | No       | If `true`, response returns more details for each label in labels field: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. Default is `false`. |
-| `with_merge_status_recheck` | boolean           | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. Enable the `restrict_merge_status_recheck` [feature flag](../administration/feature_flags/_index.md) to ignore this attribute when requested by users without the Developer, Maintainer, or Owner role. |
+| `with_merge_status_recheck` | boolean           | No       | If `true`, this projection requests (but does not guarantee) an asynchronous recalculation of the `merge_status` field. GitLab ignores this attribute when it is requested by users without the Developer, Maintainer, or Owner role. |
 
 In the response, `group_id` represents the ID of the group containing the project where the merge request resides.
 
@@ -713,6 +717,7 @@ returns a subset of fields. Otherwise, response attributes include:
 | `assignees.web_url`                      | string   | Full URL to the assignee's profile page. |
 | `author[]`                               | object   | Object with information about the user who created the merge request. |
 | `author.avatar_url`                      | string   | Full URL to the author's avatar image. |
+| `author.bot`                             | boolean  | If `true`, the author is a bot. For a list of bot account types, see [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26). |
 | `author.id`                              | integer  | The unique ID of the user who created the merge request. |
 | `author.locked`                          | boolean  | If `true`, the author's account is locked due to failed authentication attempts, and they cannot sign in until the lock expires or an administrator unlocks the account. |
 | `author.name`                            | string   | Display name of the author. Might be redacted, based on current user's permissions. |
@@ -772,7 +777,7 @@ returns a subset of fields. Otherwise, response attributes include:
 | `milestone.title`                        | string   | Name of the milestone. |
 | `milestone.updated_at`                   | dateTime | Timestamp when the milestone was last updated. |
 | `milestone.web_url`                      | string   | Full web URL to view the milestone. |
-| `prepared_at`                            | dateTime | Timestamp of when the merge request was prepared. This field populates one time, only after all the [preparation steps](#preparation-steps) complete, and is not updated if more changes are added. |
+| `prepared_at`                            | dateTime | Timestamp of when the merge request was prepared. This field populates one time, after the [preparation steps](#preparation-steps) are complete or scheduled, and is not updated if more changes are added. |
 | `project_id`                             | integer  | The ID of the project containing the merge request. |
 | `reference`                              | string   | Deprecated. Use `references` instead. |
 | `references[]`                           | object   | Object with all internal references of the merge request. |
@@ -861,6 +866,7 @@ Example response:
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -995,6 +1001,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes). Other p
 | `assignees.web_url`                                         | string   | Full URL to the assignee's profile page. |
 | `author[]`                                                  | object   | Object with information about the user who created the merge request. |
 | `author.avatar_url`                                         | string   | Full URL to the author's avatar image. |
+| `author.bot`                                                | boolean  | If `true`, the author is a bot. For a list of bot account types, see [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26). |
 | `author.id`                                                 | integer  | The unique ID of the user who created the merge request. |
 | `author.locked`                                             | boolean  | If `true`, the author's account is locked due to failed authentication attempts, and they cannot sign in until the lock expires or an administrator unlocks the account. |
 | `author.name`                                               | string   | Display name of the author. Might be redacted, based on current user's permissions. |
@@ -1092,6 +1099,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes). Other p
 | `labels.text_color`                                         | string   | If `with_labels_details` is `true`, the text color for the label. |
 | `latest_build_finished_at`                                  | datetime | Timestamp of when the latest build for the merge request finished. |
 | `latest_build_started_at`                                   | datetime | Timestamp of when the latest build for the merge request started. |
+| `lock_version`                                              | integer  | Version of the merge request's title and description, incremented when either changes. Use with the `lock_version` attribute when you [update a merge request](#update-a-merge-request). [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/639799) in GitLab 19.7. |
 | `merge_after`                                               | dateTime | If set, timestamp after which the merge request can be merged. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/510992) in GitLab 17.8. |
 | `merge_commit_sha`                                          | string   | If set, the SHA of the merge request commit. Returns `null` until merged. |
 | `merge_error`                                               | string   | If set, the error message shown when a merge fails. To check mergeability, use `detailed_merge_status` instead. |
@@ -1115,7 +1123,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes). Other p
 | `milestone.updated_at`                                      | dateTime | Timestamp when the milestone was last updated. |
 | `milestone.web_url`                                         | string   | Full web URL to view the milestone. |
 | `pipeline[]`                                                | object   | Pipeline running on the branch HEAD of the merge request. Consider using `head_pipeline` instead, as it contains more information. |
-| `prepared_at`                                               | dateTime | Timestamp of when the merge request was prepared. This field populates one time, only after all the [preparation steps](#preparation-steps) complete, and is not updated if more changes are added. |
+| `prepared_at`                                               | dateTime | Timestamp of when the merge request was prepared. This field populates one time, after the [preparation steps](#preparation-steps) are complete or scheduled, and is not updated if more changes are added. |
 | `project_id`                                                | integer  | The ID of the project containing the merge request. |
 | `rebase_in_progress`                                        | boolean  | If `true`, Sidekiq is running a rebase operation on this branch. |
 | `reference`                                                 | string   | Deprecated. Use `references` instead. [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) in GitLab 12.7, and scheduled for removal in [API version 5](https://gitlab.com/groups/gitlab-org/-/work_items/8115). Use `references` instead. <!-- Do not remove line until field is actually removed --> |
@@ -1187,6 +1195,7 @@ Example response:
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 4155490,
     "username": "marcel.amirault",
     "name": "Marcel Amirault",
@@ -1349,13 +1358,21 @@ Use `detailed_merge_status` instead of `merge_status` to account for all potenti
 
 ### Preparation steps
 
-The `prepared_at` field populates one time, only after these steps complete:
+The `prepared_at` field populates one time, after these steps complete:
 
 - Create the diff.
+- Link all Git LFS objects.
+
+The `prepared_at` field might populate before these steps complete in the background:
+
 - Create the pipelines.
 - Check mergeability.
-- Link all Git LFS objects.
 - Send notifications.
+
+To check the status of pipeline creation and the mergeability check:
+
+- In the response for [a single merge request](#retrieve-a-merge-request), use the `head_pipeline` and `detailed_merge_status` attributes.
+- In merge request webhook payloads, use the `head_pipeline_id` and `detailed_merge_status` attributes.
 
 The `prepared_at` field does not update if more changes are added to the merge request.
 
@@ -1411,6 +1428,15 @@ Supported attributes:
 |---------------------|-------------------|----------|-------------|
 | `id`                | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | integer           | Yes      | The internal ID of the merge request. |
+
+If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
+response attributes:
+
+| Attribute    | Type     | Description |
+|--------------|----------|-------------|
+| `created_at` | datetime | When the user became a reviewer of the merge request. |
+| `state`      | string   | Review state of the reviewer. Possible values: `unreviewed`, `review_started`, `reviewed`, `requested_changes`, `approved`, `unapproved`, or `review_failed`. Only the GitLab Duo Code Review bot can have the `review_failed` state. |
+| `user`       | object   | The reviewer. |
 
 Example response:
 
@@ -1578,6 +1604,7 @@ Example response:
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 2,
         "username": "aiguy123",
         "name": "AI GUY",
@@ -1688,6 +1715,7 @@ Example response:
       "upvotes": 1,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 2,
         "username": "aiguy123",
         "name": "AI GUY",
@@ -1798,7 +1826,7 @@ Supported attributes:
 
 | Attribute           | Type              | Required | Description |
 |---------------------|-------------------|----------|-------------|
-| `id`                | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) owned by the authenticated user. |
+| `id`                | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | integer           | Yes      | The internal ID of the merge request. |
 | `block_id`          | integer           | Yes      | The ID of the block. |
 
@@ -1827,7 +1855,7 @@ Supported attributes:
 
 | Attribute                    | Type              | Required    | Description |
 |------------------------------|-------------------|-------------|-------------|
-| `id`                         | integer or string | Yes         | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) owned by the authenticated user. |
+| `id`                         | integer or string | Yes         | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `merge_request_iid`          | integer           | Yes         | The internal ID of the merge request to be blocked. |
 | `blocking_merge_request_id`  | integer           | Conditional | The global ID of the blocking merge request. Required if `blocking_merge_request_iid` is not provided. |
 | `blocking_merge_request_iid` | integer           | Conditional | The IID of the blocking merge request. Required if `blocking_merge_request_id` is not provided. |
@@ -1891,6 +1919,7 @@ Example response:
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 2,
       "username": "aiguy123",
       "name": "AI GUY",
@@ -2047,6 +2076,7 @@ Example response:
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 40,
         "username": "i-user-0-1720208283",
         "name": "I User0",
@@ -2120,6 +2150,7 @@ Example response:
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 1,
         "username": "root",
         "name": "Administrator",
@@ -2180,13 +2211,26 @@ Example response:
 
 ## Retrieve merge request changes
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270291) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `merge_requests_read_diffs_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
 > [!warning]
 > This endpoint was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/322117) in GitLab 15.7
 > and [is scheduled for removal](rest/deprecations.md) in API v5. Use the
 > [list merge request diffs](#list-merge-request-diffs) endpoint instead.
 > <!-- Do not remove line until endpoint is actually removed -->
 
+<!-- -->
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Retrieve information about a merge request, including its files and changes.
+
+Requests to this endpoint count toward the [merge request diff read rate limit](../rate_limits/_index.md#api-and-rails-console).
 
 ```plaintext
 GET /projects/:id/merge_requests/:merge_request_iid/changes
@@ -2225,6 +2269,7 @@ Example response:
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "name": "Chad Hamill",
     "username": "jarrett",
     "id": 5,
@@ -2308,7 +2353,7 @@ Example response:
     "new_path": "VERSION",
     "a_mode": "100644",
     "b_mode": "100644",
-    "diff": "@@ -1 +1 @@\ -1.9.7\ +1.9.8",
+    "diff": "@@ -1 +1 @@\n-1.9.7\n+1.9.8",
     "new_file": false,
     "renamed_file": false,
     "deleted_file": false
@@ -2323,10 +2368,16 @@ Example response:
 {{< history >}}
 
 - `collapsed` and `too_large` response attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633) in GitLab 18.4.
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270291) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `merge_requests_read_diffs_rate_limit_enforce`. Disabled by default.
 
 {{< /history >}}
 
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 List diffs of the files changed in a merge request.
+
+Requests to this endpoint count toward the [merge request diff read rate limit](../rate_limits/_index.md#api-and-rails-console).
 
 ```plaintext
 GET /projects/:id/merge_requests/:merge_request_iid/diffs
@@ -2375,7 +2426,7 @@ Example response:
     "new_path": "README",
     "a_mode": "100644",
     "b_mode": "100644",
-    "diff": "@@ -1 +1 @@\ -Title\ +README",
+    "diff": "@@ -1 +1 @@\n-Title\n+README",
     "collapsed": false,
     "too_large": false,
     "new_file": false,
@@ -2388,7 +2439,7 @@ Example response:
     "new_path": "VERSION",
     "a_mode": "100644",
     "b_mode": "100644",
-    "diff": "@@\ -1.9.7\ +1.9.8",
+    "diff": "@@\n-1.9.7\n+1.9.8",
     "collapsed": false,
     "too_large": false,
     "new_file": false,
@@ -2405,7 +2456,18 @@ Example response:
 
 ## Show merge request raw diffs
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270291) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `merge_requests_read_diffs_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Show raw diffs of the files changed in a merge request.
+
+Requests to this endpoint count toward the [merge request diff read rate limit](../rate_limits/_index.md#api-and-rails-console).
 
 ```plaintext
 GET /projects/:id/merge_requests/:merge_request_iid/raw_diffs
@@ -2517,6 +2579,7 @@ Supported attributes:
 |---------------------|-------------------|----------|-------------|
 | `id`                | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | integer           | Yes      | The internal ID of the merge request. |
+| `async`             | boolean           | No       | If `true`, creates the pipeline asynchronously and returns `202 Accepted` without the pipeline in the response. Pipeline creation can still fail after the `202` response. Default is `false`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/161407) in GitLab 17.3. |
 
 Example response:
 
@@ -2608,6 +2671,7 @@ Example response:
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -2720,7 +2784,23 @@ For important notes on response data, see [single merge request response notes](
 
 ## Update a merge request
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270214) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `merge_requests_update_rate_limit`. Disabled by default.
+- `lock_version` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/639799) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Update an existing merge request.
+
+By default, this endpoint is rate limited to 600 requests every minute for each user.
+The limit is shared with other ways of updating merge requests, like GraphQL and the UI.
+Administrators can change the limit with the `merge_requests_update_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 PUT /projects/:id/merge_requests/:merge_request_iid
@@ -2738,6 +2818,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid
 | `description`              | string            | No       | Description of the merge request. Limited to 1,048,576 characters. |
 | `discussion_locked`        | boolean           | No       | Flag indicating if the merge request's discussion is locked. Only project members can add, edit, or resolve comments to locked discussions. |
 | `labels`                   | string            | No       | Comma-separated label names for a merge request. Set to an empty string to unassign all labels. If a label does not already exist, this creates a new project label and assigns it to the merge request. |
+| `lock_version`             | integer           | No       | The `lock_version` of the merge request when you last retrieved it. If the title or description changed after that, requests that change the title or description return `409 Conflict`. If not provided, the update is applied without this check. |
 | `merge_after`              | string            | No       | Date after which the merge request can be merged. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/510992) in GitLab 17.8. |
 | `milestone_id`             | integer           | No       | The global ID of a milestone to assign the merge request to. Set to `0` or provide an empty value to unassign a milestone. Mutually exclusive with `milestone`. |
 | `milestone`                | string            | No       | The title of a project or ancestor-group milestone to assign the merge request to. Matched exactly (case-sensitive). Mutually exclusive with `milestone_id`. |
@@ -2746,10 +2827,15 @@ PUT /projects/:id/merge_requests/:merge_request_iid
 | `reviewer_ids`             | integer array     | No       | The ID of the users set as a reviewer to the merge request. Set the value to `0` or provide an empty value to unset all reviewers. |
 | `squash`                   | boolean           | No       | If `true`, squash all commits into a single commit on merge. When not provided, defaults to the [project's squash option setting](../user/project/merge_requests/squash_and_merge.md#configure-squash-options-for-a-project). If the project is configured to **Require** or **Do not allow** squashing, that setting takes precedence at merge time. |
 | `state_event`              | string            | No       | New state (close/reopen). |
-| `target_branch`            | string            | No       | The target branch. |
+| `target_branch`            | string            | No       | The target branch. Ignored if the merge request is merged. |
 | `title`                    | string            | No       | Title of MR. |
 
-Must include at least one non-required attribute.
+Must include at least one non-required attribute other than `lock_version`.
+
+The `lock_version` protects only the title and description. It increments only when one of them
+changes, so changes to other attributes, like labels or reviewers, don't cause conflicts.
+If you receive a `409 Conflict`, retrieve the merge request again and retry the update with the
+new `lock_version`. Label and state changes in the same request might already be applied.
 
 Example response:
 
@@ -2768,6 +2854,7 @@ Example response:
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -2977,6 +3064,7 @@ Example response:
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3103,6 +3191,12 @@ Example response:
 
 ## Merge to default merge ref path
 
+{{< history >}}
+
+- [Rate limit](../rate_limits/_index.md) `merge_requests_merge_ref_limit` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270070) in GitLab 19.7.
+
+{{< /history >}}
+
 Merge the changes between the merge request source and target branches into `refs/merge-requests/:iid/merge`
 ref, of the target project repository, if possible. This ref has the state the target branch would have if
 a regular merge action was taken.
@@ -3131,6 +3225,7 @@ This API returns specific HTTP status codes:
 | `400`       | `Merge request is not mergeable` | The merge request has conflicts. |
 | `400`       | `Merge ref cannot be updated`    |        |
 | `400`       | `Unsupported operation`          | The GitLab database is in read-only mode. |
+| `429`       | _(rate limit message)_           | The user or IP address exceeded the [merge ref rate limit](../rate_limits/_index.md). |
 
 Example response:
 
@@ -3140,7 +3235,11 @@ Example response:
 }
 ```
 
-## Cancel merge when pipeline succeeds
+## Cancel merge when pipeline succeeds (deprecated)
+
+> [!warning]
+> This endpoint was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255704) in GitLab 19.5.
+> Use the [`cancel_auto_merge` endpoint](#cancel-auto-merge) instead.
 
 Cancels an active auto-merge for a merge request. If the merge request is on a
 [merge train](../ci/pipelines/merge_trains.md), this also removes it from the train.
@@ -3158,12 +3257,83 @@ Supported attributes:
 
 This API returns specific HTTP status codes:
 
-| HTTP Status | Message  | Reason |
-|-------------|----------|--------|
-| `201`       | _(none)_ | Success, or the merge request has already merged. |
-| `406`       | `Can't cancel the automatic merge` | The merge request is closed. |
+| HTTP status | `status`  | Reason |
+|-------------|-----------|--------|
+| `201`       | `success` | The auto-merge was canceled. |
+| `201`       | `error`   | The merge request is not set to auto-merge, or you exceeded the merge train removal rate limit. |
+| `401`       | _(none)_  | You do not have permission to cancel the auto-merge for this merge request. |
+| `404`       | _(none)_  | The merge request does not exist, or you do not have permission to access it. |
+
+This endpoint does not return the merge request.
+
+If the merge request exists and you have permission to cancel its auto-merge, the endpoint returns
+`201 Created`. The `status` field specifies whether or not the auto-merge was canceled.
+
+Example response when the endpoint cancels an auto-merge:
+
+```json
+{
+  "status": "success"
+}
+```
+
+Example response when the merge request is not set to auto-merge:
+
+```json
+{
+  "message": "Can't cancel the automatic merge",
+  "status": "error",
+  "http_status": 406
+}
+```
+
+The `http_status` field of that response is not the status code of the response, which is
+`201 Created`. To confirm the outcome, check the `status` field.
+
+## Cancel auto merge
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255702) in GitLab 19.5.
+- `429` response for merge requests on a merge train [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271199) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `rate_limit_merge_train_removal`. Disabled by default.
+
+{{< /history >}}
+
+Cancel an active auto-merge for a merge request. If the merge request is on a
+[merge train](../ci/pipelines/merge_trains.md), this also removes it from the train.
+
+Use this endpoint instead of `cancel_merge_when_pipeline_succeeds`, which returns a status hash
+instead of the merge request.
+
+```plaintext
+POST /projects/:id/merge_requests/:merge_request_iid/cancel_auto_merge
+```
+
+Supported attributes:
+
+| Attribute           | Type              | Required | Description |
+|---------------------|-------------------|----------|-------------|
+| `id`                | integer or string | Yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
+| `merge_request_iid` | integer           | Yes      | Internal ID of the merge request. |
+
+This API returns specific HTTP status codes:
+
+| HTTP Status | Message                            | Reason |
+|-------------|------------------------------------|--------|
+| `201`       | _(none)_                           | Success. Returns the merge request. |
+| `403`       | `403 Forbidden`                    | You do not have permission to cancel the auto-merge for this merge request. |
+| `409`       | `Can't cancel the automatic merge` | The merge request is not set to auto-merge. |
+| `429`       | `This endpoint has been requested too many times. Try again later.` | The merge request is on a merge train and you exceeded the [merge train removal rate limit](../administration/cicd/limits.md#merge-train-removal-rate-limits). The response includes a `Retry-After` header. |
 
 For important notes on response data, see [single merge request response notes](#single-merge-request-response-notes).
+
+Example request:
+
+```shell
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/17/cancel_auto_merge"
+```
 
 Example response:
 
@@ -3174,7 +3344,7 @@ Example response:
   "project_id": 3,
   "title": "test1",
   "description": "fixed login page css paddings",
-  "state": "merged",
+  "state": "opened",
   "created_at": "2017-04-29T08:46:00Z",
   "updated_at": "2017-04-29T08:46:00Z",
   "target_branch": "main",
@@ -3182,6 +3352,7 @@ Example response:
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3236,7 +3407,7 @@ Example response:
   },
   "merge_when_pipeline_succeeds": false,
   "merge_status": "can_be_merged",
-  "detailed_merge_status": "not_open",
+  "detailed_merge_status": "mergeable",
   "merge_error": null,
   "sha": "8888888888888888888888888888888888888888",
   "merge_commit_sha": null,
@@ -3262,23 +3433,9 @@ Example response:
   "squash": false,
   "subscribed": false,
   "changes_count": "1",
-  "merged_by": { // Deprecated and will be removed in API v5, use `merge_user` instead
-    "id": 87854,
-    "name": "Douwe Maan",
-    "username": "DouweM",
-    "state": "active",
-    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/87854/avatar.png",
-    "web_url": "https://gitlab.com/DouweM"
-  },
-  "merge_user": {
-    "id": 87854,
-    "name": "Douwe Maan",
-    "username": "DouweM",
-    "state": "active",
-    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/87854/avatar.png",
-    "web_url": "https://gitlab.com/DouweM"
-  },
-  "merged_at": "2018-09-07T11:16:17.520Z",
+  "merged_by": null, // Deprecated and will be removed in API v5, use `merge_user` instead
+  "merge_user": null,
+  "merged_at": null,
   "merge_after": "2018-09-07T11:16:00.000Z",
   "prepared_at": "2018-09-04T11:16:17.520Z",
   "closed_by": null,
@@ -3308,8 +3465,23 @@ Example response:
 
 ## Rebase a merge request
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267972) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `merge_requests_rebase_rate_limit`. Disabled by default.
+- Default rate limit [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/283724) to `0` in GitLab 19.8.
+- Rate limit [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/283724) in GitLab 19.8. Feature flag `merge_requests_rebase_rate_limit` removed.
+
+{{< /history >}}
+
 Automatically rebase the `source_branch` of the merge request against its
 `target_branch`.
+
+This endpoint can be rate limited for each user, with the `merge_requests_rebase_limit`
+[application setting](settings.md). The default is `0`, which turns off the limit.
+On GitLab.com, the limit is 30 requests every minute. Rebases from the UI and the
+`/rebase` quick action count toward the same limit.
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 PUT /projects/:id/merge_requests/:merge_request_iid/rebase
@@ -3336,6 +3508,7 @@ This API returns specific HTTP status codes:
 | `403`       | `Source branch does not exist` | You don't have permission to push to the merge request's source branch. |
 | `403`       | `Source branch is protected from force push` | You don't have permission to push to the merge request's source branch. |
 | `409`       | `Failed to enqueue the rebase operation` | A long-lived transaction might have blocked your request. |
+| `429`       | `This endpoint has been requested too many times. Try again later.` | You exceeded the rate limit for rebases. |
 
 If the request is added to the queue successfully, the response contains:
 
@@ -3383,7 +3556,20 @@ The [notes](notes.md) resource creates comments.
 
 ## List issues that close on merge
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268860) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `merge_request_closes_issues_rate_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 List issues that would close when a merge request is merged.
+
+When the project uses an [external issue tracker](../integration/external-issue-tracker.md),
+requests to this endpoint count toward the
+[merge request closing issues rate limit](../rate_limits/_index.md#api-and-rails-console).
 
 ```plaintext
 GET /projects/:id/merge_requests/:merge_request_iid/closes_issues
@@ -3656,6 +3842,7 @@ Example response:
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3821,6 +4008,7 @@ Example response:
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -4003,6 +4191,7 @@ Example response:
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "name": "Jarret O'Keefe",
       "username": "francisca",
       "id": 14,
@@ -4137,10 +4326,16 @@ Example response:
 {{< history >}}
 
 - `collapsed` and `too_large` response attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633) in GitLab 18.4.
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270291) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `merge_requests_read_diffs_rate_limit_enforce`. Disabled by default.
 
 {{< /history >}}
 
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Retrieve a specific diff version for a merge request.
+
+Requests to this endpoint count toward the [merge request diff read rate limit](../rate_limits/_index.md#api-and-rails-console).
 
 ```plaintext
 GET /projects/:id/merge_requests/:merge_request_iid/versions/:version_id

@@ -14,4 +14,4 @@
     Members of
     = group_create_access_levels.size > 1 ? 'these groups' : 'this group'
     can also create tags:
-    = group_create_access_levels.map(&:humanize).to_sentence
+    = group_create_access_levels.map { |access_level| access_level.humanize(current_user) }.to_sentence

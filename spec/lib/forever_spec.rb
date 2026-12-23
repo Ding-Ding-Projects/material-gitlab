@@ -8,7 +8,7 @@ RSpec.describe Forever do
 
     it 'returns Postgresql future date' do
       travel_to(Date.new(2999, 12, 31)) do
-        is_expected.to be > Date.today
+        is_expected.to be > Date.current
       end
     end
   end

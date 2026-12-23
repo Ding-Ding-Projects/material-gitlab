@@ -8,6 +8,8 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
   let(:queries_payload) { { recorded_at: Time.current.rfc3339, users_count: "SELECT COUNT(*) FROM users" } }
   let_it_be(:organization) { create(:organization) }
 
+  subject(:worker) { described_class.new }
+
   before do
     allow_next_instance_of(ServicePing::SubmitService) { |service| allow(service).to receive(:execute) }
     allow_next_instance_of(ServicePing::BuildPayload) do |service|
@@ -18,7 +20,7 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
     allow(Gitlab::Usage::ServicePingReport).to receive(:for)
       .with(output: :metrics_queries).and_return(queries_payload)
 
-    allow(subject).to receive(:sleep)
+    allow(worker).to receive(:sleep)
   end
 
   describe 'usage ping configuration' do
@@ -31,19 +33,19 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
         expect(ServicePing::SubmitService).not_to receive(:new)
         expect(Gitlab::Usage::ServicePingReport).not_to receive(:for)
 
-        subject.perform
+        worker.perform
       end
 
       it 'does not create any RawUsageData records' do
-        expect { subject.perform }.not_to change { RawUsageData.count }
+        expect { worker.perform }.not_to change { RawUsageData.count }
       end
 
       it 'does not create any NonSqlServicePing records' do
-        expect { subject.perform }.not_to change { ServicePing::NonSqlServicePing.count }
+        expect { worker.perform }.not_to change { ServicePing::NonSqlServicePing.count }
       end
 
       it 'does not create any QueriesServicePing records' do
-        expect { subject.perform }.not_to change { ServicePing::QueriesServicePing.count }
+        expect { worker.perform }.not_to change { ServicePing::QueriesServicePing.count }
       end
     end
 
@@ -57,7 +59,7 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
         expect(Gitlab::Usage::ServicePingReport).to receive(:for).with(output: :non_sql_metrics_values)
         expect(Gitlab::Usage::ServicePingReport).to receive(:for).with(output: :metrics_queries)
 
-        subject.perform
+        worker.perform
       end
     end
   end
@@ -65,13 +67,13 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
   it 'does not run for SaaS when triggered from cron', :saas do
     expect(ServicePing::SubmitService).not_to receive(:new)
 
-    subject.perform
+    worker.perform
   end
 
   it 'runs for SaaS when triggered manually', :saas do
     expect(ServicePing::SubmitService).to receive(:new)
 
-    subject.perform('triggered_from_cron' => false)
+    worker.perform('triggered_from_cron' => false)
   end
 
   it 'delegates to ServicePing::SubmitService' do
@@ -79,20 +81,20 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
       expect(service).to receive(:execute)
     end
 
-    subject.perform
+    worker.perform
   end
 
   context 'when computing payload' do
     describe "RawUsageData creation" do
       it 'creates RawUsageData entry when there is NO entry with the same recorded_at timestamp' do
-        expect { subject.perform }.to change { RawUsageData.count }.by(1)
+        expect { worker.perform }.to change { RawUsageData.count }.by(1)
       end
 
       it 'updates RawUsageData entry when there is entry with the same recorded_at timestamp' do
         record = create(:raw_usage_data, organization: organization, payload: { some_metric: 123 },
           recorded_at: payload[:recorded_at])
 
-        expect { subject.perform }.to change { record.reload.payload }
+        expect { worker.perform }.to change { record.reload.payload }
                                         .from("some_metric" => 123).to(payload.stringify_keys)
       end
 
@@ -105,13 +107,13 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
           expect(service).to receive(:execute)
         end
 
-        subject.perform
+        worker.perform
       end
     end
 
     describe "NonSqlServicePing creation" do
       it 'creates NonSqlServicePing entry when there is NO entry with the same recorded_at timestamp' do
-        expect { subject.perform }.to change { ServicePing::NonSqlServicePing.count }.by(1)
+        expect { worker.perform }.to change { ServicePing::NonSqlServicePing.count }.by(1)
       end
 
       it 'updates NonSqlServicePing entry when there is entry with the same recorded_at timestamp' do
@@ -123,7 +125,7 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
           organization: organization
         )
 
-        expect { subject.perform }.to change { record.reload.payload }
+        expect { worker.perform }.to change { record.reload.payload }
                                         .from("some_metric" => 123).to(non_sql_payload.stringify_keys)
       end
 
@@ -137,13 +139,13 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
           expect(service).to receive(:execute)
         end
 
-        subject.perform
+        worker.perform
       end
     end
 
     describe "QueriesServicePing creation" do
       it 'creates QueriesServicePing entry when there is NO entry with the same recorded_at timestamp' do
-        expect { subject.perform }.to change { ServicePing::QueriesServicePing.count }.by(1)
+        expect { worker.perform }.to change { ServicePing::QueriesServicePing.count }.by(1)
       end
 
       it 'updates QueriesServicePing entry when there is entry with the same recorded_at timestamp' do
@@ -154,7 +156,7 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
           organization: organization
         )
 
-        expect { subject.perform }.to change { record.reload.payload }
+        expect { worker.perform }.to change { record.reload.payload }
                                         .from("some_metric" => "SELECT 123").to(non_sql_payload.stringify_keys)
       end
 
@@ -168,7 +170,7 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
           expect(service).to receive(:execute)
         end
 
-        subject.perform
+        worker.perform
       end
     end
   end
@@ -189,13 +191,13 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
       .with(described_class::QUERIES_LEASE_KEY, hash_including(timeout: described_class::LEASE_TIMEOUT))
       .and_call_original
 
-    subject.perform
+    worker.perform
   end
 
   it 'sleeps for between 0 and 60 seconds' do
-    expect(subject).to receive(:sleep).with(0..60)
+    expect(worker).to receive(:sleep).with(a_value_between(0, 60))
 
-    subject.perform
+    worker.perform
   end
 
   context 'when lease is not obtained' do
@@ -206,7 +208,7 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
     it 'does not invoke ServicePing::SubmitService' do
       allow_next_instance_of(ServicePing::SubmitService) { |service| expect(service).not_to receive(:execute) }
 
-      expect { subject.perform }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
+      expect { worker.perform }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
     end
   end
 end

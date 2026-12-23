@@ -18,9 +18,11 @@ RSpec.describe IdeHelper, feature_category: :web_ide do
     end
 
     before do
-      allow(helper).to receive(:current_user).and_return(user)
-      allow(helper).to receive(:content_security_policy_nonce).and_return('test-csp-nonce')
-      allow(helper).to receive(:new_session_path).and_return('test-sign-in-path')
+      allow(helper).to receive_messages(
+        current_user: user,
+        content_security_policy_nonce: 'test-csp-nonce',
+        new_session_path: 'test-sign-in-path'
+      )
     end
 
     it 'returns hash with code suggestions disabled' do
@@ -30,7 +32,8 @@ RSpec.describe IdeHelper, feature_category: :web_ide do
 
     context 'when user can access code suggestions' do
       before do
-        allow(user).to receive(:can?).with(:access_code_suggestions).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :access_code_suggestions).and_return(true)
       end
 
       it 'returns hash with code suggestions enabled' do

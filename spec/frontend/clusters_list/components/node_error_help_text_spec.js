@@ -27,4 +27,11 @@ describe('NodeErrorHelpText', () => {
       expect(findPopover().text()).toContain(popoverText);
     });
   });
+
+  it('makes the popover target keyboard focusable', async () => {
+    await createWrapper({ errorType: 'connection_error', popoverId: 'id' });
+
+    expect(wrapper.attributes('tabindex')).toBe('0');
+    expect(findPopover().props('target')).toBe('id');
+  });
 });

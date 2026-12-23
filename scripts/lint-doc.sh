@@ -7,7 +7,7 @@ INFO_COLOR_SET="\e[1;32m"
 COLOR_RESET="\e[0m"
 
 # Directories for projects that are included on the GitLab Docs website in addition to the 'gitlab' project
-EXTERNAL_DOCS_PROJECTS="omnibus charts runner operator cli artifact-registry"
+EXTERNAL_DOCS_PROJECTS="omnibus charts runner operator cli artifact-central"
 
 cd "$(dirname "$0")/.." || exit 1
 printf "${INFO_COLOR_SET}INFO${COLOR_RESET} Linting '$(pwd)' as $(whoami)...\n"
@@ -43,7 +43,7 @@ README_FILES=$(find doc -name "README.md")
 if [ "${README_FILES}" != "" ]; then
   printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} README.md files found! Rename these files:\n"
   printf "  ${README_FILES}\n"
-  printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} For more information, see https://docs.gitlab.com/development/documentation/site_architecture/folder_structure/#work-with-directories-and-files\n\n"
+  printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} For more information, see https://docs.gitlab.com/development/documentation/styleguide/files-and-folders/#work-with-directories-and-files\n\n"
   ((ERRORCODE++))
 fi
 
@@ -52,7 +52,7 @@ DIRECTORY_NAMES_WITH_UPPERCASE=$(find doc -type d -name "*[[:upper:]]*")
 if [ "${DIRECTORY_NAMES_WITH_UPPERCASE}" != "" ]; then
   printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} Directory names with an uppercase letter found! Use lowercase instead for these directories:\n"
   printf "  ${DIRECTORY_NAMES_WITH_UPPERCASE}\n"
-  printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} For more information, see https://docs.gitlab.com/development/documentation/site_architecture/folder_structure/#work-with-directories-and-files\n\n"
+  printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} For more information, see https://docs.gitlab.com/development/documentation/styleguide/files-and-folders/#work-with-directories-and-files\n\n"
   ((ERRORCODE++))
 fi
 
@@ -71,7 +71,7 @@ FILENAMES_WITH_UPPERCASE=$(find doc -type f -name "*[[:upper:]]*.md" ! -name "AG
 if [ "${FILENAMES_WITH_UPPERCASE}" != "" ]; then
   printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} Filenames with an uppercase letter found! Use lowercase letters instead for these filenames:\n"
   printf "  ${FILENAMES_WITH_UPPERCASE}\n"
-  printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} For more information, see https://docs.gitlab.com/development/documentation/site_architecture/folder_structure/#work-with-directories-and-files\n\n"
+  printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} For more information, see https://docs.gitlab.com/development/documentation/styleguide/files-and-folders/#work-with-directories-and-files\n\n"
   ((ERRORCODE++))
 fi
 
@@ -87,13 +87,13 @@ elif [ -n "${CI_MERGE_REQUEST_IID}" ]; then
   ruby -r './tooling/lib/tooling/find_changes' -e "Tooling::FindChanges.new(
       from: :api,
       changed_files_pathname: '${DOC_CHANGES_FILE}',
-      file_filter: ->(file) { !file['deleted_file'] && file['new_path'] =~ %r{\A(?:doc/(.*\.md|\.markdownlint|\.vale)|tooling/docs/api/tags/(.*\.md|\.markdownlint-cli2\.yaml)|\.vale\.ini|\.markdownlint-cli2.yaml|scripts/lint-doc\.sh|\.gitlab/ci/docs\.gitlab-ci\.yml)} },
+      file_filter: ->(file) { !file['deleted_file'] && file['new_path'] =~ %r{\A(?:doc/(.*\.md|\.markdownlint|\.vale|\.rumdl)|tooling/docs/api/tags/(.*\.md|\.markdownlint-cli2\.yaml)|\.vale\.ini|\.markdownlint-cli2.yaml|scripts/lint-doc\.sh|\.gitlab/ci/docs\.gitlab-ci\.yml)} },
       only_new_paths: true
     ).execute"
-  if grep -qE "\.vale|\.markdownlint|lint-doc\.sh|docs\.gitlab-ci\.yml" < $DOC_CHANGES_FILE; then
+  if grep -qE "\.vale|\.markdownlint|\.rumdl|lint-doc\.sh|docs\.gitlab-ci\.yml" < $DOC_CHANGES_FILE; then
     MD_DOC_PATH=${MD_DOC_PATH:-'doc/{*,**/*}.md tooling/docs/api/tags/*.md'}
     MD_DOC_PATH_VALE=${MD_DOC_PATH_VALE:-'doc/ tooling/docs/api/tags/'}
-    printf "${INFO_COLOR_SET}INFO${COLOR_RESET} Vale, Markdownlint, lint-doc.sh, or pipeline configuration changed. Testing all files.\n"
+    printf "${INFO_COLOR_SET}INFO${COLOR_RESET} Vale, Markdownlint, or rumdl configuration, lint-doc.sh, or documentation CI/CD configuration changed. Testing all files.\n"
   else
     MD_DOC_PATH=$(cat $DOC_CHANGES_FILE)
     MD_DOC_PATH_VALE=$(cat $DOC_CHANGES_FILE)
@@ -105,15 +105,17 @@ elif [ -n "${CI_MERGE_REQUEST_IID}" ]; then
 else
   MD_DOC_PATH=${MD_DOC_PATH:-'doc/{*,**/*}.md tooling/docs/api/tags/*.md'}
   MD_DOC_PATH_VALE=${MD_DOC_PATH_VALE:-'doc/ tooling/docs/api/tags/'}
-  printf "${INFO_COLOR_SET}INFO${COLOR_RESET} No merge request pipeline detected. Running Markdownlint and Vale on all files...\n"
+  printf "${INFO_COLOR_SET}INFO${COLOR_RESET} No merge request pipeline detected. Running Markdownlint, rumdl, and Vale on all files...\n"
 fi
 
 function run_locally_or_in_container() {
   local cmd=$1
   local args=$2
   local files=$3
-  local registry_url="registry.gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/lint-markdown:alpine-3.23-vale-3.14.1-markdownlint2-0.22.1-lychee-0.24.2"
+  local registry_url="registry.gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/lint-markdown:alpine-3.24-vale-3.21.0-markdownlint2-0.23.2-lychee-0.24.2-rumdl-0.2.69"
 
+  # The nerdctl and docker runs mount the checkout at its path on the host, so that an
+  # absolute path to a file in the checkout names the same file in the container.
   if hash "${cmd}" 2>/dev/null; then
     printf "${INFO_COLOR_SET}INFO${COLOR_RESET} Found locally installed ${cmd}! Running...\n"
     $cmd $args $files
@@ -121,10 +123,10 @@ function run_locally_or_in_container() {
   # but only one is configured. To check which one to use, we need to probe each runtime
   elif (hash nerdctl 2>/dev/null) && (nerdctl info > /dev/null 2>&1); then
     printf "${INFO_COLOR_SET}INFO${COLOR_RESET} Found nerdctl! Using linting image to run ${cmd}...\n"
-    nerdctl run -t -v "${PWD}:/gitlab" -w /gitlab --rm ${registry_url} ${cmd} ${args}
+    nerdctl run -t -v "${PWD}:${PWD}" -w "${PWD}" --rm ${registry_url} ${cmd} ${args} ${files}
   elif (hash docker 2>/dev/null) && (docker info > /dev/null 2>&1); then
     printf "${INFO_COLOR_SET}INFO${COLOR_RESET} Found docker! Using linting image to run ${cmd}...\n"
-    docker run -t -v "${PWD}:/gitlab" -w /gitlab --rm ${registry_url} ${cmd} ${args}
+    docker run -t -v "${PWD}:${PWD}" -w "${PWD}" --rm ${registry_url} ${cmd} ${args} ${files}
   else
     printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} ${cmd} not found! Install ${cmd} locally, or install a container runtime (docker or nerdctl) and try again.\n"
     ((ERRORCODE++))
@@ -142,6 +144,10 @@ if [ -z "${MD_DOC_PATH}" ]; then
 else
   if ! markdownlint-cli2 ${MD_DOC_PATH}; then
     printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} Markdownlint failed with errors!\n"
+    ((ERRORCODE++))
+  fi
+  if ! rumdl check --config doc/.rumdl/rumdl.toml ${MD_DOC_PATH_VALE}; then
+    printf "${ERROR_COLOR_SET}ERROR${COLOR_RESET} rumdl failed with errors!\n"
     ((ERRORCODE++))
   fi
 fi

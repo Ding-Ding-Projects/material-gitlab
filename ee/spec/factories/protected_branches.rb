@@ -37,13 +37,13 @@ FactoryBot.modify do
     end
 
     trait :developers_can_unprotect do
-      after(:build) do |protected_branch, evaluator|
+      after(:build) do |protected_branch, _evaluator|
         protected_branch.unprotect_access_levels.new(access_level: Gitlab::Access::DEVELOPER)
       end
     end
 
     trait :maintainers_can_unprotect do
-      after(:build) do |protected_branch, evaluator|
+      after(:build) do |protected_branch, _evaluator|
         protected_branch.unprotect_access_levels.new(access_level: Gitlab::Access::MAINTAINER)
       end
     end

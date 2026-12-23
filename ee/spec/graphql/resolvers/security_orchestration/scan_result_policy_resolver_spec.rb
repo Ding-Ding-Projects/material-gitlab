@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Resolvers::SecurityOrchestration::ScanResultPolicyResolver, feature_category: :security_policy_management do
   include GraphqlHelpers
 
-  include_context 'orchestration policy context'
+  include_context 'with orchestration policy setup'
 
   let(:policy) { build(:approval_policy, name: 'Require security approvals') }
   let(:policy_yaml) { build(:orchestration_policy_yaml, approval_policy: [policy]) }

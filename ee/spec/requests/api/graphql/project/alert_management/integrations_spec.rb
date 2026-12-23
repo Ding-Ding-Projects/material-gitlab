@@ -6,7 +6,7 @@ RSpec.describe 'getting Alert Management Integrations', feature_category: :incid
   include ::Gitlab::Routing.url_helpers
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be(:current_user) { create(:user) }
   let_it_be(:active_http_integration) { create(:alert_management_http_integration, project: project) }
   let_it_be(:inactive_http_integration) { create(:alert_management_http_integration, :inactive, project: project) }

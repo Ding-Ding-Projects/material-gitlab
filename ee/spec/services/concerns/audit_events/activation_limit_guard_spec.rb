@@ -19,7 +19,7 @@ RSpec.describe AuditEvents::ActivationLimitGuard, feature_category: :audit_event
   let(:limits) { instance_double(PlanLimits) }
   let(:scope_relation) { instance_double(Group) }
   let(:active_scope) { instance_double(ActiveRecord::Relation) }
-  let(:plan) { instance_double(Plan) }
+  let(:plan) { instance_double(::GitlabSubscriptions::SystemDefined::Plan) }
 
   before do
     allow(destination).to receive(:class).and_return(destination_class)
@@ -82,7 +82,7 @@ RSpec.describe AuditEvents::ActivationLimitGuard, feature_category: :audit_event
             active: active_scope
           )
           allow(active_scope).to receive(:count).and_return(current_active_count)
-          allow(Plan).to receive(:default).and_return(plan)
+          allow(::GitlabSubscriptions::SystemDefined::Plan).to receive(:default).and_return(plan)
           allow(plan).to receive(:actual_limits).and_return(limits)
         end
 

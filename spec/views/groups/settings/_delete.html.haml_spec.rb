@@ -19,9 +19,21 @@ RSpec.describe 'groups/settings/_delete.html.haml', feature_category: :groups_an
         @group = group
         render 'groups/settings/delete'
 
-        expect(rendered).to have_selector '[data-button-testid="remove-group-button"]'
-        expect(rendered).not_to have_selector '[data-button-testid="remove-group-button"].disabled'
-        expect(rendered).not_to have_selector '[data-testid="group-has-linked-subscription-alert"]'
+        expect(rendered).to have_css '[data-button-testid="remove-group-button"]'
+        expect(rendered).to have_no_css '[data-button-testid="remove-group-button"].disabled'
+        expect(rendered).to have_no_css '[data-testid="group-has-linked-subscription-alert"]'
+      end
+
+      context 'when group deletion is in progress' do
+        let_it_be(:group) { build_stubbed(:group, state: :deletion_in_progress) }
+
+        it 'shows the deletion in progress message without the Remove group button' do
+          @group = group
+          render 'groups/settings/delete'
+
+          expect(rendered).to have_text 'This group and its subgroups are being deleted.'
+          expect(rendered).to have_no_css '[data-button-testid="remove-group-button"]'
+        end
       end
     end
 

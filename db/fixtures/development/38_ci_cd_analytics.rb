@@ -64,18 +64,23 @@ class Gitlab::Seeder::CiAnalytics # rubocop:disable Style/ClassAndModuleChildren
   end
 
   def create_pipelines!
-    branches = project.repository.branches.sample(15)
     pipeline_statuses = [:success, :failed]
 
-    branches.each do |branch|
+    # Non-ASCII branch names first rather than sampled: a sample of 15 left them out of most
+    # runs, and a migration over refs should still meet them in the dump.
+    multibyte, ascii = project.repository.branches.sort_by(&:name).partition do |branch|
+      branch.name.bytesize != branch.name.length
+    end
+
+    (multibyte + ascii).first(15).each_with_index do |branch, index|
       FactoryBot.create(
         :ci_pipeline,
-        pipeline_statuses.sample,
+        pipeline_statuses[index % 2],
         project: project,
         ref: branch.name,
         sha: branch.target,
-        created_at: random_past_date,
-        duration: rand(10).hours
+        created_at: (index * 8).days.ago,
+        duration: (index % 10).hours
       )
     end
   end
@@ -85,15 +90,11 @@ class Gitlab::Seeder::CiAnalytics # rubocop:disable Style/ClassAndModuleChildren
   end
 
   def admin
-    @admin ||= User.admins.first
+    @admin ||= Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
   end
 
   def suffix
     @suffix ||= Time.now.to_i
-  end
-
-  def random_past_date
-    rand(120).days.ago
   end
 end
 

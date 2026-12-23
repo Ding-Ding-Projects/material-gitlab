@@ -14,7 +14,7 @@ RSpec.describe User, feature_category: :system_access do
     expect(described_class::USER_TYPES.keys)
       .to match_array(%w[human ghost alert_bot project_bot support_bot service_user security_bot
         visual_review_bot automation_bot security_policy_bot admin_bot
-        service_account placeholder duo_code_review_bot import_user])
+        service_account placeholder duo_code_review_bot import_user orbit_bot])
     expect(described_class::USER_TYPES).to include(*described_class::BOT_USER_TYPES)
     expect(described_class::USER_TYPES).to include(*described_class::NON_INTERNAL_USER_TYPES)
     expect(described_class::USER_TYPES).to include(*described_class::INTERNAL_USER_TYPES)
@@ -36,6 +36,13 @@ RSpec.describe User, feature_category: :system_access do
     describe '.without_bots' do
       it 'includes everyone except bots' do
         expect(described_class.without_bots).to match_array(everyone - bots)
+      end
+    end
+
+    describe '.without_bots_except_service_accounts' do
+      it 'includes everyone except bots that are not service accounts' do
+        expect(described_class.without_bots_except_service_accounts)
+          .to match_array(everyone - (bots - [service_account]))
       end
     end
 
@@ -72,35 +79,6 @@ RSpec.describe User, feature_category: :system_access do
     describe '.service_accounts' do
       it 'includes only service accounts' do
         expect(described_class.service_accounts).to match_array(service_account)
-      end
-    end
-
-    describe '.service_accounts_without_composite_identity' do
-      let_it_be(:sa_without_composite) do
-        create(:user, :service_account, composite_identity_enforced: false)
-      end
-
-      let_it_be(:sa_with_composite) do
-        create(:user, :service_account, composite_identity_enforced: true)
-      end
-
-      it 'includes service accounts with composite_identity_enforced false' do
-        result = described_class.service_accounts_without_composite_identity
-
-        expect(result).to include(sa_without_composite)
-      end
-
-      it 'excludes service accounts with composite_identity_enforced true' do
-        result = described_class.service_accounts_without_composite_identity
-
-        expect(result).not_to include(sa_with_composite)
-      end
-
-      it 'excludes non-service account users' do
-        result = described_class.service_accounts_without_composite_identity
-
-        expect(result).not_to include(human)
-        expect(result).not_to include(project_bot)
       end
     end
 
@@ -168,6 +146,17 @@ RSpec.describe User, feature_category: :system_access do
           end
 
           context 'when requester does not have permissions to read project_bot name' do
+            it { is_expected.to eq('****') }
+          end
+
+          context 'when there is no viewing user and the project is public' do
+            let_it_be(:public_project) { create(:project, :public) }
+            let(:viewing_user) { nil }
+
+            before_all do
+              public_project.add_developer(observed_user)
+            end
+
             it { is_expected.to eq('****') }
           end
         end

@@ -53,8 +53,7 @@ RSpec.describe Gitlab::Geo::LogCursor::Lease, :clean_gitlab_redis_shared_state,
       logger = spy(:logger)
       lease = stub_exclusive_lease(described_class::LEASE_KEY, 'uuid')
 
-      allow(lease).to receive(:try_obtain_with_ttl).and_return({ ttl: 10, uuid: 'uuid' })
-      allow(lease).to receive(:same_uuid?).and_return(false)
+      allow(lease).to receive_messages(try_obtain_with_ttl: { ttl: 10, uuid: 'uuid' }, same_uuid?: false)
       allow(described_class).to receive(:exclusive_lease).and_return(lease)
       allow(described_class).to receive(:logger).and_return(logger).at_least(:once)
 

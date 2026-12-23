@@ -6,14 +6,14 @@ class Gitlab::Seeder::DependencyFirewallPolicies # rubocop:disable Style/ClassAn
   end
 
   def seed!
-    unless ::Security::DependencyFirewall::Availability.feature_flag_enabled?(@project)
+    unless ::Security::DependencyFirewall::Availability.access_enabled?(@project)
       puts 'Dependency Firewall feature flag is disabled, skipping...'
       return
     end
 
     puts "Seeding dependency firewall security policy in project #{@project.full_path} (#{@project.id})"
 
-    current_user = User.admins.first
+    current_user = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
 
     result = Gitlab::ExclusiveLease.skipping_transaction_check do
       Sidekiq::Worker.skipping_transaction_check do
@@ -91,7 +91,7 @@ class Gitlab::Seeder::DependencyFirewallPolicies # rubocop:disable Style/ClassAn
 
         Security::PersistSecurityPoliciesWorker.perform_sync(
           policy_configuration.id,
-          { force_resync: true }
+          { 'sync_reason' => 'force_resync' }
         )
       end
     end

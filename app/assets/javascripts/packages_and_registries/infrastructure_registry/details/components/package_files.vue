@@ -9,7 +9,6 @@ import {
 import { last } from 'lodash-es';
 import { numberToHumanSize } from '~/lib/utils/number_utils';
 import { __ } from '~/locale';
-import Tracking from '~/tracking';
 import FileIcon from '~/vue_shared/components/file_icon.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import FileSha from './file_sha.vue';
@@ -26,7 +25,6 @@ export default {
     TimeAgoTooltip,
     FileSha,
   },
-  mixins: [Tracking.mixin()],
   props: {
     packageFiles: {
       type: Array,
@@ -56,6 +54,7 @@ export default {
         {
           key: 'name',
           label: __('Name'),
+          isRowHeader: true,
         },
         {
           key: 'commit',
@@ -89,9 +88,6 @@ export default {
     hasDetails(item) {
       return item.file_sha256 || item.file_md5 || item.file_sha1;
     },
-  },
-  i18n: {
-    deleteFile: __('Delete asset'),
   },
 };
 </script>
@@ -150,7 +146,7 @@ export default {
             @action="$emit('delete-file', item)"
           >
             <template #list-item>
-              {{ $options.i18n.deleteFile }}
+              {{ __('Delete asset') }}
             </template>
           </gl-disclosure-dropdown-item>
         </gl-disclosure-dropdown>

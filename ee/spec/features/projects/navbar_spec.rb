@@ -23,8 +23,8 @@ RSpec.describe 'Project navbar', :js, feature_category: :navigation do
     stub_feature_flags(remove_monitor_metrics: false)
     stub_feature_flags(hide_incident_management_features: false)
     stub_feature_flags(slsa_provenance_statement: false)
+    stub_feature_flags(ai_catalog_unified_views: false)
     stub_feature_flags(observability_sass_features: true)
-    stub_feature_flags(duo_agent_onboarding: false)
     insert_package_nav
     insert_infrastructure_registry_nav(s_('Terraform|Terraform states'))
     insert_infrastructure_google_cloud_nav
@@ -34,16 +34,6 @@ RSpec.describe 'Project navbar', :js, feature_category: :navigation do
     allow(Gitlab::CurrentSettings).to receive(:product_analytics_enabled?).and_return(true)
     stub_licensed_features(product_analytics: true)
     stub_feature_flags(product_analytics_features: true)
-    insert_after_nav_item(
-      _('Plan'),
-      new_nav_item: {
-        nav_item: s_('DuoAgentsPlatform|AI'),
-        nav_sub_items: [
-          s_('AICatalog|Agents'),
-          s_('DuoAgentsPlatform|Sessions')
-        ]
-      }
-    )
   end
 
   describe 'when hide_error_tracking_features is disabled' do
@@ -117,22 +107,14 @@ RSpec.describe 'Project navbar', :js, feature_category: :navigation do
 
     context 'when AI flow triggers are available' do
       before do
-        stub_feature_flags(duo_agent_onboarding: true)
-
         allow(Ability).to receive(:allowed?).and_call_original
-        allow(Ability).to receive(:allowed?).with(user, :manage_ai_flow_triggers, anything).and_return(true)
+        allow(Ability).to receive(:allowed?).with(user, :read_ai_flow_trigger, anything).and_return(true)
         allow(Ability).to receive(:allowed?).with(user, :duo_workflow, anything).and_return(true)
 
-        insert_before_sub_nav_item(
-          s_('AICatalog|Agents'),
-          within: s_('DuoAgentsPlatform|AI'),
-          new_sub_nav_item_name: s_('DuoAgentsPlatform|Onboarding')
-        )
-
         insert_after_sub_nav_item(
-          s_('AICatalog|Agents'),
+          s_('AICatalog|Skills'),
           within: s_('DuoAgentsPlatform|AI'),
-          new_sub_nav_item_name: s_('DuoAgentsPlatform|Triggers')
+          new_sub_nav_item_name: s_('DuoAgentsPlatform|Automations')
         )
 
         visit project_path(project)
@@ -202,7 +184,6 @@ RSpec.describe 'Project navbar', :js, feature_category: :navigation do
 
       before do
         stub_licensed_features(native_secrets_management: true)
-        stub_feature_flags(secrets_manager: true)
         enroll_instance_in_secrets_manager
         secrets_manager.activate!
 
@@ -217,16 +198,6 @@ RSpec.describe 'Project navbar', :js, feature_category: :navigation do
 
       before_all do
         secrets_manager.activate!
-      end
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(secrets_manager: false)
-          stub_licensed_features(native_secrets_management: true)
-          visit project_path(project)
-        end
-
-        it_behaves_like 'verified navigation bar'
       end
 
       context 'when feature license is disabled' do
@@ -396,6 +367,11 @@ RSpec.describe 'Project navbar', :js, feature_category: :navigation do
             _('Value stream analytics'),
             within: _('Analyze'),
             new_sub_nav_item_name: _('Analytics dashboards')
+          )
+          insert_after_sub_nav_item(
+            s_('DuoAgentsPlatform|Sessions'),
+            within: s_('DuoAgentsPlatform|AI'),
+            new_sub_nav_item_name: _('Governance')
           )
 
           visit project_path(project)

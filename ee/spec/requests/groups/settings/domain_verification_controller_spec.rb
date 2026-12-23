@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::DomainVerificationController, type: :request,
+RSpec.describe Groups::Settings::DomainVerificationController,
   feature_category: :system_access do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
@@ -151,15 +151,7 @@ RSpec.describe Groups::Settings::DomainVerificationController, type: :request,
     let(:params_with_letsencrypt) { { pages_domain: domain_with_letsencrypt_params.merge(project_id: project.id) } }
 
     it 'creates a new domain', :aggregate_failures do
-      expect { post group_settings_domain_verification_index_path(group), params: params }
-        .to publish_event(::Pages::Domains::PagesDomainCreatedEvent)
-        .with(
-          project_id: project.id,
-          namespace_id: project.namespace.id,
-          root_namespace_id: project.root_namespace.id,
-          domain_id: kind_of(Numeric),
-          domain: domain_params[:domain]
-        )
+      post group_settings_domain_verification_index_path(group), params: params
 
       domain = PagesDomain.find_by(domain: domain_params[:domain])
 
@@ -227,6 +219,21 @@ RSpec.describe Groups::Settings::DomainVerificationController, type: :request,
       expect(response).to have_gitlab_http_status(:bad_request)
     end
 
+    it 'creates an audit event', :aggregate_failures do
+      stub_licensed_features(domain_verification: true, admin_audit_log: true,
+        audit_events: true, extended_audit_events: true)
+
+      expect { post group_settings_domain_verification_index_path(group), params: params }
+        .to change { AuditEventReader.count }.by(1)
+
+      expect(AuditEventReader.last).to have_attributes(
+        author: user,
+        entity_id: domain.project.id,
+        entity_type: 'Project',
+        details: include(event_name: 'pages_domain_created')
+      )
+    end
+
     subject(:perform_request) { post group_settings_domain_verification_index_path(group), params: params }
 
     it_behaves_like 'renders 404 when domain_verification is unavailable'
@@ -287,19 +294,6 @@ RSpec.describe Groups::Settings::DomainVerificationController, type: :request,
       expect(flash[:notice]).to eq(s_('DomainVerification|Domain was updated'))
     end
 
-    it 'publishes PagesDomainUpdatedEvent event' do
-      expect do
-        put group_settings_domain_verification_path(group, domain_secure), params: params_remove_certificate
-      end.to publish_event(::Pages::Domains::PagesDomainUpdatedEvent)
-          .with(
-            project_id: project.id,
-            namespace_id: project.namespace.id,
-            root_namespace_id: project.root_namespace.id,
-            domain_id: domain_secure.id,
-            domain: domain_secure.domain
-          )
-    end
-
     it 'updates pages domain adding certificate', :aggregate_failures do
       put group_settings_domain_verification_path(group, domain), params: params_secure
 
@@ -339,11 +333,6 @@ RSpec.describe Groups::Settings::DomainVerificationController, type: :request,
         expect(response).to have_gitlab_http_status(:bad_request)
       end
 
-      it 'does not publish PagesDomainUpdatedEvent event' do
-        expect { put group_settings_domain_verification_path(group, domain), params: params_secure_nokey }
-          .not_to publish_event(::Pages::Domains::PagesDomainUpdatedEvent)
-      end
-
       it 'fails to update pages domain adding certificate with missing chain' do
         put group_settings_domain_verification_path(group, domain), params: {
           pages_domain: domain_secure_missing_chain_params.slice(:user_provided_certificate)
@@ -359,6 +348,21 @@ RSpec.describe Groups::Settings::DomainVerificationController, type: :request,
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end
+    end
+
+    it 'creates an audit event', :aggregate_failures do
+      stub_licensed_features(domain_verification: true, admin_audit_log: true,
+        audit_events: true, extended_audit_events: true)
+
+      expect { put group_settings_domain_verification_path(group, domain_secure), params: params_remove_certificate }
+        .to change { AuditEventReader.count }.by(1)
+
+      expect(AuditEventReader.last).to have_attributes(
+        author: user,
+        entity_id: domain.project.id,
+        entity_type: 'Project',
+        details: include(event_name: 'pages_domain_updated')
+      )
     end
 
     subject(:perform_request) { put group_settings_domain_verification_path(group, domain_secure), params: {} }
@@ -383,6 +387,44 @@ RSpec.describe Groups::Settings::DomainVerificationController, type: :request,
       expect(response).to have_gitlab_http_status(:redirect)
       expect(response).to redirect_to(group_settings_domain_verification_index_path(group))
       expect(flash[:notice]).to eq(s_('DomainVerification|Domain was removed'))
+    end
+
+    it 'creates an audit event', :aggregate_failures do
+      stub_licensed_features(domain_verification: true, admin_audit_log: true,
+        audit_events: true, extended_audit_events: true)
+
+      expect { perform_request }.to change { AuditEventReader.count }.by(1)
+
+      expect(AuditEventReader.last).to have_attributes(
+        author: user,
+        entity_id: domain.project.id,
+        entity_type: 'Project',
+        details: include(event_name: 'pages_domain_deleted')
+      )
+    end
+
+    context 'when the domain fails to be destroyed' do
+      before do
+        allow_next_found_instance_of(PagesDomain) do |found_domain|
+          allow(found_domain).to receive(:destroy).and_return(false)
+        end
+      end
+
+      it 'redirects with an alert and keeps the pages domain' do
+        expect { perform_request }
+          .to not_change { PagesDomain.count }
+          .and not_publish_event(::Pages::Domains::PagesDomainDeletedEvent)
+
+        expect(response).to redirect_to(group_settings_domain_verification_index_path(group))
+        expect(flash[:alert]).to eq(s_('DomainVerification|Failed to remove domain'))
+      end
+
+      it 'does not create an audit event' do
+        stub_licensed_features(domain_verification: true, admin_audit_log: true,
+          audit_events: true, extended_audit_events: true)
+
+        expect { perform_request }.not_to change { AuditEventReader.count }
+      end
     end
 
     it_behaves_like 'renders 404 when domain_verification is unavailable'
@@ -413,6 +455,90 @@ RSpec.describe Groups::Settings::DomainVerificationController, type: :request,
       expect(response).to have_gitlab_http_status(:redirect)
       expect(response).to redirect_to(group_settings_domain_verification_path(group, domain_secure))
       expect(flash[:alert]).to eq(s_('DomainVerification|Failed to verify domain ownership'))
+    end
+
+    it 'creates an audit event on successful verification', :aggregate_failures do
+      stub_licensed_features(domain_verification: true, admin_audit_log: true,
+        audit_events: true, extended_audit_events: true)
+
+      disabled_domain = create(:pages_domain, :disabled, project: project)
+      stub_resolver(disabled_domain.domain => disabled_domain.verification_code)
+
+      expect { post verify_group_settings_domain_verification_path(group, disabled_domain) }
+        .to change { AuditEventReader.count }.by(1)
+
+      expect(AuditEventReader.last).to have_attributes(
+        author: user,
+        entity_id: disabled_domain.project.id,
+        entity_type: 'Project',
+        details: include(event_name: 'pages_domain_enabled')
+      )
+    end
+
+    it 'creates an audit event on failed verification', :aggregate_failures do
+      stub_licensed_features(domain_verification: true, admin_audit_log: true,
+        audit_events: true, extended_audit_events: true)
+
+      verified_domain = create(:pages_domain, project: project)
+      stub_resolver # no matching DNS record
+
+      expect { post verify_group_settings_domain_verification_path(group, verified_domain) }
+        .to change { AuditEventReader.count }.by(1)
+
+      expect(AuditEventReader.last).to have_attributes(
+        author: user,
+        entity_id: verified_domain.project.id,
+        entity_type: 'Project',
+        details: include(event_name: 'pages_domain_verification_failed')
+      )
+    end
+
+    context 'with the verify rate limit' do
+      let_it_be(:other_user) { create(:user, owner_of: group) }
+
+      before do
+        allow_next_instance_of(VerifyPagesDomainService) do |service|
+          allow(service).to receive(:execute).and_return({ status: :success })
+        end
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :pages_domain_verify, with_redirect: true do
+        let(:current_user) { user }
+
+        def request
+          post verify_group_settings_domain_verification_path(group, domain_secure)
+        end
+
+        def request_with_second_scope
+          sign_in(other_user)
+          post verify_group_settings_domain_verification_path(group, domain_secure)
+        end
+      end
+
+      context 'when the pages_domain_rate_limits flag is disabled', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_feature_flags(pages_domain_rate_limits: false)
+        end
+
+        it 'logs but does not block requests over the limit' do
+          rate_limit_state = []
+          allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, *args|
+            original.call(*args)
+            rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+          end
+          expect(Gitlab::AuthLogger).not_to receive(:error)
+
+          6.times do
+            post verify_group_settings_domain_verification_path(group, domain_secure)
+
+            # Only an unthrottled request reaches #verify, which redirects to the domain page.
+            expect(response).to redirect_to(group_settings_domain_verification_path(group, domain_secure))
+          end
+
+          expect(rate_limit_state)
+            .to include('applimiter_pages_domain_verify:limit_pages_domain_verifies_by_user_log:log')
+        end
+      end
     end
 
     it_behaves_like 'renders 404 when domain_verification is unavailable'

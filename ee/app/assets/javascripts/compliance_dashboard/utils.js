@@ -1,47 +1,34 @@
 import { isEqual } from 'lodash-es';
-import { convertToGraphQLIds, convertToGraphQLId } from '~/graphql_shared/utils';
-import { TYPENAME_PROJECT } from '~/graphql_shared/constants';
-import { formatDate, getDateInPast, toISODateFormat } from '~/lib/utils/datetime_utility';
-import { ISO_SHORT_FORMAT } from '~/vue_shared/constants';
-import { queryToObject } from '~/lib/utils/url_utility';
-import { CURRENT_DATE } from '../audit_events/constants';
+import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
   FRAMEWORKS_FILTER_TYPE_FRAMEWORK,
   FRAMEWORKS_FILTER_TYPE_PROJECT,
   FRAMEWORKS_FILTER_TYPE_GROUP,
   FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
+  DEFAULT_PROJECT_STATUS,
+  PROJECT_STATUS_ALL,
   GRAPHQL_FRAMEWORK_TYPE,
   UNKNOWN_CONTROL_LABEL,
 } from './constants';
 
 export const isTopLevelGroup = (groupPath, rootPath) => groupPath === rootPath;
 
-export const convertProjectIdsToGraphQl = (projectIds) =>
-  convertToGraphQLIds(
-    TYPENAME_PROJECT,
-    projectIds.filter((id) => Boolean(id)),
-  );
+export const isInheritedFramework = (framework, currentNamespaceId) => {
+  if (!framework || !currentNamespaceId) {
+    return false;
+  }
+
+  const frameworkNamespaceId = framework.namespace?.id ?? framework.namespaceId;
+
+  if (frameworkNamespaceId) {
+    return getIdFromGraphQLId(frameworkNamespaceId) !== getIdFromGraphQLId(currentNamespaceId);
+  }
+
+  return framework.namespace === null;
+};
 
 export const convertFrameworkIdToGraphQl = (frameworId) =>
   convertToGraphQLId(GRAPHQL_FRAMEWORK_TYPE, frameworId);
-
-export const parseViolationsQueryFilter = ({
-  mergedBefore,
-  mergedAfter,
-  projectIds,
-  targetBranch,
-}) => ({
-  projectIds: projectIds ? convertProjectIdsToGraphQl(projectIds) : [],
-  mergedBefore: formatDate(mergedBefore, ISO_SHORT_FORMAT, true),
-  mergedAfter: formatDate(mergedAfter, ISO_SHORT_FORMAT, true),
-  targetBranch,
-});
-
-export const buildDefaultViolationsFilterParams = (queryString) => ({
-  mergedAfter: toISODateFormat(getDateInPast(CURRENT_DATE, 30)),
-  mergedBefore: toISODateFormat(CURRENT_DATE),
-  ...queryToObject(queryString, { gatherArrays: true }),
-});
 
 export function mapFiltersToGraphQLVariables(filters) {
   return filters.reduce((result, filter) => {
@@ -79,9 +66,12 @@ export function mapFiltersToUrlParams(filters) {
   const projectStatusFilter = filters.find(
     (filter) => filter.type === FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
   );
+  const projectStatus = projectStatusFilter?.value.data ?? PROJECT_STATUS_ALL;
 
-  if (projectStatusFilter) {
-    urlParams.project_status = projectStatusFilter.value.data;
+  // The default status is implied by an absent param; anything else, including
+  // a cleared token (= all projects), has to be spelled out so a reload keeps it.
+  if (projectStatus !== DEFAULT_PROJECT_STATUS) {
+    urlParams.project_status = projectStatus;
   }
 
   if (normalizedFilters.frameworks?.length > 0) {
@@ -134,7 +124,7 @@ export function mapQueryToFilters(queryParams) {
     });
   }
 
-  if (projectStatus) {
+  if (projectStatus && projectStatus !== PROJECT_STATUS_ALL) {
     filters.push({
       type: FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
       value: { data: projectStatus, operator: '=' },
@@ -142,6 +132,24 @@ export function mapQueryToFilters(queryParams) {
   }
 
   return filters;
+}
+
+function hasProjectStatusFilter(filters) {
+  return filters.some((filter) => filter.type === FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS);
+}
+
+export function withDefaultProjectStatus(filters) {
+  if (hasProjectStatusFilter(filters)) {
+    return filters;
+  }
+
+  return [
+    ...filters,
+    {
+      type: FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
+      value: { data: DEFAULT_PROJECT_STATUS, operator: '=' },
+    },
+  ];
 }
 
 export const checkFilterForChange = ({

@@ -7,6 +7,10 @@ module Types
 
       authorize :read_note
 
+      # Only the note mutation payloads return this type, and each of those
+      # mutations authorizes the granular token itself.
+      authorize_granular_token skip_reason: :parent_authorizes
+
       field :messages, [GraphQL::Types::String],
         null: true,
         description: 'Response messages from quick actions.'

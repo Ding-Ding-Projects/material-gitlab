@@ -3,27 +3,26 @@
 module Notes
   class UpdateService < BaseService
     def execute(note)
-      return note unless note.editable? && params.present?
+      return note unless note.editable? && params.except(:scope_validator).present?
 
       old_mentioned_users = note.mentioned_users(current_user).to_a
       self.old_note_body = note.note
 
-      note.assign_attributes(params)
+      note.assign_attributes(params.except(:scope_validator))
 
       return note unless note.valid?
-
-      if note.for_issue?
-        track_note_edit_usage_for_issues(note)
-        track_work_item_note_update(note.noteable)
-      end
-
-      track_note_edit_usage_for_merge_requests(note) if note.for_merge_request?
 
       only_commands = false
 
       quick_actions_service = QuickActionsService.new(project, current_user)
       if quick_actions_service.supported?(note)
-        content, update_params, message, command_names = quick_actions_service.execute(note, {})
+        check_ai_workflow_commands_only!(note)
+
+        content, update_params, message, command_names = quick_actions_service.execute(
+          note, { scope_validator: params[:scope_validator], original_text: note.note_was }
+        )
+
+        return note if wants_to_convert_to_internal_note?(note, update_params)
 
         only_commands = content.empty?
 
@@ -34,6 +33,7 @@ module Notes
         note.quick_actions_status = status
       end
 
+      track_note_edit_usage(note)
       update_note(note, only_commands)
       note.save
 
@@ -77,6 +77,45 @@ module Notes
     private
 
     attr_accessor :old_note_body
+
+    def wants_to_convert_to_internal_note?(note, update_params)
+      return false unless update_params.delete(:internal_note)
+      return false if note.confidential?
+
+      note.errors.add(:base, _('Cannot convert existing comment to an internal note'))
+      true
+    end
+
+    # A commands-only update deletes the note, which AI workflows are not allowed to do.
+    # Checked before interpreting, as some commands act while they are interpreted.
+    def check_ai_workflow_commands_only!(note)
+      return unless ai_workflow_update?
+      return unless note.note_changed? && Ability.allowed?(current_user, :use_quick_actions)
+
+      extractor = Gitlab::QuickActions::Extractor.new(QuickActions::InterpretService.command_definitions)
+      content, commands = extractor.extract_commands(note.note)
+      return unless commands.any? && content.empty?
+
+      raise QuickActions::InterpretService::QuickActionsNotAllowedError,
+        'Notes with only quick actions cannot be updated with AI workflows.'
+    end
+
+    # Mirrors when the quick-action allowlist applies: by token scope for API requests,
+    # otherwise by author.
+    def ai_workflow_update?
+      return params[:scope_validator].ai_workflow_request? if params[:scope_validator]
+
+      current_user.composite_ai_service_account?
+    end
+
+    def track_note_edit_usage(note)
+      if note.for_issue?
+        track_note_edit_usage_for_issues(note)
+        track_work_item_note_update(note.noteable)
+      end
+
+      track_note_edit_usage_for_merge_requests(note) if note.for_merge_request?
+    end
 
     def updated_by_user
       @_updated_by_user ||= Gitlab::Auth::Identity.resolve_composite_identity_actor(current_user)

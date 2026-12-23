@@ -38,7 +38,7 @@ module Resolvers
         private
 
         def authorized_user?
-          [:manage_instance_model_selection, :manage_self_hosted_models_settings].any? do |ability|
+          [:read_model_selection, :read_ai_self_hosted_model].any? do |ability|
             Ability.allowed?(current_user, ability)
           end
         end
@@ -52,7 +52,7 @@ module Resolvers
         def self_hosted_models?
           return false unless self_hosted_models_requested?
 
-          Ability.allowed?(current_user, :manage_self_hosted_models_settings)
+          Ability.allowed?(current_user, :read_ai_self_hosted_model)
         end
 
         def self_hosted_models_requested?
@@ -64,7 +64,7 @@ module Resolvers
 
           return false unless gitlab_models_requested
 
-          Ability.allowed?(current_user, :manage_instance_model_selection)
+          Ability.allowed?(current_user, :read_model_selection)
         end
 
         def gitlab_model_definitions

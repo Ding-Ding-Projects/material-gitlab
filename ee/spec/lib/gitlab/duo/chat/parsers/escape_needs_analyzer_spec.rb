@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Duo::Chat::Parsers::EscapeNeedsAnalyzer, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::Parsers::EscapeNeedsAnalyzer, feature_category: :chat_engine do
   let(:text) { "This is a test with a URL: https://gitlab.com and another URL: http://example.com" }
   let(:markdown_blocks) { [] }
   let(:urls) do

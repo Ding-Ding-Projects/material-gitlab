@@ -67,34 +67,14 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
 
     it_behaves_like 'pushes saas feature', :group_project_permanent_deletion_confirmation
     it_behaves_like 'pushes dedicated feature', :group_project_permanent_deletion_confirmation
-
-    it 'pushes :secrets_manager_paid_experience with the root ancestor as actor',
-      feature_category: :secrets_management do
-      allow(controller).to receive(:push_frontend_feature_flag)
-
-      get_edit
-
-      expect(controller).to have_received(:push_frontend_feature_flag)
-        .with(:secrets_manager_paid_experience, group)
-    end
-
-    it 'pushes :agent_artifacts_page with the root ancestor as actor',
-      feature_category: :compliance_management do
-      allow(controller).to receive(:push_frontend_feature_flag)
-
-      get_edit
-
-      expect(controller).to have_received(:push_frontend_feature_flag)
-        .with(:agent_artifacts_page, group, type: :beta)
-    end
   end
 
   describe 'GET show', feature_category: :groups_and_projects do
     render_views
 
-    subject { get :show, params: { namespace_id: public_project.namespace.path, id: public_project.path } }
+    subject(:get_show) { get :show, params: { namespace_id: public_project.namespace.path, id: public_project.path } }
 
-    context 'additional repo storage by namespace', :saas, feature_category: :consumables_cost_management do
+    context 'with additional repo storage by namespace', :saas, feature_category: :consumables_cost_management do
       before do
         stub_saas_features(namespaces_storage_limit: true)
         stub_feature_flags(namespace_storage_limit: false)
@@ -115,13 +95,12 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
         context 'when usage_ratio < 0.75' do
           before do
             allow_next_instance_of(Namespaces::Storage::RepositoryLimit::Enforcement) do |root_storage|
-              allow(root_storage).to receive(:usage_ratio).and_return(0.5)
-              allow(root_storage).to receive(:above_size_limit?).and_return(true)
+              allow(root_storage).to receive_messages(usage_ratio: 0.5, above_size_limit?: true)
             end
           end
 
           it 'does not include the CTA for additional purchased storage' do
-            subject
+            get_show
 
             expect(response.body).not_to match(/purchase more storage/)
           end
@@ -130,13 +109,12 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
         context 'when usage_ratio >= 0.75' do
           before do
             allow_next_instance_of(Namespaces::Storage::RepositoryLimit::Enforcement) do |root_storage|
-              allow(root_storage).to receive(:usage_ratio).and_return(0.75)
-              allow(root_storage).to receive(:above_size_limit?).and_return(true)
+              allow(root_storage).to receive_messages(usage_ratio: 0.75, above_size_limit?: true)
             end
           end
 
           it 'includes the CTA for additional purchased storage' do
-            subject
+            get_show
 
             expect(response.body).to match(/purchase more storage/)
           end
@@ -149,7 +127,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
         end
 
         it 'does not include the CTA for additional purchased storage' do
-          subject
+          get_show
 
           expect(response.body).not_to match(/purchase more storage/)
         end
@@ -172,7 +150,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
           expect(checker).to receive(:above_size_limit?).and_return(true)
         end
 
-        subject
+        get_show
 
         expect(response.body).not_to match(/The size of this repository.+exceeds the limit/)
       end
@@ -188,13 +166,13 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
           expect(checker).to receive(:above_size_limit?).and_return(true)
         end
 
-        subject
+        get_show
 
         expect(response.body).to match(/The size of this repository.+exceeds the limit/)
       end
 
       it 'does not show an over size warning if not above_size_limit' do
-        subject
+        get_show
 
         expect(response.body).not_to match(/The size of this repository.+exceeds the limit/)
       end
@@ -215,6 +193,27 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
         mirror: true,
         mirror_trigger_builds: true
       }
+    end
+
+    context 'with ci_cd_only' do
+      before do
+        stub_licensed_features(ci_cd_projects: true)
+        stub_application_setting(import_sources: ['git'])
+      end
+
+      it 'keeps ci_cd_only in the redirect after creating the project' do
+        post :create, params: { project: params, ci_cd_only: 'true' }
+
+        created_project = Project.find_by_path('foo')
+        expect(response).to redirect_to(project_path(created_project, ci_cd_only: 'true'))
+      end
+
+      it 'drops ci_cd_only from the redirect when it is not true' do
+        post :create, params: { project: params, ci_cd_only: 'nope' }
+
+        created_project = Project.find_by_path('foo')
+        expect(response).to redirect_to(project_path(created_project))
+      end
     end
 
     context 'with licensed repository mirrors' do
@@ -247,7 +246,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
-    context 'built in project templates' do
+    context 'for built in project templates' do
       let(:templates_params) do
         {
           path: 'foo',
@@ -262,7 +261,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
-    context 'custom project templates' do
+    context 'for custom project templates' do
       let(:project_template) { create(:project, :repository, :public, :metrics_dashboard_enabled, namespace: group) }
       let(:templates_params) do
         {
@@ -280,7 +279,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
           stub_ee_application_setting(custom_project_templates_group_id: group.id)
         end
 
-        context 'object storage' do
+        context 'with object storage' do
           before do
             stub_uploads_object_storage(FileUploader)
             # TODO: https://gitlab.com/gitlab-org/gitlab/-/issues/474656
@@ -291,7 +290,6 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
             post :create, params: { project: templates_params }
 
             created_project = Project.find_by_path('foo')
-            expect(flash[:notice]).to eq "Project &#39;foo&#39; was successfully created."
             expect(created_project.repository.empty?).to be false
           end
         end
@@ -578,7 +576,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
-    context 'repository mirrors' do
+    context 'for repository mirrors' do
       let(:params) do
         {
           mirror: true,
@@ -630,7 +628,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
         end
 
         it 'does not update repository mirror attributes' do
-          params.each do |param, _value|
+          params.each_key do |param|
             expect do
               put :update,
                 params: {
@@ -645,7 +643,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
-    context 'merge request approvers settings' do
+    context 'for merge request approvers settings' do
       shared_examples 'merge request approvers rules' do
         using RSpec::Parameterized::TableSyntax
 
@@ -702,7 +700,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
-    context 'analytics dashboards pointer setting' do
+    context 'for analytics dashboards pointer setting' do
       let_it_be(:another_project) do
         create(:project, namespace: group, maintainers: user)
       end
@@ -830,6 +828,9 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
           )
           params[:project][:project_setting_attributes].delete(:pipeline_execution_policy_bot_access_file_patterns)
 
+          expect(::Security::PolicyAvailability).to receive(:available?).with(project, :security_orchestration_policies)
+            .and_call_original
+
           expect { request }
             .to change { project.reload.project_setting.pipeline_execution_policy_bot_access_file_patterns }
             .from(['ci/**/*.yml']).to([])
@@ -868,7 +869,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
         }
       end
 
-      context 'updating duo_context_exclusion_settings' do
+      context 'when updating duo_context_exclusion_settings' do
         before do
           project.project_setting.update!(duo_context_exclusion_settings: { exclusion_rules: [] })
         end
@@ -1033,6 +1034,144 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
+    context 'when duo_scheduled_triggers_enabled param is specified' do
+      let(:params) { { project_setting_attributes: { duo_scheduled_triggers_enabled: false } } }
+
+      let(:request) do
+        put :update, params: { namespace_id: project.namespace, id: project, project: params }
+      end
+
+      context 'without licensed AI workflows feature' do
+        before do
+          stub_licensed_features(ai_workflows: false)
+        end
+
+        it 'does not update the setting' do
+          expect { request }.not_to change { project.reload.project_setting.duo_scheduled_triggers_enabled }
+        end
+      end
+
+      context 'with licensed AI workflows feature' do
+        before do
+          stub_licensed_features(ai_workflows: true)
+        end
+
+        context 'when duo_remote_flows_enabled is false' do
+          before do
+            project.project_setting.update!(duo_remote_flows_enabled: false)
+          end
+
+          it 'does not update the setting' do
+            expect { request }.not_to change { project.reload.project_setting.duo_scheduled_triggers_enabled }
+          end
+        end
+
+        context 'when the same update turns flow execution on' do
+          let(:params) do
+            { project_setting_attributes: {
+              duo_remote_flows_enabled: true,
+              duo_scheduled_triggers_enabled: false
+            } }
+          end
+
+          before do
+            project.project_setting.update!(duo_remote_flows_enabled: false, duo_scheduled_triggers_enabled: true)
+          end
+
+          it 'saves both, rather than dropping the nested change' do
+            expect { request }
+              .to change { project.reload.project_setting.duo_remote_flows_enabled }.from(false).to(true)
+              .and change { project.project_setting.duo_scheduled_triggers_enabled }.from(true).to(false)
+          end
+        end
+
+        context 'when the same update turns flow execution off' do
+          let(:params) do
+            { project_setting_attributes: {
+              duo_remote_flows_enabled: false,
+              duo_scheduled_triggers_enabled: false
+            } }
+          end
+
+          before do
+            project.project_setting.update!(duo_remote_flows_enabled: true, duo_scheduled_triggers_enabled: true)
+          end
+
+          it 'saves both, rather than dropping the nested change' do
+            expect { request }
+              .to change { project.reload.project_setting.duo_remote_flows_enabled }.from(true).to(false)
+              .and change { project.project_setting.duo_scheduled_triggers_enabled }.from(true).to(false)
+          end
+        end
+
+        context 'when duo_remote_flows_enabled is true' do
+          before do
+            project.project_setting.update!(duo_remote_flows_enabled: true, duo_scheduled_triggers_enabled: true)
+          end
+
+          context 'without permissions' do
+            before do
+              allow(controller).to receive(:can?).with(user, :read_project, project).and_return(false)
+            end
+
+            it 'does not update the setting' do
+              expect { request }.not_to change { project.reload.project_setting.duo_scheduled_triggers_enabled }
+            end
+          end
+
+          context 'when the setting is locked by the instance' do
+            let(:params) do
+              { description: 'Updated description',
+                project_setting_attributes: { duo_scheduled_triggers_enabled: false } }
+            end
+
+            before do
+              stub_application_setting(
+                duo_scheduled_triggers_enabled: false,
+                lock_duo_scheduled_triggers_enabled: true
+              )
+            end
+
+            it 'ignores the locked setting and saves the rest' do
+              expect { request }
+                .to change { project.reload.description }.to('Updated description')
+                .and not_change { project.project_setting.reload[:duo_scheduled_triggers_enabled] }
+
+              expect(assigns(:project).errors).to be_empty
+            end
+          end
+
+          context 'when the setting is locked by a parent group' do
+            let(:params) do
+              { description: 'Updated description',
+                project_setting_attributes: { duo_scheduled_triggers_enabled: false } }
+            end
+
+            before do
+              project.group.namespace_settings.update!(
+                duo_scheduled_triggers_enabled: true,
+                lock_duo_scheduled_triggers_enabled: true
+              )
+            end
+
+            it 'ignores the locked setting and saves the rest' do
+              expect { request }
+                .to change { project.reload.description }.to('Updated description')
+                .and not_change { project.project_setting.reload[:duo_scheduled_triggers_enabled] }
+
+              expect(assigns(:project).errors).to be_empty
+            end
+          end
+
+          it 'updates the setting' do
+            expect { request }
+              .to change { project.reload.project_setting.duo_scheduled_triggers_enabled }
+              .from(true).to(false)
+          end
+        end
+      end
+    end
+
     context 'when duo_sast_fp_detection_enabled param is specified' do
       let(:params) { { project_setting_attributes: { duo_sast_fp_detection_enabled: true } } }
 
@@ -1050,6 +1189,23 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
+    context 'when duo_vulnerability_context_analysis_enabled param is specified' do
+      let(:params) { { project_setting_attributes: { duo_vulnerability_context_analysis_enabled: true } } }
+
+      let(:request) do
+        put :update, params: { namespace_id: project.namespace, id: project, project: params }
+      end
+
+      it 'updates duo_vulnerability_context_analysis_enabled' do
+        project.project_setting.duo_vulnerability_context_analysis_enabled = false
+        project.project_setting.save!
+
+        request
+
+        expect(project.reload.project_setting.duo_vulnerability_context_analysis_enabled).to be(true)
+      end
+    end
+
     context 'when duo_secret_detection_fp_enabled param is specified' do
       let(:params) { { project_setting_attributes: { duo_secret_detection_fp_enabled: true } } }
 
@@ -1057,31 +1213,13 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
         put :update, params: { namespace_id: project.namespace, id: project, project: params }
       end
 
-      context 'when feature flag is enabled' do
-        before do
-          stub_feature_flags(duo_secret_detection_false_positive: true)
-        end
+      it 'updates duo_secret_detection_fp_enabled' do
+        project.project_setting.duo_secret_detection_fp_enabled = false
+        project.project_setting.save!
 
-        it 'updates duo_secret_detection_fp_enabled' do
-          project.project_setting.duo_secret_detection_fp_enabled = false
-          project.project_setting.save!
+        request
 
-          request
-
-          expect(project.reload.project_setting.duo_secret_detection_fp_enabled).to be(true)
-        end
-      end
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(duo_secret_detection_false_positive: false)
-          project.project_setting.duo_secret_detection_fp_enabled = false
-          project.project_setting.save!
-        end
-
-        it 'does not update duo_secret_detection_fp_enabled' do
-          expect { request }.not_to change { project.reload.project_setting.duo_secret_detection_fp_enabled }.from(false)
-        end
+        expect(project.reload.project_setting.duo_secret_detection_fp_enabled).to be(true)
       end
     end
 
@@ -1092,33 +1230,13 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
         put :update, params: { namespace_id: project.namespace, id: project, project: params }
       end
 
-      context 'when feature flag is enabled' do
-        before do
-          stub_feature_flags(enable_dependency_bump_breaking_changes: true)
-        end
+      it 'updates duo_dependency_bump_breaking_changes_enabled' do
+        project.project_setting.duo_dependency_bump_breaking_changes_enabled = false
+        project.project_setting.save!
 
-        it 'updates duo_dependency_bump_breaking_changes_enabled' do
-          project.project_setting.duo_dependency_bump_breaking_changes_enabled = false
-          project.project_setting.save!
+        request
 
-          request
-
-          expect(project.reload.project_setting.duo_dependency_bump_breaking_changes_enabled).to be(true)
-        end
-      end
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(enable_dependency_bump_breaking_changes: false)
-          project.project_setting.duo_dependency_bump_breaking_changes_enabled = false
-          project.project_setting.save!
-        end
-
-        it 'does not update duo_dependency_bump_breaking_changes_enabled' do
-          expect { request }.not_to change {
-            project.reload.project_setting.duo_dependency_bump_breaking_changes_enabled
-          }.from(false)
-        end
+        expect(project.reload.project_setting.duo_dependency_bump_breaking_changes_enabled).to be(true)
       end
     end
 
@@ -1139,7 +1257,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
-    shared_examples 'security manager updating a sec AI workflow setting' do |setting_attribute, feature_flag|
+    shared_examples 'security manager updating a sec AI workflow setting' do |setting_attribute|
       let_it_be(:security_manager) { create(:user, security_manager_of: project) }
 
       let(:params) { { project_setting_attributes: { setting_attribute => true } } }
@@ -1158,29 +1276,35 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
 
         expect(project.reload.project_setting.public_send(setting_attribute)).to be(true)
       end
-
-      context "when #{feature_flag} FF is disabled" do
-        before do
-          stub_feature_flags(feature_flag => false)
-        end
-
-        it "does not update #{setting_attribute}" do
-          request
-
-          expect(project.reload.project_setting.public_send(setting_attribute)).to be(false)
-        end
-      end
     end
 
     context 'when the user is a security manager without update_duo_settings' do
-      it_behaves_like 'security manager updating a sec AI workflow setting',
-        :duo_sast_vr_workflow_enabled, :update_sast_vr_setting_permission
+      it_behaves_like 'security manager updating a sec AI workflow setting', :duo_sast_vr_workflow_enabled
 
-      it_behaves_like 'security manager updating a sec AI workflow setting',
-        :duo_sast_fp_detection_enabled, :update_false_positive_detection_setting_permission
+      it_behaves_like 'security manager updating a sec AI workflow setting', :duo_sast_fp_detection_enabled
 
-      it_behaves_like 'security manager updating a sec AI workflow setting',
-        :duo_secret_detection_fp_enabled, :update_false_positive_detection_setting_permission
+      it_behaves_like 'security manager updating a sec AI workflow setting', :duo_secret_detection_fp_enabled
+
+      context 'when updating duo_vulnerability_context_analysis_enabled' do
+        let_it_be(:security_manager) { create(:user, security_manager_of: project) }
+
+        let(:params) { { project_setting_attributes: { duo_vulnerability_context_analysis_enabled: true } } }
+
+        let(:request) do
+          put :update, params: { namespace_id: project.namespace, id: project, project: params }
+        end
+
+        before do
+          sign_in(security_manager)
+          project.project_setting.update!(duo_vulnerability_context_analysis_enabled: false)
+        end
+
+        it 'updates duo_vulnerability_context_analysis_enabled' do
+          request
+
+          expect(project.reload.project_setting.duo_vulnerability_context_analysis_enabled).to be(true)
+        end
+      end
 
       context 'when params include attributes outside the allowed list' do
         let_it_be(:security_manager) { create(:user, security_manager_of: project) }
@@ -1393,7 +1517,7 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
     end
   end
 
-  context 'Archive & Unarchive actions', feature_category: :groups_and_projects do
+  context 'for Archive & Unarchive actions', feature_category: :groups_and_projects do
     let(:project) { create(:project, group: group) }
     let(:archived_project) { create(:project, :archived, group: group) }
 

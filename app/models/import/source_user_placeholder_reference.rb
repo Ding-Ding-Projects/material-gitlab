@@ -3,7 +3,6 @@
 module Import
   class SourceUserPlaceholderReference < ApplicationRecord
     include BulkInsertSafe
-    include EachBatch
 
     self.table_name = 'import_source_user_placeholder_references'
 
@@ -18,6 +17,8 @@ module Import
     validates_with ExactlyOnePresentValidator, fields: [:numeric_key, :composite_key]
     validate :validate_model_is_not_member
 
+    before_validation :set_default_expires_at
+
     attribute :composite_key, ::Gitlab::Database::Type::IndifferentJsonb.new
 
     scope :model_groups_for_source_user, ->(source_user) do
@@ -28,6 +29,20 @@ module Import
 
     scope :for_source_user, ->(source_user) do
       where(source_user: source_user)
+    end
+
+    scope :not_for_source_user, ->(source_user) do
+      where.not(source_user: source_user)
+    end
+
+    # The references any of the namespace's source users on this placeholder user hold on one record, under any
+    # alias version. Pass the record's numeric_key, or its composite_key if the model has no single primary key.
+    scope :for_placeholder_user_record, ->(namespace_id:, placeholder_user_id:, model:, user_reference_column:,
+      numeric_key: nil, composite_key: nil) do
+      source_user_ids = Import::SourceUser.for_namespace(namespace_id).for_placeholder_user(placeholder_user_id)
+
+      where(source_user_id: source_user_ids.select(:id), model: model, user_reference_column: user_reference_column)
+        .where(composite_key.nil? ? { numeric_key: numeric_key } : { composite_key: composite_key })
     end
 
     MODEL_BATCH_LIMIT = 500
@@ -53,12 +68,6 @@ module Import
 
     def aliased_user_reference_column
       PlaceholderReferences::AliasResolver.aliased_column(model, user_reference_column, version: alias_version)
-    end
-
-    def aliased_composite_key
-      composite_key.transform_keys do |key|
-        PlaceholderReferences::AliasResolver.aliased_column(model, key, version: alias_version)
-      end
     end
 
     def to_serialized
@@ -141,6 +150,10 @@ module Import
     end
 
     private
+
+    def set_default_expires_at
+      self.expires_at ||= Time.current + 1.year
+    end
 
     # Membership data is handled in `Import::Placeholders::Membership` records instead.
     # Use `Import::PlaceholderMemberships::CreateService` to save the membership data.

@@ -350,9 +350,6 @@ RSpec.describe ::Gitlab::GitGuardian::Client, feature_category: :source_code_man
 
     describe 'filename limit' do
       let(:response) { instance_double(Net::HTTPResponse, body: stubbed_response) }
-      let(:response_double) do
-        instance_double(HTTParty::Response, code: status, response: response)
-      end
 
       context 'when file names is withing the limit' do
         let(:file_paths) { %w[test_path/file.md lib/.env] }

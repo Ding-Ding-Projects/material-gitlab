@@ -23,7 +23,7 @@ RSpec.describe 'SAML group links', feature_category: :system_access do
     end
 
     it 'shows descriptive text with a Learn more link' do
-      expect(page).to have_content(
+      expect(page).to have_text(
         'Use SAML group links to manage group membership through SAML. ' \
           'If SAML group links are active, GitLab may automatically change member roles or remove members from groups.'
       )
@@ -41,17 +41,17 @@ RSpec.describe 'SAML group links', feature_category: :system_access do
       let_it_be(:other_group_link) { create(:saml_group_link, group: create(:group), saml_group_name: 'Other Group') }
 
       it 'lists active links' do
-        expect(page).to have_content('SAML Group Name: Web Developers')
-        expect(page).to have_content('SAML Group Name: Web Managers')
+        expect(page).to have_text('SAML Group Name: Web Developers')
+        expect(page).to have_text('SAML Group Name: Web Managers')
       end
 
       it 'does not show Duo seat assignment features' do
-        expect(page).not_to have_content(s_('GroupSAML|Assign GitLab Duo seats to users in this group'))
-        expect(page).not_to have_content(s_('GroupSAML|with GitLab Duo seat assignment'))
+        expect(page).to have_no_text(s_('GroupSAML|Assign GitLab Duo seats to users in this group'))
+        expect(page).to have_no_text(s_('GroupSAML|with GitLab Duo seat assignment'))
       end
 
       it 'does not list links for other groups' do
-        expect(page).not_to have_content('SAML Group Name: Other Group')
+        expect(page).to have_no_text('SAML Group Name: Other Group')
       end
 
       context 'when Duo seat assignment is available' do
@@ -72,8 +72,8 @@ RSpec.describe 'SAML group links', feature_category: :system_access do
         end
 
         it 'shows Duo seat assignment features' do
-          expect(page).to have_content(s_('GroupSAML|Assign GitLab Duo seats to users in this group'))
-          expect(page).to have_content(s_('GroupSAML|with GitLab Duo seat assignment'))
+          expect(page).to have_text(s_('GroupSAML|Assign GitLab Duo seats to users in this group'))
+          expect(page).to have_text(s_('GroupSAML|with GitLab Duo seat assignment'))
         end
       end
     end
@@ -87,9 +87,9 @@ RSpec.describe 'SAML group links', feature_category: :system_access do
         click_button 'Save'
       end
 
-      expect(page).to have_content('SAML Group Name: Acme SAML Group')
-      expect(page).to have_content('as Developer')
-      expect(page).not_to have_content('No active SAML group links')
+      expect(page).to have_text('SAML Group Name: Acme SAML Group')
+      expect(page).to have_text('as Developer')
+      expect(page).to have_no_text('No active SAML group links')
     end
   end
 
@@ -113,9 +113,9 @@ RSpec.describe 'SAML group links', feature_category: :system_access do
         click_button 'Save'
       end
 
-      expect(page).to have_content('SAML Group Name: Acme SAML Group')
-      expect(page).to have_content('as Custom')
-      expect(page).not_to have_content('No active SAML group links')
+      expect(page).to have_text('SAML Group Name: Acme SAML Group')
+      expect(page).to have_text('as Custom')
+      expect(page).to have_no_text('No active SAML group links')
     end
   end
 
@@ -130,21 +130,9 @@ RSpec.describe 'SAML group links', feature_category: :system_access do
     end
 
     it 'shows a restricted access warning' do
-      expect(page).to have_content('Restricted access is active')
-      expect(page).to have_content('With restricted access active and no seats available')
-      expect(page).to have_content('Learn more about provisioning behavior with SAML/SCIM.')
-    end
-
-    context 'when bso_minimal_access_fallback is disabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: false)
-
-        visit group_saml_group_links_path(group)
-      end
-
-      it 'does not show a restricted access warning' do
-        expect(page).not_to have_content('Restricted access is active')
-      end
+      expect(page).to have_text('Restricted access is active')
+      expect(page).to have_text('With restricted access active and no seats available')
+      expect(page).to have_text('Learn more about provisioning behavior with SAML/SCIM.')
     end
   end
 end

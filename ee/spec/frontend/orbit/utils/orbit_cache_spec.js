@@ -1,4 +1,4 @@
-import { readCache, writeCache, withCache, FIVE_MINUTES_MS } from 'ee/orbit/utils/orbit_cache';
+import { readCache, writeCache, withCache } from 'ee/orbit/utils/orbit_cache';
 
 describe('orbit_cache', () => {
   beforeEach(() => {
@@ -11,8 +11,16 @@ describe('orbit_cache', () => {
   });
 
   describe('writeCache + readCache', () => {
-    it('returns null when the key was never written', () => {
-      expect(readCache('missing')).toBeNull();
+    describe('when the key was never written', () => {
+      let cached;
+
+      beforeEach(() => {
+        cached = readCache('missing');
+      });
+
+      it('returns null', () => {
+        expect(cached).toBeNull();
+      });
     });
 
     it('returns the value back within the TTL window', () => {
@@ -20,12 +28,16 @@ describe('orbit_cache', () => {
       expect(readCache('foo')).toEqual({ hello: 'world' });
     });
 
-    it('returns null and evicts the entry once expired', () => {
-      writeCache('foo', { hello: 'world' }, 1000);
-      Date.now.mockReturnValue(1_001_500);
+    describe('when the entry expired', () => {
+      beforeEach(() => {
+        writeCache('foo', { hello: 'world' }, { ttlMs: 1000 });
+        Date.now.mockReturnValue(1_001_500);
+      });
 
-      expect(readCache('foo')).toBeNull();
-      expect(localStorage.getItem('orbit-cache:foo')).toBeNull();
+      it('returns null and evicts the entry', () => {
+        expect(readCache('foo')).toBeNull();
+        expect(localStorage.getItem('orbit-cache:foo')).toBeNull();
+      });
     });
   });
 
@@ -33,7 +45,7 @@ describe('orbit_cache', () => {
     it('runs the loader on a miss and caches the result', async () => {
       const loader = jest.fn().mockResolvedValue({ data: 1 });
 
-      const value = await withCache('key', FIVE_MINUTES_MS, loader);
+      const value = await withCache('key', loader);
 
       expect(value).toEqual({ data: 1 });
       expect(loader).toHaveBeenCalledTimes(1);
@@ -44,10 +56,26 @@ describe('orbit_cache', () => {
       writeCache('key', { hit: true });
       const loader = jest.fn();
 
-      const value = await withCache('key', FIVE_MINUTES_MS, loader);
+      const value = await withCache('key', loader);
 
       expect(value).toEqual({ hit: true });
       expect(loader).not.toHaveBeenCalled();
+    });
+
+    describe('when the version changes', () => {
+      const loader = jest.fn();
+
+      beforeEach(() => {
+        writeCache('key', { stale: true }, { version: 'v1' });
+        loader.mockResolvedValue({ fresh: true });
+      });
+
+      it('runs the loader and caches the new version', async () => {
+        const value = await withCache('key', loader, { version: 'v2' });
+
+        expect(value).toEqual({ fresh: true });
+        expect(readCache('key', 'v2')).toEqual({ fresh: true });
+      });
     });
   });
 });

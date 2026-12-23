@@ -2,30 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe SmartcardController, :with_current_organization, type: :request, feature_category: :system_access do
+RSpec.describe SmartcardController, :with_current_organization, feature_category: :system_access do
   include LdapHelpers
 
   let_it_be(:organization) { current_organization }
   let(:smartcard_host) { 'smartcard.example.com' }
   let(:smartcard_port) { 3443 }
-
-  describe 'read-only organization enforcement exemption' do
-    before do
-      stub_smartcard_config(
-        client_certificate_required_host: smartcard_host,
-        client_certificate_required_port: smartcard_port
-      )
-      enable_smartcard_authentication
-    end
-
-    it 'does not run read-only organization enforcement on #auth' do
-      expect_next_instance_of(described_class) do |instance|
-        expect(instance).not_to receive(:enforce_read_only_organization)
-      end
-
-      post auth_smartcard_path
-    end
-  end
 
   describe '#auth' do
     let(:params) { {} }

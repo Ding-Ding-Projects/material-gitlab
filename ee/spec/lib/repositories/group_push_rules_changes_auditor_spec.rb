@@ -18,7 +18,7 @@ RSpec.describe Repositories::GroupPushRulesChangesAuditor, feature_category: :so
   context 'when auditing group-level changes in push rules' do
     using RSpec::Parameterized::TableSyntax
 
-    # rubocop:disable Layout/LineLength
+    # rubocop:disable Layout/LineLength -- Long event names in the parameterized table
     where(:key, :old_value, :new_value, :event_name) do
       :commit_committer_check        | false      | true                | 'group_push_rules_commit_committer_check_updated'
       :commit_committer_check        | true       | false               | 'group_push_rules_commit_committer_check_updated'

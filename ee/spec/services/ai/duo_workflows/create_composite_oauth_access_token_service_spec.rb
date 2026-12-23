@@ -15,6 +15,7 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCompositeOauthAccessTokenService, featu
 
     before do
       stub_saas_features(duo_workflow: true)
+      stub_feature_flags(duo_workflow_use_token_issuer: false)
     end
 
     context 'when service account and oauth app exists' do
@@ -23,13 +24,116 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCompositeOauthAccessTokenService, featu
       end
 
       context 'when oauth app has correct scopes' do
-        it 'creates a new oauth access token' do
+        it 'creates a new oauth access token that defaults to the one hour interactive lifetime' do
           expect(oauth_app).not_to receive(:update!)
           expect { response }.to change { OauthAccessToken.count }.by(1)
           expect(response).to be_success
 
           oauth_token = OauthAccessToken.last
           expect(oauth_token.scopes).to contain_exactly('mcp', 'ai_workflows', "user:#{user.id}")
+          expect(oauth_token.expires_in).to eq(3600)
+        end
+
+        context 'when expires_in is provided below the instance-wide ceiling' do
+          subject(:response) do
+            described_class.new(
+              current_user: user,
+              organization: organization,
+              service_account: service_account,
+              expires_in: 90.minutes
+            ).execute
+          end
+
+          it 'mints a token with the given lifetime' do
+            expect(response).to be_success
+            expect(response[:oauth_access_token].expires_in).to eq(90.minutes.to_i)
+          end
+
+          it 'records the given lifetime on the audit event' do
+            expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+              hash_including(additional_details: hash_including(expires_in: 90.minutes.to_i))
+            )
+
+            response
+          end
+        end
+
+        context 'when expires_in exceeds the instance-wide ceiling' do
+          subject(:response) do
+            described_class.new(
+              current_user: user,
+              organization: organization,
+              service_account: service_account,
+              expires_in: 6.hours
+            ).execute
+          end
+
+          it 'clamps the minted token lifetime to the ceiling' do
+            expect(response).to be_success
+            expect(response[:oauth_access_token].expires_in)
+              .to eq(::Ai::DuoWorkflows::WorkloadCredential::EXPIRES_IN.to_i)
+          end
+
+          it 'clamps the audit event lifetime to the ceiling' do
+            expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+              hash_including(
+                additional_details: hash_including(
+                  expires_in: ::Ai::DuoWorkflows::WorkloadCredential::EXPIRES_IN.to_i
+                )
+              )
+            )
+
+            response
+          end
+        end
+
+        it 'adds a scope naming the workflow when given a workflow ID' do
+          token = described_class.new(
+            current_user: user, organization: organization, service_account: service_account, workflow_id: 42
+          ).execute[:oauth_access_token]
+
+          expect(token.scopes).to contain_exactly('mcp', 'ai_workflows', "user:#{user.id}", 'duo_workflow:42')
+        end
+
+        it 'does not record a jti in the audit event' do
+          allow(::Gitlab::Audit::Auditor).to receive(:audit)
+
+          response
+
+          expect(::Gitlab::Audit::Auditor).to have_received(:audit) do |context|
+            expect(context[:additional_details]).not_to have_key(:jti)
+          end
+        end
+
+        it 'records the workflow in the audit event when given a workflow ID' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(additional_details: hash_including(workflow_id: 42))
+          )
+
+          described_class.new(
+            current_user: user, organization: organization, service_account: service_account, workflow_id: 42
+          ).execute
+        end
+
+        it 'records audit_workflow_id in the audit event without adding a workflow token scope' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit) do |context|
+            expect(context[:additional_details]).to include(workflow_id: 42)
+            expect(context[:additional_details][:scopes]).not_to include('duo_workflow:42')
+          end
+
+          described_class.new(
+            current_user: user, organization: organization, service_account: service_account, audit_workflow_id: 42
+          ).execute
+        end
+
+        it 'omits the workflow from the audit event when no workflow ID is given' do
+          allow(::Gitlab::Audit::Auditor).to receive(:audit)
+
+          response
+
+          expect(::Gitlab::Audit::Auditor).to have_received(:audit) do |context|
+            expect(context[:additional_details]).not_to have_key(:workflow_id)
+          end
         end
 
         it 'creates a composite_oauth_token_created audit event scoped to the service account' do
@@ -42,7 +146,8 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCompositeOauthAccessTokenService, featu
               message: 'Created composite OAuth token for Duo workflow',
               additional_details: hash_including(
                 scopes: include('ai_workflows', 'mcp'),
-                expires_in: 3600
+                expires_in: 3600,
+                token_type: 'oauth'
               )
             )
           )
@@ -102,6 +207,105 @@ RSpec.describe ::Ai::DuoWorkflows::CreateCompositeOauthAccessTokenService, featu
           expect(token.application).to eq oauth_app
           expect(token.scopes).to include('mcp', 'ai_workflows')
           expect(oauth_app.reload.scopes).to include('mcp', 'ai_workflows')
+        end
+      end
+    end
+
+    context 'when duo_workflow_use_token_issuer is enabled', :saas_duo_stateless_access_tokens do
+      let_it_be(:cloud_connector_key) { create(:cloud_connector_keys) }
+
+      before do
+        stub_feature_flags(duo_workflow_use_token_issuer: user)
+        allow(::CloudConnector::CachingKeyLoader).to receive(:private_jwk).and_return(cloud_connector_key.to_jwk)
+        allow(::CloudConnector::Keys).to receive(:valid).and_return([cloud_connector_key])
+      end
+
+      it 'returns success without creating an OAuth application or token' do
+        expect { response }.to not_change { OauthAccessToken.count }.and not_change { Authn::OauthApplication.count }
+        expect(response).to be_success
+      end
+
+      it 'returns a plaintext JWT prefixed as a StatelessAccessToken', :freeze_time do
+        token = response[:oauth_access_token]
+
+        expect(token.plaintext_token).to start_with(::Authn::Tokens::StatelessAccessToken::TOKEN_PREFIX)
+        expect(token.expires_in).to eq(3600)
+        expect(token.expires_at).to eq(3600.seconds.from_now)
+      end
+
+      context 'when expires_in exceeds the instance-wide ceiling' do
+        subject(:response) do
+          described_class.new(
+            current_user: user,
+            organization: organization,
+            service_account: service_account,
+            expires_in: 6.hours
+          ).execute
+        end
+
+        it 'clamps the JWT lifetime to the ceiling', :freeze_time do
+          ceiling = ::Ai::DuoWorkflows::WorkloadCredential::EXPIRES_IN
+
+          expect(response[:oauth_access_token].expires_in).to eq(ceiling.to_i)
+          expect(response[:oauth_access_token].expires_at).to eq(ceiling.from_now)
+        end
+      end
+
+      it 'embeds the human user in the identities claim and the service account as sub' do
+        decoded = ::Authn::Tokens::StatelessAccessToken.from_jwt(response[:oauth_access_token].plaintext_token)
+
+        expect(decoded.user).to eq(service_account)
+        expect(decoded.identity_user).to eq(user)
+        expect(decoded.scopes.to_a).to contain_exactly('ai_workflows', 'mcp')
+      end
+
+      it 'adds a scope naming the workflow when given a workflow ID' do
+        result = described_class.new(
+          current_user: user, organization: organization, service_account: service_account, workflow_id: 42
+        ).execute
+        decoded = ::Authn::Tokens::StatelessAccessToken.from_jwt(result[:oauth_access_token].plaintext_token)
+
+        expect(decoded.scopes.to_a).to contain_exactly('ai_workflows', 'mcp', 'duo_workflow:42')
+      end
+
+      it 'emits the composite_oauth_token_created audit event marked as a stateless JWT, with its jti' do
+        allow(::Gitlab::Audit::Auditor).to receive(:audit)
+
+        decoded = ::Authn::Tokens::StatelessAccessToken.from_jwt(response[:oauth_access_token].plaintext_token)
+
+        expect(::Gitlab::Audit::Auditor).to have_received(:audit).with(
+          hash_including(
+            name: 'composite_oauth_token_created',
+            author: user,
+            additional_details: hash_including(token_type: 'stateless_jwt', jti: decoded.id)
+          )
+        )
+      end
+
+      context 'when not on GitLab.com' do
+        before do
+          stub_saas_features(duo_stateless_access_tokens: false)
+        end
+
+        it 'issues an OAuth token, with the dynamic user scope' do
+          token = response[:oauth_access_token]
+
+          expect(token).to be_a(OauthAccessToken)
+          expect(token.scopes.to_a).to include("user:#{user.id}")
+        end
+      end
+
+      context 'when no Cloud Connector signing key is configured' do
+        before do
+          allow(::CloudConnector::Keys).to receive(:valid).and_return([])
+        end
+
+        it 'falls back to a real OAuth token, with the dynamic user scope, instead of failing' do
+          expect(response).to be_success
+
+          token = response[:oauth_access_token]
+          expect(token).to be_a(OauthAccessToken)
+          expect(token.scopes.to_a).to include("user:#{user.id}")
         end
       end
     end

@@ -32,7 +32,7 @@ module Gitlab
 
           next unless job.match?(source_queues_regex)
 
-          job_hash = Gitlab::Json.load(job)
+          job_hash = parse_job(job)
           destination_queue = mappings[job_hash['class']]
 
           next unless mappings.has_key?(job_hash['class'])
@@ -75,7 +75,7 @@ module Gitlab
               end
 
               job = conn.rpop "queue:#{queue_from}"
-              job_hash = Gitlab::Json.load(job)
+              job_hash = parse_job(job)
               next unless mappings.has_key?(job_hash['class'])
 
               destination_queue = mappings[job_hash['class']]
@@ -93,6 +93,11 @@ module Gitlab
     end
 
     private
+
+    # @note Oj loads 17-digit decimals as BigDecimal by default, which Rails re-serializes as a String.
+    def parse_job(job)
+      Gitlab::Json.load(job, bigdecimal_load: :float)
+    end
 
     def migrate_job_in_set(sidekiq_set, job, score, job_hash)
       Sidekiq.redis do |connection|

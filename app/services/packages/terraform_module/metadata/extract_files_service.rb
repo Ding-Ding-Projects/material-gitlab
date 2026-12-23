@@ -15,6 +15,7 @@ module Packages
         def initialize(archive_file)
           @archive_file = archive_file
           @metadata = {}
+          @root_readme_from_archive_root = false
         end
 
         def execute
@@ -109,7 +110,24 @@ module Packages
                              .execute
                              .payload
 
+          merge_root_readme(parsed_content, entry_name)
           deep_merge_metadata(parsed_content)
+        end
+
+        # @note A README in a single-level directory is still classified as root
+        #   (an archive may be wrapped in a directory), so the archive root README
+        #   has to win over it, regardless of entry order.
+        def merge_root_readme(parsed_content, entry_name)
+          readme = parsed_content[:root]&.delete(:readme)
+          return if readme.nil?
+          return if !archive_root_file?(entry_name) && @root_readme_from_archive_root
+
+          metadata.deep_merge!({ root: { readme: readme } })
+          @root_readme_from_archive_root = true if archive_root_file?(entry_name)
+        end
+
+        def archive_root_file?(path)
+          File.dirname(path) == '.'
         end
 
         def deep_merge_metadata(parsed_content)

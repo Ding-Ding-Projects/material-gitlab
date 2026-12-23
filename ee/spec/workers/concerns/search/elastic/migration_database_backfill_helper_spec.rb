@@ -23,6 +23,77 @@ RSpec.describe Search::Elastic::MigrationDatabaseBackfillHelper, :elastic, featu
         expect { migration.item_to_preload }.to raise_error(NotImplementedError)
       end
     end
+
+    describe '#referenceable_documents' do
+      it 'returns the documents unchanged, so migrations that do not override it are unaffected' do
+        documents = [instance_double(Project), instance_double(Project)]
+
+        expect(migration.referenceable_documents(documents)).to eq(documents)
+      end
+    end
+
+    describe '#preload_for_serialization' do
+      it 'does nothing by default' do
+        documents = [instance_double(Project)]
+
+        expect(migration.preload_for_serialization(documents)).to be_nil
+      end
+    end
+  end
+
+  context 'when respect_limited_indexing? is true' do
+    let(:migration_class) do
+      Class.new(Elastic::Migration) do
+        include ::Search::Elastic::MigrationDatabaseBackfillHelper
+
+        batch_size 10_000
+        batched!
+        throttle_delay 1.minute
+        retry_on_failure
+
+        def item_to_preload
+          []
+        end
+
+        def respect_limited_indexing?
+          true
+        end
+      end
+    end
+
+    let(:version) { 30231204134928 }
+    let_it_be(:indexed_group) { create(:group) }
+    let_it_be(:unindexed_group) { create(:group) }
+
+    subject(:migration) { migration_class.new(version) }
+
+    describe '#migrate' do
+      before do
+        stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true,
+          elasticsearch_limit_indexing: true)
+        set_elasticsearch_migration_to(version, including: false)
+        stub_const("#{described_class}::DOCUMENT_TYPE", Group)
+
+        migration_record = Elastic::MigrationRecord.new(version: version, name: 'SomeName', filename: 'some_file')
+        allow(Elastic::DataMigrationService).to receive(:[]).and_return(migration_record)
+        migration.set_migration_state(current_id: 0)
+      end
+
+      it 'preloads only the documents it tracks, right before tracking them' do
+        create(:elasticsearch_indexed_namespace, namespace: indexed_group)
+
+        expect(migration).to receive(:preload_for_serialization).with([indexed_group]).ordered
+        expect(::Elastic::ProcessInitialBookkeepingService).to receive(:track!).with(indexed_group).ordered
+
+        migration.migrate
+      end
+
+      it 'skips the preload when limited indexing removes every document in the batch' do
+        expect(migration).not_to receive(:preload_for_serialization)
+
+        migration.migrate
+      end
+    end
   end
 
   context 'when respect_limited_indexing? is false' do
@@ -68,8 +139,10 @@ RSpec.describe Search::Elastic::MigrationDatabaseBackfillHelper, :elastic, featu
       it 'respects the limiting setting' do
         allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_indexes_project?).with(anything).and_return(false)
         expected_count = objects.size
-        expect(::Elastic::ProcessInitialBookkeepingService).to receive(:track!).once.and_call_original do |*refs|
+        expect(::Elastic::ProcessInitialBookkeepingService)
+          .to receive(:track!).once.and_wrap_original do |original, *refs|
           expect(refs.count).to eq(expected_count)
+          original.call(*refs)
         end
         migration.migrate
 

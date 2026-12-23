@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user_management, quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24859' do
+RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user_management do
   include Features::AdminUsersHelpers
   include Spec::Support::Helpers::ModalHelpers
 
-  let_it_be(:user) { create(:omniauth_user, provider: 'twitter', extern_uid: '123456') }
+  let_it_be_with_reload(:user) { create(:omniauth_user, provider: 'twitter', extern_uid: '123456') }
   let_it_be(:current_user) { create(:admin) }
 
   before do
@@ -55,7 +55,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
         expect(page).to have_content('Block user')
         expect(page).to have_content('You can always unblock their account, their data will remain intact.')
 
-        find('.modal-footer button', text: 'Block').click
+        within_modal { click_button 'Block' }
 
         wait_for_requests
 
@@ -66,7 +66,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
         expect(page).to have_content('Unblock user')
         expect(page).to have_content('You can always block their account again if needed.')
 
-        find('.modal-footer button', text: 'Unblock').click
+        within_modal { click_button 'Unblock' }
 
         expect(page).to have_content('Successfully unblocked')
 
@@ -84,7 +84,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
         expect(page).to have_content('Deactivate user')
         expect(page).to have_content('You can always re-activate their account, their data will remain intact.')
 
-        find('.modal-footer button', text: 'Deactivate').click
+        within_modal { click_button 'Deactivate' }
 
         wait_for_requests
 
@@ -95,7 +95,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
         expect(page).to have_content('Activate user')
         expect(page).to have_content('You can always deactivate their account again if needed.')
 
-        find('.modal-footer button', text: 'Activate').click
+        within_modal { click_button 'Activate' }
 
         wait_for_requests
 
@@ -110,7 +110,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
       let_it_be(:group) { create(:group) }
       let_it_be(:user_sole_owner_of_group) { create(:user) }
 
-      before do
+      before_all do
         group.add_owner(user_sole_owner_of_group)
       end
 
@@ -120,7 +120,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
         click_user_dropdown_toggle(user_sole_owner_of_group.id)
 
         expect(page).to have_button('Delete user and contributions')
-        expect(page).not_to have_button('Delete user', exact: true)
+        expect(page).to have_no_button('Delete user', exact: true)
       end
 
       it 'allows user to be deleted by using the `Delete user and contributions` action', :js do
@@ -147,7 +147,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
       end
 
       it "displays `Locked` next to user's name" do
-        expect(page).to have_content("#{locked_user.name} #{locked_user.email} Locked")
+        expect(page).to have_content("#{locked_user.name} #{s_('AdminUsers|Locked')}")
       end
 
       it 'allows a user to be unlocked from the `User administration dropdown', :js do
@@ -155,7 +155,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
           click_action_in_user_dropdown(locked_user.id, 'Unlock')
         end
 
-        expect(page).not_to have_content("#{locked_user.name} Locked")
+        expect(page).to have_no_content("#{locked_user.name} #{s_('AdminUsers|Locked')}")
       end
     end
 
@@ -184,7 +184,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
     end
 
     describe 'Email verification status' do
-      let_it_be(:secondary_email) do
+      let_it_be_with_reload(:secondary_email) do
         create :email, email: 'secondary@example.com', user: user
       end
 
@@ -213,19 +213,19 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
         create :email, email: 'secondary@example.com', user: user
       end
 
-      it do
+      it 'removes the secondary email from the user page' do
         visit admin_user_path(user.username)
 
         expect(page).to have_content("Secondary email: #{secondary_email.email}")
 
         accept_gl_confirm { find("#remove_email_#{secondary_email.id}").click }
 
-        expect(page).not_to have_content(secondary_email.email)
+        expect(page).to have_no_content(secondary_email.email)
       end
     end
 
     describe 'show user keys', :js do
-      it do
+      it 'lists the SSH keys and deletes one' do
         key1 = create(:key, user: user, title: 'ssh-rsa Key1')
         key2 = create(:key, user: user, title: 'ssh-rsa Key2')
 
@@ -247,7 +247,7 @@ RSpec.describe 'Admin::Users::User', :enable_admin_mode, feature_category: :user
           page.click_button('Delete')
         end
 
-        expect(page).not_to have_content(key2.title)
+        expect(page).to have_no_content(key2.title)
       end
     end
 

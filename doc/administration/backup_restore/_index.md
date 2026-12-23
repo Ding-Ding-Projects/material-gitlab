@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Back up and restore overview
 description: Back up and restore a GitLab instance.
 ---
@@ -36,10 +36,9 @@ storage options, and restoration process. For more information, see [Back up Git
 
 ## Restore GitLab
 
-The procedures to back up your GitLab instance vary based on your
+The procedures to restore your GitLab instance vary based on your
 deployment's specific configuration and usage patterns.
 Factors such as data types, storage locations, and volume influence the restoration process.
-
 For more information, see [Restore GitLab](restore_gitlab.md).
 
 ## Migrate to a new server
@@ -48,11 +47,11 @@ Use the GitLab backup and restore features to migrate your instance to a new ser
 consider [Geo disaster recovery for planned failover](../geo/disaster_recovery/planned_failover.md).
 For more information, see [Migrate to a new server](migrate_to_new_server.md).
 
-## Back up and restore large reference architectures
+## Back up and restore large GitLab environments
 
-It is important to back up and restore large reference architectures regularly.
-For information on how to configure and restore backups for object storage data,
-PostgreSQL data, and Git repositories, see [Back up and restore large reference architectures](backup_large_reference_architectures.md).
+Large GitLab environments can require separate procedures for backing up and restoring object
+storage data, PostgreSQL data, and Git repositories. For more information, see
+[Back up and restore large GitLab environments](backup_large_reference_architectures.md).
 
 ## Backup archive process
 

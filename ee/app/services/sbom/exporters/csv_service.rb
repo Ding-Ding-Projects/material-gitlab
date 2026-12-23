@@ -46,7 +46,9 @@ module Sbom
             s_('DependencyListExport|Name') => 'component_name',
             s_('DependencyListExport|Version') => 'version',
             s_('DependencyListExport|Packager') => 'package_manager',
-            s_('DependencyListExport|Location') => ->(occurrence) { occurrence.location[:blob_path] },
+            s_('DependencyListExport|Location') => ->(occurrence) {
+              occurrence.location.then { |location| location[:blob_path] || location[:path] }
+            },
             s_('DependencyListExport|License Identifiers') => ->(occurrence) {
               # rubocop:disable CodeReuse/ActiveRecord -- `licenses` is an array
               # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- `licenses` is an array

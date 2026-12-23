@@ -15,39 +15,47 @@ RSpec.describe 'projects/settings/merge_requests/show', feature_category: :code_
   describe 'Duo Code Review' do
     context 'when auto_duo_code_review_settings are available' do
       before do
-        allow(project).to receive_messages(duo_features_enabled: true, auto_duo_code_review_settings_available?: true)
+        allow(project).to receive(:duo_features_enabled).and_return(true)
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(project).and_return(true)
       end
 
       it 'displays the setting header' do
         render
 
-        expect(rendered).to have_content 'GitLab Duo Code Review'
+        expect(rendered).to have_text 'GitLab Duo Code Review'
       end
 
       it 'displays the setting form', :aggregate_failures do
         render
 
-        expect(rendered).to have_css('input[id=project_project_setting_attributes_auto_duo_code_review_enabled]')
+        expect(rendered).to have_field(
+          id: 'project_project_setting_attributes_auto_duo_code_review_enabled',
+          type: 'checkbox'
+        )
       end
     end
 
     context 'when duo_features_enabled but foundational flows not configured' do
       before do
-        allow(project).to receive_messages(duo_features_enabled: true, auto_duo_code_review_settings_available?: false)
+        allow(project).to receive(:duo_features_enabled).and_return(true)
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(project).and_return(false)
       end
 
       it 'displays the setting header' do
         render
 
-        expect(rendered).to have_content 'GitLab Duo Code Review'
+        expect(rendered).to have_text 'GitLab Duo Code Review'
       end
 
       it 'displays the checkbox as disabled with a help link', :aggregate_failures do
         render
 
-        input_selector = 'input[id=project_project_setting_attributes_auto_duo_code_review_enabled][disabled]'
-        expect(rendered).to have_css(input_selector)
-        expect(rendered).to have_content 'Requires the Code Review foundational flow to be enabled'
+        expect(rendered).to have_field(
+          id: 'project_project_setting_attributes_auto_duo_code_review_enabled',
+          type: 'checkbox',
+          disabled: true
+        )
+        expect(rendered).to have_text 'Requires the Code Review foundational flow to be enabled'
       end
     end
 
@@ -58,7 +66,7 @@ RSpec.describe 'projects/settings/merge_requests/show', feature_category: :code_
 
       it 'does not display the setting' do
         render
-        expect(rendered).not_to have_content 'GitLab Duo Code Review'
+        expect(rendered).to have_no_text 'GitLab Duo Code Review'
       end
     end
   end
@@ -72,7 +80,7 @@ RSpec.describe 'projects/settings/merge_requests/show', feature_category: :code_
       it 'renders the toggle checkbox within the merge checks section' do
         render
 
-        expect(rendered).to have_content('Title must match required pattern')
+        expect(rendered).to have_text('Title must match required pattern')
       end
 
       it 'renders hidden fallback fields for clearing values on unchecked save' do
@@ -132,7 +140,7 @@ RSpec.describe 'projects/settings/merge_requests/show', feature_category: :code_
           render
 
           expect(rendered).to have_css('#title-regex-fields[data-testid="title-regex-fields"]')
-          expect(rendered).not_to have_css('[data-testid="title-regex-fields"].gl-hidden')
+          expect(rendered).to have_no_css('[data-testid="title-regex-fields"].gl-hidden')
         end
 
         it 'displays the user entered value' do
@@ -153,7 +161,7 @@ RSpec.describe 'projects/settings/merge_requests/show', feature_category: :code_
       it 'does not display the field' do
         render
 
-        expect(rendered).not_to have_field('project[merge_request_title_regex_description]')
+        expect(rendered).to have_no_field('project[merge_request_title_regex_description]')
       end
     end
   end

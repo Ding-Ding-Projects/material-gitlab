@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_total_attach_work_item_type_to_custom_lifecycle
 description: Count of work item types attached to a custom lifecycle
-product_group: project_management
+product_group: work_items
 product_categories:
 - team_planning
 performance_indicator_type: []

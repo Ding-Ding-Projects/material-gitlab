@@ -5,6 +5,16 @@ require 'spec_helper'
 RSpec.describe Vulnerabilities::NamespaceHistoricalStatistics::UpdateTraversalIdsWorker, feature_category: :vulnerability_management do
   let(:worker) { described_class.new }
 
+  it 'has a concurrency limit' do
+    expect(described_class.get_concurrency_limit).to eq(25)
+  end
+
+  it 'defers on the gitlab_sec database health signal for vulnerability_namespace_historical_statistics' do
+    expect(described_class.database_health_check_attrs).to include(
+      gitlab_schema: :gitlab_sec, tables: [:vulnerability_namespace_historical_statistics], delay_by: 1.minute
+    )
+  end
+
   describe '#perform' do
     let(:service_layer_logic) { Vulnerabilities::NamespaceHistoricalStatistics::UpdateTraversalIdsService }
 

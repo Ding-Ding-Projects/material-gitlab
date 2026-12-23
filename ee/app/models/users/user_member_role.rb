@@ -2,8 +2,6 @@
 
 module Users
   class UserMemberRole < ApplicationRecord
-    include Authz::UserRoleAssignable
-
     self.table_name = 'user_member_roles'
 
     belongs_to :member_role
@@ -19,5 +17,19 @@ module Users
     end
 
     scope :preload_user, -> { preload(:user) }
+
+    def self.count_by_member_role(member_role_ids)
+      where(member_role_id: member_role_ids).group(:member_role_id).count
+    end
+
+    def self.filter_users(users, member_role_id)
+      users.joins(:user_member_role).where(user_member_role: { member_role_id: member_role_id })
+    end
+
+    def self.create_or_update(user:, member_role:, **args)
+      find_or_initialize_by(user: user).tap do |record|
+        record.update(member_role: member_role, **args)
+      end
+    end
   end
 end

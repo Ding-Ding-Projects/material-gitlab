@@ -8,7 +8,7 @@ class SearchController < ApplicationController
   include Gitlab::InternalEventsTracking
   include SearchRateLimitable
 
-  RESCUE_FROM_TIMEOUT_ACTIONS = [:count, :show, :autocomplete, :aggregations].freeze
+  RESCUE_FROM_TIMEOUT_ACTIONS = [:show, :autocomplete, :aggregations].freeze
 
   track_event :show,
     name: 'i_search_total',
@@ -16,14 +16,8 @@ class SearchController < ApplicationController
     action: 'executed',
     destinations: [:redis_hll, :snowplow]
 
-  track_event :autocomplete,
-    name: 'i_search_total',
-    label: 'redis_hll_counters.search.search_total_unique_counts_monthly',
-    action: 'autocomplete',
-    destinations: [:redis_hll, :snowplow]
-
   def self.search_rate_limited_endpoints
-    %i[show count autocomplete]
+    %i[show autocomplete]
   end
 
   around_action :allow_gitaly_ref_name_caching
@@ -78,37 +72,6 @@ class SearchController < ApplicationController
     haml_search_results unless multi_match?(scope: @scope, search_type: search_type)
   end
 
-  def count
-    params.require([:search, :scope])
-
-    @scope = search_service.scope
-    @search_level = search_service.level
-    @search_type = search_type
-
-    count = 0
-    @global_search_duration_s = Benchmark.realtime do
-      count = if @search_type == 'basic'
-                ApplicationRecord.with_fast_read_statement_timeout do
-                  search_service.search_results.formatted_count(@scope)
-                end
-              else
-                search_service.search_results.formatted_count(@scope)
-              end
-    end
-
-    # Users switching tabs will keep fetching the same tab counts so it's a
-    # good idea to cache in their browser just for a short time. They can still
-    # clear cache if they are seeing an incorrect count but inaccurate count is
-    # not such a bad thing.
-    expires_in 1.minute
-
-    render json: { count: count }
-
-    record_search_apdex
-  ensure
-    record_search_error
-  end
-
   def settings
     return render(json: []) unless current_user
 
@@ -145,6 +108,7 @@ class SearchController < ApplicationController
     expires_in 1.minute
 
     results = nil
+    @search_attempted = true
     @global_search_duration_s = Benchmark.realtime do
       results = search_autocomplete_opts(term, filter: @filter, scope: autocomplete_scope)
     end
@@ -160,16 +124,34 @@ class SearchController < ApplicationController
 
   private
 
-  def record_search_apdex
+  def processing_action_is_opensearch?
+    action_name == 'opensearch'
+  end
+
+  def record_search_apdex(observe_duration: true)
     Gitlab::Metrics::GlobalSearchSlis.record_apdex(
       elapsed: @global_search_duration_s,
       search_type: @search_type,
       search_level: @search_level,
-      search_scope: @scope
+      search_scope: @scope,
+      observe_duration: observe_duration
+    )
+  end
+
+  # Click position counters fire from click_search_result's extra_trackers: hook,
+  # not here, so this never double-counts a click against its originating search.
+  def record_search_relevancy_counters
+    Gitlab::Metrics::GlobalSearchRelevancyCounters.record_search(
+      search_type: @search_type,
+      scope: @scope,
+      zero_results: @search_objects.blank?,
+      source: 'web'
     )
   end
 
   def record_search_error
+    return unless @search_attempted
+
     # If we raise an error somewhere in the @global_search_duration_s benchmark block, we will end up here
     # with a 200 status code, but an empty @global_search_duration_s.
     Gitlab::Metrics::GlobalSearchSlis.record_error_rate(
@@ -181,7 +163,7 @@ class SearchController < ApplicationController
   end
 
   def authenticate?
-    return false if action_name == 'opensearch'
+    return false if processing_action_is_opensearch?
     return true if public_visibility_restricted?
 
     if search_service.global_search? && ::Gitlab::CurrentSettings.global_search_block_anonymous_searches_enabled?
@@ -198,6 +180,7 @@ class SearchController < ApplicationController
   end
 
   def haml_search_results
+    @search_attempted = true
     @global_search_duration_s = Benchmark.realtime do
       @search_results = @search_service_presenter.search_results
       @search_objects = @search_service_presenter.search_objects
@@ -209,6 +192,7 @@ class SearchController < ApplicationController
     record_search_apdex
 
     increment_search_counters
+    record_search_relevancy_counters
   ensure
     record_search_error
   end
@@ -228,6 +212,26 @@ class SearchController < ApplicationController
 
     unless search_service.valid_terms_count?
       flash[:alert] = t('errors.messages.search_terms_too_long', count: Search::Params::SEARCH_TERM_LIMIT)
+      return false
+    end
+
+    unless search_service.valid_date_params?
+      flash[:alert] = t('errors.messages.search_dates_invalid',
+        params: search_service.invalid_date_params.join(', '))
+      return false
+    end
+
+    unless search_service.valid_assignee_ids?
+      flash[:alert] =
+        if search_service.oversized_assignee_id_params.any?
+          t('errors.messages.search_assignee_ids_too_many',
+            params: search_service.oversized_assignee_id_params.join(', '),
+            count: Search::Params::MAX_ASSIGNEE_IDS)
+        else
+          t('errors.messages.search_assignee_ids_malformed',
+            params: search_service.malformed_assignee_id_params.join(', '))
+        end
+
       return false
     end
 
@@ -271,11 +275,26 @@ class SearchController < ApplicationController
   end
 
   def increment_search_counters
-    track_internal_event('perform_search', user: current_user)
+    @search_request_id = SecureRandom.uuid
+
+    track_internal_event('perform_search', user: current_user,
+      additional_properties: search_event_properties.merge(property: @search_request_id))
 
     return if search_params[:nav_source] != 'navbar'
 
     track_internal_event('perform_navbar_search', user: current_user)
+  end
+
+  def search_event_properties
+    {
+      label: @scope,
+      search_type: @search_type,
+      search_level: @search_level,
+      value: search_service.page,
+      **search_service.event_properties
+    }.merge(::Search::ZeroResultSignal.properties(
+      @search_objects, page: search_params[:page], abuse_detected: search_service.abuse_detected?
+    ))
   end
 
   def append_info_to_payload(payload)
@@ -291,7 +310,7 @@ class SearchController < ApplicationController
 
   def payload_metadata
     case action_name.to_sym
-    when :show, :count, :aggregations
+    when :show, :aggregations
       search_payload_metadata
     when :autocomplete
       autocomplete_payload_metadata
@@ -301,6 +320,7 @@ class SearchController < ApplicationController
   end
 
   def abuse_payload_metadata
+    return {} if processing_action_is_opensearch?
     return {} unless search_service.abuse_detected?
 
     {
@@ -323,6 +343,7 @@ class SearchController < ApplicationController
     }.tap do |metadata|
       metadata['meta.search.type']        = @search_type         if @search_type.present?
       metadata['meta.search.level']       = @search_level        if @search_level.present?
+      metadata['meta.search.request_id']  = @search_request_id   if @search_request_id
       metadata[:global_search_duration_s] = @global_search_duration_s if @global_search_duration_s.present?
     end
   end
@@ -358,8 +379,6 @@ class SearchController < ApplicationController
     @timeout = true
 
     case action_name.to_sym
-    when :count
-      render json: {}, status: :request_timeout
     when :autocomplete, :aggregations
       render json: [], status: :request_timeout
     else
@@ -393,14 +412,14 @@ class SearchController < ApplicationController
 
   def settings_for_project(project_id)
     project = Project.find_by_id(project_id)
-    return [] unless project && current_user.can?(:admin_project, project)
+    return [] unless project && Ability.allowed?(current_user, :admin_project, project)
 
     Search::ProjectSettings.new(project).all
   end
 
   def settings_for_group(group_id)
     group = Group.find_by_id(group_id)
-    return [] unless group && current_user.can?(:admin_group, group)
+    return [] unless group && Ability.allowed?(current_user, :admin_group, group)
 
     Search::GroupSettings.new(group).all
   end

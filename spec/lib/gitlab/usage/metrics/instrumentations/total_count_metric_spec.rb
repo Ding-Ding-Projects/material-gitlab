@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Usage::Metrics::Instrumentations::TotalCountMetric, :clean_gitlab_redis_shared_state,
-  feature_category: :product_analytics do
+  feature_category: :service_ping do
   before do
     allow(Gitlab::Tracking::EventDefinition).to receive(:internal_event_exists?).and_return(true)
 
@@ -37,7 +37,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::TotalCountMetric, :clea
     let(:event_selection_rule) { Gitlab::Usage::EventSelectionRule.new(name: 'my_event', time_framed: true) }
 
     before do
-      last_week = Date.today - 7.days
+      last_week = Date.current - 7.days
       two_weeks_ago = last_week - 1.week
 
       redis_counter_key = event_selection_rule.redis_key_for_date(last_week)
@@ -80,7 +80,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::TotalCountMetric, :clea
     let(:event_selection_rule2) { Gitlab::Usage::EventSelectionRule.new(name: 'my_event2', time_framed: true) }
 
     before do
-      last_week = Date.today - 7.days
+      last_week = Date.current - 7.days
       two_weeks_ago = last_week - 1.week
 
       2.times do

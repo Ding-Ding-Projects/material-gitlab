@@ -10,7 +10,7 @@ RSpec.describe GroupProjectsFinder, feature_category: :groups_and_projects do
   describe 'with an auditor current user' do
     let(:current_user) { create(:user, :auditor) }
 
-    context 'only shared' do
+    context 'when only shared projects are requested' do
       let(:options) { { only_shared: true } }
 
       it { is_expected.to eq([shared_project_3, shared_project_2, shared_project_1]) }
@@ -22,7 +22,7 @@ RSpec.describe GroupProjectsFinder, feature_category: :groups_and_projects do
       it { is_expected.to eq([private_project, public_project]) }
     end
 
-    context 'all' do
+    context 'without options' do
       subject { described_class.new(group: group, current_user: current_user).execute }
 
       it { is_expected.to eq([shared_project_3, shared_project_2, shared_project_1, private_project, public_project]) }

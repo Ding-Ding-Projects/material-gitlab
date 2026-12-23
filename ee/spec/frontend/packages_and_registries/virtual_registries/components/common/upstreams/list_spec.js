@@ -131,7 +131,7 @@ describe('UpstreamsList', () => {
       });
     });
 
-    it('renders empty state when no upstreams exist', () => {
+    it('renders empty state', () => {
       expect(findEmptyState().exists()).toBe(true);
       expect(findEmptyState().props()).toMatchObject({
         title: 'Connect Maven virtual registry to an upstream',
@@ -150,13 +150,13 @@ describe('UpstreamsList', () => {
       createComponent();
     });
 
-    it('emits submit event when filtered search is submitted', async () => {
+    it('emits submit event on filtered search submit', async () => {
       await findFilteredSearch().vm.$emit('submit', ['test-search']);
 
       expect(wrapper.emitted('submit')[0][0]).toBe('test-search');
     });
 
-    it('emits submit event when filtered search is cleared', async () => {
+    it('emits submit event on filtered search clear', async () => {
       await findFilteredSearch().vm.$emit('clear');
 
       expect(wrapper.emitted('submit')[0][0]).toBe(null);
@@ -207,7 +207,7 @@ describe('UpstreamsList', () => {
       expect(findPagination().props()).toMatchObject(rest);
     });
 
-    it('sets table busy prop when paginating', () => {
+    it('sets table busy prop while paginating', () => {
       createComponent({ props: { loading: true } });
 
       expect(findUpstreamsTable().props('busy')).toBe(true);

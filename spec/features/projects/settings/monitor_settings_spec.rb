@@ -32,7 +32,7 @@ RSpec.describe 'Projects > Settings > For a forked project', :js, feature_catego
         visit project_path(project)
 
         within_testid('super-sidebar') do
-          expect(page).not_to have_link('Error Tracking', visible: :hidden)
+          expect(page).to have_no_link('Error Tracking', visible: :hidden)
         end
       end
     end
@@ -52,7 +52,7 @@ RSpec.describe 'Projects > Settings > For a forked project', :js, feature_catego
       end
 
       it 'renders form for incident management' do
-        expect(page).to have_selector('h2', text: 'Incidents')
+        expect(page).to have_css('h2', text: 'Incidents')
       end
 
       it 'sets correct default values' do
@@ -195,7 +195,7 @@ RSpec.describe 'Projects > Settings > For a forked project', :js, feature_catego
             choose('GitLab')
           end
 
-          expect(page).not_to have_content('Sentry API URL')
+          expect(page).to have_no_content('Sentry API URL')
 
           click_button('Save changes')
 

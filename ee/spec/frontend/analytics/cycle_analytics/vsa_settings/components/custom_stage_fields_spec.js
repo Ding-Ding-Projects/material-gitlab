@@ -27,7 +27,7 @@ const endEventOptions = formatEndEventOpts(stageEvents);
 describe('CustomStageFields', () => {
   let wrapper = null;
 
-  const createComponent = ({ stage = emptyState, errors = {}, stubs = {}, props = {} } = {}) => {
+  const createComponent = ({ stage = emptyState, errors = {}, props = {} } = {}) => {
     wrapper = shallowMountExtended(CustomStageFields, {
       provide: { stageEvents },
       propsData: {
@@ -40,12 +40,11 @@ describe('CustomStageFields', () => {
       },
       stubs: {
         'labels-selector': false,
-        ...stubs,
       },
     });
   };
 
-  const findName = (index = 0) => wrapper.findByTestId(`custom-stage-name-${index}`);
+  const findName = (index = 0) => wrapper.findComponentByTestId(`custom-stage-name-${index}`);
   const findFormError = () => wrapper.findComponent(GlAlert);
   const findStartEventLabel = (index = 0) =>
     wrapper.findByTestId(`custom-stage-start-event-label-${index}`);
@@ -85,12 +84,14 @@ describe('CustomStageFields', () => {
       expect(findNameField().attributes('value')).toBeUndefined();
     });
 
-    it('emits input event when name field is changed', () => {
-      expect(wrapper.emitted('input')).toBeUndefined();
+    describe('when name field is changed', () => {
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toBeUndefined();
 
-      findNameField().vm.$emit('input', 'Cool new stage');
+        findNameField().vm.$emit('input', 'Cool new stage');
 
-      expect(wrapper.emitted('input')[0]).toEqual([{ field: 'name', value: 'Cool new stage' }]);
+        expect(wrapper.emitted('input')[0]).toEqual([{ field: 'name', value: 'Cool new stage' }]);
+      });
     });
 
     describe('invalid state', () => {
@@ -101,7 +102,7 @@ describe('CustomStageFields', () => {
       it('will display name field in an invalid state', () => {
         expect(findNameField().attributes('state')).toBeUndefined();
         expect(findName().attributes('state')).toBeUndefined();
-        expect(findName().attributes('invalid-feedback')).toBe('Please enter a name');
+        expect(findName().props('invalidFeedback')).toBe('Please enter a name');
       });
 
       it('will display start event field in a valid state', () => {
@@ -134,16 +135,18 @@ describe('CustomStageFields', () => {
       expect(findStartEventField().props('eventsList')).not.toEqual(endEventOptions);
     });
 
-    it('will emit the `input` event when start event is selected', () => {
-      const [mockStartEvent] = startEventOptions;
+    describe('when start event is selected', () => {
+      it('will emit the `input` event', () => {
+        const [mockStartEvent] = startEventOptions;
 
-      expect(wrapper.emitted('input')).toBeUndefined();
+        expect(wrapper.emitted('input')).toBeUndefined();
 
-      findStartEventField().vm.$emit('update-identifier', mockStartEvent.value);
+        findStartEventField().vm.$emit('update-identifier', mockStartEvent.value);
 
-      expect(wrapper.emitted('input')[0]).toEqual([
-        { field: 'startEventIdentifier', value: mockStartEvent.value },
-      ]);
+        expect(wrapper.emitted('input')[0]).toEqual([
+          { field: 'startEventIdentifier', value: mockStartEvent.value },
+        ]);
+      });
     });
 
     describe('invalid state', () => {
@@ -183,7 +186,7 @@ describe('CustomStageFields', () => {
         });
       });
 
-      it('will emit the `input` event when the start event label field when selected', () => {
+      it('will emit the `input` event after a label is selected in the start event label field', () => {
         expect(wrapper.emitted('input')).toBeUndefined();
 
         findStartEventLabelField().vm.$emit('update-label', firstLabel);
@@ -265,16 +268,18 @@ describe('CustomStageFields', () => {
       expect(findEndEventField().props('eventsList')).not.toEqual(startEventOptions);
     });
 
-    it('will emit the `input` event when end event is selected', () => {
-      const [mockEndEvent] = allowedEndEventOpts;
+    describe('when end event is selected', () => {
+      it('will emit the `input` event', () => {
+        const [mockEndEvent] = allowedEndEventOpts;
 
-      expect(wrapper.emitted('input')).toBeUndefined();
+        expect(wrapper.emitted('input')).toBeUndefined();
 
-      findEndEventField().vm.$emit('update-identifier', mockEndEvent.value);
+        findEndEventField().vm.$emit('update-identifier', mockEndEvent.value);
 
-      expect(wrapper.emitted('input')[0]).toEqual([
-        { field: 'endEventIdentifier', value: mockEndEvent.value },
-      ]);
+        expect(wrapper.emitted('input')[0]).toEqual([
+          { field: 'endEventIdentifier', value: mockEndEvent.value },
+        ]);
+      });
     });
 
     describe('invalid state', () => {
@@ -327,7 +332,7 @@ describe('CustomStageFields', () => {
         });
       });
 
-      it('will emit the `input` event when the start event label field when selected', () => {
+      it('will emit the `input` event after a label is selected in the end event label field', () => {
         expect(wrapper.emitted('input')).toBeUndefined();
 
         findEndEventLabelField().vm.$emit('update-label', firstLabel);

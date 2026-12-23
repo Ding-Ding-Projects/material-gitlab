@@ -7,11 +7,8 @@ RSpec.describe ::VirtualRegistries::Cache::EntriesFinder, feature_category: :vir
 
   shared_examples 'cache entries finder' do |cache_entry_factory:, upstream_factory:|
     let_it_be_with_reload(:upstream) { create(upstream_factory, group: group) }
-    # `freeze: false` is required here: this `let_it_be` subject is mutated
-    # in-memory across examples in a way that survives both
-    # `let_it_be_with_reload` and `let_it_be_with_refind` (e.g. a memoized
-    # association/collection or a non-persisted attribute). Keeping it unfrozen
-    # is the only correct cure (see gitlab-org/gitlab#602925).
+    # Keep these records unfrozen: in-memory mutations survive both reload and refind.
+    # See https://gitlab.com/gitlab-org/gitlab/-/issues/602925.
     let_it_be(:cache_entries, freeze: false) { create_list(cache_entry_factory, 2, upstream: upstream) }
 
     describe '#execute' do

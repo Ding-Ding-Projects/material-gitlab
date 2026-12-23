@@ -8,19 +8,16 @@ module Ai
     include CustomizablePermission
     include NormalizesDomainLists
 
+    ignore_column :singleton, remove_with: '19.6', remove_after: '2026-10-16'
     ignore_column :duo_nano_features_enabled, remove_with: '18.3', remove_after: '2025-07-15'
-    # Moved to application_settings: per-cell infrastructure configuration
-    ignore_columns %i[
-      ai_gateway_url
-      ai_gateway_timeout_seconds
-      enabled_instance_verbose_ai_logs
-      duo_agent_platform_service_url
-      self_hosted_duo_agent_platform_service_secure
-    ], remove_with: '19.5', remove_after: '2026-10-16'
     jsonb_accessor :feature_settings,
       ai_audit_events_streaming_enabled: [:boolean, { default: false }],
       duo_agent_platform_enabled: [:boolean, { default: true }],
-      duo_cli_enabled: [:boolean, { default: true }]
+      duo_cli_enabled: [:boolean, { default: true }],
+      duo_project_memory_enabled: [:boolean, { default: false }],
+      duo_token_usage_tracking_enabled: [:boolean, { default: true }],
+      duo_workflow_file_attachments_enabled: [:boolean, { default: true }],
+      web_search_enabled: [:boolean, { default: false }]
 
     validates :feature_settings,
       json_schema: { filename: "ai_setting_feature_settings", size_limit: 64.kilobytes }
@@ -40,7 +37,11 @@ module Ai
     belongs_to :duo_workflow_oauth_application, class_name: 'Authn::OauthApplication', optional: true
     belongs_to :duo_workflow_service_account_user, class_name: 'User', optional: true
 
+    belongs_to :claude_oauth_application, class_name: 'Authn::OauthApplication', optional: true
+    validate :validate_claude_oauth_application, if: :will_save_change_to_claude_oauth_application_id?
+
     after_commit :trigger_todo_creation, on: :update, if: :saved_change_to_duo_core_features_enabled?
+    after_commit { self.class.expire_read_only_setting(organization_id) }
 
     def self.for_organization(organization)
       raise ArgumentError, 'organization is required' unless organization
@@ -87,17 +88,44 @@ module Ai
       # rubocop:enable Gitlab/AvoidUserOrganization
     end
 
+    # @note `read_only_setting` keeps the attributes of the record for the rest of the request. Without this,
+    #   a read after a save in the same request returns the values from before the save.
+    def self.expire_read_only_setting(organization_id)
+      ::Gitlab::SafeRequestStore.delete(read_only_setting_cache_key(organization_id: organization_id))
+    end
+
     def self.read_only_setting(attributes)
-      record_attributes = ::Gitlab::SafeRequestStore.fetch([self, :read_only_setting, attributes]) do
+      record_attributes = ::Gitlab::SafeRequestStore.fetch(read_only_setting_cache_key(attributes)) do
         find_by(attributes)&.attributes
       end
 
       instantiate(record_attributes)&.tap(&:readonly!) if record_attributes
     end
 
-    private_class_method :read_only_setting
+    def self.read_only_setting_cache_key(attributes)
+      [self, :read_only_setting, attributes]
+    end
+
+    private_class_method :read_only_setting, :read_only_setting_cache_key
 
     private
+
+    def validate_claude_oauth_application
+      return if claude_oauth_application_id.nil?
+
+      application = claude_oauth_application
+
+      if application.nil? || application.organization_id != organization_id
+        errors.add(:base, s_('AiSettings|The Claude OAuth application must belong to this organization.'))
+      elsif application.owner_id.present? || application.self_registered?
+        # A user- or group-owned app can have its redirect URIs changed by its owner, not only by an admin.
+        errors.add(:base,
+          s_('AiSettings|The Claude OAuth application must be an instance-wide application added by an administrator.'))
+      elsif application.scopes.to_a != [::Gitlab::Auth::MCP_SCOPE.to_s]
+        # Blank scopes let an application request every scope.
+        errors.add(:base, s_('AiSettings|The Claude OAuth application must have only the mcp scope.'))
+      end
+    end
 
     def trigger_todo_creation
       return if ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only)

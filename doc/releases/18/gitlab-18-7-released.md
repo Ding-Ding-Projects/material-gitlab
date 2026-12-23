@@ -60,7 +60,7 @@ In this release, validity checks are generally available.
 
 ### Separate model selection for Agentic Chat and agents
 
-<!-- categories: Model Personalization -->
+<!-- categories: Model Selection -->
 
 {{< details >}}
 
@@ -95,7 +95,7 @@ You can now track code generation volumes and IDE or language trends for GitLab 
 as your teams adopt new GitLab Duo Agent Platform flows. Enhanced user-level metrics enable teams to gain deeper
 insight into the key Duo features providing continuous value.
 
-A new [endpoint for instance-level AI usage](../../api/graphql/reference/_index.md#aiinstanceusagedata)
+A new [endpoint for instance-level AI usage](../../api/graphql/reference/objects.md#aiinstanceusagedata)
 is now available for instance administrators to extract all Duo data from either Postgres (3-month retention) or
 ClickHouse.
 
@@ -258,7 +258,7 @@ This improvement provides a more streamlined and comprehensive search workflow f
 
 ### Support for `AGENTS.md` with GitLab Duo Chat (Agentic) in IDEs
 
-<!-- categories: Editor Extensions -->
+<!-- categories: Text Editors -->
 
 {{< details >}}
 
@@ -282,7 +282,7 @@ tailored instructions for different components.
 
 ### AI agent and flow versioning
 
-<!-- categories: Duo Agent Platform -->
+<!-- categories: AI Catalog Creation -->
 
 {{< details >}}
 
@@ -299,7 +299,7 @@ validate new versions before you upgrade.
 
 ### AI gateway timeout setting
 
-<!-- categories: Model Personalization -->
+<!-- categories: AI Gateway Services -->
 
 {{< details >}}
 
@@ -316,7 +316,7 @@ This value can range from 60 to 600 seconds.
 
 ### Report agents and flows to administrators
 
-<!-- categories: AI Catalog -->
+<!-- categories: AI Catalog Curation -->
 
 {{< details >}}
 
@@ -333,7 +333,7 @@ Use this feature to keep your agents and flows safe across your entire organizat
 
 ### Configure foundational agent availability
 
-<!-- categories: Duo Agent Platform -->
+<!-- categories: AI Agents -->
 
 {{< details >}}
 
@@ -397,7 +397,7 @@ Advanced vulnerability management is available to all Ultimate customers and inc
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - Add-ons: Duo Core, Duo Pro, Duo Enterprise
-- Links: [Documentation](../../user/duo_agent_platform/agents/foundational_agents/data_analyst.md)
+- Links: [Documentation](../../user/analytics/data_analyst.md)
 
 {{< /details >}}
 

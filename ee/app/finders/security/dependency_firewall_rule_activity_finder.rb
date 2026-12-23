@@ -12,13 +12,18 @@ module Security
   class DependencyFirewallRuleActivityFinder
     RuleActivity = Struct.new(
       :rule, :policy_name, :enabled, :mode, :blocked_count, :warned_count, :activity_count, :scope,
-      :source, :source_relationship, :last_modified_at, :last_modified_by,
+      :source, :source_relationship, :last_modified_at, :last_modified_by, :container,
       keyword_init: true
     )
 
-    # Server-side aggregate totals (not derived from the paginated rule list).
+    # Server-side aggregate totals (not derived from the paginated rule list). The prevented_*
+    # members come from the distinct-entity ledger (PreventedStats collectors), not the event
+    # counter that feeds the other members.
     ActivitySummary = Struct.new(
       :blocked, :warned, :allowed, :total_triggers, :active_rules, :blocking_rules, :warning_rules,
+      :vulnerabilities_prevented, :vulnerabilities_prevented_by_severity,
+      :malicious_packages_prevented, :malicious_packages_warned_only,
+      :license_risks_prevented, :license_risks_warned_only, :container,
       keyword_init: true
     )
 
@@ -40,6 +45,8 @@ module Security
     def execute
       return [] unless available?
       return [] if rule_policy_pairs.empty?
+
+      preload_source_projects
 
       counts = DependencyFirewallActivityStat.activity_counts_by_rule(
         rule_ids: rule_policy_pairs.map { |rule, _policy| rule.id },
@@ -67,7 +74,8 @@ module Security
           source: (source_by_policy[policy.id] ||= policy_source(policy)),
           source_relationship: source_relationship(policy),
           last_modified_at: policy.updated_at,
-          last_modified_by: policy_last_modified_by(policy)
+          last_modified_by: policy_last_modified_by(policy),
+          container: container
         )
       end
     end
@@ -88,6 +96,8 @@ module Security
       enabled_pairs = rule_policy_pairs.select { |_rule, policy| policy.enabled? }
       warning_rules = enabled_pairs.count { |_rule, policy| policy.enforcement_type_warn? }
 
+      prevented = prevented_stats
+
       ActivitySummary.new(
         blocked: blocked,
         warned: warned,
@@ -95,7 +105,14 @@ module Security
         total_triggers: blocked + warned + allowed,
         active_rules: enabled_pairs.size,
         blocking_rules: enabled_pairs.size - warning_rules,
-        warning_rules: warning_rules
+        warning_rules: warning_rules,
+        vulnerabilities_prevented: prevented&.dig(:vulnerabilities, :prevented),
+        vulnerabilities_prevented_by_severity: prevented&.dig(:vulnerabilities, :by_severity),
+        malicious_packages_prevented: prevented&.dig(:malicious, :prevented),
+        malicious_packages_warned_only: prevented&.dig(:malicious, :warned_only),
+        license_risks_prevented: prevented&.dig(:license, :prevented),
+        license_risks_warned_only: prevented&.dig(:license, :warned_only),
+        container: container
       )
     end
 
@@ -111,8 +128,22 @@ module Security
     def empty_summary
       ActivitySummary.new(
         blocked: 0, warned: 0, allowed: 0, total_triggers: 0,
-        active_rules: 0, blocking_rules: 0, warning_rules: 0
+        active_rules: 0, blocking_rules: 0, warning_rules: 0, container: container
       )
+    end
+
+    # nil when there is no group summary.
+    def prevented_stats
+      ::Security::DependencyFirewall::PreventedStats::DataCollector.new(
+        container: container,
+        from: prevented_stats_from
+      ).counts
+    end
+
+    def prevented_stats_from
+      return time_range.begin if from || !container.is_a?(Group)
+
+      (Time.current.utc.to_date - (DEFAULT_WINDOW_DAYS - 1)).beginning_of_day
     end
 
     # Inclusive DEFAULT_WINDOW_DAYS-day window ending today. `to` is pushed to end-of-day so bare
@@ -125,6 +156,21 @@ module Security
     # or every project in the hierarchy at group level (passed as a relation/subquery).
     def activity_project_scope
       container.is_a?(Project) ? [container.id] : container.all_projects
+    end
+
+    # @note GraphQL authorizes each source's project and policy project on its own, which costs several
+    #   queries per policy configuration without these preloads.
+    # @return [void]
+    def preload_source_projects
+      configurations = rule_policy_pairs.map { |_rule, policy| policy.security_orchestration_policy_configuration }.uniq
+      ActiveRecord::Associations::Preloader.new(
+        records: configurations,
+        associations: { namespace: :route, project: :route, security_policy_management_project: :route }
+      ).call
+
+      projects = configurations.flat_map { |config| [config.project, config.security_policy_management_project] }
+      ::Preloaders::ProjectPolicyPreloader.new(projects.compact.uniq, current_user).execute
+      nil
     end
 
     def resolve_policy_scope(policy)

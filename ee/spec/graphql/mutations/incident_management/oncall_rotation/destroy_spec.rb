@@ -20,7 +20,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Destroy, feature_c
   describe '#resolve' do
     subject(:resolve) { mutation_for(project).resolve(**args) }
 
-    context 'user has access to project' do
+    context 'when user has access to project' do
       before do
         stub_licensed_features(oncall_schedules: true)
       end
@@ -61,7 +61,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Destroy, feature_c
       end
 
       describe 'error cases' do
-        context 'project path incorrect' do
+        context 'when project path is incorrect' do
           before do
             args[:project_path] = "something/incorrect"
           end
@@ -71,7 +71,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Destroy, feature_c
           end
         end
 
-        context 'license disabled' do
+        context 'when license is disabled' do
           before do
             stub_licensed_features(oncall_schedules: false)
           end

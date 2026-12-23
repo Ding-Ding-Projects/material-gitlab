@@ -23,8 +23,9 @@ import {
   childrenWorkItemsObjectives,
   updateWorkItemMutationErrorResponse,
   workItemByIidResponseFactory,
-  workItemHierarchyTreeResponse,
+  workItemHierarchyTreeFeaturesResponse,
   mockMoveWorkItemMutationResponse,
+  mockWorkItemFeaturesData,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 jest.mock('~/lib/utils/common_utils');
@@ -32,14 +33,32 @@ jest.mock('~/lib/utils/common_utils');
 describe('WorkItemChildrenWrapper', () => {
   let wrapper;
 
+  // The reorder optimistic response writes these children back through the `features`
+  // fragment, so they need its full shape.
+  const withFeatures = (children) =>
+    children.map((child) => ({ ...child, features: mockWorkItemFeaturesData() }));
+  const childrenWithFeatures = withFeatures(childrenWorkItems);
+
+  const changedWorkItem = changeWorkItemParentMutationResponse.data.workItemUpdate.workItem;
+  const changeWorkItemParentFeaturesResponse = {
+    data: {
+      workItemUpdate: {
+        ...changeWorkItemParentMutationResponse.data.workItemUpdate,
+        workItem: { ...changedWorkItem, features: mockWorkItemFeaturesData() },
+      },
+    },
+  };
+
   const $toast = {
     show: jest.fn(),
   };
   const getWorkItemQueryHandler = jest.fn().mockResolvedValue(workItemByIidResponseFactory());
   const updateWorkItemMutationHandler = jest
     .fn()
-    .mockResolvedValue(changeWorkItemParentMutationResponse);
-  const getWorkItemTreeQueryHandler = jest.fn().mockResolvedValue(workItemHierarchyTreeResponse);
+    .mockResolvedValue(changeWorkItemParentFeaturesResponse);
+  const getWorkItemTreeQueryHandler = jest
+    .fn()
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
   const moveWorkItemMutationSuccessHandler = jest
     .fn()
     .mockResolvedValue(mockMoveWorkItemMutationResponse());
@@ -60,7 +79,7 @@ describe('WorkItemChildrenWrapper', () => {
   const createComponent = ({
     workItemType = 'Objective',
     confidential = false,
-    children = childrenWorkItems,
+    children = childrenWithFeatures,
     isTopLevel = true,
     mutationHandler = updateWorkItemMutationHandler,
     disableContent = false,
@@ -132,11 +151,17 @@ describe('WorkItemChildrenWrapper', () => {
     expect(workItemLinkChildren.at(0).props('hiddenMetadataKeys')).toEqual(hiddenKeys);
   });
 
-  it('does not render children when show closed toggle is off', async () => {
-    await createComponent({ showClosed: false });
+  describe('when show closed toggle is off', () => {
+    let workItemLinkChildren;
 
-    const workItemLinkChildren = findWorkItemLinkChildItems();
-    expect(workItemLinkChildren).toHaveLength(3);
+    beforeEach(async () => {
+      await createComponent({ showClosed: false });
+      workItemLinkChildren = findWorkItemLinkChildItems();
+    });
+
+    it('does not render closed children', () => {
+      expect(workItemLinkChildren).toHaveLength(3);
+    });
   });
 
   it('emits `select-child` on `toggle-drawer` event', () => {
@@ -151,45 +176,60 @@ describe('WorkItemChildrenWrapper', () => {
     expect(wrapper.emitted('select-child')).toEqual([[{ event, child: event.childItem }]]);
   });
 
-  it('emits `toggle-drawer` event when clicking on nested child', () => {
-    createComponent({ isTopLevel: false });
-    const event = {
-      childItem: 'gid://gitlab/WorkItem/2',
-      stopPropagation: jest.fn(),
-    };
+  describe('when clicking on nested child', () => {
+    let event;
 
-    findFirstWorkItemLinkChildItem().vm.$emit('toggle-drawer', event);
+    beforeEach(() => {
+      createComponent({ isTopLevel: false });
+      event = {
+        childItem: 'gid://gitlab/WorkItem/2',
+        stopPropagation: jest.fn(),
+      };
+      findFirstWorkItemLinkChildItem().vm.$emit('toggle-drawer', event);
+    });
 
-    expect(wrapper.emitted('click')).toEqual([[event]]);
+    it('emits `click` event', () => {
+      expect(wrapper.emitted('click')).toEqual([[event]]);
+    });
   });
 
-  it.each`
+  describe.each`
     description     | workItemType
     ${'prefetches'} | ${'Issue'}
     ${'prefetches'} | ${'Epic'}
-  `(
-    '$description work-item-link-child on mouseover when workItemType is "$workItemType"',
-    async ({ workItemType }) => {
+  `('when workItemType is "$workItemType"', ({ description, workItemType }) => {
+    beforeEach(async () => {
       createComponent({ workItemType });
       findFirstWorkItemLinkChildItem().vm.$emit('mouseover', childrenWorkItems[0]);
       await nextTick();
       await waitForPromises();
 
       jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+    });
+
+    it(`${description} work-item-link-child on mouseover`, () => {
       expect(getWorkItemQueryHandler).toHaveBeenCalled();
-    },
-  );
-
-  it('does not render draggable component when user is not logged in', () => {
-    createComponent({ canUpdate: true });
-
-    expect(findDraggable().exists()).toBe(false);
+    });
   });
 
-  it('disables list when `disableContent` is true', () => {
-    createComponent({ disableContent: true });
+  describe('when user is not logged in', () => {
+    beforeEach(() => {
+      createComponent({ canUpdate: true });
+    });
 
-    expect(findChildItemsContainer().classes('disabled-content')).toBe(true);
+    it('does not render draggable component', () => {
+      expect(findDraggable().exists()).toBe(false);
+    });
+  });
+
+  describe('when `disableContent` is true', () => {
+    beforeEach(() => {
+      createComponent({ disableContent: true });
+    });
+
+    it('disables list', () => {
+      expect(findChildItemsContainer().classes('disabled-content')).toBe(true);
+    });
   });
 
   describe('shouldAutoExpandOnDrag', () => {
@@ -232,7 +272,7 @@ describe('WorkItemChildrenWrapper', () => {
       jest.clearAllTimers();
       mockToggleHierarchyTreeChildResolver.mockClear();
       isLoggedIn.mockReturnValue(true);
-      createComponent({ canUpdate: true, children: childrenWorkItemsObjectives });
+      createComponent({ canUpdate: true, children: withFeatures(childrenWorkItemsObjectives) });
 
       draggedItem = findFirstWorkItemLinkChildItem().element;
 
@@ -263,7 +303,7 @@ describe('WorkItemChildrenWrapper', () => {
       };
     });
 
-    it('emits drag event with child type and adds a class `is-dragging` to document body when dragging', async () => {
+    it('emits drag event with child type and adds a class `is-dragging` to document body during a drag', async () => {
       expect(document.body.classList.contains('is-dragging')).toBe(false);
 
       wrapper.findComponent(Draggable).vm.$emit('start', { item: draggedItem });
@@ -278,22 +318,24 @@ describe('WorkItemChildrenWrapper', () => {
       expect(document.body.classList.contains('is-dragging')).toBe(false);
     });
 
-    it('dispatches `mouseup` event and cancels drag when Escape key is pressed', async () => {
-      jest.spyOn(document, 'dispatchEvent');
-      wrapper.findComponent(Draggable).vm.$emit('start', { item: draggedItem });
+    describe('when Escape key is pressed', () => {
+      beforeEach(async () => {
+        jest.spyOn(document, 'dispatchEvent');
+        wrapper.findComponent(Draggable).vm.$emit('start', { item: draggedItem });
+        const event = new Event('keyup');
+        event.code = ESC_KEY;
+        document.dispatchEvent(event);
+        wrapper.findComponent(Draggable).vm.$emit('end', dragParams);
+        await nextTick();
+      });
 
-      const event = new Event('keyup');
-      event.code = ESC_KEY;
-      document.dispatchEvent(event);
-
-      wrapper.findComponent(Draggable).vm.$emit('end', dragParams);
-      await nextTick();
-
-      expect(document.dispatchEvent).toHaveBeenCalledWith(new Event('mouseup'));
-      expect(moveWorkItemMutationSuccessHandler).not.toHaveBeenCalled();
+      it('dispatches `mouseup` event and cancels drag', () => {
+        expect(document.dispatchEvent).toHaveBeenCalledWith(new Event('mouseup'));
+        expect(moveWorkItemMutationSuccessHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not fetch nested children when reordering within the same work item', async () => {
+    it('does not fetch nested children after reordering within the same work item', async () => {
       expect(wrapper.findComponent(Draggable).exists()).toBe(true);
 
       wrapper.findComponent(Draggable).vm.$emit('end', dragParams);
@@ -302,7 +344,7 @@ describe('WorkItemChildrenWrapper', () => {
       expect(getWorkItemTreeQueryHandler).not.toHaveBeenCalled();
     });
 
-    it('fetches nested children when moving item to another child', async () => {
+    it('fetches nested children after moving item to another child', async () => {
       expect(wrapper.findComponent(Draggable).exists()).toBe(true);
 
       wrapper.findComponent(Draggable).vm.$emit('end', {
@@ -314,7 +356,7 @@ describe('WorkItemChildrenWrapper', () => {
       expect(getWorkItemTreeQueryHandler).toHaveBeenCalled();
     });
 
-    it('calls move mutation with reorder params when reordering within the same work item', async () => {
+    it('calls move mutation with reorder params after reordering within the same work item', async () => {
       expect(wrapper.findComponent(Draggable).exists()).toBe(true);
 
       wrapper.findComponent(Draggable).vm.$emit('end', dragParams);
@@ -333,7 +375,7 @@ describe('WorkItemChildrenWrapper', () => {
       );
     });
 
-    it('calls move mutation with hierarchy params when changing parent', async () => {
+    it('calls move mutation with hierarchy params after changing parent', async () => {
       expect(wrapper.findComponent(Draggable).exists()).toBe(true);
 
       wrapper.findComponent(Draggable).vm.$emit('end', {
@@ -356,77 +398,88 @@ describe('WorkItemChildrenWrapper', () => {
       );
     });
 
-    it('emits error and updates cache when change parent mutation fails', async () => {
-      const mockCacheUpdate = jest.spyOn(cacheUtils, 'addHierarchyChild');
+    describe('when change parent mutation fails', () => {
+      let mockCacheUpdate;
 
-      createComponent({
-        canUpdate: true,
-        moveWorkItemMutationHandler: moveWorkItemMutationFailureHandler,
+      beforeEach(async () => {
+        mockCacheUpdate = jest.spyOn(cacheUtils, 'addHierarchyChild');
+        createComponent({
+          canUpdate: true,
+          moveWorkItemMutationHandler: moveWorkItemMutationFailureHandler,
+        });
+        wrapper.findComponent(Draggable).vm.$emit('end', {
+          ...dragParams,
+          to: { dataset: { parentId: 'gid://gitlab/WorkItem/5', parentTitle: 'Objective 19' } },
+        });
+        await waitForPromises();
       });
 
-      wrapper.findComponent(Draggable).vm.$emit('end', {
-        ...dragParams,
-        to: { dataset: { parentId: 'gid://gitlab/WorkItem/5', parentTitle: 'Objective 19' } },
+      it('emits error and updates cache', () => {
+        expect(moveWorkItemMutationFailureHandler).toHaveBeenCalled();
+        expect(wrapper.emitted('error')).toEqual([['Error']]);
+        expect(mockCacheUpdate).toHaveBeenCalled();
       });
-      await waitForPromises();
-
-      expect(moveWorkItemMutationFailureHandler).toHaveBeenCalled();
-      expect(wrapper.emitted('error')).toEqual([['Error']]);
-      expect(mockCacheUpdate).toHaveBeenCalled();
     });
 
-    it('emits error when reorder mutation fails', async () => {
-      const mockCacheUpdate = jest.spyOn(cacheUtils, 'addHierarchyChild');
+    describe('when reorder mutation fails', () => {
+      let mockCacheUpdate;
 
-      createComponent({
-        canUpdate: true,
-        moveWorkItemMutationHandler: moveWorkItemMutationFailureHandler,
+      beforeEach(async () => {
+        mockCacheUpdate = jest.spyOn(cacheUtils, 'addHierarchyChild');
+        createComponent({
+          canUpdate: true,
+          moveWorkItemMutationHandler: moveWorkItemMutationFailureHandler,
+        });
+        wrapper.findComponent(Draggable).vm.$emit('end', dragParams);
+        await waitForPromises();
       });
 
-      wrapper.findComponent(Draggable).vm.$emit('end', dragParams);
-      await waitForPromises();
-
-      expect(moveWorkItemMutationFailureHandler).toHaveBeenCalled();
-      expect(wrapper.emitted('error')).toEqual([['Error']]);
-      expect(mockCacheUpdate).not.toHaveBeenCalled();
+      it('emits error', () => {
+        expect(moveWorkItemMutationFailureHandler).toHaveBeenCalled();
+        expect(wrapper.emitted('error')).toEqual([['Error']]);
+        expect(mockCacheUpdate).not.toHaveBeenCalled();
+      });
     });
 
-    it('opens nested child on move when autoExpandTreeOnMove is true', async () => {
-      const mockGetWorkItemTypeConfiguration = jest.fn().mockReturnValue({
-        widgetDefinitions: [{ type: 'HIERARCHY', autoExpandTreeOnMove: true }],
+    describe('when autoExpandTreeOnMove is true', () => {
+      beforeEach(async () => {
+        const mockGetWorkItemTypeConfiguration = jest.fn().mockReturnValue({
+          widgetDefinitions: [{ type: 'HIERARCHY', autoExpandTreeOnMove: true }],
+        });
+        createComponent({
+          canUpdate: true,
+          children: childrenWorkItemsObjectives,
+          getWorkItemTypeConfigurationMock: mockGetWorkItemTypeConfiguration,
+        });
+        findDraggable().vm.$attrs.move(mockEvt, mockOriginalEvt);
+        jest.runAllTimers();
+        await nextTick();
       });
-      createComponent({
-        canUpdate: true,
-        children: childrenWorkItemsObjectives,
-        getWorkItemTypeConfigurationMock: mockGetWorkItemTypeConfiguration,
+
+      it('opens nested child on move', () => {
+        expect(mockToggleHierarchyTreeChildResolver).toHaveBeenCalled();
       });
-
-      findDraggable().vm.$attrs.move(mockEvt, mockOriginalEvt);
-
-      jest.runAllTimers();
-      await nextTick();
-
-      expect(mockToggleHierarchyTreeChildResolver).toHaveBeenCalled();
     });
 
-    it('does not open nested child on move when autoExpandTreeOnMove is false', async () => {
-      const mockGetWorkItemTypeConfiguration = jest.fn().mockReturnValue({
-        widgetDefinitions: [{ type: 'HIERARCHY', autoExpandTreeOnMove: false }],
+    describe('when autoExpandTreeOnMove is false', () => {
+      beforeEach(async () => {
+        const mockGetWorkItemTypeConfiguration = jest.fn().mockReturnValue({
+          widgetDefinitions: [{ type: 'HIERARCHY', autoExpandTreeOnMove: false }],
+        });
+        createComponent({
+          canUpdate: true,
+          children: childrenWorkItemsObjectives,
+          getWorkItemTypeConfigurationMock: mockGetWorkItemTypeConfiguration,
+        });
+        jest.clearAllTimers();
+        mockToggleHierarchyTreeChildResolver.mockClear();
+        findDraggable().vm.$attrs.move(mockEvt, mockOriginalEvt);
+        await nextTick();
       });
-      createComponent({
-        canUpdate: true,
-        children: childrenWorkItemsObjectives,
-        getWorkItemTypeConfigurationMock: mockGetWorkItemTypeConfiguration,
+
+      it('does not open nested child on move', () => {
+        expect(mockToggleHierarchyTreeChildResolver).not.toHaveBeenCalled();
       });
-
-      jest.clearAllTimers();
-      mockToggleHierarchyTreeChildResolver.mockClear();
-
-      findDraggable().vm.$attrs.move(mockEvt, mockOriginalEvt);
-
-      await nextTick();
-
-      expect(mockToggleHierarchyTreeChildResolver).not.toHaveBeenCalled();
     });
   });
 
@@ -442,17 +495,25 @@ describe('WorkItemChildrenWrapper', () => {
       expect(findDraggable().classes('disabled-content')).toBe(false);
     });
 
-    it('does not render draggable component when user has no permission', () => {
-      createComponent({ canUpdate: false });
+    describe('when user has no permission', () => {
+      beforeEach(() => {
+        createComponent({ canUpdate: false });
+      });
 
-      expect(findDraggable().exists()).toBe(false);
+      it('does not render draggable component', () => {
+        expect(findDraggable().exists()).toBe(false);
+      });
     });
 
-    it('disables the list when `disableContent` is true', () => {
-      createComponent({ disableContent: true, canUpdate: true });
+    describe('when `disableContent` is true', () => {
+      beforeEach(() => {
+        createComponent({ disableContent: true, canUpdate: true });
+      });
 
-      expect(findDraggable().exists()).toBe(true);
-      expect(findDraggable().classes('disabled-content')).toBe(true);
+      it('disables the list', () => {
+        expect(findDraggable().exists()).toBe(true);
+        expect(findDraggable().classes('disabled-content')).toBe(true);
+      });
     });
   });
 
@@ -474,7 +535,6 @@ describe('WorkItemChildrenWrapper', () => {
               parentId: null,
             },
           },
-          useWorkItemFeatures: false,
         });
       });
 

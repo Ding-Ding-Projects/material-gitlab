@@ -26,6 +26,18 @@ RSpec.describe Ai::Catalog::Concerns::YamlDefinitionParser, feature_category: :a
 
   subject(:parser) { test_class.new({}, user, project) }
 
+  describe '#definition_parsed' do
+    where(:definition) do
+      ['steps: [unclosed', 'steps: !float ~', 'steps: !float x', 'steps: !str {str: [1], x: 1}']
+    end
+
+    with_them do
+      it 'returns nil for YAML that cannot be loaded' do
+        expect(test_class.new({ definition: definition }, user, project).send(:definition_parsed)).to be_nil
+      end
+    end
+  end
+
   describe '#use_object_storage_for_yaml_definition?' do
     context 'when ai_catalog_yaml_object_storage feature flag is disabled' do
       before do

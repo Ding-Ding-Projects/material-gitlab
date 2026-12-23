@@ -28,13 +28,13 @@ module Organizations
 
     jsonb_accessor :state_metadata,
       last_updated_at: :datetime,
-      last_changed_by_user_id: :integer,
+      last_changed_by_user_id: :big_integer,
       last_error: :string,
       hard_deletion_error: :string,
-      soft_deletion_scheduled_by_user_id: :integer,
+      soft_deletion_scheduled_by_user_id: :big_integer,
       confirmed_at: :datetime,
-      confirmed_by_user_id: :integer,
-      read_only_reason: :string
+      confirmed_by_user_id: :big_integer,
+      maintenance_reason: :string
 
     def uploads_sharding_key
       { organization_id: organization_id }

@@ -93,12 +93,8 @@ export default {
       return isFuture ? __('Will be created') : __('Created');
     },
     releaseCommitTitle() {
-      return sprintf(this.$options.i18n.releaseCommit, { commit: this.commit.title }, false);
+      return sprintf(__('Release commit: %{commit}'), { commit: this.commit.title }, false);
     },
-  },
-  i18n: {
-    dateString: __('%{action} %{date}'),
-    releaseCommit: __('Release commit: %{commit}'),
   },
 };
 </script>
@@ -126,7 +122,7 @@ export default {
         <gl-icon ref="dateIcon" name="calendar" variant="subtle" />
 
         <div>
-          <gl-sprintf :message="$options.i18n.dateString">
+          <gl-sprintf :message="__('%{action} %{date}')">
             <template #action>{{ createdTime }}</template>
             <template #date>
               <time

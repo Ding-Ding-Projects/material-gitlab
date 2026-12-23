@@ -1,8 +1,7 @@
 - return unless issuable.respond_to?(:namespace)
 - return unless issuable.respond_to?(:status_with_fallback)
-- return unless issuable.namespace&.root_ancestor&.licensed_feature_available?(:work_item_status)
 
-- status = issuable&.status_with_fallback
+- status = issuable.status_with_fallback
 - return unless status.present?
 
 - category_icon = status.icon_name

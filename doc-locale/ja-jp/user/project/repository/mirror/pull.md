@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: プルミラーを作成して、リモートリポジトリからGitLabに変更をプルし、コピーを最新の状態に保ちます。
 title: リモートリポジトリからのプル
 ---
@@ -116,7 +116,7 @@ SSOセッションへの依存なしにミラーリングを設定するには�
 
 プルミラーリングは、ポーリングを使用してアップストリームに追加された新しいブランチとコミットを検出します。これは多くの場合、数分後です。[APIコール](../../../../api/project_pull_mirroring.md#start-the-pull-mirroring-process-for-a-project)を使用してGitLabに通知できますが、[プルミラーリング制限の最小間隔](_index.md#force-an-update)は引き続き適用されます。
 
-詳細については、[プロジェクトのプルミラーリングプロセスを開始](../../../../api/project_pull_mirroring.md#start-the-pull-mirroring-process-for-a-project)を参照してください。
+詳細については、[プロジェクトのプルミラーリングプロセスを開始する](../../../../api/project_pull_mirroring.md#start-the-pull-mirroring-process-for-a-project)を参照してください。
 
 ## ミラーリング時にハード障害を修正する {#fix-hard-failures-when-mirroring}
 

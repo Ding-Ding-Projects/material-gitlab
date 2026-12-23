@@ -51,6 +51,28 @@ RSpec.describe Security::ScanProfiles::AttachService, feature_category: :securit
       expect(result[:status]).to eq(:success)
     end
 
+    describe 'forwarding `mode` to ProjectAttachService' do
+      before do
+        allow(Security::ScanProfiles::ProjectAttachService).to receive(:execute).and_return({ errors: [] })
+      end
+
+      it 'defaults to set' do
+        service.execute
+
+        expect(Security::ScanProfiles::ProjectAttachService)
+          .to have_received(:execute).with(hash_including(mode: :set)).at_least(:once)
+      end
+
+      it 'forwards an explicit append mode' do
+        described_class.new(group, scan_profile, current_user: user, mode: :append).execute
+
+        expect(Security::ScanProfiles::ProjectAttachService)
+          .to have_received(:execute).with(hash_including(mode: :append)).at_least(:once)
+        expect(Security::ScanProfiles::ProjectAttachService)
+          .not_to have_received(:execute).with(hash_including(mode: :set))
+      end
+    end
+
     context 'when called for a subgroup' do
       let(:group) { subgroup }
 
@@ -121,6 +143,7 @@ RSpec.describe Security::ScanProfiles::AttachService, feature_category: :securit
         audit_event = AuditEventReader.last
         expect(audit_event.details).to include(
           event_name: 'security_scan_profile_attached_to_project',
+          organization_id: project1.organization_id,
           author_name: user.name,
           profile_id: scan_profile.id,
           profile_name: scan_profile.name,
@@ -242,9 +265,9 @@ RSpec.describe Security::ScanProfiles::AttachService, feature_category: :securit
 
     describe 'running the logic in lock' do
       context 'when the logic is running for the entire hierarchy' do
-        it 'tries to obtain the lock just once for each namespace' do
+        it 'makes a single lock attempt for each namespace, without sleeping' do
           expect_next_instances_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock, 3) do |instance|
-            expect(instance).to receive(:obtain).with(described_class::LEASE_RETRY_WITH_TRAVERSAL + 1)
+            expect(instance).to receive(:obtain).with(1)
           end
 
           service.execute
@@ -257,7 +280,8 @@ RSpec.describe Security::ScanProfiles::AttachService, feature_category: :securit
 
           it 'schedules a retry worker for the namespace' do
             expect(Security::ScanProfiles::AttachWorker).to receive(:perform_in)
-              .with(described_class::RETRY_DELAY, root_group.id, scan_profile.id, user.id, nil, false)
+              .with(described_class::RETRY_DELAY, root_group.id, scan_profile.id, user.id, nil, false,
+                { 'mode' => 'set' })
 
             service.execute
           end
@@ -271,6 +295,46 @@ RSpec.describe Security::ScanProfiles::AttachService, feature_category: :securit
             # Subgroup and nested group projects should be processed
             expect(project2.security_scan_profiles.first).to eq(scan_profile)
             expect(project3.security_scan_profiles.first).to eq(scan_profile)
+          end
+
+          context 'when the service is tracking a background operation' do
+            let(:service) do
+              described_class.new(group, scan_profile, current_user: user,
+                traverse_hierarchy: traverse_hierarchy, operation_id: 'operation_id')
+            end
+
+            it 'schedules the retry worker without the operation_id' do
+              expect(Security::ScanProfiles::AttachWorker).to receive(:perform_in)
+                .with(described_class::RETRY_DELAY, root_group.id, scan_profile.id, user.id, nil, false,
+                  { 'mode' => 'set' })
+
+              service.execute
+            end
+          end
+
+          context 'when the namespace holds more than one batch of projects' do
+            let_it_be(:project4) { create(:project, namespace: root_group) }
+
+            before do
+              stub_const("#{described_class}::BATCH_SIZE", 1)
+            end
+
+            it 'schedules a single retry worker for the namespace' do
+              expect(Security::ScanProfiles::AttachWorker).to receive(:perform_in).once
+                .with(described_class::RETRY_DELAY, root_group.id, scan_profile.id, user.id, nil, false,
+                  { 'mode' => 'set' })
+
+              service.execute
+            end
+
+            it 'still attempts the lease for every batch of the namespace' do
+              # Two batches in root_group plus one each for subgroup and nested_subgroup.
+              expect_next_instances_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock, 4) do |instance|
+                expect(instance).to receive(:obtain).with(1).and_call_original
+              end
+
+              service.execute
+            end
           end
         end
 
@@ -294,9 +358,9 @@ RSpec.describe Security::ScanProfiles::AttachService, feature_category: :securit
       context 'when the logic is running for a specific group' do
         let(:traverse_hierarchy) { false }
 
-        it 'tries to obtain the lock with the correct number of retries' do
+        it 'makes a single lock attempt, without sleeping' do
           expect_next_instance_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock) do |instance|
-            expect(instance).to receive(:obtain).with(described_class::LEASE_RETRY_WITHOUT_TRAVERSAL + 1)
+            expect(instance).to receive(:obtain).with(1)
           end
 
           service.execute
@@ -304,13 +368,11 @@ RSpec.describe Security::ScanProfiles::AttachService, feature_category: :securit
 
         context 'when exclusive lease cannot be obtained' do
           before do
-            stub_const("#{described_class}::LEASE_RETRY_WITHOUT_TRAVERSAL", 0)
-
             stub_exclusive_lease_taken("#{Security::ScanProfiles.update_lease_key(root_group.id)}:profile:#{scan_profile.id}")
           end
 
-          it 'propagates the error to the caller' do
-            expect { service.execute }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
+          it 'raises a retryable error so Sidekiq reschedules instead of the thread waiting' do
+            expect { service.execute }.to raise_error(Security::ScanProfiles::LeaseTakenError)
           end
         end
       end

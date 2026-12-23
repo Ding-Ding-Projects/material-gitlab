@@ -18,6 +18,6 @@ export default {
 <template>
   <div class="detail">
     <label>{{ label }}</label>
-    <div>{{ value }} <slot></slot></div>
+    <div>{{ value }} <slot /></div>
   </div>
 </template>

@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Members of a project
 description: User management, roles, permissions, and access levels.
 ---
@@ -195,7 +195,7 @@ To view users pending promotion:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Manage** > **Members**.
-1. Select **Role promotions** tab.
+1. Select the **Role promotions** tab.
 
 If the **Role promotions** tab is not displayed, the project has no pending promotions.
 
@@ -259,7 +259,7 @@ To remove a member from a project:
    **Also unassign this user from related issues and merge requests** checkbox.
 1. To prevent leaks of sensitive information from private projects, verify the
    member has not forked the private repository or created webhooks. Existing forks continue to receive
-   changes from the upstream project, and webhooks continue to receive updates. You may also want to configure your project
+   changes from the upstream project, and webhooks continue to receive updates. You might also want to configure your project
    to prevent projects in a group
    [from being forked outside their group](../../group/access_and_permissions.md#prevent-project-forking-outside-group).
 1. Select **Remove member**.
@@ -374,16 +374,14 @@ The following table lists the membership and visibility rights of project member
 | Action                                    | Direct project member | Inherited project member | Direct shared project member | Inherited shared project member |
 |-------------------------------------------|-----------------------|--------------------------|------------------------------|---------------------------------|
 | Generate boards                           | {{< yes >}}           | {{< yes >}}              | {{< yes >}}                  | {{< yes >}}                     |
-| View issues of parent groups <sup>1</sup> | {{< yes >}}           | {{< yes >}}              | {{< yes >}}                  | {{< yes >}}                     |
+| View issues of parent groups[^users-view-issues] | {{< yes >}}           | {{< yes >}}              | {{< yes >}}                  | {{< yes >}}                     |
 | View labels of parent groups              | {{< yes >}}           | {{< yes >}}              | {{< yes >}}                  | {{< yes >}}                     |
 | View milestones of parent groups          | {{< yes >}}           | {{< yes >}}              | {{< yes >}}                  | {{< yes >}}                     |
 | Be shared into other groups               | {{< yes >}}           | {{< no >}}               | {{< no >}}                   | {{< no >}}                      |
 | Be imported into other projects           | {{< yes >}}           | {{< no >}}               | {{< no >}}                   | {{< no >}}                      |
 | Share the project with other members      | {{< yes >}}           | {{< yes >}}              | {{< yes >}}                  | {{< yes >}}                     |
 
-**Footnotes**:
-
-1. Users can view only issues of projects they have access to.
+[^users-view-issues]: Users can view only issues of projects they have access to.
 
 The following table lists the membership and visibility rights of group members.
 

@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class BasePolicy < DeclarativePolicy::Base
+  # Loads, for a batch of subjects, the data this policy's conditions read.
+  # Ability.filter_allowed calls it so each check doesn't query on its own.
+  def self.preload_for_batch_checks(_subjects, _user); end
+
   desc "User is an instance admin"
   with_options scope: :user, score: 0
   condition(:admin) do
@@ -17,11 +21,6 @@ class BasePolicy < DeclarativePolicy::Base
 
   # This condition is overridden in EE
   condition(:auditor, score: 0) { false }
-
-  desc "The current instance is a GitLab Dedicated instance"
-  condition :gitlab_dedicated do
-    Gitlab::CurrentSettings.gitlab_dedicated_instance?
-  end
 
   desc "User is blocked"
   with_options scope: :user, score: 0
@@ -111,12 +110,6 @@ class BasePolicy < DeclarativePolicy::Base
     # rubocop:enable Gitlab/Authz/EnableInBasePolicy
   end
 
-  rule { gitlab_dedicated & admin }.policy do
-    # rubocop:disable Gitlab/Authz/EnableInBasePolicy -- As of Feb 2026, we do not allow enable in base policy
-    enable :read_dedicated_hosted_runner_usage
-    # rubocop:enable Gitlab/Authz/EnableInBasePolicy
-  end
-
   # rubocop:disable Gitlab/Authz/EnableInBasePolicy -- As of Feb 2026, we do not allow enable in base policy
   rule { default }.enable :read_cross_project
   # rubocop:enable Gitlab/Authz/EnableInBasePolicy
@@ -131,16 +124,16 @@ class BasePolicy < DeclarativePolicy::Base
     user.is_a?(User)
   end
 
-  def owns_organization?(org)
+  def user_is_organization_admin?(org)
     return false unless org.present?
     return false unless user_is_user?
 
-    # Admin is often automatically assigned as an owner of the default organization
-    # so we only want to return true here if an admin user is running in admin mode
+    # An instance admin is automatically an organization admin of their home organization,
+    # so we only want to return true here if an instance admin is running in admin mode
     return false if admin_mode_required?
 
-    # Load the owners with a single query.
-    org.owner_user_ids.include?(@user.id)
+    # One owners list serves the checks for every user on this organization.
+    ::Organizations::OrganizationUser.owner_user_ids(org).include?(@user.id)
   end
 
   def admin_mode_required?

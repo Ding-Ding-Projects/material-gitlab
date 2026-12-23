@@ -8,6 +8,9 @@ module Mutations
           class Update < ::Mutations::VirtualRegistries::Registry::Update
             graphql_name 'MavenVirtualRegistryUpdate'
 
+            authorize_granular_token permissions: :update_maven_virtual_registry,
+              boundary_argument: :id, boundary: :group, boundary_type: :group
+
             argument :id, ::Types::GlobalIDType[::VirtualRegistries::Packages::Maven::Registry],
               required: true,
               description: 'ID of the Maven virtual registry to be updated.'

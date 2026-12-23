@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Deploy GitLab Duo Agent Platform Self-Hosted in an offline environment
 description: Transfer container images and LLM model weights to your internal infrastructure to run GitLab Duo Self-Hosted without internet access
 ---
@@ -32,6 +32,9 @@ internet.
 These instructions also apply to environments with limited
 connectivity or restrictive firewall policies.
 
+With an offline cloud license, GitLab does not contact the Customers Portal
+to check Agent Platform usage quotas.
+
 In an offline environment, you must manually transfer the AI Gateway
 container image, LLM model weights, vLLM inference server image,
 and Agent Platform Flows executor image to your internal
@@ -53,7 +56,7 @@ To deploy the Agent Platform in an offline environment, complete the following s
 - GitLab 18.9 or later with an [offline cloud license](https://about.gitlab.com/pricing/licensing-faq/cloud-licensing/#offline-cloud-licensing).
 - A machine with internet connection to download artifacts.
 - [skopeo](https://github.com/containers/skopeo) and
-  [jq](https://jqlang.github.io/jq/) installed on
+  [jq](https://jqlang.org/) installed on
   the connected machine and the offline host
   (`dnf install --assumeyes skopeo jq` on Red Hat systems).
 - A method to transfer files to the offline environment
@@ -75,24 +78,44 @@ To deploy the Agent Platform in an offline environment, complete the following s
 
 All artifacts except LLM model weights are OCI container images.
 
+The container images your GitLab instance itself runs are a separate transfer.
+For more information, see [offline GitLab](../../topics/offline/_index.md).
+
 ### Container images
 
-| Artifact | Source registry | Tag format | Approximate size |
+| Artifact | Source registry | Tag format | Approximate compressed size |
 |----------|----------------|------------|-----------------|
-| AI Gateway | `registry.gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/model-gateway` | `self-hosted-vX.Y.Z-ee` | 340 MB |
-| Agent Platform Flows executor | `registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image` | `vX.Y.Z` | 2-3 GB |
-| vLLM inference server | `docker.io/vllm/vllm-openai` | `vX.Y.Z` (v0.18.1 or later) | 2-4 GB |
+| AI Gateway | `registry.gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/model-gateway` | `self-hosted-vX.Y.Z-ee` | 0.6 GiB |
+| Agent Platform Flows executor | `registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image` | `vX.Y.Z` | 0.5 GiB |
+| vLLM inference server | `docker.io/vllm/vllm-openai` | `vX.Y.Z` (v0.18.1 or later) | 9 GiB |
+
+Sizes are the compressed sizes you transfer.
+Each image is larger after it is loaded into a registry or pulled to a host.
+To check a size before you transfer, run
+`skopeo inspect --raw docker://<image>:<tag>` and add up the `config` and
+`layers` sizes it reports.
 
 The AI Gateway tag uses your GitLab version number:
 `self-hosted-v<your-gitlab-version>-ee`.
 
-To check the current executor image version, run the following command:
+The executor tag must match the tag your GitLab version requests when it
+starts a flow.
+That tag is pinned per release. To find the tag,
+in `ee/app/services/ai/duo_workflows/start_workflow_service.rb`,
+check the `IMAGE_PATH` constant for your version.
+The tag also appears as the image on the CI/CD job that a flow creates.
+The newest tag in the registry is often ahead of the tag your version
+requests, so do not select the tag by listing the registry.
 
-```shell
-skopeo list-tags \
-  docker://registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image \
-  | jq --raw-output '.Tags[]' | grep --extended-regexp '^v[0-9]' | sort --version-sort | tail --lines=1
-```
+In an offline environment, pin the instance to the image you transferred
+instead of tracking the version default.
+Use either of the following:
+
+- The `image` key in a project's `.gitlab/duo/agent-config.yml` file, which
+  applies to flows in that project.
+- The `duo_workflows_default_image_registry` application setting, which
+  accepts a full image reference, including a tag, and applies to every
+  project.
 
 ClickHouse is not required for GitLab Duo Agentic Chat, Code
 Suggestions, GitLab Duo Code Review, and Agent Platform flows.
@@ -107,6 +130,11 @@ FIPS versioned tags are available in GitLab 18.10 and later.
 For more information, see
 [FIPS-validated images](../../install/install_ai_gateway.md#fips-validated-images).
 
+Neither `skopeo copy` nor `docker save` transfers image signatures.
+To check the authenticity of the FIPS image, run
+[`cosign verify`](../../install/install_ai_gateway.md#verify-image-signatures)
+on the connected machine before you transfer the image.
+
 ### LLM model weights
 
 LLM model weights are large files that vLLM reads directly from the
@@ -114,7 +142,9 @@ filesystem.
 These files are not distributed as container images.
 
 Mistral Small 24B (~48 GB) is used in the examples on this page.
-It supports both Code Suggestions and GitLab Duo Chat.
+It supports GitLab Duo Code Suggestions and GitLab Duo Non-Agentic Chat
+but has limited functionality for GitLab Duo Agent Platform.
+For GitLab Duo Agent Platform, select a model with full functionality.
 For other model options and GPU requirements, see
 [Supported models and hardware requirements](supported_models_and_hardware_requirements.md).
 
@@ -207,16 +237,16 @@ skopeo copy \
 On a connected machine, to download the model weights, use either
 the Hugging Face CLI or `git lfs`.
 
-With the Hugging Face CLI:
+With the Hugging Face CLI installed in a Python virtual environment
+(on Debian and Ubuntu, install the `python3-venv` package first):
 
 ```shell
+python3 -m venv .venv
+source .venv/bin/activate
 pip install huggingface_hub
-huggingface-cli download mistralai/Mistral-Small-3.2-24B-Instruct-2506 \
+hf download mistralai/Mistral-Small-3.2-24B-Instruct-2506 \
   --local-dir ./mistral-small-3.2-24b
 ```
-
-If `huggingface-cli` is not available in your version of `huggingface_hub`,
-use `hf download` with the same arguments.
 
 With `git lfs` (no Python required):
 
@@ -272,8 +302,8 @@ to your GitLab instance URL to ensure the following:
   which is not available to offline environments.
 - A 20-second delay does not occur on each request.
 
-For TLS termination and additional configuration options, see
-[Install the GitLab AI Gateway](../../install/install_ai_gateway.md).
+For TLS termination and additional configuration options,
+see [self-hosted AI Gateway](../../install/install_ai_gateway.md).
 
 ## Start vLLM
 
@@ -323,8 +353,13 @@ After the AI Gateway and vLLM are running, configure GitLab to use them:
    enter `<ai-gateway-host>:50052`.
 1. Turn on **GitLab Duo Agent Platform**.
    After you turn it on, the **Flow execution** section expands.
-1. Under **Image registry**, enter your internal registry URL
-   (for example, `registry.internal.example.com/duo`).
+1. Under **Image registry**, enter the full reference of the executor image
+   you loaded along with its tag
+   (for example, `registry.internal.example.com/duo/workflow-generic-image:<executor_version>`).
+   GitLab uses a full image reference as is.
+   If you enter only a registry hostname, a flow that does not set its own image pulls
+   `<hostname>/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image`
+   with the tag your GitLab version requests.
 1. Select **Save changes**.
 
 ## Add the self-hosted model
@@ -345,27 +380,55 @@ Add the self-hosted model deployment to your GitLab instance:
 
 ## Configure offline flow execution
 
-For offline flow execution, use a custom executor image with
-`duo-cli` pre-installed.
+Executor images `v0.0.11` and later include `duo-cli` in `/usr/local/bin/duo`.
+When `duo` is already in the image, the flow's CI/CD job skips the download
+and does not contact `gitlab.com` for `duo-cli`.
 
-1. Build the custom image on a connected machine:
+Executor images earlier than `v0.0.11` do not include `duo-cli`.
+If your GitLab version requests one of those tags, or if you need a different
+`duo-cli` version, build a custom executor image:
 
-   ```dockerfile
-   FROM registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image:v0.0.6
-   RUN npm install --global @gitlab/duo-cli@8.86.0
+1. On a connected machine, download the `duo-cli` binary:
+
+   ```shell
+   curl --location "https://gitlab.com/api/v4/projects/46519181/packages/generic/duo-cli/10.8.0/duo-linux-x64" \
+     --output duo-linux-x64
    ```
 
    To find the current `duo-cli` version, check the `DUO_CLI_VERSION`
    constant in the GitLab Rails source or the
-   [GitLab Duo CLI npm page](https://www.npmjs.com/package/@gitlab/duo-cli).
+   [`duo-cli` packages in the GitLab package registry](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/packages).
+
+1. Build the custom image with the binary included:
+
+   ```dockerfile
+   FROM registry.gitlab.com/gitlab-org/duo-workflow/default-docker-image/workflow-generic-image:v0.4.11
+   COPY duo-linux-x64 /usr/local/bin/duo
+   RUN chmod +x /usr/local/bin/duo
+   ```
+
+   Replace the tag with the one your GitLab version requests.
 
 1. Transfer the image to your internal registry using the same
    `skopeo copy` procedure described above, then reference it
    in your project's `agent-config.yml`:
 
    ```yaml
-   image: registry.internal.example.com/duo/duo-executor:v0.0.6
+   image: registry.internal.example.com/duo/duo-executor:v0.1.1
    ```
+
+If the image is in a project's container registry on this GitLab instance,
+the flow's CI/CD job pulls it across projects. The job runs as an external
+account, and an internal project looks private to an external account, so
+the registry refuses the pull.
+For the access the host project must grant, see
+[Configure flows to pull the image from the GitLab container registry](../../user/duo_agent_platform/flows/execution/images.md#configure-flows-to-pull-the-image-from-the-gitlab-container-registry).
+If the registry requires credentials, configure them on the runner.
+By default, a flow's job does not receive CI/CD variables configured at the
+project, group, or instance level, so a `DOCKER_AUTH_CONFIG` variable defined
+there does not apply.
+For more information, see
+[Provide credentials for the image pull](../../user/duo_agent_platform/flows/execution/images.md#provide-credentials-for-the-image-pull).
 
 ## Verify the deployment
 
@@ -395,7 +458,7 @@ For offline flow execution, use a custom executor image with
 
 1. To verify Agent Platform Flows, trigger a flow and confirm that
    the executor image is pulled from your internal registry and
-   `duo-cli` is not downloaded from npm.
+   `duo-cli` is not downloaded from `gitlab.com`.
 
 For common issues, see
 [Troubleshooting](troubleshooting.md).
@@ -406,10 +469,84 @@ When you upgrade your GitLab instance, transfer updated container
 images using the same procedure.
 Use the AI Gateway image tag that matches the new GitLab version.
 
+An upgrade can also change the executor tag the new version requests.
+Check that tag before you upgrade, and transfer the matching executor image
+with the AI Gateway image.
+
 Model weights do not need to be updated when you upgrade GitLab.
 Updates are only required when you change to a different model.
+
+## Rotate the Cloud Connector key
+
+Your GitLab instance signs the tokens it sends to the AI Gateway with its Cloud Connector key.
+The AI Gateway caches the public keys of your instance and rejects a token signed with a key
+it has not loaded.
+
+Prerequisites:
+
+- A single Cloud Connector key. To check, run `sudo gitlab-rake cloud_connector:keys:list`.
+
+To rotate the Cloud Connector key:
+
+1. On the GitLab instance, create a new key:
+
+   ```shell
+   sudo gitlab-rake cloud_connector:keys:create
+   ```
+
+   GitLab publishes the new key and continues to sign tokens with the current key.
+
+1. Restart every AI Gateway container so that the AI Gateway loads the new key:
+
+   ```shell
+   docker restart <container_name>
+   ```
+
+1. Make the new key the signing key:
+
+   ```shell
+   sudo gitlab-rake cloud_connector:keys:rotate
+   ```
+
+1. On every node that runs Puma or Sidekiq, restart them so that they sign with the new key:
+
+   ```shell
+   sudo gitlab-ctl restart puma
+   sudo gitlab-ctl restart sidekiq
+   ```
+
+1. Wait at least one hour after you restart Puma and Sidekiq.
+   Tokens signed with the old key stay valid for up to one hour after they are signed.
+
+1. Remove the old key:
+
+   ```shell
+   sudo gitlab-rake cloud_connector:keys:trim
+   ```
+
+1. Restart every AI Gateway container again.
+   Until every container restarts, the AI Gateway still accepts tokens signed with the old key.
 
 ## Related topics
 
 - [Offline GitLab](../../topics/offline/_index.md)
 - [Self-hosted models](_index.md)
+
+## Troubleshooting
+
+When you work with Agent Platform Self-Hosted in an offline environment,
+you might encounter the following issues.
+
+### Error: `Forbidden by auth provider` when using a new Cloud Connector key
+
+If you run `cloud_connector:keys:rotate` before you restart the AI Gateway, the AI Gateway
+rejects tokens signed with the new key with `Forbidden by auth provider`.
+Puma and Sidekiq processes sign with the new key after they restart,
+and their GitLab Duo requests then fail.
+For example:
+
+- A request for a workflow token returns `400 Bad request` with `16:Forbidden by auth provider`.
+- A flow that GitLab starts itself, such as a code review, fails to start.
+
+To resolve this issue, restart the AI Gateway
+after you create the new key and before GitLab signs tokens with it.

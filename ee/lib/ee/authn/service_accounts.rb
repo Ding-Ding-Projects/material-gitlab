@@ -22,7 +22,7 @@ module EE
         def creation_allowed_for_saas?(root_namespace)
           return false unless root_namespace
 
-          subscription = root_namespace.gitlab_subscription
+          subscription = root_namespace.actual_gitlab_subscription
 
           return true if active_paid_subscription?(subscription)
 
@@ -52,7 +52,7 @@ module EE
           root = namespace.root_ancestor
           return false if root.trial_active?
 
-          !active_paid_subscription?(root.gitlab_subscription)
+          !active_paid_subscription?(root.actual_gitlab_subscription)
         end
 
         # rubocop: disable CodeReuse/ActiveRecord -- optimized query to count all service accounts
@@ -86,7 +86,7 @@ module EE
 
         def active_paid_subscription?(subscription)
           subscription && !subscription.expired? &&
-            ::Plan::PAID_HOSTED_PLANS.include?(subscription.plan_name)
+            ::GitlabSubscriptions::SystemDefined::Plan::PAID_HOSTED_PLANS.include?(subscription.plan_name)
         end
       end
     end

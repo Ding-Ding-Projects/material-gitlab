@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Auditor users
 description: Provide read-only access for auditing and compliance monitoring across all resources.
 ---
@@ -22,7 +22,7 @@ Auditor users:
 - Can have additional [permissions](../user/permissions.md) to groups and projects based on their assigned role.
 - Can create groups, projects, or snippets in their personal namespace.
 - Cannot view the Admin area or perform any administration actions.
-- Cannot access group or projects settings.
+- Cannot access group or project settings.
 - Cannot view job logs when [debug logging](../ci/variables/variables_troubleshooting.md#enable-debug-logging) is enabled.
 - Cannot access areas designed for editing, including the [pipeline editor](../ci/pipeline_editor/_index.md).
 
@@ -46,7 +46,7 @@ Prerequisites:
 To create a new auditor user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Select **New user**.
 1. In the **Account** section, enter the required account information.
 1. For **User type**, select **Auditor**.
@@ -56,3 +56,22 @@ You can also create auditor users with:
 
 - [SAML groups](../integration/saml.md#auditor-groups).
 - The [users API](../api/users.md).
+
+## Make an instance service account an auditor
+
+You can make an instance [service account](../user/profile/service_accounts.md) an auditor.
+Automation that uses the service account token can then read projects
+without being added as a member of each one.
+
+Prerequisites:
+
+- Administrator access.
+- An [instance service account](../api/service_accounts.md#create-an-instance-service-account).
+
+To make an instance service account an auditor:
+
+1. Use the [users API](../api/users.md#modify-a-user) to set `auditor` to `true` for the service account.
+1. [Create a personal access token](../api/user_tokens.md#create-a-personal-access-token-for-a-user) for the service account with the `read_api` and `read_repository` scopes.
+
+With this token, the service account can list, read, and clone private projects
+where the service account is not a member.

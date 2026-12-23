@@ -1,10 +1,14 @@
-import { shallowMount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlAvatarLink } from '@gitlab/ui';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import mockApollo from 'helpers/mock_apollo_helper';
+import possibleTypes from '~/graphql_shared/possible_types.json';
+import { config as issuableClientConfig } from '~/graphql_shared/issuable_client';
+import { typePolicies } from '~/lib/graphql';
 import waitForPromises from 'helpers/wait_for_promises';
 import { updateDraft, clearDraft, getDraft } from '~/lib/utils/autosave';
+import { isLoggedIn } from '~/lib/utils/common_utils';
 import EditedAt from '~/issues/show/components/edited.vue';
 import gfmEventHub from '~/vue_shared/components/markdown/eventhub';
 import WorkItemNote from '~/work_items/components/notes/work_item_note.vue';
@@ -17,6 +21,11 @@ import WorkItemCommentForm from '~/work_items/components/notes/work_item_comment
 import updateWorkItemNoteMutation from '~/work_items/graphql/notes/update_work_item_note.mutation.graphql';
 import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutation.graphql';
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
+import createWorkItemTodosMutation from '~/work_items/graphql/create_work_item_todos.mutation.graphql';
+import workItemCommentTodosQuery from '~/work_items/graphql/work_item_comment_todos.query.graphql';
+import todoMarkDoneMutation from '~/sidebar/queries/todo_mark_done.mutation.graphql';
+import toast from '~/vue_shared/plugins/global_toast';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import {
   mockAssignees,
   mockWorkItemCommentNote,
@@ -31,6 +40,12 @@ import { mockTracking } from 'helpers/tracking_helper';
 
 Vue.use(VueApollo);
 jest.mock('~/lib/utils/autosave');
+jest.mock('~/vue_shared/plugins/global_toast');
+jest.mock('~/sentry/sentry_browser_wrapper');
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  isLoggedIn: jest.fn(),
+}));
 
 describe('Work Item Note', () => {
   let wrapper;
@@ -68,14 +83,42 @@ describe('Work Item Note', () => {
     },
   });
 
+  const muationErrorMessage = 'Cannot convert existing comment to an internal note';
+  const mutationErrorHandler = jest.fn().mockResolvedValue({
+    data: {
+      updateNote: {
+        errors: [muationErrorMessage],
+        note: {
+          ...mockWorkItemCommentNote,
+          body: updatedNoteText,
+          bodyHtml: updatedNoteBody,
+        },
+      },
+    },
+  });
+
   const workItemResponseHandler = jest.fn().mockResolvedValue(workItemByIidResponseFactory());
   const workItemByAuthoredByDifferentUser = jest
     .fn()
     .mockResolvedValue(mockWorkItemByDifferentUser);
 
-  const updateWorkItemMutationSuccessHandler = jest
-    .fn()
-    .mockResolvedValue(updateWorkItemMutationResponse);
+  const { workItemUpdate } = updateWorkItemMutationResponse.data;
+  const updateWorkItemMutationSuccessHandler = jest.fn().mockResolvedValue({
+    data: {
+      workItemUpdate: {
+        ...workItemUpdate,
+        workItem: {
+          ...workItemUpdate.workItem,
+          features: {
+            assignees: {
+              allowsMultipleAssignees: true,
+              assignees: { nodes: mockAssignees, __typename: 'UserCoreConnection' },
+            },
+          },
+        },
+      },
+    },
+  });
 
   const errorHandler = jest.fn().mockRejectedValue('Oops');
 
@@ -86,6 +129,10 @@ describe('Work Item Note', () => {
   const findNoteActions = () => wrapper.findComponent(NoteActions);
   const findCommentForm = () => wrapper.findComponent(WorkItemCommentForm);
   const findEditedAt = () => wrapper.findComponent(EditedAt);
+  const findUpdateError = () => wrapper.findByTestId('update-error');
+  const findSessionBar = () => wrapper.findComponent({ name: 'NoteSessionBar' });
+  const findAgentActorLine = () => wrapper.findComponent({ name: 'NoteAgentActorLine' });
+  const findDuoQuestionNote = () => wrapper.findComponent({ name: 'DuoQuestionNote' });
 
   const createComponent = ({
     note = mockWorkItemCommentNote,
@@ -97,8 +144,11 @@ describe('Work Item Note', () => {
     assignees = mockAssignees,
     workItemByIidResponseHandler = workItemResponseHandler,
     provideData = {},
+    props = {},
+    apolloHandlers = [],
+    cacheOptions,
   } = {}) => {
-    wrapper = shallowMount(WorkItemNote, {
+    wrapper = shallowMountExtended(WorkItemNote, {
       propsData: {
         fullPath: 'test-project-path',
         workItemId,
@@ -111,21 +161,85 @@ describe('Work Item Note', () => {
         uploadsPath: '/test-project-path/uploads',
         autocompleteDataSources: {},
         assignees,
+        ...props,
       },
       provide: provideData,
       stubs: {
         TimelineEntryItem,
+        NoteSessionBar: {
+          name: 'NoteSessionBar',
+          props: ['sessionId', 'status', 'failureCause'],
+          template: '<div></div>',
+        },
+        NoteAgentActorLine: {
+          name: 'NoteAgentActorLine',
+          props: {
+            presence: { type: Object, required: true },
+          },
+          template: '<div></div>',
+        },
       },
       mocks: {
         $route: {},
       },
-      apolloProvider: mockApollo([
-        [workItemByIidQuery, workItemByIidResponseHandler],
-        [updateWorkItemNoteMutation, updateNoteMutationHandler],
-        [updateWorkItemMutation, updateWorkItemMutationHandler],
-      ]),
+      apolloProvider: mockApollo(
+        [
+          [workItemByIidQuery, workItemByIidResponseHandler],
+          [updateWorkItemNoteMutation, updateNoteMutationHandler],
+          [updateWorkItemMutation, updateWorkItemMutationHandler],
+          ...apolloHandlers,
+        ],
+        {},
+        cacheOptions,
+      ),
     });
   };
+
+  describe('discussion resolution', () => {
+    it.each`
+      isFirstNote | isDiscussionResolvable | hasReplies | canResolve
+      ${true}     | ${true}                | ${false}   | ${true}
+      ${true}     | ${true}                | ${true}    | ${true}
+      ${true}     | ${false}               | ${false}   | ${false}
+      ${true}     | ${false}               | ${true}    | ${false}
+      ${false}    | ${true}                | ${false}   | ${false}
+      ${false}    | ${true}                | ${true}    | ${false}
+    `(
+      'passes canResolve=$canResolve for first note=$isFirstNote, resolvable=$isDiscussionResolvable, replies=$hasReplies',
+      ({ isFirstNote, isDiscussionResolvable, hasReplies, canResolve }) => {
+        createComponent({ isFirstNote, props: { isDiscussionResolvable, hasReplies } });
+
+        expect(findNoteActions().props('canResolve')).toBe(canResolve);
+      },
+    );
+
+    describe.each([false, true])(
+      'when a single-comment discussion is resolved=%s',
+      (isResolved) => {
+        beforeEach(() => {
+          createComponent({
+            isFirstNote: true,
+            props: {
+              isDiscussionResolvable: true,
+              isDiscussionResolved: isResolved,
+              hasReplies: false,
+            },
+          });
+        });
+
+        it('keeps the resolution action available and forwards the toggle event', () => {
+          expect(findNoteActions().props()).toMatchObject({
+            canResolve: true,
+            isResolved,
+          });
+
+          findNoteActions().vm.$emit('resolve');
+
+          expect(wrapper.emitted('resolve')).toEqual([[]]);
+        });
+      },
+    );
+  });
 
   describe('when editing', () => {
     beforeEach(() => {
@@ -143,43 +257,60 @@ describe('Work Item Note', () => {
       expect(findNoteBody().exists()).toBe(false);
     });
 
-    it('updates saved draft with current note text when draft is empty', () => {
-      getDraft.mockReturnValue('');
-      createComponent();
-      findNoteActions().vm.$emit('start-editing');
+    describe('when draft is empty', () => {
+      beforeEach(() => {
+        getDraft.mockReturnValue('');
+        createComponent();
+        findNoteActions().vm.$emit('start-editing');
+      });
 
-      expect(updateDraft).toHaveBeenCalledWith(
-        `${mockWorkItemCommentNote.id}-comment`,
-        mockWorkItemCommentNote.body,
-      );
+      it('updates saved draft with current note text', () => {
+        expect(updateDraft).toHaveBeenCalledWith(
+          `${mockWorkItemCommentNote.id}-comment`,
+          mockWorkItemCommentNote.body,
+        );
+      });
     });
 
-    it('does not update draft when existing draft is present', () => {
-      updateDraft.mockClear();
-      getDraft.mockReturnValue('existing draft');
-      createComponent();
-      findNoteActions().vm.$emit('start-editing');
+    describe('when existing draft is present', () => {
+      beforeEach(() => {
+        updateDraft.mockClear();
+        getDraft.mockReturnValue('existing draft');
+        createComponent();
+        findNoteActions().vm.$emit('start-editing');
+      });
 
-      expect(updateDraft).not.toHaveBeenCalled();
+      it('does not update draft', () => {
+        expect(updateDraft).not.toHaveBeenCalled();
+      });
     });
 
     it('passes correct autosave key prop to comment form component', () => {
       expect(findCommentForm().props('autosaveKey')).toBe(`${mockWorkItemCommentNote.id}-comment`);
     });
 
-    it('should hide a form and show wrapper when user cancels editing', async () => {
-      findCommentForm().vm.$emit('cancel-editing');
-      await nextTick();
+    describe('when user cancels editing', () => {
+      beforeEach(async () => {
+        findCommentForm().vm.$emit('cancel-editing');
+        await nextTick();
+      });
 
-      expect(findCommentForm().exists()).toBe(false);
-      expect(findNoteBody().exists()).toBe(true);
+      it('should hide a form and show wrapper', () => {
+        expect(findCommentForm().exists()).toBe(false);
+        expect(findNoteBody().exists()).toBe(true);
+      });
     });
 
-    it('should show the awards list when in edit mode', async () => {
-      createComponent({ note: mockWorkItemCommentNote });
-      findNoteActions().vm.$emit('start-editing');
-      await nextTick();
-      expect(findAwardsList().exists()).toBe(true);
+    describe('when in edit mode', () => {
+      beforeEach(async () => {
+        createComponent({ note: mockWorkItemCommentNote });
+        findNoteActions().vm.$emit('start-editing');
+        await nextTick();
+      });
+
+      it('should show the awards list', () => {
+        expect(findAwardsList().exists()).toBe(true);
+      });
     });
   });
 
@@ -211,6 +342,24 @@ describe('Work Item Note', () => {
       expect(clearDraft).toHaveBeenCalledWith(`${mockWorkItemCommentNote.id}-comment`);
     });
 
+    it('emits note-updated with the edited note and its previous body', async () => {
+      createComponent();
+      findNoteActions().vm.$emit('start-editing');
+      await nextTick();
+
+      findCommentForm().vm.$emit('submit-form', { commentText: updatedNoteText });
+      await waitForPromises();
+
+      expect(wrapper.emitted('note-updated')).toEqual([
+        [
+          {
+            note: { id: mockWorkItemCommentNote.id, body: updatedNoteText },
+            previousBody: mockWorkItemCommentNote.body,
+          },
+        ],
+      ]);
+    });
+
     describe('when mutation fails', () => {
       beforeEach(async () => {
         createComponent({ updateNoteMutationHandler: errorHandler });
@@ -231,8 +380,45 @@ describe('Work Item Note', () => {
         );
       });
 
-      it('emits an error', () => {
-        expect(wrapper.emitted('error')).toHaveLength(1);
+      it('shows the error inline', () => {
+        expect(findUpdateError().text()).toBe(
+          'Something went wrong when updating a comment. Please try again',
+        );
+      });
+
+      it('does not emit note-updated', () => {
+        expect(wrapper.emitted('note-updated')).toBeUndefined();
+      });
+    });
+
+    describe('when mutation returns errors', () => {
+      beforeEach(async () => {
+        createComponent({
+          updateNoteMutationHandler: mutationErrorHandler,
+        });
+        findNoteActions().vm.$emit('start-editing');
+        await nextTick();
+        findCommentForm().vm.$emit('submit-form', { commentText: updatedNoteText });
+        await waitForPromises();
+      });
+
+      it('opens the form again', () => {
+        expect(findCommentForm().exists()).toBe(true);
+      });
+
+      it('updates the saved draft with the latest comment text', () => {
+        expect(updateDraft).toHaveBeenCalledWith(
+          `${mockWorkItemCommentNote.id}-comment`,
+          updatedNoteText,
+        );
+      });
+
+      it('shows the returned error inline', () => {
+        expect(findUpdateError().text()).toBe(muationErrorMessage);
+      });
+
+      it('does not emit note-updated', () => {
+        expect(wrapper.emitted('note-updated')).toBeUndefined();
       });
     });
   });
@@ -297,6 +483,16 @@ end`;
         await waitForPromises();
       });
 
+      describe('when its Duo question is answered', () => {
+        beforeEach(() => {
+          findDuoQuestionNote().vm.$emit('duo-question-answered');
+        });
+
+        it('emits `duo-question-answered`', () => {
+          expect(wrapper.emitted('duo-question-answered')).toEqual([[]]);
+        });
+      });
+
       it('should have the note header, actions and body', () => {
         expect(findTimelineEntryItem().exists()).toBe(true);
         expect(findNoteHeader().exists()).toBe(true);
@@ -317,6 +513,50 @@ end`;
       });
     });
 
+    describe('Duo Agent Platform session', () => {
+      describe('when the note has no session', () => {
+        beforeEach(async () => {
+          createComponent();
+          await waitForPromises();
+        });
+
+        it('passes no session id', () => {
+          expect(findNoteActions().props('duoSessionId')).toBe(null);
+        });
+      });
+
+      describe('when the session field is absent', () => {
+        beforeEach(async () => {
+          const { duoCreatedSession, ...noteWithoutSessionField } = mockWorkItemCommentNote;
+          createComponent({ note: noteWithoutSessionField });
+          await waitForPromises();
+        });
+
+        it('passes no session id', () => {
+          expect(findNoteActions().props('duoSessionId')).toBe(null);
+        });
+      });
+
+      describe('when the note has a session', () => {
+        beforeEach(async () => {
+          createComponent({
+            note: {
+              ...mockWorkItemCommentNote,
+              duoCreatedSession: {
+                id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+                __typename: 'DuoWorkflow',
+              },
+            },
+          });
+          await waitForPromises();
+        });
+
+        it('passes the numeric session id', () => {
+          expect(findNoteActions().props('duoSessionId')).toBe(42);
+        });
+      });
+    });
+
     describe('comment threads', () => {
       beforeEach(() => {
         createComponent();
@@ -329,7 +569,7 @@ end`;
         expect(avatarLink.exists()).toBe(true);
         expect(avatarLink.classes()).toContain('js-user-link');
         expect(avatarLink.attributes()).toMatchObject({
-          href: author.webUrl,
+          href: author.webPath,
           'data-user-id': '1',
           'data-username': `${author.username}`,
         });
@@ -362,7 +602,6 @@ end`;
               assigneeIds: [mockAssignees[1].id],
             },
           },
-          useWorkItemFeatures: false,
         });
       });
 
@@ -400,77 +639,26 @@ end`;
           extra: { viewContext: 'full_screen' },
         });
       });
-
-      describe('when FF workItemFeaturesField is true and features.assignees is present', () => {
-        const mockFeatures = {
-          assignees: {
-            allowsMultipleAssignees: true,
-            assignees: {
-              nodes: mockAssignees,
-              __typename: 'UserCoreConnection',
-            },
-          },
-        };
-        let updateWorkItemWithFeaturesHandler;
-
-        beforeEach(async () => {
-          const response = workItemByIidResponseFactory();
-          response.data.namespace.workItem.features = mockFeatures;
-
-          const { workItemUpdate } = updateWorkItemMutationResponse.data;
-          const mutationResponse = {
-            data: {
-              workItemUpdate: {
-                ...workItemUpdate,
-                workItem: {
-                  ...workItemUpdate.workItem,
-                  features: mockFeatures,
-                },
-              },
-            },
-          };
-          updateWorkItemWithFeaturesHandler = jest.fn().mockResolvedValue(mutationResponse);
-
-          createComponent({
-            assignees: mockAssignees,
-            workItemByIidResponseHandler: jest.fn().mockResolvedValue(response),
-            updateWorkItemMutationHandler: updateWorkItemWithFeaturesHandler,
-            provideData: { glFeatures: { workItemFeaturesField: true } },
-          });
-          await waitForPromises();
-        });
-
-        it('calls mutation with useWorkItemFeatures set to true', async () => {
-          findNoteActions().vm.$emit('assign-user');
-          await waitForPromises();
-
-          expect(updateWorkItemWithFeaturesHandler).toHaveBeenCalledWith({
-            input: {
-              id: mockWorkItemId,
-              assigneesWidget: {
-                assigneeIds: [mockAssignees[1].id],
-              },
-            },
-            useWorkItemFeatures: true,
-          });
-        });
-      });
     });
 
     describe('report abuse props', () => {
-      it.each`
+      describe.each`
         currentUserId | canReportAbuse | sameAsAuthor
         ${1}          | ${false}       | ${'same as'}
         ${4}          | ${true}        | ${'not same as'}
       `(
-        'should be $canReportAbuse when the author is $sameAsAuthor as the author of the note',
+        'when the current user is $sameAsAuthor the author of the note',
         ({ currentUserId, canReportAbuse }) => {
-          window.gon = {
-            current_user_id: currentUserId,
-          };
-          createComponent();
+          beforeEach(() => {
+            window.gon = {
+              current_user_id: currentUserId,
+            };
+            createComponent();
+          });
 
-          expect(findNoteActions().props('canReportAbuse')).toBe(canReportAbuse);
+          it(`should be ${canReportAbuse}`, () => {
+            expect(findNoteActions().props('canReportAbuse')).toBe(canReportAbuse);
+          });
         },
       );
     });
@@ -502,17 +690,21 @@ end`;
 
     describe('author and user role badges', () => {
       describe('author badge props', () => {
-        it.each`
-          isWorkItemAuthor | sameAsCurrentUser | workItemByIidResponseHandler
-          ${true}          | ${'same as'}      | ${workItemResponseHandler}
-          ${false}         | ${'not same as'}  | ${workItemByAuthoredByDifferentUser}
+        describe.each`
+          isWorkItemAuthor | sameAsNoteAuthor | workItemByIidResponseHandler
+          ${true}          | ${'same as'}     | ${workItemResponseHandler}
+          ${false}         | ${'not same as'} | ${workItemByAuthoredByDifferentUser}
         `(
-          'should pass correct isWorkItemAuthor `$isWorkItemAuthor` to note actions when author is $sameAsCurrentUser as current note',
-          async ({ isWorkItemAuthor, workItemByIidResponseHandler }) => {
-            createComponent({ workItemByIidResponseHandler });
-            await waitForPromises();
+          'when the work item author is $sameAsNoteAuthor the note author',
+          ({ isWorkItemAuthor, workItemByIidResponseHandler }) => {
+            beforeEach(async () => {
+              createComponent({ workItemByIidResponseHandler });
+              await waitForPromises();
+            });
 
-            expect(findNoteActions().props('isWorkItemAuthor')).toBe(isWorkItemAuthor);
+            it('should pass correct isWorkItemAuthor to note actions', () => {
+              expect(findNoteActions().props('isWorkItemAuthor')).toBe(isWorkItemAuthor);
+            });
           },
         );
       });
@@ -604,11 +796,15 @@ end`;
       await nextTick();
     };
 
-    it('enables editing on the note for a matching note when adminNote is true', async () => {
-      await setupComponent();
+    describe('when adminNote is true', () => {
+      beforeEach(async () => {
+        await setupComponent();
+      });
 
-      expect(wrapper.emitted('start-editing')).toHaveLength(1);
-      expect(findCommentForm().exists()).toBe(true);
+      it('enables editing on the note for a matching note', () => {
+        expect(wrapper.emitted('start-editing')).toHaveLength(1);
+        expect(findCommentForm().exists()).toBe(true);
+      });
     });
 
     it.each`
@@ -620,6 +816,403 @@ end`;
 
       expect(wrapper.emitted('start-editing')).toBeUndefined();
       expect(findCommentForm().exists()).toBe(false);
+    });
+  });
+
+  describe('AgentActorLine', () => {
+    const agentPresence = {
+      sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+      agentName: 'Developer Agent',
+      agentCatalogWebPath: '/-/ai/catalog/agents/3',
+      triggerSource: 'HUMAN',
+      user: { id: 'gid://gitlab/User/7', username: 'nokafor', webPath: '/nokafor' },
+      userPermissions: { readDuoWorkflow: true },
+    };
+
+    const presenceNote = { ...mockWorkItemCommentNote, agentPresence };
+
+    describe.each`
+      description                       | note
+      ${'has no agent presence'}        | ${mockWorkItemCommentNote}
+      ${'has a null agent presence'}    | ${{ ...mockWorkItemCommentNote, agentPresence: null }}
+      ${'has no resolvable agent name'} | ${{ ...mockWorkItemCommentNote, agentPresence: { ...agentPresence, agentName: null } }}
+      ${'has no session to open'}       | ${{ ...mockWorkItemCommentNote, agentPresence: { ...agentPresence, sessionId: null } }}
+    `('when the note $description', ({ note }) => {
+      beforeEach(() => createComponent({ note }));
+
+      it('does not render the actor line', () => {
+        expect(findAgentActorLine().exists()).toBe(false);
+      });
+    });
+
+    describe('when the agent presence names no session', () => {
+      beforeEach(() =>
+        createComponent({
+          note: {
+            ...mockWorkItemCommentNote,
+            agentPresence: { ...agentPresence, sessionId: null },
+            duoCreatedSession: {
+              id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+              __typename: 'DuoWorkflow',
+            },
+          },
+        }),
+      );
+
+      it('keeps the standalone session button, rather than a link to nothing', () => {
+        expect(findNoteActions().props('duoSessionId')).toBe(42);
+      });
+    });
+
+    describe('when the note has agent presence', () => {
+      beforeEach(() => createComponent({ note: presenceNote }));
+
+      it('renders the actor line for the agent and its session', () => {
+        expect(findAgentActorLine().props('presence')).toEqual({
+          sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+          agentName: 'Developer Agent',
+          agentCatalogWebPath: '/-/ai/catalog/agents/3',
+          triggerSource: 'HUMAN',
+          user: { id: 'gid://gitlab/User/7', username: 'nokafor', webPath: '/nokafor' },
+          userPermissions: { readDuoWorkflow: true },
+        });
+      });
+
+      it('hides the raw service account username, which the actor line replaces', () => {
+        expect(findNoteHeader().props('hideUsername')).toBe(true);
+      });
+
+      it('keeps the header on one row', () => {
+        expect(findNoteHeader().props('singleLine')).toBe(true);
+      });
+
+      describe('when the actor line reports it no longer fits', () => {
+        beforeEach(async () => {
+          findAgentActorLine().vm.$emit('overflow', true);
+          await nextTick();
+        });
+
+        it('lets the header wrap', () => {
+          expect(findNoteHeader().props('singleLine')).toBe(false);
+        });
+      });
+
+      it('drops the standalone session button, which would duplicate the session link', () => {
+        expect(findNoteActions().props('duoSessionId')).toBe(null);
+      });
+    });
+
+    describe('when the current user cannot read the session', () => {
+      beforeEach(() =>
+        createComponent({
+          note: {
+            ...mockWorkItemCommentNote,
+            agentPresence: { ...agentPresence, userPermissions: { readDuoWorkflow: false } },
+          },
+        }),
+      );
+
+      it('still renders the actor line', () => {
+        expect(findAgentActorLine().exists()).toBe(true);
+      });
+
+      it('tells the actor line the session cannot be opened', () => {
+        expect(findAgentActorLine().props('presence').userPermissions).toEqual({
+          readDuoWorkflow: false,
+        });
+      });
+    });
+
+    describe('when the agent has no catalog profile', () => {
+      beforeEach(() =>
+        createComponent({
+          note: {
+            ...mockWorkItemCommentNote,
+            agentPresence: { ...agentPresence, agentCatalogWebPath: null },
+          },
+        }),
+      );
+
+      it('passes no catalog path', () => {
+        expect(findAgentActorLine().props('presence').agentCatalogWebPath).toBe(null);
+      });
+    });
+  });
+
+  describe('NoteSessionBar', () => {
+    const SESSION_ID = 1;
+    const AGENT_NAME = 'Duo Developer';
+
+    const sessionNote = {
+      ...mockWorkItemCommentNote,
+      duoTriggeredSession: {
+        id: SESSION_ID,
+        agentName: AGENT_NAME,
+        statusName: 'running',
+      },
+    };
+
+    describe.each`
+      description                              | note
+      ${'has no session'}                      | ${mockWorkItemCommentNote}
+      ${'has a null session'}                  | ${{ ...mockWorkItemCommentNote, duoTriggeredSession: null }}
+      ${'has a session without an id'}         | ${{ ...mockWorkItemCommentNote, duoTriggeredSession: { id: null, agentName: AGENT_NAME, statusName: 'running' } }}
+      ${'has a session without an agent name'} | ${{ ...mockWorkItemCommentNote, duoTriggeredSession: { id: SESSION_ID, agentName: null, statusName: 'running' } }}
+    `('when the note $description', ({ note }) => {
+      beforeEach(() => {
+        createComponent({ note });
+      });
+
+      it('does not render', () => {
+        expect(findSessionBar().exists()).toBe(false);
+      });
+    });
+
+    describe('when the note has a session', () => {
+      beforeEach(() => {
+        createComponent({ note: sessionNote });
+      });
+
+      it('renders the session bar', () => {
+        expect(findSessionBar().exists()).toBe(true);
+      });
+
+      it('passes the session props', () => {
+        expect(findSessionBar().props()).toMatchObject({
+          sessionId: SESSION_ID,
+          status: 'running',
+        });
+      });
+    });
+
+    describe('when the session failed with a cause', () => {
+      beforeEach(() => {
+        createComponent({
+          note: {
+            ...sessionNote,
+            duoTriggeredSession: {
+              ...sessionNote.duoTriggeredSession,
+              statusName: 'failed',
+              failureCause: 'Rate limit reached',
+            },
+          },
+        });
+      });
+
+      it('passes the failure cause to the session bar', () => {
+        expect(findSessionBar().props('failureCause')).toBe('Rate limit reached');
+      });
+    });
+
+    describe.each`
+      isFirstNote | expectedClasses
+      ${true}     | ${['gl-mb-1', 'gl-ml-3', 'gl-mt-1']}
+      ${false}    | ${['gl-mb-1', 'gl-ml-8', 'gl-mr-3', 'gl-mt-2']}
+    `('when isFirstNote is $isFirstNote', ({ isFirstNote, expectedClasses }) => {
+      beforeEach(() => {
+        createComponent({ note: sessionNote, isFirstNote });
+      });
+
+      it('adds the matching spacing', () => {
+        expect(findSessionBar().classes()).toEqual(expectedClasses);
+      });
+    });
+
+    describe('when the session status is finished', () => {
+      beforeEach(() => {
+        createComponent({
+          note: {
+            ...sessionNote,
+            duoTriggeredSession: { ...sessionNote.duoTriggeredSession, statusName: 'finished' },
+          },
+        });
+      });
+
+      it('still renders the session bar', () => {
+        expect(findSessionBar().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('comment todo', () => {
+    const todoGlobalId = 'gid://gitlab/Todo/7';
+    const todoResponse = (todo, errors = []) => ({ data: { todoMutation: { todo, errors } } });
+    const commentTodosResponse = (nodes) => ({
+      data: {
+        workItem: {
+          __typename: 'WorkItem',
+          id: mockWorkItemId,
+          features: {
+            __typename: 'WorkItemFeatures',
+            currentUserTodos: {
+              __typename: 'WorkItemWidgetCurrentUserTodos',
+              type: 'CURRENT_USER_TODOS',
+              currentUserTodos: { __typename: 'TodoConnection', nodes },
+            },
+          },
+        },
+      },
+    });
+    const pendingTodo = { __typename: 'Todo', id: todoGlobalId };
+
+    let commentTodosHandler;
+    let createTodoHandler;
+    let markDoneHandler;
+
+    const createTodoComponent = ({ nodes = [] } = {}) => {
+      commentTodosHandler = jest.fn().mockResolvedValue(commentTodosResponse(nodes));
+      createComponent({
+        provideData: { glFeatures: { todoForComment: true } },
+        apolloHandlers: [
+          [workItemCommentTodosQuery, commentTodosHandler],
+          [createWorkItemTodosMutation, createTodoHandler],
+          [todoMarkDoneMutation, markDoneHandler],
+        ],
+        // The comment and work item queries both write `WorkItem.features`, which the issuable
+        // cache config merges.
+        cacheOptions: {
+          typePolicies: { ...typePolicies, ...issuableClientConfig.cacheConfig.typePolicies },
+          possibleTypes: { ...possibleTypes, ...issuableClientConfig.cacheConfig.possibleTypes },
+        },
+      });
+    };
+
+    const openMenu = async () => {
+      findNoteActions().vm.$emit('more-actions-shown');
+      await waitForPromises();
+    };
+
+    beforeEach(() => {
+      isLoggedIn.mockReturnValue(true);
+      createTodoHandler = jest
+        .fn()
+        .mockResolvedValue(todoResponse({ ...pendingTodo, state: 'pending' }));
+      markDoneHandler = jest
+        .fn()
+        .mockResolvedValue(todoResponse({ ...pendingTodo, state: 'done' }));
+    });
+
+    it('does not query the to-do item until the menu opens', async () => {
+      createTodoComponent();
+      await waitForPromises();
+
+      expect(commentTodosHandler).not.toHaveBeenCalled();
+
+      await openMenu();
+
+      expect(commentTodosHandler).toHaveBeenCalledWith({
+        id: mockWorkItemId,
+        noteId: mockWorkItemCommentNote.id,
+      });
+    });
+
+    it('marks the to-do state as loading while the query runs', async () => {
+      createTodoComponent();
+      findNoteActions().vm.$emit('more-actions-shown');
+      await nextTick();
+
+      expect(findNoteActions().props('isCommentTodoLoading')).toBe(true);
+    });
+
+    describe('when the user is signed out', () => {
+      beforeEach(async () => {
+        isLoggedIn.mockReturnValue(false);
+        createTodoComponent();
+        await openMenu();
+      });
+
+      it('does not query the to-do item', () => {
+        expect(commentTodosHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    it('passes the pending to-do state to the actions', async () => {
+      createTodoComponent({ nodes: [pendingTodo] });
+      await openMenu();
+
+      expect(findNoteActions().props('hasCommentTodo')).toBe(true);
+    });
+
+    it('creates a to-do item for the note and updates the cache', async () => {
+      createTodoComponent();
+      await openMenu();
+      findNoteActions().vm.$emit('create-comment-todo');
+      await waitForPromises();
+
+      expect(createTodoHandler).toHaveBeenCalledWith({
+        input: { targetId: mockWorkItemId, noteId: mockWorkItemCommentNote.id },
+      });
+      expect(toast).toHaveBeenCalledWith('To-do item added.');
+      expect(findNoteActions().props('hasCommentTodo')).toBe(true);
+    });
+
+    it('marks the to-do item as done and clears it from the cache', async () => {
+      createTodoComponent({ nodes: [pendingTodo] });
+      await openMenu();
+      findNoteActions().vm.$emit('mark-comment-todo-done');
+      await waitForPromises();
+
+      expect(markDoneHandler).toHaveBeenCalledWith({ input: { id: todoGlobalId } });
+      expect(toast).toHaveBeenCalledWith('To-do item marked as done.');
+      expect(findNoteActions().props('hasCommentTodo')).toBe(false);
+    });
+
+    describe('when create returns no to-do item', () => {
+      beforeEach(async () => {
+        createTodoHandler.mockResolvedValue(todoResponse(null));
+        createTodoComponent();
+        await openMenu();
+        findNoteActions().vm.$emit('create-comment-todo');
+        await waitForPromises();
+      });
+
+      it('refetches the to-do item', () => {
+        expect(commentTodosHandler).toHaveBeenCalledTimes(2);
+        expect(wrapper.emitted('error')).toBeUndefined();
+      });
+    });
+
+    describe('when the refetch fails', () => {
+      beforeEach(async () => {
+        createTodoHandler.mockResolvedValue(todoResponse(null));
+        createTodoComponent();
+        await openMenu();
+        commentTodosHandler.mockRejectedValue(new Error('refetch failed'));
+        findNoteActions().vm.$emit('create-comment-todo');
+        await waitForPromises();
+      });
+
+      it('reports only to Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalled();
+        expect(wrapper.emitted('error')).toBeUndefined();
+      });
+    });
+
+    describe('when the mutation returns errors', () => {
+      beforeEach(async () => {
+        createTodoHandler.mockResolvedValue(todoResponse(null, ['Something broke']));
+        createTodoComponent();
+        await openMenu();
+        findNoteActions().vm.$emit('create-comment-todo');
+        await waitForPromises();
+      });
+
+      it('emits an error', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while managing the to-do item.'],
+        ]);
+        expect(toast).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not run a second mutation while one is loading', async () => {
+      createTodoComponent();
+      await openMenu();
+      findNoteActions().vm.$emit('create-comment-todo');
+      findNoteActions().vm.$emit('create-comment-todo');
+      await waitForPromises();
+
+      expect(createTodoHandler).toHaveBeenCalledTimes(1);
     });
   });
 });

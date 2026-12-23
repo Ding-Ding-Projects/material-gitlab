@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Ai::Catalog::ItemVersion::Restore, feature_category: :workflow_catalog do
+RSpec.describe Mutations::Ai::Catalog::ItemVersion::Restore, :clean_gitlab_redis_rate_limiting,
+  feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -111,5 +112,10 @@ RSpec.describe Mutations::Ai::Catalog::ItemVersion::Restore, feature_category: :
         expect(version_1_1.reload.deprecated).to be(true)
       end
     end
+  end
+
+  it_behaves_like 'an AI Catalog save rate limited mutation',
+    :ai_catalog_item_version_restore, :item_version do
+    let(:service_class) { ::Ai::Catalog::ItemVersions::RestoreService }
   end
 end

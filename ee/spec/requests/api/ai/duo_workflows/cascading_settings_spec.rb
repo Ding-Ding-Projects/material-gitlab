@@ -24,6 +24,7 @@ RSpec.describe 'Duo Workflows endpoints with cascading settings', :saas, feature
 
     stub_licensed_features(ai_workflows: true)
     stub_ee_application_setting(duo_features_enabled: true)
+    stub_feature_flags(duo_workflow_use_token_issuer: false)
 
     allow(::CloudConnector::Tokens).to receive(:get).and_return('test_token')
   end
@@ -298,6 +299,40 @@ RSpec.describe 'Duo Workflows endpoints with cascading settings', :saas, feature
         expect(response).to have_gitlab_http_status(:created)
         json_response = ::Gitlab::Json.safe_parse(response.body)
         expect(json_response['server_capabilities']).to include('tool_call_approval')
+      end
+    end
+
+    context 'when subgroup overrides duo_auto_mode_enabled to false' do
+      before do
+        root_group.namespace_settings.update!(duo_auto_mode_enabled: true)
+        subgroup.namespace_settings.update!(duo_auto_mode_enabled: false)
+      end
+
+      it 'excludes duo_auto_mode from server_capabilities using the subgroup setting' do
+        post api('/ai/duo_workflows/direct_access', user),
+          params: { root_namespace_id: root_group.id },
+          headers: { 'X-Gitlab-Namespace-Id' => subgroup.id.to_s }
+
+        expect(response).to have_gitlab_http_status(:created)
+        json_response = ::Gitlab::Json.safe_parse(response.body)
+        expect(json_response['server_capabilities']).not_to include('duo_auto_mode')
+      end
+    end
+
+    context 'when subgroup overrides duo_auto_mode_enabled to true while root is false' do
+      before do
+        root_group.namespace_settings.update!(duo_auto_mode_enabled: false)
+        subgroup.namespace_settings.update!(duo_auto_mode_enabled: true)
+      end
+
+      it 'includes duo_auto_mode because the subgroup override is honored' do
+        post api('/ai/duo_workflows/direct_access', user),
+          params: { root_namespace_id: root_group.id },
+          headers: { 'X-Gitlab-Namespace-Id' => subgroup.id.to_s }
+
+        expect(response).to have_gitlab_http_status(:created)
+        json_response = ::Gitlab::Json.safe_parse(response.body)
+        expect(json_response['server_capabilities']).to include('duo_auto_mode')
       end
     end
   end

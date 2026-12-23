@@ -1,8 +1,8 @@
+import { HTTP_STATUS_UNAUTHORIZED } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import { s__, __ } from '~/locale';
 import Api from '~/api';
 import toast from '~/vue_shared/plugins/global_toast';
-import { HTTP_STATUS_UNAUTHORIZED } from '~/lib/utils/http_status';
 import { helpPagePath } from '~/helpers/help_page_helper';
 
 export default {

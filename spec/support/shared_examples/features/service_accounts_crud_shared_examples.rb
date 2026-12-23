@@ -71,7 +71,7 @@ RSpec.shared_examples 'service account CRUD' do |path_helper_method:|
     it 'creates a personal access token' do
       navigate_to_token_management(send(path_helper_method, resource))
 
-      click_button s_('AccessTokens|Add new token')
+      click_button s_('AccessTokens|Generate token')
 
       fill_in s_('AccessTokens|Token name'), with: 'ci-token'
       find_by_testid('api-checkbox').click
@@ -101,7 +101,7 @@ RSpec.shared_examples 'service account CRUD' do |path_helper_method:|
         end
 
         expect(page).to have_content(s_('AccessTokens|The token was revoked successfully.'))
-        expect(page).not_to have_css('[data-testid="field-name"]', text: 'revoke-me')
+        expect(page).to have_no_css('[data-testid="field-name"]', text: 'revoke-me')
       end
     end
 

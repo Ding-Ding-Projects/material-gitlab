@@ -39,7 +39,7 @@ RSpec.describe Issuables::ClearGroupsIssueCounterWorker, feature_category: :team
         expect(work_items_instance_root).to receive(:clear_all_cache_keys).exactly(exec_times).times
         expect(work_items_instance_parent).to receive(:clear_all_cache_keys).exactly(exec_times).times
 
-        subject
+        perform_idempotent_work
       end
     end
 

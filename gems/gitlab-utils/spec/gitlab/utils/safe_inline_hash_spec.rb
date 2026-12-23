@@ -7,7 +7,7 @@ RSpec.describe Gitlab::Utils::SafeInlineHash do
     let(:source) { { 'foo' => { 'bar' => 'baz' } } }
     let(:validator) { instance_double(Gitlab::Utils::DeepSize, valid?: valid) }
 
-    subject { described_class.merge_keys!(source, prefix: 'safe', connector: '::') }
+    subject(:merged_hash) { described_class.merge_keys!(source, prefix: 'safe', connector: '::') }
 
     before do
       allow(Gitlab::Utils::DeepSize)
@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Utils::SafeInlineHash do
       let(:valid) { false }
 
       it 'raises an exception' do
-        expect { subject }.to raise_error ArgumentError, 'The Hash is too big'
+        expect { merged_hash }.to raise_error ArgumentError, 'The Hash is too big'
       end
     end
 
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Utils::SafeInlineHash do
       let(:valid) { true }
 
       it 'returns a result of InlineHash' do
-        expect(subject).to eq('safe::foo::bar' => 'baz')
+        expect(merged_hash).to eq('safe::foo::bar' => 'baz')
       end
     end
   end

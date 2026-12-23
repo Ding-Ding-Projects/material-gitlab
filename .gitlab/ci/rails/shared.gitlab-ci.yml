@@ -15,8 +15,8 @@ include:
     - source ./scripts/rspec_helpers.sh
     # Only install knapsack after bundle install! Otherwise oddly some native
     # gems could not be found under some circumstance. No idea why, hours wasted.
-    - gem install knapsack --no-document
-    - section_start "gitaly-test-spawn" "Spawning Gitaly"; scripts/gitaly-test-spawn; section_end "gitaly-test-spawn"  # Do not use 'bundle exec' here
+    - otel_span --kind dependency_install install-knapsack -- gem install knapsack --no-document
+    - section_start "gitaly-test-spawn" "Spawning Gitaly"; otel_span --kind readiness -- scripts/gitaly-test-spawn; section_end "gitaly-test-spawn"  # Do not use 'bundle exec' here
     - export RSPEC_SKIPPED_TESTS_REPORT_PATH="rspec/skipped_tests-${CI_JOB_ID}.txt"
     - export RSPEC_RETRIED_TESTS_REPORT_PATH="rspec/retried_tests-${CI_JOB_ID}.txt"
 
@@ -27,8 +27,21 @@ include:
 .clickhouse-setup:
   script:
     - !reference [.base-script, script]
+    - bundle exec ruby scripts/click_house/setup_ci_user.rb
     - cp config/click_house.yml.example config/click_house.yml
-    - 'sed -i "s|url:.*$|url: http://clickhouse:8123|g" config/click_house.yml'
+    - 'sed -i "s|url:.*$|url: ${CLICKHOUSE_HOST_URL}|g" config/click_house.yml'
+    - 'sed -i "s|username:.*$|username: ${GITLAB_CLICKHOUSE_USER}|g" config/click_house.yml'
+    - 'sed -i "s|password:$|password: ${GITLAB_CLICKHOUSE_PASSWORD}|g" config/click_house.yml'
+    # Elevated connection over the same database, for the handful of specs needing a privilege
+    # production doesn't grant. Appended after the seds so it keeps the `default` credentials.
+    - |
+      cat >> config/click_house.yml <<YAML
+        main_admin:
+          database: ${CLICKHOUSE_DB}
+          url: ${CLICKHOUSE_HOST_URL}
+          username: ${CLICKHOUSE_USER}
+          password:
+      YAML
 
 .single-db:
   variables:
@@ -57,43 +70,84 @@ include:
   variables:
     GITALY_PRAEFECT_WITH_DB: '1'
 
-.gitaly-with-transactions:
+# Runs against a Gitaly server that creates all new repositories with the MVCC
+# backend. Allowed to fail as the backend is still under development.
+.gitaly-mvcc:
+  allow_failure: true
   variables:
-    GITALY_TRANSACTIONS_ENABLED: "true"
+    GITALY_NEW_REPO_MVCC_BACKEND: "true"
 
-.gitaly-without-transactions:
-  extends:
-    - .rails:rules:gitaly-without-transactions
-  variables:
-    GITALY_TRANSACTIONS_ENABLED: "false"
-
-.ee-only-gitaly-without-transactions:
-  extends:
-    - .rails:rules:ee-only-gitaly-without-transactions
-  variables:
-    GITALY_TRANSACTIONS_ENABLED: "false"
-
-.rspec-base-needs:
+.rspec-base-needs-without-assets:
   needs:
     - !reference [.repo-from-artifacts, needs]
     - job: "setup-test-env"
     - job: "retrieve-tests-metadata"
+
+.rspec-base-needs-without-assets-with-detect-tests:
+  needs:
+    - !reference [.rspec-base-needs-without-assets, needs]
+    - job: "detect-tests"
+      optional: true
+
+.rspec-base-pg17-needs-without-assets:
+  needs:
+    - !reference [.rspec-base-needs-without-assets, needs]
+    - job: "detect-tests"
+      optional: true
+    - job: "db:setup pg17"
+      optional: true
+
+.rspec-ee-base-pg17-needs-without-assets:
+  needs:
+    - !reference [.rspec-base-needs-without-assets, needs]
+    - job: "detect-tests"
+      optional: true
+    - job: "db:setup-ee pg17"
+      optional: true
+
+.rspec-base-needs:
+  needs:
+    - !reference [.rspec-base-needs-without-assets, needs]
     - job: "compile-test-assets"
+
+# Only unit and integration jobs read the file this job writes.
+.rspec-file-based-selection-needs:
+  needs:
+    - job: "rspec:file-based-selection"
+      optional: true
+
+.rspec-base-pg17-needs-with-trimmed-assets:
+  needs:
+    - !reference [.rspec-base-pg17-needs-without-assets, needs]
+    - job: "compile-test-assets-trimmed"
+
+.rspec-ee-base-pg17-needs-with-trimmed-assets:
+  needs:
+    - !reference [.rspec-ee-base-pg17-needs-without-assets, needs]
+    - job: "compile-test-assets-trimmed"
 
 .rspec-base:
   extends:
     - .rails-job-base
     - .base-artifacts-with-junit-reports
     - .repo-from-artifacts
-    - .gitaly-with-transactions
   stage: test
+  retry:
+    exit_codes:
+      # Restated from `.default-retry`, because `extends` replaces arrays.
+      - 112  # known flaky test detected, retry the whole job
+      - 201  # low free disk space
+      - 139  # SIGSEGV: Ruby VM crash, no spec results, so the in-job retry can't run.
+             # https://gitlab.com/gitlab-org/quality/analytics/team/-/work_items/753
   variables:
     RUBY_GC_MALLOC_LIMIT: 67108864
     RUBY_GC_MALLOC_LIMIT_MAX: 134217728
     GEO_SECONDARY_PROXY: 0
     SUCCESSFULLY_RETRIED_TEST_EXIT_CODE: 137
     EVENT_PROF: "sql.active_record"
-    RSPEC_TAGS: "--tag ~level:background_migration --tag ~click_house --tag ~duo_workflow_service --tag ~partition_tz"
+    RSPEC_SERVICE_EXCLUSION_TAGS: "--tag ~click_house --tag ~duo_workflow_service --tag ~partition_tz"
+    RSPEC_DEFAULT_TAGS: "--tag ~level:background_migration ${RSPEC_SERVICE_EXCLUSION_TAGS}"
+    RSPEC_TAGS: "${RSPEC_DEFAULT_TAGS}"
   needs:
     - !reference [.rspec-base-needs, needs]
     - job: "detect-tests"
@@ -218,7 +272,9 @@ include:
       optional: true
   extends:
     - .rspec-base
-    - .use-pg17-es7-ee
+    - .use-pg17
+  variables:
+    RSPEC_TAGS: "${RSPEC_DEFAULT_TAGS} --tag ~es_service"
 
 .rspec-ee-base-pg17-es8:
   extends:
@@ -226,10 +282,17 @@ include:
     - .use-pg17-es8-ee
 
 .rspec-ee-base-pg17-es9:
+  needs:
+    - !reference [.rspec-base, needs]
+    - job: "db:setup-ee pg17"
+      optional: true
   extends:
     - .rspec-base
     - .use-pg17-es9-ee
     - .rails:rules:run-search-tests
+  variables:
+    RSPEC_TAGS: "${RSPEC_DEFAULT_TAGS} --tag es_service"
+    RSPEC_DRY_RUN_TAGS: "es_service"
 
 .rspec-ee-base-pg17-opensearch-latest:
   extends:
@@ -256,12 +319,16 @@ include:
 .rspec-ee-base-pg16:
   extends:
     - .rspec-base
-    - .use-pg16-es7-ee
+    - .use-pg16
+  variables:
+    RSPEC_TAGS: "${RSPEC_DEFAULT_TAGS} --tag ~es_service"
 
 .rspec-ee-base-pg18:
   extends:
     - .rspec-base
-    - .use-pg18-es7-ee
+    - .use-pg18
+  variables:
+    RSPEC_TAGS: "${RSPEC_DEFAULT_TAGS} --tag ~es_service"
 
 .ci-config-validation-base:
   extends:
@@ -273,10 +340,13 @@ include:
 .db-job-base:
   extends:
     - .rails-job-base
+    - .repo-from-artifacts
     - .rails:rules:ee-and-foss-migration
     - .use-pg17
   stage: test
-  needs: ["setup-test-env"]
+  needs:
+    - setup-test-env
+    - !reference [.repo-from-artifacts, needs]
 
 ######################
 # lint stage base job
@@ -310,13 +380,11 @@ include:
 #
 # https://app.snowflake.com/ys68254/gitlab/w2woEkSvsfYa/chart
 .rspec-migration-parallel:
-  parallel: 26
+  parallel: 8
 
 # https://app.snowflake.com/ys68254/gitlab/wpUmrAF0RJL/chart
-#
-# Please set back to around 10 once https://gitlab.com/gitlab-org/gitlab/-/issues/503221 is closed
 .rspec-background-migration-parallel:
-  parallel: 17
+  parallel: 12
 
 # https://app.snowflake.com/ys68254/gitlab/w4cxPH8ySQlP/chart
 .rspec-ee-migration-parallel:
@@ -326,26 +394,37 @@ include:
 .rspec-ee-background-migration-parallel:
   parallel: 6
 
+# The unit level is split into two job groups (unit-a and unit-b, see
+# Quality::TestLevel) so each stays under the `parallel:` max of 50 and we can
+# target a lower per-lane duration. unit-b holds services + models (the two
+# heaviest folders); unit-a holds the rest. The two counts do not need to match.
+#
 # https://app.snowflake.com/ys68254/gitlab/w1tkkoZAXSsZ/chart
-.rspec-unit-parallel:
-  parallel: 44
+.rspec-unit-a-parallel:
+  parallel: 22
+
+.rspec-unit-b-parallel:
+  parallel: 20
 
 # https://app.snowflake.com/ys68254/gitlab/w2GlD4YqHSbO/chart
-.rspec-ee-unit-parallel:
-  parallel: 39
+.rspec-ee-unit-a-parallel:
+  parallel: 22
+
+.rspec-ee-unit-b-parallel:
+  parallel: 36
 
 # https://app.snowflake.com/ys68254/gitlab/w56UXaCA4xkG/chart
 .rspec-integration-parallel:
-  parallel: 20
+  parallel: 24
 
 # https://app.snowflake.com/ys68254/gitlab/w4tXhUkSsFj/chart
 .rspec-ee-integration-parallel:
-  parallel: 9
+  parallel: 16
 
 # https://app.snowflake.com/ys68254/gitlab/w3Y3rkdbS25v/chart
 .rspec-system-parallel:
-  parallel: 32
+  parallel: 27
 
 # https://app.snowflake.com/ys68254/gitlab/w4zGboX1YRrY/chart
 .rspec-ee-system-parallel:
-  parallel: 16
+  parallel: 15

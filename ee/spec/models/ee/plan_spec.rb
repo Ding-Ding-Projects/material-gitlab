@@ -3,15 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe Plan, feature_category: :subscription_management do
-  it 'has subscription history relation' do
-    is_expected
-      .to(
-        have_many(:gitlab_subscription_histories)
-          .class_name('GitlabSubscriptions::SubscriptionHistory')
-          .with_foreign_key(:hosted_plan_id).inverse_of(:hosted_plan)
-      )
-  end
-
   describe '.free' do
     subject(:free) { described_class.free }
 
@@ -23,11 +14,7 @@ RSpec.describe Plan, feature_category: :subscription_management do
       it { is_expected.to be_nil }
     end
 
-    context 'when gitlab_com_subscriptions feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when gitlab_com_subscriptions feature is available', :saas_gitlab_com_subscriptions do
       context 'when free plan exists in database' do
         let_it_be(:existing_plan) { create(:plan, name: described_class::FREE) }
 
@@ -73,6 +60,38 @@ RSpec.describe Plan, feature_category: :subscription_management do
           expect(first_result).to be(second_result)
         end
       end
+    end
+  end
+
+  describe '.tier_for' do
+    it 'collapses every plan name onto one of the three tiers', :aggregate_failures do
+      expect(described_class.tier_for('default')).to eq('free')
+      expect(described_class.tier_for('free')).to eq('free')
+      expect(described_class.tier_for('early_adopter')).to eq('free')
+
+      expect(described_class.tier_for('bronze')).to eq('premium')
+      expect(described_class.tier_for('silver')).to eq('premium')
+      expect(described_class.tier_for('premium')).to eq('premium')
+      expect(described_class.tier_for('premium_trial')).to eq('premium')
+
+      expect(described_class.tier_for('opensource')).to eq('ultimate')
+      expect(described_class.tier_for('gold')).to eq('ultimate')
+      expect(described_class.tier_for('ultimate')).to eq('ultimate')
+      expect(described_class.tier_for('ultimate_trial')).to eq('ultimate')
+      expect(described_class.tier_for('ultimate_trial_paid_customer')).to eq('ultimate')
+    end
+
+    it 'returns free for a name that is not a plan' do
+      expect(described_class.tier_for('nonexistent')).to eq('free')
+    end
+
+    # A plan name added upstream would silently map to free, so pin the set the
+    # mapping above was written against.
+    it 'has a mapping for every system-defined plan name' do
+      expect(::GitlabSubscriptions::SystemDefined::Plan.all.map(&:name)).to contain_exactly(
+        'default', 'free', 'early_adopter', 'bronze', 'silver', 'premium', 'premium_trial',
+        'opensource', 'gold', 'ultimate', 'ultimate_trial', 'ultimate_trial_paid_customer'
+      )
     end
   end
 
@@ -132,43 +151,6 @@ RSpec.describe Plan, feature_category: :subscription_management do
     subject { described_class::ALL_ULTIMATE_PLANS }
 
     it { is_expected.to match_array(%w[ultimate ultimate_trial ultimate_trial_paid_customer]) }
-  end
-
-  describe '.with_subscriptions' do
-    it 'includes plans that have attached subscriptions', :saas do
-      group = create(:group_with_plan, plan: :free_plan)
-      create(:premium_plan)
-      create(:ultimate_plan)
-
-      expect(described_class.with_subscriptions).to match_array([group.gitlab_subscription.hosted_plan])
-    end
-  end
-
-  describe '.by_namespace' do
-    it 'includes plans that have attached subscriptions', :saas do
-      group = create(:group_with_plan, plan: :free_plan)
-      another_group = create(:group_with_plan, plan: :premium_plan)
-      create(:ultimate_plan)
-
-      expect(described_class.with_subscriptions.by_namespace([another_group, group]))
-        .to match_array([group.gitlab_subscription.hosted_plan, another_group.gitlab_subscription.hosted_plan])
-    end
-  end
-
-  describe '.by_distinct_names' do
-    it 'includes distinct plan names', :saas do
-      free_plan = create(:free_plan)
-      free_group = create(:group_with_plan, plan: :free_plan)
-      another_free_group = create(:group_with_plan, plan: :free_plan)
-      create(:premium_plan)
-      not_found_premium_group = create(:group_with_plan, plan: :premium_plan)
-      ultimate_plan = create(:ultimate_plan)
-      ultimate_group = create(:group_with_plan, plan: :ultimate_plan)
-
-      namespaces = [free_group, another_free_group, not_found_premium_group, ultimate_group]
-      expect(described_class.with_subscriptions.by_namespace(namespaces).by_distinct_names(%w[free ultimate]))
-        .to match_array([free_plan, ultimate_plan])
-    end
   end
 
   describe '#paid_excluding_trials?' do

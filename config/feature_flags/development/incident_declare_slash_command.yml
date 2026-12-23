@@ -4,5 +4,5 @@ introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/101177
 rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/378072
 milestone: '15.6'
 type: development
-group: group::respond
+group: group::platform insights
 default_enabled: false

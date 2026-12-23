@@ -2,8 +2,8 @@
 
 FactoryBot.define do
   factory :vulnerabilities_merge_request_link, class: 'Vulnerabilities::MergeRequestLink' do
-    vulnerability
     merge_request
+    vulnerability { association(:vulnerability, **{ project: merge_request&.target_project }.compact) }
     readiness_score { nil }
 
     transient do

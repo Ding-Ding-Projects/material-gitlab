@@ -2,13 +2,20 @@
 import {
   GlAlert,
   GlBadge,
+  GlIcon,
   GlKeysetPagination,
+  GlLink,
   GlLoadingIcon,
   GlTable,
+  GlTooltip,
   GlTruncate,
-  GlTooltipDirective,
 } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import GITLAB_LOGO_SVG_URL from '@gitlab/svgs/dist/illustrations/gitlab_logo.svg?url';
+import { helpPagePath } from '~/helpers/help_page_helper';
+import { __, s__, sprintf } from '~/locale';
+import HelpPopover from '~/vue_shared/components/help_popover.vue';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { ACTION_TYPE_BADGE_VARIANTS } from '../../constants';
 import getAiToolRulesQuery from '../../graphql/queries/get_ai_tool_rules.query.graphql';
 import AiToolRuleAccessControl from './ai_tool_rule_access_control.vue';
 import AiToolRulesFilteredSearch from './ai_tool_rules_filtered_search.vue';
@@ -31,21 +38,29 @@ const TOOL_BYPASS_WARNINGS = {
   run_command: COMMAND_BYPASS_WARNING,
 };
 
+// Sources without a logo fall back to a neutral icon and their raw value.
+const TOOL_SOURCES = {
+  GITLAB: { name: __('GitLab'), logo: GITLAB_LOGO_SVG_URL },
+  MCP: { name: s__('AiGovernance|MCP'), logo: null },
+};
+
 export default {
   name: 'AiToolRulesTable',
   components: {
     GlAlert,
     GlBadge,
+    GlIcon,
     GlKeysetPagination,
+    GlLink,
     GlLoadingIcon,
     GlTable,
+    GlTooltip,
     GlTruncate,
     AiToolRuleAccessControl,
     AiToolRulesFilteredSearch,
+    HelpPopover,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
+  mixins: [glFeatureFlagsMixin()],
   inject: {
     groupFullPath: {},
     projectFullPath: { default: '' },
@@ -105,6 +120,7 @@ export default {
       before: null,
       search: null,
       actionType: null,
+      source: null,
       hasError: false,
       floorError: false,
     };
@@ -118,6 +134,7 @@ export default {
         fullPath: this.groupFullPath,
         search: this.search || null,
         actionType: this.actionType || null,
+        source: this.source || null,
         last: this.before ? DEFAULT_PAGE_SIZE : null,
         first: this.before ? null : DEFAULT_PAGE_SIZE,
         after: this.after,
@@ -137,6 +154,7 @@ export default {
           webAccess: rule.webAccess,
           localAccess: rule.localAccess,
           backgroundAccess: rule.backgroundAccess,
+          externalSurfaceAccess: rule.externalSurfaceAccess,
         };
         return acc;
       }, {});
@@ -144,12 +162,30 @@ export default {
     pageInfo() {
       return this.aiToolRules?.pageInfo || {};
     },
+    showMessagingAccess() {
+      return Boolean(this.glFeatures.duoToolGovernanceMessagingSurface);
+    },
+    fields() {
+      if (this.showMessagingAccess) {
+        // Four access columns at 1/8 each keep the total width at 12/12.
+        return this.$options.fields.map((field) =>
+          field.description ? { ...field, thClass: 'gl-w-1/8' } : field,
+        );
+      }
+
+      return this.$options.fields.filter(({ key }) => key !== 'externalSurfaceAccess');
+    },
+    accessHeadSlots() {
+      return this.fields.filter(({ description }) => description).map(({ key }) => `head(${key})`);
+    },
   },
   fields: [
     {
       key: 'name',
       label: s__('AiGovernance|Tool name'),
-      thClass: 'gl-w-3/12',
+      // Pinned so each row stays identifiable while the access columns scroll.
+      thClass: 'gl-w-3/12 gl-sticky gl-left-0 gl-z-1 !gl-bg-default',
+      tdClass: 'gl-sticky gl-left-0 gl-z-1 !gl-bg-default',
     },
     {
       key: 'source',
@@ -171,35 +207,75 @@ export default {
     },
     {
       key: 'webAccess',
-      label: s__('AiGovernance|Web access'),
+      label: s__('AiGovernance|On GitLab'),
+      description: s__(
+        'AiGovernance|Applies to agents that run on GitLab, including Agentic Chat and flows such as code review. Also applies to External surfaces for GitLab Duo when it has no rule of its own.',
+      ),
+      helpPath: helpPagePath('user/ai-governance/tool-governance', { anchor: 'on-gitlab' }),
       thClass: 'gl-w-2/12',
       tdClass: 'gl-whitespace-nowrap',
     },
     {
       key: 'localAccess',
-      label: s__('AiGovernance|Local access'),
+      label: s__('AiGovernance|IDE, CLI and MCP'),
+      description: s__(
+        "AiGovernance|Calls to the GitLab MCP server from the user's machine: IDE extensions, GitLab Duo CLI, and clients such as Claude Code or Cursor. Doesn't cover their built-in tools.",
+      ),
+      helpPath: helpPagePath('user/ai-governance/tool-governance', { anchor: 'ide-cli-and-mcp' }),
       thClass: 'gl-w-2/12',
       tdClass: 'gl-whitespace-nowrap',
     },
     {
       key: 'backgroundAccess',
-      label: s__('AiGovernance|Runner access'),
+      label: s__('AiGovernance|Automated DAP flows'),
+      description: s__(
+        "AiGovernance|The Developer Flow runs as a service account with no one there to approve, so Ask isn't available. If not set, it uses the default shown in the cell.",
+      ),
+      helpPath: helpPagePath('user/ai-governance/tool-governance', {
+        anchor: 'automated-dap-flows',
+      }),
+      thClass: 'gl-w-2/12',
+      tdClass: 'gl-whitespace-nowrap',
+    },
+    {
+      key: 'externalSurfaceAccess',
+      label: s__('AiGovernance|External surfaces for GitLab Duo'),
+      description: s__(
+        'AiGovernance|GitLab Duo conversations in the GitLab for Slack app. Tools with no mode set here use the On GitLab rule.',
+      ),
+      helpPath: helpPagePath('user/ai-governance/tool-governance', {
+        anchor: 'external-surfaces-for-gitlab-duo',
+      }),
       thClass: 'gl-w-2/12',
       tdClass: 'gl-whitespace-nowrap',
     },
   ],
   i18n: {
-    localAccessNotEnforced: s__('AiGovernance|Local access is not currently enforced.'),
     inheritedFromGroup: s__('AiGovernance|Inherited from group'),
     overridesGroup: s__('AiGovernance|Overrides group'),
-    floorLoadError: s__(
-      'AiGovernance|Could not load group-level rules. Restriction enforcement may be incomplete.',
-    ),
   },
   methods: {
+    labelHead(label) {
+      return label.slice(0, label.lastIndexOf(' ') + 1);
+    },
+    labelTail(label) {
+      return label.slice(label.lastIndexOf(' ') + 1);
+    },
+    headerContainerId(key) {
+      return `ai-tool-rules-${key}-header`;
+    },
+    // Rendered in the header, so the link follows the icon in the tab order.
+    headerPopoverOptions(key) {
+      return { container: this.headerContainerId(key) };
+    },
+    headerHelpLabel(label) {
+      return sprintf(s__('AiGovernance|About %{label}'), { label });
+    },
+    toolNameTargetId(toolId) {
+      return `ai-tool-rule-name-${toolId}`;
+    },
     actionTypeBadgeVariant(actionType) {
-      const variants = { READ: 'info', WRITE: 'warning', DESTROY: 'danger' };
-      return variants[actionType] ?? 'neutral';
+      return ACTION_TYPE_BADGE_VARIANTS[actionType] ?? 'neutral';
     },
     floorValueFor(item, accessType) {
       return this.floorMap[item.id]?.[accessType] ?? null;
@@ -207,6 +283,20 @@ export default {
     isOverridden(item, accessType) {
       const floorValue = this.floorValueFor(item, accessType);
       return floorValue !== null && item[accessType] !== floorValue;
+    },
+    // An unset External surfaces for GitLab Duo cell differs from the group only through the project's On GitLab rule.
+    messagingInheritanceLabel(item) {
+      if (!this.isOverridden(item, 'externalSurfaceAccess')) {
+        return this.$options.i18n.inheritedFromGroup;
+      }
+      if (item.configuredAccess && !item.configuredAccess.externalSurfaceAccess) {
+        return s__('AiGovernance|Follows project On GitLab rule');
+      }
+
+      return this.$options.i18n.overridesGroup;
+    },
+    sourceFor(source) {
+      return TOOL_SOURCES[source] ?? { name: source, logo: null };
     },
     bypassWarningFor(toolId) {
       return TOOL_BYPASS_WARNINGS[toolId] ?? null;
@@ -219,12 +309,13 @@ export default {
       this.before = startCursor;
       this.after = null;
     },
-    handleFilter({ search, actionType }) {
+    handleFilter({ search, actionType, source }) {
       // Filters apply across the full result set, so restart keyset pagination.
       this.after = null;
       this.before = null;
       this.search = search || null;
       this.actionType = actionType || null;
+      this.source = source || null;
     },
   },
 };
@@ -243,16 +334,21 @@ export default {
       class="gl-mb-5"
       data-testid="floor-load-error"
     >
-      {{ $options.i18n.floorLoadError }}
+      {{
+        s__(
+          'AiGovernance|Could not load group-level rules. Restriction enforcement may be incomplete.',
+        )
+      }}
     </gl-alert>
 
     <ai-tool-rules-filtered-search class="gl-mb-5" @filter="handleFilter" />
 
     <gl-table
-      :fields="$options.fields"
+      :fields="fields"
       :items="items"
       :busy="isLoading"
       show-empty
+      responsive
       stacked="md"
       :tbody-tr-attr="{ 'data-testid': 'ai-tool-rule-row' }"
     >
@@ -267,12 +363,22 @@ export default {
       </template>
 
       <template #cell(name)="{ item }">
-        <gl-truncate
-          :text="item.name"
-          class="gl-min-w-0 gl-max-w-full gl-font-monospace"
-          with-tooltip
-          data-testid="tool-name"
-        />
+        <div :id="toolNameTargetId(item.id)" tabindex="0" class="gl-min-w-0 gl-max-w-full">
+          <gl-truncate :text="item.name" class="gl-font-monospace" data-testid="tool-name" />
+        </div>
+        <gl-tooltip :target="toolNameTargetId(item.id)" data-testid="tool-name-tooltip">
+          <div class="gl-text-left">
+            <div class="gl-font-bold" data-testid="tool-name-tooltip-name">{{ item.name }}</div>
+            <div class="gl-font-monospace" data-testid="tool-name-tooltip-id">{{ item.id }}</div>
+            <div
+              v-if="item.description"
+              class="gl-mt-2"
+              data-testid="tool-name-tooltip-description"
+            >
+              {{ item.description }}
+            </div>
+          </div>
+        </gl-tooltip>
         <div
           v-if="bypassWarningFor(item.id)"
           class="gl-mt-2 gl-text-sm gl-text-subtle"
@@ -283,12 +389,30 @@ export default {
       </template>
 
       <template #cell(source)="{ item }">
-        <gl-truncate
-          :text="item.source"
-          class="gl-min-w-0 gl-max-w-full"
-          with-tooltip
-          data-testid="tool-source"
-        />
+        <div class="gl-flex gl-items-center gl-gap-2">
+          <!-- eslint-disable @gitlab/vue-require-i18n-attribute-strings -->
+          <img
+            v-if="sourceFor(item.source).logo"
+            :src="sourceFor(item.source).logo"
+            alt=""
+            class="gl-h-4 gl-w-4 gl-shrink-0"
+            data-testid="tool-source-logo"
+          />
+          <!-- eslint-enable @gitlab/vue-require-i18n-attribute-strings -->
+          <gl-icon
+            v-else
+            name="api"
+            variant="subtle"
+            class="gl-shrink-0"
+            data-testid="tool-source-fallback-icon"
+          />
+          <gl-truncate
+            :text="sourceFor(item.source).name"
+            class="gl-min-w-0 gl-max-w-full gl-text-subtle"
+            with-tooltip
+            data-testid="tool-source"
+          />
+        </div>
       </template>
 
       <template #cell(actionType)="{ item }">
@@ -306,10 +430,11 @@ export default {
         />
       </template>
 
-      <template #cell(webAccess)="{ item }">
+      <template #cell(webAccess)="{ item, field }">
         <ai-tool-rule-access-control
           :tool-rule="item"
           access-type="webAccess"
+          :column-label="field.label"
           :group-full-path="groupFullPath"
           :project-full-path="projectFullPath"
           :floor-value="floorValueFor(item, 'webAccess')"
@@ -330,10 +455,11 @@ export default {
         </gl-badge>
       </template>
 
-      <template #cell(localAccess)="{ item }">
+      <template #cell(localAccess)="{ item, field }">
         <ai-tool-rule-access-control
           :tool-rule="item"
           access-type="localAccess"
+          :column-label="field.label"
           :group-full-path="groupFullPath"
           :project-full-path="projectFullPath"
           :floor-value="floorValueFor(item, 'localAccess')"
@@ -354,10 +480,11 @@ export default {
         </gl-badge>
       </template>
 
-      <template #cell(backgroundAccess)="{ item }">
+      <template #cell(backgroundAccess)="{ item, field }">
         <ai-tool-rule-access-control
           :tool-rule="item"
           access-type="backgroundAccess"
+          :column-label="field.label"
           :group-full-path="groupFullPath"
           :project-full-path="projectFullPath"
           :floor-value="floorValueFor(item, 'backgroundAccess')"
@@ -378,8 +505,48 @@ export default {
         </gl-badge>
       </template>
 
-      <template #head(localAccess)="{ label }">
-        <span v-gl-tooltip="$options.i18n.localAccessNotEnforced">{{ label }}</span>
+      <template #cell(externalSurfaceAccess)="{ item, field }">
+        <ai-tool-rule-access-control
+          :tool-rule="item"
+          access-type="externalSurfaceAccess"
+          :column-label="field.label"
+          fallback-access-type="webAccess"
+          :group-full-path="groupFullPath"
+          :project-full-path="projectFullPath"
+          :floor-value="floorValueFor(item, 'externalSurfaceAccess')"
+          :disabled="!aiToolRulesEditable"
+          data-testid="tool-messaging-access-control"
+        />
+        <gl-badge
+          v-if="isProjectScoped"
+          variant="neutral"
+          class="gl-mt-2"
+          data-testid="tool-messaging-access-inheritance"
+        >
+          {{ messagingInheritanceLabel(item) }}
+        </gl-badge>
+      </template>
+
+      <template v-for="slotName in accessHeadSlots" #[slotName]="{ label, field }">
+        <!-- The last word and the icon never wrap apart, so the icon always follows the label. -->
+        <span :id="headerContainerId(field.key)" :key="slotName">
+          {{ labelHead(label) }}
+          <span class="gl-whitespace-nowrap"
+            >{{ labelTail(label) }}
+            <help-popover
+              :aria-label="headerHelpLabel(label)"
+              :options="headerPopoverOptions(field.key)"
+              icon="information-o"
+              class="gl-ml-1"
+              trigger-class="gl-align-text-bottom gl-text-subtle"
+              :data-testid="`${field.key}-help-popover`"
+            >
+              <template #title>{{ label }}</template>
+              <p class="gl-mb-2">{{ field.description }}</p>
+              <gl-link :href="field.helpPath" target="_blank">{{ __('Learn more') }}</gl-link>
+            </help-popover></span
+          >
+        </span>
       </template>
     </gl-table>
 

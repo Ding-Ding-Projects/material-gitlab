@@ -12,15 +12,19 @@ RSpec.describe GitlabSchema.types['Commit'], feature_category: :source_code_mana
   specify { expect(described_class).to include(Types::TodoableInterface) }
 
   it 'contains attributes related to commit' do
-    expect(described_class).to have_graphql_fields(
-      :id, :parent_sha, :sha, :short_id, :title, :full_title, :full_title_html,
-      :description, :description_html, :message, :title_html, :authored_date,
-      :author_name, :author_email, :author_gravatar, :author, :diffs, :web_url,
-      :web_path, :pipelines, :latest_pipeline, :signature_html, :signature, :committer_name,
-      :committer_email, :committed_date, :name, :tags, :has_agent_session,
-      # Provided by Types::Notes::NoteableInterface (Commit is a noteable).
-      :notes, :discussions, :commenters
-    )
+    expected_fields = %i[
+      id parent_sha sha short_id title full_title full_title_html
+      description description_html message title_html authored_date
+      author_name author_email author_gravatar author diffs web_url
+      diff_stats diff_stats_summary
+      web_path pipelines latest_pipeline signature_html signature committer_name
+      committer_email committed_date name tags has_agent_session
+    ]
+    # Provided by Types::Notes::NoteableInterface (Commit is a noteable).
+    expected_fields += %i[notes discussions commenters]
+    expected_fields << :agent_sessions if Gitlab.ee?
+
+    expect(described_class).to have_graphql_fields(*expected_fields)
   end
 
   describe 'diffs' do
@@ -29,15 +33,48 @@ RSpec.describe GitlabSchema.types['Commit'], feature_category: :source_code_mana
     end
   end
 
+  describe 'diff stats' do
+    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:user) { project.first_owner }
+
+    # Not `let_it_be`: `Commit#diff_stats` uses `strong_memoize_attr`, which writes
+    # to the instance and raises `FrozenError` on a `let_it_be`-frozen commit.
+    let(:commit) { project.commit }
+
+    it 'limits the call count of both Gitaly-backed fields', :aggregate_failures do
+      expect(described_class.fields['diffStats'].extensions)
+        .to include(a_kind_of(::Gitlab::Graphql::Limit::FieldCallCount))
+      expect(described_class.fields['diffStatsSummary'].extensions)
+        .to include(a_kind_of(::Gitlab::Graphql::Limit::FieldCallCount))
+    end
+
+    it 'returns per-file diff stats' do
+      result = resolve_field(:diff_stats, commit, current_user: user, object_type: described_class)
+
+      expect(result).to all(respond_to(:path, :additions, :deletions))
+      expect(result.map(&:path)).to match_array(commit.diff_stats.paths)
+    end
+
+    it 'aggregates the summary from the commit diff stats' do
+      result = resolve_field(:diff_stats_summary, commit, current_user: user, object_type: described_class)
+
+      stats = commit.diff_stats
+      expect(result).to eq(
+        additions: stats.sum(&:additions),
+        deletions: stats.sum(&:deletions),
+        file_count: stats.paths.size
+      )
+    end
+  end
+
   describe '#latest_pipeline' do
     let_it_be(:project) { create(:project, :repository) }
     let_it_be(:user) { project.first_owner }
     let_it_be(:commit) { project.commit }
 
-    # `latest_pipeline_per_commit` orders by `id DESC` (not a timestamp), and
-    # `let_it_be` runs these blocks in definition order, so `policy_pipeline` is
-    # always created after `ci_pipeline` and gets the higher `id`. Ordering is
-    # therefore deterministic regardless of `created_at` resolution.
+    # `latest_pipeline_per_commit` orders by `id DESC`, not a timestamp. `let_it_be` runs in
+    # definition order, so `policy_pipeline` gets the higher `id` and ordering is
+    # deterministic regardless of `created_at` resolution.
 
     # The real CI pipeline that determines the commit status; created first (lower id), failed.
     let_it_be(:ci_pipeline) do

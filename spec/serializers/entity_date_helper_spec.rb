@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EntityDateHelper do
+RSpec.describe EntityDateHelper, feature_category: :team_planning do
   let(:date_helper_class) { Class.new { include EntityDateHelper }.new }
 
   it 'converts 0 seconds' do
@@ -62,7 +62,7 @@ RSpec.describe EntityDateHelper do
     end
 
     context 'when milestone due date is today' do
-      let(:milestone_remaining) { date_helper_class.remaining_days_in_words(Date.today) }
+      let(:milestone_remaining) { date_helper_class.remaining_days_in_words(Date.current) }
 
       it 'returns today' do
         expect(milestone_remaining).to eq("<strong>Today</strong>")

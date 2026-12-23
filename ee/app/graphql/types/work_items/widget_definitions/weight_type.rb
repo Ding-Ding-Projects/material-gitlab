@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionWeight'
         description 'Represents a weight widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         implements ::Types::WorkItems::WidgetDefinitionInterface
 
         field :editable, GraphQL::Types::Boolean,

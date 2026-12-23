@@ -46,7 +46,7 @@ RSpec.shared_examples_for 'dashboard SAML reauthentication banner' do
     it 'does not show the user an alert', :aggregate_failures do
       visit page_path
 
-      expect(page).not_to have_content(
+      expect(page).to have_no_content(
         s_('GroupSAML|Re-authenticate to view your work items and avoid disruptions.')
       )
     end

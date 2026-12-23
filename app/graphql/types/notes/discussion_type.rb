@@ -6,6 +6,11 @@ module Types
       graphql_name 'Discussion'
 
       authorize :read_note
+      authorize_granular_token permissions: :read_note,
+        boundaries: [
+          { boundary: :resource_parent, boundary_type: :project },
+          { boundary: :resource_parent, boundary_type: :group }
+        ]
 
       def self.authorization_scopes
         super + [:ai_workflows]
@@ -18,11 +23,20 @@ module Types
         description: 'Object which the discussion belongs to.'
       field :notes, Types::Notes::NoteType.connection_type, null: false,
         description: 'All notes in the discussion.',
-        max_page_size: 200
+        max_page_size: 200,
+        extras: [:lookahead]
       field :truncated_diff_lines, [Types::Notes::DiffLineType], null: true,
         calls_gitaly: true,
         description: 'At most 16 highlighted diff lines above the diff note, ' \
           'up to and including the commented line. Null for non-diff discussions.'
+
+      def notes(lookahead:)
+        notes = object.notes
+        return notes unless selects_award_emoji?(lookahead)
+
+        ActiveRecord::Associations::Preloader.new(records: notes, associations: :award_emoji).call
+        notes
+      end
 
       def truncated_diff_lines
         # Only diff discussions (DiffDiscussion) carry diff context; the base
@@ -35,7 +49,11 @@ module Types
         # out one Gitaly highlight call per discussion node.
         BatchLoader::GraphQL.for(object).batch do |discussions, loader|
           discussions.group_by(&:context_noteable).each do |noteable, grouped|
-            noteable.discussions_diffs.load_highlight if noteable.respond_to?(:discussions_diffs)
+            if noteable.respond_to?(:discussions_diffs)
+              # A discussion's diff belongs to its first note.
+              diff_note_ids = grouped.map { |discussion| discussion.first_note.id }
+              noteable.discussions_diffs.load_highlight(diff_note_ids: diff_note_ids)
+            end
 
             grouped.each { |discussion| loader.call(discussion, discussion.truncated_diff_lines) }
           end
@@ -55,6 +73,13 @@ module Types
         return unless Types::NoteableType.resolvable?(noteable)
 
         noteable
+      end
+
+      private
+
+      def selects_award_emoji?(lookahead)
+        lookahead.selection(:nodes).selects?(:award_emoji) ||
+          lookahead.selection(:edges).selection(:node).selects?(:award_emoji)
       end
     end
   end

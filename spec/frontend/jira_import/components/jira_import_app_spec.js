@@ -207,7 +207,7 @@ describe('JiraImportApp', () => {
       expect(getFormComponent().props('projectPath')).toBe(projectPath);
     });
 
-    it('shows an alert when it emits an error', async () => {
+    it('shows an alert after the form emits an error', async () => {
       expect(getAlert().exists()).toBe(false);
 
       getFormComponent().vm.$emit('error', 'There was an error');

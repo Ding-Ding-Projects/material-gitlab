@@ -1,3 +1,4 @@
+# @feature_category: portfolio_management
 mutation updateEpicDueDate($input: UpdateEpicInput!) {
   issuableSetDate: updateEpic(input: $input) {
     issuable: epic {

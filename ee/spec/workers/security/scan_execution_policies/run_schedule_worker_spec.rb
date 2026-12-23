@@ -24,6 +24,10 @@ RSpec.describe Security::ScanExecutionPolicies::RunScheduleWorker, feature_categ
         next_run_applied_delay: 100)
     end
 
+    let_it_be(:security_policy_project_link) do
+      create(:security_policy_project_link, project: project, security_policy: project_schedule.security_policy)
+    end
+
     let(:policy) { build(:scan_execution_policy, enabled: true, actions: [{ scan: 'dast' }]) }
     let(:options) { { 'branch' => 'main' } }
 
@@ -90,6 +94,14 @@ RSpec.describe Security::ScanExecutionPolicies::RunScheduleWorker, feature_categ
     context 'when scan_execution_policy_per_project_scheduling feature flag is disabled' do
       before do
         stub_feature_flags(scan_execution_policy_per_project_scheduling: false)
+      end
+
+      it_behaves_like 'does not create a pipeline'
+    end
+
+    context 'when the policy is no longer linked to the project' do
+      before do
+        security_policy_project_link.destroy!
       end
 
       it_behaves_like 'does not create a pipeline'

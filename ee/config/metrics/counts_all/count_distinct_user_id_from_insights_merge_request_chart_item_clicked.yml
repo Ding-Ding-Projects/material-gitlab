@@ -3,7 +3,7 @@ key_path: redis_hll_counters.count_distinct_user_id_from_insights_merge_request_
 description: Count of unique users that clicked on an Insights merge request chart item.
 product_group: optimize
 product_categories:
-- product_analytics
+- value_stream_management
 performance_indicator_type: []
 value_type: number
 status: active

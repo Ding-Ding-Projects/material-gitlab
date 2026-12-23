@@ -45,22 +45,22 @@ RSpec.describe Geo::AbuseReportUpload, feature_category: :geo_replication do
       let_it_be(:group_1, freeze: true) { create(:group, organization: organization_1) }
       let_it_be(:group_2, freeze: true) { create(:group, organization: organization_2) }
 
-      let!(:first_replicable_and_in_selective_sync) do
+      let_it_be(:first_replicable_and_in_selective_sync) do
         parent_model = create(:abuse_report, organization: organization_1)
         create(:geo_abuse_report_upload, parent_model: parent_model)
       end
 
-      let!(:second_replicable_and_in_selective_sync) do
+      let_it_be(:second_replicable_and_in_selective_sync) do
         parent_model = create(:abuse_report, organization: organization_1)
         create(:geo_abuse_report_upload, parent_model: parent_model)
       end
 
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
         parent_model = create(:abuse_report, organization: organization_1)
         create(:geo_abuse_report_upload, :remote_store, parent_model: parent_model)
       end
 
-      let!(:last_replicable_and_not_in_selective_sync) do
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         parent_model = create(:abuse_report, organization: organization_2)
         create(:geo_abuse_report_upload, parent_model: parent_model)
       end

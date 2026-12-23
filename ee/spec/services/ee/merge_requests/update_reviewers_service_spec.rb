@@ -53,5 +53,20 @@ RSpec.describe MergeRequests::UpdateReviewersService, feature_category: :code_re
         end
       end
     end
+
+    context 'when a Duo suggested reviewer is added' do
+      let(:opts) { { reviewer_ids: [user.id, user2.id] } }
+
+      before do
+        create(:ai_suggested_reviewer, merge_request: merge_request, user: user2)
+        allow(::Gitlab::Duo::RecommendReviewers).to receive(:available?).with(merge_request.project).and_return(true)
+      end
+
+      it 'tracks the assignment' do
+        expect { set_reviewers }
+          .to trigger_internal_events('assign_duo_suggested_reviewer')
+          .with(user: user, project: project, additional_properties: { property: merge_request.id.to_s, value: 1 })
+      end
+    end
   end
 end

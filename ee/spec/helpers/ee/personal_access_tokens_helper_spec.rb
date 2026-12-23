@@ -3,14 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe EE::PersonalAccessTokensHelper, feature_category: :system_access do
-  let(:group) do
-    build(:group, max_personal_access_token_lifetime: group_level_max_personal_access_token_lifetime)
-  end
-
-  let(:group_level_max_personal_access_token_lifetime) { nil }
   let(:instance_level_max_personal_access_token_lifetime) { nil }
   let(:user) { build(:user) }
-  let(:managed_user) { build(:user, managing_group: group) }
 
   before do
     allow(helper).to receive(:current_user) { user }
@@ -25,34 +19,14 @@ RSpec.describe EE::PersonalAccessTokensHelper, feature_category: :system_access 
         stub_licensed_features(personal_access_token_expiration_policy: true)
       end
 
-      shared_examples_for 'instance level PAT expiry setting' do
-        context 'the instance has an expiry setting' do
-          let(:instance_level_max_personal_access_token_lifetime) { 20 }
+      context 'when the instance has an expiry setting' do
+        let(:instance_level_max_personal_access_token_lifetime) { 20 }
 
-          it { is_expected.to be_truthy }
-        end
-
-        context 'the instance does not have an expiry setting' do
-          it { is_expected.to be_falsey }
-        end
+        it { is_expected.to be_truthy }
       end
 
-      context 'when the current user belongs to a managed group' do
-        let(:user) { managed_user }
-
-        context 'when the managed group has a PAT expiry policy' do
-          let(:group_level_max_personal_access_token_lifetime) { 10 }
-
-          it { is_expected.to be_truthy }
-        end
-
-        context 'when the managed group does not have a PAT expiry setting' do
-          it_behaves_like 'instance level PAT expiry setting'
-        end
-      end
-
-      context 'when the current user does not belong to a managed group' do
-        it_behaves_like 'instance level PAT expiry setting'
+      context 'when the instance does not have an expiry setting' do
+        it { is_expected.to be_falsey }
       end
     end
 
@@ -61,34 +35,14 @@ RSpec.describe EE::PersonalAccessTokensHelper, feature_category: :system_access 
         stub_licensed_features(personal_access_token_expiration_policy: false)
       end
 
-      shared_examples_for 'instance level PAT expiry setting' do
-        context 'the instance has an expiry setting' do
-          let(:instance_level_max_personal_access_token_lifetime) { 20 }
+      context 'when the instance has an expiry setting' do
+        let(:instance_level_max_personal_access_token_lifetime) { 20 }
 
-          it { is_expected.to be_falsey }
-        end
-
-        context 'the instance does not have an expiry setting' do
-          it { is_expected.to be_falsey }
-        end
+        it { is_expected.to be_falsey }
       end
 
-      context 'when the current user belongs to a managed group' do
-        let(:user) { managed_user }
-
-        context 'when the managed group has a PAT expiry policy' do
-          let(:group_level_max_personal_access_token_lifetime) { 10 }
-
-          it { is_expected.to be_falsey }
-        end
-
-        context 'when the managed group does not have a PAT expiry setting' do
-          it_behaves_like 'instance level PAT expiry setting'
-        end
-      end
-
-      context 'when the current user does not belong to a managed group' do
-        it_behaves_like 'instance level PAT expiry setting'
+      context 'when the instance does not have an expiry setting' do
+        it { is_expected.to be_falsey }
       end
     end
   end
@@ -96,68 +50,28 @@ RSpec.describe EE::PersonalAccessTokensHelper, feature_category: :system_access 
   describe '#personal_access_token_max_expiry_date', :freeze_time do
     subject { helper.personal_access_token_max_expiry_date }
 
-    shared_examples_for 'instance level PAT expiry setting' do
-      context 'the instance has an expiry setting' do
-        let(:instance_level_max_personal_access_token_lifetime) { 20 }
+    context 'when the instance has an expiry setting' do
+      let(:instance_level_max_personal_access_token_lifetime) { 20 }
 
-        it { is_expected.to eq(Date.current + 20.days) }
-      end
-
-      context 'the instance does not have an expiry setting' do
-        it { is_expected.to be_nil }
-      end
+      it { is_expected.to eq(Date.current + 20.days) }
     end
 
-    context 'when the current user belongs to a managed group' do
-      let(:user) { managed_user }
-
-      context 'when the managed group has a PAT expiry policy' do
-        let(:group_level_max_personal_access_token_lifetime) { 10 }
-
-        it { is_expected.to eq(Date.current + 10.days) }
-      end
-
-      context 'when the managed group does not have a PAT expiry setting' do
-        it_behaves_like 'instance level PAT expiry setting'
-      end
-    end
-
-    context 'when the current user does not belong to a managed group' do
-      it_behaves_like 'instance level PAT expiry setting'
+    context 'when the instance does not have an expiry setting' do
+      it { is_expected.to be_nil }
     end
   end
 
   describe '#personal_access_token_max_expiry_days' do
     subject { helper.personal_access_token_max_expiry_days }
 
-    shared_examples_for 'instance level PAT expiry setting' do
-      context 'the instance has an expiry setting' do
-        let(:instance_level_max_personal_access_token_lifetime) { 20 }
+    context 'when the instance has an expiry setting' do
+      let(:instance_level_max_personal_access_token_lifetime) { 20 }
 
-        it { is_expected.to eq(20) }
-      end
-
-      context 'the instance does not have an expiry setting' do
-        it { is_expected.to be_nil }
-      end
+      it { is_expected.to eq(20) }
     end
 
-    context 'when the current user belongs to a managed group' do
-      let(:user) { managed_user }
-
-      context 'when the managed group has a PAT expiry policy' do
-        let(:group_level_max_personal_access_token_lifetime) { 10 }
-
-        it { is_expected.to eq(10) }
-      end
-
-      context 'when the managed group does not have a PAT expiry setting' do
-        it_behaves_like 'instance level PAT expiry setting'
-      end
-    end
-
-    context 'when the current user does not belong to a managed group' do
-      it_behaves_like 'instance level PAT expiry setting'
+    context 'when the instance does not have an expiry setting' do
+      it { is_expected.to be_nil }
     end
   end
 

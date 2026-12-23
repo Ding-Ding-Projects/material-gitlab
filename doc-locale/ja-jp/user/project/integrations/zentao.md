@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: ZenTao
 ---
 
@@ -12,7 +12,7 @@ title: ZenTao
 
 {{< /details >}}
 
-[ZenTao](https://www.zentao.net/)は、ウェブベースのプロジェクト管理プラットフォームです。
+[ZenTao](https://www.zentao.net/)は、Webベースのプロジェクト管理プラットフォームです。
 
 次のバージョンのZenTaoがサポートされています:
 
@@ -21,7 +21,7 @@ title: ZenTao
 - ZenTao Biz 5.2
 - ZenTao Max 2.2
 
-## ZenTaoの設定 {#configure-zentao}
+## ZenTaoを設定する {#configure-zentao}
 
 このインテグレーションには、ZenTao APIシークレットキーが必要です。
 

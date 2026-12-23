@@ -1,17 +1,8 @@
 import ipaddr from 'ipaddr.js';
 
-export default (address) => {
-  // Reject IP addresses that are only integers to match Ruby IPAddr
-  // https://github.com/whitequark/ipaddr.js/issues/7#issuecomment-158545695
-  if (/^\d+$/.exec(address)) {
-    return false;
-  }
-
-  try {
-    // Checks if Valid IPv4/IPv6 (CIDR) - Throws if not
-    return Boolean(ipaddr.parseCIDR(address));
-  } catch (e) {
-    // Checks if Valid IPv4/IPv6 (Non-CIDR) - Does not Throw
-    return ipaddr.isValid(address);
-  }
-};
+// Accept only the forms Ruby's IPAddr accepts: four-part decimal IPv4, not `10.1` or `0x7f.1`.
+export default (address) =>
+  ipaddr.IPv4.isValidFourPartDecimal(address) ||
+  ipaddr.IPv4.isValidCIDRFourPartDecimal(address) ||
+  ipaddr.IPv6.isValid(address) ||
+  ipaddr.IPv6.isValidCIDR(address);

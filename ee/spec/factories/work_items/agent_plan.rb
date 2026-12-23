@@ -2,20 +2,9 @@
 
 FactoryBot.define do
   factory :work_item_agent_plan, class: 'WorkItems::AgentPlan' do
-    transient do
-      work_item { nil }
-    end
-
+    work_item { association(:work_item) }
+    namespace { work_item&.namespace }
     content { 'Sample agent plan content' }
-
-    after(:build) do |agent_plan, evaluator|
-      agent_plan.work_item = evaluator.work_item if evaluator.work_item
-
-      unless agent_plan.work_item
-        agent_plan.work_item = create(:work_item) # rubocop:disable RSpec/FactoryBot/StrategyInCallback -- needed for the association
-
-        agent_plan.namespace = agent_plan.work_item.namespace
-      end
-    end
+    ai_planning_enabled { false }
   end
 end

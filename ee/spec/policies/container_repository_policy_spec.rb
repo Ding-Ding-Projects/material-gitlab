@@ -9,7 +9,7 @@ RSpec.describe ContainerRepositoryPolicy, feature_category: :container_registry 
 
   subject { described_class.new(user, container_repository) }
 
-  describe 'destroy_container_image' do
+  describe 'delete_container_image' do
     context 'when the project has an immutable tag protection rule' do
       before_all do
         create(:container_registry_protection_tag_rule, :immutable, project:)
@@ -28,14 +28,14 @@ RSpec.describe ContainerRepositoryPolicy, feature_category: :container_registry 
               project.send(:"add_#{user_role}", user)
             end
 
-            it { expect_allowed(:destroy_container_image) }
+            it { expect_allowed(:delete_container_image) }
           end
         end
 
         context 'when the current user is an admin', :enable_admin_mode do
           let(:user) { build_stubbed(:admin) }
 
-          it { expect_allowed(:destroy_container_image) }
+          it { expect_allowed(:delete_container_image) }
         end
       end
 
@@ -48,14 +48,14 @@ RSpec.describe ContainerRepositoryPolicy, feature_category: :container_registry 
               project.send(:"add_#{user_role}", user)
             end
 
-            it { expect_allowed(:destroy_container_image) }
+            it { expect_allowed(:delete_container_image) }
           end
         end
 
         context 'when the current user is an admin', :enable_admin_mode do
           let(:user) { build_stubbed(:admin) }
 
-          it { expect_allowed(:destroy_container_image) }
+          it { expect_allowed(:delete_container_image) }
         end
       end
     end

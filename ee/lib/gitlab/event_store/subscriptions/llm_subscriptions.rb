@@ -6,7 +6,7 @@ module Gitlab
       class LlmSubscriptions < BaseSubscriptions
         def register
           store.subscribe ::Llm::NamespaceAccessCacheResetWorker, to: ::NamespaceSettings::AiRelatedSettingsChangedEvent
-          store.subscribe ::Llm::NamespaceAccessCacheResetWorker, to: ::Members::MembersAddedEvent
+          store.subscribe ::Llm::NamespaceAccessCacheResetWorker, to: ::Members::AddedCloudEvent
         end
       end
     end

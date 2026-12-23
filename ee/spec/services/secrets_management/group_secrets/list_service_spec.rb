@@ -87,6 +87,58 @@ RSpec.describe SecretsManagement::GroupSecrets::ListService, :gitlab_secrets_man
           end
         end
 
+        context 'and no limit is given' do
+          it 'reports no next page' do
+            expect(result.payload[:has_next_page]).to be(false)
+          end
+        end
+
+        context 'and the limit is smaller than the number of secrets' do
+          subject(:result) { service.execute(limit: 1) }
+
+          it 'returns the first secrets in key order and reports a next page' do
+            expect(result).to be_success
+            expect(result.payload[:secrets].map(&:name)).to eq(%w[SECRET1])
+            expect(result.payload[:has_next_page]).to be(true)
+          end
+
+          it 'asks OpenBao for one more secret than the limit' do
+            client = nil
+            allow(service).to receive(:user_client).and_wrap_original do |original|
+              client = original.call
+              allow(client).to receive(:list_secrets).and_call_original
+              client
+            end
+
+            result
+
+            expect(client).to have_received(:list_secrets).with(anything, anything, limit: 2, after: nil)
+          end
+        end
+
+        context 'and the limit equals the number of secrets' do
+          subject(:result) { service.execute(limit: 2) }
+
+          it 'returns every secret and reports no next page' do
+            expect(result).to be_success
+            expect(result.payload[:secrets].map(&:name)).to eq(%w[SECRET1 SECRET2])
+            expect(result.payload[:has_next_page]).to be(false)
+          end
+        end
+
+        context 'and a cursor is given' do
+          subject(:result) { service.execute(limit: 1, after: 'SECRET1') }
+
+          it 'returns the secrets after the cursor with their rotation info' do
+            expect(result).to be_success
+
+            secrets = result.payload[:secrets]
+            expect(secrets.map(&:name)).to eq(%w[SECRET2])
+            expect(secrets.first.rotation_info).to be_present
+            expect(result.payload[:has_next_page]).to be(false)
+          end
+        end
+
         context 'when status is derived from timestamps', :freeze_time do
           let(:namespace) { group.secrets_manager.full_group_namespace_path }
           let(:mount) { group.secrets_manager.ci_secrets_mount_path }
@@ -188,10 +240,45 @@ RSpec.describe SecretsManagement::GroupSecrets::ListService, :gitlab_secrets_man
       end
     end
 
+    context 'when the active secrets manager stores an old root namespace' do
+      before do
+        provision_group_secrets_manager(secrets_manager, user)
+      end
+
+      include_context 'with an active secrets manager on an old root namespace'
+
+      it 'returns an error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
+      end
+    end
+
     context 'when secrets manager is not active' do
       it 'returns an error' do
         expect(result).to be_error
         expect(result.message).to eq('Secrets manager is not active')
+      end
+    end
+
+    # The provisioning worker activates the row from Sidekiq, so a web request
+    # reading a lagging replica still sees `provisioning` for a moment
+    # (https://gitlab.com/gitlab-org/gitlab/-/work_items/633014).
+    context 'when the request read the manager from a replica that has not replayed the activation' do
+      before do
+        provision_group_secrets_manager(secrets_manager, user)
+
+        stale = SecretsManagement::GroupSecretsManager.find(secrets_manager.id)
+        stale.status = SecretsManagement::GroupSecretsManager::STATUSES[:provisioning]
+        allow(group).to receive(:secrets_manager).and_return(stale)
+        allow(SecretsManagement::GroupSecretsManager.load_balancer).to receive(:primary_only?).and_return(false)
+      end
+
+      it 'asks the load balancer for a caught-up host, re-reads the row and lists the secrets' do
+        expect(SecretsManagement::GroupSecretsManager.sticking)
+          .to receive(:find_caught_up_replica).with(:group_secrets_manager, group.id).and_call_original
+
+        expect(result).to be_success
+        expect(result.payload[:secrets]).to eq([])
       end
     end
   end

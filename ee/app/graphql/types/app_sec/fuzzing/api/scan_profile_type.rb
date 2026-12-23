@@ -9,6 +9,8 @@ module Types
           graphql_name 'ApiFuzzingScanProfile'
           description 'An API fuzzing scan profile.'
 
+          authorize_granular_token parent_authorizes: :read_security_configuration
+
           field :name, GraphQL::Types::String,
             null: true, description: 'Unique name of the profile.'
 

@@ -42,7 +42,10 @@ describe('EE WorkItemAttributesWrapper component', () => {
         id: workItemQueryResponse.data.workItem.namespace.id,
         workItem: {
           id: workItemQueryResponse.data.workItem.id,
-          widgets: [...workItemQueryResponse.data.workItem.widgets, mockParticipantWidget],
+          features: {
+            __typename: 'WorkItemFeatures',
+            participants: mockParticipantWidget,
+          },
         },
       },
     },
@@ -92,7 +95,6 @@ describe('EE WorkItemAttributesWrapper component', () => {
       provide: {
         hasSubepicsFeature,
         issuesSettings: '/groups/test-project-path/-/settings/issues',
-        newTrialPath: 'https://gitlab.com/-/trials/new?glm_content=epics&glm_source=gitlab.com',
         glFeatures: featureFlags,
         getWorkItemTypeConfiguration: jest.fn().mockReturnValue({ widgetDefinitions: [] }),
       },
@@ -171,23 +173,26 @@ describe('EE WorkItemAttributesWrapper component', () => {
       expect(findWorkItemWeight().exists()).toBe(false);
     });
 
-    it('renders when features.weight is present', async () => {
-      createComponent({
-        workItem: {
-          ...workItemResponseFactory({ weightWidgetPresent: false }).data.workItem,
-          features: {
-            weight: {
-              weight: null,
-              rolledUpWeight: null,
-              rolledUpCompletedWeight: null,
+    describe('when features.weight is present', () => {
+      beforeEach(async () => {
+        createComponent({
+          workItem: {
+            ...workItemResponseFactory({ weightWidgetPresent: false }).data.workItem,
+            features: {
+              weight: {
+                weight: null,
+                rolledUpWeight: null,
+                rolledUpCompletedWeight: null,
+              },
             },
           },
-        },
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findWorkItemWeight().exists()).toBe(true);
+      it('renders', () => {
+        expect(findWorkItemWeight().exists()).toBe(true);
+      });
     });
 
     it('emits an error event to the wrapper', async () => {
@@ -450,21 +455,29 @@ describe('EE WorkItemAttributesWrapper component', () => {
   });
 
   describe('status widget', () => {
-    it('renders when widget is present and license feature is available', async () => {
-      const response = workItemResponseFactory({ statusWidgetPresent: true });
-      createComponent({
-        workItem: response.data.workItem,
+    describe('when widget is present and license feature is available', () => {
+      beforeEach(async () => {
+        const response = workItemResponseFactory({ statusWidgetPresent: true });
+        createComponent({
+          workItem: response.data.workItem,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findWorkItemCustomStatus().exists()).toBe(true);
+      it('renders', () => {
+        expect(findWorkItemCustomStatus().exists()).toBe(true);
+      });
     });
 
-    it('does not render when widget is not present', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when widget is not present', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findWorkItemCustomStatus().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findWorkItemCustomStatus().exists()).toBe(false);
+      });
     });
 
     describe('when features.status is present', () => {

@@ -36,6 +36,10 @@ module SecretsManagement
       def deprovision_in_progress?
         GroupSecretsManagerMaintenanceTask.deprovision_pending_for?(group.id)
       end
+
+      def track_enabled_event
+        track_internal_event('enable_ci_secrets_manager_for_group', namespace: group, user: current_user)
+      end
     end
   end
 end

@@ -5,7 +5,7 @@ import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 
 const mockCount = 2;
 
-describe('RunnerTypeBadge', () => {
+describe('RunnerManagersBadge', () => {
   let wrapper;
 
   const findBadge = () => wrapper.findComponent(GlBadge);
@@ -22,10 +22,14 @@ describe('RunnerTypeBadge', () => {
     });
   };
 
-  it.each([null, 0, 1])('renders no badge when count is %s', (count) => {
-    createComponent({ props: { count } });
+  describe.each([null, 0, 1])('when count is %s', (count) => {
+    beforeEach(() => {
+      createComponent({ props: { count } });
+    });
 
-    expect(findBadge().exists()).toBe(false);
+    it('does not render the badge', () => {
+      expect(findBadge().exists()).toBe(false);
+    });
   });
 
   it('renders badge with tooltip', () => {

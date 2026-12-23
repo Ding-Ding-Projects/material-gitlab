@@ -15,4 +15,11 @@ RSpec.describe Types::Security::Ascp::ComponentType, feature_category: :static_a
   end
 
   it_behaves_like 'an ASCP type with field scopes', fields: fields
+
+  it 'requires read_ascp_component on the project from a granular token', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:permissions]).to eq(%w[read_ascp_component])
+    expect(directive.arguments[:boundary_type]).to eq('project')
+  end
 end

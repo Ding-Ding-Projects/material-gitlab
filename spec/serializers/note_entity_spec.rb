@@ -6,13 +6,8 @@ RSpec.describe NoteEntity, feature_category: :team_planning do
   include Gitlab::Routing
 
   # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Persisted records required
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:note, freeze: false) { create(:note) }
-  let_it_be(:user, freeze: false) { create(:user) }
+  let_it_be(:user) { create(:user) }
   let_it_be(:email) { 'user@example.com' }
   # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
@@ -25,6 +20,54 @@ RSpec.describe NoteEntity, feature_category: :team_planning do
 
   it_behaves_like 'note entity'
 
+  context 'when the current user is the note author' do
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Persisted records required
+    let_it_be(:project) { create(:project) }
+    let_it_be(:author) { create(:user, developer_of: project) }
+    let_it_be(:authored_note) { create(:note, project: project, author: author) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+    let(:request) { double('request', current_user: author, noteable: authored_note.noteable) }
+    let(:entity) { described_class.new(authored_note, request: request) }
+
+    it 'lets them edit the note' do
+      expect(entity_hash[:current_user][:can_edit]).to be(true)
+    end
+  end
+
+  describe 'current_user permissions' do
+    context 'when the user is a guest' do
+      let_it_be(:guest) { create(:user, guest_of: note.project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a real membership
+
+      let(:request) { double('request', current_user: guest, noteable: note.noteable) }
+
+      it { expect(entity_hash[:current_user][:can_award_emoji]).to be(true) }
+    end
+
+    context 'when the user is not a member of the private project' do
+      it { expect(entity_hash[:current_user][:can_award_emoji]).to be(false) }
+    end
+
+    context 'with a resolvable note' do
+      let_it_be(:resolvable_note) { create(:diff_note_on_merge_request) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- resolvable notes need a persisted merge request
+
+      let(:request) { double('request', current_user: user, noteable: resolvable_note.noteable) }
+      let(:entity) { described_class.new(resolvable_note, request: request) }
+
+      context 'when the user is a developer' do
+        let_it_be(:developer) { create(:user, developer_of: resolvable_note.project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a real membership
+
+        let(:request) { double('request', current_user: developer, noteable: resolvable_note.noteable) }
+
+        it { expect(entity_hash[:current_user][:can_resolve]).to be(true) }
+      end
+
+      context 'when the user is not a member of the private project' do
+        it { expect(entity_hash[:current_user][:can_resolve]).to be(false) }
+      end
+    end
+  end
+
   context 'when note from external participant', feature_category: :service_desk do
     let!(:note_metadata) { build(:note_metadata, note: note) }
 
@@ -36,7 +79,7 @@ RSpec.describe NoteEntity, feature_category: :team_planning do
   context 'when system note with issue_email_participants action', feature_category: :service_desk do
     let_it_be(:note_text) { "added #{email}" }
     # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Notes::RenderService updates #note and #cached_markdown_version
-    let_it_be(:note, freeze: false) { create(:note, :system, note: note_text, author: create(:support_bot)) }
+    let_it_be_with_reload(:note) { create(:note, :system, note: note_text, author: create(:support_bot)) }
 
     let_it_be(:system_note_metadata) { create(:system_note_metadata, note: note, action: :issue_email_participants) }
     # rubocop:enable RSpec/FactoryBot/AvoidCreate

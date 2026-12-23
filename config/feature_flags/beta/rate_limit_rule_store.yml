@@ -1,0 +1,10 @@
+---
+name: rate_limit_rule_store
+description: Read published rate limit rules from the labkit Redis rule store.
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649692
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284217
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649724
+milestone: '19.8'
+group: group::Networking & Incident Management
+type: beta
+default_enabled: false

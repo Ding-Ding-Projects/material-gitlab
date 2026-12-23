@@ -13,7 +13,7 @@ module Gitlab
             s_('CiStatusLabel|waiting for manual action')
           end
 
-          def self.matches?(pipeline, user)
+          def self.matches?(pipeline, _user)
             pipeline.blocked?
           end
         end

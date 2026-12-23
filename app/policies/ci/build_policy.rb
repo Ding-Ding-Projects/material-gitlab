@@ -5,6 +5,8 @@ module Ci
     include Ci::ProcessablePolicy
     include Ci::DeployablePolicy
 
+    POLICY_JOB_SOURCES = %w[pipeline_execution_policy pipeline_execution_policy_schedule].freeze
+
     delegate(:project) { @subject.project }
 
     # Overrides added when prevent_all except logic was introduced in the project policy
@@ -31,9 +33,9 @@ module Ci
       access = ::Gitlab::UserAccess.new(@user, container: @subject.project)
 
       if @subject.tag?
-        !access.can_create_tag?(@subject.ref)
+        !access.can_run_pipeline_on_tag?(@subject.ref)
       else
-        !access.can_update_branch?(@subject.ref)
+        !access.can_manage_pipeline_on_branch?(@subject.ref)
       end
     end
 
@@ -46,7 +48,7 @@ module Ci
     end
 
     condition(:owner_of_job) do
-      @subject.triggered_by?(@user)
+      @subject.triggered_by?(@user) && !policy_job?(@subject)
     end
 
     condition(:branch_allows_collaboration) do
@@ -75,6 +77,13 @@ module Ci
 
     condition(:debug_mode, scope: :subject, score: 32) do
       @subject.debug_mode?
+    rescue ::Ci::Pipeline::VariablesFileMissingError
+      # The missing variables might have enabled debug mode, so we keep the job log restricted
+      true
+    end
+
+    condition(:duo_workflow_job, scope: :subject) do
+      @subject.pipeline.duo_workflow?
     end
 
     condition(:can_read_project_build) do
@@ -93,7 +102,11 @@ module Ci
       can?(:_read_maintainer_job_artifact, @subject.project)
     end
 
-    # Use admin_ci_minutes for detailed quota and usage reporting
+    condition(:can_read_agent_build) do
+      can?(:_read_agent_build, @subject.project)
+    end
+
+    # Use read_compute_minutes for detailed quota and usage reporting
     # this is limited to total usage and total quota for a builds namespace
     rule { can_read_project_build }.policy do
       enable :read_ci_minutes_limited_summary
@@ -101,6 +114,12 @@ module Ci
     end
 
     rule { debug_mode & ~project_update_build }.prevent :read_build_trace
+
+    # Agent flow logs and artifacts can echo content posted as internal notes, so limit them to Developer+
+    rule { duo_workflow_job & ~can_read_agent_build }.policy do
+      prevent :read_build_trace
+      prevent :read_job_artifacts
+    end
 
     rule { ~has_access_to_protected_environment & protected_ref }.policy do
       prevent(*all_job_write_abilities)
@@ -118,7 +137,7 @@ module Ci
       enable(*all_job_update_abilities)
     end
 
-    rule { can?(:update_build) & terminal & owner_of_job }.enable :create_build_terminal
+    rule { can?(:update_build) & terminal & (admin | owner_of_job) }.enable :create_build_terminal
 
     rule { is_web_ide_terminal & can?(:create_web_ide_terminal) & (admin | owner_of_job) }.policy do
       enable :read_web_ide_terminal
@@ -141,6 +160,18 @@ module Ci
     rule { can_read_project_build & ~artifacts_none }.enable :read_job_artifacts
     rule { ~artifacts_public & ~can_read_developer_artifacts }.prevent :read_job_artifacts
     rule { artifacts_maintainer_only & ~can_read_maintainer_artifacts }.prevent :read_job_artifacts
+
+    private
+
+    # @note Policy job scripts live in a policy project the user may not read, but retry/play makes
+    #   the user the job owner. Child pipelines of a policy trigger job can also run config from it.
+    def policy_job?(job)
+      return true if POLICY_JOB_SOURCES.include?(job.source)
+      return false unless job.source == 'parent_pipeline'
+
+      trigger_job = job.pipeline.source_bridge
+      trigger_job.present? && policy_job?(trigger_job)
+    end
   end
 end
 

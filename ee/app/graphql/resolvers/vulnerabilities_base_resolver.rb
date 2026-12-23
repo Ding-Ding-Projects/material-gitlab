@@ -14,7 +14,7 @@ module Resolvers
 
     protected
 
-    # `vulnerable` will be a Project, Group, or InstanceSecurityDashboard
+    # `vulnerable` will be a Project, Group, InstanceSecurityDashboard, or Organizations::Organization
     def vulnerable
       # A project or group could have been loaded in batch by `BatchLoader`.
       # At this point we need the `id` of the project or group to query for vulnerabilities, so
@@ -38,8 +38,9 @@ module Resolvers
       object.nil? && current_user.present?
     end
 
-    def resolve_gids(gids, gid_class)
+    def resolve_gids(gids, _gid_class)
       gids.map(&:model_id)
     end
   end
 end
+# rubocop: enable Graphql/ResolverType

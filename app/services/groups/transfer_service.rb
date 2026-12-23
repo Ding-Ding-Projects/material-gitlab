@@ -2,6 +2,8 @@
 
 module Groups
   class TransferService < Groups::BaseService
+    include Namespaces::TransferLogging
+
     TransferError = Class.new(StandardError)
 
     # Shorter lock retry timing for Sidekiq context (~2 minutes worst case).
@@ -27,8 +29,8 @@ module Groups
       log_transfer(group, new_parent_group, nil)
     end
 
-    def log_group_transfer_error(group, new_parent_group, error_message)
-      log_transfer(group, new_parent_group, error_message)
+    def log_group_transfer_error(group, new_parent_group, error)
+      log_transfer(group, new_parent_group, error)
     end
 
     def schedule_async_transfer(new_parent_group)
@@ -50,55 +52,69 @@ module Groups
       )
 
       ServiceResponse.success(
-        message: s_("TransferGroup|Group transfer has been queued. You will be notified when it completes.")
+        message: s_("TransferGroup|Group transfer is scheduled. If it fails, you get a to-do item with the reason.")
       )
     rescue TransferError => e
       @group.errors.clear
       @error = e.message
 
-      log_group_transfer_error(@group, @new_parent_group, e.message)
+      log_group_transfer_error(@group, @new_parent_group, e)
 
       ServiceResponse.error(message: e.message)
     end
 
     def execute(new_parent_group)
       @new_parent_group = new_parent_group
+      start_time = Gitlab::Metrics::System.monotonic_time
+
       ensure_allowed_transfer
       proceed_to_transfer
 
+      duration_s = elapsed_seconds(start_time)
       log_group_transfer_success(@group, @new_parent_group)
+      ::Gitlab::Metrics::Transfers.count_transfer(namespace_type: 'group', result: 'success')
+      ::Gitlab::Metrics::Transfers.observe_transfer_duration(duration_s: duration_s, namespace_type: 'group')
 
+      true
     rescue ServiceDesk::RefreshProjectKeyAddressSlugsService::AddressSlugConflictError => e
-      @group.errors.clear
-      @error = service_desk_address_conflict_message(e.message)
-
-      log_group_transfer_error(@group, @new_parent_group, e.message)
-
-      false
-    rescue TransferError, ActiveRecord::RecordInvalid, Gitlab::UpdatePathError => e
-      @group.errors.clear
-      @error = s_("TransferGroup|Transfer failed: %{error_message}") % { error_message: e.message }
-
-      log_group_transfer_error(@group, @new_parent_group, e.message)
-
-      false
+      handle_transfer_failure(e, service_desk_address_conflict_message(e.message))
+    rescue TransferError => e
+      # TransferError messages are curated, user-facing sentences, so they stand on their own.
+      # The to-do item already prefixes them with "Failed to transfer <source> to <target>: ".
+      handle_transfer_failure(e, e.message)
+    rescue ActiveRecord::RecordInvalid, Gitlab::UpdatePathError => e
+      # Unlike TransferError, these carry raw fragments ("namespace directory cannot be moved"),
+      # so they need framing to read as a message.
+      handle_transfer_failure(e, format(s_("TransferGroup|Transfer failed: %{error_message}"), error_message: e.message))
     end
 
     private
 
-    def log_transfer(group, new_namespace, error_message = nil)
-      action = error_message.nil? ? "was" : "was not"
+    # Returns false so that every rescue clause in #execute reports the failure to the caller.
+    def handle_transfer_failure(error, message)
+      @group.errors.clear
+      @error = message
 
-      log_payload = {
+      log_group_transfer_error(@group, @new_parent_group, error)
+      ::Gitlab::Metrics::Transfers.count_transfer(namespace_type: 'group', result: 'failure')
+
+      false
+    end
+
+    def log_transfer(group, _new_namespace, error = nil)
+      action = error.nil? ? "was" : "was not"
+
+      log_payload = build_transfer_log_payload(
         message: "Group #{action} transferred to a new namespace",
+        namespace: group,
+        error: error,
         group_path: group.full_path,
         group_id: group.id,
         new_parent_group_path: new_parent_group&.full_path,
-        new_parent_group_id: new_parent_group&.id,
-        error_message: error_message
-      }
+        new_parent_group_id: new_parent_group&.id
+      )
 
-      if error_message.nil?
+      if error.nil?
         ::Gitlab::AppLogger.info(log_payload)
       else
         ::Gitlab::AppLogger.error(log_payload)
@@ -109,6 +125,7 @@ module Groups
       old_root_ancestor_id = @group.root_ancestor.id
       old_path = @group.full_path
       was_root_group = @group.root?
+      old_parent_group = @group.parent
 
       Gitlab::Database::WithLockRetries.new(
         connection: ApplicationRecord.connection,
@@ -129,8 +146,6 @@ module Groups
         end
       end
 
-      log_group_transfer_parent_changed
-
       # There is a risk that the request times out and the event would never get published, even though the
       # namespace got transferred. Publishing the event first to improve this consistency.
       publish_event(old_root_ancestor_id)
@@ -139,6 +154,7 @@ module Groups
       transfer_status_data(old_root_ancestor_id)
       remove_paid_features_for_projects(old_root_ancestor_id)
       post_update_hooks(@updated_project_ids, old_root_ancestor_id)
+      transfer_milestones(old_parent_group)
       propagate_integrations
       update_pending_builds
       send_transfer_instructions(old_path)
@@ -151,6 +167,22 @@ module Groups
       @group.all_projects.each_batch(of: 10) do |projects|
         projects.each do |project|
           Labels::TransferService.new(current_user, @group, project).execute
+        end
+      end
+    end
+
+    # Milestones from the old parent's hierarchy that are not reachable from the new one
+    # are copied to each project, so issues and MRs never reference unrelated groups' milestones.
+    def transfer_milestones(old_parent_group)
+      return unless old_parent_group
+
+      @group.all_projects.each_batch(of: 10) do |projects|
+        projects.each do |project|
+          Milestones::TransferService.new(current_user, old_parent_group, project).execute
+        rescue StandardError => e
+          # The parent change is already committed, so a retry can't redo this. A project left with
+          # stale milestones is safe: read_milestone checks hide them.
+          Gitlab::ErrorTracking.track_exception(e, project_id: project.id, group_id: @group.id)
         end
       end
     end
@@ -171,7 +203,7 @@ module Groups
     end
 
     # Overridden in EE
-    def post_update_hooks(updated_project_ids, old_root_ancestor_id)
+    def post_update_hooks(updated_project_ids, _old_root_ancestor_id)
       refresh_project_authorizations
       refresh_descendant_groups if @new_parent_group
       disable_unauthorized_merge_request_collaboration(updated_project_ids)
@@ -204,9 +236,11 @@ module Groups
       return if Gitlab::ExclusiveLease.get_uuid(lease_key)
 
       Gitlab::AppLogger.warn(
-        message: 'Cancelling stale transfer state - no active worker lease found',
-        state: group.state,
-        group_id: group.id
+        build_transfer_log_payload(
+          message: 'Cancelling stale transfer state - no active worker lease found',
+          namespace: group,
+          group_id: group.id
+        )
       )
       group.cancel_transfer!
     end
@@ -229,8 +263,16 @@ module Groups
       return false if group.crm_settings&.source_group
       return false if group.crm_group == @new_parent_group.crm_group
 
-      return true if group.crm_group.contacts.exists? && !current_user.can?(:admin_crm_contact, @new_parent_group.root_ancestor)
-      return true if group.crm_group.crm_organizations.exists? && !current_user.can?(:admin_crm_organization, @new_parent_group.root_ancestor)
+      source = group.crm_group
+      target = @new_parent_group.crm_group
+
+      return true if source.contacts.exists? &&
+        !(Ability.allowed?(current_user, :read_crm_contact, source) &&
+          Ability.allowed?(current_user, :create_crm_contact, target))
+
+      return true if source.crm_organizations.exists? &&
+        !(Ability.allowed?(current_user, :read_crm_organization, source) &&
+          Ability.allowed?(current_user, :create_crm_organization, target))
 
       false
     end
@@ -268,12 +310,12 @@ module Groups
     end
 
     def valid_policies?
-      return false unless can?(current_user, :change_group, @group)
+      return false unless Ability.allowed?(current_user, :change_group, @group)
 
       if @new_parent_group
-        can?(current_user, :create_subgroup, @new_parent_group)
+        Ability.allowed?(current_user, :create_subgroup, @new_parent_group)
       else
-        can?(current_user, :create_group)
+        Ability.allowed?(current_user, :create_group)
       end
     end
 
@@ -355,7 +397,8 @@ module Groups
     # rubocop: enable CodeReuse/ActiveRecord
 
     def namespace_parent_allows_two_factor_auth
-      @new_parent_group.namespace_settings.allow_mfa_for_subgroups
+      # Match Group#parent_allows_two_factor_authentication?, which reads the root's setting.
+      @new_parent_group.root_ancestor.namespace_settings.allow_mfa_for_subgroups
     end
 
     def ensure_ownership
@@ -371,36 +414,11 @@ module Groups
     end
 
     def refresh_project_authorizations
-      AuthorizedProjectUpdate::ProjectAccessChangedService.new(projects_requiring_authorization_refresh).execute
+      return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
 
-      # If a step between the parent change committing
-      # (log_group_transfer_parent_changed) and this point
-      # (post_update_hooks) raises, this line never runs and the group
-      # is left permanently assigned to its new parent with no
-      # authorization refresh queued for the subtree
-      log_group_transfer_authz_refresh_enqueued(projects_requiring_authorization_refresh.size)
-    end
+      project_ids = Groups::ProjectsRequiringAuthorizationsRefresh::OnTransferFinder.new(@group).execute
 
-    def projects_requiring_authorization_refresh
-      @projects_requiring_authorization_refresh ||=
-        Groups::ProjectsRequiringAuthorizationsRefresh::OnTransferFinder.new(@group).execute
-    end
-
-    def log_group_transfer_parent_changed
-      Gitlab::AppJsonLogger.info(
-        event: 'group_transfer_parent_changed',
-        group_id: @group.id,
-        new_parent_group_id: @new_parent_group&.id,
-        project_count: projects_requiring_authorization_refresh.size
-      )
-    end
-
-    def log_group_transfer_authz_refresh_enqueued(project_count)
-      Gitlab::AppJsonLogger.info(
-        event: 'group_transfer_authz_refresh_enqueued',
-        group_id: @group.id,
-        project_count: project_count
-      )
+      AuthorizedProjectUpdate::ProjectAccessChangedService.new(project_ids).execute
     end
 
     def raise_transfer_error(message)
@@ -414,6 +432,7 @@ module Groups
         namespace_with_same_path: s_('TransferGroup|The parent group already has a subgroup or a project with the same path.'),
         group_is_already_root: s_('TransferGroup|Group is already a root group.'),
         same_parent_as_current: s_('TransferGroup|Group is already associated to the parent group.'),
+        has_subscription: s_('TransferGroup|This group is linked to a subscription'),
         invalid_policies: s_("TransferGroup|You don't have enough permissions."),
         group_contains_images: s_('TransferGroup|Cannot update the path because there are projects under this group that contain Docker images in their container registry. Please remove the images from your projects first and try again.'),
         cannot_transfer_to_subgroup: s_('TransferGroup|Cannot transfer group to one of its subgroup.'),
@@ -458,7 +477,9 @@ module Groups
       return if group.crm_group == new_parent_group.crm_group
 
       was_crm_source = group.crm_group == group
-      CustomerRelations::GroupMigrationService.new(group.crm_group.id, new_parent_group.crm_group.id, was_crm_source).execute
+      CustomerRelations::GroupMigrationService
+        .new(group.crm_group.id, new_parent_group.crm_group.id, was_crm_source, group.id)
+        .execute
     end
 
     def publish_event(old_root_ancestor_id)

@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe EE::CommitAiEntity, feature_category: :ai_abstraction_layer do
-  let_it_be(:user, freeze: false) { create(:user) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- we need to create it
-  let_it_be(:project, freeze: false) { create(:project, :public, :repository) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- we need to create it
+  let_it_be(:user) { create(:user) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- we need to create it
+  let_it_be(:project) { create(:project, :public, :small_repo) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- we need to create it
   let_it_be(:commit, freeze: false) { project.commit }
   let(:diffs) { commit.raw_diffs.as_json }
   let(:notes_limit) { 1000 }

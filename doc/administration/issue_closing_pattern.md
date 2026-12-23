@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Instance administrators can configure a custom issue closing pattern for their GitLab instance.
 title: Issue closing pattern
 ---
@@ -75,7 +75,6 @@ To change the default issue closing pattern to suit your needs:
    value:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:

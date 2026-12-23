@@ -1,18 +1,9 @@
 <script>
 import { GlFormCheckbox, GlFormGroup, GlLink, GlTooltipDirective } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { s__ } from '~/locale';
 
 export default {
   name: 'AiCatalogRestrictedToGroupHierarchyForm',
-  i18n: {
-    sectionTitle: s__('AICatalog|AI Catalog'),
-    checkboxLabel: s__('AICatalog|Restrict the AI Catalog to this group'),
-    checkboxHelpText: s__(
-      'AICatalog|In the AI Catalog, show only agents and flows that belong to projects in this group hierarchy or foundational agents and flows. Agents and flows from outside this group hierarchy are hidden and cannot be turned on or used.',
-    ),
-    disabledTooltip: s__('AiPowered|This setting only applies when GitLab Duo is available.'),
-  },
   components: {
     GlFormCheckbox,
     GlFormGroup,
@@ -44,18 +35,27 @@ export default {
 };
 </script>
 <template>
-  <gl-form-group :label="$options.i18n.sectionTitle">
+  <gl-form-group :label="s__('AICatalog|AI Catalog')">
     <gl-form-checkbox
       v-model="restrictedToGroupHierarchy"
       data-testid="ai-catalog-restricted-to-group-hierarchy-checkbox"
       :disabled="disabledCheckbox"
       @change="checkboxChanged"
     >
-      <span v-tooltip="disabledCheckbox ? $options.i18n.disabledTooltip : ''">{{
-        $options.i18n.checkboxLabel
-      }}</span>
+      <span
+        v-tooltip="
+          disabledCheckbox
+            ? s__('AiPowered|This setting only applies when GitLab Duo is available.')
+            : ''
+        "
+        >{{ s__('AICatalog|Confine the AI Catalog to this group') }}</span
+      >
       <template #help>
-        {{ $options.i18n.checkboxHelpText }}
+        {{
+          s__(
+            'AICatalog|In the AI Catalog, show only agents and flows that belong to projects in this group hierarchy or foundational agents and flows. Agents and flows from outside this group hierarchy are hidden and cannot be turned on or used.',
+          )
+        }}
         <gl-link
           data-testid="ai-catalog-restricted-to-group-hierarchy-link"
           :href="$options.aiCatalogHelpPath"

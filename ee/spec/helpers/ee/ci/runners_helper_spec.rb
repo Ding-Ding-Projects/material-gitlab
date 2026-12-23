@@ -4,8 +4,8 @@ require "spec_helper"
 
 RSpec.describe EE::Ci::RunnersHelper, feature_category: :fleet_visibility do
   let_it_be_with_refind(:user) { create(:user) }
-  let_it_be(:namespace) { create(:namespace, owner: user) }
-  let_it_be(:project) { create(:project, namespace: namespace) }
+  let(:namespace) { build_stubbed(:namespace, owner: user) }
+  let(:project) { build_stubbed(:project, namespace: namespace) }
 
   before do
     allow(helper).to receive(:current_user).and_return(user)
@@ -32,7 +32,7 @@ RSpec.describe EE::Ci::RunnersHelper, feature_category: :fleet_visibility do
   end
 
   describe '#group_runners_data_attributes' do
-    let_it_be(:group) { create(:group) }
+    let(:group) { build_stubbed(:group) }
 
     subject(:data_attributes) { helper.group_runners_data_attributes(group) }
 
@@ -56,7 +56,7 @@ RSpec.describe EE::Ci::RunnersHelper, feature_category: :fleet_visibility do
   shared_examples_for 'minutes notification' do
     let(:show_warning) { true }
     let(:context_level) { project }
-    let(:threshold) { double('Ci::Minutes::Notification', show_callout?: show_warning) }
+    let(:threshold) { instance_double(::Ci::Minutes::Notification, show_callout?: show_warning) }
 
     before do
       allow(::Ci::Minutes::Notification).to receive(:new).and_return(threshold)
@@ -126,10 +126,10 @@ RSpec.describe EE::Ci::RunnersHelper, feature_category: :fleet_visibility do
   describe '#toggle_shared_runners_settings_data' do
     let(:valid_card) { true }
 
-    subject { helper.toggle_shared_runners_settings_data(project) }
+    subject(:settings_data) { helper.toggle_shared_runners_settings_data(project) }
 
     it 'includes identity_verification_path' do
-      expect(subject[:identity_verification_path]).to eq identity_verification_path
+      expect(settings_data[:identity_verification_path]).to eq identity_verification_path
     end
   end
 
@@ -149,7 +149,7 @@ RSpec.describe EE::Ci::RunnersHelper, feature_category: :fleet_visibility do
     end
 
     describe '.show_pipeline_minutes_notification_dot?' do
-      subject { helper.show_pipeline_minutes_notification_dot?(project, namespace) }
+      subject(:show_dot) { helper.show_pipeline_minutes_notification_dot?(project, namespace) }
 
       before do
         stub_saas_features(purchases_additional_minutes: saas_feature_enabled)
@@ -160,15 +160,18 @@ RSpec.describe EE::Ci::RunnersHelper, feature_category: :fleet_visibility do
       context 'when the notification dot has been acknowledged' do
         before do
           create(:callout, user: user, feature_name: described_class::BUY_PIPELINE_MINUTES_NOTIFICATION_DOT)
-          expect(helper).not_to receive(:show_out_of_pipeline_minutes_notification?)
         end
 
-        it { is_expected.to be_falsy }
+        it 'is falsy without checking the out of minutes notification' do
+          expect(helper).not_to receive(:show_out_of_pipeline_minutes_notification?)
+
+          expect(show_dot).to be_falsy
+        end
       end
 
       context 'when the notification dot has not been acknowledged' do
         before do
-          expect(helper).to receive(:show_out_of_pipeline_minutes_notification?).and_return(true)
+          allow(helper).to receive(:show_out_of_pipeline_minutes_notification?).and_return(true)
         end
 
         it { is_expected.to be_truthy }
@@ -176,24 +179,24 @@ RSpec.describe EE::Ci::RunnersHelper, feature_category: :fleet_visibility do
     end
 
     describe '.show_buy_pipeline_with_subtext?' do
-      subject { helper.show_buy_pipeline_with_subtext?(project, namespace) }
+      subject(:show_with_subtext) { helper.show_buy_pipeline_with_subtext?(project, namespace) }
 
       before do
         stub_saas_features(purchases_additional_minutes: saas_feature_enabled)
       end
 
       context 'when the notification dot has not been acknowledged' do
-        before do
+        it 'is falsey without checking the out of minutes notification' do
           expect(helper).not_to receive(:show_out_of_pipeline_minutes_notification?)
-        end
 
-        it { is_expected.to be_falsey }
+          expect(show_with_subtext).to be_falsey
+        end
       end
 
       context 'when the notification dot has been acknowledged' do
         before do
           create(:callout, user: user, feature_name: described_class::BUY_PIPELINE_MINUTES_NOTIFICATION_DOT)
-          expect(helper).to receive(:show_out_of_pipeline_minutes_notification?).and_return(true)
+          allow(helper).to receive(:show_out_of_pipeline_minutes_notification?).and_return(true)
         end
 
         it { is_expected.to be_truthy }

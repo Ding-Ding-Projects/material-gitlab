@@ -12,7 +12,8 @@ module Security
     class GroupedFindingsEvaluator
       include GroupedEvaluatorConcern
 
-      GroupResult = Struct.new(:uuids, :vulnerabilities_allowed, :vulnerability_states, keyword_init: true)
+      GroupResult = Struct.new(:uuids, :vulnerabilities_allowed, :vulnerability_states, :dependency_filtered,
+        keyword_init: true)
 
       def initialize(project, pipeline, params = {})
         @project = project
@@ -44,12 +45,26 @@ module Security
 
       def standard_group_result(scanner_types, attributes)
         finder_params = build_finder_params(scanner_types, attributes)
-        uuids = FindingsFinder.new(project, pipeline, finder_params).execute.distinct_context_unaware_uuids
+        findings = FindingsFinder.new(project, pipeline, finder_params).execute
+        # Only the source evaluator gets a filter, so target findings keep the newly detected baseline.
+        dependency_filtered = params[:dependency_filter].present? &&
+          attributes.values_at(:dependency_change, :dependency_type).any?
+
+        uuids = if dependency_filtered
+                  params[:dependency_filter].filter(
+                    findings.distinct_context_unaware_uuids_with_location,
+                    dependency_change: attributes[:dependency_change],
+                    dependency_type: attributes[:dependency_type]
+                  )
+                else
+                  findings.distinct_context_unaware_uuids
+                end
 
         GroupResult.new(
           uuids: uuids,
           vulnerabilities_allowed: attributes[:vulnerabilities_allowed],
-          vulnerability_states: attributes[:vulnerability_states]
+          vulnerability_states: attributes[:vulnerability_states],
+          dependency_filtered: dependency_filtered
         )
       end
 
@@ -72,8 +87,7 @@ module Security
       end
 
       def malicious_path?(attributes)
-        attributes[:is_malicious] == true &&
-          Feature.enabled?(:security_policies_malware_attribute, project)
+        attributes[:is_malicious] == true
       end
 
       def group_key_mapping
@@ -81,7 +95,9 @@ module Security
           severity_levels: :severity_levels,
           vulnerability_states: :vulnerability_states,
           vulnerabilities_allowed: :vulnerabilities_allowed,
-          is_malicious: :is_malicious
+          is_malicious: :is_malicious,
+          dependency_change: :dependency_change,
+          dependency_type: :dependency_type
         }
       end
 

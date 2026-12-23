@@ -7,7 +7,7 @@ describe('diffs/components/commit_widget', () => {
 
   beforeEach(() => {
     wrapper = shallowMount(CommitWidget, {
-      propsData: { commit: {} },
+      propsData: { commit: {}, projectPath: 'gitlab-org/gitlab-test' },
     });
   });
 
@@ -15,5 +15,12 @@ describe('diffs/components/commit_widget', () => {
     const commitElement = wrapper.findComponent(CommitItem);
 
     expect(commitElement.exists()).toBe(true);
+  });
+
+  it('opts the commit item in to the attribution line', () => {
+    expect(wrapper.findComponent(CommitItem).props()).toMatchObject({
+      showAttribution: true,
+      projectPath: 'gitlab-org/gitlab-test',
+    });
   });
 });

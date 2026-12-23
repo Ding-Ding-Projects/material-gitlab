@@ -140,14 +140,14 @@ module Sbom
     end
 
     def filter_by_component_versions(relation)
-      negated_filter = params[:not]
+      negated_filter = params.dig(:not, :component_versions)
 
       return relation if params[:component_versions].blank? && negated_filter.nil?
 
       if params[:component_versions]
         relation.filter_by_component_versions(params[:component_versions])
-      elsif negated_filter && negated_filter[:component_versions]
-        relation.filter_by_non_component_versions(negated_filter[:component_versions])
+      else
+        relation.filter_by_non_component_versions(negated_filter)
       end
     end
 

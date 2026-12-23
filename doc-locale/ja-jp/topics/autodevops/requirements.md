@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Auto DevOpsの要件
 ---
 
@@ -42,7 +42,7 @@ Auto DevOpsを使用してアプリケーションをデプロイする場合は
 デプロイ方法は、Auto DevOpsを有効にする際、または後から選択できます。
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
-1. 左サイドバーで、**設定** > **CI/CD**を選択します。
+1. 左側のサイドバーで、**設定** > **CI/CD**を選択します。
 1. **Auto DevOps**を展開します。
 1. デプロイ戦略を選択します。
 1. **変更を保存**を選択します。

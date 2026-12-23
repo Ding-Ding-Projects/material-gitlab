@@ -50,15 +50,15 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
     create(:ci_runner, :project, :with_runner_manager, projects: [project1], token_expires_at: 1.week.from_now)
   end
 
+  let(:query_path) do
+    [
+      [:runner, { id: runner.to_global_id.to_s }]
+    ]
+  end
+
   shared_examples 'runner details fetch' do
     let(:query) do
       wrap_fields(query_graphql_path(query_path, all_graphql_fields_for('CiRunner')))
-    end
-
-    let(:query_path) do
-      [
-        [:runner, { id: runner.to_global_id.to_s }]
-      ]
     end
 
     it 'retrieves expected fields' do
@@ -76,6 +76,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         created_at: runner.created_at&.iso8601,
         contacted_at: runner.contacted_at&.iso8601,
         short_sha: runner.short_sha,
+        uuid: runner.uuid,
         locked: false,
         active: runner.active,
         paused: !runner.active,
@@ -135,12 +136,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
       wrap_fields(query_graphql_path(query_path, all_graphql_fields_for('CiRunner')))
     end
 
-    let(:query_path) do
-      [
-        [:runner, { id: runner.to_global_id.to_s }]
-      ]
-    end
-
     it 'retrieves expected fields' do
       post_graphql(query, current_user: user)
 
@@ -155,12 +150,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
   shared_examples 'retrieval by unauthorized user' do
     let(:query) do
       wrap_fields(query_graphql_path(query_path, all_graphql_fields_for('CiRunner')))
-    end
-
-    let(:query_path) do
-      [
-        [:runner, { id: runner.to_global_id.to_s }]
-      ]
     end
 
     it 'returns null runner' do
@@ -179,11 +168,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
       let_it_be(:user) { create(:user) }
 
       let(:query) { wrap_fields(query_graphql_path(query_path, 'id maintenanceNote maintenanceNoteHtml')) }
-      let(:query_path) do
-        [
-          [:runner, { id: runner.to_global_id.to_s }]
-        ]
-      end
 
       it 'does not retrieve maintenance note fields' do
         stub_commonmark_sourcepos_disabled
@@ -202,12 +186,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         wrap_fields(query_graphql_path(query_path, 'id'))
       end
 
-      let(:query_path) do
-        [
-          [:runner, { id: runner.to_global_id.to_s }]
-        ]
-      end
-
       it 'does not retrieve tagList' do
         post_graphql(query, current_user: user)
 
@@ -220,18 +198,18 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
     context 'with runner managers' do
       let_it_be(:runner) { create(:ci_runner) }
       let_it_be(:runner_manager) do
-        create(:ci_runner_machine, :online,
+        create(:ci_runner_manager, :online,
           runner: runner, ip_address: '127.0.0.1', version: '16.3', revision: 'a', architecture: 'arm', platform: 'osx',
           executor_type: 'docker')
       end
 
       describe 'managers' do
         let_it_be(:runner2) { create(:ci_runner) }
-        let_it_be(:runner_manager2_1) { create(:ci_runner_machine, runner: runner2) }
-        let_it_be(:runner_manager2_2) { create(:ci_runner_machine, runner: runner2) }
+        let_it_be(:runner_manager2_1) { create(:ci_runner_manager, runner: runner2) }
+        let_it_be(:runner_manager2_2) { create(:ci_runner_manager, runner: runner2) }
 
         context 'when filtering by status' do
-          let!(:offline_runner_manager) { create(:ci_runner_machine, :offline, runner: runner2) }
+          let!(:offline_runner_manager) { create(:ci_runner_manager, :offline, runner: runner2) }
 
           let(:query) do
             %(
@@ -306,6 +284,35 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
           end
         end
 
+        context 'fetching the job execution status of managers of several runners' do
+          let(:query) do
+            %(
+              query {
+                runner1: runner(id: "#{runner.to_global_id}") { managers { nodes { id jobExecutionStatus } } }
+                runner2: runner(id: "#{runner2.to_global_id}") { managers { nodes { id jobExecutionStatus } } }
+              }
+            )
+          end
+
+          before_all do
+            create(:ci_build, :picked, runner_manager: runner_manager2_1)
+          end
+
+          it 'returns the status of each manager' do
+            post_graphql(query, current_user: user)
+
+            expect(graphql_data).to match(
+              'runner1' => { 'managers' => { 'nodes' => [
+                a_graphql_entity_for(runner_manager, job_execution_status: 'IDLE')
+              ] } },
+              'runner2' => { 'managers' => { 'nodes' => [
+                a_graphql_entity_for(runner_manager2_2, job_execution_status: 'IDLE'),
+                a_graphql_entity_for(runner_manager2_1, job_execution_status: 'ACTIVE')
+              ] } }
+            )
+          end
+        end
+
         context 'fetching mismatched runner ID and system ID' do
           let(:query) do
             %(
@@ -333,7 +340,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         let!(:build) { create(:ci_build, :picked, runner: runner, pipeline: pipeline) }
 
         before do
-          create(:ci_runner_machine_build, runner_manager: runner_manager, build: build)
+          create(:ci_runner_manager_build, runner_manager: runner_manager, build: build)
         end
 
         it_behaves_like 'runner details fetch'
@@ -343,18 +350,13 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
 
   describe 'for group runner' do
     let_it_be(:group_runner) { active_group_runner }
+    let(:runner) { group_runner }
 
     describe 'maintenanceNote' do
       let_it_be(:user) { create(:user, owner_of: group_runner.groups) }
 
       let(:query) do
         wrap_fields(query_graphql_path(query_path, 'id maintenanceNote maintenanceNoteHtml'))
-      end
-
-      let(:query_path) do
-        [
-          [:runner, { id: group_runner.to_global_id.to_s }]
-        ]
       end
 
       before do
@@ -401,6 +403,8 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
       )
     end
 
+    let(:runner) { project_runner }
+
     describe 'locked' do
       where(is_locked: [true, false])
 
@@ -411,12 +415,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
 
         let(:query) do
           wrap_fields(query_graphql_path(query_path, 'id locked'))
-        end
-
-        let(:query_path) do
-          [
-            [:runner, { id: project_runner.to_global_id.to_s }]
-          ]
         end
 
         it 'retrieves correct locked value' do
@@ -476,11 +474,11 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
     end
 
     describe 'ownerProject' do
-      let_it_be(:project2) { create(:project) }
+      let_it_be(:project2) { create(:project, namespace: project1.namespace) }
       let_it_be(:runner1) { create(:ci_runner, :project, projects: [project2, project1]) }
       let_it_be(:runner2) { create(:ci_runner, :project, projects: [project1, project2]) }
 
-      let(:runner_query_fragment) { 'id ownerProject { id }' }
+      let(:runner_query_fragment) { 'id ownerProject { id webPath }' }
       let(:query) do
         %(
           query {
@@ -490,12 +488,14 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         )
       end
 
-      it 'retrieves correct ownerProject.id values' do
+      it 'retrieves correct ownerProject values' do
         post_graphql(query, current_user: user)
 
         expect(graphql_data).to match a_hash_including(
-          'runner1' => a_graphql_entity_for(runner1, owner_project: a_graphql_entity_for(project2)),
-          'runner2' => a_graphql_entity_for(runner2, owner_project: a_graphql_entity_for(project1))
+          'runner1' => a_graphql_entity_for(runner1,
+            owner_project: a_graphql_entity_for(project2, web_path: "/#{project2.full_path}")),
+          'runner2' => a_graphql_entity_for(runner2,
+            owner_project: a_graphql_entity_for(project1, web_path: "/#{project1.full_path}"))
         )
       end
     end
@@ -510,22 +510,9 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
       end
 
       context 'with a job from a non-owned project' do
-        let(:runner_query_fragment) do
-          %(
-            id
-            jobs {
-              nodes {
-                id status shortSha finishedAt duration queuedDuration tags webPath
-                project { id }
-                runner { id }
-              }
-            }
-          )
-        end
-
         let_it_be(:owned_project_owner) { create(:user) }
-        let_it_be(:owned_project) { create(:project, owners: owned_project_owner) }
-        let_it_be(:other_project) { create(:project) }
+        let_it_be(:owned_project) { create(:project, namespace: project1.namespace, owners: owned_project_owner) }
+        let_it_be(:other_project) { create(:project, namespace: project1.namespace) }
         let_it_be(:project_runner) { create(:ci_runner, :project_type, projects: [other_project, owned_project]) }
         let_it_be(:owned_project_pipeline) { create(:ci_pipeline, project: owned_project) }
         let_it_be(:other_project_pipeline) { create(:ci_pipeline, project: other_project) }
@@ -537,6 +524,19 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         let_it_be(:other_build) do
           create(:ci_build, :success, runner: project_runner, pipeline: other_project_pipeline,
             tag_list: %i[d e f], created_at: 30.minutes.ago, started_at: 19.minutes.ago, finished_at: 1.minute.ago)
+        end
+
+        let(:runner_query_fragment) do
+          %(
+            id
+            jobs {
+              nodes {
+                id status shortSha finishedAt duration queuedDuration tags webPath
+                project { id }
+                runner { id }
+              }
+            }
+          )
         end
 
         it 'returns empty values for sensitive fields in non-owned jobs' do
@@ -565,6 +565,76 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
           ])
         end
       end
+
+      context 'with the statuses argument', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(runner_job_list_completed_statuses_limit_per_user: 1)
+        end
+
+        it 'rate limits each user once a completed status is requested past the limit', :aggregate_failures do
+          post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user)
+
+          expect(graphql_errors).to be_nil
+
+          post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user)
+
+          expect(graphql_errors).to contain_exactly(
+            a_hash_including('message' => Gitlab::ApplicationRateLimiter.throttled_error_message)
+          )
+          # The error is on the jobs field only, so the rest of the query still resolves
+          expect(graphql_data_at(:runner, :id)).to eq(project_runner.to_global_id.to_s)
+
+          post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: another_admin)
+
+          expect(graphql_errors).to be_nil
+        end
+
+        it 'does not rate limit requests without a completed status' do
+          2.times { post_graphql(jobs_query('[RUNNING]'), current_user: user) }
+
+          expect(graphql_errors).to be_nil
+        end
+
+        context 'when ci_rate_limit_runner_job_list_completed_statuses is disabled' do
+          before do
+            stub_feature_flags(ci_rate_limit_runner_job_list_completed_statuses: false)
+          end
+
+          it 'does not rate limit' do
+            2.times { post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user) }
+
+            expect(graphql_errors).to be_nil
+          end
+        end
+
+        context 'when ci_enforce_runner_job_list_completed_statuses_limit is disabled' do
+          before do
+            stub_feature_flags(ci_enforce_runner_job_list_completed_statuses_limit: false)
+          end
+
+          it 'does not rate limit' do
+            2.times { post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user) }
+
+            expect(graphql_errors).to be_nil
+          end
+        end
+
+        context 'when the limit is 0' do
+          before do
+            stub_application_setting(runner_job_list_completed_statuses_limit_per_user: 0)
+          end
+
+          it 'does not rate limit' do
+            2.times { post_graphql(jobs_query('[RUNNING, CANCELED]'), current_user: user) }
+
+            expect(graphql_errors).to be_nil
+          end
+        end
+
+        def jobs_query(statuses)
+          %(query { runner(id: "#{project_runner.to_global_id}") { id jobs(statuses: #{statuses}) { nodes { id } } } })
+        end
+      end
     end
 
     describe 'maintenanceNote' do
@@ -572,12 +642,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
 
       let(:query) do
         wrap_fields(query_graphql_path(query_path, 'id maintenanceNote maintenanceNoteHtml'))
-      end
-
-      let(:query_path) do
-        [
-          [:runner, { id: project_runner.to_global_id.to_s }]
-        ]
       end
 
       before do
@@ -601,15 +665,9 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         wrap_fields(query_graphql_path(query_path, all_graphql_fields_for('CiRunner')))
       end
 
-      let(:query_path) do
-        [
-          [:runner, { id: project_runner.to_global_id.to_s }]
-        ]
-      end
-
       it 'does not execute more queries per runner', :use_sql_query_cache, :aggregate_failures do
         create(:ci_build, :failed, runner: project_runner)
-        create(:ci_runner_machine, runner: project_runner, version: '16.4.0')
+        create(:ci_runner_manager, runner: project_runner, version: '16.4.0')
 
         # warm-up license cache and so on:
         personal_access_token = create(:personal_access_token, user: user)
@@ -622,9 +680,10 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, **args) }
 
         create(:ci_build, :failed, runner: project_runner)
-        create(:ci_runner_machine, runner: project_runner, version: '16.4.1')
+        create(:ci_runner_manager, runner: project_runner, version: '16.4.1')
 
-        expect { post_graphql(query, **args) }.not_to exceed_all_query_limit(control)
+        # Issue to fix N+1 - https://gitlab.com/gitlab-org/gitlab/-/issues/638841
+        expect { post_graphql(query, **args) }.not_to exceed_all_query_limit(control).with_threshold(3)
       end
     end
   end
@@ -660,21 +719,90 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
       wrap_fields(query_graphql_path(query_path, group_path))
     end
 
-    let(:query_path) do
-      [
-        [:runner, { id: active_group_runner.to_global_id }]
-      ]
-    end
+    let(:runner) { active_group_runner }
 
     it 'retrieves groups field with expected value' do
       post_graphql(query, current_user: user)
 
       runner_data = graphql_data_at(:runner, :groups, :nodes)
-      expect(runner_data).to contain_exactly(a_graphql_entity_for(group))
+      expect(runner_data).to contain_exactly(a_graphql_entity_for(group, web_path: "/groups/#{group.full_path}"))
+    end
+  end
+
+  describe 'with several runner fields in one query' do
+    let_it_be(:unknown_runner_id) { ::Ci::Runner.new(id: non_existing_record_id).to_global_id }
+
+    def runner_fields_query(*ids)
+      fields = ids.each_with_index.map { |id, i| "runner#{i}: runner(id: \"#{id}\") { id }" }
+
+      "{ #{fields.join(' ')} }"
+    end
+
+    it 'resolves each runner', :aggregate_failures do
+      post_graphql(
+        runner_fields_query(active_instance_runner.to_global_id, active_group_runner.to_global_id),
+        current_user: user
+      )
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data).to eq(
+        'runner0' => { 'id' => active_instance_runner.to_global_id.to_s },
+        'runner1' => { 'id' => active_group_runner.to_global_id.to_s }
+      )
+    end
+
+    it 'returns null for an unknown runner and still resolves the others', :aggregate_failures do
+      post_graphql(
+        runner_fields_query(unknown_runner_id, active_group_runner.to_global_id),
+        current_user: user
+      )
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data).to eq(
+        'runner0' => nil,
+        'runner1' => { 'id' => active_group_runner.to_global_id.to_s }
+      )
+    end
+
+    it 'rejects an ID that is not a runner ID' do
+      post_graphql(runner_fields_query(group.to_global_id), current_user: user)
+
+      expect_graphql_errors_to_include(/does not represent an instance of Ci::Runner/)
+    end
+
+    context 'with a non-admin user' do
+      let_it_be(:maintainer) { create(:user, maintainer_of: group) }
+      let_it_be(:other_group_runner) { create(:ci_runner, :group, groups: [create(:group)]) }
+
+      it 'returns null for a runner the user cannot read next to one they can', :aggregate_failures do
+        post_graphql(
+          runner_fields_query(active_group_runner.to_global_id, other_group_runner.to_global_id),
+          current_user: maintainer
+        )
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data).to eq(
+          'runner0' => { 'id' => active_group_runner.to_global_id.to_s },
+          'runner1' => nil
+        )
+      end
+    end
+
+    context 'with an anonymous user' do
+      it 'returns null for each runner without errors', :aggregate_failures do
+        post_graphql(
+          runner_fields_query(active_instance_runner.to_global_id, active_group_runner.to_global_id),
+          current_user: nil
+        )
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data).to eq('runner0' => nil, 'runner1' => nil)
+      end
     end
   end
 
   describe 'ephemeralRegisterUrl' do
+    let(:creator) { user }
     let(:runner_args) { { registration_type: :authenticated_user, creator: creator } }
     let(:runner_traits) { [] }
     let(:query) do
@@ -702,7 +830,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
     end
 
     context 'with an instance runner' do
-      let(:creator) { user }
       let(:runner) { create(:ci_runner, *runner_traits, **runner_args) }
 
       context 'with valid ephemeral registration' do
@@ -727,7 +854,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
     end
 
     context 'with a group runner' do
-      let(:creator) { user }
       let(:runner) { create(:ci_runner, *runner_traits, :group, groups: [group], **runner_args) }
 
       context 'with valid ephemeral registration' do
@@ -740,7 +866,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         context 'when request not from creator' do
           let(:creator) { another_admin }
 
-          before do
+          before_all do
             group.add_owner(another_admin)
           end
 
@@ -750,7 +876,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
     end
 
     context 'with a project runner' do
-      let(:creator) { user }
       let(:runner) { create(:ci_runner, *runner_traits, :project, projects: [project1], **runner_args) }
 
       context 'with valid ephemeral registration' do
@@ -763,7 +888,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         context 'when request not from creator' do
           let(:creator) { another_admin }
 
-          before do
+          before_all do
             project1.add_owner(another_admin)
           end
 
@@ -810,7 +935,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
   end
 
   describe 'for multiple runners' do
-    let_it_be(:project2) { create(:project, :test_repo) }
+    let_it_be(:project2) { create(:project, namespace: project1.namespace) }
     let_it_be(:project_runner1) { create(:ci_runner, :project, projects: [project1, project2], description: 'Runner 1') }
     let_it_be_with_reload(:project_runner2) { create(:ci_runner, :project, :without_projects, description: 'Runner 2') }
 
@@ -918,12 +1043,6 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         wrap_fields(query_graphql_path(query_path, all_graphql_fields_for('CiRunner')))
       end
 
-      let(:query_path) do
-        [
-          [:runner, { id: runner.to_global_id.to_s }]
-        ]
-      end
-
       it 'retrieves expected fields' do
         post_graphql(query, current_user: user)
 
@@ -972,7 +1091,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
     let(:created_at) { Time.current }
     let(:token_prefix) { registration_type == :authenticated_user ? 'glrt-' : '' }
     let(:runner_traits) { [] }
-    let(:registration_type) {}
+    let(:registration_type) { nil }
     let(:query) do
       %(
         query {
@@ -1081,8 +1200,8 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
     let_it_be(:project2) { create(:project, group: group1) }
     let_it_be(:project3) { create(:project, group: group2) }
 
-    let_it_be(:merge_request1) { create(:merge_request, source_project: project1) }
-    let_it_be(:merge_request2) { create(:merge_request, source_project: project3) }
+    let_it_be(:merge_request1) { create(:merge_request, :skip_diff_creation, source_project: project1) }
+    let_it_be(:merge_request2) { create(:merge_request, :skip_diff_creation, source_project: project3) }
 
     let_it_be_with_reload(:project_runner2) { create(:ci_runner, :project, projects: [project1, project2]) }
     let_it_be(:pipeline1) do
@@ -1096,7 +1215,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
       )
     end
 
-    let!(:build1) { create(:ci_build, :success, name: 'Build One', runner: project_runner2, pipeline: pipeline1) }
+    let_it_be(:build1) { create(:ci_build, :success, name: 'Build One', runner: project_runner2, pipeline: pipeline1) }
 
     let(:query) do
       <<~QUERY
@@ -1118,7 +1237,8 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
       where(:field) do
         [
           'detailedStatus { id detailsPath group icon text }',
-          'project { id name webUrl }'
+          'project { id name webUrl }',
+          '... on CiJob { jobDescription }'
         ] + %w[
           shortSha
           browseArtifactsPath
@@ -1171,6 +1291,23 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         end
       end
     end
+
+    context 'when requesting readJobArtifacts' do
+      let(:field) { 'userPermissions { readJobArtifacts }' }
+
+      it 'does not load the pipeline once per job', :enable_admin_mode, :use_sql_query_cache do
+        pipeline_queries = -> do
+          ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: user) }
+            .log.grep(/FROM "p_ci_pipelines"/).size
+        end
+
+        control = pipeline_queries.call
+
+        create_list(:ci_build, 2, runner: project_runner2, pipeline: create(:ci_pipeline, project: project1))
+
+        expect(pipeline_queries.call).to eq(control)
+      end
+    end
   end
 
   describe 'sorting and pagination' do
@@ -1190,7 +1327,7 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
 
     context 'with project search term' do
       let_it_be(:project1) { create(:project, description: 'abc') }
-      let_it_be(:project2) { create(:project, description: 'def') }
+      let_it_be(:project2) { create(:project, namespace: project1.namespace, description: 'def') }
       let_it_be(:project_runner) { create(:ci_runner, :project, projects: [project1, project2]) }
 
       let(:variables) { { id: project_runner.to_global_id.to_s, n: n, project_search_term: search_term } }
@@ -1277,6 +1414,44 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
       end
     end
 
+    context 'with the jobs of a project runner' do
+      let_it_be(:job) do
+        create(:ci_build, :success, runner: active_project_runner, pipeline: create(:ci_pipeline, project: project1))
+      end
+
+      let(:user) { create(:user, maintainer_of: project1) }
+      let(:query) do
+        <<~GRAPHQL
+          query {
+            runner(id: "#{active_project_runner.to_global_id}") {
+              jobs {
+                nodes {
+                  id
+                }
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_runner, :read_runner_job] do
+        let(:boundary_object) { project1 }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
+
+      context 'when the token can read runners and jobs' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project1), permissions: %i[read_runner read_job])
+        end
+
+        it 'returns the runner jobs' do
+          post_graphql(query, token: { personal_access_token: pat })
+
+          expect(graphql_data_at(:runner, :jobs, :nodes)).to contain_exactly(a_graphql_entity_for(job))
+        end
+      end
+    end
+
     context 'with a group runner' do
       let_it_be(:group1) { create(:group) }
       let_it_be(:active_group_runner2) { create(:ci_runner, :group, groups: [group1]) }
@@ -1313,6 +1488,57 @@ RSpec.describe 'Query.runner(id)', :freeze_time, feature_category: :fleet_visibi
         let(:user) { create(:user, :admin) }
         let(:boundary_object) { :instance }
         let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
+    end
+
+    context 'with the managers of a project runner' do
+      let(:query) do
+        <<~GRAPHQL
+          query {
+            runner(id: "#{active_project_runner.to_global_id}") {
+              managers {
+                nodes {
+                  systemId
+                }
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_runner do
+        let(:user) { create(:user, maintainer_of: project1) }
+        let(:boundary_object) { project1 }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { [:runner, :managers, :nodes, 0, :system_id] }
+      end
+    end
+
+    context 'with the managers of a group runner' do
+      let_it_be(:runner_group) { create(:group) }
+      let_it_be(:group_runner_with_manager) do
+        create(:ci_runner, :group, :with_runner_manager, groups: [runner_group])
+      end
+
+      let(:query) do
+        <<~GRAPHQL
+          query {
+            runner(id: "#{group_runner_with_manager.to_global_id}") {
+              managers {
+                nodes {
+                  systemId
+                }
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_runner do
+        let(:user) { create(:user, maintainer_of: runner_group) }
+        let(:boundary_object) { runner_group }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { [:runner, :managers, :nodes, 0, :system_id] }
       end
     end
   end

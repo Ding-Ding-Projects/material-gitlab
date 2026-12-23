@@ -24,59 +24,75 @@ describe('Search Suggestion', () => {
 
   const findGlSearchSuggestion = () => wrapper.findComponent(GlFilteredSearchSuggestion);
 
-  it.each`
+  describe.each`
     selected
     ${true}
     ${false}
-  `('renders search suggestions as expected when selected is $selected', ({ selected }) => {
-    createWrapper({ selected });
+  `('when selected is $selected', ({ selected }) => {
+    beforeEach(() => {
+      createWrapper({ selected });
+    });
 
-    const { text, value } = defaultProps;
-    expect(wrapper.findByText(text).exists()).toBe(true);
-    expect(findGlSearchSuggestion().props('value')).toBe(value);
-    expect(wrapper.findComponent(GlIcon).classes('gl-invisible')).toBe(!selected);
+    it('renders search suggestions as expected', () => {
+      const { text, value } = defaultProps;
+      expect(wrapper.findByText(text).exists()).toBe(true);
+      expect(findGlSearchSuggestion().props('value')).toBe(value);
+      expect(wrapper.findComponent(GlIcon).classes('gl-invisible')).toBe(!selected);
+    });
   });
 
-  it.each`
-    truncate
-    ${true}
-    ${false}
-  `('truncates the text when `truncate` property is $truncate', ({ truncate }) => {
-    createWrapper({ truncate });
-    expect(wrapper.findComponent(GlTruncate).exists()).toBe(truncate);
+  describe('when `truncate` property is true', () => {
+    beforeEach(() => {
+      createWrapper({ truncate: true });
+    });
+
+    it('renders the truncate component as the property dictates', () => {
+      expect(wrapper.findComponent(GlTruncate).exists()).toBe(true);
+    });
+
+    it('passes the text to the truncate component', () => {
+      const { text } = defaultProps;
+      expect(wrapper.findComponent(GlTruncate).props('text')).toBe(text);
+    });
   });
 
-  it('truncates the text when `truncate` property is $truncate', () => {
-    createWrapper({ truncate: true });
+  describe('when `truncate` property is false', () => {
+    beforeEach(() => {
+      createWrapper({ truncate: false });
+    });
 
-    const { text } = defaultProps;
-    expect(wrapper.findComponent(GlTruncate).props('text')).toBe(text);
+    it('renders the truncate component as the property dictates', () => {
+      expect(wrapper.findComponent(GlTruncate).exists()).toBe(false);
+    });
   });
 
   describe('tooltip', () => {
     const findTooltipIcon = () => wrapper.findByTestId('tooltip-icon');
 
-    it('shows tooltip icon when tooltipText is provided', () => {
-      const tooltipText = 'Help text';
+    describe('when tooltipText is provided', () => {
+      let tooltipText;
+      let tooltip;
 
-      createWrapper({ tooltipText });
+      beforeEach(() => {
+        tooltipText = 'Help text';
+        createWrapper({ tooltipText });
+        tooltip = getBinding(findTooltipIcon().element, 'gl-tooltip');
+      });
 
-      const tooltip = getBinding(findTooltipIcon().element, 'gl-tooltip');
-      expect(tooltip).toBeDefined();
-      expect(findTooltipIcon().attributes('title')).toBe(tooltipText);
+      it('shows tooltip icon', () => {
+        expect(tooltip).toBeDefined();
+        expect(findTooltipIcon().attributes('title')).toBe(tooltipText);
+      });
     });
 
-    it('hides tooltip icon when tooltipText is empty', () => {
-      createWrapper();
-      expect(findTooltipIcon().exists()).toBe(false);
-    });
+    describe('when tooltipText is empty', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-    it('configures tooltip with viewport boundary', () => {
-      const tooltipText = 'Help text';
-      createWrapper({ tooltipText });
-
-      const tooltip = getBinding(findTooltipIcon().element, 'gl-tooltip');
-      expect(tooltip.value).toEqual({ boundary: 'viewport' });
+      it('hides tooltip icon', () => {
+        expect(findTooltipIcon().exists()).toBe(false);
+      });
     });
   });
 });

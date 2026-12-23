@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Groups::Security::PoliciesController, type: :request, feature_category: :security_policy_management do
   let_it_be_with_reload(:user) { create(:user) }
-  let_it_be(:group) { create(:group, developers: user) }
+  let_it_be_with_reload(:group) { create(:group, developers: user) }
   let_it_be(:policy_management_project) { create(:project, :small_repo, namespace: group) }
   let(:policy) { build(:scan_execution_policy) }
   let_it_be(:policy_configuration) do
@@ -99,20 +99,10 @@ RSpec.describe Groups::Security::PoliciesController, type: :request, feature_cat
           expect(response).to render_template(:edit)
 
           app = Nokogiri::HTML.parse(response.body).at_css('div#js-group-policy-builder-app')
-          yaml_path = "/#{policy_management_project.full_path}/-/blob/master/.gitlab/security-policies/policy.yml"
-
           expect(app.attributes['data-policy'].value).to eq(policy.to_json)
           expect(app.attributes['data-policy-type'].value).to eq('scan_execution_policy')
-          expect(app.attributes['data-assigned-policy-project'].value).to eq({
-            id: policy_management_project.to_gid.to_s,
-            name: policy_management_project.name,
-            full_path: policy_management_project.full_path,
-            branch: policy_management_project.default_branch_or_main,
-            policy_yaml_has_syntax_errors: 'false',
-            policy_yaml_missing: 'false',
-            policy_yaml_path: yaml_path
-          }.to_json)
-          expect(app.attributes['data-disable-scan-policy-update'].value).to eq('false')
+          expect(app.attributes['data-assigned-policy-project']).to be_nil
+          expect(app.attributes['data-disable-scan-policy-update']).to be_nil
           expect(app.attributes['data-policies-path'].value).to eq(
             "/groups/#{group.full_path}/-/security/policies"
           )
@@ -195,9 +185,11 @@ RSpec.describe Groups::Security::PoliciesController, type: :request, feature_cat
 
               expect(response).to redirect_to(project_path(policy_management_project))
               expect(flash[:alert]).to eq(
-                _("Policy management project does not have any policies in %{policy_path}") % {
+                format(
+                  _("Policy management project does not have any policies in %{policy_path}"),
                   policy_path: ::Security::OrchestrationPolicyConfiguration::POLICY_PATH
-                })
+                )
+              )
             end
           end
 
@@ -260,10 +252,172 @@ RSpec.describe Groups::Security::PoliciesController, type: :request, feature_cat
           expect(response).to render_template(:index)
         end
 
-        it 'pushes security_attributes_policy_scope feature flag' do
+        it 'pushes dependency_firewall_access feature flag' do
           request
 
-          expect(response.body).to have_pushed_frontend_feature_flags(securityAttributesPolicyScope: true)
+          expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAccess: true)
+        end
+
+        context 'when dependency_firewall_access is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_access: false)
+          end
+
+          it 'pushes dependency_firewall_access feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAccess: false)
+          end
+        end
+
+        context 'when dependency_firewall_access is enabled only for an unrelated group' do
+          before do
+            stub_feature_flags(dependency_firewall_access: create(:group))
+          end
+
+          it 'pushes dependency_firewall_access feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAccess: false)
+          end
+        end
+
+        context 'when dependency_firewall_access is enabled only for the group' do
+          before do
+            stub_feature_flags(dependency_firewall_access: group)
+          end
+
+          it 'pushes dependency_firewall_access feature flag as enabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAccess: true)
+          end
+        end
+
+        it 'pushes dependency_firewall_package_version feature flag' do
+          request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallPackageVersion: true)
+        end
+
+        context 'when dependency_firewall_package_version is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_package_version: false)
+          end
+
+          it 'pushes dependency_firewall_package_version feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallPackageVersion: false)
+          end
+        end
+
+        context 'when dependency_firewall_package_version is enabled only for an unrelated group' do
+          before do
+            stub_feature_flags(dependency_firewall_package_version: create(:group))
+          end
+
+          it 'pushes dependency_firewall_package_version feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallPackageVersion: false)
+          end
+        end
+
+        context 'when dependency_firewall_package_version is enabled only for the group' do
+          before do
+            stub_feature_flags(dependency_firewall_package_version: group)
+          end
+
+          it 'pushes dependency_firewall_package_version feature flag as enabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallPackageVersion: true)
+          end
+        end
+
+        it 'pushes dependency_firewall_age_rule feature flag' do
+          request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAgeRule: true)
+        end
+
+        context 'when dependency_firewall_age_rule is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_age_rule: false)
+          end
+
+          it 'pushes dependency_firewall_age_rule feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAgeRule: false)
+          end
+        end
+
+        context 'when dependency_firewall_age_rule is enabled only for an unrelated group' do
+          before do
+            stub_feature_flags(dependency_firewall_age_rule: create(:group))
+          end
+
+          it 'pushes dependency_firewall_age_rule feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAgeRule: false)
+          end
+        end
+
+        context 'when dependency_firewall_age_rule is enabled only for the group' do
+          before do
+            stub_feature_flags(dependency_firewall_age_rule: group)
+          end
+
+          it 'pushes dependency_firewall_age_rule feature flag as enabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAgeRule: true)
+          end
+        end
+
+        it 'pushes dependency_firewall_fallback_behavior feature flag' do
+          request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallFallbackBehavior: true)
+        end
+
+        context 'when dependency_firewall_fallback_behavior is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_fallback_behavior: false)
+          end
+
+          it 'pushes dependency_firewall_fallback_behavior feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallFallbackBehavior: false)
+          end
+        end
+
+        context 'when dependency_firewall_fallback_behavior is enabled only for an unrelated group' do
+          before do
+            stub_feature_flags(dependency_firewall_fallback_behavior: create(:group))
+          end
+
+          it 'pushes dependency_firewall_fallback_behavior feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallFallbackBehavior: false)
+          end
+        end
+
+        context 'when dependency_firewall_fallback_behavior is enabled only for the group' do
+          before do
+            stub_feature_flags(dependency_firewall_fallback_behavior: group)
+          end
+
+          it 'pushes dependency_firewall_fallback_behavior feature flag as enabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallFallbackBehavior: true)
+          end
         end
 
         it_behaves_like 'tracks govern usage event', 'security_policies'
@@ -292,7 +446,7 @@ RSpec.describe Groups::Security::PoliciesController, type: :request, feature_cat
     let(:request) { get schema_group_security_policies_url(group) }
 
     let(:expected_json) do
-      Gitlab::Json.parse(
+      ::Gitlab::Json::SafeParser.parse(
         File.read(
           Rails.root.join(
             Security::OrchestrationPolicyConfiguration::POLICY_SCHEMA_PATH
@@ -304,7 +458,7 @@ RSpec.describe Groups::Security::PoliciesController, type: :request, feature_cat
     context 'with authorized user' do
       context 'when feature is licensed' do
         let(:expected_json) do
-          Gitlab::Json.parse(
+          ::Gitlab::Json::SafeParser.parse(
             File.read(
               Rails.root.join(
                 Security::OrchestrationPolicyConfiguration::POLICY_SCHEMA_PATH
@@ -338,6 +492,101 @@ RSpec.describe Groups::Security::PoliciesController, type: :request, feature_cat
       end
 
       it_behaves_like 'an anonymous user'
+    end
+  end
+
+  describe 'dependency firewall policy pages' do
+    let(:policy) { build(:dependency_firewall_policy) }
+
+    before do
+      allow_next_instance_of(Repository) do |repository|
+        allow(repository).to receive(:blob_data_at).and_return({ dependency_firewall_policy: [policy] }.to_yaml)
+      end
+    end
+
+    shared_examples 'a page gated by dependency_firewall_access' do
+      context 'when dependency_firewall_access is enabled' do
+        it 'renders the page' do
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when dependency_firewall_access is disabled' do
+        before do
+          stub_feature_flags(dependency_firewall_access: false)
+        end
+
+        it 'returns 404' do
+          request
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+
+    describe 'GET #new' do
+      let(:request) { get new_group_security_policy_url(group, type: 'dependency_firewall_policy') }
+
+      it_behaves_like 'a page gated by dependency_firewall_access'
+
+      context 'when the group is monitoring the dependency firewall without the security policies licence',
+        :saas_dependency_firewall do
+        include Security::PolicyAvailabilityHelpers
+
+        before do
+          stub_dependency_firewall_monitoring(group)
+        end
+
+        it 'renders the page' do
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when dependency_firewall_access is disabled and another policy type is requested' do
+        before do
+          stub_feature_flags(dependency_firewall_access: false)
+        end
+
+        it 'renders the page' do
+          get new_group_security_policy_url(group, type: 'scan_execution_policy')
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'with a continue path' do
+        let(:continue_to) { group_security_dependency_firewall_path(group) }
+
+        before do
+          get new_group_security_policy_url(group, type: 'dependency_firewall_policy', continue: { to: continue_to })
+        end
+
+        it 'links Cancel to the continue path' do
+          app = Nokogiri::HTML.parse(response.body).at_css('div#js-group-policy-builder-app')
+
+          expect(app.attributes['data-policies-path'].value).to eq(continue_to)
+        end
+
+        context 'when the continue path is external' do
+          let(:continue_to) { 'https://evil.example/path' }
+
+          it 'links Cancel to the policies list' do
+            app = Nokogiri::HTML.parse(response.body).at_css('div#js-group-policy-builder-app')
+
+            expect(app.attributes['data-policies-path'].value).to eq(group_security_policies_path(group))
+          end
+        end
+      end
+    end
+
+    describe 'GET #edit' do
+      let(:request) { get edit_group_security_policy_url(group, id: policy[:name], type: 'dependency_firewall_policy') }
+
+      it_behaves_like 'a page gated by dependency_firewall_access'
     end
   end
 end

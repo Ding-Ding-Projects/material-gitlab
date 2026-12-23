@@ -11,9 +11,12 @@ RSpec.shared_context 'with pipeline policy context' do
     )
   end
 
+  # Override when the spec's requesting project differs from `project` (e.g. nested includes).
+  let(:pipeline_policy_context_project) { project }
+
   let(:pipeline_policy_context) do
     Gitlab::Ci::Pipeline::ExecutionPolicies::PipelineContext.new(
-      project: project,
+      project: pipeline_policy_context_project,
       source: command.source,
       current_user: command.current_user,
       ref: command.ref,

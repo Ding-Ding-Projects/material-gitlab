@@ -62,12 +62,27 @@ graph LR
 
 This replication was restricted only to a few attributes that are needed from each model:
 
-- From `Namespace` we replicate `traversal_ids`.
-- From `Project` we replicate only the `namespace_id`, which represents the group which the project belongs to.
+- From `Namespace` we replicate `traversal_ids` and `organization_id`.
+- From `Project` we replicate `namespace_id` and `organization_id`.
+
+### Sec mirrored tables
+
+The `sec` database, split from `main` later than `ci`, has the same problem: it cannot join to
+the `namespaces` and `projects` tables.
+The same solution applies here, using two mirrored tables:
+
+- `sec_namespace_mirrors`, a mirror of `namespaces`.
+- `sec_project_mirrors`, a mirror of `projects`.
+
+The same sync event tables and Sidekiq workers described on this page update the `ci` and `sec`
+mirror tables together, replicating the same attributes.
+Each mirror database marks its own `*_synced` column on the event row, so a failure while writing
+one mirror does not stop the others, and the job is retried for the failed mirror.
+An event row is deleted once every active mirror has marked it.
 
 ## Keeping the CI mirrored tables in sync with the source tables
 
-We must care about two type 3 events to keep
+We must care about three types of events to keep
 the source and the target tables in sync:
 
 1. Creation of new namespaces or projects.
@@ -142,14 +157,27 @@ ci_project_mirrors:
 ## Consistency Checking
 
 To make sure that both syncing mechanisms work as expected, we deploy
-two extra worker jobs, triggered by cron jobs every few minutes:
+four extra worker jobs, triggered by cron jobs every few minutes:
 
 1. `Database::CiNamespaceMirrorsConsistencyCheckWorker`
 1. `Database::CiProjectMirrorsConsistencyCheckWorker`
+1. `Database::SecNamespaceMirrorsConsistencyCheckWorker`
+1. `Database::SecProjectMirrorsConsistencyCheckWorker`
 
 These jobs:
 
 1. Scan both of the source tables on the `main` database, using a cursor.
-1. Compare the items in the `namespaces` and `projects` with the target tables on the `ci` database.
+1. Compare the items in the `namespaces` and `projects` with the mirror tables on the
+   `ci` or `sec` database.
 1. Report the items that are not in sync to Kibana and Prometheus.
 1. Corrects any discrepancies.
+
+Each job keeps its own cursor, so the `ci` and `sec` checks progress independently.
+When the source record exists, a mismatch is corrected with a new row in
+`namespaces_sync_events` or `projects_sync_events`. That resyncs every mirror of the
+record, not only the mirror that drifted, and creates a mirror row that is missing.
+A mirror row whose source record is gone is deleted instead.
+
+The CI mirrored tables are eventually consistent with the source tables.
+Do not use them as the final input to an authorization decision.
+For more information, see [hierarchy consistency](../namespaces.md#hierarchy-consistency).

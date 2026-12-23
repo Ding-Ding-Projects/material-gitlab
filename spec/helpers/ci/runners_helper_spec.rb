@@ -3,9 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
-  let_it_be(:admin_user) { create(:user, :admin) }
   let_it_be(:non_admin_user) { create(:user) }
   let_it_be(:user) { non_admin_user }
+
+  let(:admin_user) { build_stubbed(:user, :admin) }
 
   before do
     allow(helper).to receive(:current_user).and_return(user)
@@ -20,7 +21,7 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
   end
 
   describe '#admin_runners_app_data', :enable_admin_mode do
-    let_it_be(:user) { admin_user }
+    let(:user) { admin_user }
 
     subject(:data) { helper.admin_runners_app_data }
 
@@ -51,7 +52,7 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
   end
 
   describe '#admin_runners_fleet_dashboard_data', :enable_admin_mode do
-    let_it_be(:user) { admin_user }
+    let(:user) { admin_user }
 
     subject(:data) { helper.admin_runners_fleet_dashboard_data }
 
@@ -98,7 +99,7 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
     end
 
     before do
-      allow(helper).to receive(:can?).with(user, :admin_group, parent).and_return(true)
+      stub_ability(user, parent, admin_group: true)
     end
 
     it 'returns group data for top level group' do
@@ -132,7 +133,7 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
     end
 
     it 'returns groups data for child group with no access to parent' do
-      allow(helper).to receive(:can?).with(user, :admin_group, parent).and_return(false)
+      stub_ability(user, parent, admin_group: false)
 
       result = {
         group_id: group.id,
@@ -165,32 +166,16 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
   end
 
   describe '#group_runners_data_attributes' do
-    let(:group) { create(:group) }
+    let(:group) { build_stubbed(:group) }
 
-    context 'when user can register group runners' do
-      before do
-        allow(helper).to receive(:can?).with(user, :register_group_runners, group).and_return(true)
-      end
-
-      it 'returns group data to render a runner list' do
-        expect(helper.group_runners_data_attributes(group)).to include(
-          group_id: group.id,
-          group_full_path: group.full_path,
-          runner_install_help_page: 'https://docs.gitlab.com/runner/install/',
-          online_contact_timeout_secs: 7200,
-          stale_timeout_secs: 604800
-        )
-      end
-    end
-
-    context 'when user cannot register group runners' do
-      before do
-        allow(helper).to receive(:can?).with(user, :register_group_runners, group).and_return(false)
-      end
-
-      it 'returns empty registration token' do
-        expect(helper.group_runners_data_attributes(group)).not_to include(registration_token: group.runners_token)
-      end
+    it 'returns group data to render a runner list' do
+      expect(helper.group_runners_data_attributes(group)).to include(
+        group_id: group.id,
+        group_full_path: group.full_path,
+        runner_install_help_page: 'https://docs.gitlab.com/runner/install/',
+        online_contact_timeout_secs: 7200,
+        stale_timeout_secs: 604800
+      )
     end
   end
 
@@ -272,12 +257,12 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
   describe '#toggle_shared_runners_settings_data' do
     let_it_be(:group) { create(:group) }
 
-    let(:project_with_runners) { create(:project, namespace: group, shared_runners_enabled: true) }
-    let(:project_without_runners) { create(:project, namespace: group, shared_runners_enabled: false) }
+    let(:project_with_runners) { build_stubbed(:project, namespace: group, shared_runners_enabled: true) }
+    let(:project_without_runners) { build_stubbed(:project, namespace: group, shared_runners_enabled: false) }
 
     context 'when project has runners' do
       it 'returns the correct value for is_enabled' do
-        allow(helper).to receive(:can?).with(user, :admin_group, group).and_return(false)
+        stub_ability(user, group, admin_group: false)
 
         data = helper.toggle_shared_runners_settings_data(project_with_runners)
 
@@ -291,7 +276,7 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
 
     context 'when group can be configured by user' do
       it 'returns values to configure group' do
-        allow(helper).to receive(:can?).with(user, :admin_group, group).and_return(true)
+        stub_ability(user, group, admin_group: true)
 
         data = helper.toggle_shared_runners_settings_data(project_with_runners)
 
@@ -316,7 +301,7 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
       end
 
       it 'returns false for is_disabled_and_unoverridable when project has no group' do
-        project = create(:project)
+        project = build_stubbed(:project)
 
         data = helper.toggle_shared_runners_settings_data(project)
         expect(data[:is_disabled_and_unoverridable]).to eq("false")
@@ -332,8 +317,8 @@ RSpec.describe Ci::RunnersHelper, feature_category: :fleet_visibility do
 
       with_them do
         it 'returns the override runner status for project with group' do
-          group = create(:group, shared_runners_setting)
-          project = create(:project, group: group, shared_runners_enabled: false)
+          group = build_stubbed(:group, shared_runners_setting)
+          project = build_stubbed(:project, group: group, shared_runners_enabled: false)
 
           data = helper.toggle_shared_runners_settings_data(project)
           expect(data[:is_disabled_and_unoverridable]).to eq(is_disabled_and_unoverridable)

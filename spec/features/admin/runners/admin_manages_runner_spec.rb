@@ -108,7 +108,7 @@ RSpec.describe "Admin manages runner in admin section", :js, feature_category: :
 
       it 'contains name of correct project' do
         expect(page).to have_content(project1.full_name)
-        expect(page).not_to have_content(project2.full_name)
+        expect(page).to have_no_content(project2.full_name)
       end
     end
 

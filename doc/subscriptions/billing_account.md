@@ -1,7 +1,7 @@
 ---
-stage: Fulfillment
-group: Subscription Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Monetization
+group: Subscription Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Change billing account data and payment methods, pay for invoices, and link your GitLab account in the Customers Portal.
 title: Manage billing account
 ---
@@ -13,11 +13,11 @@ and access your billing details and contact information.
 <!-- vale gitlab_base.OxfordComma = YES -->
 
 If you made your purchase through an authorized reseller, you must contact them directly to make changes to your subscription.
-For more information, see [customers that purchased through a reseller](#subscription-purchased-through-a-reseller).
+For more information, see customers that purchased through a reseller.
 
 ## Sign in to Customers Portal
 
-You can sign in to Customers Portal either with your GitLab.com account or a one-time sign-in link sent to your email (if you have not yet [linked your Customers Portal account to your GitLab.com account](#link-a-gitlabcom-account)).
+You can sign in to Customers Portal either with your GitLab.com account or a one-time sign-in link sent to your email (if you have not yet linked your Customers Portal account to your GitLab.com account).
 
 > [!note]
 > If you created a user account for Customers Portal with your GitLab.com account, sign in with this account.
@@ -49,8 +49,8 @@ if required.
 
 ## Change profile owner information
 
-The profile owner's email address is used for the [Customers Portal legacy sign-in](#sign-in-to-customers-portal).
-If the profile owner is also a [billing account manager](#subscription-and-billing-contacts),
+The profile owner's email address is used for the Customers Portal legacy sign-in.
+If the profile owner is also a billing account manager,
 their personal details are used on invoices, and for license and subscription-related emails.
 
 To change profile details, including name and email address:
@@ -148,21 +148,15 @@ To change the billing contact:
 1. Sign in to [Customers Portal](https://customers.gitlab.com/customers/sign_in).
 1. In the left sidebar, select **Billing account settings**.
 1. Scroll to the **Company information** section, then to **Billing contact**.
-
    - To change your billing contact to your subscription contact:
-
      1. Select **Billing contact is the same as subscription contact**.
      1. Select **Save changes**.
-
    - To change your billing contact to a different billing account manager:
-
      1. Clear the **Billing contact is the same as subscription contact** checkbox.
      1. Select a different billing account manager from the **User** dropdown list.
      1. Edit the contact details.
      1. Select **Save changes**.
-
    - To change your billing contact to a custom contact:
-
      1. Clear the **Billing contact is the same as subscription contact** checkbox.
      1. Select **Enter a custom contact** from the **User** dropdown list.
      1. Enter the contact details.
@@ -198,6 +192,24 @@ method as the default:
 
 You cannot delete your default payment method directly through Customers Portal. To delete a default payment method, [contact our Billing team](https://customers.gitlab.com/contact_us) for assistance.
 
+## View invoices
+
+You can view the invoices associated with a subscription.
+The invoice list includes the following information:
+
+- **ID**: The unique identifier of the invoice.
+- **Status**: The payment status of the invoice (**Paid** or **Unpaid**).
+- **Date**: The date the invoice was issued.
+- **Amount**: The total amount of the invoice.
+- **Amount due**: The amount that remains to be paid.
+- **Due date**: The date by which you must pay the invoice.
+
+To view your invoices:
+
+1. Sign in to [Customers Portal](https://customers.gitlab.com/customers/sign_in).
+1. In the left sidebar, select **Invoices**.
+1. To view a specific invoice, select the invoice ID.
+
 ## Pay for an invoice
 
 You can pay for your invoices in Customers Portal with a credit card.
@@ -211,6 +223,16 @@ To pay for an invoice:
 
 If you would like to use an alternative payment method,
 [contact our Billing team](https://customers.gitlab.com/contact_us#contact-billing-team).
+
+## Download an invoice
+
+You can download your invoices as PDF files.
+
+To download an invoice:
+
+1. Sign in to [Customers Portal](https://customers.gitlab.com/customers/sign_in).
+1. In the left sidebar, select **Invoices**.
+1. On the invoice you want to download, select **Download as PDF** ({{< icon name="download" >}}).
 
 ## Link a GitLab.com account
 
@@ -231,12 +253,12 @@ you must use your GitLab.com account to create a user account for a new Customer
 
 If you want to change subscription contacts, you can instead do either of the following:
 
-- [Change the billing contact](#change-your-billing-contact).
-- [Change the subscription contact](#change-your-subscription-contact).
+- Change the billing contact.
+- Change the subscription contact.
 
 If you have a legacy Customers Portal profile that is not linked to a GitLab.com account, you may still
 [sign in](https://customers.gitlab.com/customers/sign_in?legacy=true) using a one-time sign-in link sent to your email.
-However, you should [create](https://gitlab.com/users/sign_up) and [link a GitLab.com account](#change-the-linked-account)
+However, you should [create](https://gitlab.com/users/sign_up) and link a GitLab.com account
 to ensure continued access to Customers Portal.
 
 To change the GitLab.com account linked to your Customers Portal profile:
@@ -284,7 +306,7 @@ You can use the following template for the Support request:
 ```plaintext
 Hi Support,
 
-Please update subscription ownership for my subscription/billing account. I confirm that I am not able to make this change in the Customers Portal. Here are the relevant details:
+Please update subscription ownership for my subscription/billing account. I confirm that I can't make this change in the Customers Portal. Here are the relevant details:
 
 - Old subscription contact's email address:
 - New subscription contact's email address:
@@ -336,14 +358,14 @@ After your subscription order is processed, you will receive several emails:
 If the billing account manager's email is linked to contacts with different first or last names,
 you will be prompted to update the name.
 
-If you are the billing account manager, follow the instructions to [update your personal profile](#change-profile-owner-information).
+If you are the billing account manager, follow the instructions to update your personal profile.
 
 If you are not the billing account manager, notify them to update their personal profile.
 
 ### Subscription contact is no longer account manager
 
 If the subscription contact is no longer a billing account manager, you will be prompted to select a new contact.
-Follow the instructions to [change your subscription contact](#change-your-subscription-contact).
+Follow the instructions to change your subscription contact.
 
 ### Error: `Email has already been taken`
 

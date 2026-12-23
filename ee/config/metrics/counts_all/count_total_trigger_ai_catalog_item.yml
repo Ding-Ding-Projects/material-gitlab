@@ -1,9 +1,9 @@
 ---
 key_path: counts.count_total_trigger_ai_catalog_item
 description: Count of AI catalog item (agent or flow) executions.
-product_group: workflow_catalog
+product_group: ai_catalog
 product_categories:
-- workflow_catalog
+- ai_catalog_curation
 performance_indicator_type: []
 value_type: number
 status: active

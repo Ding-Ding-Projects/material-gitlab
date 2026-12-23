@@ -3,20 +3,22 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
-  shared_examples "valid runtime" do |runtime, max_threads|
+  subject(:runtime) { described_class }
+
+  shared_examples "valid runtime" do |runtime_name, max_threads|
     it "identifies itself" do
-      expect(subject.identify).to eq(runtime)
-      expect(subject.public_send("#{runtime}?")).to be(true)
+      expect(runtime.identify).to eq(runtime_name)
+      expect(runtime.public_send("#{runtime_name}?")).to be(true)
     end
 
     it "does not identify as others" do
-      (described_class::AVAILABLE_RUNTIMES - [runtime]).each do |runtime|
-        expect(subject.public_send("#{runtime}?")).to eq(false)
+      (described_class::AVAILABLE_RUNTIMES - [runtime_name]).each do |other|
+        expect(runtime.public_send("#{other}?")).to be(false)
       end
     end
 
     it "reports its maximum concurrency" do
-      expect(subject.max_threads).to eq(max_threads)
+      expect(runtime.max_threads).to eq(max_threads)
     end
   end
 
@@ -29,54 +31,52 @@ RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
   context "when unknown" do
     describe '.identify' do
       it "raises an exception when trying to identify" do
-        expect { subject.identify }.to raise_error(subject::UnknownProcessError)
+        expect { runtime.identify }.to raise_error(runtime::UnknownProcessError)
       end
     end
 
     describe '.safe_identify' do
       it "returns nil" do
-        expect(subject.safe_identify).to be_nil
+        expect(runtime.safe_identify).to be_nil
       end
     end
   end
 
   context 'with Puma' do
     before do
-      stub_const('::Puma::Server', double)
+      stub_const('::Puma::Server', Class.new)
     end
 
     describe '.puma?' do
       it 'returns true' do
-        expect(subject.puma?).to be true
+        expect(runtime.puma?).to be true
       end
     end
   end
 
   context "on multiple matches" do
     before do
-      stub_const('::Puma::Server', double)
-      stub_const('::Rails::Console', double)
+      stub_const('::Puma::Server', Class.new)
+      stub_const('::Rails::Console', Class.new)
     end
 
     describe '.identify' do
       it "raises an exception when trying to identify" do
-        expect { subject.identify }.to raise_error(subject::AmbiguousProcessError)
+        expect { runtime.identify }.to raise_error(runtime::AmbiguousProcessError)
       end
     end
 
     describe '.safe_identify' do
       it "returns nil" do
-        expect(subject.safe_identify).to be_nil
+        expect(runtime.safe_identify).to be_nil
       end
     end
   end
 
   # Puma has no cli_config method unless `puma/cli` is required
   context "puma without cli_config" do
-    let(:puma_type) { double('::Puma') }
-
     before do
-      stub_const('::Puma', puma_type)
+      stub_const('::Puma', Module.new)
       allow(described_class).to receive(:puma?).and_return(true)
     end
 
@@ -84,13 +84,14 @@ RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
   end
 
   context "puma with cli_config" do
-    let(:puma_type) { double('::Puma') }
+    let(:puma_type) { Module.new }
     let(:max_workers) { 2 }
 
     before do
       stub_const('::Puma', puma_type)
       allow(described_class).to receive(:puma?).and_return(true)
-      allow(puma_type).to receive_message_chain(:cli_config, :options).and_return(max_threads: 2, workers: max_workers)
+      config = Struct.new(:options).new({ max_threads: 2, workers: max_workers })
+      puma_type.define_singleton_method(:cli_config) { config }
     end
 
     it_behaves_like "valid runtime", :puma, 3 + Gitlab::ActionCable::Config.worker_pool_size
@@ -123,12 +124,11 @@ RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
   end
 
   context "sidekiq" do
-    let(:sidekiq_type) { double('::Sidekiq') }
+    let(:sidekiq_type) { class_double(Sidekiq) }
 
     before do
       stub_const('::Sidekiq', sidekiq_type)
-      allow(sidekiq_type).to receive(:server?).and_return(true)
-      allow(sidekiq_type).to receive(:default_configuration).and_return({ concurrency: 2 })
+      allow(sidekiq_type).to receive_messages(server?: true, default_configuration: { concurrency: 2 })
     end
 
     it_behaves_like "valid runtime", :sidekiq, 2
@@ -140,7 +140,7 @@ RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
 
   context "console" do
     before do
-      stub_const('::Rails::Console', double('::Rails::Console'))
+      stub_const('::Rails::Console', Class.new)
     end
 
     it_behaves_like "valid runtime", :console, 1
@@ -164,7 +164,7 @@ RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
 
   context "geo log cursor" do
     before do
-      stub_const('::GeoLogCursorOptionParser', double('::GeoLogCursorOptionParser'))
+      stub_const('::GeoLogCursorOptionParser', Class.new)
     end
 
     it_behaves_like "valid runtime", :geo_log_cursor, 1
@@ -172,7 +172,7 @@ RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
 
   context "rails runner" do
     before do
-      stub_const('::Rails::Command::RunnerCommand', double('::Rails::Command::RunnerCommand'))
+      stub_const('::Rails::Command::RunnerCommand', Class.new)
     end
 
     it_behaves_like "valid runtime", :rails_runner, 1

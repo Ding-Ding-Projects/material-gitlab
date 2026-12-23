@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Conversation::Message, feature_category: :duo_chat do
+RSpec.describe Ai::Conversation::Message, feature_category: :chat_engine do
   using RSpec::Parameterized::TableSyntax
 
   subject(:message) { create(:ai_conversation_message) }

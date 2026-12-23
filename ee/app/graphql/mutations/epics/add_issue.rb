@@ -8,6 +8,8 @@ module Mutations
       include Mutations::ResolvesIssuable
 
       authorize :admin_epic_relation
+      authorize_granular_token permissions: :create_epic_issue, boundary_argument: :group_path,
+        boundary_type: :group
 
       argument :project_path, GraphQL::Types::ID,
         required: true,

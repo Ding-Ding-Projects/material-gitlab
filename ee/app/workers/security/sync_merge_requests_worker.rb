@@ -8,7 +8,7 @@ module Security
     urgency :low
     deduplicate :until_executing
     defer_on_database_health_signal :gitlab_main
-    concurrency_limit -> { 200 }
+    concurrency_limit -> { WorkerAttributes.env_concurrency_limit(self, 200) }
 
     feature_category :security_policy_management
 

@@ -1,7 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { HTTP_STATUS_OK, HTTP_STATUS_UNAUTHORIZED } from '@gitlab/frontend-utils';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import { TYPE_EPIC, TYPE_INCIDENT, TYPE_ISSUE } from '~/issues/constants';
@@ -9,15 +11,18 @@ import IssuableApp from '~/issues/show/components/app.vue';
 import DescriptionComponent from '~/issues/show/components/description.vue';
 import EditedComponent from '~/issues/show/components/edited.vue';
 import FormComponent from '~/issues/show/components/form.vue';
+import HeaderActions from '~/issues/show/components/header_actions.vue';
+import IssueHeader from '~/issues/show/components/issue_header.vue';
 import StickyHeader from '~/issues/show/components/sticky_header.vue';
 import TitleComponent from '~/issues/show/components/title.vue';
+import WorkItemNotificationsWidget from '~/work_items/components/work_item_notifications_widget.vue';
+import WorkItemTodosWidget from '~/work_items/components/work_item_todos_widget.vue';
 import IncidentTabs from '~/issues/show/components/incidents/incident_tabs.vue';
 import PinnedLinks from '~/issues/show/components/pinned_links.vue';
 import getAlert from '~/issues/show/components/incidents/graphql/queries/get_alert.graphql';
 import eventHub from '~/issues/show/event_hub';
 import axios from '~/lib/utils/axios_utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { HTTP_STATUS_OK, HTTP_STATUS_UNAUTHORIZED } from '~/lib/utils/http_status';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { visitUrl } from '~/lib/utils/url_utility';
 import {
@@ -66,19 +71,21 @@ describe('Issuable output', () => {
   const findForm = () => wrapper.findComponent(FormComponent);
   const findPinnedLinks = () => wrapper.findComponent(PinnedLinks);
 
-  const createComponent = ({ props = {}, options = {} } = {}) => {
+  const createComponent = ({ props = {}, stubs = {}, provide = {}, mocks = {} } = {}) => {
     wrapper = shallowMountExtended(IssuableApp, {
       apolloProvider: createMockApollo([[getAlert, getAlertHandler]], mockResolvers),
       propsData: { ...appProps, ...props },
+      mocks,
       provide: {
         fullPath: 'gitlab-org/incidents',
         uploadMetricsFeatureAvailable: false,
+        ...provide,
       },
       stubs: {
         HighlightBar: true,
         PinnedLinks,
+        ...stubs,
       },
-      ...options,
     });
 
     jest.advanceTimersToNextTimer(2);
@@ -91,11 +98,11 @@ describe('Issuable output', () => {
   };
 
   const openForm = () => {
-    return emitHubEvent('open.form');
+    return emitHubEvent('open-form');
   };
 
   const updateIssuable = () => {
-    return emitHubEvent('update.issuable');
+    return emitHubEvent('update-issuable');
   };
 
   const advanceToNextPoll = () => {
@@ -181,7 +188,7 @@ describe('Issuable output', () => {
       await createComponent();
     });
 
-    it('shows actions on `open.form` event', async () => {
+    it('shows actions on `open-form` event', async () => {
       expect(findForm().exists()).toBe(false);
 
       await openForm();
@@ -262,7 +269,7 @@ describe('Issuable output', () => {
     it('closes the form after fetching data', async () => {
       await updateIssuable();
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('close.form');
+      expect(eventHub.$emit).toHaveBeenCalledWith('close-form');
     });
 
     it('does not redirect if issue has not moved', async () => {
@@ -308,7 +315,7 @@ describe('Issuable output', () => {
 
         await updateIssuable();
 
-        expect(eventHub.$emit).not.toHaveBeenCalledWith('close.form');
+        expect(eventHub.$emit).not.toHaveBeenCalledWith('close-form');
         expect(createAlert).toHaveBeenCalledWith({
           message: `Error updating issue. Request failed with status code 401`,
         });
@@ -323,7 +330,7 @@ describe('Issuable output', () => {
 
         await updateIssuable();
 
-        expect(eventHub.$emit).not.toHaveBeenCalledWith('close.form');
+        expect(eventHub.$emit).not.toHaveBeenCalledWith('close-form');
         expect(createAlert).toHaveBeenCalledWith({
           message: `Error updating merge request. Request failed with status code 401`,
         });
@@ -378,15 +385,19 @@ describe('Issuable output', () => {
           await nextTick();
         });
 
-        it(`shows when issuableType=${issuableType}`, () => {
+        it(`is shown for issuableType=${issuableType}`, () => {
           expect(findStickyHeader().props('show')).toBe(true);
         });
 
-        it('hides again when title is back in view', async () => {
-          wrapper.findComponent(StickyHeader).vm.$emit('hide');
-          await nextTick();
+        describe('when title is back in view', () => {
+          beforeEach(async () => {
+            wrapper.findComponent(StickyHeader).vm.$emit('hide');
+            await nextTick();
+          });
 
-          expect(findStickyHeader().props('show')).toBe(false);
+          it('hides again', () => {
+            expect(findStickyHeader().props('show')).toBe(false);
+          });
         });
       },
     );
@@ -407,11 +418,93 @@ describe('Issuable output', () => {
         expect(document.body.classList?.contains('issuable-sticky-header-visible')).toBe(false);
       });
 
-      it('removes the css class from the document body when unmounting', () => {
-        wrapper.findComponent(StickyHeader).vm.$emit('show');
-        wrapper.destroy();
-        expect(document.body.classList?.contains('issuable-sticky-header-visible')).toBe(false);
+      describe('when unmounting', () => {
+        beforeEach(() => {
+          wrapper.findComponent(StickyHeader).vm.$emit('show');
+          wrapper.destroy();
+        });
+
+        it('removes the css class from the document body', () => {
+          expect(document.body.classList?.contains('issuable-sticky-header-visible')).toBe(false);
+        });
       });
+    });
+  });
+
+  describe('when rendered in the detail layout', () => {
+    const findHeaderActions = () => wrapper.findComponent(HeaderActions);
+    const findIssueHeader = () => wrapper.findComponent(IssueHeader);
+
+    const createDetailLayoutComponent = ({ mocks = { $route: { params: {} } } } = {}) =>
+      createComponent({
+        props: { inDetailLayout: true, issuableType: TYPE_INCIDENT },
+        provide: { iid: 9, issuableId: 42 },
+        mocks,
+        stubs: {
+          HeaderActions: {
+            props: { inPanelHeader: Boolean, hideEditButton: Boolean },
+            template: '<div><slot name="extra-actions"></slot></div>',
+          },
+          MountingPortal: { template: '<div><slot></slot></div>' },
+          PanelActionsPortal: { template: '<div><slot></slot></div>' },
+        },
+      });
+
+    beforeEach(async () => {
+      setHTMLFixture('<span class="js-issuable-heading-title-placeholder">Title</span>');
+      window.gon.current_user_id = 1;
+
+      await createDetailLayoutComponent();
+    });
+
+    it('shows the edit button on the summary tab', () => {
+      expect(findHeaderActions().props('hideEditButton')).toBe(false);
+    });
+
+    it('hides the edit button on other incident tabs', async () => {
+      await createDetailLayoutComponent({ mocks: { $route: { params: { tabId: 'timeline' } } } });
+
+      expect(findHeaderActions().props('hideEditButton')).toBe(true);
+    });
+
+    afterEach(() => {
+      resetHTMLFixture();
+      window.gon.current_user_id = undefined;
+    });
+
+    it('renders the work item to-do and notifications widgets with the header actions', () => {
+      expect(wrapper.findComponent(WorkItemTodosWidget).props()).toEqual({
+        workItemId: 'gid://gitlab/WorkItem/42',
+        workItemIid: '9',
+        fullPath: 'gitlab-org/incidents',
+      });
+      expect(wrapper.findComponent(WorkItemNotificationsWidget).props('workItemId')).toBe(
+        'gid://gitlab/WorkItem/42',
+      );
+    });
+
+    it('renders a single title for the page heading', () => {
+      expect(wrapper.findAllComponents(TitleComponent)).toHaveLength(1);
+      expect(findTitle().props('inHeading')).toBe(true);
+    });
+
+    it('removes the server-rendered heading title', () => {
+      expect(document.querySelector('.js-issuable-heading-title-placeholder')).toBeNull();
+    });
+
+    it('renders the issue header without the sidebar toggle', () => {
+      expect(findIssueHeader().props('showSidebarToggle')).toBe(false);
+    });
+
+    it('keeps the title but hides the header actions while editing', async () => {
+      expect(findHeaderActions().exists()).toBe(true);
+      expect(findHeaderActions().props('inPanelHeader')).toBe(true);
+
+      await openForm();
+
+      expect(findTitle().exists()).toBe(true);
+      expect(findHeaderActions().isVisible()).toBe(false);
+      expect(wrapper.find('h1').exists()).toBe(false);
     });
   });
 

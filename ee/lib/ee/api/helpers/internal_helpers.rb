@@ -25,6 +25,17 @@ module EE
 
           ::Gitlab::GitAuditEvent.new(actor, project).enabled?
         end
+
+        # @see ::Gitlab::GitEgressLimit.call_metadata for call_metadata, which gitlab-shell forwards to Gitaly
+        override :gitaly_payload
+        def gitaly_payload(action)
+          payload = super
+          return payload unless payload && action == 'git-upload-pack' && repo_type.project?
+
+          call_metadata = ::Gitlab::GitEgressLimit.call_metadata(container)
+          payload[:call_metadata] = call_metadata if call_metadata.present?
+          payload
+        end
       end
     end
   end

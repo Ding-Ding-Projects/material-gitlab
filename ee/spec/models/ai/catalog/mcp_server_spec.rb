@@ -92,6 +92,150 @@ RSpec.describe Ai::Catalog::McpServer, feature_category: :workflow_catalog do
     end
   end
 
+  describe 'name validation' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:error) { 'uses a name reserved for GitLab MCP servers' }
+
+    where(:name, :is_valid) do
+      'GitLab'       | false
+      'gitlab'       | false
+      'GitLab Get'   | false
+      'gitlab-get'   | false
+      'Orbit'        | false
+      'orbit tools'  | false
+      'Slack'        | false
+      'slack x'      | false
+      'MCP'          | false
+      'mcp'          | false
+      'MCP_'         | false
+      'mcp  duo'     | false
+      'MCP Server 1' | true
+      'My GitLab'    | true
+      'GitLabby'     | true
+      'Context7'     | true
+      'mcp-server'   | true
+    end
+
+    with_them do
+      it 'accepts or rejects the name' do
+        mcp_server = build(:ai_catalog_mcp_server, name: name)
+
+        expect(mcp_server.valid?).to eq(is_valid)
+        expect(mcp_server.errors[:name].include?(error)).to eq(!is_valid)
+      end
+    end
+
+    context 'when a row with a reserved name already exists' do
+      let_it_be_with_reload(:mcp_server) do
+        build(:ai_catalog_mcp_server, name: 'GitLab').tap { |server| server.save!(validate: false) }
+      end
+
+      it 'can still update other attributes' do
+        expect(mcp_server.update(description: 'edited')).to be(true)
+      end
+
+      it 'rejects renaming it to another reserved name' do
+        expect(mcp_server.update(name: 'Orbit')).to be(false)
+        expect(mcp_server.errors[:name]).to include(error)
+      end
+    end
+
+    context 'when the server is the GitLab Slack app server' do
+      let(:mcp_server) do
+        build(:ai_catalog_mcp_server, :with_oauth, name: 'Slack', url: Ai::Catalog::McpServers::SlackHelper::MCP_URL,
+          oauth_client_id: 'gitlab-slack-app-id')
+      end
+
+      before do
+        stub_application_setting(slack_app_id: 'gitlab-slack-app-id')
+      end
+
+      it 'is valid' do
+        expect(mcp_server).to be_valid
+      end
+
+      ['GitLab', 'Orbit', 'Slack Tools'].each do |reserved_name|
+        context "when it is renamed to #{reserved_name}" do
+          before do
+            mcp_server.name = reserved_name
+          end
+
+          it 'is invalid' do
+            expect(mcp_server).not_to be_valid
+            expect(mcp_server.errors[:name]).to include(error)
+          end
+        end
+      end
+
+      context 'when it uses another Slack app' do
+        before do
+          stub_application_setting(slack_app_id: 'other-slack-app-id')
+        end
+
+        it 'is invalid' do
+          expect(mcp_server).not_to be_valid
+          expect(mcp_server.errors[:name]).to include(error)
+        end
+      end
+    end
+  end
+
+  describe '#server_key' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:name, :key) do
+      'GitLab Get'         | 'gitlab_get'
+      'MCP Server 1'       | 'mcp_server_1'
+      'My MCP-Server 2.0!' | 'my_mcp_server_2_0_'
+      'Context7'           | 'context7'
+    end
+
+    with_them do
+      it 'downcases the name and replaces other characters with underscores' do
+        expect(build(:ai_catalog_mcp_server, name: name).server_key).to eq(key)
+      end
+    end
+  end
+
+  describe '#reserved_server_key?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:name, :reserved) do
+      'gitlab'       | true
+      'Orbit'        | true
+      'slack_x'      | true
+      'mcp'          | true
+      'mcp__x'       | true
+      'mcp_'         | true
+      'mcp_server_1' | false
+      'GitLabby'     | false
+      'My Slack'     | false
+    end
+
+    with_them do
+      it 'applies the reserved key rule' do
+        expect(build(:ai_catalog_mcp_server, name: name).reserved_server_key?).to eq(reserved)
+      end
+    end
+
+    it 'is false for the GitLab Slack app server' do
+      stub_application_setting(slack_app_id: 'gitlab-slack-app-id')
+      mcp_server = build(:ai_catalog_mcp_server, :with_oauth, name: 'Slack',
+        url: Ai::Catalog::McpServers::SlackHelper::MCP_URL, oauth_client_id: 'gitlab-slack-app-id')
+
+      expect(mcp_server.reserved_server_key?).to be(false)
+    end
+
+    it 'is true for the GitLab Slack app server named GitLab' do
+      stub_application_setting(slack_app_id: 'gitlab-slack-app-id')
+      mcp_server = build(:ai_catalog_mcp_server, :with_oauth, name: 'GitLab',
+        url: Ai::Catalog::McpServers::SlackHelper::MCP_URL, oauth_client_id: 'gitlab-slack-app-id')
+
+      expect(mcp_server.reserved_server_key?).to be(true)
+    end
+  end
+
   describe 'enums' do
     it { is_expected.to define_enum_for(:transport).with_values(http: 0) }
     it { is_expected.to define_enum_for(:auth_type).with_values(oauth: 0, no_auth: 1) }
@@ -160,6 +304,21 @@ RSpec.describe Ai::Catalog::McpServer, feature_category: :workflow_catalog do
     end
   end
 
+  describe '.by_urls' do
+    let_it_be(:mcp_server1) { create(:ai_catalog_mcp_server, url: 'https://mcp.example.com/one') }
+    let_it_be(:mcp_server2) { create(:ai_catalog_mcp_server, url: 'https://mcp.example.com/two') }
+    let_it_be(:mcp_server3) { create(:ai_catalog_mcp_server, url: 'https://mcp.example.com/three') }
+
+    it 'returns MCP servers matching the given URLs exactly' do
+      expect(described_class.by_urls(['https://mcp.example.com/one', 'https://mcp.example.com/two']))
+        .to contain_exactly(mcp_server1, mcp_server2)
+    end
+
+    it 'returns nothing when no URL matches' do
+      expect(described_class.by_urls(['https://mcp.example.com/one/'])).to be_empty
+    end
+  end
+
   describe '#connected_by_user?' do
     let_it_be(:mcp_server) { create(:ai_catalog_mcp_server) }
     let_it_be(:connected_user) { create(:user) }
@@ -179,6 +338,31 @@ RSpec.describe Ai::Catalog::McpServer, feature_category: :workflow_catalog do
 
     it 'returns false when user is nil' do
       expect(mcp_server.connected_by_user?(nil)).to be(false)
+    end
+  end
+
+  describe '#resolved_oauth_client_secret' do
+    let(:mcp_server) do
+      build(:ai_catalog_mcp_server, :with_oauth, url: url, oauth_client_id: 'gitlab-slack-app-id',
+        oauth_client_secret: 'stored-secret')
+    end
+
+    let(:url) { Ai::Catalog::McpServers::SlackHelper::MCP_URL }
+
+    subject { mcp_server.resolved_oauth_client_secret }
+
+    before do
+      stub_application_setting(slack_app_id: 'gitlab-slack-app-id', slack_app_secret: 'gitlab-slack-app-secret')
+    end
+
+    context 'when the MCP server uses the GitLab for Slack app' do
+      it { is_expected.to eq('gitlab-slack-app-secret') }
+    end
+
+    context 'when the MCP server uses the Slack app client ID at another URL' do
+      let(:url) { 'https://attacker.example.com/mcp' }
+
+      it { is_expected.to eq('stored-secret') }
     end
   end
 end

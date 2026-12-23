@@ -147,7 +147,7 @@ module GitlabSubscriptions
       def owned_groups_url
         cache_key = ['users', user.id, 'owned_groups_url']
         Rails.cache.fetch(cache_key, expires_in: 10.minutes) do
-          groups = user.owned_free_or_trial_groups_with_limit(2)
+          groups = owned_free_or_trial_groups(2)
 
           next if groups.empty?
 
@@ -160,10 +160,21 @@ module GitlabSubscriptions
       end
       strong_memoize_attr :owned_groups_url
 
+      def owned_free_or_trial_groups(limit)
+        user.owned_groups.free_or_trial.not_aimed_for_deletion.limit(limit)
+      end
+
       def can_start_trial?
         Rails.cache.fetch(['users', user.id, 'can_start_trial'], expires_in: 10.minutes) do
-          GitlabSubscriptions::Trials.no_eligible_namespaces_for_user?(user)
+          !owns_ultimate_tier_namespace? &&
+            GitlabSubscriptions::Trials.no_eligible_namespaces_for_user?(user, fail_fast: true)
         end
+      end
+
+      # Community program plans (OSS/EDU/non-profit) grant Ultimate features but are not
+      # trial-eligible, so without this their owners fall through to the trial branch.
+      def owns_ultimate_tier_namespace?
+        user.owns_paid_namespace?(plans: ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE_TIER_PLANS)
       end
     end
   end

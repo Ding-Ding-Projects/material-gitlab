@@ -20,7 +20,7 @@ module EE
               def ensure_admission_control_enabled_for_runner!(runner)
                 return if ::Feature.enabled?(:job_router_admission_control, runner)
 
-                render_api_error!('Admission Control is not available. Please contact your administrator.', 501)
+                render_api_error!('Admission Control is not available. Please contact your administrator.', 404)
               end
             end
 
@@ -68,6 +68,7 @@ module EE
                       success code: 200
                       failure [
                         { code: 401, message: '401 Unauthorized' },
+                        { code: 404, message: '404 Not Found' },
                         { code: 501, message: '501 Not Implemented' }
                       ]
                       tags %w[jobs job_router]
@@ -114,15 +115,20 @@ module EE
                         desc: "Job's failure reason (only 'job_router_failure' is allowed)"
                       optional :failure_message, type: String,
                         desc: "Custom failure message (only allowed with failure_reason=job_router_failure)"
+                      optional :runtime_environment_key, type: String,
+                        limit: ::Ci::RuntimeEnvironment::ENVIRONMENT_KEY_MAX_LENGTH,
+                        desc: "Runtime environment key emitted by the runner on job suspension"
                     end
                     route_setting :authorization, skip_granular_token_authorization: :job_token_auth
                     put ':id' do
-                      check_rate_limit!(:runner_jobs_api, scope: [::Gitlab::CryptoHelper.sha256(job_token)], user: nil)
+                      check_rate_limit!(:runner_jobs_api,
+                        scope: { job_token_sha: ::Gitlab::CryptoHelper.sha256(job_token) }, user: nil)
 
                       ::Gitlab::Metrics.add_event(:update_build)
 
                       # Build service parameters
-                      service_params = params.slice(:state, :failure_reason, :failure_message).compact
+                      service_params = params.slice(:state, :failure_reason, :failure_message,
+                        :runtime_environment_key).compact
 
                       service = ::Ci::UpdateBuildStateService.new(current_job, service_params)
 

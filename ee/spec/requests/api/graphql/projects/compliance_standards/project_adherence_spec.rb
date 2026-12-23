@@ -98,7 +98,7 @@ RSpec.describe 'getting the project compliance standards adherence',
   end
 
   shared_examples 'returns nil' do
-    it do
+    it 'does not return the project compliance standards adherence' do
       post_graphql(query, current_user: current_user)
 
       expect(project_adherence).to be_nil

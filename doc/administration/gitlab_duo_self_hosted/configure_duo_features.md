@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to integrate your self-hosted models with your GitLab instance
 title: Configure GitLab to use self-hosted models
 ---
@@ -55,7 +55,7 @@ To configure access between your GitLab instance and your local AI Gateway:
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/567878) in GitLab 18.7 for Self-Managed.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/567878) in GitLab 18.7 for GitLab Self-Managed.
 - [Available on GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/issues/603860) in GitLab 19.2.
 
 {{< /history >}}
@@ -63,7 +63,7 @@ To configure access between your GitLab instance and your local AI Gateway:
 To conserve resources and prevent long-running queries, configure the timeout for GitLab requests to the AI Gateway when waiting for model responses.
 Use longer timeouts for self-hosted models with large context windows or complex queries.
 
-You can configure a timeout between 60 and 600 seconds (10 minutes). If you don't set the timeout, GitLab uses the default timeout of 60 seconds.
+You can configure a timeout between 60 and 600 seconds (10 minutes). If you don't set the timeout, GitLab uses the default timeout of 120 seconds.
 
 To configure the AI Gateway timeout:
 
@@ -79,7 +79,7 @@ The timeout value depends on your specific deployment and use case.
 
 To determine the timeout value:
 
-- Start with the default timeout of 60 seconds and monitor for timeout errors.
+- Start with the default timeout of 120 seconds and monitor for timeout errors.
 - Monitor your logs for `A1000` timeout errors in your logs. If these errors occur frequently, consider increasing the timeout.
 - Consider your use case. Larger prompts, complex code generation tasks, or processing large design documents might require longer timeouts.
 - Consider your infrastructure. Model performance depends on available GPU resources, network latency between the AI Gateway and model endpoint, and the model's processing capabilities.
@@ -113,6 +113,56 @@ docker run -e AIGW_GITLAB_URL=<your_gitlab_instance> \
 The value must be greater than `0`.
 If a model has its own timeout in `MODEL_SPECIFICATIONS`, that value takes precedence over this default.
 
+### Configure user ID header for your model endpoint
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6787) in GitLab 19.4.
+
+{{< /history >}}
+
+By default, every request the AI Gateway sends to your self-hosted model
+looks like it comes from a single service account.
+If your model-serving platform attributes or meters usage per caller, you can configure
+the AI Gateway to add a header with the ID of the GitLab user who triggered the request.
+
+To configure this header, set the `AIGW_CUSTOM_MODELS__USER_ID_HEADER` environment variable
+in the AI Gateway container to the header name your model endpoint expects:
+
+```shell
+docker run -e AIGW_GITLAB_URL=<your_gitlab_instance> \
+  -e AIGW_CUSTOM_MODELS__USER_ID_HEADER=x-gitlab-user-id \
+  <ai_gateway_image>
+```
+
+The AI Gateway adds the header to every request it sends to a model endpoint,
+including OpenAI-compatible endpoints, Amazon Bedrock, and Google Vertex AI.
+The header value is the numeric ID of the user on your GitLab instance.
+For example, in this configuration, a request triggered by a user
+with the ID `42` arrives at your model endpoint with this header:
+
+```plaintext
+x-gitlab-user-id: 42
+```
+
+GitLab-managed models are not affected because those requests do not go through your AI Gateway.
+
+The header name must meet the following criteria:
+
+- A valid HTTP header name
+- Not a transport or authentication header,
+  such as `Authorization`, `Host`, or `Content-Type`
+- Not a header the AI Gateway already sets,
+  such as `anthropic-version`
+
+Requests that are not made on behalf of a user,
+such as health checks, never include the header.
+Use the header only to attribute or meter usage,
+not to make authorization decisions on your model endpoint.
+
+To verify the configuration, trigger a GitLab Duo feature that uses a self-hosted model
+and check the request headers in the access logs of your model-serving platform.
+
 ## Configure access to the GitLab Duo Agent Platform
 
 {{< history >}}
@@ -122,7 +172,7 @@ If a model has its own timeout in `MODEL_SPECIFICATIONS`, that value takes prece
 - [Enabled](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/208951) in GitLab 18.7.
 - [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/19125) in GitLab 18.8.
 - Feature flag `self_hosted_agent_platform` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218589) in GitLab 18.9.
-- On GitLab 18.7 and 18.8, this feature is beta for customers with an online licenses. To use this feature, you must [turn on](#turn-on-self-hosted-beta-models-and-features) self-hosted beta models and features.
+- On GitLab 18.7 and 18.8, this feature is beta for customers with an online license. To use this feature, you must [turn on](#turn-on-self-hosted-beta-models-and-features) self-hosted beta models and features.
 
 {{< /history >}}
 
@@ -138,7 +188,7 @@ To access the Agent Platform service from your GitLab instance:
 1. Under **Local URL for the GitLab Duo Agent Platform service**, enter the URL for the local Agent Platform service.
    - The URL is typically the same as the **Local AI Gateway URL** but on gRPC port :50052.
    - Do not include a URL prefix such as `http://` or `https://`.
-   - If you have set up SSL with an [NGINX reverse proxy as recommended](../../install/install_ai_gateway.md#set-up-docker-with-nginx-and-ssl), or use the [Helm chart with Ingress enabled](../../install/install_ai_gateway.md#install-by-using-helm-chart) do not specify port. The NGINX Ingress handles port-forwarding.
+   - If you have set up SSL with an [NGINX reverse proxy as recommended](../../install/install_ai_gateway.md#set-up-docker-with-nginx-and-ssl), or use the [Helm chart with Ingress enabled](../../install/install_ai_gateway.md#install-by-using-helm-chart), do not specify a port. The NGINX Ingress handles port-forwarding.
 1. Optional. If your local GitLab Duo Agent Platform endpoint uses TLS, under **Security**, select the **Use secure connection (TLS) for GitLab Duo Agent Platform service** checkbox.
 1. Select **Save changes**.
 
@@ -162,6 +212,11 @@ To add a self-hosted model:
    - **Model family**: Select the model family the deployment belongs to. You can select either a supported or compatible model.
    - **Endpoint**: Enter the URL where the model is hosted.
    - **API key**: Optional. Add an API key if you need one to access the model.
+   - **IAM role to assume**: Optional. Enter the ARN of an IAM role
+     the AI Gateway assumes to call Amazon Bedrock.
+     The role's trust policy must require your GitLab instance ID as `sts:ExternalId`.
+     You cannot combine an IAM role with an API key.
+     For more information, see [assume an IAM role with AWS Bedrock](supported_llm_serving_platforms.md#assume-an-iam-role-with-aws-bedrock).
    - **Model identifier**: Enter the model identifier based on your deployment method. The model identifier should match the following format:
 
      | Deployment method | Format | Example |
@@ -173,7 +228,8 @@ To add a self-hosted model:
      | [Gemini Enterprise Agent Platform](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude) | `vertex_ai/<model ID of the model>` | `vertex_ai/claude-sonnet-4-6@default` |
      | [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview)                                                             | `anthropic/<model ID of the model>`                     | `anthropic/claude-opus-4-6` |
      | [OpenAI](https://developers.openai.com/api/docs/models)                                                                | `openai/<model ID of the model>`                        | `openai/gpt-5` |
-     | Azure OpenAI                                                          | `azure/<model ID of the model>`                         | `azure/gpt-35-turbo` |
+     | [Azure OpenAI](supported_llm_serving_platforms.md#configure-azure-openai) | `azure/<deployment name>` | `azure/gpt-4o` |
+     | [Azure OpenAI Responses API](supported_llm_serving_platforms.md#use-the-responses-api) | `azure/responses/<deployment name>` | `azure/responses/gpt-5` |
 
 1. Select **Add self-hosted model**.
 
@@ -220,6 +276,165 @@ bedrock/converse/arn:aws:bedrock:us-east-1:123456789012:application-inference-pr
 The `converse/` prefix routes the request through the Amazon Bedrock Converse API, which is
 required for ARN-based identifiers.
 
+### Embedding model
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/588849) in GitLab 19.1 [with a feature flag](../feature_flags/_index.md) named `semantic_search_user_model_selection`. Disabled by default.
+- Feature flag `semantic_search_user_model_selection` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/246289) in GitLab 19.3.
+- Blank API keys [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7173) as supported keys for `openai/` embedding models on October 5, 2026.
+- **Test connection** [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259216) for embedding models in GitLab 19.5.
+
+{{< /history >}}
+
+For the embedding model family, the supported models per platform are:
+
+- API: Use any [OpenAI-compatible embedding model](https://docs.litellm.ai/docs/embedding/supported_embedding#openai-compatible-embedding-models)
+  with the `openai/` prefix.
+  LiteLLM does not support a `custom_openai/` prefix for embedding models.
+  Model identifiers without a prefix default to `openai`.
+- Google Vertex AI: Use any [Vertex AI embedding model](https://docs.litellm.ai/docs/embedding/supported_embedding#vertex-ai-embedding-models).
+  For the latest models, see also the [Gemini Enterprise Agent Platform documentation](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/embeddings/get-text-embeddings)
+  and test the configuration with **Test connection**.
+- Amazon Bedrock: Use any [Bedrock embedding model](https://docs.litellm.ai/docs/embedding/supported_embedding#bedrock-embedding).
+  For the latest models, see also the
+  [Amazon Bedrock documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html)
+  and test the configuration with **Test connection**.
+
+To request support for additional embedding models, see [epic 23917](https://gitlab.com/groups/gitlab-org/-/work_items/23917).
+
+After you add an embedding model, select it for semantic code search.
+For more information, see [configure an embedding model](../semantic_code_search.md#configure-an-embedding-model).
+
+## Declare image support for a self-hosted model
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/work_items/3335) in GitLab 19.6.
+
+{{< /history >}}
+
+GitLab Duo Agent Platform can send images to the model. For example, a user
+attaches an image in Agentic Chat, or the Developer Flow reads an image from
+the repository. If your model cannot read images, declare it. Otherwise, the
+agent can answer as if it had read an image that the model never processed.
+
+Without the declaration, the AI Gateway sends images to every self-hosted
+model, because it has no information about which input types the model
+accepts. One of the following outcomes can occur:
+
+- The model rejects the request. The AI Gateway removes the images and sends
+  the request again.
+- The model accepts the request and ignores the images. The response does not
+  include any information from the images. Neither the agent nor the user is
+  informed that the images are missing.
+
+With the declaration, the AI Gateway replaces each image with the text
+`[image omitted: the selected model does not support image input]` before it
+sends the request. It also informs the agent that the model cannot read images.
+
+Declare only models that you serve with a `custom_openai/` identifier and that
+cannot read images. LiteLLM already includes capability data for models such
+as GPT-4o on Azure OpenAI and Claude on Amazon Bedrock.
+
+### Create the model metadata file
+
+Create a JSON file with a top-level `models` object. Each key is a model name.
+Each value is an object of capability flags that
+[LiteLLM recognizes](https://docs.litellm.ai/docs/completion/input#registering-a-custom-model--provider).
+Set `supports_vision` to `false` for a model that cannot read images, or `true`
+for a model that can:
+
+```json
+{
+  "models": {
+    "Mistral-7B-Instruct-v0.3": {
+      "litellm_provider": "openai",
+      "mode": "chat",
+      "supports_vision": false
+    },
+    "Qwen2.5-VL-7B-Instruct": {
+      "litellm_provider": "openai",
+      "mode": "chat",
+      "supports_vision": true
+    }
+  }
+}
+```
+
+Use the model identifier without its provider prefix as the key. For
+`custom_openai/Mistral-7B-Instruct-v0.3`, the key is `Mistral-7B-Instruct-v0.3`.
+A key without a prefix applies under every provider.
+
+> [!note]
+> A key with a provider prefix, such as `custom_openai/Mistral-7B-Instruct-v0.3`,
+> applies only under that provider, and only when `litellm_provider` has the same
+> value as the prefix. Otherwise the entry is ignored.
+
+The same file can declare other capability flags, such as `supports_tool_choice`.
+
+### Mount the model metadata file
+
+Put the file in the AI Gateway container and point the
+`AIGW_LITELLM__MODEL_METADATA_FILE` environment variable at it.
+
+For a Docker deployment, add these options to the `docker run` command that starts
+the AI Gateway container:
+
+```shell
+--volume <path_to_metadata_file>:/etc/ai-gateway/litellm/litellm_models.json:ro \
+-e AIGW_LITELLM__MODEL_METADATA_FILE=/etc/ai-gateway/litellm/litellm_models.json
+```
+
+For a Docker Compose deployment, add the same volume and variable to the
+`gitlab-ai-gateway` service.
+
+For a standalone AI Gateway Helm chart deployment:
+
+1. Create a ConfigMap from the file:
+
+   ```shell
+   kubectl create configmap ai-gateway-litellm-models --namespace=ai-gateway \
+     --from-file=litellm_models.json=<path_to_metadata_file>
+   ```
+
+1. In your `values.yaml` file, mount the ConfigMap and set the variable:
+
+   ```yaml
+   volumes:
+     - name: litellm-models
+       configMap:
+         name: ai-gateway-litellm-models
+
+   volumeMounts:
+     - name: litellm-models
+       mountPath: /etc/ai-gateway/litellm
+       readOnly: true
+
+   extraEnvironmentVariables:
+     - name: AIGW_LITELLM__MODEL_METADATA_FILE
+       value: /etc/ai-gateway/litellm/litellm_models.json
+   ```
+
+   If you deployed the AI Gateway with the GitLab Helm chart, create the ConfigMap
+   with `--namespace=<gitlab_namespace>`, and put these keys under `ai-gateway:`.
+
+The AI Gateway reads the file only at startup. Restart it after you create or
+change the file.
+
+### Verify the declaration
+
+At startup, the AI Gateway writes `Registered external LiteLLM models` with the
+model names from the file to the [AI Gateway logs](logging.md#logs-in-your-ai-gateway-container).
+If the file is missing, cannot be read, is not valid JSON, or has an unexpected
+structure, the AI Gateway logs a warning. The AI Gateway then starts without the
+declarations. A file without a `models` object registers nothing and logs
+`External LiteLLM model metadata file contains no models`.
+
+To test a model declared with `supports_vision: false`, ask GitLab Duo to
+[read an image file](../../user/project/merge_requests/developer.md#provide-images-as-context).
+The agent reports that the model cannot see images.
+
 ## Turn on self-hosted beta models and features
 
 > [!note]
@@ -249,13 +464,18 @@ To enable self-hosted beta models and features:
 
 ### Select a self-hosted model for a feature
 
+Direct connections from the IDE to the AI Gateway are unavailable when code completion uses a self-hosted model.
+Code completion requests always go through your GitLab Self-Managed instance, which sends them to your AI Gateway.
+The IDE does not need access to `https://cloud.gitlab.com:443` for code completion.
+For more information, see [direct and indirect connections](../../user/project/repository/code_suggestions/_index.md#direct-and-indirect-connections).
+
 To select a self-hosted model:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **GitLab Duo**.
 1. Select **Configure models for GitLab Duo**.
 1. Select the **AI-native features** tab.
-1. For the feature you want to select a self-hosted model for, select the model from dropdown list.
+1. For the feature you want to select a self-hosted model for, select the model from the dropdown list.
 
 > [!note]
 > If you don't specify a model for a GitLab Duo Chat sub-feature, it automatically uses the model configured for **General Chat**.
@@ -272,6 +492,11 @@ To select a self-hosted model:
 {{< /history >}}
 
 You can select a GitLab-managed model for a feature, even if you use a self-hosted AI Gateway and self-hosted models.
+
+With an offline license, GitLab-managed models are not available.
+For more information, see [model selection](../gitlab_duo/model_selection.md).
+
+To select a GitLab-managed model for a feature:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **GitLab Duo**.

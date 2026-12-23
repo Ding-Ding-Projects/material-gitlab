@@ -181,6 +181,10 @@ RSpec.describe ::Search::Zoekt::SchedulingService, :clean_gitlab_redis_shared_st
             used_storage_bytes: node_out_of_storage.used_bytes)
         end
 
+        before do
+          stub_feature_flags(zoekt_node_eviction_safeguards: false)
+        end
+
         it 'removes extra indices and logs' do
           expect(logger).to receive(:info).with({ 'class' => described_class.to_s, 'task' => task,
             'message' => 'Detected nodes over watermark',
@@ -206,6 +210,329 @@ RSpec.describe ::Search::Zoekt::SchedulingService, :clean_gitlab_redis_shared_st
         it 'keeps search enabled for the enabled namespace' do
           allow(logger).to receive(:info)
           expect { execute_task }.not_to change { zoekt_index2.zoekt_enabled_namespace.reload.search }
+        end
+      end
+
+      context 'with the zoekt_node_eviction_safeguards feature flag' do
+        let_it_be_with_reload(:full_node) { create(:zoekt_node, total_bytes: 100_000_000, used_bytes: 80_000_000) }
+        let_it_be(:small_index) { create(:zoekt_index, :ready, node: full_node, used_storage_bytes: 25_000_000) }
+        let_it_be(:large_index) { create(:zoekt_index, :ready, node: full_node, used_storage_bytes: 40_000_000) }
+        let_it_be(:pending_index) { create(:zoekt_index, node: full_node, used_storage_bytes: 1) }
+        let_it_be(:other_replica) do
+          create(:zoekt_replica, zoekt_enabled_namespace: small_index.zoekt_enabled_namespace)
+        end
+
+        let_it_be(:other_replica_index) do
+          create(:zoekt_index, node: node, zoekt_enabled_namespace: small_index.zoekt_enabled_namespace,
+            replica: other_replica, used_storage_bytes: 25_000_000)
+        end
+
+        let(:state) { ::Search::Zoekt::NodeEvictionState }
+
+        before do
+          allow(logger).to receive(:info)
+        end
+
+        def over_watermark_since(time)
+          travel_to(time) { state.record_over_watermark(full_node) }
+        end
+
+        it 'does not evict from a node that has only just gone over the high watermark' do
+          expect { execute_task }.not_to change { Search::Zoekt::Replica.count }
+          expect(state.cooldown_node_ids).to be_empty
+        end
+
+        it 'logs that the node is waiting, with when it went over the high watermark' do
+          freeze_time do
+            expect(logger).to receive(:info).with(hash_including(
+              'message' => 'Waiting to evict from node over watermark',
+              'over_watermark_since' => Time.current.iso8601,
+              'meta' => hash_including('zoekt.node_id' => full_node.id)))
+
+            execute_task
+          end
+        end
+
+        context 'when the node stays over the high watermark for the sustained duration' do
+          before do
+            stub_feature_flags(zoekt_move_namespaces_on_eviction: false)
+            over_watermark_since((described_class::EVICTION_SUSTAINED_DURATION + 1.minute).ago)
+          end
+
+          it 'evicts the smallest index that takes the node below the low watermark on its own' do
+            execute_task
+
+            expect(Search::Zoekt::Replica.exists?(small_index.zoekt_replica_id)).to be(false)
+            expect(Search::Zoekt::Replica.exists?(large_index.zoekt_replica_id)).to be(true)
+            expect(Search::Zoekt::Replica.exists?(pending_index.zoekt_replica_id)).to be(true)
+          end
+
+          it 'keeps the replicas of the evicted namespace that have nothing on the node' do
+            expect { execute_task }.not_to change { Search::Zoekt::Replica.exists?(other_replica.id) }.from(true)
+          end
+
+          it 'starts a cooldown for the node and logs the eviction' do
+            expect(logger).to receive(:info).with(hash_including(
+              'message' => 'Evicting namespaces from node',
+              'count' => 1,
+              'node_used_bytes' => 80_000_000,
+              'node_expected_used_bytes' => 55_000_000,
+              'evicted_storage_bytes' => 25_000_000,
+              'evicted_namespaces' => [{ namespace_id: small_index.namespace_id, used_storage_bytes: 25_000_000 }],
+              'meta' => hash_including('zoekt.used_bytes' => 80_000_000)))
+
+            execute_task
+
+            expect(state.cooldown_node_ids).to contain_exactly(full_node.id)
+          end
+        end
+
+        context 'when the node is over the critical watermark' do
+          before do
+            full_node.update!(used_bytes: 90_000_000)
+          end
+
+          it 'evicts without waiting for the sustained duration' do
+            expect { execute_task }.to change { Search::Zoekt::Replica.exists?(large_index.zoekt_replica_id) }
+              .from(true).to(false)
+            expect(Search::Zoekt::Replica.exists?(small_index.zoekt_replica_id)).to be(true)
+          end
+
+          # Over the critical watermark there is no waiting period, so only the cooldown stops the next run from
+          # evicting again while the node still reports the used_bytes from before the eviction.
+          it 'does not evict again on the next run while the node still reports its old disk usage' do
+            execute_task
+
+            # The task throttles on its execute_every(5.minutes) key, not on cache_key. Clear that key and check
+            # that the second run reaches the eviction code instead of being throttled away.
+            Gitlab::Redis::SharedState.with { |redis| redis.del(service.cache_key_for_period(5.minutes)) }
+            allow(state).to receive(:cooldown_node_ids).and_call_original
+
+            expect { service.execute }.not_to change { Search::Zoekt::Replica.count }
+            expect(state).to have_received(:cooldown_node_ids).once
+            expect(Search::Zoekt::Replica.exists?(small_index.zoekt_replica_id)).to be(true)
+            expect(state.cooldown_node_ids).to contain_exactly(full_node.id)
+          end
+
+          context 'when no single index takes the node below the low watermark' do
+            before do
+              full_node.update!(used_bytes: 100_000_000)
+            end
+
+            it 'evicts the largest indices first until the node is expected below the low watermark' do
+              expect(logger).to receive(:info).with(hash_including(
+                'message' => 'Evicting namespaces from node',
+                'count' => 2,
+                'node_expected_used_bytes' => 35_000_000,
+                'evicted_storage_bytes' => 65_000_000))
+
+              execute_task
+
+              expect(Search::Zoekt::Replica.exists?(large_index.zoekt_replica_id)).to be(false)
+              expect(Search::Zoekt::Replica.exists?(small_index.zoekt_replica_id)).to be(false)
+            end
+
+            context 'when the cap on evicted namespaces is reached first' do
+              before do
+                stub_const("#{described_class}::EVICTION_MAX_NAMESPACES", 1)
+              end
+
+              it 'evicts up to the cap and starts a cooldown while the node is still over the low watermark' do
+                execute_task
+
+                expect(Search::Zoekt::Replica.exists?(large_index.zoekt_replica_id)).to be(false)
+                expect(Search::Zoekt::Replica.exists?(small_index.zoekt_replica_id)).to be(true)
+                expect(state.cooldown_node_ids).to contain_exactly(full_node.id)
+              end
+            end
+          end
+        end
+
+        context 'when moving namespaces on eviction' do
+          let(:small_replica) { Search::Zoekt::Replica.find(small_index.zoekt_replica_id) }
+          let(:large_replica) { Search::Zoekt::Replica.find(large_index.zoekt_replica_id) }
+
+          def mark_retiring(replica)
+            replica.update!(retiring_at: Time.current)
+          end
+
+          context 'when the node stays over the high watermark for the sustained duration' do
+            before do
+              over_watermark_since((described_class::EVICTION_SUSTAINED_DURATION + 1.minute).ago)
+            end
+
+            it 'marks the replica retiring instead of deleting it', :aggregate_failures do
+              expect { execute_task }.not_to change { Search::Zoekt::Replica.count }
+
+              expect(small_replica.retiring_at).to be_present
+              expect(large_replica.retiring_at).to be_nil
+              expect(Search::Zoekt::Replica.find(other_replica.id).retiring_at).to be_nil
+            end
+
+            it 'starts a cooldown for the node and logs the move' do
+              expect(logger).to receive(:info).with(hash_including(
+                'message' => 'Moving namespaces from node',
+                'count' => 1,
+                'moving_storage_bytes' => 0,
+                'evicted_storage_bytes' => 25_000_000))
+
+              execute_task
+
+              expect(state.cooldown_node_ids).to contain_exactly(full_node.id)
+            end
+
+            context 'when a namespace is already being moved off the node' do
+              before do
+                mark_retiring(small_replica)
+              end
+
+              it 'counts it as freed and moves nothing else' do
+                expect(logger).to receive(:info).with(hash_including(
+                  'message' => 'Namespaces being moved take node below low watermark',
+                  'watermark_limit_low' => ::Search::Zoekt::Node::WATERMARK_LIMIT_LOW,
+                  'moving_storage_bytes' => 25_000_000))
+
+                expect { execute_task }.not_to change { large_replica.reload.retiring_at }.from(nil)
+              end
+
+              it 'holds the node in a cooldown until the swapped move frees its space', :aggregate_failures do
+                execute_task
+
+                expect(state.cooldown_node_ids).to contain_exactly(full_node.id)
+
+                # The move swaps, and the node reports the same used_bytes until it deletes the index.
+                Search::Zoekt::Replica.id_in(small_replica.id).delete_all
+                Gitlab::Redis::SharedState.with { |redis| redis.del(service.cache_key_for_period(5.minutes)) }
+
+                expect { service.execute }.not_to change { large_replica.reload.retiring_at }.from(nil)
+              end
+            end
+          end
+
+          context 'when the node is over the critical watermark and below the hard stop' do
+            before do
+              full_node.update!(used_bytes: 87_000_000)
+            end
+
+            it 'moves without waiting for the sustained duration' do
+              expect { execute_task }.not_to change { Search::Zoekt::Replica.count }
+              expect(large_replica.retiring_at).to be_present
+            end
+          end
+
+          context 'when the node is at the hard stop' do
+            before do
+              full_node.update!(used_bytes: 90_000_000)
+            end
+
+            it 'deletes first, then evicts nothing while the node still reports the same usage', :aggregate_failures do
+              expect { execute_task }.to change { Search::Zoekt::Replica.exists?(large_index.zoekt_replica_id) }
+                .from(true).to(false)
+
+              # Runs the eviction again, as the next scheduling run 5 minutes later would.
+              Gitlab::Redis::SharedState.with { |redis| redis.del(service.send(:cache_key_for_period, 5.minutes)) }
+
+              expect { described_class.new(task).execute }.not_to change { Search::Zoekt::Replica.count }
+            end
+          end
+
+          context 'when the node is in cooldown with a namespace being moved' do
+            before do
+              state.start_cooldown(full_node)
+              mark_retiring(small_replica)
+            end
+
+            it 'keeps the cooldown until the move finishes' do
+              execute_task
+
+              expect(state.cooldown_node_ids).to contain_exactly(full_node.id)
+            end
+
+            context 'when the node reaches the hard stop' do
+              before do
+                full_node.update!(used_bytes: 90_000_000)
+              end
+
+              it 'deletes the replica being moved and keeps the others', :aggregate_failures do
+                expect(logger).to receive(:info).with(hash_including(
+                  'message' => 'Deleting namespaces being moved from node at hard stop', 'count' => 1))
+
+                execute_task
+
+                expect(Search::Zoekt::Replica.exists?(small_index.zoekt_replica_id)).to be(false)
+                expect(Search::Zoekt::Replica.exists?(large_index.zoekt_replica_id)).to be(true)
+                expect(Search::Zoekt::Replica.exists?(other_replica.id)).to be(true)
+              end
+            end
+          end
+        end
+
+        context 'when the node is in cooldown' do
+          before do
+            state.start_cooldown(full_node)
+            over_watermark_since((described_class::EVICTION_SUSTAINED_DURATION + 1.minute).ago)
+          end
+
+          context 'when the node still has indices pending removal' do
+            before do
+              create(:zoekt_index, node: full_node, state: :pending_deletion, used_storage_bytes: 1)
+            end
+
+            it 'does not evict again and keeps the cooldown' do
+              expect { execute_task }.not_to change { Search::Zoekt::Replica.count }
+              expect(state.cooldown_node_ids).to contain_exactly(full_node.id)
+            end
+          end
+
+          context 'when the indices from its last eviction are gone' do
+            it 'ends the cooldown' do
+              full_node.update!(used_bytes: 10_000_000)
+
+              execute_task
+
+              expect(state.cooldown_node_ids).to be_empty
+            end
+
+            it 'does not evict in the same run, even over the critical watermark' do
+              full_node.update!(used_bytes: 90_000_000)
+
+              expect { execute_task }.not_to change { Search::Zoekt::Replica.count }
+              expect(state.cooldown_node_ids).to be_empty
+            end
+          end
+        end
+
+        context 'when the node has nothing that can be evicted' do
+          before do
+            Search::Zoekt::Index.id_in([small_index.id, large_index.id]).update_all(state: :initializing)
+            full_node.update!(used_bytes: 90_000_000)
+          end
+
+          it 'does not evict and does not start a cooldown' do
+            expect { execute_task }.not_to change { Search::Zoekt::Replica.count }
+            expect(state.cooldown_node_ids).to be_empty
+          end
+
+          it 'logs that the node has no eviction candidates' do
+            expect(logger).to receive(:info).with(hash_including(
+              'message' => 'No eviction candidates on node over watermark',
+              'meta' => hash_including('zoekt.node_id' => full_node.id, 'zoekt.used_bytes' => 90_000_000)))
+
+            execute_task
+          end
+        end
+
+        context 'when the node is back under the high watermark' do
+          it 'starts a new over-watermark period the next time it goes over' do
+            over_watermark_since(1.day.ago)
+            full_node.update!(used_bytes: 10_000_000)
+
+            freeze_time do
+              execute_task
+
+              expect(state.record_over_watermark(full_node)).to eq(Time.current.change(usec: 0))
+            end
+          end
         end
       end
     end
@@ -331,11 +658,19 @@ RSpec.describe ::Search::Zoekt::SchedulingService, :clean_gitlab_redis_shared_st
 
   describe '#initial_indexing' do
     let(:task) { :initial_indexing }
+    let_it_be(:application_setting) { create(:application_setting) }
     let_it_be_with_reload(:online_node) { create(:zoekt_node) }
     let_it_be_with_reload(:offline_node) { create(:zoekt_node, :offline) }
     let_it_be_with_reload(:index1) { create(:zoekt_index, state: :pending, node: online_node) }
     let_it_be_with_reload(:index2) { create(:zoekt_index, state: :pending, node: online_node) }
     let_it_be_with_reload(:index3) { create(:zoekt_index, state: :pending, node: offline_node) }
+
+    def published_index_ids
+      index_ids = []
+      allow(Gitlab::EventStore).to receive(:publish) { |event| index_ids << event.data[:index_id] }
+      execute_task
+      index_ids
+    end
 
     context 'when there are no zoekt_indices in pending state' do
       before do
@@ -349,7 +684,7 @@ RSpec.describe ::Search::Zoekt::SchedulingService, :clean_gitlab_redis_shared_st
 
     context 'when there are pending indices on online nodes' do
       before do
-        stub_const "#{described_class}::INITIAL_INDEXING_LIMIT", 5
+        stub_ee_application_setting(zoekt_initial_indexing_limit: 5)
       end
 
       it 'publishes the event Search::Zoekt::InitialIndexingEvent for pending indices on online nodes' do
@@ -368,24 +703,37 @@ RSpec.describe ::Search::Zoekt::SchedulingService, :clean_gitlab_redis_shared_st
     end
 
     context 'when there are more pending indices than the limit per node' do
-      let_it_be(:indices) do
-        create_list(:zoekt_index, described_class::INITIAL_INDEXING_LIMIT, state: :pending, node: online_node)
+      let_it_be(:extra_index) { create(:zoekt_index, state: :pending, node: online_node) }
+
+      before do
+        stub_ee_application_setting(zoekt_initial_indexing_limit: 2)
       end
 
-      let_it_be(:extra_index) do
-        create(:zoekt_index, state: :pending, node: online_node)
+      it 'respects zoekt_initial_indexing_limit per node' do
+        expect(published_index_ids).to contain_exactly(index1.id, index2.id)
+      end
+    end
+
+    context 'when zoekt_initial_indexing_limit is not set' do
+      it 'starts one pending index per node' do
+        expect(published_index_ids).to contain_exactly(index1.id)
       end
 
-      it 'respects the INITIAL_INDEXING_LIMIT per node' do
-        # We should process INITIAL_INDEXING_LIMIT indices and not process the extra one
-        expect { execute_task }.not_to publish_event(Search::Zoekt::InitialIndexingEvent)
-          .with({ index_id: extra_index.id })
+      context 'when a pending index belongs to a namespace being moved' do
+        before do
+          create(:zoekt_replica, :ready, zoekt_enabled_namespace: index2.zoekt_enabled_namespace,
+            retiring_at: Time.current)
+        end
+
+        it 'starts it first' do
+          expect(published_index_ids).to contain_exactly(index2.id)
+        end
       end
     end
 
     context 'with multiple nodes having pending indices' do
       before do
-        stub_const "#{described_class}::INITIAL_INDEXING_LIMIT", 5
+        stub_ee_application_setting(zoekt_initial_indexing_limit: 5)
       end
 
       let_it_be_with_reload(:another_online_node) { create(:zoekt_node) }
@@ -438,6 +786,24 @@ RSpec.describe ::Search::Zoekt::SchedulingService, :clean_gitlab_redis_shared_st
       expect(sub_group.root_ancestor.reload.zoekt_enabled_namespace).not_to be_nil
       expect(top_group.reload.zoekt_enabled_namespace).not_to be_nil
       expect(user_namespace.reload.zoekt_enabled_namespace).not_to be_nil
+    end
+  end
+
+  describe '#retiring_replicas_check' do
+    let(:task) { :retiring_replicas_check }
+
+    it 'does nothing without retiring replicas' do
+      expect(::Search::Zoekt::RetiringReplicaService).not_to receive(:execute)
+
+      execute_task
+    end
+
+    it 'calls RetiringReplicaService.execute when a replica is retiring' do
+      create(:zoekt_replica, retiring_at: Time.current)
+
+      expect(::Search::Zoekt::RetiringReplicaService).to receive(:execute)
+
+      execute_task
     end
   end
 
@@ -645,6 +1011,26 @@ RSpec.describe ::Search::Zoekt::SchedulingService, :clean_gitlab_redis_shared_st
       it 'does not publish an RepoToIndexEvent' do
         expect { execute_task }.not_to publish_event(Search::Zoekt::RepoToIndexEvent)
       end
+    end
+  end
+
+  describe '#retry_failed_repos' do
+    let(:task) { :retry_failed_repos }
+
+    context 'when no repository has failed' do
+      it 'does not publish an event' do
+        expect { execute_task }.not_to publish_event(Search::Zoekt::RetryFailedReposEvent)
+      end
+    end
+
+    context 'when a repository has failed' do
+      let_it_be(:repo) { create(:zoekt_repository, state: :failed, retries_left: 0) }
+
+      it 'publishes a RetryFailedReposEvent' do
+        expect { execute_task }.to publish_event(Search::Zoekt::RetryFailedReposEvent)
+      end
+
+      it_behaves_like 'a execute_every task', period: 1.day
     end
   end
 

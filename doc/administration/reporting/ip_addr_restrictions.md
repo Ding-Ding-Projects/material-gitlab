@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: IP address restrictions
 ---
 
@@ -12,7 +12,7 @@ title: IP address restrictions
 
 {{< /details >}}
 
-IP address restrictions help prevent malicious users hiding their activities behind multiple IP addresses.
+IP address restrictions help prevent malicious users from hiding their activities behind multiple IP addresses.
 
 GitLab maintains a list of the unique IP addresses used by a user to make requests over a specified period. When the
 specified limit is reached, any requests made by the user from a new IP address are rejected with a `403 Forbidden` error.

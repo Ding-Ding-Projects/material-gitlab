@@ -2,60 +2,96 @@ import { showBlameButton, isUsingLfs } from '~/repository/utils/storage_info_uti
 
 describe('storage_info_utils', () => {
   describe('showBlameButton', () => {
-    it('returns true when file is not externally stored', () => {
-      const blobInfo = {
-        storedExternally: false,
-        externalStorage: null,
-      };
+    describe('when file is not externally stored', () => {
+      let blobInfo;
 
-      expect(showBlameButton(blobInfo)).toBe(true);
+      beforeEach(() => {
+        blobInfo = {
+          storedExternally: false,
+          externalStorage: null,
+        };
+      });
+
+      it('returns true', () => {
+        expect(showBlameButton(blobInfo)).toBe(true);
+      });
     });
 
-    it('returns false when file is externally stored', () => {
-      const blobInfo = {
-        storedExternally: true,
-        externalStorage: 'something',
-      };
+    describe('when file is externally stored', () => {
+      let blobInfo;
 
-      expect(showBlameButton(blobInfo)).toBe(false);
+      beforeEach(() => {
+        blobInfo = {
+          storedExternally: true,
+          externalStorage: 'something',
+        };
+      });
+
+      it('returns false', () => {
+        expect(showBlameButton(blobInfo)).toBe(false);
+      });
     });
 
-    it('returns false when file is stored in LFS', () => {
-      const blobInfo = {
-        storedExternally: true,
-        externalStorage: 'lfs',
-      };
+    describe('when file is stored in LFS', () => {
+      let blobInfo;
 
-      expect(showBlameButton(blobInfo)).toBe(false);
+      beforeEach(() => {
+        blobInfo = {
+          storedExternally: true,
+          externalStorage: 'lfs',
+        };
+      });
+
+      it('returns false', () => {
+        expect(showBlameButton(blobInfo)).toBe(false);
+      });
     });
   });
 
   describe('isUsingLfs', () => {
-    it('returns true when file is stored externally in LFS', () => {
-      const blobInfo = {
-        storedExternally: true,
-        externalStorage: 'lfs',
-      };
+    describe('when file is stored externally in LFS', () => {
+      let blobInfo;
 
-      expect(isUsingLfs(blobInfo)).toBe(true);
+      beforeEach(() => {
+        blobInfo = {
+          storedExternally: true,
+          externalStorage: 'lfs',
+        };
+      });
+
+      it('returns true', () => {
+        expect(isUsingLfs(blobInfo)).toBe(true);
+      });
     });
 
-    it('returns false when file is not stored externally', () => {
-      const blobInfo = {
-        storedExternally: false,
-        externalStorage: null,
-      };
+    describe('when file is not stored externally', () => {
+      let blobInfo;
 
-      expect(isUsingLfs(blobInfo)).toBe(false);
+      beforeEach(() => {
+        blobInfo = {
+          storedExternally: false,
+          externalStorage: null,
+        };
+      });
+
+      it('returns false', () => {
+        expect(isUsingLfs(blobInfo)).toBe(false);
+      });
     });
 
-    it('returns false when file is stored externally but not in LFS', () => {
-      const blobInfo = {
-        storedExternally: true,
-        externalStorage: 'other',
-      };
+    describe('when file is stored externally but not in LFS', () => {
+      let blobInfo;
 
-      expect(isUsingLfs(blobInfo)).toBe(false);
+      beforeEach(() => {
+        blobInfo = {
+          storedExternally: true,
+          externalStorage: 'other',
+        };
+      });
+
+      it('returns false', () => {
+        expect(isUsingLfs(blobInfo)).toBe(false);
+      });
     });
   });
 

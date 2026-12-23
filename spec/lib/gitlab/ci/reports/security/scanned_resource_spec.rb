@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::Security::ScannedResource do
+RSpec.describe Gitlab::Ci::Reports::Security::ScannedResource, feature_category: :vulnerability_management do
   let(:url) { 'http://example.com:3001/1?foo=bar' }
   let(:request_method) { 'GET' }
 

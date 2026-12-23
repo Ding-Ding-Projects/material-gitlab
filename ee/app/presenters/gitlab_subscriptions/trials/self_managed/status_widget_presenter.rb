@@ -9,7 +9,7 @@ module GitlabSubscriptions
         presents ::License, as: :license
 
         EXPIRED_TRIAL_WIDGET = 'expired_trial_status_widget'
-        TIME_FRAME_AFTER_EXPIRATION = 10.days
+        TIME_FRAME_AFTER_EXPIRATION = 45.days
         private_constant :TIME_FRAME_AFTER_EXPIRATION
 
         def attributes

@@ -14,11 +14,7 @@ import { toGraphQLCadence, fromGraphQLCadence } from '../utils';
 export default {
   name: 'ScanSchedule',
   i18n: {
-    scanScheduleToggleText: s__('OnDemandScans|Enable scan schedule'),
-    scanStartTimeLabel: s__('OnDemandScans|Start time'),
-    scanScheduleRepeatLabel: s__('OnDemandScans|at'),
     scanScheduleRepeatDefaultLabel: s__('OnDemandScans|Repeats'),
-    scanScheduleTimezoneLabel: s__('OnDemandScans|Timezone'),
   },
   components: {
     GlDatepicker,
@@ -106,18 +102,18 @@ export default {
       <gl-toggle
         :value="form.isScheduledScan"
         class="gl-mb-3"
-        :label="$options.i18n.scanScheduleToggleText"
+        :label="s__('OnDemandScans|Enable scan schedule')"
         @change="handleInput($event, 'isScheduledScan')"
       />
       <transition name="fade">
         <gl-form-group v-if="form.isScheduledScan" data-testid="profile-schedule-form-group">
           <div class="gl-mb-3 gl-font-bold">
-            {{ $options.i18n.scanStartTimeLabel }}
+            {{ s__('OnDemandScans|Start time') }}
           </div>
           <div class="gl-mb-5 gl-flex gl-items-center">
             <gl-datepicker v-model="form.startDate" @input="handleInput" />
             <span class="gl-px-3">
-              {{ $options.i18n.scanScheduleRepeatLabel }}
+              {{ s__('OnDemandScans|at') }}
             </span>
             <input
               v-model="form.startTime"
@@ -128,7 +124,7 @@ export default {
           </div>
 
           <div class="gl-mb-3 gl-font-bold">
-            {{ $options.i18n.scanScheduleTimezoneLabel }}
+            {{ s__('OnDemandScans|Timezone') }}
           </div>
 
           <timezone-dropdown

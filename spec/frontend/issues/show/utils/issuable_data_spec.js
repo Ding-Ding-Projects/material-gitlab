@@ -6,24 +6,43 @@ describe('issuableInitialDataById', () => {
     document.body.innerHTML = '';
   });
 
-  it('returns null when element is not found', () => {
-    expect(issuableInitialDataById('non-existent')).toBeNull();
+  describe('when element is not found', () => {
+    it('returns null', () => {
+      expect(issuableInitialDataById('non-existent')).toBeNull();
+    });
   });
 
-  it('returns null when dataset.initial is not present', () => {
-    document.body.innerHTML = '<div id="test-element"></div>';
-    expect(issuableInitialDataById('test-element')).toBeNull();
+  describe('when dataset.initial is not present', () => {
+    beforeEach(() => {
+      document.body.innerHTML = '<div id="test-element"></div>';
+    });
+
+    it('returns null', () => {
+      expect(issuableInitialDataById('test-element')).toBeNull();
+    });
   });
 
-  it('returns parsed JSON data when valid data is present', () => {
-    const testData = { foo: 'bar' };
-    document.body.innerHTML = `<div id="test-element" data-initial='${JSON.stringify(testData)}'></div>`;
-    expect(issuableInitialDataById('test-element')).toEqual(testData);
+  describe('when valid data is present', () => {
+    let testData;
+
+    beforeEach(() => {
+      testData = { foo: 'bar' };
+      document.body.innerHTML = `<div id="test-element" data-initial='${JSON.stringify(testData)}'></div>`;
+    });
+
+    it('returns parsed JSON data', () => {
+      expect(issuableInitialDataById('test-element')).toEqual(testData);
+    });
   });
 
-  it('returns null when JSON parsing fails', () => {
-    document.body.innerHTML = '<div id="test-element" data-initial="invalid-json"></div>';
-    expect(issuableInitialDataById('test-element')).toBeNull();
+  describe('when JSON parsing fails', () => {
+    beforeEach(() => {
+      document.body.innerHTML = '<div id="test-element" data-initial="invalid-json"></div>';
+    });
+
+    it('returns null', () => {
+      expect(issuableInitialDataById('test-element')).toBeNull();
+    });
   });
 });
 
@@ -38,16 +57,30 @@ describe('isLegacyIssueType', () => {
     expect(isLegacyIssueType(serviceDeskData)).toBe(true);
   });
 
-  it('returns false when both false', () => {
-    const regularIssueData = {
-      isIncidentManagement: false,
-      isServiceDesk: false,
-    };
-    expect(isLegacyIssueType(regularIssueData)).toBe(false);
+  describe('when both false', () => {
+    let regularIssueData;
+
+    beforeEach(() => {
+      regularIssueData = {
+        isIncidentManagement: false,
+        isServiceDesk: false,
+      };
+    });
+
+    it('returns false', () => {
+      expect(isLegacyIssueType(regularIssueData)).toBe(false);
+    });
   });
 
-  it('returns undefined when non-existent', () => {
-    const regularIssueData = {};
-    expect(isLegacyIssueType(regularIssueData)).toBe(undefined);
+  describe('when non-existent', () => {
+    let regularIssueData;
+
+    beforeEach(() => {
+      regularIssueData = {};
+    });
+
+    it('returns undefined', () => {
+      expect(isLegacyIssueType(regularIssueData)).toBe(undefined);
+    });
   });
 });

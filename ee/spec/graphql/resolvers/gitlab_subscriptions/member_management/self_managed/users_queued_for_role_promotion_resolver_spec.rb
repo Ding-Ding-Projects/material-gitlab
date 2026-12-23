@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Resolvers::GitlabSubscriptions::MemberManagement::SelfManaged::UsersQueuedForRolePromotionResolver, feature_category: :seat_cost_management do
   include GraphqlHelpers
 
-  let_it_be(:admin_user) { create(:user) }
+  let_it_be(:admin_user) { create(:admin) }
   let_it_be(:normal_user) { create(:user) }
   let_it_be(:project_member_pending_dev) do
     create(:gitlab_subscription_member_management_member_approval, :for_project_member)
@@ -41,8 +41,6 @@ RSpec.describe Resolvers::GitlabSubscriptions::MemberManagement::SelfManaged::Us
     before do
       stub_application_setting(enable_member_promotion_management: feature_setting)
       allow(License).to receive(:current).and_return(license)
-
-      allow(admin_user).to receive(:can_admin_all_resources?).and_return(true)
     end
 
     shared_examples 'not available' do
@@ -59,7 +57,19 @@ RSpec.describe Resolvers::GitlabSubscriptions::MemberManagement::SelfManaged::Us
       it_behaves_like 'not available'
     end
 
-    context 'when the user is an admin' do
+    context 'when the user is an admin without admin mode' do
+      it_behaves_like 'not available'
+    end
+
+    context 'when the user is an admin', :enable_admin_mode do
+      context 'when the admin cannot read member approvals' do
+        before do
+          stub_ability(current_user, :global, read_member_approval: false)
+        end
+
+        it_behaves_like 'not available'
+      end
+
       it 'returns pending member_approvals corresponding to max new_access_level' do
         expect(result).to contain_exactly(project_member_pending_maintainer, group_member_pending_owner)
       end

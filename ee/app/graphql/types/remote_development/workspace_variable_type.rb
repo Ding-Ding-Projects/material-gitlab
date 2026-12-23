@@ -7,6 +7,7 @@ module Types
       description 'Represents a remote development workspace variable'
 
       authorize :read_workspace_variable
+      authorize_granular_token parent_authorizes: :read_workspace_variable
 
       field :id, ::Types::GlobalIDType[::RemoteDevelopment::WorkspaceVariable],
         null: false, description: 'Global ID of the workspace variable.'

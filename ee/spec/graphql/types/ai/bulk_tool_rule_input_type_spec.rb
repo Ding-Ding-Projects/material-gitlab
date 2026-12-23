@@ -10,7 +10,7 @@ RSpec.describe Types::Ai::BulkToolRuleInputType, feature_category: :ai_agents do
   end
 
   it 'has the expected arguments' do
-    expected_arguments = %w[tool_id web_access local_access background_access]
+    expected_arguments = %w[tool_id web_access local_access background_access external_surface_access]
     expect(described_class).to have_graphql_arguments(*expected_arguments)
   end
 end

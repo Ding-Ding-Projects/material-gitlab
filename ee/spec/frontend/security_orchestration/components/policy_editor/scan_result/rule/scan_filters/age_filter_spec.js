@@ -55,36 +55,48 @@ describe('AgeFilter', () => {
     },
   );
 
-  it('emits change when setting an operator', async () => {
-    createComponent();
-
-    await findNumberRangeSelect().vm.$emit('operator-change', GREATER_THAN_OPERATOR);
-
-    expect(wrapper.emitted('input')).toEqual([
-      [{ interval: intervalDay, operator: GREATER_THAN_OPERATOR, value: 0 }],
-    ]);
-  });
-
-  it('emits change when setting a value', async () => {
-    createComponent({
-      selected: { operator: GREATER_THAN_OPERATOR, interval: intervalDay, value: 1 },
+  describe('when setting an operator', () => {
+    beforeEach(() => {
+      createComponent();
     });
 
-    await findNumberRangeSelect().vm.$emit('input', 2);
+    it('emits change', async () => {
+      await findNumberRangeSelect().vm.$emit('operator-change', GREATER_THAN_OPERATOR);
 
-    expect(wrapper.emitted('input')).toEqual([
-      [{ interval: intervalDay, operator: GREATER_THAN_OPERATOR, value: 2 }],
-    ]);
+      expect(wrapper.emitted('input')).toEqual([
+        [{ interval: intervalDay, operator: GREATER_THAN_OPERATOR, value: 0 }],
+      ]);
+    });
   });
 
-  it('emits change when setting an interval', async () => {
-    createComponent({ selected: { operator: GREATER_THAN_OPERATOR } });
+  describe('when setting a value', () => {
+    beforeEach(() => {
+      createComponent({
+        selected: { operator: GREATER_THAN_OPERATOR, interval: intervalDay, value: 1 },
+      });
+    });
 
-    await findIntervalSelect().vm.$emit('select', intervalWeek);
+    it('emits change', async () => {
+      await findNumberRangeSelect().vm.$emit('input', 2);
 
-    expect(wrapper.emitted('input')).toEqual([
-      [{ interval: intervalWeek, operator: GREATER_THAN_OPERATOR, value: 0 }],
-    ]);
+      expect(wrapper.emitted('input')).toEqual([
+        [{ interval: intervalDay, operator: GREATER_THAN_OPERATOR, value: 2 }],
+      ]);
+    });
+  });
+
+  describe('when setting an interval', () => {
+    beforeEach(() => {
+      createComponent({ selected: { operator: GREATER_THAN_OPERATOR } });
+    });
+
+    it('emits change', async () => {
+      await findIntervalSelect().vm.$emit('select', intervalWeek);
+
+      expect(wrapper.emitted('input')).toEqual([
+        [{ interval: intervalWeek, operator: GREATER_THAN_OPERATOR, value: 0 }],
+      ]);
+    });
   });
 
   describe('remove', () => {

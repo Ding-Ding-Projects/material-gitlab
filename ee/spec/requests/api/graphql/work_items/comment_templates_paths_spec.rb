@@ -39,8 +39,8 @@ RSpec.describe 'comment_templates_paths field', feature_category: :team_planning
   describe 'with project comment templates permission' do
     before do
       allow_next_instance_of(::Types::WorkItemType) do |instance|
-        allow(instance).to receive(:can?).with(user, :create_saved_replies, project).and_return(true)
-        allow(instance).to receive(:can?).with(user, :create_saved_replies, group).and_return(false)
+        allow(instance).to receive(:can?).with(user, :create_saved_reply, project).and_return(true)
+        allow(instance).to receive(:can?).with(user, :create_saved_reply, group).and_return(false)
       end
     end
 
@@ -60,8 +60,8 @@ RSpec.describe 'comment_templates_paths field', feature_category: :team_planning
   describe 'with group comment templates permission' do
     before do
       allow_next_instance_of(::Types::WorkItemType) do |instance|
-        allow(instance).to receive(:can?).with(user, :create_saved_replies, project).and_return(false)
-        allow(instance).to receive(:can?).with(user, :create_saved_replies, group).and_return(true)
+        allow(instance).to receive(:can?).with(user, :create_saved_reply, project).and_return(false)
+        allow(instance).to receive(:can?).with(user, :create_saved_reply, group).and_return(true)
       end
     end
 

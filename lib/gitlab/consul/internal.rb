@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'resolv'
+
 module Gitlab
   module Consul
     class Internal
@@ -18,7 +20,7 @@ module Gitlab
           nil
         end
 
-        def discover_service(service_name:)
+        def discover_service(service_name:, normalize_address: false)
           return unless service_name.present? && api_url
 
           api_path = URI.join(api_url, '/v1/catalog/service/', URI.encode_www_form_component(service_name)).to_s
@@ -30,13 +32,15 @@ module Gitlab
           return unless service
 
           service_address = service['ServiceAddress'] || service['Address']
+          service_address = url_host(service) if normalize_address
           service_port = service['ServicePort']
 
           [service_address, service_port]
         end
 
-        def discover_prometheus_server_address
-          service_address, service_port = discover_service(service_name: 'prometheus')
+        def discover_prometheus_server_address(normalize_address: false)
+          service_address, service_port =
+            discover_service(service_name: 'prometheus', normalize_address: normalize_address)
 
           return unless service_address && service_port
 
@@ -44,6 +48,12 @@ module Gitlab
         end
 
         private
+
+        def url_host(service)
+          address = service['ServiceAddress'].presence || service['Address']
+
+          Resolv::IPv6::Regex.match?(address) ? "[#{address}]" : address
+        end
 
         def json_get(path, options)
           response = get(path, options)
@@ -56,7 +66,7 @@ module Gitlab
         end
 
         def parse_response_body(body)
-          Gitlab::Json.parse(body)
+          Gitlab::Json::SafeParser.parse(body)
         rescue StandardError
           raise Consul::Internal::UnexpectedResponseError
         end

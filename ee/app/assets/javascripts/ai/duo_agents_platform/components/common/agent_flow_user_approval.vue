@@ -1,43 +1,73 @@
 <script>
-import { GlButton, GlFormGroup, GlFormTextarea } from '@gitlab/ui';
+import { GlAlert, GlButton, GlFormGroup, GlFormTextarea } from '@gitlab/ui';
 import { createAlert } from '~/alert';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { s__ } from '~/locale';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { resumeWorkflow, cancelWorkflow } from 'ee/rest_api';
-import { TYPENAME_AI_DUO_WORKFLOW } from '~/graphql_shared/constants';
-import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { getAgentFlow } from 'ee/ai/duo_agents_platform/graphql/queries/get_agent_flow.query.graphql';
+import {
+  getAgentFlowQueryVariables,
+  getMessageKindsFromQuery,
+  getMessageSearchFromQuery,
+} from 'ee/ai/duo_agents_platform/utils';
+import { eventHub, REFETCH_SESSIONS } from 'ee/ai/events/panel';
 
 export default {
   name: 'AgentFlowUserApproval',
   components: {
+    GlAlert,
     GlButton,
     GlFormGroup,
     GlFormTextarea,
   },
+  mixins: [glFeatureFlagsMixin()],
   data() {
     return {
       isEditMode: false,
       modificationText: '',
-      isSubmitting: false,
+      pendingAction: null,
       isSubmitted: false,
+      errorMessage: '',
     };
+  },
+  computed: {
+    isSubmitting() {
+      return this.pendingAction !== null;
+    },
   },
   methods: {
     toggleEditMode(enable = !this.isEditMode) {
       this.isEditMode = enable;
       this.modificationText = '';
+      this.errorMessage = '';
+    },
+    startSubmit(action) {
+      this.pendingAction = action;
+      this.errorMessage = '';
+    },
+    // Rendered inline rather than with createAlert, which shows at the top of
+    // the page and is out of view when the session is open in the side panel.
+    handleError(error, fallbackMessage) {
+      this.errorMessage = error.response?.data?.message || fallbackMessage;
+      Sentry.captureException(error);
     },
     async refetchWorkflow() {
+      // A decision changes the session's status: session lists and counts
+      // elsewhere on the page (the topbar, MR and work item widgets) refetch.
+      eventHub.$emit(REFETCH_SESSIONS);
+      const routeQuery = this.glFeatures.sessionDetailsEnhancements ? this.$route.query : {};
       await this.$apollo.query({
         query: getAgentFlow,
-        variables: {
-          workflowId: convertToGraphQLId(TYPENAME_AI_DUO_WORKFLOW, this.$route.params.id),
-        },
+        variables: getAgentFlowQueryVariables(this.$route.params.id, {
+          kinds: getMessageKindsFromQuery(routeQuery),
+          search: getMessageSearchFromQuery(routeQuery),
+        }),
         fetchPolicy: 'network-only',
       });
     },
     async submitApproval() {
-      this.isSubmitting = true;
+      this.startSubmit('approve');
       try {
         await resumeWorkflow(this.$route.params.id, {
           humanApproval: true,
@@ -45,16 +75,16 @@ export default {
         this.isSubmitted = true;
         this.refetchWorkflow();
       } catch (error) {
-        const errorMessage =
-          error.response?.data?.message ||
-          s__('DuoAgentsPlatform|Failed to submit approval. Please try again.');
-        createAlert({ message: errorMessage, captureError: true, variant: 'danger' });
+        this.handleError(
+          error,
+          s__('DuoAgentsPlatform|Failed to submit approval. Please try again.'),
+        );
       } finally {
-        this.isSubmitting = false;
+        this.pendingAction = null;
       }
     },
     async submitModification() {
-      this.isSubmitting = true;
+      this.startSubmit('modify');
       try {
         await resumeWorkflow(this.$route.params.id, {
           humanApproval: false,
@@ -63,35 +93,31 @@ export default {
         this.toggleEditMode(false);
         this.refetchWorkflow();
       } catch (error) {
-        const errorMessage =
-          error.response?.data?.message ||
-          s__('DuoAgentsPlatform|Failed to submit modification. Please try again.');
-        createAlert({ message: errorMessage, captureError: true, variant: 'danger' });
+        this.handleError(
+          error,
+          s__('DuoAgentsPlatform|Failed to submit modification. Please try again.'),
+        );
       } finally {
-        this.isSubmitting = false;
+        this.pendingAction = null;
       }
     },
     async rejectPlan() {
-      this.isSubmitting = true;
+      this.startSubmit('reject');
       try {
         await cancelWorkflow(this.$route.params.id);
         this.isSubmitted = true;
         createAlert({
-          message: s__('DuoAgentsPlatform|Session has been cancelled successfully.'),
+          message: s__('DuoAgentsPlatform|Session has been canceled successfully.'),
           variant: 'success',
         });
         this.refetchWorkflow();
       } catch (error) {
-        const errorMessage =
-          error.response?.data?.message ||
-          s__('DuoAgentsPlatform|Failed to cancel session. Please try again.');
-        createAlert({
-          message: errorMessage,
-          captureError: true,
-          variant: 'danger',
-        });
+        this.handleError(
+          error,
+          s__('DuoAgentsPlatform|Failed to cancel session. Please try again.'),
+        );
       } finally {
-        this.isSubmitting = false;
+        this.pendingAction = null;
       }
     },
   },
@@ -113,6 +139,7 @@ export default {
         <gl-form-textarea
           id="modify-flow-plan"
           v-model="modificationText"
+          autofocus
           :no-resize="false"
           :character-count-limit="null"
           :textarea-classes="null"
@@ -120,17 +147,23 @@ export default {
         />
       </gl-form-group>
     </div>
+    <gl-alert v-if="errorMessage" variant="danger" class="gl-mb-3" @dismiss="errorMessage = ''">{{
+      errorMessage
+    }}</gl-alert>
     <div class="gl-flex gl-w-full gl-justify-end gl-gap-3">
+      <gl-button
+        :data-testid="
+          isEditMode ? 'flow-user-approval-cancel-button' : 'flow-user-approval-modify-button'
+        "
+        :disabled="isSubmitting"
+        @click="toggleEditMode(!isEditMode)"
+        >{{ isEditMode ? __('Cancel') : __('Modify') }}</gl-button
+      >
       <template v-if="!isEditMode">
-        <gl-button
-          data-testid="flow-user-approval-modify-button"
-          :disabled="isSubmitting"
-          @click="toggleEditMode(true)"
-          >{{ __('Modify') }}</gl-button
-        >
         <gl-button
           data-testid="flow-user-approval-reject-button"
           :disabled="isSubmitting"
+          :loading="pendingAction === 'reject'"
           @click="rejectPlan"
           >{{ __('Reject') }}</gl-button
         >
@@ -138,25 +171,20 @@ export default {
           variant="confirm"
           data-testid="flow-user-approval-approve-button"
           :disabled="isSubmitting"
+          :loading="pendingAction === 'approve'"
           @click="submitApproval"
           >{{ __('Approve') }}</gl-button
         >
       </template>
-      <template v-else>
-        <gl-button
-          data-testid="flow-user-approval-cancel-button"
-          :disabled="isSubmitting"
-          @click="toggleEditMode(false)"
-          >{{ __('Cancel') }}</gl-button
-        >
-        <gl-button
-          variant="confirm"
-          data-testid="flow-user-approval-submit-button"
-          :disabled="isSubmitting || !modificationText.trim()"
-          @click="submitModification"
-          >{{ __('Submit') }}</gl-button
-        >
-      </template>
+      <gl-button
+        v-else
+        variant="confirm"
+        data-testid="flow-user-approval-submit-button"
+        :disabled="isSubmitting || !modificationText.trim()"
+        :loading="pendingAction === 'modify'"
+        @click="submitModification"
+        >{{ __('Submit') }}</gl-button
+      >
     </div>
   </div>
 </template>

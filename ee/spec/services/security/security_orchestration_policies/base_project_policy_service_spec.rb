@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Security::SecurityOrchestrationPolicies::BaseProjectPolicyService, feature_category: :security_policy_management do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be_with_refind(:group) { create(:group, :public) }
   let_it_be_with_refind(:project) { create(:project, :empty_repo, namespace: group) }
   let_it_be(:approver) { create(:user) }
@@ -749,7 +751,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::BaseProjectPolicyService
 
       it 'calls Security::SecurityOrchestrationPolicies::SyncMergeRequestsService' do
         expect(Security::SecurityOrchestrationPolicies::SyncMergeRequestsService).to receive(:new).with(
-          project: project, security_policy: security_policy
+          project: project, security_policy: security_policy, reevaluate_all_merge_requests: true
         ).and_call_original
 
         update_rules
@@ -762,6 +764,47 @@ RSpec.describe Security::SecurityOrchestrationPolicies::BaseProjectPolicyService
         expect(project.approval_rules.last.approvers).to contain_exactly(maintainer)
         expect(project.scan_result_policy_reads.last.role_approvers)
           .to contain_exactly(Gitlab::Access.sym_options_with_owner[:maintainer])
+      end
+    end
+  end
+
+  describe '#link_policy' do
+    subject(:link_policy) { service.send(:link_policy, **args) }
+
+    let(:args) { {} }
+
+    def expect_sweep(reevaluate_all)
+      expect(Security::SecurityOrchestrationPolicies::SyncMergeRequestsService).to receive(:new).with(
+        project: project, security_policy: security_policy, reevaluate_all_merge_requests: reevaluate_all
+      ).and_call_original
+    end
+
+    it 'sweeps only merge requests whose rules changed' do
+      expect_sweep(false)
+
+      link_policy
+    end
+
+    context 'when the caller re-evaluates every merge request' do
+      let(:args) { { reevaluate_all_merge_requests: true } }
+
+      it 'passes it to the sweep' do
+        expect_sweep(true)
+
+        link_policy
+      end
+    end
+
+    context 'with an any_merge_request rule and no approval action' do
+      before do
+        security_policy.update!(content: { actions: [{ type: 'send_bot_message', enabled: true }] })
+        create(:approval_policy_rule, :any_merge_request, security_policy: security_policy)
+      end
+
+      it 're-evaluates every merge request, because the rule has no merge request rule' do
+        expect_sweep(true)
+
+        link_policy
       end
     end
   end
@@ -782,7 +825,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::BaseProjectPolicyService
     end
 
     it 'enqueues policy violation comment generation for all opened merge requests' do
-      expect(Security::GeneratePolicyViolationCommentWorker).to receive(:perform_bulk) do |args|
+      expect(Security::GeneratePolicyViolationCommentWorker).to receive(:bulk_perform_async) do |args|
         expect(args.map(&:first)).to include(merge_request.id, merge_request_without_comment.id)
       end
 
@@ -790,7 +833,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::BaseProjectPolicyService
     end
 
     it 'does not enqueue policy violation comment generation when skip_delete_worker is true' do
-      expect(Security::GeneratePolicyViolationCommentWorker).not_to receive(:perform_bulk)
+      expect(Security::GeneratePolicyViolationCommentWorker).not_to receive(:bulk_perform_async)
 
       service.send(:unlink_policy, skip_delete_worker: true)
     end
@@ -801,7 +844,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::BaseProjectPolicyService
       end
 
       it 'enqueues policy violation comment generation for merge requests that already have a policy bot comment' do
-        expect(Security::GeneratePolicyViolationCommentWorker).to receive(:perform_bulk) do |args|
+        expect(Security::GeneratePolicyViolationCommentWorker).to receive(:bulk_perform_async) do |args|
           expect(args.map(&:first)).to contain_exactly(merge_request.id)
         end
 
@@ -904,7 +947,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::BaseProjectPolicyService
 
       it 'calls Security::SecurityOrchestrationPolicies::SyncMergeRequestsService' do
         expect(Security::SecurityOrchestrationPolicies::SyncMergeRequestsService).to receive(:new).with(
-          project: project, security_policy: security_policy
+          project: project, security_policy: security_policy, reevaluate_all_merge_requests: true
         ).and_call_original
 
         sync_policy_diff
@@ -917,6 +960,52 @@ RSpec.describe Security::SecurityOrchestrationPolicies::BaseProjectPolicyService
 
         expect(project.approval_rules.map(&:approval_policy_action_idx)).to contain_exactly(0, 1)
         expect(project.scan_result_policy_reads.map(&:action_idx)).to contain_exactly(0, 1)
+      end
+    end
+
+    describe 'merge request re-evaluation' do
+      let(:approver_action) { { type: 'require_approval', approvals_required: 1, user_approvers_ids: [approver.id] } }
+      let(:changes) do
+        {
+          none: {},
+          policy_index: { policy_index: [0, 1] },
+          approvals_required: { actions: [[approver_action], [approver_action.merge(approvals_required: 2)]] },
+          user_approvers: { actions: [[approver_action], [approver_action.merge(user_approvers_ids: [])]] },
+          role_approvers: { actions: [[approver_action], [approver_action.merge(role_approvers: ['developer'])]] },
+          bypass_settings: { bypass_settings: [{}, { service_accounts: [{ id: 1 }] }] },
+          fallback_behavior: { fallback_behavior: [{ fail: 'open' }, { fail: 'closed' }] },
+          policy_scope: { policy_scope: [{}, { projects: { including: [] } }] },
+          name: { name: %w[old new] }
+        }.fetch(change)
+      end
+
+      let(:policy_diff) do
+        Security::SecurityOrchestrationPolicies::PolicyDiff::Diff.new.tap do |diff|
+          changes.each { |field, (from, to)| diff.add_policy_field(field, from, to) }
+          diff.add_updated_rule(approval_policy_rule, {}, {}) if rule_updated
+        end
+      end
+
+      where(:change, :rule_updated, :reevaluate_all) do
+        :policy_index       | false | false
+        :approvals_required | false | false
+        :user_approvers     | false | false
+        :bypass_settings    | false | false
+        :role_approvers     | false | true
+        :fallback_behavior  | false | true
+        :policy_scope       | false | true
+        :name               | false | true
+        :none               | true  | true
+      end
+
+      with_them do
+        it 'passes whether every merge request needs re-evaluation' do
+          expect(Security::SecurityOrchestrationPolicies::SyncMergeRequestsService).to receive(:new).with(
+            project: project, security_policy: security_policy, reevaluate_all_merge_requests: reevaluate_all
+          ).and_call_original
+
+          sync_policy_diff
+        end
       end
     end
   end

@@ -67,59 +67,83 @@ describe('EpicsListEmpty', () => {
     expect(findTitle()).toBe('The roadmap shows the progress of your epics along a timeline');
   });
 
-  it('renders empty state message when `hasFiltersApplied` prop is true', () => {
-    createWrapper({ hasFiltersApplied: true });
+  describe('when `hasFiltersApplied` prop is true', () => {
+    beforeEach(() => {
+      createWrapper({ hasFiltersApplied: true });
+    });
 
-    expect(findTitle()).toBe('Sorry, no epics matched your search');
+    it('renders empty state message', () => {
+      expect(findTitle()).toBe('Sorry, no epics matched your search');
+    });
+
+    it('does not render new epic button element', () => {
+      expect(findComponent().props('primaryButtonLink')).toBe(null);
+    });
   });
 
   describe('with presetType `QUARTERS`', () => {
-    it('renders default empty state sub-title when `hasFiltersApplied` props is false', () => {
-      createWrapper({
-        presetType: PRESET_TYPES.QUARTERS,
-        timeframeStart: mockTimeframeQuarters[0],
-        timeframeEnd: mockTimeframeQuarters[mockTimeframeQuarters.length - 1],
+    describe('when `hasFiltersApplied` props is false', () => {
+      beforeEach(() => {
+        createWrapper({
+          presetType: PRESET_TYPES.QUARTERS,
+          timeframeStart: mockTimeframeQuarters[0],
+          timeframeEnd: mockTimeframeQuarters[mockTimeframeQuarters.length - 1],
+        });
       });
 
-      expect(findSubTitle().text()).toBe(
-        'To view the roadmap, add a start or due date to one of your epics in this group or its subgroups; from Jul 1, 2016 – Sep 30, 2019.',
-      );
+      it('renders default empty state sub-title', () => {
+        expect(findSubTitle().text()).toBe(
+          'To view the roadmap, add a start or due date to one of your epics in this group or its subgroups; from Jul 1, 2016 – Sep 30, 2019.',
+        );
+      });
     });
 
-    it('renders empty state sub-title when `hasFiltersApplied` prop is true', () => {
-      createWrapper({
-        presetType: PRESET_TYPES.QUARTERS,
-        timeframeStart: mockTimeframeQuarters[0],
-        timeframeEnd: mockTimeframeQuarters[mockTimeframeQuarters.length - 1],
-        hasFiltersApplied: true,
+    describe('when `hasFiltersApplied` prop is true', () => {
+      beforeEach(() => {
+        createWrapper({
+          presetType: PRESET_TYPES.QUARTERS,
+          timeframeStart: mockTimeframeQuarters[0],
+          timeframeEnd: mockTimeframeQuarters[mockTimeframeQuarters.length - 1],
+          hasFiltersApplied: true,
+        });
       });
 
-      expect(findSubTitle().text()).toBe(
-        'To widen your search, change or remove filters; from Jul 1, 2016 – Sep 30, 2019.',
-      );
+      it('renders empty state sub-title', () => {
+        expect(findSubTitle().text()).toBe(
+          'To widen your search, change or remove filters; from Jul 1, 2016 – Sep 30, 2019.',
+        );
+      });
     });
   });
 
   describe('with presetType `MONTHS`', () => {
-    it('renders default empty state sub-title when `hasFiltersApplied` props is false', () => {
-      createWrapper({
-        presetType: PRESET_TYPES.MONTHS,
+    describe('when `hasFiltersApplied` props is false', () => {
+      beforeEach(() => {
+        createWrapper({
+          presetType: PRESET_TYPES.MONTHS,
+        });
       });
 
-      expect(findSubTitle().text()).toBe(
-        'To view the roadmap, add a start or due date to one of your epics in this group or its subgroups; from Jan 1 – Dec 31, 2018.',
-      );
+      it('renders default empty state sub-title', () => {
+        expect(findSubTitle().text()).toBe(
+          'To view the roadmap, add a start or due date to one of your epics in this group or its subgroups; from Jan 1 – Dec 31, 2018.',
+        );
+      });
     });
 
-    it('renders empty state sub-title when `hasFiltersApplied` prop is true', () => {
-      createWrapper({
-        presetType: PRESET_TYPES.MONTHS,
-        hasFiltersApplied: true,
+    describe('when `hasFiltersApplied` prop is true', () => {
+      beforeEach(() => {
+        createWrapper({
+          presetType: PRESET_TYPES.MONTHS,
+          hasFiltersApplied: true,
+        });
       });
 
-      expect(findSubTitle().text()).toBe(
-        'To widen your search, change or remove filters; from Jan 1 – Dec 31, 2018.',
-      );
+      it('renders empty state sub-title', () => {
+        expect(findSubTitle().text()).toBe(
+          'To widen your search, change or remove filters; from Jan 1 – Dec 31, 2018.',
+        );
+      });
     });
   });
 
@@ -131,38 +155,50 @@ describe('EpicsListEmpty', () => {
       timeframeEnd.setDate(timeframeEnd.getDate() + 6);
     });
 
-    it('renders default empty state sub-title when `hasFiltersApplied` props is false', () => {
-      createWrapper({
-        presetType: PRESET_TYPES.WEEKS,
-        timeframeStart: mockTimeframeWeeks[0],
-        timeframeEnd,
+    describe('when `hasFiltersApplied` props is false', () => {
+      beforeEach(() => {
+        createWrapper({
+          presetType: PRESET_TYPES.WEEKS,
+          timeframeStart: mockTimeframeWeeks[0],
+          timeframeEnd,
+        });
       });
 
-      expect(findSubTitle().text()).toBe(
-        'To view the roadmap, add a start or due date to one of your epics in this group or its subgroups; from Dec 31, 2017 – Apr 6, 2018.',
-      );
+      it('renders default empty state sub-title', () => {
+        expect(findSubTitle().text()).toBe(
+          'To view the roadmap, add a start or due date to one of your epics in this group or its subgroups; from Dec 31, 2017 – Apr 6, 2018.',
+        );
+      });
     });
 
-    it('renders empty state sub-title when `hasFiltersApplied` prop is true', () => {
-      createWrapper({
-        presetType: PRESET_TYPES.WEEKS,
-        timeframeStart: mockTimeframeWeeks[0],
-        timeframeEnd,
-        hasFiltersApplied: true,
+    describe('when `hasFiltersApplied` prop is true', () => {
+      beforeEach(() => {
+        createWrapper({
+          presetType: PRESET_TYPES.WEEKS,
+          timeframeStart: mockTimeframeWeeks[0],
+          timeframeEnd,
+          hasFiltersApplied: true,
+        });
       });
 
-      expect(findSubTitle().text()).toBe(
-        'To widen your search, change or remove filters; from Dec 31, 2017 – Apr 12, 2018.',
-      );
+      it('renders empty state sub-title', () => {
+        expect(findSubTitle().text()).toBe(
+          'To widen your search, change or remove filters; from Dec 31, 2017 – Apr 12, 2018.',
+        );
+      });
     });
   });
 
-  it('renders empty state sub-title when `isChildEpics` is set to `true`', () => {
-    createWrapper({ isChildEpics: true });
+  describe('when `isChildEpics` is set to `true`', () => {
+    beforeEach(() => {
+      createWrapper({ isChildEpics: true });
+    });
 
-    expect(findSubTitle().text()).toBe(
-      'To view the roadmap, add a start or due date to one of the child epics.',
-    );
+    it('renders empty state sub-title', () => {
+      expect(findSubTitle().text()).toBe(
+        'To view the roadmap, add a start or due date to one of the child epics.',
+      );
+    });
   });
 
   it('renders empty state illustration in image element with provided `emptyStateIllustrationPath`', () => {
@@ -180,15 +216,13 @@ describe('EpicsListEmpty', () => {
     });
   });
 
-  it('does not render new epic button element when `hasFiltersApplied` prop is true', () => {
-    createWrapper({ hasFiltersApplied: true });
+  describe('when `canCreateEpic` is false', () => {
+    beforeEach(() => {
+      createWrapper({ canCreateEpic: false });
+    });
 
-    expect(findComponent().props('primaryButtonLink')).toBe(null);
-  });
-
-  it('does not render new epic button element when `canCreateEpic` is false', () => {
-    createWrapper({ canCreateEpic: false });
-
-    expect(findComponent().props('primaryButtonLink')).toBe(null);
+    it('does not render new epic button element', () => {
+      expect(findComponent().props('primaryButtonLink')).toBe(null);
+    });
   });
 });

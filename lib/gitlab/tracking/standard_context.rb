@@ -3,7 +3,7 @@
 module Gitlab
   module Tracking
     class StandardContext
-      GITLAB_STANDARD_SCHEMA_URL = 'iglu:com.gitlab/gitlab_standard/jsonschema/1-1-8'
+      GITLAB_STANDARD_SCHEMA_URL = 'iglu:com.gitlab/gitlab_standard/jsonschema/1-1-10'
       GITLAB_RAILS_SOURCE = 'gitlab-rails'
       GITLAB_REALM_SELF_MANAGED = 'self-managed'
 
@@ -49,6 +49,7 @@ module Gitlab
         {
           environment: environment,
           source: source,
+          **client_attributes,
           correlation_id: Labkit::Correlation::CorrelationId.current_or_new_id,
           plan: plan_name,
           extra: extra,
@@ -77,6 +78,13 @@ module Gitlab
 
       def get_plan_name(_namespace)
         'free' # GitLab CE edition is always free
+      end
+
+      # No request lineage (cron, console) means GitLab itself is the client.
+      def client_attributes
+        client = ClientIdentity.current || ClientIdentity::SYSTEM
+
+        { client_type: client.type, client_name: client.name, client_version: client.version }.compact
       end
 
       def tracked_user_id

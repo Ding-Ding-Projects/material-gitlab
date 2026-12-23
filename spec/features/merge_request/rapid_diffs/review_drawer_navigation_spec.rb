@@ -44,7 +44,6 @@ RSpec.describe 'Merge request > Review drawer navigation to a draft comment', :j
   before do
     user.update!(view_diffs_file_by_file: file_by_file)
     sign_in(user)
-    set_cookie('rapid_diffs_enabled', 'true')
     start_review_with_draft
   end
 
@@ -97,7 +96,7 @@ RSpec.describe 'Merge request > Review drawer navigation to a draft comment', :j
   def show_other_file
     within_testid('file-by-file-navigation') { find_by_testid('nextButton').click }
     expect(page).to have_css('[data-hunk-lines]', text: second_file_line)
-    expect(page).not_to have_css('[data-hunk-lines]', text: commented_line)
+    expect(page).to have_no_css('[data-hunk-lines]', text: commented_line)
   end
 
   def expect_navigated_to_draft

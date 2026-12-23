@@ -333,6 +333,67 @@ RSpec.describe WorkItems::ParentLinks::ReorderService, feature_category: :portfo
         it_behaves_like 'reorders the hierarchy'
       end
 
+      context 'when the parent link of the moving work item has no legacy epic_issues row' do
+        let_it_be_with_reload(:orphaned_work_item) { create(:work_item, :issue, namespace: group) }
+        let_it_be_with_reload(:orphaned_link) do
+          create(:parent_link, work_item: orphaned_work_item, work_item_parent: parent, relative_position: 50)
+        end
+
+        let(:params) do
+          { target_issuable: orphaned_work_item, relative_position: 'AFTER', adjacent_work_item: top_adjacent }
+        end
+
+        it 'creates the missing epic issue', :aggregate_failures do
+          expect { execute }.to change { EpicIssue.count }.by(1)
+
+          created_epic_issue = orphaned_work_item.reload.epic_issue
+
+          expect(created_epic_issue.epic).to eq(parent.synced_epic)
+          expect(created_epic_issue.work_item_parent_link).to eq(orphaned_link)
+          expect(created_epic_issue.relative_position).to be > top_adjacent.synced_epic.reload.relative_position
+        end
+
+        context 'when the parent changes as well' do
+          let_it_be_with_reload(:new_parent) { create(:work_item, :epic_with_legacy_epic, namespace: group) }
+          let_it_be_with_reload(:new_sibling) { create(:work_item, :issue, namespace: group) }
+          let_it_be_with_reload(:new_sibling_link) do
+            create(:parent_link, :with_epic_issue, work_item: new_sibling, work_item_parent: new_parent,
+              relative_position: 10)
+          end
+
+          let(:params) do
+            { target_issuable: orphaned_work_item, relative_position: 'BEFORE', adjacent_work_item: new_sibling }
+          end
+
+          subject(:move_child) { described_class.new(new_parent, user, params).execute }
+
+          it 'creates the missing epic issue and adds the system notes', :aggregate_failures do
+            expect { move_child }.to change { EpicIssue.count }.by(1).and change { Note.count }.by(2)
+
+            created_epic_issue = orphaned_work_item.reload.epic_issue
+
+            expect(created_epic_issue.epic).to eq(new_parent.synced_epic)
+            expect(created_epic_issue.work_item_parent_link).to eq(orphaned_work_item.parent_link)
+            expect(new_parent.notes.last.note).to eq("added #{orphaned_work_item.to_reference} as child item")
+            expect(orphaned_work_item.notes.last.note).to eq("added #{new_parent.to_reference} as parent item")
+          end
+
+          context 'when there is no adjacent work item' do
+            let(:params) { { target_issuable: orphaned_work_item } }
+
+            it 'creates the missing epic issue at the start of the legacy tree', :aggregate_failures do
+              expect { move_child }.to change { EpicIssue.count }.by(1)
+
+              created_epic_issue = orphaned_work_item.reload.epic_issue
+
+              expect(created_epic_issue.epic).to eq(new_parent.synced_epic)
+              expect(created_epic_issue.relative_position)
+                .to be < new_sibling.epic_issue.reload.relative_position
+            end
+          end
+        end
+      end
+
       it_behaves_like 'when saving fails', EpicIssue, expect_error_log: true, expect_error_message: true
       it_behaves_like 'when saving fails', WorkItems::ParentLink
     end

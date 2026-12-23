@@ -17,7 +17,7 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     let(:read_only) { true }
 
     let(:plan) do
-      double('plan', id: 'external-paid-plan-hash-code', name: 'Bronze Plan')
+      Hashie::Mash.new(id: 'external-paid-plan-hash-code', name: 'Bronze Plan')
     end
 
     context 'when group and plan with ID present' do
@@ -95,7 +95,7 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     end
 
     context 'when plan with ID not present' do
-      let(:plan) { double('plan', id: nil, name: 'Bronze Plan') }
+      let(:plan) { Hashie::Mash.new(id: nil, name: 'Bronze Plan') }
 
       let(:base_attrs) do
         {
@@ -129,13 +129,13 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     end
 
     context 'with different namespaces' do
-      subject { helper.subscription_plan_data_attributes(namespace, plan) }
+      subject(:plan_data_attributes) { helper.subscription_plan_data_attributes(namespace, plan) }
 
       context 'with namespace' do
         let(:namespace) { build(:namespace) }
 
         it 'does not return billable_seats_href' do
-          expect(subject).not_to include(billable_seats_href: helper.group_usage_quotas_path(namespace,
+          expect(plan_data_attributes).not_to include(billable_seats_href: helper.group_usage_quotas_path(namespace,
             anchor: 'seats-quota-tab'))
         end
       end
@@ -144,7 +144,7 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
         let(:namespace) { build(:group) }
 
         it 'returns billable_seats_href for group' do
-          expect(subject).to include(billable_seats_href: helper.group_usage_quotas_path(namespace,
+          expect(plan_data_attributes).to include(billable_seats_href: helper.group_usage_quotas_path(namespace,
             anchor: 'seats-quota-tab'))
         end
       end
@@ -198,6 +198,11 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
         trialActive: false,
         trialEndsOn: nil,
         eligibleForTrial: false,
+        eligibleForRetrial: false,
+        canStartTrial: false,
+        retrialCardDismissed: false,
+        retrialCardFeatureName: 'billing_retrial_card',
+        groupId: namespace.id,
         upgradeToPremiumUrl: plan_purchase_url(namespace, plans_data[0]),
         upgradeToUltimateUrl: plan_purchase_url(namespace, plans_data[1]),
         upgradeToPremiumTrackingUrl:
@@ -209,15 +214,16 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
         purchaseCreditsTrackingUrl:
           track_cart_abandonment_gitlab_subscriptions_hand_raise_leads_path(namespace_id: namespace.id,
             credits: 0),
-        purchaseCreditsPath: "#{subscription_portal_url}/subscriptions/purchases/gitlab?deployment_type=gitlab_com&gl_namespace_id=#{namespace.id}&plan_type=gitlab_credits",
+        purchaseCreditsPath: "#{subscription_portal_url}/subscriptions/purchases/gitlab?auto_submit_sso=true&deployment_type=gitlab_com&gl_namespace_id=#{namespace.id}&plan_type=gitlab_credits",
         gitlabCreditsDashboardPath: group_settings_gitlab_credits_dashboard_index_path(namespace),
-        monthlyCommitmentPurchased: 0
+        monthlyCommitmentPurchased: 0,
+        postTrialUsage: nil
       })
     end
 
     it 'includes monthly credits related attributes when monthly_commitment_purchased is provided' do
       expect(helper.free_trial_plan_billing_attributes(namespace, plans_data, monthly_commitment_purchased: 100)).to include(
-        purchaseCreditsPath: "#{subscription_portal_url}/subscriptions/purchases/gitlab?deployment_type=gitlab_com&gl_namespace_id=#{namespace.id}&plan_type=gitlab_credits",
+        purchaseCreditsPath: "#{subscription_portal_url}/subscriptions/purchases/gitlab?auto_submit_sso=true&deployment_type=gitlab_com&gl_namespace_id=#{namespace.id}&plan_type=gitlab_credits",
         gitlabCreditsDashboardPath: group_settings_gitlab_credits_dashboard_index_path(namespace),
         monthlyCommitmentPurchased: 100,
         purchaseCreditsTrackingUrl:
@@ -226,8 +232,259 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
       )
     end
 
+    context 'when the user can read the Organization credits page' do
+      before do
+        allow(::GitlabSubscriptions::OrganizationCreditsDashboard)
+          .to receive(:path_for).with(namespace, user).and_return('/o/my-org/-/gitlab_credits_dashboard')
+      end
+
+      it 'links the credits card to the Organization credits page' do
+        expect(helper.free_trial_plan_billing_attributes(namespace, plans_data))
+          .to include(gitlabCreditsDashboardPath: '/o/my-org/-/gitlab_credits_dashboard')
+      end
+    end
+
+    describe 're-trial card attributes' do
+      it 'names a registered group callout, so the card stays dismissable' do
+        expect(::Users::GroupCallout.feature_names.keys)
+          .to include(described_class::RETRIAL_CARD_CALLOUT)
+      end
+
+      # Booleans cannot use the pipe table syntax here: `true | false` evaluates as boolean OR.
+      where(:eligible_for_trial, :never_had_trial, :expected) do
+        [
+          [true, false, true],   # trialled before and eligible again
+          [true, true, false],   # eligible, but this would be a first trial
+          [false, false, false], # trialled before, not eligible again
+          [false, true, false]
+        ]
+      end
+
+      with_them do
+        before do
+          allow(namespace).to receive(:never_had_trial?).and_return(never_had_trial)
+        end
+
+        it 'derives eligibleForRetrial without a second eligibility lookup' do
+          expect(namespace).to receive(:eligible_for_trial?).once.and_return(eligible_for_trial)
+
+          expect(helper.free_trial_plan_billing_attributes(namespace, plans_data))
+            .to include(eligibleForRetrial: expected)
+        end
+      end
+
+      context 'when the user can edit billing' do
+        before do
+          stub_ability(user, namespace, edit_billing: true)
+        end
+
+        it 'allows starting a trial' do
+          expect(helper.free_trial_plan_billing_attributes(namespace, plans_data))
+            .to include(canStartTrial: true)
+        end
+      end
+
+      context 'when the user has dismissed the card for this namespace' do
+        before do
+          allow(user).to receive(:dismissed_callout_for_group?)
+            .with(feature_name: 'billing_retrial_card', group: namespace)
+            .and_return(true)
+        end
+
+        it 'reports the card as dismissed' do
+          expect(helper.free_trial_plan_billing_attributes(namespace, plans_data))
+            .to include(retrialCardDismissed: true)
+        end
+      end
+
+      context 'when there is no current user' do
+        before do
+          allow(helper).to receive(:current_user).and_return(nil)
+        end
+
+        it 'reports the card as not dismissed' do
+          expect(helper.free_trial_plan_billing_attributes(namespace, plans_data))
+            .to include(retrialCardDismissed: false)
+        end
+      end
+    end
+
+    describe 'post-trial usage card attributes', :with_namespace_eligible_trials do
+      let(:trial_ends_on) { 10.days.ago.to_date }
+      let(:owner) { build_stubbed(:user) }
+      let(:current_user) { owner }
+      let(:access_level) { Gitlab::Access::OWNER }
+      let(:usage_card_dismissed) { false }
+
+      let(:expired_trial_subscription) do
+        build_stubbed(
+          :gitlab_subscription, :free,
+          trial: true, trial_starts_on: trial_ends_on - 30.days, trial_ends_on: trial_ends_on
+        )
+      end
+
+      let(:billing_group) { build_stubbed(:group, gitlab_subscription: expired_trial_subscription) }
+
+      let(:trial_usage) do
+        build_stubbed(
+          :gitlab_subscription_trial_usage,
+          namespace: billing_group,
+          trial_starts_on: trial_ends_on - 30.days,
+          trial_ends_on: trial_ends_on,
+          max_seats_used: 6,
+          compute_minutes_used: 375,
+          compute_minutes_month: Date.new(2026, 10, 1),
+          credits_used: 40.25
+        )
+      end
+
+      subject(:post_trial_usage) do
+        helper.free_trial_plan_billing_attributes(billing_group, plans_data)[:postTrialUsage]
+      end
+
+      before do
+        allow(helper).to receive(:current_user).and_return(current_user)
+
+        if current_user
+          allow(billing_group).to receive(:max_member_access_for_user).with(current_user).and_return(access_level)
+          allow(current_user).to receive(:dismissed_callout_for_group?).and_return(false)
+          allow(current_user).to receive(:dismissed_callout_for_group?)
+            .with(feature_name: 'post_trial_usage_card', group: billing_group)
+            .and_return(usage_card_dismissed)
+        end
+
+        allow(::GitlabSubscriptions::TrialUsage).to receive(:find_for_trial)
+          .with(billing_group.id, trial_ends_on)
+          .and_return(trial_usage)
+
+        stub_application_setting(dashboard_limit: 5, shared_runners_minutes: 400)
+      end
+
+      it 'returns the snapshot of the trial that ended' do
+        expect(post_trial_usage).to eq(
+          seatsUsed: 6,
+          computeMinutesUsed: 375,
+          creditsUsed: 40.25,
+          freeSeatsLimit: 5,
+          freeComputeMinutesLimit: 400,
+          calloutFeatureName: 'post_trial_usage_card'
+        )
+      end
+
+      it 'names a registered group callout, so the card stays dismissable' do
+        expect(::Users::GroupCallout.feature_names.keys)
+          .to include(described_class::POST_TRIAL_USAGE_CARD_CALLOUT)
+      end
+
+      context 'when the group has its own compute minutes limit' do
+        before do
+          billing_group.shared_runners_minutes_limit = 50_000
+        end
+
+        it { is_expected.to include(freeComputeMinutesLimit: 400) }
+      end
+
+      context 'when CustomersDot never returned the credits' do
+        before do
+          trial_usage.credits_used = nil
+        end
+
+        it { is_expected.to include(creditsUsed: nil) }
+      end
+
+      context 'when the trial ended 44 days ago' do
+        it 'still returns the snapshot' do
+          travel_to(trial_ends_on + 44.days) do
+            expect(post_trial_usage).to include(seatsUsed: 6)
+          end
+        end
+      end
+
+      context 'when the trial ended 45 days ago' do
+        it 'returns nothing' do
+          travel_to(trial_ends_on + 45.days) do
+            expect(post_trial_usage).to be_nil
+          end
+        end
+      end
+
+      context 'when the user cannot edit billing' do
+        let(:access_level) { Gitlab::Access::MAINTAINER }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when there is no current user' do
+        let(:current_user) { nil }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the user dismissed the card for this group' do
+        let(:usage_card_dismissed) { true }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when a trial is active' do
+        before do
+          expired_trial_subscription.trial_ends_on = Date.current + 20.days
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the group converted to a paid plan' do
+        before do
+          expired_trial_subscription.assign_attributes(hosted_plan: build_stubbed(:premium_plan), trial: false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when there is no snapshot for the trial that ended' do
+        let(:trial_usage) { nil }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the group can start a trial again' do
+        subject(:eligible_for_retrial) do
+          helper.free_trial_plan_billing_attributes(billing_group, plans_data)[:eligibleForRetrial]
+        end
+
+        before do
+          allow(billing_group).to receive(:eligible_for_trial?).and_return(true)
+        end
+
+        it 'hides the re-trial card while the usage card shows' do
+          expect(eligible_for_retrial).to be(false)
+        end
+
+        context 'when the user dismissed the usage card' do
+          let(:usage_card_dismissed) { true }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when there is no snapshot for the trial' do
+          let(:trial_usage) { nil }
+
+          it { is_expected.to be(true) }
+        end
+
+        context 'when the trial ended 45 days ago' do
+          it 'shows the re-trial card' do
+            travel_to(trial_ends_on + 45.days) do
+              expect(eligible_for_retrial).to be(true)
+            end
+          end
+        end
+      end
+    end
+
     context 'when enforce_cap' do
-      let(:namespace) { build(:group, :private) }
+      let(:namespace) { build(:group, :private, id: 2) }
 
       before do
         enforce_free_user_caps
@@ -277,33 +534,38 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
   end
 
   describe '#can_edit_billing?' do
-    let(:auditor_group) { build(:group) }
-    let(:auditor) { create(:auditor) }
-    let(:dev) { create(:user) }
-    let(:admin) { create(:user, admin: true) }
+    let(:auditor) { build_stubbed(:auditor) }
+    let(:dev) { build_stubbed(:user) }
+    let(:owner) { build_stubbed(:user) }
+    let(:auditor_group) { build_stubbed(:group) }
 
-    before do
-      auditor_group.add_developer(dev)
-      auditor_group.add_guest(auditor)
-      auditor_group.add_owner(admin)
+    subject { helper.can_edit_billing?(auditor_group) }
+
+    context 'when guest' do
+      before do
+        stub_member_access_level(auditor_group, guest: auditor)
+        allow(helper).to receive(:current_user).and_return(auditor)
+      end
+
+      it { is_expected.to be(false) }
     end
 
-    it 'is false for guest' do
-      allow(helper).to receive(:current_user).and_return(auditor)
+    context 'when developer' do
+      before do
+        stub_member_access_level(auditor_group, developer: dev)
+        allow(helper).to receive(:current_user).and_return(dev)
+      end
 
-      expect(helper.can_edit_billing?(auditor_group)).to be(false)
+      it { is_expected.to be(false) }
     end
 
-    it 'is false for developer' do
-      allow(helper).to receive(:current_user).and_return(dev)
+    context 'when owner' do
+      before do
+        stub_member_access_level(auditor_group, owner: owner)
+        allow(helper).to receive(:current_user).and_return(owner)
+      end
 
-      expect(helper.can_edit_billing?(auditor_group)).to be(false)
-    end
-
-    it 'is true for admin' do
-      allow(helper).to receive(:current_user).and_return(admin)
-
-      expect(helper.can_edit_billing?(auditor_group)).to be(true)
+      it { is_expected.to be(true) }
     end
   end
 
@@ -393,10 +655,10 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
   end
 
   describe '#plan_purchase_or_upgrade_url' do
-    let(:plan) { double('Plan') }
+    let(:plan) { Hashie::Mash.new }
 
     it 'is upgradable' do
-      group = double(Group.sti_name, upgradable?: true)
+      group = instance_double(Group, upgradable?: true)
 
       expect(helper).to receive(:plan_upgrade_url)
 
@@ -404,7 +666,7 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     end
 
     it 'is purchasable' do
-      group = double(Group.sti_name, upgradable?: false)
+      group = instance_double(Group, upgradable?: false)
 
       expect(helper).to receive(:plan_purchase_url)
       helper.plan_purchase_or_upgrade_url(group, plan)
@@ -412,26 +674,87 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
   end
 
   describe '#plan_purchase_url' do
-    let_it_be(:group) { create(:group) }
-
-    let(:plan) { double('Plan', id: 'plan-id') }
+    let(:group) { build_stubbed(:group) }
+    let(:plan) { Hashie::Mash.new(id: 'plan-id') }
 
     it 'builds correct gitlab url with some source' do
-      user = create(:user)
+      user = build_stubbed(:user)
 
-      allow(helper).to receive(:current_user).and_return(user)
-      allow(helper).to receive(:params).and_return({ source: 'some_source' })
+      allow(helper).to receive_messages(current_user: user, params: { source: 'some_source' })
 
       expect(helper.plan_purchase_url(group, plan))
-        .to eq("#{Gitlab::Routing.url_helpers.subscription_portal_new_subscription_url}?gl_namespace_id=#{group.id}&plan_id=plan-id&source=some_source")
+        .to eq("#{subscription_portal_url}/subscriptions/new?auto_submit_sso=true" \
+          "&gl_namespace_id=#{group.id}&plan_id=plan-id&source=some_source")
     end
 
     it 'builds correct url for the old purchase flow' do
-      user = create(:user, name: 'First')
+      user = build_stubbed(:user, name: 'First')
       allow(helper).to receive(:current_user).and_return(user)
 
       expect(helper.plan_purchase_url(group, plan))
-        .to eq("#{subscription_portal_url}/subscriptions/new?gl_namespace_id=#{group.id}&plan_id=plan-id")
+        .to eq("#{subscription_portal_url}/subscriptions/new?auto_submit_sso=true&gl_namespace_id=#{group.id}&plan_id=plan-id")
+    end
+  end
+
+  describe '#promotion_upgrade_to_premium_url' do
+    let(:root_group) { build_stubbed(:group) }
+    let(:subgroup) { build_stubbed(:group, parent: root_group) }
+
+    subject(:url) { helper.promotion_upgrade_to_premium_url(subgroup, source: 'audit_events') }
+
+    before do
+      build_stubbed(:gitlab_subscription, namespace: root_group)
+      allow_next_instance_of(GitlabSubscriptions::FetchSubscriptionPlansService,
+        plan: root_group.plan_name_for_upgrading, namespace_id: root_group.id) do |service|
+        allow(service).to receive(:execute).and_return(plans_data)
+      end
+    end
+
+    context 'when the Premium plan is available' do
+      let(:plans_data) { [Hashie::Mash.new(id: 'premium-id', code: ::Plan::PREMIUM)] }
+
+      it 'builds the checkout url for the root namespace' do
+        expect(url).to eq(
+          "#{subscription_portal_url}/subscriptions/new?auto_submit_sso=true&gl_namespace_id=#{root_group.id}" \
+            "&plan_id=premium-id&source=audit_events"
+        )
+      end
+    end
+
+    context 'when plans cannot be fetched' do
+      let(:plans_data) { nil }
+
+      it { is_expected.to eq(promo_pricing_url) }
+    end
+
+    context 'when the namespace is a personal namespace' do
+      let(:user_namespace) { build_stubbed(:user_namespace) }
+
+      subject(:url) { helper.promotion_upgrade_to_premium_url(user_namespace, source: 'audit_events') }
+
+      before do
+        build_stubbed(:gitlab_subscription, namespace: user_namespace)
+        allow_next_instance_of(GitlabSubscriptions::FetchSubscriptionPlansService,
+          plan: user_namespace.plan_name_for_upgrading, namespace_id: user_namespace.id) do |service|
+          allow(service).to receive(:execute).and_return([Hashie::Mash.new(id: 'premium-id', code: ::Plan::PREMIUM)])
+        end
+      end
+
+      it 'routes to group selection before checkout', :aggregate_failures do
+        expect(url).to eq(new_gitlab_subscriptions_group_path(plan_id: 'premium-id', source: 'audit_events'))
+        expect(url).not_to include('gl_namespace_id')
+      end
+    end
+  end
+
+  describe '#promotion_purchased_gitlab_credits?' do
+    let(:namespace) { build_stubbed(:group) }
+
+    it 'checks the namespace for purchased GitLab Credits' do
+      expect(GitlabSubscriptions::AddOnPurchase).to receive(:purchased_gitlab_credits_exist?)
+        .with(namespace).and_return(true)
+
+      expect(helper.promotion_purchased_gitlab_credits?(namespace)).to be(true)
     end
   end
 
@@ -474,8 +797,8 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
   end
 
   describe '#billing_available_plans' do
-    let(:plan) { double('Plan', deprecated?: false, code: 'premium', hide_deprecated_card?: false) }
-    let(:deprecated_plan) { double('Plan', deprecated?: true, code: 'bronze', hide_deprecated_card?: false) }
+    let(:plan) { Hashie::Mash.new(deprecated: false, code: 'premium', hide_deprecated_card: false) }
+    let(:deprecated_plan) { Hashie::Mash.new(deprecated: true, code: 'bronze', hide_deprecated_card: false) }
     let(:plans_data) { [plan, deprecated_plan] }
 
     context 'when namespace is not on a plan' do
@@ -485,7 +808,7 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     end
 
     context 'when namespace is on an active plan' do
-      let(:current_plan) { double('plan', code: 'premium') }
+      let(:current_plan) { Hashie::Mash.new(code: 'premium') }
 
       it 'returns plans without deprecated' do
         expect(helper.billing_available_plans(plans_data, nil)).to eq([plan])
@@ -493,7 +816,7 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     end
 
     context 'when namespace is on a deprecated plan' do
-      let(:current_plan) { double('plan', code: 'bronze') }
+      let(:current_plan) { Hashie::Mash.new(code: 'bronze') }
 
       it 'returns plans with a deprecated plan' do
         expect(helper.billing_available_plans(plans_data, current_plan)).to eq(plans_data)
@@ -501,8 +824,8 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     end
 
     context 'when namespace is on a deprecated plan that has hide_deprecated_card set to true' do
-      let(:current_plan) { double('plan', code: 'bronze') }
-      let(:deprecated_plan) { double('Plan', deprecated?: true, code: 'bronze', hide_deprecated_card?: true) }
+      let(:current_plan) { Hashie::Mash.new(code: 'bronze') }
+      let(:deprecated_plan) { Hashie::Mash.new(deprecated: true, code: 'bronze', hide_deprecated_card: true) }
 
       it 'returns plans without the deprecated plan' do
         expect(helper.billing_available_plans(plans_data, current_plan)).to eq([plan])
@@ -510,8 +833,8 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     end
 
     context 'when namespace is on a plan that has hide_deprecated_card set to true, but deprecated? is false' do
-      let(:current_plan) { double('plan', code: 'premium') }
-      let(:plan) { double('Plan', deprecated?: false, code: 'premium', hide_deprecated_card?: true) }
+      let(:current_plan) { Hashie::Mash.new(code: 'premium') }
+      let(:plan) { Hashie::Mash.new(deprecated: false, code: 'premium', hide_deprecated_card: true) }
 
       it 'returns plans with the deprecated plan' do
         expect(helper.billing_available_plans(plans_data, current_plan)).to eq([plan])
@@ -576,10 +899,12 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
 
     with_them do
       before do
-        allow(group).to receive(:free_personal?).and_return(free_personal)
-        allow(group).to receive(:trial_active?).and_return(trial_active)
-        allow(group).to receive(:ultimate_plan?).and_return(ultimate_plan)
-        allow(group).to receive(:opensource_plan?).and_return(opensource_plan)
+        allow(group).to receive_messages(
+          free_personal?: free_personal,
+          trial_active?: trial_active,
+          ultimate_plan?: ultimate_plan,
+          opensource_plan?: opensource_plan
+        )
       end
 
       it 'returns boolean' do
@@ -589,7 +914,7 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
   end
 
   describe '#billing_upgrade_button_data' do
-    let(:plan) { double('Plan', code: '_code_') }
+    let(:plan) { Hashie::Mash.new(code: '_code_') }
     let(:data) do
       {
         track_action: 'click_button',
@@ -605,37 +930,47 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
   end
 
   describe '#user_billing_data_attributes' do
-    let_it_be(:current_user) { create(:user) }
-    let_it_be(:free_group) { create(:group, name: 'Free Group') }
-    let_it_be(:trial_group) { create(:group, name: 'Trial Group') }
-    let_it_be(:free_project) { create(:project, namespace: free_group) }
+    let(:current_user) { build_stubbed(:user) }
+    let(:free_group) do
+      build_stubbed(:group, name: 'Free Group',
+        gitlab_subscription: build_stubbed(:gitlab_subscription, hosted_plan: build_stubbed(:free_plan)))
+    end
 
-    let(:premium_plan) { double('Plan', code: ::Plan::PREMIUM, id: 1) }
-    let(:ultimate_plan) { double('Plan', code: ::Plan::ULTIMATE, id: 2) }
+    let(:trial_group) do
+      build_stubbed(:group, name: 'Trial Group',
+        gitlab_subscription: build_stubbed(:gitlab_subscription, :active_trial))
+    end
+
+    let(:free_project) { build_stubbed(:project, namespace: free_group) }
+    let(:owned_free_or_trial_groups) { [free_group, trial_group] }
+
+    let(:premium_plan) { Hashie::Mash.new(code: ::Plan::PREMIUM, id: 1) }
+    let(:ultimate_plan) { Hashie::Mash.new(code: ::Plan::ULTIMATE, id: 2) }
     let(:plans_data) { [premium_plan, ultimate_plan] }
 
-    before_all do
-      free_group.add_owner(current_user)
-      trial_group.add_owner(current_user)
-
-      create(:gitlab_subscription, namespace: free_group, hosted_plan: create(:free_plan))
-      create(:gitlab_subscription, :active_trial, namespace: trial_group)
-    end
-
     before do
+      groups_relation = Group.const_get(:ActiveRecord_Relation, false)
+      active_groups = instance_double(groups_relation, include_gitlab_subscription: owned_free_or_trial_groups)
+      free_or_trial_groups = instance_double(groups_relation, not_aimed_for_deletion: active_groups)
+
+      allow(current_user).to receive(:owned_groups)
+        .and_return(instance_double(groups_relation, free_or_trial: free_or_trial_groups))
+      allow(free_group).to receive_message_chain(:all_projects, :sorted_by_activity, :first).and_return(free_project)
+      allow(trial_group).to receive_message_chain(:all_projects, :sorted_by_activity, :first).and_return(nil)
       allow(helper).to receive(:current_user).and_return(current_user)
-      allow(current_user).to receive(:can?).with(:access_duo_entry_point, free_group).and_return(false)
-      allow(current_user).to receive(:can?).with(:access_duo_entry_point, trial_group).and_return(true)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(current_user, :access_duo_entry_point, free_group).and_return(false)
+      allow(Ability).to receive(:allowed?).with(current_user, :access_duo_entry_point, trial_group).and_return(true)
     end
 
-    subject { helper.user_billing_data_attributes(plans_data) }
+    subject(:billing_data) { helper.user_billing_data_attributes(plans_data) }
 
     context 'when validating input' do
       context 'when plans_data is nil' do
         let(:plans_data) { nil }
 
         it 'returns empty groups array' do
-          expect(subject).to eq({ groups: [] })
+          expect(billing_data).to eq({ groups: [] })
         end
       end
 
@@ -643,7 +978,7 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
         let(:plans_data) { [] }
 
         it 'returns empty groups array' do
-          expect(subject).to eq({ groups: [] })
+          expect(billing_data).to eq({ groups: [] })
         end
       end
 
@@ -651,13 +986,13 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
         let(:plans_data) { [ultimate_plan] }
 
         it 'returns empty groups array' do
-          expect(subject).to eq({ groups: [] })
+          expect(billing_data).to eq({ groups: [] })
         end
       end
     end
 
     it 'returns user billing data with free and trial groups' do
-      expect(subject[:groups]).to contain_exactly(
+      expect(billing_data[:groups]).to contain_exactly(
         {
           id: free_group.id,
           name: 'Free Group',
@@ -692,19 +1027,14 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
           }
         }
       )
-      expect(subject[:dashboardGroupsHref]).to eq(dashboard_groups_path)
+      expect(billing_data[:dashboardGroupsHref]).to eq(dashboard_groups_path)
     end
 
-    context 'when a group is scheduled for deletion' do
-      it 'excludes the group scheduled for deletion' do
-        create(
-          :group_deletion_schedule,
-          group: free_group,
-          marked_for_deletion_on: 1.day.ago,
-          deleting_user: current_user
-        )
+    context 'when the not aimed for deletion scope excludes a group' do
+      let(:owned_free_or_trial_groups) { [trial_group] }
 
-        group_ids = subject[:groups].pluck(:id)
+      it 'leaves the excluded group out' do
+        group_ids = billing_data[:groups].pluck(:id)
 
         expect(group_ids).not_to include(free_group.id)
         expect(group_ids).to include(trial_group.id)
@@ -712,11 +1042,11 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
     end
 
     context 'when user has no owned groups' do
-      let(:current_user) { create(:user) }
+      let(:owned_free_or_trial_groups) { [] }
 
       it 'returns empty groups array' do
-        expect(subject[:groups]).to be_empty
-        expect(subject[:dashboardGroupsHref]).to eq(dashboard_groups_path)
+        expect(billing_data[:groups]).to be_empty
+        expect(billing_data[:dashboardGroupsHref]).to eq(dashboard_groups_path)
       end
     end
   end
@@ -727,9 +1057,9 @@ RSpec.describe BillingPlansHelper, :saas, feature_category: :subscription_manage
         { name: 'T-Mobile', path: 'marketing/t-mobile.svg' },
         { name: 'Goldman Sachs', path: 'marketing/goldman-sachs.svg' },
         { name: 'Airbus', path: 'marketing/airbus.svg' },
-        { name: 'Lockheed Martin', path: 'marketing/lockheed-martin.svg' },
-        { name: 'Carfax', path: 'marketing/carfax.svg', no_invert: true },
         { name: 'NVIDIA', path: 'marketing/nvidia.svg' },
+        { name: 'Carfax', path: 'marketing/carfax.svg', no_invert: true },
+        { name: 'Lockheed Martin', path: 'marketing/lockheed-martin.svg' },
         { name: 'UBS', path: 'marketing/ubs.svg' }
       ]
 

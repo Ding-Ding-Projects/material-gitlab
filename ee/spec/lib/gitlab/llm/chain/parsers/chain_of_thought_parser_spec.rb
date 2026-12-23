@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Parsers::ChainOfThoughtParser, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Parsers::ChainOfThoughtParser, feature_category: :chat_engine do
   let(:output) do
     <<-OUTPUT
       Thought: This is a thought

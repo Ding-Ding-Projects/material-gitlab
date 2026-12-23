@@ -63,7 +63,7 @@ module MergeRequests
 
       # Users must be project members (matches v1 ApprovalRules::Updater#filter_eligible_users!).
       def filter_users
-        @filtered_users = project.members_among(User.id_in(Array(params[:user_ids])))
+        @filtered_users = project.team.members_among(User.id_in(Array(params[:user_ids])))
       end
 
       # Groups must be accessible to current_user (matches v1 ApprovalRules::Updater#filter_eligible_groups!).

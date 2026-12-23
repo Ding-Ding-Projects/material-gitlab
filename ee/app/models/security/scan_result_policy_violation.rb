@@ -2,8 +2,6 @@
 
 module Security
   class ScanResultPolicyViolation < ApplicationRecord
-    include EachBatch
-
     belongs_to :project, inverse_of: :scan_result_policy_violations
     belongs_to :scan_result_policy_read,
       class_name: 'Security::ScanResultPolicyRead',
@@ -21,14 +19,7 @@ module Security
     validates :violation_data, json_schema: { filename: 'scan_result_policy_violation_data' }, allow_blank: true
 
     scope :running, -> { where(status: :running) }
-    scope :for_security_policies, ->(security_policies) {
-      left_outer_joins(:approval_policy_rule).where(approval_policy_rule: { security_policy: security_policies })
-    }
-    scope :group_by_security_policy_id, -> {
-      includes(:approval_policy_rule).group_by do |v|
-        v.approval_policy_rule&.security_policy_id
-      end
-    }
+    scope :running_updated_before, ->(time) { running.where(updated_at: ...time).order(:updated_at, :id) }
 
     enum :status, {
       running: 0,
@@ -37,7 +28,6 @@ module Security
       skipped: 3
     }
 
-    scope :including_scan_result_policy_reads, -> { includes(:scan_result_policy_read) }
     scope :including_security_policies, -> { includes(:security_policy) }
     scope :including_approval_policy_rules_with_policies, -> {
       includes(approval_policy_rule: :security_policy)
@@ -47,21 +37,10 @@ module Security
       where(scan_result_policy_read: scan_result_policy_read)
     end
 
-    scope :for_approval_rules,
-      ->(approval_rules) {
-        where(scan_result_policy_id: approval_rules.pluck(:scan_result_policy_id))
-      }
-
     scope :for_merge_request_and_approval_policy_rules,
       ->(merge_request, approval_policy_rule_ids) {
         for_merge_request(merge_request)
           .where(approval_policy_rule_id: approval_policy_rule_ids)
-      }
-
-    scope :for_merge_request_and_scan_result_policies,
-      ->(merge_request, scan_result_policy_ids) {
-        for_merge_request(merge_request)
-          .where(scan_result_policy_id: scan_result_policy_ids)
       }
 
     scope :without_violation_data, -> { where(violation_data: nil) }
@@ -80,14 +59,30 @@ module Security
       artifacts_missing: 'ARTIFACTS_MISSING',
       evaluation_skipped: 'EVALUATION_SKIPPED',
       pipeline_failed: 'PIPELINE_FAILED',
-      scan_not_succeeded: 'SCAN_NOT_SUCCEEDED'
+      scan_not_succeeded: 'SCAN_NOT_SUCCEEDED',
+      scan_results_unavailable: 'SCAN_RESULTS_UNAVAILABLE'
     }.freeze
 
     MAX_VIOLATIONS = 10
+    # Dependency scanning reports one finding per manifest file, so a single dependency can fill MAX_VIOLATIONS.
+    MAX_SCAN_FINDING_UUIDS = 100
     FINDING_STATES = %w[previously_existing newly_detected].freeze
 
-    def self.trim_violations(violations)
-      Array.wrap(violations)[..MAX_VIOLATIONS]
+    def self.group_by_security_policy_id(security_policies)
+      joins(:approval_policy_rule)
+        .where(approval_policy_rule: { security_policy: security_policies })
+        .includes(:approval_policy_rule)
+        .group_by { |violation| violation.approval_policy_rule.security_policy_id }
+    end
+
+    def self.trim_violations(violations, limit: MAX_VIOLATIONS)
+      Array.wrap(violations)[..limit]
+    end
+
+    def self.scan_finding_uuids_limit(project)
+      return MAX_VIOLATIONS unless Feature.enabled?(:store_more_policy_violation_finding_uuids, project)
+
+      MAX_SCAN_FINDING_UUIDS
     end
 
     def finding_uuids
@@ -101,11 +96,11 @@ module Security
     end
 
     def bot_message_disabled?
-      if Feature.enabled?(:deprecate_scan_result_policies, project)
-        approval_policy_rule&.bot_message_disabled?
-      else
-        scan_result_policy_read&.bot_message_disabled?
-      end
+      bot_message_policy_source&.bot_message_disabled?
+    end
+
+    def bot_message_internal?
+      bot_message_policy_source&.bot_message_internal?
     end
 
     def dismissed?
@@ -123,6 +118,13 @@ module Security
       return false unless dismissal
 
       dismissal.applicable_for_findings?(finding_uuids) && dismissal.applicable_for_licenses?(licenses)
+    end
+
+    private
+
+    # Violations written before approval_policy_rule_id was populated only carry scan_result_policy_id.
+    def bot_message_policy_source
+      approval_policy_rule || scan_result_policy_read
     end
   end
 end

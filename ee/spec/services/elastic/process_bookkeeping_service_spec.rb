@@ -129,6 +129,55 @@ RSpec.describe Elastic::ProcessBookkeepingService,
     end
   end
 
+  describe '.oldest_enqueued_at' do
+    it 'returns nil when the queue is empty' do
+      expect(described_class.oldest_enqueued_at).to be_nil
+    end
+
+    it 'reports the enqueue time of whichever item still holds the minimum score, ' \
+      'even if that item is re-tracked later' do
+      first_minute = Time.current.change(sec: 0, usec: 0)
+      second_minute = first_minute + 2.minutes
+
+      travel_to(first_minute) { described_class.track!(issue) }
+      travel_to(second_minute) { described_class.track!(*fake_refs) }
+
+      expect(described_class.oldest_enqueued_at).to eq(second_minute.to_f)
+      expect(described_class.oldest_enqueued_at).not_to eq(first_minute.to_f)
+    end
+
+    it 'does not set an expiry on the timeline key' do
+      described_class.track!(issue)
+      key = described_class.redis_oldest_enqueued_at_key(described_class.shard_number(issue_spec))
+
+      expect(Gitlab::Redis::SharedState.with { |redis| redis.ttl(key) }).to eq(-1)
+    end
+
+    it 'treats a queued shard with no matching timeline entry as unknown, not an error' do
+      described_class.track!(issue)
+      shard = described_class.shard_number(issue_spec)
+      Gitlab::Redis::SharedState.with { |redis| redis.del(described_class.redis_oldest_enqueued_at_key(shard)) }
+
+      expect { described_class.oldest_enqueued_at }.not_to raise_error
+      expect(described_class.oldest_enqueued_at).to be_nil
+    end
+  end
+
+  describe '.redis_oldest_enqueued_at_key' do
+    it 'derives the key from the subclass own redis_set_key, not a shared incremental key' do
+      expect(described_class.redis_oldest_enqueued_at_key(0)).to eq('elastic:incremental:updates:0:oldest_enqueued_at')
+
+      other_keys = [
+        Elastic::ProcessInitialBookkeepingService.redis_oldest_enqueued_at_key(0),
+        Search::Elastic::RetryQueue.redis_oldest_enqueued_at_key(0),
+        Search::Elastic::DeadQueue.redis_oldest_enqueued_at_key(0)
+      ]
+
+      expect(other_keys).to all(be_present)
+      expect([described_class.redis_oldest_enqueued_at_key(0), *other_keys].uniq.size).to eq(4)
+    end
+  end
+
   describe '.queued_items' do
     it 'reports queued items' do
       expect(described_class.queued_items).to be_empty
@@ -143,6 +192,19 @@ RSpec.describe Elastic::ProcessBookkeepingService,
     end
   end
 
+  describe '.max_score' do
+    it "returns the highest score given to an item in the shard" do
+      shard_number = described_class.shard_number(issue_spec)
+
+      expect(described_class.max_score(shard_number)).to eq(0)
+
+      described_class.track!(issue)
+      described_class.track!(issue)
+
+      expect(described_class.max_score(shard_number)).to eq(2)
+    end
+  end
+
   describe '.clear_tracking!' do
     it 'removes all entries from the queue' do
       described_class.track!(*fake_refs)
@@ -152,6 +214,16 @@ RSpec.describe Elastic::ProcessBookkeepingService,
       described_class.clear_tracking!
 
       expect(described_class.queue_size).to eq(0)
+    end
+
+    it 'clears the oldest-enqueued clock' do
+      described_class.track!(*fake_refs)
+
+      expect(described_class.oldest_enqueued_at).not_to be_nil
+
+      described_class.clear_tracking!
+
+      expect(described_class.oldest_enqueued_at).to be_nil
     end
   end
 
@@ -178,7 +250,7 @@ RSpec.describe Elastic::ProcessBookkeepingService,
       described_class.maintain_indexed_associations(project, ['notes'])
     end
 
-    it 'correctly scopes associated issue objects to not include issues nil project_id' do
+    it 'correctly scopes associated issue objects to not include group level epics' do
       author = create(:user)
       issue_searchable = create(:issue, project: project, author: author)
       create(:issue, :with_synced_epic, author: author)
@@ -186,6 +258,49 @@ RSpec.describe Elastic::ProcessBookkeepingService,
       expect(described_class).to receive(:track!).with(issue_searchable)
 
       described_class.maintain_indexed_associations(author, ['issues'])
+    end
+
+    it 'includes group level work items that are not epics' do
+      author = create(:user)
+      group_work_item = create(:work_item, :issue, :group_level, author: author)
+
+      expect(described_class).to receive(:track!).with(group_work_item)
+
+      described_class.maintain_indexed_associations(author, ['issues'])
+    end
+
+    it 'preloads the group of group milestones' do
+      group = create(:group)
+      create(:milestone, group: group)
+      tracked = []
+      allow(described_class).to receive(:track!) { |*refs| tracked.concat(refs) }
+
+      described_class.maintain_indexed_associations(group, ['milestones'])
+
+      expect(tracked.first.association(:group)).to be_loaded
+    end
+
+    it 'does not load snippet content' do
+      author = create(:user)
+      snippet = create(:project_snippet, author: author)
+      tracked = []
+      allow(described_class).to receive(:track!) { |*refs| tracked.concat(refs) }
+
+      described_class.maintain_indexed_associations(author, ['snippets'])
+
+      expect(tracked).to contain_exactly(an_instance_of(ProjectSnippet).and(have_attributes(id: snippet.id)))
+      expect(tracked.first.has_attribute?(:content)).to be(false)
+    end
+
+    it 'does not load project snippet content' do
+      snippet = create(:project_snippet, project: project)
+      tracked = []
+      allow(described_class).to receive(:track!) { |*refs| tracked.concat(refs) }
+
+      described_class.maintain_indexed_associations(project, ['snippets'])
+
+      expect(tracked).to contain_exactly(an_instance_of(ProjectSnippet).and(have_attributes(id: snippet.id)))
+      expect(tracked.first.has_attribute?(:content)).to be(false)
     end
   end
 
@@ -212,9 +327,24 @@ RSpec.describe Elastic::ProcessBookkeepingService,
 
       it 'calls ElasticAssociationIndexerWorker' do
         expect(ElasticAssociationIndexerWorker).to receive(:perform_async)
-          .with("Group", group.id, %w[epics work_items])
+          .with("Group", group.id, %w[epics milestones work_items])
 
         described_class.maintain_indexed_namespace_associations!(group)
+      end
+    end
+
+    context 'if a user namespace is use_elasticsearch?' do
+      let_it_be(:user_namespace) { create(:user_namespace) }
+
+      before do
+        allow(user_namespace).to receive(:use_elasticsearch?).and_return(true)
+      end
+
+      it 'calls ElasticAssociationIndexerWorker without group-only associations' do
+        expect(ElasticAssociationIndexerWorker).to receive(:perform_async)
+          .with(user_namespace.class.name, user_namespace.id, %w[work_items])
+
+        described_class.maintain_indexed_namespace_associations!(user_namespace)
       end
     end
 
@@ -270,6 +400,99 @@ RSpec.describe Elastic::ProcessBookkeepingService,
       expect_processing(*fake_refs)
 
       expect { described_class.new.execute }.to change { described_class.queue_size }.by(-fake_refs.count)
+    end
+
+    context 'with a max score for the shard' do
+      let(:item1) { ref_class.new(Issue, 0, 'issue_0', 'project_1') }
+      let(:item2) { ref_class.new(Issue, 8, 'issue_8', 'project_1') }
+      let(:shard_number) { described_class.shard_number(item1.serialize) }
+
+      def execute_up_to(max_score)
+        described_class.new.execute(shards: [shard_number], max_scores: { shard_number => max_score })
+      end
+
+      def queued_specs
+        described_class.queued_items.fetch(shard_number, []).map(&:first)
+      end
+
+      it 'only processes and removes items scored at or below it' do
+        expect(described_class.shard_number(item2.serialize)).to eq(shard_number)
+
+        described_class.track!(item1)
+        max_score = described_class.max_score(shard_number)
+        described_class.track!(item2)
+        expect_processing(item1)
+
+        expect(execute_up_to(max_score)).to eq([1, 0])
+        expect(queued_specs).to eq([item2.serialize])
+      end
+
+      it 'processes nothing when clear_tracking! reset the scores after the max score was read' do
+        described_class.track!(item1, item2)
+        max_score = described_class.max_score(shard_number)
+        described_class.clear_tracking!
+        described_class.track!(item2)
+
+        expect(execute_up_to(max_score)).to eq([0, 0])
+        expect(queued_specs).to eq([item2.serialize])
+      end
+    end
+
+    it 'clears the oldest-enqueued timeline once the queue fully drains' do
+      described_class.track!(*fake_refs)
+      expect(described_class.oldest_enqueued_at).not_to be_nil
+      allow_processing(*fake_refs)
+
+      described_class.new.execute
+
+      expect(described_class.queue_size).to eq(0)
+      expect(described_class.oldest_enqueued_at).to be_nil
+    end
+
+    it 'keeps reporting the correct oldest age across a partial drain, same shard (no TOCTOU window)' do
+      stub_const('Elastic::ProcessBookkeepingService::SHARD_LIMIT', 1)
+
+      item1 = ref_class.new(Issue, 0, 'issue_0', 'project_1')
+      item2 = ref_class.new(Issue, 8, 'issue_8', 'project_1')
+      expect(described_class.shard_number(item2.serialize)).to eq(described_class.shard_number(item1.serialize))
+
+      first_batch_time = Time.current.change(sec: 0, usec: 0)
+      second_batch_time = first_batch_time + 2.minutes
+      travel_to(first_batch_time) { described_class.track!(item1) }
+      travel_to(second_batch_time) { described_class.track!(item2) }
+
+      expect(described_class.oldest_enqueued_at).to eq(first_batch_time.to_f)
+
+      allow_processing(item1)
+      described_class.new.execute
+
+      expect(described_class.queue_size).to eq(1)
+      expect(described_class.oldest_enqueued_at).to eq(second_batch_time.to_f)
+    end
+
+    it 'keeps the timeline entry of an item tracked after the drain reads the shard as empty' do
+      item1 = ref_class.new(Issue, 0, 'issue_0', 'project_1')
+      item2 = ref_class.new(Issue, 8, 'issue_8', 'project_1')
+      expect(described_class.shard_number(item2.serialize)).to eq(described_class.shard_number(item1.serialize))
+
+      described_class.track!(item1)
+      allow_processing(item1)
+
+      described_class.with_redis do |redis|
+        injected = false
+        allow(redis).to receive(:zrangebyscore).and_wrap_original do |original, *args, **kwargs|
+          original.call(*args, **kwargs).tap do
+            next if injected || kwargs[:limit] != [0, 1]
+
+            injected = true
+            described_class.track!(item2)
+          end
+        end
+
+        described_class.new.execute
+      end
+
+      expect(described_class.oldest_enqueued_at).not_to be_nil
     end
 
     it 'returns the number of documents processed and number of failures' do
@@ -662,6 +885,20 @@ RSpec.describe Elastic::ProcessBookkeepingService,
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) { described_class.new.execute }
 
         milestones += create_list(:milestone, 3)
+
+        described_class.track!(*milestones)
+
+        expect { described_class.new.execute }.not_to exceed_all_query_limit(control)
+      end
+
+      it 'does not have N+1 queries for group milestones' do
+        milestones = Array.new(2) { create(:milestone, group: create(:group, parent: create(:group))) }
+
+        described_class.track!(*milestones)
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { described_class.new.execute }
+
+        milestones += Array.new(3) { create(:milestone, group: create(:group, parent: create(:group))) }
 
         described_class.track!(*milestones)
 

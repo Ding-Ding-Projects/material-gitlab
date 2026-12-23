@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: External pipeline validation
 ---
 
@@ -15,7 +15,7 @@ title: External pipeline validation
 You can use an external service to validate a pipeline before it's created.
 
 GitLab sends a POST request to the external service URL with the pipeline
-data as payload. The response code from the external service determines if GitLab
+data as a JSON payload, with the `Content-Type: application/json` header. The response code from the external service determines if GitLab
 should accept or reject the pipeline. If the response is:
 
 - `200`, the pipeline is accepted.

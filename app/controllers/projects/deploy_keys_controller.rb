@@ -8,6 +8,7 @@ class Projects::DeployKeysController < Projects::ApplicationController
   # Authorize
   before_action :authorize_admin_project!
   before_action :authorize_update_deploy_key!, only: [:edit, :update]
+  before_action :set_hide_search_settings
 
   layout 'project_settings'
 
@@ -77,7 +78,7 @@ class Projects::DeployKeysController < Projects::ApplicationController
   end
 
   def enable
-    key = Projects::EnableDeployKeyService.new(@project, current_user, params).execute
+    key = Projects::EnableDeployKeyService.new(@project, current_user, enable_deploy_key_params).execute
 
     return render_404 unless key
 
@@ -88,7 +89,8 @@ class Projects::DeployKeysController < Projects::ApplicationController
   end
 
   def disable
-    deploy_key_project = Projects::DisableDeployKeyService.new(@project, current_user, params).execute
+    deploy_key_project =
+      Projects::DisableDeployKeyService.new(@project, current_user, deploy_key_params).execute
 
     return render_404 unless deploy_key_project
 
@@ -101,7 +103,19 @@ class Projects::DeployKeysController < Projects::ApplicationController
   protected
 
   def deploy_key
-    @deploy_key ||= DeployKey.find(params[:id])
+    @deploy_key ||= DeployKey.find(deploy_key_params[:id])
+  end
+
+  def deploy_key_params
+    params.permit(:id)
+  end
+
+  def enable_deploy_key_params
+    params.permit(:key_id, :id)
+  end
+
+  def deploy_keys_finder_params
+    params.permit(:search, :in)
   end
 
   def deploy_keys_project
@@ -117,7 +131,7 @@ class Projects::DeployKeysController < Projects::ApplicationController
   end
 
   def update_params
-    permitted_params = [deploy_keys_projects_attributes: [:can_push]]
+    permitted_params = [{ deploy_keys_projects_attributes: [:can_push] }]
     permitted_params << :title if can?(current_user, :update_deploy_key_title, deploy_key)
 
     key_update_params = params.require(:deploy_key).permit(*permitted_params)
@@ -134,6 +148,10 @@ class Projects::DeployKeysController < Projects::ApplicationController
 
   private
 
+  def set_hide_search_settings
+    @hide_search_settings = true
+  end
+
   def redirect_to_repository
     redirect_to_repository_settings(@project, anchor: 'js-deploy-keys-settings')
   end
@@ -141,8 +159,8 @@ class Projects::DeployKeysController < Projects::ApplicationController
   def find_keys(filter:)
     finder_params = {
       filter: filter,
-      search: params[:search],
-      in: params[:in]
+      search: deploy_keys_finder_params[:search],
+      in: deploy_keys_finder_params[:in]
     }.compact
 
     DeployKeys::DeployKeysFinder.new(project, current_user, finder_params).execute

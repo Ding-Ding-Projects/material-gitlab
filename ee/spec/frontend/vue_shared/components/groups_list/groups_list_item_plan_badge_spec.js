@@ -4,7 +4,7 @@ import GroupsListItemPlanBadge from 'ee_component/vue_shared/components/groups_l
 import { groups } from 'jest/vue_shared/components/groups_list/mock_data';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 
-describe('GroupListItemPlanBadge', () => {
+describe('GroupsListItemPlanBadge', () => {
   let wrapper;
 
   const [group] = groups;

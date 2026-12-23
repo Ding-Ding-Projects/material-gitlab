@@ -11,7 +11,9 @@ module Search
         end
 
         def async_update_zoekt_index
-          ::Search::Zoekt.index_async(project.id)
+          ::Search::Zoekt.with_project_context(project) do
+            ::Search::Zoekt.index_async(project.id)
+          end
         end
       end
     end

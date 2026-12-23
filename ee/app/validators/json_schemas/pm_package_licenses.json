@@ -82,7 +82,7 @@
     "license_ids": {
       "type": "array",
       "description": "List of spdx_identifiers.",
-      "minItems": 1,
+      "minItems": 0,
       "maxItems": 200,
       "items": {
         "$ref": "#/definitions/spdx_identifier"

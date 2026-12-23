@@ -38,7 +38,7 @@ describe('DeleteScheduleModal', () => {
     wrapper.findComponent(GlModal).vm.$emit('primary', { preventDefault: jest.fn() });
   }
 
-  const createComponent = ({ data = {}, props = {} } = {}) => {
+  const createComponent = () => {
     mutate = jest.fn().mockResolvedValue(destroyScheduleResponse);
 
     const apolloProvider = createMockApollo([
@@ -53,15 +53,9 @@ describe('DeleteScheduleModal', () => {
 
     wrapper = shallowMount(DeleteScheduleModal, {
       apolloProvider,
-      data() {
-        return {
-          ...data,
-        };
-      },
       propsData: {
         modalId: deleteScheduleModalId,
         schedule,
-        ...props,
       },
       provide: {
         projectPath,

@@ -6,6 +6,8 @@ module Mutations
       class Update < Base
         graphql_name 'EscalationPolicyUpdate'
 
+        authorize :update_escalation_policy
+
         authorize_granular_token permissions: :update_escalation_policy,
           boundary_argument: :id, boundary: :project, boundary_type: :project
 

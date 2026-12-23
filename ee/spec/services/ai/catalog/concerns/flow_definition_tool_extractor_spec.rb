@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Concerns::FlowDefinitionToolExtractor, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Concerns::FlowDefinitionToolExtractor, feature_category: :ai_catalog_curation do
   let(:test_class) do
     Class.new do
       include Ai::Catalog::Concerns::FlowDefinitionToolExtractor
@@ -41,6 +41,25 @@ RSpec.describe Ai::Catalog::Concerns::FlowDefinitionToolExtractor, feature_categ
 
       it 'returns tool names, normalising hash entries and preserving multiplicity' do
         expect(extracted).to eq(%w[read_file create_merge_request_note read_file grep])
+      end
+    end
+
+    context 'when components have tools selectors' do
+      let(:definition) do
+        {
+          'components' => [
+            { 'name' => 'researcher', 'type' => 'AgentComponent',
+              'tools' => [
+                { 'server' => 'gitlab', 'name' => %w[read_file search] },
+                { 'server' => 'orbit', 'name' => ['query_graph'] }
+              ] },
+            { 'name' => 'summariser', 'type' => 'AgentComponent', 'tools' => [] }
+          ]
+        }
+      end
+
+      it 'returns gitlab names as written and prefixes the names of other servers' do
+        expect(extracted).to eq(%w[read_file search orbit_query_graph])
       end
     end
 

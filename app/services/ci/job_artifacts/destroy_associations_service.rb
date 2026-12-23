@@ -7,6 +7,7 @@ module Ci
     # This will set @statistics_updates instance variables.
     # The same instance is passed to Ci::JobArtifact.finalize_fast_destroy, which then calls
     # #update_statistics, using @statistics_updates set by #destroy_records.
+    # Precondition: only call this service when the jobs of the artifacts are destroyed too.
     class DestroyAssociationsService
       BATCH_SIZE = 100
 
@@ -16,8 +17,10 @@ module Ci
 
       def destroy_records(job_artifacts_relation)
         job_artifacts_relation.each_batch(of: BATCH_SIZE) do |batch|
-          service = Ci::JobArtifacts::DestroyBatchService.new(batch, pick_up_at: Time.current)
-          result  = service.execute(update_stats: false)
+          service = Ci::JobArtifacts::DestroyBatchService.new(
+            batch, pick_up_at: Time.current, jobs_destroyed: true
+          )
+          result = service.execute(update_stats: false)
           @statistics_updates.merge!(result[:statistics_updates]) do |_project, existing_updates, new_updates|
             existing_updates.concat(new_updates)
           end

@@ -27,7 +27,6 @@ export default {
     isApplied: {
       type: Boolean,
       required: true,
-      default: false,
     },
     isBatched: {
       type: Boolean,
@@ -59,6 +58,11 @@ export default {
       default: 0,
     },
     failedToLoadMetadata: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    hideActions: {
       type: Boolean,
       required: false,
       default: false,
@@ -160,7 +164,10 @@ export default {
       <gl-loading-icon size="sm" class="gl-mr-3 gl-items-center gl-justify-center" />
       <span>{{ applyingSuggestionsMessage }}</span>
     </div>
-    <div v-else-if="isLoggedIn" class="gl-flex gl-flex-wrap gl-items-center gl-gap-3">
+    <div
+      v-else-if="isLoggedIn && !hideActions"
+      class="gl-flex gl-flex-wrap gl-items-center gl-gap-3"
+    >
       <div v-if="isBatched">
         <gl-button
           class="js-remove-from-batch-btn"
@@ -184,7 +191,7 @@ export default {
       </div>
       <apply-suggestion
         v-if="showApplySuggestion"
-        v-gl-tooltip.viewport="tooltipMessage"
+        v-gl-tooltip="tooltipMessage"
         :disabled="isDisableButton"
         :default-commit-message="defaultCommitMessage"
         :batch-suggestions-count="batchSuggestionsCount"

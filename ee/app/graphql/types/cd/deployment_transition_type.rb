@@ -4,6 +4,7 @@ module Types
   module Cd
     class DeploymentTransitionType < ::Types::BaseObject
       graphql_name 'CdDeploymentTransition'
+      feature_category :continuous_delivery
       description 'Continuous deployment deployment transition journal entry.'
 
       connection_type_class Types::CountableConnectionType

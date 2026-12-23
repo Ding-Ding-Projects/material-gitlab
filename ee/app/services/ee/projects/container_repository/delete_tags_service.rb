@@ -8,7 +8,7 @@ module EE
 
         override :execute
         def execute(container_repository)
-          result = super(container_repository)
+          result = super
 
           audit_event(container_repository, params[:tags]) if result[:status] == :success
 

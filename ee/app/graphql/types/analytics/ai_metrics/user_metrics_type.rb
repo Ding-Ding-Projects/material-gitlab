@@ -9,7 +9,7 @@ module Types
         description "Pre-aggregated per-user metrics for GitLab Code Suggestions and GitLab Duo Chat. " \
           "Requires ClickHouse to be enabled. Premium or Ultimate only."
 
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_enterprise_ai_analytics
 
         include ::Analytics::AiEventFields
 
@@ -129,7 +129,11 @@ module Types
 
           return {} unless service_response.success?
 
-          ClickHouse::Client.select(service_response.payload, :main).each_with_object({}) do |row, result|
+          rows = ::Gitlab::ApplicationContext.with_context(namespace: ai_metrics_params[:namespace]) do
+            ClickHouse::Client.select(service_response.payload, :main)
+          end
+
+          rows.each_with_object({}) do |row, result|
             result[row['user_id']] = row.except('user_id').transform_keys(&:to_sym)
           end
         end

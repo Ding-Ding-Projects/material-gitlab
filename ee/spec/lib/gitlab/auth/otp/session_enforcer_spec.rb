@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Auth::Otp::SessionEnforcer, :clean_gitlab_redis_sessions do
+RSpec.describe Gitlab::Auth::Otp::SessionEnforcer, :clean_gitlab_redis_sessions, feature_category: :system_access do
   let_it_be(:key) { create(:key) }
 
   subject(:session_enforcer) { described_class.new(key) }
 
   describe '#update_session' do
-    let(:redis) { double(:redis) }
+    let(:redis) { instance_double(Redis) }
 
     before do
       stub_licensed_features(git_two_factor_enforcement: true)

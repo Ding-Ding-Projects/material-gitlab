@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 끌어오기 미러링 API
 description: "프로젝트의 끌어오기 미러링을 관리합니다. 미러 세부 정보를 확인하고, 미러링 설정을 구성하며, 미러 업데이트를 시작합니다."
 ---

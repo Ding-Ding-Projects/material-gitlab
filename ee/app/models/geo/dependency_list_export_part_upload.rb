@@ -42,11 +42,6 @@ module Geo
       inverse_of: :dependency_list_export_part_upload,
       class_name: 'Geo::DependencyListExportPartUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:dependency_list_export_part_upload_state)
-        .where(dependency_list_export_part_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :organization_id_in, ->(ids) { where(organization_id: ids) }
 
     def verification_state_object

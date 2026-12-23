@@ -174,11 +174,15 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleWorker, feature_category
       end
 
       def record_preloaded_queries
+        preloaded_table_queries = [
+          'FROM "projects"',
+          'FROM "users"',
+          'FROM "security_orchestration_policy_configurations"'
+        ]
+
         recorder = ActiveRecord::QueryRecorder.new { worker.perform }
         recorder.data.values.flat_map { |v| v[:occurrences] }.select do |query|
-          ['FROM "projects"', 'FROM "users"', 'FROM "security_orchestration_policy_configurations"'].any? do |s|
-            query.include?(s)
-          end
+          preloaded_table_queries.any? { |table_query| query.include?(table_query) }
         end
       end
 

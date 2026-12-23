@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 RSpec.describe QA::Scenario::Test::Sanity::Selectors do
-  let(:validator) { spy('validator') }
+  let(:validator) { instance_spy(QA::Page::Validator) }
+  let(:validator_class) { class_spy(QA::Page::Validator, new: validator) }
 
   before do
-    stub_const('QA::Page::Validator', validator)
+    stub_const('QA::Page::Validator', validator_class)
 
     allow(QA::Runtime::Logger).to receive(:warn)
     allow(QA::Runtime::Logger).to receive(:info)
@@ -36,7 +37,7 @@ RSpec.describe QA::Scenario::Test::Sanity::Selectors do
     it 'processes pages module' do
       described_class.perform
 
-      expect(validator).to have_received(:new).with(QA::Page)
+      expect(validator_class).to have_received(:new).with(QA::Page)
     end
 
     it 'triggers validation' do

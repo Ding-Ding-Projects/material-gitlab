@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ShardHealthCache, :clean_gitlab_redis_cache do
+RSpec.describe Gitlab::ShardHealthCache, :clean_gitlab_redis_cache, feature_category: :source_code_management do
   let(:shards) { %w[foo bar] }
 
   before do
-    described_class.update(shards) # rubocop:disable Rails/SaveBang
+    described_class.update(shards) # rubocop:disable Rails/SaveBang -- ShardHealthCache.update is not an ActiveRecord method
   end
 
   describe '.clear' do
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::ShardHealthCache, :clean_gitlab_redis_cache do
 
     it 'replaces the existing set' do
       new_set = %w[test me more]
-      described_class.update(new_set) # rubocop:disable Rails/SaveBang
+      described_class.update(new_set) # rubocop:disable Rails/SaveBang -- ShardHealthCache.update is not an ActiveRecord method
 
       expect(described_class.cached_healthy_shards).to match_array(new_set)
     end

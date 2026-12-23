@@ -120,7 +120,7 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
   end
 
   describe '.get' do
-    let(:feature) { double(:feature) }
+    let(:feature) { instance_double(Flipper::Feature) }
     let(:key) { 'my_feature' }
 
     it 'returns the Flipper feature' do
@@ -184,23 +184,23 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
       it 'returns true when feature name is a string' do
         described_class.enable('foo')
 
-        expect(described_class.persisted_name?('foo')).to eq(true)
+        expect(described_class.persisted_name?('foo')).to be(true)
       end
 
       it 'returns true when feature name is a symbol' do
         described_class.enable('foo')
 
-        expect(described_class.persisted_name?(:foo)).to eq(true)
+        expect(described_class.persisted_name?(:foo)).to be(true)
       end
     end
 
     context 'when the feature is not persisted' do
       it 'returns false when feature name is a string' do
-        expect(described_class.persisted_name?('foo')).to eq(false)
+        expect(described_class.persisted_name?('foo')).to be(false)
       end
 
       it 'returns false when feature name is a symbol' do
-        expect(described_class.persisted_name?(:bar)).to eq(false)
+        expect(described_class.persisted_name?(:bar)).to be(false)
       end
     end
   end
@@ -225,7 +225,7 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
           described_class.flipper
         end
 
-        expect(described_class.flipper.adapter.memoizing?).to eq(false)
+        expect(described_class.flipper.adapter.memoizing?).to be(false)
       end
     end
 
@@ -237,15 +237,13 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
         described_class.instance_variable_set(:@flipper, nil)
         described_class.flipper
 
-        expect(described_class.flipper.adapter.memoizing?).to eq(true)
+        expect(described_class.flipper.adapter.memoizing?).to be(true)
       end
     end
   end
 
   describe '.enabled?' do
     before do
-      allow(described_class).to receive(:log_feature_flag_states?).and_return(false)
-
       stub_feature_flag_definition(:disabled_feature_flag)
       stub_feature_flag_definition(:enabled_feature_flag, default_enabled: true)
     end
@@ -268,7 +266,7 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
       end
 
       it 'returns the default value' do
-        expect(described_class.enabled?(:enabled_feature_flag)).to eq true
+        expect(described_class.enabled?(:enabled_feature_flag)).to be true
       end
 
       it 'detects self recursion' do
@@ -351,17 +349,15 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
       end
 
     it 'returns the default value when the database does not exist' do
-      fake_default = double('fake default')
+      fake_default = Object.new
 
       allow(Feature::FlipperRecord).to receive(:with_connection).and_raise(ActiveRecord::NoDatabaseError, "No database")
 
       expect(described_class.enabled?(:a_feature, type: :undefined, default_enabled_if_undefined: fake_default)).to eq(fake_default)
     end
 
-    context 'logging is enabled', :request_store do
+    context 'logging is enabled', :request_store, :log_feature_flag_states do
       before do
-        allow(described_class).to receive(:log_feature_flag_states?).and_call_original
-
         stub_feature_flag_definition(:enabled_feature_flag, log_state_changes: true)
 
         described_class.enable(:feature_flag_state_logs)
@@ -572,7 +568,7 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
     end
 
     context 'with invalid actor' do
-      let(:actor) { double('invalid actor') }
+      let(:actor) { Object.new }
 
       context 'when is dev_or_test_env' do
         it 'does raise exception' do
@@ -637,7 +633,7 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
         let(:default_enabled) { true }
 
         it 'reads the default from the YAML definition' do
-          expect(described_class.enabled?(:my_feature_flag)).to eq(true)
+          expect(described_class.enabled?(:my_feature_flag)).to be(true)
         end
 
         context 'and feature has been disabled' do
@@ -646,7 +642,7 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
           end
 
           it 'is not enabled' do
-            expect(described_class.enabled?(:my_feature_flag)).to eq(false)
+            expect(described_class.enabled?(:my_feature_flag)).to be(false)
           end
         end
 
@@ -658,12 +654,12 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
           it 'reads new default value' do
             allow(definition).to receive(:default_enabled).and_return(true)
 
-            expect(described_class.enabled?(:my_feature_flag)).to eq(true)
+            expect(described_class.enabled?(:my_feature_flag)).to be(true)
           end
         end
 
         context 'when YAML definition does not exist for an optional type' do
-          let(:optional_type) { described_class::Shared::TYPES.find { |name, attrs| attrs[:optional] }.first }
+          let(:optional_type) { described_class::Shared::TYPES.find { |_name, attrs| attrs[:optional] }.first }
 
           context 'when in dev or test environment' do
             it 'raises an error for dev' do
@@ -688,7 +684,7 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
               it 'checks the persisted status and returns false' do
                 expect(described_class).to receive(:with_feature).with(:non_existent_flag).and_call_original
 
-                expect(described_class.enabled?(:non_existent_flag, type: optional_type)).to eq(false)
+                expect(described_class.enabled?(:non_existent_flag, type: optional_type)).to be(false)
               end
             end
 
@@ -700,7 +696,7 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
               it 'returns false without checking the status in the database' do
                 expect(described_class).not_to receive(:get)
 
-                expect(described_class.enabled?(:non_existent_flag, type: optional_type)).to eq(false)
+                expect(described_class.enabled?(:non_existent_flag, type: optional_type)).to be(false)
               end
             end
           end
@@ -763,8 +759,8 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
   end
 
   shared_examples_for 'logging' do
-    let(:expected_action) {}
-    let(:expected_extra) {}
+    let(:expected_action) { nil }
+    let(:expected_extra) { nil }
 
     it 'logs the event' do
       expect(described_class.logger).to receive(:info).at_least(:once).with(key: key, action: expected_action, **expected_extra)
@@ -1287,6 +1283,28 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
     end
   end
 
+  describe '.opted_out?' do
+    subject { described_class.opted_out?(key, thing) }
+
+    let(:key) { :awesome_feature }
+    let_it_be(:thing) { create(:project) }
+
+    before do
+      stub_feature_flag_definition(key)
+      described_class.enable(key)
+    end
+
+    it { is_expected.to be(false) }
+
+    context 'when thing opted out' do
+      before do
+        described_class.opt_out(key, thing)
+      end
+
+      it { is_expected.to be(true) }
+    end
+  end
+
   describe 'opt_out' do
     subject { described_class.opt_out(key, thing) }
 
@@ -1469,6 +1487,75 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
     end
   end
 
+  describe '.expire_cache' do
+    let(:key) { :awesome_feature }
+    let(:flipper_key) { "flipper/v1/feature/#{key}" }
+
+    before do
+      stub_feature_flag_definition(key)
+      described_class.enable(key)
+      described_class.enabled?(key)
+    end
+
+    # Delete the gate row directly, as a row replicated over logical replication
+    # would change, so Flipper's caches are never told about it.
+    def disable_in_database
+      Feature::FlipperGate.where(feature_key: key.to_s).delete_all
+    end
+
+    it 'makes the next read see a change made behind the caches' do
+      disable_in_database
+
+      expect(described_class.enabled?(key)).to be(true)
+
+      described_class.expire_cache(key)
+
+      expect(described_class.enabled?(key)).to be(false)
+    end
+
+    it 'removes the entries from the L1 and L2 caches' do
+      expect(described_class.send(:l1_cache_backend).exist?(flipper_key)).to be(true)
+      expect(described_class.l2_cache_backend.exist?(flipper_key)).to be(true)
+
+      described_class.expire_cache(key)
+
+      expect(described_class.send(:l1_cache_backend).exist?(flipper_key)).to be(false)
+      expect(described_class.l2_cache_backend.exist?(flipper_key)).to be(false)
+    end
+
+    it 'does nothing when the adapter chain has no cache layer' do
+      allow(described_class).to receive(:flipper).and_return(Flipper.new(Flipper::Adapters::Memory.new))
+
+      expect { described_class.expire_cache(key) }.not_to raise_error
+    end
+  end
+
+  describe '.expire_features_cache' do
+    let(:key) { :awesome_feature }
+
+    before do
+      stub_feature_flag_definition(key)
+      described_class.enable(key)
+      described_class.persisted_names
+    end
+
+    it 'makes the next read see a flag added behind the caches' do
+      Feature::FlipperFeature.create!(key: 'added_behind_the_caches')
+
+      expect(described_class.persisted_names).not_to include('added_behind_the_caches')
+
+      described_class.expire_features_cache
+
+      expect(described_class.persisted_names).to include('added_behind_the_caches')
+    end
+
+    it 'does nothing when the adapter chain has no cache layer' do
+      allow(described_class).to receive(:flipper).and_return(Flipper.new(Flipper::Adapters::Memory.new))
+
+      expect { described_class.expire_features_cache }.not_to raise_error
+    end
+  end
+
   describe '.remove' do
     subject { described_class.remove(key) }
 
@@ -1497,7 +1584,37 @@ RSpec.describe Feature, :clean_gitlab_redis_feature_flag, stub_feature_flags: fa
     end
   end
 
-  describe '.log_feature_flag_states?' do
+  describe 'database existence check', :request_store do
+    before do
+      stub_feature_flag_definition(:some_flag)
+    end
+
+    it 'checks the database only once per request' do
+      expect(Feature::FlipperRecord.database).to receive(:exists?).once.and_call_original
+
+      3.times { described_class.enabled?(:some_flag) }
+    end
+
+    it 'checks the database again on the next request' do
+      expect(Feature::FlipperRecord.database).to receive(:exists?).twice.and_call_original
+
+      described_class.enabled?(:some_flag)
+
+      Gitlab::SafeRequestStore.clear!
+
+      described_class.enabled?(:some_flag)
+    end
+
+    context 'when the database does not exist' do
+      it 'does not cache the negative answer' do
+        expect(Feature::FlipperRecord.database).to receive(:exists?).twice.and_return(false)
+
+        2.times { described_class.enabled?(:some_flag) }
+      end
+    end
+  end
+
+  describe '.log_feature_flag_states?', :log_feature_flag_states do
     let(:log_state_changes) { false }
     let(:milestone) { "0.0" }
     let(:flag_name) { :some_flag }

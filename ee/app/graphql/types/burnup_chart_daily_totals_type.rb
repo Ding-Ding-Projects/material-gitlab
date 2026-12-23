@@ -6,6 +6,8 @@ module Types
     graphql_name 'BurnupChartDailyTotals'
     description 'Represents the total number of issues and their weights for a particular day'
 
+    authorize_granular_token parent_authorizes: :read_milestone
+
     field :date, GraphQL::Types::ISO8601Date,
       null: false, description: 'Date for burnup totals.'
 
@@ -21,4 +23,5 @@ module Types
     field :completed_weight, GraphQL::Types::Int,
       null: false, description: 'Total weight of closed issues as of the day.'
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

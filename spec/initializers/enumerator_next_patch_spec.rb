@@ -85,7 +85,7 @@ RSpec.describe 'Enumerator#next patch fix', feature_category: :shared do
 
         let(:method_name) { method[:name] }
 
-        subject { call_enum_method }
+        subject(:result) { call_enum_method }
 
         describe 'normal yield' do
           let(:enumerator) { Enumerator.new { |yielder| yielder << 'Test value' } }
@@ -96,13 +96,24 @@ RSpec.describe 'Enumerator#next patch fix', feature_category: :shared do
         end
 
         describe 'end of iteration' do
-          let(:enumerator) { Enumerator.new { |_| } }
+          let(:enumerator) { Enumerator.new { |_| nil } }
 
           it 'does not fix up StopIteration' do
-            expect { subject }.to raise_error do |err|
+            expect { result }.to raise_error do |err|
               expect(err).to be_a(StopIteration)
               expect(err).to have_been_raised_by_next_and_not_fixed_up
             end
+          end
+
+          it 'terminates Kernel#loop' do
+            iterations = 0
+
+            loop do
+              iterations += 1
+              call_enum_method
+            end
+
+            expect(iterations).to eq(1)
           end
         end
 
@@ -111,10 +122,10 @@ RSpec.describe 'Enumerator#next patch fix', feature_category: :shared do
             enumerator.send(method_name, 'extra argument')
           end
 
-          let(:enumerator) { Enumerator.new { |_| } }
+          let(:enumerator) { Enumerator.new { |_| nil } }
 
           it 'does not fix up ArgumentError' do
-            expect { subject }.to raise_error do |err|
+            expect { result }.to raise_error do |err|
               expect(err).to be_a(ArgumentError)
               expect(err).to have_been_raised_by_next_and_not_fixed_up
             end
@@ -130,7 +141,7 @@ RSpec.describe 'Enumerator#next patch fix', feature_category: :shared do
               StopIteration.new.tap { |err| err.set_backtrace(caller) }
             end
 
-            expect { subject }.to raise_error do |err|
+            expect { result }.to raise_error do |err|
               expect(err).to be(error)
               expect(err).to have_been_raised_by_enum_object_and_not_fixed_up
             end
@@ -141,7 +152,7 @@ RSpec.describe 'Enumerator#next patch fix', feature_category: :shared do
               ArgumentError.new.tap { |err| err.set_backtrace(caller) }
             end
 
-            expect { subject }.to raise_error do |err|
+            expect { result }.to raise_error do |err|
               expect(err).to be(error)
               expect(err).to have_been_raised_by_enum_object_and_fixed_up
             end
@@ -152,13 +163,47 @@ RSpec.describe 'Enumerator#next patch fix', feature_category: :shared do
               StandardError.new('This is a test').tap { |err| err.set_backtrace(caller) }
             end
 
-            expect { subject }.to raise_error do |err|
+            expect { result }.to raise_error do |err|
               expect(err).to be(error)
               expect(err).to have_been_raised_by_enum_object_and_fixed_up
               expect(err.message).to eq('This is a test')
             end
           end
         end
+      end
+    end
+
+    describe 'allocations at the end of iteration' do
+      # Rescuing StopIteration only to re-raise it makes Ruby materialise the
+      # lazily stored backtrace, allocating one string per stack frame. The
+      # patch must let it propagate so the cost stays flat.
+      def consume_enumerator_at_depth(depth)
+        at_depth(depth) do
+          enumerator = [1].each
+
+          GC.start
+          GC.disable
+          before = GC.stat(:total_allocated_objects)
+          loop { enumerator.next }
+          GC.stat(:total_allocated_objects) - before
+        ensure
+          GC.enable
+        end
+      end
+
+      def at_depth(depth, &block)
+        return yield if depth.zero?
+
+        at_depth(depth - 1, &block)
+      end
+
+      it 'does not grow with the depth of the stack' do
+        consume_enumerator_at_depth(10) # warm up the inline caches
+
+        shallow = consume_enumerator_at_depth(10)
+        deep = consume_enumerator_at_depth(210)
+
+        expect(deep).to be_within(10).of(shallow)
       end
     end
   end

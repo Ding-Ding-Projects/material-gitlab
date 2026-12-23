@@ -94,6 +94,42 @@ RSpec.describe ::WorkItems::RelatedWorkItemLink, feature_category: :portfolio_ma
     end
   end
 
+  describe '.blocking_ids_outside_namespace' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project) }
+    let_it_be(:blocked_work_item) { create(:work_item, :group_level, namespace: group) }
+    let_it_be(:other_blocked_work_item) { create(:work_item, :group_level, namespace: group) }
+    let_it_be(:closed_work_item) { create(:work_item, :group_level, :closed, namespace: group) }
+    let_it_be(:blocker_in_group) { create(:work_item, :group_level, namespace: group) }
+    let_it_be(:blocker) { create(:work_item, project: project) }
+    let_it_be(:blocker_in_other_group) { create(:work_item, :group_level) }
+    let_it_be(:blocker_of_closed_work_item) { create(:work_item, project: project) }
+    let_it_be(:related_work_item) { create(:work_item, project: project) }
+    let_it_be(:work_item_blocked_from_group) { create(:work_item, project: project) }
+
+    before_all do
+      [
+        [blocker, blocked_work_item],
+        [blocker, other_blocked_work_item],
+        [blocker_in_other_group, other_blocked_work_item],
+        [blocker_in_group, blocked_work_item],
+        [blocker_of_closed_work_item, closed_work_item],
+        [blocked_work_item, work_item_blocked_from_group]
+      ].each do |source, target|
+        create(:work_item_link, source: source, target: target, link_type: described_class::TYPE_BLOCKS)
+      end
+
+      create(:work_item_link, source: related_work_item, target: blocked_work_item)
+    end
+
+    it 'returns the work items outside the namespace that block its open work items, read in batches' do
+      stub_const('EE::WorkItems::RelatedWorkItemLink::BLOCKED_WORK_ITEM_BATCH_SIZE', 1)
+
+      expect(described_class.blocking_ids_outside_namespace(group))
+        .to contain_exactly(blocker.id, blocker_in_other_group.id)
+    end
+  end
+
   describe '#synced_related_epic_link' do
     let_it_be(:group) { create(:group) }
     let_it_be(:epic_a) { create(:epic, :with_synced_work_item, group: group) }

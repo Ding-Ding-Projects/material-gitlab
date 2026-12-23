@@ -12,27 +12,37 @@ import {
 
 describe('Duration Selector utils', () => {
   describe('getValueWithinLimits', () => {
-    it('returns the same value when within limits', () => {
-      const validValue = Math.floor((MAXIMUM_SECONDS + MINIMUM_SECONDS) / 2);
-      expect(getValueWithinLimits(validValue, MINIMUM_SECONDS)).toBe(validValue);
+    describe('when within limits', () => {
+      it('returns the same value', () => {
+        const validValue = Math.floor((MAXIMUM_SECONDS + MINIMUM_SECONDS) / 2);
+        expect(getValueWithinLimits(validValue, MINIMUM_SECONDS)).toBe(validValue);
+      });
     });
 
-    it('returns the minimum value when input is below minimum', () => {
-      const belowMinimum = MINIMUM_SECONDS - 100;
-      expect(getValueWithinLimits(belowMinimum, MINIMUM_SECONDS)).toBe(MINIMUM_SECONDS);
+    describe('when input is below minimum', () => {
+      it('returns the minimum value', () => {
+        const belowMinimum = MINIMUM_SECONDS - 100;
+        expect(getValueWithinLimits(belowMinimum, MINIMUM_SECONDS)).toBe(MINIMUM_SECONDS);
+      });
     });
 
-    it('returns the maximum value when input is above maximum', () => {
-      const aboveMaximum = MAXIMUM_SECONDS + 100;
-      expect(getValueWithinLimits(aboveMaximum, MINIMUM_SECONDS)).toBe(MAXIMUM_SECONDS);
+    describe('when input is above maximum', () => {
+      it('returns the maximum value', () => {
+        const aboveMaximum = MAXIMUM_SECONDS + 100;
+        expect(getValueWithinLimits(aboveMaximum, MINIMUM_SECONDS)).toBe(MAXIMUM_SECONDS);
+      });
     });
 
-    it('returns the minimum value when input is exactly the minimum', () => {
-      expect(getValueWithinLimits(MINIMUM_SECONDS, MINIMUM_SECONDS)).toBe(MINIMUM_SECONDS);
+    describe('when input is exactly the minimum', () => {
+      it('returns the minimum value', () => {
+        expect(getValueWithinLimits(MINIMUM_SECONDS, MINIMUM_SECONDS)).toBe(MINIMUM_SECONDS);
+      });
     });
 
-    it('returns the maximum value when input is exactly the maximum', () => {
-      expect(getValueWithinLimits(MAXIMUM_SECONDS, MINIMUM_SECONDS)).toBe(MAXIMUM_SECONDS);
+    describe('when input is exactly the maximum', () => {
+      it('returns the maximum value', () => {
+        expect(getValueWithinLimits(MAXIMUM_SECONDS, MINIMUM_SECONDS)).toBe(MAXIMUM_SECONDS);
+      });
     });
 
     it('handles non-integer inputs by converting them to integers', () => {

@@ -16,7 +16,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Commented, feature_catego
 
   let_it_be(:source_user) { generate_source_user(project, 1000) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client', web_endpoint: 'https://github.com') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client, web_endpoint: 'https://github.com') }
   let(:issuable) { create(:issue, project: project) }
 
   let(:issue_event) do
@@ -55,7 +55,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Commented, feature_catego
   end
 
   context 'with MergeRequest' do
-    let(:issuable) { create(:merge_request, source_project: project, target_project: project) }
+    let(:issuable) { create(:merge_request, :skip_diff_creation, source_project: project, target_project: project) }
 
     it_behaves_like 'new note'
   end

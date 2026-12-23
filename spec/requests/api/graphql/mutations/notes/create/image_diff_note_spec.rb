@@ -10,6 +10,7 @@ RSpec.describe 'Adding an image DiffNote', feature_category: :code_review_workfl
   let(:noteable) { create(:merge_request, source_project: project, target_project: project) }
   let(:project) { create(:project, :repository) }
   let(:diff_refs) { noteable.diff_refs }
+  let(:extra_variables) { {} }
   let(:mutation) do
     variables = {
       noteable_id: GitlabSchema.id_from_object(noteable).to_s,
@@ -27,7 +28,7 @@ RSpec.describe 'Adding an image DiffNote', feature_category: :code_review_workfl
         head_sha: diff_refs.head_sha,
         start_sha: diff_refs.start_sha
       }
-    }
+    }.merge(extra_variables)
 
     graphql_mutation(:create_image_diff_note, variables)
   end
@@ -62,11 +63,21 @@ RSpec.describe 'Adding an image DiffNote', feature_category: :code_review_workfl
 
     it_behaves_like 'a Note mutation when there are active record validation errors', model: DiffNote
 
-    context 'with quarantine', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/2131' do
-      it_behaves_like 'a Note mutation when there are rate limit validation errors'
+    context 'with internal set' do
+      let(:extra_variables) { { internal: true } }
+
+      it_behaves_like 'a diff Note mutation that rejects internal notes'
     end
 
-    context do
+    context 'with internal set to false' do
+      let(:extra_variables) { { internal: false } }
+
+      it_behaves_like 'a Note mutation that creates a Note'
+    end
+
+    it_behaves_like 'a Note mutation when there are rate limit validation errors'
+
+    context 'with fake diff refs' do
       let(:diff_refs) { build(:commit).diff_refs } # Allow fake diff refs so arguments are valid
 
       it_behaves_like 'a Note mutation when the given resource id is not for a Noteable'

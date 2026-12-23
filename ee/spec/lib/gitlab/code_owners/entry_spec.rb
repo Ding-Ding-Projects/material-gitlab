@@ -127,7 +127,7 @@ RSpec.describe Gitlab::CodeOwners::Entry, feature_category: :source_code_managem
       expect(entry.users).to contain_exactly(user, second_user)
     end
 
-    context 'adding users by secondary email, case-insensitively' do
+    context 'when adding users by secondary email, case-insensitively' do
       it 'finds both users when the email address is confirmed/verified' do
         second_user = create(:user)
         second_user.emails.create!(email: 'JaNe@GitLab.org', confirmed_at: Time.current)

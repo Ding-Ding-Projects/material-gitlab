@@ -11,7 +11,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
   let(:enabled) { true }
   let(:automatic_purchased_storage_allocation) { true }
 
-  subject do
+  subject(:checker) do
     described_class.new(
       current_size_proc: -> { current_size.megabytes },
       limit: limit.megabytes,
@@ -29,6 +29,40 @@ RSpec.describe Gitlab::RepositorySizeChecker do
     end
   end
 
+  shared_context 'with an Organization pooling repository storage' do
+    let_it_be(:billed_organization) { create(:organization) }
+    let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+    let_it_be_with_refind(:other_group) { create(:group, organization: billed_organization) }
+    let_it_be_with_refind(:other_subgroup) { create(:group, parent: other_group) }
+
+    let(:subgroup_push_checker) do
+      described_class.new(
+        current_size_proc: -> { 30.gigabytes },
+        limit: 10.gigabytes,
+        namespace: other_subgroup,
+        enabled: true
+      )
+    end
+
+    before_all do
+      create(:organization_gitlab_subscription, organization: billed_organization,
+        gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+
+      create(:project_statistics, project: create(:project, namespace: nominated_group),
+        repository_size: 15.gigabytes)
+      create(:project_statistics, project: create(:project, namespace: other_subgroup),
+        repository_size: 30.gigabytes)
+
+      create(:namespace_limit, namespace: nominated_group, additional_purchased_storage_size: 50.gigabytes / 1.megabyte)
+      create(:namespace_limit, namespace: other_group, additional_purchased_storage_size: 1.gigabyte / 1.megabyte)
+    end
+
+    before do
+      stub_ee_application_setting(repository_size_limit: 10.gigabytes)
+      stub_feature_flags(organization_billing: billed_organization)
+    end
+  end
+
   describe '#above_size_limit?' do
     shared_examples 'original logic (additional storage not considered)' do
       include_examples 'checker size above limit'
@@ -39,7 +73,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
         let(:additional_purchased_storage) { 60 }
 
         it 'returns true' do
-          expect(subject.above_size_limit?).to be(true)
+          expect(checker.above_size_limit?).to be(true)
         end
       end
     end
@@ -49,7 +83,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
 
       context 'when size is under the limit' do
         it 'returns false' do
-          expect(subject.above_size_limit?).to be(false)
+          expect(checker.above_size_limit?).to be(false)
         end
       end
 
@@ -57,7 +91,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
         let(:current_size) { 100 }
 
         it 'returns false' do
-          expect(subject.above_size_limit?).to be(false)
+          expect(checker.above_size_limit?).to be(false)
         end
       end
     end
@@ -80,7 +114,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
       let(:additional_purchased_storage) { 10 }
 
       it 'returns false' do
-        expect(subject.above_size_limit?).to be(false)
+        expect(checker.above_size_limit?).to be(false)
       end
     end
 
@@ -90,7 +124,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
       let(:additional_purchased_storage) { 10 }
 
       it 'returns false' do
-        expect(subject.above_size_limit?).to be(false)
+        expect(checker.above_size_limit?).to be(false)
       end
     end
 
@@ -100,6 +134,36 @@ RSpec.describe Gitlab::RepositorySizeChecker do
 
       include_examples 'checker size above limit'
       include_examples 'checker size not over limit'
+    end
+
+    context 'when the namespace is in a billed Organization', :saas do
+      include_context 'with an Organization pooling repository storage'
+
+      it 'returns false when the pooled purchased storage covers the Organization excess' do
+        expect(subgroup_push_checker.above_size_limit?).to be(false)
+      end
+
+      context 'when the Organization excess is over the purchased storage of every top-level group' do
+        before do
+          nominated_group.namespace_limit.update!(additional_purchased_storage_size: 10.gigabytes / 1.megabyte)
+          other_group.namespace_limit.update!(additional_purchased_storage_size: 10.gigabytes / 1.megabyte)
+        end
+
+        it 'returns true' do
+          expect(subgroup_push_checker.above_size_limit?).to be(true)
+        end
+      end
+
+      context 'when another top-level group purchased storage covers what the nominated group does not' do
+        before do
+          nominated_group.namespace_limit.update!(additional_purchased_storage_size: 20.gigabytes / 1.megabyte)
+          other_group.namespace_limit.update!(additional_purchased_storage_size: 40.gigabytes / 1.megabyte)
+        end
+
+        it 'returns false' do
+          expect(subgroup_push_checker.above_size_limit?).to be(false)
+        end
+      end
     end
   end
 
@@ -127,7 +191,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
           let(:current_size) { limit - 1 }
 
           it 'returns zero' do
-            expect(subject.exceeded_size).to eq(0)
+            expect(checker.exceeded_size).to eq(0)
           end
         end
 
@@ -135,7 +199,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
           let(:current_size) { limit }
 
           it 'returns zero' do
-            expect(subject.exceeded_size).to eq(0)
+            expect(checker.exceeded_size).to eq(0)
           end
         end
 
@@ -143,7 +207,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
           let(:current_size) { limit + 1 }
 
           it 'returns zero' do
-            expect(subject.exceeded_size).to eq(0)
+            expect(checker.exceeded_size).to eq(0)
           end
         end
 
@@ -152,7 +216,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
           let(:current_size) { 61 }
 
           it 'returns a positive number' do
-            expect(subject.exceeded_size).to eq(5.megabytes)
+            expect(checker.exceeded_size).to eq(5.megabytes)
           end
         end
       end
@@ -164,7 +228,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
           let(:current_size) { limit - 1 }
 
           it 'returns zero' do
-            expect(subject.exceeded_size(change_size)).to eq(0)
+            expect(checker.exceeded_size(change_size)).to eq(0)
           end
         end
 
@@ -172,7 +236,7 @@ RSpec.describe Gitlab::RepositorySizeChecker do
           let(:current_size) { limit }
 
           it 'returns a positive number' do
-            expect(subject.exceeded_size(change_size)).to eq(1.megabyte)
+            expect(checker.exceeded_size(change_size)).to eq(1.megabyte)
           end
         end
       end
@@ -186,23 +250,42 @@ RSpec.describe Gitlab::RepositorySizeChecker do
         let(:current_size) { 5 }
 
         it 'returns zero' do
-          expect(subject.exceeded_size(change_size)).to eq(0)
+          expect(checker.exceeded_size(change_size)).to eq(0)
         end
       end
 
       include_examples 'checker size exceeded'
     end
+
+    context 'when the namespace is in a billed Organization', :saas do
+      include_context 'with an Organization pooling repository storage'
+
+      it 'returns zero when the pooled purchased storage covers the Organization excess' do
+        expect(subgroup_push_checker.exceeded_size).to eq(0)
+      end
+
+      context 'when the Organization excess is over the purchased storage of every top-level group' do
+        before do
+          nominated_group.namespace_limit.update!(additional_purchased_storage_size: 10.gigabytes / 1.megabyte)
+          other_group.namespace_limit.update!(additional_purchased_storage_size: 10.gigabytes / 1.megabyte)
+        end
+
+        it 'returns the size not covered by what remains of the pooled purchased storage' do
+          expect(subgroup_push_checker.exceeded_size).to eq(5.gigabytes)
+        end
+      end
+    end
   end
 
   describe '#additional_repo_storage_available?' do
     it 'returns true when automatic_purchased_storage_allocation is true' do
-      expect(subject.additional_repo_storage_available?).to be(true)
+      expect(checker.additional_repo_storage_available?).to be(true)
     end
 
     it 'returns false when automatic_purchased_storage_allocation is false' do
       stub_application_setting(automatic_purchased_storage_allocation: false)
 
-      expect(subject.additional_repo_storage_available?).to be(false)
+      expect(checker.additional_repo_storage_available?).to be(false)
     end
   end
 end

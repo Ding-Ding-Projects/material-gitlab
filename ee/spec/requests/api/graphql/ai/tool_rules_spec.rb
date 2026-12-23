@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe 'aiToolRules query', feature_category: :ai_agents do
+  before do
+    stub_feature_flags(duo_tool_governance_relaxed_defaults: false)
+  end
+
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }
@@ -37,6 +41,149 @@ RSpec.describe 'aiToolRules query', feature_category: :ai_agents do
     nodes = graphql_data_at(:ai_tool_rules, :nodes)
     expect(nodes).to be_present
     expect(nodes.first).to include('id', 'name', 'webAccess', 'localAccess')
+  end
+
+  context 'when reading externalSurfaceAccess' do
+    let(:query) do
+      <<~QUERY
+        query aiToolRules($fullPath: ID!, $projectPath: ID) {
+          aiToolRules(fullPath: $fullPath, projectPath: $projectPath, search: "issue") {
+            nodes {
+              id
+              webAccess
+              externalSurfaceAccess
+              configuredAccess { webAccess externalSurfaceAccess }
+              defaultAccess { externalSurfaceAccess }
+            }
+          }
+        }
+      QUERY
+    end
+
+    let(:nodes) { graphql_data_at(:ai_tool_rules, :nodes).index_by { |node| node['id'] } }
+
+    before do
+      create(:ai_tool_rule, namespace: group, tool_name: 'create_issue', web_access: :deny)
+      create(:ai_tool_rule, namespace: group, tool_name: 'update_issue', web_access: :deny,
+        messaging_access: :allow)
+    end
+
+    it 'shows the web rule while unset and its own value once set', :aggregate_failures do
+      post_query
+
+      expect(graphql_errors).to be_nil
+      expect(nodes['create_issue']).to include(
+        'externalSurfaceAccess' => 'DENY',
+        'configuredAccess' => { 'webAccess' => 'DENY', 'externalSurfaceAccess' => nil }
+      )
+      expect(nodes['update_issue']).to include(
+        'webAccess' => 'DENY',
+        'externalSurfaceAccess' => 'ALLOW',
+        'configuredAccess' => { 'webAccess' => 'DENY', 'externalSurfaceAccess' => 'ALLOW' }
+      )
+      expect(nodes['get_issue']).to include('externalSurfaceAccess' => 'ALLOW',
+        'defaultAccess' => { 'externalSurfaceAccess' => 'ALLOW' })
+    end
+
+    context 'when the relaxed-defaults flag is on' do
+      before do
+        stub_feature_flags(duo_tool_governance_relaxed_defaults: group)
+      end
+
+      let(:query) do
+        <<~QUERY
+          query aiToolRules($fullPath: ID!) {
+            aiToolRules(fullPath: $fullPath, search: "issue") {
+              nodes { id defaultAccess { webAccess externalSurfaceAccess } }
+            }
+          }
+        QUERY
+      end
+
+      it 'shows the same relaxed default as web', :aggregate_failures do
+        post_query
+
+        expect(nodes['create_issue']['defaultAccess']).to eq('webAccess' => 'ALLOW', 'externalSurfaceAccess' => 'ALLOW')
+        nodes.each_value do |node|
+          expect(node['defaultAccess']['externalSurfaceAccess']).to eq(node['defaultAccess']['webAccess'])
+        end
+      end
+    end
+  end
+
+  context 'when reading description' do
+    let(:query) do
+      <<~QUERY
+        query aiToolRules($fullPath: ID!, $source: AiToolSource) {
+          aiToolRules(fullPath: $fullPath, source: $source) {
+            nodes {
+              id
+              description
+            }
+          }
+        }
+      QUERY
+    end
+
+    let(:nodes) { graphql_data_at(:ai_tool_rules, :nodes) }
+
+    before do
+      stub_feature_flags(duo_cli_first_party_tools: group)
+    end
+
+    it 'returns the catalog text for built-in tools', :aggregate_failures do
+      post_graphql(query, current_user: current_user, variables: { fullPath: group.full_path, source: 'GITLAB' })
+
+      expect(graphql_errors).to be_nil
+      expect(nodes.find { |node| node['id'] == 'ci_linter' }['description'])
+        .to eq("Validate a project's CI/CD YAML configuration.")
+    end
+
+    it 'returns null for GitLab MCP server and GitLab Duo CLI tools', :aggregate_failures do
+      post_graphql(query, current_user: current_user, variables: { fullPath: group.full_path, source: 'MCP' })
+
+      expect(graphql_errors).to be_nil
+      expect(nodes.pluck('id')).to include('mcp__duo__review')
+      expect(nodes.size).to be > 1
+      expect(nodes.pluck('description')).to all(be_nil)
+    end
+  end
+
+  context 'when filtering by source' do
+    let(:query) do
+      <<~QUERY
+        query aiToolRules($fullPath: ID!, $source: AiToolSource) {
+          aiToolRules(fullPath: $fullPath, source: $source) {
+            nodes {
+              id
+              source
+            }
+          }
+        }
+      QUERY
+    end
+
+    before do
+      stub_feature_flags(duo_cli_first_party_tools: group)
+    end
+
+    it 'returns only MCP tools for the MCP source', :aggregate_failures do
+      post_graphql(query, current_user: current_user, variables: { fullPath: group.full_path, source: 'MCP' })
+
+      nodes = graphql_data_at(:ai_tool_rules, :nodes)
+      expect(graphql_errors).to be_nil
+      expect(nodes).to be_present
+      expect(nodes.pluck('source')).to all(eq('MCP'))
+    end
+
+    it 'returns only GitLab tools for the GITLAB source', :aggregate_failures do
+      post_graphql(query, current_user: current_user, variables: { fullPath: group.full_path, source: 'GITLAB' })
+
+      nodes = graphql_data_at(:ai_tool_rules, :nodes)
+      expect(graphql_errors).to be_nil
+      expect(nodes).to be_present
+      expect(nodes.pluck('source')).to all(eq('GITLAB'))
+    end
   end
 
   context 'when projectPath belongs to the namespace' do

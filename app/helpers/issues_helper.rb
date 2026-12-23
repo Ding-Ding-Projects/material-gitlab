@@ -3,7 +3,7 @@
 module IssuesHelper
   include Issues::IssueTypeHelpers
 
-  def show_timeline_view_toggle?(issue)
+  def show_timeline_view_toggle?(_issue)
     # Overridden in EE
     false
   end
@@ -94,14 +94,6 @@ module IssuesHelper
       can?(current_user, :create_merge_request_in, @project)
   end
 
-  def show_moved_service_desk_issue_warning?(issue)
-    return false unless issue.moved_from
-    return false unless issue.work_item_type&.service_desk?
-
-    ::ServiceDesk.enabled?(issue.moved_from.project) &&
-      !::ServiceDesk.enabled?(issue.project)
-  end
-
   def issue_header_actions_data(project, issuable, current_user, issuable_sidebar)
     new_issuable_params = { issue: {}, add_related_issue: issuable.iid }
     if issuable.work_item_type&.incident?
@@ -112,7 +104,8 @@ module IssuesHelper
     {
       can_create_issue: show_new_issue_link?(project).to_s,
       can_create_incident: create_issue_type_allowed?(project, :incident).to_s,
-      can_destroy_issue: can?(current_user, :"destroy_#{issuable.to_ability_name}", issuable).to_s,
+      can_destroy_issue: can?(current_user, :"delete_#{issuable.to_ability_name}", issuable).to_s,
+      can_move_issue: issuable.can_move?(current_user).to_s,
       can_reopen_issue: can?(current_user, :reopen_issue, issuable).to_s,
       can_report_spam: issuable.submittable_as_spam_by?(current_user).to_s,
       can_update_issue: can?(current_user, :update_issue, issuable).to_s,
@@ -128,16 +121,6 @@ module IssuesHelper
     }
   end
 
-  def has_issue_date_filter_feature?(namespace, current_user)
-    enabled_for_user = Feature.enabled?(:issue_date_filter, current_user)
-    return true if enabled_for_user
-
-    enabled_for_group = Feature.enabled?(:issue_date_filter, namespace.group) if namespace.respond_to?(:group)
-    return true if enabled_for_group
-
-    Feature.enabled?(:issue_date_filter, namespace)
-  end
-
   def dashboard_issues_list_data(current_user)
     {
       autocomplete_award_emojis_path: autocomplete_award_emojis_path,
@@ -147,7 +130,6 @@ module IssuesHelper
       dashboard_milestones_path: dashboard_milestones_path(format: :json),
       empty_state_with_filter_svg_path: image_path('illustrations/empty-state/empty-issues-md.svg'),
       empty_state_without_filter_svg_path: image_path('illustrations/empty-state/empty-search-md.svg'),
-      has_issue_date_filter_feature: Feature.enabled?(:issue_date_filter, current_user).to_s,
       initial_sort: current_user&.user_preference&.issues_sort,
       is_public_visibility_restricted:
         Gitlab::CurrentSettings.restricted_visibility_levels&.include?(Gitlab::VisibilityLevel::PUBLIC).to_s,

@@ -19,11 +19,11 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
   let(:work_items) { ::WorkItems::WorkItemsFinder.new(user, project: project).execute }
   let(:email_method) { :import_work_items_csv_email }
 
-  subject { service.execute }
+  subject(:import) { service.execute }
 
   describe '#execute', :aggregate_failures do
     context 'when user has permission' do
-      before do
+      before_all do
         project.add_reporter(user)
       end
 
@@ -34,11 +34,11 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
       context 'when file format is valid' do
         context 'when work item types are available' do
           it 'creates the expected number of work items' do
-            expect { subject }.to change { work_items.count }.by 2
+            expect { import }.to change { work_items.count }.by 2
           end
 
           it 'sets work item attributes' do
-            result = subject
+            result = import
 
             expect(work_items.reload).to contain_exactly(
               have_attributes(
@@ -62,11 +62,11 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
           let(:file) { fixture_file_upload('spec/fixtures/work_items_invalid_types.csv') }
 
           it 'creates no work items' do
-            expect { subject }.not_to change { work_items.count }
+            expect { import }.not_to change { work_items.count }
           end
 
           it 'returns the correct result' do
-            result = subject
+            result = import
 
             expect(result[:success]).to eq(0)
             expect(result[:error_lines]).to be_empty # there are problematic lines detailed below
@@ -80,7 +80,8 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
               missing: {
                 "isssue" => [2],
                 "issue!!" => [3]
-              }
+              },
+              unavailable: {}
             })
           end
         end
@@ -92,7 +93,7 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
             result = nil
 
             issue_wit = build(:work_item_system_defined_type, :issue)
-            expect { result = subject }.to change { WorkItem.where(work_item_type_id: issue_wit.id).count }.by(2)
+            expect { result = import }.to change { WorkItem.where(work_item_type_id: issue_wit.id).count }.by(2)
 
             expect(result[:success]).to eq(2)
             expect(result[:error_lines]).to be_empty
@@ -110,7 +111,7 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
             project.add_developer(user)
             project.add_developer(assignee)
 
-            expect { subject }.to change { project.issues.count }.by 3
+            expect { import }.to change { project.issues.count }.by 3
 
             # Assignees and time_estimate are set through the quick action in the CSV description field
             wi_attrs = [:title, :description, :time_estimate, :due_date, :milestone_id]
@@ -135,7 +136,7 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
         let(:file) { fixture_file_upload('spec/fixtures/work_items_missing_header.csv') }
 
         it 'creates no records' do
-          result = subject
+          result = import
 
           expect(result[:success]).to eq(0)
           expect(result[:error_lines]).to eq([1])
@@ -144,18 +145,18 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
         end
 
         it 'creates no work items' do
-          expect { subject }.not_to change { work_items.count }
+          expect { import }.not_to change { work_items.count }
         end
       end
     end
 
     context 'when user does not have permission' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(/You do not have permission to import work items in this project/)
+        expect { import }.to raise_error(/You do not have permission to import work items in this project/)
       end
     end
   end

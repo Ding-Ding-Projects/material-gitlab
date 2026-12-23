@@ -2,12 +2,12 @@ import { GlCollapsibleListbox } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { groupIterationsResponse } from 'jest/work_items/mock_data';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { keysFor } from '~/behaviors/shortcuts/keybindings';
 import WorkItemSidebarDropdownWidget from '~/work_items/components/shared/work_item_sidebar_dropdown_widget.vue';
 import WorkItemSidebarWidget from '~/work_items/components/shared/work_item_sidebar_widget.vue';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 jest.mock('~/behaviors/shortcuts/keybindings');
 jest.mock('~/lib/mousetrap');
 
@@ -27,8 +27,6 @@ describe('WorkItemSidebarDropdownWidget component', () => {
     showFooter = false,
     slots = {},
     multiSelect = false,
-    infiniteScroll = false,
-    infiniteScrollLoading = false,
     clearSearchOnItemSelect = false,
     listItems = [],
     shortcut = undefined,
@@ -45,8 +43,6 @@ describe('WorkItemSidebarDropdownWidget component', () => {
         headerText: 'Select iteration',
         showFooter,
         multiSelect,
-        infiniteScroll,
-        infiniteScrollLoading,
         clearSearchOnItemSelect,
         shortcut,
         noResetButton,
@@ -96,18 +92,26 @@ describe('WorkItemSidebarDropdownWidget component', () => {
   });
 
   describe('value', () => {
-    it('shows None when no item value is set', () => {
-      createComponent({ itemValue: null });
+    describe('when no item value is set', () => {
+      beforeEach(() => {
+        createComponent({ itemValue: null });
+      });
 
-      expect(wrapper.text()).toContain('None');
+      it('shows None', () => {
+        expect(wrapper.text()).toContain('None');
+      });
     });
   });
 
-  it('does not render `Clear` button when props `noResetButton` is true', async () => {
-    createComponent({ noResetButton: true });
-    await nextTick();
+  describe('when props `noResetButton` is true', () => {
+    beforeEach(async () => {
+      createComponent({ noResetButton: true });
+      await nextTick();
+    });
 
-    expect(findWorkItemSidebarWidget().props('resetButtonLabel')).toBeUndefined();
+    it('does not render `Clear` button', () => {
+      expect(findWorkItemSidebarWidget().props('resetButtonLabel')).toBeUndefined();
+    });
   });
 
   describe('Dropdown', () => {
@@ -129,19 +133,24 @@ describe('WorkItemSidebarDropdownWidget component', () => {
         isCheckCentered: true,
         searchable: true,
         searching: false,
-        infiniteScroll: false,
         noResultsText: 'No matching results',
         searchPlaceholder: 'Search',
         resetButtonLabel: 'Clear',
       });
     });
 
-    it('renders the footer when enabled', async () => {
-      const FOOTER_SLOT_HTML = 'Test message';
-      createComponent({ isEditing: true, showFooter: true, slots: { footer: FOOTER_SLOT_HTML } });
-      await nextTick();
+    describe('when enabled', () => {
+      let FOOTER_SLOT_HTML;
 
-      expect(wrapper.text()).toContain(FOOTER_SLOT_HTML);
+      beforeEach(async () => {
+        FOOTER_SLOT_HTML = 'Test message';
+        createComponent({ isEditing: true, showFooter: true, slots: { footer: FOOTER_SLOT_HTML } });
+        await nextTick();
+      });
+
+      it('renders the footer', () => {
+        expect(wrapper.text()).toContain(FOOTER_SLOT_HTML);
+      });
     });
 
     it('supports multiselect', async () => {
@@ -151,7 +160,29 @@ describe('WorkItemSidebarDropdownWidget component', () => {
       expect(findCollapsibleListbox().props('multiple')).toBe(true);
     });
 
-    it('clears search on item select when props passes', async () => {
+    describe('when `clearSearchOnItemSelect` is true and an item is selected', () => {
+      beforeEach(async () => {
+        const listItems = groupIterationsResponse.data.namespace.attributes.nodes.map((item) => ({
+          value: item.id,
+          ...item,
+        }));
+        createComponent({
+          isEditing: true,
+          clearSearchOnItemSelect: true,
+          listItems,
+          multiSelect: true,
+        });
+        await nextTick();
+        findCollapsibleListbox().vm.$emit('select', listItems[0].id);
+        await nextTick();
+      });
+
+      it('clears search on item select', () => {
+        expect(wrapper.emitted('search-started')).toEqual([[''], ['']]);
+      });
+    });
+
+    it('clears search input field after an item is selected', async () => {
       const listItems = groupIterationsResponse.data.namespace.attributes.nodes.map((item) => ({
         value: item.id,
         ...item,
@@ -164,50 +195,45 @@ describe('WorkItemSidebarDropdownWidget component', () => {
       });
       await nextTick();
 
-      findCollapsibleListbox().vm.$emit('select', listItems[0].id);
+      const searchInput = wrapper.find('input[type="search"]');
+      await searchInput.setValue('iteration');
+
+      expect(searchInput.element.value).toBe('iteration');
+
+      findCollapsibleListbox().vm.$emit('select', [listItems[0].id]);
       await nextTick();
 
-      expect(wrapper.emitted('searchStarted')).toEqual([[''], ['']]);
+      expect(searchInput.element.value).toBe('');
     });
 
-    it('supports infinite scrolling', async () => {
-      createComponent({ isEditing: true, infiniteScroll: true });
-      await nextTick();
+    describe('when no value is selected', () => {
+      beforeEach(async () => {
+        createComponent({ isEditing: true });
+        await nextTick();
+      });
 
-      expect(findCollapsibleListbox().props('infiniteScroll')).toBe(true);
-    });
-
-    it('shows loader when bottom reached', async () => {
-      createComponent({ isEditing: true, infiniteScroll: true, infiniteScrollLoading: true });
-      await nextTick();
-
-      expect(findCollapsibleListbox().props('infiniteScrollLoading')).toBe(true);
-    });
-
-    it('displays default dropdown label when no value is selected', async () => {
-      createComponent({ isEditing: true });
-      await nextTick();
-
-      expect(findCollapsibleListbox().props('toggleText')).toBe('No iteration');
+      it('displays default dropdown label', () => {
+        expect(findCollapsibleListbox().props('toggleText')).toBe('No iteration');
+      });
     });
   });
 
   describe('watcher', () => {
     describe('when createdLabelId prop is updated', () => {
-      it('emits "updateValue" event on listbox hide', async () => {
+      it('emits `update-value` event on listbox hide', async () => {
         createComponent({ isEditing: true, multiSelect: true });
         await nextTick();
 
         findCollapsibleListbox().vm.$emit('hidden');
         await nextTick();
 
-        expect(wrapper.emitted('updateValue')).toBeUndefined();
+        expect(wrapper.emitted('update-value')).toBeUndefined();
 
         findEditButton().vm.$emit('click');
         await wrapper.setProps({ createdLabelId: 'gid://gitlab/Label/33' });
         findCollapsibleListbox().vm.$emit('hidden');
 
-        expect(wrapper.emitted('updateValue')).toBeDefined();
+        expect(wrapper.emitted('update-value')).toBeDefined();
       });
     });
   });
@@ -218,7 +244,7 @@ describe('WorkItemSidebarDropdownWidget component', () => {
     };
 
     beforeEach(() => {
-      shouldDisableShortcuts.mockReturnValue(false);
+      keyboardShortcutsDisabled.mockReturnValue(false);
       keysFor.mockReturnValue(['e']);
     });
 
@@ -226,25 +252,38 @@ describe('WorkItemSidebarDropdownWidget component', () => {
       jest.clearAllMocks();
     });
 
-    it('shows tooltip with key when shortcut is provided', () => {
-      createComponent({ canUpdate: true, shortcut });
-      const expectedTooltip = 'Edit dropdown <kbd class="flat gl-ml-1" aria-hidden="true">e</kbd>';
+    describe('when shortcut is provided', () => {
+      let expectedTooltip;
 
-      expect(findEditButton().attributes('title')).toContain(expectedTooltip);
+      beforeEach(() => {
+        createComponent({ canUpdate: true, shortcut });
+        expectedTooltip = 'Edit dropdown <kbd class="flat gl-ml-1" aria-hidden="true">e</kbd>';
+      });
+
+      it('shows tooltip with key', () => {
+        expect(findEditButton().attributes('title')).toContain(expectedTooltip);
+      });
     });
 
-    it('does not show tooltip when shortcut is not provided', () => {
-      createComponent({ canUpdate: true });
+    describe('when shortcut is not provided', () => {
+      beforeEach(() => {
+        createComponent({ canUpdate: true });
+      });
 
-      expect(findEditButton().attributes('title')).toBeUndefined();
+      it('does not show tooltip', () => {
+        expect(findEditButton().attributes('title')).toBeUndefined();
+      });
     });
 
-    it('does not show tooltip when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
+    describe('when shortcuts are disabled', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(true);
+        createComponent({ canUpdate: true, shortcut });
+      });
 
-      createComponent({ canUpdate: true, shortcut });
-
-      expect(findEditButton().attributes('title')).toBeUndefined();
+      it('does not show tooltip', () => {
+        expect(findEditButton().attributes('title')).toBeUndefined();
+      });
     });
   });
 });

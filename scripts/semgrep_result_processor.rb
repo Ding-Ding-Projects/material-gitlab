@@ -12,11 +12,22 @@ class SemgrepResultProcessor
   include Gitlab::Utils::StrongMemoize
 
   ALLOWED_PROJECT_DIRS = %w[/builds/gitlab-org/gitlab].freeze
-  ALLOWED_API_URLS = %w[https://gitlab.com/api/v4].freeze
+  ALLOWED_API_URLS = SastTriageClassifier::ALLOWED_API_URLS
   UNIQUE_COMMENT_RULES_IDS = %w[builds.sast-custom-rules.appsec-pings.glappsec_ci-job-token builds.sast-custom-rules.secure-coding-guidelines.ruby.glappsec_insecure-regex].freeze
   APPSEC_HANDLE = "@gitlab-com/gl-security/appsec"
   TRIAGE_VERDICTS_ARTIFACT = 'gl-sast-triage-verdicts.json'
   VERDICT_RECOMMENDATION_THRESHOLD = 60
+  VERDICT_ACTION_THRESHOLD = 80
+
+  PING_LABELS = 'appsec-sast-ping::unresolved,AppSecWorkType::TriageRotation,Application Security Team'
+  ESCALATION_LABEL = 'appsec-sast::escalated'
+  ESCALATION_LABELS = "#{PING_LABELS},#{ESCALATION_LABEL}".freeze
+  # Keeps fully auto-dismissed MRs discoverable without routing them to AppSec.
+  # The label is scoped, so it must only be applied when no appsec-sast-ping:: label exists.
+  DISMISSAL_LABELS = 'appsec-sast-ping::dismissed'
+  # apply_label only accepts these fixed sets so no caller can ever feed
+  # model-derived or finding-derived text into the add_labels API field.
+  ALLOWED_LABEL_SETS = [PING_LABELS, ESCALATION_LABELS, DISMISSAL_LABELS].freeze
 
   # Only definitive verdicts are surfaced to the engineer; 'uncertain' and errored
   # verdicts fall back to the standard comment.
@@ -41,6 +52,17 @@ class SemgrepResultProcessor
   MESSAGE_PING_APPSEC =
     "#{APPSEC_HANDLE} please review this finding. " \
       "#{LABEL_INSTRUCTION}".freeze
+
+  MESSAGE_AUTO_DISMISSED =
+    'Duo triage assessed this finding as a likely false positive with high confidence, ' \
+      'so this thread was resolved automatically and AppSec was not pinged — see the ' \
+      'Duo triage recommendation below for the rationale. AppSec still makes the final ' \
+      'determination: if you believe this finding is a real issue, unresolve this thread ' \
+      'and apply the ~"appsec-sast-ping::unresolved" label to request an AppSec review.'
+
+  MESSAGE_ESCALATION_NOTE =
+    'Duo triage assessed this finding as a likely true positive with high confidence, ' \
+      "so it has been escalated for priority review with the ~\"#{ESCALATION_LABEL}\" label.".freeze
 
   MESSAGE_FOOTER = <<~FOOTER
 
@@ -196,6 +218,15 @@ class SemgrepResultProcessor
   def create_inline_comments(path_line_message_dict)
     base_sha, head_sha, start_sha = populate_commits_from_versions
 
+    # When this run's findings are all auto-dismissed, none of the per-finding
+    # branches below apply a ping/escalation label. Detect that up front so we can
+    # mark the MR once after the loop. Note path_line_message_dict is already
+    # de-duplicated, so this reflects only THIS run's new findings -- the
+    # existing_triage_label? guard below is what prevents clobbering a ping label
+    # left by an earlier run or a human.
+    all_dismissed = path_line_message_dict.any? &&
+      path_line_message_dict.keys.all? { |fingerprint| triage_action_for(fingerprint) == :dismiss }
+
     # Create new comments for remaining findings
     path_line_message_dict.each do |fingerprint, finding|
       header_information = JSON.dump({ 'fingerprint' => fingerprint, 'check_id' => finding[:check_id] })
@@ -204,12 +235,14 @@ class SemgrepResultProcessor
       message = sanitize_rationale(finding[:message])
       check_id = finding[:check_id]
       uri = URI.parse("#{ENV['CI_API_V4_URL']}/projects/#{ENV['CI_MERGE_REQUEST_PROJECT_ID']}/merge_requests/#{ENV['CI_MERGE_REQUEST_IID']}/discussions")
-      suffix = if check_id&.start_with?("builds.sast-custom-rules.secure-coding-guidelines")
-                 "\n#{MESSAGE_SCG_PING_APPSEC}"
-               elsif check_id&.start_with?("builds.sast-custom-rules.s1")
-                 "\n#{MESSAGE_S1_PING_APPSEC}"
+      action = triage_action_for(fingerprint)
+      suffix = case action
+               when :dismiss
+                 "\n#{MESSAGE_AUTO_DISMISSED}"
+               when :escalate
+                 "#{ping_suffix_for(check_id)}\n\n#{MESSAGE_ESCALATION_NOTE}"
                else
-                 "\n#{MESSAGE_PING_APPSEC}"
+                 ping_suffix_for(check_id)
                end
 
       message_from_bot = "#{message_header}\n#{message}#{suffix}#{triage_recommendation_for(fingerprint)}\n#{MESSAGE_FOOTER}"
@@ -232,16 +265,109 @@ class SemgrepResultProcessor
       end
 
       if response.instance_of?(Net::HTTPCreated)
-        apply_label
+        if action == :dismiss
+          resolve_discussion(discussion_id_from(response))
+        else
+          apply_label(action == :escalate ? ESCALATION_LABELS : PING_LABELS)
+        end
+
         next
       end
 
       puts "Failed to post inline comment with status code #{response.code}: #{response.body}. Posting normal comment instead."
-      post_comment message_from_bot
+      fallback_response = post_comment message_from_bot
+      if action == :dismiss
+        resolve_discussion(discussion_id_from(fallback_response))
+      else
+        apply_label(action == :escalate ? ESCALATION_LABELS : PING_LABELS)
+      end
     end
+
+    # Fully-dismissed MRs get no ping/escalation label above; mark them once so
+    # they stay discoverable for the dismissal metric and backtesting -- but never
+    # when a triage label is already present (that would clobber the scope).
+    apply_label(DISMISSAL_LABELS) if all_dismissed && !existing_triage_label?
   end
 
   private
+
+  # True when the MR already carries a triage-state label, from an earlier
+  # pipeline run or a human re-opening an auto-dismissed thread. Used to avoid
+  # overriding an existing appsec-sast-ping:: label with the scoped ::dismissed
+  # one, which would drop the MR out of the AppSec queue.
+  #
+  # Known limitation (accepted): stripped_labels is the CI_MERGE_REQUEST_LABELS
+  # pipeline-start snapshot, so a triage label applied by a human while this
+  # job runs is not seen and would be clobbered by the scoped ::dismissed
+  # label. The window is one pipeline run and the trade was judged not worth
+  # an extra API call; revisit if it is observed in practice.
+  def existing_triage_label?
+    stripped_labels.any? { |label| label.start_with?('appsec-sast-ping::') || label == ESCALATION_LABEL }
+  end
+
+  def ping_suffix_for(check_id)
+    if check_id&.start_with?("builds.sast-custom-rules.secure-coding-guidelines")
+      "\n#{MESSAGE_SCG_PING_APPSEC}"
+    elsif check_id&.start_with?("builds.sast-custom-rules.s1")
+      "\n#{MESSAGE_S1_PING_APPSEC}"
+    else
+      "\n#{MESSAGE_PING_APPSEC}"
+    end
+  end
+
+  # SAST_TRIAGE_COMMENT_ENABLED is required: the audit trail only renders when the comment flag is on.
+  def triage_actions_enabled?
+    ENV['SAST_TRIAGE_ACTIONS_ENABLED'] == '1' &&
+      ENV['SAST_TRIAGE_ENABLED'] == '1' &&
+      ENV['SAST_TRIAGE_COMMENT_ENABLED'] == '1'
+  end
+
+  def triage_action_for(fingerprint)
+    return :none unless triage_actions_enabled?
+
+    verdict = (@triage_verdicts || {})[fingerprint]
+    return :none unless verdict && verdict[:error].nil?
+    return :none unless (verdict[:confidence].to_f * 100).round >= VERDICT_ACTION_THRESHOLD
+
+    case verdict[:verdict]
+    when 'fp' then :dismiss
+    when 'tp' then :escalate
+    else :none
+    end
+  end
+
+  # GitLab discussion ids are hex shas; anything else is an unexpected response
+  # body that must not be interpolated into the resolve URL path.
+  def discussion_id_from(response)
+    id = JSON.parse(response.body)['id']
+    id if id.is_a?(String) && id.match?(/\A[a-f0-9]+\z/)
+  rescue StandardError
+    nil
+  end
+
+  # Fails open: any failure to resolve leaves the thread unresolved for human
+  # review and never aborts the loop, so remaining findings still get comments.
+  def resolve_discussion(discussion_id)
+    unless discussion_id
+      puts 'Could not extract discussion id; leaving thread unresolved for human review.'
+      return
+    end
+
+    uri = URI.parse("#{ENV['CI_API_V4_URL']}/projects/#{ENV['CI_MERGE_REQUEST_PROJECT_ID']}/merge_requests/#{ENV['CI_MERGE_REQUEST_IID']}/discussions/#{discussion_id}")
+    request = Net::HTTP::Put.new(uri)
+    request['PRIVATE-TOKEN'] = ENV['CUSTOM_SAST_RULES_BOT_PAT']
+    request.set_form_data('resolved' => 'true')
+
+    response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: uri.scheme == 'https') do |http|
+      http.request(request)
+    end
+
+    return if response.instance_of?(Net::HTTPOK)
+
+    puts "Failed to resolve discussion #{discussion_id} with status code #{response.code}: #{response.body}. Leaving thread unresolved for human review."
+  rescue StandardError => e
+    puts "Failed to resolve discussion #{discussion_id}: #{e.class}: #{e.message}. Leaving thread unresolved for human review."
+  end
 
   # Renders the shadow-mode Duo verdict for a finding as an advisory block appended
   # to the inline comment, so the engineer sees the true/false-positive recommendation
@@ -293,12 +419,17 @@ class SemgrepResultProcessor
   end
   strong_memoize_attr :stripped_labels
 
-  def apply_label
+  def apply_label(labels = PING_LABELS)
+    unless ALLOWED_LABEL_SETS.include?(labels)
+      puts "Refusing to apply non-allowlisted label set '#{labels}'."
+      return
+    end
+
     uri = URI.parse("#{ENV['CI_API_V4_URL']}/projects/#{ENV['CI_MERGE_REQUEST_PROJECT_ID']}/merge_requests/#{ENV['CI_MERGE_REQUEST_IID']}")
     request = Net::HTTP::Put.new(uri)
     request["PRIVATE-TOKEN"] = ENV['CUSTOM_SAST_RULES_BOT_PAT']
     request.set_form_data(
-      "add_labels" => "appsec-sast-ping::unresolved,AppSecWorkType::TriageRotation,Application Security Team"
+      "add_labels" => labels
     )
 
     response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: uri.scheme == 'https') do |http|
@@ -372,7 +503,7 @@ class SemgrepResultProcessor
       http.request(request)
     end
 
-    return if response.instance_of?(Net::HTTPCreated)
+    return response if response.instance_of?(Net::HTTPCreated)
 
     puts "Failed to post comment #{response.code}: #{response.body}"
     # if we cannot even post a comment, fail the pipeline

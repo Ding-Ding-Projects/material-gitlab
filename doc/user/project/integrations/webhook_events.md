@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Webhook events
 description: "List of GitLab webhook events and payloads. Includes JSON examples."
 ---
@@ -12,6 +12,12 @@ description: "List of GitLab webhook events and payloads. Includes JSON examples
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
+
+{{< history >}}
+
+- Timestamp format in payloads [changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/622832) from `YYYY-MM-DD HH:MM:SS` with a time zone (`2016-08-12 15:23:28 UTC`) to ISO 8601 with millisecond precision and a time zone designator (`2016-08-12T15:23:28.000Z`) in GitLab 19.0.
+
+{{< /history >}}
 
 Connect GitLab to your external applications and automate your workflow with webhooks.
 When specific events occur in GitLab, webhooks send HTTP POST requests with detailed
@@ -31,6 +37,7 @@ For a list of events triggered for system webhooks, see [system webhooks](../../
 | [Deployment event](#deployment-events)                                        | A deployment starts, finishes, fails, is canceled, is awaiting approval, or is awaiting manual action. On Premium and Ultimate, also when a deployment is approved or rejected. |
 | [Emoji event](#emoji-events)                                                  | An emoji reaction is added or removed. |
 | [Feature flag event](#feature-flag-events)                                    | A feature flag is turned on or off. |
+| [GitLab Duo flow event](#gitlab-duo-flow-events)                              | A GitLab Duo flow that references the webhook starts, finishes, or fails. |
 | [Job event](#job-events)                                                      | A job status changes. |
 | [Merge request event](#merge-request-events)                                  | A merge request is created, edited, merged, or closed, or a commit is added in the source branch. |
 | [Milestone event](#milestone-events)                                          | A milestone is created, closed, reopened, or deleted. |
@@ -76,6 +83,14 @@ The `total_commits_count` attribute contains the actual number of commits.
 
 If you create and push a branch without any new commits, the
 `commits` attribute in the payload is empty.
+
+Push events are also triggered when you delete a branch with `git push`, in the UI, or with the API,
+and when a merge request deletes its source branch.
+In the payload for a deleted branch:
+
+- `after` contains only zeros, for example `0000000000000000000000000000000000000000`.
+- `checkout_sha` is `null`.
+- `commits` is empty and `total_commits_count` is `0`.
 
 Request header:
 
@@ -169,7 +184,7 @@ Tag events are triggered when you create or delete tags in the repository.
 
 This hook is not executed if a single push includes changes for more than three
 tags by default. This limit is controlled by the `push_event_hooks_limit` setting
-(default: `3`), which applies to both tags and branches. When exceeded,no webhooks
+(default: `3`), which applies to both tags and branches. When exceeded, no webhooks
 are triggered at all for that push event.
 
 For GitLab Self-Managed instances, administrators can modify this limit using the
@@ -244,6 +259,11 @@ Payload example:
 {{< /history >}}
 
 Work item events are triggered when a work item is created, edited, closed, or reopened.
+To receive these events, when you [create a webhook](webhooks.md#create-a-webhook),
+in the **Trigger** section, select **Work item events**.
+For confidential work items, select **Confidential work items events**.
+Webhooks with only **Work item events** selected do not receive events for confidential work items.
+
 The supported work item types are:
 
 - [Epics](../../group/epics/_index.md)
@@ -317,8 +337,8 @@ Payload example:
     "assignee_id": 51,
     "author_id": 51,
     "project_id": 14,
-    "created_at": "2013-12-03T17:15:43Z",
-    "updated_at": "2013-12-03T17:15:43Z",
+    "created_at": "2013-12-03T17:15:43.000Z",
+    "updated_at": "2013-12-03T17:15:43.000Z",
     "updated_by_id": 1,
     "last_edited_at": null,
     "last_edited_by_id": null,
@@ -356,8 +376,8 @@ Payload example:
         "title": "API",
         "color": "#ffffff",
         "project_id": 14,
-        "created_at": "2013-12-03T17:15:43Z",
-        "updated_at": "2013-12-03T17:15:43Z",
+        "created_at": "2013-12-03T17:15:43.000Z",
+        "updated_at": "2013-12-03T17:15:43.000Z",
         "template": false,
         "description": "API related issues",
         "type": "ProjectLabel",
@@ -385,8 +405,8 @@ Payload example:
     "title": "API",
     "color": "#ffffff",
     "project_id": 14,
-    "created_at": "2013-12-03T17:15:43Z",
-    "updated_at": "2013-12-03T17:15:43Z",
+    "created_at": "2013-12-03T17:15:43.000Z",
+    "updated_at": "2013-12-03T17:15:43.000Z",
     "template": false,
     "description": "API related issues",
     "type": "ProjectLabel",
@@ -398,8 +418,8 @@ Payload example:
       "current": 1
     },
     "updated_at": {
-      "previous": "2017-09-15 16:50:55 UTC",
-      "current": "2017-09-15 16:52:00 UTC"
+      "previous": "2017-09-15T16:50:55.000Z",
+      "current": "2017-09-15T16:52:00.000Z"
     },
     "labels": {
       "previous": [{
@@ -407,8 +427,8 @@ Payload example:
         "title": "API",
         "color": "#ffffff",
         "project_id": 14,
-        "created_at": "2013-12-03T17:15:43Z",
-        "updated_at": "2013-12-03T17:15:43Z",
+        "created_at": "2013-12-03T17:15:43.000Z",
+        "updated_at": "2013-12-03T17:15:43.000Z",
         "template": false,
         "description": "API related issues",
         "type": "ProjectLabel",
@@ -419,8 +439,8 @@ Payload example:
         "title": "Platform",
         "color": "#123123",
         "project_id": 14,
-        "created_at": "2013-12-03T17:15:43Z",
-        "updated_at": "2013-12-03T17:15:43Z",
+        "created_at": "2013-12-03T17:15:43.000Z",
+        "updated_at": "2013-12-03T17:15:43.000Z",
         "template": false,
         "description": "Platform related issues",
         "type": "ProjectLabel",
@@ -503,8 +523,8 @@ Payload example:
     "note": "This is a commit comment. How does this work?",
     "noteable_type": "Commit",
     "author_id": 1,
-    "created_at": "2015-05-17 18:08:09 UTC",
-    "updated_at": "2015-05-17 18:08:09 UTC",
+    "created_at": "2015-05-17T18:08:09.000Z",
+    "updated_at": "2015-05-17T18:08:09.000Z",
     "project_id": 5,
     "attachment":null,
     "line_code": "bec9703f7a456cd2b4ab5fb3220ae016e3e394e3_0_1",
@@ -538,6 +558,10 @@ Payload example:
 ```
 
 ### Comment on a merge request
+
+The `merge_request` object in the payload has the same fields as the
+[`object_attributes` field](#object_attributes-field) of merge request events,
+except `action`, `actioned_at`, `oldrev`, and `system_action`.
 
 Request header:
 
@@ -588,8 +612,8 @@ Payload example:
     "note": "This MR needs work.",
     "noteable_type": "MergeRequest",
     "author_id": 1,
-    "created_at": "2015-05-17 18:21:36 UTC",
-    "updated_at": "2015-05-17 18:21:36 UTC",
+    "created_at": "2015-05-17T18:21:36.000Z",
+    "updated_at": "2015-05-17T18:21:36.000Z",
     "project_id": 5,
     "attachment": null,
     "line_code": null,
@@ -608,8 +632,8 @@ Payload example:
     "author_id": 8,
     "assignee_id": 28,
     "title": "Tempora et eos debitis quae laborum et.",
-    "created_at": "2015-03-01 20:12:53 UTC",
-    "updated_at": "2015-03-21 18:27:27 UTC",
+    "created_at": "2015-03-01T20:12:53.000Z",
+    "updated_at": "2015-03-21T18:27:27.000Z",
     "milestone_id": 11,
     "state": "opened",
     "merge_status": "cannot_be_merged",
@@ -678,7 +702,7 @@ Payload example:
     "last_commit": {
       "id": "562e173be03b8ff2efb05345d12df18815438a4b",
       "message": "Merge branch 'another-branch' into 'master'\n\nCheck in this test\n",
-      "timestamp": "2015-04-08T21: 00:25-07:00",
+      "timestamp": "2015-04-08T21:00:25-07:00",
       "url": "http://example.com/gitlab-org/gitlab-test/commit/562e173be03b8ff2efb05345d12df18815438a4b",
       "author": {
         "name": "John Smith",
@@ -751,8 +775,8 @@ Payload example:
     "note": "Hello world",
     "noteable_type": "Issue",
     "author_id": 1,
-    "created_at": "2015-05-17 17:06:40 UTC",
-    "updated_at": "2015-05-17 17:06:40 UTC",
+    "created_at": "2015-05-17T17:06:40.000Z",
+    "updated_at": "2015-05-17T17:06:40.000Z",
     "project_id": 5,
     "attachment": null,
     "line_code": null,
@@ -770,8 +794,8 @@ Payload example:
     "assignee_id": null,
     "author_id": 1,
     "project_id": 5,
-    "created_at": "2015-04-12 14:53:17 UTC",
-    "updated_at": "2015-04-26 08:28:42 UTC",
+    "created_at": "2015-04-12T14:53:17.000Z",
+    "updated_at": "2015-04-26T08:28:42.000Z",
     "position": 0,
     "branch_name": null,
     "description": "test",
@@ -859,8 +883,8 @@ Payload example:
     "note": "Is this snippet doing what it's supposed to be doing?",
     "noteable_type": "Snippet",
     "author_id": 1,
-    "created_at": "2015-05-17 18:35:50 UTC",
-    "updated_at": "2015-05-17 18:35:50 UTC",
+    "created_at": "2015-05-17T18:35:50.000Z",
+    "updated_at": "2015-05-17T18:35:50.000Z",
     "project_id": 5,
     "attachment": null,
     "line_code": null,
@@ -878,8 +902,8 @@ Payload example:
     "content": "puts 'Hello world'",
     "author_id": 1,
     "project_id": 5,
-    "created_at": "2015-04-09 02:40:38 UTC",
-    "updated_at": "2015-04-09 02:40:38 UTC",
+    "created_at": "2015-04-09T02:40:38.000Z",
+    "updated_at": "2015-04-09T02:40:38.000Z",
     "file_name": "test.rb",
     "type": "ProjectSnippet",
     "visibility_level": 0,
@@ -893,6 +917,7 @@ Payload example:
 {{< history >}}
 
 - Webhook event for when setting or canceling auto-merge [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/515530) in GitLab 19.2.
+- Webhook event for when a thread is unresolved on a merge request [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/349623) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -905,10 +930,17 @@ Merge request events are triggered when:
 - A merge request is set to auto-merge, or auto-merge is canceled.
 - A commit is added in the source branch.
 - All threads are resolved on the merge request.
+- A thread is unresolved on a merge request that previously had all threads resolved.
 
 Merge request events can be triggered even if the `changes` field is empty.
 Webhook receivers should always inspect the content of the `changes` field for the
 actual changes in a merge request.
+
+For both thread events, `blocking_discussions_resolved` reflects the thread state only
+when the {{< ui text="MergeChecks|All threads must be resolved" >}} setting is turned on for the project.
+Otherwise, the payload is the same whether the threads were resolved or reopened, and
+you can use the [merge requests API](../../../api/merge_requests.md) to check the
+thread state.
 
 ### Payload structure
 
@@ -969,6 +1001,7 @@ The following fields are deprecated and included for backward compatibility only
 - `actioned_at` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224849) in GitLab 18.10.
 - `merged_at` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235360) in GitLab 19.1.
 - `target_branch_protected` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/480576) in GitLab 19.2.
+- `added_lines`, `deleted_lines`, `changed_lines`, and `file_count` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268317) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -979,14 +1012,18 @@ It includes the following fields:
 |---------------------------------|---------|-------------|
 | `action`                        | String  | The action that triggered the webhook. For example, `open`, `update`, or `merge`. |
 | `actioned_at`                   | String  | When the action that triggered the webhook occurred. |
+| `added_lines`                   | Integer | Number of lines added by the merge request (EE only). See [line counts](#line-counts). |
 | `approval_rules`                | Array   | Array of approval rule objects (EE only). |
 | `assignee_ids`                  | Array   | Array of assignee IDs. |
 | `author_id`                     | Integer | The ID of the merge request author. |
 | `blocking_discussions_resolved` | Boolean | Whether blocking discussions are resolved. |
+| `changed_lines`                 | Integer | Sum of `added_lines` and `deleted_lines` (EE only). See [line counts](#line-counts). |
 | `created_at`                    | String  | When the merge request was created. |
+| `deleted_lines`                 | Integer | Number of lines removed by the merge request (EE only). See [line counts](#line-counts). |
 | `description`                   | String  | The merge request description. |
 | `detailed_merge_status`         | String  | Detailed merge status information. For a list of potential values, see [merge status](../../../api/merge_requests.md#merge-status). |
 | `draft`                         | Boolean | Whether the merge request is a draft. |
+| `file_count`                    | Integer | Number of files changed in the latest diff of the merge request. `0` if the merge request has no diff yet. When the diff exceeds the [diff limits](../../../administration/diff_limits.md), files beyond the limits are not counted. |
 | `first_contribution`            | Boolean | Whether this is the author's first contribution. |
 | `head_pipeline_id`              | Integer | The ID of the head pipeline. |
 | `human_time_change`             | String  | Human-readable time change. |
@@ -1007,7 +1044,7 @@ It includes the following fields:
 | `merge_when_pipeline_succeeds`  | Boolean | Whether auto-merge is enabled. |
 | `milestone_id`                  | Integer | The ID of the milestone. |
 | `oldrev`                        | String  | The old commit SHA (only present for push-related events). |
-| `prepared_at`                   | String  | Timestamp of when the merge request was prepared. This field populates one time, only after all the [preparation steps](../../../api/merge_requests.md#preparation-steps) complete, and is not updated if more changes are added. |
+| `prepared_at`                   | String  | Timestamp of when the merge request was prepared. This field populates one time, after the [preparation steps](../../../api/merge_requests.md#preparation-steps) are complete or scheduled, and is not updated if more changes are added. |
 | `reviewer_ids`                  | Array   | Array of reviewer IDs. |
 | `source_branch`                 | String  | The source branch name. |
 | `source`                        | Object  | Source project details. For example, name and description. |
@@ -1028,6 +1065,17 @@ It includes the following fields:
 | `updated_at`                    | String  | When the merge request was last updated. |
 | `updated_by_id`                 | Integer | The ID of the user who last updated it. |
 | `url`                           | String  | The URL to the merge request. |
+
+#### Line counts
+
+The `added_lines`, `deleted_lines`, and `changed_lines` fields:
+
+- Are `null` until the merge request is merged. GitLab stores the line counts when the
+  merge request is merged, to avoid computing them for every event. To get the size of
+  an open merge request, use the [merge request diffs API](../../../api/merge_requests.md#list-merge-request-diffs).
+- Can be `null` in the `merge` event if GitLab cannot compute the line counts in time.
+- Exclude files beyond the [diff limits](../../../administration/diff_limits.md).
+  For larger diffs, they are lower than the actual size of the merge request.
 
 ### `changes` field
 
@@ -1109,7 +1157,7 @@ and include more fields in the payload:
   - `approvals_reset_on_push`: The project has enabled **Reset approvals on push**, and new commits were pushed.
   - `code_owner_approvals_reset_on_push`: The project has enabled **Selective code owner removals**,
     and Code Owner approvals were reset due to changes in files matching CODEOWNERS rules.
-- `object_attributes.action`: For approval reset events, value is:
+- `object_attributes.action`: For approval reset events, the value is:
   - `unapproved` when the merge request changes from approved to not approved.
   - `unapproval` when an approval is removed without changing the overall approval status.
 
@@ -1139,6 +1187,8 @@ The `reviewers` array in merge request webhook payloads includes a `state` field
 - `requested_changes`: Reviewer has requested changes to be made
 - `approved`: Reviewer has approved the merge request
 - `unapproved`: Reviewer had previously approved but their approval was removed
+- `review_failed`: GitLab Duo Code Review failed to complete its review
+  (only the GitLab Duo Code Review bot can have this state)
 
 The following example shows a reviewers array (partial payload):
 
@@ -1295,7 +1345,7 @@ recommended alternatives, see [deprecated fields](#deprecated-fields).
   },
   "object_attributes": {
     "author_id": 1,
-    "created_at": "2026-01-16 05:56:22 UTC",
+    "created_at": "2026-01-16T05:56:22.000Z",
     "description": "This merge request adds input validation to the booking form.",
     "draft": false,
     "head_pipeline_id": null,
@@ -1322,9 +1372,9 @@ recommended alternatives, see [deprecated fields](#deprecated-fields).
     "target_project_id": 2,
     "time_estimate": 0,
     "title": "Add input validation to booking form",
-    "updated_at": "2026-01-16 05:56:25 UTC",
+    "updated_at": "2026-01-16T05:56:25.000Z",
     "updated_by_id": null,
-    "prepared_at": "2026-01-16 05:56:25 UTC",
+    "prepared_at": "2026-01-16T05:56:25.000Z",
     "assignee_ids": [
       1
     ],
@@ -1340,8 +1390,8 @@ recommended alternatives, see [deprecated fields](#deprecated-fields).
         "title": "enhancement",
         "color": "#adb21a",
         "project_id": null,
-        "created_at": "2026-01-07 00:03:52 UTC",
-        "updated_at": "2026-01-07 00:03:52 UTC",
+        "created_at": "2026-01-07T00:03:52.000Z",
+        "updated_at": "2026-01-07T00:03:52.000Z",
         "template": false,
         "description": null,
         "type": "GroupLabel",
@@ -1418,12 +1468,16 @@ recommended alternatives, see [deprecated fields](#deprecated-fields).
         "applicable_post_merge": null,
         "project_id": 2,
         "approval_policy_rule_id": null,
-        "updated_at": "2026-01-16 05:56:22 UTC",
-        "created_at": "2026-01-16 05:56:22 UTC"
+        "updated_at": "2026-01-16T05:56:22.000Z",
+        "created_at": "2026-01-16T05:56:22.000Z"
       }
     ],
+    "added_lines": null,
+    "deleted_lines": null,
+    "changed_lines": null,
+    "file_count": 3,
     "action": "open",
-    "actioned_at": "2026-01-16 05:56:26 UTC"
+    "actioned_at": "2026-01-16T05:56:26.000Z"
   },
   "labels": [
     {
@@ -1431,8 +1485,8 @@ recommended alternatives, see [deprecated fields](#deprecated-fields).
       "title": "enhancement",
       "color": "#adb21a",
       "project_id": null,
-      "created_at": "2026-01-07 00:03:52 UTC",
-      "updated_at": "2026-01-07 00:03:52 UTC",
+      "created_at": "2026-01-07T00:03:52.000Z",
+      "updated_at": "2026-01-07T00:03:52.000Z",
       "template": false,
       "description": null,
       "type": "GroupLabel",
@@ -1445,12 +1499,12 @@ recommended alternatives, see [deprecated fields](#deprecated-fields).
       "current": "checking"
     },
     "updated_at": {
-      "previous": "2026-01-16 05:56:22 UTC",
-      "current": "2026-01-16 05:56:25 UTC"
+      "previous": "2026-01-16T05:56:22.000Z",
+      "current": "2026-01-16T05:56:25.000Z"
     },
     "prepared_at": {
       "previous": null,
-      "current": "2026-01-16 05:56:25 UTC"
+      "current": "2026-01-16T05:56:25.000Z"
     }
   },
   "assignees": [
@@ -1544,6 +1598,9 @@ Payload example:
 {{< history >}}
 
 - `object_attributes.default_branch` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606357) in GitLab 19.3.
+- `object_attributes.root_pipeline_id`, `bridges`, and `source_pipeline.bridge_id` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241952) in GitLab 19.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `ci_pipeline_otlp_trace_correlation`. Disabled by default.
+- `object_attributes.root_pipeline_id`, `bridges`, and `source_pipeline.bridge_id` [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260524) in GitLab 19.5. Feature flag `ci_pipeline_otlp_trace_correlation` removed.
+- `builds[].exit_code` and `bridges[].exit_code` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/637131) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -1552,6 +1609,20 @@ Pipeline events are triggered when the status of a pipeline changes.
 Pipeline webhooks triggered by blocked users are not processed.
 
 Pipeline webhooks expose `object_attributes.name`.
+
+The payload also includes these attributes for pipeline relationships:
+
+- `object_attributes.root_pipeline_id`: The ID of the top-level pipeline in a parent-child pipeline hierarchy.
+  If the pipeline is not a child pipeline, the value is the ID of the pipeline itself.
+- `bridges`: The trigger jobs in the pipeline.
+  Each entry has the same attributes as a `builds` entry, except `artifacts_file`, and includes `"bridge": true`.
+  For bridges, `runner` and `exit_code` are always `null`.
+- `source_pipeline.bridge_id`: The ID of the upstream trigger job that created the pipeline.
+  The value is `null` if the upstream job is not a trigger job.
+  `source_pipeline` is included only when the pipeline has an upstream pipeline.
+- `builds[].exit_code`: The exit code that GitLab stored when the job failed.
+  GitLab stores values from 0 to 32767, so a larger exit code is stored as 32767.
+  The value is `null` if the job didn't fail or the runner reported no exit code.
 
 Request header:
 
@@ -1580,8 +1651,8 @@ Payload example:
       "test",
       "deploy"
     ],
-    "created_at": "2016-08-12 15:23:28 UTC",
-    "finished_at": "2016-08-12 15:26:29 UTC",
+    "created_at": "2016-08-12T15:23:28.000Z",
+    "finished_at": "2016-08-12T15:26:29.000Z",
     "duration": 63,
     "queued_duration": 10,
     "protected_ref": false,
@@ -1592,7 +1663,8 @@ Payload example:
         "value": "us-west-1"
       }
     ],
-    "url": "http://example.com/gitlab-org/gitlab-test/-/pipelines/31"
+    "url": "http://example.com/gitlab-org/gitlab-test/-/pipelines/31",
+    "root_pipeline_id": 31
   },
   "merge_request": {
     "id": 1,
@@ -1651,6 +1723,7 @@ Payload example:
       "duration": null,
       "queued_duration": null,
       "failure_reason": null,
+      "exit_code": null,
       "when": "manual",
       "manual": true,
       "allow_failure": false,
@@ -1683,6 +1756,7 @@ Payload example:
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1722,6 +1796,7 @@ Payload example:
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": "script_failure",
+      "exit_code": 137,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1760,6 +1835,7 @@ Payload example:
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1798,6 +1874,7 @@ Payload example:
       "duration": null,
       "queued_duration": null,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1820,6 +1897,34 @@ Payload example:
       }
     }
   ],
+  "bridges": [
+    {
+      "id": 381,
+      "stage": "deploy",
+      "name": "trigger-downstream",
+      "status": "success",
+      "created_at": "2016-08-12 15:23:28 UTC",
+      "started_at": "2016-08-12 15:26:30 UTC",
+      "finished_at": "2016-08-12 15:28:10 UTC",
+      "duration": 100.0,
+      "queued_duration": 1.0,
+      "failure_reason": null,
+      "exit_code": null,
+      "when": "on_success",
+      "manual": false,
+      "allow_failure": false,
+      "user": {
+        "id": 1,
+        "name": "Administrator",
+        "username": "root",
+        "avatar_url": "http://www.gravatar.com/avatar/e32bd13e2add097461cb96824b7a829c?s=80\u0026d=identicon",
+        "email": "admin@example.com"
+      },
+      "runner": null,
+      "environment": null,
+      "bridge": true
+    }
+  ],
   "source_pipeline": {
     "project": {
       "id": 41,
@@ -1827,18 +1932,39 @@ Payload example:
       "path_with_namespace": "gitlab-org/upstream-project"
     },
     "pipeline_id": 30,
-    "job_id": 3401
+    "job_id": 3401,
+    "bridge_id": 3401
   }
 }
 ```
 
 ## Job events
 
+{{< history >}}
+
+- `build_status_changed_at` and `build_status_changed_at_iso` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266428) in GitLab 19.7.
+
+{{< /history >}}
+
 Job events are triggered when the status of a job changes. Trigger jobs are excluded.
 
 The `commit.id` in the payload is the ID of the pipeline, not the ID of the commit.
 
 Job events triggered by blocked users are not processed.
+
+When the `sidekiq_concurrency_limit_use_free_slots_Ci::ExecuteBuildHooksWorker` feature flag is enabled, events might arrive out of order.
+The flag is disabled by default.
+Under high load, an event for a later status can arrive before an event for an earlier status of the same job.
+The `build_status` field describes the job's status when the event occurred, not necessarily its current status.
+
+The `build_status_changed_at` and `build_status_changed_at_iso` fields contain the time
+of the status change in `build_status`.
+For `success`, `failed`, and `canceled` jobs, this is the same time as `build_finished_at`.
+For statuses without a recorded time, such as `skipped`, `manual`, or `preparing`, these fields contain the time the job was last updated.
+If the job is no longer in one of these statuses, these fields are `null`.
+Use these fields to order job events chronologically, because
+webhooks can be delivered out of order or after a delay.
+Events with `null` in these fields cannot be ordered this way.
 
 Request header:
 
@@ -1860,12 +1986,14 @@ Payload example:
   "build_name": "test",
   "build_stage": "test",
   "build_status": "created",
+  "build_status_changed_at": "2021-02-23T02:41:37.886Z",
   "build_created_at": "2021-02-23T02:41:37.886Z",
   "build_started_at": null,
   "build_finished_at": null,
   "build_created_at_iso": "2021-02-23T02:41:37Z",
   "build_started_at_iso": null,
   "build_finished_at_iso": null,
+  "build_status_changed_at_iso": "2021-02-23T02:41:37Z",
   "build_duration": null,
   "build_queued_duration": 1095.588715,
   "build_allow_failure": false,
@@ -1993,7 +2121,7 @@ Payload example:
 {
   "object_kind": "deployment",
   "status": "success",
-  "status_changed_at":"2021-04-28 21:50:00 +0200",
+  "status_changed_at":"2021-04-28T21:50:00.000+02:00",
   "deployment_id": 15,
   "deployable_id": 796,
   "deployable_url": "http://10.126.0.2:3000/root/test-deployment-webhooks/-/jobs/796",
@@ -2029,7 +2157,8 @@ Payload example:
   },
   "user_url": "http://10.126.0.2:3000/root",
   "commit_url": "http://10.126.0.2:3000/root/test-deployment-webhooks/-/commit/279484c09fbe69ededfced8c1bb6e6d24616b468",
-  "commit_title": "Add new file"
+  "commit_title": "Add new file",
+  "ref": "master"
 }
 ```
 
@@ -2099,6 +2228,7 @@ Payload example:
   "user_url": "http://10.126.0.2:3000/root",
   "commit_url": "http://10.126.0.2:3000/root/test-deployment-webhooks/-/commit/279484c09fbe69ededfced8c1bb6e6d24616b468",
   "commit_title": "Add new file",
+  "ref": "master",
   "approver": {
     "id": 5,
     "name": "Ops Lead",
@@ -2535,7 +2665,7 @@ Payload example:
 
 Release events are triggered when a release is created, updated, or deleted.
 
-The available values for `object_attributes.action` in the payload are:
+The available values for `action` in the payload are:
 
 - `create`
 - `update`
@@ -2552,10 +2682,10 @@ Payload example:
 ```json
 {
   "id": 1,
-  "created_at": "2020-11-02 12:55:12 UTC",
+  "created_at": "2020-11-02T12:55:12.000Z",
   "description": "v1.1 has been released",
   "name": "v1.1",
-  "released_at": "2020-11-02 12:55:12 UTC",
+  "released_at": "2020-11-02T12:55:12.000Z",
   "tag": "v1.1",
   "object_kind": "release",
   "project": {
@@ -2673,8 +2803,8 @@ Payload example:
     "title": "v1.0",
     "description": "First stable release",
     "state": "active",
-    "created_at": "2025-06-16 14:10:57 UTC",
-    "updated_at": "2025-06-16 14:10:57 UTC",
+    "created_at": "2025-06-16T14:10:57.000Z",
+    "updated_at": "2025-06-16T14:10:57.000Z",
     "due_date": "2025-06-30",
     "start_date": "2025-06-16",
     "group_id": null,
@@ -2712,6 +2842,10 @@ The available values for `object_attributes.action` in the payload are:
 
 - `award` to add a reaction
 - `revoke` to remove a reaction
+
+For a merge request or a comment on a merge request, the `merge_request` object in the payload
+has the same fields as the [`object_attributes` field](#object_attributes-field) of merge request events,
+except `action`, `actioned_at`, `oldrev`, and `system_action`.
 
 Request header:
 
@@ -2753,12 +2887,12 @@ Payload example:
   },
   "object_attributes": {
     "user_id": 1,
-    "created_at": "2023-07-04 20:44:11 UTC",
+    "created_at": "2023-07-04T20:44:11.000Z",
     "id": 1,
     "name": "thumbsup",
     "awardable_type": "Note",
     "awardable_id": 363,
-    "updated_at": "2023-07-04 20:44:11 UTC",
+    "updated_at": "2023-07-04T20:44:11.000Z",
     "action": "award",
     "awarded_on_url": "http://example.com/flightjs/Flight/-/issues/42#note_363"
   },
@@ -2767,7 +2901,7 @@ Payload example:
     "author_id": 1,
     "change_position": null,
     "commit_id": null,
-    "created_at": "2023-07-04 15:09:55 UTC",
+    "created_at": "2023-07-04T15:09:55.000Z",
     "discussion_id": "c3d97fd471f210a5dc8b97a409e3bea95ee06c14",
     "id": 363,
     "line_code": null,
@@ -2783,7 +2917,7 @@ Payload example:
     "st_diff": null,
     "system": false,
     "type": null,
-    "updated_at": "2023-07-04 19:58:46 UTC",
+    "updated_at": "2023-07-04T19:58:46.000Z",
     "updated_by_id": null,
     "description": "Testing 123",
     "url": "http://example.com/flightjs/Flight/-/issues/42#note_363"
@@ -2792,7 +2926,7 @@ Payload example:
     "author_id": 1,
     "closed_at": null,
     "confidential": false,
-    "created_at": "2023-07-04 14:59:43 UTC",
+    "created_at": "2023-07-04T14:59:43.000Z",
     "description": "Issue description!",
     "discussion_locked": null,
     "due_date": null,
@@ -2808,7 +2942,7 @@ Payload example:
     "state_id": 1,
     "time_estimate": 0,
     "title": "New issue!",
-    "updated_at": "2023-07-04 15:09:55 UTC",
+    "updated_at": "2023-07-04T15:09:55.000Z",
     "updated_by_id": null,
     "weight": null,
     "health_status": null,
@@ -2840,7 +2974,7 @@ Payload example:
 
 {{< /history >}}
 
-Access token expiry events trigger before an [access tokens](../../../security/tokens/_index.md) expires.
+Access token expiry events trigger before an [access token](../../../security/tokens/_index.md) expires.
 These events trigger:
 
 - Seven days before the token expires
@@ -2887,11 +3021,11 @@ Payload example for project:
   },
   "object_attributes": {
     "user_id": 90,
-    "created_at": "2024-01-24 16:27:40 UTC",
+    "created_at": "2024-01-24T16:27:40.000Z",
     "id": 25,
     "name": "acd",
     "expires_at": "2024-01-26",
-    "last_used_at": "2024-01-20 10:15:30 UTC"
+    "last_used_at": "2024-01-20T10:15:30.000Z"
   },
   "event_name": "expiring_access_token"
 }
@@ -2910,11 +3044,11 @@ Payload example for group:
   },
   "object_attributes": {
     "user_id": 90,
-    "created_at": "2024-01-24 16:27:40 UTC",
+    "created_at": "2024-01-24T16:27:40.000Z",
     "id": 25,
     "name": "acd",
     "expires_at": "2024-01-26",
-    "last_used_at": "2024-01-20 10:15:30 UTC"
+    "last_used_at": "2024-01-20T10:15:30.000Z"
   },
   "event_name": "expiring_access_token"
 }
@@ -2931,13 +3065,19 @@ Payload example for group:
 Deploy token expiry events trigger before a [deploy token](../../../security/tokens/_index.md) expires.
 These events trigger:
 
-- 7 days before the token expires.
+- Seven days before the token expires.
 - 30 days before the token expires.
 - 60 days before the token expires.
 
 The available values for `event_name` in the payload are:
 
 - `expiring_deploy_token`
+
+The `interval` field in the payload shows when the token expires:
+
+- `seven_days`: In seven days or fewer.
+- `thirty_days`: In eight to 30 days.
+- `sixty_days`: In 31 to 60 days.
 
 Request header:
 
@@ -2971,12 +3111,14 @@ Payload example for project:
   "object_attributes": {
     "id": 79,
     "name": "seven-days-6days",
-    "expires_at": "2025-08-03 07:57:25 UTC",
-    "created_at": "2025-07-28 07:57:25 UTC",
+    "username": null,
+    "expires_at": "2025-08-03T07:57:25.000Z",
+    "created_at": "2025-07-28T07:57:25.000Z",
     "revoked": false,
     "deploy_token_type": "project_type"
   },
-  "event_name": "expiring_deploy_token"
+  "event_name": "expiring_deploy_token",
+  "interval": "seven_days"
 }
 ```
 
@@ -3053,8 +3195,6 @@ Payload example:
     ],
     "report_type": "dependency_scanning",
     "scanner_external_id": "gitlab-sbom-vulnerability-scanner",
-    "confidence": "unknown",
-    "confidence_overridden": false,
     "confirmed_at": "2025-01-08T00:46:14.413Z",
     "confirmed_by_id": 1,
     "dismissed_at": null,
@@ -3068,3 +3208,194 @@ Payload example:
   }
 }
 ```
+
+## GitLab Duo flow events
+
+{{< details >}}
+
+- Tier: [Free](../../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed
+- Status: Experiment
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249145) in GitLab 19.4 [with a feature flag](../../../administration/feature_flags/_index.md) named `duo_flow_callback_hooks`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+> This feature is available for testing, but not ready for production use.
+
+A GitLab Duo flow event is triggered when a
+[GitLab Duo flow](../../duo_agent_platform/flows/_index.md) that references the webhook changes
+state.
+
+To receive GitLab Duo flow events, turn on
+[webhook callbacks](../../duo_agent_platform/flows/webhook_callbacks.md) for the webhook, then
+reference the webhook when you trigger a flow.
+GitLab sends events only for the flows that reference the webhook.
+
+Unlike other event types, GitLab Duo flow events are not selected in the **Trigger** section of
+the webhook.
+
+Request header:
+
+```plaintext
+X-Gitlab-Event: Duo Flow Callback
+```
+
+GitLab sends the following events:
+
+| Event            | Trigger |
+|------------------|---------|
+| `flow.started`   | The agent begins work on the flow. |
+| `flow.progress`  | The agent updates its to-do list or writes a message while the flow runs. For more information, see [progress events](#progress-events). |
+| `flow.completed` | The agent produces a final message. The flow ends, or stays at the `idle` status and can be continued. |
+| `flow.failed`    | The flow fails, or finishes without a final message. |
+
+Payload example for `flow.completed`:
+
+```json
+{
+  "object_kind": "duo_workflow",
+  "version": "1",
+  "event": "flow.completed",
+  "event_id": "f5e5f430-f57b-4e6e-9fac-d9128cd7232f",
+  "client_reference": "run-abc123",
+  "result": {
+    "message": "I corrected the indentation in .gitlab-ci.yml and pushed the change."
+  },
+  "project": {
+    "id": 5,
+    "name": "Flight",
+    "description": "Example project",
+    "web_url": "https://gitlab.example.com/flightjs/Flight",
+    "avatar_url": null,
+    "git_ssh_url": "git@gitlab.example.com:flightjs/Flight.git",
+    "git_http_url": "https://gitlab.example.com/flightjs/Flight.git",
+    "namespace": "Flightjs",
+    "visibility_level": 20,
+    "path_with_namespace": "flightjs/Flight",
+    "default_branch": "main",
+    "ci_config_path": null,
+    "homepage": "https://gitlab.example.com/flightjs/Flight",
+    "url": "git@gitlab.example.com:flightjs/Flight.git",
+    "ssh_url": "git@gitlab.example.com:flightjs/Flight.git",
+    "http_url": "https://gitlab.example.com/flightjs/Flight.git"
+  },
+  "user": {
+    "id": 1,
+    "name": "Sidney Jones",
+    "username": "sidney_jones",
+    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/1/avatar.png",
+    "email": "[REDACTED]"
+  },
+  "workflow": {
+    "id": 1,
+    "status": "finished",
+    "web_url": "https://gitlab.example.com/flightjs/Flight/-/automate/agent-sessions/1"
+  }
+}
+```
+
+Payload attributes:
+
+| Attribute          | Type    | Description |
+|--------------------|---------|-------------|
+| `activity`         | string  | The agent's most recent message, in Markdown. Truncated to 1,500 characters. Present only for `flow.progress`. Omitted until the agent writes a message. |
+| `client_reference` | string  | Value of the `client_reference` attribute from the request that triggered the flow. Omitted when the request did not set it. |
+| `error`            | object  | Reason the flow failed. Present only for `flow.failed`. Contains only `reason`. |
+| `error.reason`     | string  | Machine-readable failure reason. `flow_failed` when the flow itself failed, or `no_response` when the flow finished without a final message. A `no_response` event has a `workflow.status` of `finished`. |
+| `event`            | string  | Event name. One of `flow.started`, `flow.progress`, `flow.completed`, or `flow.failed`. |
+| `event_id`         | string  | ID of the event. Repeated when GitLab retries a delivery. Use it to ignore an event you have already processed. GitLab does not retry `flow.progress`, so every `flow.progress` event has a new ID. |
+| `object_kind`      | string  | Always `duo_workflow`. |
+| `plan`             | array   | The agent's to-do list, in the order the agent wrote it. Limited to 20 items. Present only for `flow.progress`. Omitted until the agent writes a to-do list. |
+| `plan[].description` | string | Description of the to-do item. Truncated to 200 characters. |
+| `plan[].status`    | string  | Status of the to-do item. One of `pending`, `in_progress`, `completed`, or `cancelled`. |
+| `project`          | object  | Project the flow ran in. Omitted for `flow.progress`, and for a flow that ran in a group. |
+| `result`           | object  | Final output of the flow. Present only for `flow.completed`. |
+| `result.message`   | string  | Final message from the agent. |
+| `user`             | object  | User who triggered the flow. Omitted for `flow.progress`. |
+| `version`          | string  | Version of the payload structure. Always `1`. |
+| `workflow`         | object  | The flow. |
+| `workflow.id`      | integer | ID of the flow. |
+| `workflow.status`  | string  | Status of the flow when GitLab sent the event, in lowercase. For the possible values, see [`DuoWorkflowStatus`](../../../api/graphql/reference/enums.md#duoworkflowstatus). |
+| `workflow.web_url` | string  | URL of the flow session in GitLab. Omitted for a flow that ran in a group. |
+
+GitLab omits a top-level attribute that has no value rather than sending it as `null`.
+Attributes nested in the `project` and `user` objects can be `null`.
+
+A `flow.failed` payload carries an `error` object instead of a `result` object.
+The following example shows only the attributes that differ from `flow.completed`.
+GitLab also sends `project` and `user`:
+
+```json
+{
+  "object_kind": "duo_workflow",
+  "version": "1",
+  "event": "flow.failed",
+  "event_id": "02affd2d-2cba-4033-917d-ec22d5dc4b38",
+  "client_reference": "run-abc123",
+  "error": {
+    "reason": "flow_failed"
+  },
+  "workflow": {
+    "id": 1,
+    "status": "failed",
+    "web_url": "https://gitlab.example.com/flightjs/Flight/-/automate/agent-sessions/1"
+  }
+}
+```
+
+### Progress events
+
+While a flow runs, GitLab sends `flow.progress` events that show what the agent is working on.
+Each event contains the full current state, not only the changes from the previous event:
+
+- `plan`: The agent's complete to-do list.
+- `activity`: The agent's most recent message.
+
+To display progress, replace the previous state with the state from the latest event.
+
+GitLab sends a progress event when the agent updates its to-do list or writes a message.
+GitLab does not send an event for other agent activity, such as reading a file.
+GitLab waits two seconds and combines all progress from that time into one event.
+GitLab stops sending progress events when the flow finishes or fails.
+
+Events might arrive out of order.
+If a `flow.progress` event arrives after the `flow.completed` or `flow.failed` event for the same
+flow, ignore the progress event.
+
+A `flow.progress` payload contains `plan` and `activity` instead of a `result` or `error` object.
+The following example shows a `flow.progress` payload:
+
+```json
+{
+  "object_kind": "duo_workflow",
+  "version": "1",
+  "event": "flow.progress",
+  "event_id": "7b1c9e2a-4f6d-4a2e-9c1d-3e5f7a9b0c1d",
+  "client_reference": "run-abc123",
+  "plan": [
+    { "description": "Reproduce the failing pipeline", "status": "completed" },
+    { "description": "Fix the syntax error in .gitlab-ci.yml", "status": "in_progress" }
+  ],
+  "activity": "The job fails because of an indentation error in `.gitlab-ci.yml`.",
+  "workflow": {
+    "id": 1,
+    "status": "running",
+    "web_url": "https://gitlab.example.com/flightjs/Flight/-/automate/agent-sessions/1"
+  }
+}
+```
+
+The agent writes the plan and the activity.
+Both might include content that the agent read during the flow, such as code or command output.
+Use only a webhook endpoint that you trust with this content.
+
+For the delivery guarantees for these events, see
+[webhook callbacks](../../duo_agent_platform/flows/webhook_callbacks.md#handling-callbacks-in-your-endpoint).

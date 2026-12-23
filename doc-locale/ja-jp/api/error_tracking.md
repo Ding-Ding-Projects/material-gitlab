@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: エラートラッキングAPI
 ---
 
@@ -64,7 +64,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 PUT /projects/:id/error_tracking/settings
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型    | 必須 | 説明                                                                                                                                                     |
 | ------------ | ------- |----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|

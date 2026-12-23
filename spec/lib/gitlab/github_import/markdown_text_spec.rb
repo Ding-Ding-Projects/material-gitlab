@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::GithubImport::MarkdownText, feature_category: :importers do
   describe '.format' do
     it 'formats the text' do
-      author = double(:author, login: 'Alice')
+      author = instance_double(Gitlab::GithubImport::Representation::User, login: 'Alice')
       text = described_class.format('Hello', author)
 
       expect(text).to eq("*Created by: Alice*\n\nHello")
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::GithubImport::MarkdownText, feature_category: :importers 
 
     context 'when Github EE with custom domain name' do
       let(:github_domain) { 'https://custom.github.com/' }
-      let(:client) { double(:client, web_endpoint: github_domain) }
+      let(:client) { instance_double(Gitlab::GithubImport::Client, web_endpoint: github_domain) }
       let(:text_in) do
         <<-TEXT
         #{paragraph}
@@ -131,28 +131,28 @@ RSpec.describe Gitlab::GithubImport::MarkdownText, feature_category: :importers 
 
   describe '#perform' do
     it 'returns the text when the author was found' do
-      author = double(:author, login: 'Alice')
+      author = instance_double(Gitlab::GithubImport::Representation::User, login: 'Alice')
       text = described_class.new('Hello', author, true)
 
       expect(text.perform).to eq('Hello')
     end
 
     it 'returns the text when the author has no login' do
-      author = double(:author, login: nil)
+      author = instance_double(Gitlab::GithubImport::Representation::User, login: nil)
       text = described_class.new('Hello', author, true)
 
       expect(text.perform).to eq('Hello')
     end
 
     it 'returns the text with an extra header when the author was not found' do
-      author = double(:author, login: 'Alice')
+      author = instance_double(Gitlab::GithubImport::Representation::User, login: 'Alice')
       text = described_class.new('Hello', author)
 
       expect(text.perform).to eq("*Created by: Alice*\n\nHello")
     end
 
     it 'cleans invalid chars' do
-      author = double(:author, login: 'Alice')
+      author = instance_double(Gitlab::GithubImport::Representation::User, login: 'Alice')
       text = described_class.format("\u0000Hello", author)
 
       expect(text).to eq("*Created by: Alice*\n\nHello")

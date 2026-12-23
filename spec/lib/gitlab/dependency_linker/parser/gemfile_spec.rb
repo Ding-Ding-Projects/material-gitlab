@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::Parser::Gemfile do
+RSpec.describe Gitlab::DependencyLinker::Parser::Gemfile, feature_category: :source_code_management do
   describe '#parse' do
     let(:file_content) do
       <<-CONTENT.strip_heredoc
@@ -16,15 +16,15 @@ RSpec.describe Gitlab::DependencyLinker::Parser::Gemfile do
       CONTENT
     end
 
-    subject { described_class.new(file_content).parse(keyword: 'gem') }
+    subject(:packages) { described_class.new(file_content).parse(keyword: 'gem') }
 
     def fetch_package(name)
-      subject.find { |package| package.name == name }
+      packages.find { |package| package.name == name }
     end
 
     it 'returns parsed packages' do
-      expect(subject.size).to eq(5)
-      expect(subject).to all(be_a(Gitlab::DependencyLinker::Package))
+      expect(packages.size).to eq(5)
+      expect(packages).to all(be_a(Gitlab::DependencyLinker::Package))
     end
 
     it 'packages respond to name and external_ref accordingly' do

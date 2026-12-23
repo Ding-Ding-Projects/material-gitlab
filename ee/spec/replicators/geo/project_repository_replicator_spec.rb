@@ -5,7 +5,9 @@ require 'spec_helper'
 RSpec.describe Geo::ProjectRepositoryReplicator, feature_category: :geo_replication do
   include EE::GeoHelpers
 
-  let(:project) { create(:project_with_repo) }
+  let_it_be_with_refind(:project) { create(:project_with_repo) }
+  # The project is created once for all examples and counts as an available replicable.
+  let(:preexisting_replicables_count) { 1 }
   let(:model_record) { project }
   let(:primary_node) { create(:geo_node, :primary) }
 
@@ -33,7 +35,7 @@ RSpec.describe Geo::ProjectRepositoryReplicator, feature_category: :geo_replicat
         expect(replicator).to receive(:geo_handle_after_create)
       end
 
-      model_record.save!
+      create(:project_with_repo)
     end
 
     describe 'housekeeping implementation' do
@@ -330,6 +332,15 @@ RSpec.describe Geo::ProjectRepositoryReplicator, feature_category: :geo_replicat
           expect { project.project_repository.replicator.publish(:updated) }.to change { Geo::Event.count }.by(1)
         end
       end
+    end
+  end
+
+  describe '#derived_disk_paths' do
+    let(:design_repository) { build(:design_management_repository, project: project) }
+
+    it 'returns the same paths as the project, wiki and design repositories' do
+      expect(replicator.derived_disk_paths)
+        .to contain_exactly(project.disk_path, project.wiki.disk_path, design_repository.disk_path)
     end
   end
 end

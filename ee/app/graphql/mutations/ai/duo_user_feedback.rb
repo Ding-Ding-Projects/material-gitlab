@@ -10,6 +10,9 @@ module Mutations
       argument :ai_message_id, GraphQL::Types::String, required: true, description: 'ID of the AI Message.'
       argument :tracking_event, ::Types::Tracking::EventInputType, required: false, description: 'Tracking event data.'
 
+      authorize_granular_token permissions: :create_duo_user_feedback,
+        boundary: :user, boundary_type: :user
+
       def resolve(**args)
         raise_resource_not_available_error! unless current_user
 

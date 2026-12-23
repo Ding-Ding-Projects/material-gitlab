@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Bulk move work items', feature_category: :team_planning do
+RSpec.describe 'Bulk move work items', :clean_gitlab_redis_rate_limiting, feature_category: :team_planning do
   include GraphqlHelpers
 
   context 'when source and target namespace are a group' do
@@ -70,6 +70,29 @@ RSpec.describe 'Bulk move work items', feature_category: :team_planning do
 
         expect(graphql_data.dig('workItemBulkMove', 'errors'))
           .to contain_exactly('You do not have permission to move items to this namespace.')
+      end
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item do
+      let(:boundary_object) { source_group }
+
+      let(:mutation) do
+        graphql_mutation(:work_item_bulk_move,
+          {
+            ids: [group_work_item_1.to_gid.to_s, group_work_item_2.to_gid.to_s],
+            source_full_path: source_group.full_path,
+            target_full_path: target_group.full_path
+          },
+          'errors')
+      end
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+      before do
+        stub_licensed_features(epics: true)
+        # Moving two epics costs about 175 queries and granular authorization adds about 35 (measured 210).
+        # The other examples pass unstubbed only because all_graphql_fields_for raises the limit to 1000.
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(225)
       end
     end
   end

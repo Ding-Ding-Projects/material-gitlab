@@ -1,8 +1,8 @@
 <script>
 import { GlIcon, GlLink, GlSprintf } from '@gitlab/ui';
 import { s__ } from '~/locale';
-import { getSecurityPolicyListUrl } from '~/editor/extensions/source_editor_security_policy_schema_ext';
-import { isPolicyInherited, policyHasNamespace, isGroup } from '../utils';
+import { getSecurityPolicyListUrl } from '~/lib/utils/security_policy_url_utility';
+import { isPolicyInherited, isProjectPolicySource, policyHasNamespace } from '../utils';
 import {
   DEFAULT_DESCRIPTION_LABEL,
   DESCRIPTION_TITLE,
@@ -17,6 +17,7 @@ import ScopeInfoRow from './scope_info_row.vue';
 import InfoRow from './info_row.vue';
 
 export default {
+  name: 'DrawerLayout',
   components: {
     GlIcon,
     GlLink,
@@ -32,7 +33,6 @@ export default {
     statusTitle: STATUS_TITLE,
     inheritedShortLabel: INHERITED_SHORT_LABEL,
   },
-  inject: { namespaceType: { default: '' } },
   props: {
     description: {
       type: String,
@@ -87,13 +87,13 @@ export default {
       return this.policy?.enabled ? ENABLED_LABEL : NOT_ENABLED_LABEL;
     },
     typeLabel() {
-      if (isGroup(this.namespaceType)) {
-        return this.policy?.csp
-          ? s__('SecurityOrchestration|This is an instance policy')
-          : s__('SecurityOrchestration|This is a group-level policy');
+      if (isProjectPolicySource(this.policy?.source)) {
+        return s__('SecurityOrchestration|This is a project-level policy');
       }
 
-      return s__('SecurityOrchestration|This is a project-level policy');
+      return this.policy?.csp
+        ? s__('SecurityOrchestration|This is an instance policy')
+        : s__('SecurityOrchestration|This is a group-level policy');
     },
   },
 };
@@ -101,7 +101,7 @@ export default {
 
 <template>
   <div>
-    <slot name="summary"></slot>
+    <slot name="summary" />
 
     <info-row data-testid="policy-type" :label="$options.i18n.policyTypeTitle">
       {{ type }}
@@ -138,7 +138,7 @@ export default {
       </div>
     </info-row>
 
-    <slot name="additional-details"></slot>
+    <slot name="additional-details" />
 
     <info-row v-if="showStatus" :label="$options.i18n.statusTitle">
       <div v-if="policy.enabled" class="gl-text-success" data-testid="enabled-status-text">

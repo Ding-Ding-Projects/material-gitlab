@@ -22,6 +22,18 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
   let(:file_upload) { fixture_file_upload('spec/fixtures/banana_sample.gif', 'image/gif') }
   let(:file_upload2) { fixture_file_upload('spec/fixtures/dk.png', 'image/gif') }
 
+  shared_context 'with a job in a maintenance organization' do
+    let_it_be_with_reload(:organization) { create(:organization) }
+    let_it_be(:group) { create(:group, organization: organization) }
+    let_it_be(:project) { create(:project, namespace: group, shared_runners_enabled: false) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: 'master') }
+    let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
+    let_it_be(:user) { create(:user, developer_of: project) }
+    let_it_be_with_reload(:job) do
+      create(:ci_build, :pending, user: user, project: project, pipeline: pipeline, runner_id: runner.id)
+    end
+  end
+
   context 'job artifact endpoints' do
     before do
       stub_application_setting(ci_job_live_trace_enabled: true)
@@ -106,7 +118,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
     describe 'POST /api/v4/jobs/:id/artifacts/authorize' do
       it_behaves_like 'rate limited endpoint', rate_limit_key: :runner_jobs_api do
-        let(:job2) { create(:ci_build, :pending, user: user, project: project, pipeline: pipeline, runner_id: runner.id) }
+        let_it_be(:job2) { create(:ci_build, :pending, user: user, project: project, pipeline: pipeline, runner_id: runner.id) }
 
         def request
           authorize_artifacts_with_token_in_params(filesize: 100.megabytes.to_i)
@@ -117,7 +129,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
       end
 
-      context 'when job token JWT has expired' do
+      context 'when job token JWT has recently expired' do
         let!(:jwt_token) { ::Ci::JobToken::Jwt.encode(job) }
 
         before do
@@ -133,7 +145,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           ))
           allow(Gitlab::AppLogger).to receive(:info)
 
-          travel_to(3.hours.from_now) do
+          travel_to(::Ci::JobToken::Jwt.expire_time(job) + 1.minute) do
             authorize_artifacts({ token: jwt_token }, headers)
           end
 
@@ -173,6 +185,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
               expect(response).to have_gitlab_http_status(:ok)
               expect(response.media_type).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
               expect(json_response['TempPath']).to eq(JobArtifactUploader.workhorse_local_upload_path)
+              expect(json_response).not_to have_key('LocalTempPath')
               expect(json_response['RemoteObject']).to be_nil
               expect(json_response['MaximumSize']).not_to be_nil
             end
@@ -194,6 +207,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
                 expect(response).to have_gitlab_http_status(:ok)
                 expect(response.media_type).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
                 expect(json_response).not_to have_key('TempPath')
+                expect(json_response['LocalTempPath']).to eq(Dir.tmpdir)
                 expect(json_response['RemoteObject']).to have_key('ID')
                 expect(json_response['RemoteObject']).to have_key('GetURL')
                 expect(json_response['RemoteObject']).to have_key('StoreURL')
@@ -254,6 +268,18 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
       end
 
+      context 'when using a job-scoped runner token' do
+        before do
+          job.update!(runner_manager: create(:ci_runner_manager, runner: runner))
+        end
+
+        it 'fails to authorize artifacts posting' do
+          authorize_artifacts({}, headers.merge('Job-Scoped-Runner-Token' => ::Ci::JobScopedRunnerToken.encode(job)))
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
       it 'reject requests that did not go through gitlab-workhorse', :verify_workhorse_jwt do
         headers.delete(Gitlab::Workhorse::INTERNAL_API_REQUEST_HEADER)
 
@@ -281,7 +307,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         it 'tracks code_intelligence usage ping' do
           tracking_params = {
             event_names: 'i_source_code_code_intelligence',
-            start_date: Date.today.beginning_of_week,
+            start_date: Date.current.beginning_of_week,
             end_date: 1.week.from_now
           }
 
@@ -303,6 +329,14 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
       def authorize_artifacts_with_token_in_headers(params = {}, request_headers = headers_with_token, target_job = job)
         authorize_artifacts(params, request_headers, target_job)
       end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode' do
+        include_context 'with a job in a maintenance organization'
+
+        def request
+          authorize_artifacts_with_token_in_headers(filesize: 100)
+        end
+      end
     end
 
     describe 'POST /api/v4/jobs/:id/artifacts' do
@@ -317,7 +351,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
       end
 
       it_behaves_like 'rate limited endpoint', rate_limit_key: :runner_jobs_api do
-        let(:job2) { create(:ci_build, :running, user: user, project: project, pipeline: pipeline, runner_id: runner.id) }
+        let_it_be(:job2) { create(:ci_build, :running, user: user, project: project, pipeline: pipeline, runner_id: runner.id) }
 
         def request
           upload_artifacts(fixture_file_upload('spec/fixtures/banana_sample.gif', 'image/gif'), headers)
@@ -369,10 +403,6 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
         context 'when job has been erased' do
           let(:job) { create(:ci_build, erased_at: Time.now) }
-
-          before do
-            upload_artifacts(file_upload, headers)
-          end
 
           it 'responds with forbidden' do
             upload_artifacts(file_upload, headers)
@@ -532,7 +562,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
 
         context 'when setting an expire date' do
-          let(:default_artifacts_expire_in) {}
+          let(:default_artifacts_expire_in) { nil }
           let(:post_data) do
             { file: file_upload,
               expire_in: expire_in }
@@ -893,7 +923,8 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
             upload_artifacts(file_upload, headers_with_token, params)
 
-            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(response).to have_gitlab_http_status(:conflict)
+            expect(json_response['message']).to eq('another artifact of the same type already exists')
             expect(job.reload.job_artifacts_archive).to eq(existing_artifact)
           end
         end
@@ -947,6 +978,14 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           send_rewritten_field: true
         )
       end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode' do
+        include_context 'with a job in a maintenance organization'
+
+        def request
+          upload_artifacts(file_upload, headers_with_token)
+        end
+      end
     end
 
     describe 'GET /api/v4/jobs/:id/artifacts' do
@@ -970,7 +1009,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
       end
 
       it_behaves_like 'rate limited endpoint', rate_limit_key: :runner_jobs_api do
-        let(:job2) { create(:ci_build, :pending, user: user, project: project, pipeline: pipeline, runner_id: runner.id) }
+        let_it_be_with_reload(:job2) { create(:ci_build, :pending, user: user, project: project, pipeline: pipeline, runner_id: runner.id) }
 
         def request
           download_artifact
@@ -1013,7 +1052,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
               download_artifact
 
               expect(response).to have_gitlab_http_status(:ok)
-              expect(response.headers.to_h).to include download_headers
+              expect(response.headers).to include download_headers
             end
           end
 
@@ -1025,7 +1064,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
                 download_artifact(direct_download: false)
 
                 expect(response).to have_gitlab_http_status(:ok)
-                expect(response.headers.to_h).to include('Gitlab-Workhorse-Send-Data' => /send-url:/)
+                expect(response.headers).to include('Gitlab-Workhorse-Send-Data' => /send-url:/)
               end
             end
 
@@ -1035,6 +1074,39 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
                 expect(response).to have_gitlab_http_status(:found)
                 expect(response.headers).to include('Location')
+              end
+            end
+
+            context 'when proxy download is enabled and direct mode is allowed' do
+              before do
+                stub_artifacts_object_storage(proxy_download: true, allowed_download_modes: %w[proxy direct])
+              end
+
+              it 'redirects when download_mode=direct is requested' do
+                download_artifact(download_mode: 'direct')
+
+                expect(response).to have_gitlab_http_status(:found)
+                expect(response.headers).to include('Location')
+              end
+
+              it 'uses the workhorse send-url when download_mode is absent' do
+                download_artifact
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(response.headers).to include('Gitlab-Workhorse-Send-Data' => /send-url:/)
+              end
+            end
+
+            context 'when direct mode is not allowed' do
+              before do
+                stub_artifacts_object_storage(proxy_download: true, allowed_download_modes: %w[proxy])
+              end
+
+              it 'uses the workhorse send-url when download_mode=direct is requested' do
+                download_artifact(download_mode: 'direct')
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(response.headers).to include('Gitlab-Workhorse-Send-Data' => /send-url:/)
               end
             end
           end
@@ -1064,7 +1136,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
         context 'when using token belonging to the dependent job' do
           let!(:dependent_job) { create(:ci_build, :running, :dependent, user: user, pipeline: pipeline) }
-          let!(:job) { dependent_job.all_dependencies.first }
+          let(:job) { dependent_job.all_dependencies.first }
 
           let(:token) { dependent_job.token }
 
@@ -1077,18 +1149,40 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
             it_behaves_like 'unauthorized request'
           end
+
+          context 'when its own group is allowlisted with fine-grained permissions' do
+            before do
+              project.update!(ci_inbound_job_token_scope_enabled: true)
+              create(:ci_job_token_group_scope_link, source_project: project, target_group: group,
+                job_token_policies: %w[read_packages], default_permissions: false)
+            end
+
+            it_behaves_like 'successful artifact download'
+
+            context 'when ci_job_token_skip_group_entries_for_own_project is disabled' do
+              before do
+                stub_feature_flags(ci_job_token_skip_group_entries_for_own_project: false)
+              end
+
+              it 'responds with forbidden', :aggregate_failures do
+                download_artifact
+
+                expect(response).to have_gitlab_http_status(:forbidden)
+                expect(json_response['message']).to include('The following token permission is required: read_jobs')
+              end
+            end
+          end
         end
 
         context 'when using token belonging to another job created by another project member' do
           let!(:ci_build) { create(:ci_build, :running, :dependent, user: user, pipeline: pipeline) }
-          let!(:job) { ci_build.all_dependencies.first }
+          let(:job) { ci_build.all_dependencies.first }
 
-          let!(:another_dev) { create(:user) }
+          let_it_be(:another_dev) { create(:user, developer_of: project) }
 
           let(:token) { ci_build.token }
 
           before do
-            project.add_developer(another_dev)
             ci_build.update!(user: another_dev)
           end
 
@@ -1106,9 +1200,9 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
         context 'when using a token from a cross pipeline build' do
           let!(:ci_build) { create(:ci_build, :pending, :dependent, user: user, project: project, pipeline: pipeline) }
-          let!(:job) { ci_build.all_dependencies.first }
+          let(:job) { ci_build.all_dependencies.first }
 
-          let!(:options) do
+          let(:options) do
             {
               cross_dependencies: [
                 {
@@ -1121,7 +1215,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
             }
           end
 
-          let!(:cross_pipeline) { create(:ci_pipeline, project: project, child_of: pipeline) }
+          let_it_be(:cross_pipeline) { create(:ci_pipeline, project: project, child_of: pipeline) }
           let!(:cross_pipeline_build) { create(:ci_build, :running, project: project, user: user, options: options, pipeline: cross_pipeline) }
 
           let(:token) { cross_pipeline_build.token }
@@ -1135,9 +1229,9 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
         context 'when using a token from an unrelated project' do
           let!(:ci_build) { create(:ci_build, :running, :dependent, user: user, project: project, pipeline: pipeline) }
-          let!(:job) { ci_build.all_dependencies.first }
+          let(:job) { ci_build.all_dependencies.first }
 
-          let!(:unrelated_ci_build) { create(:ci_build, :running, user: create(:user)) }
+          let_it_be(:unrelated_ci_build) { create(:ci_build, :running, user: create(:user)) }
           let(:token) { unrelated_ci_build.token }
 
           it 'responds with forbidden' do
@@ -1193,6 +1287,19 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         job.reload
 
         get api("/jobs/#{job.id}/artifacts"), params: params, headers: request_headers
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode' do
+        include_context 'with a job in a maintenance organization'
+
+        let_it_be_with_reload(:job) do
+          create(:ci_build, :artifacts, :pending, user: user, project: project, pipeline: pipeline,
+            runner_id: runner.id)
+        end
+
+        def request
+          get api("/jobs/#{job.id}/artifacts"), params: { token: job.token }, headers: headers
+        end
       end
     end
   end

@@ -163,11 +163,22 @@ module Search
         if reset
           enabled_ns.last_rollout_failed_at = nil
         else
+          return if replicas_provisioned?(enabled_ns)
+
           enabled_ns.last_rollout_failed_at = Time.current.iso8601
-          enabled_ns.metadata['rollout_required_storage_bytes'] = namespace_plan[:namespace_required_storage_bytes]
+          # The plan's bytes are scaled by a fractional buffer factor, and the metadata schema only allows integers.
+          enabled_ns.metadata['rollout_required_storage_bytes'] = namespace_plan[:namespace_required_storage_bytes].ceil
         end
 
         enabled_ns.save!
+      end
+
+      # @note The previous rollout run may have provisioned this namespace after this plan read a lagging
+      #   database replica. Recording that stale failure would never be cleared, so check the primary.
+      def replicas_provisioned?(enabled_ns)
+        ::Gitlab::Database::LoadBalancing::SessionMap.current(Replica.load_balancer).use_primary do
+          enabled_ns.replicas.count >= enabled_ns.number_of_replicas
+        end
       end
     end
 

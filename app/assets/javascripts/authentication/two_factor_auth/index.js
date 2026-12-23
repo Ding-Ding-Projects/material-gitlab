@@ -1,6 +1,5 @@
-import Vue from 'vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
-import { renderLocalDateTime } from '~/lib/utils/datetime/timeago_utility';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { updateHistory, removeParams } from '~/lib/utils/url_utility';
 import RecoveryCodes from './components/recovery_codes.vue';
 import TwoFactorActionConfirm from './components/two_factor_action_confirm.vue';
@@ -16,22 +15,15 @@ export const initRecoveryCodes = () => {
 
   const { codes, redirectPath } = el.dataset;
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'RecoveryCodesRoot',
-    render(createElement) {
-      return createElement(RecoveryCodes, {
-        props: {
-          codes: JSON.parse(codes),
-          redirectPath,
-        },
-      });
+    component: RecoveryCodes,
+    props: {
+      codes: JSON.parse(codes),
+      redirectPath,
     },
   });
-};
-
-export const initTwoFactorGraceDeadline = () => {
-  document.querySelectorAll('.js-local-datetime').forEach(renderLocalDateTime);
 };
 
 export const initClose2faSuccessMessage = () => {
@@ -68,24 +60,20 @@ export const initTwoFactorConfirm = () => {
       variant,
     } = el.dataset;
 
-    // eslint-disable-next-line no-new
-    new Vue({
+    initVueApp({
       el,
       name: 'TwoFactorActionConfirmRoot',
-      render(createElement) {
-        return createElement(TwoFactorActionConfirm, {
-          props: {
-            modalTitle,
-            buttonText,
-            icon,
-            messages: JSON.parse(messages),
-            method,
-            passwordRequired: parseBoolean(passwordRequired),
-            path,
-            size,
-            variant,
-          },
-        });
+      component: TwoFactorActionConfirm,
+      props: {
+        modalTitle,
+        buttonText,
+        icon,
+        messages: JSON.parse(messages),
+        method,
+        passwordRequired: parseBoolean(passwordRequired),
+        path,
+        size,
+        variant,
       },
     });
   });
@@ -100,18 +88,15 @@ export const initEmailOtpConfirm = () => {
 
   const { helpText, disabled, emailOtpRequired, path } = el.dataset;
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'EmailOtpActionConfirmRoot',
-    render(createElement) {
-      return createElement(EmailOtpActionConfirm, {
-        props: {
-          helpText,
-          disabled: parseBoolean(disabled),
-          emailOtpRequired: parseBoolean(emailOtpRequired),
-          path,
-        },
-      });
+    component: EmailOtpActionConfirm,
+    props: {
+      helpText,
+      disabled: parseBoolean(disabled),
+      emailOtpRequired: parseBoolean(emailOtpRequired),
+      path,
     },
   });
 };

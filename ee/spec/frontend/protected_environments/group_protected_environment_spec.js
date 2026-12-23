@@ -1,5 +1,6 @@
 import { GlAvatar, GlPopover } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import waitForPromises from 'helpers/wait_for_promises';
 import Api from '~/api';
 import GroupProtectedEnvironment from 'ee/protected_environments/group_protected_environment.vue';
@@ -13,11 +14,13 @@ describe('ee/protected_environments/group_protected_environment.vue', () => {
   ];
   let wrapper;
 
+  useConfigurePathHelpers('/gitlab');
+
   const createGroup = (id) => ({
     id,
     name: `group ${id}`,
     full_name: `group / ${id}`,
-    web_url: `/group/${id}`,
+    full_path: `group/${id}`,
     avatar_url: `/group/${id}.jpg`,
   });
 
@@ -59,7 +62,7 @@ describe('ee/protected_environments/group_protected_environment.vue', () => {
     it('shows links to all groups', () => {
       DEFAULT_ACCESS.map((a) => createGroup(a.group_id)).forEach((group, index) => {
         const link = wrapper.findByRole('link', { name: group.full_name, hidden: true });
-        expect(link.attributes('href')).toBe(group.web_url);
+        expect(link.attributes('href')).toBe(`/gitlab/${group.full_path}`);
 
         const avatar = wrapper.findAllComponents(GlAvatar).wrappers[index];
 

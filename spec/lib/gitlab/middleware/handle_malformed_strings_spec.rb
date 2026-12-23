@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Middleware::HandleMalformedStrings do
   let(:invalid_string) { "mal\xC0formed" }
   let(:escaped_invalid_string) { "mal%c0formed" }
   let(:error_400) { [400, { 'Content-Type' => 'text/plain' }, ['Bad Request']] }
-  let(:app) { double(:app) }
+  let(:app) { instance_double(Proc) }
 
   subject { described_class.new(app) }
 
@@ -23,6 +23,54 @@ RSpec.describe Gitlab::Middleware::HandleMalformedStrings do
 
   def env_for(params = {})
     Rack::MockRequest.env_for('/', { params: params })
+  end
+
+  context 'with a malformed form body' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:truncated_multipart) { "--AaB03x\r\ncontent-disposition: form-data; name=\"name\"\r\n\r\nvalue" }
+    let(:form) { 'application/x-www-form-urlencoded' }
+    let(:multipart) { 'multipart/form-data; boundary=AaB03x' }
+
+    # rack_3 covers the Rack 3 path, where Rack raises its own errors before Rails wraps them.
+    where(:rack_3, :description, :body, :content_type) do
+      false | 'an invalid percent-encoding'     | 'name=%'                   | ref(:form)
+      false | 'a parameter type conflict'       | 'name[]=1&name[key]=2'     | ref(:form)
+      false | 'nesting that is too deep'        | "name#{'[a]' * 101}=1"     | ref(:form)
+      false | 'a truncated multipart body'      | ref(:truncated_multipart)  | ref(:multipart)
+      true  | 'an invalid percent-encoding'     | 'name=%'                   | ref(:form)
+      true  | 'a parameter type conflict'       | 'name[]=1&name[key]=2'     | ref(:form)
+      true  | 'nesting that is too deep'        | "name#{'[a]' * 101}=1"     | ref(:form)
+      true  | 'a truncated multipart body'      | ref(:truncated_multipart)  | ref(:multipart)
+    end
+
+    with_them do
+      before do
+        stub_const("#{described_class}::RACK_3", rack_3)
+      end
+
+      it 'rejects the request' do
+        env = Rack::MockRequest.env_for('/', method: 'POST', input: body, 'CONTENT_TYPE' => content_type)
+
+        expect(subject.call(env)).to eq error_400
+      end
+    end
+  end
+
+  it 'leaves the body params for the app' do
+    env = Rack::MockRequest.env_for('/', method: 'POST', params: { 'name' => 'value' })
+
+    subject.call(env)
+
+    expect(Rack::Request.new(env).POST).to eq('name' => 'value')
+  end
+
+  it 'leaves the input at the start for apps that read the raw body' do
+    env = Rack::MockRequest.env_for('/', method: 'POST', params: { 'name' => 'value' })
+
+    subject.call(env)
+
+    expect(env[Rack::RACK_INPUT].read).to eq('name=value')
   end
 
   context 'in the URL' do
@@ -224,9 +272,75 @@ RSpec.describe Gitlab::Middleware::HandleMalformedStrings do
     end
   end
 
-  it 'does not modify the env' do
-    env = env_for
+  context 'when request validation is disabled' do
+    before do
+      stub_env('DISABLE_REQUEST_VALIDATION', '1')
+    end
 
-    expect { subject.call(env) }.not_to change { env }
+    it 'does not reject malformed strings' do
+      env = env_for
+      env['PATH_INFO'] = "/someplace/witha#{null_byte}nullbyte"
+
+      expect(subject.call(env)).not_to eq error_400
+    end
+  end
+
+  # Rack 2 skips parsing the form in the request env, so stub the check to cover the Rack 3 path.
+  context 'when the form is parsed in the request env' do
+    before do
+      stub_const("#{described_class}::RACK_3", true)
+    end
+
+    it 'caches the parsed form and leaves the input at the start', :aggregate_failures do
+      env = Rack::MockRequest.env_for('/', method: 'POST', params: { 'name' => 'value' })
+
+      expect(subject.call(env)).not_to eq error_400
+      expect(env['rack.request.form_hash']).to eq('name' => 'value')
+      expect(env[Rack::RACK_INPUT].read).to eq('name=value')
+    end
+
+    it 'rewinds the input before the next reader' do
+      env = Rack::MockRequest.env_for('/', method: 'POST', params: { 'name' => 'value' })
+      # Simulate Rack 3, which reads the body without rewinding it. Rack 2 rewinds it itself.
+      allow_next_instance_of(Rack::Request) do |request|
+        allow(request).to receive(:POST) { env[Rack::RACK_INPUT].read && {} }
+      end
+
+      expect(ActionDispatch::Request).to receive(:new).and_wrap_original do |original, request_env|
+        expect(request_env[Rack::RACK_INPUT].pos).to eq(0)
+        original.call(request_env)
+      end
+
+      subject.call(env)
+    end
+
+    it 'accepts an input that cannot be rewound' do
+      env = Rack::MockRequest.env_for('/')
+      env[Rack::RACK_INPUT] = instance_double(StringIO, read: '', gets: nil, each: nil)
+
+      expect(subject.call(env)).not_to eq error_400
+    end
+  end
+
+  it 'only adds the Rack form parse results to the env' do
+    env = Rack::MockRequest.env_for('/', method: 'POST', params: { 'name' => 'value' })
+
+    expect { subject.call(env) }
+      .not_to change { env.reject { |key, _| key.start_with?('rack.request.') || key == Rack::RACK_TEMPFILES } }
+  end
+
+  it 'leaves the multipart params as Rack parsed them', :aggregate_failures do
+    boundary = 'AaB03x'
+    body = "--#{boundary}\r\ncontent-disposition: form-data; name=\"items[][name]\"\r\n\r\na\r\n" \
+      "--#{boundary}\r\ncontent-disposition: form-data; name=\"files[]\"; filename=\"f.txt\"\r\n" \
+      "content-type: text/plain\r\n\r\nhello\r\n--#{boundary}--\r\n"
+    env = Rack::MockRequest.env_for('/', method: 'PUT', input: body,
+      'CONTENT_TYPE' => "multipart/form-data; boundary=#{boundary}")
+
+    subject.call(env)
+    params = Rack::Request.new(env).POST
+
+    expect(params['items'].first).not_to be_a(ActiveSupport::HashWithIndifferentAccess)
+    expect(params['files'].first).not_to be_a(ActionDispatch::Http::UploadedFile)
   end
 end

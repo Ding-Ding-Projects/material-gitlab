@@ -24,6 +24,8 @@ RSpec.shared_examples 'value stream controller actions' do
     ]
   end
 
+  let_it_be(:auditor) { create(:user, :auditor) }
+
   def path_for(path_postfix)
     Rails.application.routes.url_helpers.polymorphic_path(path_prefix + Array(path_postfix), **params)
   end
@@ -50,6 +52,18 @@ RSpec.shared_examples 'value stream controller actions' do
     context 'when user is not a member' do
       it 'renders 404' do
         login_as(another_user)
+
+        request
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+  end
+
+  shared_examples 'modification authorization examples' do
+    context 'when user can read but not modify value streams' do
+      it 'renders 404' do
+        login_as(auditor)
 
         request
 
@@ -228,6 +242,7 @@ RSpec.shared_examples 'value stream controller actions' do
     end
 
     it_behaves_like 'authorization examples'
+    it_behaves_like 'modification authorization examples'
   end
 
   describe 'POST #create' do
@@ -274,6 +289,7 @@ RSpec.shared_examples 'value stream controller actions' do
     end
 
     it_behaves_like 'authorization examples'
+    it_behaves_like 'modification authorization examples'
   end
 
   describe 'DELETE #destroy' do
@@ -298,5 +314,6 @@ RSpec.shared_examples 'value stream controller actions' do
     end
 
     it_behaves_like 'authorization examples'
+    it_behaves_like 'modification authorization examples'
   end
 end

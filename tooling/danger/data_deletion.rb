@@ -89,7 +89,7 @@ module Tooling
       # Reads new-file line numbers from hunk headers; content matching is
       # ambiguous when the same line appears more than once.
       def added_deletion_line_numbers(filename)
-        patch = helper.git.diff_for_file(filename)&.patch
+        patch = helper.diff_for_file(filename)
         return [] unless patch
 
         line_numbers = []

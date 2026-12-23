@@ -2,6 +2,7 @@
 import { defineAsyncComponent } from 'vue';
 import { GlFilteredSearchToken, GlButton, GlLink, GlIcon, GlTooltipDirective } from '@gitlab/ui';
 import { isEmpty } from 'lodash-es';
+import { HTTP_STATUS_SERVICE_UNAVAILABLE } from '@gitlab/frontend-utils';
 import ApprovalCount from 'ee_else_ce/merge_requests/components/approval_count.vue';
 import { sprintf, __ } from '~/locale';
 import Api from '~/api';
@@ -11,12 +12,13 @@ import { fetchPolicies } from '~/lib/graphql';
 import { isPositiveInteger } from '~/lib/utils/number_utils';
 import { scrollUp } from '~/lib/utils/scroll_utils';
 import { getParameterByName, mergeUrlParams } from '~/lib/utils/url_utility';
-import { HTTP_STATUS_SERVICE_UNAVAILABLE } from '~/lib/utils/http_status';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
-import IssuableMilestone from '~/vue_shared/issuable/list/components/issuable_milestone.vue';
-import { DEFAULT_PAGE_SIZE, mergeRequestListTabs } from '~/vue_shared/issuable/list/constants';
+import IssuableList from '~/issuable/list/components/issuable_list_root.vue';
+import IssuableMilestone from '~/issuable/list/components/issuable_milestone.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
+import { DEFAULT_PAGE_SIZE, mergeRequestListTabs } from '~/issuable/list/constants';
 import {
   OPERATORS_IS,
   OPERATORS_IS_NOT,
@@ -61,6 +63,11 @@ import {
   TOKEN_TYPE_MERGED_BEFORE,
   TOKEN_TITLE_MERGED_AFTER,
   TOKEN_TYPE_MERGED_AFTER,
+  OPERATORS_AFTER_BEFORE,
+  TOKEN_TITLE_CREATED,
+  TOKEN_TYPE_CREATED,
+  TOKEN_TITLE_UPDATED,
+  TOKEN_TYPE_UPDATED,
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import {
   convertToApiParams,
@@ -94,18 +101,26 @@ import EmptyState from './empty_state.vue';
 import MergeRequestByEmail from './merge_request_by_email.vue';
 import DiscussionsBadge from './discussions_badge.vue';
 
-const UserToken = () => import('~/vue_shared/components/filtered_search_bar/tokens/user_token.vue');
-const BranchToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/branch_token.vue');
-const MilestoneToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/milestone_token.vue');
-const LabelToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/label_token.vue');
-const ReleaseToken = () => import('./tokens/release_client_search_token.vue');
-const EnvironmentToken = () => import('./tokens/environment_token.vue');
-const EmojiToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/emoji_token.vue');
-const DateToken = () => import('~/vue_shared/components/filtered_search_bar/tokens/date_token.vue');
+const UserToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/user_token.vue'),
+);
+const BranchToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/branch_token.vue'),
+);
+const MilestoneToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/milestone_token.vue'),
+);
+const LabelToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/label_token.vue'),
+);
+const ReleaseToken = defineAsyncComponent(() => import('./tokens/release_client_search_token.vue'));
+const EnvironmentToken = defineAsyncComponent(() => import('./tokens/environment_token.vue'));
+const EmojiToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/emoji_token.vue'),
+);
+const DateToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/date_token.vue'),
+);
 
 function cacheIsExpired(cacheAge, compareTo = Date.now()) {
   return cacheAge + BRANCH_LIST_REFRESH_INTERVAL <= compareTo;
@@ -121,7 +136,9 @@ export default {
     GlButton,
     GlLink,
     GlIcon,
+    IndexLayout,
     IssuableList,
+    PanelActionsPortal,
     CiIcon,
     MergeRequestStatistics,
     MergeRequestMoreActionsDropdown,
@@ -263,6 +280,14 @@ export default {
         ...this.pageParams,
         ...this.apiFilterParams,
         maxCount: MAX_COUNT,
+        search: this.searchQuery,
+      };
+    },
+    csvExportVariables() {
+      return {
+        fullPath: this.fullPath,
+        state: this.state,
+        ...this.apiFilterParams,
         search: this.searchQuery,
       };
     },
@@ -454,6 +479,22 @@ export default {
           unique: true,
           environmentsEndpoint: this.environmentNamesPath,
         },
+        {
+          type: TOKEN_TYPE_CREATED,
+          title: TOKEN_TITLE_CREATED,
+          icon: 'history',
+          token: DateToken,
+          operators: OPERATORS_AFTER_BEFORE,
+          unique: true,
+        },
+        {
+          type: TOKEN_TYPE_UPDATED,
+          title: TOKEN_TITLE_UPDATED,
+          icon: 'history',
+          token: DateToken,
+          operators: OPERATORS_AFTER_BEFORE,
+          unique: true,
+        },
         this.state === STATUS_MERGED && {
           type: TOKEN_TYPE_MERGED_BEFORE,
           title: TOKEN_TITLE_MERGED_BEFORE,
@@ -608,12 +649,24 @@ export default {
     this.autocompleteCache = new AutocompleteCache();
   },
   mounted() {
-    issuableEventHub.$on('issuables:toggleBulkEdit', this.toggleBulkEditSidebar);
+    issuableEventHub.$on('toggle-bulk-edit', this.toggleBulkEditSidebar);
+    window.addEventListener('pageshow', this.onPageShow);
   },
-  beforeDestroy() {
-    issuableEventHub.$off('issuables:toggleBulkEdit', this.toggleBulkEditSidebar);
+  beforeUnmount() {
+    issuableEventHub.$off('toggle-bulk-edit', this.toggleBulkEditSidebar);
+    window.removeEventListener('pageshow', this.onPageShow);
   },
   methods: {
+    // A back/forward cache restore re-renders the list with stale data.
+    onPageShow(event) {
+      if (!event.persisted) {
+        return;
+      }
+
+      this.$apollo.queries.mergeRequests.refetch();
+      this.$apollo.queries.mergeRequestApprovals.refetch();
+      this.$apollo.queries.mergeRequestCounts.refetch();
+    },
     getBranchPath(branchType = 'other') {
       const typeUrls = {
         source: this.mergeRequestSourceBranchesPath,
@@ -813,13 +866,13 @@ export default {
         this.hasInitBulkEdit = true;
       }
 
-      issuableEventHub.$emit('issuables:enableBulkEdit');
+      issuableEventHub.$emit('enable-bulk-edit');
     },
     handleUpdateLegacyBulkEdit() {
       // If "select all" checkbox was checked, wait for all checkboxes
       // to be checked before updating IssuableBulkUpdateSidebar class
       this.$nextTick(() => {
-        issuableEventHub.$emit('issuables:updateBulkEdit');
+        issuableEventHub.$emit('update-bulk-edit');
       });
     },
     targetBranchTooltip(mergeRequest) {
@@ -840,7 +893,43 @@ export default {
 </script>
 
 <template>
-  <div>
+  <index-layout :heading="__('Merge requests')" page-heading-sr-only>
+    <panel-actions-portal v-if="hasAnyMergeRequests">
+      <gl-button
+        v-if="newMergeRequestPath"
+        variant="confirm"
+        size="small"
+        :href="newMergeRequestPath"
+        data-testid="new-merge-request-button"
+        data-event-tracking="click_new_merge_request_list"
+      >
+        {{ $options.i18n.newMergeRequest }}
+      </gl-button>
+
+      <new-resource-dropdown
+        v-if="showNewResourceDropdown"
+        resource-type="merge-request"
+        :group-id="namespaceId"
+        :query-variables="resourceDropdownQueryVariables"
+        size="small"
+        with-local-storage
+      />
+
+      <gl-button
+        v-if="mergeTrainsPath"
+        :href="mergeTrainsPath"
+        data-testid="merge-trains"
+        category="tertiary"
+        size="small"
+      >
+        {{ __('Merge trains') }}
+      </gl-button>
+
+      <merge-request-more-actions-dropdown
+        :count="currentTabCount"
+        :export-variables="csvExportVariables"
+      />
+    </panel-actions-portal>
     <issuable-list
       v-if="hasAnyMergeRequests"
       :namespace="fullPath"
@@ -881,16 +970,8 @@ export default {
       <template #nav-actions>
         <div class="gl-flex gl-gap-3">
           <gl-button
-            v-if="mergeTrainsPath"
-            :href="mergeTrainsPath"
-            data-testid="merge-trains"
-            variant="link"
-            class="gl-mr-3"
-          >
-            {{ __('Merge trains') }}
-          </gl-button>
-          <gl-button
             v-if="canBulkUpdate"
+            size="small"
             class="gl-grow"
             :disabled="isBulkEditButtonDisabled"
             data-testid="bulk-edit"
@@ -898,26 +979,6 @@ export default {
           >
             {{ __('Bulk edit') }}
           </gl-button>
-
-          <gl-button
-            v-if="newMergeRequestPath"
-            variant="confirm"
-            :href="newMergeRequestPath"
-            data-testid="new-merge-request-button"
-            data-event-tracking="click_new_merge_request_list"
-          >
-            {{ $options.i18n.newMergeRequest }}
-          </gl-button>
-
-          <new-resource-dropdown
-            v-if="showNewResourceDropdown"
-            resource-type="merge-request"
-            :group-id="namespaceId"
-            :query-variables="resourceDropdownQueryVariables"
-            with-local-storage
-          />
-
-          <merge-request-more-actions-dropdown :count="currentTabCount" />
         </div>
       </template>
 
@@ -987,7 +1048,7 @@ export default {
       <template #pipeline-status="{ issuable = {} }">
         <li
           v-if="issuable.headPipeline && issuable.headPipeline.detailedStatus"
-          class="issuable-pipeline-status !gl-mr-0 gl-hidden @sm/panel:gl-flex"
+          class="!gl-mr-0 gl-hidden @sm/panel:gl-flex"
         >
           <ci-icon :status="issuable.headPipeline.detailedStatus" use-link show-tooltip />
         </li>
@@ -1017,5 +1078,5 @@ export default {
       v-if="initialEmail && hasAnyMergeRequests"
       class="gl-pb-7 gl-pt-5 gl-text-center"
     />
-  </div>
+  </index-layout>
 </template>

@@ -85,9 +85,9 @@ RSpec.describe Namespaces::Export::DetailedDataService, feature_category: :syste
           [
             row_data(1, sub_group_1, sub_group_1, sub_group_1_owner_2),
             row_data(0, sub_group_1, group, group_owner_1),
-            row_data(2, sub_group_1,  group, group_developer_3),
-            row_data(4, sub_group_1,  shared_group, shared_maintainer_5),
-            row_data(5, sub_group_1,  shared_group, shared_maintainer_6)
+            row_data(2, sub_group_1, group, group_developer_3),
+            row_data(4, sub_group_1, shared_group, shared_maintainer_5),
+            row_data(5, sub_group_1, shared_group, shared_maintainer_6)
           ]
         end
 

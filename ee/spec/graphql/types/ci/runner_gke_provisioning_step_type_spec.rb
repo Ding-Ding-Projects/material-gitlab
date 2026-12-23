@@ -12,4 +12,11 @@ RSpec.describe GitlabSchema.types['CiRunnerGkeProvisioningStep'], feature_catego
 
     expect(described_class).to include_graphql_fields(*expected_fields)
   end
+
+  it 'declares the permission its resolver checks for the user' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[provision_gke_runner])
+  end
 end

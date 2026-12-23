@@ -24,10 +24,22 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
     GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::SecretsManager
   end
 
+  let(:flex_offline_class) do
+    GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::FlexOffline
+  end
+
+  let(:orbit_promo_class) do
+    GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::OrbitPromo
+  end
+
   describe '::PROVISION_SERVICES' do
     it 'includes the defined add-on provision services' do
       expect(described_class::PROVISION_SERVICES).to match_array(
-        [duo_exclusive_class, self_hosted_dap_class, duo_core_class, gitlab_credits_class, secrets_manager_class]
+        [
+          duo_exclusive_class, self_hosted_dap_class, duo_core_class,
+          gitlab_credits_class, secrets_manager_class, flex_offline_class,
+          orbit_promo_class
+        ]
       )
     end
   end
@@ -41,7 +53,9 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
         self_hosted_dap_class,
         duo_core_class,
         gitlab_credits_class,
-        secrets_manager_class
+        secrets_manager_class,
+        flex_offline_class,
+        orbit_promo_class
       ]
     end
 

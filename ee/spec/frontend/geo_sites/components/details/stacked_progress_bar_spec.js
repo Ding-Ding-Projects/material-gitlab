@@ -30,18 +30,26 @@ describe('StackedProgressBarComponent', () => {
       expect(wrapper.classes()).toContain('stacked-progress-bar');
     });
 
-    it('renders empty state when count is unavailable', () => {
-      createComponent({ totalCount: 0, successCount: 0, failureCount: 0 });
+    describe('when count is unavailable', () => {
+      beforeEach(() => {
+        createComponent({ totalCount: 0, successCount: 0, failureCount: 0 });
+      });
 
-      expect(findUnavailableBar()).not.toBeUndefined();
+      it('renders empty state', () => {
+        expect(findUnavailableBar().exists()).toBe(true);
+      });
     });
 
-    it('renders bar elements when count is available', () => {
-      createComponent();
+    describe('when count is available', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findSuccessBar().exists()).toBe(true);
-      expect(findNeutralBar().exists()).toBe(true);
-      expect(findFailureBar().exists()).toBe(true);
+      it('renders bar elements', () => {
+        expect(findSuccessBar().exists()).toBe(true);
+        expect(findNeutralBar().exists()).toBe(true);
+        expect(findFailureBar().exists()).toBe(true);
+      });
     });
 
     describe('getPercent', () => {
@@ -53,16 +61,24 @@ describe('StackedProgressBarComponent', () => {
         expect(findFailureBar().text()).toBe('10%');
       });
 
-      it('returns percentage with decimal place when decimal is greater than 1', () => {
-        createComponent({ successCount: 67 });
+      describe('when decimal is greater than 1', () => {
+        beforeEach(() => {
+          createComponent({ successCount: 67 });
+        });
 
-        expect(findSuccessBar().text()).toBe('1.3%');
+        it('returns percentage with decimal place', () => {
+          expect(findSuccessBar().text()).toBe('1.3%');
+        });
       });
 
-      it('returns percentage as `< 1%` from provided count based on `totalCount` when evaluated value is less than 1', () => {
-        createComponent({ successCount: 10 });
+      describe('when evaluated value is less than 1', () => {
+        beforeEach(() => {
+          createComponent({ successCount: 10 });
+        });
 
-        expect(findSuccessBar().text()).toBe('< 1%');
+        it('returns percentage as `< 1%` from provided count based on `totalCount`', () => {
+          expect(findSuccessBar().text()).toBe('< 1%');
+        });
       });
 
       it('returns not available if totalCount is falsy', () => {
@@ -71,10 +87,14 @@ describe('StackedProgressBarComponent', () => {
         expect(findUnavailableBar().text()).toBe('Not available');
       });
 
-      it('returns 99.9% when numbers are extreme decimals', () => {
-        createComponent({ totalCount: 1000000 });
+      describe('when numbers are extreme decimals', () => {
+        beforeEach(() => {
+          createComponent({ totalCount: 1000000 });
+        });
 
-        expect(findNeutralBar().text()).toBe('99.9%');
+        it('returns 99.9%', () => {
+          expect(findNeutralBar().text()).toBe('99.9%');
+        });
       });
     });
 

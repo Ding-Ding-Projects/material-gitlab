@@ -10,13 +10,6 @@ export default {
     actionSecondary: {
       text: s__('ScanExecutionPolicy|Back to edit policy'),
     },
-    title: s__('ScanExecutionPolicy|Potential overload for infrastructure'),
-    footerTitle: s__(
-      'ScanExecutionPolicy|Are you sure you want to create merge request for this policy?',
-    ),
-    content: s__(
-      'ScanExecutionPolicy|This scan execution policy will generate a large number of pipelines, which can have a significant performance impact. To reduce potential performance issues, consider creating separate policies for smaller subsets of projects.',
-    ),
   },
   name: 'OverloadWarningModal',
   components: {
@@ -46,14 +39,24 @@ export default {
     modal-id="overload-warning-modal"
     :action-primary="$options.i18n.actionPrimary"
     :action-secondary="$options.i18n.actionSecondary"
-    :title="$options.i18n.title"
+    :title="s__('ScanExecutionPolicy|Potential overload for infrastructure')"
     :visible="visible"
     @change="cancel"
     @canceled="cancel"
     @secondary="cancel"
     @primary="confirm"
   >
-    <p>{{ $options.i18n.content }}</p>
-    <p class="gl-font-bold">{{ $options.i18n.footerTitle }}</p>
+    <p>
+      {{
+        s__(
+          'ScanExecutionPolicy|This scan execution policy will generate a large number of pipelines, which can have a significant performance impact. To reduce potential performance issues, consider creating separate policies for smaller subsets of projects.',
+        )
+      }}
+    </p>
+    <p class="gl-font-bold">
+      {{
+        s__('ScanExecutionPolicy|Are you sure you want to create merge request for this policy?')
+      }}
+    </p>
   </gl-modal>
 </template>

@@ -20,7 +20,7 @@ module Resolvers
 
           project_ids = group.all_project_ids
 
-          return { passed: 0, failed: 0, pending: 0 } unless project_ids.any?
+          return { passed: 0, failed: 0, pending: 0, not_applicable: 0 } unless project_ids.any?
 
           stats = ::ComplianceManagement::ComplianceFramework::ProjectRequirementComplianceStatus
                     .coverage_statistics(project_ids)
@@ -28,7 +28,8 @@ module Resolvers
           {
             passed: stats[:passed],
             failed: stats[:failed],
-            pending: stats[:pending]
+            pending: stats[:pending],
+            not_applicable: stats[:not_applicable]
           }
         end
       end

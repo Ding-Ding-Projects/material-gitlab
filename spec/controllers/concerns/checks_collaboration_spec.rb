@@ -19,9 +19,6 @@ RSpec.describe ChecksCollaboration do
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
-      allow(helper).to receive(:can?) do |user, ability, subject|
-        Ability.allowed?(user, ability, subject)
-      end
     end
 
     it 'is true if the user can push to the project' do

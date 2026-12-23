@@ -6,6 +6,7 @@ import { WORKSPACE_STATES, CLICK_OPEN_WORKSPACE_BUTTON_EVENT_NAME } from '../con
 const trackingMixin = InternalEvents.mixin();
 
 export default {
+  name: 'OpenWorkspaceButton',
   components: {
     GlButton,
   },

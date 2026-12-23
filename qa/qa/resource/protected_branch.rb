@@ -26,6 +26,10 @@ module QA
         end
       end
 
+      def self.unprotect_via_api!(&block)
+        remove_via_api!(&block)
+      end
+
       def initialize
         @new_branch = true
         @branch_name = 'test/branch'
@@ -64,10 +68,6 @@ module QA
         populate_new_branch_if_required
 
         super
-      end
-
-      def self.unprotect_via_api!(&block)
-        remove_via_api!(&block)
       end
 
       # Remove the branch protection after confirming that it exists

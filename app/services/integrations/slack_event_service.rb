@@ -6,6 +6,10 @@ module Integrations
   class SlackEventService
     URL_VERIFICATION_EVENT = 'url_verification'
 
+    MESSAGE_EVENT = 'message'
+    DM_CHANNEL_TYPES = %w[im].freeze
+    GROUP_DM_CHANNEL_TYPE = 'mpim'
+
     UnknownEventError = Class.new(StandardError)
 
     def initialize(params)
@@ -40,16 +44,30 @@ module Integrations
     end
 
     def routable_event?
-      route_in_request? || route_to_event_worker?
+      route_in_request? || group_dm_message? || route_to_event_worker?
     end
 
     def route_to_event_worker?
+      return dm_message? if slack_event == MESSAGE_EVENT
+
       SlackEventWorker.event?(slack_event)
+    end
+
+    def dm_message?
+      DM_CHANNEL_TYPES.include?(params.dig(:event, :channel_type))
+    end
+
+    # Group DMs only run GitLab Duo through `app_mention`. Installs whose manifest still
+    # subscribes to `message.mpim` keep sending every message, so drop them here instead
+    # of queueing a job or reporting an unknown event.
+    def group_dm_message?
+      slack_event == MESSAGE_EVENT && params.dig(:event, :channel_type) == GROUP_DM_CHANNEL_TYPE
     end
 
     # Returns a payload for the service response.
     def route_event
       return SlackEvents::UrlVerificationService.new(params).execute if route_in_request?
+      return {} if group_dm_message?
 
       SlackEventWorker.perform_async(slack_event: slack_event, params: params)
 

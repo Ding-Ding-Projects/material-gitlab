@@ -27,11 +27,11 @@ RSpec.describe 'Query.project(fullPath).pipeline(iid).dastProfile',
 
   let(:dast_profile_data) { graphql_data_at(:project, :pipeline, :dast_profile) }
 
-  subject { post_graphql(query, current_user: current_user) }
+  subject(:post_query) { post_graphql(query, current_user: current_user) }
 
   context 'when feature is not licensed' do
     it 'does not return dast profile data' do
-      subject
+      post_query
 
       expect(dast_profile_data).to be_nil
     end
@@ -48,7 +48,7 @@ RSpec.describe 'Query.project(fullPath).pipeline(iid).dastProfile',
       end
 
       it 'returns the dast profile data' do
-        subject
+        post_query
 
         expect(dast_profile_data['name']).to eq(dast_profile.name)
       end
@@ -60,13 +60,13 @@ RSpec.describe 'Query.project(fullPath).pipeline(iid).dastProfile',
 
         create_list(:ci_pipeline, 5, :failed, project: project, dast_profile: dast_profile)
 
-        expect { subject }.not_to exceed_query_limit(control)
+        expect { post_query }.not_to exceed_query_limit(control)
       end
     end
 
     context 'when user is not member of the project' do
       it 'does not return dast profile data' do
-        subject
+        post_query
 
         expect(dast_profile_data).to be_nil
       end
@@ -74,9 +74,44 @@ RSpec.describe 'Query.project(fullPath).pipeline(iid).dastProfile',
 
     context 'when feature flag is not enabled' do
       it 'returns the dast profile data' do
-        subject
+        post_query
 
         expect(dast_profile_data).to be_nil
+      end
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      before_all do
+        project.add_developer(current_user)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:read_project, :read_pipeline, :read_on_demand_dast_scan]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        [:read_project, :read_pipeline] do
+        let(:parent_data_path) { %i[project pipeline] }
+        let(:field_data_path) { %i[project pipeline dast_profile] }
+      end
+
+      context 'with read_project, read_pipeline and read_on_demand_dast_scan' do
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+            permissions: [:read_project, :read_pipeline, :read_on_demand_dast_scan].map do |permission|
+              ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+            end)
+        end
+
+        it 'returns the dast profile data', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(dast_profile_data['id']).to eq(dast_profile.to_global_id.to_s)
+        end
       end
     end
   end

@@ -30,11 +30,9 @@ module GitlabSubscriptions
     def next_term_start_date_request
       response = client.subscription_next_term_start_date(namespace.id)
 
-      if response[:success]
-        response[:next_term_start_date].present?
-      else
-        nil
-      end
+      return unless response[:success]
+
+      response[:next_term_start_date].present?
     end
 
     def cache

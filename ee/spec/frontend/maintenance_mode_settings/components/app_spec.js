@@ -53,7 +53,7 @@ describe('MaintenanceModeSettingsApp', () => {
       expect(findGlFormTextarea().attributes('value')).toBe('test message');
     });
 
-    it('properly calls updateApplicationSettings when the form is updated and submitted', async () => {
+    it('properly calls updateApplicationSettings after the form is updated and submitted', async () => {
       findGlFormTextarea().vm.$emit('input', '');
       findGlToggle().vm.$emit('change', false);
       await nextTick();
@@ -90,7 +90,7 @@ describe('MaintenanceModeSettingsApp', () => {
       expect(findGlFormTextarea().exists()).toBe(false);
     });
 
-    it('properly calls updateApplicationSettings when the form is updated and submitted', async () => {
+    it('properly calls updateApplicationSettings after the form is updated and submitted', async () => {
       findGlToggle().vm.$emit('change', true);
       await nextTick();
 
@@ -177,22 +177,30 @@ describe('MaintenanceModeSettingsApp', () => {
       );
     });
 
-    it('when empty the character count reads 255 characters remaining.', () => {
+    it('reads 255 characters remaining if the banner message is empty', () => {
       expect(wrapper.findByText('255 characters remaining.').exists()).toBe(true);
     });
 
-    it('when exactly 255 characters the character counter reads 0 characters remaining.', async () => {
-      findGlFormTextarea().vm.$emit('input', 'a'.repeat(255));
-      await nextTick();
+    describe('when the banner message is exactly 255 characters', () => {
+      beforeEach(async () => {
+        findGlFormTextarea().vm.$emit('input', 'a'.repeat(255));
+        await nextTick();
+      });
 
-      expect(wrapper.findByText('0 characters remaining.').exists()).toBe(true);
+      it('reads 0 characters remaining', () => {
+        expect(wrapper.findByText('0 characters remaining.').exists()).toBe(true);
+      });
     });
 
-    it('when 1 character over 255 characters the character counter reads 1 character over limit.', async () => {
-      findGlFormTextarea().vm.$emit('input', 'a'.repeat(256));
-      await nextTick();
+    describe('when the banner message is 1 character over 255 characters', () => {
+      beforeEach(async () => {
+        findGlFormTextarea().vm.$emit('input', 'a'.repeat(256));
+        await nextTick();
+      });
 
-      expect(wrapper.findByText('1 character over limit.').exists()).toBe(true);
+      it('reads 1 character over limit', () => {
+        expect(wrapper.findByText('1 character over limit.').exists()).toBe(true);
+      });
     });
   });
 });

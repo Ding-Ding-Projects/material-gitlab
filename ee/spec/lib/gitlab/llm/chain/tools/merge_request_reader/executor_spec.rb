@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::MergeRequestReader::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::MergeRequestReader::Executor, feature_category: :chat_engine do
   RSpec.shared_examples 'success response' do
     it 'returns success response' do
       ai_request = double
@@ -38,10 +38,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::MergeRequestReader::Executor, feature_
     it 'returns tool name' do
       expect(described_class::NAME).to eq('MergeRequestReader')
     end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('Merge Request Search')
-    end
   end
 
   describe '#description' do
@@ -70,8 +66,13 @@ RSpec.describe Gitlab::Llm::Chain::Tools::MergeRequestReader::Executor, feature_
     end
 
     context 'when merge request is identified' do
-      let_it_be(:merge_request1) { create(:merge_request, source_project: project, source_branch: 'branch-1') }
-      let_it_be(:merge_request2) { create(:merge_request, source_project: project, source_branch: 'branch-2') }
+      let_it_be(:merge_request1) do
+        create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'branch-1')
+      end
+
+      let_it_be(:merge_request2) do
+        create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'branch-2')
+      end
 
       let(:ai_request_double) { instance_double(Gitlab::Llm::Chain::Requests::AiGateway) }
 
@@ -178,7 +179,9 @@ RSpec.describe Gitlab::Llm::Chain::Tools::MergeRequestReader::Executor, feature_
 
           context 'when multiple merge requests are identified' do
             let_it_be(:project) { create(:project, group: group) }
-            let_it_be(:merge_request3) { create(:merge_request, iid: merge_request2.iid, source_project: project) }
+            let_it_be(:merge_request3) do
+              create(:merge_request, :skip_diff_creation, iid: merge_request2.iid, source_project: project)
+            end
 
             let(:identifier) { merge_request2.iid }
             let(:ai_response) { "iid\", \"ResourceIdentifier\": #{identifier}}" }

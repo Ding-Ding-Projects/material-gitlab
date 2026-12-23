@@ -11,7 +11,7 @@ module Ci
     end
 
     def get_report(pipeline)
-      pipeline&.metrics_report
+      pipeline&.accessible_metrics_reports(current_user)
     end
   end
 end

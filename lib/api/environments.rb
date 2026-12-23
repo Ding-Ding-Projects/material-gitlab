@@ -3,7 +3,11 @@
 module API
   # Environments RESTfull API endpoints
   class Environments < ::API::Base
+    include ::API::Concerns::McpAccess
     include PaginationParams
+    include APIGuard
+
+    allow_mcp_access_read
 
     environments_tags = %w[environments]
     before { authenticate! }
@@ -12,9 +16,25 @@ module API
     urgency :low
 
     MIN_SEARCH_LENGTH = 3
+    MCP_ENVIRONMENT_FIELDS = %w[id name state tier external_url updated_at].freeze
+    MCP_ENVIRONMENT_DETAIL_FIELDS = (MCP_ENVIRONMENT_FIELDS + %w[
+      last_deployment.id last_deployment.iid last_deployment.ref last_deployment.sha
+      last_deployment.status last_deployment.updated_at
+    ]).freeze
+
+    helpers do
+      def render_environment_delete_error!(response)
+        case response.reason
+        when :throttled then too_many_requests!(response.message)
+        when :incomplete then conflict!(response.message)
+        when :not_stopped then forbidden!(response.message)
+        else unprocessable_entity!(response.message)
+        end
+      end
+    end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all environments' do
@@ -29,14 +49,26 @@ module API
       end
       params do
         use :pagination
-        optional :name, type: String, desc: 'Return the environment with this name. Mutually exclusive with search'
-        optional :search, type: String, desc: "Return list of environments matching the search criteria. Mutually exclusive with name. Must be at least #{MIN_SEARCH_LENGTH} characters."
+        optional :name, type: String, desc: 'Return the environment with this name.'
+        optional :search,
+          type: String,
+          desc: 'Return environments with a name that starts with this value. The match is case-insensitive. ' \
+            'For environments in a folder, also match the name without the folder prefix. ' \
+            'Characters such as `%`, `_`, and `*` match only themselves. ' \
+            "Must be at least #{MIN_SEARCH_LENGTH} characters. Cannot be used with `name`."
         optional :states,
           type: String,
           values: Environment.valid_states.map(&:to_s),
-          desc: 'List all environments that match a specific state. Accepted values: `available`, `stopping`, or `stopped`. If no state value given, returns all environments'
+          desc: 'Filter environments by state. If omitted, returns all environments.'
         mutually_exclusive :name, :search, message: 'cannot be used together'
       end
+      route_setting :mcp,
+        tool_name: :list_environments,
+        toolset: :ci,
+        params: [:id, :name, :search, :states, :page, :per_page],
+        response_fields: MCP_ENVIRONMENT_FIELDS,
+        annotations: { title: 'List environments', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+        resource_name: "project"
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :read_environment, boundary_type: :project,
         job_token_policies: :read_environments,
@@ -64,15 +96,15 @@ module API
         tags environments_tags
       end
       params do
-        requires :name, type: String, desc: 'The name of the environment'
-        optional :external_url, type: String, desc: 'Place to link to for this environment'
+        requires :name, type: String, desc: 'Name of the environment.'
+        optional :external_url, type: String, desc: 'URL to link to for the environment.'
         optional :slug, absence: { message: "is automatically generated and cannot be changed" }, documentation: { hidden: true }
-        optional :tier, type: String, values: Environment.tiers.keys, desc: 'The tier of the new environment. Allowed values are `production`, `staging`, `testing`, `development`, and `other`'
-        optional :cluster_agent_id, type: Integer, desc: 'The ID of the Cluster Agent to associate with this environment'
-        optional :kubernetes_namespace, type: String, desc: 'The Kubernetes namespace to associate with this environment'
-        optional :flux_resource_path, type: String, desc: 'The Flux resource path to associate with this environment'
-        optional :description, type: String, desc: 'The description of the environment'
-        optional :auto_stop_setting, type: String, values: Environment.auto_stop_settings.keys, desc: 'The auto stop setting for the environment. Allowed values are `always` and `with_action`'
+        optional :tier, type: String, values: Environment.tiers.keys, desc: 'Tier of the environment.'
+        optional :cluster_agent_id, type: Integer, desc: 'ID of the cluster agent to associate with the environment. When updating an environment, set to `null` to remove it.'
+        optional :kubernetes_namespace, type: String, desc: 'Kubernetes namespace to associate with the environment. When updating an environment, set to `null` to remove it.'
+        optional :flux_resource_path, type: String, desc: 'Flux resource path to associate with the environment. Must be the full resource path, for example `helm.toolkit.fluxcd.io/v2/namespaces/gitlab-agent/helmreleases/gitlab-agent`. When updating an environment, set to `null` to remove it.'
+        optional :description, type: String, desc: 'Description of the environment.'
+        optional :auto_stop_setting, type: String, values: Environment.auto_stop_settings.keys, desc: 'Auto stop setting for the environment. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/428625) in GitLab 17.8.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :create_environment, boundary_type: :project,
@@ -110,15 +142,15 @@ module API
         tags environments_tags
       end
       params do
-        requires :environment_id, type: Integer,  desc: 'The ID of the environment'
-        optional :external_url,   type: String,   desc: 'The new URL on which this deployment is viewable'
+        requires :environment_id, type: Integer,  desc: 'ID of the environment.'
+        optional :external_url,   type: String,   desc: 'New URL to link to for the environment.'
         optional :slug, absence: { message: "is automatically generated and cannot be changed" }, documentation: { hidden: true }
-        optional :tier, type: String, values: Environment.tiers.keys, desc: 'The tier of the new environment. Allowed values are `production`, `staging`, `testing`, `development`, and `other`'
-        optional :cluster_agent_id, type: Integer, desc: 'The ID of the Cluster Agent to associate with this environment'
-        optional :kubernetes_namespace, type: String, desc: 'The Kubernetes namespace to associate with this environment'
-        optional :flux_resource_path, type: String, desc: 'The Flux resource path to associate with this environment'
-        optional :description, type: String, desc: 'The description of the environment'
-        optional :auto_stop_setting, type: String, values: Environment.auto_stop_settings.keys, desc: 'The auto stop setting for the environment. Allowed values are `always` and `with_action`'
+        optional :tier, type: String, values: Environment.tiers.keys, desc: 'Tier of the environment.'
+        optional :cluster_agent_id, type: Integer, desc: 'ID of the cluster agent to associate with the environment. When updating an environment, set to `null` to remove it.'
+        optional :kubernetes_namespace, type: String, desc: 'Kubernetes namespace to associate with the environment. When updating an environment, set to `null` to remove it.'
+        optional :flux_resource_path, type: String, desc: 'Flux resource path to associate with the environment. Must be the full resource path, for example `helm.toolkit.fluxcd.io/v2/namespaces/gitlab-agent/helmreleases/gitlab-agent`. When updating an environment, set to `null` to remove it.'
+        optional :description, type: String, desc: 'Description of the environment.'
+        optional :auto_stop_setting, type: String, values: Environment.auto_stop_settings.keys, desc: 'Auto stop setting for the environment. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/428625) in GitLab 17.8.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :update_environment, boundary_type: :project,
@@ -156,7 +188,8 @@ module API
       end
 
       desc 'Schedule multiple stopped review apps for deletion' do
-        detail 'Schedules multiple stopped review apps for deletion. The deletion is performed after 1 week. By ' \
+        detail 'Schedules multiple stopped review apps for deletion. Only stopped environments in the review app ' \
+          'folder are scheduled. The deletion is performed after 1 week. By ' \
           'default, only environments 30 days or older are deleted.'
         success Entities::EnvironmentBasic
         failure [
@@ -168,9 +201,9 @@ module API
         tags environments_tags
       end
       params do
-        optional :before, type: Time, desc: "The date before which environments can be deleted. Defaults to 30 days ago. Expected in ISO 8601 format (`YYYY-MM-DDTHH:MM:SSZ`)", default: -> { 30.days.ago }
-        optional :limit, type: Integer, desc: "Maximum number of environments to delete. Defaults to 100", default: 100, values: 1..1000
-        optional :dry_run, type: Boolean, desc: "Defaults to true for safety reasons. It performs a dry run where no actual deletion will be performed. Set to false to actually delete the environment", default: true
+        optional :before, type: Time, desc: 'Date before which environments can be deleted. Defaults to 30 days ago.', default: -> { 30.days.ago }, documentation: { example: '2015-12-24T15:51:21.880Z' }
+        optional :limit, type: Integer, desc: 'Maximum number of environments to delete.', default: 100, values: 1..1000
+        optional :dry_run, type: Boolean, desc: 'If `true`, performs a dry run where no deletion is actually performed. If `false`, deletes the environment.', default: true
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :delete_environment_review_app, boundary_type: :project,
@@ -194,16 +227,26 @@ module API
       end
 
       desc 'Delete an environment' do
-        detail 'Deletes an environment from a project. The environment must be stopped first.'
-        success Entities::Environment
+        detail 'Deletes an environment from a project. The environment must be stopped first. ' \
+          'When the `environment_delete_in_batches` feature flag is enabled, a large environment is deleted ' \
+          'over several requests: each request returns `409` until the environment is gone, and the rows ' \
+          'deleted count toward a per-user rate limit (`environment_delete_rows_limit_per_user` application ' \
+          'setting). Until the `rate_limit_environment_delete_rows` feature flag is enabled, requests over ' \
+          'this limit are logged but not blocked. The `environment_delete_in_batches` feature flag is disabled by ' \
+          'default.'
+        success code: 204, message: 'No Content'
         failure [
           { code: 401, message: 'Unauthorized' },
-          { code: 404, message: 'Not found' }
+          { code: 403, message: 'Forbidden. The user cannot delete the environment, or the environment is not stopped' },
+          { code: 404, message: 'Not found' },
+          { code: 409, message: 'Conflict' },
+          { code: 422, message: 'Unprocessable entity' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[environments]
       end
       params do
-        requires :environment_id, type: Integer, desc: 'The ID of the environment'
+        requires :environment_id, type: Integer, desc: 'ID of the environment.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :delete_environment, boundary_type: :project,
@@ -212,9 +255,15 @@ module API
         authorize! :read_environment, user_project
         environment = user_project.environments.find(params[:environment_id])
 
-        authorize! :destroy_environment, environment
+        authorize! :delete_environment, environment
 
-        destroy_conditionally!(environment)
+        next destroy_conditionally!(environment) unless Feature.enabled?(:environment_delete_in_batches, user_project)
+
+        destroy_conditionally!(environment) do |env|
+          response = ::Environments::DestroyService.new(user_project, current_user).execute(env)
+
+          render_environment_delete_error!(response) if response.error?
+        end
       end
 
       desc 'Stop an environment' do
@@ -228,8 +277,8 @@ module API
         tags %w[environments]
       end
       params do
-        requires :environment_id, type: Integer, desc: 'The ID of the environment'
-        optional :force, type: Boolean, default: false, desc: 'Force environment to stop without executing `on_stop` actions'
+        requires :environment_id, type: Integer, desc: 'ID of the environment.'
+        optional :force, type: Boolean, default: false, desc: 'If `true`, stops the environment without executing `on_stop` actions.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :stop_environment, boundary_type: :project,
@@ -260,12 +309,13 @@ module API
           { code: 400, message: 'Bad request' },
           { code: 401, message: 'Unauthorized' }
         ]
+        success code: 200
         tags %w[environments]
       end
       params do
         requires :before,
           type: DateTime,
-          desc: 'Stop all environments that were last modified or deployed to before this date.'
+          desc: 'Stop environments that were modified or deployed to before the specified date. Valid inputs are between 10 years ago and 1 week ago.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :stop_stale_environment, boundary_type: :project,
@@ -283,7 +333,7 @@ module API
           status 200
         end
 
-        present message: service_response.message
+        present({ message: service_response.message })
       end
 
       desc 'Retrieve an environment' do
@@ -296,8 +346,15 @@ module API
         tags %w[environments]
       end
       params do
-        requires :environment_id, type: Integer, desc: 'The ID of the environment'
+        requires :environment_id, type: Integer, desc: 'ID of the environment.'
       end
+      route_setting :mcp,
+        tool_name: :get_environment,
+        toolset: :ci,
+        params: [:id, :environment_id],
+        response_fields: MCP_ENVIRONMENT_DETAIL_FIELDS,
+        annotations: { title: 'Get environment', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+        resource_name: "environment"
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :read_environment, boundary_type: :project,
         job_token_policies: :read_environments,

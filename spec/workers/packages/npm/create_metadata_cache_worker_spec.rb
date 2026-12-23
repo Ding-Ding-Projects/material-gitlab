@@ -2,14 +2,41 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Npm::CreateMetadataCacheWorker, type: :worker, feature_category: :package_registry do
+RSpec.describe Packages::Npm::CreateMetadataCacheWorker, feature_category: :package_registry do
+  describe 'deduplication strategy' do
+    it 'uses the `until_executed` strategy' do
+      expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
+    end
+
+    it 'reschedules once if deduplicated' do
+      expect(described_class.get_deduplication_options).to include(if_deduplicated: :reschedule_once)
+    end
+  end
+
+  describe 'concurrency limit' do
+    it 'caps concurrent jobs at 80' do
+      expect(described_class.get_concurrency_limit).to eq(80)
+    end
+
+    context 'when npm_metadata_cache_worker_concurrency_limit is disabled' do
+      before do
+        stub_feature_flags(npm_metadata_cache_worker_concurrency_limit: false)
+      end
+
+      it 'falls back to the default calculation' do
+        expect(described_class).to receive(:calculate_default_limit_from_max_percentage).and_return(42)
+        expect(described_class.get_concurrency_limit).to eq(42)
+      end
+    end
+  end
+
   describe '#perform', :aggregate_failures do
-    let_it_be(:package) { create(:npm_package) }
+    let_it_be(:package) { create(:npm_package, without_package_files: true) }
 
     let(:project) { package.project }
     let(:package_name) { package.name }
 
-    subject { described_class.new.perform(project.id, package_name) }
+    subject(:perform_worker) { described_class.new.perform(project.id, package_name) }
 
     shared_examples 'does not trigger service to create npm metadata cache' do
       it 'does not create a new CreateMetadataCacheService' do
@@ -25,7 +52,7 @@ RSpec.describe Packages::Npm::CreateMetadataCacheWorker, type: :worker, feature_
       it 'creates a new metadata cache' do
         expect(Gitlab::ErrorTracking).not_to receive(:log_exception)
 
-        expect { subject }.to change { ::Packages::Npm::MetadataCache.count }.by(1)
+        expect { perform_idempotent_work }.to change { ::Packages::Npm::MetadataCache.count }.by(1)
 
         metadata_cache = ::Packages::Npm::MetadataCache.last
 
@@ -47,7 +74,7 @@ RSpec.describe Packages::Npm::CreateMetadataCacheWorker, type: :worker, feature_
             package_name: package_name
           )
 
-        subject
+        perform_worker
       end
     end
 

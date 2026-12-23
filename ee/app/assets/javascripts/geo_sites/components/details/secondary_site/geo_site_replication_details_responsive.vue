@@ -1,6 +1,7 @@
 <script>
-import { GlLink } from '@gitlab/ui';
 import GeoSiteProgressBar from 'ee/geo_sites/components/details/geo_site_progress_bar.vue';
+import GeoSiteReplicableTitle from 'ee/geo_sites/components/details/geo_site_replicable_title.vue';
+import { isGroupExpanded, withExpandedChildren } from 'ee/geo_sites/utils';
 import { s__, __ } from '~/locale';
 
 export default {
@@ -21,8 +22,8 @@ export default {
     nothingToVerify: s__('Geo|Nothing to verify'),
   },
   components: {
-    GlLink,
     GeoSiteProgressBar,
+    GeoSiteReplicableTitle,
   },
   props: {
     siteId: {
@@ -34,6 +35,25 @@ export default {
       type: Array,
       required: false,
       default: () => [],
+    },
+    expandedGroups: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
+  },
+  emits: ['toggle-group'],
+  computed: {
+    visibleItems() {
+      return withExpandedChildren(this.replicationItems || [], this.expandedGroups);
+    },
+  },
+  methods: {
+    isExpanded(item) {
+      return isGroupExpanded(this.expandedGroups, item);
+    },
+    toggleGroup(item) {
+      this.$emit('toggle-group', item);
     },
   },
 };
@@ -53,18 +73,20 @@ export default {
       </slot>
     </div>
     <div
-      v-for="item in replicationItems"
+      v-for="item in visibleItems"
       :key="item.namePlural"
       class="geo-site-replication-details-grid-columns gl-grid gl-border-b-1 gl-border-b-default gl-p-5 gl-border-b-solid"
+      :class="{ 'gl-ml-6': item.isChild }"
       data-testid="replication-details-item"
     >
-      <slot :item="item" :translations="$options.i18n">
+      <slot :item="item" :translations="$options.i18n" :expanded="isExpanded(item)">
         <span class="gl-mr-5">{{ item.dataTypeTitle }}</span>
         <div class="gl-mr-5" data-testid="replicable-component">
-          <gl-link v-if="item.replicationView" :href="item.replicationView">{{
-            item.titlePlural
-          }}</gl-link>
-          <span v-else>{{ item.titlePlural }}</span>
+          <geo-site-replicable-title
+            :item="item"
+            :expanded="isExpanded(item)"
+            @toggle="toggleGroup(item)"
+          />
         </div>
         <div class="gl-mr-5" data-testid="sync-status">
           <geo-site-progress-bar

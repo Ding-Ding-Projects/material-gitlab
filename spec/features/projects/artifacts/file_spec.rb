@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Artifact file', :js, feature_category: :job_artifacts do
   let(:project) { create(:project, :public) }
-  let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+  let(:pipeline) { create(:ci_pipeline, project: project) }
   let(:build) { create(:ci_build, :artifacts, pipeline: pipeline) }
 
   def visit_file(path)
@@ -28,10 +28,10 @@ RSpec.describe 'Artifact file', :js, feature_category: :job_artifacts do
         expect(page).to have_content('The source could not be displayed because it is stored as a job artifact. You can download it instead.')
 
         # does not show a viewer switcher
-        expect(page).not_to have_selector('.js-blob-viewer-switcher')
+        expect(page).to have_no_css('.js-blob-viewer-switcher')
 
         # does not show a copy button
-        expect(page).not_to have_selector('.js-copy-blob-source-btn')
+        expect(page).to have_no_css('.js-copy-blob-source-btn')
 
         # shows a download button
         expect(page).to have_link('Download')
@@ -49,13 +49,13 @@ RSpec.describe 'Artifact file', :js, feature_category: :job_artifacts do
     it 'displays the blob' do
       aggregate_failures do
         # shows rendered image
-        expect(page).to have_selector('.image_file img')
+        expect(page).to have_css('.image_file img')
 
         # does not show a viewer switcher
-        expect(page).not_to have_selector('.js-blob-viewer-switcher')
+        expect(page).to have_no_css('.js-blob-viewer-switcher')
 
         # does not show a copy button
-        expect(page).not_to have_selector('.js-copy-blob-source-btn')
+        expect(page).to have_no_css('.js-copy-blob-source-btn')
 
         # shows a download button
         expect(page).to have_link('Download')

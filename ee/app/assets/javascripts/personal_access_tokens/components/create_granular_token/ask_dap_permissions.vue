@@ -1,12 +1,10 @@
 <script>
+import { PERMISSIONS_FORM_CONTEXT_CATEGORY } from '@gitlab-mfe/context';
 import OpenAgenticChatButton from 'ee/ai/shared/widgets/open_agentic_chat_button.vue';
-import {
-  registerExternalContextProvider,
-  PERMISSIONS_FORM_CONTEXT_CATEGORY,
-} from 'ee/ai/duo_agentic_chat/context/external_context_store';
-import getAccessTokenPermissions from '~/personal_access_tokens/graphql/get_access_token_permissions.query.graphql';
-import { ACCESS_SCOPE_KEYS } from '~/personal_access_tokens/constants';
-import { emptyByScope } from '~/personal_access_tokens/utils';
+import { setDuoChatContext } from 'ee/ai/duo_chat_host';
+import getAccessTokenPermissions from '~/vue_shared/access_tokens/graphql/get_access_token_permissions.query.graphql';
+import { ACCESS_SCOPE_KEYS } from '~/vue_shared/access_tokens/constants';
+import { emptyByScope } from '~/vue_shared/access_tokens/utils';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { s__, __ } from '~/locale';
@@ -73,10 +71,17 @@ export default {
     resourceId() {
       return convertToGraphQLId(TYPENAME_USER, window.gon?.current_user_id);
     },
+    permissionsFormContext() {
+      return {
+        namespace: this.formPermissions.namespace,
+        user: this.formPermissions.user,
+        global: this.formPermissions.instance,
+      };
+    },
     buttonOptions() {
       return {
         disabled: this.permissionsError || !this.isLoaded,
-        title: this.permissionsError ? this.$options.i18n.permissionsLoadError : undefined,
+        title: this.permissionsError ? __('Unable to load permissions') : undefined,
       };
     },
   },
@@ -91,24 +96,21 @@ export default {
       },
     },
   },
+  watch: {
+    permissionsFormContext: 'setChatContext',
+  },
+  // In mounted, not created: when this component is replaced, Vue destroys the old instance
+  // between the new one's created and mounted, and the old one clears the context.
   mounted() {
-    this.disposeContextProvider = registerExternalContextProvider(
-      PERMISSIONS_FORM_CONTEXT_CATEGORY,
-      () => ({
-        namespace: this.formPermissions.namespace,
-        user: this.formPermissions.user,
-        global: this.formPermissions.instance,
-      }),
-    );
+    this.setChatContext();
   },
-  beforeDestroy() {
-    this.disposeContextProvider?.();
-  },
-  i18n: {
-    buttonLabel: s__('AccessTokens|Add permissions with Duo'),
-    permissionsLoadError: __('Unable to load permissions'),
+  beforeUnmount() {
+    setDuoChatContext(PERMISSIONS_FORM_CONTEXT_CATEGORY, null);
   },
   methods: {
+    setChatContext() {
+      setDuoChatContext(PERMISSIONS_FORM_CONTEXT_CATEGORY, this.permissionsFormContext);
+    },
     handleToolCompleted({ name, args, messageId } = {}) {
       if (name !== TOOL_NAME || !args || typeof args !== 'object') return;
 
@@ -160,7 +162,7 @@ export default {
 <template>
   <li v-if="agenticAvailable" class="gl-ml-auto gl-flex gl-items-center gl-pl-3">
     <open-agentic-chat-button
-      :button-text="$options.i18n.buttonLabel"
+      :button-text="s__('AccessTokens|Add permissions with Duo')"
       :resource-id="resourceId"
       :agent="$options.AGENT"
       :welcome-message="$options.WELCOME_MESSAGE"

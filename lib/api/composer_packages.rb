@@ -33,20 +33,21 @@ module API
     end
 
     helpers do
+      include Gitlab::Utils::StrongMemoize
+
       def packages
-        strong_memoize(:packages) do
-          group = find_authorized_group!
-          packages = ::Packages::Composer::PackageFinder.new(current_user, group).execute
+        group = find_authorized_group!
+        packages = ::Packages::Composer::PackageFinder.new(current_user, group).execute
 
-          if params[:package_name].present?
-            params[:package_name], params[:sha] = params[:package_name].split('$')
+        if params[:package_name].present?
+          params[:package_name], params[:sha] = params[:package_name].split('$')
 
-            packages = packages.with_name(params[:package_name])
-          end
-
-          packages
+          packages = packages.with_name(params[:package_name])
         end
+
+        packages
       end
+      strong_memoize_attr :packages
 
       def composer_v2?
         headers['User-Agent'].to_s.include?('Composer/2')
@@ -62,7 +63,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of a group'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group.'
     end
 
     resource :group, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -71,7 +72,10 @@ module API
       end
 
       desc 'Retrieve repository URL templates' do
-        detail 'Retrieves the repository URL templates for requesting individual packages for a group.'
+        detail 'Retrieves the repository URL templates for requesting individual packages for a group. Composer V1 ' \
+          'and V2 both use this endpoint. If the `User-Agent` header contains `Composer/2`, the endpoint returns the ' \
+          'V2 response, which contains only `packages` and the `metadata-url` template. Composer V2 is recommended ' \
+          'over V1.'
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -79,8 +83,10 @@ module API
         ]
         tags %w[packages_composer]
       end
-      route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true, deploy_token_allowed: true
-      route_setting :authorization, skip_job_token_policies: true, permissions: :read_composer_package, boundary_type: :group
+      route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true,
+        deploy_token_allowed: true
+      route_setting :authorization, skip_job_token_policies: true, permissions: :read_composer_package,
+        boundary_type: :group
       get ':id/-/packages/composer/packages', urgency: :low do
         presenter.root
       end
@@ -95,16 +101,20 @@ module API
         tags %w[packages_composer]
       end
       params do
-        requires :sha, type: String, desc: 'Shasum of current json', documentation: { example: '673594f85a55fe3c0eb45df7bd2fa9d95a1601ab' }
+        requires :sha, type: String, desc: 'Provider SHA from the repository URL templates response.',
+          documentation: { example: '673594f85a55fe3c0eb45df7bd2fa9d95a1601ab' }
       end
-      route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true, deploy_token_allowed: true
-      route_setting :authorization, skip_job_token_policies: true, permissions: :read_composer_package, boundary_type: :group
+      route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true,
+        deploy_token_allowed: true
+      route_setting :authorization, skip_job_token_policies: true, permissions: :read_composer_package,
+        boundary_type: :group
       get ':id/-/packages/composer/p/:sha', urgency: :low do
         presenter.provider
       end
 
       desc "Composer v2 packages p2 endpoint for a group's package versions metadata" do
-        detail 'This feature was introduced in GitLab 13.1'
+        detail 'Retrieves the list of versions and metadata for a specified package for a group. This feature was ' \
+          'introduced in GitLab 13.1'
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -113,18 +123,23 @@ module API
         tags %w[packages_composer]
       end
       params do
-        requires :package_name, type: String, file_path: true, desc: 'The Composer package name', documentation: { example: 'my-composer-package' }
+        requires :package_name, type: String, file_path: true, desc: 'The Composer package name',
+          documentation: { example: 'my-composer-package' }
       end
-      route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true, deploy_token_allowed: true
-      route_setting :authorization, skip_job_token_policies: true, permissions: :read_composer_package, boundary_type: :group
-      get ':id/-/packages/composer/p2/*package_name', requirements: COMPOSER_ENDPOINT_REQUIREMENTS, file_path: true, urgency: :low do
+      route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true,
+        deploy_token_allowed: true
+      route_setting :authorization, skip_job_token_policies: true, permissions: :read_composer_package,
+        boundary_type: :group
+      get ':id/-/packages/composer/p2/*package_name', requirements: COMPOSER_ENDPOINT_REQUIREMENTS, file_path: true,
+        urgency: :low do
         not_found! if packages.empty?
 
         presenter.package_versions
       end
 
       desc "Composer packages endpoint for a group's package versions metadata" do
-        detail 'This feature was introduced in GitLab 12.1'
+        detail 'Retrieves the list of versions and metadata for a specified package for a group. Composer V2 is ' \
+          'recommended over V1. This feature was introduced in GitLab 12.1'
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -133,11 +148,17 @@ module API
         tags %w[packages_composer]
       end
       params do
-        requires :package_name, type: String, file_path: true, desc: 'The Composer package name', documentation: { example: 'my-composer-package' }
+        requires :package_name, type: String, file_path: true,
+          desc: 'The Composer package name, followed by `$` and the SHA digest of the package from the V1 ' \
+            'packages list. URL-encode `$` as `%24`.',
+          documentation: { example: 'my-composer-package' }
       end
-      route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true, deploy_token_allowed: true
-      route_setting :authorization, skip_job_token_policies: true, permissions: :read_composer_package, boundary_type: :group
-      get ':id/-/packages/composer/*package_name', requirements: COMPOSER_ENDPOINT_REQUIREMENTS, file_path: true, urgency: :low do
+      route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true,
+        deploy_token_allowed: true
+      route_setting :authorization, skip_job_token_policies: true, permissions: :read_composer_package,
+        boundary_type: :group
+      get ':id/-/packages/composer/*package_name', requirements: COMPOSER_ENDPOINT_REQUIREMENTS, file_path: true,
+        urgency: :low do
         not_found! if packages.empty?
         not_found! if params[:sha].blank?
 
@@ -146,12 +167,13 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of a project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       namespace ':id/packages/composer' do
-        route_setting :authentication, job_token_allowed: true, basic_auth_personal_access_token: true, deploy_token_allowed: true
+        route_setting :authentication, job_token_allowed: true, basic_auth_personal_access_token: true,
+          deploy_token_allowed: true
         route_setting :authorization, job_token_policies: :admin_packages, permissions: :publish_composer_package,
           boundary_type: :project
 
@@ -167,8 +189,10 @@ module API
           tags %w[packages_composer]
         end
         params do
-          optional :branch, type: String, desc: 'The name of the branch', documentation: { example: 'release' }
-          optional :tag, type: String, desc: 'The name of the tag', documentation: { example: 'v1.0.0' }
+          optional :branch, type: String, desc: 'Name of the branch to target for the package.',
+            documentation: { example: 'release' }
+          optional :tag, type: String, desc: 'Name of the tag to target for the package.',
+            documentation: { example: 'v1.0.0' }
           exactly_one_of :tag, :branch
         end
         post urgency: :low do
@@ -186,13 +210,16 @@ module API
             .new(authorized_user_project, current_user, declared_params.merge(build: current_authenticated_job))
             .execute
 
-          track_package_event('push_package', :composer, project: authorized_user_project, namespace: authorized_user_project.namespace)
+          track_package_event('push_package', :composer, project: authorized_user_project,
+            namespace: authorized_user_project.namespace)
 
           created!
         end
 
         desc 'Composer package endpoint to download a package archive' do
-          detail 'This feature was introduced in GitLab 13.1'
+          detail 'Downloads a specified Composer package archive for a project. The V1 and V2 package metadata ' \
+            'responses provide this URL. The request must include a `.zip` file extension. This feature was ' \
+            'introduced in GitLab 13.1'
           success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -202,10 +229,13 @@ module API
           tags %w[packages_composer]
         end
         params do
-          requires :sha, type: String, desc: 'Shasum of current json', documentation: { example: '673594f85a55fe3c0eb45df7bd2fa9d95a1601ab' }
-          requires :package_name, type: String, file_path: true, desc: 'The Composer package name', documentation: { example: 'my-composer-package' }
+          requires :sha, type: String, desc: 'Target SHA of the requested package version.',
+            documentation: { example: '673594f85a55fe3c0eb45df7bd2fa9d95a1601ab' }
+          requires :package_name, type: String, file_path: true, desc: 'The Composer package name',
+            documentation: { example: 'my-composer-package' }
         end
-        route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true, deploy_token_allowed: true
+        route_setting :authentication, job_token_allowed: :basic_auth, basic_auth_personal_access_token: true,
+          deploy_token_allowed: true
         route_setting :authorization, job_token_policies: :read_packages,
           allow_public_access_for_enabled_project_features: :package_registry, permissions: :read_composer_package,
           boundary_type: :project

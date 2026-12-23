@@ -9,7 +9,7 @@ RSpec.describe Ci::StuckBuilds::DropScheduledWorker, feature_category: :continuo
   let(:lease_uuid) { SecureRandom.uuid }
 
   describe '#perform' do
-    subject { worker.perform }
+    subject(:perform_worker) { worker.perform }
 
     it_behaves_like 'an idempotent worker'
 
@@ -22,7 +22,7 @@ RSpec.describe Ci::StuckBuilds::DropScheduledWorker, feature_category: :continuo
 
       expect_to_cancel_exclusive_lease(worker.lease_key, lease_uuid)
 
-      subject
+      perform_worker
     end
   end
 end

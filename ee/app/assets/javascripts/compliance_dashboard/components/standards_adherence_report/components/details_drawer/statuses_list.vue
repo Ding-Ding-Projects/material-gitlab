@@ -1,14 +1,15 @@
 <script>
 import { GlBadge, GlButton, GlIcon, GlLoadingIcon, GlSprintf, GlLink } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import complianceRequirementsControls from '../../graphql/queries/compliance_requirements_controls.query.graphql';
 import DrawerAccordion from '../../../shared/drawer_accordion.vue';
 import { EXTERNAL_CONTROL_LABEL } from '../../../../constants';
 import { statusesInfo } from './statuses_info';
 
 const PASS_STATUS = 'PASS';
+const NOT_APPLICABLE_STATUS = 'NOT_APPLICABLE';
 
 export default {
+  name: 'StatusesList',
   components: {
     GlBadge,
     GlButton,
@@ -46,7 +47,7 @@ export default {
   },
   computed: {
     sortedControlStatuses() {
-      const STATUSES_ORDER = ['FAIL', 'PENDING', PASS_STATUS];
+      const STATUSES_ORDER = ['FAIL', 'PENDING', PASS_STATUS, NOT_APPLICABLE_STATUS];
       return [...this.controlStatuses].sort((a, b) => {
         const aIndex = STATUSES_ORDER.indexOf(a.status);
         const bIndex = STATUSES_ORDER.indexOf(b.status);
@@ -79,10 +80,10 @@ export default {
     },
     getProjectSettingsUrl(controlStatus) {
       const statusInfo = this.getStatusInfo(controlStatus.complianceRequirementsControl);
-      if (!statusInfo.projectSettingsPath || !this.project?.webUrl) {
+      if (!statusInfo.projectSettingsPath || !this.project?.fullPath) {
         return null;
       }
-      return `${this.project.webUrl}${statusInfo.projectSettingsPath}`;
+      return statusInfo.projectSettingsPath(this.project.fullPath);
     },
     getControlStatusFixes(controlStatus) {
       return this.getStatusInfo(controlStatus.complianceRequirementsControl).fixes;
@@ -90,8 +91,9 @@ export default {
   },
   i18n: {
     EXTERNAL_CONTROL_LABEL,
-    projectSettingsButton: s__('ComplianceStandardsAdherence|Go to project settings'),
   },
+  NOT_APPLICABLE_STATUS,
+  FIXABLE_STATUSES: ['FAIL', 'PENDING'],
 };
 </script>
 <template>
@@ -126,6 +128,14 @@ export default {
             s__('ComplianceStandardsAdherence|Passed')
           }}
         </span>
+        <span
+          v-if="controlStatus.status === $options.NOT_APPLICABLE_STATUS"
+          class="gl-text-status-neutral"
+        >
+          <gl-icon name="status_skipped" class="gl-mr-2" />{{
+            s__('ComplianceStandardsAdherence|Not applicable')
+          }}
+        </span>
       </div>
     </template>
     <template #default="{ item: controlStatus }">
@@ -146,7 +156,7 @@ export default {
       <p v-else>{{ getStatusInfo(controlStatus.complianceRequirementsControl).description }}</p>
 
       <template v-if="getControlStatusFixes(controlStatus).length">
-        <template v-if="controlStatus.status !== PASS_STATUS">
+        <template v-if="$options.FIXABLE_STATUSES.includes(controlStatus.status)">
           <h4 class="gl-heading-4">
             {{ s__('ComplianceStandardsAdherence|How to fix') }}
           </h4>
@@ -189,12 +199,12 @@ export default {
                 class="gl-flex-shrink-0"
                 data-testid="settings-button"
               >
-                {{ $options.i18n.projectSettingsButton }}
+                {{ s__('ComplianceStandardsAdherence|Go to project settings') }}
               </gl-button>
             </div>
           </div>
         </template>
-        <template v-else>
+        <template v-else-if="controlStatus.status === PASS_STATUS">
           <p class="gl-mb-5" data-testid="passed-control-message">
             {{
               s__(

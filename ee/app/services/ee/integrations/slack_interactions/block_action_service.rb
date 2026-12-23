@@ -8,7 +8,13 @@ module EE
 
         EE_HANDLERS = {
           ::Ai::Messaging::Adapters::Slack::FEEDBACK_ACTION_ID =>
-            ::Integrations::SlackInteractions::SlackBlockActions::DuoFeedbackHandler
+            ::Integrations::SlackInteractions::SlackBlockActions::DuoFeedbackHandler,
+          ::Ai::Messaging::Adapters::Slack::ToolApprovalCard::APPROVE_ACTION_ID =>
+            ::Integrations::SlackInteractions::SlackBlockActions::DuoApprovalDecisionHandler,
+          ::Ai::Messaging::Adapters::Slack::ToolApprovalCard::DENY_ACTION_ID =>
+            ::Integrations::SlackInteractions::SlackBlockActions::DuoApprovalDecisionHandler,
+          ::Ai::Messaging::Adapters::Slack::ToolApprovalCard::DETAILS_ACTION_ID =>
+            ::Integrations::SlackInteractions::SlackBlockActions::DuoApprovalDetailsHandler
         }.freeze
 
         private

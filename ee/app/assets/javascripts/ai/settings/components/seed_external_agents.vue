@@ -1,8 +1,8 @@
 <script>
 import { GlButton, GlCard, GlToastMixin } from '@gitlab/ui';
+import { HTTP_STATUS_CREATED } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_CREATED } from '~/lib/utils/http_status';
 import {
   AI_CATALOG_ALREADY_SEEDED_ERROR,
   AI_CATALOG_SEED_EXTERNAL_AGENTS_PATH,

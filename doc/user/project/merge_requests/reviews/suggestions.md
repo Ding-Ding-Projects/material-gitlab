@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Suggest improvements to the code in a merge request, and commit those improvements to the merge request directly from your browser.
 title: Suggest changes
 ---
@@ -175,7 +175,7 @@ The template for commit messages for applied suggestions supports these variable
 |------------------------|-------------|----------------|
 | `%{branch_name}`       | The name of the branch to which suggestions were applied. | `my-feature-branch` |
 | `%{files_count}`       | The number of files to which suggestions were applied.| `2` |
-| `%{file_paths}`        | The paths of the file to which suggestions were applied. Paths are separated by commas.| `docs/index.md, docs/about.md` |
+| `%{file_paths}`        | The paths of the files to which suggestions were applied. Paths are separated by commas.| `docs/index.md, docs/about.md` |
 | `%{project_path}`      | The project path. | `my-group/my-project` |
 | `%{project_name}`      | The human-readable name of the project. | `My Project` |
 | `%{suggestions_count}` | The number of suggestions applied.| `3` |
@@ -203,10 +203,10 @@ suggestions in a single commit.
 1. After you add your desired suggestions, select **Apply suggestions**.
 
    > [!warning]
-   > If you apply a batch of suggestions containing changes from multiple authors,
-   > the resulting commit credits you as the author. If you configure your project
-   > to [prevent approvals from users who add commits](../approvals/settings.md#prevent-approvals-by-users-who-add-commits), you are no longer an eligible
-   > approver for this merge request.
+   > When you apply a batch of suggestions, the resulting commit lists you as both the Git author
+   > and Git committer. If you configure your project to
+   > [prevent approvals from users who add commits](../approvals/settings.md#prevent-approvals-by-users-who-add-commits),
+   > you cannot approve the merge request.
 
 1. Optional. Provide a custom commit message for [batch suggestions](#batch-suggestions)
    to describe your change. If you don't specify one, it uses

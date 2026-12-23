@@ -12,14 +12,14 @@ RSpec.describe Banzai::ReferenceParser::SnippetParser, feature_category: :markdo
   let(:project_member) { create(:user) }
   let(:link) { empty_html_link }
 
-  subject { described_class.new(Banzai::RenderContext.new(project, user)) }
+  subject(:parser) { described_class.new(Banzai::RenderContext.new(project, user)) }
 
   def visible_references(snippet_visibility, user = nil)
     snippet = create(:project_snippet, snippet_visibility, project: project)
     link['data-project'] = project.id.to_s
     link['data-snippet'] = snippet.id.to_s
 
-    subject.nodes_visible_to_user(user, [link])
+    parser.nodes_visible_to_user(user, [link])
   end
 
   before do
@@ -37,10 +37,10 @@ RSpec.describe Banzai::ReferenceParser::SnippetParser, feature_category: :markdo
         visible_references(:public)
 
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-          subject.nodes_visible_to_user(user, [link])
+          parser.nodes_visible_to_user(user, [link])
         end
 
-        expect { subject.nodes_visible_to_user(user, Array.new(10, link)) }.not_to exceed_all_query_limit(control)
+        expect { parser.nodes_visible_to_user(user, Array.new(10, link)) }.not_to exceed_all_query_limit(control)
       end
 
       it 'creates a reference for guest for a public snippet' do
@@ -208,23 +208,56 @@ RSpec.describe Banzai::ReferenceParser::SnippetParser, feature_category: :markdo
     end
   end
 
+  describe '#nodes_visible_to_user for personal snippets' do
+    let_it_be_with_reload(:current_organization) { create(:organization) }
+    let_it_be(:organization_user) { create(:user, organization: current_organization) }
+    let_it_be(:organization_snippet) { create(:personal_snippet, :public, author: organization_user) }
+    let_it_be(:other_snippet) { create(:personal_snippet, :public) }
+
+    let(:context) { Banzai::RenderContext.new(nil, organization_user) }
+
+    subject(:parser) { described_class.new(context) }
+
+    def visible_nodes(snippet)
+      link['data-snippet'] = snippet.id.to_s
+
+      context.reference_resolver.resolving { parser.nodes_visible_to_user(organization_user, [link]) }
+    end
+
+    it 'returns the nodes for a personal snippet from another organization' do
+      expect(visible_nodes(other_snippet)).to eq([link])
+    end
+
+    context 'when the current organization is isolated' do
+      include_context 'with an isolated current organization'
+
+      it 'returns the nodes for a personal snippet from the organization' do
+        expect(visible_nodes(organization_snippet)).to eq([link])
+      end
+
+      it 'returns an empty Array for a personal snippet from another organization' do
+        expect(visible_nodes(other_snippet)).to eq([])
+      end
+    end
+  end
+
   describe '#referenced_by' do
     let(:snippet) { create(:project_snippet, project: project) }
 
     describe 'when the link has a data-snippet attribute' do
-      context 'using an existing snippet ID' do
+      context 'when using an existing snippet ID' do
         it 'returns an Array of snippets' do
           link['data-snippet'] = snippet.id.to_s
 
-          expect(subject.referenced_by([link])).to eq([snippet])
+          expect(parser.referenced_by([link])).to eq([snippet])
         end
       end
 
-      context 'using a non-existing snippet ID' do
+      context 'when using a non-existing snippet ID' do
         it 'returns an empty Array' do
           link['data-snippet'] = ''
 
-          expect(subject.referenced_by([link])).to be_empty
+          expect(parser.referenced_by([link])).to be_empty
         end
       end
     end

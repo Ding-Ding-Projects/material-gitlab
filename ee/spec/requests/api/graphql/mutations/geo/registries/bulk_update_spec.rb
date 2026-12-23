@@ -12,6 +12,55 @@ RSpec.describe Mutations::Geo::Registries::BulkUpdate, feature_category: :geo_re
   let_it_be(:primary) { create(:geo_node, :primary) }
   let_it_be(:secondary) { create(:geo_node) }
 
+  context 'with the upload registry class when geo_upload_replication is disabled' do
+    let(:mutation) do
+      graphql_mutation(
+        mutation_name, { registry_class: 'UPLOAD_REGISTRY', action: 'RESYNC_ALL' }, 'registryClass errors'
+      )
+    end
+
+    before do
+      stub_current_geo_node(secondary)
+      stub_feature_flags(geo_upload_replication: false)
+    end
+
+    it 'returns an error and does not enqueue the update' do
+      expect(::Geo::RegistryBulkUpdateService).not_to receive(:new)
+
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_mutation_response(mutation_name)).to include(
+        'registryClass' => nil,
+        'errors' => [
+          "Uploads replicate by type, so UPLOAD_REGISTRY can't be updated. " \
+            "You must use the registry class for each upload type, such as PROJECT_UPLOAD_REGISTRY."
+        ]
+      )
+    end
+  end
+
+  context 'with the project upload registry class when geo_upload_replication is disabled' do
+    let(:mutation) do
+      graphql_mutation(
+        mutation_name, { registry_class: 'PROJECT_UPLOAD_REGISTRY', action: 'RESYNC_ALL' }, 'registryClass errors'
+      )
+    end
+
+    before do
+      stub_current_geo_node(secondary)
+      stub_feature_flags(geo_upload_replication: false)
+    end
+
+    it 'updates the registries' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_mutation_response(mutation_name)).to include(
+        'registryClass' => 'PROJECT_UPLOAD_REGISTRY',
+        'errors' => []
+      )
+    end
+  end
+
   include_context 'with geo registries shared context'
 
   with_them do
@@ -50,7 +99,7 @@ RSpec.describe Mutations::Geo::Registries::BulkUpdate, feature_category: :geo_re
 
         let(:mutation) { graphql_mutation(mutation_name, arguments, fields) }
 
-        it do
+        it 'returns the registry class with no errors' do
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(mutation_response["errors"]).to eq([])
@@ -69,7 +118,7 @@ RSpec.describe Mutations::Geo::Registries::BulkUpdate, feature_category: :geo_re
           end
         end
 
-        it do
+        it 'returns the update error and no registry class' do
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(mutation_response["errors"]).to eq(

@@ -2,12 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe 'layouts/_page', feature_category: :geo_replication do
+RSpec.describe 'layouts/_page', :with_current_organization, feature_category: :geo_replication do
   let(:user) { build_stubbed(:user) }
 
   before do
-    allow(view).to receive(:current_user).and_return(user)
-    allow(view).to receive(:current_user_mode).and_return(Gitlab::Auth::CurrentUserMode.new(user))
+    allow(view).to receive_messages(current_user: user, current_user_mode: Gitlab::Auth::CurrentUserMode.new(user))
   end
 
   describe '_silent_mode_banner' do
@@ -31,7 +30,7 @@ RSpec.describe 'layouts/_page', feature_category: :geo_replication do
       it 'does not silent mode banner' do
         render
 
-        expect(rendered).not_to have_text('Silent mode is enabled')
+        expect(rendered).to have_no_text('Silent mode is enabled')
       end
     end
   end
@@ -57,7 +56,7 @@ RSpec.describe 'layouts/_page', feature_category: :geo_replication do
       it 'does not apply without-breadcrumbs to the panel header' do
         render
 
-        expect(rendered).not_to have_css('.panel-header-inner.without-breadcrumbs')
+        expect(rendered).to have_no_css('.panel-header-inner.without-breadcrumbs')
       end
     end
   end
@@ -72,24 +71,68 @@ RSpec.describe 'layouts/_page', feature_category: :geo_replication do
     end
   end
 
-  describe '_broadcast' do
-    context 'when broadcast messages are hidden' do
-      before do
-        view.content_for(:hide_broadcast_messages, true)
-      end
+  describe 'panel_sidebar' do
+    it 'renders the panel sidebar with its content and actions' do
+      view.panel_sidebar(label: 'Docs', storage_key: 'docs_sidebar') { tag.a('Docs page', href: '#') }
+      view.content_for(:static_panel_sidebar_actions) { tag.button { 'New page' } }
 
-      it 'does not render broadcast messages' do
+      render
+
+      expect(rendered).to have_css('.paneled-view--with-sidebar nav.js-panel-sidebar[aria-label="Docs"]')
+      expect(rendered).to have_css('.js-panel-sidebar-body', text: 'Docs page')
+      expect(rendered).to have_css('[data-testid="panel-sidebar-actions"]', text: 'New page')
+      expect(rendered).to have_css('.panel-header-inner .js-panel-sidebar-open')
+    end
+
+    it 'renders no panel sidebar without it' do
+      render
+
+      expect(rendered).to have_no_css('.js-panel-sidebar')
+      expect(rendered).to have_no_css('.paneled-view--with-sidebar')
+    end
+  end
+
+  describe '_broadcast' do
+    it 'renders broadcast messages' do
+      render
+
+      expect(rendered).to render_template('layouts/_broadcast')
+    end
+  end
+
+  describe '_flash' do
+    context 'when @no_container is not set' do
+      it 'does not add the container class to the flash container' do
         render
 
-        expect(rendered).not_to render_template('layouts/_broadcast')
+        expect(rendered).to have_css('.flash-container-page')
+        expect(rendered).to have_no_css('.flash-container-page.container-fluid')
       end
     end
 
-    context 'when `:hide_broadcast_messages` is not present' do
-      it 'renders broadcast messages' do
+    context 'when @no_container is true' do
+      before do
+        assign(:no_container, true)
+      end
+
+      it 'adds the container class to the flash container' do
         render
 
-        expect(rendered).to render_template('layouts/_broadcast')
+        expect(rendered).to have_css('.flash-container-page.container-fluid')
+        expect(rendered).to have_no_css('.flash-container-page.container-limited')
+      end
+    end
+
+    context 'when @flash_container_class is set' do
+      before do
+        assign(:no_container, true)
+        assign(:flash_container_class, %w[container-fluid container-limited])
+      end
+
+      it 'adds those classes to the flash container' do
+        render
+
+        expect(rendered).to have_css('.flash-container-page.container-fluid.container-limited')
       end
     end
   end

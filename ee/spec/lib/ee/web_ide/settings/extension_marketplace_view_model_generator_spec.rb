@@ -24,8 +24,6 @@ RSpec.describe WebIde::Settings::ExtensionMarketplaceViewModelGenerator, feature
     }
   end
 
-  let(:expected_help_url) { a_string_matching('/help/user/project/web_ide/_index.md#manage-extensions') }
-
   before do
     allow(user).to receive(:enterprise_group).and_return(group)
     allow(group).to receive_messages(

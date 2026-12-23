@@ -440,6 +440,25 @@ RSpec.describe Oauth::AuthorizationsController, :with_current_organization, feat
         end
       end
 
+      context 'when dynamic application has only mcp_orbit scope and both MCP scopes are requested' do
+        let(:application) do
+          create(:oauth_application, :dynamic, scopes: 'mcp_orbit', redirect_uri: 'http://example.com')
+        end
+
+        it 'forces scope to mcp_orbit', :aggregate_failures do
+          get oauth_authorization_path, params: params.merge(
+            scope: 'mcp mcp_orbit',
+            resource: 'https://gitlab.example.com/api/v4/orbit/mcp',
+            code_challenge: 'valid_code_challenge',
+            code_challenge_method: 'S256'
+          )
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response).to render_template('doorkeeper/authorizations/new')
+          expect(response.body).to include('value="mcp_orbit"')
+        end
+      end
+
       context 'when non-dynamic application has multiple scopes and no scope provided' do
         let(:application) { create(:oauth_application, scopes: 'api read_user', redirect_uri: 'http://example.com') }
 
@@ -449,6 +468,358 @@ RSpec.describe Oauth::AuthorizationsController, :with_current_organization, feat
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to render_template('doorkeeper/authorizations/new')
           expect(response.body).to include('value="api read_user"')
+        end
+      end
+    end
+  end
+
+  describe 'missing client when dynamic client registration is disabled' do
+    let(:docs_anchor) { 'reuse-a-single-oauth-application' }
+    let(:params) do
+      {
+        client_id: client_id,
+        response_type: 'code',
+        scope: 'api',
+        redirect_uri: 'http://example.com',
+        state: SecureRandom.hex,
+        code_challenge: 'a-valid-code-challenge-that-is-long-enough-1234',
+        code_challenge_method: 'S256'
+      }
+    end
+
+    context 'when dynamic client registration is disabled' do
+      before do
+        stub_application_setting(dynamic_client_registration_enabled: false)
+      end
+
+      context 'and the client_id does not reference any application' do
+        let(:client_id) { 'this-client-id-does-not-exist' }
+
+        it 'renders an actionable error linking to the docs', :aggregate_failures do
+          get oauth_authorization_path
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response).to render_template('doorkeeper/authorizations/error')
+          expect(response.body).to include('dynamic client registration is disabled')
+          expect(response.body).to include(docs_anchor)
+        end
+      end
+
+      context 'and the client_id references an existing application' do
+        let(:client_id) { application.uid }
+
+        it 'does not render the custom error' do
+          get oauth_authorization_path
+
+          expect(response.body).not_to include(docs_anchor)
+        end
+      end
+    end
+
+    context 'when dynamic client registration is enabled' do
+      let(:client_id) { 'this-client-id-does-not-exist' }
+
+      before do
+        stub_application_setting(dynamic_client_registration_enabled: true)
+      end
+
+      it 'does not render the custom error' do
+        get oauth_authorization_path
+
+        expect(response.body).not_to include(docs_anchor)
+      end
+    end
+  end
+
+  describe 'organization maintenance mode enforcement', :without_current_organization do
+    let_it_be_with_reload(:organization) { create(:organization) }
+    let_it_be(:user, freeze: false) { create(:user, organization: organization) }
+
+    before do
+      sign_in(user)
+    end
+
+    subject(:request) { get oauth_authorization_path }
+
+    it_behaves_like 'a controller request enforcing organization maintenance mode'
+  end
+
+  describe 'granular applications' do
+    let_it_be(:group) { create(:group) }
+    let_it_be_with_reload(:application) do
+      create(:oauth_application, :granular, scopes: 'api', redirect_uri: 'http://example.com',
+        boundary: Authz::Boundary.for(group), permissions: :read_group)
+    end
+
+    let(:params) do
+      {
+        client_id: application.uid,
+        response_type: 'code',
+        scope: 'api',
+        redirect_uri: application.redirect_uri,
+        state: SecureRandom.hex
+      }
+    end
+
+    def active_grant
+      Authz::OauthConsentGrant.active_for_user_and_application(user.id, application.id)
+    end
+
+    def latest_code
+      OauthAccessGrant.where(resource_owner_id: user.id, application_id: application.id).order(:id).last
+    end
+
+    def stub_failing_consent_service
+      allow_next_instance_of(Authz::OauthConsentGrants::CreateService) do |service|
+        allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'boom', reason: :invalid))
+      end
+    end
+
+    def consent_screen_for(app)
+      get Gitlab::Routing.url_helpers.oauth_authorization_url(params.merge(client_id: app.uid))
+    end
+
+    describe 'GET #new' do
+      it 'forces the granular scope on the consent screen without recording a grant', :aggregate_failures do
+        get oauth_authorization_path, params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response).to render_template('doorkeeper/authorizations/new')
+        expect(response.body).to include('value="granular"')
+        expect(response.body).not_to include('value="api"')
+        expect(active_grant).to be_nil
+      end
+
+      it 'prefers the granular scope over the MCP scope' do
+        get oauth_authorization_path, params: params.merge(resource: 'https://gitlab.example.com/api/v4/mcp')
+
+        expect(response.body).to include('value="granular"')
+        expect(response.body).not_to include('value="mcp"')
+      end
+
+      it 'lists the declared set under the granular scope', :aggregate_failures do
+        get oauth_authorization_path, params: params
+
+        expect(response.body).to have_testid('granular-scopes', text: group.full_path)
+        expect(response.body).to have_testid('granular-scopes', text: 'Group: Read')
+        expect(response.body).not_to have_testid('hidden-granular-scopes')
+      end
+
+      it 'hides the declared groups and projects the user cannot view', :aggregate_failures do
+        private_group = create(:group, :private)
+
+        consent_screen_for(create(:oauth_application, :granular, redirect_uri: application.redirect_uri,
+          boundary: Authz::Boundary.for(private_group), permissions: :read_group))
+
+        expect(response.body).not_to include(private_group.full_path)
+        expect(response.body).to have_testid('hidden-granular-scopes', text: 'Group: Read')
+      end
+
+      it 'lists no declared set for a legacy application', :aggregate_failures do
+        consent_screen_for(create(:oauth_application, scopes: 'api', redirect_uri: application.redirect_uri))
+
+        expect(response).to render_template('doorkeeper/authorizations/new')
+        expect(response.body).not_to have_testid('granular-scopes')
+      end
+
+      context 'with several declared scopes' do
+        let_it_be(:subgroup) { create(:group, :private, parent: group, developers: user) }
+        let_it_be(:project) { create(:project, group: subgroup) }
+        let_it_be(:other_project) { create(:project, group: subgroup) }
+
+        # The same group in both: declared projects share one visibility query, but each declared group runs its own
+        # policy check, so a second group would add queries
+        let_it_be(:control_application) do
+          create(:oauth_application, :granular, redirect_uri: 'http://example.com',
+            boundary: Authz::Boundary.for(project), permissions: :read_group).tap do |app|
+            add_granular_scope(app, Authz::Boundary.for(subgroup), :read_group)
+          end
+        end
+
+        let_it_be(:multi_scope_application) do
+          create(:oauth_application, :granular, redirect_uri: 'http://example.com',
+            boundary: Authz::Boundary.for(project), permissions: :read_group).tap do |app|
+            add_granular_scope(app, Authz::Boundary.for(other_project), :read_group)
+            add_granular_scope(app, Authz::Boundary.for(subgroup), :read_group)
+            add_granular_scope(app, Authz::Boundary.for(:user), :execute_mcp_tool)
+          end
+        end
+
+        def add_granular_scope(app, boundary, permission)
+          create(:oauth_application_granular_scope, application: app,
+            granular_scope: create(:granular_scope, boundary: boundary, permissions: [permission]))
+        end
+
+        it 'lists every declared scope without a query per scope', :aggregate_failures do
+          # Warm up the caches a first request fills regardless of the application
+          consent_screen_for(control_application)
+
+          control = ActiveRecord::QueryRecorder.new { consent_screen_for(control_application) }
+
+          expect { consent_screen_for(multi_scope_application) }
+            .to issue_same_number_of_queries_as(control).ignoring_cached_queries
+
+          expect(response.body).to have_testid('granular-scopes', text: project.full_path)
+          expect(response.body).to have_testid('granular-scopes', text: other_project.full_path)
+          expect(response.body).to have_testid('granular-scopes', text: 'MCP tool: Execute')
+          expect(response.body).not_to have_testid('hidden-granular-scopes')
+        end
+
+        def application_declaring(groups)
+          create(:oauth_application, :granular, redirect_uri: 'http://example.com',
+            boundary: Authz::Boundary.for(groups.first), permissions: :read_group).tap do |app|
+            groups.drop(1).each { |declared| add_granular_scope(app, Authz::Boundary.for(declared), :read_group) }
+          end
+        end
+
+        def queries_per_declared_group(visibility)
+          applications = (1..3).map { |count| application_declaring(create_list(:group, count, visibility)) }
+          # Warm up the caches a first request fills regardless of the application
+          consent_screen_for(applications.first)
+
+          counts = applications.map do |app|
+            ActiveRecord::QueryRecorder.new { consent_screen_for(app) }.count
+          end
+
+          counts.each_cons(2).map { |fewer, more| more - fewer }
+        end
+
+        # EE reads the SAML provider of every group. For a private group the user cannot view, the policy
+        # also reads their access to its hierarchy and whether they can view a project in it.
+        { private: 3, public: 1 }.each do |visibility, max_queries|
+          it "checks each declared #{visibility} group with the same number of queries, at most #{max_queries}",
+            :aggregate_failures do
+            queries_per_group = queries_per_declared_group(visibility)
+
+            expect(queries_per_group.uniq.size).to eq(1)
+            expect(queries_per_group.first).to be <= max_queries
+          end
+        end
+      end
+
+      context 'when the application is trusted' do
+        before do
+          application.update!(trusted: true)
+        end
+
+        it 'records a trusted auto-grant with the declared scopes and redirects', :aggregate_failures do
+          expect { get oauth_authorization_path, params: params }.to change { Authz::OauthConsentGrant.count }.by(1)
+
+          expect(response).to render_template('doorkeeper/authorizations/redirect')
+          expect(active_grant).to be_trusted_auto_grant
+          expect(active_grant.granular_scopes)
+            .to contain_exactly(have_attributes(namespace: group, permissions: ['read_group']))
+          expect(latest_code.scopes.to_a).to eq(['granular'])
+        end
+
+        it 'reuses the active grant on later authorizations' do
+          create(:oauth_consent_grant, user: user, application: application, source: :trusted_auto_grant)
+
+          expect { get oauth_authorization_path, params: params }.not_to change { Authz::OauthConsentGrant.count }
+
+          expect(response).to render_template('doorkeeper/authorizations/redirect')
+        end
+
+        it 'renders an error when the grant cannot be recorded', :aggregate_failures do
+          stub_failing_consent_service
+
+          expect { get oauth_authorization_path, params: params }.not_to change { OauthAccessGrant.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(response).to render_template('doorkeeper/authorizations/error')
+          expect(response.body).to include(I18n.t('doorkeeper.errors.messages.granular_consent_failed'))
+        end
+      end
+
+      context 'with a matching granular token for a confidential application' do
+        before do
+          create(:oauth_access_token, :granular, resource_owner: user, application: application)
+        end
+
+        it 'shows the consent screen when no active grant exists' do
+          get oauth_authorization_path, params: params
+
+          expect(response).to render_template('doorkeeper/authorizations/new')
+        end
+
+        it 'skips the consent screen when an active grant exists' do
+          create(:oauth_consent_grant, user: user, application: application)
+
+          get oauth_authorization_path, params: params
+
+          expect(response).to render_template('doorkeeper/authorizations/redirect')
+        end
+      end
+
+      context 'when the granular_oauth_tokens feature flag is disabled' do
+        before do
+          stub_feature_flags(granular_oauth_tokens: false)
+        end
+
+        it 'keeps the requested legacy scope and records no consent grant', :aggregate_failures do
+          expect { get oauth_authorization_path, params: params }.not_to change { Authz::OauthConsentGrant.count }
+
+          expect(response).to render_template('doorkeeper/authorizations/new')
+          expect(response.body).to include('value="api"')
+          expect(response.body).not_to include('value="granular"')
+          expect(response.body).not_to have_testid('granular-scopes')
+        end
+      end
+    end
+
+    describe 'POST #create' do
+      it 'records a doorkeeper grant copying the declared scopes and issues a granular code', :aggregate_failures do
+        post oauth_authorization_path, params: params
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(active_grant).to be_doorkeeper
+        expect(active_grant.granular_scopes).to contain_exactly(
+          have_attributes(namespace: group, permissions: ['read_group'], organization_id: user.organization_id)
+        )
+        expect(latest_code.scopes.to_a).to eq(['granular'])
+        expect(response.location).to include("code=#{latest_code.plaintext_token}")
+      end
+
+      it 'replaces the active grant on a new consent' do
+        previous_grant = create(:oauth_consent_grant, user: user, application: application)
+
+        post oauth_authorization_path, params: params
+
+        expect(Authz::OauthConsentGrant.exists?(previous_grant.id)).to be(false)
+        expect(active_grant).not_to eq(previous_grant)
+      end
+
+      context 'when the grant cannot be recorded' do
+        before do
+          stub_failing_consent_service
+        end
+
+        it 'renders an error and issues no code', :aggregate_failures do
+          expect { post oauth_authorization_path, params: params }.not_to change { OauthAccessGrant.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(response).to render_template('doorkeeper/authorizations/error')
+          expect(response.body).to include(I18n.t('doorkeeper.errors.messages.granular_consent_failed'))
+        end
+
+        it 'does not audit an authorization' do
+          expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+            .with(hash_including(name: 'user_authorized_oauth_application'))
+
+          post oauth_authorization_path, params: params
+        end
+      end
+
+      context 'when the granular_oauth_tokens feature flag is disabled' do
+        before do
+          stub_feature_flags(granular_oauth_tokens: false)
+        end
+
+        it 'issues a legacy code and records no consent grant', :aggregate_failures do
+          expect { post oauth_authorization_path, params: params }.not_to change { Authz::OauthConsentGrant.count }
+
+          expect(response).to have_gitlab_http_status(:found)
+          expect(latest_code.scopes.to_a).to eq(['api'])
         end
       end
     end

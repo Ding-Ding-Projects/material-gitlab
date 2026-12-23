@@ -19,7 +19,8 @@ import {
 } from '~/issues/constants';
 import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
+import PageHeading from '~/vue_shared/components/page_heading.vue';
 import destroyIterationCadence from '../queries/destroy_cadence.mutation.graphql';
 import groupQuery from '../queries/group_iteration_cadences_list.query.graphql';
 import projectQuery from '../queries/project_iteration_cadences_list.query.graphql';
@@ -42,6 +43,7 @@ export default {
     GlTab,
     GlTabs,
     GlEmptyState,
+    PageHeading,
   },
   apollo: {
     namespace: {
@@ -120,6 +122,11 @@ export default {
       }
     },
   },
+  watch: {
+    tabIndex() {
+      this.pagination = {};
+    },
+  },
   mounted() {
     if (this.$router.currentRoute.query.createdCadenceId) {
       this.$apollo.queries.namespace.refetch();
@@ -135,9 +142,6 @@ export default {
       this.pagination = {
         beforeCursor: this.pageInfo.startCursor,
       };
-    },
-    handleTabChange() {
-      this.pagination = {};
     },
     deleteCadence(cadenceId) {
       this.$apollo
@@ -178,63 +182,60 @@ export default {
 </script>
 
 <template>
-  <gl-tabs v-model="tabIndex" @activate-tab="handleTabChange">
-    <gl-tab v-for="tab in $options.i18n.tabTitles" :key="tab">
-      <template #title>
-        {{ tab }}
-      </template>
-
-      <gl-alert v-if="error" variant="danger" @dismiss="error = ''">
-        {{ error }}
-      </gl-alert>
-
-      <gl-loading-icon v-if="loading" class="gl-my-5" size="lg" />
-
-      <template v-else>
-        <ul v-if="cadences.length" class="content-list">
-          <iteration-cadence-list-item
-            v-for="cadence in cadences"
-            :key="cadence.id"
-            :cadence-id="cadence.id"
-            :duration-in-weeks="cadence.durationInWeeks"
-            :automatic="cadence.automatic"
-            :title="cadence.title"
-            :iteration-state="state"
-            :show-state-badge="tabIndex === 2"
-            data-testid="cadence-list-item-content"
-            @delete-cadence="deleteCadence"
-          />
-        </ul>
-        <gl-empty-state
-          v-else
-          :svg-path="$options.EMPTY_STATE_SVG_URL"
-          :title="s__('Iterations|No iteration cadences to show')"
-        />
-        <div
-          v-if="pageInfo.hasNextPage || pageInfo.hasPreviousPage"
-          class="gl-mt-5 gl-flex gl-justify-center"
-        >
-          <gl-keyset-pagination
-            :has-next-page="pageInfo.hasNextPage"
-            :has-previous-page="pageInfo.hasPreviousPage"
-            @prev="previousPage"
-            @next="nextPage"
-          />
-        </div>
-      </template>
-    </gl-tab>
-    <template v-if="canCreateCadence" #tabs-end>
-      <li class="gl-ml-auto gl-flex gl-items-center">
-        <gl-button
-          variant="confirm"
-          data-testid="create-new-cadence-button"
-          :to="{
-            name: 'new',
-          }"
-        >
+  <div>
+    <page-heading :heading="s__('Iterations|Iteration cadences')">
+      <template v-if="canCreateCadence" #actions>
+        <gl-button variant="confirm" data-testid="create-new-cadence-button" :to="{ name: 'new' }">
           {{ s__('Iterations|New iteration cadence') }}
         </gl-button>
-      </li>
-    </template>
-  </gl-tabs>
+      </template>
+    </page-heading>
+
+    <gl-tabs v-model="tabIndex">
+      <gl-tab v-for="tab in $options.i18n.tabTitles" :key="tab">
+        <template #title>
+          {{ tab }}
+        </template>
+
+        <gl-alert v-if="error" variant="danger" @dismiss="error = ''">
+          {{ error }}
+        </gl-alert>
+
+        <gl-loading-icon v-if="loading" class="gl-my-5" size="lg" />
+
+        <template v-else>
+          <ul v-if="cadences.length" class="content-list">
+            <iteration-cadence-list-item
+              v-for="cadence in cadences"
+              :key="cadence.id"
+              :cadence-id="cadence.id"
+              :duration-in-weeks="cadence.durationInWeeks"
+              :automatic="cadence.automatic"
+              :title="cadence.title"
+              :iteration-state="state"
+              :show-state-badge="tabIndex === 2"
+              data-testid="cadence-list-item-content"
+              @delete-cadence="deleteCadence"
+            />
+          </ul>
+          <gl-empty-state
+            v-else
+            :svg-path="$options.EMPTY_STATE_SVG_URL"
+            :title="s__('Iterations|No iteration cadences to show')"
+          />
+          <div
+            v-if="pageInfo.hasNextPage || pageInfo.hasPreviousPage"
+            class="gl-mt-5 gl-flex gl-justify-center"
+          >
+            <gl-keyset-pagination
+              :has-next-page="pageInfo.hasNextPage"
+              :has-previous-page="pageInfo.hasPreviousPage"
+              @prev="previousPage"
+              @next="nextPage"
+            />
+          </div>
+        </template>
+      </gl-tab>
+    </gl-tabs>
+  </div>
 </template>

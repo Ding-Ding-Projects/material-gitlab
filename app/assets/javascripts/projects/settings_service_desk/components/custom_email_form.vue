@@ -17,30 +17,7 @@ import {
   isServiceDeskSettingEmail,
 } from '~/lib/utils/forms';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
-import {
-  I18N_FORM_INTRODUCTION_PARAGRAPH,
-  I18N_FORM_CUSTOM_EMAIL_LABEL,
-  I18N_FORM_CUSTOM_EMAIL_DESCRIPTION,
-  I18N_FORM_FORWARDING_LABEL,
-  I18N_FORM_FORWARDING_CLIPBOARD_BUTTON_TITLE,
-  I18N_FORM_SMTP_ADDRESS_LABEL,
-  I18N_FORM_SMTP_PORT_LABEL,
-  I18N_FORM_SMTP_PORT_DESCRIPTION,
-  I18N_FORM_SMTP_USERNAME_LABEL,
-  I18N_FORM_SMTP_PASSWORD_LABEL,
-  I18N_FORM_SMTP_PASSWORD_DESCRIPTION,
-  I18N_FORM_SMTP_AUTHENTICATION_LABEL,
-  I18N_FORM_SMTP_AUTHENTICATION_NONE,
-  I18N_FORM_SMTP_AUTHENTICATION_PLAIN,
-  I18N_FORM_SMTP_AUTHENTICATION_LOGIN,
-  I18N_FORM_SMTP_AUTHENTICATION_CRAM_MD5,
-  I18N_FORM_SUBMIT_LABEL,
-  I18N_FORM_INVALID_FEEDBACK_CUSTOM_EMAIL,
-  I18N_FORM_INVALID_FEEDBACK_SMTP_ADDRESS,
-  I18N_FORM_INVALID_FEEDBACK_SMTP_PORT,
-  I18N_FORM_INVALID_FEEDBACK_SMTP_USERNAME,
-  I18N_FORM_INVALID_FEEDBACK_SMTP_PASSWORD,
-} from '../custom_email_constants';
+import { s__ } from '~/locale';
 
 export default {
   name: 'CustomEmailForm',
@@ -58,28 +35,6 @@ export default {
     GlLink,
     GlSprintf,
   },
-  I18N_FORM_INTRODUCTION_PARAGRAPH,
-  I18N_FORM_CUSTOM_EMAIL_LABEL,
-  I18N_FORM_CUSTOM_EMAIL_DESCRIPTION,
-  I18N_FORM_FORWARDING_LABEL,
-  I18N_FORM_FORWARDING_CLIPBOARD_BUTTON_TITLE,
-  I18N_FORM_SMTP_ADDRESS_LABEL,
-  I18N_FORM_SMTP_PORT_LABEL,
-  I18N_FORM_SMTP_PORT_DESCRIPTION,
-  I18N_FORM_SMTP_USERNAME_LABEL,
-  I18N_FORM_SMTP_PASSWORD_LABEL,
-  I18N_FORM_SMTP_PASSWORD_DESCRIPTION,
-  I18N_FORM_SMTP_AUTHENTICATION_LABEL,
-  I18N_FORM_SMTP_AUTHENTICATION_NONE,
-  I18N_FORM_SMTP_AUTHENTICATION_PLAIN,
-  I18N_FORM_SMTP_AUTHENTICATION_LOGIN,
-  I18N_FORM_SMTP_AUTHENTICATION_CRAM_MD5,
-  I18N_FORM_SUBMIT_LABEL,
-  I18N_FORM_INVALID_FEEDBACK_CUSTOM_EMAIL,
-  I18N_FORM_INVALID_FEEDBACK_SMTP_ADDRESS,
-  I18N_FORM_INVALID_FEEDBACK_SMTP_PORT,
-  I18N_FORM_INVALID_FEEDBACK_SMTP_USERNAME,
-  I18N_FORM_INVALID_FEEDBACK_SMTP_PASSWORD,
   props: {
     incomingEmail: {
       type: String,
@@ -168,19 +123,19 @@ export default {
     getSmtpAuthenticationOptions() {
       return [
         {
-          text: this.$options.I18N_FORM_SMTP_AUTHENTICATION_NONE,
+          text: s__('ServiceDesk|Let GitLab select a server-supported method (recommended)'),
           value: null,
         },
         {
-          text: this.$options.I18N_FORM_SMTP_AUTHENTICATION_PLAIN,
+          text: s__('ServiceDesk|Plain'),
           value: 'plain',
         },
         {
-          text: this.$options.I18N_FORM_SMTP_AUTHENTICATION_LOGIN,
+          text: s__('ServiceDesk|Login'),
           value: 'login',
         },
         {
-          text: this.$options.I18N_FORM_SMTP_AUTHENTICATION_CRAM_MD5,
+          text: s__('ServiceDesk|CRAM-MD5'),
           value: 'cram_md5',
         },
       ];
@@ -192,7 +147,13 @@ export default {
 <template>
   <div>
     <p>
-      <gl-sprintf :message="$options.I18N_FORM_INTRODUCTION_PARAGRAPH">
+      <gl-sprintf
+        :message="
+          s__(
+            'ServiceDesk|Connect a custom email address your customers can use to create Service Desk issues. Forward all emails from your custom email address to the Service Desk email address of this project. GitLab will send Service Desk emails from the custom address on your behalf using your SMTP credentials. %{linkStart}Learn more about prerequisites and the verification process%{linkEnd}.',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="$options.customEmailHelpUrl" class="gl-inline-block" target="_blank">
             {{ content }}
@@ -202,7 +163,7 @@ export default {
     </p>
     <gl-form class="js-quick-submit" @submit.prevent="onSubmit">
       <gl-form-group
-        :label="$options.I18N_FORM_FORWARDING_LABEL"
+        :label="s__('ServiceDesk|Service Desk email address to forward emails to')"
         label-for="custom-email-form-forwarding"
         class="gl-mt-3"
       >
@@ -211,13 +172,13 @@ export default {
             id="custom-email-form-forwarding"
             ref="service-desk-incoming-email"
             type="text"
-            :aria-label="$options.I18N_FORM_FORWARDING_LABEL"
+            :aria-label="s__('ServiceDesk|Service Desk email address to forward emails to')"
             :value="incomingEmail"
             :disabled="true"
           />
           <template #append>
             <clipboard-button
-              :title="$options.I18N_FORM_FORWARDING_CLIPBOARD_BUTTON_TITLE"
+              :title="s__('ServiceDesk|Copy Service Desk email address')"
               :text="incomingEmail"
               css-class="input-group-text"
             />
@@ -226,18 +187,24 @@ export default {
       </gl-form-group>
 
       <gl-form-group
-        :label="$options.I18N_FORM_CUSTOM_EMAIL_LABEL"
+        :label="s__('ServiceDesk|Custom email address')"
         label-for="custom-email-form-custom-email"
-        :invalid-feedback="$options.I18N_FORM_INVALID_FEEDBACK_CUSTOM_EMAIL"
+        :invalid-feedback="
+          s__('ServiceDesk|Custom email is required and must be a valid email address.')
+        "
         class="gl-mt-3"
-        :description="$options.I18N_FORM_CUSTOM_EMAIL_DESCRIPTION"
+        :description="
+          s__(
+            'ServiceDesk|Email address your customers can use to send support requests. It must support sub-addressing.',
+          )
+        "
       >
         <!-- eslint-disable @gitlab/vue-require-i18n-attribute-strings -->
         <gl-form-input
           id="custom-email-form-custom-email"
           v-model.trim="customEmail"
           data-testid="form-custom-email"
-          :aria-label="$options.I18N_FORM_CUSTOM_EMAIL_LABEL"
+          :aria-label="s__('ServiceDesk|Custom email address')"
           placeholder="contact@example.com"
           type="email"
           :state="validationState.customEmail"
@@ -249,9 +216,9 @@ export default {
       </gl-form-group>
 
       <gl-form-group
-        :label="$options.I18N_FORM_SMTP_ADDRESS_LABEL"
+        :label="s__('ServiceDesk|SMTP host')"
         label-for="custom-email-form-smtp-address"
-        :invalid-feedback="$options.I18N_FORM_INVALID_FEEDBACK_SMTP_ADDRESS"
+        :invalid-feedback="s__('ServiceDesk|SMTP address is required and must be resolvable.')"
         class="gl-mt-3"
       >
         <!-- eslint-disable @gitlab/vue-require-i18n-attribute-strings -->
@@ -259,7 +226,7 @@ export default {
           id="custom-email-form-smtp-address"
           v-model.trim="smtpAddress"
           data-testid="form-smtp-address"
-          :aria-label="$options.I18N_FORM_SMTP_ADDRESS_LABEL"
+          :aria-label="s__('ServiceDesk|SMTP host')"
           placeholder="smtp.example.com"
           type="email"
           :state="validationState.smtpAddress"
@@ -271,18 +238,20 @@ export default {
       </gl-form-group>
 
       <gl-form-group
-        :label="$options.I18N_FORM_SMTP_PORT_LABEL"
+        :label="s__('ServiceDesk|SMTP port')"
         label-for="custom-email-form-smtp-port"
-        :invalid-feedback="$options.I18N_FORM_INVALID_FEEDBACK_SMTP_PORT"
+        :invalid-feedback="
+          s__('ServiceDesk|SMTP port is required and must be a port number larger than 0.')
+        "
         class="gl-mt-3"
-        :description="$options.I18N_FORM_SMTP_PORT_DESCRIPTION"
+        :description="s__('ServiceDesk|Common ports are 587 when using TLS, and 25 when not.')"
       >
         <!-- eslint-disable @gitlab/vue-require-i18n-attribute-strings -->
         <gl-form-input
           id="custom-email-form-smtp-port"
           v-model.trim="smtpPort"
           data-testid="form-smtp-port"
-          :aria-label="$options.I18N_FORM_SMTP_PORT_LABEL"
+          :aria-label="s__('ServiceDesk|SMTP port')"
           placeholder="587"
           type="number"
           :state="validationState.smtpPort"
@@ -294,9 +263,9 @@ export default {
       </gl-form-group>
 
       <gl-form-group
-        :label="$options.I18N_FORM_SMTP_USERNAME_LABEL"
+        :label="s__('ServiceDesk|SMTP username')"
         label-for="custom-email-form-smtp-username"
-        :invalid-feedback="$options.I18N_FORM_INVALID_FEEDBACK_SMTP_USERNAME"
+        :invalid-feedback="s__('ServiceDesk|SMTP username is required.')"
         class="gl-mt-3"
       >
         <!-- eslint-disable @gitlab/vue-require-i18n-attribute-strings -->
@@ -304,7 +273,7 @@ export default {
           id="custom-email-form-smtp-username"
           v-model.trim="smtpUsername"
           data-testid="form-smtp-username"
-          :aria-label="$options.I18N_FORM_SMTP_USERNAME_LABEL"
+          :aria-label="s__('ServiceDesk|SMTP username')"
           placeholder="contact@example.com"
           :state="validationState.smtpUsername"
           :required="true"
@@ -315,17 +284,19 @@ export default {
       </gl-form-group>
 
       <gl-form-group
-        :label="$options.I18N_FORM_SMTP_PASSWORD_LABEL"
+        :label="s__('ServiceDesk|SMTP password')"
         label-for="custom-email-form-smtp-password"
-        :invalid-feedback="$options.I18N_FORM_INVALID_FEEDBACK_SMTP_PASSWORD"
+        :invalid-feedback="
+          s__('ServiceDesk|SMTP password is required and must be at least 8 characters long.')
+        "
         class="gl-mt-3"
-        :description="$options.I18N_FORM_SMTP_PASSWORD_DESCRIPTION"
+        :description="s__('ServiceDesk|Minimum 8 characters long.')"
       >
         <gl-form-input
           id="custom-email-form-smtp-password"
           v-model.trim="smtpPassword"
           data-testid="form-smtp-password"
-          :aria-label="$options.I18N_FORM_SMTP_PASSWORD_LABEL"
+          :aria-label="s__('ServiceDesk|SMTP password')"
           type="password"
           :state="validationState.smtpPassword"
           :required="true"
@@ -335,7 +306,7 @@ export default {
       </gl-form-group>
 
       <gl-form-group
-        :label="$options.I18N_FORM_SMTP_AUTHENTICATION_LABEL"
+        :label="s__('ServiceDesk|SMTP authentication method')"
         label-for="custom-email-form-smtp-password"
         class="gl-mt-3"
       >
@@ -343,7 +314,7 @@ export default {
           id="custom-email-form-smtp-authentication"
           v-model.trim="smtpAuthentication"
           :options="getSmtpAuthenticationOptions()"
-          :aria-label="$options.I18N_FORM_SMTP_AUTHENTICATION_LABEL"
+          :aria-label="s__('ServiceDesk|SMTP authentication method')"
           :disabled="isSubmitting"
         />
       </gl-form-group>
@@ -357,7 +328,7 @@ export default {
         :loading="isSubmitting"
         @click="onSubmit"
       >
-        {{ $options.I18N_FORM_SUBMIT_LABEL }}
+        {{ s__('ServiceDesk|Save and test connection') }}
       </gl-button>
     </gl-form>
   </div>

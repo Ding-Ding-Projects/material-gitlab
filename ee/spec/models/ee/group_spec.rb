@@ -14,7 +14,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   it { is_expected.to be_kind_of(ReactiveCaching) }
 
   describe 'associations' do
-    it { is_expected.to have_many(:audit_events).dependent(false) }
     # shoulda-matchers attempts to set the association to nil to ensure
     # the presence check works, but since this is a private method that
     # method can't be called with a public_send.
@@ -48,109 +47,33 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     it { is_expected.to have_many(:subscription_seat_assignments).class_name('GitlabSubscriptions::SeatAssignment') }
     it { is_expected.to have_many(:custom_lifecycles).class_name('WorkItems::Statuses::Custom::Lifecycle') }
 
-    it do
+    it 'has many ai_feature_settings' do
       is_expected.to have_many(:ai_feature_settings)
          .class_name('Ai::ModelSelection::NamespaceFeatureSetting')
          .with_foreign_key(:namespace_id)
          .inverse_of(:namespace)
     end
 
-    it do
+    it 'has many enterprise_user_details' do
       is_expected.to have_many(:enterprise_user_details)
           .class_name('UserDetail')
           .with_foreign_key(:enterprise_group_id)
           .inverse_of(:enterprise_group)
     end
 
-    it do
+    it 'has many ssh_certificates' do
       is_expected.to have_many(:ssh_certificates).class_name('Groups::SshCertificate')
         .with_foreign_key(:namespace_id).inverse_of(:group)
     end
 
-    it do
-      is_expected.to have_many(:configured_ai_catalog_items).class_name('Ai::Catalog::ItemConsumer')
+    it 'has many ai_catalog_item_consumers' do
+      is_expected.to have_many(:ai_catalog_item_consumers).class_name('Ai::Catalog::ItemConsumer')
         .inverse_of(:group)
     end
 
     it_behaves_like 'model with wiki' do
       let(:container) { create(:group, :nested, :wiki_repo) }
       let(:container_without_wiki) { create(:group, :nested) }
-    end
-  end
-
-  describe '#hierarchy_members' do
-    let_it_be(:hierarchy_group) { create(:group) }
-    let_it_be(:minimal_access_member) { create(:group_member, :minimal_access, source: hierarchy_group) }
-    let_it_be(:developer_member) { create(:group_member, :developer, source: hierarchy_group) }
-
-    it 'includes members with the Minimal Access role' do
-      expect(hierarchy_group.hierarchy_members).to contain_exactly(developer_member, minimal_access_member)
-    end
-
-    it 'excludes members of blocked users' do
-      create(:group_member, :developer, :blocked, source: hierarchy_group)
-
-      expect(hierarchy_group.hierarchy_members).to contain_exactly(developer_member, minimal_access_member)
-    end
-
-    it 'excludes invited members' do
-      create(:group_member, :developer, :invited, source: hierarchy_group)
-
-      expect(hierarchy_group.hierarchy_members).to contain_exactly(developer_member, minimal_access_member)
-    end
-
-    it 'excludes access requests' do
-      create(:group_member, :developer, :access_request, source: hierarchy_group)
-
-      expect(hierarchy_group.hierarchy_members).to contain_exactly(developer_member, minimal_access_member)
-    end
-  end
-
-  describe '#update_two_factor_requirement_for_members' do
-    before do
-      stub_licensed_features(minimal_access_role: true)
-    end
-
-    context 'when the group no longer requires two-factor authentication' do
-      let_it_be_with_reload(:group) { create(:group, require_two_factor_authentication: false) }
-      let_it_be_with_reload(:minimal_access_user) { create(:user) }
-
-      before_all do
-        create(:group_member, :minimal_access, source: group, user: minimal_access_user)
-
-        # A stale requirement cannot be produced through factories or callbacks,
-        # since those recalculate the truthful value, so it is planted directly
-        minimal_access_user.update!(require_two_factor_authentication_from_group: true, two_factor_grace_period: 23)
-      end
-
-      it 'recalculates the requirement for members with the Minimal Access role' do
-        expect { group.update_two_factor_requirement_for_members }
-          .to change { minimal_access_user.reload.require_two_factor_authentication_from_group }
-          .from(true).to(false)
-      end
-    end
-
-    context 'when a subgroup requires two-factor authentication' do
-      let_it_be_with_reload(:group) { create(:group) }
-      let_it_be_with_reload(:minimal_access_user) { create(:user) }
-
-      let_it_be(:subgroup) do
-        create(:group, parent: group, require_two_factor_authentication: true, two_factor_grace_period: 23)
-      end
-
-      before_all do
-        create(:group_member, :minimal_access, source: group, user: minimal_access_user)
-
-        # The membership is created before the license stub applies, so the
-        # starting value is planted explicitly rather than left to hook order
-        minimal_access_user.update!(require_two_factor_authentication_from_group: false)
-      end
-
-      it 'enforces the requirement on root members with the Minimal Access role via the descendant chain' do
-        expect { group.update_two_factor_requirement_for_members }
-          .to change { minimal_access_user.reload.require_two_factor_authentication_from_group }
-          .from(false).to(true)
-      end
     end
   end
 
@@ -163,7 +86,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       before do
         stub_licensed_features(custom_file_templates_for_namespace: true)
 
-        set_file_template_project_id(included_group, project.id)
+        create(:namespace_template_setting, namespace: included_group, file_template_project_id: project.id)
       end
 
       subject(:relation) { described_class.with_custom_file_templates }
@@ -189,6 +112,24 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
+    describe '.root_namespaces_without_knowledge_graph_enabled_namespace' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:indexed_group) { create(:group) }
+      let_it_be(:excluded_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, :nested) }
+
+      before do
+        create(:knowledge_graph_enabled_namespace, namespace: indexed_group)
+        create(:knowledge_graph_excluded_namespace, namespace: excluded_group)
+      end
+
+      it 'returns non-excluded groups without an enabled namespace' do
+        expect(described_class.root_namespaces_without_knowledge_graph_enabled_namespace)
+          .to include(group)
+          .and exclude(indexed_group, excluded_group, subgroup)
+      end
+    end
+
     describe '.for_epics' do
       let_it_be(:epic1) { create(:epic) }
       let_it_be(:epic2) { create(:epic) }
@@ -207,17 +148,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
       it 'includes the groups that has managed accounts enabled' do
         expect(subject).to contain_exactly(group_with_with_managed_accounts_enabled)
-      end
-    end
-
-    describe '.with_no_pat_expiry_policy' do
-      let_it_be(:group_with_pat_expiry_policy) { create(:group, max_personal_access_token_lifetime: 1) }
-      let_it_be(:group_with_no_pat_expiry_policy) { create(:group, max_personal_access_token_lifetime: nil) }
-
-      subject { described_class.with_no_pat_expiry_policy }
-
-      it 'includes the groups that has no PAT expiry policy set' do
-        expect(subject).to contain_exactly(group_with_no_pat_expiry_policy)
       end
     end
 
@@ -305,28 +235,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    describe '.with_trial_started_on', :saas do
-      let(:ten_days_ago) { 10.days.ago }
-
-      it 'returns correct group' do
-        create(:group)
-
-        create(
-          :gitlab_subscription, :active_trial,
-          namespace: create(:group),
-          trial_starts_on: 1.day.ago
-        )
-
-        create(
-          :gitlab_subscription, :active_trial,
-          namespace: group,
-          trial_starts_on: ten_days_ago
-        )
-
-        expect(described_class.with_trial_started_on(ten_days_ago)).to match_array([group])
-      end
-    end
-
     describe '.by_repository_storage' do
       let_it_be(:group_with_wiki) { create(:group, :wiki_repo) }
       let_it_be(:group_without_wiki) { create(:group) }
@@ -381,55 +289,36 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   end
 
   describe 'validations' do
-    context 'max_personal_access_token_lifetime' do
-      before do
-        stub_feature_flags(buffered_token_expiration_limit: false)
-      end
-
-      it { is_expected.to allow_value(1).for(:max_personal_access_token_lifetime) }
-      it { is_expected.to allow_value(nil).for(:max_personal_access_token_lifetime) }
-      it { is_expected.to allow_value(10).for(:max_personal_access_token_lifetime) }
-      it { is_expected.not_to allow_value("value").for(:max_personal_access_token_lifetime) }
-      it { is_expected.not_to allow_value(2.5).for(:max_personal_access_token_lifetime) }
-      it { is_expected.not_to allow_value(-5).for(:max_personal_access_token_lifetime) }
-      it { is_expected.not_to allow_value(401).for(:max_personal_access_token_lifetime) }
-    end
-
-    context 'extended lifetime is selected' do
-      it { is_expected.to allow_value(400).for(:max_personal_access_token_lifetime) }
-    end
-
-    context 'validates if custom_project_templates_group_id is allowed' do
+    context 'when validating if custom_project_templates_group_id is allowed' do
       let(:subgroup_1) { create(:group, parent: group) }
 
       it 'rejects change if the assigned group is not a subgroup' do
-        group.custom_project_templates_group_id = create(:group).id
-        setting = group.namespace_template_setting
+        setting = group.build_namespace_template_setting(custom_project_templates_group_id: create(:group).id)
 
         expect(setting).not_to be_valid
         expect(setting.errors.messages[:custom_project_templates_group_id]).to match_array(['has to be a subgroup of the group'])
       end
 
       it 'allows value if the assigned value is from a subgroup' do
-        group.custom_project_templates_group_id = subgroup_1.id
+        setting = group.build_namespace_template_setting(custom_project_templates_group_id: subgroup_1.id)
 
-        expect(group.namespace_template_setting).to be_valid
+        expect(setting).to be_valid
       end
 
       it 'rejects change if the assigned value is from a subgroup\'s descendant group' do
         subgroup_1_1 = create(:group, parent: subgroup_1)
-        group.custom_project_templates_group_id = subgroup_1_1.id
+        setting = group.build_namespace_template_setting(custom_project_templates_group_id: subgroup_1_1.id)
 
-        expect(group.namespace_template_setting).not_to be_valid
+        expect(setting).not_to be_valid
       end
 
       it 'allows value when it is blank' do
         subgroup = create(:group, parent: group)
-        group.update!(custom_project_templates_group_id: subgroup.id)
+        setting = create(:namespace_template_setting, namespace: group, custom_project_templates_group_id: subgroup.id)
 
-        group.custom_project_templates_group_id = ""
+        setting.custom_project_templates_group_id = ""
 
-        expect(group.namespace_template_setting).to be_valid
+        expect(setting).to be_valid
       end
     end
   end
@@ -443,6 +332,13 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     it { is_expected.to delegate_method(:lock_duo_remote_flows_enabled).to(:namespace_settings).with_arguments(:args) }
     it { is_expected.to delegate_method(:duo_foundational_flows_availability).to(:namespace_settings) }
     it { is_expected.to delegate_method(:duo_foundational_flows_availability=).to(:namespace_settings).with_arguments(:args) }
+    it { is_expected.to delegate_method(:duo_scheduled_triggers_availability).to(:namespace_settings) }
+
+    it 'delegates duo_scheduled_triggers_availability= to namespace_settings' do
+      is_expected.to delegate_method(:duo_scheduled_triggers_availability=).to(:namespace_settings)
+        .with_arguments(:args)
+    end
+
     it { is_expected.to delegate_method(:duo_custom_agents_availability).to(:namespace_settings) }
     it { is_expected.to delegate_method(:duo_custom_agents_availability=).to(:namespace_settings).with_arguments(:args) }
     it { is_expected.to delegate_method(:duo_custom_flows_availability).to(:namespace_settings) }
@@ -465,6 +361,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
   describe '#policy_store_experiment_available?' do
     before do
+      allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(true)
       stub_licensed_features(security_orchestration_policies: true)
       stub_application_setting(policy_store_experiment_enabled: true)
     end
@@ -473,16 +370,66 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       expect(group.policy_store_experiment_available?).to be(true)
     end
 
+    context 'when the policy platform is not configured' do
+      before do
+        allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(false)
+      end
+
+      it 'is not available' do
+        expect(group.policy_store_experiment_available?).to be(false)
+      end
+
+      context 'when the policy_store_on_policy_platform feature flag is disabled' do
+        before do
+          stub_feature_flags(policy_store_on_policy_platform: false)
+        end
+
+        it 'is available without the platform' do
+          expect(group.policy_store_experiment_available?).to be(true)
+        end
+      end
+    end
+
     context 'when the group is a subgroup' do
       let(:subgroup) { create(:group, parent: group) }
 
-      it 'is not available, as the experiment is top-level-group only' do
+      it 'is available' do
+        expect(subgroup.policy_store_experiment_available?).to be(true)
+      end
+
+      it "follows the top-level group's feature flag" do
+        stub_feature_flags(security_policies_v2: subgroup)
+
         expect(subgroup.policy_store_experiment_available?).to be(false)
+      end
+
+      it "follows the top-level group's feature flag, not its parent's, when nested deeper" do
+        nested_subgroup = create(:group, parent: subgroup)
+        stub_feature_flags(security_policies_v2: subgroup)
+
+        expect(nested_subgroup.policy_store_experiment_available?).to be(false)
       end
     end
   end
 
   describe '#policy_store_experiment_active?' do
+    before do
+      allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(true)
+    end
+
+    context 'when the policy platform is not configured' do
+      before do
+        allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(false)
+        stub_licensed_features(security_orchestration_policies: true)
+        stub_application_setting(policy_store_experiment_enabled: true)
+        group.namespace_settings.update!(policy_store_experiment_enabled: true)
+      end
+
+      it 'is not active even when both toggles are on' do
+        expect(group.policy_store_experiment_active?).to be(false)
+      end
+    end
+
     context 'when the security_policies_v2 feature flag is enabled' do
       where(:instance_enabled, :group_enabled, :expected) do
         [
@@ -534,11 +481,26 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       before do
         stub_licensed_features(security_orchestration_policies: true)
         stub_application_setting(policy_store_experiment_enabled: true)
-        subgroup.namespace_settings.update!(policy_store_experiment_enabled: true)
       end
 
-      it 'is not active, as the experiment is top-level-group only' do
+      it "is active when the top-level group opted in, whatever the subgroup's own setting", :aggregate_failures do
+        group.namespace_settings.update!(policy_store_experiment_enabled: true)
+        subgroup.namespace_settings.update!(policy_store_experiment_enabled: false)
+
+        expect(subgroup.policy_store_experiment_active?).to be(true)
+      end
+
+      it 'is not active when only the subgroup opted in', :aggregate_failures do
+        subgroup.namespace_settings.update!(policy_store_experiment_enabled: true)
+
         expect(subgroup.policy_store_experiment_active?).to be(false)
+      end
+
+      it "follows the top-level group's opt-in, not its parent's, when nested deeper" do
+        nested_subgroup = create(:group, parent: subgroup)
+        group.namespace_settings.update!(policy_store_experiment_enabled: true)
+
+        expect(nested_subgroup.policy_store_experiment_active?).to be(true)
       end
     end
   end
@@ -546,13 +508,13 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   describe 'states' do
     it { is_expected.to be_ldap_sync_ready }
 
-    context 'after the start transition' do
+    context 'on the start transition' do
       it 'sets the last sync timestamp' do
         expect { group.start_ldap_sync }.to change { group.ldap_sync_last_sync_at }
       end
     end
 
-    context 'after the finish transition' do
+    context 'on the finish transition' do
       it 'sets the state to started' do
         group.start_ldap_sync
 
@@ -581,7 +543,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'after the fail transition' do
+    context 'on the fail transition' do
       it 'sets the state to failed' do
         group.start_ldap_sync
 
@@ -810,6 +772,22 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       it_behaves_like 'confidential group access permission'
     end
 
+    context 'when filtering optimization is used' do
+      let(:action) { :read_epic }
+
+      before do
+        stub_licensed_features(epics: true)
+        allow(Namespace).to receive(:traversal_ids_type).and_return('integer[]')
+      end
+
+      it 'casts every traversal_ids array lookup to the column type' do
+        sql = subject.to_sql
+
+        expect(sql.scan('traversal_ids && ARRAY(').size).to eq(2)
+        expect(sql.scan(')::integer[]').size).to eq(2)
+      end
+    end
+
     context 'when action is not allowed to use filtering optmization' do
       before_all do
         private_subgroup_1.add_reporter(user)
@@ -836,7 +814,51 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'getting group root ancestor' do
+    context 'when looking up a group of the hierarchy' do
+      let(:action) { :read_work_item }
+
+      it 'looks up one group once, in a materialized CTE, without ordering', :aggregate_failures do
+        recorder = ActiveRecord::QueryRecorder.new { subject.to_a }
+        lookups = recorder.log.grep(/"namespaces"\."id" IN \(.*LIMIT 1/)
+
+        expect(lookups.size).to eq(1)
+        expect(lookups.first).to include('AS MATERIALIZED')
+        expect(lookups.first).not_to include('ORDER BY')
+      end
+    end
+
+    context 'when filtering optimization is used on a private hierarchy' do
+      let_it_be(:private_root) { create(:group, :private) }
+      let_it_be(:private_root_subgroup) { create(:group, :private, parent: private_root) }
+
+      let(:action) { :read_work_item }
+      let(:groups) { described_class.where(id: [private_root.id, private_root_subgroup.id]) }
+
+      before_all do
+        private_root_subgroup.add_guest(user)
+      end
+
+      before do
+        stub_licensed_features(epics: true)
+      end
+
+      it 'returns the groups the user is a member of', :aggregate_failures do
+        expect(subject).to be_a(ActiveRecord::Relation)
+        expect(subject).to contain_exactly(private_root_subgroup)
+      end
+    end
+
+    context 'when the groups relation is empty' do
+      let(:action) { :read_work_item }
+      let(:groups) { described_class.id_in(non_existing_record_id) }
+
+      it 'falls back to the regular path and returns no groups', :aggregate_failures do
+        expect(subject).to be_an(Array)
+        expect(subject).to be_empty
+      end
+    end
+
+    context 'when getting group root ancestor' do
       before_all do
         public_group.add_reporter(user)
       end
@@ -953,12 +975,34 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#next_traversal_ids' do
-    subject { group.next_traversal_ids }
+  describe 'Elasticsearch indexing on create' do
+    let_it_be(:root_group) { create(:group) }
 
-    let(:group) { build(:group, traversal_ids: [1, 2, 3]) }
+    before do
+      stub_ee_application_setting(elasticsearch_indexing: true, elasticsearch_limit_indexing: true)
+      create(:elasticsearch_indexed_namespace, namespace: root_group)
+      ::Search::Elastic::ElasticsearchEnabledCache.delete(:namespace)
+    end
 
-    it { is_expected.to eq([1, 2, 4]) }
+    # traversal_ids are still empty while after_create_commit callbacks run, so reading
+    # them directly left every new subgroup out of the index on GitLab.com.
+    it 'tracks a subgroup indexed through its parent' do
+      tracked = []
+      allow(::Elastic::ProcessBookkeepingService).to receive(:track!) { |*items| tracked.concat(items) }
+
+      subgroup = create(:group, parent: root_group)
+
+      expect(tracked).to include(subgroup)
+    end
+
+    it 'does not track a group outside any indexed namespace' do
+      tracked = []
+      allow(::Elastic::ProcessBookkeepingService).to receive(:track!) { |*items| tracked.concat(items) }
+
+      unindexed_group = create(:group)
+
+      expect(tracked).not_to include(unindexed_group)
+    end
   end
 
   describe '#vulnerability_scanners' do
@@ -1063,102 +1107,37 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     it { expect(group.private_methods).to include(:file_template_project) }
 
-    context 'validation' do
+    context 'for validation' do
       let(:project) { create(:project, namespace: group) }
 
       it 'is cleared if invalid' do
         invalid_project = create(:project)
 
-        group.file_template_project_id = invalid_project.id
+        setting = group.build_namespace_template_setting(file_template_project_id: invalid_project.id)
 
         expect(group).to be_valid
-        expect(group.file_template_project_id).to be_nil
+        expect(setting.file_template_project_id).to be_nil
       end
 
       it 'is permitted if valid' do
         valid_project = create(:project, namespace: group)
 
-        group.file_template_project_id = valid_project.id
+        setting = group.build_namespace_template_setting(file_template_project_id: valid_project.id)
 
         expect(group).to be_valid
-        expect(group.file_template_project_id).to eq(valid_project.id)
-      end
-    end
-  end
-
-  describe 'template column virtual accessors' do
-    let_it_be_with_reload(:group) { create(:group) }
-
-    context 'with file_template_project_id' do
-      let(:project) { create(:project, namespace: group) }
-
-      it 'writes to namespace_template_setting on save' do
-        group.file_template_project_id = project.id
-        group.save!(validate: false)
-
-        expect(group.namespace_template_setting.reload.file_template_project_id).to eq(project.id)
-      end
-
-      it 'reads from namespace_template_setting' do
-        Namespaces::TemplateSetting.create!(namespace_id: group.id, file_template_project_id: project.id)
-        group.reload
-
-        expect(group.file_template_project_id).to eq(project.id)
-      end
-
-      it 'clears value on save' do
-        setting = Namespaces::TemplateSetting.create!(namespace_id: group.id, file_template_project_id: project.id)
-
-        group.file_template_project_id = nil
-        group.save!(validate: false)
-
-        expect(setting.reload.file_template_project_id).to be_nil
-      end
-    end
-
-    context 'when custom_project_templates_group_id changes' do
-      let(:subgroup) { create(:group, parent: group) }
-
-      it 'writes to namespace_template_setting on save' do
-        group.custom_project_templates_group_id = subgroup.id
-        group.save!(validate: false)
-
-        expect(group.namespace_template_setting.reload.custom_project_templates_group_id).to eq(subgroup.id)
-      end
-
-      it 'reads from namespace_template_setting' do
-        Namespaces::TemplateSetting.create!(namespace_id: group.id, custom_project_templates_group_id: subgroup.id)
-        group.reload
-
-        expect(group.custom_project_templates_group_id).to eq(subgroup.id)
-      end
-
-      it 'clears value on save' do
-        setting = Namespaces::TemplateSetting.create!(namespace_id: group.id, custom_project_templates_group_id: subgroup.id)
-
-        group.custom_project_templates_group_id = nil
-        group.save!(validate: false)
-
-        expect(setting.reload.custom_project_templates_group_id).to be_nil
-      end
-    end
-
-    context 'when no template columns are set' do
-      it 'returns nil for both' do
-        expect(group.file_template_project_id).to be_nil
-        expect(group.custom_project_templates_group_id).to be_nil
+        expect(setting.file_template_project_id).to eq(valid_project.id)
       end
     end
   end
 
   describe '#ip_restriction_ranges' do
-    context 'group with no associated ip_restriction records' do
+    context 'for group with no associated ip_restriction records' do
       it 'returns nil' do
         expect(group.ip_restriction_ranges).to be_nil
       end
     end
 
-    context 'group with associated ip_restriction records' do
+    context 'for group with associated ip_restriction records' do
       let(:ranges) { ['192.168.0.0/24', '10.0.0.0/8'] }
 
       before do
@@ -1168,7 +1147,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
 
       it 'returns a comma separated string of ranges of its ip_restriction records' do
-        expect(group.ip_restriction_ranges.split(',')).to contain_exactly(*ranges)
+        expect(group.ip_restriction_ranges.split(',')).to match_array(ranges)
       end
     end
   end
@@ -1192,13 +1171,13 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   describe '#allowed_email_domains_list' do
     subject { group.allowed_email_domains_list }
 
-    context 'group with no associated allowed_email_domains records' do
+    context 'for group with no associated allowed_email_domains records' do
       it 'returns nil' do
         expect(subject).to be_nil
       end
     end
 
-    context 'group with associated allowed_email_domains records' do
+    context 'for group with associated allowed_email_domains records' do
       let(:domains) { ['acme.com', 'twitter.com'] }
 
       before do
@@ -1294,7 +1273,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   end
 
   describe '#predefined_push_rule' do
-    context 'group with no associated push_rules record' do
+    context 'for group with no associated push_rules record' do
       let!(:sample) { create(:organization_push_rule, organization: group.organization) }
 
       it 'returns instance push rule' do
@@ -1302,7 +1281,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'group with associated push_rules record' do
+    context 'for group with associated push_rules record' do
       context 'with group_push_rule associated' do
         let!(:group_push_rule) { create(:group_push_rule, group: group) }
 
@@ -1322,7 +1301,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'there are no push rules' do
+    context 'when there are no push rules' do
       it 'returns nil' do
         expect(group.predefined_push_rule).to be_nil
       end
@@ -1334,7 +1313,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     subject { group.checked_file_template_project }
 
-    context 'licensed' do
+    context 'when licensed' do
       before do
         stub_licensed_features(custom_file_templates_for_namespace: true)
       end
@@ -1352,7 +1331,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'unlicensed' do
+    context 'when unlicensed' do
       before do
         stub_licensed_features(custom_file_templates_for_namespace: false)
       end
@@ -1370,7 +1349,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     subject { group.checked_file_template_project_id }
 
-    context 'licensed' do
+    context 'when licensed' do
       before do
         stub_licensed_features(custom_file_templates_for_namespace: true)
       end
@@ -1387,7 +1366,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         is_expected.to eq(valid_project.id)
       end
 
-      context 'unlicensed' do
+      context 'when unlicensed' do
         before do
           stub_licensed_features(custom_file_templates_for_namespace: false)
         end
@@ -1401,131 +1380,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#group_project_template_available?' do
-    subject { group.group_project_template_available? }
-
-    context 'licensed' do
-      before do
-        stub_licensed_features(group_project_templates: true)
-      end
-
-      it 'returns true for licensed instance' do
-        is_expected.to be true
-      end
-
-      context 'when in need of checking plan', :saas do
-        before do
-          allow(Gitlab::CurrentSettings.current_application_settings)
-            .to receive(:should_check_namespace_plan?).and_return(true)
-        end
-
-        it 'returns true for groups in proper plan' do
-          create(:gitlab_subscription, :ultimate, namespace: group)
-
-          is_expected.to be true
-        end
-
-        it 'returns false for groups with group template already set but not in proper plan' do
-          group.update!(custom_project_templates_group_id: create(:group, parent: group).id)
-          group.reload
-
-          is_expected.to be false
-        end
-      end
-
-      context 'unlicensed' do
-        before do
-          stub_licensed_features(group_project_templates: false)
-        end
-
-        it 'returns false for unlicensed instance' do
-          is_expected.to be false
-        end
-      end
-    end
-  end
-
-  describe '#built_in_project_templates_enabled_available?' do
-    subject { group.built_in_project_templates_enabled_available? }
-
-    context 'on GitLab.com', :saas do
-      before do
-        stub_licensed_features(built_in_project_templates_enabled: true)
-        stub_application_setting_on_object(group, should_check_namespace_plan: true)
-      end
-
-      context 'on a proper plan' do
-        before do
-          create(:gitlab_subscription, :premium, namespace: group)
-        end
-
-        it 'returns true' do
-          is_expected.to be true
-        end
-      end
-
-      it 'returns false for groups not in a proper plan' do
-        is_expected.to be false
-      end
-
-      context 'when the feature is unlicensed' do
-        before do
-          stub_licensed_features(built_in_project_templates_enabled: false)
-        end
-
-        it 'returns false' do
-          create(:gitlab_subscription, :premium, namespace: group)
-
-          is_expected.to be false
-        end
-      end
-    end
-
-    context 'on self-managed' do
-      context 'when the feature is licensed' do
-        before do
-          stub_licensed_features(built_in_project_templates_enabled: true)
-        end
-
-        it 'returns true' do
-          is_expected.to be true
-        end
-      end
-
-      context 'when the feature is unlicensed' do
-        before do
-          stub_licensed_features(built_in_project_templates_enabled: false)
-        end
-
-        it 'returns false' do
-          is_expected.to be false
-        end
-      end
-    end
-  end
-
-  describe '#allow_built_in_project_templates?' do
-    using RSpec::Parameterized::TableSyntax
-
-    subject(:allow_built_in) { group.allow_built_in_project_templates? }
-
-    where(:available, :templates_enabled, :expected) do
-      true  | true  | true
-      true  | false | false
-      false | false | true
-      false | true  | true
-    end
-
-    with_them do
-      before do
-        allow(group).to receive(:built_in_project_templates_enabled_available?).and_return(available)
-        allow(group).to receive(:built_in_project_templates_enabled).and_return(templates_enabled)
-      end
-
-      it { is_expected.to eq(expected) }
-    end
-  end
-
   describe '#scoped_variables_available?' do
     let_it_be(:group) { create(:group) }
 
@@ -1535,13 +1389,13 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       stub_licensed_features(group_scoped_ci_variables: feature_available)
     end
 
-    context 'licensed feature is available' do
+    context 'when licensed feature is available' do
       let(:feature_available) { true }
 
       it { is_expected.to be true }
     end
 
-    context 'licensed feature is not available' do
+    context 'when licensed feature is not available' do
       let(:feature_available) { false }
 
       it { is_expected.to be false }
@@ -1553,7 +1407,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     subject { group.minimal_access_role_allowed? }
 
-    context 'licensed' do
+    context 'when licensed' do
       before do
         stub_licensed_features(minimal_access_role: true)
       end
@@ -1567,7 +1421,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'unlicensed' do
+    context 'when unlicensed' do
       before do
         stub_licensed_features(minimal_access_role: false)
       end
@@ -1617,7 +1471,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         it { is_expected.to be_falsey }
       end
 
-      shared_context 'shared group context' do
+      shared_context 'with shared group context' do
         let_it_be(:shared_group) { create(:group) }
         let_it_be(:member_shared) { create(:user) }
 
@@ -1631,7 +1485,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
 
       context 'in shared group' do
-        include_context 'shared group context'
+        include_context 'with shared group context'
 
         it 'returns true for shared group member' do
           expect(group.member?(member_shared)).to be_truthy
@@ -1734,7 +1588,9 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     context 'without guests' do
       before do
-        group.gitlab_subscription.update!(hosted_plan: create(:ultimate_plan))
+        group.gitlab_subscription.update!(
+          hosted_plan: ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate')
+        )
       end
 
       it 'includes distinct active users' do
@@ -1761,7 +1617,9 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     context 'without guests' do
       before do
-        group.gitlab_subscription.update!(hosted_plan: create(:ultimate_plan))
+        group.gitlab_subscription.update!(
+          hosted_plan: ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate')
+        )
       end
 
       it 'provides count of users' do
@@ -2217,32 +2075,32 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
 
       shared_examples 'returns all members of the invited group' do
-        it do
+        it 'returns every member of the invited group' do
           expect(group.billed_shared_group_members)
             .to match_array([member_a, member_b, member_c, member_d, member_e])
         end
       end
 
       shared_examples 'returns empty array' do
-        it do
+        it 'returns no members when excluding guests' do
           expect(group.billed_shared_group_members(exclude_guests: true)).to be_empty
         end
       end
 
       shared_examples 'returns elevated guests from invited group' do
-        it do
+        it 'returns only the elevated guest when excluding guests' do
           expect(group.billed_shared_group_members(exclude_guests: true)).to match_array([member_b])
         end
       end
 
       shared_examples 'returns non-guests and elevated guests from invited group' do
-        it do
+        it 'returns developers and the elevated guest when excluding guests' do
           expect(group.billed_shared_group_members(exclude_guests: true)).to match_array([member_b, member_d, member_e])
         end
       end
 
       shared_examples 'returns non-guests from invited group' do
-        it do
+        it 'returns only developers when excluding guests' do
           expect(group.billed_shared_group_members(exclude_guests: true)).to match_array([member_d, member_e])
         end
       end
@@ -2309,6 +2167,118 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
         context 'without guests' do
           it_behaves_like 'returns non-guests and elevated guests from invited group'
+        end
+      end
+    end
+  end
+
+  describe '#invited_billed_user_ids', :saas do
+    let_it_be_with_refind(:group) { create(:group) }
+    let_it_be(:ancestor) { create(:group) }
+    let_it_be(:invited_group) { create(:group, parent: ancestor) }
+    let_it_be(:user) { create(:user) }
+
+    let(:target_namespace) { group }
+
+    subject(:user_ids) { invited_group.invited_billed_user_ids(target_namespace) }
+
+    it 'includes members of the invited group' do
+      invited_group.add_developer(user)
+
+      expect(user_ids).to eq([user.id])
+    end
+
+    it 'includes members of an ancestor of the invited group' do
+      ancestor.add_developer(user)
+
+      expect(user_ids).to eq([user.id])
+    end
+
+    it 'excludes members of a subgroup of the invited group' do
+      invited_group.add_developer(user)
+      create(:group, parent: invited_group).add_developer(create(:user))
+
+      expect(user_ids).to eq([user.id])
+    end
+
+    it 'excludes members of a project in the invited group' do
+      invited_group.add_developer(user)
+      create(:project, group: invited_group).add_developer(create(:user))
+
+      expect(user_ids).to eq([user.id])
+    end
+
+    it 'excludes bots' do
+      invited_group.add_developer(user)
+      invited_group.add_developer(create(:user, :project_bot))
+
+      expect(user_ids).to eq([user.id])
+    end
+
+    it 'excludes users banned in the namespace' do
+      banned_user = create(:user)
+      invited_group.add_developer(user)
+      invited_group.add_developer(banned_user)
+      create(:namespace_ban, namespace: group, user: banned_user)
+
+      expect(user_ids).to eq([user.id])
+    end
+
+    context 'with guests in the invited group' do
+      let_it_be(:guest) { create(:user) }
+      let_it_be(:elevated_guest) { create(:user) }
+
+      before_all do
+        invited_group.add_guest(guest)
+        create(
+          :group_member, :guest,
+          source: invited_group,
+          user: elevated_guest,
+          member_role: create(:member_role, :guest, :read_vulnerability, namespace: ancestor)
+        )
+      end
+
+      context 'when guests are billed' do
+        it 'includes guests with and without a seat-occupying role' do
+          expect(user_ids).to contain_exactly(guest.id, elevated_guest.id)
+        end
+      end
+
+      context 'when guests are excluded' do
+        before do
+          create(:gitlab_subscription, :ultimate, namespace: group)
+        end
+
+        it 'includes only guests whose role occupies a seat' do
+          expect(user_ids).to contain_exactly(elevated_guest.id)
+        end
+      end
+    end
+
+    context 'when the target namespace is a subgroup' do
+      let_it_be_with_refind(:subgroup) { create(:group, parent: group) }
+
+      let(:target_namespace) { subgroup }
+
+      it 'excludes users banned in the root ancestor' do
+        banned_user = create(:user)
+        invited_group.add_developer(user)
+        invited_group.add_developer(banned_user)
+        create(:namespace_ban, namespace: group, user: banned_user)
+
+        expect(user_ids).to eq([user.id])
+      end
+
+      context 'when the root ancestor excludes guests' do
+        before do
+          create(:gitlab_subscription, :ultimate, namespace: group)
+        end
+
+        it 'excludes guests without a seat-occupying role' do
+          invited_group.add_developer(user)
+          invited_group.add_guest(create(:user))
+
+          expect(user_ids).to eq([user.id])
         end
       end
     end
@@ -2608,7 +2578,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     let_it_be(:project) { create(:project, namespace: sub_group) }
     let_it_be(:user) { create(:user) }
 
-    let(:subject) { group.eligible_for_gitlab_duo_pro_seat?(user) }
+    subject { group.eligible_for_gitlab_duo_pro_seat?(user) }
 
     context 'when the user has non-minimal access via group' do
       before_all do
@@ -2681,6 +2651,27 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     it 'excludes banned members' do
       expect(eligible_user_ids).to exclude(banned_group_user.id, banned_project_user.id)
     end
+
+    context 'with user_ids' do
+      let_it_be(:outsider) { create(:user) }
+
+      let(:listed_user_ids) do
+        [
+          group_guest.id,
+          project_guest.id,
+          invited_developer.id,
+          banned_group_user.id,
+          banned_project_user.id,
+          outsider.id
+        ]
+      end
+
+      subject(:eligible_user_ids) { group.gitlab_duo_eligible_user_ids(user_ids: listed_user_ids) }
+
+      it 'includes only the listed eligible users' do
+        expect(eligible_user_ids).to match_array([group_guest.id, project_guest.id, invited_developer.id])
+      end
+    end
   end
 
   describe '#duo_settings_path' do
@@ -2726,8 +2717,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       before do
         create(:group_member, source: group, user: current_user) if existing_membership
 
-        allow(group).to receive(:user_cap_available?).and_return(user_cap_available)
-        allow(group).to receive(:user_cap_reached?).and_return(user_cap_reached)
+        allow(group).to receive_messages(user_cap_available?: user_cap_available, user_cap_reached?: user_cap_reached)
       end
 
       it { is_expected.to eq(result) }
@@ -2753,12 +2743,28 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         before do
           create(:project_member, source: group_project, user: current_user) if existing_membership
 
-          allow(group).to receive(:user_cap_available?).and_return(user_cap_available)
-          allow(group).to receive(:user_cap_reached?).and_return(user_cap_reached)
+          allow(group).to receive_messages(user_cap_available?: user_cap_available, user_cap_reached?: user_cap_reached)
         end
 
         it { is_expected.to eq(result) }
       end
+    end
+
+    context 'when the user cap is reached with invited users', :saas_gitlab_com_subscriptions do
+      let_it_be(:group) do
+        create(
+          :group_with_plan,
+          plan: :ultimate_plan,
+          namespace_settings: create(:namespace_settings, seat_control: :user_cap, new_user_signups_cap: 1)
+        ) do |g|
+          create(:group_member, :invited, :active, source: g) # guards the search regression on nil use
+          create(:group_member, source: g)
+        end
+      end
+
+      subject { group.capacity_left_for_user?(nil) }
+
+      it { is_expected.to be(false) }
     end
   end
 
@@ -2825,6 +2831,31 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         it 'returns true' do
           expect(subgroup.has_free_or_no_subscription?).to be(true)
         end
+      end
+    end
+
+    context 'when the group is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:group_with_free_subscription) { create(:group, organization: billed_organization) }
+      let_it_be(:organization_subscription) { create(:gitlab_subscription, :ultimate, namespace: nominated_group) }
+
+      before_all do
+        create(:gitlab_subscription, :free, namespace: group_with_free_subscription)
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+      end
+
+      it "reads the Organization's subscription when organization_billing is enabled" do
+        stub_feature_flags(organization_billing: billed_organization)
+
+        expect(group_with_free_subscription.has_free_or_no_subscription?).to be(false)
+      end
+
+      it 'reads the own subscription when organization_billing is disabled' do
+        stub_feature_flags(organization_billing: false)
+
+        expect(group_with_free_subscription.has_free_or_no_subscription?).to be(true)
       end
     end
   end
@@ -3023,29 +3054,42 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#saml_group_links_exists?' do
-    subject { group.saml_group_links_exists? }
+  describe '#membership_locked_for?' do
+    let_it_be(:admin) { create(:admin) }
 
-    context 'with group saml disabled' do
-      it { is_expected.to be(false) }
+    it 'is false even under the instance-wide lock, which GroupPolicy enforces for groups', :enable_admin_mode do
+      stub_application_setting(lock_memberships_to_ldap: true)
+
+      expect(group.membership_locked_for?(create(:user), service_account: false)).to be(false)
+      expect(group.membership_locked_for?(admin, service_account: true)).to be(false)
     end
 
-    context 'with group saml enabled' do
+    it 'follows membership_locked?, so a future group lock denies by default' do
+      allow(group).to receive(:membership_locked?).and_return(true)
+
+      expect(group.membership_locked_for?(admin, service_account: true)).to be(true)
+    end
+  end
+
+  describe '#instance_membership_lock_applies?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { group.instance_membership_lock_applies? }
+
+    where(:ldap_lock, :saml_lock, :saml_group_sync_available, :result) do
+      false | false | true  | false
+      true  | false | false | true
+      false | true  | true  | true
+      false | true  | false | false
+    end
+
+    with_them do
       before do
-        create(:saml_provider, group: group)
+        stub_application_setting(lock_memberships_to_ldap: ldap_lock, lock_memberships_to_saml: saml_lock)
+        allow(group).to receive(:saml_group_sync_available?).and_return(saml_group_sync_available)
       end
 
-      context "without saml group links" do
-        it { is_expected.to be(false) }
-      end
-
-      context 'with saml group links' do
-        before do
-          create(:saml_group_link, group: group)
-        end
-
-        it { is_expected.to be(true) }
-      end
+      it { is_expected.to be(result) }
     end
   end
 
@@ -3154,7 +3198,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   end
 
   describe "#execute_hooks" do
-    context "group_webhooks", :request_store do
+    context "for group_webhooks", :request_store do
       let_it_be(:parent_group) { create(:group) }
       let_it_be(:group) { create(:group, parent: parent_group) }
       let_it_be(:group_hook) { create(:group_hook, group: group, member_events: true) }
@@ -3163,7 +3207,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       let(:data) { { some: 'info' } }
 
       shared_examples 'enabled group hooks' do
-        context 'execution' do
+        context 'for execution' do
           it 'executes the hook for self and ancestor groups by default' do
             expect(WebHookService)
               .to receive(:new)
@@ -3210,7 +3254,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  context 'subgroup hooks', :sidekiq_inline do
+  context 'for subgroup hooks', :sidekiq_inline do
     let_it_be(:grandparent_group) { create(:group) }
     let_it_be(:parent_group) { create(:group, parent: grandparent_group) }
     let_it_be_with_refind(:subgroup) { create(:group, parent: parent_group) }
@@ -3241,6 +3285,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
 
     before do
+      parent_group.clear_memoization(:has_active_hooks)
       WebMock.stub_request(:post, parent_group_hook.url)
     end
 
@@ -3276,7 +3321,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'ancestor groups' do
+    context 'for ancestor groups' do
       let_it_be(:grand_parent_group_hook) { create(:group_hook, group: grandparent_group, subgroup_events: true) }
 
       before do
@@ -3313,6 +3358,17 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         expect { grandparent_group.destroy! }.to raise_error(ActiveRecord::StatementInvalid)
 
         expect(grandparent_group).not_to have_received(:execute_hooks)
+      end
+    end
+
+    context 'when the parent group no longer exists' do
+      it 'does not build the webhook payload' do
+        allow(subgroup).to receive(:parent).and_return(nil)
+        expect(::Gitlab::HookData::SubgroupBuilder).not_to receive(:new)
+
+        subgroup.destroy!
+
+        expect(WebMock).not_to have_requested(:post, parent_group_hook.url)
       end
     end
 
@@ -3768,122 +3824,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#personal_access_token_expiration_policy_available?' do
-    subject { group.personal_access_token_expiration_policy_available? }
-
-    let(:group) { build(:group) }
-
-    context 'when the group does not enforce managed accounts' do
-      it { is_expected.to be_falsey }
-    end
-
-    context 'when the group enforces managed accounts' do
-      before do
-        allow(group).to receive(:enforced_group_managed_accounts?).and_return(true)
-      end
-
-      context 'with `personal_access_token_expiration_policy` licensed' do
-        before do
-          stub_licensed_features(personal_access_token_expiration_policy: true)
-        end
-
-        it { is_expected.to be_truthy }
-      end
-
-      context 'with `personal_access_token_expiration_policy` not licensed' do
-        before do
-          stub_licensed_features(personal_access_token_expiration_policy: false)
-        end
-
-        it { is_expected.to be_falsey }
-      end
-    end
-  end
-
-  describe '#update_personal_access_tokens_lifetime' do
-    subject { group.update_personal_access_tokens_lifetime }
-
-    let(:limit) { 1 }
-    let(:group) { build(:group, max_personal_access_token_lifetime: limit) }
-
-    shared_examples_for 'it does not call the update lifetime service' do
-      it 'doesn not call the update lifetime service' do
-        expect(::PersonalAccessTokens::Groups::UpdateLifetimeService).not_to receive(:new)
-
-        subject
-      end
-    end
-
-    context 'when the group does not enforce managed accounts' do
-      it_behaves_like 'it does not call the update lifetime service'
-    end
-
-    context 'when the group enforces managed accounts' do
-      before do
-        allow(group).to receive(:enforced_group_managed_accounts?).and_return(true)
-      end
-
-      context 'with `personal_access_token_expiration_policy` not licensed' do
-        before do
-          stub_licensed_features(personal_access_token_expiration_policy: false)
-        end
-
-        it_behaves_like 'it does not call the update lifetime service'
-      end
-
-      context 'with `personal_access_token_expiration_policy` licensed' do
-        before do
-          stub_licensed_features(personal_access_token_expiration_policy: true)
-        end
-
-        context 'when the group does not enforce a PAT expiry policy' do
-          let(:limit) { nil }
-
-          it_behaves_like 'it does not call the update lifetime service'
-        end
-
-        context 'when the group enforces a PAT expiry policy' do
-          it 'executes the update lifetime service' do
-            expect_next_instance_of(::PersonalAccessTokens::Groups::UpdateLifetimeService, group) do |service|
-              expect(service).to receive(:execute)
-            end
-
-            subject
-          end
-        end
-      end
-    end
-  end
-
-  describe '#max_personal_access_token_lifetime_from_now' do
-    subject { group.max_personal_access_token_lifetime_from_now }
-
-    let(:days_from_now) { nil }
-    let(:group) { build(:group, max_personal_access_token_lifetime: days_from_now) }
-
-    context 'when max_personal_access_token_lifetime is defined' do
-      let(:days_from_now) { 30 }
-
-      it 'is a date' do
-        expect(subject).to be_a Date
-      end
-
-      it 'is in the future' do
-        expect(subject).to be_future
-      end
-
-      it 'is in days_from_now' do
-        expect(subject.to_date - Date.today).to eq days_from_now
-      end
-    end
-
-    context 'when max_personal_access_token_lifetime is nil' do
-      it 'is nil' do
-        expect(subject).to be_nil
-      end
-    end
-  end
-
   describe '#owners_emails' do
     let(:user) { create(:user, email: 'bob@example.com') }
 
@@ -4151,24 +4091,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#parent_epic_ids_in_ancestor_groups' do
-    let_it_be(:root_group) { create(:group) }
-    let_it_be(:group) { create(:group, parent: root_group) }
-    let_it_be(:subgroup) { create(:group, parent: group) }
-    let_it_be(:root_epic) { create(:epic, group: root_group) }
-    let_it_be(:unrelated_epic) { create(:epic, group: root_group) }
-    let_it_be(:epic) { create(:epic, group: group) }
-    let_it_be(:subepic1) { create(:epic, parent: root_epic, group: subgroup) }
-    let_it_be(:subepic2) { create(:epic, parent: epic, group: subgroup) }
-    let_it_be(:subepic3) { create(:epic, parent: subepic1, group: subgroup) }
-
-    it 'returns parent ids of epics of the given group that belongs to ancestor groups' do
-      stub_const('Group::EPIC_BATCH_SIZE', 1)
-
-      expect(subgroup.parent_epic_ids_in_ancestor_groups).to match_array([epic.id, root_epic.id])
-    end
-  end
-
   describe '#has_dependencies?' do
     subject { group.has_dependencies? }
 
@@ -4302,24 +4224,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '.count_within_namespaces' do
-    context 'with a single group in the hierarchy' do
-      it 'returns one' do
-        expect(group.count_within_namespaces).to be 1
-      end
-    end
-
-    context 'with another group in the hierarchy' do
-      before do
-        create(:group, parent: group)
-      end
-
-      it 'returns two' do
-        expect(group.count_within_namespaces).to be 2
-      end
-    end
-  end
-
   describe '#resource_parent' do
     it 'returns self' do
       expect(group.resource_parent).to eq(group)
@@ -4329,7 +4233,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   describe '#jira_issues_integration_available?' do
     subject { group.jira_issues_integration_available? }
 
-    context 'licensed' do
+    context 'when licensed' do
       before do
         stub_licensed_features(jira_issues_integration: true)
       end
@@ -4339,7 +4243,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'unlicensed' do
+    context 'when unlicensed' do
       before do
         stub_licensed_features(jira_issues_integration: false)
       end
@@ -4353,7 +4257,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   describe '#multiple_approval_rules_available?' do
     subject { group.multiple_approval_rules_available? }
 
-    context 'licensed' do
+    context 'when licensed' do
       before do
         stub_licensed_features(multiple_approval_rules: true)
       end
@@ -4363,7 +4267,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    context 'unlicensed' do
+    context 'when unlicensed' do
       before do
         stub_licensed_features(multiple_approval_rules: false)
       end
@@ -4754,38 +4658,57 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     it_behaves_like 'create audits for user add-on assignments' do
       let(:entity) { group }
     end
-  end
 
-  describe '#ai_review_merge_request_allowed?' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:current_user) { create(:user) }
+    context 'when the group is the sole approver on a protected environment' do
+      let!(:protected_environment) { create(:protected_environment) }
+      let!(:approval_rule) do
+        create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+      end
 
-    it 'delegates to Ai::DuoCodeReview' do
-      expect(Ai::DuoCodeReview).to receive(:enabled?).with(user: current_user, container: group).and_call_original
+      it 'reassigns the approval rule as part of the same destroy, not beforehand', :aggregate_failures do
+        expect(group.destroy).to eq(group)
 
-      group.ai_review_merge_request_allowed?(current_user)
+        expect(described_class.exists?(group.id)).to be(false)
+
+        approval_rule.reload
+        expect(approval_rule.group_id).to be_nil
+        expect(approval_rule.access_level).to eq(Gitlab::Access::MAINTAINER)
+      end
+
+      it 'rolls back the reassignment together with the rest of destroy on failure', :aggregate_failures do
+        # Proves the two happen in one transaction: if this ran beforehand
+        # in its own already-committed transaction, a later failure in
+        # destroy couldn't undo it.
+        allow(::ProtectedEnvironment).to receive(:reassign_sole_group_approver).and_raise(StandardError, 'boom')
+
+        expect { group.destroy! }.to raise_error(StandardError, 'boom')
+
+        expect(described_class.exists?(group.id)).to be(true)
+        expect(approval_rule.reload.group_id).to eq(group.id)
+      end
     end
-  end
 
-  describe '#project_epics_enabled?' do
-    let_it_be(:root_group) { create(:group) }
-    let_it_be(:sub_group) { create(:group, parent: root_group) }
+    context 'when the group is a redundant (non-sole) approver on a protected environment' do
+      let!(:protected_environment) { create(:protected_environment) }
+      let!(:approval_rule) do
+        create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+      end
 
-    where(:license, :feature_flag_actor, :result) do
-      false | false | false
-      false | ref(:root_group) | false
-      false | ref(:sub_group) | false
-      true | false | false
-      true | ref(:root_group) | true
-      true | ref(:sub_group) | true
+      let!(:other_approval_rule) do
+        create(:protected_environment_approval_rule, protected_environment: protected_environment, user: create(:user))
+      end
+
+      it 'destroys the group without reassigning the rule' do
+        group.destroy!
+
+        expect(ProtectedEnvironments::ApprovalRule.exists?(approval_rule.id)).to be(false)
+        expect(ProtectedEnvironments::ApprovalRule.exists?(other_approval_rule.id)).to be(true)
+      end
     end
 
-    with_them do
-      it 'returns the right value' do
-        stub_licensed_features(epics: license)
-        stub_feature_flags(project_work_item_epics: feature_flag_actor)
-
-        expect(sub_group.project_epics_enabled?).to be(result)
+    context 'when the group is not an approver on any protected environment' do
+      it 'allows the destroy' do
+        expect(group.destroy).to eq(group)
       end
     end
   end
@@ -4925,20 +4848,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#mcp_server_setting_available?', feature_category: :mcp_server do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:subgroup) { create(:group, parent: group) }
-
-    context 'when on GitLab.com', :saas do
-      it { expect(group.mcp_server_setting_available?).to be(true) }
-      it { expect(subgroup.mcp_server_setting_available?).to be(false) }
-    end
-
-    context 'when self-managed' do
-      it { expect(group.mcp_server_setting_available?).to be(false) }
-    end
-  end
-
   describe '#duo_beta_flows_enabled?' do
     let(:group) { build_stubbed(:group) }
 
@@ -4977,9 +4886,9 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         it { is_expected.to be(false) }
       end
 
-      context 'when the dependency_firewall_phase1 feature flag is disabled' do
+      context 'when the dependency_firewall_access feature flag is disabled' do
         before do
-          stub_feature_flags(dependency_firewall_phase1: false)
+          stub_feature_flags(dependency_firewall_access: false)
         end
 
         it { is_expected.to be(false) }
@@ -4988,6 +4897,75 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     context 'when not on GitLab.com' do
       it { is_expected.to be(false) }
+    end
+  end
+
+  describe '#ai_governance_setting_available?', feature_category: :ai_governance do
+    let_it_be(:root_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: root_group) }
+
+    it 'is available for top-level groups and subgroups', :aggregate_failures do
+      expect(root_group.ai_governance_setting_available?).to be(true)
+      expect(subgroup.ai_governance_setting_available?).to be(true)
+    end
+
+    context 'when the ai_governance_settings_page feature flag is disabled' do
+      before do
+        stub_feature_flags(ai_governance_settings_page: false)
+      end
+
+      it 'is not available for top-level groups or subgroups', :aggregate_failures do
+        expect(root_group.ai_governance_setting_available?).to be(false)
+        expect(subgroup.ai_governance_setting_available?).to be(false)
+      end
+    end
+
+    context 'when the feature flag is enabled only for another root group' do
+      before do
+        stub_feature_flags(ai_governance_settings_page: create(:group))
+      end
+
+      it 'is not available' do
+        expect(subgroup.ai_governance_setting_available?).to be(false)
+      end
+    end
+  end
+
+  describe '#secure_settings_available?', feature_category: :dependency_firewall do
+    let_it_be(:group) { create(:group) }
+
+    subject { group.secure_settings_available? }
+
+    before do
+      allow(group).to receive_messages(dependency_firewall_setting_available?: false,
+        ai_governance_setting_available?: false)
+      allow(::SecretsManagement::Availability).to receive(:namespace_configurable?).with(group).and_return(false)
+    end
+
+    it { is_expected.to be(false) }
+
+    context 'when the AI Governance setting is available' do
+      before do
+        allow(group).to receive(:ai_governance_setting_available?).and_return(true)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the dependency firewall setting is available' do
+      before do
+        allow(group).to receive(:dependency_firewall_setting_available?).and_return(true)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the secrets manager setting is available' do
+      before do
+        allow(::SecretsManagement::Availability).to receive(:namespace_configurable?).with(group).and_return(true)
+      end
+
+      it { is_expected.to be(true) }
     end
   end
 
@@ -5059,7 +5037,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     context 'on SaaS', :saas do
       before do
         stub_saas_features(prevent_enterprise_user_account_deletion: true)
-        stub_feature_flags(deleting_account_disabled_for_enterprise_users: root_group)
       end
 
       context 'when allow_enterprise_user_account_deletion is false' do
@@ -5075,16 +5052,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       context 'when allow_enterprise_user_account_deletion is true' do
         before do
           root_group.namespace_settings.update!(allow_enterprise_user_account_deletion: true)
-        end
-
-        it 'returns false' do
-          expect(root_group.prevent_enterprise_user_account_deletion?).to be(false)
-        end
-      end
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(deleting_account_disabled_for_enterprise_users: false)
         end
 
         it 'returns false' do
@@ -5124,6 +5091,34 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     it 'delegates allow_enterprise_user_account_deletion? to namespace_settings' do
       expect(group.allow_enterprise_user_account_deletion?).to eq(group.namespace_settings.allow_enterprise_user_account_deletion?)
+    end
+  end
+
+  describe '#mcp_server_enabled', feature_category: :mcp_server do
+    let_it_be_with_refind(:group) { create(:group) }
+
+    it 'delegates to namespace_settings' do
+      group.namespace_settings.update!(mcp_server_enabled: true)
+      expect(group.mcp_server_enabled).to be true
+    end
+  end
+
+  describe '.with_mcp_server_enabled', feature_category: :mcp_server do
+    let_it_be_with_refind(:group_on) { create(:group) }
+    let_it_be_with_refind(:group_off) { create(:group) }
+    let_it_be_with_refind(:group_nil) { create(:group) }
+
+    before do
+      group_on.namespace_settings.update!(mcp_server_enabled: true)
+      group_off.namespace_settings.update!(mcp_server_enabled: false)
+      group_nil.namespace_settings.update!(mcp_server_enabled: nil)
+    end
+
+    it 'returns only groups with mcp_server_enabled = true' do
+      result = described_class.with_mcp_server_enabled
+      expect(result).to include(group_on)
+      expect(result).not_to include(group_off)
+      expect(result).not_to include(group_nil)
     end
   end
 end

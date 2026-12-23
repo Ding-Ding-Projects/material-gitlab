@@ -41,9 +41,7 @@ class OperationsController < ApplicationController
   def create
     respond_to do |format|
       format.json do
-        project_ids = params['project_ids']
-
-        result = add_projects(project_ids)
+        result = add_projects(permitted_params[:project_ids])
 
         render json: {
           added: result.added_project_ids,
@@ -56,9 +54,7 @@ class OperationsController < ApplicationController
 
   # Used by Operations and Environments dashboard.
   def destroy
-    project_id = params['project_id']
-
-    if remove_project(project_id)
+    if remove_project(permitted_params[:project_id])
       head :ok
     else
       head :no_content
@@ -66,6 +62,10 @@ class OperationsController < ApplicationController
   end
 
   private
+
+  def permitted_params
+    params.permit(:project_id, project_ids: [])
+  end
 
   def authorize_read_operations_dashboard!
     render_404 unless can?(current_user, :read_operations_dashboard)

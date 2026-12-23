@@ -9,7 +9,7 @@ RSpec.describe Releases::CreateEvidenceService, feature_category: :release_evide
   let(:release) { create(:release, project: project) }
 
   context 'when pipeline with artifacts is passed' do
-    let(:pipeline) { create(:ci_empty_pipeline, sha: release.sha, project: project) }
+    let(:pipeline) { create(:ci_pipeline, sha: release.sha, project: project) }
     let!(:build_with_artifacts) { create(:ci_build, :artifacts, pipeline: pipeline) }
     let!(:build_test_report) { create(:ci_build, :test_reports, :with_archive_artifact, pipeline: pipeline) }
     let!(:build_coverage_report) { create(:ci_build, :coverage_reports, :with_archive_artifact, pipeline: pipeline) }

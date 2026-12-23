@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'Projects > Members > Sorting', :js, feature_category: :groups_and_projects do
   include Features::MembersHelpers
 
-  let(:maintainer) { create(:user, name: 'John Doe', created_at: 5.days.ago, last_activity_on: Date.today) }
-  let(:developer) { create(:user, name: 'Mary Jane', created_at: 1.day.ago, last_sign_in_at: 5.days.ago, last_activity_on: Date.today - 5) }
+  let(:maintainer) { create(:user, name: 'John Doe', created_at: 5.days.ago, last_activity_on: Date.current) }
+  let(:developer) { create(:user, name: 'Mary Jane', created_at: 1.day.ago, last_sign_in_at: 5.days.ago, last_activity_on: Date.current - 5) }
   let(:project) { create(:project, namespace: maintainer.namespace, creator: maintainer) }
 
   before do
@@ -139,7 +139,7 @@ RSpec.describe 'Projects > Members > Sorting', :js, feature_category: :groups_an
   end
 
   def first_member
-    page.all('ul.content-list > li').first.text
+    page.first('ul.content-list > li').text
   end
 
   def second_member
@@ -149,7 +149,7 @@ RSpec.describe 'Projects > Members > Sorting', :js, feature_category: :groups_an
   def expect_sort_by(text, sort_direction)
     within_testid('members-sort-dropdown') do
       expect(page).to have_css('button[aria-haspopup="listbox"]', text: text)
-      expect(page).to have_button("Sort direction: #{sort_direction == :asc ? 'Ascending' : 'Descending'}")
+      expect(page).to have_button("Sort direction: #{{ asc: 'Ascending', desc: 'Descending' }.fetch(sort_direction)}")
     end
   end
 end

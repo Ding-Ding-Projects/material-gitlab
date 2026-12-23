@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Static application security testing (SAST)
 description: Scanning, configuration, analyzers, vulnerabilities, reporting, customization, and integration.
 ---
@@ -369,7 +369,7 @@ For more information about configuration options, see [Available CI/CD variables
 
 After you are confident in the SAST results for a single project, you can extend its implementation to additional projects:
 
-- Use [enforced scan execution](../detect/security_configuration.md#create-a-shared-configuration) to apply SAST settings across groups.
+- Use a [shared configuration](../detect/security_configuration.md#create-a-shared-configuration) to apply SAST settings across groups.
 - Share and reuse a central ruleset by [specifying a remote configuration file](customize_rulesets.md#use-a-remote-ruleset-file).
 - If you have unique requirements, SAST can be run in an offline environment or under SELinux constraints.
 
@@ -394,69 +394,75 @@ For more information about language support plans in SAST, see the [category dir
 
 These languages are supported by both GitLab Advanced SAST (Ultimate) and standard analyzers (all tiers):
 
-| Language               | GitLab Advanced SAST<sup>1</sup> | Standard analyzer<sup>2</sup> |
+| Language               | GitLab Advanced SAST[^advanced-sast-ultimate] | Standard analyzer[^tiers-uses-semgrep] |
 |------------------------|----------------------------------|-------------------------------|
 | C                      | {{< yes >}}                      | {{< yes >}}                   |
 | C++                    | {{< yes >}}                      | {{< yes >}}                   |
 | C#                     | {{< yes >}}                      | {{< yes >}}                   |
 | Go                     | {{< yes >}}                      | {{< yes >}}                   |
-| Java<sup>3</sup>       | {{< yes >}}                      | {{< yes >}}                   |
+| Java[^including-java-server]       | {{< yes >}}                      | {{< yes >}}                   |
 | Java Properties        | {{< yes >}}                      | {{< yes >}}                   |
-| JavaScript<sup>4</sup> | {{< yes >}}                      | {{< yes >}}                   |
-| Objective-C (iOS)<sup>7</sup> | {{< yes >}}               | {{< yes >}}                   |
+| JavaScript[^including-node-react] | {{< yes >}}                      | {{< yes >}}                   |
+| Kotlin[^including-android], [^advanced-sast-support] | {{< yes >}}     | {{< yes >}}                   |
+| Objective-C (iOS)[^advanced-sast-support] | {{< yes >}}               | {{< yes >}}                   |
 | PHP                    | {{< yes >}}                      | {{< yes >}}                   |
 | Python                 | {{< yes >}}                      | {{< yes >}}                   |
-| Ruby<sup>5</sup>       | {{< yes >}}                      | {{< yes >}}                   |
-| Swift (iOS)<sup>7</sup> | {{< yes >}}                     | {{< yes >}}                   |
+| Ruby[^including-rails]       | {{< yes >}}                      | {{< yes >}}                   |
+| Scala[^advanced-sast-support] | {{< yes >}}                     | {{< yes >}}                   |
+| Swift (iOS)[^advanced-sast-support] | {{< yes >}}                     | {{< yes >}}                   |
 | TypeScript             | {{< yes >}}                      | {{< yes >}}                   |
-| YAML<sup>6</sup>       | {{< yes >}}                      | {{< yes >}}                   |
+| YAML[^support-restricted-following]       | {{< yes >}}                      | {{< yes >}}                   |
 
-**Footnotes**:
+[^advanced-sast-ultimate]: [GitLab Advanced SAST](gitlab_advanced_sast.md) - Ultimate tier only.
+[^tiers-uses-semgrep]: All tiers. Uses [Semgrep](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep) analyzer with [GitLab-managed rules](rules.md#semgrep-based-analyzer) unless otherwise specified.
+[^including-java-server]: Including Java Server Pages (JSP) and Android.
+[^including-node-react]: Including Node.js and React.
+[^including-rails]: Including Ruby on Rails.
+[^including-android]: Including Android.
+[^support-restricted-following]: YAML support is restricted to the following file patterns:
 
-<!-- Disable ordered list rule <https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md#md029---ordered-list-item-prefix> -->
-<!-- markdownlint-disable MD029 -->
+    - `application*.yml`
+    - `application*.yaml`
+    - `bootstrap*.yml`
+    - `bootstrap*.yaml`
 
-1. [GitLab Advanced SAST](gitlab_advanced_sast.md) - Ultimate tier only.
-2. All tiers. Uses [Semgrep](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep) analyzer with [GitLab-managed rules](rules.md#semgrep-based-analyzer) unless otherwise specified.
-3. Including Java Server Pages (JSP) and Android.
-4. Including Node.js and React.
-5. Including Ruby on Rails.
-6. YAML support is restricted to the following file patterns:
-   - `application*.yml`
-   - `application*.yaml`
-   - `bootstrap*.yml`
-   - `bootstrap*.yaml`
-7. GitLab Advanced SAST support for Swift and Objective-C is in
-   [beta](../../../policy/development_stages_support.md#beta). Analysis runs as a separate
-   `gitlab-advanced-sast-ext` job, which is enabled together with GitLab Advanced SAST by the
-   shared `GITLAB_ADVANCED_SAST_ENABLED` variable. For more information, see
-   [Swift and Objective-C configuration](advanced_sast_swift_objc.md).
-
-<!-- markdownlint-enable MD029 -->
+[^advanced-sast-support]: GitLab Advanced SAST support for Kotlin, Objective-C, Scala, and Swift is
+    in [beta](../../../policy/development_stages_support.md#beta). Analysis runs as a separate
+    `gitlab-advanced-sast-ext` job, which is enabled together with GitLab Advanced SAST by the
+    shared `GITLAB_ADVANCED_SAST_ENABLED` variable. For more information, see
+    [Advanced SAST configuration for additional languages](advanced_sast_ext.md).
 
 ### Languages with standard analyzer support only
 
 These languages are supported by standard analyzers (all tiers) but not by GitLab Advanced SAST:
 
-| Language           | Standard analyzer<sup>1</sup>                                                                           | Proposed support<sup>2</sup> |
-|--------------------|---------------------------------------------------------------------------------------------------------|------------------------------|
-| Apex (Salesforce)  | {{< yes >}} [PMD-Apex](https://gitlab.com/gitlab-org/security-products/analyzers/pmd-apex)              | None                         |
-| Elixir (Phoenix)   | {{< yes >}} [Sobelow](https://gitlab.com/gitlab-org/security-products/analyzers/sobelow)                | None                         |
-| Groovy             | {{< yes >}} [SpotBugs](https://gitlab.com/gitlab-org/security-products/analyzers/spotbugs)<sup>3</sup>  | None                         |
-| Kotlin<sup>4</sup> | {{< yes >}}                                                                                             | [Epic 15173](https://gitlab.com/groups/gitlab-org/-/epics/15173) |
-| Scala              | {{< yes >}}                                                                                             | [Epic 15174](https://gitlab.com/groups/gitlab-org/-/epics/15174) |
+| Language           | Standard analyzer[^languages-standard-tiers-uses-semgrep]                                                                           |
+|--------------------|---------------------------------------------------------------------------------------------------------|
+| Apex (Salesforce)  | {{< yes >}} [PMD-Apex](https://gitlab.com/gitlab-org/security-products/analyzers/pmd-apex)              |
+| Elixir (Phoenix)   | {{< yes >}} [Sobelow](https://gitlab.com/gitlab-org/security-products/analyzers/sobelow)                |
+| Groovy             | {{< yes >}} [SpotBugs](https://gitlab.com/gitlab-org/security-products/analyzers/spotbugs)[^find-sec-bugs]  |
 
-**Footnotes**:
+[^languages-standard-tiers-uses-semgrep]: All tiers. Uses [Semgrep](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep)
+    analyzer with [GitLab-managed rules](rules.md#semgrep-based-analyzer) unless otherwise specified.
+[^find-sec-bugs]: SpotBugs with the find-sec-bugs plugin. Supports Gradle, Maven, and SBT. It can also be used with variants
+    like the Gradle wrapper, Grails, and the Maven wrapper. However, SpotBugs has
+    [limitations](https://gitlab.com/gitlab-org/gitlab/-/issues/350801) when used against Ant-based
+    projects. You should use the GitLab Advanced SAST or Semgrep-based analyzer for Ant-based Java or
+    Scala projects.
 
-1. All tiers. Uses [Semgrep](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep)
-   analyzer with [GitLab-managed rules](rules.md#semgrep-based-analyzer) unless otherwise specified.
-1. The referenced epic proposes GitLab Advanced SAST support for these languages.
-1. SpotBugs with the find-sec-bugs plugin. Supports Gradle, Maven, and SBT. It can also be used with variants
-   like the Gradle wrapper, Grails, and the Maven wrapper. However, SpotBugs has
-   [limitations](https://gitlab.com/gitlab-org/gitlab/-/issues/350801) when used against Ant-based
-   projects. You should use the GitLab Advanced SAST or Semgrep-based analyzer for Ant-based Java or
-   Scala projects.
-1. Including Android.
+### Languages with GitLab Advanced SAST support only
+
+These languages are supported by GitLab Advanced SAST (Ultimate) in
+[beta](../../../policy/development_stages_support.md#beta), but not by the standard analyzers:
+
+| Language | GitLab Advanced SAST |
+|----------|----------------------|
+| Dart     | {{< yes >}}          |
+| Rust     | {{< yes >}}          |
+
+Analysis runs in a separate `gitlab-advanced-sast-ext` CI/CD job, which is enabled together with
+GitLab Advanced SAST by the `GITLAB_ADVANCED_SAST_ENABLED` CI/CD variable.
+For more information, see [GitLab Advanced SAST](gitlab_advanced_sast.md#supported-languages).
 
 The SAST CI/CD template also includes an analyzer job that can scan Kubernetes manifests and Helm charts; this job is off by default.
 See [Enabling Kubesec analyzer](#enabling-kubesec-analyzer) or consider [IaC scanning](../iac_scanning/_index.md), which supports additional platforms, instead.
@@ -498,6 +504,15 @@ Languages supported only by Semgrep-based analyzers:
 - PHP
 - Ruby
 
+GitLab tracks findings from other analyzers and file types by file path and line number only.
+This group includes findings from IaC scanning in YAML, Dockerfile, and Terraform files.
+When one of these findings moves to a different line, GitLab reports a new finding and no longer
+detects the original, so a dismissal or other status change on the original finding does not
+carry over.
+Advanced vulnerability tracking for IaC scanning is proposed in
+[issue 421147](https://gitlab.com/gitlab-org/gitlab/-/work_items/421147) and
+[issue 641999](https://gitlab.com/gitlab-org/gitlab/-/work_items/641999).
+
 Support for more languages and analyzers is tracked in [epic 5144](https://gitlab.com/groups/gitlab-org/-/epics/5144).
 
 For more information, see the confidential project `https://gitlab.com/gitlab-org/security-products/post-analyzers/tracking-calculator`. The content of this project is available only to GitLab team members.
@@ -536,10 +551,11 @@ include:
   - template: Jobs/SAST.gitlab-ci.yml
 ```
 
-A FIPS-compliant image is only available for the GitLab Advanced SAST and Semgrep-based analyzer.
+A FIPS-enabled image is available only for GitLab Advanced SAST, GitLab Advanced SAST C/C++, and the Semgrep-based analyzer.
+For GitLab Advanced SAST C/C++ requirements, see [FIPS-enabled images for C/C++](advanced_sast_cpp.md#use-a-fips-enabled-image).
 
 > [!warning]
-> To use SAST in a FIPS-compliant manner, you must [exclude other analyzers from running](analyzers.md#customize-analyzers). If you use a FIPS-enabled image to run Advanced SAST or Semgrep in [a runner with non-root user](https://docs.gitlab.com/runner/install/kubernetes_helm_chart_configuration/#run-with-non-root-user), you must update the `run_as_user` attribute under `runners.kubernetes.pod_security_context` to use the ID of `gitlab` user [created by the image](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep/-/blob/a5d822401014f400b24450c92df93467d5bbc6fd/Dockerfile.fips#L58), which is `1000`.
+> To use SAST in a FIPS-compliant manner, you must [exclude other analyzers from running](analyzers.md#customize-analyzers). If you use a FIPS-enabled image to run Advanced SAST or Semgrep in [a runner with a non-root user](https://docs.gitlab.com/runner/install/kubernetes_helm_chart_configuration/#run-with-non-root-user), you must update the `run_as_user` attribute under `runners.kubernetes.pod_security_context` to use the ID of the `gitlab` user [created by the image](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep/-/blob/a5d822401014f400b24450c92df93467d5bbc6fd/Dockerfile.fips#L58), which is `1000`.
 
 ## Download a SAST report
 
@@ -679,34 +695,34 @@ you must
 to cover them. You must also modify the `rules` of the `semgrep-sast` CI/CD job so that the job runs
 when the relevant files are modified.
 
-#### Scan a Rust application
+#### Scan an OCaml application
 
 Prerequisites:
 
 - The Developer, Maintainer, or Owner role for the project.
 
-To scan a Rust application, complete these steps:
+To scan an OCaml application, complete these steps:
 
-1. Provide a custom ruleset for Rust. Create a file named `sast-ruleset.toml` in a `.gitlab/`
+1. Provide a custom ruleset for OCaml. Create a file named `sast-ruleset.toml` in a `.gitlab/`
    directory at the root of your repository.
 
-   The following example uses the Semgrep registry's default ruleset for Rust:
+   The following example uses the Semgrep registry's ruleset for OCaml:
 
    ```toml
    [semgrep]
-     description = "Rust ruleset for Semgrep"
+     description = "OCaml ruleset for Semgrep"
      targetdir = "/sgrules"
      timeout = 60
 
      [[semgrep.passthrough]]
        type  = "url"
-       value = "https://semgrep.dev/c/p/rust"
-       target = "rust.yml"
+       value = "https://semgrep.dev/c/p/ocaml"
+       target = "ocaml.yml"
    ```
 
    For more details, see
    [Replace or add to the predefined rules](customize_rulesets.md#replace-or-add-to-the-default-rules).
-1. Override the `semgrep-sast` job to add a rule that detects Rust (`.rs`) files.
+1. Override the `semgrep-sast` job to add a rule that detects OCaml (`.ml`) files.
 
    Define the following in the `.gitlab-ci.yml` file:
 
@@ -718,7 +734,7 @@ To scan a Rust application, complete these steps:
      rules:
        - if: $CI_COMMIT_BRANCH
          exists:
-           - '**/*.rs'
+           - '**/*.ml'
            # include any other file extensions you need to scan from the semgrep-sast template: Jobs/SAST.gitlab-ci.yml
    ```
 
@@ -1033,7 +1049,7 @@ variables control which files are scanned and how thoroughly the analyzer search
 **Footnotes**:
 
 1. <a id="sast-excluded-paths-description"></a>You might need to exclude temporary directories used by your build tool as
-   these can generate false positives. To exclude paths, copy and paste the default excluded paths, then **add** your
+   these can generate false positives. To exclude paths, copy and paste the default excluded paths, then add your
    own paths to be excluded. If you don't specify the default excluded paths, the defaults are overridden and only the
    paths you specify are excluded from SAST scans.
 1. <a id="sast-excluded-paths-semgrep"></a>For these analyzers, `SAST_EXCLUDED_PATHS` is implemented as a **pre-filter**,
@@ -1092,6 +1108,18 @@ Some analyzers can be customized by using CI/CD variables.
 | CI/CD variable                      | Analyzer             | Default                                  | Description |
 |-------------------------------------|----------------------|------------------------------------------|-------------|
 | `GITLAB_ADVANCED_SAST_ENABLED`      | GitLab Advanced SAST | `false`                                  | Set to `true` to enable GitLab Advanced SAST scanning (available in GitLab Ultimate only). |
+| `GITLAB_ADV_SAST_INCR_SCAN` | GitLab Advanced SAST | `false` | Enable incremental scanning to cache taint signatures between pipeline runs. |
+| `GITLAB_ADVANCED_SAST_EXT_INCREMENTAL_ENABLED` | GitLab Advanced SAST | `true` | Applies only to the `gitlab-advanced-sast-ext` analyzer (Dart, Kotlin, Objective-C, Rust, Scala, and Swift), which has [incremental scanning](advanced_sast_ext.md#incremental-scanning) turned on by default. Set to `false` to turn it off. Has no effect on repositories without files for those languages. For other languages, use `GITLAB_ADV_SAST_INCR_SCAN` instead. |
+| `GITLAB_ADVANCED_SAST_CPP_ENABLED`  | GitLab Advanced SAST | `false`                                  | To turn on GitLab Advanced SAST scanning for C and C++ projects, set to `true`. |
+| `ADVANCED_SAST_PARTIAL_SCAN`        | GitLab Advanced SAST | `false`                                  | To turn on diff-scanning mode, set to `differential`. For the `gitlab-advanced-sast-ext` analyzer, `differential` turns on incremental scanning instead. For more information, see [diff-based scanning for additional languages](advanced_sast_ext.md#diff-based-scanning). |
+| `GITLAB_ADVANCED_SAST_RULE_TIMEOUT` | GitLab Advanced SAST | `30`                                     | Timeout in seconds per rule per file. When this timeout is exceeded, that analysis is skipped. |
+| `REPORT_UNVERIFIED_VULNS`           | GitLab Advanced SAST | `false`                                  | Include unverified findings in scan results. To turn on, set to `true`, `1`, or `True`. |
+| `GITLAB_ADV_SAST_INCR_SCAN_SEARCH_PERIOD` | GitLab Advanced SAST | `3 days`                           | How far back to search for a cached taint signature artifact. Must not exceed the artifact expiry period. |
+| `GITLAB_ADV_SAST_INCR_SCAN_CUSTOM_JOB_NAME` | GitLab Advanced SAST | `gitlab-advanced-sast`           | Custom job name for cache artifact lookup. Set this variable if you renamed the `gitlab-advanced-sast` job. |
+| `GITLAB_ADV_SAST_INCR_SCAN_STORAGE` | GitLab Advanced SAST | Not set                                  | Cache storage backend. To store the cache in AWS S3 instead of CI/CD artifacts, set to `s3`. |
+| `GITLAB_ADV_SAST_INCR_SCAN_S3_BUCKET` | GitLab Advanced SAST | Not set                                | S3 bucket name for cache storage. Required when `GITLAB_ADV_SAST_INCR_SCAN_STORAGE` is `s3`. |
+| `GITLAB_ADV_SAST_INCR_SCAN_S3_REGION` | GitLab Advanced SAST | Not set                                | AWS region of the S3 bucket. Required when `GITLAB_ADV_SAST_INCR_SCAN_STORAGE` is `s3`. |
+| `GITLAB_ADV_SAST_INCR_SCAN_S3_ROLE_ARN` | GitLab Advanced SAST | Not set                              | ARN of the IAM role to assume through OIDC. Required when `GITLAB_ADV_SAST_INCR_SCAN_STORAGE` is `s3`. |
 | `SCAN_KUBERNETES_MANIFESTS`         | Kubesec              | `"false"`                                | Set to `"true"` to scan Kubernetes manifests. |
 | `KUBESEC_HELM_CHARTS_PATH`          | Kubesec              |                                          | Optional path to Helm charts that `helm` uses to generate a Kubernetes manifest that `kubesec` scans. If dependencies are defined, `helm dependency build` should be ran in a `before_script` to fetch the necessary dependencies. |
 | `KUBESEC_HELM_OPTIONS`              | Kubesec              |                                          | Additional arguments for the `helm` executable. |
@@ -1241,7 +1269,7 @@ When using the Semgrep-based analyzer, the following options are also available:
 > [!note]
 > The Semgrep analyzer does not respect `.gitignore` files. Files listed in `.gitignore` are analyzed unless explicitly excluded by using `.semgrepignore` or `SAST_EXCLUDED_PATHS`.
 
-For more details see [Semgrep documentation](https://semgrep.dev/docs/ignoring-files-folders-code).
+For more details see [Semgrep documentation](https://docs.semgrep.dev/ignoring-files-folders-code).
 
 ## Running SAST in an offline environment
 
@@ -1264,9 +1292,9 @@ To use SAST in an offline environment, you need:
 - A Docker container registry with locally available copies of SAST [analyzer](https://gitlab.com/gitlab-org/security-products/analyzers) images.
 - Configure certificate checking of packages (optional).
 
-GitLab Runner has a [default `pull_policy` of `always`](https://docs.gitlab.com/runner/executors/docker/#using-the-always-pull-policy),
+GitLab Runner has a [default `pull_policy` of `always`](https://docs.gitlab.com/runner/executors/docker/#set-the-always-pull-policy),
 meaning the runner tries to pull Docker images from the GitLab container registry even if a local
-copy is available. The GitLab Runner [`pull_policy` can be set to `if-not-present`](https://docs.gitlab.com/runner/executors/docker/#using-the-if-not-present-pull-policy)
+copy is available. The GitLab Runner [`pull_policy` can be set to `if-not-present`](https://docs.gitlab.com/runner/executors/docker/#set-the-if-not-present-pull-policy)
 in an offline environment if you prefer using only locally available Docker images. However,
 keep the pull policy setting to `always` if not in an offline environment. This setting
 enables the use of updated scanners in your CI/CD pipelines.
@@ -1278,6 +1306,7 @@ images from `registry.gitlab.com` into your
 [local Docker container registry](../../packages/container_registry/_index.md):
 
 ```plaintext
+registry.gitlab.com/security-products/clangsa:1
 registry.gitlab.com/security-products/gitlab-advanced-sast:2
 registry.gitlab.com/security-products/gitlab-advanced-sast-ext:0
 registry.gitlab.com/security-products/kubesec:6
@@ -1288,7 +1317,7 @@ registry.gitlab.com/security-products/spotbugs:5
 ```
 
 The process for importing Docker images into a local offline Docker registry depends on
-**your network security policy**. Consult your IT staff to find an accepted and approved
+your network security policy. Consult your IT staff to find an accepted and approved
 process by which external resources can be imported or temporarily accessed. These scanners are [periodically updated](../detect/vulnerability_scanner_maintenance.md)
 with new definitions, and you may be able to make occasional updates on your own.
 

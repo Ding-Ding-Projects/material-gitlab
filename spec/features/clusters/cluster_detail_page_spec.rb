@@ -11,7 +11,6 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
 
   before do
     sign_in(current_user)
-    stub_feature_flags(work_item_legacy_url: true)
   end
 
   shared_examples 'show page' do
@@ -35,7 +34,7 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
     it 'does not show the environments tab' do
       visit cluster_path
 
-      expect(page).not_to have_selector('[data-testid="cluster-environments-tab"]')
+      expect(page).to have_no_css('[data-testid="cluster-environments-tab"]')
     end
   end
 
@@ -93,8 +92,8 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
       click_link 'Advanced Settings'
 
       within('#advanced-settings-section') do
-        expect(page).not_to have_content('Google Kubernetes Engine')
-        expect(page).not_to have_content('Manage your Kubernetes cluster by visiting')
+        expect(page).to have_no_content('Google Kubernetes Engine')
+        expect(page).to have_no_content('Manage your Kubernetes cluster by visiting')
         expect_common_advanced_options
       end
     end
@@ -107,7 +106,7 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
         click_link 'Migrate'
 
         expect(page).to have_content('Migrate to GitLab Agent for Kubernetes')
-        expect(page).to have_selector('.js-vue-project-select')
+        expect(page).to have_css('.js-vue-project-select')
         expect(page).to have_field('Agent name')
         expect(page).to have_button('Create agent and migrate')
       end
@@ -177,8 +176,8 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
           expect(page).to have_content('Migration issue')
           expect(page).to have_link("#{issue.title} (##{issue.id})",
             href: ::Gitlab::UrlBuilder.instance.issue_path(issue))
-          expect(page).not_to have_field('Migration issue URL')
-          expect(page).not_to have_button('Save migration issue')
+          expect(page).to have_no_field('Migration issue URL')
+          expect(page).to have_no_button('Save migration issue')
         end
       end
 

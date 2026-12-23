@@ -129,7 +129,18 @@ module Gitlab
           next_min, next_max = next_bounds
 
           if active_migration.cursor?
-            return if (next_min <=> active_migration.max_cursor) >= 0
+            # Stop iterating once next_min has passed the end of the range. Two cases:
+            #
+            #   next_min > max_cursor: always stop (like the non-cursor `next_min > max_value`
+            #     guard). The range holds no rows but rows exist beyond it; stopping avoids
+            #     building an inverted min_cursor > max_cursor batch.
+            #
+            #   next_min == max_cursor: stop only after a job has run. The first batch must still
+            #     process a single-row range (min_cursor == max_cursor); on later iterations
+            #     next_min has advanced to the last batch's max_cursor, which the inclusive (>=)
+            #     batching scope would otherwise keep re-selecting.
+            cursor_comparison = next_min <=> active_migration.max_cursor
+            return if cursor_comparison > 0 || (cursor_comparison == 0 && active_migration.last_job)
 
             next_max = active_migration.max_cursor if (next_max <=> active_migration.max_cursor) > 0
           else

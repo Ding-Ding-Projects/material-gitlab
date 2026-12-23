@@ -12,8 +12,8 @@ RSpec.describe Mutations::VirtualRegistries::RegistryUpstream::Update, feature_c
   describe '#enabled?' do
     subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
-    it 'raises NotImplementedError' do
-      expect { mutation.send(:enabled?, nil) }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { mutation.send(:enabled?, nil) }.to raise_error(::Gitlab::AbstractMethodError)
     end
   end
 end

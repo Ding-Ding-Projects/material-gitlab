@@ -62,5 +62,25 @@ RSpec.describe Security::Configuration::SetLicenseScanningForCyclonedxService,
           .not_to change { security_setting.reload.license_scanning_for_cyclonedx_enabled }
       end
     end
+
+    context 'when the project has no security setting' do
+      let_it_be_with_reload(:namespace) do
+        create(:project).tap do |project|
+          project.security_setting.delete
+          project.reload
+        end
+      end
+
+      let(:enable) { true }
+
+      it 'creates the security setting with the requested value' do
+        expect(response).to have_attributes(errors: be_blank, payload: include(enabled: true))
+
+        expect(namespace.reload.security_setting).to have_attributes(
+          license_scanning_for_cyclonedx_enabled: true,
+          license_configuration_source: 'sbom'
+        )
+      end
+    end
   end
 end

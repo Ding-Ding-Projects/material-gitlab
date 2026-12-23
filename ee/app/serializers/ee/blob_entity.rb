@@ -6,9 +6,7 @@ module EE
 
     prepended do
       expose :file_lock, if: ->(*) { request.respond_to?(:ref) }, using: FileLockEntity do |blob|
-        if request.project.root_ref?(request.ref)
-          request.project.find_path_lock(blob.path, exact_match: true)
-        end
+        request.project.find_path_lock(blob.path, exact_match: true) if request.project.root_ref?(request.ref)
       end
     end
   end

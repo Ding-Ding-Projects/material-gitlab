@@ -23,6 +23,10 @@ export default {
       required: false,
       default: true,
     },
+    markdownPreviewPath: {
+      type: String,
+      required: true,
+    },
   },
   emits: ['actions'],
   data() {
@@ -82,7 +86,7 @@ export default {
     },
   },
   created() {
-    const blobs = this.initBlobs.map(decorateBlob);
+    const blobs = this.initBlobs.map((blob) => decorateBlob(blob));
     const blobsById = blobs.reduce((acc, x) => Object.assign(acc, { [x.id]: x }), {});
 
     this.blobsOrig = blobsById;
@@ -158,6 +162,7 @@ export default {
         :class="{ 'gl-mt-3': index > 0 }"
         :blob="blobs[blobId]"
         :can-delete="canDelete"
+        :markdown-preview-path="markdownPreviewPath"
         @blob-updated="updateBlob(blobId, $event)"
         @delete="deleteBlob(blobId)"
       />

@@ -44,7 +44,7 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
         params[param] = value
       end
 
-      it do
+      it 'raises an error for the invalid or missing attribute' do
         expect do
           described_class.new(
             params[:path], params.except(:path)
@@ -123,7 +123,7 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
       )
     end
 
-    subject { described_class.send(:load_all!) }
+    subject(:load_all) { described_class.send(:load_all!) }
 
     after do
       FileUtils.rm_rf(store1)
@@ -144,14 +144,14 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
       write_feature_flag(store1, path, yaml_content)
       write_feature_flag(store2, path, yaml_content)
 
-      expect { subject }
+      expect { load_all }
         .to raise_error(/Feature flag 'feature_flag' is already defined/)
     end
 
     it "when one of the YAMLs is invalid it does raise exception" do
       write_feature_flag(store1, path, '{}')
 
-      expect { subject }
+      expect { load_all }
         .to raise_error(/Feature flag is missing name/)
     end
 
@@ -159,7 +159,7 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
       attributes['milestone'] = 17.1
       write_feature_flag(store1, path, yaml_content)
 
-      expect { subject }
+      expect { load_all }
         .to raise_error(/Feature flag 'feature_flag' milestone must be a string/)
     end
 
@@ -201,6 +201,18 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
 
     with_them do
       it { is_expected.to be(expected) }
+    end
+
+    context 'when called more than once' do
+      let(:milestone) { '2.3' }
+      let(:current_milestone) { '2.2.999' }
+
+      it 'parses the versions only once' do
+        expect(Gitlab::VersionInfo).to receive(:parse).with('2.3.999').once.and_call_original
+
+        expect(definition.for_upcoming_milestone?).to be(true)
+        expect(definition.for_upcoming_milestone?).to be(true)
+      end
     end
   end
 
@@ -293,10 +305,34 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
     with_them do
       it { is_expected.to be(expected) }
     end
+
+    context 'when the flag cannot log its state changes' do
+      let(:key) { :enabled_feature_flag }
+      let(:milestone) { "0.0" }
+      let(:log_state_change) { false }
+
+      it 'does not check the feature_flag_state_logs flag' do
+        expect(Feature).not_to receive(:enabled?).with(:feature_flag_state_logs, any_args)
+
+        is_expected.to be(false)
+      end
+    end
+
+    context 'when the flag is not defined' do
+      let(:key) { :no_flag }
+      let(:milestone) { "0.0" }
+      let(:log_state_change) { true }
+
+      it 'does not check the feature_flag_state_logs flag' do
+        expect(Feature).not_to receive(:enabled?).with(:feature_flag_state_logs, any_args)
+
+        is_expected.to be(false)
+      end
+    end
   end
 
   describe '.default_enabled?' do
-    subject { described_class.default_enabled?(key, default_enabled_if_undefined: default_value) }
+    subject(:default_enabled) { described_class.default_enabled?(key, default_enabled_if_undefined: default_value) }
 
     context 'when feature flag exist' do
       let(:key) { definition.key }
@@ -310,7 +346,7 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
 
       context 'when default_enabled is true' do
         it 'returns the value from the definition' do
-          expect(subject).to eq(true)
+          expect(default_enabled).to be(true)
         end
       end
 
@@ -322,7 +358,7 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
         end
 
         it 'returns the value from the definition' do
-          expect(subject).to eq(false)
+          expect(default_enabled).to be(false)
         end
       end
     end
@@ -334,7 +370,7 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
         let(:default_value) { false }
 
         it 'returns default value' do
-          expect(subject).to eq(default_value)
+          expect(default_enabled).to eq(default_value)
         end
       end
 
@@ -343,7 +379,7 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
 
         context 'when on dev or test environment' do
           it 'raises an error' do
-            expect { subject }.to raise_error(
+            expect { default_enabled }.to raise_error(
               Feature::InvalidFeatureFlagError,
               "The feature flag YAML definition for 'unknown_feature_flag' does not exist")
           end
@@ -355,7 +391,7 @@ RSpec.describe Feature::Definition, feature_category: :feature_flags do
           end
 
           it 'returns false' do
-            expect(subject).to eq(false)
+            expect(default_enabled).to be(false)
           end
         end
       end

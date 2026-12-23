@@ -73,7 +73,7 @@ module RecordsUploads
     #
     # Called `before :remove`
     # rubocop: disable CodeReuse/ActiveRecord
-    def destroy_upload(*args)
+    def destroy_upload(*_args)
       return unless file && file.exists?
 
       self.upload = nil

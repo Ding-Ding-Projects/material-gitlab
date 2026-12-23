@@ -104,8 +104,8 @@ module Referable
       %r{
         (?<url>
           #{Regexp.escape(Gitlab.config.gitlab.url)}
-          \/(groups\/)?#{namespace_reference_pattern}
-          (?:\/\-)?
+          /(groups/)?#{namespace_reference_pattern}
+          (?:/-)?
           #{link_reference_pattern_suffix(route, pattern)}
         )
       }x
@@ -119,8 +119,8 @@ module Referable
       %r{
         (?<url>
           #{Regexp.escape(Gitlab.config.gitlab.url)}
-          \/#{Project.reference_pattern}
-          (?:\/\-)?
+          /#{Project.reference_pattern}
+          (?:/-)?
           #{link_reference_pattern_suffix(route, pattern)}
         )
       }x
@@ -145,7 +145,7 @@ module Referable
       %r{
         (?<url>
           #{Regexp.escape(Gitlab.config.gitlab.url)}
-          \/\-
+          /-
           #{link_reference_pattern_suffix(route, pattern)}
         )
       }x
@@ -155,16 +155,16 @@ module Referable
 
     def link_reference_pattern_suffix(route, pattern)
       %r{
-        \/#{route.is_a?(Regexp) ? route : Regexp.escape(route)}
-        \/#{pattern}
+        /#{route.is_a?(Regexp) ? route : Regexp.escape(route)}
+        /#{pattern}
         (?<path>
-          (\/[a-z0-9_=-]+)*\/*
+          (/[a-z0-9_=-]+)*/*
         )?
         (?<query>
           \?[a-z0-9_=-]+
           (&[a-z0-9_=-]+)*
         )?
-        (?<anchor>\#[a-z0-9_-]+)?
+        (?<anchor>\#[a-zA-Z0-9_-]+)?
       }x
     end
   end

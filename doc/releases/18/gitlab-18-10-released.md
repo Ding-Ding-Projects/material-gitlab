@@ -106,7 +106,7 @@ Passkeys offer the following benefits:
 - **Phishing-resistant security**: Your private key never leaves your device. GitLab only stores the public key, protecting your account even if GitLab servers are compromised.
 - **Automatic 2FA integration**: For accounts with 2FA enabled, passkeys become available as your default 2FA method.
 
-To get started, add a passkey in your account settings. We welcome your questions and feedback in issue [366758](https://gitlab.com/gitlab-org/gitlab/-/work_items/[366758](https://gitlab.com/gitlab-org/gitlab/-/work_items/366758)).
+To get started, add a passkey in your account settings. We welcome your questions and feedback in issue [366758](https://gitlab.com/gitlab-org/gitlab/-/work_items/366758).
 
 ### Introducing the work items list and saved views
 
@@ -262,7 +262,7 @@ Previously, blob search was limited to a single project, or required specifying 
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../user/model_context_protocol/mcp_server_tools.md#manage_pipeline) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/583826)
+- Links: [Documentation](../../user/model_context_protocol/mcp_server_tools_ci.md#manage_pipeline) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/583826)
 
 {{< /details >}}
 
@@ -280,7 +280,7 @@ If you want to see other GitLab MCP sever tools, let us know in the [feedback is
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../user/duo_agent_platform/flows/custom.md#enable-a-flow) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/590573)
+- Links: [Documentation](../../user/duo_agent_platform/flows/custom.md#turn-on-a-flow) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/590573)
 
 {{< /details >}}
 
@@ -330,7 +330,7 @@ Customers can now configure Anthropic models hosted on Vertex AI for use with Gi
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../user/duo_agent_platform/agents/custom.md#enable-an-agent) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/588012)
+- Links: [Documentation](../../user/duo_agent_platform/agents/custom.md#turn-on-an-agent) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/588012)
 
 {{< /details >}}
 
@@ -373,7 +373,7 @@ the specification.
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../subscriptions/gitlab_credits.md#export-usage-data) | [Related issue](https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/14504)
+- Links: [Documentation](../../subscriptions/gitlab_credits_dashboard.md#export-usage-data) | [Related issue](https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/14504)
 
 {{< /details >}}
 
@@ -391,7 +391,7 @@ Finance and operations teams can use this data to perform cost allocation, charg
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../subscriptions/gitlab_credits.md#gitlab-credits-dashboard) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/579139)
+- Links: [Documentation](../../subscriptions/gitlab_credits_dashboard.md) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/579139)
 
 {{< /details >}}
 
@@ -409,7 +409,7 @@ This link provides a direct audit trail from billing to AI session behavior, so 
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../subscriptions/gitlab_credits.md#view-the-gitlab-credits-dashboard) | [Related issue](https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/15608)
+- Links: [Documentation](../../subscriptions/gitlab_credits_dashboard.md#view-the-gitlab-credits-dashboard) | [Related issue](https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/15608)
 
 {{< /details >}}
 

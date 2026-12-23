@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: ワークスペースとは、GitLab開発環境を作成および管理するための仮想サンドボックス環境です。
 title: ワークスペース
 ---
@@ -450,7 +450,7 @@ VS Code拡張機能マーケットプレースは、Web IDEの機能を強化す
 
 ワークスペースは、Kubernetesクラスター内のポッドとして実行されます。GitLabは、ポッドが相互にやり取りする方法に制限を加えません。
 
-この要求事項があるため、この機能をクラスター内の他のコンテナから隔離することを検討してください。
+この要件があるため、この機能をクラスター内の他のコンテナから隔離することを検討してください。
 
 ## ネットワークアクセスとワークスペースの認証 {#network-access-and-workspace-authorization}
 

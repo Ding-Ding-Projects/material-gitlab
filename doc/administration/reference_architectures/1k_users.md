@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Deploy a GitLab Self-Managed instance for up to 1,000 users or 20 RPS with a single-node installation and recommended sizing.
 title: 'Reference architecture: Up to 20 RPS or 1,000 users'
 ---
@@ -25,17 +25,12 @@ For a full list of reference architectures, see
   can follow a [modified hybrid reference architecture](#cloud-native-hybrid-reference-architecture-with-helm-charts).
 - **Unsure which Reference Architecture to use**? For more information, see [deciding which architecture to start with](_index.md#deciding-which-architecture-to-start-with).
 
-| Users        | Configuration        | GCP example<sup>1</sup> | AWS example<sup>1</sup> | Azure example<sup>1</sup> |
+| Users        | Configuration        | GCP example[^machine-types] | AWS example[^machine-types] | Azure example[^machine-types] |
 |--------------|----------------------|----------------|--------------|----------|
-| Up to 1,000 or 20 RPS | 8 vCPU, 16 GB memory | `n1-standard-8`<sup>2</sup> | `c5.2xlarge` | `F8s v2` |
+| Up to 1,000 or 20 RPS | 8 vCPU, 16 GB memory | `n1-standard-8`[^custom-machine-type] | `c5.2xlarge` | `F8s v2` |
 
-**Footnotes**:
-
-<!-- Disable ordered list rule <https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md#md029---ordered-list-item-prefix> -->
-<!-- markdownlint-disable MD029 -->
-1. Machine type examples are given for illustration purposes. These types are used in [validation and testing](_index.md#validation-and-test-results) but are not intended as prescriptive defaults. Switching to other machine types that meet the requirements as listed is supported, including ARM variants if available. See [Supported machine types](_index.md#supported-machine-types) for more information.
-2. For GCP, the closest and equivalent standard machine type has been selected that matches the recommended requirement of 8 vCPU and 16 GB of RAM. A [custom machine type](https://docs.cloud.google.com/compute/docs/instances/creating-instance-with-custom-machine-type) can also be used if desired.
-<!-- markdownlint-enable MD029 -->
+[^machine-types]: Machine type examples are given for illustration purposes. These types are used in [validation and testing](_index.md#how-specifications-are-derived) but are not intended as prescriptive defaults. Switching to other machine types that meet the requirements as listed is supported, including ARM variants if available. See [Supported machine types](_index.md#how-specifications-are-derived) for more information.
+[^custom-machine-type]: For GCP, the closest and equivalent standard machine type has been selected that matches the recommended requirement of 8 vCPU and 16 GB of RAM. A [custom machine type](https://docs.cloud.google.com/compute/docs/instances/creating-instance-with-custom-machine-type) can also be used if desired.
 
 The following diagram shows that while GitLab can be installed on a single server, it is internally composed of multiple services. When an instance scales, these services are separated and independently scaled according to their specific demands.
 
@@ -81,7 +76,7 @@ Before proceeding, review the [requirements](_index.md#requirements) for the ref
 
 > [!warning]
 > The node's specifications are based on high percentiles of both usage patterns and repository sizes in good health.
-> However, if you have [large monorepos](_index.md#large-monorepos) (larger than several gigabytes) or [additional workloads](_index.md#additional-workloads), they might significantly impact the performance of the environment.
+> However, if you have [large monorepos](../../install/sizing.md#large-monorepos) (larger than several gigabytes) or [additional workloads](_index.md#additional-workloads), they might significantly impact the performance of the environment.
 > If this applies to you, [further adjustments might be required](_index.md#scaling-an-environment). See the linked documentation and contact us if required for further guidance.
 
 ## Testing methodology
@@ -97,14 +92,14 @@ The 20 RPS / 1k user reference architecture is designed to accommodate most comm
 
 These targets are based on actual customer data reflecting total environmental loads for the specified user count, including CI pipelines and other workloads. This represents a typical workload composition. For guidance on atypical workload patterns, see [Understanding RPS composition](../../install/sizing.md#understanding-rps-composition-and-workload-patterns).
 
-For more information about our testing methodology, see the [validation and test results](_index.md#validation-and-test-results) section.
+For more information about our testing methodology, see the [validation and test results](_index.md#how-specifications-are-derived) section.
 
 ### Performance considerations
 
 You may need additional adjustments if your environment has:
 
 - Consistently higher throughput than the listed targets
-- [Large monorepos](_index.md#large-monorepos)
+- [Large monorepos](../../install/sizing.md#large-monorepos)
 - Significant [additional workloads](_index.md#additional-workloads)
 
 In these cases, refer to [scaling an environment](_index.md#scaling-an-environment) for more information. If you believe these considerations may apply to you, contact us for additional guidance as required.
@@ -129,7 +124,7 @@ or [external object storage service](../object_storage.md). It improves performa
 You can leverage Elasticsearch and [enable advanced search](../../integration/advanced_search/elasticsearch.md)
 for faster, more advanced code search across your entire GitLab instance.
 
-Elasticsearch cluster design and requirements depends on your
+Elasticsearch cluster design and requirements depend on your
 data. For recommended best practices about how to set up your Elasticsearch
 cluster alongside your instance, see
 [choose the optimal cluster configuration](../../integration/advanced_search/elasticsearch.md#guidance-on-choosing-optimal-cluster-configuration).

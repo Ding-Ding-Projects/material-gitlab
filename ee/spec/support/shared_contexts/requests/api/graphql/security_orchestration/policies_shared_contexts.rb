@@ -188,8 +188,7 @@ RSpec.shared_context 'with project level approval policies' do
   before do
     stub_licensed_features(security_orchestration_policies: true)
     allow_next_instance_of(Repository) do |repository|
-      allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
-      allow(repository).to receive(:last_commit_for_path).and_return(commit)
+      allow(repository).to receive_messages(blob_data_at: policy_yaml, last_commit_for_path: commit)
     end
 
     post_graphql(query, current_user: user, variables: project_variables)
@@ -275,8 +274,7 @@ RSpec.shared_context 'with group level approval policies' do
   before do
     stub_licensed_features(security_orchestration_policies: true)
     allow_next_instance_of(Repository) do |repository|
-      allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
-      allow(repository).to receive(:last_commit_for_path).and_return(commit)
+      allow(repository).to receive_messages(blob_data_at: policy_yaml, last_commit_for_path: commit)
     end
 
     post_graphql(query, current_user: user, variables: group_variables)
@@ -348,8 +346,7 @@ RSpec.shared_context 'with project level scan execution policies' do
   before do
     stub_licensed_features(security_orchestration_policies: true)
     allow_next_instance_of(Repository) do |repository|
-      allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
-      allow(repository).to receive(:last_commit_for_path).and_return(commit)
+      allow(repository).to receive_messages(blob_data_at: policy_yaml, last_commit_for_path: commit)
     end
 
     post_graphql(query, current_user: user, variables: project_variables)
@@ -419,8 +416,7 @@ RSpec.shared_context 'with group level scan execution policies' do
   before do
     stub_licensed_features(security_orchestration_policies: true)
     allow_next_instance_of(Repository) do |repository|
-      allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
-      allow(repository).to receive(:last_commit_for_path).and_return(commit)
+      allow(repository).to receive_messages(blob_data_at: policy_yaml, last_commit_for_path: commit)
     end
 
     post_graphql(query, current_user: user, variables: group_variables)
@@ -494,8 +490,7 @@ RSpec.shared_context 'with project level pipeline execution schedule policies' d
   before do
     stub_licensed_features(security_orchestration_policies: true)
     allow_next_instance_of(Repository) do |repository|
-      allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
-      allow(repository).to receive(:last_commit_for_path).and_return(commit)
+      allow(repository).to receive_messages(blob_data_at: policy_yaml, last_commit_for_path: commit)
     end
 
     post_graphql(query, current_user: user, variables: project_variables)

@@ -11,10 +11,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  i18n: {
-    title: s__('ObservabilityMetrics|Metrics'),
-    moreAttributes: s__(`ObservabilityMetrics|+%{count} more`),
-  },
   fields: [
     {
       key: 'name',
@@ -106,7 +102,7 @@ export default {
 
 <template>
   <div>
-    <h4 class="gl-my-5 gl-block @md/panel:!gl-hidden">{{ $options.i18n.title }}</h4>
+    <h4 class="gl-my-5 gl-block @md/panel:!gl-hidden">{{ s__('ObservabilityMetrics|Metrics') }}</h4>
 
     <gl-table
       :items="formattedMetrics"
@@ -134,7 +130,7 @@ export default {
           data-testid="metric-attributes-tooltip"
           class="gl-link hover:gl-underline"
         >
-          <gl-sprintf :message="$options.i18n.moreAttributes">
+          <gl-sprintf :message="s__('ObservabilityMetrics|+%{count} more')">
             <template #count>{{ metricAttributesTruncatedItems(item) }}</template>
           </gl-sprintf>
         </span>

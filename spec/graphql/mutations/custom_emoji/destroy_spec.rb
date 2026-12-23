@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::CustomEmoji::Destroy do
+RSpec.describe Mutations::CustomEmoji::Destroy, feature_category: :code_review_workflow do
   include GraphqlHelpers
   let_it_be(:group) { create(:group) }
   let_it_be(:current_user) { create(:user) }
@@ -11,7 +11,7 @@ RSpec.describe Mutations::CustomEmoji::Destroy do
   let(:args) { { id: custom_emoji.to_global_id } }
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
-  context 'field tests' do
+  context 'for field tests' do
     subject { described_class }
 
     it { is_expected.to have_graphql_arguments(:clientMutationId, :id) }
@@ -36,13 +36,13 @@ RSpec.describe Mutations::CustomEmoji::Destroy do
   describe '#resolve' do
     subject { mutation.resolve(**args) }
 
-    context 'when the user' do
-      context 'has no permissions' do
+    context 'for users who cannot delete' do
+      context 'when user has no permissions' do
         it_behaves_like 'does not delete custom emoji'
       end
 
       context 'when the user is developer and not the owner of custom emoji' do
-        before do
+        before_all do
           group.add_developer(current_user)
         end
 
@@ -50,26 +50,29 @@ RSpec.describe Mutations::CustomEmoji::Destroy do
       end
     end
 
-    context 'when user' do
-      context 'is maintainer' do
-        before do
+    context 'for users who can delete' do
+      context 'when user is maintainer' do
+        before_all do
           group.add_maintainer(current_user)
         end
 
         it_behaves_like 'deletes custom emoji'
       end
 
-      context 'is owner' do
-        before do
+      context 'when user is owner' do
+        before_all do
           group.add_owner(current_user)
         end
 
         it_behaves_like 'deletes custom emoji'
       end
 
-      context 'is developer and creator of the emoji' do
-        before do
+      context 'when user is developer and creator of the emoji' do
+        before_all do
           group.add_developer(current_user)
+        end
+
+        before do
           custom_emoji.update_attribute(:creator, current_user)
         end
 

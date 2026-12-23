@@ -96,6 +96,36 @@ RSpec.describe MergeRequests::CreatePipelineService, :clean_gitlab_redis_shared_
       end
     end
 
+    context 'when variables and inputs are provided' do
+      let(:params) do
+        {
+          variables_attributes: [{ key: 'DEPLOY_ENV', value: 'staging' }],
+          inputs: { 'job_name' => 'my-input-job' }
+        }
+      end
+
+      let(:ci_yaml) do
+        <<~YAML
+          spec:
+            inputs:
+              job_name:
+          ---
+          "$[[ inputs.job_name ]]":
+            script: echo
+            only: [merge_requests]
+        YAML
+      end
+
+      it 'creates a merged result pipeline with them applied', :aggregate_failures do
+        result
+
+        pipeline = merge_request.all_pipelines.last
+        expect(pipeline).to be_merged_result_pipeline
+        expect(pipeline.variables.map(&:key)).to contain_exactly('DEPLOY_ENV')
+        expect(pipeline.builds.map(&:name)).to contain_exactly('my-input-job')
+      end
+    end
+
     context 'when mergeability status changes after the ref is updated' do
       before do
         allow_next_instance_of(::MergeRequests::MergeabilityCheckService) do |service|
@@ -110,12 +140,45 @@ RSpec.describe MergeRequests::CreatePipelineService, :clean_gitlab_redis_shared_
       it_behaves_like 'merged result pipeline'
     end
 
+    context 'when the merge status is discarded as stale' do
+      # The merge request is retargeted while the check runs, so the merge status - and
+      # the merge ref it wrote - answer for the old target branch. The check reports the
+      # status as discarded and returns no merge ref, so there is nothing to build a
+      # merged result pipeline from and we fall back to a detached one.
+      # See https://gitlab.com/gitlab-org/gitlab/-/work_items/606487
+      before do
+        MergeRequest.find(merge_request.id).update_column(:target_branch, 'improve/awesome')
+      end
+
+      it_behaves_like 'detached merge request pipeline'
+    end
+
     context 'when merge request is a draft' do
       before do
         merge_request.update!(title: merge_request.draft_title)
       end
 
       it_behaves_like 'merged result pipeline'
+    end
+
+    context 'when a checkout_sha is pinned' do
+      context 'and it matches the merge ref source' do
+        let(:params) { { checkout_sha: merge_request.diff_head_sha } }
+
+        it_behaves_like 'merged result pipeline'
+      end
+
+      context 'and it does not match the merge ref source' do
+        # Simulates a racing push moving the source head after the SHA was
+        # pinned: the merge ref gets rebuilt on a different source commit.
+        let(:params) { { checkout_sha: project.commit('master').sha } }
+
+        it 'does not create a merged result pipeline' do
+          result
+
+          expect(merge_request.all_pipelines).not_to include(be_merged_result_pipeline)
+        end
+      end
     end
 
     context 'when merge request requires an approval' do

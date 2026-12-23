@@ -20,11 +20,10 @@ RSpec.describe ResyncDirectUploadJobArtifactRegistry, :geo, :sidekiq_inline, fea
       end
 
       context 'when the site is a Geo secondary' do
-        let(:node) { instance_double('GeoNode', sync_object_storage: sync_object_storage) }
+        let(:node) { instance_double(GeoNode, sync_object_storage: sync_object_storage) }
 
         before do
-          allow(Gitlab::Geo).to receive(:secondary?).and_return(true)
-          allow(Gitlab::Geo).to receive(:current_node).and_return(node)
+          allow(Gitlab::Geo).to receive_messages(secondary?: true, current_node: node)
         end
 
         context 'when sync_object_storage is enabled for the current Geo site' do

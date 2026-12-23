@@ -16,6 +16,6 @@ RSpec.describe 'Projects > Files > User browses a tree with a folder containing 
   end
 
   it 'shows the nested folder on a single row' do
-    expect(page).to have_content('foo/bar')
+    expect(page).to have_text('foo/bar')
   end
 end

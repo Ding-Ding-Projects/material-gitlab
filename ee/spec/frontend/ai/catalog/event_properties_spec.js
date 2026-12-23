@@ -44,6 +44,14 @@ describe('buildAiCatalogEventProperties', () => {
       });
     });
 
+    it('returns custom_skill for a skill', () => {
+      expect(buildAiCatalogEventProperties(baseItem({ itemType: 'SKILL' }))).toEqual({
+        item_type: 'custom_skill',
+        custom_item_id: 7,
+        item_version: '1.0.0',
+      });
+    });
+
     it('returns foundational_agent with flow_name "chat", component_name and omits custom_item_id for a foundational agent', () => {
       expect(
         buildAiCatalogEventProperties(
@@ -100,28 +108,32 @@ describe('buildAiCatalogEventProperties', () => {
       });
     });
 
-    it('omits item_schema_version when the foundational flow reference has no schema part', () => {
-      expect(
-        buildAiCatalogEventProperties(
-          baseItem({
-            itemType: 'FLOW',
-            foundational: true,
-            foundationalFlowReference: 'code_review',
-          }),
-        ),
-      ).toEqual({
-        item_type: 'foundational_flow',
-        item_version: '1.0.0',
-        flow_name: 'code_review',
+    describe('when the foundational flow reference has no schema part', () => {
+      it('omits item_schema_version', () => {
+        expect(
+          buildAiCatalogEventProperties(
+            baseItem({
+              itemType: 'FLOW',
+              foundational: true,
+              foundationalFlowReference: 'code_review',
+            }),
+          ),
+        ).toEqual({
+          item_type: 'foundational_flow',
+          item_version: '1.0.0',
+          flow_name: 'code_review',
+        });
       });
     });
 
-    it('omits flow_name and item_schema_version when a foundational flow has no reference', () => {
-      expect(
-        buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW', foundational: true })),
-      ).toEqual({
-        item_type: 'foundational_flow',
-        item_version: '1.0.0',
+    describe('when a foundational flow has no reference', () => {
+      it('omits flow_name and item_schema_version', () => {
+        expect(
+          buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW', foundational: true })),
+        ).toEqual({
+          item_type: 'foundational_flow',
+          item_version: '1.0.0',
+        });
       });
     });
 
@@ -141,13 +153,19 @@ describe('buildAiCatalogEventProperties', () => {
       });
     });
 
-    it('omits item_version when latestVersion is absent', () => {
-      const item = baseItem();
-      delete item.latestVersion;
+    describe('when latestVersion is absent', () => {
+      let item;
 
-      expect(buildAiCatalogEventProperties(item)).toEqual({
-        item_type: 'custom_agent',
-        custom_item_id: 7,
+      beforeEach(() => {
+        item = baseItem();
+        delete item.latestVersion;
+      });
+
+      it('omits item_version', () => {
+        expect(buildAiCatalogEventProperties(item)).toEqual({
+          item_type: 'custom_agent',
+          custom_item_id: 7,
+        });
       });
     });
 
@@ -225,6 +243,64 @@ describe('buildAiCatalogEventProperties', () => {
         item_schema_version: 'v1',
       });
     });
+
+    it('returns correct properties for a FOUNDATIONAL_AGENT catalog type with flow_version', () => {
+      expect(
+        buildAiCatalogEventProperties(
+          baseItem({
+            itemType: 'FOUNDATIONAL_AGENT',
+            foundational: true,
+            foundationalAgentReference: 'chat',
+          }),
+          {
+            version: {
+              versionName: '^1.0.0',
+              tools: { nodes: [{ name: 'search' }, { name: 'get_issue' }] },
+              mcpServers: { nodes: [] },
+            },
+          },
+        ),
+      ).toEqual({
+        item_type: 'foundational_agent',
+        item_version: '^1.0.0',
+        flow_name: 'chat',
+        component_name: 'chat',
+        tools: 'search,get_issue',
+        item_schema_version: 'v1',
+      });
+    });
+
+    describe('when flow_version is absent', () => {
+      let item;
+
+      beforeEach(() => {
+        // Both latestVersion.versionName and version.versionName are absent
+        // when flow_config is null (agents without an explicit flow_version).
+        item = {
+          ...baseItem({ itemType: 'FOUNDATIONAL_AGENT', foundational: true }),
+          foundationalAgentReference: 'ci_expert_agent',
+          latestVersion: { versionName: undefined },
+        };
+      });
+
+      it('omits item_version for a FOUNDATIONAL_AGENT catalog type', () => {
+        expect(
+          buildAiCatalogEventProperties(item, {
+            version: {
+              versionName: undefined,
+              tools: { nodes: [{ name: 'gitlab_blob_search' }] },
+              mcpServers: { nodes: [] },
+            },
+          }),
+        ).toEqual({
+          item_type: 'foundational_agent',
+          flow_name: 'chat',
+          component_name: 'ci_expert_agent',
+          tools: 'gitlab_blob_search',
+          item_schema_version: 'v1',
+        });
+      });
+    });
   });
 
   describe('flow version properties', () => {
@@ -262,6 +338,28 @@ components:
       });
     });
 
+    it('reads tool names from tools selectors, prefixing servers other than gitlab', () => {
+      const definition = {
+        version: 'v1',
+        components: [
+          {
+            type: 'AgentComponent',
+            tools: [
+              { server: 'gitlab', name: ['read_file', 'search'] },
+              { server: 'orbit', name: ['query_graph'] },
+            ],
+          },
+          { type: 'AgentComponent', tools: [] },
+        ],
+      };
+
+      expect(
+        buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
+          version: { versionName: '3.0.0', definition },
+        }),
+      ).toMatchObject({ tools: 'read_file,search,orbit_query_graph' });
+    });
+
     it('also accepts an already-parsed definition object', () => {
       const definition = {
         version: 'v2',
@@ -282,40 +380,46 @@ components:
       });
     });
 
-    it('emits item_schema_version but omits list fields when the definition has no components', () => {
-      expect(
-        buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
-          version: { versionName: '3.0.0', definition: 'version: v1' },
-        }),
-      ).toEqual({
-        item_type: 'custom_flow',
-        custom_item_id: 7,
-        item_version: '3.0.0',
-        item_schema_version: 'v1',
+    describe('when the definition has no components', () => {
+      it('emits item_schema_version but omits list fields', () => {
+        expect(
+          buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
+            version: { versionName: '3.0.0', definition: 'version: v1' },
+          }),
+        ).toEqual({
+          item_type: 'custom_flow',
+          custom_item_id: 7,
+          item_version: '3.0.0',
+          item_schema_version: 'v1',
+        });
       });
     });
 
-    it('omits item_schema_version when the custom flow definition has no version key', () => {
-      expect(
-        buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
-          version: { versionName: '3.0.0', definition: 'components: []' },
-        }),
-      ).toEqual({
-        item_type: 'custom_flow',
-        custom_item_id: 7,
-        item_version: '3.0.0',
+    describe('when the custom flow definition has no version key', () => {
+      it('omits item_schema_version', () => {
+        expect(
+          buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
+            version: { versionName: '3.0.0', definition: 'components: []' },
+          }),
+        ).toEqual({
+          item_type: 'custom_flow',
+          custom_item_id: 7,
+          item_version: '3.0.0',
+        });
       });
     });
 
-    it('omits flow list fields when the definition is an empty string', () => {
-      expect(
-        buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
-          version: { versionName: '3.0.0', definition: '' },
-        }),
-      ).toEqual({
-        item_type: 'custom_flow',
-        custom_item_id: 7,
-        item_version: '3.0.0',
+    describe('when the definition is an empty string', () => {
+      it('omits flow list fields', () => {
+        expect(
+          buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
+            version: { versionName: '3.0.0', definition: '' },
+          }),
+        ).toEqual({
+          item_type: 'custom_flow',
+          custom_item_id: 7,
+          item_version: '3.0.0',
+        });
       });
     });
 
@@ -339,6 +443,70 @@ components:
         item_version: '3.0.0',
         tools: 'read_file,edit_file',
         components: 'AgentComponent',
+      });
+    });
+
+    it('lets a later duplicate key override an earlier one instead of failing', () => {
+      const definition = `
+version: v1
+components:
+  - type: AgentComponent
+    tool_name: read_file
+components:
+  - type: DeterministicStepComponent
+    tool_name: edit_file
+`;
+
+      expect(
+        buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
+          version: { versionName: '3.0.0', definition },
+        }),
+      ).toEqual({
+        item_type: 'custom_flow',
+        custom_item_id: 7,
+        item_version: '3.0.0',
+        item_schema_version: 'v1',
+        tools: 'edit_file',
+        components: 'DeterministicStepComponent',
+      });
+      expect(Sentry.captureException).not.toHaveBeenCalled();
+    });
+
+    it('resolves merge keys', () => {
+      const definition = `
+base: &base
+  type: AgentComponent
+  tool_name: read_file
+components:
+  - <<: *base
+    name: planner
+`;
+
+      expect(
+        buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
+          version: { versionName: '3.0.0', definition },
+        }),
+      ).toEqual({
+        item_type: 'custom_flow',
+        custom_item_id: 7,
+        item_version: '3.0.0',
+        tools: 'read_file',
+        components: 'AgentComponent',
+      });
+    });
+
+    describe('when the YAML is unparseable', () => {
+      it('keeps the identity properties and does not report to Sentry', () => {
+        expect(
+          buildAiCatalogEventProperties(baseItem({ itemType: 'FLOW' }), {
+            version: { versionName: '3.0.0', definition: 'components: [unterminated' },
+          }),
+        ).toEqual({
+          item_type: 'custom_flow',
+          custom_item_id: 7,
+          item_version: '3.0.0',
+        });
+        expect(Sentry.captureException).not.toHaveBeenCalled();
       });
     });
   });

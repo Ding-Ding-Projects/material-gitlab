@@ -61,6 +61,18 @@ RSpec.describe 'Setting the iteration of an issue', feature_category: :team_plan
     expect(issue.reload.iteration).to eq(iteration)
   end
 
+  it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_update, graphql: true do
+    let_it_be(:other_developer) { create(:user, developer_of: project) }
+
+    def request
+      post_graphql_mutation(mutation, current_user: current_user)
+    end
+
+    def request_with_second_scope
+      post_graphql_mutation(mutation, current_user: other_developer)
+    end
+  end
+
   it_behaves_like 'authorizing granular token permissions for GraphQL', :update_issue do
     let(:user) { current_user }
     let(:boundary_object) { project }

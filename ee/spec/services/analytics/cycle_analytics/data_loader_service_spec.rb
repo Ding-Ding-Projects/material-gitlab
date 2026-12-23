@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Analytics::CycleAnalytics::DataLoaderService, feature_category: :value_stream_management do
+  before do
+    stub_feature_flags(vsa_reduced_cron_limits: false)
+  end
+
   let_it_be_with_refind(:top_level_group) { create(:group) }
   let_it_be(:other_group) { create(:group) }
   let_it_be(:project_outside) { create(:project, namespace: other_group) }
@@ -309,6 +313,30 @@ RSpec.describe Analytics::CycleAnalytics::DataLoaderService, feature_category: :
           expect(actual_issues_data.sort_by(&:first)).to match_array(expected_stage2_data.sort_by(&:first))
         end
       end
+
+      context 'when a record pushes the pending rows past UPSERT_LIMIT' do
+        let(:upsert_limit) { 3 }
+        let(:upsert_sizes) { [] }
+
+        before do
+          # issue1-3 add two rows each and issue4 adds one, so the size steps from 2 to 4 and skips the limit
+          stub_const('Analytics::CycleAnalytics::DataLoaderService::UPSERT_LIMIT', upsert_limit)
+
+          allow(Analytics::CycleAnalytics::IssueStageEvent).to receive(:upsert_data).and_wrap_original do |method, data|
+            upsert_sizes << data.size
+            method.call(data)
+          end
+        end
+
+        it 'flushes as soon as the limit is reached and still inserts every row' do
+          described_class.new(namespace: loader_namespace, model: Issue).execute
+
+          expect(upsert_sizes.size).to be > 1
+          expect(upsert_sizes).to all(be <= upsert_limit - 1 + 2) # 2 issue stages
+          expect(actual_issues_data.sort_by(&:first))
+            .to match_array((expected_stage2_data + expected_stage3_data).sort_by(&:first))
+        end
+      end
     end
   end
 
@@ -530,6 +558,24 @@ RSpec.describe Analytics::CycleAnalytics::DataLoaderService, feature_category: :
 
         expect(event_for_issue.duration_in_milliseconds).to eq(20.hours.in_milliseconds)
       end
+    end
+  end
+
+  describe 'batch size' do
+    let_it_be(:group) { create(:group) }
+
+    subject(:batch_limit) do
+      described_class.new(namespace: group, model: MergeRequest).send(:batch_limit)
+    end
+
+    it { is_expected.to eq(described_class::BATCH_LIMIT) }
+
+    context 'when the vsa_reduced_cron_limits flag is enabled' do
+      before do
+        stub_feature_flags(vsa_reduced_cron_limits: true)
+      end
+
+      it { is_expected.to eq(described_class::REDUCED_BATCH_LIMIT) }
     end
   end
 end

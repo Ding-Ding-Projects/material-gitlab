@@ -4,7 +4,7 @@ module Ai
   module Catalog
     module TestHelpers
       def enable_ai_catalog(enabled = true)
-        allow(Ai::Catalog).to receive(:available?).and_return(enabled)
+        allow(Ai::Catalog).to receive(:available_for_user?).and_return(enabled)
         allow(Gitlab::Llm::StageCheck).to receive(:available?).and_return(enabled)
         stub_licensed_features(ai_catalog: enabled)
         stub_dws_flow_config_validation if enabled
@@ -12,6 +12,10 @@ module Ai
 
       def stubbed_event_properties
         { item_type: 'custom_flow', custom_item_id: 42 }
+      end
+
+      def item_consumer_event_properties(consumer_kind: 'direct', label: 'true', property: 'true', **extra)
+        stubbed_event_properties.merge(label: label, property: property, consumer_kind: consumer_kind, **extra)
       end
 
       def stub_event_properties_builder(item_consumer = nil)
@@ -39,6 +43,12 @@ module Ai
       def stub_dws_flow_config_validation
         allow_next_instance_of(::Ai::DuoWorkflow::DuoWorkflowService::Client) do |client|
           allow(client).to receive(:validate_flow_config).and_return(ServiceResponse.success)
+        end
+      end
+
+      def stub_validate_config_service
+        allow_next_instance_of(::Ai::Catalog::Items::ValidateConfigService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.success)
         end
       end
 

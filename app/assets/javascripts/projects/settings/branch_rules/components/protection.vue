@@ -1,7 +1,6 @@
 <script>
 import { GlLink, GlButton } from '@gitlab/ui';
 import { s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import GroupInheritancePopover from '~/vue_shared/components/settings/group_inheritance_popover.vue';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
@@ -26,7 +25,7 @@ export default {
     DisabledByPolicyPopover,
     GroupInheritancePopover,
   },
-  mixins: [glFeatureFlagsMixin(), glSlotsMixin],
+  mixins: [glSlotsMixin],
   inject: {
     canAdminGroupProtectedBranches: { default: false },
     groupSettingsRepositoryPath: { default: '' },
@@ -195,7 +194,7 @@ export default {
     <!-- Roles -->
     <protection-row v-if="roles.length" :title="$options.i18n.rolesTitle" :access-levels="roles" />
 
-    <slot name="ee-custom-roles"></slot>
+    <slot name="ee-custom-roles" />
 
     <!-- Users and Groups -->
     <protection-row
@@ -224,6 +223,6 @@ export default {
       :hmac="statusCheck.hmac"
     />
 
-    <slot name="content"></slot>
+    <slot name="content" />
   </crud-component>
 </template>

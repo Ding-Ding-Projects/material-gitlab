@@ -66,7 +66,10 @@ RSpec.describe GitlabSubscriptions::FetchSubscriptionPlansService, feature_categ
       end
 
       it 'logs failure' do
-        expect(Gitlab::AppLogger).to receive(:info).with('Unable to connect to GitLab Customers App Error message')
+        expect(Gitlab::AppLogger).to receive(:info).with(
+          message: 'Unable to connect to GitLab Customers App',
+          error_message: 'Error message'
+        )
 
         execute_service
       end

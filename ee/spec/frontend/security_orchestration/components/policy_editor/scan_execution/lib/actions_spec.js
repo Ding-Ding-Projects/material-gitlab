@@ -7,6 +7,7 @@ import {
   hasSimpleScans,
 } from 'ee/security_orchestration/components/policy_editor/scan_execution/lib/actions';
 import {
+  REPORT_TYPE_BUSINESS_LOGIC,
   REPORT_TYPE_DAST,
   REPORT_TYPE_DEPENDENCY_SCANNING,
   REPORT_TYPE_SAST,
@@ -62,21 +63,70 @@ describe('buildScannerAction', () => {
   });
 
   describe('optimized scanning', () => {
-    it('adds template property when isOptimized is true', () => {
-      expect(buildScannerAction({ scanner: 'sast', isOptimized: true })).toEqual({
-        scan: 'sast',
-        id: 'action_0',
-        template: 'latest',
+    describe('when isOptimized is true', () => {
+      it('adds template property', () => {
+        expect(buildScannerAction({ scanner: 'sast', isOptimized: true })).toEqual({
+          scan: 'sast',
+          id: 'action_0',
+          template: 'latest',
+        });
+      });
+
+      it('uses v2 as the default template for dependency_scanning', () => {
+        expect(
+          buildScannerAction({ scanner: REPORT_TYPE_DEPENDENCY_SCANNING, isOptimized: true }),
+        ).toEqual({
+          scan: REPORT_TYPE_DEPENDENCY_SCANNING,
+          id: 'action_0',
+          template: 'v2',
+        });
+      });
+    });
+  });
+
+  describe('secure defaults', () => {
+    it('does not add scan_settings by default', () => {
+      expect(buildScannerAction({ scanner: REPORT_TYPE_SAST })).toEqual({
+        scan: REPORT_TYPE_SAST,
+        id: actionId,
       });
     });
 
-    it('uses v2 as the default template for dependency_scanning when isOptimized is true', () => {
+    describe.each([REPORT_TYPE_SAST, 'container_scanning'])(
+      'when applySecureDefaults is true for %s',
+      (scanner) => {
+        it('adds only scan_settings', () => {
+          expect(buildScannerAction({ scanner, applySecureDefaults: true })).toEqual({
+            scan: scanner,
+            id: actionId,
+            scan_settings: { ignore_default_before_after_script: true },
+          });
+        });
+      },
+    );
+
+    it('adds scan_settings for dast', () => {
+      expect(buildScannerAction({ scanner: REPORT_TYPE_DAST, applySecureDefaults: true })).toEqual({
+        scan: REPORT_TYPE_DAST,
+        id: actionId,
+        site_profile: '',
+        scanner_profile: '',
+        scan_settings: { ignore_default_before_after_script: true },
+      });
+    });
+
+    it('keeps the default variables unchanged', () => {
       expect(
-        buildScannerAction({ scanner: REPORT_TYPE_DEPENDENCY_SCANNING, isOptimized: true }),
+        buildScannerAction({
+          scanner: REPORT_TYPE_SAST,
+          applySecureDefaults: true,
+          withDefaultVariables: true,
+        }),
       ).toEqual({
-        scan: REPORT_TYPE_DEPENDENCY_SCANNING,
-        id: 'action_0',
-        template: 'v2',
+        scan: REPORT_TYPE_SAST,
+        id: actionId,
+        scan_settings: { ignore_default_before_after_script: true },
+        variables: { SECURE_ENABLE_LOCAL_CONFIGURATION: 'false' },
       });
     });
   });
@@ -115,20 +165,24 @@ describe('addDefaultVariablesToManifest', () => {
 });
 
 describe('hasUniqueScans', () => {
-  it('returns true when all actions have unique scan values', () => {
+  describe('when all actions have unique scan values', () => {
     const actions = [{ scan: 'sast_iac' }, { scan: 'sast' }, { scan: 'secret_detection' }];
 
-    expect(hasUniqueScans(actions)).toBe(true);
+    it('returns true', () => {
+      expect(hasUniqueScans(actions)).toBe(true);
+    });
   });
 
-  it('returns false when actions contain duplicate scan values', () => {
+  describe('when actions contain duplicate scan values', () => {
     const actions = [
       { scan: 'secret_detection' },
       { scan: 'sast' },
       { scan: 'secret_detection' }, // Duplicate scan value
     ];
 
-    expect(hasUniqueScans(actions)).toBe(false);
+    it('returns false', () => {
+      expect(hasUniqueScans(actions)).toBe(false);
+    });
   });
 
   it('returns true for an empty actions array', () => {
@@ -149,18 +203,28 @@ describe('hasUniqueScans', () => {
 });
 
 describe('hasOnlyAllowedScans', () => {
-  it('returns true when no actions have DAST scan type', () => {
+  describe('when no actions have DAST scan type', () => {
     const actions = [
       { scan: 'sast' },
       { scan: 'secret_detection' },
       { scan: 'container_scanning' },
     ];
 
-    expect(hasOnlyAllowedScans(actions)).toBe(true);
+    it('returns true', () => {
+      expect(hasOnlyAllowedScans(actions)).toBe(true);
+    });
   });
 
-  it('returns false when at least one action has DAST scan type', () => {
+  describe('when at least one action has DAST scan type', () => {
     const actions = [{ scan: 'sast' }, { scan: REPORT_TYPE_DAST }, { scan: 'secret_detection' }];
+
+    it('returns false', () => {
+      expect(hasOnlyAllowedScans(actions)).toBe(false);
+    });
+  });
+
+  it('returns false with at least one action of a business logic scan type', () => {
+    const actions = [{ scan: 'sast' }, { scan: REPORT_TYPE_BUSINESS_LOGIC }];
 
     expect(hasOnlyAllowedScans(actions)).toBe(false);
   });
@@ -171,43 +235,71 @@ describe('hasOnlyAllowedScans', () => {
 });
 
 describe('hasSimpleScans', () => {
-  it('returns true when all actions have only template: latest besides id and scan', () => {
+  describe('when all actions have only template: latest besides id and scan', () => {
     const actions = [{ id: 1, scan: 'sast', template: 'latest' }];
 
-    expect(hasSimpleScans(actions)).toBe(true);
+    it('returns true', () => {
+      expect(hasSimpleScans(actions)).toBe(true);
+    });
   });
 
-  it('returns true when dependency_scanning action uses the default template: v2', () => {
+  describe('when dependency_scanning action uses the default template: v2', () => {
     const actions = [{ id: 1, scan: REPORT_TYPE_DEPENDENCY_SCANNING, template: 'v2' }];
 
-    expect(hasSimpleScans(actions)).toBe(true);
+    it('returns true', () => {
+      expect(hasSimpleScans(actions)).toBe(true);
+    });
   });
 
-  it('returns false when dependency_scanning action uses template: latest', () => {
+  describe('when dependency_scanning action uses template: latest', () => {
     const actions = [{ id: 1, scan: REPORT_TYPE_DEPENDENCY_SCANNING, template: 'latest' }];
 
-    expect(hasSimpleScans(actions)).toBe(false);
+    it('returns false', () => {
+      expect(hasSimpleScans(actions)).toBe(false);
+    });
   });
 
-  it('returns false when any action has additional properties', () => {
+  describe('when any action has additional properties', () => {
     const actions = [{ id: 1, scan: REPORT_TYPE_DAST, template: 'latest', runners: ['value'] }];
 
-    expect(hasSimpleScans(actions)).toBe(false);
+    it('returns false', () => {
+      expect(hasSimpleScans(actions)).toBe(false);
+    });
   });
 
-  it('returns false when any action has different template value', () => {
+  describe('when any action has different template value', () => {
     const actions = [{ id: 1, scan: 'secret_detection', template: 'default' }];
 
-    expect(hasSimpleScans(actions)).toBe(false);
+    it('returns false', () => {
+      expect(hasSimpleScans(actions)).toBe(false);
+    });
   });
 
-  it('returns false when any action is missing template property', () => {
+  describe('when any action is missing template property', () => {
     const actions = [{ id: 1, scan: 'sast' }];
 
-    expect(hasSimpleScans(actions)).toBe(false);
+    it('returns false', () => {
+      expect(hasSimpleScans(actions)).toBe(false);
+    });
   });
 
   it('returns true for an empty actions array', () => {
     expect(hasSimpleScans([])).toBe(true);
+  });
+
+  describe('when action includes scan_settings and variables alongside template', () => {
+    const actions = [
+      {
+        id: 1,
+        scan: 'sast',
+        template: 'latest',
+        scan_settings: { ignore_default_before_after_script: true },
+        variables: { SECURE_ENABLE_LOCAL_CONFIGURATION: 'false' },
+      },
+    ];
+
+    it('returns true', () => {
+      expect(hasSimpleScans(actions)).toBe(true);
+    });
   });
 });

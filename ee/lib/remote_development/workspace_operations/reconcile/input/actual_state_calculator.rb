@@ -175,7 +175,7 @@ module RemoteDevelopment
               #   return FAILED
               # end
 
-              # rubocop:enable Layout/MultilineOperationIndentation - Currently can't override default RubyMine formatting
+              # rubocop:enable Layout/MultilineOperationIndentation -- Currently can't override default RubyMine formatting
             end
 
             UNKNOWN

@@ -27,7 +27,6 @@ useMockLocationHelper();
 
 const MOCK_DATA = {
   iid: 1,
-  isRemovingSourceBranch: false,
   canRemoveSourceBranch: false,
   sourceBranchRemoved: true,
   metrics: {
@@ -35,7 +34,7 @@ const MOCK_DATA = {
     closedBy: {
       name: 'Administrator',
       username: 'root',
-      webUrl: 'http://localhost:3000/root',
+      webPath: '/root',
       avatarUrl: 'http://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?s=80&d=identicon',
     },
     mergedAt: 'Jan 24, 2018 1:02pm UTC',
@@ -114,12 +113,16 @@ describe('MRWidgetClosed', () => {
         expect(findReopenActionButton(wrapper).text()).toBe('Reopen');
       });
 
-      it('does not show widget actions when the user is not logged in', () => {
-        window.gon = {};
+      describe('when the user is not logged in', () => {
+        beforeEach(() => {
+          window.gon = {};
 
-        wrapper = createComponent();
+          wrapper = createComponent();
+        });
 
-        expect(findActions(wrapper).exists()).toBe(false);
+        it('does not show widget actions', () => {
+          expect(findActions(wrapper).exists()).toBe(false);
+        });
       });
 
       it('makes the reopen request with the correct MR information', async () => {
@@ -146,61 +149,67 @@ describe('MRWidgetClosed', () => {
         expect(reopenButton.text()).toBe('Reopening…');
       });
 
-      it('shows "Refreshing…" when the reopen has succeeded', async () => {
-        const reopenButton = findReopenActionButton(wrapper);
+      describe('when the reopen has succeeded', () => {
+        let reopenButton;
 
-        reopenButton.trigger('click');
-        await waitForPromises();
+        beforeEach(async () => {
+          reopenButton = findReopenActionButton(wrapper);
 
-        expect(reopenButton.text()).toBe('Refreshing…');
-      });
-
-      it('reloads the page when a reopen has succeeded', async () => {
-        const reopenButton = findReopenActionButton(wrapper);
-
-        reopenButton.trigger('click');
-        await waitForPromises();
-
-        expect(window.location.reload).toHaveBeenCalledTimes(1);
-      });
-
-      it('shows "Reopen" when a reopen request has failed', async () => {
-        const reopenButton = findReopenActionButton(wrapper);
-
-        api.updateMergeRequest.mockRejectedValue(false);
-
-        reopenButton.trigger('click');
-        await waitForPromises();
-
-        expect(window.location.reload).not.toHaveBeenCalled();
-        expect(reopenButton.text()).toBe('Reopen');
-      });
-
-      it('requests a toast popup when a reopen request has failed', async () => {
-        const reopenButton = findReopenActionButton(wrapper);
-
-        api.updateMergeRequest.mockRejectedValue(false);
-
-        reopenButton.trigger('click');
-        await waitForPromises();
-
-        expect(showGlobalToast).toHaveBeenCalledTimes(1);
-        expect(showGlobalToast).toHaveBeenCalledWith(MR_WIDGET_CLOSED_REOPEN_FAILURE);
-      });
-
-      it('surfaces the server error message when the reopen request fails with one', async () => {
-        const reopenButton = findReopenActionButton(wrapper);
-        const serverMessage =
-          'Cannot reopen this merge request because the source branch no longer exists.';
-
-        api.updateMergeRequest.mockRejectedValue({
-          response: { data: { message: [serverMessage] } },
+          reopenButton.trigger('click');
+          await waitForPromises();
         });
 
-        reopenButton.trigger('click');
-        await waitForPromises();
+        it('shows "Refreshing…"', () => {
+          expect(reopenButton.text()).toBe('Refreshing…');
+        });
 
-        expect(showGlobalToast).toHaveBeenCalledWith(serverMessage);
+        it('reloads the page', () => {
+          expect(window.location.reload).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe('when a reopen request has failed', () => {
+        let reopenButton;
+
+        beforeEach(async () => {
+          reopenButton = findReopenActionButton(wrapper);
+
+          api.updateMergeRequest.mockRejectedValue(false);
+
+          reopenButton.trigger('click');
+          await waitForPromises();
+        });
+
+        it('shows "Reopen"', () => {
+          expect(window.location.reload).not.toHaveBeenCalled();
+          expect(reopenButton.text()).toBe('Reopen');
+        });
+
+        it('requests a toast popup', () => {
+          expect(showGlobalToast).toHaveBeenCalledTimes(1);
+          expect(showGlobalToast).toHaveBeenCalledWith(MR_WIDGET_CLOSED_REOPEN_FAILURE);
+        });
+      });
+
+      describe('when the reopen request fails with a server error message', () => {
+        let serverMessage;
+
+        beforeEach(async () => {
+          const reopenButton = findReopenActionButton(wrapper);
+          serverMessage =
+            'Cannot reopen this merge request because the source branch no longer exists.';
+
+          api.updateMergeRequest.mockRejectedValue({
+            response: { data: { message: [serverMessage] } },
+          });
+
+          reopenButton.trigger('click');
+          await waitForPromises();
+        });
+
+        it('surfaces the server error message', () => {
+          expect(showGlobalToast).toHaveBeenCalledWith(serverMessage);
+        });
       });
     });
 
@@ -220,51 +229,49 @@ describe('MRWidgetClosed', () => {
         });
       });
 
-      it('is displayed when sourceBranchRemoved is false', () => {
+      it('is displayed while sourceBranchRemoved is false', () => {
         expect(findDeleteBranchButton(wrapper).exists()).toBe(true);
       });
 
-      it('is not displayed when sourceBranchRemoved is true', () => {
-        wrapper = createComponent({
-          shallow: false,
-          props: { mr: { ...MOCK_DATA, canRemoveSourceBranch: true, sourceBranchRemoved: true } },
+      describe('when sourceBranchRemoved is true', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            shallow: false,
+            props: { mr: { ...MOCK_DATA, canRemoveSourceBranch: true, sourceBranchRemoved: true } },
+          });
         });
 
-        expect(findDeleteBranchButton(wrapper)).toBe(undefined);
-      });
-
-      it('is not displayed when canRemoveSourceBranch is false', () => {
-        wrapper = createComponent({
-          shallow: false,
-          props: { mr: { ...MOCK_DATA, canRemoveSourceBranch: false, sourceBranchRemoved: false } },
+        it('is not displayed', () => {
+          expect(findDeleteBranchButton(wrapper)).toBe(undefined);
         });
-
-        expect(findDeleteBranchButton(wrapper)).toBe(undefined);
       });
 
-      it('is not displayed when isRemovingSourceBranch is true', () => {
-        wrapper = createComponent({
-          shallow: false,
-          props: {
-            mr: {
-              ...MOCK_DATA,
-              canRemoveSourceBranch: true,
-              sourceBranchRemoved: false,
-              isRemovingSourceBranch: true,
+      describe('when canRemoveSourceBranch is false', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            shallow: false,
+            props: {
+              mr: { ...MOCK_DATA, canRemoveSourceBranch: false, sourceBranchRemoved: false },
             },
-          },
+          });
         });
 
-        expect(findDeleteBranchButton(wrapper)).toBe(undefined);
+        it('is not displayed', () => {
+          expect(findDeleteBranchButton(wrapper)).toBe(undefined);
+        });
       });
 
-      it('removes the button when branch is successfully deleted', async () => {
-        service.removeSourceBranch.mockResolvedValue({ data: { message: 'Branch was deleted' } });
+      describe('when branch is successfully deleted', () => {
+        beforeEach(async () => {
+          service.removeSourceBranch.mockResolvedValue({ data: { message: 'Branch was deleted' } });
 
-        await findDeleteBranchButton(wrapper).trigger('click');
-        await waitForPromises();
+          await findDeleteBranchButton(wrapper).trigger('click');
+          await waitForPromises();
+        });
 
-        expect(findDeleteBranchButton(wrapper)).toBe(undefined);
+        it('removes the button', () => {
+          expect(findDeleteBranchButton(wrapper)).toBe(undefined);
+        });
       });
     });
   });

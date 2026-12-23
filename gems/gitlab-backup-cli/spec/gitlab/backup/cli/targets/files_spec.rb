@@ -132,9 +132,7 @@ RSpec.describe Gitlab::Backup::Cli::Targets::Files, feature_category: :backup_re
 
       before do
         allow_next_instance_of(Gitlab::Backup::Cli::Shell::Pipeline::Result) do |result|
-          allow(result).to receive(:success?).and_return(false)
-          allow(result).to receive(:stderr).and_return(warning_message)
-          allow(result).to receive(:status_list).and_return([status_0, status_2])
+          allow(result).to receive_messages(success?: false, stderr: warning_message, status_list: [status_0, status_2])
         end
       end
 

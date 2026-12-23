@@ -4,6 +4,7 @@ module Types
   module Cd
     class RolloutEnvironmentType < ::Types::BaseObject
       graphql_name 'CdRolloutEnvironment'
+      feature_category :continuous_delivery
       description 'Continuous deployment rollout environment.'
 
       connection_type_class Types::CountableConnectionType

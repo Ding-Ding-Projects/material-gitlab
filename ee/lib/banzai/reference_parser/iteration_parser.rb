@@ -6,7 +6,7 @@ module Banzai
       self.reference_type = :iteration
 
       def references_relation
-        Iteration
+        reference_resolver.records(Iteration)
       end
 
       private

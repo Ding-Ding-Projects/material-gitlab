@@ -2,8 +2,8 @@
 
 module GitlabSubscriptions
   class AddOnPurchase < ApplicationRecord
-    include EachBatch
     include SafelyChangeColumnDefault
+    include ActiveRecord::FixedItemsModel::HasOne
 
     columns_changing_default :organization_id
 
@@ -11,19 +11,21 @@ module GitlabSubscriptions
     NORMALIZED_ADD_ON_NAME = { 'code_suggestions' => 'duo_pro' }.freeze
     NORMALIZED_ADD_ON_NAME_INVERTED = NORMALIZED_ADD_ON_NAME.invert.freeze
 
-    belongs_to :add_on, foreign_key: :subscription_add_on_id, inverse_of: :add_on_purchases
+    belongs_to_fixed_items :add_on,
+      fixed_items_class: GitlabSubscriptions::SystemDefined::AddOn,
+      foreign_key: 'subscription_add_on_uid'
     belongs_to :namespace, optional: true
     belongs_to :organization, class_name: 'Organizations::Organization', inverse_of: :add_on_purchases
     has_many :assigned_users, class_name: 'GitlabSubscriptions::UserAddOnAssignment', inverse_of: :add_on_purchase,
       dependent: :destroy # rubocop:disable Cop/ActiveRecordDependent -- legacy usage
     has_many :users, through: :assigned_users
 
-    before_validation :set_subscription_add_on_uid
+    before_validation :set_subscription_add_on_id, if: :will_save_change_to_subscription_add_on_uid?
 
     validates :add_on, :expires_on, presence: true
     validates :add_on, :started_at, presence: true
     validate :valid_namespace, if: -> { ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) }
-    validates :subscription_add_on_id, uniqueness: { scope: :namespace_id }
+    validates :subscription_add_on_uid, uniqueness: { scope: :namespace_id }
     validates :quantity,
       presence: true,
       numericality: { only_integer: true, greater_than_or_equal_to: 1 }
@@ -50,18 +52,19 @@ module GitlabSubscriptions
     }
     scope :trial, -> { where(trial: true) }
     scope :non_trial, -> { where(trial: false) }
-    scope :by_add_on_name, ->(name) { where(subscription_add_on_uid: AddOn.uids_for_names(name)) }
+    scope :by_add_on_name, ->(name) { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(name)) }
     scope :by_namespace, ->(namespace) { where(namespace: namespace) }
     scope :for_self_managed, -> { where(namespace: nil) }
-    scope :for_gitlab_duo_pro, -> { where(subscription_add_on_uid: AddOn.uids_for_names(:code_suggestions)) }
-    scope :for_product_analytics, -> { where(subscription_add_on_uid: AddOn.uids_for_names(:product_analytics)) }
-    scope :for_duo_enterprise, -> { where(subscription_add_on_uid: AddOn.uids_for_names(:duo_enterprise)) }
-    scope :for_duo_amazon_q, -> { where(subscription_add_on_uid: AddOn.uids_for_names(:duo_amazon_q)) }
-    scope :for_duo_core, -> { where(subscription_add_on_uid: AddOn.uids_for_names(:duo_core)) }
-    scope :for_gitlab_credits, -> { where(subscription_add_on_uid: AddOn.uids_for_names(:gitlab_credits)) }
-    scope :for_secrets_manager, -> { where(subscription_add_on_uid: AddOn.uids_for_names(:secrets_manager)) }
+    scope :for_gitlab_duo_pro, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:code_suggestions)) }
+    scope :for_duo_enterprise, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:duo_enterprise)) }
+    scope :for_duo_amazon_q, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:duo_amazon_q)) }
+    scope :for_duo_core, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:duo_core)) }
+    scope :for_gitlab_credits, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:gitlab_credits)) }
+    scope :for_secrets_manager, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:secrets_manager)) }
+    scope :for_flex_offline, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:flex_offline)) }
+    scope :for_orbit_promo, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:orbit_promo)) }
     scope :for_duo_pro_or_duo_enterprise, -> { for_gitlab_duo_pro.or(for_duo_enterprise) }
-    scope :for_duo_add_ons, -> { where(subscription_add_on_uid: AddOn.uids_for_names(AddOn::DUO_ADD_ONS)) }
+    scope :for_duo_add_ons, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(SystemDefined::AddOn::DUO_ADD_ONS)) }
     # Finds all active add-on purchases that match the given add_on_names and resource.
     # add_on_names:
     #     Array of add-on names to filter the purchases by.
@@ -91,14 +94,14 @@ module GitlabSubscriptions
       scope
     end
     scope :for_seat_assignable_duo_add_ons, -> do
-      where(subscription_add_on_uid: AddOn.uids_for_names(AddOn::SEAT_ASSIGNABLE_DUO_ADD_ONS))
+      where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(SystemDefined::AddOn::SEAT_ASSIGNABLE_DUO_ADD_ONS))
     end
     scope :for_duo_core_pro_or_enterprise, -> { for_duo_core.or(for_duo_pro_or_duo_enterprise) }
     scope :for_duo_core_pro_enterprise_or_self_hosted_dap, -> {
       for_self_hosted_dap.or(for_duo_core_pro_or_enterprise)
     }
     scope :select_distinct_namespace_id, -> { select(:namespace_id).distinct }
-    scope :for_user, ->(user) { by_namespace(user.gitlab_com_root_group_ids) }
+    scope :for_user, ->(user) { by_namespace(::Ai::UserAuthorizer.for(user).gitlab_com_root_group_ids) }
     scope :assigned_to_user, ->(user) do
       active.joins(:assigned_users).merge(UserAddOnAssignment.by_user(user))
     end
@@ -112,7 +115,7 @@ module GitlabSubscriptions
         .limit(limit)
     end
 
-    scope :for_self_hosted_dap, -> { where(subscription_add_on_uid: AddOn.uids_for_names(:self_hosted_dap)) }
+    scope :for_self_hosted_dap, -> { where(subscription_add_on_uid: SystemDefined::AddOn.uids_for_names(:self_hosted_dap)) }
 
     delegate :name, :seat_assignable?, to: :add_on, prefix: true
 
@@ -144,15 +147,23 @@ module GitlabSubscriptions
     end
 
     def self.find_for_active_duo_add_ons(resource)
-      for_active_add_ons(AddOn::DUO_ADD_ONS, resource)
+      for_active_add_ons(SystemDefined::AddOn::DUO_ADD_ONS, resource)
     end
 
     def self.active_duo_add_ons_exist?(resource)
       find_for_active_duo_add_ons(resource).exists?
     end
 
+    # Trial credits and credits included with a plan don't count. Pass :instance for self-managed;
+    # nil returns false because for_active_add_ons doesn't filter a nil resource by namespace.
+    def self.purchased_gitlab_credits_exist?(resource)
+      return false if resource.nil?
+
+      for_active_add_ons(:gitlab_credits, resource).non_trial.exists?
+    end
+
     def self.find_by_namespace_and_add_on(namespace, add_on)
-      find_by(namespace: namespace, add_on: add_on)
+      find_by(namespace: namespace, subscription_add_on_uid: Array.wrap(add_on).map(&:id))
     end
 
     def self.next_candidate_requiring_assigned_users_refresh
@@ -164,11 +175,11 @@ module GitlabSubscriptions
     end
 
     def self.uniq_add_on_names
-      joins(:add_on).pluck(:name).uniq
+      SystemDefined::AddOn.names_for_uids(distinct.pluck(:subscription_add_on_uid))
     end
 
     def self.uniq_normalized_add_on_names
-      joins(:add_on).pluck(:name).map { |name| NORMALIZED_ADD_ON_NAME[name] || name }.uniq
+      uniq_add_on_names.map { |name| NORMALIZED_ADD_ON_NAME[name] || name }
     end
 
     def self.uniq_namespace_ids
@@ -205,7 +216,7 @@ module GitlabSubscriptions
         # rubocop:enable Cop/DestroyAll
 
         cache_keys = ineligible_user_ids.map do |user_id|
-          User.duo_pro_cache_key_formatted(user_id)
+          ::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user_id)
         end
 
         Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
@@ -258,10 +269,12 @@ module GitlabSubscriptions
       errors.add(:namespace, :invalid)
     end
 
-    def set_subscription_add_on_uid
-      return unless new_record? || will_save_change_to_subscription_add_on_id?
+    # Keeps the legacy column populated so a revert of the fixed items swap needs no backfill.
+    # Remove together with `ignore_columns :subscription_add_on_id` in 19.6.
+    def set_subscription_add_on_id
+      return unless add_on
 
-      self.subscription_add_on_uid = add_on&.name_before_type_cast
+      self.subscription_add_on_id = GitlabSubscriptions::AddOn.find_or_create_by_name(add_on.name).id
     end
   end
 end

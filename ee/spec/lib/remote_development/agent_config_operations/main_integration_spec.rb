@@ -6,7 +6,6 @@ require 'spec_helper'
 RSpec.describe ::RemoteDevelopment::AgentConfigOperations::Main, "Integration", feature_category: :workspaces do
   include_context 'with remote development shared fixtures'
 
-  let(:enabled) { true }
   let(:dns_zone) { 'my-awesome-domain.me' }
   let(:logger) do
     instance_double(::Logger).tap do |logger|

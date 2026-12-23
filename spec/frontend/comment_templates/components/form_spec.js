@@ -86,14 +86,16 @@ describe('Comment templates form component', () => {
       );
     });
 
-    it('does not submit when form validation fails', async () => {
-      wrapper = createComponent();
+    describe('when form validation fails', () => {
+      beforeEach(async () => {
+        wrapper = createComponent();
+        findSavedReplyFrom().trigger('submit');
+        await waitForPromises();
+      });
 
-      findSavedReplyFrom().trigger('submit');
-
-      await waitForPromises();
-
-      expect(createSavedReplyResponseSpy).not.toHaveBeenCalled();
+      it('does not submit', () => {
+        expect(createSavedReplyResponseSpy).not.toHaveBeenCalled();
+      });
     });
 
     it.each`
@@ -111,28 +113,30 @@ describe('Comment templates form component', () => {
       expect(findFormGroup().classes('is-invalid')).toBe(true);
     });
 
-    it('displays errors when mutation fails', async () => {
-      wrapper = createComponent(null, createdSavedReplyErrorResponse);
+    describe('when mutation fails', () => {
+      let errors;
+      let alertMessages;
 
-      findSavedReplyNameInput().setValue('Test');
-      findSavedReplyContentInput().setValue('Test content');
-      findSavedReplyFrom().trigger('submit');
+      beforeEach(async () => {
+        wrapper = createComponent(null, createdSavedReplyErrorResponse);
+        findSavedReplyNameInput().setValue('Test');
+        findSavedReplyContentInput().setValue('Test content');
+        findSavedReplyFrom().trigger('submit');
+        await waitForPromises();
+        ({ errors } = createdSavedReplyErrorResponse);
+        alertMessages = findAlerts().wrappers.map((x) => x.text());
+      });
 
-      await waitForPromises();
-
-      const { errors } = createdSavedReplyErrorResponse;
-      const alertMessages = findAlerts().wrappers.map((x) => x.text());
-
-      expect(alertMessages).toEqual(errors.map((x) => x.message));
+      it('displays errors', () => {
+        expect(alertMessages).toEqual(errors.map((x) => x.message));
+      });
     });
 
-    it('shows loading state when saving', async () => {
+    it('shows loading state while saving', async () => {
       wrapper = createComponent();
-
       findSavedReplyNameInput().setValue('Test');
       findSavedReplyContentInput().setValue('Test content');
       findSavedReplyFrom().trigger('submit');
-
       await nextTick();
 
       expect(findSubmitBtn().props('loading')).toBe(true);

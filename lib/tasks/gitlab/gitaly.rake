@@ -3,7 +3,7 @@
 namespace :gitlab do
   namespace :gitaly do
     desc 'GitLab | Gitaly | Clone and checkout gitaly'
-    task :clone, [:dir, :storage_path, :repo] => :gitlab_environment do |t, args|
+    task :clone, [:dir, :storage_path, :repo] => :gitlab_environment do |_t, args|
       warn_user_is_not_gitlab
 
       unless args.dir.present? && args.storage_path.present?
@@ -19,7 +19,7 @@ Usage: rake "gitlab:gitaly:install[/installation/dir,/storage/path]")
     end
 
     desc 'GitLab | Gitaly | Install or upgrade gitaly'
-    task :install, [:dir, :storage_path, :repo] => [:gitlab_environment, 'gitlab:gitaly:clone'] do |t, args|
+    task :install, [:dir, :storage_path, :repo] => [:gitlab_environment, 'gitlab:gitaly:clone'] do |_t, args|
       warn_user_is_not_gitlab
 
       storage_paths = { 'default' => args.storage_path }
@@ -33,7 +33,7 @@ Usage: rake "gitlab:gitaly:install[/installation/dir,/storage/path]")
 
     desc 'GitLab | Gitaly | Update removed storage projects'
     task :update_removed_storage_projects,
-      [:removed_storage_name, :target_storage_name] => :gitlab_environment do |t, args|
+      [:removed_storage_name, :target_storage_name] => :gitlab_environment do |_t, args|
       warn_user_is_not_gitlab
 
       unless args.removed_storage_name.present? && args.target_storage_name.present?

@@ -1,6 +1,7 @@
 #import "~/graphql_shared/fragments/user.fragment.graphql"
 #import "~/graphql_shared/fragments/user_availability.fragment.graphql"
 
+# @feature_category: incident_management
 query alertAssignees(
   $domain: AlertManagementDomainFilter = threat_monitoring
   $fullPath: ID!
@@ -15,7 +16,7 @@ query alertAssignees(
         nodes {
           ...User
           ...UserAvailability
-          compositeIdentityEnforced @gl_introduced(version: "18.8.0")
+          compositeIdentityEnforced
         }
       }
     }

@@ -11,24 +11,28 @@ module API
         params :dora_metrics_params do
           requires :metric,
             type: String,
-            desc: 'One of `deployment_frequency`, `lead_time_for_changes`, `time_to_restore_service` or ' \
-              '`change_failure_rate`'
+            values: ::Dora::DailyMetrics::AVAILABLE_METRICS,
+            desc: 'The DORA metric to fetch.'
 
           optional :start_date,
             type: Date,
-            desc: 'Date range to start from. ISO 8601 Date format, for example `2021-03-01`. Default is 3 months ago'
+            desc: 'Start date of the date range. Defaults to 3 months ago.'
 
           optional :end_date,
             type: Date,
-            desc: 'Date range to end at. ISO 8601 Date format, for example `2021-03-01`. Default is the current date'
+            desc: 'End date of the date range. Defaults to the current date.'
 
           optional :interval,
             type: String,
-            desc: 'The bucketing interval. One of `all`, `monthly` or `daily`. Default is `daily`'
+            values: ::Dora::DailyMetrics::AVAILABLE_INTERVALS,
+            default: ::Dora::AggregateMetricsService::DEFAULT_INTERVAL,
+            desc: 'The bucketing interval.'
 
           optional :environment_tiers,
             type: Array[String],
-            desc: 'The tiers of the environments. Default is `production`'
+            values: ::Environment.tiers.keys,
+            default: ::Dora::AggregateMetricsService::DEFAULT_ENVIRONMENT_TIERS,
+            desc: 'The tiers of the environments.'
         end
 
         def fetch!(container)
@@ -56,7 +60,7 @@ module API
       params do
         requires :id,
           types: [String, Integer],
-          desc: 'The ID or URL-encoded path of the project can be accessed by the authenticated user'
+          desc: 'ID or URL-encoded path of the project.'
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         namespace ':id/dora/metrics' do
@@ -65,18 +69,22 @@ module API
             success [
               {
                 code: 200,
+                model: ::API::Entities::Dora::Metric,
+                is_array: true,
                 message: 'successful operation',
                 examples: {
-                  successfull_response: [
-                    { "date" => "2021-03-01", "value" => 3 },
-                    { "date" => "2021-03-02", "value" => 6 },
-                    { "date" => "2021-03-03", "value" => 0 },
-                    { "date" => "2021-03-04", "value" => 0 },
-                    { "date" => "2021-03-05", "value" => 0 },
-                    { "date" => "2021-03-06", "value" => 0 },
-                    { "date" => "2021-03-07", "value" => 0 },
-                    { "date" => "2021-03-08", "value" => 4 }
-                  ]
+                  successfull_response: {
+                    value: [
+                      { "date" => "2021-03-01", "value" => 3 },
+                      { "date" => "2021-03-02", "value" => 6 },
+                      { "date" => "2021-03-03", "value" => 0 },
+                      { "date" => "2021-03-04", "value" => 0 },
+                      { "date" => "2021-03-05", "value" => 0 },
+                      { "date" => "2021-03-06", "value" => 0 },
+                      { "date" => "2021-03-07", "value" => 0 },
+                      { "date" => "2021-03-08", "value" => 4 }
+                    ]
+                  }
                 }
               }
             ]
@@ -90,15 +98,16 @@ module API
           params do
             use :dora_metrics_params
           end
+          route_setting :tier, :ultimate
           route_setting :authorization, permissions: :read_dora_metric, boundary_type: :project
-          get do
+          get do # rubocop:disable API/ListEndpointPagination -- at most one row per day, range capped at MAX_RANGE (180 days)
             fetch!(user_project)
           end
         end
       end
 
       params do
-        requires :id, type: String, desc: 'The ID of the group'
+        requires :id, type: String, desc: 'ID or URL-encoded path of the group.'
       end
       resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         namespace ':id/dora/metrics' do
@@ -107,18 +116,22 @@ module API
             success [
               {
                 code: 200,
+                model: ::API::Entities::Dora::Metric,
+                is_array: true,
                 message: 'successful operation',
                 examples: {
-                  successfull_response: [
-                    { "date" => "2021-03-01", "value" => 3 },
-                    { "date" => "2021-03-02", "value" => 6 },
-                    { "date" => "2021-03-03", "value" => 0 },
-                    { "date" => "2021-03-04", "value" => 0 },
-                    { "date" => "2021-03-05", "value" => 0 },
-                    { "date" => "2021-03-06", "value" => 0 },
-                    { "date" => "2021-03-07", "value" => 0 },
-                    { "date" => "2021-03-08", "value" => 4 }
-                  ]
+                  successfull_response: {
+                    value: [
+                      { "date" => "2021-03-01", "value" => 3 },
+                      { "date" => "2021-03-02", "value" => 6 },
+                      { "date" => "2021-03-03", "value" => 0 },
+                      { "date" => "2021-03-04", "value" => 0 },
+                      { "date" => "2021-03-05", "value" => 0 },
+                      { "date" => "2021-03-06", "value" => 0 },
+                      { "date" => "2021-03-07", "value" => 0 },
+                      { "date" => "2021-03-08", "value" => 4 }
+                    ]
+                  }
                 }
               }
             ]
@@ -132,8 +145,9 @@ module API
           params do
             use :dora_metrics_params
           end
+          route_setting :tier, :ultimate
           route_setting :authorization, permissions: :read_dora_metric, boundary_type: :group
-          get do
+          get do # rubocop:disable API/ListEndpointPagination -- at most one row per day, range capped at MAX_RANGE (180 days)
             fetch!(user_group)
           end
         end

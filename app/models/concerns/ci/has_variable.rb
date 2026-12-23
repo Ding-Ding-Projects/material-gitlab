@@ -4,6 +4,8 @@ module Ci
   module HasVariable
     extend ActiveSupport::Concern
 
+    include Ci::HasVariableKey
+
     # The following line is included in the models that include this concern.
     # It doesn't work in the concern itself, so is put here only for reference.
     # ignore_columns :value, remove_with: '19.1', remove_after: '2026-05-21' # https://gitlab.com/gitlab-org/gitlab/-/work_items/592747
@@ -15,12 +17,6 @@ module Ci
 
       enum :variable_type, Enums::Ci::Variable::TYPES
 
-      validates :key,
-        presence: true,
-        length: { maximum: 255 },
-        format: { with: /\A[a-zA-Z0-9_]+\z/,
-                  message: "can contain only letters, digits and '_'." }
-
       scope :by_key, ->(key) { where(key: key) }
       scope :order_key_asc, -> { reorder(key: :asc) }
       scope :order_key_desc, -> { reorder(key: :desc) }
@@ -30,10 +26,6 @@ module Ci
         insecure_mode: true,
         key: :db_key_base,
         algorithm: 'aes-256-cbc'
-
-      def key=(new_key)
-        super(new_key.to_s.strip)
-      end
     end
 
     class_methods do

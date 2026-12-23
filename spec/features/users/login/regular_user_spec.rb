@@ -69,7 +69,7 @@ RSpec.describe 'Login', :with_current_organization, :clean_gitlab_redis_sessions
       it 'does not display the remember me checkbox' do
         visit new_user_session_path
 
-        expect(page).not_to have_content(_('Remember me'))
+        expect(page).to have_no_content(_('Remember me'))
       end
     end
 
@@ -84,7 +84,7 @@ RSpec.describe 'Login', :with_current_organization, :clean_gitlab_redis_sessions
 
         expect_single_session_with_authenticated_ttl
         expect(page).to have_current_path root_path, ignore_query: true
-        expect(page).not_to have_content(I18n.t('devise.failure.already_authenticated'))
+        expect(page).to have_no_content(I18n.t('devise.failure.already_authenticated'))
       end
 
       it 'does not show already signed in message when opening sign in page after login' do
@@ -95,7 +95,7 @@ RSpec.describe 'Login', :with_current_organization, :clean_gitlab_redis_sessions
         visit new_user_session_path
 
         expect_single_session_with_authenticated_ttl
-        expect(page).not_to have_content(I18n.t('devise.failure.already_authenticated'))
+        expect(page).to have_no_content(I18n.t('devise.failure.already_authenticated'))
       end
 
       it 'triggers ActiveSession.cleanup for the user' do

@@ -7,7 +7,7 @@ RSpec.describe Projects::MoveLfsObjectsProjectsService, feature_category: :sourc
   let!(:project_with_lfs_objects) { create(:project, namespace: user.namespace) }
   let!(:target_project) { create(:project, namespace: user.namespace) }
 
-  subject { described_class.new(target_project, user) }
+  subject(:service) { described_class.new(target_project, user) }
 
   before do
     create_list(:lfs_objects_project, 3, project: project_with_lfs_objects)
@@ -17,7 +17,7 @@ RSpec.describe Projects::MoveLfsObjectsProjectsService, feature_category: :sourc
     it 'links the lfs objects from existent in source project' do
       expect(target_project.lfs_objects.count).to eq 0
 
-      subject.execute(project_with_lfs_objects)
+      service.execute(project_with_lfs_objects)
 
       expect(project_with_lfs_objects.reload.lfs_objects.count).to eq 0
       expect(target_project.reload.lfs_objects.count).to eq 3
@@ -28,15 +28,15 @@ RSpec.describe Projects::MoveLfsObjectsProjectsService, feature_category: :sourc
 
       expect(target_project.lfs_objects.count).to eq 2
 
-      subject.execute(project_with_lfs_objects)
+      service.execute(project_with_lfs_objects)
 
       expect(target_project.lfs_objects.count).to eq 3
     end
 
     it 'rollbacks changes if transaction fails' do
-      allow(subject).to receive(:success).and_raise(StandardError)
+      allow(service).to receive(:success).and_raise(StandardError)
 
-      expect { subject.execute(project_with_lfs_objects) }.to raise_error(StandardError)
+      expect { service.execute(project_with_lfs_objects) }.to raise_error(StandardError)
 
       expect(project_with_lfs_objects.lfs_objects.count).to eq 3
       expect(target_project.lfs_objects.count).to eq 0
@@ -48,7 +48,7 @@ RSpec.describe Projects::MoveLfsObjectsProjectsService, feature_category: :sourc
       it 'does not remove remaining lfs objects' do
         target_project.lfs_objects << project_with_lfs_objects.lfs_objects.first(2)
 
-        subject.execute(project_with_lfs_objects, **options)
+        service.execute(project_with_lfs_objects, **options)
 
         expect(project_with_lfs_objects.lfs_objects.count).not_to eq 0
       end

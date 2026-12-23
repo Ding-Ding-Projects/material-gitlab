@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Security::ScanExecutionPolicies::Agents, feature_category: :security_policy_management do
   describe '#agent_names' do

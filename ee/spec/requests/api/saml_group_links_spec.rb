@@ -17,6 +17,13 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
   let_it_be(:saml_provider) { create(:saml_provider, group: group_with_saml_group_links, enabled: true) }
   let_it_be(:group_id) { group_with_saml_group_links.id }
 
+  let_it_be(:private_group_with_saml_group_links) do
+    create(:group, :private).tap do |group|
+      create(:saml_provider, group: group, enabled: true)
+      group.saml_group_links.create!(saml_group_name: "saml-group1", access_level: ::Gitlab::Access::GUEST)
+    end
+  end
+
   before_all do
     group_with_saml_group_links.saml_group_links.create!(saml_group_name: "saml-group1",
       access_level: ::Gitlab::Access::GUEST)
@@ -40,6 +47,35 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
           { "access_level" => ::Gitlab::Access::GUEST, "name" => "saml-group3", "provider" => nil }
         ])
       )
+    end
+  end
+
+  shared_examples 'a group that cannot be found' do
+    it "returns 404 Group Not Found and changes no SAML group link" do
+      expect { subject }.not_to change { SamlGroupLink.count }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+      expect(json_response['message']).to eq('404 Group Not Found')
+    end
+  end
+
+  shared_examples 'returning 404 when the group cannot be found' do
+    context "when no group has the given ID" do
+      let(:group_id) { non_existing_record_id }
+
+      it_behaves_like 'a group that cannot be found'
+    end
+
+    context "when no group has the given path" do
+      let(:group_id) { 'no-such-group' }
+
+      it_behaves_like 'a group that cannot be found'
+    end
+
+    context "when the group is private and the user is not a member" do
+      let(:group_id) { private_group_with_saml_group_links.id }
+
+      it_behaves_like 'a group that cannot be found'
     end
   end
 
@@ -73,18 +109,15 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
         let(:current_user) { owner }
 
         it_behaves_like 'has expected results'
+        it_behaves_like 'returning 404 when the group cannot be found'
 
         context "when group does not have any associated saml_group_links" do
-          let_it_be(:group_with_no_saml_links) { create(:group) }
+          let_it_be(:group_with_no_saml_links) { create(:group, owners: owner) }
           let_it_be(:saml_provider) do
             create(:saml_provider, group: group_with_no_saml_links, enabled: true)
           end
 
           let_it_be(:group_id) { group_with_no_saml_links.id }
-
-          before do
-            group_with_no_saml_links.add_owner owner
-          end
 
           it "returns empty array as response" do
             subject
@@ -102,15 +135,28 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
           it_behaves_like 'has expected results'
         end
 
+        context 'when the group path contains a period' do
+          let_it_be(:group_with_period_in_path) { create(:group, path: 'group.with.periods', owners: owner) }
+          let_it_be(:saml_provider_for_period_group) do
+            create(:saml_provider, group: group_with_period_in_path, enabled: true)
+          end
+
+          let(:group_id) { group_with_period_in_path.full_path }
+
+          it "returns ok" do
+            subject
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
         context 'when group has provider-scoped SAML group links' do
           let(:current_user) { owner }
 
-          let_it_be(:group) { create(:group) }
+          let_it_be(:group) { create(:group, owners: owner) }
           let(:group_id) { group.id }
 
           before do
-            group.add_owner(owner)
-
             create(:saml_provider, group: group, enabled: true)
 
             group.saml_group_links.create!(
@@ -210,6 +256,8 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
             expect(json_response['provider']).to be_nil
           end
         end
+
+        it_behaves_like 'returning 404 when the group cannot be found'
 
         context 'with minimal access level' do
           let_it_be(:params) { { saml_group_name: "Test group", access_level: ::Gitlab::Access::MINIMAL_ACCESS } }
@@ -399,6 +447,23 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
             expect(created_link.provider).to be_nil
           end
         end
+
+        context 'when the group path contains a period' do
+          let_it_be(:group_with_period_in_path) { create(:group, path: 'group.with.periods.post', owners: owner) }
+          let_it_be(:saml_provider_for_period_group) do
+            create(:saml_provider, group: group_with_period_in_path, enabled: true)
+          end
+
+          let(:group_id) { group_with_period_in_path.full_path }
+
+          it "creates the saml group link" do
+            expect do
+              subject
+            end.to change { group_with_period_in_path.saml_group_links.count }.by(1)
+
+            expect(response).to have_gitlab_http_status(:created)
+          end
+        end
       end
     end
 
@@ -441,6 +506,16 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
         end
       end
 
+      context "when a less privileged user" do
+        let(:current_user) { user }
+
+        it "returns unauthorized error" do
+          subject
+
+          expect(response).to have_gitlab_http_status(:unauthorized)
+        end
+      end
+
       context "when owner of the group" do
         let(:current_user) { owner }
 
@@ -455,6 +530,8 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
           end
         end
 
+        it_behaves_like 'returning 404 when the group cannot be found'
+
         context "when invalid group name is passed" do
           let(:saml_group_name) { "saml-group1356" }
 
@@ -468,7 +545,7 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
         context "when getting a provider-scoped SAML group link" do
           let(:current_user) { owner }
 
-          let_it_be(:group_with_provider_link) { create(:group) }
+          let_it_be(:group_with_provider_link) { create(:group, owners: owner) }
           let_it_be(:saml_provider_for_get) do
             create(:saml_provider, group: group_with_provider_link, enabled: true)
           end
@@ -479,7 +556,6 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
           before do
             group_with_provider_link.saml_group_links.create!(saml_group_name: "provider-scoped-group",
               access_level: ::Gitlab::Access::MAINTAINER, provider: "test_provider")
-            group_with_provider_link.add_owner(owner)
           end
 
           it "gets saml group link with provider information" do
@@ -497,7 +573,7 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
         context "when multiple links exist with same group name but different providers" do
           let(:current_user) { owner }
 
-          let_it_be(:group_with_multiple_links) { create(:group) }
+          let_it_be(:group_with_multiple_links) { create(:group, owners: owner) }
           let_it_be(:saml_provider_for_get) do
             create(:saml_provider, group: group_with_multiple_links, enabled: true)
           end
@@ -521,7 +597,6 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
               access_level: ::Gitlab::Access::MAINTAINER,
               provider: nil
             )
-            group_with_multiple_links.add_owner(owner)
           end
 
           it "returns error when multiple links exist without provider parameter" do
@@ -602,6 +677,26 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
             end
           end
         end
+
+        context 'when the group path contains a period' do
+          let_it_be(:group_with_period_in_path) { create(:group, path: 'group.with.periods.get-single', owners: owner) }
+          let_it_be(:saml_provider_for_period_group) do
+            create(:saml_provider, group: group_with_period_in_path, enabled: true)
+          end
+
+          let(:group_id) { group_with_period_in_path.full_path }
+
+          before do
+            group_with_period_in_path.saml_group_links.create!(saml_group_name: saml_group_name,
+              access_level: ::Gitlab::Access::GUEST)
+          end
+
+          it "returns the saml group link" do
+            subject
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
       end
     end
 
@@ -667,6 +762,8 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
           end.to change { group_with_saml_group_links.saml_group_links.count }.by(-1)
         end
 
+        it_behaves_like 'returning 404 when the group cannot be found'
+
         context "when invalid group name is passed" do
           let(:saml_group_name) { "saml-group1356" }
 
@@ -682,7 +779,7 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
         context "when multiple links exist with same group name but different providers" do
           let(:current_user) { owner }
 
-          let_it_be(:group_with_multiple_delete_links) { create(:group) }
+          let_it_be(:group_with_multiple_delete_links) { create(:group, owners: owner) }
           let_it_be(:saml_provider_for_delete) do
             create(:saml_provider, group: group_with_multiple_delete_links, enabled: true)
           end
@@ -706,7 +803,6 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
               access_level: ::Gitlab::Access::MAINTAINER,
               provider: nil
             )
-            group_with_multiple_delete_links.add_owner(owner)
           end
 
           it "returns error when multiple links exist without provider parameter" do
@@ -787,6 +883,47 @@ RSpec.describe API::SamlGroupLinks, :api, feature_category: :system_access do
 
               expect(response).to have_gitlab_http_status(:no_content)
             end.to change { group_with_saml_group_links.saml_group_links.count }.by(-1)
+          end
+        end
+
+        context 'when the group path contains a period' do
+          let_it_be(:group_with_period_in_path) { create(:group, path: 'group.with.periods.delete', owners: owner) }
+          let_it_be(:saml_provider_for_period_group) do
+            create(:saml_provider, group: group_with_period_in_path, enabled: true)
+          end
+
+          let(:group_id) { group_with_period_in_path.full_path }
+
+          before do
+            group_with_period_in_path.saml_group_links.create!(saml_group_name: saml_group_name,
+              access_level: ::Gitlab::Access::GUEST)
+          end
+
+          it "removes the saml group link" do
+            expect do
+              subject
+
+              expect(response).to have_gitlab_http_status(:no_content)
+            end.to change { group_with_period_in_path.saml_group_links.count }.by(-1)
+          end
+        end
+
+        context "when the group link fails to delete" do
+          before do
+            allow_next_instance_of(::GroupSaml::SamlGroupLinks::DestroyService) do |service|
+              allow(service).to receive(:execute).and_return(
+                ServiceResponse.error(message: 'Failed to delete SamlGroupLink record', reason: :bad_request)
+              )
+            end
+          end
+
+          it "returns the service error" do
+            expect do
+              subject
+            end.not_to change { group_with_saml_group_links.saml_group_links.count }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['message']).to eq('Failed to delete SamlGroupLink record')
           end
         end
       end

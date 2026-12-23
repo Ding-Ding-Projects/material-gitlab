@@ -45,7 +45,7 @@ RSpec.describe "moving designs", feature_category: :design_management do
     issue.reset
   end
 
-  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_design do
+  it_behaves_like 'authorizing granular token permissions for GraphQL', [:update_design, :read_design] do
     let(:user) { developer }
     let(:boundary_object) { issue.project }
     let(:request) do
@@ -56,7 +56,7 @@ RSpec.describe "moving designs", feature_category: :design_management do
       }.compact
 
       post_graphql_mutation(
-        graphql_mutation(:design_management_move, input, 'errors'),
+        graphql_mutation(:design_management_move, input, 'designCollection { designs { nodes { id } } } errors'),
         token: { personal_access_token: pat }
       )
     end
@@ -79,7 +79,7 @@ RSpec.describe "moving designs", feature_category: :design_management do
     end
   end
 
-  context 'the user is not allowed to move designs' do
+  context 'when the user is not allowed to move designs' do
     let(:user) { create(:user) }
 
     it 'returns an error' do
@@ -89,7 +89,7 @@ RSpec.describe "moving designs", feature_category: :design_management do
     end
   end
 
-  context 'the neighbors do not have positions' do
+  context 'when the neighbors do not have positions' do
     let!(:previous_design) { create(:design, :with_versions, issue: issue) }
     let!(:next_design) { create(:design, :with_versions, issue: issue) }
 
@@ -114,13 +114,13 @@ RSpec.describe "moving designs", feature_category: :design_management do
     end
   end
 
-  context 'moving a design between two others' do
+  context 'when moving a design between two others' do
     let(:new_order) { [designs.second, designs.first, designs.third] }
 
     it_behaves_like 'a successful move'
   end
 
-  context 'moving a design to the start' do
+  context 'when moving a design to the start' do
     let(:current_design) { designs.last }
     let(:next_design) { designs.first }
     let(:previous_design) { nil }
@@ -129,7 +129,7 @@ RSpec.describe "moving designs", feature_category: :design_management do
     it_behaves_like 'a successful move'
   end
 
-  context 'moving a design to the end' do
+  context 'when moving a design to the end' do
     let(:current_design) { designs.first }
     let(:next_design) { nil }
     let(:previous_design) { designs.last }

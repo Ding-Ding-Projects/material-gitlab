@@ -1,10 +1,12 @@
 export const TEMPLATES = [
   'Project #1',
   [
-    { name: 'Bug', project_id: 1 },
-    { name: 'Documentation', project_id: 1 },
-    { name: 'Security release', project_id: 1 },
+    { name: 'Bug', key: 'Bug', project_id: 1 },
+    { name: 'Documentation', key: 'Documentation', project_id: 1 },
+    { name: 'Security release', key: 'Security release', project_id: 1 },
   ],
+  'Project #2',
+  [{ name: 'Bug', key: 'Bug', project_id: 2 }],
 ];
 
 export const MOCK_CUSTOM_EMAIL_EMPTY = {

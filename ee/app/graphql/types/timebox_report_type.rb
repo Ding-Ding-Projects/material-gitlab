@@ -7,6 +7,8 @@ module Types
     graphql_name 'TimeboxReport'
     description 'Represents a historically accurate report about the timebox'
 
+    authorize_granular_token parent_authorizes: :read_milestone
+
     field :burnup_time_series, [::Types::BurnupChartDailyTotalsType],
       null: true, description: 'Daily scope and completed totals for burnup charts.'
 
@@ -17,3 +19,4 @@ module Types
       null: true, description: 'If the report cannot be generated, information about why.'
   end
 end
+# rubocop: enable Graphql/AuthorizeTypes

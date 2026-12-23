@@ -15,14 +15,20 @@ describe('content_editor/extensions/hard_break', () => {
   });
 
   describe('Mod-Enter shortcut', () => {
-    it('does not insert a hard break when shortcut is executed', () => {
-      const initialDoc = doc(p(''));
-      const expectedDoc = initialDoc;
+    describe('when shortcut is executed', () => {
+      let expectedDoc;
 
-      tiptapEditor.commands.setContent(initialDoc.toJSON());
-      tiptapEditor.commands.keyboardShortcut('Mod-Enter');
+      beforeEach(() => {
+        const initialDoc = doc(p(''));
+        expectedDoc = initialDoc;
 
-      expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+        tiptapEditor.commands.setContent(initialDoc.toJSON());
+        tiptapEditor.commands.keyboardShortcut('Mod-Enter');
+      });
+
+      it('does not insert a hard break', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(expectedDoc.toJSON());
+      });
     });
   });
 });

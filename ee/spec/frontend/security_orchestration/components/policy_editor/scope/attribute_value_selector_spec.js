@@ -32,9 +32,14 @@ describe('AttributeValueSelector', () => {
       expect(findDropdown().props('selected')).toEqual([ITEMS[0].value]);
     });
 
-    it('disables the dropdown when disabled prop is true', () => {
-      createComponent({ disabled: true });
-      expect(findDropdown().props('disabled')).toBe(true);
+    describe('when disabled prop is true', () => {
+      beforeEach(() => {
+        createComponent({ disabled: true });
+      });
+
+      it('disables the dropdown', () => {
+        expect(findDropdown().props('disabled')).toBe(true);
+      });
     });
 
     it('propagates the loading prop', () => {
@@ -71,9 +76,14 @@ describe('AttributeValueSelector', () => {
       expect(findDropdown().props('disabled')).toBe(true);
     });
 
-    it('hides the popover when the category has attributes', () => {
-      createComponent();
-      expect(findPopover().exists()).toBe(false);
+    describe('when the category has attributes', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('hides the popover', () => {
+        expect(findPopover().exists()).toBe(false);
+      });
     });
   });
 
@@ -85,9 +95,11 @@ describe('AttributeValueSelector', () => {
       expect(wrapper.emitted('select')).toEqual([[[ITEMS[0].value]]]);
     });
 
-    it('emits reset when the dropdown is cleared', () => {
-      findDropdown().vm.$emit('reset');
-      expect(wrapper.emitted('reset')).toHaveLength(1);
+    describe('when the dropdown is cleared', () => {
+      it('emits reset', () => {
+        findDropdown().vm.$emit('reset');
+        expect(wrapper.emitted('reset')).toHaveLength(1);
+      });
     });
 
     it('emits select-all with every item id', () => {
@@ -107,14 +119,24 @@ describe('AttributeValueSelector', () => {
   });
 
   describe('validation state', () => {
-    it('is valid when not dirty', () => {
-      createComponent();
-      expect(wrapper.findComponent({ name: 'GlFormGroup' }).attributes('state')).toBe('true');
+    describe('when not dirty', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('is valid', () => {
+        expect(wrapper.findComponent({ name: 'GlFormGroup' }).attributes('state')).toBe('true');
+      });
     });
 
-    it('is invalid when dirty with no selection', () => {
-      createComponent({ isDirty: true });
-      expect(wrapper.findComponent({ name: 'GlFormGroup' }).attributes('state')).toBeUndefined();
+    describe('when dirty with no selection', () => {
+      beforeEach(() => {
+        createComponent({ isDirty: true });
+      });
+
+      it('is invalid', () => {
+        expect(wrapper.findComponent({ name: 'GlFormGroup' }).attributes('state')).toBeUndefined();
+      });
     });
   });
 

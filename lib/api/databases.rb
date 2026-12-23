@@ -12,8 +12,8 @@ module API
     params do
       requires :database_name,
         type: String,
-        values: Gitlab::Database.all_database_names,
-        desc: 'The database name'
+        values: Gitlab::Database.sorted_database_names,
+        desc: 'Name of the database.'
     end
     resources 'databases/:database_name/dictionary/tables' do
       desc 'List dictionary tables' do
@@ -29,16 +29,16 @@ module API
       params do
         requires :database_name,
           type: String,
-          values: Gitlab::Database.all_database_names,
-          desc: 'The database name'
+          values: Gitlab::Database.sorted_database_names,
+          desc: 'Name of the database.'
 
         optional :table_size,
           type: String,
           values: %w[small medium large over_limit],
-          desc: 'Filter by table size classification'
+          desc: 'Filter by table size classification.'
       end
       route_setting :authorization, permissions: :read_database_dictionary, boundary_type: :instance
-      get do
+      get do # rubocop:disable API/ListEndpointPagination -- fixed list from code (database dictionary files)
         allowed_schemas = schemas_for_database
         entries = ::Gitlab::Database::Dictionary.entries.select { |e| allowed_schemas.include?(e.gitlab_schema) }
         entries = entries.select { |e| e.table_size == params[:table_size] } if params[:table_size]

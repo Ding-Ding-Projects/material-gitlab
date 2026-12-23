@@ -3,6 +3,10 @@
 RSpec.shared_examples 'quick actions that change work item type ee' do
   include_context 'with work item change type context'
 
+  before_all do
+    project.add_developer(current_user)
+  end
+
   describe 'type command' do
     let(:new_type) { 'issue' }
     let(:command) { %(/type "#{new_type}") }
@@ -32,10 +36,8 @@ RSpec.shared_examples 'quick actions that change work item type ee' do
       let(:service) { QuickActions::InterpretService.new(container: custom_project, current_user: current_user) }
       let(:command) { %(/type "#{custom_type.name}") }
 
-      before do
-        # current_user is defined via `let` (not `let_it_be`) in the spec, so we cannot
-        # add the developer in a before_all block.
-        custom_project.add_developer(current_user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- see comment above
+      before_all do
+        custom_project.add_developer(current_user)
       end
 
       it 'resolves the custom type by exact name and populates the update' do

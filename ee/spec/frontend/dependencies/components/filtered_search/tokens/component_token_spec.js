@@ -165,12 +165,11 @@ describe('ee/dependencies/components/filtered_search/tokens/component_token.vue'
       expect(isLoadingSuggestions()).toBe(true);
     });
 
-    it.each([
+    describe.each([
       { active: true, expectedValue: { data: null } },
       { active: false, expectedValue: { data: [] } },
-    ])(
-      'passes "$expectedValue" to the search-token when the dropdown is open: "$active"',
-      async ({ active, expectedValue }) => {
+    ])('when the dropdown is open: "$active"', ({ active, expectedValue }) => {
+      beforeEach(async () => {
         createComponent({
           propsData: {
             active,
@@ -179,10 +178,12 @@ describe('ee/dependencies/components/filtered_search/tokens/component_token.vue'
         });
 
         await waitForPromises();
+      });
 
+      it('passes the expected value to the search-token', () => {
         expect(findFilteredSearchToken().props('value')).toEqual(expectedValue);
-      },
-    );
+      });
+    });
   });
 
   describe('when the list of components have been fetched successfully', () => {
@@ -217,7 +218,7 @@ describe('ee/dependencies/components/filtered_search/tokens/component_token.vue'
         expect(findFirstSearchSuggestionIcon().classes()).not.toContain('gl-invisible');
       });
 
-      it('shows a comma seperated list of selected component', async () => {
+      it('shows a comma separated list of selected component', async () => {
         await selectComponent(TEST_COMPONENTS[0]);
         await selectComponent(TEST_COMPONENTS[1], true);
 
@@ -282,35 +283,43 @@ describe('ee/dependencies/components/filtered_search/tokens/component_token.vue'
   });
 
   describe('where there is a suggestion dropdown', () => {
-    it('displays when user types less than 2 characters', async () => {
-      createComponent();
-
-      const suggestionText = 'Enter at least 2 characters to view available components.';
-
-      await searchForComponent('w');
-      expect(wrapper.text()).toBe(suggestionText);
-
-      await searchForComponent('we');
-      expect(wrapper.text()).not.toBe(suggestionText);
-    });
-
-    it('displays when no results are found', async () => {
-      createComponent({
-        handlers: {
-          getGroupComponentsHandler: jest.fn().mockResolvedValue({
-            data: {
-              group: {
-                id: 'some-group-id',
-                components: [],
-              },
-            },
-          }),
-        },
+    describe('when user types less than 2 characters', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      await searchForComponent('XXXXXXXX');
+      it('displays the minimum characters message', async () => {
+        const suggestionText = 'Enter at least 2 characters to view available components.';
 
-      expect(wrapper.text()).toBe('No components found.');
+        await searchForComponent('w');
+        expect(wrapper.text()).toBe(suggestionText);
+
+        await searchForComponent('we');
+        expect(wrapper.text()).not.toBe(suggestionText);
+      });
+    });
+
+    describe('when no results are found', () => {
+      beforeEach(async () => {
+        createComponent({
+          handlers: {
+            getGroupComponentsHandler: jest.fn().mockResolvedValue({
+              data: {
+                group: {
+                  id: 'some-group-id',
+                  components: [],
+                },
+              },
+            }),
+          },
+        });
+
+        await searchForComponent('XXXXXXXX');
+      });
+
+      it('displays the empty message', () => {
+        expect(wrapper.text()).toBe('No components found.');
+      });
     });
   });
 });

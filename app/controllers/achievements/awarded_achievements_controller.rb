@@ -11,6 +11,7 @@ module Achievements
 
     def accept
       return render_invalid_link unless user_achievement
+      return redirect_already_accepted if user_achievement.show_on_profile? && (current_user.nil? || recipient_user?)
 
       return unless request.post?
       return render_404 if current_user && !recipient_user?
@@ -34,6 +35,12 @@ module Achievements
       user_achievement.update!(show_on_profile: true)
 
       flash[:success] = _("You have accepted the achievement. It will now appear on your profile.")
+
+      redirect_after_action
+    end
+
+    def redirect_already_accepted
+      flash[:notice] = _("This achievement has already been accepted.")
 
       redirect_after_action
     end

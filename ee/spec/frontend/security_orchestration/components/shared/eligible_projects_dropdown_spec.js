@@ -104,24 +104,28 @@ describe('EligibleProjectsDropdown', () => {
   });
 
   describe('selection', () => {
-    it.each`
+    describe.each`
       event           | description
       ${'select'}     | ${'select event'}
       ${'select-all'} | ${'select-all event'}
       ${'reset'}      | ${'reset event'}
-    `('emits select when dropdown emits $description', async ({ event }) => {
-      createComponent();
-      await waitForPromises();
+    `('when dropdown emits $description', ({ event }) => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
 
-      const payload = event === 'reset' ? undefined : allMockProjectIds;
-      findDropdown().vm.$emit(event, payload);
+        const payload = event === 'reset' ? undefined : allMockProjectIds;
+        findDropdown().vm.$emit(event, payload);
+      });
 
-      expect(wrapper.emitted('select')).toHaveLength(1);
-      if (event === 'reset') {
-        expect(wrapper.emitted('select')[0][0]).toEqual([]);
-      } else {
-        expect(wrapper.emitted('select')[0][0]).toHaveLength(mockProjects.length);
-      }
+      it('emits select', () => {
+        expect(wrapper.emitted('select')).toHaveLength(1);
+        if (event === 'reset') {
+          expect(wrapper.emitted('select')[0][0]).toEqual([]);
+        } else {
+          expect(wrapper.emitted('select')[0][0]).toHaveLength(mockProjects.length);
+        }
+      });
     });
 
     it('renders selected items', async () => {
@@ -138,14 +142,18 @@ describe('EligibleProjectsDropdown', () => {
   });
 
   describe('project count', () => {
-    it('shows footer when withProjectCount is true', async () => {
-      createComponent({
-        propsData: { withProjectCount: true },
+    describe('when withProjectCount is true', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: { withProjectCount: true },
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findFooter().exists()).toBe(true);
+      it('shows footer', () => {
+        expect(findFooter().exists()).toBe(true);
+      });
     });
 
     it('shows total count of loaded projects', async () => {
@@ -158,24 +166,32 @@ describe('EligibleProjectsDropdown', () => {
       expect(findFooter().props('totalCount')).toBe(mockProjects.length);
     });
 
-    it('hides info icon when no more pages remain', async () => {
-      createComponent({
-        propsData: { withProjectCount: true },
-        handler: mockEligibleProjectsHandler({ hasNextPage: false }),
+    describe('when no more pages remain', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: { withProjectCount: true },
+          handler: mockEligibleProjectsHandler({ hasNextPage: false }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findFooter().props('showInfoIcon')).toBe(false);
+      it('hides info icon', () => {
+        expect(findFooter().props('showInfoIcon')).toBe(false);
+      });
     });
 
-    it('shows info icon when there are more pages to load', async () => {
-      createComponent({
-        propsData: { withProjectCount: true },
-        handler: mockEligibleProjectsHandler({ hasNextPage: true }),
+    describe('when there are more pages to load', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: { withProjectCount: true },
+          handler: mockEligibleProjectsHandler({ hasNextPage: true }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findFooter().props('showInfoIcon')).toBe(true);
+      it('shows info icon', () => {
+        expect(findFooter().props('showInfoIcon')).toBe(true);
+      });
     });
 
     it('hides footer entirely while search is active', async () => {
@@ -194,80 +210,100 @@ describe('EligibleProjectsDropdown', () => {
   });
 
   describe('error handling', () => {
-    it('emits error when query fails', async () => {
-      const errorHandler = jest.fn().mockRejectedValue(new Error('Query failed'));
-      createComponent({ handler: errorHandler });
+    describe('when query fails', () => {
+      beforeEach(async () => {
+        const errorHandler = jest.fn().mockRejectedValue(new Error('Query failed'));
+        createComponent({ handler: errorHandler });
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+      it('emits error', () => {
+        expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+      });
     });
   });
 
   describe('pagination', () => {
-    it('fetches more items when bottom reached', async () => {
-      createComponent({
-        handler: mockEligibleProjectsHandler({ hasNextPage: true, endCursor: 'cursor1' }),
+    describe('when bottom reached', () => {
+      beforeEach(async () => {
+        createComponent({
+          handler: mockEligibleProjectsHandler({ hasNextPage: true, endCursor: 'cursor1' }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDropdown().props('infiniteScroll')).toBe(true);
+      it('fetches more items', async () => {
+        expect(findDropdown().props('infiniteScroll')).toBe(true);
 
-      findDropdown().vm.$emit('bottom-reached');
-      await waitForPromises();
+        findDropdown().vm.$emit('bottom-reached');
+        await waitForPromises();
 
-      expect(eligibleHandler).toHaveBeenCalledTimes(2);
-      expect(eligibleHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ after: 'cursor1' }),
-      );
+        expect(eligibleHandler).toHaveBeenCalledTimes(2);
+        expect(eligibleHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({ after: 'cursor1' }),
+        );
+      });
     });
 
-    it('does not enable infinite scroll when all items are loaded', async () => {
-      createComponent({
-        handler: mockEligibleProjectsHandler({ hasNextPage: false }),
+    describe('when all items are loaded', () => {
+      beforeEach(async () => {
+        createComponent({
+          handler: mockEligibleProjectsHandler({ hasNextPage: false }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDropdown().props('infiniteScroll')).toBe(false);
+      it('does not enable infinite scroll', () => {
+        expect(findDropdown().props('infiniteScroll')).toBe(false);
+      });
     });
 
-    it('emits projects-query-error when fetchMore rejects', async () => {
-      const handler = jest
-        .fn()
-        .mockResolvedValueOnce({
-          data: {
-            project: {
-              id: 'gid://gitlab/Project/1',
-              securityPolicyEligibleProjects: {
-                nodes: mockProjects,
-                pageInfo: { ...defaultPageInfo, hasNextPage: true, endCursor: 'cursor1' },
+    describe('when fetchMore rejects', () => {
+      beforeEach(async () => {
+        const handler = jest
+          .fn()
+          .mockResolvedValueOnce({
+            data: {
+              project: {
+                id: 'gid://gitlab/Project/1',
+                securityPolicyEligibleProjects: {
+                  nodes: mockProjects,
+                  pageInfo: { ...defaultPageInfo, hasNextPage: true, endCursor: 'cursor1' },
+                },
               },
             },
-          },
-        })
-        .mockRejectedValueOnce(new Error('fetchMore failed'));
+          })
+          .mockRejectedValueOnce(new Error('fetchMore failed'));
 
-      createComponent({ handler });
-      await waitForPromises();
+        createComponent({ handler });
+        await waitForPromises();
 
-      findDropdown().vm.$emit('bottom-reached');
-      await waitForPromises();
+        findDropdown().vm.$emit('bottom-reached');
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+      it('emits projects-query-error', () => {
+        expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+      });
     });
   });
 
   describe('search', () => {
-    it('re-runs the query with the search term when user searches', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when user searches', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
 
-      findDropdown().vm.$emit('search', 'project-25');
-      await waitForPromises();
+        findDropdown().vm.$emit('search', 'project-25');
+        await waitForPromises();
+      });
 
-      expect(eligibleHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ fullPath: SPP_FULL_PATH, search: 'project-25' }),
-      );
+      it('re-runs the query with the search term', () => {
+        expect(eligibleHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({ fullPath: SPP_FULL_PATH, search: 'project-25' }),
+        );
+      });
     });
   });
 
@@ -291,8 +327,35 @@ describe('EligibleProjectsDropdown', () => {
           Promise.resolve(buildEligibleResponse(variables.ids ? byIdsProjects : mockProjects)),
         );
 
-    it('re-queries by ids when selected ids are not in the current page', async () => {
-      const offPageProjects = generateMockProjects([99]);
+    describe('when selected ids are not in the current page', () => {
+      let offPageIds;
+      let byIdsCalls;
+
+      beforeEach(async () => {
+        const offPageProjects = generateMockProjects([99]);
+        offPageIds = mapIds(offPageProjects);
+        const handler = createSwitchingHandler(offPageProjects);
+
+        createComponent({
+          propsData: { selected: offPageIds },
+          handler,
+        });
+        await waitForPromises();
+
+        byIdsCalls = handler.mock.calls.filter(([vars]) => vars.ids !== undefined);
+      });
+
+      it('re-queries by ids', () => {
+        expect(byIdsCalls).toHaveLength(1);
+        expect(byIdsCalls[0][0]).toMatchObject({
+          fullPath: SPP_FULL_PATH,
+          ids: offPageIds,
+        });
+      });
+    });
+
+    it('splits more than 100 selected ids across requests', async () => {
+      const offPageProjects = generateMockProjects(Array.from({ length: 150 }, (_, i) => i + 500));
       const offPageIds = mapIds(offPageProjects);
       const handler = createSwitchingHandler(offPageProjects);
 
@@ -303,39 +366,49 @@ describe('EligibleProjectsDropdown', () => {
       await waitForPromises();
 
       const byIdsCalls = handler.mock.calls.filter(([vars]) => vars.ids !== undefined);
-      expect(byIdsCalls).toHaveLength(1);
-      expect(byIdsCalls[0][0]).toMatchObject({
-        fullPath: SPP_FULL_PATH,
-        ids: offPageIds,
+      expect(byIdsCalls.map(([{ ids }]) => ids)).toEqual([
+        offPageIds.slice(0, 100),
+        offPageIds.slice(100),
+      ]);
+    });
+
+    describe('when all selected ids are already loaded', () => {
+      let byIdsCalls;
+
+      beforeEach(async () => {
+        const handler = createSwitchingHandler([]);
+
+        createComponent({
+          propsData: { selected: allMockProjectIds },
+          handler,
+        });
+        await waitForPromises();
+
+        byIdsCalls = handler.mock.calls.filter(([vars]) => vars.ids !== undefined);
+      });
+
+      it('does not re-query by ids', () => {
+        expect(byIdsCalls).toHaveLength(0);
       });
     });
 
-    it('does not re-query by ids when all selected ids are already loaded', async () => {
-      const handler = createSwitchingHandler([]);
+    describe('when the by-ids lookup fails', () => {
+      beforeEach(async () => {
+        const handler = jest.fn().mockImplementation((variables) => {
+          if (variables.ids) return Promise.reject(new Error('lookup failed'));
+          return Promise.resolve(buildEligibleResponse(mockProjects));
+        });
 
-      createComponent({
-        propsData: { selected: allMockProjectIds },
-        handler,
-      });
-      await waitForPromises();
-
-      const byIdsCalls = handler.mock.calls.filter(([vars]) => vars.ids !== undefined);
-      expect(byIdsCalls).toHaveLength(0);
-    });
-
-    it('emits projects-query-error when the by-ids lookup fails', async () => {
-      const handler = jest.fn().mockImplementation((variables) => {
-        if (variables.ids) return Promise.reject(new Error('lookup failed'));
-        return Promise.resolve(buildEligibleResponse(mockProjects));
+        createComponent({
+          propsData: { selected: ['gid://gitlab/Project/9999'] },
+          handler,
+        });
+        await waitForPromises();
       });
 
-      createComponent({
-        propsData: { selected: ['gid://gitlab/Project/9999'] },
-        handler,
+      it('emits projects-query-error', () => {
+        expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
       });
-      await waitForPromises();
-
-      expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
     });
 
     it('drops ids the by-ids response does not return (no longer eligible)', async () => {
@@ -353,6 +426,71 @@ describe('EligibleProjectsDropdown', () => {
 
       expect(findDropdown().props('selected')).toEqual([stillEligibleId]);
       expect(findDropdown().props('selected')).not.toContain(noLongerEligibleId);
+    });
+
+    describe('when another batch fails', () => {
+      let firstBatch;
+
+      beforeEach(async () => {
+        const offPageProjects = generateMockProjects(
+          Array.from({ length: 150 }, (_, i) => i + 500),
+        );
+        const offPageIds = mapIds(offPageProjects);
+        firstBatch = offPageProjects.slice(0, 100);
+        const handler = jest.fn().mockImplementation((variables) => {
+          if (!variables.ids) return Promise.resolve(buildEligibleResponse(mockProjects));
+          if (variables.ids.length === firstBatch.length) {
+            return Promise.resolve(buildEligibleResponse(firstBatch));
+          }
+          return Promise.reject(new Error('lookup failed'));
+        });
+
+        createComponent({ propsData: { selected: offPageIds }, handler });
+        await waitForPromises();
+      });
+
+      it('keeps the projects a successful batch returned', () => {
+        expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+        expect(findDropdown().props('selected')).toEqual(mapIds(firstBatch));
+      });
+    });
+  });
+
+  describe('selections that can not be loaded', () => {
+    const unknownIds = ['gid://gitlab/Project/998', 'gid://gitlab/Project/999'];
+
+    beforeEach(() => {
+      createComponent({
+        propsData: { selected: [...allMockProjectIds, ...unknownIds] },
+      });
+    });
+
+    describe('when the selection changes', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+
+        findDropdown().vm.$emit('select', [allMockProjectIds[0]]);
+      });
+
+      it('keeps them in the payload', () => {
+        expect(wrapper.emitted('select')[0][0]).toEqual([
+          expect.objectContaining({ id: allMockProjectIds[0] }),
+          { id: unknownIds[0] },
+          { id: unknownIds[1] },
+        ]);
+      });
+    });
+
+    describe('when the selection is cleared', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+
+        findDropdown().vm.$emit('reset');
+      });
+
+      it('drops them', () => {
+        expect(wrapper.emitted('select')[0][0]).toEqual([]);
+      });
     });
   });
 

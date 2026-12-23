@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: プライマリおよびセカンダリGeoサイトを同期させるためのGitLab Geoデータベースレプリケーションの設定、構成、および管理方法について、要件、レプリケーション方法、トラブルシューティングのガイダンスを含めて説明します。
 title: Geoデータベースレプリケーション
 ---

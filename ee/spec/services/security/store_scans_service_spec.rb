@@ -13,13 +13,13 @@ RSpec.describe Security::StoreScansService, feature_category: :vulnerability_man
     subject(:execute) { described_class.execute(pipeline) }
 
     before do
-      allow(described_class).to receive(:new).with(pipeline).and_return(mock_service_object)
+      allow(described_class).to receive(:new).with(pipeline, lease_owner: nil).and_return(mock_service_object)
     end
 
     it 'delegates the call to an instance of `Security::StoreScansService`' do
       execute
 
-      expect(described_class).to have_received(:new).with(pipeline)
+      expect(described_class).to have_received(:new).with(pipeline, lease_owner: nil)
       expect(mock_service_object).to have_received(:execute)
     end
   end
@@ -92,8 +92,195 @@ RSpec.describe Security::StoreScansService, feature_category: :vulnerability_man
     it 'stores scans using the proper service' do
       store_group_of_artifacts
 
-      expect(Security::StoreGroupedScansService).to have_received(:execute).with([sast_artifact], pipeline, 'sast')
-      expect(Security::StoreGroupedScansService).to have_received(:execute).with([dast_artifact], pipeline, 'dast')
+      expect(Security::StoreGroupedScansService).to have_received(:execute)
+        .with([sast_artifact], pipeline, 'sast', lease_owner: nil)
+      expect(Security::StoreGroupedScansService).to have_received(:execute)
+        .with([dast_artifact], pipeline, 'dast', lease_owner: nil)
+    end
+
+    context 'with a lease owner' do
+      let(:service_object) { described_class.new(pipeline, lease_owner: 'job-id') }
+
+      it 'passes the lease owner to the grouped scan service' do
+        store_group_of_artifacts
+
+        expect(Security::StoreGroupedScansService).to have_received(:execute)
+          .with([sast_artifact], pipeline, 'sast', lease_owner: 'job-id')
+      end
+    end
+
+    describe 'recording the agentic analyzer scan marker' do
+      before do
+        allow(Security::AgenticAnalyzer).to receive(:record_scan)
+      end
+
+      it 'records the marker when the pipeline has a SAST report' do
+        store_group_of_artifacts
+
+        expect(Security::AgenticAnalyzer).to have_received(:record_scan).with(pipeline)
+      end
+
+      context 'when the pipeline has no SAST report' do
+        let_it_be(:dast_only_pipeline) { create(:ci_pipeline, user: user, project: project) }
+        let_it_be(:dast_only_build) { create(:ee_ci_build, pipeline: dast_only_pipeline, project: project) }
+        let_it_be(:dast_only_artifact) do
+          create(:ee_ci_job_artifact, :dast, job: dast_only_build, project: project)
+        end
+
+        let(:service_object) { described_class.new(dast_only_pipeline) }
+
+        it 'does not record the marker' do
+          store_group_of_artifacts
+
+          expect(Security::AgenticAnalyzer).not_to have_received(:record_scan)
+        end
+      end
+    end
+
+    context 'when the scans are actually stored' do
+      before do
+        allow(Security::StoreGroupedScansService).to receive(:execute).and_call_original
+
+        another_sast_build = create(:ee_ci_build, pipeline: pipeline, project: project)
+        create(:ee_ci_job_artifact, :sast, job: another_sast_build, project: project)
+      end
+
+      it 'resolves the pipeline and project of the artifacts once for the whole batch' do
+        expect { store_group_of_artifacts }.to match_query_count(1).for_query(/FROM "p_ci_pipelines"/)
+                                           .and match_query_count(1).for_query(/FROM find_projects_by_id/)
+                                           .and match_query_count(1).for_query(/FROM "p_ci_build_sources"/)
+      end
+    end
+
+    describe 'ensuring the default tracked context exists' do
+      let_it_be(:default_pipeline) do
+        create(:ci_pipeline, project: project, ref: project.default_branch)
+      end
+
+      let_it_be(:default_sast_build) do
+        create(:ee_ci_build, pipeline: default_pipeline, project: project)
+      end
+
+      let_it_be(:default_sast_artifact) do
+        create(:ee_ci_job_artifact, :sast, job: default_sast_build, project: project)
+      end
+
+      let(:service_object) { described_class.new(default_pipeline) }
+
+      where(vac_enabled: [true, false])
+
+      with_them do
+        before do
+          stub_feature_flags(vulnerabilities_across_contexts: vac_enabled)
+        end
+
+        context 'when no default tracked context exists' do
+          it 'creates the default tracked context before storing scans' do
+            expect { store_group_of_artifacts }
+              .to change { Security::ProjectTrackedContext.for_pipeline(default_pipeline).tracked.count }
+              .from(0).to(1)
+          end
+
+          it 'creates the context as a context-aware (v2) default branch context' do
+            store_group_of_artifacts
+
+            context = Security::ProjectTrackedContext.for_pipeline(default_pipeline).tracked.first
+            expect(context).to have_attributes(
+              is_default: true,
+              uuid_version: Security::ProjectTrackedContext::CONTEXT_AWARE_UUID_VERSION
+            )
+          end
+
+          it 'has the v2 default context resolvable before the store phase runs' do
+            # The whole point of the fix: the context must exist (and be context-aware) by the
+            # time findings are stored, so the store phase computes v2 UUIDs that match what
+            # ingestion later computes. Assert the context is resolved v2 at the moment
+            # StoreGroupedScansService is invoked, not merely that a row exists afterwards.
+            resolved_at_store_time = nil
+            allow(Security::StoreGroupedScansService).to receive(:execute) do
+              resolved_at_store_time = Security::ProjectTrackedContext.for_pipeline(default_pipeline).tracked.first
+              true
+            end
+
+            store_group_of_artifacts
+
+            expect(resolved_at_store_time).to be_present
+            expect(resolved_at_store_time.uuid_version)
+              .to eq(Security::ProjectTrackedContext::CONTEXT_AWARE_UUID_VERSION)
+            expect(resolved_at_store_time).to be_context_aware_uuids_enabled
+          end
+        end
+
+        context 'when the tracked context cannot be created' do
+          before do
+            allow(Security::ProjectTrackedContexts::FindOrCreateService)
+              .to receive(:from_pipeline).and_return(
+                instance_double(
+                  Security::ProjectTrackedContexts::FindOrCreateService,
+                  execute!: ServiceResponse.error(message: 'boom')
+                )
+              )
+          end
+
+          it 'logs a warning and does not abort the store phase' do
+            expect(Gitlab::AppJsonLogger).to receive(:warn).with(
+              hash_including(
+                message: 'Failed to ensure default tracked context before storing scans',
+                error_message: 'boom',
+                project_id: project.id,
+                pipeline_id: default_pipeline.id
+              )
+            )
+
+            expect { store_group_of_artifacts }.not_to raise_error
+            expect(Security::StoreGroupedScansService).to have_received(:execute)
+          end
+        end
+
+        context 'when a default tracked context already exists' do
+          before do
+            create(:security_project_tracked_context, :tracked,
+              project: project, context_name: default_pipeline.ref, is_default: true)
+          end
+
+          it 'does not create another one' do
+            expect(Security::ProjectTrackedContexts::FindOrCreateService).not_to receive(:from_pipeline)
+
+            expect { store_group_of_artifacts }
+              .not_to change { Security::ProjectTrackedContext.for_pipeline(default_pipeline).tracked.count }
+          end
+        end
+
+        context 'when another transaction is creating the default context' do
+          before do
+            service = instance_double(Security::ProjectTrackedContexts::FindOrCreateService)
+            allow(service).to receive(:execute!).and_raise(Security::ProjectTrackedContexts::BusyError, 'Please retry')
+            allow(Security::ProjectTrackedContexts::FindOrCreateService).to receive(:from_pipeline).and_return(service)
+          end
+
+          it 'retries before storing scans or scheduling ingestion', :aggregate_failures do
+            expect { store_group_of_artifacts }.to raise_error(Security::ProjectTrackedContexts::BusyError)
+
+            expect(Security::StoreGroupedScansService).not_to have_received(:execute)
+            expect(Security::StoreGroupedSbomScansService).not_to have_received(:execute)
+            expect(Security::StoreSecurityReportsByProjectWorker).not_to have_received(:perform_async)
+          end
+        end
+
+        context 'when the pipeline is not on the default branch' do
+          let_it_be(:feature_pipeline) do
+            create(:ci_pipeline, project: project, ref: 'feature-branch')
+          end
+
+          let(:service_object) { described_class.new(feature_pipeline) }
+
+          it 'does not create a default tracked context' do
+            expect(Security::ProjectTrackedContexts::FindOrCreateService).not_to receive(:from_pipeline)
+
+            store_group_of_artifacts
+          end
+        end
+      end
     end
 
     context 'when license feature is not available' do
@@ -105,9 +292,9 @@ RSpec.describe Security::StoreScansService, feature_category: :vulnerability_man
         store_group_of_artifacts
 
         expect(Security::StoreGroupedScansService).not_to have_received(:execute)
-          .with([sast_artifact], pipeline, 'sast')
+          .with([sast_artifact], pipeline, 'sast', lease_owner: nil)
         expect(Security::StoreGroupedScansService).not_to have_received(:execute)
-          .with([dast_artifact], pipeline, 'dast')
+          .with([dast_artifact], pipeline, 'dast', lease_owner: nil)
       end
     end
 
@@ -119,7 +306,7 @@ RSpec.describe Security::StoreScansService, feature_category: :vulnerability_man
         store_group_of_artifacts
 
         expect(Security::StoreGroupedSbomScansService).to have_received(:execute)
-          .with([cyclonedx_artifact], pipeline, 'dependency_scanning')
+          .with([cyclonedx_artifact], pipeline, 'dependency_scanning', lease_owner: nil)
       end
     end
 
@@ -133,7 +320,7 @@ RSpec.describe Security::StoreScansService, feature_category: :vulnerability_man
         store_group_of_artifacts
 
         expect(Security::StoreGroupedSbomScansService).not_to have_received(:execute)
-          .with([cyclonedx_cs_artifact], pipeline, 'container_scanning')
+          .with([cyclonedx_cs_artifact], pipeline, 'container_scanning', lease_owner: nil)
       end
     end
 
@@ -157,7 +344,7 @@ RSpec.describe Security::StoreScansService, feature_category: :vulnerability_man
         it 'sets the expected redis cache value', :clean_gitlab_redis_shared_state do
           expect { store_group_of_artifacts }.to change {
             Gitlab::Redis::SharedState.with { |redis| redis.get(cache_key) }
-          }.from(nil).to(pipeline.id.to_s)
+          }.from(nil).to(start_with("#{pipeline.id}:"))
         end
       end
 
@@ -167,6 +354,36 @@ RSpec.describe Security::StoreScansService, feature_category: :vulnerability_man
         end
 
         it_behaves_like 'does not schedule security reports'
+      end
+
+      context 'when a business logic security scan pipeline and the default-branch pipeline both finish',
+        :clean_gitlab_redis_shared_state do
+        let_it_be(:agentic_scan_pipeline) { create(:ci_pipeline, project: project, source: :duo_workflow) }
+
+        let(:worker) { Security::StoreSecurityReportsByProjectWorker }
+        let(:cache_key) { worker.cache_key(project_id: project.id) }
+        let(:agentic_scan_cache_key) { worker.agentic_scan_cache_key(project_id: project.id) }
+
+        before do
+          allow(pipeline).to receive(:default_branch?).and_return(true)
+          allow(agentic_scan_pipeline).to receive(:default_branch?).and_return(false)
+          allow(Security::AgenticAnalyzer).to receive(:default_branch_scan?).and_call_original
+          allow(Security::AgenticAnalyzer).to receive(:default_branch_scan?)
+            .with(agentic_scan_pipeline).and_return(true)
+        end
+
+        def redis_get(key)
+          Gitlab::Redis::SharedState.with { |redis| redis.get(key) }
+        end
+
+        it 'keeps each pipeline in its own slot, whichever finishes last' do
+          described_class.new(pipeline).execute
+          described_class.new(agentic_scan_pipeline).execute
+
+          expect(redis_get(cache_key)).to start_with("#{pipeline.id}:")
+          expect(redis_get(agentic_scan_cache_key)).to start_with("#{agentic_scan_pipeline.id}:")
+          expect(worker).to have_received(:perform_async).with(project.id).twice
+        end
       end
     end
 
@@ -335,9 +552,9 @@ RSpec.describe Security::StoreScansService, feature_category: :vulnerability_man
         store_group_of_artifacts
 
         expect(Security::StoreGroupedSbomScansService).not_to have_received(:execute)
-          .with([cyclonedx_artifact], pipeline, 'dependency_scanning')
+          .with([cyclonedx_artifact], pipeline, 'dependency_scanning', lease_owner: nil)
         expect(Security::StoreGroupedScansService).to have_received(:execute)
-          .with([dependency_scanning_artifact], pipeline, 'dependency_scanning')
+          .with([dependency_scanning_artifact], pipeline, 'dependency_scanning', lease_owner: nil)
       end
 
       context 'with different artifacts with findings with similar uuid' do

@@ -82,11 +82,11 @@ RSpec.describe Packages::Pypi::CreatePackageService, :aggregate_failures, featur
     end
 
     it_behaves_like 'assigns build to package' do
-      let(:subject) { super().payload.fetch(:package) }
+      subject { super().payload.fetch(:package) }
     end
 
     it_behaves_like 'assigns status to package' do
-      let(:subject) { super().payload.fetch(:package) }
+      subject { super().payload.fetch(:package) }
     end
 
     context 'with FIPS mode', :fips_mode do

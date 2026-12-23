@@ -8,7 +8,7 @@ RSpec.describe Gitlab::StatusPage do
   let(:triggered_by) { instance_double(Issue) }
 
   describe '.trigger_publish' do
-    subject { described_class.trigger_publish(project, user, triggered_by) }
+    subject(:trigger_publish) { described_class.trigger_publish(project, user, triggered_by) }
 
     it 'delegates to TriggerPublishService' do
       expect_next_instance_of(StatusPage::TriggerPublishService,
@@ -16,20 +16,20 @@ RSpec.describe Gitlab::StatusPage do
         expect(service).to receive(:execute)
       end
 
-      subject
+      trigger_publish
     end
   end
 
   describe '.mark_for_publication' do
-    subject { described_class.mark_for_publication(project, user, triggered_by) }
+    subject(:mark_for_publication) { described_class.mark_for_publication(project, user, triggered_by) }
 
-    it 'delegates to PublishIssueService' do
+    it 'delegates to MarkForPublicationService' do
       expect_next_instance_of(StatusPage::MarkForPublicationService,
         project, user, triggered_by) do |service|
         expect(service).to receive(:execute)
       end
 
-      subject
+      mark_for_publication
     end
   end
 end

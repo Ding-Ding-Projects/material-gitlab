@@ -10,6 +10,7 @@ import projectTestCaseTaskList from '../queries/test_case_tasklist.query.graphql
 import updateTestCase from '../queries/update_test_case.mutation.graphql';
 
 export default {
+  inject: ['projectFullPath', 'testCaseId'],
   apollo: {
     testCase: {
       query: projectTestCase,
@@ -163,7 +164,7 @@ export default {
           if (errors?.length) {
             throw new Error(`Error moving test case. Error message: ${errors[0].message}`);
           }
-          visitUrl(data.issueMove?.issue.webUrl);
+          visitUrl(data.issueMove?.issue.webPath);
         })
         .catch((error) => {
           this.testCaseMoveInProgress = false;

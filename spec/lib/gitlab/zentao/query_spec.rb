@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Zentao::Query do
+RSpec.describe Gitlab::Zentao::Query, feature_category: :team_planning do
   let(:zentao_integration) { create(:zentao_integration) }
   let(:params) { {} }
 

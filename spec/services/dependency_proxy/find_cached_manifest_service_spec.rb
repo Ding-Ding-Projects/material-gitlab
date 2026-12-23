@@ -51,7 +51,7 @@ RSpec.describe DependencyProxy::FindCachedManifestService, feature_category: :vi
     context 'when no manifest exists' do
       let_it_be(:image) { 'new-image' }
 
-      context 'successful head request' do
+      context 'with a successful head request' do
         before do
           stub_manifest_head(image, tag, headers: headers)
           stub_manifest_download(image, tag, headers: headers)
@@ -60,7 +60,7 @@ RSpec.describe DependencyProxy::FindCachedManifestService, feature_category: :vi
         it_behaves_like 'returning no manifest'
       end
 
-      context 'failed head request' do
+      context 'with a failed head request' do
         before do
           stub_manifest_head(image, tag, status: :error)
           stub_manifest_download(image, tag, headers: headers)
@@ -89,12 +89,13 @@ RSpec.describe DependencyProxy::FindCachedManifestService, feature_category: :vi
       it_behaves_like 'using the cached manifest'
 
       context 'when digest is stale' do
-        let(:digest) { 'new-digest' }
-        let(:content_type) { 'new-content-type' }
+        let(:new_headers) do
+          { DependencyProxy::Manifest::DIGEST_HEADER => 'new-digest', 'content-type' => 'new-content-type' }
+        end
 
         before do
-          stub_manifest_head(image, tag, headers: { DependencyProxy::Manifest::DIGEST_HEADER => digest, 'content-type' => content_type })
-          stub_manifest_download(image, tag, headers: { DependencyProxy::Manifest::DIGEST_HEADER => digest, 'content-type' => content_type })
+          stub_manifest_head(image, tag, headers: new_headers)
+          stub_manifest_download(image, tag, headers: new_headers)
         end
 
         it_behaves_like 'returning no manifest'
@@ -112,7 +113,8 @@ RSpec.describe DependencyProxy::FindCachedManifestService, feature_category: :vi
 
       context 'when the connection fails' do
         before do
-          expect(DependencyProxy::HeadManifestService).to receive(:new).and_raise(Net::OpenTimeout)
+          stub_full_request(DependencyProxy::Registry.manifest_url(image, tag), method: :head)
+            .to_raise(Net::OpenTimeout)
         end
 
         it_behaves_like 'using the cached manifest'
@@ -120,7 +122,9 @@ RSpec.describe DependencyProxy::FindCachedManifestService, feature_category: :vi
         context 'and no manifest is cached' do
           let_it_be(:image) { 'new-image' }
 
-          it_behaves_like 'returning an error'
+          # Nothing to fall back on, so the request is proxied upstream and
+          # Workhorse surfaces the failure.
+          it_behaves_like 'returning no manifest'
         end
       end
 

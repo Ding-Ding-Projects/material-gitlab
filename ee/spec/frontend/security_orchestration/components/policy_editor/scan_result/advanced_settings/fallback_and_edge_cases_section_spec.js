@@ -37,15 +37,25 @@ describe('FallbackAndEdgeCasesSection', () => {
       expect(findFallbackSection().props()).toEqual({ property: OPEN });
     });
 
-    it('renders an alert when there is an error', () => {
-      createComponent({ propsData: { hasError: true } });
-      expect(findAlert().exists()).toBe(true);
+    describe('when there is an error', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { hasError: true } });
+      });
+
+      it('renders an alert', () => {
+        expect(findAlert().exists()).toBe(true);
+      });
     });
 
-    it('emits when a property has changed', () => {
-      createComponent({ propsData: { policy: { fallback_behavior: { fail: OPEN } } } });
-      findFallbackSection().vm.$emit('changed', 'fail', CLOSED);
-      expect(wrapper.emitted('changed')).toEqual([['fail', CLOSED]]);
+    describe('when a property has changed', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { policy: { fallback_behavior: { fail: OPEN } } } });
+        findFallbackSection().vm.$emit('changed', 'fail', CLOSED);
+      });
+
+      it('emits', () => {
+        expect(wrapper.emitted('changed')).toEqual([['fail', CLOSED]]);
+      });
     });
   });
 
@@ -68,12 +78,17 @@ describe('FallbackAndEdgeCasesSection', () => {
       });
     });
 
-    it('emits when a property has changed', () => {
-      createComponent({ propsData: { policy: { fallback_behavior: { fail: OPEN } } } });
-      findEdgeCasesSection().vm.$emit('changed', 'unblock_rules_using_execution_policies', false);
-      expect(wrapper.emitted('changed')).toEqual([
-        ['unblock_rules_using_execution_policies', false],
-      ]);
+    describe('when a property has changed', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { policy: { fallback_behavior: { fail: OPEN } } } });
+        findEdgeCasesSection().vm.$emit('changed', 'unblock_rules_using_execution_policies', false);
+      });
+
+      it('emits', () => {
+        expect(wrapper.emitted('changed')).toEqual([
+          ['unblock_rules_using_execution_policies', false],
+        ]);
+      });
     });
   });
 });

@@ -17,7 +17,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::MemberApproval, feature_ca
 
   describe '.create_or_update_approval' do
     let_it_be(:requested_user) { create(:user) }
-    let_it_be(:member_role) { create(:member_role, :non_billable) }
+    let_it_be(:member_role) { create(:member_role, :non_billable, namespace: group) }
     let(:attributes) do
       {
         new_access_level: Gitlab::Access::MAINTAINER,
@@ -48,9 +48,9 @@ RSpec.describe GitlabSubscriptions::MemberManagement::MemberApproval, feature_ca
     end
 
     context 'when pending record exists' do
-      let!(:member_approval) do
+      let_it_be_with_reload(:member_approval) do
         create(:gitlab_subscription_member_management_member_approval, user: user, member_namespace: group,
-          status: :pending)
+          status: :pending, requested_by: user, reviewed_by: user)
       end
 
       shared_examples 'pending record was updated' do
@@ -193,9 +193,9 @@ RSpec.describe GitlabSubscriptions::MemberManagement::MemberApproval, feature_ca
     end
 
     context 'when uniqness is enforced' do
-      let!(:member_approval) do
+      let_it_be_with_reload(:member_approval) do
         create(:gitlab_subscription_member_management_member_approval, user: user, member_namespace: group,
-          status: :pending, member: nil)
+          status: :pending, member: nil, requested_by: user, reviewed_by: user)
       end
 
       context 'with same user, namespace' do
@@ -276,7 +276,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::MemberApproval, feature_ca
             end
 
             context 'when updating from others to pending' do
-              let!(:approved_member_approval) do
+              let(:approved_member_approval) do
                 build(:gitlab_subscription_member_management_member_approval, user: user, member_namespace: group,
                   status: :approved)
               end
@@ -295,28 +295,33 @@ RSpec.describe GitlabSubscriptions::MemberManagement::MemberApproval, feature_ca
 
   describe '#pending_member_approvals_with_max_new_access_level' do
     let_it_be(:project_member_pending_dev) do
-      create(:gitlab_subscription_member_management_member_approval, :for_project_member)
+      create(:gitlab_subscription_member_management_member_approval, :for_project_member,
+        requested_by: user, reviewed_by: user)
     end
 
     let_it_be(:project_member_pending_maintainer) do
       create(:gitlab_subscription_member_management_member_approval, user: project_member_pending_dev.user,
-        new_access_level: Gitlab::Access::MAINTAINER)
+        new_access_level: Gitlab::Access::MAINTAINER, requested_by: user, reviewed_by: user)
     end
 
     let_it_be(:group_member_pending_dev) do
-      create(:gitlab_subscription_member_management_member_approval, :for_group_member)
+      create(:gitlab_subscription_member_management_member_approval, :for_group_member,
+        requested_by: user, reviewed_by: user)
     end
 
     let_it_be(:group_member_pending_owner) do
       create(:gitlab_subscription_member_management_member_approval,
         :for_group_member,
         user: group_member_pending_dev.user,
-        new_access_level: Gitlab::Access::OWNER
+        new_access_level: Gitlab::Access::OWNER,
+        requested_by: user,
+        reviewed_by: user
       )
     end
 
     let_it_be(:denied_approval_dev) do
-      create(:gitlab_subscription_member_management_member_approval, :for_group_member, status: :denied)
+      create(:gitlab_subscription_member_management_member_approval, :for_group_member, status: :denied,
+        requested_by: user, reviewed_by: user)
     end
 
     it 'returns records corresponding to pending users with max new_access_level' do
@@ -331,16 +336,20 @@ RSpec.describe GitlabSubscriptions::MemberManagement::MemberApproval, feature_ca
     let_it_be(:another_user) { create(:user) }
 
     let_it_be(:group_approval) do
-      create(:gitlab_subscription_member_management_member_approval, :for_group_member, user: user)
+      create(:gitlab_subscription_member_management_member_approval, :for_group_member, user: user,
+        requested_by: user, reviewed_by: user)
     end
 
     let_it_be(:project_approval) do
-      create(:gitlab_subscription_member_management_member_approval, :for_project_member, user: user)
+      create(:gitlab_subscription_member_management_member_approval, :for_project_member, user: user,
+        requested_by: user, reviewed_by: user)
     end
 
-    before do
-      create(:gitlab_subscription_member_management_member_approval, :for_group_member, user: user, status: :denied)
-      create(:gitlab_subscription_member_management_member_approval, user: another_user, status: :pending)
+    before_all do
+      create(:gitlab_subscription_member_management_member_approval, :for_group_member, user: user, status: :denied,
+        requested_by: user, reviewed_by: user)
+      create(:gitlab_subscription_member_management_member_approval, user: another_user, status: :pending,
+        requested_by: user, reviewed_by: user)
     end
 
     it 'returns pending approvals for the given user' do

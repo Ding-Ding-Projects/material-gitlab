@@ -1,10 +1,10 @@
 import { GlButton, GlButtonGroup, GlCollapsibleListbox, GlListboxItem } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import waitForPromises from 'helpers/wait_for_promises';
-import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import CustomNotificationsModal from '~/notifications/components/custom_notifications_modal.vue';
 import NotificationsDropdown from '~/notifications/components/notifications_dropdown.vue';
 
@@ -76,35 +76,47 @@ describe('NotificationsDropdown', () => {
         expect(findSplitIcon().exists()).toBe(true);
       });
 
-      it('shows the button text when showLabel is true', () => {
-        wrapper = createComponent({
-          initialNotificationLevel: 'custom',
-          showLabel: true,
+      describe('when showLabel is true', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            initialNotificationLevel: 'custom',
+            showLabel: true,
+          });
         });
 
-        expect(findDropdown().props().toggleText).toBe('Custom');
+        it('shows the button text', () => {
+          expect(findDropdown().props().toggleText).toBe('Custom');
+        });
       });
 
-      it('shows the tooltip text when showLabel is false', () => {
-        wrapper = createComponent({
-          initialNotificationLevel: 'custom',
-          showLabel: false,
+      describe('when showLabel is false', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            initialNotificationLevel: 'custom',
+            showLabel: false,
+          });
         });
 
-        expect(findDropdown().props().toggleText).toBe(`${tooltipTitlePrefix} - Custom`);
+        it('shows the tooltip text', () => {
+          expect(findDropdown().props().toggleText).toBe(`${tooltipTitlePrefix} - Custom`);
+        });
       });
 
-      it('opens the modal when the user clicks the button', async () => {
-        jest.spyOn(axios, 'put');
-        mockAxios.onPut('/api/v4/notification_settings').reply(HTTP_STATUS_OK, {});
+      describe('when the user clicks the button', () => {
+        beforeEach(async () => {
+          jest.spyOn(axios, 'put');
+          mockAxios.onPut('/api/v4/notification_settings').reply(HTTP_STATUS_OK, {});
 
-        wrapper = createComponent({
-          initialNotificationLevel: 'custom',
+          wrapper = createComponent({
+            initialNotificationLevel: 'custom',
+          });
+
+          await findSplitIcon().vm.$emit('click');
         });
 
-        await findSplitIcon().vm.$emit('click');
-
-        expect(findNotificationsModal().props().visible).toBe(true);
+        it('opens the modal', () => {
+          expect(findNotificationsModal().props().visible).toBe(true);
+        });
       });
     });
 
@@ -120,20 +132,28 @@ describe('NotificationsDropdown', () => {
         expect(findSplitIcon().exists()).toBe(false);
       });
 
-      it('shows the button text when showLabel is true', () => {
-        wrapper = createComponent({
-          showLabel: true,
+      describe('when showLabel is true', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            showLabel: true,
+          });
         });
 
-        expect(findDropdown().props().toggleText).toBe('Global');
+        it('shows the button text', () => {
+          expect(findDropdown().props().toggleText).toBe('Global');
+        });
       });
 
-      it('shows the tooltip text when showLabel is false', () => {
-        wrapper = createComponent({
-          showLabel: false,
+      describe('when showLabel is false', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            showLabel: false,
+          });
         });
 
-        expect(findDropdown().props().toggleText).toBe(`${tooltipTitlePrefix} - Global`);
+        it('shows the tooltip text', () => {
+          expect(findDropdown().props().toggleText).toBe(`${tooltipTitlePrefix} - Global`);
+        });
       });
     });
 
@@ -159,20 +179,49 @@ describe('NotificationsDropdown', () => {
     });
 
     describe('button icon', () => {
-      beforeEach(() => {
-        wrapper = createComponent({
-          initialNotificationLevel: 'disabled',
+      describe('when notification level is "disabled"', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            initialNotificationLevel: 'disabled',
+          });
+        });
+
+        it('renders the "notifications-off" icon', () => {
+          expect(findDropdown().props('icon')).toBe('notifications-off');
         });
       });
 
-      it('renders the "notifications-off" icon when notification level is "disabled"', () => {
-        expect(findDropdown().props('icon')).toBe('notifications-off');
+      describe('when notification level is not "disabled"', () => {
+        beforeEach(() => {
+          wrapper = createComponent();
+        });
+
+        it('renders the "notifications" icon', () => {
+          expect(findDropdown().props('icon')).toBe('notifications');
+        });
+      });
+    });
+
+    describe('button category', () => {
+      it('renders primary buttons by default', () => {
+        wrapper = createComponent({ initialNotificationLevel: 'custom' });
+
+        expect(findDropdown().props('category')).toBe('primary');
+        expect(findSplitIcon().props('category')).toBe('primary');
       });
 
-      it('renders the "notifications" icon when notification level is not "disabled"', () => {
-        wrapper = createComponent();
+      describe('when buttonCategory is provided', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            initialNotificationLevel: 'custom',
+            buttonCategory: 'tertiary',
+          });
+        });
 
-        expect(findDropdown().props('icon')).toBe('notifications');
+        it('renders buttons with the provided category', () => {
+          expect(findDropdown().props('category')).toBe('tertiary');
+          expect(findSplitIcon().props('category')).toBe('tertiary');
+        });
       });
     });
 
@@ -203,26 +252,27 @@ describe('NotificationsDropdown', () => {
       jest.spyOn(axios, 'put');
     });
 
-    it.each`
+    describe.each`
       projectId | groupId | endpointUrl                                   | endpointType               | condition
       ${1}      | ${null} | ${'/api/v4/projects/1/notification_settings'} | ${'project notifications'} | ${'a projectId is given'}
       ${null}   | ${1}    | ${'/api/v4/groups/1/notification_settings'}   | ${'group notifications'}   | ${'a groupId is given'}
-      ${null}   | ${null} | ${'/api/v4/notification_settings'}            | ${'global notifications'}  | ${'when neither projectId nor groupId are given'}
-    `(
-      'calls the $endpointType endpoint when $condition',
-      async ({ projectId, groupId, endpointUrl }) => {
+      ${null}   | ${null} | ${'/api/v4/notification_settings'}            | ${'global notifications'}  | ${'neither projectId nor groupId are given'}
+    `('when $condition', ({ projectId, groupId, endpointUrl, endpointType }) => {
+      beforeEach(async () => {
         wrapper = createComponent({
           projectId,
           groupId,
         });
 
         await clickListboxItem('watch');
+      });
 
+      it(`calls the ${endpointType} endpoint`, () => {
         expect(axios.put).toHaveBeenCalledWith(endpointUrl, {
           level: 'watch',
         });
-      },
-    );
+      });
+    });
 
     it('updates the selectedNotificationLevel and marks the item as selected', async () => {
       mockAxios.onPut('/api/v4/notification_settings').reply(HTTP_STATUS_OK, {});
@@ -236,25 +286,33 @@ describe('NotificationsDropdown', () => {
       expect(dropdownItem.props().isSelected).toBe(true);
     });
 
-    it("won't update the selectedNotificationLevel and shows a toast message when the request fails and", async () => {
-      mockAxios.onPut('/api/v4/notification_settings').reply(HTTP_STATUS_NOT_FOUND, {});
-      wrapper = createComponent();
+    describe('when the request fails', () => {
+      beforeEach(async () => {
+        mockAxios.onPut('/api/v4/notification_settings').reply(HTTP_STATUS_NOT_FOUND, {});
+        wrapper = createComponent();
 
-      await clickListboxItem('watch');
+        await clickListboxItem('watch');
+      });
 
-      expect(wrapper.vm.selectedNotificationLevel).toBe('global');
-      expect(mockToastShow).toHaveBeenCalledWith(
-        'An error occurred while updating the notification settings. Please try again.',
-      );
+      it("won't update the selectedNotificationLevel and shows a toast message", () => {
+        expect(wrapper.vm.selectedNotificationLevel).toBe('global');
+        expect(mockToastShow).toHaveBeenCalledWith(
+          'An error occurred while updating the notification settings. Please try again.',
+        );
+      });
     });
 
-    it('opens the modal when the user clicks on the "Custom" dropdown item', async () => {
-      mockAxios.onPut('/api/v4/notification_settings').reply(HTTP_STATUS_OK, {});
-      wrapper = createComponent();
+    describe('when the user clicks on the "Custom" dropdown item', () => {
+      beforeEach(async () => {
+        mockAxios.onPut('/api/v4/notification_settings').reply(HTTP_STATUS_OK, {});
+        wrapper = createComponent();
 
-      await clickListboxItem('custom');
+        await clickListboxItem('custom');
+      });
 
-      expect(findNotificationsModal().props().visible).toBe(true);
+      it('opens the modal', () => {
+        expect(findNotificationsModal().props().visible).toBe(true);
+      });
     });
   });
 });

@@ -1,14 +1,11 @@
 <script>
-import Vue from 'vue';
-import { GlFormCheckbox, GlAlert, GlToast, GlToastMixin } from '@gitlab/ui';
+import { GlFormCheckbox, GlAlert, GlToastMixin } from '@gitlab/ui';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import GroupInheritancePopover from '~/vue_shared/components/settings/group_inheritance_popover.vue';
 import getWebBasedCommitSigningQuery from 'ee/graphql_shared/queries/web_based_commit_signing.query.graphql';
 import updateGroupWebBasedCommitSigningMutation from 'ee/graphql_shared/mutations/update_group_web_based_commit_signing.mutation.graphql';
 import updateProjectWebBasedCommitSigningMutation from 'ee/graphql_shared/mutations/update_project_web_based_commit_signing.mutation.graphql';
 import { __ } from '~/locale';
-
-Vue.use(GlToast);
 
 export default {
   name: 'WebBasedCommitSigningCheckbox',
@@ -137,10 +134,6 @@ export default {
       this.errorMessage = '';
     },
   },
-  i18n: {
-    label: __('Sign web-based commits'),
-    description: __('Automatically sign commits made through the web interface.'),
-  },
 };
 </script>
 
@@ -157,7 +150,7 @@ export default {
       :disabled="isDisabled"
       @change="handleChange"
       ><span class="gl-inline-flex">
-        {{ $options.i18n.label }}
+        {{ __('Sign web-based commits') }}
         <group-inheritance-popover
           v-if="isInheritedFromGroup"
           class="gl-relative gl-bottom-2"
@@ -165,7 +158,9 @@ export default {
           :group-settings-repository-path="groupSettingsRepositoryPath"
         />
       </span>
-      <template #help>{{ $options.i18n.description }}</template>
+      <template #help>{{
+        __('Automatically sign commits made through the web interface.')
+      }}</template>
     </gl-form-checkbox>
   </div>
 </template>

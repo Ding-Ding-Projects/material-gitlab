@@ -73,6 +73,8 @@ module Gitlab
             end
 
             def hash
+              return [params, context.bundle.identity].hash if context.bundle
+
               [params, context.project&.full_path, context.sha].hash
             end
 
@@ -116,7 +118,7 @@ module Gitlab
                 expanded_content_hash # calling the method expands then memoizes the result
               end
 
-              validate_hash!
+              validate_parsed_content_presence!
               validate_content_keys! if inputs_only?
             end
 
@@ -135,6 +137,11 @@ module Gitlab
               ::Gitlab::Ci::Config::Yaml::Loader.new(content).load_uninterpolated_yaml
             end
 
+            def expanded_context
+              context.mutate(expand_context_attrs)
+            end
+            strong_memoize_attr :expanded_context
+
             protected
 
             def content_inputs
@@ -144,7 +151,7 @@ module Gitlab
             def content_result
               context.logger.instrument(:config_file_fetch_content_hash) do
                 ::Gitlab::Ci::Config::Yaml::Loader.new(
-                  content, inputs: content_inputs, context: yaml_context, external_context: context
+                  content, inputs: content_inputs, context: yaml_context, external_context: expanded_context
                 ).load
               end
             end
@@ -161,28 +168,36 @@ module Gitlab
               }
             end
 
+            def parsed_content_blank?
+              content_result.content.blank?
+            end
+            strong_memoize_attr :parsed_content_blank?
+
             def expanded_content_hash
-              return if content_result.content.blank?
+              return if parsed_content_blank?
 
               strong_memoize(:expanded_content_hash) do
                 expand_includes(content_result.content)
               end
             end
 
-            def validate_hash!
-              if to_hash.blank?
-                errors.push("Included file `#{masked_location}` does not have valid YAML syntax!")
-              end
+            def validate_parsed_content_presence!
+              # Expanding `include:` can legitimately yield an empty hash, for example when every
+              # nested include is dropped by its `include:rules:`, so the expanded result cannot be
+              # validated here.
+              return unless parsed_content_blank?
+
+              errors.push("Included file `#{masked_location}` contains no configuration!")
             end
 
             def expand_includes(hash)
               return hash if inputs_only?
 
-              External::Processor.new(hash, context.mutate(expand_context_attrs)).perform
+              External::Processor.new(hash, expanded_context).perform
             end
 
             def expand_context_attrs
-              { parent_file: self }
+              { parent_file: self, pipeline_policy_context: context.pipeline_policy_context }
             end
 
             def masked_location
@@ -194,8 +209,7 @@ module Gitlab
             def log_and_raise_timeout_error
               log_gitaly_timeout
 
-              raise Context::TimeoutError, 'CI configuration fetch from Gitaly timed out. ' \
-                'This may indicate Gitaly service slowness or an outage.'
+              raise Context::TimeoutError, Gitlab::Ci::Config::GITALY_TIMEOUT_MESSAGE
             end
 
             def log_gitaly_timeout

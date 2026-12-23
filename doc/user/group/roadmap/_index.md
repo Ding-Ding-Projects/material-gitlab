@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Roadmap
 description: Epic progress, timelines, milestones, and goals.
 ---
@@ -13,7 +13,7 @@ description: Epic progress, timelines, milestones, and goals.
 
 {{< /details >}}
 
-Epics in a group containing a start date or due date can be visualized in a form
+Epics in a group containing a start date or due date can be visualized in the form
 of a timeline.
 
 The roadmap in GitLab provides a high-level overview of the planned work and progress of epics and
@@ -32,8 +32,8 @@ The epic roadmap offers the following benefits:
 
 To view the roadmap in a group:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Plan** > **Roadmap**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Roadmap" >}}.
 
 The roadmap shows the epics and milestones in a
 group, one of its subgroups, or a project in one of the groups.
@@ -48,7 +48,7 @@ child epics.
 
 On top of the milestone bars, you can see their title. When you point to a
 milestone bar or title, a popover appears with its title, start date, and due
-date. You can also select the chevron ({{< icon name="chevron-down" >}}) next to the **Milestones**
+date. You can also select the chevron ({{< icon name="chevron-down" >}}) next to the {{< ui text="Milestones" >}}
 heading to toggle the list of the milestone bars.
 
 ![The roadmap view with epics and milestones.](img/roadmap_view_v14_3.png)
@@ -77,8 +77,8 @@ In the Roadmap view, you can sort epics by:
 - Created date
 - Last updated date
 
-Each option contains a button that toggles the sort order between **ascending**
-and **descending**. The sort option and order persist when browsing epics, including
+Each option contains a button that toggles the sort order between {{< ui text="Ascending" >}}
+and {{< ui text="Descending" >}}. The sort option and order persist when browsing epics, including
 the [epics list view](../epics/_index.md).
 
 In the Roadmap view, you can also filter by the epics':
@@ -91,7 +91,7 @@ In the Roadmap view, you can also filter by the epics':
 - Your Reaction
 - Groups
 
-![Filtering a GitLab epics roadmap by 'Documentation Update' label, showing additional filter options in the dropdown .](img/roadmap_filters_v13_11.png)
+![Filtering a GitLab epics roadmap by 'Documentation Update' label, showing additional filter options in the dropdown list.](img/roadmap_filters_v13_11.png)
 
 From an epic, you can also [view the roadmap filtered to this epic's descendants](../../work_items/child_items.md#view-child-epics-on-a-roadmap).
 
@@ -126,28 +126,22 @@ shared using URL parameters.
 
 ## Timeline duration
 
-{{< history >}}
-
-- [Moved](https://gitlab.com/gitlab-org/gitlab/-/issues/198062) from GitLab Ultimate to GitLab Premium in 12.9.
-
-{{< /history >}}
-
 ### Date range presets
 
 Roadmap provides these date range options, each with a predetermined timeline duration:
 
-- **This quarter**: Includes the weeks present in the current quarter.
-- **This year**: Includes the weeks or months present in the current year.
-- **Within 3 years**: Includes the weeks, months, or quarters present both in
+- {{< ui text="GroupRoadmap|This quarter" >}}: Includes the weeks present in the current quarter.
+- {{< ui text="GroupRoadmap|This year" >}}: Includes the weeks or months present in the current year.
+- {{< ui text="GroupRoadmap|Within 3 years" >}}: Includes the weeks, months, or quarters present both in
   the previous 18 months and the upcoming 18 months (three years in total).
 
 ### Layout presets
 
-Depending on selected [date range preset](#date-range-presets), the roadmap supports
+Depending on the selected [date range preset](#date-range-presets), the roadmap supports
 these layout presets:
 
-- **Quarters**: Available only when the **Within 3 years** date range is selected.
-- **Months**: Available when either **This year** or **Within 3 years** date range is selected.
+- **Quarters**: Available only when the {{< ui text="GroupRoadmap|Within 3 years" >}} date range is selected.
+- **Months**: Available when either {{< ui text="GroupRoadmap|This year" >}} or {{< ui text="GroupRoadmap|Within 3 years" >}} date range is selected.
 - **Weeks** (default): Available for all the date range presets.
 
 ### Quarters
@@ -155,8 +149,8 @@ these layout presets:
 ![Timeline header showing quarters and months for 6 quarters, highlighting the time scale.](img/roadmap_timeline_quarters_v11_10.png)
 
 In the **Quarters** preset, roadmap shows epics and milestones which have start or due dates
-**falling within** currently selected date range preset,
-where **today**
+falling within the currently selected date range preset,
+where today
 is shown by the vertical red line in the timeline. The sub-headers underneath the quarter name on
 the timeline header represent the month of the quarter.
 
@@ -165,8 +159,8 @@ the timeline header represent the month of the quarter.
 ![Timeline header showing months with weekly date markers beneath each month.](img/roadmap_timeline_months_v11_10.png)
 
 In the **Months** preset, roadmap shows epics and milestones which have start or
-due dates **falling within** or **going through** currently selected date range
-preset, where **today** is shown by the vertical red line in the timeline. The
+due dates falling within or going through the currently selected date range
+preset, where today is shown by the vertical red line in the timeline. The
 sub-headers underneath the month name on the timeline header represent the date
 on the start day (Sunday) of the week. This preset is selected by default.
 
@@ -174,8 +168,8 @@ on the start day (Sunday) of the week. This preset is selected by default.
 
 ![The Weeks date range preset on a roadmap.](img/roadmap_timeline_weeks_v11_11.png)
 
-In the **Weeks** preset, roadmap shows epics and milestones which have start or due dates **falling within**
-or **going through** currently selected date range preset, where **today**
+In the **Weeks** preset, roadmap shows epics and milestones which have start or due dates falling within
+or going through the currently selected date range preset, where today
 is shown by the vertical red line in the timeline. The sub-headers underneath the week name on
 the timeline header represent the days of the week.
 
@@ -193,7 +187,7 @@ due dates.
 
 {{< /details >}}
 
-If an epic is [blocked by another epic](../epics/linked_epics.md#blocking-epics), an icon appears next to its title to indicate its blocked status.
+If an epic is [blocked by another epic](../../work_items/linked_items.md#blocked-items), an icon appears next to its title to indicate its blocked status.
 
 When you hover over the blocked icon ({{< icon name="entity-blocked" >}}), a detailed information popover is displayed.
 

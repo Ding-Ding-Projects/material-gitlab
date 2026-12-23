@@ -27,12 +27,14 @@ func initRdb(t *testing.T) *redis.Client {
 	return rdb
 }
 
-// We want to clear the locks between tests to avoid test pollution
+// We want to clear the locks and stop signals between tests to avoid test pollution
 func clearLocks(t *testing.T, rdb *redis.Client) {
-	keys, err := rdb.Keys(context.Background(), workflowLockPrefix+"*").Result() // lint:allow context.Background
-	require.NoError(t, err)
-	if len(keys) > 0 {
-		_, err = rdb.Del(context.Background(), keys...).Result() // lint:allow context.Background
+	for _, prefix := range []string{workflowLockPrefix, stopSignalPrefix} {
+		keys, err := rdb.Keys(context.Background(), prefix+"*").Result() // lint:allow context.Background
 		require.NoError(t, err)
+		if len(keys) > 0 {
+			_, err = rdb.Del(context.Background(), keys...).Result() // lint:allow context.Background
+			require.NoError(t, err)
+		}
 	}
 }

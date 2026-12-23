@@ -4,19 +4,17 @@ module API
   module WorkItems
     class Delete < ::API::Base
       before { authenticate! }
+      before { check_work_item_rest_api_feature_flag! }
 
       feature_category :portfolio_management
       urgency :low
 
+      helpers ::API::Helpers::WorkItems::Authorization
       helpers ::API::Helpers::WorkItems::Preloads
 
       helpers do
         def delete_work_item(resource_parent)
-          forbidden!('work_item_rest_api feature flag is disabled for this user') unless
-            Feature.enabled?(:work_item_rest_api, current_user)
-
-          work_item = build_work_items_relation(resource_parent).without_order.find_by_iid(params[:work_item_iid])
-          not_found!('Work Item') unless work_item
+          work_item = work_item_for!(resource_parent, params[:work_item_iid])
 
           authorize! :delete_work_item, work_item
 
@@ -35,13 +33,16 @@ module API
 
       resource :namespaces do
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded full path of the namespace'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
         end
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Delete a work item.' do
-            detail 'Delete a work item in a namespace. Project and group namespaces are supported.'
-            hidden true
+            detail 'This feature was introduced in GitLab 18.11. ' \
+              'Delete a work item in a namespace. Project and group namespaces are supported. ' \
+              'Requires administrator access or the Planner or Owner role. Authors who are members of the ' \
+              'project or group can also delete their own work items. Only administrators and users with ' \
+              'the Owner role can delete incidents.'
             success code: 204
             failure FAILURE_RESPONSES
             tags WORK_ITEMS_TAGS
@@ -49,14 +50,13 @@ module API
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :delete_work_item,
+            boundary: -> { namespace_path_boundary },
             boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
           delete ':work_item_iid' do
-            namespace = find_namespace_by_path!(params[:id].to_s, allow_project_namespaces: true)
-            not_found!('Namespace') if namespace.is_a?(::Namespaces::UserNamespace)
-            resource_parent = namespace.is_a?(::Namespaces::ProjectNamespace) ? namespace.project : namespace
+            resource_parent = resolve_namespace_resource_parent!(params[:id])
 
             delete_work_item(resource_parent)
           end
@@ -70,8 +70,11 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Delete a work item in a project.' do
-            detail 'Delete a work item in a project.'
-            hidden true
+            detail 'This feature was introduced in GitLab 18.11. ' \
+              'Delete a work item in a project. ' \
+              'Requires administrator access or the Planner or Owner role. Authors who are members of the ' \
+              'project or group can also delete their own work items. Only administrators and users with ' \
+              'the Owner role can delete incidents.'
             success code: 204
             failure FAILURE_RESPONSES
             tags WORK_ITEMS_TAGS
@@ -79,12 +82,13 @@ module API
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :delete_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           delete ':work_item_iid' do
-            delete_work_item(find_project!(params[:id]))
+            delete_work_item(user_project)
           end
         end
       end
@@ -96,8 +100,11 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'Delete a work item in a group.' do
-            detail 'Delete a work item in a group.'
-            hidden true
+            detail 'This feature was introduced in GitLab 18.11. ' \
+              'Delete a work item in a group. ' \
+              'Requires administrator access or the Planner or Owner role. Authors who are members of the ' \
+              'project or group can also delete their own work items. Only administrators and users with ' \
+              'the Owner role can delete incidents.'
             success code: 204
             failure FAILURE_RESPONSES
             tags WORK_ITEMS_TAGS
@@ -105,10 +112,11 @@ module API
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :delete_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           delete ':work_item_iid' do
             delete_work_item(find_group!(params[:id]))
           end

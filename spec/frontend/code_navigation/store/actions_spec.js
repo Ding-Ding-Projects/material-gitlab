@@ -125,14 +125,17 @@ describe('Code navigation actions', () => {
       ]);
     });
 
-    it('does not call addInteractionClass when no data exists', () => {
-      const state = {
-        data: null,
-      };
+    describe('when no data exists', () => {
+      beforeEach(() => {
+        const state = {
+          data: null,
+        };
+        actions.showBlobInteractionZones({ state }, 'index.js');
+      });
 
-      actions.showBlobInteractionZones({ state }, 'index.js');
-
-      expect(addInteractionClass).not.toHaveBeenCalled();
+      it('does not call addInteractionClass', () => {
+        expect(addInteractionClass).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -150,12 +153,16 @@ describe('Code navigation actions', () => {
       resetHTMLFixture();
     });
 
-    it('returns early when no data exists', () => {
-      return testAction(actions.showDefinition, { target }, {}, [], []);
+    describe('when no data exists', () => {
+      it('returns early', () => {
+        return testAction(actions.showDefinition, { target }, {}, [], []);
+      });
     });
 
-    it('commits SET_CURRENT_DEFINITION when target is not code navitation element', () => {
-      return testAction(actions.showDefinition, { target }, { data: {} }, [], []);
+    describe('when target is not code navigation element', () => {
+      it('does not commit SET_CURRENT_DEFINITION', () => {
+        return testAction(actions.showDefinition, { target }, { data: {} }, [], []);
+      });
     });
 
     it('commits SET_CURRENT_DEFINITION with LSIF data', () => {
@@ -173,7 +180,7 @@ describe('Code navigation actions', () => {
             payload: {
               blobPath: 'index.js',
               definition: { hover: 'test' },
-              position: { height: 0, x: 0, y: 0, lineIndex: 0 },
+              position: { lineIndex: 0, charIndex: 0 },
             },
           },
         ],
@@ -196,7 +203,7 @@ describe('Code navigation actions', () => {
             payload: {
               blobPath: 'index.js',
               definition: { hover: 'test' },
-              position: { height: 0, x: 0, y: 0, lineIndex: 0 },
+              position: { lineIndex: 0, charIndex: 0 },
             },
           },
         ],
@@ -221,7 +228,7 @@ describe('Code navigation actions', () => {
             payload: {
               blobPath: 'index.js',
               definition: { hover: 'test' },
-              position: { height: 0, x: 0, y: 0, lineIndex: 0 },
+              position: { lineIndex: 0, charIndex: 0 },
             },
           },
         ],

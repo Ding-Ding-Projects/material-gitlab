@@ -37,7 +37,7 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to include_pagination_headers
       expect(json_response).to be_an Array
-      expect(json_response.map { |snippet| snippet['id'] }).to contain_exactly(
+      expect(json_response.pluck('id')).to contain_exactly(
         public_snippet.id,
         internal_snippet.id,
         private_snippet.id)
@@ -47,7 +47,7 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
       expect(json_response.last).to have_key('visibility')
     end
 
-    context 'filtering snippets by created_after/created_before' do
+    context 'when filtering snippets by created_after/created_before' do
       let_it_be(:private_snippet_before_time_range) { create(:personal_snippet, :repository, :private, author: user, created_at: Time.parse("2021-08-20T00:00:00Z")) }
       let_it_be(:private_snippet_in_time_range1)    { create(:personal_snippet, :repository, :private, author: user, created_at: Time.parse("2021-08-22T00:00:00Z")) }
       let_it_be(:private_snippet_in_time_range2)    { create(:personal_snippet, :repository, :private, author: user, created_at: Time.parse("2021-08-24T00:00:00Z")) }
@@ -58,7 +58,7 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
       it 'returns snippets available for user in given time range' do
         get api(path, personal_access_token: user_token)
 
-        expect(json_response.map { |snippet| snippet['id'] }).to contain_exactly(
+        expect(json_response.pluck('id')).to contain_exactly(
           private_snippet_in_time_range1.id,
           private_snippet_in_time_range2.id)
       end
@@ -126,10 +126,10 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to include_pagination_headers
         expect(json_response).to be_an Array
-        expect(json_response.map { |snippet| snippet['id'] }).to contain_exactly(
+        expect(json_response.pluck('id')).to contain_exactly(
           public_snippet.id,
           public_snippet_other.id)
-        expect(json_response.map { |snippet| snippet['web_url'] }).to contain_exactly(
+        expect(json_response.pluck('web_url')).to contain_exactly(
           "http://#{Gitlab.config.gitlab.host}/-/snippets/#{public_snippet.id}",
           "http://#{Gitlab.config.gitlab.host}/-/snippets/#{public_snippet_other.id}")
         expect(json_response[0]['files'].first).to eq snippet_blob_file(public_snippet_other.blobs.first)
@@ -142,7 +142,7 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
       let(:request) { get api('/snippets/public', personal_access_token: pat) }
     end
 
-    context 'filtering public snippets by created_after/created_before' do
+    context 'when filtering public snippets by created_after/created_before' do
       let_it_be(:public_snippet_before_time_range) { create(:personal_snippet, :repository, :public, author: other_user, created_at: Time.parse("2021-08-20T00:00:00Z")) }
       let_it_be(:public_snippet_in_time_range)     { create(:personal_snippet, :repository, :public, author: other_user, created_at: Time.parse("2021-08-22T00:00:00Z")) }
       let_it_be(:public_snippet_after_time_range)  { create(:personal_snippet, :repository, :public, author: other_user, created_at: Time.parse("2021-08-24T00:00:00Z")) }
@@ -152,7 +152,7 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
       it 'returns public snippets available to user in given time range' do
         get api(path, personal_access_token: user_token)
 
-        expect(json_response.map { |snippet| snippet['id'] }).to contain_exactly(
+        expect(json_response.pluck('id')).to contain_exactly(
           public_snippet_in_time_range.id)
       end
     end
@@ -172,7 +172,7 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
         it 'returns all snippets' do
           get api(path, personal_access_token: admin_token)
 
-          ids = json_response.map { |snippet| snippet['id'] }
+          ids = json_response.pluck('id')
 
           expect(ids).to contain_exactly(
             viewable_snippet.id,
@@ -188,7 +188,7 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
         it 'returns all internal and public snippets' do
           get api(path, personal_access_token: user_token)
 
-          ids = json_response.map { |snippet| snippet['id'] }
+          ids = json_response.pluck('id')
 
           expect(ids).to contain_exactly(
             viewable_snippet.id,
@@ -425,6 +425,19 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
       expect(json_response['error']).to eq 'title is empty'
     end
 
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :snippets_create do
+      let(:current_user) { user }
+      let_it_be(:other_user_token) { create(:personal_access_token, user: other_user) }
+
+      def request
+        post api("/snippets/", personal_access_token: user_token), params: params
+      end
+
+      def request_with_second_scope
+        post api("/snippets/", personal_access_token: other_user_token), params: params
+      end
+    end
+
     context 'when save fails because the repository could not be created' do
       before do
         allow_next_instance_of(Snippets::CreateService) do |instance|
@@ -574,7 +587,9 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
         end
 
         it 'does not commit data' do
-          expect_any_instance_of(SnippetRepository).not_to receive(:multi_files_action)
+          allow_next_found_instance_of(SnippetRepository) do |repository|
+            expect(repository).not_to receive(:multi_files_action)
+          end
 
           subject
         end
@@ -635,6 +650,14 @@ RSpec.describe API::Snippets, :aggregate_failures, :with_current_organization, f
 
     it_behaves_like '412 response' do
       let(:request) { api("/snippets/#{public_snippet.id}", personal_access_token: user_token) }
+    end
+
+    it 'returns 403 without delete_snippet' do
+      stub_ability(user, public_snippet, delete_snippet: false)
+
+      delete api("/snippets/#{public_snippet.id}", personal_access_token: user_token)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
     end
 
     it_behaves_like 'authorizing granular token permissions', :delete_snippet do

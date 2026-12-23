@@ -15,6 +15,8 @@ module Mutations
         enforces_write_entitlement_for :secrets_permission, find_by: :group_path
 
         authorize :delete_secrets_permission
+        authorize_granular_token permissions: :delete_secrets_permission,
+          boundary_argument: :group_path, boundary_type: :group
 
         argument :group_path, GraphQL::Types::ID,
           required: true,

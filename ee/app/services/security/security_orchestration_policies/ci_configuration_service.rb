@@ -15,7 +15,9 @@ module Security
         action_class = ACTION_CLASSES[action[:scan]] || CiAction::Unknown
 
         opts = {
-          template_cache: params[:template_cache]
+          template_cache: params[:template_cache],
+          job_name_suffix: params[:job_name_suffix],
+          inputs: params[:inputs]
         }
 
         action_class.new(action, ci_variables, context, index, opts).config

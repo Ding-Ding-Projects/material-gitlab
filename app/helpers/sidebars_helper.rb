@@ -5,6 +5,9 @@ module SidebarsHelper
   include Nav::NewDropdownHelper
   include Users::CalloutsHelper
 
+  # Panels whose sidebar becomes pin-only under hide_unpinned_sidebar_items.
+  TAILORED_NAV_PANELS = %w[group project].freeze
+
   def organization_sidebar_context(organization, user, **args)
     Sidebars::Context.new(container: organization, current_user: user, **args)
   end
@@ -27,16 +30,20 @@ module SidebarsHelper
   end
 
   def super_sidebar_context(user, group:, project:, panel:, panel_type:)
-    return super_sidebar_logged_out_context(panel: panel, panel_type: panel_type) unless user
+    unless user
+      return super_sidebar_logged_out_context(panel: panel, panel_type: panel_type, resource: project || group)
+    end
 
     super_sidebar_logged_in_context(user, group: group, project: project, panel: panel, panel_type: panel_type)
   end
 
-  def super_sidebar_shared_context(panel:, panel_type:)
+  def super_sidebar_shared_context(panel:, panel_type:, resource: nil)
+    menu_items = super_sidebar_current_menu_items(panel, panel_type)
+
     super_sidebar_instance_version_data.merge(super_sidebar_whats_new_data).merge({
       is_logged_in: false,
       compare_plans_url: compare_plans_url,
-      current_menu_items: panel.super_sidebar_menu_items,
+      current_menu_items: with_feature_catalog_tier_gating(menu_items, resource),
       current_context_header: panel.super_sidebar_context_header,
       support_path: support_url,
       display_whats_new: display_whats_new?,
@@ -48,15 +55,17 @@ module SidebarsHelper
     })
   end
 
-  def super_sidebar_logged_out_context(panel:, panel_type:)
-    super_sidebar_shared_context(panel: panel, panel_type: panel_type).merge({
+  def super_sidebar_logged_out_context(panel:, panel_type:, resource: nil)
+    super_sidebar_shared_context(panel: panel, panel_type: panel_type, resource: resource).merge({
       allow_signup: allow_signup?.to_s,
-      pinned_items: super_sidebar_default_pins(panel_type, nil)
+      pinned_items: super_sidebar_default_pins(panel_type)
     })
   end
 
   def super_sidebar_logged_in_context(user, group:, project:, panel:, panel_type:)
-    super_sidebar_shared_context(panel: panel, panel_type: panel_type).merge({
+    saved_pins = pins_with_merged_defaults(user)
+
+    super_sidebar_shared_context(panel: panel, panel_type: panel_type, resource: project || group).merge({
       is_logged_in: true,
       is_admin: user.can_admin_all_resources?,
       name: user.name,
@@ -80,14 +89,16 @@ module SidebarsHelper
       create_new_menu_groups: create_new_menu_groups(group: group, project: project),
       gitlab_com_and_canary: Gitlab.com_and_canary?,
       current_context: super_sidebar_current_context(project: project, group: group),
-      pinned_items: pinned_items(user, panel_type, group: group),
+      pinned_items: pinned_items(user, panel_type, group: group, saved_pins: saved_pins),
+      sidebar_navigation_mode: user.sidebar_navigation_mode,
       is_impersonating: impersonating?,
       shortcut_links: shortcut_links(user: user, project: project),
       work_items: work_items_modal_data(group, project),
       has_multiple_organizations: user.has_multiple_organizations?,
-      show_feature_library_feedback: show_feature_library_feedback?,
       show_feature_library_shimmer: show_feature_library_shimmer?,
-      ai_search_available: feature_library_ai_search_available?(project: project, group: group)
+      explore_pages_available: feature_catalog_explore_pages_available?(user, group: group, project: project),
+      manage_organization_link: manage_organization_link(user, panel_type),
+      show_tailored_navigation_onboarding: show_tailored_navigation_onboarding?(user, panel_type)
     })
   end
 
@@ -136,8 +147,7 @@ module SidebarsHelper
               context = group_sidebar_context(group, user, **context_adds)
               Sidebars::Groups::SuperSidebarPanel.new(context)
             when 'profile'
-              context = Sidebars::Context.new(current_user: user, container: user, **context_adds)
-              Sidebars::UserSettings::Panel.new(context)
+              user_settings_sidebar_panel(user, context_adds)
             when 'user_profile'
               context = Sidebars::Context.new(current_user: user, container: viewed_user, **context_adds)
               Sidebars::UserProfile::Panel.new(context)
@@ -154,7 +164,20 @@ module SidebarsHelper
               context = Sidebars::Context.new(current_user: user, container: nil, **context_adds)
               Sidebars::Search::Panel.new(context)
             when 'admin'
-              Sidebars::Admin::Panel.new(Sidebars::Context.new(current_user: user, container: nil, **context_adds))
+              Sidebars::Admin::Panel.new(
+                Sidebars::Context.new(
+                  current_user: user,
+                  container: nil,
+                  current_organization: Current.organization,
+                  **context_adds
+                )
+              )
+            when 'organization_admin'
+              Sidebars::Admin::Organizations::Panel.new(
+                Sidebars::Context.new(
+                  current_user: user, container: nil, current_organization: Current.organization, **context_adds
+                )
+              )
             when 'organization'
               context = organization_sidebar_context(organization, user, **context_adds)
               Sidebars::Organizations::SuperSidebarPanel.new(context)
@@ -167,6 +190,32 @@ module SidebarsHelper
     return panel if panel&.render?
 
     fallback_sidebar_panel(nav, context_adds, user)
+  end
+
+  SETTINGS_SIDE_NAV_MENU_IDS = {
+    'project' => 'settings_menu',
+    'group' => 'settings_menu',
+    'admin' => 'admin_settings_menu',
+    'organization_admin' => 'settings_menu',
+    'profile' => 'settings_menu'
+  }.freeze
+
+  # Returns the id of the active settings menu to render as side navigation, if any.
+  def settings_side_nav_menu_id(panel, panel_type)
+    menu_id = SETTINGS_SIDE_NAV_MENU_IDS[panel_type]
+    return unless menu_id
+    return unless Feature.enabled?(:settings_side_navigation, current_user)
+
+    menu_id if panel.super_sidebar_menu_items.any? { |item| item[:id] == menu_id && item[:is_active] }
+  end
+
+  def super_sidebar_current_menu_items(panel, panel_type)
+    settings_menu_id = settings_side_nav_menu_id(panel, panel_type)
+    return panel.super_sidebar_menu_items unless settings_menu_id
+
+    panel.super_sidebar_menu_items.map do |item|
+      item[:id] == settings_menu_id ? item.merge(keep_collapsed: true) : item
+    end
   end
 
   def command_palette_data(project: nil, current_ref: nil)
@@ -185,16 +234,33 @@ module SidebarsHelper
 
   private
 
-  def show_feature_library_feedback?
-    true
+  def manage_organization_link(user, panel_type)
+    # Only surface the link on organization- or group-scoped pages, where the request
+    # itself names an Organization. from_request is nil on unscoped pages
+    # (e.g. the dashboard), unlike ::Current.organization which always falls back to the
+    # user's home or the default Organization.
+    organization = ::Current.organization_resolver&.from_request
+    return unless organization
+    return unless ::Organizations::Release.enabled?(:org_admin_area, organization)
+    return unless Ability.allowed?(user, :access_organization_admin_area, organization)
+
+    # rubocop:disable Gitlab/AvoidOrganizationUrlRoutes -- Explicitly scope the link to the current organization
+    return organization_path(organization) if panel_type == 'organization_admin'
+
+    organization_admin_root_path(organization)
+    # rubocop:enable Gitlab/AvoidOrganizationUrlRoutes
   end
 
-  # overridden on EE with the FF/trial/resource checks
-  # rubocop:disable Lint/UnusedMethodArgument -- project and group are used on EE
-  def feature_library_ai_search_available?(project:, group:)
-    false
+  def feature_catalog_explore_pages_available?(user, project:, group:)
+    Onboarding::FeatureLibrary::ExplorePagesSerializer.available?(user: user, resource: project || group)
   end
-  # rubocop:enable Lint/UnusedMethodArgument
+
+  def user_settings_sidebar_panel(user, context_adds)
+    context = Sidebars::Context.new(current_user: user, container: user, **context_adds)
+    return Sidebars::UserProfile::Panel.new(context) if Sidebars::UserProfile::Menus::SettingsMenu.enabled_for?(user)
+
+    Sidebars::UserSettings::Panel.new(context)
+  end
 
   def fallback_sidebar_panel(nav, context_adds, user = nil)
     # Fallback when panels fail to render:
@@ -337,17 +403,17 @@ module SidebarsHelper
     [
       {
         title: _('Snippets'),
-        href: explore_snippets_path,
+        href: explore_snippets_path(organization_path: nil),
         css_class: 'dashboard-shortcuts-snippets'
       },
       {
         title: _('Groups'),
-        href: explore_groups_path,
+        href: explore_groups_path(organization_path: nil),
         css_class: 'dashboard-shortcuts-groups'
       },
       {
         title: _('Projects'),
-        href: explore_projects_path,
+        href: explore_projects_path(organization_path: nil),
         css_class: 'dashboard-shortcuts-projects'
       }
     ]
@@ -397,28 +463,69 @@ module SidebarsHelper
 
   # overridden on EE
   # rubocop:disable Lint/UnusedMethodArgument -- group is used on EE
-  def pinned_items(user, panel_type, group: nil)
-    user.pinned_nav_items[panel_type]&.map(&:to_s) ||
-      super_sidebar_default_pins(panel_type, user)
+  def pinned_items(user, panel_type, group: nil, saved_pins: user.pinned_nav_items)
+    saved_pins[panel_type]&.map(&:to_s) ||
+      super_sidebar_default_pins(panel_type)
   end
   # rubocop:enable Lint/UnusedMethodArgument
 
-  def super_sidebar_default_pins(panel_type, user)
+  def super_sidebar_default_pins(panel_type)
     case panel_type
     when 'project'
-      if Feature.enabled?(:feature_library_modal, user)
-        %w[project_overview members project_issue_list branches project_merge_request_list pipelines]
-      else
-        %w[project_issue_list project_merge_request_list]
-      end
+      %w[project_overview members project_issue_list branches project_merge_request_list pipelines]
     when 'group'
-      if Feature.enabled?(:feature_library_modal, user)
-        %w[group_overview members group_issue_list issue_boards group_merge_request_list]
-      else
-        %w[group_issue_list group_merge_request_list]
-      end
+      %w[group_overview members group_issue_list issue_boards group_merge_request_list]
     else
       []
+    end
+  end
+
+  # Gates the one-time popover that introduces the pin-only sidebar.
+  def show_tailored_navigation_onboarding?(user, panel_type)
+    ::Feature.enabled?(:hide_unpinned_sidebar_items, user) &&
+      TAILORED_NAV_PANELS.include?(panel_type) &&
+      !user.dismissed_callout?(feature_name: ::Users::CalloutsHelper::TAILORED_NAVIGATION_ONBOARDING)
+  end
+
+  # The flag is the control valve: until a user changes their pins with it enabled,
+  # the sidebar shows the defaults merged into their saved pins.
+  def merge_default_pins?(user)
+    ::Feature.enabled?(:hide_unpinned_sidebar_items, user) &&
+      !user.dismissed_callout?(feature_name: ::Users::CalloutsHelper::TAILORED_NAVIGATION_DEFAULT_PINS_MERGED)
+  end
+
+  def default_pins_by_panel
+    TAILORED_NAV_PANELS.index_with { |panel| super_sidebar_default_pins(panel) }
+  end
+
+  # Merges in memory only, so page loads never write. Users::PinsController#update saves
+  # the merge when the user first changes their pins; anything else reading
+  # pinned_nav_items for display should use this instead.
+  def pins_with_merged_defaults(user)
+    return user.pinned_nav_items unless merge_default_pins?(user)
+
+    Users::Pins::MergeDefaultsService.merge(user.pinned_nav_items, default_pins_by_panel)
+  end
+
+  # Feature catalog tier badges are upgrade prompts, so an item whose tier the viewer's plan
+  # already includes is marked ungated. Uses the same plan context as the catalog Explore pages.
+  # Add-ons are left unmarked: no plan includes them, so their badge always shows.
+  def with_feature_catalog_tier_gating(menu_items, resource)
+    return menu_items if resource.nil? || menu_items.blank?
+
+    plan_context_class = Onboarding::FeatureLibrary::CurrentPlanContext
+    plan_context = nil
+
+    menu_items.map do |menu|
+      next menu unless menu[:items]&.any? { |item| plan_context_class.paid_plan_tier?(item[:tier]) }
+
+      plan_context ||= plan_context_class.new(resource: resource)
+
+      menu.merge(items: menu[:items].map do |item|
+        next item unless plan_context_class.paid_plan_tier?(item[:tier])
+
+        item.merge(tier_gated: !plan_context.includes_tier?(item[:tier]))
+      end)
     end
   end
 end

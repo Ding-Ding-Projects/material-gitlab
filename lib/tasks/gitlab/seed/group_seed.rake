@@ -44,7 +44,7 @@ class GroupSeeder
   end
 
   def seed
-    raise 'User must belong to the organization' unless @organization.user?(@user)
+    raise 'User must belong to the organization' unless Organizations::OrganizationUser.member?(@organization, @user)
 
     create_groups
 
@@ -189,7 +189,7 @@ class GroupSeeder
     all_group_ids.each do |group_id|
       group = Group.find(group_id)
 
-      @resource_count.times do |i|
+      @resource_count.times do |_i|
         _, project_path = PROJECT_URL.split('/')[-2..]
 
         project_path.gsub!('.git', '')

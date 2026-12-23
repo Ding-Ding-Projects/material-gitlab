@@ -6,13 +6,12 @@ RSpec.describe 'Group or Project invitations', :with_current_organization, :aggr
   let_it_be(:owner) { create(:user, name: 'John Doe') }
   # private will ensure we really have access to the group when we land on the group page
   let_it_be(:group) { create(:group, :private, name: 'Owned') }
-  let_it_be(:project) { create(:project, :repository, namespace: group) }
+  let_it_be(:project) { create(:project, :repository, namespace: group, maintainers: owner) }
 
   let(:group_invite) { group.group_members.invite.last }
 
   before do
     stub_application_setting(require_admin_approval_after_user_signup: false)
-    project.add_maintainer(owner)
     group.add_owner(owner)
   end
 
@@ -30,7 +29,9 @@ RSpec.describe 'Group or Project invitations', :with_current_organization, :aggr
           visit invite_path(group_invite.raw_invite_token)
 
           expect(page).to have_current_path(new_user_registration_path, ignore_query: true)
-          expect(page).to have_content('To accept this invitation, create an account or sign in')
+          expect(page).to have_content(
+            'John Doe invited you to join Owned on GitLab. To accept, create an account or sign in.'
+          )
         end
 
         it 'pre-fills the "Username or primary email" field on the sign in box with the ' \
@@ -74,9 +75,15 @@ RSpec.describe 'Group or Project invitations', :with_current_organization, :aggr
               visit invite_path(group_invite.raw_invite_token)
             end
 
-            it 'shows message user already a member' do
-              expect(page).to have_current_path(invite_path(group_invite.raw_invite_token), ignore_query: true)
-              expect(page).to have_content('You are already a member of this group.')
+            it 'redirects with a generic invite-no-longer-valid message' do
+              # The pending invite gets destroyed once the user has a real membership
+              # (see StandardMemberBuilder#after_commit), so the token no longer
+              # resolves and the controller can't tell this apart from a bogus one.
+              expect(page).to have_current_path(root_path, ignore_query: true)
+              expect(page).to have_content(
+                "This invitation link is no longer valid. " \
+                "If you already have access, you'll find the group or project under Your work."
+              )
             end
           end
 
@@ -117,7 +124,7 @@ RSpec.describe 'Group or Project invitations', :with_current_organization, :aggr
 
             it 'declines application and redirects to sign in page' do
               expect(page).to have_current_path(decline_invite_path(group_invite.raw_invite_token), ignore_query: true)
-              expect(page).not_to have_content('You have declined the invitation to join')
+              expect(page).to have_no_content('You have declined the invitation to join')
               expect(page).to have_content('You successfully declined the invitation')
               expect { group_invite.reload }.to raise_error ActiveRecord::RecordNotFound
             end
@@ -246,7 +253,7 @@ RSpec.describe 'Group or Project invitations', :with_current_organization, :aggr
       end
 
       it 'does not accept the pending invitation and does not redirect to the group path' do
-        expect(page).not_to have_current_path(group_path(group), ignore_query: true)
+        expect(page).to have_no_current_path(group_path(group), ignore_query: true)
         expect(group.reload).not_to have_user(user)
       end
 

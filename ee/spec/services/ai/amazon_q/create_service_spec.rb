@@ -9,7 +9,7 @@ RSpec.describe Ai::AmazonQ::CreateService, feature_category: :ai_agents do
     let_it_be(:user) { create(:admin, organizations: [organization]) }
     let_it_be(:doorkeeper_application) { create(:doorkeeper_application) }
     let_it_be(:base_params) do
-      { role_arn: 'a', availability: 'default_on', auto_review_enabled: true, organization_id: organization.id }
+      { role_arn: 'a', availability: 'default_on', auto_review_enabled: true }
     end
 
     let(:params) { base_params }
@@ -17,14 +17,13 @@ RSpec.describe Ai::AmazonQ::CreateService, feature_category: :ai_agents do
     let(:body) { 'success' }
 
     before do
-      stub_current_organization(organization)
       allow(License).to receive(:current).and_return(create(:license, plan: License::ULTIMATE_PLAN))
       stub_request(:post, "#{Gitlab::AiGateway.url}/v1/amazon_q/oauth/application")
         .and_return(status: status, body: body)
       ::Gitlab::CurrentSettings.current_application_settings.update!(duo_availability: 'default_off')
     end
 
-    subject(:instance) { described_class.new(user, params) }
+    subject(:instance) { described_class.new(user, params, organization: organization) }
 
     context 'with missing role_arn param' do
       let(:params) { base_params.except(:role_arn) }
@@ -73,17 +72,6 @@ RSpec.describe Ai::AmazonQ::CreateService, feature_category: :ai_agents do
         service_account = Ai::Setting.for_organization(organization).amazon_q_service_account_user
 
         expect(service_account.blocked?).to be true
-      end
-    end
-
-    context 'with missing organization_id param' do
-      let(:params) { base_params.except(:organization_id) }
-
-      it 'returns ServiceResponse.error with expected error message' do
-        expect(instance.execute).to have_attributes(
-          success?: false,
-          message: 'Missing organization_id parameter'
-        )
       end
     end
 
@@ -168,6 +156,7 @@ RSpec.describe Ai::AmazonQ::CreateService, feature_category: :ai_agents do
         expect(service_account_user).to be_truthy
         expect(service_account_user.composite_identity_enforced?).to be true
         expect(service_account_user.private_profile?).to be true
+        expect(service_account_user.organization_id).to eq(organization.id)
       end
 
       context 'when there is no user with the username amazon-q' do

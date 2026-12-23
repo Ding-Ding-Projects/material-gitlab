@@ -13,11 +13,11 @@ RSpec.describe GitlabSubscriptions::Subscriptions::Welcome::ResubmitComponent, :
   subject(:component) { page }
 
   it 'renders the registration unsuccessful heading' do
-    is_expected.to have_content(_('Registration unsuccessful'))
+    is_expected.to have_text(_('Registration unsuccessful'))
   end
 
   it 'renders the resubmit description' do
-    is_expected.to have_content(
+    is_expected.to have_text(
       _("We're sorry, your registration could not be completed. Please resubmit below to complete your setup.")
     )
   end

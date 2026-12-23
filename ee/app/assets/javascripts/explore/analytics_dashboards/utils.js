@@ -31,15 +31,11 @@ export const wrapVisualizationInPanel = (visualization, title) => ({
   visualization,
   gridAttributes: {
     width: 6,
-    height: 3,
+    height: 41,
   },
 });
 
-// Serializes the in-memory dashboard panels into the shape accepted by the
-// updateCustomDashboard mutation: the client-only grid `id` is dropped and the
-// JSON visualizationConfig field is used instead of the string variation.
+// Serializes the in-memory dashboard panels into the config stored by the
+// updateCustomDashboard mutation: the client-only `id` and `loadPriority` are dropped.
 export const serializePanelsForMutation = (panels = []) =>
-  panels.map(({ id, visualization, ...panel }) => ({
-    ...panel,
-    visualizationConfig: visualization,
-  }));
+  panels.map(({ id, loadPriority, ...panel }) => panel);

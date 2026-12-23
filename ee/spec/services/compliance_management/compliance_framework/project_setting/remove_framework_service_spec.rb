@@ -12,10 +12,14 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectSetting::Remove
 
   let(:service) { described_class.new(project_id: project.id, current_user: current_user, framework: framework) }
 
+  before do
+    stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
+  end
+
   describe '#execute' do
     context 'when user has permission' do
-      before do
-        allow(service).to receive(:can?).with(current_user, :admin_compliance_framework, framework).and_return(true)
+      before_all do
+        group.add_owner(current_user)
       end
 
       context 'when the project setting exists' do
@@ -154,11 +158,140 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectSetting::Remove
       end
     end
 
-    context 'when user does not have permission' do
-      before do
-        allow(service).to receive(:can?).with(current_user, :admin_compliance_framework, framework).and_return(false)
+    context 'when the user is a security manager' do
+      let_it_be(:framework_with_pipeline) do
+        create(:compliance_framework, :with_pipeline, name: 'With pipeline', namespace: group)
       end
 
+      before_all do
+        group.add_member(current_user, Gitlab::Access::SECURITY_MANAGER)
+      end
+
+      before do
+        stub_licensed_features(
+          compliance_framework: true, custom_compliance_frameworks: true,
+          evaluate_group_level_compliance_pipeline: true)
+      end
+
+      context 'when the framework has a pipeline configuration' do
+        let(:framework) { framework_with_pipeline }
+
+        context 'when the framework is assigned to the project' do
+          before do
+            create(:compliance_framework_project_setting, project_id: project.id,
+              compliance_management_framework: framework)
+          end
+
+          it 'returns an error and keeps the project setting', :aggregate_failures do
+            response = nil
+
+            expect { response = service.execute }
+              .not_to change { ComplianceManagement::ComplianceFramework::ProjectSettings.count }
+            expect(response).to be_error
+            expect(response.message).to eq(
+              "You are not allowed to remove framework #{framework.name} from project #{project.name} " \
+                "because it has a compliance pipeline configured.")
+          end
+
+          context 'when the compliance pipeline feature is not licensed' do
+            before do
+              stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
+            end
+
+            it 'removes the project setting' do
+              expect { service.execute }.to change { ComplianceManagement::ComplianceFramework::ProjectSettings.count }
+                .by(-1)
+            end
+          end
+        end
+
+        context 'when the framework is not assigned to the project' do
+          it 'returns a successful service response without the error message', :aggregate_failures do
+            response = service.execute
+
+            expect(response).to be_success
+            expect(response.message).to be_nil
+          end
+        end
+      end
+
+      context 'when the framework has no pipeline configuration' do
+        before do
+          create(:compliance_framework_project_setting, project_id: project.id,
+            compliance_management_framework: framework)
+        end
+
+        it 'removes the project setting' do
+          expect { service.execute }.to change { ComplianceManagement::ComplianceFramework::ProjectSettings.count }
+            .by(-1)
+        end
+      end
+
+      context 'when the framework belongs to the CSP group' do
+        include Security::PolicyCspHelpers
+
+        let_it_be(:csp_group) { create(:group) }
+        let_it_be(:csp_framework) do
+          create(:compliance_framework, :with_pipeline, name: 'CSP framework', namespace: csp_group)
+        end
+
+        let(:framework) { csp_framework }
+
+        before do
+          stub_csp_group(csp_group)
+          project.clear_memoization(:organization_policy_setting)
+          create(:compliance_framework_project_setting, project_id: project.id,
+            compliance_management_framework: framework)
+        end
+
+        before_all do
+          csp_group.add_member(current_user, Gitlab::Access::SECURITY_MANAGER)
+        end
+
+        it 'returns the denial message and keeps the project setting', :aggregate_failures do
+          response = nil
+
+          expect { response = service.execute }
+            .not_to change { ComplianceManagement::ComplianceFramework::ProjectSettings.count }
+          expect(response).to be_error
+          expect(response.message).to eq(
+            "You are not allowed to remove framework #{framework.name} from project #{project.name} " \
+              "because it has a compliance pipeline configured.")
+        end
+
+        context 'when the user is an owner of the CSP group' do
+          before_all do
+            csp_group.add_owner(current_user)
+          end
+
+          it 'removes the project setting' do
+            expect { service.execute }.to change { ComplianceManagement::ComplianceFramework::ProjectSettings.count }
+              .by(-1)
+          end
+        end
+      end
+    end
+
+    context 'when the user is an owner and the framework has a pipeline configuration' do
+      let_it_be(:current_user) { create(:user, owner_of: group) }
+      let_it_be(:framework) { create(:compliance_framework, :with_pipeline, name: 'With pipeline', namespace: group) }
+
+      before do
+        stub_licensed_features(
+          compliance_framework: true, custom_compliance_frameworks: true,
+          evaluate_group_level_compliance_pipeline: true)
+
+        create(:compliance_framework_project_setting, project_id: project.id,
+          compliance_management_framework: framework)
+      end
+
+      it 'removes the project setting' do
+        expect { service.execute }.to change { ComplianceManagement::ComplianceFramework::ProjectSettings.count }
+          .by(-1)
+      end
+    end
+
+    context 'when user does not have permission' do
       it 'returns an error service response' do
         response = service.execute
 

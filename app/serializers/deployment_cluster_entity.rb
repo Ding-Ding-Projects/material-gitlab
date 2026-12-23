@@ -10,11 +10,9 @@ class DeploymentClusterEntity < Grape::Entity
     deployment.cluster.name
   end
 
-  expose :path, if: ->(deployment) { can?(request.current_user, :read_cluster, deployment.cluster) } do |deployment|
+  expose :path, if: ->(deployment) { Ability.allowed?(request.current_user, :read_cluster, deployment.cluster) } do |deployment|
     deployment.cluster.present(current_user: request.current_user).show_path
   end
 
-  expose :kubernetes_namespace, if: ->(deployment) { can?(request.current_user, :read_cluster, deployment.cluster) } do |deployment|
-    deployment.kubernetes_namespace
-  end
+  expose :kubernetes_namespace, if: ->(deployment) { Ability.allowed?(request.current_user, :read_cluster, deployment.cluster) }
 end

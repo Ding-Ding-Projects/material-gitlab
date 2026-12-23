@@ -1,4 +1,5 @@
 import {
+  environmentLabel,
   extractGroupOrProject,
   toSentenceCase,
   relativeNamespace,
@@ -18,6 +19,9 @@ describe('extractGroupOrProject', () => {
     ${'https://gitlab.com/gitlab-org/gitlab-test/-/issues'}        | ${undefined}                | ${'gitlab-org/gitlab-test'}
     ${'https://gitlab.com/groups/gitlab-org/-/issues'}             | ${'gitlab-org'}             | ${undefined}
     ${'https://gitlab.com/groups/gitlab-org/gitlab-test/-/issues'} | ${'gitlab-org/gitlab-test'} | ${undefined}
+    ${'https://gitlab.com/gitlab-org/gitlab-test?view=1&scope=x'}  | ${undefined}                | ${'gitlab-org/gitlab-test'}
+    ${'https://gitlab.com/groups/gitlab-org#panel-2'}              | ${'gitlab-org'}             | ${undefined}
+    ${'https://gitlab.com/groupsio/app/-/issues'}                  | ${undefined}                | ${'groupsio/app'}
   `('returns the correct group or project', ({ url, group, project }) => {
     window.location.origin = 'https://gitlab.com';
 
@@ -34,6 +38,38 @@ describe('extractGroupOrProject', () => {
     expect(extractGroupOrProject()).toEqual({
       group: 'gitlab-org',
       project: undefined,
+    });
+  });
+});
+
+describe('environmentLabel', () => {
+  beforeEach(() => {
+    gon.relative_url_root = '';
+  });
+
+  it('adds the project full path from the environment path', () => {
+    expect(
+      environmentLabel({ name: 'production', path: '/gitlab-org/gitlab/-/environments/1' }),
+    ).toBe('production (gitlab-org/gitlab)');
+  });
+
+  it('keeps the project for a top-level namespace that starts with groups', () => {
+    expect(environmentLabel({ name: 'production', path: '/groupsio/app/-/environments/3' })).toBe(
+      'production (groupsio/app)',
+    );
+  });
+
+  it('removes gon.relative_url_root from the environment path', () => {
+    gon.relative_url_root = '/gitlab';
+
+    expect(
+      environmentLabel({ name: 'production', path: '/gitlab/gitlab-org/gitlab/-/environments/1' }),
+    ).toBe('production (gitlab-org/gitlab)');
+  });
+
+  describe.each([undefined, null, ''])('with a path of %p', (path) => {
+    it('falls back to the name', () => {
+      expect(environmentLabel({ name: 'production', path })).toBe('production');
     });
   });
 });

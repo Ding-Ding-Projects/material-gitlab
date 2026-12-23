@@ -10,8 +10,19 @@ module Projects
         )
       end
 
-      # Overridden in EE
       def group_configuration_path; end
+
+      def duo_settings_configuration_path(_can_admin_root_group); end
+
+      def group_owners_path(project)
+        root_ancestor = project.root_ancestor
+
+        if Ability.allowed?(current_user, :read_group_member, root_ancestor)
+          group_group_members_path(root_ancestor, max_role: "static-#{Gitlab::Access::OWNER}")
+        else
+          project_project_members_path(project)
+        end
+      end
     end
   end
 end

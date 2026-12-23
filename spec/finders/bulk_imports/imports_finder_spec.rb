@@ -8,37 +8,37 @@ RSpec.describe BulkImports::ImportsFinder, feature_category: :importers do
   let_it_be(:finished_import) { create(:bulk_import, :finished, user: user) }
   let_it_be(:not_user_import) { create(:bulk_import) }
 
-  subject { described_class.new(user: user) }
+  subject(:finder) { described_class.new(user: user) }
 
   describe '#execute' do
     it 'returns a list of imports associated with user' do
-      expect(subject.execute).to contain_exactly(started_import, finished_import)
+      expect(finder.execute).to contain_exactly(started_import, finished_import)
     end
 
     context 'when status is specified' do
-      subject { described_class.new(user: user, params: { status: 'started' }) }
+      subject(:finder) { described_class.new(user: user, params: { status: 'started' }) }
 
       it 'returns a list of import entities filtered by status' do
-        expect(subject.execute).to contain_exactly(started_import)
+        expect(finder.execute).to contain_exactly(started_import)
       end
 
       context 'when invalid status is specified' do
-        subject { described_class.new(user: user, params: { status: 'invalid' }) }
+        subject(:finder) { described_class.new(user: user, params: { status: 'invalid' }) }
 
         it 'does not filter entities by status' do
-          expect(subject.execute).to contain_exactly(started_import, finished_import)
+          expect(finder.execute).to contain_exactly(started_import, finished_import)
         end
       end
     end
 
     context 'when order is specified' do
-      subject { described_class.new(user: user, params: { sort: order }) }
+      subject(:finder) { described_class.new(user: user, params: { sort: order }) }
 
       context 'when order is specified as asc' do
         let(:order) { :asc }
 
         it 'returns entities sorted ascending' do
-          expect(subject.execute).to eq([started_import, finished_import])
+          expect(finder.execute).to eq([started_import, finished_import])
         end
       end
 
@@ -46,7 +46,7 @@ RSpec.describe BulkImports::ImportsFinder, feature_category: :importers do
         let(:order) { :desc }
 
         it 'returns entities sorted descending' do
-          expect(subject.execute).to eq([finished_import, started_import])
+          expect(finder.execute).to eq([finished_import, started_import])
         end
       end
     end

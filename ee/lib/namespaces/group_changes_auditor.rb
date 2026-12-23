@@ -22,6 +22,12 @@ module Namespaces
       mentions_disabled: 'group_mentions_disabled_updated'
     }.freeze
 
+    def initialize(current_user, model)
+      author = current_user || ::Gitlab::Audit::UnauthenticatedAuthor.new(name: '(System)')
+
+      super(author, model)
+    end
+
     def execute
       EVENT_NAME_PER_COLUMN.each do |column, event_name|
         audit_changes(column, as: column_human_name(column), model: model,

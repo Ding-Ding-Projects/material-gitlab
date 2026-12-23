@@ -8,12 +8,12 @@ import {
   GlAvatar,
   GlAvatarLabeled,
   GlToggle,
-  GlCard,
   GlCollapsibleListbox,
 } from '@gitlab/ui';
 import { range } from 'lodash-es';
 import {
   LENGTH_ENUM,
+  MAX_ROTATION_LENGTH,
   HOURS_IN_DAY,
   CHEVRON_SKIPPING_SHADE_ENUM,
   CHEVRON_SKIPPING_PALETTE_ENUM,
@@ -33,7 +33,7 @@ export const i18n = {
     },
     rotationLength: {
       title: s__('OnCallSchedules|Rotation length'),
-      error: s__('OnCallSchedules|Rotation length must be a positive number'),
+      error: s__('OnCallSchedules|Rotation length must be a positive number of at most one year'),
       description: s__(
         'OnCallSchedules|Please note, rotations with shifts that are less than four hours are currently not supported in the weekly view.',
       ),
@@ -63,6 +63,7 @@ export default {
     palette: CHEVRON_SKIPPING_PALETTE_ENUM,
   },
   LENGTH_ENUM,
+  MAX_ROTATION_LENGTH,
   components: {
     GlForm,
     GlFormGroup,
@@ -72,7 +73,6 @@ export default {
     GlAvatar,
     GlAvatarLabeled,
     GlToggle,
-    GlCard,
     GlCollapsibleListbox,
   },
   props: {
@@ -203,6 +203,7 @@ export default {
             type="number"
             class="gl-mr-3 gl-w-12"
             min="1"
+            :max="$options.MAX_ROTATION_LENGTH[form.rotationLength.unit]"
             :value="form.rotationLength.length"
             @input="$emit('update-rotation-form', { type: 'rotationLength.length', value: $event })"
           />
@@ -256,13 +257,17 @@ export default {
         :value="form.isEndDateEnabled"
         :label="$options.i18n.fields.endsAt.enableToggle"
         label-position="left"
-        class="gl-mb-5"
+        class="gl-mb-3"
         @change="
           $emit('update-rotation-form', { type: 'isEndDateEnabled', value: !form.isEndDateEnabled })
         "
       />
 
-      <gl-card v-if="form.isEndDateEnabled" data-testid="rotation-ends-on">
+      <div
+        v-if="form.isEndDateEnabled"
+        class="gl-border gl-rounded-base gl-border-section gl-bg-section gl-p-5"
+        data-testid="rotation-ends-on"
+      >
         <gl-form-group
           :label="$options.i18n.fields.endsAt.title"
           label-size="sm"
@@ -296,7 +301,7 @@ export default {
             <span>{{ schedule.timezone }}</span>
           </div>
         </gl-form-group>
-      </gl-card>
+      </div>
 
       <gl-toggle
         :value="form.isRestrictedToTime"
@@ -312,7 +317,11 @@ export default {
         "
       />
 
-      <gl-card v-if="form.isRestrictedToTime" data-testid="restricted-to-time" class="gl-mt-5">
+      <div
+        v-if="form.isRestrictedToTime"
+        class="gl-border gl-mt-3 gl-rounded-base gl-border-section gl-bg-section gl-p-5"
+        data-testid="restricted-to-time"
+      >
         <gl-form-group
           :label="$options.i18n.fields.restrictToTime.title"
           label-size="sm"
@@ -344,7 +353,7 @@ export default {
             <span>{{ schedule.timezone }} </span>
           </div>
         </gl-form-group>
-      </gl-card>
+      </div>
     </div>
   </gl-form>
 </template>

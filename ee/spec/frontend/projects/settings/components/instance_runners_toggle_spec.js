@@ -1,14 +1,14 @@
 import { GlToggle, GlAlert } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import MockAxiosAdapter from 'axios-mock-adapter';
-import IdentityVerificationRequiredAlert from 'ee_component/vue_shared/components/pipeline_account_verification_alert.vue';
-import waitForPromises from 'helpers/wait_for_promises';
-import axios from '~/lib/utils/axios_utils';
 import {
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
   HTTP_STATUS_OK,
   HTTP_STATUS_UNAUTHORIZED,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import IdentityVerificationRequiredAlert from 'ee_component/vue_shared/components/pipeline_account_verification_alert.vue';
+import waitForPromises from 'helpers/wait_for_promises';
+import axios from '~/lib/utils/axios_utils';
 import InstanceRunnersToggle from '~/projects/settings/components/instance_runners_toggle.vue';
 import { IDENTITY_VERIFICATION_REQUIRED_ERROR } from '~/projects/settings/constants';
 
@@ -27,7 +27,6 @@ describe('projects/settings/components/shared_runners', () => {
       propsData: {
         isEnabled: false,
         isDisabledAndUnoverridable: false,
-        isLoading: false,
         updatePath: TEST_UPDATE_PATH,
         ...props,
       },

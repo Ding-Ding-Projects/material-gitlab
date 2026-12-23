@@ -4,7 +4,14 @@ module Sbom
   class PackageUrl
     class Normalizer
       # Based on https://peps.python.org/pep-0503/#normalized-names
-      PYPI_REGEX = /[-_\.]+/
+      PYPI_REGEX = /[-_.]+/
+
+      # Purl types whose names are compared case-insensitively, so they are downcased.
+      DOWNCASED_TYPES = %w[bitbucket github golang].freeze
+      # Purl types normalized following PEP 503.
+      PEP503_TYPES = %w[pypi].freeze
+      # Every purl type that normalize changes. Any other type is returned as given.
+      NORMALIZED_TYPES = (DOWNCASED_TYPES + PEP503_TYPES).freeze
 
       def self.normalize_name(type:, text:)
         return text unless text.is_a?(String)
@@ -33,12 +40,9 @@ module Sbom
 
       def normalize
         case type
-        when 'bitbucket', 'github', 'golang'
-          downcase
-        when 'pypi'
-          normalize_pypi
-        else
-          text
+        when *DOWNCASED_TYPES then downcase
+        when *PEP503_TYPES then normalize_pypi
+        else text
         end
       end
 

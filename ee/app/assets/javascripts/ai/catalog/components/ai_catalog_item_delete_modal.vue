@@ -3,7 +3,7 @@ import { GlFormRadioGroup, GlFormRadio, GlSprintf } from '@gitlab/ui';
 import { s__, sprintf } from '~/locale';
 import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import ConfirmActionModal from '~/vue_shared/components/confirm_action_modal.vue';
-import { AI_CATALOG_ITEM_LABELS } from '../constants';
+import { getRegistryItem } from '../item_type_registry';
 import { canDeleteAiCatalogItem } from '../permissions';
 
 export default {
@@ -32,11 +32,14 @@ export default {
     };
   },
   computed: {
+    itemRegistry() {
+      return getRegistryItem(this.item.itemType);
+    },
     canHardDelete() {
       return canDeleteAiCatalogItem({ glAbilities: this.glAbilities });
     },
     itemTypeLabel() {
-      return AI_CATALOG_ITEM_LABELS[this.item.itemType];
+      return this.itemRegistry.label;
     },
     deleteConfirmTitle() {
       return this.canHardDelete

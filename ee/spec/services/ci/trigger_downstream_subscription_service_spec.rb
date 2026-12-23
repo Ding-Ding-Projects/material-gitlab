@@ -14,7 +14,7 @@ RSpec.describe Ci::TriggerDownstreamSubscriptionService, feature_category: :cont
     end
 
     context 'when pipeline project has downstream projects' do
-      let(:downstream_project) { create(:project, :repository) }
+      let(:downstream_project) { create(:project, :small_repo) }
 
       let!(:subscription) do
         create(

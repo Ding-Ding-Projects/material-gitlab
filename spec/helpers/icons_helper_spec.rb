@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IconsHelper do
+RSpec.describe IconsHelper, feature_category: :design_system do
   let(:icons_path) { ActionController::Base.helpers.image_path("icons.svg") }
   let(:illustrations_full_path) { ActionController::Base.helpers.image_path("illustrations.svg") }
 
@@ -208,6 +208,10 @@ RSpec.describe IconsHelper do
 
     it 'returns doc-image class with .webp' do
       expect(file_type_icon_class('file', 0, 'filename.webp')).to eq 'doc-image'
+    end
+
+    it 'returns doc-image class with .avif' do
+      expect(file_type_icon_class('file', 0, 'filename.avif')).to eq 'doc-image'
     end
 
     it 'returns doc-compressed class with .tar' do

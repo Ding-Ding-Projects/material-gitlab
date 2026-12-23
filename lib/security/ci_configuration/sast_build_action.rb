@@ -59,8 +59,8 @@ module Security
         @existing_gitlab_ci_content['sast'] = set_sast_block
         @existing_gitlab_ci_content['include'] = generate_includes
 
-        @existing_gitlab_ci_content.select! { |k, v| v.present? }
-        @existing_gitlab_ci_content['sast'].select! { |k, v| v.present? }
+        @existing_gitlab_ci_content.select! { |_k, v| v.present? }
+        @existing_gitlab_ci_content['sast'].select! { |_k, v| v.present? }
       end
 
       def set_variables(variables, hash_to_update = {})
@@ -82,7 +82,7 @@ module Security
         sast_content = @existing_gitlab_ci_content['sast'] || {}
         sast_content['variables'] = set_variables(sast_variables)
         sast_content['stage'] = @stage
-        sast_content.select { |k, v| v.present? }
+        sast_content.select { |_k, v| v.present? }
       end
 
       def template

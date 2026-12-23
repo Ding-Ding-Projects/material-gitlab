@@ -6,6 +6,7 @@ module WorkItems
       class WidgetDefinition
         include ActiveRecord::FixedItemsModel::Model
         include ActiveRecord::FixedItemsModel::HasOne
+        include Gitlab::Utils::StrongMemoize
 
         auto_generate_ids!
 
@@ -47,6 +48,7 @@ module WorkItems
               development
               email_participants
               error_tracking
+              escalation_status
               hierarchy
               labels
               linked_items
@@ -55,6 +57,8 @@ module WorkItems
               notes
               notifications
               participants
+              requester
+              severity
               start_and_due_date
               time_tracking
             ]
@@ -75,6 +79,9 @@ module WorkItems
           end
         end
 
+        # Definitions are fixed items held for the lifetime of the process, so this memo is a
+        # per-process constant cache. It is discarded with the class on code reloading, together
+        # with the WorkItems::Widgets constants it points at.
         def widget_class
           return unless widget_type
 
@@ -82,6 +89,7 @@ module WorkItems
         rescue NameError
           nil
         end
+        strong_memoize_attr :widget_class
 
         def build_widget(work_item)
           widget_class.new(work_item, widget_definition: self)

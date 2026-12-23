@@ -11,21 +11,21 @@ RSpec.describe FeatureFlags::UpdateService, :with_license, feature_category: :fe
   let(:feature_flag) { create(:operations_feature_flag, project: project, active: true) }
 
   describe '#execute' do
-    subject { described_class.new(project, user, params).execute(feature_flag) }
+    subject(:execute) { described_class.new(project, user, params).execute(feature_flag) }
 
     let(:params) { { name: 'new_name' } }
     let(:audit_event_details) { AuditEventReader.last.details }
     let(:audit_event_message) { audit_event_details[:custom_message] }
 
     it 'returns success status' do
-      expect(subject[:status]).to eq(:success)
+      expect(execute[:status]).to eq(:success)
     end
 
     context 'when Jira Connect subscription does not exist' do
       it 'does not sync the feature flag to Jira' do
         expect(::JiraConnect::SyncFeatureFlagsWorker).not_to receive(:perform_async)
 
-        subject
+        execute
       end
     end
 
@@ -37,14 +37,14 @@ RSpec.describe FeatureFlags::UpdateService, :with_license, feature_category: :fe
       it 'syncs the feature flag to Jira' do
         expect(::JiraConnect::SyncFeatureFlagsWorker).to receive(:perform_async).with(Integer, Integer)
 
-        subject
+        execute
       end
     end
 
     it 'creates audit event with correct message' do
       name_was = feature_flag.name
 
-      expect { subject }.to change { AuditEventReader.count }.by(1)
+      expect { execute }.to change { AuditEventReader.count }.by(1)
       expect(audit_event_message).to(
         eq("Updated feature flag new_name. "\
            "Updated name from \"#{name_was}\" "\
@@ -58,22 +58,22 @@ RSpec.describe FeatureFlags::UpdateService, :with_license, feature_category: :fe
       let(:params) { { name: nil } }
 
       it 'returns error status' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:http_status]).to eq(:bad_request)
+        expect(execute[:status]).to eq(:error)
+        expect(execute[:http_status]).to eq(:bad_request)
       end
 
       it 'returns error messages' do
-        expect(subject[:message]).to include("Name can't be blank")
+        expect(execute[:message]).to include("Name can't be blank")
       end
 
       it 'does not create audit event' do
-        expect { subject }.not_to change { AuditEventReader.count }
+        expect { execute }.not_to change { AuditEventReader.count }
       end
 
       it 'does not sync the feature flag to Jira' do
         expect(::JiraConnect::SyncFeatureFlagsWorker).not_to receive(:perform_async)
 
-        subject
+        execute
       end
 
       it_behaves_like 'does not update feature flag client'
@@ -83,8 +83,8 @@ RSpec.describe FeatureFlags::UpdateService, :with_license, feature_category: :fe
       let(:user) { reporter }
 
       it 'returns error status' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to eq('Access Denied')
+        expect(execute[:status]).to eq(:error)
+        expect(execute[:message]).to eq('Access Denied')
       end
     end
 
@@ -92,11 +92,11 @@ RSpec.describe FeatureFlags::UpdateService, :with_license, feature_category: :fe
       let(:params) { {} }
 
       it 'returns success status' do
-        expect(subject[:status]).to eq(:success)
+        expect(execute[:status]).to eq(:success)
       end
 
       it 'does not create audit event' do
-        expect { subject }.not_to change { AuditEventReader.count }
+        expect { execute }.not_to change { AuditEventReader.count }
       end
     end
 
@@ -104,7 +104,7 @@ RSpec.describe FeatureFlags::UpdateService, :with_license, feature_category: :fe
       let(:params) { { description: 'new description' } }
 
       it 'creates audit event with changed description' do
-        expect { subject }.to change { AuditEventReader.count }.by(1)
+        expect { execute }.to change { AuditEventReader.count }.by(1)
         expect(audit_event_message).to(
           include("Updated description from \"\" "\
                   "to \"new description\".")
@@ -120,7 +120,7 @@ RSpec.describe FeatureFlags::UpdateService, :with_license, feature_category: :fe
       end
 
       it 'creates audit event about changing active state' do
-        expect { subject }.to change { AuditEventReader.count }.by(1)
+        expect { execute }.to change { AuditEventReader.count }.by(1)
         expect(audit_event_message).to(
           include('Updated active from "true" to "false".')
         )
@@ -130,7 +130,7 @@ RSpec.describe FeatureFlags::UpdateService, :with_license, feature_category: :fe
         hook = create(:project_hook, :all_events_enabled, project: project)
         expect(WebHookWorker).to receive(:perform_async).with(hook.id, an_instance_of(Hash), 'feature_flag_hooks', an_instance_of(Hash))
 
-        subject
+        execute
       end
     end
   end

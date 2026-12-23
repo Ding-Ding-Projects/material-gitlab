@@ -11,14 +11,14 @@ RSpec.describe ::VirtualRegistries::CreateRegistryUpstreamService, feature_categ
   let(:service) { described_class.new(registry: registry, current_user: current_user, params: params) }
 
   describe '#registry_upstream_class' do
-    it 'raises NotImplementedError' do
-      expect { service.send(:registry_upstream_class) }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { service.send(:registry_upstream_class) }.to raise_error(::Gitlab::AbstractMethodError)
     end
   end
 
   describe '#available?' do
-    it 'raises NotImplementedError' do
-      expect { service.send(:available?) }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { service.send(:available?) }.to raise_error(::Gitlab::AbstractMethodError)
     end
   end
 end

@@ -200,12 +200,16 @@ describe('WorkItemTypesListEnabledDisabledView', () => {
       expect(findAllCrudComponents()).toHaveLength(1);
     });
 
-    it('renders disabled crud component when toggle button is clicked', async () => {
-      findDisabledTypesToggleButton().vm.$emit('click');
-      await nextTick();
+    describe('when toggle button is clicked', () => {
+      beforeEach(async () => {
+        findDisabledTypesToggleButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(findDisabledCrudComponent().exists()).toBe(true);
-      expect(findDisabledCrudComponent().props('title')).toBe('Disabled types');
+      it('renders disabled crud component', () => {
+        expect(findDisabledCrudComponent().exists()).toBe(true);
+        expect(findDisabledCrudComponent().props('title')).toBe('Disabled types');
+      });
     });
 
     it('renders correct disabled type names after toggle', async () => {
@@ -217,13 +221,17 @@ describe('WorkItemTypesListEnabledDisabledView', () => {
       expect(icons.at(0).props('workItemType')).toBe(baseTypes[1].name);
     });
 
-    it('hides disabled crud component when toggled again', async () => {
-      findDisabledTypesToggleButton().vm.$emit('click');
-      await nextTick();
-      findDisabledTypesToggleButton().vm.$emit('click');
-      await nextTick();
+    describe('when toggled again', () => {
+      beforeEach(async () => {
+        findDisabledTypesToggleButton().vm.$emit('click');
+        await nextTick();
+        findDisabledTypesToggleButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(findAllCrudComponents()).toHaveLength(1);
+      it('hides disabled crud component', () => {
+        expect(findAllCrudComponents()).toHaveLength(1);
+      });
     });
   });
 
@@ -243,19 +251,23 @@ describe('WorkItemTypesListEnabledDisabledView', () => {
       expect(findEnabledTypeRows()).toHaveLength(baseTypes.length);
     });
 
-    it('calls availability toggle mutation with DISABLE action when disable option is clicked', async () => {
-      await findDisableAction(baseTypes[0].id).vm.$emit('action');
-      await waitForPromises();
-
-      expect(successAvailabilityToggleMutationHandler).toHaveBeenCalledWith({
-        input: {
-          workItemTypeId: baseTypes[0].id,
-          action: 'DISABLE',
-          scope: 'THIS',
-          fullPath: 'test-group',
-        },
+    describe('when disable option is clicked', () => {
+      beforeEach(async () => {
+        await findDisableAction(baseTypes[0].id).vm.$emit('action');
+        await waitForPromises();
       });
-      expect(mockToast.show).toHaveBeenCalledWith('Issue disabled.');
+
+      it('calls availability toggle mutation with DISABLE action', () => {
+        expect(successAvailabilityToggleMutationHandler).toHaveBeenCalledWith({
+          input: {
+            workItemTypeId: baseTypes[0].id,
+            action: 'DISABLE',
+            scope: 'THIS',
+            fullPath: 'test-group',
+          },
+        });
+        expect(mockToast.show).toHaveBeenCalledWith('Issue disabled.');
+      });
     });
   });
 
@@ -282,20 +294,24 @@ describe('WorkItemTypesListEnabledDisabledView', () => {
       );
     });
 
-    it('calls availability toggle mutation with ENABLE action when enable option is clicked', async () => {
-      await findDisabledTypesToggleButton().vm.$emit('click');
-      await findEnableAction(baseTypes[0].id).vm.$emit('action');
-      await waitForPromises();
-
-      expect(successAvailabilityToggleMutationHandler).toHaveBeenCalledWith({
-        input: {
-          workItemTypeId: baseTypes[0].id,
-          action: 'ENABLE',
-          scope: 'THIS',
-          fullPath: 'test-group',
-        },
+    describe('when enable option is clicked', () => {
+      beforeEach(async () => {
+        await findDisabledTypesToggleButton().vm.$emit('click');
+        await findEnableAction(baseTypes[0].id).vm.$emit('action');
+        await waitForPromises();
       });
-      expect(mockToast.show).toHaveBeenCalledWith('Issue enabled.');
+
+      it('calls availability toggle mutation with ENABLE action', () => {
+        expect(successAvailabilityToggleMutationHandler).toHaveBeenCalledWith({
+          input: {
+            workItemTypeId: baseTypes[0].id,
+            action: 'ENABLE',
+            scope: 'THIS',
+            fullPath: 'test-group',
+          },
+        });
+        expect(mockToast.show).toHaveBeenCalledWith('Issue enabled.');
+      });
     });
   });
 
@@ -353,16 +369,19 @@ describe('WorkItemTypesListEnabledDisabledView', () => {
       expect(findLoadingIcon().exists()).toBe(false);
     });
 
-    it('shows error alert when disable mutation fails', async () => {
-      createWrapper({
-        availabilityToggleHandler: errorAvailabilityToggleMutationHandler,
+    describe('when disable mutation fails', () => {
+      beforeEach(async () => {
+        createWrapper({
+          availabilityToggleHandler: errorAvailabilityToggleMutationHandler,
+        });
+        await waitForPromises();
+        await findDisableAction(baseTypes[0].id).vm.$emit('action');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      await findDisableAction(baseTypes[0].id).vm.$emit('action');
-      await waitForPromises();
-
-      expect(findAlert().text()).toBe('Something went wrong');
+      it('shows error alert', () => {
+        expect(findAlert().text()).toBe('Something went wrong');
+      });
     });
 
     it('allows dismissing error alert', async () => {
@@ -446,13 +465,19 @@ describe('WorkItemTypesListEnabledDisabledView', () => {
       expect(findLockedIconById(disabledItem.id).exists()).toBe(false);
     });
 
-    it('shows only the base message as tooltip when no special flags are set', async () => {
-      const item = createNonConfigurableItem();
-      await mountWithItem(item);
+    describe('when no special flags are set', () => {
+      let badge;
 
-      const badge = findLockedIconById(item.id);
-      expect(badge.attributes('title')).toBe(baseMessage);
-      expect(badge.attributes('aria-label')).toBe(baseMessage);
+      beforeEach(async () => {
+        const item = createNonConfigurableItem();
+        await mountWithItem(item);
+        badge = findLockedIconById(item.id);
+      });
+
+      it('shows only the base message as tooltip', () => {
+        expect(badge.attributes('title')).toBe(baseMessage);
+        expect(badge.attributes('aria-label')).toBe(baseMessage);
+      });
     });
 
     it.each`

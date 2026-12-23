@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Audit events administration
 description: View, export, and manage audit events for the GitLab instance, including CSV encoding and user impersonation.
 ---
@@ -21,13 +21,13 @@ features.
 You can view audit events from user actions across an entire GitLab instance.
 To view instance audit events:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Monitoring** > **Audit events**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Monitoring" >}} > {{< ui text="Audit events" >}}.
 1. Filter by the following:
-   - Member of the project (user) who performed the action
-   - Group
-   - Project
-   - Date Range
+   - User the action was performed on
+   - Group the action was performed on
+   - Project the action was performed on
+   - Date range
 
 Instance audit events can also be accessed using the [instance audit events API](../../api/audit_events.md#instance-audit-events).
 
@@ -41,12 +41,12 @@ Instance audit events can also be accessed using the [instance audit events API]
 {{< /details >}}
 
 You can export the current view (including filters) of your instance audit events as a
-CSV(comma-separated values) file. To export the instance audit events to CSV:
+CSV (comma-separated values) file. To export the instance audit events to CSV:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Monitoring** > **Audit events**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Monitoring" >}} > {{< ui text="Audit events" >}}.
 1. Select the available search filters.
-1. Select **Export as CSV**.
+1. Select {{< ui text="Export as CSV" >}}.
 
 A download confirmation dialog then appears for you to download the CSV file. The exported CSV is limited
 to a maximum of 100000 events. The remaining records are truncated when this limit is reached.
@@ -67,6 +67,7 @@ with a description of the values:
 | **ID**                | Audit event `id`.                                                                  |
 | **Author ID**         | ID of the author.                                                                  |
 | **Author Name**       | Full name of the author.                                                           |
+| **Author Email**      | Email address of the author.                                                       |
 | **Entity ID**         | ID of the scope.                                                                   |
 | **Entity Type**       | Type of the scope (`Project`, `Group`, `User`, or `Gitlab::Audit::InstanceScope`). |
 | **Entity Path**       | Path of the scope.                                                                 |
@@ -75,9 +76,9 @@ with a description of the values:
 | **Target Details**    | Details of the target.                                                             |
 | **Action**            | Description of the action.                                                         |
 | **IP Address**        | IP address of the author who performed the action.                                 |
-| **Created At (UTC)**  | Formatted as `YYYY-MM-DD HH:MM:SS`.                                                |
+| **Created At (UTC)**  | Formatted as ISO 8601, for example `2026-12-16T10:00:00Z`.                         |
 
-All items are sorted by `created_at` in ascending order.
+All items are sorted by `created_at` in descending order, newest first.
 
 ## User impersonation
 
@@ -88,10 +89,28 @@ All items are sorted by `created_at` in ascending order.
 
 {{< /details >}}
 
-When a user is [impersonated](../admin_area.md#user-impersonation), their actions are logged as audit events with the following additional details:
+When an administrator [impersonates a user through the UI](../admin_area.md#user-impersonation),
+GitLab records:
 
-- Audit events include information about the impersonating administrator.
-- Extra audit events are recorded for the start and end of the administrator's impersonation session.
+- Audit events for the start and end of the impersonation session. These events are recorded
+  on the administrator's user, and copied to up to 20 groups the impersonated user is a direct member of.
+- The impersonating administrator's name in the action message of audit events for actions
+  performed through the web UI.
+
+Audit events for the following actions do not include information about the impersonating
+administrator, and are attributed only to the impersonated user:
+
+- Actions performed through the REST API, including some web UI actions.
+  For example, the {{< ui text="Approve" >}} button on a merge request calls the REST API.
+- Actions performed with an [impersonation token](../../api/rest/authentication.md#impersonation-tokens),
+  such as REST API, GraphQL API, or Git over HTTPS requests.
+  Impersonation tokens do not start an impersonation session,
+  so GitLab does not record start or end events for them.
+- Activity in GitLab Duo Agent Platform sessions. These sessions can continue after the
+  impersonation ends.
+
+GitLab does not save merge request approval events to the database, so they do not appear in the list of audit events.
+GitLab sends them only to [streaming destinations](../../user/compliance/audit_event_streaming.md).
 
 ![An audit event with an impersonated user.](img/impersonated_audit_events_v15_7.png)
 

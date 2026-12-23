@@ -39,8 +39,8 @@ module Mutations
           end
         end
 
-        def virtual_registry_available?(group)
-          raise NotImplementedError, 'Subclasses must implement virtual_registry_available?'
+        def virtual_registry_available?(_group)
+          raise ::Gitlab::AbstractMethodError, 'Subclasses must implement virtual_registry_available?'
         end
       end
       # rubocop:enable GraphQL/GraphqlName

@@ -37,8 +37,8 @@ RSpec.describe Analytics::DevopsAdoption::EnabledNamespaces::DeleteService do
   end
 
   it 'authorizes for manage_devops_adoption', :aggregate_failures do
-    expect(::Ability).to receive(:allowed?).with(current_user, :manage_devops_adoption_namespaces, group).and_return true
-    expect(::Ability).to receive(:allowed?).with(current_user, :manage_devops_adoption_namespaces, display_group).and_return true
+    expect(::Ability).to receive(:allowed?).with(current_user, :delete_devops_adoption, group).and_return true
+    expect(::Ability).to receive(:allowed?).with(current_user, :delete_devops_adoption, display_group).and_return true
 
     response
   end

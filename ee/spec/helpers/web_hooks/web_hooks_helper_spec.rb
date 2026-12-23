@@ -25,7 +25,7 @@ RSpec.describe WebHooks::WebHooksHelper, :clean_gitlab_redis_shared_state, featu
 
   shared_context 'when the user has permission' do
     before do
-      allow(Ability).to receive(:allowed?).with(user, :admin_web_hook, group).and_return(true)
+      allow(Ability).to receive(:allowed?).with(user, :update_webhook, group).and_return(true)
     end
   end
 
@@ -62,7 +62,7 @@ RSpec.describe WebHooks::WebHooksHelper, :clean_gitlab_redis_shared_state, featu
       ]
 
       contexts.each do |name|
-        context "namely #{name}" do
+        context "when this condition is not met: #{name}" do
           contexts.each { |ctx| include_context(ctx) unless ctx == name }
 
           it 'is false' do

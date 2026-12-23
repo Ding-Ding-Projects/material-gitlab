@@ -5,9 +5,13 @@ module Mutations
     module Issues
       class IssueMoveList < Mutations::Issues::Base
         graphql_name 'IssueMoveList'
+        feature_category :planning_views
         BoardGID = ::Types::GlobalIDType[::Board]
         ListID = ::GraphQL::Types::ID
         IssueID = ::GraphQL::Types::ID
+
+        authorize_granular_token permissions: :update_issue,
+          boundary_argument: :project_path, boundary_type: :project
 
         argument :board_id, BoardGID, # rubocop:disable Graphql/ForbiddenLoadsArgument -- pre-existing code; removing `loads:` would be a breaking change
           required: true,
@@ -86,6 +90,8 @@ module Mutations
             issue: issue.reset,
             errors: error_for(result)
           }
+        rescue ::Issuable::Callbacks::Base::Error => e
+          { issue: issue.reset, errors: [e.message] }
         end
 
         private
@@ -105,6 +111,8 @@ module Mutations
         end
 
         def error_for(result)
+          # The move service returns nil, not an error, when the lists are not on the board or the user cannot move it.
+          return ['Item could not be moved. Check the list IDs and your permissions on this board.'] if result.nil?
           return [] unless result.error?
 
           [result.message]

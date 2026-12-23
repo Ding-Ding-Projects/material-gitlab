@@ -37,7 +37,7 @@ RSpec.describe 'Merge Requests > User filters by milestones', :js, feature_categ
     expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
     expect(page).to have_css('.merge-request', count: 1)
     page.within('.issuable-list') do
-      expect(page).not_to have_text(milestone.title)
+      expect(page).to have_no_text(milestone.title)
     end
   end
 

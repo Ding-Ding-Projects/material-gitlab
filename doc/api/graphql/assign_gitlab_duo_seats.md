@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
-group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Entitlements
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Assign GitLab Duo seats to users using the GraphQL API. Learn prerequisites, queries, mutations, and how to manage add-on seat assignments efficiently.
 title: Assign GitLab Duo seats by using GraphQL
 ---
@@ -87,7 +87,7 @@ You can use [GraphQL](https://gitlab.com/-/graphql-explorer) to assign seats to 
 
 1. Copy the add-on purchase ID code excerpt.
 1. Open GraphQL.
-1. In the left window, enter the query for [getting an add-on purchase ID](#get-the-add-on-purchase-id).
+1. In the left window, enter the query for getting an add-on purchase ID.
 1. Select **Play**.
 1. Repeat to assign a GitLab Duo seat to specific users.
 
@@ -95,3 +95,4 @@ You can use [GraphQL](https://gitlab.com/-/graphql-explorer) to assign seats to 
 
 - [GraphQL API Resources](reference/_index.md)
 - [GraphQL specific entities, like fragments and interfaces](https://graphql.org/learn/)
+- [GitLab Duo seat audit events](../../subscriptions/subscription-add-ons.md#view-gitlab-duo-seat-audit-events)

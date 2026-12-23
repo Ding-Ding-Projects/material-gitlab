@@ -67,13 +67,17 @@ describe('AreaChartPresenter', () => {
       });
     });
 
-    it('forwards stacked=true when displayConfig.stacked is set', () => {
-      createComponent({
-        fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_TWO_METRICS,
-        displayConfig: { stacked: true },
+    describe('when displayConfig.stacked is set', () => {
+      beforeEach(() => {
+        createComponent({
+          fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_TWO_METRICS,
+          displayConfig: { stacked: true },
+        });
       });
 
-      expect(findSingleDim().props('stacked')).toBe(true);
+      it('forwards stacked=true', () => {
+        expect(findSingleDim().props('stacked')).toBe(true);
+      });
     });
 
     it('routes to the two-dimension chart for 2 dimensions, ignoring displayConfig.stacked', () => {

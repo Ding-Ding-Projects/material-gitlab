@@ -1,17 +1,20 @@
-/* eslint-disable import/no-commonjs */
+/* eslint-disable import-x/no-commonjs */
 const { createTransformer } = require('babel-jest');
 
-// This Jest will transform the code of a WebWorker module into a FakeWebWorker subclass.
-// This is meant to mirror Webpack's [`worker-loader`][1].
-// [1]: https://webpack.js.org/loaders/worker-loader/
+// Transforms the code of a WebWorker module into a FakeWebWorker subclass, the way
+// `config/rspack/worker_loader.js` turns `?worker` imports into a Worker factory.
 module.exports = {
   process: (contentArg, filename, ...args) => {
     const { code: content } = createTransformer().process(contentArg, filename, ...args);
 
-    const jestTransformedWorkerCode = `const { FakeWebWorker } = require("helpers/web_worker_fake");
+    const fakeWorkerPath = JSON.stringify(require.resolve('./web_worker_fake'));
+    const workerPath = JSON.stringify(filename);
+    const workerCode = JSON.stringify(content);
+
+    const jestTransformedWorkerCode = `const { FakeWebWorker } = require(${fakeWorkerPath});
     module.exports = class JestTransformedWorker extends FakeWebWorker {
       constructor() {
-        super(${JSON.stringify(filename)}, ${JSON.stringify(content)});
+        super(${workerPath}, ${workerCode});
       }
     };`;
 

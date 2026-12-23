@@ -11,15 +11,11 @@ fragment WorkItemHierarchySlim on WorkItem {
   confidential
   userPermissions {
     updateWorkItem
-    adminParentLink
+    updateWorkItemHierarchy @gl_introduced(version: "19.7.0")
     setWorkItemMetadata
   }
-  widgets(onlyTypes: [HIERARCHY]) @skip(if: $useWorkItemFeatures) {
-    ... on WorkItemWidgetHierarchy {
-      ...WorkItemHierarchyFields
-    }
-  }
-  features @include(if: $useWorkItemFeatures) {
+
+  features {
     hierarchy {
       ...WorkItemHierarchyFields
     }

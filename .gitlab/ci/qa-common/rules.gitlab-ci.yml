@@ -95,6 +95,36 @@
   rules:
     - *mr-code-patterns
 
+# Child pipelines have no push to diff, so changes needs compare_to.
+# Kept out of the job: test selection rewrites a job's own rules and cannot parse nested keys.
+.rules:test:duo-agent-platform:
+  rules:
+    - if: $CI_MERGE_REQUEST_IID
+      changes:
+        paths:
+          - qa/qa/ee/scenario/test/integration/duo_agent_platform.rb
+          - qa/qa/ee/flow/foundational_flow.rb
+          - qa/qa/ee/resource/ai/duo_workflow.rb
+          - qa/qa/specs/features/ee/api/16_ai_powered/duo_*_flow_in_ci_spec.rb
+          - qa/caproni/caproni.duo-agent-platform.yaml
+          - qa/caproni/scripts/seed_gitlab_duo.rb
+          - qa/caproni/scripts/seed.rb
+          - qa/caproni/scripts/write_local_config.rb
+          - .gitlab/ci/test-on-cng/caproni.gitlab-ci.yml
+        compare_to: $CI_MERGE_REQUEST_DIFF_BASE_SHA
+    - if: $CI_MERGE_REQUEST_LABELS =~ /pipeline::tier-3/
+      changes:
+        paths:
+          - ee/app/**/ai/duo_workflows/**/*
+          - ee/lib/ai/duo_workflow.rb
+          - ee/lib/ai/duo_workflow{,s}/**/*
+          - ee/lib/api/ai/duo_workflows/**/*
+          - ee/lib/gitlab/duo_workflow/**/*
+          - workhorse/internal/ai_assist/duoworkflow/**/*
+        compare_to: $CI_MERGE_REQUEST_DIFF_BASE_SHA
+    - if: $CI_MERGE_REQUEST_LABELS =~ /pipeline:run-all-e2e/
+    - *default-branch
+
 # upgrade job related rules used by omnibus pipeline
 .rules:test:update-jobs-never:
   rules:

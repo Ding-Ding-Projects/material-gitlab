@@ -5,9 +5,9 @@ require 'spec_helper'
 RSpec.describe MergeRequests::Conflicts::ListService, feature_category: :code_review_workflow do
   describe '#can_be_resolved_in_ui?' do
     def create_merge_request(source_branch, target_branch = 'conflict-start')
-      create(:merge_request, source_branch: source_branch, target_branch: target_branch, merge_status: :unchecked) do |mr|
-        mr.mark_as_unmergeable
-      end
+      create(:merge_request,
+        source_branch: source_branch, target_branch: target_branch, merge_status: :unchecked,
+        &:mark_as_unmergeable)
     end
 
     it 'returns a falsey value when the MR can be merged without conflicts' do
@@ -26,6 +26,20 @@ RSpec.describe MergeRequests::Conflicts::ListService, feature_category: :code_re
     it 'returns a falsey value when one of the MR branches is missing' do
       merge_request = create_merge_request('conflict-resolvable')
       merge_request.project.repository.rm_branch(merge_request.author, 'conflict-resolvable')
+
+      expect(conflicts_service(merge_request).can_be_resolved_in_ui?).to be_falsey
+    end
+
+    it 'returns a falsey value when the source branch head cannot be loaded' do
+      merge_request = create_merge_request('conflict-resolvable')
+      allow(merge_request).to receive(:source_branch_head).and_return(nil)
+
+      expect(conflicts_service(merge_request).can_be_resolved_in_ui?).to be_falsey
+    end
+
+    it 'returns a falsey value when the target branch head cannot be loaded' do
+      merge_request = create_merge_request('conflict-resolvable')
+      allow(merge_request).to receive(:target_branch_head).and_return(nil)
 
       expect(conflicts_service(merge_request).can_be_resolved_in_ui?).to be_falsey
     end

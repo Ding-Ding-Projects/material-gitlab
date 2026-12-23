@@ -19,7 +19,7 @@ RSpec.describe 'Incident timeline events', :js, feature_category: :incident_mana
       click_button(s_('Incident|Add new timeline event'))
       complete_form('Event note goes here', '07', '25')
 
-      expect(page).to have_selector('.incident-timeline-events')
+      expect(page).to have_css('.incident-timeline-events')
       page.within '.timeline-event-note' do
         expect(page).to have_content('Event note goes here')
         expect(page).to have_content('07:25')
@@ -55,7 +55,7 @@ RSpec.describe 'Incident timeline events', :js, feature_category: :incident_mana
 
       complete_form('Event note goes here', '07', '25')
 
-      expect(page).to have_selector('.incident-timeline-events')
+      expect(page).to have_css('.incident-timeline-events')
       page.within '.timeline-event-note' do
         expect(page).to have_content('Event note goes here')
         expect(page).to have_content('07:25')
@@ -72,7 +72,7 @@ RSpec.describe 'Incident timeline events', :js, feature_category: :incident_mana
       page.within '.timeline-event-note' do
         expect(page).to have_content('Edited event note goes here')
         expect(page).to have_content('08:30')
-        expect(page).not_to have_content('Start time')
+        expect(page).to have_no_content('Start time')
       end
     end
 
@@ -88,7 +88,7 @@ RSpec.describe 'Incident timeline events', :js, feature_category: :incident_mana
     end
 
     def trigger_dropdown_action(text)
-      click_button _('More actions')
+      within_testid('timeline-group') { click_button _('More actions') }
 
       within_testid 'disclosure-content' do
         find_by_testid('disclosure-dropdown-item', text: text).click

@@ -47,7 +47,7 @@ export default {
     :created-at="issue.createdAt"
     :closed-at="issue.closedAt"
     :merged-at="issue.mergedAt"
-    :path="issue.webUrl"
+    :path="issue.webPath"
     :state="issue.state"
     :is-merge-request="true"
     :pipeline-status="issue.headPipeline && issue.headPipeline.detailedStatus"

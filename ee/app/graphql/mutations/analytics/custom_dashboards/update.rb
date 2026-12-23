@@ -8,9 +8,15 @@ module Mutations
         description "Updates a custom dashboard."
 
         include Gitlab::Graphql::Authorize::AuthorizeResource
+        include ::Analytics::CustomDashboards::ScopedToCurrentOrganization
+        include WriteRateLimitable
 
         authorize :update_custom_dashboard
-        authorize_granular_token permissions: :update_custom_dashboard, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :update_custom_dashboard,
+          boundaries: [
+            { boundary_argument: :id, boundary: :namespace, boundary_type: :group },
+            { boundary: :instance, boundary_type: :instance }
+          ]
 
         argument :id,
           ::Types::GlobalIDType[::Analytics::CustomDashboards::Dashboard],
@@ -19,15 +25,19 @@ module Mutations
 
         argument :name, GraphQL::Types::String,
           required: false,
+          deprecated: { reason: 'Use `config.title`', milestone: '19.6' },
           description: "Dashboard name."
 
         argument :description, GraphQL::Types::String,
           required: false,
+          deprecated: { reason: 'Use `config.description`', milestone: '19.6' },
           description: "Dashboard description."
 
-        argument :config, Types::Analytics::CustomDashboards::DashboardConfigInputType,
+        # rubocop:disable Graphql/JSONType -- config is validated against ee/app/validators/json_schemas/analytics_dashboard.json
+        argument :config, GraphQL::Types::JSON,
           required: false,
-          description: 'Dashboard layout/config.'
+          description: 'Dashboard config, validated against the analytics dashboard JSON schema.'
+        # rubocop:enable Graphql/JSONType
 
         field :dashboard, ::Types::Analytics::CustomDashboards::DashboardType,
           null: true,
@@ -41,6 +51,8 @@ module Mutations
           dashboard = authorized_find!(id: id)
 
           params = attributes.compact
+
+          return rate_limited_response if params.key?(:config) && write_throttled?
 
           response = ::Analytics::CustomDashboards::UpdateService
             .new(current_user: current_user, dashboard: dashboard, params: params)
@@ -56,7 +68,7 @@ module Mutations
         private
 
         def find_object(id:)
-          GitlabSchema.object_from_id(id, expected_type: ::Analytics::CustomDashboards::Dashboard)
+          find_current_organization_dashboard(id)
         end
       end
     end

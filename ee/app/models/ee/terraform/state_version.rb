@@ -8,7 +8,6 @@ module EE
       prepended do
         include ::Geo::ReplicableModel
         include ::Geo::VerifiableModel
-        include ::Geo::VerificationStateDefinition
 
         with_replicator ::Geo::TerraformStateVersionReplicator
 
@@ -20,16 +19,11 @@ module EE
 
         scope :project_id_in, ->(ids) { joins(:terraform_state).where('terraform_states.project_id': ids) }
 
-        delegate(*::Geo::VerificationState::VERIFICATION_METHODS, to: :terraform_state_version_state)
-
-        scope :available_verifiables, -> { joins(:terraform_state_version_state) }
-        scope :with_verification_state, ->(state) {
-          joins(:terraform_state_version_state).where(
-            terraform_state_version_states: {
-              verification_state: verification_state_value(state)
-            }
-          )
+        scope :for_state_uuid_and_version, ->(uuid, version) {
+          joins(:terraform_state).where(terraform_states: { uuid: uuid }, version: version)
         }
+
+        delegate(*::Geo::VerificationState::VERIFICATION_METHODS, to: :terraform_state_version_state)
 
         def verification_state_object
           terraform_state_version_state

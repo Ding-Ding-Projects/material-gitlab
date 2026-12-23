@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-RSpec.describe ApplicationController, type: :request, feature_category: :shared do
+RSpec.describe ApplicationController, feature_category: :shared do
   include TermsHelper
   context 'with redirection due to onboarding', feature_category: :onboarding do
     let(:onboarding_in_progress) { true }
@@ -198,12 +198,16 @@ RSpec.describe ApplicationController, type: :request, feature_category: :shared 
         end
 
         context 'with non-get request' do
+          let_it_be(:project) { create(:project) }
+
           it 'does not redirect to the onboarding step' do
-            expect_next_instance_of(GitlabSubscriptions::CreateLeadService) do |instance|
-              expect(instance).to receive(:execute).and_return(ServiceResponse.success)
+            expect_next_instance_of(::Onboarding::FreeNamespaceCreateService) do |instance|
+              expect(instance).to receive(:execute).and_return(ServiceResponse.success(payload: { project: project }))
             end
 
-            post users_sign_up_company_path
+            patch users_sign_up_welcome_path
+
+            expect(response).not_to redirect_to(url)
           end
         end
 

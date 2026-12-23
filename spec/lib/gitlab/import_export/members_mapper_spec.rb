@@ -229,6 +229,80 @@ RSpec.describe Gitlab::ImportExport::MembersMapper, feature_category: :importers
           expect(members_mapper.map[exported_user_id]).to eq(user2.id)
         end
       end
+
+      context 'when the matching user has an unconfirmed primary email' do
+        let(:user2) { create(:user, :unconfirmed) }
+
+        it 'does not map the member' do
+          expect(members_mapper.map[exported_user_id]).to eq(user.id)
+        end
+
+        it 'does not add the user as a member', :aggregate_failures do
+          members_mapper.map
+
+          expect(importable.reload.members.map(&:user)).not_to include(user2)
+          expect(member_class.find_by_user_id(user2.id)).to be_nil
+        end
+      end
+
+      context 'when the member creator has an unconfirmed primary email' do
+        let(:unconfirmed_user) { create(:user, :unconfirmed) }
+        let(:exported_creator_id) { 100 }
+        let(:exported_members) do
+          [
+            {
+              "id" => 2,
+              "access_level" => 40,
+              "source_id" => 14,
+              "source_type" => source_type,
+              "notification_level" => 3,
+              "created_at" => "2016-03-11T10:21:44.822Z",
+              "updated_at" => "2016-03-11T10:21:44.822Z",
+              "created_by_id" => exported_creator_id,
+              "invite_email" => nil,
+              "invite_token" => nil,
+              "invite_accepted_at" => nil,
+              "user" =>
+                {
+                  "id" => exported_user_id,
+                  "public_email" => user2.email,
+                  "username" => 'test'
+                },
+              "user_id" => 19
+            },
+            {
+              "id" => 3,
+              "access_level" => 40,
+              "source_id" => 14,
+              "source_type" => source_type,
+              "notification_level" => 3,
+              "created_at" => "2016-03-11T10:21:44.822Z",
+              "updated_at" => "2016-03-11T10:21:44.822Z",
+              "created_by_id" => nil,
+              "invite_email" => nil,
+              "invite_token" => nil,
+              "invite_accepted_at" => nil,
+              "user" =>
+                {
+                  "id" => exported_creator_id,
+                  "public_email" => unconfirmed_user.email,
+                  "username" => 'creator'
+                },
+              "user_id" => 20
+            }
+          ]
+        end
+
+        it 'does not map created_by_id to the unconfirmed user' do
+          expect(member_class)
+            .to receive(:create)
+              .once
+              .with(hash_including('user_id' => user2.id, 'created_by_id' => nil))
+              .and_call_original
+
+          members_mapper.map
+        end
+      end
     end
 
     context 'when importable is Project' do

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SortingHelper, feature_category: :shared do
+RSpec.describe SortingHelper, feature_category: :planning_views do
   include ApplicationHelper
   include IconsHelper
   include ExploreHelper
@@ -65,7 +65,7 @@ RSpec.describe SortingHelper, feature_category: :shared do
     end
   end
 
-  describe '#admin_users_sort_options' do
+  describe '#admin_users_sort_options', feature_category: :user_management do
     it 'returns hrefs with expected querystring values' do
       options = admin_users_sort_options(filter: 'admins', admin_role_id: '123', search_query: 'search', invalid: 'parameter')
 
@@ -152,7 +152,7 @@ RSpec.describe SortingHelper, feature_category: :shared do
     }
   end
 
-  describe 'with `admin/projects` controller' do
+  describe 'with `admin/projects` controller', feature_category: :groups_and_projects do
     before do
       stub_controller_path 'admin/projects'
     end
@@ -172,7 +172,7 @@ RSpec.describe SortingHelper, feature_category: :shared do
     end
   end
 
-  describe 'with `projects` controller' do
+  describe 'with `projects` controller', feature_category: :groups_and_projects do
     before do
       stub_controller_path 'projects'
     end
@@ -191,7 +191,7 @@ RSpec.describe SortingHelper, feature_category: :shared do
     end
   end
 
-  describe 'with `forks` controller' do
+  describe 'with `forks` controller', feature_category: :source_code_management do
     before do
       stub_controller_path 'forks'
     end

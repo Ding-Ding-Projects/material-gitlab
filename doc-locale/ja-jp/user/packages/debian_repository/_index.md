@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージレジストリ内のDebianパッケージ
 ---
 
@@ -31,7 +31,7 @@ GitLabのDebianパッケージレジストリは開発中であり、本番環�
 
 Debianパッケージマネージャーのクライアントが使用する特定のAPIエンドポイントのドキュメントについては、[Debian APIドキュメント](../../../api/packages/debian.md)を参照してください。
 
-前提要件: 
+前提条件: 
 
 - `dpkg-deb`バイナリは、GitLabインスタンスにインストールされている必要があります。このバイナリは通常、Debianとその派生物にデフォルトでインストールされる[`dpkg`パッケージ](https://wiki.debian.org/Teams/Dpkg/Downstream)によって提供されます。
 - （推奨）`dpkg-deb` 1.22.21以降を使用してください。`dpkg-deb` 1.22.20以前のバージョンでは、バイナリは、書き込み不可能なディレクトリを含むアーカイブから一時ファイルを削除できません。これらのファイルはディスク容量を消費し、サービス拒否を引き起こす可能性があります。

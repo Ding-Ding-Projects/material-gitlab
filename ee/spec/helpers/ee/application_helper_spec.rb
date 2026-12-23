@@ -20,8 +20,8 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
         expect(helper.read_only_message).to be_nil
       end
 
-      context 'maintenance mode' do
-        context 'enabled' do
+      context 'with maintenance mode' do
+        context 'when enabled' do
           before do
             stub_maintenance_mode_setting(true)
           end
@@ -52,7 +52,7 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
           end
         end
 
-        context 'disabled' do
+        context 'when disabled' do
           before do
             stub_maintenance_mode_setting(false)
           end
@@ -68,11 +68,11 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
       let_it_be(:geo_primary) { create(:geo_node, :primary) }
 
       before do
-        stub_current_geo_node(create(:geo_node))
+        stub_current_geo_node(build_stubbed(:geo_node))
       end
 
-      context 'maintenance mode' do
-        context 'enabled' do
+      context 'with maintenance mode' do
+        context 'when enabled' do
           before do
             stub_maintenance_mode_setting(true)
           end
@@ -89,7 +89,7 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
           end
         end
 
-        context 'disabled' do
+        context 'when disabled' do
           before do
             stub_maintenance_mode_setting(false)
           end
@@ -104,8 +104,8 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
 
   describe '#read_only_description', :geo do
     context 'when not in a Geo secondary' do
-      context 'maintenance mode' do
-        context 'enabled' do
+      context 'with maintenance mode' do
+        context 'when enabled' do
           before do
             stub_maintenance_mode_setting(true)
           end
@@ -115,7 +115,7 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
           end
         end
 
-        context 'disabled' do
+        context 'when disabled' do
           before do
             stub_maintenance_mode_setting(false)
           end
@@ -131,11 +131,11 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
       let_it_be(:geo_primary) { create(:geo_node, :primary) }
 
       before do
-        stub_current_geo_node(create(:geo_node))
+        stub_current_geo_node(build_stubbed(:geo_node))
       end
 
-      context 'maintenance mode' do
-        context 'enabled' do
+      context 'with maintenance mode' do
+        context 'when enabled' do
           before do
             stub_maintenance_mode_setting(true)
           end
@@ -145,7 +145,7 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
           end
         end
 
-        context 'disabled' do
+        context 'when disabled' do
           before do
             stub_maintenance_mode_setting(false)
           end
@@ -164,8 +164,8 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
         expect(helper.geo_secondary_read_only_description).to be_nil
       end
 
-      context 'maintenance mode' do
-        context 'enabled' do
+      context 'with maintenance mode' do
+        context 'when enabled' do
           before do
             stub_maintenance_mode_setting(true)
           end
@@ -175,7 +175,7 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
           end
         end
 
-        context 'disabled' do
+        context 'when disabled' do
           before do
             stub_maintenance_mode_setting(false)
           end
@@ -191,7 +191,7 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
       let_it_be(:geo_primary) { create(:geo_node, :primary) }
 
       before do
-        stub_current_geo_node(create(:geo_node))
+        stub_current_geo_node(build_stubbed(:geo_node))
       end
 
       it 'returns a read-only Geo message', :aggregate_failures do
@@ -206,22 +206,42 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
       end
 
       it 'includes a warning about database lag', :aggregate_failures do
-        allow_any_instance_of(::Gitlab::Geo::HealthCheck).to receive(:replication_enabled?).and_return(true)
-        allow_any_instance_of(::Gitlab::Geo::HealthCheck).to receive(:db_replication_lag_seconds).and_return(120)
+        allow_next_instance_of(::Gitlab::Geo::HealthCheck) do |health_check|
+          allow(health_check).to receive(:db_replication_lag_seconds).and_return(120)
+        end
 
         expect(helper.geo_secondary_read_only_description).to match(/If you want to make changes, you must visit the primary site./)
         expect(helper.geo_secondary_read_only_description).to match(/The database is currently 2 minutes behind the primary site/)
       end
 
       it 'does not include a warning about database lag when replication is disabled', :aggregate_failures do
-        allow_any_instance_of(::Gitlab::Geo::HealthCheck).to receive(:replication_enabled?).and_return(false)
-        allow_any_instance_of(::Gitlab::Geo::HealthCheck).to receive(:db_replication_lag_seconds).and_return(180) # this should be ignored
+        allow_next_instance_of(::Gitlab::Geo::HealthCheck) do |health_check|
+          allow(health_check).to receive(:logical_replication_mode?).and_return(false)
+        end
+        allow_next_instance_of(::Gitlab::Geo::HealthCheck::Streaming) do |streaming|
+          allow(streaming).to receive(:enabled?).and_return(false)
+        end
 
         expect(helper.geo_secondary_read_only_description).to match(/If you want to make changes, you must visit the primary site./)
-        expect(helper.geo_secondary_read_only_description).not_to match(/The database is currently 3 minutes behind the primary site/)
+        expect(helper.geo_secondary_read_only_description).not_to match(/The database is currently/)
       end
 
-      context 'event lag' do
+      context 'when logical replication is in use' do
+        before do
+          allow_next_instance_of(::Gitlab::Geo::HealthCheck) do |health_check|
+            allow(health_check).to receive(:logical_replication_mode?).and_return(true)
+          end
+          allow(Gitlab::Geo::LogicalReplication::SubscriberStatus).to receive(:new).and_return(
+            instance_double(Gitlab::Geo::LogicalReplication::SubscriberStatus, lag_seconds: 120)
+          )
+        end
+
+        it 'includes a warning about database lag' do
+          expect(helper.geo_secondary_read_only_description).to match(/The database is currently 2 minutes behind the primary site/)
+        end
+      end
+
+      context 'with event lag' do
         it 'includes a lag warning about a node lag', :aggregate_failures do
           event_log = create(:geo_event_log, created_at: 4.minutes.ago)
           create(:geo_event_log, created_at: 3.minutes.ago)
@@ -260,14 +280,14 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
     def expect_autocomplete_data_sources(object, noteable_type, source_keys)
       sources = helper.autocomplete_data_sources(object, noteable_type)
       expect(sources.keys).to match_array(source_keys)
-      sources.keys.each do |key|
+      sources.each_key do |key|
         expect(sources[key]).not_to be_nil
       end
     end
 
-    context 'group' do
+    context 'for group' do
       let(:autocomplete_data_sources) { [:members, :issues, :mergeRequests, :labels, :commands, :milestones, :epics, :wikis] }
-      let(:object) { create(:group) }
+      let(:object) { build_stubbed(:group) }
       let(:noteable_type) { Epic }
 
       context 'when licensed features are disabled' do
@@ -291,9 +311,9 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
       end
     end
 
-    context 'project' do
+    context 'for project' do
       let(:autocomplete_data_sources) { [:members, :issues, :mergeRequests, :labels, :commands, :milestones, :snippets, :contacts, :wikis] }
-      let(:object) { create(:project) }
+      let(:object) { build_stubbed(:project) }
       let(:noteable_type) { Issue }
 
       context 'when licensed features are enabled' do
@@ -306,9 +326,9 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
         end
 
         it 'returns paths for autocomplete_sources_controller including epics, iterations and vulnerabilities for group projects' do
-          object.update!(group: create(:group))
+          group_project = build_stubbed(:project, group: build_stubbed(:group))
 
-          expect_autocomplete_data_sources(object, noteable_type, autocomplete_data_sources + [:epics, :iterations, :vulnerabilities])
+          expect_autocomplete_data_sources(group_project, noteable_type, autocomplete_data_sources + [:epics, :iterations, :vulnerabilities])
         end
       end
 
@@ -320,6 +340,65 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
         it 'returns paths for autocomplete_sources_controller' do
           expect_autocomplete_data_sources(object, noteable_type, autocomplete_data_sources)
         end
+      end
+    end
+  end
+
+  describe '#geo_configured_node_name', :geo do
+    it 'returns the configured Geo site name' do
+      stub_current_node_name('Wrong name')
+
+      expect(helper.geo_configured_node_name).to eq('Wrong name')
+    end
+  end
+
+  describe '#show_geo_misconfigured_banner?', :geo, :do_not_mock_admin_mode_setting do
+    let_it_be(:admin) { create(:admin) }
+    let_it_be(:user) { create(:user) }
+
+    context 'when Geo sites exist but none match the current site' do
+      before do
+        stub_geo_nodes_exist_but_none_match_current_node
+      end
+
+      it 'returns true for an admin' do
+        allow(helper).to receive(:current_user).and_return(admin)
+
+        expect(helper.show_geo_misconfigured_banner?).to be(true)
+      end
+
+      it 'returns false for a non-admin' do
+        allow(helper).to receive(:current_user).and_return(user)
+
+        expect(helper.show_geo_misconfigured_banner?).to be_falsey
+      end
+
+      it 'returns false for an anonymous user' do
+        allow(helper).to receive(:current_user).and_return(nil)
+
+        expect(helper.show_geo_misconfigured_banner?).to be_falsey
+      end
+    end
+
+    context 'when the current site is found' do
+      before do
+        stub_current_geo_node(create(:geo_node))
+        allow(helper).to receive(:current_user).and_return(admin)
+      end
+
+      it 'returns false' do
+        expect(helper.show_geo_misconfigured_banner?).to be(false)
+      end
+    end
+
+    context 'when Geo is not enabled' do
+      before do
+        allow(::Gitlab::Geo).to receive_messages(enabled?: false, current_node: nil)
+        allow(helper).to receive(:current_user).and_return(admin)
+      end
+
+      it 'returns false' do
+        expect(helper.show_geo_misconfigured_banner?).to be(false)
       end
     end
   end
@@ -374,15 +453,34 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
     end
   end
 
+  describe '#ce_lookup_context' do
+    let(:ce_path) { Rails.root.join('app/views').to_s }
+    let(:ee_path) { Rails.root.join('ee/app/views').to_s }
+    let(:domain_ce_path) { Rails.root.join('domains/example/app/views').to_s }
+    let(:domain_ee_path) { Rails.root.join('domains/example/ee/app/views').to_s }
+
+    before do
+      lookup_context = ActionView::LookupContext.new([ce_path, ee_path, domain_ce_path, domain_ee_path])
+
+      allow(helper).to receive(:lookup_context).and_return(lookup_context)
+    end
+
+    it 'keeps CE view paths and rejects EE view paths' do
+      paths = helper.ce_lookup_context.view_paths.paths.map(&:to_path)
+
+      expect(paths).to eq([ce_path, domain_ce_path])
+    end
+  end
+
   describe '#add_page_specific_style' do
     it 'only adds the same style to a page once' do
-      expect(helper).to receive(:stylesheet_link_tag).with('a/path', any_args).once
+      expect(helper).to receive(:universal_stylesheet_link_tag).with('a/path').once
 
       2.times { helper.add_page_specific_style('a/path') }
     end
   end
 
-  describe '#page_class', feature_category: :duo_chat do
+  describe '#page_class', feature_category: :chat_engine do
     let(:renders) { true }
     let(:component) { instance_double(::DuoChatPanel::Component, render?: renders) }
 
@@ -403,22 +501,17 @@ RSpec.describe ApplicationHelper, feature_category: :geo_replication do
         it { is_expected.not_to include('with-bloom') }
       end
 
-      context 'when the aura_tinted_themes feature flag is disabled' do
-        before do
-          stub_feature_flags(aura_tinted_themes: false)
-        end
-
-        it 'does not add the class or check the panel' do
-          expect(::DuoChatPanel::Component).not_to receive(:new)
-          is_expected.not_to include('with-bloom')
-        end
-      end
-
       it 'memoizes the panel render check across calls' do
         expect(component).to receive(:render?).once
 
         2.times { helper.page_class }
       end
+    end
+
+    it 'memoizes the panel render check across calls' do
+      expect(component).to receive(:render?).once
+
+      2.times { helper.page_class }
     end
   end
 end

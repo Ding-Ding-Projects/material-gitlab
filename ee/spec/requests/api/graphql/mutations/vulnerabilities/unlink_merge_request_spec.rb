@@ -7,7 +7,7 @@ RSpec.describe 'Unlinking a merge request from a vulnerability', feature_categor
 
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:vulnerability) { create(:vulnerability, :with_finding, project: project) }
   let_it_be(:merge_request_link) do
     create(:vulnerabilities_merge_request_link, vulnerability: vulnerability, merge_request: merge_request)
@@ -104,7 +104,7 @@ RSpec.describe 'Unlinking a merge request from a vulnerability', feature_categor
 
     context 'when merge request is not linked' do
       let_it_be(:unlinked_merge_request) do
-        create(:merge_request, source_project: project, source_branch: 'feature-branch')
+        create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'feature-branch')
       end
 
       let(:unlinked_merge_request_gid) { GitlabSchema.id_from_object(unlinked_merge_request).to_s }

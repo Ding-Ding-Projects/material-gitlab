@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: AI Framework
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Désactiver les fonctionnalités GitLab Duo pour les instances, les groupes et les projets."
 title: Contrôler la disponibilité de GitLab Duo
 ---
@@ -262,7 +262,7 @@ Pour modifier la disponibilité de GitLab Duo Core pour un groupe principal :
 1. Sélectionnez **Paramètres** > **GitLab Duo**.
 1. Sélectionnez **Modifier la configuration**.
 1. Sous **Disponibilité de GitLab Duo**, sélectionnez une option.
-1. Sous **GitLab Duo Core**, cochez ou décochez la case **Activer les fonctionnalités pour Gitlab Duo Core**. Si vous avez défini la disponibilité de GitLab Duo sur **Toujours désactivé**, vous ne pouvez pas accéder à ce paramètre.
+1. Sous **GitLab Duo Core**, cochez ou décochez la case **Activer les fonctionnalités pour GitLab Duo Core**. Si vous avez défini la disponibilité de GitLab Duo sur **Toujours désactivé**, vous ne pouvez pas accéder à ce paramètre.
 1. Sélectionnez **Enregistrer les modifications**.
 
 La modification peut ne prendre effet qu'au bout de 10 minutes.
@@ -279,7 +279,7 @@ Pour modifier la disponibilité de GitLab Duo Core pour une instance :
 1. Dans la barre latérale gauche, sélectionnez **GitLab Duo**.
 1. Sélectionnez **Modifier la configuration**.
 1. Sous **Disponibilité de GitLab Duo**, sélectionnez une option.
-1. Sous **GitLab Duo Core**, cochez ou décochez la case **Activer les fonctionnalités pour Gitlab Duo Core**. Si vous avez défini la disponibilité de GitLab Duo sur **Toujours désactivé**, vous ne pouvez pas accéder à ce paramètre.
+1. Sous **GitLab Duo Core**, cochez ou décochez la case **Activer les fonctionnalités pour GitLab Duo Core**. Si vous avez défini la disponibilité de GitLab Duo sur **Toujours désactivé**, vous ne pouvez pas accéder à ce paramètre.
 1. Sélectionnez **Enregistrer les modifications**.
 
 ## Activer les fonctionnalités en version bêta et en version expérimentale {#turn-on-beta-and-experimental-features}

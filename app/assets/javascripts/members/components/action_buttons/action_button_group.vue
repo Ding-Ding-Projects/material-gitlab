@@ -6,6 +6,6 @@ export default {
 
 <template>
   <div class="-gl-mx-1 gl-flex gl-items-center gl-justify-end">
-    <slot></slot>
+    <slot />
   </div>
 </template>

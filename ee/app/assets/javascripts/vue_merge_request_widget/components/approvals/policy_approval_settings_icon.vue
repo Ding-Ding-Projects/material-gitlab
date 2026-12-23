@@ -1,21 +1,8 @@
 <script>
 import { GlIcon, GlLink, GlPopover, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { isProjectLevelSettingOverridden } from 'ee/security_orchestration/components/policy_editor/scan_result/lib';
 
 export default {
-  i18n: {
-    title: s__('SecurityOrchestration|Policy override'),
-    popoverTextGeneric: s__(
-      'SecurityOrchestration|Default approval settings on this merge request have been overridden by policies based on their rules.',
-    ),
-    popoverTextSingle: s__(
-      'SecurityOrchestration|Default approval settings on this merge request have been overridden by policy %{policyName} based on its rules.',
-    ),
-    popoverTextMultiple: s__(
-      'SecurityOrchestration|Default approval settings on this merge request have been overridden by the following policies based on their rules:',
-    ),
-  },
   name: 'PolicyApprovalSettingsIcon',
   components: {
     GlIcon,
@@ -58,13 +45,17 @@ export default {
 <template>
   <div v-if="hasPoliciesOverridingApprovalSettings">
     <gl-popover
-      :title="$options.i18n.title"
+      :title="s__('SecurityOrchestration|Policy override')"
       target="policy-override-warning-icon"
       show-close-button
     >
       <template v-if="showPolicyDetails">
         <template v-if="hasMultiplePolicies">
-          {{ $options.i18n.popoverTextMultiple }}
+          {{
+            s__(
+              'SecurityOrchestration|Default approval settings on this merge request have been overridden by the following policies based on their rules:',
+            )
+          }}
           <ul class="gl-pl-5">
             <li v-for="(policy, index) in policiesWithMergeRequestSettingsOverride" :key="index">
               <gl-link
@@ -78,7 +69,13 @@ export default {
           </ul>
         </template>
         <template v-else>
-          <gl-sprintf :message="$options.i18n.popoverTextSingle">
+          <gl-sprintf
+            :message="
+              s__(
+                'SecurityOrchestration|Default approval settings on this merge request have been overridden by policy %{policyName} based on its rules.',
+              )
+            "
+          >
             <template #policyName>
               <gl-link :href="policiesWithMergeRequestSettingsOverride[0].editPath" target="_blank">
                 {{ policiesWithMergeRequestSettingsOverride[0].name }}
@@ -88,7 +85,11 @@ export default {
         </template>
       </template>
       <template v-else>
-        {{ $options.i18n.popoverTextGeneric }}
+        {{
+          s__(
+            'SecurityOrchestration|Default approval settings on this merge request have been overridden by policies based on their rules.',
+          )
+        }}
       </template>
     </gl-popover>
 

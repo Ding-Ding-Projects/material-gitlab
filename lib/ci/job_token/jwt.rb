@@ -38,13 +38,16 @@ module Ci
         end
 
         def decode(token, verify_expiration: true)
-          return unless key
+          verification_key = public_key
+          return unless verification_key
 
-          actual_token_prefix = token.starts_with?(::Ci::Build::TOKEN_PREFIX) ? ::Ci::Build::TOKEN_PREFIX : token_prefix
+          # The prefix only locates the JWT; the signature check decides whether the token is accepted.
+          actual_token_prefix = ::Authn::TokenField::PrefixHelper.matched_prefix(token, ::Ci::Build::TOKEN_PREFIX)
+          return unless actual_token_prefix
 
           jwt = ::Authn::Tokens::Jwt.rsa_decode(
             token: token,
-            signing_public_key: key.public_key,
+            signing_public_key: verification_key,
             subject_type: subject_type,
             token_prefix: actual_token_prefix,
             verify_expiration: verify_expiration
@@ -83,13 +86,11 @@ module Ci
         end
 
         def key
-          signing_key = Gitlab::CurrentSettings.ci_job_token_signing_key
-          raise 'CI job token signing key is not set' unless signing_key
+          SigningKey.current&.private_key
+        end
 
-          OpenSSL::PKey::RSA.new(signing_key.to_s)
-        rescue OpenSSL::PKey::RSAError => error
-          Gitlab::ErrorTracking.track_exception(error)
-          nil
+        def public_key
+          SigningKey.current&.public_key
         end
       end
 
@@ -100,7 +101,21 @@ module Ci
       end
 
       def job
-        @jwt.subject
+        return @jwt.subject if Feature.disabled?(:ci_job_token_jwt_partition_pruning, Feature.current_request)
+
+        gid = @jwt.subject_gid
+        return unless gid
+
+        gid.model_class.unscoped { gid.model_class.find_by_id(gid.model_id) }
+      end
+      strong_memoize_attr :job
+
+      def job_log_context
+        {
+          job_id: @jwt.subject_gid&.model_id&.to_i,
+          job_user_id: user_id,
+          job_project_id: project_id
+        }
       end
 
       def scoped_user
@@ -129,9 +144,7 @@ module Ci
         decode(@jwt.payload['g'])
       end
 
-      def expired?
-        @jwt.expired?
-      end
+      delegate :expired?, to: :@jwt
 
       private
 

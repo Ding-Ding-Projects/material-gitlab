@@ -6,7 +6,7 @@ RSpec.describe EpicIssuePresenter, feature_category: :portfolio_management do
   include Gitlab::Routing.url_helpers
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, guests: user) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be_with_reload(:legacy_epic) { create(:epic, :with_synced_work_item, group: group) }
   let_it_be(:epic_work_item) { legacy_epic.work_item }
@@ -23,10 +23,6 @@ RSpec.describe EpicIssuePresenter, feature_category: :portfolio_management do
   let(:target_issue) { ::WorkItems::LegacyEpics::WorkItemAsEpic.new(epic_work_item).epic_issues.first }
   let(:presenter) { described_class.new(target_issue, current_user: user) }
 
-  before_all do
-    group.add_guest(user)
-  end
-
   before do
     stub_licensed_features(epics: true)
   end
@@ -37,13 +33,13 @@ RSpec.describe EpicIssuePresenter, feature_category: :portfolio_management do
     end
 
     it 'returns nil without proper permission' do
-      unauth_user = create(:user)
+      unauth_user = build_stubbed(:user)
 
       expect(presenter.group_epic_issue_path(unauth_user)).to be_nil
     end
 
     context 'when issue has no parent work item' do
-      let(:orphan_issue) { create(:work_item, :issue, project: project) }
+      let(:orphan_issue) { build_stubbed(:work_item, :issue, project: project) }
       let(:presenter) { described_class.new(orphan_issue, current_user: user) }
 
       it 'returns nil' do

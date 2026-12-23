@@ -25,9 +25,9 @@ RSpec.describe 'groups/settings/_delete.html.haml', feature_category: :groups_an
         @group = group
         render 'groups/settings/delete'
 
-        expect(rendered).to have_selector '[data-button-testid="remove-group-button"]'
+        expect(rendered).to have_css '[data-button-testid="remove-group-button"]'
         expect(rendered).not_to match 'data-disabled="true"'
-        expect(rendered).not_to have_selector '[data-testid="group-has-linked-subscription-alert"]'
+        expect(rendered).to have_no_css '[data-testid="group-has-linked-subscription-alert"]'
       end
 
       it 'shows message for a group with a paid gitlab.com plan', :saas do
@@ -56,9 +56,9 @@ RSpec.describe 'groups/settings/_delete.html.haml', feature_category: :groups_an
         @group = subgroup
         render 'groups/settings/delete'
 
-        expect(rendered).to have_selector '[data-button-testid="remove-group-button"]'
+        expect(rendered).to have_css '[data-button-testid="remove-group-button"]'
         expect(rendered).not_to match 'data-disabled="true"'
-        expect(rendered).not_to have_selector '[data-testid="group-has-linked-subscription-alert"]'
+        expect(rendered).to have_no_css '[data-testid="group-has-linked-subscription-alert"]'
       end
 
       it 'enables the Remove group button for group with a trial plan', :saas do
@@ -67,9 +67,9 @@ RSpec.describe 'groups/settings/_delete.html.haml', feature_category: :groups_an
         @group = group
         render 'groups/settings/delete'
 
-        expect(rendered).to have_selector '[data-button-testid="remove-group-button"]'
+        expect(rendered).to have_css '[data-button-testid="remove-group-button"]'
         expect(rendered).not_to match 'data-disabled="true"'
-        expect(rendered).not_to have_selector '[data-testid="group-has-linked-subscription-alert"]'
+        expect(rendered).to have_no_css '[data-testid="group-has-linked-subscription-alert"]'
       end
     end
 
@@ -99,7 +99,7 @@ RSpec.describe 'groups/settings/_delete.html.haml', feature_category: :groups_an
         @group = group
         render 'groups/settings/delete'
 
-        expect(rendered).not_to have_selector '[data-button-testid="remove-group-button"]'
+        expect(rendered).to have_no_css '[data-button-testid="remove-group-button"]'
       end
 
       it 'shows the message about linked security policy projects' do
@@ -124,7 +124,7 @@ RSpec.describe 'groups/settings/_delete.html.haml', feature_category: :groups_an
         @group = group
         render 'groups/settings/delete'
 
-        expect(rendered).not_to have_selector '[data-testid="group-has-linked-subscription-alert"]'
+        expect(rendered).to have_no_css '[data-testid="group-has-linked-subscription-alert"]'
       end
     end
   end

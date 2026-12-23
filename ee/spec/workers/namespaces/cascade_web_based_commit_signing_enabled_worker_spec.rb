@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespaces::CascadeWebBasedCommitSigningEnabledWorker, type: :worker, feature_category: :source_code_management do
+RSpec.describe Namespaces::CascadeWebBasedCommitSigningEnabledWorker, feature_category: :source_code_management do
   let(:group) do
     create(:group, namespace_settings: namespace_settings)
   end

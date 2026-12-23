@@ -80,6 +80,50 @@ RSpec.describe Ai::ExternalAgents::AgentIdentity, feature_category: :software_co
     end
   end
 
+  describe 'sync status' do
+    let_it_be(:recent) { create(:ai_agent_identity, last_synced_at: 1.day.ago) }
+    let_it_be(:stale) { create(:ai_agent_identity, last_synced_at: 31.days.ago) }
+    let_it_be(:new_never_synced) { create(:ai_agent_identity, last_synced_at: nil) }
+    let_it_be(:old_never_synced) { create(:ai_agent_identity, last_synced_at: nil, created_at: 31.days.ago) }
+    let_it_be(:revoked_recent) { create(:ai_agent_identity, last_synced_at: 1.day.ago, revoked_at: Time.current) }
+
+    let(:identities) { [recent, stale, new_never_synced, old_never_synced, revoked_recent] }
+    let(:all) { described_class.where(id: identities) }
+
+    describe '.recently_active' do
+      it 'returns unrevoked identities synced, or registered and not synced, in the active period' do
+        expect(all.recently_active).to contain_exactly(recent, new_never_synced)
+      end
+    end
+
+    describe '.not_recently_active' do
+      it 'returns the other unrevoked identities' do
+        expect(all.not_recently_active).to contain_exactly(stale, old_never_synced)
+      end
+    end
+
+    describe '.order_by_last_synced_desc' do
+      it 'orders by last sync, newest first, then by ID, with identities that never synced last' do
+        described_class.where(id: recent.id).update_all(last_synced_at: revoked_recent.last_synced_at)
+
+        expect(all.order_by_last_synced_desc)
+          .to eq([revoked_recent, recent, stale, old_never_synced, new_never_synced])
+      end
+    end
+
+    describe '#status' do
+      it 'returns the status of each identity' do
+        expect(identities.map(&:status)).to eq(%i[active inactive active inactive revoked])
+      end
+
+      it 'agrees with the scopes the status filter uses', :aggregate_failures do
+        expect(all.recently_active).to match_array(identities.select { |i| i.status == :active })
+        expect(all.not_recently_active).to match_array(identities.select { |i| i.status == :inactive })
+        expect(all.revoked).to match_array(identities.select { |i| i.status == :revoked })
+      end
+    end
+  end
+
   describe '#revoked?' do
     it 'returns false when revoked_at is nil' do
       expect(identity.revoked?).to be false
@@ -105,6 +149,13 @@ RSpec.describe Ai::ExternalAgents::AgentIdentity, feature_category: :software_co
     it 'marks the identity as revoked' do
       revokable_identity.revoke!
       expect(revokable_identity.revoked?).to be true
+    end
+
+    it 'returns true only for the call that revoked it', :aggregate_failures do
+      stale_copy = described_class.find(revokable_identity.id)
+
+      expect(revokable_identity.revoke!).to be(true)
+      expect { expect(stale_copy.revoke!).to be(false) }.not_to change { revokable_identity.reload.revoked_at }
     end
   end
 
@@ -188,6 +239,51 @@ RSpec.describe Ai::ExternalAgents::AgentIdentity, feature_category: :software_co
       expect(described_class.owned_by?(
         id: revoked_identity.id, user: user, project: project, agent_type: 'claude-code'
       )).to be false
+    end
+  end
+
+  describe '.record_sync' do
+    let_it_be(:synced_identity) do
+      create(:ai_agent_identity, user: user, project: project, agent_type: 'claude-code',
+        machine_fingerprint: 'c' * 64)
+    end
+
+    it 'sets last_synced_at on the first sync without changing updated_at' do
+      freeze_time do
+        expect { described_class.record_sync(synced_identity.id) }
+          .to change { synced_identity.reload.last_synced_at }.from(nil).to(Time.current)
+          .and not_change { synced_identity.reload.updated_at }
+      end
+    end
+
+    it 'does not write again within the interval' do
+      freeze_time do
+        synced_identity.update_column(:last_synced_at, 1.minute.ago)
+
+        expect { described_class.record_sync(synced_identity.id) }
+          .not_to change { synced_identity.reload.last_synced_at }
+      end
+    end
+
+    it 'does not update a revoked identity' do
+      synced_identity.update_column(:revoked_at, Time.current)
+
+      expect { described_class.record_sync(synced_identity.id) }.not_to change { synced_identity.reload.last_synced_at }
+    end
+
+    it 'updates last_synced_at once the interval has passed' do
+      synced_identity.update_column(:last_synced_at, (described_class::LAST_SYNCED_AT_INTERVAL + 1.minute).ago)
+
+      freeze_time do
+        expect { described_class.record_sync(synced_identity.id) }
+          .to change { synced_identity.reload.last_synced_at }.to(Time.current)
+      end
+    end
+
+    it 'does nothing without an identity ID' do
+      expect(described_class).not_to receive(:where)
+
+      described_class.record_sync(nil)
     end
   end
 end

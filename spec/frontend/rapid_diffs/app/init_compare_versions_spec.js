@@ -74,25 +74,33 @@ describe('initCompareVersions', () => {
       expect(JSON.parse(el.dataset.targetVersions)).toEqual(targetVersions);
     });
 
-    it('passes contextCommits prop and stores it when present in appData', () => {
-      const contextCommits = {
-        href: '/diffs?only_context_commits=true',
-        commits_count: 2,
-        selected: true,
-        diff_refs: { base_sha: 'b', head_sha: 'h', start_sha: 'b' },
-      };
-      setHTMLFixture('<div data-after-browser-toggle></div>');
-      initCompareVersions(document.querySelector('[data-after-browser-toggle]'), {
-        versions: {
-          source_versions: sourceVersions,
-          target_versions: targetVersions,
-          context_commits: contextCommits,
-        },
+    describe('when context commits are present in appData', () => {
+      let contextCommits;
+      let el;
+
+      beforeEach(() => {
+        contextCommits = {
+          href: '/diffs?only_context_commits=true',
+          commits_count: 2,
+          selected: true,
+          diff_refs: { base_sha: 'b', head_sha: 'h', start_sha: 'b' },
+        };
+        setHTMLFixture('<div data-after-browser-toggle></div>');
+        initCompareVersions(document.querySelector('[data-after-browser-toggle]'), {
+          versions: {
+            source_versions: sourceVersions,
+            target_versions: targetVersions,
+            context_commits: contextCommits,
+          },
+        });
+
+        el = findCompareVersions();
       });
 
-      const el = findCompareVersions();
-      expect(JSON.parse(el.dataset.contextCommits)).toEqual(contextCommits);
-      expect(useMergeRequestVersions().contextCommits).toEqual(contextCommits);
+      it('passes contextCommits prop and stores it', () => {
+        expect(JSON.parse(el.dataset.contextCommits)).toEqual(contextCommits);
+        expect(useMergeRequestVersions().contextCommits).toEqual(contextCommits);
+      });
     });
   });
 

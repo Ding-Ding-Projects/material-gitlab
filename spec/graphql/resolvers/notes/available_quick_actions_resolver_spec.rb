@@ -15,7 +15,7 @@ RSpec.describe Resolvers::Notes::AvailableQuickActionsResolver, feature_category
     let(:current_user) { user }
 
     it 'returns the quick action commands available on the merge request' do
-      names = resolved.map { |command| command[:name] }
+      names = resolved.pluck(:name)
 
       expect(names).to include(:assign, :close, :merge, :title)
     end
@@ -43,7 +43,7 @@ RSpec.describe Resolvers::Notes::AvailableQuickActionsResolver, feature_category
     let(:current_user) { guest }
 
     it 'excludes commands that require permissions above guest' do
-      names = resolved.map { |command| command[:name] }
+      names = resolved.pluck(:name)
 
       expect(names).not_to include(:submit_review)
     end
@@ -55,7 +55,7 @@ RSpec.describe Resolvers::Notes::AvailableQuickActionsResolver, feature_category
     let(:current_user) { security_bot }
 
     it 'returns no commands' do
-      expect(current_user.can?(:use_quick_actions)).to be(false)
+      expect(Ability.allowed?(current_user, :use_quick_actions)).to be(false)
       expect(resolved).to eq([])
     end
   end
@@ -68,7 +68,7 @@ RSpec.describe Resolvers::Notes::AvailableQuickActionsResolver, feature_category
     subject(:resolved) { resolve(described_class, obj: issue, ctx: { current_user: current_user }) }
 
     it 'returns issue commands and excludes merge-request-only ones' do
-      names = resolved.map { |command| command[:name] }
+      names = resolved.pluck(:name)
 
       expect(names).to include(:assign, :close, :title, :todo)
       expect(names).not_to include(:merge)
@@ -87,7 +87,7 @@ RSpec.describe Resolvers::Notes::AvailableQuickActionsResolver, feature_category
     subject(:resolved) { resolve(described_class, obj: work_item, ctx: { current_user: current_user }) }
 
     it 'returns work item commands and excludes merge-request-only ones' do
-      names = resolved.map { |command| command[:name] }
+      names = resolved.pluck(:name)
 
       expect(names).to include(:close, :title, :todo)
       expect(names).not_to include(:merge)

@@ -75,6 +75,7 @@ export default {
   data() {
     return {
       loading: false,
+      preventClose: false,
       initialLoading: false,
       query: '',
       roles: [],
@@ -107,15 +108,15 @@ export default {
       const labelPieces = [];
 
       if (counts[LEVEL_TYPES.ROLE] > 0) {
-        labelPieces.push(n__('1 role', '%d roles', counts[LEVEL_TYPES.ROLE]));
+        labelPieces.push(n__('%d role', '%d roles', counts[LEVEL_TYPES.ROLE]));
       }
 
       if (counts[LEVEL_TYPES.GROUP] > 0) {
-        labelPieces.push(n__('1 group', '%d groups', counts[LEVEL_TYPES.GROUP]));
+        labelPieces.push(n__('%d group', '%d groups', counts[LEVEL_TYPES.GROUP]));
       }
 
       if (counts[LEVEL_TYPES.USER] > 0) {
-        labelPieces.push(n__('1 user', '%d users', counts[LEVEL_TYPES.USER]));
+        labelPieces.push(n__('%d user', '%d users', counts[LEVEL_TYPES.USER]));
       }
 
       return labelPieces.join(', ') || this.label;
@@ -260,6 +261,7 @@ export default {
       return [...added, ...removed, ...preserved];
     },
     onItemClick(item) {
+      this.preventClose = true;
       this.toggleSelection(item);
       this.emitUpdate();
     },
@@ -277,6 +279,11 @@ export default {
     emitUpdate() {
       this.$emit('select', this.selection);
     },
+    onDropdownHide(event) {
+      // GlDropdownItem closes the dropdown after every click, but this is a multi-select
+      if (this.preventClose) event.preventDefault();
+      this.preventClose = false;
+    },
     onHide() {
       this.$emit('hidden', this.selection);
     },
@@ -292,6 +299,7 @@ export default {
     :toggle-class="toggleClass"
     aria-labelledby="allowed-users-label"
     @shown="focusInput"
+    @hide="onDropdownHide"
     @hidden="onHide"
   >
     <template #header>
@@ -308,7 +316,7 @@ export default {
           data-testid="role-dropdown-item"
           is-check-item
           :is-checked="isSelected(role)"
-          @click.capture.native.stop="onItemClick(role)"
+          @click="onItemClick(role)"
         >
           {{ role.text }}
         </gl-dropdown-item>
@@ -325,7 +333,7 @@ export default {
           :avatar-url="group.avatar_url"
           is-check-item
           :is-checked="isSelected(group)"
-          @click.capture.native.stop="onItemClick(group)"
+          @click="onItemClick(group)"
         >
           {{ group.name }}
         </gl-dropdown-item>
@@ -344,7 +352,7 @@ export default {
           :secondary-text="user.username"
           is-check-item
           :is-checked="isSelected(user)"
-          @click.capture.native.stop="onItemClick(user)"
+          @click="onItemClick(user)"
         >
           {{ user.name }}
         </gl-dropdown-item>

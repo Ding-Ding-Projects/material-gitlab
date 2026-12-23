@@ -10,14 +10,13 @@ RSpec.describe MergeTrains::CheckStatusService, feature_category: :merge_trains 
   let_it_be(:maintainer) { create(:user, maintainer_of: project) }
 
   let(:service) { described_class.new(project, maintainer) }
-  let(:previous_ref) { 'refs/heads/master' }
 
   before do
     stub_licensed_features(merge_pipelines: true, merge_trains: true)
   end
 
   describe '#execute' do
-    subject { service.execute(target_project, target_branch, newrev) }
+    subject(:check_status) { service.execute(target_project, target_branch, newrev) }
 
     let(:target_project) { project }
     let(:target_branch) { 'master' }
@@ -58,32 +57,207 @@ RSpec.describe MergeTrains::CheckStatusService, feature_category: :merge_trains 
             expect(train).not_to receive(:first_active_car)
           end
 
-          expect_any_instance_of(MergeTrains::Car).not_to receive(:outdate_pipeline)
+          allow_next_found_instance_of(MergeTrains::Car) do |instance|
+            expect(instance).not_to receive(:outdate_pipeline)
+          end
 
-          subject
+          check_status
         end
       end
 
       context 'when new revision is not included in merge train history' do
         let!(:merge_commit_sha_1) { Digest::SHA1.hexdigest 'other' }
-        let(:car_double) { instance_double(MergeTrains::Car) }
 
         it 'outdates the merge train pipeline' do
-          expect_next_instance_of(MergeTrains::Train) do |train|
-            expect(train)
-              .to receive(:sha_exists_in_history?)
-              .and_return(false)
-              .and_call_original
-
-            expect(train)
-              .to receive(:first_active_car)
-              .and_return(car_double)
+          expect_next_found_instance_of(MergeTrains::Car) do |car|
+            expect(car).to receive(:outdate_pipeline)
           end
 
-          expect(car_double).to receive(:outdate_pipeline)
-
-          subject
+          check_status
         end
+      end
+    end
+
+    # Regression tests for https://gitlab.com/gitlab-org/gitlab/-/issues/741014
+    context 'when a skip-merge race window is active (car exists, in_progress SHA matches newrev)' do
+      let(:skip_merge_sha) { Digest::SHA1.hexdigest 'skip-merge' }
+      let(:newrev) { skip_merge_sha }
+
+      let!(:off_train_mr) do
+        create(:merge_request,
+          source_project: project,
+          target_project: project,
+          source_branch: 'fix-bug',
+          target_branch: 'master')
+      end
+
+      let!(:active_merge_request) do
+        create(:merge_request, :on_train,
+          train_creator: maintainer,
+          source_branch: 'improve/awesome', source_project: project,
+          target_branch: 'master', target_project: project,
+          merge_status: 'unchecked')
+      end
+
+      before do
+        off_train_mr.lock_mr!
+        off_train_mr.update_columns(in_progress_merge_commit_sha: skip_merge_sha)
+        MergeTrains::Car.insert_skip_merged_car_for(off_train_mr, maintainer)
+      end
+
+      it 'does not outdate the merge train pipeline' do
+        allow_next_found_instance_of(MergeTrains::Car) do |instance|
+          expect(instance).not_to receive(:outdate_pipeline)
+        end
+
+        check_status
+      end
+    end
+
+    context 'when a skip-merge is complete (MR merged, SHA persisted on MR)' do
+      let(:skip_merge_sha) { Digest::SHA1.hexdigest 'skip-merge-done' }
+      let(:newrev) { skip_merge_sha }
+
+      let!(:off_train_mr) do
+        create(:merge_request,
+          source_project: project,
+          target_project: project,
+          source_branch: 'fix-bug',
+          target_branch: 'master')
+      end
+
+      let!(:active_merge_request) do
+        create(:merge_request, :on_train,
+          train_creator: maintainer,
+          source_branch: 'improve/awesome', source_project: project,
+          target_branch: 'master', target_project: project,
+          merge_status: 'unchecked')
+      end
+
+      before do
+        off_train_mr.lock_mr!
+        MergeTrains::Car.insert_skip_merged_car_for(off_train_mr, maintainer)
+        off_train_mr.update_columns(
+          in_progress_merge_commit_sha: nil,
+          merged_commit_sha: skip_merge_sha
+        )
+        off_train_mr.mark_as_merged!
+      end
+
+      it 'does not outdate the merge train pipeline' do
+        allow_next_found_instance_of(MergeTrains::Car) do |instance|
+          expect(instance).not_to receive(:outdate_pipeline)
+        end
+
+        check_status
+      end
+    end
+
+    context 'when a normal off-train merge (without skip_merge_train) is in progress' do
+      let(:normal_merge_sha) { Digest::SHA1.hexdigest 'normal-merge' }
+      let(:newrev) { normal_merge_sha }
+
+      let!(:normal_mr) do
+        create(:merge_request,
+          source_project: project,
+          target_project: project,
+          source_branch: 'fix-bug',
+          target_branch: 'master')
+      end
+
+      let!(:active_merge_request) do
+        create(:merge_request, :on_train,
+          train_creator: maintainer,
+          source_branch: 'improve/awesome', source_project: project,
+          target_branch: 'master', target_project: project,
+          merge_status: 'unchecked')
+      end
+
+      before do
+        # Normal merge: MR is locked and in_progress SHA is set, but NO skip_merged car.
+        normal_mr.lock_mr!
+        normal_mr.update_columns(in_progress_merge_commit_sha: normal_merge_sha)
+        # Deliberately do NOT call insert_skip_merged_car_for
+      end
+
+      it 'outdates the merge train pipeline (normal invalidation preserved)' do
+        expect_next_found_instance_of(MergeTrains::Car) do |car|
+          expect(car).to receive(:outdate_pipeline)
+        end
+
+        check_status
+      end
+    end
+
+    context 'when an unexpected commit lands while a skip-merge is in flight (newrev differs from in_progress SHA)' do
+      let(:skip_merge_sha) { Digest::SHA1.hexdigest 'skip-merge' }
+      let(:unexpected_sha) { Digest::SHA1.hexdigest 'unexpected' }
+      let(:newrev) { unexpected_sha }
+
+      let!(:off_train_mr) do
+        create(:merge_request,
+          source_project: project,
+          target_project: project,
+          source_branch: 'fix-bug',
+          target_branch: 'master')
+      end
+
+      let!(:active_merge_request) do
+        create(:merge_request, :on_train,
+          train_creator: maintainer,
+          source_branch: 'improve/awesome', source_project: project,
+          target_branch: 'master', target_project: project,
+          merge_status: 'unchecked')
+      end
+
+      before do
+        off_train_mr.lock_mr!
+        # in_progress SHA is skip_merge_sha, but newrev is unexpected_sha - no match
+        off_train_mr.update_columns(in_progress_merge_commit_sha: skip_merge_sha)
+        MergeTrains::Car.insert_skip_merged_car_for(off_train_mr, maintainer)
+      end
+
+      it 'outdates the merge train pipeline' do
+        expect_next_found_instance_of(MergeTrains::Car) do |car|
+          expect(car).to receive(:outdate_pipeline)
+        end
+
+        check_status
+      end
+    end
+
+    context 'when the skip_merged car targets a different branch' do
+      let(:skip_merge_sha) { Digest::SHA1.hexdigest 'skip-merge' }
+      let(:newrev) { skip_merge_sha }
+
+      let!(:off_train_mr) do
+        create(:merge_request,
+          source_project: project,
+          target_project: project,
+          source_branch: 'fix-bug',
+          target_branch: 'other-branch')
+      end
+
+      let!(:active_merge_request) do
+        create(:merge_request, :on_train,
+          train_creator: maintainer,
+          source_branch: 'improve/awesome', source_project: project,
+          target_branch: 'master', target_project: project,
+          merge_status: 'unchecked')
+      end
+
+      before do
+        off_train_mr.lock_mr!
+        off_train_mr.update_columns(in_progress_merge_commit_sha: skip_merge_sha)
+        MergeTrains::Car.insert_skip_merged_car_for(off_train_mr, maintainer)
+      end
+
+      it 'outdates the merge train pipeline (different branch does not suppress)' do
+        expect_next_found_instance_of(MergeTrains::Car) do |car|
+          expect(car).to receive(:outdate_pipeline)
+        end
+
+        check_status
       end
     end
 
@@ -96,7 +270,7 @@ RSpec.describe MergeTrains::CheckStatusService, feature_category: :merge_trains 
             .and_call_original
         end
 
-        expect { subject }.not_to raise_error
+        expect { check_status }.not_to raise_error
       end
     end
 
@@ -108,7 +282,7 @@ RSpec.describe MergeTrains::CheckStatusService, feature_category: :merge_trains 
       it 'returns immediately without loading any Trains to check the history of' do
         expect(MergeTrains::Train).not_to receive(:new)
 
-        subject
+        check_status
       end
     end
   end

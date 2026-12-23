@@ -22,13 +22,6 @@ module EE
         action: 'executed',
         destinations: %i[redis_hll snowplow]
 
-      track_event :autocomplete,
-        name: 'i_search_advanced',
-        conditions: -> { track_search_advanced? },
-        label: 'redis_hll_counters.search.search_total_unique_counts_monthly',
-        action: 'autocomplete',
-        destinations: %i[redis_hll snowplow]
-
       track_event :show,
         name: 'i_search_paid',
         conditions: -> { track_search_paid? },
@@ -36,19 +29,12 @@ module EE
         action: 'executed',
         destinations: %i[redis_hll snowplow]
 
-      track_event :autocomplete,
-        name: 'i_search_paid',
-        conditions: -> { track_search_paid? },
-        label: 'redis_hll_counters.search.i_search_paid_monthly',
-        action: 'autocomplete',
-        destinations: %i[redis_hll snowplow]
-
       rescue_from Elastic::TimeoutError, with: :render_timeout
 
       before_action :check_search_rate_limit!, only: search_rate_limited_endpoints
       before_action :sso_enforcement_redirect, only: [:show]
       after_action :run_index_integrity_worker, only: :show, if: :no_results_for_group_or_project_blobs_advanced_search?
-      after_action :track_exact_code_search, only: %i[autocomplete show], if: :track_search_zoekt?
+      after_action :track_exact_code_search, only: :show, if: :track_search_zoekt?
     end
 
     def aggregations
@@ -64,13 +50,14 @@ module EE
         expires_in cache_for
 
         result = nil
+        @search_attempted = true
         @global_search_duration_s = Benchmark.realtime do
           result = search_service.search_aggregations.to_json
         end
 
         render json: result
 
-        record_search_apdex
+        record_search_apdex(observe_duration: false)
       else
         render json: { error: flash[:alert] }, status: :bad_request
       end
@@ -81,6 +68,18 @@ module EE
 
       render json: {
         error: e.message,
+        error_type: error_type
+      }, status: :service_unavailable
+    rescue ::Search::Zoekt::Errors::BaseError => e
+      ::Gitlab::ErrorTracking.log_exception(e, class: self.class.name)
+
+      error_type = e.class.name.demodulize.underscore
+
+      # Unlike the Elasticsearch client errors above, these carry raw backend detail -- a
+      # transport failure naming the node URL, or a namespace and replica -- so the message
+      # must not be echoed back to the client.
+      render json: {
+        error: 'Search is currently unavailable. Please try again later.',
         error_type: error_type
       }, status: :service_unavailable
     ensure
@@ -94,15 +93,6 @@ module EE
       ::Gitlab::ErrorTracking.log_exception(e, class: self.class.name)
 
       render json: ::Gitlab::Json.dump([])
-    end
-
-    override :count
-    def count
-      super
-    rescue ::Gitlab::Search::Client::ConnectionError, ::Gitlab::Search::Client::AuthorizationError => e
-      ::Gitlab::ErrorTracking.log_exception(e, class: self.class.name)
-
-      render json: {}, status: :service_unavailable
     end
 
     private
@@ -146,7 +136,9 @@ module EE
     def run_index_integrity_worker
       resource = search_service.project || search_service.group
 
-      return if ::Gitlab::ApplicationRateLimiter.throttled?(:search_index_integrity, scope: resource)
+      resource_scope = ::Gitlab::ApplicationRateLimiter.parent_scope(resource)
+
+      return if ::Gitlab::ApplicationRateLimiter.throttled?(:search_index_integrity, scope: resource_scope)
 
       if search_service.project.present?
         ::Search::ProjectIndexIntegrityWorker.perform_async(search_service.project.id)
@@ -156,10 +148,14 @@ module EE
     end
 
     override :search_params
+    # Keep doc/user/search/advanced_search.md in sync: it documents this
+    # permitted set as the canonical list of merge request search filters.
     def search_params
       super.merge(params.permit(
         :source_branch, :target_branch, :author_username,
-        not: [:source_branch, :target_branch, :author_username]
+        :created_after, :created_before, :updated_after, :updated_before,
+        assignee_ids: [],
+        not: [:source_branch, :target_branch, :author_username, { assignee_ids: [] }]
       ))
     end
 
@@ -171,7 +167,13 @@ module EE
         'meta.search.filters.target_branch' => search_params[:target_branch],
         'meta.search.filters.not_target_branch' => search_params.dig(:not, :target_branch),
         'meta.search.filters.author_username' => search_params[:author_username],
-        'meta.search.filters.not_author_username' => search_params.dig(:not, :author_username)
+        'meta.search.filters.not_author_username' => search_params.dig(:not, :author_username),
+        'meta.search.filters.assignee_ids' => search_params[:assignee_ids],
+        'meta.search.filters.not_assignee_ids' => search_params.dig(:not, :assignee_ids),
+        'meta.search.filters.created_after' => search_params[:created_after],
+        'meta.search.filters.created_before' => search_params[:created_before],
+        'meta.search.filters.updated_after' => search_params[:updated_after],
+        'meta.search.filters.updated_before' => search_params[:updated_before]
       )
     end
 

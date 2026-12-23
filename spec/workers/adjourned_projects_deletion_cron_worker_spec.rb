@@ -55,6 +55,42 @@ RSpec.describe AdjournedProjectsDeletionCronWorker, feature_category: :complianc
       end
     end
 
+    context 'when a project has no deleting user' do
+      let_it_be(:project_without_deleting_user) do
+        create(:project, marked_for_deletion_at: marked_for_deletion_at, deleting_user: nil)
+      end
+
+      let_it_be(:project_marked_for_deletion_two) do
+        create(:project, marked_for_deletion_at: marked_for_deletion_at, deleting_user: user)
+      end
+
+      it 'does not give it a delay slot' do
+        expect(AdjournedProjectDeletionWorker).to receive(:perform_in).with(0, project_without_deleting_user.id)
+        expect(AdjournedProjectDeletionWorker).to receive(:perform_in).with(0, project_marked_for_deletion_two.id)
+        expect(AdjournedProjectDeletionWorker).to receive(:perform_in).with(3, project_marked_for_deletion.id)
+
+        worker.perform
+      end
+    end
+
+    context 'when a project is already being deleted' do
+      let_it_be(:project_being_deleted) do
+        create(:project, marked_for_deletion_at: marked_for_deletion_at, deleting_user: user, pending_delete: true)
+      end
+
+      let_it_be(:project_marked_for_deletion_two) do
+        create(:project, marked_for_deletion_at: marked_for_deletion_at, deleting_user: user)
+      end
+
+      it 'does not give it a delay slot' do
+        expect(AdjournedProjectDeletionWorker).to receive(:perform_in).with(0, project_being_deleted.id)
+        expect(AdjournedProjectDeletionWorker).to receive(:perform_in).with(0, project_marked_for_deletion_two.id)
+        expect(AdjournedProjectDeletionWorker).to receive(:perform_in).with(3, project_marked_for_deletion.id)
+
+        worker.perform
+      end
+    end
+
     context 'with pending_delete project' do
       before do
         project_marked_for_deletion.update!(pending_delete: true)

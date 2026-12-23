@@ -74,7 +74,7 @@ RSpec.describe Gitlab::Cluster::LifecycleEvents do
   describe '#call' do
     let(:name) { :my_hooks }
 
-    subject { replica.send(:call, name, hooks) }
+    subject(:call_hooks) { replica.send(:call, name, hooks) }
 
     context 'when many hooks raise exception' do
       let(:hooks) do
@@ -92,7 +92,7 @@ RSpec.describe Gitlab::Cluster::LifecycleEvents do
           expect(Gitlab::ErrorTracking).to receive(:track_exception).and_call_original
           expect(replica).to receive(:warn).with('ERROR: The hook my_hooks failed with exception (RuntimeError) "Exception A".')
 
-          expect { subject }.to raise_error(described_class::FatalError, 'Exception A')
+          expect { call_hooks }.to raise_error(described_class::FatalError, 'Exception A')
         end
       end
 
@@ -108,7 +108,7 @@ RSpec.describe Gitlab::Cluster::LifecycleEvents do
           expect(Gitlab::ErrorTracking).to receive(:track_exception).twice.and_call_original
           expect(replica).to receive(:warn).twice.and_call_original
 
-          expect { subject }.not_to raise_error
+          expect { call_hooks }.not_to raise_error
         end
       end
     end

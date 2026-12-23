@@ -22,7 +22,8 @@ RSpec.describe Search::Zoekt::Settings, feature_category: :global_search do
         :zoekt_rollout_retry_interval,
         :zoekt_default_number_of_replicas,
         :zoekt_force_reindexing_percentage,
-        :zoekt_max_projects_for_legacy_search
+        :zoekt_max_projects_for_legacy_search,
+        :zoekt_initial_indexing_limit
       )
     end
 
@@ -75,6 +76,7 @@ RSpec.describe Search::Zoekt::Settings, feature_category: :global_search do
         zoekt_trigram_max
         zoekt_rollout_batch_size
         zoekt_max_projects_for_legacy_search
+        zoekt_initial_indexing_limit
       ].each do |setting|
         expect(described_class::SETTINGS[setting][:type]).to eq(:integer)
       end
@@ -117,6 +119,9 @@ RSpec.describe Search::Zoekt::Settings, feature_category: :global_search do
         )
       )
       expect(described_class::SETTINGS[:zoekt_max_restarts_15m][:input_options]).to include(min: 0)
+      expect(described_class::SETTINGS[:zoekt_initial_indexing_limit][:input_options]).to include(
+        min: 1, max: described_class::MAX_INITIAL_INDEXING_LIMIT
+      )
     end
 
     it 'defines label' do
@@ -139,6 +144,7 @@ RSpec.describe Search::Zoekt::Settings, feature_category: :global_search do
         zoekt_force_reindexing_percentage
         zoekt_max_projects_for_legacy_search
         zoekt_max_restarts_15m
+        zoekt_initial_indexing_limit
       ]
       all_labels = all_settings.map do |setting|
         described_class::SETTINGS[setting][:label].call
@@ -163,7 +169,8 @@ RSpec.describe Search::Zoekt::Settings, feature_category: :global_search do
           _('Number of replicas per namespace'),
           _('Probability of random force reindexing (percentage)'),
           _('Maximum number of projects for legacy search'),
-          _('Maximum number of process restarts within 15 minutes for nodes')
+          _('Maximum number of process restarts within 15 minutes for nodes'),
+          _('Number of pending indices to start indexing per node')
         ]
       )
     end
@@ -487,6 +494,28 @@ RSpec.describe Search::Zoekt::Settings, feature_category: :global_search do
     context 'when ApplicationSetting is not present' do
       it 'returns default value' do
         expect(max_projects_for_legacy_search).to eq(1_000)
+      end
+    end
+  end
+
+  describe '.initial_indexing_limit' do
+    subject(:initial_indexing_limit) { described_class.initial_indexing_limit }
+
+    context 'when the setting is set' do
+      let_it_be(:_) { create(:application_setting) }
+
+      before do
+        stub_ee_application_setting(zoekt_initial_indexing_limit: 5)
+      end
+
+      it 'returns the set value' do
+        expect(initial_indexing_limit).to eq(5)
+      end
+    end
+
+    context 'when ApplicationSetting is not present' do
+      it 'returns default value' do
+        expect(initial_indexing_limit).to eq(described_class::DEFAULT_INITIAL_INDEXING_LIMIT)
       end
     end
   end

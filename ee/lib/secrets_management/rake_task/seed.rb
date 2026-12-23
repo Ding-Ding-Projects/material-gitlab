@@ -35,7 +35,6 @@ module SecretsManagement
 
       def execute
         validate!
-        enable_feature_flags
         enroll!
 
         puts header
@@ -60,26 +59,6 @@ module SecretsManagement
 
         @root.add_owner(@user) unless @root.member?(@user)
       end
-
-      # rubocop:disable Gitlab/FeatureFlagWithoutActor -- rake seed helper, no actor context
-      def enable_feature_flags
-        enable_flag(:secrets_manager) unless Feature.enabled?(:secrets_manager)
-        enable_flag(:group_secrets_manager) unless Feature.enabled?(:group_secrets_manager)
-
-        unless Feature.enabled?(:secrets_manager_namespace_enrollment)
-          enable_flag(:secrets_manager_namespace_enrollment)
-        end
-
-        return if Feature.enabled?(:secrets_manager_instance_enrollment)
-
-        enable_flag(:secrets_manager_instance_enrollment)
-      end
-
-      def enable_flag(flag)
-        Feature.enable(flag)
-        puts "Enabled feature flag: #{flag}"
-      end
-      # rubocop:enable Gitlab/FeatureFlagWithoutActor
 
       # Dev-only routing: when GITLAB_SIMULATE_SAAS=1, mimic .com behavior and
       # enroll the root namespace; otherwise (the common GDK path) enroll the

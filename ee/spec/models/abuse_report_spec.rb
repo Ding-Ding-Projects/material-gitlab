@@ -27,7 +27,7 @@ RSpec.describe AbuseReport, feature_category: :insider_threat do
     let(:report) { build_stubbed(:abuse_report, reported_from_url: url) }
     let_it_be(:epic) { create(:epic, description: 'epic description') }
 
-    subject(:reported_content) { report.reported_content }
+    subject(:reported_content) { Sidekiq::Testing.inline! { report.reported_content } }
 
     context 'when reported from an epic' do
       let(:url) { Gitlab::Routing.url_helpers.group_epic_url(epic.group, epic) }

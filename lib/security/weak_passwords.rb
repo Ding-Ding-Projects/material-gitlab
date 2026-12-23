@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 module Security
   module WeakPasswords
     # These words are predictable in GitLab's specific context, and

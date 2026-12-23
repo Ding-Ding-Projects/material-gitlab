@@ -3,7 +3,6 @@
 module ComplianceManagement
   module ComplianceFramework
     class ProjectRequirementComplianceStatus < ApplicationRecord
-      include EachBatch
       include CounterAttribute
 
       belongs_to :compliance_framework, class_name: 'ComplianceManagement::Framework'
@@ -17,10 +16,12 @@ module ComplianceManagement
         inverse_of: :requirement_status
 
       validates :project_id, uniqueness: { scope: :compliance_requirement_id }
-      validates_presence_of :pass_count, :fail_count, :pending_count, :project, :namespace,
-        :compliance_requirement, :compliance_framework
+      # Presence on a belongs_to loads the record. These columns are NOT NULL with foreign keys, so
+      # validating the ids keeps referential integrity without a query per attribute on every save.
+      validates_presence_of :pass_count, :fail_count, :pending_count, :not_applicable_count, :project_id, :namespace_id,
+        :compliance_requirement_id, :compliance_framework_id
 
-      validates :pass_count, :fail_count, :pending_count,
+      validates :pass_count, :fail_count, :pending_count, :not_applicable_count,
         numericality: { only_integer: true, greater_than_or_equal_to: 0 }
       validate :validate_associations
 
@@ -55,7 +56,14 @@ module ComplianceManagement
 
       def self.find_or_create_project_and_requirement(project, requirement)
         record = for_project_and_requirement(project.id, requirement.id).first
-        return record if record.present?
+
+        if record.present?
+          # The caller already holds both records. Attaching them means a later read of these
+          # associations does not query the database again.
+          record.association(:project).target = project
+          record.association(:compliance_requirement).target = requirement
+          return record
+        end
 
         create!(
           project: project,
@@ -65,7 +73,8 @@ module ComplianceManagement
           namespace_id: project.namespace_id,
           pass_count: 0,
           fail_count: 0,
-          pending_count: 0
+          pending_count: 0,
+          not_applicable_count: 0
         )
       rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
         if e.is_a?(ActiveRecord::RecordNotUnique) ||
@@ -77,19 +86,23 @@ module ComplianceManagement
       end
 
       def self.coverage_statistics(project_ids)
+        # not_applicable_count is ignored for passed, so pass + N/A controls still pass.
         result = for_projects(project_ids)
                    .pick(
                      Arel.sql('COUNT(CASE WHEN pass_count > 0 AND fail_count = 0 AND pending_count = 0 THEN 1 END)'),
                      Arel.sql('COUNT(CASE WHEN fail_count > 0 THEN 1 END)'),
-                     Arel.sql('COUNT(CASE WHEN pending_count > 0 AND fail_count = 0 THEN 1 END)')
+                     Arel.sql('COUNT(CASE WHEN pending_count > 0 AND fail_count = 0 THEN 1 END)'),
+                     Arel.sql('COUNT(CASE WHEN not_applicable_count > 0 AND pass_count = 0 AND fail_count = 0 ' \
+                       'AND pending_count = 0 THEN 1 END)')
                    )
 
-        return { passed: 0, failed: 0, pending: 0 } if result.nil?
+        return { passed: 0, failed: 0, pending: 0, not_applicable: 0 } if result.nil?
 
         {
           passed: result[0] || 0,
           failed: result[1] || 0,
-          pending: result[2] || 0
+          pending: result[2] || 0,
+          not_applicable: result[3] || 0
         }
       end
 
@@ -108,7 +121,11 @@ module ComplianceManagement
 
       private
 
+      # Only compare foreign keys, so a counter-only save has nothing new to check.
       def validate_associations
+        return unless project_id_changed? || namespace_id_changed? ||
+          compliance_requirement_id_changed? || compliance_framework_id_changed?
+
         framework_applied_to_project
         project_belongs_to_same_namespace
         requirement_belongs_to_same_framework

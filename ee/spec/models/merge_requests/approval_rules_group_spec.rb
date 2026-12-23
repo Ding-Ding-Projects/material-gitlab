@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequests::ApprovalRulesGroup, type: :model, feature_category: :code_review_workflow do
+RSpec.describe MergeRequests::ApprovalRulesGroup, feature_category: :code_review_workflow do
   describe 'associations' do
     it { is_expected.to belong_to(:approval_rule) }
     it { is_expected.to belong_to(:group) }

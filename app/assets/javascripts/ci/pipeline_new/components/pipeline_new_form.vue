@@ -7,6 +7,7 @@ import { s__, __, n__ } from '~/locale';
 import { createAlert } from '~/alert';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import PipelineInputsForm from '~/ci/common/pipeline_inputs/pipeline_inputs_form.vue';
+import { getUrlInputValues } from '~/ci/common/pipeline_inputs/utils';
 import createPipelineMutation from '../graphql/mutations/create_pipeline.mutation.graphql';
 import getRelatedMergeRequest from '../graphql/queries/related_merge_request.query.graphql';
 import RefsDropdown from './refs_dropdown.vue';
@@ -121,6 +122,7 @@ export default {
       errorTitle: null,
       error: null,
       pipelineInputs: [],
+      urlInputValues: getUrlInputValues(),
       pipelineVariables: [],
       warnings: [],
       totalWarnings: 0,
@@ -245,7 +247,11 @@ export default {
 
 <template>
   <gl-form @submit.prevent="createPipeline">
-    <pipeline-account-verification-alert v-if="identityVerificationRequiredError" class="gl-mb-4" />
+    <pipeline-account-verification-alert
+      v-if="identityVerificationRequiredError"
+      class="gl-mb-4"
+      button-variant="default"
+    />
     <gl-alert
       v-else-if="error"
       :title="errorTitle"
@@ -323,6 +329,7 @@ export default {
       <pipeline-inputs-form
         emit-modified-only
         preselect-all-inputs
+        :url-input-values="urlInputValues"
         :project-path="projectPath"
         :query-ref="refQueryParam"
         :empty-selection-text="s__('Pipeline|Select inputs to create a new pipeline.')"

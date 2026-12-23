@@ -6,6 +6,8 @@ module Types
   class DiffRefsType < BaseObject
     graphql_name 'DiffRefs'
 
+    authorize_granular_token parent_authorizes: :read_note
+
     field :base_sha, GraphQL::Types::String, null: true,
       description: 'Merge base of the branch the comment was made on.'
     field :head_sha, GraphQL::Types::String, null: false,

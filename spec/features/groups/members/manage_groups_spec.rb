@@ -11,7 +11,6 @@ RSpec.describe 'Groups > Members > Manage groups', :js, feature_category: :group
   let_it_be(:user) { create(:user) }
 
   before do
-    stub_feature_flags(show_role_details_in_drawer: false)
     sign_in(user)
   end
 
@@ -36,7 +35,7 @@ RSpec.describe 'Groups > Members > Manage groups', :js, feature_category: :group
 
   context 'when group link exists' do
     let_it_be(:shared_with_group) { create(:group) }
-    let_it_be(:shared_group) { create(:group) }
+    let_it_be(:shared_group) { create(:group, owners: user) }
     let_it_be(:expiration_date) { 5.days.from_now.to_date }
 
     let(:additional_link_attrs) { {} }
@@ -53,7 +52,6 @@ RSpec.describe 'Groups > Members > Manage groups', :js, feature_category: :group
     before do
       group_link.update!(additional_link_attrs)
 
-      shared_group.add_owner(user)
       visit group_group_members_path(shared_group)
     end
 
@@ -70,15 +68,15 @@ RSpec.describe 'Groups > Members > Manage groups', :js, feature_category: :group
         click_button('Remove group')
       end
 
-      expect(page).not_to have_content(shared_with_group.name)
+      expect(page).to have_no_content(shared_with_group.name)
     end
 
     it 'update group to owner level' do
       click_groups_tab
 
-      page.within(first_row) do
-        select_from_listbox('Maintainer', from: 'Developer')
+      update_role_in_drawer(first_row, from: 'Developer', to: 'Maintainer')
 
+      page.within(first_row) do
         expect(page).to have_button('Maintainer')
       end
     end

@@ -6,6 +6,8 @@ module Elastic
     include Gitlab::ClassAttributes
 
     DEFAULT_THROTTLE_DELAY = 3.minutes
+    # Keeps the lease in Elastic::MigrationWorker#take_throttle_lease strictly shorter than the delay
+    MINIMUM_THROTTLE_DELAY = 2.seconds
     DEFAULT_BATCH_SIZE = 1000
     DEFAULT_MAX_ATTEMPTS = 30
 
@@ -71,6 +73,10 @@ module Elastic
       end
 
       def throttle_delay(value)
+        if value < MINIMUM_THROTTLE_DELAY
+          raise ArgumentError, "throttle_delay must be >= #{MINIMUM_THROTTLE_DELAY.inspect}, got #{value.inspect}"
+        end
+
         class_attributes[:throttle_delay] = value
       end
 

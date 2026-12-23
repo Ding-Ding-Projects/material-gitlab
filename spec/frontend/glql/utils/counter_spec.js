@@ -26,11 +26,16 @@ describe('Counter', () => {
       expect(counter.value).toBe(1);
     });
 
-    it('throws an error when exceeding max value', () => {
-      for (let i = 0; i < 20; i += 1) {
-        counter.increment();
-      }
-      expect(() => counter.increment()).toThrow('Counter exceeded max value');
+    describe('when exceeding max value', () => {
+      beforeEach(() => {
+        for (let i = 0; i < 20; i += 1) {
+          counter.increment();
+        }
+      });
+
+      it('throws an error', () => {
+        expect(() => counter.increment()).toThrow('Counter exceeded max value');
+      });
     });
   });
 

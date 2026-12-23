@@ -5,7 +5,6 @@ module DependencyProxy
     include ApplicationWorker
     include CronjobChildWorker
     include ::Packages::CleanupArtifactWorker
-    include Gitlab::Utils::StrongMemoize
 
     data_consistency :sticky
 

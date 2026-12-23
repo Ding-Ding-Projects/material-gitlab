@@ -84,6 +84,60 @@ RSpec.describe Gitlab::Graphql::Authz::BoundaryExtractors::Preloader, :request_s
       it_behaves_like 'skips preloading'
     end
 
+    context 'when a project boundary is a method that is not an association' do
+      let(:directives) { [create_directive(boundary: 'to_reference', boundary_type: 'project')] }
+
+      it_behaves_like 'skips preloading'
+    end
+
+    context 'when a project boundary is an alias of an association' do
+      # `MergeRequest#project` is `alias_method :project, :target_project`
+      let_it_be_with_reload(:merge_requests) do
+        create_list(:merge_request, 2, :skip_diff_creation, :unique_branches, source_project: project)
+      end
+
+      let(:nodes) { merge_requests }
+
+      it 'loads the aliased association and its project namespace on each node', :aggregate_failures do
+        preload
+
+        expect(nodes.map { |node| node.association(:target_project) }).to all(be_loaded)
+        expect(nodes.map { |node| node.target_project.association(:project_namespace) }).to all(be_loaded)
+      end
+
+      it 'caches the loaded boundary and project namespace records' do
+        preload
+
+        expect(boundary_cache.values).to include(project, project.project_namespace)
+      end
+
+      it 'reads the boundary namespaces of several projects in a constant number of queries' do
+        access_token
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { read_boundary_namespaces }
+
+        create_list(:project, 3, group: group).each do |other_project|
+          create(:merge_request, :skip_diff_creation, source_project: other_project)
+        end
+
+        expect { read_boundary_namespaces }.to issue_same_number_of_queries_as(control)
+      end
+
+      # Loads the merge requests with `target_project` and without its namespace, as
+      # `MergeRequests::LookAheadPreloads` does, preloads their boundaries and reads
+      # each boundary's namespace, as the granular scope check does.
+      def read_boundary_namespaces
+        records = MergeRequest.preload(:target_project).to_a
+
+        described_class.preload_boundaries(type, records, context)
+
+        records.map do |record|
+          boundary = Gitlab::Graphql::Authz::BoundaryExtractor.new(directives, object: record, arguments: nil).extract
+          ::Authz::Boundary.for(boundary.first).namespace
+        end
+      end
+    end
+
     context 'when the directives resolve a project boundary' do
       it 'loads the boundary and its project namespace on each node' do
         preload
@@ -162,6 +216,18 @@ RSpec.describe Gitlab::Graphql::Authz::BoundaryExtractors::Preloader, :request_s
     end
 
     context 'with a granular token' do
+      it 'does not preload root namespace enforcement' do
+        expect(::Authz::Tokens::EnforcementCache).not_to receive(:new)
+
+        preload
+      end
+    end
+
+    context 'with a legacy OAuth access token' do
+      let(:access_token) { create(:oauth_access_token) }
+
+      it_behaves_like 'skips preloading'
+
       it 'does not preload root namespace enforcement' do
         expect(::Authz::Tokens::EnforcementCache).not_to receive(:new)
 

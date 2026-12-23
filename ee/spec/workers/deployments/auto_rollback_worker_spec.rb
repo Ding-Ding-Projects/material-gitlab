@@ -8,7 +8,7 @@ RSpec.describe Deployments::AutoRollbackWorker, feature_category: :continuous_de
   let(:worker) { described_class.new }
 
   describe '#perform' do
-    subject { worker.perform(environment_id) }
+    subject(:perform) { worker.perform(environment_id) }
 
     let(:environment_id) { environment.id }
 
@@ -17,7 +17,7 @@ RSpec.describe Deployments::AutoRollbackWorker, feature_category: :continuous_de
         expect(service).to receive(:execute).with(environment)
       end
 
-      subject
+      perform
     end
 
     context 'when an environment does not exist' do
@@ -26,7 +26,7 @@ RSpec.describe Deployments::AutoRollbackWorker, feature_category: :continuous_de
       it 'does not execute the rollback service' do
         expect(Deployments::AutoRollbackService).not_to receive(:new)
 
-        subject
+        perform
       end
     end
   end

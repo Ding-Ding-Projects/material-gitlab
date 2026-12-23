@@ -36,7 +36,7 @@ describe('TimelineEventsTab', () => {
       provide: {
         fullPath: 'group/project',
         issuableId: '1',
-        canUpdateTimelineEvent: true,
+        canCreateTimelineEvent: true,
         ...provide,
       },
       apolloProvider: mockApollo,
@@ -126,36 +126,49 @@ describe('TimelineEventsTab', () => {
       await waitForPromises();
     });
 
-    it('should show a button when user can update', () => {
-      expect(findAddEventButton().exists()).toBe(true);
+    describe('when user can create timeline events', () => {
+      it('should show a button', () => {
+        expect(findAddEventButton().exists()).toBe(true);
+      });
     });
 
-    it('should not show a button when user cannot update', () => {
-      mountComponent({
-        mockApollo: createMockApolloProvider(emptyResponse),
-        provide: { canUpdateTimelineEvent: false },
+    describe('when user cannot create timeline events', () => {
+      beforeEach(() => {
+        mountComponent({
+          mockApollo: createMockApolloProvider(emptyResponse),
+          provide: { canCreateTimelineEvent: false },
+        });
       });
 
-      expect(findAddEventButton().exists()).toBe(false);
+      it('should not show a button', () => {
+        expect(findAddEventButton().exists()).toBe(false);
+      });
     });
 
     it('should not show a form by default', () => {
       expect(findCreateTimelineEvent().exists()).toBe(false);
     });
 
-    it('should show a form when button is clicked', async () => {
-      await findAddEventButton().trigger('click');
+    describe('when button is clicked', () => {
+      beforeEach(async () => {
+        await findAddEventButton().trigger('click');
+      });
 
-      expect(findCreateTimelineEvent().exists()).toBe(true);
+      it('should show a form', () => {
+        expect(findCreateTimelineEvent().exists()).toBe(true);
+      });
     });
 
-    it('should hide the form when the hide event is emitted', async () => {
-      // open the form
-      await findAddEventButton().trigger('click');
+    describe('when the hide event is emitted', () => {
+      beforeEach(async () => {
+        await findAddEventButton().trigger('click');
 
-      await findCreateTimelineEvent().vm.$emit('hide-new-timeline-events-form');
+        await findCreateTimelineEvent().vm.$emit('hide-new-timeline-events-form');
+      });
 
-      expect(findCreateTimelineEvent().exists()).toBe(false);
+      it('should hide the form', () => {
+        expect(findCreateTimelineEvent().exists()).toBe(false);
+      });
     });
   });
 });

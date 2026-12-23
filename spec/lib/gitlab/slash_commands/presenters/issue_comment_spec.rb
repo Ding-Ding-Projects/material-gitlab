@@ -10,14 +10,14 @@ RSpec.describe Gitlab::SlashCommands::Presenters::IssueComment do
   let(:author) { note.author }
 
   describe '#present' do
-    let(:attachment) { subject[:attachments].first }
+    let(:attachment) { message[:attachments].first }
 
-    subject { described_class.new(note).present }
+    subject(:message) { described_class.new(note).present }
 
     it { is_expected.to be_a(Hash) }
 
     it 'sets ephemeral response type' do
-      expect(subject[:response_type]).to be(:ephemeral)
+      expect(message[:response_type]).to be(:ephemeral)
     end
 
     it 'sets the title' do

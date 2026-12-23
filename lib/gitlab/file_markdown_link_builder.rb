@@ -7,7 +7,8 @@ module Gitlab
     include FileTypeDetection
 
     def markdown_link
-      return unless name = markdown_name
+      name = markdown_name
+      return unless name
 
       markdown = "[#{name.gsub(']', '\\]')}](#{secure_url})"
       markdown = "!#{markdown}" if embeddable? || dangerous_embeddable?

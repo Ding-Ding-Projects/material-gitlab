@@ -17,10 +17,10 @@ RSpec.describe Sidebars::Groups::SuperSidebarPanel, feature_category: :navigatio
     )
   end
 
-  subject { described_class.new(context) }
+  subject(:panel) { described_class.new(context) }
 
   it 'implements #super_sidebar_context_header' do
-    expect(subject.super_sidebar_context_header).to eq(_('Group'))
+    expect(panel.super_sidebar_context_header).to eq(_('Group'))
   end
 
   describe '#renderable_menus' do
@@ -46,7 +46,7 @@ RSpec.describe Sidebars::Groups::SuperSidebarPanel, feature_category: :navigatio
     end
 
     it "is exposed as a renderable menu" do
-      expect(subject.instance_variable_get(:@menus).map(&:class)).to include(*category_menu)
+      expect(panel.instance_variable_get(:@menus).map(&:class)).to include(*category_menu)
     end
   end
 
@@ -59,12 +59,12 @@ RSpec.describe Sidebars::Groups::SuperSidebarPanel, feature_category: :navigatio
       end
 
       it 'includes ObservabilityMenu' do
-        menu_classes = subject.instance_variable_get(:@menus).map(&:class)
+        menu_classes = panel.instance_variable_get(:@menus).map(&:class)
         expect(menu_classes).to include(Sidebars::Groups::SuperSidebarMenus::ObservabilityMenu)
       end
 
       it 'adds ObservabilityMenu after AnalyzeMenu' do
-        menus = subject.instance_variable_get(:@menus).map(&:class)
+        menus = panel.instance_variable_get(:@menus).map(&:class)
         analyze_index = menus.index(Sidebars::Groups::SuperSidebarMenus::AnalyzeMenu)
         observability_index = menus.index(Sidebars::Groups::SuperSidebarMenus::ObservabilityMenu)
 
@@ -77,11 +77,11 @@ RSpec.describe Sidebars::Groups::SuperSidebarPanel, feature_category: :navigatio
         end
         expect(::Feature).to receive(:enabled?).with(:observability_sass_features, group).and_return(true)
 
-        subject.configure_menus
+        panel.configure_menus
       end
 
       it 'adds the ObservabilityMenu instance to menus' do
-        observability_menu = subject.instance_variable_get(:@menus).find do |menu|
+        observability_menu = panel.instance_variable_get(:@menus).find do |menu|
           menu.is_a?(Sidebars::Groups::SuperSidebarMenus::ObservabilityMenu)
         end
 
@@ -95,7 +95,7 @@ RSpec.describe Sidebars::Groups::SuperSidebarPanel, feature_category: :navigatio
       end
 
       it 'does not include ObservabilityMenu' do
-        menu_classes = subject.instance_variable_get(:@menus).map(&:class)
+        menu_classes = panel.instance_variable_get(:@menus).map(&:class)
         expect(menu_classes).not_to include(Sidebars::Groups::SuperSidebarMenus::ObservabilityMenu)
       end
     end

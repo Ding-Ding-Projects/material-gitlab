@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Dora::DeploymentFrequencyMetric do
+RSpec.describe Dora::DeploymentFrequencyMetric, feature_category: :devops_reports do
   describe '#data_queries' do
-    subject { described_class.new(environment, date.to_date).data_queries }
+    subject(:data_queries) { described_class.new(environment, date.to_date).data_queries }
 
     let_it_be(:project) { create(:project, :repository) }
     let_it_be(:environment) { create(:environment, project: project) }
@@ -26,8 +26,8 @@ RSpec.describe Dora::DeploymentFrequencyMetric do
       create(:deployment, :success, environment: environment, finished_at: date + 1.day) # different day
       create(:deployment, :success, finished_at: date + 1.day) # different environment
 
-      expect(subject.size).to eq 1
-      expect(Deployment.connection.execute(subject[:deployment_frequency]).first['count']).to be 3
+      expect(data_queries.size).to eq 1
+      expect(Deployment.connection.execute(data_queries[:deployment_frequency]).first['count']).to be 3
     end
   end
 end

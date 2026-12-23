@@ -104,7 +104,9 @@ RSpec.describe Llm::BaseService, feature_category: :ai_abstraction_layer do
 
     context 'when user has access to AI features as a non-member' do
       before do
-        allow(user).to receive(:allowed_to_use?).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+        end
       end
 
       it_behaves_like 'authorizing a resource'
@@ -112,7 +114,9 @@ RSpec.describe Llm::BaseService, feature_category: :ai_abstraction_layer do
 
     context 'when user has access as a member' do
       before do
-        allow(user).to receive(:allowed_to_use?).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+        end
       end
 
       context 'when ai_global_switch feature flag is not enabled' do
@@ -125,7 +129,9 @@ RSpec.describe Llm::BaseService, feature_category: :ai_abstraction_layer do
 
       context 'when experimental features are disabled for the group' do
         before do
-          allow(user).to receive(:allowed_to_use?).and_return(false)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:allowed_to_use?).and_return(false)
+          end
         end
 
         include_context 'with experiment features disabled for group'
@@ -134,7 +140,9 @@ RSpec.describe Llm::BaseService, feature_category: :ai_abstraction_layer do
 
         context 'when feature is in ga' do
           before do
-            allow(user).to receive(:allowed_to_use?).and_return(true)
+            allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+              allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+            end
 
             stub_const('::Gitlab::Llm::Utils::AiFeaturesCatalogue::LIST',
               { action_name => { self_managed: false, maturity: :ga } })
@@ -188,7 +196,9 @@ RSpec.describe Llm::BaseService, feature_category: :ai_abstraction_layer do
 
     context 'when user has access' do
       before do
-        allow(user).to receive(:allowed_to_use?).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+        end
       end
 
       it_behaves_like 'authorizing a resource'

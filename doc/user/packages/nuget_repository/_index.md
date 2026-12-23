@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: NuGet packages in the package registry
 ---
 
@@ -339,7 +339,6 @@ When publishing packages:
   consecutive upload is saved as a separate file. When installing a package,
   GitLab serves the most recent file.
 - Most uploaded packages should be immediately visible in the **Package registry** page. A few packages might take up to 10 minutes before they are visible if they need to be processed in the background.
-  a package.
 
 ### With NuGet CLI
 
@@ -556,8 +555,11 @@ To prevent group members and users from publishing duplicate NuGet packages, tur
 1. In the **NuGet** row of the **Duplicate packages** table, turn off the **Allow duplicates** toggle.
 1. Optional. In the **Exceptions** text box, enter a regular expression that matches the names and versions of packages to allow.
 
+> [!note]
+> If **Allow duplicates** is turned on, you can specify package names and versions that should not have duplicates in the **Exceptions** text box.
+
 You can also turn off duplicate NuGet packages with the
-`nuget_duplicates_allowed` setting in the [GraphQL API](../../../api/graphql/reference/_index.md#packagesettings).
+`nuget_duplicates_allowed` setting in the [GraphQL API](../../../api/graphql/reference/objects.md#packagesettings).
 
 > [!warning]
 > If the `.nuspec` file is not located in the root of the package
@@ -733,7 +735,7 @@ can push symbol files.
 
 To use the symbol server:
 
-1. Enable the `nuget_symbol_server_enabled` namespace setting with the [GraphQL API](../../../api/graphql/reference/_index.md#packagesettings).
+1. Enable the `nuget_symbol_server_enabled` namespace setting with the [GraphQL API](../../../api/graphql/reference/objects.md#packagesettings).
 1. Configure your debugger to use the symbol server.
 
 For example, to configure Visual Studio as your debugger:

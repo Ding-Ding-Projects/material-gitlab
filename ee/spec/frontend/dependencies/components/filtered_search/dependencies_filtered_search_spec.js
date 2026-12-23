@@ -1,6 +1,6 @@
 import { shallowMount } from '@vue/test-utils';
 import { GlFilteredSearch } from '@gitlab/ui';
-import { markRaw } from 'vue';
+import { nextTick } from 'vue';
 import DependenciesFilteredSearch from 'ee/dependencies/components/filtered_search/dependencies_filtered_search.vue';
 import ComponentToken from 'ee/dependencies/components/filtered_search/tokens/component_token.vue';
 import createStore from 'ee/dependencies/store';
@@ -13,7 +13,7 @@ describe('DependenciesFilteredSearch', () => {
     title: 'Component',
     type: 'component_names',
     multiSelect: true,
-    token: markRaw(ComponentToken),
+    token: ComponentToken,
   };
 
   const defaultPropsData = {
@@ -73,6 +73,76 @@ describe('DependenciesFilteredSearch', () => {
       );
     });
 
+    describe('appliedTrackedRefs', () => {
+      const malwareToken = {
+        title: 'Malware',
+        type: 'malware',
+        multiSelect: false,
+        token: {},
+      };
+      const activityToken = {
+        title: 'Activity',
+        type: 'component_activity',
+        multiSelect: false,
+        token: {},
+      };
+      const refScopedTokens = [defaultToken, malwareToken, activityToken];
+
+      const mainRef = { id: 'gid://gitlab/Security::ProjectTrackedContext/1', name: 'main' };
+      const featureRef = { id: 'gid://gitlab/Security::ProjectTrackedContext/2', name: 'feature' };
+
+      const findTokenByType = (type) =>
+        findFilteredSearch()
+          .props('availableTokens')
+          .find((token) => token.type === type);
+
+      const getAppliedTrackedRefs = (type) => findTokenByType(type).appliedTrackedRefs;
+
+      const setTrackedRefFilter = (trackedRefIds) => {
+        store.state.searchFilterParameters = trackedRefIds ? { trackedRefIds } : {};
+      };
+
+      const createWithRefScopedTokens = () =>
+        createComponent({ props: { tokens: refScopedTokens } });
+
+      describe.each(['malware', 'component_activity'])('for the %s token', (type) => {
+        describe.each([
+          ['no ref filter is applied', undefined, []],
+          ['a single ref is applied', [mainRef], [mainRef]],
+          ['all tracked refs are applied', ['ALL'], ['ALL']],
+          ['a ref is applied next to all tracked refs', ['ALL', featureRef], ['ALL', featureRef]],
+        ])('when %s', (name, applied, expected) => {
+          beforeEach(() => {
+            setTrackedRefFilter(applied);
+            createWithRefScopedTokens();
+          });
+
+          it('passes the refs the token needs', () => {
+            expect(getAppliedTrackedRefs(type)).toEqual(expected);
+          });
+        });
+
+        describe('when the applied refs change', () => {
+          beforeEach(async () => {
+            createWithRefScopedTokens();
+            setTrackedRefFilter([featureRef]);
+            await nextTick();
+          });
+
+          it('updates', () => {
+            expect(getAppliedTrackedRefs(type)).toEqual([featureRef]);
+          });
+        });
+      });
+
+      it('is not passed to a token whose options do not depend on the refs', () => {
+        createWithRefScopedTokens();
+
+        expect(findTokenByType('component_names')).not.toHaveProperty('appliedTrackedRefs');
+        expect(findTokenByType('component_names')).toMatchObject(defaultToken);
+      });
+    });
+
     it('passes the value prop', () => {
       const value = [{ type: 'trackedRefIds', value: { data: [{ id: '1', name: 'main' }] } }];
       createComponent({ props: { value } });
@@ -91,15 +161,20 @@ describe('DependenciesFilteredSearch', () => {
         expect(store.dispatch).toHaveBeenCalledWith('fetchDependenciesViaGraphQL');
       });
 
-      it('dispatches the "fetchDependencies" Vuex action when namespaceType is group', () => {
-        createComponent({ namespaceType: 'group' });
-        expect(store.dispatch).not.toHaveBeenCalled();
+      describe('when namespaceType is group', () => {
+        beforeEach(() => {
+          createComponent({ namespaceType: 'group' });
+        });
 
-        const filterPayload = [{ type: 'license', value: { data: ['MIT'] } }];
-        findFilteredSearch().vm.$emit('submit', filterPayload);
+        it('dispatches the "fetchDependencies" Vuex action', () => {
+          expect(store.dispatch).not.toHaveBeenCalled();
 
-        expect(store.dispatch).toHaveBeenCalledWith('fetchDependencies', {
-          page: 1,
+          const filterPayload = [{ type: 'license', value: { data: ['MIT'] } }];
+          findFilteredSearch().vm.$emit('submit', filterPayload);
+
+          expect(store.dispatch).toHaveBeenCalledWith('fetchDependencies', {
+            page: 1,
+          });
         });
       });
     });

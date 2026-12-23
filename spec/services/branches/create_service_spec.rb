@@ -9,15 +9,15 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
   let_it_be(:user) { create(:user) }
 
   describe '#bulk_create' do
-    subject { service.bulk_create(branches) }
+    subject(:bulk_create) { service.bulk_create(branches) }
 
     let_it_be(:project) { create(:project, :custom_repo, files: { 'foo/a.txt' => 'foo' }) }
 
     let(:branches) { { 'branch' => project.default_branch, 'another_branch' => project.default_branch } }
 
     it 'creates two branches' do
-      expect(subject[:status]).to eq(:success)
-      expect(subject[:branches].map(&:name)).to match_array(%w[branch another_branch])
+      expect(bulk_create[:status]).to eq(:success)
+      expect(bulk_create[:branches].map(&:name)).to match_array(%w[branch another_branch])
 
       expect(project.repository.branch_exists?('branch')).to be_truthy
       expect(project.repository.branch_exists?('another_branch')).to be_truthy
@@ -27,8 +27,8 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
       let(:branches) { {} }
 
       it 'is successful' do
-        expect(subject[:status]).to eq(:success)
-        expect(subject[:branches]).to eq([])
+        expect(bulk_create[:status]).to eq(:success)
+        expect(bulk_create[:branches]).to eq([])
       end
     end
 
@@ -42,8 +42,8 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
       it 'returns an error with a reference name' do
         err_msg = 'Failed to create branch \'new-feature\': invalid reference name \'unknown\''
 
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to match_array([err_msg])
+        expect(bulk_create[:status]).to eq(:error)
+        expect(bulk_create[:message]).to match_array([err_msg])
       end
     end
 
@@ -51,8 +51,8 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
       let(:branches) { { project.default_branch => project.default_branch } }
 
       it 'returns an error' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to match_array(['Branch already exists'])
+        expect(bulk_create[:status]).to eq(:error)
+        expect(bulk_create[:message]).to match_array(['Branch already exists'])
       end
     end
 
@@ -73,8 +73,8 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
           ref: project.default_branch
         )
 
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to match_array([error_message])
+        expect(bulk_create[:status]).to eq(:error)
+        expect(bulk_create[:message]).to match_array([error_message])
       end
     end
 
@@ -94,8 +94,8 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
           raise_on_invalid_ref: true
         ).and_raise(Gitlab::Git::Repository::InvalidRef)
 
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to match_array(
+        expect(bulk_create[:status]).to eq(:error)
+        expect(bulk_create[:message]).to match_array(
           [
             'Branch already exists',
             'Branch name is invalid',
@@ -114,7 +114,7 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
       it 'does not trigger Redis recreation' do
         project.repository.expire_branches_cache
 
-        control = RedisCommands::Recorder.new(pattern: ':branch_names:') { subject }
+        control = RedisCommands::Recorder.new(pattern: ':branch_names:') { bulk_create }
 
         expect(control).not_to exceed_redis_command_calls_limit(:sadd, 1)
       end
@@ -129,7 +129,7 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
       it 'triggers branch cache expiration only once' do
         expect(project.repository).to receive(:expire_branches_cache).once
 
-        subject
+        bulk_create
       end
 
       context 'when branches were not added' do
@@ -138,13 +138,65 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
         it 'does not trigger branch expiration' do
           expect(project.repository).not_to receive(:expire_branches_cache)
 
-          subject
+          bulk_create
         end
       end
     end
   end
 
   describe '#execute' do
+    context 'when creating a branch with skip_ci' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:project) { create(:project, :repository) }
+      let(:branch_name) { 'new-feature' }
+
+      after do
+        next unless project.repository.branch_exists?(branch_name)
+
+        project.repository.delete_branch(branch_name)
+        project.repository.expire_branches_cache
+      end
+
+      where(:skip_ci) do
+        [true, false]
+      end
+
+      with_them do
+        it 'passes skip_ci to the repository when creating the branch' do
+          expect(project.repository).to receive(:add_branch).with(
+            user,
+            branch_name,
+            project.default_branch,
+            expire_cache: true,
+            skip_ci: skip_ci,
+            raise_on_invalid_ref: true
+          ).and_call_original
+
+          result = service.execute(branch_name, project.default_branch, skip_ci: skip_ci)
+
+          expect(result[:status]).to eq(:success)
+        end
+      end
+
+      context 'when skip_ci is omitted' do
+        it 'does not skip CI by default when creating the branch' do
+          expect(project.repository).to receive(:add_branch).with(
+            user,
+            branch_name,
+            project.default_branch,
+            expire_cache: true,
+            skip_ci: false,
+            raise_on_invalid_ref: true
+          ).and_call_original
+
+          result = service.execute(branch_name, project.default_branch)
+
+          expect(result[:status]).to eq(:success)
+        end
+      end
+    end
+
     context 'when repository is empty' do
       it 'creates master branch' do
         result = service.execute('my-feature', project.default_branch)
@@ -158,6 +210,24 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
         service.execute('another-feature', project.default_branch)
 
         expect(project.repository.branch_exists?('another-feature')).to be_truthy
+      end
+
+      context 'when the user cannot push the initial commit' do
+        let(:project) { create(:project_empty_repo) }
+        let(:error_message) { 'You cannot push the initial commit because the default branch is protected.' }
+
+        before do
+          allow(project.repository).to receive(:create_file)
+            .and_raise(Gitlab::Git::PreReceiveError.new(fallback_message: error_message))
+        end
+
+        it 'returns an error without creating the default branch' do
+          result = service.execute('my-feature', project.default_branch_or_main)
+
+          expect(result[:status]).to eq(:error)
+          expect(result[:message]).to eq(error_message)
+          expect(project.repository.branch_exists?(project.default_branch_or_main)).to be_falsey
+        end
       end
     end
 

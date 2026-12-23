@@ -1,9 +1,8 @@
 <script>
 import { GlLoadingIcon, GlSprintf } from '@gitlab/ui';
 import { isEmpty } from 'lodash-es';
+import { capitalizeFirstCharacter } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import { parseAllowDenyLicenseList } from 'ee/security_orchestration/components/policy_editor/utils';
 import { APPROVAL_POLICY_TYPE } from 'ee/security_orchestration/components/constants';
 import { fromYaml } from 'ee/security_orchestration/components/utils';
@@ -27,13 +26,9 @@ import Settings from './policy_settings.vue';
 import { humanizeRules, mapApproversToArray } from './utils';
 
 export default {
+  name: 'ScanResultDetailsDrawer',
   i18n: {
-    botActionText: s__('SecurityOrchestration|Send a bot message when the conditions match.'),
-    approvalsSubheader: s__('SecurityOrchestration|If any of the following occur:'),
-    fallbackTitle: s__('SecurityOrchestration|Fallback behavior in case of policy failure'),
-    loadingApprovers: s__('SecurityOrchestration|Loading approvers...'),
     summary: SUMMARY_TITLE,
-    scanResult: s__('SecurityOrchestration|Merge request approval'),
   },
   components: {
     DenyAllowViewList,
@@ -49,7 +44,6 @@ export default {
     PolicyExceptions,
     Settings,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     policy: {
       type: Object,
@@ -141,7 +135,7 @@ export default {
       return hasMalwareBlockingEnabled(this.parsedYaml?.rules || []);
     },
     showMalwareBlockingAlert() {
-      return Boolean(this.glFeatures?.securityPoliciesMalwareAttribute) && this.hasMaliciousRule;
+      return this.hasMaliciousRule;
     },
   },
   methods: {
@@ -170,7 +164,7 @@ export default {
     :description="description"
     :policy="policy"
     :policy-scope="policyScope"
-    :type="$options.i18n.scanResult"
+    :type="s__('SecurityOrchestration|Merge request approval')"
     :show-policy-scope="showPolicyScope"
     :show-status="showStatus"
   >
@@ -178,7 +172,9 @@ export default {
       <info-row data-testid="policy-summary" :label="$options.i18n.summary">
         <div v-if="loadingDetails && !actionApprovers.length" class="gl-mb-2">
           <gl-loading-icon size="sm" inline />
-          <span class="gl-ml-2 gl-text-subtle">{{ $options.i18n.loadingApprovers }}</span>
+          <span class="gl-ml-2 gl-text-subtle">{{
+            s__('SecurityOrchestration|Loading approvers...')
+          }}</span>
         </div>
         <template v-else>
           <approvals
@@ -193,7 +189,7 @@ export default {
         </template>
 
         <div v-if="shouldRenderBotMessage" class="gl-mt-2" data-testid="policy-bot-message">
-          {{ $options.i18n.botActionText }}
+          {{ s__('SecurityOrchestration|Send a bot message when the conditions match.') }}
         </div>
 
         <malware-blocking-alert v-if="showMalwareBlockingAlert" class="gl-mt-4" />
@@ -203,7 +199,7 @@ export default {
           data-testid="approvals-subheader"
           class="gl-mb-0 gl-mt-6 gl-block"
         >
-          {{ $options.i18n.approvalsSubheader }}
+          {{ s__('SecurityOrchestration|If any of the following occur:') }}
         </p>
 
         <div
@@ -285,13 +281,13 @@ export default {
     <template #additional-details>
       <info-row
         v-show="fallbackBehaviorText"
-        :label="$options.i18n.fallbackTitle"
+        :label="s__('SecurityOrchestration|Fallback behavior in case of policy failure')"
         data-testid="fallback-details"
       >
         {{ fallbackBehaviorText }}
       </info-row>
       <edge-case-settings v-if="hasEdgeCaseSettings" :settings="edgeCaseSettings" />
-      <slot name="additional-details"></slot>
+      <slot name="additional-details" />
     </template>
   </drawer-layout>
 </template>

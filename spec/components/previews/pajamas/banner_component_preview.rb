@@ -19,7 +19,7 @@ module Pajamas
         button_link: "#",
         svg_path: "illustrations/devops-sm.svg",
         variant: variant
-      )) do |c|
+      )) do |_c|
         content_tag :p, content
       end
     end

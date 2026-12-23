@@ -2,6 +2,7 @@
 
 class Groups::GroupLinksController < Groups::ApplicationController
   before_action :authorize_admin_group!
+  before_action :check_group_link_rate_limit!, only: [:update, :destroy]
   before_action :group_link, only: [:update, :destroy]
 
   feature_category :groups_and_projects
@@ -20,22 +21,35 @@ class Groups::GroupLinksController < Groups::ApplicationController
   end
 
   def destroy
-    Groups::GroupLinks::DestroyService.new(group, current_user).execute(@group_link)
+    result = Groups::GroupLinks::DestroyService.new(group, current_user).execute(@group_link)
+    error = result.is_a?(Hash) && result[:status] == :error
 
     respond_to do |format|
       format.html do
-        redirect_to(
-          group_group_members_path(group),
-          status: :found,
-          notice: s_('InviteMembersModal|Group invite removed. ' \
-            'It might take a few minutes for the changes to user access levels to take effect.')
-        )
+        if error
+          redirect_to(
+            group_group_members_path(group),
+            status: :found,
+            alert: _('The group link could not be removed.')
+          )
+        else
+          redirect_to(
+            group_group_members_path(group),
+            status: :found,
+            notice: s_('InviteMembersModal|Group invite removed. ' \
+              'It might take a few minutes for the changes to user access levels to take effect.')
+          )
+        end
       end
-      format.js { head :ok }
+      format.js { head(error ? :not_found : :ok) }
     end
   end
 
   private
+
+  def check_group_link_rate_limit!
+    check_rate_limit!(:group_link_mutation, scope: { user: current_user })
+  end
 
   def group_link
     @group_link ||= group.shared_with_group_links.find(params.permit(:id)[:id])

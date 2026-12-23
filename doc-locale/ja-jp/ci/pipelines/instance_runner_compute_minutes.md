@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab.comおよびGitLab Self-ManagedのインスタンスRunnerのコンピューティング時間、購入、使用状況の追跡、クォータ管理。
 title: インスタンスRunnerのコンピューティング使用量
 ---
@@ -65,7 +65,7 @@ GitLab.comのインスタンスRunnerは、インスタンスがGitLabによっ�
 
 ### グループの使用状況の表示 {#view-usage-for-a-group}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 

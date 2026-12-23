@@ -20,20 +20,5 @@ RSpec.describe "User creates merge request approval policy", :js, feature_catego
     sign_in(owner)
   end
 
-  context 'with quarantine', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3375' do
-    it_behaves_like 'creating merge request approval policy with valid properties'
-  end
-
-  context 'with quarantine', quarantine: {
-    issue: [
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3359',
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3394',
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3358',
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3357',
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3300',
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/5471'
-    ]
-  } do
-    it_behaves_like 'creating merge request approval policy with invalid properties'
-  end
+  it_behaves_like 'creating merge request approval policy with valid properties'
 end

@@ -11,6 +11,7 @@ module Mutations
 
         include ::AuditEvents::Changes
         include ::AuditEvents::LegacyDestinationSyncHelper
+        include ::Mutations::AuditEvents::DestinationRateLimitable
 
         UPDATE_EVENT_NAME = 'amazon_s3_configuration_updated'
         AUDIT_EVENT_COLUMNS = [:access_key_xid, :secret_access_key, :bucket_name, :aws_region, :name, :active].freeze
@@ -51,6 +52,7 @@ module Mutations
           id:, access_key_xid: nil, secret_access_key: nil, bucket_name: nil, aws_region: nil, name: nil, active: nil
         )
           config = authorized_find!(id: id)
+          return destination_rate_limited_response if destination_rate_limited?
 
           config_attributes = {
             access_key_xid: access_key_xid,

@@ -12,14 +12,14 @@ RSpec.describe GitlabSchema.types['BlockingMergeRequests'], feature_category: :c
   it { expect(described_class).to have_graphql_fields(fields) }
 
   describe 'fields' do
-    let(:merge_request) { create(:merge_request) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation) }
     let(:current_user) { merge_request.target_project.first_owner }
 
-    let_it_be(:mr_to_ignore) { create(:merge_request) }
-    let_it_be(:mr_to_add) { create(:merge_request) }
-    let_it_be(:mr_to_keep) { create(:merge_request) }
-    let_it_be(:mr_to_del) { create(:merge_request) }
-    let_it_be(:hidden_mr) { create(:merge_request) }
+    let_it_be(:mr_to_ignore) { create(:merge_request, :skip_diff_creation) }
+    let_it_be(:mr_to_add) { create(:merge_request, :skip_diff_creation) }
+    let_it_be(:mr_to_keep) { create(:merge_request, :skip_diff_creation) }
+    let_it_be(:mr_to_del) { create(:merge_request, :skip_diff_creation) }
+    let_it_be(:hidden_mr) { create(:merge_request, :skip_diff_creation) }
 
     let(:query) do
       %(

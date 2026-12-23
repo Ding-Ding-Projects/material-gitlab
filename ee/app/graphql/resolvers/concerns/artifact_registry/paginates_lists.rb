@@ -4,6 +4,10 @@ module ArtifactRegistry
   module PaginatesLists
     extend ActiveSupport::Concern
 
+    # Caps both the outbound page size a connection field requests and the per-operation
+    # `FieldCallCount` fan-out budget, so the two stay in step across the resolver family.
+    MAX_PAGE_SIZE = 20
+
     def artifact_registry_pagination(first: nil, last: nil, before: nil, after: nil)
       raise ::Gitlab::Graphql::Errors::ArgumentError, '`last` requires `before`' if last && before.blank?
 
@@ -13,14 +17,14 @@ module ArtifactRegistry
       }.compact
     end
 
-    def artifact_registry_connection(page)
-      ::Gitlab::Graphql::ExternallyPaginatedArray.new(
-        page.prev_cursor,
-        page.next_cursor,
-        *page.nodes,
-        has_next_page: page.next_cursor.present?,
-        has_previous_page: page.prev_cursor.present?
-      )
+    def artifact_registry_connection(page, nodes: page.nodes, with_permissions: false)
+      args = [page.prev_cursor, page.next_cursor, *nodes]
+      options = { has_next_page: page.next_cursor.present?, has_previous_page: page.prev_cursor.present? }
+
+      return ::Gitlab::Graphql::ExternallyPaginatedArray.new(*args, **options) unless with_permissions
+
+      # The page's permissions ride along even when nil, so the block reports the read that did not ask.
+      ::Gitlab::Graphql::ArtifactRegistry::RepositoriesPage.new(*args, **options, permissions: page.permissions)
     end
 
     private

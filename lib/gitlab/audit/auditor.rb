@@ -107,11 +107,11 @@ module Gitlab
 
       def log_events_and_stream(events)
         log_authentication_event
-        new_audit_events = log_to_new_tables(events, @name)
+        persisted_events = persist_events(events, @name)
 
-        # Prefer the persisted scoped events so the file log carries the id column.
-        # Falls back to the in-memory events when the scoped write failed.
-        log_to_file_and_stream(new_audit_events.presence || events)
+        # Prefer the persisted events so the file log carries the id column.
+        # Falls back to the in-memory events when the write failed.
+        log_to_file_and_stream(persisted_events.presence || events)
       end
 
       def log_to_file_and_stream(events)
@@ -201,6 +201,11 @@ module Gitlab
       # as the author (so author_id stays correct) and remember the human so it
       # can be recorded in the event details.
       def resolve_author(author)
+        if author.is_a?(::Gitlab::Audit::CompositeIdentityAuthor)
+          @human_author = author.human_author
+          return author
+        end
+
         return author unless author.is_a?(::User)
 
         actor = ::Gitlab::Auth::Identity.resolve_composite_identity_actor(author)
@@ -209,6 +214,15 @@ module Gitlab
 
         @human_author = author
         ::Gitlab::Audit::CompositeIdentityAuthor.new(actor, human_author: author)
+      end
+
+      def apply_composite_identity(event)
+        return event unless @human_author && event.author_id == @human_author.id
+
+        event.assign_author(@author)
+        event.details = event.details.merge(human_author_details)
+
+        event
       end
 
       def human_author_details

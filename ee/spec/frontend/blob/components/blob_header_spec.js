@@ -36,22 +36,13 @@ describe('EE Blob Header', () => {
 
   let mockApolloProvider;
 
-  const createComponent = (
-    props = {},
-    duoWorkflowData = null,
-    apolloProvider = null,
-    glFeatures = {},
-    // eslint-disable-next-line max-params
-  ) => {
+  const createComponent = (props = {}, duoWorkflowData = null, apolloProvider = null) => {
     wrapper = shallowMount(BlobHeader, {
       propsData: {
         ...testProps,
         ...props,
       },
       apolloProvider,
-      provide: {
-        glFeatures,
-      },
       data() {
         return { duoWorkflowData };
       },
@@ -86,32 +77,6 @@ describe('EE Blob Header', () => {
       showDuoWorkflowAction: showAction,
     });
 
-    it('renders DuoWorkflowAction with legacy convert_to_gl_ci/v1 when feature flag is off', async () => {
-      createComponent({}, createMockData(true));
-
-      await nextTick();
-
-      const duoWorkflowAction = findDuoWorkflowAction();
-      expect(duoWorkflowAction.props()).toMatchObject({
-        projectPath: 'group/project',
-        hoverMessage: 'Convert Jenkins to GitLab CI/CD using Duo',
-        goal: 'test/Jenkinsfile',
-        workflowDefinition: 'convert_to_gl_ci/v1',
-        agentPrivileges: [1, 2, 3, 5],
-        sourceBranch: 'main',
-        additionalContext: [
-          {
-            Category: 'agent_user_environment',
-            Content: JSON.stringify({
-              source_branch: 'main',
-            }),
-            Metadata: '{}',
-          },
-        ],
-      });
-      expect(duoWorkflowAction.text()).toBe('Convert to GitLab CI/CD');
-    });
-
     it('passes the correct source prop', async () => {
       createComponent({}, createMockData(true));
 
@@ -120,8 +85,8 @@ describe('EE Blob Header', () => {
       expect(findDuoWorkflowAction().props('source')).toBe('convert_platform_ci_pipeline');
     });
 
-    it('renders DuoWorkflowAction with developer/v1 and a built conversion goal when feature flag is on', async () => {
-      createComponent({}, createMockData(true), null, { duoConvertCiUseDeveloperFlow: true });
+    it('renders DuoWorkflowAction with developer/v1 and a built conversion goal', async () => {
+      createComponent({}, createMockData(true));
 
       await nextTick();
 
@@ -143,6 +108,7 @@ describe('EE Blob Header', () => {
       expect(props.goal).toContain('4. ');
 
       expect(props).toMatchObject({
+        projectPath: 'group/project',
         hoverMessage: 'Convert Jenkins to GitLab CI/CD using Duo',
         agentPrivileges: [1, 2, 3, 5],
         sourceBranch: 'main',
@@ -156,12 +122,17 @@ describe('EE Blob Header', () => {
           },
         ],
       });
+      expect(duoWorkflowAction.text()).toBe('Convert to GitLab CI/CD');
     });
 
-    it('does not render DuoWorkflowAction when showDuoWorkflowAction is false', () => {
-      createComponent({}, createMockData(false));
+    describe('when showDuoWorkflowAction is false', () => {
+      beforeEach(() => {
+        createComponent({}, createMockData(false));
+      });
 
-      expect(findDuoWorkflowAction().exists()).toBe(false);
+      it('does not render DuoWorkflowAction', () => {
+        expect(findDuoWorkflowAction().exists()).toBe(false);
+      });
     });
 
     it('does not render DuoWorkflowAction with incomplete data', () => {

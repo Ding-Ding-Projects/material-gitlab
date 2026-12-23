@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Hidden do
+RSpec.describe Gitlab::Ci::Config::Entry::Hidden, feature_category: :pipeline_composition do
   describe '.matching?' do
     subject { described_class.matching?(name, {}) }
 

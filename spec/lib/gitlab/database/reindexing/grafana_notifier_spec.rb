@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Database::Reindexing::GrafanaNotifier do
+RSpec.describe Gitlab::Database::Reindexing::GrafanaNotifier, feature_category: :database do
   include Database::DatabaseHelpers
 
   let(:api_key) { "foo" }

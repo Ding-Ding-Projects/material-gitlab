@@ -7,10 +7,10 @@ RSpec.describe API::Entities::DesignManagement::Design do
 
   let(:entity) { described_class.new(design, request: double) }
 
-  subject { entity.as_json }
+  subject(:entity_json) { entity.as_json }
 
   it 'has the correct attributes' do
-    expect(subject).to eq({
+    expect(entity_json).to eq({
       id: design.id,
       project_id: design.project_id,
       filename: design.filename,

@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::CleanupRefsService, feature_category: :code_review_workflow do
   describe '.schedule' do
-    let(:merge_request) { create(:merge_request) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
     it 'creates a merge request cleanup schedule' do
       freeze_time do

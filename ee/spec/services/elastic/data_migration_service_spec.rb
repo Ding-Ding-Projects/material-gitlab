@@ -272,8 +272,7 @@ RSpec.describe Elastic::DataMigrationService, :clean_gitlab_redis_shared_state, 
     end
   end
 
-  describe '.halted_migration', :elastic do
-    let(:migration) { described_class.migrations.last }
+  shared_context 'with a stubbed migration record' do
     let(:halted_response) { { _source: { state: { halted: true } } }.with_indifferent_access }
 
     before do
@@ -283,6 +282,12 @@ RSpec.describe Elastic::DataMigrationService, :clean_gitlab_redis_shared_state, 
         .with(version: migration.version, name: migration.name, filename: migration.filename)
         .and_return(migration)
     end
+  end
+
+  describe '.halted_migration', :elastic do
+    include_context 'with a stubbed migration record'
+
+    let(:migration) { described_class.migrations.last }
 
     it 'returns a migration when it is halted' do
       expect(described_class.halted_migration).to be_nil
@@ -291,6 +296,44 @@ RSpec.describe Elastic::DataMigrationService, :clean_gitlab_redis_shared_state, 
       described_class.drop_migration_halted_cache!(migration)
 
       expect(described_class.halted_migration).to eq(migration)
+    end
+
+    context 'when the halted migration is skipped' do
+      let(:migration) { described_class.migrations.last }
+
+      before do
+        allow(migration).to receive(:skip?).and_return(true)
+      end
+
+      it 'returns nil' do
+        allow(migration).to receive(:load_from_index).and_return(halted_response)
+
+        expect(described_class.halted_migration).to be_nil
+      end
+    end
+  end
+
+  describe '.halted_migrations?', :elastic do
+    include_context 'with a stubbed migration record'
+
+    before do
+      allow(migration).to receive(:load_from_index).and_return(halted_response)
+    end
+
+    context 'when a migration is halted' do
+      let(:migration) { described_class.migrations.last }
+
+      it { expect(described_class.halted_migrations?).to be(true) }
+    end
+
+    context 'when only a skipped migration is halted' do
+      let(:migration) { described_class.migrations.last }
+
+      before do
+        allow(migration).to receive(:skip?).and_return(true)
+      end
+
+      it { expect(described_class.halted_migrations?).to be(false) }
     end
   end
 
@@ -349,6 +392,122 @@ RSpec.describe Elastic::DataMigrationService, :clean_gitlab_redis_shared_state, 
       it 'returns true by using the uncached check', :aggregate_failures do
         expect(described_class).not_to receive(:migration_has_finished?)
         expect(described_class.pending_migrations?).to be(true)
+      end
+    end
+  end
+
+  describe '.pending_migrations!', :elastic do
+    let(:helper) { ::Search::Elastic::Helper.default }
+
+    before do
+      stub_ee_application_setting(elasticsearch_indexing: true)
+      allow(described_class).to receive(:helper).and_return(helper)
+      allow(helper).to receive_messages(ping?: true, index_exists?: true)
+    end
+
+    context 'when there are no pending migrations' do
+      # Seeding one pending migration is what makes mark_all_as_completed! the
+      # act under test: without it the index already satisfies the assertion and
+      # be(false) cannot fail.
+      before do
+        described_class.migrations.first.save!(completed: false)
+      end
+
+      it 'returns false' do
+        described_class.mark_all_as_completed!
+
+        expect(described_class.pending_migrations!).to be(false)
+      end
+    end
+
+    context 'when there are pending migrations' do
+      let(:migration) { described_class.migrations.first }
+
+      before do
+        described_class.mark_all_as_completed!
+        migration.save!(completed: false)
+      end
+
+      after do
+        described_class.mark_all_as_completed!
+      end
+
+      it 'returns true' do
+        expect(described_class.pending_migrations!).to be(true)
+      end
+    end
+
+    context 'when the cluster does not answer a ping' do
+      before do
+        allow(helper).to receive(:ping?).and_return(false)
+      end
+
+      it 'raises ClusterUnreachableError' do
+        expect { described_class.pending_migrations! }
+          .to raise_error(described_class::ClusterUnreachableError, /Search cluster ping failed/)
+      end
+    end
+
+    [
+      [::Gitlab::Search::Client::ConnectionError, 'connection refused - connect(2) for 10.0.0.7 port 9200'],
+      [::Gitlab::Search::Client::AuthorizationError, '[401] unauthorized for index gitlab-test-migrations']
+    ].each do |error_class, detail|
+      context "when the cluster answers a ping but rejects the migrations index read with #{error_class}" do
+        before do
+          allow(helper).to receive(:index_exists?).and_raise(error_class, detail)
+        end
+
+        it 'raises ClusterUnreachableError carrying the underlying detail' do
+          expect { described_class.pending_migrations! }
+            .to raise_error(described_class::ClusterUnreachableError,
+              "Unable to read the search migrations index: #{detail}")
+        end
+
+        it 'does not fall back to the generic user-facing message' do
+          expect { described_class.pending_migrations! }
+            .to raise_error(described_class::ClusterUnreachableError, exclude(error_class.new(detail).message))
+        end
+      end
+    end
+
+    context 'when the cluster answers a ping but rejects the migrations index read with a timeout' do
+      before do
+        allow(helper).to receive(:index_exists?).and_raise(::Elastic::TimeoutError, 'read timeout')
+      end
+
+      it 'raises ClusterUnreachableError carrying the underlying detail' do
+        expect { described_class.pending_migrations! }
+          .to raise_error(described_class::ClusterUnreachableError,
+            'Unable to read the search migrations index: read timeout')
+      end
+    end
+
+    [
+      [::Elasticsearch::Transport::Transport::Errors::BadRequest, 'bad request'],
+      [::Elasticsearch::Transport::Transport::ServerError, 'unmapped status'],
+      [::Elasticsearch::Transport::Transport::Error, 'Cannot get new connection from pool.']
+    ].each do |error_class, error_message|
+      context "when the migrations index read raises #{error_class}" do
+        before do
+          allow(helper).to receive(:index_exists?).and_raise(error_class, error_message)
+        end
+
+        it 'raises ClusterUnreachableError rather than propagating' do
+          expect { described_class.pending_migrations! }
+            .to raise_error(described_class::ClusterUnreachableError,
+              "Unable to read the search migrations index: #{error_message}")
+        end
+      end
+    end
+
+    context 'when elasticsearch_indexing is disabled' do
+      before do
+        stub_ee_application_setting(elasticsearch_indexing: false)
+      end
+
+      it 'returns false without touching the cluster' do
+        expect(helper).not_to receive(:ping?)
+        expect(described_class.pending_migrations!).to be(false)
       end
     end
   end

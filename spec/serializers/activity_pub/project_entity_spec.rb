@@ -7,26 +7,26 @@ RSpec.describe ActivityPub::ProjectEntity, feature_category: :groups_and_project
   let(:entity) { described_class.new(project) }
 
   context 'as json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     it 'has releases page as id' do
-      expect(subject[:id]).to match(%r{/fooify$})
+      expect(json[:id]).to match(%r{/fooify$})
     end
 
     it 'is an Application actor' do
-      expect(subject[:type]).to eq 'Application'
+      expect(json[:type]).to eq 'Application'
     end
 
     it 'provides project name' do
-      expect(subject[:name]).to eq project.name
+      expect(json[:name]).to eq project.name
     end
 
     it 'provides a description of the project' do
-      expect(subject[:summary]).to eq project.description
+      expect(json[:summary]).to eq project.description
     end
 
     it 'provides an url for web content' do
-      expect(subject[:url]).to match(%r{/fooify$})
+      expect(json[:url]).to match(%r{/fooify$})
     end
   end
 end

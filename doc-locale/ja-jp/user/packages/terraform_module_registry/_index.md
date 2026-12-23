@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Terraformモジュールレジストリ
 ---
 
@@ -139,7 +139,7 @@ include:
 |----------------------------|----------------------|-------------------------------------------------------------------------------------------------|
 | `TERRAFORM_MODULE_DIR`     | `${CI_PROJECT_DIR}`  | Terraformプロジェクトのルートディレクトリへの相対パス。                               |
 | `TERRAFORM_MODULE_NAME`    | `${CI_PROJECT_NAME}` | モジュール名。スペースやアンダースコアを含めることはできません。                  |
-| `TERRAFORM_MODULE_SYSTEM`  | `local`              | モジュールターゲットのシステムまたはプロバイダー。たとえば、`local`、`aws`、`google`などです。 |
+| `TERRAFORM_MODULE_SYSTEM`  | `local`              | モジュールターゲットのシステムまたはプロバイダー。例: `local`、`aws`、`google`。 |
 | `TERRAFORM_MODULE_VERSION` | `${CI_COMMIT_TAG}`   | モジュールバージョン。[セマンティックバージョニングの仕様](https://semver.org/)に従う必要があります。          |
 
 ### CI/CDを手動で構成する {#configure-cicd-manually}

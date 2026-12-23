@@ -4,6 +4,7 @@ import { TYPENAME_PROJECT, TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import createDefaultClient from '~/lib/graphql';
 import { updateText } from '~/lib/utils/text_markdown';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { s__ } from '~/locale';
 import GenerateDescriptionModal from '../components/ai_generate_issue_description.vue';
 
@@ -25,33 +26,31 @@ function initDescriptionModal({
 
   const userId = convertToGraphQLId(TYPENAME_USER, gon.current_user_id);
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'GenerateDescriptionModalRoot',
     apolloProvider,
-    render: (createElement) =>
-      createElement(GenerateDescriptionModal, {
-        props: {
-          userId,
-          resourceId,
-        },
-        class: 'gl-mb-5',
-        on: {
-          'content-generated': function contentGenerated(description) {
-            const textArea =
-              document.querySelector('#issue_description') ||
-              document.querySelector('#work-item-description');
-            textArea.value = '';
+    component: GenerateDescriptionModal,
+    props: {
+      userId,
+      resourceId,
+    },
+    attrs: { class: 'gl-mb-5' },
+    events: {
+      'content-generated': function contentGenerated(description) {
+        const textArea =
+          document.querySelector('#issue_description') ||
+          document.querySelector('#work-item-description');
+        textArea.value = '';
 
-            updateText({
-              textArea,
-              tag: description,
-              cursorOffset: 0,
-              wrap: false,
-            });
-          },
-        },
-      }),
+        updateText({
+          textArea,
+          tag: description,
+          cursorOffset: 0,
+          wrap: false,
+        });
+      },
+    },
   });
 }
 

@@ -9,7 +9,6 @@ import {
   GlIcon,
   GlButton,
   GlToggle,
-  GlTooltipDirective as GlTooltip,
 } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -40,9 +39,6 @@ export default {
     GlIcon,
     GlToggle,
     StreamDestinationEditor,
-  },
-  directives: {
-    GlTooltip,
   },
   inject: ['groupPath'],
   props: {

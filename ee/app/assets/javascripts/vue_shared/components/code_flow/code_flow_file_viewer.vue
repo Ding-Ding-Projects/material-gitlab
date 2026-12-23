@@ -4,7 +4,7 @@ import { GlAlert, GlButton, GlSprintf } from '@gitlab/ui';
 import { isEmpty, escape } from 'lodash-es';
 import VulnerabilityFileContentViewer from 'ee/vue_shared/vulnerabilities/components/vulnerability_file_content_viewer.vue';
 import BlobFilepath from '~/blob/components/blob_header_filepath.vue';
-import { __, s__ } from '~/locale';
+import { __ } from '~/locale';
 import { highlightContent } from '~/highlight_js';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import {
@@ -36,12 +36,10 @@ export default {
     blobInfo: {
       type: Object,
       required: true,
-      default: () => {},
     },
     filePath: {
       type: String,
       required: true,
-      default: undefined,
     },
     branchRef: {
       type: String,
@@ -141,7 +139,6 @@ export default {
     },
   },
   i18n: {
-    vulnerabilityNotFound: s__('Vulnerability|%{file} was not found in ref %{ref}'),
     expandAllLines: __('Expand all lines'),
   },
 };
@@ -150,7 +147,7 @@ export default {
 <template>
   <div class="file-holder">
     <gl-alert v-if="loadingError" :dismissible="false" variant="warning">
-      <gl-sprintf :message="$options.i18n.vulnerabilityNotFound">
+      <gl-sprintf :message="s__('Vulnerability|%{file} was not found in ref %{ref}')">
         <template #file>
           <code>{{ filePath }}</code>
         </template>

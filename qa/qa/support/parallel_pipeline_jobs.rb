@@ -9,13 +9,6 @@ module QA
 
       PARALLEL_JOB_NAME_PATTERN = %r{^\S+ \d+/\d+$}
 
-      def initialize(stage_name:, project_id:, pipeline_id:, access_token:)
-        @stage_name = stage_name
-        @access_token = access_token
-        @project_id = project_id || raise("project_id must be provided")
-        @pipeline_id = pipeline_id || raise("pipeline_id must be provided")
-      end
-
       # Fetch parallel job names in given stage
       #
       # Default to arguments available on CI
@@ -37,6 +30,13 @@ module QA
           pipeline_id: pipeline_id,
           access_token: access_token
         ).parallel_jobs
+      end
+
+      def initialize(stage_name:, project_id:, pipeline_id:, access_token:)
+        @stage_name = stage_name
+        @access_token = access_token
+        @project_id = project_id || raise("project_id must be provided")
+        @pipeline_id = pipeline_id || raise("pipeline_id must be provided")
       end
 
       # Parallel job list

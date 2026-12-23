@@ -6,10 +6,9 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
   include ProjectForksHelper
   include Gitlab::Routing.url_helpers
 
-  let(:project) { create :project, :repository }
-  let(:resource) { create(:merge_request, source_project: project, target_project: project) }
-  let(:pipeline) { create(:ci_empty_pipeline, project: project) }
-  let(:user) { create(:user) }
+  let_it_be(:project) { create :project, :repository }
+  let_it_be_with_refind(:resource) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:user) { create(:user) }
 
   let(:request) { double('request', current_user: user, project: project) }
 
@@ -34,7 +33,7 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
 
   describe 'can_create_pipeline_in_target_project' do
     context 'when user has permission' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -44,7 +43,7 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
     end
 
     context 'when user does not have permission' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -67,31 +66,6 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
     end
   end
 
-  it 'has email_patches_path' do
-    expect(subject[:email_patches_path])
-      .to eq("/#{resource.project.full_path}/-/merge_requests/#{resource.iid}.patch")
-  end
-
-  it 'has plain_diff_path' do
-    expect(subject[:plain_diff_path])
-      .to eq("/#{resource.project.full_path}/-/merge_requests/#{resource.iid}.diff")
-  end
-
-  describe 'user callouts' do
-    subject { described_class.new(resource, request: request).as_json }
-
-    it 'provides a valid path value for user callout path' do
-      expect(subject[:user_callouts_path]).to eq '/-/users/callouts'
-    end
-  end
-
-  it 'has new pipeline path for project' do
-    project.add_maintainer(user)
-
-    expect(subject[:new_project_pipeline_path])
-      .to eq("/#{resource.project.full_path}/-/pipelines/new")
-  end
-
   describe 'when source project is deleted' do
     let(:project) { create(:project, :repository) }
     let(:forked_project) { fork_project(project) }
@@ -106,10 +80,6 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
 
       expect(entity[:rebase_path]).to be_nil
     end
-  end
-
-  it 'has security_reports_docs_path' do
-    expect(subject[:security_reports_docs_path]).not_to be_nil
   end
 
   describe 'has source_project_default_url' do
@@ -142,8 +112,7 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
 
   describe 'when ona is enabled' do
     before do
-      allow(Gitlab::CurrentSettings).to receive(:gitpod_enabled).and_return(true)
-      allow(Gitlab::CurrentSettings).to receive(:gitpod_url).and_return("https://gitpod.example.com")
+      allow(Gitlab::CurrentSettings).to receive_messages(gitpod_enabled: true, gitpod_url: "https://gitpod.example.com")
     end
 
     it 'exposes ona attributes' do

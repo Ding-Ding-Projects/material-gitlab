@@ -9,8 +9,7 @@ module LdapGroupLinksHelper
   end
 
   def ldap_restricted_access_warning?
-    ::Feature.enabled?(:bso_minimal_access_fallback, :instance) &&
-      ::Gitlab::CurrentSettings.seat_control_block_overages?
+    ::Gitlab::CurrentSettings.seat_control_block_overages?
   end
 
   def ldap_restricted_access_warning

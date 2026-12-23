@@ -6,7 +6,7 @@ RSpec.describe Projects::AlertManagementHelper, feature_category: :incident_mana
   include Gitlab::Routing.url_helpers
 
   let_it_be_with_reload(:project) { create(:project) }
-  let_it_be(:current_user) { create(:user) }
+  let_it_be(:current_user) { build_stubbed(:user) }
 
   let(:project_path) { project.full_path }
   let(:project_id) { project.id }
@@ -18,10 +18,7 @@ RSpec.describe Projects::AlertManagementHelper, feature_category: :incident_mana
     subject(:data) { helper.alert_management_data(current_user, project) }
 
     before do
-      allow(helper)
-        .to receive(:can?)
-        .with(current_user, :admin_operations, project)
-        .and_return(user_can_enable_alert_management)
+      stub_ability(current_user, project, admin_operations: user_can_enable_alert_management)
     end
 
     context 'without alert_managements_setting' do
@@ -90,10 +87,7 @@ RSpec.describe Projects::AlertManagementHelper, feature_category: :incident_mana
     let(:can_update_alert) { true }
 
     before do
-      allow(helper)
-        .to receive(:can?)
-        .with(current_user, :update_alert_management_alert, project)
-        .and_return(can_update_alert)
+      stub_ability(current_user, project, update_alert: can_update_alert)
     end
 
     it 'returns detail page configuration' do

@@ -36,7 +36,12 @@ describe('DependenciesApp component', () => {
     sbomReportsErrors: [],
   };
 
-  const factory = ({ provide, props, glFeatures = { groupDependenciesGraphQL: true } } = {}) => {
+  const factory = ({
+    provide,
+    props,
+    glFeatures = { groupDependenciesGraphQL: true },
+    glAbilities = {},
+  } = {}) => {
     store = createStore();
     jest.spyOn(store, 'dispatch').mockImplementation();
 
@@ -46,7 +51,7 @@ describe('DependenciesApp component', () => {
       mount(DependenciesApp, {
         store,
         stubs,
-        provide: { ...basicAppProvides, ...provide, glFeatures },
+        provide: { ...basicAppProvides, ...provide, glFeatures, glAbilities },
         propsData: { ...basicProps, ...props },
       }),
     );
@@ -208,7 +213,7 @@ describe('DependenciesApp component', () => {
           expect(findHeaderScanLink().exists()).toBe(false);
         });
 
-        it('does not show when the last scan ran', () => {
+        it('does not show the last scan time', () => {
           expect(findTimeAgoMessage().exists()).toBe(false);
         });
       });
@@ -217,7 +222,7 @@ describe('DependenciesApp component', () => {
         expect(findHeaderScanLink().attributes('href')).toBe('/group/project/-/pipelines/1');
       });
 
-      it('shows when the last scan ran', () => {
+      it('shows the last scan time', () => {
         expect(findTimeAgoMessage().text()).toBe('• 1 week ago');
       });
 
@@ -246,7 +251,7 @@ describe('DependenciesApp component', () => {
           expectHeader();
         });
 
-        it('does not show when the last scan ran', () => {
+        it('does not show the last scan time', () => {
           expect(findHeader().text()).not.toContain('1 week ago');
         });
 
@@ -294,21 +299,44 @@ describe('DependenciesApp component', () => {
         vulnerabilitiesAcrossContexts: true,
         projectDependencyTrackedRef: true,
       },
+      glAbilities: { readAdvancedDependencyManagement: true },
     };
 
-    it('applies the default tracked ref filter when enabled', () => {
-      factory(trackedRefEnabled);
+    describe('when the tracked ref filter is enabled', () => {
+      beforeEach(() => {
+        factory(trackedRefEnabled);
+      });
 
-      expect(store.dispatch).toHaveBeenCalledWith(
-        'setSearchFilterParameters',
-        buildDefaultTrackedRefFilter(defaultBranchContext),
-      );
+      it('applies the default tracked ref filter', () => {
+        expect(store.dispatch).toHaveBeenCalledWith(
+          'setSearchFilterParameters',
+          buildDefaultTrackedRefFilter(defaultBranchContext),
+        );
+      });
     });
 
-    it('does not apply a default tracked ref filter when there is no default branch context', () => {
+    describe('when there is no default branch context', () => {
+      beforeEach(() => {
+        factory({
+          ...trackedRefEnabled,
+          provide: { projectFullPath: 'gitlab-org/my-project', defaultBranchContext: null },
+        });
+      });
+
+      it('does not apply a default tracked ref filter', () => {
+        expect(store.dispatch).not.toHaveBeenCalledWith(
+          'setSearchFilterParameters',
+          expect.anything(),
+        );
+      });
+    });
+
+    // Only Elasticsearch answers trackedRefIds. Pre-filling it without the ability would make
+    // the first fetch fail and the list never render.
+    it('does not apply a default tracked ref filter without advanced dependency management', () => {
       factory({
         ...trackedRefEnabled,
-        provide: { projectFullPath: 'gitlab-org/my-project', defaultBranchContext: null },
+        glAbilities: { readAdvancedDependencyManagement: false },
       });
 
       expect(store.dispatch).not.toHaveBeenCalledWith(

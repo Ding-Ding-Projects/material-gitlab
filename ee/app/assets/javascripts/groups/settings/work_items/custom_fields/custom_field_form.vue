@@ -28,6 +28,7 @@ export const FIELD_TYPE_OPTIONS = [
   { value: 'MULTI_SELECT', text: s__('WorkItem|Multi select') },
   { value: 'NUMBER', text: s__('WorkItem|Number') },
   { value: 'TEXT', text: s__('WorkItem|Text') },
+  { value: 'DATE', text: __('Date') },
 ];
 
 export default {

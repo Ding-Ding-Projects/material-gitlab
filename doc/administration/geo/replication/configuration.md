@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Finalize your secondary Geo site setup by replicating secrets, SSH keys, and adding the new site to the primary to begin data synchronization.
 title: Configure a new secondary site
 ---
@@ -16,7 +16,7 @@ title: Configure a new secondary site
 > [!note]
 > This is the final step in setting up a secondary Geo site. Stages of the
 > setup process must be completed in the documented order.
-> If not, [complete all prior stages](../setup/_index.md#using-linux-package-installations) before proceeding.
+> If not, [complete all prior stages](../setup/_index.md#build-a-path-from-the-general-steps) before proceeding.
 
 The basic steps of configuring a secondary site are to:
 
@@ -34,7 +34,7 @@ Prerequisites for both primary and secondary sites:
 - [Configure fast lookup of authorized SSH keys](../../operations/fast_ssh_key_lookup.md)
 
 > [!note]
-> **Do not** set up any custom authentication for the secondary site. This is handled by the primary site.
+> Do not set up any custom authentication for the secondary site. This is handled by the primary site.
 > Any change that requires access to the **Admin** area needs to be done in the
 > primary site because the secondary site is a read-only replica.
 
@@ -42,7 +42,7 @@ Prerequisites for both primary and secondary sites:
 
 GitLab stores a number of secret values in the `/etc/gitlab/gitlab-secrets.json`
 file which must be the same on all of a site's nodes. Until there is
-a means of automatically replicating these between sites (see [issue #3789](https://gitlab.com/gitlab-org/gitlab/-/issues/3789)),
+a means of automatically replicating these between sites (see [issue 3789](https://gitlab.com/gitlab-org/gitlab/-/work_items/3789)),
 they must be manually replicated to all nodes of the secondary site.
 
 1. SSH into a Rails node on your primary site, and execute the command below:
@@ -182,11 +182,11 @@ In the following steps, replace `<ssh_host_key_path>` with the one you're using:
    - For OpenSSH:
 
      ```shell
-     # Debian or Ubuntu installations
-     sudo service ssh reload
+     # Debian or Ubuntu
+     sudo systemctl reload ssh
 
-     # CentOS installations
-     sudo service sshd reload
+     # AlmaLinux, RHEL, Oracle Linux, Amazon Linux 2023, or SUSE
+     sudo systemctl reload sshd
      ```
 
    - For `gitlab-sshd`:
@@ -208,7 +208,7 @@ In the following steps, replace `<ssh_host_key_path>` with the one you're using:
    sudo -i
    ```
 
-1. Edit `/etc/gitlab/gitlab.rb` and add a **unique** name for your site. You need this in the next steps:
+1. Edit `/etc/gitlab/gitlab.rb` and add a unique name for your site. You need this in the next steps:
 
    ```ruby
    ##
@@ -230,7 +230,7 @@ In the following steps, replace `<ssh_host_key_path>` with the one you're using:
    1. Select **Add site**.
       ![Adding a secondary site in Geo configuration interface](img/adding_a_secondary_v15_8.png)
    1. In **Name**, enter the value for `gitlab_rails['geo_node_name']` in
-      `/etc/gitlab/gitlab.rb`. These values must always match **exactly**, character
+      `/etc/gitlab/gitlab.rb`. These values must always match exactly, character
       for character.
    1. In **External URL**, enter the value for `external_url` in `/etc/gitlab/gitlab.rb`. These
       values must always match, but it doesn't matter if one ends with a `/` and
@@ -276,7 +276,7 @@ secondary site with the same credentials as were used with the primary site.
 
 This step allows websockets to work seamlessly from primary and secondary sites.
 
-1. Collect the **external URLs** of your sites (primary and secondary). You can find them in the Site pages in the Admin area, as mentioned in the section above.
+1. Collect the external URLs of your sites (primary and secondary). You can find them in the Site pages in the Admin area, as mentioned in the section above.
 1. SSH into each Rails and Sidekiq node on your primary site and sign in as root:
 
    ```shell
@@ -309,8 +309,8 @@ If your GitLab Geo primary site uses a custom or [self-signed certificate to sec
 
 Install the correct certificate based on your certificate type:
 
-- **Multi-domain certificate** that includes both primary and secondary site domains: Install the certificate at `/etc/gitlab/ssl` on all **Rails, Sidekiq, and Gitaly** nodes in the secondary site.
-- **Single-domain certificate** where the certificates are specific to each Geo site domain: Generate a valid certificate for your secondary site's domain and install it at `/etc/gitlab/ssl` following [these instructions](https://docs.gitlab.com/omnibus/settings/ssl/#install-custom-public-certificates) on all **Rails, Sidekiq, and Gitaly** nodes in the secondary site.
+- **Multi-domain certificate** that includes both primary and secondary site domains: Install the certificate at `/etc/gitlab/ssl` on all Rails, Sidekiq, and Gitaly nodes in the secondary site.
+- **Single-domain certificate** where the certificates are specific to each Geo site domain: Generate a valid certificate for your secondary site's domain and install it at `/etc/gitlab/ssl` following [these instructions](https://docs.gitlab.com/omnibus/settings/ssl/#install-custom-public-certificates) on all Rails, Sidekiq, and Gitaly nodes in the secondary site.
 
 ### Connecting to external services that use custom certificates
 
@@ -361,7 +361,7 @@ the primary site. After you sign in:
 1. Verify that it's correctly identified as a secondary Geo site, and that
    Geo is enabled.
 
-The initial replication may take some time. The status of the site or the 'backfill' may still in progress. You
+The initial replication may take some time. The status of the site or the 'backfill' may still be in progress. You
 can monitor the synchronization process on each Geo site from the primary
 site's **Geo Sites** dashboard in your browser.
 

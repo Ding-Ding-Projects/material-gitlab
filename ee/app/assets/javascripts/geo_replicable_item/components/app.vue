@@ -2,8 +2,8 @@
 import { GlLoadingIcon } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import { sprintf, s__ } from '~/locale';
-import { ACTION_TYPES } from 'ee/geo_shared/constants';
-import replicableTypeUpdateMutation from 'ee/geo_shared/graphql/replicable_type_update_mutation.graphql';
+import { ACTION_TYPES } from 'ee/geo_domain/constants';
+import replicableTypeUpdateMutation from 'ee/geo_domain/graphql/replicable_type_update_mutation.graphql';
 import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import toast from '~/vue_shared/plugins/global_toast';
@@ -21,9 +21,6 @@ export default {
     GeoReplicableItemRegistryInfo,
     GeoReplicableItemReplicationInfo,
     GeoReplicableItemVerificationInfo,
-  },
-  i18n: {
-    errorMessage: s__("Geo|There was an error fetching this replicable's details"),
   },
   props: {
     replicableClass: {
@@ -59,7 +56,11 @@ export default {
         return res;
       },
       error(error) {
-        createAlert({ message: this.$options.i18n.errorMessage, error, captureError: true });
+        createAlert({
+          message: s__("Geo|There was an error fetching this replicable's details"),
+          error,
+          captureError: true,
+        });
       },
     },
   },

@@ -16,9 +16,9 @@ RSpec.describe 'Project > Members > Invite group and members', feature_category:
 
     visit project_project_members_path(project)
 
-    expect(page).to have_selector('.js-invite-members-trigger')
-    expect(page).to have_selector('.js-invite-group-trigger')
-    expect(page).to have_selector('.js-import-project-members-trigger')
+    expect(page).to have_css('.js-invite-members-trigger')
+    expect(page).to have_css('.js-invite-group-trigger')
+    expect(page).to have_css('.js-import-project-members-trigger')
   end
 
   describe 'Share group lock' do
@@ -26,8 +26,8 @@ RSpec.describe 'Project > Members > Invite group and members', feature_category:
       it 'user is only able to share with members' do
         visit project_project_members_path(project)
 
-        expect(page).not_to have_selector('.js-invite-group-trigger')
-        expect(page).to have_selector('.js-invite-members-trigger')
+        expect(page).to have_no_css('.js-invite-group-trigger')
+        expect(page).to have_css('.js-invite-members-trigger')
       end
     end
 
@@ -35,8 +35,8 @@ RSpec.describe 'Project > Members > Invite group and members', feature_category:
       it 'user is only able to share with groups' do
         visit project_project_members_path(project)
 
-        expect(page).not_to have_selector('.js-invite-members-trigger')
-        expect(page).to have_selector('.js-invite-group-trigger')
+        expect(page).to have_no_css('.js-invite-members-trigger')
+        expect(page).to have_css('.js-invite-group-trigger')
       end
     end
 
@@ -44,8 +44,8 @@ RSpec.describe 'Project > Members > Invite group and members', feature_category:
       it 'no invite member or invite group exists' do
         visit project_project_members_path(project)
 
-        expect(page).not_to have_selector('.js-invite-members-trigger')
-        expect(page).not_to have_selector('.js-invite-group-trigger')
+        expect(page).to have_no_css('.js-invite-members-trigger')
+        expect(page).to have_no_css('.js-invite-group-trigger')
       end
     end
 
@@ -53,8 +53,8 @@ RSpec.describe 'Project > Members > Invite group and members', feature_category:
       it 'both member and group buttons exist' do
         visit project_project_members_path(project)
 
-        expect(page).to have_selector('.js-invite-members-trigger')
-        expect(page).to have_selector('.js-invite-group-trigger')
+        expect(page).to have_css('.js-invite-members-trigger')
+        expect(page).to have_css('.js-invite-group-trigger')
       end
     end
 

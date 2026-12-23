@@ -1,18 +1,20 @@
 import {
+  canDisableAiCatalogItem,
   getAiCatalogItemOwningProjectId,
   getAiCatalogItemOwningProjectName,
   isAiCatalogItemEnabledInGroup,
+  isAiCatalogItemInheritedInGroup,
   isAiCatalogItemEnabledInProject,
   isAiCatalogItemEnabledInManagedByProject,
   isAiCatalogItemEnabled,
   isAiCatalogItemOutsideOwningProject,
+  showDisableActionItem,
   showEnableFromGlobalAction,
-  getAiCatalogItemVisibilityLevel,
-  isAiCatalogItemRestricted,
 } from 'ee/ai/catalog/capabilities';
 import {
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_FLOW,
+  AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
   VISIBILITY_LEVEL_PRIVATE,
   VISIBILITY_LEVEL_RESTRICTED,
@@ -20,214 +22,339 @@ import {
 } from 'ee/ai/catalog/constants';
 
 describe('AI Catalog Capabilities', () => {
+  describe('isAiCatalogItemInheritedInGroup', () => {
+    it.each`
+      consumer                           | expected
+      ${{ consumerKind: 'INHERITANCE' }} | ${true}
+      ${{ consumerKind: 'DIRECT' }}      | ${false}
+      ${{}}                              | ${false}
+      ${null}                            | ${false}
+    `('returns $expected for $consumer', ({ consumer, expected }) => {
+      expect(isAiCatalogItemInheritedInGroup(consumer)).toBe(expected);
+    });
+  });
+
   describe('isAiCatalogItemEnabledInGroup', () => {
-    it('returns true when configurationForGroup.enabled is true', () => {
-      expect(isAiCatalogItemEnabledInGroup({ configurationForGroup: { enabled: true } })).toBe(
-        true,
-      );
+    describe('when configurationForGroup.enabled is true', () => {
+      it('returns true', () => {
+        expect(isAiCatalogItemEnabledInGroup({ configurationForGroup: { enabled: true } })).toBe(
+          true,
+        );
+      });
     });
 
-    it('returns false when configurationForGroup.enabled is false', () => {
-      expect(isAiCatalogItemEnabledInGroup({ configurationForGroup: { enabled: false } })).toBe(
-        false,
-      );
+    describe('when configurationForGroup.enabled is false', () => {
+      it('returns false', () => {
+        expect(isAiCatalogItemEnabledInGroup({ configurationForGroup: { enabled: false } })).toBe(
+          false,
+        );
+      });
     });
 
-    it('returns false when configurationForGroup is missing', () => {
-      expect(isAiCatalogItemEnabledInGroup({})).toBe(false);
+    describe('when configurationForGroup is missing', () => {
+      it('returns false', () => {
+        expect(isAiCatalogItemEnabledInGroup({})).toBe(false);
+      });
     });
 
-    it('returns false when item is null or undefined', () => {
-      expect(isAiCatalogItemEnabledInGroup(null)).toBe(false);
-      expect(isAiCatalogItemEnabledInGroup(undefined)).toBe(false);
+    describe('when item is null or undefined', () => {
+      it('returns false', () => {
+        expect(isAiCatalogItemEnabledInGroup(null)).toBe(false);
+        expect(isAiCatalogItemEnabledInGroup(undefined)).toBe(false);
+      });
     });
   });
 
   describe('isAiCatalogItemEnabledInProject', () => {
-    it('returns true when configurationForProject.enabled is true', () => {
-      expect(isAiCatalogItemEnabledInProject({ configurationForProject: { enabled: true } })).toBe(
-        true,
-      );
+    describe('when configurationForProject.enabled is true', () => {
+      it('returns true', () => {
+        expect(
+          isAiCatalogItemEnabledInProject({ configurationForProject: { enabled: true } }),
+        ).toBe(true);
+      });
     });
 
-    it('returns false when configurationForProject.enabled is false', () => {
-      expect(isAiCatalogItemEnabledInProject({ configurationForProject: { enabled: false } })).toBe(
-        false,
-      );
+    describe('when configurationForProject.enabled is false', () => {
+      it('returns false', () => {
+        expect(
+          isAiCatalogItemEnabledInProject({ configurationForProject: { enabled: false } }),
+        ).toBe(false);
+      });
     });
 
-    it('returns false when configurationForProject is missing', () => {
-      expect(isAiCatalogItemEnabledInProject({})).toBe(false);
+    describe('when configurationForProject is missing', () => {
+      it('returns false', () => {
+        expect(isAiCatalogItemEnabledInProject({})).toBe(false);
+      });
     });
 
-    it('returns false when item is null or undefined', () => {
-      expect(isAiCatalogItemEnabledInProject(null)).toBe(false);
-      expect(isAiCatalogItemEnabledInProject(undefined)).toBe(false);
+    describe('when item is null or undefined', () => {
+      it('returns false', () => {
+        expect(isAiCatalogItemEnabledInProject(null)).toBe(false);
+        expect(isAiCatalogItemEnabledInProject(undefined)).toBe(false);
+      });
     });
   });
 
   describe('isAiCatalogItemEnabledInManagedByProject', () => {
-    it('returns true when isEnabledInManagedByProject is true', () => {
-      expect(isAiCatalogItemEnabledInManagedByProject({ isEnabledInManagedByProject: true })).toBe(
-        true,
-      );
+    describe('when isEnabledInManagedByProject is true', () => {
+      it('returns true', () => {
+        expect(
+          isAiCatalogItemEnabledInManagedByProject({ isEnabledInManagedByProject: true }),
+        ).toBe(true);
+      });
     });
 
-    it('returns false when isEnabledInManagedByProject is false', () => {
-      expect(isAiCatalogItemEnabledInManagedByProject({ isEnabledInManagedByProject: false })).toBe(
-        false,
-      );
+    describe('when isEnabledInManagedByProject is false', () => {
+      it('returns false', () => {
+        expect(
+          isAiCatalogItemEnabledInManagedByProject({ isEnabledInManagedByProject: false }),
+        ).toBe(false);
+      });
     });
 
-    it('returns false when isEnabledInManagedByProject is missing', () => {
-      expect(isAiCatalogItemEnabledInManagedByProject({})).toBe(false);
+    describe('when isEnabledInManagedByProject is missing', () => {
+      it('returns false', () => {
+        expect(isAiCatalogItemEnabledInManagedByProject({})).toBe(false);
+      });
     });
 
-    it('returns false when item is null or undefined', () => {
-      expect(isAiCatalogItemEnabledInManagedByProject(null)).toBe(false);
-      expect(isAiCatalogItemEnabledInManagedByProject(undefined)).toBe(false);
+    describe('when item is null or undefined', () => {
+      it('returns false', () => {
+        expect(isAiCatalogItemEnabledInManagedByProject(null)).toBe(false);
+        expect(isAiCatalogItemEnabledInManagedByProject(undefined)).toBe(false);
+      });
     });
   });
 
   describe('isAiCatalogItemEnabled', () => {
     const publicItem = {
-      public: true,
+      visibility: VISIBILITY_LEVEL_PUBLIC,
       configurationForProject: { enabled: true },
       configurationForGroup: { enabled: false },
     };
 
     describe('for a public item', () => {
-      it('reads configurationForProject when isProjectNamespace is true', () => {
-        expect(isAiCatalogItemEnabled(publicItem, { isProjectNamespace: true })).toBe(true);
+      describe('when isProjectNamespace is true', () => {
+        it('reads configurationForProject', () => {
+          expect(isAiCatalogItemEnabled(publicItem, { isProjectNamespace: true })).toBe(true);
+        });
       });
 
-      it('reads configurationForGroup when isProjectNamespace is false', () => {
-        expect(isAiCatalogItemEnabled(publicItem, { isProjectNamespace: false })).toBe(false);
+      describe('when isProjectNamespace is false', () => {
+        it('reads configurationForGroup', () => {
+          expect(isAiCatalogItemEnabled(publicItem, { isProjectNamespace: false })).toBe(false);
+        });
       });
 
-      it('defaults to group namespace when isProjectNamespace is not provided', () => {
-        expect(isAiCatalogItemEnabled(publicItem)).toBe(false);
+      describe('when isProjectNamespace is not provided', () => {
+        it('defaults to group namespace', () => {
+          expect(isAiCatalogItemEnabled(publicItem)).toBe(false);
+        });
       });
     });
 
     describe('for a private item', () => {
-      it.each`
+      // Outside a project namespace (Explore, group) a private item counts as
+      // enabled only when it is enabled in its managing project (#599660).
+      // Inside a project namespace see the group below (#624376).
+      describe.each`
         isEnabledInManagedByProject | isProjectNamespace | expected
         ${true}                     | ${false}           | ${true}
-        ${true}                     | ${true}            | ${true}
         ${false}                    | ${false}           | ${false}
-        ${false}                    | ${true}            | ${false}
         ${undefined}                | ${false}           | ${false}
       `(
-        'returns $expected when isEnabledInManagedByProject=$isEnabledInManagedByProject and isProjectNamespace=$isProjectNamespace',
+        'when isEnabledInManagedByProject=$isEnabledInManagedByProject and isProjectNamespace=$isProjectNamespace',
         ({ isEnabledInManagedByProject, isProjectNamespace, expected }) => {
-          const item = {
-            public: false,
-            isEnabledInManagedByProject,
-            // legacy fields should be ignored for private items
-            configurationForProject: { enabled: false },
-            configurationForGroup: { enabled: false },
-          };
+          let item;
 
-          expect(isAiCatalogItemEnabled(item, { isProjectNamespace })).toBe(expected);
+          beforeEach(() => {
+            item = {
+              visibility: VISIBILITY_LEVEL_PRIVATE,
+              isEnabledInManagedByProject,
+              // legacy fields should be ignored for private items
+              configurationForProject: { enabled: false },
+              configurationForGroup: { enabled: false },
+            };
+          });
+
+          it(`returns ${expected}`, () => {
+            expect(isAiCatalogItemEnabled(item, { isProjectNamespace })).toBe(expected);
+          });
         },
       );
 
       it('ignores configurationForProject for private items', () => {
-        // Private items are always evaluated against the owning project via
-        // isEnabledInManagedByProject, regardless of namespace context.
+        // Outside a project namespace, private items are always evaluated
+        // against the owning project via isEnabledInManagedByProject.
         const item = {
-          public: false,
+          visibility: VISIBILITY_LEVEL_PRIVATE,
           isEnabledInManagedByProject: false,
           configurationForProject: { enabled: true },
         };
 
-        expect(isAiCatalogItemEnabled(item, { isProjectNamespace: true })).toBe(false);
+        expect(isAiCatalogItemEnabled(item, { isProjectNamespace: false })).toBe(false);
+      });
+
+      // In a project namespace, configurationForProject is queried for the
+      // project being viewed, so it alone answers "enabled here". The managing
+      // project's state must not leak into another project's page.
+      describe('in a project namespace', () => {
+        describe.each`
+          isEnabledInManagedByProject | configurationForProject | expected
+          ${true}                     | ${{ enabled: false }}   | ${false}
+          ${true}                     | ${null}                 | ${false}
+          ${true}                     | ${{ enabled: true }}    | ${true}
+          ${false}                    | ${{ enabled: true }}    | ${true}
+          ${false}                    | ${{ enabled: false }}   | ${false}
+        `(
+          'when configurationForProject=$configurationForProject and isEnabledInManagedByProject=$isEnabledInManagedByProject',
+          ({ isEnabledInManagedByProject, configurationForProject, expected }) => {
+            let item;
+
+            beforeEach(() => {
+              item = {
+                visibility: VISIBILITY_LEVEL_PRIVATE,
+                isEnabledInManagedByProject,
+                configurationForProject,
+                configurationForGroup: { enabled: true },
+              };
+            });
+
+            it(`returns ${expected}`, () => {
+              expect(isAiCatalogItemEnabled(item, { isProjectNamespace: true })).toBe(expected);
+            });
+          },
+        );
+
+        describe('when viewed from another project', () => {
+          let item;
+
+          beforeEach(() => {
+            item = {
+              visibility: VISIBILITY_LEVEL_PRIVATE,
+              isEnabledInManagedByProject: true,
+              configurationForProject: null,
+            };
+          });
+
+          it('does not report the managing project state', () => {
+            expect(isAiCatalogItemEnabled(item, { isProjectNamespace: true })).toBe(false);
+          });
+        });
       });
     });
 
-    describe('for a restricted item (flag on)', () => {
+    describe('for a restricted item', () => {
       const restrictedItem = {
-        public: false,
         visibility: VISIBILITY_LEVEL_RESTRICTED,
         isEnabledInManagedByProject: true,
         configurationForProject: { enabled: false },
         configurationForGroup: { enabled: true },
       };
-      const glFeatures = { aiCatalogInternalVisibility: true };
 
-      it('reads configurationForProject (not isEnabledInManagedByProject) when in project namespace', () => {
-        expect(
-          isAiCatalogItemEnabled(restrictedItem, { isProjectNamespace: true, glFeatures }),
-        ).toBe(false);
+      describe('when in project namespace', () => {
+        it('reads configurationForProject (not isEnabledInManagedByProject)', () => {
+          expect(isAiCatalogItemEnabled(restrictedItem, { isProjectNamespace: true })).toBe(false);
+        });
       });
 
-      it('reads configurationForGroup when not in project namespace', () => {
+      describe('when not in project namespace', () => {
+        it('reads configurationForGroup', () => {
+          expect(isAiCatalogItemEnabled(restrictedItem, { isProjectNamespace: false })).toBe(true);
+        });
+      });
+    });
+
+    describe('when item is null or undefined', () => {
+      it('returns false', () => {
+        expect(isAiCatalogItemEnabled(null)).toBe(false);
+        expect(isAiCatalogItemEnabled(undefined)).toBe(false);
+      });
+    });
+
+    describe('when configuration is missing on a public item', () => {
+      it('returns false', () => {
         expect(
-          isAiCatalogItemEnabled(restrictedItem, { isProjectNamespace: false, glFeatures }),
+          isAiCatalogItemEnabled(
+            { visibility: VISIBILITY_LEVEL_PUBLIC },
+            { isProjectNamespace: true },
+          ),
+        ).toBe(false);
+        expect(
+          isAiCatalogItemEnabled(
+            { visibility: VISIBILITY_LEVEL_PUBLIC },
+            { isProjectNamespace: false },
+          ),
+        ).toBe(false);
+      });
+    });
+  });
+
+  describe('canDisableAiCatalogItem', () => {
+    it.each`
+      scenario                                    | itemType                              | foundational | isGroupNamespace | expected
+      ${'custom agent in a group'}                | ${AI_CATALOG_TYPE_AGENT}              | ${false}     | ${true}          | ${true}
+      ${'custom flow in a project'}               | ${AI_CATALOG_TYPE_FLOW}               | ${false}     | ${false}         | ${true}
+      ${'foundational agent'}                     | ${AI_CATALOG_TYPE_AGENT}              | ${true}      | ${false}         | ${false}
+      ${'synthetic foundational agent'}           | ${AI_CATALOG_TYPE_FOUNDATIONAL_AGENT} | ${false}     | ${false}         | ${false}
+      ${'foundational flow in project'}           | ${AI_CATALOG_TYPE_FLOW}               | ${true}      | ${false}         | ${true}
+      ${'foundational flow in group'}             | ${AI_CATALOG_TYPE_FLOW}               | ${true}      | ${true}          | ${false}
+      ${'foundational external agent in project'} | ${AI_CATALOG_TYPE_THIRD_PARTY_FLOW}   | ${true}      | ${false}         | ${true}
+      ${'foundational external agent in group'}   | ${AI_CATALOG_TYPE_THIRD_PARTY_FLOW}   | ${true}      | ${true}          | ${true}
+    `(
+      'returns $expected for a $scenario',
+      ({ itemType, foundational, isGroupNamespace, expected }) => {
+        expect(canDisableAiCatalogItem({ itemType, foundational }, { isGroupNamespace })).toBe(
+          expected,
+        );
+      },
+    );
+  });
+
+  describe('showEnableFromGlobalAction', () => {
+    describe('when isGlobalNamespace and item is not foundational', () => {
+      it('returns true', () => {
+        expect(
+          showEnableFromGlobalAction(
+            { foundational: false, itemType: AI_CATALOG_TYPE_AGENT },
+            { isGlobalNamespace: true },
+          ),
         ).toBe(true);
       });
     });
 
-    describe('for a restricted item (flag off)', () => {
-      const restrictedItem = {
-        public: false,
-        visibility: VISIBILITY_LEVEL_RESTRICTED,
-        isEnabledInManagedByProject: true,
-        configurationForProject: { enabled: false },
-      };
-
-      it('falls back to isEnabledInManagedByProject when flag is off', () => {
-        expect(isAiCatalogItemEnabled(restrictedItem, { isProjectNamespace: true })).toBe(true);
+    describe('when not in global namespace', () => {
+      it('returns false', () => {
+        expect(
+          showEnableFromGlobalAction(
+            { foundational: false, itemType: AI_CATALOG_TYPE_AGENT },
+            { isGlobalNamespace: false },
+          ),
+        ).toBe(false);
       });
     });
 
-    it('returns false when item is null or undefined', () => {
-      expect(isAiCatalogItemEnabled(null)).toBe(false);
-      expect(isAiCatalogItemEnabled(undefined)).toBe(false);
+    describe('when item is foundational and not a third-party flow', () => {
+      it('returns false', () => {
+        expect(
+          showEnableFromGlobalAction(
+            { foundational: true, itemType: AI_CATALOG_TYPE_FLOW },
+            { isGlobalNamespace: true },
+          ),
+        ).toBe(false);
+      });
     });
 
-    it('returns false when configuration is missing on a public item', () => {
-      expect(isAiCatalogItemEnabled({ public: true }, { isProjectNamespace: true })).toBe(false);
-      expect(isAiCatalogItemEnabled({ public: true }, { isProjectNamespace: false })).toBe(false);
-    });
-  });
-
-  describe('showEnableFromGlobalAction', () => {
-    it('returns true when isGlobalNamespace and item is not foundational', () => {
-      expect(
-        showEnableFromGlobalAction(
-          { foundational: false, itemType: AI_CATALOG_TYPE_AGENT },
-          { isGlobalNamespace: true },
-        ),
-      ).toBe(true);
-    });
-
-    it('returns false when not in global namespace', () => {
-      expect(
-        showEnableFromGlobalAction(
-          { foundational: false, itemType: AI_CATALOG_TYPE_AGENT },
-          { isGlobalNamespace: false },
-        ),
-      ).toBe(false);
-    });
-
-    it('returns false when item is foundational and not a third-party flow', () => {
-      expect(
-        showEnableFromGlobalAction(
-          { foundational: true, itemType: AI_CATALOG_TYPE_FLOW },
-          { isGlobalNamespace: true },
-        ),
-      ).toBe(false);
-    });
-
-    it('returns true when item is foundational but is a third-party flow', () => {
-      expect(
-        showEnableFromGlobalAction(
-          { foundational: true, itemType: AI_CATALOG_TYPE_THIRD_PARTY_FLOW },
-          { isGlobalNamespace: true },
-        ),
-      ).toBe(true);
+    describe('when item is foundational but is a third-party flow', () => {
+      it('returns true', () => {
+        expect(
+          showEnableFromGlobalAction(
+            { foundational: true, itemType: AI_CATALOG_TYPE_THIRD_PARTY_FLOW },
+            { isGlobalNamespace: true },
+          ),
+        ).toBe(true);
+      });
     });
   });
 
@@ -238,13 +365,17 @@ describe('AI Catalog Capabilities', () => {
       );
     });
 
-    it('returns null when the item has no project', () => {
-      expect(getAiCatalogItemOwningProjectId({})).toBeNull();
-      expect(getAiCatalogItemOwningProjectId(null)).toBeNull();
+    describe('when the item has no project', () => {
+      it('returns null', () => {
+        expect(getAiCatalogItemOwningProjectId({})).toBeNull();
+        expect(getAiCatalogItemOwningProjectId(null)).toBeNull();
+      });
     });
 
-    it('returns null when the project has no id', () => {
-      expect(getAiCatalogItemOwningProjectId({ project: { id: null } })).toBeNull();
+    describe('when the project has no id', () => {
+      it('returns null', () => {
+        expect(getAiCatalogItemOwningProjectId({ project: { id: null } })).toBeNull();
+      });
     });
   });
 
@@ -257,34 +388,38 @@ describe('AI Catalog Capabilities', () => {
       ).toBe('Group 1 / Project 1');
     });
 
-    it('returns null when the field is missing', () => {
-      expect(getAiCatalogItemOwningProjectName({})).toBeNull();
-      expect(getAiCatalogItemOwningProjectName(null)).toBeNull();
+    describe('when the field is missing', () => {
+      it('returns null', () => {
+        expect(getAiCatalogItemOwningProjectName({})).toBeNull();
+        expect(getAiCatalogItemOwningProjectName(null)).toBeNull();
+      });
     });
   });
 
   describe('isAiCatalogItemOutsideOwningProject', () => {
     const privateItem = {
-      public: false,
+      visibility: VISIBILITY_LEVEL_PRIVATE,
       project: { id: 'gid://gitlab/Project/42', nameWithNamespace: 'Group 1 / Project 1' },
     };
 
     it('returns false for public items regardless of namespace', () => {
       expect(
         isAiCatalogItemOutsideOwningProject(
-          { ...privateItem, public: true },
+          { ...privateItem, visibility: VISIBILITY_LEVEL_PUBLIC },
           { isProjectNamespace: true, projectId: '99' },
         ),
       ).toBe(false);
     });
 
-    it('returns false when the item has no owning project id (fail open)', () => {
-      expect(
-        isAiCatalogItemOutsideOwningProject(
-          { public: false, project: { id: null } },
-          { isProjectNamespace: true, projectId: '99' },
-        ),
-      ).toBe(false);
+    describe('when the item has no owning project id (fail open)', () => {
+      it('returns false', () => {
+        expect(
+          isAiCatalogItemOutsideOwningProject(
+            { visibility: VISIBILITY_LEVEL_PRIVATE, project: { id: null } },
+            { isProjectNamespace: true, projectId: '99' },
+          ),
+        ).toBe(false);
+      });
     });
 
     it('returns false for a private item viewed from Explore (not a project namespace)', () => {
@@ -323,117 +458,71 @@ describe('AI Catalog Capabilities', () => {
       ).toBe(false);
     });
 
-    describe('for a restricted item (flag on)', () => {
+    describe('for a restricted item', () => {
       const restrictedItem = {
-        public: false,
-        visibility: VISIBILITY_LEVEL_RESTRICTED,
-        project: { id: 'gid://gitlab/Project/42', nameWithNamespace: 'Group 1 / Project 1' },
-      };
-      const glFeatures = { aiCatalogInternalVisibility: true };
-
-      it('returns false even when viewed from a different project', () => {
-        expect(
-          isAiCatalogItemOutsideOwningProject(restrictedItem, {
-            isProjectNamespace: true,
-            projectId: '99',
-            glFeatures,
-          }),
-        ).toBe(false);
-      });
-
-      it('returns false when viewed from the owning project', () => {
-        expect(
-          isAiCatalogItemOutsideOwningProject(restrictedItem, {
-            isProjectNamespace: true,
-            projectId: '42',
-            glFeatures,
-          }),
-        ).toBe(false);
-      });
-    });
-
-    describe('for a restricted item (flag off)', () => {
-      const restrictedItem = {
-        public: false,
         visibility: VISIBILITY_LEVEL_RESTRICTED,
         project: { id: 'gid://gitlab/Project/42', nameWithNamespace: 'Group 1 / Project 1' },
       };
 
-      it('falls back to private behaviour and returns true for a different project', () => {
-        expect(
-          isAiCatalogItemOutsideOwningProject(restrictedItem, {
-            isProjectNamespace: true,
-            projectId: '99',
-          }),
-        ).toBe(true);
+      describe('when viewed from a different project', () => {
+        it('returns false', () => {
+          expect(
+            isAiCatalogItemOutsideOwningProject(restrictedItem, {
+              isProjectNamespace: true,
+              projectId: '99',
+            }),
+          ).toBe(false);
+        });
+      });
+
+      describe('when viewed from the owning project', () => {
+        it('returns false', () => {
+          expect(
+            isAiCatalogItemOutsideOwningProject(restrictedItem, {
+              isProjectNamespace: true,
+              projectId: '42',
+            }),
+          ).toBe(false);
+        });
       });
     });
   });
 
-  describe('getAiCatalogItemVisibilityLevel', () => {
-    describe('when aiCatalogInternalVisibility is enabled', () => {
-      const glFeatures = { aiCatalogInternalVisibility: true };
-
+  describe('showDisableActionItem', () => {
+    describe('for a flow', () => {
       it.each`
-        visibility                     | expected
-        ${VISIBILITY_LEVEL_PUBLIC}     | ${VISIBILITY_LEVEL_PUBLIC}
-        ${VISIBILITY_LEVEL_RESTRICTED} | ${VISIBILITY_LEVEL_RESTRICTED}
-        ${VISIBILITY_LEVEL_PRIVATE}    | ${VISIBILITY_LEVEL_PRIVATE}
-      `('returns $expected when item.visibility is $visibility', ({ visibility, expected }) => {
-        expect(getAiCatalogItemVisibilityLevel({ public: false, visibility }, glFeatures)).toBe(
-          expected,
-        );
-      });
-
-      it('falls back to deriving from item.public when visibility is absent', () => {
-        expect(getAiCatalogItemVisibilityLevel({ public: true }, glFeatures)).toBe(
-          VISIBILITY_LEVEL_PUBLIC,
-        );
-        expect(getAiCatalogItemVisibilityLevel({ public: false }, glFeatures)).toBe(
-          VISIBILITY_LEVEL_PRIVATE,
-        );
-      });
-    });
-
-    describe('when aiCatalogInternalVisibility is disabled', () => {
-      it.each`
-        isPublic | expected
-        ${true}  | ${VISIBILITY_LEVEL_PUBLIC}
-        ${false} | ${VISIBILITY_LEVEL_PRIVATE}
-      `('derives $expected from item.public=$isPublic', ({ isPublic, expected }) => {
+        scenario                                | foundational | isGroupNamespace | expected
+        ${'foundational flow at group level'}   | ${true}      | ${true}          | ${false}
+        ${'foundational flow at project level'} | ${true}      | ${false}         | ${true}
+        ${'custom flow at group level'}         | ${false}     | ${true}          | ${true}
+        ${'custom flow at project level'}       | ${false}     | ${false}         | ${true}
+      `('returns $expected for $scenario', ({ foundational, isGroupNamespace, expected }) => {
         expect(
-          getAiCatalogItemVisibilityLevel(
-            { public: isPublic, visibility: VISIBILITY_LEVEL_RESTRICTED },
-            {},
-          ),
+          showDisableActionItem({ foundational, itemType: AI_CATALOG_TYPE_FLOW }, true, {
+            isGroupNamespace,
+          }),
         ).toBe(expected);
       });
-    });
-  });
 
-  describe('isAiCatalogItemRestricted', () => {
-    it('returns true when flag is on and visibility is RESTRICTED', () => {
-      expect(
-        isAiCatalogItemRestricted(
-          { visibility: VISIBILITY_LEVEL_RESTRICTED },
-          { aiCatalogInternalVisibility: true },
-        ),
-      ).toBe(true);
+      it('returns false without consumer admin permission', () => {
+        expect(
+          showDisableActionItem({ foundational: false }, false, { isGroupNamespace: false }),
+        ).toBe(false);
+      });
     });
 
-    it('returns false when flag is on but visibility is not RESTRICTED', () => {
-      expect(
-        isAiCatalogItemRestricted(
-          { visibility: VISIBILITY_LEVEL_PUBLIC },
-          { aiCatalogInternalVisibility: true },
-        ),
-      ).toBe(false);
-    });
+    describe('for a third-party flow', () => {
+      const item = { foundational: true, itemType: AI_CATALOG_TYPE_THIRD_PARTY_FLOW };
 
-    it('returns false when flag is off even if visibility is RESTRICTED', () => {
-      expect(isAiCatalogItemRestricted({ visibility: VISIBILITY_LEVEL_RESTRICTED }, {})).toBe(
-        false,
-      );
+      describe.each([true, false])('with isGroupNamespace set to %s', (isGroupNamespace) => {
+        it('returns true for a foundational external agent', () => {
+          expect(showDisableActionItem(item, true, { isGroupNamespace })).toBe(true);
+        });
+      });
+
+      it('returns false without consumer admin permission', () => {
+        expect(showDisableActionItem(item, false)).toBe(false);
+      });
     });
   });
 });

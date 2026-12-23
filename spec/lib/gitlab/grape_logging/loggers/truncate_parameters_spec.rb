@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::GrapeLogging::Loggers::TruncateParameters, feature_category: :observability do
+RSpec.describe Gitlab::GrapeLogging::Loggers::TruncateParameters, feature_category: :scalability do
   subject(:logger) { described_class.new }
 
   let(:env) { { 'rack.input' => '' } }

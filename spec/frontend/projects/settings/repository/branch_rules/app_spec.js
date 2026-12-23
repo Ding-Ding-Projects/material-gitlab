@@ -33,7 +33,6 @@ import {
   BRANCH_PROTECTION_MODAL_ID,
 } from '~/projects/settings/repository/branch_rules/constants';
 import { stubComponent, RENDER_ALL_SLOTS_TEMPLATE } from 'helpers/stub_component';
-import { createMockDirective } from 'helpers/vue_mock_directive';
 
 jest.mock('~/alert');
 
@@ -71,7 +70,6 @@ describe('Branch rules app', () => {
         GlDisclosureDropdown,
         GlModal: stubComponent(GlModal, { template: RENDER_ALL_SLOTS_TEMPLATE }),
       },
-      directives: { GlModal: createMockDirective('gl-modal') },
     });
 
     await waitForPromises();
@@ -101,6 +99,7 @@ describe('Branch rules app', () => {
 
     expect(findAllBranchRules().at(0).props()).toEqual(
       expect.objectContaining({
+        ruleId: nodes[0].id,
         name: nodes[0].name,
         branchProtection: expect.objectContaining({ allowForcePush: true }),
       }),
@@ -108,6 +107,7 @@ describe('Branch rules app', () => {
 
     expect(findAllBranchRules().at(1).props()).toEqual(
       expect.objectContaining({
+        ruleId: nodes[1].id,
         name: nodes[1].name,
         branchProtection: expect.objectContaining({ allowForcePush: false }),
       }),
@@ -159,12 +159,51 @@ describe('Branch rules app', () => {
       });
     });
 
-    describe(`when user's custom role does not allow to create a branch rule`, () => {
-      it('does not render the dropdown', async () => {
-        await createComponent({ provided: { canCreateBranchRule: false } });
+    describe('when the user cannot create branch rules, approval rules, or status checks', () => {
+      beforeEach(async () => {
+        await createComponent({ provided: { ...appProvideMock, canCreateBranchRule: false } });
+      });
+
+      it('does not render the dropdown', () => {
         expect(findAddBranchRuleDropdown().exists()).toBe(false);
       });
     });
+
+    describe.each`
+      canCreateBranchRule | canCreateApprovalRule | canCreateExternalStatusCheck | expectedItems
+      ${true}             | ${false}              | ${false}                     | ${['Branch name or pattern']}
+      ${true}             | ${true}               | ${false}                     | ${['Branch name or pattern', 'All branches', 'All protected branches']}
+      ${true}             | ${false}              | ${true}                      | ${['Branch name or pattern', 'All branches']}
+      ${true}             | ${true}               | ${true}                      | ${['Branch name or pattern', 'All branches', 'All protected branches']}
+      ${false}            | ${true}               | ${false}                     | ${['All branches', 'All protected branches']}
+      ${false}            | ${false}              | ${true}                      | ${['All branches']}
+      ${false}            | ${true}               | ${true}                      | ${['All branches', 'All protected branches']}
+    `(
+      'when canCreateBranchRule is $canCreateBranchRule, canCreateApprovalRule is $canCreateApprovalRule and canCreateExternalStatusCheck is $canCreateExternalStatusCheck',
+      ({
+        canCreateBranchRule,
+        canCreateApprovalRule,
+        canCreateExternalStatusCheck,
+        expectedItems,
+      }) => {
+        beforeEach(async () => {
+          await createComponent({
+            provided: {
+              ...appProvideMock,
+              canCreateBranchRule,
+              canCreateApprovalRule,
+              canCreateExternalStatusCheck,
+            },
+          });
+        });
+
+        it(`renders the dropdown with ${expectedItems.join(', ')}`, () => {
+          expect(findAddBranchRuleDropdown().props('items')).toEqual(
+            expectedItems.map((text) => ({ action: expect.any(Function), text })),
+          );
+        });
+      },
+    );
 
     it('when the primary modal action is clicked it calls create rule mutation', async () => {
       findCreateBranchRuleListbox().vm.$emit('select', 'main');
@@ -203,38 +242,35 @@ describe('Branch rules app', () => {
       });
     });
 
-    describe('when status check and merge request approvals features are available', () => {
-      describe.each`
-        showStatusChecks | showApprovers
-        ${true}          | ${false}
-        ${false}         | ${true}
-        ${true}          | ${true}
-      `(
-        'when showStatusChecks is $showStatusChecks and showApprovers is $showApprovers',
-        ({ showStatusChecks, showApprovers }) => {
-          it(`renders a dropdown containing predefined branch rules with actions`, () => {
-            createComponent({
-              provided: {
-                ...appProvideMock,
-                showStatusChecks,
-                showApprovers,
-              },
-            });
-            expect(findAddBranchRuleDropdown().props('items')).toEqual([
-              { action: expect.any(Function), text: 'Branch name or pattern' },
-              { action: expect.any(Function), text: 'All branches' },
-              { action: expect.any(Function), text: 'All protected branches' },
-            ]);
-          });
-        },
-      );
+    describe('when the user can only add predefined rules that already exist', () => {
+      beforeEach(async () => {
+        await createComponent({
+          queryHandler: jest.fn().mockResolvedValue(predefinedBranchRulesMockResponse),
+          provided: {
+            ...appProvideMock,
+            canCreateBranchRule: false,
+            canCreateApprovalRule: true,
+            canCreateExternalStatusCheck: true,
+          },
+        });
+      });
 
+      it('does not render the dropdown', () => {
+        expect(findAddBranchRuleDropdown().exists()).toBe(false);
+      });
+    });
+
+    describe('when the user can create approval rules and status checks', () => {
       it('does not render predefined branch rules when they are already set', async () => {
         const { nodes } = predefinedBranchRulesMockResponse.data.project.branchRules;
 
         await createComponent({
           queryHandler: jest.fn().mockResolvedValue(predefinedBranchRulesMockResponse),
-          provided: { ...appProvideMock, showStatusChecks: true, showApprovers: true },
+          provided: {
+            ...appProvideMock,
+            canCreateApprovalRule: true,
+            canCreateExternalStatusCheck: true,
+          },
         });
         await findAddBranchRuleDropdown().vm.$emit('shown');
         await nextTick();

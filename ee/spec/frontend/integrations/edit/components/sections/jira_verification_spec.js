@@ -28,7 +28,7 @@ describe('JiraVerificationSection', () => {
     });
 
     wrapper = shallowMount(JiraVerificationSection, {
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -49,7 +49,7 @@ describe('JiraVerificationSection', () => {
         initialJiraAllowedStatusesAsString: '',
         showJiraIssuesIntegration: false,
       });
-      expect(jiraVerificationFields.vm.$vnode.key).toBe('custom-jira-verification-fields');
+      expect(jiraVerificationFields.vm.$.vnode.key).toBe('custom-jira-verification-fields');
     });
   });
 });

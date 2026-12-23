@@ -5,7 +5,7 @@ class Groups::Analytics::DevopsAdoptionController < Groups::Analytics::Applicati
 
   layout 'group'
 
-  before_action -> { authorize_view_by_action!(:view_group_devops_adoption) }
+  before_action -> { authorize_view_by_action!(:read_devops_adoption) }
 
   track_event :show,
     name: 'users_viewing_analytics_group_devops_adoption',

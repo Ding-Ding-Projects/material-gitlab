@@ -7,6 +7,10 @@ RSpec.describe WorkItems::Widgets::Hierarchy, :saas, feature_category: :team_pla
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, group: group) }
 
+    def counts_for(work_item)
+      ::WorkItems::ParentLink.descendant_counts_by_type_and_state([work_item.id]).fetch(work_item.id, {})
+    end
+
     before do
       stub_licensed_features(epics: true)
       stub_saas_features(namespace_scoped_work_item_types: true)
@@ -36,7 +40,9 @@ RSpec.describe WorkItems::Widgets::Hierarchy, :saas, feature_category: :team_pla
         parent_work_item.clear_memoization(:work_items_types_provider)
       end
 
-      subject(:rolled_up_counts_by_type) { described_class.new(parent_work_item).rolled_up_counts_by_type }
+      subject(:rolled_up_counts_by_type) do
+        described_class.new(parent_work_item).rolled_up_counts_by_type(counts_for(parent_work_item))
+      end
 
       it 'returns correct counts for the converted descendant type', :aggregate_failures do
         task_counts = rolled_up_counts_by_type.find { |entry| entry[:work_item_type].base_type.to_s == 'task' }
@@ -79,7 +85,9 @@ RSpec.describe WorkItems::Widgets::Hierarchy, :saas, feature_category: :team_pla
         epic_parent.clear_memoization(:work_items_types_provider)
       end
 
-      subject(:rolled_up_counts_by_type) { described_class.new(epic_parent).rolled_up_counts_by_type }
+      subject(:rolled_up_counts_by_type) do
+        described_class.new(epic_parent).rolled_up_counts_by_type(counts_for(epic_parent))
+      end
 
       it 'returns a separate entry for the non-converted custom type', :aggregate_failures do
         custom_entry = rolled_up_counts_by_type.find do |entry|

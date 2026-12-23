@@ -2,7 +2,7 @@
 
 module Types
   module Security
-    class TrainingType < BaseObject # rubocop:disable Graphql/AuthorizeTypes(Authorization is done in resolver layer)
+    class TrainingType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- Authorization is done in resolver layer
       graphql_name 'ProjectSecurityTraining'
 
       field :id,

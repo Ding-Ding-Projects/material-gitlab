@@ -141,6 +141,41 @@ RSpec.describe 'Creating a workspace', feature_category: :workspaces do
       let(:mutation) { graphql_mutation(:workspace_create, base_mutation_args, 'errors') }
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
+
+    context 'when the mutation returns the workspace' do
+      let(:mutation) { graphql_mutation(:workspace_create, base_mutation_args, 'workspace { id } errors') }
+      let(:token_assignables) do
+        token_permissions.map { |p| ::Authz::PermissionGroups::Assignable.preferred_for_permission(p).name }
+      end
+
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(workspace_project),
+          permissions: token_assignables)
+      end
+
+      context 'when the token can create and read workspaces' do
+        let(:token_permissions) { %i[create_workspace read_workspace] }
+
+        it 'returns the workspace', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response.dig('workspace', 'id')).to eq(created_workspace.to_global_id.to_s)
+        end
+      end
+
+      context 'when the token can only create workspaces' do
+        let(:token_permissions) { %i[create_workspace] }
+
+        it 'creates the workspace without returning it', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['errors']).to be_empty
+          expect(mutation_response['workspace']).to be_nil
+        end
+      end
+    end
   end
 
   context 'when correct arguments are provided' do

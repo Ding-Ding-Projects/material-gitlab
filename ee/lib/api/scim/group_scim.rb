@@ -3,7 +3,12 @@
 module API
   module Scim
     class GroupScim < ::API::Base
-      include ::Gitlab::Utils::StrongMemoize
+      extend ::API::Scim::DiscoveryEndpoints
+
+      # Group SCIM authenticates with a group SCIM token, not a user. Disable
+      # the global Current.organization fallback so find_and_authenticate_group!
+      # can assign the organization of the authenticated group instead.
+      skip_global_organization_setup!
 
       feature_category :user_management
 
@@ -24,6 +29,8 @@ module API
         helpers ::API::Helpers::ScimHelpers
 
         helpers do
+          include ::Gitlab::Utils::StrongMemoize
+
           def logger
             API.logger
           end
@@ -49,8 +56,22 @@ module API
 
             check_access_to_group!(@group)
 
+            set_current_organization_from_group(@group)
+
             @group
           end
+
+          # rubocop:disable Gitlab/AvoidCurrentOrganization -- Group SCIM does not go
+          # through standard set_current_organization
+          def set_current_organization_from_group(group)
+            return if ::Current.organization_assigned
+
+            ::Current.organization =
+              ::Organizations::Organization.find_by_id_with_isolation_record(group.organization_id)
+
+            check_organization_maintenance_mode!
+          end
+          # rubocop:enable Gitlab/AvoidCurrentOrganization
 
           def find_user_identity(group, extern_uid)
             return unless group.saml_provider
@@ -108,7 +129,26 @@ module API
           def update_extern_uid(identity, extern_uid)
             identity.update(extern_uid: extern_uid) ? :success : :error
           end
+
+          def scim_discovery_group
+            find_and_authenticate_group!(params[:group])
+          end
+          strong_memoize_attr :scim_discovery_group
+
+          def authenticate_scim_discovery!
+            check_group_saml_configured
+
+            return if Feature.enabled?(:scim_discovery_endpoints, scim_discovery_group)
+
+            scim_not_found!(message: 'Not found')
+          end
+
+          def scim_discovery_base_url
+            expose_url("/api/scim/v2/groups/#{scim_discovery_group.full_path}")
+          end
         end
+
+        mount_scim_discovery_endpoints(context: :group)
 
         resource :Users do
           before do
@@ -117,10 +157,17 @@ module API
 
           desc 'Get SCIM users' do
             detail 'This feature was introduced in GitLab 11.10.'
+            success ::API::Entities::Scim::Users
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
           route_setting :authorization, skip_granular_token_authorization: :scim_token_auth
-          get do
+          get do # rubocop:disable API/PaginatedEndpointIsArray -- Returns one SCIM ListResponse object that wraps the paginated list
             group = find_and_authenticate_group!(params[:group])
             results = ::Authn::GroupScimFinder.new(group).search(params)
             response_page = scim_paginate(results)
@@ -140,7 +187,13 @@ module API
 
           desc 'Get a SCIM user' do
             detail 'This feature was introduced in GitLab 11.10.'
+            success ::API::Entities::Scim::User
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
           params do
             requires :id, type: String, desc: 'The SCIM ID of the user'
@@ -160,7 +213,15 @@ module API
 
           desc 'Create a SCIM user' do
             detail 'This feature was introduced in GitLab 11.10.'
+            success code: 201, model: ::API::Entities::Scim::User
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 409, message: 'Conflict' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
           route_setting :authorization, skip_granular_token_authorization: :scim_token_auth
           post do
@@ -189,7 +250,15 @@ module API
 
           desc 'Updates a SCIM user' do
             detail 'This feature was introduced in GitLab 11.10.'
+            success code: 204
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 409, message: 'Conflict' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
           params do
             requires :id, type: String, desc: 'The SCIM ID of the user'
@@ -222,7 +291,14 @@ module API
 
           desc 'Removes a SCIM user' do
             detail 'This feature was introduced in GitLab 11.10.'
+            success code: 204
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
           params do
             requires :id, type: String, desc: 'The SCIM ID of the user'

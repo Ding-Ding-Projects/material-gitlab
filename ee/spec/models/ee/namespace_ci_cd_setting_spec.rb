@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe NamespaceCiCdSetting do
+RSpec.describe NamespaceCiCdSetting, feature_category: :fleet_visibility do
   describe '.allowing_stale_runner_pruning', :saas do
     let_it_be(:namespace1) { create(:namespace) }
     let_it_be(:namespace2) { create(:namespace) }
@@ -21,13 +21,13 @@ RSpec.describe NamespaceCiCdSetting do
         ).tap(&:save!)
       end
 
-      context 'allowing stale runner pruning' do
+      context 'when allowing stale runner pruning' do
         let(:allow_stale_runner_pruning) { true }
 
         it { is_expected.to match_array(ci_cd_settings1) }
       end
 
-      context 'not allowing stale runner pruning' do
+      context 'when not allowing stale runner pruning' do
         let(:allow_stale_runner_pruning) { false }
 
         it { is_expected.to be_empty }

@@ -11,6 +11,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import { TEST_HOST } from 'helpers/test_constants';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { newDate } from '~/lib/utils/datetime_utility';
 import { mockIterationNode, automaticIterationCadence, manualIterationCadence } from '../mock_data';
 
 const push = jest.fn();
@@ -118,16 +119,15 @@ describe('Iteration cadence form', () => {
   const findTitle = () => wrapper.findComponent('#cadence-title');
   const findStartDate = () => wrapper.findComponentByTestId('iteration-cadence-start-date-field');
   const findStartDateInput = () => wrapper.findComponent('#cadence-start-date');
-  const findUpcomingIterations = () =>
-    wrapper.findComponent('#cadence-schedule-upcoming-iterations');
-  const findDuration = () => wrapper.findComponent('#cadence-duration');
+  const findUpcomingIterations = () => wrapper.find('#cadence-schedule-upcoming-iterations');
+  const findDuration = () => wrapper.find('#cadence-duration');
   const findRollOver = () => wrapper.find('#cadence-rollover-issues');
   const findDescription = () => wrapper.find('#cadence-description');
 
   const setTitle = (value) => findTitle().vm.$emit('input', value);
-  const setStartDate = (value) => findStartDate().vm.$emit('input', value);
-  const setUpcomingIterations = (value) => findUpcomingIterations().vm.$emit('input', value);
-  const setDuration = (value) => findDuration().vm.$emit('input', value);
+  const setStartDate = (value) => findStartDate().vm.$emit('input', newDate(value));
+  const setUpcomingIterations = (value) => findUpcomingIterations().setValue(value);
+  const setDuration = (value) => findDuration().setValue(value);
 
   const setRollOver = (value) => {
     const checkbox = findRollOverGroup().findComponent(GlFormCheckbox).vm;
@@ -236,9 +236,9 @@ describe('Iteration cadence form', () => {
 
         setTitle(title);
         setStartDate(startDate);
-        setDuration(durationInWeeks);
+        await setDuration(durationInWeeks);
         setRollOver(rollOver);
-        setUpcomingIterations(iterationsInAdvance);
+        await setUpcomingIterations(iterationsInAdvance);
 
         clickSave();
 
@@ -251,8 +251,8 @@ describe('Iteration cadence form', () => {
       it('redirects to Iteration page on success', async () => {
         setTitle(title);
         setStartDate(startDate);
-        setDuration(durationInWeeks);
-        setUpcomingIterations(iterationsInAdvance);
+        await setDuration(durationInWeeks);
+        await setUpcomingIterations(iterationsInAdvance);
 
         clickSave();
 
@@ -300,8 +300,8 @@ describe('Iteration cadence form', () => {
       it('resets the fields concerning automatic scheduling on disabling automatic scheduling', async () => {
         const title = 'Iteration 5';
 
-        setUpcomingIterations(10);
-        setDuration(2);
+        await setUpcomingIterations(10);
+        await setDuration(2);
 
         setAutomaticValue(false);
 
@@ -371,10 +371,14 @@ describe('Iteration cadence form', () => {
       });
     });
 
-    it('does not disable the start date field when the first iteration is upcoming', async () => {
-      await waitForPromises();
+    describe('when the first iteration is upcoming', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+      });
 
-      expect(findStartDateInput().attributes('disabled')).toBe(undefined);
+      it('does not disable the start date field', () => {
+        expect(findStartDateInput().attributes('disabled')).toBe(undefined);
+      });
     });
 
     it('shows the description text with the correct weekday for automation start date', async () => {
@@ -427,6 +431,13 @@ describe('Iteration cadence form', () => {
       expect(findDuration().element.value).toBe(`${iterationCadence.durationInWeeks}`);
       expect(findRollOver().element.checked).toBe(iterationCadence.rollOver);
       expect(findDescription().element.value).toBe(iterationCadence.description);
+    });
+
+    it('passes the loaded start date to the datepicker as a local date', async () => {
+      createComponent({ mutation: updateCadence });
+      await waitForPromises();
+
+      expect(findStartDate().props('value')).toEqual(new Date(2020, 5, 28));
     });
 
     it('updates roll over issues checkbox', async () => {

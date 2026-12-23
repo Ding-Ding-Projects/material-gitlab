@@ -90,20 +90,20 @@ RSpec.describe Gitlab::LfsToken, :clean_gitlab_redis_shared_state, feature_categ
       it_behaves_like 'a valid LFS token'
 
       it 'returns an empty container_gid' do
-        expect(lfs_token.container_gid).to eq(nil)
+        expect(lfs_token.container_gid).to be_nil
       end
     end
   end
 
   describe '#token_valid?' do
-    context 'where the token is invalid' do
-      context "because it's junk" do
+    context 'when the token is invalid' do
+      context "when it is junk" do
         it 'returns false' do
           expect(lfs_token.token_valid?('junk')).to be false
         end
       end
 
-      context "because it has a malformed JWT header" do
+      context "when it has a malformed JWT header" do
         it 'returns false' do
           encoded_header = Base64.urlsafe_encode64('["not","a","hash"]', padding: false)
           encoded_payload = Base64.urlsafe_encode64('{}', padding: false)
@@ -113,7 +113,7 @@ RSpec.describe Gitlab::LfsToken, :clean_gitlab_redis_shared_state, feature_categ
         end
       end
 
-      context "because it's been fiddled with" do
+      context "when it has been fiddled with" do
         it 'returns false' do
           fiddled_token = lfs_token.token.tap { |token| token[0] = 'E' }
 
@@ -121,7 +121,7 @@ RSpec.describe Gitlab::LfsToken, :clean_gitlab_redis_shared_state, feature_categ
         end
       end
 
-      context 'because it was generated with a different secret' do
+      context 'when generated with a different secret' do
         it 'returns false' do
           different_actor = create(:user, username: 'test_user_lfs_2')
           different_secret_token = described_class.new(different_actor, project).token
@@ -130,89 +130,89 @@ RSpec.describe Gitlab::LfsToken, :clean_gitlab_redis_shared_state, feature_categ
         end
       end
 
-      context "because it's expired" do
+      context "when it is expired" do
         it 'returns false' do
           expired_token = lfs_token.token
 
           # Needs to be at least LfsToken::DEFAULT_EXPIRE_TIME + 60 seconds
           # in order to check whether it is valid 1 minute after it has expired
-          travel_to(Time.now + described_class::DEFAULT_EXPIRE_TIME + 60) do
+          travel_to(Time.current + described_class::DEFAULT_EXPIRE_TIME + 60) do
             expect(lfs_token.token_valid?(expired_token)).to be false
           end
         end
       end
 
-      context 'because it was generated for a different project' do
+      context 'when generated for a different project' do
         it 'returns false' do
           different_secret_token = described_class.new(actor, create(:project)).token
 
           expect(lfs_token.token_valid?(different_secret_token)).to be false
         end
       end
+    end
 
-      context 'where the token is valid' do
+    context 'when the token is valid' do
+      it 'returns true' do
+        expect(lfs_token.token_valid?(lfs_token.token)).to be true
+      end
+    end
+
+    context 'when the actor is a regular user' do
+      context 'when the user is blocked' do
+        let(:actor) { create(:user, :blocked) }
+
+        it 'returns false' do
+          expect(lfs_token.token_valid?(lfs_token.token)).to be false
+        end
+      end
+
+      context 'when the user password is expired' do
+        let(:actor) { create(:user, password_expires_at: 1.minute.ago) }
+
+        it 'returns false' do
+          expect(lfs_token.token_valid?(lfs_token.token)).to be false
+        end
+      end
+    end
+
+    context 'when the actor is an ldap user' do
+      let(:actor) { create(:omniauth_user, provider: 'ldap') }
+
+      context 'when the user is blocked' do
+        before do
+          actor.block!
+        end
+
+        it 'returns false' do
+          expect(lfs_token.token_valid?(lfs_token.token)).to be false
+        end
+      end
+
+      context 'when the user password is expired' do
+        before do
+          actor.update!(password_expires_at: 1.minute.ago)
+        end
+
         it 'returns true' do
           expect(lfs_token.token_valid?(lfs_token.token)).to be true
         end
       end
 
-      context 'when the actor is a regular user' do
-        context 'when the user is blocked' do
-          let(:actor) { create(:user, :blocked) }
+      context 'when token was generated without project' do
+        let(:project) { nil }
 
-          it 'returns false' do
-            expect(lfs_token.token_valid?(lfs_token.token)).to be false
-          end
-        end
+        it 'returns true (for backward compatibility)' do
+          token_without_project = lfs_token.token
 
-        context 'when the user password is expired' do
-          let(:actor) { create(:user, password_expires_at: 1.minute.ago) }
-
-          it 'returns false' do
-            expect(lfs_token.token_valid?(lfs_token.token)).to be false
-          end
+          expect(described_class.new(actor, create(:project)).token_valid?(token_without_project)).to be true
         end
       end
 
-      context 'when the actor is an ldap user' do
-        let(:actor) { create(:omniauth_user, provider: 'ldap') }
+      context 'when token validation does not request a project' do
+        it 'returns true' do
+          token_with_project = lfs_token.token
 
-        context 'when the user is blocked' do
-          before do
-            actor.block!
-          end
-
-          it 'returns false' do
-            expect(lfs_token.token_valid?(lfs_token.token)).to be false
-          end
-        end
-
-        context 'when the user password is expired' do
-          before do
-            actor.update!(password_expires_at: 1.minute.ago)
-          end
-
-          it 'returns true' do
-            expect(lfs_token.token_valid?(lfs_token.token)).to be true
-          end
-        end
-
-        context 'when token was generated without project' do
-          let(:project) { nil }
-
-          it 'returns true (for backward compatibility)' do
-            token_without_project = lfs_token.token
-
-            expect(described_class.new(actor, create(:project)).token_valid?(token_without_project)).to be true
-          end
-        end
-
-        context 'when token validation does not request a project' do
-          it 'returns true' do
-            token_with_project = lfs_token.token
-
-            expect(described_class.new(actor, nil).token_valid?(token_with_project)).to be true
-          end
+          expect(described_class.new(actor, nil).token_valid?(token_with_project)).to be true
         end
       end
     end
@@ -229,7 +229,7 @@ RSpec.describe Gitlab::LfsToken, :clean_gitlab_redis_shared_state, feature_categ
       let(:deploy_keys_project) { create(:deploy_keys_project, project: project, can_push: can_push) }
       let(:actor) { deploy_keys_project.deploy_key }
 
-      context 'but the DeployKey cannot push to the project' do
+      context 'when the DeployKey cannot push to the project' do
         let(:can_push) { false }
 
         it 'returns false' do
@@ -272,6 +272,33 @@ RSpec.describe Gitlab::LfsToken, :clean_gitlab_redis_shared_state, feature_categ
       expect(authentication_payload[:repository_http_path]).to eq(repo_http_path)
       expect(authentication_payload[:lfs_token]).to be_a String
       expect(authentication_payload[:expires_in]).to eq(described_class::DEFAULT_EXPIRE_TIME)
+    end
+  end
+
+  describe 'with several db_key_base keys' do
+    include DbKeyBaseHelpers
+
+    let(:old_key) { Settings.db_key_base_keys.last }
+    let(:new_key) { SecureRandom.hex(64) }
+
+    where(actor_name: %i[user deploy_key])
+
+    with_them do
+      let(:actor) { public_send(actor_name) }
+
+      it 'accepts a token signed with the previous key' do
+        token = lfs_token.token
+        stub_db_key_base_keys(old_key, new_key)
+
+        expect(described_class.new(actor, project).token_valid?(token)).to be(true)
+      end
+
+      it 'rejects it once the previous key is removed' do
+        token = lfs_token.token
+        stub_db_key_base_keys(new_key)
+
+        expect(described_class.new(actor, project).token_valid?(token)).to be(false)
+      end
     end
   end
 end

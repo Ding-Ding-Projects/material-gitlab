@@ -46,7 +46,7 @@ describe('Sidebar store', () => {
     expect(testContext.store.isFetching.assignees).toBe(true);
   });
 
-  it('resets changing when resetChanging is called', () => {
+  it('resets changing on resetChanging', () => {
     testContext.store.changing = true;
 
     testContext.store.resetChanging();

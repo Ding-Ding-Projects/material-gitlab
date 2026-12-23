@@ -17,6 +17,26 @@ RSpec.describe SecretsManagement::ProjectSecretsPermissions::ListService, :gitla
     create(:project_group_link, project: project, group: shared_resource, group_access: Gitlab::Access::DEVELOPER)
   end
 
+  let(:default_role_permissions) do
+    [
+      have_attributes(
+        principal_type: "Role",
+        principal_id: Gitlab::Access::OWNER,
+        actions: a_collection_containing_exactly("write", "read", "delete")
+      ),
+      have_attributes(
+        principal_type: "Role",
+        principal_id: Gitlab::Access::MAINTAINER,
+        actions: a_collection_containing_exactly("write", "read")
+      ),
+      have_attributes(
+        principal_type: "Role",
+        principal_id: Gitlab::Access::DEVELOPER,
+        actions: a_collection_containing_exactly("create", "read")
+      )
+    ]
+  end
+
   before_all do
     project.add_owner(user)
   end

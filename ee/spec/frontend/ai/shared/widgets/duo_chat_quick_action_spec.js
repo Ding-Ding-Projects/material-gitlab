@@ -1,3 +1,4 @@
+import { DUO_CHAT_EVENT_TOOL_COMPLETED } from '@gitlab-mfe/context';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlButton } from '@gitlab/ui';
@@ -5,11 +6,9 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { InternalEvents } from '~/tracking';
-import { eventHub, QUEUE_CHAT_COMMAND, SHOW_NEW_CHAT } from 'ee/ai/events/panel';
-import {
-  subscribeToEvent,
-  DUO_CHAT_TOOL_COMPLETED_EVENT,
-} from 'ee/ai/duo_agentic_chat/events/event_hub';
+import { eventHub, SHOW_NEW_CHAT } from 'ee/ai/events/panel';
+import { sendDuoChatCommand } from 'ee/ai/utils';
+import { onDuoChatEvent } from 'ee/ai/duo_chat_host';
 import DuoChatQuickAction from 'ee/ai/shared/widgets/duo_chat_quick_action.vue';
 import duoChatAvailableQuery from 'ee/ai/graphql/duo_chat_available.query.graphql';
 
@@ -21,9 +20,10 @@ jest.mock('ee/ai/events/panel', () => {
   };
 });
 
-jest.mock('ee/ai/duo_agentic_chat/events/event_hub', () => ({
-  subscribeToEvent: jest.fn().mockReturnValue({ dispose: jest.fn() }),
-  DUO_CHAT_TOOL_COMPLETED_EVENT: 'duo:tool-completed',
+jest.mock('ee/ai/utils');
+
+jest.mock('ee/ai/duo_chat_host', () => ({
+  onDuoChatEvent: jest.fn().mockReturnValue(jest.fn()),
 }));
 
 Vue.use(VueApollo);
@@ -177,12 +177,12 @@ describe('DuoChatQuickAction', () => {
     });
 
     describe('event hub emissions', () => {
-      it('emits SHOW_NEW_CHAT', async () => {
+      it('leaves opening the panel to sendDuoChatCommand', async () => {
         await createComponent();
 
         await findButton().vm.$emit('click');
 
-        expect(eventHub.$emit).toHaveBeenCalledWith(SHOW_NEW_CHAT);
+        expect(eventHub.$emit).not.toHaveBeenCalledWith(SHOW_NEW_CHAT);
       });
     });
 
@@ -202,57 +202,61 @@ describe('DuoChatQuickAction', () => {
       expect(wrapper.emitted('chat-opened')).toHaveLength(1);
     });
 
-    describe('QUEUE_CHAT_COMMAND', () => {
-      it('emits QUEUE_CHAT_COMMAND with agenticPrompt as question', async () => {
+    describe('sendDuoChatCommand', () => {
+      it('sends the command with agenticPrompt as question', async () => {
         await createComponent();
 
         await findButton().vm.$emit('click');
 
-        expect(eventHub.$emit).toHaveBeenCalledWith(QUEUE_CHAT_COMMAND, {
+        expect(sendDuoChatCommand).toHaveBeenCalledWith({
           agenticPrompt: 'do something',
           question: 'do something',
           resourceId: 'gid://gitlab/Issue/1',
         });
       });
 
-      it('uses classicQuickAction as question when provided', async () => {
-        await createComponent({ classicQuickAction: '/summarize' });
+      describe('when classicQuickAction is provided', () => {
+        beforeEach(async () => {
+          await createComponent({ classicQuickAction: '/summarize' });
+        });
 
-        await findButton().vm.$emit('click');
+        it('uses classicQuickAction as question', async () => {
+          await findButton().vm.$emit('click');
 
-        expect(eventHub.$emit).toHaveBeenCalledWith(QUEUE_CHAT_COMMAND, {
-          agenticPrompt: 'do something',
-          question: '/summarize',
-          resourceId: 'gid://gitlab/Issue/1',
+          expect(sendDuoChatCommand).toHaveBeenCalledWith({
+            agenticPrompt: 'do something',
+            question: '/summarize',
+            resourceId: 'gid://gitlab/Issue/1',
+          });
         });
       });
     });
   });
 
   describe('duo-tool-completed event', () => {
-    it('subscribes to the agentic chat event hub on mount', async () => {
+    it('listens to the chat tool.completed event on mount', async () => {
       await createComponent();
 
-      expect(subscribeToEvent).toHaveBeenCalledWith(
-        DUO_CHAT_TOOL_COMPLETED_EVENT,
+      expect(onDuoChatEvent).toHaveBeenCalledWith(
+        DUO_CHAT_EVENT_TOOL_COMPLETED,
         expect.any(Function),
       );
     });
 
-    it('unsubscribes from the agentic chat event hub on destroy', async () => {
+    it('stops listening on destroy', async () => {
       await createComponent();
-      const { dispose } = subscribeToEvent.mock.results[0].value;
+      const dispose = onDuoChatEvent.mock.results[0].value;
       wrapper.destroy();
 
       expect(dispose).toHaveBeenCalled();
     });
 
-    it('emits duo-tool-completed when the event hub fires', async () => {
+    it('emits duo-tool-completed on a completed chat tool', async () => {
       await createComponent();
 
       const payload = { name: 'some_tool', args: { key: 'value' } };
-      const handler = subscribeToEvent.mock.calls.find(
-        ([event]) => event === DUO_CHAT_TOOL_COMPLETED_EVENT,
+      const handler = onDuoChatEvent.mock.calls.find(
+        ([type]) => type === DUO_CHAT_EVENT_TOOL_COMPLETED,
       )[1];
       handler(payload);
 

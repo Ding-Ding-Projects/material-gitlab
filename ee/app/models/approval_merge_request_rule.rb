@@ -7,6 +7,7 @@ class ApprovalMergeRequestRule < ApplicationRecord
 
   scope :not_matching_id, ->(ids) { code_owner.where.not(id: ids) }
   scope :matching_pattern, ->(pattern) { code_owner.where(name: pattern) }
+  scope :preload_users_and_groups, -> { preload(:users, :groups) }
 
   scope :from_project_rule, ->(project_rule) do
     joins(:approval_merge_request_rule_source)
@@ -27,6 +28,7 @@ class ApprovalMergeRequestRule < ApplicationRecord
   scope :for_project, ->(project_id) { where(project_id: project_id) }
   scope :code_owner_approval_optional, -> { code_owner.where(approvals_required: 0) }
   scope :code_owner_approval_required, -> { code_owner.where('approvals_required > 0') }
+  scope :with_approvals_required, -> { where(arel_table[:approvals_required].gt(0)) }
   scope :with_added_approval_rules, -> { left_outer_joins(:approval_merge_request_rule_source).where(approval_merge_request_rule_sources: { approval_merge_request_rule_id: nil }) }
   scope :applicable_post_merge, -> { where(applicable_post_merge: [true, nil]) }
 
@@ -45,7 +47,7 @@ class ApprovalMergeRequestRule < ApplicationRecord
   belongs_to :project
 
   # approved_approvers is only populated after MR is merged
-  has_and_belongs_to_many :approved_approvers, class_name: 'User', join_table: :approval_merge_request_rules_approved_approvers
+  has_and_belongs_to_many :approved_approvers, class_name: 'User', join_table: :approval_merge_request_rules_approved_approvers # rubocop:todo Rails/HasAndBelongsToMany -- https://gitlab.com/gitlab-org/gitlab/-/work_items/642960
   has_many :approval_merge_request_rules_users
   has_many :scan_result_policy_violations, through: :scan_result_policy_read, source: :violations
   has_one :approval_merge_request_rule_source
@@ -88,6 +90,14 @@ class ApprovalMergeRequestRule < ApplicationRecord
     retry
   end
 
+  # Locks the rules until the enclosing transaction commits and returns their ids by scan result policy read.
+  def self.lock_ids_by_scan_result_policy_read
+    lock('FOR NO KEY UPDATE')
+      .pluck(:scan_result_policy_id, :id) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- at most one rule per merge request in the batch and stale read
+      .group_by(&:first)
+      .transform_values { |pairs| pairs.map(&:last) }
+  end
+
   def merge_request_not_merged
     return unless merge_request.merged?
 
@@ -111,7 +121,7 @@ class ApprovalMergeRequestRule < ApplicationRecord
 
   def approval_project_rule_id=(approval_project_rule_id)
     self.approval_merge_request_rule_source ||= build_approval_merge_request_rule_source
-    self.approval_merge_request_rule_source.approval_project_rule_id = approval_project_rule_id
+    approval_merge_request_rule_source.approval_project_rule_id = approval_project_rule_id
   end
 
   # Users who are eligible to approve, including specified group members.
@@ -140,10 +150,10 @@ class ApprovalMergeRequestRule < ApplicationRecord
   def applicable_to_branch?(branch)
     return false unless policy_applies_to_target_branch?(branch)
     return false if branches_exempted_by_policy?
-    return true unless self.approval_project_rule.present?
-    return true if self.modified_from_project_rule
+    return true unless approval_project_rule.present?
+    return true if modified_from_project_rule
 
-    self.approval_project_rule.applies_to_branch?(branch)
+    approval_project_rule.applies_to_branch?(branch)
   end
 
   def branches_exempted_by_policy?
@@ -162,12 +172,22 @@ class ApprovalMergeRequestRule < ApplicationRecord
     self.approved_approver_ids = approvers.map(&:id)
   end
 
-  def self.remove_required_approved(approval_rules)
-    where(id: approval_rules).update_all(approvals_required: 0)
+  # Reads the database rather than a loaded association, so it sees `update_all` writes.
+  # rubocop: disable Database/AvoidUsingPluckWithoutLimit -- one row per approval rule of the merge request
+  def self.approvals_required_by_id(merge_request)
+    where(merge_request: merge_request).pluck(:id, :approvals_required).to_h
+  end
+  # rubocop: enable Database/AvoidUsingPluckWithoutLimit
+
+  def self.remove_required_approved(approval_rules, project:)
+    rules = where(id: approval_rules)
+    rules = rules.with_approvals_required if Feature.enabled?(:approval_policy_sync_skip_unchanged_writes, project)
+
+    rules.update_all(approvals_required: 0)
   end
 
   def vulnerability_states_for_branch
-    states = self.vulnerability_states.presence || DEFAULT_VULNERABILITY_STATUSES
+    states = vulnerability_states.presence || DEFAULT_VULNERABILITY_STATUSES
     return states if merge_request.target_default_branch?
 
     states & NEWLY_DETECTED_STATUSES

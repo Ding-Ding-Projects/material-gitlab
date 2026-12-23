@@ -5,6 +5,13 @@ require 'spec_helper'
 RSpec.describe Members::PruneDeletionsWorker, :saas, feature_category: :seat_cost_management do
   let(:worker) { described_class.new }
 
+  describe 'AUDIT_REASONS' do
+    it 'maps every specified deletion schedule reason' do
+      expect(described_class::AUDIT_REASONS.keys)
+        .to match_array(Members::DeletionSchedule.reasons.keys - ['unspecified'])
+    end
+  end
+
   describe '#perform_work' do
     subject(:perform_work) { worker.perform_work }
 
@@ -66,6 +73,33 @@ RSpec.describe Members::PruneDeletionsWorker, :saas, feature_category: :seat_cos
               event = ::AuditEvents::GroupAuditEvent.first
               expect(event.ip_address).to be_nil
             end
+          end
+        end
+      end
+
+      describe 'reason in audit events' do
+        using RSpec::Parameterized::TableSyntax
+
+        let_it_be(:admin_bot) { create(:user, :admin_bot) }
+
+        where(:schedule_reason, :scheduled_by_admin_bot, :audit_reason) do
+          :unspecified            | false | nil
+          :unspecified            | true  | nil
+          :scim_deprovisioning    | true  | 'SCIM'
+          :dormant_member_removal | true  | 'Dormant member removal'
+        end
+
+        with_them do
+          before do
+            schedule.update!(reason: schedule_reason, scheduled_by: scheduled_by_admin_bot ? admin_bot : owner)
+          end
+
+          it 'records the reason that matches the schedule' do
+            perform_work
+
+            details = AuditEventReader.last.details
+            expect(details[:event_name]).to eq('member_destroyed')
+            expect(details[:reason]).to eq(audit_reason)
           end
         end
       end

@@ -37,14 +37,14 @@ RSpec.describe Gitlab::AssetProxy do
       expect(described_class.proxy_url(url)).to eq(url)
     end
 
-    context 'whitelisted domain' do
-      it 'returns original URL for single domain whitelist' do
+    context 'allowlisted domain' do
+      it 'returns original URL for single domain allowlist' do
         url = 'http://gitlab.com/${default_branch}/test.png'
 
         expect(described_class.proxy_url(url)).to eq(url)
       end
 
-      it 'returns original URL for wildcard subdomain whitelist' do
+      it 'returns original URL for wildcard subdomain allowlist' do
         url = 'http://test.mydomain.com/test.png'
 
         expect(described_class.proxy_url(url)).to eq(url)

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe List do
+RSpec.describe List, feature_category: :planning_views do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :empty_repo, group: group) }
   let_it_be(:board) { create(:board, project: project) }
@@ -25,7 +25,7 @@ RSpec.describe List do
   end
 
   context 'when it is an assignee type' do
-    subject { described_class.new(list_type: :assignee, board: board) }
+    subject(:list) { described_class.new(list_type: :assignee, board: board) }
 
     it { is_expected.to be_destroyable }
     it { is_expected.to be_movable }
@@ -36,9 +36,9 @@ RSpec.describe List do
 
     describe '#title' do
       it 'returns the username as title' do
-        subject.user = create(:user, username: 'some_user')
+        list.user = build(:user, username: 'some_user')
 
-        expect(subject.title).to eq('@some_user')
+        expect(list.title).to eq('@some_user')
       end
     end
   end
@@ -46,7 +46,7 @@ RSpec.describe List do
   context 'when it is a milestone type' do
     let(:milestone) { build(:milestone, title: 'awesome-release') }
 
-    subject { described_class.new(list_type: :milestone, milestone: milestone, board: board) }
+    subject(:list) { described_class.new(list_type: :milestone, milestone: milestone, board: board) }
 
     it { is_expected.to be_destroyable }
     it { is_expected.to be_movable }
@@ -57,15 +57,15 @@ RSpec.describe List do
       it 'is invalid when feature is not available' do
         stub_licensed_features(board_milestone_lists: false)
 
-        expect(subject).to be_invalid
-        expect(subject.errors[:list_type])
+        expect(list).to be_invalid
+        expect(list.errors[:list_type])
           .to contain_exactly('Milestone lists not available with your current license')
       end
     end
 
     describe '#title' do
       it 'returns the milestone title' do
-        expect(subject.title).to eq('awesome-release')
+        expect(list.title).to eq('awesome-release')
       end
     end
   end
@@ -73,7 +73,7 @@ RSpec.describe List do
   context 'when it is an iteration type' do
     let(:iteration) { build(:iteration, group: group) }
 
-    subject { described_class.new(list_type: :iteration, iteration: iteration, board: board) }
+    subject(:list) { described_class.new(list_type: :iteration, iteration: iteration, board: board) }
 
     it { is_expected.to be_destroyable }
     it { is_expected.to be_movable }
@@ -84,21 +84,21 @@ RSpec.describe List do
       it 'is invalid when feature is not available' do
         stub_licensed_features(board_iteration_lists: false)
 
-        expect(subject).to be_invalid
-        expect(subject.errors[:list_type])
+        expect(list).to be_invalid
+        expect(list.errors[:list_type])
           .to contain_exactly('Iteration lists not available with your current license')
       end
     end
 
     describe '#title' do
       it 'returns the iteration cadence and period as title' do
-        expect(subject.title).to eq(iteration.display_text)
+        expect(list.title).to eq(iteration.display_text)
       end
     end
   end
 
   context 'when it is a status type' do
-    subject do
+    subject(:list) do
       build(:list, list_type: :status, system_defined_status: system_defined_status, board: board, position: 2)
     end
 
@@ -119,21 +119,21 @@ RSpec.describe List do
         it 'is invalid when feature is not available' do
           stub_licensed_features(board_status_lists: false)
 
-          expect(subject).to be_invalid
-          expect(subject.errors[:list_type])
+          expect(list).to be_invalid
+          expect(list.errors[:list_type])
             .to contain_exactly('Status lists not available with your current license')
         end
       end
 
       describe '#status' do
         it 'returns the system defined status' do
-          expect(subject.status).to eq(system_defined_status)
+          expect(list.status).to eq(system_defined_status)
         end
       end
 
       describe '#title' do
         it 'returns the system defined status name' do
-          expect(subject.title).to eq(system_defined_status.name)
+          expect(list.title).to eq(system_defined_status.name)
         end
       end
 
@@ -145,13 +145,13 @@ RSpec.describe List do
 
         describe '#status' do
           it 'returns the custom status' do
-            expect(subject.status).to eq(custom_status)
+            expect(list.status).to eq(custom_status)
           end
         end
 
         describe '#title' do
           it 'returns the custom status name' do
-            expect(subject.title).to eq(custom_status.name)
+            expect(list.title).to eq(custom_status.name)
           end
         end
       end
@@ -161,13 +161,13 @@ RSpec.describe List do
       it 'is invalid' do
         create(:list, list_type: :status, system_defined_status: system_defined_status, board: board, position: 2)
 
-        expect(subject).to be_invalid
-        expect(subject.errors[:base]).to contain_exactly('A list for this status already exists on the board')
+        expect(list).to be_invalid
+        expect(list.errors[:base]).to contain_exactly('A list for this status already exists on the board')
       end
     end
 
     context 'with custom status' do
-      subject do
+      subject(:list) do
         build(:list, list_type: :status, custom_status: custom_status, board: board, position: 2)
       end
 
@@ -180,59 +180,59 @@ RSpec.describe List do
         it 'is invalid when feature is not available' do
           stub_licensed_features(board_status_lists: false)
 
-          expect(subject).to be_invalid
-          expect(subject.errors[:list_type])
+          expect(list).to be_invalid
+          expect(list.errors[:list_type])
             .to contain_exactly('Status lists not available with your current license')
         end
       end
 
       describe '#status' do
         it 'returns the custom status' do
-          expect(subject.status).to eq(custom_status)
+          expect(list.status).to eq(custom_status)
         end
       end
 
       describe '#title' do
         it 'returns the custom status name' do
-          expect(subject.title).to eq(custom_status.name)
+          expect(list.title).to eq(custom_status.name)
         end
       end
     end
 
     context 'with duplicate custom status' do
-      subject do
+      subject(:list) do
         build(:list, list_type: :status, custom_status: custom_status, board: board, position: 2)
       end
 
       it 'is invalid' do
         create(:list, list_type: :status, custom_status: custom_status, board: board, position: 2)
 
-        expect(subject).to be_invalid
-        expect(subject.errors[:base]).to contain_exactly('A list for this status already exists on the board')
+        expect(list).to be_invalid
+        expect(list.errors[:base]).to contain_exactly('A list for this status already exists on the board')
       end
     end
 
     context 'with system defined and custom_status' do
-      subject do
+      subject(:list) do
         build(:list, list_type: :status, system_defined_status: system_defined_status, custom_status: custom_status,
           board: board, position: 2)
       end
 
       it 'is invalid' do
-        expect(subject).to be_invalid
-        expect(subject.errors[:base])
+        expect(list).to be_invalid
+        expect(list.errors[:base])
           .to contain_exactly('Exactly one of system_defined_status, custom_status must be present')
       end
     end
 
     context 'without any status' do
-      subject do
+      subject(:list) do
         build(:list, list_type: :status, board: board, position: 2)
       end
 
       it 'is invalid' do
-        expect(subject).to be_invalid
-        expect(subject.errors[:base])
+        expect(list).to be_invalid
+        expect(list.errors[:base])
           .to contain_exactly('Exactly one of system_defined_status, custom_status must be present')
       end
     end
@@ -253,7 +253,7 @@ RSpec.describe List do
       stub_licensed_features(board_status_lists: true, work_item_status: true)
     end
 
-    subject { described_class.with_open_status_categories }
+    subject(:lists) { described_class.with_open_status_categories }
 
     context 'when status lists exist' do
       let_it_be(:open_system_defined_status_list) do
@@ -292,14 +292,14 @@ RSpec.describe List do
       end
 
       it 'returns only status lists with open categories' do
-        expect(subject).to contain_exactly(open_system_defined_status_list, open_custom_status_list,
+        expect(lists).to contain_exactly(open_system_defined_status_list, open_custom_status_list,
           open_custom_status_list_without_mapping)
       end
     end
 
     context 'when no status lists exist' do
       it 'returns empty collection' do
-        expect(subject).to be_empty
+        expect(lists).to be_empty
       end
     end
   end
@@ -335,7 +335,8 @@ RSpec.describe List do
     end
 
     context 'when list is not a status type' do
-      let(:list) { build(:list, list_type: :milestone, board: board, milestone: create(:milestone)) }
+      let_it_be(:milestone) { create(:milestone) }
+      let(:list) { build(:list, list_type: :milestone, board: board, milestone: milestone) }
 
       context 'when setting a system-defined status' do
         it 'does not set any status' do
@@ -358,11 +359,11 @@ RSpec.describe List do
   end
 
   describe '#wip_limits_available?' do
-    let!(:board1) { create(:board, resource_parent: project, name: 'b') }
-    let!(:board2) { create(:board, resource_parent: group, name: 'a') }
+    let_it_be(:board1) { create(:board, resource_parent: project, name: 'b') }
+    let_it_be(:board2) { create(:board, resource_parent: group, name: 'a') }
 
-    let!(:list1) { create(:list, board: board1) }
-    let!(:list2) { create(:list, board: board2) }
+    let_it_be_with_refind(:list1) { create(:list, board: board1) }
+    let_it_be_with_refind(:list2) { create(:list, board: board2) }
 
     context 'with enabled wip_limits' do
       before do

@@ -3,13 +3,14 @@ import VueRouter from 'vue-router';
 import { s__ } from '~/locale';
 import NestedRouteApp from '~/vue_shared/spa/components/router_view.vue';
 import ApplicationsIndex from '../components/applications_index.vue';
-import ApplicationsShow from '../components/applications_show.vue';
+import ApplicationsShow from '../components/application_details/applications_show.vue';
 import EnvironmentsIndex from '../components/environments_index.vue';
 import EnvironmentsShow from '../components/environments_show.vue';
-import ServiceSidePanel from '../components/service_side_panel.vue';
-import ReleaseSidePanel from '../components/release_side_panel.vue';
-import NewReleasePanel from '../components/new_release_panel.vue';
-import FlowEditor from '../components/flow_editor.vue';
+import ServiceSidePanel from '../components/application_details/services/service_side_panel.vue';
+import ReleaseSidePanel from '../components/application_details/releases/release_side_panel.vue';
+import NewReleasePanel from '../components/application_details/releases/new_release_panel.vue';
+import FlowEditor from '../components/flow_editor/flow_editor.vue';
+import { RESOURCE_APPLICATION, RESOURCE_ENVIRONMENT } from './constants';
 
 Vue.use(VueRouter);
 
@@ -34,6 +35,7 @@ export const routes = [
         component: NestedRouteApp,
         meta: {
           useId: true,
+          resource: RESOURCE_APPLICATION,
           defaultRoute: 'applications_show_route',
         },
         children: [
@@ -95,8 +97,10 @@ export const routes = [
         name: 'environments_show_route',
         path: ':id(\\d+)',
         component: EnvironmentsShow,
+        props: (route) => ({ id: route.params.id }),
         meta: {
           useId: true,
+          resource: RESOURCE_ENVIRONMENT,
         },
       },
     ],

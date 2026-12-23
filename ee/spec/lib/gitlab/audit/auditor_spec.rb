@@ -26,13 +26,13 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
     allow(Gitlab::Audit::Type::Definition).to receive(:defined?).with(name).and_return(true)
   end
 
-  shared_examples 'only streamed' do
+  shared_examples 'only streamed' do |number_of_times:|
     before do
       allow(Gitlab::Audit::Type::Definition).to receive(:stream_only?).with(name).and_return(true)
     end
 
     it 'enqueues an event' do
-      expect_any_instance_of(AuditEvent) do |event|
+      expect_next_instances_of(AuditEvents::GroupAuditEvent, number_of_times) do |event|
         expect(event).to receive(:stream_to_external_destinations).with(use_json: true, event_name: name)
       end
 
@@ -41,12 +41,6 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
 
     it 'does not log audit events to file', :freeze_time do
       expect(::Gitlab::AuditJsonLogger).not_to receive(:build)
-
-      audit!
-    end
-
-    it 'does not log audit events to database', :freeze_time do
-      expect(AuditEvent).not_to receive(:bulk_insert!)
 
       audit!
     end
@@ -87,10 +81,6 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
             target_type: entity_type.capitalize
           ))
         end
-
-        it 'does not write to the legacy AuditEvent table' do
-          expect { audit! }.not_to change { AuditEvent.count }
-        end
       end
 
       shared_examples 'when audit event is invalid' do
@@ -98,7 +88,10 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
         let(:target) { build_stubbed(:user) }
 
         before do
-          allow(::AuditEvents::InstanceAuditEvent).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
+          allow_next_instance_of(::AuditEvents::InstanceAuditEvent) do |event|
+            allow(event).to receive(:save!).and_raise(ActiveRecord::RecordInvalid)
+          end
+
           allow(Gitlab::ErrorTracking).to receive(:track_exception)
         end
 
@@ -145,17 +138,13 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
         end
 
         context 'for bulk insert' do
-          it 'bulk-inserts audit events into scoped tables only' do
-            expect(AuditEvent).not_to receive(:bulk_insert!)
+          it 'bulk-inserts audit events into scoped tables' do
             expect(AuditEvents::GroupAuditEvent).to receive(:bulk_insert!)
-              .with(include(kind_of(AuditEvents::GroupAuditEvent)), returns: :ids)
+              .with(include(kind_of(AuditEvents::GroupAuditEvent)), returns: %i[id created_at])
+              .and_call_original
 
             audit!
           end
-        end
-
-        it 'does not write to the legacy AuditEvent table' do
-          expect { audit! }.not_to change { AuditEvent.count }
         end
 
         it 'logs audit events to file' do
@@ -176,11 +165,175 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
         end
 
         it 'enqueues an event stream' do
-          expect_any_instance_of(AuditEvent) do |event|
+          expect_next_found_instances_of(AuditEvents::GroupAuditEvent, 2) do |event|
             expect(event).to receive(:stream_to_external_destinations).with(use_json: true, event_name: name)
           end
 
           audit!
+        end
+
+        context 'when pre-built events are pushed onto the queue' do
+          let_it_be(:service_account) { create(:user, :ai_service_account) }
+
+          let(:event_author) { author }
+          let(:prebuilt_event) do
+            AuditEvents::BuildService.new(
+              author: event_author,
+              scope: scope,
+              target: target,
+              message: add_message,
+              additional_details: { event_name: name }
+            ).execute
+          end
+
+          let(:operation) { proc { ::Gitlab::Audit::EventQueue.push(prebuilt_event) } }
+          let(:recorded_event) { AuditEvents::GroupAuditEvent.order(id: :desc).first }
+
+          context 'when the author is a service account acting on behalf of a human' do
+            before do
+              Gitlab::Auth::Identity.link_from_scoped_user(service_account, author, context: :authentication)
+            end
+
+            it 'attributes the event to the service account and records human author details',
+              :aggregate_failures do
+              audit!
+
+              composite_name = "#{service_account.name} on behalf of #{author.to_reference}"
+              expect(recorded_event.author_id).to eq(service_account.id)
+              expect(recorded_event.author_name).to eq(composite_name)
+              expect(recorded_event.details).to include(
+                author_name: composite_name,
+                author_class: 'Gitlab::Audit::CompositeIdentityAuthor',
+                human_author_id: author.id,
+                human_author_name: author.name,
+                human_author_username: author.username
+              )
+            end
+
+            context 'when the pre-built event has a different author than the audit context' do
+              let_it_be(:other_user) { create(:user) }
+
+              let(:event_author) { other_user }
+
+              it 'keeps the pre-built author', :aggregate_failures do
+                audit!
+
+                expect(recorded_event.author_id).to eq(other_user.id)
+                expect(recorded_event.details.keys).not_to include(:human_author_id)
+              end
+            end
+
+            context 'when several pre-built events and a string event share the queue' do
+              let(:second_prebuilt_event) do
+                AuditEvents::BuildService.new(
+                  author: author,
+                  scope: scope,
+                  target: target,
+                  message: remove_message,
+                  additional_details: { event_name: name }
+                ).execute
+              end
+
+              let(:operation) do
+                proc do
+                  ::Gitlab::Audit::EventQueue.push(prebuilt_event)
+                  ::Gitlab::Audit::EventQueue.push(second_prebuilt_event)
+                  ::Gitlab::Audit::EventQueue.push(add_message)
+                end
+              end
+
+              it 'attributes every event to the service account and records human author details',
+                :aggregate_failures do
+                audit!
+
+                recorded_events = AuditEvents::GroupAuditEvent.order(id: :desc).first(3)
+                expect(recorded_events.map { |event| event.details[:custom_message] })
+                  .to match_array([add_message, remove_message, add_message])
+                expect(recorded_events).to all(have_attributes(
+                  author_id: service_account.id,
+                  author_name: "#{service_account.name} on behalf of #{author.to_reference}"
+                ))
+                expect(recorded_events.map(&:details)).to all(include(
+                  author_class: 'Gitlab::Audit::CompositeIdentityAuthor',
+                  human_author_id: author.id,
+                  human_author_name: author.name,
+                  human_author_username: author.username
+                ))
+              end
+            end
+          end
+
+          context 'when the service account is linked in the permission_check context' do
+            before do
+              Gitlab::Auth::Identity.link_from_scoped_user(service_account, author, context: :permission_check)
+            end
+
+            it 'keeps the event attributed to the human without human author details', :aggregate_failures do
+              audit!
+
+              expect(recorded_event.author_id).to eq(author.id)
+              expect(recorded_event.author_name).to eq(author.name)
+              expect(recorded_event.details.keys)
+                .not_to include(:human_author_id, :human_author_name, :human_author_username)
+            end
+          end
+
+          context 'when the author is a regular user' do
+            it 'keeps the event attributed to that user without human author details', :aggregate_failures do
+              audit!
+
+              expect(recorded_event.author_id).to eq(author.id)
+              expect(recorded_event.author_name).to eq(author.name)
+              expect(recorded_event.details.keys)
+                .not_to include(:human_author_id, :human_author_name, :human_author_username)
+            end
+          end
+        end
+
+        context 'when the request was authenticated with an access token' do
+          let(:prebuilt_event) do
+            AuditEvents::BuildService.new(
+              author: author,
+              scope: scope,
+              target: target,
+              message: remove_message,
+              additional_details: { event_name: name }
+            ).execute
+          end
+
+          let(:operation) do
+            proc do
+              ::Gitlab::Audit::EventQueue.push(add_message)
+              ::Gitlab::Audit::EventQueue.push(prebuilt_event)
+            end
+          end
+
+          let(:recorded_details) { AuditEvents::GroupAuditEvent.order(id: :desc).first(2).map(&:details) }
+
+          before do
+            ::Current.token_info = { token_id: 943, token_type: 'PersonalAccessToken', token_scopes: [:api] }
+          end
+
+          it 'records the token ID and type on events built from messages and on pre-built events',
+            :aggregate_failures do
+            audit!
+
+            expect(recorded_details.pluck(:custom_message)).to contain_exactly(add_message, remove_message)
+            expect(recorded_details).to all(include(auth_token_id: 943, auth_token_type: 'PersonalAccessToken'))
+          end
+
+          context 'when audit_event_auth_token_details is disabled' do
+            before do
+              stub_feature_flags(audit_event_auth_token_details: false)
+            end
+
+            it 'does not record token details', :aggregate_failures do
+              audit!
+
+              expect(recorded_details.size).to eq(2)
+              expect(recorded_details.flat_map(&:keys)).not_to include(:auth_token_id, :auth_token_type)
+            end
+          end
         end
 
         context 'when overriding the create datetime' do
@@ -300,7 +453,7 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
             { name: name, author: author, scope: scope, target: target, created_at: 3.weeks.ago, stream_only: true }
           end
 
-          it_behaves_like 'only streamed'
+          it_behaves_like 'only streamed', number_of_times: 2
         end
 
         context "when entity type is 'Project'" do
@@ -345,10 +498,6 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
               target_details: target.name,
               target_type: "User"))
           end
-
-          it 'does not write to the legacy AuditEvent table' do
-            expect { audit! }.not_to change { AuditEvent.count }
-          end
         end
 
         it_behaves_like 'when audit event is invalid' do
@@ -366,14 +515,6 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
             message: 'Project has been deleted'
           }
         end
-
-        shared_examples 'does not write to legacy table' do
-          it 'does not write to the legacy AuditEvent table' do
-            expect { audit! }.not_to change { AuditEvent.count }
-          end
-        end
-
-        it_behaves_like 'does not write to legacy table'
 
         context "when entity type is 'Project'" do
           let(:scope) { build_stubbed(:project) }
@@ -416,19 +557,9 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
               target_type: "User"
             )
           end
-
-          it 'does not write to the legacy AuditEvent table' do
-            expect { audit! }.not_to change { AuditEvent.count }
-          end
         end
 
         it_behaves_like 'when audit event is invalid'
-
-        it 'does not bulk insert and uses save to insert' do
-          expect(AuditEvent).not_to receive(:bulk_insert!)
-
-          audit!
-        end
 
         it 'logs audit events to file' do
           expect(::Gitlab::AuditJsonLogger).to receive(:build).and_return(logger)
@@ -448,6 +579,34 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
           )
         end
 
+        context 'when the request was authenticated with an access token' do
+          before do
+            ::Current.token_info = { token_id: 943, token_type: 'PersonalAccessToken', token_scopes: [:api] }
+          end
+
+          it 'records the token ID and type in the event details' do
+            audit!
+
+            expect(AuditEvents::GroupAuditEvent.last.details).to include(
+              auth_token_id: 943,
+              auth_token_type: 'PersonalAccessToken'
+            )
+          end
+
+          it 'includes the token ID and type in the streamed event' do
+            create(:audit_events_group_external_streaming_destination, group: scope)
+
+            expect(AuditEvents::AuditEventStreamingWorker).to receive(:perform_async) do |_name, _id, json|
+              expect(Gitlab::Json.safe_parse(json)['details']).to include(
+                'auth_token_id' => 943,
+                'auth_token_type' => 'PersonalAccessToken'
+              )
+            end
+
+            audit!
+          end
+        end
+
         context 'when event is only streamed' do
           let(:context) do
             {
@@ -461,23 +620,7 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
             }
           end
 
-          it_behaves_like 'only streamed'
-        end
-
-        context 'when the scope of event is instance' do
-          let(:scope) { Gitlab::Audit::InstanceScope.new }
-
-          let(:context) do
-            {
-              name: name,
-              author: author,
-              scope: scope,
-              target: target,
-              message: 'Project has been deleted'
-            }
-          end
-
-          it_behaves_like 'does not write to legacy table'
+          it_behaves_like 'only streamed', number_of_times: 1
         end
       end
 
@@ -513,7 +656,7 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
       let(:audit!) { auditor.audit(context, &operation) }
 
       it 'does not logs audit event to database' do
-        expect { audit! }.not_to change { AuditEvent.count }
+        expect { audit! }.not_to change { AuditEventReader.count }
       end
 
       it 'does not logs audit events to file' do
@@ -569,17 +712,14 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
 
   describe '#log_events_and_stream' do
     let(:group) { create(:group) }
-    let(:audit_event) { build_stubbed(:audit_event, entity_id: group.id, entity_type: 'Group', author_id: author.id) }
-    let(:events) { [audit_event] }
+    let(:events) { [build(:audit_events_group_audit_event, author_id: author.id, group_id: group.id)] }
 
-    let(:group_audit_event) do
-      build_stubbed(:audit_events_group_audit_event,
-        author_id: author.id,
-        group_id: group.id
-      ).tap { |event| allow(event).to receive(:entity).and_return(group) }
+    let(:persisted_events) do
+      [
+        build_stubbed(:audit_events_group_audit_event, author_id: author.id, group_id: group.id)
+          .tap { |event| allow(event).to receive(:entity).and_return(group) }
+      ]
     end
-
-    let(:new_audit_events) { [group_audit_event] }
 
     subject(:auditor) { described_class.new(context) }
 
@@ -587,27 +727,27 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
       allow(Gitlab::Audit::Type::Definition).to receive(:defined?).and_return(true)
       allow(auditor).to receive(:log_authentication_event)
       allow(auditor).to receive(:log_to_file)
-      allow(auditor).to receive(:log_to_new_tables).and_return(new_audit_events)
+      allow(auditor).to receive(:persist_events).and_return(persisted_events)
     end
 
-    it 'uses new audit events for streaming' do
-      expect(auditor).to receive(:send_to_stream).with(new_audit_events)
+    it 'uses the persisted audit events for streaming' do
+      expect(auditor).to receive(:send_to_stream).with(persisted_events)
 
       auditor.log_events_and_stream(events)
     end
 
-    it 'passes original events to log_to_new_tables' do
-      expect(auditor).to receive(:log_to_new_tables).with(events, name)
+    it 'passes the built events to persist_events' do
+      expect(auditor).to receive(:persist_events).with(events, name)
 
       auditor.log_events_and_stream(events)
     end
 
-    context 'when new audit events are empty' do
+    context 'when the scoped write returns no events' do
       before do
-        allow(auditor).to receive(:log_to_new_tables).and_return([])
+        allow(auditor).to receive(:persist_events).and_return([])
       end
 
-      it 'uses original events for streaming' do
+      it 'falls back to the in-memory events for streaming' do
         expect(auditor).to receive(:send_to_stream).with(events)
 
         auditor.log_events_and_stream(events)
@@ -616,7 +756,7 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
 
     context 'for AuditEvents::ComplianceViolationScheduler' do
       before do
-        allow(auditor).to receive(:log_to_new_tables).and_call_original
+        allow(auditor).to receive(:persist_events).and_call_original
       end
 
       it 'calls AuditEvents::ComplianceViolationScheduler' do
@@ -634,7 +774,7 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
         stream_only_auditor = described_class.new(context)
 
         expect(stream_only_auditor).to receive(:send_to_stream).with(events)
-        expect(stream_only_auditor).not_to receive(:log_to_new_tables)
+        expect(stream_only_auditor).not_to receive(:persist_events)
 
         stream_only_auditor.record(events)
       end

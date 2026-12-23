@@ -43,7 +43,7 @@ RSpec.describe 'EE > Projects > Settings > Merge requests > User manages merge t
     let(:merge_trains) { false }
 
     it 'does not see the checkbox' do
-      expect(page).not_to have_css('#project_merge_trains_enabled')
+      expect(page).to have_no_css('#project_merge_trains_enabled')
     end
   end
 end

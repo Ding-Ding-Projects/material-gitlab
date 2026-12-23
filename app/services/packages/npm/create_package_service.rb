@@ -17,6 +17,7 @@ module Packages
       def execute
         return error('Version is empty.', ERROR_REASON_INVALID_PARAMETER) if version.blank?
         return error('Name is empty.', ERROR_REASON_INVALID_PARAMETER) if name.blank?
+        return error('Attachment is missing.', ERROR_REASON_INVALID_PARAMETER) if attachment.blank?
         return error('Attachment data is empty.', ERROR_REASON_INVALID_PARAMETER) if attachment['data'].blank?
         return error('Package already exists.', ERROR_REASON_PACKAGE_EXISTS) if current_package_exists?
         return error('File is too large.', ERROR_REASON_INVALID_PARAMETER) if file_size_exceeded?
@@ -85,7 +86,7 @@ module Packages
       end
 
       def version
-        params[:versions].each_key.first
+        params[:versions]&.each_key&.first
       end
       strong_memoize_attr :version
 
@@ -111,7 +112,7 @@ module Packages
       strong_memoize_attr :package_file_name
 
       def attachment
-        params['_attachments'][package_file_name]
+        params.dig('_attachments', package_file_name)
       end
       strong_memoize_attr :attachment
 
@@ -175,7 +176,7 @@ module Packages
       def largest_fields
         field_sizes
             .sort_by { |a| a[1] }
-            .reverse[0..::Packages::Npm::Metadatum::NUM_FIELDS_FOR_ERROR_TRACKING - 1]
+            .reverse[0..(::Packages::Npm::Metadatum::NUM_FIELDS_FOR_ERROR_TRACKING - 1)]
             .to_h
       end
       strong_memoize_attr :largest_fields

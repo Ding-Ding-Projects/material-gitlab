@@ -12,7 +12,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project',
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.',
         documentation: { example: 11 }
     end
     resource 'projects/:id', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -31,12 +31,17 @@ module API
           tags %w[merge_trains]
         end
         params do
-          optional :scope, type: String, desc: 'The scope of merge trains', values: %w[active complete],
+          optional :scope, type: String,
+            desc: 'Filter merge trains by scope. `active` returns merge trains to be merged. `complete` returns ' \
+              'merge trains that have been merged.',
+            values: %w[active complete],
             documentation: { example: 'active' }
           optional :sort,
-            type: String, desc: 'Sort by asc (ascending) or desc (descending)', values: %w[asc desc], default: 'desc'
+            type: String, desc: 'Sort results in ascending or descending order by `id`. A lower `id` value means the ' \
+                            'merge request was added to the train earlier.', values: %w[asc desc], default: 'desc'
           use :pagination
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :read_merge_train, boundary_type: :project
         get do
           all_project_cars = ::MergeTrains::CarsFinder
@@ -63,14 +68,20 @@ module API
             tags %w[merge_trains]
           end
           params do
-            requires :target_branch, type: String, desc: 'The target branch of the merge request',
+            requires :target_branch, type: String, desc: 'Target branch of the merge train.',
               documentation: { example: 'main' }
-            optional :scope, type: String, desc: 'The scope of merge trains', values: %w[active complete],
+            optional :scope, type: String,
+              desc: 'Filter merge trains by scope. `active` returns merge trains to be merged. `complete` returns ' \
+                'merge trains that have been merged.',
+              values: %w[active complete],
               documentation: { example: 'active' }
             optional :sort,
-              type: String, desc: 'Sort by asc (ascending) or desc (descending)', values: %w[asc desc], default: 'desc'
+              type: String, desc: 'Sort results in ascending or descending order by `id`. A lower ' \
+                              '`id` value means the merge request was added to the train ' \
+                              'earlier.', values: %w[asc desc], default: 'desc'
             use :pagination
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :read_merge_train, boundary_type: :project
           get do
             merge_train = ::MergeTrains::CarsFinder
@@ -83,7 +94,7 @@ module API
         end
 
         params do
-          requires :merge_request_iid, type: Integer, desc: 'The IID of the merge request'
+          requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
         end
         resource 'merge_requests/:merge_request_iid', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
           desc 'Retrieve merge train status' do
@@ -96,6 +107,7 @@ module API
             ]
             tags %w[merge_trains]
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :read_merge_train_merge_request, boundary_type: :project
           get do
             train_car = find_project_merge_request(params[:merge_request_iid]).merge_train_car
@@ -123,16 +135,19 @@ module API
           tags %w[merge_trains]
         end
         params do
-          requires :merge_request_iid, type: Integer, desc: 'The IID of the merge request'
+          requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
           optional :sha, type: String,
-            desc: 'If present, then the SHA must match the HEAD of the source branch, otherwise the merge fails.'
+            desc: 'SHA that must match the `HEAD` of the source branch, otherwise the merge fails.'
           optional :squash, type: Grape::API::Boolean,
-            desc: 'When true, the commits will be squashed into a single commit on merge'
+            desc: 'If `true`, the commits are squashed into a single commit on merge.'
           optional :when_pipeline_succeeds, type: Grape::API::Boolean,
-            desc: 'Deprecated. Use the auto_merge parameter instead.'
+            desc: '[Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/521290) in GitLab 17.11. Use ' \
+              '`auto_merge` instead.'
           optional :auto_merge, type: Grape::API::Boolean,
-            desc: 'When true, this merge request will be set to auto merge'
+            desc: 'If `true`, the merge request is added to the merge train when checks pass. If `false` or ' \
+              'unspecified, it is added to the merge train immediately.'
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :add_merge_train_merge_request, boundary_type: :project
         post 'merge_requests/:merge_request_iid', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
           merge_request = find_project_merge_request(params[:merge_request_iid])

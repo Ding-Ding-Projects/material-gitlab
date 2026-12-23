@@ -1,5 +1,7 @@
 <script>
+import { isGid } from '~/graphql_shared/utils';
 import UserTokenFoss from '~/vue_shared/components/filtered_search_bar/tokens/user_token.vue';
+import getUsersByUserIdsOrUsernames from 'ee/graphql_shared/queries/get_users_by_user_ids_or_usernames.query.graphql';
 
 // This is a false violation of @gitlab/no-runtime-template-compiler, since it
 // extends a valid Vue single file component.
@@ -16,6 +18,16 @@ export default {
       return users.find(
         (user) => user.id === data || user.username?.toLowerCase() === String(data).toLowerCase(),
       );
+    },
+    // A value seeded from the URL is a global ID, which the autocomplete search
+    // cannot find, so look that user up by ID to render their name and avatar.
+    // eslint-disable-next-line vue/no-unused-properties -- Called by `UserTokenFoss.fetchUsers()`
+    fetchUsersBySearchTerm(search) {
+      if (!isGid(search)) return UserTokenFoss.methods.fetchUsersBySearchTerm.call(this, search);
+
+      return this.$apollo
+        .query({ query: getUsersByUserIdsOrUsernames, variables: { user_ids: [search] } })
+        .then(({ data }) => data.users?.nodes || []);
     },
   },
 };

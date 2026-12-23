@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Update an external audit event destination', feature_category: :audit_events do
+RSpec.describe 'Update an external audit event destination', :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }
@@ -57,8 +57,11 @@ RSpec.describe 'Update an external audit event destination', feature_category: :
     end
 
     context 'when current user is a group owner but destination belongs to another group' do
-      before do
+      before_all do
         group.add_owner(owner)
+      end
+
+      before do
         destination.update!(group: create(:group))
       end
 
@@ -77,9 +80,11 @@ RSpec.describe 'Update an external audit event destination', feature_category: :
     end
 
     context 'when current user is a group owner' do
-      before do
+      before_all do
         group.add_owner(owner)
       end
+
+      it_behaves_like 'a rate limited audit streaming destination mutation', model: AuditEvents::ExternalAuditEventDestination
 
       it 'updates the destination_url' do
         expect do
@@ -134,7 +139,7 @@ RSpec.describe 'Update an external audit event destination', feature_category: :
     end
 
     context 'when current user is a group maintainer' do
-      before do
+      before_all do
         group.add_maintainer(owner)
       end
 
@@ -142,7 +147,7 @@ RSpec.describe 'Update an external audit event destination', feature_category: :
     end
 
     context 'when current user is a group developer' do
-      before do
+      before_all do
         group.add_developer(owner)
       end
 
@@ -150,7 +155,7 @@ RSpec.describe 'Update an external audit event destination', feature_category: :
     end
 
     context 'when current user is a group guest' do
-      before do
+      before_all do
         group.add_guest(owner)
       end
 

@@ -25,7 +25,7 @@ RSpec.describe Mutations::IncidentManagement::IssuableResourceLink::Destroy, fea
     end
 
     context 'when a user has permissions to delete issuable resource link' do
-      before do
+      before_all do
         project.add_reporter(current_user)
       end
 
@@ -57,7 +57,7 @@ RSpec.describe Mutations::IncidentManagement::IssuableResourceLink::Destroy, fea
     end
 
     context 'when a user has no permissions to delete an issuable resource link' do
-      before do
+      before_all do
         project.add_guest(current_user)
       end
 

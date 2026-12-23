@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Items::BaseAuditEventMessageService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Items::BaseAuditEventMessageService, feature_category: :ai_catalog_curation do
   it_behaves_like 'Ai::Catalog::AuditEventMessageService' do
     let_it_be(:item_name) { 'agent' }
     let_it_be(:event_name_prefix) { 'ai_catalog_agent' }

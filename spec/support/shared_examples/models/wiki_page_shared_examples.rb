@@ -4,6 +4,8 @@ require "spec_helper"
 
 # rubocop:disable Rails/SaveBang -- None of the offenses are ActiveRecord calls
 RSpec.shared_examples 'wiki_page' do |container_type|
+  include WikiHelpers
+
   let_it_be(:user) { create(:user) }
   let_it_be(:owner) { create(:user) }
   let(:container) { create(container_type) }
@@ -35,15 +37,6 @@ RSpec.shared_examples 'wiki_page' do |container_type|
     build(:wiki_page, wiki_page_attrs)
   end
 
-  def force_wiki_change_branch
-    old_default_branch = wiki.default_branch
-    wiki.repository.add_branch(user, 'another_branch', old_default_branch)
-    wiki.repository.rm_branch(user, old_default_branch)
-    wiki.repository.expire_status_cache
-
-    wiki.container.clear_memoization(:wiki)
-  end
-
   before do
     container.add_owner(owner)
   end
@@ -55,6 +48,56 @@ RSpec.shared_examples 'wiki_page' do |container_type|
     let(:persisted_page) { create_wiki_page(container, attrs) }
 
     subject { persisted_page }
+  end
+
+  describe '#collaborative_editing_eligible?' do
+    let(:front_matter) { "---\ntitle: Saved title\n---\n" }
+
+    load_content_modes = [true, false]
+
+    [32767, 32768, 32769].each do |size|
+      context "with #{size} saved source bytes" do
+        let(:content) do
+          body_bytes = size - front_matter.bytesize
+          "#{front_matter}#{'é' * (body_bytes / 2)}#{'x' * (body_bytes % 2)}"
+        end
+
+        let!(:saved_page) { create_wiki_page(container, content: content) }
+
+        load_content_modes.each do |load_content|
+          it "uses the saved blob size with load_content: #{load_content}" do
+            page = wiki.find_page(saved_page.slug, load_content: load_content)
+
+            expect(page.page.size).to eq(size)
+            expect(page.collaborative_editing_eligible?).to eq(size <= 32768)
+          end
+        end
+
+        it 'does not use unsaved content to change admission' do
+          saved_page.attributes[:content] = 'Unsaved'
+
+          expect(saved_page.collaborative_editing_eligible?).to eq(size <= 32768)
+        end
+      end
+    end
+
+    it 'excludes new pages' do
+      expect(build_wiki_page(container)).not_to be_collaborative_editing_eligible
+    end
+
+    it 'excludes non-Markdown pages' do
+      expect(create_wiki_page(container, format: :rdoc)).not_to be_collaborative_editing_eligible
+    end
+
+    it 'admits empty saved pages' do
+      expect(create_wiki_page(container, content: '')).to be_collaborative_editing_eligible
+    end
+
+    it 'excludes pages with unknown saved size' do
+      page = WikiPage.new(wiki, Gitlab::Git::WikiPage.new(url_path: 'unknown', format: :markdown))
+
+      expect(page).not_to be_collaborative_editing_eligible
+    end
   end
 
   describe '#find_or_create_meta' do
@@ -355,12 +398,50 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         end
       end
 
+      context 'for the new page title placeholder' do
+        it { is_expected.not_to allow_value('{new_page_title}').for(:title) }
+        it { is_expected.not_to allow_value('home/{new_page_title}').for(:title) }
+        it { is_expected.not_to allow_value('{NEW_PAGE_TITLE}/subpage').for(:title) }
+
+        it 'allows the placeholder inside a larger path segment' do
+          is_expected.to allow_value('foo{new_page_title}bar').for(:title)
+        end
+
+        context 'when updating an existing page' do
+          let!(:existing_page) { create_wiki_page(container, title: 'allowed-title') }
+
+          subject { wiki.find_page('allowed-title') }
+
+          it { is_expected.not_to allow_value('home/{new_page_title}').for(:title) }
+        end
+
+        context 'when the existing page already sits at a placeholder path' do
+          before do
+            wiki.create_page('home/{new_page_title}', 'content')
+          end
+
+          subject { wiki.find_page('home/{new_page_title}') }
+
+          it 'allows updating content without changing title' do
+            subject.attributes[:content] = 'new content'
+
+            expect(subject).to be_valid
+          end
+
+          it 'allows renaming the page away from the placeholder' do
+            subject.title = 'home/renamed'
+
+            expect(subject).to be_valid
+          end
+        end
+      end
+
       context 'for reserved slugs' do
         it { is_expected.not_to allow_value(nil).for(:title) }
         it { is_expected.not_to allow_value('').for(:title) }
 
         # Reserved slugs that conflict with wiki routes (see config/routes/wiki.rb)
-        # E.g. 'pages', 'templates', 'new', 'git_access', '-'
+        # E.g. 'pages', 'templates', 'new', '-'
         WikiPage::RESERVED_SLUGS.each do |reserved_slug|
           it { is_expected.not_to allow_value(reserved_slug).for(:title) }
           it { is_expected.not_to allow_value(reserved_slug.upcase).for(:title) }
@@ -464,7 +545,7 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         expect(wiki.find_page(title).content).to eq(page.content)
       end
 
-      it 'do not create the page with the same title, even if the orginal path contains spaces' do
+      it 'do not create the page with the same title, even if the original path contains spaces' do
         page = create_file_in_repository(path: "#{title}.md")
 
         subject.create(attributes.merge(title: title))
@@ -658,7 +739,7 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         expect(subject.content).to eq 'new_content'
       end
 
-      it 'raises an error if the page already exists even if it contains spaces in the orginal path' do
+      it 'raises an error if the page already exists even if it contains spaces in the original path' do
         create_file_in_repository(path: 'foo/Existing Page.md')
 
         expect do
@@ -767,6 +848,73 @@ RSpec.shared_examples 'wiki_page' do |container_type|
     end
   end
 
+  describe 'line endings' do
+    def create_page_file(content)
+      wiki.create_wiki_repository
+      wiki.repository.create_file(
+        user, 'Home.md', content,
+        branch_name: wiki.default_branch,
+        message: 'test commit'
+      )
+
+      wiki.find_page('Home')
+    end
+
+    def stored_content(page)
+      wiki.repository.blob_at_branch(wiki.default_branch, page.path).data
+    end
+
+    describe '#create' do
+      it 'stores CRLF content with LF line endings' do
+        page = build_wiki_page(container, title: 'CRLF Page')
+
+        expect(page.create(content: "first\r\nsecond\r\n", message: 'test commit')).to be(true)
+
+        page = wiki.find_page('CRLF Page')
+
+        expect(stored_content(page)).to eq("first\nsecond\n")
+      end
+    end
+
+    describe '#update' do
+      context 'when the page is stored with CRLF line endings' do
+        it 'converts the page to LF line endings' do
+          page = create_page_file("first\r\nsecond\r\n")
+
+          expect(page.update(content: "first\r\nsecond\r\nthird\r\n")).to be_truthy
+
+          page = wiki.find_page('Home')
+
+          expect(stored_content(page)).to eq("first\nsecond\nthird\n")
+        end
+      end
+
+      context 'when the page is stored with LF line endings' do
+        it 'keeps the line endings unchanged' do
+          page = create_page_file("first\nsecond\n")
+
+          expect(page.update(content: "first\nsecond\nthird\n")).to be_truthy
+
+          page = wiki.find_page('Home')
+
+          expect(stored_content(page)).to eq("first\nsecond\nthird\n")
+        end
+      end
+
+      context 'when the content is nil' do
+        it 'keeps the existing page content' do
+          page = create_page_file("first\nsecond\n")
+
+          expect(page.update(content: nil)).to be_truthy
+
+          page = wiki.find_page('Home')
+
+          expect(stored_content(page)).to eq("first\nsecond\n")
+        end
+      end
+    end
+  end
+
   describe "#delete" do
     it "deletes the page and returns true", :aggregate_failures do
       page = create_wiki_page(container)
@@ -792,82 +940,6 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         expect(deleted).to be(false)
         expect(wiki.error_message).to match(/Gitaly broken in this spec/)
         expect(wiki.list_pages.length).to be(1)
-      end
-    end
-  end
-
-  describe "#versions" do
-    subject { create_wiki_page(container) }
-
-    before do
-      3.times { |i| subject.update(content: "content #{i}") }
-    end
-
-    context 'when number of versions is less than the default paginated per page' do
-      it "returns an array of all commits for the page" do
-        expect(subject.versions).to be_a(::CommitCollection)
-        expect(subject.versions.length).to eq(4)
-        expect(subject.versions.first.id).to eql(subject.last_version.id)
-      end
-    end
-
-    context 'when number of versions is more than the default paginated per page' do
-      before do
-        allow(Kaminari.config).to receive(:default_per_page).and_return(3)
-      end
-
-      it "returns an arrary containing the first page of commits for the page" do
-        expect(subject.versions).to be_a(::CommitCollection)
-        expect(subject.versions.length).to eq(3)
-        expect(subject.versions.first.id).to eql(subject.last_version.id)
-      end
-
-      it "returns an arrary containing the second page of commits for the page with options[:page] = 2" do
-        versions = subject.versions(page: 2)
-        expect(versions).to be_a(::CommitCollection)
-        expect(versions.length).to eq(1)
-      end
-    end
-
-    context "when wiki repository's default is updated" do
-      before do
-        force_wiki_change_branch
-      end
-
-      it "returns the correct versions in the default branch" do
-        page = container.wiki.find_page(subject.title)
-
-        expect(page.versions).to be_a(::CommitCollection)
-        expect(page.versions.length).to eq(4)
-        expect(page.versions.first.id).to eql(page.last_version.id)
-
-        page.update(content: "final content")
-        expect(page.versions.length).to eq(5)
-      end
-    end
-  end
-
-  describe "#count_versions" do
-    subject { create_wiki_page(container) }
-
-    it "returns the total numbers of commits" do
-      expect do
-        3.times { |i| subject.update(content: "content #{i}") }
-      end.to change { subject.count_versions }.from(1).to(4)
-    end
-
-    context "when wiki repository's default is updated" do
-      before do
-        subject
-        force_wiki_change_branch
-      end
-
-      it "returns the correct number of versions in the default branch" do
-        page = container.wiki.find_page(subject.title)
-        expect(page.count_versions).to eq(1)
-
-        page.update(content: "final content")
-        expect(page.count_versions).to eq(2)
       end
     end
   end
@@ -1026,9 +1098,9 @@ RSpec.shared_examples 'wiki_page' do |container_type|
   describe '#historical?' do
     let!(:container) { create(container_type) }
     let(:wiki) { subject.wiki }
-    let(:old_version) { subject.versions.last.id }
+    let(:old_version) { wiki_page_versions(subject).last.id }
     let(:old_page) { wiki.find_page(subject.title, old_version) }
-    let(:latest_version) { subject.versions.first.id }
+    let(:latest_version) { wiki_page_versions(subject).first.id }
     let(:latest_page) { wiki.find_page(subject.title, latest_version) }
 
     subject { create_wiki_page(container) }
@@ -1064,6 +1136,32 @@ RSpec.shared_examples 'wiki_page' do |container_type|
     end
   end
 
+  describe '#as_version_of' do
+    let(:wiki) { container.wiki }
+    let(:old_version) { wiki.find_page('old-title').version.id }
+    let(:current_page) { wiki.find_page('new-title') }
+
+    subject(:page) { wiki.find_page('old-title', old_version) }
+
+    before do
+      create_wiki_page(container, title: 'old-title', content: 'old content')
+      old_version
+      wiki.find_page('old-title').update(title: 'new-title', content: 'new content')
+    end
+
+    it 'presents the old version as a version of the current page', :aggregate_failures do
+      expect(page.as_version_of(current_page)).to be(page)
+      expect(page).to have_attributes(
+        slug: current_page.slug,
+        title: current_page.title,
+        last_commit_sha: current_page.last_commit_sha,
+        path: 'old-title.md',
+        content: 'old content'
+      )
+      expect(page).to be_historical
+    end
+  end
+
   describe '#persisted?' do
     it 'returns true for a persisted page' do
       expect(create_wiki_page(container)).to be_persisted
@@ -1071,12 +1169,6 @@ RSpec.shared_examples 'wiki_page' do |container_type|
 
     it 'returns false for an unpersisted page' do
       expect(build_wiki_page(container)).not_to be_persisted
-    end
-  end
-
-  describe '#to_partial_path' do
-    it 'returns the relative path to the partial to be used' do
-      expect(build_wiki_page(container).to_partial_path).to eq('shared/wikis/wiki_page')
     end
   end
 
@@ -1167,7 +1259,7 @@ RSpec.shared_examples 'wiki_page' do |container_type|
     include_context 'when subject is a persisted page'
 
     it 'returns a diff instance' do
-      diffs = subject.diffs(foo: 'bar')
+      diffs = subject.diffs({ foo: 'bar' })
 
       expect(diffs).to be_a(Gitlab::Diff::FileCollection::WikiPage)
       expect(diffs.diffable).to be_a(Commit)
@@ -1179,16 +1271,51 @@ RSpec.shared_examples 'wiki_page' do |container_type|
         foo: 'bar'
       )
     end
+
+    context 'with a previous path' do
+      it 'includes the previous path in the diff' do
+        diffs = subject.diffs({}, previous_path: 'previous/path.md')
+
+        expect(diffs.diff_options).to include(paths: ['previous/path.md', subject.path])
+      end
+    end
   end
 
   describe "#human_title" do
-    context "with front matter title" do
-      let(:front_matter_title) { "abc" }
-      let(:content_with_front_matter_title) { "---\ntitle: #{front_matter_title}\n---\nHome Page" }
-      let(:wiki_page) { create(:wiki_page, container: container, content: content_with_front_matter_title) }
+    using RSpec::Parameterized::TableSyntax
 
-      it 'returns the front matter title' do
-        expect(wiki_page.human_title).to eq front_matter_title
+    context 'with a scalar or collection front matter title' do
+      let(:wiki_page) do
+        build(:wiki_page, container: container, title: 'Sample page',
+          content: "---\ntitle: #{front_matter_title}\n---\nHome Page")
+      end
+
+      where(:front_matter_title, :expected_title) do
+        'Custom title' | 'Custom title'
+        '42'           | '42'
+        '3.5'          | '3.5'
+        'true'         | 'Sample page'
+        '[one, two]'   | 'Sample page'
+        "''"           | 'Sample page'
+      end
+
+      with_them do
+        it 'uses only nonempty string and numeric titles' do
+          expect(wiki_page.human_title).to eq(expected_title)
+        end
+      end
+    end
+
+    context 'with a mapping front matter title' do
+      let(:malicious_key) { 'p></div><img src=x onerror=alert(1)> x' }
+      let(:wiki_page) do
+        build(:wiki_page, container: container, title: 'Sample page',
+          content: "---\ntitle:\n  '#{malicious_key}': 1\n---\nHome Page")
+      end
+
+      it 'falls back to the page title without changing the raw front matter', :aggregate_failures do
+        expect(wiki_page.human_title).to eq('Sample page')
+        expect(wiki_page.front_matter[:title].stringify_keys).to eq(malicious_key => 1)
       end
     end
   end

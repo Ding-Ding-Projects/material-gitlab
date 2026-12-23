@@ -29,14 +29,14 @@ RSpec.describe Gitlab::GitAccessWiki do
     let(:wiki) { create(:group_wiki, group: group) }
 
     describe '#push_access_check' do
-      subject { access.check('git-receive-pack', changes) }
+      subject(:push_access_check) { access.check('git-receive-pack', changes) }
 
       context 'when user can :create_wiki' do
         before_all do
           group.add_developer(user)
         end
 
-        it { expect { subject }.not_to raise_error }
+        it { expect { push_access_check }.not_to raise_error }
 
         context 'when in a read-only GitLab instance' do
           before do
@@ -44,7 +44,7 @@ RSpec.describe Gitlab::GitAccessWiki do
           end
 
           it 'does not give access to upload wiki code' do
-            expect { subject }.to raise_forbidden("You can't push code to a read-only GitLab instance.")
+            expect { push_access_check }.to raise_forbidden("You can't push code to a read-only GitLab instance.")
           end
         end
 
@@ -61,7 +61,7 @@ RSpec.describe Gitlab::GitAccessWiki do
           let(:redirected_path) { 'some/other-path' }
 
           it 'enqueues a redirected message for pushing' do
-            subject
+            push_access_check
 
             expect(Gitlab::Checks::ContainerMoved.fetch_message(user, wiki.repository)).not_to be_nil
           end
@@ -74,22 +74,22 @@ RSpec.describe Gitlab::GitAccessWiki do
         end
 
         specify do
-          expect { subject }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You are not allowed to write to this group's wiki.")
+          expect { push_access_check }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You are not allowed to write to this group's wiki.")
         end
       end
     end
 
     describe '#check_download_access!' do
-      subject { access.check('git-upload-pack', Gitlab::GitAccess::ANY) }
+      subject(:download_access_check) { access.check('git-upload-pack', Gitlab::GitAccess::ANY) }
 
-      context 'the user has at least reporter access' do
+      context 'when the user has at least reporter access' do
         before_all do
           group.add_reporter(user)
         end
 
         context 'when wiki feature is enabled' do
           it 'gives access to download wiki code' do
-            expect { subject }.not_to raise_error
+            expect { download_access_check }.not_to raise_error
           end
 
           context 'when the wiki repository does not exist' do
@@ -114,7 +114,7 @@ RSpec.describe Gitlab::GitAccessWiki do
         end
       end
 
-      context 'the user does not have access' do
+      context 'when the user does not have access' do
         it_behaves_like 'not-found git access' do
           let(:message) { 'The group you were looking for could not be found.' }
         end
@@ -124,15 +124,15 @@ RSpec.describe Gitlab::GitAccessWiki do
         let(:user) { :geo }
 
         it 'gives access to download wiki code' do
-          expect { subject }.not_to raise_error
+          expect { download_access_check }.not_to raise_error
         end
       end
 
-      context 'the group is public' do
+      context 'when the group is public' do
         let(:group) { create(:group, :public, :wiki_repo) }
 
         it 'gives access to download wiki code' do
-          expect { subject }.not_to raise_error
+          expect { download_access_check }.not_to raise_error
         end
 
         context 'when wiki feature is disabled' do
@@ -147,7 +147,7 @@ RSpec.describe Gitlab::GitAccessWiki do
       end
     end
 
-    describe '#check_granular_pat_permissions!', feature_category: :source_code_management do
+    describe '#check_granular_token_permissions!', feature_category: :source_code_management do
       let(:access) do
         described_class.new(user, wiki, 'web',
           authentication_abilities: authentication_abilities,
@@ -251,10 +251,55 @@ RSpec.describe Gitlab::GitAccessWiki do
     let(:project) { create(:project, :private, :wiki_repo, wiki_access_level: ProjectFeature::DISABLED) }
     let(:authentication_abilities) { [:download_code] }
 
-    subject { access.check('git-upload-pack', changes) }
+    subject(:download_access_check) { access.check('git-upload-pack', changes) }
 
     it 'allows code download for geo' do
-      expect(subject).to be_truthy
+      expect(download_access_check).to be_truthy
+    end
+  end
+
+  describe '#check_organization_maintenance! for group wiki', :aggregate_failures do
+    let_it_be_with_reload(:organization) { create(:organization) }
+    let_it_be_with_reload(:group) { create(:group, :private, :wiki_repo, organization: organization) }
+
+    let(:wiki) { create(:group_wiki, group: group) }
+    let(:push_access_check) { access.check('git-receive-pack', Gitlab::GitAccess::ANY) }
+    let(:pull_access_check) { access.check('git-upload-pack', Gitlab::GitAccess::ANY) }
+
+    let(:access) do
+      described_class.new(user, wiki, 'ssh', authentication_abilities: authentication_abilities)
+    end
+
+    before_all do
+      group.add_developer(user)
+    end
+
+    before do
+      stub_group_wikis(true)
+    end
+
+    context 'when the organization is in maintenance' do
+      before do
+        organization.start_maintenance(maintenance_reason: 'migration')
+        organization.confirm_maintenance
+      end
+
+      it 'blocks both push and pull access' do
+        expect { push_access_check }.to raise_error(
+          Gitlab::GitAccess::ForbiddenError,
+          organization.reload.maintenance_message
+        )
+        expect { pull_access_check }.to raise_error(
+          Gitlab::GitAccess::ForbiddenError,
+          organization.reload.maintenance_message
+        )
+      end
+    end
+
+    context 'when the organization is active' do
+      it 'allows push access' do
+        expect { push_access_check }.not_to raise_error
+      end
     end
   end
 

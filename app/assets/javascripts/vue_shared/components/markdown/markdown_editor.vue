@@ -12,26 +12,12 @@ import {
   EDITING_MODE_KEY,
   EDITING_MODE_MARKDOWN_FIELD,
   EDITING_MODE_CONTENT_EDITOR,
+  EDITING_MODE_EVENTS,
   CLEAR_AUTOSAVE_ENTRY_EVENT,
 } from '../../constants';
+import { getInitialEditingMode } from './utils';
 import MarkdownField from './field.vue';
 import eventHub from './eventhub';
-
-async function sleep(t = 10) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, t);
-  });
-}
-
-async function waitFor(getEl, interval = 10, timeout = 2000) {
-  if (timeout <= 0) return null;
-
-  const el = getEl();
-  if (el) return el;
-
-  await sleep(interval);
-  return waitFor(getEl, timeout - interval);
-}
 
 export default {
   name: 'MarkdownEditor',
@@ -89,6 +75,11 @@ export default {
       type: Object,
       required: false,
       default: () => ({}),
+    },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
     },
     supportsQuickActions: {
       type: Boolean,
@@ -160,6 +151,11 @@ export default {
       required: false,
       default: false,
     },
+    readableWidth: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     fillContainer: {
       type: Boolean,
       required: false,
@@ -170,29 +166,33 @@ export default {
       required: false,
       default: false,
     },
+    collaborationProvider: {
+      type: Object,
+      required: false,
+      default: null,
+    },
+    beforeContentEditor: {
+      type: Function,
+      required: false,
+      default: null,
+    },
+    customAlert: {
+      type: Object,
+      required: false,
+      default: null,
+    },
   },
   emits: [
     'blur',
-    'contentEditor',
+    'content-editor',
     'focus',
     'handle-suggest-dismissed',
     'input',
     'keydown',
-    'markdownField',
+    'markdown-field',
   ],
   data() {
-    let editingMode;
-    switch (window.gon?.text_editor) {
-      case 'rich_text_editor':
-        editingMode = EDITING_MODE_CONTENT_EDITOR;
-        break;
-      case 'plain_text_editor':
-        editingMode = EDITING_MODE_MARKDOWN_FIELD;
-        break;
-      default:
-        editingMode =
-          localStorage.getItem(this.$options.EDITING_MODE_KEY) || EDITING_MODE_MARKDOWN_FIELD;
-    }
+    const editingMode = getInitialEditingMode();
 
     const autosaveValue = this.autosaveKey ? getDraft(this.autosaveKey) : '';
     const initialValue = this.restoreFromAutosave ? autosaveValue : this.value;
@@ -202,6 +202,7 @@ export default {
       markdown: initialValue || autosaveValue || '',
       editingMode,
       autofocused: false,
+      contentEditorFocusPending: false,
     };
   },
   computed: {
@@ -212,6 +213,9 @@ export default {
       // Match textarea focus behavior
       return this.autofocus && !this.autofocused ? 'end' : false;
     },
+    threadParticipantsData() {
+      return this.threadParticipants.length ? JSON.stringify(this.threadParticipants) : null;
+    },
     markdownFieldRestrictedToolBarItems() {
       const restrictAttachments = this.disableAttachments ? ['attach-file'] : [];
 
@@ -220,9 +224,35 @@ export default {
     isDefaultEditorEnabled() {
       return ['plain_text_editor', 'rich_text_editor'].includes(window.gon?.text_editor);
     },
+    // The editor's own alerts take precedence; the parent's shows again once they are cleared.
+    activeAlert() {
+      return this.alert || this.customAlert;
+    },
+    alertProps() {
+      return {
+        variant: this.activeAlert.variant,
+        primaryButtonText: this.activeAlert.primaryButtonText,
+        primaryButtonLink: this.activeAlert.primaryButtonLink,
+        secondaryButtonText: this.activeAlert.secondaryButtonText,
+        dismissible: Boolean(this.activeAlert.dismiss),
+      };
+    },
+    alertListeners() {
+      const listeners = {
+        'primary-action': this.activeAlert.primaryAction,
+        'secondary-action': this.activeAlert.secondaryAction,
+        dismiss: this.activeAlert.dismiss,
+      };
+
+      // Vue 2 warns about `undefined` handlers, so only bind the ones the alert provides.
+      return Object.fromEntries(Object.entries(listeners).filter(([, handler]) => handler));
+    },
   },
   watch: {
     value: 'updateValue',
+    collaborationProvider(provider) {
+      if (provider) this.alert = null;
+    },
   },
   mounted() {
     this.autofocusTextarea();
@@ -230,7 +260,7 @@ export default {
     // Second argument (`true`) is passed to identify
     // that the input event was emitted on component mount.
     this.$emit('input', this.markdown, true);
-    this.$emit(this.editingMode);
+    this.$emit(EDITING_MODE_EVENTS[this.editingMode]);
     this.saveDraft();
 
     this.setFacade?.({
@@ -240,7 +270,7 @@ export default {
 
     eventHub.$on(CLEAR_AUTOSAVE_ENTRY_EVENT, this.clearDraft);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     eventHub.$off(CLEAR_AUTOSAVE_ENTRY_EVENT, this.clearDraft);
   },
   methods: {
@@ -296,6 +326,9 @@ export default {
 
       this.saveDraft();
     },
+    getMarkdown() {
+      return this.$refs.contentEditor?.getSerializedContent?.() ?? this.markdown;
+    },
     updateMarkdownFromMarkdownField({ target }) {
       this.markdown = target.value;
       this.$emit('input', target.value);
@@ -317,7 +350,18 @@ export default {
           ...otherData,
         }));
     },
-    onEditingModeChange(editingMode) {
+    async onEditingModeChange(editingMode) {
+      if (this.collaborationProvider && editingMode === EDITING_MODE_MARKDOWN_FIELD) {
+        this.updateMarkdownFromContentEditor({ markdown: this.getMarkdown() });
+      }
+      if (
+        editingMode === EDITING_MODE_CONTENT_EDITOR &&
+        this.beforeContentEditor &&
+        !(await this.beforeContentEditor(this.markdown))
+      ) {
+        return;
+      }
+
       this.editingMode = editingMode;
       this.notifyEditingModeChange(editingMode);
     },
@@ -329,18 +373,25 @@ export default {
       }
 
       this.editingMode = editingMode;
-      this.$emit(editingMode);
+      this.$emit(EDITING_MODE_EVENTS[editingMode]);
       this.notifyEditingModeChange(editingMode);
     },
     async notifyEditingModeChange(editingMode) {
-      this.$emit(editingMode);
+      this.$emit(EDITING_MODE_EVENTS[editingMode]);
 
-      const componentToFocus =
-        editingMode === EDITING_MODE_CONTENT_EDITOR
-          ? () => this.$refs.contentEditor
-          : () => this.$refs.textarea;
+      this.contentEditorFocusPending = editingMode === EDITING_MODE_CONTENT_EDITOR;
+      if (this.contentEditorFocusPending) return;
 
-      (await waitFor(componentToFocus)).focus();
+      await this.$nextTick();
+      this.$refs.textarea.focus();
+    },
+    onContentEditorInitialized() {
+      this.setEditorAsAutofocused();
+
+      if (!this.contentEditorFocusPending) return;
+
+      this.contentEditorFocusPending = false;
+      this.$refs.contentEditor.focus();
     },
     autofocusTextarea() {
       if (this.autofocus && this.editingMode === EDITING_MODE_MARKDOWN_FIELD) {
@@ -416,16 +467,12 @@ export default {
       @input="onEditingModeRestored"
     />
     <gl-alert
-      v-if="alert"
+      v-if="activeAlert && !immersive"
       class="gl-mb-4"
-      :variant="alert.variant"
-      :primary-button-text="alert.primaryButtonText"
-      :secondary-button-text="alert.secondaryButtonText"
-      @primaryAction="alert.primaryAction"
-      @secondaryAction="alert.secondaryAction"
-      @dismiss="alert.dismiss"
+      v-bind="alertProps"
+      v-on="alertListeners"
     >
-      {{ alert.message }}
+      {{ activeAlert.message }}
     </gl-alert>
     <markdown-field
       v-if="!isContentEditorActive"
@@ -447,28 +494,41 @@ export default {
       :show-content-editor-switcher="enableContentEditor && !hideModeSwitcher"
       :drawio-enabled="drawioEnabled"
       :immersive="immersive"
+      :readable-width="readableWidth"
       :restricted-tool-bar-items="markdownFieldRestrictedToolBarItems"
       @enable-content-editor="onEditingModeChange('contentEditor')"
       @handle-suggest-dismissed="() => $emit('handle-suggest-dismissed')"
     >
-      <template v-if="glSlots().header" #header><slot name="header"></slot></template>
+      <template v-if="glSlots().header" #header><slot name="header" /></template>
       <template #header-buttons>
         <div>
-          <slot name="header-buttons"></slot>
+          <slot name="header-buttons" />
         </div>
       </template>
-      <template v-if="glSlots().toolbar" #toolbar><slot name="toolbar"></slot></template>
+      <template v-if="glSlots().toolbar" #toolbar><slot name="toolbar" /></template>
+      <template v-if="activeAlert && immersive" #before-content>
+        <gl-alert class="gl-my-4" v-bind="alertProps" v-on="alertListeners">
+          {{ activeAlert.message }}
+        </gl-alert>
+      </template>
       <template #textarea>
         <textarea
           v-bind="formFieldProps"
           ref="textarea"
           :value="markdown"
           class="note-textarea js-gfm-input markdown-area"
-          :class="[{ 'focus-visible:gl-outline-none': immersive }, formFieldProps.class || '']"
+          :class="[
+            {
+              'focus-visible:gl-outline-none': immersive,
+              'md-readable-width-column': readableWidth,
+            },
+            formFieldProps.class || '',
+          ]"
           dir="auto"
-          :data-can-suggest="codeSuggestionsConfig.canSuggest"
+          :data-can-suggest="String(codeSuggestionsConfig.canSuggest)"
           :data-noteable-type="noteableType"
-          :data-supports-quick-actions="supportsQuickActions"
+          :data-supports-quick-actions="String(supportsQuickActions)"
+          :data-thread-participants="threadParticipantsData"
           :data-testid="formFieldProps['data-testid'] || 'markdown-editor-form-field'"
           :disabled="disabled"
           @input="updateMarkdownFromMarkdownField"
@@ -496,24 +556,34 @@ export default {
         :drawio-enabled="drawioEnabled"
         :enable-autocomplete="enableAutocomplete"
         :autocomplete-data-sources="autocompleteDataSources"
+        :thread-participants="threadParticipants"
         :editable="!disabled"
         :disable-attachments="disableAttachments"
         :code-suggestions-config="codeSuggestionsConfig"
         :immersive="immersive"
+        :readable-width="readableWidth"
         :hide-mode-switcher="hideModeSwitcher"
+        :collaboration-provider="collaborationProvider"
         :data-testid="formFieldProps['data-testid'] || 'markdown-editor-form-field'"
-        @initialized="setEditorAsAutofocused"
+        @initialized="onContentEditorInitialized"
         @change="updateMarkdownFromContentEditor"
         @keydown="onKeydown"
         @enable-markdown-editor="onEditingModeChange('markdownField')"
         @focus="$emit('focus')"
         @blur="$emit('blur')"
       >
-        <template v-if="glSlots().header" #header><slot name="header"></slot></template>
+        <template v-if="glSlots().header" #header><slot name="header" /></template>
         <template v-if="glSlots()['header-buttons']" #header-buttons
-          ><slot name="header-buttons"></slot
-        ></template>
-        <template v-if="glSlots().toolbar" #toolbar><slot name="toolbar"></slot></template>
+          ><slot name="header-buttons"
+        /></template>
+        <template v-if="glSlots().toolbar" #toolbar>
+          <slot name="toolbar" />
+        </template>
+        <template v-if="activeAlert && immersive" #before-content>
+          <gl-alert class="gl-my-4" v-bind="alertProps" v-on="alertListeners">
+            {{ activeAlert.message }}
+          </gl-alert>
+        </template>
       </content-editor>
       <input v-bind="formFieldProps" :value="markdown" type="hidden" />
     </div>

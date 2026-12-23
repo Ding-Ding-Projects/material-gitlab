@@ -17,6 +17,13 @@ RSpec.describe GitlabSchema.types['MemberApproval'], feature_category: :seat_cos
     expect(described_class.connection_type_class).to eq(::Types::CountableConnectionType)
   end
 
+  it 'skips granular token authorization because the parent authorizes', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_member_approval])
+  end
+
   describe 'fields' do
     it 'includes the specific fields' do
       expected_fields = %w[

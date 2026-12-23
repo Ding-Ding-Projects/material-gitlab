@@ -25,6 +25,10 @@ module API
         cursor
       end
 
+      def limit_keyset_per_page!
+        params[:per_page] = [params[:per_page], Kaminari.config.max_per_page].min
+      end
+
       def strip_created_at_from_cursor(cursor)
         return cursor unless cursor.present?
 

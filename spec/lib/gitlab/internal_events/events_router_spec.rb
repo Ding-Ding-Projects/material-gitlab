@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::InternalEvents::EventsRouter, feature_category: :product_analytics do
+RSpec.describe Gitlab::InternalEvents::EventsRouter, feature_category: :application_instrumentation do
   let(:event_name) { 'test_event' }
   let(:additional_properties) { { foo: 'bar', baz: 'qux', public1: 1, public2: 2 } }
   let(:kwargs) { { extra: 'value' } }

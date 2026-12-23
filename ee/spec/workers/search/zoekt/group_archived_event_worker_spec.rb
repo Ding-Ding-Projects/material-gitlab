@@ -20,6 +20,8 @@ RSpec.describe Search::Zoekt::GroupArchivedEventWorker, :zoekt_settings_enabled,
 
   it_behaves_like 'subscribes to event'
 
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_repositories, :zoekt_tasks]
+
   it_behaves_like 'an idempotent worker' do
     context 'when zoekt is disabled' do
       before do

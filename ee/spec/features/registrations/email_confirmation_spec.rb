@@ -11,13 +11,8 @@ RSpec.describe 'Email Confirmation', :with_current_organization, feature_categor
 
   let(:user) { User.find_by_username(new_user.username) }
 
-  where(
-    identity_verification: [true, false],
-    require_admin_approval_after_user_signup: [true, false],
-    email_confirmation_setting: %w[off soft hard]
-  )
-
-  with_them do
+  context 'when signing up with email', :aggregate_failures, :js, :enable_admin_mode,
+    quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17082' do
     before do
       stub_application_setting(credit_card_verification_enabled: false)
 
@@ -28,33 +23,104 @@ RSpec.describe 'Email Confirmation', :with_current_organization, feature_categor
       sign_up
     end
 
-    it 'confirms identity and signs in successfully', :aggregate_failures, :js, :enable_admin_mode,
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17082' do
-      expect_required_approval_and_sign_in if require_admin_approval_after_user_signup
+    where(identity_verification: [true, false])
 
-      unless Gitlab::CurrentSettings.email_confirmation_setting_off?
-        if Gitlab::CurrentSettings.email_confirmation_setting_soft?
-          expect_successful_sign_in_and_confirmation_banner
-          expect_successful_resend_instructions(from_banner: true)
-          expect_successful_devise_confirmation
-        elsif require_admin_approval_after_user_signup
+    with_them do
+      context 'with email confirmation off' do
+        let(:email_confirmation_setting) { 'off' }
+
+        context 'without admin approval' do
+          let(:require_admin_approval_after_user_signup) { false }
+
+          it 'confirms identity and signs in successfully' do
+            expect_to_be_confirmed_and_signed_in
+          end
+        end
+
+        context 'with admin approval' do
+          let(:require_admin_approval_after_user_signup) { true }
+
+          it 'confirms identity and signs in successfully' do
+            expect_required_approval_and_sign_in(emails_after_approval: 1)
+
+            expect_to_be_confirmed_and_signed_in
+          end
+        end
+      end
+
+      context 'with email confirmation soft' do
+        let(:email_confirmation_setting) { 'soft' }
+
+        context 'without admin approval' do
+          let(:require_admin_approval_after_user_signup) { false }
+
+          it 'confirms identity and signs in successfully' do
+            expect_successful_sign_in_and_confirmation_banner
+            expect_successful_resend_instructions(from_banner: true)
+            expect_successful_devise_confirmation
+
+            expect_to_be_confirmed_and_signed_in
+          end
+        end
+
+        context 'with admin approval' do
+          let(:require_admin_approval_after_user_signup) { true }
+
+          it 'confirms identity and signs in successfully' do
+            expect_required_approval_and_sign_in(emails_after_approval: 2)
+            expect_successful_sign_in_and_confirmation_banner
+            expect_successful_resend_instructions(from_banner: true)
+            expect_successful_devise_confirmation
+
+            expect_to_be_confirmed_and_signed_in
+          end
+        end
+      end
+
+      context 'with email confirmation hard and admin approval' do
+        let(:email_confirmation_setting) { 'hard' }
+        let(:require_admin_approval_after_user_signup) { true }
+
+        it 'confirms identity and signs in successfully' do
+          expect_required_approval_and_sign_in(emails_after_approval: 2)
           expect_unsuccessful_sign_in
           expect_successful_resend_instructions
           expect_successful_devise_confirmation
           sign_in
-        elsif identity_verification
+
+          expect_to_be_confirmed_and_signed_in
+        end
+      end
+    end
+
+    context 'with email confirmation hard and no admin approval' do
+      let(:email_confirmation_setting) { 'hard' }
+      let(:require_admin_approval_after_user_signup) { false }
+
+      context 'with identity verification' do
+        let(:identity_verification) { true }
+
+        it 'confirms identity and signs in successfully' do
           expect_successful_resend_instructions(custom: true)
           expect_successful_custom_confirmation
-        else
+
+          expect_to_be_confirmed_and_signed_in
+        end
+      end
+
+      context 'without identity verification' do
+        let(:identity_verification) { false }
+
+        it 'confirms identity and signs in successfully' do
           expect_almost_there_page
           expect_unsuccessful_sign_in
           expect_successful_resend_instructions
           expect_successful_devise_confirmation
           sign_in
+
+          expect_to_be_confirmed_and_signed_in
         end
       end
-
-      expect_to_be_confirmed_and_signed_in
     end
   end
 
@@ -108,7 +174,7 @@ RSpec.describe 'Email Confirmation', :with_current_organization, feature_categor
     expect_to_be_signed_out_with_message _('Please confirm your email address')
   end
 
-  def expect_required_approval_and_sign_in
+  def expect_required_approval_and_sign_in(emails_after_approval:)
     expect_to_be_signed_out_with_message 'You have signed up successfully. However, we could not sign you in because '\
       'your account is awaiting approval from your GitLab administrator.'
 
@@ -121,9 +187,7 @@ RSpec.describe 'Email Confirmation', :with_current_organization, feature_categor
 
     perform_enqueued_jobs { Users::ApproveService.new(admin).execute(user) }
 
-    number_of_emails = email_confirmation_setting == 'off' ? 1 : 2
-
-    should_email(user, times: number_of_emails) # welcome email and optional confirmation email
+    should_email(user, times: emails_after_approval) # welcome email and optional confirmation email
 
     sign_in
   end
@@ -137,9 +201,10 @@ RSpec.describe 'Email Confirmation', :with_current_organization, feature_categor
   def expect_successful_resend_instructions(from_banner: false, custom: false)
     reset_delivered_emails!
 
-    if from_banner
+    case [from_banner, custom]
+    when [true, false], [true, true]
       perform_enqueued_jobs { click_link _('Resend it') }
-    elsif custom
+    when [false, true]
       perform_enqueued_jobs do
         click_link s_('IdentityVerification|Send a new code')
         expect(page).to have_content(s_('IdentityVerification|A new code has been sent.'))
@@ -170,15 +235,15 @@ RSpec.describe 'Email Confirmation', :with_current_organization, feature_categor
 
   def expect_successful_custom_confirmation
     expect(page).to have_current_path(signup_identity_verification_path)
-    expect(page).to have_content(format(s_("IdentityVerification|For added security, you'll need to verify your "\
-      "identity. We've sent a verification code to %{email}"), email: obfuscated_email(user.email)))
+    expect(page).to have_content(format(s_('IdentityVerification|Enter the 6 digit code sent to %{email}'),
+      email: obfuscated_email(user.email)))
 
     mail = find_email_for(user)
     reset_delivered_emails!
 
     expect(mail.subject).to eq(s_('IdentityVerification|Confirm your email address'))
 
-    code = mail.body.parts.first.to_s[/\d{#{Users::EmailVerification::GenerateTokenService::TOKEN_LENGTH}}/o]
+    code = email_verification_code_from(mail)
     fill_in 'verification_code', with: code
     click_button s_('IdentityVerification|Verify email address')
 

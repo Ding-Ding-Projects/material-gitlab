@@ -29,7 +29,7 @@ module EE
 
           def test_cases_menu_item
             if !context.project.licensed_feature_available?(:quality_management) ||
-                !can?(context.current_user, :read_issue, context.project)
+                !Ability.allowed?(context.current_user, :read_issue, context.project)
               return ::Sidebars::NilMenuItem.new(item_id: :test_cases)
             end
 
@@ -42,7 +42,7 @@ module EE
               item_id: :test_cases,
               description: _('Define and manage test cases for your project'),
               library_icon: 'work-item-test-case',
-              tier: :ultimate
+              tier: tier_for(:quality_management)
             )
           end
         end

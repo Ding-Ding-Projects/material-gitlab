@@ -5,8 +5,9 @@ import {
   GlIcon,
   GlLoadingIcon,
   GlTooltipDirective,
+  hideGlTooltip,
+  showGlTooltip,
 } from '@gitlab/ui';
-import { BV_HIDE_TOOLTIP, BV_SHOW_TOOLTIP } from '~/lib/utils/constants';
 
 export default {
   name: 'ActionButtons',
@@ -45,6 +46,7 @@ export default {
             dataClipboardText: button.dataClipboardText,
             dataMethod: button.dataMethod,
             target: button.target,
+            rel: button.rel,
             disabled: button.disabled,
           },
         };
@@ -61,13 +63,13 @@ export default {
 
       if (action.tooltipOnClick) {
         this.updatingTooltip = true;
-        this.$root.$emit(BV_SHOW_TOOLTIP, action.id);
+        showGlTooltip(action.id);
 
         clearTimeout(this.timeout);
 
         this.timeout = setTimeout(() => {
           this.updatingTooltip = false;
-          this.$root.$emit(BV_HIDE_TOOLTIP, action.id);
+          hideGlTooltip(action.id);
         }, 1000);
       }
     },
@@ -111,6 +113,7 @@ export default {
       :title="setTooltip(btn)"
       :href="btn.href"
       :target="btn.target"
+      :rel="btn.rel"
       :class="[{ 'gl-mr-3': index !== tertiaryButtons.length - 1 }, btn.class]"
       :data-clipboard-text="btn.dataClipboardText"
       :data-method="btn.dataMethod"

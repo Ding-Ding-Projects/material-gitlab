@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
-  let!(:user) { create(:user) }
+RSpec.describe ApplicationSettings::UpdateService, feature_category: :settings do
+  let_it_be(:user) { create(:user) }
   let(:setting) { ApplicationSetting.create_from_defaults }
   let(:service) { described_class.new(setting, user, opts) }
   let_it_be(:default_organization) { create(:organization) }
@@ -369,12 +369,31 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
       end
     end
 
+    context 'when the service creates the application setting' do
+      let(:setting) { ApplicationSetting.build_from_defaults }
+      let(:service) { described_class.new(setting, user, { help_page_text: 'Help' }) }
+
+      it 'does not trigger the CascadeDuoSettingsWorker for AI settings left at their default' do
+        expect(AppConfig::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+        service.execute
+
+        expect(setting).to be_persisted
+      end
+    end
+
     context 'when updating duo_features_enabled' do
       before do
         setting.update!(duo_features_enabled: false)
       end
 
       it_behaves_like 'when updating duo settings', :duo_features_enabled, true
+
+      it 'reads only the changed settings, without decrypting the others' do
+        expect(setting).not_to receive(:attributes)
+
+        described_class.new(setting, user, { duo_features_enabled: true }).execute
+      end
     end
 
     context 'when duo_availability is set to always_on' do
@@ -413,11 +432,87 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
     end
 
     context 'when updating ai_audit_events_storage_enabled' do
+      let(:service) { described_class.new(setting, user, { ai_audit_events_storage_enabled: true }) }
+
       before do
         setting.update!(ai_audit_events_storage_enabled: false)
       end
 
-      it_behaves_like 'when updating duo settings', :ai_audit_events_storage_enabled, true
+      it 'triggers the CascadeDuoSettingsWorker with the synced settings' do
+        expect(AppConfig::CascadeDuoSettingsWorker).to receive(:perform_async).with({
+          'ai_audit_events_storage_enabled' => true,
+          'ai_governance_enabled' => true,
+          'ai_governance_dap_dashboard_enabled' => true,
+          'ai_governance_external_agents_dashboard_enabled' => true,
+          'ai_governance_mcp_auditing_enabled' => true
+        })
+
+        service.execute
+      end
+
+      it 'updates the setting' do
+        expect(service.execute).to be_truthy
+        expect(setting.reload.ai_audit_events_storage_enabled).to be(true)
+      end
+
+      context 'when the instance already has the synced settings' do
+        before do
+          setting.update!(
+            ai_governance_enabled: true,
+            ai_governance_dap_dashboard_enabled: true,
+            ai_governance_external_agents_dashboard_enabled: true,
+            ai_governance_mcp_auditing_enabled: true
+          )
+        end
+
+        it 'still includes the synced settings in the cascade' do
+          expect(AppConfig::CascadeDuoSettingsWorker).to receive(:perform_async).with({
+            'ai_audit_events_storage_enabled' => true,
+            'ai_governance_enabled' => true,
+            'ai_governance_dap_dashboard_enabled' => true,
+            'ai_governance_external_agents_dashboard_enabled' => true,
+            'ai_governance_mcp_auditing_enabled' => true
+          })
+
+          service.execute
+        end
+
+        it 'reads only the synced settings, without decrypting the others' do
+          expect(setting).not_to receive(:attributes)
+
+          service.execute
+        end
+      end
+    end
+
+    context 'when updating ai_governance_enabled' do
+      before do
+        setting.update!(ai_governance_enabled: false)
+      end
+
+      it_behaves_like 'when updating duo settings', :ai_governance_enabled, true
+    end
+
+    %i[
+      ai_governance_dap_dashboard_enabled
+      ai_governance_external_agents_dashboard_enabled
+      ai_governance_mcp_auditing_enabled
+    ].each do |setting_name|
+      context "when updating #{setting_name}" do
+        before do
+          setting.update!(setting_name => false)
+        end
+
+        it_behaves_like 'when updating duo settings', setting_name, true
+      end
+    end
+
+    context 'when updating ai_agent_governance_enforcement' do
+      before do
+        setting.update!(ai_agent_governance_enforcement: 0)
+      end
+
+      it_behaves_like 'when updating duo settings', :ai_agent_governance_enforcement, 2
     end
 
     context 'when updating duo_foundational_flows_enabled' do
@@ -426,6 +521,116 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
       end
 
       it_behaves_like 'when updating duo settings', :duo_foundational_flows_enabled, true
+    end
+
+    context 'when updating duo_scheduled_triggers_enabled' do
+      before do
+        setting.update!(duo_scheduled_triggers_enabled: false)
+      end
+
+      it_behaves_like 'when updating duo settings', :duo_scheduled_triggers_enabled, true
+    end
+
+    context 'when updating duo_code_suggestions_enabled' do
+      before do
+        setting.update!(duo_code_suggestions_enabled: false)
+      end
+
+      it_behaves_like 'when updating duo settings', :duo_code_suggestions_enabled, true
+    end
+
+    context 'when turning on Feature preview' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:opts) { { instance_level_ai_beta_features_enabled: true } }
+
+      before do
+        setting.update!(instance_level_ai_beta_features_enabled: false)
+      end
+
+      where(:stored_value, :submitted_value, :expected_value) do
+        nil   | nil   | true
+        false | nil   | false
+        true  | nil   | true
+        nil   | false | false
+      end
+
+      with_them do
+        it 'sets Auto on in the same save only when it was never set' do
+          setting.update!(auto_model_routing_enabled: stored_value) unless stored_value.nil?
+          opts[:auto_model_routing_enabled] = submitted_value unless submitted_value.nil?
+
+          service.execute
+
+          expect(setting.reload.auto_model_routing_enabled).to be(expected_value)
+        end
+      end
+
+      context 'when Feature preview was already on' do
+        before do
+          setting.update!(instance_level_ai_beta_features_enabled: true)
+        end
+
+        it 'does not set Auto' do
+          service.execute
+
+          expect(setting.reload.auto_model_routing_enabled).to be_nil
+        end
+      end
+
+      describe 'tracking' do
+        let(:event) { 'auto_model_routing_setting_changed' }
+
+        it 'tracks the value set when Feature preview is turned on' do
+          expect { service.execute }
+            .to trigger_internal_events(event)
+            .with(user: user,
+              additional_properties: { label: 'instance', property: 'default_on_feature_preview', value: 1 })
+            .and increment_usage_metrics(
+              'counts.count_total_auto_model_routing_setting_changed_to_default_on_for_instance_monthly',
+              'counts.count_total_auto_model_routing_setting_changed_to_default_on_for_instance_weekly'
+            )
+        end
+
+        it 'tracks an explicit value as explicit' do
+          opts[:auto_model_routing_enabled] = false
+
+          expect { service.execute }
+            .to trigger_internal_events(event)
+            .with(user: user, additional_properties: { label: 'instance', property: 'explicit', value: 0 })
+        end
+
+        it 'does not track when Auto was set before' do
+          setting.update!(auto_model_routing_enabled: false)
+
+          expect { service.execute }.not_to trigger_internal_events(event)
+        end
+      end
+    end
+
+    context 'when turning on Feature preview with duo_developer_model_routing disabled' do
+      let(:opts) { { instance_level_ai_beta_features_enabled: true } }
+
+      it 'does not set Auto' do
+        stub_feature_flags(duo_developer_model_routing: false)
+        setting.update!(instance_level_ai_beta_features_enabled: false)
+
+        service.execute
+
+        expect(setting.reload.auto_model_routing_enabled).to be_nil
+      end
+    end
+
+    context 'when turning off Feature preview' do
+      let(:opts) { { instance_level_ai_beta_features_enabled: false } }
+
+      it 'keeps the stored value' do
+        setting.update!(instance_level_ai_beta_features_enabled: true, auto_model_routing_enabled: true)
+
+        service.execute
+
+        expect(setting.reload.auto_model_routing_enabled).to be(true)
+      end
     end
 
     context 'when updating duo_agent_platform_enabled' do
@@ -440,6 +645,89 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
 
         expect(setting.reload.duo_agent_platform_enabled).to be false
       end
+
+      context 'when child settings are enabled' do
+        let(:child_settings) { described_class::DUO_AGENT_PLATFORM_CHILD_SETTINGS }
+
+        before do
+          child_settings.each { |child| setting.public_send(:"#{child}_availability=", true) }
+          setting.save!
+        end
+
+        shared_examples 'disables all child settings' do
+          it 'disables and locks all child settings' do
+            service.execute
+            setting.reload
+
+            child_settings.each do |child|
+              expect(setting.public_send(:"#{child}_enabled")).to be(false), "expected #{child}_enabled to be false"
+              expect(setting.public_send(:"lock_#{child}_enabled")).to be(true), "expected lock_#{child}_enabled to be true"
+            end
+          end
+
+          it 'cascades the disabled child settings downstream' do
+            expect(AppConfig::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+              hash_including(
+                'duo_remote_flows_enabled' => false,
+                'duo_foundational_flows_enabled' => false,
+                'duo_scheduled_triggers_enabled' => false,
+                'duo_custom_agents_enabled' => false,
+                'duo_custom_flows_enabled' => false,
+                'duo_external_agents_enabled' => false
+              )
+            )
+
+            service.execute
+          end
+        end
+
+        it_behaves_like 'disables all child settings'
+
+        context 'when duo_agent_platform_enabled is passed as a string' do
+          let(:opts) { { duo_agent_platform_enabled: 'false' } }
+
+          it_behaves_like 'disables all child settings'
+        end
+
+        context 'when conflicting child params are passed' do
+          let(:opts) do
+            {
+              duo_agent_platform_enabled: false,
+              duo_custom_agents_enabled: true,
+              lock_duo_custom_agents_enabled: false,
+              duo_custom_flows_availability: true
+            }
+          end
+
+          it_behaves_like 'disables all child settings'
+        end
+
+        context 'when duo_agent_platform_enabled is set to true' do
+          let(:opts) { { duo_agent_platform_enabled: true } }
+
+          it 'does not change child settings' do
+            service.execute
+            setting.reload
+
+            child_settings.each do |child|
+              expect(setting.public_send(:"#{child}_enabled")).to be(true)
+            end
+          end
+        end
+
+        context 'when duo_agent_platform_enabled is not passed' do
+          let(:opts) { { home_page_url: 'http://foo.bar' } }
+
+          it 'does not change child settings' do
+            service.execute
+            setting.reload
+
+            child_settings.each do |child|
+              expect(setting.public_send(:"#{child}_enabled")).to be(true)
+            end
+          end
+        end
+      end
     end
 
     context 'when updating auto_duo_code_review_enabled' do
@@ -447,23 +735,74 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
       let(:service) { described_class.new(setting, user, params) }
 
       context 'when setting is not available' do
-        before do
-          allow(setting).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+        let(:params) do
+          { auto_duo_code_review_enabled: true, auto_duo_code_review_on_push_enabled: false }
         end
 
-        it 'filters out the parameter' do
+        before do
+          allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(setting).and_return(false)
+        end
+
+        it 'filters out both parameters' do
           expect { service.execute }
-            .not_to change { setting.reload.auto_duo_code_review_enabled }
+            .to not_change { setting.reload.auto_duo_code_review_enabled }
+            .and not_change { setting.reload.auto_duo_code_review_on_push_enabled }
         end
       end
 
       context 'when setting is available' do
         before do
           setting.update!(auto_duo_code_review_enabled: false)
-          allow(setting).to receive(:auto_duo_code_review_settings_available?).and_return(true)
+          allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(setting).and_return(true)
         end
 
         it_behaves_like 'when updating duo settings', :auto_duo_code_review_enabled, true
+      end
+    end
+
+    context 'when updating the Duo Code Review level settings' do
+      let(:params) { { duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard' } }
+      let(:service) { described_class.new(setting, user, params) }
+
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:level_settings_available?).with(setting).and_return(available)
+      end
+
+      context 'when the settings are available' do
+        let(:available) { true }
+
+        it 'updates the settings' do
+          service.execute
+
+          expect(setting.reload.duo_code_review_default_depth).to eq('standard')
+        end
+
+        it 'writes the changed default level to groups and projects' do
+          expect(::AppConfig::CascadeDuoSettingsWorker).to receive(:perform_async)
+            .with(hash_including('duo_code_review_default_depth' => 'standard'))
+
+          service.execute
+        end
+
+        it 'tracks the new default level' do
+          expect { service.execute }
+            .to trigger_internal_events('duo_code_review_default_level_changed')
+            .with(user: user, additional_properties: { label: 'standard', property: 'instance' })
+        end
+
+        it 'does not track when the default level is unchanged' do
+          setting.update!(duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard')
+
+          expect { service.execute }.not_to trigger_internal_events('duo_code_review_default_level_changed')
+        end
+      end
+
+      context 'when the settings are not available' do
+        let(:available) { false }
+
+        it 'filters out the parameters' do
+          expect { service.execute }.not_to change { setting.reload.duo_code_review_default_depth }
+        end
       end
     end
 
@@ -499,6 +838,142 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
       end
     end
 
+    context 'when updating foundational_agents_default_enabled' do
+      let(:opts) { { foundational_agents_default_enabled: false } }
+      let(:change_field) { 'foundational_agents_default_enabled' }
+      let(:change_from) { true }
+      let(:change_to) { false }
+
+      def stored_default
+        ::Ai::Setting.for_organization(default_organization).foundational_agents_default_enabled
+      end
+
+      before do
+        stub_licensed_features(extended_audit_events: true, admin_audit_log: true)
+      end
+
+      it 'saves the value on the AI settings of the default organization', :aggregate_failures do
+        expect(service.execute).to be(true)
+
+        expect(stored_default).to be(false)
+      end
+
+      it_behaves_like 'application_setting_audit_events_from_to'
+
+      it 'audits the change as an AI setting change', :aggregate_failures do
+        service.execute
+
+        event = AuditEventReader.last
+        expect(event.event_name).to eq('ai_setting_updated')
+        expect(event.details[:custom_message]).to eq('Changed foundational_agents_default_enabled from true to false')
+      end
+
+      context 'when the value does not change' do
+        let(:opts) { { foundational_agents_default_enabled: true } }
+
+        it 'does not log an event' do
+          expect { service.execute }.to not_change { AuditEventReader.count }
+        end
+      end
+
+      context 'when the application setting is not saved' do
+        let(:opts) { { foundational_agents_default_enabled: false, repository_size_limit: '-100' } }
+
+        it 'does not save the value and does not log an event', :aggregate_failures do
+          expect { service.execute }.to not_change { AuditEventReader.count }
+
+          expect(stored_default).to be(true)
+        end
+      end
+
+      context 'when the AI settings record is not valid' do
+        let(:opts) { { foundational_agents_default_enabled: false, home_page_url: 'http://foo.bar' } }
+
+        before do
+          ::Ai::Setting.for_organization(default_organization).update_column(:feature_settings, { unknown: true })
+        end
+
+        it 'adds an error, saves nothing and does not log an event', :aggregate_failures do
+          expect { expect(service.execute).to be(false) }.to not_change { AuditEventReader.count }
+
+          expect(setting.errors[:foundational_agents_default_enabled])
+            .to contain_exactly('Feature settings must be a valid json schema')
+          expect(stored_default).to be(true)
+          expect(setting.reload.home_page_url).not_to eq('http://foo.bar')
+        end
+      end
+    end
+
+    context 'when updating a setting in the feature settings of the AI settings' do
+      def stored_value(name)
+        ::Ai::Setting.for_organization(default_organization).public_send(name)
+      end
+
+      def ai_setting_audit_messages
+        AuditEventReader.where(event_name: 'ai_setting_updated').map { |event| event.details[:custom_message] }
+      end
+
+      before do
+        stub_licensed_features(extended_audit_events: true, admin_audit_log: true)
+      end
+
+      where(name: %i[
+        duo_agent_platform_enabled duo_cli_enabled ai_audit_events_streaming_enabled
+        duo_token_usage_tracking_enabled duo_workflow_file_attachments_enabled
+      ])
+
+      with_them do
+        let!(:previous_value) { stored_value(name) }
+        let(:opts) { { name => !previous_value } }
+
+        it 'saves the value and audits the change as an AI setting change', :aggregate_failures do
+          expect(service.execute).to be(true)
+
+          expect(stored_value(name)).to be(!previous_value)
+          expect(ai_setting_audit_messages)
+            .to contain_exactly(a_string_starting_with('Changed feature_settings from'))
+        end
+
+        context 'when the application setting is not saved' do
+          let(:opts) { { name => !previous_value, repository_size_limit: '-100' } }
+
+          it 'does not save the value and does not log an event', :aggregate_failures do
+            expect { service.execute }.to not_change { AuditEventReader.count }
+
+            expect(stored_value(name)).to be(previous_value)
+          end
+        end
+      end
+
+      context 'when user is nil' do
+        let(:user) { nil }
+        let(:opts) { { duo_cli_enabled: false } }
+
+        it 'saves the value and does not log an event', :aggregate_failures do
+          expect { service.execute }.to not_change { AuditEventReader.count }
+
+          expect(stored_value(:duo_cli_enabled)).to be(false)
+        end
+      end
+
+      context 'when the AI settings record is not valid' do
+        let(:opts) { { duo_cli_enabled: false, duo_token_usage_tracking_enabled: false } }
+
+        before do
+          ::Ai::Setting.for_organization(default_organization).update_column(:feature_settings, { unknown: true })
+        end
+
+        it 'adds an error for each setting, saves nothing and does not log an event', :aggregate_failures do
+          expect { expect(service.execute).to be(false) }.to not_change { AuditEventReader.count }
+
+          expect(setting.errors[:duo_cli_enabled]).to contain_exactly('Feature settings must be a valid json schema')
+          expect(setting.errors[:duo_token_usage_tracking_enabled])
+            .to contain_exactly('Feature settings must be a valid json schema')
+          expect(::Ai::Setting.for_organization(default_organization).feature_settings).to eq('unknown' => true)
+        end
+      end
+    end
+
     context 'when updating foundational agents statuses' do
       include_context 'with mocked Foundational Chat Agents'
 
@@ -522,6 +997,47 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
 
         it 'adds validation errors to the setting' do
           expect(result).to be false
+        end
+      end
+
+      context 'when the value is not an array of hashes' do
+        where(foundational_agents_statuses: [
+          [''],
+          [nil],
+          [{ 'reference' => 'agent_1', 'enabled' => false }, 'agent_2'],
+          'agent_1',
+          { 'reference' => 'agent_1', 'enabled' => false }
+        ])
+
+        with_them do
+          before do
+            create(:organization_foundational_agents_status, organization: default_organization,
+              reference: foundational_chat_agent_1_ref, enabled: true)
+          end
+
+          it 'adds an error and keeps the stored statuses', :aggregate_failures do
+            expect(result).to be false
+
+            expect(setting.errors[:foundational_agents_statuses]).to contain_exactly('must be an array of objects')
+            expect(default_organization.foundational_agents_status_records.reload.pluck(:reference, :enabled))
+              .to contain_exactly([foundational_chat_agent_1_ref, true])
+          end
+        end
+      end
+
+      context 'when the value is an empty hash' do
+        let(:foundational_agents_statuses) { {} }
+
+        before do
+          create(:organization_foundational_agents_status, organization: default_organization,
+            reference: foundational_chat_agent_1_ref, enabled: true)
+        end
+
+        it 'clears the stored statuses, as for an empty array', :aggregate_failures do
+          expect(result).to be true
+
+          expect(setting.errors[:foundational_agents_statuses]).to be_empty
+          expect(default_organization.foundational_agents_status_records.reload).to be_empty
         end
       end
 
@@ -560,6 +1076,99 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
         end
       end
 
+      context 'when the statuses are nil, so nothing is stored' do
+        let(:foundational_agents_statuses) { nil }
+
+        it 'does not call FoundationalAgentStatusAuditor', :aggregate_failures do
+          expect(::Ai::FoundationalAgentStatusAuditor).not_to receive(:new)
+
+          expect(result).to be_truthy
+        end
+      end
+
+      context 'when the request leaves agents out' do
+        def status_change_messages
+          AuditEventReader.where(event_name: 'foundational_agent_status_updated')
+            .map { |event| event.details[:custom_message] }
+        end
+
+        before do
+          stub_licensed_features(admin_audit_log: true)
+        end
+
+        it 'audits no status change', :aggregate_failures do
+          expect(result).to be_truthy
+
+          expect(status_change_messages).to be_empty
+        end
+
+        context 'when the request sends one agent' do
+          let(:foundational_agents_statuses) do
+            [{ 'reference' => foundational_chat_agent_1_ref, 'enabled' => false }]
+          end
+
+          it 'audits only that agent' do
+            result
+
+            expect(status_change_messages).to contain_exactly(
+              "Changed foundational agent 'agent_1' status from true to false"
+            )
+          end
+        end
+
+        context 'when the request sends the default without a change', :request_store do
+          let(:params) { { foundational_agents_statuses: [], foundational_agents_default_enabled: true } }
+
+          it 'audits no status change', :aggregate_failures do
+            expect(result).to be_truthy
+
+            expect(status_change_messages).to be_empty
+          end
+        end
+
+        context 'when the same request changes the default', :request_store do
+          let(:params) { { foundational_agents_statuses: [], foundational_agents_default_enabled: false } }
+
+          it 'audits each agent with the default before and after the save' do
+            result
+
+            expect(status_change_messages).to contain_exactly(
+              "Changed foundational agent 'agent_1' status from true to false",
+              "Changed foundational agent 'agent_2' status from true to false"
+            )
+          end
+        end
+
+        context 'when the default is NULL before or after the save', :request_store do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:stored_default, :sent_default, :change) do
+            nil  | true | 'from false to true'
+            true | nil  | 'from true to false'
+          end
+
+          with_them do
+            let(:params) do
+              { foundational_agents_statuses: [], foundational_agents_default_enabled: sent_default }
+            end
+
+            before do
+              ::Ai::Setting.for_organization(default_organization)
+                .update!(foundational_agents_default_enabled: stored_default)
+            end
+
+            it 'audits the NULL default as off' do
+              result
+
+              expect(status_change_messages).to contain_exactly(
+                "Changed foundational agent 'agent_1' status #{change}",
+                "Changed foundational agent 'agent_2' status #{change}"
+              )
+            end
+          end
+        end
+      end
+
       context 'when there are validation errors' do
         let(:foundational_agents_statuses) do
           [{ 'reference' => invalid_agent_reference, 'enabled' => true }]
@@ -569,6 +1178,91 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
           expect(::Ai::FoundationalAgentStatusAuditor).not_to receive(:new)
 
           result
+        end
+      end
+
+      context 'when an Ultimate-only agent has a stored status' do
+        let(:ultimate_only_agent) do
+          { id: 99, reference: 'ultimate_agent', version: 'v1', name: 'Ultimate Agent',
+            description: 'Ultimate only', ultimate_only: true }
+        end
+
+        let(:mocked_foundational_chat_agents) do
+          [foundational_duo_chat_agent, foundational_chat_agent_1, ultimate_only_agent]
+        end
+
+        let(:ai_features) { false }
+
+        def stored_statuses
+          default_organization.reset.foundational_agents_statuses
+            .to_h { |status| status.values_at(:reference, :enabled) }
+        end
+
+        before do
+          stub_licensed_features(ai_features: ai_features)
+          default_organization.update!(
+            foundational_agents_statuses: [
+              { reference: foundational_chat_agent_1_ref, enabled: false },
+              { reference: 'ultimate_agent', enabled: false }
+            ]
+          )
+        end
+
+        context 'when the instance has no Ultimate license, so the settings page does not list the agent' do
+          it 'keeps the status of the agent and resets the listed agent that the request leaves out',
+            :aggregate_failures do
+            expect(result).to be_truthy
+
+            expect(stored_statuses).to eq(foundational_chat_agent_1_ref => nil, 'ultimate_agent' => false)
+          end
+
+          it 'passes the kept status to FoundationalAgentStatusAuditor' do
+            expect(::Ai::FoundationalAgentStatusAuditor).to receive(:new).with(
+              hash_including(new_statuses: [{ reference: 'ultimate_agent', enabled: false }])
+            ).and_call_original
+
+            result
+          end
+
+          context 'when the request sends a status for the agent' do
+            let(:foundational_agents_statuses) { [{ 'reference' => 'ultimate_agent', 'enabled' => true }] }
+
+            it 'stores the status from the request', :aggregate_failures do
+              expect(result).to be_truthy
+
+              expect(stored_statuses).to eq(foundational_chat_agent_1_ref => nil, 'ultimate_agent' => true)
+            end
+          end
+
+          context 'when the request sends the agent without a status' do
+            let(:foundational_agents_statuses) { [{ 'reference' => 'ultimate_agent', 'enabled' => nil }] }
+
+            it 'resets the agent', :aggregate_failures do
+              expect(result).to be_truthy
+
+              expect(stored_statuses).to eq(foundational_chat_agent_1_ref => nil, 'ultimate_agent' => nil)
+            end
+          end
+
+          context 'when the request sends an empty hash' do
+            let(:foundational_agents_statuses) { {} }
+
+            it 'keeps the status of the agent, as for an empty array', :aggregate_failures do
+              expect(result).to be_truthy
+
+              expect(stored_statuses).to eq(foundational_chat_agent_1_ref => nil, 'ultimate_agent' => false)
+            end
+          end
+        end
+
+        context 'when the instance has an Ultimate license, so the settings page lists the agent' do
+          let(:ai_features) { true }
+
+          it 'resets the agent that the request leaves out', :aggregate_failures do
+            expect(result).to be_truthy
+
+            expect(stored_statuses).to eq(foundational_chat_agent_1_ref => nil, 'ultimate_agent' => nil)
+          end
         end
       end
     end
@@ -648,6 +1342,27 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
 
           result
         end
+
+        context 'when a rule is on a subgroup' do
+          let_it_be(:subgroup) { create(:group, parent: namespace_a) }
+
+          let(:duo_namespace_access_rules) do
+            [{ through_namespace: { id: subgroup.id }, features: %w[duo_classic] }]
+          end
+
+          it 'audits the subgroup id', :aggregate_failures do
+            allow(::Gitlab::Audit::Auditor).to receive(:audit).and_call_original
+            expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+              hash_including(
+                name: 'feature_access_rules_updated',
+                message: "Updated feature access rules Group id: #{subgroup.id}, features: [\"duo_classic\"]"
+              )
+            ).and_call_original
+
+            expect(result).to be true
+            expect(Ai::FeatureAccessRule.pluck(:through_namespace_id)).to contain_exactly(subgroup.id)
+          end
+        end
       end
 
       context 'when rules are invalid' do
@@ -715,6 +1430,16 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
             .not_to trigger_internal_events('toggle_deletion_protection_on_admin_area')
         end
       end
+    end
+  end
+
+  describe 'AI_SETTING_PARAMS' do
+    it 'lists every AI setting that the application setting has a setter for' do
+      settings_with_setter = ::Ai::Setting.attribute_names.select do |name|
+        ApplicationSetting.method_defined?(:"#{name}=") && ApplicationSetting.attribute_names.exclude?(name)
+      end
+
+      expect(described_class::AI_SETTING_PARAMS.map(&:to_s)).to match_array(settings_with_setter)
     end
   end
 end

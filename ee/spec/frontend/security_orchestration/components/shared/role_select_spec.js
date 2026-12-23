@@ -115,10 +115,17 @@ describe('RoleSelect component', () => {
       createComponent();
     });
 
-    it('emits when a role is selected', async () => {
-      const role = 'owner';
-      await findListbox().vm.$emit('select', [role]);
-      expect(wrapper.emitted('select-items')).toEqual([[{ role_approvers: [role] }]]);
+    describe('when a role is selected', () => {
+      let role;
+
+      beforeEach(async () => {
+        role = 'owner';
+        await findListbox().vm.$emit('select', [role]);
+      });
+
+      it('emits', () => {
+        expect(wrapper.emitted('select-items')).toEqual([[{ role_approvers: [role] }]]);
+      });
     });
 
     it('displays the correct listbox validation state', () => {
@@ -161,9 +168,14 @@ describe('RoleSelect component', () => {
       expect(findListbox().props('toggleText')).toBe(role.text);
     });
 
-    it('emits when a user is deselected', () => {
-      findListbox().vm.$emit('select', []);
-      expect(wrapper.emitted('select-items')).toEqual([[{ role_approvers: [] }]]);
+    describe('when a user is deselected', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', []);
+      });
+
+      it('emits', () => {
+        expect(wrapper.emitted('select-items')).toEqual([[{ role_approvers: [] }]]);
+      });
     });
 
     it('does not emit an error', () => {
@@ -180,11 +192,16 @@ describe('RoleSelect component', () => {
       expect(findListbox().props('toggleText')).toBe('Choose specific role');
     });
 
-    it('emits an error when a user updates to an invalid role', async () => {
-      createComponent({ propsData: { selected: [validRole] } });
-      await waitForPromises();
-      await wrapper.setProps({ selected: [invalidRole] });
-      expect(wrapper.emitted('error')).toEqual([[]]);
+    describe('when a user updates to an invalid role', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { selected: [validRole] } });
+        await waitForPromises();
+        await wrapper.setProps({ selected: [invalidRole] });
+      });
+
+      it('emits an error', () => {
+        expect(wrapper.emitted('error')).toEqual([[]]);
+      });
     });
   });
 

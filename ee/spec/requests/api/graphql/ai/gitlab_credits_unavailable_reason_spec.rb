@@ -37,7 +37,7 @@ RSpec.describe 'Query.gitlabCreditsUnavailableReason', feature_category: :duo_ag
 
   context 'when credits are available' do
     before do
-      allow(duo_chat_instance).to receive(:usage_billing_forbidden?).and_return(false)
+      allow(duo_chat_instance).to receive(:credits_unavailable_reason).and_return(nil)
     end
 
     it 'returns null' do
@@ -49,13 +49,38 @@ RSpec.describe 'Query.gitlabCreditsUnavailableReason', feature_category: :duo_ag
 
   context 'when billing is forbidden' do
     before do
-      allow(duo_chat_instance).to receive(:usage_billing_forbidden?).and_return(true)
+      allow(duo_chat_instance).to receive(:credits_unavailable_reason).and_return(:usage_billing_forbidden)
     end
 
     it 'returns USAGE_BILLING_FORBIDDEN' do
       request
 
       expect(graphql_data['gitlabCreditsUnavailableReason']).to eq('USAGE_BILLING_FORBIDDEN')
+    end
+  end
+
+  context 'when there is no namespace to bill' do
+    before do
+      allow(duo_chat_instance).to receive(:credits_unavailable_reason).and_return(:namespace_missing)
+    end
+
+    it 'returns NAMESPACE_MISSING' do
+      request
+
+      expect(graphql_data['gitlabCreditsUnavailableReason']).to eq('NAMESPACE_MISSING')
+    end
+  end
+
+  context 'when the user has no default GitLab Duo namespace on GitLab.com' do
+    before do
+      allow(::Gitlab::Llm::DuoChat).to receive(:new).and_call_original
+      stub_saas_features(gitlab_com_subscriptions: true)
+    end
+
+    it 'returns NAMESPACE_MISSING' do
+      request
+
+      expect(graphql_data['gitlabCreditsUnavailableReason']).to eq('NAMESPACE_MISSING')
     end
   end
 
@@ -73,7 +98,7 @@ RSpec.describe 'Query.gitlabCreditsUnavailableReason', feature_category: :duo_ag
     end
 
     before do
-      allow(duo_chat_instance).to receive(:usage_billing_forbidden?).and_return(false)
+      allow(duo_chat_instance).to receive(:credits_unavailable_reason).and_return(nil)
     end
 
     it 'returns null when credits are available' do

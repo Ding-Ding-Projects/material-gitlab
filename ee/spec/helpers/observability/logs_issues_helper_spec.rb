@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Observability::LogsIssuesHelper, feature_category: :observability do
+RSpec.describe Observability::LogsIssuesHelper, feature_category: :incident_management do
   describe '#observability_logs_issues_params' do
     let(:params) do
       {

@@ -88,7 +88,7 @@ export default {
         </div>
 
         <div data-testid="badges-container">
-          <slot name="badges"></slot>
+          <slot name="badges" />
         </div>
       </div>
 

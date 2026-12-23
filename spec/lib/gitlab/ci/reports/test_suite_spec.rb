@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::TestSuite do
+RSpec.describe Gitlab::Ci::Reports::TestSuite, feature_category: :code_testing do
   include TestReportsHelper
 
   let(:test_suite) { described_class.new('Rspec') }
@@ -88,7 +88,7 @@ RSpec.describe Gitlab::Ci::Reports::TestSuite do
   end
 
   describe '#with_attachment' do
-    subject { test_suite.with_attachment! }
+    subject(:with_attachment) { test_suite.with_attachment! }
 
     context 'when test cases do not contain an attachment' do
       let(:test_case) { build(:report_test_case, :failed) }
@@ -98,7 +98,7 @@ RSpec.describe Gitlab::Ci::Reports::TestSuite do
       end
 
       it 'returns an empty hash' do
-        expect(subject).to be_empty
+        expect(with_attachment).to be_empty
       end
     end
 
@@ -110,8 +110,8 @@ RSpec.describe Gitlab::Ci::Reports::TestSuite do
       end
 
       it 'returns failed test cases with attachment' do
-        expect(subject.count).to eq(1)
-        expect(subject['failed']).to be_present
+        expect(with_attachment.count).to eq(1)
+        expect(with_attachment['failed']).to be_present
       end
     end
   end
@@ -144,7 +144,7 @@ RSpec.describe Gitlab::Ci::Reports::TestSuite do
   describe '#+' do
     let(:test_suite_2) { described_class.new('Rspec') }
 
-    subject { test_suite + test_suite_2 }
+    subject(:merged_suite) { test_suite + test_suite_2 }
 
     context 'when adding multiple suites together' do
       before do
@@ -153,15 +153,15 @@ RSpec.describe Gitlab::Ci::Reports::TestSuite do
       end
 
       it 'returns a new test suite' do
-        expect(subject).to be_an_instance_of(described_class)
+        expect(merged_suite).to be_an_instance_of(described_class)
       end
 
       it 'returns the suite name' do
-        expect(subject.name).to eq('Rspec')
+        expect(merged_suite.name).to eq('Rspec')
       end
 
       it 'returns the sum for total_time' do
-        expect(subject.total_time).to eq(3.33)
+        expect(merged_suite.total_time).to eq(3.33)
       end
 
       it 'merges tests cases hash', :aggregate_failures do
@@ -170,14 +170,14 @@ RSpec.describe Gitlab::Ci::Reports::TestSuite do
         failed_keys  = test_suite.test_cases['failed'].keys
         success_keys = test_suite.test_cases['success'].keys + test_suite_2.test_cases['success'].keys
 
-        expect(subject.test_cases['failed'].keys).to contain_exactly(*failed_keys)
-        expect(subject.test_cases['success'].keys).to contain_exactly(*success_keys)
+        expect(merged_suite.test_cases['failed'].keys).to match_array(failed_keys)
+        expect(merged_suite.test_cases['success'].keys).to match_array(success_keys)
       end
     end
   end
 
   describe '#sorted' do
-    subject { test_suite.sorted }
+    subject(:sorted) { test_suite.sorted }
 
     context 'when there are multiple failed test cases' do
       before do
@@ -186,8 +186,8 @@ RSpec.describe Gitlab::Ci::Reports::TestSuite do
       end
 
       it 'returns test cases sorted by execution time desc' do
-        expect(subject.test_cases['failed'].each_value.first.execution_time).to eq(4.44)
-        expect(subject.test_cases['failed'].values.second.execution_time).to eq(1.11)
+        expect(sorted.test_cases['failed'].each_value.first.execution_time).to eq(4.44)
+        expect(sorted.test_cases['failed'].values.second.execution_time).to eq(1.11)
       end
     end
 
@@ -202,7 +202,7 @@ RSpec.describe Gitlab::Ci::Reports::TestSuite do
       end
 
       it 'returns test cases sorted by status' do
-        expect(subject.test_cases.keys).to eq(status_ordered)
+        expect(sorted.test_cases.keys).to eq(status_ordered)
       end
     end
   end

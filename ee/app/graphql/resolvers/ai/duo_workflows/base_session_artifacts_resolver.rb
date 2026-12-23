@@ -10,17 +10,28 @@ module Resolvers
       class BaseSessionArtifactsResolver < ::Resolvers::BaseResolver
         type ::Types::Ai::DuoWorkflows::SessionArtifactType.connection_type, null: true
 
+        AGENT_TYPE_FILTER_BY_AGENT_CLASS = { internal_dap: :none, external: :any }.freeze
+
+        # Every listing reads at most this span, so the ClickHouse dedup and the count never grow
+        # with a namespace's whole history. A lookup by `workflow_id` matches one row and needs no window.
+        MAX_WINDOW = 180.days
+
         argument :workflow_definition, GraphQL::Types::String,
           required: false,
           description: 'Filter by workflow definition.'
 
+        argument :agent_class, ::Types::Ai::Governance::AgentClassEnum,
+          required: false,
+          description: 'Filter sessions by agent class. Defaults to all agent classes.'
+
         argument :workflow_created_after, ::Types::TimeType,
           required: false,
-          description: 'Return sessions created after the timestamp.'
+          description: 'Return sessions created after the timestamp. Defaults to 180 days before ' \
+            '`workflowCreatedBefore`, or before now, and is moved up to that bound when it is earlier.'
 
         argument :workflow_created_before, ::Types::TimeType,
           required: false,
-          description: 'Return sessions created before the timestamp.'
+          description: 'Return sessions created before the timestamp. Defaults to now.'
 
         argument :not, ::Types::Ai::DuoWorkflows::SessionArtifactNegatedFilterInput,
           required: false,
@@ -28,15 +39,14 @@ module Resolvers
 
         argument :workflow_id, ::Types::GlobalIDType[::Ai::DuoWorkflows::Workflow],
           required: false,
-          description: 'Filter to a single session by its workflow (session) global ID.'
+          description: 'Filter to a single session by its workflow (session) global ID. ' \
+            'No default time window applies when given.'
 
         argument :triggered_by_user_id, ::Types::GlobalIDType[::User],
           required: false,
           description: 'Filter to sessions triggered by the user with the given global ID.'
 
         def resolve(**args)
-          return ::Ai::DuoWorkflows::SessionArtifact.none unless feature_enabled?
-
           args[:workflow_id] = args[:workflow_id]&.model_id&.to_i
           args[:triggered_by_user_id] = args[:triggered_by_user_id]&.model_id&.to_i
           args[:not] = prepare_not_args(args[:not])
@@ -46,6 +56,8 @@ module Resolvers
             raise Gitlab::Graphql::Errors::ArgumentError,
               'workflowCreatedAfter must be before workflowCreatedBefore'
           end
+
+          args[:workflow_created_after] = bounded_workflow_created_after(args)
 
           # ClickHouse returns a `QueryBuilder` handled by the connection type. The
           # PostgreSQL path returns an in-operator-optimized relation whose ordering
@@ -70,15 +82,30 @@ module Resolvers
           )
         end
 
-        # Filter arguments that require ClickHouse and must be rejected on the
-        # PostgreSQL path. Implemented per concrete resolver to match its
-        # argument set.
+        # Subclasses override with filters the PostgreSQL finder cannot serve:
+        # the finder silently ignores params it has no filter for, so an
+        # unguarded ClickHouse-only filter would return unfiltered results.
         def unsupported_pg_args
-          raise NotImplementedError
+          []
         end
 
         def finder_params(_args)
           raise NotImplementedError
+        end
+
+        # The floor starts from now at the latest, so a future `workflowCreatedBefore` keeps recent sessions.
+        #
+        # @param args [Hash] resolver arguments
+        # @return [Time, nil] start of the window, or the caller's value for a `workflowId` lookup
+        def bounded_workflow_created_after(args)
+          return args[:workflow_created_after] if args[:workflow_id]
+
+          floor = [args[:workflow_created_before], Time.current].compact.min - MAX_WINDOW
+          [args[:workflow_created_after], floor].compact.max
+        end
+
+        def agent_type_filter(agent_class)
+          AGENT_TYPE_FILTER_BY_AGENT_CLASS[agent_class]
         end
 
         # On a project-scoped field the resolver `object` is the project; scope
@@ -110,10 +137,6 @@ module Resolvers
             triggered_by_user_id = not_hash.delete(:triggered_by_user_id)
             not_hash[:user_id] = triggered_by_user_id.model_id.to_i if triggered_by_user_id
           end
-        end
-
-        def feature_enabled?
-          ::Feature.enabled?(:agent_artifacts_page, object.root_ancestor)
         end
       end
     end

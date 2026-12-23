@@ -11,7 +11,9 @@ module Ci
     end
 
     def get_report(pipeline)
-      pipeline&.codequality_reports
+      pipeline&.accessible_codequality_reports(current_user)
+    rescue ::Ci::JobArtifact::FileTooLargeError => e
+      raise Gitlab::Ci::Parsers::ParserError, e.message
     end
   end
 end

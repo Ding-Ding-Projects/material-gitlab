@@ -10,11 +10,11 @@ RSpec.describe Projects::AvatarsController do
       controller.instance_variable_set(:@project, project)
     end
 
-    subject { get :show, params: { namespace_id: project.namespace, project_id: project.path } }
+    subject(:show_request) { get :show, params: { namespace_id: project.namespace, project_id: project.path } }
 
     context 'when repository has no avatar' do
       it 'shows 404' do
-        subject
+        show_request
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -22,14 +22,14 @@ RSpec.describe Projects::AvatarsController do
 
     context 'when repository has an avatar' do
       before do
-        allow(project).to receive(:avatar_in_git).and_return(filepath)
+        allow(project.repository).to receive(:avatar).and_return(filepath)
       end
 
       context 'when the avatar is stored in the repository' do
         let(:filepath) { 'files/images/logo-white.png' }
 
         it 'sends the avatar' do
-          subject
+          show_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.header['Content-Disposition']).to eq('inline')
@@ -39,7 +39,7 @@ RSpec.describe Projects::AvatarsController do
 
         it 'sets appropriate caching headers' do
           sign_in(project.first_owner)
-          subject
+          show_request
 
           expect(response.cache_control[:public]).to be(true)
           expect(response.cache_control[:max_age]).to eq(60)
@@ -60,7 +60,7 @@ RSpec.describe Projects::AvatarsController do
   end
 
   describe 'DELETE #destroy' do
-    let(:project) { create(:project, :repository, avatar: fixture_file_upload("spec/fixtures/dk.png", "image/png")) }
+    let(:project) { create(:project, avatar: fixture_file_upload("spec/fixtures/dk.png", "image/png")) }
 
     before do
       sign_in(project.first_owner)

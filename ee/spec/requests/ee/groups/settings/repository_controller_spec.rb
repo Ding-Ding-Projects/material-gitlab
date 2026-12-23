@@ -17,7 +17,7 @@ RSpec.describe Groups::Settings::RepositoryController, feature_category: :source
       end
 
       context 'when user is group owner' do
-        before do
+        before_all do
           group.add_owner(user)
         end
 
@@ -29,7 +29,7 @@ RSpec.describe Groups::Settings::RepositoryController, feature_category: :source
       end
 
       context 'when user is not group owner' do
-        before do
+        before_all do
           group.add_maintainer(user)
         end
 
@@ -46,7 +46,7 @@ RSpec.describe Groups::Settings::RepositoryController, feature_category: :source
       end
 
       context 'when user is group maintainer' do
-        before do
+        before_all do
           group.add_maintainer(user)
         end
 
@@ -57,7 +57,7 @@ RSpec.describe Groups::Settings::RepositoryController, feature_category: :source
       end
 
       context 'when user is not group maintainer' do
-        before do
+        before_all do
           group.add_developer(user)
         end
 
@@ -73,7 +73,7 @@ RSpec.describe Groups::Settings::RepositoryController, feature_category: :source
 
       subject(:protected_branches) { assigns[:protected_branches] }
 
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -108,9 +108,12 @@ RSpec.describe Groups::Settings::RepositoryController, feature_category: :source
   end
 
   describe 'push rule variable definition' do
+    before_all do
+      group.add_maintainer(user)
+    end
+
     before do
       stub_licensed_features(push_rules: true)
-      group.add_maintainer(user)
     end
 
     context 'when group has an existing group push rule' do

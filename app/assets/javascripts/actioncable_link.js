@@ -6,6 +6,8 @@ import { uuids } from '~/lib/utils/uuids';
 export default class ActionCableLink extends ApolloLink {
   // eslint-disable-next-line class-methods-use-this
   request(operation) {
+    const { onSubscriptionConfirmed } = operation.getContext();
+
     return new Observable((observer) => {
       const subscription = cable.subscriptions.create(
         {
@@ -29,6 +31,10 @@ export default class ActionCableLink extends ApolloLink {
           },
           // we want to react to websocket reconnection events to update data on stale browser tabs
           connected({ reconnected }) {
+            // ActionCable confirms only after the server streams the subscription topic, so
+            // a trigger sent from this point on reaches the subscriber.
+            onSubscriptionConfirmed?.();
+
             if (reconnected) {
               document.dispatchEvent(new CustomEvent('actioncable:reconnected'));
             }

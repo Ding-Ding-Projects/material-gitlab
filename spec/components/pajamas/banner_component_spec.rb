@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::BannerComponent, type: :component do
+RSpec.describe Pajamas::BannerComponent, feature_category: :design_system do
   subject do
     described_class.new(**options)
   end
@@ -28,14 +28,14 @@ RSpec.describe Pajamas::BannerComponent, type: :component do
     end
 
     it 'renders a close button' do
-      expect(page).to have_css "button.gl-button.gl-banner-close"
+      expect(page).to have_button(class: %w[gl-button gl-banner-close])
     end
 
     describe 'button_text and button_link' do
       let(:options) { { button_text: 'Learn more', button_link: '/learn-more' } }
 
       it 'define the primary action' do
-        expect(page).to have_css "a.btn-confirm.gl-button[href='/learn-more']", text: 'Learn more'
+        expect(page).to have_link('Learn more', href: '/learn-more', class: %w[btn-confirm gl-button])
       end
     end
 
@@ -66,7 +66,7 @@ RSpec.describe Pajamas::BannerComponent, type: :component do
     describe 'variant' do
       context 'by default (promotion)' do
         it 'does not apply introduction class' do
-          expect(page).not_to have_css ".gl-banner-introduction"
+          expect(page).to have_no_css ".gl-banner-introduction"
         end
       end
 
@@ -93,7 +93,7 @@ RSpec.describe Pajamas::BannerComponent, type: :component do
 
     describe 'illustration' do
       it 'has none by default' do
-        expect(page).not_to have_css ".gl-banner-illustration"
+        expect(page).to have_no_css ".gl-banner-illustration"
       end
 
       context 'with svg_path' do
@@ -124,7 +124,7 @@ RSpec.describe Pajamas::BannerComponent, type: :component do
 
       it 'uses the slot content' do
         expect(page).to have_css ".gl-banner-illustration svg"
-        expect(page).not_to have_css ".gl-banner-illustration img"
+        expect(page).to have_no_css ".gl-banner-illustration img"
       end
     end
   end
@@ -146,8 +146,8 @@ RSpec.describe Pajamas::BannerComponent, type: :component do
       let(:options) { { button_text: 'Not special', button_link: '/' } }
 
       it 'uses the slot content' do
-        expect(page).to have_css "a.special[href='#']", text: 'Special'
-        expect(page).not_to have_css "a.btn[href='/']"
+        expect(page).to have_link('Special', href: '#', class: 'special')
+        expect(page).to have_no_link(href: '/', class: 'btn')
       end
     end
   end

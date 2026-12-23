@@ -15,13 +15,13 @@ module Sitemap
     private
 
     def success_response(file)
-      Gitlab::AppLogger.info("Sitemap generated successfully")
+      Gitlab::AppLogger.info(message: "Sitemap generated successfully")
 
       ServiceResponse.success(payload: { sitemap: file.render })
     end
 
     def error_response(message)
-      Gitlab::AppLogger.error("Sitemap error creating sitemap: #{message}")
+      Gitlab::AppLogger.error(message: "Sitemap error creating sitemap", error_message: message)
 
       ServiceResponse.error(
         message: message

@@ -18,7 +18,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ExpireService, 
         end.not_to change { add_on_purchase }
 
         expect(result[:status]).to eq(:success)
-        expect(result[:add_on_purchase]).to eq(nil)
+        expect(result[:add_on_purchase]).to be_nil
       end
     end
 
@@ -43,7 +43,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ExpireService, 
       end.to change { add_on_purchase.expires_on }.to(Date.yesterday)
 
       expect(result[:status]).to eq(:success)
-      expect(result[:add_on_purchase]).to eq(nil)
+      expect(result[:add_on_purchase]).to be_nil
     end
   end
 end

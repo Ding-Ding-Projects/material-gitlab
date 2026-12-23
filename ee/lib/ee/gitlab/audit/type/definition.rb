@@ -10,7 +10,7 @@ module EE
 
             override :paths
             def paths
-              @ee_paths ||= [Rails.root.join('ee', 'config', 'audit_events', 'types', '*.yml')] + super
+              @ee_paths ||= [Rails.root.join('ee/config/audit_events/types/*.yml')] + super
             end
           end
 

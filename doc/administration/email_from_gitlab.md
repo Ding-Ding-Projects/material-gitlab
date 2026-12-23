@@ -14,8 +14,8 @@ title: Email from GitLab
 
 {{< /details >}}
 
-Administrators can email all users, or users of a chosen group or project.
-Users receive the email at their primary email address.
+Administrators can send email notifications to all human users on the instance, or to those in a specific
+group or project. Users receive the email at their primary email address.
 
 You might use this functionality to notify your users:
 
@@ -33,7 +33,7 @@ You can send email notifications once every 10 minutes.
 To send an email:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the upper-right corner, next to the **New user** button, select **Send email to users** ({{< icon name="mail" >}}).
 1. Complete the fields. The email body supports only plain text and does not support HTML, Markdown, or other rich text formats.
 1. From the **Select group or project** dropdown list, select the recipient.

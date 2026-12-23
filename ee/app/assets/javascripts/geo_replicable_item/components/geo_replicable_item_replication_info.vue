@@ -1,7 +1,6 @@
 <script>
 import { GlSprintf, GlBadge, GlCard, GlPopover, GlButton } from '@gitlab/ui';
-import { REPLICATION_STATUS_STATES } from 'ee/geo_shared/constants';
-import { __, s__ } from '~/locale';
+import { REPLICATION_STATUS_STATES } from 'ee/geo_domain/constants';
 import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import HelpPageLink from '~/vue_shared/components/help_page_link/help_page_link.vue';
@@ -25,22 +24,6 @@ export default {
     },
   },
   emits: ['resync'],
-  i18n: {
-    replicationInformation: s__('Geo|Replication information'),
-    replicationHelpText: s__(
-      'Geo|Shows the current replication status of this registry and whether it has encountered any issues during the replication process.',
-    ),
-    learnMore: __('Learn more'),
-    resync: s__('Geo|Resync'),
-    missingOnPrimary: s__('Geo|Missing on Primary!'),
-    lastSyncedAt: s__('Geo|Last synced: %{timeAgo}'),
-    syncRetryAt: s__(
-      'Geo|%{noBoldStart}Next sync retry:%{noBoldEnd} Retry #%{retryCount} scheduled %{timeAgo}',
-    ),
-    statusBadge: s__('Geo|Status: %{badge}'),
-    geoFailure: s__('Geo|Error: %{message}'),
-    unknown: __('Unknown'),
-  },
   computed: {
     replicationStatus() {
       return (
@@ -58,7 +41,7 @@ export default {
   <gl-card>
     <template #header>
       <div class="gl-flex gl-items-center">
-        <h5 class="gl-my-0">{{ $options.i18n.replicationInformation }}</h5>
+        <h5 class="gl-my-0">{{ s__('Geo|Replication information') }}</h5>
         <help-icon id="replication-information-help-icon" class="gl-ml-2" />
         <gl-popover
           target="replication-information-help-icon"
@@ -66,21 +49,23 @@ export default {
           triggers="hover focus"
         >
           <p>
-            {{ $options.i18n.replicationHelpText }}
+            {{
+              s__(
+                'Geo|Shows the current replication status of this registry and whether it has encountered any issues during the replication process.',
+              )
+            }}
           </p>
           <help-page-link href="administration/geo/setup/database">{{
-            $options.i18n.learnMore
+            __('Learn more')
           }}</help-page-link>
         </gl-popover>
-        <gl-button class="gl-ml-auto" @click="$emit('resync')">{{
-          $options.i18n.resync
-        }}</gl-button>
+        <gl-button class="gl-ml-auto" @click="$emit('resync')">{{ s__('Geo|Resync') }}</gl-button>
       </div>
     </template>
 
     <div class="gl-flex gl-flex-col gl-gap-4">
       <p class="gl-mb-0">
-        <gl-sprintf :message="$options.i18n.statusBadge">
+        <gl-sprintf :message="s__('Geo|Status: %{badge}')">
           <template #badge>
             <gl-badge :variant="replicationStatus.variant">{{ replicationStatus.title }}</gl-badge>
           </template>
@@ -88,15 +73,15 @@ export default {
       </p>
 
       <p v-if="replicableItem.missingOnPrimary" class="gl-mb-0 gl-font-bold gl-text-red-700">
-        {{ $options.i18n.missingOnPrimary }}
+        {{ s__('Geo|Missing on Primary!') }}
       </p>
 
       <template v-if="replicationFailure">
         <p class="gl-mb-0">
-          <gl-sprintf :message="$options.i18n.geoFailure">
+          <gl-sprintf :message="s__('Geo|Error: %{message}')">
             <template #message>
               <span class="gl-font-bold gl-text-red-700">{{
-                replicableItem.lastSyncFailure || $options.i18n.unknown
+                replicableItem.lastSyncFailure || __('Unknown')
               }}</span>
             </template>
           </gl-sprintf>
@@ -116,7 +101,13 @@ export default {
         </p>
 
         <p class="gl-mb-0 gl-font-bold">
-          <gl-sprintf :message="$options.i18n.syncRetryAt">
+          <gl-sprintf
+            :message="
+              s__(
+                'Geo|%{noBoldStart}Next sync retry:%{noBoldEnd} Retry #%{retryCount} scheduled %{timeAgo}',
+              )
+            "
+          >
             <template #noBold="{ content }">
               <span class="gl-font-normal">{{ content }}</span>
             </template>
@@ -131,7 +122,7 @@ export default {
       </template>
 
       <p class="gl-mb-0">
-        <gl-sprintf :message="$options.i18n.lastSyncedAt">
+        <gl-sprintf :message="s__('Geo|Last synced: %{timeAgo}')">
           <template #timeAgo>
             <time-ago
               :time="replicableItem.lastSyncedAt"

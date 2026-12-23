@@ -31,6 +31,25 @@ RSpec.describe 'Admin updates CI/CD settings', :with_current_organization, :requ
     end
   end
 
+  describe 'runner token expiration', :js do
+    it 'shows the expiration intervals' do
+      within_testid('ci-cd-settings') do
+        expect(page).to have_text('Instance runners expiration')
+        expect(page).to have_text('Group runners expiration')
+        expect(page).to have_text('Project runners expiration')
+      end
+    end
+  end
+
+  describe 'required pipeline configuration', :js do
+    it 'shows the CI/CD template selector' do
+      within '#js-required-pipeline-settings' do
+        expect(page).to have_text('Select a CI/CD template')
+        expect(page).to have_button('No required configuration')
+      end
+    end
+  end
+
   describe 'package registry settings', feature_category: :package_registry do
     it 'changes package forwarding and enforcement settings', :aggregate_failures do
       within_testid('forward-package-requests-form') do
@@ -87,7 +106,7 @@ RSpec.describe 'Admin updates CI/CD settings', :with_current_organization, :requ
       let(:dependency_proxy_feature_enabled) { false }
 
       it 'does not display the virtual registry settings' do
-        expect(page).not_to have_selector('[data-testid="virtual-registries-form"]')
+        expect(page).to have_no_css('[data-testid="virtual-registries-form"]')
       end
     end
   end

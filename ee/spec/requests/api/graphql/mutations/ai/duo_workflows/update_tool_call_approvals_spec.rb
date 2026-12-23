@@ -13,6 +13,8 @@ RSpec.describe 'UpdateDuoWorkflowToolCallApprovals', feature_category: :duo_agen
   let(:call_args) { { 'command' => 'ls -la', 'working_dir' => '/home' } }
   let(:service_instance) { instance_double(::Ai::DuoWorkflows::UpdateToolCallApprovalsService) }
 
+  let(:current_user) { user }
+
   let(:mutation) do
     graphql_mutation(
       :update_duo_workflow_tool_call_approvals,
@@ -42,6 +44,30 @@ RSpec.describe 'UpdateDuoWorkflowToolCallApprovals', feature_category: :duo_agen
       allow(Ability).to receive(:allowed?).and_call_original
       allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
       allow(Ability).to receive(:allowed?).with(user, :read_duo_workflow, workflow).and_return(true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_duo_workflow do
+      let(:boundary_object) { :user }
+      let(:authz_mutation) do
+        graphql_mutation(
+          :update_duo_workflow_tool_call_approvals,
+          { workflow_id: workflow.to_global_id.to_s, tool_name: tool_name, tool_call_args: call_args.to_json },
+          'errors'
+        )
+      end
+
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+
+      # Stub the service like the sibling success tests: the service's
+      # tool-approval check reads a cascading, cache-backed setting that
+      # cannot be toggled reliably from the example, and this shared example
+      # only exercises the authorization layer in front of the resolver.
+      before do
+        allow(::Ai::DuoWorkflows::UpdateToolCallApprovalsService).to receive(:new).and_return(service_instance)
+        allow(service_instance).to receive(:execute).and_return(
+          ServiceResponse.success(payload: { workflow: workflow })
+        )
+      end
     end
 
     it 'calls the service with correct parameters and returns success', :aggregate_failures do
@@ -246,6 +272,57 @@ RSpec.describe 'UpdateDuoWorkflowToolCallApprovals', feature_category: :duo_agen
     end
   end
 
+  context 'when tool_call_args is not a string' do
+    where(:case_name, :non_string_call_args) do
+      [
+        ['hash', { 'command' => 'ls -la', 'working_dir' => '/home' }],
+        ['array', ['ls', '-la']],
+        ['number', 42],
+        ['boolean false', false]
+      ]
+    end
+
+    with_them do
+      let(:non_string_args_mutation) do
+        graphql_mutation(
+          :update_duo_workflow_tool_call_approvals,
+          {
+            workflow_id: workflow.to_global_id.to_s,
+            tool_name: tool_name,
+            tool_call_args: non_string_call_args
+          },
+          <<~GQL
+            workflow {
+              id
+            }
+            errors
+          GQL
+        )
+      end
+
+      before_all do
+        project.add_maintainer(user)
+      end
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
+      end
+
+      it 'returns a mutation error without calling the service', :aggregate_failures do
+        expect(::Ai::DuoWorkflows::UpdateToolCallApprovalsService).not_to receive(:new)
+
+        post_graphql_mutation(non_string_args_mutation, current_user: user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(graphql_errors).to be_blank
+        expect(graphql_data_at(:update_duo_workflow_tool_call_approvals, :workflow)).to be_nil
+        expect(graphql_data_at(:update_duo_workflow_tool_call_approvals, :errors))
+          .to include('toolCallArgs must be a JSON string')
+      end
+    end
+  end
+
   context 'when user lacks permission' do
     let_it_be(:other_user) { create(:user) }
 
@@ -282,6 +359,37 @@ RSpec.describe 'UpdateDuoWorkflowToolCallApprovals', feature_category: :duo_agen
       request
 
       expect(graphql_errors).not_to be_blank
+    end
+  end
+
+  context 'when identity verification is required', :saas, :saas_gitlab_com_subscriptions do
+    let_it_be_with_reload(:trial_group) do
+      create(:group_with_plan, plan: :ultimate_trial_plan, trial: true,
+        trial_starts_on: Date.current, trial_ends_on: 30.days.from_now, developers: user)
+    end
+
+    let_it_be(:trial_project) { create(:project, group: trial_group) }
+    let_it_be(:trial_workflow) { create(:duo_workflows_workflow, project: trial_project, user: user) }
+
+    let(:workflow) { trial_workflow }
+
+    before do
+      stub_licensed_features(ai_features: true)
+      create(:gitlab_subscription_add_on_purchase, :active_trial, :duo_core, namespace: trial_group)
+      trial_group.namespace_settings.update!(duo_features_enabled: true, duo_core_features_enabled: true)
+      trial_group.ai_settings.update!(duo_agent_platform_enabled: true)
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+
+      allow_next_found_instance_of(User) do |found_user|
+        allow(found_user).to receive(:identity_verified?).and_return(false)
+      end
+    end
+
+    it 'raises identity verification error' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_errors.first['message'])
+        .to eq(s_('DuoAgentsPlatform|Identity verification is required to use GitLab Duo Agent Platform'))
     end
   end
 end

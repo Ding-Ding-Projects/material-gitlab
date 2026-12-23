@@ -11,7 +11,13 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
   let(:mail_key) { 'gitlabhq/gitlabhq+auth_token' }
 
   shared_examples 'successful receive' do
-    let(:handler) { double(:handler, project: project, execute: true, metrics_event: nil, metrics_params: nil) }
+    let(:handler) do
+      instance_double(
+        Gitlab::Email::Handler::ServiceDeskHandler,
+        project: project, execute: true, metrics_event: nil, metrics_params: nil
+      )
+    end
+
     let(:client_id) { 'email/jake@example.com' }
 
     it 'correctly finds the mail key' do
@@ -68,29 +74,71 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
     end
 
     context 'when in a Delivered-To header' do
-      let(:email_raw) { fixture_file('emails/forwarded_new_issue.eml') }
+      let(:support_email) { 'support@example.com' }
+      let(:email_raw) do
+        <<~EMAIL
+        From: jake@example.com
+        To: to@example.com
+        Delivered-To: #{incoming_email}
+        Delivered-To: #{support_email}
+        Subject: Title
+
+        Issue description
+        EMAIL
+      end
+
       let(:meta_key) { :delivered_to }
-      let(:meta_value) { [incoming_email, "support@example.com"] }
+      let(:meta_value) { [incoming_email, support_email] }
 
       it_behaves_like 'successful receive'
     end
 
     context 'when in an Envelope-To header' do
-      let(:email_raw) { fixture_file('emails/envelope_to_header.eml') }
+      let(:email_raw) do
+        <<~EMAIL
+        From: jake@example.com
+        To: to@example.com
+        Envelope-To: #{incoming_email}
+        Subject: Title
+
+        Issue description
+        EMAIL
+      end
+
       let(:meta_key) { :envelope_to }
 
       it_behaves_like 'successful receive'
     end
 
     context 'when in an X-Envelope-To header' do
-      let(:email_raw) { fixture_file('emails/x_envelope_to_header.eml') }
+      let(:email_raw) do
+        <<~EMAIL
+        From: jake@example.com
+        To: to@example.com
+        X-Envelope-To: #{incoming_email}
+        Subject: Title
+
+        Issue description
+        EMAIL
+      end
+
       let(:meta_key) { :x_envelope_to }
 
       it_behaves_like 'successful receive'
     end
 
     context 'when enclosed with angle brackets in an Envelope-To header' do
-      let(:email_raw) { fixture_file('emails/envelope_to_header_with_angle_brackets.eml') }
+      let(:email_raw) do
+        <<~EMAIL
+        From: jake@example.com
+        To: to@example.com
+        Envelope-To: <#{incoming_email}>
+        Subject: Title
+
+        Issue description
+        EMAIL
+      end
+
       let(:meta_key) { :envelope_to }
       let(:meta_value) { ["<#{incoming_email}>"] }
 
@@ -98,19 +146,47 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
     end
 
     context 'when mail key is in the references header with a comma' do
-      let(:email_raw) { fixture_file('emails/valid_reply_with_references_in_comma.eml') }
+      let(:reply_mail_key) { '59d8df8370b7e95c5a49fbf86aeb2c93' }
+      let(:references) do
+        "<reply-#{reply_mail_key}@#{Gitlab.config.gitlab.host}>,<issue_1@localhost>,<exchange@example.com>"
+      end
+
+      let(:email_raw) do
+        <<~EMAIL
+        From: jake@example.com
+        To: reply@incoming.example.com
+        References: "#{references}"
+        Subject: Title
+
+        Issue description
+        EMAIL
+      end
+
       let(:meta_key) { :references }
-      let(:meta_value) { ['"<reply-59d8df8370b7e95c5a49fbf86aeb2c93@localhost>,<issue_1@localhost>,<exchange@microsoft.com>"'] }
+      let(:meta_value) { ["\"#{references}\""] }
 
       it_behaves_like 'successful receive' do
-        let(:mail_key) { '59d8df8370b7e95c5a49fbf86aeb2c93' }
+        let(:mail_key) { reply_mail_key }
       end
     end
 
     context 'when all other headers are missing' do
-      let(:email_raw) { fixture_file('emails/missing_delivered_to_header.eml') }
+      let(:other_received_address) { 'incoming+gitlabhq/gitlabhq@example.com' }
+      let(:email_raw) do
+        <<~EMAIL
+        Received: by mx.example.com with HTTP; Thu, 13 Jun 2013 17:03:49 -0400
+        Received: from mail.example.com by mx.example.com for <#{incoming_email}>; Thu, 13 Jun 2013 17:03:50 -0400
+        Received: from mail.example.com by mx.example.com for <#{other_received_address}>; Thu, 13 Jun 2013 17:03:51 -0400
+        From: jake@example.com
+        To: support@example.com
+        Subject: Title
+
+        Issue description
+        EMAIL
+      end
+
       let(:meta_key) { :received_recipients }
-      let(:meta_value) { [incoming_email, 'incoming+gitlabhq/gitlabhq@example.com'] }
+      let(:meta_value) { [incoming_email, other_received_address] }
 
       describe 'it uses receive headers to find the key' do
         it_behaves_like 'successful receive'
@@ -123,7 +199,7 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
         From: jake@example.com
         To: to@example.com
         Cc: #{incoming_email}
-        Subject: Issue titile
+        Subject: Issue title
 
         Issue description
         EMAIL
@@ -140,7 +216,7 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
         From: jake@example.com
         To: to@example.com
         X-Original-To: #{incoming_email}
-        Subject: Issue titile
+        Subject: Issue title
 
         Issue description
         EMAIL
@@ -157,7 +233,7 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
         From: jake@example.com
         To: to@example.com
         X-Forwarded-To: #{incoming_email}
-        Subject: Issue titile
+        Subject: Issue title
 
         Issue description
         EMAIL
@@ -174,7 +250,7 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
         From: jake@example.com
         To: to@example.com
         X-Delivered-To: #{incoming_email}
-        Subject: Issue titile
+        Subject: Issue title
 
         Issue description
         EMAIL
@@ -321,7 +397,17 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
   end
 
   context 'when the email was auto generated with Auto-Submitted header' do
-    let(:email_raw) { fixture_file('emails/auto_submitted.eml') }
+    let(:email_raw) do
+      <<~EMAIL
+      From: jake@example.com
+      To: to@example.com
+      Subject: Title
+      Auto-Submitted: auto-generated
+
+      Auto-generated body
+      EMAIL
+    end
+
     let(:expected_error) { Gitlab::Email::AutoGeneratedEmailError }
 
     it_behaves_like 'failed receive without event'
@@ -371,14 +457,30 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
   end
 
   context 'when the email was auto generated with X-Autoreply header' do
-    let(:email_raw) { fixture_file('emails/auto_reply.eml') }
+    let(:email_raw) do
+      <<~EMAIL
+      From: jake@example.com
+      To: to@example.com
+      Subject: Title
+      X-Autoreply: yes
+
+      Auto-generated body
+      EMAIL
+    end
+
     let(:expected_error) { Gitlab::Email::AutoGeneratedEmailError }
 
     it_behaves_like 'failed receive without event'
   end
 
   describe 'event raising via errors' do
-    let(:handler) { double(:handler, project: project, execute: true, metrics_event: nil, metrics_params: nil) }
+    let(:handler) do
+      instance_double(
+        Gitlab::Email::Handler::ServiceDeskHandler,
+        project: project, execute: true, metrics_event: nil, metrics_params: nil
+      )
+    end
+
     let(:email_raw) { "arbitrary text. could be anything really. we're going to raise an error anyway." }
 
     before do
@@ -398,7 +500,8 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
           Gitlab::Email::NoteableNotFoundError,
           Gitlab::Email::InvalidAttachment,
           Gitlab::Email::InvalidRecordError,
-          Gitlab::Email::EmailTooLarge
+          Gitlab::Email::EmailTooLarge,
+          Gitlab::Email::RateLimitedError
         ]
       end
 

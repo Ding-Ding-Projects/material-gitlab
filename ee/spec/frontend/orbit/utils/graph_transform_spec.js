@@ -2,7 +2,40 @@ import {
   transformGraphResponse,
   mergeNeighborNodes,
   aggregationRowsToTable,
+  toGroupGraphNode,
 } from 'ee/orbit/utils/graph_transform';
+import { ENTITY_TYPE_COLORS, ENTITY_TYPE_NAMES } from 'ee/orbit/constants';
+
+describe('toGroupGraphNode', () => {
+  it('builds the globe node of a group from its GraphQL fields', () => {
+    expect(
+      toGroupGraphNode({
+        id: 'gid://gitlab/Group/7',
+        name: 'gl-demo',
+        fullName: 'GL Demo',
+        fullPath: 'gl-demo',
+        avatarUrl: '/avatar.png',
+        orbit: { enabled: true },
+      }),
+    ).toEqual({
+      id: 'Group_7',
+      type: 'group',
+      label: 'gl-demo',
+      domain: 'project',
+      color: ENTITY_TYPE_COLORS.group,
+      entityName: ENTITY_TYPE_NAMES.group,
+      avatarUrl: '/avatar.png',
+      knowledgeGraphEnabled: true,
+      properties: {
+        id: 7,
+        name: 'gl-demo',
+        full_name: 'GL Demo',
+        full_path: 'gl-demo',
+        knowledge_graph_enabled: true,
+      },
+    });
+  });
+});
 
 describe('transformGraphResponse', () => {
   it('creates nodes with composite ids', () => {
@@ -38,15 +71,21 @@ describe('transformGraphResponse', () => {
     expect(edges[0].target).toBe(1);
   });
 
-  it('uses name as label when available', () => {
-    const response = {
-      nodes: [{ type: 'User', id: 1, name: 'Admin' }],
-      edges: [],
-    };
+  describe('when a node has a name', () => {
+    let nodes;
 
-    const { nodes } = transformGraphResponse(response);
+    beforeEach(() => {
+      const response = {
+        nodes: [{ type: 'User', id: 1, name: 'Admin' }],
+        edges: [],
+      };
 
-    expect(nodes[0].label).toBe('Admin');
+      ({ nodes } = transformGraphResponse(response));
+    });
+
+    it('uses name as label', () => {
+      expect(nodes[0].label).toBe('Admin');
+    });
   });
 
   it('falls back to username, full_path, then id for label', () => {
@@ -72,15 +111,21 @@ describe('transformGraphResponse', () => {
     expect(byId.nodes[0].label).toBe('');
   });
 
-  it('uses labelField from nodeStyleMap when provided', () => {
-    const response = {
-      nodes: [{ type: 'User', id: 1, email: 'a@b.com', username: 'dev' }],
-      edges: [],
-    };
+  describe('when nodeStyleMap provides a labelField', () => {
+    let nodes;
 
-    const { nodes } = transformGraphResponse(response, { user: { labelField: 'email' } });
+    beforeEach(() => {
+      const response = {
+        nodes: [{ type: 'User', id: 1, email: 'a@b.com', username: 'dev' }],
+        edges: [],
+      };
 
-    expect(nodes[0].label).toBe('a@b.com');
+      ({ nodes } = transformGraphResponse(response, { user: { labelField: 'email' } }));
+    });
+
+    it('uses the labelField as label', () => {
+      expect(nodes[0].label).toBe('a@b.com');
+    });
   });
 
   it('skips edges referencing unknown nodes', () => {
@@ -165,15 +210,29 @@ describe('mergeNeighborNodes', () => {
 });
 
 describe('aggregationRowsToTable', () => {
-  it('expands node-cell group keys into their properties alongside metrics', () => {
+  it('expands node-cell group keys into their id and properties alongside metrics', () => {
     const rows = [
       { u: { type: 'User', id: '101', properties: { username: 'alice' } }, mr_count: 5 },
       { u: { type: 'User', id: '102', properties: { username: 'bob' } }, mr_count: 3 },
     ];
 
     expect(aggregationRowsToTable(rows)).toEqual([
-      { username: 'alice', mr_count: 5 },
-      { username: 'bob', mr_count: 3 },
+      { 'u.id': '101', 'u.username': 'alice', mr_count: 5 },
+      { 'u.id': '102', 'u.username': 'bob', mr_count: 3 },
+    ]);
+  });
+
+  it('keeps properties with the same name on different nodes apart', () => {
+    const rows = [
+      {
+        u: { type: 'User', id: '1', properties: { name: 'Alice' } },
+        p: { type: 'Project', id: '7', properties: { name: 'GitLab' } },
+        mrs: 2,
+      },
+    ];
+
+    expect(aggregationRowsToTable(rows)).toEqual([
+      { 'u.id': '1', 'u.name': 'Alice', 'p.id': '7', 'p.name': 'GitLab', mrs: 2 },
     ]);
   });
 
@@ -183,13 +242,29 @@ describe('aggregationRowsToTable', () => {
     expect(aggregationRowsToTable(rows)).toEqual([{ severity: 'high', vuln_count: 12 }]);
   });
 
-  it('falls back to the node id when a node cell has no properties', () => {
-    const rows = [{ p: { type: 'Project', id: '7', properties: {} }, count: 1 }];
+  describe('when a node cell has no properties', () => {
+    let table;
 
-    expect(aggregationRowsToTable(rows)).toEqual([{ p: '7', count: 1 }]);
+    beforeEach(() => {
+      const rows = [{ p: { type: 'Project', id: '7', properties: {} }, count: 1 }];
+
+      table = aggregationRowsToTable(rows);
+    });
+
+    it('falls back to the node id', () => {
+      expect(table).toEqual([{ p: '7', count: 1 }]);
+    });
   });
 
-  it('returns an empty array when given no rows', () => {
-    expect(aggregationRowsToTable()).toEqual([]);
+  describe('when given no rows', () => {
+    let table;
+
+    beforeEach(() => {
+      table = aggregationRowsToTable();
+    });
+
+    it('returns an empty array', () => {
+      expect(table).toEqual([]);
+    });
   });
 });

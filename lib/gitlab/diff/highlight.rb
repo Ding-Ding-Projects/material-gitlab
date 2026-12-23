@@ -3,9 +3,9 @@
 module Gitlab
   module Diff
     class Highlight
-      include Gitlab::Utils::StrongMemoize
-
       PREFIX_REGEXP = /\A(.)/
+      MAX_INLINE_DIFF_LINE_LENGTH = 500
+      MAX_INLINE_DIFF_COST_PER_FILE = 6_000_000
 
       attr_reader :diff_file, :diff_lines, :repository, :project
 
@@ -53,10 +53,21 @@ module Gitlab
 
       def populate_marker_ranges
         pair_selector = Gitlab::Diff::PairSelector.new(@raw_lines)
+        inline_diff_cost = 0
 
         pair_selector.each do |old_index, new_index|
           old_line = diff_lines[old_index]
           new_line = diff_lines[new_index]
+
+          break if inline_diff_cost > MAX_INLINE_DIFF_COST_PER_FILE
+
+          old_length = old_line.text(prefix: false).length
+          new_length = new_line.text(prefix: false).length
+
+          next if [old_length, new_length].max > MAX_INLINE_DIFF_LINE_LENGTH
+
+          # The budget is a soft cap: the pair that crosses it is still highlighted.
+          inline_diff_cost += old_length * new_length
 
           old_diffs, new_diffs = Gitlab::Diff::InlineDiff.new(old_line.text, new_line.text, offset: 1).inline_diffs
 
@@ -88,7 +99,7 @@ module Gitlab
         return unless diff_file && diff_file.diff_refs
         return diff_line_highlighting(diff_line, plain: true) if blobs_too_large? || plain
 
-        if diff_line_syntax_highlighting? || @use_diff_line_highlighting
+        if @use_diff_line_highlighting
           diff_line_highlighting(diff_line)
         else
           blob_highlighting(diff_line)
@@ -122,8 +133,6 @@ module Gitlab
         )
       end
 
-      # Deprecated: https://gitlab.com/gitlab-org/gitlab/-/issues/324159
-      # ------------------------------------------------------------------------
       def blob_highlighting(diff_line)
         rich_line =
           if diff_line.unchanged? || diff_line.added?
@@ -141,25 +150,27 @@ module Gitlab
       end
 
       def old_lines
-        @old_lines ||= highlighted_blob_lines(diff_file.old_blob)
+        @old_lines ||= highlighted_blob_lines(diff_file.old_blob, up_to: diff_lines.last.old_pos)
       end
 
       def new_lines
-        @new_lines ||= highlighted_blob_lines(diff_file.new_blob)
+        @new_lines ||= highlighted_blob_lines(diff_file.new_blob, up_to: diff_lines.last.new_pos)
       end
 
-      def highlighted_blob_lines(blob)
+      # Positions only grow through a diff, so no line after the last diff line's position is shown.
+      def highlighted_blob_lines(blob, up_to:)
         return [] unless blob
 
         blob.load_all_data!
 
-        blob.present.highlight(used_on: :diff).lines
+        Gitlab::Highlight.highlight(
+          blob.path,
+          blob.data,
+          language: blob.present.blob_language,
+          used_on: :diff,
+          context: { line_limit: up_to }
+        ).lines
       end
-
-      def diff_line_syntax_highlighting?
-        Feature.enabled?(:diff_line_syntax_highlighting, project)
-      end
-      strong_memoize_attr :diff_line_syntax_highlighting?
 
       def blobs_too_large?
         return true if Gitlab::Highlight.too_large?(diff_file.old_blob&.size)

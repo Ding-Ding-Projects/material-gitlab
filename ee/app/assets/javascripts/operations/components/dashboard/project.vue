@@ -10,7 +10,6 @@ import { STATUS_FAILED, STATUS_RUNNING } from 'ee/vue_shared/dashboards/constant
 import { __ } from '~/locale';
 import Commit from '~/vue_shared/components/commit.vue';
 import UserAvatarLink from '~/vue_shared/components/user_avatar/user_avatar_link.vue';
-import timeagoMixin from '~/vue_shared/mixins/timeago';
 import ProjectHeader from './project_header.vue';
 
 export default {
@@ -26,7 +25,6 @@ export default {
     GlLink,
     GlCard,
   },
-  mixins: [timeagoMixin],
   props: {
     project: {
       type: Object,

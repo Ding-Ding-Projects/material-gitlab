@@ -8,16 +8,16 @@ module BranchRules
 
       def execute_on_all_branches_rule
         ServiceResponse.error(
-          message: 'All branch rules cannot configure external status checks',
-          payload: { errors: ['All branch rules not allowed'] },
+          message: s_('BranchRules|Cannot configure external status checks with this rule type.'),
+          payload: { errors: [s_('BranchRules|Cannot configure external status checks with this rule type.')] },
           reason: :unprocessable_entity
         )
       end
 
       def execute_on_all_protected_branches_rule
         ServiceResponse.error(
-          message: 'All protected branch rules cannot configure external status checks',
-          payload: { errors: ['All protected branches not allowed'] },
+          message: s_('BranchRules|Cannot configure external status checks with this rule type.'),
+          payload: { errors: [s_('BranchRules|Cannot configure external status checks with this rule type.')] },
           reason: :unprocessable_entity
         )
       end

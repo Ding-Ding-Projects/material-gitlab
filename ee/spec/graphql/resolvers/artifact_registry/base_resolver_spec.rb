@@ -2,7 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::ArtifactRegistry::BaseResolver, feature_category: :artifact_registry do
+RSpec.describe Resolvers::ArtifactRegistry::BaseResolver, :aggregate_failures, feature_category: :artifact_registry do
+  using RSpec::Parameterized::TableSyntax
+
   let(:user) { build_stubbed(:user) }
 
   let(:client) { instance_double(ArtifactRegistry::Client) }
@@ -10,6 +12,8 @@ RSpec.describe Resolvers::ArtifactRegistry::BaseResolver, feature_category: :art
   let(:resource_class) do
     Class.new do
       include ArtifactRegistry::CachesClient
+
+      attr_accessor :artifact_registry_namespace_mapping
 
       def flipper_id
         'TestResource:1'
@@ -73,6 +77,79 @@ RSpec.describe Resolvers::ArtifactRegistry::BaseResolver, feature_category: :art
       raising = raising_class.new(object: resource, context: ctx, field: nil)
 
       expect(raising.resolve).to be_nil
+    end
+  end
+
+  describe 'the resolved handle' do
+    let(:resolver_class) do
+      Class.new(described_class) do
+        def resolve_artifact_registry(**_args)
+          artifact_registry_slug
+        end
+      end
+    end
+
+    let(:mapping) { instance_double(ArtifactRegistry::NamespaceMapping, registry: registry) }
+    let(:registry) { ArtifactRegistry::NamespaceMapping::Registry.new(slug: 'resolved-handle', status: 'active') }
+
+    before do
+      resource.artifact_registry_namespace_mapping = mapping
+    end
+
+    it 'resolves the handle from the organization mapping' do
+      expect(resolver.resolve).to eq('resolved-handle')
+    end
+
+    it 'resolves once when a body reads the handle twice' do
+      twice_class = Class.new(described_class) do
+        def resolve_artifact_registry(**_args)
+          [artifact_registry_slug, artifact_registry_slug]
+        end
+      end
+
+      expect(mapping).to receive(:registry).once.and_return(registry)
+
+      expect(twice_class.new(object: resource, context: ctx, field: nil).resolve)
+        .to eq(%w[resolved-handle resolved-handle])
+    end
+
+    context 'when the organization has no mapping row' do
+      let(:mapping) { nil }
+
+      it 'raises resource-not-available rather than reaching the client' do
+        expect { resolver.resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+      end
+    end
+
+    context 'when Artifact Registry no longer serves the namespace' do
+      where(:resolved_slug) { [nil, '', '   '] }
+
+      with_them do
+        let(:registry) do
+          ArtifactRegistry::NamespaceMapping::Registry.new(
+            slug: resolved_slug, status: ArtifactRegistry::NamespaceMapping::UNKNOWN_STATUS
+          )
+        end
+
+        it 'raises resource-not-available rather than passing an empty handle to the client' do
+          expect { resolver.resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        end
+      end
+    end
+
+    context 'when the resolution failed' do
+      let(:registry) do
+        ArtifactRegistry::NamespaceMapping::ResolutionFailure.new(
+          error_class: 'ArtifactRegistry::Client::UnavailableError', message: 'boom', request_id: 'req-1'
+        )
+      end
+
+      it 'raises the cached failure the way a live one is raised', :aggregate_failures do
+        expect { resolver.resolve }
+          .to raise_error(Gitlab::Graphql::Errors::ArtifactRegistry::ServiceUnavailable) do |error|
+            expect(error.extensions).to eq(request_id: 'req-1')
+          end
+      end
     end
   end
 end

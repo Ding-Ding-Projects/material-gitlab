@@ -67,18 +67,26 @@ describe('GeoSiteLastUpdated', () => {
       });
     });
 
-    it('when sync is stale popover link renders correctly', () => {
-      createComponent();
+    describe('when sync is stale', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findPopoverLink().text()).toBe('Consult Geo troubleshooting information');
-      expect(findPopoverLink().attributes('href')).toBe(GEO_TROUBLESHOOTING_URL);
+      it('renders the popover link correctly', () => {
+        expect(findPopoverLink().text()).toBe('Consult Geo troubleshooting information');
+        expect(findPopoverLink().attributes('href')).toBe(GEO_TROUBLESHOOTING_URL);
+      });
     });
 
-    it('when sync is not stale popover link renders correctly', () => {
-      createComponent({ statusCheckTimestamp: nonStaleStatusTime });
+    describe('when sync is not stale', () => {
+      beforeEach(() => {
+        createComponent({ statusCheckTimestamp: nonStaleStatusTime });
+      });
 
-      expect(findPopoverLink().text()).toBe('Learn more about Geo site statuses');
-      expect(findPopoverLink().attributes('href')).toBe(HELP_SITE_HEALTH_URL);
+      it('renders the popover link correctly', () => {
+        expect(findPopoverLink().text()).toBe('Learn more about Geo site statuses');
+        expect(findPopoverLink().attributes('href')).toBe(HELP_SITE_HEALTH_URL);
+      });
     });
   });
 });

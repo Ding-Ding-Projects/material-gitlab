@@ -18,18 +18,22 @@ class WorkItem < Issue
 
   strip_attributes! :title
 
+  # Banzai::ObjectRenderer writes each work item's rendered description and title here when it renders
+  # a whole page at once, and MarkupHelper.markdown_field uses them instead of rendering again.
+  attr_accessor :redacted_description_html, :redacted_title_html
+
   belongs_to :namespace, inverse_of: :work_items
 
-  has_one :parent_link, class_name: '::WorkItems::ParentLink', foreign_key: :work_item_id
+  has_one :parent_link, class_name: '::WorkItems::ParentLink', inverse_of: :work_item
   has_one :work_item_parent, through: :parent_link, class_name: 'WorkItem'
   has_one :weights_source, class_name: 'WorkItems::WeightsSource'
 
   has_many :child_links, class_name: '::WorkItems::ParentLink', foreign_key: :work_item_parent_id
-  has_many :work_item_children, through: :child_links, class_name: 'WorkItem',
-    foreign_key: :work_item_id, source: :work_item
+  has_many :work_item_children, through: :child_links, class_name: 'WorkItem', source: :work_item
   has_many :work_item_children_by_relative_position, ->(work_item) { work_item_children_keyset_order(work_item) },
-    through: :child_links, class_name: 'WorkItem',
-    foreign_key: :work_item_id, source: :work_item
+    through: :child_links, class_name: 'WorkItem', source: :work_item
+
+  validate :validate_ticket_type_change, on: :update, if: :work_item_type_id_changed?
 
   scope :inc_relations_for_permission_check, -> {
     includes(
@@ -107,6 +111,7 @@ class WorkItem < Issue
     def namespace_reference_pattern
       %r{
         (?<!#{Gitlab::PathRegex::PATH_START_CHAR})
+        (?<absolute_path>/)?
         ((?<group_or_project_namespace>#{Gitlab::PathRegex::FULL_NAMESPACE_FORMAT_REGEX}))
       }xo
     end
@@ -328,6 +333,12 @@ class WorkItem < Issue
     end
   end
 
+  # Overrides Issue#has_widget?, which rebuilds the licensed/flagged widget list on every call.
+  # Reading the memoized definitions matters here because entities check this once per feature per row.
+  def has_widget?(widget)
+    widget_definitions.key?(widget.to_sym)
+  end
+
   def widget_definitions
     work_item_type
       .widgets(resource_parent)
@@ -409,9 +420,9 @@ class WorkItem < Issue
   end
 
   def supports_parent?
-    return false if work_item_type.issue?
-
-    hierarchy_supports_parent?
+    work_item_type
+      .allowed_parent_types(authorize: true, resource_parent: resource_parent)
+      .any?
   end
 
   def due_date
@@ -436,6 +447,24 @@ class WorkItem < Issue
     end
   end
 
+  # Isolate the check from pending edits and preserve the source's validation errors.
+  def hierarchy_errors_for_move_to(target_namespace:, target_type:)
+    return [] if target_type.persistable_id == work_item_type_id
+
+    candidate = self.class.find(id)
+    candidate.namespace = target_namespace
+    candidate.work_item_type_id = target_type.persistable_id
+    candidate.hierarchy_type_change_errors
+  end
+
+  protected
+
+  # Check only hierarchy rules so unrelated validation cannot block a move.
+  def hierarchy_type_change_errors
+    allowed_work_item_type_change
+    errors.full_messages
+  end
+
   private
 
   override :parent_link_confidentiality
@@ -444,9 +473,9 @@ class WorkItem < Issue
       errors.add(:base, _('All child items must be confidential in order to turn on confidentiality.'))
     end
 
-    if !confidential? && work_item_parent&.confidential?
-      errors.add(:base, _('A non-confidential work item cannot have a confidential parent.'))
-    end
+    return unless !confidential? && work_item_parent&.confidential?
+
+    errors.add(:base, _('A non-confidential work item cannot have a confidential parent.'))
   end
 
   def record_create_action
@@ -483,6 +512,13 @@ class WorkItem < Issue
     validate_depth(parent_link, child_links)
   end
 
+  # Tickets need a requester, which only Issues::ConvertToTicketService sets alongside the type change.
+  def validate_ticket_type_change
+    return unless work_item_type&.ticket? && service_desk_reply_to.blank?
+
+    errors.add(:work_item_type_id, _('can only be changed to ticket with the /convert_to_ticket quick action.'))
+  end
+
   def validate_parent_restrictions(parent_link)
     return unless parent_link
 
@@ -515,12 +551,12 @@ class WorkItem < Issue
     )
 
     # We expect a restriction for every child type
-    if restrictions.size < child_type_ids.size
-      errors.add(
-        :work_item_type_id,
-        format(_('cannot be changed to %{new_type} with these child item types.'), new_type: work_item_type.name)
-      )
-    end
+    return unless restrictions.size < child_type_ids.size
+
+    errors.add(
+      :work_item_type_id,
+      format(_('cannot be changed to %{new_type} with these child item types.'), new_type: work_item_type.name)
+    )
   end
 
   def validate_depth(parent_link, child_links)
@@ -541,13 +577,9 @@ class WorkItem < Issue
         0
       end
 
-    if max_child_depth + ancestor_depth > restriction.maximum_depth - 1
-      errors.add(:work_item_type_id, _('reached maximum depth'))
-    end
-  end
+    return unless max_child_depth + ancestor_depth > restriction.maximum_depth - 1
 
-  def hierarchy_supports_parent?
-    ::WorkItems::TypesFramework::SystemDefined::HierarchyRestriction.find_by(child_type_id: work_item_type_id).present?
+    errors.add(:work_item_type_id, _('reached maximum depth'))
   end
 end
 

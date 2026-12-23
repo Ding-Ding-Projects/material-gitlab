@@ -20,9 +20,17 @@ RSpec.shared_examples 'dependency_proxy_cleanup_worker' do
 
     context 'with work to do' do
       let_it_be(:artifact1, freeze: false) { create(factory_type, :pending_destruction, group: group) }
-      let_it_be(:artifact2, freeze: false) { create(factory_type, :pending_destruction, group: group, updated_at: 6.months.ago, created_at: 2.years.ago) }
-      let_it_be_with_reload(:artifact3) { create(factory_type, :pending_destruction, group: group, updated_at: 1.year.ago, created_at: 1.year.ago) }
-      let_it_be(:artifact4, freeze: false) { create(factory_type, group: group, updated_at: 2.years.ago, created_at: 2.years.ago) }
+      let_it_be(:artifact2, freeze: false) do
+        create(factory_type, :pending_destruction, group: group, updated_at: 6.months.ago, created_at: 2.years.ago)
+      end
+
+      let_it_be_with_reload(:artifact3) do
+        create(factory_type, :pending_destruction, group: group, updated_at: 1.year.ago, created_at: 1.year.ago)
+      end
+
+      let_it_be(:artifact4, freeze: false) do
+        create(factory_type, group: group, updated_at: 2.years.ago, created_at: 2.years.ago)
+      end
 
       it 'deletes the oldest artifact pending destruction based on updated_at', :aggregate_failures do
         expect(worker).to receive(:log_extra_metadata_on_done).with(:"#{factory_type}_id", artifact3.id)

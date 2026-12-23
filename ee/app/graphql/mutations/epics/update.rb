@@ -17,7 +17,9 @@ module Mutations
         required: false,
         description: 'Array of labels to be removed from the epic.'
 
-      authorize :admin_epic
+      authorize :update_epic
+      authorize_granular_token permissions: :update_epic, boundary_argument: :group_path,
+        boundary_type: :group
 
       def resolve(args)
         group_path = args.delete(:group_path)

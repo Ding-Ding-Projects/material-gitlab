@@ -8,6 +8,7 @@ module Dependencies
     ALLOWED_PARAMS = %i[
       export_type
       send_email
+      separate_component_group_and_name
     ].freeze
 
     def initialize(exportable, author, params)

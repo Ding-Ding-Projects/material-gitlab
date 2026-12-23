@@ -129,18 +129,43 @@ describe('GroupProjectsDropdown', () => {
   });
 
   describe('selected items that does not exist', () => {
-    it('filters selected projects that does not exist', async () => {
+    beforeEach(() => {
       createComponent({
         propsData: {
           selected: ['one', 'two'],
           useShortIdFormat: false,
         },
       });
+    });
 
+    it('does not show them as selected', async () => {
       await waitForPromises();
-      findDropdown().vm.$emit('select', [defaultNodesIds[0]]);
 
-      expect(wrapper.emitted('select')).toEqual([[[defaultNodes[0]]]]);
+      expect(findDropdown().props('selected')).toEqual([]);
+    });
+
+    describe('when the selection changes', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+        findDropdown().vm.$emit('select', [defaultNodesIds[0]]);
+      });
+
+      it('keeps them in the payload', () => {
+        expect(wrapper.emitted('select')).toEqual([
+          [[defaultNodes[0], { id: 'one' }, { id: 'two' }]],
+        ]);
+      });
+    });
+
+    describe('when the selection is cleared', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+        findDropdown().vm.$emit('reset');
+      });
+
+      it('drops them', () => {
+        expect(wrapper.emitted('select')).toEqual([[[]]]);
+      });
     });
   });
 
@@ -210,7 +235,7 @@ describe('GroupProjectsDropdown', () => {
     });
 
     describe('when fetch query returns group as null', () => {
-      it('renders empty list when group is null', async () => {
+      beforeEach(async () => {
         createComponent({
           handlers: {
             handlers: {
@@ -225,6 +250,9 @@ describe('GroupProjectsDropdown', () => {
         });
 
         await waitForPromises();
+      });
+
+      it('emits projects-query-error', () => {
         expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
       });
     });
@@ -258,22 +286,30 @@ describe('GroupProjectsDropdown', () => {
   });
 
   describe('validation', () => {
-    it('renders default dropdown when validation passes', () => {
-      createComponent({
-        propsData: {
-          state: true,
-        },
+    describe('when state is true', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            state: true,
+          },
+        });
       });
 
-      expect(findDropdown().props('variant')).toEqual('default');
-      expect(findDropdown().props('category')).toEqual('primary');
+      it('renders default dropdown', () => {
+        expect(findDropdown().props('variant')).toEqual('default');
+        expect(findDropdown().props('category')).toEqual('primary');
+      });
     });
 
-    it('renders danger dropdown when validation passes', () => {
-      createComponent();
+    describe('when state is not provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findDropdown().props('variant')).toEqual('danger');
-      expect(findDropdown().props('category')).toEqual('secondary');
+      it('renders danger dropdown', () => {
+        expect(findDropdown().props('variant')).toEqual('danger');
+        expect(findDropdown().props('category')).toEqual('secondary');
+      });
     });
   });
 
@@ -385,6 +421,40 @@ describe('GroupProjectsDropdown', () => {
         );
       },
     );
+
+    it('does not send the browse cursor with the by-ids lookup', async () => {
+      createComponent({ propsData: { selected: newProjectsIds } });
+      await waitForPromises();
+
+      expect(requestHandlers.getGroupProjects).toHaveBeenNthCalledWith(
+        2,
+        expect.not.objectContaining({ after: expect.anything() }),
+      );
+    });
+
+    it('does not request the project count with the by-ids lookup', async () => {
+      createComponent({ propsData: { selected: newProjectsIds, withProjectCount: true } });
+      await waitForPromises();
+
+      expect(requestHandlers.getGroupProjects).toHaveBeenNthCalledWith(2, {
+        fullPath: GROUP_FULL_PATH,
+        projectIds: newProjectsIds,
+        withCount: false,
+      });
+    });
+
+    it('splits more than 100 selected ids across requests', async () => {
+      const selected = mapIds(generateMockProjects(Array.from({ length: 150 }, (_, i) => i + 500)));
+      createComponent({ propsData: { selected } });
+      await waitForPromises();
+
+      expect(requestHandlers.getGroupProjects).toHaveBeenCalledWith(
+        expect.objectContaining({ projectIds: selected.slice(0, 100) }),
+      );
+      expect(requestHandlers.getGroupProjects).toHaveBeenCalledWith(
+        expect.objectContaining({ projectIds: selected.slice(100) }),
+      );
+    });
   });
 
   describe('project count', () => {
@@ -419,59 +489,67 @@ describe('GroupProjectsDropdown', () => {
     });
 
     describe('select all projects', () => {
-      it('loads all projects when select all is clicked', async () => {
-        createComponent({
-          propsData: {
-            withProjectCount: true,
-          },
-          stubs: {
-            GlSprintf,
-          },
-          handlers: mockApolloHandlers(nodes, false, 150),
+      describe('when select all is clicked', () => {
+        beforeEach(async () => {
+          createComponent({
+            propsData: {
+              withProjectCount: true,
+            },
+            stubs: {
+              GlSprintf,
+            },
+            handlers: mockApolloHandlers(nodes, false, 150),
+          });
+
+          await waitForPromises();
+
+          const allProjectIds = nodes.map(({ id }) => id);
+          await findDropdown().vm.$emit('select-all', allProjectIds);
         });
 
-        await waitForPromises();
+        it('loads all projects', () => {
+          expect(requestHandlers.getGroupProjects).toHaveBeenNthCalledWith(1, {
+            fullPath: GROUP_FULL_PATH,
+            projectIds: null,
+            withCount: true,
+          });
 
-        const allProjectIds = nodes.map(({ id }) => id);
-        await findDropdown().vm.$emit('select-all', allProjectIds);
+          expect(requestHandlers.getGroupProjects).toHaveBeenNthCalledWith(2, {
+            fullPath: GROUP_FULL_PATH,
+            projectIds: null,
+            search: '',
+            withCount: true,
+          });
 
-        expect(requestHandlers.getGroupProjects).toHaveBeenNthCalledWith(1, {
-          fullPath: GROUP_FULL_PATH,
-          projectIds: null,
-          withCount: true,
+          expect(wrapper.emitted('select')).toBeDefined();
+          expect(wrapper.emitted('select')[0][0]).toHaveLength(nodes.length);
         });
-
-        expect(requestHandlers.getGroupProjects).toHaveBeenNthCalledWith(2, {
-          fullPath: GROUP_FULL_PATH,
-          projectIds: null,
-          search: '',
-          withCount: true,
-        });
-
-        expect(wrapper.emitted('select')).toBeDefined();
-        expect(wrapper.emitted('select')[0][0]).toHaveLength(nodes.length);
       });
     });
 
     describe('search', () => {
-      it('does not query backend on search when all projects were loaded', async () => {
-        createComponent({
-          propsData: {
-            withProjectCount: true,
-          },
-          stubs: {
-            GlSprintf,
-          },
-          handlers: mockApolloHandlers(nodes, false, 101),
+      describe('when all projects were loaded', () => {
+        beforeEach(async () => {
+          createComponent({
+            propsData: {
+              withProjectCount: true,
+            },
+            stubs: {
+              GlSprintf,
+            },
+            handlers: mockApolloHandlers(nodes, false, 101),
+          });
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
+        it('does not query backend on search', () => {
+          expect(requestHandlers.getGroupProjects).toHaveBeenCalledTimes(1);
 
-        expect(requestHandlers.getGroupProjects).toHaveBeenCalledTimes(1);
+          findDropdown().vm.$emit('search', 'project-1-full-path');
 
-        findDropdown().vm.$emit('search', 'project-1-full-path');
-
-        expect(requestHandlers.getGroupProjects).toHaveBeenCalledTimes(1);
+          expect(requestHandlers.getGroupProjects).toHaveBeenCalledTimes(1);
+        });
       });
     });
   });

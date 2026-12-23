@@ -9,9 +9,10 @@ module Security
       }.freeze
 
       def self.execute(project:, enable:, scanner_type:)
+        setting = project.security_setting || project.build_security_setting
         ServiceResponse.success(
           payload: {
-            enabled: SCANNER_METHODS.fetch(scanner_type).call(project.security_setting, enabled: enable)
+            enabled: SCANNER_METHODS.fetch(scanner_type).call(setting, enabled: enable)
           }
         )
       rescue ActiveRecord::StatementInvalid => e

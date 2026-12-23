@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespaces::StorageUsageExportWorker, type: :worker, feature_category: :consumables_cost_management do
+RSpec.describe Namespaces::StorageUsageExportWorker, feature_category: :consumables_cost_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:job_args) { ['free', user.id] }
 

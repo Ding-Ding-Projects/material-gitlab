@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe DastScannerProfile, :dynamic_analysis, feature_category: :dynamic_application_security_testing do
-  subject { create(:dast_scanner_profile) }
+  subject(:scanner_profile) { create(:dast_scanner_profile) }
 
   it_behaves_like 'sanitizable', :dast_scanner_profile, %i[name]
   describe 'associations' do
@@ -21,15 +21,15 @@ RSpec.describe DastScannerProfile, :dynamic_analysis, feature_category: :dynamic
   describe 'scopes' do
     describe '.project_id_in' do
       it 'returns the dast_scanner_profiles for given projects' do
-        result = described_class.project_id_in([subject.project.id])
-        expect(result).to eq([subject])
+        result = described_class.project_id_in([scanner_profile.project.id])
+        expect(result).to eq([scanner_profile])
       end
     end
 
     describe '.with_name' do
       it 'returns the dast_scanner_profiles with given name' do
-        result = described_class.with_name(subject.name)
-        expect(result).to eq([subject])
+        result = described_class.with_name(scanner_profile.name)
+        expect(result).to eq([scanner_profile])
       end
     end
   end
@@ -56,7 +56,7 @@ RSpec.describe DastScannerProfile, :dynamic_analysis, feature_category: :dynamic
   describe '#ci_variables' do
     let(:target_type) { 'website' }
     let(:dast_site_profile) { build(:dast_site_profile, target_type: target_type) }
-    let(:collection) { subject.ci_variables(dast_site_profile: dast_site_profile) }
+    let(:collection) { scanner_profile.ci_variables(dast_site_profile: dast_site_profile) }
 
     it 'returns a collection of variables' do
       expected_variables = [
@@ -69,38 +69,35 @@ RSpec.describe DastScannerProfile, :dynamic_analysis, feature_category: :dynamic
     end
 
     context 'when optional fields are set' do
-      subject { build(:dast_scanner_profile, spider_timeout: 1, target_timeout: 2) }
+      subject(:scanner_profile) { build(:dast_scanner_profile, spider_timeout: 1, target_timeout: 2) }
 
       it 'returns a collection of variables including these', :aggregate_failures do
-        expect(collection).to include(key: 'DAST_TARGET_AVAILABILITY_TIMEOUT', value: String(subject.target_timeout), public: true)
-        expect(collection).to include(key: 'DAST_BROWSER_CRAWL_TIMEOUT', value: "#{String(subject.spider_timeout)}m", public: true)
+        expect(collection).to include(key: 'DAST_TARGET_AVAILABILITY_TIMEOUT', value: String(scanner_profile.target_timeout), public: true)
+        expect(collection).to include(key: 'DAST_BROWSER_CRAWL_TIMEOUT', value: "#{String(scanner_profile.spider_timeout)}m", public: true)
       end
     end
 
     context 'when the scan_type is active' do
-      let(:collection) { subject.ci_variables(dast_site_profile: dast_site_profile) }
+      subject(:scanner_profile) { build(:dast_scanner_profile, scan_type: :active) }
 
-      subject { build(:dast_scanner_profile, scan_type: :active) }
-
-      it 'returns a collection of variables with the passive profile', :aggregate_failures do
+      it 'returns a collection of variables with the active profile', :aggregate_failures do
         expect(collection).to include(key: 'DAST_FULL_SCAN_ENABLED', value: 'true')
       end
     end
 
     context 'when the target_type is api' do
       let(:target_type) { 'api' }
-      let(:collection) { subject.ci_variables(dast_site_profile: dast_site_profile) }
 
       context 'when the scan_type is active' do
-        subject { build(:dast_scanner_profile, scan_type: :active) }
+        subject(:scanner_profile) { build(:dast_scanner_profile, scan_type: :active) }
 
-        it 'returns a collection of variables with the passive profile', :aggregate_failures do
+        it 'returns a collection of variables with the active profile', :aggregate_failures do
           expect(collection).to include(key: 'DAST_API_PROFILE', value: 'Active-Quick')
         end
       end
 
       context 'when the scan_type is passive' do
-        subject { build(:dast_scanner_profile, scan_type: :passive) }
+        subject(:scanner_profile) { build(:dast_scanner_profile, scan_type: :passive) }
 
         it 'returns a collection of variables with the passive profile', :aggregate_failures do
           expect(collection).to include(key: 'DAST_API_PROFILE', value: 'Quick')
@@ -110,30 +107,34 @@ RSpec.describe DastScannerProfile, :dynamic_analysis, feature_category: :dynamic
   end
 
   describe '#referenced_in_security_policies' do
-    context 'there is no security_orchestration_policy_configuration assigned to project' do
-      it 'returns the referenced policy name' do
-        expect(subject.referenced_in_security_policies).to eq([])
+    context 'when there is no security_orchestration_policy_configuration assigned to project' do
+      it 'returns an empty array' do
+        expect(scanner_profile.referenced_in_security_policies).to eq([])
       end
     end
 
-    context 'there is security_orchestration_policy_configuration assigned to project' do
+    context 'when there is security_orchestration_policy_configuration assigned to project' do
       let(:group_security_policy_configuration) { instance_double(Security::OrchestrationPolicyConfiguration, present?: true, active_policy_names_with_dast_scanner_profile: Set.new) }
       let(:security_orchestration_policy_configuration) { instance_double(Security::OrchestrationPolicyConfiguration, present?: true, active_policy_names_with_dast_scanner_profile: ['Policy Name'].to_set) }
 
       before do
-        allow(subject.project).to receive(:security_orchestration_policy_configuration).and_return(security_orchestration_policy_configuration)
-        allow(subject.project).to receive(:all_security_orchestration_policy_configurations).and_return([group_security_policy_configuration, security_orchestration_policy_configuration])
+        allow(scanner_profile.project).to receive_messages(
+          security_orchestration_policy_configuration: security_orchestration_policy_configuration,
+          all_security_orchestration_policy_configurations: [
+            group_security_policy_configuration, security_orchestration_policy_configuration
+          ]
+        )
       end
 
       it 'calls security_orchestration_policy_configuration.active_policy_names_with_dast_scanner_profile with profile name' do
-        expect(group_security_policy_configuration).to receive(:active_policy_names_with_dast_scanner_profile).with(subject.name)
-        expect(security_orchestration_policy_configuration).to receive(:active_policy_names_with_dast_scanner_profile).with(subject.name)
+        expect(group_security_policy_configuration).to receive(:active_policy_names_with_dast_scanner_profile).with(scanner_profile.name)
+        expect(security_orchestration_policy_configuration).to receive(:active_policy_names_with_dast_scanner_profile).with(scanner_profile.name)
 
-        subject.referenced_in_security_policies
+        scanner_profile.referenced_in_security_policies
       end
 
-      it 'returns empty array' do
-        expect(subject.referenced_in_security_policies).to eq(['Policy Name'])
+      it 'returns the referenced policy name' do
+        expect(scanner_profile.referenced_in_security_policies).to eq(['Policy Name'])
       end
     end
   end
@@ -145,7 +146,7 @@ RSpec.describe DastScannerProfile, :dynamic_analysis, feature_category: :dynamic
     let_it_be(:user) { create(:user, maintainer_of: project) }
     let_it_be(:dast_profile) { create(:dast_profile, project: project, branch_name: 'master') }
 
-    subject { DastScannerProfilesFinder.new(id: dast_profile.dast_scanner_profile_id).execute.to_a.first }
+    subject(:scanner_profile) { DastScannerProfilesFinder.new(id: dast_profile.dast_scanner_profile_id).execute.to_a.first }
 
     where(:can_push_to_branch, :result) do
       false | false
@@ -157,18 +158,18 @@ RSpec.describe DastScannerProfile, :dynamic_analysis, feature_category: :dynamic
         stub_licensed_features(security_on_demand_scans: true)
       end
 
-      it do
+      it 'returns whether the user can push to the profile branch' do
         expect_next_instance_of(Gitlab::UserAccess) do |instance|
           expect(instance).to receive(:can_push_to_branch?).with('master').and_return(can_push_to_branch)
         end
 
-        expect(subject.can_edit_profile?(user)).to eq(result)
+        expect(scanner_profile.can_edit_profile?(user)).to eq(result)
       end
     end
   end
 
   describe '#can_edit_profile? avoids N+1 queries' do
-    it do
+    it 'does not add queries when another DAST profile uses the same scanner profile' do
       project = create(:project, :small_repo)
       user = create(:user, maintainer_of: project)
       dast_profile1 = create(:dast_profile, project: project, branch_name: 'master')

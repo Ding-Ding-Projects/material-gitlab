@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Mobile DevOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Build Android apps with GitLab Mobile DevOps'
 ---
 
@@ -26,7 +26,7 @@ Before you start this tutorial, make sure you have:
 ## Set up your build environment
 
 Use [GitLab-hosted runners](../runners/_index.md),
-or set up [self-managed runners](https://docs.gitlab.com/runner/#use-self-managed-runners)
+or set up [self-managed runners](https://docs.gitlab.com/runner/#self-managed-runners)
 for complete control over the build environment.
 
 Android builds use Docker images, offering multiple Android API versions.
@@ -133,13 +133,13 @@ Signed builds can be uploaded to the Google Play Store by using the Mobile DevOp
 
 1. [Create a Google service account](https://docs.fastlane.tools/actions/supply/#setup) in Google Cloud Platform and grant that account access to the project in Google Play.
 1. Enable the Google Play integration:
-   1. In the top bar, select **Search or go to** and find your project.
-   1. Select **Settings** > **Integrations**.
-   1. Select **Google Play**.
-   1. Under **Enable integration**, select the **Active** checkbox.
+   1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+   1. Select {{< ui text="Settings" >}} > {{< ui text="Integrations" >}}.
+   1. Select {{< ui text="GooglePlay|Google Play" >}}.
+   1. Under {{< ui text="Enable integration" >}}, select the {{< ui text="Active" >}} checkbox.
    1. In **Package name**, enter the package name of the app. For example, `com.gitlab.app_name`.
-   1. In **Service account key (.JSON)** drag or upload your key file.
-   1. Select **Save changes**.
+   1. In {{< ui text="GooglePlay|Service account key (.JSON)" >}} drag or upload your key file.
+   1. Select {{< ui text="Save changes" >}}.
 1. Add the release step to your pipeline.
 
 The following is a sample `fastlane/Fastfile`:

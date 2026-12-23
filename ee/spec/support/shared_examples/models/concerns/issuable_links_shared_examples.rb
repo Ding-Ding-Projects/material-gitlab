@@ -54,6 +54,41 @@ RSpec.shared_examples 'issuables that can block or be blocked' do
       end
     end
 
+    describe '.blocking_links_to_open_issuables' do
+      def close(issuable)
+        issuable.class.id_in(issuable.id).update_all(state_id: ::Issuable::STATE_ID_MAP[:closed])
+      end
+
+      it 'returns the blocks links from the sources to open issuables, also from a closed source' do
+        close(blocking_issuable_1)
+
+        expect(described_class.blocking_links_to_open_issuables([blocking_issuable_1.id]).map(&:target))
+          .to contain_exactly(blocked_issuable_1, blocked_issuable_2)
+      end
+
+      it 'does not return a link to a closed issuable' do
+        close(blocked_issuable_3)
+
+        expect(described_class.blocking_links_to_open_issuables([blocking_issuable_2.id])).to be_empty
+      end
+
+      it 'does not return a link to an issuable that is a source too' do
+        expect(described_class.blocking_links_to_open_issuables([blocking_issuable_2.id, blocked_issuable_3.id]))
+          .to be_empty
+      end
+
+      it 'does not return a link that blocks a source' do
+        expect(described_class.blocking_links_to_open_issuables([blocked_issuable_1.id])).to be_empty
+      end
+
+      it 'does not return a relates_to link' do
+        create(factory_class,
+          source: blocked_issuable_1, target: blocking_issuable_2, link_type: ::IssuableLink::TYPE_RELATES_TO)
+
+        expect(described_class.blocking_links_to_open_issuables([blocked_issuable_1.id])).to be_empty
+      end
+    end
+
     describe '.blocking_issuables_count_for' do
       it 'returns blocked issues count for single issue' do
         blocking_count = described_class.blocking_issuables_count_for(blocking_issuable_1)

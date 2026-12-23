@@ -23,8 +23,8 @@ RSpec.describe Gitlab::Backup::Cli::Errors::DatabaseBackupError do
   describe '#message' do
     it 'returns a formatted error message' do
       expected_message = "Failed to create compressed file 'gitlab_backup.sql.gz' " \
-                         "when trying to backup the main database:\n - host: " \
-                         "'localhost'\n - port: '5432'\n - database: 'gitlab_db'"
+        "when trying to backup the main database:\n - host: " \
+        "'localhost'\n - port: '5432'\n - database: 'gitlab_db'"
       expect(error.message).to eq(expected_message)
     end
 

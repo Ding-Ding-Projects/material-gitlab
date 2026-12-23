@@ -1,11 +1,7 @@
 <script>
 import { defineAsyncComponent } from 'vue';
-import {
-  GlDisclosureDropdown,
-  GlDisclosureDropdownItem,
-  GlToggle,
-  GlTooltipDirective,
-} from '@gitlab/ui';
+import { uniqueId } from 'lodash-es';
+import { GlDisclosureDropdown, GlDisclosureDropdownItem, GlToggle, GlTooltip } from '@gitlab/ui';
 import { __ } from '~/locale';
 import isShowingLabelsQuery from '~/graphql_shared/client/is_showing_labels.query.graphql';
 import setIsShowingLabelsMutation from '~/graphql_shared/client/set_is_showing_labels.mutation.graphql';
@@ -24,13 +20,11 @@ export default {
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
     GlToggle,
+    GlTooltip,
     LocalStorageSync,
     ToggleEpicsSwimlanes: defineAsyncComponent(
       () => import('ee_component/boards/components/toggle_epics_swimlanes.vue'),
     ),
-  },
-  directives: {
-    GlTooltipDirective,
   },
   mixins: [trackingMixin],
   props: {
@@ -49,6 +43,8 @@ export default {
   data() {
     return {
       isShowingLabels: null,
+      // Unique because board_top_bar renders this component twice (mobile and desktop)
+      toggleId: uniqueId('board-options-toggle-'),
     };
   },
   apollo: {
@@ -92,6 +88,11 @@ export default {
         this.$emit('toggle-swimlanes', true);
       }
     },
+    hideTooltip() {
+      // The pointer is still on the toggle after the click that opens or closes the
+      // dropdown. Hide it, cancelling any pending show; the next hover shows it again.
+      this.$refs.tooltip?.close();
+    },
     setShowLabels() {
       this.$apollo.mutate({
         mutation: setIsShowingLabelsMutation,
@@ -103,13 +104,12 @@ export default {
   },
   i18n: {
     toggleText: __('View options'),
-    showLabels: __('Show labels'),
   },
 };
 </script>
 <template>
   <gl-disclosure-dropdown
-    v-gl-tooltip-directive.hover="$options.i18n.toggleText"
+    :toggle-id="toggleId"
     category="tertiary"
     icon="preferences"
     no-caret
@@ -117,6 +117,8 @@ export default {
     text-sr-only
     :auto-close="false"
     data-testid="board-options-dropdown"
+    @shown="hideTooltip"
+    @hidden="hideTooltip"
   >
     <gl-disclosure-dropdown-item data-testid="show-labels-toggle-item" @action="setShowLabels">
       <template #list-item>
@@ -127,7 +129,7 @@ export default {
         />
         <gl-toggle
           :value="isShowingLabels"
-          :label="$options.i18n.showLabels"
+          :label="__('Show labels')"
           :data-track-property="trackProperty"
           data-track-action="toggle"
           data-track-label="show_labels"
@@ -148,4 +150,7 @@ export default {
       </template>
     </gl-disclosure-dropdown-item>
   </gl-disclosure-dropdown>
+  <gl-tooltip ref="tooltip" :target="toggleId" triggers="hover">
+    {{ $options.i18n.toggleText }}
+  </gl-tooltip>
 </template>

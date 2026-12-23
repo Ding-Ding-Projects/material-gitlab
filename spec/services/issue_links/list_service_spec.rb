@@ -13,9 +13,9 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
   end
 
   describe '#execute' do
-    subject { described_class.new(issue, user).execute }
+    subject(:linked_issues) { described_class.new(issue, user).execute }
 
-    context 'user can see all issues' do
+    context 'when user can see all issues' do
       let(:issue_b) { create :issue, project: project }
       let(:issue_c) { create :issue, project: project }
       let(:issue_d) { create :issue, project: project }
@@ -33,7 +33,7 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
       end
 
       it 'ensures no N+1 queries are made' do
-        control = ActiveRecord::QueryRecorder.new { subject }
+        control = ActiveRecord::QueryRecorder.new { linked_issues }
 
         project = create :project, :public
         milestone = create :milestone, project: project
@@ -44,13 +44,13 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
         create :issue_link, source: issue_x, target: issue_z
         create :issue_link, source: issue_y, target: issue_z
 
-        expect { subject }.not_to exceed_query_limit(control)
+        expect { described_class.new(issue, user).execute }.not_to exceed_query_limit(control)
       end
 
       it 'returns related issues JSON' do
-        expect(subject.size).to eq(3)
+        expect(linked_issues.size).to eq(3)
 
-        expect(subject).to include(include(
+        expect(linked_issues).to include(include(
           id: issue_b.id,
           title: issue_b.title,
           state: issue_b.state,
@@ -59,7 +59,7 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
           relation_path: "/#{project.full_path}/-/issues/#{issue.iid}/links/#{issue_link_a.id}"
         ))
 
-        expect(subject).to include(include(
+        expect(linked_issues).to include(include(
           id: issue_c.id,
           title: issue_c.title,
           state: issue_c.state,
@@ -68,7 +68,7 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
           relation_path: "/#{project.full_path}/-/issues/#{issue.iid}/links/#{issue_link_b.id}"
         ))
 
-        expect(subject).to include(include(
+        expect(linked_issues).to include(include(
           id: issue_d.id,
           title: issue_d.title,
           state: issue_d.state,
@@ -79,7 +79,7 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
       end
     end
 
-    context 'referencing a public project issue' do
+    context 'when referencing a public project issue' do
       let(:public_project) { create :project, :public }
       let(:issue_b) { create :issue, project: public_project }
 
@@ -88,11 +88,11 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
       end
 
       it 'presents issue' do
-        expect(subject.size).to eq(1)
+        expect(linked_issues.size).to eq(1)
       end
     end
 
-    context 'referencing issue with removed relationships' do
+    context 'when referencing issue with removed relationships' do
       context 'when referenced a deleted issue' do
         let(:issue_b) { create :issue, project: project }
         let!(:issue_link) do
@@ -133,10 +133,10 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
       end
     end
 
-    context 'user cannot see relations' do
+    context 'when user cannot see relations' do
       context 'when user cannot see the referenced issue' do
         let!(:issue_link) do
-          create(:issue_link, source: issue)
+          create(:issue_link, source: issue, target: create(:issue))
         end
 
         it 'returns an empty list' do
@@ -155,12 +155,12 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
       end
     end
 
-    context 'remove relations' do
+    context 'when removing relations' do
       let!(:issue_link) do
         create(:issue_link, source: issue, target: referenced_issue)
       end
 
-      context 'user can admin related issues just on target project' do
+      context 'when user can admin related issues just on target project' do
         let(:user_role) { nil }
         let(:target_project) { create :project }
         let(:referenced_issue) { create :issue, project: target_project }
@@ -168,17 +168,17 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
         it 'returns no destroy relation path' do
           target_project.add_guest(user)
 
-          expect(subject.first[:relation_path]).to be_nil
+          expect(linked_issues.first[:relation_path]).to be_nil
         end
       end
 
-      context 'user can admin related issues just on source project' do
+      context 'when user can admin related issues just on source project' do
         let(:target_project) { create :project, :public }
         let(:user_role) { :guest }
         let(:referenced_issue) { create :issue, project: target_project }
 
         it 'returns no destroy relation path' do
-          expect(subject.first[:relation_path]).to be_nil
+          expect(linked_issues.first[:relation_path]).to be_nil
         end
       end
 
@@ -186,7 +186,7 @@ RSpec.describe IssueLinks::ListService, feature_category: :team_planning do
         let(:referenced_issue) { create :issue, project: project }
 
         it 'returns related issue destroy relation path' do
-          expect(subject.first[:relation_path])
+          expect(linked_issues.first[:relation_path])
             .to eq("/#{project.full_path}/-/issues/#{issue.iid}/links/#{issue_link.id}")
         end
       end

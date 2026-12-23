@@ -2,7 +2,10 @@
 
 module BillingPlansHelper
   include Gitlab::Utils::StrongMemoize
-  include Gitlab::Allowable
+
+  RETRIAL_CARD_CALLOUT = 'billing_retrial_card'
+  POST_TRIAL_USAGE_CARD_CALLOUT = 'post_trial_usage_card'
+  POST_TRIAL_USAGE_CARD_DURATION = 45.days
 
   def subscription_plan_info(plans_data, current_plan_code)
     current_plan = plans_data.find { |plan| plan.code == current_plan_code && plan.current_subscription_plan? }
@@ -25,7 +28,7 @@ module BillingPlansHelper
 
   # [namespace] can be either a namespace or a group
   def can_edit_billing?(namespace)
-    can?(current_user, :edit_billing, namespace)
+    Ability.allowed?(current_user, :edit_billing, namespace)
   end
 
   # [namespace] can be either a namespace or a group
@@ -50,8 +53,8 @@ module BillingPlansHelper
   end
 
   def free_trial_plan_billing_attributes(namespace, plans_data, monthly_commitment_purchased: 0)
-    premium_plan = find_plan(plans_data, ::Plan::PREMIUM)
-    ultimate_plan = find_plan(plans_data, ::Plan::ULTIMATE)
+    premium_plan = find_plan(plans_data, ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM)
+    ultimate_plan = find_plan(plans_data, ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE)
 
     total_seats =
       if ::Namespaces::FreeUserCap::Enforcement.new(namespace).enforce_cap?
@@ -60,11 +63,20 @@ module BillingPlansHelper
         namespace.gitlab_subscription&.seats
       end
 
+    eligible_for_trial = namespace.eligible_for_trial?
+
     {
       seatsInUse: namespace.gitlab_subscription&.seats_in_use,
       totalSeats: total_seats,
       trialActive: namespace.trial_active?,
-      eligibleForTrial: namespace.eligible_for_trial?,
+      eligibleForTrial: eligible_for_trial,
+      # A namespace that qualifies for a trial but has trialled before is by definition re-trial
+      # eligible. Deriving it avoids a second CustomersDot eligibility lookup on page render.
+      eligibleForRetrial: eligible_for_trial && !namespace.never_had_trial? && !post_trial_usage(namespace),
+      canStartTrial: can_edit_billing?(namespace),
+      retrialCardDismissed: retrial_card_dismissed?(namespace),
+      retrialCardFeatureName: RETRIAL_CARD_CALLOUT,
+      groupId: namespace.id,
       trialEndsOn: namespace.trial_ends_on&.strftime('%B %-d, %Y'),
       manageSeatsPath: group_usage_quotas_path(namespace, anchor: 'seats-quota-tab'),
       startTrialPath: new_trial_path(namespace_id: namespace.id),
@@ -72,23 +84,26 @@ module BillingPlansHelper
       upgradeToUltimateUrl: plan_purchase_url(namespace, ultimate_plan),
       upgradeToPremiumTrackingUrl:
         track_cart_abandonment_gitlab_subscriptions_hand_raise_leads_path(
-          namespace_id: namespace.id, plan: ::Plan::PREMIUM),
+          namespace_id: namespace.id, plan: ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM),
       upgradeToUltimateTrackingUrl:
         track_cart_abandonment_gitlab_subscriptions_hand_raise_leads_path(
-          namespace_id: namespace.id, plan: ::Plan::ULTIMATE),
+          namespace_id: namespace.id, plan: ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE),
       purchaseCreditsTrackingUrl:
         track_cart_abandonment_gitlab_subscriptions_hand_raise_leads_path(
           namespace_id: namespace.id, credits: monthly_commitment_purchased),
       purchaseCreditsPath: ::Gitlab::Routing.url_helpers.subscription_portal_gitlab_com_purchase_credits_url(namespace.id),
-      gitlabCreditsDashboardPath: group_settings_gitlab_credits_dashboard_index_path(namespace),
-      monthlyCommitmentPurchased: monthly_commitment_purchased
+      gitlabCreditsDashboardPath:
+        ::GitlabSubscriptions::OrganizationCreditsDashboard.path_for(namespace, current_user) ||
+          group_settings_gitlab_credits_dashboard_index_path(namespace),
+      monthlyCommitmentPurchased: monthly_commitment_purchased,
+      postTrialUsage: post_trial_usage_card_data(namespace)
     }
   end
 
   def user_billing_data_attributes(plans_data)
     return { groups: [] } if plans_data.blank?
 
-    premium_plan = find_plan(plans_data, ::Plan::PREMIUM)
+    premium_plan = find_plan(plans_data, ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM)
     return { groups: [] } unless premium_plan
 
     groups = current_user.owned_groups
@@ -104,7 +119,7 @@ module BillingPlansHelper
           trial_active: group.trial_active?,
           group_billings_href: group_billings_path(group),
           upgrade_to_premium_href: plan_purchase_url(group, premium_plan),
-          can_access_duo_chat: current_user.can?(:access_duo_entry_point, group),
+          can_access_duo_chat: Ability.allowed?(current_user, :access_duo_entry_point, group),
           explore_links: explore_links(group, group.all_projects.sorted_by_activity.first)
         }
       end,
@@ -161,6 +176,26 @@ module BillingPlansHelper
     ).build(source: params[:source])
   end
 
+  def promotion_upgrade_to_premium_url(namespace, source:)
+    root_namespace = namespace.root_ancestor
+    plans_data = GitlabSubscriptions::FetchSubscriptionPlansService
+      .new(plan: root_namespace.plan_name_for_upgrading, namespace_id: root_namespace.id)
+      .execute
+    premium_plan = plans_data&.find { |plan| plan.code == ::Plan::PREMIUM }
+
+    # Personal namespaces can't hold a subscription. A nil namespace routes
+    # to group selection/creation before checkout.
+    purchase_namespace = root_namespace.user_namespace? ? nil : root_namespace
+
+    GitlabSubscriptions::PurchaseUrlBuilder
+      .new(plan_id: premium_plan&.id, namespace: purchase_namespace)
+      .build(source: source)
+  end
+
+  def promotion_purchased_gitlab_credits?(namespace)
+    GitlabSubscriptions::AddOnPurchase.purchased_gitlab_credits_exist?(namespace)
+  end
+
   def billing_upgrade_button_data(plan)
     {
       track_action: 'click_button',
@@ -175,14 +210,44 @@ module BillingPlansHelper
       { name: 'T-Mobile', path: 'marketing/t-mobile.svg' },
       { name: 'Goldman Sachs', path: 'marketing/goldman-sachs.svg' },
       { name: 'Airbus', path: 'marketing/airbus.svg' },
-      { name: 'Lockheed Martin', path: 'marketing/lockheed-martin.svg' },
-      { name: 'Carfax', path: 'marketing/carfax.svg', no_invert: true },
       { name: 'NVIDIA', path: 'marketing/nvidia.svg' },
+      { name: 'Carfax', path: 'marketing/carfax.svg', no_invert: true },
+      { name: 'Lockheed Martin', path: 'marketing/lockheed-martin.svg' },
       { name: 'UBS', path: 'marketing/ubs.svg' }
     ]
   end
 
   private
+
+  def retrial_card_dismissed?(namespace)
+    return false unless current_user
+
+    current_user.dismissed_callout_for_group?(feature_name: RETRIAL_CARD_CALLOUT, group: namespace)
+  end
+
+  def post_trial_usage(namespace)
+    strong_memoize_with(:post_trial_usage, namespace) do
+      next unless ::GitlabSubscriptions::Trials.recently_expired?(namespace, time_frame: POST_TRIAL_USAGE_CARD_DURATION)
+
+      ::GitlabSubscriptions::TrialUsage.find_for_trial(namespace.id, namespace.trial_ends_on)
+    end
+  end
+
+  def post_trial_usage_card_data(namespace)
+    trial_usage = post_trial_usage(namespace)
+    return unless trial_usage
+    return unless can_edit_billing?(namespace)
+    return if current_user.dismissed_callout_for_group?(feature_name: POST_TRIAL_USAGE_CARD_CALLOUT, group: namespace)
+
+    {
+      seatsUsed: trial_usage.max_seats_used,
+      computeMinutesUsed: trial_usage.compute_minutes_used,
+      creditsUsed: trial_usage.credits_used&.to_f,
+      freeSeatsLimit: ::Namespaces::FreeUserCap.dashboard_limit,
+      freeComputeMinutesLimit: ::Gitlab::CurrentSettings.shared_runners_minutes,
+      calloutFeatureName: POST_TRIAL_USAGE_CARD_CALLOUT
+    }
+  end
 
   def seats_last_updated_value(namespace)
     subscription = namespace.gitlab_subscription
@@ -277,7 +342,7 @@ module BillingPlansHelper
                              end
 
     {
-      duoChat: current_user.can?(:access_duo_entry_point, namespace) ? nil : group_settings_gitlab_duo_seat_utilization_index_path(namespace),
+      duoChat: Ability.allowed?(current_user, :access_duo_entry_point, namespace) ? nil : group_settings_gitlab_duo_seat_utilization_index_path(namespace),
       epics: group_epics_path(namespace)
     }.merge(project_settings_links)
   end

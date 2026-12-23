@@ -1,15 +1,12 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import apolloProvider from 'ee/security_dashboard/graphql/provider';
-import Vulnerability from 'ee/vulnerabilities/components/vulnerability.vue';
-import { fromHaml } from 'ee/vulnerabilities/components/vulnerability_details_enrichment/adapters/from_haml';
-import { convertObjectPropsToCamelCase, parseBoolean } from '~/lib/utils/common_utils';
-import createRouter from 'ee/security_dashboard/router';
+import { fromHaml } from 'ee/vulnerabilities/components/vulnerability_details/adapters/from_haml';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { DISMISSAL_REASON_DESCRIPTIONS } from 'ee/vulnerabilities/constants';
+import VulnerabilityDetails from 'ee/vulnerabilities/components/vulnerability_details/index.vue';
 
-const initVulnerabilityDetailsEnrichment = (el) => {
-  const VulnerabilityDetailsEnrichment = () =>
-    import('ee/vulnerabilities/components/vulnerability_details_enrichment/index.vue');
-
+const initVulnerabilityDetails = (el) => {
   // Reshape the HAML payload into the GraphQL query response shape so the page
   // is already built against the eventual GraphQL contract (see the adapter).
   // `viewLayerPaths` are the help-doc paths, route URLs, and REST endpoints the
@@ -25,14 +22,17 @@ const initVulnerabilityDetailsEnrichment = (el) => {
     defaultBranch,
     commitPathTemplate,
     canViewFalsePositive,
+    canCreateSecretFromLeakedToken,
     duoAgentPlatformAvailable,
     duoSecretDetectionFpEnabled,
     duoSastFalsePositiveDetectionEnabled,
+    duoVulnerabilityContextAnalysisEnabled,
+    secretsManagerCta,
   } = el.dataset;
 
   return initVueApp({
     el,
-    name: 'VulnerabilityDetailsEnrichmentRoot',
+    name: 'VulnerabilityDetails',
     apolloProvider,
     provide: {
       // Declared on the FE rather than injected from HAML; mirrors the backend
@@ -51,60 +51,21 @@ const initVulnerabilityDetailsEnrichment = (el) => {
       // both down as props.
       ...viewLayerPaths,
       canViewFalsePositive: parseBoolean(canViewFalsePositive),
+      canCreateSecretFromLeakedToken: parseBoolean(canCreateSecretFromLeakedToken),
       customizeJiraIssueEnabled: parseBoolean(el.dataset.customizeJiraIssueEnabled),
       duoAgentPlatformAvailable: parseBoolean(duoAgentPlatformAvailable),
       duoSecretDetectionFpEnabled: parseBoolean(duoSecretDetectionFpEnabled),
       duoSastFalsePositiveDetectionEnabled: parseBoolean(duoSastFalsePositiveDetectionEnabled),
+      duoVulnerabilityContextAnalysisEnabled: parseBoolean(duoVulnerabilityContextAnalysisEnabled),
+      // Abilities behind the sidebar Secrets Manager CTA, serialized as JSON by
+      // `secrets_manager_vulnerability_cta_data` so the booleans survive the dataset round-trip.
+      // The helper emits snake_case, so camelCase it the way `fromHaml` does.
+      secretsManagerCta: secretsManagerCta
+        ? convertObjectPropsToCamelCase(JSON.parse(secretsManagerCta))
+        : {},
     },
-    component: VulnerabilityDetailsEnrichment,
+    component: VulnerabilityDetails,
     props: { vulnerability },
-  });
-};
-
-const initVulnerabilityDetails = (el) => {
-  const {
-    canViewFalsePositive,
-    projectFullPath,
-    defaultBranch,
-    customizeJiraIssueEnabled,
-    duoAgentPlatformAvailable,
-    duoSecretDetectionFpEnabled,
-    duoSastFalsePositiveDetectionEnabled,
-  } = el.dataset;
-
-  const vulnerabilityJson = JSON.parse(el.dataset.vulnerability);
-  const dismissalDescriptions = vulnerabilityJson.dismissal_descriptions;
-
-  const vulnerability = convertObjectPropsToCamelCase(JSON.parse(el.dataset.vulnerability), {
-    deep: true,
-  });
-
-  const router = createRouter();
-
-  return initVueApp({
-    el,
-    name: 'VulnerabilityRoot',
-    router,
-    apolloProvider,
-    provide: {
-      newIssueUrl: vulnerability.newIssueUrl,
-      commitPathTemplate: el.dataset.commitPathTemplate,
-      vulnerabilityId: vulnerability.id,
-      createJiraIssueUrl: vulnerability.createJiraIssueUrl,
-      relatedJiraIssuesPath: vulnerability.relatedJiraIssuesPath,
-      relatedJiraIssuesHelpPath: vulnerability.relatedJiraIssuesHelpPath,
-      jiraIntegrationSettingsPath: vulnerability.jiraIntegrationSettingsPath,
-      canViewFalsePositive: parseBoolean(canViewFalsePositive),
-      customizeJiraIssueEnabled: parseBoolean(customizeJiraIssueEnabled),
-      duoAgentPlatformAvailable: parseBoolean(duoAgentPlatformAvailable),
-      duoSecretDetectionFpEnabled: parseBoolean(duoSecretDetectionFpEnabled),
-      duoSastFalsePositiveDetectionEnabled: parseBoolean(duoSastFalsePositiveDetectionEnabled),
-      projectFullPath,
-      defaultBranch,
-      dismissalDescriptions,
-    },
-    component: Vulnerability,
-    props: { initialVulnerability: vulnerability },
   });
 };
 
@@ -113,7 +74,5 @@ export default (el) => {
     return null;
   }
 
-  return gon?.features?.vulnerabilityDetailsEnrichment
-    ? initVulnerabilityDetailsEnrichment(el)
-    : initVulnerabilityDetails(el);
+  return initVulnerabilityDetails(el);
 };

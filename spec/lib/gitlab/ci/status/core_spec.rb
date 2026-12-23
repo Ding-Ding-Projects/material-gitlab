@@ -3,10 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Status::Core, feature_category: :continuous_integration do
-  let(:subj) { double('subject', cache_key: 'foo') }
+  let(:subj) { instance_double(Ci::Build, cache_key: 'foo') }
 
   subject(:status) do
-    described_class.new(subj, double('user'))
+    described_class.new(subj, instance_double(User))
   end
 
   describe '#cache_key' do

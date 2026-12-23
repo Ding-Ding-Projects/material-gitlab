@@ -22,6 +22,7 @@ import {
 } from 'ee/ci/secrets/constants';
 import { SECRETS_MANAGER_CONTEXT_CONFIG } from 'ee/ci/secrets/context_config';
 import SecretDeleteModal from 'ee/ci/secrets/components/secret_delete_modal.vue';
+import SecretDetails from 'ee/ci/secrets/components/secret_details/secret_details.vue';
 import SecretDetailsWrapper from 'ee/ci/secrets/components/secret_details/secret_details_wrapper.vue';
 import { mockGroupSecretQueryResponse, mockProjectSecretQueryResponse } from '../../mock_data';
 
@@ -36,6 +37,7 @@ describe('SecretDetailsWrapper component', () => {
 
   const mockRouter = {
     push: jest.fn(),
+    replace: jest.fn(),
   };
 
   const defaultProps = {
@@ -44,7 +46,6 @@ describe('SecretDetailsWrapper component', () => {
 
   const createComponent = async ({
     context = ENTITY_PROJECT,
-    props = {},
     provide = {},
     stubs = { GlDisclosureDropdown, GlDisclosureDropdownItem, SecretDeleteModal },
     isLoading = false,
@@ -56,15 +57,17 @@ describe('SecretDetailsWrapper component', () => {
     wrapper = mountFn(SecretDetailsWrapper, {
       apolloProvider: mockApollo,
       provide: {
+        canDeleteSecret: true,
+        canUpdateSecret: true,
         contextConfig,
         entitlement: null,
         fullPath: '/path/to/entity',
-        isReadOnly: false,
+        hasNoReadAccess: false,
+        isBetaUser: false,
         ...provide,
       },
       propsData: {
         ...defaultProps,
-        ...props,
       },
       stubs: {
         RouterView: true,
@@ -86,7 +89,9 @@ describe('SecretDetailsWrapper component', () => {
   const findDeleteModal = () => wrapper.findComponent(GlModal);
   const findSecretDeleteModalComponent = () => wrapper.findComponent(SecretDeleteModal);
   const findEditButton = () => wrapper.findComponentByTestId('secret-edit-button');
-  const findKey = () => wrapper.find('h1');
+  const findViewAllButton = () => wrapper.findComponentByTestId('secret-view-all-button');
+  const findTitle = () => wrapper.find('h1');
+  const findSecretDetails = () => wrapper.findComponent(SecretDetails);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findRotationAlert = () => wrapper.findComponent(GlAlert);
 
@@ -119,7 +124,7 @@ describe('SecretDetailsWrapper component', () => {
         });
 
         it('does not render secret details', () => {
-          expect(findKey().exists()).toBe(false);
+          expect(findSecretDetails().exists()).toBe(false);
         });
 
         it('renders alert message', () => {
@@ -142,8 +147,9 @@ describe('SecretDetailsWrapper component', () => {
           expect(findLoadingIcon().exists()).toBe(false);
         });
 
-        it('renders secret details', () => {
-          expect(findKey().text()).toBe(secretName);
+        it('renders the page title and secret details', () => {
+          expect(findTitle().text()).toBe('Secret details');
+          expect(findSecretDetails().props('secret')).toMatchObject({ name: secretName });
         });
 
         it('shows a link to the edit secret page', async () => {
@@ -155,6 +161,12 @@ describe('SecretDetailsWrapper component', () => {
             name: EDIT_ROUTE_NAME,
             params: { secretName: defaultProps.secretName },
           });
+        });
+
+        it('shows a button that redirects back to the secrets list', () => {
+          findViewAllButton().vm.$emit('click');
+
+          expect(mockRouter.push).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
         });
       });
 
@@ -180,13 +192,15 @@ describe('SecretDetailsWrapper component', () => {
       await createComponent();
     });
 
-    it('renders modal when clicking on the delete button', async () => {
-      expect(findDeleteModal().props('visible')).toBe(false);
+    describe('when clicking on the delete button', () => {
+      it('renders modal', async () => {
+        expect(findDeleteModal().props('visible')).toBe(false);
 
-      findDeleteButton().trigger('click');
-      await nextTick();
+        findDeleteButton().trigger('click');
+        await nextTick();
 
-      expect(findDeleteModal().props('visible')).toBe(true);
+        expect(findDeleteModal().props('visible')).toBe(true);
+      });
     });
 
     it('can reopen modal after it is hidden', async () => {
@@ -295,28 +309,87 @@ describe('SecretDetailsWrapper component', () => {
   });
 
   describe('when entitlement state is trial eligible', () => {
-    beforeEach(async () => {
+    beforeEach(() => {
       mockSecretQuery.mockResolvedValue(mockProjectSecretQueryResponse());
+    });
+
+    it('redirects to the index route', async () => {
       await createComponent({
         provide: {
           entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE },
-          glFeatures: { secretsManagerPaidExperience: true },
         },
       });
+
+      expect(mockRouter.replace).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
     });
 
-    it('redirects to the index route', () => {
-      expect(mockRouter.push).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
+    it('does not redirect a beta cohort user', async () => {
+      await createComponent({
+        provide: {
+          entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE },
+          isBetaUser: true,
+        },
+      });
+
+      expect(mockRouter.replace).not.toHaveBeenCalled();
     });
   });
 
-  describe('read only mode', () => {
+  describe('when the user has no read access', () => {
     beforeEach(async () => {
-      await createComponent({ provide: { isReadOnly: true } });
+      await createComponent({ provide: { hasNoReadAccess: true } });
+    });
+
+    it('redirects to the index route without fetching the secret', () => {
+      expect(mockRouter.replace).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
+      expect(mockSecretQuery).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when the user cannot update secrets', () => {
+    beforeEach(async () => {
+      mockSecretQuery.mockResolvedValue(mockProjectSecretQueryResponse());
+      await createComponent({ provide: { canUpdateSecret: false } });
     });
 
     it('hides edit button', () => {
       expect(findEditButton().exists()).toBe(false);
+    });
+
+    it('shows actions dropdown', () => {
+      expect(findDisclosureDropdown().exists()).toBe(true);
+    });
+  });
+
+  describe.each`
+    context           | mockResponse                      | status
+    ${ENTITY_PROJECT} | ${mockProjectSecretQueryResponse} | ${'CREATE_STALE'}
+    ${ENTITY_PROJECT} | ${mockProjectSecretQueryResponse} | ${'UPDATE_STALE'}
+    ${ENTITY_GROUP}   | ${mockGroupSecretQueryResponse}   | ${'CREATE_STALE'}
+    ${ENTITY_GROUP}   | ${mockGroupSecretQueryResponse}   | ${'UPDATE_STALE'}
+  `('when the secret is $status in $context context', ({ context, mockResponse, status }) => {
+    beforeEach(async () => {
+      mockSecretQuery.mockResolvedValue(mockResponse({ customSecret: { status } }));
+      await createComponent({ context });
+    });
+
+    it('hides edit button', () => {
+      expect(findEditButton().exists()).toBe(false);
+    });
+
+    it('shows actions dropdown', () => {
+      expect(findDisclosureDropdown().exists()).toBe(true);
+    });
+  });
+
+  describe('when the user cannot delete secrets', () => {
+    beforeEach(async () => {
+      mockSecretQuery.mockResolvedValue(mockProjectSecretQueryResponse());
+      await createComponent({ provide: { canDeleteSecret: false } });
+    });
+
+    it('shows edit button', () => {
+      expect(findEditButton().exists()).toBe(true);
     });
 
     it('hides actions dropdown', () => {

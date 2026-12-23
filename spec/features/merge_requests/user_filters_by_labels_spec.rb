@@ -20,27 +20,27 @@ RSpec.describe 'Merge Requests > User filters by labels', :js, feature_category:
     visit project_merge_requests_path(project)
   end
 
-  context 'filtering by label:none' do
+  context 'when filtering by label:none' do
     it 'applies the filter' do
       select_tokens 'Label', '=', 'None', submit: true
 
       expect(page).to have_issuable_counts(open: 0, closed: 0, all: 0)
-      expect(page).not_to have_content 'Bugfix1'
-      expect(page).not_to have_content 'Bugfix2'
+      expect(page).to have_no_content 'Bugfix1'
+      expect(page).to have_no_content 'Bugfix2'
     end
   end
 
-  context 'filtering by label:~enhancement' do
+  context 'when filtering by label:~enhancement' do
     it 'applies the filter' do
       select_tokens 'Label', '=', 'enhancement', submit: true
 
       expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
       expect(page).to have_content 'Bugfix2'
-      expect(page).not_to have_content 'Bugfix1'
+      expect(page).to have_no_content 'Bugfix1'
     end
   end
 
-  context 'filtering by label:~enhancement and label:~bug' do
+  context 'when filtering by label:~enhancement and label:~bug' do
     it 'applies the filters' do
       select_tokens 'Label', '=', 'enhancement', 'Label', '=', 'bug', submit: true
 

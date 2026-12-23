@@ -30,16 +30,20 @@ export const mockGroups = [
 
 export const mockGroupsResponse = {
   data: {
-    groups: {
-      nodes: mockGroups,
-      pageInfo: {
-        hasNextPage: false,
-        hasPreviousPage: false,
-        startCursor: null,
-        endCursor: null,
-        __typename: 'PageInfo',
+    organization: {
+      id: 'gid://gitlab/Organizations::Organization/1',
+      groups: {
+        nodes: mockGroups,
+        pageInfo: {
+          hasNextPage: false,
+          hasPreviousPage: false,
+          startCursor: null,
+          endCursor: null,
+          __typename: 'PageInfo',
+        },
+        __typename: 'GroupConnection',
       },
-      __typename: 'GroupConnection',
+      __typename: 'Organization',
     },
   },
 };
@@ -74,51 +78,108 @@ const mockGroupsPage2 = [
   },
 ];
 
-// Page 1 of a two-page set — advertises a next page so next/prev can be exercised.
 export const mockGroupsPage1Response = {
   data: {
-    groups: {
-      nodes: mockGroups,
-      pageInfo: {
-        hasNextPage: true,
-        hasPreviousPage: false,
-        startCursor: null,
-        endCursor: 'page-1-end-cursor',
-        __typename: 'PageInfo',
+    organization: {
+      id: 'gid://gitlab/Organizations::Organization/1',
+      groups: {
+        nodes: mockGroups,
+        pageInfo: {
+          hasNextPage: true,
+          hasPreviousPage: false,
+          startCursor: null,
+          endCursor: 'page-1-end-cursor',
+          __typename: 'PageInfo',
+        },
+        __typename: 'GroupConnection',
       },
-      __typename: 'GroupConnection',
+      __typename: 'Organization',
     },
   },
 };
 
 export const mockGroupsPage2Response = {
   data: {
-    groups: {
-      nodes: mockGroupsPage2,
-      pageInfo: {
-        hasNextPage: false,
-        hasPreviousPage: true,
-        startCursor: 'page-2-start-cursor',
-        endCursor: 'page-2-end-cursor',
-        __typename: 'PageInfo',
+    organization: {
+      id: 'gid://gitlab/Organizations::Organization/1',
+      groups: {
+        nodes: mockGroupsPage2,
+        pageInfo: {
+          hasNextPage: false,
+          hasPreviousPage: true,
+          startCursor: 'page-2-start-cursor',
+          endCursor: 'page-2-end-cursor',
+          __typename: 'PageInfo',
+        },
+        __typename: 'GroupConnection',
       },
-      __typename: 'GroupConnection',
+      __typename: 'Organization',
     },
   },
 };
 
 export const emptyGroupsResponse = {
   data: {
-    groups: {
-      nodes: [],
-      pageInfo: {
-        hasNextPage: false,
-        hasPreviousPage: false,
-        startCursor: null,
-        endCursor: null,
-        __typename: 'PageInfo',
+    organization: {
+      id: 'gid://gitlab/Organizations::Organization/1',
+      groups: {
+        nodes: [],
+        pageInfo: {
+          hasNextPage: false,
+          hasPreviousPage: false,
+          startCursor: null,
+          endCursor: null,
+          __typename: 'PageInfo',
+        },
+        __typename: 'GroupConnection',
       },
-      __typename: 'GroupConnection',
+      __typename: 'Organization',
     },
   },
 };
+
+export const mockOfflineExports = [
+  {
+    id: 1,
+    status: 'finished',
+    bucket: 'gitlab-exports',
+    export_prefix: '2026-09-11_10-00-00_export_ab12cd34',
+    created_at: '2026-09-11T10:00:00.000Z',
+    has_failures: false,
+  },
+  {
+    id: 2,
+    status: 'created',
+    bucket: 'gitlab-exports-two',
+    export_prefix: '2026-09-10_09-00-00_export_ef56gh78',
+    created_at: '2026-09-10T09:00:00.000Z',
+    has_failures: false,
+  },
+];
+
+export const mockOfflineImports = [
+  {
+    id: 1,
+    status: 'finished',
+    bucket: 'gitlab-exports',
+    export_prefix: '2026-09-11_10-00-00_export_ab12cd34',
+    created_at: '2026-09-11T10:00:00.000Z',
+    has_failures: false,
+  },
+  {
+    id: 2,
+    status: 'timeout',
+    bucket: 'gitlab-exports-two',
+    export_prefix: '2026-09-10_09-00-00_export_ef56gh78',
+    created_at: '2026-09-10T09:00:00.000Z',
+    has_failures: false,
+  },
+  {
+    id: 3,
+    status: 'finished',
+    bucket: 'gitlab-exports',
+    export_prefix: '2026-09-09_08-00-00_export_ij90kl12',
+    created_at: '2026-09-09T08:00:00.000Z',
+    has_failures: true,
+  },
+];

@@ -117,9 +117,10 @@ describe('mergeRequestDiscussions store', () => {
     'destroyNote',
     'toggleAwardOnNote',
     'toggleResolveNote',
-    'setPositionDiscussionsHidden',
+    'expandLineDiscussions',
     'createDraftLineDiscussion',
     'createDraftFileDiscussion',
+    'createDraftImageDiscussion',
     'addDraftToDiscussion',
     'submitSuggestion',
     'submitSuggestionBatch',
@@ -158,8 +159,26 @@ describe('mergeRequestDiscussions store', () => {
 
       it('iterates batches and adds discussions to the store', async () => {
         await store.fetchNotes();
-        expect(mockNotesStore.addOrUpdateDiscussions).toHaveBeenCalledWith(batch1);
-        expect(mockNotesStore.addOrUpdateDiscussions).toHaveBeenCalledWith(batch2);
+        expect(mockNotesStore.addOrUpdateDiscussions).toHaveBeenCalledWith(batch1, {
+          prepend: false,
+        });
+        expect(mockNotesStore.addOrUpdateDiscussions).toHaveBeenCalledWith(batch2, {
+          prepend: false,
+        });
+      });
+
+      describe('when discussions load newest first', () => {
+        beforeEach(async () => {
+          mockNotesStore.discussionSortOrder = 'desc';
+
+          await store.fetchNotes();
+        });
+
+        it('prepends batches', () => {
+          expect(mockNotesStore.addOrUpdateDiscussions).toHaveBeenCalledWith(batch1, {
+            prepend: true,
+          });
+        });
       });
 
       it('collapses resolved discussions after each batch', async () => {
@@ -322,104 +341,80 @@ describe('mergeRequestDiscussions store', () => {
     });
   });
 
+  describe('canReceiveSuggestion', () => {
+    it('is true if the merge request accepts suggestions', () => {
+      expect(store.canReceiveSuggestion).toBe(true);
+    });
+
+    describe.each`
+      scenario                                | noteableData
+      ${'does not accept suggestions'}        | ${{ can_receive_suggestion: false }}
+      ${'does not report suggestion support'} | ${{}}
+      ${'has no noteable data'}               | ${undefined}
+    `('when the merge request $scenario', ({ noteableData }) => {
+      beforeEach(() => {
+        mockNotesStore.noteableData = noteableData;
+        createTestingPinia({ stubActions: false });
+      });
+
+      it('is false', () => {
+        expect(useMergeRequestDiscussions().canReceiveSuggestion).toBe(false);
+      });
+    });
+  });
+
   describe('addNewLineDiscussionForm', () => {
     const lineRange = {
       start: { old_line: null, new_line: 5 },
       end: { old_line: null, new_line: 5 },
     };
 
-    it('sets canSuggest to true for added lines', () => {
-      store.addNewLineDiscussionForm({
-        oldPath: 'a.rb',
-        newPath: 'a.rb',
-        lineRange,
-        lineChange: { change: 'added', position: 'new' },
-        lineCode: 'abc_0_5',
-      });
-      const form = useDiffDiscussions().discussionForms[0];
-      expect(form.canSuggest).toBe(true);
-    });
+    describe('when per-file diffRefs are provided', () => {
+      let fileDiffRefs;
+      let form;
 
-    it('sets canSuggest to false for removed lines', () => {
-      store.addNewLineDiscussionForm({
-        oldPath: 'a.rb',
-        newPath: 'a.rb',
-        lineRange,
-        lineChange: { change: 'removed', position: 'old' },
-        lineCode: 'abc_5_0',
+      beforeEach(() => {
+        fileDiffRefs = {
+          base_sha: 'file_base',
+          start_sha: 'file_start',
+          head_sha: 'file_head',
+        };
+        store.addNewLineDiscussionForm({
+          oldPath: 'a.rb',
+          newPath: 'a.rb',
+          lineRange,
+          lineChange: { change: 'added', position: 'new' },
+          lineCode: 'abc_0_5',
+          diffRefs: fileDiffRefs,
+        });
+        [form] = useDiffDiscussions().discussionForms;
       });
-      const form = useDiffDiscussions().discussionForms[0];
-      expect(form.canSuggest).toBe(false);
-    });
 
-    it('builds previewParams when diffRefs and newPath and newLine are present', () => {
-      store.addNewLineDiscussionForm({
-        oldPath: 'a.rb',
-        newPath: 'a.rb',
-        lineRange,
-        lineChange: { change: 'added', position: 'new' },
-        lineCode: 'abc_0_5',
-        diffRefs: { base_sha: 'start111', start_sha: 'start111', head_sha: 'head222' },
-      });
-      const form = useDiffDiscussions().discussionForms[0];
-      expect(form.previewParams).toStrictEqual({
-        preview_suggestions: true,
-        line: 5,
-        file_path: 'a.rb',
-        base_sha: 'start111',
-        start_sha: 'start111',
-        head_sha: 'head222',
+      it('uses per-file diffRefs over the global version refs', () => {
+        expect(form.position).toMatchObject(fileDiffRefs);
       });
     });
 
-    it('sets previewParams to null for removed lines', () => {
-      store.addNewLineDiscussionForm({
-        oldPath: 'a.rb',
-        newPath: 'a.rb',
-        lineRange,
-        lineChange: { change: 'removed', position: 'old' },
-        lineCode: 'abc_5_0',
-      });
-      const form = useDiffDiscussions().discussionForms[0];
-      expect(form.previewParams).toBeNull();
-    });
+    describe('when no per-file refs are provided', () => {
+      let form;
 
-    it('uses per-file diffRefs over the global version refs when provided', () => {
-      const fileDiffRefs = {
-        base_sha: 'file_base',
-        start_sha: 'file_start',
-        head_sha: 'file_head',
-      };
-      store.addNewLineDiscussionForm({
-        oldPath: 'a.rb',
-        newPath: 'a.rb',
-        lineRange,
-        lineChange: { change: 'added', position: 'new' },
-        lineCode: 'abc_0_5',
-        diffRefs: fileDiffRefs,
+      beforeEach(() => {
+        store.addNewLineDiscussionForm({
+          oldPath: 'a.rb',
+          newPath: 'a.rb',
+          lineRange,
+          lineChange: { change: 'added', position: 'new' },
+          lineCode: 'abc_0_5',
+        });
+        [form] = useDiffDiscussions().discussionForms;
       });
-      const form = useDiffDiscussions().discussionForms[0];
-      expect(form.position).toMatchObject(fileDiffRefs);
-      expect(form.previewParams).toMatchObject({
-        base_sha: 'file_base',
-        start_sha: 'file_start',
-        head_sha: 'file_head',
-      });
-    });
 
-    it('falls back to the global version refs when no per-file refs are provided', () => {
-      store.addNewLineDiscussionForm({
-        oldPath: 'a.rb',
-        newPath: 'a.rb',
-        lineRange,
-        lineChange: { change: 'added', position: 'new' },
-        lineCode: 'abc_0_5',
-      });
-      const form = useDiffDiscussions().discussionForms[0];
-      expect(form.position).toMatchObject({
-        base_sha: 'start111',
-        start_sha: 'start111',
-        head_sha: 'head222',
+      it('falls back to the global version refs', () => {
+        expect(form.position).toMatchObject({
+          base_sha: 'start111',
+          start_sha: 'start111',
+          head_sha: 'head222',
+        });
       });
     });
   });
@@ -436,13 +431,20 @@ describe('mergeRequestDiscussions store', () => {
       expect(form.position).toMatchObject(fileDiffRefs);
     });
 
-    it('falls back to the global version refs when no per-file refs are provided', () => {
-      store.addNewFileDiscussionForm({ oldPath: 'a.rb', newPath: 'a.rb' });
-      const form = useDiffDiscussions().discussionForms[0];
-      expect(form.position).toMatchObject({
-        base_sha: 'start111',
-        start_sha: 'start111',
-        head_sha: 'head222',
+    describe('when no per-file refs are provided', () => {
+      let form;
+
+      beforeEach(() => {
+        store.addNewFileDiscussionForm({ oldPath: 'a.rb', newPath: 'a.rb' });
+        [form] = useDiffDiscussions().discussionForms;
+      });
+
+      it('falls back to the global version refs', () => {
+        expect(form.position).toMatchObject({
+          base_sha: 'start111',
+          start_sha: 'start111',
+          head_sha: 'head222',
+        });
       });
     });
   });
@@ -476,26 +478,33 @@ describe('mergeRequestDiscussions store', () => {
       expect(store.lineRangeEditing).toMatchObject({ discussion: form, lineRange });
     });
 
-    it('resets the previously edited form when editing starts on another form', () => {
-      const formA = createForm();
-      store.addNewLineDiscussionForm({
-        oldPath: 'a.rb',
-        newPath: 'a.rb',
-        lineRange: {
-          start: { old_line: null, new_line: 10, type: 'new' },
-          end: { old_line: null, new_line: 12, type: 'new' },
-        },
-        lineChange: { change: 'added', position: 'new' },
-        lineCode: 'abc_0_12',
+    describe('when editing starts on another form', () => {
+      let formA;
+      let formB;
+
+      beforeEach(() => {
+        formA = createForm();
+        store.addNewLineDiscussionForm({
+          oldPath: 'a.rb',
+          newPath: 'a.rb',
+          lineRange: {
+            start: { old_line: null, new_line: 10, type: 'new' },
+            end: { old_line: null, new_line: 12, type: 'new' },
+          },
+          lineChange: { change: 'added', position: 'new' },
+          lineCode: 'abc_0_12',
+        });
+        [, formB] = useDiffDiscussions().discussionForms;
+
+        store.startLineRangeEditing(formA);
+        store.startLineRangeEditing(formB);
       });
-      const formB = useDiffDiscussions().discussionForms[1];
 
-      store.startLineRangeEditing(formA);
-      store.startLineRangeEditing(formB);
-
-      expect(formA.editingLineRange).toBe(false);
-      expect(formB.editingLineRange).toBe(true);
-      expect(store.lineRangeEditing).toMatchObject({ discussion: formB });
+      it('resets the previously edited form', () => {
+        expect(formA.editingLineRange).toBe(false);
+        expect(formB.editingLineRange).toBe(true);
+        expect(store.lineRangeEditing).toMatchObject({ discussion: formB });
+      });
     });
 
     it('commitLineRangeEditing re-creates the form at the new range end with the note body', () => {
@@ -510,7 +519,6 @@ describe('mergeRequestDiscussions store', () => {
       store.commitLineRangeEditing({
         lineChange: { change: 'added', position: 'new' },
         lineCode: 'abc_0_6',
-        lines: ['l3', 'l4', 'l5', 'l6'],
       });
 
       const updated = useDiffDiscussions().discussionForms[0];
@@ -519,7 +527,6 @@ describe('mergeRequestDiscussions store', () => {
       expect(updated.position.line_range).toStrictEqual(newRange);
       expect(updated.position.new_line).toBe(6);
       expect(updated.lineCode).toBe('abc_0_6');
-      expect(updated.lines).toStrictEqual(['l3', 'l4', 'l5', 'l6']);
       expect(updated.noteBody).toBe('draft text');
       expect(updated.editingLineRange).toBe(false);
     });
@@ -539,11 +546,16 @@ describe('mergeRequestDiscussions store', () => {
       expect(form.noteBody).toBe('draft text');
     });
 
-    it('does nothing when committing without an active editing session', () => {
-      createForm();
-      store.commitLineRangeEditing({});
-      expect(store.lineRangeEditing).toBeNull();
-      expect(useDiffDiscussions().discussionForms).toHaveLength(1);
+    describe('when committing without an active editing session', () => {
+      beforeEach(() => {
+        createForm();
+        store.commitLineRangeEditing({});
+      });
+
+      it('does nothing', () => {
+        expect(store.lineRangeEditing).toBeNull();
+        expect(useDiffDiscussions().discussionForms).toHaveLength(1);
+      });
     });
 
     it("re-creates the form with the file's own diff refs so it is not filtered out", () => {
@@ -660,6 +672,21 @@ describe('mergeRequestDiscussions store', () => {
         },
       });
     });
+
+    describe('when the reply toggles the resolved state', () => {
+      beforeEach(async () => {
+        const discussion = { id: 'disc-1', reply_id: 'reply-1', resolved: false };
+
+        await store.replyToDiscussion(discussion, 'reply text', true);
+      });
+
+      it('sends the new resolved state', () => {
+        expect(mockNotesStore.saveNote).toHaveBeenCalledWith({
+          endpoint: '/api/notes',
+          data: expect.objectContaining({ resolve_discussion: true, return_discussion: true }),
+        });
+      });
+    });
   });
 
   describe('saveNote', () => {
@@ -723,25 +750,33 @@ describe('mergeRequestDiscussions store', () => {
   });
 
   describe('toggleAllVisibleDiscussions', () => {
-    it('toggles diff discussions when on the diffs page', () => {
-      useMrNotes().setActiveTab('diffs');
-      useDiscussions().setInitialDiscussions([
-        { id: 'd1', diff_discussion: true, hidden: false, notes: [] },
-        { id: 'd2', diff_discussion: true, hidden: false, notes: [] },
-      ]);
+    describe('when on the diffs page', () => {
+      beforeEach(() => {
+        useMrNotes().setActiveTab('diffs');
+        useDiscussions().setInitialDiscussions([
+          { id: 'd1', diff_discussion: true, hidden: false, notes: [] },
+          { id: 'd2', diff_discussion: true, hidden: false, notes: [] },
+        ]);
 
-      store.toggleAllVisibleDiscussions();
+        store.toggleAllVisibleDiscussions();
+      });
 
-      expect(useDiscussions().discussions[0].hidden).toBe(true);
-      expect(useDiscussions().discussions[1].hidden).toBe(true);
+      it('toggles diff discussions', () => {
+        expect(useDiscussions().discussions[0].hidden).toBe(true);
+        expect(useDiscussions().discussions[1].hidden).toBe(true);
+      });
     });
 
-    it('delegates to legacy notes store toggleAllDiscussions when not on the diffs page', () => {
-      useMrNotes().setActiveTab('show');
+    describe('when not on the diffs page', () => {
+      beforeEach(() => {
+        useMrNotes().setActiveTab('show');
 
-      store.toggleAllVisibleDiscussions();
+        store.toggleAllVisibleDiscussions();
+      });
 
-      expect(mockNotesStore.toggleAllDiscussions).toHaveBeenCalled();
+      it('delegates to legacy notes store toggleAllDiscussions', () => {
+        expect(mockNotesStore.toggleAllDiscussions).toHaveBeenCalled();
+      });
     });
   });
 
@@ -756,11 +791,15 @@ describe('mergeRequestDiscussions store', () => {
       expect(store.allVisibleDiscussionsExpanded).toBe(false);
     });
 
-    it('reflects legacy notes allDiscussionsExpanded when not on the diffs page', () => {
-      useMrNotes().setActiveTab('show');
-      mockNotesStore.allDiscussionsExpanded = true;
+    describe('when not on the diffs page', () => {
+      beforeEach(() => {
+        useMrNotes().setActiveTab('show');
+        mockNotesStore.allDiscussionsExpanded = true;
+      });
 
-      expect(store.allVisibleDiscussionsExpanded).toBe(true);
+      it('reflects legacy notes allDiscussionsExpanded', () => {
+        expect(store.allVisibleDiscussionsExpanded).toBe(true);
+      });
     });
   });
 
@@ -781,8 +820,8 @@ describe('mergeRequestDiscussions store', () => {
     });
   });
 
-  describe('setPositionDiscussionsHidden', () => {
-    it('hides discussions for the position', () => {
+  describe('expandLineDiscussions', () => {
+    it('expands discussions for the position', () => {
       const pos = { oldPath: 'a.js', newPath: 'a.js', oldLine: 1, newLine: 1 };
       useDiscussions().setInitialDiscussions([
         {
@@ -798,18 +837,23 @@ describe('mergeRequestDiscussions store', () => {
           notes: [],
         },
       ]);
+      useDiscussions().discussions[0].hidden = true;
 
-      store.setPositionDiscussionsHidden(pos, true);
+      store.expandLineDiscussions(pos);
 
-      expect(useDiscussions().discussions[0].hidden).toBe(true);
+      expect(useDiscussions().discussions[0].hidden).toBe(false);
     });
   });
 
   describe('findDraftsForDiscussion', () => {
-    it('returns empty array when allCommentsReady is false', () => {
-      mockDraftNotes.findDraftsForDiscussion.mockReturnValue([{ id: 1 }]);
+    describe('when allCommentsReady is false', () => {
+      beforeEach(() => {
+        mockDraftNotes.findDraftsForDiscussion.mockReturnValue([{ id: 1 }]);
+      });
 
-      expect(store.findDraftsForDiscussion('disc-1')).toEqual([]);
+      it('returns empty array', () => {
+        expect(store.findDraftsForDiscussion('disc-1')).toEqual([]);
+      });
     });
 
     it('delegates to draftNotes after fetchNotesAndDrafts', async () => {
@@ -864,6 +908,41 @@ describe('mergeRequestDiscussions store', () => {
         },
       });
       expect(useDiffDiscussions().discussionForms).not.toContainEqual(formDiscussion);
+    });
+  });
+
+  describe('createDraftImageDiscussion', () => {
+    const position = {
+      base_sha: 'base000',
+      start_sha: 'start111',
+      head_sha: 'head222',
+      old_path: 'files/images/logo.png',
+      new_path: 'files/images/logo.png',
+      position_type: 'image',
+      width: 100,
+      height: 200,
+      x: 10,
+      y: 20,
+    };
+
+    it('calls createNewDraft with the image position', async () => {
+      await store.createDraftImageDiscussion({ position, noteBody: 'draft image comment' });
+
+      expect(mockDraftNotes.createNewDraft).toHaveBeenCalledWith({
+        endpoint: '/drafts',
+        data: {
+          note: {
+            note: 'draft image comment',
+            position: JSON.stringify({
+              ...position,
+              ignore_whitespace_change: !useDiffsView().showWhitespace,
+            }),
+            type: 'DiffNote',
+            commit_id: null,
+            line_code: null,
+          },
+        },
+      });
     });
   });
 
@@ -1076,6 +1155,28 @@ describe('mergeRequestDiscussions store', () => {
         });
         expect(result).toHaveLength(1);
         expect(result[0].id).toBe('swap');
+      });
+
+      it('hides and shows a repositioned discussion found for the rendered line', () => {
+        useDiscussions().setInitialDiscussions([
+          makeDiscussion('swap', {
+            position: makePos(otherRefs, 99),
+            original_position: makePos(diffRefs, 5),
+          }),
+        ]);
+
+        const rendered = store.findLineDiscussionsForPosition({
+          ...filePaths,
+          oldLine: 5,
+          newLine: 5,
+        });
+        rendered.forEach((discussion) => store.collapseDiscussion(discussion));
+
+        expect(useDiscussions().discussions[0].hidden).toBe(true);
+
+        rendered.forEach((discussion) => store.expandDiscussion(discussion));
+
+        expect(useDiscussions().discussions[0].hidden).toBe(false);
       });
 
       it('excludes drafts until comments are ready', () => {

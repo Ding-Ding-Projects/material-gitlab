@@ -42,22 +42,26 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       [issue, { relative_position: pos }]
     end
 
-    ::Gitlab::Database::BulkUpdate.execute([:relative_position], mapping)
+    Issue.send(:assign_relative_positions, mapping)
+  end
+
+  def positioned_issues
+    project.issues.joins(:work_item_position)
   end
 
   def ids_in_position_order
-    project.issues.reorder(:relative_position).pluck(:id)
+    positioned_issues.reorder('work_item_positions.relative_position').pluck(:id)
   end
 
   def relative_positions
-    project.issues.pluck(:relative_position)
+    positioned_issues.pluck('work_item_positions.relative_position')
   end
 
-  subject { described_class.new(start, range) }
+  subject(:mover) { described_class.new(start, range) }
 
   describe '#move_to_end' do
     def max_position
-      project.issues.maximum(:relative_position)
+      positioned_issues.maximum('work_item_positions.relative_position')
     end
 
     def move_to_end(issue)
@@ -72,7 +76,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
 
         expect do
           move_to_end(new_item)
-        end.to change { project.issues.pluck(:id, :relative_position) }
+        end.to change { positioned_issues.pluck(:id, 'work_item_positions.relative_position') }
 
         expect(new_item.relative_position).to eq(max_position)
         expect(relative_positions).to all(be_between(range.first, range.last))
@@ -82,7 +86,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
 
     shared_examples 'able to move existing items to the end' do
       it 'can move any existing item' do
-        issues = project.issues.reorder(:relative_position).to_a
+        issues = positioned_issues.reorder('work_item_positions.relative_position').to_a
         issue = issues[index]
         other_issues = issues.reject { |i| i == issue }
         expect(relative_positions).to all(be_between(range.first, range.last))
@@ -92,7 +96,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
         else
           expect do
             move_to_end(issue)
-          end.to change { project.issues.pluck(:id, :relative_position) }
+          end.to change { positioned_issues.pluck(:id, 'work_item_positions.relative_position') }
         end
 
         project.reset
@@ -103,14 +107,14 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'all positions are taken' do
+    context 'when all positions are taken' do
       let(:issues) { full_set }
       let(:project) { fully_occupied }
 
       it 'raises an error when placing a new item' do
         new_item = create_issue(nil)
 
-        expect { subject.move_to_end(new_item) }.to raise_error(RelativePositioning::NoSpaceLeft)
+        expect { mover.move_to_end(new_item) }.to raise_error(RelativePositioning::NoSpaceLeft)
       end
 
       where(:index) { indices }
@@ -120,14 +124,14 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'there are no siblings' do
+    context 'when there are no siblings' do
       let(:issues) { [] }
       let(:project) { no_issues }
 
       it_behaves_like 'able to place a new item at the end'
     end
 
-    context 'there is only one sibling' do
+    context 'when there is only one sibling' do
       where(:pos) { range.to_a }
 
       with_them do
@@ -145,32 +149,40 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'at least one position is free' do
-      where(:free_space, :index) do
-        is = indices.take(range.size - 1)
+    context 'when at least one position is free' do
+      let(:issues) { one_free_space_set }
+      let(:project) { one_free_space }
 
-        range.to_a.product(is)
+      before do
+        positions = range.reject { |x| x == free_space }
+        set_positions(positions)
       end
 
-      with_them do
-        let(:issues) { one_free_space_set }
-        let(:project) { one_free_space }
+      # Placing a new item does not read `index`, so it runs once per free space. The nested
+      # tables define `free_space` for the `before` above, so add examples only inside them.
+      where(:free_space) { range.to_a }
 
-        before do
-          positions = range.reject { |x| x == free_space }
-          set_positions(positions)
+      with_them do
+        it_behaves_like 'able to place a new item at the end'
+      end
+
+      context 'when moving an existing item' do
+        where(:free_space, :index) do
+          is = indices.take(range.size - 1)
+
+          range.to_a.product(is)
         end
 
-        it_behaves_like 'able to place a new item at the end'
-
-        it_behaves_like 'able to move existing items to the end'
+        with_them do
+          it_behaves_like 'able to move existing items to the end'
+        end
       end
     end
   end
 
   describe '#move_to_start' do
     def min_position
-      project.issues.minimum(:relative_position)
+      positioned_issues.minimum('work_item_positions.relative_position')
     end
 
     def move_to_start(issue)
@@ -185,7 +197,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
 
         expect do
           move_to_start(new_item)
-        end.to change { project.issues.pluck(:id, :relative_position) }
+        end.to change { positioned_issues.pluck(:id, 'work_item_positions.relative_position') }
 
         expect(relative_positions).to all(be_between(range.first, range.last))
         expect(new_item.relative_position).to eq(min_position)
@@ -195,7 +207,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
 
     shared_examples 'able to move existing items to the start' do
       it 'can move any existing item' do
-        issues = project.issues.reorder(:relative_position).to_a
+        issues = positioned_issues.reorder('work_item_positions.relative_position').to_a
         issue = issues[index]
         other_issues = issues.reject { |i| i == issue }
         expect(relative_positions).to all(be_between(range.first, range.last))
@@ -205,7 +217,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
         else
           expect do
             move_to_start(issue)
-          end.to change { project.issues.pluck(:id, :relative_position) }
+          end.to change { positioned_issues.pluck(:id, 'work_item_positions.relative_position') }
         end
 
         project.reset
@@ -216,14 +228,14 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'all positions are taken' do
+    context 'when all positions are taken' do
       let(:issues) { full_set }
       let(:project) { fully_occupied }
 
       it 'raises an error when placing a new item' do
         new_item = create(:issue, project: project, relative_position: nil)
 
-        expect { subject.move_to_start(new_item) }.to raise_error(RelativePositioning::NoSpaceLeft)
+        expect { mover.move_to_start(new_item) }.to raise_error(RelativePositioning::NoSpaceLeft)
       end
 
       where(:index) { indices }
@@ -233,14 +245,14 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'there are no siblings' do
+    context 'when there are no siblings' do
       let(:project) { no_issues }
       let(:issues) { [] }
 
       it_behaves_like 'able to place a new item at the start'
     end
 
-    context 'there is only one sibling' do
+    context 'when there is only one sibling' do
       where(:pos) { range.to_a }
 
       with_them do
@@ -258,32 +270,40 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'at least one position is free' do
-      where(:free_space, :index) do
-        range.to_a.product((0..).take(range.size - 1).to_a)
+    context 'when at least one position is free' do
+      let(:issues) { one_free_space_set }
+      let(:project) { one_free_space }
+
+      before do
+        set_positions(range.reject { |x| x == free_space })
       end
 
-      with_them do
-        let(:issues) { one_free_space_set }
-        let(:project) { one_free_space }
+      # Placing a new item does not read `index`, so it runs once per free space. The nested
+      # tables define `free_space` for the `before` above, so add examples only inside them.
+      where(:free_space) { range.to_a }
 
-        before do
-          set_positions(range.reject { |x| x == free_space })
+      with_them do
+        it_behaves_like 'able to place a new item at the start'
+      end
+
+      context 'when moving an existing item' do
+        where(:free_space, :index) do
+          range.to_a.product((0..).take(range.size - 1).to_a)
         end
 
-        it_behaves_like 'able to place a new item at the start'
-
-        it_behaves_like 'able to move existing items to the start'
+        with_them do
+          it_behaves_like 'able to move existing items to the start'
+        end
       end
     end
   end
 
   describe '#move' do
     shared_examples 'able to move a new item' do
-      let(:other_issues) { project.issues.reorder(relative_position: :asc).to_a }
+      let(:other_issues) { positioned_issues.reorder('work_item_positions.relative_position').to_a }
       let!(:previous_order) { other_issues.map(&:id) }
 
-      it 'can place any new item betwen two others' do
+      it 'can place any new item between two others' do
         new_item = create_issue(nil)
 
         subject.move(new_item, lhs, rhs)
@@ -294,7 +314,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
         expect(new_item.relative_position).to be_between(range.first, range.last)
         expect(new_item.relative_position).to be_between(lhs.relative_position, rhs.relative_position)
 
-        ids = project.issues.reorder(:relative_position).pluck(:id).reject { |id| id == new_item.id }
+        ids = ids_in_position_order.reject { |id| id == new_item.id }
         expect(ids).to eq(previous_order)
       end
 
@@ -308,7 +328,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
         expect(new_item.relative_position).to be_between(range.first, range.last)
         expect(new_item.relative_position).to be > lhs.relative_position
 
-        ids = project.issues.reorder(:relative_position).pluck(:id).reject { |id| id == new_item.id }
+        ids = ids_in_position_order.reject { |id| id == new_item.id }
         expect(ids).to eq(previous_order)
       end
 
@@ -322,22 +342,22 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
         expect(new_item.relative_position).to be_between(range.first, range.last)
         expect(new_item.relative_position).to be < rhs.relative_position
 
-        ids = project.issues.reorder(:relative_position).pluck(:id).reject { |id| id == new_item.id }
+        ids = ids_in_position_order.reject { |id| id == new_item.id }
         expect(ids).to eq(previous_order)
       end
     end
 
     shared_examples 'able to move an existing item' do
-      let(:all_issues) { project.issues.reorder(:relative_position).to_a }
+      let(:all_issues) { positioned_issues.reorder('work_item_positions.relative_position').to_a }
       let(:item) { all_issues[index] }
-      let(:positions) { project.reset.issues.pluck(:relative_position) }
+      let(:positions) { project.reset.issues.joins(:work_item_position).pluck('work_item_positions.relative_position') }
       let(:other_issues) { all_issues.reject { |i| i == item } }
       let!(:previous_order) { other_issues.map(&:id) }
       let(:new_order) do
-        project.issues.where.not(id: item.id).reorder(:relative_position).pluck(:id)
+        positioned_issues.where.not(id: item.id).reorder('work_item_positions.relative_position').pluck(:id)
       end
 
-      it 'can place any item betwen two others' do
+      it 'can place any item between two others' do
         subject.move(item, lhs, rhs)
         item.save!
         lhs.reset
@@ -353,7 +373,8 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       def sequence(expected_sequence)
         range = (expected_sequence.first.relative_position..expected_sequence.last.relative_position)
 
-        project.issues.reorder(:relative_position).where(relative_position: range)
+        positioned_issues.reorder('work_item_positions.relative_position')
+          .where(work_item_positions: { relative_position: range })
       end
 
       it 'can place any item after another' do
@@ -389,7 +410,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'all positions are taken' do
+    context 'when all positions are taken' do
       let(:issues) { full_set }
       let(:project) { fully_occupied }
 
@@ -404,13 +425,13 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
         it 'raises an error when placing a new item anywhere' do
           new_item = create_issue(nil)
 
-          expect { subject.move(new_item, lhs, rhs) }
+          expect { mover.move(new_item, lhs, rhs) }
             .to raise_error(Gitlab::RelativePositioning::NoSpaceLeft)
 
-          expect { subject.move(new_item, nil, rhs) }
+          expect { mover.move(new_item, nil, rhs) }
             .to raise_error(Gitlab::RelativePositioning::NoSpaceLeft)
 
-          expect { subject.move(new_item, lhs, nil) }
+          expect { mover.move(new_item, lhs, nil) }
             .to raise_error(Gitlab::RelativePositioning::NoSpaceLeft)
         end
 
@@ -422,17 +443,17 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'there are no siblings' do
+    context 'when there are no siblings' do
       let(:project) { no_issues }
 
       it 'raises an ArgumentError when both first and last are nil' do
         new_item = create_issue(nil)
 
-        expect { subject.move(new_item, nil, nil) }.to raise_error(ArgumentError)
+        expect { mover.move(new_item, nil, nil) }.to raise_error(ArgumentError)
       end
     end
 
-    context 'there are a couple of siblings' do
+    context 'when there are a couple of siblings' do
       where(:pos_movable, :pos_a, :pos_b) do
         xs = range.to_a
 
@@ -456,27 +477,42 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
       end
     end
 
-    context 'at least one position is free' do
-      where(:free_space, :index, :pos_a, :pos_b) do
+    context 'when at least one position is free' do
+      let(:issues) { one_free_space_set }
+      let(:project) { one_free_space }
+      let(:lhs) { issues[pos_a] }
+      let(:rhs) { issues[pos_b] }
+
+      before do
+        set_positions(range.reject { |x| x == free_space })
+      end
+
+      # Moving a new item does not read `index`, so it runs once per position pair. The nested
+      # tables define `free_space` for the `before` above, so add examples only inside them.
+      where(:free_space, :pos_a, :pos_b) do
         is = indices.reverse.drop(1)
 
-        range.to_a.product(is).product(is).product(is)
+        range.to_a.product(is).product(is)
           .map(&:flatten)
-          .select { |_, _, a, b| a < b }
+          .select { |_, a, b| a < b }
       end
 
       with_them do
-        let(:issues) { one_free_space_set }
-        let(:project) { one_free_space }
-        let(:lhs) { issues[pos_a] }
-        let(:rhs) { issues[pos_b] }
+        it_behaves_like 'able to move a new item'
+      end
 
-        before do
-          set_positions(range.reject { |x| x == free_space })
+      context 'when moving an existing item' do
+        where(:free_space, :index, :pos_a, :pos_b) do
+          is = indices.reverse.drop(1)
+
+          range.to_a.product(is).product(is).product(is)
+            .map(&:flatten)
+            .select { |_, _, a, b| a < b }
         end
 
-        it_behaves_like 'able to move a new item'
-        it_behaves_like 'able to move an existing item'
+        with_them do
+          it_behaves_like 'able to move an existing item'
+        end
       end
     end
 
@@ -495,7 +531,7 @@ RSpec.describe RelativePositioning::Mover, feature_category: :portfolio_manageme
         let(:item) { create_issue(item_pos) }
 
         it 'sets the correct position' do
-          subject.move(item, lhs, rhs)
+          mover.move(item, lhs, rhs)
 
           expect(item.relative_position).to eq(expected_pos)
         end

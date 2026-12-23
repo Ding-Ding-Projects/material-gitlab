@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::BootsnapCacheStore, feature_category: :observability do
+RSpec.describe Gitlab::BootsnapCacheStore, feature_category: :scalability do
   # This is a process-wide singleton fed by the live Bootsnap.instrumentation
   # callback installed in config/boot.rb, so it accumulates real compile cache
   # events (during boot and whenever code is later loaded). These are unit tests

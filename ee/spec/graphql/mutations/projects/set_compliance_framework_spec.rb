@@ -6,7 +6,7 @@ RSpec.describe Mutations::Projects::SetComplianceFramework, feature_category: :c
   include GraphqlHelpers
   let_it_be(:group) { create(:group) }
   let_it_be(:framework) { create(:compliance_framework, namespace: group) }
-  let_it_be(:project) { create(:project, :repository, group: group) }
+  let_it_be(:project) { create(:project, group: group) }
   let_it_be(:current_user) { create(:user) }
 
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
@@ -40,35 +40,35 @@ RSpec.describe Mutations::Projects::SetComplianceFramework, feature_category: :c
   end
 
   describe '#resolve' do
-    context 'feature is licensed' do
+    context 'when feature is licensed' do
       before do
         stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
       end
 
-      context 'current_user is a guest' do
+      context 'when current_user is a guest' do
         let(:current_user) { nil }
 
         it_behaves_like "the user cannot change a project's compliance framework"
       end
 
-      context 'current_user is a project developer' do
-        before do
+      context 'when current_user is a project developer' do
+        before_all do
           project.add_developer(current_user)
         end
 
         it_behaves_like "the user cannot change a project's compliance framework"
       end
 
-      context 'current_user is a project maintainer' do
-        before do
+      context 'when current_user is a project maintainer' do
+        before_all do
           project.add_maintainer(current_user)
         end
 
         it_behaves_like "the user cannot change a project's compliance framework"
       end
 
-      context 'current_user is a project owner' do
-        before do
+      context 'when current_user is a project owner' do
+        before_all do
           group.add_owner(current_user)
           project.add_owner(current_user)
         end
@@ -77,7 +77,7 @@ RSpec.describe Mutations::Projects::SetComplianceFramework, feature_category: :c
       end
     end
 
-    context 'feature is unlicensed' do
+    context 'when feature is unlicensed' do
       before do
         stub_licensed_features(compliance_framework: false)
       end

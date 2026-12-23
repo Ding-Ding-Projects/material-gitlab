@@ -44,7 +44,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       it 'enables indexing, search, auto-indexing, and unpauses' do
         expect(ApplicationSettings::UpdateService).to receive(:new).with(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.writable_application_settings,
           nil,
           {
             zoekt_indexing_enabled: true,
@@ -72,7 +72,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       it 'enables search, auto-indexing, and unpauses' do
         expect(ApplicationSettings::UpdateService).to receive(:new).with(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.writable_application_settings,
           nil,
           {
             zoekt_indexing_enabled: true,
@@ -100,7 +100,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       it 'unpauses indexing' do
         expect(ApplicationSettings::UpdateService).to receive(:new).with(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.writable_application_settings,
           nil,
           {
             zoekt_indexing_enabled: true,
@@ -116,12 +116,31 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
       end
     end
 
+    context 'when another setting of the same column was saved after the settings were read', :request_store do
+      before do
+        stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+        allow(ApplicationSettings::UpdateService).to receive(:new).and_call_original
+        Gitlab::CurrentSettings.zoekt_indexing_parallelism
+        ApplicationSetting.current_without_cache.update!(zoekt_indexing_parallelism: 4)
+      end
+
+      it 'keeps the newer value' do
+        service.index
+
+        expect(ApplicationSetting.current_without_cache).to have_attributes(
+          zoekt_indexing_enabled: true,
+          zoekt_indexing_parallelism: 4
+        )
+      end
+    end
+
     context 'when update fails with validation errors' do
       let(:update_service) { instance_double(ApplicationSettings::UpdateService, execute: false) }
       let(:errors) { instance_double(ActiveModel::Errors, any?: true, full_messages: ['Validation error']) }
       let(:app_setting) do
         instance_double(ApplicationSetting,
           errors: errors,
+          persisted?: false,
           valid?: false,
           zoekt_indexing_enabled?: false,
           zoekt_search_enabled?: false,
@@ -130,7 +149,8 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
       end
 
       before do
-        allow(Gitlab::CurrentSettings).to receive(:current_application_settings).and_return(app_setting)
+        allow(Gitlab::CurrentSettings).to receive_messages(current_application_settings: app_setting,
+          writable_application_settings: app_setting)
         allow(ApplicationSettings::UpdateService).to receive(:new).and_return(update_service)
       end
 
@@ -150,6 +170,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
       let(:app_setting) do
         instance_double(ApplicationSetting,
           errors: errors,
+          persisted?: false,
           valid?: true,
           zoekt_indexing_enabled?: false,
           zoekt_search_enabled?: false,
@@ -158,7 +179,8 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
       end
 
       before do
-        allow(Gitlab::CurrentSettings).to receive(:current_application_settings).and_return(app_setting)
+        allow(Gitlab::CurrentSettings).to receive_messages(current_application_settings: app_setting,
+          writable_application_settings: app_setting)
         allow(ApplicationSettings::UpdateService).to receive(:new).and_return(update_service)
       end
 
@@ -201,7 +223,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       it 'disables indexing and search and logs success' do
         expect(ApplicationSettings::UpdateService).to receive(:new).with(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.writable_application_settings,
           nil,
           { zoekt_indexing_enabled: false, zoekt_search_enabled: false }
         ).and_return(update_service)
@@ -219,7 +241,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       it 'disables indexing' do
         expect(ApplicationSettings::UpdateService).to receive(:new).with(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.writable_application_settings,
           nil,
           { zoekt_indexing_enabled: false, zoekt_search_enabled: false }
         ).and_return(update_service)
@@ -236,6 +258,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
       let(:app_setting) do
         instance_double(ApplicationSetting,
           errors: errors,
+          persisted?: false,
           valid?: false,
           zoekt_indexing_enabled?: true,
           zoekt_search_enabled?: true)
@@ -243,6 +266,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       before do
         allow(Gitlab::CurrentSettings).to receive_messages(current_application_settings: app_setting,
+          writable_application_settings: app_setting,
           zoekt_indexing_enabled?: true, zoekt_search_enabled?: true)
         allow(ApplicationSettings::UpdateService).to receive(:new).and_return(update_service)
       end
@@ -286,7 +310,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       it 'pauses indexing and logs success' do
         expect(ApplicationSettings::UpdateService).to receive(:new).with(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.writable_application_settings,
           nil,
           { zoekt_indexing_paused: true }
         ).and_return(update_service)
@@ -303,12 +327,14 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
       let(:app_setting) do
         instance_double(ApplicationSetting,
           errors: errors,
+          persisted?: false,
           valid?: false,
           zoekt_indexing_paused?: false)
       end
 
       before do
         allow(Gitlab::CurrentSettings).to receive_messages(current_application_settings: app_setting,
+          writable_application_settings: app_setting,
           zoekt_indexing_paused?: false)
         allow(ApplicationSettings::UpdateService).to receive(:new).and_return(update_service)
       end
@@ -366,7 +392,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       it 'resumes indexing and logs success' do
         expect(ApplicationSettings::UpdateService).to receive(:new).with(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.writable_application_settings,
           nil,
           { zoekt_indexing_paused: false }
         ).and_return(update_service)
@@ -383,6 +409,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
       let(:app_setting) do
         instance_double(ApplicationSetting,
           errors: errors,
+          persisted?: false,
           valid?: false,
           zoekt_indexing_paused?: true,
           zoekt_indexing_enabled?: true)
@@ -390,6 +417,7 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
 
       before do
         allow(Gitlab::CurrentSettings).to receive_messages(current_application_settings: app_setting,
+          writable_application_settings: app_setting,
           zoekt_indexing_paused?: true, zoekt_indexing_enabled?: true)
         allow(ApplicationSettings::UpdateService).to receive(:new).and_return(update_service)
       end
@@ -472,7 +500,9 @@ RSpec.describe ::Search::Zoekt::IndexingSettingsService, :silence_stdout, featur
           if expected_tasks.empty?
             expect(Search::Zoekt::IndexingTaskBatchWorker).not_to receive(:perform_async)
           else
-            expect(Search::Zoekt::IndexingTaskBatchWorker).to receive(:perform_async).with(expected_tasks)
+            expect(Search::Zoekt::IndexingTaskBatchWorker).to receive(:perform_async) do |tasks|
+              expect(tasks).to match_array(expected_tasks)
+            end
           end
 
           service.reindex_projects

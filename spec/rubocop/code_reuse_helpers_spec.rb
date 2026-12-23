@@ -21,8 +21,6 @@ RSpec.describe RuboCop::CodeReuseHelpers, feature_category: :tooling do
     end.new
   end
 
-  let(:ee_file_path) { File.expand_path('../../ee/app/models/license.rb', __dir__) }
-
   describe '#send_to_constant?' do
     it 'returns true when sending to a constant' do
       node = build_and_parse_source('Foo.bar')
@@ -199,10 +197,30 @@ RSpec.describe RuboCop::CodeReuseHelpers, feature_category: :tooling do
       expect(cop.in_spec?(node)).to be(true)
     end
 
+    it 'returns true for a node in a domain ee/spec directory' do
+      node = build_and_parse_source('10', rails_root_join('domains', 'cd', 'ee', 'spec', 'foo.rb'))
+
+      expect(cop.in_spec?(node)).to be(true)
+    end
+
     it 'returns false for a node outside the spec directory' do
       node = build_and_parse_source('10', rails_root_join('lib', 'foo.rb'))
 
       expect(cop.in_spec?(node)).to be(false)
+    end
+  end
+
+  describe '#in_ee?' do
+    it 'returns true for a node in a domain ee/ directory' do
+      node = build_and_parse_source('10', rails_root_join('domains', 'cd', 'ee', 'app', 'models', 'foo.rb'))
+
+      expect(cop.in_ee?(node)).to be(true)
+    end
+
+    it 'returns false for a node in a domain CE directory' do
+      node = build_and_parse_source('10', rails_root_join('domains', 'cd', 'app', 'models', 'foo.rb'))
+
+      expect(cop.in_ee?(node)).to be(false)
     end
   end
 
@@ -218,6 +236,18 @@ RSpec.describe RuboCop::CodeReuseHelpers, feature_category: :tooling do
         build_and_parse_source('10', rails_root_join('ee', 'app', 'models', 'foo.rb'))
 
       expect(cop.in_app_directory?(node, 'models')).to be(true)
+    end
+
+    it 'returns true for a directory in a domain app/ directory' do
+      node = build_and_parse_source('10', rails_root_join('domains', 'cd', 'ee', 'app', 'models', 'foo.rb'))
+
+      expect(cop.in_app_directory?(node, 'models')).to be(true)
+    end
+
+    it 'returns false for a directory in a domain lib/ directory' do
+      node = build_and_parse_source('10', rails_root_join('domains', 'cd', 'lib', 'models', 'foo.rb'))
+
+      expect(cop.in_app_directory?(node, 'models')).to be(false)
     end
 
     it 'returns false for a directory in the lib/ directory' do

@@ -2,6 +2,8 @@
 
 module Types
   module Projects
+    # @note No type-level authorize: TopicsResolver checks read_topic, so expose this type only through
+    # fields that check it too.
     # rubocop: disable Graphql/AuthorizeTypes
     class TopicType < BaseObject
       graphql_name 'Topic'

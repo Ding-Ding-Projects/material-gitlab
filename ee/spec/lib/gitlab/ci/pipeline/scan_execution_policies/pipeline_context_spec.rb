@@ -72,6 +72,18 @@ RSpec.describe Gitlab::Ci::Pipeline::ScanExecutionPolicies::PipelineContext, fea
     end
   end
 
+  # Scan types with preconfigured restricted variables (see
+  # Security::ScanExecutionPolicy::Config::SCAN_VARIABLES_WITH_RESTRICTED_VARIABLES)
+  # always denylist those variable keys, even when the policy action doesn't
+  # declare them explicitly.
+  def variables_override_for(scan_type, extra_exceptions = [])
+    restricted_keys = ::Security::ScanExecutionPolicy::Config::SCAN_VARIABLES_WITH_RESTRICTED_VARIABLES
+      .fetch(scan_type.to_sym, {}).keys
+    exceptions = (restricted_keys + extra_exceptions).uniq
+
+    exceptions.present? ? { allowed: true, exceptions: exceptions } : { allowed: true }
+  end
+
   describe '#has_scan_execution_policies?' do
     subject { context.has_scan_execution_policies? }
 
@@ -121,8 +133,11 @@ RSpec.describe Gitlab::Ci::Pipeline::ScanExecutionPolicies::PipelineContext, fea
       expect(actions).to match_array([
         { scan: 'dast', site_profile: 'Site Profile', scanner_profile: 'Scanner Profile',
           metadata: expected_metadata },
-        { scan: 'secret_detection', metadata: expected_metadata },
-        { scan: 'dependency_scanning', metadata: expected_metadata.merge(name: 'My policy') }
+        { scan: 'secret_detection',
+          metadata: expected_metadata.merge(variables_override: variables_override_for('secret_detection')) },
+        { scan: 'dependency_scanning',
+          metadata: expected_metadata.merge(name: 'My policy',
+            variables_override: variables_override_for('dependency_scanning')) }
       ])
     end
 
@@ -138,12 +153,15 @@ RSpec.describe Gitlab::Ci::Pipeline::ScanExecutionPolicies::PipelineContext, fea
         expect(actions).to match_array([
           { scan: 'dast', site_profile: 'Site Profile', scanner_profile: 'Scanner Profile',
             metadata: expected_metadata },
-          { scan: 'secret_detection', metadata: expected_metadata },
-          { scan: 'dependency_scanning', metadata: expected_metadata.merge(name: 'My policy') },
+          { scan: 'secret_detection',
+            metadata: expected_metadata.merge(variables_override: variables_override_for('secret_detection')) },
+          { scan: 'dependency_scanning',
+            metadata: expected_metadata.merge(name: 'My policy',
+              variables_override: variables_override_for('dependency_scanning')) },
           { scan: 'dependency_scanning', variables: { DS_ENFORCE_NEW_ANALYZER: 'true' },
             metadata: expected_metadata.merge(
               name: 'Other policy',
-              variables_override: { allowed: true, exceptions: ["DS_ENFORCE_NEW_ANALYZER"] }
+              variables_override: variables_override_for('dependency_scanning', ['DS_ENFORCE_NEW_ANALYZER'])
             ) }
         ])
       end
@@ -170,9 +188,12 @@ RSpec.describe Gitlab::Ci::Pipeline::ScanExecutionPolicies::PipelineContext, fea
         expect(actions).to match_array([
           { scan: 'dast', site_profile: 'Site Profile', scanner_profile: 'Scanner Profile',
             metadata: expected_metadata },
-          { scan: 'secret_detection', metadata: expected_metadata },
-          { scan: 'sast', metadata: expected_other_metadata },
-          { scan: 'sast_iac', metadata: expected_other_metadata }
+          { scan: 'secret_detection',
+            metadata: expected_metadata.merge(variables_override: variables_override_for('secret_detection')) },
+          { scan: 'sast',
+            metadata: expected_other_metadata.merge(variables_override: variables_override_for('sast')) },
+          { scan: 'sast_iac',
+            metadata: expected_other_metadata.merge(variables_override: variables_override_for('sast_iac')) }
         ])
       end
 
@@ -183,10 +204,14 @@ RSpec.describe Gitlab::Ci::Pipeline::ScanExecutionPolicies::PipelineContext, fea
           expect(actions).to match_array([
             { scan: 'dast', site_profile: 'Site Profile', scanner_profile: 'Scanner Profile',
               metadata: expected_metadata },
-            { scan: 'secret_detection', metadata: expected_metadata },
-            { scan: 'dependency_scanning', metadata: expected_metadata },
-            { scan: 'sast', metadata: expected_other_metadata },
-            { scan: 'sast_iac', metadata: expected_other_metadata },
+            { scan: 'secret_detection',
+              metadata: expected_metadata.merge(variables_override: variables_override_for('secret_detection')) },
+            { scan: 'dependency_scanning',
+              metadata: expected_metadata.merge(variables_override: variables_override_for('dependency_scanning')) },
+            { scan: 'sast',
+              metadata: expected_other_metadata.merge(variables_override: variables_override_for('sast')) },
+            { scan: 'sast_iac',
+              metadata: expected_other_metadata.merge(variables_override: variables_override_for('sast_iac')) },
             { scan: 'container_scanning', metadata: expected_other_metadata }
           ])
         end
@@ -215,8 +240,10 @@ RSpec.describe Gitlab::Ci::Pipeline::ScanExecutionPolicies::PipelineContext, fea
           expect(context.active_scan_execution_actions).to match_array([
             { scan: 'dast', site_profile: 'Site Profile', scanner_profile: 'Scanner Profile',
               metadata: expected_metadata },
-            { scan: 'secret_detection', metadata: expected_metadata },
-            { scan: 'dependency_scanning', metadata: expected_metadata }
+            { scan: 'secret_detection',
+              metadata: expected_metadata.merge(variables_override: variables_override_for('secret_detection')) },
+            { scan: 'dependency_scanning',
+              metadata: expected_metadata.merge(variables_override: variables_override_for('dependency_scanning')) }
           ])
         end
       end

@@ -5,14 +5,15 @@ require 'spec_helper'
 RSpec.describe Gitlab::Ci::Pipeline::Preloader, feature_category: :continuous_integration do
   let_it_be(:project) { create(:project, :repository) }
 
-  let(:stage) { double(:stage) }
-  let(:commit) { double(:commit) }
-  let(:scheduled_action) { double(:scheduled_action) }
-  let(:manual_action) { double(:manual_action) }
+  let(:stage) { instance_double(Ci::Stage) }
+  let(:commit) { instance_double(Commit) }
+  let(:scheduled_action) { instance_double(Ci::Build) }
+  let(:manual_action) { instance_double(Ci::Build) }
 
   let(:pipeline) do
-    double(:pipeline, project: project, commit: commit, stages: [stage],
-      scheduled_actions: [scheduled_action], manual_actions: [manual_action])
+    instance_double(Ci::Pipeline, id: non_existing_record_id, partition_id: ci_testing_partition_id,
+      project: project, commit: commit, stages: [stage], scheduled_actions: [scheduled_action],
+      manual_actions: [manual_action])
   end
 
   describe '.preload!' do
@@ -33,13 +34,14 @@ RSpec.describe Gitlab::Ci::Pipeline::Preloader, feature_category: :continuous_in
       end
     end
 
-    it 'preloads commit authors, number of warnings and ref commits' do
+    it 'preloads commit authors, number of warnings, ref commits and failed builds count' do
       expect(commit).to receive(:lazy_author)
       expect(pipeline).to receive(:lazy_ref_commit)
       expect(pipeline).to receive(:number_of_warnings)
       expect(stage).to receive(:number_of_warnings)
       expect(scheduled_action).to receive(:persisted_environment)
       expect(manual_action).to receive(:persisted_environment)
+      expect(Ci::Pipelines::LimitedFailedBuildsCount).to receive(:new).with(pipeline).and_call_original
 
       described_class.preload!([pipeline])
     end

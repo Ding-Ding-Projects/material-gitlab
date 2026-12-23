@@ -6,6 +6,8 @@ module Resolvers
       include DataTransferArguments
       include Gitlab::Graphql::Authorize::AuthorizeResource
 
+      authorize_granular_token permissions: :read_usage_quotas, boundary: :itself, boundary_type: :project
+
       authorizes_object!
       authorize :read_usage_quotas
 

@@ -36,21 +36,33 @@ RSpec.describe 'UserAddOnAssignmentCreate', feature_category: :seat_cost_managem
     end
   end
 
+  shared_examples 'records the seat assignment author' do
+    it 'records the signed-in user on the create version' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      versions = GitlabSubscriptions::UserAddOnAssignmentVersion
+        .where(purchase_id: add_on_purchase.id, user_id: assignee_user.id, event: 'create')
+      expect(versions.pluck(:whodunnit)).to contain_exactly(current_user.id.to_s)
+    end
+  end
+
   shared_examples 'avoids N+1 database queries' do
     it 'issues same number of queries', :request_store do
+      create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: additional_purchase, user: assignee_user)
+
       post_graphql_mutation(mutation, current_user: current_user)
-      expect(graphql_data_at(:user_add_on_assignment_create, :user, :add_on_assignments, :nodes).count).to eq 1
+      expect(graphql_data_at(:user_add_on_assignment_create, :user, :add_on_assignments, :nodes).count).to eq 2
 
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
         post_graphql_mutation(mutation, current_user: current_user)
       end
 
-      create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: additional_purchase, user: assignee_user)
+      create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: another_purchase, user: assignee_user)
 
       expect do
         post_graphql_mutation(mutation, current_user: current_user)
       end.to issue_same_number_of_queries_as(control)
-      expect(graphql_data_at(:user_add_on_assignment_create, :user, :add_on_assignments, :nodes).count).to eq 2
+      expect(graphql_data_at(:user_add_on_assignment_create, :user, :add_on_assignments, :nodes).count).to eq 3
     end
   end
 
@@ -167,11 +179,7 @@ RSpec.describe 'UserAddOnAssignmentCreate', feature_category: :seat_cost_managem
 
   let(:queried_purchase_ids) { prepare_variables([add_on_purchase_id]) }
 
-  context 'on Gitlab.com/Saas' do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  context 'on Gitlab.com/Saas', :saas_gitlab_com_subscriptions do
     let_it_be(:current_user, freeze: false) { create(:user) }
     let_it_be(:namespace, freeze: false) { create(:group) }
     let_it_be(:namespace_1, freeze: false) { create(:group) }
@@ -188,11 +196,71 @@ RSpec.describe 'UserAddOnAssignmentCreate', feature_category: :seat_cost_managem
 
     it_behaves_like 'success response'
 
+    it_behaves_like 'records the seat assignment author'
+
+    context 'when an administrator impersonates the group owner', :enable_admin_mode do
+      let_it_be(:admin) { create(:admin) }
+      let_it_be(:impersonated_owner) { create(:user, :with_namespace, owner_of: namespace) }
+
+      before do
+        stub_config_setting(impersonation_enabled: true)
+        stub_licensed_features(audit_events: true, admin_audit_log: true)
+
+        sign_in(admin)
+        post impersonate_admin_user_path(impersonated_owner)
+      end
+
+      it 'names the impersonating administrator in the audit event', :aggregate_failures do
+        events = AuditEvents::GroupAuditEvent.where(group_id: namespace.id, event_name: 'duo_seat_assigned')
+
+        expect { post_graphql_mutation(mutation) }.to change { events.count }.by(1)
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response['errors']).to be_empty
+
+        event = events.order(:id).last
+        expect(event.author_id).to eq(impersonated_owner.id)
+        expect(event.target_id).to eq(assignee_user.id)
+        expect(event.details[:custom_message]).to eq("Assigned GitLab Duo Pro seat (by #{admin.name})")
+      end
+    end
+
     it_behaves_like 'authorizing granular token permissions for GraphQL', :create_add_on_assignment do
       let(:user) { current_user }
       let(:boundary_object) { namespace }
       let(:mutation) { graphql_mutation(:user_add_on_assignment_create, input, 'errors') }
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when a granular token reads the add-on purchase of the payload' do
+      let(:user) { current_user }
+      let(:boundary_object) { namespace }
+      let(:mutation) { graphql_mutation(:user_add_on_assignment_create, input, 'errors addOnPurchase { id }') }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+      context 'when the token can assign seats and read add-on purchases' do
+        let(:pat) do
+          permissions = %i[create_add_on_assignment read_add_on_purchase].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end
+
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(boundary_object), permissions: permissions)
+        end
+
+        it 'returns the add-on purchase', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(graphql_data_at(:user_add_on_assignment_create, :add_on_purchase, :id))
+            .to eq(global_id_of(add_on_purchase).to_s)
+        end
+      end
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        :create_add_on_assignment do
+        let(:parent_data_path) { %i[user_add_on_assignment_create] }
+        let(:field_data_path) { %i[user_add_on_assignment_create add_on_purchase] }
+      end
     end
 
     context 'when user does not belong to namespace' do
@@ -279,7 +347,11 @@ RSpec.describe 'UserAddOnAssignmentCreate', feature_category: :seat_cost_managem
         create(:gitlab_subscription_add_on_purchase, add_on: add_on, namespace: namespace_1)
       end
 
-      let(:queried_purchase_ids) { prepare_variables([add_on_purchase_id, global_id_of(additional_purchase)]) }
+      let(:another_purchase) { create(:gitlab_subscription_add_on_purchase, :duo_enterprise, namespace: namespace_1) }
+
+      let(:queried_purchase_ids) do
+        prepare_variables([add_on_purchase_id, global_id_of(additional_purchase), global_id_of(another_purchase)])
+      end
 
       before_all do
         additional_purchase.namespace.add_owner(current_user)
@@ -300,6 +372,10 @@ RSpec.describe 'UserAddOnAssignmentCreate', feature_category: :seat_cost_managem
 
     it_behaves_like 'validates the query'
     it_behaves_like 'success response'
+
+    it_behaves_like 'records the seat assignment author' do
+      let(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on) }
+    end
 
     context 'with a granular token on the instance boundary', :enable_admin_mode do
       let(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on) }
@@ -326,7 +402,13 @@ RSpec.describe 'UserAddOnAssignmentCreate', feature_category: :seat_cost_managem
 
     context 'when there are multiple add-on assignments for the user' do
       let(:additional_purchase) { create(:gitlab_subscription_add_on_purchase, add_on: add_on) }
-      let(:queried_purchase_ids) { prepare_variables([add_on_purchase_id, global_id_of(additional_purchase)]) }
+      let(:another_purchase) do
+        create(:gitlab_subscription_add_on_purchase, :duo_enterprise, namespace: additional_purchase.namespace)
+      end
+
+      let(:queried_purchase_ids) do
+        prepare_variables([add_on_purchase_id, global_id_of(additional_purchase), global_id_of(another_purchase)])
+      end
 
       it_behaves_like 'avoids N+1 database queries'
     end

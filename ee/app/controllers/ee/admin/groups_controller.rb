@@ -39,7 +39,7 @@ module EE
           :approval_policies_per_configuration_limit,
           :vulnerability_management_policies_per_configuration_limit,
           :dependency_firewall_policies_per_configuration_limit,
-          { gitlab_subscription_attributes: [:hosted_plan_id] }
+          { gitlab_subscription_attributes: [:hosted_plan_name_uid] }
         ]
       end
 

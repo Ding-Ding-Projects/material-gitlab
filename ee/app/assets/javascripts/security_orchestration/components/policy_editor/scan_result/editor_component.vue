@@ -1,7 +1,7 @@
 <script>
 import { GlAlert, GlButton, GlCollapse, GlEmptyState, GlTooltipDirective } from '@gitlab/ui';
-import { setUrlFragment } from '~/lib/utils/url_utility';
-import { __, s__, n__, sprintf } from '~/locale';
+import { setUrlFragment } from '@gitlab/frontend-utils';
+import { s__, n__, sprintf } from '~/locale';
 import {
   extractPolicyContent,
   isGroup,
@@ -19,7 +19,6 @@ import {
   EDITOR_MODE_YAML,
   EDITOR_MODE_RULE,
   SECURITY_POLICY_ACTIONS,
-  PARSING_ERROR_MESSAGE,
   ACTIONS_LABEL,
   ADD_RULE_LABEL,
   RULES_LABEL,
@@ -70,21 +69,9 @@ export default {
   i18n: {
     ACTION_SECTION_DISABLE_ERROR,
     ADD_ACTION_LABEL,
-    PARSING_ERROR_MESSAGE,
     RULE_SECTION_DISABLE_ERROR,
     SETTING_SECTION_DISABLE_ERROR,
-    accordionTitle: __('Advanced'),
-    filterHeaderText: s__('SecurityOrchestration|Choose an action'),
-    notOwnerButtonText: __('Learn more'),
-    notOwnerDescription: s__(
-      'SecurityOrchestration|Merge request approval policies can only be created by project owners.',
-    ),
-    settingsTitle: s__('ScanResultPolicy|Override project approval settings'),
-    yamlPreview: s__('SecurityOrchestration|.yaml preview'),
     ACTIONS_LABEL,
-    exceedingRulesMessage: s__(
-      'SecurityOrchestration|You can add a maximum of %{rulesCount} %{rules}.',
-    ),
   },
   components: {
     ActionSection,
@@ -130,7 +117,6 @@ export default {
     },
   },
   inject: [
-    'disableScanPolicyUpdate',
     'namespaceId',
     'namespacePath',
     'namespaceType',
@@ -138,6 +124,11 @@ export default {
     'scanPolicyDocumentationPath',
   ],
   props: {
+    disableScanPolicyUpdate: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     errorSources: {
       type: Array,
       required: true,
@@ -263,10 +254,13 @@ export default {
     },
     addRuleTitle() {
       const rules = n__('rule', 'rules', this.policy.rules?.length);
-      return sprintf(this.$options.i18n.exceedingRulesMessage, {
-        rulesCount: MAX_ALLOWED_RULES_LENGTH,
-        rules,
-      });
+      return sprintf(
+        s__('SecurityOrchestration|You can add a maximum of %{rulesCount} %{rules}.'),
+        {
+          rulesCount: MAX_ALLOWED_RULES_LENGTH,
+          rules,
+        },
+      );
     },
     hasDisabledBotMessageAction() {
       return this.policy.actions?.some(
@@ -595,7 +589,7 @@ export default {
         <scan-filter-selector
           class="gl-w-full"
           :button-text="$options.i18n.ADD_ACTION_LABEL"
-          :header="$options.i18n.filterHeaderText"
+          :header="s__('SecurityOrchestration|Choose an action')"
           :custom-filter-tooltip="customFilterSelectorTooltip"
           :should-disable-filter="shouldDisableActionSelector"
           :filters="$options.ACTION_LISTBOX_ITEMS"
@@ -611,7 +605,7 @@ export default {
         data-testid="collapse-button"
         @click="toggleCollapse"
       >
-        <h4 class="gl-mr-3">{{ $options.i18n.accordionTitle }}</h4>
+        <h4 class="gl-mr-3">{{ __('Advanced') }}</h4>
       </gl-button>
       <gl-collapse v-model="isExpanded" class="gl-ml-7 gl-mt-0">
         <disabled-section
@@ -620,7 +614,7 @@ export default {
           data-testid="disabled-settings"
         >
           <template #title>
-            <h4>{{ $options.i18n.settingsTitle }}</h4>
+            <h4>{{ s__('ScanResultPolicy|Override project approval settings') }}</h4>
           </template>
 
           <settings-section :rules="policy.rules" :settings="settings" @changed="updateSettings" />
@@ -648,9 +642,13 @@ export default {
   </editor-layout>
   <gl-empty-state
     v-else
-    :description="$options.i18n.notOwnerDescription"
+    :description="
+      s__(
+        'SecurityOrchestration|Merge request approval policies can only be created by project owners.',
+      )
+    "
     :primary-button-link="documentationPath"
-    :primary-button-text="$options.i18n.notOwnerButtonText"
+    :primary-button-text="__('Learn more')"
     :svg-path="policyEditorEmptyStateSvgPath"
     :svg-height="null"
     title=""

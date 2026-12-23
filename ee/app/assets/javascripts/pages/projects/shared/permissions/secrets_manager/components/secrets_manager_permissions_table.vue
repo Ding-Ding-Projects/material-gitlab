@@ -1,14 +1,11 @@
 <script>
 import { GlAvatarLabeled, GlButton, GlTab, GlTableLite } from '@gitlab/ui';
-import { capitalize, upperFirst } from 'lodash-es';
 import { __ } from '~/locale';
-import {
-  ACCESS_LEVELS_INTEGER_TO_STRING,
-  ACCESS_LEVEL_OWNER_INTEGER,
-} from '~/access_level/constants';
+import { ACCESS_LEVEL_OWNER_INTEGER, ACCESS_LEVEL_LABELS } from '~/access_level/constants';
 import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 import {
-  PERMISSION_CATEGORY_GROUP,
+  SCOPE_ORDER,
+  SCOPE_LABELS,
   PERMISSION_CATEGORY_ROLE,
   PERMISSION_CATEGORY_USER,
 } from '../constants';
@@ -40,9 +37,6 @@ export default {
     return {};
   },
   computed: {
-    isCategoryGroup() {
-      return this.permissionCategory === PERMISSION_CATEGORY_GROUP;
-    },
     isCategoryRole() {
       return this.permissionCategory === PERMISSION_CATEGORY_ROLE;
     },
@@ -61,15 +55,6 @@ export default {
               {
                 key: 'role',
                 label: __('Role'),
-              },
-            ]
-          : []),
-        ...(this.isCategoryGroup
-          ? [
-              {
-                key: 'group',
-                label: __('Group'),
-                thClass,
               },
             ]
           : []),
@@ -111,11 +96,13 @@ export default {
         return __('Users');
       }
 
-      if (this.permissionCategory === PERMISSION_CATEGORY_GROUP) {
-        return __('Group');
-      }
-
       return __('Roles');
+    },
+    tabElements() {
+      return this.$options.tabElementsByCategory[this.permissionCategory];
+    },
+    tabLinkAttributes() {
+      return { 'data-testid': this.tabElements.tab };
     },
   },
   methods: {
@@ -127,22 +114,37 @@ export default {
       return __('Never');
     },
     formatActions(actions) {
-      return actions.map((a) => capitalize(a).split('_').join(' ')).join(', ');
+      return [...actions]
+        .filter((a) => SCOPE_LABELS[a])
+        .sort((a, b) => SCOPE_ORDER.indexOf(a) - SCOPE_ORDER.indexOf(b))
+        .map((a) => SCOPE_LABELS[a])
+        .join(', ');
     },
     formatRoleName(id) {
-      const role = ACCESS_LEVELS_INTEGER_TO_STRING[id] || '';
-      return upperFirst(role.toLowerCase());
+      return ACCESS_LEVEL_LABELS[id] || '';
     },
     isOwner(accessLevel) {
       return Number(accessLevel) === ACCESS_LEVEL_OWNER_INTEGER;
+    },
+  },
+  // The tab testid goes through title-link-attributes because gl-tabs, not
+  // gl-tab, renders the clickable nav button the E2E spec needs to target.
+  tabElementsByCategory: {
+    [PERMISSION_CATEGORY_USER]: {
+      tab: 'secrets-manager-users-tab',
+      table: 'secrets-manager-users-content',
+    },
+    [PERMISSION_CATEGORY_ROLE]: {
+      tab: 'secrets-manager-roles-tab',
+      table: 'secrets-manager-roles-content',
     },
   },
 };
 </script>
 
 <template>
-  <gl-tab :title="tableTitle">
-    <gl-table-lite :items="items" :fields="tableFields">
+  <gl-tab :title="tableTitle" :title-link-attributes="tabLinkAttributes" class="-gl-mt-px">
+    <gl-table-lite :items="items" :fields="tableFields" :data-testid="tabElements.table">
       <template
         v-if="isCategoryUser"
         #cell(user)="{
@@ -155,27 +157,11 @@ export default {
           :size="32"
           :src="user.avatarUrl"
           :label="user.username"
-          :label-link="user.webUrl"
+          :label-link="user.webPath"
           :sub-label="user.name"
         />
       </template>
-      <template
-        v-if="isCategoryGroup"
-        #cell(group)="{
-          item: {
-            principal: { group },
-          },
-        }"
-      >
-        <gl-avatar-labeled
-          :src="group.avatarUrl"
-          :size="32"
-          :entity-name="group.name"
-          :label="group.name"
-          :label-link="group.webUrl"
-        />
-      </template>
-      <template v-if="!isCategoryGroup" #cell(role)="{ item: { principal } }">
+      <template #cell(role)="{ item: { principal } }">
         <span v-if="isCategoryUser">{{ formatRoleName(principal.userRoleId) }}</span>
         <span v-if="isCategoryRole">{{ formatRoleName(principal.id) }}</span>
       </template>
@@ -191,7 +177,7 @@ export default {
           :size="32"
           :src="grantedBy.avatarUrl"
           :label="grantedBy.username"
-          :label-link="grantedBy.webUrl"
+          :label-link="grantedBy.webPath"
           :sub-label="grantedBy.name"
         />
         <span v-else>{{ __('N/A') }}</span>

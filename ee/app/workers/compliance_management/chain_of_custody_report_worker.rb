@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module ComplianceManagement
-  class ChainOfCustodyReportWorker # rubocop:disable Scalability/IdempotentWorker
+  class ChainOfCustodyReportWorker
     include ApplicationWorker
 
     version 1
@@ -10,6 +10,7 @@ module ComplianceManagement
     deduplicate :until_executed, including_scheduled: true
     data_consistency :always
     urgency :low
+    idempotent!
 
     def perform(options = {})
       options.symbolize_keys!

@@ -49,6 +49,7 @@ RSpec.describe 'Updating a Note', feature_category: :team_planning do
     it_behaves_like 'a Note mutation updates a note successfully'
     it_behaves_like 'a Note mutation update with errors'
     it_behaves_like 'a Note mutation update only with quick actions'
+    it_behaves_like 'a Note mutation when the user exceeds the edit rate limit'
 
     context 'for work item' do
       let(:noteable) { create(:work_item) }

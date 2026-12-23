@@ -3,7 +3,6 @@ import { GlButton } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapState, mapActions } from 'vuex';
 import RuleName from 'ee/approvals/components/rules/rule_name.vue';
-import { s__ } from '~/locale';
 import UserAvatarList from '~/vue_shared/components/user_avatar/user_avatar_list.vue';
 import { RULE_TYPE_ANY_APPROVER, RULE_TYPE_REGULAR } from 'ee/approvals/constants';
 
@@ -16,9 +15,6 @@ import UnconfiguredSecurityRules from 'ee/approvals/components/security_configur
 
 export default {
   name: 'ProjectRules',
-  i18n: {
-    noRulesText: s__('ApprovalRules|Define target branch approval rules for new merge requests.'),
-  },
   components: {
     GlButton,
     RuleControls,
@@ -103,7 +99,7 @@ export default {
         <unconfigured-security-rules v-if="!isBranchRulesEdit" />
 
         <p v-if="isBranchRulesEdit && !rules.length" class="gl-mb-0 gl-p-5 gl-text-subtle">
-          {{ $options.i18n.noRulesText }}
+          {{ s__('ApprovalRules|Define target branch approval rules for new merge requests.') }}
         </p>
 
         <template v-for="(rule, index) in rules">
@@ -141,7 +137,11 @@ export default {
               data-testid="approvals-table-approvals-required"
               :data-label="approvalsRequired"
             >
-              <rule-input :rule="rule" :is-branch-rules-edit="isBranchRulesEdit" />
+              <rule-input
+                :rule="rule"
+                :is-mr-edit="false"
+                :is-branch-rules-edit="isBranchRulesEdit"
+              />
             </td>
             <td
               class="!gl-whitespace-nowrap @md/panel:!gl-pl-0 @md/panel:!gl-pr-0"

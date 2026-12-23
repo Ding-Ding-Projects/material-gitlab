@@ -67,6 +67,14 @@ RSpec.describe API::SecretsManagement::AccessTokens, :gitlab_secrets_manager, fe
         expect(response).to have_gitlab_http_status(:unauthorized)
       end
 
+      it 'returns 404 when the active secrets manager stores an old root namespace' do
+        project_secrets_manager.update_column(:root_namespace_id, non_existing_record_id)
+
+        post api(path, developer)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
       it 'returns 404 when the secrets manager is not active' do
         project_secrets_manager.update_column(:status,
           SecretsManagement::BaseSecretsManager::STATUSES[:provisioning])
@@ -74,6 +82,43 @@ RSpec.describe API::SecretsManagement::AccessTokens, :gitlab_secrets_manager, fe
         post api(path, developer)
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 404 when the secrets manager does not exist' do
+        project_secrets_manager.destroy!
+
+        post api(path, developer)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 422 when token issuance fails', :aggregate_failures do
+        allow_next_instance_of(::SecretsManagement::ApiAccess::IssueTokenService) do |service|
+          allow(service).to receive(:execute).and_return(
+            ServiceResponse.error(message: 'Secrets manager is not active')
+          )
+        end
+
+        post api(path, developer)
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq('Secrets manager is not active')
+      end
+
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/633014: the activation is a Sidekiq write,
+      # so the request may read the row from a replica that has not replayed it yet.
+      it 'mints a token when the request read a manager instance that has not replayed the activation' do
+        allow(SecretsManagement::ProjectSecretsManager.load_balancer).to receive(:primary_only?).and_return(false)
+        stale = SecretsManagement::ProjectSecretsManager.find(project_secrets_manager.id)
+        stale.status = SecretsManagement::BaseSecretsManager::STATUSES[:provisioning]
+        allow_next_found_instance_of(Project) do |found_project|
+          allow(found_project).to receive(:secrets_manager).and_return(stale)
+        end
+
+        post api(path, developer)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['expires_at']).to be_present
       end
 
       context 'when the entitlement is blocked for a non-grace reason' do
@@ -99,6 +144,32 @@ RSpec.describe API::SecretsManagement::AccessTokens, :gitlab_secrets_manager, fe
           post api(path, developer)
 
           expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+
+      context 'when the entitlement is trial_eligible after the beta cutoff' do
+        before do
+          entitlement = ::SecretsManagement::Entitlement.new(state: :trial_eligible, beta_program_ended: true)
+          allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
+        end
+
+        it 'denies minting (beta cutoff blocks direct reads)' do
+          post api(path, developer)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when a trial_eligible entitlement lacks beta_program_ended' do
+        before do
+          entitlement = ::SecretsManagement::Entitlement.new(state: :trial_eligible)
+          allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
+        end
+
+        it 'denies minting (projects are gated while the root is trial_eligible)' do
+          post api(path, developer)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
         end
       end
 
@@ -178,6 +249,27 @@ RSpec.describe API::SecretsManagement::AccessTokens, :gitlab_secrets_manager, fe
         expect(response).to have_gitlab_http_status(:forbidden)
       end
 
+      it 'returns 404 when the secrets manager does not exist' do
+        group_secrets_manager.destroy!
+
+        post api(path, developer)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 422 when token issuance fails', :aggregate_failures do
+        allow_next_instance_of(::SecretsManagement::ApiAccess::IssueTokenService) do |service|
+          allow(service).to receive(:execute).and_return(
+            ServiceResponse.error(message: 'Secrets manager is not active')
+          )
+        end
+
+        post api(path, developer)
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq('Secrets manager is not active')
+      end
+
       context 'when the entitlement is blocked for a non-grace reason' do
         before do
           entitlement = ::SecretsManagement::Entitlement.new(state: :blocked, blocked_reason: :credits_exhausted)
@@ -201,6 +293,44 @@ RSpec.describe API::SecretsManagement::AccessTokens, :gitlab_secrets_manager, fe
           post api(path, developer)
 
           expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+
+      context 'when the entitlement is trial_eligible after the beta cutoff' do
+        before do
+          entitlement = ::SecretsManagement::Entitlement.new(state: :trial_eligible, beta_program_ended: true)
+          allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
+        end
+
+        it 'denies minting (beta cutoff blocks direct reads)' do
+          post api(path, developer)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when a trial_eligible entitlement lacks beta_program_ended' do
+        before do
+          entitlement = ::SecretsManagement::Entitlement.new(state: :trial_eligible)
+          allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
+        end
+
+        it 'still mints the token' do
+          post api(path, developer)
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+
+        context 'when the group is a subgroup' do
+          let_it_be(:subgroup) { create(:group, parent: group) }
+
+          let(:path) { "/groups/#{subgroup.id}/secrets_manager/access_token" }
+
+          it 'denies minting (subgroups are gated while the root is trial_eligible)' do
+            post api(path, developer)
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+          end
         end
       end
     end

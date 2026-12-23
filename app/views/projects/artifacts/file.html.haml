@@ -14,7 +14,7 @@
 
   %article.file-holder
     - blob = @entry.blob
-    .js-file-title.file-title-flex-parent
+    .js-file-title.file-title-flex-parent.gl-justify-between.gl-gap-3.gl-px-4.gl-py-3
       = render 'projects/blob/header_content', blob: blob
 
       .file-actions{ :class => "gl-hidden @sm/panel:gl-block" }

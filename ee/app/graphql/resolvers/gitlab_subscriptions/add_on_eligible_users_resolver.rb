@@ -42,6 +42,9 @@ module Resolvers
       def resolve(add_on_type:, add_on_purchase_ids:, search: nil, sort: nil, filter_by_assigned_seat: nil)
         authorize!(namespace)
 
+        add_on_purchase_id = add_on_purchase_ids.first
+        return unless purchase_belongs_to_namespace?(add_on_purchase_id)
+
         users = ::GitlabSubscriptions::AddOnEligibleUsersFinder.new(
           namespace,
           add_on_type: add_on_type,
@@ -50,7 +53,7 @@ module Resolvers
             filter_by_assigned_seat: Gitlab::Utils.to_boolean(filter_by_assigned_seat)
           },
           sort: sort,
-          add_on_purchase_id: add_on_purchase_ids.first
+          add_on_purchase_id: add_on_purchase_id
         ).execute
 
         offset_pagination(users)
@@ -64,6 +67,12 @@ module Resolvers
         return if namespace.root?
 
         raise_resource_not_available_error!("Add on eligible users can only be queried on a root namespace")
+      end
+
+      def purchase_belongs_to_namespace?(add_on_purchase_id)
+        return true if add_on_purchase_id.blank?
+
+        ::GitlabSubscriptions::AddOnPurchase.by_namespace(namespace).id_in(add_on_purchase_id).exists?
       end
     end
   end

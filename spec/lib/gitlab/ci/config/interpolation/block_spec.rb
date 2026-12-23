@@ -1,8 +1,14 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Ci::Config::Interpolation::Block, feature_category: :pipeline_composition do
+  before do
+    allow(Gitlab::Ci::Config::FeatureFlags).to receive(:enabled?)
+      .with(:ci_require_truncate_closing_parenthesis)
+      .and_return(true)
+  end
+
   subject { described_class.new(block, data, ctx) }
 
   let(:data) do
@@ -28,7 +34,6 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Block, feature_category: :pipe
   describe 'when functions are specified in the block' do
     let(:function_string1) { 'truncate(1,5)' }
     let(:data) { "inputs.data | #{function_string1}" }
-    let(:access_value) { 'abcdef' }
 
     it 'returns the modified value' do
       expect(subject).to be_valid

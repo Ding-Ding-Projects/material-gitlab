@@ -7,9 +7,11 @@ RSpec.describe WorkItems::DataSync::Widgets::Weight, feature_category: :team_pla
   let_it_be_with_reload(:work_item) { create(:work_item, weight: 3) }
   let_it_be_with_reload(:target_work_item) { create(:work_item) }
 
+  let(:params) { { operation: :move } }
+
   subject(:callback) do
     described_class.new(
-      work_item: work_item, target_work_item: target_work_item, current_user: current_user, params: {}
+      work_item: work_item, target_work_item: target_work_item, current_user: current_user, params: params
     )
   end
 
@@ -27,6 +29,14 @@ RSpec.describe WorkItems::DataSync::Widgets::Weight, feature_category: :team_pla
     context 'when target work item has weight widget' do
       it 'copies the weight data' do
         expect { callback.before_create }.to change { target_work_item.weight }.from(nil).to(3)
+      end
+
+      context 'when cloning work item' do
+        let(:params) { { operation: :clone } }
+
+        it 'copies the weight data' do
+          expect { callback.before_create }.to change { target_work_item.weight }.from(nil).to(3)
+        end
       end
     end
   end
@@ -62,6 +72,22 @@ RSpec.describe WorkItems::DataSync::Widgets::Weight, feature_category: :team_pla
           expect(target_weights_source).not_to be_nil
           expect(target_weights_source.rolled_up_weight).to eq(weights_source.rolled_up_weight)
           expect(target_weights_source.rolled_up_completed_weight).to eq(weights_source.rolled_up_completed_weight)
+        end
+
+        context 'when cloning work item' do
+          let(:params) { { operation: :clone } }
+
+          it 'does not copy the rolled up weights' do
+            expect { callback.after_create }.not_to change { target_work_item.weights_source }.from(nil)
+          end
+        end
+
+        context 'when promoting work item' do
+          let(:params) { { operation: :promote } }
+
+          it 'does not copy the rolled up weights' do
+            expect { callback.after_create }.not_to change { target_work_item.weights_source }.from(nil)
+          end
         end
       end
     end

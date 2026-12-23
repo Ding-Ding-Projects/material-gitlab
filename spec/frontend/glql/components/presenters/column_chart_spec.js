@@ -66,13 +66,17 @@ describe('ColumnChartPresenter', () => {
       });
     });
 
-    it('forwards stacked=true when displayConfig.stacked is set', () => {
-      createComponent({
-        fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_TWO_METRICS,
-        displayConfig: { stacked: true },
+    describe('when displayConfig.stacked is set', () => {
+      beforeEach(() => {
+        createComponent({
+          fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_TWO_METRICS,
+          displayConfig: { stacked: true },
+        });
       });
 
-      expect(findSingleDim().props('stacked')).toBe(true);
+      it('forwards stacked=true', () => {
+        expect(findSingleDim().props('stacked')).toBe(true);
+      });
     });
 
     it('routes to the two-dimension chart for 2 dimensions, ignoring displayConfig.stacked', () => {
@@ -103,7 +107,24 @@ describe('ColumnChartPresenter', () => {
         primaryDimension,
         secondaryDimension,
         metric,
+        maxSeries: null,
       });
+    });
+
+    it.each`
+      maxSeries    | expected
+      ${4}         | ${4}
+      ${'4'}       | ${4}
+      ${0}         | ${null}
+      ${'several'} | ${null}
+    `('forwards maxSeries $maxSeries as $expected', ({ maxSeries, expected }) => {
+      createComponent({
+        fields: MOCK_AGGREGATED_FIELDS_TWO_DIMS_ONE_METRIC,
+        data: MOCK_AGGREGATED_DATA_TWO_DIMS,
+        displayConfig: { maxSeries },
+      });
+
+      expect(findTwoDim().props('maxSeries')).toBe(expected);
     });
   });
 

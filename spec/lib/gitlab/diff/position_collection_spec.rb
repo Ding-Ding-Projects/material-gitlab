@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Diff::PositionCollection do
+RSpec.describe Gitlab::Diff::PositionCollection, feature_category: :code_review_workflow do
   let(:merge_request) { build(:merge_request) }
 
   let(:text_position) do
@@ -41,6 +41,19 @@ RSpec.describe Gitlab::Diff::PositionCollection do
 
       it 'returns no position' do
         expect(collection.unfoldable).to be_empty
+      end
+    end
+
+    context 'when a position on a changed line has a range starting on a folded line' do
+      let(:text_position) do
+        build(:text_diff_position, :added, diff_refs: diff_refs, new_line: 12, line_range: {
+          'start' => { 'type' => nil, 'old_line' => 5, 'new_line' => 5 },
+          'end' => { 'type' => 'new', 'old_line' => nil, 'new_line' => 12 }
+        })
+      end
+
+      it 'returns it as unfoldable' do
+        expect(collection.unfoldable).to match_array([text_position, folded_text_position])
       end
     end
 

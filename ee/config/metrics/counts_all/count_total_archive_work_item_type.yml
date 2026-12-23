@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_total_archive_work_item_type
 description: Count of custom work item type archive or unarchive operations
-product_group: project_management
+product_group: work_items
 product_categories:
 - team_planning
 performance_indicator_type: []

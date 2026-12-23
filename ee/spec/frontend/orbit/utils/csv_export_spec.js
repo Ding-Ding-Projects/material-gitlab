@@ -30,17 +30,25 @@ describe('downloadCsv', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalled();
   });
 
-  it('uses a custom filename when provided', () => {
-    downloadCsv([{ type: 'User', id: 1 }], 'custom.csv');
+  describe('when a filename is provided', () => {
+    beforeEach(() => {
+      downloadCsv([{ type: 'User', id: 1 }], 'custom.csv');
+    });
 
-    expect(anchorEl.download).toBe('custom.csv');
+    it('uses a custom filename', () => {
+      expect(anchorEl.download).toBe('custom.csv');
+    });
   });
 
-  it('does nothing when rows are empty', () => {
-    downloadCsv([]);
+  describe('when rows are empty', () => {
+    beforeEach(() => {
+      downloadCsv([]);
+    });
 
-    expect(createElementSpy).not.toHaveBeenCalledWith('a');
-    expect(clickSpy).not.toHaveBeenCalled();
+    it('does nothing', () => {
+      expect(createElementSpy).not.toHaveBeenCalledWith('a');
+      expect(clickSpy).not.toHaveBeenCalled();
+    });
   });
 
   it('generates correct headers from row keys', () => {

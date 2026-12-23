@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequests::ApprovalRulesApproverUser, type: :model, feature_category: :code_review_workflow do
+RSpec.describe MergeRequests::ApprovalRulesApproverUser, feature_category: :code_review_workflow do
   describe '#set_sharding_key' do
     let_it_be(:user) { create(:user) }
     let_it_be(:group) { create(:group) }

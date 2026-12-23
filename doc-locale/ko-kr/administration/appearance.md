@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Engagement
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: "로고, 파비콘, 로그인 페이지, 프로그레시브 웹 앱 설정, 시스템 메시지 및 색상 테마를 포함하여 GitLab 인스턴스 외관을 사용자 지정합니다."
 title: GitLab 외관

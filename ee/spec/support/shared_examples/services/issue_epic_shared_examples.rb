@@ -74,6 +74,7 @@ RSpec.shared_examples 'issue with epic_id parameter' do
         it_behaves_like 'internal event tracking' do
           let(:event) { Gitlab::UsageDataCounters::IssueActivityUniqueCounter::ISSUE_ADDED_TO_EPIC }
           let(:namespace) { project.namespace }
+
           subject(:service_action) { execute }
         end
       end
@@ -122,6 +123,7 @@ RSpec.shared_examples 'issue with epic_id parameter' do
         it_behaves_like 'internal event tracking' do
           let(:event) { Gitlab::UsageDataCounters::IssueActivityUniqueCounter::ISSUE_ADDED_TO_EPIC }
           let(:namespace) { project.namespace }
+
           subject(:service_action) { execute }
         end
       end

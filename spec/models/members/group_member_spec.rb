@@ -32,6 +32,37 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
         expect(described_class.of_ldap_type).to eq([group_member])
       end
     end
+
+    describe '.active_for_self_and_hierarchy' do
+      let_it_be(:parent_group) { create(:group) }
+      let_it_be(:group) { create(:group, parent: parent_group) }
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:other_group) { create(:group) }
+
+      let_it_be(:ancestor_member) { create(:group_member, source: parent_group) }
+      let_it_be(:direct_member) { create(:group_member, source: group) }
+      let_it_be(:descendant_member) { create(:group_member, source: subgroup) }
+      let_it_be(:other_group_member) { create(:group_member, source: other_group) }
+
+      let_it_be(:invited_member) { create(:group_member, :invited, source: group) }
+      let_it_be(:requested_member) { create(:group_member, :access_request, source: group) }
+      let_it_be(:blocked_user_member) { create(:group_member, :blocked, source: group) }
+      let_it_be(:minimal_access_member) { create(:group_member, :minimal_access, source: group) }
+
+      subject(:members) { described_class.active_for_self_and_hierarchy(group) }
+
+      it 'returns active members of the group, its descendants, and its ancestors' do
+        expect(members).to contain_exactly(ancestor_member, direct_member, descendant_member)
+      end
+
+      context 'when minimal_access is true' do
+        subject(:members) { described_class.active_for_self_and_hierarchy(group, minimal_access: true) }
+
+        it 'also returns Minimal Access members' do
+          expect(members).to contain_exactly(ancestor_member, direct_member, descendant_member, minimal_access_member)
+        end
+      end
+    end
   end
 
   describe '.access_level_roles' do
@@ -202,7 +233,7 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
   end
 
   describe '#real_source_type' do
-    subject { create(:group_member).real_source_type }
+    subject { build_stubbed(:group_member).real_source_type }
 
     it { is_expected.to eq 'Group' }
   end
@@ -216,6 +247,46 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
       it 'does not raise an error' do
         expect { orphaned_group_member.destroy! }.not_to raise_error
       end
+    end
+
+    context 'when the group no longer exists' do
+      let!(:group_member) do
+        create(:group_member).tap { |member| member.update_column(:source_id, non_existing_record_id) }
+      end
+
+      it 'destroys the member without executing hooks' do
+        expect(Gitlab::HookData::GroupMemberBuilder).not_to receive(:new)
+
+        expect { group_member.reload.destroy! }.to change { described_class.count }.by(-1)
+      end
+
+      it 'keeps the global notification setting of the user' do
+        global_setting = group_member.user.global_notification_setting
+
+        group_member.reload.destroy!
+
+        expect(NotificationSetting.exists?(global_setting.id)).to be(true)
+      end
+    end
+  end
+
+  describe '#hook_prerequisites_met?' do
+    let_it_be_with_reload(:group_member) { create(:group_member) }
+
+    it 'returns true when the user and the group exist' do
+      expect(group_member.hook_prerequisites_met?).to be(true)
+    end
+
+    it 'returns false when the group no longer exists' do
+      group_member.update_column(:source_id, non_existing_record_id)
+
+      expect(group_member.reload.hook_prerequisites_met?).to be(false)
+    end
+
+    it 'returns false when the user no longer exists' do
+      group_member.update_column(:user_id, nil)
+
+      expect(group_member.reload.hook_prerequisites_met?).to be(false)
     end
   end
 
@@ -308,6 +379,25 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
   end
 
   describe 'refresh_member_authorized_projects' do
+    context 'when the refresh queue replaces the membership refreshes' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:group) { create(:group) }
+
+      before do
+        stub_feature_flags(authz_refresh_sidekiq_memberships: false)
+      end
+
+      it 'leaves the refresh to the refresh event its trigger queues, keeping the user on the primary' do
+        expect(AuthorizedProjectsWorker).not_to receive(:new)
+        expect(::User.sticking).to receive(:bulk_stick).with(:user, [user.id])
+
+        group.add_developer(user)
+
+        expect(Authz::ProjectAuthorizations::RefreshEvent.status_pending
+          .where(target_type: :user_in_group, target_id: user.id, scope_id: group.id)).to exist
+      end
+    end
+
     context 'when importing' do
       it 'does not refresh' do
         expect(UserProjectAccessChangedService).not_to receive(:new)
@@ -330,47 +420,6 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
 
       it 'does not recalculate authorizations' do
         expect(AuthorizedProjectsWorker).not_to receive(:new)
-
-        member.save!
-      end
-
-      it 'recalculates authorizations when the group has a project' do
-        create(:project, group: group)
-
-        expect_next_instance_of(AuthorizedProjectsWorker) do |worker|
-          expect(worker).to receive(:perform).with(user.id)
-        end
-
-        member.save!
-      end
-
-      it 'recalculates authorizations when a subgroup has a project' do
-        subgroup = create(:group, parent: group)
-        create(:project, group: subgroup)
-
-        expect_next_instance_of(AuthorizedProjectsWorker) do |worker|
-          expect(worker).to receive(:perform).with(user.id)
-        end
-
-        member.save!
-      end
-
-      it 'recalculates authorizations when the group has an inbound group share' do
-        create(:group_group_link, shared_with_group: group)
-
-        expect_next_instance_of(AuthorizedProjectsWorker) do |worker|
-          expect(worker).to receive(:perform).with(user.id)
-        end
-
-        member.save!
-      end
-
-      it 'recalculates authorizations when the group has an inbound project share' do
-        create(:project_group_link, group: group)
-
-        expect_next_instance_of(AuthorizedProjectsWorker) do |worker|
-          expect(worker).to receive(:perform).with(user.id)
-        end
 
         member.save!
       end
@@ -423,9 +472,9 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
       let(:action) { group.add_member(user, Gitlab::Access::GUEST) }
 
       it 'changes access level' do
-        expect { action }.to change { user.can?(:read_project, project_a) }.from(false).to(true)
-          .and change { user.can?(:read_project, project_b) }.from(false).to(true)
-          .and change { user.can?(:read_project, project_c) }.from(false).to(true)
+        expect { action }.to change { Ability.allowed?(user, :read_project, project_a) }.from(false).to(true)
+          .and change { Ability.allowed?(user, :read_project, project_b) }.from(false).to(true)
+          .and change { Ability.allowed?(user, :read_project, project_c) }.from(false).to(true)
       end
 
       it_behaves_like 'calls AuthorizedProjectsWorker inline to recalculate authorizations'
@@ -439,9 +488,9 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
       let(:action) { group.members.find_by(user: user).update!(access_level: Gitlab::Access::DEVELOPER) }
 
       it 'changes access level' do
-        expect { action }.to change { user.can?(:push_code, project_a) }.from(false).to(true)
-          .and change { user.can?(:push_code, project_b) }.from(false).to(true)
-          .and change { user.can?(:push_code, project_c) }.from(false).to(true)
+        expect { action }.to change { Ability.allowed?(user, :push_code, project_a) }.from(false).to(true)
+          .and change { Ability.allowed?(user, :push_code, project_b) }.from(false).to(true)
+          .and change { Ability.allowed?(user, :push_code, project_c) }.from(false).to(true)
       end
 
       it_behaves_like 'calls AuthorizedProjectsWorker inline to recalculate authorizations'
@@ -455,9 +504,9 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
       let(:action) { group.members.find_by(user: user).destroy! }
 
       it 'changes access level' do
-        expect { action }.to change { user.can?(:read_project, project_a) }.from(true).to(false)
-          .and change { user.can?(:read_project, project_b) }.from(true).to(false)
-          .and change { user.can?(:read_project, project_c) }.from(true).to(false)
+        expect { action }.to change { Ability.allowed?(user, :read_project, project_a) }.from(true).to(false)
+          .and change { Ability.allowed?(user, :read_project, project_b) }.from(true).to(false)
+          .and change { Ability.allowed?(user, :read_project, project_c) }.from(true).to(false)
       end
 
       it_behaves_like 'calls AuthorizedProjectsWorker inline to recalculate authorizations'

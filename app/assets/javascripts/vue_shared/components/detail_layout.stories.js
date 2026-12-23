@@ -143,6 +143,101 @@ Loading.args = {
   loading: true,
 };
 
+export const LoadingWithHeaderSkeleton = Template.bind({});
+LoadingWithHeaderSkeleton.args = {
+  heading: '',
+  description: '',
+  loading: true,
+};
+LoadingWithHeaderSkeleton.parameters = {
+  docs: {
+    description: {
+      story:
+        'While loading, the heading and description areas show skeletons when the page provides no prop or slot for them.',
+    },
+  },
+};
+
+export const LoadingWithSlots = WithSlots.bind({});
+LoadingWithSlots.args = {
+  loading: true,
+};
+LoadingWithSlots.parameters = {
+  docs: {
+    description: {
+      story: 'The skeleton only renders regions for the slots the page uses.',
+    },
+  },
+};
+
+export const LoadingWithCustomLoadingSlot = (args, { argTypes }) => ({
+  components: { DetailLayout },
+  props: Object.keys(argTypes),
+  template: `
+    <detail-layout v-bind="$props">
+      <template #loading>
+        <p>Custom loading state.</p>
+      </template>
+      <p>Detail layout default slot.</p>
+    </detail-layout>
+  `,
+});
+LoadingWithCustomLoadingSlot.args = {
+  heading: 'Page Title',
+  description: 'This is a page description',
+  loading: true,
+};
+
+export const WithSidebarToggle = (args, { argTypes }) => ({
+  components: { DetailLayout },
+  props: Object.keys(argTypes),
+  data() {
+    return { showSidebar: true };
+  },
+  // The toggle mounts into the panel header, so the story renders a minimal paneled view.
+  template: `
+    <div class="js-paneled-view gl-@container/panel">
+      <div class="gl-flex gl-justify-end gl-py-3">
+        <div class="js-panel-actions-trailing-portal-target"></div>
+      </div>
+      <detail-layout
+        v-bind="$props"
+        sidebar-toggle
+        :show-sidebar="showSidebar"
+        @toggle-sidebar="showSidebar = $event"
+      >
+        <template #sidebar>
+          <div class="gl-w-full gl-bg-strong gl-p-5" style="height: 512px;">
+            Detail layout sidebar slot.
+          </div>
+        </template>
+        <div class="gl-w-full gl-bg-strong gl-p-5" style="height: 512px;">
+          Detail layout default slot.
+        </div>
+      </detail-layout>
+    </div>
+  `,
+});
+WithSidebarToggle.args = {
+  heading: 'Page Title',
+  keepSidebarWhenStacked: false,
+};
+WithSidebarToggle.argTypes = {
+  keepSidebarWhenStacked: {
+    control: 'boolean',
+    description:
+      'Keep the sidebar shown when it stacks under the content on narrow panels, and hide the toggle there.',
+  },
+};
+WithSidebarToggle.parameters = {
+  docs: {
+    description: {
+      story:
+        'With `sidebar-toggle`, the layout adds a show/hide sidebar button to the panel header actions and emits `toggle-sidebar`. The page owns the state through `show-sidebar`. A hidden sidebar collapses its column, and fades in when shown again.',
+    },
+  },
+};
+
 export const PageHeadingSrOnly = Template.bind({});
 PageHeadingSrOnly.args = {
   heading: 'Page Title present for screen readers but not visible to sighted users',
@@ -151,7 +246,7 @@ PageHeadingSrOnly.args = {
 
 export default {
   component: DetailLayout,
-  title: 'vue_shared/layouts/detail_layout',
+  title: 'vue_shared/components/detail_layout',
   argTypes: {
     heading: {
       control: 'text',
@@ -161,6 +256,8 @@ export default {
     },
     loading: {
       control: 'boolean',
+      description:
+        'Show skeleton placeholders instead of the content. A custom #loading slot replaces them.',
     },
     pageHeadingSrOnly: {
       control: 'boolean',

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 module DiffHelper
+  DIFF_METADATA_ACTIONS = %w[diffs_metadata diff_files_metadata diffs_stats].freeze
+
   def mark_inline_diffs(old_line, new_line)
     old_diffs, new_diffs = Gitlab::Diff::InlineDiff.new(old_line, new_line).inline_diffs
 
@@ -31,16 +33,21 @@ module DiffHelper
     options = { ignore_whitespace_change: hide_whitespace?, expanded: diffs_expanded?, use_extra_viewer_as_main: true }
 
     if action_name == 'diff_for_path' || action_name == 'diff_by_file_hash'
+      diff_params = params.permit(:old_path, :new_path, :file_identifier)
+
       options[:expanded] = true
-      options[:paths] = params.values_at(:old_path, :new_path)
+      options[:paths] = diff_params.values_at(:old_path, :new_path)
       options[:use_extra_viewer_as_main] = false
 
-      if params[:file_identifier]&.include?('.ipynb')
+      if diff_params[:file_identifier]&.include?('.ipynb')
         options[:max_patch_bytes_for_file_extension] = {
           '.ipynb' => 1.megabyte
         }
       end
     end
+
+    # These responses have no diff lines; unrendered notebooks report the raw .ipynb line counts.
+    options[:use_extra_viewer_as_main] = false if DIFF_METADATA_ACTIONS.include?(action_name)
 
     options
   end
@@ -178,12 +185,15 @@ module DiffHelper
   end
 
   def diff_file_blob_raw_url(diff_file, only_path: false)
+    return if diff_file.path_traversal?
+
     project_raw_url(@project, tree_join(diff_file.content_sha, diff_file.file_path), only_path: only_path)
   end
 
   def diff_file_old_blob_raw_url(diff_file, only_path: false)
     sha = diff_file.old_content_sha
     return unless sha
+    return if diff_file.path_traversal?
 
     project_raw_url(@project, tree_join(diff_file.old_content_sha, diff_file.old_path), only_path: only_path)
   end
@@ -197,8 +207,12 @@ module DiffHelper
   end
 
   def diff_file_html_data(project, diff_file_path, diff_commit_id)
+    blob_diff_path = unless Gitlab::PathTraversal.path_traversal?(diff_file_path)
+                       project_blob_diff_path(project, tree_join(diff_commit_id, diff_file_path))
+                     end
+
     {
-      blob_diff_path: project_blob_diff_path(project, tree_join(diff_commit_id, diff_file_path)),
+      blob_diff_path: blob_diff_path,
       view: diff_view
     }
   end
@@ -354,15 +368,6 @@ module DiffHelper
     end
   end
 
-  def commit_diff_whitespace_link(project, commit, options)
-    url = project_commit_path(project, commit.id, params_with_whitespace)
-    toggle_whitespace_link(url, options)
-  end
-
-  def commit_diff_whitespace_url(project, commit)
-    project_commit_path(project, commit.id, params_with_whitespace)
-  end
-
   def diff_compare_whitespace_link(project, from, to, options)
     url = project_compare_path(project, from, to, params_with_whitespace)
     toggle_whitespace_link(url, options)
@@ -373,7 +378,7 @@ module DiffHelper
     link_button_to toggle_text, url, class: options[:class]
   end
 
-  def code_navigation_path(diffs)
+  def code_navigation_path(_diffs)
     Gitlab::CodeNavigationPath.new(merge_request.project, merge_request.diff_head_sha)
   end
 

@@ -49,18 +49,18 @@ RSpec.describe 'Group elastic search', :js, :elastic, :disable_rate_limiter,
       # blobs
       submit_search('def')
       select_search_scope('Code')
-      expect(page).to have_selector('.file-content .code')
+      expect(page).to have_css('.file-content .code')
       expect(page).to have_button('Copy file path')
 
       # commits
       submit_search('add')
       select_search_scope('Commits')
-      expect(page).to have_selector('.commit-list > .commit')
+      expect(page).to have_css('.commit-list > .commit')
 
       # wikis
       submit_search('term')
       select_search_scope('Wiki')
-      expect(page).to have_selector('.search-result-row .description', text: 'term').twice
+      expect(page).to have_css('.search-result-row .description', text: 'term').twice
       expect(page).to have_link('test').twice
     end
   end
@@ -96,7 +96,7 @@ RSpec.describe 'Group elastic search', :js, :elastic, :disable_rate_limiter,
   end
 end
 
-RSpec.describe 'Group elastic search redactions', feature_category: :global_search do
+RSpec.describe 'Group elastic search redactions', :elastic_delete_by_query, feature_category: :global_search do
   it_behaves_like 'a redacted search results page' do
     let(:search_path) { group_path(public_group) }
   end

@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Set up Postfix for incoming email
 description: Configure Postfix for incoming email.
 ---
@@ -145,7 +145,7 @@ Courier, which we install later to add IMAP authentication, requires mailboxes t
 1. Restart Postfix:
 
    ```shell
-   sudo /etc/init.d/postfix restart
+   sudo systemctl restart postfix
    ```
 
 1. Test the new setup:
@@ -172,12 +172,6 @@ Courier, which we install later to add IMAP authentication, requires mailboxes t
       q
       ```
 
-   If `mail` returns an error `Maildir: Is a directory` then your
-   version of `mail` doesn't support Maildir style mailboxes. Install
-   `heirloom-mailx` by running `sudo apt-get install heirloom-mailx`. Then,
-   try the previous steps again, substituting `heirloom-mailx` for the `mail`
-   command.
-
 1. Sign out of the `incoming` account, and go back to being `root`:
 
    ```shell
@@ -195,22 +189,19 @@ Courier, which we install later to add IMAP authentication, requires mailboxes t
    Ubuntu 24.04 doesn't have the `courier-imap` package. For more information, see
    [Ubuntu bug 2071662](https://bugs.launchpad.net/ubuntu/+source/courier/+bug/2071662).
 
-   After installing `courier-imap`, start `imapd`:
+1. The package starts the `courier-imap` and `courier-authdaemon` services,
+   and enables them at boot.
+   Check that both are running:
 
    ```shell
-   imapd start
+   sudo systemctl status courier-imap courier-authdaemon
    ```
 
-1. The `courier-authdaemon` isn't started after installation. Without it, IMAP authentication fails:
+   Without `courier-authdaemon`, IMAP authentication fails.
+   If either service isn't running, start it and enable it at boot:
 
    ```shell
-   sudo service courier-authdaemon start
-   ```
-
-   You can also configure `courier-authdaemon` to start on boot:
-
-   ```shell
-   sudo systemctl enable courier-authdaemon
+   sudo systemctl enable --now courier-imap courier-authdaemon
    ```
 
 ## Configure Postfix to receive email from the internet
@@ -244,7 +235,7 @@ Courier, which we install later to add IMAP authentication, requires mailboxes t
 1. Restart Postfix:
 
    ```shell
-   sudo service postfix restart
+   sudo systemctl restart postfix
    ```
 
 ## Test the final setup

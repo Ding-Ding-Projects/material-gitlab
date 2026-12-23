@@ -68,18 +68,22 @@ describe('workspaces/common/components/workspaces_list/monitor_terminating_works
       mockApollo = null;
     });
 
-    it('does not show toast when no workspace terminated', () => {
+    it('does not show toast before the workspace is terminated', () => {
       expect($toast.show).toHaveBeenCalledTimes(0);
     });
 
-    it('shows toast when workspace is successfully terminated', async () => {
-      await advanceToNextFetch();
-      await waitForPromises();
+    describe('when workspace is successfully terminated', () => {
+      beforeEach(async () => {
+        await advanceToNextFetch();
+        await waitForPromises();
+      });
 
-      expect($toast.show).toHaveBeenCalledTimes(1);
-      expect($toast.show).toHaveBeenCalledWith(
-        `${mockTerminatedWorkspaceStateResult.data.workspace.name} has been terminated.`,
-      );
+      it('shows toast', () => {
+        expect($toast.show).toHaveBeenCalledTimes(1);
+        expect($toast.show).toHaveBeenCalledWith(
+          `${mockTerminatedWorkspaceStateResult.data.workspace.name} has been terminated.`,
+        );
+      });
     });
   });
 });

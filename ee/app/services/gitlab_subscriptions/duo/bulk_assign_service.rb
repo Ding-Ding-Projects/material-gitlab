@@ -19,7 +19,7 @@ module GitlabSubscriptions
       end
 
       def execute
-        return invalid_add_on unless GitlabSubscriptions::AddOn::DUO_ADD_ONS.include?(duo_type)
+        return invalid_add_on unless GitlabSubscriptions::SystemDefined::AddOn::DUO_ADD_ONS.include?(duo_type)
 
         ineligible_user_ids = user_ids - eligible_user_ids
 

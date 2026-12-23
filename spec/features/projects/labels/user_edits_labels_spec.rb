@@ -9,8 +9,11 @@ RSpec.describe "User edits labels", feature_category: :team_planning do
   let_it_be(:label) { create(:label, project: project) }
   let_it_be(:user) { create(:user) }
 
-  before do
+  before_all do
     project.add_maintainer(user)
+  end
+
+  before do
     sign_in(user)
 
     visit edit_project_label_path(project, label)
@@ -23,7 +26,7 @@ RSpec.describe "User edits labels", feature_category: :team_planning do
     click_button('Save changes')
 
     page.within('.other-labels .manage-labels-list') do
-      expect(page).to have_content(new_title).and have_no_content(label.title)
+      expect(page).to have_text(new_title).and have_no_text(label.title)
     end
   end
 
@@ -35,12 +38,12 @@ RSpec.describe "User edits labels", feature_category: :team_planning do
     click_button 'Delete'
 
     within_modal do
-      expect(page).to have_content("#{label.title} will be permanently deleted from #{project.name}. This cannot be undone.")
+      expect(page).to have_text("#{label.title} will be permanently deleted from #{project.name}. This cannot be undone.")
 
       click_link 'Delete label'
     end
 
-    expect(page).to have_content("#{label.title} was removed").and have_no_content("#{label.title}</span>")
+    expect(page).to have_text("#{label.title} was removed").and have_no_css("#project_label_#{label.id}")
   end
 
   describe 'lock_on_merge' do

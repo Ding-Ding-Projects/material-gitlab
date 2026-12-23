@@ -1,4 +1,4 @@
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { DUO_HEALTH_CHECK_CATEGORIES } from './constants';
 
 export const probesByCategory = (probes) => {
@@ -17,7 +17,6 @@ export const parseProvideData = (el) => {
   const {
     fullPath,
     groupId,
-    duoProTrialHref,
     addDuoProHref,
     duoProBulkUserAssignmentAvailable,
     isFreeNamespace,
@@ -53,7 +52,6 @@ export const parseProvideData = (el) => {
   return {
     fullPath,
     groupId: parseInt(groupId, 10),
-    duoProTrialHref,
     duoAddOnIsTrial: parseBoolean(duoAddOnIsTrial),
     duoAddOnStartDate,
     duoAddOnEndDate,

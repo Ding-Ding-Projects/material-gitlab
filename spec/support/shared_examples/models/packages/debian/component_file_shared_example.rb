@@ -3,27 +3,87 @@
 require 'spec_helper'
 
 RSpec.shared_examples 'Debian Component File' do |container_type, can_freeze|
-  let_it_be(:container1, freeze: can_freeze) { create(container_type) } # rubocop:disable Rails/SaveBang
-  let_it_be(:container2, freeze: can_freeze) { create(container_type) } # rubocop:disable Rails/SaveBang
-  let_it_be(:distribution1, freeze: can_freeze) { create("debian_#{container_type}_distribution", container: container1) }
-  let_it_be(:distribution2, freeze: can_freeze) { create("debian_#{container_type}_distribution", container: container2) }
-  let_it_be(:architecture1_1, freeze: can_freeze) { create("debian_#{container_type}_architecture", distribution: distribution1) }
-  let_it_be(:architecture1_2, freeze: can_freeze) { create("debian_#{container_type}_architecture", distribution: distribution1) }
-  let_it_be(:architecture2_1, freeze: can_freeze) { create("debian_#{container_type}_architecture", distribution: distribution2) }
-  let_it_be(:architecture2_2, freeze: can_freeze) { create("debian_#{container_type}_architecture", distribution: distribution2) }
-  let_it_be(:component1_1, freeze: can_freeze) { create("debian_#{container_type}_component", distribution: distribution1) }
-  let_it_be(:component1_2, freeze: can_freeze) { create("debian_#{container_type}_component", distribution: distribution1) }
-  let_it_be(:component2_1, freeze: can_freeze) { create("debian_#{container_type}_component", distribution: distribution2) }
-  let_it_be(:component2_2, freeze: can_freeze) { create("debian_#{container_type}_component", distribution: distribution2) }
+  let_it_be(:container1, freeze: can_freeze) { create(container_type) } # rubocop:disable Rails/SaveBang -- Factory name, not a model save
+  let_it_be(:container2, freeze: can_freeze) { create(container_type) } # rubocop:disable Rails/SaveBang -- Factory name, not a model save
+  let_it_be(:distribution1, freeze: can_freeze) do
+    create("debian_#{container_type}_distribution", container: container1)
+  end
 
-  let_it_be_with_refind(:component_file_with_architecture) { create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1) }
-  let_it_be(:component_file_other_architecture, freeze: can_freeze) { create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_2) }
-  let_it_be(:component_file_other_component, freeze: can_freeze) { create("debian_#{container_type}_component_file", component: component1_2, architecture: architecture1_1) }
-  let_it_be(:component_file_other_compression_type, freeze: can_freeze) { create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1, compression_type: :xz) }
-  let_it_be(:component_file_other_file_sha256, freeze: can_freeze) { create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1, file_sha256: 'other_sha256') }
-  let_it_be(:component_file_other_container, freeze: can_freeze) { create("debian_#{container_type}_component_file", component: component2_1, architecture: architecture2_1) }
-  let_it_be_with_refind(:component_file_with_file_type_sources) { create("debian_#{container_type}_component_file", :sources, component: component1_1) }
-  let_it_be(:component_file_with_file_type_di_packages, freeze: can_freeze) { create("debian_#{container_type}_component_file", :di_packages, component: component1_1, architecture: architecture1_1) }
+  let_it_be(:distribution2, freeze: can_freeze) do
+    create("debian_#{container_type}_distribution", container: container2)
+  end
+
+  let_it_be(:architecture1_1, freeze: can_freeze) do
+    create("debian_#{container_type}_architecture", distribution: distribution1)
+  end
+
+  let_it_be(:architecture1_2, freeze: can_freeze) do
+    create("debian_#{container_type}_architecture", distribution: distribution1)
+  end
+
+  let_it_be(:architecture2_1, freeze: can_freeze) do
+    create("debian_#{container_type}_architecture", distribution: distribution2)
+  end
+
+  let_it_be(:architecture2_2, freeze: can_freeze) do
+    create("debian_#{container_type}_architecture", distribution: distribution2)
+  end
+
+  let_it_be(:component1_1, freeze: can_freeze) do
+    create("debian_#{container_type}_component", distribution: distribution1)
+  end
+
+  let_it_be(:component1_2, freeze: can_freeze) do
+    create("debian_#{container_type}_component", distribution: distribution1)
+  end
+
+  let_it_be(:component2_1, freeze: can_freeze) do
+    create("debian_#{container_type}_component", distribution: distribution2)
+  end
+
+  let_it_be(:component2_2, freeze: can_freeze) do
+    create("debian_#{container_type}_component", distribution: distribution2)
+  end
+
+  let_it_be_with_refind(:component_file_with_architecture) do
+    create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1)
+  end
+
+  let_it_be(:component_file_other_architecture, freeze: can_freeze) do
+    create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_2)
+  end
+
+  let_it_be(:component_file_other_component, freeze: can_freeze) do
+    create("debian_#{container_type}_component_file", component: component1_2, architecture: architecture1_1)
+  end
+
+  let_it_be(:component_file_other_compression_type, freeze: can_freeze) do
+    create(
+      "debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1,
+      compression_type: :xz
+    )
+  end
+
+  let_it_be(:component_file_other_file_sha256, freeze: can_freeze) do
+    create(
+      "debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1,
+      file_sha256: 'other_sha256'
+    )
+  end
+
+  let_it_be(:component_file_other_container, freeze: can_freeze) do
+    create("debian_#{container_type}_component_file", component: component2_1, architecture: architecture2_1)
+  end
+
+  let_it_be_with_refind(:component_file_with_file_type_sources) do
+    create("debian_#{container_type}_component_file", :sources, component: component1_1)
+  end
+
+  let_it_be(:component_file_with_file_type_di_packages, freeze: can_freeze) do
+    create(
+      "debian_#{container_type}_component_file", :di_packages, component: component1_1, architecture: architecture1_1
+    )
+  end
 
   subject { component_file_with_architecture }
 
@@ -160,9 +220,26 @@ RSpec.shared_examples 'Debian Component File' do |container_type, can_freeze|
     end
 
     describe '.updated_before' do
-      let_it_be(:component_file1, freeze: false) { create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1, updated_at: 4.hours.ago) }
-      let_it_be(:component_file2, freeze: false) { create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1, updated_at: 3.hours.ago) }
-      let_it_be(:component_file3, freeze: false) { create("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1, updated_at: 1.hour.ago) }
+      let_it_be(:component_file1, freeze: false) do
+        create(
+          "debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1,
+          updated_at: 4.hours.ago
+        )
+      end
+
+      let_it_be(:component_file2, freeze: false) do
+        create(
+          "debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1,
+          updated_at: 3.hours.ago
+        )
+      end
+
+      let_it_be(:component_file3, freeze: false) do
+        create(
+          "debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1,
+          updated_at: 1.hour.ago
+        )
+      end
 
       subject { described_class.updated_before(2.hours.ago) }
 
@@ -173,7 +250,11 @@ RSpec.shared_examples 'Debian Component File' do |container_type, can_freeze|
   end
 
   describe 'callbacks' do
-    let(:component_file) { build("debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1, size: nil) }
+    let(:component_file) do
+      build(
+        "debian_#{container_type}_component_file", component: component1_1, architecture: architecture1_1, size: nil
+      )
+    end
 
     subject { component_file.save! }
 

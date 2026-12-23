@@ -65,6 +65,13 @@ export default {
         ...tabs,
       ];
     },
+    activeTabIndex() {
+      // Fall back to "All" when the runner type has no tab
+      return Math.max(
+        this.tabs.findIndex(({ runnerType = null }) => runnerType === this.value.runnerType),
+        0,
+      );
+    },
   },
   methods: {
     onTabSelected(runnerType) {
@@ -73,9 +80,6 @@ export default {
         runnerType,
         pagination: { page: 1 },
       });
-    },
-    isTabActive(runnerType = null) {
-      return runnerType === this.value.runnerType;
     },
     tabBadgeCountVariables(runnerType) {
       return { ...this.countVariables, type: runnerType };
@@ -101,17 +105,13 @@ export default {
 </script>
 <template>
   <gl-tabs
+    :value="activeTabIndex"
     class="gl-w-full"
     content-class="gl-hidden"
     nav-class="!gl-border-none"
     data-testid="runner-type-tabs"
   >
-    <gl-tab
-      v-for="tab in tabs"
-      :key="`${tab.runnerType}`"
-      :active="isTabActive(tab.runnerType)"
-      @click="onTabSelected(tab.runnerType)"
-    >
+    <gl-tab v-for="tab in tabs" :key="`${tab.runnerType}`" @click="onTabSelected(tab.runnerType)">
       <template #title>
         {{ tab.title }}
         <runner-count

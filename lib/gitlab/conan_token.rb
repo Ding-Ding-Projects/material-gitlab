@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
-# The Conan client uses a JWT for authenticating with remotes.
-# This class encodes and decodes a user's personal access token or
-# CI_JOB_TOKEN into a JWT that is used by the Conan client to
+# The Conan client uses a JWT for authenticating with remotes. This class encodes and decodes
+# a user's personal access token or CI_JOB_TOKEN into the JWT the Conan client uses to
 # authenticate with GitLab
 
 module Gitlab
@@ -40,8 +39,8 @@ module Gitlab
 
       private
 
-      # All signing keys are tried on decode so tokens signed with a previous
-      # key still verify after a key rotation.
+      # @note All signing keys are tried on decode so tokens signed with a previous key still verify
+      #   after a key rotation.
       def decryption_secrets
         ::Packages::Conan::JwtSigningKey.all_secret_keys.map { |key| hmac_secret(key) }
       end

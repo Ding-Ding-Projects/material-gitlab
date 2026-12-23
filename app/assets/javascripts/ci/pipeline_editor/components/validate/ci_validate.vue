@@ -5,7 +5,6 @@ import {
   GlLoadingIcon,
   GlLink,
   GlTooltip,
-  GlTooltipDirective,
   GlSprintf,
   GlEmptyState,
 } from '@gitlab/ui';
@@ -65,9 +64,6 @@ export default {
     ValidatePipelinePopover,
     HelpIcon,
     BranchSelector,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [Tracking.mixin()],
   inject: ['ciConfigPath', 'ciLintPath', 'projectFullPath'],

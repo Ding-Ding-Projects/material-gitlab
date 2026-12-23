@@ -66,7 +66,9 @@ RSpec.describe 'Getting contributedProjects of the user', feature_category: :gro
         post_graphql(query, current_user: current_user)
       end
 
-      custom_ability_queries = recorder.occurrences_starting_with(/.*custom_permissions.*/)
+      custom_ability_queries = recorder.occurrences_starting_with(
+        'SELECT "member_roles"."id", "member_roles"."permissions" FROM "member_roles"'
+      )
 
       expect(custom_ability_queries.values.sum).to eq(1)
     end

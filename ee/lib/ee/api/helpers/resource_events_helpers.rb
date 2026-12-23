@@ -13,7 +13,7 @@ module EE
           override :eventable_types
           def eventable_types
             super.merge!(
-              ::Epic => { feature_category: :portfolio_management, id_field: 'ID' }
+              ::Epic => { feature_category: :portfolio_management, id_field: 'ID', tier: :premium }
             )
           end
         end

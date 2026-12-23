@@ -7,9 +7,9 @@ describe('MissingPolicyYamlBanner', () => {
 
   const policyYamlPath = 'path/to/policy.yml';
 
-  const createComponent = () => {
+  const createComponent = ({ assignedPolicyProject = { policyYamlPath } } = {}) => {
     wrapper = shallowMount(MissingPolicyYamlBanner, {
-      provide: { assignedPolicyProject: { policyYamlPath } },
+      provide: { assignedPolicyProject },
       stubs: { GlSprintf },
     });
   };
@@ -28,5 +28,12 @@ describe('MissingPolicyYamlBanner', () => {
       'The linked security policy project does not contain a policy.yml file. Merge the policy changes to create the file, or add it manually.',
     );
     expect(findGlLink().props('href')).toBe(policyYamlPath);
+  });
+
+  it('renders the file name without a link for an unreadable policy project', () => {
+    createComponent({ assignedPolicyProject: { linkedButUnreadable: true } });
+
+    expect(findGlLink().exists()).toBe(false);
+    expect(findAlert().text()).toContain('policy.yml');
   });
 });

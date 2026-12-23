@@ -36,15 +36,23 @@ export default {
   emits: ['reset', 'save', 'test'],
   computed: {
     ...mapState(useIntegrationForm, ['propsSource', 'customState']),
-    isInstanceOrGroupLevel() {
+    isInstanceGroupOrOrganizationLevel() {
       return (
         this.customState.integrationLevel === integrationLevels.INSTANCE ||
-        this.customState.integrationLevel === integrationLevels.GROUP
+        this.customState.integrationLevel === integrationLevels.GROUP ||
+        this.customState.integrationLevel === integrationLevels.ORGANIZATION
       );
+    },
+    // A missing value counts as propagated, so only an explicit `false` changes the form.
+    isPropagatable() {
+      return this.propsSource.propagatable !== false;
+    },
+    showSaveConfirmation() {
+      return this.isInstanceGroupOrOrganizationLevel && this.isPropagatable;
     },
     showResetButton() {
       return (
-        this.isInstanceOrGroupLevel &&
+        this.isInstanceGroupOrOrganizationLevel &&
         this.propsSource.resetPath &&
         this.propsSource.manualActivation
       );
@@ -72,7 +80,7 @@ export default {
 <template>
   <section class="gl-flex gl-flex-wrap gl-justify-between gl-gap-3">
     <div class="gl-flex gl-flex-wrap gl-gap-3">
-      <template v-if="isInstanceOrGroupLevel">
+      <template v-if="showSaveConfirmation">
         <gl-button
           v-gl-modal.confirmSaveIntegration
           category="primary"
@@ -127,7 +135,7 @@ export default {
         {{ __('Reset') }}
       </gl-button>
 
-      <reset-confirmation-modal @reset="onResetClick" />
+      <reset-confirmation-modal :propagatable="isPropagatable" @reset="onResetClick" />
     </template>
   </section>
 </template>

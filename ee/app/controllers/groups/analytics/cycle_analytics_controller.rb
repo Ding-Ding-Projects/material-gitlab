@@ -38,15 +38,20 @@ class Groups::Analytics::CycleAnalyticsController < Groups::Analytics::Applicati
     super.merge({ value_stream: @value_stream })
   end
 
+  def value_stream_params
+    params.permit(:value_stream_id)
+  end
+
   def load_value_stream
-    return unless @group && params[:value_stream_id]
+    value_stream_id = value_stream_params[:value_stream_id]
+    return unless @group && value_stream_id
 
     default_name = Analytics::CycleAnalytics::Stages::BaseService::DEFAULT_VALUE_STREAM_NAME
 
-    @value_stream = if params[:value_stream_id] == default_name
+    @value_stream = if value_stream_id == default_name
                       @group.value_streams.new(name: default_name)
                     else
-                      @group.value_streams.find(params[:value_stream_id])
+                      @group.value_streams.find(value_stream_id)
                     end
   end
 

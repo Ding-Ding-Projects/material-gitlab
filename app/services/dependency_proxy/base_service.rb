@@ -19,6 +19,8 @@ module DependencyProxy
     end
 
     def auth_headers
+      return {} unless @token.present?
+
       {
         Authorization: "Bearer #{@token}"
       }

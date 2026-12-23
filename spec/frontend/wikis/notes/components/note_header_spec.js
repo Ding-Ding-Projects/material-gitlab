@@ -1,17 +1,19 @@
 import { GlLoadingIcon, GlBadge } from '@gitlab/ui';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import NoteHeader from '~/wikis/wiki_notes/components/note_header.vue';
+import wikiPageQuery from '~/wikis/graphql/wiki_page.query.graphql';
 import { extendedWrapper, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockClient } from 'helpers/mock_apollo_helper';
+import { discussion, note, queryVariables, wikiPageQueryMockData } from '../mock_data';
 
 describe('NoteHeader', () => {
   let wrapper;
 
   const author = {
-    id: 1,
+    id: 'gid://gitlab/User/1',
     name: 'John Doe',
     username: 'johndoe',
-    path: '/johndoe',
-    webUrl: 'https://example.com/johndoe',
+    webPath: '/johndoe',
   };
 
   const createWrapper = (propsData = {}) =>
@@ -50,7 +52,7 @@ describe('NoteHeader', () => {
       });
     });
 
-    describe('when author is author prop is passed', () => {
+    describe('when author prop is passed', () => {
       beforeEach(() => {
         wrapper = createWrapper({ author });
       });
@@ -68,7 +70,7 @@ describe('NoteHeader', () => {
           expect(findAuthorNameLink().exists()).toBe(false);
         });
 
-        it('should render author name correclty', () => {
+        it('should render author name correctly', () => {
           const authorName = wrapper.findByTestId('wiki-note-author-name').text();
           expect(authorName).toBe('John Doe');
         });
@@ -90,13 +92,8 @@ describe('NoteHeader', () => {
           expect(authorName.text()).toBe('John Doe');
         });
 
-        it('should render author name link with href to author path when author path is set', () => {
+        it('links the author name to the author `webPath`', () => {
           expect(findAuthorNameLink().attributes('href')).toBe('/johndoe');
-        });
-
-        it('should default to author webUrl for author name link author path is not set', () => {
-          wrapper = createWrapper({ author: { ...author, path: null } });
-          expect(findAuthorNameLink().attributes('href')).toBe('https://example.com/johndoe');
         });
 
         it('should render author username correctly', () => {
@@ -107,16 +104,52 @@ describe('NoteHeader', () => {
           expect(authorUsername).toBe('@johndoe');
         });
 
-        it('should render author username link with href to author path when it is set', () => {
+        it('links the author username to the author `webPath`', () => {
           expect(findAuthorUsernameLink().attributes('href')).toBe('/johndoe');
         });
 
-        it('should default to author webUrl for author username link author path is not set', () => {
-          wrapper = createWrapper({ author: { ...author, path: null } });
-          expect(findAuthorUsernameLink().attributes('href')).toBe('https://example.com/johndoe');
+        it('links the author with the `webPath` that `wikiPageQuery` returns', async () => {
+          const client = createMockClient([
+            [
+              wikiPageQuery,
+              jest.fn().mockResolvedValue({
+                data: {
+                  wikiPage: {
+                    __typename: 'WikiPage',
+                    ...wikiPageQueryMockData,
+                    discussions: {
+                      __typename: 'DiscussionConnection',
+                      nodes: [
+                        {
+                          ...discussion,
+                          replyId: discussion.id,
+                          notes: {
+                            nodes: [
+                              {
+                                ...note,
+                                lastEditedBy: null,
+                                author: { ...note.author, emails: { nodes: [] } },
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              }),
+            ],
+          ]);
+          const { data } = await client.query({ query: wikiPageQuery, variables: queryVariables });
+          const [{ author: queryAuthor }] = data.wikiPage.discussions.nodes[0].notes.nodes;
+
+          wrapper = createWrapper({ author: queryAuthor });
+
+          expect(findAuthorNameLink().attributes('href')).toBe('/root');
+          expect(findAuthorUsernameLink().attributes('href')).toBe('/root');
         });
 
-        it('should note display external participant text', () => {
+        it('should not display external participant text', () => {
           shouldNotDisplayExternalParticipantText();
         });
       });
@@ -126,21 +159,26 @@ describe('NoteHeader', () => {
         wrapper = createWrapper();
       });
 
-      it('should not render time ago tooltip when createdAt prop is not passed', () => {
+      it('should not render time ago tooltip if createdAt prop is not passed', () => {
         expect(wrapper.findComponent(TimeAgoTooltip).exists()).toBe(false);
       });
 
-      it('should render time ago tooltip when createdAt prop is passed', () => {
-        wrapper = createWrapper({ createdAt: '2021-01-01T00:00:00.000Z' });
-        const toolTip = wrapper.findComponent(TimeAgoTooltip);
+      describe('when createdAt prop is passed', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ createdAt: '2021-01-01T00:00:00.000Z' });
+        });
 
-        expect(toolTip.exists()).toBe(true);
+        it('should render time ago tooltip', () => {
+          const toolTip = wrapper.findComponent(TimeAgoTooltip);
+
+          expect(toolTip.exists()).toBe(true);
+        });
       });
 
       it('has an anchor href link', () => {
         wrapper = createWrapper({
           createdAt: '2017-08-02T10:51:58.559Z',
-          noteId: 123,
+          noteId: '123',
         });
 
         expect(findTimestampLink().attributes('href')).toBe('#note_123');
@@ -152,18 +190,23 @@ describe('NoteHeader', () => {
         wrapper = createWrapper();
       });
 
-      it('should not render internal note badge when isInternalNote prop is not passed', () => {
+      it('should not render internal note badge if isInternalNote prop is not passed', () => {
         expect(wrapper.findComponent(GlBadge).exists()).toBe(false);
       });
 
-      it('should render internal note badge correctly when isInternalNote prop is true', () => {
-        wrapper = createWrapper({ isInternalNote: true });
-        const glBadge = wrapper.findComponent(GlBadge);
+      describe('when isInternalNote prop is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ isInternalNote: true });
+        });
 
-        expect(glBadge.element.getAttribute('title')).toBe(
-          'This internal note will always remain confidential',
-        );
-        expect(glBadge.text()).toBe('Internal note');
+        it('should render internal note badge correctly', () => {
+          const glBadge = wrapper.findComponent(GlBadge);
+
+          expect(glBadge.element.getAttribute('title')).toBe(
+            'This internal note will always remain confidential',
+          );
+          expect(glBadge.text()).toBe('Internal note');
+        });
       });
     });
 
@@ -172,14 +215,19 @@ describe('NoteHeader', () => {
         wrapper = createWrapper();
       });
 
-      it('should not render loading icon when showSpinner prop is not passed', () => {
+      it('should not render loading icon if showSpinner prop is not passed', () => {
         expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
       });
 
-      it('should render loading icon when showSpinner prop is true', () => {
-        wrapper = createWrapper({ showSpinner: true });
-        const loadingIconLabel = wrapper.findComponent(GlLoadingIcon);
-        expect(loadingIconLabel.exists()).toBe(true);
+      describe('when showSpinner prop is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ showSpinner: true });
+        });
+
+        it('should render loading icon', () => {
+          const loadingIconLabel = wrapper.findComponent(GlLoadingIcon);
+          expect(loadingIconLabel.exists()).toBe(true);
+        });
       });
     });
   });
@@ -204,12 +252,16 @@ describe('NoteHeader', () => {
       expect(classList.contains('text-underline')).toBe(true);
     });
 
-    it('should remove underline from author name link when the cursor leaves the username link', async () => {
-      await hoverUserNameLink();
-      await leaveUserNameLink();
+    describe('when the cursor leaves the username link', () => {
+      beforeEach(async () => {
+        await hoverUserNameLink();
+        await leaveUserNameLink();
+      });
 
-      const { classList } = findAuthorNameLink().element;
-      expect(classList.contains('text-underline')).toBe(false);
+      it('should remove underline from author name link', () => {
+        const { classList } = findAuthorNameLink().element;
+        expect(classList.contains('text-underline')).toBe(false);
+      });
     });
   });
 });

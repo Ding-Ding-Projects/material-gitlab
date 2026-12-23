@@ -6,7 +6,7 @@ import ListSelector from './index.vue';
 
 export default {
   component: ListSelector,
-  title: 'vue_shared/list_selector',
+  title: 'vue_shared/components/list_selector/index',
 };
 
 const Template = (args, { argTypes }) => ({

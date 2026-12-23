@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Embeddings::ModelDefinition, feature_category: :code_suggestions do
+RSpec.describe Gitlab::Llm::Embeddings::ModelDefinition, feature_category: :semantic_code_search do
   describe '.for_gitlab_provided_code_embeddings' do
     it 'builds the expected model definition' do
       model_definition = described_class.for_gitlab_provided_code_embeddings(
@@ -15,22 +15,54 @@ RSpec.describe Gitlab::Llm::Embeddings::ModelDefinition, feature_category: :code
       expect(model_definition.provider).to eq('gitlab')
       expect(model_definition.identifier).to eq('embedding_001')
       expect(model_definition.use_cloud_aigw).to be(false)
-      expect(model_definition.custom_model).to be(false)
+      expect(model_definition.custom_model?).to be(false)
+    end
+
+    it 'sends the code embeddings feature setting to AI Gateway' do
+      model_definition = described_class.for_gitlab_provided_code_embeddings(identifier: 'embedding_001')
+
+      expect(model_definition.model_params).to eq(
+        { provider: 'gitlab', identifier: 'embedding_001', feature_setting: 'embeddings_code' }
+      )
     end
   end
 
   describe '.for_self_hosted_code_embedding' do
+    let(:self_hosted_model) do
+      build(:ai_self_hosted_model, :embedding, identifier: 'openai/embedding-model-001')
+    end
+
     it 'builds the expected model definition' do
       model_definition = described_class.for_self_hosted_code_embedding(
-        self_hosted_model_id: 1
+        self_hosted_model: self_hosted_model
       )
 
       expect(model_definition.feature_name).to eq(:embeddings_code)
       expect(model_definition.unit_primitive).to eq('generate_embeddings_codebase')
       expect(model_definition.provider).to eq('litellm')
-      expect(model_definition.identifier).to eq(1)
+      expect(model_definition.identifier).to eq('openai/embedding-model-001')
       expect(model_definition.use_cloud_aigw).to be(false)
-      expect(model_definition.custom_model).to be(true)
+      expect(model_definition.custom_model?).to be(true)
+      expect(model_definition.self_hosted_model).to be(self_hosted_model)
+    end
+
+    context 'when no record is given' do
+      it 'raises an error' do
+        expect { described_class.for_self_hosted_code_embedding(self_hosted_model: nil) }.to raise_error(
+          described_class::Error,
+          'given record is not a self-hosted embedding model'
+        )
+      end
+    end
+
+    context 'when the record is not an embedding model' do
+      it 'raises an error' do
+        expect do
+          described_class.for_self_hosted_code_embedding(
+            self_hosted_model: build(:ai_self_hosted_model, :general)
+          )
+        end.to raise_error(described_class::Error, 'given record is not a self-hosted embedding model')
+      end
     end
   end
 
@@ -68,6 +100,7 @@ RSpec.describe Gitlab::Llm::Embeddings::ModelDefinition, feature_category: :code
       end
 
       context 'when `use_cloud_aigw` is true' do
+        let(:unit_primitive) { described_class::UNIT_PRIMITIVE_GENERATE_EMBEDDINGS_CODEBASE }
         let(:use_cloud_aigw) { true }
 
         it { is_expected.to eq('https://cloud-aigw') }
@@ -81,26 +114,25 @@ RSpec.describe Gitlab::Llm::Embeddings::ModelDefinition, feature_category: :code
         expect(model_params).to eq(
           {
             provider: provider,
-            identifier: identifier
+            identifier: identifier,
+            feature_setting: 'some_feature'
           }
         )
       end
 
       context 'for custom models' do
-        let_it_be(:self_hosted_embedding_model) do
-          create(
+        let(:self_hosted_embedding_model) do
+          build(
             :ai_self_hosted_model,
             :embedding,
             name: 'Embedding Model 1',
-            identifier: 'custom_openai/embedding-model-001',
+            identifier: 'openai/embedding-model-001',
             endpoint: 'http://localhost/inference/v1',
             api_token: 'token'
           )
         end
 
-        let_it_be(:self_hosted_general_model) do
-          create(:ai_self_hosted_model, :general, name: 'General Model')
-        end
+        let(:identifier) { self_hosted_embedding_model.identifier }
 
         let(:model_definition) do
           described_class.new(
@@ -108,46 +140,24 @@ RSpec.describe Gitlab::Llm::Embeddings::ModelDefinition, feature_category: :code
             unit_primitive: unit_primitive,
             provider: provider,
             identifier: identifier,
-            custom_model: true
+            self_hosted_model: self_hosted_embedding_model
           )
         end
 
-        context 'when identifier does not correspond to a self-hosted model' do
-          where(:identifier) { [0, 'some-model'] }
-
-          with_them do
-            it 'raises an error' do
-              expect { model_params }.to raise_error(
-                described_class::Error,
-                'given identifier does not point to a self-hosted embedding model'
-              )
-            end
-          end
+        it 'returns the expected parameters' do
+          expect(model_params).to eq({
+            provider: provider,
+            name: 'embedding',
+            identifier: 'openai/embedding-model-001',
+            endpoint: 'http://localhost/inference/v1',
+            api_key: 'token'
+          })
         end
 
-        context 'when identifier corresponds to a non-embedding self-hosted model' do
-          let(:identifier) { self_hosted_general_model.id }
+        it 'reads the record without querying for it' do
+          expect(::Ai::SelfHostedModel).not_to receive(:find_by_id)
 
-          it 'raises an error' do
-            expect { model_params }.to raise_error(
-              described_class::Error,
-              'given identifier does not point to a self-hosted embedding model'
-            )
-          end
-        end
-
-        context 'when identifier corresponds to an embedding self-hosted model' do
-          let(:identifier) { self_hosted_embedding_model.id }
-
-          it 'returns the expected parameters' do
-            expect(model_params).to eq({
-              provider: provider,
-              name: 'embedding',
-              identifier: 'custom_openai/embedding-model-001',
-              endpoint: 'http://localhost/inference/v1',
-              api_key: 'token'
-            })
-          end
+          expect(model_params[:endpoint]).to eq('http://localhost/inference/v1')
         end
       end
     end

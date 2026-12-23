@@ -92,6 +92,55 @@ RSpec.describe RuboCop::Cop::IgnoredColumns, feature_category: :database do
     end
   end
 
+  context 'when a domain EE model exists' do
+    let(:file_path) { full_path('domains/cd/ee/app/models/bar.rb') }
+
+    context 'and the domain CE model exists' do
+      before do
+        allow(File).to receive(:exist?).with(full_path('domains/cd/app/models/bar.rb')).and_return(true)
+      end
+
+      it 'flags `ignore_column` usage in the domain EE model' do
+        expect_offense(<<~RUBY, file_path)
+          class Bar < ApplicationRecord
+            ignore_column :foo, remove_with: '14.3', remove_after: '2021-09-22'
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ If the model exists in CE and EE, [...]
+          end
+        RUBY
+      end
+    end
+
+    context 'and no CE model exists' do
+      before do
+        allow(File).to receive(:exist?).with(full_path('domains/cd/app/models/bar.rb')).and_return(false)
+        allow(File).to receive(:exist?).with(full_path('app/models/bar.rb')).and_return(false)
+      end
+
+      it 'does not flag `ignore_column` usage in the domain EE model' do
+        expect_no_offenses(<<~RUBY, file_path)
+          class Bar < ApplicationRecord
+            ignore_column :foo, remove_with: '14.3', remove_after: '2021-09-22'
+          end
+        RUBY
+      end
+    end
+
+    context 'and only the top-level CE model exists' do
+      before do
+        allow(File).to receive(:exist?).with(full_path('domains/cd/app/models/bar.rb')).and_return(false)
+        allow(File).to receive(:exist?).with(full_path('app/models/bar.rb')).and_return(true)
+      end
+
+      it 'does not flag `ignore_column` usage in the domain EE model' do
+        expect_no_offenses(<<~RUBY, file_path)
+          class Bar < ApplicationRecord
+            ignore_column :foo, remove_with: '14.3', remove_after: '2021-09-22'
+          end
+        RUBY
+      end
+    end
+  end
+
   private
 
   def full_path(path)

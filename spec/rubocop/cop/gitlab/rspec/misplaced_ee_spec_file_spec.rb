@@ -5,7 +5,7 @@ require 'rubocop_spec_helper'
 require_relative '../../../../../rubocop/cop/gitlab/rspec/misplaced_ee_spec_file'
 
 RSpec.describe RuboCop::Cop::Gitlab::RSpec::MisplacedEeSpecFile, feature_category: :shared do
-  let(:rails_root) { '../../../../../' }
+  let(:rails_root) { File.expand_path('../../../../..', __dir__) }
 
   def full_path(path)
     File.expand_path(File.join(rails_root, path), __dir__)
@@ -90,6 +90,110 @@ RSpec.describe RuboCop::Cop::Gitlab::RSpec::MisplacedEeSpecFile, feature_categor
 
   context 'for an EE spec file with no matching application or extension file' do
     let(:spec_file_path) { full_path('ee/spec/models/my_model_spec.rb') }
+
+    it 'registers no offenses' do
+      expect_no_offenses(<<~RUBY, spec_file_path)
+        describe 'MyModel' do
+        end
+      RUBY
+    end
+  end
+
+  context 'for a domain EE spec file' do
+    let(:spec_file_path) { full_path('domains/cd/ee/spec/models/my_model_spec.rb') }
+
+    context 'with a domain EE extension file' do
+      before do
+        allow(File).to receive(:exist?)
+                         .with(File.join(rails_root, 'domains/cd/ee/app/models/ee/my_model.rb'))
+                         .and_return(true)
+      end
+
+      it 'registers an offense with a domain spec path' do
+        code = "describe 'MyModel'"
+
+        expect_offense(<<~RUBY, spec_file_path, code: code)
+          %{code} do
+          ^{code} Misplaced EE spec file. This spec should be moved to `domains/cd/ee/spec/models/ee/my_model_spec.rb` since there is an EE extension file: `domains/cd/ee/app/models/ee/my_model.rb`.[...]
+          end
+        RUBY
+      end
+
+      context 'with a matching domain EE-only application file' do
+        before do
+          allow(File).to receive(:exist?)
+                           .with(File.join(rails_root, 'domains/cd/ee/app/models/my_model.rb'))
+                           .and_return(true)
+        end
+
+        it 'registers no offenses' do
+          expect_no_offenses(<<~RUBY, spec_file_path)
+            describe 'MyModel' do
+            end
+          RUBY
+        end
+      end
+    end
+
+    context 'with a domain EE lib extension file' do
+      let(:spec_file_path) { full_path('domains/cd/ee/spec/lib/gitlab/my_lib_spec.rb') }
+
+      before do
+        allow(File).to receive(:exist?)
+                         .with(File.join(rails_root, 'domains/cd/ee/lib/ee/gitlab/my_lib.rb'))
+                         .and_return(true)
+      end
+
+      it 'registers an offense with a domain spec path' do
+        code = "describe 'Gitlab::MyLib'"
+
+        expect_offense(<<~RUBY, spec_file_path, code: code)
+          %{code} do
+          ^{code} Misplaced EE spec file. This spec should be moved to `domains/cd/ee/spec/lib/ee/gitlab/my_lib_spec.rb` since there is an EE extension file: `domains/cd/ee/lib/ee/gitlab/my_lib.rb`.[...]
+          end
+        RUBY
+      end
+
+      context 'with a matching domain EE-only lib file' do
+        before do
+          allow(File).to receive(:exist?)
+                           .with(File.join(rails_root, 'domains/cd/ee/lib/gitlab/my_lib.rb'))
+                           .and_return(true)
+        end
+
+        it 'registers no offenses' do
+          expect_no_offenses(<<~RUBY, spec_file_path)
+            describe 'Gitlab::MyLib' do
+            end
+          RUBY
+        end
+      end
+    end
+
+    context 'with only a top-level EE extension file' do
+      before do
+        allow(File).to receive(:exist?)
+                         .with(File.join(rails_root, 'ee/app/models/ee/my_model.rb'))
+                         .and_return(true)
+      end
+
+      it 'registers no offenses' do
+        expect_no_offenses(<<~RUBY, spec_file_path)
+          describe 'MyModel' do
+          end
+        RUBY
+      end
+    end
+  end
+
+  context 'for a CE spec file in a domain whose name ends with ee' do
+    let(:spec_file_path) { full_path('domains/coffee/spec/models/my_model_spec.rb') }
+
+    before do
+      allow(File).to receive(:exist?)
+                       .with(File.join(rails_root, 'ee/app/models/ee/my_model.rb'))
+                       .and_return(true)
+    end
 
     it 'registers no offenses' do
       expect_no_offenses(<<~RUBY, spec_file_path)

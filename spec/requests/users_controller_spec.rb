@@ -31,6 +31,44 @@ RSpec.describe UsersController, feature_category: :user_management do
       context 'when logged out' do
         it_behaves_like 'renders the show template'
       end
+
+      it 'pushes the contribution_music_easter_egg feature flag' do
+        get user_url user.username
+
+        expect(response.body).to have_pushed_frontend_feature_flags(contributionMusicEasterEgg: true)
+      end
+
+      context 'when the contribution_music_easter_egg flag is disabled' do
+        before do
+          stub_feature_flags(contribution_music_easter_egg: false)
+        end
+
+        it 'pushes the flag as disabled' do
+          get user_url user.username
+
+          expect(response.body).to have_pushed_frontend_feature_flags(contributionMusicEasterEgg: false)
+        end
+      end
+
+      context 'when the viewer prefers 24-hour time' do
+        let_it_be(:timezone) { 'America/Los_Angeles' }
+        let_it_be(:profile_user) { create(:user, timezone: timezone) }
+        let_it_be(:viewer) do
+          create(:user, time_display_format: UserPreference::TIME_DISPLAY_FORMATS[:iso_format])
+        end
+
+        before do
+          travel_to Time.find_zone(timezone).local(2021, 7, 20, 15, 30, 45)
+          sign_in(viewer)
+        end
+
+        it 'shows the profile user local time in 24-hour format' do
+          get user_url(profile_user.username)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to include('15:30')
+        end
+      end
     end
 
     context 'when public visibility level is restricted' do
@@ -97,29 +135,22 @@ RSpec.describe UsersController, feature_category: :user_management do
       end
     end
 
-    context 'when user has a profile README with relative links' do
-      let(:user_project) do
+    context 'when user has a profile README' do
+      let!(:user_project) do
         create(:project, :public, :repository, namespace: user.namespace, path: user.username)
       end
 
       before do
-        user_project.repository.update_file(
-          user,
-          'README.md',
-          '![avatar](avatar.png)',
-          message: 'Update README with relative image',
-          branch_name: user_project.default_branch_or_main
-        )
-
         sign_in(user)
       end
 
-      it 'resolves relative links in the rendered README' do
+      it 'renders the README mount point pointing at the README blob' do
         get user_url user.username
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(response.body).to include("#{user_project.full_path}/-/blob/")
-        expect(response.body).to include('avatar.png')
+        expect(response.body).to include(
+          %(data-web-path="/#{user_project.full_path}/-/blob/#{user_project.default_branch}/README.md")
+        )
       end
     end
   end
@@ -219,7 +250,7 @@ RSpec.describe UsersController, feature_category: :user_management do
 
         it 'hides events if the user cannot read cross project' do
           allow(Ability).to receive(:allowed?).and_call_original
-          expect(Ability).to receive(:allowed?).with(user, :read_cross_project) { false }
+          expect(Ability).to receive(:allowed?).with(user, :read_cross_project).and_return(false)
 
           get user_activity_url user.username, format: :json
 
@@ -265,7 +296,7 @@ RSpec.describe UsersController, feature_category: :user_management do
 
         it 'hides events if the user cannot read cross project' do
           allow(Ability).to receive(:allowed?).and_call_original
-          expect(Ability).to receive(:allowed?).with(user, :read_cross_project) { false }
+          expect(Ability).to receive(:allowed?).with(user, :read_cross_project).and_return(false)
 
           get user_activity_url user.username, format: :json, type: 'raw'
 
@@ -308,6 +339,52 @@ RSpec.describe UsersController, feature_category: :user_management do
           expect(response.media_type).to eq('application/json')
           expect(Gitlab::Json.parse(response.body).count).to eq(0)
         end
+
+        it 'loads a push of several refs at once', :aggregate_failures do
+          push_data = Gitlab::DataBuilder::Push.build_bulk(action: :created, ref_type: :branch, changes: Array.new(4))
+          EventCreateService.new.bulk_push(project, user, push_data)
+
+          get user_activity_url user.username, format: :json, type: 'raw'
+
+          batch_push = Gitlab::Json.parse(response.body).find { |event| event.dig('ref', 'count') == 4 }
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(batch_push['ref']).to include('name' => nil, 'path' => nil)
+          expect(batch_push).not_to include('commit')
+        end
+
+        it 'includes the user\'s personal agents\' events when the user chose to show them' do
+          agent = create(:user, :service_account)
+          agent.user_detail.update!(provisioned_by_user: user)
+          user.user_preference.update!(include_agent_contributions: true)
+          create(:event, :created, project: project, author: agent)
+
+          get user_activity_url user.username, format: :json, type: 'raw'
+
+          expect(Gitlab::Json.parse(response.body).map { |event| event.dig('author', 'username') }).to include(agent.username)
+        end
+
+        it 'reports whether another page follows', :aggregate_failures do
+          create(:event, :for_issue, project: project, author: user)
+
+          get user_activity_url user.username, format: :json, type: 'raw', limit: 1
+          expect(response.headers['X-Has-More']).to eq('true')
+
+          # The page holds every remaining event, so there is nothing after it
+          # even though the page itself is full.
+          get user_activity_url user.username, format: :json, type: 'raw', limit: 2
+          expect(response.headers['X-Has-More']).to eq('false')
+        end
+
+        it 'still reports another page when the page is filtered down to nothing', :aggregate_failures do
+          filtered_user = create(:user, include_private_contributions: true)
+          create_list(:event, 2, :for_issue, author: filtered_user, target: nil,
+            target_id: non_existing_record_id)
+
+          get user_activity_url filtered_user.username, format: :json, type: 'raw', limit: 1
+
+          expect(Gitlab::Json.parse(response.body)).to be_empty
+          expect(response.headers['X-Has-More']).to eq('true')
+        end
       end
 
       context 'when the request originates from the personal homepage' do
@@ -315,7 +392,6 @@ RSpec.describe UsersController, feature_category: :user_management do
         let(:project) { create(:project) }
 
         before do
-          stub_feature_flags(personal_homepage: true)
           sign_in(user)
         end
 
@@ -415,6 +491,181 @@ RSpec.describe UsersController, feature_category: :user_management do
               expect(json_response['count']).to be(UserRecentEventsFinder::DEFAULT_LIMIT)
               expect(json_response['html']).to match(/#{older_project.title}/)
             end
+          end
+        end
+      end
+
+      context 'with organization isolation' do
+        let_it_be_with_reload(:organization) { create(:organization) }
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:org_user) { create(:user, organization: organization) }
+        let_it_be(:project) { create(:project, :public, organization: organization, developers: org_user) }
+        let_it_be(:other_project) do
+          create(:project, :public, organization: other_organization, developers: org_user)
+        end
+
+        let_it_be(:issue) { create(:issue, project: project) }
+        let_it_be(:other_issue) { create(:issue, project: other_project) }
+        let_it_be(:event) { create(:event, :created, project: project, target: issue, author: org_user) }
+        let_it_be(:other_event) { create(:event, :created, project: other_project, target: other_issue, author: org_user) }
+
+        let(:limit) { nil }
+        let(:current_organization) { organization }
+
+        before do
+          sign_in(org_user)
+        end
+
+        subject(:project_paths) do
+          get user_activity_url(org_user.username), params: { format: :json, type: 'raw', limit: limit }.compact
+
+          json_response.map { |event| event.dig('resource_parent', 'full_path') }.uniq
+        end
+
+        context 'when the current organization is isolated' do
+          include_context 'with an isolated current organization'
+
+          context 'when the most recent events belong to another organization' do
+            let(:limit) { 1 }
+
+            before do
+              create(:event, :created, project: other_project, target: other_issue, author: org_user)
+              allow(UserRecentEventsFinder).to receive(:new).and_call_original
+            end
+
+            it 'pages over unfiltered events', :aggregate_failures do
+              expect(project_paths).to be_empty
+              expect(response.headers['X-Has-More']).to eq('true')
+              expect(UserRecentEventsFinder).to have_received(:new).with(
+                org_user, org_user, nil, satisfy { |params| !params.key?(:organization) },
+                include_agent_contributions: true
+              )
+            end
+
+            it 'reaches older events of the current organization on a later page', :aggregate_failures do
+              get user_activity_url(org_user.username), params: { format: :json, type: 'raw', limit: 1, offset: 2 }
+
+              expect(json_response.map { |event| event.dig('target', 'id') }).to eq([issue.id])
+              expect(response.headers['X-Has-More']).to eq('true')
+            end
+          end
+
+          context 'on the activity tab' do
+            it 'drops events of other organizations and counts the loaded events', :aggregate_failures do
+              get user_activity_url(org_user.username), params: { format: :json }
+
+              expect(json_response['count']).to eq(Event.where(author: org_user).count)
+              expect(json_response['html']).to include(project.full_path)
+              expect(json_response['html']).not_to include(other_project.full_path)
+            end
+
+            it 'renders the empty state on the first page when its event belongs to another organization',
+              :aggregate_failures do
+              get user_activity_url(org_user.username), params: { format: :json, limit: 1 }
+
+              expect(json_response['count']).to eq(1)
+              expect(json_response['html']).to include(s_('UserProfile|No activities found'))
+              expect(json_response['html']).not_to include(other_project.full_path)
+            end
+
+            it 'renders an empty later page and counts the loaded event when it belongs to another organization',
+              :aggregate_failures do
+              create(:event, :created, project: project, target: issue, author: org_user)
+
+              get user_activity_url(org_user.username), params: { format: :json, limit: 1, offset: 1 }
+
+              expect(json_response['count']).to eq(1)
+              expect(json_response['html']).to be_empty
+            end
+
+            it 'renders events of the current organization on a later page' do
+              get user_activity_url(org_user.username), params: { format: :json, limit: 1, offset: 1 }
+
+              expect(json_response['html']).to include(project.full_path)
+            end
+          end
+
+          it 'counts only events from the current organization on the personal homepage' do
+            get user_activity_url(org_user.username), params: { format: :json, is_personal_homepage: '1' }
+
+            expect(json_response['count']).to eq(Event.where(author: org_user, project: project).count)
+          end
+
+          it 'runs the Organization window query once on the personal homepage' do
+            recorder = ActiveRecord::QueryRecorder.new do
+              get user_activity_url(org_user.username), params: { format: :json, is_personal_homepage: '1' }
+            end
+
+            expect(recorder.log.grep(/FROM \(SELECT "events"/).size).to eq(1)
+          end
+
+          it 'fills the personal homepage page with events from the current organization', :aggregate_failures do
+            create(:event, :created, project: other_project, target: other_issue, author: org_user)
+
+            get user_activity_url(org_user.username), params: { format: :json, is_personal_homepage: '1', limit: 1 }
+
+            expect(json_response['count']).to eq(1)
+            expect(json_response['html']).to include(project.full_path)
+            expect(json_response['html']).not_to include(other_project.full_path)
+          end
+
+          it 'fills the Atom feed with older events from the current organization' do
+            stub_const('UserRecentEventsFinder::DEFAULT_LIMIT', 2)
+            create_list(:event, UserRecentEventsFinder::DEFAULT_LIMIT, :created,
+              project: other_project, target: other_issue, author: org_user)
+
+            get user_url(org_user, format: :atom)
+
+            entry_ids = Nokogiri::XML(response.body).remove_namespaces!.xpath('//entry/id')
+              .map { |id| id.text.split(':').last.to_i }
+            expect(entry_ids).to eq(Event.where(project: project).order(id: :desc).ids)
+          end
+
+          it 'ignores a large offset on the Atom feed' do
+            get user_url(org_user, format: :atom, offset: 100_000)
+
+            entry_ids = Nokogiri::XML(response.body).remove_namespaces!.xpath('//entry/id')
+              .map { |id| id.text.split(':').last.to_i }
+            expect(entry_ids).to eq(Event.where(project: project).order(id: :desc).ids)
+          end
+
+          it 'ignores a large offset on the personal homepage' do
+            get user_activity_url(org_user.username),
+              params: { format: :json, is_personal_homepage: '1', offset: 100_000 }
+
+            expect(json_response['count']).to eq(Event.where(author: org_user, project: project).count)
+          end
+        end
+
+        context 'when the current organization is not isolated' do
+          before do
+            stub_current_data_context(organization: organization)
+          end
+
+          it 'returns events from all organizations' do
+            expect(project_paths).to contain_exactly(project.full_path, other_project.full_path)
+          end
+
+          it 'returns events from all organizations on the activity tab' do
+            get user_activity_url(org_user.username), params: { format: :json }
+
+            expect(json_response['html']).to include(project.full_path, other_project.full_path)
+          end
+
+          it 'counts events from all organizations on the personal homepage' do
+            get user_activity_url(org_user.username), params: { format: :json, is_personal_homepage: '1' }
+
+            expect(json_response['count']).to eq(Event.where(author: org_user).count)
+          end
+
+          it 'passes the offset to the finder on the Atom feed' do
+            allow(UserRecentEventsFinder).to receive(:new).and_call_original
+
+            get user_url(org_user, format: :atom, offset: 1)
+
+            expect(UserRecentEventsFinder).to have_received(:new).with(
+              org_user, org_user, nil, satisfy { |params| params[:offset].to_i == 1 }, include_agent_contributions: true
+            )
           end
         end
       end
@@ -526,7 +777,12 @@ RSpec.describe UsersController, feature_category: :user_management do
           expect(response.media_type).to eq("text/plain")
 
           expect(response.body).not_to eq('')
-          expect(response.body).to eq(user.gpg_keys.filter_map { |gpg_key| gpg_key.key + "\n" if gpg_key.verified? }.join)
+
+          verified_keys = user.gpg_keys.filter_map do |gpg_key|
+            gpg_key.key + "\n" if gpg_key.verified?
+          end
+
+          expect(response.body).to eq(verified_keys.join)
 
           expect(response.body).to include(gpg_key.key)
           expect(response.body).to include(another_gpg_key.key)
@@ -636,11 +892,47 @@ RSpec.describe UsersController, feature_category: :user_management do
         expect(assigns(:contributions_calendar).projects.count).to eq(2)
       end
     end
+
+    context 'with organization isolation' do
+      let_it_be_with_reload(:current_organization) { create(:organization) }
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:contributor) { create(:user) }
+      let_it_be(:project) { create(:project, :public, organization: current_organization) }
+      let_it_be(:other_project) { create(:project, :public, organization: other_organization) }
+
+      before do
+        [project, other_project].each do |p|
+          EventCreateService.new.push(p, contributor, Gitlab::DataBuilder::Push.build_sample(p, contributor))
+        end
+
+        sign_in(user)
+      end
+
+      context 'when the organization is isolated' do
+        include_context 'with an isolated current organization'
+
+        it 'counts only events from the isolated organization' do
+          get user_calendar_url(contributor.username, format: :json)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.values).to eq([1])
+        end
+      end
+
+      context 'when the organization is not isolated' do
+        it 'counts events from all organizations' do
+          get user_calendar_url(contributor.username, format: :json)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.values).to eq([2])
+        end
+      end
+    end
   end
 
   describe 'GET #calendar_activities' do
     let!(:project) { create(:project) }
-    let(:user) { create(:user) }
+    let(:user) { create(:user, developer_of: project) }
 
     before do
       allow_next_instance_of(User) do |instance|
@@ -648,14 +940,265 @@ RSpec.describe UsersController, feature_category: :user_management do
       end
 
       sign_in(user)
-      project.add_developer(user)
     end
 
-    it 'renders activities on the specified day' do
-      get user_calendar_activities_url user.username, date: '2014-07-31'
+    it 'renders activities as JSON' do
+      created_at = 2.days.ago
+      issue = create(:closed_issue, project: project, author: user)
+      Event.create!(project: project, author: user, target: issue, action: :closed, created_at: created_at)
 
-      expect(response.media_type).to eq('text/html')
-      expect(response.body).to include('Jul 31, 2014')
+      get user_calendar_activities_url(user.username, format: :json), params: { date: created_at.to_date.iso8601 }
+
+      expect(response.media_type).to eq('application/json')
+      expect(json_response.size).to eq(1)
+    end
+
+    it 'falls back to today when the date is invalid' do
+      travel_to(Time.zone.parse('2020-01-15 12:00')) do
+        issue = create(:closed_issue, project: project, author: user)
+        Event.create!(project: project, author: user, target: issue, action: :closed)
+
+        get user_calendar_activities_url(user.username, format: :json), params: { date: 'not-a-date' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.size).to eq(1)
+      end
+    end
+
+    context 'with JSON pagination' do
+      let(:date) { Date.current }
+
+      # Distinct timestamps give the ordering a deterministic tiebreaker so the
+      # pagination assertions below are not flaky.
+      let!(:events) do
+        create_list(:closed_issue, 3, project: project, author: user).each_with_index.map do |issue, index|
+          Event.create!(
+            project: project, author: user, target: issue,
+            action: :closed, created_at: date.middle_of_day - index.minutes
+          )
+        end
+      end
+
+      def get_calendar_activities(params)
+        get user_calendar_activities_url(user.username, format: :json),
+          params: { date: date.iso8601 }.merge(params)
+      end
+
+      # The serializer exposes created_at only for events visible to the viewer,
+      # which holds here since the author is viewing their own events.
+      def response_created_ats
+        json_response.map { |event| event['created_at'] }
+      end
+
+      it 'applies limit and offset so a second page does not duplicate the first' do
+        get_calendar_activities(limit: 2, offset: 0)
+        first_page = response_created_ats
+        expect(first_page.size).to eq(2)
+
+        get_calendar_activities(limit: 2, offset: 2)
+        second_page = response_created_ats
+        expect(second_page.size).to eq(1)
+
+        # Newest first, with no overlap between the two pages.
+        expect(first_page).to eq([events[0], events[1]].map { |e| e.created_at.iso8601(3) })
+        expect(second_page).to eq([events[2].created_at.iso8601(3)])
+        expect(first_page & second_page).to be_empty
+      end
+
+      it 'falls back to the default limit when none is given' do
+        get_calendar_activities({})
+
+        expect(json_response.size).to eq(3)
+      end
+
+      it 'falls back to the default limit for a negative limit' do
+        get_calendar_activities(limit: -5, offset: 0)
+
+        expect(json_response.size).to eq(3)
+      end
+
+      it 'clamps a negative offset to the first page' do
+        get_calendar_activities(limit: 2, offset: -5)
+
+        expect(json_response.size).to eq(2)
+      end
+
+      it 'clamps a limit above the maximum' do
+        stub_const("#{described_class}::MAX_FEED_LIMIT", 2)
+
+        get_calendar_activities(limit: 50, offset: 0)
+
+        expect(json_response.size).to eq(2)
+      end
+
+      it 'returns an empty array when the offset exceeds the event count' do
+        get_calendar_activities(limit: 10, offset: 100)
+
+        expect(json_response).to eq([])
+      end
+
+      it 'reports whether another page follows', :aggregate_failures do
+        get_calendar_activities(limit: 2, offset: 0)
+        expect(response.headers['X-Has-More']).to eq('true')
+
+        get_calendar_activities(limit: 2, offset: 2)
+        expect(response.headers['X-Has-More']).to eq('false')
+      end
+
+      it 'reports no further page when nothing was asked for', :aggregate_failures do
+        get_calendar_activities(limit: 0, offset: 0)
+
+        expect(json_response).to eq([])
+        expect(response.headers['X-Has-More']).to eq('false')
+      end
+    end
+
+    context 'with organization isolation' do
+      let_it_be_with_reload(:current_organization) { create(:organization) }
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:contributor) { create(:user) }
+      let_it_be(:isolated_project) { create(:project, :public, organization: current_organization) }
+      let_it_be(:other_project) { create(:project, :public, organization: other_organization) }
+
+      let(:date) { Date.current }
+      let!(:isolated_event) { create_event(isolated_project) }
+      let!(:other_event) { create_event(other_project) }
+
+      def create_event(project)
+        Event.create!(
+          project: project, author: contributor, target: create(:issue, project: project),
+          action: :created, created_at: date.middle_of_day
+        )
+      end
+
+      def get_calendar_activities
+        get user_calendar_activities_url(contributor.username, format: :json), params: { date: date.iso8601 }
+      end
+
+      context 'when the organization is isolated' do
+        include_context 'with an isolated current organization'
+
+        it 'returns only events from the isolated organization' do
+          get_calendar_activities
+
+          expect(json_response.map { |event| event.dig('target', 'id') }).to contain_exactly(isolated_event.target_id)
+        end
+      end
+
+      context 'when the organization is not isolated' do
+        it 'returns events from all organizations' do
+          get_calendar_activities
+
+          expect(json_response.map { |event| event.dig('target', 'id') })
+            .to contain_exactly(isolated_event.target_id, other_event.target_id)
+        end
+      end
+    end
+
+    context 'with JSON visibility filtering' do
+      let(:date) { Date.current }
+      # A public project so the calendar returns the events; the visibility
+      # filter (not the cross-project gate) is what drops the hidden event.
+      let(:public_project) { create(:project, :public) }
+      let(:viewer) { create(:user) }
+
+      def get_calendar_activities(target_user, params = {})
+        get user_calendar_activities_url(target_user.username, format: :json),
+          params: { date: date.iso8601 }.merge(params)
+      end
+
+      def create_event(target)
+        Event.create!(
+          project: public_project, author: public_user, target: target,
+          action: :created, created_at: date.middle_of_day
+        )
+      end
+
+      it 'omits events that are not visible to the viewer' do
+        create_event(create(:issue, project: public_project))
+        create_event(create(:issue, :confidential, project: public_project))
+
+        sign_in(viewer)
+        get_calendar_activities(public_user)
+
+        # The public issue event is returned, the confidential one is filtered.
+        expect(json_response.size).to eq(1)
+      end
+
+      it 'still reports another page when a full page is filtered down', :aggregate_failures do
+        create_event(create(:issue, project: public_project))
+        create_event(create(:issue, :confidential, project: public_project))
+        create_event(create(:issue, project: public_project))
+
+        sign_in(viewer)
+        get_calendar_activities(public_user, limit: 2)
+
+        expect(json_response.size).to be <= 2
+        expect(response.headers['X-Has-More']).to eq('true')
+      end
+
+      it 'reports no further page once the last events are filtered', :aggregate_failures do
+        create_event(create(:issue, project: public_project))
+        create_event(create(:issue, :confidential, project: public_project))
+
+        sign_in(viewer)
+        get_calendar_activities(public_user, limit: 2)
+
+        expect(json_response.size).to eq(1)
+        expect(response.headers['X-Has-More']).to eq('false')
+      end
+
+      context 'when the user shows private contributions' do
+        let(:private_contributor) { create(:user, include_private_contributions: true) }
+
+        def create_event_for(author, target)
+          Event.create!(
+            project: public_project, author: author, target: target,
+            action: :created, created_at: date.middle_of_day
+          )
+        end
+
+        it 'keeps hidden events but drops events with a deleted target' do
+          create_event_for(private_contributor, create(:issue, project: public_project))
+
+          # An event whose target has since been deleted (target_id set, target nil).
+          deleted_issue = create(:issue, project: public_project)
+          create_event_for(private_contributor, deleted_issue)
+          deleted_issue.delete
+
+          sign_in(viewer)
+          get_calendar_activities(private_contributor)
+
+          expect(json_response.size).to eq(1)
+        end
+      end
+
+      it 'avoids N+1 queries', :request_store do
+        note = create(:note, noteable: create(:issue, project: public_project), project: public_project)
+        EventCreateService.new.leave_note(note, public_user)
+        EventCreateService.new.push(public_project, public_user,
+          Gitlab::DataBuilder::Push.build_sample(public_project, public_user))
+
+        sign_in(viewer)
+        get_calendar_activities(public_user)
+        control = ActiveRecord::QueryRecorder.new { get_calendar_activities(public_user) }
+
+        other_note = create(:note, noteable: create(:issue, project: public_project), project: public_project)
+        EventCreateService.new.leave_note(other_note, public_user)
+        EventCreateService.new.push(public_project, public_user,
+          Gitlab::DataBuilder::Push.build_sample(public_project, public_user))
+
+        expect { get_calendar_activities(public_user) }.not_to exceed_query_limit(control)
+      end
+
+      it 'returns not found for a blocked user' do
+        public_user.block!
+
+        sign_in(viewer)
+        get_calendar_activities(public_user)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
     end
 
     context 'for user' do
@@ -669,9 +1212,9 @@ RSpec.describe UsersController, feature_category: :user_management do
         end
 
         it 'renders calendar_activities' do
-          get user_calendar_activities_url public_user.username
+          get user_calendar_activities_url(public_user.username, format: :json)
 
-          expect(response.body).not_to be_empty
+          expect(json_response).not_to be_empty
         end
 
         it 'renders the correct url for issues and work items' do
@@ -680,21 +1223,25 @@ RSpec.describe UsersController, feature_category: :user_management do
           EventCreateService.new.open_issue(work_item, public_user)
           EventCreateService.new.open_issue(issue, public_user)
 
-          get user_calendar_activities_url public_user.username
+          get user_calendar_activities_url(public_user.username, format: :json)
 
-          expect(response.body).to include(project_work_item_path(project, work_item.iid))
-          expect(response.body).to include(project_issue_path(project, issue))
+          web_urls = json_response.filter_map { |event| event.dig('target', 'web_url') }
+          expect(web_urls).to include(
+            project_work_item_url(project, work_item.iid),
+            project_work_item_url(project, issue.iid)
+          )
         end
 
         it 'avoids N+1 queries', :request_store do
-          get user_calendar_activities_url public_user.username
+          url = user_calendar_activities_url(public_user.username, format: :json)
+          get url
 
-          control = ActiveRecord::QueryRecorder.new { get user_calendar_activities_url public_user.username }
+          control = ActiveRecord::QueryRecorder.new { get url }
 
           create_push_event
           create_note_event
 
-          expect { get user_calendar_activities_url public_user.username }.not_to exceed_query_limit(control)
+          expect { get url }.not_to exceed_query_limit(control)
         end
       end
 
@@ -703,14 +1250,14 @@ RSpec.describe UsersController, feature_category: :user_management do
           push_data = Gitlab::DataBuilder::Push.build_sample(project, private_user)
           EventCreateService.new.push(project, private_user, push_data)
 
-          get user_calendar_activities_url private_user.username
+          get user_calendar_activities_url(private_user.username, format: :json)
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
       end
 
       context 'external authorization' do
-        subject { get user_calendar_activities_url user.username }
+        subject { get user_calendar_activities_url(user.username, format: :json) }
 
         it_behaves_like 'disabled when using an external authorization service'
       end
@@ -722,6 +1269,26 @@ RSpec.describe UsersController, feature_category: :user_management do
 
       def create_note_event
         EventCreateService.new.leave_note(note, public_user)
+      end
+    end
+  end
+
+  describe 'GET #projects' do
+    describe 'pagination' do
+      let_it_be(:author) { create(:user, :with_namespace) }
+
+      before_all do
+        create_list(:project, 2, :public, namespace: author.namespace)
+      end
+
+      before do
+        sign_in(user)
+      end
+
+      it 'returns the number of projects on the page as count' do
+        get user_projects_url(author.username, format: :json, limit: 1)
+
+        expect(json_response['count']).to eq(1)
       end
     end
   end
@@ -778,11 +1345,9 @@ RSpec.describe UsersController, feature_category: :user_management do
 
             it_behaves_like 'renders contributed projects'
 
-            if format == :json
-              it 'does not list projects aimed for deletion' do
-                expect(response).to have_gitlab_http_status(:ok)
-                expect(response.body).not_to include aimed_for_deletion_project.name
-              end
+            it 'does not list projects aimed for deletion', if: format == :json do
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response.body).not_to include aimed_for_deletion_project.name
             end
           end
         end
@@ -807,9 +1372,10 @@ RSpec.describe UsersController, feature_category: :user_management do
 
       it_behaves_like 'renders contributed projects'
 
-      it 'paginates without count' do
+      it 'paginates without count', :aggregate_failures do
         expect(assigns(:contributed_projects).size).to eq(per_page_limit)
         expect(assigns(:contributed_projects)).to be_a(Kaminari::PaginatableWithoutCount)
+        expect(json_response['count']).to eq(per_page_limit)
       end
     end
   end
@@ -823,7 +1389,7 @@ RSpec.describe UsersController, feature_category: :user_management do
     end
 
     before do
-      author.toggle_star(project)
+      Projects::ToggleStarService.new(project: project, current_user: author).execute
 
       sign_in(user)
       subject
@@ -858,14 +1424,42 @@ RSpec.describe UsersController, feature_category: :user_management do
 
             it_behaves_like 'renders starred projects'
 
-            if format == :json
-              it 'does not list projects aimed for deletion' do
-                expect(response).to have_gitlab_http_status(:ok)
-                expect(response.body).not_to include aimed_for_deletion_project.name
-              end
+            it 'does not list projects aimed for deletion', if: format == :json do
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response.body).not_to include aimed_for_deletion_project.name
             end
           end
         end
+      end
+    end
+
+    describe 'pagination' do
+      let(:author) { public_user }
+      let(:format) { :json }
+      let(:per_page_limit) { 2 }
+
+      let(:other_starred_projects) { create_list(:project, per_page_limit, :public) }
+
+      before do
+        allow(Kaminari.config).to receive(:default_per_page).and_return(per_page_limit)
+
+        other_starred_projects.each { |starred| Projects::ToggleStarService.new(project: starred, current_user: author).execute }
+      end
+
+      it 'splits starred projects across pages', :aggregate_failures do
+        get user_starred_projects_url(author.username, format: format)
+
+        first_page = assigns(:starred_projects)
+        expect(first_page.size).to eq(per_page_limit)
+        expect(first_page.total_pages).to eq(2)
+        expect(json_response['count']).to eq(per_page_limit)
+        expect(json_response['html']).to include('data-testid="kaminari-pagination-next"')
+
+        get user_starred_projects_url(author.username, format: format, page: 2)
+
+        second_page = assigns(:starred_projects)
+        expect(second_page.size).to eq(1)
+        expect(first_page.to_a + second_page.to_a).to match_array([project, *other_starred_projects])
       end
     end
   end
@@ -987,7 +1581,7 @@ RSpec.describe UsersController, feature_category: :user_management do
     context 'when the rate limit has been reached' do
       it 'returns status 429 Too Many Requests', :aggregate_failures do
         ip = '1.2.3.4'
-        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:username_exists, scope: ip).and_return(true)
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:username_exists, scope: { ip: ip }).and_return(true)
 
         get user_exists_url(user.username), env: { REMOTE_ADDR: ip }
 

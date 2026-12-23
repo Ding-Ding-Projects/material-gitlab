@@ -31,7 +31,7 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
       resource_group = create(:ci_resource_group)
 
       expect(resource_group.resources.count).to eq(1)
-      expect(resource_group.resources.all?(&:persisted?)).to eq(true)
+      expect(resource_group.resources.all?(&:persisted?)).to be(true)
     end
   end
 
@@ -42,7 +42,7 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
       stub_current_partition_id(ci_testing_partition_id)
     end
 
-    subject { resource_group.assign_resource_to(build) }
+    subject(:assign) { resource_group.assign_resource_to(build) }
 
     let(:build) { create(:ci_build) }
     let(:resource_group) { create(:ci_resource_group) }
@@ -51,7 +51,7 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
       expect(resource_group.resources.first.processable).to be_nil
       expect(resource_group.resources.first.partition_id).to be_nil
 
-      is_expected.to eq(true)
+      is_expected.to be(true)
 
       expect(resource_group.resources.first.processable).to eq(build)
       expect(resource_group.resources.first.partition_id).to eq(build.partition_id)
@@ -63,7 +63,7 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
       end
 
       it 'fails to retain resource' do
-        is_expected.to eq(false)
+        is_expected.to be(false)
       end
     end
 
@@ -71,7 +71,7 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
       let!(:another_resource) { create(:ci_resource, resource_group: resource_group, processable: build) }
 
       it 'fails to retain resource' do
-        expect { subject }.to raise_error(ActiveRecord::RecordNotUnique)
+        expect { assign }.to raise_error(ActiveRecord::RecordNotUnique)
       end
     end
   end
@@ -97,7 +97,7 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
         expect(resource_group.resources.first.processable).to eq(build)
         expect(resource_group.resources.first.partition_id).to eq(build.partition_id)
 
-        is_expected.to eq(true)
+        is_expected.to be(true)
 
         expect(resource_group.resources.first.processable).to be_nil
         expect(resource_group.resources.first.partition_id).to be_nil
@@ -106,7 +106,7 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
 
     context 'when the build has already released a resource' do
       it 'fails to release resource' do
-        is_expected.to eq(false)
+        is_expected.to be(false)
       end
     end
   end
@@ -124,13 +124,13 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
     end
 
     describe '#upcoming_processables' do
-      subject { resource_group.upcoming_processables }
+      subject(:processables) { resource_group.upcoming_processables }
 
       context 'when process mode is unordered' do
         let(:process_mode) { :unordered }
 
         it 'returns correct jobs in an indeterministic order' do
-          expect(subject).to contain_exactly(build_1_waiting_for_resource, build_2_waiting_for_resource)
+          expect(processables).to contain_exactly(build_1_waiting_for_resource, build_2_waiting_for_resource)
         end
       end
 
@@ -138,10 +138,10 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
         let(:process_mode) { :oldest_first }
 
         it 'returns correct jobs in a specific order' do
-          expect(subject[0]).to eq(build_1_waiting_for_resource)
-          expect(subject[1..2]).to contain_exactly(build_1_created, build_1_scheduled)
-          expect(subject[3]).to eq(build_2_waiting_for_resource)
-          expect(subject[4..5]).to contain_exactly(build_2_created, build_2_scheduled)
+          expect(processables[0]).to eq(build_1_waiting_for_resource)
+          expect(processables[1..2]).to contain_exactly(build_1_created, build_1_scheduled)
+          expect(processables[3]).to eq(build_2_waiting_for_resource)
+          expect(processables[4..5]).to contain_exactly(build_2_created, build_2_scheduled)
         end
       end
 
@@ -149,10 +149,10 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
         let(:process_mode) { :newest_first }
 
         it 'returns correct jobs in a specific order' do
-          expect(subject[0]).to eq(build_2_waiting_for_resource)
-          expect(subject[1..2]).to contain_exactly(build_2_created, build_2_scheduled)
-          expect(subject[3]).to eq(build_1_waiting_for_resource)
-          expect(subject[4..5]).to contain_exactly(build_1_created, build_1_scheduled)
+          expect(processables[0]).to eq(build_2_waiting_for_resource)
+          expect(processables[1..2]).to contain_exactly(build_2_created, build_2_scheduled)
+          expect(processables[3]).to eq(build_1_waiting_for_resource)
+          expect(processables[4..5]).to contain_exactly(build_1_created, build_1_scheduled)
         end
       end
 
@@ -160,7 +160,7 @@ RSpec.describe Ci::ResourceGroup, feature_category: :continuous_delivery, factor
         let(:process_mode) { :newest_ready_first }
 
         it 'returns correct jobs in a specific order' do
-          expect(subject).to eq([build_2_waiting_for_resource, build_1_waiting_for_resource])
+          expect(processables).to eq([build_2_waiting_for_resource, build_1_waiting_for_resource])
         end
       end
 

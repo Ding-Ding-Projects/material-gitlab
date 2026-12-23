@@ -4,7 +4,6 @@ module Users
   class RegistrationsIdentityVerificationController < BaseIdentityVerificationController
     include AcceptsPendingInvitations
     include IdentityVerificationUser
-    include ::Gitlab::Utils::StrongMemoize
     include ::Gitlab::InternalEventsTracking
     include ::Onboarding::Redirectable
     include ::Onboarding::StatusPresenterAccess
@@ -22,7 +21,7 @@ module Users
     def arkose_labs_challenge; end
 
     def verify_arkose_labs_session
-      unless verify_arkose_labs_token(user: @user)
+      unless verify_arkose_labs_token(user: @user).success?
         track_internal_event("fail_arkose_challenge_during_registration", user: @user)
 
         flash[:alert] = s_('IdentityVerification|Complete verification to sign up.')
@@ -91,11 +90,11 @@ module Users
     end
 
     def require_arkose_verification!
-      return unless arkose_labs_enabled?(user: @user)
       return unless @user.identities.any?
       return if @user.arkose_verified?
+      return redirect_to action: :arkose_labs_challenge if arkose_labs_enabled?(user: @user)
 
-      redirect_to action: :arkose_labs_challenge
+      verify_arkose_labs_token(user: @user)
     end
 
     def verify_token
@@ -124,7 +123,7 @@ module Users
     end
 
     def send_rate_limited?
-      ::Gitlab::ApplicationRateLimiter.throttled?(:email_verification_code_send, scope: @user)
+      ::Gitlab::ApplicationRateLimiter.throttled?(:email_verification_code_send, scope: { user: @user })
     end
 
     def onboarding_status_presenter_user_return_to

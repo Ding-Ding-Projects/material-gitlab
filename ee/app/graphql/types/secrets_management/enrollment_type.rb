@@ -6,6 +6,8 @@ module Types
       graphql_name 'SecretsManagerEnrollment'
       description 'Representation of a Secrets Manager namespace enrollment.'
 
+      authorize_granular_token permissions: :read_secrets_manager, boundary: :namespace, boundary_type: :group
+
       authorize :read_secrets_manager_enrollment
 
       field :namespace,

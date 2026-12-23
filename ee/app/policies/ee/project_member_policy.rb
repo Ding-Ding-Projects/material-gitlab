@@ -8,7 +8,7 @@ module EE
       condition(:security_policy_bot) { @subject.user&.security_policy_bot? }
 
       rule { security_policy_bot }.policy do
-        prevent :destroy_project_member
+        prevent :delete_project_member
         prevent :update_project_member
       end
     end

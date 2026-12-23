@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Groups > Usage quotas > Storage tab', :js, feature_category: :consumables_cost_management do
+RSpec.describe 'Groups > Usage quotas > Storage tab', :js, feature_category: :usage_visibility do
   include UsageQuotasHelpers
 
   let_it_be_with_reload(:user) { create(:user) }

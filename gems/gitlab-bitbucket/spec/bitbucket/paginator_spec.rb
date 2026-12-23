@@ -121,7 +121,7 @@ RSpec.describe Bitbucket::Paginator do
           .with(url, hash_including(page: 2))
           .and_return(
             {
-              'values' => ['item1'],
+              'values' => [{ 'name' => 'item1' }],
               'next' => 'https://example.com?page=3'
             }
           )
@@ -156,7 +156,7 @@ RSpec.describe Bitbucket::Paginator do
       paginator = described_class.new(connection, url, type, after_cursor: after_cursor)
 
       allow(connection).to receive(:get).with(url, hash_including(after: after_cursor)).and_return(
-        { 'values' => ['item1'], 'next' => 'next_url' }
+        { 'values' => [{ 'name' => 'item1' }], 'next' => 'next_url' }
       )
 
       paginator.items

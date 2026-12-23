@@ -14,7 +14,9 @@ import {
   canReadMcpServer,
   canEnableAiCatalogItem,
   canEnableAiCatalogItemInCurrentContext,
-  canManageAiFlowTriggers,
+  canCreateAiFlowTriggers,
+  canDeleteAiFlowTriggers,
+  canUpdateAiFlowTriggers,
   isItemTypeEnabledInDuoSettings,
   showTypeSelectionInAgentForm,
 } from 'ee/ai/catalog/permissions';
@@ -23,6 +25,9 @@ import {
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+  AI_CATALOG_TYPE_SKILL,
+  VISIBILITY_LEVEL_PRIVATE,
+  VISIBILITY_LEVEL_PUBLIC,
 } from 'ee/ai/catalog/constants';
 
 jest.mock('~/lib/utils/common_utils');
@@ -33,150 +38,203 @@ describe('AI Catalog Permissions', () => {
   });
 
   describe('canAdminItem', () => {
-    it('returns false when item is null or undefined', () => {
-      expect(canAdminItem(null)).toBe(false);
-      expect(canAdminItem(undefined)).toBe(false);
+    describe('when item is null or undefined', () => {
+      it('returns false', () => {
+        expect(canAdminItem(null)).toBe(false);
+        expect(canAdminItem(undefined)).toBe(false);
+      });
     });
 
-    it('returns false when adminAiCatalogItem is false', () => {
-      expect(canAdminItem({ userPermissions: { adminAiCatalogItem: false } })).toBe(false);
+    describe('when adminAiCatalogItem is false', () => {
+      it('returns false', () => {
+        expect(canAdminItem({ userPermissions: { adminAiCatalogItem: false } })).toBe(false);
+      });
     });
 
-    it('returns true when adminAiCatalogItem is true', () => {
-      expect(canAdminItem({ userPermissions: { adminAiCatalogItem: true } })).toBe(true);
+    describe('when adminAiCatalogItem is true', () => {
+      it('returns true', () => {
+        expect(canAdminItem({ userPermissions: { adminAiCatalogItem: true } })).toBe(true);
+      });
     });
   });
 
   describe('canAdminAiCatalogItem', () => {
-    it('returns false when item has no admin permission', () => {
-      expect(
-        canAdminAiCatalogItem(
-          { userPermissions: { adminAiCatalogItem: false } },
-          { isGroupNamespace: false },
-        ),
-      ).toBe(false);
+    describe('when item has no admin permission', () => {
+      it('returns false', () => {
+        expect(
+          canAdminAiCatalogItem(
+            { userPermissions: { adminAiCatalogItem: false } },
+            { isGroupNamespace: false },
+          ),
+        ).toBe(false);
+      });
     });
 
-    it('returns false when isGroupNamespace is true even if permission is granted', () => {
-      expect(
-        canAdminAiCatalogItem(
-          { userPermissions: { adminAiCatalogItem: true } },
-          { isGroupNamespace: true },
-        ),
-      ).toBe(false);
+    describe('when isGroupNamespace is true even if permission is granted', () => {
+      it('returns false', () => {
+        expect(
+          canAdminAiCatalogItem(
+            { userPermissions: { adminAiCatalogItem: true } },
+            { isGroupNamespace: true },
+          ),
+        ).toBe(false);
+      });
     });
 
-    it('returns true when permission is granted and not in group namespace', () => {
-      expect(
-        canAdminAiCatalogItem(
-          { userPermissions: { adminAiCatalogItem: true } },
-          { isGroupNamespace: false },
-        ),
-      ).toBe(true);
+    describe('when permission is granted and not in group namespace', () => {
+      it('returns true', () => {
+        expect(
+          canAdminAiCatalogItem(
+            { userPermissions: { adminAiCatalogItem: true } },
+            { isGroupNamespace: false },
+          ),
+        ).toBe(true);
+      });
     });
 
     it('defaults isGroupNamespace to false', () => {
       expect(canAdminAiCatalogItem({ userPermissions: { adminAiCatalogItem: true } })).toBe(true);
     });
+
+    it('returns false for a skill', () => {
+      expect(
+        canAdminAiCatalogItem({
+          itemType: AI_CATALOG_TYPE_SKILL,
+          userPermissions: { adminAiCatalogItem: true },
+        }),
+      ).toBe(false);
+    });
   });
 
   describe('canReportAiCatalogItem', () => {
-    it('defaults to false when called with no arguments', () => {
-      expect(canReportAiCatalogItem()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canReportAiCatalogItem()).toBe(false);
+      });
     });
 
-    it('returns false when ability is missing', () => {
-      expect(canReportAiCatalogItem({ glAbilities: {} })).toBe(false);
+    describe('when ability is missing', () => {
+      it('returns false', () => {
+        expect(canReportAiCatalogItem({ glAbilities: {} })).toBe(false);
+      });
     });
 
-    it('returns false when item null even if permission is true', () => {
-      expect(
-        canReportAiCatalogItem({
-          glAbilities: { reportAiCatalogItem: true },
-        }),
-      ).toBe(false);
+    describe('when item null even if permission is true', () => {
+      it('returns false', () => {
+        expect(
+          canReportAiCatalogItem({
+            glAbilities: { reportAiCatalogItem: true },
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('returns false when reportAiCatalogItem is false', () => {
-      expect(canReportAiCatalogItem({ glAbilities: { reportAiCatalogItem: false } })).toBe(false);
+    describe('when reportAiCatalogItem is false', () => {
+      it('returns false', () => {
+        expect(canReportAiCatalogItem({ glAbilities: { reportAiCatalogItem: false } })).toBe(false);
+      });
     });
 
-    it('returns false when item is GitLab-maintained even if permission is true', () => {
-      expect(
-        canReportAiCatalogItem({
-          glAbilities: { reportAiCatalogItem: true },
-          item: { verificationLevel: 'GITLAB_MAINTAINED' },
-        }),
-      ).toBe(false);
+    describe('when item is GitLab-maintained even if permission is true', () => {
+      it('returns false', () => {
+        expect(
+          canReportAiCatalogItem({
+            glAbilities: { reportAiCatalogItem: true },
+            item: { verificationLevel: 'GITLAB_MAINTAINED' },
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('returns true when reportAiCatalogItem is true and item is not GitLab-maintained', () => {
-      expect(
-        canReportAiCatalogItem({
-          glAbilities: { reportAiCatalogItem: true },
-          item: { verificationLevel: 'UNVERIFIED' },
-        }),
-      ).toBe(true);
+    describe('when reportAiCatalogItem is true and item is not GitLab-maintained', () => {
+      it('returns true', () => {
+        expect(
+          canReportAiCatalogItem({
+            glAbilities: { reportAiCatalogItem: true },
+            item: { verificationLevel: 'UNVERIFIED' },
+          }),
+        ).toBe(true);
+      });
     });
   });
 
   describe('canDeleteAiCatalogItem', () => {
-    it('defaults to false when called with no arguments', () => {
-      expect(canDeleteAiCatalogItem()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canDeleteAiCatalogItem()).toBe(false);
+      });
     });
 
-    it('returns false when ability is missing', () => {
-      expect(canDeleteAiCatalogItem({ glAbilities: {} })).toBe(false);
+    describe('when ability is missing', () => {
+      it('returns false', () => {
+        expect(canDeleteAiCatalogItem({ glAbilities: {} })).toBe(false);
+      });
     });
 
-    it('returns false when forceHardDeleteAiCatalogItem is false', () => {
-      expect(canDeleteAiCatalogItem({ glAbilities: { forceHardDeleteAiCatalogItem: false } })).toBe(
-        false,
-      );
+    describe('when forceHardDeleteAiCatalogItem is false', () => {
+      it('returns false', () => {
+        expect(
+          canDeleteAiCatalogItem({ glAbilities: { forceHardDeleteAiCatalogItem: false } }),
+        ).toBe(false);
+      });
     });
 
-    it('returns true when forceHardDeleteAiCatalogItem is true', () => {
-      expect(canDeleteAiCatalogItem({ glAbilities: { forceHardDeleteAiCatalogItem: true } })).toBe(
-        true,
-      );
+    describe('when forceHardDeleteAiCatalogItem is true', () => {
+      it('returns true', () => {
+        expect(
+          canDeleteAiCatalogItem({ glAbilities: { forceHardDeleteAiCatalogItem: true } }),
+        ).toBe(true);
+      });
     });
   });
 
   describe('canReadMcpServer', () => {
-    it('returns true when readAiCatalogMcpServer ability is true', () => {
-      expect(canReadMcpServer({ glAbilities: { readAiCatalogMcpServer: true } })).toBe(true);
+    describe('when readAiCatalogMcpServer ability is true', () => {
+      it('returns true', () => {
+        expect(canReadMcpServer({ glAbilities: { readAiCatalogMcpServer: true } })).toBe(true);
+      });
     });
 
-    it('returns false when readAiCatalogMcpServer ability is false', () => {
-      expect(canReadMcpServer({ glAbilities: { readAiCatalogMcpServer: false } })).toBe(false);
+    describe('when readAiCatalogMcpServer ability is false', () => {
+      it('returns false', () => {
+        expect(canReadMcpServer({ glAbilities: { readAiCatalogMcpServer: false } })).toBe(false);
+      });
     });
 
-    it('returns false when ability is missing', () => {
-      expect(canReadMcpServer({ glAbilities: {} })).toBe(false);
+    describe('when ability is missing', () => {
+      it('returns false', () => {
+        expect(canReadMcpServer({ glAbilities: {} })).toBe(false);
+      });
     });
 
-    it('defaults to false when called with no arguments', () => {
-      expect(canReadMcpServer()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canReadMcpServer()).toBe(false);
+      });
     });
   });
 
   describe('canEditThirdPartyFlow', () => {
-    it('returns true when createAiCatalogThirdPartyFlow ability is true', () => {
-      expect(
-        canEditThirdPartyFlow({
-          glAbilities: { createAiCatalogThirdPartyFlow: true },
-          glFeatures: {},
-        }),
-      ).toBe(true);
+    describe('when createAiCatalogThirdPartyFlow ability is true', () => {
+      it('returns true', () => {
+        expect(
+          canEditThirdPartyFlow({
+            glAbilities: { createAiCatalogThirdPartyFlow: true },
+            glFeatures: {},
+          }),
+        ).toBe(true);
+      });
     });
 
-    it('uses aiCatalogThirdPartyFlows flag as fallback when ability is nullish', () => {
-      expect(
-        canEditThirdPartyFlow({
-          glAbilities: {},
-          glFeatures: { aiCatalogThirdPartyFlows: true },
-        }),
-      ).toBe(true);
+    describe('when ability is nullish', () => {
+      it('uses aiCatalogThirdPartyFlows flag as fallback', () => {
+        expect(
+          canEditThirdPartyFlow({
+            glAbilities: {},
+            glFeatures: { aiCatalogThirdPartyFlows: true },
+          }),
+        ).toBe(true);
+      });
     });
 
     it('does not require aiCatalogCreateThirdPartyFlows flag', () => {
@@ -197,61 +255,73 @@ describe('AI Catalog Permissions', () => {
       ).toBe(false);
     });
 
-    it('returns false when ability is false and flag is false', () => {
-      expect(
-        canEditThirdPartyFlow({
-          glAbilities: { createAiCatalogThirdPartyFlow: false },
-          glFeatures: { aiCatalogThirdPartyFlows: false },
-        }),
-      ).toBe(false);
+    describe('when ability is false and flag is false', () => {
+      it('returns false', () => {
+        expect(
+          canEditThirdPartyFlow({
+            glAbilities: { createAiCatalogThirdPartyFlow: false },
+            glFeatures: { aiCatalogThirdPartyFlows: false },
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('defaults to false when called with no arguments', () => {
-      expect(canEditThirdPartyFlow()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canEditThirdPartyFlow()).toBe(false);
+      });
     });
   });
 
   describe('canCreateThirdPartyFlow', () => {
-    it('returns true when createAiCatalogThirdPartyFlow ability is true', () => {
-      expect(
-        canCreateThirdPartyFlow({
-          glAbilities: { createAiCatalogThirdPartyFlow: true },
-          glFeatures: {},
-        }),
-      ).toBe(true);
+    describe('when createAiCatalogThirdPartyFlow ability is true', () => {
+      it('returns true', () => {
+        expect(
+          canCreateThirdPartyFlow({
+            glAbilities: { createAiCatalogThirdPartyFlow: true },
+            glFeatures: {},
+          }),
+        ).toBe(true);
+      });
     });
 
-    it('returns false when ability is false and no flags are set', () => {
-      expect(
-        canCreateThirdPartyFlow({
-          glAbilities: { createAiCatalogThirdPartyFlow: false },
-          glFeatures: {},
-        }),
-      ).toBe(false);
+    describe('when ability is false and no flags are set', () => {
+      it('returns false', () => {
+        expect(
+          canCreateThirdPartyFlow({
+            glAbilities: { createAiCatalogThirdPartyFlow: false },
+            glFeatures: {},
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('uses feature flags as fallback when ability is null or undefined', () => {
-      expect(
-        canCreateThirdPartyFlow({
-          glAbilities: {},
-          glFeatures: { aiCatalogThirdPartyFlows: true, aiCatalogCreateThirdPartyFlows: true },
-        }),
-      ).toBe(true);
+    describe('when ability is null or undefined', () => {
+      it('uses feature flags as fallback', () => {
+        expect(
+          canCreateThirdPartyFlow({
+            glAbilities: {},
+            glFeatures: { aiCatalogThirdPartyFlows: true, aiCatalogCreateThirdPartyFlows: true },
+          }),
+        ).toBe(true);
+      });
     });
 
-    it('returns false when ability is nullish and only one flag is true', () => {
-      expect(
-        canCreateThirdPartyFlow({
-          glAbilities: {},
-          glFeatures: { aiCatalogThirdPartyFlows: true, aiCatalogCreateThirdPartyFlows: false },
-        }),
-      ).toBe(false);
-      expect(
-        canCreateThirdPartyFlow({
-          glAbilities: {},
-          glFeatures: { aiCatalogThirdPartyFlows: false, aiCatalogCreateThirdPartyFlows: true },
-        }),
-      ).toBe(false);
+    describe('when ability is nullish and only one flag is true', () => {
+      it('returns false', () => {
+        expect(
+          canCreateThirdPartyFlow({
+            glAbilities: {},
+            glFeatures: { aiCatalogThirdPartyFlows: true, aiCatalogCreateThirdPartyFlows: false },
+          }),
+        ).toBe(false);
+        expect(
+          canCreateThirdPartyFlow({
+            glAbilities: {},
+            glFeatures: { aiCatalogThirdPartyFlows: false, aiCatalogCreateThirdPartyFlows: true },
+          }),
+        ).toBe(false);
+      });
     });
 
     it('ability takes precedence over flags', () => {
@@ -263,8 +333,10 @@ describe('AI Catalog Permissions', () => {
       ).toBe(false);
     });
 
-    it('defaults to false when called with no arguments', () => {
-      expect(canCreateThirdPartyFlow()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canCreateThirdPartyFlow()).toBe(false);
+      });
     });
   });
 
@@ -284,18 +356,21 @@ describe('AI Catalog Permissions', () => {
       expect(showTypeSelectionInAgentForm({ isEditMode: false, ...opts })).toBe(false);
     });
 
-    it('defaults isEditMode to false when omitted', () => {
-      // Same input as above; omitting isEditMode should behave like create.
-      expect(
-        showTypeSelectionInAgentForm({
-          glAbilities: {},
-          glFeatures: { aiCatalogThirdPartyFlows: true },
-        }),
-      ).toBe(false);
+    describe('when isEditMode is omitted', () => {
+      it('defaults isEditMode to false', () => {
+        expect(
+          showTypeSelectionInAgentForm({
+            glAbilities: {},
+            glFeatures: { aiCatalogThirdPartyFlows: true },
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('defaults to false when called with no arguments', () => {
-      expect(showTypeSelectionInAgentForm()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(showTypeSelectionInAgentForm()).toBe(false);
+      });
     });
   });
 
@@ -313,89 +388,130 @@ describe('AI Catalog Permissions', () => {
     });
 
     describe('when isGlobalNamespace is false or not provided', () => {
-      it('returns false when glAbilities.adminAiCatalogItem is false', () => {
-        expect(canCreateAiCatalogItem({ glAbilities: { adminAiCatalogItem: false } })).toBe(false);
-        expect(canCreateAiCatalogItem({})).toBe(false);
+      describe('when glAbilities.adminAiCatalogItem is false', () => {
+        it('returns false', () => {
+          expect(canCreateAiCatalogItem({ glAbilities: { adminAiCatalogItem: false } })).toBe(
+            false,
+          );
+          expect(canCreateAiCatalogItem({})).toBe(false);
+        });
       });
 
-      it('returns true when glAbilities.adminAiCatalogItem is true', () => {
-        expect(canCreateAiCatalogItem({ glAbilities: { adminAiCatalogItem: true } })).toBe(true);
+      describe('when glAbilities.adminAiCatalogItem is true', () => {
+        it('returns true', () => {
+          expect(canCreateAiCatalogItem({ glAbilities: { adminAiCatalogItem: true } })).toBe(true);
+        });
       });
     });
   });
 
   describe('canCreateAiCatalogAgent', () => {
-    it('returns true when createAiCatalogAgent ability is true', () => {
-      expect(canCreateAiCatalogAgent({ glAbilities: { createAiCatalogAgent: true } })).toBe(true);
+    describe('when createAiCatalogAgent ability is true', () => {
+      it('returns true', () => {
+        expect(canCreateAiCatalogAgent({ glAbilities: { createAiCatalogAgent: true } })).toBe(true);
+      });
     });
 
-    it('returns true when createAiCatalogThirdPartyFlow ability is true', () => {
-      expect(
-        canCreateAiCatalogAgent({ glAbilities: { createAiCatalogThirdPartyFlow: true } }),
-      ).toBe(true);
+    describe('when createAiCatalogThirdPartyFlow ability is true', () => {
+      it('returns true', () => {
+        expect(
+          canCreateAiCatalogAgent({ glAbilities: { createAiCatalogThirdPartyFlow: true } }),
+        ).toBe(true);
+      });
     });
 
-    it('returns true when both abilities are true', () => {
-      expect(
-        canCreateAiCatalogAgent({
-          glAbilities: { createAiCatalogAgent: true, createAiCatalogThirdPartyFlow: true },
-        }),
-      ).toBe(true);
+    describe('when both abilities are true', () => {
+      it('returns true', () => {
+        expect(
+          canCreateAiCatalogAgent({
+            glAbilities: { createAiCatalogAgent: true, createAiCatalogThirdPartyFlow: true },
+          }),
+        ).toBe(true);
+      });
     });
 
-    it('returns false when both abilities are false', () => {
-      expect(
-        canCreateAiCatalogAgent({
-          glAbilities: { createAiCatalogAgent: false, createAiCatalogThirdPartyFlow: false },
-        }),
-      ).toBe(false);
+    describe('when both abilities are false', () => {
+      it('returns false', () => {
+        expect(
+          canCreateAiCatalogAgent({
+            glAbilities: { createAiCatalogAgent: false, createAiCatalogThirdPartyFlow: false },
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('returns false when both abilities are missing', () => {
-      expect(canCreateAiCatalogAgent({ glAbilities: {} })).toBe(false);
+    describe('when both abilities are missing', () => {
+      it('returns false', () => {
+        expect(canCreateAiCatalogAgent({ glAbilities: {} })).toBe(false);
+      });
     });
 
-    it('defaults to false when called with no arguments', () => {
-      expect(canCreateAiCatalogAgent()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canCreateAiCatalogAgent()).toBe(false);
+      });
     });
   });
 
   describe('canCreateAiCatalogFlow', () => {
-    it('returns true when createAiCatalogFlow ability is true', () => {
-      expect(canCreateAiCatalogFlow({ glAbilities: { createAiCatalogFlow: true } })).toBe(true);
+    describe('when createAiCatalogFlow ability is true', () => {
+      it('returns true', () => {
+        expect(canCreateAiCatalogFlow({ glAbilities: { createAiCatalogFlow: true } })).toBe(true);
+      });
     });
 
-    it('returns false when createAiCatalogFlow ability is false', () => {
-      expect(canCreateAiCatalogFlow({ glAbilities: { createAiCatalogFlow: false } })).toBe(false);
+    describe('when createAiCatalogFlow ability is false', () => {
+      it('returns false', () => {
+        expect(canCreateAiCatalogFlow({ glAbilities: { createAiCatalogFlow: false } })).toBe(false);
+      });
     });
 
-    it('returns false when ability is missing', () => {
-      expect(canCreateAiCatalogFlow({ glAbilities: {} })).toBe(false);
+    describe('when ability is missing', () => {
+      it('returns false', () => {
+        expect(canCreateAiCatalogFlow({ glAbilities: {} })).toBe(false);
+      });
     });
 
-    it('defaults to false when called with no arguments', () => {
-      expect(canCreateAiCatalogFlow()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canCreateAiCatalogFlow()).toBe(false);
+      });
     });
   });
 
   describe('canDuplicateAiCatalogItem', () => {
-    it('returns false when user is not logged in', () => {
-      isLoggedIn.mockReturnValue(false);
-
+    it('returns false for a skill', () => {
       expect(
         canDuplicateAiCatalogItem(
-          {
-            itemType: AI_CATALOG_TYPE_AGENT,
-            userPermissions: { adminAiCatalogItem: true },
-          },
-          { isGlobalNamespace: true },
+          { itemType: AI_CATALOG_TYPE_SKILL, userPermissions: { adminAiCatalogItem: true } },
+          { isGlobalNamespace: false, isGroupNamespace: false },
         ),
       ).toBe(false);
     });
 
-    it('returns false when item is null or undefined', () => {
-      expect(canDuplicateAiCatalogItem(null)).toBe(false);
-      expect(canDuplicateAiCatalogItem(undefined)).toBe(false);
+    describe('when user is not logged in', () => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(false);
+      });
+
+      it('returns false', () => {
+        expect(
+          canDuplicateAiCatalogItem(
+            {
+              itemType: AI_CATALOG_TYPE_AGENT,
+              userPermissions: { adminAiCatalogItem: true },
+            },
+            { isGlobalNamespace: true },
+          ),
+        ).toBe(false);
+      });
+    });
+
+    describe('when item is null or undefined', () => {
+      it('returns false', () => {
+        expect(canDuplicateAiCatalogItem(null)).toBe(false);
+        expect(canDuplicateAiCatalogItem(undefined)).toBe(false);
+      });
     });
 
     it.each`
@@ -444,22 +560,24 @@ describe('AI Catalog Permissions', () => {
         },
       );
 
-      it('uses glFeatures as fallback when glAbilities is not set', () => {
-        expect(
-          canDuplicateAiCatalogItem(
-            {
-              itemType: AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
-              userPermissions: { adminAiCatalogItem: true },
-            },
-            {
-              isGlobalNamespace: false,
-              glFeatures: {
-                aiCatalogThirdPartyFlows: true,
-                aiCatalogCreateThirdPartyFlows: true,
+      describe('when glAbilities is not set', () => {
+        it('uses glFeatures as fallback', () => {
+          expect(
+            canDuplicateAiCatalogItem(
+              {
+                itemType: AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+                userPermissions: { adminAiCatalogItem: true },
               },
-            },
-          ),
-        ).toBe(true);
+              {
+                isGlobalNamespace: false,
+                glFeatures: {
+                  aiCatalogThirdPartyFlows: true,
+                  aiCatalogCreateThirdPartyFlows: true,
+                },
+              },
+            ),
+          ).toBe(true);
+        });
       });
     });
 
@@ -510,33 +628,37 @@ describe('AI Catalog Permissions', () => {
       );
     });
 
-    it.each`
+    describe.each`
       itemType
       ${AI_CATALOG_TYPE_AGENT}
       ${AI_CATALOG_TYPE_FLOW}
-    `('when itemType is $itemType ignores glAbilities and glFeatures', ({ itemType }) => {
-      expect(
-        canDuplicateAiCatalogItem(
-          {
-            itemType,
-            userPermissions: { adminAiCatalogItem: true },
-          },
-          {
-            isGlobalNamespace: false,
-            glAbilities: { createAiCatalogThirdPartyFlow: false },
-            glFeatures: { aiCatalogThirdPartyFlows: false },
-          },
-        ),
-      ).toBe(true);
+    `('when itemType is $itemType', ({ itemType }) => {
+      it('ignores glAbilities and glFeatures', () => {
+        expect(
+          canDuplicateAiCatalogItem(
+            {
+              itemType,
+              userPermissions: { adminAiCatalogItem: true },
+            },
+            {
+              isGlobalNamespace: false,
+              glAbilities: { createAiCatalogThirdPartyFlow: false },
+              glFeatures: { aiCatalogThirdPartyFlows: false },
+            },
+          ),
+        ).toBe(true);
+      });
     });
 
-    it('defaults isGlobalNamespace to false when not provided', () => {
-      expect(
-        canDuplicateAiCatalogItem({
-          itemType: AI_CATALOG_TYPE_AGENT,
-          userPermissions: { adminAiCatalogItem: false },
-        }),
-      ).toBe(false);
+    describe('when isGlobalNamespace is not provided', () => {
+      it('defaults isGlobalNamespace to false', () => {
+        expect(
+          canDuplicateAiCatalogItem({
+            itemType: AI_CATALOG_TYPE_AGENT,
+            userPermissions: { adminAiCatalogItem: false },
+          }),
+        ).toBe(false);
+      });
     });
 
     it('defaults glAbilities and glFeatures to empty objects', () => {
@@ -553,38 +675,48 @@ describe('AI Catalog Permissions', () => {
   });
 
   describe('canEditAiCatalogItem', () => {
-    it('returns false when item is null or undefined', () => {
-      expect(canEditAiCatalogItem(null)).toBe(false);
-      expect(canEditAiCatalogItem(undefined)).toBe(false);
+    describe('when item is null or undefined', () => {
+      it('returns false', () => {
+        expect(canEditAiCatalogItem(null)).toBe(false);
+        expect(canEditAiCatalogItem(undefined)).toBe(false);
+      });
     });
 
-    it('returns false when item has no userPermissions', () => {
-      expect(canEditAiCatalogItem({})).toBe(false);
-      expect(canEditAiCatalogItem({ userPermissions: null })).toBe(false);
+    describe('when item has no userPermissions', () => {
+      it('returns false', () => {
+        expect(canEditAiCatalogItem({})).toBe(false);
+        expect(canEditAiCatalogItem({ userPermissions: null })).toBe(false);
+      });
     });
 
-    it('returns false when adminAiCatalogItem is false', () => {
-      expect(
-        canEditAiCatalogItem({
-          userPermissions: { adminAiCatalogItem: false },
-        }),
-      ).toBe(false);
+    describe('when adminAiCatalogItem is false', () => {
+      it('returns false', () => {
+        expect(
+          canEditAiCatalogItem({
+            userPermissions: { adminAiCatalogItem: false },
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('returns true when adminAiCatalogItem is true', () => {
-      expect(
-        canEditAiCatalogItem({
-          userPermissions: { adminAiCatalogItem: true },
-        }),
-      ).toBe(true);
+    describe('when adminAiCatalogItem is true', () => {
+      it('returns true', () => {
+        expect(
+          canEditAiCatalogItem({
+            userPermissions: { adminAiCatalogItem: true },
+          }),
+        ).toBe(true);
+      });
     });
 
-    it('returns false when adminAiCatalogItem is missing', () => {
-      expect(
-        canEditAiCatalogItem({
-          userPermissions: { otherPermission: true },
-        }),
-      ).toBe(false);
+    describe('when adminAiCatalogItem is missing', () => {
+      it('returns false', () => {
+        expect(
+          canEditAiCatalogItem({
+            userPermissions: { otherPermission: true },
+          }),
+        ).toBe(false);
+      });
     });
 
     it('handles items with additional properties', () => {
@@ -600,42 +732,78 @@ describe('AI Catalog Permissions', () => {
 
   describe('canEnableAiCatalogItem', () => {
     describe('when isGlobalNamespace is true', () => {
-      it('returns true when user is maintainer of at least one project', () => {
-        expect(
-          canEnableAiCatalogItem({
-            projectsIsUserMaintainer: [{ id: '1' }],
-            isGlobalNamespace: true,
-          }),
-        ).toBe(true);
+      describe('when user is maintainer of at least one project', () => {
+        it('returns true', () => {
+          expect(
+            canEnableAiCatalogItem({
+              projectsIsUserMaintainer: [{ id: '1' }],
+              isGlobalNamespace: true,
+            }),
+          ).toBe(true);
+        });
       });
 
-      it('returns false when user has no maintainer projects', () => {
-        expect(
-          canEnableAiCatalogItem({
-            projectsIsUserMaintainer: [],
-            isGlobalNamespace: true,
-          }),
-        ).toBe(false);
+      describe('when user has no maintainer projects', () => {
+        it('returns false', () => {
+          expect(
+            canEnableAiCatalogItem({
+              projectsIsUserMaintainer: [],
+              isGlobalNamespace: true,
+            }),
+          ).toBe(false);
+        });
+      });
+
+      describe('for a private non-restricted item', () => {
+        describe('when user can admin the owning project consumer', () => {
+          it('returns true', () => {
+            expect(
+              canEnableAiCatalogItem({
+                projectsIsUserMaintainer: [],
+                canAdminOwningProjectConsumer: true,
+                isGlobalNamespace: true,
+                isPrivateNonRestrictedItem: true,
+              }),
+            ).toBe(true);
+          });
+        });
+
+        describe('when user cannot admin the owning project consumer', () => {
+          it('returns false, even as maintainer elsewhere', () => {
+            expect(
+              canEnableAiCatalogItem({
+                projectsIsUserMaintainer: [{ id: '1' }],
+                canAdminOwningProjectConsumer: false,
+                isGlobalNamespace: true,
+                isPrivateNonRestrictedItem: true,
+              }),
+            ).toBe(false);
+          });
+        });
       });
     });
 
     describe('when isGlobalNamespace is false', () => {
-      it('returns true when canAdminConsumer is true', () => {
-        expect(
-          canEnableAiCatalogItem({
-            canAdminConsumer: true,
-            isGlobalNamespace: false,
-          }),
-        ).toBe(true);
+      describe('when canAdminConsumer is true', () => {
+        it('returns true', () => {
+          expect(
+            canEnableAiCatalogItem({
+              canAdminConsumer: true,
+              isGlobalNamespace: false,
+            }),
+          ).toBe(true);
+        });
       });
 
-      it('returns false when canAdminConsumer is false', () => {
-        expect(
-          canEnableAiCatalogItem({
-            canAdminConsumer: false,
-            isGlobalNamespace: false,
-          }),
-        ).toBe(false);
+      describe('when canAdminConsumer is false', () => {
+        it('returns false', () => {
+          expect(
+            canEnableAiCatalogItem({
+              canAdminConsumer: false,
+              isGlobalNamespace: false,
+            }),
+          ).toBe(false);
+        });
       });
     });
 
@@ -643,7 +811,7 @@ describe('AI Catalog Permissions', () => {
       expect(canEnableAiCatalogItem()).toBe(false);
     });
 
-    it('returns false when isOutsideOwningProject is true, regardless of other permissions', () => {
+    it('returns false for items outside the owning project, regardless of other permissions', () => {
       expect(
         canEnableAiCatalogItem({
           projectsIsUserMaintainer: [{ id: '1' }],
@@ -663,36 +831,45 @@ describe('AI Catalog Permissions', () => {
   });
 
   describe('canEnableAiCatalogItemInCurrentContext', () => {
-    const publicItem = { public: true };
+    const publicItem = { visibility: VISIBILITY_LEVEL_PUBLIC };
     const privateItemFromProject1 = {
-      public: false,
+      visibility: VISIBILITY_LEVEL_PRIVATE,
       project: { id: 'gid://gitlab/Project/1', nameWithNamespace: 'Group 1 / Project 1' },
     };
 
-    it('returns false when the user is not logged in', () => {
-      isLoggedIn.mockReturnValue(false);
-      expect(canEnableAiCatalogItemInCurrentContext(publicItem, { readAiCatalog: true })).toBe(
-        false,
-      );
+    describe('when the user is not logged in', () => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(false);
+      });
+
+      it('returns false', () => {
+        expect(canEnableAiCatalogItemInCurrentContext(publicItem, { readAiCatalog: true })).toBe(
+          false,
+        );
+      });
     });
 
-    it('returns false in global namespace when readAiCatalog is false', () => {
-      expect(
-        canEnableAiCatalogItemInCurrentContext(publicItem, {
-          isGlobalNamespace: true,
-          readAiCatalog: false,
-        }),
-      ).toBe(false);
+    describe('when readAiCatalog is false', () => {
+      it('returns false in global namespace', () => {
+        expect(
+          canEnableAiCatalogItemInCurrentContext(publicItem, {
+            isGlobalNamespace: true,
+            readAiCatalog: false,
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('returns false in project namespace when the item is already enabled', () => {
-      expect(
-        canEnableAiCatalogItemInCurrentContext(publicItem, {
-          isProjectNamespace: true,
-          isEnabled: true,
-          readAiCatalog: true,
-        }),
-      ).toBe(false);
+    describe('when the item is already enabled', () => {
+      it('returns false in project namespace', () => {
+        expect(
+          canEnableAiCatalogItemInCurrentContext(publicItem, {
+            isProjectNamespace: true,
+            isEnabled: true,
+            readAiCatalog: true,
+          }),
+        ).toBe(false);
+      });
     });
 
     it('returns false for a private item viewed from a different project', () => {
@@ -735,47 +912,51 @@ describe('AI Catalog Permissions', () => {
   });
 
   describe('isItemTypeEnabledInDuoSettings', () => {
-    it.each`
+    describe.each`
       itemType                            | settingKey                    | expected
       ${AI_CATALOG_TYPE_AGENT}            | ${'duoCustomAgentsEnabled'}   | ${true}
       ${AI_CATALOG_TYPE_FLOW}             | ${'duoCustomFlowsEnabled'}    | ${true}
       ${AI_CATALOG_TYPE_THIRD_PARTY_FLOW} | ${'duoExternalAgentsEnabled'} | ${true}
-    `(
-      'returns $expected for itemType $itemType when $settingKey is true',
-      ({ itemType, settingKey, expected }) => {
+    `('when $settingKey is true for itemType $itemType', ({ itemType, settingKey, expected }) => {
+      it(`returns ${expected}`, () => {
         expect(
           isItemTypeEnabledInDuoSettings({
             duoSettings: { [settingKey]: true },
             itemType,
           }),
         ).toBe(expected);
-      },
-    );
+      });
+    });
 
-    it.each`
+    describe.each`
       itemType                            | settingKey
       ${AI_CATALOG_TYPE_AGENT}            | ${'duoCustomAgentsEnabled'}
       ${AI_CATALOG_TYPE_FLOW}             | ${'duoCustomFlowsEnabled'}
       ${AI_CATALOG_TYPE_THIRD_PARTY_FLOW} | ${'duoExternalAgentsEnabled'}
-    `(
-      'returns false for itemType $itemType when $settingKey is false',
-      ({ itemType, settingKey }) => {
+    `('when $settingKey is false for itemType $itemType', ({ itemType, settingKey }) => {
+      it('returns false', () => {
         expect(
           isItemTypeEnabledInDuoSettings({
             duoSettings: { [settingKey]: false },
             itemType,
           }),
         ).toBe(false);
-      },
-    );
+      });
+    });
 
-    it.each`
-      itemType
-      ${AI_CATALOG_TYPE_AGENT}
-      ${AI_CATALOG_TYPE_FLOW}
-      ${AI_CATALOG_TYPE_THIRD_PARTY_FLOW}
-    `('returns false for itemType $itemType when duoSettings is empty', ({ itemType }) => {
-      expect(isItemTypeEnabledInDuoSettings({ duoSettings: {}, itemType })).toBe(false);
+    describe('when duoSettings is empty', () => {
+      it.each([AI_CATALOG_TYPE_AGENT, AI_CATALOG_TYPE_FLOW, AI_CATALOG_TYPE_THIRD_PARTY_FLOW])(
+        'returns false for itemType %s',
+        (itemType) => {
+          expect(isItemTypeEnabledInDuoSettings({ duoSettings: {}, itemType })).toBe(false);
+        },
+      );
+    });
+
+    it('returns true for a skill regardless of duoSettings', () => {
+      expect(
+        isItemTypeEnabledInDuoSettings({ duoSettings: {}, itemType: AI_CATALOG_TYPE_SKILL }),
+      ).toBe(true);
     });
 
     it('returns false for an unknown itemType', () => {
@@ -791,20 +972,24 @@ describe('AI Catalog Permissions', () => {
       ).toBe(false);
     });
 
-    it('returns false when itemType is null (default)', () => {
-      expect(
-        isItemTypeEnabledInDuoSettings({
-          duoSettings: {
-            duoCustomAgentsEnabled: true,
-            duoCustomFlowsEnabled: true,
-            duoExternalAgentsEnabled: true,
-          },
-        }),
-      ).toBe(false);
+    describe('when itemType is null (default)', () => {
+      it('returns false', () => {
+        expect(
+          isItemTypeEnabledInDuoSettings({
+            duoSettings: {
+              duoCustomAgentsEnabled: true,
+              duoCustomFlowsEnabled: true,
+              duoExternalAgentsEnabled: true,
+            },
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('returns false when called with an empty object', () => {
-      expect(isItemTypeEnabledInDuoSettings({})).toBe(false);
+    describe('when called with an empty object', () => {
+      it('returns false', () => {
+        expect(isItemTypeEnabledInDuoSettings({})).toBe(false);
+      });
     });
 
     it('only enables the matching itemType', () => {
@@ -826,21 +1011,87 @@ describe('AI Catalog Permissions', () => {
     });
   });
 
-  describe('canManageAiFlowTriggers', () => {
-    it('returns true when manageAiFlowTriggers ability is true', () => {
-      expect(canManageAiFlowTriggers({ glAbilities: { manageAiFlowTriggers: true } })).toBe(true);
+  describe('canCreateAiFlowTriggers', () => {
+    describe('when createAiFlowTrigger ability is true', () => {
+      it('returns true', () => {
+        expect(canCreateAiFlowTriggers({ glAbilities: { createAiFlowTrigger: true } })).toBe(true);
+      });
     });
 
-    it('returns false when manageAiFlowTriggers ability is false', () => {
-      expect(canManageAiFlowTriggers({ glAbilities: { manageAiFlowTriggers: false } })).toBe(false);
+    describe('when createAiFlowTrigger ability is false', () => {
+      it('returns false', () => {
+        expect(canCreateAiFlowTriggers({ glAbilities: { createAiFlowTrigger: false } })).toBe(
+          false,
+        );
+      });
     });
 
-    it('returns false when ability is missing', () => {
-      expect(canManageAiFlowTriggers({ glAbilities: {} })).toBe(false);
+    describe('when ability is missing', () => {
+      it('returns false', () => {
+        expect(canCreateAiFlowTriggers({ glAbilities: {} })).toBe(false);
+      });
     });
 
-    it('defaults to false when called with no arguments', () => {
-      expect(canManageAiFlowTriggers()).toBe(false);
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canCreateAiFlowTriggers()).toBe(false);
+      });
+    });
+  });
+
+  describe('canUpdateAiFlowTriggers', () => {
+    describe('when updateAiFlowTrigger ability is true', () => {
+      it('returns true', () => {
+        expect(canUpdateAiFlowTriggers({ glAbilities: { updateAiFlowTrigger: true } })).toBe(true);
+      });
+    });
+
+    describe('when updateAiFlowTrigger ability is false', () => {
+      it('returns false', () => {
+        expect(canUpdateAiFlowTriggers({ glAbilities: { updateAiFlowTrigger: false } })).toBe(
+          false,
+        );
+      });
+    });
+
+    describe('when ability is missing', () => {
+      it('returns false', () => {
+        expect(canUpdateAiFlowTriggers({ glAbilities: {} })).toBe(false);
+      });
+    });
+
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canUpdateAiFlowTriggers()).toBe(false);
+      });
+    });
+  });
+
+  describe('canDeleteAiFlowTriggers', () => {
+    describe('when deleteAiFlowTrigger ability is true', () => {
+      it('returns true', () => {
+        expect(canDeleteAiFlowTriggers({ glAbilities: { deleteAiFlowTrigger: true } })).toBe(true);
+      });
+    });
+
+    describe('when deleteAiFlowTrigger ability is false', () => {
+      it('returns false', () => {
+        expect(canDeleteAiFlowTriggers({ glAbilities: { deleteAiFlowTrigger: false } })).toBe(
+          false,
+        );
+      });
+    });
+
+    describe('when ability is missing', () => {
+      it('returns false', () => {
+        expect(canDeleteAiFlowTriggers({ glAbilities: {} })).toBe(false);
+      });
+    });
+
+    describe('when called with no arguments', () => {
+      it('defaults to false', () => {
+        expect(canDeleteAiFlowTriggers()).toBe(false);
+      });
     });
   });
 });

@@ -206,26 +206,30 @@ describe('Packages Forwarding Settings', () => {
         });
       });
 
-      it('when field are locked calls the mutation with the right variables', async () => {
-        mountComponent({
-          forwardSettings: {
-            ...packageSettings,
-            mavenPackageRequestsForwardingLocked: true,
-            pypiPackageRequestsForwardingLocked: true,
-          },
+      describe('when field are locked', () => {
+        beforeEach(async () => {
+          mountComponent({
+            forwardSettings: {
+              ...packageSettings,
+              mavenPackageRequestsForwardingLocked: true,
+              pypiPackageRequestsForwardingLocked: true,
+            },
+          });
+
+          fillApolloCache();
+          updateNpmSettings();
+
+          await submitForm();
         });
 
-        fillApolloCache();
-        updateNpmSettings();
-
-        await submitForm();
-
-        expect(mutationResolverFn).toHaveBeenCalledWith({
-          input: {
-            namespacePath: defaultProvide.groupPath,
-            lockNpmPackageRequestsForwarding: false,
-            npmPackageRequestsForwarding: false,
-          },
+        it('calls the mutation with the right variables', () => {
+          expect(mutationResolverFn).toHaveBeenCalledWith({
+            input: {
+              namespacePath: defaultProvide.groupPath,
+              lockNpmPackageRequestsForwarding: false,
+              npmPackageRequestsForwarding: false,
+            },
+          });
         });
       });
 

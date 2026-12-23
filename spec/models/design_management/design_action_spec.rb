@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DesignManagement::DesignAction do
+RSpec.describe DesignManagement::DesignAction, feature_category: :design_management do
   describe 'validations' do
     describe 'the design' do
       let(:fail_validation) { raise_error(/design/i) }
@@ -49,14 +49,14 @@ RSpec.describe DesignManagement::DesignAction do
     let(:path) { 'some/path/somewhere' }
     let(:design) { double('path', full_path: path) }
 
-    subject { described_class.new(design, action, content) }
+    subject(:design_action) { described_class.new(design, action, content) }
 
     context 'the action needs content' do
       let(:action) { :create }
       let(:content) { :foo }
 
       it 'produces a good gitaly action' do
-        expect(subject.gitaly_action).to eq(
+        expect(design_action.gitaly_action).to eq(
           action: action,
           file_path: path,
           content: content
@@ -69,7 +69,7 @@ RSpec.describe DesignManagement::DesignAction do
       let(:content) { nil }
 
       it 'produces a good gitaly action' do
-        expect(subject.gitaly_action).to eq(action: action, file_path: path)
+        expect(design_action.gitaly_action).to eq(action: action, file_path: path)
       end
     end
   end
@@ -78,22 +78,22 @@ RSpec.describe DesignManagement::DesignAction do
     let(:issue_id) { :foo }
     let(:design) { double('id', issue_id: issue_id) }
 
-    subject { described_class.new(design, :delete) }
+    subject(:design_action) { described_class.new(design, :delete) }
 
     it 'delegates to the design' do
-      expect(subject.issue_id).to eq(issue_id)
+      expect(design_action.issue_id).to eq(issue_id)
     end
   end
 
   describe '#performed' do
     let(:design) { double }
 
-    subject { described_class.new(design, :delete) }
+    subject(:design_action) { described_class.new(design, :delete) }
 
     it 'calls design#clear_version_cache when the action has been performed' do
       expect(design).to receive(:clear_version_cache)
 
-      subject.performed
+      design_action.performed
     end
   end
 end

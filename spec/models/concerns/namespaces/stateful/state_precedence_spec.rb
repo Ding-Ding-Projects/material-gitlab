@@ -55,6 +55,15 @@ RSpec.describe Namespaces::Stateful::StatePrecedence, feature_category: :groups_
       end
     end
 
+    context 'when cancelling deletion to archived (deletion_scheduled -> archived, reversal)' do
+      let(:source_state) { :deletion_scheduled }
+      let(:target_state) { :archived }
+
+      it 'overwrites archived and deletion_scheduled descendants' do
+        expect(result).to contain_exactly(:archived, :deletion_scheduled)
+      end
+    end
+
     context 'when propagating archived (precedence 1)' do
       context 'when archiving (ancestor_inherited -> archived)' do
         let(:source_state) { :ancestor_inherited }
@@ -67,15 +76,6 @@ RSpec.describe Namespaces::Stateful::StatePrecedence, feature_category: :groups_
 
       context 'when source_state is archived (equal precedence)' do
         let(:source_state) { :archived }
-        let(:target_state) { :archived }
-
-        it 'overwrites ancestor_inherited descendants' do
-          expect(result).to eq([:ancestor_inherited])
-        end
-      end
-
-      context 'when source_state is deletion_scheduled (higher precedence than target archived)' do
-        let(:source_state) { :deletion_scheduled }
         let(:target_state) { :archived }
 
         it 'overwrites ancestor_inherited descendants' do
@@ -244,7 +244,7 @@ RSpec.describe Namespaces::Stateful::StatePrecedence, feature_category: :groups_
         :archived           | :deletion_scheduled | [:ancestor_inherited, :archived]
         :archived           | :maintenance        | [:ancestor_inherited, :archived, :deletion_scheduled]
         :deletion_scheduled | :ancestor_inherited | [:deletion_scheduled, :archived]
-        :deletion_scheduled | :archived           | [:ancestor_inherited]
+        :deletion_scheduled | :archived           | [:archived, :deletion_scheduled]
         :deletion_scheduled | :deletion_scheduled | [:ancestor_inherited, :archived]
         :deletion_scheduled | :maintenance        | [:ancestor_inherited, :archived, :deletion_scheduled]
         :maintenance        | :ancestor_inherited | [:archived, :deletion_scheduled, :maintenance]
@@ -257,6 +257,46 @@ RSpec.describe Namespaces::Stateful::StatePrecedence, feature_category: :groups_
         it 'returns the expected overwritable states' do
           expect(result).to match_array(expected)
         end
+      end
+    end
+  end
+
+  describe '.reversal?' do
+    where(:source_state, :target_state, :expected) do
+      :archived           | :ancestor_inherited | true
+      :deletion_scheduled | :ancestor_inherited | true
+      :deletion_scheduled | :archived           | true
+      :maintenance        | :deletion_scheduled | true
+      :maintenance        | :transfer_scheduled | true
+      :ancestor_inherited | :archived           | false
+      :archived           | :deletion_scheduled | false
+      :deletion_scheduled | :maintenance        | false
+      :deletion_scheduled | :deletion_scheduled | false
+    end
+
+    with_them do
+      it 'returns whether the transition is a reversal' do
+        expect(described_class.reversal?(source_state, target_state)).to eq(expected)
+      end
+    end
+  end
+
+  describe '.highest' do
+    where(:states, :expected) do
+      [:archived, :ancestor_inherited]           | :archived
+      [:ancestor_inherited, :archived]           | :archived
+      [:deletion_scheduled, :maintenance]        | :maintenance
+      [:archived, :archived]                     | :archived
+      ['archived', :ancestor_inherited]          | :archived
+      [nil, :ancestor_inherited]                 | :ancestor_inherited
+      [:transfer_scheduled, :ancestor_inherited] | :ancestor_inherited
+      [nil, :transfer_scheduled]                 | nil
+      []                                         | nil
+    end
+
+    with_them do
+      it 'returns the highest-precedence state' do
+        expect(described_class.highest(*states)).to eq(expected)
       end
     end
   end

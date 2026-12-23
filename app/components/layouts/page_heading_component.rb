@@ -11,6 +11,8 @@ module Layouts
     end
 
     renders_one :heading
+    # Replaces the whole heading element, including the `h1`.
+    renders_one :heading_wrapper
     renders_one :actions
     renders_one :description
   end

@@ -51,8 +51,8 @@ RSpec.describe 'Projects > Merge Requests > User edits a merge request', feature
     it 'shows the matching code owner rules' do
       visit(edit_project_merge_request_path(project, merge_request))
 
-      expect(page).to have_content('*.rb')
-      expect(page).to have_content('Backend')
+      expect(page).to have_text('*.rb')
+      expect(page).to have_text('Backend')
       expect(page).to have_link(href: user_path(ruby_owner))
     end
   end

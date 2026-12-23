@@ -7,10 +7,6 @@ import GeoSiteLastUpdated from './geo_site_last_updated.vue';
 
 export default {
   name: 'GeoSiteHeader',
-  i18n: {
-    expand: __('Expand'),
-    collapse: __('Collapse'),
-  },
   components: {
     GlButton,
     GeoSiteHealthStatus,
@@ -34,7 +30,7 @@ export default {
       return this.collapsed ? 'chevron-right' : 'chevron-down';
     },
     chevronLabel() {
-      return this.collapsed ? this.$options.i18n.expand : this.$options.i18n.collapse;
+      return this.collapsed ? __('Expand') : __('Collapse');
     },
     statusCheckTimestamp() {
       return this.site.lastSuccessfulStatusCheckTimestamp

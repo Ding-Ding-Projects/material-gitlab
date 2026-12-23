@@ -9,12 +9,11 @@ import {
   GlSprintf,
   GlTooltipDirective,
 } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_PROJECT } from '~/graphql_shared/constants';
 import { isProject, isGroup } from 'ee/security_orchestration/components/utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import PolicyPopover from 'ee/security_orchestration/components/policy_popover.vue';
 import getSppLinkedProjectsGroups from 'ee/security_orchestration/graphql/queries/get_spp_linked_projects_groups.graphql';
 import LoaderWithMessage from '../../loader_with_message.vue';
@@ -51,40 +50,6 @@ export default {
   COMPLIANCE_FRAMEWORK_PATH: helpPagePath('user/compliance/compliance_frameworks/_index'),
   SCOPE_HELP_PATH: helpPagePath('user/application_security/policies/_index.md'),
   EXCEPTION_TYPE_LISTBOX_ITEMS,
-  i18n: {
-    policyScopeLoadingText: s__('SecurityOrchestration|Fetching the scope information.'),
-    policyScopeErrorText: s__(
-      'SecurityOrchestration|Failed to fetch the scope information. Please refresh the page to try again.',
-    ),
-    policyScopeFrameworkCopyProject: s__(
-      'SecurityOrchestration|Apply this policy to current project.',
-    ),
-    defaultModeTitle: s__('SecurityOrchestration|Use default mode for scoping'),
-    defaultModeDescription: s__(
-      'SecurityOrchestration|Enforce policy on all groups, subgroups, and projects linked to the security policy project. %{linkStart}How does scoping work?%{linkEnd}',
-    ),
-    defaultModePopover: s__('SecurityOrchestration|Turn off default mode to edit scope.'),
-    policyScopeFrameworkCopy: s__(
-      `SecurityOrchestration|Apply this policy to %{projectScopeType}named %{frameworkSelector}`,
-    ),
-    policyScopeProjectCopy: s__(
-      `SecurityOrchestration|Apply this policy to %{projectScopeType} %{projectSelector}`,
-    ),
-    policyScopeCategoriesCopy: s__(
-      'SecurityOrchestration|Apply this policy to %{projectScopeType}',
-    ),
-    groupProjectErrorDescription: s__('SecurityOrchestration|Failed to load group projects'),
-    complianceFrameworkErrorDescription: s__(
-      'SecurityOrchestration|Failed to load compliance frameworks',
-    ),
-    securityAttributeErrorDescription: s__(
-      'SecurityOrchestration|Failed to load security categories',
-    ),
-    complianceFrameworkPopoverTitle: __('Information'),
-    complianceFrameworkPopoverContent: s__(
-      'SecurityOrchestration|A compliance framework is a label to identify that your project has certain compliance requirements. %{linkStart}Learn more%{linkEnd}.',
-    ),
-  },
   name: 'ScopeSection',
   components: {
     ComplianceFrameworkSelector,
@@ -104,7 +69,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   apollo: {
     linkedSppItems: {
       query: getSppLinkedProjectsGroups,
@@ -144,7 +108,7 @@ export default {
   props: {
     policyScope: {
       type: Object,
-      required: true,
+      required: false,
       default: () => ({}),
     },
   },
@@ -288,11 +252,13 @@ export default {
     },
     policyScopeCopy() {
       if (this.isSecurityCategoriesScope) {
-        return this.$options.i18n.policyScopeCategoriesCopy;
+        return s__('SecurityOrchestration|Apply this policy to %{projectScopeType}');
       }
       return this.selectedProjectScopeType === PROJECTS_WITH_FRAMEWORK
-        ? this.$options.i18n.policyScopeFrameworkCopy
-        : this.$options.i18n.policyScopeProjectCopy;
+        ? s__(
+            `SecurityOrchestration|Apply this policy to %{projectScopeType}named %{frameworkSelector}`,
+          )
+        : s__(`SecurityOrchestration|Apply this policy to %{projectScopeType} %{projectSelector}`);
     },
     showLoader() {
       return this.$apollo.queries.linkedSppItems?.loading && !this.isGroupLevel;
@@ -342,14 +308,8 @@ export default {
     }
   },
   methods: {
-    isAttributeScopeExperimentEnabled() {
-      return (this.enabledExperiments || []).includes('security_attributes_policy_scope');
-    },
     isAttributeScopeEnabled() {
-      return (
-        Boolean(this.glFeatures.securityAttributesPolicyScope) &&
-        this.isAttributeScopeExperimentEnabled()
-      );
+      return (this.enabledExperiments || []).includes('security_attributes_policy_scope');
     },
     getInitialProjectScopeType() {
       const scope = this.policyScope || {};
@@ -533,7 +493,11 @@ export default {
         <div data-testid="policy-scope-project-error" class="gl-flex gl-items-center gl-gap-3">
           <gl-icon name="status_warning" variant="danger" />
           <p data-testid="policy-scope-project-error-text" class="gl-m-0 gl-text-danger">
-            {{ $options.i18n.policyScopeErrorText }}
+            {{
+              s__(
+                'SecurityOrchestration|Failed to fetch the scope information. Please refresh the page to try again.',
+              )
+            }}
           </p>
         </div>
       </template>
@@ -548,7 +512,7 @@ export default {
               <gl-collapsible-listbox
                 id="project-scope-type"
                 v-gl-tooltip="{
-                  title: $options.i18n.defaultModePopover,
+                  title: s__('SecurityOrchestration|Turn off default mode to edit scope.'),
                   disabled: !disableScopeSelector,
                 }"
                 fluid-width
@@ -570,15 +534,19 @@ export default {
                   :full-path="rootNamespacePath"
                   :show-error="complianceFrameworksValidState"
                   @framework-query-error="
-                    setShowAlert($options.i18n.complianceFrameworkErrorDescription)
+                    setShowAlert(s__('SecurityOrchestration|Failed to load compliance frameworks'))
                   "
                   @select="setSelectedFrameworkIds"
                 />
 
                 <policy-popover
-                  :content="$options.i18n.complianceFrameworkPopoverContent"
+                  :content="
+                    s__(
+                      'SecurityOrchestration|A compliance framework is a label to identify that your project has certain compliance requirements. %{linkStart}Learn more%{linkEnd}.',
+                    )
+                  "
                   :href="$options.COMPLIANCE_FRAMEWORK_PATH"
-                  :title="$options.i18n.complianceFrameworkPopoverTitle"
+                  :title="__('Information')"
                   target="compliance-framework-icon"
                 />
               </div>
@@ -607,7 +575,8 @@ export default {
                 :projects="projects"
                 :groups="groups"
                 :group-full-path="rootNamespacePath"
-                @error="setShowAlert($options.i18n.groupProjectErrorDescription)"
+                :use-linked-groups-projects="isGroupLevel"
+                @error="setShowAlert(s__('SecurityOrchestration|Failed to load group projects'))"
                 @select-exception-type="selectExceptionType"
                 @select-group-exception-type="selectGroupExceptionType"
                 @changed="setSelectedItems"
@@ -622,7 +591,7 @@ export default {
           :is-dirty="isFormDirty"
           :policy-scope="policyScope"
           @changed="setAttributeScope"
-          @error="setShowAlert($options.i18n.securityAttributeErrorDescription)"
+          @error="setShowAlert(s__('SecurityOrchestration|Failed to load security categories'))"
         />
         <template v-if="showDefaultScopeSelector">
           <gl-form-checkbox
@@ -631,9 +600,15 @@ export default {
             data-testid="default-scope-selector"
             @change="updateScopeSelection"
           >
-            {{ $options.i18n.defaultModeTitle }}
+            {{ s__('SecurityOrchestration|Use default mode for scoping') }}
             <template #help>
-              <gl-sprintf :message="$options.i18n.defaultModeDescription">
+              <gl-sprintf
+                :message="
+                  s__(
+                    'SecurityOrchestration|Enforce policy on all groups, subgroups, and projects linked to the security policy project. %{linkStart}How does scoping work?%{linkEnd}',
+                  )
+                "
+              >
                 <template #link="{ content }">
                   <gl-link :href="$options.SCOPE_HELP_PATH">{{ content }}</gl-link>
                 </template>
@@ -644,7 +619,7 @@ export default {
       </template>
       <template v-else>
         <p data-testid="policy-scope-project-text" class="gl-mb-0">
-          {{ $options.i18n.policyScopeFrameworkCopyProject }}
+          {{ s__('SecurityOrchestration|Apply this policy to current project.') }}
         </p>
       </template>
     </div>

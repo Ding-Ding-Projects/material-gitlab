@@ -9,15 +9,16 @@ title: Observabilité
 
 {{< details >}}
 
-- Édition : Gratuite, GitLab Premium, GitLab Ultimate
-- Offre : GitLab.com, GitLab Self-Managed
-- Statut : version expérimentale
+- Édition : Gratuite, GitLab Premium, GitLab Ultimate
+- Offre : GitLab.com, GitLab Self-Managed
+- Statut : version bêta
 
 {{< /details >}}
 
 {{< history >}}
 
 - [Introduit](https://gitlab.com/gitlab-org/embody-team/experimental-observability/documentation/-/work_items/6) dans GitLab 18.1 en tant que version expérimentale disponible pour tous les utilisateurs.
+- [Passage](https://gitlab.com/gitlab-org/gitlab/-/work_items/632757) de la version expérimentale à la [version bêta](../../policy/development_stages_support.md#beta) dans GitLab 19.5.
 
 {{< /history >}}
 
@@ -30,12 +31,12 @@ Utilisez GitLab Observability pour :
 - Instrumenter les pipelines CI/CD automatiquement sans modification de code.
 - Envoyer des métriques à haute cardinalité sans limites en utilisant les standards OpenTelemetry.
 
-GitLab Observability est une fonctionnalité expérimentale en constante évolution. Vous pouvez commencer à envoyer des traces, des logs et des métriques dès maintenant. Pour vous familiariser avec le workflow, essayez-le d'abord sur un service non critique, puis étendez l'utilisation selon vos besoins.
+GitLab Observability est en [version bêta](../../policy/development_stages_support.md#beta). Vous pouvez commencer à envoyer des traces, des logs et des métriques dès maintenant. Pour vous familiariser avec le workflow, essayez-le d'abord sur un service non critique, puis étendez l'utilisation selon vos besoins.
 
 <i class="fa-youtube-play" aria-hidden="true"></i> Pour une présentation détaillée, consultez [GitLab Observability (O11y) Introduction](https://www.youtube.com/watch?v=XI9ZruyNEgs).
 <!-- Video published on 2025-06-18 -->
 
-GitLab Observability est disponible et gratuit pour toutes les éditions. [Partagez vos commentaires ou demandez des fonctionnalités](#share-your-feedback).
+GitLab Observability est disponible gratuitement pour toutes les éditions pendant la version bêta. [Partagez vos commentaires ou demandez des fonctionnalités](#share-your-feedback).
 
 ## Premiers pas {#get-started}
 
@@ -44,6 +45,7 @@ GitLab Observability est disponible et gratuit pour toutes les éditions. [Parta
 1. Consultez votre première trace.
 1. Déboguez une requête lente.
 1. [Accédez à l'API](api_access.md) pour interroger les données de manière programmatique.
+1. Connectez un assistant IA avec le [serveur MCP](mcp_server.md).
 
 <div class="video-fallback">
   Regardez : <a href="https://www.youtube.com/watch?v=lZtgor6chMs">Configuration de GitLab Observability</a>.
@@ -112,19 +114,20 @@ La plupart des équipes voient leurs premières traces dans les 5 à 10 minutes 
 
 ### Rentable et évolutif {#cost-effective-and-scalable}
 
-- Gratuit pour toutes les éditions. Aucun frais par siège, par métrique ou par hôte. Aucune limite sur les traces, les métriques ou les logs.
+- Gratuit pour toutes les éditions pendant la version bêta. Aucun frais par siège, par métrique ou par hôte. Aucune limite sur les traces, les métriques ou les logs.
 - Aucune limite de cardinalité. Envoyez des métriques à haute cardinalité sans contrainte de coût.
 - Modèle open source. Contribuez directement aux fonctionnalités et aux correctifs.
 - Coûts prévisibles. Aucune facture surprise liée aux explosions de métriques.
 
 ### Conformité et pistes d'audit {#compliance-and-audit-trails}
 
-L'intégration crée des pistes d'audit complètes qui relient les modifications de code au comportement du système, précieuses pour les exigences de conformité et l'analyse post-incident.
+L'intégration crée des pistes d'audit complètes qui relient les modifications de code au comportement du système. Ces pistes sont précieuses pour les exigences de conformité et l'analyse post-incident.
 
 ## En savoir plus {#learn-more}
 
 - [Accéder à l'API Observability](api_access.md). Interrogez les traces, les métriques et les logs de manière programmatique.
-- [Documentation OpenTelemetry](https://opentelemetry.io/docs/instrumentation/). Guides d'instrumentation spécifiques à chaque langage.
+- [Serveur MCP Observability](mcp_server.md). Interrogez vos données d'observabilité depuis des assistants IA en langage naturel.
+- [Documentation OpenTelemetry](https://opentelemetry.io/docs/languages/). Guides d'instrumentation spécifiques à chaque langage.
 - [Modèles GitLab Observability](https://gitlab.com/gitlab-org/embody-team/experimental-observability/o11y-templates/). Tableaux de bord et exemples préconfigurés.
 - [Fonctionnalités proposées](https://gitlab.com/gitlab-org/embody-team/experimental-observability/gitlab_o11y/-/issues/8)
 

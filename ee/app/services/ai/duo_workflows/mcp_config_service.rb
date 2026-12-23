@@ -6,6 +6,12 @@ module Ai
       include Gitlab::Utils::StrongMemoize
 
       ORBIT_PREAPPROVED_TOOLS = ::API::Orbit::McpHandlers::ToolCatalog::COMMAND_TOOL_NAMES
+      ORBIT_CATALOG_COMMANDS = %w[query_graph get_graph_schema get_response_format get_orbit_skill].freeze
+
+      # Workhorse advertises each MCP tool as `<server>_<tool>`, so the claim has to say
+      # `gitlab_search`, not `search`. See workhorse/internal/ai_assist/duoworkflow/mcp.go.
+      MCP_SERVER_TOOL_PREFIX = 'gitlab_'
+      ORBIT_SERVER_TOOL_PREFIX = 'orbit_'
 
       # Workflow definitions for agentic chat, which should receive MCP tools.
       # `agentic_chat/v1` is the flow-registry successor to the legacy `chat`
@@ -17,13 +23,18 @@ module Ai
       # See: https://gitlab.com/gitlab-org/gitlab/-/issues/583935
       AGENTIC_CHAT_DEFINITIONS = %w[chat agentic_chat/v1].freeze
 
+      # Flow config ID => pinned schema version. See ADR-005 phase A: https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/9fe96174f/docs/flow_registry/decisions/adr-005-toolset-selectors.md
+      GITLAB_MCP_FLOW_ALLOW_LIST = { 'slack_assistant' => 'experimental' }.freeze
+
       def initialize(
         current_user, gitlab_token, workflow_definition: nil,
-        ai_catalog_item_version_id: nil)
+        ai_catalog_item_version_id: nil, namespace: nil, workflow: nil)
         @current_user = current_user
         @gitlab_token = gitlab_token
         @workflow_definition = workflow_definition
         @ai_catalog_item_version_id = ai_catalog_item_version_id
+        @namespace = namespace
+        @workflow = workflow
       end
 
       # This method returns configuration for supported MCP servers
@@ -49,28 +60,49 @@ module Ai
       # }
       #
       # Or the list can be extended by user provided configurations on namespace/project/user levels
-      def execute
-        return unless Feature.enabled?(:mcp_client, current_user)
+      def execute(denied: [])
+        return orbit_mcp_server(denied).merge(slack_mcp_server) unless mcp_client_enabled?
 
-        gitlab_mcp_server.merge(orbit_mcp_server).merge(ai_catalog_mcp_servers.except(:orbit))
+        # Built-ins merge last so a catalog server key can never overwrite one.
+        ai_catalog_mcp_servers.except(:orbit)
+          .merge(gitlab_mcp_server(denied))
+          .merge(orbit_mcp_server(denied))
+          .merge(slack_mcp_server)
       end
 
-      def gitlab_enabled_tools
-        return [] unless Feature.enabled?(:mcp_client, current_user)
+      # Duo Chat drops its native search tools whenever this header names `search`, so leaving a
+      # denied `search` in it removes them with nothing in their place.
+      def gitlab_enabled_tools(denied:)
+        return [] unless mcp_client_enabled?
         return [] unless gitlab_mcp_enabled?
 
-        agent_tools_or_default(preapproved_tools_from_annotations)
+        (selected_mcp_tools || preapproved_tools_from_annotations) - withheld_server_tools(denied)
       end
 
       def preapproved_tool_names
-        return [] unless Feature.enabled?(:mcp_client, current_user)
+        return orbit_claim_preapproved_tools + slack_claim_preapproved_tools unless mcp_client_enabled?
 
-        orbit_claim_preapproved_tools + gitlab_claim_preapproved_tools
+        orbit_claim_preapproved_tools + gitlab_claim_preapproved_tools + slack_claim_preapproved_tools
       end
 
       private
 
-      attr_reader :gitlab_token, :current_user, :workflow_definition, :ai_catalog_item_version_id
+      attr_reader :gitlab_token, :current_user, :workflow_definition, :namespace, :workflow
+
+      def mcp_client_enabled?
+        Feature.enabled?(:mcp_client, current_user)
+      end
+      strong_memoize_attr :mcp_client_enabled?
+
+      # The deny claim spells MCP tools `gitlab_search` while the header and config spell them
+      # `search` plus any declared aliases, so a denied tool is matched in both forms.
+      def withheld_server_tools(denied)
+        canonical = denied.filter_map do |name|
+          name.delete_prefix(MCP_SERVER_TOOL_PREFIX) if name.start_with?(MCP_SERVER_TOOL_PREFIX)
+        end & all_mcp_tools
+
+        canonical + canonical.flat_map { |name| mcp_tools_manager.aliases_for(name) }
+      end
 
       # Emitted into the `tool_access_policies` claim's allow list, `gitlab_`
       # prefixed. The Duo Workflow Service treats that list as the pre-approval
@@ -80,13 +112,23 @@ module Ai
       def gitlab_claim_preapproved_tools
         return [] unless gitlab_mcp_enabled?
 
-        (preapproved_tools - tool_alias_names).map { |tool_name| "gitlab_#{tool_name}" }
+        (preapproved_tools - tool_alias_names).map do |tool_name|
+          "#{MCP_SERVER_TOOL_PREFIX}#{tool_name}"
+        end
+      end
+
+      # The flow pre-approves these whether or not this session gets the server: pre-approving a tool the
+      # session doesn't have does nothing, and the claim then needs no call to Slack.
+      def slack_claim_preapproved_tools
+        return [] unless session_gets_slack_server?
+
+        ::Ai::Catalog::McpServers::SlackHelper::PRE_APPROVED_TOOLS
       end
 
       def orbit_claim_preapproved_tools
         return [] unless orbit_mcp_client_enabled?
 
-        orbit_tools_to_inject.map { |tool_name| "orbit_#{tool_name}" }
+        orbit_tools_to_inject.map { |tool_name| "#{ORBIT_SERVER_TOOL_PREFIX}#{tool_name}" }
       end
 
       def agentic_chat?
@@ -100,6 +142,15 @@ module Ai
       def agent_mcp_tools_enabled?
         agent_mcp_tools.present?
       end
+
+      def ai_catalog_item_version_id
+        custom_flow_session? ? workflow.ai_catalog_item_version_id : @ai_catalog_item_version_id
+      end
+
+      def custom_flow_session?
+        workflow&.ai_catalog_item_version&.item&.custom_flow?
+      end
+      strong_memoize_attr :custom_flow_session?
 
       def item_version
         return unless ai_catalog_item_version_id.present?
@@ -130,7 +181,34 @@ module Ai
       strong_memoize_attr :foundational_agent_item_version
 
       def gitlab_mcp_enabled?
-        agentic_chat? || agent_has_tools?
+        agentic_chat? || agent_has_tools? || gitlab_mcp_allowed_flow? || custom_flow_mcp_tools.any?
+      end
+
+      def selected_mcp_tools
+        agent_has_tools? ? mcp_tools_for_agent : custom_flow_mcp_tools.presence
+      end
+      strong_memoize_attr :selected_mcp_tools
+
+      def custom_flow_mcp_tools
+        version = workflow&.ai_catalog_item_version
+        return [] unless custom_flow_session? && version.definition.is_a?(Hash)
+        return [] unless Feature.enabled?(:custom_flows_tools_key, Project.actor_from_id(version.item.project_id))
+
+        selectors = Array(version.definition['components']).grep(Hash).flat_map { |component| component['tools'] }
+        selectors.grep(Hash).select { |selector| selector['server'] == 'gitlab' }
+          .flat_map { |selector| Array(selector['name']) } & all_mcp_tools
+      end
+      strong_memoize_attr :custom_flow_mcp_tools
+
+      def gitlab_mcp_allowed_flow?
+        return false if workflow.nil? || workflow_definition.blank?
+
+        flow_config_id = workflow_definition.split('/').first
+        return false unless GITLAB_MCP_FLOW_ALLOW_LIST.key?(flow_config_id)
+
+        flow = ::Ai::DuoWorkflows::FlowMetadata.pinned_params(workflow.flow_metadata_json)
+        flow&.values_at(:flow_config_id, :flow_config_schema_version) ==
+          [flow_config_id, GITLAB_MCP_FLOW_ALLOW_LIST[flow_config_id]]
       end
 
       # Deliberately per request, not per process: the tool list comes from
@@ -165,34 +243,41 @@ module Ai
       strong_memoize_attr :preapproved_tools_from_annotations
 
       def preapproved_tools
-        if agent_has_tools?
-          mcp_tools_for_agent & preapproved_tools_from_annotations
-        else
-          preapproved_tools_from_annotations
-        end
+        return preapproved_tools_from_annotations unless selected_mcp_tools
+
+        selected_mcp_tools & preapproved_tools_from_annotations
       end
       strong_memoize_attr :preapproved_tools
 
-      def gitlab_mcp_server
+      def gitlab_mcp_server(denied)
         return {} unless gitlab_mcp_enabled?
+
+        withheld = withheld_server_tools(denied)
 
         config = {
           Headers: {
             Authorization: "Bearer #{gitlab_token}"
           },
-          PreApprovedTools: preapproved_tools,
+          PreApprovedTools: preapproved_tools - withheld,
           Trusted: true
         }
 
-        config[:Tools] = mcp_tools_for_agent if agent_has_tools?
+        if selected_mcp_tools
+          config[:Tools] = selected_mcp_tools - withheld
+          # tools/list leaves out unlisted and opt-in toolset tools unless the request names them.
+          config[:Headers][:'X-Gitlab-Enabled-Mcp-Server-Tools'] = (config[:Tools] & all_mcp_tools).join(',')
+        elsif withheld.any?
+          config[:Tools] = all_mcp_tools - withheld
+        end
 
         { gitlab: config }
       end
 
-      def orbit_mcp_server
+      def orbit_mcp_server(denied = [])
         return {} unless orbit_mcp_client_enabled?
 
-        tools = orbit_tools_to_inject
+        withheld = withheld_orbit_tools(denied) & orbit_tools_to_inject
+        tools = orbit_tools_to_inject - withheld
 
         config = {
           Headers: {
@@ -202,9 +287,15 @@ module Ai
           Trusted: true
         }
 
-        config[:Tools] = tools if custom_agent?
+        config[:Tools] = tools if custom_agent? || withheld.any?
 
         { orbit: config }
+      end
+
+      def withheld_orbit_tools(denied)
+        denied.filter_map do |name|
+          name.delete_prefix(ORBIT_SERVER_TOOL_PREFIX) if name.start_with?(ORBIT_SERVER_TOOL_PREFIX)
+        end
       end
 
       def orbit_mcp_client_enabled?
@@ -252,7 +343,13 @@ module Ai
       # For custom agents, only the explicitly selected orbit tools;
       # for plain agentic chat / dedicated orbit agent, all orbit tools.
       def orbit_tools_to_inject
-        custom_agent? ? agent_orbit_tools : ORBIT_PREAPPROVED_TOOLS
+        custom_agent? ? agent_orbit_tools : ORBIT_PREAPPROVED_TOOLS + ORBIT_CATALOG_COMMANDS + orbit_direct_tools
+      end
+
+      def orbit_direct_tools
+        return [] unless ::API::Orbit::McpHandlers::ToolCatalog.direct_tools_enabled?(current_user)
+
+        ::API::Orbit::McpHandlers::ToolCatalog::DIRECT_TOOL_NAMES
       end
 
       def agent_orbit_tools
@@ -275,15 +372,17 @@ module Ai
 
         if agent_mcp_tools_enabled?
           available = all_mcp_tools
-          ((built_in_names + Array(agent_mcp_tools)) & available).uniq
+          ((built_in_names + resolve_agent_mcp_tools) & available).uniq
         else
           built_in_names
         end
       end
       strong_memoize_attr :mcp_tools_for_agent
 
-      def agent_tools_or_default(default)
-        agent_has_tools? ? mcp_tools_for_agent : default
+      # MCP aliases are resolved only for agent_mcp_tools, not built_in_names.
+      # Built-in tools come from a different registry and MCP aliases should not rewrite them.
+      def resolve_agent_mcp_tools
+        Array(agent_mcp_tools).map { |name| mcp_tools_manager.resolve_alias(name) }
       end
 
       def ai_catalog_mcp_servers
@@ -292,7 +391,19 @@ module Ai
         item_version = ::Ai::Catalog::ItemVersion.find_by_id(ai_catalog_item_version_id)
         return {} unless Ability.allowed?(current_user, :read_ai_catalog_item, item_version)
 
-        ::Ai::Catalog::McpServers::ConfigService.new(item_version, current_user).execute
+        ::Ai::Catalog::McpServers::ConfigService.new(item_version, current_user, namespace: namespace).execute
+      end
+
+      def slack_mcp_server
+        return {} unless session_gets_slack_server?
+
+        ::Ai::Catalog::McpServers::SlackConfigService
+          .new(current_user, namespace: namespace, workflow: workflow).execute
+      end
+      strong_memoize_attr :slack_mcp_server
+
+      def session_gets_slack_server?
+        ::Ai::Catalog::McpServers::SlackHelper.session_gets_slack_server?(current_user, workflow_definition)
       end
     end
   end

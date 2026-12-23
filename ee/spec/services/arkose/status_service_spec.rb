@@ -42,7 +42,7 @@ RSpec.describe Arkose::StatusService, feature_category: :instance_resiliency do
         end
 
         it 'returns an error message' do
-          expect(subject.message).to eq error_message
+          expect(status.message).to eq error_message
         end
 
         it 'logs an error message' do
@@ -67,7 +67,7 @@ RSpec.describe Arkose::StatusService, feature_category: :instance_resiliency do
       end
 
       it 'returns an error message' do
-        expect(subject.message).to eq error_message
+        expect(status.message).to eq error_message
       end
 
       it 'logs an error message' do
@@ -89,7 +89,7 @@ RSpec.describe Arkose::StatusService, feature_category: :instance_resiliency do
       end
 
       it 'returns an error message' do
-        expect(subject.message).to eq error_message
+        expect(status.message).to eq error_message
       end
 
       it 'logs an error message' do

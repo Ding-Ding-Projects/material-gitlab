@@ -74,7 +74,7 @@ RSpec.describe AuditEvents::Streaming::EnqueueService, feature_category: :audit_
         end
       end
 
-      context 'without a model_class (legacy ::AuditEvent path)' do
+      context 'without a model_class' do
         subject(:service) { described_class.new(audit_event, event_name: event_name, use_json: false) }
 
         it 'enqueues the worker with only the event id' do
@@ -109,6 +109,7 @@ RSpec.describe AuditEvents::Streaming::EnqueueService, feature_category: :audit_
     context 'when NATS is configured' do
       before do
         allow(Gitlab::Nats).to receive_messages(configured?: true, client: nats_client)
+        stub_feature_flags(audit_event_streaming_nats_shadow_mode: false)
       end
 
       context 'when the application setting is disabled' do
@@ -130,25 +131,105 @@ RSpec.describe AuditEvents::Streaming::EnqueueService, feature_category: :audit_
         end
 
         context 'when the feature flag is disabled for the root group' do
+          let(:cutoff) { AuditEvents::ExternallyStreamable::BATCHED_PAYLOAD_SINCE }
+
           before do
             stub_feature_flags(audit_event_streaming_via_nats: false)
           end
 
-          it 'enqueues via Sidekiq and does not publish to NATS' do
-            expect(nats_client).not_to receive(:publish)
-            expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+          context 'when auto-routing is disabled' do
+            before do
+              stub_feature_flags(audit_event_streaming_nats_auto_route: false)
+            end
 
-            service.execute
+            it 'enqueues via Sidekiq and does not publish to NATS' do
+              expect(nats_client).not_to receive(:publish)
+              expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+
+              service.execute
+            end
+          end
+
+          context 'when every active destination was created on or after the cutoff' do
+            before do
+              create(:audit_events_group_external_streaming_destination, group: group, created_at: cutoff)
+              create(:audit_events_group_external_streaming_destination, :aws, group: group,
+                created_at: cutoff - 1.second, active: false)
+            end
+
+            it 'publishes to NATS and skips Sidekiq' do
+              expect(nats_client).to receive(:publish)
+              expect(::AuditEvents::AuditEventStreamingWorker).not_to receive(:perform_async)
+
+              service.execute
+            end
+
+            context 'when an instance destination was created before the cutoff' do
+              before do
+                create(:audit_events_instance_external_streaming_destination, created_at: cutoff - 1.second)
+              end
+
+              it 'enqueues via Sidekiq and does not publish to NATS' do
+                expect(nats_client).not_to receive(:publish)
+                expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+
+                service.execute
+              end
+            end
+
+            context 'when an inactive instance destination was created before the cutoff' do
+              before do
+                create(:audit_events_instance_external_streaming_destination, created_at: cutoff - 1.second,
+                  active: false)
+              end
+
+              it 'publishes to NATS and skips Sidekiq' do
+                expect(nats_client).to receive(:publish)
+                expect(::AuditEvents::AuditEventStreamingWorker).not_to receive(:perform_async)
+
+                service.execute
+              end
+            end
+          end
+
+          context 'when an active group destination was created before the cutoff' do
+            before do
+              create(:audit_events_group_external_streaming_destination, group: group, created_at: cutoff)
+              create(:audit_events_group_external_streaming_destination, :aws, group: group,
+                created_at: cutoff - 1.second)
+            end
+
+            it 'enqueues via Sidekiq and does not publish to NATS' do
+              expect(nats_client).not_to receive(:publish)
+              expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+
+              service.execute
+            end
+          end
+
+          context 'when the event has no root group (instance-scoped)' do
+            let(:audit_event) { build(:audit_events_instance_audit_event, id: nil) }
+
+            it 'publishes to NATS when no instance destination was created before the cutoff' do
+              expect(nats_client).to receive(:publish)
+              expect(::AuditEvents::AuditEventStreamingWorker).not_to receive(:perform_async)
+
+              service.execute
+            end
           end
         end
 
         context 'when the feature flag is enabled for the root group' do
+          let(:expected_subject) { 'audit_events.streaming.7' }
+
           before do
             stub_feature_flags(audit_event_streaming_via_nats: group)
-          end
-
-          let(:expected_subject) do
-            ::AuditEvents::Streaming::NatsPartitioning.subject_for(group.id)
+            # Partition selection is random; pin the group's subject so the
+            # expectation is exact, while letting other args (e.g. the
+            # instance-scoped nil in a nested context) route normally.
+            allow(::AuditEvents::Streaming::NatsPartitioning).to receive(:subject_for).and_call_original
+            allow(::AuditEvents::Streaming::NatsPartitioning)
+              .to receive(:subject_for).with(group.id).and_return(expected_subject)
           end
 
           it 'publishes to the partitioned NATS subject and skips Sidekiq' do
@@ -178,7 +259,20 @@ RSpec.describe AuditEvents::Streaming::EnqueueService, feature_category: :audit_
                 'project_namespace' => false
               )
               expect(parsed).to have_key('published_at')
-              expect(parsed['event']).to include('root_group_entity_id' => group.id)
+            end
+
+            service.execute
+          end
+
+          it 'serializes the event to match the legacy streamer body (no extra methods)' do
+            # Must stay in sync with BaseStreamDestination#event_body_hash so the
+            # NATS and Sidekiq paths deliver an identical payload.
+            expect(nats_client).to receive(:publish) do |_subject, payload, **|
+              event = ::Gitlab::Json.safe_parse(payload)['event']
+
+              expect(event).to eq(audit_event.as_json)
+              expect(event).not_to have_key('root_group_entity_id')
+              expect(event).not_to have_key('stream_id')
             end
 
             service.execute
@@ -187,7 +281,17 @@ RSpec.describe AuditEvents::Streaming::EnqueueService, feature_category: :audit_
           it 'records a publish with no fallback' do
             allow(nats_client).to receive(:publish)
 
-            expect(::Gitlab::Metrics::AuditEventStreamingSlis).to receive(:record_publish).with(fallback: false)
+            expect(::Gitlab::Metrics::AuditEventStreamingSlis)
+              .to receive(:record_publish).with(fallback: false, reason: nil)
+
+            service.execute
+          end
+
+          it 'records how long the synchronous publish blocked the caller' do
+            allow(nats_client).to receive(:publish)
+
+            expect(::Gitlab::Metrics::AuditEventStreamingSlis)
+              .to receive(:record_publish_duration).with(kind_of(Numeric))
 
             service.execute
           end
@@ -216,16 +320,50 @@ RSpec.describe AuditEvents::Streaming::EnqueueService, feature_category: :audit_
               allow(nats_client).to receive(:publish).and_raise(StandardError, 'nats down')
             end
 
-            it 'logs the exception and falls back to Sidekiq' do
+            it 'logs the exception with a reason and falls back to Sidekiq' do
               expect(::Gitlab::ErrorTracking).to receive(:log_exception)
-                .with(kind_of(StandardError), hash_including(event_name: event_name))
+                .with(kind_of(StandardError), hash_including(event_name: event_name, fallback_reason: :unexpected))
               expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
 
               service.execute
             end
 
-            it 'records a fallback publish metric' do
-              expect(::Gitlab::Metrics::AuditEventStreamingSlis).to receive(:record_publish).with(fallback: true)
+            it 'records a fallback publish metric with the classified reason' do
+              expect(::Gitlab::Metrics::AuditEventStreamingSlis)
+                .to receive(:record_publish).with(fallback: true, reason: :unexpected)
+
+              service.execute
+            end
+
+            it 'still records the publish duration for the blocked-then-failed call' do
+              expect(::Gitlab::Metrics::AuditEventStreamingSlis)
+                .to receive(:record_publish_duration).with(kind_of(Numeric))
+
+              service.execute
+            end
+          end
+
+          context 'when the publish times out' do
+            before do
+              allow(nats_client).to receive(:publish).and_raise(::NATS::IO::Timeout)
+            end
+
+            it 'classifies the fallback reason as timeout' do
+              expect(::Gitlab::Metrics::AuditEventStreamingSlis)
+                .to receive(:record_publish).with(fallback: true, reason: :timeout)
+
+              service.execute
+            end
+          end
+
+          context 'when the connection is lost' do
+            before do
+              allow(nats_client).to receive(:publish).and_raise(::Gitlab::Nats::Client::ConnectionError)
+            end
+
+            it 'classifies the fallback reason as connection_lost' do
+              expect(::Gitlab::Metrics::AuditEventStreamingSlis)
+                .to receive(:record_publish).with(fallback: true, reason: :connection_lost)
 
               service.execute
             end
@@ -274,6 +412,71 @@ RSpec.describe AuditEvents::Streaming::EnqueueService, feature_category: :audit_
             end
           end
         end
+
+        context 'when shadow mode is enabled' do
+          before do
+            stub_feature_flags(audit_event_streaming_nats_shadow_mode: true)
+            stub_feature_flags(audit_event_streaming_nats_shadow_publish: true)
+          end
+
+          context 'when shadow publish is disabled' do
+            before do
+              stub_feature_flags(audit_event_streaming_nats_shadow_publish: false)
+            end
+
+            it 'does not publish to NATS but still delivers via Sidekiq' do
+              expect(nats_client).not_to receive(:publish)
+              expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+
+              service.execute
+            end
+          end
+
+          context 'when the per-group NATS flag is disabled' do
+            before do
+              stub_feature_flags(audit_event_streaming_via_nats: false)
+            end
+
+            it 'publishes to NATS and still delivers via Sidekiq' do
+              expect(nats_client).to receive(:publish)
+              expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+
+              service.execute
+            end
+          end
+
+          context 'when the per-group NATS flag is enabled' do
+            before do
+              stub_feature_flags(audit_event_streaming_via_nats: group)
+            end
+
+            it 'still delivers via Sidekiq rather than letting NATS be the sole path' do
+              expect(nats_client).to receive(:publish)
+              expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+
+              service.execute
+            end
+          end
+
+          it 'records the publish metrics so dashboards preview live behaviour' do
+            allow(nats_client).to receive(:publish)
+
+            expect(::Gitlab::Metrics::AuditEventStreamingSlis)
+              .to receive(:record_publish).with(fallback: false, reason: nil)
+
+            service.execute
+          end
+
+          it 'records a fallback and still delivers via Sidekiq without raising when publish fails' do
+            allow(nats_client).to receive(:publish).and_raise(StandardError, 'nats down')
+
+            expect(::Gitlab::Metrics::AuditEventStreamingSlis)
+              .to receive(:record_publish).with(fallback: true, reason: :unexpected)
+            expect(::AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+
+            expect { service.execute }.not_to raise_error
+          end
+        end
       end
     end
   end
@@ -315,7 +518,6 @@ RSpec.describe AuditEvents::Streaming::EnqueueService, feature_category: :audit_
       # per table) before changing the sequence layout.
       let(:streaming_models) do
         [
-          ::AuditEvent,
           ::AuditEvents::GroupAuditEvent,
           ::AuditEvents::ProjectAuditEvent,
           ::AuditEvents::UserAuditEvent,

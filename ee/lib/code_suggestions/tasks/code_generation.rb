@@ -13,6 +13,11 @@ module CodeSuggestions
 
       private
 
+      override :passthrough_params
+      def passthrough_params
+        {}
+      end
+
       def prompt_request_params
         prompt.request_params
       end

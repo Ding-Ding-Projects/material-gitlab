@@ -1,6 +1,6 @@
 <script>
 import { GlLoadingIcon } from '@gitlab/ui';
-import { RichViewer, SimpleViewer } from '~/vue_shared/components/blob_viewers';
+import { RichViewer, SimpleViewer } from './blob_viewers';
 import BlobContentError from './blob_content_error.vue';
 
 import {
@@ -114,7 +114,7 @@ export default {
 };
 </script>
 <template>
-  <div class="blob-viewer" :data-type="activeViewer.type" :data-loaded="isContentLoaded">
+  <div class="blob-viewer" :data-type="activeViewer.type" :data-loaded="String(isContentLoaded)">
     <gl-loading-icon v-if="loading" size="lg" color="dark" class="!gl-mx-auto !gl-my-6" />
 
     <template v-else>
@@ -122,6 +122,7 @@ export default {
         v-if="viewerError"
         :viewer-error="viewerError"
         :blob="blob"
+        :is-snippet="isSnippet"
         @[$options.BLOB_RENDER_EVENT_LOAD]="$emit($options.BLOB_RENDER_EVENT_LOAD)"
         @[$options.BLOB_RENDER_EVENT_SHOW_SOURCE]="$emit($options.BLOB_RENDER_EVENT_SHOW_SOURCE)"
       />

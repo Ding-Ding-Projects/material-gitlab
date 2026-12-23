@@ -5,7 +5,7 @@ extra_properties:
 identifiers:
 product_group: platform_insights
 product_categories:
-- observability
+- incident_management
 milestone: "13.5"
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/44323
 tiers:

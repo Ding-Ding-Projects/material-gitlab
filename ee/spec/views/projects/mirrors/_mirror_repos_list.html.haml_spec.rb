@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'projects/mirrors/_mirror_repos_list', feature_category: :source_code_management do
   # rubocop:disable RSpec/FactoryBot/AvoidCreate -- rendering the partial requires persisted records and pagination
   let_it_be(:user) { create(:user) }
-  let_it_be_with_reload(:project) { create(:project, :repository, :mirror) }
+  let_it_be_with_reload(:project) { create(:project, :mirror) }
   # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
   before do
@@ -29,7 +29,7 @@ RSpec.describe 'projects/mirrors/_mirror_repos_list', feature_category: :source_
     render
 
     expect(rendered).to have_css('#js-mirror-table')
-    expect(rendered).not_to have_css('.table-responsive')
+    expect(rendered).to have_no_css('.table-responsive')
   end
 
   it 'renders the legacy HAML table when the feature flag is disabled' do

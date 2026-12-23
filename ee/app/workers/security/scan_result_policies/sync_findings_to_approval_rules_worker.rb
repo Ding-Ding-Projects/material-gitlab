@@ -9,7 +9,11 @@ module Security
       deduplicate :until_executing, including_scheduled: true
       data_consistency :always
       sidekiq_options retry: true
-      concurrency_limit -> { 200 }
+      concurrency_limit -> { WorkerAttributes.env_concurrency_limit(self, 200) }
+      concurrency_limit_scope :root_namespace, max_percentage: 0.5,
+        enabled: -> {
+          Feature.enabled?(:sync_findings_to_approval_rules_worker_concurrency_limit_scope, :instance)
+        }
 
       queue_namespace :security_scans
       feature_category :security_policy_management

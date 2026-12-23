@@ -65,8 +65,8 @@ export default {
     </div>
 
     <div data-testid="content" :class="contentClass">
-      <slot name="selector"> </slot>
-      <slot name="content"></slot>
+      <slot name="selector" />
+      <slot name="content" />
     </div>
 
     <div

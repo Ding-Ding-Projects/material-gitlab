@@ -35,7 +35,8 @@ module Resolvers
 
       def preloads
         {
-          project: [{ project: [namespace: :route] }]
+          project: [{ project: [{ namespace: :route }] }],
+          location: [:source]
         }
       end
     end

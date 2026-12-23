@@ -66,6 +66,7 @@ RSpec.describe Resolvers::WorkItems::WidgetsResolver, feature_category: :team_pl
           CURRENT_USER_TODOS
           DESCRIPTION
           DEVELOPMENT
+          EMAIL_PARTICIPANTS
           HIERARCHY
           LABELS
           LINKED_ITEMS
@@ -88,6 +89,7 @@ RSpec.describe Resolvers::WorkItems::WidgetsResolver, feature_category: :team_pl
           CURRENT_USER_TODOS
           DESCRIPTION
           DEVELOPMENT
+          EMAIL_PARTICIPANTS
           HIERARCHY
           LABELS
           LINKED_ITEMS

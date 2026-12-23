@@ -12,20 +12,14 @@ module Projects
     def execute
       return unless project
 
-      Gitlab::AppLogger.info("Updating statistics for project #{project.id}")
+      Gitlab::AppLogger.info(message: "Updating statistics for project", Labkit::Fields::GL_PROJECT_ID => project.id)
 
       expire_repository_caches
       expire_wiki_caches
       project.statistics.refresh!(only: statistics)
-
-      after_execute_hook
     end
 
     private
-
-    def after_execute_hook
-      # overridden in ee
-    end
 
     def expire_repository_caches
       if statistics.empty?

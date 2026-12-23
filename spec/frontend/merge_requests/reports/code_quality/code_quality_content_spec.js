@@ -75,31 +75,43 @@ describe('CodeQualityContent', () => {
     const errorMessage = 'Code quality failed loading results';
     const statusMessage = 'This merge request does not have codequality reports';
 
-    it('shows error message as summary text when errorMessage is set', () => {
-      createComponent({
-        provide: { errorMessage, statusIconName: 'error' },
+    describe('when errorMessage is set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { errorMessage, statusIconName: 'error' },
+        });
       });
 
-      expect(codeQualitySummary).not.toHaveBeenCalled();
-      expect(findReportSection().props('summary').title).toBe(errorMessage);
+      it('shows error message as summary text', () => {
+        expect(codeQualitySummary).not.toHaveBeenCalled();
+        expect(findReportSection().props('summary').title).toBe(errorMessage);
+      });
     });
 
-    it('shows status message as summary text when statusMessage is set', () => {
-      createComponent({
-        provide: { statusMessage, statusIconName: 'warning' },
+    describe('when statusMessage is set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { statusMessage, statusIconName: 'warning' },
+        });
       });
 
-      expect(codeQualitySummary).not.toHaveBeenCalled();
-      expect(findReportSection().props('summary').title).toBe(statusMessage);
+      it('shows status message as summary text', () => {
+        expect(codeQualitySummary).not.toHaveBeenCalled();
+        expect(findReportSection().props('summary').title).toBe(statusMessage);
+      });
     });
 
-    it('shows statusMessage over errorMessage when both are set', () => {
-      createComponent({
-        provide: { statusMessage, errorMessage, statusIconName: 'warning' },
+    describe('when both are set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { statusMessage, errorMessage, statusIconName: 'warning' },
+        });
       });
 
-      expect(codeQualitySummary).not.toHaveBeenCalled();
-      expect(findReportSection().props('summary').title).toBe(statusMessage);
+      it('shows statusMessage over errorMessage', () => {
+        expect(codeQualitySummary).not.toHaveBeenCalled();
+        expect(findReportSection().props('summary').title).toBe(statusMessage);
+      });
     });
   });
 

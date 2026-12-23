@@ -12,7 +12,6 @@ describe('Deployment Info component', () => {
   const defaultDeploymentInfoOptions = {
     computedDeploymentStatus: 'computed deployment status',
     deployment: deploymentMockData,
-    showMetrics: false,
   };
 
   const factory = (options = {}) => {
@@ -32,6 +31,7 @@ describe('Deployment Info component', () => {
   it('should render gl-truncate for environment name', () => {
     expect(findTruncate().exists()).toBe(true, 'We should use gl-truncate for environment name');
     expect(findTruncate().props()).toEqual({
+      lines: 1,
       text: deploymentMockData.name,
       withTooltip: true,
       position: 'middle',

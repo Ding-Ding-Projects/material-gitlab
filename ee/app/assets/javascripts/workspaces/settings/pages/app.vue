@@ -3,6 +3,7 @@ import SettingsSection from '~/vue_shared/components/settings/settings_section.v
 import AgentMapping from 'ee_component/workspaces/agent_mapping/components/agent_mapping.vue';
 
 export default {
+  name: 'WorkspacesSettingsApp',
   components: {
     SettingsSection,
     AgentMapping,

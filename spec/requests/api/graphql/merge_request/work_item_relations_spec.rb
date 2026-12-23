@@ -12,20 +12,20 @@ RSpec.describe 'Query.mergeRequest.workItemRelations', feature_category: :code_r
   let_it_be(:closing_issue) { create(:issue, project: project) }
   let_it_be(:confidential_issue) { create(:issue, :confidential, project: project) }
   let_it_be(:mentioned_issue) { create(:issue, project: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
   let_it_be(:closing_relation) do
-    create(:merge_requests_closing_issues,
+    create(:merge_request_issue,
       issue: closing_issue, merge_request: merge_request, link_type: :closes, from_mr_description: true)
   end
 
   let_it_be(:confidential_relation) do
-    create(:merge_requests_closing_issues,
+    create(:merge_request_issue,
       issue: confidential_issue, merge_request: merge_request, link_type: :closes, from_mr_description: true)
   end
 
   let_it_be(:mentioned_relation) do
-    create(:merge_requests_closing_issues,
+    create(:merge_request_issue,
       issue: mentioned_issue, merge_request: merge_request, link_type: :mentioned, from_mr_description: false)
   end
 
@@ -120,21 +120,10 @@ RSpec.describe 'Query.mergeRequest.workItemRelations', feature_category: :code_r
     end
   end
 
-  context 'when the feature flag is disabled' do
-    before do
-      stub_feature_flags(explicit_mr_work_item_relations: false)
-      post_graphql(query, current_user: current_user)
-    end
-
-    it 'returns null' do
-      expect(graphql_data_at(:merge_request, :work_item_relations)).to be_nil
-    end
-  end
-
   describe 'avoiding N+1 queries on the connection authorization' do
     def add_relations(count)
       Array.new(count) do
-        create(:merge_requests_closing_issues,
+        create(:merge_request_issue,
           issue: create(:issue, project: project), merge_request: merge_request,
           link_type: :related, from_mr_description: false)
       end

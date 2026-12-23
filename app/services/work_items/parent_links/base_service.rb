@@ -46,10 +46,9 @@ module WorkItems
       end
 
       def can_admin_link?(work_item)
-        can?(current_user, :admin_parent_link, work_item)
+        Ability.allowed?(current_user, :update_work_item_hierarchy, work_item)
       end
 
-      # Overridden in EE
       def can_add_to_parent?(parent_work_item, _child_work_item = nil)
         can_admin_link?(parent_work_item)
       end

@@ -19,13 +19,13 @@ RSpec.describe 'devise/shared/_tabs_ldap.html.haml', feature_category: :system_a
 
       render
 
-      expect(rendered).to have_selector('#crowd form')
+      expect(rendered).to have_css('#crowd form')
     end
 
     it 'is not shown when Crowd is disabled' do
       render
 
-      expect(rendered).not_to have_selector('#crowd')
+      expect(rendered).to have_no_css('#crowd')
     end
   end
 

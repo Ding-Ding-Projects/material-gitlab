@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for Git tags in GitLab.
 title: Tags API
 ---
@@ -34,11 +34,14 @@ Supported attributes:
 | Attribute    | Type              | Required | Description |
 |--------------|-------------------|----------|-------------|
 | `id`         | integer or string | Yes      | ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the project. |
-| `order_by`   | string            | No       | Return tags ordered by `name`, `updated`, or `version`. `version` sorts by semantic version number. Default is `updated`. |
+| `order_by`   | string            | No       | Return tags ordered by `name`, `updated`, or `version`. `version` sorts tag names of any format using the `version:refname` order in [`git for-each-ref`](https://git-scm.com/docs/git-for-each-ref). Default is `updated`. |
 | `page`       | integer           | No       | Current page number for pagination. Default is `1`. |
 | `page_token` | string            | No       | Name of tag to start the pagination from. Used for keyset pagination. |
 | `search`     | string            | No       | Return a list of tags matching the search criteria. You can use `^term` and `term$` to find tags that begin and end with `term`. No other regular expressions are supported. |
 | `sort`       | string            | No       | Return tags sorted in `asc` or `desc` order. Default is `desc`. |
+{.sortable}
+
+For example, with `order_by=version` and `sort=asc`, `build2` sorts before `build10`.
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
 
@@ -65,6 +68,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `release.description`    | string  | Description of the release. |
 | `release.tag_name`       | string  | Tag name of the release. |
 | `target`                 | string  | SHA that the tag points to. |
+{.sortable}
 
 Example request:
 
@@ -146,6 +150,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `protected`              | boolean | If `true`, the tag is protected. |
 | `release`                | object  | Release information associated with the tag. |
 | `target`                 | string  | SHA that the tag points to. |
+{.sortable}
 
 Example request:
 
@@ -185,7 +190,22 @@ Example response:
 
 ## Create a new tag
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252393) in GitLab 19.4.
+
+{{< /history >}}
+
 Creates a new tag in the repository that points to the supplied reference.
+
+This endpoint is rate limited for each project. The default is 100 requests
+every 30 minutes, configurable with the `tags_create_limit`
+[application setting](settings.md). Set the limit to `0` to disable it.
+The limit is shared between this endpoint, the GraphQL `tagCreate` mutation, tag creation in
+the UI, and the [`/tag` quick action](../user/project/quick_actions.md#tag). The limit applies
+to the project, not to you. You can receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes) after other users of the project
+reach the limit.
 
 ```plaintext
 POST /projects/:id/repository/tags
@@ -223,6 +243,7 @@ If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and
 | `protected`              | boolean | If `true`, the tag is protected. |
 | `release`                | object  | Release information associated with the tag. |
 | `target`                 | string  | SHA that the tag points to. |
+{.sortable}
 
 Example request:
 
@@ -323,6 +344,7 @@ If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the 
 | `x509_certificate.x509_issuer.id`                     | integer | ID of the issuer. |
 | `x509_certificate.x509_issuer.subject`                | string  | Subject of the issuer. |
 | `x509_certificate.x509_issuer.subject_key_identifier` | string  | Subject key identifier of the issuer. |
+{.sortable}
 
 Example request:
 

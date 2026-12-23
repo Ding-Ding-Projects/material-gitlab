@@ -29,7 +29,7 @@ RSpec.describe Resolvers::SnippetsResolver, feature_category: :source_code_manag
       end
     end
 
-    context 'organization filtering' do
+    context 'with organization filtering' do
       let_it_be(:other_organization) { create(:organization) }
       let_it_be(:snippet_in_other_org) { create(:personal_snippet, :public, author: current_user, organization: other_organization) }
 
@@ -43,7 +43,7 @@ RSpec.describe Resolvers::SnippetsResolver, feature_category: :source_code_manag
 
       context 'when organization isolation is enabled' do
         before do
-          allow(::Gitlab::Organizations::Isolation).to receive(:enabled?).and_return(true)
+          allow(::Gitlab::Organizations::Isolation).to receive(:isolated_organization).and_return(current_organization)
         end
 
         it 'only returns snippets from the current organization' do
@@ -56,7 +56,7 @@ RSpec.describe Resolvers::SnippetsResolver, feature_category: :source_code_manag
 
       context 'when organization isolation is disabled' do
         before do
-          allow(::Gitlab::Organizations::Isolation).to receive(:enabled?).and_return(false)
+          allow(::Gitlab::Organizations::Isolation).to receive(:isolated_organization).and_return(nil)
         end
 
         it 'does not filter snippets by organization' do
@@ -68,7 +68,7 @@ RSpec.describe Resolvers::SnippetsResolver, feature_category: :source_code_manag
     end
 
     context 'when using filters' do
-      context 'by author id' do
+      context 'for author id' do
         it 'returns the snippets' do
           snippets = resolve_snippets(args: { author_id: global_id_of(current_user) })
 
@@ -83,7 +83,7 @@ RSpec.describe Resolvers::SnippetsResolver, feature_category: :source_code_manag
         end
       end
 
-      context 'by project id' do
+      context 'for project id' do
         it 'returns the snippets' do
           snippets = resolve_snippets(args: { project_id: project.to_global_id })
 

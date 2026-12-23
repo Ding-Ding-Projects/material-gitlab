@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Display a test coverage percentage in merge requests, analytics, and badges.
 title: Coverage reporting
 ---
@@ -49,7 +49,7 @@ Test these carefully, as tool output formats can change over time.
 | Tool       | Language | Command        | Regex pattern |
 | ---------- | -------- | -------------- | ------------- |
 | pytest-cov | Python   | `pytest --cov` | `/TOTAL.*? (100(?:\.0+)?\%\|[1-9]?\d(?:\.\d+)?\%)$/` |
-| SimpleCov  | Ruby     | `rspec spec`   | `/Line\sCoverage:\s\d+\.\d+%/` |
+| SimpleCov  | Ruby     | `rspec spec`   | `/Line [Cc]overage:\s+(?:\d+\s*\/\s*\d+\s+\()?(\d+(?:\.\d+)?%)/` |
 
 {{< /tab >}}
 
@@ -137,15 +137,15 @@ Prerequisites:
 
 To add a `Coverage-Check` approval rule:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **Merge requests**.
-1. Under **Merge request approvals**, do one of the following:
-   - Next to the `Coverage-Check` approval rule, select **Enable**.
-   - For manual setup, select **Add approval rule**, then enter `Coverage-Check` as the **Rule name**.
-1. Select a **Target branch**.
-1. Set the number of **Required number of approvals**.
-1. Select the **Users** or **Groups** to provide approval.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Merge requests" >}}.
+1. Under {{< ui text="Merge request approvals" >}}, do one of the following:
+   - Next to the `Coverage-Check` approval rule, select {{< ui text="Enable" >}}.
+   - For manual setup, select {{< ui text="Add approval rule" >}}, then enter `Coverage-Check` as the {{< ui text="ApprovalRule|Rule name" >}}.
+1. Select a {{< ui text="ApprovalRule|Target branch" >}}.
+1. Enter the {{< ui text="ApprovalRule|Required number of approvals" >}}.
+1. Select the {{< ui text="Users" >}} or {{< ui text="Groups" >}} to provide approval.
+1. Select {{< ui text="Save changes" >}}.
 
 > [!note]
 > The `Coverage-Check` approval rule requires approval when the merge base pipeline contains
@@ -157,10 +157,10 @@ You can track coverage trends for your project or group over time.
 
 ### For a project
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Analyze** > **Repository analytics**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Analyze" >}} > {{< ui text="Repository analytics" >}}.
 1. From the dropdown list, select the job you want to view historical data for.
-1. Optional. To download the data, select **Download raw data (.csv)**.
+1. Optional. To download the data, select {{< ui text="Download raw data (.csv)" >}}.
 
 ### For a group
 
@@ -170,9 +170,9 @@ You can track coverage trends for your project or group over time.
 
 {{< /details >}}
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Analyze** > **Repository analytics**.
-1. Optional. To download the data, select **Download historic test coverage data (.csv)**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Analyze" >}} > {{< ui text="Repository analytics" >}}.
+1. Optional. To download the data, select {{< ui text="RepositoriesAnalytics|Download historic test coverage data (.csv)" >}}.
 
 ## Display coverage badges
 

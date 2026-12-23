@@ -8,7 +8,7 @@ module Ai
         include Gitlab::Utils::StrongMemoize
         prepend ::Geo::SkipSecondary
 
-        feature_category :global_search
+        feature_category :semantic_code_search
         deduplicate :until_executed
         data_consistency :sticky
         urgency :low
@@ -24,7 +24,7 @@ module Ai
           return false unless eligible_instance?
           return false unless ::Ai::ActiveContext::Collections::Code.indexing?
 
-          last_processed_id = event.data[:last_processed_id]
+          last_processed_id = event.event_data[:last_processed_id]
           process_in_batches!(last_processed_id)
         end
 
@@ -86,9 +86,7 @@ module Ai
         end
 
         def reemit_event(last_processed_id)
-          Gitlab::EventStore.publish(
-            CreateEnabledNamespaceEvent.new(data: { last_processed_id: last_processed_id })
-          )
+          Gitlab::EventStore.publish(CreateEnabledNamespaceEvent.build(last_processed_id: last_processed_id))
         end
 
         def existing_namespace_ids(namespace_ids)

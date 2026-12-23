@@ -42,12 +42,8 @@ RSpec.describe API::VirtualRegistries::Packages::Npm::Cache::Remote::Entries, :a
       where(:upstream_id, :status) do
         non_existing_record_id | :not_found
         'foo'                  | :bad_request
-        # TODO: Change to :bad_request once Npm::Upstreams API is implemented.
-        # The endpoint returns bad_request for invalid ids, but an empty string
-        # interpolates to '/upstreams//cache_entries' which doesn't match the
-        # '/upstreams/:id/cache_entries' route pattern, so the :id param is never coerced.
-        # Maven works because its Upstreams API is mounted before Cache::Entries,
-        # matching '/upstreams/:id' and validating the param first.
+        # An empty ID doesn't match the cache entries route, so that route never validates it.
+        # Maven returns :bad_request because its Upstreams API is mounted first and validates the ID.
         ''                     | :not_found
       end
 

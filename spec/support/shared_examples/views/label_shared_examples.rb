@@ -5,7 +5,7 @@ RSpec.shared_examples 'handles archived labels in view' do
     click_archived_tab
 
     page.within('.labels-container') do
-      expect(page).not_to have_content label.title
+      expect(page).to have_no_content label.title
       expect(page).to have_content('No archived labels')
     end
   end
@@ -43,7 +43,7 @@ RSpec.shared_examples 'unarchiving label' do
     click_button 'Unarchive label'
 
     expect(label.reload.archived).to be_falsey
-    expect(page).not_to have_content('This label is archived and not available for use. Unarchive to use it again.')
-    expect(page).not_to have_button('Unarchive label')
+    expect(page).to have_no_content('This label is archived and not available for use. Unarchive to use it again.')
+    expect(page).to have_no_button('Unarchive label')
   end
 end

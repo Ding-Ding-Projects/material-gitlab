@@ -16,7 +16,8 @@ module Ai
           return unless parsed.is_a?(Hash)
 
           parsed.merge(yaml_definition: params[:definition])
-        rescue Psych::Exception
+        rescue Psych::Exception, ArgumentError, TypeError
+          # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
           nil
         end
         strong_memoize_attr :definition_parsed
@@ -31,10 +32,14 @@ module Ai
           error("#{item_type} definition does not have a valid YAML syntax")
         end
 
-        def parsed_yaml_definition_or_error(item_type = 'Flow')
-          return yaml_syntax_error(item_type) unless valid_yaml_definition?
+        def yaml_definition_error(item_type = 'Flow')
+          strong_memoize_with(:yaml_definition_error, item_type) do
+            if ItemVersion.yaml_definition_too_large?(params[:definition])
+              next error(ItemVersion.yaml_size_error_message)
+            end
 
-          definition_parsed
+            yaml_syntax_error(item_type) unless valid_yaml_definition?
+          end
         end
 
         def parsed_definition_param

@@ -26,7 +26,7 @@ RSpec.describe 'user reads pipeline status', :js, feature_category: :continuous_
 
       page.within('.commit-detail') do
         expect(page).to have_link('', href: project_pipeline_path(project, expected_pipeline))
-        expect(page).to have_selector("[data-testid='status_#{expected_pipeline.status}_borderless-icon']")
+        expect(page).to have_css("[data-testid='status_#{expected_pipeline.status}_borderless-icon']")
       end
     end
   end

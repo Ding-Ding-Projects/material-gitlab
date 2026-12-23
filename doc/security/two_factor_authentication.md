@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Enforce two-factor authentication
 ---
 
@@ -163,6 +163,9 @@ To prevent subgroups from setting individual 2FA requirements:
 1. Go to the top-level group's **Settings** > **General**.
 1. Expand the **Permissions and group features** section.
 1. Clear the **Allow more restrictive 2FA enforcement for subgroups** checkbox.
+
+To check whether an ancestor group enforces 2FA for the members of a subgroup, use the
+[Groups API](../api/groups.md#retrieve-a-group).
 
 ### 2FA in projects
 

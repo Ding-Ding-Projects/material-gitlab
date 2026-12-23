@@ -34,6 +34,8 @@ linters:
     include:
       - 'app/views/**/*.haml'
       - 'ee/app/views/**/*.haml'
+      - 'domains/*/app/views/**/*.haml'
+      - 'domains/*/ee/app/views/**/*.haml'
 
   EmptyObjectReference:
     enabled: true
@@ -114,12 +116,10 @@ linters:
       - Layout/FirstArgumentIndentation # Reports false positives on Ruby extracted from multiline tag attributes and cannot be autocorrected in HAML
       - Layout/SpaceInsideParens # See https://github.com/sds/haml-lint/issues/491
 
-      - Cop/LineBreakAfterGuardClauses
       - Cop/LineBreakAroundConditionalBlock
       - Cop/ProjectPathHelper
       - Gitlab/FeatureAvailableUsage
       - Gitlab/Json
-      - Gitlab/Rails/SafeFormat
       - GitlabSecurity/PublicSend
       - Layout/FirstHashElementIndentation
       - Layout/EmptyLineAfterGuardClause
@@ -148,7 +148,6 @@ linters:
       - Performance/RedundantMatch
       - Performance/StringReplacement
       - Rails/LinkToBlank
-      - Rails/OutputSafety
       - Rails/RequestReferer
       - Style/ColonMethodCall
       - Style/ConditionalAssignment
@@ -200,6 +199,8 @@ linters:
     include:
       - 'app/views/**/*.haml'
       - 'ee/app/views/**/*.haml'
+      - 'domains/*/app/views/**/*.haml'
+      - 'domains/*/ee/app/views/**/*.haml'
       - 'app/components/**/*.haml'
       - 'ee/app/components/**/*.haml'
     exclude:
@@ -232,7 +233,6 @@ linters:
       - 'ee/app/views/notify/compliance_project_frameworks_csv_email.haml'
       - 'ee/app/views/notify/compliance_standards_adherence_csv_email.haml'
       - 'ee/app/views/notify/compliance_violations_csv_email.haml'
-      - 'ee/app/views/projects/_importing_alert.haml'
       - 'ee/app/views/projects/protected_environments/_deployment_approval_options.haml'
       - 'ee/app/views/projects/protected_tags/_protected_tag_extra_create_access_levels.haml'
       - 'ee/app/views/shared/issuable/_approver_suggestion.haml'

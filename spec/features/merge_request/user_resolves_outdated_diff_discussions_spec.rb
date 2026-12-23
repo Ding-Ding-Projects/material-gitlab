@@ -66,15 +66,15 @@ RSpec.describe 'Merge request > User resolves outdated diff discussions',
 
     it 'shows that as automatically resolved' do
       within(".discussion[data-discussion-id='#{outdated_discussion.id}']") do
-        expect(page).not_to have_css('.discussion-body')
-        expect(page).to have_content('Automatically resolved')
+        expect(page).to have_no_css('.discussion-body')
+        expect(page).to have_text('Automatically resolved')
       end
     end
 
     it 'does not show that for active discussions' do
       within(".discussion[data-discussion-id='#{current_discussion.id}']") do
         expect(page).to have_css('.discussion-body', visible: :visible)
-        expect(page).not_to have_content('Automatically resolved')
+        expect(page).to have_no_text('Automatically resolved')
       end
     end
   end

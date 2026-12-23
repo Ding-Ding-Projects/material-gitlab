@@ -39,28 +39,40 @@ describe('content_editor/components/wrappers/media_resize', () => {
   });
 
   describe('resizeWidth and resizeHeight', () => {
-    it('returns node dimensions when no drag is active', () => {
-      createWrapper({ width: 200, height: 150 });
+    describe('when no drag is active', () => {
+      beforeEach(() => {
+        createWrapper({ width: 200, height: 150 });
+      });
 
-      expect(wrapper.vm.resizeWidth).toBe(200);
-      expect(wrapper.vm.resizeHeight).toBe(150);
+      it('returns node dimensions', () => {
+        expect(wrapper.vm.resizeWidth).toBe(200);
+        expect(wrapper.vm.resizeHeight).toBe(150);
+      });
     });
 
-    it('returns auto when node has no dimensions', () => {
-      createWrapper({ width: null, height: null });
+    describe('when node has no dimensions', () => {
+      beforeEach(() => {
+        createWrapper({ width: null, height: null });
+      });
 
-      expect(wrapper.vm.resizeWidth).toBe('auto');
-      expect(wrapper.vm.resizeHeight).toBe('auto');
+      it('returns auto', () => {
+        expect(wrapper.vm.resizeWidth).toBe('auto');
+        expect(wrapper.vm.resizeHeight).toBe('auto');
+      });
     });
 
-    it('updates when node attributes change', async () => {
-      createWrapper({ width: 400, height: 100 });
+    describe('when node attributes change', () => {
+      beforeEach(() => {
+        createWrapper({ width: 400, height: 100 });
+      });
 
-      expect(findImage().attributes()).toMatchObject({ width: '400', height: '100' });
+      it('updates', async () => {
+        expect(findImage().attributes()).toMatchObject({ width: '400', height: '100' });
 
-      await wrapper.setProps({ node: { attrs: { width: 150, height: 150 } } });
+        await wrapper.setProps({ node: { attrs: { width: 150, height: 150 } } });
 
-      expect(findImage().attributes()).toMatchObject({ width: '150', height: '150' });
+        expect(findImage().attributes()).toMatchObject({ width: '150', height: '150' });
+      });
     });
   });
 
@@ -123,24 +135,36 @@ describe('content_editor/components/wrappers/media_resize', () => {
   );
 
   describe('onNativeDragStart', () => {
-    it('prevents native dragstart when a resize handle is active', () => {
-      createWrapper();
+    describe('when a resize handle is active', () => {
+      let dragEvent;
 
-      wrapper.vm.onDragStart('se', new MouseEvent('mousedown', { screenX: 100, screenY: 100 }));
+      beforeEach(() => {
+        createWrapper();
 
-      const dragEvent = new Event('dragstart', { cancelable: true });
-      wrapper.element.dispatchEvent(dragEvent);
+        wrapper.vm.onDragStart('se', new MouseEvent('mousedown', { screenX: 100, screenY: 100 }));
 
-      expect(dragEvent.defaultPrevented).toBe(true);
+        dragEvent = new Event('dragstart', { cancelable: true });
+        wrapper.element.dispatchEvent(dragEvent);
+      });
+
+      it('prevents native dragstart', () => {
+        expect(dragEvent.defaultPrevented).toBe(true);
+      });
     });
 
-    it('allows native dragstart when no resize handle is active', () => {
-      createWrapper();
+    describe('when no resize handle is active', () => {
+      let dragEvent;
 
-      const dragEvent = new Event('dragstart', { cancelable: true });
-      wrapper.element.dispatchEvent(dragEvent);
+      beforeEach(() => {
+        createWrapper();
 
-      expect(dragEvent.defaultPrevented).toBe(false);
+        dragEvent = new Event('dragstart', { cancelable: true });
+        wrapper.element.dispatchEvent(dragEvent);
+      });
+
+      it('allows native dragstart', () => {
+        expect(dragEvent.defaultPrevented).toBe(false);
+      });
     });
   });
 

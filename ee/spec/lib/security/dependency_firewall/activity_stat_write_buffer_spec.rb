@@ -21,34 +21,26 @@ RSpec.describe Security::DependencyFirewall::ActivityStatWriteBuffer, :clean_git
     buffer.staged_batch(limit)
   end
 
-  describe 'key expiry' do
+  describe 'key persistence' do
     def ttl_of(key)
       Gitlab::Redis::SharedState.with { |r| r.ttl(key) }
     end
 
-    it 'sets a TTL on the live key, which SharedState does not do by default' do
+    # -1 is Redis for "key exists with no expiry"
+    it 'sets no TTL on the live key, since expiring buffered counts would lose them' do
       buffer.add(bucket)
 
-      expect(ttl_of(buffer.send(:buffer_key))).to be_within(60).of(described_class::KEY_TTL.to_i)
+      expect(ttl_of(buffer.send(:buffer_key))).to eq(-1)
     end
 
-    it 'refreshes the live TTL on each write, so a busy buffer is never dropped mid-use' do
-      buffer.add(bucket)
-      Gitlab::Redis::SharedState.with { |r| r.expire(buffer.send(:buffer_key), 60) }
-
-      buffer.add(bucket)
-
-      expect(ttl_of(buffer.send(:buffer_key))).to be_within(60).of(described_class::KEY_TTL.to_i)
-    end
-
-    it 'sets a TTL on the staged key, so an abandoned buffer does not persist indefinitely' do
+    it 'sets no TTL on the staged key, so counts survive an arbitrarily long flush outage' do
       buffer.add(bucket)
       buffer.stage!
 
-      expect(ttl_of(buffer.send(:staged_key))).to be_within(60).of(described_class::KEY_TTL.to_i)
+      expect(ttl_of(buffer.send(:staged_key))).to eq(-1)
     end
 
-    it 'refreshes the staged TTL on each stage, so merged counts do not inherit a short expiry' do
+    it 'clears a TTL left on the staged key by a previously deployed revision' do
       buffer.add(bucket)
       buffer.stage!
       Gitlab::Redis::SharedState.with { |r| r.expire(buffer.send(:staged_key), 60) }
@@ -56,7 +48,7 @@ RSpec.describe Security::DependencyFirewall::ActivityStatWriteBuffer, :clean_git
       buffer.add(bucket)
       buffer.stage!
 
-      expect(ttl_of(buffer.send(:staged_key))).to be_within(60).of(described_class::KEY_TTL.to_i)
+      expect(ttl_of(buffer.send(:staged_key))).to eq(-1)
     end
 
     it 'leaves no key behind once the staged entries are removed' do
@@ -66,6 +58,23 @@ RSpec.describe Security::DependencyFirewall::ActivityStatWriteBuffer, :clean_git
 
       # -2 is Redis for "key does not exist"
       expect(ttl_of(buffer.send(:staged_key))).to eq(-2)
+    end
+  end
+
+  describe '#live_size' do
+    it 'counts the live buckets, which is the backlog signal the flush log reports' do
+      buffer.add(bucket(project_id: 1))
+      buffer.add(bucket(project_id: 1))
+      buffer.add(bucket(project_id: 2))
+
+      expect(buffer.live_size).to eq(2)
+    end
+
+    it 'falls to zero once the buckets are staged' do
+      buffer.add(bucket)
+      buffer.stage!
+
+      expect(buffer.live_size).to eq(0)
     end
   end
 
@@ -153,12 +162,6 @@ RSpec.describe Security::DependencyFirewall::ActivityStatWriteBuffer, :clean_git
     it 'is a no-op when nothing has been buffered', :aggregate_failures do
       expect { buffer.stage! }.not_to raise_error
       expect(buffer.staged_batch(10)).to eq([])
-    end
-  end
-
-  describe '#pop' do
-    it 'is not supported, since this buffer is hash-shaped rather than a list' do
-      expect { buffer.pop(10) }.to raise_error(NotImplementedError)
     end
   end
 

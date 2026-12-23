@@ -22,12 +22,12 @@ module EE
       def iterations
         finder_params = { parent: group, include_ancestors: true, state: 'opened' }
 
-        IterationsFinder.new(current_user, finder_params).execute
+        IterationsFinder.new(current_user, finder_params).execute.with_cadence
       end
 
       def wikis
         wiki = ::Wiki.for_container(group, current_user)
-        return [] unless can?(current_user, :read_wiki, wiki.container)
+        return [] unless Ability.allowed?(current_user, :read_wiki, wiki.container)
 
         wiki
           .list_pages(limit: 5000, load_content: true, size_limit: 512)

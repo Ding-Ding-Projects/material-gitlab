@@ -26,7 +26,8 @@ module FeatureFlagHelpers
     create(
       :operations_strategy,
       feature_flag: feature_flag,
-      name: name
+      name: name,
+      parameters: parameters
     )
   end
 

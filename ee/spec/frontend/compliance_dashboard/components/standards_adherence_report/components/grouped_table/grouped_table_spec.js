@@ -84,9 +84,8 @@ describe('GroupedTable', () => {
       expect(tablePart.props('fields')).toBeDefined();
     });
 
-    it('includes all fields when no grouping is applied', () => {
-      const tablePart = findTablePart();
-      const fields = tablePart.props('fields');
+    it('includes all fields', () => {
+      const fields = findTablePart().props('fields');
 
       expect(fields).toHaveLength(6);
       expect(fields.map((f) => f.key)).toEqual([
@@ -131,9 +130,8 @@ describe('GroupedTable', () => {
       expect(headerTablePart.props('items')).toEqual([]);
     });
 
-    it('excludes framework field from fields when grouping by frameworks', () => {
-      const tablePart = findTablePart();
-      const fields = tablePart.props('fields');
+    it('excludes framework field from fields', () => {
+      const fields = findTablePart().props('fields');
 
       expect(fields).toHaveLength(5);
       expect(fields.map((f) => f.key)).toEqual([
@@ -185,9 +183,8 @@ describe('GroupedTable', () => {
       });
     });
 
-    it('excludes project field from fields when grouping by projects', () => {
-      const tablePart = findTablePart();
-      const fields = tablePart.props('fields');
+    it('excludes project field from fields', () => {
+      const fields = findTablePart().props('fields');
 
       expect(fields).toHaveLength(5);
       expect(fields.map((f) => f.key)).toEqual([
@@ -224,9 +221,8 @@ describe('GroupedTable', () => {
       });
     });
 
-    it('excludes requirement field from fields when grouping by requirements', () => {
-      const tablePart = findTablePart();
-      const fields = tablePart.props('fields');
+    it('excludes requirement field from fields', () => {
+      const fields = findTablePart().props('fields');
 
       expect(fields).toHaveLength(5);
       expect(fields.map((f) => f.key)).toEqual([
@@ -260,10 +256,17 @@ describe('GroupedTable', () => {
       createComponent();
     });
 
-    it('passes through row-selected event when TablePart emits it', () => {
-      const rowData = { id: 1 };
-      findTablePart().vm.$emit('row-selected', rowData);
-      expect(wrapper.emitted('row-selected')[0]).toEqual([rowData]);
+    describe('when TablePart emits row-selected', () => {
+      let rowData;
+
+      beforeEach(() => {
+        rowData = { id: 1 };
+        findTablePart().vm.$emit('row-selected', rowData);
+      });
+
+      it('passes through row-selected event', () => {
+        expect(wrapper.emitted('row-selected')[0]).toEqual([rowData]);
+      });
     });
   });
 });

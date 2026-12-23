@@ -12,6 +12,22 @@ module Gitlab
         PUSH_MAX_ATTEMPTS = 3
         PUSH_RETRY_BACKOFF_SECONDS = [5, 15].freeze
 
+        TOOLING_SLUG = 'tooling'
+        METADATA_SLUG = 'metadata'
+        PUBLICATION_NOTICE_MARKER = '<!-- principles-distiller:publication-paused -->'
+
+        # Team MRs open as Draft so humans wait until Duo's findings are addressed. Automatic Duo review skips drafts,
+        # so the sync requests it explicitly.
+        DRAFT_PREFIX = 'Draft: '
+        DUO_REVIEW_BOT_USERNAME = 'GitLabDuo'
+        DUO_REREVIEW_MUTATION = <<~GRAPHQL
+          mutation($projectPath: ID!, $iid: String!, $userId: UserID!) {
+            mergeRequestReviewerRereview(input: { projectPath: $projectPath, iid: $iid, userId: $userId }) {
+              errors
+            }
+          }
+        GRAPHQL
+
         # The run-invariant publish inputs: identical for every team branch and the tooling branch in a single
         # create_branch_and_mr call.
         PublishContext = Struct.new(
@@ -60,7 +76,10 @@ module Gitlab
         # `failed` (principles that failed distillation, distinct from the per-team publish `failures` below) and
         # `not_run` (principles whose distill job never completed) travel with the rest of the run-invariant inputs via
         # `ctx` (see PublishContext).
-        def create_branch_and_mr(distilled_contents, affected, auto_mr_cfg, failed: [], not_run: [])
+        #
+        # `checkpoints` (successful no-change distillations) go to a single metadata MR, so the next scan skips those
+        # principles; see publish_metadata_branch.
+        def create_branch_and_mr(distilled_contents, affected, auto_mr_cfg, failed: [], not_run: [], checkpoints: {})
           project_id = ENV.fetch(Env::CI_PROJECT_ID) do
             abort Rainbow("ERROR: #{Env::CI_PROJECT_ID} env var is required when --push is given").red
           end
@@ -82,7 +101,7 @@ module Gitlab
           )
 
           teams = manifest.group_principles_by_team(distilled_contents.keys)
-          prefetch_publish_inputs!(affected, teams, ctx)
+          prefetch_publish_inputs!(affected, teams, ctx, metadata: checkpoints.any?)
 
           failures = []
 
@@ -96,13 +115,10 @@ module Gitlab
             failures << team
           end
 
-          begin
-            publish_tooling_branch(ctx)
-          rescue StandardError => e
-            warn Rainbow("ERROR: tooling MR failed: #{e.message}").red
-            cleanup_branch(ctx.base_branch, tooling_branch_name(ctx.auto_mr_cfg, ctx.date))
-            failures << 'tooling'
-          end
+          # Before the tooling branch: its regeneration rewrites distilled files in the working tree, and those
+          # unstaged edits would carry over into a branch cut after it.
+          failures << METADATA_SLUG if checkpoints.any? && !publish_metadata_branch_or_warn(checkpoints, affected, ctx)
+          failures << TOOLING_SLUG unless publish_tooling_branch_or_warn(ctx)
 
           return if failures.empty?
 
@@ -113,6 +129,7 @@ module Gitlab
         # git/API failure so the caller can record the team and continue.
         def publish_team_branch(team, contents, affected, ctx)
           branch = team_branch_name(ctx.auto_mr_cfg, ctx.date, team)
+          return if protected_adopted_branch?(branch, ctx)
 
           checkout_fresh_branch(branch, ctx.base_branch)
 
@@ -130,7 +147,7 @@ module Gitlab
           # Skip the team MR instead (mirrors the guard in publish_tooling_branch).
           unless git_has_staged_changes?
             puts Rainbow("  #{team}: principles already up to date; skipping team MR.").faint
-            close_adopted_mr_if_empty(branch, ctx)
+            notify_adopted_mr(branch, ctx, :empty)
             cleanup_branch(ctx.base_branch, branch)
             return
           end
@@ -155,12 +172,13 @@ module Gitlab
         based on recent changes to development documentation.
           MSG
 
-          title = "#{slug}: #{format(ctx.auto_mr_cfg['title_template'], date: ctx.date)}"
+          # Every call follows a push of new content, so re-drafting an adopted MR here is deliberate.
+          title = "#{DRAFT_PREFIX}#{slug}: #{format(ctx.auto_mr_cfg['title_template'], date: ctx.date)}"
           create_mr(branch, contents, affected, ctx, team: team, title: title)
         end
 
         # Builds, pushes, and opens/updates the tooling MR carrying the global routing-table files (AGENTS.md,
-        # CLAUDE.md, both SKILL.md, CODEOWNERS).
+        # both SKILL.md, CODEOWNERS).
         # These are regenerated in-branch so they never leak into the per-team branches.
         #
         # The Duo review-instructions fences are NOT part of this MR: they are reconciled from merged-master content.
@@ -168,6 +186,7 @@ module Gitlab
         # MR and the fence update independently mergeable with no cross-MR merge-order dependency.
         def publish_tooling_branch(ctx)
           branch = tooling_branch_name(ctx.auto_mr_cfg, ctx.date)
+          return if protected_adopted_branch?(branch, ctx)
 
           checkout_fresh_branch(branch, ctx.base_branch)
 
@@ -182,6 +201,7 @@ module Gitlab
           # exist on disk (e.g. AGENTS.md is absent, so nothing was generated).
           if existing.empty?
             puts Rainbow('  No tooling files found on disk; skipping tooling MR.').faint
+            notify_adopted_mr(branch, ctx, :empty)
             cleanup_branch(ctx.base_branch, branch)
             return
           end
@@ -190,7 +210,7 @@ module Gitlab
 
           unless git_has_staged_changes?
             puts Rainbow('  Tooling files already up to date; skipping tooling MR.').faint
-            close_adopted_mr_if_empty(branch, ctx)
+            notify_adopted_mr(branch, ctx, :empty)
             cleanup_branch(ctx.base_branch, branch)
             return
           end
@@ -198,7 +218,7 @@ module Gitlab
           commit_and_push(branch, ctx.project_id, ctx.api_token, <<~MSG.chomp)
         Update AI principles routing tables (tooling)
 
-        Regenerates AGENTS.md, CLAUDE.md, the gitlab-coding-principles
+        Regenerates AGENTS.md, the gitlab-coding-principles
         SKILL.md files, and the per-file CODEOWNERS rules from the
         principles manifest.
 
@@ -207,6 +227,83 @@ module Gitlab
 
           title = "tooling: #{format(ctx.auto_mr_cfg['title_template'], date: ctx.date)}"
           create_tooling_mr(branch, ctx, title)
+        end
+
+        # Like the per-team rescue in create_branch_and_mr: returns false so the caller records the failure and
+        # continues.
+        def publish_tooling_branch_or_warn(ctx)
+          publish_tooling_branch(ctx)
+          true
+        rescue StandardError => e
+          warn Rainbow("ERROR: tooling MR failed: #{e.message}").red
+          cleanup_branch(ctx.base_branch, tooling_branch_name(ctx.auto_mr_cfg, ctx.date))
+          false
+        end
+
+        def publish_metadata_branch_or_warn(checkpoints, affected, ctx)
+          publish_metadata_branch(checkpoints, affected, ctx)
+          true
+        rescue StandardError => e
+          warn Rainbow("ERROR: metadata MR failed: #{e.message}").red
+          cleanup_branch(ctx.base_branch, metadata_branch_name(ctx.auto_mr_cfg, ctx.date))
+          false
+        end
+
+        # Builds, pushes, and opens/updates the metadata MR recording successful no-change distillations.
+        # Only the frontmatter changes; each principle body is preserved byte-for-byte.
+        # A checkpoint whose distilled file changed on the base branch since it was evaluated is skipped, so a merged
+        # team MR or newer metadata is never overwritten; the next scheduled run re-evaluates that principle.
+        def publish_metadata_branch(checkpoints, affected, ctx)
+          branch = metadata_branch_name(ctx.auto_mr_cfg, ctx.date)
+          return if protected_adopted_branch?(branch, ctx)
+
+          checkout_fresh_branch(branch, ctx.base_branch)
+
+          applied = checkpoints.filter_map do |name, checkpoint|
+            path = manifest.principles_path(name)
+            full_path = Workspace.safe_join(path)
+
+            unless File.exist?(full_path)
+              warn Rainbow("  WARNING: #{name}: distilled file no longer exists on #{ctx.base_branch}; " \
+                'skipping its metadata update').yellow
+              next
+            end
+
+            updated = checkpoint.apply(File.read(full_path))
+
+            unless updated
+              warn Rainbow("  WARNING: #{name}: distilled file changed on #{ctx.base_branch} since it was " \
+                'evaluated; skipping its metadata update').yellow
+              next
+            end
+
+            File.write(full_path, updated)
+            [name, path]
+          end.to_h
+
+          system('git', '-C', Workspace.path, 'add', '-f', *applied.values, exception: true) if applied.any?
+
+          unless applied.any? && git_has_staged_changes?
+            puts Rainbow('  Distillation metadata already up to date; skipping metadata MR.').faint
+            notify_adopted_mr(branch, ctx, :empty)
+            cleanup_branch(ctx.base_branch, branch)
+            return
+          end
+
+          updated_list = applied.keys.map { |name| "- #{name}" }.join("\n")
+
+          commit_and_push(branch, ctx.project_id, ctx.api_token, <<~MSG.chomp)
+        Update AI principles distillation metadata
+
+        Records distillations that produced no meaningful changes, so
+        these principles are skipped until their sources change again:
+        #{updated_list}
+
+        This commit was auto-generated by gitlab-ai-principles-distiller.
+          MSG
+
+          title = "#{METADATA_SLUG}: #{format(ctx.auto_mr_cfg['title_template'], date: ctx.date)}"
+          create_metadata_mr(branch, applied.keys, affected, ctx, title)
         end
 
         # Builds, pushes, and opens/updates the dedicated reconcile MR carrying ONLY the Duo review-instructions fence
@@ -265,6 +362,20 @@ module Gitlab
             return
           end
 
+          if open_reconcile_mr_matches?(branch, duo_path, ctx)
+            puts Rainbow('  Open reconcile MR already carries these fences; skipping push.').faint
+            system('git', '-C', Workspace.path, 'restore', '--staged', '--worktree', '--', duo_path, exception: true)
+            cleanup_branch(ctx.base_branch, branch)
+            return
+          end
+
+          push_reconcile_branch(branch, duo_path, ctx)
+
+          title = "reconcile fences: #{format(ctx.auto_mr_cfg['title_template'], date: ctx.date)}"
+          create_reconcile_mr(branch, ctx, title)
+        end
+
+        def push_reconcile_branch(branch, duo_path, ctx)
           commit_and_push(branch, ctx.project_id, ctx.api_token, <<~MSG.chomp)
         Reconcile Duo review-instruction fences from master
 
@@ -274,9 +385,27 @@ module Gitlab
 
         This commit was auto-generated by gitlab-ai-principles-distiller.
           MSG
+        rescue StandardError => e
+          cleanup_branch(ctx.base_branch, branch)
+          abort Rainbow("ERROR: reconcile push failed: #{e.message}").red
+        end
 
-          title = "reconcile fences: #{format(ctx.auto_mr_cfg['title_template'], date: ctx.date)}"
-          create_reconcile_mr(branch, ctx, title)
+        # Reconciles run after every relevant merge, so most find the open reconcile MR already correct.
+        # Skipping that identical push keeps the MR's pipeline and approvals.
+        def open_reconcile_mr_matches?(branch, duo_path, ctx)
+          return false unless open_mr_for(branch, ctx)
+
+          encoded_project = URI.encode_www_form_component(ctx.project_id)
+          encoded_path = URI.encode_www_form_component(duo_path)
+          uri = URI("#{workflow.gitlab_host}/api/v4/projects/#{encoded_project}/repository/files/#{encoded_path}/raw")
+          uri.query = URI.encode_www_form(ref: branch)
+          response = authenticated_get(uri, ctx.api_token)
+          return false unless response.is_a?(Net::HTTPSuccess)
+
+          response.body.b == File.binread(Workspace.safe_join(duo_path))
+        rescue StandardError => e
+          warn Rainbow("WARNING: could not compare with the open reconcile MR (#{e.message}); pushing anyway").yellow
+          false
         end
 
         def reconcile_branch_name(auto_mr_cfg)
@@ -288,7 +417,11 @@ module Gitlab
         end
 
         def tooling_branch_name(auto_mr_cfg, date)
-          branch_name_for(auto_mr_cfg, date, 'tooling')
+          branch_name_for(auto_mr_cfg, date, TOOLING_SLUG)
+        end
+
+        def metadata_branch_name(auto_mr_cfg, date)
+          branch_name_for(auto_mr_cfg, date, METADATA_SLUG)
         end
 
         # Reuses the source branch of an already-open service-account MR for this slug.
@@ -328,13 +461,56 @@ module Gitlab
         def commit_and_push(branch, project_id, api_token, commit_msg)
           assert_commit_lines_within_limit!(commit_msg)
           system('git', '-C', Workspace.path, 'commit', '-m', commit_msg, exception: true)
-          # The branch is auto-generated and always rebuilt from origin/<default_branch>.
-          # An adopted branch can carry reviewer commits, so prefetch_adopted_branches! warns before this force-push
-          # when its tip was not authored by the configured service account.
-          # (--force-with-lease would require fetching every adopted branch.)
+          expected_sha = push_lease_sha(branch, project_id, api_token)
           push_url = push_remote_url(project_id)
           env = git_push_env(api_token, push_url)
-          push_with_retries(env, push_url, branch)
+          push_with_retries(env, push_url, branch, expected_sha)
+        end
+
+        # Adopted branches were verified during discovery.
+        # Any other existing branch can be replaced only if every commit beyond the default branch is generated.
+        def push_lease_sha(branch, project_id, api_token)
+          adopted_sha = adopted_mrs.dig(branch, 'sha')
+          return adopted_sha if adopted_sha
+
+          encoded_project = URI.encode_www_form_component(project_id)
+          head_sha = remote_branch_sha(encoded_project, branch, api_token)
+          return '' unless head_sha
+          return head_sha if branch_commits_generated_only?(encoded_project, head_sha, api_token)
+
+          raise "existing branch #{branch} has commits not authored and committed by the distiller account; " \
+            'preserving it'
+        end
+
+        # Returns nil only when GitLab confirms the branch does not exist.
+        def remote_branch_sha(encoded_project, branch, api_token)
+          encoded_branch = URI.encode_www_form_component(branch)
+          uri = URI("#{workflow.gitlab_host}/api/v4/projects/#{encoded_project}/repository/branches/#{encoded_branch}")
+          response = authenticated_get(uri, api_token)
+          return if response.is_a?(Net::HTTPNotFound)
+          raise "could not look up branch #{branch} (HTTP #{response.code})" unless response.is_a?(Net::HTTPSuccess)
+
+          sha = JSON.parse(response.body).dig('commit', 'id').to_s
+          raise "could not determine the head of branch #{branch}" if sha.empty?
+
+          sha
+        end
+
+        def branch_commits_generated_only?(encoded_project, head_sha, api_token)
+          uri = URI("#{workflow.gitlab_host}/api/v4/projects/#{encoded_project}/repository/compare")
+          uri.query = URI.encode_www_form(from: workflow.default_branch, to: head_sha)
+          response = authenticated_get(uri, api_token)
+          return false unless response.is_a?(Net::HTTPSuccess)
+
+          commits = JSON.parse(response.body)['commits']
+          commits.is_a?(Array) && commits.all? { |commit| generated_commit?(commit) }
+        end
+
+        def generated_commit?(commit)
+          expected_email = configured_git_user_email
+          return false if expected_email.empty?
+
+          %w[author_email committer_email].all? { |key| commit[key].to_s.casecmp?(expected_email) }
         end
 
         def git_has_staged_changes?
@@ -438,17 +614,20 @@ module Gitlab
 
         private
 
-        # Force-pushes the branch, retrying on transient failures (e.g. HTTP 502, "the remote end hung up unexpectedly")
-        # with short exponential backoff.
-        # The push targets our own auto-generated branch, always rebuilt from origin/<default_branch>, so a force-push
-        # is idempotent and retrying is safe.
-        # `system(..., exception: true)` raises on a non-zero git exit or a spawn failure; we re-raise the last error
-        # once attempts are exhausted so the caller's per-team rescue records it.
-        def push_with_retries(env, push_url, branch)
+        attr_reader :protected_adopted_branches
+
+        def adopted_mrs
+          @adopted_mrs ||= {}
+        end
+
+        # Keep the same lease across retries so a concurrent update is never overwritten.
+        # An empty expected SHA allows only creation of a previously absent branch.
+        def push_with_retries(env, push_url, branch, expected_sha)
           attempt = 0
+          force_option = "--force-with-lease=refs/heads/#{branch}:#{expected_sha}"
           begin
             attempt += 1
-            system(env, 'git', '-C', Workspace.path, 'push', '--force', push_url,
+            system(env, 'git', '-C', Workspace.path, 'push', force_option, push_url,
               "#{branch}:#{branch}", exception: true)
           rescue StandardError => e
             raise if attempt >= PUSH_MAX_ATTEMPTS
@@ -496,30 +675,36 @@ module Gitlab
           end
         end
 
-        def prefetch_publish_inputs!(affected, teams, ctx)
+        def prefetch_publish_inputs!(affected, teams, ctx, metadata: false)
           # Fetch every prior SHA once up front so each team branch can embed its SSOT diffs without re-fetching.
           prefetch_prior_shas!(affected)
 
           # Resolve adoption for every branch this run will touch, once, before any branch is cut.
-          # `team_slug` is the same key `team_branch_name` derives its suffix from, plus the fixed `tooling` slug.
-          slugs = teams.keys.map { |team| manifest.team_slug(team) } + ['tooling']
+          # `team_slug` is the same key `team_branch_name` derives its suffix from, plus the fixed tooling and metadata
+          # slugs.
+          slugs = teams.keys.map { |team| manifest.team_slug(team) } + [TOOLING_SLUG]
+          slugs << METADATA_SLUG if metadata
           prefetch_adopted_branches!(ctx, slugs)
         end
 
         # Finds open auto-MRs owned by the service account and records their branches by team or tooling slug.
         # This lookup happens once per collect run, before any force-push, so a weekly run refreshes an existing MR
         # rather than opening another dated one.
-        # Best-effort: an API or identity lookup failure preserves the old fresh-branch behaviour.
+        # Discovery must succeed before publication, otherwise an existing branch could be mistaken for a new one.
         # rubocop:disable Gitlab/ModuleWithInstanceVariables -- run-scoped branch cache on the host Sync instance
         def prefetch_adopted_branches!(ctx, slugs)
           @adopted_branches = {}
           @adopted_mrs = {}
+          @protected_adopted_branches = []
           author_id = mr_assignee_id(ctx.api_token)
-          return unless author_id
+          unless author_id
+            abort Rainbow('ERROR: could not resolve the distiller account; publication stopped. ' \
+              'See the preceding current-user lookup warning for the failure details.').red
+          end
 
           encoded_project = URI.encode_www_form_component(ctx.project_id)
           open_mrs = open_mrs_by_author(encoded_project, author_id, ctx.api_token)
-          return unless open_mrs
+          raise "expected an array of open MRs, received #{open_mrs.class}" unless open_mrs.is_a?(Array)
 
           prefix = Regexp.escape(ctx.auto_mr_cfg.fetch('branch_prefix'))
           slugs.each do |slug|
@@ -533,12 +718,12 @@ module Gitlab
 
             @adopted_branches[slug] = mr.fetch('source_branch')
             @adopted_mrs[mr.fetch('source_branch')] = mr
-            warn_if_adopted_branch_has_foreign_tip(encoded_project, mr, ctx.api_token)
+            unless adopted_branch_generated_only?(encoded_project, mr, ctx.api_token)
+              @protected_adopted_branches << mr.fetch('source_branch')
+            end
           end
         rescue StandardError => e
-          @adopted_branches = {}
-          @adopted_mrs = {}
-          warn Rainbow("WARNING: could not look up open distillation MRs (#{e.message}); using fresh branches").yellow
+          abort Rainbow("ERROR: could not discover open distillation MRs (#{e.message}); publication stopped").red
         end
         # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
@@ -548,36 +733,104 @@ module Gitlab
             state: 'opened', author_id: author_id, order_by: 'created_at', sort: 'desc', per_page: 100
           )
           response = authenticated_get(uri, api_token)
-          unless response.is_a?(Net::HTTPSuccess)
-            warn Rainbow("WARNING: open distillation MR lookup failed (#{response.code}); using fresh branches").yellow
-            return
-          end
+          raise "HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
 
           JSON.parse(response.body)
         end
 
-        def warn_if_adopted_branch_has_foreign_tip(encoded_project, mr, api_token)
-          expected_email = configured_git_user_email
-          sha = mr['sha'].to_s
-          return if expected_email.empty? || sha.empty?
+        def protected_adopted_branch?(branch, ctx)
+          return false unless protected_adopted_branches&.include?(branch)
 
-          encoded_sha = URI.encode_www_form_component(sha)
-          uri = URI("#{workflow.gitlab_host}/api/v4/projects/#{encoded_project}/repository/commits/#{encoded_sha}")
-          response = authenticated_get(uri, api_token)
-          unless response.is_a?(Net::HTTPSuccess)
-            warn Rainbow("WARNING: could not verify adopted branch #{mr['source_branch']} tip " \
-              "(HTTP #{response.code}); the generated force-push will proceed").yellow
-            return
-          end
+          warn Rainbow("WARNING: preserving adopted branch #{branch}; reviewer commits may be present; " \
+            'skipping publication').yellow
+          notify_adopted_mr(branch, ctx, :frozen)
+          true
+        end
 
-          commit = JSON.parse(response.body)
-          author_email = commit['author_email'].to_s
-          return if author_email.empty? || author_email.casecmp?(expected_email)
+        def notify_adopted_mr(branch, ctx, reason)
+          mr = adopted_mrs[branch]
+          return unless mr
 
-          warn Rainbow("WARNING: adopted branch #{mr['source_branch']} tip #{sha[0, 12]} was authored by " \
-            "#{commit['author_name']} <#{author_email}>; the generated force-push will discard that commit").yellow
+          project = URI.encode_www_form_component(ctx.project_id)
+          url = "#{workflow.gitlab_host}/api/v4/projects/#{project}/merge_requests/#{mr.fetch('iid')}/notes"
+          author_id = mr_assignee_id(ctx.api_token)
+          return if publication_notice_exists?(url, ctx.api_token, author_id)
+
+          response = workflow.post_json(url, headers: { 'PRIVATE-TOKEN' => ctx.api_token },
+            body: { body: publication_notice(reason, mr, author_id) })
+          raise "HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
         rescue StandardError => e
-          warn Rainbow("WARNING: could not verify adopted branch #{mr['source_branch']} tip (#{e.message})").yellow
+          warn Rainbow("WARNING: could not notify sync MR for #{branch} (#{reason}: #{e.message}); " \
+            'publication outcome unchanged').yellow
+        end
+
+        def publication_notice_exists?(url, api_token, author_id)
+          page = 1
+          loop do
+            uri = URI(url)
+            uri.query = URI.encode_www_form(per_page: 100, page: page)
+            response = authenticated_get(uri, api_token)
+            raise "could not read MR notes (HTTP #{response.code})" unless response.is_a?(Net::HTTPSuccess)
+
+            notes = JSON.parse(response.body)
+            raise 'expected an array of MR notes' unless notes.is_a?(Array)
+
+            return true if notes.any? do |note|
+              note.dig('author', 'id') == author_id && note['body'].to_s.include?(PUBLICATION_NOTICE_MARKER)
+            end
+
+            return false if notes.size < 100
+
+            page += 1
+          end
+        end
+
+        def publication_notice(reason, mr, author_id)
+          explanation = if reason == :frozen
+                          'This run did not update the branch because it may contain human edits or its ' \
+                            'commit ownership could not be verified. Future runs will check ownership again.'
+                        else
+                          'This sync run produced no publishable changes for this MR. Its existing branch has been ' \
+                            'left unchanged and may still contain changes that need review.'
+                        end
+
+          reviewers = Array(mr['reviewers']).filter_map do |reviewer|
+            username = reviewer['username'].to_s
+            next if reviewer['id'] == author_id || username == DUO_REVIEW_BOT_USERNAME || username.empty?
+
+            "@#{username}"
+          end.uniq
+
+          action =
+            'Please review the existing changes and merge this MR if they are still needed, or close it if obsolete. ' \
+              'Closing an MR does not delete its branch; preserve needed fixes before deleting a leftover branch. ' \
+              'This notification is posted only once per MR.'
+
+          [PUBLICATION_NOTICE_MARKER, reviewers.join(' '), explanation, action].reject(&:empty?).join("\n\n")
+        end
+
+        def adopted_branch_generated_only?(encoded_project, mr, api_token)
+          return false if configured_git_user_email.empty? || mr['sha'].to_s.empty?
+
+          page = 1
+          loop do
+            uri = URI("#{workflow.gitlab_host}/api/v4/projects/#{encoded_project}/" \
+              "merge_requests/#{mr.fetch('iid')}/commits")
+            uri.query = URI.encode_www_form(per_page: 100, page: page)
+            response = authenticated_get(uri, api_token)
+            return false unless response.is_a?(Net::HTTPSuccess)
+
+            commits = JSON.parse(response.body)
+            return false unless commits.is_a?(Array)
+            return false if page == 1 && commits.empty?
+            return false unless commits.all? { |commit| generated_commit?(commit) }
+            return true if commits.size < 100
+
+            page += 1
+          end
+        rescue StandardError => e
+          warn Rainbow("WARNING: could not verify adopted branch #{mr['source_branch']} commits (#{e.message})").yellow
+          false
         end
 
         def configured_git_user_email
@@ -592,27 +845,6 @@ module Gitlab
           request['PRIVATE-TOKEN'] = api_token
           http.request(request)
         end
-
-        # A reused branch can end up empty when a later distillation decides master already has the correct content.
-        # Close that now-obsolete MR instead of leaving its previous generated commit open indefinitely.
-        # rubocop:disable Gitlab/ModuleWithInstanceVariables -- run-scoped MR cache on the host Sync instance
-        def close_adopted_mr_if_empty(branch, ctx)
-          mr = @adopted_mrs&.fetch(branch, nil)
-          return unless mr
-
-          encoded_project = URI.encode_www_form_component(ctx.project_id)
-          response = workflow.put_json(
-            "#{workflow.gitlab_host}/api/v4/projects/#{encoded_project}/merge_requests/#{mr.fetch('iid')}",
-            headers: { 'PRIVATE-TOKEN' => ctx.api_token },
-            body: { state_event: 'close' }
-          )
-          return if response.is_a?(Net::HTTPSuccess)
-
-          warn Rainbow("WARNING: could not close empty adopted MR !#{mr['iid']} (#{response.code})").yellow
-        rescue StandardError => e
-          warn Rainbow("WARNING: could not close empty adopted MR for #{branch} (#{e.message})").yellow
-        end
-        # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
         def sha_present_locally?(sha)
           system('git', '-C', Workspace.path, 'cat-file', '-e', "#{sha}^{commit}", out: File::NULL, err: File::NULL)
@@ -816,19 +1048,27 @@ module Gitlab
           # resolves (see team_display).
           author_entries = affected.slice(*changed_principles.keys)
           authors = reviewer_resolver.ssot_authors(author_entries)
-          mentions = authors.map { |author| "@#{author[:username]}" }
           reviewer_ids = authors.filter_map { |author| author[:id] }
-          fallback_reviewer = reviewer_resolver.owner_team_reviewer(team) if reviewer_ids.empty?
-          outcome = ping_outcome(mentions, fallback_reviewer)
-          ping_line = ping_line_for(outcome, mentions, fallback_reviewer, team)
+          existing_mr = open_mr_for(branch, ctx)
+
+          if reviewer_ids.empty?
+            fallback_reviewer = reviewer_resolver.owner_team_reviewer(
+              team, current_reviewer_ids: mr_reviewer_ids(existing_mr)
+            )
+          end
+
+          outcome = ping_outcome(authors, fallback_reviewer)
+          ping_line = ping_line_for(outcome, authors, fallback_reviewer, team)
 
           description = <<~DESC
         ## Summary
 
         This MR updates AI development principles based on recent changes to the
-        development documentation (SSOT). #{ping_line} It is one of several
+        development documentation (SSOT). It is one of several
         team-scoped MRs from this run; the global routing tables (AGENTS.md,
-        CLAUDE.md, SKILL.md) are updated in a separate tooling MR.
+        SKILL.md) are updated in a separate tooling MR.
+        #{draft_review_section(project_url, default_branch)}
+        #{ping_line}
         #{why_you_were_pinged_section(outcome)}
         #{review_request_section(changed_principles.keys, team)}
         #{failed_principles_section(ctx.failed)}
@@ -849,7 +1089,19 @@ module Gitlab
           DESC
 
           reviewer_ids = [fallback_reviewer[:id]] if reviewer_ids.empty? && fallback_reviewer
-          submit_mr(branch, default_branch, ctx, title, description, reviewer_ids: reviewer_ids)
+          submit_mr(branch, default_branch, ctx, title, description, reviewer_ids: reviewer_ids,
+            existing_mr: existing_mr, request_duo_review: true)
+        end
+
+        def draft_review_section(project_url, default_branch)
+          skill_url = "#{project_url}/-/blob/#{default_branch}/.claude/skills/ai-principles-review-feedback/SKILL.md"
+
+          <<~SECTION
+
+            > **Draft until GitLab Duo's review is addressed.** GitLab Duo reviews this MR first, and its findings are
+            > worked through with the [`ai-principles-review-feedback` skill](#{skill_url}). Human reviewers: please
+            > start once this MR is marked ready.
+          SECTION
         end
 
         # Opens/updates the tooling MR carrying the regenerated global routing tables. Routed to the broad `/.ai/`
@@ -864,7 +1116,7 @@ module Gitlab
 
         This MR regenerates the global AI-principles routing tables from
         [`.ai/principles/manifest.yml`](#{manifest_url}): `AGENTS.md`,
-        `CLAUDE.md`, the `gitlab-coding-principles` SKILL.md files, and the
+        the `gitlab-coding-principles` SKILL.md files, and the
         per-file CODEOWNERS rules.
 
         These files embed the routing table for **all** principles, so they are
@@ -872,10 +1124,49 @@ module Gitlab
         #{job_line}
         No distilled principle content changes here — only the generated
         routing tables. The Duo review-instruction fences are reconciled
-        separately by the scheduled fence-reconcile job.
+        separately by the fence-reconcile job.
           DESC
 
           submit_mr(branch, default_branch, ctx, title, description)
+        end
+
+        # Opens/updates the metadata MR. Approval still routes through each distilled file's CODEOWNERS rule.
+        # Until it merges every run re-distills these principles, so one member of each owning team is requested as
+        # reviewer, matching the team MRs' fallback when no SSOT author resolves.
+        # Team handles are inline code because one metadata MR can span many teams, and mentions would notify each one.
+        def create_metadata_mr(branch, principle_names, affected, ctx, title)
+          default_branch = workflow.default_branch
+          teams = manifest.group_principles_by_team(principle_names).keys
+          existing_mr = open_mr_for(branch, ctx)
+          current_reviewer_ids = mr_reviewer_ids(existing_mr)
+          reviewer_ids = teams.filter_map do |team|
+            reviewer_resolver.owner_team_reviewer(team, current_reviewer_ids: current_reviewer_ids)&.dig(:id)
+          end
+          sections = principle_names.map do |name|
+            principle_diff_section(name, affected[name], default_branch)
+          end.join("\n\n")
+
+          description = <<~DESC
+        ## Summary
+
+        The latest distillation of these principles produced no meaningful
+        changes. This MR updates only their `source_checksum` and
+        `distilled_at_sha` frontmatter, so the next scheduled run skips them
+        until their SSOT sources change again. The principle bodies are
+        unchanged.
+
+        Each owning team approves its files through CODEOWNERS:
+        #{teams.map { |team| "`#{team}`" }.join(', ')}.
+        #{job_line}
+        ### Principles and their source-doc changes
+
+        Please check that these documentation changes need no rule update.
+
+        #{sections}
+          DESC
+
+          submit_mr(branch, default_branch, ctx, title, description, reviewer_ids: reviewer_ids,
+            existing_mr: existing_mr)
         end
 
         # Opens/updates the dedicated reconcile MR carrying only the Duo review-instruction fence update, projected from
@@ -942,8 +1233,8 @@ module Gitlab
 
         # Which of the four ping paths `ping_line_for` took. Named so the "why you were pinged" prose can describe
         # what actually happened rather than asserting one path for every MR.
-        def ping_outcome(mentions, fallback_reviewer)
-          if mentions.any?
+        def ping_outcome(authors, fallback_reviewer)
+          if authors.any?
             fallback_reviewer ? :authors_with_fallback : :authors
           else
             fallback_reviewer ? :fallback : :team_only
@@ -953,10 +1244,10 @@ module Gitlab
         # Names *who* is being asked to review. Four outcomes, because an author may resolve without being assignable
         # (no user ID), and the owning team may yield no assignable member at all (see owner_team_reviewer, which
         # returns nil for an unresolvable group).
-        def ping_line_for(outcome, mentions, fallback_reviewer, team)
+        def ping_line_for(outcome, authors, fallback_reviewer, team)
           case outcome
           when :authors_with_fallback
-            "Recent SSOT changes here were authored by #{mentions.join(' ')} — please review. " \
+            "#{ssot_authors_table(authors)}\n" \
               "Reviewer assignment routed to @#{fallback_reviewer[:username]} from " \
               "**#{manifest.team_display(team)}**."
           when :fallback
@@ -965,8 +1256,18 @@ module Gitlab
           when :team_only
             "Please review: **#{manifest.team_display(team)}**."
           else
-            "Recent SSOT changes here were authored by #{mentions.join(' ')} — please review."
+            ssot_authors_table(authors)
           end
+        end
+
+        def ssot_authors_table(authors)
+          <<~TABLE
+            Could the authors listed below review the principles distilled from their SSOT changes?
+
+            | Author | SSOT commit(s) |
+            | --- | --- |
+            #{authors.map { |author| "| @#{author[:username]} | #{author[:commit_shas].join(', ')} |" }.join("\n")}
+          TABLE
         end
 
         # Explains why the recipient was pinged and why merging (not just reviewing) matters.
@@ -1008,8 +1309,7 @@ module Gitlab
               'as reviewer.'
           when :fallback
             'No documentation author could be resolved for these changes, so ' \
-              'review was routed to the least-loaded available member of the ' \
-              'owning team.'
+              'review was routed to one available member of the owning team.'
           when :team_only
             'No individual could be resolved for these changes, so this merge ' \
               'request is routed to the owning team, which approves through ' \
@@ -1051,9 +1351,13 @@ module Gitlab
         # Branch adoption lets this find an open MR across scheduled runs, while a same-day fresh branch stays
         # idempotent.
         # Either way the MR is updated in place rather than failing on a 409.
-        def submit_mr(branch, default_branch, ctx, title, description, reviewer_ids: [])
+        # Pass `existing_mr` when the caller already looked it up; nil means no open MR.
+        def submit_mr(
+          branch, default_branch, ctx, title, description,
+          reviewer_ids: [], existing_mr: :lookup, request_duo_review: false
+        )
           encoded_project = URI.encode_www_form_component(ctx.project_id)
-          existing_mr = find_open_mr(encoded_project, branch, ctx.api_token)
+          existing_mr = find_open_mr(encoded_project, branch, ctx.api_token) if existing_mr == :lookup
           body = mr_body(ctx, title, description)
           # Assign the MR to its author (the service account) and tag the current milestone so Danger's "no assignee" /
           # "no milestone" warnings don't fire on every weekly auto-MR. Both are best-effort: a lookup failure logs and
@@ -1062,14 +1366,15 @@ module Gitlab
           body[:assignee_id] = assignee_id if assignee_id
           milestone_id = current_milestone_id(encoded_project, ctx.api_token)
           body[:milestone_id] = milestone_id if milestone_id
-          existing_reviewer_ids = existing_mr.to_h.fetch('reviewers', []).filter_map { |reviewer| reviewer['id']&.to_i }
-          merged_reviewer_ids = (existing_reviewer_ids + reviewer_ids).uniq
+          duo_bot_id = duo_review_bot_id(ctx.api_token) if request_duo_review
+          merged_reviewer_ids, rerequest_duo = plan_reviewers(existing_mr, reviewer_ids, duo_bot_id)
           body[:reviewer_ids] = merged_reviewer_ids if merged_reviewer_ids.any?
 
           response, action = submit_mr_request(existing_mr, encoded_project, branch, default_branch, ctx, body)
 
           if body[:reviewer_ids] && !response.is_a?(Net::HTTPSuccess)
-            warn Rainbow("WARNING: reviewer assignment failed (#{response.code}); retrying without reviewers").yellow
+            warn Rainbow("WARNING: reviewer assignment failed (#{response.code}); retrying without reviewers" \
+              "#{duo_bot_id && " (including @#{DUO_REVIEW_BOT_USERNAME}, so no Duo review starts)"}").yellow
             body.delete(:reviewer_ids)
             response, = submit_mr_request(existing_mr, encoded_project, branch, default_branch, ctx, body)
           end
@@ -1082,7 +1387,66 @@ module Gitlab
 
           response_body = JSON.parse(response.body)
           warn_if_reviewers_dropped(body[:reviewer_ids], response_body['reviewers'])
+          rerequest_duo_review(response_body, duo_bot_id) if rerequest_duo
           puts "\n#{Rainbow("MR #{action}: #{response_body['web_url']}").green}"
+        end
+
+        def open_mr_for(branch, ctx)
+          find_open_mr(URI.encode_www_form_component(ctx.project_id), branch, ctx.api_token)
+        end
+
+        def mr_reviewer_ids(merge_request)
+          merge_request.to_h.fetch('reviewers', []).filter_map { |reviewer| reviewer['id']&.to_i }
+        end
+
+        # Returns [reviewer IDs to submit, whether Duo needs a re-request]. Adding Duo as a reviewer starts a review,
+        # but an MR that already has Duo as a reviewer needs an explicit re-request.
+        def plan_reviewers(existing_mr, reviewer_ids, duo_bot_id)
+          existing_reviewer_ids = mr_reviewer_ids(existing_mr)
+
+          [(existing_reviewer_ids + reviewer_ids + Array(duo_bot_id)).uniq, existing_reviewer_ids.include?(duo_bot_id)]
+        end
+
+        # Memoized with `defined?` so a failed lookup is not retried for every team. Nil skips the Duo request.
+        # rubocop:disable Gitlab/ModuleWithInstanceVariables -- run-scoped memo on the host Sync instance
+        def duo_review_bot_id(api_token)
+          return @duo_review_bot_id if defined?(@duo_review_bot_id)
+
+          @duo_review_bot_id = fetch_duo_review_bot_id(api_token)
+        end
+        # rubocop:enable Gitlab/ModuleWithInstanceVariables
+
+        def fetch_duo_review_bot_id(api_token)
+          uri = URI("#{workflow.gitlab_host}/api/v4/users")
+          uri.query = URI.encode_www_form(username: DUO_REVIEW_BOT_USERNAME)
+          response = authenticated_get(uri, api_token)
+          id = JSON.parse(response.body).first&.dig('id') if response.is_a?(Net::HTTPSuccess)
+          return id if id
+
+          warn Rainbow("WARNING: could not resolve @#{DUO_REVIEW_BOT_USERNAME}; not requesting a Duo review").yellow
+          nil
+        rescue StandardError => e
+          warn Rainbow("WARNING: could not resolve @#{DUO_REVIEW_BOT_USERNAME} (#{e.message}); " \
+            'not requesting a Duo review').yellow
+          nil
+        end
+
+        # query_graphql already warns on transport and top-level GraphQL errors and returns nil; this adds the MR iid.
+        def rerequest_duo_review(mr, duo_bot_id)
+          project_path = mr.dig('references', 'full').to_s.split('!').first
+          if project_path.to_s.empty?
+            return warn Rainbow("WARNING: could not re-request a Duo review on !#{mr['iid']}: " \
+              'MR response has no references.full').yellow
+          end
+
+          data = workflow.query_graphql(
+            DUO_REREVIEW_MUTATION,
+            projectPath: project_path, iid: mr.fetch('iid').to_s, userId: "gid://gitlab/User/#{duo_bot_id}"
+          )
+          errors = data ? Array(data.dig('mergeRequestReviewerRereview', 'errors')) : ['GraphQL request failed']
+          return if errors.empty?
+
+          warn Rainbow("WARNING: could not re-request a Duo review on !#{mr['iid']}: #{errors.join('; ')}").yellow
         end
 
         def mr_body(ctx, title, description)

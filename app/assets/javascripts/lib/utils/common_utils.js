@@ -3,20 +3,29 @@
  */
 
 import $ from 'jquery';
-import { escape, isFunction, partial, toLower } from 'lodash-es';
+import { escape, partial, toLower } from 'lodash-es';
+import { convertObjectProps, setCookie as packageSetCookie } from '@gitlab/frontend-utils';
 import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 import Cookies from '~/lib/utils/cookies';
+import { TYPENAME_USER } from '~/graphql_shared/constants';
+import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { SCOPED_LABEL_DELIMITER } from '~/sidebar/components/labels/labels_select_widget/constants';
-import {
-  CI_CONFIG_PATH_EXTENSION,
-  DEFAULT_CI_CONFIG_PATH,
-  NO_SCROLL_TO_HASH_CLASS,
-} from '~/lib/utils/constants';
+import { NO_SCROLL_TO_HASH_CLASS } from '~/lib/utils/constants';
 import { getCoveringElement, observeIntersectionOnce } from '~/lib/utils/viewport';
 import { scrollPastCoveringElements } from '~/lib/utils/sticky';
-import { convertToCamelCase, convertToSnakeCase } from './text_utility';
-import { isObject } from './type_utility';
+import { convertToCamelCase } from './text_utility';
 import { getLocationHash } from './url_utility';
+
+export {
+  convertObjectProps,
+  convertObjectPropsToCamelCase,
+  convertObjectPropsToSnakeCase,
+  getCookie,
+  roundToNearestHalf,
+} from '@gitlab/frontend-utils';
+
+// A plain export rather than `export ... from`, so specs can `jest.spyOn` it.
+export const setCookie = packageSetCookie;
 
 export const getPagePath = (index = 0) => {
   const { page = '' } = document.body.dataset;
@@ -32,7 +41,6 @@ export const checkPageAndAction = (page, action) => {
 
 export const isInIncidentPage = () => checkPageAndAction('incidents', 'show');
 export const isInIssuePage = () => checkPageAndAction('issues', 'show');
-export const isInWorkItemPage = () => checkPageAndAction('work_items', 'show');
 export const isInDesignPage = () => checkPageAndAction('issues', 'designs');
 export const isInMRPage = () =>
   checkPageAndAction('merge_requests', 'show') ||
@@ -50,6 +58,7 @@ export const rstrip = (val) => {
 
 export const disableButtonIfEmptyField = (fieldSelector, buttonSelector, eventName = 'input') => {
   const field = $(fieldSelector);
+  // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
   const closestSubmit = field.closest('form').find(buttonSelector);
   if (rstrip(field.val()) === '') {
     closestSubmit.disable();
@@ -174,23 +183,6 @@ export const contentTop = () => {
   }, 0);
 };
 
-/**
- * Returns a function that can only be invoked once between
- * each browser screen repaint.
- * @param {Function} fn
- */
-
-export const debounceByAnimationFrame = (fn) => {
-  let requestId;
-
-  return function debounced(...args) {
-    if (requestId) {
-      window.cancelAnimationFrame(requestId);
-    }
-    requestId = window.requestAnimationFrame(() => fn.apply(this, args));
-  };
-};
-
 const handleSelectedRange = (range, restrictToNode) => {
   // Make sure this range is within the restricting container
   if (restrictToNode && !range.intersectsNode(restrictToNode)) return null;
@@ -311,20 +303,6 @@ export const insertText = (target, text) => {
 };
 
 /**
-   this will take in the headers from an API response and normalize them
-   this way we don't run into production issues when nginx gives us lowercased header keys
-*/
-export const normalizeHeaders = (headers) => {
-  const upperCaseHeaders = {};
-
-  Object.keys(headers || {}).forEach((e) => {
-    upperCaseHeaders[e.toUpperCase()] = headers[e];
-  });
-
-  return upperCaseHeaders;
-};
-
-/**
  * Parses pagination object string values into numbers.
  *
  * @param {Object} paginationInformation
@@ -381,16 +359,6 @@ export const historyPushState = (newUrl, state = {}) => {
 export const historyReplaceState = (newUrl) => {
   window.history.replaceState({}, document.title, newUrl);
 };
-
-/**
- * Returns true for a String value of "true" and false otherwise.
- * This is the opposite of Boolean(...).toString().
- * `parseBoolean` is idempotent.
- *
- * @param  {String} value
- * @returns {Boolean}
- */
-export const parseBoolean = (value) => (value && value.toString()) === 'true';
 
 export const BACKOFF_TIMEOUT = 'BACKOFF_TIMEOUT';
 
@@ -488,83 +456,6 @@ export const spriteIconElement = (icon, className = '') => {
 };
 
 /**
- * @callback ConversionFunction
- * @param {string} prop
- */
-
-/**
- * This function takes a conversion function as the first parameter
- * and applies this function to each prop in the provided object.
- *
- * This method also supports additional params in `options` object
- *
- * @param {ConversionFunction} conversionFunction - Function to apply to each prop of the object.
- * @param {Object} obj - Object to be converted.
- * @param {Object} options - Object containing additional options.
- * @param {boolean} [options.deep] - Flag to allow deep object converting
- * @param {Array[]} [options.dropKeys] - List of properties to discard while building new object
- * @param {Array[]} [options.ignoreKeyNames] - List of properties to leave intact (as snake_case) while building new object
- */
-export const convertObjectProps = (conversionFunction, obj = {}, options = {}) => {
-  if (!isFunction(conversionFunction) || obj === null) {
-    return {};
-  }
-
-  const { deep = false, dropKeys = [], ignoreKeyNames = [] } = options;
-
-  const isObjParameterArray = Array.isArray(obj);
-  const initialValue = isObjParameterArray ? [] : {};
-
-  return Object.keys(obj).reduce((acc, prop) => {
-    const val = obj[prop];
-
-    // Drop properties from new object if
-    // there are any mentioned in options
-    if (dropKeys.indexOf(prop) > -1) {
-      return acc;
-    }
-
-    // Skip converting properties in new object
-    // if there are any mentioned in options
-    if (ignoreKeyNames.indexOf(prop) > -1) {
-      acc[prop] = val;
-      return acc;
-    }
-
-    if (deep && (isObject(val) || Array.isArray(val))) {
-      if (isObjParameterArray) {
-        acc[prop] = convertObjectProps(conversionFunction, val, options);
-      } else {
-        acc[conversionFunction(prop)] = convertObjectProps(conversionFunction, val, options);
-      }
-    } else if (isObjParameterArray) {
-      acc[prop] = val;
-    } else {
-      acc[conversionFunction(prop)] = val;
-    }
-    return acc;
-  }, initialValue);
-};
-
-/**
- * This method takes in object with snake_case property names
- * and returns a new object with camelCase property names
- *
- * Reasoning for this method is to ensure consistent property
- * naming conventions across JS code.
- *
- * This method also supports additional params in `options` object
- *
- * @param {Object} obj - Object to be converted.
- * @param {Object} options - Object containing additional options.
- * @param {boolean} [options.deep] - Flag to allow deep object converting
- * @param {Array[]} [options.dropKeys] - List of properties to discard while building new object
- * @param {Array[]} [options.ignoreKeyNames] - List of properties to leave intact (as snake_case) while building new object
- */
-export const convertObjectPropsToCamelCase = (obj = {}, options = {}) =>
-  convertObjectProps(convertToCamelCase, obj, options);
-
-/**
  * This method returns a new object with lowerCase property names
  *
  * Reasoning for this method is to ensure consistent access for some
@@ -579,20 +470,6 @@ export const convertObjectPropsToCamelCase = (obj = {}, options = {}) =>
  * @param {Array[]} [options.ignoreKeyNames] - List of properties to leave intact while building new object
  */
 export const convertObjectPropsToLowerCase = partial(convertObjectProps, toLower);
-
-/**
- * Converts all the object keys to snake case
- *
- * This method also supports additional params in `options` object
- *
- * @param {Object} obj - Object to be converted.
- * @param {Object} options - Object containing additional options.
- * @param {boolean} [options.deep] - Flag to allow deep object converting
- * @param {Array[]} [options.dropKeys] - List of properties to discard while building new object
- * @param {Array[]} [options.ignoreKeyNames] - List of properties to leave intact (as snake_case) while building new object
- */
-export const convertObjectPropsToSnakeCase = (obj = {}, options = {}) =>
-  convertObjectProps(convertToSnakeCase, obj, options);
 
 export const addSelectOnFocusBehaviour = (selector = '.js-select-on-focus') => {
   // Click a .js-select-on-focus field, select the contents
@@ -622,19 +499,6 @@ export const roundOffFloat = (number, precision = 0) => {
   const multiplier = 10 ** precision;
   return Math.round(number * multiplier) / multiplier;
 };
-
-/**
- * Method to round values to the nearest half (0.5)
- *
- * Eg; roundToNearestHalf(3.141592) = 3, roundToNearestHalf(3.41592) = 3.5
- *
- * Refer to spec/frontend/lib/utils/common_utils_spec.js for
- * more supported examples.
- *
- * @param {Float} number
- * @returns {Float|Number}
- */
-export const roundToNearestHalf = (num) => Math.round(num * 2).toFixed() / 2;
 
 /**
  * Method to round down values with decimal places
@@ -692,14 +556,6 @@ export const scopedLabelKey = ({ title = '' }) => {
   return title.replace(scopedLabelRegex, '$1');
 };
 
-// Methods to set and get Cookie
-export const setCookie = (name, value, attributes) => {
-  const defaults = { expires: 365, secure: Boolean(window.gon?.secure) };
-  Cookies.set(name, value, { ...defaults, ...attributes });
-};
-
-export const getCookie = (name) => Cookies.get(name);
-
 export const removeCookie = (name, attributes) => Cookies.remove(name, attributes);
 
 /**
@@ -714,15 +570,32 @@ export const convertArrayToCamelCase = (array) => array.map((i) => convertToCame
 export const isLoggedIn = () => Boolean(window.gon?.current_user_id);
 
 /**
- * This method takes in array of objects with snake_case
- * property names and returns a new array of objects with
- * camelCase property names
+ * Returns the signed-in user from `gon` as a camelCase object,
+ * or `null` when nobody is signed in.
  *
- * @param {Array[Object]} array - Array to be converted
- * @returns {Array[Object]} Converted array
+ * @param {Object} [options]
+ * @param {Boolean} [options.useGlobalId] - Return `id` as a GraphQL global id.
+ * @returns {Object|null} The current user
  */
-export const convertArrayOfObjectsToCamelCase = (array) =>
-  array.map((o) => convertObjectPropsToCamelCase(o));
+export const getCurrentUser = ({ useGlobalId = false } = {}) => {
+  const {
+    current_user_id: id,
+    current_username: username,
+    current_user_fullname: name,
+    current_user_avatar_url: avatarUrl,
+  } = window.gon ?? {};
+
+  if (!id) {
+    return null;
+  }
+
+  return {
+    id: useGlobalId ? convertToGraphQLId(TYPENAME_USER, id) : id,
+    username,
+    name,
+    avatarUrl,
+  };
+};
 
 export const getFirstPropertyValue = (data) => {
   if (!data) return null;
@@ -751,20 +624,6 @@ export const isCurrentUser = (userId) => {
  */
 export const cloneWithoutReferences = (obj) => {
   return JSON.parse(JSON.stringify(obj));
-};
-
-/**
- * Returns true if the given path is the default CI config path.
- */
-export const isDefaultCiConfig = (path) => {
-  return path === DEFAULT_CI_CONFIG_PATH;
-};
-
-/**
- * Returns true if the given path has the CI config path extension.
- */
-export const hasCiConfigExtension = (path) => {
-  return CI_CONFIG_PATH_EXTENSION.test(path);
 };
 
 /**

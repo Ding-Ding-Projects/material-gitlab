@@ -17,8 +17,8 @@ module QA
             end
           end
 
-          def close_dap_panel_if_exists
-            return unless has_element?('content-container-close-button', wait: 0.5)
+          def close_dap_panel_if_exists(wait: 0.5)
+            return unless has_element?('content-container-close-button', wait: wait)
 
             click_element('content-container-close-button')
           end

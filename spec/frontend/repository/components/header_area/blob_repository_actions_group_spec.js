@@ -4,22 +4,26 @@ import PermalinkDropdownItem from '~/repository/components/header_area/permalink
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import Shortcuts from '~/behaviors/shortcuts/shortcuts';
 import { keysFor, START_SEARCH_PROJECT_FILE } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import setWindowLocation from 'helpers/set_window_location_helper';
 import { blobControlsDataMock } from 'ee_else_ce_jest/repository/mock_data';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 
 const relativePermalinkPath =
   'flightjs/Flight/-/blob/46ca9ebd5a43ec240ee8d64e2bb829169dff744e/bower.json';
 
 describe('BlobRepositoryActionsGroup', () => {
   let wrapper;
+  let mockRouterPush;
 
-  const createComponent = (provided = {}) => {
+  const createComponent = ({ props = {}, provided = {}, route = { query: {}, hash: '' } } = {}) => {
+    mockRouterPush = jest.fn();
     wrapper = shallowMountExtended(BlobRepositoryActionsGroup, {
       propsData: {
         permalinkPath: relativePermalinkPath,
+        ...props,
       },
       provide: {
         blobInfo: blobControlsDataMock.repository.blobs.nodes[0],
@@ -28,6 +32,10 @@ describe('BlobRepositoryActionsGroup', () => {
       stubs: {
         GlDisclosureDropdownGroup,
         PermalinkDropdownItem,
+      },
+      mocks: {
+        $route: route,
+        $router: { push: mockRouterPush },
       },
     });
   };
@@ -46,12 +54,12 @@ describe('BlobRepositoryActionsGroup', () => {
     expect(findDropdownGroup().exists()).toBe(true);
     expect(findFindFileDropdownItem().exists()).toBe(true);
     expect(findBlameDropdownItem().props()).toStrictEqual({
+      disabled: false,
       icon: null,
       item: {
         extraAttrs: {
           'data-testid': 'blame',
         },
-        href: 'blame/file.js',
         text: 'Blame',
       },
       siblingsHaveIcons: false,
@@ -64,24 +72,27 @@ describe('BlobRepositoryActionsGroup', () => {
   });
 
   describe('Find file dropdown item', () => {
-    it('renders only on mobile layout', () => {
-      expect(findFindFileDropdownItem().classes()).toContain('@sm/panel:gl-hidden');
+    it('is hidden at the same breakpoint the header Find file button appears', () => {
+      expect(findFindFileDropdownItem().classes()).toContain('@md/panel:gl-hidden');
     });
 
-    it('triggers a `focusSearchFile` shortcut when the findFile button is clicked', () => {
-      jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
-      findFindFileDropdownItem().vm.$emit('action');
+    describe('when the Find file button is clicked', () => {
+      let trackEventSpy;
 
-      expect(Shortcuts.focusSearchFile).toHaveBeenCalled();
-    });
+      beforeEach(() => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
 
-    it('emits a tracking event when the Find file button is clicked', () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
+        findFindFileDropdownItem().vm.$emit('action');
+      });
 
-      findFindFileDropdownItem().vm.$emit('action');
+      it('triggers a `focusSearchFile` shortcut', () => {
+        expect(Shortcuts.focusSearchFile).toHaveBeenCalled();
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith('click_find_file_button_on_repository_pages');
+      it('emits a tracking event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('click_find_file_button_on_repository_pages');
+      });
     });
   });
 
@@ -90,31 +101,112 @@ describe('BlobRepositoryActionsGroup', () => {
       expect(findBlameDropdownItem().classes()).toContain('@sm/panel:gl-hidden');
     });
 
+    describe('when the menu item is clicked', () => {
+      let trackEventSpy;
+
+      beforeEach(() => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+        findBlameDropdownItem().vm.$emit('action');
+      });
+
+      it('tracks opening blame', () => {
+        expect(trackEventSpy).toHaveBeenCalledTimes(1);
+        expect(trackEventSpy).toHaveBeenCalledWith('open_blame_viewer_on_blob_page');
+      });
+    });
+
     it('does not render for lfs files', () => {
       createComponent({
-        blobInfo: {
-          ...blobControlsDataMock.repository.blobs.nodes[0],
-          storedExternally: true,
-          externalStorage: 'lfs',
+        provided: {
+          blobInfo: {
+            ...blobControlsDataMock.repository.blobs.nodes[0],
+            storedExternally: true,
+            externalStorage: 'lfs',
+          },
         },
       });
 
       expect(findBlameDropdownItem().exists()).toBe(false);
     });
+
+    it('does not render for binary files', () => {
+      createComponent({ props: { isBinaryFileType: true } });
+
+      expect(findBlameDropdownItem().exists()).toBe(false);
+    });
+
+    describe('when clicked', () => {
+      beforeEach(() => {
+        // Line highlighting updates the URL hash without going through the router
+        setWindowLocation('#L42');
+        createComponent({ route: { query: { plain: '1' }, hash: '' } });
+        findBlameDropdownItem().vm.$emit('action');
+      });
+
+      it('adds the blame param to the current route, keeping the query and line hash', () => {
+        expect(mockRouterPush).toHaveBeenCalledWith({
+          query: { plain: '1', blame: '1' },
+          hash: '#L42',
+        });
+      });
+    });
+
+    describe('while blame is shown', () => {
+      beforeEach(() => {
+        setWindowLocation('#L42');
+        createComponent({ route: { query: { blame: '1', ref_type: 'heads' }, hash: '' } });
+      });
+
+      it('renders a Hide blame item', () => {
+        expect(findBlameDropdownItem().props('item').text).toBe('Hide blame');
+      });
+
+      describe('when clicked', () => {
+        let trackEventSpy;
+
+        beforeEach(() => {
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+          findBlameDropdownItem().vm.$emit('action');
+        });
+
+        it('removes the blame param and keeps the source viewer and line hash', () => {
+          expect(mockRouterPush).toHaveBeenCalledWith({
+            query: { ref_type: 'heads', plain: '1' },
+            hash: '#L42',
+          });
+        });
+
+        it('does not track opening blame', () => {
+          expect(trackEventSpy).not.toHaveBeenCalled();
+        });
+      });
+    });
   });
 
-  it('displays the shortcut key when shortcuts are not disabled', () => {
-    shouldDisableShortcuts.mockReturnValue(false);
-    createComponent();
-    expect(findFindFileDropdownItem().find('kbd').exists()).toBe(true);
-    expect(findFindFileDropdownItem().find('kbd').text()).toBe(
-      keysFor(START_SEARCH_PROJECT_FILE)[0],
-    );
+  describe('when shortcuts are not disabled', () => {
+    beforeEach(() => {
+      keyboardShortcutsDisabled.mockReturnValue(false);
+      createComponent();
+    });
+
+    it('displays the shortcut key', () => {
+      expect(findFindFileDropdownItem().find('kbd').exists()).toBe(true);
+      expect(findFindFileDropdownItem().find('kbd').text()).toBe(
+        keysFor(START_SEARCH_PROJECT_FILE)[0],
+      );
+    });
   });
 
-  it('does not display the shortcut key when shortcuts are disabled', () => {
-    shouldDisableShortcuts.mockReturnValue(true);
-    createComponent();
-    expect(findFindFileDropdownItem().find('kbd').exists()).toBe(false);
+  describe('when shortcuts are disabled', () => {
+    beforeEach(() => {
+      keyboardShortcutsDisabled.mockReturnValue(true);
+      createComponent();
+    });
+
+    it('does not display the shortcut key', () => {
+      expect(findFindFileDropdownItem().find('kbd').exists()).toBe(false);
+    });
   });
 });

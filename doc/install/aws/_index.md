@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install GitLab on AWS using community AMIs provided by GitLab.
 title: Installing a GitLab POC on Amazon Web Services (AWS)
 ---
@@ -15,21 +15,16 @@ title: Installing a GitLab POC on Amazon Web Services (AWS)
 
 This page offers a walkthrough of a common configuration for GitLab on AWS using the official Linux package. You should customize it to accommodate your needs.
 
-> [!note]
-> For organizations with 1,000 users or fewer, the recommended AWS installation method is to launch
-> an EC2 single-box [Linux package installation](https://about.gitlab.com/install/) and implement
-> a snapshot strategy for backing up the data.
-
 ## Getting started for production-grade GitLab
 
 > [!note]
 > This document is a proof-of-concept walkthrough. It does not result in a highly available
 > configuration.
 
-Following this guide exactly results in a non-HA instance. For production-grade deployments on AWS,
-use the [reference architectures](../../administration/reference_architectures/_index.md) to
-determine the right configuration for your scale. Reference architectures cover both Linux package
-(VM-based) and cloud-native (Kubernetes) deployment types.
+Following this guide exactly results in a non-HA environment. For production GitLab environments on AWS,
+use the [reference architectures](../../administration/reference_architectures/_index.md) as starting
+configurations. Use the [deployment sizing guidance](../sizing.md) to assess your expected workload
+and adjust the configuration.
 
 ## Introduction
 
@@ -238,7 +233,7 @@ it receive traffic from any destination.
    as the destination. In the target column, select the **Internet Gateway** and select the `gitlab-gateway` we created previously.
    Select **Save changes** when done.
 
-Next, we must associate the **public** subnets to the route table:
+Next, we must associate the public subnets to the route table:
 
 1. Select the **Subnet Associations** tab and select **Edit subnet associations**.
 1. Check only the public subnets and select **Save associations**.
@@ -270,6 +265,8 @@ Choose the approach that best fits your deployment:
 
   ```mermaid
   graph TB
+      accTitle: NLB-only architecture
+      accDescr: Users connect over SSH, HTTP, and HTTPS to a Network Load Balancer, which forwards the traffic on ports 22, 80, and 443 to two Rails nodes.
       subgraph Diagram1["NLB Only"]
         U1["Users"]
         NLB1["Network Load Balancer<br/>(Port 22, 80, 443)"]
@@ -284,12 +281,14 @@ Choose the approach that best fits your deployment:
         NLB1 -->|"Port 80, 443"| R1A
         NLB1 -->|"Port 80, 443"| R1B
     end
-    ```
+  ```
 
 - Hybrid NLB/ALB:
 
   ```mermaid
   graph TB
+      accTitle: Hybrid NLB and ALB architecture
+      accDescr: A Network Load Balancer sends SSH traffic to two Rails nodes and HTTPS traffic to an Application Load Balancer, which forwards it to the Rails nodes.
       subgraph Diagram2["Hybrid NLB/ALB"]
           U2["Users"]
           NLB2["Network Load Balancer<br/>(Port 22, 443)"]
@@ -386,7 +385,7 @@ Create the network load balancer:
    | TLS | 443 | `gitlab-nlb-http-target` |
 
    For the TLS listener on port 443, under **Security Policy** settings:
-   - **Policy name**: Select a predefined security policy from the dropdown list. See [Predefined SSL Security Policies for Network Load Balancers](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/create-tls-listener.html#describe-ssl-policies) in the AWS documentation. Check the GitLab codebase for a list of [supported SSL ciphers and protocols](https://gitlab.com/gitlab-org/gitlab/-/blob/9ee7ad433269b37251e0dd5b5e00a0f00d8126b4/lib/support/nginx/gitlab-ssl#L97-99).
+   - **Policy name**: Select a predefined security policy from the dropdown list. See [Predefined SSL Security Policies for Network Load Balancers](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/describe-ssl-policies.html) in the AWS documentation. Check the GitLab codebase for a list of [supported SSL ciphers and protocols](https://gitlab.com/gitlab-org/gitlab/-/blob/9ee7ad433269b37251e0dd5b5e00a0f00d8126b4/lib/support/nginx/gitlab-ssl#L97-99).
    - **Default SSL/TLS server certificate**: Select an SSL/TLS certificate from ACM or upload a certificate to IAM.
 
 1. Select **Create load balancer**.
@@ -919,7 +918,7 @@ Now that we have our EC2 instance ready, follow the [documentation to install Gi
 > We do not recommend using EFS because it can negatively impact the performance of GitLab. For more information, see the
 > [documentation about avoiding cloud-based file systems](../../administration/nfs.md#avoid-using-cloud-based-file-systems).
 
-If you do decide to use EFS, ensure that the [PosixUser](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-resource-efs-accesspoint.html#cfn-efs-accesspoint-posixuser)
+If you do decide to use EFS, ensure that the [PosixUser](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-efs-accesspoint.html#cfn-efs-accesspoint-posixuser)
 attribute is either omitted or correctly specified with the UID and GID of the `git` user on the system that Gitaly is installed on.
 The UID and GID can be retrieved with the following commands:
 
@@ -973,10 +972,8 @@ sudo cp -R /etc/ssh/* /etc/ssh_static
 
 In `/etc/ssh/sshd_config` update the following:
 
-```shell
-# HostKeys for protocol version 2
+```plaintext
 HostKey /etc/ssh_static/ssh_host_rsa_key
-HostKey /etc/ssh_static/ssh_host_dsa_key
 HostKey /etc/ssh_static/ssh_host_ecdsa_key
 HostKey /etc/ssh_static/ssh_host_ed25519_key
 ```
@@ -1173,7 +1170,7 @@ and primarily the restore prerequisites. Then, follow the steps under the
 
 ## Updating GitLab
 
-GitLab releases a new version every month on the [release date](https://about.gitlab.com/releases/). Whenever a new version is
+GitLab releases a new version every month. Whenever a new version is
 released, you can update your GitLab instance:
 
 1. SSH into your instance
@@ -1206,14 +1203,16 @@ And the more complex the solution, the more work is involved in setting up and
 maintaining it.
 
 Have a read through these other resources and feel free to
-[open an issue](https://gitlab.com/gitlab-org/gitlab/-/issues/new)
+[open an issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/new)
 to request additional material:
 
-- [Scaling GitLab](../../administration/reference_architectures/_index.md):
-  GitLab supports several different types of clustering.
+- [Reference architectures](../../administration/reference_architectures/_index.md):
+  Select a starting production topology and configuration.
+- [Deployment sizing guidance](../sizing.md):
+  Assess your expected workload and adjust the configuration.
 - [Geo replication](../../administration/geo/_index.md):
   Geo is the solution for widely distributed development teams.
-- [Linux package](https://docs.gitlab.com/omnibus/) - Everything you must know
+- [Linux package](../package/_index.md) - Everything you must know
   about administering your GitLab instance.
 - [Add a license](../../administration/license.md):
   Activate all GitLab Enterprise Edition functionality with a license.

@@ -7,11 +7,7 @@ RSpec.describe Explore::CatalogController, feature_category: :pipeline_compositi
   let_it_be(:project) { create(:project, namespace: namespace) }
   let_it_be(:catalog_resource) { create(:ci_catalog_resource, :published, project: project) }
 
-  let_it_be(:user) { create(:user) }
-
-  before_all do
-    catalog_resource.project.add_reporter(user)
-  end
+  let_it_be(:user) { create(:user, reporter_of: project) }
 
   shared_examples 'basic get requests' do |action|
     let(:path) do
@@ -55,6 +51,87 @@ RSpec.describe Explore::CatalogController, feature_category: :pipeline_compositi
     end
   end
 
+  describe 'GET #show when unauthenticated' do
+    let_it_be(:public_project) { create(:project, :public, namespace: namespace) }
+
+    context 'when rendering an unpublished catalog resource' do
+      it 'returns not found error' do
+        unpublished_catalog_resource = create(:ci_catalog_resource, project: public_project, state: :unpublished)
+
+        get explore_catalog_path(unpublished_catalog_resource)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when rendering a published catalog resource' do
+      it 'returns success response' do
+        published_catalog_resource = create(:ci_catalog_resource, :published, project: public_project)
+
+        get explore_catalog_path(published_catalog_resource)
+
+        expect(response).to have_gitlab_http_status(:success)
+      end
+    end
+  end
+
+  describe 'GET /explore/catalog/cells' do
+    before do
+      sign_in(user)
+    end
+
+    it 'is no longer a separate catalog page' do
+      get '/explore/catalog/cells'
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+  end
+
+  describe 'GET #gitlab_maintained' do
+    subject(:visit_bundled_resource) { get explore_catalog_gitlab_maintained_path('components/sast') }
+
+    before do
+      sign_in(user)
+    end
+
+    it 'responds with 200 and pushes the ci_catalog_bundled_components feature flag', :aggregate_failures do
+      visit_bundled_resource
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to have_pushed_frontend_feature_flags(ciCatalogBundledComponents: true)
+    end
+
+    it 'passes the instance server FQDN to the frontend' do
+      visit_bundled_resource
+
+      expect(response.body).to include(%(data-bundled-server-fqdn="#{Gitlab.config.gitlab.server_fqdn}"))
+    end
+
+    context 'with an anonymous user' do
+      before do
+        sign_out(user)
+      end
+
+      it 'responds with 200' do
+        visit_bundled_resource
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the ci_catalog_bundled_components feature flag is disabled' do
+      before do
+        stub_feature_flags(ci_catalog_bundled_components: false)
+      end
+
+      it 'returns not found error' do
+        visit_bundled_resource
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+  end
+
   describe 'GET #index' do
     let_it_be(:event) { 'unique_users_visiting_ci_catalog' }
 
@@ -71,6 +148,8 @@ RSpec.describe Explore::CatalogController, feature_category: :pipeline_compositi
         let(:namespace) { user.namespace }
         let(:project) { nil }
       end
+
+      it_behaves_like 'pushed feature flag', :ci_catalog_bundled_components
     end
 
     context 'with an anonymous user' do

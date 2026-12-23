@@ -210,6 +210,17 @@ RSpec.describe Gitlab::Ci::Config::SecurityScanProfiles::Processor, feature_cate
         end
       end
 
+      context 'when stages is nil' do
+        let(:config) { { stages: nil, image: 'image:1.0.0' } }
+
+        it 'uses default stages and inserts application-security-testing with correct job stage' do
+          result = perform_service
+
+          expect(result[:stages]).to include('application-security-testing')
+          expect(result[:'sast-0'][:stage]).to eq('application-security-testing')
+        end
+      end
+
       it 'sets GITLAB_ADVANCED_SAST_ENABLED variable' do
         expect(perform_service[:variables]).to include('GITLAB_ADVANCED_SAST_ENABLED' => 'true')
       end
@@ -308,6 +319,31 @@ RSpec.describe Gitlab::Ci::Config::SecurityScanProfiles::Processor, feature_cate
 
         it 'still processes merge request pipeline triggers' do
           expect(perform_service.keys).to include(:'sast-0')
+        end
+      end
+
+      context 'when ref is a merged results ref' do
+        let(:ref) { 'refs/merge-requests/123/merge' }
+
+        it 'still processes merge request pipeline triggers' do
+          expect(perform_service.keys).to include(:'sast-0')
+        end
+      end
+
+      context 'when pipeline is a merge train' do
+        let(:ref) { 'refs/merge-requests/123/train' }
+
+        it_behaves_like 'does not modify the config'
+
+        context 'when the project has no CI config of its own' do
+          let(:config) { {} }
+
+          it 'still processes merge request pipeline triggers' do
+            result = perform_service
+
+            expect(result).to include(workflow: { rules: [{ when: 'always' }] })
+            expect(result.keys).to include(:'sast-0')
+          end
         end
       end
 
@@ -492,13 +528,193 @@ RSpec.describe Gitlab::Ci::Config::SecurityScanProfiles::Processor, feature_cate
         end
 
         it 'injects the trigger variables into the generated secret-detection job' do
-          expect(perform_service[:'secret-detection-0'][:variables]).to include(TEST_VARIABLE: env_var_value)
+          expect(perform_service[:'secret-detection-profile-0'][:variables]).to include(TEST_VARIABLE: env_var_value)
         end
       end
 
       context 'when a trigger contributes no CI variables' do
         it 'does not inject any mapped variable' do
-          expect(perform_service[:'secret-detection-0'][:variables]).not_to include(:TEST_VARIABLE)
+          expect(perform_service[:'secret-detection-profile-0'][:variables]).not_to include(:TEST_VARIABLE)
+        end
+      end
+
+      context 'when the trigger enables GitLab Secret Scanning' do
+        let!(:secret_detection_trigger) do
+          create(:security_scan_profile_trigger, namespace: namespace, scan_profile: scan_profile_secret_detection,
+            configuration_values: {
+              enable_gss: true,
+              gss_enable_generic_secrets: false,
+              gss_min_confidence: 'medium',
+              gss_analyzer_version: '2'
+            })
+        end
+
+        it 'injects a single secret detection job with the profile values overriding the template defaults',
+          :aggregate_failures do
+          result = perform_service
+
+          expect(result.keys.grep(/secret-detection/)).to eq([:'secret-detection-profile-0'])
+          expect(result[:'secret-detection-profile-0'][:variables]).to include(
+            SECRET_DETECTION_ENABLE_GSS: 'true',
+            SECRET_DETECTION_GSS_ENABLE_GENERIC_SECRETS: 'false',
+            SECRET_DETECTION_GSS_MIN_CONFIDENCE: 'medium',
+            GSS_ANALYZER_VERSION: '2',
+            GSS_ANALYZER_IMAGE: a_string_including('gitlab-secret-scanning:$GSS_ANALYZER_VERSION')
+          )
+        end
+
+        it 'keeps the template rule that switches the job image to the GSS analyzer' do
+          rules = perform_service[:'secret-detection-profile-0'][:rules]
+
+          expect(rules).to include(
+            a_hash_including(
+              if: a_string_including('$SECRET_DETECTION_ENABLE_GSS'),
+              variables: { SECRETS_ANALYZER_IMAGE: '$GSS_ANALYZER_IMAGE' }
+            )
+          )
+        end
+      end
+    end
+
+    context 'when applying runner tags from a trigger configuration' do
+      let(:ref) { "refs/heads/#{project.default_branch}" }
+      let(:configuration_values) { nil }
+
+      let!(:secret_detection_trigger) do
+        create(:security_scan_profile_trigger, namespace: namespace, scan_profile: scan_profile_secret_detection,
+          configuration_values: configuration_values)
+      end
+
+      context 'when the trigger sets runner tags' do
+        let(:configuration_values) { { runner_tags: %w[docker large] } }
+
+        it 'sets them on the injected job' do
+          expect(perform_service[:'secret-detection-profile-0'][:tags]).to eq(%w[docker large])
+        end
+      end
+
+      context 'when the trigger sets no runner tags' do
+        it 'leaves the injected job untagged' do
+          expect(perform_service[:'secret-detection-profile-0']).not_to have_key(:tags)
+        end
+      end
+
+      context 'when a SAST trigger injecting several jobs sets runner tags' do
+        let!(:sast_trigger) do
+          create(:security_scan_profile_trigger, namespace: namespace, scan_profile: scan_profile_sast,
+            configuration_values: { runner_tags: %w[docker large] })
+        end
+
+        it 'sets them on every injected SAST job', :aggregate_failures do
+          sast_jobs = perform_service.select { |name, _| name.to_s.end_with?('-profile-0') }
+                                     .except(:'secret-detection-profile-0')
+
+          expect(sast_jobs.size).to be > 1
+          expect(sast_jobs.values).to all(include(tags: %w[docker large]))
+        end
+      end
+    end
+
+    context 'when passing CI inputs from a trigger configuration' do
+      let_it_be(:ds_profile_with_config) do
+        create(:security_scan_profile, namespace: namespace, name: 'DS Profile', scan_type: :dependency_scanning,
+          projects: [project])
+      end
+
+      let_it_be(:ds_profile_without_config) do
+        create(:security_scan_profile, namespace: namespace, name: 'DS Empty Profile',
+          scan_type: :dependency_scanning, projects: [project])
+      end
+
+      let_it_be(:ds_trigger_with_config) do
+        create(:security_scan_profile_trigger, namespace: namespace, scan_profile: ds_profile_with_config,
+          configuration_values: { max_depth: 3 })
+      end
+
+      let_it_be(:ds_trigger_without_config) do
+        create(:security_scan_profile_trigger, namespace: namespace, scan_profile: ds_profile_without_config)
+      end
+
+      let_it_be(:sast_trigger) do
+        create(:security_scan_profile_trigger, namespace: namespace, scan_profile: scan_profile_sast)
+      end
+
+      it 'hands each trigger its own inputs to the scan pipeline service', :aggregate_failures do
+        passed_profiles = nil
+        allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ScanPipelineService) do |service|
+          allow(service).to receive(:execute) do |profiles|
+            passed_profiles = profiles
+            { pipeline_scan: {} }
+          end
+        end
+
+        perform_service
+
+        expect(passed_profiles.map { |profile| [profile[:scan], profile[:inputs]] }).to contain_exactly(
+          ['dependency_scanning', { max_scan_depth: 3 }],
+          ['dependency_scanning', {}],
+          ['sast', {}]
+        )
+      end
+    end
+
+    context 'when ScanPipelineService raises an error' do
+      let_it_be(:default_branch_trigger) do
+        create(:security_scan_profile_trigger, namespace: namespace, scan_profile: scan_profile_sast)
+      end
+
+      let_it_be(:secret_detection_trigger) do
+        create(:security_scan_profile_trigger, namespace: namespace, scan_profile: scan_profile_secret_detection)
+      end
+
+      before do
+        allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ScanPipelineService) do |service|
+          allow(service).to receive(:execute).and_raise(error)
+        end
+
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+      end
+
+      context 'with a ConfigError' do
+        let(:error) { Gitlab::Ci::Config::ConfigError.new('invalid inputs for template') }
+        let(:expected_message) { 'Security scan profile configuration is invalid and the pipeline cannot run.' }
+
+        it 'fails closed with a generic message and tracks the original error', :aggregate_failures do
+          expect { perform_service }.to raise_error(Gitlab::Ci::Config::ConfigError, expected_message)
+
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
+            satisfy { |e| e.equal?(error) },
+            {
+              project_id: project.id,
+              ref: ref,
+              pipeline_source: source,
+              profile_ids: match_array([scan_profile_sast.id, scan_profile_secret_detection.id]),
+              trigger_count: 2
+            },
+            { error_type: 'security_scan_profile_config_error' }
+          )
+        end
+      end
+
+      context 'with a TimeoutError' do
+        let(:error) { Gitlab::Ci::Config::TimeoutError.new('timed out') }
+
+        it 'propagates the same error unchanged without tracking', :aggregate_failures do
+          expect { perform_service }.to raise_error(Gitlab::Ci::Config::TimeoutError, 'timed out') { |raised|
+            expect(raised).to be(error)
+          }
+
+          expect(Gitlab::ErrorTracking).not_to have_received(:track_exception)
+        end
+      end
+
+      context 'with an unrelated error' do
+        let(:error) { ArgumentError.new('boom') }
+
+        it 'propagates the error unchanged without tracking', :aggregate_failures do
+          expect { perform_service }.to raise_error(ArgumentError, 'boom')
+
+          expect(Gitlab::ErrorTracking).not_to have_received(:track_exception)
         end
       end
     end

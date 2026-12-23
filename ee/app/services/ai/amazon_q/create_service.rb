@@ -6,14 +6,11 @@ module Ai
       DEFAULT_USERNAME = 'amazon-q'
 
       def execute
-        return ServiceResponse.error(message: 'Missing organization_id parameter') \
-          unless params[:organization_id].present?
-
         return ServiceResponse.error(message: 'Missing role_arn parameter') unless params[:role_arn].present?
         return availability_param_error if availability_param_error
 
         if update_settings
-          create_audit_event(audit_availability: true, audit_ai_settings: true)
+          create_audit_event(ai_settings: ai_settings, audit_availability: true, audit_ai_settings: true)
           ServiceResponse.success
         else
           ServiceResponse.error(message: ai_settings.errors.full_messages.to_sentence)
@@ -23,6 +20,11 @@ module Ai
       private
 
       attr_accessor :user, :params
+
+      def ai_settings
+        Ai::Setting.for_organization(organization)
+      end
+      strong_memoize_attr :ai_settings
 
       def update_settings
         return unless ai_settings.update(amazon_q_role_arn: params[:role_arn])
@@ -35,7 +37,7 @@ module Ai
 
         return unless create_amazon_q_onboarding
 
-        update_integration(params)
+        update_integration(params, ai_settings: ai_settings)
       end
 
       def create_amazon_q_onboarding
@@ -60,7 +62,7 @@ module Ai
               username: username,
               avatar: Users::Internal.bot_avatar(image: 'q_avatar.png'),
               composite_identity_enforced: true,
-              organization_id: params[:organization_id],
+              organization_id: ai_settings.organization_id,
               private_profile: true
             }
           ).execute
@@ -117,7 +119,7 @@ module Ai
           scopes: ::Gitlab::Auth::Q_SCOPES + [::Gitlab::Auth::DYNAMIC_USER],
           trusted: false,
           confidential: false,
-          organization_id: params[:organization_id]
+          organization_id: ai_settings.organization_id
         )
         @application.save
       end

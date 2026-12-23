@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'admin/application_settings/general.html.haml' do
+  let(:user) { build_stubbed(:admin) }
   let(:app_settings) { Gitlab::CurrentSettings.current_application_settings }
-  let(:user) { create(:admin) }
 
   before do
     assign(:application_setting, app_settings)
@@ -45,7 +45,7 @@ RSpec.describe 'admin/application_settings/general.html.haml' do
     end
 
     it 'does not show the Add License section' do
-      expect(rendered).not_to have_css('#js-add-license-toggle')
+      expect(rendered).to have_no_css('#js-add-license-toggle')
     end
   end
 
@@ -93,7 +93,7 @@ RSpec.describe 'admin/application_settings/general.html.haml' do
 
         render
 
-        expect(rendered).not_to have_field('application_setting_error_tracking_api_url')
+        expect(rendered).to have_no_field('application_setting_error_tracking_api_url')
       end
     end
   end
@@ -108,7 +108,7 @@ RSpec.describe 'admin/application_settings/general.html.haml' do
 
     shared_examples 'does not render the form' do
       it 'does not render the form' do
-        expect(rendered).not_to have_field('application_setting_instance_level_ai_beta_features_enabled')
+        expect(rendered).to have_no_field('application_setting_instance_level_ai_beta_features_enabled')
       end
     end
 

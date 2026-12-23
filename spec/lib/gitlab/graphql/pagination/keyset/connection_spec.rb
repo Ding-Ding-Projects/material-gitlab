@@ -94,12 +94,7 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
     it_behaves_like 'a connection with collection methods'
 
     it_behaves_like 'a redactable connection' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:projects, freeze: false) { create_list(:project, 2) }
+      let_it_be(:projects) { create_list(:project, 2) }
       let(:unwanted) { projects.second }
     end
 
@@ -142,7 +137,7 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
           let(:nodes) { Project.all.order(Gitlab::Pagination::Keyset::Order.build([column_order_id_desc])) }
 
           it 'returns the correct nodes' do
-            expect(subject.sliced_nodes).to contain_exactly(*projects[2..])
+            expect(subject.sliced_nodes).to match_array(projects[2..])
           end
         end
       end
@@ -151,7 +146,7 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
         let(:arguments) { { after: encoded_cursor(projects[1]) } }
 
         it 'only returns the project before the selected one' do
-          expect(subject.sliced_nodes).to contain_exactly(*projects[2..])
+          expect(subject.sliced_nodes).to match_array(projects[2..])
         end
 
         context 'when the sort order is descending' do
@@ -245,16 +240,11 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
       end
 
       context 'when multiple orders with nil values are defined' do
-        # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-        # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-        # subject, or an in-memory mutation that survives reload/refind). Do not
-        # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-        # (see gitlab-org/gitlab#602925).
-        let_it_be(:project1, freeze: false) { create(:project, last_repository_check_at: 10.days.ago) }    # Asc: project5  Desc: project3
-        let_it_be(:project2, freeze: false) { create(:project, last_repository_check_at: nil) }            # Asc: project1  Desc: project1
-        let_it_be(:project3, freeze: false) { create(:project, last_repository_check_at: 5.days.ago) }     # Asc: project3  Desc: project5
-        let_it_be(:project4, freeze: false) { create(:project, last_repository_check_at: nil) }            # Asc: project2  Desc: project2
-        let_it_be(:project5, freeze: false) { create(:project, last_repository_check_at: 20.days.ago) }    # Asc: project4  Desc: project4
+        let_it_be(:project1) { create(:project, last_repository_check_at: 10.days.ago) }    # Asc: project5  Desc: project3
+        let_it_be(:project2) { create(:project, last_repository_check_at: nil) }            # Asc: project1  Desc: project1
+        let_it_be(:project3) { create(:project, last_repository_check_at: 5.days.ago) }     # Asc: project3  Desc: project5
+        let_it_be(:project4) { create(:project, last_repository_check_at: nil) }            # Asc: project2  Desc: project2
+        let_it_be(:project5) { create(:project, last_repository_check_at: 20.days.ago) }    # Asc: project4  Desc: project4
 
         context 'when ascending' do
           let(:order) { Gitlab::Pagination::Keyset::Order.build([column_order_last_repo, column_order_id]) }
@@ -306,11 +296,11 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
       end
 
       context 'when ordering by similarity' do
-        let_it_be(:project1, freeze: false) { create(:project, name: 'test') }
-        let_it_be(:project2, freeze: false) { create(:project, name: 'testing') }
-        let_it_be(:project3, freeze: false) { create(:project, name: 'tests') }
-        let_it_be(:project4, freeze: false) { create(:project, name: 'testing stuff') }
-        let_it_be(:project5, freeze: false) { create(:project, name: 'test') }
+        let_it_be(:project1) { create(:project, name: 'test') }
+        let_it_be(:project2) { create(:project, name: 'testing') }
+        let_it_be(:project3) { create(:project, name: 'tests') }
+        let_it_be(:project4) { create(:project, name: 'testing stuff') }
+        let_it_be(:project5) { create(:project, name: 'test') }
 
         let(:nodes) do
           # Note: sorted_by_similarity_desc scope internally supports the generic keyset order.
@@ -329,15 +319,36 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
           expect { subject.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
         end
       end
+
+      context 'when the cursor is valid JSON but not an object' do
+        let(:arguments) { { after: Base64.urlsafe_encode64('50', padding: false) } }
+
+        it 'raises an error' do
+          expect { connection.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        end
+      end
+
+      context 'when the cursor is JSON null' do
+        let(:arguments) { { after: Base64.urlsafe_encode64('null', padding: false) } }
+
+        it 'raises an error' do
+          expect { connection.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        end
+      end
+
+      context 'when the cursor does not match the sort order' do
+        let(:arguments) { { after: Base64.urlsafe_encode64({ foo: 1 }.to_json, padding: false) } }
+
+        it 'raises an error that names the mismatched keys' do
+          expect { connection.sliced_nodes }.to raise_error(
+            Gitlab::Graphql::Errors::ArgumentError, /Incorrect cursor values were given. Extra items: foo/
+          )
+        end
+      end
     end
 
     describe '#nodes' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:all_nodes, freeze: false) { create_list(:project, 5) }
+      let_it_be(:all_nodes) { create_list(:project, 5) }
 
       let(:paged_nodes) { subject.nodes }
 
@@ -391,12 +402,7 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
 
     describe '#has_previous_page and #has_next_page' do
       # using a list of 5 items with a max_page of 3
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:project_list, freeze: false) { create_list(:project, 5) }
+      let_it_be(:project_list) { create_list(:project, 5) }
 
       let(:nodes) { Project.order(Gitlab::Pagination::Keyset::Order.build([column_order_id])) }
 

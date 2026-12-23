@@ -56,21 +56,29 @@ describe('WorkItemDevelopmentMRItem', () => {
   describe('MR title', () => {
     it('should render the title as a link', () => {
       createComponent();
-      expect(findMRTitle().attributes('href')).toBe(openMergeRequest.webUrl);
+      expect(findMRTitle().attributes('href')).toBe(openMergeRequest.webPath);
     });
   });
 
   describe('MR assignees avatars', () => {
-    it('should not be visible when there are no assignees of the MR', () => {
-      createComponent({ mergeRequest: mergeRequestWithNoAssignees });
+    describe('when there are no assignees of the MR', () => {
+      beforeEach(() => {
+        createComponent({ mergeRequest: mergeRequestWithNoAssignees });
+      });
 
-      expect(findAssigneeAvatars().exists()).toBe(false);
+      it('should not be visible', () => {
+        expect(findAssigneeAvatars().exists()).toBe(false);
+      });
     });
 
-    it('should be visible when there are assignees of the MR', () => {
-      createComponent();
+    describe('when there are assignees of the MR', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findAssigneeAvatars().exists()).toBe(true);
+      it('should be visible', () => {
+        expect(findAssigneeAvatars().exists()).toBe(true);
+      });
     });
 
     it('should have the link to the avatar to the assignees', () => {
@@ -95,38 +103,56 @@ describe('WorkItemDevelopmentMRItem', () => {
   });
 
   describe('Badge', () => {
-    it('shows a badge when closed', () => {
-      createComponent({ mergeRequest: closedMergeRequest });
+    describe('when closed', () => {
+      beforeEach(() => {
+        createComponent({ mergeRequest: closedMergeRequest });
+      });
 
-      expect(findBadge().exists()).toBe(true);
-      expect(findBadge().props('variant')).toBe('danger');
-      expect(findBadge().attributes('title')).toBe('February 6, 2025 at 9:43:01 PM GMT');
-      expect(findBadge().text()).toBe('Closed');
+      it('shows a badge', () => {
+        expect(findBadge().exists()).toBe(true);
+        expect(findBadge().props('variant')).toBe('danger');
+        expect(findBadge().attributes('title')).toBe('February 6, 2025 at 9:43:01 PM GMT');
+        expect(findBadge().text()).toBe('Closed');
+      });
     });
-    it('shows a badge when merged', () => {
-      createComponent({ mergeRequest: mergeRequestWithNoAssignees });
+    describe('when merged', () => {
+      beforeEach(() => {
+        createComponent({ mergeRequest: mergeRequestWithNoAssignees });
+      });
 
-      expect(findBadge().exists()).toBe(true);
-      expect(findBadge().props('variant')).toBe('info');
-      expect(findBadge().attributes('title')).toBe('February 6, 2025 at 9:43:01 PM GMT');
-      expect(findBadge().text()).toBe('Merged');
+      it('shows a badge', () => {
+        expect(findBadge().exists()).toBe(true);
+        expect(findBadge().props('variant')).toBe('info');
+        expect(findBadge().attributes('title')).toBe('February 6, 2025 at 9:43:01 PM GMT');
+        expect(findBadge().text()).toBe('Merged');
+      });
     });
   });
 
   describe('MR references', () => {
     const expectedFullPath = `${openMergeRequest.project.fullPath}${openMergeRequest.reference}`;
 
-    it('should show only the reference when in same namespace', () => {
-      createComponent();
-      expect(findMRReference().text()).toBe(openMergeRequest.reference);
-      expect(findMRReference().attributes('title')).toBe(expectedFullPath);
+    describe('when in same namespace', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('should show only the reference', () => {
+        expect(findMRReference().text()).toBe(openMergeRequest.reference);
+        expect(findMRReference().attributes('title')).toBe(expectedFullPath);
+      });
     });
-    it('should show the project when not in same namespace', () => {
-      createComponent({ workItemFullPath: 'gitlab-org/gitlab' });
-      expect(findMRReference().text()).toBe(
-        `${openMergeRequest.project.path}${openMergeRequest.reference}`,
-      );
-      expect(findMRReference().attributes('title')).toBe(expectedFullPath);
+    describe('when not in same namespace', () => {
+      beforeEach(() => {
+        createComponent({ workItemFullPath: 'gitlab-org/gitlab' });
+      });
+
+      it('should show the project', () => {
+        expect(findMRReference().text()).toBe(
+          `${openMergeRequest.project.path}${openMergeRequest.reference}`,
+        );
+        expect(findMRReference().attributes('title')).toBe(expectedFullPath);
+      });
     });
     it('should copy the full path using copy reference', () => {
       createComponent({ mountFn: mount });

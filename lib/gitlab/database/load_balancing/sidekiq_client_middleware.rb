@@ -4,7 +4,6 @@ module Gitlab
   module Database
     module LoadBalancing
       class SidekiqClientMiddleware
-        include Gitlab::Utils::StrongMemoize
         include WalTrackingSender
 
         def call(worker_class, job, _queue, _redis_pool)

@@ -2,31 +2,12 @@
 import { GlFormGroup, GlFormInput, GlSprintf } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapActions, mapState } from 'vuex';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { VALIDATION_FIELD_KEYS } from '../constants';
 import { validateName, validateUrl } from '../validations';
 
 export default {
   name: 'GeoSiteFormCore',
-  i18n: {
-    nameFieldLabel: __('Name'),
-    // This property geo_node_name in the gitlab.rb is yet to be updated
-    // https://gitlab.com/gitlab-org/gitlab/-/issues/335944
-    nameFieldDescription: s__(
-      'Geo|Must match with the %{codeStart}geo_node_name%{codeEnd} in %{codeStart}/etc/gitlab/gitlab.rb%{codeEnd}.',
-    ),
-    urlFieldLabel: s__('Geo|External URL'),
-    urlFieldDescription: s__(
-      'Geo|Must match with the %{codeStart}external_url%{codeEnd} in %{codeStart}/etc/gitlab/gitlab.rb%{codeEnd}.',
-    ),
-    internalUrlFieldLabel: s__('Geo|Internal URL (optional)'),
-    primarySiteInternalUrlFieldDescription: s__(
-      'Geo|The URL of the primary site that is used internally by the secondary sites.',
-    ),
-    secondarySiteInternalUrlFieldDescription: s__(
-      'Geo|The URL of the secondary site that is used internally by the primary site.',
-    ),
-  },
   components: {
     GlFormGroup,
     GlFormInput,
@@ -42,8 +23,8 @@ export default {
     ...mapState(['formErrors']),
     internalUrlDescription() {
       return this.siteData.primary
-        ? this.$options.i18n.primarySiteInternalUrlFieldDescription
-        : this.$options.i18n.secondarySiteInternalUrlFieldDescription;
+        ? s__('Geo|The URL of the primary site that is used internally by the secondary sites.')
+        : s__('Geo|The URL of the secondary site that is used internally by the primary site.');
     },
   },
   methods: {
@@ -61,13 +42,21 @@ export default {
 <template>
   <section>
     <gl-form-group
-      :label="$options.i18n.nameFieldLabel"
+      :label="__('Name')"
       label-for="site-name-field"
       :state="Boolean(formErrors.name)"
       :invalid-feedback="formErrors.name"
     >
       <template #description>
-        <gl-sprintf :message="$options.i18n.nameFieldDescription">
+        <!-- This property geo_node_name in the gitlab.rb is yet to be updated -->
+        <!-- https://gitlab.com/gitlab-org/gitlab/-/issues/335944 -->
+        <gl-sprintf
+          :message="
+            s__(
+              'Geo|Must match with the %{codeStart}geo_node_name%{codeEnd} in %{codeStart}/etc/gitlab/gitlab.rb%{codeEnd}.',
+            )
+          "
+        >
           <template #code="{ content }">
             <code>{{ content }}</code>
           </template>
@@ -91,13 +80,19 @@ export default {
     <section class="form-row">
       <gl-form-group
         class="gl-col-12 gl-col-sm-6"
-        :label="$options.i18n.urlFieldLabel"
+        :label="s__('Geo|External URL')"
         label-for="site-url-field"
         :state="Boolean(formErrors.url)"
         :invalid-feedback="formErrors.url"
       >
         <template #description>
-          <gl-sprintf :message="$options.i18n.urlFieldDescription">
+          <gl-sprintf
+            :message="
+              s__(
+                'Geo|Must match with the %{codeStart}external_url%{codeEnd} in %{codeStart}/etc/gitlab/gitlab.rb%{codeEnd}.',
+              )
+            "
+          >
             <template #code="{ content }">
               <code>{{ content }}</code>
             </template>
@@ -120,7 +115,7 @@ export default {
       </gl-form-group>
       <gl-form-group
         class="gl-col-12 gl-col-sm-6"
-        :label="$options.i18n.internalUrlFieldLabel"
+        :label="s__('Geo|Internal URL (optional)')"
         label-for="site-internal-url-field"
         :description="internalUrlDescription"
       >

@@ -7,7 +7,8 @@ module API
 
     resource :user_counts do
       desc 'Return the user specific counts' do
-        detail 'Assigned open issues, assigned MRs and pending todos count'
+        detail 'Returns counts for the current user: open issues and active merge requests assigned to the user, ' \
+          'merge requests the user is requested to review, and pending to-do items.'
         success Entities::UserCounts
         failure [
           { code: 401, message: 'Unauthorized' }

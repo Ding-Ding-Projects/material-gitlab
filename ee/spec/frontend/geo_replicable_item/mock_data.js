@@ -13,6 +13,15 @@ export const MOCK_REPLICABLE_WITH_VERIFICATION = {
   createdAt: '2025-01-01',
   lastSyncFailure: null,
   lastSyncedAt: '2025-01-01',
+  links: [
+    { type: 'VIEW_MODEL', text: 'View project', path: '/admin/projects/gitlab-org/gitlab' },
+    { type: 'MODEL_DOCS', text: 'Projects documentation', path: '/help/user/project/_index.md' },
+    {
+      type: 'TROUBLESHOOTING',
+      text: 'View troubleshooting docs',
+      path: '/help/administration/geo/replication/troubleshooting/common.md',
+    },
+  ],
   missingOnPrimary: false,
   modelRecordId: 1,
   retryAt: null,
@@ -35,6 +44,7 @@ export const MOCK_REPLICABLE_WITHOUT_VERIFICATION = {
   createdAt: '2025-01-01',
   lastSyncFailure: null,
   lastSyncedAt: '2025-01-01',
+  links: null,
   missingOnPrimary: false,
   modelRecordId: 2,
   retryAt: null,

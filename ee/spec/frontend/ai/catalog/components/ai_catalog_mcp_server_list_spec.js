@@ -80,11 +80,18 @@ describe('AiCatalogMcpServerList', () => {
       expect(findFirstListItem().props('showConnect')).toBe(true);
     });
 
-    it('emits connect event when list item emits connect', () => {
-      const serverItem = mockItems[0];
-      findFirstListItem().vm.$emit('connect', serverItem);
-      expect(wrapper.emitted('connect')).toHaveLength(1);
-      expect(wrapper.emitted('connect')[0]).toEqual([serverItem]);
+    describe('when list item emits connect', () => {
+      let serverItem;
+
+      beforeEach(() => {
+        [serverItem] = mockItems;
+        findFirstListItem().vm.$emit('connect', serverItem);
+      });
+
+      it('emits connect event', () => {
+        expect(wrapper.emitted('connect')).toHaveLength(1);
+        expect(wrapper.emitted('connect')[0]).toEqual([serverItem]);
+      });
     });
 
     it('does not render empty state', () => {
@@ -99,14 +106,24 @@ describe('AiCatalogMcpServerList', () => {
       });
     });
 
-    it('emits next-page event when pagination next is clicked', () => {
-      findPagination().vm.$emit('next');
-      expect(wrapper.emitted('next-page')).toHaveLength(1);
+    describe('when pagination next is clicked', () => {
+      beforeEach(() => {
+        findPagination().vm.$emit('next');
+      });
+
+      it('emits next-page event', () => {
+        expect(wrapper.emitted('next-page')).toHaveLength(1);
+      });
     });
 
-    it('emits prev-page event when pagination prev is clicked', () => {
-      findPagination().vm.$emit('prev');
-      expect(wrapper.emitted('prev-page')).toHaveLength(1);
+    describe('when pagination prev is clicked', () => {
+      beforeEach(() => {
+        findPagination().vm.$emit('prev');
+      });
+
+      it('emits prev-page event', () => {
+        expect(wrapper.emitted('prev-page')).toHaveLength(1);
+      });
     });
   });
 
@@ -137,16 +154,20 @@ describe('AiCatalogMcpServerList', () => {
       expect(findPagination().exists()).toBe(false);
     });
 
-    it('does not render pagination even when pageInfo has pages', () => {
-      createComponent({
-        items: [],
-        pageInfo: {
-          hasNextPage: true,
-          hasPreviousPage: false,
-        },
+    describe('when pageInfo has pages', () => {
+      beforeEach(() => {
+        createComponent({
+          items: [],
+          pageInfo: {
+            hasNextPage: true,
+            hasPreviousPage: false,
+          },
+        });
       });
 
-      expect(findPagination().exists()).toBe(false);
+      it('does not render pagination', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
     });
   });
 
@@ -182,37 +203,49 @@ describe('AiCatalogMcpServerList', () => {
   });
 
   describe('pagination visibility', () => {
-    it('hides pagination when there are no pages', () => {
-      createComponent({
-        pageInfo: {
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
+    describe('when there are no pages', () => {
+      beforeEach(() => {
+        createComponent({
+          pageInfo: {
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        });
       });
 
-      expect(findPagination().exists()).toBe(false);
+      it('hides pagination', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
     });
 
-    it('shows pagination when there is a next page', () => {
-      createComponent({
-        pageInfo: {
-          hasNextPage: true,
-          hasPreviousPage: false,
-        },
+    describe('when there is a next page', () => {
+      beforeEach(() => {
+        createComponent({
+          pageInfo: {
+            hasNextPage: true,
+            hasPreviousPage: false,
+          },
+        });
       });
 
-      expect(findPagination().exists()).toBe(true);
+      it('shows pagination', () => {
+        expect(findPagination().exists()).toBe(true);
+      });
     });
 
-    it('shows pagination when there is a previous page', () => {
-      createComponent({
-        pageInfo: {
-          hasNextPage: false,
-          hasPreviousPage: true,
-        },
+    describe('when there is a previous page', () => {
+      beforeEach(() => {
+        createComponent({
+          pageInfo: {
+            hasNextPage: false,
+            hasPreviousPage: true,
+          },
+        });
       });
 
-      expect(findPagination().exists()).toBe(true);
+      it('shows pagination', () => {
+        expect(findPagination().exists()).toBe(true);
+      });
     });
   });
 });

@@ -65,7 +65,7 @@ describe('Harbor Tags Header', () => {
         });
       });
 
-      it('displays empty label when there are no tags', () => {
+      it('displays empty label', () => {
         expect(findTagsCount().props('text')).toBe(EMPTY_TAG_LABEL);
       });
     });
@@ -88,7 +88,7 @@ describe('Harbor Tags Header', () => {
         });
       });
 
-      it('displays empty label when there are no tags', () => {
+      it('displays empty label', () => {
         expect(findTagsCount().props('text')).toBe(EMPTY_TAG_LABEL);
       });
     });

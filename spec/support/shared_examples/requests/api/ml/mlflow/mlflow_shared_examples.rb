@@ -91,6 +91,19 @@ RSpec.shared_examples 'MLflow|Bad Request' do
   end
 end
 
+RSpec.shared_examples 'MLflow|tracks the internal event' do |event_name, additional_properties = {}|
+  it "tracks #{event_name}", :clean_gitlab_redis_shared_state do
+    expect { api_response }
+      .to trigger_internal_events(event_name)
+        .with(category: 'InternalEventTracking', user: current_user, project: project,
+          additional_properties: additional_properties)
+      .and increment_usage_metrics(
+        "counts.count_total_#{event_name}_weekly",
+        "counts.count_total_#{event_name}_monthly"
+      )
+  end
+end
+
 RSpec.shared_examples 'MLflow|shared error cases' do
   it_behaves_like 'MLflow|an endpoint that requires authentication'
 
@@ -141,4 +154,106 @@ RSpec.shared_examples 'MLflow|a read/write model registry resource' do
   it_behaves_like 'MLflow|an endpoint that requires authentication'
   it_behaves_like 'MLflow|an endpoint that requires read_model_registry'
   it_behaves_like 'MLflow|an endpoint that requires write_model_registry'
+end
+
+# Includers define `access_token`, `perform_request`, `add_records` (records with the same associations as the
+# existing ones) and `rendered_count` (how many records the last response renders).
+RSpec.shared_examples 'MLflow|a request with constant queries' do
+  it 'does not run queries per record', :use_sql_query_cache do
+    perform_request # a cold first request runs one-off queries that would inflate the control
+    control = ActiveRecord::QueryRecorder.new(skip_cached: false) { perform_request }
+    control_count = rendered_count
+
+    add_records
+
+    expect { perform_request }.not_to exceed_all_query_limit(control)
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(rendered_count).to be > control_count
+  end
+end
+
+RSpec.shared_examples 'MLflow|an endpoint that validates pagination parameters' do
+  context 'with invalid pagination parameters' do
+    where(:pagination_params, :message) do
+      [
+        [{ 'max_results' => 0 }, 'max_results must be at least 1'],
+        [{ 'max_results' => -5 }, 'max_results must be at least 1'],
+        [{ 'page_token' => 'not-a-token!' }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('not json') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('[1]') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"name":"x","_kd":"n"}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"x","_kd":"n"}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"99999999999999999999","_kd":"n"}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":99999999999999999999,"_kd":"n"}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"zzz"}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"p"}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1"}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"n","unknown":"x"}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"n","created_at":[1,2]}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"n","name":{"a":1}}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"n","created_at":true}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"n","created_at":"garbage"}') },
+          'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"n","name":5}') }, 'Invalid page_token'],
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"n","metric_value":"garbage"}') },
+          'Invalid page_token'],
+        # A cursor for another sort: no endpoint defaults to the `updated_at` order.
+        [{ 'page_token' => Base64.urlsafe_encode64('{"id":"1","_kd":"n","updated_at":"2024-01-01T00:00:00Z"}') },
+          'Invalid page_token']
+      ]
+    end
+
+    with_them do
+      let(:params) { default_params.merge(pagination_params) }
+
+      it 'returns an invalid parameter error', :aggregate_failures do
+        is_expected.to have_gitlab_http_status(:bad_request)
+        expect(json_response).to include('error_code' => 'INVALID_PARAMETER_VALUE', 'message' => message)
+      end
+    end
+  end
+end
+
+# Includers define `route`, `headers`, the `params` of a valid create request, and `created_tags`
+# (the key and value pairs that the request stored).
+RSpec.shared_examples 'MLflow|an endpoint that validates tags' do
+  let(:request) { post api(route), params: params.merge(tags: tags), headers: headers, as: :json }
+
+  context 'with valid tags' do
+    where(:tags, :stored_tags) do
+      [
+        [[{ key: 'a', value: 'b' }], [%w[a b]]],
+        [[{ key: 1, value: 'b' }], [%w[1 b]]]
+      ]
+    end
+
+    with_them do
+      it 'stores the tags', :aggregate_failures do
+        is_expected.to have_gitlab_http_status(:ok)
+        expect(created_tags).to eq(stored_tags)
+      end
+    end
+  end
+
+  context 'with invalid tags' do
+    where(:tags, :message) do
+      [
+        [['a'], 'tags[0] is not an object, tags[0][key] is missing, tags[0][key] is invalid'],
+        [[nil], 'tags[0] is not an object'],
+        ['[{"key":"a","value":"b"}]', 'tags is invalid'],
+        [[{ key: 'a', value: { x: 1 } }], 'tags[0][value] is invalid'],
+        [[{ key: 'a', value: ['x'] }], 'tags[0][value] is invalid'],
+        [[{ value: 'b' }], 'tags[0][key] is missing'],
+        [[{ key: nil, value: 'b' }], 'tags[0][key] is empty'],
+        [[{ key: '', value: 'b' }], 'tags[0][key] is empty']
+      ]
+    end
+
+    with_them do
+      it 'returns an invalid parameter error', :aggregate_failures do
+        is_expected.to have_gitlab_http_status(:bad_request)
+        expect(json_response).to eq('error_code' => 'INVALID_PARAMETER_VALUE', 'message' => message)
+      end
+    end
+  end
 end

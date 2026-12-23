@@ -91,12 +91,8 @@ FactoryBot.define do
         note { nil }
       end
 
-      after(:create) do |vulnerability, evaluator|
-        create(
-          :vulnerability_user_mention,
-          vulnerability: vulnerability,
-          note: evaluator.note
-        )
+      user_mentions do
+        [association(:vulnerability_user_mention, strategy: :build, vulnerability: instance, note: note)]
       end
     end
 
@@ -122,18 +118,19 @@ FactoryBot.define do
         scanner { nil }
       end
 
-      after(:build) do |vulnerability, evaluator|
-        finding = build(
-          :vulnerabilities_finding,
-          :identifier,
-          description: vulnerability.description,
-          vulnerability: vulnerability,
-          report_type: vulnerability.report_type,
-          project: vulnerability.project,
-          scanner: evaluator.scanner
-        )
-
-        vulnerability.findings = [finding]
+      findings do
+        [
+          association(
+            :vulnerabilities_finding,
+            :identifier,
+            strategy: :build,
+            description: description,
+            vulnerability: instance,
+            report_type: report_type,
+            project: project,
+            scanner: scanner
+          )
+        ]
       end
     end
 
@@ -156,27 +153,22 @@ FactoryBot.define do
         tracked_context { nil }
       end
 
-      after(:build) do |vulnerability, evaluator|
+      findings do
         args = {
-          description: vulnerability.description,
-          vulnerability: vulnerability,
-          report_type: vulnerability.report_type,
-          project: vulnerability.project
+          description: description,
+          vulnerability: instance,
+          report_type: report_type,
+          project: project
         }
-        args[:project_tracked_context] = evaluator.tracked_context if evaluator.tracked_context
-        finding = build(
-          :vulnerabilities_finding,
-          :identifier,
-          **args
-        )
+        args[:project_tracked_context] = tracked_context if tracked_context
 
-        vulnerability.findings = [finding]
+        [association(:vulnerabilities_finding, :identifier, strategy: :build, **args)]
       end
     end
 
     trait :with_finding_risk_score do
-      after(:build) do |vulnerability|
-        finding = create(
+      after(:build) do |vulnerability, evaluator|
+        finding = evaluator.association(
           :vulnerabilities_finding,
           :identifier,
           :with_finding_risk_score,
@@ -196,69 +188,70 @@ FactoryBot.define do
         agent_id { '46357' }
       end
 
-      after(:build) do |vulnerability, evaluator|
-        finding = build(
-          :vulnerabilities_finding,
-          :identifier,
-          :with_cluster_image_scanning_scanning_metadata,
-          agent_id: evaluator.agent_id,
-          vulnerability: vulnerability,
-          report_type: :cluster_image_scanning,
-          project: vulnerability.project
-        )
-
-        vulnerability.findings = [finding]
+      findings do
+        [
+          association(
+            :vulnerabilities_finding,
+            :identifier,
+            :with_cluster_image_scanning_scanning_metadata,
+            strategy: :build,
+            agent_id: agent_id,
+            vulnerability: instance,
+            report_type: :cluster_image_scanning,
+            project: project
+          )
+        ]
       end
     end
 
     trait :with_remediation do
-      after(:build) do |vulnerability|
-        finding = build(
-          :vulnerabilities_finding,
-          :identifier,
-          :with_remediation,
-          vulnerability: vulnerability,
-          report_type: vulnerability.report_type,
-          project: vulnerability.project
-        )
-
-        vulnerability.findings = [finding]
+      findings do
+        [
+          association(
+            :vulnerabilities_finding,
+            :identifier,
+            :with_remediation,
+            strategy: :build,
+            vulnerability: instance,
+            report_type: report_type,
+            project: project
+          )
+        ]
       end
     end
 
     trait :with_pipeline do
-      after(:build) do |vulnerability|
-        finding = build(
-          :vulnerabilities_finding,
-          :identifier,
-          :with_pipeline,
-          vulnerability: vulnerability,
-          report_type: vulnerability.report_type,
-          project: vulnerability.project
-        )
-
-        vulnerability.findings = [finding]
+      findings do
+        [
+          association(
+            :vulnerabilities_finding,
+            :identifier,
+            :with_pipeline,
+            strategy: :build,
+            vulnerability: instance,
+            report_type: report_type,
+            project: project
+          )
+        ]
       end
     end
 
     trait :with_findings do
-      after(:build) do |vulnerability|
-        findings_with_solution = build_list(
-          :vulnerabilities_finding,
-          2,
-          :identifier,
-          vulnerability: vulnerability,
-          report_type: vulnerability.report_type,
-          project: vulnerability.project)
-        findings_with_remediation = build_list(
-          :vulnerabilities_finding,
-          2,
-          :identifier,
-          :with_remediation,
-          vulnerability: vulnerability,
-          report_type: vulnerability.report_type,
-          project: vulnerability.project)
-        vulnerability.findings = findings_with_solution + findings_with_remediation
+      findings do
+        findings_with_solution = Array.new(2) do
+          association(
+            :vulnerabilities_finding, :identifier,
+            strategy: :build, vulnerability: instance, report_type: report_type, project: project
+          )
+        end
+        findings_with_remediation = Array.new(2) do
+          association(
+            :vulnerabilities_finding, :identifier, :with_remediation,
+            strategy: :build, vulnerability: instance, report_type: report_type, project: project
+          )
+        end
+
+        findings_with_solution + findings_with_remediation
       end
     end
 
@@ -271,11 +264,12 @@ FactoryBot.define do
     end
 
     trait :with_representation_information do
-      after(:create) do |vulnerability|
-        create(
+      representation_information do
+        association(
           :vulnerability_representation_information,
-          vulnerability: vulnerability,
-          project: vulnerability.project,
+          strategy: :build,
+          vulnerability: instance,
+          project: project,
           resolved_in_commit_sha: 'a692c30b357d792384734f44415448e0'
         )
       end
@@ -290,14 +284,17 @@ FactoryBot.define do
   end
 
   trait :with_severity_override do
-    after(:create) do |vulnerability|
-      create(
-        :vulnerability_severity_override,
-        vulnerability: vulnerability,
-        project: vulnerability.project,
-        original_severity: vulnerability.severity,
-        new_severity: :medium
-      )
+    severity_overrides do
+      [
+        association(
+          :vulnerability_severity_override,
+          strategy: :build,
+          vulnerability: instance,
+          project: project,
+          original_severity: severity,
+          new_severity: :medium
+        )
+      ]
     end
   end
 

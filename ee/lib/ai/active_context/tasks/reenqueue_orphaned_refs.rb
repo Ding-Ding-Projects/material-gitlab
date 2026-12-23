@@ -76,7 +76,7 @@ module Ai
 
               refs_to_reenqueue, min_score, max_score = extract_refs_and_score_range(scored_refs)
 
-              collection_class.track!(refs_to_reenqueue)
+              collection_class.track!(refs_to_reenqueue, queue: queue_class)
               queue_class.remove_shard_items(redis, shard_number, min_score, max_score)
 
               log_refs_reenqueued(shard_number, scored_refs.length, min_score, max_score)
@@ -109,7 +109,7 @@ module Ai
         end
 
         def queue_class
-          collection_class.queue
+          collection_class.queue_class_for(params.fetch('queue', collection_class.queue.queue_name))
         end
 
         def current_queue_shard_count

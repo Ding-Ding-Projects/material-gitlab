@@ -96,7 +96,7 @@ RSpec.describe Vulnerabilities::DismissService, feature_category: :vulnerability
               have_attributes(state: 'dismissed', dismissed_by: user, dismissed_at: be_like_time(Time.current)))
             expect(vulnerability.findings).to all have_vulnerability_dismissal_feedback
             expect(vulnerability.finding.dismissal_feedback.finding_uuid).to eq(vulnerability.finding.uuid)
-            expect(vulnerability.finding.dismissal_feedback.migrated_to_state_transition).to eq(true)
+            expect(vulnerability.finding.dismissal_feedback.migrated_to_state_transition).to be(true)
           end
         end
       end
@@ -173,7 +173,8 @@ RSpec.describe Vulnerabilities::DismissService, feature_category: :vulnerability
           expect(Vulnerabilities::Reads::UpsertService).to receive(:new).with(
             vulnerability,
             { state: :dismissed, dismissal_reason: dismissal_reason },
-            projects: project
+            projects: project,
+            findings: Array(vulnerability.finding)
           ).and_call_original
 
           dismiss_vulnerability
@@ -278,6 +279,10 @@ RSpec.describe Vulnerabilities::DismissService, feature_category: :vulnerability
   end
 
   describe 'permissions' do
+    it_behaves_like 'requires the granular vulnerability permission', :dismiss_vulnerability do
+      let(:action) { dismiss_vulnerability }
+    end
+
     context 'when admin mode is enabled', :enable_admin_mode do
       it { expect { dismiss_vulnerability }.to be_allowed_for(:admin) }
     end

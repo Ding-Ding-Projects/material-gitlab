@@ -11,8 +11,11 @@ RSpec.describe UpdateMergeRequestsWorker, feature_category: :code_review_workflo
 
   let(:worker) { described_class.new }
 
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :root_namespace, max_percentage: 0.04, feature_flag: :update_merge_requests_worker_concurrency_limit_scope
+
   describe '#perform' do
-    subject { worker.perform(project.id, user.id, oldrev, newrev, ref) }
+    subject(:perform) { worker.perform(project.id, user.id, oldrev, newrev, ref) }
 
     it 'executes MergeRequests::RefreshService with expected values' do
       expect_next_instance_of(MergeRequests::RefreshService,
@@ -24,13 +27,26 @@ RSpec.describe UpdateMergeRequestsWorker, feature_category: :code_review_workflo
           .with(oldrev, newrev, ref)
       end
 
-      subject
+      perform
+    end
+
+    it 'logs the refresh stats' do
+      stats = { merge_requests_considered: 2, source_branch_reloads: 1 }
+
+      allow_next_instance_of(MergeRequests::RefreshService) do |service|
+        allow(service).to receive(:execute)
+        allow(service).to receive(:refresh_stats).and_return(stats)
+      end
+
+      perform
+
+      expect(worker).to log_extra_metadata_on_done(stats)
     end
 
     context 'when push options are passed as Hash' do
       let(:extra_params) { { 'push_options' => { 'ci' => { 'skip' => true } }, 'gitaly_context' => nil } }
 
-      subject { worker.perform(project.id, user.id, oldrev, newrev, ref, extra_params) }
+      subject(:perform) { worker.perform(project.id, user.id, oldrev, newrev, ref, extra_params) }
 
       it 'executes MergeRequests::RefreshService with expected values' do
         expect_next_instance_of(MergeRequests::RefreshService,
@@ -42,7 +58,7 @@ RSpec.describe UpdateMergeRequestsWorker, feature_category: :code_review_workflo
             .with(oldrev, newrev, ref)
         end
 
-        subject
+        perform
       end
     end
   end

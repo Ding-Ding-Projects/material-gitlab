@@ -246,9 +246,7 @@ RSpec.describe Gitlab::Database::PartitioningMigrationHelpers::ForeignKeyHelpers
             .with(partition2_name, name: foreign_key_name)
             .and_return(true).twice
 
-          allow(migration).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(migration).to receive(:execute).with(/SET statement_timeout TO 0/).twice
-          expect(migration).to receive(:execute).with(/RESET statement_timeout/).twice
+          expect(migration).to receive(:disable_statement_timeout).and_yield.twice
           expect(migration).to receive(:execute)
             .with(/ALTER TABLE #{partition1_name} VALIDATE CONSTRAINT #{foreign_key_name}/).ordered
           expect(migration).to receive(:execute)
@@ -267,9 +265,7 @@ RSpec.describe Gitlab::Database::PartitioningMigrationHelpers::ForeignKeyHelpers
             .with(partition2_name, name: anything)
             .and_return(true).twice
 
-          allow(migration).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(migration).to receive(:execute).with(/SET statement_timeout TO 0/).twice
-          expect(migration).to receive(:execute).with(/RESET statement_timeout/).twice
+          expect(migration).to receive(:disable_statement_timeout).and_yield.twice
           expect(migration).to receive(:execute).with(/ALTER TABLE #{partition1_name} VALIDATE CONSTRAINT/).ordered
           expect(migration).to receive(:execute).with(/ALTER TABLE #{partition2_name} VALIDATE CONSTRAINT/).ordered
 
@@ -288,9 +284,7 @@ RSpec.describe Gitlab::Database::PartitioningMigrationHelpers::ForeignKeyHelpers
         end
 
         it 'does not validate missing FK', :aggregate_failures do
-          allow(migration).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(migration).to receive(:execute).with(/SET statement_timeout TO 0/)
-          expect(migration).to receive(:execute).with(/RESET statement_timeout/)
+          expect(migration).to receive(:disable_statement_timeout).and_yield
           expect(migration).to receive(:execute)
             .with(/ALTER TABLE #{partition1_name} VALIDATE CONSTRAINT #{foreign_key_name}/).ordered
           expect(migration).not_to receive(:execute)

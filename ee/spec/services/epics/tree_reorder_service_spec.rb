@@ -496,12 +496,11 @@ RSpec.describe Epics::TreeReorderService, feature_category: :portfolio_managemen
               end
 
               context 'when the new parent is in a new group hierarchy' do
-                let_it_be(:other_group) { create(:group) }
+                let_it_be(:other_group) { create(:group, developers: user) }
 
                 let(:new_parent_id) { GitlabSchema.id_from_object(epic) }
 
                 before do
-                  other_group.add_developer(user)
                   epic.update!(group: other_group)
                   epic.work_item.update!(namespace: other_group)
                   assign_epic_parent(epic2, epic1)
@@ -511,12 +510,11 @@ RSpec.describe Epics::TreeReorderService, feature_category: :portfolio_managemen
               end
 
               context 'when the new parent is in a descendant group' do
-                let_it_be(:descendant_group) { create(:group, parent: group) }
+                let_it_be(:descendant_group) { create(:group, parent: group, developers: user) }
 
                 let(:new_parent_id) { GitlabSchema.id_from_object(epic) }
 
                 before do
-                  descendant_group.add_developer(user)
                   epic.update!(group: descendant_group)
                   epic.work_item.update!(namespace: descendant_group)
 

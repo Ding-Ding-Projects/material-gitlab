@@ -16,6 +16,10 @@ module Gitlab
     #                ignored by PostgreSQL if this is not provided.
     #   `uses`:      Optional value to set return columns of the insert query.
     #                The method named `after_ingest` will be called if this value is set.
+    #   `batch_size`: Optional maximum number of rows per INSERT statement.
+    #                 Defaults to `BulkInsertSafe::DEFAULT_BATCH_SIZE`.
+    #   `on_conflict`: Optional. `:nothing` skips conflicting rows instead of updating them,
+    #                  for tables whose unique key covers every column worth writing.
     #
     # Template methods;
     #
@@ -27,12 +31,28 @@ module Gitlab
     module BulkInsertableTask
       include Gitlab::Utils::StrongMemoize
 
+      ON_CONFLICT_VALUES = [nil, :nothing].freeze
+
       def self.included(base)
-        base.singleton_class.attr_accessor(:model, :unique_by, :uses)
+        base.singleton_class.attr_accessor(:model, :unique_by, :uses, :batch_size)
+        base.singleton_class.attr_reader(:on_conflict)
         base.extend(ClassMethods)
       end
 
       module ClassMethods
+        # Checked on assignment so a typo fails when the class loads, instead of
+        # quietly taking the DO UPDATE branch this setting exists to avoid.
+        def on_conflict=(value)
+          unless ON_CONFLICT_VALUES.include?(value)
+            raise ArgumentError, "on_conflict must be one of #{ON_CONFLICT_VALUES.inspect}, got #{value.inspect}"
+          end
+
+          # rubocop:disable Gitlab/ModuleWithInstanceVariables -- class-level DSL attribute,
+          # the same storage the attr_accessor it replaces used
+          @on_conflict = value
+          # rubocop:enable Gitlab/ModuleWithInstanceVariables
+        end
+
         # Creates a proxy class to be used in UPSERT queries
         # which will also run the model layer validations except
         # the uniquness and presence of associations validations.
@@ -69,6 +89,8 @@ module Gitlab
       end
 
       def execute
+        validate_conflict_options!
+
         return_data
 
         after_ingest if uses
@@ -76,13 +98,24 @@ module Gitlab
 
       private
 
-      delegate :unique_by, :model, :klass, :uses, :cast_values, to: :'self.class', private: true
+      delegate :unique_by, :model, :klass, :uses, :cast_values, :on_conflict, to: :'self.class', private: true
+
+      # Checked at execution, not in the setter, because `unique_by` may be assigned after `on_conflict`.
+      def validate_conflict_options!
+        return unless on_conflict == :nothing && unique_by.blank?
+
+        raise ArgumentError, "on_conflict: :nothing requires unique_by to be set on #{self.class.name}"
+      end
+
+      def insert_batch_size
+        self.class.batch_size || BulkInsertSafe::DEFAULT_BATCH_SIZE
+      end
 
       def return_data
         strong_memoize(:return_data) do
           if insert_objects.present?
             pass_vuln_reads_db_ff do
-              unique_by.present? ? bulk_upsert : bulk_insert
+              unique_by.present? && on_conflict != :nothing ? bulk_upsert : bulk_insert
             end
           else
             []
@@ -101,11 +134,14 @@ module Gitlab
       end
 
       def bulk_insert
-        klass.bulk_insert!(insert_objects, skip_duplicates: true, returns: uses)
+        klass.bulk_insert!(insert_objects, skip_duplicates: true, unique_by: unique_by, returns: uses,
+          batch_size: insert_batch_size)
       end
 
       def bulk_upsert
-        klass.bulk_upsert!(insert_objects, unique_by: unique_by, returns: uses) { |attr| slice_attributes(attr) }
+        klass.bulk_upsert!(insert_objects, unique_by: unique_by, returns: uses, batch_size: insert_batch_size) do |attr|
+          slice_attributes(attr)
+        end
       end
 
       def after_ingest

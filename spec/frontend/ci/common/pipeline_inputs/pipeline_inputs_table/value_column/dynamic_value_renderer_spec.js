@@ -1,8 +1,9 @@
+import { GlFormGroup, GlFormInput, GlFormTextarea, GlSprintf } from '@gitlab/ui';
 import { nextTick } from 'vue';
-import { GlCollapsibleListbox, GlFormInput, GlFormTextarea } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DynamicValueRenderer from '~/ci/common/pipeline_inputs/pipeline_inputs_table/value_column/dynamic_value_renderer.vue';
 import BooleanCell from '~/ci/common/pipeline_inputs/pipeline_inputs_table/value_column/boolean_cell.vue';
+import DropdownCell from '~/ci/common/pipeline_inputs/pipeline_inputs_table/value_column/dropdown_cell.vue';
 
 describe('DynamicValueRenderer', () => {
   let wrapper;
@@ -18,23 +19,23 @@ describe('DynamicValueRenderer', () => {
         ...props,
       },
       stubs: {
+        GlFormGroup,
         GlFormInput,
         GlFormTextarea,
+        GlSprintf,
       },
     });
   };
 
   const findBooleanCellComponent = () => wrapper.findComponent(BooleanCell);
-  const findDropdown = () => wrapper.findComponent(GlCollapsibleListbox);
+  const findDropdownCell = () => wrapper.findComponent(DropdownCell);
+  const findFormGroup = () => wrapper.findComponent(GlFormGroup);
   const findInput = () => wrapper.findComponent(GlFormInput);
   const findTextarea = () => wrapper.findComponent(GlFormTextarea);
   const findValidationFeedback = () => wrapper.findByTestId('validation-feedback');
+  const findPattern = () => wrapper.findByTestId('input-pattern');
 
-  const getInputType = (type, hasOptions) => {
-    if (hasOptions) return 'dropdown';
-    if (type === 'ARRAY') return 'textarea';
-    return 'input';
-  };
+  const getInputType = (type) => (type === 'ARRAY' ? 'textarea' : 'input');
 
   const setInputValue = async (value) => {
     await findInput().setValue(value);
@@ -64,35 +65,13 @@ describe('DynamicValueRenderer', () => {
         expect(findInput().exists()).toBe(false);
       });
 
-      it('renders dropdown when options are provided', () => {
-        createComponent({
-          props: {
-            item: {
-              ...defaultProps.item,
-              options: ['option1', 'option2'],
-            },
-          },
-        });
-        expect(findDropdown().exists()).toBe(true);
-        expect(findDropdown().props('multiple')).toBe(false);
+      it.each(['STRING', 'ARRAY'])('renders dropdown cell for %s type with options', (type) => {
+        const item = { ...defaultProps.item, type, options: ['option1', 'option2'] };
+        createComponent({ props: { item } });
+
+        expect(findDropdownCell().props('input')).toEqual(item);
         expect(findInput().exists()).toBe(false);
-      });
-
-      it('converts numeric options to string text', () => {
-        createComponent({
-          props: {
-            item: {
-              ...defaultProps.item,
-              options: [1, 50, 100],
-            },
-          },
-        });
-
-        const dropdownItems = findDropdown().props('items');
-        expect(dropdownItems).toHaveLength(3);
-        expect(dropdownItems[0]).toEqual({ value: 1, text: '1' });
-        expect(dropdownItems[1]).toEqual({ value: 50, text: '50' });
-        expect(dropdownItems[2]).toEqual({ value: 100, text: '100' });
+        expect(findTextarea().exists()).toBe(false);
       });
     });
 
@@ -110,127 +89,73 @@ describe('DynamicValueRenderer', () => {
         expect(findTextarea().exists()).toBe(true);
         expect(findInput().exists()).toBe(false);
       });
-
-      it('renders multi select dropdown for array type when options are provided', () => {
-        createComponent({
-          props: {
-            item: {
-              ...defaultProps.item,
-              type: 'ARRAY',
-              value: ['option1'],
-              options: ['option1', 'option2', 'option3'],
-            },
-          },
-        });
-
-        expect(findDropdown().exists()).toBe(true);
-        expect(findDropdown().props('multiple')).toBe(true);
-        expect(findInput().exists()).toBe(false);
-
-        const dropdownItems = findDropdown().props('items');
-        expect(dropdownItems).toHaveLength(3);
-        expect(dropdownItems[0].value).toBe('option1');
-        expect(dropdownItems[1].value).toBe('option2');
-        expect(dropdownItems[2].value).toBe('option3');
-      });
-
-      it('displays selected value in dropdown toggle text', () => {
-        createComponent({
-          props: {
-            item: {
-              ...defaultProps.item,
-              type: 'ARRAY',
-              value: ['option2'],
-              options: ['option1', 'option2', 'option3'],
-            },
-          },
-        });
-
-        expect(findDropdown().props('toggleText')).toBe('option2');
-      });
-
-      it('displays multiple selected values in dropdown toggle text', () => {
-        createComponent({
-          props: {
-            item: {
-              ...defaultProps.item,
-              type: 'ARRAY',
-              value: ['option1', 'option2'],
-              options: ['option1', 'option2', 'option3'],
-            },
-          },
-        });
-
-        expect(findDropdown().props('toggleText')).toBe('2 options selected');
-      });
-
-      it('displays placeholder in dropdown toggle text when array value is empty', () => {
-        createComponent({
-          props: {
-            item: {
-              ...defaultProps.item,
-              type: 'ARRAY',
-              value: '',
-              options: ['option1', 'option2', 'option3'],
-            },
-          },
-        });
-
-        expect(findDropdown().props('toggleText')).toBe('Select option');
-      });
     });
   });
 
   describe('event handling', () => {
     describe('basic input events', () => {
-      it('emits update event when input value changes', async () => {
-        createComponent();
-        await findInput().vm.$emit('input', 'new value');
+      describe('when input value changes', () => {
+        beforeEach(async () => {
+          createComponent();
+          await findInput().vm.$emit('input', 'new value');
+        });
 
-        expect(wrapper.emitted().update).toHaveLength(1);
-        expect(wrapper.emitted('update')[0][0]).toEqual({
-          item: defaultProps.item,
-          value: 'new value',
+        it('emits update event', () => {
+          expect(wrapper.emitted().update).toHaveLength(1);
+          expect(wrapper.emitted('update')[0][0]).toEqual({
+            item: defaultProps.item,
+            value: 'new value',
+          });
         });
       });
 
-      it('emits update event when dropdown value changes', async () => {
-        const item = {
-          ...defaultProps.item,
-          options: ['option1', 'option2', 'hi'],
-        };
+      describe('when the input has options', () => {
+        const item = { ...defaultProps.item, options: ['option1', 'option2', 'hi'] };
 
-        createComponent({
-          props: { item },
+        beforeEach(() => {
+          createComponent({ props: { item } });
         });
-        await findDropdown().vm.$emit('select', 'option2');
 
-        expect(wrapper.emitted().update).toHaveLength(1);
-        expect(wrapper.emitted('update')[0][0]).toEqual({
-          item,
-          value: 'option2',
+        describe('when dropdown cell value changes', () => {
+          beforeEach(async () => {
+            await findDropdownCell().vm.$emit('update', { input: item, value: 'option2' });
+          });
+
+          it('emits update event', () => {
+            expect(wrapper.emitted().update).toHaveLength(1);
+            expect(wrapper.emitted('update')[0][0]).toEqual({
+              item,
+              value: 'option2',
+            });
+          });
         });
       });
 
-      it('emits update event when boolean value changes', async () => {
-        const item = {
-          ...defaultProps.item,
-          type: 'BOOLEAN',
-        };
+      describe('when boolean value changes', () => {
+        let item;
 
-        createComponent({
-          props: { item },
+        beforeEach(async () => {
+          item = {
+            ...defaultProps.item,
+            type: 'BOOLEAN',
+          };
+
+          createComponent({
+            props: { item },
+          });
+
+          await findBooleanCellComponent().vm.$emit('update', {
+            input: item,
+            value: true,
+          });
         });
 
-        await findBooleanCellComponent().vm.$emit('update', {
-          input: item,
-          value: true,
-        });
-
-        expect(wrapper.emitted().update).toHaveLength(1);
-        expect(wrapper.emitted('update')[0][0]).toEqual({
-          item,
-          value: true,
+        it('emits update event', () => {
+          expect(wrapper.emitted().update).toHaveLength(1);
+          expect(wrapper.emitted('update')[0][0]).toEqual({
+            item,
+            value: true,
+          });
         });
       });
     });
@@ -239,58 +164,38 @@ describe('DynamicValueRenderer', () => {
   describe('type conversion', () => {
     describe('convertToDisplayValue', () => {
       it.each`
-        type        | value              | expectedDisplayValue | usesDropdown
-        ${'STRING'} | ${'test'}          | ${'test'}            | ${false}
-        ${'NUMBER'} | ${0}               | ${0}                 | ${false}
-        ${'ARRAY'}  | ${['a', 'b', 'c']} | ${'["a","b","c"]'}   | ${false}
+        type        | value              | expectedDisplayValue
+        ${'STRING'} | ${'test'}          | ${'test'}
+        ${'NUMBER'} | ${0}               | ${0}
+        ${'ARRAY'}  | ${['a', 'b', 'c']} | ${'["a","b","c"]'}
       `(
         'converts $type value "$value" to display value "$expectedDisplayValue"',
-        ({ type, value, expectedDisplayValue, usesDropdown }) => {
+        ({ type, value, expectedDisplayValue }) => {
           createComponent({
             props: { item: { ...defaultProps.item, type, value } },
           });
 
-          const inputType = getInputType(type, usesDropdown);
-
-          switch (inputType) {
-            case 'dropdown':
-              expect(findDropdown().props('selected')).toBe(expectedDisplayValue);
-              break;
-            case 'textarea':
-              expect(findTextarea().props('value')).toBe(expectedDisplayValue);
-              break;
-            default:
-              expect(findInput().props('value')).toBe(expectedDisplayValue);
-          }
+          const input = getInputType(type) === 'textarea' ? findTextarea() : findInput();
+          expect(input.props('value')).toBe(expectedDisplayValue);
         },
       );
     });
 
     describe('convertToType', () => {
       it.each`
-        type        | inputValue | expectedTypedValue | usesDropdown
-        ${'STRING'} | ${'test'}  | ${'test'}          | ${false}
-        ${'NUMBER'} | ${'42'}    | ${42}              | ${false}
-        ${'ARRAY'}  | ${'a,b,c'} | ${'a,b,c'}         | ${false}
+        type        | inputValue | expectedTypedValue
+        ${'STRING'} | ${'test'}  | ${'test'}
+        ${'NUMBER'} | ${'42'}    | ${42}
+        ${'ARRAY'}  | ${'a,b,c'} | ${'a,b,c'}
       `(
         'handles input value "$inputValue" for $type type appropriately',
-        async ({ type, inputValue, expectedTypedValue, usesDropdown }) => {
+        async ({ type, inputValue, expectedTypedValue }) => {
           createComponent({
             props: { item: { ...defaultProps.item, type } },
           });
 
-          const inputType = getInputType(type, usesDropdown);
-
-          switch (inputType) {
-            case 'dropdown':
-              await findDropdown().vm.$emit('select', inputValue);
-              break;
-            case 'textarea':
-              await findTextarea().vm.$emit('input', inputValue);
-              break;
-            default:
-              await findInput().vm.$emit('input', inputValue);
-          }
+          const input = getInputType(type) === 'textarea' ? findTextarea() : findInput();
+          await input.vm.$emit('input', inputValue);
 
           expect(wrapper.emitted('update')[0][0].value).toEqual(expectedTypedValue);
         },
@@ -298,13 +203,67 @@ describe('DynamicValueRenderer', () => {
     });
   });
 
+  describe('pattern', () => {
+    describe('when the input defines a regex', () => {
+      beforeEach(() => {
+        createComponent({ props: { item: { ...defaultProps.item, regex: '^[a-z]+$' } } });
+      });
+
+      it('renders the pattern', () => {
+        expect(findPattern().exists()).toBe(true);
+        expect(findPattern().text()).toBe('Pattern: ^[a-z]+$');
+      });
+
+      it('accepts a value the regex rejects', async () => {
+        await setInputValue('123');
+
+        expect(findInput().element.checkValidity()).toBe(true);
+        expect(findValidationFeedback().exists()).toBe(false);
+      });
+    });
+
+    describe('when the input defines no regex', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render the pattern', () => {
+        expect(findPattern().exists()).toBe(false);
+      });
+    });
+
+    describe('when the input has options and regex', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { item: { ...defaultProps.item, regex: '^[a-z]+$', options: ['a', 'b'] } },
+        });
+      });
+
+      it('renders the pattern', () => {
+        expect(findPattern().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('form group association', () => {
+    it.each([
+      ['text input', {}, () => findInput().attributes('id')],
+      ['number input', { type: 'NUMBER' }, () => findInput().attributes('id')],
+      ['textarea', { type: 'ARRAY' }, () => findTextarea().attributes('id')],
+      ['dropdown toggle', { options: ['a', 'b'] }, () => findDropdownCell().props('toggleId')],
+    ])('sets labelFor to the %s id', (_, itemProps, controlId) => {
+      createComponent({ props: { item: { ...defaultProps.item, ...itemProps } } });
+
+      expect(findFormGroup().props('labelFor')).toBe(controlId());
+    });
+  });
+
   describe('validation', () => {
     describe('attributes', () => {
       it.each`
-        description                     | itemProps              | attribute            | expectedValue
-        ${'regex pattern attribute'}    | ${{ regex: '[a-z]+' }} | ${'pattern'}         | ${'[a-z]+'}
-        ${'number type data attribute'} | ${{ type: 'NUMBER' }}  | ${'data-field-type'} | ${'NUMBER'}
-        ${'json array data attribute'}  | ${{ type: 'ARRAY' }}   | ${'data-json-array'} | ${'true'}
+        description                     | itemProps             | attribute            | expectedValue
+        ${'number type data attribute'} | ${{ type: 'NUMBER' }} | ${'data-field-type'} | ${'NUMBER'}
+        ${'json array data attribute'}  | ${{ type: 'ARRAY' }}  | ${'data-json-array'} | ${'true'}
       `('applies $description to input', ({ itemProps, attribute, expectedValue }) => {
         createComponent({
           props: {
@@ -334,91 +293,27 @@ describe('DynamicValueRenderer', () => {
     });
 
     describe('invalid text feedback', () => {
-      it('displays validation feedback when required field is empty', async () => {
-        createComponent({
-          props: {
-            item: {
-              ...defaultProps.item,
-              required: true,
+      describe('when required field is empty', () => {
+        beforeEach(async () => {
+          createComponent({
+            props: {
+              item: {
+                ...defaultProps.item,
+                required: true,
+              },
             },
-          },
+          });
+
+          await setInputValue('');
         });
 
-        await setInputValue('');
-
-        expect(findValidationFeedback().exists()).toBe(true);
-        expect(findValidationFeedback().text()).toContain('This is required and must be defined.');
-      });
-
-      it('includes pattern information in validation feedback for regex errors', async () => {
-        const regex = '[a-z]+';
-        createComponent({
-          props: {
-            item: {
-              ...defaultProps.item,
-              regex,
-            },
-          },
+        it('displays validation feedback', () => {
+          expect(findValidationFeedback().exists()).toBe(true);
+          expect(findValidationFeedback().text()).toContain(
+            'This is required and must be defined.',
+          );
         });
-
-        await setInputValue('123');
-
-        expect(findValidationFeedback().exists()).toBe(true);
-        expect(findValidationFeedback().text()).toContain(
-          'The value must match the defined regular expression.',
-        );
-        expect(findValidationFeedback().text()).toContain(`Pattern: ${regex}`);
       });
-    });
-  });
-
-  describe('dropdown search filtering', () => {
-    beforeEach(() => {
-      createComponent({
-        props: {
-          item: {
-            ...defaultProps.item,
-            options: ['production', 'staging', 'development', 'preview'],
-          },
-        },
-      });
-    });
-
-    it('filters options based on search term', async () => {
-      findDropdown().vm.$emit('search', 'prod');
-      await nextTick();
-
-      const items = findDropdown().props('items');
-      expect(items).toHaveLength(1);
-      expect(items[0].text).toBe('production');
-    });
-
-    it('filters options case-insensitively', async () => {
-      findDropdown().vm.$emit('search', 'PROD');
-      await nextTick();
-
-      const items = findDropdown().props('items');
-      expect(items).toHaveLength(1);
-      expect(items[0].text).toBe('production');
-    });
-
-    it('handles no matches', async () => {
-      findDropdown().vm.$emit('search', 'xyz');
-      await nextTick();
-
-      expect(findDropdown().props('items')).toHaveLength(0);
-    });
-
-    it('restores all options when search is cleared', async () => {
-      findDropdown().vm.$emit('search', 'prod');
-      await nextTick();
-
-      expect(findDropdown().props('items')).toHaveLength(1);
-
-      findDropdown().vm.$emit('search', '');
-      await nextTick();
-
-      expect(findDropdown().props('items')).toHaveLength(4);
     });
   });
 });

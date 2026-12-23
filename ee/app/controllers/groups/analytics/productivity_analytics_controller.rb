@@ -10,7 +10,7 @@ class Groups::Analytics::ProductivityAnalyticsController < Groups::Analytics::Ap
   }
 
   before_action -> {
-    authorize_view_by_action!(:view_productivity_analytics)
+    authorize_view_by_action!(:read_productivity_analytics)
   }
 
   before_action :validate_params, only: :show, if: -> { request.format.json? }
@@ -30,11 +30,11 @@ class Groups::Analytics::ProductivityAnalyticsController < Groups::Analytics::Ap
     respond_to do |format|
       format.html
       format.json do
-        metric = params.fetch('metric_type', ProductivityAnalytics::DEFAULT_TYPE)
+        metric = chart_params.fetch(:metric_type, ProductivityAnalytics::DEFAULT_TYPE)
 
-        data = case params['chart_type']
+        data = case chart_params[:chart_type]
                when 'scatterplot'
-                 productivity_analytics.scatterplot_data(type: metric)
+                 scatterplot_data(metric)
                when 'histogram'
                  productivity_analytics.histogram_data(type: metric)
                else
@@ -50,8 +50,18 @@ class Groups::Analytics::ProductivityAnalyticsController < Groups::Analytics::Ap
 
   private
 
+  def chart_params
+    params.permit(:metric_type, :chart_type)
+  end
+
+  def scatterplot_data(metric)
+    productivity_analytics.scatterplot_data(type: metric).tap do
+      response.set_header('X-Truncated', 'true') if productivity_analytics.scatterplot_truncated?(type: metric)
+    end
+  end
+
   def paginate(merge_requests)
-    merge_requests.page(params[:page]).per(params[:per_page]).tap do |paginated_data|
+    merge_requests.page(pagination_params[:page]).per(pagination_params[:per_page]).tap do |paginated_data|
       response.set_header('X-Per-Page', paginated_data.limit_value.to_s)
       response.set_header('X-Page', paginated_data.current_page.to_s)
       response.set_header('X-Next-Page', paginated_data.next_page.to_s)
@@ -67,6 +77,10 @@ class Groups::Analytics::ProductivityAnalyticsController < Groups::Analytics::Ap
 
   def finder_type
     ProductivityAnalyticsFinder
+  end
+
+  def finder_options
+    super.merge(merged_after: @request_params.merged_after, merged_before: @request_params.merged_before)
   end
 
   def default_state
@@ -97,7 +111,9 @@ class Groups::Analytics::ProductivityAnalyticsController < Groups::Analytics::Ap
   end
 
   def productivity_analytics
-    @productivity_analytics ||= ProductivityAnalytics.new(merge_requests: finder.execute, sort: params[:sort])
+    @productivity_analytics ||= ProductivityAnalytics.new(
+      merge_requests: finder.execute, sort: pagination_params[:sort]
+    )
   end
 
   def include_relations(paginated_mrs)

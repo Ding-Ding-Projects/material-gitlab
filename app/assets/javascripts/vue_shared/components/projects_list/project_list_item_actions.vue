@@ -23,6 +23,7 @@ import {
 } from '~/vue_shared/components/list_actions/constants';
 import { RESOURCE_TYPES } from '~/groups_projects/constants';
 import { InternalEvents } from '~/tracking';
+import LeaveModal from '~/groups_projects/components/leave_modal.vue';
 import {
   renderArchiveSuccessToast,
   renderRestoreSuccessToast,
@@ -31,26 +32,33 @@ import {
   renderTransferSuccessToast,
   deleteParams,
 } from './utils';
-import ProjectsListItemLeaveModal from './projects_list_item_leave_modal.vue';
 
 export default {
   name: 'ProjectListItemActions',
+  RESOURCE_TYPES,
   components: {
     GlLoadingIcon,
     ListActions,
     DeleteModal,
     TransferModal,
-    ProjectsListItemLeaveModal,
+    LeaveModal,
   },
   mixins: [InternalEvents.mixin(), GlToastMixin],
   inject: ['triggerRestoreLocation'],
-  i18n: {
-    project: __('Project'),
-  },
   props: {
     project: {
       type: Object,
       required: true,
+    },
+    icon: {
+      type: String,
+      required: false,
+      default: 'ellipsis_v',
+    },
+    size: {
+      type: String,
+      required: false,
+      default: 'medium',
     },
   },
   emits: ['action'],
@@ -263,6 +271,8 @@ export default {
       data-testid="projects-list-item-actions"
       :actions="actions"
       :available-actions="project.availableActions"
+      :icon="icon"
+      :size="size"
     />
     <delete-modal
       v-if="hasActionDelete"
@@ -279,10 +289,11 @@ export default {
       :permanent-deletion-date="project.permanentDeletionDate"
       @primary="onDeleteModalPrimary"
     />
-    <projects-list-item-leave-modal
+    <leave-modal
       v-if="hasActionLeave"
       v-model="isLeaveModalVisible"
-      :project="project"
+      :resource-type="$options.RESOURCE_TYPES.PROJECT"
+      :resource="project"
       @success="onLeaveSuccess"
     />
     <transfer-modal

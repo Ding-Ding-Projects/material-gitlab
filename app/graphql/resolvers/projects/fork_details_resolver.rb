@@ -3,6 +3,8 @@
 module Resolvers
   module Projects
     class ForkDetailsResolver < BaseResolver
+      authorize_granular_token permissions: :read_code, boundary: :itself, boundary_type: :project
+
       type Types::Projects::ForkDetailsType, null: true
 
       argument :ref, GraphQL::Types::String,
@@ -21,7 +23,7 @@ module Resolvers
       private
 
       def authorized_fork_source?
-        Ability.allowed?(current_user, :read_code, project.fork_source)
+        Ability.allowed?(current_user, :read_code, ::Projects::Forks::Lineage.new(project).fork_source)
       end
     end
   end

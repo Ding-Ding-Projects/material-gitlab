@@ -23,12 +23,12 @@ RSpec.describe 'Merge request > User sees closing issues message', :js, feature_
     visit project_merge_request_path(project, merge_request)
   end
 
-  context 'approvals are enabled while closing issues', :js do
+  context 'when approvals are enabled while closing issues', :js do
     let(:project) { create(:project, :public, :repository, approvals_before_merge: 1) }
     let(:merge_request_description) { "Description\n\nclosing #{issue_1.to_reference}, #{issue_2.to_reference}" }
 
     it 'displays closing issue message exactly one time' do
-      expect(page).to have_content("Closes issues #{issue_1.to_reference} and #{issue_2.to_reference}", count: 1)
+      expect(page).to have_text("Closes issues #{issue_1.to_reference} and #{issue_2.to_reference}", count: 1)
     end
   end
 end

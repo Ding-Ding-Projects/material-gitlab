@@ -1,4 +1,4 @@
-- page_title _('Contribution Analytics')
+- page_title _('Contribution analytics')
 
 - if @data_source_clickhouse
   - clickhouse_popover_docs_link = link_to('', help_page_path('user/group/contribution_analytics/_index.md', anchor: 'contribution-analytics-with-clickhouse'), target: '_blank', rel: 'noopener noreferrer')
@@ -6,7 +6,7 @@
   - clickhouse_popover_data = { container: 'body', toggle: 'popover', html: 'true', triggers: 'hover focus', content: clickhouse_popover_content }
 
 %div{ class: 'page-title gl-flex gl-flex-wrap gl-items-center gl-gap-4', data: { testid: 'contribution-analytics-header' } }
-  %h1.gl-text-size-h-display.gl-my-0= _('Contribution Analytics')
+  %h1.gl-text-size-h-display.gl-my-0= _('Contribution analytics')
   - if @data_source_clickhouse
     = gl_badge_tag(s_('ContributionAnalytics|Using ClickHouse'), { variant: :info, icon: "information-o" }, { data: { testid: 'using-clickhouse-badge', **clickhouse_popover_data } }, tabindex: '0')
 

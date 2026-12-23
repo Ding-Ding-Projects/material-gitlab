@@ -11,7 +11,7 @@ module Types
       argument :name, GraphQL::Types::String,
         required: true,
         description: 'Name of the description template.'
-      argument :project_id, GraphQL::Types::Int,
+      argument :project_id, GraphQL::Types::BigInt,
         required: true,
         description: 'ID of the project the template belongs to.'
     end

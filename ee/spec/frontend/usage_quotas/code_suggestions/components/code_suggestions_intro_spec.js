@@ -16,7 +16,6 @@ describe('Code Suggestions Intro', () => {
   const handRaiseLeadButton = () => wrapper.findComponent(HandRaiseLeadButton);
   const findActivationModal = () => wrapper.findComponent(SubscriptionActivationModal);
   const learnMoreLink = () => wrapper.findComponentByTestId('duo-pro-learn-more-link');
-  const trialBtn = () => wrapper.findComponentByTestId('duo-pro-start-trial-btn');
   const purchaseSeatsBtn = () => wrapper.findComponentByTestId('duo-pro-purchase-seats-btn');
   const buySubscriptionBtn = () => wrapper.findComponentByTestId('duo-pro-buy-subscription-btn');
   const postTrialAlert = () => wrapper.findByTestId('duo-pro-post-trial-alert');
@@ -60,6 +59,7 @@ describe('Code Suggestions Intro', () => {
       const buttonProps = {
         ...mockHandRaiseLeadData,
         buttonText: 'Contact sales',
+        namespaceId: null,
       };
 
       expect(emptyState().exists()).toBe(true);
@@ -82,37 +82,30 @@ describe('Code Suggestions Intro', () => {
 
       expect(postTrialAlert().exists()).toBe(true);
       expect(wrapper.text()).toContain(
-        wrapper.vm.$options.i18n.postTrialForFreeNamespaceDescription,
+        "Before you can buy GitLab Duo seats, you'll need a Premium or Ultimate subscription.",
       );
     });
   });
 
   describe('with CTA buttons', () => {
-    it('renders trial button as primary button when duo pro trial href is present', () => {
-      createComponent({ provideProps: { duoProTrialHref: 'some-path' } });
-
-      expect(addActivationCodeBtn().exists()).toBe(false);
-      expect(buySubscriptionBtn().exists()).toBe(false);
-      expect(trialBtn().attributes('category')).toEqual('primary');
-      expect(purchaseSeatsBtn().attributes('category')).toEqual('secondary');
-    });
-
-    it('does not render trial button, render purchase seats button as primary button when duo pro trial href is missing', () => {
+    it('renders purchase seats button as primary button', () => {
       createComponent();
 
       expect(addActivationCodeBtn().exists()).toBe(false);
       expect(buySubscriptionBtn().exists()).toBe(false);
-      expect(trialBtn().exists()).toBe(false);
       expect(purchaseSeatsBtn().attributes('category')).toEqual('primary');
     });
 
-    it('renders buy subscription button when showing the post trial experience for free namespace', () => {
-      createComponent({ provideProps: { isFreeNamespace: true } });
+    describe('when showing the post trial experience for free namespace', () => {
+      beforeEach(() => {
+        createComponent({ provideProps: { isFreeNamespace: true } });
+      });
 
-      expect(addActivationCodeBtn().exists()).toBe(false);
-      expect(buySubscriptionBtn().exists()).toBe(true);
-      expect(trialBtn().exists()).toBe(false);
-      expect(purchaseSeatsBtn().exists()).toBe(false);
+      it('renders buy subscription button', () => {
+        expect(addActivationCodeBtn().exists()).toBe(false);
+        expect(buySubscriptionBtn().exists()).toBe(true);
+        expect(purchaseSeatsBtn().exists()).toBe(false);
+      });
     });
   });
 
@@ -122,62 +115,68 @@ describe('Code Suggestions Intro', () => {
 
     beforeEach(() => {
       trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
-      createComponent({ provideProps: { duoProTrialHref: 'some-path' } });
+      createComponent();
     });
 
     describe('with duo pro tab page view tracking', () => {
-      it('tracks when duo pro trial href is present', () => {
-        glIntersectionObserver().vm.$emit('appear');
-        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'pageview', {
-          label: 'duo_pro_add_on_tab_pre_trial',
+      describe('when trial expired for free namespace', () => {
+        beforeEach(() => {
+          createComponent({ provideProps: { isFreeNamespace: true } });
+        });
+
+        it('tracks', () => {
+          glIntersectionObserver().vm.$emit('appear');
+          expect(trackingSpy).toHaveBeenCalledWith(undefined, 'pageview', {
+            label: 'duo_pro_add_on_tab_expired_trial',
+          });
         });
       });
 
-      it('tracks when trial expired for free namespace', () => {
+      describe('when the namespace is not free', () => {
+        beforeEach(() => {
+          glIntersectionObserver().vm.$emit('appear');
+        });
+
+        it('does not track a page view', () => {
+          expect(trackingSpy).not.toHaveBeenCalledWith(undefined, 'pageview', expect.anything());
+        });
+      });
+    });
+
+    describe('when duo pro learn more link is clicked', () => {
+      beforeEach(() => {
+        learnMoreLink().vm.$emit('click');
+      });
+
+      it('tracks', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_link', {
+          label: 'duo_pro_marketing_page',
+        });
+      });
+    });
+
+    describe('when duo pro purchase seats button is clicked', () => {
+      beforeEach(() => {
+        purchaseSeatsBtn().vm.$emit('click');
+      });
+
+      it('tracks', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_button', {
+          label: 'duo_pro_purchase_seats',
+        });
+      });
+    });
+
+    describe('when duo pro buy subscription button is clicked', () => {
+      beforeEach(() => {
         createComponent({ provideProps: { isFreeNamespace: true } });
+      });
 
-        glIntersectionObserver().vm.$emit('appear');
-        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'pageview', {
-          label: 'duo_pro_add_on_tab_expired_trial',
+      it('tracks', () => {
+        buySubscriptionBtn().vm.$emit('click');
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_button', {
+          label: 'duo_pro_buy_subscription',
         });
-      });
-
-      it('does not track when duo pro trial href is missing', () => {
-        createComponent();
-        glIntersectionObserver().vm.$emit('appear');
-        expect(trackingSpy).not.toHaveBeenCalledWith(undefined, 'pageview', {
-          label: 'duo_pro_add_on_tab_pre_trial',
-        });
-      });
-    });
-
-    it('tracks when duo pro learn more link is clicked', () => {
-      learnMoreLink().vm.$emit('click');
-      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_link', {
-        label: 'duo_pro_marketing_page',
-      });
-    });
-
-    it('tracks when duo pro start trial button is clicked', () => {
-      trialBtn().vm.$emit('click');
-      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_button', {
-        label: 'duo_pro_start_trial',
-      });
-    });
-
-    it('tracks when duo pro purchase seats button is clicked', () => {
-      purchaseSeatsBtn().vm.$emit('click');
-      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_button', {
-        label: 'duo_pro_purchase_seats',
-      });
-    });
-
-    it('tracks when duo pro buy subscription button is clicked', () => {
-      createComponent({ provideProps: { isFreeNamespace: true } });
-
-      buySubscriptionBtn().vm.$emit('click');
-      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_button', {
-        label: 'duo_pro_buy_subscription',
       });
     });
   });
@@ -233,7 +232,6 @@ describe('Code Suggestions Intro', () => {
     it('renders activation modal', () => {
       expect(findActivationModal().exists()).toBe(true);
       expect(buySubscriptionBtn().exists()).toBe(false);
-      expect(trialBtn().exists()).toBe(false);
       expect(purchaseSeatsBtn().exists()).toBe(false);
     });
 

@@ -56,9 +56,12 @@ RSpec.describe 'Create a Compliance Framework', feature_category: :compliance_ma
   end
 
   context 'pipeline configuration feature is unlicensed' do
+    before_all do
+      namespace.add_owner(current_user)
+    end
+
     before do
       stub_licensed_features(custom_compliance_frameworks: true, evaluate_group_level_compliance_pipeline: false)
-      namespace.add_owner(current_user)
     end
 
     context 'when pipeline_configuration_full_path is set' do
@@ -102,6 +105,20 @@ RSpec.describe 'Create a Compliance Framework', feature_category: :compliance_ma
       context 'current_user is namespace owner' do
         let(:current_user) { namespace.owner }
 
+        # Pipeline configuration is unavailable in a personal namespace, so omit
+        # it to reach the "namespace must be a group" validation under test.
+        let(:mutation) do
+          graphql_mutation(
+            :create_compliance_framework,
+            namespace_path: namespace.full_path,
+            params: {
+              name: 'GDPR',
+              description: 'Example Description',
+              color: '#ABC123'
+            }
+          )
+        end
+
         it_behaves_like 'a mutation that returns errors in the response', errors: ['Failed to create framework',
           'Namespace must be a group, user namespaces are not supported.']
 
@@ -113,7 +130,7 @@ RSpec.describe 'Create a Compliance Framework', feature_category: :compliance_ma
 
     context 'namespace is a group' do
       context 'current_user is group owner' do
-        before do
+        before_all do
           namespace.add_owner(current_user)
         end
 
@@ -179,7 +196,7 @@ RSpec.describe 'Create a Compliance Framework', feature_category: :compliance_ma
 
       context 'current_user is not a group owner' do
         context 'current_user is group owner' do
-          before do
+          before_all do
             namespace.add_maintainer(current_user)
           end
 

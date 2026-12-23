@@ -7,7 +7,7 @@ RSpec.describe Aws::Role, feature_category: :deployment_management do
   it { is_expected.to validate_length_of(:role_external_id).is_at_least(1).is_at_most(64) }
 
   describe 'custom validations' do
-    subject { role.valid? }
+    subject(:valid) { role.valid? }
 
     context ':role_arn' do
       let(:role) { build(:aws_role, role_arn: role_arn) }
@@ -31,7 +31,7 @@ RSpec.describe Aws::Role, feature_category: :deployment_management do
       end
 
       context 'ARN is nil' do
-        let(:role_arn) {}
+        let(:role_arn) { nil }
 
         it { is_expected.to be_truthy }
       end
@@ -40,7 +40,7 @@ RSpec.describe Aws::Role, feature_category: :deployment_management do
 
   describe 'callbacks' do
     describe '#ensure_role_external_id!' do
-      subject { role.validate }
+      subject(:validate) { role.validate }
 
       context 'for a new record' do
         let(:role) { build(:aws_role, role_external_id: nil) }
@@ -48,7 +48,7 @@ RSpec.describe Aws::Role, feature_category: :deployment_management do
         it 'calls #ensure_role_external_id!' do
           expect(role).to receive(:ensure_role_external_id!)
 
-          subject
+          validate
         end
       end
 
@@ -58,7 +58,7 @@ RSpec.describe Aws::Role, feature_category: :deployment_management do
         it 'does not call #ensure_role_external_id!' do
           expect(role).not_to receive(:ensure_role_external_id!)
 
-          subject
+          validate
         end
       end
     end
@@ -67,13 +67,13 @@ RSpec.describe Aws::Role, feature_category: :deployment_management do
   describe '#ensure_role_external_id!' do
     let(:role) { build(:aws_role, role_external_id: external_id) }
 
-    subject { role.ensure_role_external_id! }
+    subject(:ensure_role_external_id) { role.ensure_role_external_id! }
 
     context 'role_external_id is blank' do
       let(:external_id) { nil }
 
       it 'generates an external ID and assigns it to the record' do
-        subject
+        ensure_role_external_id
 
         expect(role.role_external_id).to be_present
       end
@@ -83,7 +83,7 @@ RSpec.describe Aws::Role, feature_category: :deployment_management do
       let(:external_id) { 'external-id' }
 
       it 'does not change the existing external id' do
-        subject
+        ensure_role_external_id
 
         expect(role.role_external_id).to eq external_id
       end

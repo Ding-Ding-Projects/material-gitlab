@@ -14,10 +14,12 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
   let_it_be(:shared_group) { create(:group) }
   let_it_be(:shared_group_developer) { create(:user) }
 
+  let(:can_add_seats) { true }
+
   before do
     stub_signing_key
     stub_application_setting(check_namespace_plan: true)
-    stub_subscription_permissions_data(group.id)
+    stub_subscription_permissions_data(group.id, can_add_seats: can_add_seats, can_renew: can_add_seats)
 
     group.add_owner(user)
     group.add_maintainer(maintainer)
@@ -33,34 +35,35 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
   context 'with seat usage table' do
     before do
       visit group_seat_usage_path(group)
-      wait_for_requests
     end
 
     it 'displays correct number of users' do
       within member_table_selector do
-        expect(all('tbody tr').count).to eq(4)
+        expect(page).to have_css('tbody tr', count: 4)
       end
     end
 
     context 'with seat usage details table' do
       it 'expands the details on click' do
+        expect(page).to have_css('tbody tr', count: 4)
+
         first('[data-testid*="toggle-seat-usage-details-"]').click
 
-        wait_for_requests
-
-        expect(page).to have_selector('[data-testid="seat-usage-details"]')
+        expect(page).to have_css('[data-testid="seat-usage-details"]')
       end
 
       it 'hides the details table on click' do
+        expect(page).to have_css('tbody tr', count: 4)
+
         # expand the details table first
         first('[data-testid*="toggle-seat-usage-details-"]').click
 
-        wait_for_requests
+        expect(page).to have_css('[data-testid="seat-usage-details"]')
 
         # and collapse it
         first('[data-testid*="toggle-seat-usage-details-"]').click
 
-        expect(page).not_to have_selector('[data-testid="seat-usage-details"]')
+        expect(page).to have_no_css('[data-testid="seat-usage-details"]')
       end
     end
   end
@@ -101,7 +104,7 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
       end
 
       it 'does not display the error modal' do
-        expect(page).not_to have_content('Cannot remove user')
+        expect(page).to have_no_content('Cannot remove user')
       end
     end
 
@@ -130,7 +133,7 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
     context 'when removing a user from a sub-group' do
       it 'updates the seat table of the parent group' do
         within member_table_selector do
-          expect(all('tbody tr').count).to eq(4)
+          expect(page).to have_css('tbody tr', count: 4)
         end
 
         visit group_group_members_path(sub_group)
@@ -146,10 +149,8 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
 
         visit group_seat_usage_path(group)
 
-        wait_for_all_requests
-
         within member_table_selector do
-          expect(all('tbody tr').count).to eq(3)
+          expect(page).to have_css('tbody tr', count: 3)
         end
       end
     end
@@ -177,9 +178,11 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
 
       let_it_be(:guest) { create(:user) }
 
-      before do
+      before_all do
         group.add_guest(guest)
+      end
 
+      before do
         refresh_subscription_seats
 
         page.refresh
@@ -203,36 +206,21 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
   end
 
   context 'when adding seats' do
+    let_it_be(:gitlab_subscription, freeze: false) { create(:gitlab_subscription, :ultimate, namespace: group) }
+
     before do
       visit group_seat_usage_path(group)
-      wait_for_requests
-
-      click_button 'Add seats'
-    end
-
-    it 'does not open modal', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24088' do
-      expect(page).not_to have_selector('[data-testid="limited-access-modal-id"]')
-    end
-
-    context 'when user is allowed to add seats' do
-      it 'does not open modal',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24088' do
-        expect(page).not_to have_selector('[data-testid="limited-access-modal-id"]')
-      end
     end
 
     context 'when user is not allowed to add seats' do
-      before do
-        stub_subscription_permissions_data(group.id, can_add_seats: false, can_renew: false)
-
-        visit group_seat_usage_path(group)
-        wait_for_requests
-
-        click_button 'Add seats'
-      end
+      let(:can_add_seats) { false }
 
       it 'opens limited access modal' do
-        expect(page).to have_selector('[data-testid="limited-access-modal-id"]')
+        expect(page).to have_button('Add seats')
+
+        click_button 'Add seats'
+
+        expect(page).to have_testid('limited-access-modal-id')
         expect(page).to have_content('Changes to subscriptions from GitLab partners require assistance')
       end
     end
@@ -278,7 +266,7 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
 
     context 'when on a free plan' do
       it 'has correct seats in use and plans link' do
-        expect(page).to have_content("4 / 5 Seats in use / Seats available")
+        expect(page).to have_content("4 / 5 Free seats used")
         expect(page).to have_link("Explore plans")
       end
     end
@@ -288,7 +276,10 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
         create(:gitlab_subscription, seats_in_use: 4, seats: 10, namespace: group)
       end
 
-      it 'shows active users' do
+      it 'shows active users', quarantine: {
+        issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/work_items/45701',
+        type: :flaky
+      } do
         expect(page.text).not_to include(*awaiting_user_names)
         expect(page.text).to include(*active_user_names)
         expect(page).to have_content("4 / 10 Seats in use / Seats in subscription")
@@ -307,10 +298,10 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
         expect(page).to have_link('upgrade')
 
         find_by_testid('free-group-limited-dismiss').click
-        expect(page).not_to have_content('Your free group is now limited to')
+        expect(page).to have_no_content('Your free group is now limited to')
 
         page.refresh
-        expect(page).not_to have_content('Your free group is now limited to')
+        expect(page).to have_no_content('Your free group is now limited to')
       end
     end
 
@@ -319,7 +310,10 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
         create(:gitlab_subscription, :active_trial, seats_in_use: 4, seats: 10, namespace: group)
       end
 
-      it 'shows active users' do
+      it 'shows active users', quarantine: {
+        issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/work_items/45701',
+        type: :flaky
+      } do
         expect(page.text).not_to include(*awaiting_user_names)
         expect(page.text).to include(*active_user_names)
         expect(page).to have_content("4 / Unlimited Seats in use / Seats in subscription")
@@ -339,7 +333,10 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
       end
     end
 
-    it 'shows active users' do
+    it 'shows active users', quarantine: {
+      issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/work_items/45701',
+      type: :flaky
+    } do
       visit group_seat_usage_path(group)
       wait_for_requests
 
@@ -359,7 +356,7 @@ RSpec.describe 'Groups > Usage quotas > Seats tab', :with_trial_types, :js, :saa
 
   def remove_user(user)
     within member_table_selector do
-      within find('tr', text: user.name) do
+      within 'tr', text: user.name do
         click_button 'Remove user'
       end
     end

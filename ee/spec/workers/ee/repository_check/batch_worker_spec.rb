@@ -37,7 +37,7 @@ RSpec.describe EE::RepositoryCheck::BatchWorker, feature_category: :source_code_
       it 'does nothing' do
         create(:project, created_at: 1.week.ago, repository_storage: shard_name)
 
-        expect(worker.perform(shard_name)).to eq(nil)
+        expect(worker.perform(shard_name)).to be_nil
       end
     end
 

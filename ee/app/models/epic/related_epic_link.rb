@@ -4,7 +4,6 @@ class Epic::RelatedEpicLink < ApplicationRecord
   include IssuableLink
   include CreatedAtFilterable
   include UpdatedAtFilterable
-  include EachBatch
 
   self.table_name = 'related_epic_links'
 

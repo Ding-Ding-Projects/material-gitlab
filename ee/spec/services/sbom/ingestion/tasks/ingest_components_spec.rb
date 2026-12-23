@@ -9,16 +9,14 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestComponents, feature_category: :depe
     let_it_be(:pipeline) { create(:ci_pipeline) }
 
     let(:occurrence_maps) { create_list(:sbom_occurrence_map, 4) }
-    let(:occurrence_map) { create(:sbom_occurrence_map) }
-    let!(:existing_component) { create(:sbom_component, **occurrence_map.to_h.slice(:component_type, :name)) }
 
     subject(:ingest_components) { described_class.execute(pipeline, occurrence_maps) }
 
     it_behaves_like 'bulk insertable task'
 
     it 'is idempotent' do
-      expect { ingest_components }.to change { Sbom::Component.count }.by(4)
-      expect { ingest_components }.not_to change { Sbom::Component.count }
+      expect { described_class.execute(pipeline, occurrence_maps) }
+        .to change { Sbom::Component.count }.by(4).idempotently
     end
 
     it 'sets the component_id' do
@@ -28,8 +26,26 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestComponents, feature_category: :depe
         .from(Array.new(4)).to(expected_component_ids)
     end
 
-    it 'does not update existing component' do
-      expect { ingest_components }.not_to change { existing_component.reload.updated_at }
+    context 'when one of the components already exists for the organization' do
+      let(:existing_map) { occurrence_maps.first }
+      let(:component_attributes) { existing_map.to_h.slice(:name, :purl_type, :component_type) }
+
+      let!(:existing_component) do
+        create(
+          :sbom_component,
+          **component_attributes,
+          organization_id: pipeline.project.namespace.organization_id,
+          updated_at: 5.days.ago
+        )
+      end
+
+      it 'does not write to the existing component' do
+        expect { ingest_components }.not_to change { existing_component.reload.updated_at }
+      end
+
+      it 'reuses it and inserts only the remaining components' do
+        expect { ingest_components }.to change { Sbom::Component.count }.by(3)
+      end
     end
 
     context 'when there are duplicate components' do

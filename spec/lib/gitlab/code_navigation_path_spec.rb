@@ -14,24 +14,31 @@ RSpec.describe Gitlab::CodeNavigationPath, feature_category: :source_code_manage
     let(:path) { 'lib/app.rb' }
     let(:lsif_path) { "/#{project.full_path}/-/jobs/#{job.id}/artifacts/raw/lsif/#{path}.json?file_type=lsif" }
 
-    subject { described_class.new(project, commit_sha).full_json_path_for(path) }
+    subject(:json_path) { described_class.new(project, commit_sha).full_json_path_for(path) }
 
     context 'when project does not have a lsif artifact' do
       let_it_be(:project) { create(:project, :empty_repo) }
 
       it { is_expected.to be_nil }
+
+      it 'does not look up commits or pipelines' do
+        expect(project.repository).not_to receive(:commits)
+        expect(project).not_to receive(:ci_pipelines)
+
+        json_path
+      end
     end
 
     context 'when a pipeline exist for a sha' do
       it 'returns path to a file in the artifact' do
-        expect(subject).to eq(lsif_path)
+        expect(json_path).to eq(lsif_path)
       end
 
       context 'when passed commit sha is nil' do
         let(:commit_sha) { nil }
 
         it 'returns path to a file in the artifact' do
-          expect(subject).to eq(lsif_path)
+          expect(json_path).to eq(lsif_path)
         end
       end
     end
@@ -40,7 +47,7 @@ RSpec.describe Gitlab::CodeNavigationPath, feature_category: :source_code_manage
       let(:commit_sha) { project.commit.id }
 
       it 'returns path to a file in the artifact' do
-        expect(subject).to eq(lsif_path)
+        expect(json_path).to eq(lsif_path)
       end
     end
 

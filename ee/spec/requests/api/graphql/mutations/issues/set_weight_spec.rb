@@ -36,8 +36,8 @@ RSpec.describe 'Setting weight of an issue', feature_category: :team_planning do
   end
 
   it 'returns an error if the user is not allowed to update the issue' do
-    error = "The resource that you are attempting to access does not exist or you "\
-            "don't have permission to perform this action"
+    error = "The resource that you are attempting to access does not exist or you " \
+      "don't have permission to perform this action"
 
     post_graphql_mutation(mutation, current_user: create(:user))
 
@@ -68,8 +68,8 @@ RSpec.describe 'Setting weight of an issue', feature_category: :team_planning do
     let(:input) { { weight: "2" } }
 
     it 'raises invalid value error' do
-      error = "Variable $issueSetWeightInput of type IssueSetWeightInput! was provided "\
-              "invalid value for weight (Could not coerce value \"#{input[:weight]}\" to Int)"
+      error = "Variable $issueSetWeightInput of type IssueSetWeightInput! was provided " \
+        "invalid value for weight (Could not coerce value \"#{input[:weight]}\" to Int)"
 
       post_graphql_mutation(mutation, current_user: current_user)
 

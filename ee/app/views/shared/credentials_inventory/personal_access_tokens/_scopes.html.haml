@@ -1,8 +1,4 @@
 - if personal_access_token.granular?
-  - if ::Feature.disabled?(:granular_personal_access_tokens, personal_access_token.user)
-    .gl-text-warning.gl-mb-4
-      = sprite_icon('status_warning')
-      = s_('AccessTokens|Inactive: Requires the granular_personal_access_tokens feature flag.')
   - if personal_access_token.granular_scopes.present?
     .gl-space-y-4
       - personal_access_token.granular_scopes.each do |item|

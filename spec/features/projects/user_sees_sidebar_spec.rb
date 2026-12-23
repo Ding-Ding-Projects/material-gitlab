@@ -16,7 +16,7 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
 
     shared_examples 'has an expanded nav sidebar' do
       it 'has an expanded nav sidebar on load that can be collapsed' do
-        expect(page).to have_selector('[data-testid="super-sidebar-collapse-button"]', visible: :visible)
+        expect(page).to have_css('[data-testid="super-sidebar-collapse-button"]', visible: :visible)
         find_by_testid('super-sidebar-collapse-button').click
 
         expect(find_by_testid('super-sidebar')[:class]).to include('super-sidebar-is-icon-only')
@@ -25,10 +25,10 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
 
     shared_examples 'has a collapsed nav sidebar' do
       it 'has a collapsed nav sidebar on load that can be expanded' do
-        expect(page).not_to have_selector('[data-testid="super-sidebar-collapse-button"]')
+        expect(page).to have_no_css('[data-testid="super-sidebar-collapse-button"]')
 
         find_by_testid('super-sidebar-toggle-button').click
-        expect(page).to have_selector('[data-testid="nav-container"]', visible: :visible)
+        expect(page).to have_css('[data-testid="nav-container"]', visible: :visible)
       end
     end
 
@@ -92,7 +92,7 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
         visit project_path(project)
 
         within_testid('super-sidebar') do
-          expect(page).not_to have_button 'Code'
+          expect(page).to have_no_button 'Code'
         end
       end
     end
@@ -116,10 +116,10 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
       it 'does not show the project file list landing page, but the activity' do
         visit project_path(project)
 
-        expect(page).not_to have_selector '.project-stats'
-        expect(page).not_to have_selector '.project-last-commit'
-        expect(page).not_to have_selector '.project-show-files'
-        expect(page).to have_selector '.project-show-activity'
+        expect(page).to have_no_css '.project-stats'
+        expect(page).to have_no_css '[data-testid="last-commit"]'
+        expect(page).to have_no_css '.project-show-files'
+        expect(page).to have_css '.project-show-activity'
       end
 
       it 'shows the wiki when enabled' do
@@ -127,7 +127,7 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
 
         visit project_path(project)
 
-        expect(page).to have_selector '.project-show-wiki'
+        expect(page).to have_css '.project-show-wiki'
       end
 
       it 'shows the wiki when wiki and issues are enabled' do
@@ -138,7 +138,7 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
 
         visit project_path(project)
 
-        expect(page).to have_selector '.project-show-wiki'
+        expect(page).to have_css '.project-show-wiki'
       end
     end
   end
@@ -165,13 +165,13 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
         expect(page).to have_button 'Monitor'
         expect(page).to have_button 'Analyze'
 
-        expect(page).not_to have_button 'Build'
+        expect(page).to have_no_button 'Build'
 
         click_button 'Code'
 
         within_testid('non-static-items-section') do
-          expect(page).not_to have_link 'Repository'
-          expect(page).not_to have_link 'Merge requests'
+          expect(page).to have_no_link 'Repository'
+          expect(page).to have_no_link 'Merge requests'
         end
       end
     end
@@ -191,7 +191,7 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
       visit project_path(project)
 
       within('.project-repo-buttons') do
-        expect(page).not_to have_link 'Fork'
+        expect(page).to have_no_link 'Fork'
       end
     end
 
@@ -199,7 +199,7 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
       visit project_path(project)
 
       within('.project-repo-buttons') do
-        expect(page).not_to have_selector '.project-code-holder'
+        expect(page).to have_no_css '.project-code-holder'
       end
     end
 
@@ -214,24 +214,25 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
       it 'does not show the project file list landing page' do
         visit project_path(project)
 
-        expect(page).not_to have_selector '.project-stats'
-        expect(page).not_to have_selector '.project-last-commit'
-        expect(page).not_to have_selector '.project-show-files'
-        expect(page).to have_selector '.project-show-activity'
+        expect(page).to have_no_css '.project-stats'
+        expect(page).to have_no_css '[data-testid="last-commit"]'
+        expect(page).to have_no_css '.project-show-files'
+        expect(page).to have_css '.project-show-activity'
       end
 
       it 'shows the project activity when issues and wiki are disabled' do
         visit project_path(project)
 
-        expect(page).to have_selector '.project-show-activity'
+        expect(page).to have_css '.project-show-activity'
       end
 
-      it 'shows the wiki when enabled' do
+      it 'shows the wiki when enabled and it has a homepage' do
         project.project_feature.update!(wiki_access_level: ProjectFeature::PRIVATE)
+        create(:wiki_page, wiki: project.wiki, title: 'home', content: 'Welcome to the wiki')
 
         visit project_path(project)
 
-        expect(page).to have_selector '.project-show-wiki'
+        expect(page).to have_css '.project-show-wiki'
       end
     end
   end

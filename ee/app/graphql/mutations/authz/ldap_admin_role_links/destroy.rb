@@ -8,7 +8,8 @@ module Mutations
         description "Destroys an instance-level custom admin role LDAP link"
 
         authorize_granular_token permissions: :delete_ldap_admin_role_link, boundary: :instance,
-          boundary_type: :instance
+          boundary_type: :instance,
+          assignable_when: [:admin]
 
         argument :id, Types::GlobalIDType[::Authz::LdapAdminRoleLink],
           required: true,
@@ -19,7 +20,7 @@ module Mutations
           description: 'Deleted instance-level LDAP link.'
 
         def ready?(id:, **args)
-          raise_resource_not_available_error! unless current_user.can?(:delete_ldap_admin_role_link)
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :delete_ldap_admin_role_link)
 
           @ldap_admin_role_link = ::Gitlab::Graphql::Lazy.force(find_object(id: id))
 

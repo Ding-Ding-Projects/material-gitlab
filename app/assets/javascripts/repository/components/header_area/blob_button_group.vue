@@ -10,9 +10,6 @@ const REPLACE_BLOB_MODAL_ID = 'modal-replace-blob';
 
 export default {
   name: 'CEBlobButtonGroup',
-  i18n: {
-    replace: __('Replace'),
-  },
   replaceBlobModalId: REPLACE_BLOB_MODAL_ID,
   components: {
     GlDisclosureDropdownItem,
@@ -54,7 +51,7 @@ export default {
   computed: {
     replaceFileItem() {
       return {
-        text: this.$options.i18n.replace,
+        text: __('Replace'),
         extraAttrs: {
           'data-testid': 'replace',
           disabled: this.isReplaceDisabled || !this.userPermissions.createMergeRequestIn,
@@ -83,7 +80,6 @@ export default {
 
 <template>
   <gl-disclosure-dropdown-group bordered>
-    <slot name="lock-file-item"></slot>
     <gl-disclosure-dropdown-item
       :item="replaceFileItem"
       data-testid="replace-dropdown-item"

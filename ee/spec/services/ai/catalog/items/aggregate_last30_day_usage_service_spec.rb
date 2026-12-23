@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Items::AggregateLast30DayUsageService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Items::AggregateLast30DayUsageService, feature_category: :ai_catalog_curation do
   let(:service) { described_class.new }
 
   describe '#execute' do

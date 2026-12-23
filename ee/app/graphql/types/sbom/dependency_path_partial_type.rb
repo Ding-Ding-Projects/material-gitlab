@@ -10,7 +10,7 @@ module Types
         null: false, description: 'Name of the dependency.'
 
       field :version, GraphQL::Types::String,
-        null: false, description: 'Version of the dependency.'
+        null: true, description: 'Version of the dependency. Null when the SBOM component does not specify a version.'
     end
   end
 end

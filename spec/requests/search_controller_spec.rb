@@ -39,6 +39,20 @@ RSpec.describe SearchController, :with_current_organization, feature_category: :
       login_as(user)
     end
 
+    it 'sets the data context before the authentication check' do
+      expect_next_instance_of(described_class) do |controller|
+        expect(controller).to receive(:authenticate?).at_least(:once).and_wrap_original do |original|
+          expect(::Current.data_context).to be_a(Gitlab::Current::DataContext)
+
+          original.call
+        end
+      end
+
+      send_search_request(search: 'awesome')
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
     context 'for issues scope' do
       let(:object) { :issue }
       let(:labels) { create_list(:label, 3, project: project) }
@@ -52,14 +66,22 @@ RSpec.describe SearchController, :with_current_organization, feature_category: :
     end
 
     context 'for merge_requests scope' do
+      # Each project sits in its own nested group so that a regression in route
+      # or namespace preloading surfaces as an N+1 instead of being absorbed by
+      # a shared namespace.
+      let_it_be(:projects) do
+        Array.new(3) do
+          create(:project, :public, :repository, :wiki_repo, group: create(:group, parent: create(:group)))
+        end
+      end
+
       let(:creation_traits) { [:unique_branches] }
       let(:labels) { create_list(:label, 3, project: project) }
       let(:object) { :merge_request }
       let(:creation_args) { { source_project: project, title: 'bar', labels: labels } }
       let(:params) { { search: 'bar', scope: 'merge_requests' } }
-      # some N+1 queries still exist
-      # each merge request runs an extra query for project routes
-      let(:threshold) { 4 }
+      # 1 batched query preloading the parent namespaces of the result projects
+      let(:threshold) { 1 }
 
       it_behaves_like 'an efficient database result'
     end
@@ -227,6 +249,36 @@ RSpec.describe SearchController, :with_current_organization, feature_category: :
     end
   end
 
+  describe 'GET /search for projects as an anonymous user' do
+    let(:params) { { search: 'awesome', scope: 'projects' } }
+
+    before_all do
+      topic = create(:topic, name: 'secret-codename', organization: project.organization)
+      create(:project_topic, project: project, topic: topic)
+    end
+
+    it 'shows project topics' do
+      send_search_request(params)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to include('secret-codename')
+    end
+
+    context 'when project_topics_require_authentication is enabled' do
+      before do
+        stub_application_setting(project_topics_require_authentication: true)
+      end
+
+      it 'returns the project without its topics' do
+        send_search_request(params)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include(project.name)
+        expect(response.body).not_to include('secret-codename')
+      end
+    end
+  end
+
   describe 'GET /search/settings' do
     subject(:request) { get search_settings_path, params: params }
 
@@ -333,6 +385,15 @@ RSpec.describe SearchController, :with_current_organization, feature_category: :
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(request.session_options[:skip]).to be(true)
+    end
+
+    # See https://gitlab.com/gitlab-org/gitlab/-/work_items/629538
+    context 'when organization is not resolved', :without_current_organization do
+      it 'renders the document without raising any error' do
+        get search_opensearch_path(format: :xml)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
     end
   end
 

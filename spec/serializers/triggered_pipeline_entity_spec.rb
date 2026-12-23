@@ -8,14 +8,14 @@ RSpec.describe TriggeredPipelineEntity, feature_category: :continuous_integratio
   let_it_be(:pipeline) { build_stubbed(:ci_pipeline) }
   let_it_be(:user) { build_stubbed(:user) }
 
-  let(:request) { double('request', current_user: user) }
+  let(:request) { EntityRequest.new(current_user: user) }
   let(:options) { {} }
   let(:entity) { described_class.represent(pipeline, request: request, **options) }
 
   describe '#as_json' do
     subject { entity.as_json }
 
-    it do
+    it 'includes coverage and the other pipeline fields' do
       is_expected.to(
         include(
           :id, :iid, :active, :coverage, :details, :name, :path, :project,

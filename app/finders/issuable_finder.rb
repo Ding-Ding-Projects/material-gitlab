@@ -51,6 +51,7 @@ class IssuableFinder
   FULL_TEXT_SEARCH_TERM_PATTERN = '[\u0000-\u02FF\u1E00-\u1EFF\u2070-\u218F]*'
   FULL_TEXT_SEARCH_TERM_REGEX = /\A#{FULL_TEXT_SEARCH_TERM_PATTERN}\z/
   NEGATABLE_PARAMS_HELPER_KEYS = %i[project_id scope status include_subgroups].freeze
+  GROUPED_SORTS = %w[priority popularity upvotes downvotes].freeze
 
   attr_accessor :current_user, :params
   attr_reader :original_params
@@ -82,24 +83,15 @@ class IssuableFinder
       @array_params ||= { label_name: [], assignee_username: [] }
     end
 
-    # This should not be used in controller strong params!
-    def negatable_scalar_params
-      @negatable_scalar_params ||= scalar_params - %i[search in]
-    end
-
-    # This should not be used in controller strong params!
-    def negatable_array_params
-      @negatable_array_params ||= array_params.keys.append(:iids)
-    end
-
-    # This should not be used in controller strong params!
-    def negatable_params
-      @negatable_params ||= negatable_scalar_params + negatable_array_params
-    end
-
     def valid_params
       @valid_params ||= scalar_params + [array_params.merge(or: {}, not: {})]
     end
+  end
+
+  def initialize(current_user, params = {})
+    @current_user = current_user
+    @original_params = params
+    @params = params_class.new(params, current_user, klass)
   end
 
   def params_class
@@ -110,18 +102,14 @@ class IssuableFinder
     raise NotImplementedError
   end
 
-  def initialize(current_user, params = {})
-    @current_user = current_user
-    @original_params = params
-    @params = params_class.new(params, current_user, klass)
-  end
-
   def execute
     items = init_collection
     items = filter_items(items)
 
     # Let's see if we have to negate anything
     items = filter_negated_items(items) if should_filter_negated_args?
+
+    items = by_label(items)
 
     # This has to be last as we use a CTE as an optimization fence
     # https://www.postgresql.org/docs/current/static/queries-with.html
@@ -144,7 +132,6 @@ class IssuableFinder
     items = by_iids(items)
     items = by_milestone(items)
     items = by_release(items)
-    items = by_label(items)
     items = by_my_reaction_emoji(items)
     items = by_crm_contact(items)
     items = by_subscribed(items)
@@ -156,7 +143,6 @@ class IssuableFinder
     not_params.present? && not_params.values.any?
   end
 
-  # Negates all params found in `negatable_params`
   def filter_negated_items(items)
     items = by_negated_milestone(items)
     items = by_negated_release(items)
@@ -405,16 +391,37 @@ class IssuableFinder
   def sort(items)
     # Ensure we always have an explicit sort order (instead of inheriting
     # multiple orders when combining ActiveRecord::Relation objects).
-    if params[:sort]
-      items.sort_by_attribute(
-        params[:sort],
-        excluded_labels: label_filter.label_names_excluded_from_priority_sort
-      )
-    else
-      items.reorder(id: :desc)
+    return items.reorder(id: :desc) unless params[:sort]
+
+    if relative_position_sort? && items.respond_to?(:order_by_relative_position)
+      return items.order_by_relative_position(positioning_root, walk_positions_index: !selective_label_filter?)
     end
+
+    items.sort_by_attribute(
+      params[:sort],
+      excluded_labels: label_filter.label_names_excluded_from_priority_sort
+    )
   end
   # rubocop: enable CodeReuse/ActiveRecord
+
+  def relative_position_sort?
+    %w[relative_position relative_position_asc].include?(params[:sort].to_s)
+  end
+
+  # A negated label is a broad anti-join, not selective, so it is intentionally
+  # excluded here and kept on the index-walk path; only AND/OR filters are selective.
+  def selective_label_filter?
+    params[:label_name].present? || params.dig(:or, :label_name).present?
+  end
+
+  # Project-first to match params.parent (project || group) when both ids are set.
+  def positioning_root
+    if params.project?
+      params.project&.project_namespace&.work_item_positioning_root
+    elsif params.group?
+      params.group&.work_item_positioning_root
+    end
+  end
 
   def by_author(items)
     Issuables::AuthorFilter.new(
@@ -445,7 +452,42 @@ class IssuableFinder
   # rubocop: enable CodeReuse/ActiveRecord
 
   def by_label(items)
+    if use_cte_for_label_filter? && !items.null_relation?
+      cte = Gitlab::SQL::CTE.new(:filtered_issuables, items)
+
+      items = klass.with(cte.to_arel).from(cte.alias_to(klass.arel_table)) # rubocop: disable CodeReuse/ActiveRecord -- the CTE fence has to be built here, a scope cannot replace the relation's FROM clause
+    end
+
     label_filter.filter(items)
+  end
+
+  def use_cte_for_label_filter?
+    return false unless params[:label_name].present?
+    return false if params.parent.present?
+    return false unless bounded_by_user_filter?
+
+    cte_safe_query?
+  end
+  strong_memoize_attr :use_cte_for_label_filter?
+
+  def cte_safe_query?
+    GROUPED_SORTS.none? { |sort| params[:sort].to_s.include?(sort) }
+  end
+
+  def bounded_by_user_filter?
+    bounding_user_params.any? { |name| specific_user_filter?(name) }
+  end
+
+  def bounding_user_params
+    %i[assignee_id assignee_username author_id author_username]
+  end
+
+  def specific_user_filter?(name)
+    value = params[name]
+
+    return false if value.blank?
+
+    Array.wrap(value).none? { |entry| entry.to_s.downcase.in?([Params::FILTER_NONE, Params::FILTER_ANY]) }
   end
 
   def label_filter
@@ -482,7 +524,14 @@ class IssuableFinder
   def by_negated_milestone(items)
     return items unless not_params.milestones?
 
-    if not_params.filter_by_upcoming_milestone?
+    # Only the wildcard is matched: a negated milestone title of None or Any stays a title.
+    negated_wildcard = not_params[:milestone_wildcard_id].to_s.downcase
+
+    if negated_wildcard == Params::FILTER_NONE
+      items.any_milestone
+    elsif negated_wildcard == Params::FILTER_ANY
+      items.where(milestone_id: nil)
+    elsif not_params.filter_by_upcoming_milestone?
       items.joins(:milestone)
            .merge(Milestone.not_upcoming(legacy_filtering_logic: use_legacy_milestone_filtering?))
     elsif not_params.filter_by_started_milestone?
@@ -557,7 +606,7 @@ class IssuableFinder
   def by_subscribed(items)
     return items unless current_user
 
-    case params[:subscribed]
+    case params[:subscribed]&.to_sym
     when :explicitly_subscribed
       items.explicitly_subscribed(current_user)
     when :explicitly_unsubscribed

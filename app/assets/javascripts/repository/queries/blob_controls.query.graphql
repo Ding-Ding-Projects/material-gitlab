@@ -1,3 +1,4 @@
+# @feature_category: source_code_management
 query getBlobControls($projectPath: ID!, $filePath: String!, $ref: String!, $refType: RefType) {
   project(fullPath: $projectPath) {
     __typename
@@ -18,7 +19,6 @@ query getBlobControls($projectPath: ID!, $filePath: String!, $ref: String!, $ref
           __typename
           id
           name
-          blamePath
           permalinkPath
           storedExternally
           externalStorage

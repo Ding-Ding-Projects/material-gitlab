@@ -100,11 +100,6 @@ export default {
     },
   },
   modalId: 'group-scanners-projects-modal',
-  i18n: {
-    title: s__('SecurityConfiguration|Projects'),
-    viewProject: s__('SecurityConfiguration|View project'),
-    noProjects: s__('SecurityConfiguration|No projects found'),
-  },
 };
 </script>
 
@@ -112,7 +107,7 @@ export default {
   <gl-modal
     :modal-id="$options.modalId"
     :visible="visible"
-    :title="title || $options.i18n.title"
+    :title="title || s__('SecurityConfiguration|Projects')"
     header-class="gl-mx-5 gl-px-0 gl-py-5 gl-divide-x-0 !gl-border-b !gl-border-subtle"
     footer-class="gl-mx-5 gl-px-0 gl-py-5 gl-divide-x-0 !gl-border-t !gl-border-subtle"
     :hide-footer="!hasPagination"
@@ -120,7 +115,7 @@ export default {
   >
     <gl-loading-icon v-if="isLoading" size="lg" />
     <p v-else-if="!projects.length" class="gl-my-4 gl-text-center gl-text-subtle">
-      {{ $options.i18n.noProjects }}
+      {{ s__('SecurityConfiguration|No projects found') }}
     </p>
     <template v-else>
       <ul
@@ -137,7 +132,7 @@ export default {
             target="_blank"
             class="gl-flex gl-shrink-0 gl-items-center gl-gap-2 gl-whitespace-nowrap"
           >
-            {{ $options.i18n.viewProject }}
+            {{ s__('SecurityConfiguration|View project') }}
             <gl-icon name="external-link" :size="12" />
           </gl-link>
         </li>

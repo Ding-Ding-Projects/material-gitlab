@@ -69,9 +69,9 @@ module Ci
       access = ::Gitlab::UserAccess.new(user, container: project)
 
       if tag
-        !access.can_create_tag?(ref)
+        !access.can_run_pipeline_on_tag?(ref)
       else
-        !access.can_update_branch?(ref)
+        !access.can_manage_pipeline_on_branch?(ref)
       end
     end
   end

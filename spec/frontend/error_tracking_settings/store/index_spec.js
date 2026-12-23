@@ -1,9 +1,9 @@
 import { createTestingPinia } from '@pinia/testing';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { TEST_HOST } from 'helpers/test_constants';
 import { useErrorTrackingSettings } from '~/error_tracking_settings/store';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { refreshCurrentPage } from '~/lib/utils/url_utility';
 import {
   initialEmptyState,
@@ -42,48 +42,72 @@ describe('error_tracking_settings store', () => {
 
   describe('getters', () => {
     describe('hasProjects', () => {
-      it('reflects when no projects exist', () => {
-        expect(store.hasProjects).toBe(false);
+      describe('when no projects exist', () => {
+        it('returns false', () => {
+          expect(store.hasProjects).toBe(false);
+        });
       });
 
-      it('reflects when projects exist', () => {
-        store.projects = projectList;
+      describe('when projects exist', () => {
+        beforeEach(() => {
+          store.projects = projectList;
+        });
 
-        expect(store.hasProjects).toBe(true);
+        it('returns true', () => {
+          expect(store.hasProjects).toBe(true);
+        });
       });
     });
 
     describe('isProjectInvalid', () => {
-      it('is false when a project is valid', () => {
-        store.projects = projectList;
-        [store.selectedProject] = projectList;
+      describe('when a project is valid', () => {
+        beforeEach(() => {
+          store.projects = projectList;
+          [store.selectedProject] = projectList;
+        });
 
-        expect(store.isProjectInvalid).toBe(false);
+        it('is false', () => {
+          expect(store.isProjectInvalid).toBe(false);
+        });
       });
 
-      it('is true when a project is invalid', () => {
-        store.projects = projectList;
-        store.selectedProject = staleProject;
+      describe('when a project is invalid', () => {
+        beforeEach(() => {
+          store.projects = projectList;
+          store.selectedProject = staleProject;
+        });
 
-        expect(store.isProjectInvalid).toBe(true);
+        it('is true', () => {
+          expect(store.isProjectInvalid).toBe(true);
+        });
       });
     });
 
     describe('dropdownLabel', () => {
-      it('displays correctly when there are no projects available', () => {
-        expect(store.dropdownLabel).toBe('No projects available');
+      describe('when there are no projects available', () => {
+        it('displays correctly', () => {
+          expect(store.dropdownLabel).toBe('No projects available');
+        });
       });
 
-      it('displays correctly when a project is selected', () => {
-        [store.selectedProject] = projectList;
+      describe('when a project is selected', () => {
+        beforeEach(() => {
+          [store.selectedProject] = projectList;
+        });
 
-        expect(store.dropdownLabel).toBe('organizationName | slug');
+        it('displays correctly', () => {
+          expect(store.dropdownLabel).toBe('organizationName | slug');
+        });
       });
 
-      it('displays correctly when no project is selected', () => {
-        store.projects = projectList;
+      describe('when no project is selected', () => {
+        beforeEach(() => {
+          store.projects = projectList;
+        });
 
-        expect(store.dropdownLabel).toBe('Select project');
+        it('displays correctly', () => {
+          expect(store.dropdownLabel).toBe('Select project');
+        });
       });
     });
 
@@ -106,18 +130,24 @@ describe('error_tracking_settings store', () => {
     });
 
     describe('projectSelectionLabel', () => {
-      it('shows the correct message when the token is empty', () => {
-        expect(store.projectSelectionLabel).toBe(
-          'To enable project selection, enter a valid Auth Token.',
-        );
+      describe('when the token is empty', () => {
+        it('shows the correct message', () => {
+          expect(store.projectSelectionLabel).toBe(
+            'To enable project selection, enter a valid Auth Token.',
+          );
+        });
       });
 
-      it('shows the correct message when token exists', () => {
-        store.token = 'test-token';
+      describe('when token exists', () => {
+        beforeEach(() => {
+          store.token = 'test-token';
+        });
 
-        expect(store.projectSelectionLabel).toBe(
-          'Click Connect to reestablish the connection to Sentry and activate the dropdown.',
-        );
+        it('shows the correct message', () => {
+          expect(store.projectSelectionLabel).toBe(
+            'Click Connect to reestablish the connection to Sentry and activate the dropdown.',
+          );
+        });
       });
     });
   });
@@ -193,15 +223,19 @@ describe('error_tracking_settings store', () => {
       expect(store.isLoadingProjects).toBe(true);
     });
 
-    it('resets connect flags when starting a new request', () => {
-      axiosMock.onGet(TEST_HOST).reply(() => new Promise(() => {}));
-      store.connectSuccessful = true;
-      store.connectError = true;
+    describe('when starting a new request', () => {
+      beforeEach(() => {
+        axiosMock.onGet(TEST_HOST).reply(() => new Promise(() => {}));
+        store.connectSuccessful = true;
+        store.connectError = true;
 
-      store.fetchProjects();
+        store.fetchProjects();
+      });
 
-      expect(store.connectSuccessful).toBe(false);
-      expect(store.connectError).toBe(false);
+      it('resets connect flags', () => {
+        expect(store.connectSuccessful).toBe(false);
+        expect(store.connectError).toBe(false);
+      });
     });
   });
 
@@ -244,26 +278,34 @@ describe('error_tracking_settings store', () => {
       expect(store.integrated).toBe(payload);
     });
 
-    it('resets the connect success flag when updating the api host', () => {
-      store.connectSuccessful = true;
-      store.connectError = true;
+    describe('when updating the api host', () => {
+      beforeEach(() => {
+        store.connectSuccessful = true;
+        store.connectError = true;
 
-      store.updateApiHost('new-host');
+        store.updateApiHost('new-host');
+      });
 
-      expect(store.apiHost).toBe('new-host');
-      expect(store.connectSuccessful).toBe(false);
-      expect(store.connectError).toBe(false);
+      it('resets the connect success flag', () => {
+        expect(store.apiHost).toBe('new-host');
+        expect(store.connectSuccessful).toBe(false);
+        expect(store.connectError).toBe(false);
+      });
     });
 
-    it('resets the connect success flag when updating the token', () => {
-      store.connectSuccessful = true;
-      store.connectError = true;
+    describe('when updating the token', () => {
+      beforeEach(() => {
+        store.connectSuccessful = true;
+        store.connectError = true;
 
-      store.updateToken('new-token');
+        store.updateToken('new-token');
+      });
 
-      expect(store.token).toBe('new-token');
-      expect(store.connectSuccessful).toBe(false);
-      expect(store.connectError).toBe(false);
+      it('resets the connect success flag', () => {
+        expect(store.token).toBe('new-token');
+        expect(store.connectSuccessful).toBe(false);
+        expect(store.connectError).toBe(false);
+      });
     });
   });
 });

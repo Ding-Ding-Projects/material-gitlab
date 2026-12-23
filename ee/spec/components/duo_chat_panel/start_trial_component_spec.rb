@@ -6,7 +6,7 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
   let(:user_namespace) { build_stubbed(:namespace) }
   let(:user) { build_stubbed(:user, namespace: user_namespace) }
   let(:record) { nil }
-  let(:container) { instance_double(DuoChatPanel::Container, record: record) }
+  let(:container) { instance_double(DuoChatPanel::Container, record: record, root_ancestor: record&.root_ancestor) }
 
   subject(:component) { render_inline(described_class.new(container: container, user: user)) && page }
 
@@ -27,7 +27,7 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
     end
 
     it 'renders the #duo-chat-panel element' do
-      is_expected.to have_selector('#duo-chat-panel.duo-chat-panel')
+      is_expected.to have_css('#duo-chat-panel.duo-chat-panel')
     end
 
     it 'renders the new_trial_path data attribute on the element' do
@@ -57,7 +57,7 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
 
         it 'returns can_start_trial as false without a trial path' do
           is_expected.to have_css('#duo-chat-panel[data-can-start-trial="false"]')
-          is_expected.not_to have_css('#duo-chat-panel[data-new-trial-path]')
+          is_expected.to have_no_css('#duo-chat-panel[data-new-trial-path]')
         end
       end
 
@@ -68,7 +68,7 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
 
         it 'returns can_start_trial as false' do
           is_expected.to have_css('#duo-chat-panel[data-can-start-trial="false"]')
-          is_expected.not_to have_css('#duo-chat-panel[data-new-trial-path]')
+          is_expected.to have_no_css('#duo-chat-panel[data-new-trial-path]')
         end
       end
 
@@ -93,6 +93,10 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
             is_expected.to have_css('#duo-chat-panel[data-can-start-trial="true"]')
             is_expected.to have_css('#duo-chat-panel[data-trial-duration="30"]')
           end
+
+          it 'does not render a buy_credits_path for a personal namespace' do
+            is_expected.to have_no_css('#duo-chat-panel[data-buy-credits-path]')
+          end
         end
 
         context 'when within a project owned by a group' do
@@ -102,6 +106,30 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
             is_expected.to have_css('#duo-chat-panel[data-can-start-trial="true"]')
             is_expected.to have_css('#duo-chat-panel[data-trial-duration="30"]')
           end
+
+          context 'when the user has :edit_billing on the group' do
+            before do
+              allow(Ability).to receive(:allowed?).with(user, :edit_billing, group).and_return(true)
+              allow(::Gitlab::Routing.url_helpers).to receive(:subscription_portal_gitlab_com_purchase_credits_url)
+                .with(group.id).and_return('https://customers.example.com/buy-credits')
+            end
+
+            it 'renders the buy_credits_path' do
+              is_expected.to have_css(
+                '#duo-chat-panel[data-buy-credits-path="https://customers.example.com/buy-credits"]'
+              )
+            end
+          end
+
+          context 'when the user lacks :edit_billing on the group' do
+            before do
+              allow(Ability).to receive(:allowed?).with(user, :edit_billing, group).and_return(false)
+            end
+
+            it 'does not render a buy_credits_path' do
+              is_expected.to have_no_css('#duo-chat-panel[data-buy-credits-path]')
+            end
+          end
         end
 
         context 'when within a group' do
@@ -110,6 +138,30 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
           it 'returns can_start_trial as true' do
             is_expected.to have_css('#duo-chat-panel[data-can-start-trial="true"]')
             is_expected.to have_css('#duo-chat-panel[data-trial-duration="30"]')
+          end
+
+          context 'when the user has :edit_billing on the group' do
+            before do
+              allow(Ability).to receive(:allowed?).with(user, :edit_billing, group).and_return(true)
+              allow(::Gitlab::Routing.url_helpers).to receive(:subscription_portal_gitlab_com_purchase_credits_url)
+                .with(group.id).and_return('https://customers.example.com/buy-credits')
+            end
+
+            it 'renders the buy_credits_path' do
+              is_expected.to have_css(
+                '#duo-chat-panel[data-buy-credits-path="https://customers.example.com/buy-credits"]'
+              )
+            end
+          end
+
+          context 'when the user lacks :edit_billing on the group' do
+            before do
+              allow(Ability).to receive(:allowed?).with(user, :edit_billing, group).and_return(false)
+            end
+
+            it 'does not render a buy_credits_path' do
+              is_expected.to have_no_css('#duo-chat-panel[data-buy-credits-path]')
+            end
           end
         end
 
@@ -166,7 +218,7 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
 
         it 'returns can_start_trial as false without a trial path' do
           is_expected.to have_css('#duo-chat-panel[data-can-start-trial="false"]')
-          is_expected.not_to have_css('#duo-chat-panel[data-new-trial-path]')
+          is_expected.to have_no_css('#duo-chat-panel[data-new-trial-path]')
         end
       end
 
@@ -180,7 +232,33 @@ RSpec.describe DuoChatPanel::StartTrialComponent, :aggregate_failures, feature_c
           is_expected.to have_css('#duo-chat-panel[data-trial-duration="30"]')
           is_expected.to have_css('#duo-chat-panel[data-new-trial-path="/self-managed-trial"]')
         end
+
+        it 'does not render a buy_credits_path on self-managed' do
+          is_expected.to have_no_css('#duo-chat-panel[data-buy-credits-path]')
+        end
+
+        context 'on GitLab Dedicated', :dedicated do
+          it 'returns can_start_trial as false without a trial path' do
+            is_expected.to have_css('#duo-chat-panel[data-can-start-trial="false"]')
+            is_expected.to have_no_css('#duo-chat-panel[data-new-trial-path]')
+          end
+        end
+
+        context 'when the current license is credits-only' do
+          before do
+            license = build_stubbed(:license, plan: 'free')
+            allow(license).to receive(:credits_only?).and_return(true)
+            allow(License).to receive(:current).and_return(license)
+          end
+
+          it 'returns can_start_trial as false without a trial path' do
+            is_expected.to have_css('#duo-chat-panel[data-can-start-trial="false"]')
+            is_expected.to have_no_css('#duo-chat-panel[data-new-trial-path]')
+          end
+        end
       end
     end
   end
+
+  it_behaves_like 'a Duo Chat panel blocked state rendered from the MFE'
 end

@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'Groups > Members > Sort members', :js, feature_category: :groups_and_projects do
   include Features::MembersHelpers
 
-  let(:owner)     { create(:user, name: 'John Doe', created_at: 5.days.ago, last_activity_on: Date.today) }
-  let(:developer) { create(:user, name: 'Mary Jane', created_at: 1.day.ago, last_sign_in_at: 5.days.ago, last_activity_on: Date.today - 5) }
+  let(:owner)     { create(:user, name: 'John Doe', created_at: 5.days.ago, last_activity_on: Date.current) }
+  let(:developer) { create(:user, name: 'Mary Jane', created_at: 1.day.ago, last_sign_in_at: 5.days.ago, last_activity_on: Date.current - 5) }
   let(:group)     { create(:group) }
 
   before do
@@ -19,7 +19,7 @@ RSpec.describe 'Groups > Members > Sort members', :js, feature_category: :groups
   def expect_sort_by(text, sort_direction)
     within_testid('members-sort-dropdown') do
       expect(page).to have_css('button[aria-haspopup="listbox"]', text: text)
-      expect(page).to have_button("Sort direction: #{sort_direction == :asc ? 'Ascending' : 'Descending'}")
+      expect(page).to have_button("Sort direction: #{{ asc: 'Ascending', desc: 'Descending' }.fetch(sort_direction)}")
     end
   end
 

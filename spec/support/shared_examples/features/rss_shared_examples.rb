@@ -35,15 +35,15 @@ end
 RSpec.shared_examples "it has an RSS link without a feed token" do
   it "shows the RSS link without a feed token" do
     expect(page).to have_link 'Subscribe to RSS feed'
-    expect(page).not_to have_link 'Subscribe to RSS feed', href: /feed_token/
+    expect(page).to have_no_link 'Subscribe to RSS feed', href: /feed_token/
   end
 end
 
-RSpec.shared_examples "updates atom feed link" do |type, field_name = 'assignee_id'|
+RSpec.shared_examples "updates atom feed link" do |type, field_name = 'assignee_id', actions_button: 'Actions'|
   it "for #{type}", :js do
     sign_in(user)
     visit path
-    click_button 'Actions', match: :first
+    click_button actions_button, match: :first
 
     link = find_link('Subscribe to RSS feed')
     params = CGI.parse(URI.parse(link[:href]).query)

@@ -18,6 +18,8 @@ module Gitlab
 
         sidekiq_options status_expiration: Gitlab::Import::StuckImportJob::IMPORT_JOBS_EXPIRATION
 
+        concurrency_limit -> { Gitlab::CurrentSettings.import_jobs_concurrency_limit }
+
         sidekiq_retries_exhausted do |msg, e|
           Gitlab::Import::ImportFailureService.track(
             project_id: msg['args'][0],
@@ -27,7 +29,6 @@ module Gitlab
         end
       end
 
-      # project_id - The ID of the GitLab project to import the data into.
       def perform(project_id)
         project = find_project(project_id)
         info(project_id, message: 'starting stage', Labkit::Fields::GL_ORGANIZATION_ID => project&.organization_id)
@@ -41,6 +42,16 @@ module Gitlab
         info(project_id, message: 'stage finished', Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id)
       rescue OAuth2::Error => e
         fail_import_for_non_retryable_error(project_id, e)
+      rescue Bitbucket::Error::InvalidResponse => e
+        fail_import_for_invalid_response(project_id, e)
+      rescue Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError => e
+        Gitlab::Import::ImportFailureService.track(
+          project_id: project_id,
+          exception: StandardError.new("Blocked import URL: #{e.message}"),
+          error_source: self.class.name,
+          fail_import: true,
+          message: 'import failed due to a blocked URL'
+        )
       rescue StandardError => e
         Gitlab::Import::ImportFailureService.track(
           project_id: project_id,
@@ -88,6 +99,40 @@ module Gitlab
         message || exception.message
       rescue JSON::ParserError
         exception.message
+      end
+
+      def fail_import_for_invalid_response(project_id, exception)
+        http_status = exception.http_status
+
+        unless fail_fast_status?(http_status)
+          Gitlab::Import::ImportFailureService.track(
+            project_id: project_id,
+            exception: exception,
+            error_source: self.class.name,
+            fail_import: false,
+            message: 'retrying import due to transient Bitbucket API error',
+            extra_attributes: { http_status_code: http_status }.compact
+          )
+          raise exception
+        end
+
+        Gitlab::Import::ImportFailureService.track(
+          project_id: project_id,
+          exception: exception,
+          error_source: self.class.name,
+          fail_import: true,
+          message: 'import failed due to invalid Bitbucket API response',
+          extra_attributes: { http_status_code: http_status }.compact
+        )
+      end
+
+      # @note Client errors other than 408 and 429 won't fix themselves, so they fail the import.
+      #   A nil status means a non-Hash body, and it retries.
+      def fail_fast_status?(status)
+        return false unless status
+
+        status.between?(400, 499) &&
+          Bitbucket::ExponentialBackoff::RETRYABLE_HTTP_STATUS_CODES.exclude?(status)
       end
 
       def info(project_id, extra = {})

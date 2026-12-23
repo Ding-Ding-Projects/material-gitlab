@@ -8,11 +8,14 @@ RSpec.shared_examples "table validators" do |validator, expected_result|
   let(:structure_file_path) { 'spec/fixtures/structure.sql' }
   let(:inconsistency_type) { validator.to_s }
   let(:connection_class) { class_double(Class, name: 'ActiveRecord::ConnectionAdapters::PostgreSQLAdapter') }
-  # rubocop:disable RSpec/VerifiedDoubleReference
+  # rubocop:disable-next RSpec/VerifiedDoubleReference
   let(:connection) do
     instance_double('connection', class: connection_class, exec_query: database_tables, current_schema: 'public')
   end
-  # rubocop:enable RSpec/VerifiedDoubleReference
+
+  before do
+    allow(connection).to receive(:transaction).and_yield
+  end
 
   let(:schema) { 'public' }
   let(:database) { Gitlab::Schema::Validation::Sources::Database.new(connection) }
@@ -32,6 +35,13 @@ RSpec.shared_examples "table validators" do |validator, expected_result|
         'not_null' => true,
         'data_type' => 'character varying',
         'column_default' => nil
+      },
+      {
+        'table_name' => 'wrong_table',
+        'column_name' => 'id_convert_to_bigint',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => '0'
       },
       {
         'table_name' => 'extra_table',
@@ -74,6 +84,43 @@ RSpec.shared_examples "table validators" do |validator, expected_result|
         'not_null' => true,
         'data_type' => 'bigint',
         'column_default' => 'NOT NULL'
+      },
+      {
+        'table_name' => 'sliding_list_table',
+        'column_name' => 'id',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => nil
+      },
+      {
+        'table_name' => 'sliding_list_table',
+        'column_name' => 'partition',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => '2',
+        'partition_key' => true
+      },
+      {
+        'table_name' => 'wrong_partitioned_table',
+        'column_name' => 'id',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => nil
+      },
+      {
+        'table_name' => 'wrong_partitioned_table',
+        'column_name' => 'partition',
+        'not_null' => true,
+        'data_type' => 'bigint',
+        'column_default' => '2',
+        'partition_key' => true
+      },
+      {
+        'table_name' => 'wrong_partitioned_table',
+        'column_name' => 'name',
+        'not_null' => true,
+        'data_type' => 'text',
+        'column_default' => nil
       }
     ]
   end

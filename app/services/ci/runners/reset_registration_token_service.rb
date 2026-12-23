@@ -11,7 +11,7 @@ module Ci
       end
 
       def execute
-        unless @user.present? && @user.can?(:update_runners_registration_token, scope)
+        unless Ability.allowed?(@user, :update_runners_registration_token, scope)
           return ServiceResponse.error(message: 'user not allowed to update runners registration token')
         end
 

@@ -1,12 +1,13 @@
 <script>
 import { GlButton, GlForm, GlFormInput, GlFormGroup, GlFormRadioGroup } from '@gitlab/ui';
 import { cloneDeep, uniqueId } from 'lodash-es';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { swapArrayItems } from '~/lib/utils/array_utility';
 import { createAlert } from '~/alert';
 import { s__, sprintf } from '~/locale';
 import Tracking from '~/tracking';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
-import { visitUrlWithAlerts, mergeUrlParams } from '~/lib/utils/url_utility';
+import { mergeUrlParams } from '~/lib/utils/url_utility';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { getLabelEventsIdentifiers } from 'ee/analytics/cycle_analytics/utils';
 import createValueStream from '../graphql/create_value_stream.mutation.graphql';
@@ -401,7 +402,7 @@ export default {
       <value-stream-form-content-actions
         class="gl-mt-6"
         :is-loading="isSubmitting"
-        @clickPrimaryAction="onSubmit"
+        @click-primary-action="onSubmit"
       />
     </gl-form>
   </div>

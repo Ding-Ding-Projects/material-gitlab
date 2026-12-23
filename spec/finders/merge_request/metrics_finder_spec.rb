@@ -5,10 +5,13 @@ require 'spec_helper'
 RSpec.describe MergeRequest::MetricsFinder, feature_category: :code_review_workflow do
   let_it_be(:current_user) { create(:user) }
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request_not_merged) { create(:merge_request, :unique_branches, source_project: project) }
+  let_it_be(:merge_request_not_merged) do
+    create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project)
+  end
+
   let_it_be(:merged_at) { Time.new(2020, 5, 1) }
   let_it_be(:merge_request_merged) do
-    create(:merge_request, :unique_branches, :merged, source_project: project).tap do |mr|
+    create(:merge_request, :skip_diff_creation, :unique_branches, :merged, source_project: project).tap do |mr|
       mr.metrics.update!(merged_at: merged_at)
     end
   end

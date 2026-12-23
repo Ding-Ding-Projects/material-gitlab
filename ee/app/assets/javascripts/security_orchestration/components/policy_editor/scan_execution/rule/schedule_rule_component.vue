@@ -6,19 +6,20 @@ import {
   GlAlert,
   GlTooltipDirective as GlTooltip,
 } from '@gitlab/ui';
-import { s__, sprintf } from '~/locale';
-import TimezoneDropdown from '~/vue_shared/components/timezone_dropdown/timezone_dropdown.vue';
+import { n__, s__, sprintf } from '~/locale';
+import { getSelectedOptionsText } from '~/lib/utils/listbox_helpers';
+import TimezoneDropdown from 'ee/security_orchestration/vendor/timezone_dropdown/timezone_dropdown.vue';
 import DurationSelector from 'ee/security_orchestration/components/policy_editor/shared/duration_selector/duration_selector.vue';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import { MONTHLY_DAYS_LABEL, SELECT_DAYS_HEADER, getMonthlyDayOptions } from '../../shared/cadence';
 import { getHostname, slugify, slugifyToArray } from '../../utils';
 import {
   DAYS,
   HOUR_MINUTE_LIST,
-  CRON_DEFAULT_TIME,
-  CRON_DEFAULT_DAY,
   setCronTime,
   parseCronTime,
-  isCronDaily,
+  getCronPeriod,
+  isCronRuleModeSupported,
 } from '../lib';
 import {
   AGENT_KEY,
@@ -28,8 +29,8 @@ import {
   SCAN_EXECUTION_RULE_SCOPE_AGENT_KEY,
   SCAN_EXECUTION_RULE_PERIOD_TYPE,
   SCAN_EXECUTION_RULES_SCHEDULE_KEY,
-  SCAN_EXECUTION_RULE_PERIOD_DAILY_KEY,
   SCAN_EXECUTION_RULE_PERIOD_WEEKLY_KEY,
+  SCAN_EXECUTION_RULE_PERIOD_MONTHLY_KEY,
 } from '../constants';
 import { TIME_UNITS } from '../../shared/duration_selector/constants';
 import BaseRuleComponent from './base_rule_component.vue';
@@ -37,28 +38,14 @@ import BaseRuleComponent from './base_rule_component.vue';
 export default {
   DAYS,
   HOUR_MINUTE_LIST,
-  SCAN_EXECUTION_RULE_PERIOD_DAILY_KEY,
+  monthlyDayOptions: getMonthlyDayOptions(),
   SCAN_EXECUTION_RULE_PERIOD_TYPE,
-  SCAN_EXECUTION_RULE_PERIOD_WEEKLY_KEY,
   SCAN_EXECUTION_RULE_SCOPE_TYPE,
   SCAN_EXECUTION_RULES_SCHEDULE_KEY,
   TIME_UNITS,
   i18n: {
-    schedulePeriod: s__(
-      'ScanExecutionPolicy|at the following times: %{period} %{days} around %{time} %{timezone}, run for: %{duration}, %{timezoneLabel}',
-    ),
-    selectedAgentsPlaceholder: s__('ScanExecutionPolicy|Select agent'),
-    selectedNamespacesPlaceholder: s__('ScanExecutionPolicy|Select namespaces'),
-    namespaceLabel: s__('ScanExecutionPolicy|in namespaces'),
-    branchTimezoneHeader: s__('ScanExecutionPolicy|Select timezone'),
-    kubernetesTimezoneHeader: s__("ScanExecutionPolicy|Kubernetes agent's timezone"),
-    kubernetesTimezoneLabel: s__('ScanExecutionPolicy|on the Kubernetes agent pod'),
-    branchTimezoneLabel: s__('ScanExecutionPolicy|on %{hostname}'),
-    agentTimezoneTooltipText: s__("ScanExecutionPolicy|Kubernetes agent's timezone"),
-    branchTimezoneTooltipText: s__("ScanExecutionPolicy|%{hostname}'s timezone"),
-    timeWindowWarning: s__(
-      'ScanExecutionPolicy|A time window is not set. Setting a time window helps distribute scheduled scans and reduces the load on runner infrastructure. We recommend a time window of at least 6 hours.',
-    ),
+    monthlyDaysLabel: MONTHLY_DAYS_LABEL,
+    monthlyDaysHeader: SELECT_DAYS_HEADER,
   },
   name: 'ScheduleRuleComponent',
   components: {
@@ -83,20 +70,21 @@ export default {
   },
   emits: ['changed'],
   data() {
+    const { time, day, dayIndex, timeIndex, daysOfMonth } = parseCronTime(this.initRule.cadence);
+
     return {
-      selectedTime: parseCronTime(this.initRule.cadence).time,
-      selectedDay: parseCronTime(this.initRule.cadence).day,
-      selectedDayIndex: parseCronTime(this.initRule.cadence).dayIndex,
-      selectedTimeIndex: parseCronTime(this.initRule.cadence).timeIndex,
+      selectedTime: time,
+      selectedDay: day,
+      selectedDayIndex: dayIndex,
+      selectedTimeIndex: timeIndex,
+      selectedDaysOfMonth: daysOfMonth.length ? daysOfMonth : [1],
       cronString: this.initRule.cadence,
       agent: Object.keys(this.initRule.agents || {})[0] || DEFAULT_AGENT_NAME,
       selectedScope:
         AGENT_KEY in this.initRule
           ? SCAN_EXECUTION_RULE_SCOPE_AGENT_KEY
           : SCAN_EXECUTION_RULE_SCOPE_BRANCH_KEY,
-      selectedPeriod: isCronDaily(this.initRule.cadence)
-        ? SCAN_EXECUTION_RULE_PERIOD_DAILY_KEY
-        : SCAN_EXECUTION_RULE_PERIOD_WEEKLY_KEY,
+      selectedPeriod: getCronPeriod(this.initRule.cadence),
     };
   },
   computed: {
@@ -106,8 +94,34 @@ export default {
     isBranchScope() {
       return this.selectedScope === SCAN_EXECUTION_RULE_SCOPE_BRANCH_KEY;
     },
-    isCronDaily() {
-      return this.selectedPeriod === SCAN_EXECUTION_RULE_PERIOD_DAILY_KEY;
+    isWeekly() {
+      return this.selectedPeriod === SCAN_EXECUTION_RULE_PERIOD_WEEKLY_KEY;
+    },
+    isUnsupportedCadence() {
+      return Boolean(this.initRule.cadence) && !isCronRuleModeSupported(this.initRule.cadence);
+    },
+    periodMessage() {
+      return this.isUnsupportedCadence
+        ? s__(
+            'ScanExecutionPolicy|on the cron schedule %{cadence} %{timezone}, run for: %{duration}, %{timezoneLabel}',
+          )
+        : s__(
+            'ScanExecutionPolicy|at the following times: %{period} %{days} around %{time} %{timezone}, run for: %{duration}, %{timezoneLabel}',
+          );
+    },
+    isMonthly() {
+      return this.selectedPeriod === SCAN_EXECUTION_RULE_PERIOD_MONTHLY_KEY;
+    },
+    monthlyDaysToggleText() {
+      return getSelectedOptionsText({
+        options: this.$options.monthlyDayOptions,
+        selected: this.selectedDaysOfMonth,
+        placeholder: this.$options.i18n.monthlyDaysHeader,
+        maxOptionsShown: 2,
+      });
+    },
+    monthlyDaysMessage() {
+      return n__('day of the month', 'days of the month', this.selectedDaysOfMonth.length);
     },
     nameSpacesToAdd() {
       return (this.initRule.agents?.[this.agent]?.namespaces || []).join(',') || '';
@@ -123,18 +137,18 @@ export default {
     },
     timezoneHeader() {
       return this.isBranchScope
-        ? this.$options.i18n.branchTimezoneHeader
-        : this.$options.i18n.kubernetesTimezoneHeader;
+        ? s__('ScanExecutionPolicy|Select timezone')
+        : s__("ScanExecutionPolicy|Kubernetes agent's timezone");
     },
     timezoneLabel() {
       return this.isBranchScope
-        ? sprintf(this.$options.i18n.branchTimezoneLabel, { hostname: this.hostname })
-        : this.$options.i18n.kubernetesTimezoneLabel;
+        ? sprintf(s__('ScanExecutionPolicy|on %{hostname}'), { hostname: this.hostname })
+        : s__('ScanExecutionPolicy|on the Kubernetes agent pod');
     },
     timezoneTooltipText() {
       return this.isBranchScope
-        ? sprintf(this.$options.i18n.branchTimezoneTooltipText, { hostname: this.hostname })
-        : this.$options.i18n.agentTimezoneTooltipText;
+        ? sprintf(s__("ScanExecutionPolicy|%{hostname}'s timezone"), { hostname: this.hostname })
+        : s__("ScanExecutionPolicy|Kubernetes agent's timezone");
     },
     showTimeWindowWarning() {
       return !this.initRule.time_window?.value;
@@ -160,30 +174,47 @@ export default {
       this.updateNamespaces('');
       this.agent = Object.keys(this.initRule.agents || {})[0] || DEFAULT_AGENT_NAME;
     },
-    resetTime() {
-      this.selectedTimeIndex = 0;
-      this.selectedTime = HOUR_MINUTE_LIST[this.selectedTimeIndex];
-      this.selectedDayIndex = 0;
+    resetDays() {
+      // String, because the weekday listbox matches its option values strictly.
+      this.selectedDayIndex = '0';
       this.selectedDay = DAYS[this.selectedDayIndex];
+      this.selectedDaysOfMonth = [1];
     },
     setPeriodSelected(key) {
       this.selectedPeriod = key;
-      this.cronString = this.isCronDaily ? CRON_DEFAULT_TIME : CRON_DEFAULT_DAY;
-      this.resetTime();
-      this.triggerChanged({ cadence: this.cronString });
+      this.resetDays();
+      this.setCronString();
     },
     setTimeSelected(key) {
       this.selectedTime = HOUR_MINUTE_LIST[key];
       this.selectedTimeIndex = key;
-      this.setCronString({ time: key, day: this.selectedDayIndex });
+      this.setCronString();
     },
     setDaySelected(key) {
       this.selectedDay = DAYS[key];
       this.selectedDayIndex = key;
-      this.setCronString({ time: this.selectedTimeIndex, day: key });
+      this.setCronString();
     },
-    setCronString({ day, time }) {
-      this.cronString = setCronTime({ time, day });
+    handleMonthlyDaysInput(days) {
+      // Unchecking the last day would emit [], which setCronTime renders as a
+      // daily cadence. Keep the previous selection instead of silently changing
+      // the schedule the user built.
+      if (!days.length) return;
+
+      this.selectedDaysOfMonth = days;
+      this.setCronString();
+    },
+    setCronString() {
+      const time = this.selectedTimeIndex;
+
+      if (this.isMonthly) {
+        this.cronString = setCronTime({ time, daysOfMonth: this.selectedDaysOfMonth });
+      } else if (this.isWeekly) {
+        this.cronString = setCronTime({ time, day: this.selectedDayIndex });
+      } else {
+        this.cronString = setCronTime({ time });
+      }
+
       this.triggerChanged({ cadence: this.cronString });
     },
     setScopeSelected(key) {
@@ -224,7 +255,11 @@ export default {
 <template>
   <div>
     <gl-alert v-if="showTimeWindowWarning" variant="warning" :dismissible="false" class="gl-mb-5">
-      {{ $options.i18n.timeWindowWarning }}
+      {{
+        s__(
+          'ScanExecutionPolicy|A time window is not set. Setting a time window helps distribute scheduled scans and reduces the load on runner infrastructure. We recommend a time window of at least 6 hours.',
+        )
+      }}
     </gl-alert>
     <base-rule-component
       :default-selected-rule="$options.SCAN_EXECUTION_RULES_SCHEDULE_KEY"
@@ -247,7 +282,7 @@ export default {
           v-if="!isBranchScope"
           class="gl-max-w-34"
           :value="agent"
-          :placeholder="$options.i18n.selectedAgentsPlaceholder"
+          :placeholder="s__('ScanExecutionPolicy|Select agent')"
           data-testid="pipeline-rule-agent"
           @update="updateAgent"
         />
@@ -255,14 +290,14 @@ export default {
 
       <template #namespaces>
         <template v-if="!isBranchScope">
-          <span>{{ $options.i18n.namespaceLabel }}</span>
+          <span>{{ s__('ScanExecutionPolicy|in namespaces') }}</span>
         </template>
 
         <gl-form-input
           v-if="!isBranchScope"
           class="gl-max-w-34"
           :value="nameSpacesToAdd"
-          :placeholder="$options.i18n.selectedNamespacesPlaceholder"
+          :placeholder="s__('ScanExecutionPolicy|Select namespaces')"
           data-testid="pipeline-rule-namespaces"
           @update="updateNamespaces"
         />
@@ -270,7 +305,11 @@ export default {
 
       <template #period>
         <span class="gl-flex gl-flex-wrap gl-items-center gl-gap-3">
-          <gl-sprintf :message="$options.i18n.schedulePeriod">
+          <gl-sprintf :message="periodMessage">
+            <template #cadence>
+              <code data-testid="raw-cadence">{{ initRule.cadence }}</code>
+            </template>
+
             <template #period>
               <gl-collapsible-listbox
                 data-testid="rule-component-period"
@@ -283,13 +322,26 @@ export default {
 
             <template #days>
               <gl-collapsible-listbox
-                v-if="!isCronDaily"
+                v-if="isWeekly"
                 data-testid="rule-component-day"
                 :items="convertToListboxItems($options.DAYS)"
                 :selected="selectedDayIndex"
                 :toggle-text="selectedDay"
                 @select="setDaySelected"
               />
+              <span v-else-if="isMonthly" class="gl-inline-flex gl-items-center gl-gap-3">
+                <gl-collapsible-listbox
+                  multiple
+                  data-testid="rule-component-monthly-days"
+                  :aria-label="$options.i18n.monthlyDaysLabel"
+                  :header-text="$options.i18n.monthlyDaysHeader"
+                  :items="$options.monthlyDayOptions"
+                  :selected="selectedDaysOfMonth"
+                  :toggle-text="monthlyDaysToggleText"
+                  @select="handleMonthlyDaysInput"
+                />
+                {{ monthlyDaysMessage }}
+              </span>
             </template>
 
             <template #time>
@@ -308,7 +360,7 @@ export default {
 
             <template #timezone>
               <timezone-dropdown
-                v-gl-tooltip.right.viewport
+                v-gl-tooltip.right
                 class="gl-max-w-26"
                 :header-text="timezoneHeader"
                 :value="timezone"

@@ -53,17 +53,6 @@ export const invalidPolicyActions = {
   actions: [{ scan: 'invalid', id: actionId }],
 };
 
-export const RUNNER_TAG_LIST_MOCK = [
-  {
-    id: 'gid://gitlab/Ci::Runner/1',
-    tagList: ['macos', 'linux', 'docker'],
-  },
-  {
-    id: 'gid://gitlab/Ci::Runner/2',
-    tagList: ['backup', 'linux', 'development'],
-  },
-];
-
 export const APPROVAL_POLICY_DEFAULT_POLICY = {
   type: APPROVAL_POLICY_TYPE,
   name: '',
@@ -106,6 +95,7 @@ export const SCAN_EXECUTION_DEFAULT_POLICY = {
       id: 'action_0',
       scan: 'secret_detection',
       template: 'latest',
+      scan_settings: { ignore_default_before_after_script: true },
       variables: { SECURE_ENABLE_LOCAL_CONFIGURATION: 'false' },
     },
   ],

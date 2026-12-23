@@ -6,6 +6,7 @@ import {
   GlLoadingIcon,
   GlAlert,
   GlButton,
+  GlAvatarLink,
 } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
@@ -139,6 +140,14 @@ describe('PendingMembersApp', () => {
 
     it('render badge for approved invited member', () => {
       expect(wrapper.findAllComponents(GlBadge)).toHaveLength(1);
+    });
+
+    it('links each member avatar to the user `webPath`', () => {
+      const hrefs = findPendingMembers().wrappers.map((member) =>
+        member.findComponent(GlAvatarLink).attributes('href'),
+      );
+
+      expect(hrefs).toEqual([undefined, '/pending_3', '/pending_4']);
     });
   });
 

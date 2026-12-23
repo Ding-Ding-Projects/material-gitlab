@@ -23,8 +23,9 @@ describe('SnoozeTimePicker', () => {
   const getPredefinedSnoozingOption = (index) =>
     findSnoozeDropdown().props('items')[0].items[index];
 
-  const createComponent = () => {
+  const createComponent = (props = {}) => {
     wrapper = shallowMountExtended(SnoozeTimePicker, {
+      propsData: props,
       provide: {
         currentTime: mockCurrentTime,
       },
@@ -33,6 +34,12 @@ describe('SnoozeTimePicker', () => {
       },
     });
   };
+
+  it('renders the dropdown toggle as a tertiary button', () => {
+    createComponent();
+
+    expect(findSnoozeDropdown().props('category')).toBe('tertiary');
+  });
 
   it('renders the snoozing options', () => {
     createComponent();
@@ -69,25 +76,33 @@ describe('SnoozeTimePicker', () => {
     ]);
   });
 
-  it.each`
+  describe.each`
     index | expectedDate                  | expectedTrackingLabel
     ${0}  | ${'2024-12-18T14:24:00.000Z'} | ${'snooze_for_one_hour'}
     ${1}  | ${'2024-12-18T17:24:00.000Z'} | ${'snooze_until_later_today'}
     ${2}  | ${'2024-12-19T08:00:00.000Z'} | ${'snooze_until_tomorrow'}
     ${3}  | ${'2024-12-23T08:00:00.000Z'} | ${'snooze_until_next_week'}
   `(
-    'triggers the snooze action with snoozeUntil = $expectedDate when clicking option #$index',
+    'when clicking option #$index (snoozeUntil = $expectedDate)',
     ({ index, expectedDate, expectedTrackingLabel }) => {
-      createComponent();
-      const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
-      getPredefinedSnoozingOption(index).action();
+      let trackingSpy;
 
-      expect(wrapper.emitted()['snooze-until'][0]).toEqual([new Date(expectedDate)]);
-      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_todo_item_action', {
-        label: expectedTrackingLabel,
+      beforeEach(() => {
+        createComponent();
+        trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+        getPredefinedSnoozingOption(index).action();
       });
 
-      unmockTracking();
+      afterEach(() => {
+        unmockTracking();
+      });
+
+      it('triggers the snooze action', () => {
+        expect(wrapper.emitted('snooze-until')[0]).toEqual([new Date(expectedDate)]);
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_todo_item_action', {
+          label: expectedTrackingLabel,
+        });
+      });
     },
   );
 
@@ -104,14 +119,16 @@ describe('SnoozeTimePicker', () => {
     });
   });
 
-  it('opens the custom snooze todo modal when clicking on the `Until a specific time and date` option', () => {
-    createComponent();
+  describe('when clicking on the `Until a specific time and date` option', () => {
+    it('opens the custom snooze todo modal', () => {
+      createComponent();
 
-    expect(SnoozeTodoModalStub.methods.show).not.toHaveBeenCalled();
+      expect(SnoozeTodoModalStub.methods.show).not.toHaveBeenCalled();
 
-    findSnoozeDropdown().props('items')[1].items[0].action();
+      findSnoozeDropdown().props('items')[1].items[0].action();
 
-    expect(SnoozeTodoModalStub.methods.show).toHaveBeenCalled();
+      expect(SnoozeTodoModalStub.methods.show).toHaveBeenCalled();
+    });
   });
 
   it('attaches a tooltip to the dropdown toggle', () => {
@@ -122,7 +139,7 @@ describe('SnoozeTimePicker', () => {
     expect(tooltip.text()).toBe('Snooze...');
   });
 
-  it('only shows the tooltip when the dropdown is closed', async () => {
+  it('shows the tooltip only if the dropdown is closed', async () => {
     createComponent({ props: { isSnoozed: false, isPending: true } });
     findSnoozeDropdown().vm.$emit('shown');
     await nextTick();

@@ -138,7 +138,7 @@ export default class BurnChartData {
   }
 
   filterAndSummarizeBurndownEvents(filter) {
-    const issues = this.events.filter(filter);
+    const issues = this.events.filter((event) => filter(event));
 
     return {
       count: issues.length,

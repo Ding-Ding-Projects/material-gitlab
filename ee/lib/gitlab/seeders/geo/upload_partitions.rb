@@ -39,8 +39,6 @@ module Gitlab
             :seed_organization_detail],
           ['Appearance (appearance_uploads)', 'Appearance', :seed_appearance],
           ['AbuseReport (abuse_report_uploads)', 'AbuseReport', :seed_abuse_report],
-          ['Ai::VectorizableFile (ai_vectorizable_file_uploads)', 'Ai::VectorizableFile',
-            :seed_ai_vectorizable_file],
           ['AlertManagement::MetricImage (alert_management_alert_metric_image_uploads)',
             'AlertManagement::MetricImage', :seed_alert_metric_image],
           ['IssuableMetricImage (issuable_metric_image_uploads)', 'IssuableMetricImage',
@@ -157,7 +155,7 @@ module Gitlab
           appearance.save!
         end
 
-        # These two models live on the main database and mount their file field
+        # AbuseReport lives on the main database and mounts its file field
         # directly, unlike the metric-image family below, which needs the
         # object-storage workaround.
 
@@ -167,12 +165,6 @@ module Gitlab
           report.message = "#{SEED_MARKER} abuse report"
           report.screenshot = png
           report.save!
-        end
-
-        def seed_ai_vectorizable_file
-          file = ::Ai::VectorizableFile.new(name: "#{SEED_MARKER}-file.txt", project: project)
-          file.file = image
-          file.save!
         end
 
         # AlertManagement::MetricImage and IssuableMetricImage default to object

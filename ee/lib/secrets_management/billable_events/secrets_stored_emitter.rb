@@ -18,10 +18,12 @@ module SecretsManagement
       end
 
       def emit!
-        return unless feature_enabled?
+        return unless licensed?
+        return if enrollment_suppresses_billing?
+        return if Entitlement.access_override_for?(Entitlement.root_namespace_for(root_namespace))
         return if quantity == 0
 
-        ::Gitlab::BillingEvents::Client.track_billing_event(
+        ::Gitlab::BillingEvents::Client.track_billing_snapshot(
           event_type: EVENT_TYPE,
           category: self.class.name,
           unit_of_measure: UNIT_OF_MEASURE,
@@ -39,12 +41,16 @@ module SecretsManagement
 
       attr_reader :root_namespace
 
-      def feature_enabled?
-        ::Feature.enabled?(
-          :secrets_manager_emit_secret_stored_events,
-          root_namespace,
-          type: :gitlab_com_derisk
-        )
+      def licensed?
+        root_namespace.licensed_feature_available?(Availability::LICENSED_FEATURE)
+      end
+
+      def enrollment_suppresses_billing?
+        if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+          NamespaceEnrollment.opted_out?(root_namespace)
+        else
+          !InstanceEnrollment.enrolled?
+        end
       end
 
       # One emission per root namespace per day. The billing client derives
@@ -67,6 +73,8 @@ module SecretsManagement
 
       def metadata
         {
+          # CDot derives the billing product from this; GSM event types double as the flow-type ids.
+          feature_qualified_name: EVENT_TYPE,
           namespace_count: namespace_count,
           entitlement_state: entitlement&.state&.to_s,
           blocked_reason: entitlement&.blocked_reason&.to_s
@@ -80,7 +88,7 @@ module SecretsManagement
 
         @entitlement = Entitlement.for!(Entitlement.root_namespace_for(root_namespace))
       rescue StandardError => e
-        ::Gitlab::ErrorTracking.log_exception(e, root_namespace_id: root_namespace&.id)
+        ::Gitlab::ErrorTracking.track_exception(e, root_namespace_id: root_namespace&.id)
         @entitlement = nil
       end
     end

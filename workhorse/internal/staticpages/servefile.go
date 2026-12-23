@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -61,11 +62,22 @@ var allowedAssetAuthorizationResult = AssetAuthorizationResult{
 // handleServeFile will serve foo/bar instead of passing the request
 // upstream.
 func (s *Static) ServeExisting(prefix urlprefix.Prefix, cache CacheMode, notFoundHandler http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if notFoundHandler == nil {
-			notFoundHandler = http.NotFoundHandler()
-		}
+	return s.ServeExistingOrMissing(prefix, cache, notFoundHandler, notFoundHandler)
+}
 
+// ServeExistingOrMissing serves static assets like ServeExisting, but sends a
+// request for a file that does not exist on disk to missingHandler. Requests
+// refused for any other reason (path traversal, asset authorization, a file
+// that cannot be opened) still go to notFoundHandler.
+func (s *Static) ServeExistingOrMissing(prefix urlprefix.Prefix, cache CacheMode, notFoundHandler, missingHandler http.Handler) http.Handler {
+	if notFoundHandler == nil {
+		notFoundHandler = http.NotFoundHandler()
+	}
+	if missingHandler == nil {
+		missingHandler = notFoundHandler
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// We intentionally use r.URL.Path instead of r.URL.EscaptedPath() below.
 		// This is to make it possible to serve static files with e.g. a space %20 in their name.
 		file, err := s.getFile(prefix, r.URL.Path)
@@ -86,6 +98,10 @@ func (s *Static) ServeExisting(prefix urlprefix.Prefix, cache CacheMode, notFoun
 
 		content, fi, err := openServableFile(w, r, file)
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				missingHandler.ServeHTTP(w, r)
+				return
+			}
 			notFoundHandler.ServeHTTP(w, r)
 			return
 		}

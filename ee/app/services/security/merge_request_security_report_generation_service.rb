@@ -111,8 +111,8 @@ module Security
       validate_report_type!
 
       with_reactive_cache(params.stringify_keys) do |data|
-        latest = Vulnerabilities::CompareSecurityReportsService.new(project, nil, params).latest?(base_pipeline,
-          head_pipeline, data)
+        latest = Vulnerabilities::CompareSecurityReportsService.new(project, nil, comparison_params(params))
+          .latest?(base_pipeline, head_pipeline, data)
         raise ReactiveCaching::InvalidateReactiveCache unless latest
 
         data
@@ -127,16 +127,23 @@ module Security
 
     def calculate_reactive_cache(cache_params)
       Vulnerabilities::CompareSecurityReportsService
-        .new(project, nil, cache_params.symbolize_keys)
+        .new(project, nil, comparison_params(cache_params.symbolize_keys))
         .execute(base_pipeline, head_pipeline)
     end
 
+    # The agentic analyzer scan pipelines join the comparison here rather than in
+    # the reactive cache params, so they are part of the comparison key, not the cache
+    # identity: a new scan invalidates the cached report instead of starting a new one.
+    def comparison_params(cache_params)
+      cache_params.merge(merge_request.security_comparison_additional_pipeline_ids(report_type))
+    end
+
     def base_pipeline
-      merge_request.comparison_base_pipeline(Vulnerabilities::CompareSecurityReportsService)
+      merge_request.comparison_base_pipeline(Vulnerabilities::CompareSecurityReportsService, report_type)
     end
 
     def head_pipeline
-      merge_request.diff_head_pipeline
+      merge_request.security_comparison_head_pipeline(report_type)
     end
   end
 end

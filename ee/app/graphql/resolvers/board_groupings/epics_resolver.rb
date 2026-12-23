@@ -58,12 +58,6 @@ module Resolvers
       def group
         board.project_board? ? board.project.group : board.group
       end
-
-      def empty_issue_params?(issue_params)
-        return true if issue_params.nil?
-
-        issue_params.values.all? { |v| v.nil? || v.empty? }
-      end
     end
   end
 end

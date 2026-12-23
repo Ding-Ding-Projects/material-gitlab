@@ -1,22 +1,4 @@
-export { default as vueRequireNameProperty } from './vue-require-name-property.mjs';
-
-export { default as vueVOnEventHyphenation } from './vue-v-on-event-hyphenation.mjs';
-
-export { default as vueCustomEventNameCasing } from './vue-custom-event-name-casing.mjs';
-
-export { default as vueNoDeprecatedVOnNativeModifier } from './vue-no-deprecated-v-on-native-modifier.mjs';
-
-export { default as vueNoDeprecatedVBindSync } from './vue-no-deprecated-v-bind-sync.mjs';
-
-export { default as gitlabNoHardcodedUrls } from './gitlab-no-hardcoded-urls.mjs';
-
-export { default as gitlabVueNoHardcodedUrls } from './gitlab-vue-no-hardcoded-urls.mjs';
-
 export { default as localRulesGraphqlRequireFeatureCategory } from './local-rules-graphql-require-feature-category.mjs';
-
-export { default as localRulesVueRequireVueConstructorName } from './local-rules-vue-require-vue-constructor-name.mjs';
-
-export { default as localRulesNoOrphanedFeatureFlagReferences } from './local-rules-no-orphaned-feature-flag-references.mjs';
 
 export { default as localRulesNoWebUrl } from './local-rules-no-web-url.mjs';
 
@@ -24,6 +6,22 @@ export { default as localRulesVueNoWebUrl } from './local-rules-vue-no-web-url.m
 
 export { default as tailwindcssNoArbitraryValue } from './tailwindcss-no-arbitrary-value.mjs';
 
-export { default as localRulesVueNoUnusedInjects } from './local-rules-vue-no-unused-injects.mjs';
+export { default as importXNoExtraneousDependencies } from './import-x-no-extraneous-dependencies.mjs';
 
-export { default as vueNoDeprecatedDollarListenersApi } from './vue-no-deprecated-dollar-listeners-api.mjs';
+export { default as graphqlEslintSelectionSetDepth } from './graphql-eslint-selection-set-depth.mjs';
+
+export { default as localRulesGraphqlNoUnboundedNestedConnection } from './local-rules-graphql-no-unbounded-nested-connection.mjs';
+
+export { default as unicornNoArrayCallbackReference } from './unicorn-no-array-callback-reference.mjs';
+
+export { default as vueHtmlSelfClosing } from './vue-html-self-closing.mjs';
+
+export { default as localRulesVue3InitVueApp } from './local-rules-vue-3-init-vue-app.mjs';
+
+export { default as localRulesMfeNoHostGlobals } from './local-rules-mfe-no-host-globals.mjs';
+export { default as localRulesNoWhenInTestTitle } from './local-rules-no-when-in-test-title.mjs';
+
+export { default as localRulesMfePreferFrontendUtils } from './local-rules-mfe-prefer-frontend-utils.mjs';
+
+export { default as localRulesTranslationNoSurroundingWhitespace } from './local-rules-translation-no-surrounding-whitespace.mjs';
+export { default as localRulesTranslationNoConcatenation } from './local-rules-translation-no-concatenation.mjs';

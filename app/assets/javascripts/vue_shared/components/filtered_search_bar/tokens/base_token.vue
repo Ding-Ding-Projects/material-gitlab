@@ -122,12 +122,20 @@ export default {
       return this.getActiveTokenValue(this.suggestions, data);
     },
     availableDefaultSuggestions() {
+      let suggestions = this.defaultSuggestions;
+
       if ([OPERATOR_NOT, OPERATOR_OR].includes(this.value.operator)) {
-        return this.defaultSuggestions.filter(
+        suggestions = suggestions.filter(
           (suggestion) => !FILTERS_NONE_ANY_ME.includes(suggestion.value),
         );
       }
-      return this.defaultSuggestions;
+
+      // Case-sensitive match intentional, to deprioritize matching default suggestions
+      if (this.searchKey) {
+        suggestions = suggestions.filter(({ value }) => value.startsWith(this.searchKey));
+      }
+
+      return suggestions;
     },
     /**
      * Return all the suggestions when searchKey is present
@@ -146,7 +154,7 @@ export default {
       return this.applyMaxSuggestions(suggestions);
     },
     showDefaultSuggestions() {
-      return this.availableDefaultSuggestions.length > 0 && !this.searchKey;
+      return this.availableDefaultSuggestions.length > 0;
     },
     showNoMatchesText() {
       return this.searchKey && !this.availableSuggestions.length;
@@ -303,7 +311,7 @@ export default {
           activeTokenValue,
           selectedTokens,
         } /* eslint-enable @gitlab/vue-no-new-non-primitive-in-template */"
-      ></slot>
+      />
     </template>
     <template v-if="glSlots().view" #view="viewTokenProps">
       <slot
@@ -313,7 +321,7 @@ export default {
           activeTokenValue,
           selectedTokens,
         } /* eslint-enable @gitlab/vue-no-new-non-primitive-in-template */"
-      ></slot>
+      />
     </template>
     <template v-if="suggestionsEnabled" #suggestions>
       <template v-if="showDefaultSuggestions">
@@ -332,7 +340,7 @@ export default {
           name="suggestions-list"
           :suggestions="recentSuggestions"
           :selections="selectedTokens"
-        ></slot>
+        />
         <gl-dropdown-divider />
       </template>
       <slot
@@ -340,20 +348,20 @@ export default {
         name="suggestions-list"
         :suggestions="preloadedSuggestions"
         :selections="selectedTokens"
-      ></slot>
+      />
       <gl-loading-icon v-if="suggestionsLoading" size="sm" />
       <template v-else-if="showAvailableSuggestions">
         <slot
           name="suggestions-list"
           :suggestions="availableSuggestions"
           :selections="selectedTokens"
-        ></slot>
+        />
       </template>
       <gl-dropdown-text v-else-if="showNoMatchesText">
         {{ __('No matches found') }}
       </gl-dropdown-text>
       <gl-dropdown-text v-else-if="hasFetched">{{ __('No suggestions found') }}</gl-dropdown-text>
-      <slot name="footer"></slot>
+      <slot name="footer" />
     </template>
   </gl-filtered-search-token>
 </template>

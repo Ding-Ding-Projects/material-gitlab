@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Item, feature_category: :ai_catalog_curation do
   describe 'associations' do
     it { is_expected.to belong_to(:organization).required }
     it { is_expected.to belong_to(:project).optional }
@@ -25,15 +25,139 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     it { is_expected.to validate_presence_of(:name) }
     it { is_expected.to validate_presence_of(:verification_level) }
 
-    it { is_expected.to validate_length_of(:name).is_at_least(3).is_at_most(255) }
     it { is_expected.to validate_length_of(:description).is_at_most(1_024) }
 
-    describe 'project belongs to same organization' do
-      let_it_be(:default_organization) { create(:organization) }
-      let_it_be(:different_organization) { create(:organization) }
+    describe 'name length' do
+      using RSpec::Parameterized::TableSyntax
 
-      let_it_be(:project_with_default_organization) { create(:project, organization: default_organization) }
-      let_it_be(:project_with_different_organization) { create(:project, organization: different_organization) }
+      context 'with the length validation for each item type' do
+        where(:item_type, :min, :max) do
+          :agent            | 3 | 255
+          :flow             | 3 | 255
+          :third_party_flow | 3 | 255
+          :skill            | 1 | 64
+        end
+
+        with_them do
+          subject(:item) { build(:ai_catalog_item, item_type) }
+
+          it { is_expected.to validate_length_of(:name).is_at_least(min).is_at_most(max) }
+        end
+      end
+
+      # validate_length_of only checks for its own error message, so it cannot tell whether the
+      # general bounds also apply to a skill. These examples check validity outright.
+      context 'with names at the boundaries' do
+        where(:factory, :name, :valid) do
+          :ai_catalog_skill | 'a'        | true
+          :ai_catalog_skill | 'ab'       | true
+          :ai_catalog_skill | ('a' * 64) | true
+          :ai_catalog_skill | ('a' * 65) | false
+          :ai_catalog_agent | 'ab'       | false
+          :ai_catalog_agent | ('a' * 65) | true
+        end
+
+        with_them do
+          it 'validates the name against the bounds for its item type' do
+            expect(build(factory, name: name).valid?).to eq(valid)
+          end
+        end
+      end
+    end
+
+    describe 'project' do
+      it { expect(build(:ai_catalog_skill, project: nil)).not_to be_valid }
+      it { expect(build(:ai_catalog_software_factory, project: nil)).not_to be_valid }
+      it { expect(build(:ai_catalog_agent, project: nil)).to be_valid }
+    end
+
+    describe 'one software_factory per project' do
+      let_it_be(:project) { create(:project) }
+      let_it_be_with_reload(:existing_factory) { create(:ai_catalog_software_factory, project: project) }
+
+      it 'is invalid when the project already has a live software_factory', :aggregate_failures do
+        item = build(:ai_catalog_software_factory, project: project)
+
+        expect(item).not_to be_valid
+        expect(item.errors[:base]).to contain_exactly('A project can have only one Software Factory')
+      end
+
+      it 'is valid for a software_factory in another project' do
+        expect(build(:ai_catalog_software_factory, project: create(:project))).to be_valid
+      end
+
+      it 'is valid for another item type in the same project' do
+        expect(build(:ai_catalog_skill, project: project)).to be_valid
+      end
+
+      it 'is valid once the existing software_factory is soft-deleted' do
+        existing_factory.update!(deleted_at: Time.current)
+
+        expect(build(:ai_catalog_software_factory, project: project)).to be_valid
+      end
+
+      it 'is enforced by the database when validations are skipped' do
+        other_factory = create(:ai_catalog_software_factory)
+
+        expect { other_factory.update_column(:project_id, project.id) }.to raise_error(ActiveRecord::RecordNotUnique)
+      end
+    end
+
+    describe 'skill name format' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:name, :valid) do
+        'cosign-blob'  | true
+        'a1-b2'        | true
+        'Cosign-Blob'  | false
+        'cosign_blob'  | false
+        '-cosign'      | false
+        'cosign-'      | false
+        'cosign--blob' | false
+        "cosign\nblob" | false
+      end
+
+      with_them do
+        it 'validates the name against the Agent Skills specification' do
+          item = build(:ai_catalog_skill, name: name)
+
+          expect(item.valid?).to eq(valid)
+          expect(item.errors[:name]).to include(a_string_including('lowercase letters')) unless valid
+        end
+      end
+
+      it 'does not apply to other item types' do
+        expect(build(:ai_catalog_agent, name: 'My_Agent')).to be_valid
+      end
+    end
+
+    describe 'skill name matching its directory' do
+      subject(:item) { build(:ai_catalog_skill, name: 'cosign-blob') }
+
+      it { is_expected.to be_valid }
+
+      it 'is invalid when the name differs from the directory', :aggregate_failures do
+        item.latest_version.definition['path'] = 'skills/other-skill/SKILL.md'
+
+        expect(item).not_to be_valid
+        expect(item.errors[:name]).to include('must match the skill directory name')
+      end
+
+      it 'leaves a missing latest version to the presence validation', :aggregate_failures do
+        item.latest_version = nil
+
+        expect(item).not_to be_valid
+        expect(item.errors[:latest_version]).to be_present
+        expect(item.errors[:name]).to be_empty
+      end
+    end
+
+    describe 'project belongs to same organization' do
+      let(:default_organization) { build_stubbed(:organization) }
+      let(:different_organization) { build_stubbed(:organization) }
+
+      let(:project_with_default_organization) { build_stubbed(:project, organization: default_organization) }
+      let(:project_with_different_organization) { build_stubbed(:project, organization: different_organization) }
 
       where(:project, :expected_validity) do
         [
@@ -58,8 +182,9 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
 
     describe 'reducing visibility' do
       let_it_be(:group) { create(:group) }
+      let_it_be(:outside_group) { create(:group) }
       let_it_be(:project) { create(:project, group: group) }
-      let_it_be(:consumer_project) { create(:project, group: group) }
+      let_it_be(:consumer_project) { create(:project, group: group, creator: project.creator) }
       let_it_be_with_refind(:public_item) { create(:ai_catalog_item, :public, project: project) }
       let_it_be_with_refind(:restricted_item) { create(:ai_catalog_item, :restricted, project: project) }
       let_it_be_with_refind(:private_item) { create(:ai_catalog_item, :private, project: project) }
@@ -112,9 +237,14 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
         end
       end
 
+      it 'does not treat a new private item as a reduction' do
+        item = build(:ai_catalog_item, :private, project: project)
+
+        expect(item).to be_valid
+      end
+
       context 'when item has consumers outside the group hierarchy' do
-        let_it_be(:outside_group) { create(:group) }
-        let_it_be(:outside_project) { create(:project, group: outside_group) }
+        let_it_be(:outside_project) { create(:project, group: outside_group, creator: project.creator) }
 
         before_all do
           create(:ai_catalog_item_consumer, item: public_item, project: project)
@@ -161,16 +291,47 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
         end
       end
 
+      context 'when item has a group-level consumer' do
+        it 'is valid when reducing public item to private with a direct consumer on the owning root group' do
+          create(:ai_catalog_item_consumer, item: public_item, group: group)
+
+          public_item.visibility = :private
+
+          expect(public_item).to be_valid
+        end
+
+        it 'is invalid when reducing public item to private with an inheritance consumer on the owning root group' do
+          create(:ai_catalog_item_consumer, :inheritance, item: public_item, group: group, service_account: nil)
+
+          public_item.visibility = :private
+
+          expect(public_item).not_to be_valid
+          expect(public_item.errors[:visibility]).to include(
+            s_('AICatalog|can\'t be made private because this item is enabled outside its owning project')
+          )
+        end
+
+        it 'is invalid when reducing public item to private with a consumer on another top-level group' do
+          create(:ai_catalog_item_consumer, item: public_item, group: outside_group)
+
+          public_item.visibility = :private
+
+          expect(public_item).not_to be_valid
+          expect(public_item.errors[:visibility]).to include(
+            s_('AICatalog|can\'t be made private because this item is enabled outside its owning project')
+          )
+        end
+      end
+
       context 'when item belongs to a personal namespace project' do
         let_it_be(:personal_project) { create(:project) }
-        let_it_be(:other_project) { create(:project) }
         let_it_be_with_refind(:personal_public_item) do
           create(:ai_catalog_item, :public, project: personal_project)
         end
 
         before_all do
           create(:ai_catalog_item_consumer, item: personal_public_item, project: personal_project)
-          create(:ai_catalog_item_consumer, item: personal_public_item, project: other_project)
+          create(:ai_catalog_item_consumer, item: personal_public_item, project: consumer_project)
         end
 
         it 'falls back to external consumer check and blocks public to restricted', :aggregate_failures do
@@ -202,6 +363,66 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
         subject(:item) { build(:ai_catalog_item, item_type: :agent) }
 
         it { is_expected.to be_valid }
+      end
+    end
+
+    describe 'versions limit' do
+      let_it_be_with_reload(:item) { create(:ai_catalog_agent) }
+
+      before do
+        stub_const("#{described_class}::VERSIONS_LIMIT", 2)
+      end
+
+      def build_version
+        item.build_new_version(attributes_for(:ai_catalog_agent_version, dws_flow_config_validated: true))
+      end
+
+      context 'when the item is below the limit' do
+        it 'allows a new version' do
+          build_version
+
+          expect(item).to be_valid
+        end
+      end
+
+      context 'when the item has reached the limit' do
+        before_all do
+          create(:ai_catalog_agent_version, item: item)
+        end
+
+        it 'refuses a new version' do
+          build_version
+
+          expect(item).not_to be_valid
+          expect(item.errors[:base]).to contain_exactly(
+            'This item has reached the maximum of 2 versions. To make more changes, create a new item.'
+          )
+        end
+
+        it 'allows changes that do not add a version' do
+          item.name = 'New name'
+
+          expect(item).to be_valid
+        end
+      end
+
+      context 'when the item has no latest version' do
+        it 'reports only the missing version' do
+          item.latest_version = nil
+
+          expect(item).not_to be_valid
+          expect(item.errors[:base]).to be_empty
+          expect(item.errors[:latest_version]).to include("can't be blank")
+        end
+      end
+
+      context 'when the item is new' do
+        it 'does not check the limit' do
+          new_item = build(:ai_catalog_agent)
+
+          expect(new_item.versions).not_to receive(:limit)
+          expect(new_item).to be_valid
+        end
       end
     end
 
@@ -255,7 +476,7 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
   describe 'enums' do
     it 'defines item_type enum' do
       is_expected.to define_enum_for(:item_type)
-        .with_values(agent: 1, flow: 2, third_party_flow: 3, foundational_agent: 4)
+        .with_values(agent: 1, flow: 2, third_party_flow: 3, foundational_agent: 4, skill: 5, software_factory: 6)
     end
 
     it 'defines verification_level enum with namespace verification levels' do
@@ -269,9 +490,22 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
         .with_values(private: 0, restricted: 1, public: 2)
         .with_prefix(:visibility)
     end
+
+    it 'ranks every visibility' do
+      expect(described_class::VISIBILITY_ORDER).to match_array(described_class.visibilities.keys)
+    end
   end
 
   describe 'scopes' do
+    let_it_be(:top_level_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: top_level_group) }
+    let_it_be(:project_in_top_level_group) { create(:project, group: top_level_group) }
+    let_it_be(:project_in_subgroup) do
+      create(:project, group: subgroup, creator: project_in_top_level_group.creator)
+    end
+
+    let_it_be(:project_outside_hierarchy) { create(:project) }
+
     describe '.for_verification_level' do
       ::Namespaces::VerifiedNamespace::VERIFICATION_LEVELS.each_key do |level|
         it "returns items with #{level} verification level" do
@@ -328,12 +562,6 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
 
     describe '.restricted_within_group_hierarchy' do
-      let_it_be(:top_level_group) { create(:group) }
-      let_it_be(:subgroup) { create(:group, parent: top_level_group) }
-      let_it_be(:project_in_top_level_group) { create(:project, group: top_level_group) }
-      let_it_be(:project_in_subgroup) { create(:project, group: subgroup) }
-      let_it_be(:project_outside_hierarchy) { create(:project) }
-
       let_it_be(:restricted_item_in_hierarchy) do
         create(:ai_catalog_item, :restricted, project: project_in_top_level_group)
       end
@@ -371,7 +599,7 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
 
     describe '.public_or_visible_to_user' do
-      let_it_be(:user) { create(:user) }
+      let_it_be_with_reload(:user) { create(:user) }
 
       let_it_be(:guest_project) { create(:project, guests: user) }
 
@@ -401,6 +629,12 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
         )
       end
 
+      it 'checks membership with a scalar subquery, which PostgreSQL does not hash' do
+        sql = described_class.public_or_visible_to_user(user).to_sql
+
+        expect(sql).to match(/\(SELECT 1 FROM "project_authorizations" .* LIMIT 1\) IS NOT NULL/)
+      end
+
       context 'when allow_restricted is true' do
         it 'includes restricted items for project members' do
           expect(described_class.public_or_visible_to_user(user, allow_restricted: true)).to contain_exactly(
@@ -408,6 +642,75 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
             private_item_in_guest_project,
             restricted_item_in_guest_project
           )
+        end
+      end
+
+      context 'when the user is banned from a project top-level group' do
+        let_it_be(:banned_group) { create(:group) }
+        let_it_be(:banned_project) do
+          create(:project, group: create(:group, parent: banned_group), creator: guest_project.creator, guests: user)
+        end
+
+        let_it_be(:public_item_in_banned_project) { create(:ai_catalog_item, :public, project: banned_project) }
+        let_it_be(:private_item_in_banned_project) { create(:ai_catalog_item, project: banned_project) }
+        let_it_be(:restricted_item_in_banned_project) do
+          create(:ai_catalog_item, :restricted, project: banned_project)
+        end
+
+        before_all do
+          create(:namespace_ban, user: user, namespace: banned_group)
+        end
+
+        before do
+          stub_licensed_features(unique_project_download_limit: true)
+        end
+
+        it 'drops the membership grant for that hierarchy but keeps public items' do
+          expect(described_class.public_or_visible_to_user(user)).to contain_exactly(
+            public_item,
+            private_item_in_guest_project,
+            public_item_in_banned_project
+          )
+        end
+
+        context 'when the ban feature is not licensed' do
+          before do
+            stub_licensed_features(unique_project_download_limit: false)
+          end
+
+          it 'ignores the ban' do
+            expect(described_class.public_or_visible_to_user(user)).to contain_exactly(
+              public_item,
+              private_item_in_guest_project,
+              public_item_in_banned_project,
+              private_item_in_banned_project
+            )
+          end
+        end
+
+        it 'excludes restricted items from that hierarchy when allow_restricted is true' do
+          expect(described_class.public_or_visible_to_user(user, allow_restricted: true)).to contain_exactly(
+            public_item,
+            private_item_in_guest_project,
+            restricted_item_in_guest_project,
+            public_item_in_banned_project
+          )
+        end
+
+        context 'when the banned user is an admin', :enable_admin_mode do
+          let_it_be_with_reload(:admin) { create(:admin, guest_of: banned_project) }
+
+          before do
+            create(:namespace_ban, user: admin, namespace: banned_group)
+          end
+
+          it 'keeps the membership grant' do
+            expect(described_class.public_or_visible_to_user(admin)).to contain_exactly(
+              public_item,
+              public_item_in_banned_project,
+              private_item_in_banned_project
+            )
+          end
         end
       end
     end
@@ -423,6 +726,15 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
       it 'finds items by partial description' do
         expect(described_class.search('review')).to contain_exactly(mr_review_flow)
       end
+
+      context 'when every term is shorter than 3 characters' do
+        let_it_be(:ci_agent) { create(:ai_catalog_agent, name: 'CI Expert Agent') }
+        let_it_be(:specific_flow) { create(:ai_catalog_flow, description: 'A specific flow') }
+
+        it 'matches the name but not the description' do
+          expect(described_class.search('CI')).to contain_exactly(ci_agent)
+        end
+      end
     end
 
     describe '.with_item_type' do
@@ -434,6 +746,80 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
 
         expect(described_class.count).to eq(2)
         expect(result).to contain_exactly(agent_type_item)
+      end
+    end
+
+    describe '.with_name' do
+      let_it_be(:named_item) { create(:ai_catalog_item, :public, name: 'Software Factory Relay') }
+      let_it_be(:other_item) { create(:ai_catalog_item, :public, name: 'Another flow') }
+
+      it 'returns the items with exactly that name' do
+        expect(described_class.with_name('Software Factory Relay')).to contain_exactly(named_item)
+      end
+    end
+
+    describe '.without_item_type' do
+      let_it_be(:agent_type_item) { create(:ai_catalog_item, :public, item_type: :agent) }
+      let_it_be(:flow_type_item) { create(:ai_catalog_item, :public, item_type: :flow) }
+
+      it 'returns items of every other item type' do
+        expect(described_class.without_item_type(described_class::AGENT_TYPE)).to contain_exactly(flow_type_item)
+      end
+    end
+
+    describe 'visibility' do
+      it 'reports a value it does not know instead of raising' do
+        item = build(:ai_catalog_agent, visibility: 'everyone')
+
+        expect(item).not_to be_valid
+        expect(item.errors.attribute_names).to contain_exactly(:visibility)
+      end
+
+      it 'allows only private or restricted for a software factory' do
+        expect(build(:ai_catalog_software_factory, :private)).to be_valid
+        expect(build(:ai_catalog_software_factory, :restricted)).to be_valid
+
+        factory = build(:ai_catalog_software_factory, :public)
+        expect(factory).not_to be_valid
+        expect(factory.errors[:visibility])
+          .to contain_exactly('must be private or restricted for a Software Factory')
+        expect(build(:ai_catalog_agent, :public)).to be_valid
+      end
+    end
+
+    describe '.software_factory_for' do
+      let_it_be(:project) { create(:project) }
+
+      it 'returns the factory of the project, ignoring deleted factories and other item types' do
+        create(:ai_catalog_flow, project: project)
+        create(:ai_catalog_software_factory, :soft_deleted, project: project)
+        factory = create(:ai_catalog_software_factory, project: project)
+        create(:ai_catalog_software_factory)
+
+        expect(described_class.software_factory_for(project)).to eq(factory)
+      end
+
+      it 'returns nil when the project has no factory' do
+        expect(described_class.software_factory_for(project)).to be_nil
+      end
+    end
+
+    describe '.preload_latest_version' do
+      it 'eager loads latest_version, so reading it costs no query per item' do
+        create_list(:ai_catalog_item, 2)
+
+        items = described_class.preload_latest_version.to_a
+
+        expect(items.map { |item| item.association(:latest_version).loaded? }).to all(be(true))
+      end
+    end
+
+    describe '.order_by_id_asc' do
+      it 'orders items by id ascending' do
+        first_item = create(:ai_catalog_item)
+        second_item = create(:ai_catalog_item)
+
+        expect(described_class.order_by_id_asc).to eq([first_item, second_item])
       end
     end
 
@@ -509,7 +895,7 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
 
     describe '.visible_to_user_with_priority_ordering' do
-      let_it_be(:user) { create(:user) }
+      let_it_be_with_reload(:user) { create(:user) }
       let_it_be(:guest_project) { create(:project, guests: user) }
 
       # Create items in random priority order to ensure ordering is from logic, not creation order
@@ -541,14 +927,14 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
       end
 
       context 'when user is nil' do
-        it 'returns only public items' do
+        it 'returns only public items ordered by priority' do
           result = described_class.visible_to_user_with_priority_ordering(nil).to_a
 
-          expect(result).to contain_exactly(
-            public_item,
+          expect(result).to eq([
+            foundational_external_agent,
             foundational_flow,
-            foundational_external_agent
-          )
+            public_item
+          ])
         end
       end
 
@@ -577,6 +963,20 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
             public_item
           ])
         end
+
+        context 'when user is nil' do
+          it 'returns only public items ordered by priority' do
+            result = described_class.visible_to_user_with_priority_ordering(nil).to_a
+
+            expect(result).to eq([
+              foundational_agent,
+              other_foundational_external_agent,
+              foundational_external_agent,
+              foundational_flow,
+              public_item
+            ])
+          end
+        end
       end
 
       context 'with visibility-based filtering' do
@@ -598,17 +998,61 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
             expect(result).to include(public_item)
             expect(result).not_to include(private_item)
           end
+
+          it 'excludes restricted items when user is nil' do
+            result = described_class.visible_to_user_with_priority_ordering(nil, allow_restricted: true).to_a
+
+            expect(result).not_to include(restricted_item)
+          end
+        end
+      end
+
+      context 'when the user is banned from a project top-level group' do
+        let_it_be(:banned_group) { create(:group) }
+        let_it_be(:banned_project) do
+          create(:project, group: create(:group, parent: banned_group), creator: guest_project.creator, guests: user)
+        end
+
+        let_it_be(:public_item_in_banned_project) { create(:ai_catalog_item, :public, project: banned_project) }
+        let_it_be(:private_item_in_banned_project) { create(:ai_catalog_item, project: banned_project) }
+
+        before do
+          stub_licensed_features(unique_project_download_limit: true)
+          create(:namespace_ban, user: user, namespace: banned_group)
+        end
+
+        it 'hides private items from that hierarchy and stops ranking its public items as own items' do
+          result = described_class.visible_to_user_with_priority_ordering(user).to_a
+
+          expect(result).to eq([
+            foundational_external_agent,
+            foundational_flow,
+            private_item_in_guest_project,
+            public_item_in_banned_project,
+            public_item
+          ])
+        end
+      end
+
+      context 'when called on the include_foundational_items union' do
+        let_it_be(:organization) { create(:organization) }
+
+        it 'executes without column ambiguity and preserves the reference attribute', :aggregate_failures do
+          result = described_class
+            .include_foundational_items(organization.id)
+            .visible_to_user_with_priority_ordering(user)
+            .to_a
+
+          synthetic_items = result.select { |item| item.id.nil? }
+
+          expect(synthetic_items).not_to be_empty
+          expect(synthetic_items).to all(have_attributes(reference: be_present))
+          expect(result).to include(public_item)
         end
       end
     end
 
     describe '.within_group_hierarchy_or_foundational' do
-      let_it_be(:top_level_group) { create(:group) }
-      let_it_be(:subgroup) { create(:group, parent: top_level_group) }
-      let_it_be(:project_in_top_level_group) { create(:project, group: top_level_group) }
-      let_it_be(:project_in_subgroup) { create(:project, group: subgroup) }
-      let_it_be(:project_outside_hierarchy) { create(:project) }
-
       let_it_be(:item_in_top_level) { create(:ai_catalog_item, project: project_in_top_level_group) }
       let_it_be(:item_in_subgroup) { create(:ai_catalog_item, project: project_in_subgroup) }
       let_it_be(:item_outside_hierarchy) { create(:ai_catalog_item, project: project_outside_hierarchy) }
@@ -734,6 +1178,15 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
 
         expect(result.size).to eq(1)
       end
+
+      it 'keys an item stored under an aliased reference by its registered reference' do
+        renamed_flow = create(:ai_catalog_item, :with_foundational_flow_reference,
+          foundational_flow_reference: 'resolve_dependency_bump/experimental')
+
+        result = described_class.foundational_flow_ids_for_references(['resolve_dependency_bump/v1'])
+
+        expect(result).to eq({ 'resolve_dependency_bump/v1' => renamed_flow.id })
+      end
     end
 
     describe '.foundational_flows' do
@@ -778,6 +1231,15 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
         result = described_class.with_foundational_flow_reference('code_review/v1')
 
         expect(result).not_to include(item_without_reference)
+      end
+
+      it 'returns an item stored under an aliased reference' do
+        renamed_flow = create(:ai_catalog_item, :with_foundational_flow_reference,
+          foundational_flow_reference: 'resolve_dependency_bump/experimental')
+
+        result = described_class.with_foundational_flow_reference('resolve_dependency_bump/v1')
+
+        expect(result).to contain_exactly(renamed_flow)
       end
     end
 
@@ -908,60 +1370,53 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
   end
 
-  describe 'visibility dual-write callbacks' do
-    context 'when public changes' do
-      it 'syncs visibility to public when public is set to true' do
-        item = create(:ai_catalog_item, public: false)
+  describe '#at_least_as_visible_as?' do
+    using RSpec::Parameterized::TableSyntax
 
-        item.update!(public: true)
-
-        expect(item.visibility).to eq('public')
-      end
-
-      it 'syncs visibility to private when public is set to false' do
-        item = create(:ai_catalog_item, public: true)
-
-        item.update!(public: false)
-
-        expect(item.visibility).to eq('private')
-      end
+    where(:item_visibility, :other_visibility, :expected) do
+      :private    | :private    | true
+      :private    | :restricted | false
+      :private    | :public     | false
+      :restricted | :private    | true
+      :restricted | :restricted | true
+      :restricted | :public     | false
+      :public     | :private    | true
+      :public     | :restricted | true
+      :public     | :public     | true
     end
 
-    context 'when visibility changes' do
-      it 'syncs public to true when visibility is set to public' do
-        item = create(:ai_catalog_item, :private)
+    with_them do
+      let(:item) { build_stubbed(:ai_catalog_item, visibility: item_visibility) }
 
-        item.update!(visibility: :public)
-
-        expect(item.public).to be(true)
-      end
-
-      it 'syncs public to false when visibility is set to private' do
-        item = create(:ai_catalog_item, :public)
-
-        item.update!(visibility: :private)
-
-        expect(item.public).to be(false)
-      end
-
-      it 'syncs public to false when visibility is set to restricted' do
-        item = create(:ai_catalog_item, :public)
-
-        item.update!(visibility: :restricted)
-
-        expect(item.public).to be(false)
-      end
+      it { expect(item.at_least_as_visible_as?(other_visibility)).to eq(expected) }
     end
 
-    context 'when both public and visibility are set simultaneously' do
-      it 'respects consistent explicit values without callback interference' do
-        item = create(:ai_catalog_item, :public)
+    it 'raises for a visibility that is not ranked' do
+      item = build_stubbed(:ai_catalog_item, visibility: :public)
 
-        item.update!(public: false, visibility: :restricted)
+      expect { item.at_least_as_visible_as?(:secret) }.to raise_error(ArgumentError, 'Unranked visibility: secret')
+    end
+  end
 
-        expect(item.visibility).to eq('restricted')
-        expect(item.public).to be(false)
-      end
+  describe '#reducing_visibility?' do
+    it 'is false for a new record, which starts from the private default' do
+      item = build(:ai_catalog_item, visibility: :public)
+
+      expect(item.send(:reducing_visibility?)).to be(false)
+    end
+
+    it 'is true when the visibility rank drops' do
+      item = build_stubbed(:ai_catalog_item, visibility: :public)
+      item.visibility = :private
+
+      expect(item.send(:reducing_visibility?)).to be(true)
+    end
+
+    it 'is false when the visibility rank rises' do
+      item = build_stubbed(:ai_catalog_item, visibility: :private)
+      item.visibility = :public
+
+      expect(item.send(:reducing_visibility?)).to be(false)
     end
   end
 
@@ -978,6 +1433,7 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
       expect(build(:ai_catalog_agent).human_item_type).to eq('agent')
       expect(build(:ai_catalog_flow).human_item_type).to eq('flow')
       expect(build(:ai_catalog_third_party_flow).human_item_type).to eq('external agent')
+      expect(build(:ai_catalog_software_factory).human_item_type).to eq('Software Factory')
     end
 
     it 'handles all item_types' do
@@ -991,7 +1447,7 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     let(:version) { item.latest_version }
 
     context 'when item_type is agent' do
-      let(:item) { create(:ai_catalog_agent) }
+      let_it_be(:item) { create(:ai_catalog_agent) }
 
       it 'returns an AgentDefinition instance' do
         result = item.definition(version.version)
@@ -1007,7 +1463,7 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
 
     context 'when item_type is flow' do
-      let(:item) { create(:ai_catalog_flow) }
+      let_it_be(:item) { create(:ai_catalog_flow) }
 
       it 'returns a FlowDefinition instance' do
         result = item.definition(version.version)
@@ -1031,10 +1487,20 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
 
     context 'when item_type is third party flow' do
-      let(:item) { create(:ai_catalog_third_party_flow) }
+      let(:item) { build(:ai_catalog_third_party_flow) }
 
       it 'returns the version definition' do
         expect(item.definition).to eq(version.definition)
+      end
+    end
+
+    context 'when item_type is skill' do
+      let(:item) { build(:ai_catalog_skill) }
+
+      it 'returns a SkillDefinition for the item and version', :aggregate_failures do
+        expect(Ai::Catalog::SkillDefinition).to receive(:new).with(item, version).and_call_original
+
+        expect(item.definition).to be_an_instance_of(Ai::Catalog::SkillDefinition)
       end
     end
 
@@ -1123,6 +1589,14 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
 
         expect(item.resolve_version('9.9.9')).to be_nil
       end
+
+      context 'with track_missing: false' do
+        it 'returns nil without tracking an error' do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
+
+          expect(item.resolve_version('9.9.9', track_missing: false)).to be_nil
+        end
+      end
     end
   end
 
@@ -1136,6 +1610,20 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
       expect(item.versions.size).to eq(2)
       expect(item.latest_version).to be_present
       expect(item.latest_version).to eq(item.versions.last)
+    end
+  end
+
+  describe '#lock_without_reload!' do
+    let_it_be_with_reload(:item) { create(:ai_catalog_agent) }
+
+    it 'locks the row and keeps unsaved changes' do
+      item.name = 'Unsaved name'
+
+      expect(described_class).to receive(:lock).and_call_original
+
+      item.lock_without_reload!
+
+      expect(item.name).to eq('Unsaved name')
     end
   end
 
@@ -1159,7 +1647,7 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
 
     context 'when there are released versions' do
-      before do
+      before_all do
         create(:ai_catalog_item_version, :released, item: item, version: '1.0.0')
         create(:ai_catalog_item_version, :released, item: item, version: '1.1.0')
       end
@@ -1209,7 +1697,10 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
 
     context 'when item is flow' do
-      let(:item) { create(:ai_catalog_item, :flow, :public, foundational_flow_reference: foundational_flow_reference) }
+      let(:item) do
+        build_stubbed(:ai_catalog_item, :flow, :public, foundational_flow_reference: foundational_flow_reference)
+      end
+
       let(:foundational_flow_reference) { nil }
 
       context 'when item has foundational flow reference' do
@@ -1244,11 +1735,45 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
   end
 
+  describe '#custom_agent_disabled_for?' do
+    let(:root_ancestor) { build_stubbed(:group) }
+    let(:item) { build_stubbed(:ai_catalog_agent) }
+    let(:custom_agents_enabled) { false }
+
+    subject { item.custom_agent_disabled_for?(root_ancestor) }
+
+    before do
+      allow(root_ancestor).to receive(:duo_custom_agents_enabled).and_return(custom_agents_enabled)
+    end
+
+    it { is_expected.to be(true) }
+
+    context 'when the root ancestor turns custom agents on' do
+      let(:custom_agents_enabled) { true }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the agent is a foundational agent' do
+      before do
+        allow(item).to receive(:foundational_chat_agent?).and_return(true)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the item is a flow' do
+      let(:item) { build_stubbed(:ai_catalog_flow) }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '#blocked_by_namespace_restriction?' do
     let_it_be(:top_level_group) { create(:group) }
-    let_it_be(:other_group) { create(:group) }
-    let_it_be(:item_project) { create(:project, group: top_level_group) }
 
+    let(:item_project) { build_stubbed(:project, group: top_level_group) }
+    let(:external_project) { build_stubbed(:project, group: build_stubbed(:group)) }
     let(:item) { build(:ai_catalog_flow, :public, project: item_project) }
 
     subject(:blocked) { item.blocked_by_namespace_restriction?(top_level_group) }
@@ -1285,15 +1810,13 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
       end
 
       context 'when item belongs to a project outside the root ancestor hierarchy' do
-        let_it_be(:external_project) { create(:project, group: other_group) }
         let(:item) { build(:ai_catalog_flow, :public, project: external_project) }
 
         it { is_expected.to be(true) }
       end
 
       context 'when a project is passed as the container instead of a root ancestor' do
-        let_it_be(:sub_project) { create(:project, group: top_level_group) }
-        let_it_be(:external_project) { create(:project, group: other_group) }
+        let(:sub_project) { build_stubbed(:project, group: top_level_group) }
 
         subject(:blocked) { item.blocked_by_namespace_restriction?(sub_project) }
 
@@ -1311,12 +1834,11 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
   end
 
   describe '#outside_restricted_hierarchy?' do
-    let_it_be(:owner_group) { create(:group) }
-    let_it_be(:owner_project) { create(:project, group: owner_group) }
-    let_it_be(:sibling_project) { create(:project, group: owner_group) }
-    let_it_be(:outside_group) { create(:group) }
-    let_it_be(:outside_project) { create(:project, group: outside_group) }
-
+    let(:owner_group) { build_stubbed(:group) }
+    let(:owner_project) { build_stubbed(:project, group: owner_group) }
+    let(:sibling_project) { build_stubbed(:project, group: owner_group) }
+    let(:outside_group) { build_stubbed(:group) }
+    let(:outside_project) { build_stubbed(:project, group: outside_group) }
     let(:item) { build(:ai_catalog_agent, :restricted, project: owner_project) }
 
     subject(:result) { item.outside_restricted_hierarchy?(container) }
@@ -1353,6 +1875,66 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
 
         it { is_expected.to be(false) }
       end
+    end
+  end
+
+  describe '#within_organization_boundary?' do
+    let_it_be(:item_organization) { create(:organization) }
+    let_it_be(:other_organization) { create(:organization) }
+    let_it_be(:isolated_organization) { create(:organization, :isolated) }
+
+    let(:item) { build(:ai_catalog_agent, organization: item_organization) }
+    let(:container) { build_stubbed(:project, organization: other_organization) }
+
+    subject(:within_boundary) { item.within_organization_boundary?(container) }
+
+    context 'when the container is in the item organization' do
+      let_it_be(:project) { create(:project, organization: item_organization) }
+
+      let(:container) { Project.find(project.id) }
+
+      it { is_expected.to be(true) }
+
+      it 'does not load either organization' do
+        container
+
+        expect { within_boundary }.not_to exceed_query_limit(0)
+      end
+
+      context 'when the organization is isolated' do
+        let(:item) { build(:ai_catalog_agent, organization: isolated_organization) }
+        let(:container) { build_stubbed(:group, organization: isolated_organization) }
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context 'when neither organization is isolated' do
+      it { is_expected.to be(true) }
+
+      context 'when the container is a group' do
+        let(:container) { build_stubbed(:group, organization: other_organization) }
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context "when the container's organization is isolated" do
+      let(:container) { build_stubbed(:project, organization: isolated_organization) }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the item organization is isolated' do
+      let(:item) { build(:ai_catalog_agent, organization: isolated_organization) }
+
+      it { is_expected.to be(false) }
+    end
+
+    context "when the container's organization can't be loaded" do
+      let(:container) { build_stubbed(:project, organization: nil) }
+
+      it { is_expected.to be(false) }
     end
   end
 
@@ -1525,6 +2107,107 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
   end
 
+  describe '#accepts_trigger_goal?' do
+    subject { item.accepts_trigger_goal? }
+
+    let(:foundational_flow_reference) { 'code_review/v1' }
+    let(:item_type) { 'flow' }
+    let(:item) do
+      build_stubbed(
+        :ai_catalog_item,
+        :public,
+        foundational_flow_reference: foundational_flow_reference,
+        item_type: item_type
+      )
+    end
+
+    context 'when the item is a foundational flow that reads identity from the goal' do
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the item is a custom flow' do
+      let(:foundational_flow_reference) { nil }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the item is an agent' do
+      let(:item_type) { 'agent' }
+
+      it 'is false, because an agent carries no trigger' do
+        is_expected.to be(false)
+      end
+    end
+
+    context 'when the item is a third-party flow' do
+      let(:item_type) { 'third_party_flow' }
+
+      it { is_expected.to be(true) }
+    end
+
+    # Stubs the item, not the globally cached FoundationalFlow definition, which
+    # would leak the double into every later spec file.
+    context 'when the foundational flow opts in' do
+      before do
+        allow(item).to receive(:foundational_flow)
+          .and_return(instance_double(::Ai::Catalog::FoundationalFlow, accepts_trigger_goal: true))
+      end
+
+      it { is_expected.to be(true) }
+    end
+  end
+
+  describe '#schedulable?' do
+    subject { item.schedulable? }
+
+    let(:foundational_flow_reference) { 'recommend_reviewers/v1' }
+    let(:item_type) { 'flow' }
+    let(:item) do
+      build_stubbed(
+        :ai_catalog_item,
+        :public,
+        foundational_flow_reference: foundational_flow_reference,
+        item_type: item_type
+      )
+    end
+
+    context 'when the item is a foundational flow that does not opt in' do
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the item is a foundational flow that opts in' do
+      let(:foundational_flow_reference) { 'developer/v1' }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the item references an unknown foundational flow' do
+      let(:foundational_flow_reference) { 'removed/v1' }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the item is a custom flow' do
+      let(:foundational_flow_reference) { nil }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the item is a third-party flow' do
+      let(:foundational_flow_reference) { nil }
+      let(:item_type) { 'third_party_flow' }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the item is an agent' do
+      let(:foundational_flow_reference) { nil }
+      let(:item_type) { 'agent' }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '#foundational_agent_reference' do
     subject(:foundational_agent_reference) { item.foundational_agent_reference }
 
@@ -1634,7 +2317,7 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
     end
 
     context 'when item has a managed-by project' do
-      let(:item) { create(:ai_catalog_item, :public, project: project) }
+      let_it_be(:item) { create(:ai_catalog_item, :public, project: project) }
 
       context 'when there is no enabled consumer in the managed-by project' do
         it { is_expected.to be(false) }
@@ -1664,6 +2347,133 @@ RSpec.describe Ai::Catalog::Item, feature_category: :workflow_catalog do
         end
 
         it { is_expected.to be(false) }
+      end
+    end
+  end
+
+  describe '.ids_with_direct_project_configurations_in_group' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:subgroup_project) { create(:project, group: subgroup, creator: project.creator) }
+    let_it_be(:item) { create(:ai_catalog_flow, :public) }
+
+    let(:queried_group) { group }
+
+    subject(:ids) { described_class.ids_with_direct_project_configurations_in_group(queried_group, [item.id]) }
+
+    context 'when the item has no configurations' do
+      it { is_expected.to be_empty }
+    end
+
+    context 'with a direct group configuration' do
+      let_it_be(:group_configuration) do
+        create(:ai_catalog_item_consumer, :parent_item_consumer, item: item, group: group)
+      end
+
+      context 'when only the group has a direct configuration' do
+        it { is_expected.to be_empty }
+      end
+
+      context "when a project in the group has a configuration under the group's direct configuration" do
+        before_all do
+          create(:ai_catalog_item_consumer, item: item, project: project, parent_item_consumer: group_configuration)
+        end
+
+        it { is_expected.to contain_exactly(item.id) }
+
+        context 'when the configuration is disabled' do
+          before do
+            project.ai_catalog_item_consumers.update_all(enabled: false)
+          end
+
+          it { is_expected.to contain_exactly(item.id) }
+        end
+      end
+
+      context "when a project in a subgroup has a configuration under the group's direct configuration" do
+        before_all do
+          create(:ai_catalog_item_consumer, item: item, project: subgroup_project,
+            parent_item_consumer: group_configuration)
+        end
+
+        it { is_expected.to contain_exactly(item.id) }
+
+        context 'when checking the subgroup' do
+          let(:queried_group) { subgroup }
+
+          it 'returns no IDs, as only top-level groups have direct configurations' do
+            is_expected.to be_empty
+          end
+        end
+      end
+
+      context 'when a project in the group has a configuration without a parent' do
+        before do
+          create(:ai_catalog_item_consumer, item: item, project: project)
+        end
+
+        it 'returns no IDs, as replacing the group configuration would not delete it' do
+          is_expected.to be_empty
+        end
+      end
+
+      context 'when given several items' do
+        let_it_be(:other_item) { create(:ai_catalog_flow, :public) }
+        let_it_be(:item_without_configurations) { create(:ai_catalog_flow, :public) }
+
+        subject(:ids) do
+          described_class.ids_with_direct_project_configurations_in_group(
+            group, [item.id, other_item.id, item_without_configurations.id]
+          )
+        end
+
+        before do
+          create(:ai_catalog_item_consumer, item: item, project: project, parent_item_consumer: group_configuration)
+          create(:ai_catalog_item_consumer, :child_item_consumer, item: other_item, project: subgroup_project)
+        end
+
+        it 'returns the IDs of the items with a project configuration in the group' do
+          is_expected.to contain_exactly(item.id, other_item.id)
+        end
+      end
+    end
+
+    context 'when only the group has an inheritance configuration' do
+      let_it_be(:inheritance_configuration) do
+        create(:ai_catalog_item_consumer, :inheritance, item: item, group: group)
+      end
+
+      it { is_expected.to be_empty }
+
+      context 'when a project in the group has a configuration under the inheritance configuration' do
+        before do
+          create(:ai_catalog_item_consumer, item: item, project: project,
+            parent_item_consumer: inheritance_configuration)
+        end
+
+        it 'returns no IDs, as replacing the group configuration would not delete an inherited one' do
+          is_expected.to be_empty
+        end
+      end
+    end
+
+    context 'when the configuration is under another group' do
+      let_it_be(:other_project) { create(:project, :in_group) }
+
+      before do
+        create(:ai_catalog_item_consumer, :child_item_consumer, item: item, project: other_project)
+      end
+
+      it { is_expected.to be_empty }
+    end
+
+    context 'when given no items' do
+      subject(:ids) { described_class.ids_with_direct_project_configurations_in_group(group, []) }
+
+      it 'returns no IDs without querying' do
+        expect { ids }.not_to exceed_query_limit(0)
+        expect(ids).to be_empty
       end
     end
   end

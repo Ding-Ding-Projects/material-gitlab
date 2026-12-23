@@ -1,12 +1,12 @@
 <script>
 import { GlButton, GlCollapsibleListbox, GlIcon } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import {
   STATUS_COMPLETE,
   STATUS_CURRENT,
   STATUS_UPCOMING,
   ARIA_CURRENT_STEP,
   ENFORCEMENT_AUDIT,
+  ENFORCEMENT_DEFAULT,
   ENFORCEMENT_ENFORCE,
   ENFORCEMENT_MODES,
   ENFORCEMENT_WARN,
@@ -31,10 +31,6 @@ export default {
   STATUS_CURRENT,
   ARIA_CURRENT_STEP,
   ENFORCEMENT_MODES,
-  i18n: {
-    stepsLabel: s__('PolicyStore|Policy creation steps'),
-    modeHeader: s__('PolicyStore|Enforcement mode'),
-  },
   props: {
     steps: {
       type: Array,
@@ -44,11 +40,21 @@ export default {
       type: String,
       required: true,
     },
+    modeSelectable: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
   },
-  emits: ['select-mode'],
+  emits: ['select-mode', 'select-step'],
   computed: {
+    // A mode the catalog does not know falls back to the default rather than
+    // the first entry, so an unrecognised value never reads as the strictest.
     selectedMode() {
-      return ENFORCEMENT_MODES.find(({ value }) => value === this.mode) || ENFORCEMENT_MODES[0];
+      return (
+        ENFORCEMENT_MODES.find(({ value }) => value === this.mode) ||
+        ENFORCEMENT_MODES.find(({ value }) => value === ENFORCEMENT_DEFAULT)
+      );
     },
     toggleClass() {
       return `${MODE_PILL_CLASSES[this.selectedMode.value]} !gl-border-0 !gl-px-4 !gl-py-3 !gl-shadow-none`;
@@ -75,25 +81,34 @@ export default {
     <div class="gl-flex gl-min-w-0 gl-flex-1 gl-items-center">
       <ol
         class="gl-m-0 gl-flex gl-flex-wrap gl-gap-x-3 gl-gap-y-2 gl-p-0"
-        :aria-label="$options.i18n.stepsLabel"
+        :aria-label="s__('PolicyStore|Policy creation steps')"
         data-testid="wizard-steps"
       >
         <li
-          v-for="step in steps"
+          v-for="(step, index) in steps"
           :key="step.id"
           class="gl-flex gl-items-center gl-gap-3"
           :aria-current="
             step.status === $options.STATUS_CURRENT ? $options.ARIA_CURRENT_STEP : null
           "
         >
-          <span
-            class="gl-flex gl-h-6 gl-w-6 gl-items-center gl-justify-center gl-rounded-full gl-text-sm"
-            :class="markerClass(step.status)"
+          <button
+            type="button"
+            class="gl-flex gl-items-center gl-gap-3 gl-border-0 gl-bg-transparent gl-p-0"
+            :class="step.reachable ? 'gl-cursor-pointer' : 'gl-cursor-not-allowed gl-opacity-5'"
+            :disabled="!step.reachable"
+            data-testid="wizard-step-button"
+            @click="$emit('select-step', index)"
           >
-            <gl-icon v-if="step.status === $options.STATUS_COMPLETE" name="check" :size="12" />
-            <span v-else>{{ step.number }}</span>
-          </span>
-          <span class="gl-text-sm" :class="labelClass(step.status)">{{ step.label }}</span>
+            <span
+              class="gl-flex gl-h-6 gl-w-6 gl-items-center gl-justify-center gl-rounded-full gl-text-sm"
+              :class="markerClass(step.status)"
+            >
+              <gl-icon v-if="step.status === $options.STATUS_COMPLETE" name="check" :size="12" />
+              <span v-else>{{ step.number }}</span>
+            </span>
+            <span class="gl-text-sm" :class="labelClass(step.status)">{{ step.label }}</span>
+          </button>
           <span
             v-if="!step.isLast"
             class="gl-hidden gl-h-px gl-w-8 gl-bg-strong md:gl-block"
@@ -105,9 +120,10 @@ export default {
 
     <div class="gl-flex gl-w-31 gl-flex-shrink-0 gl-justify-end" data-testid="mode-reservation">
       <gl-collapsible-listbox
+        v-if="modeSelectable"
         :items="$options.ENFORCEMENT_MODES"
         :selected="mode"
-        :header-text="$options.i18n.modeHeader"
+        :header-text="s__('PolicyStore|Enforcement mode')"
         placement="bottom-end"
         data-testid="mode-selector"
         @select="$emit('select-mode', $event)"

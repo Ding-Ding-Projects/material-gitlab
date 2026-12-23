@@ -54,12 +54,12 @@ RSpec.describe BulkImports::Groups::Pipelines::NamespaceSettingsPipeline, featur
     end
 
     context 'when there is no data to transform' do
-      it do
+      it 'returns nil' do
         namespace_settings_attributes = nil
 
         transformed_data = pipeline.transform(context, namespace_settings_attributes)
 
-        expect(transformed_data).to eq(nil)
+        expect(transformed_data).to be_nil
       end
     end
   end

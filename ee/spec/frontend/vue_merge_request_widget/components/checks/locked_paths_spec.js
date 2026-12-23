@@ -20,18 +20,22 @@ describe('Locked paths merge checks component', () => {
     });
   }
 
-  it.each`
+  describe.each`
     status       | pathLocksPath    | existsText           | exists
     ${'FAILED'}  | ${'/path_locks'} | ${'renders'}         | ${true}
     ${'FAILED'}  | ${''}            | ${'does not render'} | ${false}
     ${'SUCCESS'} | ${''}            | ${'does not render'} | ${false}
     ${'SUCCESS'} | ${'/path_locks'} | ${'does not render'} | ${false}
   `(
-    '$existsText the action button when status is $status and pathLocksPath is $pathLocksPath',
-    ({ status, pathLocksPath, exists }) => {
-      createComponent({ status, pathLocksPath });
+    'when status is $status and pathLocksPath is $pathLocksPath',
+    ({ status, pathLocksPath, existsText, exists }) => {
+      beforeEach(() => {
+        createComponent({ status, pathLocksPath });
+      });
 
-      expect(findActionButton().exists()).toBe(exists);
+      it(`${existsText} the action button`, () => {
+        expect(findActionButton().exists()).toBe(exists);
+      });
     },
   );
 });

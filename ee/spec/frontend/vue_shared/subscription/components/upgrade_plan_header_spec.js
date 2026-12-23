@@ -1,22 +1,24 @@
+import { DUO_CHAT_COMMAND_INPUT_FOCUS } from '@gitlab-mfe/context';
 import { GlButton, GlPopover, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import UpgradePlanHeader from 'ee/vue_shared/subscription/components/upgrade_plan_header.vue';
 import { DUO_CHAT_FEATURE_ID } from 'ee/vue_shared/subscription/components/constants';
-import { duoChatGlobalState } from '~/super_sidebar/state';
+import { duoChatGlobalState } from 'ee/ai/state';
+import { dispatchDuoChatCommand } from 'ee/ai/duo_chat_host';
 import { PROMO_URL } from '~/constants';
 import { mockBillingPageAttributes } from '../../../groups/mock_data';
 
-jest.mock('~/super_sidebar/state', () => ({
+jest.mock('ee/ai/state', () => ({
+  CHAT_MODES: { CLASSIC: 'classic', AGENTIC: 'agentic' },
   duoChatGlobalState: {
     isShown: false,
     activeTab: null,
+    chatMode: 'agentic',
+    isAgenticAvailable: true,
   },
 }));
-
-jest.mock('ee/ai/tanuki_bot/constants', () => ({
-  CHAT_MODES: { CLASSIC: 'classic' },
-}));
+jest.mock('ee/ai/duo_chat_host');
 
 describe('UpgradePlanHeader', () => {
   let wrapper;
@@ -154,7 +156,7 @@ describe('UpgradePlanHeader', () => {
         expect(exploreButton.attributes('href')).toContain('/user/duo_agent_platform');
         exploreButton.vm.$emit('click');
 
-        expect(duoChatGlobalState.focusChatInput).toBe(true);
+        expect(dispatchDuoChatCommand).toHaveBeenCalledWith(DUO_CHAT_COMMAND_INPUT_FOCUS);
       });
 
       it('shows duo chat panel if user can access', () => {
@@ -173,7 +175,7 @@ describe('UpgradePlanHeader', () => {
 
         exploreButton.vm.$emit('click');
 
-        expect(duoChatGlobalState.focusChatInput).toBe(true);
+        expect(dispatchDuoChatCommand).toHaveBeenCalledWith(DUO_CHAT_COMMAND_INPUT_FOCUS);
       });
     });
 
@@ -241,16 +243,56 @@ describe('UpgradePlanHeader', () => {
       );
       expect(cta.props('href')).toBe(mockBillingPageAttributes.startTrialPath);
       expect(cta.text()).toBe('Start free trial');
-      expect(cta.props('target')).toBe(false);
+      expect(cta.props('target')).toBe(null);
 
       const secondaryCta = wrapper.findComponentByTestId('explore-link-cta');
       expect(secondaryCta.attributes('data-event-tracking')).toBe(
         'click_sm_explore_plans_subscription_page',
       );
-      expect(secondaryCta.props('href')).toBe(
-        `${PROMO_URL}/pricing/?deployment=self-managed-deployment`,
-      );
+      expect(secondaryCta.props('href')).toBe(`${PROMO_URL}/pricing/?deployment=self-managed`);
       expect(secondaryCta.text()).toBe('Explore plans');
+    });
+
+    describe('when the instance has only purchased GitLab Credits', () => {
+      const creditsOnlyUpgradePath =
+        'https://customers.gitlab.com/subscriptions/purchases/gitlab?deployment_type=self_managed&plan_type=base_product&subscription_name=A-S00012345&tier=premium';
+
+      beforeEach(() => {
+        createComponent({ isSaas: false, creditsOnlyUpgradePath });
+      });
+
+      it('renders the upgrade messaging', () => {
+        expect(content()).toContain('Get the most out of GitLab');
+        expect(content()).not.toContain('Get the most out of GitLab with Ultimate');
+        expect(content()).toContain(
+          'Add Premium or Ultimate to your subscription to unlock more features.',
+        );
+        expect(content()).not.toContain('trial');
+        expect(content()).toContain('Additional features');
+      });
+
+      it('renders Upgrade subscription as the only CTA', () => {
+        const cta = findGlButton();
+
+        expect(cta.text()).toBe('Upgrade subscription');
+        expect(cta.props('href')).toBe(creditsOnlyUpgradePath);
+        expect(cta.props('category')).toBe('primary');
+        expect(cta.props('variant')).toBe('confirm');
+        expect(cta.props('target')).toBe(null);
+        expect(cta.attributes('data-track-action')).toBe('click_button');
+        expect(cta.attributes('data-track-label')).toBe('plan_cta');
+        expect(cta.attributes('data-track-property')).toBe('premium');
+        expect(wrapper.findComponentByTestId('explore-link-cta').exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('when Saas has an upgrade path', () => {
+    it('ignores it', () => {
+      createComponent({ creditsOnlyUpgradePath: 'https://example.com/premium' });
+
+      expect(findGlButton().text()).toBe('Start free trial');
+      expect(findGlButton().props('href')).toBe(mockBillingPageAttributes.startTrialPath);
     });
   });
 });

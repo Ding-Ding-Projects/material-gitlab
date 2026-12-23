@@ -61,7 +61,9 @@ module Security
       end
 
       def schedule_author
-        author || Gitlab::Audit::DeletedAuthor.new(id: -4, name: 'Unknown User')
+        author || Gitlab::Audit::DeletedAuthor.new(
+          id: Gitlab::Audit::NullAuthor::UNKNOWN_USER_AUTHOR_ID, name: 'Unknown User'
+        )
       end
       strong_memoize_attr :schedule_author
     end

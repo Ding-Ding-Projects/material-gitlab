@@ -7,43 +7,48 @@ RSpec.describe Vulnerabilities::CompareSecurityReportsService, :clean_gitlab_red
 
   let_it_be(:project) { create(:project) }
   let_it_be(:current_user) { project.owner.tap { |user| user.namespace.create_namespace_settings } }
+  # Each pipeline gets a unique sha so pipelines of the same project are not
+  # treated as related pipelines (see the 'aggregation of related pipelines
+  # with the same sha' block for the same-sha behavior).
   let_it_be(:test_pipelines) do
     {
-      default_base: create(:ee_ci_pipeline),
-      with_dependency_scanning_report: create(:ee_ci_pipeline, :with_dependency_scanning_report, project: project),
-      with_container_scanning_report: create(:ee_ci_pipeline, :with_container_scanning_report, project: project),
-      with_dast_report: create(:ee_ci_pipeline, :with_dast_report, project: project),
-      with_sast_report: create(:ee_ci_pipeline, :with_sast_report, project: project),
-      with_secret_detection_report: create(:ee_ci_pipeline, :with_secret_detection_report, project: project),
+      default_base: create(:ee_ci_pipeline, sha: SecureRandom.hex(20)),
+      with_dependency_scanning_report: create(:ee_ci_pipeline, :with_dependency_scanning_report, project: project,
+        sha: SecureRandom.hex(20)),
+      with_container_scanning_report: create(:ee_ci_pipeline, :with_container_scanning_report, project: project,
+        sha: SecureRandom.hex(20)),
+      with_dast_report: create(:ee_ci_pipeline, :with_dast_report, project: project, sha: SecureRandom.hex(20)),
+      with_sast_report: create(:ee_ci_pipeline, :with_sast_report, project: project, sha: SecureRandom.hex(20)),
+      with_secret_detection_report: create(:ee_ci_pipeline, :with_secret_detection_report, project: project,
+        sha: SecureRandom.hex(20)),
       with_dependency_scanning_feature_branch: create(:ee_ci_pipeline, :with_dependency_scanning_feature_branch,
-        project: project),
+        project: project, sha: SecureRandom.hex(20)),
       with_container_scanning_feature_branch: create(:ee_ci_pipeline, :with_container_scanning_feature_branch,
-        project: project),
-      with_dast_feature_branch: create(:ee_ci_pipeline, :with_dast_feature_branch, project: project),
-      with_sast_feature_branch: create(:ee_ci_pipeline, :with_sast_feature_branch, project: project),
+        project: project, sha: SecureRandom.hex(20)),
+      with_dast_feature_branch: create(:ee_ci_pipeline, :with_dast_feature_branch, project: project,
+        sha: SecureRandom.hex(20)),
+      with_sast_feature_branch: create(:ee_ci_pipeline, :with_sast_feature_branch, project: project,
+        sha: SecureRandom.hex(20)),
       with_secret_detection_feature_branch: create(:ee_ci_pipeline, :with_secret_detection_feature_branch,
-        project: project),
+        project: project, sha: SecureRandom.hex(20)),
       with_corrupted_dependency_scanning_report: create(:ee_ci_pipeline, :with_corrupted_dependency_scanning_report,
-        project: project),
+        project: project, sha: SecureRandom.hex(20)),
       with_corrupted_container_scanning_report: create(:ee_ci_pipeline, :with_corrupted_container_scanning_report,
-        project: project),
-      advanced_sast: create(:ee_ci_pipeline, :advanced_sast, project: project),
-      sast_differential_scan: create(:ee_ci_pipeline, :sast_differential_scan, project: project)
+        project: project, sha: SecureRandom.hex(20)),
+      advanced_sast: create(:ee_ci_pipeline, :advanced_sast, project: project, sha: SecureRandom.hex(20)),
+      sast_differential_scan: create(:ee_ci_pipeline, :sast_differential_scan, project: project,
+        sha: SecureRandom.hex(20))
     }
   end
 
   let(:params) { { report_type: scan_type.to_s } }
   let(:service) { described_class.new(project, current_user, params) }
 
-  before do
-    stub_feature_flags(security_mr_reports_tab_full_data_set: false)
-  end
-
   # This method creates a pipeline with multiple security scans and findings.
   # It allows associating each scan with a specific scanner and configuring
   # whether the scan is partial or not.
   def create_pipeline_with_scans_and_findings(configs, project:)
-    pipeline = create(:ee_ci_pipeline, project: project, status: :success)
+    pipeline = create(:ee_ci_pipeline, project: project, status: :success, sha: SecureRandom.hex(20))
 
     configs.each do |config|
       scan_type = config[:scan_type]
@@ -63,7 +68,7 @@ RSpec.describe Vulnerabilities::CompareSecurityReportsService, :clean_gitlab_red
         scan_type: scan_type
       )
 
-      create(:vulnerabilities_partial_scan, scan: scan) if is_partial
+      create(:vulnerabilities_partial_scan, scan: scan, mode: config.fetch(:partial_mode, :differential)) if is_partial
 
       # Create finding with the specified scanner
       create(
@@ -232,6 +237,168 @@ RSpec.describe Vulnerabilities::CompareSecurityReportsService, :clean_gitlab_red
 
       it 'reports status as parsed' do
         expect(comparison[:status]).to eq(:parsed)
+      end
+    end
+
+    # The frontend shows a report as "not compared" when `base_report_created_at` is nil.
+    context 'when there is no base pipeline' do
+      let_it_be(:scan_type) { :sast }
+      let_it_be(:base_pipeline) { nil }
+      let_it_be(:head_pipeline) { test_pipelines[:with_sast_feature_branch] }
+
+      it 'reports every head finding as added without a base report creation time', :aggregate_failures do
+        expect(comparison[:status]).to eq(:parsed)
+        expect(comparison[:data]['base_report_created_at']).to be_nil
+        expect(comparison[:data]['added'].size).to eq(5)
+        expect(comparison[:data]['fixed']).to be_empty
+      end
+    end
+
+    context 'when there is a base pipeline' do
+      let_it_be(:scan_type) { :sast }
+      let_it_be(:base_pipeline) { test_pipelines[:with_sast_report] }
+      let_it_be(:head_pipeline) { test_pipelines[:with_sast_feature_branch] }
+
+      it 'reports the base report creation time' do
+        expect(comparison[:data]['base_report_created_at']).to be_present
+      end
+    end
+
+    context 'when the head pipeline has a report that is not ingested yet' do
+      let_it_be(:scan_type) { :sast }
+      let_it_be(:base_pipeline) { test_pipelines[:default_base] }
+      let_it_be(:head_pipeline) do
+        create(:ee_ci_pipeline, :with_sast_feature_branch, project: project, sha: SecureRandom.hex(20),
+          finished_at: Time.current)
+      end
+
+      it 'reports status as parsing' do
+        expect(comparison[:status]).to eq(:parsing)
+      end
+
+      context 'when the comparison is for a report type the pipeline does not have' do
+        let(:params) { { report_type: 'dast' } }
+
+        it 'reports status as parsing' do
+          expect(comparison[:status]).to eq(:parsing)
+        end
+      end
+
+      context 'when the report is ingested' do
+        before do
+          create_scan_with_findings('sast', head_pipeline, 2)
+        end
+
+        it 'reports the added findings', :aggregate_failures do
+          expect(comparison[:status]).to eq(:parsed)
+          expect(comparison[:data]['added'].size).to eq(2)
+        end
+
+        context 'when the base pipeline finished recently without any security reports' do
+          let_it_be(:base_pipeline) do
+            create(:ee_ci_pipeline, project: project, sha: SecureRandom.hex(20), finished_at: Time.current)
+          end
+
+          it 'reports status as parsed' do
+            expect(comparison[:status]).to eq(:parsed)
+          end
+        end
+      end
+
+      context 'when a child pipeline has a report that is not ingested yet' do
+        let_it_be(:child_pipeline) do
+          create(:ee_ci_pipeline, :with_sast_feature_branch, child_of: head_pipeline, finished_at: Time.current)
+        end
+
+        before do
+          create_scan_with_findings('sast', head_pipeline)
+        end
+
+        it 'reports status as parsing' do
+          expect(comparison[:status]).to eq(:parsing)
+        end
+
+        context 'when the child pipeline report is ingested too' do
+          before do
+            create_scan_with_findings('sast', child_pipeline)
+          end
+
+          it 'reports status as parsed' do
+            expect(comparison[:status]).to eq(:parsed)
+          end
+        end
+      end
+
+      context 'when another report type is already ingested' do
+        let(:params) { { report_type: 'dast' } }
+
+        before do
+          create(:security_scan, :latest_successful, scan_type: :sast, build: head_pipeline.builds.last)
+        end
+
+        it 'reports status as parsed' do
+          expect(comparison[:status]).to eq(:parsed)
+        end
+      end
+
+      context 'when the report is stored from an artifact of another file type' do
+        let(:head_pipeline) do
+          create(:ee_ci_pipeline, project: project, sha: SecureRandom.hex(20), status: :success,
+            finished_at: Time.current).tap do |pipeline|
+            build = create(:ee_ci_build, :success, pipeline: pipeline, project: project)
+            create(:ee_ci_job_artifact, artifact_trait, job: build, project: project)
+          end
+        end
+
+        context 'with a CycloneDX dependency scanning report' do
+          let(:params) { { report_type: 'dependency_scanning' } }
+          let(:artifact_trait) { :cyclonedx_dependency_scanning }
+
+          it 'reports status as parsing' do
+            expect(comparison[:status]).to eq(:parsing)
+          end
+        end
+
+        context 'with a SARIF report' do
+          let(:artifact_trait) { :sarif }
+
+          it 'reports status as parsing' do
+            expect(comparison[:status]).to eq(:parsing)
+          end
+        end
+      end
+
+      context 'when the pipeline is blocked on a manual job' do
+        let_it_be(:head_pipeline) do
+          create(:ee_ci_pipeline, :with_sast_feature_branch, project: project, sha: SecureRandom.hex(20),
+            status: :manual, finished_at: nil)
+        end
+
+        it 'reports status as parsing' do
+          expect(comparison[:status]).to eq(:parsing)
+        end
+
+        context 'when it became manual longer ago than the ingestion wait' do
+          before do
+            travel(::Security::ScanResultPolicies::UnblockPendingMergeRequestViolationsWorker::MAX_INGESTION_WAIT +
+              1.minute)
+          end
+
+          it 'reports status as parsed' do
+            expect(comparison[:status]).to eq(:parsed)
+          end
+        end
+      end
+
+      context 'when the pipeline finished longer ago than the ingestion wait' do
+        before do
+          travel(::Security::ScanResultPolicies::UnblockPendingMergeRequestViolationsWorker::MAX_INGESTION_WAIT +
+            1.minute)
+        end
+
+        it 'reports status as parsed' do
+          expect(comparison[:status]).to eq(:parsed)
+        end
       end
     end
 
@@ -426,6 +593,172 @@ RSpec.describe Vulnerabilities::CompareSecurityReportsService, :clean_gitlab_red
           expect(added_findings.count).to eq(1)
           expect(added_findings.first['uuid']).to eq(semgrep_head_uuid)
         end
+
+        it 'resolves the partial scan scanners to the project scanner ids' do
+          expect(Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer).to receive(:new)
+            .with(project, hash_including(partial_scan_scanner_ids: [advanced_sast_scanner.id]))
+            .and_call_original
+
+          comparison
+        end
+
+        shared_examples_for 'no partial scan scanner ids' do
+          it 'passes an empty list to the comparer' do
+            expect(Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer).to receive(:new)
+              .with(project, hash_including(partial_scan_scanner_ids: [])).and_call_original
+
+            comparison
+          end
+        end
+
+        context 'when the partial scan artifact has no security report' do
+          before do
+            stub_partial_scan_artifact(security_report: nil)
+          end
+
+          it_behaves_like 'no partial scan scanner ids'
+        end
+
+        context 'when the partial scan report has no scanner' do
+          before do
+            stub_partial_scan_artifact(security_report: instance_double(
+              Gitlab::Ci::Reports::Security::Report, scanner: nil
+            ))
+          end
+
+          it_behaves_like 'no partial scan scanner ids'
+        end
+
+        def stub_partial_scan_artifact(security_report:)
+          artifact = instance_double(Ci::JobArtifact, security_report: security_report)
+          relation = head_pipeline.job_artifacts
+
+          allow(relation).to receive(:security_reports_by_build_and_type_pairs).and_return([artifact])
+          allow(head_pipeline).to receive(:job_artifacts).and_return(relation)
+        end
+      end
+
+      context 'when scan_mode is full and the head partial scan is not differential' do
+        let(:params) { { report_type: 'sast', scan_mode: 'full' } }
+
+        let_it_be(:semgrep_scanner) { create(:vulnerabilities_scanner, project: project, external_id: 'semgrep') }
+        let_it_be(:base_uuid) { SecureRandom.uuid }
+        let_it_be(:head_uuid) { SecureRandom.uuid }
+
+        let_it_be(:base_pipeline) do
+          create_pipeline_with_scans_and_findings(
+            [{ scan_type: 'sast', scanner: semgrep_scanner, build_trait: :sast_semgrep, finding_uuid: base_uuid }],
+            project: project
+          )
+        end
+
+        let_it_be(:head_pipeline) do
+          create_pipeline_with_scans_and_findings(
+            [{ scan_type: 'sast', scanner: semgrep_scanner, build_trait: :sast_semgrep, finding_uuid: head_uuid,
+               partial: true, partial_mode: :incomplete_graph }],
+            project: project
+          )
+        end
+
+        it 'does not hide the fixed findings of its scanner', :aggregate_failures do
+          expect(comparison[:data]['added'].pluck('uuid')).to contain_exactly(head_uuid)
+          expect(comparison[:data]['fixed'].pluck('uuid')).to contain_exactly(base_uuid)
+        end
+      end
+
+      context 'when scan_mode is full and the head has an incomplete dependency graph scan' do
+        let(:params) { { report_type: 'dependency_scanning', scan_mode: 'full' } }
+
+        let_it_be(:ds_scanner) do
+          create(:vulnerabilities_scanner, project: project, external_id: 'gitlab-sbom-vulnerability-scanner')
+        end
+
+        let_it_be(:base_uuid) { SecureRandom.uuid }
+        let_it_be(:head_uuid) { SecureRandom.uuid }
+
+        let_it_be(:base_pipeline) do
+          create_pipeline_with_scans_and_findings(
+            [{ scan_type: 'dependency_scanning', scanner: ds_scanner, build_trait: :cyclonedx_dependency_scanning,
+               finding_uuid: base_uuid }],
+            project: project
+          )
+        end
+
+        let_it_be(:head_pipeline) do
+          create_pipeline_with_scans_and_findings(
+            [{ scan_type: 'dependency_scanning', scanner: ds_scanner, build_trait: :cyclonedx_dependency_scanning,
+               finding_uuid: head_uuid, partial: true, partial_mode: :incomplete_graph }],
+            project: project
+          )
+        end
+
+        it 'compares the partial scan as a full scan', :aggregate_failures do
+          expect(comparison[:data]['added'].pluck('uuid')).to contain_exactly(head_uuid)
+          expect(comparison[:data]['fixed'].pluck('uuid')).to contain_exactly(base_uuid)
+        end
+      end
+
+      context 'when the head pipeline has a GLAS partial scan next to a GLASEXT full scan' do
+        let_it_be(:advanced_sast_scanner) do
+          create(:vulnerabilities_scanner, project: project, external_id: 'gitlab-advanced-sast')
+        end
+
+        let_it_be(:advanced_sast_ext_scanner) do
+          create(:vulnerabilities_scanner, project: project, external_id: 'gitlab-advanced-sast-ext')
+        end
+
+        let_it_be(:ext_base_uuid) { SecureRandom.uuid }
+        let_it_be(:ext_head_uuid) { SecureRandom.uuid }
+        let_it_be(:advanced_sast_head_uuid) { SecureRandom.uuid }
+
+        let_it_be(:base_pipeline) do
+          create_pipeline_with_scans_and_findings(
+            [
+              { scan_type: 'sast', scanner: advanced_sast_scanner, build_trait: :advanced_sast },
+              { scan_type: 'sast', scanner: advanced_sast_ext_scanner,
+                build_trait: :sast_semgrep, finding_uuid: ext_base_uuid }
+            ],
+            project: project
+          )
+        end
+
+        let_it_be(:head_pipeline) do
+          create_pipeline_with_scans_and_findings(
+            [
+              { scan_type: 'sast', scanner: advanced_sast_scanner,
+                build_trait: :sast_differential_scan, partial: true, finding_uuid: advanced_sast_head_uuid },
+              { scan_type: 'sast', scanner: advanced_sast_ext_scanner,
+                build_trait: :sast_semgrep, finding_uuid: ext_head_uuid }
+            ],
+            project: project
+          )
+        end
+
+        context 'when scan_mode is full' do
+          let(:params) { { report_type: 'sast', scan_mode: 'full' } }
+
+          it 'reports the GLASEXT findings as added and fixed', :aggregate_failures do
+            expect(comparison[:data]['added'].pluck('uuid')).to eq([ext_head_uuid])
+            expect(comparison[:data]['fixed'].pluck('uuid')).to eq([ext_base_uuid])
+          end
+
+          it 'treats only the GLAS scanner as partial' do
+            expect(Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer).to receive(:new)
+              .with(project, hash_including(partial_scan_scanner_ids: [advanced_sast_scanner.id]))
+              .and_call_original
+
+            comparison
+          end
+        end
+
+        context 'when scan_mode is partial' do
+          let(:params) { { report_type: 'sast', scan_mode: 'partial' } }
+
+          it 'lists only the GLAS partial finding', :aggregate_failures do
+            expect(comparison[:data]['added'].pluck('uuid')).to eq([advanced_sast_head_uuid])
+            expect(comparison[:data]['fixed']).to be_empty
+          end
+        end
       end
     end
 
@@ -443,6 +776,20 @@ RSpec.describe Vulnerabilities::CompareSecurityReportsService, :clean_gitlab_red
       end
 
       it_behaves_like 'when a pipeline has scan that is not in the `succeeded` state'
+    end
+
+    context 'when scan_mode is full and the head pipeline has no partial scans' do
+      let_it_be(:scan_type) { :sast }
+      let_it_be(:base_pipeline) { test_pipelines[:with_sast_report] }
+      let_it_be(:head_pipeline) { test_pipelines[:with_sast_feature_branch] }
+      let(:params) { { report_type: 'sast', scan_mode: 'full' } }
+
+      it 'passes an empty list to the comparer' do
+        expect(Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer).to receive(:new)
+          .with(project, hash_including(partial_scan_scanner_ids: [])).and_call_original
+
+        expect(comparison[:status]).to eq(:parsed)
+      end
     end
 
     context 'when head_pipeline is nil and scan_mode is full' do
@@ -517,21 +864,6 @@ RSpec.describe Vulnerabilities::CompareSecurityReportsService, :clean_gitlab_red
         expect(added_findings_ids.count).to eq(2)
         expect(added_findings_ids[0]).to eq(critical_finding.id)
         expect(added_findings_ids[1]).to eq(high_finding.id)
-      end
-
-      context 'when security_mr_reports_tab_full_data_set feature flag is enabled' do
-        before do
-          stub_feature_flags(security_mr_reports_tab_full_data_set: project)
-          stub_const("Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer::MAX_FINDINGS_COUNT", 2)
-        end
-
-        it 'returns all findings without applying `MAX_FINDINGS_COUNT`' do
-          added_findings_ids = comparison[:data]['added'].pluck("id")
-
-          expect(added_findings_ids).to contain_exactly(
-            critical_finding.id, high_finding.id, medium_finding.id
-          )
-        end
       end
     end
 
@@ -649,6 +981,219 @@ RSpec.describe Vulnerabilities::CompareSecurityReportsService, :clean_gitlab_red
           end
         end
       end
+    end
+  end
+
+  describe 'aggregation of related pipelines with the same sha' do
+    let_it_be(:related_sha) { '18f6867b6ba00b21b32e6a13511df3af309e6e5c' }
+
+    let_it_be(:base_pipeline) { create(:ee_ci_pipeline, project: project) }
+    let_it_be(:mr_pipeline) do
+      create(:ee_ci_pipeline, project: project, source: :merge_request_event, sha: related_sha, status: :success)
+    end
+
+    let_it_be(:branch_pipeline) do
+      create(:ee_ci_pipeline, project: project, source: :push, sha: related_sha, status: :success)
+    end
+
+    let_it_be(:shared_finding_uuid) { SecureRandom.uuid }
+
+    let(:head_pipeline) { mr_pipeline }
+    let(:scan_type) { :sast }
+
+    before_all do
+      mr_scan = create(:security_scan, :latest_successful, project: project, pipeline: mr_pipeline,
+        scan_type: 'secret_detection')
+      branch_scan = create(:security_scan, :latest_successful, project: project, pipeline: branch_pipeline,
+        scan_type: 'secret_detection')
+
+      create(:security_finding, :with_finding_data, deduplicated: true, scan: mr_scan, uuid: shared_finding_uuid)
+      create(:security_finding, :with_finding_data, deduplicated: true, scan: branch_scan, uuid: shared_finding_uuid)
+
+      create_scan_with_findings('sast', branch_pipeline, 3)
+    end
+
+    it 'includes findings from the related branch pipeline in the comparison' do
+      expect(comparison[:status]).to eq(:parsed)
+      expect(comparison.dig(:data, 'added').count).to eq(3)
+    end
+
+    it 'invalidates the cached comparison when a new related pipeline completes' do
+      data = service.execute(base_pipeline, head_pipeline)
+
+      create(:ee_ci_pipeline, project: project, source: :web, sha: related_sha, status: :success)
+
+      expect(described_class.new(project, current_user, params).latest?(base_pipeline, head_pipeline, data))
+        .to be(false)
+    end
+
+    context 'when the same finding is reported by both pipelines' do
+      let(:scan_type) { :secret_detection }
+
+      it 'deduplicates findings by uuid' do
+        expect(comparison[:status]).to eq(:parsed)
+        expect(comparison.dig(:data, 'added').count).to eq(1)
+      end
+    end
+  end
+
+  describe 'additional head and base pipelines' do
+    let_it_be(:scanner) { create(:vulnerabilities_scanner, project: project, external_id: 'gitlab-advanced-sast') }
+    let_it_be(:base_pipeline) { test_pipelines[:default_base] }
+    let_it_be(:head_pipeline) { test_pipelines[:with_sast_feature_branch] }
+    let_it_be(:base_uuid) { SecureRandom.uuid }
+    let_it_be(:extra_base) { create_extra_pipeline(:advanced_sast, finding_uuid: base_uuid) }
+    let_it_be(:extra_partial) { create_extra_pipeline(:sast_differential_scan, partial: true) }
+    let_it_be(:extra_full) { create_extra_pipeline(:advanced_sast) }
+    let_it_be(:extra_incomplete) do
+      create_extra_pipeline(:sast_differential_scan, partial: true, partial_mode: :incomplete_graph)
+    end
+
+    let(:extra_head_ids) { [extra_partial.id] }
+    let(:params) do
+      { report_type: 'sast', scan_mode: 'full', additional_base_pipeline_ids: [extra_base.id],
+        additional_head_pipeline_ids: extra_head_ids }
+    end
+
+    def create_extra_pipeline(build_trait, **config)
+      create_pipeline_with_scans_and_findings(
+        [{ scan_type: 'sast', scanner: scanner, build_trait: build_trait, **config }], project: project
+      )
+    end
+
+    def expect_partial_scan_scanner_ids(ids)
+      expect(Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer).to receive(:new)
+        .with(project, hash_including(partial_scan_scanner_ids: ids)).and_call_original
+    end
+
+    it 'drops the base findings of a scanner that only scanned partially on the head from fixed' do
+      expect_partial_scan_scanner_ids([scanner.id])
+
+      expect(comparison.dig(:data, 'fixed')).to be_empty
+    end
+
+    context 'when an additional head pipeline also has a full scan of that scanner' do
+      let(:extra_head_ids) { [extra_partial.id, extra_full.id] }
+
+      it 'reports the additional base pipeline findings it no longer detects as fixed' do
+        expect_partial_scan_scanner_ids([])
+
+        expect(comparison.dig(:data, 'fixed').pluck('uuid')).to include(base_uuid)
+      end
+    end
+
+    context 'when an additional head pipeline has an incomplete graph scan of that scanner' do
+      let(:extra_head_ids) { [extra_partial.id, extra_incomplete.id] }
+
+      it 'treats it as a full scan and reports the base findings it no longer detects as fixed' do
+        expect_partial_scan_scanner_ids([])
+
+        expect(comparison.dig(:data, 'fixed').pluck('uuid')).to include(base_uuid)
+      end
+    end
+
+    it 'invalidates a cached comparison once an additional head pipeline is added' do
+      data = described_class.new(project, current_user, params.except(:additional_head_pipeline_ids))
+        .execute(base_pipeline, head_pipeline)
+
+      expect(service.latest?(base_pipeline, head_pipeline, data)).to be(false)
+    end
+  end
+
+  describe 'lean comparison' do
+    let_it_be(:scan_type) { :sast }
+    let_it_be(:base_pipeline) { test_pipelines[:with_sast_report] }
+    let_it_be(:head_pipeline) { test_pipelines[:with_sast_feature_branch] }
+
+    before do
+      stub_licensed_features(security_dashboard: true, sast: true)
+    end
+
+    it 'loads lean findings and lets the comparer reload the added and fixed ones' do
+      expect(Security::FindingsFinder).to receive(:new)
+        .with(anything, params: hash_including(lean: true)).twice.and_call_original
+      expect(Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer).to receive(:new)
+        .with(project, hash_including(lean_findings: true)).and_call_original
+
+      expect(comparison[:status]).to eq(:parsed)
+    end
+
+    describe 'truncation logging' do
+      it 'does not log when no scan and severity exceeds the limit' do
+        expect(Gitlab::AppJsonLogger).not_to receive(:info)
+          .with(hash_including('message' => 'Security report comparison truncated'))
+
+        comparison
+      end
+
+      context 'when a scan and severity exceeds the limit' do
+        before do
+          stub_const('Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer::LARGER_MAX_COMPARED_FINDINGS', 1)
+          allow(Gitlab::AppJsonLogger).to receive(:info)
+        end
+
+        it 'logs the truncated scans for each pipeline' do
+          comparison
+
+          [[base_pipeline, 'base'], [head_pipeline, 'head']].each do |pipeline, role|
+            expect(Gitlab::AppJsonLogger).to have_received(:info).with(hash_including(
+              'message' => 'Security report comparison truncated',
+              'gl_project_id' => project.id,
+              'gl_pipeline_id' => pipeline.id,
+              'pipeline_role' => role,
+              'report_type' => 'sast',
+              'limit' => 1,
+              'truncated_scans' => include(a_hash_including(scan_id: pipeline.security_scans.first.id))
+            ))
+          end
+        end
+
+        context 'with a partial scan comparison' do
+          let(:params) { { report_type: scan_type.to_s, scan_mode: 'partial' } }
+
+          it 'logs the scan mode the base pipeline was queried with' do
+            comparison
+
+            expect(Gitlab::AppJsonLogger).to have_received(:info).with(hash_including(
+              'message' => 'Security report comparison truncated',
+              'gl_pipeline_id' => base_pipeline.id,
+              'scan_mode' => 'full'
+            ))
+          end
+        end
+      end
+    end
+  end
+
+  describe 'findings limit' do
+    let_it_be(:scan_type) { :sast }
+    let_it_be(:base_pipeline) { test_pipelines[:with_sast_report] }
+    let_it_be(:head_pipeline) { test_pipelines[:with_sast_feature_branch] }
+
+    let(:comparer_class) { Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer }
+
+    before do
+      stub_licensed_features(security_dashboard: true, sast: true)
+    end
+
+    shared_examples 'loads findings with limit' do |constant|
+      it "passes #{constant} to the finder" do
+        expect(Security::FindingsFinder).to receive(:new)
+          .with(anything, params: hash_including(limit: comparer_class.const_get(constant, false)))
+          .twice.and_call_original
+
+        expect(comparison[:status]).to eq(:parsed)
+      end
+    end
+
+    it_behaves_like 'loads findings with limit', :LARGER_MAX_COMPARED_FINDINGS
+
+    context 'when security_mr_reports_larger_comparison_set is disabled' do
+      before do
+        stub_feature_flags(security_mr_reports_larger_comparison_set: false)
+      end
+
+      it_behaves_like 'loads findings with limit', :MAX_COMPARED_FINDINGS
     end
   end
 end

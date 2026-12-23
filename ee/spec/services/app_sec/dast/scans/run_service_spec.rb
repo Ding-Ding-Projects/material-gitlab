@@ -178,9 +178,12 @@ RSpec.describe AppSec::Dast::Scans::RunService, feature_category: :dynamic_appli
       end
 
       context 'when the pipeline fails to save' do
-        let(:fake_pipeline) { instance_double 'Ci::Pipeline', created_successfully?: false, full_error_messages: 'Fake full error messages' }
+        let(:fake_pipeline) do
+          instance_double(Ci::Pipeline, created_successfully?: false, full_error_messages: 'Fake full error messages')
+        end
+
         let(:fake_response) { ServiceResponse.error(message: 'Fake error message', payload: fake_pipeline) }
-        let(:fake_service) { instance_double "Ci::CreatePipelineService", execute: fake_response }
+        let(:fake_service) { instance_double Ci::CreatePipelineService, execute: fake_response }
 
         before do
           allow(Ci::CreatePipelineService).to receive(:new).and_return(fake_service)
@@ -213,7 +216,7 @@ RSpec.describe AppSec::Dast::Scans::RunService, feature_category: :dynamic_appli
     context 'when developer with access to the project is running the scan' do
       let(:current_user) { user }
 
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -265,7 +268,7 @@ RSpec.describe AppSec::Dast::Scans::RunService, feature_category: :dynamic_appli
     context 'when security_policy_bot user is running the scan' do
       let(:current_user) { security_policy_bot }
 
-      before do
+      before_all do
         project.add_guest(security_policy_bot)
       end
 

@@ -13,7 +13,7 @@ module ComplianceManagement
         class_name: 'ComplianceManagement::ComplianceFramework::ComplianceRequirement',
         inverse_of: :security_policy_requirements, optional: false
 
-      validates_presence_of :compliance_framework_security_policy, :compliance_requirement, :namespace_id
+      validates :compliance_framework_security_policy, :compliance_requirement, :namespace_id, presence: true
     end
   end
 end

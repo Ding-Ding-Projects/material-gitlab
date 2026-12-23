@@ -185,6 +185,223 @@ RSpec.describe 'getting a repository in a project', feature_category: :source_co
     end
   end
 
+  context 'when tags are requested' do
+    let(:fields) do
+      %(
+        tags(sort: NAME_ASC, first: 2) {
+          nodes {
+            name
+            message
+            commit {
+              sha
+            }
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
+      )
+    end
+
+    let(:tag_names) { repository.tags_sorted_by('name_asc').map(&:name) }
+
+    it 'returns the first page of tags with their commit' do
+      post_graphql(query, current_user: current_user)
+
+      tags = graphql_data_at(:project, :repository, :tags)
+
+      expect(tags['nodes'].pluck('name')).to eq(tag_names.first(2))
+      expect(tags['nodes'].first['commit']['sha']).to eq(repository.find_tag(tag_names.first).dereferenced_target.id)
+      expect(tags['pageInfo']['hasNextPage']).to be(true)
+      expect(tags['pageInfo']['endCursor']).to be_present
+    end
+
+    it 'returns the next page when the cursor is passed back' do
+      post_graphql(query, current_user: current_user)
+      cursor = graphql_data_at(:project, :repository, :tags, :page_info, :end_cursor)
+
+      next_query = graphql_query_for(
+        'project',
+        { fullPath: project.full_path },
+        query_graphql_field('repository', {}, %(tags(sort: NAME_ASC, first: 2, after: "#{cursor}") { nodes { name } }))
+      )
+
+      post_graphql(next_query, current_user: current_user)
+
+      expect(graphql_data_at(:project, :repository, :tags, :nodes).pluck('name')).to eq(tag_names.drop(2).first(2))
+    end
+
+    context 'when using edge cursors' do
+      where(:search) { [nil, 'v1'] }
+
+      with_them do
+        let(:tag_arguments) { { sort: :NAME_ASC, first: 2, search: search }.compact }
+        let(:fields) do
+          query_graphql_field('tags', tag_arguments,
+            'edges { cursor node { name } } pageInfo { endCursor hasNextPage }')
+        end
+
+        let(:matching_names) { tag_names.select { |name| name.include?(search.to_s) } }
+
+        it 'returns the following tags when each edge cursor is passed back' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          edges = graphql_data_at(:project, :repository, :tags, :edges)
+          expect(edges.pluck('node').pluck('name')).to eq(matching_names.first(2))
+
+          edges.each_with_index do |edge, index|
+            next_fields = query_graphql_field('tags', tag_arguments.merge(after: edge['cursor']), 'nodes { name }')
+            next_query = graphql_query_for(
+              'project',
+              { fullPath: project.full_path },
+              query_graphql_field('repository', {}, next_fields)
+            )
+
+            post_graphql(next_query, current_user: current_user)
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_data_at(:project, :repository, :tags, :nodes).pluck('name'))
+              .to eq(matching_names.drop(index + 1).first(2))
+          end
+        end
+
+        it 'uses the final edge cursor as endCursor when another page exists' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          tags = graphql_data_at(:project, :repository, :tags)
+
+          expect(tags['pageInfo']['hasNextPage']).to be(true)
+          expect(tags['pageInfo']['endCursor']).to eq(tags['edges'].last['cursor'])
+        end
+
+        context 'when a tag name contains non-ASCII characters' do
+          let(:tag_arguments) { super().merge(first: 1) }
+          let(:tag_name) { 'v1-日本語' }
+
+          before do
+            repository.add_tag(current_user, tag_name, 'master')
+          end
+
+          after do
+            repository.rm_tag(current_user, tag_name) if repository.find_tag(tag_name)
+          end
+
+          it 'continues after the returned edge and page-info cursor' do
+            post_graphql(query, current_user: current_user)
+
+            expect(graphql_errors).to be_nil
+            tags = graphql_data_at(:project, :repository, :tags)
+            edge = tags['edges'].first
+            expect(edge['node']['name']).to eq(tag_name)
+            expect(tags['pageInfo']['endCursor']).to eq(edge['cursor'])
+
+            next_fields = query_graphql_field('tags', tag_arguments.merge(after: edge['cursor']), 'nodes { name }')
+            next_query = graphql_query_for(
+              'project',
+              { fullPath: project.full_path },
+              query_graphql_field('repository', {}, next_fields)
+            )
+
+            post_graphql(next_query, current_user: current_user)
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_data_at(:project, :repository, :tags, :nodes).pluck('name'))
+              .to eq(matching_names.drop(1).first(1))
+          end
+        end
+      end
+    end
+
+    context 'when a cursor is malformed' do
+      where(:search, :cursor) do
+        [nil, 'v1'].product(['%%%', Base64.strict_encode64("\xFF".b), Base64.strict_encode64("\xE3\x81".b)])
+      end
+
+      with_them do
+        let(:fields) do
+          query_graphql_field('tags', { first: 1, search: search, after: cursor }.compact, 'nodes { name }')
+        end
+
+        it 'returns an argument error without a server error', :aggregate_failures do
+          post_graphql(query, current_user: current_user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(graphql_errors).to contain_exactly(a_hash_including('message' => "Invalid page token: #{cursor}"))
+          expect(graphql_data_at(:project, :repository, :tags)).to be_nil
+        end
+      end
+    end
+
+    it 'resolves a page of tags with one FindAllTags call and nothing per tag' do
+      allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+
+      post_graphql(query, current_user: current_user)
+
+      expect(graphql_data_at(:project, :repository, :tags, :nodes).size).to eq(2)
+      expect(Gitlab::GitalyClient)
+        .to have_received(:call).with(anything, :ref_service, :find_all_tags, anything, anything).once
+      expect(Gitlab::GitalyClient)
+        .not_to have_received(:call).with(anything, :ref_service, :find_tag, anything, anything)
+      expect(Gitlab::GitalyClient)
+        .not_to have_received(:call).with(anything, :commit_service, :find_commit, anything, anything)
+    end
+
+    context 'when sorting by version' do
+      let(:fields) { %(tags(sort: VERSION_ASC, first: 100) { nodes { name } }) }
+      let(:version_tags) { %w[v1.9.0 v1.10.0] }
+
+      # Ascending discriminates: name order puts v1.10.0 first, version order puts v1.9.0
+      # first. Descending matches Gitaly's refname fallback, so it would pass even with
+      # version sorting degraded.
+      before do
+        version_tags.each { |tag| repository.add_tag(current_user, tag, 'master') }
+      end
+
+      # Guarded because these tags live on the file-wide project: a partial
+      # failure above must not leak them into examples that assert on all tags.
+      after do
+        version_tags.each { |tag| repository.rm_tag(current_user, tag) if repository.find_tag(tag) }
+      end
+
+      it 'orders tags by semantic version rather than by name' do
+        post_graphql(query, current_user: current_user)
+
+        names = graphql_data_at(:project, :repository, :tags, :nodes).pluck('name')
+
+        expect(names.index('v1.9.0')).to be < names.index('v1.10.0')
+      end
+    end
+
+    context 'when searching' do
+      let(:fields) { %(tags(search: "v1.1") { nodes { name } }) }
+
+      it 'returns only matching tags' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_data_at(:project, :repository, :tags, :nodes).pluck('name')).to all(include('v1.1'))
+        expect(graphql_data_at(:project, :repository, :tags, :nodes)).not_to be_empty
+      end
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:read_project, :read_code, :read_repository_tag] do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:query) do
+        graphql_query_for(
+          'project',
+          { fullPath: project.full_path },
+          query_graphql_field('repository', {}, 'tags { nodes { name } }')
+        )
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+  end
+
   context 'when commit is requested' do
     let(:fields) do
       %(
@@ -209,6 +426,30 @@ RSpec.describe 'getting a repository in a project', feature_category: :source_co
         post_graphql(query, current_user: current_user)
 
         expect(graphql_data.dig('project', 'repository', 'commit')).to be_nil
+      end
+    end
+
+    describe 'granular PAT authorization' do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_code] do
+        let(:fields) { %(commit(ref: "#{ref}") { diffs { newPath diff } }) }
+        let(:skipped_data_path) { %i[project repository commit diffs] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_code] do
+        let(:fields) { %(commit(ref: "#{ref}") { diffStats { path additions deletions } }) }
+        let(:skipped_data_path) { %i[project repository commit diff_stats] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_code] do
+        let(:fields) { %(commit(ref: "#{ref}") { diffStatsSummary { fileCount additions deletions changes } }) }
+        let(:skipped_data_path) { %i[project repository commit diff_stats_summary] }
       end
     end
   end

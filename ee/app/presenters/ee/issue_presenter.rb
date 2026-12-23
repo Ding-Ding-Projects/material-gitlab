@@ -13,7 +13,7 @@ module EE
 
     override :web_url
     def web_url
-      return super unless issue.issue_type == 'test_case'
+      return super unless issue.issue_type == 'test_case' && issue.require_legacy_views?
 
       project_quality_test_case_url(issue.project, issue)
     end

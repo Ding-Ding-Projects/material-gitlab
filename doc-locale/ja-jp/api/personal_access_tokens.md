@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: パーソナルアクセストークンAPI
 ---
 
@@ -36,7 +36,7 @@ GET /personal_access_tokens?state=inactive
 GET /personal_access_tokens?user_id=1
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型                | 必須 | 説明 |
 | ------------------ | ------------------- | -------- | ----------- |
@@ -304,7 +304,7 @@ GET /personal_access_tokens/self/associations?page=2
 GET /personal_access_tokens/self/associations?min_access_level=40
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型     | 必須 | 説明                                                              |
 |---------------------|----------|----------|--------------------------------------------------------------------------|

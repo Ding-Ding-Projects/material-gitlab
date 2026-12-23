@@ -116,6 +116,7 @@ $solarized-light-il: #2aa198;
   --diff-expansion-background-color: #{$gl-color-neutral-100};
 
   --code-background: #{$solarized-light-pre-bg};
+  --code-text-color: #{$solarized-light-pre-color};
   --code-border-color: #{$gl-color-neutral-100};
   --code-empty-background: #{color.adjust(color.adjust($solarized-light-pre-bg, $lightness: -3%), $saturation: -30%)};
 
@@ -290,11 +291,6 @@ $solarized-light-il: #2aa198;
   }
 
   @include conflict-colors('solarized-light');
-
-  // highlight line via anchor
-  pre .hll {
-    background-color: $solarized-light-hll-bg !important;
-  }
 
   // mark lines via mark_multiple_lines
   pre.solarized-light code {

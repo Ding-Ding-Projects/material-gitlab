@@ -2,6 +2,8 @@
 
 module Gitlab
   module QueryLimiting
+    COUNTING_SKIPPED_KEY = :gitlab_query_limiting_counting_skipped
+
     # Returns true if we should enable tracking of query counts.
     #
     # This is only enabled in development and test to ensure we don't produce
@@ -18,14 +20,30 @@ module Gitlab
       Gitlab::SafeRequestStore[:query_limiting_override_threshold]
     end
 
-    # Skips the query limiting middleware for all requests within the block
-    def self.with_suppressed
+    # Process-wide. Turns off the request limit on every thread. Does not affect QueryRecorder.
+    # To exclude specific amortized queries, see .without_counting.
+    def self.with_suppressed_globally
       prev_value = @suppressed
       @suppressed = true
 
       yield
     ensure
       @suppressed = prev_value
+    end
+
+    # Thread-local. Excludes queries from the request limit and QueryRecorder.
+    # To turn off limits across all threads in test harnesses, see .with_suppressed_globally.
+    def self.without_counting
+      previous = Thread.current[COUNTING_SKIPPED_KEY]
+      Thread.current[COUNTING_SKIPPED_KEY] = true
+
+      yield
+    ensure
+      Thread.current[COUNTING_SKIPPED_KEY] = previous
+    end
+
+    def self.counting_skipped?
+      Thread.current[COUNTING_SKIPPED_KEY] == true
     end
 
     # Allows the current request to execute a higher number of SQL queries.

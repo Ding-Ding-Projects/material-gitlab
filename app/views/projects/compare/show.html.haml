@@ -1,5 +1,6 @@
 - @no_container = true
 - container_class = fluid_layout ? '' : 'container-limited'
+- @flash_container_class = ['container-fluid', container_class]
 - add_to_breadcrumbs s_("CompareRevisions|Compare revisions"), project_compare_index_path(@project)
 - page_title "#{params[:from]} to #{params[:to]}"
 - add_page_specific_style 'page_bundles/merge_requests'

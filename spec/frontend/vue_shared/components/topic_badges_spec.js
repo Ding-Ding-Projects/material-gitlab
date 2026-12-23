@@ -110,28 +110,55 @@ describe('Topic Badges', () => {
   });
 
   describe('truncation', () => {
-    it('truncates long name and shows tooltip with full name', () => {
+    describe('when topic name is longer than the limit', () => {
       const topicWithLongName = 'topic with very very very long name';
 
-      createComponent({
-        props: {
-          topics: [topicWithLongName, ...defaultProps.topics],
-        },
+      beforeEach(() => {
+        createComponent({
+          props: {
+            topics: [topicWithLongName, ...defaultProps.topics],
+          },
+        });
       });
 
-      const tooltip = getBinding(findFirstBadge().element, 'gl-tooltip');
+      it('truncates name and shows tooltip with full name', () => {
+        const tooltip = getBinding(findFirstBadge().element, 'gl-tooltip');
 
-      expect(findFirstBadge().text()).toBe('topic with ver…');
-      expect(tooltip.value).toBe(topicWithLongName);
+        expect(findFirstBadge().text()).toBe('topic with ver…');
+        expect(tooltip.value).toBe(topicWithLongName);
+      });
     });
 
-    it('does not show tooltip if topic is not truncated', () => {
-      createComponent();
+    describe('when topic name is one character over the limit', () => {
+      const topicOneCharacterOverLimit = 'machine-learning';
 
-      const tooltip = getBinding(findFirstBadge().element, 'gl-tooltip');
+      beforeEach(() => {
+        createComponent({
+          props: {
+            topics: [topicOneCharacterOverLimit],
+          },
+        });
+      });
 
-      expect(findFirstBadge().text()).toBe('Vue.js');
-      expect(tooltip.value).toBe(null);
+      it('truncates name and shows tooltip with full name', () => {
+        const tooltip = getBinding(findFirstBadge().element, 'gl-tooltip');
+
+        expect(findFirstBadge().text()).toBe('machine-learni…');
+        expect(tooltip.value).toBe(topicOneCharacterOverLimit);
+      });
+    });
+
+    describe('when topic name is within the limit', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('shows full name and does not show tooltip', () => {
+        const tooltip = getBinding(findFirstBadge().element, 'gl-tooltip');
+
+        expect(findFirstBadge().text()).toBe('Vue.js');
+        expect(tooltip.value).toBe(null);
+      });
     });
   });
 

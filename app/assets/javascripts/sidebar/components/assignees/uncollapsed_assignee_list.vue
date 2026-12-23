@@ -1,6 +1,5 @@
 <script>
 import { GlButton } from '@gitlab/ui';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { TYPE_ISSUE, TYPE_MERGE_REQUEST } from '~/issues/constants';
 import { __, sprintf } from '~/locale';
 import AssigneeAvatarLink from './assignee_avatar_link.vue';
@@ -15,7 +14,9 @@ export default {
     AssigneeAvatarLink,
     UserNameWithStatus,
   },
-  mixins: [glFeatureFlagsMixin()],
+  inject: {
+    showUserAvailability: { default: true },
+  },
   props: {
     users: {
       type: Array,
@@ -84,7 +85,7 @@ export default {
           <div class="gl-ml-3 gl-grid gl-items-center gl-leading-normal" data-testid="username">
             <user-name-with-status
               :name="user.name"
-              :availability="userAvailability(user)"
+              :availability="showUserAvailability ? userAvailability(user) : ''"
               :composite-identity-enforced="user.compositeIdentityEnforced"
             />
           </div>

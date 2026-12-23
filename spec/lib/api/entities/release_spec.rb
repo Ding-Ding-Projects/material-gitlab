@@ -4,10 +4,10 @@ require 'spec_helper'
 
 RSpec.describe API::Entities::Release do
   let_it_be_with_reload(:project) { create(:project) }
+  let_it_be(:user) { create(:user) }
 
   let(:release) { create(:release, project: project) }
   let(:evidence) { release.evidences.first }
-  let(:user) { create(:user) }
   let(:entity) { described_class.new(release, current_user: user, include_html_description: include_html_description).as_json }
   let(:include_html_description) { false }
 
@@ -81,7 +81,7 @@ RSpec.describe API::Entities::Release do
   describe 'links' do
     subject(:links) { entity.as_json['_links'] }
 
-    before do
+    before_all do
       project.add_developer(user)
     end
 

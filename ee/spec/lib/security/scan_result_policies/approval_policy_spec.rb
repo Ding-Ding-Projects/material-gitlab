@@ -20,15 +20,18 @@ RSpec.describe Security::ScanResultPolicies::ApprovalPolicy, feature_category: :
     { groups: { including: [{ id: 1 }] }, projects: { excluding: [{ id: 5 }] } }
   end
 
-  let(:policy_record) do
-    create(:security_policy, :approval_policy,
+  let(:policy_record_attributes) do
+    {
       name: 'Test Approval Policy',
       description: 'Test Description',
       enabled: true,
       scope: scope.as_json,
       content: policy_content,
-      approval_policy_rule_traits: [])
+      approval_policy_rule_traits: []
+    }
   end
+
+  let(:policy_record) { build(:security_policy, :approval_policy, **policy_record_attributes) }
 
   let(:approval_policy) { described_class.new(policy_record) }
 
@@ -263,6 +266,39 @@ RSpec.describe Security::ScanResultPolicies::ApprovalPolicy, feature_category: :
     end
   end
 
+  describe '#bot_message_internal?' do
+    subject { approval_policy.bot_message_internal? }
+
+    context 'when send_bot_message action has internal visibility' do
+      before do
+        policy_content[:actions] << { type: 'send_bot_message', enabled: true, visibility: 'internal' }
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when send_bot_message action has public visibility' do
+      before do
+        policy_content[:actions] << { type: 'send_bot_message', enabled: true, visibility: 'public' }
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when only a later send_bot_message action has internal visibility' do
+      before do
+        policy_content[:actions] << { type: 'send_bot_message', enabled: true, visibility: 'public' }
+        policy_content[:actions] << { type: 'send_bot_message', enabled: true, visibility: 'internal' }
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when send_bot_message action is missing' do
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '#unblock_rules_using_execution_policies?' do
     subject { approval_policy.unblock_rules_using_execution_policies? }
 
@@ -311,6 +347,8 @@ RSpec.describe Security::ScanResultPolicies::ApprovalPolicy, feature_category: :
 
   describe '#rules' do
     subject(:rules) { approval_policy.rules }
+
+    let(:policy_record) { create(:security_policy, :approval_policy, **policy_record_attributes) }
 
     let!(:approval_policy_rule) do
       create(:approval_policy_rule,

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'action_dispatch'
 
 RSpec.describe Gitlab::Middleware::InternalApiAuthenticator, feature_category: :api do
   let(:request) { instance_double(ActionDispatch::Request, path: '', env: {}) }

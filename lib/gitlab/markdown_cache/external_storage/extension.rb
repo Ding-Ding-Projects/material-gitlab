@@ -14,7 +14,7 @@ module Gitlab
           def cache_markdown_field(markdown_field, context = {})
             if context.delete(:storage) == :external
               externally_stored_field markdown_field
-              externally_stored_field :"#{markdown_field}_html"
+              externally_stored_field :"#{markdown_field}_html", payload: markdown_field
             end
 
             super
@@ -49,8 +49,14 @@ module Gitlab
             end
           end
 
-          persist_external_payload(updates: external_updates) if external_updates.any?
+          persist_external_payload_updates(external_updates) if external_updates.any?
           super(ar_updates) if ar_updates.any?
+        end
+
+        private
+
+        def refresh_stale_markdown_cache_async?
+          false
         end
       end
     end

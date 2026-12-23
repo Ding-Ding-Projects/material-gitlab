@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::AiMessageAdditionalContextItem, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::AiMessageAdditionalContextItem, feature_category: :chat_engine do
   subject(:item) { described_class.new(data) }
 
   let(:data) do

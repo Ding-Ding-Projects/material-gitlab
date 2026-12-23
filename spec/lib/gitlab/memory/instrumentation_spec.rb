@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../support/memory_instrumentation_helper'
 
 RSpec.describe Gitlab::Memory::Instrumentation, feature_category: :durability_metrics do
   include MemoryInstrumentationHelper
@@ -24,7 +25,7 @@ RSpec.describe Gitlab::Memory::Instrumentation, feature_category: :durability_me
 
     context 'when feature is unavailable' do
       before do
-        allow(described_class).to receive(:available?) { false }
+        allow(described_class).to receive(:available?).and_return(false)
       end
 
       it 'a nil is returned' do
@@ -34,9 +35,7 @@ RSpec.describe Gitlab::Memory::Instrumentation, feature_category: :durability_me
   end
 
   describe '.with_memory_allocations' do
-    let(:ntimes) { 100 }
-
-    subject do
+    subject(:allocations) do
       described_class.with_memory_allocations do
         Array.new(1000).map { '0' * 1000 }
       end
@@ -48,7 +47,7 @@ RSpec.describe Gitlab::Memory::Instrumentation, feature_category: :durability_me
     end
 
     it 'a hash is returned' do
-      result = subject
+      result = allocations
       expect(result).to include(
         mem_objects: be > 1000,
         mem_mallocs: be > 1000,
@@ -59,7 +58,7 @@ RSpec.describe Gitlab::Memory::Instrumentation, feature_category: :durability_me
 
     context 'when feature is unavailable' do
       before do
-        allow(described_class).to receive(:available?) { false }
+        allow(described_class).to receive(:available?).and_return(false)
       end
 
       it 'a nil is returned' do
@@ -73,7 +72,7 @@ RSpec.describe Gitlab::Memory::Instrumentation, feature_category: :durability_me
       { total_allocated_objects: 1000, total_malloc_bytes: 2000, total_mallocs: 500 }
     end
 
-    subject { described_class.measure_thread_memory_allocations(previous) }
+    subject(:measurement) { described_class.measure_thread_memory_allocations(previous) }
 
     context 'when the current counters are lower than the previous ones' do
       before do
@@ -82,7 +81,7 @@ RSpec.describe Gitlab::Memory::Instrumentation, feature_category: :durability_me
       end
 
       it 'clamps each counter to zero' do
-        expect(subject).to include(
+        expect(measurement).to include(
           mem_objects: 0,
           mem_bytes: 0,
           mem_mallocs: 0,

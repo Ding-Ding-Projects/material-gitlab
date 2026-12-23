@@ -3,8 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe AuthorizedProjectUpdate::ProjectRecalculateWorker, feature_category: :permissions do
-  include ExclusiveLeaseHelpers
-
   let_it_be(:project) { create(:project) }
 
   subject(:worker) { described_class.new }
@@ -36,6 +34,12 @@ RSpec.describe AuthorizedProjectUpdate::ProjectRecalculateWorker, feature_catego
       expect { worker.perform(project.id) }.not_to change { project.project_authorizations.reload.size }
     end
   end
+
+  it_behaves_like 'defers on database health signal behind a feature flag',
+    feature_flag: :defer_primary_auth_refresh_on_wal_rate,
+    gitlab_schema: :gitlab_main_org,
+    delay_by: 1.minute,
+    indicators: Gitlab::Database::HealthStatus::GLOBAL_INDICATORS
 
   describe '#perform' do
     it 'does not fail if the project does not exist' do

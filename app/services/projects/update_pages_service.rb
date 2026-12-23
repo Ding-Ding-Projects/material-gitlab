@@ -142,7 +142,16 @@ module Projects
       track_deployment_events
 
       deactive_old_deployments(deployment)
+      destroy_incomplete_deployments if deployment.upload_ready?
       success
+    end
+
+    # @note Earlier attempts of this build that failed to upload are never served or deactivated,
+    #   and {PagesWorker#perform_failure} only removes them when every attempt fails. Best effort.
+    def destroy_incomplete_deployments
+      PagesDeployment.destroy_incomplete_for_build(build.id)
+    rescue StandardError => e
+      Gitlab::ErrorTracking.track_exception(e, build_id: build.id)
     end
 
     def track_deployment_events

@@ -7,7 +7,7 @@ RSpec.describe 'Setting assignees of a merge request', feature_category: :code_r
 
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
-  let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:assignees) { create_list(:user, 3, developer_of: project) }
   let_it_be(:extra_assignees) { create_list(:user, 2, developer_of: project) }
 
@@ -87,8 +87,8 @@ RSpec.describe 'Setting assignees of a merge request', feature_category: :code_r
 
     describe 'performance' do
       it 'is scalable' do
-        mr_a = create(:merge_request, :unique_branches, source_project: project)
-        mr_b = create(:merge_request, :unique_branches, source_project: project)
+        mr_a = create(:merge_request, :unique_branches, :skip_diff_creation, source_project: project)
+        mr_b = create(:merge_request, :unique_branches, :skip_diff_creation, source_project: project)
 
         add_one_assignee = mutation(input.merge(assignee_usernames: usernames.take(1)), mr_a)
         add_two_assignees = mutation(input.merge(assignee_usernames: usernames.last(2)), mr_b)
@@ -97,13 +97,8 @@ RSpec.describe 'Setting assignees of a merge request', feature_category: :code_r
           post_graphql_mutation(add_one_assignee, current_user: current_user)
         end
 
-        # given the way ActiveRecord implements MergeRequest#assignee_ids=(ids),
-        # we to live with a slight inefficiency here:
-        # For each ID, AR issues:
-        #   - SELECT 1 AS one FROM "merge_request_assignees"...
-        # Followed by:
-        #   - INSERT INTO "merge_request_assignees" ("user_id", "merge_request_id", "created_at")...
-        # On top of which, we have to do an extra authorization fetch
+        # `MergeRequest#assignee_ids=` runs a SELECT 1 and an INSERT per ID, and the
+        # mutation does one extra authorization fetch, hence the threshold of 3.
         expect do
           post_graphql_mutation(add_two_assignees, current_user: current_user)
         end.not_to exceed_query_limit(control).with_threshold(3)

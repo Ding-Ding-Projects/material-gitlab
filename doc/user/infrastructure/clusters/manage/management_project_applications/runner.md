@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Install GitLab Runner with a cluster management project
 ---
 
@@ -33,7 +33,7 @@ For GitLab Runner to function, you must specify the following in your
   either of the following tokens:
 
   - `runnerToken`: The runner authentication token for the runner configuration [created in the GitLab UI](../../../../../ci/runners/runners_scope.md).
-  - `runnerRegistrationToken` ([deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/102681) in GitLab 15.6 and is planned for removal in GitLab 20.0.): The registration token for used to add new runners to GitLab.
+  - `runnerRegistrationToken` ([deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/102681) in GitLab 15.6 and is planned for removal in GitLab 20.0.): The registration token used to add new runners to GitLab.
 
 These values can be specified using [CI/CD variables](../../../../../ci/variables/_index.md):
 

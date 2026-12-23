@@ -2,11 +2,11 @@
 
 module Security
   class PolicySchedulePipelinePolicy < BasePolicy
-    condition(:can_manage_policy_project) do
+    condition(:can_push_code_in_policy_project) do
       policy_project = @subject.security_policy&.security_policy_management_project
       policy_project && can?(:push_code, policy_project)
     end
 
-    rule { can_manage_policy_project }.enable :read_policy_schedule_pipeline
+    rule { can_push_code_in_policy_project }.enable :read_policy_schedule_pipeline
   end
 end

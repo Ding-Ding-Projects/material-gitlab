@@ -1,6 +1,34 @@
 # frozen_string_literal: true
 
 class IssuePolicy < IssuablePolicy
+  # When the issues share one author, project or group, checking them one by one already
+  # reuses its data, so those preloads only run when there is more than one.
+  def self.preload_for_batch_checks(issues, user)
+    group_level, project_level = issues.partition { |issue| issue.project_id.nil? }
+    if issues.map(&:author_id).uniq.size > 1
+      ActiveRecord::Associations::Preloader.new(records: issues, associations: :author).call
+    end
+
+    ActiveRecord::Associations::Preloader.new(records: project_level, associations: :project).call
+    ActiveRecord::Associations::Preloader.new(records: group_level, associations: :namespace).call
+
+    projects = project_level.map(&:project).uniq
+    if projects.size > 1
+      # Checks within one project rarely read assignees, so only preload them across projects.
+      ActiveRecord::Associations::Preloader.new(records: project_level, associations: :assignees).call
+      ActiveRecord::Associations::Preloader.new(records: projects, associations: :project_namespace).call
+      # Share the preloaded project instance: work item type lookups go issue -> namespace -> project -> group.
+      project_level.each { |issue| issue.association(:namespace).target = issue.project.project_namespace }
+      # Only what issue checks read for every project. The full ProjectPolicy preload costs
+      # more than it saves on short lists; anything else still loads per check.
+      ActiveRecord::Associations::Preloader.new(records: projects, associations: [:group, :project_feature]).call
+      ::Preloaders::UserMaxAccessLevelInProjectsPreloader.new(projects, user).execute
+    end
+
+    groups = group_level.map(&:namespace).grep(::Group).uniq
+    GroupPolicy.preload_for_batch_checks(groups, user) if groups.size > 1
+  end
+
   # In FOSS there is no license.
   # This method is overridden in EE
   def epics_license_available?
@@ -23,7 +51,7 @@ class IssuePolicy < IssuablePolicy
   desc "Project belongs to a group, crm is enabled and user can read contacts in source group"
   condition(:can_read_crm_contacts) do
     subject_container&.crm_enabled? &&
-      (@user&.can?(:read_crm_contact, subject_container.crm_group) || @user&.support_bot?)
+      (can?(:read_crm_contact, subject_container.crm_group) || @user&.support_bot?)
   end
 
   desc "Issue is confidential"
@@ -63,7 +91,7 @@ class IssuePolicy < IssuablePolicy
     end
   end
 
-  rule { is_container_member & is_author }.enable :destroy_issue
+  rule { is_container_member & is_author }.enable :delete_issue
 
   rule { group_issue & can?(:read_group) }.policy do
     enable :create_note
@@ -74,6 +102,8 @@ class IssuePolicy < IssuablePolicy
     prevent :create_note
     prevent :read_note
     prevent :admin_note
+    prevent :update_note
+    prevent :delete_note
     prevent :read_internal_note
     prevent :set_note_created_at
     prevent :mark_note_as_internal
@@ -88,12 +118,11 @@ class IssuePolicy < IssuablePolicy
     prevent :create_issue
     prevent :update_issue
     prevent :admin_issue
-    prevent :destroy_issue
+    prevent :delete_issue
     prevent :read_work_item
     prevent :create_work_item
     prevent :update_work_item
     prevent :admin_work_item
-    prevent :destroy_work_item
     prevent :read_issue_iid
   end
 
@@ -101,6 +130,7 @@ class IssuePolicy < IssuablePolicy
     prevent :read_issue
     prevent :update_issue
     prevent :admin_issue
+    prevent :admin_work_item
   end
 
   rule { can?(:read_issue) & notes_widget_enabled }.policy do
@@ -111,18 +141,19 @@ class IssuePolicy < IssuablePolicy
     prevent :create_note
     prevent :read_note
     prevent :award_emoji
+    prevent :read_design
+    prevent :create_design
+    prevent :update_design
+    prevent :delete_design
+    prevent :move_design
+    prevent :read_issuable_metric_image
+    prevent :upload_issuable_metric_image
+    prevent :update_issuable_metric_image
+    prevent :delete_issuable_metric_image
   end
 
   rule { locked }.policy do
     prevent :reopen_issue
-  end
-
-  rule { ~can?(:read_issue) }.policy do
-    prevent :read_design
-    prevent :create_design
-    prevent :update_design
-    prevent :destroy_design
-    prevent :move_design
   end
 
   rule { ~anonymous & can?(:read_issue) }.policy do
@@ -178,7 +209,7 @@ class IssuePolicy < IssuablePolicy
   end
 
   rule { is_incident & ~can?(:_delete_incident_work_item) }.policy do
-    prevent :destroy_issue
+    prevent :delete_issue
   end
 
   rule { ~work_item_type_available }.prevent_all

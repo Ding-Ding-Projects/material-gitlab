@@ -40,7 +40,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::DeployMenu,
             active_routes: { controller: 'groups/packages' },
             item_id: :packages_registry,
-            description: _('Publish and share packages across your organization'),
+            description: _('Publish and share packages across teams'),
             library_icon: 'package'
           )
         end
@@ -96,7 +96,10 @@ module Sidebars
           setting_does_not_exist_or_is_enabled = !context.group.dependency_proxy_setting ||
             context.group.dependency_proxy_setting.enabled
 
-          return nil_menu_item(:dependency_proxy) unless can?(context.current_user, :read_dependency_proxy, context.group)
+          unless can?(context.current_user, :read_dependency_proxy, context.group)
+            return nil_menu_item(:dependency_proxy)
+          end
+
           return nil_menu_item(:dependency_proxy) unless setting_does_not_exist_or_is_enabled
 
           ::Sidebars::MenuItem.new(
@@ -105,7 +108,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::OperationsMenu,
             active_routes: { controller: 'groups/dependency_proxies' },
             item_id: :dependency_proxy,
-            description: _('Speed up builds by caching external dependencies locally'),
+            description: _('Speed up builds by caching dependencies'),
             library_icon: 'dependency-proxy'
           )
         end

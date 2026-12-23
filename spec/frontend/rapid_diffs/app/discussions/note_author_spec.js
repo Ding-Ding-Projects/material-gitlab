@@ -30,41 +30,43 @@ describe('NoteAuthor', () => {
     expect(link.attributes('data-username')).toBe('johndoe');
   });
 
-  it('skips username when not present', () => {
-    const author = {
-      id: 'gid://gitlab/User/123',
-      name: 'John Doe',
-      username: undefined,
-      path: '/johndoe',
-    };
-    createComponent({ author });
+  describe('when username is not present', () => {
+    let link;
 
-    const link = findAuthorLink();
-    expect(link.text()).toBe('John Doe');
+    beforeEach(() => {
+      const author = {
+        id: 'gid://gitlab/User/123',
+        name: 'John Doe',
+        username: undefined,
+        path: '/johndoe',
+      };
+      createComponent({ author });
+
+      link = findAuthorLink();
+    });
+
+    it('skips username', () => {
+      expect(link.text()).toBe('John Doe');
+    });
   });
 
-  it('skips username when showUsername is false', () => {
-    const author = {
-      id: 'gid://gitlab/User/123',
-      name: 'John Doe',
-      username: 'johndoe',
-      path: '/johndoe',
-    };
-    createComponent({ author, showUsername: false });
+  describe('when showUsername is false', () => {
+    let link;
 
-    const link = findAuthorLink();
-    expect(link.text()).toBe('John Doe');
-  });
+    beforeEach(() => {
+      const author = {
+        id: 'gid://gitlab/User/123',
+        name: 'John Doe',
+        username: 'johndoe',
+        path: '/johndoe',
+      };
+      createComponent({ author, showUsername: false });
 
-  it('uses webUrl when path is not available', () => {
-    const author = {
-      id: 'gid://gitlab/User/123',
-      name: 'John Doe',
-      username: 'johndoe',
-      webUrl: 'https://example.com/johndoe',
-    };
-    createComponent({ author });
+      link = findAuthorLink();
+    });
 
-    expect(findAuthorLink().attributes('href')).toBe('https://example.com/johndoe');
+    it('skips username', () => {
+      expect(link.text()).toBe('John Doe');
+    });
   });
 });

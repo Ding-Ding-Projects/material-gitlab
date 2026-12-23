@@ -8,7 +8,7 @@ module QA
     # See https://docs.gitlab.com/ee/development/ai_features/code_suggestions/#code-suggestions-development-setup
     # https://docs.gitlab.com/ee/api/code_suggestions.html
     describe 'Code Suggestions' do
-      let(:expected_v3_response_data) do
+      let(:expected_v4_response_data) do
         {
           metadata: a_hash_including(
             model: a_hash_including(engine: anything, name: anything, lang: anything),
@@ -44,7 +44,7 @@ module QA
         it 'returns a suggestion' do
           response = get_indirect_suggestion(prompt_data)
           expect_status_code(200, response)
-          verify_suggestion(response, expected_v3_response_data)
+          verify_suggestion(response, expected_v4_response_data)
         end
       end
 
@@ -53,7 +53,7 @@ module QA
           response = get_indirect_suggestion(prompt_data)
 
           expect_status_code(200, response)
-          verify_suggestion(response, expected_v2_response_data)
+          verify_suggestion(response, expected_v4_response_data)
         end
       end
 

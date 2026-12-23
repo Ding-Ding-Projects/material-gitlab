@@ -4,7 +4,20 @@ module Mcp
   module Tools
     module MergeRequests
       class GetMergeRequestNotesService < Base::GraphqlService
-        register_version '0.1.0', {
+        override :tool_aliases
+        def self.tool_aliases
+          %w[list_all_merge_request_notes list_merge_request_discussions]
+        end
+
+        # Unlisted pending removal: superseded by the get_merge_request notes facet
+        # (https://gitlab.com/gitlab-org/gitlab/-/work_items/622712).
+        override :unlisted?
+        def unlisted?
+          true
+        end
+
+        register_version VERSIONS[:v0_1_0], {
+          toolset: :merge_requests,
           description: 'Get the notes (comments and system notes) for a specific merge request.',
           input_schema: {
             type: 'object',
@@ -23,30 +36,17 @@ module Mcp
                 type: 'integer',
                 description: 'Internal ID of the merge request. Required if url is not provided.'
               },
-              after: {
-                type: 'string',
-                description: 'Cursor for forward pagination. Use endCursor from previous response.'
-              },
-              before: {
-                type: 'string',
-                description: 'Cursor for backward pagination. Use startCursor from previous response.'
-              },
-              first: {
-                type: 'integer',
-                description: 'Number of notes to return after the cursor (forward pagination, max 100)',
-                minimum: 1,
-                maximum: 100
-              },
-              last: {
-                type: 'integer',
-                description: 'Number of notes to return before the cursor (backward pagination, max 100)',
-                minimum: 1,
-                maximum: 100
-              }
+              **Mcp::Tools::Concerns::CursorPagination.input_schema_params(
+                items: 'notes',
+                params: %i[first last after before]
+              )
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get merge request notes',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 
@@ -58,11 +58,6 @@ module Mcp
 
         def perform_v0_1_0(arguments)
           execute_graphql_tool(arguments)
-        end
-
-        override :perform_default
-        def perform_default(arguments = {})
-          perform_v0_1_0(arguments)
         end
       end
     end

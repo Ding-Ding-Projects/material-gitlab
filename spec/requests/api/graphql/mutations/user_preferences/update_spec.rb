@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profile do
   include GraphqlHelpers
 
-  let_it_be(:current_user) { create(:user) }
+  let_it_be_with_reload(:current_user) { create(:user) }
 
   let(:sort_value) { 'TITLE_ASC' }
 
@@ -17,10 +17,12 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
       'organizationGroupsProjectsDisplay' => 'GROUPS',
       'organizationGroupsProjectsSort' => 'NAME_DESC',
       'visibilityPipelineIdType' => 'IID',
-      'useWorkItemsView' => true,
+      'firstDayOfWeek' => 'MONDAY',
       'mergeRequestDashboardListType' => 'ROLE_BASED',
       'workItemsDisplaySettings' => { 'shouldOpenItemsInSidePanel' => false },
-      'mergeRequestDashboardShowDrafts' => true
+      'mergeRequestDashboardShowDrafts' => true,
+      'emojiSkinTone' => 'MEDIUM',
+      'sidebarNavigationMode' => 'ALL_CATEGORIES'
     }
   end
 
@@ -52,22 +54,26 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
       expect(mutation_response['userPreferences']['organizationGroupsProjectsDisplay']).to eq('GROUPS')
       expect(mutation_response['userPreferences']['organizationGroupsProjectsSort']).to eq('NAME_DESC')
       expect(mutation_response['userPreferences']['visibilityPipelineIdType']).to eq('IID')
-      expect(mutation_response['userPreferences']['useWorkItemsView']).to be(true)
+      expect(mutation_response['userPreferences']['firstDayOfWeek']).to eq('MONDAY')
       expect(mutation_response['userPreferences']['mergeRequestDashboardListType']).to eq('ROLE_BASED')
       expect(mutation_response['userPreferences']['mergeRequestDashboardShowDrafts']).to be(true)
+      expect(mutation_response['userPreferences']['emojiSkinTone']).to eq('MEDIUM')
+      expect(mutation_response['userPreferences']['sidebarNavigationMode']).to eq('ALL_CATEGORIES')
       expect(mutation_response['userPreferences']['workItemsDisplaySettings']).to eq({
         'shouldOpenItemsInSidePanel' => false
       })
 
       expect(current_user.user_preference.persisted?).to be(true)
+      expect(current_user.user_preference.sidebar_navigation_mode).to eq('all_categories')
       expect(current_user.user_preference.extensions_marketplace_opt_in_status).to eq('enabled')
       expect(current_user.user_preference.extensions_marketplace_opt_in_url).to eq('https://example.com')
       expect(current_user.user_preference.issues_sort).to eq(Types::IssueSortEnum.values[sort_value].value.to_s)
       expect(current_user.user_preference.visibility_pipeline_id_type).to eq('iid')
-      expect(current_user.user_preference.use_work_items_view).to be(true)
       expect(current_user.user_preference.merge_request_dashboard_list_type).to eq('role_based')
       expect(current_user.user_preference.merge_request_dashboard_show_drafts).to be(true)
+      expect(current_user.user_preference.first_day_of_week).to eq(1)
       expect(current_user.user_preference.work_items_display_settings).to eq({ 'shouldOpenItemsInSidePanel' => false })
+      expect(current_user.user_preference.emoji_skin_tone).to eq('medium')
     end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :update_user_preference do
@@ -87,10 +93,12 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
         organization_groups_projects_display: Types::Organizations::GroupsProjectsDisplayEnum.values['GROUPS'].value,
         organization_groups_projects_sort: 'NAME_DESC',
         visibility_pipeline_id_type: 'id',
-        use_work_items_view: false,
         merge_request_dashboard_list_type: 'action_based',
+        first_day_of_week: 6,
         work_items_display_settings: { 'shouldOpenItemsInSidePanel' => true },
-        merge_request_dashboard_show_drafts: false
+        merge_request_dashboard_show_drafts: false,
+        emoji_skin_tone: 'light',
+        sidebar_navigation_mode: 'compact'
       }
     end
 
@@ -109,18 +117,22 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
       expect(mutation_response['userPreferences']['organizationGroupsProjectsDisplay']).to eq('GROUPS')
       expect(mutation_response['userPreferences']['organizationGroupsProjectsSort']).to eq('NAME_DESC')
       expect(mutation_response['userPreferences']['visibilityPipelineIdType']).to eq('IID')
+      expect(mutation_response['userPreferences']['firstDayOfWeek']).to eq('MONDAY')
+      expect(mutation_response['userPreferences']['emojiSkinTone']).to eq('MEDIUM')
       expect(mutation_response['userPreferences']['workItemsDisplaySettings']).to eq({
         'shouldOpenItemsInSidePanel' => false
       })
 
       expect(current_user.user_preference.issues_sort).to eq(Types::IssueSortEnum.values[sort_value].value.to_s)
       expect(current_user.user_preference.visibility_pipeline_id_type).to eq('iid')
-      expect(current_user.user_preference.use_work_items_view).to be(true)
       expect(current_user.user_preference.merge_request_dashboard_list_type).to eq('role_based')
       expect(current_user.user_preference.merge_request_dashboard_show_drafts).to be(true)
+      expect(current_user.user_preference.first_day_of_week).to eq(1)
+      expect(current_user.user_preference.sidebar_navigation_mode).to eq('all_categories')
       expect(current_user.user_preference.work_items_display_settings).to eq({
         'shouldOpenItemsInSidePanel' => false
       })
+      expect(current_user.user_preference.emoji_skin_tone).to eq('medium')
     end
 
     context 'when input has nil attributes' do
@@ -132,8 +144,13 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
           'organizationGroupsProjectsDisplay' => nil,
           'organizationGroupsProjectsSort' => nil,
           'visibilityPipelineIdType' => nil,
-          'useWorkItemsView' => nil
+          'firstDayOfWeek' => nil,
+          'sidebarNavigationMode' => nil
         }
+      end
+
+      before do
+        current_user.user_preference.update!(sidebar_navigation_mode: 'all_categories')
       end
 
       it 'updates only nullable attributes' do
@@ -148,14 +165,85 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
           issues_sort: nil,
           projects_sort: nil,
           organization_groups_projects_sort: nil,
+          first_day_of_week: nil,
           # These should not have changed
           organization_groups_projects_display: init_user_preference[:organization_groups_projects_display],
           extensions_marketplace_opt_in_status: init_user_preference[:extensions_marketplace_opt_in_status],
           visibility_pipeline_id_type: init_user_preference[:visibility_pipeline_id_type],
-          use_work_items_view: init_user_preference[:use_work_items_view],
+          sidebar_navigation_mode: 'all_categories',
           work_items_display_settings: init_user_preference[:work_items_display_settings]
         })
       end
+    end
+  end
+
+  describe 'emoji_skin_tone argument' do
+    let(:mutation) do
+      graphql_mutation(:userPreferencesUpdate, input, <<~FIELDS)
+        userPreferences { emojiSkinTone }
+        errors
+      FIELDS
+    end
+
+    context 'with each skin tone' do
+      where(:tone) { UserPreference.emoji_skin_tones.keys }
+
+      with_them do
+        let(:input) { { 'emojiSkinTone' => tone.upcase } }
+
+        it 'persists the tone and returns it' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(mutation_response['userPreferences']['emojiSkinTone']).to eq(tone.upcase)
+          expect(current_user.user_preference.reload.emoji_skin_tone).to eq(tone)
+        end
+      end
+    end
+
+    context 'when the tone is null' do
+      let(:input) { { 'emojiSkinTone' => nil } }
+
+      before do
+        current_user.user_preference.update!(emoji_skin_tone: 'dark')
+      end
+
+      it 'rejects the request and keeps the stored tone' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(graphql_errors).to include(a_hash_including('message' => a_string_including("can't be null")))
+        expect(current_user.user_preference.reload.emoji_skin_tone).to eq('dark')
+      end
+    end
+  end
+
+  describe 'sidebar_navigation_mode argument' do
+    let(:input) { { 'sidebarNavigationMode' => 'NOT_A_MODE' } }
+
+    it 'rejects an unknown mode' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_errors).to include(a_hash_including('message' => a_string_including('NOT_A_MODE')))
+      expect(current_user.reload.user_preference.sidebar_navigation_mode).to eq('compact')
+    end
+  end
+
+  describe 'deprecated use_work_items_view argument' do
+    let(:input) { { 'useWorkItemsView' => false } }
+
+    let(:mutation) do
+      graphql_mutation(:userPreferencesUpdate, input, <<~FIELDS)
+        userPreferences { useWorkItemsView }
+        errors
+      FIELDS
+    end
+
+    it 'ignores the argument and always returns true' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(graphql_errors).to be_nil
+      expect(mutation_response['userPreferences']['useWorkItemsView']).to be(true)
     end
   end
 
@@ -250,8 +338,10 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
         post_orbit_mutation({ 'enabled' => false })
 
         expect(response).to have_gitlab_http_status(:success)
+        expected_response = { 'enabled' => false }
+        expected_response.merge!(UserPreference::ORBIT_SUBSETTINGS.index_with(false)) if Gitlab.ee?
         expect(graphql_data.dig('userPreferencesUpdate', 'userPreferences', 'orbitSettings'))
-          .to eq({ 'enabled' => false })
+          .to eq(expected_response)
         expect(UserPreference.find_by(user: current_user).orbit_settings)
           .to eq({ 'enabled' => false })
       end
@@ -276,8 +366,15 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
         post_orbit_mutation({})
 
         expect(response).to have_gitlab_http_status(:success)
+
+        expected_response = if Gitlab.ee?
+                              { 'enabled' => false }.merge(UserPreference::ORBIT_SUBSETTINGS.index_with(false))
+                            else
+                              {}
+                            end
+
         expect(graphql_data.dig('userPreferencesUpdate', 'userPreferences', 'orbitSettings'))
-          .to eq({})
+          .to eq(expected_response)
       end
     end
   end

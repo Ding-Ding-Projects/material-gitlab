@@ -1,6 +1,6 @@
 // Enforces the shape of a page entrypoint (`index.js` files under
 // `{app,ee/app,jh/app}/assets/javascripts/pages/`). Webpack registers each
-// one as its own entry chunk (see `config/webpack.helpers.js`), so a real
+// one as its own entry chunk (see `config/rspack.helpers.js`), so a real
 // entrypoint must:
 //
 //   1. Execute something at module scope, otherwise webpack loads it and

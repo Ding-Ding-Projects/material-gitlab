@@ -78,5 +78,19 @@ describe('Code Suggestions Utils', () => {
         probes: MOCK_BILLING_PREREQUISITE_PROBES.success,
       });
     });
+
+    it('groups the vendored features probe into the AI Gateway category', () => {
+      const probes = [
+        {
+          name: 'vendored_features_probe',
+          success: false,
+          message: 'GitLab-managed models are not available with an offline cloud license.',
+        },
+      ];
+
+      expect(probesByCategory(probes)).toStrictEqual([
+        { ...DUO_HEALTH_CHECK_CATEGORIES[0], probes },
+      ]);
+    });
   });
 });

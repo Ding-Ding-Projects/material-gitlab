@@ -9,7 +9,7 @@ RSpec.describe CloudSeed::GoogleCloud::FetchGoogleIpListService, :use_clean_rail
   let(:google_cloud_ips) { File.read(Rails.root.join('spec/fixtures/cdn/google_cloud.json')) }
   let(:headers) { { 'Content-Type' => 'application/json' } }
 
-  subject { described_class.new.execute }
+  subject(:execute) { described_class.new.execute }
 
   before do
     WebMock.stub_request(:get, described_class::GOOGLE_IP_RANGES_URL)
@@ -19,15 +19,15 @@ RSpec.describe CloudSeed::GoogleCloud::FetchGoogleIpListService, :use_clean_rail
   describe '#execute' do
     it 'returns a list of IPAddr subnets and caches the result' do
       expect(::ObjectStorage::CDN::GoogleIpCache).to receive(:update!).and_call_original
-      expect(subject[:subnets]).to be_an(Array)
-      expect(subject[:subnets]).to all(be_an(IPAddr))
+      expect(execute[:subnets]).to be_an(Array)
+      expect(execute[:subnets]).to all(be_an(IPAddr))
     end
 
     shared_examples 'IP range retrieval failure' do
       it 'does not cache the result and logs an error' do
         expect(Gitlab::ErrorTracking).to receive(:log_exception).and_call_original
         expect(::ObjectStorage::CDN::GoogleIpCache).not_to receive(:update!)
-        expect(subject[:subnets]).to be_nil
+        expect(execute[:subnets]).to be_nil
       end
     end
 
@@ -37,8 +37,8 @@ RSpec.describe CloudSeed::GoogleCloud::FetchGoogleIpListService, :use_clean_rail
       end
 
       it 'returns rate limit error' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to eq("#{described_class} was rate limited")
+        expect(execute[:status]).to eq(:error)
+        expect(execute[:message]).to eq("#{described_class} was rate limited")
       end
     end
 

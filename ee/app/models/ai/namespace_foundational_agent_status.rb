@@ -6,6 +6,8 @@ module Ai
 
     belongs_to :namespace, class_name: 'Namespace'
 
+    scope :enabled, -> { where(enabled: true) }
+
     validates :reference, presence: true, length: { maximum: 255 }
     validates :enabled, inclusion: { in: [true, false] }
     validates :reference, uniqueness: { scope: :namespace_id }

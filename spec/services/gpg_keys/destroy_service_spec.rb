@@ -6,10 +6,10 @@ RSpec.describe GpgKeys::DestroyService, feature_category: :source_code_managemen
   let_it_be(:user) { create(:user) }
   let_it_be(:gpg_key) { create(:gpg_key) }
 
-  subject { described_class.new(user) }
+  subject(:service) { described_class.new(user) }
 
   it 'destroys the GPG key' do
-    expect { subject.execute(gpg_key) }.to change { GpgKey.count }.by(-1)
+    expect { service.execute(gpg_key) }.to change { GpgKey.count }.by(-1)
   end
 
   it 'nullifies the related signatures in batches' do
@@ -19,7 +19,7 @@ RSpec.describe GpgKeys::DestroyService, feature_category: :source_code_managemen
     second_signature = create(:gpg_signature, gpg_key: gpg_key)
     third_signature = create(:gpg_signature, gpg_key: create(:another_gpg_key))
 
-    control = ActiveRecord::QueryRecorder.new { subject.execute(gpg_key) }
+    control = ActiveRecord::QueryRecorder.new { service.execute(gpg_key) }
     expect(control.count).to eq(5)
 
     expect(first_signature.reload.gpg_key).to be_nil

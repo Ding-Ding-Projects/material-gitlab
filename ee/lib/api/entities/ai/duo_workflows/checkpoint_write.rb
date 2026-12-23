@@ -5,13 +5,13 @@ module API
     module Ai
       module DuoWorkflows
         class CheckpointWrite < Grape::Entity
-          expose :id
-          expose :thread_ts
-          expose :task
-          expose :idx
-          expose :channel
-          expose :write_type
-          expose :data
+          expose :id, documentation: { type: 'Integer' }
+          expose :thread_ts, documentation: { type: 'String' }
+          expose :task, documentation: { type: 'String' }
+          expose :idx, documentation: { type: 'Integer' }
+          expose :channel, documentation: { type: 'String' }
+          expose :write_type, documentation: { type: 'String' }
+          expose :data, documentation: { type: 'String' }
         end
       end
     end

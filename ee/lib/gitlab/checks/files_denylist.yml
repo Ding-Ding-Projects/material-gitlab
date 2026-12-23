@@ -7,15 +7,16 @@
 
 - aws\/credentials$
 
-# RSA, DSA, ECSDA, ED25519, ECDSA_SK, ED25519_SK SSH keys
+# RSA, DSA, ECSDA, ED25519, ECDSA_SK, ED25519_SK, MLDSA44_ED25519 SSH keys
 
-- (ssh|config)\/(personal|server)_(rsa|dsa|ed25519|ecdsa|ecdsa_sk|ed25519_sk)
+- (ssh|config)\/(personal|server)_(rsa|dsa|ed25519|ecdsa|ecdsa_sk|ed25519_sk|mldsa44_ed25519)
 - id_rsa$
 - id_dsa$
 - id_ed25519$
 - id_ecdsa$
 - id_ecdsa_sk$
 - id_ed25519_sk$
+- id_mldsa44_ed25519$
 
 # privatekey.pem and secret.key
 

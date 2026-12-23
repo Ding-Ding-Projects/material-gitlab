@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Create a work item', feature_category: :team_planning do
   include GraphqlHelpers
+  include WorkItemTypeVisibilityHelpers
 
   let_it_be(:group) { create(:group, :private) }
   let_it_be(:project) { create(:project, group: group) }
@@ -325,6 +326,21 @@ RSpec.describe 'Create a work item', feature_category: :team_planning do
           )
         end
       end
+
+      context 'when the user is a guest' do
+        let_it_be(:guest) { create(:user, guest_of: group) }
+
+        let(:current_user) { guest }
+
+        it 'creates the work item without an agent plan', :aggregate_failures do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { WorkItem.count }.by(1)
+
+          expect(WorkItem.last.agent_plan).to be_nil
+          expect(widgets_response.pluck('type')).not_to include('AGENT_PLAN')
+        end
+      end
     end
 
     shared_examples 'creates work item linked to a vulnerability' do
@@ -528,7 +544,7 @@ RSpec.describe 'Create a work item', feature_category: :team_planning do
       end
 
       context 'when using resolve discussion in merge request arguments' do
-        let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+        let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
         let(:mutation) do
           graphql_mutation(
             :workItemCreate,
@@ -1094,6 +1110,119 @@ RSpec.describe 'Create a work item', feature_category: :team_planning do
         })
       )
     end
+
+    context 'when the description contains a quick action that changes the work item type' do
+      let(:input) do
+        {
+          'namespacePath' => project.full_path,
+          'workItemTypeId' => issue_type.to_gid.to_s,
+          'title' => 'New work item',
+          'descriptionWidget' => { 'description' => '/promote_to_incident' },
+          'customFieldsWidget' => custom_fields_input
+        }
+      end
+
+      shared_examples 'creates an incident and drops the custom fields input' do
+        it 'creates the work item as an incident without custom field values', :aggregate_failures do
+          expect do
+            post_graphql_mutation(mutation, current_user: developer)
+          end.to not_change { WorkItems::TextFieldValue.count }
+            .and not_change { WorkItems::NumberFieldValue.count }
+            .and not_change { WorkItems::DateFieldValue.count }
+            .and not_change { WorkItems::SelectFieldValue.count }
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(graphql_errors).to be_blank
+
+          work_item = WorkItem.find(GlobalID.parse(mutation_response['workItem']['id']).model_id)
+
+          expect(work_item.work_item_type).to be_incident
+        end
+      end
+
+      context 'with an empty custom fields array' do
+        let(:custom_fields_input) { [] }
+
+        it_behaves_like 'creates an incident and drops the custom fields input'
+      end
+
+      context 'with custom field values' do
+        let(:custom_fields_input) do
+          [
+            { 'customFieldId' => global_id_of(number_field), 'numberValue' => 100 },
+            { 'customFieldId' => global_id_of(text_field), 'textValue' => 'TEST' }
+          ]
+        end
+
+        it_behaves_like 'creates an incident and drops the custom fields input'
+      end
+    end
+  end
+
+  context 'with escalation policy widget input' do
+    let_it_be(:policy) { create(:incident_management_escalation_policy, project: project) }
+
+    let(:current_user) { developer }
+    let(:mutation) { graphql_mutation(:workItemCreate, input.merge('namespacePath' => project.full_path), fields) }
+    let(:input) do
+      {
+        'title' => 'new incident',
+        'workItemTypeId' => build(:work_item_system_defined_type, :incident).to_gid.to_s,
+        'escalationPolicyWidget' => { 'escalationPolicyId' => policy.to_global_id.to_s }
+      }
+    end
+
+    let(:fields) do
+      <<~FIELDS
+        workItem {
+          widgets {
+            type
+            ... on WorkItemWidgetEscalationPolicy {
+              escalationPolicy {
+                id
+              }
+            }
+          }
+        }
+        errors
+      FIELDS
+    end
+
+    context 'when escalation policies are licensed' do
+      before do
+        stub_licensed_features(oncall_schedules: true, escalation_policies: true)
+      end
+
+      it 'creates the work item with the escalation policy' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .to change { WorkItem.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(WorkItem.last.escalation_status.policy).to eq(policy)
+        expect(widgets_response).to include(
+          { 'type' => 'ESCALATION_POLICY', 'escalationPolicy' => { 'id' => policy.to_global_id.to_s } }
+        )
+      end
+
+      context 'when the escalation status widget is also sent' do
+        let(:input) { super().merge('escalationStatusWidget' => { 'escalationStatus' => 'RESOLVED' }) }
+
+        it 'triggers the escalation status, as the legacy path does' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(WorkItem.last.escalation_status).to have_attributes(policy: policy, status_name: :triggered)
+        end
+      end
+    end
+
+    context 'when escalation policies are unlicensed' do
+      before do
+        stub_licensed_features(oncall_schedules: true, escalation_policies: false)
+      end
+
+      it_behaves_like 'a mutation that returns top-level errors',
+        errors: ["Following widget keys are not supported by Incident type: [:escalation_policy_widget]"]
+    end
   end
 
   context 'with status widget input' do
@@ -1270,6 +1399,74 @@ RSpec.describe 'Create a work item', feature_category: :team_planning do
     end
   end
 
+  describe 'AI planning flag' do
+    let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+    let(:current_user) { developer }
+    let(:fields) do
+      <<~FIELDS
+        workItem {
+          widgets {
+            type
+            ... on WorkItemWidgetAgentPlan {
+              aiPlanningEnabled
+              content
+            }
+          }
+        }
+        errors
+      FIELDS
+    end
+
+    let(:input) do
+      {
+        title: 'Work item without plan',
+        workItemTypeId: issue_type.to_global_id.to_s,
+        namespacePath: project.full_path
+      }
+    end
+
+    let(:mutation) { graphql_mutation(:workItemCreate, input, fields) }
+
+    def agent_plan_widget_response
+      mutation_response['workItem']['widgets'].find { |w| w['type'] == 'AGENT_PLAN' }
+    end
+
+    context 'when ai_workflows is licensed' do
+      before do
+        stub_licensed_features(ai_workflows: true)
+      end
+
+      it 'does not enable AI planning on the created work item', :aggregate_failures do
+        expect do
+          post_graphql_mutation(mutation, current_user: current_user)
+        end.to change { WorkItem.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(agent_plan_widget_response).to include('aiPlanningEnabled' => false)
+      end
+
+      context 'when agent_plan content is supplied' do
+        let(:input) do
+          {
+            title: 'Work item with plan',
+            workItemTypeId: issue_type.to_global_id.to_s,
+            namespacePath: project.full_path,
+            agentPlanWidget: { content: 'Plan content' }
+          }
+        end
+
+        it 'enables AI planning because the plan has content', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(agent_plan_widget_response).to include(
+            'aiPlanningEnabled' => true,
+            'content' => 'Plan content'
+          )
+        end
+      end
+    end
+  end
+
   describe '.authorization' do
     it 'allows ai_workflows scope token' do
       expect(Mutations::WorkItems::Create.authorization.permitted_scopes).to include(:ai_workflows)
@@ -1284,6 +1481,123 @@ RSpec.describe 'Create a work item', feature_category: :team_planning do
         field = mutation_class.fields[field_name]
         expect(field.instance_variable_get(:@scopes)).to include(:ai_workflows)
       end
+    end
+  end
+
+  context 'when work item types are disabled' do
+    let_it_be(:availability_group) { create(:group, developers: developer) }
+    let_it_be(:availability_project) { create(:project, group: availability_group) }
+    let_it_be_with_reload(:custom_type) { create(:work_item_custom_type, namespace: availability_group) }
+
+    let(:namespace_path) { availability_project.full_path }
+    let(:extra_input) { {} }
+    let(:rejected_type_name) { work_item_type.name }
+    let(:mutation) do
+      graphql_mutation(:workItemCreate, {
+        title: 'new item',
+        namespacePath: namespace_path,
+        workItemTypeId: work_item_type.to_gid.to_s
+      }.merge(extra_input), 'errors workItem { workItemType { name } }')
+    end
+
+    before do
+      stub_saas_features(namespace_scoped_work_item_types: true)
+      stub_licensed_features(epics: true, configurable_work_item_types: true)
+    end
+
+    shared_examples 'rejects the work item type' do
+      it 'does not create the work item and returns an error' do
+        expect { post_graphql_mutation(mutation, current_user: developer) }.not_to change { WorkItem.count }
+
+        expect(mutation_response['errors'])
+          .to eq(["Work item type #{rejected_type_name} is disabled or archived for this project or group."])
+      end
+    end
+
+    shared_examples 'rejects the work item type in both flag states' do
+      where(:flag_enabled) { [true, false] }
+
+      with_them do
+        before do
+          stub_feature_flags(enforce_work_item_type_availability: flag_enabled)
+        end
+
+        it_behaves_like 'rejects the work item type'
+      end
+    end
+
+    shared_examples 'rejects the work item type only when enforced' do
+      it_behaves_like 'rejects the work item type'
+
+      context 'when enforce_work_item_type_availability is disabled' do
+        before do
+          stub_feature_flags(enforce_work_item_type_availability: false)
+        end
+
+        it 'creates the work item as before' do
+          expect { post_graphql_mutation(mutation, current_user: developer) }.to change { WorkItem.count }.by(1)
+
+          expect(mutation_response['errors']).to be_empty
+          expect(mutation_response['workItem']['workItemType']['name']).to eq(expected_type_name)
+        end
+      end
+    end
+
+    context 'with a disabled system-defined type' do
+      where(:base_type) { %i[issue incident] }
+
+      with_them do
+        let(:work_item_type) { build(:work_item_system_defined_type, base_type) }
+
+        before do
+          disable_work_item_types(availability_project.project_namespace, work_item_type)
+        end
+
+        it_behaves_like 'rejects the work item type in both flag states'
+      end
+    end
+
+    context 'when a quick action sets a disabled type' do
+      let(:work_item_type) { build(:work_item_system_defined_type, :issue) }
+      let(:extra_input) { { descriptionWidget: { description: '/type incident' } } }
+      let(:expected_type_name) { 'Incident' }
+      let(:rejected_type_name) { 'Incident' }
+
+      before do
+        disable_work_item_types(availability_project.project_namespace, :incident)
+      end
+
+      it_behaves_like 'rejects the work item type only when enforced'
+    end
+
+    context 'with an unavailable custom type' do
+      where(:custom_type_state) { %i[disabled archived] }
+
+      with_them do
+        let(:work_item_type) { custom_type }
+        let(:expected_type_name) { custom_type.name }
+
+        before do
+          if custom_type_state == :archived
+            custom_type.update!(archived: true)
+          else
+            disable_work_item_types(availability_project.project_namespace, custom_type)
+          end
+        end
+
+        it_behaves_like 'rejects the work item type only when enforced'
+      end
+    end
+
+    context 'when the epic type is disabled in the group' do
+      let(:namespace_path) { availability_group.full_path }
+      let(:work_item_type) { build(:work_item_system_defined_type, :epic) }
+
+      before do
+        disable_work_item_types(availability_group, work_item_type)
+      end
+
+      it_behaves_like 'rejects the work item type in both flag states'
     end
   end
 end

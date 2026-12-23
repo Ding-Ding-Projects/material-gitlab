@@ -4,13 +4,17 @@ require 'fast_spec_helper'
 require_relative '../../scripts/pipeline_test_report_builder'
 
 RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
-  let(:report_file) { 'spec/fixtures/scripts/test_report.json' }
+  using RSpec::Parameterized::TableSyntax
+
   let(:output_file_path) { 'tmp/previous_test_results/output_file.json' }
+  let(:api_endpoint) { described_class::DEFAULT_OPTIONS[:api_endpoint] }
+  let(:current_project) { '123' }
   let(:options) do
     described_class::DEFAULT_OPTIONS.merge(
-      target_project: 'gitlab-org/gitlab',
+      target_project: '123',
+      current_project: current_project,
       current_pipeline_id: '42',
-      mr_id: '999',
+      mr_iid: '999',
       instance_base_url: 'https://gitlab.com',
       output_file_path: output_file_path
     )
@@ -32,6 +36,7 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
     {
       'status' => 'running',
       'id' => 3,
+      'project_id' => current_project,
       'web_url' => latest_pipeline_url
     }
   end
@@ -73,8 +78,11 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
   subject { described_class.new(options) }
 
   before do
-    allow(subject).to receive(:pipelines_for_mr).and_return(mr_pipelines)
-    allow(subject).to receive(:failed_builds_for_pipeline).and_return(failed_builds_for_pipeline)
+    allow(subject).to receive_messages(
+      pipelines_for_mr: mr_pipelines,
+      failed_builds_for_pipeline: failed_builds_for_pipeline,
+      rspec_child_pipelines: []
+    )
   end
 
   describe '#previous_pipeline' do
@@ -119,6 +127,86 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
         expect(subject.test_report_for_pipeline).to eq(expected)
       end
 
+      context 'when the previous pipeline belongs to a fork' do
+        let(:previous_pipeline) { super().merge('project_id' => '456') }
+
+        before do
+          allow(subject).to receive(:pipelines_for_mr).and_call_original
+          allow(subject).to receive(:failed_builds_for_pipeline).and_call_original
+        end
+
+        it 'lists MR pipelines in the target project and fetches jobs from the fork' do
+          expect(subject).to receive(:fetch)
+            .with("#{api_endpoint}/projects/123/merge_requests/999/pipelines").and_return(mr_pipelines)
+          expect(subject).to receive(:fetch)
+            .with("#{api_endpoint}/projects/456/pipelines/1/jobs?scope=failed&per_page=100")
+            .and_return(failed_builds_for_pipeline)
+
+          expected = { 'suites' => [test_report_for_build.merge('job_url' => "/jobs/#{failed_build_id}")] }.to_json
+          expect(subject.test_report_for_pipeline).to eq(expected)
+        end
+      end
+
+      context 'when RSpec jobs failed in a child pipeline' do
+        let(:previous_pipeline) { super().merge('project_id' => current_project) }
+        let(:project_url) { "#{api_endpoint}/projects/#{current_project}" }
+        let(:child_pipeline_url) { '/pipelines/child' }
+        let(:child_build_id) { 7777 }
+        let(:child_test_report) { { name: 'rspec unit pg17', failed_count: 1 } }
+
+        let(:bridges) do
+          [
+            {
+              'name' => 'rspec:predictive:trigger',
+              'downstream_pipeline' => {
+                'id' => 5, 'project_id' => current_project, 'status' => 'failed', 'web_url' => child_pipeline_url
+              }
+            },
+            {
+              'name' => 'rspec-ee:predictive:trigger',
+              'downstream_pipeline' => { 'id' => 6, 'project_id' => current_project, 'status' => 'success' }
+            },
+            {
+              'name' => 'e2e:test-on-cng',
+              'downstream_pipeline' => { 'id' => 7, 'project_id' => current_project, 'status' => 'failed' }
+            },
+            { 'name' => 'rspec:predictive:trigger single-db', 'downstream_pipeline' => nil }
+          ]
+        end
+
+        before do
+          allow(subject).to receive(:rspec_child_pipelines).and_call_original
+          allow(subject).to receive(:failed_builds_for_pipeline).and_call_original
+
+          allow(subject).to receive(:fetch)
+            .with("#{project_url}/pipelines/1/bridges?per_page=100").and_return(bridges)
+          allow(subject).to receive(:fetch)
+            .with("#{project_url}/pipelines/1/jobs?scope=failed&per_page=100").and_return(failed_builds_for_pipeline)
+          allow(subject).to receive(:fetch)
+            .with("#{project_url}/pipelines/5/jobs?scope=failed&per_page=100")
+            .and_return([{ 'id' => child_build_id, 'stage' => 'test' }])
+          allow(subject).to receive(:fetch)
+            .with("#{child_pipeline_url}/tests/suite.json?build_ids[]=#{child_build_id}").and_return(child_test_report)
+        end
+
+        it 'reports the failed test builds of the parent and of failed RSpec child pipelines' do
+          expected = {
+            'suites' => [
+              test_report_for_build.merge('job_url' => "/jobs/#{failed_build_id}"),
+              child_test_report.merge('job_url' => "/jobs/#{child_build_id}")
+            ]
+          }.to_json
+
+          expect(subject.test_report_for_pipeline).to eq(expected)
+        end
+
+        it 'does not fetch jobs from passed or non-RSpec child pipelines' do
+          expect(subject).not_to receive(:fetch).with(%r{/pipelines/[67]/jobs})
+
+          subject.test_report_for_pipeline
+        end
+      end
+
       context 'canonical pipeline' do
         context 'no previous pipeline' do
           let(:mr_pipelines) { [] }
@@ -143,6 +231,45 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
           end
         end
 
+        context 'when a failed test build is allowed to fail' do
+          let(:allowed_to_fail_build_id) { 8888 }
+          let(:allowed_to_fail_build_uri) do
+            "#{previous_pipeline_url}/tests/suite.json?build_ids[]=#{allowed_to_fail_build_id}"
+          end
+
+          let(:failed_builds_for_pipeline) do
+            [
+              { 'id' => allowed_to_fail_build_id, 'stage' => 'test', 'allow_failure' => true },
+              { 'id' => failed_build_id, 'stage' => 'test', 'allow_failure' => false }
+            ]
+          end
+
+          it 'only reports builds that block the pipeline', :aggregate_failures do
+            expect(subject).not_to receive(:fetch).with(allowed_to_fail_build_uri)
+
+            expected = {
+              'suites' => [test_report_for_build.merge('job_url' => "/jobs/#{failed_build_id}")]
+            }.to_json
+
+            expect(subject.test_report_for_pipeline).to eq(expected)
+          end
+        end
+
+        context 'when every failed test build is allowed to fail' do
+          let(:failed_builds_for_pipeline) do
+            [
+              { 'id' => 8888, 'stage' => 'test', 'allow_failure' => true },
+              { 'id' => 7777, 'stage' => 'test', 'allow_failure' => true }
+            ]
+          end
+
+          it 'returns a hash with an empty "suites" array without fetching any report', :aggregate_failures do
+            expect(subject).not_to receive(:test_report_for_build)
+
+            expect(subject.test_report_for_pipeline).to eq({ suites: [] }.to_json)
+          end
+        end
+
         context 'failed pipeline and failed test builds' do
           before do
             allow(subject).to receive(:fetch).with(failed_build_uri).and_return(test_report_for_build)
@@ -159,7 +286,7 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
         end
 
         context 'when receiving a server error' do
-          let(:response) { instance_double('Net::HTTPResponse') }
+          let(:response) { instance_double(Net::HTTPResponse) }
           let(:error) { Net::HTTPClientException.new('server error', response) }
           let(:test_report_for_pipeline) { subject.test_report_for_pipeline }
 
@@ -280,11 +407,11 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
         let(:max_retries) { described_class::MAX_RETRIES }
         let(:error_pattern) { /Rate limited \(429\) after #{max_retries} retries/ }
 
-        it 'raises an error after MAX_RETRIES attempts' do
+        it 'raises a RateLimitError after MAX_RETRIES attempts' do
           # Simulate handle_rate_limit being called at max retries
           expect do
             subject.send(:handle_rate_limit, uri_str, max_retries)
-          end.to raise_error(RuntimeError, error_pattern)
+          end.to raise_error(described_class::RateLimitError, error_pattern)
         end
       end
 
@@ -345,16 +472,57 @@ RSpec.describe PipelineTestReportBuilder, feature_category: :tooling do
     context 'for latest pipeline' do
       let(:failed_build_uri) { "#{latest_pipeline_url}/tests/suite.json?build_ids[]=#{failed_build_id}" }
       let(:current_pipeline_uri) do
-        "#{options[:api_endpoint]}/projects/#{options[:target_project]}/pipelines/#{options[:current_pipeline_id]}"
+        "#{api_endpoint}/projects/#{current_project}/pipelines/42"
       end
 
       subject { described_class.new(options.merge(pipeline_index: :latest)) }
 
-      it 'fetches builds from pipeline related to MR' do
-        expect(subject).to receive(:fetch).with(current_pipeline_uri).and_return(mr_pipelines[0])
-        expect(subject).to receive(:fetch).with(failed_build_uri).and_return(test_report_for_build)
+      where(:current_project) { %w[123 456] }
 
-        subject.test_report_for_pipeline
+      with_them do
+        before do
+          allow(subject).to receive(:failed_builds_for_pipeline).and_call_original
+        end
+
+        it 'fetches the current pipeline and its jobs from the owning project' do
+          expect(subject).to receive(:fetch).with(current_pipeline_uri).and_return(latest_pipeline)
+          expect(subject).to receive(:fetch)
+            .with("#{api_endpoint}/projects/#{current_project}/pipelines/3/jobs?scope=failed&per_page=100")
+            .and_return(failed_builds_for_pipeline)
+          expect(subject).to receive(:fetch).with(failed_build_uri).and_return(test_report_for_build)
+
+          expected = { 'suites' => [test_report_for_build.merge('job_url' => "/jobs/#{failed_build_id}")] }.to_json
+          expect(subject.test_report_for_pipeline).to eq(expected)
+        end
+      end
+    end
+  end
+
+  describe '#execute' do
+    before do
+      allow(FileUtils).to receive(:mkdir_p)
+    end
+
+    it 'writes the report to the output file' do
+      allow(subject).to receive(:test_report_for_pipeline).and_return('{"suites":[]}')
+
+      expect(File).to receive(:open).with(output_file_path, 'w').and_yield(file = instance_double(File))
+      expect(file).to receive(:write).with('{"suites":[]}')
+
+      subject.execute
+    end
+
+    context 'when the report fetch is rate limited past MAX_RETRIES' do
+      before do
+        allow(subject).to receive(:test_report_for_pipeline)
+          .and_raise(described_class::RateLimitError, 'Rate limited (429) after 3 retries')
+      end
+
+      it 'writes an empty report and does not raise' do
+        expect(File).to receive(:open).with(output_file_path, 'w').and_yield(file = instance_double(File))
+        expect(file).to receive(:write).with('{}')
+
+        expect { subject.execute }.not_to raise_error
       end
     end
   end

@@ -7,6 +7,8 @@ module Types
       graphql_name 'CodeCoverageActivity'
       description 'Represents the code coverage activity for a group'
 
+      authorize_granular_token parent_authorizes: :read_group
+
       field :average_coverage,
         GraphQL::Types::Float,
         null: true,
@@ -27,5 +29,6 @@ module Types
         null: false,
         description: 'Date when the code coverage was created.'
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end

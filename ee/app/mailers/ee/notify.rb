@@ -24,8 +24,11 @@ module EE
       include ::Emails::CiRunnerUsageByProject
       include ::Emails::BlockSeatOverages
       include ::Emails::SecretsManagement
+      include ::Emails::ArtifactRegistryPlanLapse
+      include ::Emails::ArtifactRegistryRoles
       include ::Emails::VirtualRegistries
       include ::Emails::Ai::DuoWorkflows
+      include ::Emails::Ai::FlowSchedules
     end
 
     attr_reader :group

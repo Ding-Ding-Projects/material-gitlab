@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 query fetchEnvironment($fullPath: ID!, $name: String!) {
   project(fullPath: $fullPath) {
     id

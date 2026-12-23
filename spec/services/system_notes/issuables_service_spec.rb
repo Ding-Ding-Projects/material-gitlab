@@ -57,7 +57,111 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       let_it_be_with_reload(:noteable) { create(:work_item, :task, project: project) }
 
       it 'sets the note text without referencing the work item type' do
-        expect(subject.note).to eq "marked as related to #{noteable_ref.to_reference(project)}"
+        expect(system_note.note).to eq "marked as related to #{noteable_ref.to_reference(project)}"
+      end
+    end
+
+    context 'when relating a root-group work item from a same-named project namespace' do
+      let_it_be(:colliding_group) { create(:group, :public, path: 'same-path') }
+      let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'same-path') }
+      let_it_be_with_reload(:group_work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+      let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+      let_it_be_with_reload(:noteable) { create(:work_item, project: colliding_project) }
+
+      let(:service) { described_class.new(noteable: noteable, container: colliding_project, author: author) }
+
+      it 'disambiguates single and array references and links to the group work item', :aggregate_failures do
+        single_note = service.relate_issuable(group_work_item)
+        group_item_path = ::Gitlab::UrlBuilder.build(group_work_item, only_path: true)
+
+        expect(single_note.note).to eq("marked as related to /#{colliding_group.full_path}##{group_work_item.iid}")
+        expect(single_note.note_html).to include(group_item_path)
+        expect(single_note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
+
+        other_group = create(:group, :public)
+        other_group_item = create(:work_item, :group_level, namespace: other_group)
+        batch_note = service.relate_issuable([group_work_item, other_group_item])
+
+        expect(batch_note.note).to eq(
+          "marked as related to /#{colliding_group.full_path}##{group_work_item.iid} and " \
+            "#{other_group.full_path}##{other_group_item.iid}"
+        )
+        expect(batch_note.note_html).to include(group_item_path)
+        expect(batch_note.note_html).to include(::Gitlab::UrlBuilder.build(other_group_item, only_path: true))
+      end
+
+      it 'disambiguates a subgroup work item when a child project shares its path', :aggregate_failures do
+        subgroup = create(:group, :public, parent: colliding_group, path: 'same-sub')
+        sub_project = create(:project, :public, group: subgroup, path: 'same-sub')
+        subgroup_item = create(:work_item, :group_level, namespace: subgroup, iid: 20)
+        colliding_sub_issue = create(:issue, project: sub_project, iid: 20)
+        other_subgroup = create(:group, :public, parent: colliding_group, path: 'other-sub')
+        other_subgroup_item = create(:work_item, :group_level, namespace: other_subgroup)
+        sub_noteable = create(:work_item, project: sub_project)
+        sub_service = described_class.new(noteable: sub_noteable, container: sub_project, author: author)
+
+        note = sub_service.relate_issuable([subgroup_item, other_subgroup_item])
+
+        expect(note.note).to eq(
+          "marked as related to /#{subgroup.full_path}##{subgroup_item.iid} and " \
+            "#{other_subgroup.full_path}##{other_subgroup_item.iid}"
+        )
+        expect(note.note_html).to include(::Gitlab::UrlBuilder.build(subgroup_item, only_path: true))
+        expect(note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_sub_issue, only_path: true))
+      end
+
+      it 'disambiguates when relating from a group work item in a colliding namespace', :aggregate_failures do
+        source_group = create(:group, :public)
+        create(:project, :public, group: source_group, path: colliding_group.path)
+        source_work_item = create(:work_item, :group_level, namespace: source_group)
+        group_service = described_class.new(noteable: source_work_item, container: source_group, author: author)
+
+        note = group_service.relate_issuable(group_work_item)
+
+        expect(note.note).to eq("marked as related to /#{colliding_group.full_path}##{group_work_item.iid}")
+        expect(note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+      end
+
+      it 'disambiguates when the group and child project paths differ in case', :aggregate_failures do
+        mixed_group = create(:group, :public, path: 'Same-Case-Group')
+        mixed_project = create(:project, :public, group: mixed_group, path: 'same-case-group')
+        mixed_group_item = create(:work_item, :group_level, namespace: mixed_group, iid: 20)
+        mixed_project_issue = create(:issue, project: mixed_project, iid: 20)
+        mixed_noteable = create(:work_item, project: mixed_project)
+        mixed_service = described_class.new(noteable: mixed_noteable, container: mixed_project, author: author)
+
+        note = mixed_service.relate_issuable(mixed_group_item)
+
+        expect(note.note).to eq("marked as related to /#{mixed_group.full_path}##{mixed_group_item.iid}")
+        expect(note.note_html).to include(::Gitlab::UrlBuilder.build(mixed_group_item, only_path: true))
+        expect(note.note_html).not_to include(::Gitlab::UrlBuilder.build(mixed_project_issue, only_path: true))
+      end
+
+      it 'disambiguates when relating from a sibling project in the same colliding group', :aggregate_failures do
+        sibling_project = create(:project, :public, group: colliding_group, path: 'other-project')
+        sibling_noteable = create(:work_item, project: sibling_project)
+        sibling_service = described_class.new(noteable: sibling_noteable, container: sibling_project, author: author)
+
+        note = sibling_service.relate_issuable(group_work_item)
+
+        expect(note.note).to eq("marked as related to /#{colliding_group.full_path}##{group_work_item.iid}")
+        expect(note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+        expect(note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
+      end
+
+      it 'keeps the plain reference when the same-named project is outside the note namespace' do
+        # colliding_project (same-path/same-path) clashes with the group's path, but only notes
+        # rendered inside same-path prepend that namespace, so a note in another project must keep
+        # the plain reference.
+        unrelated_project = create(:project, :public)
+        unrelated_noteable = create(:work_item, project: unrelated_project)
+        unrelated_service = described_class.new(
+          noteable: unrelated_noteable, container: unrelated_project, author: author
+        )
+
+        note = unrelated_service.relate_issuable(group_work_item)
+
+        expect(note.note).to eq("marked as related to #{colliding_group.full_path}##{group_work_item.iid}")
       end
     end
   end
@@ -65,7 +169,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   describe '#unrelate_issuable' do
     let(:noteable_ref) { create(:issue) }
 
-    subject { service.unrelate_issuable(noteable_ref) }
+    subject(:system_note) { service.unrelate_issuable(noteable_ref) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'unrelate' }
@@ -73,13 +177,30 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
     context 'when issue relation is removed' do
       it 'sets the note text' do
-        expect(subject.note).to eq "removed the relation with #{noteable_ref.to_reference(project)}"
+        expect(system_note.note).to eq "removed the relation with #{noteable_ref.to_reference(project)}"
+      end
+    end
+
+    context 'when unrelating a root-group work item from a same-named project namespace' do
+      let_it_be(:colliding_group) { create(:group, :public, path: 'same-path-unrelate') }
+      let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'same-path-unrelate') }
+      let_it_be_with_reload(:group_work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+      let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+      let_it_be_with_reload(:noteable) { create(:work_item, project: colliding_project) }
+
+      let(:service) { described_class.new(noteable: noteable, container: colliding_project, author: author) }
+      let(:noteable_ref) { group_work_item }
+
+      it 'disambiguates the reference and links to the group work item', :aggregate_failures do
+        expect(system_note.note).to eq("removed the relation with /#{colliding_group.full_path}##{group_work_item.iid}")
+        expect(system_note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+        expect(system_note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
       end
     end
   end
 
   describe '#change_assignee' do
-    subject { service.change_assignee(assignee) }
+    subject(:system_note) { service.change_assignee(assignee) }
 
     let(:assignee) { create(:user) }
 
@@ -91,7 +212,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       it_behaves_like 'a note with overridable created_at'
 
       it 'sets the note text' do
-        expect(subject.note).to eq "assigned to @#{assignee.username}"
+        expect(system_note.note).to eq "assigned to @#{assignee.username}"
       end
     end
 
@@ -101,7 +222,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       it_behaves_like 'a note with overridable created_at'
 
       it 'sets the note text' do
-        expect(subject.note).to eq 'removed assignee'
+        expect(system_note.note).to eq 'removed assignee'
       end
     end
   end
@@ -157,6 +278,29 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       Gitlab::I18n.with_locale('pt-BR') do
         expect(build_note([assignee, assignee1, assignee2], [assignee3])).to eq \
           "assigned to @#{assignee3.username} and unassigned @#{assignee.username}, @#{assignee1.username}, and @#{assignee2.username}"
+      end
+    end
+
+    context 'when the assignees are unchanged' do
+      before do
+        issue.assignees = [assignee1, assignee2]
+      end
+
+      it 'does not create a note', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        result = nil
+        expect { result = service.change_issuable_assignees([assignee2, assignee1]) }
+          .not_to change { issue.notes.count }
+
+        expect(result).to be_nil
+      end
+
+      it 'still tracks the assignee changed event' do
+        expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter)
+          .to receive(:track_issue_assignee_changed_action).with(author: author, project: project)
+
+        service.change_issuable_assignees([assignee2, assignee1])
       end
     end
   end
@@ -216,6 +360,22 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         expect(build_note([reviewer, reviewer1, reviewer2], [reviewer3])).to(
           eq("requested review from @#{reviewer3.username} and removed review request for @#{reviewer.username}, @#{reviewer1.username}, and @#{reviewer2.username}")
         )
+      end
+    end
+
+    context 'when the reviewers are unchanged' do
+      before do
+        noteable.reviewers = [reviewer1, reviewer2]
+      end
+
+      it 'does not create a note', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        result = nil
+        expect { result = service.change_issuable_reviewers([reviewer2, reviewer1]) }
+          .not_to change { noteable.notes.count }
+
+        expect(result).to be_nil
       end
     end
   end
@@ -293,20 +453,20 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   end
 
   describe '#change_status' do
-    subject { service.change_status(status, source) }
+    subject(:change_status) { service.change_status(status, source) }
 
     let(:status) { 'reopened' }
     let(:source) { nil }
 
     it 'creates a resource state event' do
-      expect { subject }.to change { ResourceStateEvent.count }.by(1)
+      expect { change_status }.to change { ResourceStateEvent.count }.by(1)
     end
   end
 
   describe '#change_title' do
     let(:noteable) { create(:issue, project: project, title: new_title) }
 
-    subject { service.change_title(old_title) }
+    subject(:system_note) { service.change_title(old_title) }
 
     context 'when noteable responds to `title`' do
       let(:new_title) { '_Lorem_ ipsum' }
@@ -319,7 +479,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       it_behaves_like 'a note with overridable created_at'
 
       it 'sets the note text' do
-        expect(subject.note)
+        expect(system_note.note)
           .to eq %q(<p>changed title from <code class="idiff"><span class="idiff left right deletion">Old **title**</span></code> to <code class="idiff"><span class="idiff left right addition">_Lorem_ ipsum</span></code></p>)
       end
 
@@ -328,7 +488,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         let(:old_title) { 'Resolve "**title** (foo)"' }
 
         it 'sets the note text' do
-          expect(subject.note)
+          expect(system_note.note)
             .to eq %q(<p>changed title from <code class="idiff"><span class="idiff left deletion">Resolve &quot;**</span>title<span class="idiff deletion">**</span> (foo)<span class="idiff right deletion">&quot;</span></code> to <code class="idiff"><span class="idiff left addition">_</span>title<span class="idiff right addition">_</span> (foo)</code></p>)
         end
       end
@@ -336,7 +496,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   end
 
   describe '#change_description' do
-    subject { service.change_description }
+    subject(:system_note) { service.change_description }
 
     context 'when noteable responds to `description`' do
       it_behaves_like 'a system note' do
@@ -346,13 +506,13 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       it_behaves_like 'a note with overridable created_at'
 
       it 'sets the note text' do
-        expect(subject.note).to eq('changed the description')
+        expect(system_note.note).to eq('changed the description')
       end
 
       it 'associates the related description version' do
         noteable.update!(description: 'New description')
 
-        description_version_id = subject.system_note_metadata.description_version_id
+        description_version_id = system_note.system_note_metadata.description_version_id
 
         expect(description_version_id).not_to be_nil
         expect(description_version_id).to eq(noteable.saved_description_version.id)
@@ -361,9 +521,9 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   end
 
   describe '#change_issue_confidentiality' do
-    subject { service.change_issue_confidentiality }
+    subject(:system_note) { service.change_issue_confidentiality }
 
-    context 'issue has been made confidential' do
+    context 'when issue has been made confidential' do
       before do
         noteable.update_attribute(:confidential, true)
       end
@@ -373,17 +533,17 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'sets the note text' do
-        expect(subject.note).to eq 'made the item confidential'
+        expect(system_note.note).to eq 'made the item confidential'
       end
     end
 
-    context 'issue has been made visible' do
+    context 'when issue has been made visible' do
       it_behaves_like 'a system note' do
         let(:action) { 'visible' }
       end
 
       it 'sets the note text' do
-        expect(subject.note).to eq 'made the item visible to everyone'
+        expect(system_note.note).to eq 'made the item visible to everyone'
       end
     end
   end
@@ -393,10 +553,23 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
     let(:mentioned_in) { create(:issue, project: project) }
 
-    subject { service.cross_reference(mentioned_in) }
+    subject(:system_note) { service.cross_reference(mentioned_in) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'cross_reference' }
+    end
+
+    context 'with note_author', :request_store do
+      let_it_be(:service_account) { create(:user, :ai_service_account, developer_of: project) }
+
+      before do
+        ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, author, context: :authentication)
+      end
+
+      it 'authors the note as note_author without composite identity resolution', :aggregate_failures do
+        expect(service.cross_reference(mentioned_in).author).to eq(service_account)
+        expect(service.cross_reference(create(:issue, project: project), note_author: author).author).to eq(author)
+      end
     end
 
     context 'when cross-reference disallowed' do
@@ -407,11 +580,11 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'returns nil' do
-        expect(subject).to be_nil
+        expect(system_note).to be_nil
       end
 
       it 'does not create a system note metadata record' do
-        expect { subject }.not_to change { SystemNoteMetadata.count }
+        expect { system_note }.not_to change { SystemNoteMetadata.count }
       end
     end
 
@@ -432,44 +605,44 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         existing_updated_at = noteable.updated_at
 
         travel_to(2.days.from_now) do
-          subject
+          system_note
 
           expect(noteable.reload.updated_at).to be_like_time(existing_updated_at)
         end
       end
 
       describe 'note_body' do
-        context 'cross-project' do
+        context 'for cross-project' do
           let(:project2) { create(:project, :repository) }
           let(:mentioned_in) { create(:issue, :task, project: project2) }
 
-          context 'from Commit' do
+          context 'for Commit' do
             let(:mentioned_in) { project2.repository.commit }
 
             it 'references the mentioning commit' do
-              expect(subject.note).to eq "mentioned in commit #{mentioned_in.to_reference(project)}"
+              expect(system_note.note).to eq "mentioned in commit #{mentioned_in.to_reference(project)}"
             end
           end
 
-          context 'from non-Commit' do
+          context 'for non-Commit' do
             it 'references the mentioning object' do
-              expect(subject.note).to eq "mentioned in task #{mentioned_in.to_reference(project)}"
+              expect(system_note.note).to eq "mentioned in task #{mentioned_in.to_reference(project)}"
             end
           end
         end
 
-        context 'within the same project' do
-          context 'from Commit' do
+        context 'when within the same project' do
+          context 'for Commit' do
             let(:mentioned_in) { project.repository.commit }
 
             it 'references the mentioning commit' do
-              expect(subject.note).to eq "mentioned in commit #{mentioned_in.to_reference}"
+              expect(system_note.note).to eq "mentioned in commit #{mentioned_in.to_reference}"
             end
           end
 
-          context 'from non-Commit' do
+          context 'for non-Commit' do
             it 'references the mentioning object' do
-              expect(subject.note).to eq "mentioned in issue #{mentioned_in.to_reference}"
+              expect(system_note.note).to eq "mentioned in issue #{mentioned_in.to_reference}"
             end
           end
         end
@@ -492,7 +665,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
           let(:noteable) { create(:work_item, project: project) }
 
           it 'references the mentioning object' do
-            expect(subject.note).to eq "mentioned in issue #{mentioned_in.to_reference(project)}"
+            expect(system_note.note).to eq "mentioned in issue #{mentioned_in.to_reference(project)}"
           end
         end
 
@@ -500,7 +673,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
           let(:noteable) { create(:work_item, :group_level) }
 
           it 'references the mentioning object' do
-            expect(subject.note).to eq "mentioned in issue #{mentioned_in.to_reference(noteable.namespace)}"
+            expect(system_note.note).to eq "mentioned in issue #{mentioned_in.to_reference(noteable.namespace)}"
           end
         end
       end
@@ -518,7 +691,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
             author.id
           )
 
-          subject
+          system_note
         end
       end
 
@@ -561,7 +734,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let(:commit0) { project.commit }
     let(:commit1) { project.commit('HEAD~2') }
 
-    context 'issue from commit' do
+    context 'for issue from commit' do
       before do
         # Mention issue (noteable) from commit0
         service.cross_reference(commit0)
@@ -577,7 +750,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
           .to be_falsey
       end
 
-      context 'legacy capitalized cross reference' do
+      context 'with legacy capitalized cross reference' do
         before do
           # Mention issue (noteable) from commit0
           system_note = service.cross_reference(commit0)
@@ -591,7 +764,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
     end
 
-    context 'commit from commit' do
+    context 'for commit from commit' do
       let(:service) { described_class.new(noteable: commit0, author: author) }
 
       before do
@@ -611,7 +784,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
           .to be_falsey
       end
 
-      context 'legacy capitalized cross reference' do
+      context 'with legacy capitalized cross reference' do
         before do
           # Mention commit1 from commit0
           system_note = service.cross_reference(commit1)
@@ -625,7 +798,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
     end
 
-    context 'commit with cross-reference from fork', :sidekiq_might_not_need_inline do
+    context 'for commit with cross-reference from fork', :sidekiq_might_not_need_inline do
       let(:author2) { create(:project_member, :reporter, user: create(:user), project: project).user }
       let(:forked_project) { fork_project(project, author2, repository: true) }
       let(:commit2) { forked_project.commit }
@@ -641,7 +814,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
             .to be true
       end
 
-      context 'legacy capitalized cross reference' do
+      context 'with legacy capitalized cross reference' do
         before do
           system_note = service.cross_reference(commit0)
           system_note.update!(note: system_note.note.capitalize)
@@ -657,16 +830,16 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
   describe '#change_task_status' do
     let(:noteable) { create(:issue, project: project) }
-    let(:task)     { double(:task, complete?: true, text: 'task', source: ' task', task_table_item?: false) }
+    let(:task) { Taskable.get_tasks('- [x] task').first }
 
-    subject { service.change_task_status(task) }
+    subject(:system_note) { service.change_task_status(task) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'task' }
     end
 
     it "posts the 'marked the checklist item as complete' system note" do
-      expect(subject.note).to eq("marked the checklist item **task** as completed")
+      expect(system_note.note).to eq("marked the checklist item **task** as completed")
     end
 
     context 'when task contains formatting' do
@@ -678,7 +851,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'does not leak Markdown into the system note' do
-        expect(subject.note).to eq("marked the checklist item **task with Markdown** as completed")
+        expect(system_note.note).to eq("marked the checklist item **task with Markdown** as completed")
       end
     end
 
@@ -691,7 +864,33 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'does not leak Markdown into the system note' do
-        expect(subject.note).to eq("marked the checklist item **task with\\*\\* Markdown** as completed")
+        expect(system_note.note).to eq("marked the checklist item **task with\\*\\* Markdown** as completed")
+      end
+    end
+
+    context 'when task contains references' do
+      let_it_be(:mentioned_user) { create(:user, :with_namespace, username: 'mentioneduser', developer_of: project) }
+
+      let(:task) { Taskable.get_tasks(description).first }
+
+      where(:description, :expected_text) do
+        [
+          ['- [ ] ask `@mentioneduser` to help', 'ask \@mentioneduser to help'],
+          ['- [ ] ask \@mentioneduser to help', 'ask \@mentioneduser to help'],
+          ['- [ ] [ask @mentioneduser](https://example.com)', 'ask \@mentioneduser'],
+          ['- [ ] <a href="https://example.com">@mentioneduser</a>', '\@mentioneduser'],
+          ["- [ ] item\n\n  <pre>@mentioneduser</pre>", 'item&#10;\@mentioneduser'],
+          ['- [ ] ask @mentioneduser to help', 'ask \@mentioneduser to help'],
+          ['- [ ] see %Backlog, $1 and ^alert#1', 'see \%Backlog, \$1 and \^alert\#1'],
+          ['- [ ] 50%% off for @mentioneduser', '50\%\% off for \@mentioneduser']
+        ]
+      end
+
+      with_them do
+        it 'escapes them so nobody is mentioned' do
+          expect(system_note.note).to eq("marked the checklist item **#{expected_text}** as incomplete")
+          expect(system_note.mentioned_users(mentioned_user)).to be_empty
+        end
       end
     end
 
@@ -724,7 +923,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it "posts the 'marked the checklist item as complete' system note" do
-        expect(subject.note).to eq("marked the task table item **Do nothing | Now** as incomplete")
+        expect(system_note.note).to eq("marked the task table item **Do nothing | Now** as incomplete")
       end
     end
   end
@@ -733,7 +932,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let(:new_project) { create(:project) }
     let(:new_noteable) { create(:issue, project: new_project) }
 
-    subject do
+    subject(:system_note) do
       # service = described_class.new(noteable: noteable, project: project, author: author)
       service.noteable_moved(new_noteable, direction)
     end
@@ -742,19 +941,19 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       include MarkupHelper
 
       it 'contains cross reference to new noteable' do
-        expect(subject.note).to include cross_project_reference(new_project, new_noteable)
+        expect(system_note.note).to include cross_project_reference(new_project, new_noteable)
       end
 
       it 'mentions referenced noteable' do
-        expect(subject.note).to include new_noteable.to_reference
+        expect(system_note.note).to include new_noteable.to_reference
       end
 
       it 'mentions referenced project' do
-        expect(subject.note).to include new_project.full_path
+        expect(system_note.note).to include new_project.full_path
       end
     end
 
-    context 'moved to' do
+    context 'when moved to' do
       let(:direction) { :to }
 
       it_behaves_like 'cross project mentionable'
@@ -763,11 +962,11 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'notifies about noteable being moved to' do
-        expect(subject.note).to match('moved to')
+        expect(system_note.note).to match('moved to')
       end
     end
 
-    context 'moved from' do
+    context 'when moved from' do
       let(:direction) { :from }
 
       it_behaves_like 'cross project mentionable'
@@ -776,15 +975,64 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'notifies about noteable being moved from' do
-        expect(subject.note).to match('moved from')
+        expect(system_note.note).to match('moved from')
       end
     end
 
-    context 'invalid direction' do
+    context 'with invalid direction' do
       let(:direction) { :invalid }
 
       it 'raises error' do
-        expect { subject }.to raise_error StandardError, /Invalid direction/
+        expect { system_note }.to raise_error StandardError, /Invalid direction/
+      end
+    end
+
+    context 'when moving to a root-group work item from a same-named project namespace' do
+      let_it_be(:colliding_group) { create(:group, :public, path: 'same-path-moved') }
+      let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'same-path-moved') }
+      let_it_be_with_reload(:group_work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+      let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+      let_it_be_with_reload(:noteable) { create(:work_item, project: colliding_project) }
+
+      let(:service) { described_class.new(noteable: noteable, container: colliding_project, author: author) }
+
+      it 'disambiguates the reference and links to the group work item', :aggregate_failures do
+        note = service.noteable_moved(group_work_item, :to)
+
+        expect(note.note).to eq("moved to /#{colliding_group.full_path}##{group_work_item.iid}")
+        expect(note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+        expect(note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
+      end
+
+      it 'disambiguates when container is a project namespace', :aggregate_failures do
+        ns_service = described_class.new(
+          noteable: noteable, container: colliding_project.project_namespace, author: author
+        )
+
+        note = ns_service.noteable_moved(group_work_item, :to)
+
+        expect(note.note).to eq("moved to /#{colliding_group.full_path}##{group_work_item.iid}")
+        expect(note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+      end
+
+      it 'falls back to the standard reference when container is nil' do
+        nil_container_service = described_class.new(
+          noteable: group_work_item, container: nil, author: author
+        )
+
+        note = nil_container_service.noteable_moved(group_work_item, :to)
+
+        expect(note.note).to eq("moved to ##{group_work_item.iid}")
+      end
+
+      it 'falls back to the standard reference when container is not a namespace or project' do
+        user_container_service = described_class.new(
+          noteable: group_work_item, container: author, author: author
+        )
+
+        note = user_container_service.noteable_moved(group_work_item, :to)
+
+        expect(note.note).to eq("moved to #{colliding_group.full_path}##{group_work_item.iid}")
       end
     end
   end
@@ -793,7 +1041,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let_it_be(:new_project) { create(:project) }
     let_it_be(:new_noteable) { create(:issue, project: new_project) }
 
-    subject do
+    subject(:system_note) do
       service.noteable_cloned(new_noteable, direction)
     end
 
@@ -801,19 +1049,19 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       include MarkupHelper
 
       it 'contains cross reference to new noteable' do
-        expect(subject.note).to include cross_project_reference(new_project, new_noteable)
+        expect(system_note.note).to include cross_project_reference(new_project, new_noteable)
       end
 
       it 'mentions referenced noteable' do
-        expect(subject.note).to include new_noteable.to_reference
+        expect(system_note.note).to include new_noteable.to_reference
       end
 
       it 'mentions referenced project' do
-        expect(subject.note).to include new_project.full_path
+        expect(system_note.note).to include new_project.full_path
       end
     end
 
-    context 'cloned to' do
+    context 'when cloned to' do
       let(:direction) { :to }
 
       it_behaves_like 'cross project mentionable'
@@ -823,11 +1071,11 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'notifies about noteable being cloned to' do
-        expect(subject.note).to match('cloned to')
+        expect(system_note.note).to match('cloned to')
       end
     end
 
-    context 'cloned from' do
+    context 'when cloned from' do
       let(:direction) { :from }
 
       it_behaves_like 'cross project mentionable'
@@ -837,19 +1085,19 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'notifies about noteable being cloned from' do
-        expect(subject.note).to match('cloned from')
+        expect(system_note.note).to match('cloned from')
       end
     end
 
-    context 'invalid direction' do
+    context 'with invalid direction' do
       let(:direction) { :invalid }
 
       it 'raises error' do
-        expect { subject }.to raise_error StandardError, /Invalid direction/
+        expect { system_note }.to raise_error StandardError, /Invalid direction/
       end
     end
 
-    context 'custom created timestamp' do
+    context 'with custom created timestamp' do
       let(:direction) { :from }
 
       it 'allows setting of custom created_at value' do
@@ -861,25 +1109,43 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'defaults to current time when created_at is not given', :freeze_time do
-        expect(subject.created_at).to be_like_time(Time.current)
+        expect(system_note.created_at).to be_like_time(Time.current)
+      end
+    end
+
+    context 'when cloning to a root-group work item from a same-named project namespace' do
+      let_it_be(:colliding_group) { create(:group, :public, path: 'same-path-cloned') }
+      let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'same-path-cloned') }
+      let_it_be_with_reload(:group_work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+      let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+      let_it_be_with_reload(:noteable) { create(:work_item, project: colliding_project) }
+
+      let(:service) { described_class.new(noteable: noteable, container: colliding_project, author: author) }
+
+      it 'disambiguates the reference and links to the group work item', :aggregate_failures do
+        note = service.noteable_cloned(group_work_item, :to)
+
+        expect(note.note).to eq("cloned to /#{colliding_group.full_path}##{group_work_item.iid}")
+        expect(note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+        expect(note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
       end
     end
   end
 
   describe '#mark_duplicate_issue' do
-    subject { service.mark_duplicate_issue(canonical_issue) }
+    subject(:system_note) { service.mark_duplicate_issue(canonical_issue) }
 
-    context 'within the same project' do
+    context 'when within the same project' do
       let(:canonical_issue) { create(:issue, project: project) }
 
       it_behaves_like 'a system note' do
         let(:action) { 'duplicate' }
       end
 
-      it { expect(subject.note).to eq "marked this issue as a duplicate of #{canonical_issue.to_reference}" }
+      it { expect(system_note.note).to eq "marked this issue as a duplicate of #{canonical_issue.to_reference}" }
     end
 
-    context 'across different projects' do
+    context 'when across different projects' do
       let(:other_project) { create(:project) }
       let(:canonical_issue) { create(:issue, project: other_project) }
 
@@ -887,24 +1153,43 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         let(:action) { 'duplicate' }
       end
 
-      it { expect(subject.note).to eq "marked this issue as a duplicate of #{canonical_issue.to_reference(project)}" }
+      it { expect(system_note.note).to eq "marked this issue as a duplicate of #{canonical_issue.to_reference(project)}" }
+    end
+
+    context 'when canonical item is a colliding root-group work item' do
+      let_it_be(:colliding_group) { create(:group, :public, path: 'same-path-dup-target') }
+      let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'same-path-dup-target') }
+      let_it_be_with_reload(:group_work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+      let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+      let_it_be_with_reload(:noteable) { create(:work_item, project: colliding_project) }
+
+      let(:service) { described_class.new(noteable: noteable, container: colliding_project, author: author) }
+      let(:canonical_issue) { group_work_item }
+
+      it 'disambiguates the reference and links to the group work item', :aggregate_failures do
+        expect(system_note.note).to eq(
+          "marked this issue as a duplicate of /#{colliding_group.full_path}##{group_work_item.iid}"
+        )
+        expect(system_note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+        expect(system_note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
+      end
     end
   end
 
   describe '#mark_canonical_issue_of_duplicate' do
-    subject { service.mark_canonical_issue_of_duplicate(duplicate_issue) }
+    subject(:system_note) { service.mark_canonical_issue_of_duplicate(duplicate_issue) }
 
-    context 'within the same project' do
+    context 'when within the same project' do
       let(:duplicate_issue) { create(:issue, project: project) }
 
       it_behaves_like 'a system note' do
         let(:action) { 'duplicate' }
       end
 
-      it { expect(subject.note).to eq "marked #{duplicate_issue.to_reference} as a duplicate of this issue" }
+      it { expect(system_note.note).to eq "marked #{duplicate_issue.to_reference} as a duplicate of this issue" }
     end
 
-    context 'across different projects' do
+    context 'when across different projects' do
       let(:other_project) { create(:project) }
       let(:duplicate_issue) { create(:issue, project: other_project) }
 
@@ -912,7 +1197,26 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         let(:action) { 'duplicate' }
       end
 
-      it { expect(subject.note).to eq "marked #{duplicate_issue.to_reference(project)} as a duplicate of this issue" }
+      it { expect(system_note.note).to eq "marked #{duplicate_issue.to_reference(project)} as a duplicate of this issue" }
+    end
+
+    context 'when duplicate item is a colliding root-group work item' do
+      let_it_be(:colliding_group) { create(:group, :public, path: 'same-path-dup-source') }
+      let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'same-path-dup-source') }
+      let_it_be_with_reload(:group_work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+      let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+      let_it_be_with_reload(:noteable) { create(:work_item, project: colliding_project) }
+
+      let(:service) { described_class.new(noteable: noteable, container: colliding_project, author: author) }
+      let(:duplicate_issue) { group_work_item }
+
+      it 'disambiguates the reference and links to the group work item', :aggregate_failures do
+        expect(system_note.note).to eq(
+          "marked /#{colliding_group.full_path}##{group_work_item.iid} as a duplicate of this issue"
+        )
+        expect(system_note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+        expect(system_note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
+      end
     end
   end
 
@@ -927,7 +1231,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   describe '#discussion_lock' do
     subject { service.discussion_lock }
 
-    context 'discussion unlocked' do
+    context 'when discussion is unlocked' do
       it_behaves_like 'a system note' do
         let(:action) { 'unlocked' }
       end
@@ -943,7 +1247,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
     end
 
-    context 'discussion locked' do
+    context 'when discussion is locked' do
       before do
         noteable.update_attribute(:discussion_locked, true)
       end
@@ -975,18 +1279,53 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
     context 'when mentioned_in is a MergeRequest' do
       let(:mentioned_in) { create(:merge_request, :simple, source_project: project) }
-      let(:noteable) { project.commit }
 
-      it 'is truthy when noteable is in commits' do
-        expect(mentioned_in).to receive(:commits).and_return([noteable])
+      context 'when noteable is in commits' do
+        let(:noteable) { project.commit(mentioned_in.source_branch) }
 
-        expect(service.cross_reference_disallowed?(mentioned_in)).to be_truthy
+        it 'is truthy' do
+          expect(service.cross_reference_disallowed?(mentioned_in)).to be_truthy
+        end
+
+        it 'does not load the merge request diff commits' do
+          merge_request = MergeRequest.find(mentioned_in.id)
+
+          service.cross_reference_disallowed?(merge_request)
+
+          expect(merge_request.merge_request_diff.association(:merge_request_diff_commits)).not_to be_loaded
+        end
       end
 
-      it 'is falsey when noteable is not in commits' do
-        expect(mentioned_in).to receive(:commits).and_return([])
+      context 'when noteable is not in commits' do
+        let(:noteable) { project.commit }
 
-        expect(service.cross_reference_disallowed?(mentioned_in)).to be_falsey
+        it 'is falsey' do
+          expect(service.cross_reference_disallowed?(mentioned_in)).to be_falsey
+        end
+      end
+
+      context 'when the merge request diff is not persisted' do
+        let(:mentioned_in) { build(:merge_request, :simple, source_project: project) }
+
+        before do
+          mentioned_in.compare_commits = project.repository.commits_between('master', 'feature')
+        end
+
+        context 'when noteable is in commits' do
+          let(:noteable) { project.commit('feature') }
+
+          it 'is truthy' do
+            expect(service.cross_reference_disallowed?(mentioned_in)).to be_truthy
+          end
+        end
+
+        context 'when noteable is not in commits' do
+          let(:noteable) { project.commit('master') }
+
+          it 'is falsey' do
+            expect(service.cross_reference_disallowed?(mentioned_in)).to be_falsey
+          end
+        end
       end
     end
 
@@ -1015,10 +1354,10 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   end
 
   describe '#close_after_error_tracking_resolve' do
-    subject { service.close_after_error_tracking_resolve }
+    subject(:close_after_error_tracking_resolve) { service.close_after_error_tracking_resolve }
 
     it 'creates the expected state event' do
-      subject
+      close_after_error_tracking_resolve
 
       event = ResourceStateEvent.last
 
@@ -1028,10 +1367,10 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   end
 
   describe '#auto_resolve_prometheus_alert' do
-    subject { service.auto_resolve_prometheus_alert }
+    subject(:auto_resolve_prometheus_alert) { service.auto_resolve_prometheus_alert }
 
     it 'creates the expected state event' do
-      subject
+      auto_resolve_prometheus_alert
 
       event = ResourceStateEvent.last
 
@@ -1044,25 +1383,25 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     context 'with issue' do
       let_it_be_with_reload(:noteable) { create(:issue, project: project) }
 
-      subject { service.change_issue_type }
+      subject(:system_note) { service.change_issue_type }
 
       it_behaves_like 'a system note' do
         let(:action) { 'issue_type' }
       end
 
-      it { expect(subject.note).to eq "changed type to **Issue**" }
+      it { expect(system_note.note).to eq "changed type to **Issue**" }
     end
 
     context 'with work item' do
       let_it_be_with_reload(:noteable) { create(:work_item, project: project) }
 
-      subject { service.change_issue_type }
+      subject(:system_note) { service.change_issue_type }
 
       it_behaves_like 'a system note' do
         let(:action) { 'issue_type' }
       end
 
-      it { expect(subject.note).to eq "changed type to **Issue**" }
+      it { expect(system_note.note).to eq "changed type to **Issue**" }
     end
   end
 
@@ -1072,7 +1411,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
     let(:service) { described_class.new(noteable: work_item, container: project, author: author) }
 
-    subject { service.hierarchy_changed(task, hierarchy_change_action) }
+    subject(:system_note) { service.hierarchy_changed(task, hierarchy_change_action) }
 
     context 'when task is added as a child' do
       let(:hierarchy_change_action) { 'relate' }
@@ -1083,7 +1422,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'sets the correct note text' do
-        expect { subject }.to change { Note.system.count }.by(2)
+        expect { system_note }.to change { Note.system.count }.by(2)
         expect(work_item.notes.last.note).to eq("added ##{task.iid} as child item")
         expect(task.notes.last.note).to eq("added ##{work_item.iid} as parent item")
       end
@@ -1092,9 +1431,29 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         let(:work_item) { create(:work_item, :group_level, namespace: group) }
 
         it 'uses full references on the system notes' do
-          expect { subject }.to change { Note.system.count }.by(2)
+          expect { system_note }.to change { Note.system.count }.by(2)
           expect(work_item.notes.last.note).to eq("added #{task.namespace.full_path}##{task.iid} as child item")
           expect(task.notes.last.note).to eq("added #{work_item.namespace.full_path}##{work_item.iid} as parent item")
+        end
+
+        context 'when the child project shares its path with the root parent group' do
+          let_it_be(:colliding_group) { create(:group, :public, path: 'openki-relate') }
+          let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'openki-relate') }
+          let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+          let_it_be_with_reload(:work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+          let_it_be_with_reload(:task) { create(:work_item, :task, project: colliding_project) }
+
+          let(:service) { described_class.new(noteable: work_item, container: colliding_group, author: author) }
+
+          it 'disambiguates the parent reference and links to the group work item', :aggregate_failures do
+            system_note
+
+            parent_note = task.notes.last
+            expect(parent_note.note).to eq("added /#{colliding_group.full_path}##{work_item.iid} as parent item")
+            expect(parent_note.note_html).to include(::Gitlab::UrlBuilder.build(work_item, only_path: true))
+            expect(parent_note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
+            expect(parent_note.note_html).not_to include('added /<a')
+          end
         end
       end
     end
@@ -1108,7 +1467,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'sets the correct note text' do
-        expect { subject }.to change { Note.system.count }.by(2)
+        expect { system_note }.to change { Note.system.count }.by(2)
         expect(work_item.notes.last.note).to eq("removed child item ##{task.iid}")
         expect(task.notes.last.note).to eq("removed parent item ##{work_item.iid}")
       end
@@ -1117,27 +1476,55 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         let(:work_item) { create(:work_item, :group_level, namespace: group) }
 
         it 'uses full references on the system notes' do
-          expect { subject }.to change { Note.system.count }.by(2)
+          expect { system_note }.to change { Note.system.count }.by(2)
           expect(work_item.notes.last.note).to eq("removed child item #{task.namespace.full_path}##{task.iid}")
           expect(task.notes.last.note).to eq("removed parent item #{work_item.namespace.full_path}##{work_item.iid}")
+        end
+
+        context 'when the child project shares its path with the root parent group' do
+          let_it_be(:colliding_group) { create(:group, :public, path: 'openki-unrelate') }
+          let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'openki-unrelate') }
+          let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+          let_it_be_with_reload(:work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+          let_it_be_with_reload(:task) { create(:work_item, :task, project: colliding_project) }
+
+          let(:service) { described_class.new(noteable: work_item, container: colliding_group, author: author) }
+
+          it 'disambiguates the parent reference and links to the group work item', :aggregate_failures do
+            system_note
+
+            parent_note = task.notes.last
+            expect(parent_note.note).to eq("removed parent item /#{colliding_group.full_path}##{work_item.iid}")
+            expect(parent_note.note_html).to include(::Gitlab::UrlBuilder.build(work_item, only_path: true))
+            expect(parent_note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
+          end
         end
       end
     end
   end
 
   describe "#move_child_to_new_parent" do
-    let(:child) { create(:work_item, project: project) }
+    include I18nHelper
+
+    let(:child) { create(:work_item, :task, project: project) }
     let(:new_parent) { create(:work_item, project: project) }
 
-    subject { service.move_child_to_new_parent(child, new_parent) }
+    subject(:system_note) { service.move_child_to_new_parent(child, new_parent) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'moved' }
     end
 
     it 'sets the moved text' do
-      child_type = child.issue_type.humanize(capitalize: false)
-      expect(subject.note).to eq "moved child #{child_type} ##{child.iid} to ##{new_parent.iid}"
+      expect(system_note.note).to eq "moved child Task ##{child.iid} to ##{new_parent.iid}"
+    end
+
+    it 'keeps the note body in the default locale when the user locale is different' do
+      key = 'IssuableEvents|moved child %{child_type} %{child_ref} to %{new_parent_ref}'
+
+      with_stubbed_translations('es', { key => 'hijo %{child_type} %{child_ref} movido a %{new_parent_ref}' }) do
+        expect(system_note.note).to eq "moved child Task ##{child.iid} to ##{new_parent.iid}"
+      end
     end
 
     context 'when child and parent are in different namespaces' do
@@ -1146,10 +1533,28 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       let(:new_parent) { create(:work_item, project: other_project) }
 
       it 'sets the moved text using full reference' do
-        child_type = child.issue_type.humanize(capitalize: false)
-        expect(subject.note).to eq(
-          "moved child #{child_type} #{child.to_reference(full: true)} to #{new_parent.to_reference(full: true)}"
+        expect(system_note.note).to eq(
+          "moved child Task #{child.to_reference(full: true)} to #{new_parent.to_reference(full: true)}"
         )
+      end
+
+      context 'when the noteable project shares its path with the new root parent group' do
+        let_it_be(:colliding_group) { create(:group, :public, path: 'openki-move') }
+        let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'openki-move') }
+        let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+        let_it_be_with_reload(:noteable) { create(:work_item, project: colliding_project) }
+        let_it_be_with_reload(:child) { create(:work_item, :task, project: colliding_project) }
+        let_it_be_with_reload(:new_parent) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+
+        let(:service) { described_class.new(noteable: noteable, container: colliding_project, author: author) }
+
+        it 'disambiguates the new parent reference and links to the group work item', :aggregate_failures do
+          expect(system_note.note).to eq(
+            "moved child Task #{child.to_reference(full: true)} to /#{colliding_group.full_path}##{new_parent.iid}"
+          )
+          expect(system_note.note_html).to include(::Gitlab::UrlBuilder.build(new_parent, only_path: true))
+          expect(system_note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
+        end
       end
     end
   end

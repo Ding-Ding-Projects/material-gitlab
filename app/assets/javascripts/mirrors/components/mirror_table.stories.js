@@ -2,7 +2,7 @@
 import MirrorTable from './mirror_table.vue';
 
 export default {
-  title: 'mirrors/mirror_table',
+  title: 'mirrors/components/mirror_table',
   component: MirrorTable,
 };
 

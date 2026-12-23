@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe AccessibilityReportsComparerSerializer do
-  let(:project) { double(:project) }
+  let(:project) { instance_double(Project) }
   let(:serializer) { described_class.new(project: project).represent(comparer) }
   let(:comparer) { Gitlab::Ci::Reports::AccessibilityReportsComparer.new(base_report, head_report) }
   let(:base_report) { Gitlab::Ci::Reports::AccessibilityReports.new }
@@ -40,7 +40,7 @@ RSpec.describe AccessibilityReportsComparerSerializer do
   end
 
   describe '#to_json' do
-    subject { serializer.as_json }
+    subject(:json) { serializer.as_json }
 
     context 'when base report has error and head has a different error' do
       before do
@@ -49,7 +49,7 @@ RSpec.describe AccessibilityReportsComparerSerializer do
       end
 
       it 'matches the schema' do
-        expect(subject).to match_schema('entities/accessibility_reports_comparer')
+        expect(json).to match_schema('entities/accessibility_reports_comparer')
       end
     end
 
@@ -59,7 +59,7 @@ RSpec.describe AccessibilityReportsComparerSerializer do
       end
 
       it 'matches the schema' do
-        expect(subject).to match_schema('entities/accessibility_reports_comparer')
+        expect(json).to match_schema('entities/accessibility_reports_comparer')
       end
     end
   end

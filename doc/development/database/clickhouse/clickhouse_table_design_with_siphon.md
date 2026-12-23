@@ -95,8 +95,8 @@ The generator includes all columns from the PostgreSQL table and adds three extr
 
 By default, the generator uses the same primary key as PostgreSQL. You may modify this to suit your querying needs, provided the following two rules are met:
 
-- All primary key columns from the PostgreSQL table **must** be included in the ClickHouse primary key.
-- You may add extra columns to the primary key definition, provided the values of those columns **never change**.
+- All primary key columns from the PostgreSQL table must be included in the ClickHouse primary key.
+- You may add extra columns to the primary key definition, provided the values of those columns never change.
 
 Examples for such columns:
 
@@ -104,7 +104,7 @@ Examples for such columns:
 - Columns which are not modifiable from the application, for example updating the `target_id` and `target_type` values of a `notes` record.
 
 > [!note]
-> Siphon and ClickHouse does not do any validations regarding the correctness of the primary key configuration.
+> Siphon and ClickHouse do not perform any validations regarding the correctness of the primary key configuration.
 
 ### Siphon Configuration
 
@@ -116,9 +116,17 @@ The generated `db/siphon/tables/labels.yml` looks like:
 ```yaml
 table: labels
 database: main
+ignored_columns:
+  - description_html
 replication_targets:
   - name: clickhouse_main
     target: siphon_labels
+    dedup_by:
+      - id
+    consistency_checks:
+      - identifier: labels
+        columns:
+          - id
 ```
 
 The configuration fields are:
@@ -127,12 +135,17 @@ The configuration fields are:
 - **`database`**: The database identifier (`main`, `ci`, or `sec`).
 - **`ignored_columns`** *(optional)*: Columns to exclude from replication.
 - **`replication_targets`**: Specifies destination details:
-  - **`name`**: Must be `clickhouse_main` for ClickHouse replication.
+  - **`name`**: `clickhouse_main` for ClickHouse replication. Add a second target named
+    `gcs_parquet_consumer` to also land the table in the GCS Parquet bucket that feeds the Iceberg
+    pipeline. The `gcs_parquet_consumer` target has no `target` and takes only `dedup_by`.
   - **`target`**: The destination table name in ClickHouse.
   - **`priority`** *(optional)*: Lower values replicate first during the initial snapshot (used only in GDK).
   - **`dedup_by`** *(optional)*: Columns the consumer uses to locate existing rows when applying `UPDATE`
     and `DELETE` events. Must match the PostgreSQL primary key columns. Required when the ClickHouse
     primary key includes columns beyond the PostgreSQL primary key (for example, `traversal_path`).
+    On the `gcs_parquet_consumer` target, `dedup_by` lists the PostgreSQL primary key columns the consumer
+    uses to keep only the latest event for each row in a file. It is optional, and a spec checks it against
+    the primary key.
   - **`dedup_by_table`** *(optional)*: A different ClickHouse table to inspect for matching primary keys
     when the `target` is not the table that stores the rows (for example, when `target` is a `Null`
     landing table and the actual storage table has a different name). The configured table's primary
@@ -143,11 +156,25 @@ The configuration fields are:
     starts with columns that are not part of the PostgreSQL primary key (for example, ordering by
     `(merge_request_diff_id, relative_order, traversal_path)` while the PostgreSQL primary key is
     `(merge_request_diff_id, relative_order)`).
+  - **`downstream_materialized_views`** *(optional)*: The destination tables of any materialized
+    views attached to the `target` table. Listing them here includes them in the tables that the
+    `gitlab:siphon:clean_clickhouse` Rake task truncates. For more information, see
+    [Materialized views and re-snapshots](#materialized-views-and-re-snapshots).
   - **`reconcile`** *(optional)*: Configuration for the periodic consistency check job that repairs
     denormalized columns.
     - **`column`**: The denormalized column to reconcile (for example, `traversal_path`).
     - **`expression_key_columns`**: The source columns used to compute the denormalized value. Must
       match the sharding key columns defined in `db/docs/<table>.yml`.
+  - **`consistency_checks`** *(optional)*: Column sets that the Siphon consistency check
+    compares between the PostgreSQL table and the `target` table. Only the `clickhouse_main` target
+    supports this key.
+    - **`identifier`**: The name of the check.
+    - **`columns`**: The columns to compare. Must include all PostgreSQL primary key columns, and
+      each column must exist in both the PostgreSQL table and the `target` table. Supported
+      PostgreSQL types are integers (`smallint`, `integer`, and `bigint`), `character varying`,
+      `text`, and timestamps (`timestamp with time zone` and `timestamp without time zone`).
+      Keep the list short, because each column adds to the cost of the check. In most cases, the
+      primary key, the foreign keys, the sharding key, and the `updated_at` column are enough.
 
 The following example replicates `merge_requests` and reconciles the `traversal_path` column from
 `target_project_id`:
@@ -158,6 +185,8 @@ database: main
 replication_targets:
   - name: clickhouse_main
     target: siphon_merge_requests
+    downstream_materialized_views:
+      - merge_requests_base
     dedup_by_table: merge_requests
     dedup_by:
       - id
@@ -182,6 +211,34 @@ replication_targets:
       - relative_order
 ```
 
+The consistency check verifies that ClickHouse holds the exact rows that PostgreSQL has. The check
+catches rows that are missing or different because of replication issues, or because of data loss
+during infrastructure incidents. The check compares only the listed `columns`, so a changed value is
+detected only in those columns. For more information, see
+[Siphon consistency check and correction](https://gitlab.com/gitlab-org/analytics-section/siphon/-/blob/main/docs/consistency_check_and_correction.md).
+
+The following example compares the primary key and `updated_at` of `organizations`:
+
+```yaml
+table: organizations
+database: main
+replication_targets:
+  - name: clickhouse_main
+    target: siphon_organizations
+    consistency_checks:
+      - identifier: organizations
+        columns:
+          - id
+          - updated_at
+```
+
+The generator adds a consistency check on the primary key columns. You can add more columns to the
+check. In most cases, the foreign keys, the sharding key, and the `updated_at` column cover the
+table well.
+
+By default, consistency checks run weekly in the production environment. Large tables might be
+checked less frequently. The Siphon configuration controls the schedule.
+
 After creating the file, apply the configuration and restart Siphon:
 
 ```shell
@@ -195,7 +252,7 @@ The updated configuration triggers Siphon to perform two actions:
 1. **Continuous Replication:** Capture all subsequent record changes in real-time via logical replication and apply them to the `siphon_labels` table.
 
 > [!note]
-> Depending on the table size, the initial data snapshot may take several minutes or hours to complete.
+> Depending on the table size, the initial data snapshot might take several minutes or hours to complete.
 
 You can inspect the table from rails console:
 
@@ -209,9 +266,31 @@ Or you can start ClickHouse client and run the following query:
 SELECT * FROM siphon_labels;
 ```
 
+#### Materialized views and re-snapshots
+
+A re-snapshot happens when the CDC pipeline breaks and Siphon loses its consistent replication point
+in PostgreSQL. The data in ClickHouse can no longer be trusted, so the
+`gitlab:siphon:clean_clickhouse` Rake task truncates it and Siphon replays the table from scratch.
+
+A materialized view's destination table keeps its rows when the view's source table is truncated.
+Without `downstream_materialized_views`, a re-snapshot leaves that table holding a mix of stale rows
+and replayed ones. List the destination table, not the view name, so the Rake task truncates both
+together. For example, `db/siphon/tables/events.yml` lists `contributions_new`, the destination of
+the `contributions_new_mv` view.
+
+Configure it whenever a Siphon-replicated table feeds the view, both when that table is the only
+source and when the view joins other tables as well. Extra joins do not exempt the destination table.
+
+Only list tables that a replay can rebuild. If a view joins a table that Siphon does not replicate,
+that table holds the only copy of its data, and a truncate loses it permanently.
+
+The Rake task also only truncates, it never re-runs the view. An incremental view refills as the
+replay re-inserts rows into its source table. A refreshable view refills only on its next scheduled
+refresh, so its destination table stays empty until then.
+
 ## Hierarchy Denormalization Examples
 
-One of the biggest challenges at GitLab is querying data in the Namespace/Group hierarchy in PostgreSQL. Oftentimes, this is not efficiently possible, and a database query may time out when querying a larger data range.
+One of the biggest challenges at GitLab is querying data in the Namespace/Group hierarchy in PostgreSQL. Oftentimes, this is not efficiently possible, and a database query might time out when querying a larger data range.
 
 There has been [extensive research](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/data_insights_platform_hierarchical_data_retrieval_optimization/) regarding hierarchy-based lookups in ClickHouse, and there are several approaches to making these possible with Siphon and ClickHouse.
 
@@ -251,7 +330,7 @@ Look up `traversal_path` for an `organizations.id` value:
 SELECT dictGet('organization_traversal_paths_dict', 'traversal_path', 1); -- "main" organization id
 ```
 
-These dictionaries allow mostly `O(1)` access for looking up `traversal_path` values. Keep in mind that the returned data is cached and may not always be consistent. See the [Consistency Guarantees](#consistency-guarantees) section later in this document.
+These dictionaries allow mostly `O(1)` access for looking up `traversal_path` values. Keep in mind that the returned data is cached and might not always be consistent. See the [Consistency Guarantees](#consistency-guarantees) section later in this document.
 
 ### Create a Hierarchy-Lookup Optimized Table
 
@@ -371,7 +450,7 @@ WHERE _siphon_deleted = false
 
 Siphon tables use the [ReplacingMergeTree](https://clickhouse.com/docs/guides/replacing-merge-tree) table engine. Unlike PostgreSQL, ClickHouse does not enforce uniqueness constraints at the time of insertion for performance reasons. Instead, the engine merges rows with the same primary key in the background.
 
-Because this merge is asynchronous, queries may return multiple versions of the same row. To handle this, always apply query-time deduplication:
+Because this merge is asynchronous, queries might return multiple versions of the same row. To handle this, always apply query-time deduplication:
 
 - Group By the primary key.
 - Use `argMax(column, _siphon_replicated_at)` to select the latest value.
@@ -383,7 +462,7 @@ When writing queries against Siphon tables, always think about how to deduplicat
 SELECT title, id FROM labels ORDER BY title LIMIT 5
 ```
 
-The query above is not deduplicated and it may return duplicated rows, one way of deduplicating the query is the following:
+The query above is not deduplicated and it might return duplicated rows, one way of deduplicating the query is the following:
 
 ```sql
 SELECT title, id
@@ -416,9 +495,9 @@ ENGINE = ReplacingMergeTree(_siphon_replicated_at, _siphon_deleted)
 
 ### Near Real-Time Denormalization via `NULL` Engine
 
-The GitLab PostgreSQL schema is optimized for normalized, transactional workloads. However, ClickHouse performance scales best with **denormalized** (wide) tables. While ClickHouse supports `JOINs`, they are computationally expensive. As a rule of thumb, **if a JOIN more than triples your query I/O, you should denormalize at ingestion time.**
+The GitLab PostgreSQL schema is optimized for normalized, transactional workloads. However, ClickHouse performance scales best with denormalized (wide) tables. While ClickHouse supports `JOINs`, they are computationally expensive. As a rule of thumb, if a JOIN more than triples your query I/O, you should denormalize at ingestion time.
 
-This strategy is ideal for enrichment where relationships are `1:1` or `1:N` (where `N` is small, e.g., < 500 rows), such as adding **Assignee** and **Reviewer** data directly to a **Merge Request** record.
+This strategy is ideal for enrichment where relationships are `1:1` or `1:N` (where `N` is small, for example, < 500 rows), such as adding **Assignee** and **Reviewer** data directly to a **Merge Request** record.
 
 #### High-Level Overview
 
@@ -694,18 +773,46 @@ arrayExists(x -> x.1 = 73 AND x.2 = 3, reviewers);
 ```
 
 > [!note]
-> Array data types may add extra overhead during parsing and filtering. When denormalized data is a simple list of IDs without associated state, a delimited string field (e.g., `'/user_id1/user_id2/'`) combined with `hasSubstr` can offer higher performance.
+> Array data types might add extra overhead during parsing and filtering. When denormalized data is a simple list of IDs without associated state, a delimited string field (for example, `'/user_id1/user_id2/'`) combined with `hasSubstr` can offer higher performance.
 
 ### Consistency Guarantees
 
 With all denormalizations, there are trade-offs. The Siphon-based hierarchy denormalization provides the following consistency guarantees under normal operation (assuming that the `namespaces` and `projects` tables have finished their initial data snapshot):
 
-- Records in hierarchy-denormalized tables will be inserted, updated, and deleted correctly even when the column on which the hierarchy lookup is based has changed (e.g., `namespace_id` was updated).
+- Records in hierarchy-denormalized tables will be inserted, updated, and deleted correctly even when the column on which the hierarchy lookup is based has changed (for example, `namespace_id` was updated).
   - **Note:** If the hierarchy lookup column (`namespace_id`) is a sharding key, these columns never change in PostgreSQL by design.
-- When one of the namespace record references in the `traversal_path` changes (e.g., a subgroup/project is moved or deleted):
+- When one of the namespace record references in the `traversal_path` changes (for example, a subgroup/project is moved or deleted):
   - Eventual consistency is enforced via periodical consistency check jobs. The system aims to resolve these consistency issues in 5 minutes for large tables (note: this is to be implemented within [this issue](https://gitlab.com/gitlab-org/analytics-section/siphon/-/work_items/160)).
 
-In development, consistency issues may appear more often as record creation may happen very close to the project or group creation. In these cases, the eventual consistency enforcement should resolve the problems in seconds or minutes (configurable).
+In development, consistency issues might appear more often as record creation might happen very close to the project or group creation. In these cases, the eventual consistency enforcement should resolve the problems in seconds or minutes (configurable).
+
+## Updating rows
+
+Avoid `ALTER TABLE ... UPDATE` (mutations) or any other statement that modifies ClickHouse rows in place on Siphon tables.
+In-place changes can affect the data correctness of the Siphon data synchronization.
+
+To change rows, reinsert them with a higher `_siphon_replicated_at` value (add one microsecond).
+`ReplacingMergeTree` keeps the row with the highest `_siphon_replicated_at`, so the reinserted row wins.
+One microsecond is small enough that a later change replicated by Siphon still wins, which prevents concurrent modification issues.
+
+For tables that use the `Null` engine pattern, read the rows from the storage table and insert them into the `Null` table.
+The materialized views run again and recompute the denormalized columns.
+The column list must include every column of the `Null` table, which you can read from `system.columns`.
+
+The query does not need deduplication or a `_siphon_deleted` filter.
+Every version moves forward by the same microsecond, so the latest version still wins and deleted rows stay deleted.
+
+```sql
+-- Abbreviated: list every column of siphon_merge_requests in both clauses
+INSERT INTO siphon_merge_requests (id, title, traversal_path, ..., _siphon_replicated_at, _siphon_deleted)
+SELECT id, title, traversal_path, ..., addMicroseconds(_siphon_replicated_at, 1) AS _siphon_replicated_at, _siphon_deleted
+FROM merge_requests
+WHERE id IN (1, 2, 3)
+```
+
+Alternatively, you can update the affected rows in PostgreSQL, for example from a
+[post-deployment migration](../post_deployment_migrations.md), you can touch the records (bump `updated_at`).
+Siphon replicates the change like any other update.
 
 ## Table Partitioning
 
@@ -713,7 +820,7 @@ ClickHouse [partitioning](https://clickhouse.com/docs/engines/table-engines/merg
 
 ### Partition Granularity
 
-Avoid overly granular partitioning schemes. As a rule of thumb, you should not go more granular than **yearly partitioning** (for example, `toYear(created_at)`).
+Avoid overly granular partitioning schemes. As a rule of thumb, you should not go more granular than yearly partitioning (for example, `toYear(created_at)`).
 
 Too many partitions can severely degrade ClickHouse performance:
 
@@ -728,12 +835,12 @@ When Siphon performs an initial snapshot of a PostgreSQL table, data is often re
 
 You should only consider more granular partitioning (such as monthly) if the following conditions are met:
 
-1. The PostgreSQL source table follows the same partitioning logic. Siphon snapshots each PostgreSQL partition individually, which naturally keeps the data blocks within ClickHouse's limits.
+1. The PostgreSQL source table follows the same partitioning logic. Siphon snapshots each PostgreSQL partition individually, which naturally keeps the data blocks within ClickHouse limits.
 1. The data volume is exceptionally high, justifying the management overhead of more partitions.
 
 ## Working in Cells Environment
 
-Siphon-replicated database tables are by design support the [Cells architecture](../../cells/_index.md). Assuming that Siphon is configured on all cells, when an organization or group is moved to another cell, no extra data migrations are needed for ClickHouse.
+Siphon-replicated database tables, by design, support the [Cells architecture](../../cells/_index.md). Assuming that Siphon is configured on all cells, when an organization or group is moved to another cell, no extra data migrations are needed for ClickHouse.
 
 The source of truth is always PostgreSQL which means that all record changes within the relocation process (organization movement) are replicated:
 

@@ -17,6 +17,10 @@ module ClickHouse
 
     private
 
+    def enabled?
+      super && !::Gitlab::ClickHouse.siphon_enabled?('events')
+    end
+
     def collect_values(paths)
       traversal_ids_by_id = paths.each_with_object({}) do |path, hash|
         traversal_ids = path.split('/').map(&:to_i)
@@ -37,12 +41,13 @@ module ClickHouse
         end
 
         context[:last_processed_id] = id
+
+        break if strict_caps? && collected_modifications >= MAX_RECORD_MODIFICATIONS
       end
 
-      modifications = context[:paths_to_update].size + context[:paths_to_delete].size
-      metadata[:modifications] = modifications
+      metadata[:modifications] = collected_modifications
 
-      if modifications >= MAX_RECORD_MODIFICATIONS
+      if metadata[:modifications] >= MAX_RECORD_MODIFICATIONS
         metadata[:status] = :limit_reached
         return
       end
@@ -52,8 +57,17 @@ module ClickHouse
       metadata[:status] = :over_time
     end
 
+    def collected_modifications
+      context[:paths_to_update].size + context[:paths_to_delete].size
+    end
+
     def to_path(traversal_ids)
       "#{traversal_ids.join('/')}/"
+    end
+
+    # The path ends with the namespace_id the cursor is saved as.
+    def sort_key(path)
+      path.split('/').last.to_i
     end
 
     def process_collected_values
@@ -85,14 +99,14 @@ module ClickHouse
         raw_query: "ALTER TABLE events DELETE WHERE path IN (#{paths})"
       )
 
-      connection.execute(query)
+      execute_mutation(query)
 
       query = ClickHouse::Client::Query.new(
         raw_query: 'ALTER TABLE event_namespace_paths DELETE WHERE namespace_id IN ({namespace_ids:Array(UInt64)})',
         placeholders: { namespace_ids: id_paths.map(&:first).to_json }
       )
 
-      connection.execute(query)
+      execute_mutation(query)
     end
 
     def update_records_in_click_house(paths_to_update)
@@ -102,14 +116,14 @@ module ClickHouse
             'ALTER TABLE events UPDATE path={new_path:String} WHERE path = {old_path:String}',
           placeholders: { new_path: new_path, old_path: old_path }
         )
-        connection.execute(query)
+        execute_mutation(query)
 
         query = ClickHouse::Client::Query.new(
           raw_query:
           'ALTER TABLE event_namespace_paths UPDATE path={new_path:String} WHERE namespace_id = {namespace_id:UInt64}',
           placeholders: { new_path: new_path, namespace_id: id }
         )
-        connection.execute(query)
+        execute_mutation(query)
       end
     end
   end

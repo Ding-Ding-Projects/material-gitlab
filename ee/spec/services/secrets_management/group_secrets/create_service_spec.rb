@@ -15,6 +15,7 @@ RSpec.describe SecretsManagement::GroupSecrets::CreateService, :gitlab_secrets_m
   let(:environment) { 'prod' }
   let(:protected) { true }
   let(:rotation_interval_days) { 30 }
+  let(:scope_update_params) { { protected: false } }
 
   let(:execute_params) do
     {
@@ -141,6 +142,45 @@ RSpec.describe SecretsManagement::GroupSecrets::CreateService, :gitlab_secrets_m
       it 'fails' do
         expect(result).to be_error
         expect(result.message).to eq("Environment can't be blank")
+      end
+    end
+
+    context 'when the user can create secrets but not read their metadata' do
+      let_it_be(:reporter) { create(:user, reporter_of: group) }
+
+      let(:service) { described_class.new(group, reporter) }
+      let(:actions) { %w[create read_value] }
+
+      before do
+        update_group_secrets_permission(
+          user: user, group: group, actions: actions, principal: { id: reporter.id, type: 'User' }
+        )
+      end
+
+      it 'creates the secret' do
+        expect(result).to be_success
+        expect_kv_secret_to_have_value(
+          full_namespace_path, secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(name), value
+        )
+      end
+
+      context 'when the secret already exists' do
+        before do
+          described_class.new(group, user).execute(**execute_params)
+        end
+
+        it 'rejects the secret' do
+          expect(result).to be_error
+          expect(result.message).to eq('Secret already exists.')
+        end
+      end
+
+      context 'when the grant has no create' do
+        let(:actions) { %w[read_value] }
+
+        it 'raises the permission error' do
+          expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+        end
       end
     end
 

@@ -19,6 +19,11 @@ module WorkItems
         hierarchy_widget
       ].freeze
 
+      STATE_CHANGE_EVENTS = [
+        WorkItems::WorkItemClosedEvent,
+        WorkItems::WorkItemReopenedEvent
+      ].freeze
+
       def self.can_handle?(event)
         # For delete events, always trigger weight updates since we can't know whether the deleted item has weight
         return true if event.is_a?(WorkItems::WorkItemDeletedEvent)
@@ -36,7 +41,12 @@ module WorkItems
         work_item = WorkItem.find_by_id(work_item_id)
         return false unless work_item
 
-        work_item.weight.present?
+        return true if work_item.weight.present?
+
+        # A closed or reopened item without its own weight still moves its
+        # ancestors' completed weight when its children carry weight.
+        STATE_CHANGE_EVENTS.any? { |klass| event.is_a?(klass) } &&
+          work_item.weights_source&.rolled_up_weight.to_i > 0
       end
 
       def handle_event(event)

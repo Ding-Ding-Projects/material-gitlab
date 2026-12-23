@@ -63,28 +63,32 @@ describe('Iterations report summary cards', () => {
     });
   });
 
-  it('shows 0 (not NaN) when total is 0', () => {
-    mountComponent({
-      loading: false,
-      columns: [
-        {
-          title: 'Completed',
-          value: 0,
-        },
-        {
-          title: 'Incomplete',
-          value: 0,
-        },
-        {
-          title: 'Unstarted',
-          value: 0,
-        },
-      ],
-      total: 0,
+  describe('when total is 0', () => {
+    beforeEach(() => {
+      mountComponent({
+        loading: false,
+        columns: [
+          {
+            title: 'Completed',
+            value: 0,
+          },
+          {
+            title: 'Incomplete',
+            value: 0,
+          },
+          {
+            title: 'Unstarted',
+            value: 0,
+          },
+        ],
+        total: 0,
+      });
     });
 
-    expect(findCompleteCard()).toContain('0 of 0');
-    expect(findIncompleteCard()).toContain('0 of 0');
-    expect(findUnstartedCard()).toContain('0 of 0');
+    it('shows 0 (not NaN)', () => {
+      expect(findCompleteCard()).toContain('0 of 0');
+      expect(findIncompleteCard()).toContain('0 of 0');
+      expect(findUnstartedCard()).toContain('0 of 0');
+    });
   });
 });

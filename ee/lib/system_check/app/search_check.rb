@@ -11,7 +11,7 @@ module SystemCheck
       set_check_fail -> { "no (#{distribution} #{current_version})" }
 
       # Elasticsearch 9.x is the current production version on GitLab.com
-      # Elasticsearch 7.x is deprecated and planned for removal in GitLab 19.1
+      # Elasticsearch 7.x is deprecated and planned for removal in GitLab 20.0
       ELASTICSEARCH_MAJOR_VERSIONS = 7..9
       OPENSEARCH_MAJOR_VERSIONS = 1..3
 

@@ -11,9 +11,6 @@ import { isCustomRole, isAdminRole, isPermissionPreselected } from '../../utils'
 
 export default {
   name: 'RoleDetailsContent',
-  i18n: {
-    badgeText: s__('MemberRole|Added from %{role}'),
-  },
   components: { GlButton, GlIcon, GlSprintf, GlSkeletonLoader, GlBadge, SettingsSection },
   props: {
     role: {
@@ -158,7 +155,7 @@ export default {
 
               <span class="gl-ml-2">{{ permission.name }}</span>
               <gl-badge v-if="permission.isPreselected" variant="info" class="-gl-my-1 gl-ml-2">
-                <gl-sprintf :message="$options.i18n.badgeText">
+                <gl-sprintf :message="s__('MemberRole|Added from %{role}')">
                   <template #role>{{ role.baseAccessLevel.humanAccess }}</template>
                 </gl-sprintf>
               </gl-badge>

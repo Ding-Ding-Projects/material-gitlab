@@ -157,6 +157,10 @@ continue to take precedence over the new pipeline execution policy.`),
     'ComplianceFrameworks|Go to the %{linkStart}compliance center / project page%{linkEnd} to apply projects for this framework.',
   ),
   requirementRemovedMessage: s__('ComplianceFrameworks|Requirement removed.'),
+  requirementsSaveError: s__(
+    'ComplianceFrameworks|Unable to save some requirement changes. %{errors}. Please try again',
+  ),
+  requirementCreateError: s__('ComplianceFrameworks|Requirement "%{name}" was not created'),
   requirementDeleteError: s__(
     'ComplianceFrameworks|An error occurred while deleting the requirement.',
   ),

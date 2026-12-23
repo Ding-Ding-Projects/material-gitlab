@@ -72,10 +72,8 @@ RSpec.describe 'Update Instance Google Cloud logging configuration', feature_cat
             allow(mutation).to receive(:authorized_find!).with(config_gid).and_return(config)
           end
 
-          allow(config).to receive(:update).and_return(false)
-
           errors = ActiveModel::Errors.new(config).tap { |e| e.add(:base, 'error message') }
-          allow(config).to receive(:errors).and_return(errors)
+          allow(config).to receive_messages(update: false, errors: errors)
         end
 
         it 'does not update the configuration and returns the error' do

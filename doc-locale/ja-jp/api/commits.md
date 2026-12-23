@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabのGitコミットのためのREST APIのドキュメント
 title: コミットAPI
 ---
@@ -309,7 +309,7 @@ curl --request POST \
 GET /projects/:id/repository/commits/:sha
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|
@@ -385,7 +385,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/commits/:sha/refs
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|
@@ -444,7 +444,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/commits/:sha/sequence
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明 |
 |----------------|----------------|----------|-------------|
@@ -481,7 +481,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/repository/commits/:sha/cherry_pick
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|
@@ -567,7 +567,7 @@ curl --request POST \
 POST /projects/:id/repository/commits/:sha/revert
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|
@@ -658,7 +658,7 @@ curl --request POST \
 GET /projects/:id/repository/commits/:sha/diff
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|
@@ -676,12 +676,12 @@ GET /projects/:id/repository/commits/:sha/diff
 | `a_mode`       | 文字列  | ファイルの古いファイルモード。 |
 | `b_mode`       | 文字列  | ファイルの新しいファイルモード。 |
 | `collapsed`    | ブール値 | ファイルの差分は除外されていますが、リクエストに応じてフェッチできます。 |
-| `deleted_file` | ブール値 | ファイルは削除されました。 |
+| `deleted_file` | ブール値 | ファイルが削除されています。 |
 | `diff`         | 文字列  | ファイルに加えられた変更の差分の表現。 |
-| `new_file`     | ブール値 | ファイルが追加されました。 |
+| `new_file`     | ブール値 | ファイルが追加されています。 |
 | `new_path`     | 文字列  | ファイルの新しいパス。 |
 | `old_path`     | 文字列  | ファイルの古いパス。 |
-| `renamed_file` | ブール値 | ファイルの名前が変更されました。 |
+| `renamed_file` | ブール値 | ファイルの名前が変更されています。 |
 | `too_large`    | ブール値 | ファイルの差分は除外され、取得できません。 |
 
 ```shell
@@ -716,7 +716,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/commits/:sha/comments
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|
@@ -831,7 +831,7 @@ curl --request POST \
 GET /projects/:id/repository/commits/:sha/discussions
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1199,7 +1199,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/commits/:sha/signature
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|

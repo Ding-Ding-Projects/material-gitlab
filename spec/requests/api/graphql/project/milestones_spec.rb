@@ -21,7 +21,7 @@ RSpec.describe 'getting milestone listings nested in a project', feature_categor
   let(:search_params) { nil }
 
   let(:query) do
-    query_milestones(all_graphql_fields_for('Milestone', max_depth: 1))
+    query_milestones
   end
 
   let(:all_milestones) do
@@ -40,7 +40,7 @@ RSpec.describe 'getting milestone listings nested in a project', feature_categor
     end
   end
 
-  def query_milestones(fields)
+  def query_milestones
     graphql_query_for(
       :project,
       { full_path: project.full_path },
@@ -71,7 +71,7 @@ RSpec.describe 'getting milestone listings nested in a project', feature_categor
     end
   end
 
-  context 'the user does not have access' do
+  context 'when the user does not have access' do
     let_it_be(:project) { create(:project) }
     let_it_be(:milestones) { create_list(:milestone, 2, project: project) }
 
@@ -81,7 +81,7 @@ RSpec.describe 'getting milestone listings nested in a project', feature_categor
       expect(graphql_data_at(:project)).to be_nil
     end
 
-    context 'the user has access' do
+    context 'when the user is a guest of the project' do
       let(:expected) { milestones }
 
       before_all do
@@ -92,63 +92,63 @@ RSpec.describe 'getting milestone listings nested in a project', feature_categor
     end
   end
 
-  context 'there are no search params' do
+  context 'when there are no search params' do
     let(:search_params) { nil }
     let(:expected) { all_milestones }
 
     it_behaves_like 'searching with parameters'
   end
 
-  context 'the search params do not match anything' do
+  context 'when the search params do not match anything' do
     let(:search_params) { { title: 'wibble' } }
     let(:expected) { [] }
 
     it_behaves_like 'searching with parameters'
   end
 
-  context 'searching by state:closed' do
+  context 'when searching by state:closed' do
     let(:search_params) { { state: :closed } }
     let(:expected) { [closed] }
 
     it_behaves_like 'searching with parameters'
   end
 
-  context 'searching by state:active' do
+  context 'when searching by state:active' do
     let(:search_params) { { state: :active } }
     let(:expected) { all_milestones - [closed] }
 
     it_behaves_like 'searching with parameters'
   end
 
-  context 'searching by title' do
+  context 'when searching by title' do
     let(:search_params) { { title: 'no start' } }
     let(:expected) { [no_start] }
 
     it_behaves_like 'searching with parameters'
   end
 
-  context 'searching by search_title' do
+  context 'when searching by search_title' do
     let(:search_params) { { search_title: 'no' } }
     let(:expected) { [no_dates, no_start, no_end] }
 
     it_behaves_like 'searching with parameters'
   end
 
-  context 'searching by containing_date' do
+  context 'when searching by containing_date' do
     let(:search_params) { { containing_date: (today - 7.days).iso8601 } }
     let(:expected) { [no_start, no_end, fully_past] }
 
     it_behaves_like 'searching with parameters'
   end
 
-  context 'searching by containing_date = today' do
+  context 'when searching by containing_date = today' do
     let(:search_params) { { containing_date: today.iso8601 } }
     let(:expected) { [no_end, covers_today] }
 
     it_behaves_like 'searching with parameters'
   end
 
-  context 'using timeframe argument' do
+  context 'when using timeframe argument' do
     let(:expected) { [no_end, fully_future] }
     let(:search_params) do
       {

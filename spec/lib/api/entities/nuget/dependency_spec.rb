@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'grape_entity'
 
-RSpec.describe API::Entities::Nuget::Dependency do
+RSpec.describe API::Entities::Nuget::Dependency, feature_category: :package_registry do
   let(:dependency) do
     {
       id: 'http://gitlab.com/Sandbox.App/1.0.0.json#dependency',

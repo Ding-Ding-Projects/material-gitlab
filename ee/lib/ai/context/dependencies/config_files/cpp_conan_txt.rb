@@ -33,7 +33,7 @@ module Ai
             libs = []
             in_deps_section = false
 
-            content.each_line do |line|
+            each_line_until_capped(libs) do |line|
               line.strip!
               next if line.blank? || COMMENT_ONLY_REGEX.match?(line)
 

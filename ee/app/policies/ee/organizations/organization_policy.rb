@@ -23,10 +23,6 @@ module EE
           License.feature_available?(:license_scanning)
         end
 
-        condition(:product_analytics_enabled) do
-          License.feature_available?(:product_analytics)
-        end
-
         condition(:configurable_work_item_types_enabled) do
           License.feature_available?(:configurable_work_item_types)
         end
@@ -35,10 +31,64 @@ module EE
           License.feature_available?(:security_dashboard)
         end
 
+        condition(:ai_analytics_enabled, scope: :global) do
+          License.feature_available?(:ai_analytics)
+        end
+
+        condition(:contribution_analytics_enabled, scope: :global) do
+          License.feature_available?(:contribution_analytics)
+        end
+
+        condition(:cycle_analytics_enabled, scope: :global) do
+          License.feature_available?(:cycle_analytics_for_groups)
+        end
+
+        condition(:dora4_analytics_enabled, scope: :global) do
+          License.feature_available?(:dora4_analytics)
+        end
+
+        condition(:compliance_dashboard_enabled, scope: :global) do
+          License.feature_available?(:group_level_compliance_dashboard)
+        end
+
+        # Off GitLab.com one trial covers the whole instance, so only an administrator starts it.
+        condition(:artifact_registry_trial_covers_instance, scope: :global) do
+          !::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+        end
+
+        condition(:organization_credits_active, scope: :subject) do
+          ::GitlabSubscriptions::OrganizationBilling.credits_active?(@subject)
+        end
+
+        condition(:organization_billing_nominated, scope: :subject) do
+          ::GitlabSubscriptions::OrganizationBilling.nominated?(@subject)
+        end
+
+        condition(:organization_billing_page_available, scope: :subject, score: 100) do
+          ::GitlabSubscriptions::OrganizationBilling.billing_page_namespace(@subject).present?
+        end
+
         # Gate for organization-level analytics aggregation endpoints. Licensing is
         # not checked here: the per-group abilities checked in the resolvers
         # (for example :read_pro_ai_analytics) enforce it per engine.
         rule { admin | organization_user }.enable :read_organization_analytics
+
+        # Organization-wide aggregation of these analytics needs every namespace to belong to
+        # the organization, which holds only on instances with one organization.
+        rule { is_gitlab_com }.policy do
+          prevent :read_agent_artifacts
+          prevent :read_ci_cd_analytics
+          prevent :read_contribution_analytics
+          prevent :read_cycle_analytics
+          prevent :read_dora4_analytics
+          prevent :read_pro_ai_analytics
+        end
+
+        rule { ~ai_analytics_enabled }.prevent :read_pro_ai_analytics
+        rule { ~compliance_dashboard_enabled }.prevent :read_agent_artifacts
+        rule { ~contribution_analytics_enabled }.prevent :read_contribution_analytics
+        rule { ~cycle_analytics_enabled }.prevent :read_cycle_analytics
+        rule { ~dora4_analytics_enabled }.prevent :read_dora4_analytics
 
         rule { (admin | organization_user) & dependency_scanning_enabled }.enable :read_dependency
         rule { (admin | organization_user) & license_scanning_enabled }.enable :read_licenses
@@ -48,7 +98,13 @@ module EE
         # conservative (owners/admins only) and should be refined with the security team.
         rule { (admin | organization_owner) & security_dashboard_enabled }.enable :read_security_resource
 
-        rule { admin | organization_owner }.policy do
+        rule { auditor }.policy do
+          enable(*::Authz::Role.get(:auditor).permissions(:organization))
+        end
+
+        # admin receives these through the admin role definition
+        # (config/authz/roles/admin.yml, organization scope).
+        rule { organization_owner }.policy do
           enable :create_govern_policy
           enable :read_govern_policy
           enable :update_govern_policy
@@ -61,6 +117,21 @@ module EE
           enable :update_work_item_type
           enable :update_work_item_setting
         end
+
+        rule { artifact_registry_trial_covers_instance & ~admin }.prevent :start_artifact_central_trial
+
+        rule { ~organization_credits_active }.policy do
+          prevent :read_subscription_usage
+          prevent :update_subscription_usage_cap
+        end
+
+        # read_gitlab_subscription reads the nominated group's subscription, so it follows edit_billing.
+        rule { ~organization_billing_nominated }.policy do
+          prevent :edit_billing
+          prevent :read_gitlab_subscription
+        end
+
+        rule { ~organization_billing_page_available }.prevent :read_interim_billing
 
         rule { ~configurable_work_item_types_enabled }.policy do
           prevent :create_work_item_type
@@ -94,17 +165,10 @@ module EE
           enable :read_cd_application_link
         end
 
-        # Registering a Duo flow callback hook creates a persistent, encrypted,
-        # organization-wide delivery channel for flow lifecycle events (which may
-        # include sensitive flow content), so it is gated to the same
-        # admin/organization_owner tier as the other organization-scoped
-        # abilities above, mirroring how project/group webhook administration
-        # requires Maintainer+ rather than the broad read-access needed to
-        # trigger a Duo workflow.
-        rule { admin | organization_owner }.policy do
-          enable :create_duo_flow_callback_hook
-          enable :read_duo_flow_callback_hook
-          enable :delete_duo_flow_callback_hook
+        rule { blocked | deactivated | inactive }.policy do
+          prevent :edit_billing
+          prevent :read_gitlab_subscription
+          prevent :read_interim_billing
         end
       end
     end

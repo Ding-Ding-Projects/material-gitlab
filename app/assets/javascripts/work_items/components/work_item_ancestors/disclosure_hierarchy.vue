@@ -98,15 +98,15 @@ export default {
 <template>
   <div
     v-gl-resize-observer="handleResize"
-    class="disclosure-hierarchy gl-relative gl-z-2 gl-flex gl-min-w-0 gl-grow-2"
+    class="disclosure-hierarchy gl-flex gl-min-w-0 gl-grow-2"
     data-testid="ancestors-breadcrumb"
   >
     <ul class="gl-relative gl-m-0 gl-inline-flex gl-max-w-full gl-list-none gl-flex-row gl-p-0">
       <template v-if="withEllipsis || isMobile">
         <disclosure-hierarchy-item v-if="!isMobile" :item="firstItem" :item-id="itemId(0)">
           <template v-if="glSlots().default" #default
-            ><slot :item="firstItem" :item-id="itemId(0)"></slot
-          ></template>
+            ><slot :item="firstItem" :item-id="itemId(0)"
+          /></template>
         </disclosure-hierarchy-item>
         <li v-if="middleItems.length > 0" class="disclosure-hierarchy-item">
           <gl-disclosure-dropdown :items="middleItems">
@@ -145,8 +145,8 @@ export default {
         </gl-tooltip>
         <disclosure-hierarchy-item :item="lastItem" :item-id="itemId(lastItemIndex)">
           <template v-if="glSlots().default" #default
-            ><slot :item="lastItem" :item-id="itemId(lastItemIndex)"></slot
-          ></template>
+            ><slot :item="lastItem" :item-id="itemId(lastItemIndex)"
+          /></template>
         </disclosure-hierarchy-item>
       </template>
       <disclosure-hierarchy-item
@@ -157,8 +157,8 @@ export default {
         :item-id="itemId(index)"
       >
         <template v-if="glSlots().default" #default
-          ><slot :item="item" :item-id="itemId(index)"></slot
-        ></template>
+          ><slot :item="item" :item-id="itemId(index)"
+        /></template>
       </disclosure-hierarchy-item>
     </ul>
   </div>

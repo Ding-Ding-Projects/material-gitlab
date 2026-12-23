@@ -139,30 +139,39 @@ describe('initOnboardingUrlPreview', () => {
       templateSelect = document.getElementById('project_project_template_name');
     });
 
-    it('tracks the select_project_template event when a template is chosen', () => {
-      const { trackEventSpy } = bindInternalEventDocument(document.body);
+    describe('when a template is chosen', () => {
+      it('tracks the select_project_template event', () => {
+        const { trackEventSpy } = bindInternalEventDocument(document.body);
 
-      templateSelect.value = 'rails';
-      templateSelect.dispatchEvent(new Event('change'));
+        templateSelect.value = 'rails';
+        templateSelect.dispatchEvent(new Event('change'));
 
-      expect(trackEventSpy).toHaveBeenCalledWith('select_project_template', { label: 'rails' });
+        expect(trackEventSpy).toHaveBeenCalledWith('select_project_template', { label: 'rails' });
+      });
     });
 
-    it('does not track when blank project is selected', () => {
-      const { trackEventSpy } = bindInternalEventDocument(document.body);
+    describe('when blank project is selected', () => {
+      it('does not track', () => {
+        const { trackEventSpy } = bindInternalEventDocument(document.body);
 
-      templateSelect.value = '';
-      templateSelect.dispatchEvent(new Event('change'));
+        templateSelect.value = '';
+        templateSelect.dispatchEvent(new Event('change'));
 
-      expect(trackEventSpy).not.toHaveBeenCalled();
+        expect(trackEventSpy).not.toHaveBeenCalled();
+      });
     });
   });
 
   describe('when required elements are missing', () => {
-    it('does not throw when group input is absent', () => {
-      resetHTMLFixture();
-      setHTMLFixture('<div data-onboarding-root-url="https://example.com/"></div>');
-      expect(() => initOnboardingUrlPreview()).not.toThrow();
+    describe('when group input is absent', () => {
+      beforeEach(() => {
+        resetHTMLFixture();
+        setHTMLFixture('<div data-onboarding-root-url="https://example.com/"></div>');
+      });
+
+      it('does not throw', () => {
+        expect(() => initOnboardingUrlPreview()).not.toThrow();
+      });
     });
   });
 });

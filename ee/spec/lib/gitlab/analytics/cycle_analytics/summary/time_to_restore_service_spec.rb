@@ -48,12 +48,12 @@ data: [{ 'time_to_restore_service' => 5.days.to_i }] })
   end
 
   describe '#links' do
-    subject { described_class.new(stage: stage, current_user: user, options: options).links }
+    subject(:links) { described_class.new(stage: stage, current_user: user, options: options).links }
 
     it 'displays documentation link and group dashboard link' do
       helpers = Gitlab::Routing.url_helpers
 
-      expect(subject).to match_array(
+      expect(links).to match_array(
         [
           {
             "name" => _('Time to restore service'),
@@ -64,7 +64,7 @@ data: [{ 'time_to_restore_service' => 5.days.to_i }] })
             "name" => _('Time to restore service'),
             "url" => helpers.help_page_path('user/analytics/_index.md', anchor: 'time-to-restore-service'),
             "docs_link" => true,
-            "label" => s_('ValueStreamAnalytics|Learn more')
+            "label" => _('Learn more')
           }
         ]
       )
@@ -78,7 +78,7 @@ data: [{ 'time_to_restore_service' => 5.days.to_i }] })
       it 'displays documentation link and project dashboard link' do
         helpers = Gitlab::Routing.url_helpers
 
-        expect(subject).to match_array(
+        expect(links).to match_array(
           [
             {
               "name" => _('Time to restore service'),
@@ -89,7 +89,7 @@ data: [{ 'time_to_restore_service' => 5.days.to_i }] })
               "name" => _('Time to restore service'),
               "url" => helpers.help_page_path('user/analytics/_index.md', anchor: 'time-to-restore-service'),
               "docs_link" => true,
-              "label" => s_('ValueStreamAnalytics|Learn more')
+              "label" => _('Learn more')
             }
           ]
         )

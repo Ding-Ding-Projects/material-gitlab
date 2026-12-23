@@ -248,6 +248,23 @@ RSpec.describe 'Query.ciRunnerUsage', :click_house, feature_category: :fleet_vis
     end
   end
 
+  shared_examples 'a ciRunnerUsage query with a granular token' do
+    let(:user) { current_user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:query_node) { 'runner { id } ciDuration' }
+
+    before do
+      insert_ci_builds_to_click_house([stubbed_build(starting_date, 10.minutes, runner: group1_runners.first)])
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_runner_usage
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_runner_usage do
+      let(:parent_data_path) { [:runner_usage, 0, :ci_duration] }
+      let(:field_data_path) { [:runner_usage, 0, :runner] }
+    end
+  end
+
   context 'when fullPath is not specified' do
     let(:full_path) { nil }
 
@@ -255,6 +272,12 @@ RSpec.describe 'Query.ciRunnerUsage', :click_house, feature_category: :fleet_vis
       let(:current_user) { admin }
 
       it_behaves_like 'a working ciRunnerUsage query'
+
+      context 'with admin mode enabled', :enable_admin_mode do
+        it_behaves_like 'a ciRunnerUsage query with a granular token' do
+          let(:boundary_object) { :instance }
+        end
+      end
 
       include_examples 'returns top N runners', 5
 
@@ -288,6 +311,10 @@ RSpec.describe 'Query.ciRunnerUsage', :click_house, feature_category: :fleet_vis
       let(:specified_context) { group1 }
 
       it_behaves_like 'a working ciRunnerUsage query'
+
+      it_behaves_like 'a ciRunnerUsage query with a granular token' do
+        let(:boundary_object) { group1 }
+      end
 
       context "and fullPath doesn't match case" do
         let(:full_path) { specified_context.full_path.upcase }
@@ -347,6 +374,10 @@ RSpec.describe 'Query.ciRunnerUsage', :click_house, feature_category: :fleet_vis
       let(:specified_context) { project1 }
 
       it_behaves_like 'a working ciRunnerUsage query'
+
+      it_behaves_like 'a ciRunnerUsage query with a granular token' do
+        let(:boundary_object) { project1 }
+      end
 
       include_examples 'returns top N runners', 5
 

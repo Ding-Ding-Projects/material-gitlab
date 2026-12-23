@@ -35,6 +35,12 @@ export default {
       required: false,
       default: () => [],
     },
+    headingTag: {
+      type: String,
+      required: false,
+      default: 'h3',
+      validator: (value) => ['h3', 'h4'].includes(value),
+    },
   },
   emits: ['update'],
   data() {
@@ -105,7 +111,7 @@ export default {
     </div>
     <div v-for="category in filteredCategories" v-else :key="category.id" class="gl-py-2">
       <div>
-        <h5 class="gl-mb-2">
+        <component :is="headingTag" class="gl-heading-scale-300 gl-mb-2 gl-mt-3">
           {{ category.name }}
           <gl-icon
             v-tooltip="
@@ -116,7 +122,7 @@ export default {
             :name="category.multipleSelection ? 'labels' : 'label'"
             variant="subtle"
           />
-        </h5>
+        </component>
       </div>
       <div class="gl-mb-2 gl-text-sm gl-text-subtle">
         {{ category.description }}

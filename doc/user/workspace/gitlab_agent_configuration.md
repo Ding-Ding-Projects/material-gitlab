@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure the GitLab agent for Kubernetes to support your workspace.
 title: GitLab agent for Kubernetes configuration
 ---
@@ -40,7 +40,7 @@ Prerequisites:
 The new authorization strategy replaces the [legacy authorization strategy](#legacy-agent-authorization-strategy).
 Group owners and administrators can control which cluster agents host workspaces in their group.
 
-For example, if the path to your workspace project is `top-level-group/subgroup-1/subgroup-2/workspace-project`, you can use any configured agent for either `top-level-group`, `subgroup-1`, or `subgroup-2` group.
+For example, if the path to your workspace project is `top-level-group/subgroup-1/subgroup-2/workspace-project`, you can use any configured agent for `top-level-group`, `subgroup-1`, or `subgroup-2` group.
 
 ```mermaid
 %%{init: { "fontFamily": "GitLab Sans" }}%%
@@ -74,13 +74,13 @@ Prerequisites:
 
 To allow a cluster agent for workspaces in a group:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **Workspaces**.
-1. In the **Group agents** section, select the **All agents** tab.
-1. From the list of available agents, find the agent with status **Blocked**, and select **Allow**.
-1. On the confirmation dialog, select **Allow agent**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Workspaces" >}}.
+1. In the {{< ui text="Workspaces|Group agents" >}} section, select the {{< ui text="Workspaces|All agents" >}} tab.
+1. From the list of available agents, find the agent with status {{< ui text="Blocked" >}}, and select {{< ui text="Allow" >}}.
+1. On the confirmation dialog, select {{< ui text="Workspaces|Allow agent" >}}.
 
-GitLab updates the status of the selected agent to **Allowed**, and displays the agent in the **Allowed agents** tab.
+GitLab updates the status of the selected agent to {{< ui text="Allowed" >}}, and displays the agent in the {{< ui text="Workspaces|Allowed agents" >}} tab.
 
 ## Remove an allowed cluster agent for workspaces in a group
 
@@ -91,13 +91,13 @@ Prerequisites:
 
 To remove an allowed cluster agent from a group:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **Workspaces**.
-1. In the **Group agents** section, select the **Allowed agents** tab.
-1. From the list of allowed agents, find the agent you want to remove, and select **Block**.
-1. On the confirmation dialog, select **Block agent**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Workspaces" >}}.
+1. In the {{< ui text="Workspaces|Group agents" >}} section, select the {{< ui text="Workspaces|Allowed agents" >}} tab.
+1. From the list of allowed agents, find the agent you want to remove, and select {{< ui text="Block" >}}.
+1. On the confirmation dialog, select {{< ui text="Workspaces|Block agent" >}}.
 
-GitLab updates the status of the selected agent to **Blocked**, and removes the agent from the **Allowed agents** tab.
+GitLab updates the status of the selected agent to {{< ui text="Blocked" >}}, and removes the agent from the {{< ui text="Workspaces|Allowed agents" >}} tab.
 
 > [!note]
 > Removing an allowed cluster agent from a group does not immediately stop running workspaces using
@@ -119,9 +119,9 @@ Prerequisites:
 
 To allow a cluster agent for workspaces on the instance:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Available agents for workspaces**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Workspaces|Available agents for workspaces" >}}.
 1. From the list of agents with workspaces enabled, find the agent you want to allow, and select the
    availability toggle.
 
@@ -139,9 +139,9 @@ Prerequisites:
 
 To remove an allowed cluster agent from the instance:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Available agents for workspaces**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Workspaces|Available agents for workspaces" >}}.
 1. From the list of allowed agents, find the agent you want to remove, and clear the availability toggle.
 
 > [!note]
@@ -161,7 +161,7 @@ if both of the following are true:
 For example, if the path to your workspace project is `top-level-group/subgroup-1/subgroup-2/workspace-project`,
 you can use any configured agent in `top-level-group` and in any of its subgroups.
 
-## Configuring user access with remote development
+## Configure user access with remote development
 
 You can configure the `user_access` module to access the connected Kubernetes cluster with your GitLab credentials.
 This module is configured and runs independently of the `remote_development` module.

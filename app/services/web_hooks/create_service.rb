@@ -3,6 +3,7 @@
 module WebHooks
   class CreateService
     include Services::ReturnServiceResponses
+    include WebHooks::ValidationErrors
 
     def initialize(current_user)
       @current_user = current_user
@@ -16,14 +17,7 @@ module WebHooks
       if hook.save
         after_create(hook)
       else
-        return error("Invalid url given", 422) if hook.errors[:url].present?
-        return error("Invalid branch filter given", 422) if hook.errors[:push_events_branch_filter].present?
-
-        if hook.errors[:custom_headers].present?
-          return error("Custom headers validation failed: #{hook.errors[:custom_headers].join(', ')}", 422)
-        end
-
-        error(hook.errors.full_messages.to_sentence, 422)
+        validation_error(hook)
       end
     end
 

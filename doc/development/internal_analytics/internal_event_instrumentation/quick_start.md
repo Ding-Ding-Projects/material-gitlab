@@ -8,7 +8,7 @@ title: Quick start for Internal Event Tracking
 In an effort to provide a more efficient, scalable, and unified tracking API, GitLab is deprecating existing RedisHLL and Snowplow tracking. Instead, we're implementing a new `track_event` (Backend) and `trackEvent`(Frontend) method.
 With this approach, we can update both RedisHLL counters and send Snowplow events without worrying about the underlying implementation.
 
-**Important**: Starting with GitLab 18.0, event data is collected from Self-Managed instances, providing more detailed insights than the aggregated metrics collected in previous versions.
+Starting with GitLab 18.0, event data is collected from GitLab Self-Managed instances, providing more detailed insights than the aggregated metrics collected in previous versions.
 
 In order to instrument your code with Internal Events Tracking you need to do three things:
 
@@ -28,6 +28,110 @@ gem exec gitlab_internal_events_cli
 This CLI gem will help you create the correct definition files based on your specific use-case, then provide code examples for instrumentation and testing.
 
 Events should be named in the format of `<action>_<target_of_action>_<where/when>`, valid examples are `create_ci_build` or `click_previous_blame_on_blob_page`.
+
+## Implement instrumentation with instrumentation agents
+
+The Analytics Instrumentation group maintains GitLab Duo Agent Platform agents and flows that plan,
+implement, and review Internal Events instrumentation.
+
+Use the agents together to implement analytics instrumentation end to end:
+
+1. The planner agent turns a tracking idea into an implementation-ready issue.
+1. The implementation agent implements the tracking described in an issue or a prompt and opens a merge request.
+1. The reviewer agent reviews the merge request.
+
+You can use each agent on its own.
+You invoke an agent and work with it in chat.
+A flow uses the same instructions as its agent.
+You trigger a flow from an issue or merge request, and the flow posts its results there.
+
+| Name | Type | What it does | How to start it |
+|------|------|--------------|-----------------|
+| [Instrumentation Planner Agent](https://gitlab.com/groups/gitlab-org/-/automate/agents/1012274) | Agent | Turns a tracking idea into an implementation-ready issue that uses the [Analytics Instrumentation Agent Issue template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/issue_templates/Analytics%20Instrumentation%20Agent%20Issue.md), or adds research to an existing issue. | In chat, describe what to track, reference an issue, or give a page URL and a list of UI interactions. |
+| [Instrumentation Implementation Agent](https://gitlab.com/groups/gitlab-org/-/automate/agents/1012273) | Agent | Creates event and metric definitions, instrumentation code, and specs, then opens or updates a merge request. | In chat, describe what to track, or invoke the agent on an analytics instrumentation issue. |
+| [Instrumentation Reviewer Agent](https://gitlab.com/groups/gitlab-org/-/automate/agents/1012275) | Agent | Reviews the analytics instrumentation changes in a merge request, and posts a summary note and inline comments. | In chat, reference the merge request to review. |
+| [Instrumentation Implementation Flow](https://gitlab.com/groups/gitlab-org/-/automate/flows/1009306) | Flow | Runs the Instrumentation Implementation Agent from an issue. | On the issue, mention `@ai-instrumentation-agent-gitlab-org`, assign it, or assign it as a reviewer. |
+| [Instrumentation Reviewer Flow](https://gitlab.com/groups/gitlab-org/-/automate/flows/1009102) | Flow | Runs the Instrumentation Reviewer Agent on a merge request. | Starts automatically when a merge request is ready for review. On a draft merge request, mention `@ai-instrumentation-review-gitlab-org` or run `/request_review @ai-instrumentation-review-gitlab-org`. |
+
+### Example prompts
+
+Enter the agent prompts in chat.
+Enter the flow prompts in a comment on an issue or merge request.
+
+#### Instrumentation Planner Agent
+
+To create an issue from a tracking idea:
+
+```plaintext
+Track how many users visit the runners page
+```
+
+To add research to an existing issue:
+
+```plaintext
+Enrich #123456 with implementation details
+```
+
+To plan tracking for UI interactions on a page:
+
+```plaintext
+Page: https://gitlab.com/groups/example-group/-/runners
+Track:
+- click on the "New group runner" button
+- filter dropdown selection
+- click on a runner row to open its detail page
+```
+
+#### Instrumentation Implementation Agent
+
+When you invoke the agent on an issue:
+
+```plaintext
+Implement the tracking described in this issue.
+```
+
+When you invoke the agent from chat, include what to track, where to track it, identifiers,
+additional properties, tiers, `product_group`, and `product_categories`.
+The agent asks for any details you leave out.
+
+```plaintext
+Track when a user clicks the "Apply" button on the vulnerability report filter.
+Where: Vue component.
+Metrics: total count and unique users, 7d and 28d.
+Tiers: ultimate.
+```
+
+To add tracking to an existing merge request:
+
+```plaintext
+Track deletion of a project, with label set to where the deletion happened (list or settings).
+Add it to this MR: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123456
+```
+
+#### Instrumentation Reviewer Agent
+
+```plaintext
+Review the analytics instrumentation changes in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123456
+```
+
+#### Instrumentation Implementation Flow
+
+In a comment on the issue:
+
+```plaintext
+@ai-instrumentation-agent-gitlab-org implement the tracking described in this issue.
+```
+
+#### Instrumentation Reviewer Flow
+
+In a comment on a draft merge request:
+
+```plaintext
+@ai-instrumentation-review-gitlab-org review the analytics instrumentation changes.
+```
+
+For capabilities, modes, and more example prompts, see the
+[`analytics-instrumentation` agents and flows project](https://gitlab.com/components/agents-and-flows/analytics-instrumentation).
 
 ## Trigger events
 
@@ -420,7 +524,7 @@ This attribute ensures that if we want to track GitLab internal events for a but
 
 #### Haml
 
-```ruby
+```haml
 = render Pajamas::ButtonComponent.new(button_options: { class: 'js-settings-toggle',  data: { event_tracking: 'click_previous_blame_on_blob_page' }}) do
 ```
 
@@ -428,7 +532,7 @@ This attribute ensures that if we want to track GitLab internal events for a but
 
 Sometimes we want to send internal events when the component is rendered or loaded. In these cases, we can add the `data-event-tracking-load="true"` attribute:
 
-```ruby
+```haml
 = render Pajamas::ButtonComponent.new(button_options: { data: { event_tracking_load: 'true', event_tracking: 'click_previous_blame_on_blob_page' } }) do
         = _("New project")
 ```
@@ -479,7 +583,7 @@ For data-event attributes:
 
 For Haml:
 
-```ruby
+```haml
 = render Pajamas::ButtonComponent.new(button_options: { class: 'js-settings-toggle',  data: { event_tracking: 'action', event_label: 'group_runner_form', event_property: dynamic_property_var, event_value: 2, event_additional: '{"key1": "value1", "key2": "value2"}' }}) do
 ```
 
@@ -637,7 +741,7 @@ you can use the [`trigger_internal_events` matcher](#backend-testing) to assert 
 
 For example, if you need to test the below Haml,
 
-```ruby
+```haml
 %div{ data: { testid: '_testid_', event_tracking: 'some_event', event_label: 'some_label' } }
 ```
 

@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feature_category: :user_profile do
-  let(:user)  { create(:user) }
-  let(:admin) { create(:admin) }
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be(:admin) { create(:admin) }
 
   context 'updating name' do
     it_behaves_like 'PUT request permissions for admin mode' do
@@ -339,7 +339,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       stub_licensed_features(group_saml: true)
     end
 
-    let(:saml_provider) { create(:saml_provider) }
+    let_it_be(:saml_provider) { create(:saml_provider) }
 
     it_behaves_like 'POST request permissions for admin mode' do
       let(:path) { "/users" }
@@ -414,7 +414,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     context 'when authenticated' do
       context 'as an admin' do
         context 'and user has a plan', :saas do
-          let!(:subscription) { create(:gitlab_subscription, :ultimate, namespace: user.namespace) }
+          let_it_be_with_reload(:subscription) { create(:gitlab_subscription, :ultimate, namespace: user.namespace) }
 
           context 'and user is not a trial user' do
             it 'contains plan and trial' do
@@ -502,7 +502,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
   describe 'POST /users/:user_id/personal_access_tokens' do
     context 'when the user is a service account' do
-      let(:service_account) { create(:user, :service_account) }
+      let_it_be(:service_account) { create(:user, :service_account) }
       let(:path) { "/users/#{service_account.id}/personal_access_tokens" }
       let(:admin_mode) { false }
       let(:valid_params) do
@@ -517,7 +517,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
         end
 
         context 'when the user is an admin' do
-          let(:user) { create(:admin) }
+          let_it_be(:user) { create(:admin) }
 
           context 'with required params' do
             let(:params) { valid_params }
@@ -572,6 +572,46 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
   end
 
+  describe 'POST /users/:user_id/impersonation_tokens' do
+    context 'when expires_at is not given and a maximum token lifetime is set', :freeze_time do
+      before do
+        stub_licensed_features(personal_access_token_expiration_policy: true)
+        stub_application_setting(max_personal_access_token_lifetime: 30)
+      end
+
+      it 'sets the expiration date to the maximum token lifetime' do
+        post api("/users/#{user.id}/impersonation_tokens", admin, admin_mode: true),
+          params: { name: 'my impersonation token', scopes: %w[api] }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['expires_at']).to eq(30.days.from_now.to_date.iso8601)
+      end
+    end
+
+    context 'when personal access tokens are disabled by the enterprise group of the user' do
+      let_it_be(:enterprise_group) do
+        create(:group, namespace_settings: create(:namespace_settings, disable_personal_access_tokens: true))
+      end
+
+      let_it_be(:enterprise_user) { create(:enterprise_user, enterprise_group: enterprise_group) }
+
+      before do
+        stub_saas_features(disable_personal_access_tokens: true)
+        stub_licensed_features(disable_personal_access_tokens: true)
+      end
+
+      it 'does not create an impersonation token' do
+        expect do
+          post api("/users/#{enterprise_user.id}/impersonation_tokens", admin, admin_mode: true),
+            params: { name: 'my impersonation token', scopes: %w[api], expires_at: 1.week.from_now.to_date.iso8601 }
+        end.not_to change { enterprise_user.personal_access_tokens.count }
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq('Not permitted to create')
+      end
+    end
+  end
+
   describe 'POST /user/personal_access_tokens' do
     let(:name) { 'new pat' }
     let(:description) { 'description' }
@@ -622,14 +662,14 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
   describe 'GET /api/users?extern_uid=:extern_uid&provider=scim' do
     context 'querying users by SCIM identity as an admin' do
-      let(:instance_scim_user) { create(:user) }
-      let!(:instance_scim_identity) { create(:scim_identity, user: instance_scim_user, extern_uid: 'test_uid', group_id: nil) }
+      let_it_be(:instance_scim_user) { create(:user) }
+      let_it_be(:instance_scim_identity) { create(:scim_identity, user: instance_scim_user, extern_uid: 'test_uid', group_id: nil) }
 
-      let(:group) { create(:group) }
-      let(:group_scim_user) { create(:user) }
-      let!(:group_scim_identity) { create(:group_scim_identity, user: group_scim_user, group: group, extern_uid: 'test_uid') }
-      let(:group_scim_user_2) { create(:user) }
-      let!(:group_scim_identity_2) { create(:group_scim_identity, user: group_scim_user_2, group: group, extern_uid: 'test_uid_2') }
+      let_it_be(:group) { create(:group) }
+      let_it_be(:group_scim_user) { create(:user) }
+      let_it_be(:group_scim_identity) { create(:group_scim_identity, user: group_scim_user, group: group, extern_uid: 'test_uid') }
+      let_it_be(:group_scim_user_2) { create(:user) }
+      let_it_be(:group_scim_identity_2) { create(:group_scim_identity, user: group_scim_user_2, group: group, extern_uid: 'test_uid_2') }
 
       context 'when Gitlab.com' do
         before do
@@ -747,6 +787,106 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to match_response_schema('public_api/v4/user/admin')
+      end
+    end
+  end
+
+  context 'when updating email of an enterprise user' do
+    let_it_be(:enterprise_user) { create(:enterprise_user) }
+
+    describe 'PUT /users/:id' do
+      context "when new email is not owned by the user's enterprise group" do
+        let_it_be(:new_email) { 'new-email@example.com' }
+        let_it_be(:secondary_email) { create(:email, :confirmed, user: enterprise_user, email: new_email) }
+
+        context 'when user is an admin' do
+          # See https://gitlab.com/gitlab-org/gitlab/-/issues/412762
+          it 'updates the email, bypassing enterprise user email change restrictions' do
+            expect do
+              put api("/users/#{enterprise_user.id}", admin, admin_mode: true), params: { email: new_email }
+            end.to change { enterprise_user.reload.email }
+              .from(enterprise_user.email)
+              .to(new_email)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['email']).to eq(new_email)
+          end
+        end
+
+        context 'when user is not an admin' do
+          it 'cannot update their own email' do
+            expect do
+              put api("/users/#{enterprise_user.id}", enterprise_user), params: { email: new_email }
+            end.not_to change { enterprise_user.reload.email }
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+          end
+        end
+      end
+    end
+  end
+
+  describe 'DELETE /users/:id/phone_number', feature_category: :instance_resiliency do
+    let(:phone_number_validation) { create(:phone_number_validation, :validated) }
+    let(:path) { "/users/#{phone_number_validation.user_id}/phone_number" }
+
+    context 'when identity verification is available', :saas_identity_verification do
+      it_behaves_like 'authorizing granular token permissions', :delete_phone_number_validation do
+        let(:boundary_object) { :instance }
+        let(:user) { admin }
+        let(:request) { delete api(path, personal_access_token: pat) }
+      end
+
+      it_behaves_like 'DELETE request permissions for admin mode'
+
+      it 'returns 401 when unauthenticated' do
+        delete api(path)
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+
+      it 'deletes the phone number of the user and records an audit event' do
+        phone_number_user = phone_number_validation.user
+
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+          name: 'phone_number_validation_deleted',
+          author: admin,
+          scope: phone_number_user,
+          target: phone_number_user,
+          message: 'Deleted phone number used for identity verification'
+        ).and_call_original
+
+        delete api(path, admin, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(phone_number_user.reload.phone_number_validation).to be_nil
+      end
+
+      it_behaves_like '412 response' do
+        let(:request) { api(path, admin, admin_mode: true) }
+      end
+
+      it 'returns 404 when the user does not exist' do
+        delete api("/users/#{non_existing_record_id}/phone_number", admin, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('404 User Not Found')
+      end
+
+      it 'returns 404 when the user has no phone number' do
+        delete api("/users/#{user.id}/phone_number", admin, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('404 Phone number Not Found')
+      end
+    end
+
+    context 'when identity verification is not available' do
+      it 'returns 404 and keeps the phone number' do
+        delete api(path, admin, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(phone_number_validation.reload).to be_present
       end
     end
   end

@@ -58,6 +58,55 @@ RSpec.describe 'Mutation.securityAttributeUpdate', feature_category: :security_a
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
+    it 'triggers an internal event', :clean_gitlab_redis_shared_state do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .to trigger_internal_events('update_security_attribute').with(
+          category: 'Mutations::Security::Attributes::Update',
+          user: current_user,
+          namespace: namespace,
+          additional_properties: { label: 'custom' }
+        ).and increment_usage_metrics(
+          'redis_hll_counters.count_distinct_user_id_from_update_security_attribute_monthly',
+          'redis_hll_counters.count_distinct_user_id_from_update_security_attribute_weekly',
+          'redis_hll_counters.count_distinct_namespace_id_from_update_security_attribute_monthly',
+          'redis_hll_counters.count_distinct_namespace_id_from_update_security_attribute_weekly'
+        )
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:mutation) { graphql_mutation(:security_attribute_update, arguments, 'errors securityAttribute { id name }') }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(namespace),
+          permissions: permissions.map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      context 'with update_security_attribute and read_security_attribute' do
+        let(:permissions) { %i[update_security_attribute read_security_attribute] }
+
+        it 'returns the updated attribute', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['securityAttribute']).to eq('id' => attribute.to_global_id.to_s, 'name' => name)
+        end
+      end
+
+      context 'with only update_security_attribute' do
+        let(:permissions) { %i[update_security_attribute] }
+
+        it 'updates the attribute without returning it', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(attribute.reload.name).to eq(name)
+          expect(mutation_response['securityAttribute']).to be_nil
+        end
+      end
+    end
+
     it 'updates the security attribute successfully' do
       post_graphql_mutation(mutation, current_user: current_user)
 
@@ -117,6 +166,11 @@ RSpec.describe 'Mutation.securityAttributeUpdate', feature_category: :security_a
           id: locked_attribute.to_global_id.to_s,
           name: name
         }
+      end
+
+      it 'does not trigger an internal event' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to trigger_internal_events('update_security_attribute')
       end
 
       it 'does not update the attribute' do

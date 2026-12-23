@@ -277,4 +277,175 @@ RSpec.describe Security::StoreFindingsService, feature_category: :vulnerability_
       end
     end
   end
+
+  describe 'posting the BLSA findings note' do
+    include_context 'with bl_security enabled for the instance'
+
+    let_it_be(:project) { create(:project, :repository, :public) }
+    let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+    # BLSA reports from a duo_workflow workload pipeline at the merge request's head commit.
+    let_it_be(:pipeline) do
+      create(:ci_pipeline, :success, project: project, ref: "refs/workloads/#{SecureRandom.hex(4)}",
+        sha: merge_request.diff_head_sha, source: :duo_workflow).tap do |workload|
+        create(:duo_workflows_workload, workload: create(:ci_workload, pipeline: workload),
+          workflow: create(:duo_workflows_workflow, project: project, goal: merge_request.iid.to_s,
+            workflow_definition: Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE))
+      end
+    end
+
+    let_it_be_with_reload(:security_scan) do
+      create(:security_scan, scan_type: :sast, status: :succeeded, pipeline: pipeline, project: project,
+        build: create(:ci_build, :success, pipeline: pipeline, project: project))
+    end
+
+    let(:scanner) do
+      create(:vulnerabilities_scanner, project: project,
+        external_id: ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition::SCANNER_EXTERNAL_ID)
+    end
+
+    let(:report) { Gitlab::Ci::Reports::Security::Report.new('sast', pipeline, Time.current) }
+
+    subject(:execute) { described_class.new(security_scan, scanner, report, []).execute }
+
+    before do
+      allow(Security::BlSecurity::FindingsNoteService).to receive(:execute)
+    end
+
+    it 'posts the note for a BLSA scan at an open merge request head' do
+      execute
+
+      expect(Security::BlSecurity::FindingsNoteService).to have_received(:execute).with(security_scan, merge_request)
+    end
+
+    it 'posts a real internal note while the scan is still preparing', :aggregate_failures do
+      allow(Security::BlSecurity::FindingsNoteService).to receive(:execute).and_call_original
+      security_scan.update!(status: :preparing)
+      report.add_finding(build(:ci_reports_security_finding, scanner: build(:ci_reports_security_scanner,
+        external_id: scanner.external_id)))
+
+      expect { execute }.to change { merge_request.notes.where(system: false).count }.by(1)
+      expect(merge_request.notes.last).to be_internal
+    end
+
+    it 'logs that the note was posted' do
+      allow(Security::BlSecurity::FindingsNoteService).to receive(:execute).and_return(build_stubbed(:note))
+      expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(findings_note_outcome: 'posted',
+        merge_request_id: merge_request.id))
+
+      execute
+    end
+
+    it 'posts the note on a retry after part of the findings were stored', :aggregate_failures do
+      create(:security_finding, scan: security_scan, scanner_id: scanner.id)
+
+      expect(execute[:status]).to eq(:error)
+      expect(Security::BlSecurity::FindingsNoteService).to have_received(:execute).with(security_scan, merge_request)
+    end
+
+    it 'logs that no note was posted when the service posts none' do
+      expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(findings_note_outcome: 'not_posted',
+        merge_request_id: merge_request.id))
+
+      execute
+    end
+
+    shared_examples 'posts no note' do |outcome = nil|
+      it 'does not post the note' do
+        execute
+
+        expect(Security::BlSecurity::FindingsNoteService).not_to have_received(:execute)
+      end
+
+      if outcome
+        it "logs #{outcome}" do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(findings_note_outcome: outcome))
+
+          execute
+        end
+      end
+    end
+
+    context 'when the flag is off' do
+      before do
+        stub_feature_flags(bl_security_findings_note: false)
+      end
+
+      it_behaves_like 'posts no note', 'flag_disabled'
+    end
+
+    context 'when the merge request is closed' do
+      before do
+        merge_request.close!
+      end
+
+      it_behaves_like 'posts no note', 'no_merge_request'
+    end
+
+    context 'with another scanner' do
+      before do
+        scanner.update!(external_id: 'semgrep')
+      end
+
+      it_behaves_like 'posts no note'
+    end
+
+    context 'when the merge request got a newer push before the scan was stored' do
+      before do
+        merge_request.merge_request_diffs.create!(head_commit_sha: project.commit('fix').id, state: :collected)
+      end
+
+      it 'still posts the note on that merge request' do
+        execute
+
+        expect(Security::BlSecurity::FindingsNoteService).to have_received(:execute).with(security_scan, merge_request)
+      end
+    end
+
+    context 'when no open merge request is at the scan commit' do
+      before do
+        allow(Security::AgenticAnalyzer).to receive(:opened_merge_request_for_scan).and_return(nil)
+      end
+
+      it_behaves_like 'posts no note', 'no_merge_request'
+    end
+
+    context 'when an ordinary CI pipeline reports the BLSA scanner' do
+      before do
+        allow(security_scan).to receive(:pipeline)
+          .and_return(create(:ci_pipeline, project: project, sha: merge_request.diff_head_sha))
+      end
+
+      it_behaves_like 'posts no note', 'untrusted_pipeline'
+    end
+
+    context 'when another trusted flow reports the BLSA scanner' do
+      before do
+        allow(Security::AgenticAnalyzer).to receive(:trusted_analyzer_for).and_call_original
+        allow(Security::AgenticAnalyzer).to receive(:trusted_analyzer_for).with(pipeline).and_return('skill_guard/v1')
+      end
+
+      it_behaves_like 'posts no note', 'untrusted_pipeline'
+    end
+
+    context 'when the merge request lookup fails' do
+      before do
+        allow(Security::AgenticAnalyzer).to receive(:opened_merge_request_for_scan)
+          .and_raise(ActiveRecord::StatementInvalid)
+      end
+
+      it 'tracks the error and still stores the findings successfully' do
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+          .with(an_instance_of(ActiveRecord::StatementInvalid), security_scan_id: security_scan.id)
+
+        expect(execute[:status]).to eq(:success)
+      end
+
+      it 'logs the error outcome' do
+        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(findings_note_outcome: 'error'))
+
+        execute
+      end
+    end
+  end
 end

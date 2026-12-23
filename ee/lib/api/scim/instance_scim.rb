@@ -3,6 +3,8 @@
 module API
   module Scim
     class InstanceScim < ::API::Base
+      extend ::API::Scim::DiscoveryEndpoints
+
       # Instance SCIM assigns Current.organization itself in
       # check_instance_requirements!. Disable the global fallback in
       # API::API's before_validation hook so it does not pre-empt that
@@ -20,19 +22,23 @@ module API
       helpers ::API::Helpers::ScimHelpers
 
       helpers do
-        def check_access!
-          token = Doorkeeper::OAuth::Token.from_request(
-            current_request,
-            *Doorkeeper.configuration.access_token_methods
+        def scim_token
+          @scim_token ||= ScimOauthAccessToken.find_by_token(
+            Doorkeeper::OAuth::Token.from_request(
+              current_request,
+              *Doorkeeper.configuration.access_token_methods
+            )
           )
-          unauthorized! unless token && ScimOauthAccessToken.token_matches_for_instance?(token)
+        end
+
+        def check_access!
+          unauthorized! unless scim_token
         end
 
         def check_instance_requirements!
           not_found! if Gitlab.com?
 
-          # This is only for self-managed, we have only one organization
-          ::Current.organization = ::Organizations::Organization.first
+          ::Current.organization = scim_token.organization
           check_instance_saml_configured
           not_found! unless ::License.feature_available?(:instance_level_scim)
         end
@@ -77,6 +83,20 @@ module API
       namespace 'application' do
         before { check_access! }
 
+        helpers do
+          def authenticate_scim_discovery!
+            check_instance_requirements!
+
+            scim_not_found!(message: 'Not found') unless Feature.enabled?(:scim_discovery_endpoints, :instance)
+          end
+
+          def scim_discovery_base_url
+            expose_url('/api/scim/v2/application')
+          end
+        end
+
+        mount_scim_discovery_endpoints(context: :instance)
+
         resource :Users do
           helpers do
             def scim_groups_by_user_id(user_ids)
@@ -107,13 +127,20 @@ module API
 
           before { check_instance_requirements! }
 
-          desc 'Get SCIM users' do
+          desc 'List all SCIM users' do
+            detail 'Lists all SCIM users.'
             success ::API::Entities::Scim::Users
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
 
           route_setting :authorization, skip_granular_token_authorization: :scim_token_auth
-          get do
+          get do # rubocop:disable API/PaginatedEndpointIsArray -- Returns one SCIM ListResponse object that wraps the paginated list
             results = ScimFinder.new.search(params)
             response_page = scim_paginate(results)
 
@@ -132,9 +159,15 @@ module API
             scim_error!(message: 'Unsupported Filter')
           end
 
-          desc 'Get a SCIM user' do
-            success ::API::Entities::Scim::Users
+          desc 'Retrieve a SCIM user' do
+            detail 'Retrieves a SCIM user by their SCIM ID.'
+            success ::API::Entities::Scim::User
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
 
           params do
@@ -152,8 +185,16 @@ module API
           end
 
           desc 'Create a SCIM user' do
-            success ::API::Entities::Scim::Users
+            detail 'Creates and provisions a SCIM user.'
+            success ::API::Entities::Scim::User
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 409, message: 'Conflict' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
 
           route_setting :authorization, skip_granular_token_authorization: :scim_token_auth
@@ -182,9 +223,16 @@ module API
             end
           end
 
-          desc 'Updates a SCIM user' do
+          desc 'Update a SCIM user' do
+            detail 'Updates a SCIM user.'
             success code: 204
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
 
           params do
@@ -205,9 +253,16 @@ module API
             end
           end
 
-          desc 'Removes a SCIM user' do
+          desc 'Delete a SCIM user' do
+            detail 'Deletes and deprovisions a SCIM user.'
             success code: 204
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
 
           params do
@@ -250,6 +305,13 @@ module API
             detail 'Associates SCIM group ID with existing SAML group link'
             success ::API::Entities::Scim::Group
             tags ['scim']
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
           params do
             requires :displayName, type: String, desc: 'Name of the group as configured in GitLab'
@@ -277,6 +339,11 @@ module API
             detail 'Retrieves a SCIM group by its ID'
             success ::API::Entities::Scim::Group
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
           params do
             requires :id, type: String, desc: 'The SCIM group ID'
@@ -288,9 +355,17 @@ module API
               scim_members: scim_members_for([group_link.scim_group_uid])
           end
 
-          desc 'Get SCIM groups' do
+          desc 'List all SCIM groups' do
+            detail 'Lists all SCIM groups.'
             success ::API::Entities::Scim::Groups
             tags ['scim']
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
           params do
             optional :filter, type: String, desc: 'Filter string (e.g. displayName eq "Engineering")'
@@ -299,7 +374,7 @@ module API
             optional :excludedAttributes, type: String, desc: 'Comma-separated list of attributes to exclude'
           end
           route_setting :authorization, skip_granular_token_authorization: :scim_token_auth
-          get do
+          get do # rubocop:disable API/PaginatedEndpointIsArray -- Returns one SCIM ListResponse object that wraps the paginated list
             results = ::Authn::ScimGroupFinder.new.search(params)
             response_page = scim_paginate(results)
 
@@ -327,16 +402,23 @@ module API
           end
 
           desc 'Update a SCIM group' do
+            detail 'Updates a SCIM group.'
             success code: 204
             tags ['scim']
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
           params do
             requires :id, type: String, desc: 'The SCIM group ID'
             requires :schemas, type: Array, desc: 'SCIM schemas'
-            requires :Operations, type: Array, desc: 'Operations to perform' do
+            requires :Operations, type: Array, allow_blank: false, desc: 'Operations to perform' do
               requires :op, type: String,
                 coerce_with: ->(v) { v.to_s.downcase },
-                values: %w[add remove],
+                values: %w[add remove replace],
                 desc: 'Operation type'
               optional :path, type: String, desc: 'Path to modify'
               optional :value, types: [Array, String, Hash], desc: 'Value for the operation'
@@ -347,21 +429,32 @@ module API
             saml_group_links = SamlGroupLink.by_scim_group_uid(params[:id])
             scim_not_found!(message: "Group #{params[:id]} not found") unless saml_group_links.exists?
 
-            ::Gitlab::Scim::GroupSyncPatchService.new(
+            result = ::Gitlab::Scim::GroupSyncPatchService.new(
               scim_group_uid: params[:id],
               operations: params[:Operations]
             ).execute
+
+            scim_bad_request!(message: result.message, scim_type: result.payload[:scim_type]) if result.error?
 
             no_content!
           end
 
           desc 'Replace a SCIM group' do
+            detail 'Replaces a SCIM group.'
+            success ::API::Entities::Scim::Group
             tags ['scim']
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
           params do
             requires :id, type: String, desc: 'The SCIM group ID'
             requires :schemas, type: Array, desc: 'SCIM schemas'
             requires :displayName, type: String, desc: 'Group display name'
+            optional :externalId, type: String, desc: 'SCIM group ID'
             optional :members, type: Array, desc: 'Group members'
           end
           route_setting :authorization, skip_granular_token_authorization: :scim_token_auth
@@ -369,17 +462,28 @@ module API
             saml_group_links = SamlGroupLink.by_scim_group_uid(params[:id])
             scim_not_found!(message: "Group #{params[:id]} not found") unless saml_group_links.exists?
 
-            ::Gitlab::Scim::GroupSyncPutService.new(
+            result = ::Gitlab::Scim::GroupSyncPutService.new(
               scim_group_uid: params[:id],
               members: params[:members] || [],
-              display_name: params[:displayName]
+              display_name: params[:displayName],
+              external_id: params[:externalId]
             ).execute
+
+            scim_bad_request!(message: result.message, scim_type: result.payload[:scim_type]) if result.error?
 
             present saml_group_links.first, with: ::API::Entities::Scim::Group, excluded_attributes: ['members']
           end
 
           desc 'Delete a SCIM group' do
+            detail 'Deletes a SCIM group.'
+            success code: 204
             tags ['scim']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 412, message: 'Precondition failed' }
+            ]
           end
           params do
             requires :id, type: String, desc: 'The SCIM group ID'

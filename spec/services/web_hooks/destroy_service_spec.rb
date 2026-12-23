@@ -16,7 +16,7 @@ RSpec.describe WebHooks::DestroyService, feature_category: :webhooks do
       it 'is an error' do
         expect(subject.execute(hook))
           .to be_error
-          .and have_attributes(message: described_class::DENIED)
+          .and have_attributes(message: described_class::DENIED, http_status: 403)
       end
     end
 

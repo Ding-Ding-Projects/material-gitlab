@@ -3,7 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe Projects::OnDemandScansController,
-  type: :request,
   feature_category: :dynamic_application_security_testing do
   include GraphqlHelpers
 
@@ -82,9 +81,11 @@ RSpec.describe Projects::OnDemandScansController,
       let_it_be(:user) { auditor }
       let(:path) { new_project_on_demand_scan_path(project) }
 
-      before do
+      before_all do
         project.add_developer(user)
+      end
 
+      before do
         login_as(user)
       end
 

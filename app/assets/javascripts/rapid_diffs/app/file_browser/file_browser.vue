@@ -23,31 +23,16 @@ export default {
     },
   },
   emits: ['click-file'],
-  data() {
-    return {
-      currentFileHash: '',
-    };
-  },
   computed: {
-    ...mapState(useDiffsView, ['totalFilesCount', 'singleFileMode', 'currentFileIndex']),
+    ...mapState(useDiffsView, ['totalFilesCount', 'singleFileMode', 'currentDiffFileHash']),
     ...mapState(useDiffsList, ['loadedFiles']),
-    ...mapState(useFileBrowser, ['fileBrowserVisible', 'flatBlobsList']),
+    ...mapState(useFileBrowser, ['fileBrowserVisible']),
     treeLoadedFiles() {
       return this.singleFileMode ? null : this.loadedFiles;
-    },
-    currentDiffFileId() {
-      let hash = this.currentFileHash;
-
-      if (this.singleFileMode) {
-        hash = this.flatBlobsList[this.currentFileIndex]?.fileHash ?? '';
-      }
-
-      return hash;
     },
   },
   methods: {
     clickFile(file) {
-      this.currentFileHash = file.fileHash;
       this.$emit('click-file', file);
     },
     toggleFolder(path) {
@@ -64,7 +49,7 @@ export default {
     :loaded-files="treeLoadedFiles"
     :total-files-count="totalFilesCount"
     :group-blobs-list-items="groupBlobsListItems"
-    :current-diff-file-id="currentDiffFileId"
+    :current-diff-file-id="currentDiffFileHash"
     :linked-file-path="linkedFilePath"
     @click-file="clickFile"
     @toggle-folder="toggleFolder"

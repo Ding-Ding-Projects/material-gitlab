@@ -55,6 +55,7 @@ export default {
       ctaTracking: {},
       glmContent: '',
       productInteraction: '',
+      namespaceId: null,
       formValues: {},
     };
   },
@@ -101,7 +102,7 @@ export default {
     },
     formParams() {
       return {
-        namespaceId: Number(this.user.namespaceId),
+        namespaceId: Number(this.namespaceId ?? this.user.namespaceId),
         firstName: this.formValues.firstName,
         lastName: this.formValues.lastName,
         companyName: this.formValues.companyName,
@@ -196,17 +197,18 @@ export default {
       comment: '',
     };
 
-    eventHub.$on('openModal', (options) => {
+    eventHub.$on('open-modal', (options) => {
       this.openModal(options);
     });
   },
   methods: {
-    openModal({ productInteraction, ctaTracking, glmContent }) {
+    openModal({ productInteraction, ctaTracking, glmContent, namespaceId = null }) {
       // The items being passed here are what can be unique about a particular
       // instance of this modal.
       this.productInteraction = productInteraction;
       this.ctaTracking = ctaTracking;
       this.glmContent = glmContent;
+      this.namespaceId = namespaceId;
 
       this.skipCountryStateQueries = false;
 

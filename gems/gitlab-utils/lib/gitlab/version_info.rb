@@ -66,7 +66,7 @@ module Gitlab
       elsif other.suffix.empty? && @suffix_s.present?
         -1
       else
-        suffix <=> other.suffix
+        comparable_suffix <=> other.comparable_suffix
       end
     end
     # rubocop:enable Metrics/CyclomaticComplexity
@@ -94,8 +94,10 @@ module Gitlab
       @major >= 0 && @minor >= 0 && @patch >= 0 && @major + @minor + @patch > 0
     end
 
+    # eql? compares the parsed suffix, so the hash must use it too: 1.0.1-rc1
+    # and 1.0.1.pre.rc1 are eql? and need the same hash.
     def hash
-      [self.class, to_s].hash
+      [self.class, @major, @minor, @patch, suffix].hash
     end
 
     def eql?(other)
@@ -108,6 +110,14 @@ module Gitlab
 
     def without_patch
       self.class.new(@major, @minor, 0)
+    end
+
+    protected
+
+    # Array#<=> returns nil for an Integer against a String, so each part is
+    # tagged with its kind first: a word sorts before a number, as in Gem::Version.
+    def comparable_suffix
+      @comparable_suffix ||= suffix.map { |part| part.is_a?(Integer) ? [1, part] : [0, part] }.freeze
     end
   end
 end

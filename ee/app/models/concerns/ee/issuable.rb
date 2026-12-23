@@ -68,7 +68,15 @@ module EE
     end
 
     def supports_status?
-      is_a?(Issue) && resource_parent&.licensed_feature_available?(:work_item_status)
+      return false unless is_a?(Issue)
+      return false unless resource_parent&.root_ancestor&.licensed_feature_available?(:work_item_status)
+
+      # Types whose status support is still behind a feature flag (epic) are only
+      # status-capable when the flag is enabled for the root ancestor. All other
+      # Issue-backed types keep the license-only behavior.
+      ::WorkItems::Statuses::Availability.status_enabled_for_base_type?(
+        work_item_type.base_type, resource_parent.root_ancestor
+      )
     end
 
     override :hook_association_changes

@@ -72,7 +72,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
       it 'does not stick to the primary', :aggregate_failures do
         expect(ActiveRecord::Base.load_balancer)
           .to receive(:select_up_to_date_host)
-          .with(location)
+          .with(location, all_hosts: false)
           .and_return(any_caught_up)
 
         run_middleware do
@@ -93,7 +93,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
           Gitlab::Database::LoadBalancing.each_load_balancer do |lb|
             allow(lb)
               .to receive(:select_up_to_date_host)
-              .with(location)
+              .with(location, all_hosts: false)
               .and_return(any_caught_up)
           end
         end
@@ -107,11 +107,47 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
         before do
           allow(ActiveRecord::Base.load_balancer)
             .to receive(:select_up_to_date_host)
-            .with(wal_locations[:main])
+            .with(wal_locations[:main], all_hosts: false)
             .and_return(any_caught_up)
         end
 
         it_behaves_like 'replica is up to date', 'replica'
+      end
+
+      context 'when the job and deduplication wal locations are both set' do
+        let(:job) do
+          {
+            'job_id' => 'a180b47c-3fd6-41b8-81e9-34da61c3400e',
+            'wal_locations' => job_locations,
+            'dedup_wal_locations' => dedup_locations
+          }
+        end
+
+        where(:job_locations, :dedup_locations, :checked_locations) do
+          [
+            [{ 'main' => '0/FFFF' }, { 'main' => '0/12345' }, { 'main' => '0/12345' }],
+            [{ 'main' => '0/12345' }, { 'main' => '0/FFFF' }, { 'main' => '0/12345' }],
+            [{ 'main' => '1/0' }, { 'main' => '0/FFFFFFFF' }, { 'main' => '1/0' }],
+            [{ 'main' => '1A/0' }, { 'main' => '9/0' }, { 'main' => '1A/0' }],
+            [{ 'main' => 'invalid' }, { 'main' => '0/12345' }, { 'main' => '0/12345' }],
+            [{ 'main' => '0/12345' }, { 'main' => 'invalid' }, { 'main' => '0/12345' }],
+            [{ 'main' => '0/FFFF', 'ci' => 'AB/1' }, { 'main' => '0/12345' }, { 'main' => '0/12345', 'ci' => 'AB/1' }],
+            [{ 'main' => '0/FFFF' }, { 'main' => '0/12345', 'ci' => 'AB/1' }, { 'main' => '0/12345', 'ci' => 'AB/1' }],
+            [
+              { 'main' => '0/12345', 'ci' => 'AB/2' },
+              { 'main' => '0/FFFF', 'ci' => 'AB/10' },
+              { 'main' => '0/12345', 'ci' => 'AB/10' }
+            ]
+          ]
+        end
+
+        with_them do
+          it 'checks the later location for each database' do
+            expect(middleware).to receive(:databases_in_sync?).with(checked_locations).and_return(true)
+
+            run_middleware
+          end
+        end
       end
 
       context 'when database location is not set' do
@@ -402,7 +438,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
   describe '#databases_in_sync?' do
     it 'treats load balancers without WAL entries as in sync' do
       expect(middleware.send(:databases_in_sync?, {}))
-        .to eq(true)
+        .to be(true)
     end
 
     it 'returns true when all load balancers are in sync for some replicas' do
@@ -413,12 +449,12 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
 
         expect(lb)
           .to receive(:select_up_to_date_host)
-          .with('foo')
+          .with('foo', all_hosts: false)
           .and_return(any_caught_up)
       end
 
       expect(middleware.send(:databases_in_sync?, locations))
-        .to eq(true)
+        .to be(true)
     end
 
     it 'returns true when all load balancers are in sync for all replicas' do
@@ -429,12 +465,12 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
 
         expect(lb)
           .to receive(:select_up_to_date_host)
-          .with('foo')
+          .with('foo', all_hosts: false)
           .and_return(all_caught_up)
       end
 
       expect(middleware.send(:databases_in_sync?, locations))
-        .to eq(true)
+        .to be(true)
     end
 
     it 'returns false when the load balancers are not in sync' do
@@ -445,12 +481,12 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
 
         allow(lb)
           .to receive(:select_up_to_date_host)
-          .with('foo')
+          .with('foo', all_hosts: false)
           .and_return(none_caught_up)
       end
 
       expect(middleware.send(:databases_in_sync?, locations))
-        .to eq(false)
+        .to be(false)
     end
 
     context 'when locations have string keys' do
@@ -462,12 +498,12 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqServerMiddleware, :clean_
 
           allow(lb)
             .to receive(:select_up_to_date_host)
-                  .with('foo')
+                  .with('foo', all_hosts: false)
                   .and_return(none_caught_up)
         end
 
         expect(middleware.send(:databases_in_sync?, locations))
-          .to eq(false)
+          .to be(false)
       end
     end
   end

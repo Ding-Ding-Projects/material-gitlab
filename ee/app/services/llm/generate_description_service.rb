@@ -6,7 +6,7 @@ module Llm
 
     SUPPORTED_ISSUABLE_TYPES = %w[issue work_item].freeze
 
-    override :valid
+    override :valid?
     def valid?
       super && Ability.allowed?(user, :generate_description, resource)
     end

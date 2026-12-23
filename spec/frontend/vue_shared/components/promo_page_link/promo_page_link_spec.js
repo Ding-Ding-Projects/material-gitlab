@@ -18,7 +18,7 @@ const createComponent = (propsData = {}, slots = {}) => {
 
 const findGlLink = () => wrapper.findComponent(GlLink);
 
-describe('HelpPageLink', () => {
+describe('PromoPageLink', () => {
   it('renders a link', () => {
     const path = 'pricing';
     createComponent({ path });

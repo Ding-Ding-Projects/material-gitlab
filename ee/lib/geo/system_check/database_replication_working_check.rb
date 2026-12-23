@@ -15,12 +15,10 @@ module Geo
       end
 
       def show_error
-        try_fixing_it(
-          'Follow Geo setup instructions to configure primary and secondary nodes for replication'
-        )
+        replication = geo_health_check.replication
+        try_fixing_it(replication.fix_hints)
 
-        help_page = Rails.application.routes.url_helpers.help_page_url('administration/geo/setup/database.md')
-        for_more_information(help_page)
+        for_more_information(replication.help_page_url) if replication.help_page_url
       end
 
       def skip_reason

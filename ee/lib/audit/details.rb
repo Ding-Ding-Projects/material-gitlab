@@ -16,7 +16,8 @@ module Audit
       if @details[:with]
         "Signed in with #{@details[:with].upcase} authentication"
       elsif event_created_by_system?
-        "#{action_text} via system job. Reason: #{@details[:reason]}"
+        text = "#{action_text} via system job"
+        @details[:reason].present? ? "#{text}. Reason: #{@details[:reason]}" : text
       elsif impersonated_event?
         "#{action_text} (by #{@details[:impersonated_by]})"
       else
@@ -40,12 +41,12 @@ module Audit
       case action_name.to_sym
       when :add
         text = if @details[:as]
-                 _('Added %{target_name} as %{role}') % { target_name: target_name, role: @details[:as] }
+                 format(_('Added %{target_name} as %{role}'), target_name: target_name, role: @details[:as])
                else
-                 _('Added %{target_name}') % { target_name: target_name }
+                 format(_('Added %{target_name}'), target_name: target_name)
                end
 
-        text += " #{_('with expiry: %{expiry}') % { expiry: expiry_text_for_add }}" if @details.has_key?(:expires_at)
+        text += " #{format(_('with expiry: %{expiry}'), expiry: expiry_text_for_add)}" if @details.has_key?(:expires_at)
         text
       when :remove
         "Removed #{target_name}#{@details[:as] && " as #{@details[:as]}"}"
@@ -70,9 +71,7 @@ module Audit
       changed << "from #{@details[:from]}" if @details[:from].to_s.present?
       changed << "to #{@details[:to]}" if @details[:to].to_s.present?
 
-      if access_level_changed?(value) && expiry_details_available?
-        changed << text_for_expiry_change
-      end
+      changed << text_for_expiry_change if access_level_changed?(value) && expiry_details_available?
 
       changed.join(' ')
     end
@@ -93,10 +92,10 @@ module Audit
       new_expiry = @details[:expiry_to].presence || never_expires_text
 
       if expiry_changed?(old_expiry, new_expiry)
-        _('with expiry changing from %{old_expiry} to %{new_expiry}') %
-          { old_expiry: old_expiry, new_expiry: new_expiry }
+        format(_('with expiry changing from %{old_expiry} to %{new_expiry}'), old_expiry: old_expiry,
+          new_expiry: new_expiry)
       else
-        _('with expiry remaining unchanged at %{old_expiry}') % { old_expiry: old_expiry }
+        format(_('with expiry remaining unchanged at %{old_expiry}'), old_expiry: old_expiry)
       end
     end
 

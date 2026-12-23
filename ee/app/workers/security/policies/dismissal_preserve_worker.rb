@@ -32,7 +32,15 @@ module Security
           author: dismissal.user,
           scope: dismissal.project,
           target: dismissal.security_policy,
-          message: "Merge request #{dismissal.merge_request.to_reference} was merged with violated security policy."
+          message: "Merge request #{dismissal.merge_request.to_reference} was merged with violated security policy.",
+          additional_details: {
+            policy_name: dismissal.security_policy.name,
+            dismissal_types: dismissal.dismissal_types.map { |t| Security::PolicyDismissal.dismissal_type_name(t) },
+            dismissal_comment: dismissal.comment,
+            merge_request_iid: dismissal.merge_request.iid,
+            merge_request_title: dismissal.merge_request.title,
+            project_full_path: dismissal.project.full_path
+          }
         }
 
         ::Gitlab::Audit::Auditor.audit(audit_context)

@@ -116,9 +116,8 @@ RSpec.describe 'Create Instance level Amazon S3 configuration', feature_category
       context 'when there is error while saving' do
         before do
           allow_next_instance_of(AuditEvents::Instance::AmazonS3Configuration) do |s3_configuration|
-            allow(s3_configuration).to receive(:save).and_return(false)
             errors = ActiveModel::Errors.new(s3_configuration).tap { |e| e.add(:bucket_name, 'invalid name') }
-            allow(s3_configuration).to receive(:errors).and_return(errors)
+            allow(s3_configuration).to receive_messages(save: false, errors: errors)
           end
         end
 

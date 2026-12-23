@@ -232,12 +232,6 @@ RSpec.describe Security::ScanResultPolicies::FallbackBehaviorTrackingService, "#
 
   it_behaves_like "tracks fallback behavior for each report type"
 
-  context "when the deprecate_scan_result_policies flag is disabled" do
-    include_context 'with deprecate_scan_result_policies flag disabled'
-
-    it_behaves_like "tracks fallback behavior for each report type"
-  end
-
   context 'when approval rule has no approval_policy_source' do
     before do
       rule.update!(scan_result_policy_read: nil, approval_policy_rule: nil)
@@ -284,16 +278,6 @@ RSpec.describe Security::ScanResultPolicies::FallbackBehaviorTrackingService, "#
 
       execute
     end
-
-    context 'when the deprecate_scan_result_policies flag is disabled' do
-      include_context 'with deprecate_scan_result_policies flag disabled'
-
-      it 'does not track event because scan_result_policy_read resolves fail_closed' do
-        expect(Gitlab::InternalEvents).not_to receive(:track_event)
-
-        execute
-      end
-    end
   end
 
   context 'when fail-open rule has only a scan_result_policy_read' do
@@ -306,11 +290,5 @@ RSpec.describe Security::ScanResultPolicies::FallbackBehaviorTrackingService, "#
     end
 
     it_behaves_like "tracks internal event", false
-
-    context 'when the deprecate_scan_result_policies flag is disabled' do
-      include_context 'with deprecate_scan_result_policies flag disabled'
-
-      it_behaves_like "tracks internal event", true
-    end
   end
 end

@@ -60,7 +60,9 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
           project_control_compliance_status = ComplianceManagement::ComplianceFramework::ProjectControlComplianceStatus
                                                 .for_project_and_control(project.id, control.id).last
 
-          project_data = ProjectSerializer.new.represent(project, serializer: :project_details)
+          project_data = ProjectSerializer.new.represent(
+            project, serializer: :project_details, skip_topic_authorization: true
+          )
           project_data[:project_control_compliance_status] = project_control_compliance_status.as_json
           encoded_data = Gitlab::Json::LimitedEncoder.encode(project_data)
 
@@ -74,6 +76,18 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
 
             expected_hmac = OpenSSL::HMAC.hexdigest('sha256', control.secret_token, params[:body])
             expect(params[:headers]['X-GitLab-Signature']).to eq(expected_hmac)
+          end.and_return(success_response)
+
+          service.execute
+        end
+
+        it 'includes project topics when project_topics_require_authentication is enabled' do
+          stub_application_setting(project_topics_require_authentication: true)
+          topic = create(:topic, name: 'topic1', organization: project.organization)
+          create(:project_topic, project: project, topic: topic)
+
+          expect(Gitlab::HTTP).to receive(:post) do |_url, params|
+            expect(::Gitlab::Json.parse(params[:body])['topics']).to eq(['topic1'])
           end.and_return(success_response)
 
           service.execute

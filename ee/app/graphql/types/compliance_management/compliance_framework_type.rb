@@ -37,15 +37,20 @@ module Types
         null: false,
         description: 'Namespace ID.'
 
+      field :namespace, Types::NamespaceType,
+        null: true,
+        description: 'Namespace that defines the compliance framework.'
+
       field :pipeline_configuration_full_path, GraphQL::Types::String,
         null: true,
         description: 'Full path of the compliance pipeline configuration stored in a project repository, such as `.gitlab/.compliance-gitlab-ci.yml@compliance/hipaa`. Ultimate only.',
         deprecated: { reason: 'Use pipeline execution policies instead', milestone: '17.4' },
-        authorize: :admin_compliance_pipeline_configuration
+        authorize: :read_compliance_pipeline_configuration
 
       field :projects, Types::ProjectType.connection_type,
         null: true,
-        description: 'Projects associated with the compliance framework.'
+        description: 'Projects associated with the compliance framework. ' \
+          'When requested through a namespace, only includes projects in that namespace and its descendants.'
 
       field :scan_execution_policies,
         ::Types::SecurityOrchestration::ScanExecutionPolicyType.connection_type,
@@ -110,6 +115,17 @@ module Types
 
       def default
         object.id == object.namespace.namespace_settings.default_compliance_framework_id
+      end
+
+      def projects
+        namespace = context[:compliance_framework_namespace]
+        return object.projects unless namespace &&
+          Feature.enabled?(:scope_compliance_framework_projects_to_namespace, namespace.root_ancestor)
+
+        return object.projects.by_project_namespace(namespace) if namespace.project_namespace?
+
+        # Match the namespace the frameworks were requested from, as CSP frameworks span top-level groups
+        object.projects.in_namespace(namespace.self_and_descendants.select(:id))
       end
 
       def edit_path

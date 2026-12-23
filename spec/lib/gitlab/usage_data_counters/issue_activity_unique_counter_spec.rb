@@ -165,13 +165,13 @@ RSpec.describe Gitlab::UsageDataCounters::IssueActivityUniqueCounter, :clean_git
   end
 
   it 'can return the count of actions per user deduplicated' do
-    travel_to(Date.today.beginning_of_week) do # because events aggregated by week we need to emit events in the same week
+    travel_to(Date.current.beginning_of_week) do # because events aggregated by week we need to emit events in the same week
       described_class.track_issue_title_changed_action(author: user, project: project)
       described_class.track_issue_description_changed_action(author: user, project: project)
       described_class.track_issue_assignee_changed_action(author: user, project: project)
     end
 
-    travel_to(Date.today.beginning_of_week + 2.days) do
+    travel_to(Date.current.beginning_of_week + 2.days) do
       described_class.track_issue_title_changed_action(author: user2, project: project)
       described_class.track_issue_title_changed_action(author: user3, project: project)
       described_class.track_issue_description_changed_action(author: user3, project: project)

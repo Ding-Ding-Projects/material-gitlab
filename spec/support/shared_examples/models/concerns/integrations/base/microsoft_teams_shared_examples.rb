@@ -50,7 +50,7 @@ RSpec.shared_examples Integrations::Base::MicrosoftTeams do
       end
 
       it 'specifies the webhook when it is configured' do
-        integration = double(:microsoft_teams_integration).as_null_object # rubocop:disable RSpec/ VerifiedDoubles -- legacy use
+        integration = double(:microsoft_teams_integration).as_null_object # rubocop:disable RSpec/VerifiedDoubles -- legacy use
         expect(::MicrosoftTeams::Notifier).to receive(:new).with(webhook_url).and_return(integration)
 
         chat_integration.execute(push_sample_data)

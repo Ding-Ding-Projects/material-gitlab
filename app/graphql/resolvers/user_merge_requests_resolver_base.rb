@@ -36,6 +36,14 @@ module Resolvers
     attr_reader :project
     alias_method :user, :object
 
+    def self.inherited(subclass)
+      super
+
+      subclass.before_connection_authorization do |merge_requests, current_user|
+        ::Preloaders::IssuablesPreloader.new(merge_requests, current_user, subclass.project_associations).preload_all
+      end
+    end
+
     def ready?(project_id: nil, project_path: nil, **args)
       return early_return unless can_read_profile?
 
@@ -56,10 +64,14 @@ module Resolvers
     end
 
     def user_role
-      raise NotImplementedError
+      raise Gitlab::AbstractMethodError
     end
 
     private
+
+    def unconditional_includes
+      super + [{ target_project: [:group] }]
+    end
 
     def can_read_profile?
       Ability.allowed?(current_user, :read_user_profile, user)

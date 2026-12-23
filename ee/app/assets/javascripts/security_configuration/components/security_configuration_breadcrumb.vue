@@ -35,6 +35,15 @@ export default {
         ];
       }
 
+      const wizardRoute = this.$route.matched.find(({ meta }) => meta.breadcrumb);
+      if (wizardRoute) {
+        return [
+          ...this.staticBreadcrumbs,
+          securityConfigurationCrumb,
+          { text: wizardRoute.meta.breadcrumb, to: wizardRoute.path },
+        ];
+      }
+
       return [...this.staticBreadcrumbs, securityConfigurationCrumb];
     },
   },

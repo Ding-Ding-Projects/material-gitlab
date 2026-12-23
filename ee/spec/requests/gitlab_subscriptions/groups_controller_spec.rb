@@ -44,10 +44,25 @@ RSpec.describe GitlabSubscriptions::GroupsController, feature_category: :subscri
             name: 'GitLab Credits - Monthly Committed Pool',
             purchase_link: {
               href: a_string_including(
-                '/subscriptions/purchases/gitlab?deployment_type=gitlab_com&plan_type=gitlab_credits'
+                '/subscriptions/purchases/gitlab?auto_submit_sso=true&deployment_type=gitlab_com&' \
+                  'plan_type=gitlab_credits'
               )
             }
           )
+        end
+
+        context 'when the auto_submit_sso_on_purchase_links flag is disabled' do
+          before do
+            stub_feature_flags(auto_submit_sso_on_purchase_links: false)
+          end
+
+          it 'omits auto_submit_sso from the purchase_link' do
+            get_new
+
+            expect(assigns(:plan_data)[:purchase_link][:href]).to end_with(
+              '/subscriptions/purchases/gitlab?deployment_type=gitlab_com&plan_type=gitlab_credits'
+            )
+          end
         end
 
         context 'when promo_code is also provided' do

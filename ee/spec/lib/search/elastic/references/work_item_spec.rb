@@ -53,6 +53,9 @@ RSpec.describe ::Search::Elastic::References::WorkItem, :elastic_helpers, featur
         assignee_id: object.issue_assignee_user_ids,
         due_date: object.due_date,
         traversal_ids: "#{object.namespace.id}-",
+        organization_id: object.namespace.organization_id,
+        organization_traversal_ids:
+          "#{object.namespace.organization_id}/#{object.namespace.elastic_namespace_ancestry}",
         schema_version: schema_version,
         routing: object.es_parent,
         type: 'work_item',
@@ -199,7 +202,27 @@ RSpec.describe ::Search::Elastic::References::WorkItem, :elastic_helpers, featur
     subject(:work_item_reference) { described_class.new(work_item.id, work_item.es_parent) }
 
     it 'returns the latest schema version' do
-      expect(work_item_reference.schema_version).to eq(25_44)
+      expect(work_item_reference.schema_version).to eq(26_03)
+    end
+
+    context 'when the organization fields mapping migration has not finished' do
+      before do
+        set_elasticsearch_migration_to :add_organization_fields_to_work_items, including: false
+      end
+
+      it 'falls back to the previous schema version' do
+        expect(work_item_reference.schema_version).to eq(26_02)
+      end
+    end
+
+    context 'when the title.keyword mapping migration has not finished' do
+      before do
+        set_elasticsearch_migration_to :add_title_keyword_to_work_items, including: false
+      end
+
+      it 'falls back to the previous schema version' do
+        expect(work_item_reference.schema_version).to eq(25_44)
+      end
     end
 
     context 'with SCHEMA_VERSIONS hash validation' do

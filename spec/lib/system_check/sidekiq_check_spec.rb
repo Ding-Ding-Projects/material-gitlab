@@ -3,13 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe SystemCheck::SidekiqCheck do
+  subject(:check) { described_class.new }
+
   describe '#multi_check' do
     def stub_ps_output(output)
       allow(Gitlab::Popen).to receive(:popen).with(%w[ps uxww]).and_return([output, nil])
     end
 
     def expect_check_output(matcher)
-      expect { subject.multi_check }.to output(matcher).to_stdout
+      expect { check.multi_check }.to output(matcher).to_stdout
     end
 
     it 'fails when no worker processes are running' do
@@ -58,7 +60,7 @@ RSpec.describe SystemCheck::SidekiqCheck do
 
       it 'fails with the right message for sysvinit' do
         allow(File).to receive(:symlink?).with(described_class::SYSTEMD_UNIT_PATH).and_return(false)
-        allow(subject).to receive(:gitlab_user).and_return('git')
+        allow(check).to receive(:gitlab_user).and_return('git')
 
         expect_check_output <<~OUTPUT
           Running? ... yes

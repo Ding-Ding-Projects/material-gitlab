@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Surveillez l'adoption de DevSecOps dans votre instance GitLab, suivez l'utilisation des fonctionnalités et obtenez des informations sur les performances de l'équipe."
 title: Adoption de DevOps par instance
 ---

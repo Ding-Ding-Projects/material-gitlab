@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Environment Automation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab DedicatedのOpenID Connectシングルサインオン（SSO）認証を設定します。
 title: GitLab DedicatedのOpenID Connectシングルサインオン
 ---
@@ -30,7 +30,7 @@ OIDC SSOは、次のような場合に使用します:
 
 ## OpenID Connectを設定する {#configure-openid-connect}
 
-前提要件: 
+前提条件: 
 
 - あなたのIdentity Providerを設定します。GitLabが設定後にコールバックURLを提供するため、一時的なコールバックURLを使用できます。
 - Identity ProviderがOpenID Connectの仕様をサポートしていることを確認してください。
@@ -76,7 +76,7 @@ GitLabがインスタンスのOIDCを設定した後:
 
 OIDCグループメンバーシップに基づいてユーザーのロールとアクセス権を割り当てるようにGitLabを設定できます。
 
-前提要件: 
+前提条件: 
 
 - Identity Providerは、`ID token`または`userinfo`エンドポイントにグループ情報を含める必要があります。
 - 基本的なOIDC認証をすでに設定している必要があります。

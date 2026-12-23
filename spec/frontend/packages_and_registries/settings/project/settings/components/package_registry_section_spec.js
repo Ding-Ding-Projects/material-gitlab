@@ -62,12 +62,16 @@ describe('Package registry project settings section', () => {
       expect(findPackagesProtectionRules().exists()).toBe(true);
     });
 
-    it.each([true, false])('when showDependencyProxySettings is %s', (value) => {
-      mountComponent({
-        showDependencyProxySettings: value,
+    describe.each([true, false])('when showDependencyProxySettings is %s', (value) => {
+      beforeEach(() => {
+        mountComponent({
+          showDependencyProxySettings: value,
+        });
       });
 
-      expect(findDependencyProxyPackagesSettings().exists()).toBe(value);
+      it(`${value ? 'renders' : 'does not render'} the dependency proxy packages settings`, () => {
+        expect(findDependencyProxyPackagesSettings().exists()).toBe(value);
+      });
     });
   });
 });

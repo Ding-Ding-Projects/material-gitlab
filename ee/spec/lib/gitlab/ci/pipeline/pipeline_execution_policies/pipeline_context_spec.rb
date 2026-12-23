@@ -131,8 +131,111 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
       end
     end
 
+    it 'adds up the job candidates of the policy pipelines' do
+      expect { perform }.to change { context.job_candidates_count }.from(0).to(2)
+    end
+
+    context 'when workflow rules filter out the first policy pipeline' do
+      let(:project_content) do
+        { workflow: { rules: [{ when: 'never' }] }, job: { script: 'project script' } }
+      end
+
+      it 'does not count its job candidates' do
+        expect { perform }.to change { context.job_candidates_count }.from(0).to(1)
+      end
+    end
+
     it_behaves_like 'policy metrics histogram', described_class::HISTOGRAMS.fetch(:single_pipeline)
     it_behaves_like 'policy metrics histogram', described_class::HISTOGRAMS.fetch(:all_pipelines)
+
+    describe 'compile cost logging' do
+      before do
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+      end
+
+      let(:log_message) { 'Pipeline execution policy compile exceeded threshold' }
+      let(:log_payload) do
+        {
+          ::Labkit::Fields::CLASS_NAME => described_class.name,
+          message: log_message,
+          ::Labkit::Fields::GL_PROJECT_ID => project.id,
+          pipeline_source: source.to_sym,
+          policy_count: 2,
+          job_count: 1,
+          ::Labkit::Fields::DURATION_S => a_kind_of(Float)
+        }.stringify_keys
+      end
+
+      it 'does not log when the compile is below the thresholds' do
+        perform
+
+        expect(Gitlab::AppJsonLogger).not_to have_received(:info).with(hash_including('message' => log_message))
+      end
+
+      context 'when the policy pipeline has no yaml processor result' do
+        before do
+          allow_next_instance_of(::Ci::CreatePipelineService) do |service|
+            allow(service).to receive(:yaml_processor_result).and_return(nil)
+          end
+        end
+
+        it 'defaults job_name_mappings to empty and does not log a cheap compile' do
+          perform
+
+          expect(context.policy_pipelines.map(&:job_name_mappings)).to all(eq({}))
+          expect(Gitlab::AppJsonLogger).not_to have_received(:info).with(hash_including('message' => log_message))
+        end
+
+        it 'reports a job_count of 0' do
+          stub_const("#{described_class}::COMPILE_COST_LOG_JOBS_THRESHOLD", 0)
+
+          perform
+
+          expect(Gitlab::AppJsonLogger).to have_received(:info).with(log_payload.merge('job_count' => 0)).twice
+        end
+      end
+
+      context 'when the job count threshold is exceeded' do
+        before do
+          stub_const("#{described_class}::COMPILE_COST_LOG_JOBS_THRESHOLD", 1)
+        end
+
+        it 'logs once per policy pipeline without changing the result' do
+          perform
+
+          expect(Gitlab::AppJsonLogger).to have_received(:info).with(log_payload).twice
+          expect(context.policy_pipelines.size).to eq(2)
+        end
+
+        context 'when the logger raises' do
+          before do
+            allow(Gitlab::AppJsonLogger).to receive(:info).with(hash_including('message' => log_message))
+              .and_raise(StandardError, 'boom')
+          end
+
+          it 'tracks the exception and still creates the policy pipelines' do
+            expect(Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(an_instance_of(StandardError), project_id: project.id).twice
+
+            perform
+
+            expect(context.policy_pipelines.size).to eq(2)
+          end
+        end
+      end
+
+      context 'when the duration threshold is exceeded' do
+        before do
+          stub_const("#{described_class}::COMPILE_COST_LOG_DURATION_THRESHOLD_SECONDS", 0)
+        end
+
+        it 'logs' do
+          perform
+
+          expect(Gitlab::AppJsonLogger).to have_received(:info).with(log_payload).twice
+        end
+      end
+    end
 
     context 'with variables_attributes' do
       let(:command_attributes) do
@@ -241,6 +344,10 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
       it 'does not add it to the policy_pipelines' do
         expect(context.policy_pipelines).to be_empty
       end
+
+      it 'counts the job candidates that rules exclude' do
+        expect(context.job_candidates_count).to eq(2)
+      end
     end
 
     context 'when creating_policy_pipeline? is true' do
@@ -278,7 +385,7 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
         end
       end
 
-      context 'with source parent_pipeline and experiment "enforce_pipeline_policy_on_child_pipelines"' do
+      context 'with source parent_pipeline' do
         let(:source) { :parent_pipeline }
         let(:command_attributes) { { bridge: bridge } }
         let(:bridge_source) { source }
@@ -326,7 +433,61 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
             end
           end
         end
+
+        context 'when enforce_on_child_pipelines is enabled in one policy' do
+          let(:policy_configs) do
+            [
+              build(:pipeline_execution_policy_config, :enforce_on_child_pipelines, content: namespace_content),
+              build(:pipeline_execution_policy_config, content: project_content)
+            ]
+          end
+
+          it 'adds it to the policy_pipelines' do
+            perform
+
+            expect(context.policy_pipelines.size).to eq(1)
+          end
+
+          context 'when the bridge was created by a policy' do
+            let(:bridge_source) { 'pipeline_execution_policy' }
+
+            it 'does not add it to the policy_pipelines' do
+              perform
+
+              expect(context.policy_pipelines).to be_empty
+            end
+          end
+
+          context 'when the bridge is in a scheduled policy pipeline' do
+            let(:bridge_source) { 'pipeline_execution_policy_schedule' }
+
+            it 'does not add it to the policy_pipelines' do
+              perform
+
+              expect(context.policy_pipelines).to be_empty
+            end
+          end
+        end
+
+        context 'when neither the experiment nor enforce_on_child_pipelines is enabled' do
+          let(:policy_configs) do
+            [build(:pipeline_execution_policy_config, content: namespace_content)]
+          end
+
+          it 'does not add it to the policy_pipelines' do
+            perform
+
+            expect(context.policy_pipelines).to be_empty
+          end
+        end
       end
+    end
+  end
+
+  describe '#add_seed_seconds_used' do
+    it 'adds up the seconds' do
+      expect { [1.5, 2.0].each { |seconds| context.add_seed_seconds_used(seconds) } }
+        .to change { context.seed_seconds_used }.from(0.0).to(3.5)
     end
   end
 
@@ -341,6 +502,26 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
       let(:current_policy) { build(:pipeline_execution_policy_config) }
 
       it { is_expected.to be(true) }
+    end
+  end
+
+  describe '#creating_override_policy_pipeline?' do
+    subject { context.creating_override_policy_pipeline? }
+
+    include_context 'with mocked current_policy'
+
+    it { is_expected.to be(false) }
+
+    context 'with an override_project_ci policy' do
+      let(:current_policy) { build(:pipeline_execution_policy_config, :override_project_ci) }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'with an inject_policy policy' do
+      let(:current_policy) { build(:pipeline_execution_policy_config, :inject_policy) }
+
+      it { is_expected.to be(false) }
     end
   end
 
@@ -374,6 +555,53 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
       let(:command_attributes) { { bridge: bridge } }
 
       it { is_expected.to be(true) }
+    end
+  end
+
+  describe '#ci_config_access_allowed?', :request_store do
+    subject { context.ci_config_access_allowed?(config_project: config_project, file_path: file_path) }
+
+    include_context 'with mocked current_policy'
+
+    let_it_be(:config_project) { create(:project) }
+    let(:file_path) { 'ci/policy.yml' }
+    let(:current_policy) { build(:pipeline_execution_policy_config) }
+
+    before do
+      allow(config_project.project_setting).to receive(:allows_pipeline_execution_policy_ci_config_access?)
+        .with(file_path: file_path, requesting_project: project).and_return(true)
+    end
+
+    it { is_expected.to be(true) }
+
+    it 'caches the result per project, target project and file path' do
+      2.times { context.ci_config_access_allowed?(config_project: config_project, file_path: file_path) }
+
+      expect(config_project.project_setting)
+        .to have_received(:allows_pipeline_execution_policy_ci_config_access?).once
+    end
+
+    context 'when the project setting does not allow access' do
+      before do
+        allow(config_project.project_setting).to receive(:allows_pipeline_execution_policy_ci_config_access?)
+          .and_return(false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when policy management project access is not allowed' do
+      let(:current_policy) { nil }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when target_project is nil' do
+      before do
+        allow(context).to receive(:target_project).and_return(nil)
+      end
+
+      it { is_expected.to be(false) }
     end
   end
 
@@ -523,7 +751,7 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
             end
           end
 
-          context 'with source "parent_pipeline" and experiment "enforce_pipeline_policy_on_child_pipelines"' do
+          context 'with source "parent_pipeline"' do
             let(:source) { :parent_pipeline }
             let(:command_attributes) { { bridge: bridge } }
             let(:bridge) do
@@ -545,6 +773,16 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
               let(:namespace_config) do
                 build(:pipeline_execution_policy_config, :override_project_ci,
                   policy_config: policy_configuration, content: namespace_content)
+              end
+
+              it { is_expected.to be(true) }
+            end
+
+            context 'when enforce_on_child_pipelines is enabled on one policy' do
+              let(:namespace_config) do
+                build(:pipeline_execution_policy_config,
+                  policy: build(:pipeline_execution_policy, :override_project_ci, enforce_on_child_pipelines: true),
+                  content: namespace_content)
               end
 
               it { is_expected.to be(true) }
@@ -671,7 +909,7 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
     end
 
     context 'with policy_pipelines' do
-      let(:policy_pipelines) { build_list(:ci_empty_pipeline, 2) }
+      let(:policy_pipelines) { build_list(:ci_pipeline, 2) }
 
       include_context 'with mocked policy_pipelines'
 
@@ -1426,6 +1664,12 @@ RSpec.describe Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
       end
 
       it { is_expected.to be(false) }
+    end
+  end
+
+  describe '#target_project' do
+    it 'returns the project' do
+      expect(context.target_project).to eq(project)
     end
   end
 end

@@ -32,9 +32,11 @@ additional_properties:
     description: Comma-separated component types defined in the flow.
   triggers:
     description: Comma-separated list of trigger types.
-product_group: workflow_catalog
+  consumer_kind:
+    description: Kind of the item consumer. One of direct, inheritance.
+product_group: ai_catalog
 product_categories:
-- workflow_catalog
+- ai_catalog_curation
 milestone: '18.3'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/200024
 tiers:

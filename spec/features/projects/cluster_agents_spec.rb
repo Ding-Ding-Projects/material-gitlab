@@ -28,7 +28,7 @@ RSpec.describe 'ClusterAgents', :js, feature_category: :environment_management d
 
     it 'displays empty state', :aggregate_failures,
       quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/16781' do
-      expect(page).to have_selector('[data-testid="cluster-agent-empty-state"]')
+      expect(page).to have_css('[data-testid="cluster-agent-empty-state"]')
     end
   end
 
@@ -41,7 +41,7 @@ RSpec.describe 'ClusterAgents', :js, feature_category: :environment_management d
       it 'displays a table with agent', :aggregate_failures,
         quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/16782' do
         expect(page).to have_content(agent.name)
-        expect(page).to have_selector('[data-testid="cluster-agent-list-table"] tbody tr', count: 1)
+        expect(page).to have_css('[data-testid="cluster-agent-list-table"] tbody tr', count: 1)
       end
     end
 

@@ -46,19 +46,19 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
   end
 
   def does_not_remove_any_todos
-    expect { subject }.not_to change { Todo.count }
+    expect { execute_service }.not_to change { Todo.count }
   end
 
   def removes_only_internal_notes_todos
-    expect { subject }.to change { Todo.count }.from(7).to(6)
+    expect { execute_service }.to change { Todo.count }.from(7).to(6)
   end
 
   def removes_confidential_issues_and_internal_notes_todos
-    expect { subject }.to change { Todo.count }.from(7).to(5)
+    expect { execute_service }.to change { Todo.count }.from(7).to(5)
   end
 
   def removes_confidential_issues_and_internal_notes_and_merge_request_todos
-    expect { subject }.to change { Todo.count }.from(7).to(4)
+    expect { execute_service }.to change { Todo.count }.from(7).to(4)
     expect(user.todos).to match_array([todo_issue_user, todo_group_user])
   end
 
@@ -75,20 +75,20 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
 
   describe '#execute' do
     describe 'updating a Project' do
-      subject { described_class.new(user.id, project.id, 'Project').execute }
+      subject(:execute_service) { described_class.new(user.id, project.id, 'Project').execute }
 
       # a private project in a private group is valid
       context 'when project is private' do
         context 'when user is not a member of the project' do
           it 'removes project todos for the provided user' do
-            expect { subject }.to change { Todo.count }.from(7).to(3)
+            expect { execute_service }.to change { Todo.count }.from(7).to(3)
 
             expect(user.todos).to match_array([todo_group_user])
             expect(user2.todos).to match_array([todo_issue_c_user2, todo_group_user2])
           end
         end
 
-        context 'access permissions' do
+        context 'for access permissions' do
           where(:group_access, :project_access, :method_name) do
             [
               [nil,       :planner,  :does_not_remove_any_todos],
@@ -113,14 +113,14 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
 
         context 'when user is not a member of the project' do
           it 'removes project todos for the provided user' do
-            expect { subject }.to change { Todo.count }.from(7).to(3)
+            expect { execute_service }.to change { Todo.count }.from(7).to(3)
 
             expect(user.todos).to match_array([todo_group_user])
             expect(user2.todos).to match_array([todo_issue_c_user2, todo_group_user2])
           end
         end
 
-        context 'access permissions' do
+        context 'for access permissions' do
           where(:group_access, :project_access, :method_name) do
             [
               [nil,       :planner,  :does_not_remove_any_todos],
@@ -145,14 +145,57 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
         let_it_be(:issue) { create(:issue, project: project) }
         let_it_be_with_reload(:issue_c) { create(:issue, project: project, confidential: true) }
 
-        it 'enqueues the PrivateFeaturesWorker' do
+        it 'enqueues the PrivateFeaturesWorker for the project the user cannot access' do
           expect(TodosDestroyer::PrivateFeaturesWorker)
-            .to receive(:perform_async).with(project.id, user.id)
+            .to receive(:bulk_perform_async).with([[project.id, user.id]])
 
-          subject
+          execute_service
         end
 
-        context 'confidential issues' do
+        context 'when the user can still access the project' do
+          before_all do
+            project.add_guest(user)
+          end
+
+          it 'does not enqueue the PrivateFeaturesWorker', :aggregate_failures do
+            expect(TodosDestroyer::PrivateFeaturesWorker).not_to receive(:bulk_perform_async)
+            expect(TodosDestroyer::PrivateFeaturesWorker).not_to receive(:perform_async)
+
+            execute_service
+          end
+        end
+
+        context 'when the user has no todos in the project' do
+          before do
+            Todo.for_user(user).for_project(project).delete_all
+          end
+
+          it 'does not enqueue the PrivateFeaturesWorker', :aggregate_failures do
+            expect(TodosDestroyer::PrivateFeaturesWorker).not_to receive(:bulk_perform_async)
+            expect(TodosDestroyer::PrivateFeaturesWorker).not_to receive(:perform_async)
+
+            execute_service
+          end
+        end
+
+        context 'when todos_private_features_only_unauthorized_projects is disabled' do
+          before_all do
+            project.add_guest(user)
+          end
+
+          before do
+            stub_feature_flags(todos_private_features_only_unauthorized_projects: false)
+          end
+
+          it 'enqueues the PrivateFeaturesWorker for every project' do
+            expect(TodosDestroyer::PrivateFeaturesWorker)
+              .to receive(:perform_async).with(project.id, user.id)
+
+            execute_service
+          end
+        end
+
+        context 'with confidential issues' do
           context 'when a user is not an author of confidential issue' do
             it_behaves_like 'removes confidential issues and internal notes todos'
           end
@@ -173,7 +216,7 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
             it_behaves_like 'removes only internal notes todos'
           end
 
-          context 'access permissions' do
+          context 'for access permissions' do
             where(:group_access, :project_access, :method_name) do
               [
                 [nil,       :planner,  :does_not_remove_any_todos],
@@ -191,14 +234,14 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
           end
         end
 
-        context 'feature visibility check' do
+        context 'for feature visibility check' do
           context 'when issues are visible only to project members' do
             before do
               project.project_feature.update!(issues_access_level: ProjectFeature::PRIVATE)
             end
 
             it 'removes only users issue todos' do
-              expect { subject }.to change { Todo.count }.from(7).to(5)
+              expect { execute_service }.to change { Todo.count }.from(7).to(5)
             end
           end
         end
@@ -206,19 +249,19 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
     end
 
     describe 'updating a Group' do
-      subject { described_class.new(user.id, group.id, 'Group').execute }
+      subject(:execute_service) { described_class.new(user.id, group.id, 'Group').execute }
 
       context 'when group is private' do
         context 'when a user leaves a group' do
           it 'removes group and subproject todos for the user' do
-            expect { subject }.to change { Todo.count }.from(7).to(2)
+            expect { execute_service }.to change { Todo.count }.from(7).to(2)
 
             expect(user.todos).to be_empty
             expect(user2.todos).to match_array([todo_issue_c_user2, todo_group_user2])
           end
         end
 
-        context 'access permissions' do
+        context 'for access permissions' do
           where(:group_access, :project_access, :method_name) do
             [
               [nil,       :planner,  :does_not_remove_any_todos],
@@ -260,7 +303,7 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
 
           context 'when the user is not a member of any groups/projects' do
             it 'removes todos for the user including subprojects todos' do
-              expect { subject }.to change { Todo.count }.from(15).to(5)
+              expect { execute_service }.to change { Todo.count }.from(15).to(5)
 
               expect(user.todos).to eq([todo_parent_group_user])
               expect(user2.todos)
@@ -284,7 +327,7 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
             end
 
             it 'does not remove group and subproject todos' do
-              expect { subject }.to change { Todo.count }.from(15).to(8)
+              expect { execute_service }.to change { Todo.count }.from(15).to(8)
 
               expect(user.todos)
                 .to match_array(
@@ -303,7 +346,7 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
             end
 
             it 'does not remove subproject and group todos' do
-              expect { subject }.to change { Todo.count }.from(15).to(8)
+              expect { execute_service }.to change { Todo.count }.from(15).to(8)
 
               expect(user.todos)
                 .to match_array(
@@ -324,14 +367,139 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
         let_it_be(:issue)   { create(:issue, project: project) }
         let_it_be_with_reload(:issue_c) { create(:issue, project: project, confidential: true) }
 
-        it 'enqueues the PrivateFeaturesWorker' do
+        it 'enqueues the PrivateFeaturesWorker for the project the user cannot access' do
           expect(TodosDestroyer::PrivateFeaturesWorker)
-            .to receive(:perform_async).with(project.id, user.id)
+            .to receive(:bulk_perform_async).with([[project.id, user.id]])
 
-          subject
+          execute_service
         end
 
-        context 'access permissions' do
+        context 'when the user can still access the project' do
+          before_all do
+            project.add_guest(user)
+          end
+
+          it 'does not enqueue the PrivateFeaturesWorker', :aggregate_failures do
+            expect(TodosDestroyer::PrivateFeaturesWorker).not_to receive(:bulk_perform_async)
+            expect(TodosDestroyer::PrivateFeaturesWorker).not_to receive(:perform_async)
+
+            execute_service
+          end
+        end
+
+        context 'when the user can access only some of the projects' do
+          let_it_be(:other_project) { create(:project, :internal, group: group) }
+
+          before_all do
+            project.add_guest(user)
+            create(:todo, user: user, project: other_project)
+          end
+
+          it 'enqueues the PrivateFeaturesWorker only for the projects the user cannot access' do
+            expect(TodosDestroyer::PrivateFeaturesWorker)
+              .to receive(:bulk_perform_async).with([[other_project.id, user.id]])
+
+            execute_service
+          end
+        end
+
+        context 'when the projects span several batches' do
+          let_it_be(:second_project) { create(:project, :internal, group: group) }
+          let_it_be(:third_project) { create(:project, :internal, group: group) }
+
+          before_all do
+            second_project.add_guest(user)
+            create(:todo, user: user, project: second_project)
+            create(:todo, user: user, project: third_project)
+          end
+
+          before do
+            stub_const("#{described_class}::BATCH_SIZE", 1)
+          end
+
+          it 'enqueues one call per batch and skips projects the user can still access', :aggregate_failures do
+            expect(TodosDestroyer::PrivateFeaturesWorker)
+              .to receive(:bulk_perform_async).with([[project.id, user.id]]).once
+            expect(TodosDestroyer::PrivateFeaturesWorker)
+              .to receive(:bulk_perform_async).with([[third_project.id, user.id]]).once
+
+            execute_service
+          end
+        end
+
+        context 'when the user has no todos in some of the projects' do
+          let_it_be(:project_with_done_todo) { create(:project, :internal, group: group) }
+          let_it_be(:project_without_todos) { create(:project, :internal, group: group) }
+
+          before_all do
+            create(:todo, :done, user: user, project: project_with_done_todo)
+            create(:todo, user: user2, project: project_without_todos)
+          end
+
+          it 'enqueues the PrivateFeaturesWorker only for the projects where the user has todos' do
+            expect(TodosDestroyer::PrivateFeaturesWorker).to receive(:bulk_perform_async)
+              .with(contain_exactly([project.id, user.id], [project_with_done_todo.id, user.id]))
+
+            execute_service
+          end
+
+          context 'when todos_private_features_only_projects_with_todos is disabled' do
+            before do
+              stub_feature_flags(todos_private_features_only_projects_with_todos: false)
+            end
+
+            it 'enqueues the PrivateFeaturesWorker for every project the user cannot access' do
+              expect(TodosDestroyer::PrivateFeaturesWorker).to receive(:bulk_perform_async).with(
+                contain_exactly(
+                  [project.id, user.id], [project_with_done_todo.id, user.id], [project_without_todos.id, user.id]
+                )
+              )
+
+              execute_service
+            end
+          end
+
+          context 'when todos_private_features_only_unauthorized_projects is disabled' do
+            where(:todos_private_features_only_projects_with_todos) { [true, false] }
+
+            with_them do
+              before do
+                stub_feature_flags(
+                  todos_private_features_only_unauthorized_projects: false,
+                  todos_private_features_only_projects_with_todos: todos_private_features_only_projects_with_todos
+                )
+              end
+
+              it 'enqueues the PrivateFeaturesWorker for every project', :aggregate_failures do
+                [project, project_with_done_todo, project_without_todos].each do |expected_project|
+                  expect(TodosDestroyer::PrivateFeaturesWorker)
+                    .to receive(:perform_async).with(expected_project.id, user.id)
+                end
+
+                execute_service
+              end
+            end
+          end
+        end
+
+        context 'when todos_private_features_only_unauthorized_projects is disabled' do
+          before_all do
+            project.add_guest(user)
+          end
+
+          before do
+            stub_feature_flags(todos_private_features_only_unauthorized_projects: false)
+          end
+
+          it 'enqueues the PrivateFeaturesWorker for every project' do
+            expect(TodosDestroyer::PrivateFeaturesWorker)
+              .to receive(:perform_async).with(project.id, user.id)
+
+            execute_service
+          end
+        end
+
+        context 'for access permissions' do
           where(:group_access, :project_access, :method_name) do
             [
               [nil,       nil,       :removes_confidential_issues_and_internal_notes_todos],

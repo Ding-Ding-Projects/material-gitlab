@@ -2,7 +2,7 @@
 stage: Verify
 group: Pipeline Authoring
 info: To determine the technical writer assigned to the Stage/Group associated with this page,
-  see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+  see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 특정 작업에 dotenv 변수 전달
 description: dotenv 보고서를 사용하여 파이프라인의 작업 간에 환경 변수를 전달합니다.
 ---

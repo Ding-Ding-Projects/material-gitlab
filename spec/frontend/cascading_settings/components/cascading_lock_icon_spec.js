@@ -1,8 +1,9 @@
 import { shallowMount } from '@vue/test-utils';
 import { GlIcon } from '@gitlab/ui';
 import { nextTick } from 'vue';
+import { mountExtended } from 'helpers/vue_test_utils_helper';
 import CascadingLockIcon from '~/namespaces/cascading_settings/components/cascading_lock_icon.vue';
-import LockTooltip from '~/namespaces/cascading_settings/components/lock_tooltip.vue';
+import LockPopover from '~/namespaces/cascading_settings/components/lock_popover.vue';
 
 describe('CascadingLockIcon', () => {
   let wrapper;
@@ -17,7 +18,7 @@ describe('CascadingLockIcon', () => {
     });
   };
 
-  const findLockTooltip = () => wrapper.findComponent(LockTooltip);
+  const findLockPopover = () => wrapper.findComponent(LockPopover);
   const findIcon = () => wrapper.findComponent(GlIcon);
 
   beforeEach(() => {
@@ -32,30 +33,63 @@ describe('CascadingLockIcon', () => {
     wrapper = createComponent();
     expect(findIcon().props()).toMatchObject({
       name: 'lock',
-      ariaLabel: 'Lock tooltip icon',
+      size: 16,
     });
   });
 
-  it('does not render LockTooltip when targetElement is null', () => {
-    wrapper = createComponent();
-    expect(findLockTooltip().exists()).toBe(false);
+  describe('accessible name', () => {
+    const mountWithLabel = (props = {}) =>
+      mountExtended(CascadingLockIcon, {
+        attachTo: document.body,
+        propsData: {
+          isLockedByApplicationSettings: false,
+          isLockedByGroupAncestor: false,
+          ...props,
+        },
+      });
+
+    it('names the button with the default label', () => {
+      wrapper = mountWithLabel();
+
+      expect(wrapper.findByRole('button', { name: 'This setting is locked' }).exists()).toBe(true);
+    });
+
+    it('names the button with the provided label', () => {
+      wrapper = mountWithLabel({ ariaLabel: 'Agent Platform is locked' });
+
+      expect(wrapper.findByRole('button', { name: 'Agent Platform is locked' }).exists()).toBe(
+        true,
+      );
+    });
   });
 
-  it('renders LockTooltip after mounting', async () => {
+  it('renders the icon at the requested size', () => {
+    wrapper = createComponent({ iconSize: 12 });
+    expect(findIcon().props('size')).toBe(12);
+  });
+
+  describe('when targetElement is null', () => {
+    it('does not render LockPopover', () => {
+      wrapper = createComponent();
+      expect(findLockPopover().exists()).toBe(false);
+    });
+  });
+
+  it('renders LockPopover after mounting', async () => {
     wrapper = createComponent();
     await nextTick();
     await nextTick();
-    expect(findLockTooltip().exists()).toBe(true);
+    expect(findLockPopover().exists()).toBe(true);
   });
 
   it('sets targetElement after mounting', async () => {
     wrapper = createComponent();
     await nextTick();
     await nextTick();
-    expect(findLockTooltip().props().targetElement).not.toBeNull();
+    expect(findLockPopover().props().targetElement).not.toBeNull();
   });
 
-  it('passes correct props to LockTooltip', async () => {
+  it('passes correct props to LockPopover', async () => {
     const ancestorNamespace = { path: '/test', fullName: 'Test' };
     wrapper = createComponent({
       ancestorNamespace,
@@ -66,7 +100,7 @@ describe('CascadingLockIcon', () => {
     await nextTick();
     await nextTick();
 
-    expect(findLockTooltip().props()).toMatchObject({
+    expect(findLockPopover().props()).toMatchObject({
       ancestorNamespace,
       isLockedByAdmin: true,
       isLockedByGroupAncestor: true,
@@ -84,15 +118,9 @@ describe('CascadingLockIcon', () => {
     // Invalid prop
     createComponent({ ancestorNamespace: { path: '/test' } });
 
-    const includesValidatorError = (spy) =>
-      spy.mock.calls[0]?.[0].includes(
-        '[Vue warn]: Invalid prop: custom validator check failed for prop "ancestorNamespace".',
-      );
-
-    const failsInVue2 = includesValidatorError(consoleErrorSpy);
-    const failsInVue3 = includesValidatorError(consoleWarnSpy);
-
-    expect(failsInVue2 || failsInVue3).toBe(true);
+    expect(consoleWarnSpy.mock.calls[0]?.[0]).toContain(
+      '[Vue warn]: Invalid prop: custom validator check failed for prop "ancestorNamespace".',
+    );
 
     consoleErrorSpy.mockRestore();
   });

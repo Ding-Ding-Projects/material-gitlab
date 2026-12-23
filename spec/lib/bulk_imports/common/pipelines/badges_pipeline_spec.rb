@@ -22,7 +22,7 @@ RSpec.describe BulkImports::Common::Pipelines::BadgesPipeline, feature_category:
         allow(extractor).to receive(:extract).and_return(first_page, last_page)
       end
 
-      allow(subject).to receive(:set_source_objects_counter)
+      allow(pipeline).to receive(:set_source_objects_counter)
     end
 
     it 'imports a group badge' do
@@ -60,7 +60,7 @@ RSpec.describe BulkImports::Common::Pipelines::BadgesPipeline, feature_category:
 
     describe '#transform' do
       it 'return transformed badge hash' do
-        badge = subject.transform(context, badge_data)
+        badge = pipeline.transform(context, badge_data)
 
         expect(badge[:name]).to eq('badge')
         expect(badge[:link_url]).to eq(badge_data['link_url'])
@@ -70,7 +70,7 @@ RSpec.describe BulkImports::Common::Pipelines::BadgesPipeline, feature_category:
 
       context 'when data is blank' do
         it 'does nothing when the data is blank' do
-          expect(subject.transform(context, nil)).to be_nil
+          expect(pipeline.transform(context, nil)).to be_nil
         end
       end
 
@@ -78,7 +78,7 @@ RSpec.describe BulkImports::Common::Pipelines::BadgesPipeline, feature_category:
         let(:entity) { create(:bulk_import_entity, :project_entity, project: project) }
 
         it 'returns' do
-          expect(subject.transform(context, { 'name' => 'test', 'kind' => 'group' })).to be_nil
+          expect(pipeline.transform(context, { 'name' => 'test', 'kind' => 'group' })).to be_nil
         end
       end
     end

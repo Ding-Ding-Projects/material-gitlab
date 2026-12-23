@@ -1,6 +1,10 @@
+import { nextTick } from 'vue';
 import { mount } from '@vue/test-utils';
+import { setLanguage } from 'helpers/locale_helper';
+import locale from '~/locale';
 import AwardsList from '~/vue_shared/components/awards_list.vue';
 import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
+import { setUserSkinTone } from '~/emoji/skin_tone';
 
 const createUser = (id, name) => ({ id, name });
 const createAward = (name, user) => ({ name, user });
@@ -81,14 +85,7 @@ const TEST_AWARDS_LENGTH = [
 ].length;
 const TEST_ADD_BUTTON_CLASS = 'js-test-add-button-class';
 
-const REACTION_CONTROL_CLASSES = [
-  'btn',
-  'gl-mr-3',
-  'gl-my-2',
-  'btn-default',
-  'btn-md',
-  'gl-button',
-];
+const REACTION_CONTROL_CLASSES = ['btn', 'btn-default', 'btn-md', 'gl-button'];
 
 describe('vue_shared/components/awards_list', () => {
   let wrapper;
@@ -101,7 +98,8 @@ describe('vue_shared/components/awards_list', () => {
   ) => {
     wrapper = mount(AwardsList, { propsData: props });
   };
-  const matchingEmojiTag = (name) => expect.stringMatching(`gl-emoji data-name="${name}"`);
+  const matchingEmojiTag = (...names) =>
+    expect.stringMatching(names.map((name) => `gl-emoji data-name="${name}"`).join('.*'));
   const findAwardButtons = () => wrapper.findAllComponents('[data-testid="award-button"]');
   const findAwardsData = () =>
     findAwardButtons().wrappers.map((x) => {
@@ -217,6 +215,66 @@ describe('vue_shared/components/awards_list', () => {
     });
   });
 
+  describe('when the language is German', () => {
+    beforeEach(() => setLanguage('de'));
+    afterEach(() => setLanguage(null));
+
+    it('formats the names in the tooltip using the selected language', () => {
+      createComponent({
+        awards: [
+          createAward(EMOJI_THUMBS_UP, USERS.ada),
+          createAward(EMOJI_THUMBS_UP, USERS.leonardo),
+          createAward(EMOJI_THUMBS_UP, USERS.marie),
+        ],
+        canAwardEmoji: true,
+      });
+
+      expect(findAwardButtons().at(0).attributes('title')).toBe(
+        'Ada, Leonardo und Marie reacted with :thumbsup:',
+      );
+    });
+
+    it.each`
+      scenario                      | reactors | currentUserId | tooltipEnding
+      ${'one reactor'}              | ${1}     | ${undefined}  | ${'User 1 hat mit :thumbsup: reagiert'}
+      ${'the viewer alone'}         | ${1}     | ${1}          | ${'Du hast mit :thumbsup: reagiert'}
+      ${'the viewer and one other'} | ${2}     | ${2}          | ${'User 1 und du habt mit :thumbsup: reagiert'}
+      ${'21 reactors'}              | ${21}    | ${undefined}  | ${'und 11 weitere haben mit :thumbsup: reagiert'}
+      ${'1010 reactors'}            | ${1010}  | ${undefined}  | ${'und 1.000 weitere haben mit :thumbsup: reagiert'}
+    `('uses the translated tooltip for $scenario', ({ reactors, currentUserId, tooltipEnding }) => {
+      const domain = locale.textdomain();
+      const catalog = jest.replaceProperty(locale.options, 'locale_data', {
+        [domain]: {
+          '': { domain, lang: 'de', plural_forms: 'nplurals=2; plural=(n != 1);' },
+          you: ['du'],
+          'AwardsListSingleReactor|%{names} reacted with :%{name}:': [
+            '%{names} hat mit :%{name}: reagiert',
+          ],
+          'AwardsListViewerAndOthers|%{names} reacted with :%{name}:': [
+            '%{names} habt mit :%{name}: reagiert',
+          ],
+          'AwardsList|%{names} reacted with :%{name}:': ['%{names} haben mit :%{name}: reagiert'],
+          'AwardsList|You reacted with :%{name}:': ['Du hast mit :%{name}: reagiert'],
+          'AwardsList|%{count} more': ['%{count} weitere Person', '%{count} weitere'],
+        },
+      });
+
+      try {
+        createComponent({
+          awards: Array.from({ length: reactors }, (_, index) =>
+            createAward(EMOJI_THUMBS_UP, createUser(index + 1, `User ${index + 1}`)),
+          ),
+          canAwardEmoji: true,
+          currentUserId,
+        });
+
+        expect(findAwardButtons().at(0).attributes('title')).toContain(tooltipEnding);
+      } finally {
+        catalog.restore();
+      }
+    });
+  });
+
   describe('with no awards', () => {
     beforeEach(() => {
       createComponent({
@@ -260,6 +318,186 @@ describe('vue_shared/components/awards_list', () => {
 
       expect(buttons).toHaveLength(TEST_AWARDS_LENGTH);
       expect(buttons.wrappers.every((x) => x.classes('disabled'))).toBe(true);
+    });
+  });
+
+  describe('with no user and several skin tones of an emoji', () => {
+    beforeEach(() => {
+      createComponent({
+        awards: [
+          createAward(EMOJI_THUMBS_UP, USERS.ada),
+          createAward('thumbsup_tone1', USERS.marie),
+        ],
+        canAwardEmoji: false,
+      });
+    });
+
+    it('shows one award for the emoji', () => {
+      expect(findAwardsData()).toEqual([expect.objectContaining({ count: 2 })]);
+    });
+  });
+
+  describe('with the emoji skin tone preference', () => {
+    const EMOJI_THUMBS_UP_TONE1 = 'thumbsup_tone1';
+    const EMOJI_THUMBS_UP_TONE3 = 'thumbsup_tone3';
+    const EMOJI_THUMBS_DOWN_TONE2 = 'thumbsdown_tone2';
+    const EMOJI_OK_TONE5 = 'ok_hand_tone5';
+
+    const createComponentWithTone = (tone) => {
+      window.gon = { emoji_skin_tone: tone };
+
+      createComponent({
+        customEmojiPath: mockCustomEmojiPath,
+        awards: [
+          createAward(EMOJI_THUMBS_UP, USERS.ada),
+          createAward(EMOJI_THUMBS_UP_TONE3, USERS.root),
+          createAward(EMOJI_THUMBS_UP_TONE1, USERS.marie),
+          createAward(EMOJI_SMILE, USERS.ada),
+          createAward(EMOJI_OK_TONE5, USERS.jane),
+          createAward(EMOJI_OK, USERS.leonardo),
+          createAward(EMOJI_THUMBS_DOWN_TONE2, USERS.jane),
+        ],
+        canAwardEmoji: true,
+        currentUserId: USERS.root.id,
+      });
+    };
+
+    describe('with a medium tone', () => {
+      beforeEach(() => {
+        createComponentWithTone('medium');
+      });
+
+      it('shows one award per emoji across tones, with every tone in the pill and one tooltip line per tone', () => {
+        expect(findAwardsData()).toEqual([
+          {
+            classes: expect.arrayContaining([...REACTION_CONTROL_CLASSES, 'selected']),
+            count: 3,
+            html: matchingEmojiTag(EMOJI_THUMBS_UP, EMOJI_THUMBS_UP_TONE1, EMOJI_THUMBS_UP_TONE3),
+            title: [
+              `Ada reacted with :${EMOJI_THUMBS_UP}:`,
+              `Marie reacted with :${EMOJI_THUMBS_UP_TONE1}:`,
+              `You reacted with :${EMOJI_THUMBS_UP_TONE3}:`,
+            ].join('\n\n'),
+            emojiName: EMOJI_THUMBS_UP,
+          },
+          {
+            classes: expect.arrayContaining(REACTION_CONTROL_CLASSES),
+            count: 1,
+            html: matchingEmojiTag(EMOJI_THUMBS_DOWN_TONE2),
+            title: `Jane reacted with :${EMOJI_THUMBS_DOWN_TONE2}:`,
+            emojiName: EMOJI_THUMBS_DOWN,
+          },
+          {
+            classes: expect.arrayContaining(REACTION_CONTROL_CLASSES),
+            count: 1,
+            html: matchingEmojiTag(EMOJI_SMILE),
+            title: `Ada reacted with :${EMOJI_SMILE}:`,
+            emojiName: EMOJI_SMILE,
+          },
+          {
+            classes: expect.arrayContaining(REACTION_CONTROL_CLASSES),
+            count: 2,
+            html: matchingEmojiTag(EMOJI_OK, EMOJI_OK_TONE5),
+            title: `Leonardo reacted with :${EMOJI_OK}:\n\nJane reacted with :${EMOJI_OK_TONE5}:`,
+            emojiName: EMOJI_OK,
+          },
+        ]);
+      });
+
+      describe('when you click an award you reacted to', () => {
+        beforeEach(() => {
+          findAwardButtons().at(0).vm.$emit('click');
+        });
+
+        it('emits your own tone', () => {
+          expect(wrapper.emitted().award).toEqual([[EMOJI_THUMBS_UP_TONE3]]);
+        });
+      });
+
+      describe('when you click an award you have not reacted to', () => {
+        beforeEach(() => {
+          findAwardButtons().at(3).vm.$emit('click');
+        });
+
+        it('emits your preferred tone', () => {
+          expect(wrapper.emitted().award).toEqual([['ok_hand_tone3']]);
+        });
+      });
+
+      it('emits the plain name for an emoji without tones', () => {
+        findAwardButtons().at(2).vm.$emit('click');
+
+        expect(wrapper.emitted().award).toEqual([[EMOJI_SMILE]]);
+      });
+    });
+
+    describe('with toned default awards', () => {
+      beforeEach(() => {
+        window.gon = { emoji_skin_tone: 'medium' };
+
+        createComponent({
+          customEmojiPath: mockCustomEmojiPath,
+          awards: [createAward(EMOJI_THUMBS_UP, USERS.ada)],
+          canAwardEmoji: true,
+          currentUserId: USERS.root.id,
+          defaultAwards: [EMOJI_THUMBS_UP_TONE3, 'thumbsdown_tone3'],
+        });
+      });
+
+      it('groups a toned default with the reactions of its emoji and shows an empty default as given', () => {
+        expect(findAwardsData()).toEqual([
+          {
+            classes: expect.arrayContaining(REACTION_CONTROL_CLASSES),
+            count: 1,
+            html: matchingEmojiTag(EMOJI_THUMBS_UP),
+            title: `Ada reacted with :${EMOJI_THUMBS_UP}:`,
+            emojiName: EMOJI_THUMBS_UP,
+          },
+          {
+            classes: expect.arrayContaining(REACTION_CONTROL_CLASSES),
+            count: 0,
+            html: matchingEmojiTag('thumbsdown_tone3'),
+            title: '',
+            emojiName: EMOJI_THUMBS_DOWN,
+          },
+        ]);
+      });
+
+      describe('when the empty pill is clicked', () => {
+        beforeEach(() => {
+          findAwardButtons().at(1).vm.$emit('click');
+        });
+
+        it('emits the toned default', () => {
+          expect(wrapper.emitted('award')).toEqual([['thumbsdown_tone3']]);
+        });
+      });
+    });
+
+    describe('with the default tone', () => {
+      beforeEach(() => {
+        createComponentWithTone('default');
+      });
+
+      describe('when you click an award you have not reacted to', () => {
+        beforeEach(() => {
+          findAwardButtons().at(3).vm.$emit('click');
+        });
+
+        it('emits the plain name', () => {
+          expect(wrapper.emitted().award).toEqual([[EMOJI_OK]]);
+        });
+      });
+
+      it('emits the new tone after the preference changes on the page', async () => {
+        setUserSkinTone('medium');
+        await nextTick();
+
+        // A DOM click, because on Vue 3 the button keeps the listener of its first render.
+        await findAwardButtons().at(3).trigger('click');
+
+        expect(wrapper.emitted().award).toEqual([['ok_hand_tone3']]);
+      });
     });
   });
 

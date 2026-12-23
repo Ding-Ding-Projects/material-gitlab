@@ -19,16 +19,14 @@ export default {
     },
     // eslint-disable-next-line vue/no-unused-properties -- Overrides CE syncButtonTitle
     syncButtonTitle() {
-      if (this.isUpdating) return this.$options.i18n.updating;
-      if (this.isPullMirror && this.mirror.archived) return this.$options.i18n.archivedTooltip;
-      return this.$options.i18n.updateNow;
+      if (this.isUpdating) return s__('Mirror|Updating');
+      if (this.isPullMirror && this.mirror.archived) {
+        return s__(
+          'Mirror|This project is archived and read-only. To resume pull mirroring, unarchive the project.',
+        );
+      }
+      return s__('Mirror|Update now');
     },
-  },
-  i18n: {
-    ...CeMirrorActions.i18n,
-    archivedTooltip: s__(
-      'Mirror|This project is archived and read-only. To resume pull mirroring, unarchive the project.',
-    ),
   },
 };
 </script>

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ItemsCollection do
+RSpec.describe Gitlab::ItemsCollection, feature_category: :dependency_management do
   let(:collection) { described_class.new(items) }
   let(:items) { Array.new(42, :dependency) }
 
@@ -11,10 +11,10 @@ RSpec.describe Gitlab::ItemsCollection do
   end
 
   describe '#page' do
-    subject { collection.page(3) }
+    subject(:page) { collection.page(3) }
 
     it 'returns paginated collection' do
-      expect(subject.length).to eq(2)
+      expect(page.length).to eq(2)
     end
   end
 

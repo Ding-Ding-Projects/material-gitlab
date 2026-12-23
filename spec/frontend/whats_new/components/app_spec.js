@@ -18,21 +18,20 @@ describe('App', () => {
   const updateHelpMenuUnreadBadge = jest.fn();
 
   const createWrapper = (options = {}) => {
-    const { glFeatures = {}, shallow = false, stateOverrides = {}, props = {} } = options;
+    const { shallow = false, stateOverrides = {}, props = {} } = options;
 
     Object.assign(store, stateOverrides);
 
     const mountOptions = {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         versionDigest: 'version-digest',
         initialReadArticles: [1, 2],
         mostRecentReleaseItemsCount: 3,
         updateHelpMenuUnreadBadge,
-        placement: 'help_menu',
+        placement: 'profile_menu',
         ...props,
       },
-      ...(Object.keys(glFeatures).length > 0 && { provide: { glFeatures } }),
       ...(!shallow && {
         attachTo: document.body,
       }),
@@ -87,45 +86,50 @@ describe('App', () => {
         expect(getDrawer().exists()).toBe(true);
       });
 
-      it('dispatches openDrawer and fires view_whats_new_drawer with the placement', () => {
+      it('keeps the drawer header sticky', () => {
+        expect(getDrawer().props('headerSticky')).toBe(true);
+      });
+
+      it('dispatches openDrawer and fires open_whats_new_drawer', () => {
         expect(store.openDrawer).toHaveBeenCalledWith('version-digest');
-        expect(trackingSpy).toHaveBeenCalledWith(
-          undefined,
-          'view_whats_new_drawer',
-          expect.objectContaining({
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'open_whats_new_drawer', {
+          label: 'namespace_id',
+          value: 'namespace-840',
+          property: 'profile_menu',
+        });
+      });
+
+      describe('when placement is help_menu', () => {
+        beforeEach(() => {
+          createWrapper({
+            props: { placement: 'help_menu' },
+            stateOverrides: { open: true, features: [], fetching: false },
+          });
+        });
+
+        it('fires open_whats_new_drawer with property: help_menu', () => {
+          expect(trackingSpy).toHaveBeenCalledWith(undefined, 'open_whats_new_drawer', {
             label: 'namespace_id',
             value: 'namespace-840',
             property: 'help_menu',
-          }),
-        );
-      });
-
-      it('tracks the candidate placement when mounted with placement=profile_menu', () => {
-        createWrapper({
-          props: { placement: 'profile_menu' },
-          stateOverrides: { open: true, features: [], fetching: false },
+          });
         });
-        expect(trackingSpy).toHaveBeenCalledWith(
-          undefined,
-          'view_whats_new_drawer',
-          expect.objectContaining({
-            label: 'namespace_id',
-            value: 'namespace-840',
-            property: 'profile_menu',
-          }),
-        );
       });
 
       it('sets readArticles from initialReadArticles', () => {
         expect(store.setReadArticles).toHaveBeenCalledWith([1, 2]);
       });
 
-      it('calls updateHelpMenuUnreadBadge when readArticles is updated', async () => {
-        store.readArticles = [1, 2, 3];
+      describe('when readArticles is updated', () => {
+        beforeEach(async () => {
+          store.readArticles = [1, 2, 3];
 
-        await nextTick();
+          await nextTick();
+        });
 
-        expect(updateHelpMenuUnreadBadge).toHaveBeenCalledWith(0);
+        it('calls updateHelpMenuUnreadBadge', () => {
+          expect(updateHelpMenuUnreadBadge).toHaveBeenCalledWith(0);
+        });
       });
 
       it.each([
@@ -144,9 +148,13 @@ describe('App', () => {
         expect(getDrawer().props('open')).toBe(openState);
       });
 
-      it('renders features when provided via ajax', () => {
-        expect(store.fetchItems).toHaveBeenCalled();
-        expect(wrapper.find('[data-testid="toggle-feature-name"]').text()).toBe('Whats New Drawer');
+      describe('when provided via ajax', () => {
+        it('renders features', () => {
+          expect(store.fetchItems).toHaveBeenCalled();
+          expect(wrapper.find('[data-testid="toggle-feature-name"]').text()).toBe(
+            'Whats New Drawer',
+          );
+        });
       });
     });
 
@@ -203,74 +211,86 @@ describe('App', () => {
         });
       });
 
-      it('stops fetching when there is no next page', async () => {
-        document.body.dataset.page = 'test-page';
-        document.body.dataset.namespaceId = 'namespace-840';
+      describe('when there is no next page', () => {
+        beforeEach(async () => {
+          document.body.dataset.page = 'test-page';
+          document.body.dataset.namespaceId = 'namespace-840';
 
-        store.fetchItems.mockImplementation(() => {
-          store.pageInfo = { nextPage: null };
-          return Promise.resolve();
+          store.fetchItems.mockImplementation(() => {
+            store.pageInfo = { nextPage: null };
+            return Promise.resolve();
+          });
+
+          createWrapper({
+            stateOverrides: {
+              open: true,
+              features: [],
+              pageInfo: { nextPage: null },
+            },
+          });
+
+          await nextTick();
+          await nextTick();
         });
 
-        createWrapper({
-          stateOverrides: {
-            open: true,
-            features: [],
-            pageInfo: { nextPage: null },
-          },
+        it('stops fetching', () => {
+          expect(store.fetchItems).toHaveBeenCalledTimes(1);
         });
-
-        await nextTick();
-        await nextTick();
-
-        expect(store.fetchItems).toHaveBeenCalledTimes(1);
       });
     });
 
     describe('handleLoadMore', () => {
-      it('fetches next page when nextPage exists', async () => {
-        document.body.dataset.page = 'test-page';
-        document.body.dataset.namespaceId = 'namespace-840';
+      describe('when nextPage exists', () => {
+        beforeEach(async () => {
+          document.body.dataset.page = 'test-page';
+          document.body.dataset.namespaceId = 'namespace-840';
 
-        createWrapper({
-          stateOverrides: {
-            open: true,
-            features: [{ name: 'Feature', documentation_link: 'www.url.com', release: 3.11 }],
-            pageInfo: { nextPage: 2 },
-          },
+          createWrapper({
+            stateOverrides: {
+              open: true,
+              features: [{ name: 'Feature', documentation_link: 'www.url.com', release: 3.11 }],
+              pageInfo: { nextPage: 2 },
+            },
+          });
+
+          await nextTick();
+
+          store.fetchItems.mockClear();
+
+          wrapper.findComponent({ name: 'OtherUpdates' }).vm.$emit('load-more');
         });
 
-        await nextTick();
-
-        store.fetchItems.mockClear();
-
-        wrapper.findComponent({ name: 'OtherUpdates' }).vm.$emit('load-more');
-
-        expect(store.fetchItems).toHaveBeenCalledWith({
-          page: 2,
-          versionDigest: 'version-digest',
+        it('fetches next page', () => {
+          expect(store.fetchItems).toHaveBeenCalledWith({
+            page: 2,
+            versionDigest: 'version-digest',
+          });
         });
       });
 
-      it('does not fetch when nextPage is null', async () => {
-        document.body.dataset.page = 'test-page';
-        document.body.dataset.namespaceId = 'namespace-840';
+      describe('when nextPage is null', () => {
+        beforeEach(async () => {
+          document.body.dataset.page = 'test-page';
+          document.body.dataset.namespaceId = 'namespace-840';
 
-        createWrapper({
-          stateOverrides: {
-            open: true,
-            features: [{ name: 'Feature', documentation_link: 'www.url.com', release: 3.11 }],
-            pageInfo: { nextPage: null },
-          },
+          createWrapper({
+            stateOverrides: {
+              open: true,
+              features: [{ name: 'Feature', documentation_link: 'www.url.com', release: 3.11 }],
+              pageInfo: { nextPage: null },
+            },
+          });
+
+          await nextTick();
+
+          store.fetchItems.mockClear();
+
+          wrapper.findComponent({ name: 'OtherUpdates' }).vm.$emit('load-more');
         });
 
-        await nextTick();
-
-        store.fetchItems.mockClear();
-
-        wrapper.findComponent({ name: 'OtherUpdates' }).vm.$emit('load-more');
-
-        expect(store.fetchItems).not.toHaveBeenCalled();
+        it('does not fetch', () => {
+          expect(store.fetchItems).not.toHaveBeenCalled();
+        });
       });
     });
   });

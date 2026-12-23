@@ -86,35 +86,52 @@ describe('ScannerStatusIcon', () => {
       expect(findIcon().classes()).toContain('gl-text-danger');
     });
 
-    it.each([
+    describe.each([
       ['warning', GROUP_STATUS_WARNING],
       ['failed', GROUP_STATUS_FAILED],
       ['stale', GROUP_STATUS_STALE],
       ['not enabled', GROUP_STATUS_NOT_ENABLED],
-    ])(
-      'does not combine when the profile status is %s (already conveys a scan concern or a non-healthy state)',
-      (_, profileStatus) => {
+    ])('when the profile status is %s', (_, profileStatus) => {
+      beforeEach(() => {
         createComponent({ status: GROUP_STATUS_FAILED, profileStatus });
-        expect(findStatusText().text().trim()).toBe('Failed');
-      },
-    );
+      });
 
-    it('renders the plain "Failed" label when no profile status is provided', () => {
-      createComponent({ status: GROUP_STATUS_FAILED });
-      expect(findStatusText().text().trim()).toBe('Failed');
+      it('does not combine (already conveys a scan concern or a non-healthy state)', () => {
+        expect(findStatusText().text().trim()).toBe('Failed');
+      });
+    });
+
+    describe('when no profile status is provided', () => {
+      beforeEach(() => {
+        createComponent({ status: GROUP_STATUS_FAILED });
+      });
+
+      it('renders the plain "Failed" label', () => {
+        expect(findStatusText().text().trim()).toBe('Failed');
+      });
     });
   });
 
   describe('render scanner status details', () => {
     describe('enabled status', () => {
-      it('shows consecutive success count when available', () => {
-        createComponent({ status: GROUP_STATUS_ENABLED, consecutiveSuccessCount: 3 });
-        expect(findDetailText().text()).toContain('3');
+      describe('when consecutiveSuccessCount is available', () => {
+        beforeEach(() => {
+          createComponent({ status: GROUP_STATUS_ENABLED, consecutiveSuccessCount: 3 });
+        });
+
+        it('shows consecutive success count', () => {
+          expect(findDetailText().text()).toContain('3');
+        });
       });
 
-      it('shows nothing when consecutiveSuccessCount is not available', () => {
-        createComponent({ status: GROUP_STATUS_ENABLED });
-        expect(findDetailText().text().trim()).toBe('');
+      describe('when consecutiveSuccessCount is not available', () => {
+        beforeEach(() => {
+          createComponent({ status: GROUP_STATUS_ENABLED });
+        });
+
+        it('shows nothing', () => {
+          expect(findDetailText().text().trim()).toBe('');
+        });
       });
     });
 
@@ -126,27 +143,90 @@ describe('ScannerStatusIcon', () => {
     });
 
     describe('active status', () => {
-      it('shows consecutive success count when available', () => {
-        createComponent({ status: SCAN_PROFILE_SCANNER_HEALTH_ACTIVE, consecutiveSuccessCount: 5 });
-        expect(findDetailText().text()).toContain('5');
+      describe('when consecutiveSuccessCount is available', () => {
+        beforeEach(() => {
+          createComponent({
+            status: SCAN_PROFILE_SCANNER_HEALTH_ACTIVE,
+            consecutiveSuccessCount: 5,
+          });
+        });
+
+        it('shows consecutive success count', () => {
+          expect(findDetailText().text().trim()).toBe('Last 5 scans successful');
+        });
       });
 
-      it('shows nothing when consecutiveSuccessCount is zero', () => {
-        createComponent({ status: SCAN_PROFILE_SCANNER_HEALTH_ACTIVE, consecutiveSuccessCount: 0 });
-        expect(findDetailText().text().trim()).toBe('');
+      describe('when only the last scan succeeded', () => {
+        beforeEach(() => {
+          createComponent({
+            status: SCAN_PROFILE_SCANNER_HEALTH_ACTIVE,
+            consecutiveSuccessCount: 1,
+          });
+        });
+
+        it('shows a message without the count', () => {
+          expect(findDetailText().text().trim()).toBe('Last scan successful');
+        });
+      });
+
+      describe('when consecutiveSuccessCount is zero', () => {
+        beforeEach(() => {
+          createComponent({
+            status: SCAN_PROFILE_SCANNER_HEALTH_ACTIVE,
+            consecutiveSuccessCount: 0,
+          });
+        });
+
+        it('shows nothing', () => {
+          expect(findDetailText().text().trim()).toBe('');
+        });
       });
     });
 
     describe('failed status', () => {
-      it('shows consecutive failure count when available', () => {
-        createComponent({ status: SCAN_PROFILE_SCANNER_HEALTH_FAILED, consecutiveFailureCount: 2 });
-        expect(findDetailText().text()).toContain('2');
+      describe('when consecutiveFailureCount is available', () => {
+        beforeEach(() => {
+          createComponent({
+            status: SCAN_PROFILE_SCANNER_HEALTH_FAILED,
+            consecutiveFailureCount: 2,
+          });
+        });
+
+        it('shows consecutive failure count', () => {
+          expect(findDetailText().text().trim()).toBe('Last 2 scans failed');
+        });
       });
 
-      it('shows nothing when consecutiveFailureCount is not available', () => {
-        createComponent({ status: SCAN_PROFILE_SCANNER_HEALTH_FAILED });
-        expect(findDetailText().text().trim()).toBe('');
+      describe('when only the last scan failed', () => {
+        beforeEach(() => {
+          createComponent({
+            status: SCAN_PROFILE_SCANNER_HEALTH_FAILED,
+            consecutiveFailureCount: 1,
+          });
+        });
+
+        it('shows a message without the count', () => {
+          expect(findDetailText().text().trim()).toBe('Last scan failed');
+        });
       });
+
+      describe('when consecutiveFailureCount is not available', () => {
+        beforeEach(() => {
+          createComponent({ status: SCAN_PROFILE_SCANNER_HEALTH_FAILED });
+        });
+
+        it('shows nothing', () => {
+          expect(findDetailText().text().trim()).toBe('');
+        });
+      });
+    });
+  });
+
+  describe('detail override', () => {
+    it('shows the given detail instead of the status detail', () => {
+      createComponent({ status: SCAN_PROFILE_SCANNER_HEALTH_PENDING, detail: 'Custom detail' });
+
+      expect(findDetailText().text()).toBe('Custom detail');
     });
   });
 });

@@ -111,9 +111,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Job, feature_category: :pipeline_compo
 
   describe 'validations' do
     before do
-      Gitlab::Ci::Config::FeatureFlags.with_actor(nil) do
-        entry.compose!
-      end
+      entry.compose!
     end
 
     context 'when entry config value is correct' do
@@ -368,6 +366,68 @@ RSpec.describe Gitlab::Ci::Config::Entry::Job, feature_category: :pipeline_compo
           expect(entry).not_to be_valid
           expect(entry.errors).to include 'job extends should be an array of strings or a string'
         end
+      end
+
+      context 'when description is specified' do
+        let(:config) { { script: 'echo', description: 'Unit tests' } }
+
+        it { expect(entry).to be_valid }
+
+        it 'is part of the entry value' do
+          expect(entry.value).to include(description: 'Unit tests')
+        end
+
+        it 'does not override the entry description metadata' do
+          entry.description = 'Job entry description'
+
+          expect(entry.description).to eq('Job entry description')
+        end
+      end
+
+      context 'when description is not specified' do
+        let(:config) { { script: 'echo' } }
+
+        it 'is not part of the entry value' do
+          expect(entry.value).not_to have_key(:description)
+        end
+      end
+
+      context 'when description is blank' do
+        ['', '   '].each do |blank_description|
+          context "with #{blank_description.inspect}" do
+            let(:config) { { script: 'echo', description: blank_description } }
+
+            it { expect(entry).to be_valid }
+
+            it 'is not part of the entry value' do
+              expect(entry.value).not_to have_key(:description)
+            end
+          end
+        end
+      end
+
+      context 'when description is not a string' do
+        let(:config) { { script: 'echo', description: 123 } }
+
+        it 'returns error about wrong value type' do
+          expect(entry).not_to be_valid
+          expect(entry.errors).to include 'job job description should be a string'
+        end
+      end
+
+      context 'when description is longer than 128 characters' do
+        let(:config) { { script: 'echo', description: 'a' * 129 } }
+
+        it 'returns error about the length' do
+          expect(entry).not_to be_valid
+          expect(entry.errors).to include 'job job description is too long (maximum is 128 characters)'
+        end
+      end
+
+      context 'when description is exactly 128 characters' do
+        let(:config) { { script: 'echo', description: 'a' * 128 } }
+
+        it { expect(entry).to be_valid }
       end
 
       context 'when parallel value is not correct' do
@@ -964,15 +1024,15 @@ RSpec.describe Gitlab::Ci::Config::Entry::Job, feature_category: :pipeline_compo
 
   describe '#compose!' do
     let(:specified) do
-      double('specified', 'specified?' => true, value: 'specified')
+      instance_double(Gitlab::Config::Entry::Node, 'specified?' => true, value: 'specified')
     end
 
-    let(:unspecified) { double('unspecified', 'specified?' => false) }
-    let(:default) { double('default', '[]' => unspecified) }
-    let(:workflow) { double('workflow', 'has_rules?' => false) }
+    let(:unspecified) { instance_double(Gitlab::Config::Entry::Node, 'specified?' => false) }
+    let(:default) { instance_double(Gitlab::Ci::Config::Entry::Default, '[]' => unspecified) }
+    let(:workflow) { instance_double(Gitlab::Ci::Config::Entry::Workflow, 'has_rules?' => false) }
 
     let(:deps) do
-      double('deps',
+      instance_double(Gitlab::Ci::Config::Entry::Root,
         'default_entry' => default,
         'workflow_entry' => workflow)
     end
@@ -989,11 +1049,13 @@ RSpec.describe Gitlab::Ci::Config::Entry::Job, feature_category: :pipeline_compo
       it 'overrides default config' do
         expect(entry[:image].value).to eq(name: 'some_image')
         expect(entry[:cache].value).to match_array([
-          key: 'test',
-          policy: 'pull-push',
-          when: 'on_success',
-          unprotect: false,
-          fallback_keys: []
+          {
+            key: 'test',
+            policy: 'pull-push',
+            when: 'on_success',
+            unprotect: false,
+            fallback_keys: []
+          }
         ])
       end
     end
@@ -1010,11 +1072,13 @@ RSpec.describe Gitlab::Ci::Config::Entry::Job, feature_category: :pipeline_compo
       it 'uses config from default entry' do
         expect(entry[:image].value).to eq 'specified'
         expect(entry[:cache].value).to match_array([
-          key: 'test',
-          policy: 'pull-push',
-          when: 'on_success',
-          unprotect: false,
-          fallback_keys: []
+          {
+            key: 'test',
+            policy: 'pull-push',
+            when: 'on_success',
+            unprotect: false,
+            fallback_keys: []
+          }
         ])
       end
     end

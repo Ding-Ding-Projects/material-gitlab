@@ -21,7 +21,7 @@ RSpec.describe 'User searches for users', :js, :clean_gitlab_redis_rate_limiting
     submit_dashboard_search('')
 
     within_testid('search-filter') do
-      expect(page).to have_selector('[data-testid="nav-item"]', minimum: 5)
+      expect(page).to have_css('[data-testid="nav-item"]', minimum: 5)
     end
   end
 
@@ -40,12 +40,7 @@ RSpec.describe 'User searches for users', :js, :clean_gitlab_redis_rate_limiting
   end
 
   context 'when on the project page' do
-    let_it_be_with_reload(:project) { create(:project) }
-
-    before do
-      project.add_developer(user1)
-      project.add_developer(user2)
-    end
+    let_it_be_with_reload(:project) { create(:project, developers: [user1, user2]) }
 
     it 'finds the user belonging to the project' do
       visit project_path(project)
@@ -57,11 +52,11 @@ RSpec.describe 'User searches for users', :js, :clean_gitlab_redis_rate_limiting
         expect(page).to have_content('Gob Bluth')
         expect(page).to have_content('@gob_bluth')
 
-        expect(page).not_to have_content('Michael Bluth')
-        expect(page).not_to have_content('@michael_bluth')
+        expect(page).to have_no_content('Michael Bluth')
+        expect(page).to have_no_content('@michael_bluth')
 
-        expect(page).not_to have_content('George Oscar Bluth')
-        expect(page).not_to have_content('@gob_2018')
+        expect(page).to have_no_content('George Oscar Bluth')
+        expect(page).to have_no_content('@gob_2018')
       end
     end
   end
@@ -84,11 +79,11 @@ RSpec.describe 'User searches for users', :js, :clean_gitlab_redis_rate_limiting
         expect(page).to have_content('Gob Bluth')
         expect(page).to have_content('@gob_bluth')
 
-        expect(page).not_to have_content('Michael Bluth')
-        expect(page).not_to have_content('@michael_bluth')
+        expect(page).to have_no_content('Michael Bluth')
+        expect(page).to have_no_content('@michael_bluth')
 
-        expect(page).not_to have_content('George Oscar Bluth')
-        expect(page).not_to have_content('@gob_2018')
+        expect(page).to have_no_content('George Oscar Bluth')
+        expect(page).to have_no_content('@gob_2018')
       end
     end
   end

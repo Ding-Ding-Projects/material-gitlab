@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pagesの設定
 ---
 
@@ -235,7 +235,7 @@ Pagesは、いくつかの異なるURLを介してこれらの各ファイルに
 - GitLab 16.1で`FF_CONFIGURABLE_ROOT_DIR` Pagesフラグとともに[導入](https://gitlab.com/gitlab-org/gitlab-pages/-/merge_requests/859)されました。デフォルトでは無効になっています。
 - GitLab 16.1の[GitLab.comで有効になりました](https://gitlab.com/gitlab-org/gitlab-pages/-/issues/1073)。
 - GitLab 16.2の[GitLab Self-Managedで有効](https://gitlab.com/gitlab-org/gitlab-pages/-/merge_requests/890)になりました。
-- GitLab 17.9で、`publish`プロパティに渡す際に変数を利用できるように[変更されました](https://gitlab.com/gitlab-org/gitlab/-/issues/500000)。
+- GitLab 17.9で、`publish`プロパティに渡す際に変数を利用できるように[変更](https://gitlab.com/gitlab-org/gitlab/-/issues/500000)されました。
 - GitLab 17.9で、`publish`プロパティが`pages`キーワードの下に[移動](https://gitlab.com/gitlab-org/gitlab/-/issues/428018)されました。
 - GitLab 17.10で、`pages.publish`パスが`artifacts:paths`に自動的に[付加](https://gitlab.com/gitlab-org/gitlab/-/issues/428018)されるようになりました。
 

@@ -43,13 +43,17 @@ describe('DatetimeRangePicker', () => {
     expect(findGlDaterangePicker().props('maxDateRange')).toBe(defaultProps.maxDateRange);
   });
 
-  it('initialises dates/times when no default dates are provided', () => {
-    createComponent();
+  describe('when no default dates are provided', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findGlDaterangePicker().props('defaultStartDate')).toBeNull();
-    expect(findGlDaterangePicker().props('defaultEndDate')).toBeNull();
-    expect(findStartTimeInput().attributes('value')).toEqual('00:00:00');
-    expect(findEndTimeInput().attributes('value')).toEqual('00:00:00');
+    it('initialises dates/times', () => {
+      expect(findGlDaterangePicker().props('defaultStartDate')).toBeNull();
+      expect(findGlDaterangePicker().props('defaultEndDate')).toBeNull();
+      expect(findStartTimeInput().attributes('value')).toEqual('00:00:00');
+      expect(findEndTimeInput().attributes('value')).toEqual('00:00:00');
+    });
   });
 
   it('initialises dates/times based on default start/end date', () => {
@@ -128,6 +132,13 @@ describe('DatetimeRangePicker', () => {
     await findEndTimeInput().vm.$emit('blur');
 
     expect(wrapper.emitted().input).toBeUndefined();
+  });
+
+  it('labels the time inputs for screen readers', () => {
+    createComponent(defaultProps);
+
+    expect(findStartTimeInput().attributes('aria-label')).toBe('Start time');
+    expect(findEndTimeInput().attributes('aria-label')).toBe('End time');
   });
 
   it('sets the state props of the underlying components', () => {

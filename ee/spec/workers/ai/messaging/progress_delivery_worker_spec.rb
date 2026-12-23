@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Messaging::ProgressDeliveryWorker, feature_category: :duo_agent_platform do
+RSpec.describe Ai::Messaging::ProgressDeliveryWorker, feature_category: :runner_execution do
   let_it_be_with_reload(:workflow) do
     create(:duo_workflows_workflow,
       messaging_callback_context: { 'adapter' => 'slack', 'team_id' => 'T1', 'channel_id' => 'C1' })
@@ -26,27 +26,27 @@ RSpec.describe Ai::Messaging::ProgressDeliveryWorker, feature_category: :duo_age
     it 'delivers the delta to the adapter and advances the cursor', :aggregate_failures do
       described_class.new.perform(workflow.id)
 
-      expect(adapter).to have_received(:on_progress) do |delta:, callback_context:|
+      expect(adapter).to have_received(:on_progress) do |delta:, callback_context:, **hook_args|
         expect(delta.messages.map { |m| m['message_id'] }).to eq(%w[a])
         expect(callback_context['adapter']).to eq('slack')
+        expect(hook_args[:workflow]).to eq(workflow)
       end
 
       expect(workflow.reload.messaging_callback_context['progress_cursor'])
         .to eq({ 'thread_ts' => '001', 'message_id' => 'a' })
     end
 
-    it 'persists status_ts set by the adapter so the next tick edits in place instead of posting a duplicate',
+    it 'does not write back the status_ts it read, so a newer value from another writer survives',
       :aggregate_failures do
-      # Mimic the real adapter: on_progress posts the first message and records
-      # its ts on the callback context so subsequent ticks edit the same message.
       allow(adapter).to receive(:on_progress) do |callback_context:, **|
-        callback_context['status_ts'] = '9999.0001'
+        workflow.merge_messaging_callback_context!('status_ts' => 'newer')
+        callback_context['status_ts'] = 'stale'
       end
 
       described_class.new.perform(workflow.id)
 
       context = workflow.reload.messaging_callback_context
-      expect(context['status_ts']).to eq('9999.0001')
+      expect(context['status_ts']).to eq('newer')
       expect(context['progress_cursor']).to eq({ 'thread_ts' => '001', 'message_id' => 'a' })
     end
 
@@ -75,6 +75,35 @@ RSpec.describe Ai::Messaging::ProgressDeliveryWorker, feature_category: :duo_age
       allow_next_found_instance_of(Ai::DuoWorkflows::Workflow) do |instance|
         allow(instance).to receive(:status_terminal?).and_return(true)
       end
+
+      described_class.new.perform(workflow.id)
+
+      expect(adapter).not_to have_received(:on_progress)
+    end
+
+    # The turn's answer may not be claimed yet, so delivered_at alone would let a late tick through.
+    it 'is a no-op once the session rests idle' do
+      allow_next_found_instance_of(Ai::DuoWorkflows::Workflow) do |instance|
+        allow(instance).to receive(:idle?).and_return(true)
+      end
+
+      described_class.new.perform(workflow.id)
+
+      expect(adapter).not_to have_received(:on_progress)
+    end
+
+    it 'is a no-op once the turn the callback context answers ended' do
+      workflow.merge_messaging_callback_context!('final_checkpoint_thread_ts' => 'ts-1')
+
+      described_class.new.perform(workflow.id)
+
+      expect(adapter).not_to have_received(:on_progress)
+    end
+
+    # A chat turn ends at :input_required, which is not terminal, so the claim is
+    # the only thing stopping a trailing tick rendering over the delivered answer.
+    it 'is a no-op once the outcome has been delivered' do
+      workflow.merge_messaging_callback_context!('delivered_at' => Time.current.utc.iso8601)
 
       described_class.new.perform(workflow.id)
 

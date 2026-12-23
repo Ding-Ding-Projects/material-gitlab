@@ -6,7 +6,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
   describe '#related_issues' do
     subject(:related_issues) { merge_request.related_issues(user) }
 
-    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project) }
     let_it_be(:user) { create(:user, guest_of: project) }
     let_it_be(:group) { create(:group) }
 

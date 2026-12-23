@@ -168,8 +168,8 @@ RSpec.describe Security::ScanExecutionProjectSchedule, feature_category: :securi
     end
 
     describe '#time_window_seconds' do
-      it 'is an alias for time_window' do
-        allow(policy_rule_schedule).to receive(:time_window).and_return(3600)
+      it 'delegates to policy_rule_schedule' do
+        allow(policy_rule_schedule).to receive(:time_window_seconds).and_return(3600)
         expect(schedule.time_window_seconds).to eq(3600)
       end
     end

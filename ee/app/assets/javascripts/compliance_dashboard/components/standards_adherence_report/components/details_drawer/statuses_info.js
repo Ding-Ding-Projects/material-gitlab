@@ -1,5 +1,11 @@
 import { __, s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
+import {
+  editProjectPath,
+  projectSettingsCiCdPath,
+  projectSettingsMergeRequestsPath,
+  projectSettingsRepositoryPath,
+} from '~/lib/utils/path_helpers/project';
 import { PROMO_URL } from '~/constants';
 
 export const statusesInfo = {
@@ -25,7 +31,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Ensures that merge requests require at least one approval before merging.',
     ),
-    projectSettingsPath: '/-/settings/merge_requests',
+    projectSettingsPath: projectSettingsMergeRequestsPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Configure approval requirements'),
@@ -43,7 +49,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Ensures that merge requests require at least two approvals before merging.',
     ),
-    projectSettingsPath: '/-/settings/merge_requests',
+    projectSettingsPath: projectSettingsMergeRequestsPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Configure approval requirements'),
@@ -61,7 +67,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Ensures that the author of a merge request cannot approve their own changes.',
     ),
-    projectSettingsPath: '/-/settings/merge_requests',
+    projectSettingsPath: projectSettingsMergeRequestsPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Prevent author approvals'),
@@ -79,7 +85,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Prevents users who have committed to a merge request from approving it.',
     ),
-    projectSettingsPath: '/-/settings/merge_requests',
+    projectSettingsPath: projectSettingsMergeRequestsPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Prevent committer approvals'),
@@ -97,7 +103,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Ensures projects are not set to internal visibility.',
     ),
-    projectSettingsPath: '/-/edit',
+    projectSettingsPath: editProjectPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Update project visibility'),
@@ -110,12 +116,30 @@ export const statusesInfo = {
       },
     ],
   },
+  default_branch_name_matches: {
+    title: s__('ComplianceStandardsAdherence|Default branch name matches'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures the project default branch name matches the name set in the compliance framework.',
+    ),
+    projectSettingsPath: projectSettingsRepositoryPath,
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Set the default branch'),
+        description: s__(
+          'ComplianceStandardsAdherence|Set the project default branch to the name required by the compliance framework.',
+        ),
+        linkTitle: __('Default branch'),
+        ultimate: false,
+        link: helpPagePath('user/project/repository/branches/default.md'),
+      },
+    ],
+  },
   default_branch_protected: {
     title: s__('ComplianceStandardsAdherence|Default branch protected'),
     description: s__(
       'ComplianceStandardsAdherence|Ensures the default branch has protection rules enabled.',
     ),
-    projectSettingsPath: '/-/settings/repository',
+    projectSettingsPath: projectSettingsRepositoryPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Set up branch protection'),
@@ -282,20 +306,24 @@ export const statusesInfo = {
     ],
   },
   code_changes_requires_code_owners: {
-    title: s__('ComplianceStandardsAdherence|Code changes require code owners'),
+    title: s__('ComplianceStandardsAdherence|Default branch requires code owner approval'),
     description: s__(
-      'ComplianceStandardsAdherence|Ensures code changes require approval from code owners.',
+      'ComplianceStandardsAdherence|Ensures that the default branch matches a protected branch rule that requires approval from code owners.',
     ),
-    projectSettingsPath: '/-/settings/repository',
+    projectSettingsPath: projectSettingsRepositoryPath,
     fixes: [
       {
-        title: s__('ComplianceStandardsAdherence|Set up code owners'),
-        description: s__(
-          'ComplianceStandardsAdherence|Configure code owners to ensure appropriate review of specific code sections.',
+        title: s__(
+          'ComplianceStandardsAdherence|Require code owner approval on the default branch',
         ),
-        linkTitle: __('Code owners'),
+        description: s__(
+          'ComplianceStandardsAdherence|In the protected branch rule for the default branch, require approval from code owners.',
+        ),
+        linkTitle: __('Protected branches'),
         ultimate: false,
-        link: helpPagePath('user/project/codeowners/_index.md'),
+        link: helpPagePath('user/project/repository/branches/protected.md', {
+          anchor: 'require-code-owner-approval',
+        }),
       },
     ],
   },
@@ -304,7 +332,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Ensures approvals are reset when new commits are pushed to the merge request.',
     ),
-    projectSettingsPath: '/-/settings/merge_requests',
+    projectSettingsPath: projectSettingsMergeRequestsPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Enable reset approvals on push'),
@@ -392,7 +420,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Restricts who can push to or merge into protected branches.',
     ),
-    projectSettingsPath: '/-/settings/repository',
+    projectSettingsPath: projectSettingsRepositoryPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Configure access restrictions'),
@@ -408,7 +436,7 @@ export const statusesInfo = {
   force_push_disabled: {
     title: s__('ComplianceStandardsAdherence|Force push disabled'),
     description: s__('ComplianceStandardsAdherence|Prevents force pushing to repositories.'),
-    projectSettingsPath: '/-/settings/repository',
+    projectSettingsPath: projectSettingsRepositoryPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Disable force pushing'),
@@ -460,7 +488,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Ensures issue tracking functionality is enabled for the project.',
     ),
-    projectSettingsPath: '/-/edit',
+    projectSettingsPath: editProjectPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Enable issue tracking'),
@@ -761,7 +789,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Ensures push protection is enabled for sensitive files.',
     ),
-    projectSettingsPath: '/-/settings/repository',
+    projectSettingsPath: projectSettingsRepositoryPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Enable push protection'),
@@ -932,7 +960,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|User-defined CI/CD variables restricted to maintainers.',
     ),
-    projectSettingsPath: '/-/settings/ci_cd',
+    projectSettingsPath: projectSettingsCiCdPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Restrict variable creation'),
@@ -946,9 +974,9 @@ export const statusesInfo = {
     ],
   },
   merge_requests_require_code_owner_approval: {
-    title: s__('ComplianceStandardsAdherence|Merge requests require code owner approval'),
+    title: s__('ComplianceStandardsAdherence|Any protected branch requires code owner approval'),
     description: s__(
-      'ComplianceStandardsAdherence|Ensures merge requests require approval from code owners.',
+      'ComplianceStandardsAdherence|Ensures that at least one project-level protected branch rule requires approval from code owners. Does not check the default branch specifically.',
     ),
     fixes: [
       {
@@ -967,7 +995,7 @@ export const statusesInfo = {
     description: s__(
       'ComplianceStandardsAdherence|Ensures CI/CD job token scope restrictions are enabled.',
     ),
-    projectSettingsPath: '/-/settings/ci_cd',
+    projectSettingsPath: projectSettingsCiCdPath,
     fixes: [
       {
         title: s__('ComplianceStandardsAdherence|Configure job token scope'),
@@ -998,17 +1026,19 @@ export const statusesInfo = {
     ],
   },
   code_owner_approval_required: {
-    title: s__('ComplianceStandardsAdherence|Code owner approval required'),
-    description: s__('ComplianceStandardsAdherence|Ensures that code owners file is configured.'),
+    title: s__('ComplianceStandardsAdherence|CODEOWNERS file exists'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures that a CODEOWNERS file exists in the default branch. Does not check file contents or approval settings.',
+    ),
     fixes: [
       {
-        title: s__('ComplianceStandardsAdherence|Enforce code owner approval'),
+        title: s__('ComplianceStandardsAdherence|Create a CODEOWNERS file'),
         description: s__(
-          'ComplianceStandardsAdherence|Configure code owners to require approval for code changes.',
+          'ComplianceStandardsAdherence|Add a CODEOWNERS file to the root, docs/, or .gitlab/ directory of the default branch.',
         ),
         linkTitle: __('Code owners'),
         ultimate: false,
-        link: helpPagePath('user/project/codeowners/_index.md'),
+        link: helpPagePath('user/project/codeowners/_index.md', { anchor: 'codeowners-file' }),
       },
     ],
   },
@@ -1037,6 +1067,201 @@ export const statusesInfo = {
         linkTitle: __('Code owners'),
         ultimate: false,
         link: helpPagePath('user/project/repository/forking_workflow.md'),
+      },
+    ],
+  },
+  model_registry_access_level_configured: {
+    title: s__('ComplianceStandardsAdherence|Model registry access level configured'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures the ML model registry is restricted to project members only.',
+    ),
+    projectSettingsPath: editProjectPath,
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Restrict model registry access'),
+        description: s__(
+          'ComplianceStandardsAdherence|Set the model registry access level to private or disabled to prevent non-members from accessing model artifacts.',
+        ),
+        linkTitle: __('ML model registry'),
+        ultimate: false,
+        link: helpPagePath('user/project/ml/model_registry/_index.md'),
+      },
+    ],
+  },
+  model_experiments_access_level_configured: {
+    title: s__('ComplianceStandardsAdherence|Model experiments access level configured'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures the ML model experiments are restricted to project members only.',
+    ),
+    projectSettingsPath: editProjectPath,
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Restrict model experiments access'),
+        description: s__(
+          'ComplianceStandardsAdherence|Set the model experiments access level to private or disabled to prevent non-members from accessing experiment data.',
+        ),
+        linkTitle: __('ML model experiments'),
+        ultimate: false,
+        link: helpPagePath('user/project/ml/experiment_tracking/_index.md'),
+      },
+    ],
+  },
+  duo_agentic_flow_audit_events_streaming: {
+    title: s__('ComplianceStandardsAdherence|Duo Agentic Flow audit events streaming'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures that an active audit event streaming destination at the group level captures GitLab Duo Agent Platform events.',
+    ),
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Configure audit event streaming'),
+        description: s__(
+          'ComplianceStandardsAdherence|Add an active streaming destination to the group. Do not exclude the group with a namespace filter, and either leave the event type filter empty or include the Duo Agent Platform event types.',
+        ),
+        linkTitle: __('Audit event streaming'),
+        ultimate: true,
+        link: helpPagePath('user/compliance/audit_event_streaming.md'),
+      },
+    ],
+  },
+  duo_agentic_flow_governance_oversight_configured: {
+    title: s__('ComplianceStandardsAdherence|Duo agentic flow governance oversight configured'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures that Duo Agent Platform flows have human oversight controls: at least one active flow trigger applies to the project, the MCP enabled setting is explicitly set at the group level, and an approval policy gates any scheduled automation or any pipeline trigger that runs on all branches.',
+    ),
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Configure a flow trigger'),
+        description: s__(
+          'ComplianceStandardsAdherence|Create at least one flow trigger for the project to register agentic activity.',
+        ),
+        linkTitle: __('Duo Agent Platform flows'),
+        ultimate: true,
+        link: helpPagePath('user/duo_agent_platform/flows/_index.md'),
+      },
+      {
+        title: s__('ComplianceStandardsAdherence|Set the MCP enabled setting at the group level'),
+        description: s__(
+          'ComplianceStandardsAdherence|Save the MCP enabled setting in the top-level group Duo settings so an explicit choice is recorded. Choosing the default value counts, but it must be saved explicitly.',
+        ),
+        linkTitle: __('Duo Agent Platform settings'),
+        ultimate: true,
+        link: helpPagePath('user/duo_agent_platform/_index.md'),
+      },
+      {
+        title: s__('ComplianceStandardsAdherence|Add an approval policy for broad-scope triggers'),
+        description: s__(
+          "ComplianceStandardsAdherence|If a scheduled automation or a pipeline trigger that runs on all branches is active, add an approval policy that requires at least one approval on every merge request to all protected branches, with no branch exceptions, no branch bypass, and no bypass for the flow's service account.",
+        ),
+        linkTitle: __('Approval policies'),
+        ultimate: true,
+        link: helpPagePath('user/application_security/policies/merge_request_approval_policies.md'),
+      },
+    ],
+  },
+  mcp_server_catalog_approved: {
+    title: s__('ComplianceStandardsAdherence|MCP server catalog approved'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures that every MCP server referenced by custom agents or the .gitlab/duo/mcp.json file has an AI Catalog entry that is not blocked for the project.',
+    ),
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Register MCP servers in the AI Catalog'),
+        description: s__(
+          'ComplianceStandardsAdherence|Add each MCP server to the AI Catalog before agents connect to it, and remove references to servers that are not in the catalog or are blocked.',
+        ),
+        linkTitle: s__('ComplianceStandardsAdherence|MCP servers in the AI Catalog'),
+        ultimate: false,
+        link: helpPagePath('user/gitlab_duo/model_context_protocol/ai_catalog_mcp_servers.md'),
+      },
+    ],
+  },
+  delete_tools_require_approval: {
+    title: s__('ComplianceStandardsAdherence|Delete tools require approval'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures no Delete-category tool in the tool governance matrix is set to Allow at any level, so destructive agent actions always require approval or are denied.',
+    ),
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Configure tool governance for delete tools'),
+        description: s__(
+          'ComplianceStandardsAdherence|Set every Delete-category tool to Ask or Deny in the tool governance matrix. Delete actions are irreversible, so they must never be set to Allow. When background tool governance is on, background flows cannot answer prompts, so set Delete-category tools to Deny for Automated DAP flows.',
+        ),
+        linkTitle: __('Agent tool governance'),
+        ultimate: false,
+        link: helpPagePath('user/ai-governance/tool-governance.md'),
+      },
+    ],
+  },
+  prompt_injection_detection_enabled: {
+    title: s__('ComplianceStandardsAdherence|Prompt injection detection enabled'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures that prompt injection protection for the top-level group is set to Interrupt, so that detected prompt injection attempts are blocked. Log only scans without blocking and does not pass. This control does not cover external agents, which are not scanned. Not applicable for projects in a personal namespace, when the Agent Platform is unavailable, or when prompt injection scanning is not available on the instance.',
+    ),
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Set prompt injection protection to Interrupt'),
+        description: s__(
+          'ComplianceStandardsAdherence|Go to the top-level group. On GitLab.com, select Settings, then GitLab Duo, then Change configuration. On GitLab Self-Managed, select Settings, then General, and expand GitLab Duo features. Set Prompt injection protection to Interrupt. You must have access to GitLab Duo Agent Platform to see this setting.',
+        ),
+        linkTitle: s__('ComplianceStandardsAdherence|Detect prompt injection attempts'),
+        ultimate: false,
+        link: helpPagePath('user/duo_agent_platform/security_threats.md', {
+          anchor: 'detect-prompt-injection-attempts',
+        }),
+      },
+    ],
+  },
+  agent_instructions_documented: {
+    title: s__('ComplianceStandardsAdherence|Agent instructions documented'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures the project documents instructions for GitLab Duo Agent Platform agents in an AGENTS.md file at the repository root and in the .gitlab/duo directory.',
+    ),
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Document agent instructions'),
+        description: s__(
+          'ComplianceStandardsAdherence|Add an AGENTS.md file with project-specific instructions to the root of the default branch, and add at least one instruction file to the .gitlab/duo directory.',
+        ),
+        linkTitle: __('Customize GitLab Duo Agent Platform'),
+        ultimate: false,
+        link: helpPagePath('user/duo_agent_platform/customize/_index.md'),
+      },
+    ],
+  },
+  agent_branch_restrictions_enforced: {
+    title: s__('ComplianceStandardsAdherence|Agent branch restrictions enforced'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures GitLab Duo Agent Platform service accounts cannot push to the default branch, a protected branch rule for duo/ branches exists, and no other protected branch allows agents to push, except duo-developer-backup/ branches.',
+    ),
+    projectSettingsPath: projectSettingsRepositoryPath,
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Configure agent branch restrictions'),
+        description: s__(
+          'ComplianceStandardsAdherence|Protect the default branch so agent service accounts cannot push to it, add a protected branch rule for duo/ branches such as duo/*, and make sure no other protected branch rule allows agents to push, except rules for duo-developer-backup/ branches.',
+        ),
+        linkTitle: __('Protected branches'),
+        ultimate: false,
+        link: helpPagePath('user/project/repository/branches/protected.md'),
+      },
+    ],
+  },
+  agent_identity_composite_enforced: {
+    title: s__('ComplianceStandardsAdherence|Agent identity composite enforced'),
+    description: s__(
+      'ComplianceStandardsAdherence|Ensures that agent actions are attributed to both a service account and the user who started them. Fails when the project has an active scheduled automation, because scheduled automations run as a service account without a user. A scheduled automation is active only while experiment and beta features, flow execution, and scheduled automations are turned on. Scheduled business logic scans from security policies and Agentic Chat in the UI and IDE are not checked. Not applicable for projects in a personal namespace, when the Agent Platform is unavailable, or when no service account with composite identity is a member of the project and no scheduled automation is active.',
+    ),
+    fixes: [
+      {
+        title: s__('ComplianceStandardsAdherence|Turn off scheduled automations'),
+        description: s__(
+          'ComplianceStandardsAdherence|Turn off scheduled automations for the project.',
+        ),
+        linkTitle: s__('ComplianceStandardsAdherence|Turn scheduled automations on or off'),
+        ultimate: false,
+        link: helpPagePath('user/duo_agent_platform/automations/_index.md', {
+          anchor: 'turn-scheduled-automations-on-or-off',
+        }),
       },
     ],
   },

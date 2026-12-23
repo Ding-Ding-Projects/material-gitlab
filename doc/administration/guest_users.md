@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Guest users
 description: Assign basic access with limited permissions as an entry-level user role.
 ---
@@ -25,7 +25,7 @@ Users with the Guest role:
   - Incident reports
   - Issues and epics
   - Licenses
-- Cannot create projects, groups, and snippets in their personal namespaces.
+- Can create groups and personal projects by default. On GitLab Self-Managed and GitLab Dedicated, an administrator can turn this off with the {{< ui text="Allow users with up to Guest role to create groups and personal projects" >}} setting.
 - Cannot modify existing data they didn't create.
 - Cannot view code in projects.
 

@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe 'pages storage check' do
+RSpec.describe 'pages storage check', feature_category: :pages do
   let(:main_error_message) { "Please enable at least one of the two Pages storage strategy (local_store or object_store) in your config/gitlab.yml." }
 
   subject(:initializer) { load Rails.root.join('config/initializers/pages_storage_check.rb') }
@@ -48,9 +48,9 @@ RSpec.describe 'pages storage check' do
 
       it 'validates pages storage configuration' do
         if raises_exception
-          expect { subject }.to raise_error(main_error_message)
+          expect { initializer }.to raise_error(main_error_message)
         else
-          expect(subject).to be_truthy
+          expect(initializer).to be_truthy
         end
       end
     end

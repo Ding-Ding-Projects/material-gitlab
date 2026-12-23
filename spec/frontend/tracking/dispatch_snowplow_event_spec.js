@@ -81,18 +81,20 @@ describe('dispatchSnowplowEvent', () => {
     expect(Sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
-  it('returns false when event is not eligible', () => {
-    isEventEligible.mockReturnValue(false);
+  describe('when the event is not eligible', () => {
+    beforeEach(() => {
+      isEventEligible.mockReturnValue(false);
+    });
 
-    const result = dispatchSnowplowEvent(category, action, {});
+    it('returns false and does not track', () => {
+      const result = dispatchSnowplowEvent(category, action, {});
 
-    expect(result).toBe(false);
-    expect(snowplowMock).not.toHaveBeenCalled();
+      expect(result).toBe(false);
+      expect(snowplowMock).not.toHaveBeenCalled();
+    });
   });
 
-  it('returns true and tracks event when event is eligible', () => {
-    isEventEligible.mockReturnValue(true);
-
+  it('returns true and tracks the event', () => {
     snowplowMock.mockImplementation(() => {});
 
     const result = dispatchSnowplowEvent(category, action, {});

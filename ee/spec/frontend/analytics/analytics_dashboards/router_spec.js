@@ -18,8 +18,7 @@ describe('Dashboards list router', () => {
   it('returns a router object', () => {
     router = createRouter(base, breadcrumbState);
 
-    // vue-router v3 and v4 store base at different locations
-    expect(router.history?.base ?? router.options.history?.base).toBe(base);
+    expect(router.options.history.base).toBe(base);
   });
 
   describe('router', () => {
@@ -35,16 +34,7 @@ describe('Dashboards list router', () => {
     `('sets component as $component.name for path "$path"', async ({ path, component, name }) => {
       breadcrumbState.name = name;
 
-      try {
-        await router.push(path);
-      } catch {
-        // intentionally blank
-        //
-        // * in Vue.js 3 we need to refresh even '/' route
-        // because we dynamically add routes and exception will not be raised
-        //
-        // * in Vue.js 2 this will trigger "redundant navigation" error and will be caught here
-      }
+      await router.push(path);
 
       const [root] = router.currentRoute.matched;
 
@@ -53,16 +43,7 @@ describe('Dashboards list router', () => {
     });
 
     it('sets the root meta attribute to true for the root route', async () => {
-      try {
-        await router.push('/');
-      } catch {
-        // intentionally blank
-        //
-        // * in Vue.js 3 we need to refresh even '/' route
-        // because we dynamically add routes and exception will not be raised
-        //
-        // * in Vue.js 2 this will trigger "redundant navigation" error and will be caught here
-      }
+      await router.push('/');
 
       expect(router.currentRoute.meta.root).toBe(true);
     });

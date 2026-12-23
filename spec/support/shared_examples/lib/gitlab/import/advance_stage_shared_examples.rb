@@ -157,8 +157,8 @@ RSpec.shared_examples Gitlab::Import::AdvanceStage do |factory:|
 
   describe '#wait_for_jobs' do
     it 'waits for jobs to complete and returns a new pair of keys to wait for' do
-      waiter1 = instance_double("Gitlab::JobWaiter", jobs_remaining: 1, key: '123')
-      waiter2 = instance_double("Gitlab::JobWaiter", jobs_remaining: 0, key: '456')
+      waiter1 = instance_double(Gitlab::JobWaiter, jobs_remaining: 1, key: '123')
+      waiter2 = instance_double(Gitlab::JobWaiter, jobs_remaining: 0, key: '456')
 
       expect(Gitlab::JobWaiter)
         .to receive(:new)

@@ -7,17 +7,15 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   using RSpec::Parameterized::TableSyntax
   include GraphqlHelpers
 
-  let_it_be(:namespace) { create(:group) }
-  let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
+  let_it_be(:namespace) { create(:group, developers: user) }
+  let_it_be_with_reload(:project) { create(:project, developers: user) }
   let_it_be(:vulnerability) { create(:vulnerability, :with_finding, project: project, severity: :high) }
 
-  let_it_be(:security_policy_management_project) { create(:project) }
+  let_it_be(:security_policy_management_project) { create(:project, maintainers: user) }
 
   before do
     stub_licensed_features(security_dashboard: true, dependency_scanning: true)
-
-    project.add_developer(user)
   end
 
   describe 'aiGovernanceMetrics' do
@@ -40,14 +38,16 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       security_policy_project_linked_projects security_policy_eligible_projects security_policy_project_linked_namespaces
       dependencies merge_requests_disable_committers_approval has_jira_vulnerability_issue_creation_enabled
       ci_upstream_project_subscriptions ci_downstream_project_subscriptions ci_subscriptions_projects ci_subscribed_projects
-      ai_xray_reports duo_features_enabled components runner_cloud_provisioning
+      ai_xray_reports duo_features_enabled duo_code_suggestions_enabled duo_code_review_default_level components
+      runner_cloud_provisioning
       google_cloud_artifact_registry_repository ai_metrics ai_usage_data ai_user_metrics saved_reply
       merge_trains pending_member_approvals observability_logs_links observability_metrics_links
       observability_traces_links dependencies security_exclusions security_exclusion
       compliance_standards_adherence target_branch_rules duo_workflow_status_check component_usages
       vulnerability_archives component_versions vulnerability_statistic analyzer_statuses
-      compliance_requirement_statuses duo_agentic_chat_available container_scanning_for_registry_enabled duo_workflow_workflows
-      duo_workflow_events security_metrics ai_catalog_item ai_catalog_item_consumer_for_item security_scan_profiles security_tracked_refs web_based_commit_signing_enabled
+      compliance_requirement_statuses duo_agentic_chat_available duo_classic_chat_available
+      container_scanning_for_registry_enabled duo_workflow_workflows
+      duo_workflow_events security_metrics ai_catalog_item ai_catalog_item_consumer_for_item security_scan_profiles business_logic_scan_estimate security_tracked_refs web_based_commit_signing_enabled
       merge_request_title_regex merge_request_title_regex_description dependency_tracked_refs
     ]
 
@@ -56,6 +56,8 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
   describe 'product analytics' do
     describe 'tracking_key' do
+      let_it_be_with_reload(:project) { create(:project, group: namespace) }
+
       where(
         :product_analytics_enabled,
         :project_instrumentation_key,
@@ -67,9 +69,6 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       end
 
       with_them do
-        let_it_be(:group) { create(:group) }
-        let_it_be_with_reload(:project) { create(:project, group: group) }
-
         before do
           project.project_setting.update!(product_analytics_instrumentation_key: project_instrumentation_key)
 
@@ -88,10 +87,10 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
           )
         end
 
-        subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+        subject(:response) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
         it 'returns the expected tracking_key' do
-          tracking_key = subject.dig('data', 'project', 'trackingKey')
+          tracking_key = response.dig('data', 'project', 'trackingKey')
           expect(tracking_key).to eq(expected)
         end
       end
@@ -139,6 +138,8 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
   describe 'container scanning for_registry enabled' do
     describe 'container_scanning_for_registry_enabled' do
+      let_it_be_with_reload(:project) { create(:project) }
+
       where(:enabled, :user_role, :expected) do
         true  | :guest     | nil
         true  | :developer | true
@@ -147,10 +148,8 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       end
 
       with_them do
-        let!(:security_setting) { create(:project_security_setting, container_scanning_for_registry_enabled: enabled) }
-        let!(:project) { security_setting.project }
-
         before do
+          project.security_setting.update!(container_scanning_for_registry_enabled: enabled)
           project.add_role(user, user_role)
         end
 
@@ -176,9 +175,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
   describe 'merge pipeline settings inherited from the parent group' do
     let(:group) { create(:group) }
-    let(:user) { create(:user) }
     let(:project) do
-      create(:project, group: group, only_allow_merge_if_pipeline_succeeds: false, allow_merge_on_skipped_pipeline: false)
+      create(:project, group: group, maintainers: user,
+        only_allow_merge_if_pipeline_succeeds: false, allow_merge_on_skipped_pipeline: false)
     end
 
     let(:query) do
@@ -200,7 +199,6 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         only_allow_merge_if_pipeline_succeeds: true,
         allow_merge_on_skipped_pipeline: true
       )
-      project.add_maintainer(user)
     end
 
     it 'returns the effective values inherited from the group, not the raw project values' do
@@ -212,9 +210,8 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   end
 
   describe 'security_scanners' do
-    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :small_repo, developers: user) }
     let_it_be(:pipeline) { create(:ci_pipeline, project: project, sha: project.commit.id, ref: project.default_branch) }
-    let_it_be(:user) { create(:user) }
 
     let_it_be(:query) do
       %(
@@ -230,9 +227,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       )
     end
 
-    subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+    subject(:response) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
-    before do
+    before_all do
       create(:ci_build, :success, :sast, name: "semgrep-sast", pipeline: pipeline)
       create(:ci_build, :success, :dast, pipeline: pipeline)
       create(:ci_build, :success, :license_scanning, pipeline: pipeline)
@@ -240,12 +237,12 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     end
 
     it 'returns a list of analyzers enabled for the project' do
-      query_result = subject.dig('data', 'project', 'securityScanners', 'enabled')
+      query_result = response.dig('data', 'project', 'securityScanners', 'enabled')
       expect(query_result).to match_array(%w[SAST DAST SECRET_DETECTION])
     end
 
     it 'returns a list of analyzers which were run in the last pipeline for the project' do
-      query_result = subject.dig('data', 'project', 'securityScanners', 'pipelineRun')
+      query_result = response.dig('data', 'project', 'securityScanners', 'pipelineRun')
       expect(query_result).to match_array(%w[DAST SAST])
     end
   end
@@ -263,8 +260,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     let_it_be(:project_1) { create(:project, namespace: group) }
     let_it_be(:project_2) { create(:project, namespace: group) }
 
-    let_it_be(:sbom_occurrence_1) { create(:sbom_occurrence, project: project_1) }
-    let_it_be(:sbom_occurrence_2) { create(:sbom_occurrence, project: project_1) }
+    let_it_be(:pipeline_1) { create(:ci_pipeline, project: project_1) }
+    let_it_be(:sbom_occurrence_1) { create(:sbom_occurrence, project: project_1, pipeline: pipeline_1) }
+    let_it_be(:sbom_occurrence_2) { create(:sbom_occurrence, project: project_1, pipeline: pipeline_1) }
     let_it_be(:sbom_occurrence_3) { create(:sbom_occurrence, project: project_2) }
 
     let(:component_1) { sbom_occurrence_1.component }
@@ -322,10 +320,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   end
 
   describe 'dependencies' do
-    let_it_be(:user) { create(:user) }
-    let_it_be_with_reload(:project) { create(:project, developers: user) }
-    let_it_be(:sbom_occurrence_1) { create(:sbom_occurrence, project: project) }
-    let_it_be(:sbom_occurrence_2) { create(:sbom_occurrence, project: project) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:sbom_occurrence_1) { create(:sbom_occurrence, project: project, pipeline: pipeline) }
+    let_it_be(:sbom_occurrence_2) { create(:sbom_occurrence, project: project, pipeline: pipeline) }
     let_it_be(:query) do
       %(
         query {
@@ -354,8 +351,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   end
 
   describe 'vulnerabilities' do
-    let_it_be_with_reload(:project) { create(:project) }
-    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:project) { create(:project, developers: user) }
     let_it_be(:vulnerability) do
       create(:vulnerability, :detected, :critical, :with_finding, project: project, title: 'A terrible one!')
     end
@@ -376,10 +372,10 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       )
     end
 
-    subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+    subject(:response) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
     it "returns the project's vulnerabilities" do
-      vulnerabilities = subject.dig('data', 'project', 'vulnerabilities', 'nodes')
+      vulnerabilities = response.dig('data', 'project', 'vulnerabilities', 'nodes')
 
       expect(vulnerabilities.count).to be(1)
       expect(vulnerabilities.first['title']).to eq('A terrible one!')
@@ -400,7 +396,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     it { is_expected.to have_graphql_type(Types::MergeRequestType.connection_type) }
     it { is_expected.to have_graphql_resolver(Resolvers::ProjectMergeRequestsResolver) }
 
-    it do
+    it 'accepts the filtering, sorting, and pagination arguments' do
       is_expected.to include_graphql_arguments(
         :iids,
         :source_branches,
@@ -452,7 +448,8 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         resolve_field(:id, p, current_user: user)
       end
 
-      results = batch_sync(max_queries: 2) do
+      # The frameworks, then their namespaces, routes and namespace settings.
+      results = batch_sync(max_queries: 4) do
         projects.flat_map do |p|
           resolve_field(:compliance_frameworks, p, current_user: user)
         end
@@ -463,8 +460,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     end
 
     describe 'compliance_frameworks authorization' do
-      let_it_be(:group) { create(:group) }
-      let_it_be_with_reload(:project) { create(:project, :with_compliance_framework, group: group) }
+      let_it_be_with_reload(:project) { create(:project, :with_compliance_framework, group: namespace) }
       let_it_be(:framework) { project.compliance_management_frameworks.first }
       let_it_be(:requirement) do
         create :compliance_requirement, framework: framework, name: 'Test Requirement', description: 'Sensitive data'
@@ -571,7 +567,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
       context 'when user has custom role with read_vulnerability permission' do
         let(:current_user) { create(:user) }
-        let(:member_role) { create(:member_role, :guest, namespace: group, read_vulnerability: true) }
+        let(:member_role) { create(:member_role, :guest, namespace: namespace, read_vulnerability: true) }
 
         before do
           stub_licensed_features(custom_roles: true)
@@ -583,7 +579,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
       context 'when user has custom role with read_dependency permission' do
         let(:current_user) { create(:user) }
-        let(:member_role) { create(:member_role, :guest, namespace: group, read_dependency: true) }
+        let(:member_role) { create(:member_role, :guest, namespace: namespace, read_dependency: true) }
 
         before do
           stub_licensed_features(custom_roles: true, dependency_scanning: true)
@@ -595,7 +591,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
       context 'when user has custom role with manage_security_policy_link permission' do
         let(:current_user) { create(:user) }
-        let(:member_role) { create(:member_role, :guest, namespace: group, manage_security_policy_link: true) }
+        let(:member_role) { create(:member_role, :guest, namespace: namespace, manage_security_policy_link: true) }
 
         before do
           stub_licensed_features(custom_roles: true, security_orchestration_policies: true)
@@ -608,7 +604,6 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   end
 
   describe 'compliance_standards_adherence' do
-    let_it_be(:group) { create(:group) }
     let(:query) do
       %(
         query {
@@ -626,7 +621,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       )
     end
 
-    let_it_be_with_reload(:project) { create(:project, group: group) }
+    let_it_be_with_reload(:project) { create(:project, group: namespace, owners: user) }
     let_it_be(:adherence_1) do
       create(:compliance_standards_adherence, project: project, check_name: :prevent_approval_by_merge_request_author)
     end
@@ -636,14 +631,13 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     end
 
     before do
-      project.add_owner(user)
       stub_licensed_features(project_level_compliance_adherence_report: true)
     end
 
-    subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+    subject(:response) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
     it 'returns associated standard adherence statuses' do
-      adherence = subject.dig('data', 'project', 'complianceStandardsAdherence', 'nodes')
+      adherence = response.dig('data', 'project', 'complianceStandardsAdherence', 'nodes')
 
       expect(adherence.count).to eq(2)
     end
@@ -689,7 +683,6 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
   describe 'analyzer_statuses' do
     let_it_be_with_reload(:project) { create(:project, :with_analyzer_statuses) }
-    let_it_be(:user) { create(:user) }
 
     where(:user_role, :licensed_feature, :data_expected) do
       :guest      | false | false
@@ -739,9 +732,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       GitlabSchema.execute(query, context: { current_user: user }).as_json
     end
 
-    let_it_be(:group) { create(:group) }
-    let_it_be_with_reload(:project) { create(:project, :with_vulnerability_statistic, group: group) }
-    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:project) do
+      create(:project, :with_vulnerability_statistic, group: namespace, maintainers: user)
+    end
 
     let(:query) do
       <<~GQL
@@ -755,13 +748,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       GQL
     end
 
-    before do
-      group.add_maintainer(user)
-    end
-
     context 'when feature is available' do
       it 'returns data' do
-        stub_licensed_features(security_inventory: true)
+        stub_licensed_features(security_inventory: true, security_dashboard: true)
 
         results = search_results.dig('data', 'project', 'vulnerabilityStatistic')
         expect(results.present?).to be(true)
@@ -776,6 +765,15 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         expect(results).to be_nil
       end
     end
+
+    context 'when security_dashboard is not licensed' do
+      it 'returns nil' do
+        stub_licensed_features(security_inventory: true, security_dashboard: false)
+
+        results = search_results.dig('data', 'project', 'vulnerabilityStatistic')
+        expect(results).to be_nil
+      end
+    end
   end
 
   describe 'push rules field' do
@@ -784,21 +782,22 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     it { is_expected.to have_graphql_type(Types::PushRulesType) }
   end
 
-  shared_context 'is an orchestration policy' do
-    let(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project, security_policy_management_project: security_policy_management_project) }
+  shared_context 'with an orchestration policy' do
+    let!(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project, security_policy_management_project: security_policy_management_project) }
     let(:policy_yaml) { Gitlab::Config::Loader::Yaml.new(fixture_file('security_orchestration.yml', dir: 'ee')).load! }
 
-    subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+    subject(:response) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
     before do
       allow_next_found_instance_of(Security::OrchestrationPolicyConfiguration) do |policy|
-        allow(policy).to receive(:policy_configuration_valid?).and_return(true)
-        allow(policy).to receive(:policy_hash).and_return(policy_yaml)
-        allow(policy).to receive(:policy_last_updated_at).and_return(Time.now)
+        allow(policy).to receive_messages(
+          policy_configuration_valid?: true,
+          policy_hash: policy_yaml,
+          policy_last_updated_at: Time.now
+        )
       end
 
       stub_licensed_features(security_orchestration_policies: true)
-      policy_configuration.security_policy_management_project.add_maintainer(user)
     end
   end
 
@@ -821,10 +820,10 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       )
     end
 
-    include_context 'is an orchestration policy'
+    include_context 'with an orchestration policy'
 
     it 'returns associated scan execution policies' do
-      policies = subject.dig('data', 'project', 'scanExecutionPolicies', 'nodes')
+      policies = response.dig('data', 'project', 'scanExecutionPolicies', 'nodes')
 
       expect(policies.count).to be(8)
     end
@@ -857,10 +856,10 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       )
     end
 
-    include_context 'is an orchestration policy'
+    include_context 'with an orchestration policy'
 
     it 'returns associated scan result policies' do
-      policies = subject.dig('data', 'project', 'scanResultPolicies', 'nodes')
+      policies = response.dig('data', 'project', 'scanResultPolicies', 'nodes')
 
       expect(policies.count).to be(8)
     end
@@ -885,17 +884,17 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       )
     end
 
-    include_context 'is an orchestration policy'
+    include_context 'with an orchestration policy'
 
     it 'returns associated approval policies' do
-      policies = subject.dig('data', 'project', 'approvalPolicies', 'nodes')
+      policies = response.dig('data', 'project', 'approvalPolicies', 'nodes')
 
       expect(policies.count).to be(8)
     end
   end
 
   describe 'pipeline_execution_policies', feature_category: :security_policy_management do
-    let_it_be(:ref_project) { create(:project, :repository) }
+    let_it_be(:ref_project) { create(:project, :small_repo) }
     let(:query) do
       %(
         query {
@@ -918,10 +917,10 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       allow(Project).to receive(:find_by_full_path).and_return(ref_project)
     end
 
-    include_context 'is an orchestration policy'
+    include_context 'with an orchestration policy'
 
     it 'returns associated approval policies' do
-      policies = subject.dig('data', 'project', 'pipelineExecutionPolicies', 'nodes')
+      policies = response.dig('data', 'project', 'pipelineExecutionPolicies', 'nodes')
 
       expect(policies.count).to be(7)
     end
@@ -941,10 +940,10 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       )
     end
 
-    include_context 'is an orchestration policy'
+    include_context 'with an orchestration policy'
 
     it 'returns the associated security policy project' do
-      result = subject.dig('data', 'project', 'securityPolicyProject')
+      result = response.dig('data', 'project', 'securityPolicyProject')
 
       expect(result).to eq(
         'name' => security_policy_management_project.name,
@@ -969,10 +968,10 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       )
     end
 
-    include_context 'is an orchestration policy'
+    include_context 'with an orchestration policy'
 
     it 'returns the associated security policy project' do
-      result = subject.dig('data', 'project', 'securityPolicyProjectLinkedProjects', 'nodes', 0)
+      result = response.dig('data', 'project', 'securityPolicyProjectLinkedProjects', 'nodes', 0)
 
       expect(result).to eq(
         'name' => project.name,
@@ -982,7 +981,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   end
 
   describe 'security_policy_project_linked_namespaces', feature_category: :security_policy_management do
-    let(:policy_configuration) { create(:security_orchestration_policy_configuration, :namespace, namespace: namespace, security_policy_management_project: security_policy_management_project) }
+    let!(:policy_configuration) { create(:security_orchestration_policy_configuration, :namespace, namespace: namespace, security_policy_management_project: security_policy_management_project) }
     let(:query) do
       %(
         query {
@@ -1000,22 +999,22 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
     let(:policy_yaml) { Gitlab::Config::Loader::Yaml.new(fixture_file('security_orchestration.yml', dir: 'ee')).load! }
 
-    subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+    subject(:response) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
     before do
       allow_next_found_instance_of(Security::OrchestrationPolicyConfiguration) do |policy|
-        allow(policy).to receive(:policy_configuration_valid?).and_return(true)
-        allow(policy).to receive(:policy_hash).and_return(policy_yaml)
-        allow(policy).to receive(:policy_last_updated_at).and_return(Time.now)
+        allow(policy).to receive_messages(
+          policy_configuration_valid?: true,
+          policy_hash: policy_yaml,
+          policy_last_updated_at: Time.now
+        )
       end
 
       stub_licensed_features(security_orchestration_policies: true)
-      policy_configuration.security_policy_management_project.add_maintainer(user)
-      namespace.add_developer(user)
     end
 
     it 'returns the associated security policy project' do
-      result = subject.dig('data', 'project', 'securityPolicyProjectLinkedNamespaces', 'nodes', 0)
+      result = response.dig('data', 'project', 'securityPolicyProjectLinkedNamespaces', 'nodes', 0)
 
       expect(result).to eq(
         'name' => namespace.name,
@@ -1025,7 +1024,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   end
 
   describe 'security_policy_project_linked_groups', feature_category: :security_policy_management do
-    let(:policy_configuration) { create(:security_orchestration_policy_configuration, :namespace, namespace: namespace, security_policy_management_project: security_policy_management_project) }
+    let!(:policy_configuration) { create(:security_orchestration_policy_configuration, :namespace, namespace: namespace, security_policy_management_project: security_policy_management_project) }
     let(:query) do
       %(
         query {
@@ -1043,22 +1042,22 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
     let(:policy_yaml) { Gitlab::Config::Loader::Yaml.new(fixture_file('security_orchestration.yml', dir: 'ee')).load! }
 
-    subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+    subject(:response) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
     before do
       allow_next_found_instance_of(Security::OrchestrationPolicyConfiguration) do |policy|
-        allow(policy).to receive(:policy_configuration_valid?).and_return(true)
-        allow(policy).to receive(:policy_hash).and_return(policy_yaml)
-        allow(policy).to receive(:policy_last_updated_at).and_return(Time.now)
+        allow(policy).to receive_messages(
+          policy_configuration_valid?: true,
+          policy_hash: policy_yaml,
+          policy_last_updated_at: Time.now
+        )
       end
 
       stub_licensed_features(security_orchestration_policies: true)
-      policy_configuration.security_policy_management_project.add_maintainer(user)
-      namespace.add_developer(user)
     end
 
     it 'returns the associated security policy project' do
-      result = subject.dig('data', 'project', 'securityPolicyProjectLinkedGroups', 'nodes', 0)
+      result = response.dig('data', 'project', 'securityPolicyProjectLinkedGroups', 'nodes', 0)
 
       expect(result).to eq(
         'name' => namespace.name,
@@ -1169,6 +1168,16 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         expect(has_jira_vulnerability_issue_creation_enabled).to be false
       end
     end
+
+    context 'when the project has no jira integration' do
+      it 'returns false' do
+        expect_next_found_instance_of(::Project) do |found_project|
+          expect(found_project).to receive(:jira_integration).and_return(nil)
+        end
+
+        expect(has_jira_vulnerability_issue_creation_enabled).to be false
+      end
+    end
   end
 
   describe 'runnerCloudProvisioning', feature_category: :runner_core do
@@ -1180,7 +1189,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   describe 'component_versions' do
     subject { described_class.fields['componentVersions'] }
 
-    it { is_expected.to have_non_null_graphql_type(Types::Sbom::ComponentVersionType.connection_type) }
+    it { is_expected.to have_nullable_graphql_type(Types::Sbom::ComponentVersionType.connection_type) }
     it { is_expected.to have_graphql_resolver(::Resolvers::Sbom::ComponentVersionResolver) }
 
     it { is_expected.to include_graphql_arguments(:component_name) }
@@ -1221,9 +1230,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         project: project,
         tag_name_pattern: 'immutable-2'
       )
-    end
 
-    before do
       project.add_maintainer(user)
     end
 
@@ -1294,7 +1301,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
     it { is_expected.to have_graphql_type(Types::Ai::DuoWorkflows::WorkflowType.connection_type) }
     it { is_expected.to have_graphql_resolver(Resolvers::Ai::DuoWorkflows::WorkflowsResolver) }
-    it { is_expected.to have_graphql_arguments(:project_path, :sort, :type, :workflow_id, :environment, :exclude_types, :search, :status_group, :updated_after, :ids) }
+    it { is_expected.to have_graphql_arguments(:project_path, :project_id, :namespace_id, :sort, :type, :workflow_id, :environment, :exclude_types, :exclude_source_types, :exclude_created_interactive_cli_sessions, :search, :status_group, :statuses, :updated_after, :ids, :work_item_iid, :merge_request_iid) }
   end
 
   describe 'duo_workflow_events field' do
@@ -1317,7 +1324,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     end
   end
 
-  describe 'vulnerability_workflow_execution' do
+  describe 'vulnerability_workflow_execution', :clean_gitlab_redis_shared_state do
     let(:query) do
       <<~GQL
       query {
@@ -1337,19 +1344,22 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       GitlabSchema.execute(query, context: { current_user: current_user }).as_json
     end
 
+    before do
+      # Both contexts need a record. Without one, nil could mean 'hidden' or 'no record at all'.
+      Vulnerabilities::BulkDuoWorkflow::ExecutionState.create!(
+        project_id: project.id,
+        workflow: ::Vulnerabilities::TriggerResolutionWorkflowWorker::WORKFLOW_DEFINITION,
+        stages: [
+          { name: 'critical', order: 0 }
+        ]
+      )
+    end
+
     context 'when the user has permission' do
-      let(:current_user) { create(:user) }
+      let_it_be_with_reload(:current_user) { create(:user) }
 
-      before do
+      before_all do
         project.add_maintainer(current_user)
-
-        Vulnerabilities::BulkDuoWorkflow::ExecutionState.create!(
-          project_id: project.id,
-          workflow: ::Vulnerabilities::TriggerResolutionWorkflowWorker::WORKFLOW_DEFINITION,
-          stages: [
-            { name: 'critical', order: 0 }
-          ]
-        )
       end
 
       it 'returns the execution' do
@@ -1364,14 +1374,105 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     end
 
     context 'when the user does not have permission' do
-      let(:current_user) { create(:user) }
+      let_it_be_with_reload(:current_user) { create(:user) }
 
-      before do
-        project.add_developer(current_user)
+      before_all do
+        project.add_guest(current_user)
       end
 
-      it 'returns nil' do
+      it 'returns nil', :aggregate_failures do
+        expect(response['errors']).to be_nil
         expect(response.dig('data', 'project', 'vulnerabilityWorkflowExecution')).to be_nil
+      end
+    end
+  end
+
+  describe 'protectableBranches' do
+    let_it_be(:private_project, freeze: false) { create(:project, :private, :small_repo, group: namespace) }
+    let_it_be(:guest, freeze: false) { create(:user) }
+    let_it_be(:guest_member, freeze: false) { create(:project_member, :guest, user: guest, project: private_project) }
+
+    let(:query) do
+      %(
+        query {
+          project(fullPath: "#{private_project.full_path}") {
+            protectableBranches
+          }
+        }
+      )
+    end
+
+    subject(:protectable_branches) do
+      GitlabSchema.execute(query, context: { current_user: guest }).as_json.dig('data', 'project', 'protectableBranches')
+    end
+
+    before do
+      stub_licensed_features(custom_roles: true)
+    end
+
+    context 'when the guest has no custom role' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the guest has a custom role with admin_protected_branch' do
+      before do
+        create(:member_role, :guest, admin_protected_branch: true, namespace: namespace, members: [guest_member])
+      end
+
+      it 'returns the branch names' do
+        is_expected.to include(private_project.default_branch)
+      end
+
+      context 'when custom_roles is not licensed' do
+        before do
+          stub_licensed_features(custom_roles: false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+    end
+  end
+
+  describe 'availableDeployKeys' do
+    let_it_be(:private_project, freeze: false) { create(:project, :private, group: namespace) }
+    let_it_be(:deploy_key) { create(:deploy_keys_project, :write_access, project: private_project).deploy_key }
+    let_it_be(:guest, freeze: false) { create(:user) }
+    let_it_be(:guest_member, freeze: false) { create(:project_member, :guest, user: guest, project: private_project) }
+
+    let(:query) do
+      %(
+        query {
+          project(fullPath: "#{private_project.full_path}") {
+            availableDeployKeys {
+              nodes {
+                id
+              }
+            }
+          }
+        }
+      )
+    end
+
+    subject(:available_deploy_keys) do
+      GitlabSchema.execute(query, context: { current_user: guest }).as_json
+        .dig('data', 'project', 'availableDeployKeys', 'nodes')
+    end
+
+    before do
+      stub_licensed_features(custom_roles: true)
+    end
+
+    context 'when the guest has no custom role' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the guest has a custom role with admin_protected_branch' do
+      before do
+        create(:member_role, :guest, admin_protected_branch: true, namespace: namespace, members: [guest_member])
+      end
+
+      it 'returns the deploy keys with write access' do
+        is_expected.to contain_exactly({ 'id' => deploy_key.to_global_id.to_s })
       end
     end
   end

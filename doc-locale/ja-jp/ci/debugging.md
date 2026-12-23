@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CDパイプラインのデバッグ
 description: 設定の検証、警告、エラー、トラブルシューティング
 ---
@@ -139,7 +139,7 @@ job:
 
 #### バージョンを固定する {#pin-versions}
 
-依存関係やイメージの最新バージョンを常に使用したいと思うかもしれませんが、アップデートには予期しない破壊的な変更が含まれる可能性があります。予期しない変更を避けるために、主要な依存関係とイメージを固定することを検討してください。例: 
+依存関係またはイメージの最新バージョンを常に使用したいと思うかもしれませんが、アップデートには予期しない破壊的変更が含まれる可能性があります。予期しない変更を避けるために、主要な依存関係とイメージを固定することを検討してください。例: 
 
 ```yaml
 variables:

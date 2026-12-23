@@ -22,7 +22,8 @@ module MergeRequests
       end
 
       def cacheable?
-        !merge_request.temporarily_unapproved?
+        # Only called when the results cache is used, so merges (use_cache: false) never memoize the lookup
+        !merge_request.temporarily_unapproved?(memoize: true)
       end
 
       def cache_key

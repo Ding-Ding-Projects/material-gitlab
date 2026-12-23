@@ -8,6 +8,8 @@ module Types
 
       description 'Group that can access the current project by authenticating with a CI/CD job token.'
 
+      authorize_granular_token parent_authorizes: :read_job_token_scope_allowlist
+
       field :avatar_url,
         type: GraphQL::Types::String,
         null: true,
@@ -25,11 +27,19 @@ module Types
       field :path, GraphQL::Types::String, null: false,
         description: 'Path of the group.'
 
-      field :web_url, GraphQL::Types::String, null: true,
+      field :web_path, GraphQL::Types::String, null: true,
+        description: 'Web path of the group.',
+        feature_category: :continuous_integration
+
+      field :web_url, GraphQL::Types::String, null: true, # rubocop:disable GraphQL/ExtractType -- absolute URL vs. relative path
         description: 'Web URL of the group.'
 
       def avatar_url
         object.avatar_url(only_path: false)
+      end
+
+      def web_path
+        object.web_url(only_path: true)
       end
     end
   end

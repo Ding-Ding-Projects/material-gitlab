@@ -3,7 +3,6 @@
 module Packages
   module Rpm
     class RepositoryFile < ApplicationRecord
-      include EachBatch
       include UpdateProjectStatistics
       include FileStoreMounter
       include Packages::Installable

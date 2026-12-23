@@ -16,7 +16,13 @@ module VirtualRegistries
         prevent :create_virtual_registry
         prevent :update_virtual_registry
         prevent :admin_virtual_registry
-        prevent :destroy_virtual_registry
+        prevent :delete_virtual_registry
+        prevent :read_virtual_registry_setting
+        prevent :update_virtual_registry_setting
+        prevent :create_virtual_registry_cleanup_policy
+        prevent :read_virtual_registry_cleanup_policy
+        prevent :update_virtual_registry_cleanup_policy
+        prevent :delete_virtual_registry_cleanup_policy
       end
 
       rule { deploy_token_user & deploy_token_can_read_virtual_registry }.policy do

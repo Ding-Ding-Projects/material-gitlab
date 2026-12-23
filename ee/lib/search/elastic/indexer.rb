@@ -15,6 +15,12 @@ module Search
       COMMIT_SCHEMA_VERSION = 23_06
       WIKI_SCHEMA_VERSION = 25_06
 
+      ORGANIZATION_FIELDS_MIGRATIONS = {
+        blob: :add_organization_fields_to_main_index,
+        commit: :add_organization_fields_to_commits,
+        wiki: :add_organization_fields_to_wikis
+      }.freeze
+
       class << self
         def indexer_version
           Rails.root.join('GITLAB_ELASTICSEARCH_INDEXER_VERSION').read.chomp
@@ -59,7 +65,7 @@ module Search
         commit_sha = commit&.sha
 
         repository.__elasticsearch__.elastic_writing_targets.each do |target|
-          logger.debug(
+          logger.info(
             build_structured_payload(
               message: 'indexing_commit_range',
               group_id: group&.id,
@@ -83,7 +89,7 @@ module Search
         end
 
         # update the index status only if all writes were successful
-        update_index_status(commit_sha || Gitlab::Git::SHA1_BLANK_SHA)
+        update_index_status(commit_sha || repository.blank_ref)
 
         true
       end
@@ -177,20 +183,43 @@ module Search
                      build_blob_specific_flags
                    end
 
-        command << case container
-                   when Project
-                     "--traversal-ids=#{project.namespace_ancestry}"
-                   when Group
-                     "--traversal-ids=#{group.elastic_namespace_ancestry}"
-                   end
+        command << "--traversal-ids=#{traversal_ids}"
+        command << "--organization-id=#{container.organization_id}"
+        command << "--organization-traversal-ids=#{organization_traversal_ids}"
 
         command << repository_path
+      end
+
+      # `container` is a Project or a Group, and the constructor sets `project` only for
+      # the former, so this covers both without a third, unreachable branch.
+      def traversal_ids
+        project ? project.namespace_ancestry : group.elastic_namespace_ancestry
+      end
+
+      # `<organization_id>/<traversal_ids>`, for example `24/9970-123-456-`. Mirrors
+      # `--traversal-ids` exactly so a prefix query behaves the same on both. Namespace ids
+      # are only unique within an organization, so a prefix query over traversal_ids alone
+      # can match a namespace that belongs to a different one.
+      def organization_traversal_ids
+        return if container.organization_id.blank? || traversal_ids.blank?
+
+        "#{container.organization_id}/#{traversal_ids}"
+      end
+
+      # Blobs, commits and wiki blobs live in three different indices, each with its own
+      # mapping migration. The indexer only writes the organization fields onto a document
+      # type once we tell it that type's mapping is ready.
+      def organization_fields_enabled?(document_type)
+        ::Elastic::DataMigrationService.migration_has_finished?(
+          ORGANIZATION_FIELDS_MIGRATIONS.fetch(document_type)
+        )
       end
 
       def build_wiki_specific_flags
         %W[--blob-type=wiki_blob --skip-commits --wiki-access-level=#{container.wiki_access_level}].tap do |c|
           c << "--archived=#{project.self_or_ancestors_archived?}" if project
           c << "--schema-version-wiki=#{WIKI_SCHEMA_VERSION}"
+          c << "--organization-fields-enabled-wiki=#{organization_fields_enabled?(:wiki)}"
         end
       end
 
@@ -201,7 +230,9 @@ module Search
           c << "--schema-version-commit=#{COMMIT_SCHEMA_VERSION}"
           c << "--archived=#{project.self_or_ancestors_archived?}"
           c << '--skip-blobs' unless Gitlab::CurrentSettings.elasticsearch_code_scope
-          c << "--commit-traversal-ids-enabled=#{migration_finished?(:add_traversal_ids_to_commits)}"
+          c << '--commit-traversal-ids-enabled=true'
+          c << "--organization-fields-enabled-blob=#{organization_fields_enabled?(:blob)}"
+          c << "--organization-fields-enabled-commit=#{organization_fields_enabled?(:commit)}"
         end
       end
 
@@ -270,7 +301,8 @@ module Search
         {
           storage: container.repository_storage,
           limit_file_size: Gitlab::CurrentSettings.elasticsearch_indexed_file_size_limit_kb.kilobytes
-        }.merge(Gitlab::GitalyClient.connection_data(container.repository_storage)).to_json
+        }.merge(Gitlab::GitalyClient.connection_data(container.repository_storage, container: repository.container))
+          .to_json
       end
 
       def update_index_status(to_sha)
@@ -313,10 +345,6 @@ module Search
 
       def logger
         @logger ||= ::Gitlab::Elasticsearch::Logger.build
-      end
-
-      def migration_finished?(name)
-        ::Elastic::DataMigrationService.migration_has_finished?(name)
       end
     end
   end

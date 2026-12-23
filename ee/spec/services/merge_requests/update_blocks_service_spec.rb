@@ -25,14 +25,14 @@ RSpec.describe MergeRequests::UpdateBlocksService, feature_category: :code_revie
   end
 
   describe '#execute' do
-    let(:merge_request) { create(:merge_request) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation) }
     let(:user) { merge_request.target_project.first_owner }
 
-    let_it_be(:mr_to_ignore) { create(:merge_request) }
-    let_it_be(:mr_to_add) { create(:merge_request) }
-    let_it_be(:mr_to_keep) { create(:merge_request) }
-    let_it_be(:mr_to_del) { create(:merge_request) }
-    let_it_be(:hidden_mr) { create(:merge_request) }
+    let_it_be(:mr_to_ignore) { create(:merge_request, :skip_diff_creation) }
+    let_it_be(:mr_to_add) { create(:merge_request, :skip_diff_creation) }
+    let_it_be(:mr_to_keep) { create(:merge_request, :skip_diff_creation) }
+    let_it_be(:mr_to_del) { create(:merge_request, :skip_diff_creation) }
+    let_it_be(:hidden_mr) { create(:merge_request, :skip_diff_creation) }
 
     let(:refs) do
       [mr_to_ignore, mr_to_add, mr_to_keep].map { |mr| mr.to_reference(full: true) }
@@ -42,7 +42,7 @@ RSpec.describe MergeRequests::UpdateBlocksService, feature_category: :code_revie
       {
         remove_hidden: remove_hidden,
         references: refs,
-        update: update # rubocop: disable Rails/SaveBang
+        update: update # rubocop: disable Rails/SaveBang -- update is a let helper, not an ActiveRecord save
       }
     end
 
@@ -195,6 +195,56 @@ RSpec.describe MergeRequests::UpdateBlocksService, feature_category: :code_revie
               })
             end
           end
+        end
+      end
+
+      context 'with string params' do
+        context "with update: 'false'" do
+          let(:update) { 'false' }
+          let(:remove_hidden) { 'false' }
+
+          it 'keeps every blocking merge request' do
+            service.execute
+
+            expect(merge_request.blocking_merge_requests)
+              .to contain_exactly(mr_to_keep, mr_to_del, hidden_mr)
+          end
+        end
+
+        context "with update: 'true' and remove_hidden: 'false'" do
+          let(:update) { 'true' }
+          let(:remove_hidden) { 'false' }
+
+          it 'keeps the hidden blocking merge request' do
+            service.execute
+
+            expect(merge_request.blocking_merge_requests)
+              .to contain_exactly(mr_to_add, mr_to_keep, hidden_mr)
+          end
+        end
+
+        context "with update: 'true' and remove_hidden: 'true'" do
+          let(:update) { 'true' }
+          let(:remove_hidden) { 'true' }
+
+          it 'removes the hidden blocking merge request' do
+            service.execute
+
+            expect(merge_request.blocking_merge_requests)
+              .to contain_exactly(mr_to_add, mr_to_keep)
+          end
+        end
+      end
+
+      context 'with remove_hidden: nil' do
+        let(:update) { true }
+        let(:remove_hidden) { nil }
+
+        it 'keeps the hidden blocking merge request' do
+          service.execute
+
+          expect(merge_request.blocking_merge_requests)
+            .to contain_exactly(mr_to_add, mr_to_keep, hidden_mr)
         end
       end
     end

@@ -2,28 +2,19 @@
 import { GlFormGroup, GlFormInput, GlLink } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapActions, mapState } from 'vuex';
-import { s__, __ } from '~/locale';
-import { VALIDATION_FIELD_KEYS, REVERIFICATION_MORE_INFO, BACKFILL_MORE_INFO } from '../constants';
-import { validateCapacity } from '../validations';
+import { n__, s__, sprintf } from '~/locale';
+import {
+  BLOB_DOWNLOAD_TIMEOUT,
+  VALIDATION_FIELD_KEYS,
+  REVERIFICATION_MORE_INFO,
+  BACKFILL_MORE_INFO,
+} from '../constants';
+import { validateCapacity, validateBlobDownloadTimeout } from '../validations';
+
+const formatHours = (seconds) => n__('%d hour', '%d hours', seconds / 3600);
 
 export default {
   name: 'GeoSiteFormCapacities',
-  i18n: {
-    repositoryCapacityFieldLabel: s__('Geo|Repository synchronization concurrency limit'),
-    fileCapacityFieldLabel: s__('Geo|File synchronization concurrency limit'),
-    containerRepositoryCapacityFieldLabel: s__(
-      'Geo|Container repositories synchronization concurrency limit',
-    ),
-    verificationCapacityFieldLabel: s__('Geo|Verification concurrency limit'),
-    reverificationIntervalFieldLabel: s__('Geo|Re-verification interval'),
-    reverificationIntervalFieldDescription: s__('Geo|Minimum interval in days'),
-    primarySiteSectionDescription: s__('Geo|Set verification limit and frequency.'),
-    secondarySiteSectionDescription: s__(
-      'Geo|Limit the number of concurrent operations this secondary site can run in the background.',
-    ),
-    tuningSettings: s__('Geo|Tuning settings'),
-    learnMore: __('Learn more'),
-  },
   components: {
     GlFormGroup,
     GlFormInput,
@@ -40,31 +31,49 @@ export default {
       formGroups: [
         {
           id: 'site-repository-capacity-field',
-          label: this.$options.i18n.repositoryCapacityFieldLabel,
+          label: s__('Geo|Repository synchronization concurrency limit'),
           key: VALIDATION_FIELD_KEYS.REPOS_MAX_CAPACITY,
           conditional: 'secondary',
         },
         {
           id: 'site-file-capacity-field',
-          label: this.$options.i18n.fileCapacityFieldLabel,
+          label: s__('Geo|File synchronization concurrency limit'),
           key: VALIDATION_FIELD_KEYS.FILES_MAX_CAPACITY,
           conditional: 'secondary',
         },
         {
+          id: 'site-blob-download-timeout-field',
+          label: s__('Geo|Blob download timeout'),
+          description: sprintf(
+            s__(
+              'Geo|Maximum time in seconds for blob downloads. Default: %{defaultSeconds} (%{defaultHours}). Maximum: %{maxSeconds} (%{maxHours}).',
+            ),
+            {
+              defaultSeconds: BLOB_DOWNLOAD_TIMEOUT.default,
+              defaultHours: formatHours(BLOB_DOWNLOAD_TIMEOUT.default),
+              maxSeconds: BLOB_DOWNLOAD_TIMEOUT.max,
+              maxHours: formatHours(BLOB_DOWNLOAD_TIMEOUT.max),
+            },
+          ),
+          key: VALIDATION_FIELD_KEYS.BLOB_DOWNLOAD_TIMEOUT,
+          validate: validateBlobDownloadTimeout,
+          conditional: 'secondary',
+        },
+        {
           id: 'site-container-repository-capacity-field',
-          label: this.$options.i18n.containerRepositoryCapacityFieldLabel,
+          label: s__('Geo|Container repositories synchronization concurrency limit'),
           key: VALIDATION_FIELD_KEYS.CONTAINER_REPOSITORIES_MAX_CAPACITY,
           conditional: 'secondary',
         },
         {
           id: 'site-verification-capacity-field',
-          label: this.$options.i18n.verificationCapacityFieldLabel,
+          label: s__('Geo|Verification concurrency limit'),
           key: VALIDATION_FIELD_KEYS.VERIFICATION_MAX_CAPACITY,
         },
         {
           id: 'site-reverification-interval-field',
-          label: this.$options.i18n.reverificationIntervalFieldLabel,
-          description: this.$options.i18n.reverificationIntervalFieldDescription,
+          label: s__('Geo|Re-verification interval'),
+          description: s__('Geo|Minimum interval in days'),
           key: VALIDATION_FIELD_KEYS.MINIMUM_REVERIFICATION_INTERVAL,
           conditional: 'primary',
         },
@@ -85,8 +94,10 @@ export default {
     },
     sectionDescription() {
       return this.siteData.primary
-        ? this.$options.i18n.primarySiteSectionDescription
-        : this.$options.i18n.secondarySiteSectionDescription;
+        ? s__('Geo|Set verification limit and frequency.')
+        : s__(
+            'Geo|Limit the number of concurrent operations this secondary site can run in the background.',
+          );
     },
     sectionLink() {
       return this.siteData.primary ? REVERIFICATION_MORE_INFO : BACKFILL_MORE_INFO;
@@ -94,11 +105,8 @@ export default {
   },
   methods: {
     ...mapActions(['setError']),
-    checkCapacity(formGroup) {
-      this.setError({
-        key: formGroup.key,
-        error: validateCapacity({ data: this.siteData[formGroup.key], label: formGroup.label }),
-      });
+    checkCapacity({ key, label, validate = validateCapacity }) {
+      this.setError({ key, error: validate({ data: this.siteData[key], label }) });
     },
   },
 };
@@ -106,10 +114,10 @@ export default {
 
 <template>
   <div>
-    <h2 class="gl-my-5 gl-text-size-h2">{{ $options.i18n.tuningSettings }}</h2>
+    <h2 class="gl-my-5 gl-text-size-h2">{{ s__('Geo|Tuning settings') }}</h2>
     <p class="gl-mb-5">
       {{ sectionDescription }}
-      <gl-link :href="sectionLink" target="_blank">{{ $options.i18n.learnMore }}</gl-link>
+      <gl-link :href="sectionLink" target="_blank">{{ __('Learn more') }}</gl-link>
     </p>
     <gl-form-group
       v-for="formGroup in visibleFormGroups"

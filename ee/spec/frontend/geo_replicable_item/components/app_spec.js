@@ -4,13 +4,13 @@ import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { ACTION_TYPES } from 'ee/geo_shared/constants';
+import { ACTION_TYPES } from 'ee/geo_domain/constants';
 import GeoReplicableItemApp from 'ee/geo_replicable_item/components/app.vue';
 import GeoReplicableItemRegistryInfo from 'ee/geo_replicable_item/components/geo_replicable_item_registry_info.vue';
 import GeoReplicableItemReplicationInfo from 'ee/geo_replicable_item/components/geo_replicable_item_replication_info.vue';
 import GeoReplicableItemVerificationInfo from 'ee/geo_replicable_item/components/geo_replicable_item_verification_info.vue';
 import buildReplicableItemQuery from 'ee/geo_replicable_item/graphql/replicable_item_query_builder';
-import replicableTypeUpdateMutation from 'ee/geo_shared/graphql/replicable_type_update_mutation.graphql';
+import replicableTypeUpdateMutation from 'ee/geo_domain/graphql/replicable_type_update_mutation.graphql';
 import { createAlert } from '~/alert';
 import toast from '~/vue_shared/plugins/global_toast';
 import {
@@ -322,17 +322,23 @@ describe('GeoReplicableItemApp', () => {
   });
 
   describe('error handling', () => {
-    it('displays error message when Apollo query fails', async () => {
-      const errorMessage = new Error('GraphQL Error');
-      const handler = jest.fn().mockRejectedValue(errorMessage);
-      createComponent({ handler });
+    describe('when Apollo query fails', () => {
+      let errorMessage;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        errorMessage = new Error('GraphQL Error');
+        const handler = jest.fn().mockRejectedValue(errorMessage);
+        createComponent({ handler });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: "There was an error fetching this replicable's details",
-        captureError: true,
-        error: errorMessage,
+        await waitForPromises();
+      });
+
+      it('displays error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: "There was an error fetching this replicable's details",
+          captureError: true,
+          error: errorMessage,
+        });
       });
     });
   });

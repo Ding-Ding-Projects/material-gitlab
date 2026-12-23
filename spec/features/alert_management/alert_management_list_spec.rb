@@ -17,16 +17,16 @@ RSpec.describe 'Alert Management index', :js, feature_category: :incident_manage
     it 'shows the alert page title and empty state without filtered search or alert table' do
       expect(page).to have_content('Alerts')
       expect(page).to have_content('Surface alerts in GitLab')
-      expect(page).not_to have_selector('.gl-table')
+      expect(page).to have_no_css('.gl-table')
       page.within('#content-body') do
-        expect(page).not_to have_css('[data-testid="search-icon"]')
+        expect(page).to have_no_css('[data-testid="search-icon"]')
       end
     end
 
     shared_examples 'alert page with title, filtered search, and table' do
       it 'renders correctly' do
         expect(page).to have_content('Alerts')
-        expect(page).to have_selector('.gl-table')
+        expect(page).to have_css('.gl-table')
         page.within('#content-body') do
           expect(page).to have_css('[data-testid="search-icon"]')
         end

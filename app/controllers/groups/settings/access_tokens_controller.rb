@@ -6,6 +6,8 @@ module Groups
       include RenderAccessTokens
       include AccessTokensActions
 
+      before_action :set_hide_search_settings
+
       layout 'group_settings'
       feature_category :system_access
 
@@ -16,6 +18,10 @@ module Groups
       end
 
       private
+
+      def set_hide_search_settings
+        @hide_search_settings = true
+      end
 
       def represent(tokens)
         ::GroupAccessTokenSerializer.new.represent(tokens, group: resource)

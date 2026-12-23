@@ -13,10 +13,14 @@ class Projects::IterationsController < Projects::ApplicationController
   end
 
   def show
-    redirect_to project_iteration_cadence_iteration_path(project, iteration_cadence_id: cadence_id, id: params[:id])
+    redirect_to project_iteration_cadence_iteration_path(project, iteration_cadence_id: cadence_id, id: id_param)
   end
 
   private
+
+  def id_param
+    params.permit(:id)[:id]
+  end
 
   def check_project_is_group_namespace!
     render_404 if project.personal?
@@ -24,7 +28,7 @@ class Projects::IterationsController < Projects::ApplicationController
 
   def set_iteration!
     @iteration ||= IterationsFinder
-      .new(current_user, id: params[:id], parent: project.group, include_ancestors: true)
+      .new(current_user, id: id_param, parent: project.group, include_ancestors: true)
       .execute
       .first
 

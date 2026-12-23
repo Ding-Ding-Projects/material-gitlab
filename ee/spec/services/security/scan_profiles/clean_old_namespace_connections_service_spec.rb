@@ -89,6 +89,59 @@ RSpec.describe Security::ScanProfiles::CleanOldNamespaceConnectionsService, feat
       end
     end
 
+    context 'when a deleted connection is for a remediation scan_type profile' do
+      let_it_be(:remediation_profile_in_other_root) do
+        create(:security_scan_profile, :triage_and_remediation, namespace: other_root_namespace)
+      end
+
+      let_it_be(:remediation_connection) do
+        create(:security_scan_profile_project, scan_profile: remediation_profile_in_other_root, project: project1)
+      end
+
+      it 'schedules the triage coverage update worker for the affected projects' do
+        expect(Security::TriageCoverage::ScheduleUpdateWorker).to receive(:perform_async)
+          .with(contain_exactly(project1.id))
+
+        execute
+      end
+    end
+
+    context 'when a project has two remediation profiles removed in the same batch' do
+      let_it_be(:remediation_profile_a) do
+        create(:security_scan_profile, :triage_and_remediation, namespace: other_root_namespace)
+      end
+
+      let_it_be(:remediation_profile_b) do
+        create(:security_scan_profile, :dependency_scanning_post_processing, namespace: other_root_namespace)
+      end
+
+      let_it_be(:connection_a) do
+        create(:security_scan_profile_project, scan_profile: remediation_profile_a, project: project1)
+      end
+
+      let_it_be(:connection_b) do
+        create(:security_scan_profile_project, scan_profile: remediation_profile_b, project: project1)
+      end
+
+      it 'schedules the triage coverage update worker once with a deduplicated project id' do
+        expect(Security::TriageCoverage::ScheduleUpdateWorker).to receive(:perform_async).with([project1.id])
+
+        execute
+      end
+    end
+
+    context 'when a deleted connection is for a non-remediation scan_type profile' do
+      let_it_be(:connection1) do
+        create(:security_scan_profile_project, scan_profile: scan_profile_in_other_root, project: project1)
+      end
+
+      it 'does not schedule the triage coverage update worker' do
+        expect(Security::TriageCoverage::ScheduleUpdateWorker).not_to receive(:perform_async)
+
+        execute
+      end
+    end
+
     context 'when group projects has no connections to profiles outside root namespace' do
       let_it_be(:connection_in_same_root) do
         create(:security_scan_profile_project, scan_profile: scan_profile_in_root, project: project1)
@@ -135,14 +188,11 @@ RSpec.describe Security::ScanProfiles::CleanOldNamespaceConnectionsService, feat
       end
 
       it 'processes projects in batches' do
-        relation = Security::ScanProfileProject.all
-        allow(Security::ScanProfileProject).to receive_message_chain(:by_project_id,
-          :not_in_root_namespace).and_return(relation)
-        allow(relation).to receive(:delete_all)
+        expect_next_instance_of(described_class) do |instance|
+          expect(instance).to receive(:delete_scan_profile_projects).twice.and_call_original
+        end
 
         execute
-
-        expect(relation).to have_received(:delete_all).twice
       end
     end
 

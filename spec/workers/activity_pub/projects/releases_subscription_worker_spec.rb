@@ -7,8 +7,8 @@ RSpec.describe ActivityPub::Projects::ReleasesSubscriptionWorker, feature_catego
     let(:worker) { described_class.new }
     let(:project) { build_stubbed :project, :public }
     let(:subscription) { build_stubbed :activity_pub_releases_subscription, project: project }
-    let(:inbox_resolver_service) { instance_double('ActivityPub::InboxResolverService', execute: true) }
-    let(:accept_follow_service) { instance_double('ActivityPub::AcceptFollowService', execute: true) }
+    let(:inbox_resolver_service) { instance_double(ActivityPub::InboxResolverService, execute: true) }
+    let(:accept_follow_service) { instance_double(ActivityPub::AcceptFollowService, execute: true) }
 
     before do
       allow(ActivityPub::ReleasesSubscription).to receive(:find_by_id) { subscription }

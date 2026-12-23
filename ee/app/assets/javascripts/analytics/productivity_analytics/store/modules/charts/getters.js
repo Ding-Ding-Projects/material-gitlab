@@ -1,5 +1,5 @@
 import { isEmpty } from 'lodash-es';
-import { HTTP_STATUS_FORBIDDEN } from '~/lib/utils/http_status';
+import { HTTP_STATUS_FORBIDDEN } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 import {
   chartKeys,

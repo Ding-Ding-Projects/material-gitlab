@@ -8,6 +8,8 @@ module Types
       description 'Represents the snippet blob'
       present_using SnippetBlobPresenter
 
+      authorize_granular_token parent_authorizes: :read_snippet
+
       connection_type_class Types::Snippets::BlobConnectionType
 
       field :rich_data, GraphQL::Types::String,

@@ -9,6 +9,8 @@ module Mutations
       prepend Mutations::SharedEpicArguments
 
       authorize :create_epic
+      authorize_granular_token permissions: :create_epic, boundary_argument: :group_path,
+        boundary_type: :group
 
       field :epic,
         Types::EpicType,

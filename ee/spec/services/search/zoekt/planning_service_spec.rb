@@ -138,7 +138,6 @@ RSpec.describe Search::Zoekt::PlanningService, :freeze_time, feature_category: :
     end
 
     context 'when there are more projects than the batch size' do
-      let(:batch_size) { 2 }
       let(:num_replicas) { 2 }
 
       before do
@@ -200,6 +199,52 @@ RSpec.describe Search::Zoekt::PlanningService, :freeze_time, feature_category: :
       end
     end
 
+    context 'when the namespace has no projects with statistics' do
+      let_it_be(:group) { create(:group) }
+      let_it_be_with_reload(:enabled_namespace) { create(:zoekt_enabled_namespace, namespace: group) }
+      let_it_be(:project) { create(:project, namespace: group) }
+
+      subject(:plan) { described_class.plan(enabled_namespaces: [enabled_namespace], nodes: nodes) }
+
+      before do
+        enabled_namespace.update!(number_of_replicas_override: 1)
+      end
+
+      shared_examples 'plans one empty index instead of a replica without indices' do
+        it 'plans one empty index', :aggregate_failures do
+          expect(plan[:failures]).to be_empty
+
+          indices = plan[:create].sole[:replicas].sole[:indices]
+          expect(indices.size).to eq(1)
+          expect(indices.first[:projects]).to eq({ project_namespace_id_from: nil, project_namespace_id_to: nil })
+        end
+      end
+
+      context 'when the project has no statistics' do
+        before do
+          project.statistics.delete
+        end
+
+        it_behaves_like 'plans one empty index instead of a replica without indices'
+      end
+
+      context 'when the project namespace has no project' do
+        let_it_be(:orphan_group) { create(:group) }
+        let_it_be_with_reload(:enabled_namespace) { create(:zoekt_enabled_namespace, namespace: orphan_group) }
+
+        before_all do
+          create(:project_namespace, project: nil, parent: orphan_group, name: 'orphan', path: 'orphan',
+            visibility_level: orphan_group.visibility_level)
+        end
+
+        it 'has only an orphaned project namespace' do
+          expect(Namespace.by_root_id(orphan_group.id).project_namespaces.map(&:project)).to eq([nil])
+        end
+
+        it_behaves_like 'plans one empty index instead of a replica without indices'
+      end
+    end
+
     context 'when a namespace does not have any project_namespaces' do
       let_it_be(:namespace_without_project_namespace) { create(:group) }
       let_it_be_with_reload(:enabled_namespace) do
@@ -233,7 +278,7 @@ RSpec.describe Search::Zoekt::PlanningService, :freeze_time, feature_category: :
 
     context 'when there is a single node and a namespace has multiple projects' do
       let(:num_replicas) { 1 }
-      let_it_be(:nodes) { Search::Zoekt::Node.order_by_unclaimed_space_desc.online.limit(1) }
+      let_it_be(:nodes) { Search::Zoekt::Node.order_by_unclaimed_space_desc.limit(1) }
 
       before do
         # Use a small buffer factor so both namespaces (1 GB + 2 GB, 2 GB) fit on the
@@ -536,6 +581,49 @@ RSpec.describe Search::Zoekt::PlanningService, :freeze_time, feature_category: :
       end
     end
 
+    context 'when the namespace has a retiring replica' do
+      let_it_be(:retiring_namespace) { create(:group) }
+      let_it_be(:enabled_namespace_retiring) do
+        create(:zoekt_enabled_namespace, namespace: retiring_namespace, number_of_replicas_override: 1)
+      end
+
+      let_it_be(:_retiring_project) do
+        create(:project, namespace: retiring_namespace,
+          statistics: create(:project_statistics, repository_size: 1.gigabyte))
+      end
+
+      let_it_be_with_reload(:retiring_replica) do
+        create(:zoekt_replica, :ready, namespace_id: retiring_namespace.id,
+          zoekt_enabled_namespace: enabled_namespace_retiring, retiring_at: Time.current)
+      end
+
+      subject(:plan) { described_class.plan(enabled_namespaces: [enabled_namespace_retiring], nodes: nodes) }
+
+      it 'plans a replacement without counting the retiring replica' do
+        expect(plan[:create].size).to eq(1)
+        expect(plan[:create].first[:replicas].size).to eq(1)
+      end
+
+      context 'when the namespace also has too many replicas that are not retiring' do
+        let_it_be(:other_replicas) do
+          create_list(:zoekt_replica, 2, :ready, namespace_id: retiring_namespace.id,
+            zoekt_enabled_namespace: enabled_namespace_retiring)
+        end
+
+        before do
+          # Destroy picks pending replicas first, so this would be picked if retiring replicas weren't skipped.
+          retiring_replica.pending!
+        end
+
+        it 'never plans to destroy the retiring replica' do
+          destroy_plan = plan[:destroy].first
+
+          expect(destroy_plan[:replicas_to_destroy].size).to eq(1)
+          expect(destroy_plan[:replicas_to_destroy]).not_to include(retiring_replica.id)
+        end
+      end
+    end
+
     context 'when different namespaces have vastly different replica counts' do
       # Create enough nodes to support the large replica count
       let_it_be(:_extra_nodes) { create_list(:zoekt_node, 4, total_bytes: 100.gigabytes, used_bytes: 10.gigabytes) }
@@ -590,6 +678,140 @@ RSpec.describe Search::Zoekt::PlanningService, :freeze_time, feature_category: :
     end
   end
 
+  describe 'one index per node per namespace' do
+    # The unique index u_zoekt_indices_zoekt_enabled_namespace_id_and_zoekt_node_id keys on
+    # (zoekt_enabled_namespace_id, zoekt_node_id) only, so a namespace may hold at most one
+    # index per node -- across every one of its replicas, planned now or already in the database.
+    let_it_be(:anti_affinity_group) { create(:group) }
+    let_it_be_with_reload(:anti_affinity_enabled_namespace) do
+      create(:zoekt_enabled_namespace, namespace: anti_affinity_group)
+    end
+
+    before do
+      # Sizes below are chosen against the raw repository size, so pin the factor to 1.
+      allow(Search::Zoekt::Index).to receive(:global_buffer_factor).and_return(1.0)
+    end
+
+    context 'when a single replica needs three indices' do
+      # Reproduces gitlab-org/gitlab#627730: the third index used to land back on node_a, because
+      # its remainder was the first match in the unclaimed-space-descending scan. Sizes below are
+      # chosen to force that packing order.
+      let_it_be(:node_a, freeze: false) { create(:zoekt_node, total_bytes: 10.gigabytes, used_bytes: 0) }
+      let_it_be(:node_b, freeze: false) { create(:zoekt_node, total_bytes: 6.gigabytes, used_bytes: 0) }
+      let_it_be(:node_c, freeze: false) { create(:zoekt_node, total_bytes: 5.gigabytes, used_bytes: 0) }
+
+      let_it_be(:three_index_nodes, freeze: false) do
+        Search::Zoekt::Node.id_in([node_a.id, node_b.id, node_c.id]).online.order_by_unclaimed_space_desc
+      end
+
+      # find_each walks project namespaces by id, so creation order is packing order.
+      let_it_be(:_anti_affinity_projects) do
+        [7, 5, 2].map do |size|
+          create(:project, namespace: anti_affinity_group,
+            statistics: create(:project_statistics, repository_size: size.gigabytes))
+        end
+      end
+
+      subject(:plan) do
+        described_class.plan(enabled_namespaces: [anti_affinity_enabled_namespace], nodes: three_index_nodes)
+      end
+
+      before do
+        anti_affinity_enabled_namespace.update!(number_of_replicas_override: 1)
+      end
+
+      it 'never plans two indices for the namespace on the same node' do
+        namespace_plan = plan[:create].find { |p| p[:namespace_id] == anti_affinity_group.id }
+
+        expect(namespace_plan[:errors]).to be_empty
+
+        node_ids = namespace_plan[:replicas].flat_map { |replica| replica[:indices] }.pluck(:node_id)
+
+        expect(node_ids.size).to eq(3)
+        expect(node_ids.uniq.size).to eq(3)
+        expect(node_ids).to contain_exactly(node_a.id, node_b.id, node_c.id)
+      end
+    end
+
+    context 'when a second replica is planned for a namespace that already has an index' do
+      # Reproduces gitlab-org/gitlab#627737. This is the incremental path: the first replica is
+      # already in the database, so only the delta is planned and the existing index is invisible
+      # to the planner unless the exclusion set is seeded from the database.
+      let_it_be(:occupied_node, freeze: false) { create(:zoekt_node, total_bytes: 20.gigabytes, used_bytes: 0) }
+      let_it_be(:free_node, freeze: false) { create(:zoekt_node, total_bytes: 10.gigabytes, used_bytes: 0) }
+
+      let_it_be(:incremental_nodes, freeze: false) do
+        Search::Zoekt::Node.id_in([occupied_node.id, free_node.id]).online.order_by_unclaimed_space_desc
+      end
+
+      let_it_be(:_incremental_project) do
+        create(:project, namespace: anti_affinity_group,
+          statistics: create(:project_statistics, repository_size: 1.gigabyte))
+      end
+
+      let_it_be(:existing_replica) do
+        create(:zoekt_replica, namespace_id: anti_affinity_group.id,
+          zoekt_enabled_namespace: anti_affinity_enabled_namespace)
+      end
+
+      # A small reservation keeps occupied_node the emptiest, which is the condition under which
+      # the planner picks it again -- the common case, not a contrived one.
+      let_it_be(:existing_index) do
+        create(:zoekt_index, node: occupied_node, replica: existing_replica,
+          zoekt_enabled_namespace: anti_affinity_enabled_namespace,
+          namespace_id: anti_affinity_group.id, reserved_storage_bytes: 100)
+      end
+
+      subject(:plan) do
+        described_class.plan(enabled_namespaces: [anti_affinity_enabled_namespace], nodes: incremental_nodes)
+      end
+
+      before do
+        anti_affinity_enabled_namespace.update!(number_of_replicas_override: 2)
+      end
+
+      it 'plans the new replica onto nodes disjoint from the ones already in use' do
+        namespace_plan = plan[:create].find { |p| p[:namespace_id] == anti_affinity_group.id }
+
+        expect(namespace_plan[:errors]).to be_empty
+        expect(namespace_plan[:replicas].size).to eq(1)
+
+        node_ids = namespace_plan[:replicas].flat_map { |replica| replica[:indices] }.pluck(:node_id)
+
+        expect(node_ids).not_to include(existing_index.zoekt_node_id)
+        expect(node_ids).to eq([free_node.id])
+      end
+    end
+  end
+
+  describe 'existing-index lookup is batched' do
+    # The exclusion set is loaded once for the whole batch, not once per namespace, so the
+    # :create path issues a single zoekt_indices node-id query however many namespaces are
+    # planned in one run.
+    let(:node_id_query) { /SELECT "zoekt_indices"\."zoekt_enabled_namespace_id", "zoekt_indices"\."zoekt_node_id"/ }
+
+    before do
+      enabled_namespace1.update!(number_of_replicas_override: 1)
+      enabled_namespace2.update!(number_of_replicas_override: 1)
+    end
+
+    it 'issues one node-id query for two namespaces' do
+      recorder = ActiveRecord::QueryRecorder.new do
+        described_class.plan(enabled_namespaces: [enabled_namespace1, enabled_namespace2], nodes: nodes)
+      end
+
+      expect(recorder.log.grep(node_id_query).size).to eq(1)
+    end
+
+    it 'issues no node-id query when there are no enabled namespaces' do
+      recorder = ActiveRecord::QueryRecorder.new do
+        described_class.plan(enabled_namespaces: [], nodes: nodes)
+      end
+
+      expect(recorder.log.grep(node_id_query)).to be_empty
+    end
+  end
+
   describe 'dynamic buffer factor' do
     let(:dynamic_factor) { 0.72 } # e.g. 0.6 observed ratio * 1.2 safety margin
     let_it_be(:group) { create(:group) }
@@ -616,6 +838,141 @@ RSpec.describe Search::Zoekt::PlanningService, :freeze_time, feature_category: :
       # global_buffer_factor is memoized per Plan instance; each enabled_namespace
       # gets its own Plan, so it's called once here.
       expect(Search::Zoekt::Index).to have_received(:global_buffer_factor).once
+    end
+  end
+
+  describe 'node reuse within a replica' do
+    # zoekt_indices is UNIQUE on (zoekt_enabled_namespace_id, zoekt_node_id), so two
+    # indices of one replica must never share a node.
+    let_it_be(:group) { create(:group) }
+    let_it_be_with_reload(:enabled_namespace) { create(:zoekt_enabled_namespace, namespace: group) }
+
+    # usable_storage_bytes = (total_bytes - used_bytes) + indexed_bytes
+    let_it_be(:node_a) { create(:zoekt_node, total_bytes: 100.gigabytes, used_bytes: 90.gigabytes) } # 10 GiB
+    let_it_be(:node_b) { create(:zoekt_node, total_bytes: 100.gigabytes, used_bytes: 95.gigabytes) } # 5 GiB
+    let_it_be(:node_c) { create(:zoekt_node, total_bytes: 100.gigabytes, used_bytes: 96.gigabytes) } # 4 GiB
+
+    # Sized so the first index leaves a remainder on node_a that the third project fits into:
+    #   p1 9 GiB   -> index 1 on node_a (max 10 GiB), 1 GiB left
+    #   p2 4.6 GiB -> does not fit index 1, opens index 2 on node_b, which is then exhausted
+    #   p3 0.5 GiB -> does not fit index 2, needs a new index; node_a is still eligible
+    let_it_be(:projects) do
+      [9.gigabytes, 4700.megabytes, 500.megabytes].map do |size|
+        create(:project, namespace: group, statistics: create(:project_statistics, repository_size: size))
+      end
+    end
+
+    # Scoped to these three so the outer node fixtures cannot supply an alternative.
+    let_it_be(:nodes, freeze: false) do
+      Search::Zoekt::Node.id_in([node_a.id, node_b.id, node_c.id]).order_by_unclaimed_space_desc.online
+    end
+
+    subject(:plan) { described_class.plan(enabled_namespaces: [enabled_namespace], nodes: nodes) }
+
+    before do
+      enabled_namespace.update!(number_of_replicas_override: 1)
+      allow(Search::Zoekt::Index).to receive(:global_buffer_factor).and_return(1.0)
+    end
+
+    it 'does not place two indices of the same replica on one node', :aggregate_failures do
+      indices = (plan[:create] + plan[:failures]).flat_map { |np| np[:replicas].to_a.flat_map { |r| r[:indices] } }
+      node_ids = indices.pluck(:node_id)
+
+      expect(indices.size).to eq(3)
+      expect(node_ids).to eq(node_ids.uniq)
+    end
+
+    context 'when every node with capacity is already in the replica' do
+      # Drops node_c, so the third project has nowhere to go but node_a, which is already used.
+      let_it_be(:nodes, freeze: false) do
+        Search::Zoekt::Node.id_in([node_a.id, node_b.id]).order_by_unclaimed_space_desc.online
+      end
+
+      it 'records node_unavailable rather than reusing a node', :aggregate_failures do
+        indices = (plan[:create] + plan[:failures]).flat_map { |np| np[:replicas].to_a.flat_map { |r| r[:indices] } }
+        errors = (plan[:create] + plan[:failures]).flat_map { |np| np[:errors].to_a }
+        node_ids = indices.pluck(:node_id)
+
+        expect(node_ids).to eq(node_ids.uniq)
+        expect(errors.pluck(:type)).to include(:node_unavailable)
+        expect(errors.pluck(:details).join).to include('already holds an index for this namespace')
+        expect(errors.pluck(:details).join).not_to include('No node can accommodate')
+      end
+    end
+  end
+
+  describe 'nodes already holding a persisted index for the namespace' do
+    # The unique index spans the namespace, not the replica, so a replica added to an existing
+    # namespace cannot land on a node one of its persisted indices already occupies.
+    let_it_be(:group) { create(:group) }
+    let_it_be_with_reload(:enabled_namespace) { create(:zoekt_enabled_namespace, namespace: group) }
+
+    let_it_be(:node_a) { create(:zoekt_node, total_bytes: 100.gigabytes, used_bytes: 90.gigabytes) } # 10 GiB
+    let_it_be(:node_b) { create(:zoekt_node, total_bytes: 100.gigabytes, used_bytes: 95.gigabytes) } # 5 GiB
+
+    let_it_be(:project) do
+      create(:project, namespace: group, statistics: create(:project_statistics, repository_size: 1.gigabyte))
+    end
+
+    # The namespace already has one replica indexed on node_a, the emptiest node.
+    let_it_be(:existing_index) do
+      create(:zoekt_index, zoekt_enabled_namespace: enabled_namespace, node: node_a, namespace_id: group.id)
+    end
+
+    let_it_be(:nodes, freeze: false) do
+      Search::Zoekt::Node.id_in([node_a.id, node_b.id]).order_by_unclaimed_space_desc.online
+    end
+
+    subject(:plan) { described_class.plan(enabled_namespaces: [enabled_namespace], nodes: nodes) }
+
+    before do
+      enabled_namespace.update!(number_of_replicas_override: 2)
+      allow(Search::Zoekt::Index).to receive(:global_buffer_factor).and_return(1.0)
+    end
+
+    it 'plans the new replica onto a different node', :aggregate_failures do
+      namespace_plan = plan[:create].first
+      node_ids = namespace_plan[:replicas].flat_map { |r| r[:indices] }.pluck(:node_id)
+
+      expect(plan[:failures]).to be_empty
+      expect(node_ids).to eq([node_b.id])
+    end
+  end
+
+  describe 'packing into an index whose node is the only one with capacity' do
+    # A node is no longer withdrawn from consideration once it holds an index, so a project
+    # that fits the current index is packed even when no other node could open a new one.
+    let_it_be(:group) { create(:group) }
+    let_it_be_with_reload(:enabled_namespace) { create(:zoekt_enabled_namespace, namespace: group) }
+    let_it_be(:node_a) { create(:zoekt_node, total_bytes: 100.gigabytes, used_bytes: 90.gigabytes) } # 10 GiB
+    let_it_be(:node_b) { create(:zoekt_node, total_bytes: 100.gigabytes, used_bytes: 95.gigabytes) } # 5 GiB
+
+    # 9700 MiB fills node_a, 3 GiB opens index 2 on node_b, 1 GiB then fits index 2 while
+    # node_a's remainder is too small to open a third index.
+    let_it_be(:projects) do
+      [9700.megabytes, 3.gigabytes, 1.gigabyte].map do |size|
+        create(:project, namespace: group, statistics: create(:project_statistics, repository_size: size))
+      end
+    end
+
+    let_it_be(:nodes, freeze: false) do
+      Search::Zoekt::Node.id_in([node_a.id, node_b.id]).order_by_unclaimed_space_desc.online
+    end
+
+    subject(:plan) { described_class.plan(enabled_namespaces: [enabled_namespace], nodes: nodes) }
+
+    before do
+      enabled_namespace.update!(number_of_replicas_override: 1)
+      allow(Search::Zoekt::Index).to receive(:global_buffer_factor).and_return(1.0)
+    end
+
+    it 'packs the project instead of failing with node_unavailable', :aggregate_failures do
+      namespace_plan = plan[:create].first
+      packed = namespace_plan[:replicas].flat_map { |r| r[:indices] }.sum { |i| i[:required_storage_bytes] }
+
+      expect(plan[:failures]).to be_empty
+      expect(namespace_plan[:errors]).to be_empty
+      expect(packed).to be_within(1).of(projects.sum { |p| p.statistics.repository_size })
     end
   end
 end

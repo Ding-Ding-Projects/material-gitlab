@@ -2,7 +2,7 @@
 
 module EE
   module LicenseHelper
-    include ActionView::Helpers::AssetTagHelper
+    include ::Gitlab::Utils::StrongMemoize
 
     delegate :general_admin_application_settings_path, to: 'Gitlab::Routing.url_helpers'
 
@@ -68,13 +68,51 @@ module EE
         groups_count: groups_count,
         projects_count: projects_count,
         users_count: users_count,
-        license_remove_path: (current_user.can?(:delete_license) ? admin_license_path : ''),
+        license_remove_path: (Ability.allowed?(current_user, :delete_license) ? admin_license_path : ''),
         subscription_sync_path: sync_seat_link_admin_license_path,
-        congratulation_svg_path: image_path('illustrations/cloud-check-sm.svg'),
         license_usage_file_path: admin_license_usage_export_path(format: :csv),
         is_admin: current_user.can_admin_all_resources?.to_s,
         settings_add_license_path: general_admin_application_settings_path(anchor: 'js-add-license-toggle'),
-        purchase_credits_path: subscription_portal_self_managed_purchase_credits_url
+        purchase_credits_path: subscription_portal_self_managed_purchase_credits_url,
+        billable_usage_report_path: billable_usage_report_path_for_view,
+        upgrade_to_premium_path: add_tier_path(License::PREMIUM_PLAN)
+      }
+    end
+
+    # The instance has only purchased GitLab Credits and can add a tier to that subscription
+    # self-serve. Offline licenses buy through sales, and a license without a subscription
+    # name has no Customers Portal subscription to add the tier to.
+    def can_add_tier?
+      license = License.current
+
+      !!(license&.credits_only? && license.online_cloud_license? && license.subscription_name.present?)
+    end
+    strong_memoize_attr :can_add_tier?
+
+    def add_tier_path(tier)
+      return unless can_add_tier?
+
+      subscription_portal_self_managed_purchase_base_product_url(
+        tier: tier,
+        subscription_name: License.current.subscription_name
+      )
+    end
+
+    # Empty unless the instance can actually produce a report, so the frontend can gate
+    # the entry point on the path alone.
+    def billable_usage_report_path_for_view
+      return '' unless ::Utilization::BillableUsage::Exports::Availability.enabled?
+
+      billable_usage_admin_subscription_path
+    end
+
+    # EE:Self Managed
+    def billable_usage_report_view_data
+      {
+        terms_path: terms_admin_license_billable_usage_export_path(format: :json),
+        report_path: admin_license_billable_usage_export_path(format: :json),
+        download_path: download_admin_license_billable_usage_export_path,
+        subscription_path: admin_subscription_path
       }
     end
 

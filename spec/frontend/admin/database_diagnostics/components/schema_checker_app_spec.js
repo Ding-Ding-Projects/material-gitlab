@@ -21,6 +21,11 @@ describe('SchemaCheckerApp component', () => {
 
   const runSchemaCheckUrl = '/admin/database_diagnostics/run_schema_check.json';
   const schemaCheckResultsUrl = '/admin/database_diagnostics/schema_check_results.json';
+  const schemaCheckErrorResult = {
+    error: true,
+    message: 'PG::QueryCanceled: canceling statement due to statement timeout',
+    metadata: { last_run_at: '2025-07-23T10:00:00Z' },
+  };
 
   const createComponent = () => {
     wrapper = shallowMountExtended(SchemaCheckerApp, {
@@ -116,59 +121,237 @@ describe('SchemaCheckerApp component', () => {
       await waitForPromises();
     });
 
-    it('shows loading state and disables button when run button is clicked', async () => {
-      await clickRunDiagnosticsButton();
-      await waitForPromises();
+    describe('when run button is clicked', () => {
+      beforeEach(async () => {
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+      });
 
-      expect(findRunButton().props('disabled')).toBe(true);
-      expect(findSkeletonLoader().exists()).toBe(true);
+      it('shows loading state and disables button', () => {
+        expect(findRunButton().props('disabled')).toBe(true);
+        expect(findSkeletonLoader().exists()).toBe(true);
+      });
+
+      it('makes the correct API call', () => {
+        expect(mockAxios.history.post).toHaveLength(1);
+        expect(mockAxios.history.post[0].url).toBe(runSchemaCheckUrl);
+      });
     });
 
-    it('makes the correct API call when run button is clicked', async () => {
-      await clickRunDiagnosticsButton();
-      await waitForPromises();
+    describe('when results are available after fetching', () => {
+      it('updates the view', async () => {
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
 
-      expect(mockAxios.history.post).toHaveLength(1);
-      expect(mockAxios.history.post[0].url).toBe(runSchemaCheckUrl);
+        expect(findSkeletonLoader().exists()).toBe(true);
+
+        mockAxios.onGet(schemaCheckResultsUrl).reply(200, schemaIssuesResults);
+
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+
+        expect(findSkeletonLoader().exists()).toBe(false);
+        expect(findSchemaResultsContainer().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('when a run replaces an earlier result', () => {
+    const withJobId = (results, jobId) => ({
+      ...results,
+      metadata: { ...results.metadata, job_id: jobId },
+    });
+    const earlierResult = withJobId(schemaIssuesResults, 'earlier-job');
+    const freshResult = withJobId(noSchemaIssuesResults, 'new-job');
+
+    beforeEach(async () => {
+      mockAxios.onGet(schemaCheckResultsUrl).reply(200, earlierResult);
+      mockAxios.onPost(runSchemaCheckUrl).reply(200, { status: 'scheduled', job_id: 'new-job' });
+      createComponent();
+      await waitForPromises();
     });
 
-    it('updates the view when results are available after fetching', async () => {
+    it('keeps polling while the cache holds the earlier result', async () => {
+      expect(findSchemaResultsContainer().props('schemaDiagnostics')).toEqual(earlierResult);
+
       await clickRunDiagnosticsButton();
       await waitForPromises();
 
       expect(findSkeletonLoader().exists()).toBe(true);
 
-      mockAxios.onGet(schemaCheckResultsUrl).reply(200, schemaIssuesResults);
-
+      mockAxios.onGet(schemaCheckResultsUrl).reply(200, freshResult);
       jest.runOnlyPendingTimers();
       await waitForPromises();
 
       expect(findSkeletonLoader().exists()).toBe(false);
-      expect(findSchemaResultsContainer().exists()).toBe(true);
+      expect(findSchemaResultsContainer().props('schemaDiagnostics')).toEqual(freshResult);
+    });
+
+    it('gives each run its own retry budget', async () => {
+      const runUntilResult = async (jobId, stalePolls) => {
+        mockAxios.onPost(runSchemaCheckUrl).reply(200, { status: 'scheduled', job_id: jobId });
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+
+        // The click made the first stale poll.
+        await [...Array(stalePolls - 1)].reduce(async (promise) => {
+          await promise;
+          jest.runOnlyPendingTimers();
+          await waitForPromises();
+        }, Promise.resolve());
+
+        mockAxios.onGet(schemaCheckResultsUrl).reply(200, withJobId(freshResult, jobId));
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+      };
+
+      // The first run spends its whole budget on the earlier result, and the second
+      // run then polls the first run's result.
+      await runUntilResult('new-job', 60);
+      await runUntilResult('later-job', 1);
+
+      expect(findErrorAlert().exists()).toBe(false);
+      expect(findSkeletonLoader().exists()).toBe(false);
+    });
+
+    describe('when the run joins a run that is already queued', () => {
+      const queuedResult = withJobId(freshResult, 'queued-job');
+
+      const runJoiningQueuedRun = async (previousJobId) => {
+        mockAxios
+          .onPost(runSchemaCheckUrl)
+          .reply(200, { status: 'already_scheduled', previous_job_id: previousJobId });
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+      };
+
+      const pollQueuedResult = async () => {
+        mockAxios.onGet(schemaCheckResultsUrl).reply(200, queuedResult);
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+      };
+
+      it('keeps polling until another job replaces the cached result', async () => {
+        await runJoiningQueuedRun('earlier-job');
+
+        expect(findSkeletonLoader().exists()).toBe(true);
+
+        await pollQueuedResult();
+
+        expect(findSkeletonLoader().exists()).toBe(false);
+        expect(findSchemaResultsContainer().props('schemaDiagnostics')).toEqual(queuedResult);
+      });
+
+      it('keeps polling past a newer result that the page did not show', async () => {
+        mockAxios.onGet(schemaCheckResultsUrl).reply(200, withJobId(freshResult, 'other-job'));
+
+        await runJoiningQueuedRun('other-job');
+
+        expect(findSkeletonLoader().exists()).toBe(true);
+
+        await pollQueuedResult();
+
+        expect(findSkeletonLoader().exists()).toBe(false);
+        expect(findSchemaResultsContainer().props('schemaDiagnostics')).toEqual(queuedResult);
+      });
+    });
+
+    it('takes a result without a job ID, which an earlier worker wrote', async () => {
+      mockAxios.onGet(schemaCheckResultsUrl).reply(200, noSchemaIssuesResults);
+
+      await clickRunDiagnosticsButton();
+      await waitForPromises();
+
+      expect(findSkeletonLoader().exists()).toBe(false);
+      expect(mockAxios.history.get.filter((req) => req.url === schemaCheckResultsUrl)).toHaveLength(
+        2,
+      );
     });
   });
 
   describe('error handling', () => {
-    it('displays error alert when initial API request fails', async () => {
-      mockAxios.onGet(schemaCheckResultsUrl).reply(500, {
-        error: 'Internal server error',
+    describe('when initial API request fails', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(schemaCheckResultsUrl).reply(500, {
+          error: 'Internal server error',
+        });
+
+        createComponent();
+        await waitForPromises();
       });
 
-      createComponent();
-      await waitForPromises();
-
-      expect(findErrorAlert().text()).toBe('Internal server error');
+      it('displays error alert', () => {
+        expect(findErrorAlert().text()).toBe('Internal server error');
+      });
     });
 
-    it('displays error alert when run diagnostic request fails', async () => {
-      // The component uses error.message when the post request fails
-      mockAxios.onPost(runSchemaCheckUrl).replyOnce(500);
+    describe('when run diagnostic request fails', () => {
+      beforeEach(async () => {
+        // The component uses error.message when the post request fails
+        mockAxios.onPost(runSchemaCheckUrl).replyOnce(500);
 
-      createComponent();
-      await clickRunDiagnosticsButton();
-      await waitForPromises();
+        createComponent();
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+      });
 
-      expect(findErrorAlert().text()).toBe('Request failed with status code 500');
+      it('displays error alert', () => {
+        expect(findErrorAlert().text()).toBe('Request failed with status code 500');
+      });
+    });
+
+    describe('when the worker cached an error result', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(schemaCheckResultsUrl).reply(200, schemaCheckErrorResult);
+
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('surfaces the message', () => {
+        expect(findErrorAlert().text()).toBe(
+          'PG::QueryCanceled: canceling statement due to statement timeout',
+        );
+        expect(findSchemaResultsContainer().exists()).toBe(false);
+        expect(findLastRun().exists()).toBe(false);
+      });
+    });
+
+    describe('when a run ends with a cached error result', () => {
+      it('surfaces the message', async () => {
+        mockAxios.onGet(schemaCheckResultsUrl).reply(404);
+        mockAxios.onPost(runSchemaCheckUrl).reply(200);
+
+        createComponent();
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+
+        mockAxios.onGet(schemaCheckResultsUrl).reply(200, schemaCheckErrorResult);
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+
+        expect(findSkeletonLoader().exists()).toBe(false);
+        expect(findErrorAlert().text()).toBe(
+          'PG::QueryCanceled: canceling statement due to statement timeout',
+        );
+      });
+
+      it('replaces earlier results', async () => {
+        mockAxios.onGet(schemaCheckResultsUrl).replyOnce(200, schemaIssuesResults);
+        mockAxios.onPost(runSchemaCheckUrl).reply(200);
+
+        createComponent();
+        await waitForPromises();
+        expect(findSchemaResultsContainer().exists()).toBe(true);
+
+        mockAxios.onGet(schemaCheckResultsUrl).reply(200, schemaCheckErrorResult);
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(findSchemaResultsContainer().exists()).toBe(false);
+        expect(findLastRun().exists()).toBe(false);
+      });
     });
   });
 

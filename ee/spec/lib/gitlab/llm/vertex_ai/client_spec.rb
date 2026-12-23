@@ -52,7 +52,7 @@ RSpec.describe Gitlab::Llm::VertexAi::Client, feature_category: :ai_abstraction_
   let(:successful_response) do
     {
       safetyAttributes: { blocked: false },
-      predictions: [candidates: [{ content: "Hello, world" }]],
+      predictions: [{ candidates: [{ content: "Hello, world" }] }],
       metadata: {
         tokenMetadata: {
           inputTokenCount: { totalTokens: 10, totalBillableCharacters: 30 },
@@ -63,14 +63,12 @@ RSpec.describe Gitlab::Llm::VertexAi::Client, feature_category: :ai_abstraction_
   end
 
   let(:client) { described_class.new(user, unit_primitive: unit_primitive, tracking_context: tracking_context) }
-  let(:logger) { instance_double('Gitlab::Llm::Logger') }
+  let(:logger) { instance_double(Gitlab::Llm::Logger) }
 
   RSpec.shared_context 'when request is successful' do
     before do
       allow_next_instance_of(Gitlab::Llm::VertexAi::Configuration) do |instance|
-        allow(instance).to receive(:model_config).and_return(model_config)
-        allow(instance).to receive(:headers).and_return(headers)
-        allow(instance).to receive(:access_token).and_return(access_token)
+        allow(instance).to receive_messages(model_config: model_config, headers: headers, access_token: access_token)
 
         stub_request(:post, url).with(
           headers: headers,
@@ -103,9 +101,7 @@ RSpec.describe Gitlab::Llm::VertexAi::Client, feature_category: :ai_abstraction_
 
     before do
       allow_next_instance_of(Gitlab::Llm::VertexAi::Configuration) do |instance|
-        allow(instance).to receive(:model_config).and_return(model_config)
-        allow(instance).to receive(:headers).and_return(headers)
-        allow(instance).to receive(:access_token).and_return(access_token)
+        allow(instance).to receive_messages(model_config: model_config, headers: headers, access_token: access_token)
       end
 
       stub_request(:post, url)
@@ -120,9 +116,7 @@ RSpec.describe Gitlab::Llm::VertexAi::Client, feature_category: :ai_abstraction_
   shared_examples 'forwarding the request correctly' do
     before do
       allow_next_instance_of(Gitlab::Llm::VertexAi::Configuration) do |instance|
-        allow(instance).to receive(:model_config).and_return(model_config)
-        allow(instance).to receive(:headers).and_return(headers)
-        allow(instance).to receive(:access_token).and_return(access_token)
+        allow(instance).to receive_messages(model_config: model_config, headers: headers, access_token: access_token)
       end
     end
 
@@ -131,7 +125,7 @@ RSpec.describe Gitlab::Llm::VertexAi::Client, feature_category: :ai_abstraction_
 
       it 'returns the response' do
         expect(response).to be_present
-        expect(::Gitlab::Json.parse(response.body, symbolize_names: true))
+        expect(::Gitlab::Json::SafeParser.parse(response.body).deep_symbolize_keys)
           .to match(hash_including(successful_response))
       end
     end
@@ -157,7 +151,7 @@ RSpec.describe Gitlab::Llm::VertexAi::Client, feature_category: :ai_abstraction_
 
     context 'when a content blocked response is returned from the API' do
       let(:content_blocked_response) do
-        { safetyAttributes: { blocked: true }, predictions: [candidates: [{ content: "I am just an AI..." }]] }
+        { safetyAttributes: { blocked: true }, predictions: [{ candidates: [{ content: "I am just an AI..." }] }] }
       end
 
       context 'and retry_content_blocked_requests is true' do
@@ -282,7 +276,7 @@ RSpec.describe Gitlab::Llm::VertexAi::Client, feature_category: :ai_abstraction_
     let(:url) { 'https://example.com/api' }
 
     let(:successful_response) do
-      { safetyAttributes: { blocked: false }, predictions: [candidates: [{ content: "Hello, world" }]] }
+      { safetyAttributes: { blocked: false }, predictions: [{ candidates: [{ content: "Hello, world" }] }] }
     end
 
     let(:config) do

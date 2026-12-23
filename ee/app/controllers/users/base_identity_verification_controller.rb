@@ -18,18 +18,6 @@ module Users
     # credit card verification process starts.
     CREDIT_CARD_VERIFICATION_ACTIONS = %i[verify_credit_card_captcha].freeze
 
-    # Identity verification completes the sign-in gate, so it must remain
-    # available even when the organization is read-only; otherwise a user cannot
-    # finish authenticating to read it.
-    # See https://gitlab.com/gitlab-org/gitlab/-/work_items/602813
-    skip_before_action :enforce_read_only_organization,
-      only: [
-        :verify_email_code,
-        :send_phone_verification_code,
-        :verify_phone_verification_code,
-        :verify_credit_card_captcha
-      ]
-
     before_action :require_verification_user!, except: [:restricted]
     before_action :redirect_banned_user, only: [:show]
     before_action :ensure_verification_method_attempt_allowed!,
@@ -50,7 +38,7 @@ module Users
       Gitlab::PollingInterval.set_header(response, interval: 10_000)
 
       # if the back button is pressed, don't cache the user's identity verification state
-      no_cache_headers if params['no_cache']
+      no_cache_headers if no_cache_param
 
       render json: verification_state_json
     end
@@ -171,7 +159,7 @@ module Users
     end
 
     def ensure_challenge_completed!
-      return if verify_arkose_labs_token
+      return if verify_arkose_labs_token.success?
 
       message = s_('IdentityVerification|Complete verification to proceed.')
       render status: :bad_request, json: { message: message }
@@ -215,7 +203,11 @@ module Users
     end
 
     def check_for_reuse_rate_limited?
-      check_rate_limit!(:credit_card_verification_check_for_reuse, scope: request.ip) { true }
+      check_rate_limit!(:credit_card_verification_check_for_reuse, scope: { ip: request.ip }) { true }
+    end
+
+    def no_cache_param
+      params.permit(:no_cache)[:no_cache]
     end
 
     def phone_verification_params
@@ -227,7 +219,7 @@ module Users
     end
 
     def arkose_labs_enabled?(user:)
-      ::AntiAbuse::IdentityVerification::Settings.arkose_enabled?(user: user, user_agent: request.user_agent)
+      ::AntiAbuse::IdentityVerification::Settings.arkose_challenge_required?(user: user, user_agent: request.user_agent)
     end
 
     def username

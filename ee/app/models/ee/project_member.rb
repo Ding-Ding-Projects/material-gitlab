@@ -9,7 +9,6 @@ module EE
       extend ::Gitlab::Utils::Override
 
       validate :sso_enforcement, if: -> { group && user }
-      validate :gma_enforcement, if: -> { group && user }
       validate :group_domain_limitations, if: -> { group && group_has_domain_limitations? }, on: :create
       validate :validate_only_one_security_policy_bot_per_source, on: :create
 
@@ -44,6 +43,7 @@ module EE
       if user.present? && project.present?
         project.protected_branches.merge_access_by_user(user).destroy_all # rubocop: disable Cop/DestroyAll
         project.protected_branches.push_access_by_user(user).destroy_all # rubocop: disable Cop/DestroyAll
+        project.protected_branches.unprotect_access_by_user(user).delete_all_keeping_last_rule_on_branch
       end
     end
 
@@ -51,12 +51,6 @@ module EE
       return unless user.present? && project.present?
 
       project.protected_environments.revoke_user(user)
-    end
-
-    def gma_enforcement
-      unless ::Gitlab::Auth::GroupSaml::GmaMembershipEnforcer.new(project).can_add_user?(user)
-        errors.add(:user, _('is not in the group enforcing Group Managed Account'))
-      end
     end
 
     def enterprise_user_of_this_group?
@@ -69,6 +63,10 @@ module EE
       super
     end
 
+    # There is no service-account exemption here (unlike the creation path):
+    # acceptance carries no acting user whose `admin_service_account_member`
+    # ability could authorize it, and service accounts join through direct
+    # member creation, not stale email invites.
     def accept_invite!(new_user)
       return false if source.membership_locked?
 

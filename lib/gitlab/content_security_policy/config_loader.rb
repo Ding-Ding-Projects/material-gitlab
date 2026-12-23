@@ -26,6 +26,7 @@ module Gitlab
           allow_cdn(directives)
           allow_zuora(directives)
           allow_sentry(directives)
+          allow_mfe_server_origin(directives)
           allow_framed_gitlab_paths(directives)
           allow_customersdot(directives)
           csp_level_3_backport(directives)
@@ -59,18 +60,21 @@ module Gitlab
         def allow_development_tooling(directives)
           return unless Rails.env.development?
 
-          allow_webpack_dev_server(directives)
+          allow_rspack_dev_server(directives)
           allow_letter_opener(directives)
           allow_snowplow_micro(directives) if Gitlab::Tracking.snowplow_micro_enabled?
         end
 
-        def allow_webpack_dev_server(directives)
-          secure = Settings.webpack.dev_server['https']
-          host_and_port = "#{Settings.webpack.dev_server['host']}:#{Settings.webpack.dev_server['port']}"
-          http_url = "#{secure ? 'https' : 'http'}://#{host_and_port}"
-          ws_url = "#{secure ? 'wss' : 'ws'}://#{host_and_port}"
+        def allow_rspack_dev_server(directives)
+          host = Settings.webpack.dev_server['host']
+          http_scheme = Settings.webpack.dev_server['https'] ? 'https' : 'http'
+          http_url = "#{http_scheme}://#{host}:#{Settings.webpack.dev_server['port']}"
 
-          append_to_directive(directives, 'connect_src', "#{http_url} #{ws_url}")
+          # Some local setups (e.g. GDK with rspack behind a reverse proxy) serve the dev
+          # server's HMR websocket on a different, proxied port than the configured one,
+          # possibly with TLS added by the proxy, so allow any port (and ws/wss scheme)
+          # on the dev server host.
+          append_to_directive(directives, 'connect_src', "#{http_url} ws://#{host}:* wss://#{host}:*")
         end
 
         def allow_vite_dev_server(directives)
@@ -106,7 +110,7 @@ module Gitlab
         end
 
         def allow_lfs(directives)
-          return unless Gitlab.config.lfs.enabled && LfsObjectUploader.object_store_enabled? && LfsObjectUploader.direct_download_enabled?
+          return unless lfs_direct_download_enabled?
 
           lfs_url = build_lfs_url
           return unless lfs_url.present?
@@ -155,6 +159,18 @@ module Gitlab
           Gitlab::CurrentSettings.try(:sentry_enabled) && Gitlab::CurrentSettings.try(:sentry_clientside_dsn)
         end
 
+        def allow_mfe_server_origin(directives)
+          return unless Rails.env.development?
+
+          origin = ENV['MFE_SERVER_ORIGIN'].presence
+          return unless origin
+
+          append_to_directive(directives, 'connect_src', origin)
+          append_to_directive(directives, 'script_src', origin)
+          append_to_directive(directives, 'style_src', origin)
+          append_to_directive(directives, 'font_src', origin)
+        end
+
         # Using 'self' in the CSP introduces several CSP bypass opportunities
         # for this reason we list the URLs where GitLab frames itself instead
         def allow_framed_gitlab_paths(directives)
@@ -193,13 +209,43 @@ module Gitlab
         end
 
         def build_lfs_url
-          uploader = LfsObjectUploader.new(nil)
-          fog = CarrierWave::Storage::Fog.new(uploader)
-          fog_file = CarrierWave::Storage::Fog::File.new(uploader, fog, nil)
-          fog_file.public_url || fog_file.url
+          # Keep the previous source if the S3 URL cannot be built
+          aws_lfs_url || carrierwave_lfs_url
         end
 
         private
+
+        def lfs_direct_download_enabled?
+          Gitlab.config.lfs.enabled &&
+            LfsObjectUploader.object_store_enabled? &&
+            LfsObjectUploader.direct_download_enabled?
+        end
+
+        def carrierwave_lfs_url
+          uploader = LfsObjectUploader.new(nil)
+          fog_file = CarrierWave::Storage::Fog::File.new(uploader, CarrierWave::Storage::Fog.new(uploader), nil)
+          fog_file.public_url || fog_file.url
+        end
+
+        # CarrierWave's public_url ignores the S3 region and path_style, so use fog-aws's host
+        # rules to match signed URLs. request_url does not sign, so placeholder keys avoid an IAM fetch.
+        def aws_lfs_url
+          config = LfsObjectUploader.object_store_config
+          return unless config.aws? && config.bucket.present?
+
+          credentials = LfsObjectUploader.object_store_credentials
+          options = credentials
+            .except(:use_iam_profile, :aws_session_token, :aws_credentials_expire_at)
+            .merge(aws_access_key_id: 'unused', aws_secret_access_key: 'unused')
+
+          # fog-aws reads the region from the environment for IAM profiles
+          options[:region] ||= ENV['AWS_REGION'] || ENV['AWS_DEFAULT_REGION'] if credentials[:use_iam_profile]
+
+          ::Fog::Storage.new(options).request_url(bucket_name: config.bucket, object_name: '')
+        rescue StandardError => e
+          Gitlab::ErrorTracking.track_exception(e)
+          nil
+        end
 
         def vite_dev_server_urls
           return unless Rails.env.development? || Rails.env.test?

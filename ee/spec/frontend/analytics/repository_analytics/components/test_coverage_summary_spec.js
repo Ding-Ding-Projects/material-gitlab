@@ -73,14 +73,13 @@ describe('Test coverage table component', () => {
   });
 
   describe('last updated date', () => {
-    it.each([
+    describe.each([
       [null, 'Last updated'],
       [0, 'Last updated today'],
       [1, 'Last updated 1 day ago'],
       [730, 'Last updated Jul 7, 2018'],
-    ])(
-      'when last updated date is %p days ago, renders heading %p',
-      async (daysAgo, expectedText) => {
+    ])('when last updated date is %p days ago', (daysAgo, expectedText) => {
+      beforeEach(async () => {
         const date =
           daysAgo === null
             ? null
@@ -88,10 +87,12 @@ describe('Test coverage table component', () => {
 
         createComponent({ nodes: [coverageActivity({ date, averageCoverage: 79.6 })] });
         await waitForPromises();
+      });
 
+      it(`renders heading ${JSON.stringify(expectedText)}`, () => {
         expect(findLastUpdated().text()).toBe(expectedText);
-      },
-    );
+      });
+    });
   });
 
   describe('when group code coverage is empty', () => {

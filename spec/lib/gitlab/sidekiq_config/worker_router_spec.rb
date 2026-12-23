@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'rspec-parameterized'
 
-RSpec.describe Gitlab::SidekiqConfig::WorkerRouter do
+RSpec.describe Gitlab::SidekiqConfig::WorkerRouter, feature_category: :sidekiq do
   describe '.queue_name_from_worker_name' do
     using RSpec::Parameterized::TableSyntax
 
@@ -125,7 +125,10 @@ RSpec.describe Gitlab::SidekiqConfig::WorkerRouter do
 
   describe '.global' do
     before do
-      described_class.remove_instance_variable(:@global_worker_router) if described_class.instance_variable_defined?(:@global_worker_router)
+      if described_class.instance_variable_defined?(:@global_worker_router)
+        described_class.remove_instance_variable(:@global_worker_router)
+      end
+
       stub_config(sidekiq: { routing_rules: routing_rules })
     end
 

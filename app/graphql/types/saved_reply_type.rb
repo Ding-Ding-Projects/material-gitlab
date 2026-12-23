@@ -4,7 +4,7 @@ module Types
   class SavedReplyType < BaseObject
     connection_type_class Types::CountableConnectionType
 
-    authorize :read_saved_replies
+    authorize :read_saved_reply
 
     field :content, GraphQL::Types::String,
       null: false,

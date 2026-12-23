@@ -13,13 +13,9 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Reconcile::Input::ActualS
     context 'with cases parameterized from shared fixtures' do
       where(:previous_actual_state, :current_actual_state, :workspace_exists) do
         [
-          # TODO: https://gitlab.com/gitlab-org/gitlab/-/issues/409783
-          #       These are currently taken from only the currently supported cases in
-          #       remote_development_shared_contexts.rb#create_workspace_agent_info_hash,
-          #       but we should ensure they are providing full and
-          #       realistic coverage of all possible relevant states.
-          #       Note that `nil` is passed when the argument will not be used by
-          #       remote_development_shared_contexts.rb
+          # TODO: https://gitlab.com/gitlab-org/gitlab/-/issues/409783 Cases are only those supported by
+          #       remote_development_shared_contexts.rb#create_workspace_agent_info_hash; ensure full coverage.
+          #       `nil` means the argument is unused by it.
           [states_module::CREATION_REQUESTED, states_module::STARTING, nil],
           [states_module::STARTING, states_module::STARTING, false],
           [states_module::STARTING, states_module::RUNNING, false],

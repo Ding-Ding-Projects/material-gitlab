@@ -44,6 +44,9 @@ module Mutations
             required: false,
             description: 'OAuth client secret for the MCP server.'
 
+          authorize_granular_token permissions: :create_ai_catalog_mcp_server,
+            boundary: :instance, boundary_type: :instance
+
           def resolve(**args)
             result = ::Ai::Catalog::McpServers::CreateService.new(
               organization: context[:current_organization],

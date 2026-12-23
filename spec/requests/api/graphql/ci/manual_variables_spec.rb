@@ -108,10 +108,8 @@ RSpec.describe 'Query.project(fullPath).pipelines.jobs.manualVariables', feature
   end
 
   it 'does not produce N+1 queries' do
-    first_user = create(:user)
-    second_user = create(:user)
-    project.add_maintainer(first_user)
-    project.add_maintainer(second_user)
+    first_user = create(:user, maintainer_of: project)
+    second_user = create(:user, maintainer_of: project)
     job = create(:ci_build, :manual, pipeline: pipeline)
     create(:ci_job_variable, key: 'MANUAL_TEST_VAR_1', job: job)
 

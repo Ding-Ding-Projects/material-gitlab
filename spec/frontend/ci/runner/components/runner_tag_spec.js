@@ -24,11 +24,10 @@ describe('RunnerTag', () => {
     getBinding(content, 'gl-resize-observer').value({ target: content });
   };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMount(RunnerTag, {
       propsData: {
         tag: mockTag,
-        ...props,
       },
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
@@ -51,18 +50,19 @@ describe('RunnerTag', () => {
     });
   });
 
-  it.each`
+  describe.each`
     case                    | scrollWidth | offsetWidth | expectedTooltip
     ${'overflowing'}        | ${110}      | ${100}      | ${mockTag}
     ${'not overflowing'}    | ${90}       | ${100}      | ${''}
     ${'almost overflowing'} | ${100}      | ${100}      | ${''}
-  `(
-    'Sets "$expectedTooltip" as tooltip when $case',
-    async ({ scrollWidth, offsetWidth, expectedTooltip }) => {
+  `('when $case', ({ scrollWidth, offsetWidth, expectedTooltip }) => {
+    beforeEach(async () => {
       setDimensions({ scrollWidth, offsetWidth });
       await nextTick();
+    });
 
+    it(`sets "${expectedTooltip}" as tooltip`, () => {
       expect(getTooltipValue()).toBe(expectedTooltip);
-    },
-  );
+    });
+  });
 });

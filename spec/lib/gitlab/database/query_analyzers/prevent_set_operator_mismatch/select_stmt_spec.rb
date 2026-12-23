@@ -337,7 +337,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Sel
       SQL
     end
 
-    pending
+    pending 'Lateral joins are not supported yet'
   end
 
   context 'when columns are not referenced' do

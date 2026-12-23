@@ -7,6 +7,8 @@ module Types
       graphql_name 'ConnectedAgent'
       description 'Connection details for an Agent'
 
+      authorize_granular_token parent_authorizes: :read_cluster_agent
+
       field :connected_at,
         Types::TimeType,
         null: true,

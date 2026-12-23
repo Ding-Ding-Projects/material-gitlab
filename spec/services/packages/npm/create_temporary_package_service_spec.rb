@@ -119,7 +119,9 @@ RSpec.describe Packages::Npm::CreateTemporaryPackageService, feature_category: :
     end
 
     context 'with existing package' do
-      let_it_be(:package) { create(:npm_package, project: project, name: package_name, version: version) }
+      let_it_be(:package) do
+        create(:npm_package, project: project, name: package_name, version: version, without_package_files: true)
+      end
 
       it_behaves_like 'does not create new records'
 

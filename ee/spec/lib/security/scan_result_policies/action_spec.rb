@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Security::ScanResultPolicies::Action, feature_category: :security_policy_management do
   describe '#type' do
@@ -53,6 +53,29 @@ RSpec.describe Security::ScanResultPolicies::Action, feature_category: :security
     it 'returns the enabled value' do
       action = described_class.new({ enabled: true })
       expect(action.enabled).to be true
+    end
+  end
+
+  describe '#internal?' do
+    context 'when visibility is internal' do
+      it 'returns true' do
+        action = described_class.new({ visibility: 'internal' })
+        expect(action.internal?).to be true
+      end
+    end
+
+    context 'when visibility is public' do
+      it 'returns false' do
+        action = described_class.new({ visibility: 'public' })
+        expect(action.internal?).to be false
+      end
+    end
+
+    context 'when visibility is not present' do
+      it 'returns false' do
+        action = described_class.new({})
+        expect(action.internal?).to be false
+      end
     end
   end
 

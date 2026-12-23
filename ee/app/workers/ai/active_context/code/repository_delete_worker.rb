@@ -6,7 +6,6 @@ module Ai
       class RepositoryDeleteWorker
         include ApplicationWorker
         include Ai::ActiveContext::Concerns::Loggable
-        include Gitlab::Utils::StrongMemoize
         include Gitlab::ExclusiveLeaseHelpers
         prepend ::Geo::SkipSecondary
 
@@ -14,7 +13,7 @@ module Ai
 
         pause_control :active_context
 
-        feature_category :global_search
+        feature_category :semantic_code_search
         deduplicate :until_executing
         data_consistency :sticky
         urgency :low
@@ -25,7 +24,7 @@ module Ai
         LEASE_TRY_AFTER = 2.seconds
         LEASE_RETRIES = 2
         RETRY_IN_IF_LOCKED = 10.minutes
-        LEASE_TTL = 31.minutes
+        LEASE_TTL = 46.minutes
 
         def perform(id)
           return false unless ::Ai::ActiveContext::Collections::Code.indexing?
@@ -52,14 +51,16 @@ module Ai
           logger.info(build_structured_payload(
             message: 'Deletion started',
             ai_active_context_code_repository_id: repository.id,
-            project_id: repository.project_id))
+            project_id: repository.project_id,
+            ::Labkit::Fields::GL_ORGANIZATION_ID => repository.project&.organization_id))
 
           yield
 
           logger.info(build_structured_payload(
             message: 'Deletion done',
             ai_active_context_code_repository_id: repository.id,
-            project_id: repository.project_id))
+            project_id: repository.project_id,
+            ::Labkit::Fields::GL_ORGANIZATION_ID => repository.project&.organization_id))
         end
       end
     end

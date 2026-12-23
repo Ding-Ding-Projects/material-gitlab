@@ -25,13 +25,13 @@ RSpec.describe VsCode::Settings::CreateOrUpdateService, feature_category: :web_i
         }
       end
 
-      subject do
+      subject(:execute) do
         described_class.new(current_user: user,
           params: extensions_params).execute
       end
 
       it 'creates a new record when a record with settings_context_hash does not exist' do
-        expect { subject }.to change { User.find(user.id).vscode_settings.count }.from(0).to(1)
+        expect { execute }.to change { User.find(user.id).vscode_settings.count }.from(0).to(1)
         record = User.find(user.id).vscode_settings.by_setting_types([VsCode::Settings::EXTENSIONS],
           settings_context_hash).first
         expect(record.content).to eq('[{ "version": "1.0.0" }]')
@@ -48,7 +48,7 @@ RSpec.describe VsCode::Settings::CreateOrUpdateService, feature_category: :web_i
         setting = create(:vscode_setting, user: user, setting_type: VsCode::Settings::EXTENSIONS,
           settings_context_hash: settings_context_hash)
 
-        expect { subject }.to change {
+        expect { execute }.to change {
           setting.reload.content
         }.from(setting.content).to(extensions_params[:content]).and change { setting.reload.uuid }
       end
@@ -62,10 +62,10 @@ RSpec.describe VsCode::Settings::CreateOrUpdateService, feature_category: :web_i
         }
       end
 
-      subject { described_class.new(current_user: user, params: opts).execute }
+      subject(:execute) { described_class.new(current_user: user, params: opts).execute }
 
       it 'creates a new record when a record with the setting does not exist' do
-        expect { subject }.to change { User.find(user.id).vscode_settings.count }.from(0).to(1)
+        expect { execute }.to change { User.find(user.id).vscode_settings.count }.from(0).to(1)
         record = User.find(user.id).vscode_settings.by_setting_types(['settings']).first
         expect(record.content).to eq('{ "editor.fontSize": 12 }')
         expect(record.settings_context_hash).to be_nil
@@ -74,7 +74,7 @@ RSpec.describe VsCode::Settings::CreateOrUpdateService, feature_category: :web_i
       it 'updates the existing record if setting exists' do
         setting = create(:vscode_setting, user: user)
 
-        expect { subject }.to change { setting.reload.content }.from(setting.content).to(opts[:content]).and change {
+        expect { execute }.to change { setting.reload.content }.from(setting.content).to(opts[:content]).and change {
           setting.reload.uuid
         }
       end
@@ -92,7 +92,7 @@ RSpec.describe VsCode::Settings::CreateOrUpdateService, feature_category: :web_i
         # disabling validation to test duplicate case
         dupe_setting.save!(validate: false)
 
-        expect { subject }.to change { User.find(user.id).vscode_settings.count }.from(2).to(1)
+        expect { execute }.to change { User.find(user.id).vscode_settings.count }.from(2).to(1)
         expect(setting.reload.content).to eq('{ "editor.fontSize": 12 }')
       end
     end

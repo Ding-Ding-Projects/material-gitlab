@@ -58,7 +58,7 @@ module EE
         case action
         when :destroy
           audit_context[:message] = 'Membership destroyed'
-          audit_context[:additional_details][:reason] = 'SCIM' if author.nil? || author.admin_bot?
+          audit_context[:additional_details][:reason] = audit_reason if audit_reason.present?
         when :expired
           audit_context[:message] = "Membership expired on #{member.expires_at}"
           audit_context[:additional_details][:reason] = "access expired on #{member.expires_at}"
@@ -68,7 +68,7 @@ module EE
       end
 
       def duo_related_member?(member)
-        member.user&.ai_service_account?
+        member.user&.composite_ai_service_account?
       end
 
       def cleanup_group_identity(member)
@@ -115,7 +115,7 @@ module EE
         return unless member.user
         return unless member.source.licensed_feature_available?(:ai_features)
 
-        ::User.clear_group_with_ai_available_cache(member.user.id)
+        ::Ai::UserAuthorizer.clear_group_with_ai_available_cache(member.user.id)
       end
 
       override :destroy_group_member_permission
@@ -134,7 +134,7 @@ module EE
         return unless gitlab_com_subscription?
 
         member.run_after_commit_or_now do
-          GitlabSubscriptions::AddOnPurchases::CleanupUserAddOnAssignmentWorker.perform_async(
+          ::GitlabSubscriptions::AddOnPurchases::CleanupUserAddOnAssignmentWorker.perform_async(
             namespace_id,
             member_user_id
           )
@@ -143,6 +143,7 @@ module EE
 
       def enqueue_cleanup_group_protected_branch_rules
         return unless member.source.is_a?(Group)
+        return unless member.user_id
 
         member_source_id = member.source.id
         member_user_id = member.user_id
@@ -167,8 +168,7 @@ module EE
         return unless group.is_a?(Group)
 
         return unless member.member_role_id ||
-          ::Authz::UserGroupMemberRole.for_user_in_group_and_shared_groups(user, group).exists? ||
-          ::Authz::UserProjectMemberRole.for_user_shared_with_group(user, group).exists?
+          ::Authz::UserGroupMemberRole.for_user_in_group_and_shared_groups(user, group).exists?
 
         ::Authz::UserGroupMemberRoles::DestroyForGroupWorker.perform_async(user.id, group.id)
       end

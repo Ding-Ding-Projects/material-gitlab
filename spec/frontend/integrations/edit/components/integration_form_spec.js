@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import Vue, { nextTick } from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { setHTMLFixture } from 'helpers/fixtures';
@@ -24,7 +25,6 @@ import {
   INTEGRATION_FORM_TYPE_GOOGLE_CLOUD_IAM,
 } from '~/integrations/constants';
 import { useIntegrationForm } from '~/integrations/edit/store';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { refreshCurrentPage } from '~/lib/utils/url_utility';
 import {
   mockIntegrationProps,
@@ -60,7 +60,7 @@ describe('IntegrationForm', () => {
 
     wrapper = mountFn(IntegrationForm, {
       provide,
-      pinia,
+      global: { plugins: [pinia] },
       stubs: {
         OverrideDropdown,
         ActiveCheckbox,
@@ -325,7 +325,7 @@ describe('IntegrationForm', () => {
       await nextTick();
     };
 
-    it.each`
+    describe.each`
       desc                 | checkValidityReturn | integrationActive | shouldSubmit
       ${'form is valid'}   | ${true}             | ${false}          | ${true}
       ${'form is valid'}   | ${true}             | ${true}           | ${true}
@@ -333,14 +333,18 @@ describe('IntegrationForm', () => {
       ${'form is invalid'} | ${false}            | ${true}           | ${false}
     `(
       'when $desc (checkValidity returns $checkValidityReturn and integrationActive is $integrationActive)',
-      async ({ integrationActive, checkValidityReturn, shouldSubmit }) => {
-        await prepareComponentAndSave(integrationActive, checkValidityReturn);
+      ({ integrationActive, checkValidityReturn, shouldSubmit }) => {
+        beforeEach(async () => {
+          await prepareComponentAndSave(integrationActive, checkValidityReturn);
+        });
 
-        if (shouldSubmit) {
-          expect(findGlForm().element.submit).toHaveBeenCalledTimes(1);
-        } else {
-          expect(findGlForm().element.submit).not.toHaveBeenCalled();
-        }
+        it(`${shouldSubmit ? 'submits' : 'does not submit'} the form`, () => {
+          if (shouldSubmit) {
+            expect(findGlForm().element.submit).toHaveBeenCalledTimes(1);
+          } else {
+            expect(findGlForm().element.submit).not.toHaveBeenCalled();
+          }
+        });
       },
     );
 
@@ -354,7 +358,7 @@ describe('IntegrationForm', () => {
         await prepareComponentAndSave(true, false);
       });
 
-      it('when form is invalid, it sets `isValidated` props on form fields', () => {
+      it('sets `isValidated` props on form fields', () => {
         expect(findDynamicField().props('isValidated')).toBe(true);
       });
 
@@ -439,6 +443,24 @@ describe('IntegrationForm', () => {
           });
         },
       );
+
+      describe('when the user saves after "test settings" returns an error', () => {
+        beforeEach(async () => {
+          mockAxios.onPut(mockTestPath).replyOnce(HTTP_STATUS_OK, {
+            error: true,
+            message: 'an error',
+          });
+          jest.spyOn(findGlForm().element, 'submit');
+
+          findFormActions().vm.$emit('test');
+          await waitForPromises();
+          await wrapper.findByTestId('save-changes-button').trigger('click');
+        });
+
+        it('submits the form', () => {
+          expect(findGlForm().element.submit).toHaveBeenCalledTimes(1);
+        });
+      });
     });
   });
 
@@ -543,26 +565,84 @@ describe('IntegrationForm', () => {
       ${true}     | ${false}                 | ${'When having the sections only'}
       ${false}    | ${true}                  | ${'When having only the fields without a section'}
     `('$description', ({ hasSections, hasFieldsWithoutSections }) => {
-      it.each`
+      describe.each`
         prefix        | integration                    | shouldUpgradeSlack | shouldShowAlert
         ${'does'}     | ${INTEGRATION_FORM_TYPE_SLACK} | ${true}            | ${true}
         ${'does not'} | ${INTEGRATION_FORM_TYPE_SLACK} | ${false}           | ${false}
         ${'does not'} | ${'foo'}                       | ${true}            | ${false}
         ${'does not'} | ${'foo'}                       | ${false}           | ${false}
       `(
-        '$prefix render the upgrade warning when we are in "$integration" integration with Slack-needs-upgrade is "$shouldUpgradeSlack" and have sections',
-        ({ integration, shouldUpgradeSlack, shouldShowAlert }) => {
-          createComponent({
-            customStateProps: {
-              shouldUpgradeSlack,
-              type: integration,
-              sections: hasSections ? [mockSectionConnection] : [],
-              fields: hasFieldsWithoutSections ? [mockField] : [],
-            },
+        'when we are in "$integration" integration with Slack-needs-upgrade is "$shouldUpgradeSlack" and have sections',
+        ({ prefix, integration, shouldUpgradeSlack, shouldShowAlert }) => {
+          beforeEach(() => {
+            createComponent({
+              customStateProps: {
+                shouldUpgradeSlack,
+                type: integration,
+                sections: hasSections ? [mockSectionConnection] : [],
+                fields: hasFieldsWithoutSections ? [mockField] : [],
+              },
+            });
           });
-          expect(findAlert().exists()).toBe(shouldShowAlert);
+
+          it(`${prefix} render the upgrade warning`, () => {
+            expect(findAlert().exists()).toBe(shouldShowAlert);
+          });
         },
       );
+    });
+
+    describe('upgrade alert copy', () => {
+      const createSlackComponent = (customStateProps) =>
+        createComponent({
+          customStateProps: {
+            type: INTEGRATION_FORM_TYPE_SLACK,
+            sections: [mockSectionConnection],
+            ...customStateProps,
+          },
+        });
+
+      describe('when only Duo scopes are missing', () => {
+        beforeEach(() => {
+          createSlackComponent({ shouldUpgradeSlack: false, shouldUpgradeSlackForDuo: true });
+        });
+
+        it('shows the GitLab Duo reinstall alert', () => {
+          expect(findAlert().props('title')).toBe('Reinstall GitLab for Slack to use GitLab Duo');
+          expect(findAlert().props('secondaryButtonText')).toBe('');
+        });
+      });
+
+      describe('when the instance runs its own Slack app', () => {
+        beforeEach(() => {
+          createSlackComponent({
+            shouldUpgradeSlack: false,
+            shouldUpgradeSlackForDuo: true,
+            slackAppUpdateHelpPath: '/help/update',
+          });
+        });
+
+        it('links to the app update docs', () => {
+          expect(findAlert().props()).toMatchObject({
+            title: 'Reinstall GitLab for Slack to use GitLab Duo',
+            secondaryButtonText: 'How to update the app',
+            secondaryButtonLink: '/help/update',
+          });
+          expect(findAlert().text()).toContain('an administrator must first update');
+        });
+      });
+
+      describe('when notification scopes are missing', () => {
+        beforeEach(() => {
+          createSlackComponent({ shouldUpgradeSlack: true, shouldUpgradeSlackForDuo: true });
+        });
+
+        it('shows the notifications upgrade alert', () => {
+          expect(findAlert().props('title')).toBe(
+            'Update to the latest version of GitLab for Slack to get notifications',
+          );
+        });
+      });
     });
   });
 

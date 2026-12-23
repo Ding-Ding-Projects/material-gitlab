@@ -2,6 +2,8 @@
 name: update_user_preference
 description: Grants the ability to update user preferences
 deprecated: true
+replaced_by:
+  - update_preference
 boundaries:
   - user
 available_for:

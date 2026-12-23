@@ -15,9 +15,8 @@ module Groups
     def execute
       return unless group_path
 
-      if namespace = namespace_or_group(group_path)
-        return namespace
-      end
+      namespace = namespace_or_group(group_path)
+      return namespace if namespace
 
       create_group_path
     end
@@ -29,7 +28,7 @@ module Groups
 
       last_group = nil
       partial_path_segments = []
-      while subgroup_name = group_path_segments.shift
+      group_path_segments.each do |subgroup_name|
         partial_path_segments << subgroup_name
         partial_path = partial_path_segments.join('/')
 

@@ -6,7 +6,7 @@ module EE
     extend ::Gitlab::Utils::Override
 
     prepended do
-      belongs_to :file_template_project, class_name: "Project", foreign_key: 'file_template_project_id'
+      belongs_to :file_template_project, class_name: "Project"
     end
 
     override :source_template_project

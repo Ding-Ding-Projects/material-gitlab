@@ -79,5 +79,59 @@ RSpec.describe Packages::MlModel::PackageForCandidateService, feature_category: 
         expect { execute_service }.to change { candidate.package }.from(nil)
       end
     end
+
+    context 'when a concurrent upload creates the package after the lookup' do
+      let(:candidate) do
+        create(:ml_candidates, user: project.owner, project: project, experiment: model.default_experiment)
+      end
+
+      let!(:concurrent_package) do
+        build(:ml_model_package, project: project, name: candidate.package_name, version: candidate.package_version)
+      end
+
+      let(:service) { described_class.new(project, user, params) }
+      let(:not_unique_error) { ActiveRecord::RecordNotUnique.new('duplicate key value violates unique constraint') }
+      let(:other_invalid_error) { ActiveRecord::RecordInvalid.new(Packages::MlModel::Package.new.tap(&:validate)) }
+
+      subject(:execute_service) { service.execute }
+
+      context 'when the uniqueness validation finds the concurrent package' do
+        it 'retries the lookup and returns the concurrent package', :aggregate_failures do
+          expect_next_instance_of(Packages::MlModel::Package) { concurrent_package.save! }
+
+          expect(execute_service).to eq(concurrent_package)
+          expect(candidate.reload.package).to eq(concurrent_package)
+        end
+      end
+
+      context 'when the unique index rejects the insert' do
+        it 'retries the lookup and returns the concurrent package', :aggregate_failures do
+          expect_next_instance_of(Packages::MlModel::Package) do |package|
+            concurrent_package.save!
+            # The validation ran before the concurrent upload committed.
+            allow(package).to receive(:valid?).and_return(true)
+          end
+
+          expect(execute_service).to eq(concurrent_package)
+          expect(candidate.reload.package).to eq(concurrent_package)
+        end
+      end
+
+      context 'when the retry fails too' do
+        it 'raises the error' do
+          expect(service).to receive(:find_or_create_package!).twice.and_raise(not_unique_error)
+
+          expect { execute_service }.to raise_error(ActiveRecord::RecordNotUnique)
+        end
+      end
+
+      context 'when the package is invalid for another reason' do
+        it 'raises the error without a retry' do
+          expect(service).to receive(:find_or_create_package!).once.and_raise(other_invalid_error)
+
+          expect { execute_service }.to raise_error(ActiveRecord::RecordInvalid)
+        end
+      end
+    end
   end
 end

@@ -22,10 +22,10 @@ RSpec.describe GitlabSchema.types['RiskRating'], feature_category: :vulnerabilit
     end
 
     it 'has correct descriptions' do
-      expect(described_class.values['LOW'].description).to eq('Low risk (0–25).')
-      expect(described_class.values['MEDIUM'].description).to eq('Medium risk (26–50).')
-      expect(described_class.values['HIGH'].description).to eq('High risk (51–75).')
-      expect(described_class.values['CRITICAL'].description).to eq('Critical risk (76–100).')
+      expect(described_class.values['LOW'].description).to eq('Low risk (0-25).')
+      expect(described_class.values['MEDIUM'].description).to eq('Medium risk (26-50).')
+      expect(described_class.values['HIGH'].description).to eq('High risk (51-75).')
+      expect(described_class.values['CRITICAL'].description).to eq('Critical risk (76-100).')
       expect(described_class.values['UNKNOWN'].description).to eq('Unknown risk level.')
     end
   end

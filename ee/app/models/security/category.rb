@@ -12,7 +12,7 @@ module Security
 
     belongs_to :namespace, optional: false
     has_many :security_attributes, class_name: 'Security::Attribute', inverse_of: :security_category
-    has_many :not_deleted_security_attributes, -> { not_deleted }, class_name: 'Security::Attribute',
+    has_many :not_deleted_security_attributes, -> { not_deleted.order(:id) }, class_name: 'Security::Attribute',
       foreign_key: :security_category_id, inverse_of: :security_category
 
     enum :editable_state, Enums::Security.editable_states
@@ -37,6 +37,8 @@ module Security
       not_deleted.where(namespace_id: namespace.id, template_type: template_type)
     }
     scope :preload_not_deleted_attributes, -> { preload(:not_deleted_security_attributes) }
+    scope :order_by_id, -> { order(:id) }
+
     def self.really_destroy_by_id!(category_id)
       return 0 unless category_id
 

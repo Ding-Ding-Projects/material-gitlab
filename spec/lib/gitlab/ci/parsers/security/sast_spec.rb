@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Parsers::Security::Sast do
+RSpec.describe Gitlab::Ci::Parsers::Security::Sast, feature_category: :vulnerability_management do
   using RSpec::Parameterized::TableSyntax
 
   describe '#parse!' do
@@ -59,6 +59,22 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Sast do
           expect(report.findings.first.metadata_version).to eq(report_version)
         end
       end
+    end
+
+    it 'reuses scan identifiers in separate arrays for each scanner', :aggregate_failures do
+      report = Gitlab::Ci::Reports::Security::Report.new('sast', pipeline, created_at)
+      blob = fixture_file('security_reports/master/gl-sast-report-semgrep-for-multiple-findings.json')
+
+      described_class.parse!(blob, report, validate: true)
+
+      first, second = report.findings.map { |finding| finding.scanner.primary_identifiers }
+      expect(first.map(&:external_id)).to eq(%w[bandit.B506 gosec.G106-1])
+      expect(second).to match(first.map { |identifier| equal(identifier) })
+      expect(second).not_to equal(first)
+
+      first.clear
+
+      expect(second.map(&:external_id)).to eq(%w[bandit.B506 gosec.G106-1])
     end
 
     context "when parsing an empty report" do

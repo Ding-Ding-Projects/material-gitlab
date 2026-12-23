@@ -170,7 +170,8 @@ export const fetchSearchResults = ({ state, dispatch }) => {
 };
 
 export const fetchNextPage = ({ state, dispatch }) => {
-  if (state.pageInfo.totalPages <= state.pageInfo.currentPage) {
+  // Searches can omit X-Total-Pages, so stop when there is no X-Next-Page
+  if (!state.pageInfo.nextPage) {
     return;
   }
   Api.projects(state.searchQuery, { page: state.pageInfo.nextPage })

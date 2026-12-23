@@ -1,6 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 import { initArkoseLabsChallenge, resetArkoseLabsChallenge } from 'ee/arkose_labs/init_arkose_labs';
 import * as ColorUtils from '~/lib/utils/color_utils';
 
@@ -71,7 +71,7 @@ describe('initArkoseLabsChallenge', () => {
       return dataExchangePayload ? { data: { blob: dataExchangePayload }, ...baseArgs } : baseArgs;
     };
 
-    it('when callback is called, cleans up the global object and resolves the Promise', () => {
+    it('cleans up the global object and resolves the Promise', () => {
       initSubject();
       window[EXPECTED_CALLBACK_NAME](enforcement);
 
@@ -147,28 +147,32 @@ describe('initArkoseLabsChallenge', () => {
     });
 
     describe('dark mode', () => {
-      it('sets styleTheme to dark when dark mode is enabled', async () => {
-        jest.spyOn(ColorUtils, 'darkModeEnabled').mockImplementation(() => true);
+      describe('when dark mode is enabled', () => {
+        it('sets styleTheme to dark', async () => {
+          jest.spyOn(ColorUtils, 'darkModeEnabled').mockImplementation(() => true);
 
-        initSubject({ config: {} });
-        window[EXPECTED_CALLBACK_NAME](enforcement);
+          initSubject({ config: {} });
+          window[EXPECTED_CALLBACK_NAME](enforcement);
 
-        await expect(subject).resolves.toBe(enforcement);
-        expect(enforcement.setConfig).toHaveBeenCalledWith(
-          expect.objectContaining({ styleTheme: 'dark' }),
-        );
+          await expect(subject).resolves.toBe(enforcement);
+          expect(enforcement.setConfig).toHaveBeenCalledWith(
+            expect.objectContaining({ styleTheme: 'dark' }),
+          );
+        });
       });
 
-      it('sets styleTheme to null when dark mode is disabled', async () => {
-        jest.spyOn(ColorUtils, 'darkModeEnabled').mockImplementation(() => false);
+      describe('when dark mode is disabled', () => {
+        it('sets styleTheme to null', async () => {
+          jest.spyOn(ColorUtils, 'darkModeEnabled').mockImplementation(() => false);
 
-        initSubject({ config: {} });
-        window[EXPECTED_CALLBACK_NAME](enforcement);
+          initSubject({ config: {} });
+          window[EXPECTED_CALLBACK_NAME](enforcement);
 
-        await expect(subject).resolves.toBe(enforcement);
-        expect(enforcement.setConfig).toHaveBeenCalledWith(
-          expect.objectContaining({ styleTheme: null }),
-        );
+          await expect(subject).resolves.toBe(enforcement);
+          expect(enforcement.setConfig).toHaveBeenCalledWith(
+            expect.objectContaining({ styleTheme: null }),
+          );
+        });
       });
 
       it('allows explicit styleTheme to override dark mode detection', async () => {
@@ -185,14 +189,28 @@ describe('initArkoseLabsChallenge', () => {
     });
   });
 
-  it('rejects the promise when script fails to load', () => {
-    initSubject();
+  describe('when script fails to load', () => {
+    it('rejects the promise', () => {
+      initSubject();
 
-    const scriptTag = findScriptTags().item(0);
-    const error = new Error();
-    scriptTag.onerror(error);
+      const scriptTag = findScriptTags().item(0);
+      const error = new Error();
+      scriptTag.onerror(error);
 
-    return expect(subject).rejects.toThrow(error);
+      return expect(subject).rejects.toThrow(error);
+    });
+  });
+
+  describe('when the script fails while the data exchange payload is still loading', () => {
+    it('rejects', () => {
+      axiosMock.onGet(MOCK_DATA_EXCHANGE_PAYLOAD_PATH).reply(() => new Promise(() => {}));
+
+      initSubject({ dataExchangePayloadPath: MOCK_DATA_EXCHANGE_PAYLOAD_PATH, config: {} });
+      const error = new Event('error');
+      findScriptTags().item(0).onerror(error);
+
+      return expect(subject).rejects.toBe(error);
+    });
   });
 
   it('only creates one script tag', () => {

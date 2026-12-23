@@ -69,6 +69,19 @@ RSpec.describe Gitlab::Issuable::Clone::AttributesRewriter do
       expect(new_attributes[:milestone_id]).to eq(milestone.id)
     end
 
+    context 'when the user cannot read the target project group' do
+      let_it_be(:private_group) { create(:group, :private) }
+      let_it_be(:private_project) { create(:project, :private, group: private_group) }
+      let(:new_attributes) { described_class.new(user, original_issue, private_project).execute }
+
+      it 'does not copy a group milestone' do
+        create(:milestone, title: 'milestone', group: private_group)
+        original_issue.update!(milestone: create(:milestone, title: 'milestone', group: group))
+
+        expect(new_attributes[:milestone_id]).to be_nil
+      end
+    end
+
     context 'when include_milestone is false' do
       let(:new_attributes) { described_class.new(user, original_issue, project2).execute(include_milestone: false) }
 

@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 query getEnvironmentClusterAgent($projectFullPath: ID!, $environmentName: String) {
   project(fullPath: $projectFullPath) {
     id

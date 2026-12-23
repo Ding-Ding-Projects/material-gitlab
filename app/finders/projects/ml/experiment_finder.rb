@@ -3,8 +3,6 @@
 module Projects
   module Ml
     class ExperimentFinder
-      include Gitlab::Utils::StrongMemoize
-
       VALID_ORDER_BY = %w[name created_at updated_at id].freeze
       VALID_SORT = %w[asc desc].freeze
 
@@ -22,6 +20,7 @@ module Projects
       def relation
         @experiments = ::Ml::Experiment
             .by_project(project)
+            .not_deleted
             .including_project
             .including_user
 
@@ -32,7 +31,7 @@ module Projects
       def with_candidate_count
         return unless params[:with_candidate_count]
 
-        @experiments = experiments.with_candidate_count
+        @experiments = experiments.select_candidate_count
       end
 
       def ordered

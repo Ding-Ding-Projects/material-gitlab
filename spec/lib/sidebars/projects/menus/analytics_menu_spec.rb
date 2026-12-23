@@ -12,33 +12,33 @@ RSpec.describe Sidebars::Projects::Menus::AnalyticsMenu, feature_category: :navi
   let(:current_user) { owner }
   let(:context) { Sidebars::Projects::Context.new(current_user: current_user, container: project, current_ref: project.repository.root_ref) }
 
-  subject { described_class.new(context) }
+  subject(:menu) { described_class.new(context) }
 
   describe '#render?' do
     context 'whe user cannot read analytics' do
       let(:current_user) { nil }
 
       it 'returns false' do
-        expect(subject.render?).to be false
+        expect(menu.render?).to be false
       end
     end
 
     context 'whe user can read analytics' do
       it 'returns true' do
-        expect(subject.render?).to be true
+        expect(menu.render?).to be true
       end
 
       context 'when menu does not have any menu items' do
         it 'returns false' do
-          allow(subject).to receive(:has_renderable_items?).and_return(false)
+          allow(menu).to receive(:has_renderable_items?).and_return(false)
 
-          expect(subject.render?).to be false
+          expect(menu.render?).to be false
         end
       end
 
       context 'when menu has menu items' do
         it 'returns true' do
-          expect(subject.render?).to be true
+          expect(menu.render?).to be true
         end
       end
     end
@@ -46,14 +46,14 @@ RSpec.describe Sidebars::Projects::Menus::AnalyticsMenu, feature_category: :navi
 
   describe '#link' do
     it 'returns link to the value stream page' do
-      expect(subject.link).to include('/-/value_stream_analytics')
+      expect(menu.link).to include('/-/value_stream_analytics')
     end
 
     context 'when Value Stream is not visible' do
       it 'returns link to the the first visible menu item' do
-        allow(subject).to receive(:cycle_analytics_menu_item).and_return(double(render?: false))
+        allow(menu).to receive(:cycle_analytics_menu_item).and_return(double(render?: false))
 
-        expect(subject.link).to eq subject.renderable_items.first.link
+        expect(menu.link).to eq menu.renderable_items.first.link
       end
     end
   end

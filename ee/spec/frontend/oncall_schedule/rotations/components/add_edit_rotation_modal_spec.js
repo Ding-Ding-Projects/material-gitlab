@@ -51,9 +51,13 @@ describe('AddEditRotationModal', () => {
 
   const createComponent = ({
     rotationHandler = jest.fn().mockResolvedValue(createRotationResponse),
+    searchHandler = jest.fn().mockResolvedValue({
+      data: { project: { __typename: 'Project', id: 'project-1', projectMembers: { nodes: [] } } },
+    }),
     props = {},
   } = {}) => {
     createRotationHandler = rotationHandler;
+    userSearchQueryHandler = searchHandler;
     Vue.use(VueApollo);
 
     mockApollo = createMockApollo([
@@ -70,7 +74,9 @@ describe('AddEditRotationModal', () => {
       variables: {
         projectPath,
       },
-      data: getOncallSchedulesQueryResponse.data,
+      data: {
+        project: { __typename: 'Project', ...getOncallSchedulesQueryResponse.data.project },
+      },
     });
 
     wrapper = shallowMount(AddEditRotationModal, {
@@ -99,7 +105,9 @@ describe('AddEditRotationModal', () => {
     createComponent();
   });
 
-  it('renders rotation modal layout', () => {
+  it('renders rotation modal layout', async () => {
+    await waitForPromises();
+
     expect(wrapper.element).toMatchSnapshot();
   });
 
@@ -131,10 +139,9 @@ describe('AddEditRotationModal', () => {
       await waitForPromises();
 
       const emittedEvents = wrapper.emitted('rotation-updated');
-      const emittedMsg = emittedEvents[0][0];
 
       expect(emittedEvents).toHaveLength(1);
-      expect(emittedMsg).toBe(i18n.rotationCreated);
+      expect(emittedEvents[0]).toEqual([i18n.rotationCreated, { created: true }]);
       expect(findModal().props('actionPrimary').attributes.loading).toBe(false);
     });
 
@@ -154,8 +161,6 @@ describe('AddEditRotationModal', () => {
     });
 
     it('calls the `searchProjectMembersQuery` query with the search parameter and project path', async () => {
-      userSearchQueryHandler = jest.fn().mockResolvedValue();
-      createComponent();
       findForm().vm.$emit('filter-participants', 'root');
       await waitForPromises();
       expect(userSearchQueryHandler).toHaveBeenCalledWith({
@@ -166,113 +171,201 @@ describe('AddEditRotationModal', () => {
 
     describe('Validation', () => {
       describe('name', () => {
-        it('is valid when name is NOT empty', () => {
-          updateRotationForm('name', '');
-          expect(findForm().props('validationState').name).toBe(false);
+        describe('when name is empty', () => {
+          beforeEach(() => {
+            updateRotationForm('name', '');
+          });
+
+          it('is NOT valid', () => {
+            expect(findForm().props('validationState').name).toBe(false);
+          });
         });
 
-        it('is NOT valid when name is empty', () => {
-          updateRotationForm('name', 'Some value');
-          expect(findForm().props('validationState').name).toBe(true);
+        describe('when name is NOT empty', () => {
+          beforeEach(() => {
+            updateRotationForm('name', 'Some value');
+          });
+
+          it('is valid', () => {
+            expect(findForm().props('validationState').name).toBe(true);
+          });
         });
       });
 
       describe('participants', () => {
-        it('is valid when participants array is NOT empty', () => {
-          updateRotationForm('participants', ['user1', 'user2']);
-          expect(findForm().props('validationState').participants).toBe(true);
+        describe('when participants array is NOT empty', () => {
+          beforeEach(() => {
+            updateRotationForm('participants', ['user1', 'user2']);
+          });
+
+          it('is valid', () => {
+            expect(findForm().props('validationState').participants).toBe(true);
+          });
         });
 
-        it('is NOT valid when participants array is empty', () => {
-          updateRotationForm('participants', []);
-          expect(findForm().props('validationState').participants).toBe(false);
+        describe('when participants array is empty', () => {
+          beforeEach(() => {
+            updateRotationForm('participants', []);
+          });
+
+          it('is NOT valid', () => {
+            expect(findForm().props('validationState').participants).toBe(false);
+          });
         });
       });
 
       describe('rotationLength', () => {
-        it('is valid when length is more than 0', () => {
-          updateRotationForm('rotationLength.length', 4);
-          expect(findForm().props('validationState').rotationLength).toBe(true);
+        describe.each`
+          length  | unit       | valid
+          ${4}    | ${'DAYS'}  | ${true}
+          ${-4}   | ${'DAYS'}  | ${false}
+          ${0}    | ${'DAYS'}  | ${false}
+          ${8760} | ${'HOURS'} | ${true}
+          ${8761} | ${'HOURS'} | ${false}
+          ${365}  | ${'DAYS'}  | ${true}
+          ${366}  | ${'DAYS'}  | ${false}
+          ${52}   | ${'WEEKS'} | ${true}
+          ${53}   | ${'WEEKS'} | ${false}
+        `('when length is $length $unit', ({ length, unit, valid }) => {
+          beforeEach(async () => {
+            updateRotationForm('rotationLength.unit', unit);
+            updateRotationForm('rotationLength.length', length);
+            await nextTick();
+          });
+
+          it(`is ${valid}`, () => {
+            expect(findForm().props('validationState').rotationLength).toBe(valid);
+          });
         });
 
-        it('is valid NOT when length is less than 0', async () => {
-          updateRotationForm('rotationLength.length', -4);
+        it('revalidates the length after the unit changes', async () => {
+          updateRotationForm('rotationLength.unit', 'DAYS');
+          updateRotationForm('rotationLength.length', 60);
+          await nextTick();
+          expect(findForm().props('validationState').rotationLength).toBe(true);
+
+          updateRotationForm('rotationLength.unit', 'WEEKS');
           await nextTick();
           expect(findForm().props('validationState').rotationLength).toBe(false);
         });
       });
 
       describe('startsAt date', () => {
-        it('is valid when date is NOT empty', () => {
-          updateRotationForm('startsAt.date', new Date('10/12/2021'));
-          expect(findForm().props('validationState').startsAt).toBe(true);
+        describe('when date is NOT empty', () => {
+          beforeEach(() => {
+            updateRotationForm('startsAt.date', new Date('10/12/2021'));
+          });
+
+          it('is valid', () => {
+            expect(findForm().props('validationState').startsAt).toBe(true);
+          });
         });
 
-        it('is NOT valid when date is empty', () => {
-          updateRotationForm('startsAt.date', null);
-          expect(findForm().props('validationState').startsAt).toBe(false);
+        describe('when date is empty', () => {
+          beforeEach(() => {
+            updateRotationForm('startsAt.date', null);
+          });
+
+          it('is NOT valid', () => {
+            expect(findForm().props('validationState').startsAt).toBe(false);
+          });
         });
       });
 
       describe('endsAt date', () => {
-        it('is valid when date is empty', () => {
-          updateRotationForm('endsAt.date', null);
-          expect(findForm().props('validationState').endsAt).toBe(true);
+        describe('when date is empty', () => {
+          beforeEach(() => {
+            updateRotationForm('endsAt.date', null);
+          });
+
+          it('is valid', () => {
+            expect(findForm().props('validationState').endsAt).toBe(true);
+          });
         });
 
-        it('is valid when start date is smaller then end date', () => {
-          updateRotationForm('startsAt.date', new Date('9/11/2021'));
-          updateRotationForm('endsAt.date', new Date('10/11/2021'));
-          expect(findForm().props('validationState').endsAt).toBe(true);
+        describe('when start date is smaller than end date', () => {
+          beforeEach(() => {
+            updateRotationForm('startsAt.date', new Date('9/11/2021'));
+            updateRotationForm('endsAt.date', new Date('10/11/2021'));
+          });
+
+          it('is valid', () => {
+            expect(findForm().props('validationState').endsAt).toBe(true);
+          });
         });
 
-        it('is invalid when start date is larger then end date', () => {
-          updateRotationForm('startsAt.date', new Date('11/11/2021'));
-          updateRotationForm('endsAt.date', new Date('10/11/2021'));
-          expect(findForm().props('validationState').endsAt).toBe(false);
+        describe('when start date is larger than end date', () => {
+          beforeEach(() => {
+            updateRotationForm('startsAt.date', new Date('11/11/2021'));
+            updateRotationForm('endsAt.date', new Date('10/11/2021'));
+          });
+
+          it('is invalid', () => {
+            expect(findForm().props('validationState').endsAt).toBe(false);
+          });
         });
 
-        it('is valid when start and end dates are equal but time is smaller on start date', () => {
-          updateRotationForm('startsAt.date', new Date('11/11/2021'));
-          updateRotationForm('startsAt.time', 10);
-          updateRotationForm('endsAt.date', new Date('11/11/2021'));
-          updateRotationForm('endsAt.time', 22);
-          expect(findForm().props('validationState').endsAt).toBe(true);
+        describe('when start and end dates are equal but time is smaller on start date', () => {
+          beforeEach(() => {
+            updateRotationForm('startsAt.date', new Date('11/11/2021'));
+            updateRotationForm('startsAt.time', 10);
+            updateRotationForm('endsAt.date', new Date('11/11/2021'));
+            updateRotationForm('endsAt.time', 22);
+          });
+
+          it('is valid', () => {
+            expect(findForm().props('validationState').endsAt).toBe(true);
+          });
         });
 
-        it('is invalid when start and end dates are equal but time is larger on start date', () => {
-          updateRotationForm('startsAt.date', new Date('11/11/2021'));
-          updateRotationForm('startsAt.time', 10);
-          updateRotationForm('endsAt.date', new Date('11/11/2021'));
-          updateRotationForm('endsAt.time', 8);
-          expect(findForm().props('validationState').endsAt).toBe(false);
+        describe('when start and end dates are equal but time is larger on start date', () => {
+          beforeEach(() => {
+            updateRotationForm('startsAt.date', new Date('11/11/2021'));
+            updateRotationForm('startsAt.time', 10);
+            updateRotationForm('endsAt.date', new Date('11/11/2021'));
+            updateRotationForm('endsAt.time', 8);
+          });
+
+          it('is invalid', () => {
+            expect(findForm().props('validationState').endsAt).toBe(false);
+          });
         });
       });
 
       describe('Toggle primary button state', () => {
-        it('should disable primary button when any of the fields is invalid', async () => {
-          updateRotationForm('name', 'lalal');
-          await nextTick();
-          expect(findModal().props('actionPrimary').attributes).toEqual(
-            expect.objectContaining({ disabled: true }),
-          );
+        describe('when any of the fields is invalid', () => {
+          beforeEach(async () => {
+            updateRotationForm('name', 'lalal');
+            await nextTick();
+          });
+
+          it('should disable primary button', () => {
+            expect(findModal().props('actionPrimary').attributes).toEqual(
+              expect.objectContaining({ disabled: true }),
+            );
+          });
         });
 
-        it('should enable primary button when all fields are valid', async () => {
-          updateRotationForm('name', 'Value');
-          updateRotationForm('participants', [1, 2, 3]);
-          updateRotationForm('startsAt.date', new Date('11/11/2021'));
-          updateRotationForm('endsAt.date', new Date('12/10/2021'));
-          await nextTick();
-          expect(findModal().props('actionPrimary').attributes).toEqual(
-            expect.objectContaining({ disabled: false }),
-          );
+        describe('when all fields are valid', () => {
+          beforeEach(async () => {
+            updateRotationForm('name', 'Value');
+            updateRotationForm('participants', [1, 2, 3]);
+            updateRotationForm('startsAt.date', new Date('11/11/2021'));
+            updateRotationForm('endsAt.date', new Date('12/10/2021'));
+            await nextTick();
+          });
+
+          it('should enable primary button', () => {
+            expect(findModal().props('actionPrimary').attributes).toEqual(
+              expect.objectContaining({ disabled: false }),
+            );
+          });
         });
       });
     });
   });
 
-  describe('When editing exisiting rotation', () => {
+  describe('When editing existing rotation', () => {
     beforeEach(async () => {
       await createComponent({ props: { isEditMode: true } });
       await waitForPromises();
@@ -292,6 +385,33 @@ describe('AddEditRotationModal', () => {
           length: 2,
           unit: 'WEEKS',
         },
+      });
+    });
+
+    it('keeps a rotation length over the maximum editable', async () => {
+      await createComponent({
+        props: { isEditMode: true, rotation: { ...mockRotation[0], length: 1000 } },
+      });
+      await waitForPromises();
+
+      findModal().vm.$emit('show');
+      await nextTick();
+
+      expect(findForm().props('validationState').rotationLength).toBe(true);
+    });
+
+    it('resets the validation state after being reopened for another rotation', async () => {
+      updateRotationForm('rotationLength.length', 2000);
+      await nextTick();
+      expect(findForm().props('validationState').rotationLength).toBe(false);
+
+      await wrapper.setProps({ rotation: mockRotation[1] });
+      findModal().vm.$emit('show');
+      await nextTick();
+
+      expect(findForm().props('validationState').rotationLength).toBe(true);
+      expect(findForm().props('form').rotationLength).toMatchObject({
+        length: mockRotation[1].length,
       });
     });
 

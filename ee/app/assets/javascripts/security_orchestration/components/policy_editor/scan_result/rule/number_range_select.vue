@@ -1,6 +1,5 @@
 <script>
 import { GlCollapsibleListbox, GlFormInput } from '@gitlab/ui';
-import { __ } from '~/locale';
 import { ANY_OPERATOR } from '../../constants';
 import { enforceIntValue } from '../../utils';
 
@@ -57,9 +56,6 @@ export default {
       this.$emit('input', enforceIntValue(value));
     },
   },
-  i18n: {
-    headerText: __('Choose an option'),
-  },
 };
 </script>
 
@@ -67,7 +63,7 @@ export default {
   <div class="gl-flex gl-gap-3">
     <gl-collapsible-listbox
       :items="operators"
-      :header-text="$options.i18n.headerText"
+      :header-text="__('Choose an option')"
       :selected="operator"
       :data-testid="`${id}-operator`"
       @select="onSelect"

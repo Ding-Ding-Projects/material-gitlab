@@ -52,6 +52,7 @@ const column = (options) => ({
 });
 
 export default {
+  name: 'GroupedTable',
   components: {
     GlSprintf,
 
@@ -90,10 +91,6 @@ export default {
       return basicColumns;
     },
   },
-  i18n: {
-    viewDetails: s__('ComplianceStandardsAdherence|View details'),
-    failedControls: s__('ComplianceStandardsAdherence|%{failedCount} failed'),
-  },
   EMPTY_ARRAY: [],
   GROUP_BY,
 };
@@ -122,7 +119,7 @@ export default {
               <span class="gl-font-bold">{{ item.groupValue.name }}</span>
             </template>
             <span class="gl-text-status-danger">
-              <gl-sprintf :message="$options.i18n.failedControls">
+              <gl-sprintf :message="s__('ComplianceStandardsAdherence|%{failedCount} failed')">
                 <template #failedCount>{{
                   n__(
                     'ComplianceStandardsAdherence|%d control',

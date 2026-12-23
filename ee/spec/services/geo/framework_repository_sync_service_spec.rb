@@ -10,11 +10,6 @@ RSpec.describe Geo::FrameworkRepositorySyncService, :geo, feature_category: :geo
   let_it_be(:primary, freeze: true) { create(:geo_node, :primary) }
   let_it_be(:secondary, freeze: true) { create(:geo_node) }
   let_it_be(:project, freeze: true) { create(:project_with_repo) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:replicator, freeze: false) { project.replicator }
   let_it_be(:replicator_class, freeze: false) { replicator.class }
   let_it_be(:model_record) { replicator.model_record }
@@ -108,8 +103,7 @@ RSpec.describe Geo::FrameworkRepositorySyncService, :geo, feature_category: :geo
     before do
       stub_exclusive_lease(lease_key, lease_uuid)
 
-      allow(repository).to receive(:fetch_as_mirror).and_return(true)
-      allow(repository).to receive(:clone_as_mirror).and_return(true)
+      allow(repository).to receive_messages(fetch_as_mirror: true, clone_as_mirror: true)
       allow(repository).to receive(:find_remote_root_ref)
                              .with(url_to_repo, anything)
                              .and_return('master')
@@ -495,8 +489,7 @@ RSpec.describe Geo::FrameworkRepositorySyncService, :geo, feature_category: :geo
     before do
       stub_exclusive_lease(lease_key, lease_uuid)
 
-      allow(repository).to receive(:fetch_as_mirror).and_return(true)
-      allow(repository).to receive(:clone_as_mirror).and_return(true)
+      allow(repository).to receive_messages(fetch_as_mirror: true, clone_as_mirror: true)
       allow(repository).to receive(:find_remote_root_ref)
                              .with(url_to_repo, anything)
                              .and_return('master')

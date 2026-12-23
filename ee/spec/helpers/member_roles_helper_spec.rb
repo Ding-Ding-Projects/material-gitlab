@@ -123,6 +123,29 @@ RSpec.describe MemberRolesHelper, feature_category: :permissions do
             it_behaves_like 'does not have sign_in_restrictions_settings_path'
           end
 
+          context 'when extract_admin_roles_from_member_roles is enabled' do
+            before do
+              stub_feature_flags(extract_admin_roles_from_member_roles: true)
+              allow(Gitlab::CurrentSettings).to receive(:admin_mode).and_return(false)
+            end
+
+            context 'when admin_roles has rows' do
+              before do
+                allow(Authz::AdminRole).to receive(:any?).and_return(true)
+              end
+
+              it_behaves_like 'has sign_in_restrictions_settings_path'
+            end
+
+            context 'when admin_roles is empty' do
+              before do
+                allow(Authz::AdminRole).to receive(:any?).and_return(false)
+              end
+
+              it_behaves_like 'does not have sign_in_restrictions_settings_path'
+            end
+          end
+
           context 'when the license does not have custom roles feature' do
             before do
               stub_licensed_features(custom_roles: false)

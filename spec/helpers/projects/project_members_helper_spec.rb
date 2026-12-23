@@ -6,7 +6,7 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
   include MembersPresentation
 
   let_it_be(:current_user) { create(:user) }
-  let_it_be(:project, freeze: false) { create(:project, group: create(:group)) }
+  let_it_be_with_reload(:project) { create(:project, group: create(:group), maintainers: current_user) }
 
   before do
     allow(helper).to receive(:current_user).and_return(current_user)
@@ -15,16 +15,16 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
   # These examples cover the helper's wiring: serializer construction, params
   # plumbing and JSON rendering.
   describe '#project_members_app_data_json' do
-    let_it_be(:links, freeze: false) { ::Members::GroupLinksCollection.new([]) }
-    let_it_be(:members) { create_list(:project_member, 2, project: project) }
-    let_it_be(:invited) { create_list(:project_member, 2, :invited, project: project) }
-    let_it_be(:access_requests) { create_list(:project_member, 2, :access_request, project: project) }
+    let_it_be(:members) { create_list(:project_member, 2, source: project) }
+    let_it_be(:invited) { create_list(:project_member, 2, :invited, source: project) }
+    let_it_be(:access_requests) { create_list(:project_member, 2, :access_request, source: project) }
 
+    let(:links) { ::Members::GroupLinksCollection.new([]) }
     let(:available_roles) do
       Gitlab::Access.options_with_owner.map { |name, access_level| { title: name, value: "static-#{access_level}" } }
     end
 
-    subject do
+    subject(:app_data) do
       Gitlab::Json.parse(
         helper.project_members_app_data_json(
           project,
@@ -35,10 +35,6 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
           pending_members_count: nil
         )
       )
-    end
-
-    before_all do
-      project.add_maintainer(current_user)
     end
 
     it 'returns expected json' do
@@ -53,7 +49,7 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
         available_roles: available_roles
       }.as_json
 
-      expect(subject).to include(expected)
+      expect(app_data).to include(expected)
     end
 
     context 'when a direct members search param is present' do
@@ -66,18 +62,17 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
       end
 
       it 'passes the filter params to the serializer and seeds the filtered count' do
-        expect(subject['direct_members']['pagination']['total_items']).to eq(1)
+        expect(app_data['direct_members']['pagination']['total_items']).to eq(1)
       end
     end
   end
 
   describe '#project_member_header_subtext' do
     before do
-      allow(helper).to receive(:can?).with(current_user, :invite_project_members, project).and_return(true)
-      allow(helper).to receive(:can?).with(current_user, :admin_project_member, project).and_return(can_admin_member)
+      stub_ability(current_user, project, create_project_member: can_admin_member)
     end
 
-    context 'when user can admin project members' do
+    context 'when user can create project members' do
       let(:can_admin_member) { true }
 
       before do
@@ -89,7 +84,7 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
       end
     end
 
-    context 'when user cannot admin project members' do
+    context 'when user cannot create project members' do
       let(:can_admin_member) { false }
 
       it 'contains expected text' do

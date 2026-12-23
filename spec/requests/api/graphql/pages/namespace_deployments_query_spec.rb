@@ -5,11 +5,11 @@ require 'spec_helper'
 RSpec.describe 'Namespace Pages Deployments query', feature_category: :pages do
   include GraphqlHelpers
 
-  let(:project_maintainer) { create(:user) }
+  let_it_be(:project_maintainer) { create(:user) }
   let(:user_namespace) { create(:user_namespace, owner: current_user, path: current_user.username) }
   let(:guest) { create(:user) }
-  let!(:group) { create(:group) }
-  let!(:projects) { create_list(:project, 2, { namespace: group }) }
+  let_it_be(:group) { create(:group) }
+  let_it_be(:projects) { create_list(:project, 2, { namespace: group }) }
   let!(:pages_deployments) do
     projects.flat_map do |project|
       [
@@ -63,14 +63,14 @@ RSpec.describe 'Namespace Pages Deployments query', feature_category: :pages do
       'pathPrefix' => deployment.path_prefix,
       'project' => project.nil? ? instance_of(Hash) : hash_including({ 'name' => project.name }),
       'rootDirectory' => deployment.root_directory,
-      'size' => deployment.size,
+      'size' => deployment.size.to_s,
       'updatedAt' => deployment.updated_at.iso8601,
       'expiresAt' => deployment.expires_at&.iso8601,
       'url' => deployment.url
     }
   end
 
-  def match_deployment_node_for(deployment, project = nil)
+  def expect_deployment_node_for(deployment, project = nil)
     expect(deployments_response.first).to match({
       'cursor' => instance_of(String),
       'node' => fields_for_deployment(deployment, project)
@@ -92,7 +92,7 @@ RSpec.describe 'Namespace Pages Deployments query', feature_category: :pages do
 
       describe 'response' do
         it 'returns a deployment with all of the expected fields' do
-          match_deployment_node_for(expected_deployment, expected_project)
+          expect_deployment_node_for(expected_deployment, expected_project)
         end
       end
 
@@ -124,7 +124,7 @@ RSpec.describe 'Namespace Pages Deployments query', feature_category: :pages do
         let(:expected_deployment) { pages_deployments[pages_deployments.length - 1] }
 
         it 'returns the expected deployment' do
-          match_deployment_node_for(expected_deployment)
+          expect_deployment_node_for(expected_deployment)
         end
       end
 
@@ -202,7 +202,7 @@ RSpec.describe 'Namespace Pages Deployments query', feature_category: :pages do
 
     describe 'user has a pages deployment' do
       it 'returns the expected result' do
-        match_deployment_node_for(expected_deployment, expected_project)
+        expect_deployment_node_for(expected_deployment, expected_project)
       end
     end
   end

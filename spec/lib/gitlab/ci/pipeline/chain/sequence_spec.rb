@@ -2,53 +2,53 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Pipeline::Chain::Sequence do
+RSpec.describe Gitlab::Ci::Pipeline::Chain::Sequence, feature_category: :pipeline_composition do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
 
   let(:pipeline) { build_stubbed(:ci_pipeline) }
   let(:command) { Gitlab::Ci::Pipeline::Chain::Command.new(project: project) }
-  let(:first_step) { spy('first step', name: 'FirstStep') }
-  let(:second_step) { spy('second step', name: 'SecondStep') }
+  let(:first_step_instance) { instance_spy(Gitlab::Ci::Pipeline::Chain::Base) }
+  let(:second_step_instance) { instance_spy(Gitlab::Ci::Pipeline::Chain::Base) }
+  let(:first_step) { class_double(Gitlab::Ci::Pipeline::Chain::Base, name: 'FirstStep', new: first_step_instance) }
+  let(:second_step) { class_double(Gitlab::Ci::Pipeline::Chain::Base, name: 'SecondStep', new: second_step_instance) }
   let(:sequence) { [first_step, second_step] }
-  let(:histogram) { spy('prometheus metric') }
+  let(:histogram) { instance_spy(Prometheus::Client::Histogram) }
 
-  subject do
-    described_class.new(pipeline, command, sequence)
-  end
+  subject(:chain_sequence) { described_class.new(pipeline, command, sequence) }
 
   context 'when one of steps breaks the chain' do
     before do
-      allow(first_step).to receive(:break?).and_return(true)
+      allow(first_step_instance).to receive(:break?).and_return(true)
     end
 
     it 'does not process the second step' do
-      subject.build!
+      chain_sequence.build!
 
-      expect(second_step).not_to have_received(:perform!)
+      expect(second_step_instance).not_to have_received(:perform!)
     end
 
     it 'returns a pipeline object' do
-      expect(subject.build!).to eq pipeline
+      expect(chain_sequence.build!).to eq pipeline
     end
   end
 
   context 'when all chains are executed correctly' do
     before do
-      sequence.each do |step|
+      [first_step_instance, second_step_instance].each do |step|
         allow(step).to receive(:break?).and_return(false)
       end
     end
 
     it 'iterates through entire sequence' do
-      subject.build!
+      chain_sequence.build!
 
-      expect(first_step).to have_received(:perform!)
-      expect(second_step).to have_received(:perform!)
+      expect(first_step_instance).to have_received(:perform!)
+      expect(second_step_instance).to have_received(:perform!)
     end
 
     it 'returns a pipeline object' do
-      expect(subject.build!).to eq pipeline
+      expect(chain_sequence.build!).to eq pipeline
     end
 
     it 'adds sequence duration to duration histogram' do
@@ -56,7 +56,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Sequence do
         .to receive(:pipeline_creation_duration_histogram)
         .and_return(histogram)
 
-      subject.build!
+      chain_sequence.build!
 
       expect(histogram).to have_received(:observe)
     end
@@ -69,7 +69,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Sequence do
       expect(histogram).to receive(:observe).with({ step: 'FirstStep' }, any_args).ordered
       expect(histogram).to receive(:observe).with({ step: 'SecondStep' }, any_args).ordered
 
-      subject.build!
+      chain_sequence.build!
     end
 
     it 'records pipeline size by pipeline source in a histogram' do
@@ -77,7 +77,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Sequence do
         .to receive(:pipeline_size_histogram)
         .and_return(histogram)
 
-      subject.build!
+      chain_sequence.build!
 
       expect(histogram).to have_received(:observe)
         .with({ source: 'push', plan: project.actual_plan_name }, 0)
@@ -95,7 +95,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Sequence do
       end
 
       it 'counts all the active jobs' do
-        subject.build!
+        chain_sequence.build!
 
         expect(histogram).to have_received(:observe)
           .with(hash_including(plan: project.actual_plan_name), 4)

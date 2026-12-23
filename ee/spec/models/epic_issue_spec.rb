@@ -25,7 +25,7 @@ RSpec.describe EpicIssue, feature_category: :portfolio_management do
     it { is_expected.to belong_to(:work_item) }
     it { is_expected.to belong_to(:namespace) }
 
-    it do
+    it 'belongs to work_item_parent_link as a WorkItems::ParentLink with inverse epic_issue' do
       is_expected.to belong_to(:work_item_parent_link).class_name('WorkItems::ParentLink').inverse_of(:epic_issue)
     end
   end
@@ -36,7 +36,7 @@ RSpec.describe EpicIssue, feature_category: :portfolio_management do
     let(:issue) { build(:issue, project: project) }
     let(:confidential_issue) { build(:issue, :confidential, project: project) }
 
-    context 'work_item_parent_link' do
+    context 'for work_item_parent_link' do
       it { is_expected.to validate_presence_of(:work_item_parent_link) }
     end
 
@@ -82,19 +82,21 @@ RSpec.describe EpicIssue, feature_category: :portfolio_management do
       end
     end
 
-    context 'group hierarchy' do
+    context 'for group hierarchy' do
       let(:issue) { build(:issue, project: project) }
       let(:work_item_parent_link) do
         build(:parent_link, work_item_id: issue.id, work_item_parent_id: epic.work_item.id)
       end
 
-      subject { described_class.new(epic: epic, issue: issue, work_item_parent_link: work_item_parent_link) }
+      subject(:epic_issue) do
+        described_class.new(epic: epic, issue: issue, work_item_parent_link: work_item_parent_link)
+      end
 
       context 'when epic and issue are from different group hierarchies' do
         let_it_be(:issue) { create(:issue) }
 
         it 'is valid' do
-          expect(subject).to be_valid
+          expect(epic_issue).to be_valid
         end
       end
 
@@ -115,13 +117,13 @@ RSpec.describe EpicIssue, feature_category: :portfolio_management do
       end
     end
 
-    context 'work items parent link' do
+    context 'for work items parent link' do
       let_it_be_with_reload(:issue) { create(:issue, project: project) }
 
-      subject { described_class.new(epic: epic, issue: issue) }
+      subject(:epic_issue) { described_class.new(epic: epic, issue: issue) }
 
       it 'is not valid without a work_item_parent_link' do
-        expect(subject).to be_invalid
+        expect(epic_issue).to be_invalid
       end
 
       it 'is valid for issue with work item parent synced to the epic' do
@@ -136,8 +138,8 @@ RSpec.describe EpicIssue, feature_category: :portfolio_management do
         work_item_epic = create(:work_item, :epic, project: project)
         create(:parent_link, work_item_parent: work_item_epic, work_item: WorkItem.find(issue.id))
 
-        expect(subject).to be_invalid
-        expect(subject.errors.full_messages).to include('Issue already assigned to an epic')
+        expect(epic_issue).to be_invalid
+        expect(epic_issue.errors.full_messages).to include('Issue already assigned to an epic')
       end
 
       context 'when work_item_syncing is set' do
@@ -145,19 +147,22 @@ RSpec.describe EpicIssue, feature_category: :portfolio_management do
           work_item_epic = create(:work_item, :epic, project: project)
           parent_link = create(:parent_link, work_item_parent: work_item_epic, work_item: WorkItem.find(issue.id))
 
-          epic_issue = described_class.new(epic: epic, issue: issue, work_item_parent_link: parent_link)
-          epic_issue.work_item_syncing = true
+          synced_epic_issue = described_class.new(epic: epic, issue: issue, work_item_parent_link: parent_link)
+          synced_epic_issue.work_item_syncing = true
 
-          expect(epic_issue).to be_valid
+          expect(synced_epic_issue).to be_valid
         end
       end
     end
   end
 
-  context "relative positioning" do
+  context "for relative positioning" do
     it_behaves_like "a class that supports relative positioning" do
       let(:factory) { :epic_tree_node }
       let(:default_params) { { parent: epic, group: epic.group } }
+      # Each item creates an epic or an issue. 100 items still fit in one move_nulls batch,
+      # so fewer cover the same paths.
+      let(:items_with_nil_position_sample_quantity) { 10 }
 
       def as_item(item)
         item.epic_tree_node_identity

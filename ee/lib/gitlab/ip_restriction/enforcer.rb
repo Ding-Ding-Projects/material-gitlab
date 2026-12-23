@@ -11,19 +11,31 @@ module Gitlab
         @logger ||= Gitlab::AuthLogger.build
       end
 
+      # Every group under one top-level group shares its restrictions and licensed features, so the answer is
+      # cached for the request per top-level group and IP address.
       def allows_current_ip?
-        return true unless group&.licensed_feature_available?(:group_ip_restriction)
+        return true unless group
 
         current_ip_address = Gitlab::IpAddressState.current
 
         return true unless current_ip_address
 
-        allows_address?(current_ip_address)
+        cache_key = [:ip_restriction_allows_current_ip, group.traversal_ids.first, current_ip_address]
+
+        Gitlab::SafeRequestStore.fetch(cache_key) do
+          check_current_ip(current_ip_address)
+        end
       end
 
       private
 
       attr_reader :group
+
+      def check_current_ip(address)
+        return true unless group.licensed_feature_available?(:group_ip_restriction)
+
+        allows_address?(address)
+      end
 
       def allows_address?(address)
         root_ancestor_ip_restrictions = group.root_ancestor_ip_restrictions

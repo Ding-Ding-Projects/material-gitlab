@@ -49,3 +49,5 @@ module Ci
     end
   end
 end
+
+Ci::Runners::UpdateRunnerService.prepend_mod

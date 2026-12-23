@@ -126,6 +126,16 @@ RSpec.describe MergeTrains::CreateRefService, feature_category: :merge_trains do
           let(:expected_merge_commit) { merge_request.default_merge_commit_message(user: user) }
 
           it_behaves_like 'writing with a squash and merge commit'
+
+          context 'when a squash commit message was saved with auto-merge' do
+            before do
+              merge_request.update!(merge_params: { 'squash_commit_message' => 'Saved with auto-merge' })
+            end
+
+            it 'commits the saved message' do
+              expect(project.commit(result[:squash_commit_sha]).message.chomp).to eq('Saved with auto-merge')
+            end
+          end
         end
       end
 

@@ -18,11 +18,6 @@ module DependencyManagement
         scope
       end
 
-      # @return [Array<String>] source branches of the open remediation merge requests
-      def source_branches
-        scope.distinct_source_branches
-      end
-
       private
 
       attr_reader :project
@@ -31,10 +26,14 @@ module DependencyManagement
         service_account = project.dependency_management_service_account
         return MergeRequest.none unless service_account
 
+        # rubocop: disable CodeReuse/ActiveRecord -- eager loading is the finder's concern
         MergeRequest
           .of_projects(project)
           .authored(service_account)
           .opened
+          .preload_project_and_latest_diff
+          .preload(vulnerability_merge_request_links: { vulnerability: [:findings, :sbom_occurrences] })
+        # rubocop: enable CodeReuse/ActiveRecord
       end
     end
   end

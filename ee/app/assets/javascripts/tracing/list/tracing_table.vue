@@ -1,20 +1,16 @@
 <script>
 import { GlTable, GlBadge, GlIcon } from '@gitlab/ui';
-import { s__, n__ } from '~/locale';
+import { __, n__, s__ } from '~/locale';
 import { formatDate } from '~/lib/utils/datetime/date_format_utility';
 import { FULL_DATE_TIME_FORMAT } from '~/observability/constants';
 import { formatTraceDuration } from '../trace_utils';
 
 export default {
   name: 'TracingTable',
-  i18n: {
-    title: s__('Tracing|Traces'),
-    inProgress: s__('Tracing|In progress'),
-  },
   fields: [
     {
       key: 'timestamp',
-      label: s__('Tracing|Date'),
+      label: __('Date'),
       tdAttr: { 'data-testid': 'trace-timestamp' },
     },
     {
@@ -95,7 +91,7 @@ export default {
 
 <template>
   <div>
-    <h4 class="gl-my-5 gl-block @md/panel:!gl-hidden">{{ $options.i18n.title }}</h4>
+    <h4 class="gl-my-5 gl-block @md/panel:!gl-hidden">{{ s__('Tracing|Traces') }}</h4>
 
     <gl-table
       :items="formattedTraces"
@@ -114,7 +110,7 @@ export default {
         <div class="gl-mt-4 gl-flex">
           <gl-badge variant="info">{{ matchesBadgeContent(item) }}</gl-badge>
           <gl-badge v-if="item.in_progress" variant="warning" class="gl-ml-3">{{
-            $options.i18n.inProgress
+            s__('Tracing|In progress')
           }}</gl-badge>
           <gl-badge v-if="hasError(item)" variant="danger" class="gl-ml-2">
             <gl-icon name="status-alert" class="gl-mr-2" variant="danger" />

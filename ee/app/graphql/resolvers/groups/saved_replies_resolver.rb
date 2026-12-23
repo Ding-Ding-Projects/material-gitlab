@@ -9,7 +9,7 @@ module Resolvers
 
       authorizes_object!
 
-      authorize :read_saved_replies
+      authorize :read_saved_reply
 
       argument :include_ancestor_groups,
         GraphQL::Types::Boolean,

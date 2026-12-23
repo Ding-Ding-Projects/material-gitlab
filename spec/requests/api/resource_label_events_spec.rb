@@ -17,7 +17,9 @@ RSpec.describe API::ResourceLabelEvents, feature_category: :team_planning do
   context 'when eventable is a Merge Request' do
     it_behaves_like 'resource_label_events API', 'projects', 'merge_requests', 'iid' do
       let(:parent) { project }
-      let(:eventable) { create(:merge_request, source_project: project, target_project: project, author: user) }
+      let(:eventable) do
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, author: user)
+      end
     end
   end
 end

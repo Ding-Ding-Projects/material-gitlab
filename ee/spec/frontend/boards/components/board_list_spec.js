@@ -180,23 +180,26 @@ describe('BoardList Component', () => {
       });
     });
     describe('when boardList is either undefined or defined', () => {
-      it('returns totalIssueWeight when boardList is defined', async () => {
-        wrapper = createComponent({
-          provide: {
-            isEpicBoard: false,
-          },
-          listProps: {
-            totalIssueWeight: 10,
-          },
-          propsData: {
-            columnIndex: 1,
-          },
+      describe('when boardList is defined', () => {
+        beforeEach(async () => {
+          wrapper = createComponent({
+            provide: {
+              isEpicBoard: false,
+            },
+            listProps: {
+              totalIssueWeight: 10,
+            },
+            propsData: {
+              columnIndex: 1,
+            },
+          });
+          await waitForPromises();
+          await wrapper.vm.$forceUpdate();
         });
 
-        await waitForPromises();
-        await wrapper.vm.$forceUpdate();
-
-        expect(wrapper.vm.listItemsWeight).toBe(5);
+        it('returns totalIssueWeight', () => {
+          expect(wrapper.vm.listItemsWeight).toBe(5);
+        });
       });
     });
   });
@@ -256,69 +259,77 @@ describe('BoardList Component', () => {
       from: { dataset: { listId: 'gid://gitlab/Boards::EpicList/4' } },
     };
 
-    it.each`
+    describe.each`
       boardType            | isEpicBoard | queryHandler                        | notCalledHandler
       ${NAMESPACE_GROUP}   | ${false}    | ${groupIssuesQueryHandlerSuccess}   | ${projectIssuesQueryHandlerSuccess}
       ${NAMESPACE_PROJECT} | ${false}    | ${projectIssuesQueryHandlerSuccess} | ${groupIssuesQueryHandlerSuccess}
       ${NAMESPACE_GROUP}   | ${true}     | ${groupEpicsQueryHandlerSuccess}    | ${groupIssuesQueryHandlerSuccess}
     `(
-      'fetches $boardType items when isEpicBoard is $isEpicBoard',
-      async ({ boardType, isEpicBoard, queryHandler, notCalledHandler }) => {
-        createComponent({
-          listProps: {
-            id: 'gid://gitlab/List/3',
-          },
-          provide: {
-            boardType,
-            issuableType: isEpicBoard ? 'epic' : 'issue',
-            isProjectBoard: boardType === NAMESPACE_PROJECT,
-            isGroupBoard: boardType === NAMESPACE_GROUP,
-            isEpicBoard,
-          },
-          apolloQueryHandlers: [
-            [listIssuesQuery, queryHandler],
-            [listEpicsQuery, groupEpicsQueryHandlerSuccess],
-          ],
-          stubs: {
-            BoardCardMoveToPosition,
-          },
+      'when the $boardType board has isEpicBoard set to $isEpicBoard',
+      ({ boardType, isEpicBoard, queryHandler, notCalledHandler }) => {
+        beforeEach(async () => {
+          createComponent({
+            listProps: {
+              id: 'gid://gitlab/List/3',
+            },
+            provide: {
+              boardType,
+              issuableType: isEpicBoard ? 'epic' : 'issue',
+              isProjectBoard: boardType === NAMESPACE_PROJECT,
+              isGroupBoard: boardType === NAMESPACE_GROUP,
+              isEpicBoard,
+            },
+            apolloQueryHandlers: [
+              [listIssuesQuery, queryHandler],
+              [listEpicsQuery, groupEpicsQueryHandlerSuccess],
+            ],
+            stubs: {
+              BoardCardMoveToPosition,
+            },
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(queryHandler).toHaveBeenCalled();
-        expect(notCalledHandler).not.toHaveBeenCalled();
+        it('fetches items', () => {
+          expect(queryHandler).toHaveBeenCalled();
+          expect(notCalledHandler).not.toHaveBeenCalled();
+        });
       },
     );
 
-    it.each`
+    describe.each`
       boardType            | isEpicBoard
       ${NAMESPACE_GROUP}   | ${false}
       ${NAMESPACE_PROJECT} | ${false}
       ${NAMESPACE_GROUP}   | ${true}
     `(
-      'set error when fetch $boardType items fails when isEpicBoard is $isEpicBoard',
-      async ({ boardType, isEpicBoard }) => {
-        createComponent({
-          listProps: {
-            id: 'gid://gitlab/List/3',
-          },
-          provide: {
-            boardType,
-            issuableType: isEpicBoard ? 'epic' : 'issue',
-            isProjectBoard: boardType === NAMESPACE_PROJECT,
-            isGroupBoard: boardType === NAMESPACE_GROUP,
-            isEpicBoard,
-          },
-          apolloQueryHandlers: [
-            [listIssuesQuery, queryHandlerFailure],
-            [listEpicsQuery, queryHandlerFailure],
-          ],
+      'when fetching items fails on the $boardType board with isEpicBoard set to $isEpicBoard',
+      ({ boardType, isEpicBoard }) => {
+        beforeEach(async () => {
+          createComponent({
+            listProps: {
+              id: 'gid://gitlab/List/3',
+            },
+            provide: {
+              boardType,
+              issuableType: isEpicBoard ? 'epic' : 'issue',
+              isProjectBoard: boardType === NAMESPACE_PROJECT,
+              isGroupBoard: boardType === NAMESPACE_GROUP,
+              isEpicBoard,
+            },
+            apolloQueryHandlers: [
+              [listIssuesQuery, queryHandlerFailure],
+              [listEpicsQuery, queryHandlerFailure],
+            ],
+          });
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(cacheUpdates.setError).toHaveBeenCalled();
+        it('sets error', () => {
+          expect(cacheUpdates.setError).toHaveBeenCalled();
+        });
       },
     );
 
@@ -365,36 +376,40 @@ describe('BoardList Component', () => {
       },
     );
 
-    it.each`
+    describe.each`
       issuableType  | isEpicBoard | endDragVariables
       ${TYPE_ISSUE} | ${false}    | ${endDragIssueVariables}
       ${TYPE_EPIC}  | ${true}     | ${endDragEpicVariables}
     `(
-      'sets error when moving $issuableType between lists fails',
-      async ({ issuableType, isEpicBoard, endDragVariables }) => {
-        wrapper = createComponent({
-          provide: {
-            boardType: NAMESPACE_GROUP,
-            issuableType,
-            isProjectBoard: false,
-            isGroupBoard: true,
-            isEpicBoard,
-          },
-          apolloQueryHandlers: [
-            [listIssuesQuery, groupIssuesQueryHandlerSuccess],
-            [listEpicsQuery, groupEpicsQueryHandlerSuccess],
-            [issueMoveListMutation, queryHandlerFailure],
-            [epicMoveListMutation, queryHandlerFailure],
-          ],
+      'when moving $issuableType between lists fails',
+      ({ issuableType, isEpicBoard, endDragVariables }) => {
+        beforeEach(async () => {
+          wrapper = createComponent({
+            provide: {
+              boardType: NAMESPACE_GROUP,
+              issuableType,
+              isProjectBoard: false,
+              isGroupBoard: true,
+              isEpicBoard,
+            },
+            apolloQueryHandlers: [
+              [listIssuesQuery, groupIssuesQueryHandlerSuccess],
+              [listEpicsQuery, groupEpicsQueryHandlerSuccess],
+              [issueMoveListMutation, queryHandlerFailure],
+              [epicMoveListMutation, queryHandlerFailure],
+            ],
+          });
+
+          await waitForPromises();
+
+          endDrag(endDragVariables);
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        endDrag(endDragVariables);
-
-        await waitForPromises();
-
-        expect(cacheUpdates.setError).toHaveBeenCalled();
+        it('sets error', () => {
+          expect(cacheUpdates.setError).toHaveBeenCalled();
+        });
       },
     );
 
@@ -427,36 +442,42 @@ describe('BoardList Component', () => {
       },
     );
 
-    it.each`
+    describe.each`
       issuableType  | isEpicBoard | positionInList
       ${TYPE_ISSUE} | ${false}    | ${-1}
       ${TYPE_EPIC}  | ${true}     | ${-1}
     `(
-      'sets error when moving $issuableType at bottom of list fails',
-      async ({ issuableType, isEpicBoard, positionInList }) => {
-        wrapper = createComponent({
-          provide: {
-            boardType: NAMESPACE_GROUP,
-            issuableType,
-            isProjectBoard: false,
-            isGroupBoard: true,
-            isEpicBoard,
-          },
-          apolloQueryHandlers: [
-            [listIssuesQuery, groupIssuesQueryHandlerSuccess],
-            [listEpicsQuery, groupEpicsQueryHandlerSuccess],
-            [issueMoveListMutation, queryHandlerFailure],
-            [epicMoveListMutation, queryHandlerFailure],
-          ],
+      'when moving $issuableType at bottom of list fails',
+      ({ issuableType, isEpicBoard, positionInList }) => {
+        beforeEach(async () => {
+          wrapper = createComponent({
+            provide: {
+              boardType: NAMESPACE_GROUP,
+              issuableType,
+              isProjectBoard: false,
+              isGroupBoard: true,
+              isEpicBoard,
+            },
+            apolloQueryHandlers: [
+              [listIssuesQuery, groupIssuesQueryHandlerSuccess],
+              [listEpicsQuery, groupEpicsQueryHandlerSuccess],
+              [issueMoveListMutation, queryHandlerFailure],
+              [epicMoveListMutation, queryHandlerFailure],
+            ],
+          });
+
+          await waitForPromises();
+
+          wrapper
+            .findComponent(BoardCardMoveToPosition)
+            .vm.$emit('move-to-position', positionInList);
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        wrapper.findComponent(BoardCardMoveToPosition).vm.$emit('move-to-position', positionInList);
-
-        await waitForPromises();
-
-        expect(cacheUpdates.setError).toHaveBeenCalled();
+        it('sets error', () => {
+          expect(cacheUpdates.setError).toHaveBeenCalled();
+        });
       },
     );
 
@@ -506,45 +527,55 @@ describe('BoardList Component', () => {
       },
     );
 
-    it.each`
+    describe.each`
       issuableType  | isEpicBoard | component        | event              | listId
       ${TYPE_ISSUE} | ${false}    | ${BoardNewIssue} | ${'add-new-issue'} | ${mockList.id}
       ${TYPE_EPIC}  | ${true}     | ${BoardNewEpic}  | ${'add-new-epic'}  | ${'gid://gitlab/Boards::EpicList/5'}
     `(
-      'sets error when creating $issuableType fails',
-      async ({ issuableType, isEpicBoard, component, event, listId }) => {
-        wrapper = createComponent({
-          listProps: {
-            id: listId,
-          },
-          componentProps: { showNewForm: true },
-          provide: {
-            boardType: NAMESPACE_GROUP,
-            issuableType,
-            isProjectBoard: false,
-            isGroupBoard: true,
-            isEpicBoard,
-          },
-          apolloQueryHandlers: [
-            [listIssuesQuery, groupIssuesQueryHandlerSuccess],
-            [listEpicsQuery, groupEpicsQueryHandlerSuccess],
-            [issueCreateMutation, queryHandlerFailure],
-            [epicCreateMutation, queryHandlerFailure],
-          ],
-          stubs: {
-            BoardNewIssue,
-            BoardNewEpic,
-          },
+      'when creating $issuableType fails',
+      ({ issuableType, isEpicBoard, component, event, listId }) => {
+        beforeEach(async () => {
+          wrapper = createComponent({
+            listProps: {
+              id: listId,
+            },
+            componentProps: { showNewForm: true },
+            provide: {
+              boardType: NAMESPACE_GROUP,
+              issuableType,
+              isProjectBoard: false,
+              isGroupBoard: true,
+              isEpicBoard,
+            },
+            apolloQueryHandlers: [
+              [listIssuesQuery, groupIssuesQueryHandlerSuccess],
+              [listEpicsQuery, groupEpicsQueryHandlerSuccess],
+              [issueCreateMutation, queryHandlerFailure],
+              [epicCreateMutation, queryHandlerFailure],
+            ],
+            stubs: {
+              BoardNewIssue,
+              BoardNewEpic,
+            },
+          });
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
+        it('renders the new item form', () => {
+          expect(wrapper.findComponent(component).exists()).toBe(true);
+        });
 
-        expect(wrapper.findComponent(component).exists()).toBe(true);
-        wrapper.findComponent(component).vm.$emit(event, { title: 'Foo' });
+        describe('when the new item is submitted', () => {
+          beforeEach(async () => {
+            wrapper.findComponent(component).vm.$emit(event, { title: 'Foo' });
+            await waitForPromises();
+          });
 
-        await waitForPromises();
-
-        expect(cacheUpdates.setError).toHaveBeenCalled();
+          it('sets error', () => {
+            expect(cacheUpdates.setError).toHaveBeenCalled();
+          });
+        });
       },
     );
 

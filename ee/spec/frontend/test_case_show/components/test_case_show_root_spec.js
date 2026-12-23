@@ -16,7 +16,7 @@ import TestCaseSidebar from 'ee/test_case_show/components/test_case_sidebar.vue'
 import TestCaseSidebarTodo from 'ee/test_case_show/components/test_case_sidebar_todo.vue';
 import projectTestCase from 'ee/test_case_show/queries/project_test_case.query.graphql';
 import projectTestCaseTaskList from 'ee/test_case_show/queries/test_case_tasklist.query.graphql';
-import { mockCurrentUserTodo } from 'jest/vue_shared/issuable/list/mock_data';
+import { mockCurrentUserTodo } from 'jest/issuable/list/mock_data';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 
@@ -219,7 +219,7 @@ describe('TestCaseShowRoot', () => {
         });
       });
 
-      it('sets `testCase` prop with updated test case received in response and emits "update.issuable" on IssuableEventHub', () => {
+      it('sets `testCase` prop with updated test case received in response and emits `update-issuable` on IssuableEventHub', () => {
         return wrapper.vm
           .handleSaveTestCase({
             issuableTitle: 'Foo',
@@ -228,7 +228,7 @@ describe('TestCaseShowRoot', () => {
           .then(() => {
             expect(findIssuableShow().props('issuable')).toEqual(updateTestCase);
             expect(findIssuableShow().props('editFormVisible')).toBe(false);
-            expect(IssuableEventHub.$emit).toHaveBeenCalledWith('update.issuable');
+            expect(IssuableEventHub.$emit).toHaveBeenCalledWith('update-issuable');
           });
       });
 
@@ -245,7 +245,7 @@ describe('TestCaseShowRoot', () => {
     });
 
     describe('handleCancelClick', () => {
-      it('sets `editTestCaseFormVisible` prop to false and emits "close.form" event in IssuableEventHub', async () => {
+      it('sets `editTestCaseFormVisible` prop to false and emits `close-form` event in IssuableEventHub', async () => {
         findIssuableShow().vm.$emit('edit-issuable');
 
         await nextTick();
@@ -253,7 +253,7 @@ describe('TestCaseShowRoot', () => {
         wrapper.vm.handleCancelClick();
 
         expect(findIssuableShow().props('editFormVisible')).toBe(false);
-        expect(IssuableEventHub.$emit).toHaveBeenCalledWith('close.form');
+        expect(IssuableEventHub.$emit).toHaveBeenCalledWith('close-form');
       });
     });
 
@@ -348,29 +348,33 @@ describe('TestCaseShowRoot', () => {
         expect(findBadge().text()).toContain('Open');
       });
 
-      it('renders status-badge slot contents with updated test case URL when testCase.moved is true', async () => {
-        const movedTestCase = {
-          ...mockTestCase,
-          status: 'closed',
-          moved: true,
-          movedTo: {
-            id: 'gid://gitlab/Issue/2',
-            webUrl: 'http://0.0.0.0:3000/gitlab-org/gitlab-test/-/issues/30',
-          },
-        };
+      describe('when testCase.moved is true', () => {
+        let statusEl;
 
-        createComponent({
-          testCaseHandler: jest.fn().mockResolvedValue(mockTestCaseResponse(movedTestCase)),
+        beforeEach(async () => {
+          const movedTestCase = {
+            ...mockTestCase,
+            status: 'closed',
+            moved: true,
+            movedTo: {
+              __typename: 'Issue',
+              id: 'gid://gitlab/Issue/2',
+              webPath: '/gitlab-org/gitlab-shell/-/issues/2',
+            },
+          };
+          createComponent({
+            testCaseHandler: jest.fn().mockResolvedValue(mockTestCaseResponse(movedTestCase)),
+          });
+          await waitForPromises();
+          statusEl = findBadge();
         });
 
-        await waitForPromises();
-
-        const statusEl = findBadge();
-
-        expect(statusEl.text()).toContain('Archived');
-        expect(statusEl.findComponent(GlLink).attributes('href')).toBe(
-          movedTestCase.movedTo.webUrl,
-        );
+        it('links the archived badge to the moved test case `webPath`', () => {
+          expect(statusEl.text()).toContain('Archived');
+          expect(statusEl.findComponent(GlLink).attributes('href')).toBe(
+            '/gitlab-org/gitlab-shell/-/issues/2',
+          );
+        });
       });
 
       it('renders header-actions slot contents', () => {
@@ -395,15 +399,18 @@ describe('TestCaseShowRoot', () => {
       });
     });
 
-    it('does not render IssuableShow when query fails', async () => {
-      createComponent({
-        testCaseHandler: jest.fn().mockRejectedValue({ error: 'hello' }),
+    describe('when query fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          testCaseHandler: jest.fn().mockRejectedValue({ error: 'hello' }),
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(findIssuableShow().exists()).toBe(false);
+      it('does not render IssuableShow', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findIssuableShow().exists()).toBe(false);
+      });
     });
   });
 });

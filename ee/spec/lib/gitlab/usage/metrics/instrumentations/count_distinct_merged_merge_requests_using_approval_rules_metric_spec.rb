@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountDistinctMergedMergeRequestsUsingApprovalRulesMetric do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountDistinctMergedMergeRequestsUsingApprovalRulesMetric, feature_category: :compliance_management do
   let_it_be_with_reload(:merge_request) { create(:merge_request) }
   let_it_be(:approval_rule_1) { create(:approval_merge_request_rule, merge_request: merge_request) }
   let_it_be(:approval_rule_2) { create(:approval_merge_request_rule, merge_request: merge_request) }

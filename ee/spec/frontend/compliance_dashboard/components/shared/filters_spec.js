@@ -65,16 +65,24 @@ describe('ComplianceFrameworksFilters', () => {
       });
     });
 
-    it('emits a "submit" event with the filters when Filtered Search component is submitted', () => {
-      findFilteredSearch().vm.$emit('submit', { framework: 'my-framework' });
+    describe('when Filtered Search component is submitted', () => {
+      beforeEach(() => {
+        findFilteredSearch().vm.$emit('submit', { framework: 'my-framework' });
+      });
 
-      expect(wrapper.emitted('submit')).toEqual([[{ framework: 'my-framework' }]]);
+      it('emits a "submit" event with the filters', () => {
+        expect(wrapper.emitted('submit')).toEqual([[{ framework: 'my-framework' }]]);
+      });
     });
 
-    it('emits a "submit" event with empty filters when Filtered Search is cleared', () => {
-      findFilteredSearch().vm.$emit('clear');
+    describe('when Filtered Search is cleared', () => {
+      beforeEach(() => {
+        findFilteredSearch().vm.$emit('clear');
+      });
 
-      expect(wrapper.emitted('submit')).toEqual([[[]]]);
+      it('emits a "submit" event with empty filters', () => {
+        expect(wrapper.emitted('submit')).toEqual([[[]]]);
+      });
     });
 
     it('does not show update popover by default', () => {
@@ -88,7 +96,8 @@ describe('ComplianceFrameworksFilters', () => {
     beforeEach(() => {
       createComponent({ showUpdatePopover: true, value: currentValue });
     });
-    it('shows update popover when showUpdatePopover is true', () => {
+
+    it('shows update popover', () => {
       expect(findPopover().props('show')).toBe(true);
     });
 

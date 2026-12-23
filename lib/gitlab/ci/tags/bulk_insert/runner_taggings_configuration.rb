@@ -5,8 +5,6 @@ module Gitlab
     module Tags
       class BulkInsert
         class RunnerTaggingsConfiguration
-          include ::Gitlab::Utils::StrongMemoize
-
           def self.applies_to?(record)
             record.is_a?(::Ci::Runner)
           end

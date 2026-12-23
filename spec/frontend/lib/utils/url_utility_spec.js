@@ -1,7 +1,7 @@
 import setWindowLocation from 'helpers/set_window_location_helper';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import { TEST_HOST } from 'helpers/test_constants';
 import * as urlUtils from '~/lib/utils/url_utility';
-import { setGlobalAlerts } from '~/lib/utils/global_alerts';
 import {
   appendLineRangeHashToUrl,
   getLineRangeFromHash,
@@ -9,51 +9,28 @@ import {
 } from '~/lib/utils/url_utility';
 import { validURLs, invalidURLs } from './mock_data';
 
-jest.mock('~/lib/utils/global_alerts', () => ({
-  getGlobalAlerts: jest.fn().mockImplementation(() => [
-    {
-      id: 'foo',
-      message: 'Foo',
-      variant: 'success',
-    },
-  ]),
-  setGlobalAlerts: jest.fn(),
-}));
-
-const shas = {
-  valid: [
-    'ad9be38573f9ee4c4daec22673478c2dd1d81cd8',
-    '76e07a692f65a2f4fd72f107a3e83908bea9b7eb',
-    '9dd8f215b1e8605b1d59eaf9df1178081cda0aaf',
-    'f2e0be58c4091b033203bae1cc0302febd54117d',
-  ],
-  invalid: [
-    'zd9be38573f9ee4c4daec22673478c2dd1d81cd8',
-    ':6e07a692f65a2f4fd72f107a3e83908bea9b7eb',
-    '-dd8f215b1e8605b1d59eaf9df1178081cda0aaf',
-    ' 2e0be58c4091b033203bae1cc0302febd54117d',
-  ],
-};
-
 beforeEach(() => {
   setWindowLocation(TEST_HOST);
 });
 
 describe('URL utility', () => {
   describe('parseUrlPathname', () => {
-    it('returns an absolute url when given an absolute url', () => {
+    it('returns an absolute url for an absolute url', () => {
       expect(urlUtils.parseUrlPathname('/some/absolute/url')).toBe('/some/absolute/url');
     });
 
-    it('returns an absolute url when given a relative url', () => {
+    it('returns an absolute url for a relative url', () => {
       expect(urlUtils.parseUrlPathname('some/relative/url')).toBe('/some/relative/url');
     });
 
-    it('returns an absolute url that includes the document.location path when given a relative url', () => {
-      // Change the location to see the `/mypath/` included in the result
-      setWindowLocation(`${TEST_HOST}/mypath/`);
+    describe('when the document location has a path', () => {
+      beforeEach(() => {
+        setWindowLocation(`${TEST_HOST}/mypath/`);
+      });
 
-      expect(urlUtils.parseUrlPathname('some/relative/url')).toBe('/mypath/some/relative/url');
+      it('returns an absolute url that includes the document.location path for a relative url', () => {
+        expect(urlUtils.parseUrlPathname('some/relative/url')).toBe('/mypath/some/relative/url');
+      });
     });
 
     it('encodes certain character in the url', () => {
@@ -62,6 +39,10 @@ describe('URL utility', () => {
   });
 
   describe('webIDEUrl', () => {
+    it('returns IDE path without route', () => {
+      expect(urlUtils.webIDEUrl()).toBe('/-/ide');
+    });
+
     it('escapes special characters', () => {
       expect(urlUtils.webIDEUrl('/gitlab-org/gitlab-#-foss/merge_requests/1')).toBe(
         '/-/ide/project/gitlab-org/gitlab-%23-foss/merge_requests/1',
@@ -77,6 +58,8 @@ describe('URL utility', () => {
     });
 
     describe('with relative_url_root', () => {
+      useConfigurePathHelpers('/gitlab');
+
       beforeEach(() => {
         gon.relative_url_root = '/gitlab';
       });
@@ -118,7 +101,7 @@ describe('URL utility', () => {
       expect(urlUtils.getParameterValues('test', url)).toEqual([]);
     });
 
-    it('preserves plus in value when preservePlusForParams includes the param (e.g. branch search)', () => {
+    it('preserves plus in value for a param included in preservePlusForParams (e.g. branch search)', () => {
       setWindowLocation('https://gitlab.com?search=release%2F4.5%2B4');
       expect(urlUtils.getParameterValues('search', window.location)).toEqual(['release/4.5 4']);
       expect(
@@ -330,36 +313,46 @@ describe('URL utility', () => {
   });
 
   describe('removeParams', () => {
-    describe('when url is passed', () => {
-      it('removes query param with encoded ampersand', () => {
-        const url = urlUtils.removeParams(['filter'], '/mail?filter=n%3Djoe%26l%3Dhome');
+    it('removes query param with encoded ampersand', () => {
+      const url = urlUtils.removeParams(['filter'], '/mail?filter=n%3Djoe%26l%3Dhome');
 
-        expect(url).toBe('/mail');
+      expect(url).toBe('/mail');
+    });
+
+    describe('when url has no other params', () => {
+      let url;
+
+      beforeEach(() => {
+        url = urlUtils.removeParams(['size'], '/feature/home?size=5');
       });
 
-      it('should remove param when url has no other params', () => {
-        const url = urlUtils.removeParams(['size'], '/feature/home?size=5');
-
+      it('should remove param', () => {
         expect(url).toBe('/feature/home');
       });
+    });
 
-      it('should remove param when url has other params', () => {
-        const url = urlUtils.removeParams(['size'], '/feature/home?q=1&size=5&f=html');
+    describe('when url has other params', () => {
+      let url;
 
+      beforeEach(() => {
+        url = urlUtils.removeParams(['size'], '/feature/home?q=1&size=5&f=html');
+      });
+
+      it('should remove param', () => {
         expect(url).toBe('/feature/home?q=1&f=html');
       });
+    });
 
-      it('should remove param and preserve fragment', () => {
-        const url = urlUtils.removeParams(['size'], '/feature/home?size=5#H2');
+    it('should remove param and preserve fragment', () => {
+      const url = urlUtils.removeParams(['size'], '/feature/home?size=5#H2');
 
-        expect(url).toBe('/feature/home#H2');
-      });
+      expect(url).toBe('/feature/home#H2');
+    });
 
-      it('should remove multiple params', () => {
-        const url = urlUtils.removeParams(['z', 'a'], '/home?z=11111&l=en_US&a=true#H2');
+    it('should remove multiple params', () => {
+      const url = urlUtils.removeParams(['z', 'a'], '/home?z=11111&l=en_US&a=true#H2');
 
-        expect(url).toBe('/home?l=en_US#H2');
-      });
+      expect(url).toBe('/home?l=en_US#H2');
     });
   });
 
@@ -376,10 +369,14 @@ describe('URL utility', () => {
       expect(urlUtils.getLocationHash()).toBe('hash-value');
     });
 
-    it('gets an empty value when only hash is set', () => {
-      setWindowLocation('#');
+    describe('when only hash is set', () => {
+      beforeEach(() => {
+        setWindowLocation('#');
+      });
 
-      expect(urlUtils.getLocationHash()).toBeUndefined();
+      it('returns undefined', () => {
+        expect(urlUtils.getLocationHash()).toBeUndefined();
+      });
     });
   });
 
@@ -414,16 +411,31 @@ describe('URL utility', () => {
       window.history = originalHistory;
     });
 
-    it('when hash is undefined', () => {
-      setLocationHash();
+    describe('when hash is undefined', () => {
+      beforeEach(() => {
+        setLocationHash();
+      });
 
-      expect(window.history.replaceState).toHaveBeenCalledWith({}, '', mockPathname + mockSearch);
+      it('replaces the history state with the path and search', () => {
+        expect(window.history.replaceState).toHaveBeenCalledWith({}, '', mockPathname + mockSearch);
+      });
     });
 
-    it('when hash is a string', () => {
-      setLocationHash('hash-value');
+    describe('when hash is a string', () => {
+      beforeEach(() => {
+        setLocationHash('hash-value');
+      });
 
-      expect(window.location.hash).toBe('hash-value');
+      it('sets the location hash', () => {
+        expect(window.location.hash).toBe('hash-value');
+      });
+    });
+
+    it('sets an empty hash without replacing history', () => {
+      setLocationHash('');
+
+      expect(window.location.hash).toBe('');
+      expect(window.history.replaceState).not.toHaveBeenCalled();
     });
   });
 
@@ -432,68 +444,64 @@ describe('URL utility', () => {
       setWindowLocation('#note_1');
     });
 
-    it('should return true when the given string exists in the URL hash', () => {
+    it('should return true if the given string exists in the URL hash', () => {
       expect(urlUtils.doesHashExistInUrl('note_')).toBe(true);
     });
 
-    it('should return false when the given string does not exist in the URL hash', () => {
+    it('should return false if the given string does not exist in the URL hash', () => {
       expect(urlUtils.doesHashExistInUrl('doesnotexist')).toBe(false);
     });
-  });
 
-  describe('urlContainsSha', () => {
-    it('returns true when there is a valid 40-character SHA1 hash in the URL', () => {
-      shas.valid.forEach((sha) => {
-        expect(urlUtils.urlContainsSha({ url: `http://urlstuff/${sha}/moreurlstuff` })).toBe(true);
-      });
+    it('matches the string anywhere in the hash', () => {
+      expect(urlUtils.doesHashExistInUrl('_1')).toBe(true);
     });
 
-    it('returns false when there is not a valid 40-character SHA1 hash in the URL', () => {
-      shas.invalid.forEach((str) => {
-        expect(urlUtils.urlContainsSha({ url: `http://urlstuff/${str}/moreurlstuff` })).toBe(false);
-      });
-    });
-  });
+    it('returns false for a URL without a hash', () => {
+      setWindowLocation(TEST_HOST);
 
-  describe('getShaFromUrl', () => {
-    let validUrls = [];
-    let invalidUrls = [];
-
-    beforeAll(() => {
-      validUrls = shas.valid.map((sha) => `http://urlstuff/${sha}/moreurlstuff`);
-      invalidUrls = shas.invalid.map((str) => `http://urlstuff/${str}/moreurlstuff`);
-    });
-
-    it('returns the valid 40-character SHA1 hash from the URL', () => {
-      validUrls.forEach((url, idx) => {
-        expect(urlUtils.getShaFromUrl({ url })).toBe(shas.valid[idx]);
-      });
-    });
-
-    it('returns null from a URL with no valid 40-character SHA1 hash', () => {
-      invalidUrls.forEach((url) => {
-        expect(urlUtils.getShaFromUrl({ url })).toBeNull();
-      });
+      expect(urlUtils.doesHashExistInUrl('note_')).toBe(false);
     });
   });
 
   describe('setUrlFragment', () => {
-    it('should set fragment when url has no fragment', () => {
-      const url = urlUtils.setUrlFragment('/home/feature', 'usage');
+    describe('when url has no fragment', () => {
+      let url;
 
-      expect(url).toBe('/home/feature#usage');
+      beforeEach(() => {
+        url = urlUtils.setUrlFragment('/home/feature', 'usage');
+      });
+
+      it('should set fragment', () => {
+        expect(url).toBe('/home/feature#usage');
+      });
     });
 
-    it('should set fragment when url has existing fragment', () => {
-      const url = urlUtils.setUrlFragment('/home/feature#overview', 'usage');
+    describe('when url has existing fragment', () => {
+      let url;
 
-      expect(url).toBe('/home/feature#usage');
+      beforeEach(() => {
+        url = urlUtils.setUrlFragment('/home/feature#overview', 'usage');
+      });
+
+      it('should set fragment', () => {
+        expect(url).toBe('/home/feature#usage');
+      });
     });
 
-    it('should set fragment when given fragment includes #', () => {
-      const url = urlUtils.setUrlFragment('/home/feature#overview', '#install');
+    describe('when given fragment includes #', () => {
+      let url;
 
-      expect(url).toBe('/home/feature#install');
+      beforeEach(() => {
+        url = urlUtils.setUrlFragment('/home/feature#overview', '#install');
+      });
+
+      it('should set fragment', () => {
+        expect(url).toBe('/home/feature#install');
+      });
+    });
+
+    it('encodes the fragment', () => {
+      expect(urlUtils.setUrlFragment('/home/feature', 'a b#c')).toBe('/home/feature#a%20b%23c');
     });
   });
 
@@ -502,23 +510,38 @@ describe('URL utility', () => {
       window.location.hash = '';
     });
 
-    it('returns null when no line number hash is present', () => {
+    it('returns null without a line number hash', () => {
       expect(getLineRangeFromHash()).toBe(null);
     });
 
-    it('returns line number when hash is present in URL', () => {
-      window.location.hash = '#L42';
-      expect(getLineRangeFromHash()).toStrictEqual({ beginning: 42, end: 42 });
+    describe('when the hash is a line number', () => {
+      beforeEach(() => {
+        window.location.hash = '#L42';
+      });
+
+      it('returns line number', () => {
+        expect(getLineRangeFromHash()).toStrictEqual({ beginning: 42, end: 42 });
+      });
     });
 
-    it('returns line number range when hash is present in URL', () => {
-      window.location.hash = '#L10-42';
-      expect(getLineRangeFromHash()).toStrictEqual({ beginning: 10, end: 42 });
+    describe('when the hash is a line number range', () => {
+      beforeEach(() => {
+        window.location.hash = '#L10-42';
+      });
+
+      it('returns line number range', () => {
+        expect(getLineRangeFromHash()).toStrictEqual({ beginning: 10, end: 42 });
+      });
     });
 
-    it('returns null when hash is not a line number', () => {
-      window.location.hash = '#L42InvalidHash123';
-      expect(getLineRangeFromHash()).toBe(null);
+    describe('when hash is not a line number', () => {
+      beforeEach(() => {
+        window.location.hash = '#L42InvalidHash123';
+      });
+
+      it('returns null', () => {
+        expect(getLineRangeFromHash()).toBe(null);
+      });
     });
   });
 
@@ -527,28 +550,48 @@ describe('URL utility', () => {
       window.location.hash = '';
     });
 
-    it('appends line number hash when present in URL', () => {
-      window.location.hash = '#L42';
-      expect(appendLineRangeHashToUrl('https://example.com/ide')).toBe(
-        'https://example.com/ide#L42',
-      );
+    describe('when a line number hash is present in the URL', () => {
+      beforeEach(() => {
+        window.location.hash = '#L42';
+      });
+
+      it('appends line number hash', () => {
+        expect(appendLineRangeHashToUrl('https://example.com/ide')).toBe(
+          'https://example.com/ide#L42',
+        );
+      });
     });
 
-    it('appends line number range hash when present in URL', () => {
-      window.location.hash = '#L10-42';
-      expect(appendLineRangeHashToUrl('https://example.com/ide')).toBe(
-        'https://example.com/ide#L10-42',
-      );
+    describe('when a line number range hash is present in the URL', () => {
+      beforeEach(() => {
+        window.location.hash = '#L10-42';
+      });
+
+      it('appends line number range hash', () => {
+        expect(appendLineRangeHashToUrl('https://example.com/ide')).toBe(
+          'https://example.com/ide#L10-42',
+        );
+      });
     });
 
-    it('returns original URL when no line number hash is present', () => {
-      window.location.hash = '#something-else';
-      expect(appendLineRangeHashToUrl('https://example.com/ide')).toBe('https://example.com/ide');
+    describe('when no line number hash is present', () => {
+      beforeEach(() => {
+        window.location.hash = '#something-else';
+      });
+
+      it('returns original URL', () => {
+        expect(appendLineRangeHashToUrl('https://example.com/ide')).toBe('https://example.com/ide');
+      });
     });
 
-    it('returns original URL when hash is not a line number', () => {
-      window.location.hash = '#L42InvalidHash123';
-      expect(appendLineRangeHashToUrl('https://example.com/ide')).toBe('https://example.com/ide');
+    describe('when hash is not a line number', () => {
+      beforeEach(() => {
+        window.location.hash = '#L42InvalidHash123';
+      });
+
+      it('returns original URL', () => {
+        expect(appendLineRangeHashToUrl('https://example.com/ide')).toBe('https://example.com/ide');
+      });
     });
   });
 
@@ -609,7 +652,7 @@ describe('URL utility', () => {
 
       urlUtils.visitUrl(mockUrl, true);
 
-      expect(window.open).toHaveBeenCalledWith(mockUrl);
+      expect(window.open).toHaveBeenCalledWith(mockUrl, '_blank', 'noopener');
     });
 
     describe('when the URL is external', () => {
@@ -641,91 +684,6 @@ describe('URL utility', () => {
     });
   });
 
-  describe('visitUrlWithAlerts', () => {
-    let originalLocation;
-
-    beforeEach(() => {
-      originalLocation = window.location;
-
-      const { protocol, host, href } = new URL(TEST_HOST);
-      Object.defineProperty(window, 'location', {
-        writable: true,
-        value: {
-          assign: jest.fn(),
-          protocol,
-          host,
-          href,
-        },
-      });
-    });
-
-    afterEach(() => {
-      window.location = originalLocation;
-    });
-
-    it('sets alerts and then visits url', () => {
-      const url = '/foo/bar';
-      const alert = {
-        id: 'bar',
-        message: 'Bar',
-        variant: 'danger',
-      };
-
-      urlUtils.visitUrlWithAlerts(url, [alert]);
-
-      expect(setGlobalAlerts).toHaveBeenCalledWith([
-        {
-          id: 'foo',
-          message: 'Foo',
-          variant: 'success',
-        },
-        alert,
-      ]);
-      expect(window.location.assign).toHaveBeenCalledWith(url);
-    });
-  });
-
-  describe('refreshCurrentPageWithAlerts', () => {
-    let originalLocation;
-
-    beforeEach(() => {
-      originalLocation = window.location;
-
-      Object.defineProperty(window, 'location', {
-        writable: true,
-        value: {
-          assign: jest.fn(),
-          reload: jest.fn(),
-        },
-      });
-    });
-
-    afterEach(() => {
-      window.location = originalLocation;
-    });
-
-    it('sets alerts and then reloads without navigating', () => {
-      const alert = {
-        id: 'bar',
-        message: 'Bar',
-        variant: 'danger',
-      };
-
-      urlUtils.refreshCurrentPageWithAlerts([alert]);
-
-      expect(setGlobalAlerts).toHaveBeenCalledWith([
-        {
-          id: 'foo',
-          message: 'Foo',
-          variant: 'success',
-        },
-        alert,
-      ]);
-      expect(window.location.reload).toHaveBeenCalled();
-      expect(window.location.assign).not.toHaveBeenCalled();
-    });
-  });
-
   describe('refreshCurrentPage', () => {
     let originalLocation;
 
@@ -745,6 +703,12 @@ describe('URL utility', () => {
 
     it('reloads the current page', () => {
       urlUtils.refreshCurrentPage();
+
+      expect(window.location.reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores an event passed as its first argument', () => {
+      urlUtils.refreshCurrentPage(new Event('click'));
 
       expect(window.location.reload).toHaveBeenCalledTimes(1);
     });
@@ -809,6 +773,7 @@ describe('URL utility', () => {
       ${'notaurl'}                             | ${false}
       ${'../relative_url'}                     | ${false}
       ${'<a></a>'}                             | ${false}
+      ${'HTTPS://gitlab.com/'}                 | ${false}
     `('returns $valid for $url', ({ url, valid }) => {
       expect(urlUtils.isAbsolute(url)).toBe(valid);
     });
@@ -826,6 +791,7 @@ describe('URL utility', () => {
       ${'-leading-hyphen.com'}     | ${false}
       ${'.leading-dot.com'}        | ${false}
       ${'no-dot'}                  | ${false}
+      ${'under_score.com'}         | ${false}
       ${''}                        | ${false}
     `('returns $valid for $value', ({ value, valid }) => {
       expect(urlUtils.isHostLike(value)).toBe(valid);
@@ -844,6 +810,7 @@ describe('URL utility', () => {
       ${'../relative_url'}                      | ${false}
       ${'<a></a>'}                              | ${false}
       ${'//other-host.test'}                    | ${false}
+      ${' /users/sign_in'}                      | ${false}
     `('returns $valid for $url', ({ url, valid }) => {
       expect(urlUtils.isRootRelative(url)).toBe(valid);
     });
@@ -862,6 +829,10 @@ describe('URL utility', () => {
       ${'<a></a>'}                              | ${false}
     `('returns $valid for $url', ({ url, valid }) => {
       expect(urlUtils.isAbsoluteOrRootRelative(url)).toBe(valid);
+    });
+
+    it('returns false for a protocol-relative URL #security', () => {
+      expect(urlUtils.isAbsoluteOrRootRelative('//evil.test')).toBe(false);
     });
   });
 
@@ -901,6 +872,10 @@ describe('URL utility', () => {
       `('returns $external for $url ($urlType)', ({ url, external }) => {
         expect(urlUtils.isExternal(url)).toBe(external);
       });
+
+      it('returns true for the same host with a different scheme #security', () => {
+        expect(urlUtils.isExternal('http://gitlab.com/gitlab-org')).toBe(true);
+      });
     });
 
     describe('when installed on a relative path', () => {
@@ -927,37 +902,6 @@ describe('URL utility', () => {
       `('returns $external for $url ($urlType)', ({ url, external }) => {
         expect(urlUtils.isExternal(url)).toBe(external);
       });
-    });
-  });
-
-  describe('isBase64DataUrl', () => {
-    it.each`
-      url                                                      | valid
-      ${undefined}                                             | ${false}
-      ${'http://gitlab.com'}                                   | ${false}
-      ${'data:image/png;base64,abcdef'}                        | ${true}
-      ${'data:application/smil+xml;base64,abcdef'}             | ${true}
-      ${'data:application/vnd.syncml+xml;base64,abcdef'}       | ${true}
-      ${'data:application/vnd.3m.post-it-notes;base64,abcdef'} | ${true}
-      ${'notaurl'}                                             | ${false}
-      ${'../relative_url'}                                     | ${false}
-      ${'<a></a>'}                                             | ${false}
-    `('returns $valid for $url', ({ url, valid }) => {
-      expect(urlUtils.isBase64DataUrl(url)).toBe(valid);
-    });
-  });
-
-  describe('isBlobUrl', () => {
-    it.each`
-      url                               | valid
-      ${undefined}                      | ${false}
-      ${'blob:http://gitlab.com/abcd'}  | ${true}
-      ${'data:image/png;base64,abcdef'} | ${false}
-      ${'notaurl'}                      | ${false}
-      ${'../relative_url'}              | ${false}
-      ${'<a></a>'}                      | ${false}
-    `('returns $valid for $url', ({ url, valid }) => {
-      expect(urlUtils.isBlobUrl(url)).toBe(valid);
     });
   });
 
@@ -1018,27 +962,9 @@ describe('URL utility', () => {
         expect(urlUtils.getNormalizedURL(url, base)).toBe(result);
       },
     );
-  });
 
-  describe('getWebSocketProtocol', () => {
-    it.each`
-      protocol    | expectation
-      ${'http:'}  | ${'ws:'}
-      ${'https:'} | ${'wss:'}
-    `('returns "$expectation" with "$protocol" protocol', ({ protocol, expectation }) => {
-      setWindowLocation(`${protocol}//example.com`);
-
-      expect(urlUtils.getWebSocketProtocol()).toBe(expectation);
-    });
-  });
-
-  describe('getWebSocketUrl', () => {
-    it('joins location host to path', () => {
-      setWindowLocation('http://example.com');
-
-      const path = '/lorem/ipsum?a=bc';
-
-      expect(urlUtils.getWebSocketUrl(path)).toBe('ws://example.com/lorem/ipsum?a=bc');
+    it('returns an empty string for an invalid URL', () => {
+      expect(urlUtils.getNormalizedURL('http://[invalid', 'https://gitlab.com')).toBe('');
     });
   });
 
@@ -1056,6 +982,18 @@ describe('URL utility', () => {
 
       expect(paramsArray[0][0]).not.toBe('?');
     });
+
+    it('does not decode values', () => {
+      expect(urlUtils.urlParamsToArray('?label_name%5B%5D=a%20b')).toEqual(['label_name[]=a%20b']);
+    });
+  });
+
+  describe('getUrlParamsArray', () => {
+    it('splits window.location.search before decoding', () => {
+      setWindowLocation('?label_name%5B%5D=a%26b%20c&scope=all');
+
+      expect(urlUtils.getUrlParamsArray()).toEqual(['label_name[]=a%26b%20c', 'scope=all']);
+    });
   });
 
   describe('queryToObject', () => {
@@ -1064,6 +1002,7 @@ describe('URL utility', () => {
       ${'converts query'}                                                             | ${'?one=1&two=2'}                                     | ${undefined}                                        | ${{ one: '1', two: '2' }}
       ${'converts query without ?'}                                                   | ${'one=1&two=2'}                                      | ${undefined}                                        | ${{ one: '1', two: '2' }}
       ${'removes undefined values'}                                                   | ${'?one=1&two=2&three'}                               | ${undefined}                                        | ${{ one: '1', two: '2' }}
+      ${'keeps empty values'}                                                         | ${'?one=&two=2'}                                      | ${undefined}                                        | ${{ one: '', two: '2' }}
       ${'overwrites values with same key and does not change key'}                    | ${'?one[]=1&one[]=2&two=2&two=3'}                     | ${undefined}                                        | ${{ 'one[]': '2', two: '3' }}
       ${'gathers values with the same array-key, strips `[]` from key'}               | ${'?one[]=1&one[]=2&two=2&two=3'}                     | ${{ gatherArrays: true }}                           | ${{ one: ['1', '2'], two: '3' }}
       ${'overwrites values with the same array-key name'}                             | ${'?one=1&one[]=2&two=2&two=3'}                       | ${{ gatherArrays: true }}                           | ${{ one: ['2'], two: '3' }}
@@ -1127,7 +1066,7 @@ describe('URL utility', () => {
       expect(getParameterByName('manan', '?foo=bar&manan=canchu')).toBe('canchu');
     });
 
-    it('should preserve plus in ref when options.preservePlus is true (branch names)', () => {
+    it('should preserve plus in ref if options.preservePlus is true (branch names)', () => {
       expect(getParameterByName('ref', '?ref=feature+c++', { preservePlus: true })).toBe(
         'feature+c++',
       );
@@ -1136,11 +1075,11 @@ describe('URL utility', () => {
       );
     });
 
-    it('should treat plus as space when options.preservePlus is not set', () => {
+    it('should treat plus as space if options.preservePlus is not set', () => {
       expect(getParameterByName('ref', '?ref=feature+c++')).toBe('feature c  ');
     });
 
-    it('should return an array when options.gatherArrays is true', () => {
+    it('should return an array if options.gatherArrays is true', () => {
       expect(getParameterByName('list', 'foo=bar&list[]=one', { gatherArrays: true })).toEqual([
         'one',
       ]);
@@ -1164,7 +1103,7 @@ describe('URL utility', () => {
       expect(urlUtils.objectToQuery(searchQueryObject)).toBe('one=1&two=2');
     });
 
-    it('returns empty string when `params` is undefined, null or empty string', () => {
+    it('returns empty string for `params` that are undefined, null or empty string', () => {
       expect(urlUtils.objectToQuery()).toBe('');
       expect(urlUtils.objectToQuery('')).toBe('');
     });
@@ -1175,6 +1114,10 @@ describe('URL utility', () => {
 
       expect(urlUtils.objectToQuery(singleQueryParams)).toBe('foo=true');
       expect(urlUtils.objectToQuery(multipleQueryParams)).toBe('foo=true&bar=true');
+    });
+
+    it('encodes keys and values', () => {
+      expect(urlUtils.objectToQuery({ 'a b': 'c&d' })).toBe('a%20b=c%26d');
     });
   });
 
@@ -1234,23 +1177,9 @@ describe('URL utility', () => {
       expect(urlUtils.escapeFileUrl('foo bar/file.md')).toBe('foo%20bar/file.md');
       expect(urlUtils.escapeFileUrl('foo/bar/file.md')).toBe('foo/bar/file.md');
     });
-  });
 
-  describe('urlIsDifferent', () => {
-    const current = 'http://current.test/';
-
-    beforeEach(() => {
-      setWindowLocation(current);
-    });
-
-    it('should compare against the window location if no compare value is provided', () => {
-      expect(urlUtils.urlIsDifferent('different')).toBe(true);
-      expect(urlUtils.urlIsDifferent(current)).toBe(false);
-    });
-
-    it('should use the provided compare value', () => {
-      expect(urlUtils.urlIsDifferent('different', current)).toBe(true);
-      expect(urlUtils.urlIsDifferent(current, current)).toBe(false);
+    it('encodes `#` in file names', () => {
+      expect(urlUtils.escapeFileUrl('foo/#bar.md')).toBe('foo/%23bar.md');
     });
   });
 
@@ -1271,7 +1200,7 @@ describe('URL utility', () => {
       );
     });
 
-    it("removes the project_id param when it's value is null", () => {
+    it('removes the project_id param if its value is null', () => {
       const url = 'https://gitlab.com/test?group_id=gitlab-org&project_id=my-project';
 
       expect(urlUtils.setUrlParams({ project_id: null }, { url })).toBe(
@@ -1301,7 +1230,7 @@ describe('URL utility', () => {
       );
     });
 
-    it('adds parameters from arrays when railsArraySyntax=true', () => {
+    it('adds parameters from arrays with railsArraySyntax: true', () => {
       const url = 'https://gitlab.com/test';
 
       expect(
@@ -1312,7 +1241,7 @@ describe('URL utility', () => {
       ).toBe('https://gitlab.com/test?labels%5B%5D=foo&labels%5B%5D=bar');
     });
 
-    it('removes parameters from empty arrays when railsArraySyntax=true', () => {
+    it('removes parameters from empty arrays with railsArraySyntax: true', () => {
       const url = 'https://gitlab.com/test?labels%5B%5D=foo&labels%5B%5D=bar';
 
       expect(
@@ -1320,7 +1249,7 @@ describe('URL utility', () => {
       ).toBe('https://gitlab.com/test');
     });
 
-    it('decodes URI when decodeURI=true', () => {
+    it('decodes URI with decodeParams: true', () => {
       const url = 'https://gitlab.com/test';
 
       expect(
@@ -1331,7 +1260,7 @@ describe('URL utility', () => {
       ).toBe('https://gitlab.com/test?labels[]=foo&labels[]=bar');
     });
 
-    it('removes all existing URL params and sets a new param when cleanParams=true', () => {
+    it('removes all existing URL params and sets a new param with clearParams: true', () => {
       const url = 'https://gitlab.com/test?group_id=gitlab-org&project_id=my-project';
 
       expect(urlUtils.setUrlParams({ foo: 'bar' }, { url, clearParams: true })).toBe(
@@ -1344,12 +1273,16 @@ describe('URL utility', () => {
     const httpProtocol = 'http:';
     const httpsProtocol = 'https:';
 
-    it.each([[httpProtocol], [httpsProtocol]])(
-      'when no url passed, returns correct protocol for %i from window location',
+    describe.each([[httpProtocol], [httpsProtocol]])(
+      'when no url is passed and the window location uses %s',
       (protocol) => {
-        setWindowLocation(`${protocol}//test.host`);
+        beforeEach(() => {
+          setWindowLocation(`${protocol}//test.host`);
+        });
 
-        expect(urlUtils.getHTTPProtocol()).toBe(protocol.slice(0, -1));
+        it('returns the protocol from the window location', () => {
+          expect(urlUtils.getHTTPProtocol()).toBe(protocol.slice(0, -1));
+        });
       },
     );
 
@@ -1377,21 +1310,9 @@ describe('URL utility', () => {
     `('strips the filename from $path => $expected', ({ path, expected }) => {
       expect(urlUtils.stripPathTail(path)).toBe(expected);
     });
-  });
 
-  describe('getURLOrigin', () => {
-    it('when no url passed, returns correct origin from window location', () => {
-      setWindowLocation('https://user:pass@origin.test:1234/foo/bar?foo=1#bar');
-      expect(urlUtils.getURLOrigin()).toBe('https://origin.test:1234');
-    });
-
-    it.each`
-      url                          | expectation
-      ${'not-a-url'}               | ${null}
-      ${'wss://example.com'}       | ${'wss://example.com'}
-      ${'https://foo.bar/foo/bar'} | ${'https://foo.bar'}
-    `('returns correct origin for $url', ({ url, expectation }) => {
-      expect(urlUtils.getURLOrigin(url)).toBe(expectation);
+    it('returns an empty string without a path', () => {
+      expect(urlUtils.stripPathTail()).toBe('');
     });
   });
 
@@ -1425,6 +1346,11 @@ describe('URL utility', () => {
       ${'_'}    | ${'/url/hello_123.png'}
     `('makes no changes to unproblematic characters ($character)', ({ input }) => {
       expect(urlUtils.encodeSaferUrl(input)).toBe(input);
+    });
+
+    it('encodes `:` so the path cannot gain a scheme #security', () => {
+      // eslint-disable-next-line no-script-url
+      expect(urlUtils.encodeSaferUrl('javascript:alert(1)')).toBe('javascript%3Aalert%281%29');
     });
   });
 
@@ -1470,6 +1396,13 @@ describe('URL utility', () => {
     `('returns $expected given $url', ({ url, expected }) => {
       expect(urlUtils.isSameOriginUrl(url)).toBe(expected);
     });
+
+    it.each(['http://sub.test.host/', 'http://eviltest.host/'])(
+      'returns false for the look-alike host %s #security',
+      (url) => {
+        expect(urlUtils.isSameOriginUrl(url)).toBe(false);
+      },
+    );
   });
 
   describe('constructWebIDEPath', () => {
@@ -1514,6 +1447,7 @@ describe('URL utility', () => {
       ${'https://gitlab.com'} | ${'gitlab.com'}
       ${'foo:bar.com'}        | ${'bar.com'}
       ${'gitlab.com'}         | ${'gitlab.com'}
+      ${'HTTPS://gitlab.com'} | ${'gitlab.com'}
     `('transforms $input to $output', ({ input, output }) => {
       expect(urlUtils.removeUrlProtocol(input)).toBe(output);
     });
@@ -1526,6 +1460,7 @@ describe('URL utility', () => {
       ${'https://www.gitlab.com/?query=search'} | ${'https://www.gitlab.com?query=search'}
       ${'https://www.gitlab.com/#fragment'}     | ${'https://www.gitlab.com#fragment'}
       ${'https://www.gitlab.com/hello'}         | ${'https://www.gitlab.com/hello'}
+      ${'https://www.gitlab.com/path//'}        | ${'https://www.gitlab.com/path/'}
     `('transforms $input to $output', ({ input, output }) => {
       expect(urlUtils.removeLastSlashInUrlPath(input)).toBe(output);
     });
@@ -1542,6 +1477,12 @@ describe('URL utility', () => {
       ${'/'}         | ${''}      | ${'/'}
     `('path $path with ref $refType becomes $output', ({ path, refType, output }) => {
       expect(urlUtils.buildURLwithRefType({ base, path, refType })).toBe(output);
+    });
+
+    it('removes an existing ref_type without a refType', () => {
+      expect(
+        urlUtils.buildURLwithRefType({ base: `${base}?ref_type=heads`, path: '/foo', refType: '' }),
+      ).toBe('/foo');
     });
   });
 
@@ -1563,42 +1504,41 @@ describe('URL utility', () => {
   });
 
   describe('isReasonableGitUrl', () => {
-    describe('when URL is valid', () => {
-      it.each([
-        'https://gitlab.com/group/project.git',
-        'http://gitlab.com/group/project.git',
-        'git://gitlab.com/group/project.git',
-        'https://github.com/user/repo',
-        'http://example.com/repo.git',
-        'git://example.com/path/to/repo',
-        'http://127.com/repo.git',
-      ])('returns true for %s', (url) => {
-        expect(urlUtils.isReasonableGitUrl(url)).toBe(true);
-      });
+    it.each([
+      'https://gitlab.com/group/project.git',
+      'http://gitlab.com/group/project.git',
+      'git://gitlab.com/group/project.git',
+      'https://github.com/user/repo',
+      'http://example.com/repo.git',
+      'git://example.com/path/to/repo',
+      'http://127.com/repo.git',
+    ])('returns true for a valid URL: %s', (url) => {
+      expect(urlUtils.isReasonableGitUrl(url)).toBe(true);
     });
 
-    describe('when URL is invalid', () => {
-      it.each([
-        5,
-        'ftp://gitlab.com/repo.git',
-        'ssh://git@gitlab.com/repo.git',
-        'gitlab.com/group/project.git',
-        'www.gitlab.com/group/project.git',
-        '//gitlab.com/repo.git',
-        'https://!!.com',
-        'http:// y',
-        'git://',
-        'https://gitlab',
-        'not a url',
-        ' ',
-        'http://localhost:3000',
-        'http://127.0.0.2',
-        'http://0.0.0.0/repo.git',
-        'http://127.1.2.3/repo.git',
-        'http://[::1]/repo.git',
-      ])('returns false for invalid protocol or format: %s', (url) => {
-        expect(urlUtils.isReasonableGitUrl(url)).toBe(false);
-      });
+    it.each([
+      5,
+      'ftp://gitlab.com/repo.git',
+      'ssh://git@gitlab.com/repo.git',
+      'gitlab.com/group/project.git',
+      'www.gitlab.com/group/project.git',
+      '//gitlab.com/repo.git',
+      'https://!!.com',
+      'http:// y',
+      'git://',
+      'https://gitlab',
+      'not a url',
+      ' ',
+      'http://localhost:3000',
+      'http://127.0.0.2',
+      'http://0.0.0.0/repo.git',
+      'http://127.1.2.3/repo.git',
+      'http://[::1]/repo.git',
+      'http://1.2.3.999',
+      'http://256.1.1.1',
+      'http://999.999',
+    ])('returns false for an invalid protocol or format: %s', (url) => {
+      expect(urlUtils.isReasonableGitUrl(url)).toBe(false);
     });
   });
 
@@ -1611,8 +1551,12 @@ describe('URL utility', () => {
       expect(urlUtils.safeDecodeURIComponent('%ZZ')).toBe('%ZZ');
     });
 
-    it('returns an empty string when given an empty string', () => {
+    it('returns an empty string for an empty string', () => {
       expect(urlUtils.safeDecodeURIComponent('')).toBe('');
+    });
+
+    it('decodes reserved characters', () => {
+      expect(urlUtils.safeDecodeURIComponent('a%2Fb%3F')).toBe('a/b?');
     });
   });
 });

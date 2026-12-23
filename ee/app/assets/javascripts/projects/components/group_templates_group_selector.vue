@@ -1,7 +1,7 @@
 <script>
 import { GlCollapsibleListbox, GlLink, GlSprintf } from '@gitlab/ui';
 import { createAlert } from '~/alert';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { MINIMUM_SEARCH_LENGTH } from '~/graphql_shared/constants';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { DEBOUNCE_DELAY } from '~/vue_shared/components/filtered_search_bar/constants';
@@ -31,7 +31,7 @@ export default {
       },
       debounce: DEBOUNCE_DELAY,
       error() {
-        createAlert({ message: this.$options.i18n.errorMessage });
+        createAlert({ message: s__('ProjectsNew|An error occurred while loading groups.') });
       },
     },
   },
@@ -86,13 +86,7 @@ export default {
     },
   },
   i18n: {
-    title: s__('ProjectsNew|Select a group to view its project templates'),
-    description: s__(
-      'ProjectsNew|To view group-level project templates, select a group that has %{linkStart}custom project templates configured%{linkEnd}.',
-    ),
     placeholder: s__('ProjectsNew|Select a group'),
-    noResults: __('No matches found'),
-    errorMessage: s__('ProjectsNew|An error occurred while loading groups.'),
   },
   docsPath: helpPagePath('user/group/custom_project_templates.md'),
 };
@@ -103,9 +97,17 @@ export default {
     class="gl-flex gl-flex-col gl-items-center gl-p-5"
     data-testid="group-templates-group-selector"
   >
-    <p class="gl-mb-2 gl-font-bold">{{ $options.i18n.title }}</p>
+    <p class="gl-mb-2 gl-font-bold">
+      {{ s__('ProjectsNew|Select a group to view its project templates') }}
+    </p>
     <p class="gl-mb-5 gl-text-secondary">
-      <gl-sprintf :message="$options.i18n.description">
+      <gl-sprintf
+        :message="
+          s__(
+            'ProjectsNew|To view group-level project templates, select a group that has %{linkStart}custom project templates configured%{linkEnd}.',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="$options.docsPath" target="_blank">{{ content }}</gl-link>
         </template>
@@ -117,7 +119,7 @@ export default {
       :items="items"
       :selected="selected"
       :toggle-text="toggleText"
-      :no-results-text="$options.i18n.noResults"
+      :no-results-text="__('No matches found')"
       :aria-label="$options.i18n.placeholder"
       positioning-strategy="fixed"
       data-testid="group-templates-group-select"

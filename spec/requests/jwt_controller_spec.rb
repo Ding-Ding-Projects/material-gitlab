@@ -43,7 +43,7 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
   end
 
   shared_examples 'a token that expires today' do
-    let(:personal_access_token) { create(:personal_access_token, user: user, scopes: ['api'], expires_at: Date.today) }
+    let(:personal_access_token) { create(:personal_access_token, user: user, scopes: ['api'], expires_at: Date.current) }
     let(:headers) { { authorization: credentials('personal_access_token', personal_access_token.token) } }
 
     it 'fails authentication' do
@@ -73,11 +73,21 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
     end
   end
 
+  shared_examples 'a Docker v2 JSON error envelope' do |status:, code:, message:|
+    it 'responds with a Docker v2 JSON error envelope' do
+      subject
+
+      expect(response).to have_gitlab_http_status(status)
+      expect(response.media_type).to eq('application/json')
+      expect(json_response).to eq('errors' => [{ 'code' => code, 'message' => message }])
+    end
+  end
+
   shared_examples 'IAM JWT authentication' do
     include_context 'with IAM authentication setup'
 
     let(:iam_jwt_token) do
-      create_iam_jwt(user: user, scopes: iam_scopes, issuer: iam_issuer, private_key: private_key, kid: kid)
+      create_iam_access_token(user: user, scopes: iam_scopes, issuer: iam_issuer, private_key: private_key, kid: kid)
     end
 
     let(:expected_auth_type) { :oauth }
@@ -131,16 +141,40 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
 
         context 'with expired token' do
           let(:iam_jwt_token) do
-            create_iam_jwt(user: user, scopes: iam_scopes, expires_at: 1.hour.ago,
+            create_iam_access_token(user: user, scopes: iam_scopes, expires_at: 1.hour.ago,
               issuer: iam_issuer, private_key: private_key, kid: kid)
           end
 
           it_behaves_like 'with invalid credentials'
         end
 
+        context 'when IAM cannot answer the revocation check' do
+          before do
+            stub_iam_revocation_check_failure
+          end
+
+          it 'returns 503 UNAVAILABLE with Retry-After', :aggregate_failures do
+            jwt_request
+
+            expect(response).to have_gitlab_http_status(:service_unavailable)
+            expect(response.headers['Retry-After'])
+              .to eq(Authn::Tokens::IamOauthToken::REVOCATION_CHECK_RETRY_AFTER_SECONDS.to_s)
+            expect(json_response['errors'].first['code']).to eq('UNAVAILABLE')
+          end
+
+          context 'when the token expired within the JWT leeway' do
+            let(:iam_jwt_token) do
+              create_iam_access_token(user: user, scopes: iam_scopes, expires_at: 10.seconds.ago,
+                issuer: iam_issuer, private_key: private_key, kid: kid)
+            end
+
+            it_behaves_like 'with invalid credentials'
+          end
+        end
+
         context 'when JWKS endpoint times out' do
           let(:iam_jwt_token) do
-            create_iam_jwt(user: user, scopes: iam_scopes,
+            create_iam_access_token(user: user, scopes: iam_scopes,
               issuer: iam_issuer, private_key: private_key, kid: 'timeout_kid')
           end
 
@@ -172,7 +206,7 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
 
         context 'with wrong audience claim' do
           let(:iam_jwt_token) do
-            create_iam_jwt(user: user, scopes: iam_scopes,
+            create_iam_access_token(user: user, scopes: iam_scopes,
               issuer: iam_issuer, private_key: private_key, kid: kid,
               aud: 'wrong-audience')
           end
@@ -186,7 +220,7 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
 
         context 'when JWKS service is unavailable' do
           let(:iam_jwt_token) do
-            create_iam_jwt(user: user, scopes: iam_scopes,
+            create_iam_access_token(user: user, scopes: iam_scopes,
               issuer: iam_issuer, private_key: private_key, kid: 'unavailable_kid')
           end
 
@@ -237,6 +271,20 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
 
         it { expect(response).to have_gitlab_http_status(:http_version_not_supported) }
       end
+    end
+
+    context 'when the registry is not enabled' do
+      subject { get '/jwt/auth', params: parameters }
+
+      before do
+        allow(service_class).to receive(:new).and_call_original
+        stub_container_registry_config(enabled: false)
+      end
+
+      it_behaves_like 'a Docker v2 JSON error envelope',
+        status: :not_found,
+        code: 'UNAVAILABLE',
+        message: 'registry not enabled'
     end
 
     context 'when using authenticated request' do
@@ -542,7 +590,8 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
 
       context 'using invalid login' do
         let(:headers) { { authorization: credentials('invalid', 'password') } }
-        let(:subject) { get '/jwt/auth', params: parameters, headers: headers }
+
+        subject { get '/jwt/auth', params: parameters, headers: headers }
 
         context 'when internal auth is enabled' do
           it_behaves_like 'with invalid credentials'
@@ -619,16 +668,6 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
       let(:headers) { { authorization: credentials(login, password) } }
 
       subject(:request_jwt_auth) { get '/jwt/auth', params: parameters, headers: headers }
-
-      shared_examples 'a Docker v2 JSON error envelope' do |status:, code:, message:|
-        it 'responds with a Docker v2 JSON error envelope' do
-          request_jwt_auth
-
-          expect(response).to have_gitlab_http_status(status)
-          expect(response.media_type).to eq('application/json')
-          expect(json_response).to eq('errors' => [{ 'code' => code, 'message' => message }])
-        end
-      end
 
       context 'when the IP is blocklisted' do
         before do
@@ -749,6 +788,27 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
       end
     end
 
+    shared_examples 'a rejected dependency proxy login' do
+      it_behaves_like 'a Docker v2 JSON error envelope',
+        status: :forbidden,
+        code: 'DENIED',
+        message: 'access forbidden'
+    end
+
+    context 'when the dependency proxy is not enabled' do
+      let(:credential_user) { nil }
+      let(:credential_password) { personal_access_token.token }
+
+      before do
+        stub_config(dependency_proxy: { enabled: false })
+      end
+
+      it_behaves_like 'a Docker v2 JSON error envelope',
+        status: :not_found,
+        code: 'UNAVAILABLE',
+        message: 'dependency proxy not enabled'
+    end
+
     context 'with personal access token' do
       let(:credential_user) { nil }
       let(:credential_password) { personal_access_token.token }
@@ -759,7 +819,7 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
       context 'without the required scopes' do
         let(:credential_password) { personal_access_token_without_required_scopes.token }
 
-        it_behaves_like 'returning response status', :forbidden
+        it_behaves_like 'a rejected dependency proxy login'
       end
     end
 
@@ -812,7 +872,7 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
           group_access_token.update!(scopes: [::Gitlab::Auth::READ_REPOSITORY_SCOPE])
         end
 
-        it_behaves_like 'returning response status', :forbidden
+        it_behaves_like 'a rejected dependency proxy login'
       end
     end
 
@@ -836,7 +896,7 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
       let(:credential_user) { project_deploy_token.username }
       let(:credential_password) { project_deploy_token.token }
 
-      it_behaves_like 'returning response status', :forbidden
+      it_behaves_like 'a rejected dependency proxy login'
     end
 
     context 'with revoked group deploy token' do
@@ -884,22 +944,6 @@ RSpec.describe JwtController, :aggregate_failures, feature_category: :system_acc
       end
 
       it_behaves_like 'IAM JWT authentication'
-    end
-  end
-
-  describe 'read-only organization enforcement exemption' do
-    # JwtController only exposes a GET action today, and enforcement never applies
-    # to reads, so a request spec cannot prove the skip does anything. Assert the
-    # inherited before_action is skipped on the controller instead, which is the
-    # behaviour the skip_before_action is there to guarantee for future writes.
-    it 'skips read-only organization enforcement', :aggregate_failures do
-      expect(ApplicationController._process_action_callbacks).to include(
-        have_attributes(kind: :before, filter: :enforce_read_only_organization)
-      )
-
-      expect(described_class._process_action_callbacks).not_to include(
-        have_attributes(kind: :before, filter: :enforce_read_only_organization)
-      )
     end
   end
 

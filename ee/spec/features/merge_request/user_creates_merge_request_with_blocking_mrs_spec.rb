@@ -12,7 +12,7 @@ RSpec.describe 'User creates a merge request with blocking MRs', :js, feature_ca
     sign_in(user)
   end
 
-  context 'feature is enabled' do
+  context 'when feature is enabled' do
     before do
       stub_licensed_features(blocking_merge_requests: true)
     end
@@ -27,11 +27,11 @@ RSpec.describe 'User creates a merge request with blocking MRs', :js, feature_ca
       fill_in 'Merge request dependencies', with: other_mr.to_reference(full: true), fill_options: { clear: nil }
       click_button 'Create merge request'
 
-      expect(page).to have_content('Depends on 1 merge request')
+      expect(page).to have_text('Depends on 1 merge request')
     end
   end
 
-  context 'feature is disabled' do
+  context 'when feature is disabled' do
     before do
       stub_licensed_features(blocking_merge_requests: false)
     end
@@ -39,7 +39,7 @@ RSpec.describe 'User creates a merge request with blocking MRs', :js, feature_ca
     it 'does not show blocking MRs controls' do
       visit(project_new_merge_request_path(project, merge_request: mr_params))
 
-      expect(page).not_to have_content('Merge request dependencies')
+      expect(page).to have_no_text('Merge request dependencies')
     end
   end
 end

@@ -42,12 +42,11 @@ module Banzai
         #
         # Returns a String HTML with `namespace/project>` references replaced with links, or nil
         # if no replacements were made. All links have `gfm` and `gfm-project` class names attached for styling.
-        def object_link_filter(text, pattern, link_content_html: nil, link_reference: false)
+        def object_link_filter(text, _pattern, link_content_html: nil)
           references_in(text) do |match_text, project_path|
             cached_call(:banzai_url_for_object, link_content_html ? nil : match_text, path: [Project, project_path]) do
-              if project = projects_hash[project_path.downcase]
-                link_to_project(project, match_text:, link_content_html:)
-              end
+              project = projects_hash[project_path.downcase]
+              link_to_project(project, match_text:, link_content_html:) if project
             end
           end
         end
@@ -58,11 +57,12 @@ module Banzai
         # The keys of this Hash are the project paths, the values the
         # corresponding Project objects.
         def projects_hash
-          @projects ||= Project.eager_load(:route, namespace: [:route])
-                               .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/420046")
-                               .where_full_path_in(projects)
-                               .index_by(&:full_path)
-                               .transform_keys(&:downcase)
+          @projects ||= reference_resolver.projects
+                                          .eager_load(:route, namespace: [:route])
+                                          .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/420046")
+                                          .where_full_path_in(projects)
+                                          .index_by(&:full_path)
+                                          .transform_keys(&:downcase)
         end
 
         # Returns all projects referenced in the current document.

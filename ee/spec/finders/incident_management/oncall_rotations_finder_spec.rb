@@ -39,7 +39,7 @@ RSpec.describe IncidentManagement::OncallRotationsFinder, feature_category: :on_
           end
         end
 
-        context 'schedule is nil' do
+        context 'when schedule is nil' do
           let(:oncall_schedule) { nil }
 
           it { is_expected.to eq(IncidentManagement::OncallRotation.none) }

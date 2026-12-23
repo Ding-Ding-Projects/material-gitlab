@@ -170,4 +170,24 @@ RSpec.describe Branches::DeleteService, feature_category: :source_code_managemen
       project.repository.ref_exists?("refs/heads/#{branch_name}")
     end
   end
+
+  context 'when continuous GitHub sync is on' do
+    let_it_be(:maintainer) { create(:user) }
+    let_it_be_with_reload(:synced_project) { create(:project, :repository, maintainers: maintainer) }
+
+    before do
+      synced_project.update!(import_type: 'github')
+      create(:import_sync_repository, project: synced_project, authority_state: :provider_canonical)
+      synced_project.association(:import_sync_repository).reset
+      create(:protected_branch, project: synced_project, name: 'feature')
+    end
+
+    it 'does not let a maintainer delete a protected branch' do
+      result = described_class.new(synced_project, maintainer).execute('feature')
+
+      expect(result.status).to eq(:error)
+      expect(result.http_status).to eq(405)
+      expect(synced_project.repository.branch_exists?('feature')).to be(true)
+    end
+  end
 end

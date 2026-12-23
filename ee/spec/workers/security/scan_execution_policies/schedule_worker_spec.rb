@@ -12,7 +12,8 @@ RSpec.describe Security::ScanExecutionPolicies::ScheduleWorker, '#perform', feat
 
   let(:policy_yaml) { build(:orchestration_policy_yaml, scan_execution_policy: [policy]) }
 
-  let_it_be_with_reload(:project) { create(:project, :small_repo) }
+  let_it_be_with_reload(:root_group) { create(:group) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo, group: root_group) }
   let_it_be(:policy_configuration, freeze: false) do
     create(:security_orchestration_policy_configuration, project: project)
   end
@@ -131,6 +132,16 @@ RSpec.describe Security::ScanExecutionPolicies::ScheduleWorker, '#perform', feat
   context 'when security_orchestration_policies feature is not licensed' do
     before do
       stub_licensed_features(security_orchestration_policies: false)
+    end
+
+    it_behaves_like 'skips execution but advances schedule'
+  end
+
+  context 'when the dependency firewall is enforced without the security_orchestration_policies licence' do
+    include_context 'with dependency firewall enforced without security_orchestration_policies licence'
+
+    it 'has the dependency firewall enforced for the project' do
+      expect(::Security::PolicyAvailability.any_available?(project)).to be(true)
     end
 
     it_behaves_like 'skips execution but advances schedule'

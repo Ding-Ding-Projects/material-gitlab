@@ -7,7 +7,7 @@ class UserExistenceValidator < ActiveModel::EachValidator # rubocop:disable Gitl
     if invalid.present?
       record.errors.add(
         attr,
-        _("should be an array of existing usernames. %{invalid} does not exist") % { invalid: invalid.join(", ") }
+        format(_("should be an array of existing usernames. %{invalid} does not exist"), invalid: invalid.join(", "))
       )
     end
   end

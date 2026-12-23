@@ -5,6 +5,10 @@ module Mutations
     module EpicBoards
       class Create < Base
         graphql_name 'EpicBoardCreate'
+        feature_category :planning_views
+
+        authorize_granular_token permissions: :create_epic_board, boundary_argument: :group_path,
+          boundary_type: :group
 
         include Mutations::ResolvesGroup
         include Mutations::Boards::CommonMutationArguments

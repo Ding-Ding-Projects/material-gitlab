@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Engagement
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Matrix
 ---
 
@@ -28,7 +28,7 @@ Prerequisites:
 - The Owner role for group enablement.
 - The Maintainer or Owner role for project enablement.
 
-After you join to a Matrix room, you can configure GitLab to send notifications:
+After you join a Matrix room, you can configure GitLab to send notifications:
 
 1. To enable the integration:
    - **For your group or project**:
@@ -39,14 +39,16 @@ After you join to a Matrix room, you can configure GitLab to send notifications:
      1. Select **Settings** > **Integrations**.
 1. Select **Matrix**.
 1. Under **Enable integration**, select the **Active** checkbox.
-1. Optional. In **Hostname**, enter the hostname of your server.
-1. In **Token**, paste the token value from the Matrix's user.
+1. Optional. In **Hostname**, enter the URL of your server, including `http://` or `https://`.
+   For example, `https://matrix.example.com`.
+   If you leave this field blank, GitLab uses `https://matrix-client.matrix.org`.
+1. In **Token**, paste the token value from the Matrix user.
 1. In the **Trigger** section, select the checkboxes for the GitLab events you want to receive in Matrix.
 1. In the **Notification settings** section:
    - In **Room identifier**, paste the Matrix room identifier.
    - Optional. Select the **Notify only broken pipelines** checkbox
      to receive notifications for failed pipelines only.
-   - Optional. Select the **Notify only when status changes** checkbox
+   - Optional. Select the **Notify only when pipeline status changes** checkbox
      to receive notifications only when the pipeline status for the ref changes.
    - Optional. From the **Branches for which notifications are to be sent** dropdown list,
      select the branches you want to receive notifications for.

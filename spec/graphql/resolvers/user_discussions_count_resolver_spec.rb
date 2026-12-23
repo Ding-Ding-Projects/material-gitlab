@@ -24,26 +24,26 @@ RSpec.describe Resolvers::UserDiscussionsCountResolver do
     end
 
     context 'when counting discussions from a work item' do
-      subject { batch_sync { resolve_user_discussions_count(work_item) } }
+      subject(:count) { batch_sync { resolve_user_discussions_count(work_item) } }
 
       it 'returns the number of discussions for the work item' do
-        expect(subject).to eq(2)
+        expect(count).to eq(2)
       end
     end
 
     context 'when counting discussions from a public issue' do
-      subject { batch_sync { resolve_user_discussions_count(issue) } }
+      subject(:count) { batch_sync { resolve_user_discussions_count(issue) } }
 
       it 'returns the number of discussions for the issue' do
-        expect(subject).to eq(2)
+        expect(count).to eq(2)
       end
     end
 
     context 'when a user has permission to view discussions' do
-      subject { batch_sync { resolve_user_discussions_count(private_issue) } }
+      subject(:count) { batch_sync { resolve_user_discussions_count(private_issue) } }
 
       it 'returns the number of non-system discussions for the issue' do
-        expect(subject).to eq(3)
+        expect(count).to eq(3)
       end
     end
   end

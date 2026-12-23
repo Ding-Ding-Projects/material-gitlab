@@ -12,7 +12,7 @@ RSpec.shared_examples 'limited indexing is enabled' do
 
   describe '#use_elasticsearch?' do
     context 'when the project is not enabled specifically' do
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when a project is enabled' do
@@ -20,7 +20,7 @@ RSpec.shared_examples 'limited indexing is enabled' do
         create :elasticsearch_indexed_project, project: project
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when a group is enabled' do
@@ -28,7 +28,7 @@ RSpec.shared_examples 'limited indexing is enabled' do
         create :elasticsearch_indexed_namespace, namespace: group
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 end

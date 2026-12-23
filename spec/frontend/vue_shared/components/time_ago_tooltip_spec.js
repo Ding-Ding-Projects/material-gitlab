@@ -37,6 +37,17 @@ describe('Time ago with tooltip component', () => {
     expect(vm.text()).toEqual(timeAgoTimestamp);
   });
 
+  describe('when href is set', () => {
+    beforeEach(() => {
+      buildVm({ href: '#note_1' });
+    });
+
+    it('names the link by its visible text', () => {
+      expect(vm.attributes('title')).toEqual('Monday, May 8, 2017 at 2:57:39 PM GMT');
+      expect(vm.attributes('aria-label')).toBeUndefined();
+    });
+  });
+
   it('should render truncated value with gl-truncate as true', () => {
     buildVm({
       enableTruncation: true,
@@ -71,6 +82,23 @@ describe('Time ago with tooltip component', () => {
     expect(vm.text()).toEqual(`The time is ${timeAgoTimestamp}`);
   });
 
+  describe('when time cannot be parsed', () => {
+    const outOfRangeDate = '+292278994-08-17T07:12:55+00:00';
+
+    beforeEach(() => {
+      buildVm({ time: outOfRangeDate });
+    });
+
+    it('renders the raw value', () => {
+      expect(vm.text()).toBe(outOfRangeDate);
+    });
+
+    it('renders no tooltip', () => {
+      expect(vm.attributes('title')).toBeUndefined();
+      expect(vm.attributes('aria-label')).toBeUndefined();
+    });
+  });
+
   describe('with User Setting timeDisplayRelative: false', () => {
     beforeEach(() => {
       window.gon = { time_display_relative: false };
@@ -89,7 +117,7 @@ describe('Time ago with tooltip component', () => {
     });
   });
 
-  describe('when timestamp is over a year old', () => {
+  describe('for a timestamp over a year old', () => {
     const timestampOneYearAgo = new Date().getTime() - 60e3 * 60 * 24 * 366;
 
     describe('with showDateWhenOverAYear: false', () => {

@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo security review (Q&A)
 ---
 
@@ -14,7 +14,7 @@ title: Geo security review (Q&A)
 
 The following security review of the Geo feature set focuses on security aspects of
 the feature as they apply to customers running their own GitLab instances. The review
-questions are based in part on the [OWASP Application Security Verification Standard Project](https://owasp.org/www-project-application-security-verification-standard/)
+questions are based in part on the [OWASP Application Security Verification Standard Project](https://asvs.owasp.org/)
 from [owasp.org](https://owasp.org/).
 
 ## Business Model
@@ -34,7 +34,7 @@ from [owasp.org](https://owasp.org/).
   and repository + wiki data. In a typical configuration, this will
   happen across the public Internet, and be TLS-encrypted.
 - PostgreSQL replication is TLS-encrypted.
-- See also: [only TLSv1.2 should be supported](https://gitlab.com/gitlab-org/omnibus-gitlab/-/issues/2948)
+- See also: [only TLSv1.2 should be supported](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/2948)
 
 ### How can the data be classified into categories according to its sensitivity?
 
@@ -61,7 +61,7 @@ from [owasp.org](https://owasp.org/).
 
 - Secondary sites provide all the interfaces a primary site does
   (notably an HTTP/HTTPS web application, and HTTP/HTTPS or SSH Git repository
-  access), but is constrained to read-only activities. The principal use case is
+  access), but are constrained to read-only activities. The principal use case is
   envisioned to be cloning Git repositories from the secondary site in favor of the
   primary site, but end-users may use the GitLab web interface to view information like projects,
   issues, merge requests, and snippets.
@@ -83,7 +83,7 @@ from [owasp.org](https://owasp.org/).
 
 - Nothing Geo-specific. Any user where `admin: true` is set in the database is
   considered an administrator with super-user privileges.
-- See also: [more granular access control](https://gitlab.com/gitlab-org/gitlab/-/issues/18242)
+- See also: [more granular access control](https://gitlab.com/gitlab-org/gitlab/-/work_items/18242)
   (not Geo-specific).
 - Much of Geo's integration (database replication, for instance) must be
   configured with the application, typically by system administrators.
@@ -109,7 +109,7 @@ from [owasp.org](https://owasp.org/).
 
 ### What network performance requirements exist?
 
-- Maximum replication speeds between primary site and secondary site is limited by the
+- Maximum replication speeds between primary site and secondary site are limited by the
   available bandwidth between sites. No hard requirements exist - time to complete
   replication (and ability to keep up with changes on the primary site) is a function
   of the size of the data set, tolerance for latency, and available network
@@ -211,7 +211,7 @@ from [owasp.org](https://owasp.org/).
 
 - Data is entered via the web application exposed by GitLab itself. Some data is
   also entered using system administration commands on the GitLab servers (for example
-  `gitlab-ctl set-primary-node`).
+  `gitlab-ctl set-geo-primary-node`).
 - Secondary sites also receive inputs via PostgreSQL streaming replication from the primary site.
 
 ### What data output paths does the application support?
@@ -238,7 +238,7 @@ from [owasp.org](https://owasp.org/).
 
 ### What data should be encrypted? What key management requirements are defined?
 
-- Neither primary sites or secondary sites encrypt Git repository or file system data at
+- Neither primary sites nor secondary sites encrypt Git repository or file system data at
   rest. A subset of database columns are encrypted at rest using the `db_otp_key`.
 - A static secret shared across all hosts in a GitLab deployment.
 - In transit, data should be encrypted, although the application does permit

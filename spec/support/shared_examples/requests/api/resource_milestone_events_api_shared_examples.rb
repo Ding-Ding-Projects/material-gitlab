@@ -90,6 +90,15 @@ RSpec.shared_examples 'resource_milestone_events API' do |parent_type, eventable
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
+    it "returns 404 when the event's milestone is not visible to the user" do
+      private_milestone = create(:milestone, project: create(:project, :private))
+      private_event = create_event(private_milestone)
+
+      get api("/#{parent_type}/#{parent.id}/#{eventable_type}/#{eventable[id_name]}/resource_milestone_events/#{private_event.id}", create(:user))
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
     it "returns a 404 error if resource milestone event not found" do
       get api("/#{parent_type}/#{parent.id}/#{eventable_type}/#{eventable[id_name]}/resource_milestone_events/#{non_existing_record_id}", user)
 

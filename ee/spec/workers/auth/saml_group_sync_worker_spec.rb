@@ -72,8 +72,6 @@ RSpec.describe Auth::SamlGroupSyncWorker, feature_category: :system_access do
         end
 
         context 'with a group in the hierarchy that has no group links' do
-          let(:group_without_links) { create(:group, parent: top_level_group1) }
-
           it 'is not included in manage_group_ids' do
             expect_sync_service_call(group_links: [top_level_group_link1, group1_subgroup_group_link])
 

@@ -13,6 +13,7 @@ module EE
         WIDGETS_ASSOCIATIONS = {
           agent_plan: [:agent_plan],
           ai_session: [:duo_workflows, :duo_workflow_links, :linked_duo_workflows],
+          decision_log: [:decisions], # callback class ships with the widget; until then FK cascade covers deletion
           description: [:own_description_versions],
           hierarchy: [:epic, :epic_issue],
           labels: [:own_resource_label_events],

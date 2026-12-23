@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Ci::Reports::Security::Finding, feature_category: :vulner
   using RSpec::Parameterized::TableSyntax
 
   describe '#initialize' do
-    subject { described_class.new(**params) }
+    subject(:finding) { described_class.new(**params) }
 
     let_it_be(:primary_identifier) { build(:ci_reports_security_identifier) }
     let_it_be(:other_identifier) { build(:ci_reports_security_identifier) }
@@ -59,9 +59,9 @@ RSpec.describe Gitlab::Ci::Reports::Security::Finding, feature_category: :vulner
 
     context 'when both all params are given' do
       it 'initializes an instance' do
-        expect { subject }.not_to raise_error
+        expect { finding }.not_to raise_error
 
-        expect(subject).to have_attributes(
+        expect(finding).to have_attributes(
           confidence: :medium,
           identifiers: [primary_identifier, other_identifier],
           links: [link],
@@ -108,18 +108,18 @@ RSpec.describe Gitlab::Ci::Reports::Security::Finding, feature_category: :vulner
         end
 
         it 'raises an error' do
-          expect { subject }.to raise_error(ArgumentError)
+          expect { finding }.to raise_error(ArgumentError)
         end
       end
     end
   end
 
   describe "delegation" do
-    subject { create(:ci_reports_security_finding) }
+    subject(:finding) { create(:ci_reports_security_finding) }
 
     %i[file_path start_line end_line].each do |attribute|
       it "delegates attribute #{attribute} to location" do
-        expect(subject.public_send(attribute)).to eq(subject.location.public_send(attribute))
+        expect(finding.public_send(attribute)).to eq(finding.location.public_send(attribute))
       end
     end
   end
@@ -172,17 +172,17 @@ RSpec.describe Gitlab::Ci::Reports::Security::Finding, feature_category: :vulner
 
     let(:occurrence) { create(:ci_reports_security_finding, location: old_location) }
 
-    subject { occurrence.update_location(new_location) }
+    subject(:update_result) { occurrence.update_location(new_location) }
 
     it 'assigns the new location and returns it' do
-      subject
+      update_result
 
       expect(occurrence.location).to eq(new_location)
       is_expected.to eq(new_location)
     end
 
     it 'assigns the old location' do
-      subject
+      update_result
 
       expect(occurrence.old_location).to eq(old_location)
     end
@@ -233,13 +233,13 @@ RSpec.describe Gitlab::Ci::Reports::Security::Finding, feature_category: :vulner
 
       let(:signature) { ::Gitlab::Ci::Reports::Security::FindingSignature.new(algorithm_type: 'location', signature_value: 'value1') }
 
-      subject { finding.eql?(other_finding) }
+      subject(:equality_check) { finding.eql?(other_finding) }
 
       context 'when the primary_identifier is nil' do
         let(:identifier) { nil }
 
         it 'does not raise an exception' do
-          expect { subject }.not_to raise_error
+          expect { equality_check }.not_to raise_error
         end
       end
 

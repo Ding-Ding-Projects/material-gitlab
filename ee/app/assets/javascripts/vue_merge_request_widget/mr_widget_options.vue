@@ -2,7 +2,6 @@
 import { defineAsyncComponent } from 'vue';
 import { GlSprintf, GlLink } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import { s__ } from '~/locale';
 import reportsMixin from 'ee/vue_shared/security_reports/mixins/reports_mixin';
 import CEWidgetOptions from '~/vue_merge_request_widget/mr_widget_options.vue';
@@ -11,22 +10,20 @@ import MrWidgetPipelineContainer from '~/vue_merge_request_widget/components/mr_
 import MrWidgetApprovals from 'ee_else_ce/vue_merge_request_widget/components/approvals/approvals.vue';
 import MrWidgetAutoMergeEnabled from '~/vue_merge_request_widget/components/states/mr_widget_auto_merge_enabled.vue';
 import MergeChecks from '~/vue_merge_request_widget/components/merge_checks.vue';
-import ReadyToMerge from '~/vue_merge_request_widget/components/states/ready_to_merge.vue';
+import ReadyToMerge from '~/vue_merge_request_widget/components/merge_widget.vue';
 import Loading from '~/vue_merge_request_widget/components/loading.vue';
-import MrWidgetPolicyViolation from './components/states/mr_widget_policy_violation.vue';
 import MrWidgetGeoSecondaryNode from './components/states/mr_widget_secondary_geo_node.vue';
 import MrWidgetSecurityPolicyPipelineNote from './components/mr_widget_security_policy_pipeline_note.vue';
 import { SECURITY_POLICY_PIPELINE_CHECK, BLOCKING_STATUSES } from './components/checks/constants';
 import WidgetContainer from './components/widget/app.vue';
 
 export default {
-  name: 'MrWidgetOptions',
+  name: 'MRWidgetRootEE',
   components: {
     GlSprintf,
     GlLink,
     WidgetContainer,
     MrWidgetGeoSecondaryNode,
-    MrWidgetPolicyViolation,
     MrWidgetAlertMessage,
     MrWidgetPipelineContainer,
     MrWidgetApprovals,
@@ -38,6 +35,9 @@ export default {
     AgentSessionsWidget: defineAsyncComponent(
       () => import('ee/vue_merge_request_widget/widgets/agent_sessions/index.vue'),
     ),
+    MrRiskAssessmentWidget: defineAsyncComponent(
+      () => import('ee/vue_merge_request_widget/widgets/risk_assessment/app.vue'),
+    ),
     BlockingMergeRequestsReport: defineAsyncComponent(
       () => import('./components/blocking_merge_requests/blocking_merge_requests_report.vue'),
     ),
@@ -46,9 +46,6 @@ export default {
     'mrWidget|To continue, %{docLinkStart}manage your storage usage%{docLinkEnd}.',
   ),
   manageStorageDocsLink: helpPagePath('user/storage_usage_quotas'),
-  directives: {
-    SafeHtml,
-  },
   extends: CEWidgetOptions,
   mixins: [reportsMixin],
   computed: {
@@ -62,6 +59,9 @@ export default {
     shouldShowSecurityPolicyPipelineNote() {
       const isBlocking = BLOCKING_STATUSES.includes(this.mergeCheck?.status);
       return Boolean(this.mr?.isPipelinePassing && isBlocking && this.mr?.securityPoliciesPath);
+    },
+    shouldRenderRiskAssessment() {
+      return Boolean(this.mr?.iid && this.mr?.riskAssessmentAvailable);
     },
   },
   methods: {
@@ -80,11 +80,9 @@ export default {
 <template>
   <div v-if="!loading" id="widget-state" class="mr-state-widget gl-mt-5">
     <agent-sessions-widget v-if="mr && mr.iid" :mr="mr" />
-    <header v-if="shouldRenderCollaborationStatus" class="mr-section-container gl-overflow-hidden">
-      <mr-widget-alert-message type="info">
-        {{ s__('mrWidget|Members who can merge are allowed to add commits.') }}
-      </mr-widget-alert-message>
-    </header>
+    <mr-widget-alert-message v-if="shouldRenderCollaborationStatus" type="info" class="gl-mt-5">
+      {{ s__('mrWidget|Members who can merge are allowed to add commits.') }}
+    </mr-widget-alert-message>
     <mr-widget-pipeline-container
       v-if="shouldRenderPipelines"
       :mr="mr"
@@ -92,6 +90,7 @@ export default {
       data-testid="pipeline-container"
     />
     <mr-widget-security-policy-pipeline-note v-if="shouldShowSecurityPolicyPipelineNote" :mr="mr" />
+    <mr-risk-assessment-widget v-if="shouldRenderRiskAssessment" :merge-request="mr" />
     <mr-widget-approvals v-if="shouldRenderApprovals" :mr="mr" :service="service" />
     <widget-container v-if="mr" :mr="mr" />
     <div class="mr-section-container">
@@ -101,7 +100,7 @@ export default {
           type="danger"
           dismissible
           data-testid="merge-error"
-          class="mr-widget-section gl-rounded-b-none gl-border-b-section"
+          class="mr-widget-section gl-rounded-b-none"
         >
           <span>{{ mergeError }}</span>
 
@@ -117,7 +116,8 @@ export default {
           v-if="showMergePipelineForkWarning"
           type="warning"
           :help-path="mr.mergeRequestPipelinesHelpPath"
-          class="mr-widget-section gl-rounded-b-none gl-border-b-section"
+          class="mr-widget-section gl-rounded-b-none"
+          :class="{ 'gl-rounded-t-none': hasMergeError }"
           data-testid="merge-pipeline-fork-warning"
         >
           {{

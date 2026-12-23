@@ -2,9 +2,21 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::SchedulingService, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Code::SchedulingService, feature_category: :semantic_code_search do
+  let_it_be(:active_connection) { create(:ai_active_context_connection, active: true) }
+  let_it_be(:active_enabled_namespace) do
+    create(:ai_active_context_code_enabled_namespace, connection_id: active_connection.id)
+  end
+
+  let_it_be(:inactive_connection) { create(:ai_active_context_connection, :inactive) }
+  let_it_be(:inactive_enabled_namespace) do
+    create(:ai_active_context_code_enabled_namespace, connection_id: inactive_connection.id)
+  end
+
+  let_it_be(:project) { create(:project) }
+  let_it_be(:other_project) { create(:project) }
+
   describe '#execute' do
-    let(:redis_throttle) { class_spy(Gitlab::Utils::RedisThrottle) }
     let(:tasks) { { example_task: { dispatch: { event: TestEvent } } } }
     let(:event_class) do
       Class.new(::Gitlab::EventStore::Event) do
@@ -123,15 +135,11 @@ RSpec.describe Ai::ActiveContext::Code::SchedulingService, feature_category: :gl
     end
 
     context 'when there are pending repositories with active connections' do
-      let_it_be(:active_connection) { create(:ai_active_context_connection, active: true) }
-      let_it_be(:enabled_namespace) do
-        create(:ai_active_context_code_enabled_namespace, connection_id: active_connection.id)
-      end
-
       let_it_be(:pending_repository) do
         create(:ai_active_context_code_repository,
           state: :pending,
-          enabled_namespace: enabled_namespace,
+          project: project,
+          enabled_namespace: active_enabled_namespace,
           connection_id: active_connection.id)
       end
 
@@ -143,15 +151,11 @@ RSpec.describe Ai::ActiveContext::Code::SchedulingService, feature_category: :gl
     end
 
     context 'when there are no pending repositories with active connections' do
-      let_it_be(:inactive_connection) { create(:ai_active_context_connection, :inactive) }
-      let_it_be(:enabled_namespace) do
-        create(:ai_active_context_code_enabled_namespace, connection_id: inactive_connection.id)
-      end
-
       let_it_be(:repository_with_inactive_connection) do
         create(:ai_active_context_code_repository,
           state: :pending,
-          enabled_namespace: enabled_namespace,
+          project: project,
+          enabled_namespace: inactive_enabled_namespace,
           connection_id: inactive_connection.id)
       end
 
@@ -163,20 +167,80 @@ RSpec.describe Ai::ActiveContext::Code::SchedulingService, feature_category: :gl
     end
 
     context 'when repositories exist but are not in pending state' do
-      let_it_be(:active_connection) { create(:ai_active_context_connection, active: true) }
-      let_it_be(:enabled_namespace) do
-        create(:ai_active_context_code_enabled_namespace, connection_id: active_connection.id)
-      end
-
       let_it_be(:ready_repository) do
         create(:ai_active_context_code_repository,
           state: :ready,
-          enabled_namespace: enabled_namespace,
+          project: project,
+          enabled_namespace: active_enabled_namespace,
+          connection_id: active_connection.id)
+      end
+
+      let_it_be(:failed_repository) do
+        create(:ai_active_context_code_repository,
+          state: :failed,
+          project: other_project,
+          enabled_namespace: active_enabled_namespace,
           connection_id: active_connection.id)
       end
 
       it 'does not process non-pending repositories' do
         expect(Ai::ActiveContext::Code::RepositoryIndexService).not_to receive(:enqueue_pending_jobs)
+
+        execute
+      end
+    end
+  end
+
+  describe 'retry_repository task' do
+    subject(:execute) { described_class.new(:retry_repository).execute }
+
+    before do
+      allow(Gitlab::Utils::RedisThrottle).to receive(:execute_every).and_yield
+    end
+
+    context 'when there are pending_retry repositories with active connections' do
+      let_it_be(:pending_retry_repository) do
+        create(:ai_active_context_code_repository,
+          state: :pending_retry,
+          project: project,
+          enabled_namespace: active_enabled_namespace,
+          connection_id: active_connection.id)
+      end
+
+      it 'processes pending_retry repositories' do
+        expect(Ai::ActiveContext::Code::RepositoryIndexService).to receive(:enqueue_retry_jobs)
+
+        execute
+      end
+    end
+
+    context 'when there are no pending_retry repositories with active connections' do
+      let_it_be(:repository_with_inactive_connection) do
+        create(:ai_active_context_code_repository,
+          state: :pending_retry,
+          project: project,
+          enabled_namespace: inactive_enabled_namespace,
+          connection_id: inactive_connection.id)
+      end
+
+      it 'does not process repositories' do
+        expect(Ai::ActiveContext::Code::RepositoryIndexService).not_to receive(:enqueue_retry_jobs)
+
+        execute
+      end
+    end
+
+    context 'when repositories exist but are not in pending_retry state' do
+      let_it_be(:failed_repository) do
+        create(:ai_active_context_code_repository,
+          state: :failed,
+          project: project,
+          enabled_namespace: active_enabled_namespace,
+          connection_id: active_connection.id)
+      end
+
+      it 'does not process non-pending_retry repositories' do
+        expect(Ai::ActiveContext::Code::RepositoryIndexService).not_to receive(:enqueue_retry_jobs)
 
         execute
       end

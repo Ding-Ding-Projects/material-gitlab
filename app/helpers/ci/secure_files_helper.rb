@@ -6,7 +6,7 @@ module Ci
       return false if user.nil?
       return false unless Gitlab.config.ci_secure_files.enabled
 
-      user.can?(:read_secure_files, project)
+      Ability.allowed?(user, :read_secure_files, project)
     end
   end
 end

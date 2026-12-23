@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
   let(:processor) { described_class.new(pipeline, config, cache_index) }
 
   describe '#attributes' do
-    subject { processor.attributes }
+    subject(:attributes) { processor.attributes }
 
     context 'with cache:key' do
       let(:config) do
@@ -48,8 +48,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'builds cache key from file content hashes' do
-          expect(subject[:key]).to match(/^1-[a-f0-9]+$/)
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to match(/^1-[a-f0-9]+$/)
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
 
         it 'uses a single batched call with zero size limit for performance' do
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
             .with(anything, blob_size_limit: 0)
             .and_call_original
 
-          subject
+          attributes
         end
       end
 
@@ -71,7 +71,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'builds cache key from available file hashes, ignoring missing files' do
-          expect(subject[:key]).to match(/^1-[a-f0-9]+$/)
+          expect(attributes[:key]).to match(/^1-[a-f0-9]+$/)
         end
       end
 
@@ -84,13 +84,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'falls back to default key' do
-          expect(subject[:key]).to eq('1-default')
+          expect(attributes[:key]).to eq('1-default')
         end
 
         it 'does not call blobs_at when no valid files exist' do
           expect(project.repository).not_to receive(:blobs_at)
 
-          subject
+          attributes
         end
       end
 
@@ -103,8 +103,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'builds cache key from file content hashes' do
-          expect(subject[:key]).to match(/^1-[a-f0-9]+$/)
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to match(/^1-[a-f0-9]+$/)
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
 
@@ -117,8 +117,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'falls back to default key as relative paths are not supported' do
-          expect(subject[:key]).to eq('relative-default')
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to eq('relative-default')
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
 
@@ -136,7 +136,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
           let(:config) { { key: { files: files } } }
 
           it 'falls back to default key' do
-            expect(subject[:key]).to match(/^1-(?:default|[a-f0-9]+)$/)
+            expect(attributes[:key]).to match(/^1-(?:default|[a-f0-9]+)$/)
           end
         end
       end
@@ -154,7 +154,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
           let(:config) { { key: { files: directory_pattern } } }
 
           it 'builds cache key from directory commit hash' do
-            expect(subject[:key]).to match(/^1-(?:default|[a-f0-9]+)$/)
+            expect(attributes[:key]).to match(/^1-(?:default|[a-f0-9]+)$/)
           end
         end
       end
@@ -168,8 +168,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'expands wildcard patterns and builds cache key from matched files' do
-          expect(subject[:key]).to match(/^wildcard-[a-f0-9]+$/)
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to match(/^wildcard-[a-f0-9]+$/)
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
 
@@ -182,8 +182,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'expands wildcards and includes non-wildcard files' do
-          expect(subject[:key]).to match(/^mixed-[a-f0-9]+$/)
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to match(/^mixed-[a-f0-9]+$/)
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
 
@@ -196,8 +196,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'expands **/ pattern and builds cache key from matched Markdown files' do
-          expect(subject[:key]).to match(/^md-[a-f0-9]+$/)
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to match(/^md-[a-f0-9]+$/)
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
 
@@ -210,8 +210,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'falls back to default key when no files match' do
-          expect(subject[:key]).to eq('empty-default')
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to eq('empty-default')
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
 
@@ -224,8 +224,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'includes all matched files without artificial limits' do
-          expect(subject[:key]).to match(/^many-[a-f0-9]+$/)
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to match(/^many-[a-f0-9]+$/)
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
     end
@@ -263,8 +263,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'adds prefix key' do
-          expect(subject[:key]).to match(/^a-prefix-[a-f0-9]+$/)
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to match(/^a-prefix-[a-f0-9]+$/)
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
 
@@ -297,7 +297,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         let(:config) { { key: { files_commits: ['VERSION', 'Gemfile.zip'] } } }
 
         it 'builds cache key from file commit hash' do
-          expect(subject[:key]).to match(/^1-[a-f0-9]+$/)
+          expect(attributes[:key]).to match(/^1-[a-f0-9]+$/)
         end
       end
 
@@ -310,8 +310,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'uses custom prefx along with commit hash' do
-          expect(subject[:key]).to match(/^a-prefix-[a-f0-9]+$/)
-          expect(subject[:paths]).to eq(['vendor/ruby'])
+          expect(attributes[:key]).to match(/^a-prefix-[a-f0-9]+$/)
+          expect(attributes[:paths]).to eq(['vendor/ruby'])
         end
       end
 
@@ -324,7 +324,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
         end
 
         it 'falls back to default key' do
-          expect(subject).to include(
+          expect(attributes).to include(
             key: 'a-prefix-default',
             paths: ['vendor/ruby']
           )
@@ -342,9 +342,9 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
       end
 
       it 'includes fallback keys in attributes' do
-        expect(subject[:key]).to eq('ruby-branch-key')
-        expect(subject[:fallback_keys]).to eq(['ruby-default'])
-        expect(subject[:paths]).to eq(['vendor/ruby'])
+        expect(attributes[:key]).to eq('ruby-branch-key')
+        expect(attributes[:fallback_keys]).to eq(['ruby-default'])
+        expect(attributes[:paths]).to eq(['vendor/ruby'])
       end
     end
 
@@ -362,7 +362,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
       end
 
       it 'includes all cache options in attributes' do
-        expect(subject).to include(config)
+        expect(attributes).to include(config)
       end
     end
 
@@ -370,7 +370,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build::Cache, feature_category: :pipe
       let(:config) { { key: 'a-key', unknown_key: true } }
 
       it 'raises ArgumentError for unknown keys' do
-        expect { subject }.to raise_error(ArgumentError, /unknown_key/)
+        expect { attributes }.to raise_error(ArgumentError, /unknown_key/)
       end
     end
   end

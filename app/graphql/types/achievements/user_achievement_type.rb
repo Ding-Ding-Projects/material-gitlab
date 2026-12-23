@@ -9,6 +9,10 @@ module Types
 
       authorize :read_user_achievement
 
+      authorize_granular_token permissions: :read_user_achievement,
+        boundary: :user,
+        boundary_type: :user
+
       field :id,
         ::Types::GlobalIDType[::Achievements::UserAchievement],
         null: false,

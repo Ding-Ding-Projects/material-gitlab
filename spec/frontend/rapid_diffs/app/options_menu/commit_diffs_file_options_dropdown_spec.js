@@ -1,4 +1,5 @@
 import Vue, { nextTick } from 'vue';
+import { GlIcon } from '@gitlab/ui';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
@@ -23,12 +24,13 @@ describe('CommitDiffFileOptionsDropdown', () => {
         newPath: 'file.js',
         ...props,
       },
-      pinia,
+      global: { plugins: [pinia] },
       provide: { store },
     });
   };
 
   const findToggleCommentButton = () => wrapper.findByTestId('toggle-comment-button');
+  const findToggleCommentIcon = () => findToggleCommentButton().findComponent(GlIcon);
 
   beforeEach(() => {
     pinia = createTestingPinia({ stubActions: false });
@@ -73,16 +75,24 @@ describe('CommitDiffFileOptionsDropdown', () => {
       expect(findToggleCommentButton().text()).toBe('Hide comments on this file');
     });
 
-    it('shows "Hide comments" when discussions are visible', () => {
-      expect(findToggleCommentButton().text()).toBe('Hide comments on this file');
+    describe('when discussions are visible', () => {
+      it('shows "Hide comments"', () => {
+        expect(findToggleCommentButton().text()).toBe('Hide comments on this file');
+        expect(findToggleCommentIcon().props('name')).toBe('eye-slash');
+      });
     });
 
-    it('shows "Show comments" when discussions are hidden', async () => {
-      useDiscussions().discussions[0].hidden = true;
+    describe('when discussions are hidden', () => {
+      beforeEach(async () => {
+        useDiscussions().discussions[0].hidden = true;
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findToggleCommentButton().text()).toBe('Show comments on this file');
+      it('shows "Show comments"', () => {
+        expect(findToggleCommentButton().text()).toBe('Show comments on this file');
+        expect(findToggleCommentIcon().props('name')).toBe('comments');
+      });
     });
   });
 
@@ -100,23 +110,31 @@ describe('CommitDiffFileOptionsDropdown', () => {
       createComponent();
     });
 
-    it('calls store action to hide discussions when currently visible', () => {
-      jest.spyOn(store, 'setFileDiscussionsHidden');
+    describe('when currently visible', () => {
+      beforeEach(() => {
+        jest.spyOn(store, 'setFileDiscussionsHidden');
 
-      findToggleCommentButton().trigger('click');
+        findToggleCommentButton().trigger('click');
+      });
 
-      expect(store.setFileDiscussionsHidden).toHaveBeenCalledWith('file.js', 'file.js', true);
+      it('calls store action to hide discussions', () => {
+        expect(store.setFileDiscussionsHidden).toHaveBeenCalledWith('file.js', 'file.js', true);
+      });
     });
 
-    it('calls store action to show discussions when currently hidden', async () => {
-      useDiscussions().discussions[0].hidden = true;
-      await nextTick();
+    describe('when currently hidden', () => {
+      beforeEach(async () => {
+        useDiscussions().discussions[0].hidden = true;
+        await nextTick();
 
-      jest.spyOn(store, 'setFileDiscussionsHidden');
+        jest.spyOn(store, 'setFileDiscussionsHidden');
 
-      findToggleCommentButton().trigger('click');
+        findToggleCommentButton().trigger('click');
+      });
 
-      expect(store.setFileDiscussionsHidden).toHaveBeenCalledWith('file.js', 'file.js', false);
+      it('calls store action to show discussions', () => {
+        expect(store.setFileDiscussionsHidden).toHaveBeenCalledWith('file.js', 'file.js', false);
+      });
     });
 
     it('calls to close dropdown', () => {

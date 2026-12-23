@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Manage on-call schedules and rotations for responders, including creating, editing, and deleting schedules and rotations for incident response.
 title: On-call Schedule Management
 ---
@@ -79,7 +79,7 @@ To create a rotation:
 
    - **Name**: Your rotation's name.
    - **Participants**: The people you want in the rotation.
-   - **Rotation length**: The rotation's duration.
+   - **Rotation length**: The rotation's duration, up to one year (8760 hours, 365 days, or 52 weeks).
    - **Starts on**: The date and time the rotation begins.
    - **Enable end date**: With the toggle on, you can select the date and time your rotation
      ends.

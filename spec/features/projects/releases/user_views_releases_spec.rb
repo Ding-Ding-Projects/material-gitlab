@@ -18,9 +18,12 @@ RSpec.describe 'User views releases', :js, feature_category: :continuous_deliver
   let_it_be(:internal_link_with_redirect) { create(:release_link, release: release_v1, name: 'An internal link with a redirect', url: "#{project.web_url}/-/jobs/2/artifacts/download", filepath: '/binaries/linux-amd64') }
   let_it_be(:external_link) { create(:release_link, release: release_v1, name: 'An external link', url: "https://example.com/an/external/link", filepath: nil) }
 
-  before do
+  before_all do
     project.add_maintainer(maintainer)
     project.add_guest(guest)
+  end
+
+  before do
     stub_default_url_options(host: 'localhost')
   end
 
@@ -31,7 +34,7 @@ RSpec.describe 'User views releases', :js, feature_category: :continuous_deliver
     end
 
     it 'sees an empty state' do
-      expect(page).to have_selector('[data-testid="gl-empty-state-content"]')
+      expect(page).to have_css('[data-testid="gl-empty-state-content"]')
     end
   end
 
@@ -48,7 +51,7 @@ RSpec.describe 'User views releases', :js, feature_category: :continuous_deliver
       page.within("##{release_v1.tag}") do
         expect(page).to have_content(release_v1.name)
         expect(page).to have_content(release_v1.tag)
-        expect(page).not_to have_content('Upcoming Release')
+        expect(page).to have_no_content('Upcoming Release')
       end
     end
 
@@ -85,13 +88,13 @@ RSpec.describe 'User views releases', :js, feature_category: :continuous_deliver
     end
 
     context 'sorting' do
-      def sort_page(by:, direction:)
+      def sort_page_ascending(by:)
         within_testid 'releases-sort' do
           find_by_testid('base-dropdown-toggle').click
 
           find('li.gl-new-dropdown-item', text: by).click
 
-          find('.sorting-direction-button').click if direction == :ascending
+          find('.sorting-direction-button').click
         end
       end
 
@@ -115,7 +118,7 @@ RSpec.describe 'User views releases', :js, feature_category: :continuous_deliver
         let(:expected_releases) { [release_v2, release_v1, release_v3] }
 
         before do
-          sort_page by: 'Created date', direction: :ascending
+          sort_page_ascending by: 'Created date'
         end
 
         it_behaves_like 'releases sort order'
@@ -140,7 +143,7 @@ RSpec.describe 'User views releases', :js, feature_category: :continuous_deliver
 
         # The following properties (sometimes) include Git info,
         # so they are not rendered for Guest users
-        expect(page).not_to have_content(release_v3.commit.short_id)
+        expect(page).to have_no_content(release_v3.commit.short_id)
       end
     end
 

@@ -8,7 +8,7 @@ module Resolvers
 
       alias_method :namespace, :object
 
-      MAX_IDS = ::WorkItems::Statuses::Custom::Status::MAX_STATUSES_PER_NAMESPACE
+      MAX_IDS = ::WorkItems::Statuses::Custom::Status::MAX_TOTAL_STATUSES_PER_NAMESPACE
 
       argument :ids, [::Types::GlobalIDType[::WorkItems::Statuses::Status]],
         required: false,

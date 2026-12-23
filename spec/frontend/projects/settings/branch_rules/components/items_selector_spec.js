@@ -53,20 +53,24 @@ describe('Items selector component', () => {
     expect(findListSelector().props('projectId')).toBe(7);
   });
 
-  it('emits the change event with the updated selectedItems when an item is selected', async () => {
-    createComponent({ type: USERS_TYPE });
-    const listSelectorComponent = wrapper.findComponent(ListSelector);
-    const newItem = { id: 3, name: 'Item 3' };
+  describe('with a list of users', () => {
+    beforeEach(() => {
+      createComponent({ type: USERS_TYPE });
+    });
 
-    await listSelectorComponent.vm.$emit('select', newItem);
+    it('emits the change event with the updated selectedItems after an item is selected', async () => {
+      const listSelectorComponent = wrapper.findComponent(ListSelector);
+      const newItem = { id: 3, name: 'Item 3' };
 
-    expect(wrapper.emitted('change')).toEqual([[usersMock.concat(newItem)]]);
-  });
+      await listSelectorComponent.vm.$emit('select', newItem);
 
-  it('emits the change event with the updated selectedItems when an item is deleted', async () => {
-    createComponent({ type: USERS_TYPE });
-    const listSelectorComponent = wrapper.findComponent(ListSelector);
-    await listSelectorComponent.vm.$emit('delete', '123');
-    expect(wrapper.emitted('change')).toEqual([[usersMock.slice(1)]]);
+      expect(wrapper.emitted('change')).toEqual([[usersMock.concat(newItem)]]);
+    });
+
+    it('emits the change event with the updated selectedItems after an item is deleted', async () => {
+      const listSelectorComponent = wrapper.findComponent(ListSelector);
+      await listSelectorComponent.vm.$emit('delete', '123');
+      expect(wrapper.emitted('change')).toEqual([[usersMock.slice(1)]]);
+    });
   });
 });

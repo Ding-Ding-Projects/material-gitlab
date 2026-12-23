@@ -35,9 +35,9 @@ module QA
             private
 
             def filter_by_title(title)
-              filter_input = page.find('.gl-filtered-search-term-input')
-              filter_input.click
-              filter_input.set("#{title}:")
+              # Clicking the term input swaps it for the token segment input, so find the input again
+              page.find('.gl-filtered-search-term-input').click
+              page.find('.gl-filtered-search-token-segment-input').set("#{title}:")
 
               filter_first_suggestion = page.find('.gl-filtered-search-suggestion-list') \
                                             .first('.gl-filtered-search-suggestion')

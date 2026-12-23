@@ -13,7 +13,7 @@ additional_properties:
     description: Comma-separated work item type IDs associated with the field
   field_name:
     description: Name of the custom field
-product_group: project_management
+product_group: work_items
 product_categories:
 - team_planning
 milestone: '18.11'

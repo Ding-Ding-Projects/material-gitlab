@@ -11,13 +11,15 @@ import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 describe('BranchTypeSelector', () => {
   let wrapper;
 
+  const branchTypesFor =
+    (namespaceType) =>
+    (options = {}) =>
+      SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ ...options, namespaceType });
+
   const createComponent = ({ propsData = {}, provide = {} } = {}) => {
     wrapper = shallowMountExtended(BranchTypeSelector, {
       propsData,
-      provide: {
-        namespaceType: NAMESPACE_TYPES.GROUP,
-        ...provide,
-      },
+      provide,
     });
   };
 
@@ -31,18 +33,52 @@ describe('BranchTypeSelector', () => {
     expect(findBranchesInput().exists()).toBe(true);
   });
 
-  it.each([NAMESPACE_TYPES.GROUP, NAMESPACE_TYPES.PROJECT])(
-    'should render specific branches for group and project',
-    (namespaceType) => {
+  describe('branch type options', () => {
+    it.each([NAMESPACE_TYPES.GROUP, NAMESPACE_TYPES.PROJECT])(
+      'renders the provided %s branch types without a branchTypes prop',
+      (namespaceType) => {
+        createComponent({
+          provide: { scanExecutionBranchTypes: branchTypesFor(namespaceType) },
+        });
+
+        expect(findBranchTypeListbox().props('items')).toEqual(
+          SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ namespaceType }),
+        );
+      },
+    );
+
+    it('ignores a provided namespaceType', () => {
       createComponent({
-        provide: { namespaceType },
+        provide: { namespaceType: NAMESPACE_TYPES.PROJECT },
       });
 
       expect(findBranchTypeListbox().props('items')).toEqual(
-        SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ namespaceType }),
+        SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({}),
       );
-    },
-  );
+    });
+
+    it('renders the group branch types by default', () => {
+      createComponent();
+
+      expect(findBranchTypeListbox().props('items')).toEqual(
+        SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ namespaceType: NAMESPACE_TYPES.GROUP }),
+      );
+    });
+
+    it('renders the passed branch types over the provided ones', () => {
+      const branchTypes = SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({
+        namespaceType: NAMESPACE_TYPES.PROJECT,
+        includeTargetTypes: true,
+      });
+
+      createComponent({
+        propsData: { branchTypes },
+        provide: { scanExecutionBranchTypes: branchTypesFor(NAMESPACE_TYPES.GROUP) },
+      });
+
+      expect(findBranchTypeListbox().props('items')).toEqual(branchTypes);
+    });
+  });
 
   it.each(VALID_SCAN_EXECUTION_BRANCH_TYPE_OPTIONS)(
     'should render different branch types',

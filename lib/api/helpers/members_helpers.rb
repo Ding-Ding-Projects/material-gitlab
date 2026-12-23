@@ -5,6 +5,8 @@ module API
     module MembersHelpers
       extend Grape::API::Helpers
 
+      MEMBER_ADD_UPDATE_MAX_COST_PER_REQUEST = 10
+
       params :optional_filter_params_ee do
         # EE-specific filter parameters
       end
@@ -21,12 +23,42 @@ module API
         public_send("find_#{source_type}!", id) # rubocop:disable GitlabSecurity/PublicSend
       end
 
+      def check_member_add_update_rate_limit!(source, member_count: 1)
+        check_member_rate_limit!(:member_add_update, source, cost: member_add_update_rate_limit_cost(member_count))
+      end
+
+      def check_member_notification_email_rate_limit!(source)
+        check_member_rate_limit!(:member_notification_email, source)
+      end
+
+      def check_member_rate_limit!(key, source, cost: 1)
+        check_rate_limit!(
+          key,
+          scope: ::Gitlab::ApplicationRateLimiter.parent_scope(source).merge(user: current_user),
+          cost: cost
+        )
+      end
+
+      # @note One unit per member, capped per request, so the limit still counts single adds one by one while
+      #   bulk adds of many members don't use up the minute's budget in a few requests.
+      def member_add_update_rate_limit_cost(member_count)
+        member_count.clamp(1, MEMBER_ADD_UPDATE_MAX_COST_PER_REQUEST)
+      end
+
       def authorize_read_source_member!(source_type, source)
         authorize! :"read_#{source_type}_member", source
       end
 
-      def authorize_admin_source_member!(source_type, source)
-        authorize! :"admin_#{source_type}_member", source
+      # @param source_type [String] 'project' or 'group'
+      # @param source [Project, Group] the source the invitation belongs to
+      # @param project_permission [Symbol] the permission checked when the source is a project
+      # @param group_permission [Symbol] the permission checked when the source is a group
+      def authorize_source_invitation!(source_type, source, project_permission:, group_permission:)
+        if source_type == 'project'
+          authorize! project_permission, source
+        else
+          authorize! group_permission, source
+        end
       end
 
       def authorize_invite_source_member!(source_type, source)
@@ -46,7 +78,10 @@ module API
         members = deep ? find_all_members(source) : source_members(source).connected_to_user
         members = members.allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/417456")
         members = members.includes(:user)
-        members = members.references(:user).merge(User.search(params[:query], use_minimum_char_limit: false)) if params[:query].present?
+        if params[:query].present?
+          members = members.references(:user).merge(User.search(params[:query], use_minimum_char_limit: false))
+        end
+
         members = members.where(user_id: params[:user_ids]) if params[:user_ids].present?
         members
       end
@@ -79,8 +114,9 @@ module API
         GroupMembersFinder.new(group, current_user).execute(include_relations: [:inherited, :direct, :shared_from_groups])
       end
 
-      def present_members(members)
-        present members, with: Entities::Member, current_user: current_user, show_seat_info: params[:show_seat_info]
+      def present_members(members, source: nil)
+        MembersPreloader.new(Array.wrap(members)).preload_all
+        present members, with: Entities::Member, current_user: current_user, source: source, show_seat_info: params[:show_seat_info]
       end
 
       def present_member_invitations(invitations)
@@ -92,7 +128,7 @@ module API
           .new(members, source: source, current_user: current_user)
           .execute
 
-        present_members members
+        present_members members, source: source
       end
 
       def add_single_member(create_service_params)
@@ -101,14 +137,10 @@ module API
         instance = ::Members::CreateService.new(current_user, create_service_params)
         result = instance.execute
 
-        # This currently can only be reached in EE if group membership is locked
-        if instance.membership_locked
-          not_allowed!('Members cannot be added because the group has locked project membership')
-        end
+        # Only reachable in EE, when the project's membership is locked
+        not_allowed!('Members cannot be added because membership is locked') if instance.membership_locked
 
-        if result[:status] == :error && result[:http_status] == :unauthorized
-          raise Gitlab::Access::AccessDeniedError
-        end
+        raise Gitlab::Access::AccessDeniedError if result[:status] == :error && result[:http_status] == :unauthorized
 
         # prefer responding with model validations, if present
         member = instance.single_member

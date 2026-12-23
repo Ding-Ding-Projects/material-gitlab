@@ -24,12 +24,12 @@ module Users
       private
 
       def entitlement
-        @entitlement ||= user.duo_entitlement(ai_feature, root_namespace: root_namespace)
+        @entitlement ||= ::Ai::UserAuthorizer.for(user).duo_entitlement(ai_feature, root_namespace: root_namespace)
       end
 
       def duo_agent_platform_feature?
         ::Ai::UserAuthorizable::THROUGH_NAMESPACE_ACCESS_FEATURE_MAP[ai_feature] ==
-          ::Ai::UserAuthorizable::DAP_ACCESS_GROUP
+          ::Ai::UserAuthorizer::DAP_ACCESS_GROUP
       end
 
       def verification_enforced?

@@ -17,7 +17,7 @@ RSpec.describe Mutations::Clusters::AgentUrlConfigurations::Create, feature_cate
   specify { expect(described_class).to require_graphql_authorizations(:create_cluster) }
 
   describe '#resolve' do
-    let(:url) { 'grpcs://localhost:1111' }
+    let(:url) { 'grpcs://agent.example.com:1111' }
 
     subject(:mutate) { mutation.resolve(cluster_agent_id: cluster_agent.to_global_id, url: url) }
 

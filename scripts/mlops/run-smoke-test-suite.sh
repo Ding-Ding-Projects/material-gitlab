@@ -95,8 +95,8 @@ function run_rspec {
 function run_jest {
   trap onexit_err ERR
 
-  printf "\n\n${BBlue}Running 'yarn check --integrity' and 'yarn install' if needed${Color_Off}\n\n"
-  yarn check --integrity || yarn install
+  printf "\n\n${BBlue}Running 'yarn install'${Color_Off}\n\n"
+  yarn install
 
   printf "\n\n${BBlue}Running MLOps frontend Jest specs${Color_Off}\n\n"
   git ls-files -- '**/ml/**/*_spec.js'  | xargs yarn jest

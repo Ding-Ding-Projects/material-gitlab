@@ -11,7 +11,7 @@ RSpec.describe Ci::Minutes::RefreshCachedDataWorker, feature_category: :hosted_r
         let(:job_args) { namespace.id }
 
         it 'updates pending builds' do
-          subject
+          perform_idempotent_work
 
           expect(pending_build.minutes_exceeded).to be_truthy
         end
@@ -25,7 +25,7 @@ RSpec.describe Ci::Minutes::RefreshCachedDataWorker, feature_category: :hosted_r
         let(:job_args) { namespace.id }
 
         it 'updates pending builds' do
-          subject
+          perform_idempotent_work
 
           expect(pending_build.minutes_exceeded).to be_falsey
         end

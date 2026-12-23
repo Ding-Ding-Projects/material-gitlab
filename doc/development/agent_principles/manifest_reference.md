@@ -36,8 +36,8 @@ keys:
 | `prerequisite` | boolean          | No       | When `true`, the routing table marks this principle as a prerequisite for all other principles in the same group and the distiller prepends a note referencing it in every non-prerequisite distilled file in that group. Default: `false`. |
 | `owner_team`   | string           | No       | CODEOWNERS handle of the team that owns the source documentation. The sync groups principles by this value, opens one merge request per team, and routes approval to this team through CODEOWNERS. |
 | `secondary_teams` | list of strings | No      | Additional CODEOWNERS handles for source documentation that spans more than one team. Listed as inline code in a "Request a review from" section so the merge request does not notify these groups. |
-| `fallback_ping_team` | boolean    | No       | Fallback ping behavior when no source-documentation author resolves to a user. When `true` (default), the merge request summary mentions the `owner_team` handle. When `false`, it uses the non-mention team slug so a large group is not notified on every run. |
-| `team_slug`    | string           | No       | Short, URL-safe name used for the per-team branch and merge request title. Defaults to the last path segment of `owner_team`. Set this when the last segment is generic (for example, `approvers`) and would collide across teams. |
+| `fallback_ping_team` | boolean    | No       | Fallback ping behavior when no source-documentation author resolves to a user. When `true` (default), the per-team merge request summary mentions the `owner_team` handle. When `false`, it uses the non-mention team slug so a large group is not notified on every run. |
+| `team_slug`    | string           | No       | Short, URL-safe name used for the per-team branch and merge request title. Defaults to the last path segment of `owner_team`. Set this when the last segment is generic (for example, `approvers`) and would collide across teams. Cannot be `tooling` or `metadata`, because the sync uses those names for its own merge requests. |
 
 ### Source entry
 
@@ -66,6 +66,8 @@ since the principle was last distilled. The sync queries the GitLab GraphQL API 
 the commit authors in the range between the previous distillation and the target
 branch, and mentions the linked GitLab users in the merge request summary. This
 matches on any confirmed email associated with the account, not only a public one.
+The distiller keeps each contributor's newest commit across all declared SSOT paths and ranks
+contributors by that date before selecting up to four reviewers.
 The sync skips authors that are bot accounts, on a small deny-list of known
 service accounts, or whose commit email is not linked to any GitLab account.
 

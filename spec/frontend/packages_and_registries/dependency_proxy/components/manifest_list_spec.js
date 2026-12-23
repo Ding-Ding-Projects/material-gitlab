@@ -34,7 +34,7 @@ describe('Manifests List', () => {
   it('has the correct title', () => {
     createComponent();
 
-    expect(wrapper.text()).toContain(Component.i18n.listTitle);
+    expect(wrapper.text()).toContain('Image list');
   });
 
   it('shows a row for every manifest', () => {
@@ -64,15 +64,19 @@ describe('Manifests List', () => {
   });
 
   describe('loading', () => {
-    it.each`
+    describe.each`
       loading  | expectLoader | expectContent
       ${false} | ${false}     | ${true}
       ${true}  | ${true}      | ${false}
     `('when loading is $loading', ({ loading, expectLoader, expectContent }) => {
-      createComponent({ ...defaultProps, loading });
+      beforeEach(() => {
+        createComponent({ ...defaultProps, loading });
+      });
 
-      expect(findSkeletonLoader().exists()).toBe(expectLoader);
-      expect(findMainArea().exists()).toBe(expectContent);
+      it('renders the expected elements', () => {
+        expect(findSkeletonLoader().exists()).toBe(expectLoader);
+        expect(findMainArea().exists()).toBe(expectContent);
+      });
     });
   });
 

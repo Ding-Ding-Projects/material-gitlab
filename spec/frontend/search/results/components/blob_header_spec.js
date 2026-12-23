@@ -8,7 +8,11 @@ import FileIcon from '~/vue_shared/components/file_icon.vue';
 import HighlightedText from '~/vue_shared/components/highlighted_text.vue';
 import BlobHeader from '~/search/results/components/blob_header.vue';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
-import { EVENT_CLICK_CLIPBOARD_BUTTON, EVENT_CLICK_HEADER_LINK } from '~/search/results/tracking';
+import {
+  EVENT_CLICK_CLIPBOARD_BUTTON,
+  EVENT_CLICK_HEADER_LINK,
+  EVENT_CLICK_SEARCH_RESULT,
+} from '~/search/results/tracking';
 import { MOCK_QUERY } from '../../mock_data';
 
 Vue.use(Vuex);
@@ -26,6 +30,7 @@ describe('BlobHeader', () => {
 
     wrapper = shallowMountExtended(BlobHeader, {
       propsData: {
+        position: 1,
         ...props,
       },
       store,
@@ -101,18 +106,34 @@ describe('BlobHeader', () => {
         projectPath: 'Testjs/Test',
         fileUrl: 'https://gitlab.com/test/file.js',
         systemColorScheme: 'gl-light',
+        position: 4,
       });
     });
 
     it.each`
       trackedLink            | event
-      ${findHeaderLink}      | ${EVENT_CLICK_HEADER_LINK}
       ${findClipboardButton} | ${EVENT_CLICK_CLIPBOARD_BUTTON}
     `('emits $event on click', ({ trackedLink, event }) => {
       const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
       trackedLink().vm.$emit('click');
 
       expect(trackEventSpy).toHaveBeenCalledWith(event, {}, undefined);
+    });
+
+    it('emits EVENT_CLICK_HEADER_LINK and the click_search_result zoekt join event on click', () => {
+      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+      findHeaderLink().vm.$emit('click');
+
+      expect(trackEventSpy).toHaveBeenCalledWith(EVENT_CLICK_HEADER_LINK, {}, undefined);
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        EVENT_CLICK_SEARCH_RESULT,
+        {
+          label: 'blobs',
+          value: 4,
+          search_type: 'zoekt',
+        },
+        undefined,
+      );
     });
   });
 
@@ -193,21 +214,25 @@ describe('BlobHeader', () => {
       expect(highlightedText.props('match')).toBe('test+');
     });
 
-    it('passes empty match to HighlightedText when search query is empty', () => {
+    describe('when search query is empty', () => {
       const filePath = 'folder/test/file.js';
 
-      createComponent(
-        {
-          filePath,
-          projectPath: 'Testjs/Test',
-          fileUrl: 'https://gitlab.com/test/file.js',
-          systemColorScheme: 'gl-light',
-        },
-        { query: { search: '' } },
-      );
+      beforeEach(() => {
+        createComponent(
+          {
+            filePath,
+            projectPath: 'Testjs/Test',
+            fileUrl: 'https://gitlab.com/test/file.js',
+            systemColorScheme: 'gl-light',
+          },
+          { query: { search: '' } },
+        );
+      });
 
-      const highlightedText = wrapper.findComponent(HighlightedText);
-      expect(highlightedText.props('match')).toBe('');
+      it('passes empty match to HighlightedText', () => {
+        const highlightedText = wrapper.findComponent(HighlightedText);
+        expect(highlightedText.props('match')).toBe('');
+      });
     });
   });
 });

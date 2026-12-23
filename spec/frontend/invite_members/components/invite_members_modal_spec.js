@@ -1,6 +1,11 @@
 import { GlModal, GlSprintf, GlFormRadioGroup, GlCollapse, GlIcon } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
 import { nextTick } from 'vue';
+import {
+  HTTP_STATUS_BAD_REQUEST,
+  HTTP_STATUS_CREATED,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+} from '@gitlab/frontend-utils';
 import { stubComponent } from 'helpers/stub_component';
 import { mockTracking, unmockTracking } from 'helpers/tracking_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -19,11 +24,6 @@ import {
 import eventHub from '~/invite_members/event_hub';
 import ContentTransition from '~/invite_members/components/content_transition.vue';
 import axios from '~/lib/utils/axios_utils';
-import {
-  HTTP_STATUS_BAD_REQUEST,
-  HTTP_STATUS_CREATED,
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-} from '~/lib/utils/http_status';
 import {
   displaySuccessfulInvitationAlert,
   reloadOnMemberInvitationSuccess,
@@ -138,6 +138,8 @@ describe('InviteMembersModal', () => {
     const [username, message] = Object.entries(errorType.parsedMessage)[index];
     return `${username}: ${message}`;
   };
+  const expectedGroupedErrorMessage = (memberSeries, errorType, key) =>
+    `${memberSeries}: ${errorType.parsedMessage[key]}`;
   const findActionButton = () => wrapper.findComponentByTestId('invite-modal-submit');
   const findCancelButton = () => wrapper.findComponentByTestId('invite-modal-cancel');
   const emitClickFromModal = (findButton) => () =>
@@ -146,9 +148,8 @@ describe('InviteMembersModal', () => {
   const clickInviteButton = emitClickFromModal(findActionButton);
   const clickCancelButton = emitClickFromModal(findCancelButton);
 
-  const findMembersFormGroup = () => wrapper.findByTestId('members-form-group');
-  const membersFormGroupInvalidFeedback = () =>
-    findMembersFormGroup().attributes('invalid-feedback');
+  const findMembersFormGroup = () => wrapper.findComponentByTestId('members-form-group');
+  const membersFormGroupInvalidFeedback = () => findMembersFormGroup().props('invalidFeedback');
   const findMembersSelect = () => wrapper.findComponent(MembersTokenSelect);
   const findInviteCapReached = () => wrapper.findByTestId('invite-cap-reached');
   const triggerOpenModal = async ({ mode = 'default', source } = {}) => {
@@ -206,10 +207,14 @@ describe('InviteMembersModal', () => {
     });
 
     describe('hasErrorDuringInvite prop', () => {
-      it('does not pass hasErrorDuringInvite prop when function returns null', () => {
-        createInviteMembersToProjectWrapper();
+      describe('when function returns null', () => {
+        beforeEach(() => {
+          createInviteMembersToProjectWrapper();
+        });
 
-        expect(findBase().props('hasErrorDuringInvite')).toBeUndefined();
+        it('does not pass hasErrorDuringInvite prop', () => {
+          expect(findBase().props('hasErrorDuringInvite')).toBeUndefined();
+        });
       });
     });
   });
@@ -261,28 +266,37 @@ describe('InviteMembersModal', () => {
   });
 
   describe('rendering the user limit notification', () => {
-    it('shows the user limit notification alert when reached limit', () => {
-      const usersLimitDataset = { alertVariant: 'reached' };
+    describe('when reached limit', () => {
+      beforeEach(() => {
+        const usersLimitDataset = { alertVariant: 'reached' };
+        createInviteMembersToProjectWrapper(usersLimitDataset);
+      });
 
-      createInviteMembersToProjectWrapper(usersLimitDataset);
-
-      expect(findUserLimitAlert().exists()).toBe(true);
+      it('shows the user limit notification alert', () => {
+        expect(findUserLimitAlert().exists()).toBe(true);
+      });
     });
 
-    it('shows the user limit notification alert when close to dashboard limit', () => {
-      const usersLimitDataset = { alertVariant: 'close' };
+    describe('when close to dashboard limit', () => {
+      beforeEach(() => {
+        const usersLimitDataset = { alertVariant: 'close' };
+        createInviteMembersToProjectWrapper(usersLimitDataset);
+      });
 
-      createInviteMembersToProjectWrapper(usersLimitDataset);
-
-      expect(findUserLimitAlert().exists()).toBe(true);
+      it('shows the user limit notification alert', () => {
+        expect(findUserLimitAlert().exists()).toBe(true);
+      });
     });
 
-    it('shows the user limit notification alert when :preview_free_user_cap is enabled', () => {
-      const usersLimitDataset = { alertVariant: 'notification' };
+    describe('when :preview_free_user_cap is enabled', () => {
+      beforeEach(() => {
+        const usersLimitDataset = { alertVariant: 'notification' };
+        createInviteMembersToProjectWrapper(usersLimitDataset);
+      });
 
-      createInviteMembersToProjectWrapper(usersLimitDataset);
-
-      expect(findUserLimitAlert().exists()).toBe(true);
+      it('shows the user limit notification alert', () => {
+        expect(findUserLimitAlert().exists()).toBe(true);
+      });
     });
 
     it('does not show the user limit notification alert', () => {
@@ -306,30 +320,38 @@ describe('InviteMembersModal', () => {
         createInviteMembersToGroupWrapper();
       });
 
-      it('displays error for empty invite submission and then clears when resolved', async () => {
-        clickInviteButton();
+      describe('when the form is submitted empty', () => {
+        beforeEach(async () => {
+          clickInviteButton();
+          await waitForPromises();
+        });
 
-        await waitForPromises();
+        it('displays error for empty invite submission and then clears', async () => {
+          expect(membersFormGroupInvalidFeedback()).toBe(
+            'Enter an email address or GitLab username.',
+          );
+          expect(findMembersSelect().props('exceptionState')).toBe(false);
 
-        expect(membersFormGroupInvalidFeedback()).toBe(
-          'Enter an email address or GitLab username.',
-        );
-        expect(findMembersSelect().props('exceptionState')).toBe(false);
+          await triggerMembersTokenSelect([user1]);
 
-        await triggerMembersTokenSelect([user1]);
-
-        expect(membersFormGroupInvalidFeedback()).toBe('');
+          expect(membersFormGroupInvalidFeedback()).toBe('');
+        });
       });
 
-      it('focuses alerts ref when validation error is surfaced', async () => {
-        const alertsEl = wrapper.vm.$refs.alerts;
-        const focusSpy = jest.spyOn(alertsEl, 'focus');
+      describe('when validation error is surfaced', () => {
+        let focusSpy;
 
-        clickInviteButton();
-        await waitForPromises();
-        await nextTick();
+        beforeEach(async () => {
+          const alertsEl = wrapper.vm.$refs.alerts;
+          focusSpy = jest.spyOn(alertsEl, 'focus');
+          clickInviteButton();
+          await waitForPromises();
+          await nextTick();
+        });
 
-        expect(focusSpy).toHaveBeenCalled();
+        it('focuses alerts ref', () => {
+          expect(focusSpy).toHaveBeenCalled();
+        });
       });
     });
 
@@ -338,46 +360,54 @@ describe('InviteMembersModal', () => {
         createInviteMembersToGroupWrapper();
       });
 
-      it('shows error message when clicking submit with untyped text', async () => {
-        findMembersSelect().vm.$emit('tokenization-state-change', true);
-        await nextTick();
+      describe('when clicking submit with untyped text', () => {
+        beforeEach(async () => {
+          findMembersSelect().vm.$emit('tokenization-state-change', true);
+          await nextTick();
+          clickInviteButton();
+          await waitForPromises();
+        });
 
-        clickInviteButton();
-        await waitForPromises();
+        it('shows error message', async () => {
+          expect(membersFormGroupInvalidFeedback()).toBe(
+            'One or more email addresses or usernames are invalid.',
+          );
+          expect(findMembersSelect().props('exceptionState')).toBe(false);
 
-        expect(membersFormGroupInvalidFeedback()).toBe(
-          'One or more email addresses or usernames are invalid.',
-        );
-        expect(findMembersSelect().props('exceptionState')).toBe(false);
+          findMembersSelect().vm.$emit('tokenization-state-change', false);
+          await triggerMembersTokenSelect([user1]);
 
-        findMembersSelect().vm.$emit('tokenization-state-change', false);
-        await triggerMembersTokenSelect([user1]);
-
-        expect(membersFormGroupInvalidFeedback()).toBe('');
+          expect(membersFormGroupInvalidFeedback()).toBe('');
+        });
       });
 
-      it('shows error when user selects a member then types another without selecting', async () => {
-        await triggerMembersTokenSelect([user1]);
-        expect(membersFormGroupInvalidFeedback()).toBe('');
+      describe('when a member is selected', () => {
+        beforeEach(async () => {
+          await triggerMembersTokenSelect([user1]);
+        });
 
-        findMembersSelect().vm.$emit('tokenization-state-change', true);
-        await nextTick();
+        it('shows an error if more text is typed but not selected, then clears it', async () => {
+          expect(membersFormGroupInvalidFeedback()).toBe('');
 
-        clickInviteButton();
-        await waitForPromises();
+          findMembersSelect().vm.$emit('tokenization-state-change', true);
+          await nextTick();
 
-        expect(membersFormGroupInvalidFeedback()).toBe(
-          'One or more email addresses or usernames are invalid.',
-        );
-        expect(findMembersSelect().props('exceptionState')).toBe(false);
+          clickInviteButton();
+          await waitForPromises();
 
-        findMembersSelect().vm.$emit('tokenization-state-change', false);
-        await nextTick();
+          expect(membersFormGroupInvalidFeedback()).toBe(
+            'One or more email addresses or usernames are invalid.',
+          );
+          expect(findMembersSelect().props('exceptionState')).toBe(false);
 
-        await triggerMembersTokenSelect([user1, user2]);
-        await nextTick();
+          findMembersSelect().vm.$emit('tokenization-state-change', false);
+          await nextTick();
 
-        expect(membersFormGroupInvalidFeedback()).toBe('');
+          await triggerMembersTokenSelect([user1, user2]);
+          await nextTick();
+
+          expect(membersFormGroupInvalidFeedback()).toBe('');
+        });
       });
     });
 
@@ -386,21 +416,28 @@ describe('InviteMembersModal', () => {
         createInviteMembersToGroupWrapper();
       });
 
-      it('shows cap reached message when invite-cap-reached is emitted', async () => {
-        findMembersSelect().vm.$emit('invite-cap-reached', true);
-        await nextTick();
+      describe('when invite-cap-reached is emitted', () => {
+        beforeEach(async () => {
+          findMembersSelect().vm.$emit('invite-cap-reached', true);
+          await nextTick();
+        });
 
-        expect(findInviteCapReached().exists()).toBe(true);
+        it('shows cap reached message', () => {
+          expect(findInviteCapReached().exists()).toBe(true);
+        });
       });
 
-      it('hides cap reached message when invite-cap-reached is resolved', async () => {
-        findMembersSelect().vm.$emit('invite-cap-reached', true);
-        await nextTick();
+      describe('when invite-cap-reached is resolved', () => {
+        beforeEach(async () => {
+          findMembersSelect().vm.$emit('invite-cap-reached', true);
+          await nextTick();
+          findMembersSelect().vm.$emit('invite-cap-reached', false);
+          await nextTick();
+        });
 
-        findMembersSelect().vm.$emit('invite-cap-reached', false);
-        await nextTick();
-
-        expect(findInviteCapReached().exists()).toBe(false);
+        it('hides cap reached message', () => {
+          expect(findInviteCapReached().exists()).toBe(false);
+        });
       });
     });
 
@@ -418,8 +455,10 @@ describe('InviteMembersModal', () => {
           expect(displaySuccessfulInvitationAlert).toHaveBeenCalled();
         });
 
-        it('calls reloadOnMemberInvitationSuccess', () => {
-          expect(reloadOnMemberInvitationSuccess).toHaveBeenCalled();
+        it('calls reloadOnMemberInvitationSuccess with the message', () => {
+          expect(reloadOnMemberInvitationSuccess).toHaveBeenCalledWith(
+            'Members were successfully added.',
+          );
         });
 
         it('does not show the toast message', () => {
@@ -474,7 +513,7 @@ describe('InviteMembersModal', () => {
             await waitForPromises();
           });
 
-          it('clears the error when the list of members to invite is cleared', async () => {
+          it('clears the error after the list of members to invite is cleared', async () => {
             expect(findMemberErrorAlert().exists()).toBe(true);
             expect(findMemberErrorAlert().text()).toContain(
               Object.values(invitationsApiResponse.EMAIL_TAKEN.message)[0],
@@ -491,23 +530,29 @@ describe('InviteMembersModal', () => {
             expect(findMembersSelect().props('exceptionState')).not.toBe(false);
           });
 
-          it('clears the error when the cancel button is clicked', async () => {
-            clickCancelButton();
+          describe('when the cancel button is clicked', () => {
+            beforeEach(async () => {
+              clickCancelButton();
+              await nextTick();
+            });
 
-            await nextTick();
-
-            expect(membersFormGroupInvalidFeedback()).toBe('');
-            expect(findMembersSelect().props('exceptionState')).not.toBe(false);
+            it('clears the error', () => {
+              expect(membersFormGroupInvalidFeedback()).toBe('');
+              expect(findMembersSelect().props('exceptionState')).not.toBe(false);
+            });
           });
 
-          it('clears the error when the modal is hidden', async () => {
-            findModal().vm.$emit('hidden');
+          describe('when the modal is hidden', () => {
+            beforeEach(async () => {
+              findModal().vm.$emit('hidden');
+              await nextTick();
+            });
 
-            await nextTick();
-
-            expect(findMemberErrorAlert().exists()).toBe(false);
-            expect(membersFormGroupInvalidFeedback()).toBe('');
-            expect(findMembersSelect().props('exceptionState')).not.toBe(false);
+            it('clears the error', () => {
+              expect(findMemberErrorAlert().exists()).toBe(false);
+              expect(membersFormGroupInvalidFeedback()).toBe('');
+              expect(findMembersSelect().props('exceptionState')).not.toBe(false);
+            });
           });
         });
 
@@ -541,7 +586,7 @@ describe('InviteMembersModal', () => {
           expect(findMembersSelect().props('exceptionState')).not.toBe(false);
         });
 
-        it('displays all errors when there are multiple existing users that are restricted by email', async () => {
+        it('groups users that share an error message into one entry', async () => {
           mockInvitationsApi(HTTP_STATUS_CREATED, invitationsApiResponse.MULTIPLE_RESTRICTED);
 
           await triggerMembersTokenSelect([user3, user4, user5]);
@@ -551,15 +596,21 @@ describe('InviteMembersModal', () => {
           await waitForPromises();
 
           expect(findMemberErrorAlert().exists()).toBe(true);
+          expect(findMemberErrorAlert().props('title')).toContain(
+            "The following 3 members couldn't be invited",
+          );
           expect(findMemberErrorAlert().text()).toContain(
-            expectedErrorMessage(0, invitationsApiResponse.MULTIPLE_RESTRICTED),
+            expectedGroupedErrorMessage(
+              'email@example.com and root',
+              invitationsApiResponse.MULTIPLE_RESTRICTED,
+              'email@example.com',
+            ),
           );
           expect(findMemberErrorAlert().text()).toContain(
             expectedErrorMessage(1, invitationsApiResponse.MULTIPLE_RESTRICTED),
           );
-          expect(findMemberErrorAlert().text()).toContain(
-            expectedErrorMessage(2, invitationsApiResponse.MULTIPLE_RESTRICTED),
-          );
+          expect(wrapper.findAllByTestId('errors-limited-item')).toHaveLength(2);
+          expect(findMoreInviteErrorsButton().exists()).toBe(false);
           expect(membersFormGroupInvalidFeedback()).toBe('');
           expect(findMembersSelect().props('exceptionState')).not.toBe(false);
         });
@@ -595,8 +646,10 @@ describe('InviteMembersModal', () => {
             expect(Api.inviteGroupMembers).toHaveBeenCalledWith(propsData.id, emailPostData);
           });
 
-          it('displays the successful toastMessage', () => {
-            expect(showToast).toHaveBeenCalledWith('Members were successfully added.');
+          it('displays the pending invitation toastMessage', () => {
+            expect(showToast).toHaveBeenCalledWith(
+              "Invitation sent. We'll let you know when they join.",
+            );
           });
 
           it('does not call displaySuccessfulInvitationAlert on mount', () => {
@@ -648,43 +701,47 @@ describe('InviteMembersModal', () => {
             expect(findActionButton().props('loading')).toBe(false);
           });
 
-          it('clears the error when the modal is hidden', async () => {
-            mockInvitationsApi(HTTP_STATUS_BAD_REQUEST, invitationsApiResponse.EMAIL_INVALID);
+          describe('when the api returns an invalid email error', () => {
+            beforeEach(async () => {
+              mockInvitationsApi(HTTP_STATUS_BAD_REQUEST, invitationsApiResponse.EMAIL_INVALID);
+              clickInviteButton();
+              await waitForPromises();
+            });
 
-            clickInviteButton();
+            it('clears the error on hidden', async () => {
+              expect(membersFormGroupInvalidFeedback()).toBe(expectedSyntaxError);
+              expect(findMembersSelect().props('exceptionState')).toBe(false);
+              expect(findActionButton().props('loading')).toBe(false);
 
-            await waitForPromises();
+              findModal().vm.$emit('hidden');
 
-            expect(membersFormGroupInvalidFeedback()).toBe(expectedSyntaxError);
-            expect(findMembersSelect().props('exceptionState')).toBe(false);
-            expect(findActionButton().props('loading')).toBe(false);
+              await nextTick();
 
-            findModal().vm.$emit('hidden');
-
-            await nextTick();
-
-            expect(findMemberErrorAlert().exists()).toBe(false);
-            expect(membersFormGroupInvalidFeedback()).toBe('');
-            expect(findMembersSelect().props('exceptionState')).not.toBe(false);
+              expect(findMemberErrorAlert().exists()).toBe(false);
+              expect(membersFormGroupInvalidFeedback()).toBe('');
+              expect(findMembersSelect().props('exceptionState')).not.toBe(false);
+            });
           });
 
-          it('displays the restricted email error when restricted email is invited', async () => {
-            mockInvitationsApi(HTTP_STATUS_CREATED, invitationsApiResponse.EMAIL_RESTRICTED);
+          describe('when restricted email is invited', () => {
+            beforeEach(async () => {
+              mockInvitationsApi(HTTP_STATUS_CREATED, invitationsApiResponse.EMAIL_RESTRICTED);
+              clickInviteButton();
+              await waitForPromises();
+            });
 
-            clickInviteButton();
-
-            await waitForPromises();
-
-            expect(findMemberErrorAlert().exists()).toBe(true);
-            expect(findMemberErrorAlert().text()).toContain(
-              expectedErrorMessage(0, invitationsApiResponse.EMAIL_RESTRICTED),
-            );
-            expect(membersFormGroupInvalidFeedback()).toBe('');
-            expect(findMembersSelect().props('exceptionState')).not.toBe(false);
-            expect(findActionButton().props('loading')).toBe(false);
+            it('displays the restricted email error', () => {
+              expect(findMemberErrorAlert().exists()).toBe(true);
+              expect(findMemberErrorAlert().text()).toContain(
+                expectedErrorMessage(0, invitationsApiResponse.EMAIL_RESTRICTED),
+              );
+              expect(membersFormGroupInvalidFeedback()).toBe('');
+              expect(findMembersSelect().props('exceptionState')).not.toBe(false);
+              expect(findActionButton().props('loading')).toBe(false);
+            });
           });
 
-          it('displays all errors when there are multiple emails that return a restricted error message', async () => {
+          it('groups emails that return the same restricted error message into one entry', async () => {
             mockInvitationsApi(HTTP_STATUS_CREATED, invitationsApiResponse.MULTIPLE_RESTRICTED);
 
             await triggerMembersTokenSelect([user3, user4, user5]);
@@ -695,14 +752,16 @@ describe('InviteMembersModal', () => {
 
             expect(findMemberErrorAlert().exists()).toBe(true);
             expect(findMemberErrorAlert().text()).toContain(
-              expectedErrorMessage(0, invitationsApiResponse.MULTIPLE_RESTRICTED),
+              expectedGroupedErrorMessage(
+                'email@example.com and root',
+                invitationsApiResponse.MULTIPLE_RESTRICTED,
+                'email@example.com',
+              ),
             );
             expect(findMemberErrorAlert().text()).toContain(
               expectedErrorMessage(1, invitationsApiResponse.MULTIPLE_RESTRICTED),
             );
-            expect(findMemberErrorAlert().text()).toContain(
-              expectedErrorMessage(2, invitationsApiResponse.MULTIPLE_RESTRICTED),
-            );
+            expect(wrapper.findAllByTestId('errors-limited-item')).toHaveLength(2);
             expect(membersFormGroupInvalidFeedback()).toBe('');
             expect(findMembersSelect().props('exceptionState')).not.toBe(false);
           });
@@ -758,19 +817,17 @@ describe('InviteMembersModal', () => {
             "The following 4 members couldn't be invited",
           );
           expect(findMemberErrorAlert().text()).toContain(
-            expectedErrorMessage(0, invitationsApiResponse.EXPANDED_RESTRICTED),
+            expectedGroupedErrorMessage(
+              'email@example.com and root',
+              invitationsApiResponse.EXPANDED_RESTRICTED,
+              'email@example.com',
+            ),
           );
           expect(findMemberErrorAlert().text()).toContain(
             expectedErrorMessage(1, invitationsApiResponse.EXPANDED_RESTRICTED),
           );
-          expect(findMemberErrorAlert().text()).toContain(
-            expectedErrorMessage(2, invitationsApiResponse.EXPANDED_RESTRICTED),
-          );
-          expect(findMemberErrorAlert().text()).toContain(
-            expectedErrorMessage(3, invitationsApiResponse.EXPANDED_RESTRICTED),
-          );
           expect(findAccordion().exists()).toBe(true);
-          expect(findMoreInviteErrorsButton().text()).toContain('Show more (2)');
+          expect(findMoreInviteErrorsButton().text()).toContain('Show more (1)');
           expect(findErrorsIcon().attributes('class')).not.toContain('gl-rotate-180');
           expect(findAccordion().attributes('visible')).toBeUndefined();
 
@@ -779,10 +836,13 @@ describe('InviteMembersModal', () => {
           expect(findMoreInviteErrorsButton().text()).toContain(EXPANDED_ERRORS);
           expect(findErrorsIcon().attributes('class')).toContain('gl-rotate-180');
           expect(findAccordion().attributes('visible')).toBeDefined();
+          expect(findMemberErrorAlert().text()).toContain(
+            expectedErrorMessage(2, invitationsApiResponse.EXPANDED_RESTRICTED),
+          );
 
           await findMoreInviteErrorsButton().vm.$emit('click');
 
-          expect(findMoreInviteErrorsButton().text()).toContain('Show more (2)');
+          expect(findMoreInviteErrorsButton().text()).toContain('Show more (1)');
           expect(findAccordion().attributes('visible')).toBeUndefined();
 
           await removeMembersToken(user3);
@@ -792,7 +852,14 @@ describe('InviteMembersModal', () => {
             "The following 3 members couldn't be invited",
           );
           expect(findMemberErrorAlert().text()).not.toContain(
-            expectedErrorMessage(0, invitationsApiResponse.EXPANDED_RESTRICTED),
+            expectedGroupedErrorMessage(
+              'email@example.com and root',
+              invitationsApiResponse.EXPANDED_RESTRICTED,
+              'email@example.com',
+            ),
+          );
+          expect(findMemberErrorAlert().text()).toContain(
+            expectedErrorMessage(3, invitationsApiResponse.EXPANDED_RESTRICTED),
           );
 
           await removeMembersToken(user6);
@@ -845,8 +912,8 @@ describe('InviteMembersModal', () => {
             });
           });
 
-          it('displays the successful toastMessage', () => {
-            expect(showToast).toHaveBeenCalledWith('Members were successfully added.');
+          it('displays a toastMessage with the added and invited counts', () => {
+            expect(showToast).toHaveBeenCalledWith('1 member was added. 1 invitation was sent.');
           });
 
           it('does not call displaySuccessfulInvitationAlert on mount', () => {
@@ -857,10 +924,12 @@ describe('InviteMembersModal', () => {
             expect(reloadOnMemberInvitationSuccess).not.toHaveBeenCalled();
           });
 
-          it('tracks successful invite when source is known', () => {
-            expectTracking('invite_successful', '_invite_source_');
+          describe('when source is known', () => {
+            it('tracks successful invite', () => {
+              expectTracking('invite_successful', '_invite_source_');
 
-            unmockTracking();
+              unmockTracking();
+            });
           });
         });
 
@@ -1040,35 +1109,47 @@ describe('InviteMembersModal', () => {
             expect(findIntroText()).toContain(propsData.name);
           });
 
-          it('shows root group intro text when root group is selected', async () => {
-            findMembershipRadioGroup().vm.$emit('input', true);
-            await nextTick();
+          describe('when root group is selected', () => {
+            beforeEach(async () => {
+              findMembershipRadioGroup().vm.$emit('input', true);
+              await nextTick();
+            });
 
-            expect(findIntroText()).toContain(rootGroupPropsData.rootGroupName);
+            it('shows root group intro text', () => {
+              expect(findIntroText()).toContain(rootGroupPropsData.rootGroupName);
+            });
           });
         });
       });
     });
 
     describe('blocked seat overage error notifications', () => {
-      it('shows the notification alert when seat overage limit is reached and the purchase seats href is present', async () => {
-        createInviteMembersToGroupWrapper({}, {}, {}, { addSeatsHref: 'url_to_add_seats' });
-        await triggerMembersTokenSelect([user1]);
-        mockInvitationsApi(HTTP_STATUS_CREATED, invitationsApiResponse.ERROR_SEAT_LIMIT_REACHED);
-        clickInviteButton();
-        await waitForPromises();
+      describe('when seat overage limit is reached and the purchase seats href is present', () => {
+        beforeEach(async () => {
+          createInviteMembersToGroupWrapper({}, {}, {}, { addSeatsHref: 'url_to_add_seats' });
+          await triggerMembersTokenSelect([user1]);
+          mockInvitationsApi(HTTP_STATUS_CREATED, invitationsApiResponse.ERROR_SEAT_LIMIT_REACHED);
+          clickInviteButton();
+          await waitForPromises();
+        });
 
-        expect(findSeatOveragesAlert().exists()).toBe(true);
+        it('shows the notification alert', () => {
+          expect(findSeatOveragesAlert().exists()).toBe(true);
+        });
       });
 
-      it('does not show the notification alert when seat overage limit is reached and the purchase seats href is absent', async () => {
-        createInviteMembersToGroupWrapper();
-        await triggerMembersTokenSelect([user1]);
-        mockInvitationsApi(HTTP_STATUS_CREATED, invitationsApiResponse.ERROR_SEAT_LIMIT_REACHED);
-        clickInviteButton();
-        await waitForPromises();
+      describe('when seat overage limit is reached and the purchase seats href is absent', () => {
+        beforeEach(async () => {
+          createInviteMembersToGroupWrapper();
+          await triggerMembersTokenSelect([user1]);
+          mockInvitationsApi(HTTP_STATUS_CREATED, invitationsApiResponse.ERROR_SEAT_LIMIT_REACHED);
+          clickInviteButton();
+          await waitForPromises();
+        });
 
-        expect(findSeatOveragesAlert().exists()).toBe(false);
+        it('does not show the notification alert', () => {
+          expect(findSeatOveragesAlert().exists()).toBe(false);
+        });
       });
 
       describe('when hasBsoEnabled is true', () => {

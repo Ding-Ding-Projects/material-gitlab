@@ -5,8 +5,6 @@ module Gitlab
     module QueryAnalyzers
       class PreventSetOperatorMismatch
         class SelectStmt
-          include Gitlab::Utils::StrongMemoize
-
           attr_reader :node, :cte_references, :all_references
 
           # @param [PgQuery::SelectStmt] node The PgQuery node of the select statement.

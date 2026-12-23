@@ -9,7 +9,7 @@ module Ai
         prepend ::Geo::SkipSecondary
         include ApplicationWorker
 
-        feature_category :global_search
+        feature_category :semantic_code_search
         deduplicate :until_executed
         data_consistency :sticky
         urgency :low
@@ -132,7 +132,7 @@ module Ai
         strong_memoize_attr :connection
 
         def reemit_event
-          Gitlab::EventStore.publish(ProcessPendingEnabledNamespaceEvent.new(data: {}))
+          Gitlab::EventStore.publish(ProcessPendingEnabledNamespaceEvent.build)
         end
       end
     end

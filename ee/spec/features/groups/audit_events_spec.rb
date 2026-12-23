@@ -8,15 +8,13 @@ RSpec.describe 'Groups > Audit events', :js, feature_category: :audit_events do
 
   let_it_be(:user) { create(:user) }
   let_it_be(:alex) { create(:user, name: 'Alex') }
-  let_it_be_with_reload(:group) { create(:group) }
+  let_it_be_with_reload(:group) { create(:group, owners: user, developers: alex) }
 
   before do
-    group.add_owner(user)
-    group.add_developer(alex)
     sign_in(user)
   end
 
-  context 'unlicensed' do
+  context 'when unlicensed' do
     before do
       stub_licensed_features(audit_events: false)
     end
@@ -32,7 +30,7 @@ RSpec.describe 'Groups > Audit events', :js, feature_category: :audit_events do
     it 'does not have Audit events button in head nav bar' do
       visit group_security_dashboard_path(group)
 
-      expect(page).not_to have_link('Audit events')
+      expect(page).to have_no_link('Audit events')
     end
   end
 
@@ -64,9 +62,9 @@ RSpec.describe 'Groups > Audit events', :js, feature_category: :audit_events do
       end
 
       page.within('.audit-log-table') do
-        expect(page).to have_content 'Changed access level from Default role: Developer to Default role: Maintainer'
-        expect(page).to have_content(user.name)
-        expect(page).to have_content('Alex')
+        expect(page).to have_text 'Changed access level from Default role: Developer to Default role: Maintainer'
+        expect(page).to have_text(user.name)
+        expect(page).to have_text('Alex')
       end
     end
   end
@@ -83,14 +81,14 @@ RSpec.describe 'Groups > Audit events', :js, feature_category: :audit_events do
       it_behaves_like 'audit events date filter'
     end
 
-    context 'signed in as a developer' do
+    context 'when signed in as a developer' do
       before do
         sign_in(alex)
       end
 
       describe 'filter by author' do
-        let_it_be(:audit_event_1) { create(:audit_events_group_audit_event, group_id: group.id, created_at: Date.today, ip_address: '1.1.1.1', author_id: alex.id) }
-        let_it_be(:audit_event_2) { create(:audit_events_group_audit_event, group_id: group.id, created_at: Date.today, ip_address: '0.0.0.0', author_id: user.id) }
+        let_it_be(:audit_event_1) { create(:audit_events_group_audit_event, group_id: group.id, created_at: Date.current, ip_address: '1.1.1.1', author_id: alex.id) }
+        let_it_be(:audit_event_2) { create(:audit_events_group_audit_event, group_id: group.id, created_at: Date.current, ip_address: '0.0.0.0', author_id: user.id) }
         let_it_be(:author) { user }
 
         it_behaves_like 'audit events author filtering without entity admin permission'

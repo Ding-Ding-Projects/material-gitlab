@@ -1,4 +1,5 @@
 import { cloneDeep } from 'lodash-es';
+import { WIDGET_TYPE_WORKPLAN } from '~/work_items/constants';
 import * as CE from 'jest/work_items/mock_data';
 
 /*
@@ -6,11 +7,11 @@ import * as CE from 'jest/work_items/mock_data';
  * re-export the mock data from the CE file while also overriding
  * anything that's EE-specific.
  */
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export * from 'jest/work_items/mock_data';
 
 // Add EE-specific fields to projectMembersAutocompleteResponseWithCurrentUser - override CE version
-/* eslint-disable import/export */
+/* eslint-disable import-x/export */
 export const projectMembersAutocompleteResponseWithCurrentUser = {
   data: {
     namespace: {
@@ -53,7 +54,7 @@ export const projectMembersAutocompleteResponseWithoutCurrentUser = {
     },
   },
 };
-/* eslint-enable import/export */
+/* eslint-enable import-x/export */
 
 /**
  * Adds a blockedWorkItems property to all userPermissions objects that have
@@ -98,6 +99,57 @@ const applyEEWorkItemPermissions = (obj, blockedWorkItemsValue = false) => {
   return result;
 };
 
+/**
+ * Adds the EE-only Duo session fields to every Note object
+ * at any level of a nested mock response.
+ *
+ * @param {Object} obj - The source object to process
+ * @returns {Object} A new object with the Duo session fields added to each Note
+ */
+const addDuoSessionFieldsToNotes = (obj) => {
+  if (obj === null || obj === undefined || typeof obj !== 'object') {
+    return obj;
+  }
+
+  if (Array.isArray(obj)) {
+    return obj.map((item) => addDuoSessionFieldsToNotes(item));
+  }
+
+  const result = {};
+  Object.keys(obj).forEach((key) => {
+    result[key] = addDuoSessionFieldsToNotes(obj[key]);
+  });
+
+  // eslint-disable-next-line no-underscore-dangle
+  if (result.__typename === 'Note') {
+    if (result.duoCreatedSession === undefined) {
+      result.duoCreatedSession = null;
+    }
+
+    if (result.duoTriggeredSession === undefined) {
+      result.duoTriggeredSession = null;
+    }
+
+    if (result.agentPresence === undefined) {
+      result.agentPresence = null;
+    }
+
+    if (result.agentSessionAction === undefined) {
+      result.agentSessionAction = null;
+    }
+
+    if (result.agentSessionFailureReason === undefined) {
+      result.agentSessionFailureReason = null;
+    }
+
+    if (result.postingUser === undefined) {
+      result.postingUser = null;
+    }
+  }
+
+  return result;
+};
+
 export const mockWorkItemStatus = {
   id: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/2',
   category: 'in_progress',
@@ -108,6 +160,144 @@ export const mockWorkItemStatus = {
   position: 0,
   __typename: 'WorkItemStatus',
 };
+
+export const buildWorkplanFlowMutationResponse = (payloadKey, { errors = [] } = {}) => ({
+  data: {
+    [payloadKey]: {
+      __typename: `${payloadKey[0].toUpperCase()}${payloadKey.slice(1)}Payload`,
+      workflow: errors.length
+        ? null
+        : {
+            __typename: 'DuoWorkflow',
+            id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/7',
+            status: 'CREATED',
+          },
+      errors,
+    },
+  },
+});
+
+export const buildWorkplanFlowAvailabilityResponse = ({
+  workItemId = 'gid://gitlab/WorkItem/1',
+  generateWorkItemAgentPlan = true,
+  duoFeaturesEnabled = true,
+  remoteFlowsEnabled = true,
+  foundationalFlowsEnabled = true,
+  enabledFoundationalFlows = ['workplan/v1'],
+} = {}) => ({
+  data: {
+    workItem: {
+      __typename: 'WorkItem',
+      id: workItemId,
+      userPermissions: {
+        __typename: 'WorkItemPermissions',
+        generateWorkItemAgentPlan,
+      },
+    },
+    project: {
+      __typename: 'Project',
+      id: 'gid://gitlab/Project/1',
+      namespace: { __typename: 'Namespace', id: 'gid://gitlab/Group/1' },
+      duoFeaturesEnabled,
+      duoWorkflowStatusCheck: {
+        __typename: 'DuoWorkflowEnablement',
+        remoteFlowsEnabled,
+        foundationalFlowsEnabled,
+        enabledFoundationalFlows,
+      },
+    },
+  },
+});
+
+export const buildGitlabCreditsStatusResponse = ({
+  gitlabCreditsAvailable = true,
+  gitlabCreditsUnavailableReason = null,
+} = {}) => ({
+  data: { gitlabCreditsAvailable, gitlabCreditsUnavailableReason },
+});
+
+export const buildAgentPlanWidgetMock = ({
+  content = '',
+  contentHtml = '',
+  hasContent = Boolean(content),
+  aiPlanningEnabled = false,
+  readinessScore = null,
+  readinessScoreStatus = null,
+  readinessScoreFeedbackHtml = null,
+  generationStatus = null,
+  latestWorkflowId = null,
+  openQuestionsCount = null,
+  questions = null,
+  updatedAt = null,
+} = {}) => ({
+  __typename: 'WorkItemWidgetAgentPlan',
+  type: WIDGET_TYPE_WORKPLAN,
+  content,
+  contentHtml,
+  hasContent,
+  updatedAt,
+  aiPlanningEnabled,
+  readinessScore,
+  readinessScoreStatus,
+  readinessScoreFeedbackHtml,
+  generationStatus,
+  latestWorkflowId,
+  openQuestionsCount,
+  questions,
+});
+
+export const buildSoftwareFactoryResponse = ({
+  id = 'gid://gitlab/WorkItem/1',
+  softwareFactory = null,
+} = {}) => ({
+  data: {
+    workItem: {
+      __typename: 'WorkItem',
+      id,
+      features: {
+        __typename: 'WorkItemFeatures',
+        agentPlan: {
+          __typename: 'WorkItemWidgetAgentPlan',
+          type: WIDGET_TYPE_WORKPLAN,
+          softwareFactory: softwareFactory && {
+            __typename: 'WorkItemSoftwareFactory',
+            ...softwareFactory,
+          },
+        },
+      },
+    },
+  },
+});
+
+export const buildSendToSoftwareFactoryResponse = ({
+  id = 'gid://gitlab/WorkItem/1',
+  errors = [],
+} = {}) => ({
+  data: {
+    workItemSendToSoftwareFactory: {
+      __typename: 'WorkItemSendToSoftwareFactoryPayload',
+      workItem: {
+        __typename: 'WorkItem',
+        id,
+        features: {
+          __typename: 'WorkItemFeatures',
+          agentPlan: {
+            ...buildAgentPlanWidgetMock({ aiPlanningEnabled: errors.length === 0 }),
+            softwareFactory: {
+              __typename: 'WorkItemSoftwareFactory',
+              inFactory: errors.length === 0,
+            },
+          },
+          status: {
+            __typename: 'WorkItemWidgetStatus',
+            status: mockWorkItemStatus,
+          },
+        },
+      },
+      errors,
+    },
+  },
+});
 
 export const workItemObjectiveMetadataWidgetsEE = {
   HEALTH_STATUS: {
@@ -138,7 +328,7 @@ export const workItemObjectiveMetadataWidgetsEE = {
       title: 'Iteration title',
       startDate: '2023-12-19',
       dueDate: '2024-01-15',
-      webUrl: '/groups/gitlab-org/-/iterations/1',
+      webPath: '/groups/gitlab-org/-/iterations/1',
       updatedAt: new Date(),
       iterationCadence: {
         title: 'Iteration 101',
@@ -185,12 +375,13 @@ export const workItemTaskEE = {
   createdAt: '2022-08-03T12:41:54Z',
   closedAt: null,
   webUrl: '/gitlab-org/gitlab-test/-/work_items/4',
-  widgets: [
-    workItemObjectiveMetadataWidgetsEE.WEIGHT,
-    workItemObjectiveMetadataWidgetsEE.ITERATION,
-    workItemObjectiveMetadataWidgetsEE.START_AND_DUE_DATE,
-    workItemObjectiveMetadataWidgetsEE.STATUS,
-  ],
+  features: {
+    __typename: 'WorkItemFeatures',
+    weight: workItemObjectiveMetadataWidgetsEE.WEIGHT,
+    iteration: workItemObjectiveMetadataWidgetsEE.ITERATION,
+    startAndDueDate: workItemObjectiveMetadataWidgetsEE.START_AND_DUE_DATE,
+    status: workItemObjectiveMetadataWidgetsEE.STATUS,
+  },
   __typename: 'WorkItem',
 };
 
@@ -211,14 +402,15 @@ export const workItemColorWidget = {
     iconName: 'work-item-epic',
     __typename: 'WorkItemType',
   },
-  widgets: [
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    color: {
       color: '#1068bf',
       textColor: '#FFFFFF',
       type: 'COLOR',
       __typename: 'WorkItemWidgetColor',
     },
-  ],
+  },
   __typename: 'WorkItem',
 };
 
@@ -393,15 +585,9 @@ export const namespaceWorkItemsWithoutEpicSupport = {
  * re-export the mock data from the CE file while also overriding
  * anything that's EE-specific.
  */
-/* eslint-disable import/export */
-export const createWorkItemQueryResponse = (options) =>
-  applyEEWorkItemPermissions(CE.createWorkItemQueryResponse(options), true);
-
-export const createWorkItemQueryResponseWithFeatures = (widgets = []) => {
-  const base = applyEEWorkItemPermissions(
-    CE.createWorkItemQueryResponseWithFeatures(widgets),
-    true,
-  );
+/* eslint-disable import-x/export */
+export const createWorkItemQueryResponseWithFeatures = () => {
+  const base = applyEEWorkItemPermissions(CE.createWorkItemQueryResponseWithFeatures(), true);
   Object.assign(base.data.namespace.workItem.features, {
     healthStatus: {
       healthStatus: null,
@@ -421,6 +607,7 @@ export const createWorkItemQueryResponseWithFeatures = (widgets = []) => {
       updatedAt: null,
     },
     linkedItems: {
+      type: 'LINKED_ITEMS',
       blockedByCount: 0,
       blockingCount: 0,
     },
@@ -447,7 +634,7 @@ export const createWorkItemQueryResponseWithFeatures = (widgets = []) => {
 };
 
 export const workItemResponseFactory = (options) =>
-  applyEEWorkItemPermissions(CE.workItemResponseFactory(options), true);
+  addDuoSessionFieldsToNotes(applyEEWorkItemPermissions(CE.workItemResponseFactory(options), true));
 
 export const workItemByIidResponseFactory = (options) =>
   applyEEWorkItemPermissions(CE.workItemByIidResponseFactory(options), true);
@@ -457,9 +644,6 @@ export const mockMoveWorkItemMutationResponse = (config) =>
 
 export const getIssueDetailsResponse = (config) =>
   applyEEWorkItemPermissions(CE.getIssueDetailsResponse(config), true);
-
-export const linkedWorkItemResponse = (config, errors = []) =>
-  applyEEWorkItemPermissions(CE.linkedWorkItemResponse(config, errors), true);
 
 export const generateWorkItemsListWithId = (config) =>
   applyEEWorkItemPermissions(CE.generateWorkItemsListWithId(config), true);
@@ -546,7 +730,66 @@ export const workItemHierarchyNoUpdatePermissionResponse = applyEEWorkItemPermis
   CE.workItemHierarchyNoUpdatePermissionResponse,
   true,
 );
-export const mockWorkItemCommentNote = applyEEWorkItemPermissions(CE.mockWorkItemCommentNote, true);
+
+export const workItemHierarchyTreeFeaturesResponse = CE.buildFeaturesTreeResponse(
+  workItemHierarchyTreeResponse,
+);
+export const workItemHierarchyPaginatedTreeFeaturesResponse = CE.buildFeaturesTreeResponse(
+  workItemHierarchyPaginatedTreeResponse,
+);
+export const workItemHierarchyTreeEmptyFeaturesResponse = CE.buildFeaturesTreeResponse(
+  workItemHierarchyTreeEmptyResponse,
+);
+export const workItemHierarchyTreeSingleClosedItemFeaturesResponse = CE.buildFeaturesTreeResponse(
+  workItemHierarchyTreeSingleClosedItemResponse,
+);
+export const workItemHierarchyNoUpdatePermissionFeaturesResponse = CE.buildFeaturesTreeResponse(
+  workItemHierarchyNoUpdatePermissionResponse,
+);
+export const workItemHierarchyNoChildrenTreeFeaturesResponse = CE.buildFeaturesTreeResponse(
+  workItemHierarchyNoChildrenTreeResponse,
+);
+export const mockWorkItemCommentNote = {
+  ...applyEEWorkItemPermissions(CE.mockWorkItemCommentNote, true),
+  duoCreatedSession: null,
+  duoTriggeredSession: null,
+  agentPresence: null,
+  agentSessionAction: null,
+  agentSessionFailureReason: null,
+  postingUser: null,
+};
+
+export const mockWorkItemNotesResponse = addDuoSessionFieldsToNotes(CE.mockWorkItemNotesResponse);
+
+export const mockWorkItemNotesByIidResponse = addDuoSessionFieldsToNotes(
+  CE.mockWorkItemNotesByIidResponse,
+);
+
+export const mockMoreWorkItemNotesResponse = addDuoSessionFieldsToNotes(
+  CE.mockMoreWorkItemNotesResponse,
+);
+
+export const mockWorkItemNotesResponseWithComments = (...args) =>
+  addDuoSessionFieldsToNotes(CE.mockWorkItemNotesResponseWithComments(...args));
+
+export const createWorkItemNoteResponse = (...args) =>
+  addDuoSessionFieldsToNotes(CE.createWorkItemNoteResponse(...args));
+
+export const mockToggleResolveDiscussionResponse = addDuoSessionFieldsToNotes(
+  CE.mockToggleResolveDiscussionResponse,
+);
+
+export const workItemNotesCreateSubscriptionResponse = addDuoSessionFieldsToNotes(
+  CE.workItemNotesCreateSubscriptionResponse,
+);
+
+export const workItemNotesUpdateSubscriptionResponse = addDuoSessionFieldsToNotes(
+  CE.workItemNotesUpdateSubscriptionResponse,
+);
+
+export const workItemNotesWithSystemNotesWithChangedDescription = addDuoSessionFieldsToNotes(
+  CE.workItemNotesWithSystemNotesWithChangedDescription,
+);
 
 export const updateWorkItemMutationResponse = applyEEWorkItemPermissions(
   CE.updateWorkItemMutationResponse,
@@ -560,32 +803,8 @@ export const mockBlockedByOpenAndClosedLinkedItems = applyEEWorkItemPermissions(
   true,
 );
 
-export const workItemBlockedByLinkedItemsResponse = applyEEWorkItemPermissions(
-  CE.workItemBlockedByLinkedItemsResponse,
-  true,
-);
-
-export const workItemsClosedAndOpenLinkedItemsResponse = applyEEWorkItemPermissions(
-  CE.workItemsClosedAndOpenLinkedItemsResponse,
-  true,
-);
-
-export const workItemNoBlockedByLinkedItemsResponse = applyEEWorkItemPermissions(
-  CE.workItemNoBlockedByLinkedItemsResponse,
-  true,
-);
-
-export const mockOpenChildrenCount = applyEEWorkItemPermissions(CE.mockOpenChildrenCount, true);
-
-export const mockNoOpenChildrenCount = applyEEWorkItemPermissions(CE.mockNoOpenChildrenCount, true);
-
 export const convertWorkItemMutationResponse = applyEEWorkItemPermissions(
   CE.convertWorkItemMutationResponse,
-  true,
-);
-
-export const updateWorkItemNotificationsMutationResponse = applyEEWorkItemPermissions(
-  CE.updateWorkItemNotificationsMutationResponse,
   true,
 );
 
@@ -607,43 +826,7 @@ export const mockRolledUpHealthStatus = [
   },
 ];
 
-export const workItemChangeTypeWidgets = {
-  ITERATION: {
-    type: 'ITERATION',
-    iteration: {
-      id: 'gid://gitlab/Iteration/86312',
-      __typename: 'Iteration',
-    },
-    __typename: 'WorkItemWidgetIteration',
-  },
-  WEIGHT: {
-    type: 'WEIGHT',
-    weight: 1,
-    __typename: 'WorkItemWidgetWeight',
-  },
-  PROGRESS: {
-    type: 'PROGRESS',
-    progress: 33,
-    updatedAt: '2024-12-05T16:24:56Z',
-    __typename: 'WorkItemWidgetProgress',
-  },
-  MILESTONE: {
-    type: 'MILESTONE',
-    __typename: 'WorkItemWidgetMilestone',
-    milestone: {
-      __typename: 'Milestone',
-      id: 'gid://gitlab/Milestone/30',
-      title: 'v4.0',
-      state: 'active',
-      expired: false,
-      startDate: '2022-10-17',
-      dueDate: '2022-10-24',
-      webPath: '123',
-      projectMilestone: true,
-    },
-  },
-};
-/* eslint-enable import/export */
+/* eslint-enable import-x/export */
 
 const relatedVulnerabilitiesNodes = [
   {
@@ -651,7 +834,7 @@ const relatedVulnerabilitiesNodes = [
     state: 'DETECTED',
     severity: 'MEDIUM',
     name: "Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')",
-    webUrl: '/vulnerabilities/727',
+    vulnerabilityPath: '/group/project/-/security/vulnerabilities/727',
     __typename: 'Vulnerability',
   },
   {
@@ -659,7 +842,7 @@ const relatedVulnerabilitiesNodes = [
     state: 'CONFIRMED',
     severity: 'INFO',
     name: 'Loop with Unreachable Exit Condition (Infinite Loop)',
-    webUrl: '/vulnerabilities/688',
+    vulnerabilityPath: '/group/project/-/security/vulnerabilities/688',
     __typename: 'Vulnerability',
   },
 ];
@@ -667,7 +850,6 @@ const relatedVulnerabilitiesNodes = [
 export const getVulnerabilitiesWidgetResponse = (
   nodes = relatedVulnerabilitiesNodes,
   hasNextPage = false,
-  useFeatures = false,
 ) => {
   const vulnerabilitiesWidget = {
     type: 'VULNERABILITIES',
@@ -699,22 +881,12 @@ export const getVulnerabilitiesWidgetResponse = (
             __typename: 'Project',
             id: '1',
           },
-          widgets: useFeatures ? null : [vulnerabilitiesWidget],
-          features: useFeatures
-            ? { __typename: 'WorkItemFeatures', vulnerabilities: vulnerabilitiesWidget }
-            : null,
+          features: { __typename: 'WorkItemFeatures', vulnerabilities: vulnerabilitiesWidget },
         },
       },
     },
   };
 };
-
-export const vulnerabilitiesWidgetResponse = getVulnerabilitiesWidgetResponse();
-export const emptyVulnerabilitiesWidgetResponse = getVulnerabilitiesWidgetResponse([]);
-export const paginatedVulnerabilitiesWidgetResponse = getVulnerabilitiesWidgetResponse(
-  relatedVulnerabilitiesNodes,
-  true,
-);
 
 export const savedViewFiltersObject = {
   state: 'opened',
@@ -737,12 +909,12 @@ export const savedViewFiltersObject = {
   includeDescendants: true,
   healthStatusFilter: 'on_track',
   weight: '1',
-  types: ['issue'],
+  workItemTypeIds: ['1'],
   not: {
     myReactionEmoji: 'smile',
     healthStatusFilter: ['on_track'],
     weight: '1',
-    types: ['epic', 'issue'],
+    workItemTypeIds: ['5', '1'],
     assigneeUsernames: ['root'],
     authorUsername: ['root'],
     iterationId: ['1'],
@@ -791,69 +963,70 @@ export const savedViewFilterTokens = [
   {
     type: 'closed',
     value: {
-      data: '2025-01-01T00:00:00.000+00:00',
+      data: '2025-01-01',
       operator: '<',
     },
   },
   {
     type: 'closed',
     value: {
-      data: '2025-01-01T00:00:00.000+00:00',
+      data: '2025-01-01',
       operator: '≥',
     },
   },
   {
     type: 'due-date',
     value: {
-      data: '2025-01-01T00:00:00.000+00:00',
+      data: '2025-01-01',
       operator: '<',
     },
   },
   {
     type: 'due-date',
     value: {
-      data: '2025-01-01T00:00:00.000+00:00',
+      data: '2025-01-01',
       operator: '≥',
     },
   },
   {
     type: 'created',
     value: {
-      data: '2025-01-01T00:00:00.000+00:00',
+      data: '2025-01-01',
       operator: '<',
     },
   },
   {
     type: 'created',
     value: {
-      data: '2025-01-01T00:00:00.000+00:00',
+      data: '2025-01-01',
       operator: '≥',
     },
   },
   {
     type: 'updated',
     value: {
-      data: '2025-01-01T00:00:00.000+00:00',
+      data: '2025-01-01',
       operator: '<',
     },
   },
   {
     type: 'updated',
     value: {
-      data: '2025-01-01T00:00:00.000+00:00',
+      data: '2025-01-01',
       operator: '≥',
     },
   },
   { type: 'health', value: { data: 'onTrack', operator: '=' } },
   { type: 'weight', value: { data: '1', operator: '=' } },
-  { type: 'type', value: { data: 'ISSUE', operator: '=' } },
+  { type: 'type', value: { data: '1', operator: '=' } },
   { type: 'my-reaction', value: { data: 'smile', operator: '!=' } },
   { type: 'health', value: { data: 'onTrack', operator: '!=' } },
   { type: 'weight', value: { data: '1', operator: '!=' } },
-  { type: 'type', value: { data: ['EPIC', 'ISSUE'], operator: '!=' } },
-  { type: 'assignee', value: { data: ['root'], operator: '!=' } },
-  { type: 'author', value: { data: ['root'], operator: '!=' } },
-  { type: 'iteration', value: { data: ['1'], operator: '!=' } },
+  { type: 'type', value: { data: '5', operator: '!=' } },
+  { type: 'type', value: { data: '1', operator: '!=' } },
+  { type: 'assignee', value: { data: 'root', operator: '!=' } },
+  { type: 'author', value: { data: 'root', operator: '!=' } },
+  { type: 'iteration', value: { data: '1', operator: '!=' } },
   { type: 'assignee', value: { data: 'root', operator: '=' } },
   { type: 'assignee', value: { data: ['root'], operator: '||' } },
   { type: 'author', value: { data: ['root'], operator: '||' } },

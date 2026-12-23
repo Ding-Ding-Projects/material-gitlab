@@ -83,6 +83,17 @@ RSpec.describe RuboCop::Cop::Migration::BackgroundMigrationMissingActiveConcern,
       end
     end
 
+    context 'when scope_to is used inside prepended block outside of a module' do
+      it 'registers an offense' do
+        expect_offense(<<~RUBY)
+          prepended do
+            scope_to -> (relation) { relation }
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Extend `ActiveSupport::Concern` [...]
+          end
+        RUBY
+      end
+    end
+
     context 'when body uses numbered block parameters' do
       it 'does not register an offense' do
         expect_no_offenses(<<~RUBY)

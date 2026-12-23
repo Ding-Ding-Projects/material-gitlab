@@ -57,34 +57,49 @@ describe('InlineBlamePopover', () => {
     expect(observe).toHaveBeenCalledWith(targetElement);
   });
 
-  it('hides the popover when the target leaves the viewport', async () => {
-    createComponent();
+  describe('when the target leaves the viewport', () => {
+    beforeEach(async () => {
+      createComponent();
+      intersectionObserverCallback([{ isIntersecting: false }]);
+      await nextTick();
+    });
 
-    intersectionObserverCallback([{ isIntersecting: false }]);
-    await nextTick();
-
-    expect(findPopover().props('show')).toBe(false);
+    it('hides the popover', () => {
+      expect(findPopover().props('show')).toBe(false);
+    });
   });
 
-  it('emits `dismiss` when the popover close button is clicked', () => {
-    createComponent();
-    findPopover().vm.$emit('close-button-clicked');
+  describe('when the popover close button is clicked', () => {
+    beforeEach(() => {
+      createComponent();
+      findPopover().vm.$emit('close-button-clicked');
+    });
 
-    expect(wrapper.emitted('dismiss')).toEqual([[]]);
+    it('emits `dismiss`', () => {
+      expect(wrapper.emitted('dismiss')).toEqual([[]]);
+    });
   });
 
-  it('emits `dismiss` when the target element is clicked', () => {
-    createComponent();
-    targetElement.dispatchEvent(new MouseEvent('click'));
+  describe('when the target element is clicked', () => {
+    beforeEach(() => {
+      createComponent();
+      targetElement.dispatchEvent(new MouseEvent('click'));
+    });
 
-    expect(wrapper.emitted('dismiss')).toEqual([[]]);
+    it('emits `dismiss`', () => {
+      expect(wrapper.emitted('dismiss')).toEqual([[]]);
+    });
   });
 
-  it('does not throw when IntersectionObserver is unavailable', () => {
-    window.IntersectionObserver = undefined;
+  describe('when IntersectionObserver is unavailable', () => {
+    beforeEach(() => {
+      window.IntersectionObserver = undefined;
+    });
 
-    expect(() => createComponent()).not.toThrow();
-    expect(findPopover().props('show')).toBe(true);
+    it('does not throw', () => {
+      expect(() => createComponent()).not.toThrow();
+      expect(findPopover().props('show')).toBe(true);
+    });
   });
 
   describe('repositioning on container resize', () => {

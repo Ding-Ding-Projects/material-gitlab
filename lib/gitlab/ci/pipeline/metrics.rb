@@ -144,6 +144,14 @@ module Gitlab
           Gitlab::Metrics.counter(name, comment, labels)
         end
 
+        def self.component_bundle_resolutions_counter
+          name = :gitlab_ci_component_bundle_resolutions_total
+          comment = 'Count of GitLab-maintained component includes by how they resolved against the bundle'
+          labels = { result: nil, ref_kind: nil }
+
+          Gitlab::Metrics.counter(name, comment, labels)
+        end
+
         def ci_minutes_exceeded_builds_counter
           name = :ci_minutes_exceeded_builds_counter
           comment = 'Count of builds dropped due to compute minutes exceeded'

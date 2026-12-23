@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: スターStar付きプロジェクトを管理するためのAPIエンドポイント。これには、Star付きプロジェクトの一覧表示、プロジェクトをStarしたユーザーの一覧表示、およびプロジェクトのStar付けまたはスター解除が含まれます。
 title: プロジェクトのStar付けAPI
 ---
@@ -16,7 +16,7 @@ title: プロジェクトのStar付けAPI
 GET /users/:user_id/starred_projects
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                     | 型     | 必須 | 説明 |
 |:------------------------------|:---------|:---------|:------------|
@@ -278,7 +278,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/starrers
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -329,7 +329,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/star
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -442,7 +442,7 @@ curl --request POST \
 POST /projects/:id/unstar
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|

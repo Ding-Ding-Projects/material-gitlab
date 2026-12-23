@@ -7,8 +7,6 @@ export const BTN_DOWNLOAD_TITLE = __('Download');
 export const BTN_DOWNLOAD_AS_MARKDOWN_TITLE = s__('BlobViewer|Download as Markdown');
 export const BTN_DOWNLOAD_AS_PDF_TITLE = __('Print as PDF');
 
-export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mkd', 'mkdn', 'mdown', 'rmd'];
-
 export const SIMPLE_BLOB_VIEWER = 'simple';
 export const SIMPLE_BLOB_VIEWER_TITLE = __('Display source');
 export const SIMPLE_BLOB_VIEWER_LABEL = __('Code');
@@ -22,6 +20,9 @@ export const BLAME_TITLE = __('Display blame info');
 
 export const BLOB_RENDER_EVENT_LOAD = 'force-content-fetch';
 export const BLOB_RENDER_EVENT_SHOW_SOURCE = 'force-switch-viewer';
+
+// Match the repository blob viewer's HLJS_MAX_SIZE to limit browser rendering cost.
+export const SNIPPET_EXPAND_MAX_SIZE = 2000000;
 
 export const BLOB_RENDER_ERRORS = {
   REASONS: {

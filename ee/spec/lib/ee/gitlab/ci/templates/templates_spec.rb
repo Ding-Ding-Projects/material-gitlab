@@ -4,17 +4,17 @@ require 'spec_helper'
 
 RSpec.describe "CI YML Templates", feature_category: :pipeline_composition do
   using RSpec::Parameterized::TableSyntax
-  subject { Gitlab::Ci::YamlProcessor.new(content).execute }
+  subject(:result) { Gitlab::Ci::YamlProcessor.new(content).execute }
 
   let(:all_templates) { Gitlab::Template::GitlabCiYmlTemplate.all.map(&:full_name) }
 
   shared_examples 'require default stages to be included' do
     it 'require default stages to be included' do
-      expect(subject.stages).to include(*Gitlab::Ci::Config::Entry::Stages.default)
+      expect(result.stages).to include(*Gitlab::Ci::Config::Entry::Stages.default)
     end
   end
 
-  context 'that support autodevops' do
+  context 'with templates that support autodevops' do
     exceptions = [
       'Diffblue-Cover.gitlab-ci.yml',        # no auto-devops
       'Security/DAST.gitlab-ci.yml',         # DAST stage is defined inside AutoDevops yml
@@ -41,14 +41,14 @@ RSpec.describe "CI YML Templates", feature_category: :pipeline_composition do
       end
 
       it 'are valid with default stages' do
-        expect(subject).to be_valid
+        expect(result).to be_valid
       end
 
       include_examples 'require default stages to be included'
     end
   end
 
-  context 'that do not support autodevops' do
+  context 'with templates that do not support autodevops' do
     context 'when DAST API template' do
       # The DAST API template purposly excludes a stages
       # definition.

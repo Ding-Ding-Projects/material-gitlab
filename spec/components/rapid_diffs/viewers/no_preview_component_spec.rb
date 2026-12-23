@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, type: :component, feature_category: :code_review_workflow do
+RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, feature_category: :code_review_workflow do
   let_it_be_with_reload(:diff_file) { build(:diff_file) }
   let(:instance) { described_class.new(diff_file: diff_file) }
   let(:virtual_rendering_params) { instance.virtual_rendering_params }
@@ -28,7 +28,7 @@ RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, type: :component, featur
       it 'shows empty file added message' do
         render_component
         expect(page).to have_text('Empty file added.')
-        expect(page).not_to have_link("View file")
+        expect(page).to have_no_link("View file")
       end
 
       it 'does not include virtual rendering params' do
@@ -44,7 +44,7 @@ RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, type: :component, featur
       it 'shows empty file deleted message' do
         render_component
         expect(page).to have_text('Empty file deleted.')
-        expect(page).not_to have_link("View file")
+        expect(page).to have_no_link("View file")
       end
 
       it 'does not include virtual rendering params' do
@@ -135,6 +135,32 @@ RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, type: :component, featur
   end
 
   describe 'no preview reason' do
+    context 'when the external diff is missing' do
+      before do
+        allow(diff_file).to receive(:external_diff_missing?).and_return(true)
+      end
+
+      it 'shows the missing diff message with the warning style', :aggregate_failures do
+        render_component
+        expect(page).to have_text("The stored diff for this file could not be read.")
+        expect(page).to have_css('.rd-no-preview-important')
+      end
+
+      it 'does not show the missing diff message for a binary file', :aggregate_failures do
+        allow(diff_file).to receive(:text?).and_return(false)
+        render_component
+        expect(page).to have_no_text("The stored diff for this file could not be read.")
+        expect(page).to have_no_css('.rd-no-preview-important')
+      end
+
+      it 'keeps the LFS message for a file stored in LFS', :aggregate_failures do
+        allow(diff_file).to receive(:stored_externally?).and_return(true)
+        render_component
+        expect(page).to have_no_text("The stored diff for this file could not be read.")
+        expect(page).to have_text("File stored in LFS")
+      end
+    end
+
     context 'when file is too large' do
       before do
         allow(diff_file).to receive(:too_large?).and_return(true)
@@ -186,6 +212,63 @@ RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, type: :component, featur
         expect(page).to have_css('code', text: '.gitattributes')
         expect(page).to have_link('Learn more.', href: /collapse-generated-files/)
         verify_virtual_rendering_params
+      end
+
+      context 'when the file is also stored in LFS' do
+        before do
+          allow(diff_file).to receive(:stored_externally?).and_return(true)
+        end
+
+        it 'shows the generated file message instead of the LFS message', :aggregate_failures do
+          render_component
+          expect(page).to have_text('Generated files are collapsed by default.')
+          expect(page).to have_no_text('File stored in LFS.')
+          verify_virtual_rendering_params
+        end
+      end
+    end
+
+    context 'when a deleted file is collapsed for being deleted' do
+      before do
+        allow(diff_file).to receive_messages(collapsed?: true, deleted_file?: true, collapsed_for_deletion?: true)
+      end
+
+      it 'gives the deletion as the only reason', :aggregate_failures do
+        render_component
+        expect(page).to have_text('File deleted.')
+        expect(page).to have_no_text('Preview size limit exceeded, changes collapsed.')
+        expect(page).to have_button('Show changes')
+        verify_virtual_rendering_params
+      end
+
+      it 'does not use the warning style' do
+        render_component
+        expect(page).to have_css('.rd-no-preview')
+        expect(page).to have_no_css('.rd-no-preview-important')
+      end
+
+      context 'when the file is also generated' do
+        before do
+          allow(diff_file).to receive(:generated?).and_return(true)
+        end
+
+        it 'shows the generated file message with the warning style', :aggregate_failures do
+          render_component
+          expect(page).to have_text('Generated files are collapsed by default.')
+          expect(page).to have_css('.rd-no-preview-important')
+        end
+      end
+    end
+
+    context 'when a deleted file is collapsed for another reason' do
+      before do
+        allow(diff_file).to receive_messages(collapsed?: true, deleted_file?: true, collapsed_for_deletion?: false)
+      end
+
+      it 'shows the size limit message with the warning style', :aggregate_failures do
+        render_component
+        expect(page).to have_text('Preview size limit exceeded, changes collapsed.')
+        expect(page).to have_css('.rd-no-preview-important')
       end
     end
 
@@ -306,6 +389,19 @@ RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, type: :component, featur
             verify_virtual_rendering_params
           end
         end
+
+        context 'when the external diff is missing' do
+          before do
+            allow(diff_file).to receive(:external_diff_missing?).and_return(true)
+          end
+
+          it 'shows view file links instead of the preview button', :aggregate_failures do
+            render_component
+            expect(page).to have_no_button("Show changes")
+            expect(page).to have_link("View original file")
+            expect(page).to have_link("View changed file")
+          end
+        end
       end
 
       context 'when diff is whitespace only' do
@@ -324,6 +420,96 @@ RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, type: :component, featur
     context 'when file is not previewable' do
       before do
         allow(diff_file).to receive(:diffable_text?).and_return(false)
+      end
+
+      context 'with an image collapsed because it is generated' do
+        before do
+          allow(diff_file).to receive_messages(
+            collapsed?: true, generated?: true, too_large?: false, image_diff?: true, content_changed?: true
+          )
+        end
+
+        it 'shows preview button' do
+          render_component
+          expect(page).to have_button("Show changes")
+          expect(page).to have_no_link("View changed file")
+          verify_virtual_rendering_params
+        end
+
+        context 'when the image is only renamed' do
+          before do
+            allow(diff_file).to receive_messages(content_changed?: false, new_file?: false, deleted_file?: false)
+          end
+
+          it 'shows view file link' do
+            render_component
+            expect(page).to have_no_button("Show changes")
+            expect(page).to have_link("View file")
+            verify_virtual_rendering_params
+          end
+        end
+
+        context 'when the image is added' do
+          before do
+            allow(diff_file).to receive_messages(content_changed?: false, new_file?: true)
+          end
+
+          it 'shows preview button' do
+            render_component
+            expect(page).to have_button("Show changes")
+            verify_virtual_rendering_params
+          end
+        end
+
+        context 'when the image is deleted' do
+          before do
+            allow(diff_file).to receive_messages(content_changed?: false, deleted_file?: true)
+          end
+
+          it 'shows preview button' do
+            render_component
+            expect(page).to have_button("Show changes")
+            verify_virtual_rendering_params
+          end
+        end
+
+        context 'when the image is too large' do
+          before do
+            allow(diff_file).to receive(:too_large?).and_return(true)
+          end
+
+          it 'shows view file links' do
+            render_component
+            expect(page).to have_no_button("Show changes")
+            expect(page).to have_link("View changed file")
+            verify_virtual_rendering_params
+          end
+        end
+
+        context 'when the file is not an image' do
+          before do
+            allow(diff_file).to receive(:image_diff?).and_return(false)
+          end
+
+          it 'shows view file links' do
+            render_component
+            expect(page).to have_no_button("Show changes")
+            expect(page).to have_link("View changed file")
+            verify_virtual_rendering_params
+          end
+        end
+
+        context 'when the image is stored in LFS' do
+          before do
+            allow(diff_file).to receive(:stored_externally?).and_return(true)
+          end
+
+          it 'shows preview button' do
+            render_component
+            expect(page).to have_button("Show changes")
+            verify_virtual_rendering_params
+          end
+        end
       end
 
       context 'with a deleted file' do
@@ -376,6 +562,21 @@ RSpec.describe RapidDiffs::Viewers::NoPreviewComponent, type: :component, featur
           include_examples 'view file'
         end
       end
+    end
+  end
+
+  describe 'when the file path contains traversal segments' do
+    before do
+      allow(diff_file).to receive_messages(
+        diffable_text?: true, collapsed?: true, too_large?: true, path_traversal?: true
+      )
+    end
+
+    it 'emits no blob URL for either side' do
+      render_component
+
+      expect(page).to have_no_link("View original file")
+      expect(page).to have_no_link("View changed file")
     end
   end
 

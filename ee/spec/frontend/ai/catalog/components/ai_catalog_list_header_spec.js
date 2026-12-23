@@ -30,9 +30,10 @@ describe('AiCatalogListHeader', () => {
   const findLinkToDashboardModal = () => wrapper.findComponent(LinkToDashboardModal);
   const findNavTabs = () => wrapper.findComponent(AiCatalogNavTabs);
   const findNavActions = () => wrapper.findComponent(AiCatalogNavActions);
+  const findAllNavActions = () => wrapper.findAllComponents(AiCatalogNavActions);
   const findLegalDisclaimer = () => wrapper.findByTestId('legal-disclaimer');
 
-  const createComponent = ({ props = {}, provide = {}, stubs = {} } = {}) => {
+  const createComponent = ({ props = {}, provide = {}, stubs = {}, slots = {} } = {}) => {
     wrapper = shallowMountExtended(AiCatalogListHeader, {
       propsData: {
         ...props,
@@ -47,6 +48,7 @@ describe('AiCatalogListHeader', () => {
         GlModal: createMockDirective('gl-modal'),
       },
       stubs,
+      slots,
     });
   };
 
@@ -62,28 +64,26 @@ describe('AiCatalogListHeader', () => {
     });
 
     describe('experiment badge visibility based on isExperiment prop', () => {
-      it('should display experiment badge when isExperiment is true', () => {
-        createComponent({ props: { isExperiment: true } });
+      describe('when isExperiment is true', () => {
+        beforeEach(() => {
+          createComponent({ props: { isExperiment: true } });
+        });
 
-        expect(findExperimentBadge().exists()).toBe(true);
-        expect(findExperimentBadge().props('type')).toBe('experiment');
+        it('should display experiment badge', () => {
+          expect(findExperimentBadge().exists()).toBe(true);
+          expect(findExperimentBadge().props('type')).toBe('experiment');
+        });
       });
 
-      it('should display no badge when isExperiment is false', () => {
-        createComponent({ props: { isExperiment: false } });
+      describe('when isExperiment is false', () => {
+        beforeEach(() => {
+          createComponent({ props: { isExperiment: false } });
+        });
 
-        expect(findExperimentBadge().exists()).toBe(false);
+        it('should display no badge', () => {
+          expect(findExperimentBadge().exists()).toBe(false);
+        });
       });
-    });
-
-    it('renders AiCatalogNavTabs component', () => {
-      createComponent();
-      expect(findNavTabs().exists()).toBe(true);
-    });
-
-    it('renders AiCatalogNavActions component', () => {
-      createComponent();
-      expect(findNavActions().exists()).toBe(true);
     });
   });
 
@@ -189,81 +189,77 @@ describe('AiCatalogListHeader', () => {
     });
   });
 
-  describe('when isGlobalNamespace is false', () => {
-    describe('template', () => {
+  describe('nav tabs', () => {
+    describe('when isGlobalNamespace is true', () => {
       beforeEach(() => {
-        createComponent({
-          provide: {
-            isGlobalNamespace: false,
-          },
-        });
+        createComponent({ provide: { isGlobalNamespace: true } });
       });
 
-      it('does not render AiCatalogNavTabs component', () => {
+      it('are rendered', () => {
+        expect(findNavTabs().exists()).toBe(true);
+      });
+    });
+
+    describe('when isGlobalNamespace is false', () => {
+      beforeEach(() => {
+        createComponent({ provide: { isGlobalNamespace: false } });
+      });
+
+      it('are not rendered', () => {
         expect(findNavTabs().exists()).toBe(false);
       });
-
-      it('renders AiCatalogNavActions component in actions slot', () => {
-        expect(findNavActions().exists()).toBe(true);
-      });
-    });
-
-    it('passes canAdmin prop to nav actions', () => {
-      createComponent({
-        provide: { isGlobalNamespace: false },
-        props: { canAdmin: true },
-      });
-
-      expect(findNavActions().props('canAdmin')).toBe(true);
-    });
-
-    it('passes newButtonVariant prop to nav actions', () => {
-      createComponent({
-        provide: { isGlobalNamespace: false },
-        props: { newButtonVariant: 'confirm' },
-      });
-
-      expect(findNavActions().props('newButtonVariant')).toBe('confirm');
-    });
-
-    it('renders slot content in nav actions', () => {
-      wrapper = shallowMountExtended(AiCatalogListHeader, {
-        propsData: {},
-        provide: {
-          isGlobalNamespace: false,
-        },
-        slots: {
-          'nav-actions': '<div data-testid="custom-nav-content">Custom Content</div>',
-        },
-      });
-
-      expect(wrapper.findByTestId('custom-nav-content').exists()).toBe(true);
     });
   });
 
-  describe('when isGlobalNamespace is true', () => {
-    beforeEach(() => {
-      createComponent({
-        provide: {
-          isGlobalNamespace: true,
-        },
+  describe.each([true, false])('nav actions when isGlobalNamespace is %s', (isGlobalNamespace) => {
+    const provide = { isGlobalNamespace };
+
+    describe('default', () => {
+      beforeEach(() => {
+        createComponent({ provide });
+      });
+
+      it('renders a single instance, in the page heading actions', () => {
+        expect(findAllNavActions()).toHaveLength(1);
+        expect(findHeaderActions().findComponent(AiCatalogNavActions).exists()).toBe(true);
+      });
+
+      it('does not grant admin or create permissions', () => {
+        expect(findNavActions().props()).toMatchObject({
+          canAdmin: false,
+          canCreate: false,
+        });
       });
     });
 
-    it('renders AiCatalogNavTabs component', () => {
-      expect(findNavTabs().exists()).toBe(true);
+    describe('when permission and variant props are set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide,
+          props: { canAdmin: true, canCreate: true, newButtonVariant: 'confirm' },
+        });
+      });
+
+      it('passes them through', () => {
+        expect(findNavActions().props()).toMatchObject({
+          canAdmin: true,
+          canCreate: true,
+          newButtonVariant: 'confirm',
+        });
+      });
     });
 
-    it('renders AiCatalogNavActions component with canAdmin true', () => {
-      const navActions = findNavActions();
-      expect(navActions.exists()).toBe(true);
-      expect(navActions.props('canAdmin')).toBe(true);
-    });
+    describe('when nav-actions slot content is provided', () => {
+      beforeEach(() => {
+        createComponent({
+          provide,
+          slots: { 'nav-actions': '<div data-testid="custom-nav-content">Custom Content</div>' },
+        });
+      });
 
-    it('does not render nav actions in page heading actions slot', () => {
-      // When isGlobalNamespace is true, nav actions are rendered in a separate div, not in the page heading actions
-      const pageHeading = findPageHeading();
-      expect(pageHeading.exists()).toBe(true);
+      it('renders the slot content', () => {
+        expect(wrapper.findByTestId('custom-nav-content').exists()).toBe(true);
+      });
     });
   });
 
@@ -281,45 +277,61 @@ describe('AiCatalogListHeader', () => {
   });
 
   describe('legal disclaimer', () => {
-    it('is rendered when showLegalDisclaimer is true', () => {
-      createComponent({ provide: { showLegalDisclaimer: true } });
+    describe('when showLegalDisclaimer is true', () => {
+      beforeEach(() => {
+        createComponent({ provide: { showLegalDisclaimer: true } });
+      });
 
-      expect(findLegalDisclaimer().exists()).toBe(true);
-      expect(findLegalDisclaimer().text()).toContain('This catalog contains third-party content');
+      it('is rendered', () => {
+        expect(findLegalDisclaimer().exists()).toBe(true);
+        expect(findLegalDisclaimer().text()).toContain('This catalog contains third-party content');
+      });
     });
 
-    it('is not rendered when showLegalDisclaimer is false', () => {
-      createComponent({ provide: { showLegalDisclaimer: false } });
+    describe('when showLegalDisclaimer is false', () => {
+      beforeEach(() => {
+        createComponent({ provide: { showLegalDisclaimer: false } });
+      });
 
-      expect(findLegalDisclaimer().exists()).toBe(false);
+      it('is not rendered', () => {
+        expect(findLegalDisclaimer().exists()).toBe(false);
+      });
     });
   });
 
   describe('actions container spacing', () => {
-    it.each`
+    describe.each`
       isGlobalNamespace | canAdmin | aiImpactDashboardEnabled
       ${true}           | ${true}  | ${true}
       ${false}          | ${true}  | ${false}
       ${false}          | ${false} | ${true}
     `(
-      'does not apply gap spacing when isGlobalNamespace=$isGlobalNamespace, canAdmin=$canAdmin and aiImpactDashboardEnabled=$aiImpactDashboardEnabled',
+      'when isGlobalNamespace=$isGlobalNamespace, canAdmin=$canAdmin and aiImpactDashboardEnabled=$aiImpactDashboardEnabled',
       ({ isGlobalNamespace, canAdmin, aiImpactDashboardEnabled }) => {
-        createComponent({
-          provide: { isGlobalNamespace, aiImpactDashboardEnabled },
-          props: { canAdmin },
+        beforeEach(() => {
+          createComponent({
+            provide: { isGlobalNamespace, aiImpactDashboardEnabled },
+            props: { canAdmin },
+          });
         });
 
-        expect(findHeaderActions().classes()).not.toContain('gl-gap-5');
+        it('does not apply gap spacing', () => {
+          expect(findHeaderActions().classes()).not.toContain('gl-gap-5');
+        });
       },
     );
 
-    it('applies gap spacing when isGlobalNamespace=false, canAdmin=true and aiImpactDashboardEnabled=true', () => {
-      createComponent({
-        provide: { isGlobalNamespace: false, aiImpactDashboardEnabled: true },
-        props: { canAdmin: true },
+    describe('when isGlobalNamespace=false, canAdmin=true and aiImpactDashboardEnabled=true', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { isGlobalNamespace: false, aiImpactDashboardEnabled: true },
+          props: { canAdmin: true },
+        });
       });
 
-      expect(findHeaderActions().classes()).toContain('gl-gap-5');
+      it('applies gap spacing', () => {
+        expect(findHeaderActions().classes()).toContain('gl-gap-5');
+      });
     });
   });
 });

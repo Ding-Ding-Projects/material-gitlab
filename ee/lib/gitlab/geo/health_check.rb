@@ -5,42 +5,37 @@ module Gitlab
     class HealthCheck
       include Gitlab::Utils::StrongMemoize
 
+      # The replication API, backed by the transport in use. External callers keep these names.
+      delegate :enabled?, :working?, :status_fields, to: :replication, prefix: true
+      delegate :lag_seconds, to: :replication, prefix: :db_replication
+
       def perform_checks
         return '' unless Gitlab::Geo.secondary?
         return 'Geo database configuration file is missing.' unless Gitlab::Geo.geo_database_configured?
         return 'An existing tracking database cannot be reused.' if reusing_existing_tracking_database?
-        return 'Geo node has a database that is writable which is an indication it is not configured for replication with the primary node.' unless ApplicationRecord.database.recovery? || Gitlab::Geo.postgresql_replication_agnostic_enabled?
-        return 'Geo node does not appear to be replicating the database from the primary node.' if Feature.disabled?(:geo_postgresql_replication_agnostic, :instance) && replication_enabled? && !replication_working?
-        return "Geo database version (#{database_version}) does not match latest migration (#{migration_version}).\nYou may have to run `gitlab-rake db:migrate:geo` as root on the secondary." unless database_migration_version_match?
 
-        return "Databases with pending migrations: #{pending_migration_databases.join(', ')}.\nYou may have to run `gitlab-rake db:migrate` on the secondary." if logical_replication_mode? && pending_migration_databases.any?
+        unless ApplicationRecord.database.recovery? || Gitlab::Geo.postgresql_replication_agnostic_enabled?
+          return 'Geo node has a database that is writable which is an indication it is not configured for replication with the primary node.'
+        end
+
+        replication_problems = replication.problems
+        return replication_problems.join("\n") if replication_problems.any?
+
+        unless database_migration_version_match?
+          return "Geo database version (#{database_version}) does not match latest migration (#{migration_version}).\nYou may have to run `gitlab-rake db:migrate:geo` as root on the secondary."
+        end
 
         ''
       rescue StandardError => e
         e.message
       end
 
-      def db_replication_lag_seconds
-        # Geo currently only replicates the primary database (not the ci database)
-        # Obtain the replication lag in seconds
-        # If replication is disabled return nil
-        return unless replication_enabled?
-
-        ApplicationRecord.connection
-          .execute(db_replication_lag_seconds_query)
-          .first
-          .fetch('replication_lag').to_i
+      # @return [Logical, Streaming] Logical for a writable secondary database with the flag on. A database in
+      #   recovery is a standby, so it gets the streaming checks, flag or not.
+      def replication
+        logical_replication_mode? ? Logical.new(self) : Streaming.new
       end
-
-      def replication_enabled?
-        streaming_replication_enabled? || archive_recovery_replication_enabled?
-      end
-
-      def replication_working?
-        return streaming_replication_active? if streaming_replication_enabled?
-
-        some_replication_active?
-      end
+      strong_memoize_attr :replication
 
       def reusing_existing_tracking_database?
         return false unless ::Geo::EventLogState.exists?
@@ -50,13 +45,18 @@ module Gitlab
       end
 
       def logical_replication_mode?
-        Gitlab::Geo.postgresql_replication_agnostic_enabled? && !ApplicationRecord.database.recovery?
+        Gitlab::Geo::LogicalReplication.in_use?
       end
+      strong_memoize_attr :logical_replication_mode?
 
       def pending_migration_databases
         @pending_migration_databases ||= Gitlab::Database.database_base_models.keys.map(&:to_sym).reject do |db|
           replicated_database_migration_match?(db)
         end
+      end
+
+      def tracking_database_needs_migration?
+        ::Geo::TrackingBase.connection.pool.migration_context.needs_migration?
       end
 
       private
@@ -68,26 +68,14 @@ module Gitlab
         !connection_pool.migration_context.needs_migration?
       end
 
-      def db_replication_lag_seconds_query
-        <<-SQL.squish
-          SELECT CASE
-            WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn()
-              THEN 0
-            ELSE
-              EXTRACT (EPOCH FROM now() - pg_last_xact_replay_timestamp())::INTEGER
-            END
-            AS replication_lag
-        SQL
-      end
-
       def db_migrate_path
         # Lazy initialisation so Rails.root will be defined
-        @db_migrate_path ||= File.join(Rails.root, 'ee', 'db', 'geo', 'migrate')
+        @db_migrate_path ||= Rails.root.join("ee/db/geo/migrate").to_s
       end
 
       def db_post_migrate_path
         # Lazy initialisation so Rails.root will be defined
-        @db_post_migrate_path ||= File.join(Rails.root, 'ee', 'db', 'geo', 'post_migrate')
+        @db_post_migrate_path ||= Rails.root.join("ee/db/geo/post_migrate").to_s
       end
 
       def database_version
@@ -116,9 +104,7 @@ module Gitlab
               -1
             end
 
-            if latest_migration.nil? || timestamp.to_i > latest_migration.to_i
-              latest_migration = timestamp
-            end
+            latest_migration = timestamp if latest_migration.nil? || timestamp.to_i > latest_migration.to_i
           end
 
           latest_migration
@@ -127,31 +113,6 @@ module Gitlab
 
       def database_migration_version_match?
         database_version.to_i == migration_version.to_i
-      end
-
-      def archive_recovery_replication_enabled?
-        !streaming_replication_enabled? && some_replication_active?
-      end
-
-      def streaming_replication_enabled?
-        !ApplicationRecord.connection
-          .execute("SELECT * FROM pg_last_wal_receive_lsn() as result")
-          .first['result']
-          .nil?
-      end
-
-      def some_replication_active?
-        # Is some sort of replication active?
-        !ApplicationRecord.connection
-          .execute("SELECT * FROM pg_last_xact_replay_timestamp() as result")
-          .first['result']
-          .nil?
-      end
-
-      def streaming_replication_active?
-        # This only works for Postgresql 9.6 and greater
-        ApplicationRecord.connection
-          .select_values('SELECT pid FROM pg_stat_wal_receiver').first.to_i > 0
       end
     end
   end

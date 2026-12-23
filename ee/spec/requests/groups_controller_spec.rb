@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_category: :groups_and_projects do
+RSpec.describe GroupsController, :aggregate_failures, feature_category: :groups_and_projects do
   let(:user) { create(:user) }
   let(:group) { create(:group) }
 
@@ -32,6 +32,152 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
         it_behaves_like 'does not enforce step-up authentication'
       end
     end
+
+    context 'for the duo_auto_mode feature flag' do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: root_group) }
+      let_it_be(:owner) { create(:user, owner_of: root_group) }
+
+      subject(:make_request) { get edit_group_path(subgroup) }
+
+      before do
+        sign_in(owner)
+      end
+
+      it 'pushes the flag as enabled' do
+        make_request
+
+        expect(response.body).to have_pushed_frontend_feature_flags(duoAutoMode: true)
+      end
+
+      context 'when the flag is disabled' do
+        before do
+          stub_feature_flags(duo_auto_mode: false)
+        end
+
+        it 'pushes the flag as disabled' do
+          make_request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(duoAutoMode: false)
+        end
+      end
+
+      # The flag is pushed on the root ancestor so the whole hierarchy agrees;
+      # keying it on the group itself would diverge from the settings helper.
+      context 'when the flag is enabled only for the root ancestor' do
+        before do
+          stub_feature_flags(duo_auto_mode: root_group)
+        end
+
+        it 'pushes the flag as enabled for the subgroup' do
+          make_request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(duoAutoMode: true)
+        end
+      end
+
+      context 'when the flag is enabled only for the subgroup' do
+        before do
+          stub_feature_flags(duo_auto_mode: subgroup)
+        end
+
+        it 'pushes the flag as disabled' do
+          make_request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(duoAutoMode: false)
+        end
+      end
+    end
+
+    context 'for the ai_catalog_flow_variables feature flag' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:owner) { create(:user, owner_of: group) }
+
+      subject(:make_request) { get edit_group_path(group) }
+
+      before do
+        sign_in(owner)
+      end
+
+      it 'pushes the flag as enabled when enabled for the group' do
+        stub_feature_flags(ai_catalog_flow_variables: group)
+
+        make_request
+
+        expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowVariables: true)
+      end
+
+      context 'when the flag is enabled only for another group' do
+        before do
+          stub_feature_flags(ai_catalog_flow_variables: create(:group))
+        end
+
+        it 'pushes the flag as disabled for this group' do
+          make_request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowVariables: false)
+        end
+      end
+    end
+
+    context 'for the duo_group_agent_readiness_settings feature flag' do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: root_group) }
+      let_it_be(:owner) { create(:user, owner_of: root_group) }
+
+      subject(:make_request) { get edit_group_path(subgroup) }
+
+      before do
+        sign_in(owner)
+        allow(::GitlabSubscriptions::Duo).to receive(:duo_settings_available?).and_return(true)
+        # A subgroup's page with the GitLab Duo settings block already runs over the default 100-query
+        # budget, so raise the QueryLimiting threshold to render the block through the full stack.
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(120)
+      end
+
+      it 'tells the settings app the card is on and the subgroup cannot pick flows' do
+        make_request
+
+        expect(response.body)
+          .to include('data-readiness-card-enabled="true"', 'data-group-is-root="false"')
+      end
+
+      context 'when the flag is disabled' do
+        before do
+          stub_feature_flags(duo_group_agent_readiness_settings: false)
+        end
+
+        it 'tells the settings app the card is off' do
+          make_request
+
+          expect(response.body).to include('data-readiness-card-enabled="false"')
+        end
+      end
+
+      context 'when the flag is enabled only for the root ancestor' do
+        before do
+          stub_feature_flags(duo_group_agent_readiness_settings: root_group)
+        end
+
+        it 'turns the card on for the subgroup' do
+          make_request
+
+          expect(response.body).to include('data-readiness-card-enabled="true"')
+        end
+      end
+
+      context 'when the flag is enabled only for the subgroup' do
+        before do
+          stub_feature_flags(duo_group_agent_readiness_settings: subgroup)
+        end
+
+        it 'turns the card off for the subgroup' do
+          make_request
+
+          expect(response.body).to include('data-readiness-card-enabled="false"')
+        end
+      end
+    end
   end
 
   describe 'PUT update' do
@@ -44,19 +190,61 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
       put(group_path(group), params: params)
     end
 
+    context 'when the update fails on a subgroup with the readiness card on' do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: root_group) }
+      let_it_be(:owner) { create(:user, owner_of: root_group) }
+
+      before do
+        login_as(owner)
+        allow(::GitlabSubscriptions::Duo).to receive(:duo_settings_available?).and_return(true)
+        # A failed update re-renders the page with the GitLab Duo settings block, which already runs over
+        # the default 100-query budget, so raise the QueryLimiting threshold to exercise the full stack.
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(150)
+      end
+
+      it 'renders the settings app with the card on and the flows read-only' do
+        put group_path(subgroup), params: { group: { name: '' } }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body)
+          .to include('data-readiness-card-enabled="true"', 'data-group-is-root="false"')
+      end
+    end
+
+    context 'setting policy_store_experiment_enabled' do
+      let(:params) { { group: { policy_store_experiment_enabled: '1' } } }
+
+      before do
+        allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(true)
+        stub_licensed_features(security_orchestration_policies: true)
+        stub_application_setting(policy_store_experiment_enabled: true)
+      end
+
+      it 'opts the group into the Policy Store experiment' do
+        expect { request }
+          .to change { group.reload.policy_store_experiment_enabled? }.from(false).to(true)
+        expect(response).to have_gitlab_http_status(:found)
+      end
+    end
+
     context 'setting ip_restriction' do
       let(:params) { { group: { ip_restriction_ranges: range } } }
       let(:range) { '192.168.0.0/24' }
 
       before do
         stub_licensed_features(group_ip_restriction: true)
-        allow_any_instance_of(Gitlab::IpRestriction::Enforcer).to(
-          receive(:allows_current_ip?).and_return(true))
+        allow_next_instance_of(Gitlab::IpRestriction::Enforcer) do |instance|
+          allow(instance).to receive(:allows_current_ip?).and_return(true)
+        end
         # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
-        allow_any_instance_of(EE::Namespace).to receive(:duo_features_enabled).and_return(false)
-        allow_any_instance_of(EE::Namespace).to receive(:auto_duo_code_review_settings_available?).and_return(false)
-        allow_any_instance_of(NamespaceSetting).to receive(:require_sha_for_merge_locked?).and_return(false)
-        allow_any_instance_of(NamespaceSetting).to receive(:require_sha_for_merge).and_return(false)
+        allow_next_found_instance_of(Group) do |instance|
+          allow(instance).to receive(:duo_features_enabled).and_return(false)
+        end
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).and_return(false)
+        allow_next_found_instance_of(NamespaceSetting) do |instance|
+          allow(instance).to receive_messages(require_sha_for_merge_locked?: false, require_sha_for_merge: false)
+        end
       end
 
       context 'top-level group' do
@@ -66,7 +254,7 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
               it 'creates ip restrictions' do
                 expect { request }
                   .to change { group.reload.ip_restrictions.map(&:range) }
-                    .from([]).to(contain_exactly(*range.split(',')))
+                    .from([]).to(match_array(range.split(',')))
                 expect(response).to have_gitlab_http_status(:found)
               end
             end
@@ -106,7 +294,7 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
                 it 'updates ip restrictions' do
                   expect { request }
                     .to change { group.reload.ip_restrictions.map(&:range) }
-                      .from(['10.0.0.0/8']).to(contain_exactly(*range.split(',')))
+                      .from(['10.0.0.0/8']).to(match_array(range.split(',')))
                   expect(response).to have_gitlab_http_status(:found)
                 end
               end
@@ -223,10 +411,13 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
       before do
         stub_licensed_features(group_allowed_email_domains: true)
         # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
-        allow_any_instance_of(EE::Namespace).to receive(:duo_features_enabled).and_return(false)
-        allow_any_instance_of(EE::Namespace).to receive(:auto_duo_code_review_settings_available?).and_return(false)
-        allow_any_instance_of(NamespaceSetting).to receive(:require_sha_for_merge_locked?).and_return(false)
-        allow_any_instance_of(NamespaceSetting).to receive(:require_sha_for_merge).and_return(false)
+        allow_next_found_instance_of(Group) do |instance|
+          allow(instance).to receive(:duo_features_enabled).and_return(false)
+        end
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).and_return(false)
+        allow_next_found_instance_of(NamespaceSetting) do |instance|
+          allow(instance).to receive_messages(require_sha_for_merge_locked?: false, require_sha_for_merge: false)
+        end
       end
 
       context 'top-level group' do
@@ -625,6 +816,53 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
       end
     end
 
+    context 'when setting allow_non_enterprise_placeholder_reassignment' do
+      let(:params) { { group: { allow_non_enterprise_placeholder_reassignment: true } } }
+
+      before do
+        group.add_owner(user)
+        allow(Group).to receive(:find_by_full_path).and_return(group)
+        allow(group).to receive(:domain_verification_available?).and_return(true)
+      end
+
+      it 'successfully updates the setting for top-level group owners' do
+        expect { request }.to change {
+          group.reload.namespace_settings.allow_non_enterprise_placeholder_reassignment?
+        }.from(false).to(true)
+
+        expect(response).to have_gitlab_http_status(:found)
+      end
+
+      context 'and user is not a group owner' do
+        before do
+          group.owners.delete(user)
+          group.add_maintainer(user)
+        end
+
+        it 'does not change the setting and returns not found' do
+          expect { request }.not_to change {
+            group.reload.namespace_settings.allow_non_enterprise_placeholder_reassignment?
+          }.from(false)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when domain verification is not enabled' do
+        before do
+          allow(group).to receive(:domain_verification_available?).and_return(false)
+        end
+
+        it 'does not change the setting' do
+          expect { request }.not_to change {
+            group.reload.namespace_settings.allow_non_enterprise_placeholder_reassignment?
+          }.from(false)
+
+          expect(response).to have_gitlab_http_status(:found)
+        end
+      end
+    end
+
     context 'setting disable_ssh_keys' do
       let(:params) { { group: { disable_ssh_keys: true } } }
 
@@ -717,29 +955,108 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
         end
       end
     end
+
+    context 'when setting custom_project_templates_group_id' do
+      let(:template_group) { create(:group, parent: group) }
+      let(:params) { { group: { custom_project_templates_group_id: template_group.id } } }
+
+      before do
+        stub_licensed_features(group_project_templates: true)
+      end
+
+      it 'updates the setting' do
+        request
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(group.reload.namespace_template_setting.custom_project_templates_group_id).to eq(template_group.id)
+      end
+
+      context 'when group project templates are not licensed' do
+        before do
+          stub_licensed_features(group_project_templates: false)
+        end
+
+        it 'does not update the setting' do
+          request
+
+          expect(response).to have_gitlab_http_status(:found)
+          expect(group.reload.namespace_template_setting).to be_nil
+        end
+      end
+    end
+
+    context 'when setting analytics_dashboards_pointer_attributes' do
+      let(:project) { create(:project, group: group) }
+      let(:params) { { group: { analytics_dashboards_pointer_attributes: { target_project_id: project.id } } } }
+
+      before do
+        stub_licensed_features(group_level_analytics_dashboard: true)
+      end
+
+      it 'updates the setting' do
+        request
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(group.reload.analytics_dashboards_pointer.target_project_id).to eq(project.id)
+      end
+    end
+
+    context 'when setting value_stream_dashboard_aggregation_attributes' do
+      let(:params) { { group: { value_stream_dashboard_aggregation_attributes: { enabled: true } } } }
+
+      before do
+        stub_licensed_features(group_level_analytics_dashboard: true)
+      end
+
+      it 'updates the setting' do
+        request
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(group.reload.value_stream_dashboard_aggregation.enabled).to be(true)
+      end
+    end
+
+    context 'when setting allow_enterprise_user_account_deletion' do
+      let(:params) { { group: { allow_enterprise_user_account_deletion: false } } }
+
+      before do
+        stub_saas_features(prevent_enterprise_user_account_deletion: true)
+        stub_licensed_features(prevent_enterprise_user_account_deletion: true)
+        allow(Group).to receive(:find_by_full_path).and_return(group)
+        allow(group).to receive(:domain_verification_available?).and_return(true)
+      end
+
+      it 'updates the setting' do
+        expect { request }.to change {
+          group.reload.namespace_settings.allow_enterprise_user_account_deletion?
+        }.from(true).to(false)
+
+        expect(response).to have_gitlab_http_status(:found)
+      end
+    end
   end
 
   describe 'PUT #transfer', :saas do
     let(:new_parent_group) { create(:group) }
 
     before do
-      stub_feature_flags(groups_and_projects_async_transfer: false)
       group.add_owner(user)
       new_parent_group.add_owner(user)
       create(:gitlab_subscription, :ultimate, namespace: group)
       login_as(user)
     end
 
-    it 'does not transfer a group with a gitlab saas subscription' do
+    it 'does not schedule a transfer for a group with a gitlab saas subscription' do
       put transfer_group_path(group),
         params: { new_parent_group_id: new_parent_group.id }
 
       expect(response).to redirect_to(edit_group_path(group))
-      expect(flash[:alert]).to include('Transfer failed')
+      expect(flash[:alert]).to eq(s_('TransferGroup|This group is linked to a subscription'))
+      expect(group.reload.state).not_to eq('transfer_scheduled')
       expect(group.reload.parent_id).to be_nil
     end
 
-    it 'transfers a subgroup with a parent group with a gitlab saas subscription' do
+    it 'schedules an async transfer for a subgroup with a parent group with a gitlab saas subscription' do
       subgroup = create(:group, parent: group)
 
       put transfer_group_path(subgroup),
@@ -748,7 +1065,7 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
       subgroup.reload
       expect(response).to redirect_to(group_path(subgroup))
       expect(flash[:alert]).to be_nil
-      expect(subgroup.parent_id).to eq(new_parent_group.id)
+      expect(subgroup.state).to eq('transfer_scheduled')
     end
   end
 
@@ -772,6 +1089,76 @@ RSpec.describe GroupsController, :aggregate_failures, type: :request, feature_ca
       expect { delete(group_path(subgroup)) }
         .to change { subgroup.reload.self_deletion_scheduled? }.from(false).to(true)
       expect(response).to redirect_to(dashboard_groups_path)
+    end
+  end
+
+  describe 'GET #show', :saas, :experiment, :with_namespace_eligible_trials, feature_category: :activation do
+    include SubscriptionPortalHelpers
+
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:group) do
+      create(
+        :group_with_plan,
+        plan: :free_plan,
+        trial: true,
+        trial_starts_on: 200.days.ago,
+        trial_ends_on: 170.days.ago,
+        owners: owner
+      )
+    end
+
+    let(:eligibility_url) { %r{/api/v1/gitlab/namespaces/trials/eligibility} }
+
+    # @note RequestStore is cleared once the response closes, so this reads what the layout rendered.
+    def rendered_experiments
+      Gitlab::Json::SafeParser.parse(response.body[/gl\.experiments = (\{.*\});/, 1])
+    end
+
+    before do
+      sign_in(owner)
+      stub_experiments(group_page_retrial_card: { variant: :candidate, assigned: true })
+      stub_billing_plans(group.id)
+    end
+
+    it 'renders the card mount and publishes the experiment when CustomersDot says the group is eligible' do
+      get group_path(group)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to include('js-group-page-retrial-card')
+      expect(rendered_experiments).to have_key('group_page_retrial_card')
+    end
+
+    context 'when the CustomersDot eligibility call fails' do
+      before do
+        allow(Gitlab::SubscriptionPortal::Client).to receive(:namespace_eligible_trials).and_call_original
+      end
+
+      shared_examples 'renders the page without the card' do
+        it 'returns 200, renders no card and does not assign the group' do
+          get group_path(group)
+
+          expect(a_request(:get, eligibility_url)).to have_been_made.once
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).not_to include('js-group-page-retrial-card')
+          expect(rendered_experiments).not_to have_key('group_page_retrial_card')
+        end
+      end
+
+      context 'when the request times out' do
+        before do
+          stub_request(:get, eligibility_url).to_timeout
+        end
+
+        it_behaves_like 'renders the page without the card'
+      end
+
+      context 'when the request errors' do
+        before do
+          stub_request(:get, eligibility_url).to_return(status: 500, body: '')
+        end
+
+        it_behaves_like 'renders the page without the card'
+      end
     end
   end
 end

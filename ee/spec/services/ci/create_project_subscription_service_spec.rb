@@ -7,7 +7,6 @@ RSpec.describe Ci::CreateProjectSubscriptionService, feature_category: :continuo
     let_it_be_with_reload(:project) { create(:project, :public) }
     let_it_be(:upstream_project) { create(:project, :public) }
     let_it_be(:current_user) { create(:user) }
-    let(:success_response) { ServiceResponse.success }
 
     subject(:execute) do
       described_class.new(project: project,

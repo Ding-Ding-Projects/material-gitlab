@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ProductivityAnalyticsFinder, feature_category: :value_stream_management do
-  subject { described_class.new(current_user, search_params.merge(state: :merged)) }
+  subject(:finder) { described_class.new(current_user, search_params.merge(state: :merged)) }
 
   let_it_be(:project) { create(:project) }
 
@@ -25,25 +25,31 @@ RSpec.describe ProductivityAnalyticsFinder, feature_category: :value_stream_mana
   describe '#execute' do
     let(:long_mr) do
       metrics_data = { merged_at: 1.day.ago }
-      create(:merge_request, :merged, :with_productivity_metrics, source_project: project, created_at: 31.days.ago, metrics_data: metrics_data)
+      create(
+        :merge_request, :skip_diff_creation, :merged, :with_productivity_metrics,
+        source_project: project, created_at: 31.days.ago, metrics_data: metrics_data
+      )
     end
 
     let(:short_mr) do
       metrics_data = { merged_at: 28.days.ago }
-      create(:merge_request, :merged, :with_productivity_metrics, source_project: project, created_at: 31.days.ago, metrics_data: metrics_data)
+      create(
+        :merge_request, :skip_diff_creation, :merged, :with_productivity_metrics,
+        source_project: project, created_at: 31.days.ago, metrics_data: metrics_data
+      )
     end
 
-    context 'allows to filter by days_to_merge' do
+    context 'when filtering by days_to_merge' do
       let(:search_params) { { days_to_merge: [30] } }
 
       it 'returns all MRs with merged_at - created_at IN specified values', :freeze_time do
         long_mr
         short_mr
-        expect(subject.execute).to match_array([long_mr])
+        expect(finder.execute).to match_array([long_mr])
       end
     end
 
-    context 'allows to filter by merged_at', :freeze_time do
+    context 'when filtering by merged_at', :freeze_time do
       let(:pa_start_date) { 2.years.ago }
 
       before do
@@ -60,7 +66,7 @@ RSpec.describe ProductivityAnalyticsFinder, feature_category: :value_stream_mana
         it 'returns all MRs with merged date later than specified timestamp' do
           long_mr
           short_mr
-          expect(subject.execute).to match_array([long_mr])
+          expect(finder.execute).to match_array([long_mr])
         end
       end
 
@@ -75,7 +81,7 @@ RSpec.describe ProductivityAnalyticsFinder, feature_category: :value_stream_mana
         it 'returns all MRs with merged date later than specified timestamp' do
           long_mr
           short_mr
-          expect(subject.execute).to match_array([short_mr])
+          expect(finder.execute).to match_array([short_mr])
         end
       end
 
@@ -86,10 +92,13 @@ RSpec.describe ProductivityAnalyticsFinder, feature_category: :value_stream_mana
 
         it 'uses start_date as filter value' do
           metrics_data = { merged_at: (2.years + 1.day).ago }
-          create(:merge_request, :merged, :with_productivity_metrics, source_project: project, created_at: 800.days.ago, metrics_data: metrics_data)
+          create(
+            :merge_request, :skip_diff_creation, :merged, :with_productivity_metrics,
+            source_project: project, created_at: 800.days.ago, metrics_data: metrics_data
+          )
           long_mr
 
-          expect(subject.execute).to match_array([long_mr])
+          expect(finder.execute).to match_array([long_mr])
         end
       end
     end

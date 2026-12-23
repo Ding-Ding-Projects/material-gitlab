@@ -41,6 +41,7 @@ describe('Reviewer drawer approval rules wrapper component', () => {
       },
       propsData: {
         reviewers: [],
+        duoCodeReviewDefaultLevel: 'LITE',
       },
     });
   }
@@ -58,6 +59,7 @@ describe('Reviewer drawer approval rules wrapper component', () => {
 
     const rule = findApprovalRules().at(0);
 
+    expect(rule.props('duoCodeReviewDefaultLevel')).toBe('LITE');
     expect(rule.props('group')).toEqual(
       expect.objectContaining({
         key: 'required',

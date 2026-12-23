@@ -18,5 +18,11 @@ FactoryBot.define do
     trait :revoked do
       status { :revoked }
     end
+
+    # The application lives on another cell, so there is no local row to join to.
+    trait :cross_cell do
+      application { nil }
+      sequence(:client_id) { |n| "cross-cell-client-#{n}" }
+    end
   end
 end

@@ -381,7 +381,7 @@ RSpec.describe Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter, :cl
 
     context 'when merge request includes a ci config change' do
       before do
-        allow(merge_request).to receive(:diff_stats).and_return([double(path: 'abc.txt'), double(path: '.gitlab-ci.yml')])
+        allow(merge_request).to receive(:includes_ci_config?).and_return(true)
       end
 
       it_behaves_like 'a tracked merge request unique event' do
@@ -391,7 +391,7 @@ RSpec.describe Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter, :cl
 
     context 'when merge request does not include any ci config change' do
       before do
-        allow(merge_request).to receive(:diff_stats).and_return([double(path: 'abc.txt'), double(path: 'abc.xyz')])
+        allow(merge_request).to receive(:includes_ci_config?).and_return(false)
       end
 
       it_behaves_like 'not tracked merge request unique event'

@@ -195,6 +195,13 @@ RSpec.describe Groups::ContributionAnalyticsController, feature_category: :value
       expect(assigns[:data_collector].totals[:total_events].values.sum).to eq(6)
     end
 
+    it 'limits the HTML start date to 93 days ago', :freeze_time do
+      get :show, params: { group_id: group.path, start_date: 4.years.ago.to_date.iso8601 }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(assigns[:start_date]).to eq(93.days.ago.to_date.beginning_of_day)
+    end
+
     describe 'data source instance variable' do
       context 'when clickhouse data collection is enabled' do
         before do
@@ -237,6 +244,31 @@ RSpec.describe Groups::ContributionAnalyticsController, feature_category: :value
         expect(first_user["merge_requests_created"]).to eq(0)
         expect(first_user["merge_requests_merged"]).to eq(0)
         expect(first_user["total_events"]).to eq(2)
+      end
+
+      it 'returns 422 when the start date is more than 93 days ago' do
+        get :show, params: { group_id: group.path, start_date: 94.days.ago.to_date.iso8601 }, format: :json
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq('The given date range is larger than 93 days')
+      end
+
+      where(:start_date) do
+        [
+          [-> { 1.week.ago }],
+          [-> { 1.month.ago }],
+          [-> { 3.months.ago }],
+          [-> { 93.days.ago }]
+        ]
+      end
+
+      with_them do
+        it 'returns member contributions JSON', :freeze_time do
+          get :show, params: { group_id: group.path, start_date: start_date.call.to_date.iso8601 }, format: :json
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.length).to eq(3)
+        end
       end
 
       it "includes projects in subgroups" do
@@ -301,11 +333,19 @@ RSpec.describe Groups::ContributionAnalyticsController, feature_category: :value
 
     context 'when clickhouse is the data source', :click_house do
       before do
-        allow(::Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
+        allow(::Gitlab::ClickHouse).to receive_messages(enabled_for_analytics?: true, siphon_enabled?: true)
         insert_events_into_click_house
       end
 
       it_behaves_like 'correct data is returned'
+
+      context 'when Siphon does not replicate events' do
+        before do
+          allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(false)
+        end
+
+        it_behaves_like 'correct data is returned'
+      end
     end
 
     describe 'GET #show' do

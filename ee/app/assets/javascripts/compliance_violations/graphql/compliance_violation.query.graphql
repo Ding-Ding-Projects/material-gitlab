@@ -1,3 +1,4 @@
+# @feature_category: compliance_management
 #import "~/graphql_shared/fragments/user.fragment.graphql"
 #import "./fragments/compliance_violation_note.fragment.graphql"
 
@@ -29,14 +30,14 @@ query getComplianceViolation($id: ComplianceManagementProjectsComplianceViolatio
         referencePath: reference(full: true)
         state
         title
-        webUrl
+        webPath
       }
     }
     project {
       id
       nameWithNamespace
       fullPath
-      webUrl
+      webPath
     }
     auditEvent {
       id
@@ -69,6 +70,28 @@ query getComplianceViolation($id: ComplianceManagementProjectsComplianceViolatio
         id
         name
       }
+    }
+    aiAuditEventId @gl_introduced(version: "19.7.0")
+    aiAuditEvent @gl_introduced(version: "19.7.0") {
+      id
+      eventName
+      createdAt
+      workflowId
+      ipAddress
+      details
+      author {
+        id
+        name
+      }
+      humanAuthor {
+        id
+        name
+      }
+    }
+    aiGovernanceSession @gl_introduced(version: "19.8.0") {
+      id
+      sessionId
+      source
     }
     discussions {
       nodes {

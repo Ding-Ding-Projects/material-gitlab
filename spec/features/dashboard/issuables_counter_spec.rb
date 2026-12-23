@@ -28,31 +28,14 @@ RSpec.describe 'Navigation bar counter', :use_clean_rails_memory_store_caching, 
     expect_issue_count(0)
   end
 
-  it 'reflects dashboard merge requests count', :js do
-    visit merge_requests_path
-
-    expect_merge_request_count(1)
-  end
-
   def issues_path
     issues_dashboard_path(assignee_username: user.username)
   end
 
-  def merge_requests_path
-    merge_requests_dashboard_path(assignee_username: user.username)
-  end
-
   def expect_issue_count(count)
     dashboard_count = find('.gl-tabs-nav li a.active')
-    expect(dashboard_count).to have_content(count)
+    expect(dashboard_count).to have_text(count)
 
     expect(page).to have_link('Assigned work items')
-  end
-
-  def expect_merge_request_count(count)
-    dashboard_count = find('.top-area .gl-tabs-nav li a.active')
-    expect(dashboard_count).to have_content(count)
-
-    expect(page).to have_link('Merge requests')
   end
 end

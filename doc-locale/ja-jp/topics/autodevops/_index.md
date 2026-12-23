@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Auto DevOps
 description: 自動化されたDevOps、言語検出、デプロイ、カスタマイズ。
 ---
@@ -123,7 +123,7 @@ GitLabは、デフォルトブランチでAuto DevOpsパイプラインをトリ
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. プロジェクトに`.gitlab-ci.yml`ファイルが含まれていないことを確認します。
 1. **ビルド** > **パイプライン**を選択します。
-1. Auto DevOpsパイプラインをトリガーするには、**パイプラインを新規作成**を選択します。
+1. Auto DevOpsパイプラインをトリガーするには、**新しいパイプライン**を選択します。
 
 ### アプリをクラウドプロバイダーにデプロイする {#deploy-your-app-to-a-cloud-provider}
 

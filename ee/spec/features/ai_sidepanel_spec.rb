@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'AI Sidepanel', :js, feature_category: :duo_agent_platform do
   let_it_be_with_reload(:project) { create(:project, :repository) }
   let_it_be_with_reload(:user) { create(:user, :with_namespace) }
-  let(:ai_sidepanel_selector) { 'ai-panels' }
+  let(:ai_sidepanel_selector) { 'ai-related-panels' }
   let(:sessions_toggle_selector) { 'ai-sessions-toggle' }
 
   before_all do
@@ -48,14 +48,14 @@ RSpec.describe 'AI Sidepanel', :js, feature_category: :duo_agent_platform do
 
       expect(page).to have_testid(ai_sidepanel_selector)
 
-      expect(page).not_to have_content("Sessions")
+      expect(page).to have_no_text("Sessions")
 
       within_testid(ai_sidepanel_selector) do
         find_by_testid(sessions_toggle_selector).click
       end
 
       # Verify we're now in the agent sessions view
-      expect(page).to have_content("Sessions")
+      expect(page).to have_text("Sessions")
     end
   end
 
@@ -90,28 +90,42 @@ RSpec.describe 'AI Sidepanel', :js, feature_category: :duo_agent_platform do
     end
 
     it 'displays the sessions list' do
-      expect(page).to have_content(workflow1.title)
-      expect(page).to have_content(workflow2.title)
+      expect(page).to have_text(workflow1.title)
+      expect(page).to have_text(workflow2.title)
     end
 
-    it 'navigates to session information when clicked' do
-      expect(page).not_to have_content('Session information')
-
-      expect(page).to have_selector('a[href*="/agent-sessions/"]')
+    it 'shows session details in the bottom overlay' do
+      expect(page).to have_css('a[href*="/agent-sessions/"]')
       find('a[href*="/agent-sessions/"]', match: :first).click
 
-      expect(page).to have_selector('[data-testid="content-container-information-button"]')
-      expect(page).to have_no_content('GraphQL error:')
+      expect(page).to have_text('Session details')
+
+      find_by_testid('details-overlay-toggle').click
+
+      within_testid('details-overlay-content') do
+        expect(find_by_testid('session-id')).to have_text(/\A\d+\z/)
+        expect(page).to have_text('Flow')
+      end
+
+      expect(page).to have_no_text('GraphQL error:')
+    end
+  end
+
+  describe 'session inbox in sidepanel', :js do
+    before do
+      # Enable Agentic mode so sessions toggle appears
+      set_cookie('duo_agentic_mode_on', 'true')
+
+      visit project_path(project)
+
+      within_testid(ai_sidepanel_selector) do
+        find_by_testid(sessions_toggle_selector).click
+      end
     end
 
-    it 'can view session information content' do
-      find('a[href*="/agent-sessions/"]', match: :first).click
-
-      find_by_testid('content-container-information-button').click
-
-      expect(page).to have_content('Session information')
-      expect(page).to have_content(project.name)
-      expect(page).to have_no_content('GraphQL error:')
+    it 'renders the Needs a decision and All tabs' do
+      expect(page).to have_css('[role="tab"]', text: 'Needs a decision')
+      expect(page).to have_css('[role="tab"]', text: 'All')
     end
   end
 
@@ -133,7 +147,7 @@ RSpec.describe 'AI Sidepanel', :js, feature_category: :duo_agent_platform do
           find_by_testid(sessions_toggle_selector).click
         end
 
-        expect(page).to have_content('No agent sessions yet', wait: 10)
+        expect(page).to have_text('No agent sessions yet', wait: 10)
       end
     end
 
@@ -194,8 +208,8 @@ RSpec.describe 'AI Sidepanel', :js, feature_category: :duo_agent_platform do
           find_by_testid(sessions_toggle_selector).click
         end
 
-        expect(page).to have_content("Sessions")
-        expect(page).to have_content(workflow.title)
+        expect(page).to have_text("Sessions")
+        expect(page).to have_text(workflow.title)
       end
     end
 
@@ -207,42 +221,9 @@ RSpec.describe 'AI Sidepanel', :js, feature_category: :duo_agent_platform do
           find_by_testid('ai-chat-toggle').click
         end
 
-        expect(page).not_to have_content('Agentic mode')
-        expect(page).not_to have_content('Agentic')
+        expect(page).to have_no_text('Agentic mode')
+        expect(page).to have_no_text('Agentic')
       end
-    end
-  end
-
-  context 'when DAP is disabled for an admin user' do
-    let_it_be_with_reload(:maintainer_user) { create(:user, :with_namespace) }
-
-    before_all do
-      project.add_maintainer(maintainer_user)
-    end
-
-    before do
-      project.project_setting.update!(duo_features_enabled: false)
-      sign_in(maintainer_user)
-
-      # The outer before queues a DuoChat stub (chat_disabled_reason: nil).
-      # Visit once here to consume that stub, then queue the disabled stub so
-      # the shared example's `visit subject` gets the right stub on its load.
-      visit project_path(project)
-
-      allow_next_instance_of(::Gitlab::Llm::DuoChat) do |instance|
-        allow(instance).to receive_messages(
-          show_duo_entry_point?: true,
-          credits_available?: true,
-          usage_billing_forbidden?: false,
-          chat_disabled_reason: :project
-        )
-      end
-    end
-
-    it_behaves_like 'user sees agentic chat blocked state' do
-      subject { project_path(project) }
-
-      let(:duo_settings_path) { edit_project_path(project, anchor: 'js-gitlab-duo-settings') }
     end
   end
 end

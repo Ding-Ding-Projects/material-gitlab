@@ -39,13 +39,15 @@ describe('scan filter utils', () => {
       expect(normalizeVulnerabilityStates(states)).toEqual(output);
     });
 
-    it('returns empty array when states match defaults', () => {
-      const states = {
-        [NEWLY_DETECTED]: DEFAULT_VULNERABILITY_STATES.filter((s) => s.startsWith('new')),
-        [PREVIOUSLY_EXISTING]: DEFAULT_VULNERABILITY_STATES.filter((s) => !s.startsWith('new')),
-      };
+    describe('when states match defaults', () => {
+      it('returns empty array', () => {
+        const states = {
+          [NEWLY_DETECTED]: DEFAULT_VULNERABILITY_STATES.filter((s) => s.startsWith('new')),
+          [PREVIOUSLY_EXISTING]: DEFAULT_VULNERABILITY_STATES.filter((s) => !s.startsWith('new')),
+        };
 
-      expect(normalizeVulnerabilityStates(states)).toEqual([]);
+        expect(normalizeVulnerabilityStates(states)).toEqual([]);
+      });
     });
 
     it('handles missing keys', () => {
@@ -54,54 +56,64 @@ describe('scan filter utils', () => {
   });
 
   describe('enableStatusFilter', () => {
-    it('enables newly detected when none present', () => {
-      const filters = {};
+    describe('when none present', () => {
+      it('enables newly detected', () => {
+        const filters = {};
 
-      expect(enableStatusFilter(filters)).toEqual({
-        [NEWLY_DETECTED]: true,
+        expect(enableStatusFilter(filters)).toEqual({
+          [NEWLY_DETECTED]: true,
+        });
       });
     });
 
-    it('enables previously existing when newly detected already enabled', () => {
-      const filters = {
-        [NEWLY_DETECTED]: true,
-      };
+    describe('when newly detected already enabled', () => {
+      it('enables previously existing', () => {
+        const filters = {
+          [NEWLY_DETECTED]: true,
+        };
 
-      expect(enableStatusFilter(filters)).toEqual({
-        [NEWLY_DETECTED]: true,
-        [PREVIOUSLY_EXISTING]: true,
+        expect(enableStatusFilter(filters)).toEqual({
+          [NEWLY_DETECTED]: true,
+          [PREVIOUSLY_EXISTING]: true,
+        });
       });
     });
   });
 
   describe('enableAttributeFilter', () => {
-    it.each`
+    describe.each`
       attributes                    | output
       ${{ [FIX_AVAILABLE]: true }}  | ${{ [FIX_AVAILABLE]: true, [FALSE_POSITIVE]: true }}
       ${{ [FALSE_POSITIVE]: true }} | ${{ [FIX_AVAILABLE]: true, [FALSE_POSITIVE]: true }}
-    `('enables attribute filters when attribute filter is selected', ({ attributes, output }) => {
-      expect(enableAttributeFilter(attributes)).toEqual(output);
+    `('when attribute filter is selected', ({ attributes, output }) => {
+      it('enables attribute filters', () => {
+        expect(enableAttributeFilter(attributes)).toEqual(output);
+      });
     });
   });
 
   describe('selectFilter', () => {
-    it('enables status filter when filter is status', () => {
-      const filters = {};
-      expect(selectFilter('status', filters)).toEqual({ [NEWLY_DETECTED]: true });
+    describe('when filter is status', () => {
+      it('enables status filter', () => {
+        const filters = {};
+        expect(selectFilter('status', filters)).toEqual({ [NEWLY_DETECTED]: true });
+      });
     });
 
-    it('calls onAttribute callback when filter is attribute', () => {
-      const filters = { existing: true };
-      const vulnerabilityAttributes = { [FIX_AVAILABLE]: true };
-      const onAttribute = jest.fn();
+    describe('when filter is attribute', () => {
+      it('calls onAttribute callback', () => {
+        const filters = { existing: true };
+        const vulnerabilityAttributes = { [FIX_AVAILABLE]: true };
+        const onAttribute = jest.fn();
 
-      const result = selectFilter('attribute', filters, { onAttribute, vulnerabilityAttributes });
+        const result = selectFilter('attribute', filters, { onAttribute, vulnerabilityAttributes });
 
-      expect(onAttribute).toHaveBeenCalledWith({
-        [FIX_AVAILABLE]: true,
-        [FALSE_POSITIVE]: true,
+        expect(onAttribute).toHaveBeenCalledWith({
+          [FIX_AVAILABLE]: true,
+          [FALSE_POSITIVE]: true,
+        });
+        expect(result).toEqual(filters);
       });
-      expect(result).toEqual(filters);
     });
 
     it('adds filter with empty array for other filters', () => {
@@ -197,75 +209,85 @@ describe('scan filter utils', () => {
       });
     });
 
-    it('returns null when all inputs are empty or falsy', () => {
-      const result = buildVulnerabilityAttributes({
-        attributes: {},
-        kevFilterValue: false,
-        epssOperator: null,
-        epssValue: null,
-      });
+    describe('when all inputs are empty or falsy', () => {
+      it('returns null', () => {
+        const result = buildVulnerabilityAttributes({
+          attributes: {},
+          kevFilterValue: false,
+          epssOperator: null,
+          epssValue: null,
+        });
 
-      expect(result).toBeNull();
-    });
-
-    it('omits KEV when kevFilterValue is falsy', () => {
-      const result = buildVulnerabilityAttributes({
-        attributes: { [FIX_AVAILABLE]: true },
-        kevFilterValue: false,
-        epssOperator: GREATER_THAN_OPERATOR,
-        epssValue: 0.1,
-      });
-
-      expect(result).not.toHaveProperty(KNOWN_EXPLOITED);
-      expect(result).toEqual({
-        [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.1 },
-        [FIX_AVAILABLE]: true,
+        expect(result).toBeNull();
       });
     });
 
-    it('omits EPSS when operator is null', () => {
-      const result = buildVulnerabilityAttributes({
-        attributes: { [FIX_AVAILABLE]: true },
-        kevFilterValue: true,
-        epssOperator: null,
-        epssValue: 0.5,
-      });
+    describe('when kevFilterValue is falsy', () => {
+      it('omits KEV', () => {
+        const result = buildVulnerabilityAttributes({
+          attributes: { [FIX_AVAILABLE]: true },
+          kevFilterValue: false,
+          epssOperator: GREATER_THAN_OPERATOR,
+          epssValue: 0.1,
+        });
 
-      expect(result).not.toHaveProperty(EPSS_SCORE);
-      expect(result).toEqual({
-        [KNOWN_EXPLOITED]: true,
-        [FIX_AVAILABLE]: true,
-      });
-    });
-
-    it('omits EPSS when value is null', () => {
-      const result = buildVulnerabilityAttributes({
-        attributes: {},
-        kevFilterValue: true,
-        epssOperator: GREATER_THAN_OPERATOR,
-        epssValue: null,
-      });
-
-      expect(result).not.toHaveProperty(EPSS_SCORE);
-      expect(result).toEqual({
-        [KNOWN_EXPLOITED]: true,
+        expect(result).not.toHaveProperty(KNOWN_EXPLOITED);
+        expect(result).toEqual({
+          [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.1 },
+          [FIX_AVAILABLE]: true,
+        });
       });
     });
 
-    it('includes enrichment_data_unavailable when enrichmentDataAction is provided', () => {
-      const result = buildVulnerabilityAttributes({
-        attributes: { [FIX_AVAILABLE]: true },
-        kevFilterValue: true,
-        epssOperator: GREATER_THAN_OPERATOR,
-        epssValue: 0.5,
-        enrichmentDataAction: ENRICHMENT_DATA_ACTIONS.BLOCK,
-      });
+    describe('when operator is null', () => {
+      it('omits EPSS', () => {
+        const result = buildVulnerabilityAttributes({
+          attributes: { [FIX_AVAILABLE]: true },
+          kevFilterValue: true,
+          epssOperator: null,
+          epssValue: 0.5,
+        });
 
-      expect(result).toEqual({
-        [KNOWN_EXPLOITED]: true,
-        [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.5 },
-        [ENRICHMENT_DATA_UNAVAILABLE]: { action: ENRICHMENT_DATA_ACTIONS.BLOCK },
-        [FIX_AVAILABLE]: true,
+        expect(result).not.toHaveProperty(EPSS_SCORE);
+        expect(result).toEqual({
+          [KNOWN_EXPLOITED]: true,
+          [FIX_AVAILABLE]: true,
+        });
+      });
+    });
+
+    describe('when value is null', () => {
+      it('omits EPSS', () => {
+        const result = buildVulnerabilityAttributes({
+          attributes: {},
+          kevFilterValue: true,
+          epssOperator: GREATER_THAN_OPERATOR,
+          epssValue: null,
+        });
+
+        expect(result).not.toHaveProperty(EPSS_SCORE);
+        expect(result).toEqual({
+          [KNOWN_EXPLOITED]: true,
+        });
+      });
+    });
+
+    describe('when enrichmentDataAction is provided', () => {
+      it('includes enrichment_data_unavailable', () => {
+        const result = buildVulnerabilityAttributes({
+          attributes: { [FIX_AVAILABLE]: true },
+          kevFilterValue: true,
+          epssOperator: GREATER_THAN_OPERATOR,
+          epssValue: 0.5,
+          enrichmentDataAction: ENRICHMENT_DATA_ACTIONS.BLOCK,
+        });
+
+        expect(result).toEqual({
+          [KNOWN_EXPLOITED]: true,
+          [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.5 },
+          [ENRICHMENT_DATA_UNAVAILABLE]: { action: ENRICHMENT_DATA_ACTIONS.BLOCK },
+          [FIX_AVAILABLE]: true,
+        });
       });
     });
 
@@ -283,33 +305,37 @@ describe('scan filter utils', () => {
       });
     });
 
-    it('omits enrichment_data_unavailable when enrichmentDataAction is not provided', () => {
-      const result = buildVulnerabilityAttributes({
-        attributes: { [FIX_AVAILABLE]: true },
-        kevFilterValue: true,
-        epssOperator: GREATER_THAN_OPERATOR,
-        epssValue: 0.5,
-      });
+    describe('when enrichmentDataAction is not provided', () => {
+      it('omits enrichment_data_unavailable', () => {
+        const result = buildVulnerabilityAttributes({
+          attributes: { [FIX_AVAILABLE]: true },
+          kevFilterValue: true,
+          epssOperator: GREATER_THAN_OPERATOR,
+          epssValue: 0.5,
+        });
 
-      expect(result).not.toHaveProperty(ENRICHMENT_DATA_UNAVAILABLE);
+        expect(result).not.toHaveProperty(ENRICHMENT_DATA_UNAVAILABLE);
+      });
     });
 
-    it('preserves enrichment_data_unavailable when other attributes change', () => {
-      const result = buildVulnerabilityAttributes({
-        attributes: { [FIX_AVAILABLE]: true, [FALSE_POSITIVE]: false },
-        kevFilterValue: true,
-        epssOperator: GREATER_THAN_OPERATOR,
-        epssValue: 0.5,
-        enrichmentDataAction: ENRICHMENT_DATA_ACTIONS.IGNORE,
-      });
+    describe('when other attributes change', () => {
+      it('preserves enrichment_data_unavailable', () => {
+        const result = buildVulnerabilityAttributes({
+          attributes: { [FIX_AVAILABLE]: true, [FALSE_POSITIVE]: false },
+          kevFilterValue: true,
+          epssOperator: GREATER_THAN_OPERATOR,
+          epssValue: 0.5,
+          enrichmentDataAction: ENRICHMENT_DATA_ACTIONS.IGNORE,
+        });
 
-      expect(result).toHaveProperty(ENRICHMENT_DATA_UNAVAILABLE, {
-        action: ENRICHMENT_DATA_ACTIONS.IGNORE,
+        expect(result).toHaveProperty(ENRICHMENT_DATA_UNAVAILABLE, {
+          action: ENRICHMENT_DATA_ACTIONS.IGNORE,
+        });
+        expect(result).toHaveProperty(KNOWN_EXPLOITED, true);
+        expect(result).toHaveProperty(EPSS_SCORE);
+        expect(result).toHaveProperty(FIX_AVAILABLE, true);
+        expect(result).toHaveProperty(FALSE_POSITIVE, false);
       });
-      expect(result).toHaveProperty(KNOWN_EXPLOITED, true);
-      expect(result).toHaveProperty(EPSS_SCORE);
-      expect(result).toHaveProperty(FIX_AVAILABLE, true);
-      expect(result).toHaveProperty(FALSE_POSITIVE, false);
     });
   });
 
@@ -330,33 +356,39 @@ describe('scan filter utils', () => {
       });
     });
 
-    it('drops the vulnerability_attributes key when no other attributes remain', () => {
-      const scanner = {
-        type: 'dependency_scanning',
-        vulnerability_attributes: {
-          [KNOWN_EXPLOITED]: true,
-          [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.1 },
-        },
-      };
+    describe('when no other attributes remain', () => {
+      it('drops the vulnerability_attributes key', () => {
+        const scanner = {
+          type: 'dependency_scanning',
+          vulnerability_attributes: {
+            [KNOWN_EXPLOITED]: true,
+            [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.1 },
+          },
+        };
 
-      expect(removeExploitSettingsFromScanner(scanner)).toEqual({
-        type: 'dependency_scanning',
+        expect(removeExploitSettingsFromScanner(scanner)).toEqual({
+          type: 'dependency_scanning',
+        });
       });
     });
 
-    it('returns the scanner unchanged when there are no vulnerability_attributes at all', () => {
-      const scanner = { type: 'dependency_scanning', severity_levels: ['high'] };
+    describe('when there are no vulnerability_attributes at all', () => {
+      it('returns the scanner unchanged', () => {
+        const scanner = { type: 'dependency_scanning', severity_levels: ['high'] };
 
-      expect(removeExploitSettingsFromScanner(scanner)).toEqual(scanner);
+        expect(removeExploitSettingsFromScanner(scanner)).toEqual(scanner);
+      });
     });
 
-    it('leaves non-exploit-settings attributes intact when KEV/EPSS are absent', () => {
-      const scanner = {
-        type: 'dependency_scanning',
-        vulnerability_attributes: { [FIX_AVAILABLE]: true },
-      };
+    describe('when KEV/EPSS are absent', () => {
+      it('leaves non-exploit-settings attributes intact', () => {
+        const scanner = {
+          type: 'dependency_scanning',
+          vulnerability_attributes: { [FIX_AVAILABLE]: true },
+        };
 
-      expect(removeExploitSettingsFromScanner(scanner)).toEqual(scanner);
+        expect(removeExploitSettingsFromScanner(scanner)).toEqual(scanner);
+      });
     });
 
     it('treats null vulnerability_attributes as empty', () => {

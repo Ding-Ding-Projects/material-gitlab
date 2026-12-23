@@ -3,7 +3,19 @@
 require 'spec_helper'
 
 RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability_management do
+  include ProjectForksHelper
+
   let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user) }
+  let_it_be_with_reload(:project_with_repo) { create(:project, :repository) }
+
+  before_all do
+    unless project_with_repo.repository.branch_exists?(project_with_repo.default_branch)
+      commit_sha = project_with_repo.repository.commit(project_with_repo.default_branch).sha
+      project_with_repo.repository.create_branch(project_with_repo.default_branch, commit_sha)
+      project_with_repo.repository.expire_branches_cache
+    end
+  end
 
   describe 'associations' do
     it { is_expected.to belong_to(:project) }
@@ -19,17 +31,39 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     it { is_expected.to validate_length_of(:context_name).is_at_most(1024) }
     it { is_expected.to validate_uniqueness_of(:context_name).scoped_to([:project_id, :context_type]) }
 
-    it 'is invalid when trying to make a tag ref default' do
-      new_ref.context_type = :tag
-      new_ref.is_default = true
+    context 'when the context type is a tag' do
+      before do
+        new_ref.context_type = :tag
+      end
 
-      expect(new_ref).not_to be_valid
-      expect(new_ref.errors[:base]).to include('only branch refs can be default')
+      context 'when the ref is the default branch' do
+        before do
+          new_ref.is_default = true
+        end
+
+        it 'is invalid' do
+          expect(new_ref).not_to be_valid
+          expect(new_ref.errors[:base]).to include('only branch refs can be default')
+        end
+      end
+
+      context 'when the ref is not the default branch' do
+        before do
+          new_ref.is_default = false
+        end
+
+        it 'is valid' do
+          expect(new_ref).to be_valid
+        end
+      end
     end
 
     describe 'tracked_refs_limit' do
       before do
         stub_feature_flags(vac_increased_limit: false)
+        # The per-project cap only applies while org quota enforcement is off;
+        # keep it off here so these examples exercise the per-project limit.
+        stub_feature_flags(security_tracked_context_quota_enforcement: false)
       end
 
       it 'allows up to MAX_TRACKED_REFS_PER_PROJECT tracked refs' do
@@ -80,6 +114,119 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
           expect(ref.errors[:base]).to include(
             "cannot exceed #{described_class::MAX_TRACKED_REFS_INCREASED} tracked refs per project"
           )
+        end
+      end
+
+      context 'when organization quota enforcement is enabled' do
+        let_it_be(:quota_org) { create(:organization) }
+        let_it_be(:quota_group) { create(:group, organization: quota_org) }
+        let_it_be(:quota_project) { create(:project, group: quota_group, organization: quota_org) }
+
+        before do
+          stub_feature_flags(security_tracked_context_quota_enforcement: quota_project)
+          ::Organizations::OrganizationSetting.for(quota_org.id)
+            .update!(security_tracked_context_quota: 100)
+        end
+
+        it 'supersedes the per-project cap so more than MAX_TRACKED_REFS_PER_PROJECT can be tracked' do
+          stub_const("#{described_class}::MAX_TRACKED_REFS_PER_PROJECT", 2)
+          create_list(:security_project_tracked_context, described_class::MAX_TRACKED_REFS_PER_PROJECT, :tracked,
+            project: quota_project)
+
+          ref = build(:security_project_tracked_context, :tracked, project: quota_project,
+            context_name: 'beyond-per-project-cap')
+          expect(ref).to be_valid
+        end
+      end
+    end
+
+    describe 'organization_quota_not_exceeded' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:group) { create(:group, organization: organization) }
+      let_it_be(:quota_project) { create(:project, group: group, organization: organization) }
+
+      def set_org_quota(value)
+        ::Organizations::OrganizationSetting.for(organization.id)
+          .update!(security_tracked_context_quota: value)
+      end
+
+      context 'when VAC is enabled' do
+        before do
+          stub_feature_flags(vulnerabilities_across_contexts: quota_project)
+        end
+
+        it 'allows tracking when under the organization quota' do
+          set_org_quota(2)
+
+          ref = build(:security_project_tracked_context, :tracked, project: quota_project)
+          expect(ref).to be_valid
+        end
+
+        it 'blocks tracking when the organization quota is exceeded', :aggregate_failures do
+          set_org_quota(1)
+          create(:security_project_tracked_context, :tracked, project: quota_project)
+
+          ref = build(:security_project_tracked_context, :tracked, project: quota_project,
+            context_name: 'another-branch')
+          expect(ref).not_to be_valid
+          expect(ref.errors[:base]).to include(a_string_including('Organization quota of 1 tracked security contexts'))
+        end
+
+        it 'does not enforce the quota when no limit applies' do
+          allow_next_instance_of(Security::TrackedContextQuotaService) do |service|
+            allow(service).to receive(:quota_available?).with(quota_project).and_return(true)
+          end
+          create(:security_project_tracked_context, :tracked, project: quota_project)
+
+          ref = build(:security_project_tracked_context, :tracked, project: quota_project,
+            context_name: 'another-branch')
+          expect(ref).to be_valid
+        end
+
+        it 'does not run the quota check when the context is not being tracked' do
+          set_org_quota(1)
+          create(:security_project_tracked_context, :tracked, project: quota_project)
+
+          ref = build(:security_project_tracked_context, :untracked, project: quota_project,
+            context_name: 'another-branch')
+          expect(ref).to be_valid
+        end
+
+        it 'allows an already-tracked context at quota to be untracked', :aggregate_failures do
+          set_org_quota(1)
+          tracked = create(:security_project_tracked_context, :tracked, project: quota_project)
+
+          expect { tracked.untrack! }.not_to raise_error
+          expect(tracked.state_name).to eq(:untracked)
+        end
+
+        it 'enforces the quota when track! transitions a persisted untracked record', :aggregate_failures do
+          # Exercises the state_changed? branch of transitioning_to_tracked?
+          # (a persisted untracked record becoming tracked), distinct from the
+          # new_record? branch the other examples cover.
+          set_org_quota(1)
+          create(:security_project_tracked_context, :tracked, project: quota_project)
+
+          ref = create(:security_project_tracked_context, :untracked, project: quota_project,
+            context_name: 'another-branch')
+
+          expect { ref.track! }.to raise_error(StateMachines::InvalidTransition)
+          expect(ref.reload.state_name).to eq(:untracked)
+        end
+      end
+
+      context 'when quota enforcement is disabled' do
+        before do
+          stub_feature_flags(security_tracked_context_quota_enforcement: false)
+        end
+
+        it 'does not enforce the organization quota' do
+          set_org_quota(1)
+          create(:security_project_tracked_context, :tracked, project: quota_project)
+
+          ref = build(:security_project_tracked_context, :tracked, project: quota_project,
+            context_name: 'another-branch')
+          expect(ref).to be_valid
         end
       end
     end
@@ -299,6 +446,13 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
       end
     end
 
+    describe '.not_deleting' do
+      it 'returns refs that are not being deleted' do
+        expect(described_class.not_deleting)
+          .to contain_exactly(tracked_ref, untracked_ref, default_ref, other_project_ref, archiving_ref)
+      end
+    end
+
     describe '.deleting' do
       it 'returns only deleting refs' do
         expect(described_class.deleting).to contain_exactly(deleting_ref)
@@ -309,6 +463,66 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
       it 'returns refs for the specified project' do
         expect(described_class.for_project(project.id)).to contain_exactly(tracked_ref, untracked_ref, default_ref,
           archiving_ref, deleting_ref)
+      end
+    end
+
+    describe '.for_root_namespaces' do
+      let_it_be(:other_group) { create(:group) }
+      let_it_be(:other_project) { create(:project, group: other_group) }
+      let_it_be(:other_root_ref) { create(:security_project_tracked_context, :tracked, project: other_project) }
+
+      let(:root_namespace_id) { project.namespace.traversal_ids.first }
+      let(:other_root_namespace_id) { other_project.namespace.traversal_ids.first }
+
+      it 'returns records under the given root namespace' do
+        expect(described_class.for_root_namespaces([root_namespace_id]))
+          .to include(tracked_ref, untracked_ref, default_ref)
+          .and(exclude(other_root_ref))
+      end
+
+      it 'does not return records from other root namespaces' do
+        expect(described_class.for_root_namespaces([root_namespace_id]))
+          .not_to include(other_root_ref)
+      end
+
+      it 'ORs multiple root namespaces together' do
+        expect(described_class.for_root_namespaces([root_namespace_id, other_root_namespace_id]))
+          .to include(tracked_ref, other_root_ref)
+      end
+
+      it 'matches records in a nested subgroup via the root namespace id' do
+        # A subgroup project has a multi-element traversal_ids array
+        # ([root_id, subgroup_id, ...]). The half-open range on the whole array
+        # ([root_id] <= traversal_ids < [root_id + 1]) must still match it by the
+        # ROOT id, which is the descendant-matching this scope exists for.
+        subgroup = create(:group, parent: other_group)
+        subgroup_project = create(:project, group: subgroup)
+        subgroup_ref = create(:security_project_tracked_context, :tracked, project: subgroup_project)
+
+        expect(subgroup_project.namespace.traversal_ids.size).to be > 1
+        expect(subgroup_project.namespace.traversal_ids.first).to eq(other_group.id)
+        expect(described_class.for_root_namespaces([other_group.id])).to include(subgroup_ref)
+      end
+
+      it 'is a no-op (returns all records) when given no ids' do
+        expect(described_class.for_root_namespaces([])).to match_array(described_class.all)
+      end
+
+      it 'coerces id inputs to integers' do
+        expect { described_class.for_root_namespaces(['not-an-integer']).load }
+          .to raise_error(ArgumentError)
+      end
+
+      describe 'generated SQL' do
+        subject(:sql) { described_class.for_root_namespaces([root_namespace_id]).to_sql }
+
+        it 'uses an index-friendly half-open range on the whole traversal_ids array' do
+          # A range on the whole array uses the btree index, unlike an
+          # unindexable traversal_ids[1] element-subscript predicate.
+          expect(sql).to include(%("traversal_ids" >= '{#{root_namespace_id}}'))
+          expect(sql).to include(%("traversal_ids" < '{#{root_namespace_id + 1}}'))
+          expect(sql).not_to include('traversal_ids[1]')
+        end
       end
     end
 
@@ -341,9 +555,7 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
       end
 
       it 'returns empty when no default branch refs exist' do
-        new_project = create(:project)
-
-        expect(described_class.for_project(new_project.id).default_branch).to be_empty
+        expect(described_class.for_project(non_existing_record_id).default_branch).to be_empty
       end
     end
 
@@ -355,6 +567,23 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
 
       it 'returns empty when no matching refs exist' do
         expect(described_class.for_ref('nonexistent-ref')).to be_empty
+      end
+    end
+
+    describe '.with_traversal_ids_other_than' do
+      let_it_be(:drifted_ref) do
+        create(:security_project_tracked_context, project: project, traversal_ids: [non_existing_record_id])
+      end
+
+      let_it_be(:empty_ref) do
+        create(:security_project_tracked_context, project: project).tap do |ref|
+          ref.update_column(:traversal_ids, [])
+        end
+      end
+
+      it 'returns refs whose traversal_ids differ from the given traversal_ids' do
+        expect(described_class.for_project(project).with_traversal_ids_other_than(project.namespace.traversal_ids))
+          .to contain_exactly(drifted_ref, empty_ref)
       end
     end
   end
@@ -392,6 +621,44 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
 
       it 'returns refs matching the pipeline ref and type' do
         expect(described_class.for_pipeline(pipeline)).to contain_exactly(tag_context)
+      end
+    end
+
+    context 'with a merge request pipeline' do
+      let_it_be(:merge_request) do
+        create(:merge_request,
+          source_project: project,
+          source_branch: branch_context.context_name,
+          target_branch: 'master')
+      end
+
+      let_it_be(:pipeline) do
+        build_stubbed(:ci_pipeline, :detached_merge_request_pipeline, project: project, merge_request: merge_request)
+      end
+
+      it 'returns refs matching the merge request source branch' do
+        expect(described_class.for_pipeline(pipeline)).to contain_exactly(branch_context)
+      end
+    end
+
+    context 'with a fork merge request pipeline running in the target project' do
+      # `fork_project` stubs the fork worker, so it has to run inside the per-test mocks lifecycle.
+      let(:forked_project) { fork_project(project) }
+
+      let(:merge_request) do
+        create(:merge_request,
+          source_project: forked_project,
+          source_branch: branch_context.context_name,
+          target_project: project,
+          target_branch: 'master')
+      end
+
+      let(:pipeline) do
+        build_stubbed(:ci_pipeline, :detached_merge_request_pipeline, project: project, merge_request: merge_request)
+      end
+
+      it 'does not bind to a target project context with the same name' do
+        expect(described_class.for_pipeline(pipeline)).to be_empty
       end
     end
 
@@ -435,15 +702,13 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
   end
 
   describe '.find_default_branch_context' do
-    let_it_be(:project_with_repository) { create(:project, :repository) }
-
-    subject(:find_default_branch_context) { described_class.find_default_branch_context(project_with_repository) }
+    subject(:find_default_branch_context) { described_class.find_default_branch_context(project_with_repo) }
 
     context 'when a matching branch context exists' do
       let_it_be(:default_branch_context) do
         create(:security_project_tracked_context,
-          project: project_with_repository,
-          context_name: project_with_repository.default_branch,
+          project: project_with_repo,
+          context_name: project_with_repo.default_branch,
           context_type: :branch
         )
       end
@@ -457,14 +722,13 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
   end
 
   describe '.default_branch_contexts_by_project_id' do
-    let_it_be(:project_with_repository) { create(:project, :repository) }
     let_it_be(:other_project_with_repository) { create(:project, :repository) }
     let_it_be(:unmatched_project) { create(:project, :repository) }
 
     let_it_be(:default_branch_context) do
       create(:security_project_tracked_context,
-        project: project_with_repository,
-        context_name: project_with_repository.default_branch,
+        project: project_with_repo,
+        context_name: project_with_repo.default_branch,
         context_type: :branch
       )
     end
@@ -482,35 +746,35 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     end
 
     context 'with a single project' do
-      let(:projects) { project_with_repository }
+      let(:projects) { project_with_repo }
 
       it 'returns a hash indexed by project_id with the matching context' do
         expect(default_branch_contexts_by_project_id).to eq(
-          project_with_repository.id => default_branch_context
+          project_with_repo.id => default_branch_context
         )
       end
     end
 
     context 'with multiple projects' do
-      let(:projects) { [project_with_repository, other_project_with_repository] }
+      let!(:projects) { [project_with_repo, other_project_with_repository] }
 
       it 'returns a hash indexed by project_id with all matching contexts in a single query' do
         recorder = ActiveRecord::QueryRecorder.new { default_branch_contexts_by_project_id }
 
         expect(recorder.count).to eq(1)
         expect(default_branch_contexts_by_project_id).to eq(
-          project_with_repository.id => default_branch_context,
+          project_with_repo.id => default_branch_context,
           other_project_with_repository.id => other_default_branch_context
         )
       end
     end
 
     context 'with a mix of matched and unmatched projects' do
-      let(:projects) { [project_with_repository, other_project_with_repository, unmatched_project] }
+      let(:projects) { [project_with_repo, other_project_with_repository, unmatched_project] }
 
       it 'returns only the projects with matching contexts' do
         expect(default_branch_contexts_by_project_id.keys).to contain_exactly(
-          project_with_repository.id,
+          project_with_repo.id,
           other_project_with_repository.id
         )
       end
@@ -534,21 +798,7 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     end
   end
 
-  shared_context 'with project with repository' do
-    let_it_be_with_reload(:project_with_repo) { create(:project, :repository) }
-
-    before_all do
-      unless project_with_repo.repository.branch_exists?(project_with_repo.default_branch)
-        commit_sha = project_with_repo.repository.commit(project_with_repo.default_branch).sha
-        project_with_repo.repository.create_branch(project_with_repo.default_branch, commit_sha)
-        project_with_repo.repository.expire_branches_cache
-      end
-    end
-  end
-
   describe '#ref_exists_in_repository?' do
-    include_context 'with project with repository'
-
     context 'when project has no repository' do
       let_it_be(:project_without_repo) { create(:project) }
 
@@ -582,7 +832,6 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     context 'with a tag context' do
       it 'returns true when the tag exists' do
         tag_name = "test-tag-ref-exists-#{SecureRandom.hex(4)}"
-        user = create(:user)
         context = create(:security_project_tracked_context, project: project_with_repo, context_type: :tag,
           context_name: tag_name)
 
@@ -635,8 +884,10 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
   end
 
   describe '#protected?' do
-    include_context 'with project with repository'
-    let_it_be(:user) { create(:user) }
+    let_it_be(:context) do
+      create(:security_project_tracked_context, project: project_with_repo, context_type: :branch,
+        context_name: project_with_repo.default_branch)
+    end
 
     context 'when the ref does not exist in repository' do
       subject do
@@ -648,11 +899,6 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     end
 
     context 'with a branch context' do
-      let_it_be(:context) do
-        create(:security_project_tracked_context, project: project_with_repo, context_type: :branch,
-          context_name: project_with_repo.default_branch)
-      end
-
       context 'when the branch is protected' do
         before do
           create(:protected_branch, project: project_with_repo, name: project_with_repo.default_branch)
@@ -698,11 +944,6 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     end
 
     context 'when context_type is neither branch nor tag' do
-      let_it_be(:context) do
-        create(:security_project_tracked_context, project: project_with_repo, context_type: :branch,
-          context_name: project_with_repo.default_branch)
-      end
-
       it 'returns false' do
         allow(context).to receive_messages(context_type: 'commit', ref_exists_in_repository?: true)
 
@@ -712,8 +953,10 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
   end
 
   describe '#commit' do
-    include_context 'with project with repository'
-    let_it_be(:user) { create(:user) }
+    let_it_be(:context) do
+      create(:security_project_tracked_context, project: project_with_repo, context_type: :branch,
+        context_name: project_with_repo.default_branch)
+    end
 
     context 'when the ref does not exist in repository' do
       subject do
@@ -725,11 +968,6 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     end
 
     context 'with a branch context' do
-      let_it_be(:context) do
-        create(:security_project_tracked_context, project: project_with_repo, context_type: :branch,
-          context_name: project_with_repo.default_branch)
-      end
-
       it 'returns the commit' do
         expect(context.commit).to be_a(Commit)
         expect(context.commit.sha).to eq(project_with_repo.repository.commit(project_with_repo.default_branch).sha)
@@ -749,11 +987,6 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     end
 
     context 'when context_type is neither branch nor tag' do
-      let_it_be(:context) do
-        create(:security_project_tracked_context, project: project_with_repo, context_type: :branch,
-          context_name: project_with_repo.default_branch)
-      end
-
       it 'returns nil' do
         allow(context).to receive_messages(context_type: 'commit', ref_exists_in_repository?: true)
 
@@ -762,11 +995,6 @@ RSpec.describe Security::ProjectTrackedContext, feature_category: :vulnerability
     end
 
     shared_examples 'handles NoRepository error' do |error|
-      let_it_be(:context) do
-        create(:security_project_tracked_context, project: project_with_repo, context_type: :branch,
-          context_name: project_with_repo.default_branch)
-      end
-
       it 'tracks the error and returns nil' do
         allow(project_with_repo.repository).to receive(:commit).and_raise(error)
 

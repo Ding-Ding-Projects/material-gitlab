@@ -29,7 +29,7 @@ module EnvironmentsHelper
   end
 
   def can_destroy_environment?(environment)
-    can?(current_user, :destroy_environment, environment)
+    can?(current_user, :delete_environment, environment)
   end
 end
 

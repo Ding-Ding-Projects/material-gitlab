@@ -1,5 +1,6 @@
 <script>
 export default {
+  name: 'SegmentedBar',
   props: {
     segments: {
       type: Array,
@@ -18,19 +19,22 @@ export default {
 };
 </script>
 <template>
-  <div
+  <span
     class="gl-flex gl-h-3 gl-flex-row gl-overflow-hidden gl-rounded-small"
     style="column-gap: 1px"
   >
-    <div v-if="!totalCount" class="gl-w-full gl-bg-neutral-200" data-testid="bar-segment"></div>
+    <span v-if="!totalCount" class="gl-w-full gl-bg-neutral-200" data-testid="bar-segment"></span>
     <template v-for="(segment, i) in segments" v-else>
-      <div
+      <span
         v-if="segment.count"
         :key="segment.key || `segment-${i}`"
         :class="segment.class"
-        :style="{ width: `${(segment.count / totalCount) * 100}%` }"
+        :style="{
+          backgroundColor: segment.color,
+          width: `${(segment.count / totalCount) * 100}%`,
+        }"
         data-testid="bar-segment"
-      ></div>
+      ></span>
     </template>
-  </div>
+  </span>
 </template>

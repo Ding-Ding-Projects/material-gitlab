@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::AccordionItemComponent, type: :component, feature_category: :shared do
+RSpec.describe Pajamas::AccordionItemComponent, feature_category: :shared do
   let(:title) { "This is a title" }
   let(:content) { "This is the content" }
   let(:button_options) { { class: 'my-class' } }
@@ -28,15 +28,15 @@ RSpec.describe Pajamas::AccordionItemComponent, type: :component, feature_catego
 
   describe "state (opened) param" do
     it "renders the show class" do
-      expect(page).to have_selector('.show')
+      expect(page).to have_css('.show')
     end
 
     it "renders a chevron-down icon" do
-      expect(page).to have_selector('[data-testid="chevron-down-icon"]')
+      expect(page).to have_css('[data-testid="chevron-down-icon"]')
     end
 
     it "renders a button with the correct aria-expanded value" do
-      expect(page).to have_selector('button[aria-expanded="true"]')
+      expect(page).to have_css('button[aria-expanded="true"]')
     end
   end
 
@@ -46,21 +46,21 @@ RSpec.describe Pajamas::AccordionItemComponent, type: :component, feature_catego
     end
 
     it "does not render the show class" do
-      expect(page).not_to have_selector('.show')
+      expect(page).to have_no_css('.show')
     end
 
     it "renders a chevron-right icon" do
-      expect(page).to have_selector('[data-testid="chevron-right-icon"]')
+      expect(page).to have_css('[data-testid="chevron-right-icon"]')
     end
 
     it "renders a button with the correct aria-expanded value" do
-      expect(page).to have_selector('button[aria-expanded="false"]')
+      expect(page).to have_css('button[aria-expanded="false"]')
     end
   end
 
   describe "button_options" do
     it "correctly passes options to the button" do
-      expect(page).to have_selector('button.my-class')
+      expect(page).to have_button(class: 'my-class')
     end
   end
 end

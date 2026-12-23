@@ -7,7 +7,7 @@ RSpec.describe ::API::Helpers::Packages::Npm, feature_category: :package_registr
   let_it_be(:group) { create(:group) }
   let_it_be(:namespace) { group }
   let_it_be(:project) { create(:project, :public, namespace: namespace) }
-  let_it_be(:package) { create(:npm_package, project: project) }
+  let_it_be(:package) { create(:npm_package, project: project, without_package_files: true) }
 
   let(:package_name) { package.name }
   let(:object) { klass.new({}) }
@@ -24,25 +24,39 @@ RSpec.describe ::API::Helpers::Packages::Npm, feature_category: :package_registr
     end
   end
 
-  describe '#version_from_filename' do
-    it 'parses the version from an unscoped filename' do
-      expect(object.version_from_filename('lodash', 'lodash-4.17.21.tgz')).to eq('4.17.21')
+  describe '#npm_metadata_time_enabled?' do
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:subgroup_project) { create(:project, namespace: subgroup) }
+
+    it 'checks the flag on the root ancestor' do
+      stub_feature_flags(npm_metadata_time: group)
+
+      expect(object.npm_metadata_time_enabled?(subgroup_project)).to be(true)
+      expect(object.npm_metadata_time_enabled?(subgroup)).to be(true)
     end
 
-    it 'parses the version from a scoped filename (filename is unscoped)' do
-      expect(object.version_from_filename('@babel/core', 'core-7.0.0.tgz')).to eq('7.0.0')
+    it 'is false when the flag is off for the root ancestor' do
+      stub_feature_flags(npm_metadata_time: false)
+
+      expect(object.npm_metadata_time_enabled?(project)).to be(false)
+    end
+  end
+
+  describe '#npm_metadata_dist_integrity_enabled?' do
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:subgroup_project) { create(:project, namespace: subgroup) }
+
+    it 'checks the flag on the root ancestor' do
+      stub_feature_flags(npm_metadata_dist_integrity: group)
+
+      expect(object.npm_metadata_dist_integrity_enabled?(subgroup_project)).to be(true)
+      expect(object.npm_metadata_dist_integrity_enabled?(subgroup)).to be(true)
     end
 
-    it 'returns nil when the filename does not match the package name' do
-      expect(object.version_from_filename('lodash', 'evil-1.0.0.tgz')).to be_nil
-    end
+    it 'is false when the flag is off for the root ancestor' do
+      stub_feature_flags(npm_metadata_dist_integrity: false)
 
-    it 'returns nil for a blank version' do
-      expect(object.version_from_filename('lodash', 'lodash-.tgz')).to be_nil
-    end
-
-    it 'returns nil when the filename does not end in .tgz' do
-      expect(object.version_from_filename('lodash', 'lodash-4.17.21.tar.gz')).to be_nil
+      expect(object.npm_metadata_dist_integrity_enabled?(project)).to be(false)
     end
   end
 end

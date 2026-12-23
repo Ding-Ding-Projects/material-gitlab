@@ -3,7 +3,7 @@
 require 'spec_helper'
 require_relative 'shared_examples'
 
-RSpec.describe Ai::ActiveContext::Tasks::SyncFeatureSettings, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Tasks::SyncFeatureSettings, feature_category: :semantic_code_search do
   let_it_be(:user) { create(:user) }
   let(:model_ref) { 'text_embedding_005_vertex' }
   let(:model_type) { 'gitlab_managed' }

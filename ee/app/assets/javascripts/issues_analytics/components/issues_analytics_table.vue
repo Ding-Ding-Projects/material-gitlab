@@ -16,7 +16,7 @@ import { NAMESPACE_GROUP, NAMESPACE_PROJECT } from '~/issues/constants';
 import { getDayDifference } from '~/lib/utils/datetime_utility';
 import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import { mergeUrlParams } from '~/lib/utils/url_utility';
-import { s__, n__, __ } from '~/locale';
+import { s__, n__, __, sprintf } from '~/locale';
 import issueAnalyticsQuery from '../graphql/queries/issues_analytics.query.graphql';
 
 const SYMBOL = {
@@ -194,6 +194,9 @@ export default {
         assignees.length - MAX_VISIBLE_ASSIGNEES,
       );
     },
+    labelsCountSrOnlyText(count) {
+      return sprintf(s__('IssueAnalytics|Labels: %{count}'), { count });
+    },
   },
   avatarSize: 24,
   MAX_VISIBLE_ASSIGNEES,
@@ -211,7 +214,7 @@ export default {
       <div class="gl-flex gl-grow gl-flex-col" data-testid="detailsCol">
         <div class="issue-title str-truncated">
           <gl-link
-            :href="item.webUrl"
+            :href="item.webPath"
             target="_blank"
             class="gl-font-bold gl-text-default hover:gl-text-default"
             >{{ item.title }}</gl-link
@@ -223,7 +226,10 @@ export default {
           <li v-if="item.labels.count">
             <span :id="`${item.iid}-labels`" class="gl-flex gl-items-center" data-testid="labels">
               <gl-icon name="label" class="gl-mr-1" />
-              {{ item.labels.count }}
+              <span aria-hidden="true" data-testid="labels-count">{{ item.labels.count }}</span>
+              <span class="gl-sr-only" data-testid="labels-sr-only-text">{{
+                labelsCountSrOnlyText(item.labels.count)
+              }}</span>
             </span>
             <gl-popover
               :target="`${item.iid}-labels`"
@@ -280,7 +286,7 @@ export default {
         collapsed
       >
         <template #avatar="{ avatar }">
-          <gl-avatar-link v-gl-tooltip target="_blank" :href="avatar.webUrl" :title="avatar.name">
+          <gl-avatar-link v-gl-tooltip target="_blank" :href="avatar.webPath" :title="avatar.name">
             <gl-avatar :src="avatar.avatarUrl" :size="$options.avatarSize" />
           </gl-avatar-link>
         </template>
@@ -288,7 +294,7 @@ export default {
     </template>
 
     <template #cell(author)="{ value }">
-      <gl-avatar-link v-gl-tooltip target="_blank" :href="value.webUrl" :title="value.name">
+      <gl-avatar-link v-gl-tooltip target="_blank" :href="value.webPath" :title="value.name">
         <gl-avatar :size="$options.avatarSize" :src="value.avatarUrl" :entity-name="value.name" />
       </gl-avatar-link>
     </template>

@@ -15,7 +15,7 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
     sign_in user
   end
 
-  context 'user creates an issue using templates' do
+  context 'when user creates an issue using templates' do
     let(:template_content) { 'this is a test "bug" template' }
     let(:longtemplate_content) { %(this\n\n\n\n\nis\n\n\n\n\na\n\n\n\n\nbug\n\n\n\n\ntemplate) }
     let(:issue) { create(:issue, author: user, assignees: [user], project: project) }
@@ -71,7 +71,7 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
     end
   end
 
-  context 'user creates an issue template using issuable_template query param' do
+  context 'when user creates an issue template using issuable_template query param' do
     let(:template_content) { 'this is a test "bug" template' }
 
     before do
@@ -90,7 +90,53 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
     end
   end
 
-  context 'user creates an issue using templates, with a prior description' do
+  context 'when the project has more templates than the first page of results' do
+    # Production pages 100 templates at a time. A page of 2 still spills past
+    # the first page with three templates, instead of committing 101. Only the
+    # templates field is capped, so the work item types list stays whole.
+    let(:page_size) { 2 }
+    let(:template_names) { (1..(page_size + 1)).map { |i| format('template_%03d', i) } }
+    let(:last_template) { template_names.last }
+    let(:template_content) { "#{last_template} content" }
+
+    before do
+      templates_field = Types::NamespaceType.fields['workItemDescriptionTemplates']
+      allow(templates_field).to receive_messages(has_max_page_size?: true, max_page_size: page_size)
+
+      project.repository.commit_files(
+        user,
+        branch_name: 'master',
+        message: 'added issue templates',
+        actions: template_names.map do |name|
+          { action: :create, file_path: ".gitlab/issue_templates/#{name}.md", content: "#{name} content" }
+        end
+      )
+    end
+
+    it 'finds and applies a template past the first page by searching for it', :aggregate_failures do
+      visit new_project_issue_path(project)
+
+      expect(page).to have_css('h1', text: 'New issue')
+
+      click_button 'Choose a template'
+      within_testid('template-dropdown') do
+        expect(page).to have_text("Showing #{page_size} templates. Search to find more.")
+
+        fill_in 'Search', with: last_template
+        select_listbox_item last_template
+      end
+
+      assert_template(page_part: issue_form_location)
+    end
+
+    it 'applies a template past the first page from the description_template query param' do
+      visit new_project_issue_path(project, { description_template: last_template })
+
+      assert_template(page_part: issue_form_location)
+    end
+  end
+
+  context 'when user creates an issue using templates, with a prior description' do
     let(:prior_description) { 'test issue description' }
     let(:template_content) { 'this is a test "bug" template' }
     let(:issue) { create(:issue, author: user, assignees: [user], project: project) }
@@ -123,7 +169,7 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
     end
   end
 
-  context 'user creates an issue with a default template from the repo' do
+  context 'when user creates an issue with a default template from the repo' do
     let(:template_content) { 'this is the default template' }
 
     before do
@@ -149,7 +195,7 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
     end
   end
 
-  context 'user applies template to a merge request' do
+  context 'when user applies template to a merge request' do
     let(:template_content) { 'this is a test "feature-proposal" template' }
     let(:bug_template_content) { 'this is merge request bug template' }
     let(:template_override_warning) { 'Applying a template will replace the existing description.' }
@@ -171,7 +217,7 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
         branch_name: 'master')
     end
 
-    context 'creating merge request' do
+    context 'when creating merge request' do
       before do
         visit project_new_merge_request_path(project, merge_request: { source_branch: 'feature' })
       end
@@ -182,11 +228,11 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
         wait_for_requests
         click_button 'Create merge request'
         wait_for_requests
-        expect(find('.description')).to have_content template_content
+        expect(find('.description')).to have_text template_content
       end
     end
 
-    context 'editing merge request' do
+    context 'when editing merge request' do
       before do
         visit edit_project_merge_request_path project, merge_request
         fill_in :'merge_request[title]', with: 'test merge request title'
@@ -199,27 +245,27 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
         save_changes
       end
 
-      context 'changes template' do
+      context 'when changing template' do
         before do
           select_template 'bug'
           wait_for_requests
           fill_in :'merge_request[description]', with: updated_description
           select_template 'feature-proposal'
-          expect(page).to have_content template_override_warning
+          expect(page).to have_text template_override_warning
         end
 
         it 'user selects "bug" template, then updates description, then selects "feature-proposal" template, then cancels template change' do
           page.find('.js-template-warning .js-close-btn.js-cancel-btn').click
 
           expect(page).to have_field('Description', with: updated_description)
-          expect(page).not_to have_content template_override_warning
+          expect(page).to have_no_text template_override_warning
         end
 
         it 'user selects "bug" template, then updates description, then selects "feature-proposal" template, then dismiss the template warning' do
           page.find('.js-template-warning .js-close-btn.js-dismiss-btn').click
 
           expect(page).to have_field('Description', with: updated_description)
-          expect(page).not_to have_content template_override_warning
+          expect(page).to have_no_text template_override_warning
         end
 
         it 'user selects "bug" template, then updates description, then selects "feature-proposal" template, then applies template change' do
@@ -231,7 +277,7 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
     end
   end
 
-  context 'user creates a merge request from a forked project using templates' do
+  context 'when user creates a merge request from a forked project using templates' do
     let(:template_content) { 'this is a test "feature-proposal" template' }
     let(:fork_user) { create(:user) }
     let(:forked_project) { fork_project(project, fork_user, repository: true) }
@@ -254,8 +300,8 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
       fill_in :'merge_request[title]', with: 'test merge request title'
     end
 
-    context 'feature proposal template' do
-      context 'template exists in target project' do
+    context 'with feature proposal template' do
+      context 'when template exists in target project' do
         it 'user selects template' do
           select_template 'feature-proposal'
           wait_for_requests
@@ -274,7 +320,7 @@ RSpec.describe 'issuable templates', :js, feature_category: :team_planning do
 
   def save_changes(expected_content = template_content)
     click_button "Save changes"
-    expect(page).to have_content expected_content
+    expect(page).to have_text expected_content
   end
 
   def select_template(name)

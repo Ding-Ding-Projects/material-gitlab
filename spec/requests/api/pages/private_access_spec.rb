@@ -9,20 +9,15 @@ RSpec.describe "Private Project Pages Access", feature_category: :pages do
   let_it_be(:group) { create(:group) }
   let_it_be_with_reload(:project) { create(:project, :private, pages_access_level: ProjectFeature::ENABLED, namespace: group) }
   let_it_be(:admin) { create(:admin) }
-  let_it_be(:owner) { create(:user) }
-  let_it_be(:master) { create(:user) }
-  let_it_be(:developer) { create(:user) }
-  let_it_be(:reporter) { create(:user) }
-  let_it_be(:guest) { create(:user) }
+  let_it_be(:owner) { create(:user, owner_of: group) }
+  let_it_be(:master) { create(:user, maintainer_of: project) }
+  let_it_be(:developer) { create(:user, developer_of: project) }
+  let_it_be(:reporter) { create(:user, reporter_of: project) }
+  let_it_be(:guest) { create(:user, guest_of: project) }
   let_it_be(:user) { create(:user) }
 
   before do
     allow(Gitlab.config.pages).to receive(:access_control).and_return(true)
-    group.add_owner(owner)
-    project.add_maintainer(master)
-    project.add_developer(developer)
-    project.add_reporter(reporter)
-    project.add_guest(guest)
   end
 
   describe "Project should be private" do

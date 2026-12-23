@@ -30,7 +30,7 @@ RSpec.shared_examples 'accessible merge requests count' do
   end
 
   it 'returns admin accessible merge requests count' do
-    get api(api_url, admin), params: { scope: 'all' }
+    get api(api_url, admin, admin_mode: true), params: { scope: 'all' }
 
     issue = get_issue
     expect(issue).not_to be_nil

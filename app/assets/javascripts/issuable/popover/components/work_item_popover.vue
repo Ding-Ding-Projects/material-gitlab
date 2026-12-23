@@ -27,7 +27,6 @@ import {
   STATE_CLOSED as WORK_ITEM_STATUS_CLOSED,
   WORK_ITEM_TYPE_NAME_EPIC,
 } from '~/work_items/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 export default {
   name: 'WorkItemPopover',
@@ -51,7 +50,7 @@ export default {
     GlTooltip: GlTooltipDirective,
     SafeHtml,
   },
-  mixins: [glFeatureFlagsMixin(), timeagoMixin],
+  mixins: [timeagoMixin],
   props: {
     target: {
       type: [HTMLElement, Function, Object, String],
@@ -85,6 +84,7 @@ export default {
     return {
       shouldFetch: false,
       workItem: null,
+      notFound: false,
     };
   },
   apollo: {
@@ -94,19 +94,15 @@ export default {
         return {
           fullPath: this.namespacePath,
           iid: this.iid,
-          // We're reading the flag value additionally from `gon.features`
-          // as the component is mounted bare across GitLab when a work
-          // item is referenced in any GFM field (including Wikis), this
-          // ensures that popover query always sends the flag value to fetch
-          // correct sub-tree (i.e. `widgets[]` or `features`).
-          useWorkItemFeatures: Boolean(
-            this.glFeatures?.workItemFeaturesField || window.gon?.features?.workItemFeaturesField,
-          ),
         };
       },
       update: (data) => data.namespace?.workItem,
       skip() {
         return !this.shouldFetch;
+      },
+      result({ data, loading }) {
+        // No record means it does not exist or the viewer cannot read it: show nothing.
+        if (!loading && data) this.notFound = !data.namespace?.workItem;
       },
     },
   },
@@ -122,7 +118,7 @@ export default {
       );
     },
     reference() {
-      return this.type === WORK_ITEM_TYPE_NAME_EPIC
+      return this.workItemTypeName === WORK_ITEM_TYPE_NAME_EPIC
         ? this.workItem.fullReference?.replaceAll('#', '&')
         : this.workItem.fullReference;
     },
@@ -168,6 +164,7 @@ export default {
 
 <template>
   <gl-popover
+    v-if="!notFound"
     :target="target"
     boundary="viewport"
     placement="top"
@@ -175,7 +172,7 @@ export default {
     :css-classes="['work-item-popover']"
     @show="shouldFetch = true"
   >
-    <slot name="header"></slot>
+    <slot name="header" />
     <div class="gl-px-4 gl-py-3">
       <gl-skeleton-loader v-if="$apollo.queries.workItem.loading" :width="150" />
       <template v-else-if="workItem">

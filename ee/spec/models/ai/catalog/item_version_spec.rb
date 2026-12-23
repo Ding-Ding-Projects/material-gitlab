@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemVersion, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemVersion, feature_category: :ai_catalog_curation do
   subject(:version) { build_stubbed(:ai_catalog_item_version) }
 
   describe 'associations' do
@@ -82,6 +82,15 @@ RSpec.describe Ai::Catalog::ItemVersion, feature_category: :workflow_catalog do
       context 'when item is a flow' do
         subject(:version) { build_stubbed(:ai_catalog_flow_version) }
 
+        let(:catalog_reference) do
+          {
+            'source' => 'ai-catalog',
+            'item_type' => 'agent',
+            'item_id' => '123',
+            'version' => '1.2.0'
+          }
+        end
+
         it { is_expected.to be_valid }
 
         context 'when definition is invalid' do
@@ -156,6 +165,115 @@ RSpec.describe Ai::Catalog::ItemVersion, feature_category: :workflow_catalog do
           end
         end
 
+        context 'when definition has an include list with a valid catalog reference' do
+          before do
+            version.definition['include'] = [catalog_reference]
+          end
+
+          it { is_expected.to be_valid }
+        end
+
+        context 'when an include entry has an integer item_id' do
+          before do
+            version.definition['include'] = [catalog_reference.merge('item_id' => 123)]
+          end
+
+          it 'reports the type error', :aggregate_failures do
+            expect(version).not_to be_valid
+            expect(version.errors['definition']).to contain_exactly(
+              'value at `/include/0/item_id` is not a string'
+            )
+          end
+        end
+
+        context 'when an include entry has no version' do
+          before do
+            version.definition['include'] = [catalog_reference.except('version')]
+          end
+
+          it 'reports the missing property', :aggregate_failures do
+            expect(version).not_to be_valid
+            expect(version.errors['definition']).to contain_exactly(
+              'object at `/include/0` is missing required properties: version'
+            )
+          end
+        end
+
+        context 'when an include entry has a version that is not an exact pin' do
+          before do
+            version.definition['include'] = [catalog_reference.merge('version' => '1.2.*')]
+          end
+
+          it 'reports the pattern error', :aggregate_failures do
+            expect(version).not_to be_valid
+            expect(version.errors['definition']).to contain_exactly(
+              'string at `/include/0/version` does not match pattern: ^\d+\.\d+\.\d+$'
+            )
+          end
+        end
+
+        context 'when an include entry has an unknown source' do
+          before do
+            version.definition['include'] = [catalog_reference.merge('source' => 'marketplace')]
+          end
+
+          it 'reports the enum error', :aggregate_failures do
+            expect(version).not_to be_valid
+            expect(version.errors['definition']).to contain_exactly(
+              'value at `/include/0/source` is not one of: ["ai-catalog"]'
+            )
+          end
+        end
+
+        context 'when an include entry has an unknown item_type' do
+          before do
+            version.definition['include'] = [catalog_reference.merge('item_type' => 'flow')]
+          end
+
+          it 'reports the enum error', :aggregate_failures do
+            expect(version).not_to be_valid
+            expect(version.errors['definition']).to contain_exactly(
+              'value at `/include/0/item_type` is not one of: ["agent"]'
+            )
+          end
+        end
+
+        context 'when subagents mixes a name entry and a catalog reference' do
+          before do
+            version.definition['include'] = [catalog_reference]
+            version.definition['components'][0]['subagents'] = [
+              { 'name' => 'other_agent' },
+              catalog_reference
+            ]
+          end
+
+          it { is_expected.to be_valid }
+        end
+
+        context 'when a subagents entry has both a name and a source' do
+          before do
+            version.definition['components'][0]['subagents'] = [
+              catalog_reference.merge('name' => 'other_agent')
+            ]
+          end
+
+          it 'reports that the entry matches neither shape' do
+            expect(version).not_to be_valid
+            expect(version.errors['definition']).to be_present
+          end
+        end
+
+        context 'when a subagents entry is a reference with no version' do
+          before do
+            version.definition['components'][0]['subagents'] = [catalog_reference.except('version')]
+          end
+
+          it 'reports that the entry matches neither shape' do
+            expect(version).not_to be_valid
+            expect(version.errors['definition']).to be_present
+          end
+        end
+
         context 'when definition has an AgentComponent toolset object with multiple tool keys' do
           before do
             version.definition['components'][0]['toolset'] = [
@@ -164,6 +282,92 @@ RSpec.describe Ai::Catalog::ItemVersion, feature_category: :workflow_catalog do
           end
 
           it { is_expected.to be_valid }
+        end
+
+        context 'when a flow uses toolset and custom_flows_tools_key is disabled' do
+          before do
+            version.definition['components'][0]['toolset'] = ['read_file']
+            stub_feature_flags(custom_flows_tools_key: false)
+          end
+
+          it { is_expected.to be_valid }
+        end
+
+        context 'when an AgentComponent selects its tools with tools:' do
+          using RSpec::Parameterized::TableSyntax
+
+          let(:selector) { { 'server' => 'gitlab', 'name' => %w[search get_merge_request] } }
+
+          before do
+            component = version.definition['components'][0]
+            component.delete('toolset')
+            component['tools'] = [selector]
+          end
+
+          it { is_expected.to be_valid }
+
+          context 'when the selector sets origin to instance' do
+            let(:selector) { { 'server' => 'gitlab', 'name' => ['search'], 'origin' => 'instance' } }
+
+            it { is_expected.to be_valid }
+          end
+
+          context 'when the flow belongs to a project' do
+            subject(:version) do
+              build_stubbed(:ai_catalog_flow_version, item: build_stubbed(:ai_catalog_flow, project: project))
+            end
+
+            let(:project) { build_stubbed(:project) }
+
+            it 'is valid when custom_flows_tools_key is enabled for that project' do
+              stub_feature_flags(custom_flows_tools_key: project)
+
+              expect(version).to be_valid
+            end
+
+            it 'is not valid when custom_flows_tools_key is enabled only for another project' do
+              stub_feature_flags(custom_flows_tools_key: build_stubbed(:project))
+
+              expect(version).not_to be_valid
+            end
+          end
+
+          context 'when custom_flows_tools_key is disabled' do
+            before do
+              stub_feature_flags(custom_flows_tools_key: false)
+            end
+
+            it 'is not valid', :aggregate_failures do
+              expect(version).not_to be_valid
+              expect(version.errors[:base])
+                .to include(s_('AICatalog|The tools key is not available yet. Use toolset instead.'))
+            end
+
+            context 'when the definition did not change' do
+              before do
+                version.clear_changes_information
+              end
+
+              it { is_expected.to be_valid }
+            end
+          end
+
+          where(:case_name, :invalid_selector) do
+            'an unknown server'    | { 'server' => 'jira', 'name' => ['search'] }
+            'an empty name list'   | { 'server' => 'gitlab', 'name' => [] }
+            'no name'              | { 'server' => 'gitlab' }
+            'a key it does not take' | { 'server' => 'gitlab', 'name' => ['search'], 'include' => ['*'] }
+            'a client origin'        | { 'server' => 'gitlab', 'name' => ['search'], 'origin' => 'client' }
+          end
+
+          with_them do
+            let(:selector) { invalid_selector }
+
+            it 'is not valid', :aggregate_failures do
+              expect(version).not_to be_valid
+              expect(version.errors['definition']).to be_present
+            end
+          end
         end
 
         context 'when definition has a OneOffComponent with object-style toolset entries' do
@@ -543,6 +747,170 @@ RSpec.describe Ai::Catalog::ItemVersion, feature_category: :workflow_catalog do
         end
       end
 
+      context 'when item is a skill' do
+        using RSpec::Parameterized::TableSyntax
+
+        subject(:version) { build_stubbed(:ai_catalog_skill_version) }
+
+        it { is_expected.to be_valid }
+
+        context 'with a valid property value' do
+          where(:property, :value) do
+            'blob_sha'   | ('a' * 64)
+            'commit_sha' | ('a' * 64)
+            'git_ref'    | ('a' * 255)
+          end
+
+          with_them do
+            it 'is valid' do
+              version.definition[property] = value
+
+              expect(version).to be_valid
+            end
+          end
+        end
+
+        it 'accepts the optional provenance and specification properties' do
+          version.definition.merge!(
+            'commit_sha' => 'a' * 40,
+            'author_name' => 'Jane Doe',
+            'license' => 'MIT',
+            'compatibility' => 'Requires git',
+            'allowed_tools' => 'Bash Read'
+          )
+
+          expect(version).to be_valid
+        end
+
+        context 'with an invalid property value' do
+          where(:property, :value) do
+            'path'          | 'skills/my-skill/README.md'
+            'path'          | 'skills/my-skill/nested/SKILL.md'
+            'path'          | 'other/my-skill/SKILL.md'
+            'path'          | 'skills/SKILL.md'
+            'path'          | "skills/my-skill/SKILL.md\nextra"
+            'path'          | "extra\nskills/my-skill/SKILL.md"
+            'path'          | "skills/my\n-skill/SKILL.md"
+            'path'          | 'skills/../SKILL.md'
+            'path'          | 'skills/./SKILL.md'
+            'path'          | 'skills/My-Skill/SKILL.md'
+            'path'          | 'skills/my_skill/SKILL.md'
+            'path'          | 'skills/-x/SKILL.md'
+            'path'          | 'skills/x-/SKILL.md'
+            'path'          | 'skills/a--b/SKILL.md'
+            'git_ref'       | nil
+            'git_ref'       | ''
+            'git_ref'       | ('a' * 256)
+            'git_ref'       | "main\nextra"
+            'blob_sha'      | ('a' * 39)
+            'blob_sha'      | ('a' * 41)
+            'blob_sha'      | ('a' * 63)
+            'blob_sha'      | ('A' * 40)
+            'blob_sha'      | "#{'a' * 40}\nextra"
+            'commit_sha'    | 'main'
+            'commit_sha'    | ('a' * 41)
+            'commit_sha'    | ('a' * 63)
+            'commit_sha'    | "#{'a' * 40}\nextra"
+            'author_name'   | ('a' * 256)
+            'compatibility' | ''
+            'unknown'       | 'value'
+          end
+
+          with_them do
+            it 'is invalid' do
+              version.definition[property] = value
+
+              expect(version).not_to be_valid
+            end
+          end
+        end
+
+        context 'with a required property missing' do
+          where(required_property: %w[path git_ref blob_sha])
+
+          with_them do
+            it 'is invalid' do
+              version.definition.delete(required_property)
+
+              expect(version).not_to be_valid
+            end
+          end
+        end
+      end
+
+      context 'when item is a software_factory' do
+        subject(:version) { build_stubbed(:ai_catalog_software_factory_version) }
+
+        it { is_expected.to be_valid }
+
+        it 'is invalid without the file' do
+          version.definition.delete('yaml_definition')
+
+          expect(version).not_to be_valid
+          expect(version.errors[:definition])
+            .to include('object at root is missing required properties: yaml_definition')
+        end
+
+        it 'accepts a stage with every setting' do
+          version.definition['stages'] = {
+            'build' => { 'enabled' => true, 'manual' => false, 'checkpoint' => false,
+                         'mark_merge_requests_ready' => true, 'flow' => 'developer/v1', 'metadata' => {} },
+            'review' => { 'enabled' => true, 'manual' => false, 'checkpoint' => true,
+                          'mark_merge_requests_ready' => false, 'flow' => 12, 'reviewer' => 'bob', 'max_fix_runs' => 3 }
+          }
+
+          expect(version).to be_valid
+        end
+
+        it 'is invalid with a key the configuration does not store' do
+          version.definition['owner'] = 'me'
+
+          expect(version).not_to be_valid
+          expect(version.errors[:definition]).to include(a_string_including('owner'))
+        end
+
+        it 'is invalid with a flow reference on more than one line' do
+          version.definition['stages'] = {
+            'build' => { 'enabled' => true, 'manual' => false, 'checkpoint' => true,
+                         'mark_merge_requests_ready' => false, 'flow' => "developer/v1\nother" }
+          }
+
+          expect(version).not_to be_valid
+        end
+
+        it 'is invalid with a stage that leaves out a setting' do
+          version.definition['stages'] = { 'triage' => { 'enabled' => true } }
+
+          expect(version).not_to be_valid
+          expect(version.errors[:definition]).to include(a_string_including('missing required properties: manual'))
+        end
+
+        it 'has the limits of the configuration' do
+          schema = Gitlab::Json::SafeParser.parse(File.read(Rails.root.join(
+            'app/validators/json_schemas/ai_catalog/software_factory_v1.json')))
+          definitions = schema['definitions']
+          reader = Gitlab::Ai::DapFactory::ProjectConfiguration::V2::Reader
+          fix_runs = definitions.dig('review_stage', 'properties', 'max_fix_runs')
+
+          expect(schema.dig('properties', 'stages', 'properties').keys)
+            .to match_array(Gitlab::Ai::DapFactory::ProjectConfiguration::STAGES)
+          expect(schema.dig('properties', 'status', 'properties').keys)
+            .to match_array(Gitlab::Ai::DapFactory::ProjectConfiguration::STATUS_KEYS)
+          expect(definitions.dig('stage', 'properties').keys).to match_array(reader::STAGE_KEYS)
+          expect(definitions.dig('review_stage', 'properties').keys)
+            .to match_array(reader::STAGE_KEYS + reader::REVIEW_KEYS)
+          expect(definitions.dig('status', 'maxLength')).to eq(reader::MAX_STATUS_LENGTH)
+          expect(fix_runs['minimum']..fix_runs['maximum']).to eq(Ai::FlowTriggers::FixLoop::Config::MAX_FIX_RUNS)
+        end
+
+        it 'is invalid when the file is larger than the YAML limit' do
+          version.definition['yaml_definition'] = 'a' * (described_class::YAML_DEFINITION_SIZE_LIMIT + 1)
+
+          expect(version).not_to be_valid
+          expect(version.errors[:definition]).to include(described_class.yaml_size_error_message)
+        end
+      end
+
       context 'when item is nil' do
         it 'cannot validate definition schema' do
           version.item = nil
@@ -874,6 +1242,59 @@ RSpec.describe Ai::Catalog::ItemVersion, feature_category: :workflow_catalog do
 
     it 'returns false when release_date is present' do
       expect(build(:ai_catalog_item_version, release_date: Time.zone.now)).not_to be_draft
+    end
+  end
+
+  describe '.flow_config_from' do
+    it 'drops the raw YAML source with a string key' do
+      expect(described_class.flow_config_from({ 'version' => 'v1', 'yaml_definition' => 'a: b' }))
+        .to eq({ 'version' => 'v1' })
+    end
+
+    it 'drops the raw YAML source with a symbol key' do
+      expect(described_class.flow_config_from({ 'version' => 'v1', yaml_definition: 'a: b' }))
+        .to eq({ 'version' => 'v1' })
+    end
+
+    it 'returns nil for a nil definition' do
+      expect(described_class.flow_config_from(nil)).to be_nil
+    end
+  end
+
+  describe '.yaml_definition_too_large?' do
+    where(:yaml, :expected) do
+      [
+        [nil, false],
+        [{ 'a' => 'b' }, false],
+        ['a' * 40.kilobytes, false],
+        ['a' * (40.kilobytes + 1), true]
+      ]
+    end
+
+    with_them do
+      it { expect(described_class.yaml_definition_too_large?(yaml)).to eq(expected) }
+    end
+  end
+
+  describe '.definition_too_large?' do
+    # Gitlab::Json.dump adds 8 bytes for {"a":"..."}.
+    where(:definition, :expected) do
+      [
+        [{ 'a' => 'a' * (80.kilobytes - 8) }, false],
+        [{ 'a' => 'a' * (80.kilobytes - 7) }, true]
+      ]
+    end
+
+    with_them do
+      it { expect(described_class.definition_too_large?(definition)).to eq(expected) }
+    end
+  end
+
+  describe '#flow_config' do
+    it 'returns the definition without the raw YAML source' do
+      version = build_stubbed(:ai_catalog_item_version, definition: { 'version' => 'v1', 'yaml_definition' => 'a: b' })
+
+      expect(version.flow_config).to eq({ 'version' => 'v1' })
     end
   end
 

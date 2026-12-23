@@ -24,7 +24,7 @@ module GitlabSubscriptions
     end
 
     def buy_now_link
-      premium_plan = find_plan(plans_data, ::Plan::PREMIUM)
+      premium_plan = find_plan(plans_data, ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM)
 
       plan_purchase_url(namespace, premium_plan)
     end
@@ -50,7 +50,8 @@ module GitlabSubscriptions
     end
 
     def credits_dashboard_path
-      helpers.group_settings_gitlab_credits_dashboard_index_path(namespace)
+      ::GitlabSubscriptions::OrganizationCreditsDashboard.path_for(namespace, helpers.current_user) ||
+        helpers.group_settings_gitlab_credits_dashboard_index_path(namespace)
     end
 
     def dap_credits_card_data

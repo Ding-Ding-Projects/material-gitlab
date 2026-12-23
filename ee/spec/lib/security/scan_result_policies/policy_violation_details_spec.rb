@@ -203,7 +203,6 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
         expect(violation.name).to eq security_policy.name
         expect(violation.report_type).to eq report_type
         expect(violation.data).to eq data
-        expect(violation.scan_result_policy_id).to eq policy.id
         expect(violation.approval_policy_rule_id).to eq policy_rule.id
         expect(violation.warning).to eq is_warning
         expect(violation.status).to eq status.to_s
@@ -278,26 +277,8 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
 
           violation = violations.first
           expect(violation.name).to eq approval_policy_rule.security_policy.name
-          expect(violation.scan_result_policy_id).to eq policy.id
           expect(violation.approval_policy_rule_id).to eq approval_policy_rule.id
         end
-      end
-    end
-
-    context 'when deprecate_scan_result_policies is disabled' do
-      before do
-        stub_feature_flags(deprecate_scan_result_policies: false)
-
-        create(:scan_result_policy_violation, :failed, project: project, merge_request: merge_request,
-          scan_result_policy_read: policy1, violation_data: scan_finding_violation_data)
-      end
-
-      it 'resolves the violation rule via scan_result_policy_id', :aggregate_failures do
-        expect(violations.size).to eq 1
-
-        violation = violations.first
-        expect(violation.scan_result_policy_id).to eq policy1.id
-        expect(violation.approval_policy_rule_id).to be_nil
       end
     end
 
@@ -333,38 +314,6 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
 
         it 'includes all violations' do
           expect(violations.map(&:approval_policy_rule_id)).to contain_exactly(policy1_rule.id, policy2_rule.id)
-        end
-      end
-
-      context 'when deprecate_scan_result_policies is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
-
-        context 'when filtering to a subset of policies' do
-          let(:details) { described_class.new(merge_request, enabled_violated_policy_ids: [policy1.id]) }
-
-          it 'only includes violations for the given enabled_violated_policy_ids' do
-            expect(violations.map(&:scan_result_policy_id)).to contain_exactly(policy1.id)
-          end
-        end
-
-        context 'when the provided ids do not match any violation' do
-          let(:details) do
-            described_class.new(merge_request, enabled_violated_policy_ids: [non_existing_record_id])
-          end
-
-          it 'returns no violations' do
-            expect(violations).to be_empty
-          end
-        end
-
-        context 'when enabled_violated_policy_ids is nil' do
-          let(:details) { described_class.new(merge_request, enabled_violated_policy_ids: nil) }
-
-          it 'includes all violations' do
-            expect(violations.map(&:scan_result_policy_id)).to contain_exactly(policy1.id, policy2.id)
-          end
         end
       end
     end
@@ -535,14 +484,9 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
       build_violation_details(policy3, violations: { any_merge_request: { commits: true } })
     end
 
-    shared_examples 'with CVE enrichment data' do
-      before do
-        create(:security_finding_enrichment, finding_uuid: finding_uuid)
-      end
-
-      it 'includes CVE enrichments in the violation' do
-        expect(violation.cve_enrichments).not_to be_empty
-        expect(violation.cve_enrichments.first.finding_uuid).to eq(finding_uuid)
+    shared_examples 'includes the finding UUID' do
+      it 'includes the finding UUID in the violation' do
+        expect(violation.uuid).to eq(finding_uuid)
       end
     end
 
@@ -551,14 +495,34 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
 
       subject(:new_scan_finding_violations) { details.new_scan_finding_violations }
 
-      context 'with CVE enrichment data' do
-        let(:finding_uuid) { uuid }
-
+      context 'when more findings are stored than the limit' do
         before do
-          create(:security_finding_enrichment, finding_uuid: uuid)
+          stub_const('Security::ScanResultPolicyViolation::MAX_VIOLATIONS', 1)
+
+          extra_uuids = Array.new(2) do
+            create(:security_finding, :with_finding_data, scan: policy1_security_finding.scan, scanner: scanner,
+              uuid: SecureRandom.uuid).uuid
+          end
+          policy1_violation.update!(violation_data: policy1_violation.violation_data.deep_merge(
+            'violations' => { 'scan_finding' => { 'uuids' => { 'newly_detected' => [uuid, *extra_uuids] } } }
+          ))
         end
 
-        it_behaves_like 'with CVE enrichment data'
+        it 'reads MAX_VIOLATIONS + 1 findings' do
+          expect(new_scan_finding_violations.size).to eq(2)
+        end
+
+        context 'with a scan_finding_uuids_limit' do
+          let(:details) { described_class.new(merge_request, scan_finding_uuids_limit: 2) }
+
+          it 'reads scan_finding_uuids_limit + 1 findings' do
+            expect(new_scan_finding_violations.size).to eq(3)
+          end
+        end
+      end
+
+      it_behaves_like 'includes the finding UUID' do
+        let(:finding_uuid) { uuid }
       end
 
       context 'with additional unrelated violation' do
@@ -579,6 +543,84 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
         end
       end
 
+      context 'when the stored uuid is the context_unaware_uuid of a finding with a different uuid' do
+        before do
+          policy1_security_finding.update!(uuid: SecureRandom.uuid, context_unaware_uuid: uuid)
+        end
+
+        it 'returns the finding' do
+          expect(new_scan_finding_violations.map(&:name)).to contain_exactly('Test finding')
+        end
+
+        context 'when another finding has the stored uuid as its uuid' do
+          before do
+            create(:security_finding, :with_finding_data, scan: policy1_security_finding.scan, scanner: scanner,
+              uuid: uuid, severity: 'low')
+          end
+
+          it 'returns the newest finding once' do
+            expect(new_scan_finding_violations.map(&:severity)).to contain_exactly('low')
+          end
+        end
+
+        context 'when another stored uuid matches a finding by its uuid' do
+          let(:other_uuid) { SecureRandom.uuid }
+
+          before do
+            create(:security_finding, :with_finding_data, scan: policy1_security_finding.scan, scanner: scanner,
+              uuid: other_uuid, severity: 'low')
+            policy1_violation.update!(violation_data: policy1_violation.violation_data.deep_merge(
+              'violations' => { 'scan_finding' => { 'uuids' => { 'newly_detected' => [uuid, other_uuid] } } }
+            ))
+          end
+
+          it 'returns both findings' do
+            expect(new_scan_finding_violations.map(&:severity)).to contain_exactly('high', 'low')
+          end
+        end
+      end
+
+      context 'when a newer finding matches the stored uuid only by its context_unaware_uuid' do
+        before do
+          create(:security_finding, :with_finding_data, scan: policy1_security_finding.scan, scanner: scanner,
+            uuid: SecureRandom.uuid, context_unaware_uuid: uuid, severity: 'low')
+        end
+
+        it 'returns the older finding that matches by uuid' do
+          expect(new_scan_finding_violations.map(&:severity)).to contain_exactly('high')
+        end
+      end
+
+      context 'when every stored uuid matches a finding by its uuid' do
+        it 'looks the findings up by uuid only once' do
+          recorder = ActiveRecord::QueryRecorder.new { new_scan_finding_violations }
+          finding_queries = recorder.log.grep(/FROM "security_findings"/)
+
+          expect(finding_queries).to contain_exactly(match(/"security_findings"\."uuid" (=|IN) /))
+        end
+      end
+
+      context 'with a relative URL root' do
+        around do |example|
+          previous_script_name = Rails.application.routes.default_url_options[:script_name]
+          Rails.application.routes.default_url_options[:script_name] = '/gitlab'
+          example.run
+        ensure
+          Rails.application.routes.default_url_options[:script_name] = previous_script_name
+        end
+
+        before do
+          stub_config_setting(relative_url_root: '/gitlab')
+        end
+
+        it 'includes the relative URL root once in the finding path' do
+          expected_path = Gitlab::Routing.url_helpers.project_blob_url(
+            project, File.join(policy1_security_finding.sha, '.env'))
+
+          expect(violation.path).to eq("#{expected_path}#L3")
+        end
+      end
+
       context 'with multiple pipelines detecting the same uuid' do
         let_it_be(:other_pipeline) do
           create(:ee_ci_pipeline, :success, :with_dependency_scanning_report, project: project,
@@ -588,7 +630,7 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
         before_all do
           pipeline_scan = create(:security_scan, :succeeded, build: other_pipeline.builds.first,
             scan_type: 'dependency_scanning')
-          create(:security_finding, scan: pipeline_scan, scanner: scanner, severity: 'high',
+          create(:security_finding, :with_finding_data, scan: pipeline_scan, scanner: scanner, severity: 'high',
             uuid: uuid, location: { start_line: 3, file: '.env' })
           policy1_violation.update!(violation_data: policy1_violation.violation_data.merge(
             context: { pipeline_ids: [pipeline.id, other_pipeline.id] }
@@ -707,14 +749,31 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
 
       subject(:previous_scan_finding_violations) { details.previous_scan_finding_violations }
 
-      context 'with CVE enrichment data' do
-        let(:finding_uuid) { uuid_previous }
-
-        before do
-          create(:security_finding, uuid: uuid_previous)
+      context 'with more findings' do
+        def store_previously_existing_uuids(uuids)
+          policy1_violation.update!(violation_data: policy1_violation.violation_data.deep_merge(
+            'violations' => { 'scan_finding' => { 'uuids' => { 'previously_existing' => uuids } } }
+          ))
         end
 
-        it_behaves_like 'with CVE enrichment data'
+        it 'does not load identifiers once per finding' do
+          described_class.new(merge_request).previous_scan_finding_violations # warm schema caches
+          control = ActiveRecord::QueryRecorder.new do
+            described_class.new(merge_request).previous_scan_finding_violations
+          end
+
+          extra_uuids = create_list(:vulnerabilities_finding, 3, :with_secret_detection, :detected,
+            project: project, scanner: scanner).map(&:uuid)
+          store_previously_existing_uuids([uuid_previous, *extra_uuids])
+
+          expect { described_class.new(merge_request).previous_scan_finding_violations }
+            .not_to exceed_query_limit(control)
+          expect(described_class.new(merge_request).previous_scan_finding_violations.size).to eq(4)
+        end
+      end
+
+      it_behaves_like 'includes the finding UUID' do
+        let(:finding_uuid) { uuid_previous }
       end
 
       context 'with additional unrelated violation' do
@@ -733,6 +792,27 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
           expect(violation.severity).to eq 'critical'
           expect(violation.path).to match(/^http.+aws-key\.py#L5$/)
           expect(violation.location).to match(hash_including(file: 'aws-key.py', start_line: 5))
+        end
+      end
+
+      context 'with a relative URL root' do
+        around do |example|
+          previous_script_name = Rails.application.routes.default_url_options[:script_name]
+          Rails.application.routes.default_url_options[:script_name] = '/gitlab'
+          example.run
+        ensure
+          Rails.application.routes.default_url_options[:script_name] = previous_script_name
+        end
+
+        before do
+          stub_config_setting(relative_url_root: '/gitlab')
+        end
+
+        it 'includes the relative URL root once in the vulnerability path' do
+          expected_path = Gitlab::Routing.url_helpers.project_blob_url(
+            project, File.join(policy1_vulnerability_finding.sha, 'aws-key.py'))
+
+          expect(violation.path).to eq("#{expected_path}#L5")
         end
       end
 
@@ -1181,7 +1261,7 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
       it 'returns associated error messages' do
         expect(errors.pluck(:message)).to contain_exactly(
           'Pipeline configuration error: SBOM reports required by policy `Policy` ' \
-          'could not be found on the target branch.'
+            'could not be found on the target branch.'
         )
       end
     end
@@ -1219,7 +1299,7 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
         it 'returns associated error messages' do
           expect(errors.pluck(:message)).to contain_exactly(
             'Pipeline configuration error: Artifacts required by policy `Policy` could not be found ' \
-            '(any_merge_request).'
+              '(any_merge_request).'
           )
         end
       end
@@ -1234,7 +1314,7 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
       it 'returns associated error messages' do
         expect(errors.pluck(:message)).to contain_exactly(
           'Policy `Policy` could not be evaluated within the specified timeframe and, as a result, ' \
-          'approvals are required for the policy. Ensure that scanners are present in the latest pipeline.'
+            'approvals are required for the policy. Ensure that scanners are present in the latest pipeline.'
         )
       end
     end
@@ -1301,6 +1381,22 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
       end
     end
 
+    context 'with SCAN_RESULTS_UNAVAILABLE error' do
+      let_it_be(:violation1) do
+        build_violation_with_error(policy1,
+          Security::ScanResultPolicyViolation::ERRORS[:scan_results_unavailable],
+          'missing_scans' => %w[sast dependency_scanning])
+      end
+
+      it 'returns associated error messages' do
+        expect(errors.pluck(:message)).to contain_exactly(
+          'Policy `Policy` could not be evaluated because the results of the following security scans ' \
+            'are no longer available: Sast, Dependency scanning. ' \
+            'Their results expired or were deleted. Run a new pipeline to evaluate the policy.'
+        )
+      end
+    end
+
     context 'with unsupported error' do
       let_it_be(:violation1) { build_violation_with_error(policy2, 'unsupported') }
 
@@ -1336,8 +1432,8 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
           it 'returns associated fail-open message for the policy report_type' do
             expect(fail_open_messages).to contain_exactly(
               'Confirm that scanners are properly configured and producing results. ' \
-              'Vulnerability detection depends on successful execution of security scan jobs in the ' \
-              'target and source branches.'
+                'Vulnerability detection depends on successful execution of security scan jobs in the ' \
+                'target and source branches.'
             )
           end
         end
@@ -1352,7 +1448,21 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
           it 'returns associated fail-open message' do
             expect(fail_open_messages).to contain_exactly(
               'Confirm that all security scan jobs complete successfully. ' \
-              'Canceled or failed scan jobs may produce incomplete results.'
+                'Canceled or failed scan jobs may produce incomplete results.'
+            )
+          end
+        end
+
+        context 'when error is SCAN_RESULTS_UNAVAILABLE' do
+          let_it_be(:violation1) do
+            build_violation_with_error(policy1,
+              Security::ScanResultPolicyViolation::ERRORS[:scan_results_unavailable], :warn,
+              'missing_scans' => %w[sast])
+          end
+
+          it 'returns associated fail-open message' do
+            expect(fail_open_messages).to contain_exactly(
+              'Run a new pipeline to evaluate the policy against current security scan results.'
             )
           end
         end
@@ -1428,6 +1538,40 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationDetails, feature_cat
 
     it 'counts all violations' do
       expect(details.violations_count).to eq(2)
+    end
+  end
+
+  describe 'N+1 queries for policy names' do
+    let(:violation_data) do
+      { 'violations' => { 'scan_finding' => { 'uuids' => { 'newly_detected' => ['uuid'] } } } }
+    end
+
+    def add_violations(count)
+      count.times do
+        policy = create(:scan_result_policy_read, project: project,
+          security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+
+        create_violation_with_rule(:failed, policy: policy, violation_data: violation_data)
+      end
+    end
+
+    def build_violations
+      merge_request.reset
+      described_class.new(merge_request).violations
+    end
+
+    def policy_queries(recorder)
+      recorder.log.count { |query| query.include?('FROM "security_policies"') }
+    end
+
+    it 'does not load the policy of each approval rule separately' do
+      add_violations(2)
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { build_violations }
+
+      add_violations(3)
+      after_more_violations = ActiveRecord::QueryRecorder.new(skip_cached: false) { build_violations }
+
+      expect(policy_queries(after_more_violations)).to eq(policy_queries(control))
     end
   end
 

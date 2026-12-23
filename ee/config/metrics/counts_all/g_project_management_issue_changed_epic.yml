@@ -2,7 +2,7 @@
 data_category: optional
 key_path: redis_hll_counters.issues_edit.g_project_management_issue_changed_epic
 description: Count of unique active users changing the epic on an issue
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - portfolio_management
 value_type: number

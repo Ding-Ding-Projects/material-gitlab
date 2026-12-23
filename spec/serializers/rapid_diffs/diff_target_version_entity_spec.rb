@@ -23,14 +23,15 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
   # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
   let(:merge_request_diffs) { [diff_2, diff_1] }
-  let(:diff_id) { nil }
+  let(:current_merge_request_diff) { nil }
   let(:start_sha) { nil }
 
   let(:options) do
     {
       merge_request: merge_request.reload,
       merge_request_diffs: merge_request_diffs,
-      diff_id: diff_id,
+      version_indexes: { diff_2.id => 2, diff_1.id => 1 },
+      current_merge_request_diff: current_merge_request_diff,
       start_sha: start_sha
     }
   end
@@ -57,10 +58,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
   describe 'start_sha' do
     context 'when diff is latest' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: true,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(merge_request_diff.id)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns start_commit_sha' do
@@ -70,10 +69,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: true
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(true)
       end
 
       it 'returns start_commit_sha' do
@@ -83,10 +80,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is neither latest nor merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns head_commit_sha' do
@@ -98,10 +93,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
   describe 'version_index' do
     context 'when diff is latest' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: true,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(merge_request_diff.id)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns nil' do
@@ -111,10 +104,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: true
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(true)
       end
 
       it 'returns nil' do
@@ -124,10 +115,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is neither latest nor merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns the calculated version index' do
@@ -139,10 +128,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
   describe 'selected' do
     context 'when diff is latest' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: true,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(merge_request_diff.id)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns true' do
@@ -152,10 +139,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: true
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(true)
       end
 
       it 'returns true' do
@@ -165,10 +150,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is neither latest nor merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns false' do
@@ -196,10 +179,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
   describe 'href' do
     context 'when diff is latest' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: true,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(merge_request_diff.id)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns diffs_project_merge_request_path without start_sha' do
@@ -214,10 +195,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: true
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(true)
       end
 
       it 'returns diffs_project_merge_request_path without start_sha' do
@@ -232,10 +211,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is neither latest nor merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns merge_request_version_path with head_commit_sha as start_sha' do
@@ -249,18 +226,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
         expect(serialized[:href]).to eq(expected_path)
       end
 
-      context 'when diff_id is set' do
-        let(:diff_id) { diff_1.id }
-
-        before do
-          allow_next_instance_of(
-            ::Gitlab::MergeRequests::DiffResolver,
-            merge_request,
-            diff_id: diff_id
-          ) do |resolver|
-            allow(resolver).to receive(:resolve).and_return(diff_1)
-          end
-        end
+      context 'when the current version is set' do
+        let(:current_merge_request_diff) { diff_1 }
 
         it 'uses matching merge request diff instead of latest diff' do
           expected_path = merge_request_version_path(
@@ -273,16 +240,32 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
           expect(serialized[:href]).to eq(expected_path)
         end
       end
+
+      context 'when the current version is the merge head diff' do
+        let(:merge_request_diff) { diff_1 }
+        let(:current_merge_request_diff) do
+          build_stubbed(:merge_request_diff, merge_request: merge_request, diff_type: :merge_head)
+        end
+
+        it 'uses the latest merge request diff instead of the merge head diff' do
+          expected_path = merge_request_version_path(
+            project,
+            merge_request,
+            diff_2,
+            start_sha: merge_request_diff.head_commit_sha
+          )
+
+          expect(serialized[:href]).to eq(expected_path)
+        end
+      end
     end
   end
 
   describe 'head_sha' do
     context 'when diff is latest' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: true,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(merge_request_diff.id)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'returns head_commit_sha' do
@@ -292,10 +275,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: true
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(true)
       end
 
       it 'returns head_commit_sha' do
@@ -305,10 +286,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is neither latest nor merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'does not expose head_sha' do
@@ -320,10 +299,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
   describe 'branch' do
     context 'when diff is latest' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: true,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(merge_request_diff.id)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'exposes the target branch' do
@@ -333,10 +310,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: true
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(true)
       end
 
       it 'exposes the target branch' do
@@ -346,10 +321,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is neither latest nor merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'does not expose branch' do
@@ -361,10 +334,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
   describe 'is_head and is_base' do
     context 'when diff is latest but not merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: true,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(merge_request_diff.id)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'marks the entry as base', :aggregate_failures do
@@ -375,10 +346,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: true
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(true)
       end
 
       it 'marks the entry as head', :aggregate_failures do
@@ -389,10 +358,8 @@ RSpec.describe RapidDiffs::DiffTargetVersionEntity, feature_category: :code_revi
 
     context 'when diff is neither latest nor merge_head' do
       before do
-        allow(merge_request_diff).to receive_messages(
-          latest?: false,
-          merge_head?: false
-        )
+        allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(nil)
+        allow(merge_request_diff).to receive(:merge_head?).and_return(false)
       end
 
       it 'exposes neither key', :aggregate_failures do

@@ -1,6 +1,7 @@
 import { shallowMount } from '@vue/test-utils';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import EmojiList from '~/emoji/components/emoji_list.vue';
+import { searchEmoji } from '~/emoji';
 import waitForPromises from 'helpers/wait_for_promises';
 import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
 
@@ -60,6 +61,26 @@ describe('Emoji list component', () => {
     expect(JSON.parse(findDefaultSlot().text())).toEqual({
       search: {
         emojis: [['smile']],
+        height: expect.any(Number),
+      },
+    });
+  });
+
+  it('folds every tone of a search match into the preferred tone and keeps unmapped names', async () => {
+    window.gon = { emoji_skin_tone: 'medium' };
+    searchEmoji.mockReturnValueOnce(
+      ['thumbsup', 'thumbsup_tone1', 'thumbsup_tone5', 'man_in_tuxedo_dark_skin_tone'].map(
+        (name) => ({ emoji: { name } }),
+      ),
+    );
+
+    factory({ searchValue: 'thumb' });
+
+    await waitForPromises();
+
+    expect(JSON.parse(findDefaultSlot().text())).toEqual({
+      search: {
+        emojis: [['thumbsup_tone3', 'man_in_tuxedo_dark_skin_tone']],
         height: expect.any(Number),
       },
     });

@@ -1,6 +1,6 @@
 <script>
 import { GlModal, GlSearchBoxByType, GlIcon } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { __ } from '~/locale';
 import { REGO_TEMPLATES } from '../../catalog/rego_templates';
 
 export default {
@@ -35,10 +35,6 @@ export default {
       this.$emit('hide');
     },
   },
-  i18n: {
-    title: s__('PolicyStore|Browse templates'),
-    searchPlaceholder: s__('PolicyStore|Search templates...'),
-  },
   cancelAction: { text: __('Cancel') },
 };
 </script>
@@ -47,12 +43,12 @@ export default {
   <gl-modal
     modal-id="rego-templates-modal"
     :visible="visible"
-    :title="$options.i18n.title"
+    :title="s__('PolicyStore|Browse templates')"
     :action-cancel="$options.cancelAction"
     @hidden="$emit('hide')"
     @canceled="$emit('hide')"
   >
-    <gl-search-box-by-type v-model="search" :placeholder="$options.i18n.searchPlaceholder" />
+    <gl-search-box-by-type v-model="search" :placeholder="s__('PolicyStore|Search templates...')" />
 
     <div class="gl-mt-4 gl-grid gl-grid-cols-2 gl-gap-3">
       <button

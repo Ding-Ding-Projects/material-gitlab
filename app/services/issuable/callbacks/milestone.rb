@@ -23,7 +23,8 @@ module Issuable
         milestone = MilestonesFinder.new({
           project_ids: project_ids,
           group_ids: resource_group&.self_and_ancestors&.select(:id),
-          ids: [params[:milestone_id]]
+          ids: [params[:milestone_id]],
+          state: 'all'
         }).execute.first
 
         issuable.milestone = milestone if milestone

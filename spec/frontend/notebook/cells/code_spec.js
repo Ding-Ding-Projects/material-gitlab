@@ -80,7 +80,7 @@ describe('Code component', () => {
       wrapper = mountComponent(cell);
     });
 
-    it('renders the same input as when cell.source is an array', () => {
+    it('renders the same input as for an array cell.source', () => {
       expect(wrapper.find('.input').text()).toContain("console.log('test')");
     });
   });

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Global Search
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Search API
 ---
 
@@ -26,6 +26,12 @@ If you want to use basic search instead, see
 
 The search API supports [offset-based pagination](rest/_index.md#offset-based-pagination).
 
+With advanced search, you can retrieve up to 10,000 results (`page` multiplied by `per_page`).
+Requests past that limit return an empty page with no `next` link, so a client that
+pages until it gets an empty response stops at the limit. Basic search and exact code
+search are not affected. Raising `index.max_result_window` on your Elasticsearch cluster
+does not increase the limit because GitLab does not read that setting.
+
 ## Search an instance
 
 Search for a [term](../user/search/advanced_search.md#syntax) across the entire GitLab instance.
@@ -37,7 +43,7 @@ GET /search
 
 | Attribute          | Type             | Required | Description                                                                                                                                                                                                    |
 |--------------------|------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `scope`            | string           | Yes      | The scope to search in. Values include `projects`, `issues`, `work_items`, `merge_requests`, `milestones`, `snippet_titles`, and `users`. Additional scopes are `wiki_blobs`, `commits`, `blobs`, and `notes`.               |
+| `scope`            | string           | Yes      | The scope to search in. Values include `projects`, `groups`, `issues`, `work_items`, `merge_requests`, `milestones`, `snippet_titles`, and `users`. Additional scopes are `wiki_blobs`, `commits`, `blobs`, and `notes`.               |
 | `search`           | string           | Yes      | The search term.                                                                                                                                                                                               |
 | `search_type`      | string           | No       | The search type to use. Values include `basic`, `advanced`, and `zoekt`.                                                                                                                                       |
 | `confidential`     | boolean          | No       | Filter by confidentiality. Supports `issues` and `work_items` scopes; other scopes are ignored.                                                                                                                                  |
@@ -48,8 +54,15 @@ GET /search
 | `num_context_lines`  | integer          | No       | Number of context lines to include around each match in the results. Available for advanced and exact code search only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/583217) in GitLab 18.11. |
 | `state`              | string           | No       | Filter by state. Supports `issues`, `work_items`, and `merge_requests` scopes; other scopes are ignored.                                                                                                                      |
 | `type`               | array of strings | No       | Filter work items by type. Only applies to `work_items` scope. Available types: `issue`, `task`, `epic`, `incident`, `test_case`, `requirement`, `objective`, `key_result`, `ticket`.                          |
-| `order_by`           | string           | No       | Allowed values are `created_at` only. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                              |
+| `order_by`           | string           | No       | Allowed values are `created_at` and `title`. You can sort by `title` for the `issues`, `work_items`, and `merge_requests` scopes with basic search, and for the `issues` and `work_items` scopes with advanced search. Until the advanced search backfill for title sorting has finished, advanced search answers `order_by=title` with results sorted by `created_at` in descending order. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/565410) in GitLab 19.5. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                              |
 | `sort`               | string           | No       | Allowed values are `asc` or `desc` only. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                           |
+| `author_username`    | string           | No       | Filter by author username. A username that matches no user is ignored. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `label_name`         | array of strings | No       | Filter by label name. Maximum 30 names. For the `issues` and `work_items` scopes, a result must carry every name, and a name that matches no label returns no results. Use `None` to return results with no labels, or `Any` to return results with at least one label. Other names are ignored when you use `None` or `Any`. Use a scoped label prefix such as `workflow::*` to match any label in that scope. For the `merge_requests` scope, a result must carry every name that resolves to an existing label, names that match no label are ignored, and `None`, `Any`, and `::*` wildcards are treated as literal label names. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[author_username]` | string           | No       | Exclude results authored by this username. Combining a filter with its own negation matches either condition, which widens the result set. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[source_branch]` | string           | No       | Exclude merge requests with this source branch. Combining a filter with its own negation matches either condition, which widens the result set. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[target_branch]` | string           | No       | Exclude merge requests with this target branch. Combining a filter with its own negation matches either condition, which widens the result set. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `source_branch`      | string           | No       | Filter merge requests by source branch. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `target_branch`      | string           | No       | Filter merge requests by target branch. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
 
 ### Scope: `projects`
 
@@ -82,6 +95,33 @@ Example response:
     "star_count": 0,
     "forks_count": 0,
     "last_activity_at": "2018-01-31T09:56:30.902Z"
+  }
+]
+```
+
+### Scope: `groups`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249760) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `elasticsearch_group_search`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/607018) in GitLab 19.5. Feature flag `elasticsearch_group_search` removed.
+
+{{< /history >}}
+
+```shell
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/search?scope=groups&search=flight"
+```
+
+Example response:
+
+```json
+[
+  {
+    "id": 3,
+    "web_url": "http://localhost:3000/groups/flightjs",
+    "name": "Flightjs"
   }
 ]
 ```
@@ -582,7 +622,7 @@ GET /groups/:id/search
 | Attribute          | Type              | Required | Description                                                                                                                                                                                                    |
 |--------------------|-------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `id`               | integer or string | Yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group.                                                                                                                                    |
-| `scope`            | string            | Yes      | The scope to search in. Values include `projects`, `issues`, `work_items`, `merge_requests`, `milestones`, and `users`. Additional scopes are `wiki_blobs`, `commits`, `blobs`, and `notes`.                                 |
+| `scope`            | string            | Yes      | The scope to search in. Values include `projects`, `groups`, `issues`, `work_items`, `merge_requests`, `milestones`, and `users`. Additional scopes are `wiki_blobs`, `commits`, `blobs`, and `notes`.                                 |
 | `search`           | string            | Yes      | The search term.                                                                                                                                                                                               |
 | `search_type`      | string            | No       | The search type to use. Values include `basic`, `advanced`, and `zoekt`.                                                                                                                                       |
 | `confidential`     | boolean           | No       | Filter by confidentiality. Supports `issues` and `work_items` scopes; other scopes are ignored.                                                                                                                                  |
@@ -593,8 +633,15 @@ GET /groups/:id/search
 | `num_context_lines`  | integer           | No       | Number of context lines to include around each match in the results. Available for advanced and exact code search only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/583217) in GitLab 18.11. |
 | `state`              | string            | No       | Filter by state. Supports `issues`, `work_items`, and `merge_requests` scopes; other scopes are ignored.                                                                                                                      |
 | `type`               | array of strings  | No       | Filter work items by type. Only applies to `work_items` scope. Available types: `issue`, `task`, `epic`, `incident`, `test_case`, `requirement`, `objective`, `key_result`, `ticket`.                          |
-| `order_by`           | string            | No       | Allowed values are `created_at` only. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                              |
+| `order_by`           | string            | No       | Allowed values are `created_at` and `title`. You can sort by `title` for the `issues`, `work_items`, and `merge_requests` scopes with basic search, and for the `issues` and `work_items` scopes with advanced search. Until the advanced search backfill for title sorting has finished, advanced search answers `order_by=title` with results sorted by `created_at` in descending order. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/565410) in GitLab 19.5. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                              |
 | `sort`               | string            | No       | Allowed values are `asc` or `desc` only. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                           |
+| `author_username`    | string            | No       | Filter by author username. A username that matches no user is ignored. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `label_name`         | array of strings  | No       | Filter by label name. Maximum 30 names. For the `issues` and `work_items` scopes, a result must carry every name, and a name that matches no label returns no results. Use `None` to return results with no labels, or `Any` to return results with at least one label. Other names are ignored when you use `None` or `Any`. Use a scoped label prefix such as `workflow::*` to match any label in that scope. For the `merge_requests` scope, a result must carry every name that resolves to an existing label, names that match no label are ignored, and `None`, `Any`, and `::*` wildcards are treated as literal label names. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[author_username]` | string            | No       | Exclude results authored by this username. Combining a filter with its own negation matches either condition, which widens the result set. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[source_branch]` | string            | No       | Exclude merge requests with this source branch. Combining a filter with its own negation matches either condition, which widens the result set. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[target_branch]` | string            | No       | Exclude merge requests with this target branch. Combining a filter with its own negation matches either condition, which widens the result set. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `source_branch`      | string            | No       | Filter merge requests by source branch. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `target_branch`      | string            | No       | Filter merge requests by target branch. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
 
 The response depends on the requested scope.
 
@@ -629,6 +676,35 @@ Example response:
     "star_count": 0,
     "forks_count": 0,
     "last_activity_at": "2018-01-31T09:56:30.902Z"
+  }
+]
+```
+
+### Scope: `groups`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249760) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `elasticsearch_group_search`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/607018) in GitLab 19.5. Feature flag `elasticsearch_group_search` removed.
+
+{{< /history >}}
+
+This scope returns the subgroups of the specified group, not the group itself.
+
+```shell
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/groups/3/search?scope=groups&search=flight"
+```
+
+Example response:
+
+```json
+[
+  {
+    "id": 8,
+    "web_url": "http://localhost:3000/groups/flightjs/flight-crew",
+    "name": "Flight Crew"
   }
 ]
 ```
@@ -1106,8 +1182,15 @@ GET /projects/:id/search
 | `ref`                | string            | No       | The name of a repository branch or tag to search on. The project's default branch is used by default. Applicable only for scopes `blobs`, `commits`, and `wiki_blobs`.                                         |
 | `state`              | string            | No       | Filter by state. Supports `issues`, `work_items`, and `merge_requests` scopes; other scopes are ignored.                                                                                                                      |
 | `type`               | array of strings  | No       | Filter work items by type. Only applies to `work_items` scope. Available types: `issue`, `task`, `epic`, `incident`, `test_case`, `requirement`, `objective`, `key_result`, `ticket`.                          |
-| `order_by`           | string            | No       | Allowed values are `created_at` only. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                              |
+| `order_by`           | string            | No       | Allowed values are `created_at` and `title`. You can sort by `title` for the `issues`, `work_items`, and `merge_requests` scopes with basic search, and for the `issues` and `work_items` scopes with advanced search. Until the advanced search backfill for title sorting has finished, advanced search answers `order_by=title` with results sorted by `created_at` in descending order. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/565410) in GitLab 19.5. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                              |
 | `sort`               | string            | No       | Allowed values are `asc` or `desc` only. If not set, results are sorted by `created_at` in descending order for basic search, or by the most relevant documents for advanced search.                           |
+| `author_username`    | string            | No       | Filter by author username. A username that matches no user is ignored. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `label_name`         | array of strings  | No       | Filter by label name. Maximum 30 names. For the `issues` and `work_items` scopes, a result must carry every name, and a name that matches no label returns no results. Use `None` to return results with no labels, or `Any` to return results with at least one label. Other names are ignored when you use `None` or `Any`. Use a scoped label prefix such as `workflow::*` to match any label in that scope. For the `merge_requests` scope, a result must carry every name that resolves to an existing label, names that match no label are ignored, and `None`, `Any`, and `::*` wildcards are treated as literal label names. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[author_username]` | string            | No       | Exclude results authored by this username. Combining a filter with its own negation matches either condition, which widens the result set. Supports the `issues`, `merge_requests`, and `work_items` scopes with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[source_branch]` | string            | No       | Exclude merge requests with this source branch. Combining a filter with its own negation matches either condition, which widens the result set. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `not[target_branch]` | string            | No       | Exclude merge requests with this target branch. Combining a filter with its own negation matches either condition, which widens the result set. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `source_branch`      | string            | No       | Filter merge requests by source branch. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
+| `target_branch`      | string            | No       | Filter merge requests by target branch. Supports only the `merge_requests` scope with advanced search. Premium and Ultimate only. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/493214) in GitLab 19.5. |
 
 The response depends on the requested scope.
 
@@ -1558,6 +1641,7 @@ Example response:
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227817) in GitLab 18.11 [with a feature flag](../administration/feature_flags/_index.md) named `semantic_code_search_rest_api`. Enabled by default.
 - Feature flag `semantic_code_search_rest_api` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240677) in GitLab 19.2.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272871) to return `202`, `429`, and `500` status codes for projects without embeddings in GitLab 19.7.
 
 {{< /history >}}
 
@@ -1609,4 +1693,23 @@ The response is an array of code search results. Each result contains the follow
     "file_url": "https://gitlab.example.com/my-org/my-project/-/blob/main/app/services/auth/jwt_service.rb"
   }
 ]
+```
+
+If the project is not indexed, the endpoint does not return search results.
+Instead, it returns one of the following [status codes](rest/troubleshooting.md#status-codes)
+and a `message` attribute that describes the reason:
+
+| Status code | Description |
+|-------------|-------------|
+| `202`       | Initial indexing of the project has started or is in progress. Try the request again in a few minutes. |
+| `422`       | The project is not indexed, the project is not eligible for indexing, or a previous indexing failed. Use another tool or context source. |
+| `429`       | The namespace has too many indexing requests. Try the request again later. |
+| `500`       | GitLab could not start initial indexing of the project. |
+
+Example response:
+
+```json
+{
+  "message": "Project '12' has no embeddings - initial indexing has been started, try again in a few minutes"
+}
 ```

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::DuoWorkflows::CreateEventService, type: :service, feature_category: :duo_agent_platform do
+RSpec.describe Ai::DuoWorkflows::CreateEventService, feature_category: :duo_agent_platform do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
 

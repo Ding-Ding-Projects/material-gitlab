@@ -28,45 +28,45 @@ RSpec.describe Gitlab::X509::Certificate, feature_category: :source_code_managem
 
   describe 'testing environment setup' do
     describe 'generate_root' do
-      subject { @root_ca }
+      subject(:certificate) { @root_ca }
 
       it 'generates a root CA that expires a long way in the future' do
-        expect(subject[:cert].not_after).to be > 999.years.from_now
+        expect(certificate[:cert].not_after).to be > 999.years.from_now
       end
     end
 
     describe 'generate_intermediate' do
-      subject { @intermediate_ca }
+      subject(:certificate) { @intermediate_ca }
 
       it 'generates an intermediate CA that expires a long way in the future' do
-        expect(subject[:cert].not_after).to be > 999.years.from_now
+        expect(certificate[:cert].not_after).to be > 999.years.from_now
       end
 
       it 'generates an intermediate CA properly signed by the root CA' do
-        expect(subject[:cert].issuer).to eq(@root_ca[:cert].subject)
+        expect(certificate[:cert].issuer).to eq(@root_ca[:cert].subject)
       end
     end
 
     describe 'generate_cert' do
-      subject { @cert }
+      subject(:certificate) { @cert }
 
       it 'generates a cert properly signed by the intermediate CA' do
-        expect(subject[:cert].issuer).to eq(@intermediate_ca[:cert].subject)
+        expect(certificate[:cert].issuer).to eq(@intermediate_ca[:cert].subject)
       end
 
       it 'generates a cert that expires soon' do
-        expect(subject[:cert].not_after).to be < 60.minutes.from_now
+        expect(certificate[:cert].not_after).to be < 60.minutes.from_now
       end
 
       it 'generates a cert intended for email signing' do
-        expect(subject[:cert].extensions).to include(an_object_having_attributes(oid: 'extendedKeyUsage', value: match('E-mail Protection')))
+        expect(certificate[:cert].extensions).to include(an_object_having_attributes(oid: 'extendedKeyUsage', value: match('E-mail Protection')))
       end
 
-      context 'passing in INFINITE_EXPIRY' do
-        subject { generate_cert(signer_ca: @intermediate_ca, expires_in: SmimeHelper::INFINITE_EXPIRY) }
+      context 'when passing in INFINITE_EXPIRY' do
+        subject(:certificate) { generate_cert(signer_ca: @intermediate_ca, expires_in: SmimeHelper::INFINITE_EXPIRY) }
 
         it 'generates a cert that expires a long way in the future' do
-          expect(subject[:cert].not_after).to be > 999.years.from_now
+          expect(certificate[:cert].not_after).to be > 999.years.from_now
         end
       end
     end
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::X509::Certificate, feature_category: :source_code_managem
     it 'parses correctly a certificate and key' do
       parsed_cert = described_class.from_strings(@cert[:key].to_s, @cert[:cert].to_pem)
 
-      common_cert_tests(parsed_cert, @cert, @intermediate_ca)
+      expect_common_cert_attributes(parsed_cert, @cert, @intermediate_ca)
     end
   end
 
@@ -87,7 +87,7 @@ RSpec.describe Gitlab::X509::Certificate, feature_category: :source_code_managem
 
       parsed_cert = described_class.from_files('a_key', 'a_cert')
 
-      common_cert_tests(parsed_cert, @cert, @intermediate_ca)
+      expect_common_cert_attributes(parsed_cert, @cert, @intermediate_ca)
     end
 
     context 'with optional ca_certs' do
@@ -98,7 +98,7 @@ RSpec.describe Gitlab::X509::Certificate, feature_category: :source_code_managem
 
         parsed_cert = described_class.from_files('a_key', 'a_cert', 'a_ca_cert')
 
-        common_cert_tests(parsed_cert, @cert, @intermediate_ca, with_ca_certs: [@intermediate_ca[:cert]])
+        expect_common_cert_attributes(parsed_cert, @cert, @intermediate_ca, with_ca_certs: [@intermediate_ca[:cert]])
       end
     end
   end
@@ -112,7 +112,7 @@ RSpec.describe Gitlab::X509::Certificate, feature_category: :source_code_managem
 
       parsed_cert = described_class.from_files('a_key', 'a_cert')
 
-      common_cert_tests(parsed_cert, cert, @root_ca)
+      expect_common_cert_attributes(parsed_cert, cert, @root_ca)
     end
   end
 
@@ -177,6 +177,16 @@ RSpec.describe Gitlab::X509::Certificate, feature_category: :source_code_managem
   end
 
   describe '.ca_certs_paths' do
+    # CI may set SSL_CERT_FILE; the memoized path must be rebuilt after stubbing.
+    before do
+      stub_env('SSL_CERT_FILE', nil)
+      described_class.reset_default_cert_paths
+    end
+
+    after(:context) do
+      described_class.reset_default_cert_paths
+    end
+
     it 'returns all files specified by OpenSSL defaults' do
       cert_paths = Dir["#{described_class.default_cert_dir}/*"]
 
@@ -213,7 +223,7 @@ RSpec.describe Gitlab::X509::Certificate, feature_category: :source_code_managem
     end
   end
 
-  def common_cert_tests(parsed_cert, cert, signer_ca, with_ca_certs: nil)
+  def expect_common_cert_attributes(parsed_cert, cert, signer_ca, with_ca_certs: nil)
     expect(parsed_cert.cert).to be_a(OpenSSL::X509::Certificate)
     expect(parsed_cert.cert.subject).to eq(cert[:cert].subject)
     expect(parsed_cert.cert.issuer).to eq(signer_ca[:cert].subject)

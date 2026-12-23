@@ -51,21 +51,17 @@ RSpec.describe GitlabSubscriptions::UpgradePresenter, :saas, feature_category: :
       end
     end
 
-    context 'when gitlab_com_subscriptions feature is available' do
+    context 'when gitlab_com_subscriptions feature is available', :saas_gitlab_com_subscriptions do
       let(:no_trial_eligible_namespaces) { false }
 
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         allow(::GitlabSubscriptions::Trials)
-          .to receive(:no_eligible_namespaces_for_user?).and_return(no_trial_eligible_namespaces)
+          .to receive(:no_eligible_namespaces_for_user?).with(user, fail_fast: true)
+          .and_return(no_trial_eligible_namespaces)
       end
 
       context 'without namespace provided' do
         context 'when user has no owned free or trial groups' do
-          before do
-            allow(user).to receive(:owned_free_or_trial_groups_with_limit).with(2).and_return(Group.none)
-          end
-
           it 'returns empty hash' do
             expect(attributes).to eq({})
           end
@@ -80,14 +76,29 @@ RSpec.describe GitlabSubscriptions::UpgradePresenter, :saas, feature_category: :
               expect(attributes)
                 .to eq({ upgrade_link: { url: expected_path, text: s_('CurrentUser|Start an Ultimate trial') } })
             end
+
+            context 'when user owns an ultimate tier namespace' do
+              before do
+                allow(user).to receive(:owns_paid_namespace?)
+                  .with(plans: ::Plan::ULTIMATE_TIER_PLANS).and_return(true)
+              end
+
+              it 'returns empty hash' do
+                expect(attributes).to eq({})
+              end
+            end
           end
         end
 
+        # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter reads the owned groups from the database
         context 'when user has exactly one free or trial group' do
-          let(:group) { build_stubbed(:group) }
+          let_it_be(:user) { create(:user) }
+          let_it_be(:group) { create(:group_with_plan, plan: :free_plan, owners: user) }
 
-          before do
-            allow(user).to receive(:owned_free_or_trial_groups_with_limit).with(2).and_return([group])
+          before_all do
+            create(:group_with_plan, plan: :ultimate_plan, owners: user)
+            create(:group_with_plan, plan: :free_plan, developers: user)
+            create(:group_with_plan, plan: :free_plan)
           end
 
           it 'returns url pointing to the group billings path' do
@@ -95,14 +106,30 @@ RSpec.describe GitlabSubscriptions::UpgradePresenter, :saas, feature_category: :
             expect(attributes)
               .to eq({ upgrade_link: { url: expected_path, text: s_('CurrentUser|Upgrade subscription') } })
           end
+
+          context 'when user would otherwise be shown the start trial link' do
+            let(:no_trial_eligible_namespaces) { true }
+
+            it 'returns the group billings path without checking namespace ownership' do
+              expect(user).not_to receive(:owns_paid_namespace?)
+
+              expected_path = ::Gitlab::Routing.url_helpers.group_billings_path(group)
+              expect(attributes)
+                .to eq({ upgrade_link: { url: expected_path, text: s_('CurrentUser|Upgrade subscription') } })
+            end
+          end
         end
 
         context 'when user has multiple free or trial groups' do
-          let(:group1) { build_stubbed(:group) }
-          let(:group2) { build_stubbed(:group) }
-
-          before do
-            allow(user).to receive(:owned_free_or_trial_groups_with_limit).with(2).and_return([group1, group2])
+          let_it_be(:user) { create(:user) }
+          let_it_be(:free_group) { create(:group_with_plan, plan: :free_plan, owners: user) }
+          let_it_be(:trial_group) do
+            create(:group_with_plan,
+              plan: :ultimate_trial_plan,
+              owners: user,
+              trial: true,
+              trial_starts_on: 1.day.ago,
+              trial_ends_on: 30.days.from_now)
           end
 
           it 'returns url pointing to profile billings path' do
@@ -110,7 +137,21 @@ RSpec.describe GitlabSubscriptions::UpgradePresenter, :saas, feature_category: :
             expect(attributes)
               .to eq({ upgrade_link: { url: expected_path, text: s_('CurrentUser|Upgrade subscription') } })
           end
+
+          context 'when one group is scheduled for deletion' do
+            before do
+              create(:group_deletion_schedule,
+                group: free_group, marked_for_deletion_on: 1.day.ago, deleting_user: user)
+            end
+
+            it 'returns url pointing to the billings path of the other group' do
+              expected_path = ::Gitlab::Routing.url_helpers.group_billings_path(trial_group)
+              expect(attributes)
+                .to eq({ upgrade_link: { url: expected_path, text: s_('CurrentUser|Upgrade subscription') } })
+            end
+          end
         end
+        # rubocop:enable RSpec/FactoryBot/AvoidCreate
       end
 
       context 'with namespace provided' do
@@ -219,15 +260,13 @@ RSpec.describe GitlabSubscriptions::UpgradePresenter, :saas, feature_category: :
 
         context 'when cache is empty' do
           it 'fetches data and caches it' do
-            allow(user).to receive(:owned_free_or_trial_groups_with_limit).with(2).and_return([build(:group)])
+            allow(Rails.cache).to receive(:fetch).and_call_original
             expect(Rails.cache).to receive(:fetch).with(cache_key, expires_in: 10.minutes).and_call_original
 
             attributes
           end
 
           it 'stores nil in cache when no groups' do
-            allow(user).to receive(:owned_free_or_trial_groups_with_limit).with(2).and_return([])
-
             attributes
 
             cached_data = Rails.cache.read(cache_key)
@@ -243,7 +282,7 @@ RSpec.describe GitlabSubscriptions::UpgradePresenter, :saas, feature_category: :
           end
 
           it 'uses cached data without database query' do
-            expect(user).not_to receive(:owned_free_or_trial_groups_with_limit)
+            expect(user).not_to receive(:owned_groups)
 
             result = attributes
             expect(result.dig(:upgrade_link, :url)).to eq(cached_url)
@@ -255,10 +294,6 @@ RSpec.describe GitlabSubscriptions::UpgradePresenter, :saas, feature_category: :
         let(:cache_key) { ['users', user.id, 'can_start_trial'] }
 
         context 'when cache is empty' do
-          before do
-            allow(user).to receive(:owned_free_or_trial_groups_with_limit).with(2).and_return([])
-          end
-
           it 'fetches data and caches it' do
             allow(Rails.cache).to receive(:fetch).and_call_original
             expect(Rails.cache).to receive(:fetch).with(cache_key, expires_in: 10.minutes).and_call_original

@@ -21,9 +21,23 @@ module MergeRequests
     worker_resource_boundary :cpu
     idempotent!
 
+    # 30% of the 35% default limit of a high-urgency worker caps one user at about 10% of the shard's threads.
+    concurrency_limit_scope(:user, max_percentage: 0.3,
+      enabled: -> { Feature.enabled?(:ci_pipeline_creation_concurrency_limit_scope, :instance) })
+
+    # A job deferred by the concurrency limit can wait for hours, so its pipeline creation request is
+    # kept for longer than usual, and for at least the usual expiry when the job is resumed.
+    DEFERRED_REQUEST_TTL = 1.hour
+
     sidekiq_retries_exhausted do |job, _exception|
-      pipeline_creation_request = job['args'][3]&.dig('pipeline_creation_request')
+      pipeline_creation_request = pipeline_creation_request(job['args'])
       next unless pipeline_creation_request
+
+      Ci::PipelineCreation::ExperienceReporter.report_error(
+        source: :merge_request_event,
+        started_at: pipeline_creation_request['started_at'],
+        project_id: job['args'][0]
+      )
 
       error_message = 'Cannot create a pipeline for this merge request after multiple retries.'
 
@@ -32,6 +46,14 @@ module MergeRequests
       merge_request = ::Ci::PipelineCreation::Requests.merge_request_from_key(pipeline_creation_request['key'])
 
       GraphqlTriggers.ci_pipeline_creation_requests_updated(merge_request) if merge_request
+    end
+
+    def self.on_concurrency_limit_deferred(args)
+      ::Ci::PipelineCreation::Requests.keep_alive(pipeline_creation_request(args), ttl: DEFERRED_REQUEST_TTL)
+    end
+
+    def self.on_concurrency_limit_resumed(args)
+      ::Ci::PipelineCreation::Requests.keep_alive(pipeline_creation_request(args))
     end
 
     def perform(project_id, user_id, merge_request_id, params = {})
@@ -49,6 +71,11 @@ module MergeRequests
       push_options = params.with_indifferent_access[:push_options]
       gitaly_context = params.with_indifferent_access[:gitaly_context]
       defer_request_completion = params.with_indifferent_access[:defer_request_completion]
+      checkout_sha = params.with_indifferent_access[:checkout_sha]
+      pipeline_params = params.with_indifferent_access
+        .slice(:variables_attributes, :inputs, :ignore_skip_ci).to_hash.symbolize_keys
+
+      read_from_primary_if_stale(merge_request, checkout_sha)
 
       result = MergeRequests::CreatePipelineService
         .new(
@@ -59,8 +86,9 @@ module MergeRequests
             pipeline_creation_request: pipeline_creation_request,
             push_options: push_options,
             gitaly_context: gitaly_context,
-            defer_request_completion: defer_request_completion
-          }
+            defer_request_completion: defer_request_completion,
+            checkout_sha: checkout_sha
+          }.merge(pipeline_params)
         ).execute(merge_request)
 
       raise PipelineCreationRetryError, result.message if result&.error? && result.reason == :retriable_error
@@ -76,9 +104,47 @@ module MergeRequests
       )
 
       after_perform(merge_request)
+
+      Ci::PipelineCreation::ExperienceReporter.report(
+        pipeline: result.payload,
+        source: :merge_request_event,
+        started_at: pipeline_creation_request&.dig(:started_at)
+      )
     end
 
+    def self.pipeline_creation_request(args)
+      _project_id, _user_id, _merge_request_id, params = args
+      params.to_h['pipeline_creation_request']
+    end
+    private_class_method :pipeline_creation_request
+
     private
+
+    # @note A replica can still hold the merge request diff from before the push. The duplicate
+    #   pipeline check would then compare against the old head and skip the new pipeline.
+    #   A job that a later push superseded also has a mismatch, but its merge request is current.
+    def read_from_primary_if_stale(merge_request, checkout_sha)
+      return if checkout_sha.blank? || merge_request.diff_head_sha == checkout_sha
+
+      log_extra_metadata_on_done(:merge_request_sha_mismatch, true)
+
+      return unless Feature.enabled?(:ci_mr_pipeline_stale_read_primary_fallback, merge_request.project)
+
+      session = ::Gitlab::Database::LoadBalancing::SessionMap.current(MergeRequest.load_balancer)
+      primary_diff_id = session.use_primary do
+        MergeRequest.id_in(merge_request.id).pick(:latest_merge_request_diff_id)
+      end
+      stale = primary_diff_id.present? && primary_diff_id != merge_request.latest_merge_request_diff_id
+
+      log_extra_metadata_on_done(:stale_merge_request_read, stale)
+
+      return unless stale
+
+      session.use_primary!
+      merge_request.reset
+
+      log_extra_metadata_on_done(:stale_merge_request_read_fixed, merge_request.diff_head_sha == checkout_sha)
+    end
 
     def complete_pipeline_creation_request(result, pipeline_creation_request, merge_request)
       if result.error?

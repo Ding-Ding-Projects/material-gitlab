@@ -9,6 +9,8 @@ module Mutations
       include Mutations::SpamProtection
 
       authorize :create_requirement
+      authorize_granular_token permissions: :create_requirement, boundary_argument: :project_path,
+        boundary_type: :project
 
       def resolve(args)
         project_path = args.delete(:project_path)

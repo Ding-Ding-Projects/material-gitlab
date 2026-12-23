@@ -1,4 +1,5 @@
 import Vue from 'vue';
+import { cloneDeep } from 'lodash-es';
 import VueApollo from 'vue-apollo';
 import { GlAlert, GlTab, GlBadge, GlLoadingIcon } from '@gitlab/ui';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
@@ -13,6 +14,7 @@ import {
 } from 'jest/ci/runner/mock_data';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { stubComponent } from 'helpers/stub_component';
 import projectRunnersQuery from '~/ci/runner/graphql/list/project_runners.query.graphql';
 import projectAssignableRunnersQuery from '~/ci/runner/graphql/list/project_assignable_runners.query.graphql';
 import runnerJobCountQuery from '~/ci/runner/graphql/list/runner_job_count.query.graphql';
@@ -57,7 +59,7 @@ describe('RunnersTab', () => {
         },
       },
       stubs: {
-        GlTab,
+        GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
       },
       slots: {
         settings: 'Some settings',
@@ -105,8 +107,10 @@ describe('RunnersTab', () => {
       expect(findTab().text()).toContain('Project');
     });
 
-    it('does not show badge when count is null', () => {
-      expect(findBadge().exists()).toBe(false);
+    describe('when count is null', () => {
+      it('does not show badge', () => {
+        expect(findBadge().exists()).toBe(false);
+      });
     });
 
     it('does not render empty state', () => {
@@ -154,15 +158,19 @@ describe('RunnersTab', () => {
         await waitForPromises();
       });
 
-      it('shows badge with count when available', () => {
-        expect(findBadge().text()).toBe('1');
+      describe('when available', () => {
+        it('shows badge with count', () => {
+          expect(findBadge().text()).toBe('1');
+        });
       });
 
-      it('shows runner list when runners are available', () => {
-        expect(findRunnerList().props('loading')).toBe(false);
-        expect(findRunnerList().props('runners')).toEqual([
-          expect.objectContaining({ ...mockAssignableRunners[0].node }),
-        ]);
+      describe('when runners are available', () => {
+        it('shows runner list', () => {
+          expect(findRunnerList().props('loading')).toBe(false);
+          expect(findRunnerList().props('runners')).toEqual([
+            expect.objectContaining({ ...mockAssignableRunners[0].node }),
+          ]);
+        });
       });
 
       it('shows link to runner', async () => {
@@ -180,20 +188,24 @@ describe('RunnersTab', () => {
       await createComponent();
     });
 
-    it('shows badge with count when available', () => {
-      expect(findBadge().text()).toBe('2');
+    describe('when available', () => {
+      it('shows badge with count', () => {
+        expect(findBadge().text()).toBe('2');
+      });
     });
 
     it('does not render empty state', () => {
       expect(findEmptyMessage().exists()).toBe(false);
     });
 
-    it('shows runner list when runners are available', () => {
-      expect(findRunnerList().props('loading')).toBe(false);
-      expect(findRunnerList().props('runners')).toEqual([
-        expect.objectContaining({ ...mockRunners[0].node }),
-        expect.objectContaining({ ...mockRunners[1].node }),
-      ]);
+    describe('when runners are available', () => {
+      it('shows runner list', () => {
+        expect(findRunnerList().props('loading')).toBe(false);
+        expect(findRunnerList().props('runners')).toEqual([
+          expect.objectContaining({ ...mockRunners[0].node }),
+          expect.objectContaining({ ...mockRunners[1].node }),
+        ]);
+      });
     });
 
     it('shows link to runner', async () => {
@@ -215,13 +227,15 @@ describe('RunnersTab', () => {
       });
     });
 
-    it('When runner is deleted, a toast message is shown', async () => {
-      await createComponent({ mountFn: mountExtended });
+    describe('when runner is deleted', () => {
+      it('a toast message is shown', async () => {
+        await createComponent({ mountFn: mountExtended });
 
-      findRunnerActionsCell().vm.$emit('deleted', { message: 'Runner deleted' });
+        findRunnerActionsCell().vm.$emit('deleted', { message: 'Runner deleted' });
 
-      expect(showToast).toHaveBeenCalledTimes(1);
-      expect(showToast).toHaveBeenCalledWith('Runner deleted');
+        expect(showToast).toHaveBeenCalledTimes(1);
+        expect(showToast).toHaveBeenCalledWith('Runner deleted');
+      });
     });
 
     describe('pagination', () => {
@@ -257,22 +271,24 @@ describe('RunnersTab', () => {
     expect(findRunnerList().exists()).toBe(false);
   });
 
-  it('emits error event when apollo query fails', async () => {
-    const error = new Error('Network error');
-    projectRunnersHandler.mockRejectedValue(error);
+  describe('when apollo query fails', () => {
+    it('emits error event', async () => {
+      const error = new Error('Network error');
+      projectRunnersHandler.mockRejectedValue(error);
 
-    await createComponent();
+      await createComponent();
 
-    expect(findEmptyMessage().exists()).toBe(true);
-    expect(wrapper.emitted('error')).toEqual([
-      [
-        {
-          error,
-          message: 'Something went wrong while fetching runner data.',
-        },
-      ],
-    ]);
-    expect(captureException).toHaveBeenCalledWith(error);
+      expect(findEmptyMessage().exists()).toBe(true);
+      expect(wrapper.emitted('error')).toEqual([
+        [
+          {
+            error,
+            message: 'Something went wrong while fetching runner data.',
+          },
+        ],
+      ]);
+      expect(captureException).toHaveBeenCalledWith(error);
+    });
   });
 
   describe('component API', () => {
@@ -284,6 +300,44 @@ describe('RunnersTab', () => {
       wrapper.vm.refresh();
 
       expect(projectRunnersHandler).toHaveBeenCalledTimes(2);
+    });
+
+    describe('when refreshed twice while the first refresh is in flight', () => {
+      const projectRunnersDataWithEdges = (edges) => {
+        const data = cloneDeep(projectRunnersData);
+        data.data.project.runners.edges = edges;
+        return data;
+      };
+
+      beforeEach(async () => {
+        await createComponent();
+      });
+
+      it('keeps the latest refresh response', async () => {
+        const pendingQueries = [];
+        projectRunnersHandler.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              pendingQueries.push(resolve);
+            }),
+        );
+
+        wrapper.vm.refresh();
+        wrapper.vm.refresh();
+        await waitForPromises();
+
+        // Each refresh is a real request, even while another refresh is in flight
+        expect(pendingQueries).toHaveLength(2);
+
+        // The fresh response (1 runner) overtakes the stale one (2 runners)
+        const [resolveStaleQuery, resolveFreshQuery] = pendingQueries;
+        resolveFreshQuery(projectRunnersDataWithEdges([mockRunners[0]]));
+        await waitForPromises();
+        resolveStaleQuery(projectRunnersDataWithEdges(mockRunners));
+        await waitForPromises();
+
+        expect(findRunnerList().props('runners')).toHaveLength(1);
+      });
     });
   });
 });

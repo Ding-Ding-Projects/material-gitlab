@@ -11,6 +11,7 @@
 module Projects
   class TransferService < BaseService
     include Gitlab::ShellAdapter
+    include Namespaces::TransferLogging
 
     TransferError = Class.new(StandardError)
 
@@ -32,8 +33,8 @@ module Projects
       log_transfer(project, new_namespace, nil)
     end
 
-    def log_project_transfer_error(project, new_namespace, error_message)
-      log_transfer(project, new_namespace, error_message)
+    def log_project_transfer_error(project, new_namespace, error)
+      log_transfer(project, new_namespace, error)
     end
 
     def schedule_async_transfer(new_namespace)
@@ -45,7 +46,8 @@ module Projects
       project_namespace.state_metadata[:transfer_target_parent_id] = new_namespace.id
 
       unless project_namespace.schedule_transfer(transition_user: current_user)
-        raise TransferError, s_('TransferProject|Unable to initiate transfer. The project may already have a transfer in progress.')
+        raise TransferError, s_('TransferProject|Unable to initiate transfer. ' \
+          'The project may already have a transfer in progress.')
       end
 
       Projects::TransferWorker.perform_async(
@@ -55,13 +57,14 @@ module Projects
       )
 
       ServiceResponse.success(
-        message: s_("TransferProject|Project transfer has been queued. You will be notified when it completes.")
+        message: s_("TransferProject|Project transfer is scheduled. If it fails, you get a to-do item with the reason.")
       )
     rescue Projects::TransferService::TransferError => ex
       project.reset
       project.errors.add(:new_namespace, ex.message)
+      @error = ex.message
 
-      log_project_transfer_error(project, @new_namespace, ex.message)
+      log_project_transfer_error(project, @new_namespace, ex)
 
       ServiceResponse.error(message: ex.message)
     end
@@ -71,40 +74,60 @@ module Projects
 
       @new_namespace = new_namespace
       @owner_of_personal_project_before_transfer = project.namespace.owner if project.personal?
+      start_time = Gitlab::Metrics::System.monotonic_time
 
       transfer(project)
+      track_post_commit_failure { clear_previous_transfer_error }
 
+      duration_s = elapsed_seconds(start_time)
       log_project_transfer_success(project, @new_namespace)
+      ::Gitlab::Metrics::Transfers.count_transfer(namespace_type: 'project', result: 'success')
+      ::Gitlab::Metrics::Transfers.observe_transfer_duration(duration_s: duration_s, namespace_type: 'project')
 
       true
     rescue Projects::TransferService::TransferError => ex
       project.reset
       project.errors.add(:new_namespace, ex.message)
+      @error = ex.message
 
-      log_project_transfer_error(project, @new_namespace, ex.message)
+      log_project_transfer_error(project, @new_namespace, ex)
+      ::Gitlab::Metrics::Transfers.count_transfer(namespace_type: 'project', result: 'failure')
 
       false
     end
 
     private
 
-    attr_reader :old_path, :new_path, :new_namespace, :old_namespace
+    attr_reader :new_namespace, :old_namespace
 
-    def log_transfer(project, new_namespace, error_message = nil)
-      action = error_message.nil? ? "was" : "was not"
+    def clear_previous_transfer_error
+      namespace_details = project.project_namespace.namespace_details
+      return if namespace_details.nil? || namespace_details.transfer_last_error.blank?
 
-      log_payload = {
+      namespace_details.update!(transfer_last_error: nil)
+    end
+
+    def log_transfer(project, new_namespace, error = nil)
+      action = error.nil? ? "was" : "was not"
+      # `old_namespace` is captured up front in `transfer` (before the namespace change is
+      # persisted), so it reflects the pre-transfer namespace consistently on both the success
+      # and failure paths. Falling back to `project.namespace` covers failures raised before
+      # `transfer` runs (e.g. from `ensure_allowed_transfer`), where nothing has changed yet.
+      pre_transfer_namespace = old_namespace || project.namespace
+
+      log_payload = build_transfer_log_payload(
         message: "Project #{action} transferred to a new namespace",
-        project_id: project.id,
-        project_path: project.full_path,
-        project_namespace: project.namespace.full_path,
-        namespace_id: project.namespace_id,
+        namespace: project.project_namespace,
+        error: error,
+        gl_project_id: project.id,
+        gl_project_path: project.full_path,
+        old_project_namespace: pre_transfer_namespace&.full_path,
+        old_namespace_id: pre_transfer_namespace&.id,
         new_namespace_id: new_namespace&.id,
-        new_project_namespace: new_namespace&.full_path,
-        error_message: error_message
-      }
+        new_project_namespace: new_namespace&.full_path
+      )
 
-      if error_message.nil?
+      if error.nil?
         ::Gitlab::AppLogger.info(log_payload)
       else
         ::Gitlab::AppLogger.error(log_payload)
@@ -121,9 +144,11 @@ module Projects
       return if Gitlab::ExclusiveLease.get_uuid(lease_key)
 
       Gitlab::AppLogger.warn(
-        message: 'Cancelling stale transfer state - no active worker lease found',
-        state: project_namespace.state,
-        project_id: project.id
+        build_transfer_log_payload(
+          message: 'Cancelling stale transfer state - no active worker lease found',
+          namespace: project_namespace,
+          gl_project_id: project.id
+        )
       )
       project_namespace.cancel_transfer!
     end
@@ -143,20 +168,26 @@ module Projects
         raise TransferError, s_("TransferProject|You don't have permission to transfer projects into that namespace.")
       end
 
+      if project_with_same_name_or_path_exists?(namespace)
+        raise TransferError, s_("TransferProject|Project with same name or path in target namespace already exists")
+      end
+
       nil
     end
 
-    # rubocop: disable CodeReuse/ActiveRecord
+    # rubocop: disable CodeReuse/ActiveRecord -- scoped conflict lookup, no model method exists
+    def project_with_same_name_or_path_exists?(namespace)
+      Project.in_namespace(namespace.id)
+             .where('path = ? or name = ?', project.path, project.name)
+             .exists?
+    end
+    # rubocop: enable CodeReuse/ActiveRecord
+
     def transfer(project)
       @visibility_before_transfer = project.visibility_level
       @old_path = project.full_path
       @old_group = project.group
-      @new_path = File.join(@new_namespace.try(:full_path) || '', project.path)
       @old_namespace = project.namespace
-
-      if Project.where(namespace_id: @new_namespace.try(:id)).where('path = ? or name = ?', project.path, project.name).exists?
-        raise TransferError, s_("TransferProject|Project with same name or path in target namespace already exists")
-      end
 
       if conflicting_project_namespace_from_pending_deletion?
         raise TransferError,
@@ -167,12 +198,12 @@ module Projects
       verify_if_container_registry_tags_can_be_handled(project)
 
       if !new_namespace_has_same_root?(project) && project_has_namespaced_npm_packages?
-        raise TransferError, s_("TransferProject|Root namespace can't be updated if the project has NPM packages scoped to the current root level namespace.")
+        raise TransferError, s_("TransferProject|Root namespace can't be updated if the project has NPM packages " \
+          "scoped to the current root level namespace.")
       end
 
       proceed_to_transfer
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
     def verify_if_container_registry_tags_can_be_handled(project)
       return unless project.has_container_registry_tags?
@@ -180,29 +211,36 @@ module Projects
       raise_error_due_to_tags_if_transfer_is_not_allowed
       raise_error_due_to_tags_if_not_in_same_root(project)
       raise_error_due_to_tags_if_transfer_dry_run_fails(project)
-    rescue Faraday::Error => e
-      Gitlab::ErrorTracking.track_exception(e, project_id: project.id)
-      raise TransferError,
-        s_('TransferProject|Cannot transfer project: failed to connect to the container registry. Please try again later.')
+    rescue Faraday::Error => error
+      Gitlab::ErrorTracking.track_exception(error, project_id: project.id)
+      raise TransferError, s_('TransferProject|Cannot transfer project: failed to connect to the container registry. ' \
+        'Please try again later.')
     end
 
     def raise_error_due_to_tags_if_transfer_is_not_allowed
       return if ContainerRegistry::GitlabApiClient.supports_gitlab_api?
 
-      raise TransferError, s_('TransferProject|Project cannot be transferred, because image tags are present in its container registry')
+      raise TransferError, s_('TransferProject|Project cannot be transferred, ' \
+        'because image tags are present in its container registry')
     end
 
     def raise_error_due_to_tags_if_not_in_same_root(project)
       return if new_namespace_has_same_root?(project)
 
-      raise TransferError, s_('TransferProject|Project cannot be transferred to a different top-level namespace, because image tags are present in its container registry')
+      raise TransferError, s_('TransferProject|Project cannot be transferred to a different top-level namespace, ' \
+        'because image tags are present in its container registry')
     end
 
     def raise_error_due_to_tags_if_transfer_dry_run_fails(project)
-      dry_run = transfer_project_path_in_registry(project.full_path, new_namespace.full_path, project: project, dry_run: true)
+      dry_run = transfer_project_path_in_registry(
+        project.full_path, new_namespace.full_path, project: project, dry_run: true
+      )
       return if dry_run == :accepted
 
-      raise TransferError, format(s_('TransferProject|Project cannot be transferred because of a container registry error: %{error}'), error: dry_run.to_s.titleize)
+      raise TransferError, format(
+        s_('TransferProject|Project cannot be transferred because of a container registry error: %{error}'),
+        error: dry_run.to_s.titleize
+      )
     end
 
     def new_namespace_has_same_root?(project)
@@ -220,6 +258,15 @@ module Projects
     # rubocop: enable CodeReuse/ActiveRecord
 
     def proceed_to_transfer
+      commit_transfer
+      run_post_commit_steps
+    ensure
+      track_post_commit_failure { refresh_permissions }
+    end
+
+    def commit_transfer
+      transaction = nil
+
       Gitlab::Database::WithLockRetries.new(
         connection: ApplicationRecord.connection,
         logger: Gitlab::AppLogger,
@@ -230,6 +277,7 @@ module Projects
           %w[routes redirect_routes], url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/424282'
         ) do
           Project.transaction do
+            transaction = Project.connection.current_transaction
             project.expire_caches_before_rename(@old_path)
 
             # Apply changes to the project
@@ -246,9 +294,7 @@ module Projects
             move_project_uploads(project)
 
             # Update Container Registry
-            if project.has_container_registry_tags?
-              transfer_project_path_in_registry(@old_path, @new_namespace.full_path, project: project, dry_run: false)
-            end
+            update_container_registry_path(project)
 
             update_integrations
 
@@ -262,16 +308,27 @@ module Projects
           end
         end
       end
+    rescue Exception => e # rubocop:disable Lint/RescueException -- side effects must be undone on any failure, including interrupts; the exception is re-raised
+      # run_after_commit blocks run once the outer WithLockRetries transaction commits, and raise into this rescue.
+      # Rails then skips the remaining after-commit callbacks of every record in the transaction; they are not retried.
+      return track_post_commit_failure { raise e } if transaction&.state&.committed?
 
-      remove_paid_features
-      update_pending_builds
-
-      post_update_hooks(project, @old_group)
-    rescue Exception # rubocop:disable Lint/RescueException
       rollback_side_effects
       raise
-    ensure
-      refresh_permissions
+    end
+
+    # The transfer has already committed, so a failure here must not roll it back or report it as failed.
+    # Each step is rescued separately so one failure does not skip the others.
+    def run_post_commit_steps
+      track_post_commit_failure { remove_paid_features }
+      track_post_commit_failure { update_pending_builds }
+      track_post_commit_failure { post_update_hooks(project, @old_group) }
+    end
+
+    def track_post_commit_failure
+      yield
+    rescue StandardError => e
+      Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, project_id: project.id)
     end
 
     # Translate the persistence error into the service's own TransferError so it
@@ -281,6 +338,25 @@ module Projects
       project.save!
     rescue ActiveRecord::RecordInvalid => e
       raise TransferError, e.record.errors.full_messages.to_sentence
+    end
+
+    def update_container_registry_path(project)
+      return unless project.has_container_registry_tags?
+
+      transfer_project_path_in_registry(@old_path, @new_namespace.full_path, project: project, dry_run: false)
+    rescue Faraday::ConnectionFailed, Faraday::TimeoutError => error
+      Gitlab::ErrorTracking.track_exception(error, project_id: project.id)
+      raise TransferError, registry_unreachable_message(error)
+    end
+
+    def registry_unreachable_message(error)
+      format(
+        s_('TransferProject|Failed to transfer project. ' \
+          'The container registry at %{registry_url} could not be reached (%{error}). ' \
+          'If the container registry is not in use, disable the integration to allow the project to be transferred.'),
+        registry_url: Gitlab.config.registry.api_url,
+        error: error.message
+      )
     end
 
     def transfer_project_path_in_registry(old_project_path, new_namespace_path, project:, dry_run:)
@@ -337,11 +413,11 @@ module Projects
     end
 
     def allowed_transfer_project?(current_user, project)
-      current_user.can?(:change_namespace, project)
+      Ability.allowed?(current_user, :change_namespace, project)
     end
 
     def allowed_to_transfer_to_namespace?(current_user, namespace)
-      current_user.can?(:transfer_projects, namespace)
+      Ability.allowed?(current_user, :transfer_projects, namespace)
     end
 
     def update_namespace_and_visibility(to_namespace)
@@ -368,6 +444,8 @@ module Projects
     end
 
     def refresh_permissions
+      return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+
       # This ensures we only schedule 1 job for every user that has access to
       # the namespaces.
       user_ids = @old_namespace.user_ids_for_project_authorizations |
@@ -378,16 +456,16 @@ module Projects
       # Until we compare the inconsistency rates of the new specialized worker and
       # the old approach, we still run AuthorizedProjectsWorker
       # but with some delay and lower urgency as a safety net.
-      if Feature.enabled?(:project_authorizations_update_in_background_in_transfer_service, project)
-        AuthorizedProjectUpdate::EnqueueUsersRefreshAuthorizedProjectsWorker.perform_async(user_ids)
-      else
-        UserProjectAccessChangedService.new(user_ids).execute(
-          priority: UserProjectAccessChangedService::LOW_PRIORITY
-        )
-      end
+      UserProjectAccessChangedService.new(user_ids).execute(
+        priority: UserProjectAccessChangedService::LOW_PRIORITY
+      )
     end
 
     def rollback_side_effects
+      # save_project! left the target parent_id dirty on the cached project namespace, and the
+      # worker saves that object again in cancel_transfer!. Reset it before project.reset, which
+      # replaces the cached association.
+      project.project_namespace.reset
       project.reset
       update_namespace_and_visibility(@old_namespace)
       update_repository_configuration
@@ -407,29 +485,13 @@ module Projects
       )
     end
 
-    def old_wiki_repo_path
-      "#{old_path}#{::Gitlab::GlRepository::WIKI.path_suffix}"
-    end
-
-    def new_wiki_repo_path
-      "#{new_path}#{::Gitlab::GlRepository::WIKI.path_suffix}"
-    end
-
-    def old_design_repo_path
-      "#{old_path}#{::Gitlab::GlRepository::DESIGN.path_suffix}"
-    end
-
-    def new_design_repo_path
-      "#{new_path}#{::Gitlab::GlRepository::DESIGN.path_suffix}"
-    end
-
     def update_integrations
       project.integrations.with_default_settings.delete_all
       Integration.create_from_default_integrations(project, :project_id)
     end
 
     def update_pending_builds
-      ::Ci::PendingBuilds::UpdateProjectWorker.perform_async(project.id, pending_builds_params)
+      ::Ci::PendingBuilds::UpdateProjectWorker.perform_async(project.id, pending_builds_params.stringify_keys)
     end
 
     def pending_builds_params

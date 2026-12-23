@@ -6,12 +6,10 @@ RSpec.describe 'Promotions', :js, feature_category: :code_review_workflow do
   let_it_be(:user) { create(:user) }
 
   let(:admin) { create(:admin) }
-  let(:otherdeveloper) { create(:user, name: 'TheOtherDeveloper') }
   let(:group) { create(:group) }
   let(:project) { create(:project, :repository, namespace: group) }
-  let(:milestone) { create(:milestone, project: project, start_date: Date.today, due_date: 7.days.from_now) }
+  let(:milestone) { create(:milestone, project: project, start_date: Date.current, due_date: 7.days.from_now) }
   let!(:issue) { create(:issue, project: project, author: user) }
-  let(:otherproject) { create(:project, :repository, namespace: otherdeveloper.namespace) }
 
   describe 'for project audit events', :js, feature_category: :audit_events do
     before do
@@ -29,7 +27,7 @@ RSpec.describe 'Promotions', :js, feature_category: :code_review_workflow do
     it 'appears on the page' do
       visit project_audit_events_path(project)
 
-      expect(find('.gl-empty-state-content')).to have_content 'Keep track of events in your project'
+      expect(find('.gl-empty-state-content')).to have_text 'Keep track of events in your project'
     end
   end
 
@@ -45,11 +43,7 @@ RSpec.describe 'Promotions', :js, feature_category: :code_review_workflow do
     it 'appears on the page' do
       visit group_hooks_path(group)
 
-      expect(find('.gl-empty-state-content')).to have_content 'Add Group Webhooks'
+      expect(find('.gl-empty-state-content')).to have_text 'Add Group Webhooks'
     end
-  end
-
-  def click_epic_link
-    find('.js-epics-sidebar-callout .btn-link').click
   end
 end

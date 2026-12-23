@@ -4,7 +4,8 @@ module API
   module Entities
     module Ci
       class JobBasicWithProject < Entities::Ci::JobBasic
-        expose :project, with: Entities::ProjectIdentity
+        expose :project, using: ::API::Entities::ProjectIdentity,
+          documentation: { type: 'API::Entities::ProjectIdentity' }
       end
     end
   end

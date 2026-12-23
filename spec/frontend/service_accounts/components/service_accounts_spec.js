@@ -1,6 +1,6 @@
 import Vue from 'vue';
 import { PiniaVuePlugin } from 'pinia';
-import { GlButton, GlDisclosureDropdown, GlPagination, GlTable } from '@gitlab/ui';
+import { GlDisclosureDropdown, GlPagination, GlTable } from '@gitlab/ui';
 import { createTestingPinia } from '@pinia/testing';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 
@@ -8,7 +8,7 @@ import { useServiceAccounts } from '~/service_accounts/stores/service_accounts';
 import CreateEditServiceAccountModal from '~/service_accounts/components/create_edit_service_account_modal.vue';
 import DeleteServiceAccountModal from '~/service_accounts/components/delete_service_account_modal.vue';
 import ServiceAccounts from '~/service_accounts/components/service_accounts.vue';
-import PageHeading from '~/vue_shared/components/page_heading.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import { TEST_HOST } from 'helpers/test_constants';
 
 Vue.use(PiniaVuePlugin);
@@ -16,8 +16,9 @@ Vue.use(PiniaVuePlugin);
 let wrapper;
 
 const findPagination = () => wrapper.findComponent(GlPagination);
-const findPageHeading = () => wrapper.findComponent(PageHeading);
-const findAddServiceAccountButton = () => findPageHeading().findComponent(GlButton);
+const findIndexLayout = () => wrapper.findComponent(IndexLayout);
+const findAddServiceAccountButton = () =>
+  wrapper.findComponentByTestId('add-service-account-button');
 const findTable = () => wrapper.findComponent(GlTable);
 const findDisclosure = () => wrapper.findComponent(GlDisclosureDropdown);
 const findDisclosureButton = (index) =>
@@ -45,7 +46,7 @@ describe('Service accounts', () => {
 
   const createComponent = (provide = {}) => {
     wrapper = mountExtended(ServiceAccounts, {
-      pinia,
+      global: { plugins: [pinia] },
       mocks: {
         $router,
       },
@@ -84,20 +85,42 @@ describe('Service accounts', () => {
       createComponent();
     });
 
-    it('fetches service accounts when it is rendered', () => {
+    it('fetches service accounts on render', () => {
       expect(store.fetchServiceAccounts).toHaveBeenCalledWith(serviceAccountsPath, { page: 1 });
     });
+  });
 
-    it('fetches service accounts when the page is changed', () => {
-      findPagination().vm.$emit('input', 2);
+  describe('pagination', () => {
+    describe('when all service accounts fit in one page', () => {
+      beforeEach(() => {
+        store.serviceAccountCount = 8;
+        createComponent();
+      });
 
-      expect(store.fetchServiceAccounts).toHaveBeenCalledWith(serviceAccountsPath, { page: 2 });
+      it('is hidden', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
+    });
+
+    describe('when the page is changed', () => {
+      beforeEach(() => {
+        store.serviceAccountCount = 9;
+        createComponent();
+        findPagination().vm.$emit('input', 2);
+      });
+
+      it('fetches service accounts for the new page', () => {
+        expect(store.fetchServiceAccounts).toHaveBeenCalledWith(serviceAccountsPath, { page: 2 });
+      });
     });
   });
 
   describe('when service accounts are disabled', () => {
-    it('does not fetch service accounts when it is rendered', () => {
+    beforeEach(() => {
       createComponent({ serviceAccountsEnabled: false });
+    });
+
+    it('does not fetch service accounts on render', () => {
       expect(store.fetchServiceAccounts).not.toHaveBeenCalled();
     });
   });
@@ -188,7 +211,7 @@ describe('Service accounts', () => {
         });
 
         describe('when click on the edit button', () => {
-          it('set the account and delete type when click on the delete account button', () => {
+          it('sets the account and the create/edit type', () => {
             findDisclosureButton(1).trigger('click');
 
             expect(store.setServiceAccount).toHaveBeenCalledWith({
@@ -209,7 +232,7 @@ describe('Service accounts', () => {
         });
 
         describe('when click on the delete account button', () => {
-          it('set the account and delete type when click on the delete account button', () => {
+          it('sets the account and the delete type', () => {
             findDisclosureButton(2).trigger('click');
 
             expect(store.setServiceAccount).toHaveBeenCalledWith({
@@ -266,7 +289,7 @@ describe('Service accounts', () => {
   describe('header', () => {
     it('shows the page heading', () => {
       createComponent();
-      const heading = findPageHeading();
+      const heading = findIndexLayout();
 
       expect(heading.text()).toContain(
         'Service accounts are non-human accounts that allow interactions between software applications, systems, or services. Learn more',
@@ -310,20 +333,28 @@ describe('Service accounts', () => {
         };
       });
 
-      it('shows the modal when the deleteType is set', () => {
+      it('shows the delete modal', () => {
         expect(findDeleteModal().exists()).toBe(true);
       });
 
-      it('call deleteUser when modal is submitted', () => {
-        findDeleteModal().vm.$emit('submit');
+      describe('when the modal is submitted', () => {
+        beforeEach(() => {
+          findDeleteModal().vm.$emit('submit');
+        });
 
-        expect(store.deleteUser).toHaveBeenCalledWith(serviceAccountsDeletePath);
+        it('calls deleteUser', () => {
+          expect(store.deleteUser).toHaveBeenCalledWith(serviceAccountsDeletePath);
+        });
       });
 
-      it('resets deleteType when modal is cancelled', () => {
-        findDeleteModal().vm.$emit('cancel');
+      describe('when the modal is cancelled', () => {
+        beforeEach(() => {
+          findDeleteModal().vm.$emit('cancel');
+        });
 
-        expect(store.setDeleteType).toHaveBeenCalledWith(null);
+        it('resets deleteType', () => {
+          expect(store.setDeleteType).toHaveBeenCalledWith(null);
+        });
       });
     });
 
@@ -332,20 +363,28 @@ describe('Service accounts', () => {
         store.createEditType = 'create';
       });
 
-      it('shows the modal when the createEditType is set', () => {
+      it('shows the create modal', () => {
         expect(findCreateEditServiceAccountModal().exists()).toBe(true);
       });
 
-      it('call createServiceAccount when modal is submitted', () => {
-        findCreateEditServiceAccountModal().vm.$emit('submit', values);
+      describe('when the modal is submitted', () => {
+        beforeEach(() => {
+          findCreateEditServiceAccountModal().vm.$emit('submit', values);
+        });
 
-        expect(store.createServiceAccount).toHaveBeenCalledWith(serviceAccountsPath, values);
+        it('calls createServiceAccount', () => {
+          expect(store.createServiceAccount).toHaveBeenCalledWith(serviceAccountsPath, values);
+        });
       });
 
-      it('resets createEditType when modal is cancelled', () => {
-        findCreateEditServiceAccountModal().vm.$emit('cancel');
+      describe('when the modal is cancelled', () => {
+        beforeEach(() => {
+          findCreateEditServiceAccountModal().vm.$emit('cancel');
+        });
 
-        expect(store.setCreateEditType).toHaveBeenCalledWith(null);
+        it('resets createEditType', () => {
+          expect(store.setCreateEditType).toHaveBeenCalledWith(null);
+        });
       });
     });
 
@@ -354,12 +393,12 @@ describe('Service accounts', () => {
         store.createEditType = 'edit';
       });
 
-      it('shows the modal when the createEditType is set', () => {
+      it('shows the edit modal', () => {
         expect(findCreateEditServiceAccountModal().exists()).toBe(true);
       });
 
       describe('when in admin area', () => {
-        it('call editServiceAccount when modal is submitted', () => {
+        it('calls editServiceAccount on modal submit', () => {
           findCreateEditServiceAccountModal().vm.$emit('submit', values);
 
           expect(store.editServiceAccount).toHaveBeenCalledWith(serviceAccountsPath, values);
@@ -367,17 +406,21 @@ describe('Service accounts', () => {
       });
 
       describe('when in the group area', () => {
-        it('call editServiceAccount when modal is submitted', () => {
+        it('calls editServiceAccount on modal submit', () => {
           findCreateEditServiceAccountModal().vm.$emit('submit', values);
 
           expect(store.editServiceAccount).toHaveBeenCalledWith(serviceAccountsPath, values);
         });
       });
 
-      it('resets createEditType when modal is cancelled', () => {
-        findCreateEditServiceAccountModal().vm.$emit('cancel');
+      describe('when the modal is cancelled', () => {
+        beforeEach(() => {
+          findCreateEditServiceAccountModal().vm.$emit('cancel');
+        });
 
-        expect(store.setCreateEditType).toHaveBeenCalledWith(null);
+        it('resets createEditType', () => {
+          expect(store.setCreateEditType).toHaveBeenCalledWith(null);
+        });
       });
     });
   });

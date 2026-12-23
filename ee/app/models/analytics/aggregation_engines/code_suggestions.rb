@@ -2,14 +2,31 @@
 
 module Analytics
   module AggregationEngines
-    class CodeSuggestions < Gitlab::Database::Aggregation::ClickHouse::Engine
+    class CodeSuggestions < Gitlab::Analytics::Aggregation::ClickHouse::Engine
       self.table_name = 'ai_code_suggestions'
+
+      include Support::BaseAggregationScope
+
+      STATUSES = %w[accepted rejected shown].freeze
+
+      transient(:accepted) { sql('maxIfMerge(accepted_at) IS NOT NULL') }
+      transient(:rejected) { sql('maxIfMerge(rejected_at) IS NOT NULL') }
+      transient(:shown) { sql('minIfMerge(shown_at) IS NOT NULL') }
 
       filters do
         exact_match :user_id, :string, description: 'Filter by one or many user Global IDs',
           formatter: gid_formatter
+        exact_not_match :user_id, :string,
+          description: 'Exclude one or many user Global IDs.',
+          formatter: gid_formatter, max_size: MAX_EXCLUSION_VALUES
         exact_match :language, :string, description: 'Filter by suggestion language'
+        exact_not_match :language, :string,
+          description: 'Exclude one or many suggestion languages.',
+          max_size: MAX_EXCLUSION_VALUES
         exact_match :ide_name, :string, description: 'Filter by IDE name'
+        exact_not_match :ide_name, :string,
+          description: 'Exclude one or many IDE names.',
+          max_size: MAX_EXCLUSION_VALUES
         range :timestamp, :datetime, description: 'Filter by suggestion timestamp'
       end
 
@@ -17,52 +34,32 @@ module Analytics
         column :language, :string, description: 'Programming language'
         column :ide_name, :string, description: 'IDE name'
         column :user_id, :integer, description: 'User', association: true
-        date_bucket :timestamp, :date, description: 'Suggestion timestamp', parameters: {
-          granularity: { type: :string, in: %w[monthly] }
-        }
+        date_bucket :timestamp, :date, description: 'Suggestion date'
       end
 
       metrics do
         count description: 'Total number of suggestions'
         count :users, :integer, -> { sql('user_id') }, distinct: true, description: 'Number of unique users'
 
-        rate :acceptance, numerator_if: ->(_params) {
-          sql('maxIfMerge(accepted_at) IS NOT NULL')
-        }, denominator_if: ->(_params) {
-          sql('minIfMerge(shown_at) IS NOT NULL')
-        }, description: 'Acceptance rate (accepted / shown)'
+        rate :acceptance, numerator_if: transient(:accepted), denominator_if: transient(:shown),
+          description: 'Share of shown suggestions that were accepted'
 
         sum :suggestion_size, :integer, ->(_params) {
           sql('suggestion_size')
-        }, description: 'Total suggestions volume'
+        }, if: ->(params) {
+          next unless params[:status]
 
-        count :accepted, if: ->(_params) {
-          sql('maxIfMerge(accepted_at) IS NOT NULL')
-        }, description: 'Number of accepted suggestions'
+          conditions = params[:status].map { |status| transient(status.to_sym).call }
+          sql(conditions.join(' OR '))
+        }, description: 'Total suggestions volume, optionally filtered by status',
+          parameters: {
+            status: { type: :string, in: STATUSES, array: true,
+                      description: 'Only include suggestions with the given statuses (accepted, rejected, shown)' }
+          }
 
-        count :rejected, if: ->(_params) {
-          sql('maxIfMerge(rejected_at) IS NOT NULL')
-        }, description: 'Number of rejected suggestions'
-
-        count :shown, if: ->(_params) {
-          sql('minIfMerge(shown_at) IS NOT NULL')
-        }, description: 'Number of shown suggestions'
-      end
-
-      def self.prepare_base_aggregation_scope(objects)
-        builder = ClickHouse::Client::QueryBuilder.new(table_name)
-
-        conditions = Array.wrap(objects).map do |object|
-          namespace = object.is_a?(Project) ? object.project_namespace : object
-
-          builder.func('startsWith', [
-            builder[:namespace_path], Arel::Nodes.build_quoted(namespace.traversal_path(with_organization: false).to_s)
-          ])
-        end
-
-        raise ArgumentError, 'at least one scope object is required' if conditions.empty?
-
-        builder.where(conditions.reduce(:or))
+        count :accepted, if: transient(:accepted), description: 'Number of accepted suggestions'
+        count :rejected, if: transient(:rejected), description: 'Number of rejected suggestions'
+        count :shown, if: transient(:shown), description: 'Number of shown suggestions'
       end
     end
   end

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
-group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Optimize
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Merge requests
 ---
 
@@ -32,33 +32,37 @@ title: Merge requests
 
 For more information, see [scopes](_index.md#scopes).
 
-## Query fields
+## Query filters
+
+Use these fields in the `query` parameter to filter your results.
 
 | Field                                                    | Name (and alias)                             | Operators                  |
 | -------------------------------------------------------- | -------------------------------------------- | -------------------------- |
-| [Approved by user](#mr-approved-by-user)                 | `approver`, `approvedBy`, `approvers`        | `=`, `!=`                  |
-| [Assignees](#mr-assignees)                               | `assignee`, `assignees`                      | `=`, `!=`                  |
-| [Author](#mr-author)                                     | `author`                                     | `=`, `!=`                  |
-| [Closed at](#mr-closed-at)                               | `closed`, `closedAt`                         | `=`, `>`, `<`, `>=`, `<=`  |
-| [Created at](#mr-created-at)                             | `created`, `createdAt`, `opened`, `openedAt` | `=`, `>`, `<`, `>=`, `<=`  |
-| [Draft](#mr-draft)                                       | `draft`                                      | `=`, `!=`                  |
-| [Environment](#mr-environment)                           | `environment`                                | `=`                        |
-| [ID](#mr-identifier)                                     | `id`                                         | `=`, `in`                  |
-| [Include subgroups](#mr-include-subgroups)               | `includeSubgroups`                            | `=`, `!=`                  |
-| [Labels](#mr-labels)                                     | `label`, `labels`                            | `=`, `!=`                  |
-| [Merged at](#mr-merged-at)                               | `merged`, `mergedAt`                         | `=`, `>`, `<`, `>=`, `<=`  |
-| [Merged by user](#mr-merged-by-user)                     | `merger`, `mergedBy`                         | `=`                        |
-| [Milestone](#mr-milestone)                               | `milestone`                                  | `=`, `!=`                  |
-| [My reaction emoji](#mr-my-reaction-emoji)               | `myReaction`, `myReactionEmoji`              | `=`, `!=`                  |
-| [Reviewers](#mr-reviewers)                               | `reviewer`, `reviewers`, `reviewedBy`        | `=`, `!=`                  |
-| [Source branch](#mr-source-branch)                       | `sourceBranch`                               | `=`, `in`, `!=`            |
-| [State](#mr-state)                                       | `state`                                      | `=`                        |
-| [Subscribed](#mr-subscribed)                             | `subscribed`                                 | `=`, `!=`                  |
-| [Target branch](#mr-target-branch)                       | `targetBranch`                               | `=`, `in`, `!=`            |
-| [Deployed at](#mr-deployed-at)                           | `deployed`, `deployedAt`                     | `=`, `>`, `<`, `>=`, `<=`  |
-| [Updated at](#mr-updated-at)                             | `updated`, `updatedAt`                       | `=`, `>`, `<`, `>=`, `<=`  |
+| [Approved by user](#approved-by-user)                 | `approver`, `approvedBy`, `approvers`        | `=`, `!=`                  |
+| [Assignees](#assignees)                               | `assignee`, `assignees`                      | `=`, `!=`                  |
+| [Author](#author)                                     | `author`                                     | `=`, `!=`                  |
+| [Closed at](#closed-at)                               | `closed`, `closedAt`                         | `=`, `>`, `<`, `>=`, `<=`  |
+| [Created at](#created-at)                             | `created`, `createdAt`, `opened`, `openedAt` | `=`, `>`, `<`, `>=`, `<=`  |
+| [Draft](#draft)                                       | `draft`                                      | `=`, `!=`                  |
+| [Environment](#environment)                           | `environment`                                | `=`                        |
+| [ID](#id)                                     | `id`                                         | `=`, `in`                  |
+| [Include subgroups](#include-subgroups)               | `includeSubgroups`                            | `=`, `!=`                  |
+| [Labels](#labels)                                     | `label`, `labels`                            | `=`, `!=`                  |
+| [Merged at](#merged-at)                               | `merged`, `mergedAt`                         | `=`, `>`, `<`, `>=`, `<=`  |
+| [Merged by user](#merged-by-user)                     | `merger`, `mergedBy`                         | `=`                        |
+| [Milestone](#milestone)                               | `milestone`                                  | `=`, `!=`                  |
+| [My reaction emoji](#my-reaction-emoji)               | `myReaction`, `myReactionEmoji`              | `=`, `!=`                  |
+| [Review state](#review-state)                         | `reviewState`, `reviewStates`                | `=`, `!=`, `in`            |
+| [Reviewers](#reviewers)                               | `reviewer`, `reviewers`, `reviewedBy`        | `=`, `!=`                  |
+| [Search](#search)                                     | `search`                                     | `=`                        |
+| [Source branch](#source-branch)                       | `sourceBranch`                               | `=`, `in`, `!=`            |
+| [State](#state)                                       | `state`                                      | `=`                        |
+| [Subscribed](#subscribed)                             | `subscribed`                                 | `=`, `!=`                  |
+| [Target branch](#target-branch)                       | `targetBranch`                               | `=`, `in`, `!=`            |
+| [Deployed at](#deployed-at)                           | `deployed`, `deployedAt`                     | `=`, `>`, `<`, `>=`, `<=`  |
+| [Updated at](#updated-at)                             | `updated`, `updatedAt`                       | `=`, `>`, `<`, `>=`, `<=`  |
 
-### Approved by user {#mr-approved-by-user}
+### Approved by user
 
 {{< history >}}
 
@@ -77,7 +81,7 @@ For more information, see [scopes](_index.md#scopes).
 - `List` (containing `String` or `User` values)
 - `Nullable` (either of `null`, `none`, or `any`)
 
-### Assignees {#mr-assignees}
+### Assignees
 
 **Description**: Query merge requests by one or more users who are assigned to them.
 
@@ -87,11 +91,11 @@ For more information, see [scopes](_index.md#scopes).
 - `User` (for example, `@username`)
 - `Nullable` (either of `null`, `none`, or `any`)
 
-**Notes**:
+**Additional details**:
 
 - `List` values and the `in` operator are not supported for merge requests.
 
-### Author {#mr-author}
+### Author
 
 **Description**: Query merge requests by their author.
 
@@ -100,11 +104,11 @@ For more information, see [scopes](_index.md#scopes).
 - `String`
 - `User` (for example, `@username`)
 
-**Notes**:
+**Additional details**:
 
 - The `in` operator is not supported for merge requests.
 
-### Closed at {#mr-closed-at}
+### Closed at
 
 **Description**: Query merge requests by the date when they were closed.
 
@@ -114,11 +118,11 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
-### Created at {#mr-created-at}
+### Created at
 
 **Description**: Query merge requests by the date when they were created.
 
@@ -128,11 +132,11 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
-### Draft {#mr-draft}
+### Draft
 
 {{< history >}}
 
@@ -146,7 +150,7 @@ For more information, see [scopes](_index.md#scopes).
 
 - `Boolean` (either of `true` or `false`)
 
-### Deployed at {#mr-deployed-at}
+### Deployed at
 
 **Description**: Query merge requests by the date when they were deployed.
 
@@ -156,11 +160,11 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
-### Environment {#mr-environment}
+### Environment
 
 {{< history >}}
 
@@ -172,7 +176,7 @@ For more information, see [scopes](_index.md#scopes).
 
 **Allowed value types**: `String`
 
-### ID {#mr-identifier}
+### ID
 
 **Description**: Query merge requests by their IDs.
 
@@ -181,7 +185,7 @@ For more information, see [scopes](_index.md#scopes).
 - `Number` (only positive integers)
 - `List` (containing `Number` values)
 
-### Include subgroups {#mr-include-subgroups}
+### Include subgroups
 
 **Description**: Query merge requests in the entire hierarchy of a group.
 
@@ -189,12 +193,12 @@ For more information, see [scopes](_index.md#scopes).
 
 - `Boolean` (either of `true` or `false`)
 
-**Notes**:
+**Additional details**:
 
 - This field can only be used with a `group` scope.
 - The value of this field defaults to `false`.
 
-### Labels {#mr-labels}
+### Labels
 
 **Description**: Query merge requests by their associated labels.
 
@@ -204,12 +208,12 @@ For more information, see [scopes](_index.md#scopes).
 - `Label` (for example, `~bug`, `~"team::planning"`)
 - `Nullable` (either of `none`, or `any`)
 
-**Notes**:
+**Additional details**:
 
 - The `in` operator is not supported for merge requests.
-- Scoped labels, or labels containing spaces must be wrapped in quotes.
+- Scoped labels or labels containing spaces must be wrapped in quotes.
 
-### Merged at {#mr-merged-at}
+### Merged at
 
 {{< history >}}
 
@@ -227,11 +231,11 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
-### Merged by user {#mr-merged-by-user}
+### Merged by user
 
 {{< history >}}
 
@@ -247,7 +251,7 @@ For more information, see [scopes](_index.md#scopes).
 - `String`
 - `User` (for example, `@username`)
 
-### Milestone {#mr-milestone}
+### Milestone
 
 **Description**: Query merge requests by their associated milestone.
 
@@ -257,18 +261,46 @@ For more information, see [scopes](_index.md#scopes).
 - `Milestone` (for example, `%Backlog`, `%"Awaiting Further Demand"`)
 - `Nullable` (either of `none`, or `any`)
 
-**Notes**:
+**Additional details**:
 
 - The `in` operator is not supported for merge requests.
 - Milestones containing spaces must be wrapped in quotes (`"`).
 
-### My reaction emoji {#mr-my-reaction-emoji}
+### My reaction emoji
 
 **Description**: Query merge requests by the current user's [emoji reaction](../../emoji_reactions.md) on it.
 
 **Allowed value types**: `String`
 
-### Reviewers {#mr-reviewers}
+### Review state
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/glql/-/merge_requests/508) in GitLab 19.5.
+
+{{< /history >}}
+
+**Description**: Query merge requests by the review state of their reviewers.
+For more information about review states, see [Merge request reviews](../../project/merge_requests/reviews/_index.md).
+
+**Allowed value types**:
+
+- `Enum`, one of `unreviewed`, `review_started`, `reviewed`, `requested_changes`, `approved`, or `unapproved`
+- `List` (containing `Enum` values)
+
+**Additional details**:
+
+- `List` values are only supported with the `in` and `!=` operators.
+- A merge request matches when at least one of its reviewers is in the given state,
+  not when every reviewer is.
+- When combined with `reviewer = @username`, `=` and `in` apply to that reviewer only.
+  `!=` applies to all reviewers: `reviewer = @username and reviewState != approved`
+  returns merge requests where the user is a reviewer and no reviewer has approved.
+- Merge requests without reviewers never match, so `reviewState` cannot be combined
+  with `reviewer = any` or `reviewer = none`.
+- To exclude more than one state, use a `List`: `reviewState != (approved, unapproved)`.
+
+### Reviewers
 
 {{< history >}}
 
@@ -284,7 +316,23 @@ For more information, see [scopes](_index.md#scopes).
 - `User` (for example, `@username`)
 - `Nullable` (either of `null`, `none`, or `any`)
 
-### Source branch {#mr-source-branch}
+### Search
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/glql/-/merge_requests/547) in GitLab 19.6.
+
+{{< /history >}}
+
+**Description**: Query merge requests by text in their title or description.
+
+**Allowed value types**: `String`
+
+**Additional details**:
+
+- Queries that use `search` count toward the [search rate limit](../../../administration/instance_limits.md#search-rate-limit).
+
+### Source branch
 
 {{< history >}}
 
@@ -296,11 +344,11 @@ For more information, see [scopes](_index.md#scopes).
 
 **Allowed value types:** `String`, `List`
 
-**Notes**:
+**Additional details**:
 
 - `List` values are only supported with the `in` and `!=` operators.
 
-### State {#mr-state}
+### State
 
 **Description**: Query merge requests by state.
 
@@ -308,18 +356,18 @@ For more information, see [scopes](_index.md#scopes).
 
 - `Enum`, one of `opened`, `closed`, `merged`, or `all`
 
-**Notes**:
+**Additional details**:
 
 - The `state` field does not support the `!=` operator.
 
-### Subscribed {#mr-subscribed}
+### Subscribed
 
 **Description**: Query merge requests by whether the current user has
 [set notifications](../../profile/notifications.md) on or off.
 
 **Allowed value types**: `Boolean`
 
-### Target branch {#mr-target-branch}
+### Target branch
 
 {{< history >}}
 
@@ -331,11 +379,11 @@ For more information, see [scopes](_index.md#scopes).
 
 **Allowed value types:** `String`, `List`
 
-**Notes**:
+**Additional details**:
 
 - `List` values are only supported with the `in` and `!=` operators.
 
-### Updated at {#mr-updated-at}
+### Updated at
 
 **Description**: Query merge requests by when they were last updated.
 
@@ -345,7 +393,7 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
@@ -400,6 +448,18 @@ For more information, see [scopes](_index.md#scopes).
 | Updated at    | `updated`, `updatedAt` | Sort by last updated date                       |
 
 ## Examples
+
+- List open merge requests in the `gitlab-org/gitlab` project that are waiting for a first review:
+
+  ````yaml
+  ```glql
+  display: table
+  fields: title, author, reviewer, updated
+  sort: updated asc
+  query: project = "gitlab-org/gitlab" and type = MergeRequest and state = opened and draft = false and reviewState = unreviewed
+  limit: 10
+  ```
+  ````
 
 - List all merge requests in the `gitlab-org` group created by me sorted by the merge date (latest first):
 

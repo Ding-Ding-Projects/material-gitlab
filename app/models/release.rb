@@ -6,7 +6,6 @@ class Release < ApplicationRecord
   include CacheMarkdownField
   include Importable
   include Gitlab::Utils::StrongMemoize
-  include EachBatch
   include FromUnion
   include UpdatedAtFilterable
 
@@ -58,7 +57,9 @@ class Release < ApplicationRecord
   scope :with_group_milestones, -> { joins(:milestones).where.not(milestones: { group_id: nil }) }
   scope :recent, -> { sorted.limit(MAX_NUMBER_TO_DISPLAY) }
   scope :without_evidence, -> { left_joins(:evidences).where(::Releases::Evidence.arel_table[:id].eq(nil)) }
-  scope :released_within_2hrs, -> { where(released_at: Time.zone.now - 1.hour..Time.zone.now + 1.hour) }
+  scope :released_within_2hrs, -> { where(released_at: (Time.zone.now - 1.hour)..(Time.zone.now + 1.hour)) }
+  scope :upcoming, -> { where(arel_table[:released_at].gt(Time.zone.now)) }
+  scope :released, -> { where(released_at: ..Time.zone.now) }
   scope :unpublished, -> { where(release_published_at: nil) }
   scope :for_projects, ->(projects) { where(project_id: projects) }
   scope :by_tag, ->(tag) { where(tag: tag) }
@@ -146,11 +147,11 @@ class Release < ApplicationRecord
   end
 
   def name
-    self.read_attribute(:name) || tag
+    read_attribute(:name) || tag
   end
 
   def milestone_titles
-    self.milestones.order_by_dates_and_title.map(&:title).join(', ')
+    milestones.order_by_dates_and_title.map(&:title).join(', ')
   end
 
   def to_hook_data(action)

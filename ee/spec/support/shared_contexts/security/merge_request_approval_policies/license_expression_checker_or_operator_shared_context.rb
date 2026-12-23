@@ -84,10 +84,10 @@ RSpec.shared_context 'for license_expression_checker OR operator' do
     ref(:empty_report)     | ref(:mit_or_apache) | ['newly_detected'] | ['Apache License 2.0']                   | nil
 
     # newly_detected: violation only when ALL components are denied
-    ref(:empty_report)     | ref(:mit_or_apache) | ['newly_detected'] | ['MIT License', 'Apache License 2.0']    | ref(:violation_mit_or_apache)
+    ref(:empty_report) | ref(:mit_or_apache) | ['newly_detected'] | ['MIT License', 'Apache License 2.0'] | ref(:violation_mit_or_apache)
 
     # newly_detected: no violation when the denied license is not in the expression
-    ref(:empty_report)     | ref(:mit_or_apache) | ['newly_detected'] | ['GNU General Public License v3.0 only'] | nil
+    ref(:empty_report) | ref(:mit_or_apache) | ['newly_detected'] | ['GNU General Public License v3.0 only'] | nil
 
     # detected: violation when the expression exists in the target branch report and all components are denied
     ref(:mit_or_apache) | ref(:empty_report) | ['detected'] | ['MIT License', 'Apache License 2.0'] | ref(:violation_mit_or_apache)

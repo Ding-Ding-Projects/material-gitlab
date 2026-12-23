@@ -19,8 +19,8 @@ describe('DropdownFooter', () => {
     });
   };
 
-  const findCreateLabelButton = () => wrapper.findByTestId('create-label-button');
-  const findManageLabelsButton = () => wrapper.findByTestId('manage-labels-button');
+  const findCreateLabelButton = () => wrapper.findComponentByTestId('create-label-button');
+  const findManageLabelsButton = () => wrapper.findComponentByTestId('manage-labels-button');
 
   describe('Labels view', () => {
     beforeEach(() => {
@@ -42,16 +42,27 @@ describe('DropdownFooter', () => {
         expect(findCreateLabelButton().exists()).toBe(true);
       });
 
-      it('emits `toggleDropdownContentsCreateView` event on create label button click', () => {
-        findCreateLabelButton().trigger('click');
+      it('emits `toggle-dropdown-contents-create-view` event on create label button click', () => {
+        const event = new MouseEvent('click');
+        jest.spyOn(event, 'stopPropagation');
+        findCreateLabelButton().vm.$emit('click', event);
 
-        expect(wrapper.emitted('toggleDropdownContentsCreateView')).toEqual([[]]);
+        expect(wrapper.emitted('toggle-dropdown-contents-create-view')).toEqual([[]]);
+        expect(event.stopPropagation).toHaveBeenCalled();
       });
     });
 
     describe('manage labels button', () => {
       it('is rendered', () => {
         expect(findManageLabelsButton().exists()).toBe(true);
+      });
+
+      it('stops the click from propagating', () => {
+        const event = new MouseEvent('click');
+        jest.spyOn(event, 'stopPropagation');
+        findManageLabelsButton().vm.$emit('click', event);
+
+        expect(event.stopPropagation).toHaveBeenCalled();
       });
 
       describe('when footerManageLabelTitle is not given', () => {

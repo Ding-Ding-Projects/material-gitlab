@@ -82,7 +82,7 @@ export default {
       this.bypassArkoseOnFailure(error);
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
     clearTimeout(this.pendingSubmitTimeout);
   },
   methods: {

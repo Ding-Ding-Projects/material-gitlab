@@ -6,7 +6,7 @@ module Sidebars
       class WorkspacesMenu < ::Sidebars::Menu
         override :link
         def link
-          remote_development_workspaces_path
+          remote_development_workspaces_path(organization_path: nil)
         end
 
         override :title
@@ -21,7 +21,7 @@ module Sidebars
 
         override :render?
         def render?
-          can?(context.current_user, :access_workspaces_feature)
+          Ability.allowed?(context.current_user, :access_workspaces_feature)
         end
 
         override :active_routes

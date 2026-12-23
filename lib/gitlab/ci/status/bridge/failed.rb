@@ -13,6 +13,11 @@ module Gitlab
               subject.downstream_errors
             ].flatten.compact.join(', ')
           end
+
+          # downstream_errors already includes the bridge's job messages.
+          def fetch_custom_message
+            nil
+          end
         end
       end
     end

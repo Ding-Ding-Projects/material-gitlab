@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab CI/CDでAzure Key Vaultシークレットを使用する
 ---
 
@@ -21,7 +21,7 @@ title: GitLab CI/CDでAzure Key Vaultシークレットを使用する
 
 [Azure Key Vault](https://azure.microsoft.com/en-us/products/key-vault/)に保存されているシークレットをGitLab CI/CDパイプラインで使用できます。
 
-前提要件: 
+前提条件: 
 
 - Azureで[Key Vault](https://learn.microsoft.com/en-us/azure/key-vault/general/quick-create-portal)を用意します。
   - IAMユーザーは、Key Vaultに割り当てられた**resource group**（リソースグループ）の[**Key Vault Administrator**（Key Vault管理者）ロールの割り当てを許可](https://learn.microsoft.com/en-us/azure/role-based-access-control/quickstart-assign-role-user-portal#grant-access)されている必要があります。そうでないと、Key Vault内にシークレットを作成できません。

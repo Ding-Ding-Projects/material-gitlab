@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe AlertManagement::AlertUserMention, feature_category: :incident_management do
   describe 'associations' do
-    it do
+    it 'belongs to an alert through alert_management_alert_id' do
       is_expected.to belong_to(:alert).class_name('::AlertManagement::Alert')
         .with_foreign_key(:alert_management_alert_id).inverse_of(:user_mentions)
     end

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Tutorial page type
 ---
 
@@ -85,7 +85,7 @@ An example of a tutorial that follows this format is
 
 ### Tutorial format with guides
 
-For tutorials with complex steps, you can use the [guide](../styleguide/_index.md#guide) shortcode
+For tutorials with complex steps, you can use the [guide](../styleguide/shortcodes.md#guide) shortcode
 to create a stylized ordered list of steps in each section. For example:
 
 ```markdown
@@ -128,7 +128,7 @@ do not use `Tutorial` in the title.
 ## Screenshots
 
 You can include screenshots in a tutorial to illustrate important steps in the process.
-In the core product documentation, you should [use illustrations sparingly](../styleguide/_index.md#illustrations).
+In the core product documentation, you should [use illustrations sparingly](../styleguide/images_and_diagrams.md#illustrations).
 However, in tutorials, screenshots can help users understand where they are in a complex process.
 
 Try to balance the number of screenshots in the tutorial so they don't disrupt

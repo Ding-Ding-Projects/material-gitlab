@@ -7,6 +7,7 @@ module Vulnerabilities
 
       TTL = 7.days
       BATCH_SIZE = 100
+      CANCEL_PENDING_BATCH_SIZE = 1_000
 
       STATUS_CREATED = :created
       STATUS_RUNNING = :running
@@ -176,6 +177,16 @@ module Vulnerabilities
         handle_finish_result(state.mark_cancelled!(item_ids, stage_order: stage_order))
       end
 
+      def cancel_pending!
+        stages.each do |stage|
+          loop do
+            moved = state.cancel_pending!(stage_order: stage['order'], limit: CANCEL_PENDING_BATCH_SIZE)
+
+            break if moved < CANCEL_PENDING_BATCH_SIZE
+          end
+        end
+      end
+
       def active?
         status.present? && TERMINAL_STATES.exclude?(status)
       end
@@ -194,6 +205,10 @@ module Vulnerabilities
 
       def workflow_metadata
         metadata[:metadata]
+      end
+
+      def initiator_id
+        workflow_metadata['initiator_id']
       end
 
       def next_batch
@@ -236,38 +251,34 @@ module Vulnerabilities
       end
 
       def created_at
-        snapshot[:created_at]
+        metadata[:created_at]
       end
 
       def started_at
-        snapshot[:started_at]
+        metadata[:started_at]
       end
 
       def ended_at
-        snapshot[:ended_at]
+        metadata[:ended_at]
       end
 
       def cancel_requested
-        snapshot[:cancel_requested]
+        metadata[:cancel_requested]
       end
       alias_method :cancel_requested?, :cancel_requested
 
       def current_stage
-        state = snapshot
+        state = metadata
 
         state[:stages].find { |stage| stage['order'] == state[:current_stage] }
       end
 
       def stages
-        snapshot[:stages]
+        metadata[:stages]
       end
 
       def progress
-        state = snapshot
-
-        counts = ITEM_STATES.index_with do |item_state|
-          state.fetch(:"#{item_state}_ids").size
-        end
+        counts = state.item_counts
 
         total = counts.values.sum
         completed = counts[:completed] + counts[:failed] + counts[:cancelled]
@@ -293,6 +304,12 @@ module Vulnerabilities
 
       def contains_item?(item_id)
         state.contains_item?(item_id)
+      end
+
+      def claim_finish_event?
+        self.class.redis.with do |redis|
+          !!redis.set(key(:finish_event), '1', nx: true, ex: TTL)
+        end
       end
 
       private

@@ -25,7 +25,7 @@ module Banzai
           )
         end
 
-        def object_link_title(object, matches)
+        def object_link_title(object, _matches)
           object.name
         end
       end

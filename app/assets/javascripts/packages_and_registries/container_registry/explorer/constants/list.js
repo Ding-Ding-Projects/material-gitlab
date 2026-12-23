@@ -13,8 +13,8 @@ export const DEFAULT_ERROR = __('An error occurred. Please try again.');
 export const LIST_DELETE_BUTTON_DISABLED = s__(
   'ContainerRegistry|Missing or insufficient permission, delete button disabled',
 );
-export const LIST_DELETE_BUTTON_DISABLED_FOR_MIGRATION = s__(
-  `ContainerRegistry|Image repository temporarily cannot be marked for deletion. Please try again in a few minutes. %{docLinkStart}More details%{docLinkEnd}`,
+export const LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED = s__(
+  'ContainerRegistry|Unarchive the project to delete this image.',
 );
 export const REMOVE_REPOSITORY_LABEL = s__('ContainerRegistry|Remove repository');
 export const ROW_SCHEDULED_FOR_DELETION = s__(
@@ -49,7 +49,6 @@ export const TRACKING_ACTION_CLICK_SHOW_FULL_PATH = 'click_show_full_path';
 // Parameters
 
 export const IMAGE_DELETE_SCHEDULED_STATUS = 'DELETE_SCHEDULED';
-export const IMAGE_MIGRATING_STATE = 'importing';
 export const GRAPHQL_PAGE_SIZE = 10;
 export const GRAPHQL_PAGE_SIZE_METADATA_ENABLED = 20;
 

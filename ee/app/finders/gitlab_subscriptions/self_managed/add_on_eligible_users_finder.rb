@@ -13,7 +13,7 @@ module GitlabSubscriptions
       end
 
       def execute
-        return ::User.none unless GitlabSubscriptions::AddOn::DUO_ADD_ONS.include?(add_on_type)
+        return ::User.none unless GitlabSubscriptions::SystemDefined::AddOn::DUO_ADD_ONS.include?(add_on_type)
 
         users = ::User.active.without_bots.without_ghosts
 

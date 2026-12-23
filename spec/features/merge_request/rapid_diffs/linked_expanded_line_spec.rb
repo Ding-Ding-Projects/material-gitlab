@@ -18,7 +18,7 @@ RSpec.describe 'Merge request > Rapid Diffs > Linked expanded line', :js, featur
   end
 
   before do
-    visit diffs_project_merge_request_path(project, merge_request, rapid_diffs: true)
+    visit diffs_project_merge_request_path(project, merge_request)
   end
 
   it 'expands the linked line after following its copied link', :aggregate_failures do

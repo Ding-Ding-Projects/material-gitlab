@@ -6,7 +6,7 @@ import {
   GlModal,
   GlKeysetPagination,
 } from '@gitlab/ui';
-import Vue, { nextTick } from 'vue';
+import Vue, { h, nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { stubComponent } from 'helpers/stub_component';
@@ -119,11 +119,13 @@ describe('Package Files', () => {
   });
 
   describe('rows', () => {
-    it('do not get rendered when query is loading', () => {
-      createComponent();
+    describe('when query is loading', () => {
+      it('do not get rendered', () => {
+        createComponent();
 
-      expect(findLoadingIcon().exists()).toBe(true);
-      expect(findDeleteSelectedButton().props('disabled')).toBe(true);
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findDeleteSelectedButton().props('disabled')).toBe(true);
+      });
     });
 
     it('renders a single file for an npm package', async () => {
@@ -309,6 +311,7 @@ describe('Package Files', () => {
         const first = findAllRowCheckboxes().at(0);
 
         await first.find('input').setChecked(true);
+        await waitForPromises();
 
         expect(findDeleteSelectedButton().props('disabled')).toBe(false);
       });
@@ -324,21 +327,25 @@ describe('Package Files', () => {
           expect(getChecked()).toHaveLength(0);
 
           await findCheckAllCheckbox().setChecked(true);
+          await waitForPromises();
 
           expect(getChecked()).toHaveLength(files.length);
 
           await findCheckAllCheckbox().setChecked(false);
+          await waitForPromises();
 
           expect(getChecked()).toHaveLength(0);
         });
 
-        it('will toggle the indeterminate state when some but not all files are selected', async () => {
+        it('toggles the indeterminate state as rows are selected and deselected', async () => {
           const expectIndeterminateState = (state) =>
             expect(findCheckAllCheckboxComponent().props('indeterminate')).toBe(state);
 
           createComponent({
             resolver: jest.fn().mockResolvedValue(packageFilesQuery()),
-            stubs: { GlFormCheckbox: stubComponent(GlFormCheckbox, { props: ['indeterminate'] }) },
+            stubs: {
+              GlFormCheckbox: stubComponent(GlFormCheckbox, { props: ['indeterminate'] }),
+            },
           });
           await waitForPromises();
 
@@ -362,36 +369,48 @@ describe('Package Files', () => {
         });
       });
 
-      it('shows delete modal with single file confirmation text when delete selected is clicked', async () => {
-        createComponent();
-        await waitForPromises();
+      describe('when delete selected is clicked', () => {
+        describe('with a single file selected', () => {
+          beforeEach(async () => {
+            createComponent();
+            await waitForPromises();
 
-        const first = findAllRowCheckboxes().at(0);
+            const first = findAllRowCheckboxes().at(0);
 
-        await first.find('input').setChecked(true);
+            await first.find('input').setChecked(true);
+            await waitForPromises();
 
-        await findDeleteSelectedButton().trigger('click');
+            await findDeleteSelectedButton().trigger('click');
+          });
 
-        expect(showMock).toHaveBeenCalledTimes(1);
+          it('shows delete modal with single file confirmation text', () => {
+            expect(showMock).toHaveBeenCalledTimes(1);
 
-        expect(findDeleteFilesModal().text()).toBe(
-          'You are about to delete foo-1.0.1.tgz. This is a destructive action that may render your package unusable. Are you sure?',
-        );
-      });
+            expect(findDeleteFilesModal().text()).toBe(
+              'You are about to delete foo-1.0.1.tgz. This is a destructive action that may render your package unusable. Are you sure?',
+            );
+          });
+        });
 
-      it('shows delete modal with multiple files confirmation text when delete selected is clicked', async () => {
-        createComponent({ resolver: jest.fn().mockResolvedValue(packageFilesQuery()) });
-        await waitForPromises();
+        describe('with all files selected', () => {
+          beforeEach(async () => {
+            createComponent({ resolver: jest.fn().mockResolvedValue(packageFilesQuery()) });
+            await waitForPromises();
 
-        await findCheckAllCheckbox().setChecked(true);
+            await findCheckAllCheckbox().setChecked(true);
+            await waitForPromises();
 
-        await findDeleteSelectedButton().trigger('click');
+            await findDeleteSelectedButton().trigger('click');
+          });
 
-        expect(showMock).toHaveBeenCalledTimes(1);
+          it('shows delete modal with multiple files confirmation text', () => {
+            expect(showMock).toHaveBeenCalledTimes(1);
 
-        expect(findDeleteFilesModal().text()).toMatchInterpolatedText(
-          'You are about to delete 2 assets. This operation is irreversible.',
-        );
+            expect(findDeleteFilesModal().text()).toMatchInterpolatedText(
+              'You are about to delete 2 assets. This operation is irreversible.',
+            );
+          });
+        });
       });
 
       describe('When deleteAllFiles is disabled', () => {
@@ -415,6 +434,7 @@ describe('Package Files', () => {
             const first = findAllRowCheckboxes().at(0);
 
             await first.find('input').setChecked(true);
+            await waitForPromises();
 
             await findDeleteSelectedButton().trigger('click');
 
@@ -441,6 +461,7 @@ describe('Package Files', () => {
             await waitForPromises();
 
             await findCheckAllCheckbox().setChecked(true);
+            await waitForPromises();
 
             await findDeleteSelectedButton().trigger('click');
 
@@ -475,6 +496,7 @@ describe('Package Files', () => {
             const first = findAllRowCheckboxes().at(0);
 
             await first.find('input').setChecked(true);
+            await waitForPromises();
 
             await findDeleteSelectedButton().trigger('click');
 
@@ -500,6 +522,7 @@ describe('Package Files', () => {
             await waitForPromises();
 
             await findCheckAllCheckbox().setChecked(true);
+            await waitForPromises();
 
             await findDeleteSelectedButton().trigger('click');
 
@@ -530,6 +553,48 @@ describe('Package Files', () => {
         expect(findCheckAllCheckbox().exists()).toBe(false);
         expect(findAllRowCheckboxes()).toHaveLength(0);
       });
+    });
+  });
+
+  describe('with a paginated list of model artifacts', () => {
+    const findPrevious = () => wrapper.findByRole('button', { name: 'Previous' });
+    const findNext = () => wrapper.findByRole('button', { name: 'Next' });
+
+    beforeEach(async () => {
+      const firstPage = packageFilesQuery({
+        files: [files[0]],
+        extendPagination: { hasPreviousPage: false },
+      });
+      const secondPage = packageFilesQuery({
+        files: [files[1]],
+        extendPagination: { hasNextPage: false },
+      });
+      const resolver = jest
+        .fn()
+        .mockResolvedValueOnce(firstPage)
+        .mockResolvedValueOnce(secondPage)
+        .mockResolvedValueOnce(firstPage);
+
+      createComponent({ packageType: 'ml_model', resolver });
+      await waitForPromises();
+    });
+
+    it('replaces the files and updates the controls on Next and Previous', async () => {
+      expect(findFirstRowDownloadLink().text()).toBe(files[0].fileName);
+      expect(findPrevious().attributes('aria-disabled')).toBe('true');
+
+      await findNext().trigger('click');
+      await waitForPromises();
+
+      expect(findAllRows()).toHaveLength(1);
+      expect(findFirstRowDownloadLink().text()).toBe(files[1].fileName);
+      expect(findNext().attributes('aria-disabled')).toBe('true');
+
+      await findPrevious().trigger('click');
+      await waitForPromises();
+
+      expect(findFirstRowDownloadLink().text()).toBe(files[0].fileName);
+      expect(findPrevious().attributes('aria-disabled')).toBe('true');
     });
   });
 
@@ -601,6 +666,7 @@ describe('Package Files', () => {
       const first = findAllRowCheckboxes().at(0);
 
       await first.find('input').setChecked(true);
+      await waitForPromises();
 
       await findDeleteSelectedButton().trigger('click');
 
@@ -655,38 +721,42 @@ describe('Package Files', () => {
     });
 
     describe('errors', () => {
-      it('shows an error when the mutation request fails', async () => {
-        createComponent({ filesDeleteMutationResolver: jest.fn().mockRejectedValue() });
-        await waitForPromises();
+      describe('when the mutation request fails', () => {
+        beforeEach(async () => {
+          createComponent({ filesDeleteMutationResolver: jest.fn().mockRejectedValue() });
+          await waitForPromises();
+          await doDeleteFile();
+          await waitForPromises();
+        });
 
-        await doDeleteFile();
-
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith(
-          expect.objectContaining({
-            message: DELETE_PACKAGE_FILE_ERROR_MESSAGE,
-          }),
-        );
+        it('shows an error', () => {
+          expect(createAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message: DELETE_PACKAGE_FILE_ERROR_MESSAGE,
+            }),
+          );
+        });
       });
 
-      it('shows an error when the mutation request returns an error payload', async () => {
-        createComponent({
-          filesDeleteMutationResolver: jest
-            .fn()
-            .mockResolvedValue(packageDestroyFilesMutationError()),
+      describe('when the mutation request returns an error payload', () => {
+        beforeEach(async () => {
+          createComponent({
+            filesDeleteMutationResolver: jest
+              .fn()
+              .mockResolvedValue(packageDestroyFilesMutationError()),
+          });
+          await waitForPromises();
+          await doDeleteFile();
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        await doDeleteFile();
-
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith(
-          expect.objectContaining({
-            message: DELETE_PACKAGE_FILE_ERROR_MESSAGE,
-          }),
-        );
+        it('shows an error', () => {
+          expect(createAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message: DELETE_PACKAGE_FILE_ERROR_MESSAGE,
+            }),
+          );
+        });
       });
     });
   });
@@ -694,6 +764,7 @@ describe('Package Files', () => {
   describe('deleting multiple files', () => {
     const doDeleteFiles = async () => {
       await findCheckAllCheckbox().setChecked(true);
+      await waitForPromises();
 
       await findDeleteSelectedButton().trigger('click');
 
@@ -748,41 +819,45 @@ describe('Package Files', () => {
     });
 
     describe('errors', () => {
-      it('shows an error when the mutation request fails', async () => {
-        const resolver = jest.fn().mockResolvedValue(packageFilesQuery());
-        createComponent({ filesDeleteMutationResolver: jest.fn().mockRejectedValue(), resolver });
-        await waitForPromises();
+      describe('when the mutation request fails', () => {
+        beforeEach(async () => {
+          const resolver = jest.fn().mockResolvedValue(packageFilesQuery());
+          createComponent({ filesDeleteMutationResolver: jest.fn().mockRejectedValue(), resolver });
+          await waitForPromises();
+          await doDeleteFiles();
+          await waitForPromises();
+        });
 
-        await doDeleteFiles();
-
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith(
-          expect.objectContaining({
-            message: DELETE_PACKAGE_FILES_ERROR_MESSAGE,
-          }),
-        );
+        it('shows an error', () => {
+          expect(createAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message: DELETE_PACKAGE_FILES_ERROR_MESSAGE,
+            }),
+          );
+        });
       });
 
-      it('shows an error when the mutation request returns an error payload', async () => {
-        const resolver = jest.fn().mockResolvedValue(packageFilesQuery());
-        createComponent({
-          filesDeleteMutationResolver: jest
-            .fn()
-            .mockResolvedValue(packageDestroyFilesMutationError()),
-          resolver,
+      describe('when the mutation request returns an error payload', () => {
+        beforeEach(async () => {
+          const resolver = jest.fn().mockResolvedValue(packageFilesQuery());
+          createComponent({
+            filesDeleteMutationResolver: jest
+              .fn()
+              .mockResolvedValue(packageDestroyFilesMutationError()),
+            resolver,
+          });
+          await waitForPromises();
+          await doDeleteFiles();
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        await doDeleteFiles();
-
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith(
-          expect.objectContaining({
-            message: DELETE_PACKAGE_FILES_ERROR_MESSAGE,
-          }),
-        );
+        it('shows an error', () => {
+          expect(createAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message: DELETE_PACKAGE_FILES_ERROR_MESSAGE,
+            }),
+          );
+        });
       });
     });
   });
@@ -795,17 +870,21 @@ describe('Package Files', () => {
         expect(findFirstToggleDetailsButton().exists()).toBe(true);
       });
 
-      it('is hidden when no details is present', async () => {
-        const { ...noShaFile } = file;
-        noShaFile.fileSha256 = null;
-        noShaFile.fileMd5 = null;
-        noShaFile.fileSha1 = null;
-        createComponent({
-          resolver: jest.fn().mockResolvedValue(packageFilesQuery({ files: [noShaFile] })),
+      describe('when no details is present', () => {
+        beforeEach(async () => {
+          const { ...noShaFile } = file;
+          noShaFile.fileSha256 = null;
+          noShaFile.fileMd5 = null;
+          noShaFile.fileSha1 = null;
+          createComponent({
+            resolver: jest.fn().mockResolvedValue(packageFilesQuery({ files: [noShaFile] })),
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findFirstToggleDetailsButton().exists()).toBe(false);
+        it('is hidden', () => {
+          expect(findFirstToggleDetailsButton().exists()).toBe(false);
+        });
       });
 
       it('toggles the details row', async () => {
@@ -851,18 +930,20 @@ describe('Package Files', () => {
         });
       });
 
-      it('does not display a row when the data is missing', async () => {
-        const { ...missingMd5 } = file;
-        missingMd5.fileMd5 = null;
-
-        createComponent({
-          resolver: jest.fn().mockResolvedValue(packageFilesQuery({ files: [missingMd5] })),
+      describe('when the data is missing', () => {
+        beforeEach(async () => {
+          const { ...missingMd5 } = file;
+          missingMd5.fileMd5 = null;
+          createComponent({
+            resolver: jest.fn().mockResolvedValue(packageFilesQuery({ files: [missingMd5] })),
+          });
+          await waitForPromises();
+          await showShaFiles();
         });
-        await waitForPromises();
 
-        await showShaFiles();
-
-        expect(findFirstRowShaComponent('md5').exists()).toBe(false);
+        it('does not display a row', () => {
+          expect(findFirstRowShaComponent('md5').exists()).toBe(false);
+        });
       });
     });
   });
@@ -877,15 +958,11 @@ describe('Package Files', () => {
         options: {
           scopedSlots: {
             upload(props) {
-              return this.$createElement('div', {
-                attrs: {
-                  'data-testid': 'upload-slot',
-                  ...props,
-                },
-                on: {
-                  click: () => {
-                    return props.refetch();
-                  },
+              return h('div', {
+                'data-testid': 'upload-slot',
+                ...props,
+                onClick: () => {
+                  return props.refetch();
                 },
               });
             },
@@ -899,9 +976,14 @@ describe('Package Files', () => {
       expect(findUploadSlot().attributes()).toMatchObject({ refetch: expect.anything() });
     });
 
-    it('should refetch when clicked', async () => {
-      await findUploadSlot().trigger('click');
-      expect(resolver).toHaveBeenCalledTimes(2);
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        await findUploadSlot().trigger('click');
+      });
+
+      it('should refetch', () => {
+        expect(resolver).toHaveBeenCalledTimes(2);
+      });
     });
   });
 });

@@ -11,25 +11,23 @@ RSpec.describe Ci::PipelineSchedules::DeactivateSchedulesWorker, feature_categor
     let(:data) { { project_id: project.id, user_ids: [user.id] } }
     let(:event) { ProjectAuthorizations::AuthorizationsRemovedEvent.new(data: data) }
 
-    before do
-      allow_next_found_instance_of(User) do |user|
-        allow(user).to receive(:can?).and_return(true)
-      end
-    end
-
     it_behaves_like 'subscribes to event'
 
     context 'when user owns active schedules and cannot create pipelines' do
-      before do
-        allow_next_found_instance_of(User) do |user|
-          allow(user).to receive(:can?).and_return(false)
-        end
-      end
-
       it 'deactivates the schedule and sends notification' do
         expect(NotificationService).to receive_message_chain(:new, :pipeline_schedule_owner_unavailable)
           .with(schedule)
 
+        consume_event(subscriber: described_class, event: event)
+
+        expect(schedule.reload).not_to be_active
+      end
+    end
+
+    context 'when the event has project_ids' do
+      let(:data) { { project_ids: [create(:project).id, project.id], user_ids: [user.id] } }
+
+      it 'deactivates the schedule' do
         consume_event(subscriber: described_class, event: event)
 
         expect(schedule.reload).not_to be_active
@@ -55,12 +53,6 @@ RSpec.describe Ci::PipelineSchedules::DeactivateSchedulesWorker, feature_categor
 
       let(:data) { { project_id: project.id, user_ids: [user.id, other_user.id] } }
 
-      before do
-        allow_next_found_instance_of(User) do |user|
-          allow(user).to receive(:can?).and_return(false)
-        end
-      end
-
       it 'deactivates schedules for all affected users' do
         consume_event(subscriber: described_class, event: event)
 
@@ -74,21 +66,9 @@ RSpec.describe Ci::PipelineSchedules::DeactivateSchedulesWorker, feature_categor
     let(:data) { { project_ids: [project.id], user_ids: [user.id] } }
     let(:event) { ProjectAuthorizations::AuthorizationsAddedEvent.new(data: data) }
 
-    before do
-      allow_next_found_instance_of(User) do |user|
-        allow(user).to receive(:can?).and_return(true)
-      end
-    end
-
     it_behaves_like 'subscribes to event'
 
     context 'when user role changed and can no longer create pipelines' do
-      before do
-        allow_next_found_instance_of(User) do |user|
-          allow(user).to receive(:can?).and_return(false)
-        end
-      end
-
       it 'deactivates the schedule and sends notification' do
         expect(NotificationService).to receive_message_chain(:new, :pipeline_schedule_owner_unavailable)
           .with(schedule)
@@ -101,6 +81,10 @@ RSpec.describe Ci::PipelineSchedules::DeactivateSchedulesWorker, feature_categor
 
     context 'when user role changed but still can create pipelines' do
       let(:data) { { project_ids: [project.id], user_ids: [user.id] } }
+
+      before_all do
+        project.add_developer(user)
+      end
 
       it 'does not deactivate the schedule' do
         expect(NotificationService).not_to receive(:new)
@@ -117,12 +101,6 @@ RSpec.describe Ci::PipelineSchedules::DeactivateSchedulesWorker, feature_categor
       let_it_be(:other_schedule) { create(:ci_pipeline_schedule, project: other_project, owner: other_user) }
 
       let(:data) { { project_ids: [project.id, other_project.id], user_ids: [user.id, other_user.id] } }
-
-      before do
-        allow_next_found_instance_of(User) do |user|
-          allow(user).to receive(:can?).and_return(false)
-        end
-      end
 
       it 'deactivates schedules for all affected users across all projects' do
         consume_event(subscriber: described_class, event: event)

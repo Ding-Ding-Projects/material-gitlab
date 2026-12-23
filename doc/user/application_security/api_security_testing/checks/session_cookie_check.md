@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Session cookie
 ---
 
@@ -31,9 +31,9 @@ to view another user's account or perform a fraudulent transaction.
 - The Secure attribute for sensitive cookies in HTTPS sessions is not set, which
   could cause the user agent to send those cookies in plaintext over an HTTP
   session.
-- A session related cookie was identified being used on an insecure transport
+- A session-related cookie was identified being used on an insecure transport
   protocol. Insecure transport protocols are those that do not make use of
-  SSL/TLS to secure the connection. Examples of such protocols are 'http'.
+  SSL/TLS to secure the connection. An example of such a protocol is 'http'.
 - Insufficient Session Expiration occurs when a Web application permits an
   attacker to reuse old session credentials or session IDs for authorization.
   Insufficient Session Expiration increases a website's exposure to attacks that
@@ -41,5 +41,5 @@ to view another user's account or perform a fraudulent transaction.
 
 ## Links
 
-- [OWASP](https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/)
+- [OWASP](https://top10.owasp.org/A07_2021-Identification_and_Authentication_Failures/)
 - [CWE](https://cwe.mitre.org/data/definitions/930.html)

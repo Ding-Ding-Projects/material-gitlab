@@ -88,5 +88,14 @@ RSpec.describe AlertManagement::ExtractAlertPayloadFieldsService do
         expect(response.message).to eq('Insufficient permissions')
       end
     end
+
+    context 'without a user' do
+      let(:user) { nil }
+
+      it 'returns insufficient permissions error' do
+        is_expected.to be_error
+        expect(response.message).to eq('Insufficient permissions')
+      end
+    end
   end
 end

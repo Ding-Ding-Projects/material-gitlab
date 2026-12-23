@@ -1,3 +1,4 @@
+import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
@@ -11,6 +12,8 @@ const parseJsonArray = (triggers) => {
     return [];
   }
 };
+
+Vue.use(VueApollo);
 
 const apolloProvider = new VueApollo({
   defaultClient,

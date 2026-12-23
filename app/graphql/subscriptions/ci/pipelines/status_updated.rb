@@ -6,6 +6,8 @@ module Subscriptions
       class StatusUpdated < ::Subscriptions::BaseSubscription
         include Gitlab::Graphql::Laziness
 
+        coalesce
+
         argument :pipeline_id, ::Types::GlobalIDType[::Ci::Pipeline],
           required: true,
           description: 'Global ID of the pipeline.'

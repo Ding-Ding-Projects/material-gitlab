@@ -2,6 +2,8 @@
 name: delete_webhook_custom_header
 description: Grants the ability to delete webhook custom headers
 deprecated: true
+replaced_by:
+  - update_webhook
 boundaries:
   - group
   - project

@@ -4,7 +4,7 @@ module QA
   RSpec.describe Service::DockerRun::Video do
     include QA::Support::Helpers::StubEnv
 
-    let(:rspec_config) { instance_double('RSpec::Core::Configuration', prepend_before: nil, prepend_after: nil) }
+    let(:rspec_config) { instance_double(RSpec::Core::Configuration, prepend_before: nil, prepend_after: nil) }
     let(:video_recorder_image) { 'presidenten/selenoid-manual-video-recorder' }
     let(:video_recorder_version) { 'latest' }
     let(:selenoid_browser_image) { 'selenoid/chrome' }
@@ -181,7 +181,7 @@ module QA
 
       context 'with generate_allure_report' do
         let(:rspec_config) do
-          instance_double('RSpec::Core::Configuration',
+          instance_double(RSpec::Core::Configuration,
             prepend_before: nil,
             prepend_after: nil,
             append_after: nil)

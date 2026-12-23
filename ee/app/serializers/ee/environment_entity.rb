@@ -13,7 +13,7 @@ module EE
     private
 
     def can_read_alert_management_alert?
-      can?(current_user, :read_alert_management_alert, environment.project) &&
+      Ability.allowed?(current_user, :read_alert, environment.project) &&
         environment.project.feature_available?(:environment_alerts)
     end
   end

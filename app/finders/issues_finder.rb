@@ -144,20 +144,20 @@ class IssuesFinder < IssuableFinder
 
   def sorting_covered_by_index?
     return true if params[:sort].blank?
+    # Windowed Manual sort checks each position by id, so the hierarchy filter serves no sort.
+    return true if params[:walk_positions_in_windows] && relative_position_sort?
 
     params[:sort].to_s.in?(ROOT_TRAVERSAL_IDS_SORTING_OPTIONS)
   end
 
   def filter_items(items)
-    issues = by_service_desk(items) # Call before super because we remove params
-    issues = super(issues)
+    issues = super
     issues = by_due_date(issues)
     issues = by_due_after_or_before(issues)
     issues = by_confidential(issues)
     by_issue_types(issues)
   end
 
-  # Negates all params found in `negatable_params`
   def filter_negated_items(items)
     issues = super
     issues = by_negated_issue_types(issues)
@@ -169,9 +169,6 @@ class IssuesFinder < IssuableFinder
   def filter_by_full_text_search(items)
     # This project condition is used as a hint to PG about the partitions that need searching
     # because the search data is partitioned by project.
-    # In certain cases, like the recent items search, the query plan is much better without this condition.
-    return super if params[:skip_full_text_search_project_condition].present?
-
     super.with_projects_matching_search_data
   end
 
@@ -226,24 +223,6 @@ class IssuesFinder < IssuableFinder
     )
   end
   strong_memoize_attr :types_filter
-
-  def by_service_desk(items)
-    return items unless support_bot_username?(params[:author_username])
-
-    # Delete param so we don't additionally filter by author username
-    params.delete(:author_username)
-    # Also delete from here because we pass original_params to
-    # Issuables::AuthorFilter in IssuableFinder
-    original_params.delete(:author_username)
-
-    items.service_desk
-  end
-
-  def support_bot_username?(username)
-    return false if username.blank?
-
-    User.find_by_username(username)&.support_bot?
-  end
 
   def by_negated_issue_types(items)
     issue_type_params =

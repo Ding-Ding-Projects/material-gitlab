@@ -6,7 +6,7 @@ module MergeRequests
   class ExecuteApprovalHooksWorker # rubocop:disable Scalability/IdempotentWorker -- Currently not idempotent
     include Gitlab::EventStore::Subscriber
 
-    data_consistency :always
+    data_consistency :sticky
     feature_category :code_review_workflow
     urgency :low
 

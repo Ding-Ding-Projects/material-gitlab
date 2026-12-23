@@ -47,12 +47,14 @@ describe('ValueStreamAggregatingWarning', () => {
       expect(content).toContain(nextUpdateMsg);
     });
 
-    it('emits the `reload` action when the primary button is clicked', () => {
-      expect(wrapper.emitted('reload')).toBeUndefined();
+    describe('when the primary button is clicked', () => {
+      it('emits the `reload` action', () => {
+        expect(wrapper.emitted('reload')).toBeUndefined();
 
-      findAlert().vm.$emit('primaryAction');
+        findAlert().vm.$emit('primary-action');
 
-      expect(wrapper.emitted('reload')).toHaveLength(1);
+        expect(wrapper.emitted('reload')).toHaveLength(1);
+      });
     });
   });
 });

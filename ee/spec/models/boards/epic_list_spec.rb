@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicList do
+RSpec.describe Boards::EpicList, feature_category: :planning_views do
   it_behaves_like 'boards listable model', :epic_list
   it_behaves_like 'list_preferences_for user', :epic_list, :epic_list_id
 

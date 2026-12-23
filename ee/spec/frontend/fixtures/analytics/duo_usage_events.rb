@@ -38,7 +38,7 @@ RSpec.describe 'Duo Usage Events (GraphQL fixtures)', :click_house,
       user_id: user.id,
       event: event,
       timestamp: timestamp,
-      namespace_path: project.project_namespace.traversal_path(with_organization: false),
+      traversal_path: project.project_namespace.traversal_path(with_organization: true),
       extras: extras
     }
   end
@@ -54,7 +54,7 @@ RSpec.describe 'Duo Usage Events (GraphQL fixtures)', :click_house,
   end
 
   describe GraphQL::Query, type: :request do
-    query_path = 'analytics/dashboards/ai_impact/graphql/duo_power_users_count.query.graphql'
+    query_path = 'explore/analytics_dashboards/metrics/ai_impact/graphql/duo_power_users_count.query.graphql'
 
     context 'with power users in the current period' do
       before do
@@ -75,7 +75,7 @@ RSpec.describe 'Duo Usage Events (GraphQL fixtures)', :click_house,
       end
 
       it "ee/graphql/#{query_path}.json" do
-        query = get_graphql_query_as_string(query_path)
+        query = get_graphql_query_as_string(query_path, ee: true)
         post_graphql(query, current_user: current_user,
           variables: { fullPath: group.full_path, startDate: start_date, endDate: end_date })
 
@@ -94,7 +94,7 @@ RSpec.describe 'Duo Usage Events (GraphQL fixtures)', :click_house,
       end
 
       it "ee/graphql/#{query_path}.previous.json" do
-        query = get_graphql_query_as_string(query_path)
+        query = get_graphql_query_as_string(query_path, ee: true)
         post_graphql(query, current_user: current_user,
           variables: { fullPath: group.full_path, startDate: 60.days.ago.iso8601, endDate: 31.days.ago.iso8601 })
 
@@ -104,7 +104,7 @@ RSpec.describe 'Duo Usage Events (GraphQL fixtures)', :click_house,
   end
 
   describe GraphQL::Query, 'feature retention', type: :request do
-    query_path = 'analytics/analytics_dashboards/graphql/queries/get_duo_feature_retention.query.graphql'
+    query_path = 'explore/analytics_dashboards/graphql/get_duo_feature_retention.query.graphql'
 
     def post_retention_query(query_path, group, current_user, start_date, end_date)
       query = get_graphql_query_as_string(query_path, ee: true)

@@ -13,10 +13,10 @@ RSpec.describe Gitlab::Backup::Cli::Utils::PgDump do
   subject(:pg_dump) { described_class.new(database_name: database_name) }
 
   context 'with accessors' do
-    it { respond_to :database_name }
-    it { respond_to :snapshot_id }
-    it { respond_to :schemas }
-    it { respond_to :env }
+    it { is_expected.to respond_to :database_name }
+    it { is_expected.to respond_to :snapshot_id }
+    it { is_expected.to respond_to :schemas }
+    it { is_expected.to respond_to :env }
   end
 
   describe '#cmd_args' do

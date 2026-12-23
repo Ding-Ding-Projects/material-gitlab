@@ -40,7 +40,7 @@ module Members
     end
 
     def allowed?
-      can?(current_user, :admin_group_member, group)
+      Ability.allowed?(current_user, :activate_group_member, group)
     end
 
     def error(message)

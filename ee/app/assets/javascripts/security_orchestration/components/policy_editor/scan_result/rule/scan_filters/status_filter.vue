@@ -1,6 +1,6 @@
 <script>
 import { GlCollapsibleListbox, GlIcon, GlPopover, GlSprintf } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import RuleMultiSelect from 'ee/security_orchestration/components/policy_editor/rule_multi_select.vue';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import { groupSelectedVulnerabilityStates } from '../../lib';
@@ -17,13 +17,6 @@ export default {
   APPROVAL_VULNERABILITY_STATES,
   PREVIOUSLY_EXISTING,
   POPOVER_TARGET_ID: 'previously-existing-tooltip-target',
-  i18n: {
-    headerText: __('Choose an option'),
-    vulnerabilityStates: s__('ScanResultPolicy|vulnerability states'),
-    previouslyExistingTooltip: s__(
-      "ScanResultPolicy|%{boldStart}Warning:%{boldEnd} Using this status in strictly enforced policies can block merge requests even if there are no new vulnerabilities found in the latest scan. It's recommended that you use warn mode only with this status.",
-    ),
-  },
   name: 'StatusFilterEE',
   components: {
     RuleMultiSelect,
@@ -118,7 +111,7 @@ export default {
     <template #content>
       <slot>
         <gl-collapsible-listbox
-          :header-text="$options.i18n.headerText"
+          :header-text="__('Choose an option')"
           :items="vulnerabilityStateGroups"
           :selected="selectedFilter"
           :disabled="disabled"
@@ -127,7 +120,7 @@ export default {
         <div class="gl-flex gl-items-center gl-gap-2">
           <rule-multi-select
             :value="filters"
-            :item-type-name="$options.i18n.vulnerabilityStates"
+            :item-type-name="s__('ScanResultPolicy|vulnerability states')"
             :items="$options.APPROVAL_VULNERABILITY_STATES[selectedFilter]"
             data-testid="vulnerability-states-select"
             @input="emitVulnerabilityStates"
@@ -145,7 +138,13 @@ export default {
           boundary="viewport"
           placement="top"
         >
-          <gl-sprintf :message="$options.i18n.previouslyExistingTooltip">
+          <gl-sprintf
+            :message="
+              s__(
+                'ScanResultPolicy|%{boldStart}Warning:%{boldEnd} Using this status in strictly enforced policies can block merge requests even if there are no new vulnerabilities found in the latest scan. It\'s recommended that you use warn mode only with this status.',
+              )
+            "
+          >
             <template #bold="{ content }">
               <b>{{ content }}</b>
             </template>

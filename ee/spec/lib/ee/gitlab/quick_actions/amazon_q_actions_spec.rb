@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EE::Gitlab::QuickActions::AmazonQActions, feature_category: :duo_chat do
+RSpec.describe EE::Gitlab::QuickActions::AmazonQActions, feature_category: :chat_engine do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }

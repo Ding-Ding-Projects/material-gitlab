@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ::Search::Elastic::References::Legacy, feature_category: :global_search do
-  let_it_be(:merge_request) { create(:merge_request) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let(:serialized_record) do
     "MergeRequest #{merge_request.id} merge_request_#{merge_request.id} project_#{merge_request.project.id}"
   end

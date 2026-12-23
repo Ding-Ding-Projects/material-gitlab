@@ -96,7 +96,9 @@ RSpec.describe ::Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category:
 
       context 'when compliance pipeline configuration is empty' do
         let(:framework) do
-          create(:compliance_framework, namespace: compliance_group, pipeline_configuration_full_path: '')
+          create(:compliance_framework, namespace: compliance_group).tap do |framework|
+            framework.update_column(:pipeline_configuration_full_path, '')
+          end
         end
 
         let!(:framework_project_setting) do

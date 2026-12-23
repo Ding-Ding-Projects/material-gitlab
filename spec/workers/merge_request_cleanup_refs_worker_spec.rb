@@ -8,7 +8,9 @@ RSpec.describe MergeRequestCleanupRefsWorker, feature_category: :code_review_wor
   describe '#perform_work' do
     context 'when next cleanup schedule is found' do
       let(:failed_count) { 0 }
-      let!(:cleanup_schedule) { create(:merge_request_cleanup_schedule, failed_count: failed_count) }
+      let!(:cleanup_schedule) do
+        create(:merge_request_cleanup_schedule, :skip_diff_creation, failed_count: failed_count)
+      end
 
       it 'marks the cleanup schedule as completed on success' do
         stub_cleanup_service(status: :success)
@@ -19,6 +21,10 @@ RSpec.describe MergeRequestCleanupRefsWorker, feature_category: :code_review_wor
       end
 
       context 'when service fails' do
+        around do |example|
+          freeze_time { example.run }
+        end
+
         before do
           stub_cleanup_service(status: :error)
           worker.perform_work
@@ -30,8 +36,19 @@ RSpec.describe MergeRequestCleanupRefsWorker, feature_category: :code_review_wor
           expect(cleanup_schedule.completed_at).to be_nil
         end
 
-        context "and cleanup schedule has already failed #{described_class::FAILURE_THRESHOLD} times" do
-          let(:failed_count) { described_class::FAILURE_THRESHOLD }
+        context "and cleanup schedule has failed #{MergeRequest::CleanupSchedule::FAILURE_THRESHOLD} times" do
+          let(:failed_count) { MergeRequest::CleanupSchedule::FAILURE_THRESHOLD }
+
+          it 'marks the cleanup schedule as unstarted and delays the retry by failed_count hours' do
+            expect(cleanup_schedule.reload).to be_unstarted
+            expect(cleanup_schedule.failed_count).to eq(failed_count + 1)
+            expect(cleanup_schedule.scheduled_at).to eq(failed_count.hours.from_now)
+            expect(cleanup_schedule.completed_at).to be_nil
+          end
+        end
+
+        context "and cleanup schedule has failed #{MergeRequest::CleanupSchedule::MAX_FAILURE_THRESHOLD} times" do
+          let(:failed_count) { MergeRequest::CleanupSchedule::MAX_FAILURE_THRESHOLD }
 
           it 'marks the cleanup schedule as failed and track the failure' do
             expect(cleanup_schedule.reload).to be_failed
@@ -39,6 +56,28 @@ RSpec.describe MergeRequestCleanupRefsWorker, feature_category: :code_review_wor
             expect(cleanup_schedule.completed_at).to be_nil
           end
         end
+      end
+    end
+
+    context 'when a failed cleanup schedule is retried' do
+      let(:failed_count) { MergeRequest::CleanupSchedule::MAX_FAILURE_THRESHOLD + 1 }
+      let!(:cleanup_schedule) do
+        create(:merge_request_cleanup_schedule, :skip_diff_creation, :failed, failed_count: failed_count)
+      end
+
+      it 'marks it as failed and tracks the new failure', :aggregate_failures do
+        retried_at = 1.minute.ago
+        travel_to(retried_at) { cleanup_schedule.retry_failed! }
+
+        expect(cleanup_schedule).to be_unstarted
+        expect(cleanup_schedule.scheduled_at).to be_within(1.second).of(retried_at)
+        expect(cleanup_schedule.failed_count).to eq(failed_count)
+
+        stub_cleanup_service(status: :error)
+        worker.perform_work
+
+        expect(cleanup_schedule.reload).to be_failed
+        expect(cleanup_schedule.failed_count).to eq(failed_count + 1)
       end
     end
 
@@ -52,9 +91,9 @@ RSpec.describe MergeRequestCleanupRefsWorker, feature_category: :code_review_wor
   end
 
   describe '#remaining_work_count' do
-    let_it_be(:unstarted) { create_list(:merge_request_cleanup_schedule, 2) }
-    let_it_be(:running) { create_list(:merge_request_cleanup_schedule, 2, :running) }
-    let_it_be(:completed) { create_list(:merge_request_cleanup_schedule, 2, :completed) }
+    let_it_be(:unstarted) { create_list(:merge_request_cleanup_schedule, 2, :skip_diff_creation) }
+    let_it_be(:running) { create_list(:merge_request_cleanup_schedule, 2, :skip_diff_creation, :running) }
+    let_it_be(:completed) { create_list(:merge_request_cleanup_schedule, 2, :skip_diff_creation, :completed) }
 
     it 'returns number of scheduled and unstarted cleanup schedule records' do
       expect(worker.remaining_work_count).to eq(unstarted.count)
@@ -62,7 +101,7 @@ RSpec.describe MergeRequestCleanupRefsWorker, feature_category: :code_review_wor
 
     context 'when count exceeds max_running_jobs' do
       before do
-        create_list(:merge_request_cleanup_schedule, worker.max_running_jobs)
+        create_list(:merge_request_cleanup_schedule, worker.max_running_jobs, :skip_diff_creation)
       end
 
       it 'gets capped at max_running_jobs' do
@@ -72,8 +111,18 @@ RSpec.describe MergeRequestCleanupRefsWorker, feature_category: :code_review_wor
   end
 
   describe '#max_running_jobs' do
-    it 'returns the value of MAX_RUNNING_JOBS' do
-      expect(worker.max_running_jobs).to eq(described_class::MAX_RUNNING_JOBS)
+    it 'returns the value of INCREASED_MAX_RUNNING_JOBS' do
+      expect(worker.max_running_jobs).to eq(described_class::INCREASED_MAX_RUNNING_JOBS)
+    end
+
+    context 'when increased_merge_request_cleanup_refs_capacity is disabled' do
+      before do
+        stub_feature_flags(increased_merge_request_cleanup_refs_capacity: false)
+      end
+
+      it 'returns the value of MAX_RUNNING_JOBS' do
+        expect(worker.max_running_jobs).to eq(described_class::MAX_RUNNING_JOBS)
+      end
     end
   end
 

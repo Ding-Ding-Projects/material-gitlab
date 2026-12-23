@@ -6,6 +6,7 @@ module API
       class Trigger < Grape::Entity
         expose :id, documentation: { type: 'String', example: 'deployment_requested' }
         expose :name, documentation: { type: 'String', example: 'Deployment' }
+        expose :kind, documentation: { type: 'String', example: 'gate' }
       end
     end
   end

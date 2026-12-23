@@ -6,6 +6,7 @@ module Types
       graphql_name 'NamespaceCommitEmail'
 
       authorize :read_user_email_address
+      authorize_granular_token parent_authorizes: :read_user_email
 
       field :id,
         GraphQL::Types::ID,

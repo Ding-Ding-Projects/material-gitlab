@@ -22,9 +22,7 @@ module Security
               .for_project(project)
               .delete_all
 
-            if Feature.enabled?(:scheduled_pipeline_execution_policies, project.namespace)
-              security_policy.security_pipeline_execution_project_schedules.create!(attributes(schedules))
-            end
+            security_policy.security_pipeline_execution_project_schedules.create!(attributes(schedules))
           end
 
           ServiceResponse.success

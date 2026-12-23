@@ -68,7 +68,7 @@ module GitlabSubscriptions
 
       return [] unless group
 
-      group.billed_user_ids[:user_ids]
+      group.invited_billed_user_ids(target_namespace)
     end
 
     def will_increase_overage?

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GraphQL APIを使用して、HTTPおよびGoogle Cloud Loggingの設定を含む、トップレベルグループの監査イベントストリーミングのストリーミング先を管理します。
 title: トップレベルグループの監査イベントストリーミングGraphQL API
 ---
@@ -41,7 +41,7 @@ GraphQL APIを使用して、トップレベルグループの監査イベント
 
 {{< /alert >}}
 
-前提要件: 
+前提条件: 
 
 - トップレベルグループのオーナーロール。
 
@@ -134,7 +134,7 @@ mutation {
 
 トップレベルグループのストリーミング先をリストします。
 
-前提要件: 
+前提条件: 
 
 - トップレベルグループのオーナーロール。
 
@@ -179,7 +179,7 @@ query {
 
 トップレベルグループのストリーミング先を更新します。
 
-前提要件: 
+前提条件: 
 
 - トップレベルグループのオーナーロール。
 
@@ -244,7 +244,7 @@ mutation {
 
 最後のストリーミング先が正常に削除されると、グループのストリーミングは無効になります。
 
-前提要件: 
+前提条件: 
 
 - トップレベルグループのオーナーロール。
 
@@ -289,7 +289,7 @@ mutation {
 
 #### APIを使用してイベントタイプのフィルターを追加する {#use-the-api-to-add-an-event-type-filter}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -313,7 +313,7 @@ mutation {
 
 #### APIを使用してイベントタイプのフィルターを削除する {#use-the-api-to-remove-an-event-type-filter}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -349,7 +349,7 @@ mutation {
 
 #### APIを使用してネームスペースフィルターを追加する {#use-the-api-to-add-a-namespace-filter}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -404,7 +404,7 @@ mutation auditEventsStreamingHttpNamespaceFiltersAdd {
 
 #### APIを使用してネームスペースフィルターを削除する {#use-the-api-to-remove-a-namespace-filter}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -441,7 +441,7 @@ Google Cloud Logging監査イベントのストリーミングを設定する前
 
 トップレベルグループに新しいGoogle Cloud Logging設定のストリーミング先を追加します。
 
-前提要件: 
+前提条件: 
 
 - トップレベルグループのオーナーロール。
 - サービスアカウントを作成し、Google Cloud Loggingを有効にするために必要な権限を持つGoogle Cloudプロジェクト。
@@ -473,7 +473,7 @@ mutation {
 
 トップレベルグループのすべてのGoogle Cloud Logging設定のストリーミング先をリストします。
 
-前提要件: 
+前提条件: 
 
 - トップレベルグループのオーナーロール。
 
@@ -504,7 +504,7 @@ query {
 
 トップレベルグループのGoogle Cloud Logging設定のストリーミング先を更新します。
 
-前提要件: 
+前提条件: 
 
 - トップレベルグループのオーナーロール。
 
@@ -538,7 +538,7 @@ mutation {
 
 最後のストリーミング先が正常に削除されると、グループのストリーミングは無効になります。
 
-前提要件: 
+前提条件: 
 
 - トップレベルグループのオーナーロール。
 

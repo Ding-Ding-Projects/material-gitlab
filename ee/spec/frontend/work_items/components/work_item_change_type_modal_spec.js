@@ -30,8 +30,9 @@ describe('WorkItemChangeTypeModal component', () => {
           name: 'Issue',
           __typename: 'WorkItemType',
         },
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          designs: {
             __typename: 'WorkItemWidgetDesigns',
             type: 'DESIGNS',
             designCollection: {
@@ -40,7 +41,7 @@ describe('WorkItemChangeTypeModal component', () => {
               versions: { nodes: [] },
             },
           },
-        ],
+        },
       },
     },
   });
@@ -61,7 +62,6 @@ describe('WorkItemChangeTypeModal component', () => {
   };
 
   const createComponent = ({
-    widgets = [],
     workItemType = WORK_ITEM_TYPE_NAME_TASK,
     promoteToEpicMutationHandler = promoteToEpicMutationSuccessHandler,
   } = {}) => {
@@ -75,7 +75,6 @@ describe('WorkItemChangeTypeModal component', () => {
         fullPath: 'gitlab-org/gitlab-test',
         hasParent: false,
         hasChildren: false,
-        widgets,
         workItemType,
         workItemIid: '1',
       },
@@ -95,33 +94,37 @@ describe('WorkItemChangeTypeModal component', () => {
   const findChangeTypeModal = () => wrapper.findComponent(WorkItemChangeTypeModal);
 
   describe('promote issue to epic', () => {
-    it('successfully changes a work item type when conditions are met', () => {
-      createComponent();
+    describe('when conditions are met', () => {
+      beforeEach(() => {
+        createComponent();
+        findChangeTypeModal().vm.$emit('promote-to-epic');
+      });
 
-      findChangeTypeModal().vm.$emit('promote-to-epic');
-
-      expect(promoteToEpicMutationSuccessHandler).toHaveBeenCalledWith({
-        input: {
-          iid: '1',
-          projectPath: 'gitlab-org/gitlab-test',
-        },
+      it('successfully changes a work item type', () => {
+        expect(promoteToEpicMutationSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            iid: '1',
+            projectPath: 'gitlab-org/gitlab-test',
+          },
+        });
       });
     });
 
-    it.each`
+    describe.each`
       errorType          | expectedErrorMessage | failureHandler
       ${'graphql error'} | ${graphqlError}      | ${jest.fn().mockResolvedValue(promoteToEpicMutationErrorResponse)}
       ${'network error'} | ${'Network error'}   | ${jest.fn().mockRejectedValue(new Error('Network error'))}
-    `(
-      'emits an error when there is a $errorType',
-      async ({ expectedErrorMessage, failureHandler }) => {
+    `('when there is a $errorType', ({ expectedErrorMessage, failureHandler }) => {
+      beforeEach(async () => {
         createComponent({ promoteToEpicMutationHandler: failureHandler });
 
         findChangeTypeModal().vm.$emit('promote-to-epic');
         await waitForPromises();
+      });
 
+      it('emits an error', () => {
         expect(wrapper.emitted('error')[0][0]).toEqual(expectedErrorMessage);
-      },
-    );
+      });
+    });
   });
 });

@@ -34,7 +34,7 @@ describe('AiUsageDataCollectionForm', () => {
   const findDataUsageLink = () => wrapper.findByTestId('ai-usage-data-collection-link');
 
   it('has the correct title', () => {
-    expect(findTitle().attributes('label')).toBe('Data collection');
+    expect(findTitle().props('label')).toBe('Data collection');
   });
 
   it('has the correct label', () => {
@@ -55,34 +55,46 @@ describe('AiUsageDataCollectionForm', () => {
     expect(link.attributes('target')).toBe('_blank');
   });
 
-  it.each`
+  describe.each`
     aiUsageDataCollectionEnabled | description
     ${true}                      | ${'checked'}
     ${false}                     | ${'unchecked'}
   `(
-    'renders the checkbox as $description when aiUsageDataCollectionEnabled is set to $aiUsageDataCollectionEnabled',
-    ({ aiUsageDataCollectionEnabled }) => {
-      createComponent({ injectedProps: { aiUsageDataCollectionEnabled } });
+    'when aiUsageDataCollectionEnabled is set to $aiUsageDataCollectionEnabled',
+    ({ aiUsageDataCollectionEnabled, description }) => {
+      beforeEach(() => {
+        createComponent({ injectedProps: { aiUsageDataCollectionEnabled } });
+      });
 
-      expect(findCheckbox().props('checked')).toBe(aiUsageDataCollectionEnabled);
+      it(`renders the checkbox as ${description}`, () => {
+        expect(findCheckbox().props('checked')).toBe(aiUsageDataCollectionEnabled);
+      });
     },
   );
 
-  it('disables the checkbox when disabledCheckbox prop is true', () => {
-    createComponent({
-      injectedProps: { aiUsageDataCollectionEnabled: true },
-      props: { disabledCheckbox: true },
+  describe('when disabledCheckbox prop is true', () => {
+    beforeEach(() => {
+      createComponent({
+        injectedProps: { aiUsageDataCollectionEnabled: true },
+        props: { disabledCheckbox: true },
+      });
     });
 
-    expect(findCheckbox().props('disabled')).toBe(true);
+    it('disables the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(true);
+    });
   });
 
-  it('does not disable the checkbox when disabledCheckbox prop is false', () => {
-    createComponent({
-      injectedProps: { aiUsageDataCollectionEnabled: true },
-      props: { disabledCheckbox: false },
+  describe('when disabledCheckbox prop is false', () => {
+    beforeEach(() => {
+      createComponent({
+        injectedProps: { aiUsageDataCollectionEnabled: true },
+        props: { disabledCheckbox: false },
+      });
     });
 
-    expect(findCheckbox().props('disabled')).toBe(false);
+    it('does not disable the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(false);
+    });
   });
 });

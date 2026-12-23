@@ -25,7 +25,7 @@ RSpec.describe BulkImports::StaleImportWorker, feature_category: :importers do
     create(:bulk_import_tracker, :started, entity: stale_started_bulk_import_entity)
   end
 
-  subject { described_class.new.perform }
+  subject(:perform) { described_class.new.perform }
 
   describe 'perform' do
     it 'updates the status of bulk imports to timeout' do
@@ -41,7 +41,7 @@ RSpec.describe BulkImports::StaleImportWorker, feature_category: :importers do
         )
       end
 
-      expect { subject }.to change { stale_created_bulk_import.reload.status_name }.from(:created).to(:timeout)
+      expect { perform }.to change { stale_created_bulk_import.reload.status_name }.from(:created).to(:timeout)
                         .and change { stale_started_bulk_import.reload.status_name }.from(:started).to(:timeout)
     end
 
@@ -56,16 +56,16 @@ RSpec.describe BulkImports::StaleImportWorker, feature_category: :importers do
         expect(logger).to receive(:error).with(message: 'BulkImports::Entity stale')
       end
 
-      expect { subject }.to change { stale_created_bulk_import_entity.reload.status_name }.from(:created).to(:timeout)
+      expect { perform }.to change { stale_created_bulk_import_entity.reload.status_name }.from(:created).to(:timeout)
                         .and change { stale_started_bulk_import_entity.reload.status_name }.from(:started).to(:timeout)
     end
 
     it 'updates the status of stale entities trackers to timeout' do
-      expect { subject }.to change { started_bulk_import_tracker.reload.status_name }.from(:started).to(:timeout)
+      expect { perform }.to change { started_bulk_import_tracker.reload.status_name }.from(:started).to(:timeout)
     end
 
     it 'does not update the status of non-stale records' do
-      expect { subject }.to not_change { created_bulk_import.reload.status }
+      expect { perform }.to not_change { created_bulk_import.reload.status }
                         .and not_change { started_bulk_import.reload.status }
     end
 
@@ -76,7 +76,7 @@ RSpec.describe BulkImports::StaleImportWorker, feature_category: :importers do
       end
 
       it 'does not update the status of the import' do
-        expect { subject }.to not_change { stale_created_bulk_import.reload.status_name }
+        expect { perform }.to not_change { stale_created_bulk_import.reload.status_name }
                          .and not_change { stale_started_bulk_import.reload.status_name }
       end
     end
@@ -88,7 +88,7 @@ RSpec.describe BulkImports::StaleImportWorker, feature_category: :importers do
       end
 
       it 'does not update the status of the entity' do
-        expect { subject }.to not_change { stale_created_bulk_import_entity.reload.status_name }
+        expect { perform }.to not_change { stale_created_bulk_import_entity.reload.status_name }
                          .and not_change { stale_started_bulk_import_entity.reload.status_name }
       end
     end

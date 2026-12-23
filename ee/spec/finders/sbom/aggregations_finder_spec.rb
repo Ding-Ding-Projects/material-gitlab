@@ -428,6 +428,17 @@ RSpec.describe Sbom::AggregationsFinder, feature_category: :dependency_managemen
           expect(component_version_ids).to eq([target_occurrences.first.component_version_id])
         end
       end
+
+      context 'when the negated filter is empty' do
+        let_it_be(:params) { { not: {} } }
+
+        it 'does not filter by version' do
+          component_version_ids = execute.map(&:component_version_id)
+          target_component_version_ids = target_occurrences.map(&:component_version_id)
+
+          expect(component_version_ids).to match_array(target_component_version_ids)
+        end
+      end
     end
   end
 end

@@ -50,15 +50,15 @@ RSpec.describe 'Container virtual registry upstreams', feature_category: :virtua
         it 'allows updates to existing upstream' do
           visit url
 
-          expect(page).to have_selector('h1', text: 'Edit upstream')
+          expect(page).to have_css('h1', text: 'Edit upstream')
           fill_in 'Name', with: 'test upstream'
           fill_in 'Description (optional)', with: 'This is a test  upstream'
           fill_in 'Password (optional)', with: 'mypassword1234'
           click_button 'Save changes'
 
           expect(page).to have_current_path(/#{group_virtual_registries_container_upstream_path(group, upstream)}/)
-          expect(page).to have_selector('h1', text: 'test upstream')
-          expect(page).to have_content('Upstream test upstream was successfully updated.')
+          expect(page).to have_css('h1', text: 'test upstream')
+          expect(page).to have_text('Upstream test upstream was successfully updated.')
         end
 
         it 'shows error when virtual upstream name is too long' do
@@ -68,14 +68,13 @@ RSpec.describe 'Container virtual registry upstreams', feature_category: :virtua
           fill_in 'Username (optional)', with: ''
           click_button 'Save changes'
 
-          expect(page).to have_content('Name is too long (maximum is 255 characters)')
+          expect(page).to have_text('Name is too long (maximum is 255 characters)')
         end
 
         it 'passes accessibility tests' do
           visit url
 
-          wait_for_requests
-
+          expect(page).to have_field('Name', with: upstream.name)
           expect(page).to be_axe_clean
         end
       end

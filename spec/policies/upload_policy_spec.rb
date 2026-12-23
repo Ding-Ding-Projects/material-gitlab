@@ -3,80 +3,26 @@
 require 'spec_helper'
 
 RSpec.describe UploadPolicy do
-  let_it_be(:group) { create(:group, :private) }
-  let_it_be(:project) { create(:project, :private, group: group) }
-  let_it_be(:guest) { create(:user, guest_of: group) }
-  let_it_be(:developer) { create(:user, developer_of: group) }
-  let_it_be(:maintainer) { create(:user, maintainer_of: group) }
-  let_it_be(:owner) { create(:user, owner_of: group) }
-  let_it_be(:admin) { create(:admin) }
-  let_it_be(:non_member_user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
+  let(:upload) { build_stubbed(:upload, model: model) }
 
-  let(:guest_permissions) { [:read_upload] }
-  let(:admin_permissions) { [:destroy_upload] }
-
-  shared_examples_for 'uploads policy' do
-    subject { described_class.new(current_user, upload) }
-
-    context 'when user is guest' do
-      let(:current_user) { guest }
-
-      it { is_expected.to be_allowed(*guest_permissions) }
-      it { is_expected.to be_disallowed(*admin_permissions) }
-    end
-
-    context 'when user is developer' do
-      let(:current_user) { developer }
-
-      it { is_expected.to be_allowed(*guest_permissions) }
-      it { is_expected.to be_disallowed(*admin_permissions) }
-    end
-
-    context 'when user is maintainer' do
-      let(:current_user) { maintainer }
-
-      it { is_expected.to be_allowed(*guest_permissions) }
-      it { is_expected.to be_allowed(*admin_permissions) }
-    end
-
-    context 'when user is owner' do
-      let(:current_user) { owner }
-
-      it { is_expected.to be_allowed(*guest_permissions) }
-      it { is_expected.to be_allowed(*admin_permissions) }
-    end
-
-    context 'when user is admin' do
-      let(:current_user) { admin }
-
-      it { is_expected.to be_disallowed(*guest_permissions) }
-      it { is_expected.to be_disallowed(*admin_permissions) }
-
-      context 'with admin mode', :enable_admin_mode do
-        it { is_expected.to be_allowed(*guest_permissions) }
-        it { is_expected.to be_allowed(*admin_permissions) }
-      end
-    end
-  end
+  subject(:policy) { described_class.new(user, upload) }
 
   context 'with project upload' do
-    let_it_be(:upload) { create(:upload, model: project) }
+    let(:model) { build_stubbed(:project) }
 
-    it_behaves_like 'uploads policy'
+    it { is_expected.to delegate_to(ProjectPolicy) }
   end
 
   context 'with group upload' do
-    let_it_be(:upload) { create(:upload, model: group) }
+    let(:model) { build_stubbed(:group) }
 
-    it_behaves_like 'uploads policy'
+    it { is_expected.to delegate_to(GroupPolicy) }
   end
 
   context 'with upload associated with other model' do
-    let_it_be(:upload) { create(:upload, model: maintainer) }
+    let(:model) { build_stubbed(:user) }
 
-    subject { described_class.new(maintainer, upload) }
-
-    it { is_expected.to be_disallowed(*guest_permissions) }
-    it { is_expected.to be_disallowed(*admin_permissions) }
+    it { is_expected.to delegate_to(UserPolicy) }
   end
 end

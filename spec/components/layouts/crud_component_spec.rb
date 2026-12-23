@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Layouts::CrudComponent, type: :component, feature_category: :shared do
+RSpec.describe Layouts::CrudComponent, feature_category: :design_system do
   let(:title) { 'Title' }
   let(:description) { 'Description' }
   let(:count) { 99 }
@@ -18,14 +18,14 @@ RSpec.describe Layouts::CrudComponent, type: :component, feature_category: :shar
   describe 'container_tag' do
     it 'renders the element specified by container_tag option' do
       render_inline described_class.new(title, container_tag: :div)
-      expect(page).to have_selector('div[data-testid="haml-crud"]')
+      expect(page).to have_css('div[data-testid="haml-crud"]')
     end
   end
 
   describe 'title_tag' do
     it 'renders the element specified by title_tag option' do
       render_inline described_class.new(title, title_tag: :div)
-      expect(page).to have_selector('div[data-testid="crud-title"]')
+      expect(page).to have_css('div[data-testid="crud-title"]')
     end
   end
 
@@ -112,7 +112,7 @@ RSpec.describe Layouts::CrudComponent, type: :component, feature_category: :shar
         c.with_form { form }
       end
 
-      expect(page).not_to have_css('.gl-hidden', text: form)
+      expect(page).to have_no_css('.gl-hidden', text: form)
     end
 
     it 'renders form custom attributes' do

@@ -123,9 +123,6 @@ export default {
     availableProjectKeys: s__('DeployKeys|Privately accessible deploy keys'),
     availablePublicKeys: s__('DeployKeys|Publicly accessible deploy keys'),
   },
-  i18n: {
-    loading: s__('DeployKeys|Loading deploy keys'),
-  },
   computed: {
     tabs() {
       return Object.entries(this.$options.scopes).map(([scope, name]) => {
@@ -281,7 +278,12 @@ export default {
         @submit="handleSearch"
       />
     </div>
-    <gl-loading-icon v-if="loading" :label="$options.i18n.loading" size="md" class="gl-m-5" />
+    <gl-loading-icon
+      v-if="loading"
+      :label="s__('DeployKeys|Loading deploy keys')"
+      size="md"
+      class="gl-m-5"
+    />
 
     <template v-else>
       <keys-panel

@@ -1,7 +1,7 @@
 ---
 stage: none - [facilitated functionality](https://handbook.gitlab.com/handbook/product/categories/#facilitated-functionality)
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロファイルの設定
 ---
 
@@ -410,7 +410,7 @@ CI/CDジョブは、JSON Web Tokenを生成します。これには外部IDの�
 
 {{< /history >}}
 
-他のGitLabユーザーをフォローしたり、フォローされたりする機能をオフにします。デフォルトでは、名前とプロファイル写真を含むユーザープロファイルは、他のユーザーの**フォロー**タブで公開されています。この設定を無効にすると、次のようになります。
+他のGitLabユーザーをフォローしたり、フォローされたりする機能をオフにします。デフォルトでは、名前とプロファイル写真を含むユーザープロファイルは、他のユーザーの**フォロー**タブで公開されています。この設定を無効にすると、次のようになります:
 
 - GitLabは、すべてのフォロワーとフォローされている接続を削除します。
 - GitLabは、各接続のページからユーザープロファイルを自動的に削除します。

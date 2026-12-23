@@ -7,9 +7,10 @@ module EE
 
       prepended do
         helpers do
-          def present(objects, options = {})
+          # Keyword options, because Grape 3.x drops a positionally passed options hash.
+          def present(objects, **options)
             if awardable.is_a?(::Epic)
-              super(objects, options.merge(
+              super(objects, **options.merge(
                 with: ::API::Entities::LegacyEpicAwardEmoji,
                 epic: awardable
               ))

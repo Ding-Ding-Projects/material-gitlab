@@ -24,7 +24,7 @@ RSpec.describe WorkItems::Callbacks::StartAndDueDate, feature_category: :team_pl
   end
 
   shared_examples "updating work item's dates_source" do
-    let(:start_date) { Date.today }
+    let(:start_date) { Time.zone.today }
     let(:due_date) { 1.week.from_now.to_date }
 
     context "when start and due date params are present" do
@@ -134,5 +134,24 @@ RSpec.describe WorkItems::Callbacks::StartAndDueDate, feature_category: :team_pl
     let(:update_dates) { service.before_update }
 
     it_behaves_like "updating work item's dates_source"
+
+    context "when another writer creates the dates_source after the work item was loaded" do
+      let(:due_date) { 1.week.from_now.to_date }
+      let(:params) { { due_date: due_date } }
+
+      before do
+        work_item.dates_source # caches the missing association, as a request that loaded it earlier would
+
+        WorkItem.find(work_item.id).create_dates_source_from_current_dates
+      end
+
+      it "updates the existing row instead of inserting a duplicate" do
+        update_dates
+
+        expect { work_item.save! }.not_to raise_error
+        expect(WorkItems::DatesSource.where(issue_id: work_item.id).count).to eq(1)
+        expect(work_item.reload.dates_source).to have_attributes(due_date: due_date, due_date_fixed: due_date)
+      end
+    end
   end
 end

@@ -41,47 +41,59 @@ describe('Merge request status badge component', () => {
     expect(findStatusBadge().element).toMatchSnapshot();
   });
 
-  it('renders badge when currentUser is a reviewer', () => {
-    window.gon = { current_user_id: 1 };
+  describe('when currentUser is a reviewer', () => {
+    beforeEach(() => {
+      window.gon = { current_user_id: 1 };
 
-    createComponent({
-      mergeRequest: {
-        reviewers: {
-          nodes: [
-            {
-              id: 'gid://gitlab/User/1',
-              mergeRequestInteraction: { reviewState: 'REQUESTED_CHANGES' },
-            },
-          ],
+      createComponent({
+        mergeRequest: {
+          reviewers: {
+            nodes: [
+              {
+                id: 'gid://gitlab/User/1',
+                mergeRequestInteraction: { reviewState: 'REQUESTED_CHANGES' },
+              },
+            ],
+          },
         },
-      },
+      });
     });
 
-    expect(findStatusBadge().element).toMatchSnapshot();
+    it('renders badge', () => {
+      expect(findStatusBadge().element).toMatchSnapshot();
+    });
   });
 
   describe('ready to merge', () => {
-    it('renders ready to merge badge when there is no failed merge checks', () => {
-      createComponent({
-        mergeRequest: {
-          mergeabilityChecks: [{ status: 'SUCCESS' }],
-        },
+    describe('when there is no failed merge checks', () => {
+      beforeEach(() => {
+        createComponent({
+          mergeRequest: {
+            mergeabilityChecks: [{ status: 'SUCCESS' }],
+          },
+        });
       });
 
-      expect(findStatusBadge().text()).toBe('Ready to merge');
-      expect(findStatusBadge().attributes('icon')).toBe('status-success');
+      it('renders ready to merge badge', () => {
+        expect(findStatusBadge().text()).toBe('Ready to merge');
+        expect(findStatusBadge().attributes('icon')).toBe('status-success');
+      });
     });
 
-    it('renders normal status badge when there is failed merge checks', () => {
-      createComponent({
-        mergeRequest: {
-          mergeabilityChecks: [{ status: 'FAILED' }],
-          reviewers: { nodes: [] },
-        },
-        listId: 'assigned_to_you',
+    describe('when there is failed merge checks', () => {
+      beforeEach(() => {
+        createComponent({
+          mergeRequest: {
+            mergeabilityChecks: [{ status: 'FAILED' }],
+            reviewers: { nodes: [] },
+          },
+          listId: 'assigned_to_you',
+        });
       });
 
-      expect(findStatusBadge().text()).toBe('Reviewers needed');
+      it('renders normal status badge', () => {
+        expect(findStatusBadge().text()).toBe('Reviewers needed');
+      });
     });
   });
 });

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
+RSpec.describe Import::SourceUser, feature_category: :importers do
   describe 'associations' do
     it { is_expected.to belong_to(:placeholder_user).class_name('User') }
     it { is_expected.to belong_to(:reassign_to_user).class_name('User') }
@@ -80,9 +80,17 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
       it { is_expected.to validate_absence_of(:reassign_to_user_id) }
     end
 
+    context 'when revoked' do
+      subject { build(:import_source_user, :revoked) }
+
+      it { is_expected.not_to validate_presence_of(:placeholder_user_id) }
+      it { is_expected.not_to validate_absence_of(:reassign_to_user_id) }
+    end
+
     context 'for validate_source_hostname' do
-      let(:namespace) { create(:namespace) }
-      let(:placeholder_user) { create(:import_source_user, namespace: namespace).placeholder_user }
+      let_it_be(:namespace) { create(:namespace) }
+      let_it_be(:placeholder_user) { create(:import_source_user, namespace: namespace).placeholder_user }
+
       let(:import_source_user) do
         build(:import_source_user, placeholder_user: placeholder_user, namespace: namespace,
           source_hostname: 'example.com')
@@ -147,6 +155,38 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
     end
   end
 
+  describe '#reassignment_expires_at' do
+    it 'defaults to one year from now for a new record' do
+      freeze_time do
+        source_user = build(:import_source_user, reassignment_expires_at: nil)
+        source_user.valid?
+
+        expect(source_user.reassignment_expires_at).to be_within(1.second).of(1.year.from_now)
+      end
+    end
+
+    it 'defaults to one year from now, not one year from created_at, for a pre-existing record with no value set' do
+      created_at = 3.years.ago
+      source_user = travel_to(created_at) { create(:import_source_user) }
+      source_user.update_column(:reassignment_expires_at, nil)
+
+      freeze_time do
+        source_user.valid?
+
+        expect(source_user.reassignment_expires_at).to be_within(1.second).of(1.year.from_now)
+      end
+    end
+
+    it 'does not override an explicitly set value' do
+      reassignment_expires_at = 5.days.from_now
+      source_user = build(:import_source_user, reassignment_expires_at: reassignment_expires_at)
+
+      source_user.valid?
+
+      expect(source_user.reassignment_expires_at).to be_within(1.second).of(reassignment_expires_at)
+    end
+  end
+
   describe 'scopes' do
     let_it_be(:namespace) { create(:namespace) }
     let_it_be(:source_user_1) { create(:import_source_user, namespace: namespace) }
@@ -171,6 +211,16 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
       end
     end
 
+    describe '.for_reassign_to_user' do
+      it 'only returns source users for the given reassign to user' do
+        reassign_to_user = create(:user)
+        source_user = create(:import_source_user, :completed, namespace: namespace, reassign_to_user: reassign_to_user)
+        create(:import_source_user, :completed, namespace: namespace)
+
+        expect(described_class.for_reassign_to_user(reassign_to_user)).to match_array([source_user])
+      end
+    end
+
     describe '.awaiting_reassignment' do
       it 'only returns source users that await reassignment' do
         namespace = create(:namespace)
@@ -183,13 +233,14 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
     end
 
     describe '.reassigned' do
-      it 'only returns source users with status completed' do
-        namespace = create(:namespace)
+      it 'returns source users with a reassigned status' do
         completed_assignment_user = create(:import_source_user, :completed, namespace: namespace)
         placeholder_user = create(:import_source_user, :keep_as_placeholder, namespace: namespace)
+        revoked_user = create(:import_source_user, :revoked, namespace: namespace)
+        create(:import_source_user, :pending_reassignment, namespace: namespace)
 
-        expect(described_class.for_namespace(namespace.id).to_a)
-          .to match_array([completed_assignment_user, placeholder_user])
+        expect(described_class.for_namespace(namespace.id).reassigned)
+          .to match_array([completed_assignment_user, placeholder_user, revoked_user])
       end
     end
   end
@@ -241,7 +292,7 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
     end
 
     context 'when retrying a failed reassignment' do
-      subject(:source_user) { create(:import_source_user, :failed) }
+      let_it_be_with_reload(:source_user) { create(:import_source_user, :failed) }
 
       it 'transitions from failed to reassignment_in_progress' do
         expect { source_user.retry_reassignment }.to change {
@@ -258,12 +309,29 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
       end
     end
 
+    context 'when revoking a reassignment' do
+      subject(:source_user) { create(:import_source_user, :completed) }
+
+      it 'transitions from completed to revoked' do
+        expect { source_user.revoke }.to change {
+          source_user.revoked?
+        }.from(false).to(true)
+      end
+
+      it 'does not transition from other statuses' do
+        source_user = build_stubbed(:import_source_user, :reassignment_in_progress)
+
+        expect(source_user.revoke).to be(false)
+      end
+    end
+
     context 'when switching to reassignment_in_progress without reassigned to user approval' do
       let_it_be(:reassign_to_user) { create(:user) }
       let_it_be(:reassigned_by_user) { create(:user, :admin) }
       let_it_be(:namespace) { create(:namespace) }
-
-      subject(:source_user) { create(:import_source_user, :pending_reassignment, namespace: namespace) }
+      let_it_be_with_reload(:source_user) do
+        create(:import_source_user, :pending_reassignment, namespace: namespace)
+      end
 
       before do
         source_user.reassign_to_user = reassign_to_user
@@ -287,6 +355,8 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
       end
 
       context 'and admins bypass placeholder user confirmation is not allowed' do
+        subject(:source_user) { build_stubbed(:import_source_user, :pending_reassignment, namespace: namespace) }
+
         before do
           expect_next_instance_of(Import::UserMapping::AdminBypassAuthorizer, reassigned_by_user) do |authorizer|
             allow(authorizer).to receive(:allowed?).and_return(false)
@@ -320,6 +390,8 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
       end
 
       context 'when project bot bypass is not allowed' do
+        subject(:source_user) { build_stubbed(:import_source_user, :pending_reassignment, namespace: namespace) }
+
         before do
           expect_next_instance_of(Import::UserMapping::ProjectBotBypassAuthorizer, namespace,
             reassign_to_user, reassigned_by_user) do |authorizer|
@@ -660,6 +732,16 @@ RSpec.describe Import::SourceUser, type: :model, feature_category: :importers do
       let(:accepted) { false }
 
       it { is_expected.to eq(source_user.placeholder_user_id) }
+    end
+  end
+
+  describe '#offline_transfer?' do
+    it 'returns true for offline transfers' do
+      expect(described_class.new(import_type: Import::SOURCE_OFFLINE_TRANSFER.to_s)).to be_offline_transfer
+    end
+
+    it 'returns false for other imports' do
+      expect(described_class.new(import_type: 'github')).not_to be_offline_transfer
     end
   end
 

@@ -7,8 +7,11 @@ RSpec.describe 'Integration settings', :with_current_organization, feature_categ
     let_it_be(:project) { create(:project) }
     let_it_be(:user) { create(:user) }
 
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -22,7 +25,7 @@ RSpec.describe 'Integration settings', :with_current_organization, feature_categ
           project_id: project.path)
 
         expect(page).to have_content('Add an integration')
-        expect(page).not_to have_content('ZenTao')
+        expect(page).to have_no_content('ZenTao')
       end
     end
   end

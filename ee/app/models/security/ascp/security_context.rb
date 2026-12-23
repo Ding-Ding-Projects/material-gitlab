@@ -7,6 +7,19 @@ module Security
 
       self.table_name = 'ascp_security_contexts'
 
+      SECURITY_BOUNDARIES = %w[
+        NETWORK_ACCESS
+        USER_INPUT
+        PARTNER_BOUNDARY
+        TRUSTED_SERVICE
+        INTERNAL_ONLY
+        ISOLATED
+      ].freeze
+
+      AUTHENTICATION_MODELS = %w[true false].freeze
+      AUTHORIZATION_MODELS = %w[elevated standard].freeze
+      DATA_SENSITIVITIES = %w[true false].freeze
+
       belongs_to :project
       belongs_to :scan, class_name: 'Security::Ascp::Scan'
       belongs_to :component, class_name: 'Security::Ascp::Component', inverse_of: :security_context
@@ -21,6 +34,7 @@ module Security
       validates :authentication_model, length: { maximum: 1024 }
       validates :authorization_model, length: { maximum: 1024 }
       validates :data_sensitivity, length: { maximum: 255 }
+      validates :security_boundary, inclusion: { in: SECURITY_BOUNDARIES }
 
       scope :at_scan, ->(scan_id) { where(scan_id: scan_id) }
     end

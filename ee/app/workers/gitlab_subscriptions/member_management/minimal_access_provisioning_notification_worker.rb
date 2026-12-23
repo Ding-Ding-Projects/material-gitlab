@@ -16,8 +16,6 @@ module GitlabSubscriptions
       defer_on_database_health_signal :gitlab_main, [:namespaces, :users], 3.minutes
 
       def perform
-        return unless ::Feature.enabled?(:bso_minimal_access_fallback, :instance)
-
         GitlabSubscriptions::MemberManagement::MinimalAccessProvisioningNotificationService.execute
       end
     end

@@ -131,15 +131,20 @@ describe('DastSiteProfileForm', () => {
     expect(findProfileNameInput().attributes('disabled')).toBeUndefined();
   });
 
-  it('when show header is disabled', () => {
-    createShallowComponent({
-      propsData: {
-        ...defaultProps,
-        showHeader: false,
-        stacked: true,
-      },
+  describe('when show header is disabled', () => {
+    beforeEach(() => {
+      createShallowComponent({
+        propsData: {
+          ...defaultProps,
+          showHeader: false,
+          stacked: true,
+        },
+      });
     });
-    expect(findBaseDastProfileForm().props('showHeader')).toBe(false);
+
+    it('does not show the header', () => {
+      expect(findBaseDastProfileForm().props('showHeader')).toBe(false);
+    });
   });
 
   describe('target URL input', () => {
@@ -165,18 +170,22 @@ describe('DastSiteProfileForm', () => {
       expect(wrapper.text()).not.toContain(errorMessage);
     });
 
-    it('shows a help text when value is changed', async () => {
-      createComponent({
-        propsData: {
-          profile: siteProfileWithSecrets,
-        },
+    describe('when value is changed', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: {
+            profile: siteProfileWithSecrets,
+          },
+        });
+
+        await setFieldValue(findTargetUrlInput(), targetUrl);
       });
 
-      await setFieldValue(findTargetUrlInput(), targetUrl);
-
-      expect(wrapper.text()).toContain(
-        'Modifying the URL will clear any previously entered values for the additional request headers and password fields.',
-      );
+      it('shows a help text', () => {
+        expect(wrapper.text()).toContain(
+          'Modifying the URL will clear any previously entered values for the additional request headers and password fields.',
+        );
+      });
     });
   });
 
@@ -199,69 +208,92 @@ describe('DastSiteProfileForm', () => {
     });
 
     describe('request-headers and password fields renders correctly', () => {
-      it('when creating a new profile', () => {
-        expect(findRequestHeadersInput().attributes('placeholder')).toBe(
-          'Cache-control: no-cache, User-Agent: DAST/1.0',
-        );
+      describe('when creating a new profile', () => {
+        it('renders the default request headers and no password', () => {
+          expect(findRequestHeadersInput().attributes('placeholder')).toBe(
+            'Cache-control: no-cache, User-Agent: DAST/1.0',
+          );
 
-        expect(findRequestHeadersInput().element.value).toBe('');
-        expect(findByNameAttribute('password').exists()).toBe(false);
-      });
-
-      it('when updating an existing profile', () => {
-        createComponent({
-          propsData: {
-            profile: siteProfileWithSecrets,
-          },
+          expect(findRequestHeadersInput().element.value).toBe('');
+          expect(findByNameAttribute('password').exists()).toBe(false);
         });
-        expect(findRequestHeadersInput().element.value).toBe(siteProfileWithSecrets.requestHeaders);
-        expect(findByNameAttribute('password').element.value).toBe(
-          siteProfileWithSecrets.auth.password,
-        );
       });
 
-      it('when updating an existing profile with no request-header & password', () => {
-        createComponent({
-          propsData: {
-            profile: { ...siteProfileWithSecrets, requestHeaders: null, auth: { enabled: true } },
-          },
+      describe('when updating an existing profile', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              profile: siteProfileWithSecrets,
+            },
+          });
         });
-        expect(findRequestHeadersInput().element.value).toBe('');
-        expect(findByNameAttribute('password').element.value).toBe('');
+
+        it('renders the stored request headers and password', () => {
+          expect(findRequestHeadersInput().element.value).toBe(
+            siteProfileWithSecrets.requestHeaders,
+          );
+          expect(findByNameAttribute('password').element.value).toBe(
+            siteProfileWithSecrets.auth.password,
+          );
+        });
       });
 
-      it('updating an existing profile with empty submit field as blank', async () => {
+      describe('when updating an existing profile with no request-header & password', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              profile: { ...siteProfileWithSecrets, requestHeaders: null, auth: { enabled: true } },
+            },
+          });
+        });
+
+        it('renders empty request headers and password', () => {
+          expect(findRequestHeadersInput().element.value).toBe('');
+          expect(findByNameAttribute('password').element.value).toBe('');
+        });
+      });
+
+      describe('when updating an existing profile that has a submit field', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              profile: {
+                ...siteProfileWithSecrets,
+                auth: { enabled: true, submitField: 'hello' },
+              },
+            },
+          });
+        });
+
+        it('saves the submit field as blank', async () => {
+          expect(findByNameAttribute('submitField').element.value).toBe('hello');
+
+          await setFieldValue(findByNameAttribute('submitField'), '');
+
+          expect(findBaseDastProfileForm().props('mutationVariables').auth.submitField).toEqual('');
+        });
+      });
+    });
+
+    describe('when updating a profile that has excluded URLs', () => {
+      beforeEach(() => {
         createComponent({
           propsData: {
             profile: {
               ...siteProfileWithSecrets,
-              auth: { enabled: true, submitField: 'hello' },
+              excludedUrls: ['url1', 'url2'],
             },
           },
         });
-        expect(findByNameAttribute('submitField').element.value).toBe('hello');
-
-        await setFieldValue(findByNameAttribute('submitField'), '');
-
-        expect(findBaseDastProfileForm().props('mutationVariables').auth.submitField).toEqual('');
-      });
-    });
-
-    it('when updating a profile with empty excludedUrls', async () => {
-      createComponent({
-        propsData: {
-          profile: {
-            ...siteProfileWithSecrets,
-            excludedUrls: ['url1', 'url2'],
-          },
-        },
       });
 
-      expect(findExcludedUrlsInput().element.value).toBe('url1,url2');
+      it('saves an empty list of excluded URLs', async () => {
+        expect(findExcludedUrlsInput().element.value).toBe('url1,url2');
 
-      await setFieldValue(findExcludedUrlsInput(), '');
+        await setFieldValue(findExcludedUrlsInput(), '');
 
-      expect(findBaseDastProfileForm().props('mutationVariables').excludedUrls).toEqual([]);
+        expect(findBaseDastProfileForm().props('mutationVariables').excludedUrls).toEqual([]);
+      });
     });
 
     it('shows the correct request headers tooltip text and link', () => {

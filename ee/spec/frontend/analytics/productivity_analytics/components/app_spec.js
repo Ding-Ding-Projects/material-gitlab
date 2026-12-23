@@ -1,11 +1,10 @@
 import { GlEmptyState, GlLoadingIcon, GlCollapsibleListbox, GlButton, GlAlert } from '@gitlab/ui';
 import { GlColumnChart } from '@gitlab/ui/src/charts';
 import { shallowMount } from '@vue/test-utils';
-import MockAdapter from 'axios-mock-adapter';
 import Vue, { nextTick } from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
-import axios from '~/lib/utils/axios_utils';
+import { HTTP_STATUS_FORBIDDEN, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import UrlSync from '~/vue_shared/components/url_sync.vue';
 import ProductivityApp from 'ee/analytics/productivity_analytics/components/app.vue';
 import MetricChart from 'ee/analytics/productivity_analytics/components/metric_chart.vue';
@@ -14,18 +13,12 @@ import { chartKeys } from 'ee/analytics/productivity_analytics/constants';
 import { getStoreConfig } from 'ee/analytics/productivity_analytics/store';
 import Scatterplot from 'ee/analytics/shared/components/scatterplot.vue';
 import { TEST_HOST } from 'helpers/test_constants';
-import {
-  HTTP_STATUS_FORBIDDEN,
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-  HTTP_STATUS_OK,
-} from '~/lib/utils/http_status';
 import { mockFilters } from '../mock_data';
 
 Vue.use(Vuex);
 
 describe('ProductivityApp component', () => {
   let wrapper;
-  let mock;
   let mockStore;
 
   const propsData = {
@@ -34,10 +27,12 @@ describe('ProductivityApp component', () => {
   };
 
   const chartsActionSpies = {
+    fetchChartData: jest.fn(),
     resetMainChartSelection: jest.fn(),
   };
 
   const tableActionSpies = {
+    fetchMergeRequests: jest.fn(),
     setSortField: jest.fn(),
     setPage: jest.fn(),
     toggleSortOrder: jest.fn(),
@@ -46,7 +41,7 @@ describe('ProductivityApp component', () => {
 
   const mainChartData = { 1: 2, 2: 3 };
 
-  const createComponent = ({ props = {}, options = {} } = {}) => {
+  const createComponent = ({ options = {} } = {}) => {
     const {
       modules: { charts, table, ...modules },
       ...storeConfig
@@ -75,7 +70,6 @@ describe('ProductivityApp component', () => {
       store: mockStore,
       propsData: {
         ...propsData,
-        ...props,
       },
       ...options,
     });
@@ -84,12 +78,7 @@ describe('ProductivityApp component', () => {
   };
 
   beforeEach(() => {
-    mock = new MockAdapter(axios);
     createComponent();
-  });
-
-  afterEach(() => {
-    mock.restore();
   });
 
   const findMainMetricChart = () => wrapper.findComponent({ ref: 'mainChart' });
@@ -125,7 +114,6 @@ describe('ProductivityApp component', () => {
           },
         });
         mockStore.dispatch('filters/setGroupNamespace', 'gitlab-org');
-        mock.onGet(mockStore.state.endpoint).replyOnce(HTTP_STATUS_OK);
       });
 
       describe('user has no access to the group', () => {
@@ -211,7 +199,7 @@ describe('ProductivityApp component', () => {
 
                 findMainMetricChart()
                   .findComponent(GlColumnChart)
-                  .vm.$emit('chartItemClicked', data);
+                  .vm.$emit('chart-item-clicked', data);
               });
 
               it('dispatches updateSelectedItems action', () => {
@@ -231,10 +219,14 @@ describe('ProductivityApp component', () => {
                 expect(findClearFilterButton().exists()).toBe(true);
               });
 
-              it('dispatches resetMainChartSelection action when the user clicks on the "Clear chart data" button', () => {
-                findClearFilterButton().vm.$emit('click');
+              describe('when the user clicks on the "Clear chart data" button', () => {
+                beforeEach(() => {
+                  findClearFilterButton().vm.$emit('click');
+                });
 
-                expect(chartsActionSpies.resetMainChartSelection).toHaveBeenCalled();
+                it('dispatches resetMainChartSelection action', () => {
+                  expect(chartsActionSpies.resetMainChartSelection).toHaveBeenCalled();
+                });
               });
             });
 
@@ -266,7 +258,7 @@ describe('ProductivityApp component', () => {
                       findTimeBasedMetricChart().vm.$emit('metric-type-change', 'time_to_merge');
                     });
 
-                    it('should call setMetricType  when `metric-type-change` is emitted on the metric chart', () => {
+                    it('should call setMetricType', () => {
                       expect(mockStore.dispatch).toHaveBeenCalledWith('charts/setMetricType', {
                         metricType: 'time_to_merge',
                         chartKey: chartKeys.timeBasedHistogram,
@@ -306,7 +298,7 @@ describe('ProductivityApp component', () => {
                       await nextTick();
                     });
 
-                    it('should call setMetricType  when `metric-type-change` is emitted on the metric chart', () => {
+                    it('should call setMetricType', () => {
                       expect(mockStore.dispatch).toHaveBeenCalledWith('charts/setMetricType', {
                         metricType: 'loc_per_commit',
                         chartKey: chartKeys.commitBasedHistogram,
@@ -358,7 +350,7 @@ describe('ProductivityApp component', () => {
                       await nextTick();
                     });
 
-                    it('should call setMetricType  when `metric-type-change` is emitted on the metric chart', () => {
+                    it('should call setMetricType', () => {
                       expect(mockStore.dispatch).toHaveBeenCalledWith('charts/setMetricType', {
                         metricType: 'loc_per_commit',
                         chartKey: chartKeys.scatterplot,

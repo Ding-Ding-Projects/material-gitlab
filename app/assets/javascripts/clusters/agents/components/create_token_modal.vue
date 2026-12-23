@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlModal, GlFormGroup, GlFormInput, GlFormTextarea, GlAlert } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import Tracking from '~/tracking';
 import AgentToken from '~/clusters_list/components/agent_token.vue';
 import {
@@ -44,16 +44,6 @@ export default {
   EVENT_ACTIONS_CLICK,
   EVENT_LABEL_MODAL,
   TOKEN_NAME_LIMIT,
-  i18n: {
-    createTokenButton: s__('ClusterAgents|Create token'),
-    modalTitle: s__('ClusterAgents|Create agent access token'),
-    unknownError: s__('ClusterAgents|An unknown error occurred. Please try again.'),
-    errorTitle: s__('ClusterAgents|Failed to create a token'),
-    modalCancel: __('Cancel'),
-    modalClose: __('Close'),
-    tokenNameLabel: __('Name'),
-    tokenDescriptionLabel: __('Description (optional)'),
-  },
   data() {
     return {
       token: {
@@ -91,7 +81,9 @@ export default {
         }
         this.agentToken = secret;
       } catch (error) {
-        this.error = error ? error.message : this.$options.i18n.unknownError;
+        this.error = error
+          ? error.message
+          : s__('ClusterAgents|An unknown error occurred. Please try again.');
       } finally {
         this.loading = false;
       }
@@ -135,7 +127,7 @@ export default {
   <gl-modal
     ref="modal"
     :modal-id="$options.modalId"
-    :title="$options.i18n.modalTitle"
+    :title="s__('ClusterAgents|Create agent access token')"
     static
     lazy
     @hidden="resetModal"
@@ -143,7 +135,7 @@ export default {
   >
     <gl-alert
       v-if="error"
-      :title="$options.i18n.errorTitle"
+      :title="s__('ClusterAgents|Failed to create a token')"
       :dismissible="false"
       variant="danger"
       class="gl-mb-5"
@@ -152,7 +144,7 @@ export default {
     </gl-alert>
 
     <template v-if="!agentToken">
-      <gl-form-group :label="$options.i18n.tokenNameLabel" label-for="token-name">
+      <gl-form-group :label="__('Name')" label-for="token-name">
         <gl-form-input
           id="token-name"
           v-model="token.name"
@@ -162,7 +154,7 @@ export default {
         />
       </gl-form-group>
 
-      <gl-form-group :label="$options.i18n.tokenDescriptionLabel" label-for="token-description">
+      <gl-form-group :label="__('Description (optional)')" label-for="token-description">
         <gl-form-textarea
           id="token-description"
           v-model="token.description"
@@ -183,7 +175,7 @@ export default {
         data-track-property="close"
         data-testid="agent-token-close-button"
         @click="closeModal"
-        >{{ $options.i18n.modalCancel }}
+        >{{ __('Cancel') }}
       </gl-button>
 
       <gl-button
@@ -196,7 +188,7 @@ export default {
         variant="confirm"
         type="submit"
         @click="createToken"
-        >{{ $options.i18n.createTokenButton }}
+        >{{ s__('ClusterAgents|Create token') }}
       </gl-button>
 
       <gl-button
@@ -206,7 +198,7 @@ export default {
         data-track-property="close"
         variant="confirm"
         @click="closeModal"
-        >{{ $options.i18n.modalClose }}
+        >{{ __('Close') }}
       </gl-button>
     </template>
   </gl-modal>

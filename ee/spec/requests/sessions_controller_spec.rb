@@ -23,6 +23,21 @@ RSpec.describe SessionsController, :with_organization_url_helpers, feature_categ
         expect(response).to redirect_to(root_path)
       end
     end
+
+    context 'when on a Dedicated instance' do
+      before do
+        stub_saas_features(subscriptions_trials: false)
+        stub_application_setting(gitlab_dedicated_instance: true)
+        stub_application_setting(admin_mode: false)
+        allow(Group).to receive(:exists?).and_return(false)
+      end
+
+      it 'redirects to root path' do
+        sign_in_as(admin)
+
+        expect(response).to redirect_to(root_path)
+      end
+    end
   end
 
   describe '#create' do
@@ -115,6 +130,14 @@ RSpec.describe SessionsController, :with_organization_url_helpers, feature_categ
         expect(response).to have_gitlab_http_status(:ok)
         expect(parsed_sign_in_params['login_challenge']).to eq(valid_challenge)
         expect(parsed_sign_in_params['login']).to eq('cell2_user')
+        expect(parsed_sign_in_params).not_to have_key('client_id')
+      end
+
+      it 'includes the client_id that came with the challenge' do
+        get new_user_session_path, params: { login_challenge: valid_challenge, client_id: 'test-app' }
+        get users_sign_in_path_path, params: { login: 'cell2_user' }, as: :json
+
+        expect(parsed_sign_in_params['client_id']).to eq('test-app')
       end
     end
 
@@ -136,6 +159,30 @@ RSpec.describe SessionsController, :with_organization_url_helpers, feature_categ
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['sign_in_path']).to be_nil
       end
+    end
+  end
+
+  describe 'GET /users/auth/geo/sign_in' do
+    let_it_be(:user) { create(:user) }
+
+    before do
+      login_as(user)
+    end
+
+    it 'redirects an already-signed-in user to root_path without looping' do
+      get '/users/auth/geo/sign_in'
+
+      expect(response).to redirect_to(root_path)
+    end
+
+    it 'redirects to root_path without looping when referer is Geo sign-in', :aggregate_failures do
+      get new_user_session_path(redirect_to_referer: 'yes'),
+        headers: { 'HTTP_REFERER' => "http://#{host}/users/auth/geo/sign_in" }
+
+      expect(response).to redirect_to("http://#{host}/users/auth/geo/sign_in")
+
+      follow_redirect!
+      expect(response).to redirect_to(root_path)
     end
   end
 end

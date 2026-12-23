@@ -28,7 +28,7 @@ RSpec.describe 'Kerberos clone instructions', :js, feature_category: :system_acc
     end
   end
 
-  context 'mobile component' do
+  context 'with the mobile component' do
     it 'shows the Kerberos clone information' do
       resize_screen_xs
       visit_project

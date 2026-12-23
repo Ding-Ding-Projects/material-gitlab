@@ -13,6 +13,6 @@ fragment TimelogFragment on WorkItemTimelog {
   }
   summary
   userPermissions {
-    adminTimelog
+    deleteTimelog
   }
 }

@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Gitlab::Llm::Utils::RouteHelper, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Utils::RouteHelper, feature_category: :chat_engine do
   let(:helper) { described_class.new(url) }
   let_it_be(:issue) { create(:issue) }
 

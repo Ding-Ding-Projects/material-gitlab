@@ -34,7 +34,7 @@ RSpec.describe Boards::Epics::PositionCreateService, feature_category: :planning
     end
 
     context 'with correct params' do
-      subject { described_class.new(group, user, params).execute }
+      subject(:create_epic_positions) { described_class.new(group, user, params).execute }
 
       let(:ordered_by_relative_position) { Boards::EpicBoardPosition.order(:relative_position) }
 
@@ -43,7 +43,7 @@ RSpec.describe Boards::Epics::PositionCreateService, feature_category: :planning
       context 'without additional params' do
         context 'when there are no positions' do
           it 'creates positions for all epics and sets relative_position based on id', :aggregate_failures do
-            expect { subject }.to change { Boards::EpicBoardPosition.count }.by(4)
+            expect { create_epic_positions }.to change { Boards::EpicBoardPosition.count }.by(4)
 
             expect(ordered_by_relative_position.map(&:epic_id)).to eq([epic4.id, epic3.id, epic2.id, epic1.id])
             expect(ordered_by_relative_position.map(&:relative_position))
@@ -57,7 +57,7 @@ RSpec.describe Boards::Epics::PositionCreateService, feature_category: :planning
             let_it_be(:epic_position3) { create(:epic_board_position, epic: epic3, epic_board: board, relative_position: 10) }
 
             it 'creates positions for non-existing epics and sets relative_position after the last existing position', :aggregate_failures do
-              expect { subject }.to change { Boards::EpicBoardPosition.count }.by(2)
+              expect { create_epic_positions }.to change { Boards::EpicBoardPosition.count }.by(2)
 
               expect(ordered_by_relative_position.map(&:epic_id)).to eq([epic3.id, epic1.id, epic4.id, epic2.id])
               expect(ordered_by_relative_position.map(&:relative_position))
@@ -69,7 +69,7 @@ RSpec.describe Boards::Epics::PositionCreateService, feature_category: :planning
             let_it_be(:epic_position1) { create(:epic_board_position, epic: epic1, epic_board: board, relative_position: Boards::EpicBoardPosition::MAX_POSITION) }
 
             it 'raises an error' do
-              expect { subject }.to raise_error(ActiveModel::RangeError)
+              expect { create_epic_positions }.to raise_error(ActiveModel::RangeError)
             end
           end
         end
@@ -81,7 +81,7 @@ RSpec.describe Boards::Epics::PositionCreateService, feature_category: :planning
           let_it_be(:epic_position4) { create(:epic_board_position, epic: epic4, epic_board: board, relative_position: 10) }
 
           it 'does not create new positions' do
-            expect { subject }.not_to change { Boards::EpicBoardPosition.count }
+            expect { create_epic_positions }.not_to change { Boards::EpicBoardPosition.count }
           end
         end
       end
@@ -91,7 +91,7 @@ RSpec.describe Boards::Epics::PositionCreateService, feature_category: :planning
           let(:params) { { board_id: board.id, list_id: list.id, from_id: epic2.id } }
 
           it 'creates positions for all epics until the last param and sets relative_position based on id', :aggregate_failures do
-            expect { subject }.to change { Boards::EpicBoardPosition.count }.by(3)
+            expect { create_epic_positions }.to change { Boards::EpicBoardPosition.count }.by(3)
 
             expect(ordered_by_relative_position.map(&:epic_id)).to eq([epic4.id, epic3.id, epic2.id])
             expect(ordered_by_relative_position.map(&:relative_position))
@@ -112,7 +112,7 @@ RSpec.describe Boards::Epics::PositionCreateService, feature_category: :planning
           end
 
           it 'creates positions for all epics until the last param and sets relative_position only for epics with list label', :aggregate_failures do
-            expect { subject }.to change { Boards::EpicBoardPosition.count }.by(2)
+            expect { create_epic_positions }.to change { Boards::EpicBoardPosition.count }.by(2)
 
             expect(ordered_by_relative_position.map(&:epic_id)).to eq([epic4.id, epic2.id])
             expect(ordered_by_relative_position.map(&:relative_position)).to eq([ideal_distance * 2, ideal_distance * 3])

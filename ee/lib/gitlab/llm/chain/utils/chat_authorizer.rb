@@ -28,7 +28,7 @@ module Gitlab
           end
 
           def self.container(container:, user:)
-            response = super(container: container, user: user)
+            response = super
             return response unless response.allowed?
 
             user(user: user)
@@ -45,10 +45,10 @@ module Gitlab
           end
 
           def self.user(user:)
-            response = super(user: user)
+            response = super
             return response unless response.allowed?
 
-            allowed = user.can?(:access_duo_entry_point)
+            allowed = Ability.allowed?(user, :access_duo_entry_point)
             message = no_access_message unless allowed
             Response.new(allowed: allowed, message: message)
           end

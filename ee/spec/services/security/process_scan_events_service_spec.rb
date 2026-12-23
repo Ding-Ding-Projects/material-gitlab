@@ -148,6 +148,73 @@ RSpec.describe Security::ProcessScanEventsService, feature_category: :vulnerabil
         )
       end
     end
+
+    context 'when the artifact contains a high-precision duration' do
+      let!(:service_object) { described_class.new(pipeline) }
+      let(:json) do
+        %({"scan":{"observability":{"events":[{"event":"#{internal_event_name}","time_s":1.1530000000000001}]}}})
+      end
+
+      before do
+        allow(service_object).to receive(:event_allowed?).with(internal_event_name).and_return(true)
+        allow(service_object).to receive(:report_artifacts).and_return([artifact])
+        allow(artifact).to receive(:each_blob).and_yield(json)
+      end
+
+      it 'tracks the parsed duration as a Float' do
+        expect { service_object.execute }.to trigger_internal_events(internal_event_name).with(
+          project: pipeline.project,
+          additional_properties: { time_s: 1.1530000000000001 }
+        )
+      end
+    end
+
+    context 'when additional_properties contain booleans, arrays and nil values' do
+      let!(:service_object) { described_class.new(pipeline) }
+      let(:event_name) { 'collect_secrets_analyzer_ruleset_adoption_metrics_from_pipeline' }
+
+      before do
+        allow(Gitlab::Tracking::EventDefinition).to receive(:find).and_call_original
+        allow(service_object).to receive(:scan_observability_events_data).and_return(
+          [
+            {
+              event: event_name,
+              custom_ruleset: false,
+              passthrough_types: nil,
+              passthrough_count: 0,
+              passthrough_auth_used: false,
+              rules_version: ''
+            },
+            {
+              event: event_name,
+              custom_ruleset: true,
+              passthrough_types: [],
+              passthrough_count: 0,
+              passthrough_auth_used: false
+            }
+          ]
+        )
+      end
+
+      it 'converts booleans to strings and drops nil and empty array values' do
+        expect { service_object.execute }.to trigger_internal_events(event_name).with(
+          project: pipeline.project,
+          additional_properties: {
+            custom_ruleset: 'false',
+            passthrough_count: 0,
+            passthrough_auth_used: 'false',
+            rules_version: ''
+          }
+        ).and trigger_internal_events(event_name).with(
+          project: pipeline.project,
+          additional_properties: {
+            custom_ruleset: 'true',
+            passthrough_count: 0,
+            passthrough_auth_used: 'false'
+          }
+        )
+      end
+    end
   end
 
   describe 'report events' do
@@ -251,14 +318,45 @@ RSpec.describe Security::ProcessScanEventsService, feature_category: :vulnerabil
         end.to trigger_internal_events(secret_detection_scan_event_name).with(
           project: secret_detection_pipeline.project,
           additional_properties: {
-            time_s: 1.1530000000000001,
+            time_s: 1.153,
             exit_code: 0,
             git_strategy: "FetchRange",
             commit_count: 69,
             bytes_scanned: 12345,
             leaks_found: 1,
             repo_size_kb: 101,
-            pipeline_type: "MergeRequest"
+            pipeline_type: "MergeRequest",
+            deepen_fetch_time_s: 2.5,
+            deepen_fetch_timed_out: "false"
+          }
+        )
+      end
+    end
+
+    context 'with Secret Detection ruleset adoption event' do
+      let(:secret_detection_artifact) { create(:ee_ci_job_artifact, :secret_detection_observability) }
+      let(:secret_detection_pipeline) { secret_detection_artifact.job.pipeline }
+      let(:secret_detection_service_object) { described_class.new(secret_detection_pipeline) }
+      let(:ruleset_adoption_event_name) { 'collect_secrets_analyzer_ruleset_adoption_metrics_from_pipeline' }
+
+      before do
+        secret_detection_artifact.job.update!(status: :success)
+      end
+
+      it "triggers event data from 'collect_secrets_analyzer_ruleset_adoption_metrics_from_pipeline'" do
+        expect do
+          secret_detection_service_object.execute
+        end.to trigger_internal_events(ruleset_adoption_event_name).with(
+          user: secret_detection_pipeline.user,
+          project: secret_detection_pipeline.project,
+          namespace: secret_detection_pipeline.project.namespace,
+          additional_properties: {
+            custom_ruleset: "true",
+            passthrough_types: "git,file",
+            passthrough_count: 2,
+            passthrough_timeout_s: 30,
+            passthrough_auth_used: "true",
+            rules_version: "v1.2.3"
           }
         )
       end
@@ -284,12 +382,19 @@ RSpec.describe Security::ProcessScanEventsService, feature_category: :vulnerabil
           additional_properties: {
             time_s: 1.153,
             exit_code: 0,
-            git_strategy: "FetchRange",
+            git_strategy: "FetchShallow",
             commit_count: 69,
             bytes_scanned: 12345,
             leaks_found: 1,
             repo_size_kb: 101,
-            pipeline_type: "MergeRequest"
+            pipeline_type: "MergeRequest",
+            generic_secrets_enabled: "true",
+            reported_generic_leaks_found: 0,
+            leaks_suppressed_by_gss_allow: 2,
+            leaks_suppressed_by_gitleaks_allow: 3,
+            deepen_fetch_fallback: "deepen_reached_limit",
+            deepen_fetch_time_s: 2.5,
+            deepen_fetch_timed_out: "false"
           }
         )
       end

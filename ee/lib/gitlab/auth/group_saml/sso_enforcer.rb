@@ -5,8 +5,22 @@ module Gitlab
     module GroupSaml
       class SsoEnforcer
         DEFAULT_SESSION_TIMEOUT = 1.day
+        BYPASS_ENFORCEMENT_KEY = :group_saml_sso_enforcement_bypassed
 
         class << self
+          # Disables group SAML SSO enforcement checks for the given block.
+          def bypassing_enforcement
+            previous = Thread.current[BYPASS_ENFORCEMENT_KEY]
+            Thread.current[BYPASS_ENFORCEMENT_KEY] = true
+            yield
+          ensure
+            Thread.current[BYPASS_ENFORCEMENT_KEY] = previous
+          end
+
+          def enforcement_bypassed?
+            Thread.current[BYPASS_ENFORCEMENT_KEY] == true
+          end
+
           def sessions_time_remaining_for_expiry
             active_sessions = SsoState.active_saml_sessions
 
@@ -26,6 +40,7 @@ module Gitlab
           end
 
           def access_restricted?(user:, resource:, session_timeout: DEFAULT_SESSION_TIMEOUT, skip_owner_check: false)
+            return false if enforcement_bypassed?
             return false if user&.can_read_all_resources?
 
             group = resource.is_a?(::Group) ? resource : resource.group
@@ -95,6 +110,7 @@ module Gitlab
         end
 
         def access_restricted?
+          return false if self.class.enforcement_bypassed?
           return false if user_authorized?
 
           saml_enforced? && !active_session?

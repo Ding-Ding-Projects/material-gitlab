@@ -11,6 +11,7 @@ module Security
       deduplicate :until_executed
 
       concurrency_limit -> { 200 }
+      concurrency_limit_scope :root_namespace, max_percentage: 0.25
 
       feature_category :security_policy_management
 
@@ -25,6 +26,8 @@ module Security
         security_policies_to_unlink.each do |policy|
           execute_change(policy, :unlink)
         end
+
+        delete_rules_of_inapplicable_configurations
 
         remove_security_policy_bot if should_remove_security_policy_bot?
       end
@@ -51,7 +54,7 @@ module Security
 
       def desired_group_policy_configuration_ids
         project
-          .all_security_orchestration_policy_configurations
+          .all_security_orchestration_policy_configurations(include_invalid: true)
           .filter(&:namespace_id)
           .pluck(:id) # rubocop:disable CodeReuse/ActiveRecord -- false positive as this is Array#pluck
       end
@@ -74,6 +77,17 @@ module Security
           security_policy: policy,
           action: action
         ).execute
+      end
+
+      # Unlinking only reaches configurations the project still has links to. Rules can outlive their
+      # links (e.g. after an older transfer), and nothing else removes them.
+      def delete_rules_of_inapplicable_configurations
+        applicable_ids = project.all_security_orchestration_policy_configurations(include_invalid: true).map(&:id)
+
+        Security::OrchestrationPolicyConfiguration
+          .with_scan_result_policy_rules_for_project(project)
+          .id_not_in(applicable_ids)
+          .each { |configuration| configuration.delete_scan_result_policy_rules_for_project(project) }
       end
 
       def should_remove_security_policy_bot?

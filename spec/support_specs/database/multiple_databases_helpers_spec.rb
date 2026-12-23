@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Database::MultipleDatabasesHelpers' do
+RSpec.describe 'Database::MultipleDatabasesHelpers', feature_category: :database do
   let(:query) do
     <<~SQL
       WITH cte AS MATERIALIZED (SELECT 1) SELECT 1;
@@ -23,6 +23,25 @@ RSpec.describe 'Database::MultipleDatabasesHelpers' do
     .count
 
     expect(counts).to eq(1)
+  end
+
+  describe '#stub_pm_falling_back_to_main' do
+    def schemas_for(model)
+      Gitlab::Database.gitlab_schemas_for_connection(model.connection)
+    end
+
+    it 'adds gitlab_pm to the main connection' do
+      skip_if_shared_database(:pm)
+
+      expect { stub_pm_falling_back_to_main }
+        .to change { schemas_for(ApplicationRecord).include?(:gitlab_pm) }.from(false).to(true)
+    end
+
+    it 'does not change the other connections' do
+      skip_if_shared_database(:ci)
+
+      expect { stub_pm_falling_back_to_main }.not_to change { schemas_for(Ci::ApplicationRecord) }
+    end
   end
 
   describe '.with_reestablished_active_record_base' do

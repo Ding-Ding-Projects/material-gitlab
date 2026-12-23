@@ -5,7 +5,7 @@ import { SHORT_DATE_FORMAT_WITH_TIME } from '~/vue_shared/constants';
 import { PROJECT_VIEW_TYPE } from '~/usage_quotas/constants';
 import UserDate from '~/vue_shared/components/user_date.vue';
 import { projectPagesPath, projectJobPath } from '~/lib/utils/path_helpers/project';
-import { s__, sprintf } from '~/locale';
+import { __, s__, sprintf } from '~/locale';
 import DeleteDeployment from 'ee/usage_quotas/pages/components/delete_deployment.vue';
 
 export default {
@@ -33,28 +33,6 @@ export default {
     PROJECT_VIEW_TYPE,
     SHORT_DATE_FORMAT_WITH_TIME,
   },
-  i18n: {
-    deleteError: s__(
-      'Pages|An error occurred while deleting the deployment. Please check your connection and try again.',
-    ),
-    restoreError: s__(
-      'Pages|Restoring the deployment failed. The deployment might be permanently deleted.',
-    ),
-    extraDeploymentsLabel: s__('Pages|Parallel deployments: %{count}'),
-    activeState: s__('Pages|Active'),
-    stoppedState: s__('Pages|Stopped'),
-    pathPrefixLabel: s__('Pages|Path prefix'),
-    createdLabel: s__('Pages|Created'),
-    deployJobLabel: s__('Pages|Deploy job'),
-    rootDirLabel: s__('Pages|Root directory'),
-    filesLabel: s__('Pages|Files'),
-    sizeLabel: s__('Pages|Size'),
-    lastUpdatedLabel: s__('Pages|Last updated'),
-    deleteScheduledAtLabel: s__('Pages|Scheduled for deletion at'),
-    deleteBtnLabel: s__('Pages|Delete'),
-    restoreBtnLabel: s__('Pages|Restore'),
-    moreDeploymentsMessage: s__('Pages|+ %{n} more deployments'),
-  },
   fields: [
     {
       key: 'state',
@@ -66,7 +44,7 @@ export default {
     },
     {
       key: 'url',
-      label: s__('Pages|URL'),
+      label: __('URL'),
       thClass: 'gl-min-w-62 gl-max-w-62',
       tdClass: 'gl-min-w-62 gl-max-w-62 gl-truncate',
     },
@@ -101,7 +79,7 @@ export default {
       return this.deploymentsTotalCount - this.project.pagesDeployments.nodes.length;
     },
     moreDeploymentsMessage() {
-      return sprintf(this.$options.i18n.moreDeploymentsMessage, {
+      return sprintf(s__('Pages|+ %{n} more deployments'), {
         n: this.deploymentsNotShownCount,
       });
     },
@@ -130,7 +108,7 @@ export default {
           <span class="gl-font-bold gl-text-default">{{ project.name }}</span>
         </gl-link>
         <div>
-          <gl-sprintf :message="$options.i18n.extraDeploymentsLabel">
+          <gl-sprintf :message="s__('Pages|Parallel deployments: %{count}')">
             <template #count>
               <span class="gl-font-bold">
                 {{ deploymentsTotalCount }}
@@ -154,10 +132,10 @@ export default {
             icon="status_success"
             icon-size="sm"
           >
-            {{ $options.i18n.activeState }}
+            {{ s__('Pages|Active') }}
           </gl-badge>
           <gl-badge v-else variant="neutral" size="sm" icon="status_canceled" icon-size="sm">
-            {{ $options.i18n.stoppedState }}
+            {{ s__('Pages|Stopped') }}
           </gl-badge>
         </template>
         <template #cell(environment)="{ item }">

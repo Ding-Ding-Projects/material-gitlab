@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Resolvers::GroupMembersResolver' do
+RSpec.describe 'Resolvers::GroupMembersResolver', feature_category: :groups_and_projects do
   include GraphqlHelpers
 
   let(:described_class) { Resolvers::GroupMembersResolver }

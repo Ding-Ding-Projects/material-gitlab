@@ -24,7 +24,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
   end
 
   describe '#index', :aggregate_failures do
-    subject { get route }
+    subject(:get_ide) { get route }
 
     shared_examples 'user access rights check' do
       context 'when user can read project' do
@@ -38,7 +38,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
               })
             ).once
 
-          subject
+          get_ide
         end
 
         context 'when user can read project but cannot push code' do
@@ -48,7 +48,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
 
           context 'when user does not have fork' do
             it 'instantiates fork_info instance var with fork_path and returns 200' do
-              subject
+              get_ide
 
               expect(response).to have_gitlab_http_status(:ok)
               expect(assigns(:project)).to eq project
@@ -66,7 +66,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
             it 'has nil fork_info if user cannot fork' do
               project.project_feature.update!(forking_access_level: ProjectFeature::DISABLED)
 
-              subject
+              get_ide
 
               expect(response).to have_gitlab_http_status(:ok)
               expect(assigns(:fork_info)).to be_nil
@@ -77,7 +77,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
             let!(:fork) { fork_project(project, user, repository: true, namespace: user.namespace) }
 
             it 'instantiates fork_info instance var with ide_path and returns 200' do
-              subject
+              get_ide
 
               expect(response).to have_gitlab_http_status(:ok)
               expect(assigns(:project)).to eq project
@@ -91,7 +91,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
         let(:user) { other_user }
 
         it 'returns 404' do
-          subject
+          get_ide
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
@@ -102,7 +102,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
       let(:route) { '/-/ide' }
 
       it 'returns 404' do
-        subject
+        get_ide
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -112,7 +112,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
       let(:route) { '/-/ide/project' }
 
       it 'returns 404' do
-        subject
+        get_ide
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -122,7 +122,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
       let(:route) { "/-/ide/project/#{project.full_path}" }
 
       it 'instantiates project instance var and returns 200' do
-        subject
+        get_ide
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(assigns(:project)).to eq project
@@ -136,7 +136,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
           let(:route) { "/-/ide/project/#{project.full_path}/#{action}" }
 
           it 'instantiates project instance var and returns 200' do
-            subject
+            get_ide
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(assigns(:project)).to eq project
@@ -148,20 +148,20 @@ RSpec.describe IdeController, feature_category: :web_ide do
       end
 
       it 'uses fullscreen layout' do
-        subject
+        get_ide
 
         expect(response).to render_template('layouts/fullscreen')
       end
 
       it 'sets cross-origin-opener-policy header to same-origin' do
-        subject
+        get_ide
         expect(response.headers['Cross-Origin-Opener-Policy']).to eq('same-origin')
       end
 
       it 'ensures web_ide_oauth_application' do
         expect(Authn::OauthApplication).to receive(:new).and_call_original
 
-        subject
+        get_ide
 
         expect(web_ide_oauth_application).not_to be_nil
         expect(web_ide_oauth_application[:name]).to eq('GitLab Web IDE')
@@ -173,13 +173,13 @@ RSpec.describe IdeController, feature_category: :web_ide do
         stub_application_setting({ web_ide_oauth_application: existing_app })
         expect(Authn::OauthApplication).not_to receive(:new)
 
-        subject
+        get_ide
 
         expect(web_ide_oauth_application).to eq(existing_app)
       end
 
       it 'includes the Web IDE favicon link tag with correct attributes' do
-        subject
+        get_ide
 
         expect(response).to have_gitlab_http_status(:ok)
 
@@ -197,7 +197,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
       let(:route) { '/-/ide' }
 
       it 'updates the content security policy with the correct frame sources' do
-        subject
+        get_ide
 
         expect(find_csp_directive('frame-src')).to include("http://www.example.com/assets/webpack/",
           "https://*.cdn.web-ide.gitlab-static.net/",
@@ -208,7 +208,7 @@ RSpec.describe IdeController, feature_category: :web_ide do
       it 'with relative_url_root, updates the content security policy with the correct frame sources' do
         stub_config_setting(relative_url_root: '/gitlab')
 
-        subject
+        get_ide
 
         expect(find_csp_directive('frame-src')).to include("http://www.example.com/gitlab/assets/webpack/")
         expect(find_csp_directive('worker-src')).to include("http://www.example.com/gitlab/assets/webpack/")
@@ -253,6 +253,28 @@ RSpec.describe IdeController, feature_category: :web_ide do
       get route
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+  end
+
+  describe 'web_ide_project_wide_text_search flag' do
+    let(:route) { "/-/ide/project/#{project.full_path}" }
+
+    it 'pushes the flag to gon' do
+      get route
+
+      expect(response.body).to include('"webIdeProjectWideTextSearch":true')
+    end
+
+    context 'when the flag is disabled' do
+      before do
+        stub_feature_flags(web_ide_project_wide_text_search: false)
+      end
+
+      it 'pushes false to gon' do
+        get route
+
+        expect(response.body).to include('"webIdeProjectWideTextSearch":false')
+      end
     end
   end
 end

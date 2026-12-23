@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Vulnerabilities API
 description: Manage GitLab vulnerabilities with REST API (deprecated). Supports retrieve, confirm, resolve, dismiss, and revert operations. Use GraphQL instead.
 ---
@@ -39,7 +39,7 @@ this request returns a `403 Forbidden` status code.
 > This API is in the process of being deprecated and considered unstable.
 > The response payload may be subject to change or breakage
 > across GitLab releases. Use the
-> [GraphQL API](graphql/reference/_index.md#queryvulnerabilities) instead. For more information, see [GraphQL examples](#replace-vulnerability-rest-api-with-graphql).
+> [GraphQL API](graphql/reference/queries.md#vulnerabilities) instead. For more information, see [GraphQL examples](#replace-vulnerability-rest-api-with-graphql).
 
 ## Retrieve a vulnerability
 
@@ -68,7 +68,6 @@ Example response:
   "description": null,
   "state": "opened",
   "severity": "medium",
-  "confidence": "medium",
   "report_type": "sast",
   "project": {
     "id": 32,
@@ -115,7 +114,6 @@ Example response:
   "description": null,
   "state": "confirmed",
   "severity": "medium",
-  "confidence": "medium",
   "report_type": "sast",
   "project": {
     "id": 32,
@@ -162,7 +160,6 @@ Example response:
   "description": null,
   "state": "resolved",
   "severity": "medium",
-  "confidence": "medium",
   "report_type": "sast",
   "project": {
     "id": 32,
@@ -209,7 +206,6 @@ Example response:
   "description": null,
   "state": "closed",
   "severity": "medium",
-  "confidence": "medium",
   "report_type": "sast",
   "project": {
     "id": 32,
@@ -256,7 +252,6 @@ Example response:
   "description": null,
   "state": "detected",
   "severity": "medium",
-  "confidence": "medium",
   "report_type": "sast",
   "project": {
     "id": 32,
@@ -280,7 +275,7 @@ with the GraphQL API.
 
 ### GraphQL - Single vulnerability
 
-Use [`Query.vulnerability`](graphql/reference/_index.md#queryvulnerability).
+Use [`Query.vulnerability`](graphql/reference/queries.md#vulnerability).
 
 ```graphql
 {
@@ -336,7 +331,7 @@ Example response:
 
 ### GraphQL - Confirm vulnerability
 
-Use [`Mutation.vulnerabilityConfirm`](graphql/reference/_index.md#mutationvulnerabilityconfirm).
+Use [`Mutation.vulnerabilityConfirm`](graphql/reference/mutations.md#vulnerabilityconfirm).
 
 ```graphql
 mutation {
@@ -366,7 +361,7 @@ Example response:
 
 ### GraphQL - Resolve vulnerability
 
-Use [`Mutation.vulnerabilityResolve`](graphql/reference/_index.md#mutationvulnerabilityresolve).
+Use [`Mutation.vulnerabilityResolve`](graphql/reference/mutations.md#vulnerabilityresolve).
 
 ```graphql
 mutation {
@@ -396,7 +391,7 @@ Example response:
 
 ### GraphQL - Dismiss vulnerability
 
-Use [`Mutation.vulnerabilityDismiss`](graphql/reference/_index.md#mutationvulnerabilitydismiss).
+Use [`Mutation.vulnerabilityDismiss`](graphql/reference/mutations.md#vulnerabilitydismiss).
 
 ```graphql
 mutation {
@@ -426,7 +421,7 @@ Example response:
 
 ### GraphQL - Revert vulnerability to the detected state
 
-Use [`Mutation.vulnerabilityRevertToDetected`](graphql/reference/_index.md#mutationvulnerabilityreverttodetected).
+Use [`Mutation.vulnerabilityRevertToDetected`](graphql/reference/mutations.md#vulnerabilityreverttodetected).
 
 ```graphql
 mutation {

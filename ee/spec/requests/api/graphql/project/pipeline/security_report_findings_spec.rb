@@ -96,6 +96,93 @@ RSpec.describe 'Query.project(fullPath).pipeline(iid).securityReportFindings',
         expect(security_report_finding['description']).not_to be_nil
       end
 
+      describe 'originalSeverity' do
+        context 'when an override was applied at ingestion' do
+          let(:overridden_finding) do
+            Security::Finding.where.not(scanner_reported_severity: :low).order(:id).first
+          end
+
+          let(:single_finding_query) do
+            %(
+              query {
+                project(fullPath: "#{project.full_path}") {
+                  pipeline(iid: "#{pipeline.iid}") {
+                    securityReportFinding(uuid: "#{overridden_finding.uuid}") {
+                      uuid
+                      severity
+                      originalSeverity
+                    }
+                  }
+                }
+              }
+            )
+          end
+
+          before do
+            Security::Finding.where(id: overridden_finding.id).update_all(severity: Security::Finding.severities[:low])
+          end
+
+          it 'returns the scanner-reported severity from securityReportFindings', :aggregate_failures do
+            node = security_report_findings.find { |f| f['uuid'] == overridden_finding.uuid }
+
+            expect(node['severity']).to eq('LOW')
+            expect(node['originalSeverity']).to eq(overridden_finding.scanner_reported_severity.upcase)
+          end
+
+          it 'returns the scanner-reported severity from securityReportFinding', :aggregate_failures do
+            post_graphql(single_finding_query, current_user: user)
+
+            node = graphql_data.dig('project', 'pipeline', 'securityReportFinding')
+
+            expect(node['severity']).to eq('LOW')
+            expect(node['originalSeverity']).to eq(overridden_finding.scanner_reported_severity.upcase)
+          end
+        end
+      end
+
+      describe 'filter values' do
+        let(:query) do
+          %(
+            query {
+              project(fullPath: "#{project.full_path}") {
+                pipeline(iid: "#{pipeline.iid}") {
+                  securityReportFindings(#{filter_arguments}) {
+                    nodes {
+                      uuid
+                    }
+                  }
+                }
+              }
+            }
+          )
+        end
+
+        context 'with every severity and the report types the pipeline has' do
+          let(:filter_arguments) do
+            'severity: ["critical", "high", "medium", "low", "info", "unknown"], reportType: ["sast", "dast"]'
+          end
+
+          it 'returns all the vulnerability findings' do
+            expect(security_report_findings.length).to eq(25)
+          end
+        end
+
+        context 'with a severity that security findings do not have' do
+          let(:filter_arguments) { 'severity: ["CRITICAL"]' }
+
+          it 'returns an argument error naming the value' do
+            post_graphql(query, current_user: user)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect_graphql_errors_to_include(
+              "Argument 'severity' has an invalid value (\"CRITICAL\"). " \
+                "Valid values are: #{::Security::Finding.severities.keys.join(', ')}."
+            )
+            expect(graphql_data_at(:project, :pipeline, :securityReportFindings)).to be_nil
+          end
+        end
+      end
+
       describe 'pagination' do
         let(:query) { pagination_query(pagination_arguments) }
 

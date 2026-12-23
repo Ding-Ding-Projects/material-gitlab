@@ -71,15 +71,20 @@ describe('DastScannerProfileForm', () => {
     expect(findProfileNameInput().attributes('disabled')).toBeUndefined();
   });
 
-  it('when show header is disabled', () => {
-    createShallowComponent({
-      propsData: {
-        ...defaultProps,
-        showHeader: false,
-        stacked: true,
-      },
+  describe('when show header is disabled', () => {
+    beforeEach(() => {
+      createShallowComponent({
+        propsData: {
+          ...defaultProps,
+          showHeader: false,
+          stacked: true,
+        },
+      });
     });
-    expect(findBaseDastProfileForm().props('showHeader')).toBe(false);
+
+    it('does not show the header', () => {
+      expect(findBaseDastProfileForm().props('showHeader')).toBe(false);
+    });
   });
 
   describe.each`

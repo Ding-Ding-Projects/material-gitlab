@@ -496,7 +496,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::PipelineExecutionPolicies::ApplyPoli
         [
           build(:pipeline_execution_policy_pipeline,
             pipeline: build_mock_policy_pipeline({ 'build' => ['docker'] }),
-            job_name_mappings: { build: ['build 1/2', 'build 2/2'], lint: ['lint 1/2', 'lint 2/2'] }),
+            job_name_mappings: { build: ['build 1/2', 'build 2/2'], lint: ['lint 1/2', 'lint 2/2'],
+                                 deploy: ['deploy 1/2', 'deploy 2/2'] }),
           build(:pipeline_execution_policy_pipeline,
             pipeline: build_mock_policy_pipeline({ 'test' => ['rspec'] }),
             job_name_mappings: { lint: ['lint 1/2', 'lint 2/2'] })
@@ -509,10 +510,49 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::PipelineExecutionPolicies::ApplyPoli
       end
 
       it 'deduplicates names when the same key appears in multiple mappings', :aggregate_failures do
-        combined = step.send(:combined_job_name_mappings)
+        combined = step.send(:job_name_mappings_for, 0)
 
         expect(combined[:build]).to contain_exactly('build 1/2', 'build 2/2')
         expect(combined[:lint]).to contain_exactly('lint 1/2', 'lint 2/2')
+        expect(combined[:deploy]).to contain_exactly('deploy 1/2', 'deploy 2/2')
+      end
+
+      it 'excludes the mappings of lower-precedence policies', :aggregate_failures do
+        combined = step.send(:job_name_mappings_for, 1)
+
+        expect(combined[:build]).to contain_exactly('build 1/2', 'build 2/2')
+        expect(combined[:lint]).to contain_exactly('lint 1/2', 'lint 2/2')
+        expect(combined).not_to have_key(:deploy)
+      end
+    end
+
+    context 'when a higher-precedence policy needs a job name mapped by a lower-precedence policy' do
+      let(:lower_precedence_pipeline) { build_mock_policy_pipeline({ 'build' => ['build 1/2', 'build 2/2'] }) }
+      let(:higher_precedence_pipeline) { build_mock_policy_pipeline({ 'test' => ['scan'] }) }
+
+      let(:execution_policy_pipelines) do
+        [
+          build(:pipeline_execution_policy_pipeline,
+            pipeline: lower_precedence_pipeline,
+            job_name_mappings: { build: ['build 1/2', 'build 2/2'] }),
+          build(:pipeline_execution_policy_pipeline,
+            pipeline: higher_precedence_pipeline,
+            job_name_mappings: {})
+        ]
+      end
+
+      before do
+        higher_precedence_pipeline.stages.first.statuses.first.needs <<
+          build(:ci_build_need, name: 'build', optional: true, artifacts: true)
+
+        run_previous_chain(pipeline, command)
+        allow(command.yaml_processor_result).to receive(:job_name_mappings).and_return({})
+      end
+
+      it 'keeps the needs unexpanded instead of resolving them to the lower-precedence variants' do
+        perform_chain(pipeline, command)
+
+        expect(get_job_needs(pipeline, 'test', 'scan')).to contain_exactly('build')
       end
     end
 

@@ -87,14 +87,20 @@ describe('Integration form store', () => {
     });
 
     describe('isProjectLevel', () => {
-      it.each`
-        integrationLevel              | expected
-        ${integrationLevels.PROJECT}  | ${true}
-        ${integrationLevels.GROUP}    | ${false}
-        ${integrationLevels.INSTANCE} | ${false}
+      describe.each`
+        integrationLevel                  | expected
+        ${integrationLevels.PROJECT}      | ${true}
+        ${integrationLevels.GROUP}        | ${false}
+        ${integrationLevels.ORGANIZATION} | ${false}
+        ${integrationLevels.INSTANCE}     | ${false}
       `('when integrationLevel is `$integrationLevel`', ({ integrationLevel, expected }) => {
-        store.customState = { ...customState, integrationLevel };
-        expect(store.isProjectLevel).toBe(expected);
+        beforeEach(() => {
+          store.customState = { ...customState, integrationLevel };
+        });
+
+        it(`returns ${expected}`, () => {
+          expect(store.isProjectLevel).toBe(expected);
+        });
       });
     });
 

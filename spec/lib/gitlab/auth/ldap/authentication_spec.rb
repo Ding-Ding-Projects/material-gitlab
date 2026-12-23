@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Auth::Ldap::Authentication do
+RSpec.describe Gitlab::Auth::Ldap::Authentication, feature_category: :system_access do
   include LdapHelpers
 
   let(:provider) { 'ldapmain' }
@@ -21,7 +21,7 @@ RSpec.describe Gitlab::Auth::Ldap::Authentication do
       expect(user).not_to be_nil
 
       # try only to fake the LDAP call
-      adapter = double('adapter', dn: dn).as_null_object
+      adapter = instance_double(OmniAuth::LDAP::Adaptor, bind_as: instance_double(Net::LDAP::Entry, dn: dn))
       allow_next_instance_of(described_class) do |instance|
         allow(instance).to receive(:adapter).and_return(adapter)
       end
@@ -31,7 +31,7 @@ RSpec.describe Gitlab::Auth::Ldap::Authentication do
 
     it "is false if the user does not exist" do
       # try only to fake the LDAP call
-      adapter = double('adapter', dn: dn).as_null_object
+      adapter = instance_double(OmniAuth::LDAP::Adaptor, bind_as: instance_double(Net::LDAP::Entry, dn: dn))
       allow_next_instance_of(described_class) do |instance|
         allow(instance).to receive(:adapter).and_return(adapter)
       end
@@ -43,7 +43,7 @@ RSpec.describe Gitlab::Auth::Ldap::Authentication do
       expect(user).not_to be_nil
 
       # try only to fake the LDAP call
-      adapter = double('adapter', bind_as: nil).as_null_object
+      adapter = instance_double(OmniAuth::LDAP::Adaptor, bind_as: nil)
       allow_next_instance_of(described_class) do |instance|
         allow(instance).to receive(:adapter).and_return(adapter)
       end
@@ -108,7 +108,7 @@ RSpec.describe Gitlab::Auth::Ldap::Authentication do
       context 'when the user is not a LDAP user' do
         let(:user) { create(:user) }
 
-        it "does not try to identify the user's LDAP UID and and uses specified login for authentication" do
+        it "does not try to identify the user's LDAP UID and uses specified login for authentication" do
           expect(::Gitlab::Auth::Ldap::Person).not_to receive(:find_by_dn)
 
           expect(adapter).to receive(:bind_as).with(
@@ -127,7 +127,7 @@ RSpec.describe Gitlab::Auth::Ldap::Authentication do
 
       let(:login) { uid }
 
-      it "does not try to identify the user's LDAP UID and and uses specified login for authentication" do
+      it "does not try to identify the user's LDAP UID and uses specified login for authentication" do
         expect(user).not_to be_nil
 
         expect(::Gitlab::Auth::Ldap::Person).not_to receive(:find_by_dn)

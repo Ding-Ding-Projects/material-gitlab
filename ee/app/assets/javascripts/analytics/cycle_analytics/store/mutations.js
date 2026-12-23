@@ -158,7 +158,7 @@ export default {
   [types.RECEIVE_VALUE_STREAMS_SUCCESS](state, data) {
     state.isLoadingValueStreams = false;
     state.valueStreams = data
-      .map(convertObjectPropsToCamelCase)
+      .map((valueStream) => convertObjectPropsToCamelCase(valueStream))
       .sort(({ name: aName = '' }, { name: bName = '' }) => {
         return aName.toUpperCase() > bName.toUpperCase() ? 1 : -1;
       });

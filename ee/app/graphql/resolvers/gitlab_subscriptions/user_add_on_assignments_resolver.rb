@@ -44,7 +44,7 @@ module Resolvers
 
       def preloads
         {
-          add_on_purchase: [add_on_purchase: [:add_on, { namespace: :saml_provider }]],
+          add_on_purchase: [{ add_on_purchase: [{ namespace: :saml_provider }] }],
           [:add_on_purchase, :assigned_quantity] =>
            [{ add_on_purchase: [:assigned_users, { namespace: :saml_provider }] }]
         }

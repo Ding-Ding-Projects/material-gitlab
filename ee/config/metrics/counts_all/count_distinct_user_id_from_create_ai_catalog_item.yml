@@ -1,9 +1,9 @@
 ---
 key_path: redis_hll_counters.count_distinct_user_id_from_create_ai_catalog_item
 description: The total number of unique users who have created an AI catalog item.
-product_group: workflow_catalog
+product_group: ai_catalog
 product_categories:
-- workflow_catalog
+- ai_catalog_curation
 performance_indicator_type: []
 value_type: number
 status: active

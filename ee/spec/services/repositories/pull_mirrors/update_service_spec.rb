@@ -62,12 +62,96 @@ RSpec.describe Repositories::PullMirrors::UpdateService, feature_category: :sour
       is_expected.to be_success
     end
 
+    it 'audits the new pull mirror with the safe URL' do
+      expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+        {
+          name: 'pull_mirror_created',
+          author: user,
+          scope: project,
+          target: project,
+          target_details: project.full_path,
+          message: 'Created pull mirror from https://*****:*****@example.com',
+          additional_details: {
+            url: 'https://*****:*****@example.com',
+            mirror_user_id: user.id,
+            auth_method: auth_method,
+            only_mirror_protected_branches: only_protected_branches,
+            mirror_branch_regex: nil,
+            mirror_overwrites_diverged_branches: false,
+            mirror_trigger_builds: false
+          }
+        }
+      )
+
+      is_expected.to be_success
+    end
+
     context 'when user does not have permissions' do
       let(:user) { nil }
 
       it 'returns an error' do
         is_expected.to be_error
         expect(execute.message).to eq('Access Denied')
+      end
+
+      it 'does not audit' do
+        expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+        execute
+      end
+    end
+
+    context 'when the project is already a pull mirror' do
+      before do
+        project.update!(mirror: true, mirror_user_id: user.id, import_url: url)
+      end
+
+      context 'when a setting changes' do
+        let(:params) { { mirror_trigger_builds: true } }
+
+        it 'audits the change' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(
+              name: 'pull_mirror_updated',
+              author: user,
+              scope: project,
+              target: project,
+              message: 'Changed pull mirror mirror_trigger_builds from false to true',
+              additional_details: { change: 'mirror_trigger_builds', from: false, to: true }
+            )
+          )
+
+          is_expected.to be_success
+        end
+      end
+
+      context 'when no setting changes' do
+        let(:params) { { mirror: true, mirror_trigger_builds: false } }
+
+        it 'does not audit' do
+          expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          is_expected.to be_success
+        end
+      end
+
+      context 'when the mirror is disabled' do
+        let(:params) { { mirror: false } }
+
+        it 'audits the deleted pull mirror' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(
+              name: 'pull_mirror_destroyed',
+              author: user,
+              scope: project,
+              target: project,
+              message: 'Deleted pull mirror from https://example.com',
+              additional_details: hash_including(url: 'https://example.com', mirror_user_id: user.id)
+            )
+          )
+
+          is_expected.to be_success
+        end
       end
     end
 
@@ -202,6 +286,12 @@ RSpec.describe Repositories::PullMirrors::UpdateService, feature_category: :sour
       it 'returns an error' do
         is_expected.to be_error
         expect(execute.message.full_messages).to include(/Import URL is blocked/)
+      end
+
+      it 'does not audit' do
+        expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+        is_expected.to be_error
       end
     end
 

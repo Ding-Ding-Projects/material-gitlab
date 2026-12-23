@@ -16,6 +16,14 @@ RSpec.describe VirtualRegistries::Cache::DestroyOrphanEntriesWorker, feature_cat
     expect(described_class.get_deduplicate_strategy).to eq(:none)
   end
 
+  describe '#perform' do
+    context 'when the model was removed with its table' do
+      it 'skips the job without error' do
+        expect { worker.perform('VirtualRegistries::Packages::Maven::Cache::Entry') }.not_to raise_error
+      end
+    end
+  end
+
   describe '#perform_work' do
     subject(:perform_work) { worker.perform_work(model.name) }
 

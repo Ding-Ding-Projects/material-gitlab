@@ -63,6 +63,7 @@ module Resolvers
           pipeline: [:user],
           kind: [:job_definition, :error_job_messages],
           retryable: [:job_definition, :error_job_messages],
+          expanded_environment_name: [{ project: [:project_feature] }],
           project: [{ project: [:route, { namespace: [:route] }] }],
           commit_path: [:pipeline, { project: { namespace: [:route] } }],
           ref_path: [{ project: [:route, { namespace: [:route] }] }],
@@ -70,9 +71,11 @@ module Resolvers
           play_path: [{ project: { namespace: [:route] } }],
           web_path: [{ project: { namespace: [:route] } }],
           tags: [:job_definition],
+          job_description: [:job_definition],
           trace: [{ project: [:namespace] }, :job_artifacts_trace],
           source: [:job_source],
-          [:trace, :html_summary] => [:trace_chunks]
+          [:trace, :html_summary] => [:trace_chunks],
+          [:user_permissions, :read_job_artifacts] => [:pipeline]
         }
       end
 

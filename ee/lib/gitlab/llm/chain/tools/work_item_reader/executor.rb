@@ -10,7 +10,6 @@ module Gitlab
 
             RESOURCE_NAME = 'work item'
             NAME = "WorkItemReader"
-            HUMAN_NAME = 'Work Item Search'
 
             PROVIDER_PROMPT_CLASSES = {
               ai_gateway: ::Gitlab::Llm::Chain::Tools::WorkItemReader::Prompts::Anthropic,
@@ -21,10 +20,6 @@ module Gitlab
               'url' => WorkItem.link_reference_pattern,
               'reference' => WorkItem.reference_pattern
             }.freeze
-
-            def use_ai_gateway_agent_prompt?
-              true
-            end
 
             def unit_primitive
               'work_item_reader'

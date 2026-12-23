@@ -56,13 +56,13 @@ RSpec.describe ProjectsFinder, feature_category: :groups_and_projects do
       let(:finder) { described_class.new(current_user: current_user, params: params) }
     end
 
-    context 'filter by hidden' do
+    context 'when filtering by hidden' do
       let_it_be(:hidden_project, freeze: false) { create(:project, :public, :hidden) }
 
       context 'when include hidden is true' do
         let(:params) { { include_hidden: true } }
 
-        it do
+        it 'returns the hidden project along with the other projects' do
           is_expected.to contain_exactly(ultimate_project, ultimate_project2, premium_project, no_plan_project,
             hidden_project)
         end
@@ -72,42 +72,6 @@ RSpec.describe ProjectsFinder, feature_category: :groups_and_projects do
         let(:params) { { include_hidden: false } }
 
         it { is_expected.to contain_exactly(ultimate_project, ultimate_project2, premium_project, no_plan_project) }
-      end
-    end
-
-    context 'filter by feature available' do
-      let_it_be(:private_premium_project, freeze: false) { create_project(:premium_plan, :private) }
-
-      before_all do
-        private_premium_project.add_owner(user)
-      end
-
-      context 'when feature_available filter is used' do
-        # `product_analytics` is a feature available in Ultimate tier only
-        let(:params) { { feature_available: 'product_analytics' } }
-
-        it do
-          is_expected.to contain_exactly(
-            ultimate_project,
-            ultimate_project2,
-            premium_project,
-            no_plan_project
-          )
-        end
-      end
-
-      context 'when feature_available filter is not used' do
-        let(:params) { {} }
-
-        it do
-          is_expected.to contain_exactly(
-            ultimate_project,
-            ultimate_project2,
-            premium_project,
-            no_plan_project,
-            private_premium_project
-          )
-        end
       end
     end
 

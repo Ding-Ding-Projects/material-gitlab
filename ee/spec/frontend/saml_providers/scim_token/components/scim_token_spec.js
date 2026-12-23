@@ -1,11 +1,11 @@
 import { merge, pickBy, isUndefined } from 'lodash-es';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import { GlLoadingIcon, GlModal } from '@gitlab/ui';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { createAlert } from '~/alert';
 import ScimToken from 'ee/saml_providers/scim_token/components/scim_token.vue';
 import InputCopyToggleVisibility from '~/vue_shared/components/input_copy_toggle_visibility/input_copy_toggle_visibility.vue';
@@ -18,6 +18,7 @@ let axiosMock;
 const defaultProvide = {
   initialEndpointUrl: undefined,
   generateTokenPath: '/groups/saml-test/-/scim_oauth',
+  samlProviderEnabled: true,
 };
 
 const mockApiResponse = {
@@ -44,7 +45,7 @@ const createComponent = (options = {}) => {
 };
 
 const findGenerateTokenButton = () =>
-  wrapper.findByRole('button', { name: ScimToken.i18n.generateTokenButtonText });
+  wrapper.findByRole('button', { name: 'Generate a SCIM token' });
 const findResetItButton = () => wrapper.findByRole('button', { name: 'reset it' });
 const resetAndConfirm = async () => {
   await findResetItButton().trigger('click');
@@ -100,25 +101,27 @@ const itShowsLoadingIconThenDisplaysInputs = () => {
     expectInputRenderedWithProps(tokenInput, {
       formInputGroupProps: { id: ScimToken.tokenInputId, class: 'gl-form-input-xl' },
       value: mockApiResponse.scim_token,
-      copyButtonTitle: ScimToken.i18n.copyToken,
+      copyButtonTitle: 'Copy SCIM token',
       showToggleVisibilityButton: true,
       showCopyButton: true,
       readonly: true,
-      label: ScimToken.i18n.tokenLabel,
+      label: 'Your SCIM token',
       labelFor: ScimToken.tokenInputId,
     });
 
     expect(
-      wrapper.findByText(ScimToken.i18n.tokenHasBeenGeneratedOrResetDescription).exists(),
+      wrapper
+        .findByText("Make sure you save this token — you won't be able to access it again.")
+        .exists(),
     ).toBe(true);
 
     expectInputRenderedWithProps(apiEndpointInput, {
       formInputGroupProps: { id: ScimToken.endpointUrlInputId, class: 'gl-form-input-xl' },
       value: mockApiResponse.scim_api_url,
-      copyButtonTitle: ScimToken.i18n.copyEndpointUrl,
+      copyButtonTitle: 'Copy SCIM API endpoint URL',
       showToggleVisibilityButton: false,
       readonly: true,
-      label: ScimToken.i18n.endpointUrlLabel,
+      label: 'SCIM API endpoint URL',
       labelFor: ScimToken.endpointUrlInputId,
     });
   });
@@ -145,17 +148,54 @@ afterEach(() => {
   axiosMock.restore();
 });
 
+describe('when the SAML provider is not enabled', () => {
+  describe('and no token has been generated', () => {
+    beforeEach(() => {
+      createComponent({ provide: { samlProviderEnabled: false } });
+    });
+
+    it('shows an explanatory message instead of the token controls', () => {
+      expect(wrapper.findByTestId('saml-provider-disabled-no-token-message').text()).toBe(
+        'SCIM provisioning requires SAML to be enabled. Enable SAML to generate a SCIM token.',
+      );
+      expect(findGenerateTokenButton().exists()).toBe(false);
+    });
+  });
+
+  describe('and a token already exists', () => {
+    const initialEndpointUrl = 'https://foo.bar/api/scim/v2/groups/saml-test';
+
+    beforeEach(() => {
+      createComponent({ provide: { samlProviderEnabled: false, initialEndpointUrl } });
+    });
+
+    it('still shows the existing token, with a warning that SAML is disabled', () => {
+      expect(wrapper.findByTestId('saml-provider-disabled-with-token-alert').text()).toBe(
+        'SAML is disabled. The SCIM token below is still active, and you can reset it without re-enabling SAML.',
+      );
+      expect(wrapper.findByTestId('content-container').exists()).toBe(true);
+      expect(wrapper.findByTestId('saml-provider-disabled-no-token-message').exists()).toBe(false);
+    });
+  });
+});
+
 describe('when token has not been generated', () => {
   beforeEach(() => {
     createComponent();
   });
 
   it('displays message and button to generate token', () => {
-    expect(wrapper.findByText(ScimToken.i18n.tokenHasNotBeenGeneratedMessage).exists()).toBe(true);
+    expect(
+      wrapper
+        .findByText(
+          'Generate a SCIM token to set up your System for Cross-Domain Identity Management.',
+        )
+        .exists(),
+    ).toBe(true);
     expect(findGenerateTokenButton().exists()).toBe(true);
   });
 
-  describe(`when \`${ScimToken.i18n.generateTokenButtonText}\` button is clicked`, () => {
+  describe('when `Generate a SCIM token` button is clicked', () => {
     describe('when API request is successful', () => {
       beforeEach(async () => {
         axiosMock.onPost(defaultProvide.generateTokenPath).reply(HTTP_STATUS_OK, mockApiResponse);
@@ -173,7 +213,9 @@ describe('when token has not been generated', () => {
         await findGenerateTokenButton().trigger('click');
       });
 
-      itShowsLoadingIconThenCallsCreateAlert(ScimToken.i18n.generateTokenErrorMessage);
+      itShowsLoadingIconThenCallsCreateAlert(
+        'An error occurred generating your SCIM token. Please try again.',
+      );
     });
   });
 });
@@ -212,17 +254,17 @@ describe('when token has been generated but needs to be reset', () => {
       showToggleVisibilityButton: false,
       showCopyButton: false,
       readonly: true,
-      label: ScimToken.i18n.tokenLabel,
+      label: 'Your SCIM token',
       labelFor: ScimToken.tokenInputId,
     });
 
     expectInputRenderedWithProps(apiEndpointInput, {
       formInputGroupProps: { id: ScimToken.endpointUrlInputId, class: 'gl-form-input-xl' },
       value: initialEndpointUrl,
-      copyButtonTitle: ScimToken.i18n.copyEndpointUrl,
+      copyButtonTitle: 'Copy SCIM API endpoint URL',
       showToggleVisibilityButton: false,
       readonly: true,
-      label: ScimToken.i18n.endpointUrlLabel,
+      label: 'SCIM API endpoint URL',
       labelFor: ScimToken.endpointUrlInputId,
     });
   });
@@ -245,7 +287,9 @@ describe('when token has been generated but needs to be reset', () => {
         resetAndConfirm();
       });
 
-      itShowsLoadingIconThenCallsCreateAlert(ScimToken.i18n.resetTokenErrorMessage);
+      itShowsLoadingIconThenCallsCreateAlert(
+        'An error occurred resetting your SCIM token. Please try again.',
+      );
     });
   });
 });

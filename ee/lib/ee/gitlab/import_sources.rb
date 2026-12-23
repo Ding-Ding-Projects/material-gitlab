@@ -28,6 +28,11 @@ module EE
       def project_template_importers
         (super + EE_PROJECT_TEMPLATE_IMPORTERS).freeze
       end
+
+      override :pull_mirror?
+      def pull_mirror?(project)
+        project.mirror?
+      end
     end
   end
 end

@@ -109,7 +109,7 @@ RSpec.shared_examples 'existing issuable with scoped labels' do
         end
       end
 
-      context 'when using label_ids parameter' do
+      context 'when using labels parameter' do
         it 'adds only last selected exclusive scoped label' do
           create(:label_link, label: label1, target: issuable)
           create(:label_link, label: label2, target: issuable)

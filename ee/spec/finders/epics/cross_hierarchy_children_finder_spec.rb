@@ -77,7 +77,7 @@ RSpec.describe Epics::CrossHierarchyChildrenFinder, feature_category: :portfolio
       end
 
       context 'when user has reporter access to parent epic group' do
-        before do
+        before_all do
           ancestor.add_reporter(search_user)
           group.add_reporter(search_user)
         end
@@ -118,7 +118,7 @@ RSpec.describe Epics::CrossHierarchyChildrenFinder, feature_category: :portfolio
           end
 
           context 'when user is member of private top level group' do
-            before do
+            before_all do
               other_ancestor.add_developer(search_user)
             end
 
@@ -136,7 +136,7 @@ RSpec.describe Epics::CrossHierarchyChildrenFinder, feature_category: :portfolio
           end
 
           context 'when user is member of private base group' do
-            before do
+            before_all do
               other_group.add_developer(search_user)
             end
 
@@ -153,7 +153,7 @@ RSpec.describe Epics::CrossHierarchyChildrenFinder, feature_category: :portfolio
           end
 
           context 'when user is member of private other_subgroup' do
-            before do
+            before_all do
               other_subgroup.add_developer(search_user)
             end
 
@@ -174,7 +174,7 @@ RSpec.describe Epics::CrossHierarchyChildrenFinder, feature_category: :portfolio
             let_it_be(:subproject) { create(:project, :private, group: other_subgroup) }
 
             context 'when user is member of top level group project' do
-              before do
+              before_all do
                 ancestor_project.add_developer(search_user)
               end
 
@@ -190,7 +190,7 @@ RSpec.describe Epics::CrossHierarchyChildrenFinder, feature_category: :portfolio
             end
 
             context 'when user is member of a base group project' do
-              before do
+              before_all do
                 base_project.add_developer(search_user)
               end
 
@@ -207,7 +207,7 @@ RSpec.describe Epics::CrossHierarchyChildrenFinder, feature_category: :portfolio
             end
 
             context 'when user is member of the other_subgroup project' do
-              before do
+              before_all do
                 subproject.add_developer(search_user)
               end
 
@@ -226,11 +226,7 @@ RSpec.describe Epics::CrossHierarchyChildrenFinder, feature_category: :portfolio
           end
 
           context 'with shared groups' do
-            let_it_be(:shared_group) { create(:group) }
-
-            before do
-              shared_group.add_developer(search_user)
-            end
+            let_it_be(:shared_group) { create(:group, developers: search_user) }
 
             context 'when user is member of a group shared with the top level group' do
               let_it_be(:group_group_link) do

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PackageMetadata::AffectedPackage, type: :model, feature_category: :software_composition_analysis do
+RSpec.describe PackageMetadata::AffectedPackage, feature_category: :software_composition_analysis do
   using RSpec::Parameterized::TableSyntax
 
   subject(:advisory) { build(:pm_affected_package) }
@@ -16,7 +16,7 @@ RSpec.describe PackageMetadata::AffectedPackage, type: :model, feature_category:
 
     describe 'length validation' do
       where(:attribute, :max_length) do
-        :affected_range | 512
+        :affected_range | 1024
         :solution | 2048
       end
 
@@ -95,11 +95,11 @@ RSpec.describe PackageMetadata::AffectedPackage, type: :model, feature_category:
         ref(:valid_number) | ref(:valid_tags) | ref(:valid_sha) | ref(:valid_timestamp) | 32                       | true
         ref(:valid_number) | ref(:valid_tags) | ref(:valid_sha) | ref(:valid_timestamp) | 33                       | false
         ref(:valid_number) | ['']             | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | true
-        ref(:valid_number) | [('a' * 32)]     | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | true
+        ref(:valid_number) | ['a' * 32]       | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | true
         ref(:valid_number) | []               | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | true
         ref(:valid_number) | (['a'] * 16)     | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | true
         ref(:valid_number) | (['a'] * 17)     | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | false
-        ref(:valid_number) | [('a' * 33)]     | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | false
+        ref(:valid_number) | ['a' * 33]       | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | false
         ''                 | ref(:valid_tags) | ref(:valid_sha) | ref(:valid_timestamp) | ref(:valid_num_versions) | false
         ref(:valid_number) | ref(:valid_tags) | ('a' * 4)       | ref(:valid_timestamp) | ref(:valid_num_versions) | false
         ref(:valid_number) | ref(:valid_tags) | ('a' * 41)      | ref(:valid_timestamp) | ref(:valid_num_versions) | false
@@ -175,6 +175,14 @@ RSpec.describe PackageMetadata::AffectedPackage, type: :model, feature_category:
       it { is_expected.to eq('Unfortunately, there is no solution available yet.') }
     end
 
+    context 'with NULL fixed versions' do
+      let(:affected_package) do
+        build(:pm_affected_package, solution: nil, fixed_versions: nil)
+      end
+
+      it { is_expected.to eq('Unfortunately, there is no solution available yet.') }
+    end
+
     context 'with fixed versions' do
       let(:fixed_version) { '1.2.3' }
       let(:affected_package) do
@@ -182,6 +190,15 @@ RSpec.describe PackageMetadata::AffectedPackage, type: :model, feature_category:
       end
 
       it { is_expected.to match(/Upgrade to version #{fixed_version} or above/) }
+    end
+  end
+
+  describe '.for_advisories' do
+    let_it_be(:affected_package) { create(:pm_affected_package) }
+    let_it_be(:other_affected_package) { create(:pm_affected_package) }
+
+    it 'returns the affected packages of the given advisories' do
+      expect(described_class.for_advisories([affected_package.pm_advisory_id])).to contain_exactly(affected_package)
     end
   end
 end

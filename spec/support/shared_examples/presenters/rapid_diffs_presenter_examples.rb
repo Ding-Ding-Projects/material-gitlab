@@ -3,7 +3,7 @@
 RSpec.shared_examples 'rapid diffs presenter base diffs_resource' do |include_stats: false|
   describe '#diffs_resource' do
     let(:diffs) { instance_double(Gitlab::Diff::FileCollection::Base) }
-    let(:expected_diff_options) { diff_options.merge(include_stats: include_stats) }
+    let(:expected_diff_options) { diff_options.merge(include_stats: include_stats, collapse_deleted_files: true) }
 
     it 'calls diffs on the resource with merged options' do
       expect(resource).to receive(:diffs).with(expected_diff_options).and_return(diffs)
@@ -34,6 +34,18 @@ RSpec.shared_examples 'rapid diffs presenter base diffs_resource' do |include_st
       it 'returns nil' do
         expect(presenter.linked_file).to be_nil
       end
+
+      it 'does not collapse the linked file for being deleted' do
+        expect(resource).to receive(:diffs).with(hash_excluding(:collapse_deleted_files)).and_return(diff_files)
+
+        presenter.linked_file
+      end
+
+      it 'looks the file up once' do
+        expect(resource).to receive(:diffs).once.and_return(diff_files)
+
+        2.times { presenter.linked_file }
+      end
     end
   end
 
@@ -44,18 +56,8 @@ RSpec.shared_examples 'rapid diffs presenter base diffs_resource' do |include_st
       allow(presenter).to receive(:diffs_slice).and_return(diff_files)
     end
 
-    it 'returns the diffs slice' do
+    it 'returns the diffs slice, which the offset has already capped' do
       expect(presenter.diff_collection).to eq(diff_files)
-    end
-
-    context 'when the user views diffs file by file' do
-      before do
-        allow(current_user).to receive(:view_diffs_file_by_file).and_return(true)
-      end
-
-      it 'returns only the first diff file' do
-        expect(presenter.diff_collection).to eq(diff_files.first(1))
-      end
     end
   end
 end
@@ -149,7 +151,8 @@ RSpec.shared_examples 'rapid diffs presenter diffs methods' do |sorted:|
       let(:options) { { offset_index: 10 } }
 
       it 'passes options to diffs_for_streaming' do
-        expect(resource).to receive(:diffs_for_streaming).with(options).and_return(streaming_diffs)
+        expect(resource).to receive(:diffs_for_streaming)
+          .with(options.merge(collapse_deleted_files: true)).and_return(streaming_diffs)
 
         presenter.diff_files_for_streaming(options)
       end

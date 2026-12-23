@@ -2,13 +2,13 @@
 <script>
 import { GlButton, GlLoadingIcon } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState, mapGetters } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { getDatesInRange, toISODateFormat } from '~/lib/utils/datetime_utility';
 import { __ } from '~/locale';
 import RefSelector from '~/vue_shared/components/ref/components/ref_selector.vue';
 import { REF_TYPE_BRANCHES, REF_TYPE_TAGS } from '~/vue_shared/components/ref/constants';
+import { useContributors } from '../stores';
 import { xAxisLabelFormatter } from '../utils';
 import { MASTER_CHART_HEIGHT } from '../constants';
 import ContributorAreaChart from './contributor_area_chart.vue';
@@ -17,11 +17,9 @@ import IndividualChart from './individual_chart.vue';
 const GRAPHS_PATH_REGEX = /^(.*?)\/-\/graphs/g;
 
 export default {
-  // eslint-disable-next-line @gitlab/require-i18n-strings
-  name: 'Contributors',
+  name: 'ContributorsChart',
   MASTER_CHART_HEIGHT,
   i18n: {
-    history: __('History'),
     refSelectorTranslations: {
       dropdownHeader: __('Switch branch/tag'),
       searchPlaceholder: __('Search branches and tags'),
@@ -61,8 +59,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(['loading']),
-    ...mapGetters(['showChart', 'parsedData']),
+    ...mapState(useContributors, ['loading', 'showChart', 'parsedData']),
     masterChartData() {
       const data = {};
       this.xAxisRange.forEach((date) => {
@@ -150,7 +147,7 @@ export default {
     this.fetchChartData(this.endpoint);
   },
   methods: {
-    ...mapActions(['fetchChartData']),
+    ...mapActions(useContributors, ['fetchChartData']),
     getCommonChartOptions(isMasterChart) {
       return {
         xAxis: {
@@ -211,9 +208,7 @@ export default {
             @input="visitBranch"
           />
         </div>
-        <gl-button :href="commitsPath" data-testid="history-button"
-          >{{ $options.i18n.history }}
-        </gl-button>
+        <gl-button :href="commitsPath" data-testid="history-button">{{ __('History') }}</gl-button>
       </div>
 
       <h4 class="gl-mb-2 gl-mt-5">

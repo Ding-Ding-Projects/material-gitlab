@@ -8,8 +8,12 @@ available_for:
   - granular_access_token
 permissions:
   - delete_work_item
+  - delete_work_item_decision
+  - delete_work_item_link
   - delete_epic
   - delete_epic_award_emoji
+  - delete_epic_board
+  - delete_epic_board_list
   - delete_epic_issue
   - delete_epic_link
   - delete_epic_note
@@ -36,3 +40,4 @@ permissions:
   - delete_snippet_note
   - delete_snippet_note_award_emoji
   - delete_wiki_page_meta_note
+  - delete_work_item_lifecycle

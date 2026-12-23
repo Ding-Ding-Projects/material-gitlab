@@ -43,6 +43,21 @@ RSpec.describe BranchRules::ExternalStatusChecks::CreateService, feature_categor
     end
   end
 
+  context 'when the external status check service raises an access denied error' do
+    before do
+      allow_next_instance_of(::ExternalStatusChecks::CreateService) do |service|
+        allow(service).to receive(:execute).and_raise(Gitlab::Access::AccessDeniedError)
+      end
+    end
+
+    it 'returns an access denied error response', :aggregate_failures do
+      expect(execute).to be_error
+      expect(execute.reason).to eq(:access_denied)
+      expect(execute.message).to eq(s_('BranchRules|Failed to create external status check'))
+      expect(execute.payload[:errors]).to contain_exactly('Not allowed')
+    end
+  end
+
   context 'when the given branch rule is an invalid type' do
     let(:branch_rule) { create(:protected_branch) }
 
@@ -64,10 +79,12 @@ RSpec.describe BranchRules::ExternalStatusChecks::CreateService, feature_categor
     let(:protected_branch) { nil }
 
     it 'responds with the expected errors' do
-      expect(execute.error?).to be true
       expect { execute }.not_to change { MergeRequests::ExternalStatusCheck.count }
-      expect(execute.message).to eq('All protected branch rules cannot configure external status checks')
-      expect(execute.payload[:errors]).to contain_exactly('All protected branches not allowed')
+      expect(execute.error?).to be true
+      expect(execute.message).to eq(s_('BranchRules|Cannot configure external status checks with this rule type.'))
+      expect(execute.payload[:errors]).to contain_exactly(
+        s_('BranchRules|Cannot configure external status checks with this rule type.')
+      )
     end
   end
 end

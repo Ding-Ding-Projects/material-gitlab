@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe DependencyListSerializer do
-  let_it_be(:project) { create(:project, :repository, :private) }
+  let_it_be(:project) { create(:project, :private) }
   let_it_be(:user) { create(:user) }
 
   let(:dependencies) { [build_stubbed(:sbom_occurrence, :with_vulnerabilities, :mit)] }

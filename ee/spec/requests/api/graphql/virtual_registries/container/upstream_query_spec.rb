@@ -90,6 +90,35 @@ RSpec.describe 'Querying a container virtual registry', :aggregate_failures, fea
           expect(registry_upstreams[0]['position']).to be 1
           expect(registry_upstreams[0]['registry']).to include('name' => registry.name)
         end
+
+        context 'with a fine-grained personal access token' do
+          let(:user) { current_user }
+          let(:boundary_object) { group }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL',
+            [:read_container_virtual_registry_upstream, :read_container_virtual_registry_upstream_cache_entry]
+
+          context 'when the token can read virtual registries' do
+            let(:pat) do
+              create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+                permissions: %w[read_virtual_registry])
+            end
+
+            it 'returns the upstream with its registries and cache entries' do
+              request
+
+              upstream_data = graphql_data['virtualRegistriesContainerUpstream']
+
+              expect_graphql_errors_to_be_empty
+              expect(upstream_data['registryUpstreams'].map { |row| row.dig('registry', 'name') })
+                .to contain_exactly(registry.name)
+              expect(upstream_data['cacheEntries']['count']).to eq(2)
+              expect(upstream_data['cacheEntries']['nodes'].pluck('id'))
+                .to match_array(cache_entries.map(&:generate_id))
+            end
+          end
+        end
       end
 
       it 'returns cache entries and count' do

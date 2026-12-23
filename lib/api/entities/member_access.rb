@@ -3,11 +3,12 @@
 module API
   module Entities
     class MemberAccess < Grape::Entity
-      expose :access_level
-      expose :notification_level do |member, options|
-        if member.notification_setting
-          ::NotificationSetting.levels[member.notification_setting.level]
-        end
+      expose :access_level, documentation: { type: 'String', desc: 'Access level of the current user.' }
+      expose :notification_level,
+        documentation: {
+          type: 'Integer', nullable: true, desc: 'Notification level of the current user.'
+        } do |member, _options|
+        ::NotificationSetting.levels[member.notification_setting.level] if member.notification_setting
       end
     end
   end

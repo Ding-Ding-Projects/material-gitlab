@@ -90,6 +90,42 @@ RSpec.describe Sbom::Ingestion::Tasks::UpdateSecurityPolicyDismissals, feature_c
           .and change { policy_dismissal_2.license_occurrence_uuids }.from([]).to([occurrence_map_2_uuid])
       end
 
+      it 'does not mark occurrences covered only by open dismissals as changed' do
+        update_security_policy_dismissals
+
+        expect(occurrence_maps.map(&:policy_dismissal_changed)).to all(be(false))
+      end
+
+      context 'when a preserved policy dismissal covers an occurrence' do
+        let(:license_occurrence_uuids) { [] }
+
+        let!(:preserved_policy_dismissal) do
+          create(:policy_dismissal, :preserved,
+            project: project,
+            merge_request: merge_request,
+            licenses: { mit_license => [component_1] },
+            license_occurrence_uuids: license_occurrence_uuids)
+        end
+
+        it 'marks only the newly covered occurrence as changed' do
+          update_security_policy_dismissals
+
+          expect(occurrence_map_1.policy_dismissal_changed).to be(true)
+          expect(occurrence_map_2.policy_dismissal_changed).to be(false)
+          expect(occurrence_map_3.policy_dismissal_changed).to be(false)
+        end
+
+        context 'when the dismissal already covers the occurrence' do
+          let(:license_occurrence_uuids) { [occurrence_map_1_uuid] }
+
+          it 'does not mark the occurrence as changed' do
+            update_security_policy_dismissals
+
+            expect(occurrence_maps.map(&:policy_dismissal_changed)).to all(be(false))
+          end
+        end
+      end
+
       context 'when the same policy dismissal matches multiple occurrence_maps' do
         let_it_be(:bsd_license) { 'BSD-2-Clause' }
         let_it_be(:component_3) { 'nokogiri' }

@@ -30,26 +30,39 @@ describe('edit_form_data_utils', () => {
       });
     });
 
-    it('overrides branch_name with forkBranchName when provided', () => {
-      formData.append('branch_name', 'original-branch');
-      const result = prepareEditFormData(formData, {
-        ...params,
-        forkBranchName: 'fork-branch',
+    describe('when forkBranchName is provided', () => {
+      let result;
+
+      beforeEach(() => {
+        formData.append('branch_name', 'original-branch');
+
+        result = prepareEditFormData(formData, {
+          ...params,
+          forkBranchName: 'fork-branch',
+        });
       });
 
-      expect(result).toEqual({
-        file: params.fileContent,
-        file_path: params.filePath,
-        last_commit_sha: params.lastCommitSha,
-        from_merge_request_iid: params.fromMergeRequestIid,
-        branch_name: 'fork-branch',
+      it('overrides branch_name with forkBranchName', () => {
+        expect(result).toEqual({
+          file: params.fileContent,
+          file_path: params.filePath,
+          last_commit_sha: params.lastCommitSha,
+          from_merge_request_iid: params.fromMergeRequestIid,
+          branch_name: 'fork-branch',
+        });
       });
     });
 
-    it('does not add branch_name when forkBranchName is not provided', () => {
-      const result = prepareEditFormData(formData, params);
+    describe('when forkBranchName is not provided', () => {
+      let result;
 
-      expect(result.branch_name).toBeUndefined();
+      beforeEach(() => {
+        result = prepareEditFormData(formData, params);
+      });
+
+      it('does not add branch_name', () => {
+        expect(result.branch_name).toBeUndefined();
+      });
     });
   });
 
@@ -100,64 +113,111 @@ describe('edit_form_data_utils', () => {
   });
 
   describe('prepareDataForApiEdit', () => {
-    it('returns branch and commit_message when branch_name is not provided', () => {
-      const originalFormData = {
-        original_branch: 'main',
-        commit_message: 'Update file content',
-      };
+    describe('when branch_name is not provided', () => {
+      let result;
 
-      const result = prepareDataForApiEdit(originalFormData);
+      beforeEach(() => {
+        const originalFormData = {
+          original_branch: 'main',
+          commit_message: 'Update file content',
+        };
 
-      expect(result).toEqual({
-        branch: 'main',
-        commit_message: 'Update file content',
+        result = prepareDataForApiEdit(originalFormData);
+      });
+
+      it('returns branch and commit_message', () => {
+        expect(result).toEqual({
+          branch: 'main',
+          commit_message: 'Update file content',
+        });
       });
     });
 
-    it('returns branch and commit_message when branch_name equals original_branch', () => {
-      const originalFormData = {
-        branch_name: 'main',
-        original_branch: 'main',
-        commit_message: 'Update file content',
-      };
+    describe('when branch_name equals original_branch', () => {
+      let result;
 
-      const result = prepareDataForApiEdit(originalFormData);
+      beforeEach(() => {
+        const originalFormData = {
+          branch_name: 'main',
+          original_branch: 'main',
+          commit_message: 'Update file content',
+        };
 
-      expect(result).toEqual({
-        branch: 'main',
-        commit_message: 'Update file content',
+        result = prepareDataForApiEdit(originalFormData);
+      });
+
+      it('returns branch and commit_message', () => {
+        expect(result).toEqual({
+          branch: 'main',
+          commit_message: 'Update file content',
+        });
       });
     });
 
-    it('includes start_branch when creating a new branch', () => {
-      const originalFormData = {
-        branch_name: 'feature-branch',
-        original_branch: 'main',
-        commit_message: 'Add new feature',
-      };
+    describe('when creating a new branch', () => {
+      let result;
 
-      const result = prepareDataForApiEdit(originalFormData);
+      beforeEach(() => {
+        const originalFormData = {
+          branch_name: 'feature-branch',
+          original_branch: 'main',
+          commit_message: 'Add new feature',
+        };
 
-      expect(result).toEqual({
-        branch: 'feature-branch',
-        commit_message: 'Add new feature',
-        start_branch: 'main',
+        result = prepareDataForApiEdit(originalFormData);
+      });
+
+      it('includes start_branch', () => {
+        expect(result).toEqual({
+          branch: 'feature-branch',
+          commit_message: 'Add new feature',
+          start_branch: 'main',
+        });
       });
     });
 
-    it('uses branch_name over original_branch when both are provided', () => {
-      const originalFormData = {
-        branch_name: 'develop',
-        original_branch: 'main',
-        commit_message: 'Merge changes',
-      };
+    describe('when creating a new branch from a commit SHA', () => {
+      let sha;
+      let result;
 
-      const result = prepareDataForApiEdit(originalFormData);
+      beforeEach(() => {
+        sha = 'b83d6e391c22777fca1ed3012fce84f633d7fed0';
 
-      expect(result).toEqual({
-        branch: 'develop',
-        commit_message: 'Merge changes',
-        start_branch: 'main',
+        result = prepareDataForApiEdit({
+          branch_name: 'feature-branch',
+          original_branch: sha,
+          commit_message: 'Add new feature',
+        });
+      });
+
+      it('includes start_sha', () => {
+        expect(result).toEqual({
+          branch: 'feature-branch',
+          commit_message: 'Add new feature',
+          start_sha: sha,
+        });
+      });
+    });
+
+    describe('when both branch_name and original_branch are provided', () => {
+      let result;
+
+      beforeEach(() => {
+        const originalFormData = {
+          branch_name: 'develop',
+          original_branch: 'main',
+          commit_message: 'Merge changes',
+        };
+
+        result = prepareDataForApiEdit(originalFormData);
+      });
+
+      it('uses branch_name over original_branch', () => {
+        expect(result).toEqual({
+          branch: 'develop',
+          commit_message: 'Merge changes',
+          start_branch: 'main',
+        });
       });
     });
 

@@ -5,8 +5,6 @@ module Ci
     module Resources
       module Components
         class LastUsage < ::ApplicationRecord
-          include EachBatch
-
           self.table_name = 'catalog_resource_component_last_usages'
           self.primary_key = :id
 

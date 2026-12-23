@@ -173,29 +173,39 @@ describe('ErrorDetails', () => {
     const initTime = 300000;
     const endTime = initTime + 10000;
 
-    it('when before timeout, still shows loading', async () => {
-      jest
-        .spyOn(Date, 'now')
-        .mockReturnValueOnce(initTime)
-        .mockReturnValueOnce(endTime - 1);
+    describe('when before timeout', () => {
+      beforeEach(async () => {
+        jest
+          .spyOn(Date, 'now')
+          .mockReturnValueOnce(initTime)
+          .mockReturnValueOnce(endTime - 1);
 
-      await createComponent({ getErrorDetailsQueryHandler: jest.fn().mockRejectedValue({}) });
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
-      expect(createAlert).toHaveBeenCalledTimes(1);
+        await createComponent({ getErrorDetailsQueryHandler: jest.fn().mockRejectedValue({}) });
+      });
+
+      it('still shows loading', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+        expect(createAlert).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('when timeout is hit and no apollo result, stops loading and shows alert', async () => {
-      jest
-        .spyOn(Date, 'now')
-        .mockReturnValueOnce(initTime)
-        .mockReturnValueOnce(endTime + 1);
-      await createComponent({ getErrorDetailsQueryHandler: jest.fn().mockRejectedValue({}) });
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
-      expect(wrapper.findComponent(GlLink).exists()).toBe(false);
-      expect(createAlert).toHaveBeenCalledTimes(2);
-      expect(createAlert).toHaveBeenLastCalledWith({
-        message: 'Could not connect to Sentry. Refresh the page to try again.',
-        variant: VARIANT_WARNING,
+    describe('when timeout is hit and no apollo result', () => {
+      beforeEach(async () => {
+        jest
+          .spyOn(Date, 'now')
+          .mockReturnValueOnce(initTime)
+          .mockReturnValueOnce(endTime + 1);
+        await createComponent({ getErrorDetailsQueryHandler: jest.fn().mockRejectedValue({}) });
+      });
+
+      it('stops loading and shows alert', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+        expect(wrapper.findComponent(GlLink).exists()).toBe(false);
+        expect(createAlert).toHaveBeenCalledTimes(2);
+        expect(createAlert).toHaveBeenLastCalledWith({
+          message: 'Could not connect to Sentry. Refresh the page to try again.',
+          variant: VARIANT_WARNING,
+        });
       });
     });
   });
@@ -245,12 +255,17 @@ describe('ErrorDetails', () => {
         },
       );
 
-      it('should fallback for ERROR severityLevelVariant when severityLevel is unknown', async () => {
-        const detailedError = { tags: { level: 'someNewErrorLevel', logger: null } };
-        await createComponent({ detailedError });
-        expect(wrapper.findComponent(GlBadge).props('variant')).toEqual(
-          severityLevelVariant[severityLevel.ERROR],
-        );
+      describe('when severityLevel is unknown', () => {
+        beforeEach(async () => {
+          const detailedError = { tags: { level: 'someNewErrorLevel', logger: null } };
+          await createComponent({ detailedError });
+        });
+
+        it('should fallback for ERROR severityLevelVariant', () => {
+          expect(wrapper.findComponent(GlBadge).props('variant')).toEqual(
+            severityLevelVariant[severityLevel.ERROR],
+          );
+        });
       });
     });
 
@@ -356,18 +371,28 @@ describe('ErrorDetails', () => {
           expect(findUpdateResolveStatusButton().text()).toBe('Resolve');
         });
 
-        it('marks error as ignored when ignore button is clicked', () => {
-          findUpdateIgnoreStatusButton().vm.$emit('click');
-          expect(actions.updateIgnoreStatus.mock.calls[0][1]).toEqual(
-            expect.objectContaining({ status: errorStatus.IGNORED }),
-          );
+        describe('when ignore button is clicked', () => {
+          beforeEach(() => {
+            findUpdateIgnoreStatusButton().vm.$emit('click');
+          });
+
+          it('marks error as ignored', () => {
+            expect(actions.updateIgnoreStatus.mock.calls[0][1]).toEqual(
+              expect.objectContaining({ status: errorStatus.IGNORED }),
+            );
+          });
         });
 
-        it('marks error as resolved when resolve button is clicked', () => {
-          findUpdateResolveStatusButton().vm.$emit('click');
-          expect(actions.updateResolveStatus.mock.calls[0][1]).toEqual(
-            expect.objectContaining({ status: errorStatus.RESOLVED }),
-          );
+        describe('when resolve button is clicked', () => {
+          beforeEach(() => {
+            findUpdateResolveStatusButton().vm.$emit('click');
+          });
+
+          it('marks error as resolved', () => {
+            expect(actions.updateResolveStatus.mock.calls[0][1]).toEqual(
+              expect.objectContaining({ status: errorStatus.RESOLVED }),
+            );
+          });
         });
       });
 
@@ -383,18 +408,28 @@ describe('ErrorDetails', () => {
           expect(findUpdateResolveStatusButton().text()).toBe('Resolve');
         });
 
-        it('marks error as unresolved when ignore button is clicked', () => {
-          findUpdateIgnoreStatusButton().vm.$emit('click');
-          expect(actions.updateIgnoreStatus.mock.calls[0][1]).toEqual(
-            expect.objectContaining({ status: errorStatus.UNRESOLVED }),
-          );
+        describe('when ignore button is clicked', () => {
+          beforeEach(() => {
+            findUpdateIgnoreStatusButton().vm.$emit('click');
+          });
+
+          it('marks error as unresolved', () => {
+            expect(actions.updateIgnoreStatus.mock.calls[0][1]).toEqual(
+              expect.objectContaining({ status: errorStatus.UNRESOLVED }),
+            );
+          });
         });
 
-        it('marks error as resolved when resolve button is clicked', () => {
-          findUpdateResolveStatusButton().vm.$emit('click');
-          expect(actions.updateResolveStatus.mock.calls[0][1]).toEqual(
-            expect.objectContaining({ status: errorStatus.RESOLVED }),
-          );
+        describe('when resolve button is clicked', () => {
+          beforeEach(() => {
+            findUpdateResolveStatusButton().vm.$emit('click');
+          });
+
+          it('marks error as resolved', () => {
+            expect(actions.updateResolveStatus.mock.calls[0][1]).toEqual(
+              expect.objectContaining({ status: errorStatus.RESOLVED }),
+            );
+          });
         });
       });
 
@@ -410,18 +445,28 @@ describe('ErrorDetails', () => {
           expect(findUpdateResolveStatusButton().text()).toBe('Unresolve');
         });
 
-        it('marks error as ignored when ignore button is clicked', () => {
-          findUpdateIgnoreStatusButton().vm.$emit('click');
-          expect(actions.updateIgnoreStatus.mock.calls[0][1]).toEqual(
-            expect.objectContaining({ status: errorStatus.IGNORED }),
-          );
+        describe('when ignore button is clicked', () => {
+          beforeEach(() => {
+            findUpdateIgnoreStatusButton().vm.$emit('click');
+          });
+
+          it('marks error as ignored', () => {
+            expect(actions.updateIgnoreStatus.mock.calls[0][1]).toEqual(
+              expect.objectContaining({ status: errorStatus.IGNORED }),
+            );
+          });
         });
 
-        it('marks error as unresolved when unresolve button is clicked', () => {
-          findUpdateResolveStatusButton().vm.$emit('click');
-          expect(actions.updateResolveStatus.mock.calls[0][1]).toEqual(
-            expect.objectContaining({ status: errorStatus.UNRESOLVED }),
-          );
+        describe('when unresolve button is clicked', () => {
+          beforeEach(() => {
+            findUpdateResolveStatusButton().vm.$emit('click');
+          });
+
+          it('marks error as unresolved', () => {
+            expect(actions.updateResolveStatus.mock.calls[0][1]).toEqual(
+              expect.objectContaining({ status: errorStatus.UNRESOLVED }),
+            );
+          });
         });
 
         it('should show alert with closed issueId', async () => {

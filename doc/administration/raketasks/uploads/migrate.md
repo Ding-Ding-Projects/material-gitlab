@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Uploads migrate Rake tasks
 ---
 
@@ -22,7 +22,7 @@ There is a Rake task for migrating uploads between different storage types.
 After [configuring the object storage](../../uploads.md#using-object-storage) for uploads
 to GitLab, use this task to migrate existing uploads from the local storage to the remote storage.
 
-All of the processing is done in a background worker and requires **no downtime**.
+All of the processing is done in a background worker and requires no downtime.
 
 Read more about using [object storage with GitLab](../../object_storage.md).
 
@@ -175,12 +175,12 @@ If you need to disable [object storage](../../object_storage.md) for any reason,
 migrate your data out of object storage and back into your local storage.
 
 > [!warning]
-> **Extended downtime is required** so no new files are created in object storage during
+> Extended downtime is required so no new files are created in object storage during
 > the migration. A configuration setting to allow migrating
 > from object storage to local files with only a brief moment of downtime for configuration changes
 > is tracked [in this issue](https://gitlab.com/gitlab-org/gitlab/-/issues/30979).
 >
-> **Additionally,** in Cloud Native GitLab, it is generally unsafe to migrate data to local storage because it is ephemeral and not shared with all GitLab Rails application containers.
+> Additionally, in Cloud Native GitLab, it is generally unsafe to migrate data to local storage because it is ephemeral and not shared with all GitLab Rails application containers.
 
 ### All-in-one Rake task
 

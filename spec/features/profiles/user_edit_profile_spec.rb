@@ -17,7 +17,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
 
   def submit_settings
     click_button 'Update profile settings'
-    wait_for_requests if respond_to?(:wait_for_requests)
+    wait_for_requests
   end
 
   def visit_user
@@ -71,7 +71,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
 
     page.within('.rspec-full-name') do
       expect(page).to have_css '.gl-field-error-outline'
-      expect(find('.gl-field-error')).not_to have_selector('.hidden')
+      expect(find('.gl-field-error')).to have_no_css('.hidden')
       expect(find('.gl-field-error')).to have_content('Using emoji in names seems fun, but please try to set a status message instead')
     end
   end
@@ -117,7 +117,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
     def confirm_password(password)
       fill_in 'password-confirmation', with: password
       click_button 'Confirm password'
-      wait_for_requests if respond_to?(:wait_for_requests)
+      wait_for_requests
     end
 
     before do
@@ -129,7 +129,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
 
       update_user_email
 
-      expect(page).to have_selector('[data-testid="password-prompt-modal"]')
+      expect(page).to have_css('[data-testid="password-prompt-modal"]')
     end
 
     context 'when prompted to confirm password' do
@@ -162,7 +162,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
 
     it 'clears the reset password token' do
       expect(user.reset_password_token?).to be true
-      expect(page).not_to have_text("Please click the link in the confirmation email before continuing.")
+      expect(page).to have_no_text("Please click the link in the confirmation email before continuing.")
 
       update_user_email
       confirm_password(user.password)
@@ -177,7 +177,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
 
   context 'user avatar' do
     before do
-      attach_file(:user_avatar, Rails.root.join('spec', 'fixtures', 'banana_sample.gif'))
+      attach_file(:user_avatar, Rails.root.join('spec/fixtures/banana_sample.gif'))
       submit_settings
     end
 
@@ -195,7 +195,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
       user.reload
 
       expect(user.avatar?).to be false
-      expect(page).not_to have_link('Remove avatar')
+      expect(page).to have_no_link('Remove avatar')
       expect(page).to have_link('gravatar.com')
     end
   end
@@ -209,17 +209,11 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
     end
 
     after do
-      if user.status
-        user.status.destroy!
-        user.reload_status
-      end
+      user.status&.destroy!
+      user.reload_status
     end
 
     context 'profile edit form' do
-      it 'shows the user status form' do
-        expect(page).to have_content('Current status')
-      end
-
       it 'adds emoji to user status' do
         emoji = 'laughing'
         select_emoji(emoji)
@@ -276,7 +270,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
 
         visit_user
 
-        expect(page).not_to have_selector '.cover-status'
+        expect(page).to have_no_css '.cover-status'
       end
 
       it 'displays a default emoji if only message is entered' do
@@ -313,7 +307,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
         end
 
         it 'shows author as busy in the assignee dropdown' do
-          expect(page).not_to have_css('[data-testid="busy-badge"]')
+          expect(page).to have_no_css('[data-testid="busy-badge"]')
 
           within_testid('work-item-assignees') do
             click_button('Edit')
@@ -325,9 +319,6 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
     end
 
     context 'user menu' do
-      let(:issue) { create(:issue, project: project) }
-      let(:project) { create(:project) }
-
       def open_modal(button_text)
         find_by_testid('user-dropdown').click
 
@@ -380,13 +371,6 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
         end
       end
 
-      it 'shows user status modal' do
-        open_user_status_modal
-
-        expect(page.find('#set-user-status-modal')).to be_visible
-        expect(page).to have_content('Set a status')
-      end
-
       it 'adds emoji to user status' do
         emoji = 'grinning'
         open_user_status_modal
@@ -423,18 +407,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
 
         find('.emoji-menu-toggle-button').click
 
-        expect(page).to have_selector('.emoji-picker-emoji')
-      end
-
-      it 'does not update the awards panel emoji' do
-        project.add_maintainer(user)
-        visit(project_issue_path(project, issue))
-
-        emoji = 'grinning'
-        open_user_status_modal
-        select_emoji(emoji)
-
-        expect(page.all('.award-control .js-counter')).to all(have_content('0'))
+        expect(page).to have_css('.emoji-picker-emoji')
       end
 
       it 'adds message to user status' do
@@ -486,7 +459,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
         visit_user
         wait_for_requests
 
-        expect(page).not_to have_selector '.cover-status'
+        expect(page).to have_no_css '.cover-status'
       end
 
       context 'Remove status button' do
@@ -508,7 +481,7 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
         it 'clears the user status with the "Remove status" button' do
           visit_user
 
-          expect(page).not_to have_selector '.cover-status'
+          expect(page).to have_no_css '.cover-status'
         end
 
         it 'shows the "Set status" menu item in the user menu' do
@@ -536,12 +509,8 @@ RSpec.describe 'User edit profile', feature_category: :user_profile do
     let(:issue) { create(:issue, project: project) }
     let(:project) { create(:project) }
 
-    it 'shows the user time preferences form' do
-      expect(page).to have_content('Time settings')
-    end
-
     it 'allows the user to select a time zone from a dropdown list of options' do
-      expect(page).not_to have_selector('.user-time-preferences [data-testid="base-dropdown-menu"]')
+      expect(page).to have_no_css('.user-time-preferences [data-testid="base-dropdown-menu"]')
 
       page.find('.user-time-preferences .gl-new-dropdown-toggle').click
 

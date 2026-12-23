@@ -1,10 +1,10 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { queryToObject } from '~/lib/utils/url_utility';
 import { formatDate, newDate } from '~/lib/utils/datetime_utility';
 import { ISO_SHORT_FORMAT } from '~/vue_shared/constants';
 import {
   convertObjectPropsToCamelCase,
   convertObjectPropsToSnakeCase,
-  parseBoolean,
 } from '~/lib/utils/common_utils';
 import {
   filterToQueryObject,

@@ -2,12 +2,12 @@ import { GlEmptyState, GlLoadingIcon } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_TOO_MANY_REQUESTS } from '@gitlab/frontend-utils';
 import { mountExtended, extendedWrapper } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createMockDirective } from 'helpers/vue_mock_directive';
 import { createAlert } from '~/alert';
-import { HTTP_STATUS_OK, HTTP_STATUS_TOO_MANY_REQUESTS } from '~/lib/utils/http_status';
 import axios from '~/lib/utils/axios_utils';
 
 import { STATUSES } from '~/import_entities/constants';
@@ -15,7 +15,7 @@ import { ROOT_NAMESPACE } from '~/import_entities/import_groups/constants';
 import ImportTable from '~/import_entities/import_groups/components/import_table.vue';
 import ImportStatus from '~/import_entities/import_groups/components/import_status.vue';
 import ImportTargetCell from '~/import_entities/import_groups/components/import_target_cell.vue';
-import ImportHistoryLink from '~/import_entities/import_groups/components//import_history_link.vue';
+import ImportHistoryLink from '~/import_entities/import_groups/components/import_history_link.vue';
 import importGroupsMutation from '~/import_entities/import_groups/graphql/mutations/import_groups.mutation.graphql';
 import PaginationBar from '~/vue_shared/components/pagination_bar/pagination_bar.vue';
 import PaginationLinks from '~/vue_shared/components/pagination_links.vue';
@@ -136,28 +136,32 @@ describe('import table', () => {
       expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
     });
 
-    it('does not render loading icon when request is completed', async () => {
-      createComponent({
-        bulkImportSourceGroups: () => [],
-      });
-      await waitForPromises();
+    describe('when request is completed', () => {
+      it('does not render loading icon', async () => {
+        createComponent({
+          bulkImportSourceGroups: () => [],
+        });
+        await waitForPromises();
 
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+      });
     });
   });
 
   describe('empty state', () => {
-    it('renders message about empty state when no groups are available for import', async () => {
-      createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: [],
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: FAKE_VERSION_VALIDATION,
-        }),
-      });
-      await waitForPromises();
+    describe('when no groups are available for import', () => {
+      it('renders message about empty state', async () => {
+        createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: [],
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: FAKE_VERSION_VALIDATION,
+          }),
+        });
+        await waitForPromises();
 
-      expect(wrapper.findComponent(GlEmptyState).props().title).toBe('No groups found');
+        expect(wrapper.findComponent(GlEmptyState).props().title).toBe('No groups found');
+      });
     });
   });
 
@@ -246,30 +250,36 @@ describe('import table', () => {
         expect(wrapper.find('tbody tr').text()).not.toContain('Select a parent group.');
       });
 
-      it('triggers validations when import button is clicked', async () => {
-        await findRowImportDropdownAtIndex(0).trigger('click');
+      describe('when import button is clicked', () => {
+        it('triggers validations', async () => {
+          await findRowImportDropdownAtIndex(0).trigger('click');
 
-        expect(wrapper.find('tbody tr').text()).toContain('Select a parent group.');
+          expect(wrapper.find('tbody tr').text()).toContain('Select a parent group.');
+        });
       });
 
-      it('is valid when root namespace is selected', async () => {
-        findFirstImportTargetCell().vm.$emit('update-target-namespace', {
-          fullPath: '',
-        });
-        await findRowImportDropdownAtIndex(0).trigger('click');
+      describe('when root namespace is selected', () => {
+        it('is valid', async () => {
+          findFirstImportTargetCell().vm.$emit('update-target-namespace', {
+            fullPath: '',
+          });
+          await findRowImportDropdownAtIndex(0).trigger('click');
 
-        expect(wrapper.find('tbody tr').text()).not.toContain('Select a parent group.');
-        expect(findFirstImportTargetNamespaceText()).toBe('No parent');
+          expect(wrapper.find('tbody tr').text()).not.toContain('Select a parent group.');
+          expect(findFirstImportTargetNamespaceText()).toBe('No parent');
+        });
       });
 
-      it('is valid when target namespace is selected', async () => {
-        findFirstImportTargetCell().vm.$emit('update-target-namespace', {
-          fullPath: 'gitlab-org',
-        });
-        await findRowImportDropdownAtIndex(0).trigger('click');
+      describe('when target namespace is selected', () => {
+        it('is valid', async () => {
+          findFirstImportTargetCell().vm.$emit('update-target-namespace', {
+            fullPath: 'gitlab-org',
+          });
+          await findRowImportDropdownAtIndex(0).trigger('click');
 
-        expect(wrapper.find('tbody tr').text()).not.toContain('Select a parent group.');
-        expect(findFirstImportTargetNamespaceText()).toBe('gitlab-org');
+          expect(wrapper.find('tbody tr').text()).not.toContain('Select a parent group.');
+          expect(findFirstImportTargetNamespaceText()).toBe('gitlab-org');
+        });
       });
     });
 
@@ -368,17 +378,19 @@ describe('import table', () => {
     });
   });
 
-  it('does not render status string when result list is empty', async () => {
-    createComponent({
-      bulkImportSourceGroups: jest.fn().mockResolvedValue({
-        nodes: [],
-        pageInfo: FAKE_PAGE_INFO,
-        versionValidation: FAKE_VERSION_VALIDATION,
-      }),
-    });
-    await waitForPromises();
+  describe('when result list is empty', () => {
+    it('does not render status string', async () => {
+      createComponent({
+        bulkImportSourceGroups: jest.fn().mockResolvedValue({
+          nodes: [],
+          pageInfo: FAKE_PAGE_INFO,
+          versionValidation: FAKE_VERSION_VALIDATION,
+        }),
+      });
+      await waitForPromises();
 
-    expect(wrapper.text()).not.toContain('Showing 1-0');
+      expect(wrapper.text()).not.toContain('Showing 1-0');
+    });
   });
 
   describe('when import button is clicked', () => {
@@ -563,55 +575,61 @@ describe('import table', () => {
       expect(findPaginationDropdown().exists()).toBe(true);
     });
 
-    it('updates page size when selected in Dropdown', async () => {
-      const otherOption = findPaginationDropdown().findAll('.gl-new-dropdown-item-content').at(1);
-      expect(otherOption.text()).toMatchInterpolatedText('50 items per page');
+    describe('when a page size is selected in the dropdown', () => {
+      it('updates page size', async () => {
+        const otherOption = findPaginationDropdown().findAll('.gl-new-dropdown-item-content').at(1);
+        expect(otherOption.text()).toMatchInterpolatedText('50 items per page');
 
-      bulkImportSourceGroupsQueryMock.mockResolvedValue({
-        nodes: [FAKE_GROUP],
-        pageInfo: { ...FAKE_PAGE_INFO, perPage: 50 },
-        versionValidation: FAKE_VERSION_VALIDATION,
+        bulkImportSourceGroupsQueryMock.mockResolvedValue({
+          nodes: [FAKE_GROUP],
+          pageInfo: { ...FAKE_PAGE_INFO, perPage: 50 },
+          versionValidation: FAKE_VERSION_VALIDATION,
+        });
+        await otherOption.trigger('click');
+
+        await waitForPromises();
+
+        expect(findPaginationDropdownText()).toMatchInterpolatedText('50 items per page');
       });
-      await otherOption.trigger('click');
-
-      await waitForPromises();
-
-      expect(findPaginationDropdownText()).toMatchInterpolatedText('50 items per page');
     });
 
-    it('updates page when page change is requested', async () => {
-      const REQUESTED_PAGE = 2;
-      wrapper.findComponent(PaginationLinks).props().change(REQUESTED_PAGE);
+    describe('when page change is requested', () => {
+      it('updates page', async () => {
+        const REQUESTED_PAGE = 2;
+        wrapper.findComponent(PaginationLinks).props().change(REQUESTED_PAGE);
 
-      await waitForPromises();
-      expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ page: REQUESTED_PAGE }),
-        expect.anything(),
-        expect.anything(),
-      );
+        await waitForPromises();
+        expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ page: REQUESTED_PAGE }),
+          expect.anything(),
+          expect.anything(),
+        );
+      });
     });
 
-    it('resets page to 1 when page size is changed', async () => {
-      wrapper.findComponent(PaginationBar).vm.$emit('set-page', 2);
-      await waitForPromises();
+    describe('when page size is changed', () => {
+      it('resets page to 1', async () => {
+        wrapper.findComponent(PaginationBar).vm.$emit('set-page', 2);
+        await waitForPromises();
 
-      expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ page: 2, perPage: 20 }),
-        expect.anything(),
-        expect.anything(),
-      );
+        expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ page: 2, perPage: 20 }),
+          expect.anything(),
+          expect.anything(),
+        );
 
-      wrapper.findComponent(PaginationBar).vm.$emit('set-page-size', 200);
-      await waitForPromises();
+        wrapper.findComponent(PaginationBar).vm.$emit('set-page-size', 200);
+        await waitForPromises();
 
-      expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ page: 1, perPage: 200 }),
-        expect.anything(),
-        expect.anything(),
-      );
+        expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ page: 1, perPage: 200 }),
+          expect.anything(),
+          expect.anything(),
+        );
+      });
     });
   });
 
@@ -635,42 +653,46 @@ describe('import table', () => {
       return input.trigger('keydown.enter');
     };
 
-    it('properly passes filter to graphql query when search box is submitted', async () => {
-      createComponent({
-        bulkImportSourceGroups: bulkImportSourceGroupsQueryMock,
+    describe('when search box is submitted', () => {
+      it('properly passes filter to graphql query', async () => {
+        createComponent({
+          bulkImportSourceGroups: bulkImportSourceGroupsQueryMock,
+        });
+        await waitForPromises();
+
+        const FILTER_VALUE = 'foo';
+        await setFilter(FILTER_VALUE);
+        await waitForPromises();
+
+        expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ filter: FILTER_VALUE }),
+          expect.anything(),
+          expect.anything(),
+        );
       });
-      await waitForPromises();
-
-      const FILTER_VALUE = 'foo';
-      await setFilter(FILTER_VALUE);
-      await waitForPromises();
-
-      expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ filter: FILTER_VALUE }),
-        expect.anything(),
-        expect.anything(),
-      );
     });
 
-    it('properly resets filter in graphql query when search box is cleared', async () => {
-      const FILTER_VALUE = 'foo';
-      await setFilter(FILTER_VALUE);
-      await waitForPromises();
+    describe('when search box is cleared', () => {
+      it('properly resets filter in graphql query', async () => {
+        const FILTER_VALUE = 'foo';
+        await setFilter(FILTER_VALUE);
+        await waitForPromises();
 
-      bulkImportSourceGroupsQueryMock.mockClear();
-      await apolloProvider.defaultClient.resetStore();
+        bulkImportSourceGroupsQueryMock.mockClear();
+        await apolloProvider.defaultClient.resetStore();
 
-      await setFilter('');
+        await setFilter('');
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ filter: '' }),
-        expect.anything(),
-        expect.anything(),
-      );
+        expect(bulkImportSourceGroupsQueryMock).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ filter: '' }),
+          expect.anything(),
+          expect.anything(),
+        );
+      });
     });
   });
 
@@ -686,81 +708,92 @@ describe('import table', () => {
       await waitForPromises();
       expect(findSelectionCount().text()).toMatchInterpolatedText('0 selected');
       await triggerSelectAllCheckbox();
+      await waitForPromises();
       expect(findSelectionCount().text()).toMatchInterpolatedText('2 selected');
       await triggerSelectAllCheckbox(false);
+      await waitForPromises();
       expect(findSelectionCount().text()).toMatchInterpolatedText('0 selected');
     });
 
-    it('import selected button is disabled when no groups selected', async () => {
-      createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: FAKE_GROUPS,
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: FAKE_VERSION_VALIDATION,
-        }),
-      });
-      await waitForPromises();
+    describe('when no groups selected', () => {
+      it('import selected button is disabled', async () => {
+        createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: FAKE_GROUPS,
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: FAKE_VERSION_VALIDATION,
+          }),
+        });
+        await waitForPromises();
 
-      expect(findImportAllSelectedDropdown().props().disabled).toBe(true);
+        expect(findImportAllSelectedDropdown().props().disabled).toBe(true);
+      });
     });
 
-    it('import selected button is enabled when groups were selected for import', async () => {
-      createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: FAKE_GROUPS,
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: FAKE_VERSION_VALIDATION,
-        }),
+    describe('when groups were selected for import', () => {
+      it('import selected button is enabled', async () => {
+        createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: FAKE_GROUPS,
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: FAKE_VERSION_VALIDATION,
+          }),
+        });
+        await waitForPromises();
+
+        await selectRow(0);
+        await waitForPromises();
+
+        expect(findImportAllSelectedDropdown().props().disabled).toBe(false);
       });
-      await waitForPromises();
-
-      await selectRow(0);
-
-      expect(findImportAllSelectedDropdown().props().disabled).toBe(false);
     });
 
-    it('does not render import projects warning when target with isProjectCreationAllowed = true is selected', async () => {
-      createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: FAKE_GROUPS,
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: FAKE_VERSION_VALIDATION,
-        }),
+    describe('when target with isProjectCreationAllowed = true is selected', () => {
+      it('does not render import projects warning', async () => {
+        createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: FAKE_GROUPS,
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: FAKE_VERSION_VALIDATION,
+          }),
+        });
+        await waitForPromises();
+
+        await selectRow(0);
+        await nextTick();
+
+        expect(findImportProjectsWarning().exists()).toBe(false);
       });
-      await waitForPromises();
-
-      await selectRow(0);
-      await nextTick();
-
-      expect(findImportProjectsWarning().exists()).toBe(false);
     });
 
-    it('renders import projects warning when target with isProjectCreationAllowed = false is selected', async () => {
-      createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: [
-            {
-              ...generateFakeEntry({ id: 1, status: STATUSES.NONE }),
-              lastImportTarget: {
-                id: 1,
-                targetNamespace: AVAILABLE_NAMESPACES[2].fullPath,
-                newName: 'does-not-matter',
+    describe('when target with isProjectCreationAllowed = false is selected', () => {
+      it('renders import projects warning', async () => {
+        createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: [
+              {
+                ...generateFakeEntry({ id: 1, status: STATUSES.NONE }),
+                lastImportTarget: {
+                  id: 1,
+                  targetNamespace: AVAILABLE_NAMESPACES[2].fullPath,
+                  newName: 'does-not-matter',
+                },
               },
-            },
-          ],
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: FAKE_VERSION_VALIDATION,
-        }),
+            ],
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: FAKE_VERSION_VALIDATION,
+          }),
+        });
+        await waitForPromises();
+
+        await selectRow(0);
+        await nextTick();
+
+        expect(findImportProjectsWarning().props('name')).toBe('warning');
+        expect(findImportProjectsWarning().attributes('title')).toBe(
+          'Some groups are imported without projects.',
+        );
       });
-      await waitForPromises();
-
-      await selectRow(0);
-      await nextTick();
-
-      expect(findImportProjectsWarning().props('name')).toBe('warning');
-      expect(findImportProjectsWarning().attributes('title')).toBe(
-        'Some groups are imported without projects.',
-      );
     });
 
     it('does not allow selecting already started groups', async () => {
@@ -806,49 +839,51 @@ describe('import table', () => {
       expect(findImportAllSelectedDropdown().props().disabled).toBe(true);
     });
 
-    it('invokes importGroups mutation when import selected dropdown is clicked', async () => {
-      const NEW_GROUPS = [
-        generateFakeEntry({ id: 1, status: STATUSES.NONE }),
-        generateFakeEntry({ id: 2, status: STATUSES.NONE }),
-        generateFakeEntry({ id: 3, status: STATUSES.FINISHED }),
-      ];
+    describe('when import selected dropdown is clicked', () => {
+      it('invokes importGroups mutation', async () => {
+        const NEW_GROUPS = [
+          generateFakeEntry({ id: 1, status: STATUSES.NONE }),
+          generateFakeEntry({ id: 2, status: STATUSES.NONE }),
+          generateFakeEntry({ id: 3, status: STATUSES.FINISHED }),
+        ];
 
-      createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: NEW_GROUPS,
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: FAKE_VERSION_VALIDATION,
-        }),
-      });
-      jest.spyOn(apolloProvider.defaultClient, 'mutate');
-      await waitForPromises();
+        createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: NEW_GROUPS,
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: FAKE_VERSION_VALIDATION,
+          }),
+        });
+        jest.spyOn(apolloProvider.defaultClient, 'mutate');
+        await waitForPromises();
 
-      await selectRow(0);
-      await selectRow(1);
-      await nextTick();
+        await selectRow(0);
+        await selectRow(1);
+        await nextTick();
 
-      await findImportAllSelectedDropdown().find('button').trigger('click');
+        await findImportAllSelectedDropdown().find('button').trigger('click');
 
-      expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith({
-        mutation: importGroupsMutation,
-        variables: {
-          importRequests: [
-            expect.objectContaining({
-              targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
-              newName: NEW_GROUPS[0].lastImportTarget.newName,
-              sourceGroupId: NEW_GROUPS[0].id,
-              migrateProjects: true,
-              migrateMemberships: true,
-            }),
-            expect.objectContaining({
-              targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
-              newName: NEW_GROUPS[1].lastImportTarget.newName,
-              sourceGroupId: NEW_GROUPS[1].id,
-              migrateProjects: true,
-              migrateMemberships: true,
-            }),
-          ],
-        },
+        expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith({
+          mutation: importGroupsMutation,
+          variables: {
+            importRequests: [
+              expect.objectContaining({
+                targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
+                newName: NEW_GROUPS[0].lastImportTarget.newName,
+                sourceGroupId: NEW_GROUPS[0].id,
+                migrateProjects: true,
+                migrateMemberships: true,
+              }),
+              expect.objectContaining({
+                targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
+                newName: NEW_GROUPS[1].lastImportTarget.newName,
+                sourceGroupId: NEW_GROUPS[1].id,
+                migrateProjects: true,
+                migrateMemberships: true,
+              }),
+            ],
+          },
+        });
       });
     });
   });
@@ -897,36 +932,40 @@ describe('import table', () => {
   });
 
   describe('unavailable features warning', () => {
-    it('renders alert when there are unavailable features', async () => {
-      createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: FAKE_GROUPS,
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: FAKE_VERSION_VALIDATION,
-        }),
-      });
-      await waitForPromises();
+    describe('when there are unavailable features', () => {
+      it('renders alert', async () => {
+        createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: FAKE_GROUPS,
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: FAKE_VERSION_VALIDATION,
+          }),
+        });
+        await waitForPromises();
 
-      expect(findUnavailableFeaturesWarning().exists()).toBe(true);
-      expect(findUnavailableFeaturesWarning().text()).toContain('projects (require v14.8.0)');
+        expect(findUnavailableFeaturesWarning().exists()).toBe(true);
+        expect(findUnavailableFeaturesWarning().text()).toContain('projects (require v14.8.0)');
+      });
     });
 
-    it('does not render alert when there are no unavailable features', async () => {
-      createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: FAKE_GROUPS,
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: {
-            features: {
-              projectMigration: { available: true, minVersion: '14.8.0' },
-              sourceInstanceVersion: '14.6.0',
+    describe('when there are no unavailable features', () => {
+      it('does not render alert', async () => {
+        createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: FAKE_GROUPS,
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: {
+              features: {
+                projectMigration: { available: true, minVersion: '14.8.0' },
+                sourceInstanceVersion: '14.6.0',
+              },
             },
-          },
-        }),
-      });
-      await waitForPromises();
+          }),
+        });
+        await waitForPromises();
 
-      expect(findUnavailableFeaturesWarning().exists()).toBe(false);
+        expect(findUnavailableFeaturesWarning().exists()).toBe(false);
+      });
     });
   });
 
@@ -953,59 +992,63 @@ describe('import table', () => {
       expect(findImportAllSelectedDropdown().exists()).toBe(true);
     });
 
-    it('includes migrateProjects: true when dropdown is clicked', async () => {
-      await selectRow(0);
-      await selectRow(1);
-      await nextTick();
-      await findImportAllSelectedDropdown().find('button').trigger('click');
-      expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith({
-        mutation: importGroupsMutation,
-        variables: {
-          importRequests: [
-            expect.objectContaining({
-              targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
-              newName: NEW_GROUPS[0].lastImportTarget.newName,
-              sourceGroupId: NEW_GROUPS[0].id,
-              migrateProjects: true,
-              migrateMemberships: true,
-            }),
-            expect.objectContaining({
-              targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
-              newName: NEW_GROUPS[1].lastImportTarget.newName,
-              sourceGroupId: NEW_GROUPS[1].id,
-              migrateProjects: true,
-              migrateMemberships: true,
-            }),
-          ],
-        },
+    describe('when dropdown is clicked', () => {
+      it('includes migrateProjects: true', async () => {
+        await selectRow(0);
+        await selectRow(1);
+        await nextTick();
+        await findImportAllSelectedDropdown().find('button').trigger('click');
+        expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith({
+          mutation: importGroupsMutation,
+          variables: {
+            importRequests: [
+              expect.objectContaining({
+                targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
+                newName: NEW_GROUPS[0].lastImportTarget.newName,
+                sourceGroupId: NEW_GROUPS[0].id,
+                migrateProjects: true,
+                migrateMemberships: true,
+              }),
+              expect.objectContaining({
+                targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
+                newName: NEW_GROUPS[1].lastImportTarget.newName,
+                sourceGroupId: NEW_GROUPS[1].id,
+                migrateProjects: true,
+                migrateMemberships: true,
+              }),
+            ],
+          },
+        });
       });
     });
 
-    it('includes migrateProjects: false when dropdown item is clicked', async () => {
-      await selectRow(0);
-      await selectRow(1);
-      await nextTick();
-      await findImportAllSelectedDropdown().find('.gl-dropdown-item button').trigger('click');
-      expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith({
-        mutation: importGroupsMutation,
-        variables: {
-          importRequests: [
-            expect.objectContaining({
-              targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
-              newName: NEW_GROUPS[0].lastImportTarget.newName,
-              sourceGroupId: NEW_GROUPS[0].id,
-              migrateProjects: false,
-              migrateMemberships: true,
-            }),
-            expect.objectContaining({
-              targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
-              newName: NEW_GROUPS[1].lastImportTarget.newName,
-              sourceGroupId: NEW_GROUPS[1].id,
-              migrateProjects: false,
-              migrateMemberships: true,
-            }),
-          ],
-        },
+    describe('when dropdown item is clicked', () => {
+      it('includes migrateProjects: false', async () => {
+        await selectRow(0);
+        await selectRow(1);
+        await nextTick();
+        await findImportAllSelectedDropdown().find('.gl-dropdown-item button').trigger('click');
+        expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith({
+          mutation: importGroupsMutation,
+          variables: {
+            importRequests: [
+              expect.objectContaining({
+                targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
+                newName: NEW_GROUPS[0].lastImportTarget.newName,
+                sourceGroupId: NEW_GROUPS[0].id,
+                migrateProjects: false,
+                migrateMemberships: true,
+              }),
+              expect.objectContaining({
+                targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
+                newName: NEW_GROUPS[1].lastImportTarget.newName,
+                sourceGroupId: NEW_GROUPS[1].id,
+                migrateProjects: false,
+                migrateMemberships: true,
+              }),
+            ],
+          },
+        });
       });
     });
   });
@@ -1027,36 +1070,38 @@ describe('import table', () => {
       expect(findImportUserMembershipsCheckbox().element.checked).toBe(true);
     });
 
-    it('is included as false in the importGroupsMutation when checkbox is unchecked', async () => {
-      await createComponent({
-        bulkImportSourceGroups: () => ({
-          nodes: FAKE_GROUPS,
-          pageInfo: FAKE_PAGE_INFO,
-          versionValidation: FAKE_VERSION_VALIDATION,
-        }),
-      });
-      const mutateSpy = jest.spyOn(apolloProvider.defaultClient, 'mutate');
+    describe('when checkbox is unchecked', () => {
+      it('is included as false in the importGroupsMutation', async () => {
+        await createComponent({
+          bulkImportSourceGroups: () => ({
+            nodes: FAKE_GROUPS,
+            pageInfo: FAKE_PAGE_INFO,
+            versionValidation: FAKE_VERSION_VALIDATION,
+          }),
+        });
+        const mutateSpy = jest.spyOn(apolloProvider.defaultClient, 'mutate');
 
-      await waitForPromises();
-      await findImportUserMembershipsCheckbox().setChecked(false);
-      await nextTick();
+        await waitForPromises();
+        await findImportUserMembershipsCheckbox().setChecked(false);
+        await nextTick();
 
-      await findRowImportDropdownAtIndex(0).trigger('click');
-      await waitForPromises();
+        await findRowImportDropdownAtIndex(0).trigger('click');
+        await waitForPromises();
 
-      expect(mutateSpy).toHaveBeenCalledWith({
-        mutation: importGroupsMutation,
-        variables: {
-          importRequests: [
-            {
-              migrateMemberships: false,
-              migrateProjects: true,
-              newName: FAKE_GROUP.lastImportTarget.newName,
-              sourceGroupId: FAKE_GROUP.id,
-              targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
-            },
-          ],
-        },
+        expect(mutateSpy).toHaveBeenCalledWith({
+          mutation: importGroupsMutation,
+          variables: {
+            importRequests: [
+              {
+                migrateMemberships: false,
+                migrateProjects: true,
+                newName: FAKE_GROUP.lastImportTarget.newName,
+                sourceGroupId: FAKE_GROUP.id,
+                targetNamespace: AVAILABLE_NAMESPACES[0].fullPath,
+              },
+            ],
+          },
+        });
       });
     });
   });

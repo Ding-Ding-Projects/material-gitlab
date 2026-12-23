@@ -5,7 +5,7 @@ module Banzai
     class UserParser < BaseParser
       self.reference_type = :user
 
-      def referenced_by(nodes, options = {})
+      def referenced_by(nodes, _options = {})
         group_ids = Set.new
         user_ids = Set.new
         project_ids = Set.new
@@ -28,7 +28,8 @@ module Banzai
 
       def nodes_visible_to_user(user, nodes)
         group_attr = 'data-group'
-        groups = lazy { grouped_objects_for_nodes(nodes, Group, group_attr) }
+        groups = lazy { grouped_objects_for_nodes(nodes, reference_resolver.groups, group_attr) }
+        mentioned_users = lazy { grouped_objects_for_nodes(nodes, reference_resolver.users, self.class.data_attribute) }
         visible = []
         remaining = []
 
@@ -48,15 +49,15 @@ module Banzai
         # and does not have the same project id as the current project
         # base class will check if user can read the project that contains
         # the user reference.
-        visible + super(current_user, remaining)
+        (visible + super(current_user, remaining)).select { |node| resolvable_user?(node, mentioned_users) }
       end
 
-      def nodes_user_can_reference(current_user, nodes)
+      def nodes_user_can_reference(_current_user, nodes)
         project_attr = 'data-project'
         author_attr = 'data-author'
 
         projects = lazy { projects_for_nodes(nodes) }
-        users = lazy { grouped_objects_for_nodes(nodes, User, author_attr) }
+        users = lazy { grouped_objects_for_nodes(nodes, reference_resolver.users, author_attr) }
 
         nodes.select do |node|
           project_id = node.attr(project_attr)
@@ -78,6 +79,10 @@ module Banzai
 
       private
 
+      def resolvable_user?(node, mentioned_users)
+        !node.has_attribute?(self.class.data_attribute) || mentioned_users[node].present?
+      end
+
       # Check if project belongs to a group which
       # user can read.
       def can_read_group_reference?(node, user, groups)
@@ -95,14 +100,14 @@ module Banzai
       def find_users(ids)
         return [] if ids.empty?
 
-        collection_objects_for_ids(User, ids)
+        collection_objects_for_ids(reference_resolver.users, ids)
       end
 
       def find_user_ids_for_groups(group_ids)
         return [] if group_ids.empty?
 
         GroupMember
-          .of_groups(Group.id_in(group_ids).where('mentions_disabled IS NOT TRUE'))
+          .of_groups(reference_resolver.groups.id_in(group_ids).where('mentions_disabled IS NOT TRUE'))
           .non_request
           .non_invite
           .non_minimal_access
@@ -116,7 +121,7 @@ module Banzai
         ProjectAuthorization.for_project(project_ids).pluck(:user_id)
       end
 
-      def can_read_reference?(user, ref_project, node)
+      def can_read_reference?(user, ref_project, _node)
         can?(user, :read_project, ref_project)
       end
     end

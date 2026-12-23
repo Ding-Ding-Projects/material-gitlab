@@ -97,13 +97,15 @@ describe('Cleanup image tags project settings', () => {
     expect(findDescription().text()).toMatchInterpolatedText(CONTAINER_CLEANUP_POLICY_DESCRIPTION);
   });
 
-  it('when loading does not render form or alert components', () => {
-    mountComponentWithApollo({
-      resolver: jest.fn().mockResolvedValue(),
-    });
+  describe('when loading', () => {
+    it('does not render form or alert components', () => {
+      mountComponentWithApollo({
+        resolver: jest.fn().mockResolvedValue(),
+      });
 
-    expect(findFormComponent().exists()).toBe(false);
-    expect(findAlert().exists()).toBe(false);
+      expect(findFormComponent().exists()).toBe(false);
+      expect(findAlert().exists()).toBe(false);
+    });
   });
 
   describe('the form is disabled', () => {

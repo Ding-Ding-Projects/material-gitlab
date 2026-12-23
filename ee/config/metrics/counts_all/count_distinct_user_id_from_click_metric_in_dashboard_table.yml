@@ -4,7 +4,6 @@ description: Count of unique users who drilled down on a specific metric in an a
 product_group: optimize
 product_categories:
 - value_stream_management
-- product_analytics
 performance_indicator_type: []
 value_type: number
 status: active

@@ -9,10 +9,6 @@ export default {
   components: {
     SettingsForm,
   },
-  i18n: {
-    SUCCESS_MESSAGE,
-    SAVE_ERROR_MESSAGE,
-  },
   props: {
     maxDownloads: {
       type: Number,

@@ -9,6 +9,11 @@ query BurnupTimesSeriesIterationData(
     title
     report(fullPath: $fullPath) {
       __typename
+      error {
+        __typename
+        code
+        message
+      }
       burnupTimeSeries {
         __typename
         date

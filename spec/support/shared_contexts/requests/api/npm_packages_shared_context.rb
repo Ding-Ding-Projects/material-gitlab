@@ -8,14 +8,21 @@ RSpec.shared_context 'npm api setup' do
   let_it_be_with_reload(:group) { create(:group, name: 'test-group') }
   let_it_be(:namespace, freeze: false) { group }
   let_it_be_with_reload(:project) { create(:project, :public, namespace: namespace) }
-  let_it_be_with_reload(:package) { create(:npm_package, project: project, name: "@#{group.path}/scoped_package", version: '1.2.3') }
+  let_it_be_with_reload(:package) do
+    create(:npm_package, project: project, name: "@#{group.path}/scoped_package", version: '1.2.3')
+  end
+
   let_it_be(:token, freeze: false) { create(:oauth_access_token, scopes: 'api', resource_owner: user) }
   let_it_be(:personal_access_token, freeze: false) { create(:personal_access_token, user: user) }
   let_it_be_with_reload(:job) { create(:ci_build, user: user, status: :running, project: project) }
-  let_it_be(:deploy_token, freeze: false) { create(:deploy_token, read_package_registry: true, write_package_registry: true, projects: [project]) }
+  let_it_be(:deploy_token, freeze: false) do
+    create(:deploy_token, read_package_registry: true, write_package_registry: true, projects: [project])
+  end
 
   let(:package_name) { package.name }
-  let(:snowplow_gitlab_standard_context) { { project: project, namespace: project.namespace, property: 'i_package_npm_user' } }
+  let(:snowplow_gitlab_standard_context) do
+    { project: project, namespace: project.namespace, property: 'i_package_npm_user' }
+  end
 end
 
 RSpec.shared_context 'set package name from package name type' do

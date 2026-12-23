@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Retrieve project and group DORA metrics with the REST API.
 title: DevOps Research and Assessment (DORA) metrics API
 ---
@@ -16,6 +16,8 @@ title: DevOps Research and Assessment (DORA) metrics API
 Use this API to retrieve details of [DORA metrics](../../user/analytics/dora_metrics.md) for your groups and projects.
 
 Additional endpoints are available with the [GraphQL API](../graphql/reference/_index.md).
+
+The [DORA metrics dashboard](../../user/analytics/dora_metrics_charts.md) shows data from the last two years.
 
 Prerequisites:
 
@@ -41,7 +43,9 @@ GET /projects/:id/dora/metrics
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" "https://gitlab.example.com/api/v4/projects/1/dora/metrics?metric=deployment_frequency"
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/1/dora/metrics?metric=deployment_frequency"
 ```
 
 Example response:
@@ -79,7 +83,9 @@ GET /groups/:id/dora/metrics
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" "https://gitlab.example.com/api/v4/groups/1/dora/metrics?metric=deployment_frequency"
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/groups/1/dora/metrics?metric=deployment_frequency"
 ```
 
 Example response:

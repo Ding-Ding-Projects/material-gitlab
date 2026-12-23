@@ -30,12 +30,13 @@ module Admin
 
     def settings
       {
+        agentic_chat_verification_check_enabled: agentic_chat_verification_check_enabled?,
         expose_duo_agent_platform_service_url: expose_duo_agent_platform_service_url?,
         are_experiment_settings_allowed: experiments_settings_allowed?,
         are_prompt_cache_settings_allowed: true,
         beta_self_hosted_models_enabled: beta_self_hosted_models_enabled,
-        can_manage_self_hosted_models: can_manage_self_hosted_models?,
-        can_manage_instance_model_selection: can_manage_instance_model_selection?,
+        can_read_self_hosted_models: can_read_self_hosted_models?,
+        can_read_model_selection: can_read_model_selection?,
         direct_code_suggestions_enabled: !disabled_direct_code_suggestions?,
         duo_availability: duo_availability,
         are_duo_core_features_enabled: duo_core_features_enabled?,
@@ -93,15 +94,15 @@ module Admin
     end
 
     def amazon_q_integration
-      ::Integrations::AmazonQ.for_instance.first
+      ::Integrations::AmazonQ.for_organization(ai_settings.organization_id).first
     end
 
     def duo_workflow_enabled?
       ::Ai::DuoWorkflow.available?
     end
 
-    def can_manage_instance_model_selection?
-      ::Ability.allowed?(@current_user, :manage_instance_model_selection)
+    def can_read_model_selection?
+      ::Ability.allowed?(@current_user, :read_model_selection)
     end
 
     def saas?
@@ -116,8 +117,14 @@ module Admin
       ::Ai::TestingTermsAcceptance.has_accepted?
     end
 
-    def can_manage_self_hosted_models?
-      ::Ability.allowed?(@current_user, :manage_self_hosted_models_settings)
+    def can_read_self_hosted_models?
+      ::Ability.allowed?(@current_user, :read_ai_self_hosted_model)
+    end
+
+    def agentic_chat_verification_check_enabled?
+      ::Ai::DuoAgentPlatformVerificationCheck.agentic_chat_verification_check_enabled?(
+        @current_user, :read_functional_verification_check
+      )
     end
 
     def duo_workflow_service_account

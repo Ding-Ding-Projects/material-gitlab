@@ -1,16 +1,8 @@
 <script>
-import {
-  GlModal,
-  GlCollapsibleListbox,
-  GlFormGroup,
-  GlFormSelect,
-  GlTooltipDirective as GlTooltip,
-  GlAlert,
-} from '@gitlab/ui';
+import { GlModal, GlCollapsibleListbox, GlFormGroup, GlFormSelect, GlAlert } from '@gitlab/ui';
 import { __, s__ } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { visitUrl } from '~/lib/utils/url_utility';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { findHierarchyWidget } from '~/work_items/utils';
 import moveIssueMutation from '~/sidebar/queries/move_issue.mutation.graphql';
 import searchUserProjectsToMove from '~/work_items/graphql/search_user_projects_to_move.query.graphql';
@@ -21,10 +13,6 @@ import { DEFAULT_PAGE_SIZE_CHILD_ITEMS } from '~/work_items/constants';
 export default {
   name: 'MoveWorkItemModal',
   components: { GlModal, GlCollapsibleListbox, GlFormGroup, GlFormSelect, GlAlert },
-  directives: {
-    GlTooltip,
-  },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     visible: {
       type: Boolean,
@@ -121,12 +109,14 @@ export default {
     },
     hasChildren: {
       query: getWorkItemTreeQuery,
+      // Merge refetch results into the cache. With Apollo's default `overwrite`, `features`
+      // would drop `features.notes`, which another query stores under the same work item.
+      refetchWritePolicy: 'merge',
       variables() {
         return {
           id: this.workItemId,
           pageSize: DEFAULT_PAGE_SIZE_CHILD_ITEMS,
           endCursor: '',
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -276,7 +266,7 @@ export default {
           }
         } else {
           this.hideModal();
-          visitUrl(data.issueMove?.issue?.webUrl);
+          visitUrl(data.issueMove?.issue?.webPath);
         }
       } catch (error) {
         this.errorMessage = __('Could not be moved. Select another project or try again.');

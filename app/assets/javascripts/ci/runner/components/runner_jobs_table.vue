@@ -40,8 +40,8 @@ export default {
     projectName(job) {
       return job.project?.name;
     },
-    projectWebUrl(job) {
-      return job.project?.webUrl;
+    projectWebPath(job) {
+      return job.project?.webPath;
     },
     commitShortSha(job) {
       return job.shortSha;
@@ -89,7 +89,9 @@ export default {
     </template>
 
     <template #cell(project)="{ item = {} }">
-      <link-cell :href="projectWebUrl(item)">{{ projectName(item) }}</link-cell>
+      <link-cell :href="projectWebPath(item)" class="gl-break-anywhere">{{
+        projectName(item)
+      }}</link-cell>
     </template>
 
     <template #cell(commit)="{ item = {} }">

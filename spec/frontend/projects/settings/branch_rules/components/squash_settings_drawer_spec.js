@@ -69,11 +69,16 @@ describe('Squash Settings Drawer', () => {
       expect(wrapper.emitted('submit')).toContainEqual([expected]);
     });
 
-    it('sets correct selection for Default option when isAllBranchesRule is true', async () => {
-      createComponent({ selectedOption: undefined, isAllBranchesRule: true });
-      await nextTick();
-      findSaveButton().vm.$emit('click');
-      expect(wrapper.emitted('submit')).toContainEqual([SQUASH_SETTING_DO_NOT_ALLOW]);
+    describe('when the branch rule is for all branches', () => {
+      beforeEach(async () => {
+        createComponent({ selectedOption: undefined, isAllBranchesRule: true });
+        await nextTick();
+      });
+
+      it('sets correct selection for Default option', () => {
+        findSaveButton().vm.$emit('click');
+        expect(wrapper.emitted('submit')).toContainEqual([SQUASH_SETTING_DO_NOT_ALLOW]);
+      });
     });
   });
 
@@ -89,7 +94,7 @@ describe('Squash Settings Drawer', () => {
         expect(wrapper.emitted('submit')).toContainEqual(['allow']);
       });
 
-      it('is disabled when no changes are made', () => {
+      it('is disabled before any changes are made', () => {
         expect(findSaveButton().props('disabled')).toBe(true);
       });
 
@@ -100,29 +105,43 @@ describe('Squash Settings Drawer', () => {
         expect(findSaveButton().props('disabled')).toBe(false);
       });
 
-      it('shows loading state when isLoading is true', () => {
-        createComponent({ isLoading: true });
-        expect(findSaveButton().props('loading')).toBe(true);
+      describe('when the drawer is loading', () => {
+        beforeEach(() => {
+          createComponent({ isLoading: true });
+        });
+
+        it('shows loading state', () => {
+          expect(findSaveButton().props('loading')).toBe(true);
+        });
       });
 
-      it('is enabled when selectedOption is null', async () => {
-        createComponent({ selectedOption: null });
-        await nextTick();
+      describe('when the selected option is null', () => {
+        beforeEach(async () => {
+          createComponent({ selectedOption: null });
+          await nextTick();
+        });
 
-        expect(findSaveButton().props('disabled')).toBe(false);
+        it('is enabled', () => {
+          expect(findSaveButton().props('disabled')).toBe(false);
+        });
       });
 
-      it('is enabled when selection differs from selectedOption', async () => {
-        createComponent({ selectedOption: SQUASH_SETTING_ALLOW });
-        findRadioGroup().vm.$emit('input', SQUASH_SETTING_ENCOURAGE);
-        await nextTick();
+      describe('when the selected option is allow', () => {
+        beforeEach(() => {
+          createComponent({ selectedOption: SQUASH_SETTING_ALLOW });
+        });
 
-        expect(findSaveButton().props('disabled')).toBe(false);
+        it('is enabled after the selection differs from it', async () => {
+          findRadioGroup().vm.$emit('input', SQUASH_SETTING_ENCOURAGE);
+          await nextTick();
+
+          expect(findSaveButton().props('disabled')).toBe(false);
+        });
       });
     });
 
     describe('cancel button', () => {
-      it('emits close event when clicked', () => {
+      it('emits close event on click', () => {
         findCancelButton().vm.$emit('click');
         expect(wrapper.emitted('close')).toHaveLength(1);
       });

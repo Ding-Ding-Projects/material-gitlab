@@ -28,6 +28,73 @@ RSpec.describe 'snippets', :with_current_organization, feature_category: :source
     end
   end
 
+  describe 'granular PAT authorization' do
+    let(:user) { current_user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    context 'with a personal snippet' do
+      let(:boundary_object) { :user }
+      let(:query) do
+        graphql_query_for(:snippets, { ids: [global_id_of(snippets.first)] }, 'nodes { title }')
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_snippet
+
+      it 'returns the snippet to a token that can read the snippets of its user' do
+        assignable = ::Authz::PermissionGroups::Assignable.for_permission(:read_snippet).min_by(&:name).name
+        token = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user), permissions: [assignable])
+
+        post_graphql(query, token: { personal_access_token: token })
+
+        expect(graphql_data_at(:snippets, :nodes, :title)).to contain_exactly(snippets.first.title)
+      end
+    end
+
+    context 'with a project snippet' do
+      let_it_be(:project) { create(:project, :private, developers: current_user) }
+      let_it_be(:project_snippet) do
+        create(:project_snippet, :private, :repository, project: project, author: current_user)
+      end
+
+      let(:boundary_object) { project }
+      let(:snippet_fields) { 'title' }
+      let(:query) do
+        graphql_query_for(:project, { full_path: project.full_path }, "snippets { nodes { #{snippet_fields} } }")
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_snippet]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+        let(:parent_data_path) { %i[project] }
+        let(:field_data_path) { %i[project snippets] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_snippet] do
+        let(:snippet_fields) { 'blobs { nodes { path } }' }
+        let(:skipped_data_path) { %i[project snippets nodes blobs nodes path] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_snippet] do
+        let(:snippet_fields) { 'blobs { nodes { simpleViewer { type } } }' }
+        let(:skipped_data_path) { %i[project snippets nodes blobs nodes simple_viewer type] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_snippet] do
+        let(:snippet_fields) { 'blobs { nodes { richViewer { type } } }' }
+        let(:skipped_data_path) { %i[project snippets nodes blobs nodes rich_viewer type] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_snippet] do
+        let(:snippet_fields) { 'userPermissions { readSnippet }' }
+        let(:skipped_data_path) { %i[project snippets nodes user_permissions read_snippet] }
+      end
+    end
+  end
+
   describe 'snippet blob complexity' do
     it 'applies higher complexity to blob content fields' do
       blob_type = Types::Snippets::BlobType
@@ -50,6 +117,15 @@ RSpec.describe 'snippets', :with_current_organization, feature_category: :source
       complexity_score = calculate_query_complexity(query_string)
 
       expect(complexity_score).to be < GitlabSchema::DEFAULT_MAX_COMPLEXITY
+    end
+
+    # Raising a field's complexity is a breaking change, so the cost of `blobs` must not
+    # depend on how many paths are requested.
+    it 'does not scale blobs complexity with the number of paths' do
+      one_path = calculate_query_complexity(paths_blob_query(%w[a]))
+      many_paths = calculate_query_complexity(paths_blob_query(Array.new(50) { |i| "f#{i}" }))
+
+      expect(many_paths).to eq(one_path)
     end
   end
 
@@ -112,7 +188,150 @@ RSpec.describe 'snippets', :with_current_organization, feature_category: :source
     end
   end
 
+  describe 'snippet blob data size limit' do
+    let_it_be(:snippet) { create(:personal_snippet, :repository, author: current_user) }
+
+    let(:path) { 'CHANGELOG' }
+    let(:blob_size) { snippet.blobs([path]).sum(&:size) }
+
+    context 'when a data field is selected' do
+      # Budget for exactly one copy of the blob, so a second `blobs` field is the only thing
+      # that can tip the request over and the two examples below differ by nothing else.
+      before do
+        stub_const('Resolvers::Snippets::BlobsResolver::TOTAL_BLOB_DATA_SIZE_LIMIT', blob_size)
+      end
+
+      it 'allows a request that stays within the limit', :aggregate_failures do
+        post_graphql(aliased_blobs_query(%w[b1]), current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:snippets, :nodes, 0, :b1, :nodes, 0, :rawPlainData)).to be_present
+      end
+
+      # Each aliased `blobs` field resolves through its own resolver instance, so a total kept
+      # per instance would let this through even though the request loads the blob twice.
+      it 'rejects aliased blobs fields whose combined data exceeds the limit' do
+        post_graphql(aliased_blobs_query(%w[b1 b2]), current_user: current_user)
+
+        expect(graphql_errors)
+          .to include(a_hash_including('message' => a_string_matching(/Max blobs size limit exceeded/)))
+      end
+
+      it 'rejects aliased blobs fields that select a data field through edges' do
+        post_graphql(aliased_blobs_query(%w[b1 b2], shape: 'edges { node { rawPlainData } }'),
+          current_user: current_user)
+
+        expect(graphql_errors)
+          .to include(a_hash_including('message' => a_string_matching(/Max blobs size limit exceeded/)))
+      end
+    end
+
+    context 'when no data field is selected' do
+      # Metadata-only queries are never charged, so they have to pass with no budget at all.
+      before do
+        stub_const('Resolvers::Snippets::BlobsResolver::TOTAL_BLOB_DATA_SIZE_LIMIT', 0)
+      end
+
+      it 'allows aliased blobs fields, which only load a short prefix each', :aggregate_failures do
+        post_graphql(aliased_blobs_query(%w[b1 b2], selection: 'path size binary'), current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:snippets, :nodes, 0, :b2, :nodes, 0))
+          .to include('path' => path, 'size' => blob_size, 'binary' => false)
+      end
+
+      # Uses a file well over the prefix, so `binary` really is decided from a truncated blob.
+      it 'detects a binary file from the metadata prefix', :aggregate_failures do
+        image = 'files/images/6049019_460s.jpg'
+        image_blob = snippet.blobs([image]).first
+
+        post_graphql(aliased_blobs_query(%w[b1], path: image, selection: 'path size binary simpleViewer { type }'),
+          current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:snippets, :nodes, 0, :b1, :nodes, 0))
+          .to include('path' => image, 'size' => image_blob.size, 'binary' => true,
+            'simpleViewer' => a_hash_including('type' => 'simple'))
+      end
+    end
+
+    # Runs against the real limit, which the snippet page has to stay inside. It selects
+    # only metadata, so nothing is charged.
+    it 'allows the app snippet query, which selects only metadata', :aggregate_failures do
+      query = get_graphql_query_as_string('app/graphql/queries/snippet/snippet.query.graphql',
+        with_base_path: false)
+
+      post_graphql(query, current_user: current_user, variables: { ids: [global_id_of(snippet)] })
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data_at(:snippets, :nodes, 0, :blobs, :nodes).pluck('path'))
+        .to match_array(snippet.list_files)
+    end
+  end
+
+  describe 'description HTML' do
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:merge_request) do
+      create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
+        title: 'Expanded title')
+    end
+
+    let_it_be(:snippet) do
+      url = Gitlab::Routing.url_helpers.project_merge_request_url(project, merge_request)
+
+      create(:personal_snippet, :public, author: current_user, description: "[#{merge_request.to_reference}](#{url}+)")
+    end
+
+    let(:query) do
+      get_graphql_query_as_string('app/graphql/queries/snippet/snippet.query.graphql', with_base_path: false)
+    end
+
+    it 'expands issuable references with their titles', :aggregate_failures do
+      post_graphql(query, current_user: current_user, variables: { ids: [global_id_of(snippet)] })
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data_at(:snippets, :nodes, 0, :description_html))
+        .to include("Expanded title (#{merge_request.to_reference}")
+    end
+
+    context 'when the viewer cannot read the referenced merge request' do
+      let_it_be(:private_project) { create(:project, :private) }
+      let_it_be(:private_merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: private_project,
+          target_project: private_project, title: 'Secret title')
+      end
+
+      let_it_be(:private_reference_snippet) do
+        url = Gitlab::Routing.url_helpers.project_merge_request_url(private_project, private_merge_request)
+
+        create(:personal_snippet, :public, author: current_user,
+          description: "[#{private_merge_request.to_reference}](#{url}+)")
+      end
+
+      where(:viewer) { [ref(:current_user), nil] }
+
+      with_them do
+        it 'does not leak the title #security', :aggregate_failures do
+          post_graphql(query, current_user: viewer, variables: { ids: [global_id_of(private_reference_snippet)] })
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(:snippets, :nodes, 0, :description_html)).not_to include('Secret title')
+        end
+      end
+    end
+  end
+
   private
+
+  def aliased_blobs_query(alias_names, path: self.path, selection: 'rawPlainData', shape: "nodes { #{selection} }")
+    fields = alias_names.map do |name|
+      %(#{name}: blobs(paths: ["#{path}"]) { #{shape} })
+    end
+
+    graphql_query_for(:snippets, { ids: [global_id_of(snippet)] }, <<~SELECT)
+      nodes { #{fields.join("\n")} }
+    SELECT
+  end
 
   def build_blob_query(field_map)
     field_requests = field_map.map { |alias_name, field| "#{alias_name}: #{field}" }
@@ -132,5 +351,11 @@ RSpec.describe 'snippets', :with_current_organization, feature_category: :source
       }
     }
     GRAPHQL
+  end
+
+  def paths_blob_query(paths)
+    graphql_query_for(:snippets, { ids: [global_id_of(snippets.first)] }, <<~SELECT)
+      nodes { blobs(paths: #{paths.to_json}) { nodes { path rawPlainData } } }
+    SELECT
   end
 end

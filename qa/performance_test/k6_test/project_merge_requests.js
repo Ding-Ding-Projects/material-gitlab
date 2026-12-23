@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import { API_VERSION, findProject, setupContext } from './lib/setup_helpers.mjs';
 
 export const TTFB_THRESHOLD = 25;
 export const RPS_THRESHOLD = 2;
@@ -12,34 +13,9 @@ export const WARMUP_TEST_DURATION = '10s';
 let API_URL;
 
 export function setup() {
-  const baseUrl = __ENV.GITLAB_URL || `http://gitlab.${__ENV.AI_GATEWAY_IP}.nip.io`;
-  const token = __ENV.GITLAB_QA_ADMIN_ACCESS_TOKEN || '';
-  const projectName = 'Test Seed Project';
-  const apiVersion = 'v4';
-
-  // Search for the group by name
-  const searchUrl = `${baseUrl}/api/v4/projects?search=${encodeURIComponent(projectName)}`;
-  const params = {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-  };
-
-  const res = http.get(searchUrl, params);
-
-  if (res.status === 200) {
-    const projects = JSON.parse(res.body);
-    const targetProject = projects.find((project) => project.name === projectName);
-
-    if (targetProject) {
-      console.log(`Found project '${projectName}' with ID: ${targetProject.id}`);
-      const apiUrl = `${apiVersion}/projects/${targetProject.id}/merge_requests`;
-      return { apiUrl };
-    }
-  }
-  console.error(`Failed to search for projects: ${res.status}`);
-  const apiUrl = `${apiVersion}/projects/1/merge_requests`; // Fallback to default
+  const ctx = setupContext();
+  const projectId = findProject(ctx);
+  const apiUrl = `${API_VERSION}/projects/${projectId}/merge_requests`;
   return { apiUrl };
 }
 
@@ -71,7 +47,7 @@ export const options = {
 
 export default function projectMergeRequestsTest(data) {
   const baseUrl = __ENV.GITLAB_URL || `http://gitlab.${__ENV.AI_GATEWAY_IP}.nip.io`;
-  const token = __ENV.GITLAB_QA_ADMIN_ACCESS_TOKEN || '';
+  const token = __ENV.CAPRONI_ADMIN_ACCESS_TOKEN || '';
 
   API_URL = data.apiUrl;
 

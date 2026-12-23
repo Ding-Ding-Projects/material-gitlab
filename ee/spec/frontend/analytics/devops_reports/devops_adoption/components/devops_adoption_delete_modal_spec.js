@@ -40,7 +40,7 @@ const modalId = 'some-generated-id';
 describe('DevopsAdoptionDeleteModal', () => {
   let wrapper;
 
-  const createComponent = ({ deleteEnabledNamespacesSpy = mutate, props = {} } = {}) => {
+  const createComponent = ({ deleteEnabledNamespacesSpy = mutate } = {}) => {
     const mockApollo = createMockApollo([
       [disableDevopsAdoptionNamespaceMutation, deleteEnabledNamespacesSpy],
     ]);
@@ -50,7 +50,6 @@ describe('DevopsAdoptionDeleteModal', () => {
       propsData: {
         modalId,
         namespace: devopsAdoptionNamespaceData.nodes[0],
-        ...props,
       },
       stubs: {
         GlSprintf,

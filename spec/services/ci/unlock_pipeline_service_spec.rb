@@ -3,7 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Ci::UnlockPipelineService, :unlock_pipelines, :clean_gitlab_redis_shared_state, feature_category: :job_artifacts do
-  describe '#execute', :aggregate_failures do
+  describe '#execute', :aggregate_failures, factory_default: :keep do
+    let_it_be(:project) { create_default(:project) }
     let(:service) { described_class.new(pipeline) }
 
     let!(:pipeline) do
@@ -91,7 +92,7 @@ RSpec.describe Ci::UnlockPipelineService, :unlock_pipelines, :clean_gitlab_redis
           let!(:last_artifact) { pipeline.job_artifacts.order(:id).last }
 
           before do
-            mock_relation = instance_double('Ci::JobArtifact::ActiveRecord_Relation')
+            mock_relation = instance_double(ActiveRecord::Relation)
             allow(Ci::JobArtifact).to receive(:where).and_call_original
             allow(Ci::JobArtifact).to receive(:where)
                                         .with(id: [last_artifact.id], partition_id: last_artifact.partition_id)

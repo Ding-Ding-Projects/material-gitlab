@@ -28,8 +28,6 @@ module ConstructSecurityPolicies
     when "vulnerability_management_policy"
       construct_vulnerability_management_policy(policy, true)
     when "dependency_firewall_policy"
-      return unless ::Security::DependencyFirewall::Availability.feature_flag_enabled?(project)
-
       construct_dependency_firewall_policy(policy, true)
     end
   end

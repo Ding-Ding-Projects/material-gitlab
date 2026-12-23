@@ -10,15 +10,15 @@ RSpec.describe Resolvers::Ci::CodeCoverageActivitiesResolver, feature_category: 
 
   describe '#resolve' do
     let_it_be(:current_user) { create(:user) }
-    let_it_be_with_reload(:project_1) { create(:project) }
-    let_it_be_with_reload(:project_2) { create(:project) }
-    let_it_be_with_reload(:group) { create(:group, projects: [project_1, project_2]) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project_1) { create(:project, namespace: group, creator: current_user) }
+    let_it_be(:project_2) { create(:project, namespace: group, creator: current_user) }
 
     let(:start_date) { 1.day.ago.to_date.to_s }
 
     context 'when group has projects with coverage' do
-      let!(:coverage_1) { create(:ci_daily_build_group_report_result, project: project_1, group: group) }
-      let!(:coverage_2) { create(:ci_daily_build_group_report_result, project: project_2, group: group) }
+      let_it_be(:coverage_1) { create(:ci_daily_build_group_report_result, project: project_1, group: group) }
+      let_it_be(:coverage_2) { create(:ci_daily_build_group_report_result, project: project_2, group: group) }
 
       it 'returns coverage activity for the group' do
         expected_results = expected_activities(
@@ -43,8 +43,8 @@ RSpec.describe Resolvers::Ci::CodeCoverageActivitiesResolver, feature_category: 
     end
 
     context 'when coverage is included within start date' do
-      let!(:coverage_1) { create(:ci_daily_build_group_report_result, project: project_1, date: 1.week.ago, group: group) }
-      let!(:coverage_2) { create(:ci_daily_build_group_report_result, project: project_1, date: 1.week.ago, group_name: 'karma', group: group) }
+      let_it_be(:coverage_1) { create(:ci_daily_build_group_report_result, project: project_1, date: 1.week.ago, group: group) }
+      let_it_be(:coverage_2) { create(:ci_daily_build_group_report_result, project: project_1, date: 1.week.ago, group_name: 'karma', group: group) }
       let(:start_date) { 1.week.ago.to_date.to_s }
 
       it 'returns coverage from the start_date' do
@@ -62,8 +62,8 @@ RSpec.describe Resolvers::Ci::CodeCoverageActivitiesResolver, feature_category: 
     end
 
     context 'when coverage is not included within start date' do
-      let!(:coverage_1) { create(:ci_daily_build_group_report_result, project: project_1, date: 1.week.ago) }
-      let!(:coverage_2) { create(:ci_daily_build_group_report_result, project: project_1, date: 2.weeks.ago) }
+      let_it_be(:coverage_1) { create(:ci_daily_build_group_report_result, project: project_1, date: 1.week.ago) }
+      let_it_be(:coverage_2) { create(:ci_daily_build_group_report_result, project: project_1, date: 2.weeks.ago) }
 
       it 'returns an empty collection' do
         results = resolve_coverages(start_date: start_date)

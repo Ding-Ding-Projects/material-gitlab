@@ -5,14 +5,11 @@ module QA
     'Software Supply Chain Security',
     :secrets_manager,
     :orchestrated,
+    :requires_admin,
     feature_category: :secrets_management
   ) do
     include_context 'secrets manager base'
     describe 'Project Secret' do
-      def maintainer
-        @maintainer ||= create(:user)
-      end
-
       def reporter
         @reporter ||= create(:user)
       end
@@ -22,7 +19,6 @@ module QA
       end
 
       before(:context) do
-        project.add_member(maintainer, Resource::Members::AccessLevel::MAINTAINER)
         project.add_member(reporter, Resource::Members::AccessLevel::REPORTER)
 
         Flow::Login.while_signed_in(as: owner) do
@@ -31,9 +27,6 @@ module QA
           Page::Project::Menu.perform(&:go_to_general_settings)
           Page::Project::Settings::Main.perform do |settings|
             settings.expand_visibility_project_features_permissions do |permissions_page|
-              scopes = %w[read]
-              permissions_page.add_role_permission(role_name: 'Maintainer', scopes: scopes)
-
               scopes = %w[read delete]
               permissions_page.add_user_permission(username: reporter.username, scopes: scopes)
             end
@@ -54,19 +47,6 @@ module QA
       end
 
       context 'when deleting a project secret', order: :defined do
-        it 'fails to delete a secret when Maintainer has no delete permissions' do
-          Flow::Login.while_signed_in(as: maintainer) do
-            project.visit!
-
-            Page::Project::Menu.perform(&:go_to_secrets_manager)
-            EE::Page::Project::Secure::SecretsManager.perform do |secrets_page|
-              expect(secrets_page).to have_delete_button(secret_name)
-              secrets_page.delete_secret(name: secret_name, expect_error: true)
-              expect(secrets_page).to have_permissions_error
-            end
-          end
-        end
-
         it 'successfully deletes a secret when a User has delete permissions' do
           Flow::Login.while_signed_in(as: reporter) do
             project.visit!

@@ -217,7 +217,6 @@ RSpec.describe Gitlab::Observability::PipelineToTraces, feature_category: :obser
 
     context 'when source_pipeline present but root_pipeline_id absent' do
       before do
-        pipeline_data[:trace_correlation_enabled] = true
         pipeline_data[:source_pipeline] = { pipeline_id: 999 }
         pipeline_data[:object_attributes].delete(:root_pipeline_id)
       end
@@ -234,7 +233,6 @@ RSpec.describe Gitlab::Observability::PipelineToTraces, feature_category: :obser
 
     context 'with same-project source pipeline (cross-pipeline linking)' do
       before do
-        pipeline_data[:trace_correlation_enabled] = true
         pipeline_data[:source_pipeline] = {
           project: { id: 789 },
           bridge_id: 50,
@@ -249,7 +247,6 @@ RSpec.describe Gitlab::Observability::PipelineToTraces, feature_category: :obser
 
     context 'with cross-project source pipeline' do
       before do
-        pipeline_data[:trace_correlation_enabled] = true
         pipeline_data[:source_pipeline] = {
           project: { id: 999 },
           bridge_id: 50,
@@ -268,20 +265,8 @@ RSpec.describe Gitlab::Observability::PipelineToTraces, feature_category: :obser
       end
     end
 
-    context 'with trace_correlation_enabled false' do
-      before do
-        pipeline_data[:trace_correlation_enabled] = false
-        pipeline_data[:source_pipeline] = { project: { id: 789 }, bridge_id: 50, pipeline_id: 100 }
-      end
-
-      it 'leaves parentSpanId empty' do
-        expect(pipeline_span[:parentSpanId]).to eq('')
-      end
-    end
-
     context 'with source pipeline but no bridge_id' do
       before do
-        pipeline_data[:trace_correlation_enabled] = true
         pipeline_data[:source_pipeline] = { project: { id: 789 }, bridge_id: nil, pipeline_id: 100 }
       end
 
@@ -370,7 +355,7 @@ RSpec.describe Gitlab::Observability::PipelineToTraces, feature_category: :obser
           status: 'success',
           started_at: Time.zone.parse('2023-01-01T10:03:00Z'),
           finished_at: Time.zone.parse('2023-01-01T10:04:00Z'),
-          duration: 60000,
+          duration: 60,
           manual: false,
           allow_failure: false,
           bridge: true
@@ -514,13 +499,13 @@ RSpec.describe Gitlab::Observability::PipelineToTraces, feature_category: :obser
       it 'emits gitlab.cicd.pipeline.run.queued_duration' do
         attr = find_attr(pipeline_attrs, 'gitlab.cicd.pipeline.run.queued_duration')
 
-        expect(attr[:value][:intValue]).to eq(30000)
+        expect(attr[:value][:intValue]).to eq(30)
       end
 
       it 'emits gitlab.cicd.pipeline.run.duration' do
         attr = find_attr(pipeline_attrs, 'gitlab.cicd.pipeline.run.duration')
 
-        expect(attr[:value][:intValue]).to eq(300000)
+        expect(attr[:value][:intValue]).to eq(300)
       end
 
       it 'emits gitlab.vcs.ref.head.protected' do
@@ -643,13 +628,172 @@ RSpec.describe Gitlab::Observability::PipelineToTraces, feature_category: :obser
       it 'emits gitlab.cicd.pipeline.task.run.queued_duration' do
         attr = find_attr(job_attrs, 'gitlab.cicd.pipeline.task.run.queued_duration')
 
-        expect(attr[:value][:intValue]).to eq(5000)
+        expect(attr[:value][:intValue]).to eq(5)
       end
 
       it 'emits gitlab.cicd.pipeline.task.run.duration' do
         attr = find_attr(job_attrs, 'gitlab.cicd.pipeline.task.run.duration')
 
-        expect(attr[:value][:intValue]).to eq(120000)
+        expect(attr[:value][:intValue]).to eq(120)
+      end
+    end
+
+    describe 'job failure evidence' do
+      let(:build) { pipeline_data[:builds].first }
+      let(:finished_at) { Time.zone.parse('2023-01-01T10:03:00Z') }
+      let(:exit_code_keys) { %w[job.exit_code gitlab.cicd.pipeline.task.run.exit_code] }
+      let(:reason_keys) { %w[job.failure_reason gitlab.cicd.pipeline.task.run.failure_reason] }
+
+      def attr_values(keys)
+        keys.index_with { |key| find_attr(job_attrs, key)&.dig(:value) }
+      end
+
+      context 'with a script failure that reported an exit code' do
+        before do
+          build.merge!(status: 'failed', failure_reason: 'script_failure', exit_code: 1)
+        end
+
+        it 'emits the raw reason and the exit code as an integer under both namespaces' do
+          expect(attr_values(reason_keys).values).to all(eq({ stringValue: 'script_failure' }))
+          expect(attr_values(exit_code_keys).values).to all(eq({ intValue: 1 }))
+        end
+
+        it 'sets the job span status message to the raw reason' do
+          expect(job_span[:status]).to eq({ code: 'STATUS_CODE_ERROR', message: 'script_failure' })
+        end
+      end
+
+      context 'with failures that never reported an exit code' do
+        where(:failure_reason) do
+          %w[scheduler_failure job_execution_timeout server_timeout_running runner_system_failure
+            stuck_pending_no_matching_runners unknown_failure]
+        end
+
+        with_them do
+          before do
+            build.merge!(status: 'failed', failure_reason: failure_reason, exit_code: nil)
+          end
+
+          it 'emits the reason without an exit code' do
+            expect(attr_values(reason_keys).values).to all(eq({ stringValue: failure_reason }))
+            expect(attr_values(exit_code_keys).values).to all(be_nil)
+          end
+        end
+      end
+
+      context 'with a job that failed before it started' do
+        before do
+          build.merge!(
+            status: 'failed', failure_reason: 'missing_dependency_failure', started_at: nil,
+            finished_at: finished_at, exit_code: nil, duration: nil
+          )
+        end
+
+        it 'emits a zero-length span at the failure time instead of a span starting at the epoch' do
+          expect(job_span).to include(
+            startTimeUnixNano: 1672567380000000000,
+            endTimeUnixNano: 1672567380000000000
+          )
+        end
+
+        it 'does not synthesize an exit code' do
+          expect(attr_values(exit_code_keys).values).to all(be_nil)
+        end
+      end
+
+      context 'with a job that was canceled while pending' do
+        before do
+          build.merge!(status: 'canceled', started_at: nil, finished_at: finished_at)
+        end
+
+        it 'emits a zero-length span at the time the job finished' do
+          expect(job_span).to include(
+            startTimeUnixNano: 1672567380000000000,
+            endTimeUnixNano: 1672567380000000000
+          )
+        end
+      end
+
+      context 'with a job that never started and never finished' do
+        before do
+          build.merge!(status: 'skipped', started_at: nil, finished_at: nil)
+        end
+
+        it 'keeps the unset timestamps' do
+          expect(job_span).to include(startTimeUnixNano: 0, endTimeUnixNano: 0)
+        end
+      end
+
+      context 'with a successful job' do
+        it 'emits neither a failure reason nor an exit code' do
+          expect(attr_values(reason_keys).values).to all(be_nil)
+          expect(attr_values(exit_code_keys).values).to all(be_nil)
+        end
+      end
+
+      context 'with a retried job' do
+        let(:superseded) { build.merge(id: 99, status: 'failed', failure_reason: 'script_failure', exit_code: 2) }
+        let(:retry_attempt) { build.merge(status: 'success') }
+
+        before do
+          pipeline_data[:builds] = [superseded, retry_attempt]
+        end
+
+        def attempts
+          spans.select { |span| span[:name] == 'job: test-job' }
+        end
+
+        it 'keeps the evidence on the attempt that recorded it' do
+          by_id = attempts.index_by do |span|
+            find_attr(span[:attributes], 'cicd.pipeline.task.run.id')[:value][:stringValue]
+          end
+
+          expect(by_id.keys).to contain_exactly('1', '99')
+
+          failed = by_id['99'][:attributes]
+          passed = by_id['1'][:attributes]
+
+          expect(find_attr(failed, 'job.exit_code')[:value]).to eq({ intValue: 2 })
+          expect(find_attr(passed, 'job.exit_code')).to be_nil
+          expect(find_attr(passed, 'job.failure_reason')).to be_nil
+          expect(attempts.pluck(:spanId).uniq.size).to eq(2)
+        end
+      end
+    end
+
+    describe 'job requested tags attributes' do
+      using RSpec::Parameterized::TableSyntax
+
+      def runnerless_job_requested_tag_attrs
+        attrs = spans.find { |span| span[:name].include?('failed-job') }[:attributes]
+        values = attrs.to_h { |attr| [attr[:key], attr[:value]] }
+
+        {
+          tags: values.dig('gitlab.cicd.pipeline.task.tags', :arrayValue, :values)&.pluck(:stringValue),
+          tag_set: values.dig('gitlab.cicd.pipeline.task.tag_set', :stringValue),
+          untagged: values.dig('gitlab.cicd.pipeline.task.untagged', :boolValue)
+        }
+      end
+
+      where(:requested_tags, :tags, :tag_set, :untagged) do
+        %w[linux docker] | %w[docker linux] | '["docker","linux"]' | false
+        ['docker,linux'] | ['docker,linux'] | '["docker,linux"]'   | false
+        ['a&b']          | ['a&b']          | '["a&b"]'            | false
+        []               | []               | nil                  | true
+      end
+
+      with_them do
+        before do
+          pipeline_data[:builds].last[:requested_tags] = requested_tags
+        end
+
+        it 'emits the requested tag attributes' do
+          expect(runnerless_job_requested_tag_attrs).to eq(tags: tags, tag_set: tag_set, untagged: untagged)
+        end
+      end
+
+      it 'omits the attributes when requested tags are not present' do
+        expect(runnerless_job_requested_tag_attrs).to eq(tags: nil, tag_set: nil, untagged: nil)
       end
     end
 

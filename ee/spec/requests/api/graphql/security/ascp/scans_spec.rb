@@ -152,6 +152,52 @@ RSpec.describe 'Query.project.ascpScans', feature_category: :static_application_
 
       expect(graphql_data['project']).to be_nil
     end
+
+    context 'when the user cannot read the base scan' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :read_ascp_scan, full_scan).and_return(false)
+      end
+
+      it 'returns the incremental scan without its base scan', :aggregate_failures do
+        execute_query
+
+        expect(graphql_errors).to be_blank
+        expect(scans_nodes).to contain_exactly(
+          a_hash_including('id' => incremental_scan.to_global_id.to_s, 'baseScan' => nil)
+        )
+      end
+    end
+  end
+
+  describe 'granular token authorization' do
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(build_query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_ascp_scan]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project ascp_scans] }
+    end
+
+    context 'when a granular token authorizes the project and its ASCP scans' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: [:read_project, :read_ascp])
+      end
+
+      it 'returns the scans with their base scan', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(scans_nodes).to contain_exactly(
+          a_hash_including('id' => full_scan.to_global_id.to_s, 'baseScan' => nil),
+          a_hash_including('id' => incremental_scan.to_global_id.to_s,
+            'baseScan' => { 'id' => full_scan.to_global_id.to_s })
+        )
+      end
+    end
   end
 
   describe 'licensing' do

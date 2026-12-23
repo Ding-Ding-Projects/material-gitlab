@@ -13,7 +13,7 @@ RSpec.describe Projects::IssuesHelper, feature_category: :team_planning do
     end
 
     with_them do
-      it do
+      it 'returns the event tracking data matching the merge request permissions' do
         expect(create_mr_tracking_data(can_create_mr, can_create_confidential_mr)).to eq(tracking_data)
       end
     end

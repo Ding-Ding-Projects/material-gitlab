@@ -23,13 +23,16 @@ module EE
 
             def fixes
               @fixes ||= report_data['remediations'].each_with_object({}) do |item, memo|
+                # `fixes` can list thousands of findings, and each of them stores this copy in raw_metadata.
+                remediation = item.except('fixes')
+
                 item['fixes'].each do |fix|
                   id = fix['id']
 
                   # ID is a required property of security report schemas but
                   # we still have some places running this logic before running
                   # the schema validation therefore this `if` condition is kept here.
-                  memo[id] = item if id
+                  memo[id] = remediation if id
                 end
 
                 memo

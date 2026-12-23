@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Allowable, feature_category: :permissions do
-  subject do
+  subject(:allowable) do
     Class.new.include(described_class).new
   end
 
@@ -14,7 +14,7 @@ RSpec.describe Gitlab::Allowable, feature_category: :permissions do
       let(:project) { create(:project, :public) }
 
       it 'reports correct ability to perform action' do
-        expect(subject.can?(user, :read_project, project)).to be true
+        expect(allowable.can?(user, :read_project, project)).to be true
       end
     end
 
@@ -22,7 +22,7 @@ RSpec.describe Gitlab::Allowable, feature_category: :permissions do
       let(:project) { create(:project, :private) }
 
       it 'reports correct ability to perform action' do
-        expect(subject.can?(user, :read_project, project)).to be false
+        expect(allowable.can?(user, :read_project, project)).to be false
       end
     end
   end
@@ -34,13 +34,13 @@ RSpec.describe Gitlab::Allowable, feature_category: :permissions do
     context 'when the user is allowed one of the abilities' do
       let_it_be(:project) { create(:project, :public) }
 
-      it { expect(subject.can_any?(user, permissions, project)).to be(true) }
+      it { expect(allowable.can_any?(user, permissions, project)).to be(true) }
     end
 
     context 'when the user is allowed none of the abilities' do
       let_it_be(:project) { create(:project, :private) }
 
-      it { expect(subject.can_any?(user, permissions, project)).to be(false) }
+      it { expect(allowable.can_any?(user, permissions, project)).to be(false) }
     end
   end
 
@@ -55,19 +55,19 @@ RSpec.describe Gitlab::Allowable, feature_category: :permissions do
         project.add_owner(user)
       end
 
-      it { expect(subject.can_all?(user, permissions, project)).to be(true) }
+      it { expect(allowable.can_all?(user, permissions, project)).to be(true) }
     end
 
     context 'when the user is allowed one of the abilities' do
       let_it_be(:project) { create(:project, :public) }
 
-      it { expect(subject.can_all?(user, permissions, project)).to be(false) }
+      it { expect(allowable.can_all?(user, permissions, project)).to be(false) }
     end
 
     context 'when the user is allowed none of the abilities' do
       let_it_be(:project) { create(:project, :private) }
 
-      it { expect(subject.can_all?(user, permissions, project)).to be(false) }
+      it { expect(allowable.can_all?(user, permissions, project)).to be(false) }
     end
   end
 end

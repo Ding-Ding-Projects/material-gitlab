@@ -6,6 +6,7 @@ import {
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import EnvironmentToken from '~/merge_requests/list/components/tokens/environment_token.vue';
 import {
@@ -13,7 +14,6 @@ import {
   TOKEN_TYPE_ENVIRONMENT,
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 const ENVIRONMENTS_ENDPOINT = '/environments.json';
 
@@ -116,14 +116,17 @@ describe('EnvironmentToken', () => {
     expect(mockAxios.history.get).toHaveLength(1);
   });
 
-  it('renders error message when request fails', async () => {
-    mockAxios.onGet(ENVIRONMENTS_ENDPOINT).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+  describe('when request fails', () => {
+    beforeEach(async () => {
+      mockAxios.onGet(ENVIRONMENTS_ENDPOINT).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+      wrapper = createComponent();
+      await axios.waitForAll();
+    });
 
-    wrapper = createComponent();
-    await axios.waitForAll();
-
-    expect(createAlert).toHaveBeenCalledWith({
-      message: 'There was a problem fetching environments.',
+    it('renders error message', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'There was a problem fetching environments.',
+      });
     });
   });
 });

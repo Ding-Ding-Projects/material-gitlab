@@ -77,6 +77,35 @@ RSpec.describe 'gitlab_subscriptions:duo:bulk_user_assignment', :silence_stdout,
       end
     end
 
+    context 'when auditing a CSV assignment on a Self-Managed instance' do
+      let!(:user) { create(:user, username: 'user1') }
+      let(:events) { AuditEvents::InstanceAuditEvent.where(event_name: 'duo_seat_assigned', target_id: user.id) }
+
+      before do
+        create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_pro)
+        stub_licensed_features(admin_audit_log: true)
+      end
+
+      it 'identifies the bulk assignment tool only for the duration of the task' do
+        expect { run_rake_task(task, csv_file_path) }.to change { events.count }.by(1)
+
+        event = events.sole
+        expect(event.author_name).to eq('Duo bulk assignment tool')
+        expect(event.present.author_removed?).to be(false)
+        expect(event.details[:system_event]).to be(false)
+        expect(event.present.action).to eq('Assigned GitLab Duo Pro seat')
+        expect(PaperTrail.request.whodunnit).to be_nil
+      end
+
+      it 'retains an existing actor' do
+        admin = create(:admin, username: 'csv_admin')
+
+        PaperTrail.request(whodunnit: admin.id) { run_rake_task(task, csv_file_path) }
+
+        expect(events.sole.author_id).to eq(admin.id)
+      end
+    end
+
     context 'when GitLab.com', :saas do
       context 'when namespace_id is not provided' do
         it 'raises a missing namespace ID error' do

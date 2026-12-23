@@ -23,7 +23,7 @@ class ElasticNamespaceIndexerWorker
     case operation.to_s
     when /index/
       index_projects(namespace)
-      index_group_associations(namespace)
+      index_namespaces(namespace)
     when /delete/
       delete_from_index(namespace)
       delete_group_wikis(namespace) if should_maintain_group_wiki_index?(namespace)
@@ -45,14 +45,9 @@ class ElasticNamespaceIndexerWorker
     end
   end
 
-  def index_group_associations(namespace)
+  def index_namespaces(namespace)
     namespace.self_and_descendants.each_batch do |batch|
-      Elastic::ProcessBookkeepingService.maintain_indexed_namespace_associations!(*batch)
-
-      batch.group_namespaces.each.with_index do |namespace, idx|
-        interval = idx % ElasticWikiIndexerWorker::MAX_JOBS_PER_HOUR
-        ElasticWikiIndexerWorker.perform_in(interval, namespace.id, namespace.class.name, { 'force' => true })
-      end
+      ::Elastic::ProcessInitialBookkeepingService.backfill_namespaces!(*batch)
     end
   end
 

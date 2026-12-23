@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_analytics do
+RSpec.describe Analytics::Dashboards::Visualization, feature_category: :custom_dashboards_foundation do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:group) { create(:group) }
@@ -95,12 +95,6 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
       project_merge_request_analytics: true
     )
     project.project_setting.update!(product_analytics_instrumentation_key: "key")
-    allow_next_instance_of(::ProductAnalytics::CubeDataQueryService) do |instance|
-      allow(instance).to receive(:execute).and_return(ServiceResponse.success(payload: {
-        'results' => [{ "data" => [{ "TrackedEvents.count" => "1" }] }]
-      }))
-    end
-
     allow(Ability).to receive(:allowed?)
                   .with(user, :read_dora4_analytics, anything)
                   .and_return(false)
@@ -158,12 +152,12 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
     subject(:visualizations) { described_class.for(container: project, user: user) }
 
     it 'returns the slugs' do
-      expect(visualizations.map(&:slug)).to include('cube_bar_chart', 'cube_line_chart')
+      expect(visualizations.map(&:slug)).to include('bar_chart', 'line_chart')
     end
   end
 
   describe '#schema_errors_for' do
-    let(:dashboard) { dashboards.find { |d| d.title == 'Value Streams Dashboard' } }
+    let(:dashboard) { dashboards.find { |d| d.title == 'Value stream dashboard' } }
 
     it 'fetches correct schema path' do
       allow(JSONSchemer).to receive(:schema).and_call_original
@@ -189,6 +183,61 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
         expect(visualizations.map(&:slug)).to include(*project_vsd_available_visualizations)
 
         expect(visualizations.map(&:slug)).not_to include(*group_only_visualizations)
+      end
+
+      context 'when the configuration project has an empty repository' do
+        let_it_be(:project) { create(:project, group: group) }
+
+        it 'returns only the builtin visualizations without reading any file' do
+          expect(project.repository.tree(:head, described_class::VISUALIZATIONS_ROOT_LOCATION)).to be_nil
+
+          expect(visualizations.map(&:slug)).to match_array(project_vsd_available_visualizations)
+        end
+      end
+
+      context 'when the configuration cache is enabled', :use_clean_rails_memory_store_caching do
+        let(:project) { create(:project, :with_product_analytics_dashboard, group: group) }
+        let(:repository) { project.repository }
+
+        it 'serves the second request without reading the repository', :request_store do
+          first = described_class.for(container: project, user: user)
+
+          expect(repository).not_to receive(:tree)
+          expect(repository).not_to receive(:blob_data_at)
+
+          second = nil
+          expect { second = described_class.for(container: project, user: user) }
+            .not_to change { Gitlab::GitalyClient.get_request_count }
+          expect(second.map(&:slug)).to eq(first.map(&:slug))
+        end
+
+        it 'reads the repository again after a new commit to the configuration project' do
+          expect(described_class.for(container: project, user: user).map(&:slug)).not_to include('extra_chart')
+
+          repository.create_file(
+            project.creator,
+            '.gitlab/analytics/dashboards/visualizations/extra_chart.yaml',
+            File.read(Rails.root.join('ee/spec/fixtures/analytics/line_chart.yaml')),
+            message: 'test',
+            branch_name: 'master'
+          )
+
+          expect(described_class.for(container: Project.find(project.id), user: user).map(&:slug))
+            .to include('line_chart', 'bar_chart', 'extra_chart')
+        end
+
+        context 'when the feature flag is disabled' do
+          before do
+            stub_feature_flags(customizable_dashboards_config_cache: false)
+          end
+
+          it 'reads the repository on every request' do
+            expect(repository).to receive(:tree).twice.and_call_original
+            expect(repository).to receive(:blob_data_at).exactly(4).times.and_call_original
+
+            2.times { described_class.for(container: project, user: user) }
+          end
+        end
       end
 
       context 'when a custom dashboard pointer project is configured' do
@@ -295,6 +344,18 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
       end
     end
 
+    context 'when the configuration cache is enabled', :use_clean_rails_memory_store_caching do
+      it 'reads a custom visualization from the repository once' do
+        expect(project.repository).to receive(:blob_data_at).once.and_call_original
+
+        2.times do
+          visualization = described_class.from_file(filename: 'line_chart', config_project: project, container: project)
+
+          expect(visualization.type).to eq('LineChart')
+        end
+      end
+    end
+
     context 'when file cannot be opened' do
       it 'initializes visualization with errors' do
         visualization = described_class.from_file(filename: 'not-existing-file', config_project: project,
@@ -302,6 +363,16 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
 
         expect(visualization.slug).to eq('not-existing-file')
         expect(visualization.errors).to match_array(['Visualization file not-existing-file.yaml not found'])
+      end
+    end
+
+    context 'when there is no configuration project' do
+      it 'reports a custom visualization as not found without reading any repository' do
+        expect(Analytics::Dashboards::ConfigCache).not_to receive(:blob_data_at)
+
+        visualization = described_class.from_file(filename: 'line_chart', config_project: nil, container: project)
+
+        expect(visualization.errors).to match_array(['Visualization file line_chart.yaml not found'])
       end
     end
   end
@@ -335,7 +406,7 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
   end
 
   context 'when dashboard is a built-in dashboard' do
-    let(:dashboard) { dashboards.find { |d| d.title == 'Value Streams Dashboard' } }
+    let(:dashboard) { dashboards.find { |d| d.title == 'Value stream dashboard' } }
 
     it_behaves_like 'a valid visualization'
   end
@@ -399,7 +470,7 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
     subject(:visualizations) { described_class.for(container: project, user: user) }
 
     it 'captures the error' do
-      vis = (visualizations.select { |v| v.slug == 'example_invalid_custom_visualization' }).first
+      vis = visualizations.find { |v| v.slug == 'example_invalid_custom_visualization' }
       expected = ["property '/type' is not one of: " \
         "[\"AreaChart\", \"LineChart\", \"ColumnChart\", \"DataTable\", \"Glql\", \"SingleStat\", " \
         "\"DORAChart\", \"UsageOverview\", \"DoraPerformersScore\", \"DoraProjectsComparison\", " \
@@ -446,6 +517,21 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
       described_class.new(container: project, config: build_config(type: type, query: query), slug: 'test').errors
     end
 
+    context 'with a malformed YAML tag' do
+      # The `!str` tag raises TypeError and `!float x` raises ArgumentError.
+      where(:config) do
+        ['type: !str {str: [1], x: 1}', 'type: !float x']
+      end
+
+      with_them do
+        it 'reports a schema error' do
+          visualization = described_class.new(container: project, config: config, slug: 'test')
+
+          expect(visualization.errors).to match_array(['root is not of type: object'])
+        end
+      end
+    end
+
     it 'accepts every built-in visualization', :aggregate_failures do
       names = [
         *described_class::VALUE_STREAM_DASHBOARD_VISUALIZATIONS,
@@ -465,13 +551,63 @@ RSpec.describe Analytics::Dashboards::Visualization, feature_category: :product_
     end
 
     it 'rejects unknown properties for every query type', :aggregate_failures do
-      # cube_analytics forwards its query to the Cube API and has no fixed property allowlist.
-      (all_query_types - %w[cube_analytics]).each do |type|
+      all_query_types.each do |type|
         errors = query_errors_for(type: type, query: { 'extraField' => 'x' })
 
         expect(errors).to(
           contain_exactly("property '/data/query/extraField' is invalid: error_type=schema"),
           "expected '#{type}' query to reject unknown properties, got: #{errors.inspect}"
+        )
+      end
+    end
+  end
+
+  describe 'options validation' do
+    def options_errors_for(options)
+      config = {
+        'version' => 1,
+        'type' => 'Glql',
+        'options' => options,
+        'data' => { 'type' => 'glql', 'query' => { 'glql' => 'type = Issue' } }
+      }.to_yaml
+
+      described_class.new(container: project, config: config, slug: 'test').errors
+    end
+
+    describe 'showActions' do
+      it 'accepts a boolean' do
+        expect(options_errors_for({ 'showActions' => false })).to be_nil
+      end
+
+      it 'rejects a non-boolean' do
+        expect(options_errors_for({ 'showActions' => 'false' })).to contain_exactly(
+          "property '/options/showActions' is not of type: boolean"
+        )
+      end
+    end
+
+    describe 'emptyState' do
+      it 'accepts a title and description' do
+        options = { 'emptyState' => { 'title' => 'No data yet', 'description' => 'Nothing here yet.' } }
+
+        expect(options_errors_for(options)).to be_nil
+      end
+
+      it 'rejects an unknown key' do
+        expect(options_errors_for({ 'emptyState' => { 'body' => 'x' } })).to contain_exactly(
+          "property '/options/emptyState/body' is invalid: error_type=schema"
+        )
+      end
+    end
+
+    describe 'subtitle' do
+      it 'accepts a string' do
+        expect(options_errors_for({ 'subtitle' => 'Distinct users this month' })).to be_nil
+      end
+
+      it 'rejects a non-string' do
+        expect(options_errors_for({ 'subtitle' => 3 })).to contain_exactly(
+          "property '/options/subtitle' is not of type: string"
         )
       end
     end

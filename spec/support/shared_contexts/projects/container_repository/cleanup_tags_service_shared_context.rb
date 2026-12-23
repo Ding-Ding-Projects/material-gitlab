@@ -11,7 +11,7 @@ RSpec.shared_context 'for a cleanup tags service' do
   end
 
   def expect_delete(tags, container_expiration_policy: nil)
-    service = instance_double('Projects::ContainerRepository::DeleteTagsService')
+    service = instance_double(Projects::ContainerRepository::DeleteTagsService)
 
     expect(Projects::ContainerRepository::DeleteTagsService)
       .to receive(:new)

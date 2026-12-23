@@ -1,12 +1,11 @@
-import { GlToast } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import createDefaultClient from '~/lib/graphql';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { InternalEvents } from '~/tracking';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import RoleTabs from './components/role_tabs.vue';
 
-Vue.use(GlToast);
 Vue.use(VueApollo);
 
 const apolloProvider = new VueApollo({
@@ -31,11 +30,10 @@ export const initCustomRolesApp = () => {
     signInRestrictionsSettingsPath,
   } = el.dataset;
 
-  return new Vue({
+  const app = initVueApp({
     el,
     name: 'RolesRoot',
     apolloProvider,
-    mixins: [InternalEvents.mixin()],
     provide: {
       groupId,
       currentUserEmail,
@@ -44,13 +42,11 @@ export const initCustomRolesApp = () => {
       ldapUsersPath,
       ldapServers: JSON.parse(ldapServers),
     },
-    mounted() {
-      this.trackEvent('view_admin_application_settings_roles_and_permissions_pageload');
-    },
-    render(createElement) {
-      return createElement(RoleTabs, {
-        props: { signInRestrictionsSettingsPath, isSaas: parseBoolean(isSaas) },
-      });
-    },
+    component: RoleTabs,
+    props: { signInRestrictionsSettingsPath, isSaas: parseBoolean(isSaas) },
   });
+
+  InternalEvents.trackEvent('view_admin_application_settings_roles_and_permissions_pageload');
+
+  return app;
 };

@@ -15,7 +15,7 @@ RSpec.describe Mutations::Epics::AddIssue, feature_category: :portfolio_manageme
   subject(:mutation) { described_class.new(object: group, context: query_context, field: nil) }
 
   describe '#resolve' do
-    subject do
+    subject(:mutation_result) do
       mutation.resolve(
         group_path: group.full_path,
         iid: epic.iid,
@@ -44,29 +44,29 @@ RSpec.describe Mutations::Epics::AddIssue, feature_category: :portfolio_manageme
         it 'raises an error' do
           create_list(:epic, 2, :with_work_item_parent, parent: epic, group: group)
 
-          expect(subject[:errors][0]).to include(expected_error)
+          expect(mutation_result[:errors][0]).to include(expected_error)
         end
       end
 
       it 'adds the issue to the epic' do
-        expect(subject[:epic_issue]).to eq(issue)
-        expect(subject[:epic_issue].epic).to eq(epic)
+        expect(mutation_result[:epic_issue]).to eq(issue)
+        expect(mutation_result[:epic_issue].epic).to eq(epic)
         expect(issue.reload.epic).to eq(epic)
-        expect(subject[:errors]).to be_empty
+        expect(mutation_result[:errors]).to be_empty
       end
 
       it 'returns error if the issue is already assigned to the epic' do
         issue.update!(epic: epic)
         create(:parent_link, work_item: WorkItem.find(issue.id), work_item_parent: epic.work_item)
 
-        expect(subject[:errors]).to match_array(['Issue(s) already assigned'])
+        expect(mutation_result[:errors]).to match_array(['Issue(s) already assigned'])
       end
 
       it 'returns error if issue is not found' do
         issue.update!(project: create(:project))
         message = "No matching issue found. Make sure that you are adding a valid issue URL."
 
-        expect(subject[:errors]).to match_array([message])
+        expect(mutation_result[:errors]).to match_array([message])
       end
     end
   end

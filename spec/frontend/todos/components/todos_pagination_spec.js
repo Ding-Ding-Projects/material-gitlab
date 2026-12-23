@@ -47,58 +47,74 @@ describe('TodosPagination', () => {
     expect(findPageSizeSelector().props('value')).toBe(DEFAULT_PAGE_SIZE);
   });
 
-  it('raises a "cursor" event when changing the page size', () => {
-    const pageSizeSelector = findPageSizeSelector();
-    const newSize = 50;
-    pageSizeSelector.vm.$emit('input', newSize);
+  describe('when changing the page size', () => {
+    beforeEach(() => {
+      const pageSizeSelector = findPageSizeSelector();
+      const newSize = 50;
+      pageSizeSelector.vm.$emit('input', newSize);
+    });
 
-    expect(wrapper.emitted(CURSOR_CHANGED_EVENT)).toEqual([
-      [
-        {
-          first: 50,
-          last: null,
-          before: null,
-          after: null,
-        },
-      ],
-    ]);
+    it('raises a "cursor" event', () => {
+      expect(wrapper.emitted(CURSOR_CHANGED_EVENT)).toEqual([
+        [
+          {
+            first: 50,
+            last: null,
+            before: null,
+            after: null,
+          },
+        ],
+      ]);
+    });
   });
 
-  it('raises a "cursor" event when moving to the next page', () => {
-    const pagination = findPagination();
-    const newCursor = 'cursor-2';
-    pagination.vm.$emit('next', newCursor);
+  describe('when moving to the next page', () => {
+    let newCursor;
 
-    expect(wrapper.emitted(CURSOR_CHANGED_EVENT)).toEqual([
-      [
-        {
-          first: DEFAULT_PAGE_SIZE,
-          after: newCursor,
-          last: null,
-          before: null,
-        },
-      ],
-    ]);
+    beforeEach(() => {
+      const pagination = findPagination();
+      newCursor = 'cursor-2';
+      pagination.vm.$emit('next', newCursor);
+    });
+
+    it('raises a "cursor" event', () => {
+      expect(wrapper.emitted(CURSOR_CHANGED_EVENT)).toEqual([
+        [
+          {
+            first: DEFAULT_PAGE_SIZE,
+            after: newCursor,
+            last: null,
+            before: null,
+          },
+        ],
+      ]);
+    });
   });
 
-  it('raises a "cursor" event when moving to the previous page', () => {
-    const pagination = findPagination();
-    const newCursor = 'cursor-1';
-    pagination.vm.$emit('prev', newCursor);
+  describe('when moving to the previous page', () => {
+    let newCursor;
 
-    expect(wrapper.emitted(CURSOR_CHANGED_EVENT)).toEqual([
-      [
-        {
-          first: null,
-          after: null,
-          last: DEFAULT_PAGE_SIZE,
-          before: newCursor,
-        },
-      ],
-    ]);
+    beforeEach(() => {
+      const pagination = findPagination();
+      newCursor = 'cursor-1';
+      pagination.vm.$emit('prev', newCursor);
+    });
+
+    it('raises a "cursor" event', () => {
+      expect(wrapper.emitted(CURSOR_CHANGED_EVENT)).toEqual([
+        [
+          {
+            first: null,
+            after: null,
+            last: DEFAULT_PAGE_SIZE,
+            before: newCursor,
+          },
+        ],
+      ]);
+    });
   });
 
-  it('preserves the page size when moving to the next page', () => {
+  it('preserves the page size on moving to the next page', () => {
     const pagination = findPagination();
     const pageSizeSelector = findPageSizeSelector();
 
@@ -118,7 +134,7 @@ describe('TodosPagination', () => {
     ]);
   });
 
-  it('preserves the page size when moving to the previous page', () => {
+  it('preserves the page size on moving to the previous page', () => {
     const pagination = findPagination();
     const pageSizeSelector = findPageSizeSelector();
 
@@ -138,7 +154,7 @@ describe('TodosPagination', () => {
     ]);
   });
 
-  it('preserves the current page when changing the page size', () => {
+  it('preserves the current page on changing the page size', () => {
     const pagination = findPagination();
     const pageSizeSelector = findPageSizeSelector();
 

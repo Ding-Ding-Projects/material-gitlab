@@ -3,11 +3,13 @@
 module Types
   class DeploymentType < BaseObject
     graphql_name 'Deployment'
+    feature_category :continuous_delivery
     description 'The deployment of an environment'
 
     present_using ::Deployments::DeploymentPresenter
 
     authorize :read_deployment
+    authorize_granular_token permissions: :read_deployment, boundary: :project, boundary_type: :project
 
     expose_permissions Types::PermissionTypes::Deployment
 

@@ -21,7 +21,7 @@ RSpec.describe Gitlab::StringPlaceholderReplacer, feature_category: :shared do
       let(:regex) { /(path|id)/ }
 
       it 'replaces each placeholders with the block result' do
-        result = described_class.replace_string_placeholders(string, regex) do |arg|
+        result = described_class.replace_string_placeholders(string, regex) do |_arg|
           'WHATEVER'
         end
 
@@ -37,7 +37,7 @@ RSpec.describe Gitlab::StringPlaceholderReplacer, feature_category: :shared do
       end
 
       it 'limits the number of replacements' do
-        result = described_class.replace_string_placeholders(string, regex, limit: 1) do |arg|
+        result = described_class.replace_string_placeholders(string, regex, limit: 1) do |_arg|
           'WHATEVER'
         end
 
@@ -50,7 +50,7 @@ RSpec.describe Gitlab::StringPlaceholderReplacer, feature_category: :shared do
       let(:regex) { /(path|id)/ }
 
       it 'replaces each placeholders with the block result, leaving non-matches alone' do
-        result = described_class.replace_string_placeholders(string, regex, in_uri: true) do |arg|
+        result = described_class.replace_string_placeholders(string, regex, in_uri: true) do |_arg|
           'WHATEVER'
         end
 

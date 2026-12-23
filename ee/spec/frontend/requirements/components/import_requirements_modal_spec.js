@@ -27,13 +27,18 @@ describe('ImportRequirementsModal', () => {
   });
 
   describe('"Import requirements" button', () => {
-    it('disables modal button when file is absent', () => {
+    it('disables modal button without a selected file', () => {
       expect(findModal().attributes('ok-disabled')).toBe('true');
     });
 
-    it('returns false when file is present', async () => {
-      await selectFile();
-      expect(findModal().attributes('ok-disabled')).toBeUndefined();
+    describe('when file is present', () => {
+      beforeEach(async () => {
+        await selectFile();
+      });
+
+      it('returns false', () => {
+        expect(findModal().attributes('ok-disabled')).toBeUndefined();
+      });
     });
   });
 

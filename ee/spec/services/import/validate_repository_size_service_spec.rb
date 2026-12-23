@@ -33,7 +33,7 @@ RSpec.describe Import::ValidateRepositorySizeService, feature_category: :importe
       it 'does nothing' do
         expect(::Projects::RepositoryDestroyWorker).not_to receive(:perform_async)
 
-        expect(service.execute).to eq(nil)
+        expect(service.execute).to be_nil
       end
     end
   end

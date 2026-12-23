@@ -22,7 +22,8 @@ module Namespaces
           ::Gitlab::CurrentSettings.enforce_namespace_storage_limit? &&
             ::Gitlab::CurrentSettings.automatic_purchased_storage_allocation? &&
             ::Feature.enabled?(:namespace_storage_limit, root_namespace) &&
-            enforceable_namespace?(root_namespace)
+            enforceable_namespace?(root_namespace) &&
+            enforceable_pool?(root_namespace)
         end
 
         def show_pre_enforcement_alert?(namespace)
@@ -46,7 +47,7 @@ module Namespaces
           return false unless notification_limit > 0
 
           total_storage = ::Namespaces::Storage::RootSize.new(root_namespace).current_size
-          purchased_storage = (root_namespace.additional_purchased_storage_size || 0).megabytes
+          purchased_storage = (root_namespace.actual_additional_purchased_storage_size || 0).megabytes
 
           total_storage > (notification_limit + purchased_storage)
         end
@@ -73,11 +74,13 @@ module Namespaces
           # - the namespace is not on a paid plan
           # - their storage usage is under the enforcement limit
           # - the namespace is not being excluded from storage limits
+          # - under Organization billing, the limit would apply to the pool (see enforceable_pool?)
 
           return false unless ::Feature.enabled?(:namespace_storage_limit_show_preenforcement_banner, root_namespace)
           return false unless ::Gitlab::Saas.feature_available?(:namespaces_storage_limit)
           return false unless ::Gitlab::CurrentSettings.automatic_purchased_storage_allocation?
           return false if root_namespace.paid?
+          return false unless enforceable_pool?(root_namespace)
 
           # above_size_limit? will return true if enforcement is enabled and the
           # namespace is above the applicable limit
@@ -104,7 +107,10 @@ module Namespaces
 
             next if namespace_limit.pre_enforcement_notification_at.present?
 
-            namespace_limit.update(pre_enforcement_notification_at: Time.current)
+            Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+              url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+              namespace_limit.update(pre_enforcement_notification_at: Time.current)
+            end
           end
         end
 
@@ -113,6 +119,15 @@ module Namespaces
           return false if root_namespace.paid?
 
           enforceable_storage_limit(root_namespace) > 0
+        end
+
+        # @note Under Organization billing RootSize#limit takes the included storage from the nominated group, so
+        #   when the nominated group is not enforced (excluded, paid or open source), no group in the pool is.
+        def enforceable_pool?(root_namespace)
+          billing_namespace = root_namespace.organization_billing_namespace
+          return true if billing_namespace.nil? || billing_namespace == root_namespace
+
+          enforceable_namespace?(billing_namespace)
         end
 
         def dashboard_limit_applicable?(root_namespace, plan_limit)

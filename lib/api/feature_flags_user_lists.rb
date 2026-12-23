@@ -12,12 +12,8 @@ module API
     feature_category :feature_flags
     urgency :low
 
-    before do
-      authorize_admin_feature_flags_user_lists!
-    end
-
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource 'projects/:id', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       resource :feature_flags_user_lists do
@@ -32,33 +28,42 @@ module API
           tags feature_flags_user_lists_tags
         end
         params do
-          optional :search, type: String, desc: 'Return user lists matching the search criteria'
+          optional :search, type: String, desc: 'Return user lists matching the search criteria.'
 
           use :pagination
         end
         route_setting :authorization, permissions: :read_feature_flag_user_list, boundary_type: :project
         get do
+          authorize! :read_feature_flag_user_list, user_project
           user_lists = ::FeatureFlagsUserListsFinder.new(user_project, current_user, params).execute
           present paginate(user_lists),
             with: ::API::Entities::FeatureFlag::UserList
         end
 
         desc 'Create a feature flag user list' do
-          detail 'Creates a feature flag user list in a specified project.'
+          detail 'Creates a feature flag user list in a specified project. ' \
+            'The bytes of `user_xids` written count toward a per-user rate limit ' \
+            '(`feature_flag_user_list_write_bytes_limit_per_user` application setting). Until the ' \
+            '`rate_limit_feature_flag_user_list_write_bytes` feature flag is enabled, requests over this ' \
+            'limit are logged but not blocked.'
           success ::API::Entities::FeatureFlag::UserList
           failure [
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too many requests' }
           ]
           tags feature_flags_user_lists_tags
         end
         params do
-          requires :name, type: String, desc: 'The name of the list'
-          requires :user_xids, type: String, desc: 'A comma separated list of external user ids'
+          requires :name, type: String, desc: 'Name of the list.'
+          requires :user_xids, type: String, desc: 'Comma-separated list of external user IDs.'
         end
         route_setting :authorization, permissions: :create_feature_flag_user_list, boundary_type: :project
         post do
+          authorize! :create_feature_flag_user_list, user_project
+          check_user_list_write_bytes_rate_limit!
+
           # TODO: Move the business logic to a service class in app/services/feature_flags.
           # https://gitlab.com/gitlab-org/gitlab/-/issues/367021
           list = user_project.operations_feature_flags_user_lists.create(declared_params)
@@ -74,7 +79,7 @@ module API
       end
 
       params do
-        requires :iid, types: [String, Integer], desc: "The internal ID of the project's feature flag user list"
+        requires :iid, types: [String, Integer], desc: "Internal ID of the project's feature flag user list."
       end
       resource 'feature_flags_user_lists/:iid' do
         desc 'Retrieve a feature flag user list' do
@@ -88,26 +93,35 @@ module API
         end
         route_setting :authorization, permissions: :read_feature_flag_user_list, boundary_type: :project
         get do
+          authorize! :read_feature_flag_user_list, user_project
           present user_project.operations_feature_flags_user_lists.find_by_iid!(params[:iid]),
             with: ::API::Entities::FeatureFlag::UserList
         end
 
         desc 'Update a feature flag user list' do
-          detail 'Updates a specified feature flag user list.'
+          detail 'Updates a specified feature flag user list. ' \
+            'The bytes of `user_xids` written count toward a per-user rate limit ' \
+            '(`feature_flag_user_list_write_bytes_limit_per_user` application setting). Until the ' \
+            '`rate_limit_feature_flag_user_list_write_bytes` feature flag is enabled, requests over this ' \
+            'limit are logged but not blocked.'
           success ::API::Entities::FeatureFlag::UserList
           failure [
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too many requests' }
           ]
           tags feature_flags_user_lists_tags
         end
         params do
-          optional :name, type: String, desc: 'The name of the list'
-          optional :user_xids, type: String, desc: 'A comma separated list of external user ids'
+          optional :name, type: String, desc: 'Name of the list.'
+          optional :user_xids, type: String, desc: 'Comma-separated list of external user IDs.'
         end
         route_setting :authorization, permissions: :update_feature_flag_user_list, boundary_type: :project
         put do
+          authorize! :update_feature_flag_user_list, user_project
+          check_user_list_write_bytes_rate_limit!
+
           # TODO: Move the business logic to a service class in app/services/feature_flags.
           # https://gitlab.com/gitlab-org/gitlab/-/issues/367021
           list = user_project.operations_feature_flags_user_lists.find_by_iid!(params[:iid])
@@ -133,6 +147,7 @@ module API
         end
         route_setting :authorization, permissions: :delete_feature_flag_user_list, boundary_type: :project
         delete do
+          authorize! :delete_feature_flag_user_list, user_project
           # TODO: Move the business logic to a service class in app/services/feature_flags.
           # https://gitlab.com/gitlab-org/gitlab/-/issues/367021
           list = user_project.operations_feature_flags_user_lists.find_by_iid!(params[:iid])
@@ -148,8 +163,12 @@ module API
     end
 
     helpers do
-      def authorize_admin_feature_flags_user_lists!
-        authorize! :admin_feature_flags_user_lists, user_project
+      def check_user_list_write_bytes_rate_limit!
+        check_rate_limit!(
+          :feature_flag_user_list_write_bytes,
+          scope: { user: current_user },
+          cost: params[:user_xids].to_s.bytesize
+        )
       end
 
       def update_last_feature_flag_updated_at!

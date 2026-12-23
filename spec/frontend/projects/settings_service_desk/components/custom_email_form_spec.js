@@ -5,13 +5,6 @@ import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import CustomEmailForm from '~/projects/settings_service_desk/components/custom_email_form.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
-import {
-  I18N_FORM_FORWARDING_CLIPBOARD_BUTTON_TITLE,
-  I18N_FORM_SMTP_AUTHENTICATION_NONE,
-  I18N_FORM_SMTP_AUTHENTICATION_PLAIN,
-  I18N_FORM_SMTP_AUTHENTICATION_LOGIN,
-  I18N_FORM_SMTP_AUTHENTICATION_CRAM_MD5,
-} from '~/projects/settings_service_desk/custom_email_constants';
 
 describe('CustomEmailForm', () => {
   let wrapper;
@@ -37,7 +30,7 @@ describe('CustomEmailForm', () => {
     await nextTick();
     findForm().trigger('submit');
 
-    expect(findSubmit().find('button').attributes('disabled')).toBeDefined();
+    expect(findSubmit().find('button').attributes('aria-disabled')).toBe('true');
     expect(wrapper.emitted('submit')).toEqual(undefined);
   };
 
@@ -61,7 +54,7 @@ describe('CustomEmailForm', () => {
     expect(findClipboardButton().exists()).toBe(true);
     expect(findClipboardButton().props()).toEqual(
       expect.objectContaining({
-        title: I18N_FORM_FORWARDING_CLIPBOARD_BUTTON_TITLE,
+        title: 'Copy Service Desk email address',
         text: defaultProps.incomingEmail,
       }),
     );
@@ -71,10 +64,10 @@ describe('CustomEmailForm', () => {
     createWrapper();
 
     const translationStrings = [
-      I18N_FORM_SMTP_AUTHENTICATION_NONE,
-      I18N_FORM_SMTP_AUTHENTICATION_PLAIN,
-      I18N_FORM_SMTP_AUTHENTICATION_LOGIN,
-      I18N_FORM_SMTP_AUTHENTICATION_CRAM_MD5,
+      'Let GitLab select a server-supported method (recommended)',
+      'Plain',
+      'Login',
+      'CRAM-MD5',
     ];
 
     findSmtpAuthenticationSelect()

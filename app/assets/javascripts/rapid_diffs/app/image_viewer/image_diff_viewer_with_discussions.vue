@@ -1,12 +1,11 @@
 <script>
 import ImageViewer from '~/rapid_diffs/app/image_viewer/image_viewer.vue';
 import DiffDiscussions from '~/rapid_diffs/app/discussions/diff_discussions.vue';
+import DraftNote from '~/rapid_diffs/app/discussions/draft_note.vue';
 import BaseImageDiffOverlay from '~/diffs/components/base_image_diff_overlay.vue';
 import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 import { clearDraft } from '~/lib/utils/autosave';
-import { createAlert } from '~/alert';
-import { sprintf } from '~/locale';
-import { SOMETHING_WENT_WRONG, SAVING_THE_COMMENT_FAILED } from '~/diffs/i18n';
 
 export default {
   name: 'ImageDiffViewerWithDiscussions',
@@ -14,6 +13,7 @@ export default {
     NoteForm,
     BaseImageDiffOverlay,
     DiffDiscussions,
+    DraftNote,
     ImageViewer,
   },
   inject: {
@@ -49,6 +49,9 @@ export default {
     };
   },
   computed: {
+    canStartReview() {
+      return Boolean(this.store.createDraftImageDiscussion);
+    },
     autosaveKey() {
       return `${window.location.pathname}-image-${[this.oldPath || '-', this.newPath || '-'].join('-')}`;
     },
@@ -59,38 +62,42 @@ export default {
         diffRefs: this.diffRefs,
       });
     },
+    publishedDiscussions() {
+      return this.discussions.filter((discussion) => !discussion.isDraft);
+    },
+    drafts() {
+      return this.discussions.filter((discussion) => discussion.isDraft);
+    },
   },
   methods: {
     openForm(data) {
       this.commentForm = { noteBody: this.commentForm ? this.commentForm.noteBody : '', ...data };
     },
+    commentPosition() {
+      return {
+        ...this.diffRefs,
+        old_path: this.oldPath,
+        new_path: this.newPath,
+        position_type: 'image',
+        width: this.commentForm.width,
+        height: this.commentForm.height,
+        x: this.commentForm.x,
+        y: this.commentForm.y,
+      };
+    },
+    closeForm() {
+      clearDraft(this.autosaveKey);
+      this.commentForm = null;
+    },
     async saveNote(noteBody) {
-      try {
-        await this.store.createImageDiscussion({
-          position: {
-            ...this.diffRefs,
-            old_path: this.oldPath,
-            new_path: this.newPath,
-            position_type: 'image',
-            width: this.commentForm.width,
-            height: this.commentForm.height,
-            x: this.commentForm.x,
-            y: this.commentForm.y,
-          },
-          noteBody,
-        });
-        clearDraft(this.autosaveKey);
-        this.commentForm = null;
-      } catch (e) {
-        const reason = e.response?.data?.errors;
-        const errorMessage = reason
-          ? sprintf(SAVING_THE_COMMENT_FAILED, { reason })
-          : SOMETHING_WENT_WRONG;
-        createAlert({
-          message: errorMessage,
-          parent: this.$refs.formRoot,
-        });
-      }
+      showQuickActionMessages(
+        await this.store.createImageDiscussion({ position: this.commentPosition(), noteBody }),
+      );
+      this.closeForm();
+    },
+    async saveDraft(noteBody) {
+      await this.store.createDraftImageDiscussion({ position: this.commentPosition(), noteBody });
+      this.closeForm();
     },
   },
 };
@@ -113,18 +120,23 @@ export default {
         />
       </template>
     </image-viewer>
-    <diff-discussions :discussions="discussions" counter-badge-visible />
-    <div v-if="commentForm" ref="formRoot" class="gl-px-5 gl-py-4">
-      <note-form
-        :autosave-key="autosaveKey"
-        autofocus
-        :note-body="commentForm.noteBody"
-        :save-note="saveNote"
-        :save-button-title="__('Comment')"
-        restore-from-autosave
-        @input="commentForm.noteBody = $event"
-        @cancel="commentForm = null"
-      />
+    <div class="rd-image-discussions-list">
+      <diff-discussions :discussions="publishedDiscussions" counter-badge-visible />
+      <draft-note v-for="discussion in drafts" :key="discussion.id" :draft="discussion.draft" />
+      <div v-if="commentForm" class="gl-px-4 gl-py-4">
+        <note-form
+          :autosave-key="autosaveKey"
+          autofocus
+          :note-body="commentForm.noteBody"
+          :save-note="saveNote"
+          :save-draft="canStartReview ? saveDraft : null"
+          :has-drafts="Boolean(store.hasDrafts)"
+          :save-button-title="__('Comment')"
+          restore-from-autosave
+          @input="commentForm.noteBody = $event"
+          @cancel="commentForm = null"
+        />
+      </div>
     </div>
   </div>
 </template>

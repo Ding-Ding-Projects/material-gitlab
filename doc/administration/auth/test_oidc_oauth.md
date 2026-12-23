@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Test OIDC/OAuth in GitLab
 ---
 
@@ -28,7 +28,7 @@ Before you can test OIDC/OAuth on GitLab, you must:
 
 ## Enable OIDC/OAuth in GitLab
 
-First, you must create OIDC/OAuth application on your GitLab instance. To do this:
+First, you must create an OIDC/OAuth application on your GitLab instance. To do this:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Applications**.

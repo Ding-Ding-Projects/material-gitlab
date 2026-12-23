@@ -24,7 +24,8 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   inject: [
-    'canAdminCrmOrganization',
+    'canCreateCrmOrganization',
+    'canUpdateCrmOrganization',
     'canReadCrmContact',
     'groupContactsPath',
     'groupFullPath',
@@ -107,6 +108,7 @@ export default {
     fetchSortedData({ sortBy, sortDesc }) {
       const sortingColumn = convertToSnakeCase(sortBy).toUpperCase();
       const sortingDirection = sortDesc ? 'DESC' : 'ASC';
+      this.sortDesc = sortDesc;
       this.pagination = initialPaginationState;
       this.sort = `${sortingColumn}_${sortingDirection}`;
     },
@@ -128,9 +130,9 @@ export default {
     },
   },
   fields: [
-    { key: 'name', sortable: true },
+    { key: 'name', sortable: true, tdClass: 'gl-break-anywhere' },
     { key: 'defaultRate', sortable: true },
-    { key: 'description', sortable: true },
+    { key: 'description', sortable: true, tdClass: 'gl-break-anywhere' },
     {
       key: 'id',
       label: '',
@@ -198,7 +200,7 @@ export default {
             data-testid="contacts-link"
             >{{ $options.i18n.contacts }}</a
           >
-          <router-link v-if="canAdminCrmOrganization" :to="{ name: $options.NEW_ROUTE_NAME }">
+          <router-link v-if="canCreateCrmOrganization" :to="{ name: $options.NEW_ROUTE_NAME }">
             <gl-button variant="confirm" data-testid="new-organization-button">
               {{ $options.i18n.newOrganization }}
             </gl-button>
@@ -218,7 +220,7 @@ export default {
           stacked="md"
           :tbody-tr-class="tbodyTrClass"
           sort-direction="asc"
-          :sort-desc.sync="sortDesc"
+          :sort-desc="sortDesc"
           sort-by="createdAt"
           show-empty
           no-local-sorting
@@ -236,8 +238,9 @@ export default {
             />
             <router-link :to="getEditRoute(id)">
               <gl-button
-                v-if="canAdminCrmOrganization"
+                v-if="canUpdateCrmOrganization"
                 v-gl-tooltip.hover.bottom="$options.i18n.editButtonLabel"
+                data-testid="edit-organization-button"
                 icon="pencil"
                 :aria-label="$options.i18n.editButtonLabel"
               />

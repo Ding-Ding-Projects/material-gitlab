@@ -28,12 +28,12 @@ RSpec.describe 'Value stream analytics charts', :js, feature_category: :value_st
   end
 
   before do
-    stub_licensed_features(cycle_analytics_for_groups: true)
+    stub_licensed_features(cycle_analytics_for_groups: true, type_of_work_analytics: true)
 
     sign_in(user)
   end
 
-  context 'Duration chart' do
+  context 'for the duration chart' do
     before do
       select_group_and_custom_value_stream(group, custom_value_stream_name)
     end
@@ -59,15 +59,17 @@ RSpec.describe 'Value stream analytics charts', :js, feature_category: :value_st
     let(:filters_selector) { '.js-tasks-by-type-chart-filters' }
     let(:task_by_type_description_tooltip) { find_by_testid('vsa-task-by-type-description') }
 
+    before_all do
+      project.add_maintainer(user)
+    end
+
     before do
       stub_licensed_features(cycle_analytics_for_groups: true, type_of_work_analytics: true)
-
-      project.add_maintainer(user)
 
       sign_in(user)
     end
 
-    context 'enabled' do
+    context 'when enabled' do
       context 'with data available' do
         before do
           mr_issue = create(:labeled_issue, created_at: 5.days.ago, project: create(:project, namespace: group), labels: [group_label2])
@@ -97,7 +99,7 @@ RSpec.describe 'Value stream analytics charts', :js, feature_category: :value_st
         it 'can update the filters' do
           page.within filters_selector do
             find_by_testid('base-dropdown-toggle').click
-            first_selected_label = all('.gl-new-dropdown-item').first
+            first_selected_label = first('.gl-new-dropdown-item')
             first_selected_label.click
           end
 
@@ -114,7 +116,7 @@ RSpec.describe 'Value stream analytics charts', :js, feature_category: :value_st
         end
       end
 
-      context 'no data available' do
+      context 'when no data is available' do
         before do
           select_group_and_custom_value_stream(group, custom_value_stream_name)
         end

@@ -29,7 +29,7 @@ module Gitlab
           if build_record.invalid?
             github_identifiers = github_identifiers(object)
 
-            log_error(github_identifiers, build_record.errors.full_messages)
+            log_error(github_identifiers, build_record.errors)
             errors << {
               validation_errors: build_record.errors,
               external_identifiers: github_identifiers
@@ -97,13 +97,13 @@ module Gitlab
         )
       end
 
-      def log_error(github_identifiers, messages)
+      def log_error(github_identifiers, errors)
         Logger.error(
           project_id: project.id,
           Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
           importer: self.class.name,
-          message: messages,
-          external_identifiers: github_identifiers
+          message: Gitlab::Import::LogSanitizer.validation_errors(errors),
+          external_identifiers: Gitlab::Import::LogSanitizer.external_identifiers(github_identifiers)
         )
       end
 

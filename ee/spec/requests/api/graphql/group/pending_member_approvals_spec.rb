@@ -13,5 +13,5 @@ RSpec.describe 'getting a list of pending promotion members for a group', featur
   let(:parent_key) { "group" }
   let(:parent) { group }
 
-  it_behaves_like 'graphql pending members approval list spec'
+  it_behaves_like 'graphql pending members approval list spec', :read_group
 end

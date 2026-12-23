@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Parsers::Security::SecretDetection do
+RSpec.describe Gitlab::Ci::Parsers::Security::SecretDetection, feature_category: :vulnerability_management do
   describe '#parse!' do
     let_it_be(:pipeline) { create(:ci_pipeline) }
 

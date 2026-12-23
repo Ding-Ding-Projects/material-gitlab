@@ -3,6 +3,8 @@
 module DragTo
   # rubocop:disable Metrics/ParameterLists
   def drag_to(list_from_index: 0, from_index: 0, to_index: 0, list_to_index: 0, selector: '', scrollable: 'body', duration: 1000, perform_drop: true, extra_height: 0)
+    wait_for_drag_elements(selector, list_from_index, list_to_index)
+
     js = <<~JS
       simulateDrag({
         scrollable: document.querySelector('#{scrollable}'),
@@ -26,6 +28,12 @@ module DragTo
     end
   end
   # rubocop:enable Metrics/ParameterLists
+
+  def wait_for_drag_elements(selector, list_from_index, list_to_index)
+    return if selector.blank?
+
+    expect(page).to have_css(selector, minimum: [list_from_index, list_to_index].max + 1, visible: :all)
+  end
 
   def drag_active?
     page.evaluate_script('window.SIMULATE_DRAG_ACTIVE').nonzero?

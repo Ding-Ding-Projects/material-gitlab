@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabSubscriptionOverage'
         description 'Describes the overage of consumables for the subscription'
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         field :is_allowed,

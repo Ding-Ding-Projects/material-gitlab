@@ -145,7 +145,7 @@ module Atlassian
       end
 
       def combine(map_a, map_b)
-        map_a.merge(map_b) do |k, a, b|
+        map_a.merge(map_b) do |_k, a, b|
           a.respond_to?(:merge) ? a.merge(b) : a + b
         end
       end

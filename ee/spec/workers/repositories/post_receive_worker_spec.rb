@@ -7,10 +7,8 @@ RSpec.describe Repositories::PostReceiveWorker, feature_category: :source_code_m
   include ::EE::GeoHelpers
 
   let(:changes) { "123456 789012 refs/heads/tést\n654321 210987 refs/tags/tag" }
-  let(:changes_with_master) { "#{changes}\n423423 797823 refs/heads/master" }
   let(:wrongly_encoded_changes) { changes.encode("ISO-8859-1").force_encoding("UTF-8") }
   let(:base64_changes) { Base64.encode64(wrongly_encoded_changes) }
-  let(:base64_changes_with_master) { Base64.encode64(changes_with_master) }
   let(:gl_repository) { "project-#{project.id}" }
   let(:key) { create(:key, user: project.first_owner) }
   let(:key_id) { key.shell_id }
@@ -202,7 +200,7 @@ RSpec.describe Repositories::PostReceiveWorker, feature_category: :source_code_m
       let(:gl_repository) { "design-#{project.design_management_repository.id}" }
 
       before do
-        project.design_repository
+        DesignManagement.repository_for(project)
       end
 
       context 'when on a Geo primary site' do

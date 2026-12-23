@@ -7,13 +7,12 @@ RSpec.describe 'groups/group_members/index', :aggregate_failures, feature_catego
   let_it_be(:group) { create(:group) } # rubocop:todo RSpec/FactoryBot/AvoidCreate
 
   before do
-    allow(view).to receive(:group_members_app_data).and_return({})
-    allow(view).to receive(:current_user).and_return(user)
+    allow(view).to receive_messages(group_members_app_data: {}, current_user: user)
     assign(:group, group)
   end
 
   context 'when user can invite members for the group' do
-    before do
+    before_all do
       group.add_owner(user)
     end
 
@@ -23,8 +22,8 @@ RSpec.describe 'groups/group_members/index', :aggregate_failures, feature_catego
       expect(rendered).to have_content('Group members')
       expect(rendered).to have_content("You're viewing members")
 
-      expect(rendered).to have_selector('.js-invite-group-trigger')
-      expect(rendered).to have_selector('.js-invite-members-trigger')
+      expect(rendered).to have_css('.js-invite-group-trigger')
+      expect(rendered).to have_css('.js-invite-members-trigger')
     end
   end
 
@@ -33,7 +32,7 @@ RSpec.describe 'groups/group_members/index', :aggregate_failures, feature_catego
       render
 
       expect(rendered).to have_content('Group members')
-      expect(rendered).not_to have_content('You can invite a new member')
+      expect(rendered).to have_no_content('You can invite a new member')
     end
   end
 

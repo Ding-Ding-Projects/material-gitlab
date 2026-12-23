@@ -6,6 +6,8 @@ module Types
     class CustomHeaderType < BaseObject
       graphql_name 'WebhookCustomHeader'
 
+      authorize_granular_token parent_authorizes: :read_webhook
+
       field :key, GraphQL::Types::String,
         null: false,
         description: 'Custom header name.'

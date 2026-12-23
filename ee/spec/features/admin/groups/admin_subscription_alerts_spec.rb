@@ -20,7 +20,7 @@ RSpec.describe 'Subscription expired notification', :js, :with_cloud_connector, 
     end
 
     it 'displays and dismisses alert' do
-      expect(page).to have_content(expected_content)
+      expect(page).to have_text(expected_content)
 
       within_testid('subscribable_banner') do
         click_button('Dismiss')
@@ -28,7 +28,7 @@ RSpec.describe 'Subscription expired notification', :js, :with_cloud_connector, 
 
       visit group_path(group)
 
-      expect(page).not_to have_content(expected_content)
+      expect(page).to have_no_text(expected_content)
     end
   end
 end

@@ -1,5 +1,5 @@
-import Vue, { nextTick } from 'vue';
-import { GlCard, GlEmptyState, GlDropdownItem, GlPopover, GlFormTextarea } from '@gitlab/ui';
+import { nextTick } from 'vue';
+import { GlCard, GlEmptyState, GlPopover, GlFormTextarea } from '@gitlab/ui';
 import {
   DuoChatLoader,
   DuoChatPredefinedPrompts,
@@ -7,8 +7,9 @@ import {
   DuoChatThreads,
   MESSAGE_MODEL_ROLES,
 } from '@gitlab/duo-ui';
-import DuoChatHeader from 'ee/ai/duo_agentic_chat/components/duo_chat_header.vue';
+import DuoChatHeader from 'ee/ai/shared/components/duo_chat_header.vue';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
+import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import DuoChatView, { i18n } from 'ee/ai/tanuki_bot/components/duo_chat_view.vue';
 import {
   CHAT_RESET_MESSAGE,
@@ -55,6 +56,10 @@ const generatePartialSlashCommands = () => {
 };
 
 describe('DuoChatView', () => {
+  // Every mount reads a draft and every keystroke writes one, so the whole file needs
+  // a per-test store to stay isolated.
+  useLocalStorageSpy();
+
   let scrollIntoViewMock;
   let wrapper;
 
@@ -63,6 +68,7 @@ describe('DuoChatView', () => {
     slots = {},
     scopedSlots = {},
     mountFn = shallowMountExtended,
+    glFeatures = {},
   } = {}) => {
     jest.spyOn(DuoChatLoader.methods, 'computeTransitionWidth').mockImplementation();
 
@@ -70,6 +76,7 @@ describe('DuoChatView', () => {
       propsData,
       slots,
       scopedSlots,
+      provide: { glFeatures },
       stubs: {
         DuoChatLoader,
         GlEmptyState,
@@ -80,28 +87,32 @@ describe('DuoChatView', () => {
     });
   };
 
-  const findChatComponent = () => wrapper.find('[data-testid="chat-component"]');
-  const findChatHistoryComponent = () => wrapper.find('[data-testid="chat-history"]');
+  const findChatComponent = () => wrapper.findByTestId('chat-component');
+  const findChatHistoryComponent = () => wrapper.findByTestId('chat-history');
   const findChatConversations = () => wrapper.findAllComponents(DuoChatConversation);
   const findCustomLoader = () => wrapper.findComponent(DuoChatLoader);
-  const findError = () => wrapper.find('[data-testid="chat-error"]');
-  const findFooter = () => wrapper.find('[data-testid="chat-footer"]');
-  const findDisclaimer = () => wrapper.find('[data-testid="chat-disclaimer"]');
-  const findPromptForm = () => wrapper.findComponent('[data-testid="chat-prompt-form"]');
-  const findEmptyState = () => wrapper.find('[data-testid="gl-duo-chat-empty-state"]');
-  const findEmptyStateTitle = () => wrapper.find('[data-testid="gl-duo-chat-empty-state-title"]');
+  const findError = () => wrapper.findByTestId('chat-error');
+  const findFooter = () => wrapper.findByTestId('chat-footer');
+  const findDisclaimer = () => wrapper.findByTestId('chat-disclaimer');
+  const findPromptForm = () => wrapper.findComponentByTestId('chat-prompt-form');
+  const findEmptyState = () => wrapper.findByTestId('gl-duo-chat-empty-state');
+  const findEmptyStateTitle = () => wrapper.findByTestId('gl-duo-chat-empty-state-title');
   const findPredefined = () => wrapper.findComponent(DuoChatPredefinedPrompts);
   const findChatInput = () => wrapper.findComponent(GlFormTextarea);
   const findSlashCommandsCard = () => wrapper.findComponent(GlCard);
-  const findSlashCommands = () => wrapper.findAllComponents(GlDropdownItem);
-  const findSelectedSlashCommand = () => wrapper.findComponent('.active-command');
-  const findSubmitButton = () => wrapper.findComponent('[data-testid="chat-prompt-submit-button"]');
-  const findCancelButton = () => wrapper.find('[data-testid="chat-prompt-cancel-button"]');
+  const findSlashCommands = () => wrapper.findAllByTestId('slash-command');
+  const findSelectedSlashCommand = () => wrapper.find('.active-command');
+  const findSubmitButton = () => wrapper.findComponentByTestId('chat-prompt-submit-button');
+  const findCancelButton = () => wrapper.findByTestId('chat-prompt-cancel-button');
   const findContextItemMenu = () => wrapper.findComponent(MockContextItemMenu);
   const findIncludeSlashCommand = () =>
     findSlashCommands().wrappers.find((w) => w.text().includes(CHAT_INCLUDE_MESSAGE));
 
   const setPromptInput = (val) => findChatInput().vm.$emit('input', val);
+  const emitInputKeyup = (options) =>
+    findChatInput().vm.$emit('keyup', new KeyboardEvent('keyup', options));
+  const emitInputKeydown = (options) =>
+    findChatInput().vm.$emit('keydown', new KeyboardEvent('keydown', options));
 
   beforeEach(() => {
     scrollIntoViewMock = jest.fn();
@@ -233,8 +244,27 @@ describe('DuoChatView', () => {
         createComponent({ propsData: { messages } });
 
         findChatConversations().at(0).vm.$emit(eventName, 'foo');
-        expect(wrapper.emitted()[eventName][0]).toEqual(['foo']);
+        expect(wrapper.emitted(eventName)[0]).toEqual(['foo']);
       });
+    });
+
+    describe('history vertical alignment', () => {
+      const findHistory = () => wrapper.find('.duo-chat-history');
+
+      it.each`
+        duoChatRedesign | propsData       | expectedClass   | unexpectedClass
+        ${false}        | ${{}}           | ${'gl-mt-auto'} | ${'gl-my-auto'}
+        ${true}         | ${{}}           | ${'gl-my-auto'} | ${'gl-mt-auto'}
+        ${true}         | ${{ messages }} | ${'gl-mt-auto'} | ${'gl-my-auto'}
+      `(
+        'applies $expectedClass when duoChatRedesign is $duoChatRedesign and propsData is $propsData',
+        ({ duoChatRedesign, propsData, expectedClass, unexpectedClass }) => {
+          createComponent({ propsData, glFeatures: { duoChatRedesign } });
+
+          expect(findHistory().classes()).toContain(expectedClass);
+          expect(findHistory().classes()).not.toContain(unexpectedClass);
+        },
+      );
     });
 
     describe('emptyStateTitle', () => {
@@ -399,14 +429,16 @@ describe('DuoChatView', () => {
       });
 
       it.each`
-        trigger                                                                      | event                                | action          | expectEmitted
-        ${() => clickSubmit()}                                                       | ${'Submit button click'}             | ${'submit'}     | ${[[promptStr]]}
-        ${() => findChatInput().trigger('keyup', { key: ENTER })}                    | ${`Clicking ${ENTER}`}               | ${'submit'}     | ${[[promptStr]]}
-        ${() => findChatInput().trigger('keyup', { key: ENTER, metaKey: true })}     | ${`Clicking ${ENTER} + ⌘`}           | ${'not submit'} | ${undefined}
-        ${() => findChatInput().trigger('keyup', { key: ENTER, altKey: true })}      | ${`Clicking ${ENTER} + ⎇`}           | ${'not submit'} | ${undefined}
-        ${() => findChatInput().trigger('keyup', { key: ENTER, shiftKey: true })}    | ${`Clicking ${ENTER} + ⬆︎`}           | ${'not submit'} | ${undefined}
-        ${() => findChatInput().trigger('keyup', { key: ENTER, ctrlKey: true })}     | ${`Clicking ${ENTER} + CTRL`}        | ${'not submit'} | ${undefined}
-        ${() => findChatInput().trigger('keyup', { key: ENTER, isComposing: true })} | ${`Clicking ${ENTER} + isComposing`} | ${'not submit'} | ${undefined}
+        trigger                                                      | event                                | action          | expectEmitted
+        ${() => clickSubmit()}                                       | ${'Submit button click'}             | ${'submit'}     | ${[[promptStr]]}
+        ${() => emitInputKeydown({ key: ENTER })}                    | ${`Pressing ${ENTER}`}               | ${'submit'}     | ${[[promptStr]]}
+        ${() => emitInputKeydown({ key: ENTER, metaKey: true })}     | ${`Pressing ${ENTER} + ⌘`}           | ${'not submit'} | ${undefined}
+        ${() => emitInputKeydown({ key: ENTER, altKey: true })}      | ${`Pressing ${ENTER} + ⎇`}           | ${'not submit'} | ${undefined}
+        ${() => emitInputKeydown({ key: ENTER, shiftKey: true })}    | ${`Pressing ${ENTER} + ⬆︎`}           | ${'not submit'} | ${undefined}
+        ${() => emitInputKeydown({ key: ENTER, ctrlKey: true })}     | ${`Pressing ${ENTER} + CTRL`}        | ${'not submit'} | ${undefined}
+        ${() => emitInputKeydown({ key: ENTER, isComposing: true })} | ${`Pressing ${ENTER} + isComposing`} | ${'not submit'} | ${undefined}
+        ${() => emitInputKeydown({ key: ENTER, keyCode: 229 })}      | ${`Pressing ${ENTER} during IME`}    | ${'not submit'} | ${undefined}
+        ${() => emitInputKeydown({ key: ENTER, repeat: true })}      | ${`Holding ${ENTER}`}                | ${'not submit'} | ${undefined}
       `('$event should $action the prompt form', ({ trigger, expectEmitted } = {}) => {
         createComponent({
           propsData: { messages: [], isChatAvailable: true },
@@ -416,22 +448,18 @@ describe('DuoChatView', () => {
         expect(wrapper.emitted('send-chat-prompt')).toEqual(expectEmitted);
       });
 
-      it('on composition, discards the first enter after composition has ended', async () => {
-        // IMEs allow the user to edit the composition after the composition has ended, which requires another press on
-        // enter to confirm the composition
+      it('ignores the Enter that confirms an IME composition and sends on the next Enter', async () => {
         createComponent({
           propsData: { messages: [], isChatAvailable: true },
         });
 
         setPromptInput(promptStr);
 
-        await findChatInput().vm.$emit('compositionend');
-
-        await findChatInput().trigger('keyup', { key: ENTER });
+        await emitInputKeydown({ key: ENTER, isComposing: true });
 
         expect(wrapper.emitted('send-chat-prompt')).toBeUndefined();
 
-        await findChatInput().trigger('keyup', { key: ENTER });
+        await emitInputKeydown({ key: ENTER });
 
         expect(wrapper.emitted('send-chat-prompt')).toEqual([[promptStr]]);
       });
@@ -653,27 +681,16 @@ describe('DuoChatView', () => {
             predefinedPrompts: ['Foo bar baz?'],
           },
           scopedSlots: {
-            'context-items-menu': ({ isOpen, setRef, onClose, focusPrompt }) => {
-              if (process.env.VUE_VERSION === '3') {
-                return Vue.h(MockContextItemMenu, {
-                  open: isOpen,
-                  onClose,
-                  onFocusPrompt: focusPrompt,
-                  ref: setRef,
-                });
-              }
-              // Vue 2 vNode creation
-              return Vue.h(MockContextItemMenu, {
-                props: {
-                  open: isOpen,
-                },
-                on: {
-                  close: onClose,
-                  'focus-prompt': focusPrompt,
-                },
-                ref: setRef,
-              });
-            },
+            'context-items-menu': `
+              <template #default="{ isOpen, setRef, onClose, focusPrompt }">
+                <duo-chat-context-item-menu
+                  :ref="setRef"
+                  :open="isOpen"
+                  @close="onClose"
+                  @focus-prompt="focusPrompt"
+                />
+              </template>
+            `,
           },
         });
       });
@@ -705,6 +722,29 @@ describe('DuoChatView', () => {
           await nextTick();
 
           expect(findContextItemMenu().props('open')).toBe(true);
+        },
+      );
+
+      it.each(['/include', '/include some file'])(
+        'sends the Enter that opens the menu for "%s" to the menu only on the next press',
+        async (command) => {
+          // Manually set the context menu ref to simulate the scoped slot setup
+          wrapper.vm.setContextItemsMenuRef({ handleKeyUp: mockContextItemMenuHandleKeyUp });
+          await setPromptInput(command);
+          await nextTick();
+
+          const textarea = findChatInput().find('textarea');
+          await textarea.trigger('keydown', { key: 'Enter' });
+          await textarea.trigger('keyup', { key: 'Enter' });
+          await nextTick();
+
+          expect(findContextItemMenu().props('open')).toBe(true);
+          expect(mockContextItemMenuHandleKeyUp).not.toHaveBeenCalled();
+
+          await textarea.trigger('keydown', { key: 'Enter' });
+          await textarea.trigger('keyup', { key: 'Enter' });
+
+          expect(mockContextItemMenuHandleKeyUp).toHaveBeenCalledTimes(1);
         },
       );
 
@@ -1259,6 +1299,11 @@ describe('DuoChatView', () => {
         it('emits slash event', () => {
           expect(wrapper.emitted('chat-slash')).toHaveLength(1);
         });
+
+        it('renders slash commands outside the overflow-hidden input wrapper', () => {
+          expect(wrapper.find('.duo-chat-input > .slash-commands').exists()).toBe(true);
+          expect(wrapper.find('.duo-chat-input-wrap .slash-commands').exists()).toBe(false);
+        });
       });
     });
 
@@ -1310,10 +1355,24 @@ describe('DuoChatView', () => {
         it('toggles through commands on ArrowDown', async () => {
           for (const command of slashCommandsNames) {
             expect(findSelectedSlashCommand().text()).toContain(command);
-            findChatInput().trigger('keyup', { key: 'ArrowDown' });
+            emitInputKeyup({ key: 'ArrowDown' });
             // eslint-disable-next-line no-await-in-loop
             await nextTick();
           }
+        });
+
+        it('labels the listbox and marks only the active command as selected', async () => {
+          expect(wrapper.find('[role="listbox"]').attributes('aria-label')).toBe('Slash commands');
+          expect(findSlashCommands().wrappers.map((w) => w.attributes('aria-selected'))).toEqual(
+            slashCommandsNames.map((_, i) => String(i === 0)),
+          );
+
+          emitInputKeyup({ key: 'ArrowDown' });
+          await nextTick();
+
+          expect(findSlashCommands().wrappers.map((w) => w.attributes('aria-selected'))).toEqual(
+            slashCommandsNames.map((_, i) => String(i === 1)),
+          );
         });
 
         it('toggles through commands on ArrowUp', async () => {
@@ -1321,7 +1380,7 @@ describe('DuoChatView', () => {
           arr.unshift(slashCommandsNames[0]); // it still has the top most command selected on the first run
           for (const command of arr) {
             expect(findSelectedSlashCommand().text()).toContain(command);
-            findChatInput().trigger('keyup', { key: 'ArrowUp' });
+            emitInputKeyup({ key: 'ArrowUp' });
             // eslint-disable-next-line no-await-in-loop
             await nextTick();
           }
@@ -1332,7 +1391,7 @@ describe('DuoChatView', () => {
             const command = slashCommandsNames[index];
             if (index) {
               for (let i = 0; i < index; i += 1) {
-                findChatInput().trigger('keyup', { key: 'ArrowDown' });
+                emitInputKeyup({ key: 'ArrowDown' });
               }
             }
             await nextTick();
@@ -1344,7 +1403,9 @@ describe('DuoChatView', () => {
             const command = await navigateToCommand(commandIndex);
 
             expect(findSelectedSlashCommand().text()).toContain(command);
-            findChatInput().trigger('keyup', { key: 'Enter' });
+            // Enter fires keydown then keyup; the keydown guard must not send the open menu's "/".
+            await emitInputKeydown({ key: 'Enter' });
+            emitInputKeyup({ key: 'Enter' });
             await nextTick();
             expect(findChatInput().props('value')).toBe(`${command} `);
             expect(wrapper.emitted('send-chat-prompt')).toBe(undefined);
@@ -1355,7 +1416,9 @@ describe('DuoChatView', () => {
             const command = await navigateToCommand(commandIndex);
 
             expect(findSelectedSlashCommand().text()).toContain(command);
-            findChatInput().trigger('keyup', { key: 'Enter' });
+            // Enter fires keydown then keyup; the keydown guard must not send the open menu's "/".
+            await emitInputKeydown({ key: 'Enter' });
+            emitInputKeyup({ key: 'Enter' });
             await nextTick();
             expect(wrapper.emitted('send-chat-prompt')).toEqual([[command]]);
           });
@@ -1375,22 +1438,42 @@ describe('DuoChatView', () => {
 
         it('updates the selected command when hovering over it', async () => {
           expect(findSelectedSlashCommand().text()).toContain(slashCommandsNames[0]);
-          findSlashCommands().at(2).trigger('mouseenter');
+          findSlashCommands().at(2).trigger('mouseover');
           await nextTick();
           expect(findSelectedSlashCommand().text()).toContain(slashCommandsNames[2]);
           expect(findSelectedSlashCommand().text()).not.toContain(slashCommandsNames[0]);
+        });
+
+        it('updates the selected command when hovering over the rendered item', async () => {
+          createComponent({ propsData: { slashCommands, messages }, mountFn: mountExtended });
+          setPromptInput('/');
+          await nextTick();
+
+          await findSlashCommands().at(2).trigger('mouseover');
+
+          expect(findSelectedSlashCommand().text()).toContain(slashCommandsNames[2]);
+        });
+
+        it('keeps the selected command when hovering outside the command list', async () => {
+          createComponent({ propsData: { slashCommands, messages }, mountFn: mountExtended });
+          setPromptInput('/');
+          await nextTick();
+
+          await findChatInput().find('textarea').trigger('mouseover');
+
+          expect(findSelectedSlashCommand().text()).toContain(slashCommandsNames[0]);
         });
 
         describe('click', () => {
           it('selects correct command and updates input if command should not submit right away', async () => {
             const commandIndex = slashCommands.findIndex((cmd) => !cmd.shouldSubmit);
 
-            findSlashCommands().at(commandIndex).trigger('mouseenter');
+            findSlashCommands().at(commandIndex).trigger('mouseover');
             await nextTick();
 
             expect(findSelectedSlashCommand().text()).toContain(slashCommandsNames[commandIndex]);
 
-            findSelectedSlashCommand().vm.$emit('click');
+            findSelectedSlashCommand().trigger('click');
             await nextTick();
 
             expect(findChatInput().props('value')).toBe(`${slashCommandsNames[commandIndex]} `);
@@ -1400,12 +1483,12 @@ describe('DuoChatView', () => {
           it('selects correct command and submits the prompt if command should submit right away', async () => {
             const commandIndex = slashCommands.findIndex((cmd) => cmd.shouldSubmit);
 
-            findSlashCommands().at(commandIndex).trigger('mouseenter');
+            findSlashCommands().at(commandIndex).trigger('mouseover');
             await nextTick();
 
             expect(findSelectedSlashCommand().text()).toContain(slashCommandsNames[commandIndex]);
 
-            findSelectedSlashCommand().vm.$emit('click');
+            findSelectedSlashCommand().trigger('click');
             await nextTick();
 
             expect(wrapper.emitted('send-chat-prompt')).toEqual([
@@ -1531,6 +1614,124 @@ describe('DuoChatView', () => {
           },
         });
         expect(wrapper.vm.shouldShowThreadList).toBe(false);
+      });
+    });
+  });
+
+  describe('draft persistence', () => {
+    const userId = 'user-42';
+    // No router is mounted here, so the thread id always falls back to the new-thread key.
+    const storageKey = 'autosave/duo_chat_draft_user-42_new';
+
+    const createWithDraftProps = () =>
+      createComponent({ propsData: { userId }, mountFn: mountExtended });
+
+    const findChatInputNative = () => findChatInput().find('textarea');
+
+    const submitPrompt = () =>
+      findPromptForm().vm.$emit('submit', {
+        preventDefault: jest.fn(),
+        stopPropagation: jest.fn(),
+      });
+
+    describe('when a draft is stored for the thread', () => {
+      beforeEach(() => {
+        localStorage.setItem(storageKey, 'my saved draft');
+        createWithDraftProps();
+      });
+
+      it('restores it into the textarea', () => {
+        expect(findChatInputNative().element.value).toBe('my saved draft');
+      });
+    });
+
+    describe('when no draft is stored', () => {
+      beforeEach(() => {
+        createWithDraftProps();
+      });
+
+      it('leaves the textarea empty', () => {
+        expect(findChatInputNative().element.value).toBe('');
+      });
+
+      it('stores what the user types', async () => {
+        setPromptInput('hello world');
+        await nextTick();
+
+        expect(localStorage.getItem(storageKey)).toBe('hello world');
+      });
+    });
+
+    describe('carryDraftToThread', () => {
+      // The parent calls this when the conversation being composed in is assigned an id,
+      // so a follow-up typed during the mutation follows the thread rather than being
+      // stranded under the shared new-chat bucket.
+      beforeEach(async () => {
+        createWithDraftProps();
+        setPromptInput('my follow-up message');
+        await nextTick();
+
+        wrapper.vm.carryDraftToThread('gid://gitlab/Ai::Conversation::Thread/7');
+      });
+
+      it('writes the draft under the thread key', () => {
+        expect(localStorage.getItem('autosave/duo_chat_draft_user-42_classic_7')).toBe(
+          'my follow-up message',
+        );
+      });
+
+      it('leaves nothing behind under the new-chat key', () => {
+        expect(localStorage.getItem(storageKey)).toBe(null);
+      });
+    });
+
+    describe('carryDraftToThread with an empty composer', () => {
+      // Nothing to carry, and the new-chat bucket is shared, so it must not be dropped.
+      beforeEach(() => {
+        localStorage.setItem(storageKey, 'draft from the other chat mode');
+        createWithDraftProps();
+
+        wrapper.vm.carryDraftToThread('gid://gitlab/Ai::Conversation::Thread/7');
+      });
+
+      it('leaves the shared new-chat draft alone', () => {
+        expect(localStorage.getItem(storageKey)).toBe('draft from the other chat mode');
+      });
+    });
+
+    describe('when the user sends the prompt', () => {
+      beforeEach(async () => {
+        createWithDraftProps();
+        setPromptInput('hello world');
+        await nextTick();
+
+        submitPrompt();
+        await nextTick();
+      });
+
+      it('drops the stored draft', () => {
+        expect(localStorage.getItem(storageKey)).toBe(null);
+      });
+    });
+
+    describe('when the user cancels the prompt', () => {
+      beforeEach(async () => {
+        createWithDraftProps();
+
+        // The cancel button only replaces submit once a turn is running.
+        setPromptInput('hello world');
+        await nextTick();
+        submitPrompt();
+        await nextTick();
+
+        setPromptInput('typed while the turn runs');
+        await nextTick();
+
+        await findCancelButton().trigger('click');
+      });
+
+      it('drops the stored draft', () => {
+        expect(localStorage.removeItem).toHaveBeenCalledWith(storageKey);
       });
     });
   });

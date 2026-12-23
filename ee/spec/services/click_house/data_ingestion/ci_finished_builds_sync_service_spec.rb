@@ -7,6 +7,7 @@ RSpec.describe ClickHouse::DataIngestion::CiFinishedBuildsSyncService,
   subject(:execute) { service.execute }
 
   let(:service) { described_class.new }
+  let(:boolean_type) { ActiveModel::Type::Boolean.new }
 
   let_it_be(:runner) { create(:ci_runner) }
   let_it_be(:runner_manager1) do
@@ -18,7 +19,12 @@ RSpec.describe ClickHouse::DataIngestion::CiFinishedBuildsSyncService,
   let_it_be(:group_runner) { create(:ci_runner, :group, groups: [group]) }
 
   let_it_be(:deploy_stage) { create(:ci_stage, name: 'deploy', position: 0) }
-  let_it_be(:build1) { create(:ci_build, :success, runner_manager: runner_manager1, stage: deploy_stage) }
+
+  let_it_be(:build1) do
+    create(:ci_build, :success,
+      runner_manager: runner_manager1, pipeline: deploy_stage.pipeline, ci_stage: deploy_stage)
+  end
+
   let_it_be(:build2) { create(:ci_build, :canceled) }
   let_it_be(:build3) { create(:ci_build, :failed, runner: group_runner) }
   let_it_be(:build4) { create(:ci_build, :pending) }
@@ -582,6 +588,14 @@ RSpec.describe ClickHouse::DataIngestion::CiFinishedBuildsSyncService,
     ClickHouse::Client
       .select('SELECT *, date FROM ci_finished_builds', :main)
       .map(&:symbolize_keys)
+      .map do |row|
+        row.merge(
+          deleted: boolean_type.cast(row[:deleted]),
+          manual: boolean_type.cast(row[:manual]),
+          allow_failure: boolean_type.cast(row[:allow_failure]),
+          runner_run_untagged: boolean_type.cast(row[:runner_run_untagged])
+        )
+      end
   end
 
   def expected_build_attributes(build)
@@ -651,7 +665,7 @@ RSpec.describe ClickHouse::DataIngestion::CiFinishedBuildsSyncService,
       expected_build_attributes(build)
     end
 
-    contain_exactly(*expected_builds)
+    match_array(expected_builds)
   end
 
   def build_ci_build_sync_event(build)

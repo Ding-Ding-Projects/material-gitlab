@@ -37,9 +37,6 @@ export default {
         'ContributionEvent|Pushed to tag %{refLink} in %{resourceParentLink}.',
       ),
     },
-    multipleCommits: s__(
-      'ContributionEvent|…and %{count} more commits. %{linkStart}Compare%{linkEnd}.',
-    ),
   },
   components: { ContributionEventBase, GlSprintf, GlLink, ResourceParentLink },
   props: {
@@ -96,7 +93,7 @@ export default {
         <resource-parent-link :event="event" />
       </template>
     </gl-sprintf>
-    <template v-if="!ref.is_removed" #additional-info>
+    <template v-if="!ref.is_removed && commit" #additional-info>
       <div>
         <gl-link :href="commit.path" class="gl-font-monospace">{{ commit.truncated_sha }}</gl-link>
         <template v-if="commit.title">
@@ -105,7 +102,11 @@ export default {
         </template>
       </div>
       <div v-if="hasMultipleCommits" class="gl-mt-2">
-        <gl-sprintf :message="$options.i18n.multipleCommits">
+        <gl-sprintf
+          :message="
+            s__('ContributionEvent|…and %{count} more commits. %{linkStart}Compare%{linkEnd}.')
+          "
+        >
           <template #count>{{ commit.count - 1 }}</template>
           <template #link="{ content }">
             <gl-link :href="commit.compare_path"

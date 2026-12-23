@@ -39,7 +39,7 @@ RSpec.describe Preloaders::UsersMaxAccessLevelByProjectPreloader, feature_catego
       policy_queries = ActiveRecord::QueryRecorder.new do
         project_users.each do |project, users|
           Array.wrap(users).each do |user|
-            user.can?(:read_project, project)
+            Ability.allowed?(user, :read_project, project)
           end
         end
       end

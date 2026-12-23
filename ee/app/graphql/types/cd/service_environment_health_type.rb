@@ -4,6 +4,7 @@ module Types
   module Cd
     class ServiceEnvironmentHealthType < ::Types::BaseObject
       graphql_name 'CdServiceEnvironmentHealth'
+      feature_category :continuous_delivery
       description 'Observed health of a continuous deployment service in an environment.'
 
       connection_type_class Types::CountableConnectionType

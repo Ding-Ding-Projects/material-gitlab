@@ -125,10 +125,12 @@ describe('SAST Configuration App', () => {
       expect(findErrorAlert().exists()).toBe(true);
     });
 
-    it('shows a specific error message with link when defined', () => {
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findErrorAlert().text()).toContain('some specific error');
-      expect(findErrorAlert().html()).toContain('<a rel="noopener" href="#">error</a>');
+    describe('when a specific error message is defined', () => {
+      it('shows a specific error message with link', () => {
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(findErrorAlert().text()).toContain('some specific error');
+        expect(findErrorAlert().html()).toContain('<a rel="noopener" href="#">error</a>');
+      });
     });
   });
 
@@ -138,9 +140,11 @@ describe('SAST Configuration App', () => {
       return waitForPromises();
     });
 
-    it('shows generic error message when no specific message is defined', () => {
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findErrorAlert().text()).toContain(i18n.genericErrorText);
+    describe('when no specific message is defined', () => {
+      it('shows generic error message', () => {
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(findErrorAlert().text()).toContain(i18n.genericErrorText);
+      });
     });
   });
 

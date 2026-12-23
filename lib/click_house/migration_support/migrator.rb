@@ -8,10 +8,10 @@ module ClickHouse
       MAX_RETRY_ATTEMPTS = 3
       BASE_RETRY_SLEEP_SECONDS = 5
 
-      def self.migrations_paths(database_name)
+      def self.migrations_paths(database_name, include_post_deployment: !skip_post_deployment_migrations?)
         paths = [File.join("db/click_house/migrate", database_name.to_s)]
 
-        unless ::Gitlab::Utils.to_boolean(ENV['SKIP_POST_DEPLOYMENT_MIGRATIONS'])
+        if include_post_deployment
           paths << File.join("db/click_house/post_migrate",
             database_name.to_s)
         end
@@ -43,8 +43,8 @@ module ClickHouse
       alias_method :current, :current_migration
 
       def migrate
-        ClickHouse::MigrationSupport::ExclusiveLock.execute_migration do
-          migrate_without_lock
+        ClickHouse::MigrationSupport::ExclusiveLock.execute_migration do |heartbeat|
+          migrate_without_lock(heartbeat)
         end
       end
 
@@ -75,13 +75,24 @@ module ClickHouse
         @migrated_versions = Set.new(@schema_migration.all_versions.map(&:to_i))
       end
 
+      def self.skip_post_deployment_migrations?
+        ::Gitlab::Utils.to_boolean(ENV['SKIP_POST_DEPLOYMENT_MIGRATIONS'])
+      end
+      private_class_method :skip_post_deployment_migrations?
+
       private
 
       # Used for running multiple migrations up to or down to a certain value.
-      def migrate_without_lock
+      def migrate_without_lock(heartbeat)
         raise ClickHouse::MigrationSupport::Errors::UnknownMigrationVersionError, @target_version if invalid_target?
 
-        runnable.each(&method(:execute_migration)) # rubocop: disable Performance/MethodObjectAsBlock -- Execute through proxy
+        runnable.each do |migration|
+          heartbeat.ensure_held!
+          execute_migration(migration, heartbeat)
+        end
+
+        # Fail the run if the lock was lost while the last migration ran.
+        heartbeat.ensure_held!
       end
 
       def ran?(migration)
@@ -96,16 +107,18 @@ module ClickHouse
         !target
       end
 
-      def execute_migration(migration)
+      def execute_migration(migration, heartbeat)
         return if down? && migrated.exclude?(migration.version.to_i)
         return if up? && migrated.include?(migration.version.to_i)
 
         logger.info "Migrating to #{migration.name} (#{migration.version})" if logger
 
-        with_retry(migration) do
+        with_retry(migration, heartbeat) do
           migration.migrate(@direction)
         end
         record_version_state_after_migrating(migration.version)
+      rescue ClickHouse::MigrationSupport::Errors::LockError
+        raise
       rescue StandardError => e
         msg = "An error has occurred, all later migrations canceled:\n\n#{e}"
         raise StandardError, msg, e.backtrace
@@ -141,7 +154,7 @@ module ClickHouse
         end
       end
 
-      def with_retry(migration)
+      def with_retry(migration, heartbeat)
         attempts = 0
         begin
           attempts += 1
@@ -158,6 +171,7 @@ module ClickHouse
             end
 
             sleep(sleep_seconds)
+            heartbeat.ensure_held!
             retry
           end
 

@@ -16,14 +16,14 @@ RSpec.describe 'Merge request > User approves', :js, feature_category: :code_rev
   it 'approves merge request' do
     visit project_merge_request_path(project, merge_request)
     click_approval_button('Approve')
-    expect(page).to have_content('Approved by you')
+    expect(page).to have_text('Approved by you')
 
     visit(project_merge_requests_path(project, state: :all))
-    expect(page).to have_selector('[data-testid="mr-approvals"][aria-label="1 approval"]')
+    expect(page).to have_css('[data-testid="mr-approvals"][aria-label="1 approval"]')
 
     visit project_merge_request_path(project, merge_request)
     click_approval_button('Revoke approval')
-    expect(page).to have_content('Approval is optional')
+    expect(page).to have_text('Approval is optional')
   end
 
   def click_approval_button(action)

@@ -4,7 +4,10 @@ require 'spec_helper'
 
 RSpec.describe GitlabSchema.types['ProjectComplianceRequirementStatus'], feature_category: :compliance_management do
   let(:fields) do
-    %i[id updated_at pass_count fail_count pending_count project compliance_requirement compliance_framework]
+    %i[
+      id updated_at pass_count fail_count pending_count not_applicable_count project compliance_requirement
+      compliance_framework
+    ]
   end
 
   specify { expect(described_class.graphql_name).to eq('ProjectComplianceRequirementStatus') }

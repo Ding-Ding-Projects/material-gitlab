@@ -96,7 +96,7 @@ module QA
         end
 
         expect(page).to have_content("Verify SAML Configuration")
-        expect(page).not_to have_content("Fingerprint mismatch")
+        expect(page).to have_no_content("Fingerprint mismatch")
       end
     end
   end

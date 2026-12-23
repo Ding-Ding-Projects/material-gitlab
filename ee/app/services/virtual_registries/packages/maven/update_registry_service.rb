@@ -24,7 +24,7 @@ module VirtualRegistries
         private
 
         def allowed?
-          can?(current_user, :update_virtual_registry, registry)
+          Ability.allowed?(current_user, :update_virtual_registry, registry)
         end
 
         def valid_params?

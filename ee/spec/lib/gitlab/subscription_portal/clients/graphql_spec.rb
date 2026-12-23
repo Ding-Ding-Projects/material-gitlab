@@ -880,7 +880,7 @@ RSpec.describe Gitlab::SubscriptionPortal::Clients::Graphql, :without_license, f
               "name" => "agent_quick_actions",
               "description" => "Quick actions for agent.",
               "group" => "group::duo_chat",
-              "feature_category" => "duo_chat",
+              "feature_category" => "chat_engine",
               "backend_services" => ["ai_gateway_agent"],
               "license_types" => ["ultimate"]
             }

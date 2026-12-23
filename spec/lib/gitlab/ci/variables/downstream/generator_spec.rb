@@ -50,7 +50,7 @@ RSpec.describe Gitlab::Ci::Variables::Downstream::Generator, feature_category: :
 
   let(:bridge) do
     instance_double(
-      Ci::Bridge,
+      'Ci::Bridge', # rubocop:disable RSpec/VerifiedDoubleReference -- We're using the quoted version so we can use fast_spec_helper
       variables: bridge_variables,
       forward_yaml_variables?: true,
       forward_pipeline_variables?: true,
@@ -86,14 +86,16 @@ RSpec.describe Gitlab::Ci::Variables::Downstream::Generator, feature_category: :
 
       ]
 
-      expect(generator.calculate).to contain_exactly(*expected)
+      expect(generator.calculate).to match_array(expected)
     end
 
     it 'returns empty array when bridge has no variables' do
-      allow(bridge).to receive(:yaml_variables).and_return([])
-      allow(bridge).to receive(:pipeline_variables).and_return([])
-      allow(bridge).to receive(:pipeline_schedule_variables).and_return([])
-      allow(bridge).to receive(:dependency_variables).and_return([])
+      allow(bridge).to receive_messages(
+        yaml_variables: [],
+        pipeline_variables: [],
+        pipeline_schedule_variables: [],
+        dependency_variables: []
+      )
 
       expect(generator.calculate).to be_empty
     end
@@ -133,7 +135,25 @@ RSpec.describe Gitlab::Ci::Variables::Downstream::Generator, feature_category: :
           { key: 'FILE_REF3', value: 'ref 3', variable_type: :file }
         ]
 
-        expect(generator.calculate).to contain_exactly(*expected)
+        expect(generator.calculate).to match_array(expected)
+      end
+    end
+
+    context 'with variables that have a nil value' do
+      let(:yaml_variables) { [{ key: 'NIL_VAR', value: nil }] }
+      let(:pipeline_variables) { [{ key: 'PIPELINE_NIL_VAR', value: nil }] }
+      let(:pipeline_schedule_variables) { [{ key: 'PIPELINE_SCHEDULE_NIL_VAR', value: nil }] }
+      let(:pipeline_dotenv_variables) { [{ key: 'PIPELINE_DOTENV_NIL_VAR', value: nil }] }
+
+      it 'forwards the variables with the nil value unchanged' do
+        expected = [
+          { key: 'NIL_VAR', value: nil },
+          { key: 'PIPELINE_NIL_VAR', value: nil },
+          { key: 'PIPELINE_SCHEDULE_NIL_VAR', value: nil },
+          { key: 'PIPELINE_DOTENV_NIL_VAR', value: nil }
+        ]
+
+        expect(generator.calculate).to match_array(expected)
       end
     end
   end

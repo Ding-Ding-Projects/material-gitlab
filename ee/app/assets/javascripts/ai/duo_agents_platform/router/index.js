@@ -13,11 +13,14 @@ import {
   AI_CATALOG_FLOWS_NEW_ROUTE,
   AI_CATALOG_FLOWS_EDIT_ROUTE,
   AI_CATALOG_FLOWS_DUPLICATE_ROUTE,
+  AI_CATALOG_SKILLS_ROUTE,
+  AI_CATALOG_SKILLS_SHOW_ROUTE,
 } from 'ee/ai/catalog/router/constants';
 import {
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+  AI_CATALOG_TYPE_SKILL,
 } from 'ee/ai/catalog/constants';
 import AiCatalogItem from 'ee/ai/catalog/pages/ai_catalog_item.vue';
 import AiCatalogItemNew from 'ee/ai/catalog/pages/ai_catalog_item_new.vue';
@@ -28,21 +31,27 @@ import AiCatalogMcpServer from 'ee/ai/catalog/pages/ai_catalog_mcp_server.vue';
 import AiCatalogMcpServersShow from 'ee/ai/catalog/pages/ai_catalog_mcp_servers_show.vue';
 import NestedRouteApp from '~/vue_shared/spa/components/router_view.vue';
 import AgentsPlatformShow from '../pages/show/duo_agents_platform_show.vue';
-import FlowTriggersIndex from '../pages/flow_triggers/index/flow_triggers_index.vue';
+import AutomationsIndex from '../pages/flow_triggers/index/automations_index.vue';
 import FlowTriggersNew from '../pages/flow_triggers/flow_triggers_new.vue';
 import FlowTriggersEdit from '../pages/flow_triggers/flow_triggers_edit.vue';
 import AiItemsIndex from '../pages/ai_items_index.vue';
-import ReadinessDashboard from '../pages/onboarding/readiness_dashboard.vue';
+import SoftwareFactoryPage from '../pages/software_factory/software_factory_page.vue';
+import { SOFTWARE_FACTORY_TITLE } from '../pages/software_factory/constants';
 import { AGENT_PLATFORM_PROJECT_PAGE } from '../constants';
 import {
   AGENTS_PLATFORM_INDEX_ROUTE,
   AGENTS_PLATFORM_SHOW_ROUTE,
-  AGENTS_PLATFORM_ONBOARDING_ROUTE,
   FLOW_TRIGGERS_INDEX_ROUTE,
   FLOW_TRIGGERS_NEW_ROUTE,
   FLOW_TRIGGERS_EDIT_ROUTE,
+  FLOW_TRIGGERS_SHOW_ROUTE,
+  FLOW_TRIGGERS_GROUP_EDIT_ROUTE,
   MCP_SERVERS_INDEX_ROUTE,
   MCP_SERVERS_SHOW_ROUTE,
+  SOFTWARE_FACTORY_ROUTE,
+  AI_CATALOG_NAMESPACE_ROUTE,
+  AI_CATALOG_VIEW_IN_SCOPE,
+  AI_CATALOG_VIEWS,
 } from './constants';
 import { getNamespaceIndexComponent, getMcpServersIndexComponent, setPreviousRoute } from './utils';
 
@@ -51,6 +60,9 @@ Vue.use(VueRouter);
 export const createRouter = (base, namespaceType) => {
   const baseTitle = document.title;
   const isProjectNamespace = namespaceType === AGENT_PLATFORM_PROJECT_PAGE;
+  const automationsTitle = s__('DuoAgentsPlatform|Automations');
+  // With unified views, catalog routes highlight the single AI Catalog sidebar item, which links to the base.
+  const aiCatalogNavMeta = gon.features?.aiCatalogUnifiedViews ? { navScope: base } : {};
 
   const router = new VueRouter({
     base,
@@ -87,40 +99,53 @@ export const createRouter = (base, namespaceType) => {
         component: NestedRouteApp,
         path: '/triggers',
         meta: {
-          text: s__('DuoAgentsPlatform|Triggers'),
+          text: automationsTitle,
         },
         children: [
           {
             name: FLOW_TRIGGERS_INDEX_ROUTE,
             path: '',
-            component: FlowTriggersIndex,
+            component: AutomationsIndex,
             meta: {
-              title: s__('DuoAgentsPlatform|Triggers'),
+              title: automationsTitle,
             },
           },
-          ...(gon.abilities?.readAiCatalogThirdPartyFlow ||
-          gon.abilities?.createAiCatalogThirdPartyFlow ||
-          gon.abilities?.readAiCatalogFlow
+          ...(gon.abilities?.createAiFlowTrigger &&
+          (gon.abilities?.readAiCatalogThirdPartyFlow ||
+            gon.abilities?.createAiCatalogThirdPartyFlow ||
+            gon.abilities?.readAiCatalogFlow)
             ? [
                 {
                   name: FLOW_TRIGGERS_NEW_ROUTE,
                   path: 'new',
                   component: FlowTriggersNew,
                   meta: {
-                    text: s__('DuoAgentsPlatform|New trigger'),
+                    text: s__('DuoAgentsPlatform|New automation'),
+                  },
+                },
+              ]
+            : [{ path: 'new', redirect: '/triggers' }]),
+          {
+            name: FLOW_TRIGGERS_SHOW_ROUTE,
+            path: ':id(\\d+)',
+            component: AutomationsIndex,
+            meta: {
+              title: automationsTitle,
+            },
+          },
+          ...(gon.abilities?.updateAiFlowTrigger
+            ? [
+                {
+                  path: ':id(\\d+)/edit',
+                  component: FlowTriggersEdit,
+                  name: FLOW_TRIGGERS_EDIT_ROUTE,
+                  meta: {
+                    text: s__('DuoAgentsPlatform|Edit automation'),
+                    title: s__('DuoAgentsPlatform|Edit automation'),
                   },
                 },
               ]
             : []),
-          {
-            path: ':id(\\d+)/edit',
-            component: FlowTriggersEdit,
-            name: FLOW_TRIGGERS_EDIT_ROUTE,
-            meta: {
-              text: s__('DuoAgentsPlatform|Edit trigger'),
-              title: s__('DuoAgentsPlatform|Edit trigger'),
-            },
-          },
           {
             path: ':id/edit',
             redirect: '/triggers',
@@ -131,6 +156,7 @@ export const createRouter = (base, namespaceType) => {
         component: NestedRouteApp,
         path: '/agents',
         meta: {
+          ...aiCatalogNavMeta,
           text: s__('AICatalog|Agents'),
         },
         children: [
@@ -165,7 +191,7 @@ export const createRouter = (base, namespaceType) => {
                   props: { itemType: AI_CATALOG_TYPE_AGENT },
                   meta: {
                     useId: true,
-                    defaultRoute: AI_CATALOG_AGENTS_SHOW_ROUTE,
+                    indexRoute: AI_CATALOG_AGENTS_SHOW_ROUTE,
                   },
                   children: [
                     {
@@ -199,6 +225,7 @@ export const createRouter = (base, namespaceType) => {
                   props: { itemType: AI_CATALOG_TYPE_AGENT },
                   meta: {
                     useId: true,
+                    indexRoute: AI_CATALOG_AGENTS_SHOW_ROUTE,
                   },
                   children: [
                     {
@@ -212,6 +239,28 @@ export const createRouter = (base, namespaceType) => {
           { path: '*', redirect: '/agents' },
         ],
       },
+      ...(gon.features?.aiCatalogUnifiedViews
+        ? [
+            {
+              component: NestedRouteApp,
+              path: '/',
+              meta: {
+                ...aiCatalogNavMeta,
+                text: s__('AICatalog|AI Catalog'),
+              },
+              children: [
+                {
+                  name: AI_CATALOG_NAMESPACE_ROUTE,
+                  path: '',
+                  component: AiItemsIndex,
+                  meta: {
+                    title: s__('AICatalog|AI Catalog'),
+                  },
+                },
+              ],
+            },
+          ]
+        : []),
       // FOUNDATIONAL AGENTS
       ...(gon.features?.aiCatalogSyntheticFoundationalItems
         ? [
@@ -219,6 +268,7 @@ export const createRouter = (base, namespaceType) => {
               component: NestedRouteApp,
               path: '/foundational_agents',
               meta: {
+                ...aiCatalogNavMeta,
                 title: s__('AICatalog|Agents'),
                 text: s__('AICatalog|Agents'),
                 indexRoute: AI_CATALOG_AGENTS_ROUTE,
@@ -252,6 +302,7 @@ export const createRouter = (base, namespaceType) => {
         component: NestedRouteApp,
         path: '/flows',
         meta: {
+          ...aiCatalogNavMeta,
           text: s__('AICatalog|Flows'),
         },
         children: [
@@ -286,7 +337,7 @@ export const createRouter = (base, namespaceType) => {
                   props: { itemType: AI_CATALOG_TYPE_FLOW },
                   meta: {
                     useId: true,
-                    defaultRoute: AI_CATALOG_FLOWS_SHOW_ROUTE,
+                    indexRoute: AI_CATALOG_FLOWS_SHOW_ROUTE,
                   },
                   children: [
                     {
@@ -320,6 +371,7 @@ export const createRouter = (base, namespaceType) => {
                   props: { itemType: AI_CATALOG_TYPE_FLOW },
                   meta: {
                     useId: true,
+                    indexRoute: AI_CATALOG_FLOWS_SHOW_ROUTE,
                   },
                   children: [
                     {
@@ -327,12 +379,67 @@ export const createRouter = (base, namespaceType) => {
                       path: '',
                       component: AiCatalogItemShow,
                     },
+                    // Group triggers are only reachable through their flow, so the flow ID stays in the URL.
+                    ...(gon.abilities?.updateAiFlowTrigger
+                      ? [
+                          {
+                            name: FLOW_TRIGGERS_GROUP_EDIT_ROUTE,
+                            path: 'triggers/:triggerId(\\d+)/edit',
+                            component: FlowTriggersEdit,
+                            meta: {
+                              text: s__('DuoAgentsPlatform|Edit automation'),
+                              title: s__('DuoAgentsPlatform|Edit automation'),
+                            },
+                          },
+                        ]
+                      : []),
                   ],
                 },
               ]),
           { path: '*', redirect: '/flows' },
         ],
       },
+      // SKILLS
+      ...(gon.features?.aiCatalogSkills
+        ? [
+            {
+              component: NestedRouteApp,
+              path: '/skills',
+              meta: {
+                ...aiCatalogNavMeta,
+                text: s__('AICatalog|Skills'),
+              },
+              children: [
+                {
+                  name: AI_CATALOG_SKILLS_ROUTE,
+                  path: '',
+                  component: AiItemsIndex,
+                  props: { itemType: AI_CATALOG_TYPE_SKILL },
+                  meta: {
+                    title: s__('AICatalog|Skills'),
+                  },
+                },
+                {
+                  path: ':id(\\d+)',
+                  component: AiCatalogItem,
+                  props: { itemType: AI_CATALOG_TYPE_SKILL },
+                  meta: {
+                    useId: true,
+                    indexRoute: AI_CATALOG_SKILLS_SHOW_ROUTE,
+                  },
+                  children: [
+                    {
+                      name: AI_CATALOG_SKILLS_SHOW_ROUTE,
+                      path: '',
+                      component: AiCatalogItemShow,
+                    },
+                  ],
+                },
+                { path: '*', redirect: '/skills' },
+              ],
+            },
+          ]
+        : []),
       {
         component: NestedRouteApp,
         path: '/mcp-servers',
@@ -344,12 +451,16 @@ export const createRouter = (base, namespaceType) => {
             name: MCP_SERVERS_INDEX_ROUTE,
             path: '',
             component: getMcpServersIndexComponent(namespaceType),
+            meta: {
+              title: s__('AICatalog|MCP servers'),
+            },
           },
           {
             path: ':id(\\d+)',
             component: AiCatalogMcpServer,
             meta: {
               useId: true,
+              indexRoute: MCP_SERVERS_SHOW_ROUTE,
             },
             children: [
               {
@@ -361,22 +472,19 @@ export const createRouter = (base, namespaceType) => {
           },
         ],
       },
-      ...(gon.features?.duoAgentOnboarding
+      ...(isProjectNamespace &&
+      gon.features?.dapSoftwareFactory &&
+      gon.features?.aiCatalogDapFactories &&
+      gon.abilities?.updateAiFlowTrigger
         ? [
             {
-              component: NestedRouteApp,
-              path: '/onboarding',
-              meta: { text: s__('DuoAgentsPlatform|Onboarding') },
-              children: [
-                {
-                  name: AGENTS_PLATFORM_ONBOARDING_ROUTE,
-                  path: '',
-                  component: ReadinessDashboard,
-                  meta: {
-                    title: s__('DuoAgentsPlatform|Onboarding'),
-                  },
-                },
-              ],
+              name: SOFTWARE_FACTORY_ROUTE,
+              path: '/software-factory',
+              component: SoftwareFactoryPage,
+              meta: {
+                text: SOFTWARE_FACTORY_TITLE,
+                title: SOFTWARE_FACTORY_TITLE,
+              },
             },
           ]
         : []),
@@ -385,10 +493,16 @@ export const createRouter = (base, namespaceType) => {
     ],
   });
 
-  router.beforeEach((_, from, next) => {
+  router.beforeEach((to, from, next) => {
     if (from.name) {
       setPreviousRoute(from);
     }
+
+    if (to.name === AI_CATALOG_NAMESPACE_ROUTE && !AI_CATALOG_VIEWS.includes(to.query.view)) {
+      next({ ...to, query: { ...to.query, view: AI_CATALOG_VIEW_IN_SCOPE }, replace: true });
+      return;
+    }
+
     next();
   });
 

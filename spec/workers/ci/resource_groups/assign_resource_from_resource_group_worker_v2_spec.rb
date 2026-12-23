@@ -20,14 +20,14 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupWorkerV2, feat
   describe '#perform' do
     subject(:perform) { worker.perform(resource_group_id) }
 
-    let(:resource_group) { create(:ci_resource_group) }
+    let(:resource_group) { build_stubbed(:ci_resource_group) }
     let(:resource_group_id) { resource_group.id }
 
     it_behaves_like 'an idempotent worker' do
       let(:job_args) { [resource_group_id] }
     end
 
-    context 'when resource group exists' do
+    context 'when a resource group id is provided' do
       it 'does not execute AssignResourceFromResourceGroupService' do
         expect(Ci::ResourceGroups::AssignResourceFromResourceGroupService).not_to receive(:new)
 

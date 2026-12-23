@@ -22,7 +22,7 @@ module Gitlab
 
             # TODO: Isolate handling for a hash via: `[@config].flatten` to the `Needs` entry
             # See: https://gitlab.com/gitlab-org/gitlab/-/issues/264376
-            [@config].flatten.each_with_index do |value, index|
+            [@config].flatten.each do |value|
               raise ArgumentError, 'Missing Composable class' unless composable_class
 
               composable_class_name = composable_class.name.demodulize.underscore

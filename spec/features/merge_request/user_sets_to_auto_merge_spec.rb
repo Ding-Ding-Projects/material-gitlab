@@ -23,14 +23,14 @@ RSpec.describe 'Merge request > User sets to auto-merge', :js, feature_category:
     it 'activates auto-merge feature' do
       visit project_merge_request_path(project, merge_request)
 
-      expect(page).to have_content 'Set to auto-merge'
+      expect(page).to have_text 'Set to auto-merge'
       click_button "Set to auto-merge"
       wait_for_requests
 
-      expect(page).to have_content "Set by #{user.name} to be merged automatically when all merge checks pass"
-      expect(page).to have_content "Source branch will not be deleted"
-      expect(page).to have_selector ".js-cancel-auto-merge"
-      expect(page).to have_content(/enabled an automatic merge when all merge checks for \h{8} pass/i)
+      expect(page).to have_text "Set by #{user.name} to be merged automatically when all merge checks pass"
+      expect(page).to have_text "Source branch will not be deleted"
+      expect(page).to have_css ".js-cancel-auto-merge"
+      expect(page).to have_text(/enabled an automatic merge when all merge checks for \h{8} pass/i)
     end
   end
 
@@ -39,7 +39,7 @@ RSpec.describe 'Merge request > User sets to auto-merge', :js, feature_category:
       visit project_merge_request_path(project, merge_request)
 
       wait_for_requests
-      expect(page).not_to have_content 'Set to auto-merge'
+      expect(page).to have_no_text 'Set to auto-merge'
       expect(page).to have_button 'Merge'
     end
   end
@@ -62,7 +62,7 @@ RSpec.describe 'Merge request > User sets to auto-merge', :js, feature_category:
 
       wait_for_requests
 
-      expect(page).to have_content "canceled the automatic merge"
+      expect(page).to have_text "canceled the automatic merge"
     end
 
     it 'changes the source branch text' do
@@ -73,7 +73,7 @@ RSpec.describe 'Merge request > User sets to auto-merge', :js, feature_category:
 
       wait_for_requests
 
-      expect(page).to have_content "Source branch will be deleted"
+      expect(page).to have_text "Source branch will be deleted"
     end
 
     context 'when it allows enabling after it was previously canceled' do
@@ -174,12 +174,23 @@ RSpec.describe 'Merge request > User sets to auto-merge', :js, feature_category:
   end
 
   context 'when there is no pipeline' do
-    before do
-      sign_in user
+    let(:merge_request) do
+      create(:merge_request,
+        source_project: project, source_branch: 'feature',
+        target_project: project, target_branch: 'master',
+        author: user, title: 'Bug NS-04')
     end
 
-    it 'allows setting to auto merge' do
-      expect(page).not_to have_link 'Set to auto-merge'
+    let(:pipeline) { nil }
+
+    before do
+      sign_in(user)
     end
+
+    it 'has no pipeline' do
+      expect(merge_request.all_pipelines).to be_empty
+    end
+
+    it_behaves_like 'immediate merge'
   end
 end

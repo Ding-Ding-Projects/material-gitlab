@@ -8,14 +8,6 @@ import listUpdateLimitMetricsMutation from '../graphql/list_update_limit_metrics
 
 export default {
   name: 'BoardSettingsWipLimit',
-  i18n: {
-    wipLimitText: __('Work in progress limit'),
-    editButtonText: __('Edit'),
-    noneText: __('None'),
-    inputPlaceholderText: __('Enter a number'),
-    removeLimitText: __('Remove limit'),
-    updateListError: __('Something went wrong while updating your list settings'),
-  },
   components: {
     GlButton,
     GlFormInput,
@@ -85,7 +77,7 @@ export default {
     },
     activeListWipLimit() {
       if (this.currentWipLimit === 0 || !this.wipLimitIsSet) {
-        return this.$options.i18n.noneText;
+        return __('None');
       }
       return this.wipLimitTypeText;
     },
@@ -176,7 +168,7 @@ export default {
       } catch (error) {
         setError({
           error,
-          message: this.$options.i18n.updateListError,
+          message: __('Something went wrong while updating your list settings'),
         });
       }
     },
@@ -263,7 +255,7 @@ export default {
 <template>
   <div class="gl-flex gl-flex-col gl-justify-between">
     <div class="gl-mb-2 gl-flex gl-items-center gl-justify-between">
-      <label class="gl-m-0">{{ $options.i18n.wipLimitText }}</label>
+      <label class="gl-m-0">{{ __('Work in progress limit') }}</label>
       <gl-button
         v-if="!edit"
         class="gl-h-full gl-border-0"
@@ -272,7 +264,7 @@ export default {
         data-testid="edit-button"
         @click="showInput"
       >
-        {{ $options.i18n.editButtonText }}
+        {{ __('Edit') }}
       </gl-button>
       <gl-button
         v-if="edit"
@@ -315,7 +307,7 @@ export default {
         v-autofocusonshow
         :value="wipLimitDisplayValue"
         :disabled="updating"
-        :placeholder="$options.i18n.inputPlaceholderText"
+        :placeholder="__('Enter a number')"
         trim
         number
         type="number"
@@ -339,7 +331,7 @@ export default {
           data-testid="remove-limit"
           @click="clearWipLimit"
         >
-          {{ $options.i18n.removeLimitText }}
+          {{ __('Remove limit') }}
         </gl-button>
       </template>
     </div>

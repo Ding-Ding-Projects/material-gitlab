@@ -35,12 +35,18 @@ export default {
       default: null,
     },
   },
+  expose: ['focus'],
+  methods: {
+    focus() {
+      this.$refs.checkbox.focus();
+    },
+  },
 };
 </script>
 
 <template>
   <div class="multiple-choice-selector-item gl-p-5" :class="{ 'gl-bg-disabled': disabled }">
-    <gl-form-checkbox :value="value" :disabled="disabled">
+    <gl-form-checkbox ref="checkbox" :value="value" :disabled="disabled">
       <div class="multiple-choice-selector-click-area"></div>
       <div
         class="multiple-choice-selector-item-title gl-flex gl-flex-wrap gl-items-center gl-gap-3 gl-font-bold"

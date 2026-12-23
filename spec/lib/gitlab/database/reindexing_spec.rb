@@ -125,15 +125,6 @@ RSpec.describe Gitlab::Database::Reindexing, feature_category: :database, time_t
         described_class.invoke
       end
     end
-
-    it 'drops the tmp deployments foreign key after reindexing every database' do
-      expect(described_class).to receive(:automatic_reindexing).ordered.exactly(databases_count).times
-      expect_next_instance_of(Gitlab::Database::DropTmpDeploymentsProjectIdFk) do |instance|
-        expect(instance).to receive(:execute).ordered
-      end
-
-      described_class.invoke
-    end
   end
 
   describe '.automatic_reindexing' do
@@ -147,8 +138,7 @@ RSpec.describe Gitlab::Database::Reindexing, feature_category: :database, time_t
 
     before do
       allow(described_class).to receive(:cleanup_leftovers!)
-      allow(described_class).to receive(:perform_from_queue).and_return(0)
-      allow(described_class).to receive(:perform_with_heuristic).and_return(0)
+      allow(described_class).to receive_messages(perform_from_queue: 0, perform_with_heuristic: 0)
     end
 
     it 'cleans up leftovers, before consuming the queue' do
@@ -308,7 +298,7 @@ RSpec.describe Gitlab::Database::Reindexing, feature_category: :database, time_t
   end
 
   describe '.minimum_index_size!' do
-    let(:current_application_settings) { Gitlab::CurrentSettings.current_application_settings }
+    let(:current_application_settings) { Gitlab::CurrentSettings.writable_application_settings }
     let(:bytes) { 2.gigabytes }
 
     subject(:minimum_index_size) { described_class.minimum_index_size!(bytes) }
@@ -318,10 +308,31 @@ RSpec.describe Gitlab::Database::Reindexing, feature_category: :database, time_t
 
       expect(current_application_settings.database_reindexing['reindexing_minimum_index_size']).to be(bytes)
     end
+
+    context 'when another reindexing setting was saved after the settings were cached', :request_store do
+      before do
+        stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+        create(:application_setting)
+        Gitlab::CurrentSettings.expire_current_application_settings
+        current_application_settings
+        ApplicationSetting.current_without_cache.update!(
+          database_reindexing: { 'reindexing_minimum_relative_bloat_size' => 0.5 }
+        )
+      end
+
+      it 'keeps the newer saved value' do
+        minimum_index_size
+
+        expect(ApplicationSetting.current_without_cache.database_reindexing).to include(
+          'reindexing_minimum_index_size' => bytes,
+          'reindexing_minimum_relative_bloat_size' => 0.5
+        )
+      end
+    end
   end
 
   describe '.minimum_relative_bloat_size!' do
-    let(:current_application_settings) { Gitlab::CurrentSettings.current_application_settings }
+    let(:current_application_settings) { Gitlab::CurrentSettings.writable_application_settings }
     let(:threshold) { 0.3 }
 
     subject(:minimum_relative_bloat_size) { described_class.minimum_relative_bloat_size!(threshold) }
@@ -360,8 +371,10 @@ RSpec.describe Gitlab::Database::Reindexing, feature_category: :database, time_t
 
     context 'when database parameter is provided' do
       it 'skips other databases' do
-        allow(Gitlab::Database::AsyncIndexes).to receive(:pending_indexes_to_create).and_return([])
-        allow(Gitlab::Database::AsyncIndexes).to receive(:pending_indexes_to_drop).and_return([])
+        allow(Gitlab::Database::AsyncIndexes).to receive_messages(
+          pending_indexes_to_create: [],
+          pending_indexes_to_drop: []
+        )
         allow(described_class).to receive(:queued_actions).and_return([])
         allow(Gitlab::Database::AsyncConstraints).to receive(:pending_entries).and_return([])
 

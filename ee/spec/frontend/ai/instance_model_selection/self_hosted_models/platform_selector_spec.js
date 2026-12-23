@@ -33,7 +33,15 @@ describe('PlatformSelector', () => {
     ]);
   });
 
-  it('emits an update event when the platform is changed', () => {
+  it('forwards `labelId` to the listbox as `toggleAriaLabelledBy` for accessible naming', () => {
+    createComponent({ props: { labelId: 'platform-selector-label' } });
+
+    expect(findGlCollapsibleListbox().props('toggleAriaLabelledBy')).toBe(
+      'platform-selector-label',
+    );
+  });
+
+  it('emits an update event on platform change', () => {
     findGlCollapsibleListbox().vm.$emit('select', SELF_HOSTED_MODEL_PLATFORMS.API);
 
     expect(wrapper.emitted('update:platform')).toEqual([[SELF_HOSTED_MODEL_PLATFORMS.API]]);

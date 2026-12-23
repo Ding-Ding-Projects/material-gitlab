@@ -6,7 +6,7 @@ RSpec.describe Sbom::Ingestion::Tasks::Base, feature_category: :dependency_manag
   let_it_be(:organization) { create(:organization) }
   let_it_be(:project) { create(:project, organization: organization) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
-  let(:occurrence_maps) { [instance_double('Sbom::Ingestion::OccurrenceMap')] }
+  let(:occurrence_maps) { [instance_double(Sbom::Ingestion::OccurrenceMap)] }
 
   describe '#filter_invalid_objects' do
     let(:task_instance) { described_class.new(pipeline, occurrence_maps) }

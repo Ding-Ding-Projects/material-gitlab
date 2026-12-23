@@ -6,7 +6,6 @@ module Ai
       scope = ::Ai::UsageEvent.in_timeframe(from..to).sort_by_timestamp_id
       scope = scope.with_events(events) if events.present?
       scope = scope.with_users(users) if users.present?
-      # Hierarchy must be last because it applies IN optimization
       scope = scope.for_namespace_hierarchy(namespace) if namespace
       scope
     end

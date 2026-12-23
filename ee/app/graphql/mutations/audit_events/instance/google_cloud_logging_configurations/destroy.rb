@@ -6,9 +6,11 @@ module Mutations
       module GoogleCloudLoggingConfigurations
         class Destroy < Base
           graphql_name 'InstanceGoogleCloudLoggingConfigurationDestroy'
+          authorize :delete_audit_event_streaming_destination
 
           authorize_granular_token permissions: :delete_audit_event_streaming_destination,
-            boundary: :instance, boundary_type: :instance
+            boundary: :instance, boundary_type: :instance,
+            assignable_when: [:admin]
 
           argument :id, ::Types::GlobalIDType[::AuditEvents::Instance::GoogleCloudLoggingConfiguration],
             required: true,

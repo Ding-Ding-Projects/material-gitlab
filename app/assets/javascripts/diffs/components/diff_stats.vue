@@ -91,6 +91,7 @@ export default {
       </div>
       <div class="gl-flex" :aria-label="statsLabel">
         <div
+          v-if="addedLines || !isCompareVersionsHeader"
           class="diff-stats-group gl-flex gl-items-center gl-text-success"
           :class="{ 'gl-font-bold': isCompareVersionsHeader }"
         >
@@ -98,6 +99,7 @@ export default {
           <span data-testid="js-file-addition-line">{{ addedLines }}</span>
         </div>
         <div
+          v-if="removedLines || !isCompareVersionsHeader"
           class="diff-stats-group gl-flex gl-items-center gl-text-danger"
           :class="{ 'gl-font-bold': isCompareVersionsHeader }"
         >

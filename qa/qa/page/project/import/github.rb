@@ -6,6 +6,10 @@ module QA
       module Import
         class Github < Page::Base
           view 'app/views/import/github/new.html.haml' do
+            element 'personal-access-token-toggle'
+          end
+
+          view 'app/views/import/github/_personal_access_token_form.html.haml' do
             element 'personal-access-token-field'
             element 'authenticate-button'
           end
@@ -33,10 +37,12 @@ module QA
           def add_personal_access_token(personal_access_token)
             # If for some reasons this process is retried, user cannot re-enter github token in the same group
             # In this case skip this step and proceed to import project row
-            return unless has_element?('personal-access-token-field')
+            return unless has_element?('personal-access-token-field', visible: :all)
 
             raise ArgumentError, "No personal access token was provided" if personal_access_token.empty?
 
+            # The OAuth page hides the token field in an accordion; CI/CD flow has no toggle
+            click_element('personal-access-token-toggle') unless has_element?('personal-access-token-field', wait: 1)
             fill_element('personal-access-token-field', personal_access_token)
             click_element('authenticate-button')
             spinner_cleared?

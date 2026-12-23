@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::MigrationWorker, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::MigrationWorker, feature_category: :semantic_code_search do
   let_it_be(:connection) { create(:ai_active_context_connection, active: true) }
   let_it_be(:migration_version) { '20240101010101' }
   let_it_be(:migration_class) do

@@ -30,7 +30,7 @@ RSpec.describe 'Delete an instance level audit event type filter', feature_categ
       end
 
       shared_examples 'deletes event filter' do
-        it do
+        it 'removes one event type filter and returns no errors' do
           expect { mutate }.to change { destination.event_type_filters.count }.by(-1)
 
           expect(mutation_response["errors"]).to be_empty

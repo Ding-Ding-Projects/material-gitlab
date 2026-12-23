@@ -20,7 +20,7 @@ RSpec.describe 'Trial lead submission, group and trial creation', :with_current_
       click_button 'Activate my trial'
 
       within_testid('trial-form') do
-        expect(page).to have_content('You must enter a new group name.')
+        expect(page).to have_text('You must enter a new group name.')
       end
 
       # namespace invalid check
@@ -127,14 +127,14 @@ RSpec.describe 'Trial lead submission, group and trial creation', :with_current_
 
       click_button 'Activate my trial'
 
-      expect(page).to have_content('Page not found')
+      expect(page).to have_text('Page not found')
     end
   end
 
   def expect_to_be_on_group_creation
     within_testid('trial-form') do
-      expect(page).to have_content('New group name')
-      expect(page).not_to have_content('Your trial will be applied to this group')
+      expect(page).to have_text('New group name')
+      expect(page).to have_no_text('Your trial will be applied to this group')
     end
   end
 
@@ -142,9 +142,9 @@ RSpec.describe 'Trial lead submission, group and trial creation', :with_current_
     wait_for_all_requests
 
     within_testid('trial-form') do
-      expect(page).not_to have_content('Your trial will be applied to this group')
+      expect(page).to have_no_text('Your trial will be applied to this group')
       expect(page.find_field('new_group_name').value).to eq(group_name)
-      expect(page).to have_content(error_message)
+      expect(page).to have_text(error_message)
     end
   end
 

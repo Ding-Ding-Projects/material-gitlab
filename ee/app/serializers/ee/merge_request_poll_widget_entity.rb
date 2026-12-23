@@ -11,7 +11,7 @@ module EE
       end
 
       expose :can_retry_external_status_checks do |merge_request|
-        can?(current_user, :retry_failed_status_checks, merge_request)
+        Ability.allowed?(current_user, :retry_failed_status_checks, merge_request)
       end
 
       expose :merge_trains_skip_train_allowed?, as: :merge_trains_skip_train_allowed do |merge_request|

@@ -9,7 +9,7 @@ module EE
       override :execute
       def execute(work_item)
         if params_include_state_and_status_changes?
-          return error('State event and status widget cannot be changed at the same time', :bad_request)
+          return error(::WorkItems::WidgetableService::STATE_AND_STATUS_CHANGES_ERROR, :bad_request)
         end
 
         super

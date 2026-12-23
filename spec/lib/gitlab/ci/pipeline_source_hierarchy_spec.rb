@@ -23,6 +23,13 @@ RSpec.describe Gitlab::Ci::PipelineSourceHierarchy, feature_category: :continuou
     relation.pluck(:pipeline_id)
   end
 
+  describe '.new' do
+    it 'raises when the pipeline is not persisted' do
+      expect { described_class.new(build(:ci_pipeline)) }
+        .to raise_error(ArgumentError, 'pipeline must be persisted')
+    end
+  end
+
   describe '#base_and_ancestors' do
     context 'when pipeline has no relatives' do
       let_it_be(:standalone) { create(:ci_pipeline) }
@@ -97,6 +104,40 @@ RSpec.describe Gitlab::Ci::PipelineSourceHierarchy, feature_category: :continuou
       it 'only traverses same-project edges' do
         expect(pipeline_ids(described_class.new(parent, options: { project_condition: :same }).base_and_descendants))
           .to contain_exactly(parent.id, child.id)
+      end
+    end
+  end
+
+  describe '#family_objects' do
+    let_it_be(:sibling) { create(:ci_pipeline, project: project) }
+
+    before_all do
+      create_source_pipeline(parent, sibling)
+    end
+
+    it 'includes self, ancestors, and descendants of the ancestors' do
+      expect(pipeline_ids(described_class.new(child).family_objects))
+        .to contain_exactly(ancestor.id, parent.id, child.id, sibling.id, triggered_pipeline.id,
+          triggered_child_pipeline.id)
+    end
+
+    it 'includes only self for a pipeline with no relatives' do
+      standalone = create(:ci_pipeline)
+
+      expect(pipeline_ids(described_class.new(standalone).family_objects)).to contain_exactly(standalone.id)
+    end
+
+    it 'returns pipeline and partition ids without reading p_ci_pipelines' do
+      relation = described_class.new(child).family_objects
+
+      expect(relation.pluck(:pipeline_id, :partition_id)).to include([sibling.id, sibling.partition_id])
+      expect(relation.to_sql).not_to include('p_ci_pipelines')
+    end
+
+    context 'when project_condition: :same' do
+      it 'only traverses same-project edges' do
+        expect(pipeline_ids(described_class.new(child, options: { project_condition: :same }).family_objects))
+          .to contain_exactly(ancestor.id, parent.id, child.id, sibling.id)
       end
     end
   end

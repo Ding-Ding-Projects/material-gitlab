@@ -5,40 +5,54 @@ require 'spec_helper'
 RSpec.describe AvatarsHelper, feature_category: :source_code_management do
   include UploadHelpers
 
-  let_it_be(:user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
 
   describe '#avatar_icon_for' do
-    let!(:user) { create(:user, avatar: File.open(uploaded_image_temp_path), email: 'bar@example.com') }
-    let(:email) { 'foo@example.com' }
-    let!(:another_user) { create(:user, :public_email, avatar: File.open(uploaded_image_temp_path), email: email) }
+    let_it_be(:user) { build_stubbed(:user, avatar: File.open(uploaded_image_temp_path), email: 'bar@example.com') }
+    let_it_be(:email) { 'foo@example.com' }
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the email lookup queries the database
+    let_it_be(:another_user) { create(:user, :public_email, avatar: File.open(uploaded_image_temp_path), email: email) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     it 'prefers the user to retrieve the avatar_url' do
       expect(helper.avatar_icon_for(user, email).to_s)
-        .to eq(user.avatar.url)
+        .to eq(user.avatar_url)
     end
 
     it 'falls back to email lookup if no user given' do
       expect(helper.avatar_icon_for(nil, email).to_s)
-        .to eq(another_user.avatar.url)
+        .to eq(another_user.avatar_url)
+    end
+
+    it 'returns the default avatar path without a user or email' do
+      expect(helper.avatar_icon_for(nil, nil)).to match_asset_path(described_class::DEFAULT_AVATAR_PATH)
+    end
+
+    it 'returns the absolute default avatar URL without a user or email when only_path is false' do
+      expect(helper.avatar_icon_for(nil, nil, only_path: false)).to eq(
+        URI.join(Gitlab.config.gitlab.url, ActionController::Base.helpers.image_path('no_avatar.png')).to_s
+      )
     end
   end
 
   describe '#avatar_icon_for_email', :clean_gitlab_redis_cache do
-    let(:user) { create(:user, :public_email, :commit_email, avatar: File.open(uploaded_image_temp_path)) }
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the email lookup queries the database
+    let_it_be(:user) { create(:user, :public_email, :commit_email, avatar: File.open(uploaded_image_temp_path)) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     subject { helper.avatar_icon_for_email(user.email).to_s }
 
     shared_examples "returns avatar for email" do
-      context 'using an email' do
+      context 'when using an email' do
         context 'when there is a matching user' do
           it 'returns a relative URL for the avatar' do
-            expect(subject).to eq(user.avatar.url)
+            expect(subject).to eq(user.avatar_url)
           end
         end
 
         context 'when a private email is used' do
           it 'calls gravatar_icon' do
-            expect(helper).to receive(:gravatar_icon).with(user.commit_email, 20, 2)
+            expect(helper).to receive(:gravatar_icon).with(user.commit_email, 20, 2, only_path: true)
 
             helper.avatar_icon_for_email(user.commit_email, 20, 2)
           end
@@ -48,13 +62,13 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
           it 'returns a relative URL for the avatar' do
             avatar = helper.avatar_icon_for_email(user.commit_email, by_commit_email: true).to_s
 
-            expect(avatar).to eq(user.avatar.url)
+            expect(avatar).to eq(user.avatar_url)
           end
         end
 
         context 'when no user exists for the email' do
           it 'calls gravatar_icon' do
-            expect(helper).to receive(:gravatar_icon).with('foo@example.com', 20, 2)
+            expect(helper).to receive(:gravatar_icon).with('foo@example.com', 20, 2, only_path: true)
 
             helper.avatar_icon_for_email('foo@example.com', 20, 2)
           end
@@ -85,17 +99,19 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
     it "caches the request" do
       expect(User).to receive(:with_public_email).once.and_call_original
 
-      expect(helper.avatar_icon_for_email(user.email).to_s).to eq(user.avatar.url)
-      expect(helper.avatar_icon_for_email(user.email).to_s).to eq(user.avatar.url)
+      expect(helper.avatar_icon_for_email(user.email).to_s).to eq(user.avatar_url)
+      expect(helper.avatar_icon_for_email(user.email).to_s).to eq(user.avatar_url)
     end
   end
 
   describe '#avatar_icon_for_user' do
-    let(:user) { create(:user, avatar: File.open(uploaded_image_temp_path)) }
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- examples call block! and update! on the user
+    let_it_be_with_reload(:user) { create(:user, avatar: File.open(uploaded_image_temp_path)) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     shared_examples 'blocked or unconfirmed user with avatar' do
       context 'when the viewer is not an admin' do
-        let!(:viewing_user) { create(:user) }
+        let(:viewing_user) { build_stubbed(:user) }
 
         it 'returns the default avatar' do
           expect(helper.avatar_icon_for_user(user, current_user: viewing_user).to_s)
@@ -104,7 +120,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
       end
 
       context 'when the viewer is an admin', :enable_admin_mode do
-        let!(:viewing_user) { create(:user, :admin) }
+        let(:viewing_user) { build_stubbed(:user, :admin) }
 
         it 'returns the default avatar when the user is not passed' do
           expect(helper.avatar_icon_for_user(user).to_s)
@@ -113,7 +129,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
 
         it 'returns the user avatar when the user is passed' do
           expect(helper.avatar_icon_for_user(user, current_user: viewing_user).to_s)
-            .to eq(user.avatar.url)
+            .to eq(user.avatar_url)
         end
       end
     end
@@ -121,7 +137,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
     context 'with a user object passed' do
       it 'returns a relative URL for the avatar' do
         expect(helper.avatar_icon_for_user(user).to_s)
-          .to eq(user.avatar.url)
+          .to eq(user.avatar_url)
       end
 
       context 'when the user is blocked' do
@@ -143,7 +159,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
 
     context 'without a user object passed' do
       it 'calls gravatar_icon' do
-        expect(helper).to receive(:gravatar_icon).with(nil, 20, 2)
+        expect(helper).to receive(:gravatar_icon).with(nil, 20, 2, only_path: true)
 
         helper.avatar_icon_for_user(nil, 20, 2)
       end
@@ -160,6 +176,12 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
 
       it 'returns a generic avatar' do
         expect(helper.gravatar_icon(user_email)).to match_asset_path(described_class::DEFAULT_AVATAR_PATH)
+      end
+
+      it 'returns an absolute URL for the generic avatar when only_path is false' do
+        expect(helper.gravatar_icon(user_email, only_path: false)).to eq(
+          URI.join(Gitlab.config.gitlab.url, ActionController::Base.helpers.image_path('no_avatar.png')).to_s
+        )
       end
     end
 
@@ -230,18 +252,59 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
     it "contains the user's avatar image" do
       is_expected.to include(CGI.escapeHTML(user.avatar_url(size: 32)))
     end
+
+    context 'with link set to false' do
+      subject { helper.user_avatar(user: user, link: false) }
+
+      it 'returns the avatar image without a link', :aggregate_failures do
+        is_expected.not_to include('<a ')
+        is_expected.to eq(helper.user_avatar_without_link(user: user, link: false))
+      end
+    end
+
+    context 'with user_email and link set to false' do
+      subject { helper.user_avatar(user_email: 'user@example.com', user_name: 'User', link: false) }
+
+      it 'returns the avatar image without a mailto link', :aggregate_failures do
+        is_expected.not_to include('mailto:')
+        is_expected.to start_with('<img ')
+      end
+    end
+
+    context 'with only user_email' do
+      subject { helper.user_avatar(user_email: 'user@example.com', user_name: 'User') }
+
+      it 'links to mailto for the user email' do
+        is_expected.to include('href="mailto:user@example.com"')
+      end
+    end
+
+    context 'without user or user_email' do
+      subject { helper.user_avatar }
+
+      it 'returns nil' do
+        is_expected.to be_nil
+      end
+    end
+
+    context 'without user or user_email and link set to false' do
+      subject { helper.user_avatar(link: false) }
+
+      it 'returns nil' do
+        is_expected.to be_nil
+      end
+    end
   end
 
   describe '#user_avatar_without_link' do
     let(:options) { { user: user } }
 
-    subject { helper.user_avatar_without_link(options) }
+    subject(:avatar) { helper.user_avatar_without_link(options) }
 
     it 'displays user avatar' do
       is_expected.to eq tag.img(
         alt: "#{user.name}'s avatar",
         src: avatar_icon_for_user(user, 16),
-        data: { container: 'body' },
         class: 'avatar s16 has-tooltip',
         title: user.name
       )
@@ -254,7 +317,6 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
         is_expected.to eq tag.img(
           alt: "#{user.name}'s avatar",
           src: avatar_icon_for_user(user, 16),
-          data: { container: 'body' },
           class: "avatar s16 #{options[:css_class]} has-tooltip",
           title: user.name
         )
@@ -268,7 +330,6 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
         is_expected.to eq tag.img(
           alt: "#{user.name}'s avatar",
           src: avatar_icon_for_user(user, options[:size]),
-          data: { container: 'body' },
           class: "avatar s#{options[:size]} has-tooltip",
           title: user.name
         )
@@ -282,7 +343,6 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
         is_expected.to eq tag.img(
           alt: "#{user.name}'s avatar",
           src: options[:url],
-          data: { container: 'body' },
           class: "avatar s16 has-tooltip",
           title: user.name
         )
@@ -296,7 +356,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
         is_expected.to eq tag.img(
           alt: "#{user.name}'s avatar",
           src: LazyImageTagHelper.placeholder_image,
-          data: { container: 'body', src: avatar_icon_for_user(user, 16) },
+          data: { src: avatar_icon_for_user(user, 16) },
           class: "avatar s16 has-tooltip lazy",
           title: user.name
         )
@@ -311,7 +371,6 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
           is_expected.to eq tag.img(
             alt: "#{user.name}'s avatar",
             src: avatar_icon_for_user(user, 16),
-            data: { container: 'body' },
             class: "avatar s16 has-tooltip",
             title: user.name
           )
@@ -332,6 +391,44 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
       end
     end
 
+    context 'with alt parameter' do
+      context 'when alt is an empty string' do
+        let(:options) { { user: user, alt: '' } }
+
+        it 'uses an empty alt attribute and omits the title attribute' do
+          is_expected.to eq tag.img(
+            alt: '',
+            src: avatar_icon_for_user(user, 16),
+            class: 'avatar s16 has-tooltip'
+          )
+        end
+      end
+
+      context 'when alt is a custom string' do
+        let(:options) { { user: user, alt: 'Custom alt' } }
+
+        it 'uses the provided alt attribute' do
+          is_expected.to eq tag.img(
+            alt: 'Custom alt',
+            src: avatar_icon_for_user(user, 16),
+            class: 'avatar s16 has-tooltip',
+            title: user.name
+          )
+        end
+      end
+
+      context 'when alt is nil' do
+        let(:options) { { user: user, alt: nil } }
+
+        it 'omits the alt and title attributes' do
+          is_expected.to eq tag.img(
+            src: avatar_icon_for_user(user, 16),
+            class: 'avatar s16 has-tooltip'
+          )
+        end
+      end
+    end
+
     context 'with user_name parameter' do
       let(:options) { { user_name: 'Tinky Winky', user_email: 'no@f.un' } }
 
@@ -342,7 +439,6 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
           is_expected.to eq tag.img(
             alt: "#{user.name}'s avatar",
             src: avatar_icon_for_user(user, 16),
-            data: { container: 'body' },
             class: "avatar s16 has-tooltip",
             title: user.name
           )
@@ -353,7 +449,6 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
         is_expected.to eq tag.img(
           alt: "#{options[:user_name]}'s avatar",
           src: helper.avatar_icon_for_email(options[:user_email], 16),
-          data: { container: 'body' },
           class: "avatar s16 has-tooltip",
           title: options[:user_name]
         )
@@ -361,7 +456,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
     end
 
     context 'with only_path parameter set to false' do
-      let(:user_with_avatar) { create(:user, :with_avatar, username: 'foobar') }
+      let(:user_with_avatar) { build_stubbed(:user, :with_avatar, username: 'foobar') }
 
       context 'with user parameter' do
         let(:options) { { user: user_with_avatar, only_path: false } }
@@ -370,7 +465,6 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
           is_expected.to eq tag.img(
             alt: "#{user_with_avatar.name}'s avatar",
             src: avatar_icon_for_user(user_with_avatar, 16, only_path: false),
-            data: { container: 'body' },
             class: "avatar s16 has-tooltip",
             title: user_with_avatar.name
           )
@@ -384,7 +478,6 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
           is_expected.to eq tag.img(
             alt: "#{user_with_avatar.username}'s avatar",
             src: helper.avatar_icon_for_email(user_with_avatar.email, 16, only_path: false),
-            data: { container: 'body' },
             class: "avatar s16 has-tooltip",
             title: user_with_avatar.username
           )
@@ -396,55 +489,12 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
       let(:options) { { user_email: "unregistered_email@example.com" } }
 
       it 'returns default alt text for avatar' do
-        expect(subject).to include("default avatar")
-      end
-    end
-  end
-
-  describe '#avatar_without_link' do
-    let(:options) { { size: 32 } }
-
-    subject { helper.avatar_without_link(resource, options) }
-
-    context 'with users' do
-      let(:resource) { user.namespace }
-
-      it 'displays user avatar' do
-        is_expected.to eq tag.img(
-          alt: "#{user.name}'s avatar",
-          src: avatar_icon_for_user(user, 32),
-          data: { container: 'body' },
-          class: 'avatar s32 has-tooltip',
-          title: user.name
-        )
-      end
-    end
-
-    context 'with groups' do
-      let(:resource) { build_stubbed(:group, name: 'foo') }
-
-      it 'displays group avatar' do
-        expected_pattern = %r{
-          <div\s+
-          aria-hidden="true"\s+
-          class="gl-avatar\s+
-          gl-avatar-s32\s+
-          gl-avatar-circle\s+
-          gl-mr-3\s+
-          gl-avatar-identicon\s+
-          gl-avatar-identicon-bg\d+"\s*>
-          \s*F\s*
-          </div>
-        }x
-
-        is_expected.to match(expected_pattern)
+        expect(avatar).to include("default avatar")
       end
     end
   end
 
   describe "#author_avatar", :clean_gitlab_redis_cache do
-    let_it_be(:user) { create(:user) }
-
     let(:commit_or_event) do
       # This argument is an unverified type, so we need to match
       # against a generic double to validate it.
@@ -461,7 +511,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
 
     let(:options) { {} }
 
-    subject { helper.author_avatar(commit_or_event, options) }
+    subject(:avatar) { helper.author_avatar(commit_or_event, options) }
 
     it "is cached" do
       expect(helper).to receive(:user_avatar).once
@@ -472,7 +522,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
     end
 
     it "is HTML-safe" do
-      expect(subject.html_safe?).to be_truthy
+      expect(avatar.html_safe?).to be_truthy
     end
 
     context "when css_class option is not passed" do
@@ -481,7 +531,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
           hash_including(css_class: "gl-hidden @sm/panel:gl-inline-block")
         )
 
-        subject
+        avatar
       end
     end
 
@@ -493,7 +543,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
       it "uses the supplied class" do
         expect(helper).to receive(:user_avatar).with(hash_including(css_class: "foo"))
 
-        subject
+        avatar
       end
     end
 
@@ -511,7 +561,7 @@ RSpec.describe AvatarsHelper, feature_category: :source_code_management do
       end
 
       it "is HTML-safe" do
-        expect(subject.html_safe?).to be_truthy
+        expect(avatar.html_safe?).to be_truthy
       end
     end
   end

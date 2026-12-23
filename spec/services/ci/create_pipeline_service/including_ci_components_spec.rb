@@ -92,6 +92,45 @@ RSpec.describe 'Creating a pipeline that includes CI components', feature_catego
       end
     end
 
+    context 'when a child pipeline includes the component through trigger:include', :sidekiq_inline do
+      let(:config) do
+        <<~YAML
+          child:
+            trigger:
+              include:
+                - component: #{component_path}
+                  inputs:
+                    stage: build
+                    suffix: child-job
+        YAML
+      end
+
+      it 'creates the child pipeline from the component' do
+        pipeline = execute_service.payload
+        child_pipeline = pipeline.triggered_pipelines.first
+
+        expect(pipeline).to be_created_successfully
+        expect(child_pipeline).to be_created_successfully
+        expect(child_pipeline.builds.map { |build| [build.name, build.stage_name] })
+          .to contain_exactly(%w[test-child-job build])
+      end
+
+      context 'when the component version does not exist' do
+        let(:component_path) do
+          "#{Gitlab.config.gitlab.host}/#{components_project.full_path}/my-component@v9.9"
+        end
+
+        it 'fails the trigger job with the include error on the child pipeline' do
+          pipeline = execute_service.payload
+          child_pipeline = pipeline.triggered_pipelines.first
+
+          expect(pipeline.bridges.first).to be_failed
+          expect(child_pipeline.error_messages[0].content)
+            .to include "my-component@v9.9' - content not found"
+        end
+      end
+    end
+
     context 'when interpolation is invalid' do
       let(:template) do
         <<~YAML

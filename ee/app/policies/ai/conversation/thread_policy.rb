@@ -3,12 +3,13 @@
 module Ai
   module Conversation
     class ThreadPolicy < BasePolicy
-      desc 'User is owner of the thread'
-      condition(:owner) do
-        @user && @user == @subject.user
+      desc 'Thread belongs to the user'
+      condition(:thread_belongs_to_user) do
+        @user && @subject.user_id == @user.id
       end
 
-      rule { owner }.enable :delete_conversation_thread
+      rule { thread_belongs_to_user }.enable :read_duo_conversation
+      rule { thread_belongs_to_user }.enable :delete_duo_conversation
     end
   end
 end

@@ -19,7 +19,7 @@ RSpec.describe 'projects/attestations/index.html.haml', feature_category: :artif
     it 'renders the empty state' do
       render
 
-      expect(rendered).not_to have_selector('[data-testid="attestations-table"]')
+      expect(rendered).to have_no_css('[data-testid="attestations-table"]')
       expect(rendered).to have_content('Sign and verify SLSA provenance with a CI/CD Component.')
       expect(rendered).to have_link('View SLSA Component documentation', href: 'https://gitlab.com/components/slsa#slsa-supply-chain-levels-for-software-artifacts')
     end
@@ -38,7 +38,7 @@ RSpec.describe 'projects/attestations/index.html.haml', feature_category: :artif
       render
       attestation = attestation_success
 
-      expect(rendered).to have_selector('[data-testid="attestations-table"]')
+      expect(rendered).to have_css('[data-testid="attestations-table"]')
       within("[data-testid='attestations-#{attestation.iid}']") do
         expect(rendered).to have_link(attestation.file.filename,
           href: project_attestation_path(project, attestation.iid))

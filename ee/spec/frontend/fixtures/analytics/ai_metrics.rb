@@ -52,7 +52,7 @@ RSpec.describe 'AI Metrics (GraphQL fixtures)', feature_category: :value_stream_
     let(:end_date) { '2025-12-31'.to_date }
     let(:filter_params) { { from: start_date, to: end_date } }
 
-    query_path = 'analytics/dashboards/ai_impact/graphql/ai_metrics.query.graphql'
+    query_path = 'explore/analytics_dashboards/metrics/ai_impact/graphql/ai_metrics.query.graphql'
 
     shared_examples 'AI metrics fixture' do |fixture_name|
       before do
@@ -88,7 +88,7 @@ RSpec.describe 'AI Metrics (GraphQL fixtures)', feature_category: :value_stream_
       end
 
       it "ee/graphql/#{query_path}#{fixture_name.present? ? ".#{fixture_name}" : ''}.json" do
-        query = get_graphql_query_as_string(query_path)
+        query = get_graphql_query_as_string(query_path, ee: true)
         post_graphql(query, current_user: current_user,
           variables: { fullPath: group.full_path, startDate: start_date, endDate: end_date })
 

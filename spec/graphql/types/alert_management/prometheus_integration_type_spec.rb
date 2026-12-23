@@ -6,7 +6,7 @@ RSpec.describe GitlabSchema.types['AlertManagementPrometheusIntegration'], featu
   include GraphqlHelpers
 
   specify { expect(described_class.graphql_name).to eq('AlertManagementPrometheusIntegration') }
-  specify { expect(described_class).to require_graphql_authorizations(:admin_operations) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_http_integration) }
 
   describe 'resolvers' do
     shared_examples_for 'has field with value' do |field_name|

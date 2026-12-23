@@ -104,10 +104,51 @@ RSpec.describe 'getting an AI catalog MCP server', :with_current_organization, f
     end
   end
 
+  context 'with the GitLab for Slack app MCP server and the AI Catalog unavailable' do
+    let_it_be(:slack_mcp_server) do
+      create(:ai_catalog_mcp_server, :with_oauth, organization: current_organization,
+        url: Ai::Catalog::McpServers::SlackHelper::MCP_URL, oauth_client_id: 'gitlab-slack-app-id')
+    end
+
+    let(:current_user) { user }
+    let(:params) { { id: slack_mcp_server.to_global_id } }
+
+    before do
+      allow(::Ai::Catalog).to receive(:mcp_servers_available?).and_return(false)
+      stub_application_setting(slack_app_id: 'gitlab-slack-app-id')
+    end
+
+    it 'returns the Slack server' do
+      post_graphql(query, current_user: current_user)
+
+      expect(data).to include('id' => slack_mcp_server.to_global_id.to_s)
+    end
+
+    context 'when slack_duo_mcp_server is disabled' do
+      before do
+        stub_feature_flags(slack_duo_mcp_server: false)
+      end
+
+      it_behaves_like 'an unsuccessful query'
+    end
+
+    context 'when fetching another MCP server' do
+      let(:params) { { id: mcp_server.to_global_id } }
+
+      it_behaves_like 'an unsuccessful query'
+    end
+  end
+
   context 'when MCP server belongs to another organization' do
     let_it_be(:other_organization) { create(:organization) }
     let_it_be(:mcp_server) { create(:ai_catalog_mcp_server, organization: other_organization) }
 
     it_behaves_like 'an unsuccessful query'
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :read_ai_catalog_mcp_server do
+    let(:query) { graphql_query_for('aiCatalogMcpServer', { id: mcp_server.to_global_id.to_s }, 'id name') }
+    let(:boundary_object) { :user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
   end
 end

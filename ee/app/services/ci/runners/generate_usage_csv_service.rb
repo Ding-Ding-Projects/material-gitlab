@@ -6,8 +6,6 @@ module Ci
     #   (based on ClickHouse's ci_used_minutes_mv view)
     #
     class GenerateUsageCsvService
-      include Gitlab::Utils::StrongMemoize
-
       MAX_PROJECT_COUNT = 1_000
       OTHER_PROJECTS_NAME = '<Other projects>'
 

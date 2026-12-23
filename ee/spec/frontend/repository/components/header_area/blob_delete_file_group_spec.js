@@ -40,18 +40,13 @@ describe('EE blob delete button group', () => {
   const findDeleteItem = () => wrapper.findComponent(GlDisclosureDropdownItem);
 
   describe('disabled prop behavior', () => {
-    it.each([
-      [true, 'disables the delete button when disabled prop is true'],
-      [false, 'enables the delete button when disabled prop is false'],
-    ])('when disabled is %s, it %s', async (disabledValue) => {
-      await createComponent({
-        props: {
-          disabled: disabledValue,
-        },
-      });
+    describe.each([true, false])('when disabled is %s', (disabledValue) => {
+      beforeEach(() => createComponent({ props: { disabled: disabledValue } }));
 
-      expect(findDeleteItem().props('item')).toMatchObject({
-        extraAttrs: { disabled: disabledValue },
+      it('sets the disabled state of the delete button', () => {
+        expect(findDeleteItem().props('item')).toMatchObject({
+          extraAttrs: { disabled: disabledValue },
+        });
       });
     });
   });

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::GitlabContext, :saas, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::GitlabContext, :saas, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:group) { create(:group_with_plan, plan: :premium_plan) }
   let_it_be(:project) { create(:project, group: group) }
@@ -85,7 +85,7 @@ RSpec.describe Gitlab::Llm::Chain::GitlabContext, :saas, feature_category: :duo_
       let(:content_limit) { 500 }
 
       it 'serializes merge request resources' do
-        mr = create(:merge_request, source_project: project)
+        mr = create(:merge_request, :skip_diff_creation, source_project: project)
         context = described_class.new(
           current_user: user,
           container: nil,

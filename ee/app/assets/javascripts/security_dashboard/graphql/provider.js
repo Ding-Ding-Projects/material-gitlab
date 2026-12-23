@@ -2,9 +2,9 @@ import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { relayStylePagination } from '@apollo/client/utilities';
 import { makeVar } from '@apollo/client/core';
+import { HTTP_STATUS_FORBIDDEN } from '@gitlab/frontend-utils';
 import createDefaultClient from '~/lib/graphql';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_FORBIDDEN } from '~/lib/utils/http_status';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 Vue.use(VueApollo);

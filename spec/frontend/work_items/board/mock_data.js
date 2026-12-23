@@ -1,7 +1,9 @@
+import { omit } from 'lodash-es';
+
 export const mockGroupId = 'gid://gitlab/Group/1';
 
 export const buildStatus = (id, name = `Status ${id}`, category = 'to_do') => ({
-  __typename: 'WorkItemStatusCustom',
+  __typename: 'WorkItemStatus',
   id: `gid://gitlab/WorkItems::Statuses::Custom::Status/${id}`,
   name,
   iconName: 'status-waiting',
@@ -69,6 +71,23 @@ export const buildStatusWidget = (status = mockStatus) => ({
   __typename: 'WorkItemWidgetStatus',
   type: 'STATUS',
   status,
+});
+
+export const buildAiSessionWidget = ({ status, humanStatus, readDuoWorkflow = true } = {}) => ({
+  __typename: 'WorkItemWidgetAiSession',
+  type: 'AI_SESSION',
+  agentPresence: status
+    ? {
+        __typename: 'DuoWorkflowAgentPresence',
+        sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/1',
+        userPermissions: {
+          __typename: 'DuoWorkflowAgentPresencePermissions',
+          readDuoWorkflow,
+        },
+      }
+    : null,
+  agentPresenceStatus: status ?? null,
+  agentPresenceHumanStatus: humanStatus ?? null,
 });
 
 export const mockMilestone = {
@@ -158,6 +177,21 @@ export const buildHierarchyWidget = (parent = mockParent) => ({
   parent,
 });
 
+// The `features` shape of a board card.
+export const buildBoardFeatures = () => ({
+  __typename: 'WorkItemFeatures',
+  labels: omit(buildLabelsWidget(), 'type'),
+  assignees: omit(buildAssigneesWidget(), 'type'),
+  status: omit(buildStatusWidget(), 'type'),
+  milestone: omit(buildMilestoneWidget(), 'type'),
+  startAndDueDate: omit(buildStartAndDueDateWidget({ startDate: '2026-02-01' }), 'type'),
+  linkedItems: omit(buildLinkedItemsWidget({ blockingCount: 2, blockedByCount: 1 }), 'type'),
+  weight: omit(buildWeightWidget(3), 'type'),
+  iteration: omit(buildIterationWidget(), 'type'),
+  healthStatus: omit(buildHealthStatusWidget(), 'type'),
+  hierarchy: omit(buildHierarchyWidget(), 'type'),
+});
+
 export const buildWorkItemNode = (id, overrides = {}) => ({
   __typename: 'WorkItem',
   id: `gid://gitlab/WorkItem/${id}`,
@@ -168,6 +202,10 @@ export const buildWorkItemNode = (id, overrides = {}) => ({
   state: 'OPEN',
   webPath: `/group/project/-/issues/${id}`,
   webUrl: `http://gdk.test/group/project/-/issues/${id}`,
+  confidential: false,
+  externalAuthor: null,
+  hidden: false,
+  userDiscussionsCount: 0,
   closedAt: null,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
@@ -185,7 +223,7 @@ export const buildWorkItemNode = (id, overrides = {}) => ({
     id: mockGroupId,
     fullPath: 'group',
   },
-  widgets: [],
+  features: null,
   workItemType: {
     __typename: 'WorkItemType',
     id: 'gid://gitlab/WorkItems::Type/1',
@@ -195,24 +233,27 @@ export const buildWorkItemNode = (id, overrides = {}) => ({
   ...overrides,
 });
 
-export const buildBoardWorkItemsResponse = (nodes = [], pageInfo = {}) => ({
+// REST resolver response: work items live at Query.restWorkItems (top-level)
+// instead of Namespace.workItems.
+export const buildBoardRestWorkItemsResponse = (nodes = [], pageInfo = {}) => ({
   data: {
     namespace: {
       __typename: 'Group',
       id: mockGroupId,
+      fullPath: 'full/path',
       name: 'Test',
-      workItems: {
-        __typename: 'WorkItemConnection',
-        pageInfo: {
-          __typename: 'PageInfo',
-          hasNextPage: false,
-          hasPreviousPage: false,
-          startCursor: null,
-          endCursor: null,
-          ...pageInfo,
-        },
-        nodes,
+    },
+    restWorkItems: {
+      __typename: 'WorkItemConnection',
+      pageInfo: {
+        __typename: 'PageInfo',
+        hasNextPage: false,
+        hasPreviousPage: false,
+        startCursor: null,
+        endCursor: null,
+        ...pageInfo,
       },
+      nodes,
     },
   },
 });
@@ -225,7 +266,22 @@ export const buildBoardWorkItemsCountResponse = (count = 0) => ({
       name: 'Test',
       workItems: {
         __typename: 'WorkItemConnection',
-        count,
+        timeLimitedCount: count,
+      },
+    },
+  },
+});
+
+// `timeLimitedTotals` is only in the EE count query, so only EE specs can use this.
+export const buildBoardWorkItemsTotalsResponse = (totals) => ({
+  data: {
+    namespace: {
+      __typename: 'Group',
+      id: mockGroupId,
+      name: 'Test',
+      workItems: {
+        __typename: 'WorkItemConnection',
+        timeLimitedTotals: totals && { __typename: 'WorkItemConnectionTotals', ...totals },
       },
     },
   },
@@ -249,19 +305,25 @@ export const buildWorkItemTypesResponse = (types = []) => ({
   },
 });
 
-export const buildNamespaceStatusesResponse = (statuses = []) => ({
-  data: {
-    namespace: {
-      __typename: 'Group',
-      id: mockGroupId,
-      rootNamespace: {
-        __typename: 'Group',
-        id: mockGroupId,
-        statuses: {
-          __typename: 'WorkItemStatusConnection',
-          nodes: statuses,
-        },
-      },
+export const buildStatusWorkItemType = (allowedStatuses = [], { id = 1, name = 'Issue' } = {}) => ({
+  __typename: 'WorkItemType',
+  id: `gid://gitlab/WorkItems::Type/${id}`,
+  name,
+  iconName: `issue-type-${name.toLowerCase()}`,
+  supportedConversionTypes: [],
+  widgetDefinitions: [
+    {
+      __typename: 'WorkItemWidgetDefinitionStatus',
+      type: 'STATUS',
+      allowedStatuses,
+      defaultOpenStatus: null,
     },
-  },
+  ],
 });
+
+// `rootNamespace` lets this also answer CE's placeholder `getBoardNamespace` query.
+export const buildAllowedStatusesResponse = (statuses = []) => {
+  const response = buildWorkItemTypesResponse([buildStatusWorkItemType(statuses)]);
+  response.data.namespace.rootNamespace = { __typename: 'Group', id: mockGroupId };
+  return response;
+};

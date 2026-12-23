@@ -28,20 +28,16 @@ module Analytics
       #  FROM ai_usage_events_daily
       #  WHERE (date >= '2024-01-01')
       #   AND (date <= '2025-10-30')
-      #   AND startsWith(namespace_path, '99/100')
+      #   AND startsWith(traversal_path, '1/99/100/')
       def query
         builder = ClickHouse::Client::QueryBuilder.new('ai_usage_events_daily')
         table = builder.table
-        namespace_filter =
-          Arel::Nodes::NamedFunction.new('startsWith',
-            [Arel.sql('namespace_path'), Arel::Nodes.build_quoted(namespace.traversal_path(with_organization: false))])
-
         # rubocop: disable CodeReuse/ActiveRecord -- Not ActiveRecord
         builder
           .select(*select_fields)
           .where(table[:date].gteq(from.to_date.iso8601))
           .where(table[:date].lteq(to.to_date.iso8601))
-          .where(namespace_filter)
+          .where(traversal_path_filter)
         # rubocop: enable CodeReuse/ActiveRecord
       end
 

@@ -39,7 +39,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, :clean_gitla
   shared_examples 'import project successfully' do
     describe 'imported project' do
       it 'has the project attributes and relations', :aggregate_failures do
-        expect(subject).to eq(true)
+        expect(subject).to be(true)
 
         project = Project.find_by_path('project')
 
@@ -55,7 +55,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, :clean_gitla
       end
 
       it 'assigns the correct import source' do
-        expect(subject).to eq(true)
+        expect(subject).to be(true)
 
         project = Project.find_by_path('project')
 
@@ -92,7 +92,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, :clean_gitla
       end
 
       it 'does not overwrite has_external_issue_tracker' do
-        expect(relation_tree_restorer.restore).to eq(true)
+        expect(relation_tree_restorer.restore).to be(true)
 
         project = Project.find_by_path('project')
 
@@ -105,7 +105,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, :clean_gitla
       let(:attributes) { relation_reader.consume_attributes(importable_name).merge('archived' => true) }
 
       it 'sets the project namespace state to archived' do
-        expect(relation_tree_restorer.restore).to eq(true)
+        expect(relation_tree_restorer.restore).to be(true)
 
         project = Project.find_by_path('project')
 
@@ -117,7 +117,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, :clean_gitla
       let(:attributes) { relation_reader.consume_attributes(importable_name).merge('archived' => false) }
 
       it 'does not archive the project namespace' do
-        expect(relation_tree_restorer.restore).to eq(true)
+        expect(relation_tree_restorer.restore).to be(true)
 
         project = Project.find_by_path('project')
 
@@ -129,7 +129,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, :clean_gitla
       let(:attributes) { relation_reader.consume_attributes(importable_name).except('archived') }
 
       it 'does not archive the project namespace' do
-        expect(relation_tree_restorer.restore).to eq(true)
+        expect(relation_tree_restorer.restore).to be(true)
 
         project = Project.find_by_path('project')
 
@@ -157,9 +157,38 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, :clean_gitla
           )
         )
 
-        expect(relation_tree_restorer.restore).to eq(true)
+        expect(relation_tree_restorer.restore).to be(true)
       end
       # rubocop:enable RSpec/AnyInstanceOf
+    end
+
+    describe 'created_at' do
+      let(:source_created_at) { Time.zone.parse('2019-11-20 17:01:53 UTC') }
+      let(:attributes) { relation_reader.consume_attributes(importable_name).merge('created_at' => source_created_at) }
+
+      context 'when importing from a project template' do
+        before do
+          importable.update!(import_type: 'gitlab_built_in_project_template')
+        end
+
+        it 'preserves the destination project created_at' do
+          destination_created_at = importable.created_at
+
+          expect(relation_tree_restorer.restore).to be(true)
+          expect(importable.reload.created_at).to eq(destination_created_at)
+        end
+      end
+
+      context 'when importing from a project export' do
+        before do
+          importable.update!(import_type: 'gitlab_project')
+        end
+
+        it 'imports the source project created_at' do
+          expect(relation_tree_restorer.restore).to be(true)
+          expect(importable.reload.created_at).to eq(source_created_at)
+        end
+      end
     end
 
     describe '#update_archived_state!' do
@@ -305,6 +334,28 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, :clean_gitla
       end
 
       include_examples 'saving single relation'
+    end
+
+    context 'when importing an issue with a due date' do
+      let(:relation_key) { 'issues' }
+      let(:skip_on_duplicate_iid) { false }
+      let(:due_date) { Date.new(2026, 12, 15) }
+
+      before do
+        issue = { 'iid' => 123, 'title' => 'Dated issue', 'author_id' => user.id, 'due_date' => due_date.iso8601 }
+        allow(relation_reader).to receive(:consume_relation).with(importable_name, 'issues').and_return([[issue, 0]])
+      end
+
+      it 'restores the due date in the destination dates source', :aggregate_failures do
+        expect(restore_relations).to be(true)
+
+        issue = importable.issues.find_by!(iid: 123)
+        expect(issue[:due_date]).to eq(due_date)
+        expect(issue.dates_source).to have_attributes(
+          namespace_id: importable.project_namespace.id, due_date: due_date,
+          due_date_fixed: due_date, due_date_is_fixed: true
+        )
+      end
     end
 
     context 'when importing milestones' do

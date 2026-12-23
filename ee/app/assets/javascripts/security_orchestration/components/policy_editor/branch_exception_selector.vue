@@ -7,10 +7,6 @@ import BranchSelector from './branch_selector.vue';
 export default {
   EXCEPTION_TYPE_ITEMS,
   NO_EXCEPTION_KEY,
-  i18n: {
-    exceptionText: s__('SecurityOrchestration|with %{exceptionType} on %{branchSelector}'),
-    noExceptionText: s__('SecurityOrchestration|with %{exceptionType}'),
-  },
   name: 'BranchExceptionSelector',
   components: {
     GlCollapsibleListbox,
@@ -33,8 +29,8 @@ export default {
   computed: {
     exceptionText() {
       return this.selectedExceptionType === EXCEPTION_KEY
-        ? this.$options.i18n.exceptionText
-        : this.$options.i18n.noExceptionText;
+        ? s__('SecurityOrchestration|with %{exceptionType} on %{branchSelector}')
+        : s__('SecurityOrchestration|with %{exceptionType}');
     },
   },
   methods: {

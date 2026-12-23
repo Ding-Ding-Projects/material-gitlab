@@ -70,16 +70,18 @@ describe('initAllowRunnerRegistrationTokenToggle', () => {
       expect(findInput().value).toBe('true');
     });
 
-    it('when clicked, toggles the setting', async () => {
-      await findToggle().vm.$emit('change', false);
+    describe('when clicked', () => {
+      it('toggles the setting', async () => {
+        await findToggle().vm.$emit('change', false);
 
-      expect(findToggle().props('isLoading')).toBe(true);
+        expect(findToggle().props('isLoading')).toBe(true);
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(findToggle().props('isLoading')).toBe(false);
-      expect(findInput().value).toBe('false');
-      expect(requestSubmitMock).toHaveBeenCalledWith(form.action, new FormData(form));
+        expect(findToggle().props('isLoading')).toBe(false);
+        expect(findInput().value).toBe('false');
+        expect(requestSubmitMock).toHaveBeenCalledWith(form.action, new FormData(form));
+      });
     });
   });
 
@@ -93,16 +95,18 @@ describe('initAllowRunnerRegistrationTokenToggle', () => {
       expect(findInput().value).toBe('false');
     });
 
-    it('when clicked, toggles the setting', async () => {
-      await findToggle().vm.$emit('change', true);
+    describe('when clicked', () => {
+      it('toggles the setting', async () => {
+        await findToggle().vm.$emit('change', true);
 
-      expect(findToggle().props('isLoading')).toBe(true);
+        expect(findToggle().props('isLoading')).toBe(true);
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(findToggle().props('isLoading')).toBe(false);
-      expect(findInput().value).toBe('true');
-      expect(requestSubmitMock).toHaveBeenCalledWith(form.action, new FormData(form));
+        expect(findToggle().props('isLoading')).toBe(false);
+        expect(findInput().value).toBe('true');
+        expect(requestSubmitMock).toHaveBeenCalledWith(form.action, new FormData(form));
+      });
     });
   });
 

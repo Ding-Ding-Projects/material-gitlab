@@ -1,4 +1,4 @@
-import { mockDevopsAdoptionNamespace } from './stories_constants';
+import { mockDevopsAdoptionNamespace, mockNamespace } from './stories_constants';
 import DevopsAdoptionAddDropdown from './devops_adoption_add_dropdown.vue';
 
 export default {
@@ -28,11 +28,17 @@ const mockGroups = [
 ];
 
 const defaultArgs = {
-  searchTerm: null,
   isLoadingGroups: false,
   hasSubgroups: true,
   groups: mockGroups,
-  enabledNamespace: mockDevopsAdoptionNamespace,
+  enabledNamespaces: {
+    nodes: [
+      {
+        ...mockDevopsAdoptionNamespace,
+        namespace: { ...mockNamespace, id: 'gid://gitlab/Group/419' },
+      },
+    ],
+  },
 };
 
 export const Default = Template.bind({});

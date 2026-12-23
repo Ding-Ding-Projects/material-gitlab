@@ -39,16 +39,16 @@ describe('RoadmapTimelineSectionComponent', () => {
     });
   });
 
-  describe('on epicsListScrolled hub event', () => {
+  describe('on `epics-list-scrolled` hub event', () => {
     it('sets `scrolled-ahead` class on thead element based on provided scrollTop value', async () => {
       createComponent();
 
-      eventHub.$emit('epicsListScrolled', { scrollTop: 1 });
+      eventHub.$emit('epics-list-scrolled', { scrollTop: 1 });
       await nextTick();
 
       expect(wrapper.classes()).toContain('scroll-top-shadow');
 
-      eventHub.$emit('epicsListScrolled', { scrollTop: 0 });
+      eventHub.$emit('epics-list-scrolled', { scrollTop: 0 });
       await nextTick();
 
       expect(wrapper.classes()).not.toContain('scroll-top-shadow');
@@ -56,21 +56,21 @@ describe('RoadmapTimelineSectionComponent', () => {
   });
 
   describe('mounted', () => {
-    it('binds `epicsListScrolled` event listener via eventHub', () => {
+    it('binds `epics-list-scrolled` event listener via eventHub', () => {
       jest.spyOn(eventHub, '$on').mockImplementation(() => {});
       createComponent();
 
-      expect(eventHub.$on).toHaveBeenCalledWith('epicsListScrolled', expect.any(Function));
+      expect(eventHub.$on).toHaveBeenCalledWith('epics-list-scrolled', expect.any(Function));
     });
   });
 
-  describe('beforeDestroy', () => {
-    it('unbinds `epicsListScrolled` event listener via eventHub', () => {
+  describe('beforeUnmount', () => {
+    it('unbinds `epics-list-scrolled` event listener via eventHub', () => {
       jest.spyOn(eventHub, '$off').mockImplementation(() => {});
       createComponent();
       wrapper.destroy();
 
-      expect(eventHub.$off).toHaveBeenCalledWith('epicsListScrolled', expect.any(Function));
+      expect(eventHub.$off).toHaveBeenCalledWith('epics-list-scrolled', expect.any(Function));
     });
   });
 

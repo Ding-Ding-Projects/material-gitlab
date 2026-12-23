@@ -15,8 +15,16 @@ module API
         render_scim_error(::API::Entities::Scim::Conflict, message)
       end
 
-      def render_scim_error(error_class, message)
-        error!({ with: error_class }.merge(detail: message), error_class::STATUS)
+      def scim_bad_request!(message:, scim_type: nil)
+        render_scim_error(::API::Entities::Scim::BadRequest, message, scim_type: scim_type)
+      end
+
+      def scim_forbidden!(message:)
+        render_scim_error(::API::Entities::Scim::Forbidden, message)
+      end
+
+      def render_scim_error(error_class, message, scim_type: nil)
+        error!({ with: error_class, detail: message, scim_type: scim_type }.compact, error_class::STATUS)
       end
 
       def sanitize_request_parameters(parameters)

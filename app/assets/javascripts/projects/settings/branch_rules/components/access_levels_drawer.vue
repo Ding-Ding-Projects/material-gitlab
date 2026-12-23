@@ -1,6 +1,6 @@
 <script>
+import { uniqueId } from 'lodash-es';
 import { GlDrawer, GlButton, GlFormGroup, GlFormCheckbox } from '@gitlab/ui';
-import { __ } from '~/locale';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import {
@@ -32,10 +32,6 @@ export default {
   USERS_TYPE,
   GROUPS_TYPE,
   DEPLOY_KEYS_TYPE,
-  i18n: {
-    saveChanges: __('Save changes'),
-    cancel: __('Cancel'),
-  },
   components: {
     GlDrawer,
     GlButton,
@@ -101,7 +97,7 @@ export default {
       default: false,
     },
   },
-  emits: ['close', 'editRule'],
+  emits: ['close', 'edit-rule'],
   data() {
     return {
       updatedGroups: this.groups,
@@ -113,6 +109,7 @@ export default {
       isNoOneSelected: null,
       selectedCustomRoleIds: [],
       isRuleUpdated: false,
+      emptySelectionHintId: uniqueId('access-levels-empty-selection-hint-'),
     };
   },
   computed: {
@@ -121,6 +118,15 @@ export default {
     },
     isSelfHosted() {
       return !window.gon?.dot_com;
+    },
+    isNothingSelected() {
+      return this.getRuleEditData().length === 0;
+    },
+    isSaveDisabled() {
+      return !this.isRuleUpdated || this.isNothingSelected;
+    },
+    showEmptySelectionHint() {
+      return this.isRuleUpdated && this.isNothingSelected;
     },
   },
   watch: {
@@ -189,7 +195,7 @@ export default {
       return items.map((item) => ({ ...item, id: getIdFromGraphQLId(item.id) }));
     },
     editRule() {
-      this.$emit('editRule', this.getRuleEditData());
+      this.$emit('edit-rule', this.getRuleEditData());
     },
   },
 };
@@ -203,7 +209,7 @@ export default {
     v-on="glListeners()"
   >
     <template #title>
-      <h2 class="gl-my-0 gl-text-size-h2">{{ title }}</h2>
+      <h2 class="gl-heading-scale-500 gl-my-0">{{ title }}</h2>
     </template>
 
     <template #default>
@@ -248,7 +254,7 @@ export default {
           name="ee-custom-roles"
           :selected-ids="selectedCustomRoleIds"
           :on-change="handleCustomRolesSelected"
-        ></slot>
+        />
 
         <template v-if="showEnterpriseAccessLevels">
           <items-selector
@@ -272,18 +278,27 @@ export default {
           data-testid="deploy-keys-selector"
           @change="handleRuleDataUpdate('updatedDeployKeys', $event)"
         />
+        <p
+          v-if="showEmptySelectionHint"
+          :id="emptySelectionHintId"
+          class="gl-mb-0 gl-mt-5 gl-text-danger"
+          data-testid="empty-selection-hint"
+        >
+          {{ s__('BranchRules|Select at least one access level, or select No one.') }}
+        </p>
         <div class="gl-mt-5 gl-flex gl-gap-3">
           <gl-button
             variant="confirm"
-            :disabled="!isRuleUpdated"
+            :disabled="isSaveDisabled"
+            :aria-describedby="showEmptySelectionHint ? emptySelectionHintId : null"
             :loading="isLoading"
             data-testid="save-allowed-to-merge"
             @click="editRule()"
           >
-            {{ $options.i18n.saveChanges }}
+            {{ __('Save changes') }}
           </gl-button>
           <gl-button data-testid="cancel-btn" @click="$emit('close')">
-            {{ $options.i18n.cancel }}
+            {{ __('Cancel') }}
           </gl-button>
         </div>
       </gl-form-group>

@@ -14,18 +14,24 @@ module API
     feature_category :code_review_workflow
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Retrieve merge request diff versions' do
         detail 'Retrieves merge request diff versions.'
         success Entities::MergeRequestDiff
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags %w[merge_requests]
         is_array true
       end
 
       params do
-        requires :merge_request_iid, type: Integer, desc: 'The internal ID of the merge request'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_merge_request_diff, boundary_type: :project
@@ -36,19 +42,28 @@ module API
       end
 
       desc 'Retrieve a merge request diff version' do
-        detail 'Retrieves a merge request diff version.'
+        detail 'Retrieves a merge request diff version. Requests count toward the merge request diff read rate ' \
+          'limit. By default, the limit is 300 requests every minute for each user or IP address, set by the ' \
+          '`merge_requests_read_diffs_limit` application setting. Exceeding the limit returns ' \
+          '`429 Too Many Requests`. The rate limit is behind a feature flag named ' \
+          '`merge_requests_read_diffs_rate_limit_enforce`, disabled by default.'
         success Entities::MergeRequestDiffFull
+        failure [
+          { code: 429, message: 'Too many requests' }
+        ]
         tags %w[merge_requests]
       end
 
       params do
-        requires :merge_request_iid, type: Integer, desc: 'The internal ID of the merge request'
-        requires :version_id, type: Integer, desc: 'The ID of the merge request diff version'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
+        requires :version_id, type: Integer, desc: 'ID of the merge request diff version.'
         use :with_unidiff
       end
 
       route_setting :authorization, permissions: :read_merge_request_diff, boundary_type: :project
       get ":id/merge_requests/:merge_request_iid/versions/:version_id", urgency: :low do
+        check_rate_limit_by_user_or_ip!(:merge_requests_read_diffs)
+
         merge_request = find_merge_request_with_access(params[:merge_request_iid])
 
         cache_context = ->(_) { declared_params[:unidiff] }

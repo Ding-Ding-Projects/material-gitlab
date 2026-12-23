@@ -8,11 +8,10 @@ import DashboardSearchResults from 'ee/analytics/analytics_dashboards/link_to_da
 describe('LinkToDashboardModal', () => {
   let wrapper;
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMountExtended(LinkToDashboardModal, {
       propsData: {
         dashboardName: 'duo_and_sdlc_trends',
-        ...props,
       },
     });
   };
@@ -101,17 +100,17 @@ describe('LinkToDashboardModal', () => {
       await findSearchBox().vm.$emit('input', 'test search');
     });
 
-    it('clears search and shows default items when modal is hidden', async () => {
-      // Verify search results are shown
-      expect(findSearchResults().exists()).toBe(true);
-      expect(findFrequentProjects().exists()).toBe(false);
+    describe('when modal is hidden', () => {
+      it('clears search and shows default items', async () => {
+        expect(findSearchResults().exists()).toBe(true);
+        expect(findFrequentProjects().exists()).toBe(false);
 
-      await findModal().vm.$emit('hidden');
+        await findModal().vm.$emit('hidden');
 
-      // Verify default items are shown again (effect of clearing search)
-      expect(findSearchResults().exists()).toBe(false);
-      expect(findFrequentProjects().exists()).toBe(true);
-      expect(findFrequentGroups().exists()).toBe(true);
+        expect(findSearchResults().exists()).toBe(false);
+        expect(findFrequentProjects().exists()).toBe(true);
+        expect(findFrequentGroups().exists()).toBe(true);
+      });
     });
   });
 });

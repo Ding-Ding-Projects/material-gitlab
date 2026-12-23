@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループレベル変数API
 ---
 
@@ -24,7 +24,7 @@ title: グループレベル変数API
 
 - グループのオーナーのロールを持っている必要があります。
 
-## すべてのグループ変数を一覧表示 {#list-all-group-variables}
+## すべてのグループ変数のリストを取得する {#list-all-group-variables}
 
 指定されたグループのすべての変数をリスト表示します。結果のページネーションを制御するには、`page`および`per_page` [ページネーション](rest/_index.md#offset-based-pagination)パラメータを使用します。
 

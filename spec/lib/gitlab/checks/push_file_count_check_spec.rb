@@ -8,7 +8,9 @@ RSpec.describe Gitlab::Checks::PushFileCountCheck, feature_category: :source_cod
   let(:timeout) { Gitlab::GitAccess::INTERNAL_TIMEOUT }
   let(:logger) { Gitlab::Checks::TimedLogger.new(timeout: timeout) }
 
-  subject { described_class.new(changes, repository: snippet.repository, limit: 2, logger: logger) }
+  subject(:push_file_count_check) do
+    described_class.new(changes, repository: snippet.repository, limit: 2, logger: logger)
+  end
 
   describe '#validate!' do
     using RSpec::Parameterized::TableSyntax
@@ -19,13 +21,13 @@ RSpec.describe Gitlab::Checks::PushFileCountCheck, feature_category: :source_cod
       )
     end
 
-    context 'initial creation' do
+    context 'when it is the initial creation' do
       let(:oldrev) { Gitlab::Git::SHA1_EMPTY_TREE_ID }
       let(:newrev) { TestEnv::BRANCH_SHA["snippet/single-file"] }
       let(:ref) { "refs/heads/snippet/single-file" }
 
       it 'allows creation' do
-        expect { subject.validate! }.not_to raise_error
+        expect { push_file_count_check.validate! }.not_to raise_error
       end
     end
 
@@ -43,9 +45,9 @@ RSpec.describe Gitlab::Checks::PushFileCountCheck, feature_category: :source_cod
 
       it "verifies" do
         if valid
-          expect { subject.validate! }.not_to raise_error
+          expect { push_file_count_check.validate! }.not_to raise_error
         else
-          expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, message)
+          expect { push_file_count_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, message)
         end
       end
     end

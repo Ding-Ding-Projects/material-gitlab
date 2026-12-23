@@ -11,7 +11,7 @@ import {
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import { license } from '../mock_data';
 
-describe('CloudLicenseApp', () => {
+describe('SubscriptionActivationCard', () => {
   let wrapper;
 
   const findSubscriptionActivationForm = () => wrapper.findComponent(SubscriptionActivationForm);
@@ -19,16 +19,8 @@ describe('CloudLicenseApp', () => {
     wrapper.findComponent(SubscriptionActivationErrors);
   const findUploadLink = () => wrapper.findByTestId('upload-license-link');
 
-  const createComponent = ({ props = {}, stubs = {}, provide = {} } = {}) => {
-    wrapper = extendedWrapper(
-      shallowMount(SubscriptionActivationCard, {
-        propsData: {
-          ...props,
-        },
-        provide,
-        stubs,
-      }),
-    );
+  const createComponent = ({ stubs = {}, provide = {} } = {}) => {
+    wrapper = extendedWrapper(shallowMount(SubscriptionActivationCard, { provide, stubs }));
   };
 
   beforeEach(() => {
@@ -47,12 +39,16 @@ describe('CloudLicenseApp', () => {
     expect(findUploadLink().exists()).toBe(false);
   });
 
-  it('does not show a link when legacy license link is not provided', () => {
-    createComponent({
-      stubs: { GlCard },
+  describe('when legacy license link is not provided', () => {
+    beforeEach(() => {
+      createComponent({
+        stubs: { GlCard },
+      });
     });
 
-    expect(findUploadLink().exists()).toBe(false);
+    it('does not show a link', () => {
+      expect(findUploadLink().exists()).toBe(false);
+    });
   });
 
   describe('when the forms emits a success', () => {

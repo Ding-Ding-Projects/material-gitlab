@@ -11,15 +11,11 @@ RSpec.describe 'Contribution Analytics (GraphQL fixtures)', feature_category: :v
     let_it_be(:user_1) { create(:user, name: 'Aaron') }
     let_it_be(:user_2) { create(:user,  name: 'Bob') }
     let_it_be(:user_3) { create(:user,  name: 'Carl') }
-    let_it_be(:group) { create(:group) }
+    let_it_be(:group) { create(:group, owners: user_1, maintainers: user_2, developers: user_3) }
     let_it_be(:project) { create(:project, group: group) }
 
     before do
       stub_licensed_features(contribution_analytics: true)
-
-      group.add_owner(user_1)
-      group.add_maintainer(user_2)
-      group.add_developer(user_3)
 
       travel_to(Date.parse('2023-03-15'))
       create_contributions(user_1, 1)

@@ -36,7 +36,7 @@ RSpec.describe Packages::Downloadable, feature_category: :package_registry do
     end
 
     describe '#touch_last_downloaded_at' do
-      # Not a memoized `subject`: the throttling examples call it more than once.
+      # @note Not a memoized `subject`: the throttling examples call it more than once.
       def execute
         package.reload.touch_last_downloaded_at
       end
@@ -59,13 +59,69 @@ RSpec.describe Packages::Downloadable, feature_category: :package_registry do
     end
 
     describe '.touch_last_downloaded_at' do
-      # Not a memoized `subject`: the throttling examples call it more than once.
+      # @note Not a memoized `subject`: the throttling examples call it more than once.
       def execute
         ::Packages::Generic::Package.touch_last_downloaded_at(package.id)
       end
 
       it_behaves_like 'updating the last_downloaded_at column'
       it_behaves_like 'throttling the last_downloaded_at update'
+
+      it 'locks the row with FOR NO KEY UPDATE SKIP LOCKED in the id subquery' do
+        recorder = ActiveRecord::QueryRecorder.new(skip_cached: true) { execute }
+
+        expect(recorder.log).to include(
+          a_string_matching(/UPDATE .* IN \(SELECT .*last_downloaded_at.* FOR NO KEY UPDATE SKIP LOCKED\)/)
+        )
+      end
+    end
+  end
+
+  # Transactional tests hide the row from other connections, so this context commits its
+  # data (:delete) and holds a real lock on the row from a second connection.
+  context 'when another connection holds the row lock', :delete do
+    let(:package) { create(:generic_package, last_downloaded_at: nil) }
+
+    # Without a short timeout, a regression that blocks would hang the suite instead of failing.
+    before do
+      ::ApplicationRecord.connection.execute("SET statement_timeout = '5s'")
+    end
+
+    after do
+      ::ApplicationRecord.connection.execute('RESET statement_timeout')
+    end
+
+    it 'skips the locked row and updates it once the lock is released', :aggregate_failures do
+      blocker = ::ApplicationRecord.connection_pool.checkout
+
+      begin
+        blocker.begin_db_transaction
+        blocker.execute("SELECT id FROM packages_packages WHERE id = #{blocker.quote(package.id)} FOR UPDATE")
+
+        expect { expect(::Packages::Generic::Package.touch_last_downloaded_at(package.id)).to eq(0) }
+          .not_to change { package.reload.last_downloaded_at }
+      ensure
+        blocker.rollback_db_transaction
+        ::ApplicationRecord.connection_pool.checkin(blocker)
+      end
+
+      expect { expect(::Packages::Generic::Package.touch_last_downloaded_at(package.id)).to eq(1) }
+        .to change { package.reload.last_downloaded_at }
+    end
+
+    it 'updates the row while another connection holds FOR KEY SHARE', :aggregate_failures do
+      blocker = ::ApplicationRecord.connection_pool.checkout
+
+      begin
+        blocker.begin_db_transaction
+        blocker.execute("SELECT id FROM packages_packages WHERE id = #{blocker.quote(package.id)} FOR KEY SHARE")
+
+        expect { expect(::Packages::Generic::Package.touch_last_downloaded_at(package.id)).to eq(1) }
+          .to change { package.reload.last_downloaded_at }
+      ensure
+        blocker.rollback_db_transaction
+        ::ApplicationRecord.connection_pool.checkin(blocker)
+      end
     end
   end
 end

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe API::Templates, feature_category: :source_code_management do
-  context 'the Template Entity' do
+  context 'for the Template Entity' do
     before do
       get api('/templates/gitignores/Ruby')
     end
@@ -12,7 +12,7 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
     it { expect(json_response['content']).to include('*.gem') }
   end
 
-  context 'the TemplateList Entity' do
+  context 'for the TemplateList Entity' do
     before do
       get api('/templates/gitignores')
     end
@@ -21,7 +21,7 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
     it { expect(json_response.first['content']).to be_nil }
   end
 
-  context 'requesting gitignores' do
+  context 'when requesting gitignores' do
     it 'returns a list of available gitignore templates' do
       get api('/templates/gitignores')
 
@@ -32,7 +32,7 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
     end
   end
 
-  context 'requesting gitlab-ci-ymls' do
+  context 'when requesting gitlab-ci-ymls' do
     it 'returns a list of available gitlab_ci_ymls' do
       get api('/templates/gitlab_ci_ymls')
 
@@ -43,7 +43,7 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
     end
   end
 
-  context 'requesting gitlab-ci-yml for Ruby' do
+  context 'when requesting gitlab-ci-yml for Ruby' do
     it 'adds a disclaimer on the top' do
       get api('/templates/gitlab_ci_ymls/Ruby')
 
@@ -52,7 +52,7 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
     end
   end
 
-  context 'the License Template Entity' do
+  context 'for the License Template Entity' do
     before do
       get api('/templates/licenses/mit')
     end
@@ -76,14 +76,14 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
     end
   end
 
-  context 'GET templates/licenses' do
+  context 'for GET templates/licenses' do
     it 'returns a list of available license templates' do
       get api('/templates/licenses')
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to include_pagination_headers
       expect(json_response).to be_an Array
-      expect(json_response.map { |l| l['key'] }).to include('agpl-3.0')
+      expect(json_response.pluck('key')).to include('agpl-3.0')
     end
 
     describe 'the popular parameter' do
@@ -94,13 +94,13 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
           expect(json_response).to be_an Array
-          expect(json_response.map { |l| l['key'] }).to include('apache-2.0')
+          expect(json_response.pluck('key')).to include('apache-2.0')
         end
       end
     end
   end
 
-  context 'GET templates/licenses/:name' do
+  context 'for GET templates/licenses/:name' do
     context 'with :project and :fullname given' do
       before do
         get api("/templates/licenses/#{license_type}?project=My+Awesome+Project&fullname=Anton+#{license_type.upcase}")
@@ -125,9 +125,11 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
           expect(json_response['content']).to include('GNU AFFERO GENERAL PUBLIC LICENSE')
         end
 
-        it 'replaces placeholder values' do
-          expect(json_response['content']).to include('My Awesome Project')
-          expect(json_response['content']).to include("Copyright (C) #{Time.now.year}  Anton")
+        it 'keeps instructional appendix placeholders' do
+          expect(json_response['content']).not_to include('My Awesome Project')
+          expect(json_response['content']).not_to include("Copyright (C) #{Time.now.year}  Anton")
+          expect(json_response['content']).to include('<year>')
+          expect(json_response['content']).to include('<name of author>')
         end
       end
 
@@ -138,9 +140,11 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
           expect(json_response['content']).to include('GNU GENERAL PUBLIC LICENSE')
         end
 
-        it 'replaces placeholder values' do
-          expect(json_response['content']).to include('My Awesome Project')
-          expect(json_response['content']).to include("Copyright (C) #{Time.now.year}  Anton")
+        it 'keeps instructional appendix placeholders' do
+          expect(json_response['content']).not_to include('My Awesome Project')
+          expect(json_response['content']).not_to include("Copyright (C) #{Time.now.year}  Anton")
+          expect(json_response['content']).to include('<year>')
+          expect(json_response['content']).to include('<name of author>')
         end
       end
 
@@ -151,9 +155,11 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
           expect(json_response['content']).to include('GNU GENERAL PUBLIC LICENSE')
         end
 
-        it 'replaces placeholder values' do
-          expect(json_response['content']).to include('My Awesome Project')
-          expect(json_response['content']).to include("Copyright (C) #{Time.now.year}  Anton")
+        it 'keeps instructional appendix placeholders' do
+          expect(json_response['content']).not_to include('My Awesome Project')
+          expect(json_response['content']).not_to include("Copyright (C) #{Time.now.year}  Anton")
+          expect(json_response['content']).to include('<year>')
+          expect(json_response['content']).to include('<name of author>')
         end
       end
 
@@ -164,8 +170,10 @@ RSpec.describe API::Templates, feature_category: :source_code_management do
           expect(json_response['content']).to include('Apache License')
         end
 
-        it 'replaces placeholder values' do
-          expect(json_response['content']).to include("Copyright #{Time.now.year} Anton")
+        it 'keeps instructional appendix placeholders' do
+          expect(json_response['content']).not_to include("Copyright #{Time.now.year} Anton")
+          expect(json_response['content']).to include('[yyyy]')
+          expect(json_response['content']).to include('[name of copyright owner]')
         end
       end
 

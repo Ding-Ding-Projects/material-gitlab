@@ -26,7 +26,7 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
     FileUtils.rm_rf(export_path, secure: true)
   end
 
-  describe 'POST /groups/import' do
+  describe 'POST /groups/import', :disable_rate_limiter do
     let(:file_upload) { fixture_file_upload(file) }
     let(:base_params) do
       {
@@ -124,8 +124,7 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
         context 'when group creation failed' do
           before do
             allow_next_instance_of(Group) do |group|
-              allow(group).to receive(:persisted?).and_return(false)
-              allow(group).to receive(:save).and_return(false)
+              allow(group).to receive_messages(persisted?: false, save: false)
             end
           end
 
@@ -204,6 +203,22 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
 
         include_examples 'when all params are correct'
         include_examples 'when some params are missing'
+
+        describe 'request_channel' do
+          it 'defaults to :api' do
+            expect(Groups::ImportExport::ImportService)
+              .to receive(:new).with(hash_including(request_channel: :api)).and_call_original
+
+            upload_archive(file_upload, workhorse_headers, params)
+          end
+
+          it 'is :congregate when the caller identifies as Congregate' do
+            expect(Groups::ImportExport::ImportService)
+              .to receive(:new).with(hash_including(request_channel: :congregate)).and_call_original
+
+            upload_archive(file_upload, workhorse_headers.merge('User-Agent' => 'GitLabApiClient'), params)
+          end
+        end
       end
     end
 
@@ -258,11 +273,7 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
         end
 
         context 'when importing to a parent group' do
-          let_it_be(:group) { create(:group, organization: current_organization) }
-
-          before do
-            group.add_owner(user)
-          end
+          let_it_be(:group) { create(:group, organization: current_organization, owners: user) }
 
           it 'creates new group and accepts request' do
             params[:parent_id] = group.id
@@ -276,11 +287,40 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
       end
     end
 
+    context 'when the parent group is in another organization' do
+      let_it_be(:parent_organization) { create(:organization, users: [user]) }
+      let_it_be(:parent_group) { create(:group, organization: parent_organization, owners: user) }
+
+      it 'imports the group into the organization of the parent group' do
+        params[:parent_id] = parent_group.id
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:accepted)
+        expect(parent_group.children.last.organization_id).to eq(parent_organization.id)
+      end
+    end
+
+    context 'when request exceeds the rate limit' do
+      before do
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+      end
+
+      it 'prevents users from importing groups' do
+        subject
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['message']['error']).to eq(
+          'This endpoint has been requested too many times. Try again later.'
+        )
+      end
+    end
+
     context 'when organization_id param is different than parent group organization' do
       let!(:other_organization) { create(:organization, name: 'different organization', users: [user]) }
       let(:params) { base_params.merge(organization_id: other_organization.id) }
 
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -352,6 +392,7 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.media_type.to_s).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
           expect(json_response).not_to have_key('TempPath')
+          expect(json_response['LocalTempPath']).to eq(Dir.tmpdir)
           expect(json_response['RemoteObject']).to have_key('ID')
           expect(json_response['RemoteObject']).to have_key('GetURL')
           expect(json_response['RemoteObject']).to have_key('StoreURL')

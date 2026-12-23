@@ -26,10 +26,10 @@ RSpec.describe Security::SecurityOrchestrationPolicies::SyncPoliciesService, fea
   end
 
   describe '#execute' do
-    let(:force_resync) { false }
+    let(:params) { {} }
 
     subject(:execute) do
-      described_class.new(configuration: configuration, params: { force_resync: force_resync }).execute
+      described_class.new(configuration: configuration, params: params).execute
     end
 
     context 'when policy is valid' do
@@ -91,7 +91,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::SyncPoliciesService, fea
           .and_call_original
 
         expect(Security::PersistSecurityPoliciesWorker).to receive(:perform_async)
-          .with(configuration.id, { 'force_resync' => false })
+          .with(configuration.id, { 'sync_reason' => 'policy_change' })
           .ordered
           .and_call_original
 
@@ -142,8 +142,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::SyncPoliciesService, fea
             end
 
             it 'does not persist policies' do
-              expect(persistence_worker).not_to receive(:perform_async).with(configuration.id,
-                { 'force_resync' => false })
+              expect(persistence_worker).not_to receive(:perform_async)
+                .with(configuration.id, { 'sync_reason' => 'policy_change' })
 
               execute
             end
@@ -159,11 +159,33 @@ RSpec.describe Security::SecurityOrchestrationPolicies::SyncPoliciesService, fea
               expect { execute }.to change { configuration.reload.configured_at }.from(nil).to(Time.current)
             end
 
-            context 'when force_resync is true' do
-              let(:force_resync) { true }
+            context 'when sync_reason is force_resync' do
+              let(:params) { { sync_reason: 'force_resync' } }
 
               it 'persists policies' do
-                expect(persistence_worker).to receive(:perform_async).with(configuration.id, { 'force_resync' => true })
+                expect(persistence_worker).to receive(:perform_async)
+                  .with(configuration.id, { 'sync_reason' => 'force_resync' })
+
+                execute
+              end
+            end
+
+            context 'when sync_reason is configuration_assigned' do
+              let(:params) { { sync_reason: 'configuration_assigned' } }
+
+              it 'calls persistence worker with sync_reason configuration_assigned' do
+                expect(persistence_worker).to receive(:perform_async)
+                  .with(configuration.id, { 'sync_reason' => 'configuration_assigned' })
+
+                execute
+              end
+            end
+
+            context 'when sync_reason is unknown' do
+              let(:params) { { sync_reason: 'bogus' } }
+
+              it 'does not persist policies' do
+                expect(persistence_worker).not_to receive(:perform_async)
 
                 execute
               end
@@ -176,7 +198,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::SyncPoliciesService, fea
             end
 
             it 'persists policies' do
-              expect(persistence_worker).to receive(:perform_async).with(configuration.id, { 'force_resync' => false })
+              expect(persistence_worker).to receive(:perform_async)
+                .with(configuration.id, { 'sync_reason' => 'policy_change' })
 
               execute
             end
@@ -215,6 +238,65 @@ RSpec.describe Security::SecurityOrchestrationPolicies::SyncPoliciesService, fea
 
       context 'with one schedule rule per policy' do
         include_examples 'creates new rule schedules', expected_schedules: 2
+      end
+
+      context 'when only other policy types changed' do
+        let(:active_policies) { super().merge(approval_policy: [build(:approval_policy, name: 'New approval policy')]) }
+
+        before do
+          configuration.scan_execution_policy.each do |policy|
+            create(:security_policy, :scan_execution_policy, name: policy[:name], policy_index: policy[:policy_index],
+              checksum: Security::Policy.checksum(policy), security_orchestration_policy_configuration: configuration)
+          end
+        end
+
+        it 'keeps the existing rule and project schedules and still persists policies', :aggregate_failures do
+          create(:security_scan_execution_project_schedule, policy_rule_schedule: schedule, project: project)
+
+          expect(Security::SecurityOrchestrationPolicies::ProcessRuleService).not_to receive(:new)
+          expect(Security::PersistSecurityPoliciesWorker).to receive(:perform_async)
+
+          expect { execute }
+            .to not_change { Security::OrchestrationPolicyRuleSchedule.pluck(:id) }
+            .and not_change { Security::ScanExecutionProjectSchedule.pluck(:id) }
+        end
+
+        context 'when a persisted scan execution policy was edited in place' do
+          before do
+            policy = active_policies[:scan_execution_policy].first
+            stale_checksum = Security::Policy.checksum(policy.merge(description: 'Outdated description'))
+
+            configuration.security_policies.type_scan_execution_policy.find_by!(name: policy[:name])
+              .update!(checksum: stale_checksum)
+          end
+
+          it 'rebuilds the rule schedules' do
+            expect { execute }.to change { Security::OrchestrationPolicyRuleSchedule.pluck(:id) }
+            expect(Security::OrchestrationPolicyRuleSchedule.count).to eq(2)
+          end
+        end
+
+        context 'when the configuration has no rule schedules' do
+          before do
+            configuration.delete_all_schedules
+          end
+
+          it 'rebuilds them' do
+            expect { execute }.to change { Security::OrchestrationPolicyRuleSchedule.count }.from(0).to(2)
+          end
+        end
+
+        context 'when sync_reason is force_resync' do
+          let(:params) { { sync_reason: 'force_resync' } }
+
+          include_examples 'creates new rule schedules', expected_schedules: 2
+        end
+
+        context 'when sync_reason is configuration_assigned' do
+          let(:params) { { sync_reason: 'configuration_assigned' } }
+
+          include_examples 'creates new rule schedules', expected_schedules: 2
+        end
       end
 
       context 'with multiple schedule rules per policy' do

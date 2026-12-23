@@ -41,8 +41,11 @@ RSpec.describe Gitlab::Llm::StageCheck, feature_category: :ai_abstraction_layer 
       context 'with specific license features' do
         where(:specific_feature, :license_feature) do
           :chat                     | :ai_chat
+          :agentic_chat             | :agentic_chat
+          :project_memory           | :agentic_chat
           :ai_catalog               | :ai_catalog
           :ai_catalog_mcp_servers   | :ai_catalog
+          :ai_catalog_flow_agent_references | :ai_catalog
           :duo_workflow             | :ai_workflows
           :glab_ask_git_command     | :glab_ask_git_command
           :generate_commit_message  | :generate_commit_message
@@ -231,6 +234,72 @@ RSpec.describe Gitlab::Llm::StageCheck, feature_category: :ai_abstraction_layer 
         stub_licensed_features(agentic_chat: true)
 
         expect(described_class.available?(project, :agentic_chat)).to be(true)
+      end
+    end
+
+    context 'with project_memory feature' do
+      let_it_be_with_reload(:root_group) { create(:group, :private) }
+      let_it_be_with_reload(:project) { create(:project, group: root_group) }
+
+      context 'on SaaS', :saas do
+        before do
+          stub_licensed_features(agentic_chat: true)
+        end
+
+        it 'is available when beta features are opted in' do
+          root_group.namespace_settings.update!(experiment_features_enabled: true)
+
+          expect(described_class.available?(project, :project_memory)).to be(true)
+        end
+
+        it 'is unavailable when beta features are not opted in' do
+          root_group.namespace_settings.update!(experiment_features_enabled: false)
+
+          expect(described_class.available?(project, :project_memory)).to be(false)
+        end
+      end
+
+      context 'on Self-Managed' do
+        before do
+          stub_licensed_features(agentic_chat: true)
+        end
+
+        it 'is available when instance beta features are enabled' do
+          stub_application_setting(instance_level_ai_beta_features_enabled: true)
+
+          expect(described_class.available?(project, :project_memory)).to be(true)
+        end
+
+        it 'is unavailable when instance beta features are disabled' do
+          stub_application_setting(instance_level_ai_beta_features_enabled: false)
+
+          expect(described_class.available?(project, :project_memory)).to be(false)
+        end
+      end
+
+      context 'with credits-only access on SaaS', :saas do
+        before do
+          stub_licensed_features(agentic_chat: false)
+          create(:gitlab_subscription_add_on_purchase, :gitlab_credits, namespace: root_group)
+          root_group.namespace_settings.update!(experiment_features_enabled: true)
+        end
+
+        it 'is available without an agentic_chat license' do
+          expect(described_class.available?(project, :project_memory)).to be(true)
+        end
+      end
+
+      context 'with credits-only access on Self-Managed' do
+        before do
+          stub_licensed_features(agentic_chat: false)
+          create(:gitlab_subscription_add_on_purchase, :gitlab_credits, namespace: nil,
+            organization: root_group.organization)
+          stub_application_setting(instance_level_ai_beta_features_enabled: true)
+        end
+
+        it 'is available without an agentic_chat license' do
+          expect(described_class.available?(project, :project_memory)).to be(true)
+        end
       end
     end
   end

@@ -60,6 +60,23 @@ RSpec.describe Security::ScanProfileStatus::UpdateService, feature_category: :se
       end
     end
 
+    context 'when the profile is no longer linked to the project' do
+      let!(:stale_status) do
+        create(:scan_profile_project_status, project: project, scan_profile: scan_profile,
+          status: :not_configured, consecutive_success_count: 0)
+      end
+
+      before do
+        Security::ScanProfileProject.where(project: project, scan_profile: scan_profile).delete_all
+      end
+
+      it_behaves_like 'does not update any status'
+
+      it 'does not modify or revive the existing status row' do
+        expect { execute }.not_to change { stale_status.reload.attributes }
+      end
+    end
+
     context 'when build fails' do
       let!(:build) do
         create(:ci_build, :failed, pipeline: pipeline, project: project, name: 'sast-0').tap do |b|
@@ -339,6 +356,87 @@ RSpec.describe Security::ScanProfileStatus::UpdateService, feature_category: :se
       end
     end
 
+    context 'when execute runs twice for the same build' do
+      let!(:build) do
+        create(:ci_build, :failed, pipeline: pipeline, project: project, name: 'sast-0').tap do |b|
+          create(:ci_build_source, job: b, source: :security_scan_profiles, project_id: project.id)
+        end
+      end
+
+      it 'does not increment counters again on the replayed run', :aggregate_failures do
+        described_class.new(pipeline).execute
+        described_class.new(pipeline).execute
+
+        status = Security::ScanProfileProjectStatus.find_by!(
+          project_id: project.id,
+          security_scan_profile_id: scan_profile.id
+        )
+
+        expect(status).to have_attributes(
+          status: 'warning',
+          consecutive_failure_count: 1,
+          consecutive_success_count: 0,
+          build_id: build.id
+        )
+      end
+    end
+
+    context 'when the pipeline triggers multiple distinct profiles' do
+      let_it_be(:other_profile) do
+        create(:security_scan_profile, namespace: group, scan_type: :dependency_scanning, projects: [project])
+      end
+
+      let!(:successful_build) do
+        create(:ci_build, :success, pipeline: pipeline, project: project, name: 'sast-0').tap do |b|
+          create(:ci_build_source, job: b, source: :security_scan_profiles, project_id: project.id)
+        end
+      end
+
+      let!(:failed_build) do
+        create(:ci_build, :failed, pipeline: pipeline, project: project, name: 'dependency_scanning-0').tap do |b|
+          create(:ci_build_source, job: b, source: :security_scan_profiles, project_id: project.id)
+        end
+      end
+
+      before do
+        create(:scan_profile_project_status,
+          project: project,
+          scan_profile: other_profile,
+          status: :warning,
+          consecutive_failure_count: 2,
+          consecutive_success_count: 0
+        )
+
+        allow(::Gitlab::Ci::Pipeline::SecurityScanProfiles::ScanProfileMappingStore)
+          .to receive(:profile_id_for_build) do |build|
+            build.name.start_with?('sast') ? scan_profile.id : other_profile.id
+          end
+      end
+
+      it 'upserts a fresh row and an existing row correctly in the same batch', :aggregate_failures do
+        execute
+
+        sast_status = Security::ScanProfileProjectStatus.find_by!(
+          project_id: project.id, security_scan_profile_id: scan_profile.id
+        )
+        other_status = Security::ScanProfileProjectStatus.find_by!(
+          project_id: project.id, security_scan_profile_id: other_profile.id
+        )
+
+        expect(sast_status).to have_attributes(
+          status: 'success',
+          consecutive_success_count: 1,
+          consecutive_failure_count: 0
+        )
+        expect(other_status).to have_attributes(
+          status: 'failed',
+          consecutive_failure_count: 3,
+          consecutive_success_count: 0,
+          build_id: failed_build.id
+        )
+      end
+    end
+
     context 'when fallback detects scan type but no matching profile exists' do
       let!(:build) do
         create(:ci_build, :success, pipeline: pipeline, project: project, name: 'container-scanning-0',
@@ -405,6 +503,163 @@ RSpec.describe Security::ScanProfileStatus::UpdateService, feature_category: :se
         allow(::Gitlab::Ci::Pipeline::SecurityScanProfiles::ScanProfileMappingStore)
           .to receive(:profile_id_for_build).and_return(nil)
       end
+
+      it_behaves_like 'does not update any status'
+    end
+  end
+
+  context 'when a stale build with a lower id arrives after a newer one was already recorded' do
+    before do
+      allow(::Gitlab::Ci::Pipeline::SecurityScanProfiles::ScanProfileMappingStore)
+        .to receive(:profile_id_for_build).and_return(scan_profile.id)
+    end
+
+    it 'does not change the existing row' do
+      stale_build = create(:ci_build, :failed, pipeline: pipeline, project: project, name: 'sast-0')
+      create(:ci_build_source, job: stale_build, source: :security_scan_profiles, project_id: project.id)
+
+      newer_build = create(:ci_build, :success, project: project, name: 'sast-newer')
+      status = create(:scan_profile_project_status,
+        project: project,
+        scan_profile: scan_profile,
+        status: :success,
+        consecutive_success_count: 5,
+        build_id: newer_build.id
+      )
+
+      expect { execute }.not_to change { status.reload.attributes }
+    end
+  end
+
+  context 'when pipeline is a flow-backed scan workload' do
+    include Security::AgenticAnalyzerScanHelpers
+    include_context 'with bl_security enabled for the instance'
+
+    using RSpec::Parameterized::TableSyntax
+
+    let(:pipeline) do
+      create_agentic_scan_pipeline(sha: project.commit.id, sast_report: true, workflow_definition: flow_reference,
+        trigger_event_type: trigger_event_type)
+    end
+
+    let(:build) { pipeline.builds.find_by!(name: Ci::Workloads::RunWorkloadService::JOB_NAME) }
+    let!(:flow_profile) do
+      create(:security_scan_profile, namespace: group, scan_type: scan_type, name: "#{scan_type} profile",
+        projects: [project])
+    end
+
+    where(:flow_reference, :trigger_event_type, :scan_type) do
+      Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE | :pipeline_hooks | :business_logic
+      Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE | nil | :business_logic
+      Ai::Catalog::FoundationalFlow::SkillguardScan::Definition::REFERENCE | :pipeline_hooks | :skillguard
+    end
+
+    with_them do
+      it 'records the scan on the flow profile, not the SAST profile', :aggregate_failures do
+        execute
+
+        status = Security::ScanProfileProjectStatus.find_by!(project: project, scan_profile: flow_profile)
+        expect(status.status).to eq('success')
+        expect(status.build_id).to eq(build.id)
+        expect(status.last_scan_at).to be_present
+        expect(Security::ScanProfileProjectStatus.find_by(project: project, scan_profile: scan_profile)).to be_nil
+      end
+
+      context 'when the workload job fails' do
+        before do
+          build.update!(status: :failed)
+        end
+
+        it 'records a warning' do
+          execute
+
+          expect(Security::ScanProfileProjectStatus.find_by!(project: project, scan_profile: flow_profile).status)
+            .to eq('warning')
+        end
+      end
+
+      context 'when the workload job was canceled' do
+        before do
+          build.update!(status: :canceled)
+        end
+
+        it_behaves_like 'does not update any status'
+
+        context 'when the profile already has a successful scan' do
+          let_it_be(:previous_build) { create(:ci_build, :success, project: project) }
+
+          it 'preserves the previous scan result and counters' do
+            status = create(:scan_profile_project_status, project: project, scan_profile: flow_profile,
+              build: previous_build, status: :success, last_scan_at: previous_build.created_at,
+              consecutive_success_count: 1, consecutive_failure_count: 0)
+
+            expect { execute }.not_to change {
+              status.reload.slice(:build_id, :status, :last_scan_at, :consecutive_success_count,
+                :consecutive_failure_count)
+            }
+          end
+        end
+      end
+
+      context 'when the flow profile is replaced after the run started' do
+        before do
+          pipeline
+          Security::ScanProfileProject.where(project: project, scan_profile: flow_profile).delete_all
+
+          travel(1.minute) do
+            create(:security_scan_profile, namespace: group, scan_type: scan_type, name: "#{scan_type} replacement",
+              projects: [project])
+          end
+        end
+
+        it_behaves_like 'does not update any status'
+      end
+
+      context 'when another job in the workload pipeline fails' do
+        before do
+          create(:ci_build, :failed, pipeline: pipeline, project: project, name: 'setup')
+        end
+
+        it 'records the workload job only' do
+          execute
+
+          status = Security::ScanProfileProjectStatus.find_by!(project: project, scan_profile: flow_profile)
+          expect(status).to have_attributes(status: 'success', build_id: build.id)
+        end
+      end
+
+      context 'when the flow profile is not attached' do
+        before do
+          Security::ScanProfileProject.where(project: project, scan_profile: flow_profile).delete_all
+        end
+
+        it_behaves_like 'does not update any status'
+      end
+    end
+
+    context 'when an ad hoc workload with no trigger event scanned another branch' do
+      let(:flow_reference) { Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE }
+      let(:trigger_event_type) { nil }
+      let(:scan_type) { :business_logic }
+      let(:other_branch_sha) do
+        project.repository.create_file(
+          project.creator, 'other.txt', 'other',
+          message: 'Commit on another branch', branch_name: 'other-branch',
+          start_branch_name: project.default_branch)
+      end
+
+      let(:pipeline) do
+        create_agentic_scan_pipeline(sha: other_branch_sha, sast_report: true,
+          workflow_definition: flow_reference, trigger_event_type: trigger_event_type)
+      end
+
+      it_behaves_like 'does not update any status'
+    end
+
+    context 'when the workload ran another flow' do
+      let(:flow_reference) { 'another_flow/v1' }
+      let(:trigger_event_type) { :scheduled }
+      let(:scan_type) { :skillguard }
 
       it_behaves_like 'does not update any status'
     end

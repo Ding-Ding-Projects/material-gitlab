@@ -12,22 +12,22 @@ RSpec.describe BulkImports::Projects::Graphql::GetSnippetRepositoryQuery, featur
   it_behaves_like 'a valid Direct Transfer GraphQL query'
 
   it 'returns snippet httpUrlToRepo' do
-    expect(subject.to_s).to include('httpUrlToRepo')
+    expect(query.to_s).to include('httpUrlToRepo')
   end
 
   it 'returns snippet createdAt' do
-    expect(subject.to_s).to include('createdAt')
+    expect(query.to_s).to include('createdAt')
   end
 
   it 'returns snippet title' do
-    expect(subject.to_s).to include('title')
+    expect(query.to_s).to include('title')
   end
 
   describe '.variables' do
     it 'queries project based on source_full_path and pagination' do
       expected = { full_path: entity.source_full_path, cursor: nil, per_page: 500 }
 
-      expect(subject.variables).to eq(expected)
+      expect(query.variables).to eq(expected)
     end
   end
 
@@ -35,7 +35,7 @@ RSpec.describe BulkImports::Projects::Graphql::GetSnippetRepositoryQuery, featur
     it '.data_path returns data path' do
       expected = %w[data project snippets nodes]
 
-      expect(subject.data_path).to eq(expected)
+      expect(query.data_path).to eq(expected)
     end
   end
 
@@ -43,7 +43,7 @@ RSpec.describe BulkImports::Projects::Graphql::GetSnippetRepositoryQuery, featur
     it '.page_info_path returns pagination information path' do
       expected = %w[data project snippets page_info]
 
-      expect(subject.page_info_path).to eq(expected)
+      expect(query.page_info_path).to eq(expected)
     end
   end
 end

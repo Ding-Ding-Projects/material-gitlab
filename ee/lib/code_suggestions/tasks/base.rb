@@ -16,7 +16,7 @@ module CodeSuggestions
       end
 
       def body
-        body_params = unsafe_passthrough_params.merge(prompt_request_params)
+        body_params = passthrough_params.merge(prompt_request_params)
 
         trim_content_params(body_params)
 
@@ -24,23 +24,23 @@ module CodeSuggestions
       end
 
       def prompt_request_params
-        raise NotImplementedError
+        raise Gitlab::AbstractMethodError
       end
 
       def endpoint
-        raise NotImplementedError
+        raise Gitlab::AbstractMethodError
       end
 
       private
 
       attr_reader :params, :unsafe_passthrough_params, :client, :current_user
 
-      def endpoint_name
-        raise NotImplementedError
+      def passthrough_params
+        unsafe_passthrough_params
       end
 
       def model_details
-        raise NotImplementedError
+        raise Gitlab::AbstractMethodError
       end
 
       def trim_content_params(body_params)

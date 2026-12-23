@@ -2,12 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :system_access do
+RSpec.describe API::Manage::Groups, :aggregate_failures, factory_default: :keep,
+  feature_category: :system_access do
   include Auth::DpopTokenHelper
 
   let_it_be(:current_user) { create(:user) }
   let_it_be(:group, freeze: false) { create(:group) }
-  let_it_be(:personal_access_token) { create(:personal_access_token, user: current_user, scopes: [:api]) }
+  let_it_be(:personal_access_token) do
+    create_default(:personal_access_token, user: current_user, scopes: [:api])
+  end
+
+  let_it_be(:admin_token) { create(:personal_access_token, user: create(:admin), scopes: [:api]) }
+  let_it_be_with_reload(:regular_user) { create(:user) }
+  let_it_be(:regular_user_token) { create(:personal_access_token, user: regular_user) }
 
   let(:get_request) do
     get(api(path, personal_access_token: personal_access_token))
@@ -24,8 +31,8 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
 
   shared_examples 'a manage groups GET endpoint' do
     context 'when unauthorized user' do
-      let_it_be(:unauthorized_user) { create(:user) }
-      let_it_be(:personal_access_token) { create(:personal_access_token, user: unauthorized_user, scopes: [:api]) }
+      let(:unauthorized_user) { regular_user }
+      let(:personal_access_token) { regular_user_token }
 
       it 'returns 403 for unauthorized user' do
         get(api(path, personal_access_token: personal_access_token), headers: dpop_headers_for(unauthorized_user))
@@ -51,13 +58,13 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
 
       expect(response).to have_gitlab_http_status(:forbidden)
 
-      expect(token.reload).not_to be_revoked if delete_type == :token
+      expect(token.reload).not_to be_revoked if delete_type == 'token'
     end
   end
 
   shared_examples 'rotate token endpoint' do |token_type|
     context 'when current user is an administrator' do
-      let_it_be(:personal_access_token) { create(:personal_access_token, user: create(:admin), scopes: [:api]) }
+      let(:personal_access_token) { admin_token }
 
       context 'when admin mode enabled', :enable_admin_mode do
         it "rotates the token" do
@@ -92,7 +99,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when current user is an administrator' do
-        let_it_be(:personal_access_token) { create(:personal_access_token, user: create(:admin), scopes: [:api]) }
+        let(:personal_access_token) { admin_token }
 
         context 'when admin mode enabled', :enable_admin_mode do
           it "returns forbidden" do
@@ -128,8 +135,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
     end
 
     context 'when current_user user is not a group owner' do
-      let_it_be(:regular_user, freeze: false) { create(:user) }
-      let_it_be(:personal_access_token) { create(:personal_access_token, user: regular_user) }
+      let(:personal_access_token) { regular_user_token }
 
       before_all do
         group.add_maintainer(regular_user)
@@ -239,11 +245,11 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
     end
 
     let_it_be(:token_that_belongs_to_another_group) do
-      create(:personal_access_token, group: another_group, scopes: [:api])
+      create(:personal_access_token, user: current_user, group: another_group, scopes: [:api])
     end
 
     let_it_be(:token_that_does_not_belong_to_any_group) do
-      create(:personal_access_token, scopes: [:api])
+      create(:personal_access_token, user: current_user, scopes: [:api])
     end
 
     let_it_be(:resource_access_token_that_does_not_belong_to_any_group) do
@@ -292,6 +298,100 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
+
+      it 'exposes last_used_ips for every token in the response' do
+        get api(path, personal_access_token: personal_access_token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to all(have_key('last_used_ips'))
+      end
+
+      context 'when a token has recorded last_used_ips' do
+        let(:ip_address) { '192.0.2.10' }
+
+        before do
+          active_token1.last_used_ips.create!(organization: active_token1.organization, ip_address: ip_address)
+        end
+
+        it 'exposes the recorded IPs in the response' do
+          get api(path, personal_access_token: personal_access_token)
+
+          expect(response).to have_gitlab_http_status(:ok)
+
+          token_response = json_response.find { |t| t['id'] == active_token1.id }
+          expect(token_response['last_used_ips']).to match_array([ip_address])
+        end
+      end
+
+      it 'avoids N+1 queries' do
+        get api(path, personal_access_token: personal_access_token) # warm-up
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          get api(path, personal_access_token: personal_access_token)
+        end
+
+        extra_user = create(:enterprise_user, enterprise_group: group)
+        extra_token = create(:personal_access_token, user: extra_user, group: group, scopes: [:api])
+        extra_token.last_used_ips.create!(organization: extra_token.organization, ip_address: '192.0.2.20')
+
+        expect do
+          get api(path, personal_access_token: personal_access_token)
+        end.not_to exceed_all_query_limit(control)
+
+        expect(json_response.pluck('id')).to include(extra_token.id)
+      end
+
+      it 'does not return granular_scopes or load any when no token is granular' do
+        recorder = ActiveRecord::QueryRecorder.new { get api(path, personal_access_token: personal_access_token) }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to match_array(all_token_ids)
+        expect(json_response.flat_map(&:keys)).not_to include('granular_scopes')
+        expect(recorder.log.grep(/"(personal_access_token_)?granular_scopes"/)).to be_empty
+      end
+
+      context 'when a token is granular' do
+        let_it_be(:project) { create(:project) }
+        let_it_be(:other_project) { create(:project) }
+        let_it_be(:granular_token) do
+          create(:granular_pat, user: enterprise_user1, group: group, permissions: ['read_job'],
+            boundary: ::Authz::Boundary.for(project))
+        end
+
+        def listed(token)
+          json_response.find { |listed_token| listed_token['id'] == token.id }
+        end
+
+        it 'returns the granular scopes of the granular token with the project ID of a project scope' do
+          get api(path, personal_access_token: personal_access_token)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(listed(granular_token)['granular_scopes']).to contain_exactly(
+            a_hash_including('access' => 'selected_memberships', 'permissions' => ['read_job'],
+              'project_id' => project.id, 'group_id' => nil)
+          )
+          expect(listed(active_token1)).not_to have_key('granular_scopes')
+        end
+
+        it 'avoids N+1 queries when presenting granular scopes' do
+          get api(path, personal_access_token: personal_access_token) # warm-up
+
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+            get api(path, personal_access_token: personal_access_token)
+          end
+
+          create(:granular_pat, user: service_account_user1, group: group, permissions: ['read_job'],
+            boundary: ::Authz::Boundary.for(other_project),
+            additional_scopes: [{ boundary: ::Authz::Boundary.for(project), permissions: ['read_job'] }])
+
+          expect do
+            get api(path, personal_access_token: personal_access_token)
+          end.not_to exceed_all_query_limit(control)
+
+          listed_project_ids = json_response.flat_map { |token| token['granular_scopes'].to_a }.pluck('project_id')
+          expect(listed_project_ids).to contain_exactly(project.id, other_project.id, project.id)
+        end
+      end
     end
   end
   # rubocop:enable RSpec/MultipleMemoizedHelpers
@@ -324,9 +424,6 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when current user is a top level group owner' do
-        let_it_be(:personal_access_token) { create(:personal_access_token, user: current_user) }
-        let_it_be(:owner_token) { create(:personal_access_token, user: current_user) }
-        let_it_be(:owner_token_path) { "/groups/#{group.id}/manage/personal_access_tokens/#{owner_token.id}" }
         let_it_be(:admin_read_only_token) do
           create(:personal_access_token, scopes: ['read_repository'], user: current_user)
         end
@@ -345,8 +442,6 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
         end
 
         context 'when token belongs to non enterprise user' do
-          let_it_be(:regular_user, freeze: false) { create(:user) }
-          let_it_be(:regular_user_token) { create(:personal_access_token, user: regular_user) }
           let_it_be(:path) { "/groups/#{group.id}/manage/personal_access_tokens/#{regular_user_token.id}" }
 
           it_behaves_like "forbidden action for delete_request", "token"
@@ -381,9 +476,9 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when user is not a top level group owner' do
-        let_it_be(:regular_user, freeze: false) { create(:user) }
-        let_it_be(:personal_access_token) { create(:personal_access_token, user: regular_user) }
         let_it_be(:subgroup) { create(:group, parent: group) }
+
+        let(:personal_access_token) { regular_user_token }
 
         before_all do
           group.add_maintainer(regular_user)
@@ -394,7 +489,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when current user is an administrator' do
-        let_it_be(:personal_access_token) { create(:personal_access_token, user: create(:admin), scopes: [:api]) }
+        let(:personal_access_token) { admin_token }
 
         context 'when admin mode enabled', :enable_admin_mode do
           it "revokes the personal access token for the other user" do
@@ -415,6 +510,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
   describe "DELETE /groups/:id/manage/resource_access_tokens/:token_id" do
     let_it_be(:project_bot) { create(:user, :project_bot, bot_namespace: group) }
     let_it_be(:token) { create(:personal_access_token, user: project_bot) }
+
     let(:path) { "/groups/#{group.id}/manage/resource_access_tokens/#{token.id}" }
     let(:revoke_request) do
       delete api(path, personal_access_token: personal_access_token)
@@ -434,8 +530,6 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context "when the user has valid permissions" do
-        let_it_be(:personal_access_token) { create(:personal_access_token, user: current_user) }
-
         it "revokes the resources access token" do
           revoke_request
 
@@ -463,8 +557,6 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
         end
 
         context 'when token belongs to non bot user' do
-          let_it_be(:regular_user, freeze: false) { create(:user) }
-          let_it_be(:regular_user_token) { create(:personal_access_token, user: regular_user) }
           let_it_be(:path) { "/groups/#{group.id}/manage/resource_access_tokens/#{regular_user_token.id}" }
 
           it_behaves_like "forbidden action for delete_request", "token"
@@ -472,7 +564,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when token belongs to a project which belongs to group' do
-        let_it_be(:project) { create(:project, namespace: group) }
+        let_it_be(:project) { create(:project, namespace: group, creator: current_user) }
         let_it_be(:project_bot) do
           create(:user, :project_bot, bot_namespace: project.project_namespace, developer_of: project)
         end
@@ -508,7 +600,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when token belongs to an unrelated project' do
-        let_it_be(:project) { create(:project, namespace: create(:group)) }
+        let_it_be(:project) { create(:project, namespace: create(:group), creator: current_user) }
         let_it_be(:project_bot) do
           create(:user, :project_bot, bot_namespace: project.project_namespace, developer_of: project)
         end
@@ -520,8 +612,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context "when the user does not have valid permissions" do
-        let_it_be(:regular_user, freeze: false) { create(:user) }
-        let_it_be(:personal_access_token) { create(:personal_access_token, user: regular_user) }
+        let(:personal_access_token) { regular_user_token }
 
         before_all do
           group.add_maintainer(regular_user)
@@ -533,8 +624,9 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
   end
 
   describe "DELETE /groups/:id/manage/ssh_keys/:key_id" do
-    let(:enterprise_user) { create(:enterprise_user, enterprise_group: group) }
-    let(:ssh_key) { create(:personal_key, user: enterprise_user) }
+    let_it_be_with_reload(:enterprise_user) { create(:enterprise_user, enterprise_group: group) }
+    let_it_be_with_reload(:ssh_key) { create(:personal_key, user: enterprise_user) }
+
     let(:path) { "/groups/#{group.id}/manage/ssh_keys/#{ssh_key.id}" }
 
     it_behaves_like 'feature is not available to non saas versions', "delete_request"
@@ -552,8 +644,6 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when authorized' do
-        let_it_be(:personal_access_token) { create(:personal_access_token, user: current_user) }
-
         it 'deletes existing key' do
           enterprise_user.keys << ssh_key
 
@@ -571,12 +661,14 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
           expect(json_response['message']).to eq('404 Key Not Found')
         end
 
+        it_behaves_like '412 response' do
+          let(:request) { api(path, personal_access_token: personal_access_token) }
+        end
+
         context 'when key does not belong to enterprise user' do
-          let_it_be(:regular_user, freeze: false) { create(:user) }
           let_it_be(:ssh_key, freeze: false) { create(:personal_key, user: regular_user) }
 
           before_all do
-            create(:enterprise_user, enterprise_group: group)
             group.add_developer(regular_user)
             regular_user.keys << ssh_key
           end
@@ -590,8 +682,6 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
 
         context 'when key belongs to a user from subgroup' do
           let(:subgroup) { create(:group, parent: group) }
-          let(:enterprise_user) { create(:enterprise_user, enterprise_group: group) }
-          let(:ssh_key) { create(:personal_key, user: enterprise_user) }
 
           before do
             subgroup.add_maintainer(enterprise_user)
@@ -610,8 +700,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when unauthorized' do
-        let_it_be(:regular_user, freeze: false) { create(:user) }
-        let_it_be(:personal_access_token) { create(:personal_access_token, user: regular_user) }
+        let(:personal_access_token) { regular_user_token }
 
         before_all do
           group.add_maintainer(regular_user)
@@ -626,6 +715,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
     let_it_be(:enterprise_user) { create(:enterprise_user, enterprise_group: group) }
     let_it_be(:token) { create(:personal_access_token, user: enterprise_user) }
     let_it_be(:path) { "/groups/#{group.id}/manage/personal_access_tokens/#{token.id}/rotate" }
+
     let(:rotate_request) do
       post(api(path, personal_access_token: personal_access_token))
     end
@@ -662,9 +752,80 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
         expect(json_response['expires_at']).to eq((Time.zone.today + 1.week).to_s)
       end
 
+      it 'does not return granular_scopes or load any when the token is not granular' do
+        recorder = ActiveRecord::QueryRecorder.new { rotate_request }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).not_to have_key('granular_scopes')
+        # RotateService may ask of the token it rotates whether it has granular scopes to copy. Presenting
+        # the new token adds no query about granular scopes.
+        expect(recorder.log.grep(/"(personal_access_token_)?granular_scopes"/)).to all(
+          start_with('SELECT 1 AS one FROM "granular_scopes"')
+        )
+      end
+
+      context 'when the token is granular' do
+        let_it_be(:project) { create(:project) }
+        let_it_be(:granular_token) do
+          create(:granular_pat, user: enterprise_user, permissions: ['read_job'],
+            boundary: ::Authz::Boundary.for(project))
+        end
+
+        let_it_be(:path) { "/groups/#{group.id}/manage/personal_access_tokens/#{granular_token.id}/rotate" }
+
+        it 'returns the granular scopes of the new token with the project ID of a project scope' do
+          rotate_request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['granular_scopes']).to contain_exactly(
+            a_hash_including('access' => 'selected_memberships', 'permissions' => ['read_job'],
+              'project_id' => project.id, 'group_id' => nil)
+          )
+        end
+
+        context 'when presenting the granular scopes of the new token' do
+          let_it_be(:other_project) { create(:project) }
+
+          # RotateService writes a row for every scope it copies, so each token is rotated through it
+          # before its request, and the request presents the new token as the service returned it. The
+          # requests then differ only in the number of scopes they present.
+          def rotate_through_service(projects)
+            old_token = create(:granular_pat, user: enterprise_user, permissions: ['read_job'],
+              boundary: ::Authz::Boundary.for(projects.first),
+              additional_scopes: projects.drop(1).map do |project|
+                { boundary: ::Authz::Boundary.for(project), permissions: ['read_job'] }
+              end)
+
+            ::PersonalAccessTokens::RotateService.new(current_user, old_token).execute
+          end
+
+          def post_presenting(service_response)
+            allow_next_instance_of(::PersonalAccessTokens::RotateService) do |service|
+              allow(service).to receive(:execute).and_return(service_response)
+            end
+
+            post(api(path, personal_access_token: personal_access_token))
+          end
+
+          it 'avoids N+1 queries' do
+            # Every token is rotated before the first request stubs the service.
+            warm_up = rotate_through_service([project])
+            one_scope = rotate_through_service([project])
+            two_scopes = rotate_through_service([project, other_project])
+
+            post_presenting(warm_up)
+
+            control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_presenting(one_scope) }
+
+            expect { post_presenting(two_scopes) }.not_to exceed_all_query_limit(control)
+            expect(json_response['granular_scopes'].pluck('project_id')).to contain_exactly(
+              project.id, other_project.id
+            )
+          end
+        end
+      end
+
       context 'when token user is not an enterprise user' do
-        let_it_be(:regular_user, freeze: false) { create(:user) }
-        let_it_be(:regular_user_token) { create(:personal_access_token, user: regular_user) }
         let_it_be(:path) { "/groups/#{group.id}/manage/personal_access_tokens/#{regular_user_token.id}/rotate" }
 
         before_all do
@@ -713,10 +874,6 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
         let(:request) { post api(path, personal_access_token: pat) }
       end
 
-      before do
-        stub_feature_flags(expose_last_used_ips_for_access_tokens: true)
-      end
-
       before_all do
         group.add_developer(project_bot)
       end
@@ -736,9 +893,21 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
         expect(json_response['expires_at']).to eq((Time.zone.today + 1.week).to_s)
       end
 
+      context 'when rotate_resource_access_token is denied' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :rotate_resource_access_token, group)
+            .and_return(false)
+        end
+
+        it 'returns forbidden' do
+          rotate_request
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
       context 'when token user is not a bot user' do
-        let_it_be(:regular_user, freeze: false) { create(:user) }
-        let_it_be(:regular_user_token) { create(:personal_access_token, user: regular_user) }
         let_it_be(:path) { "/groups/#{group.id}/manage/resource_access_tokens/#{regular_user_token.id}/rotate" }
 
         before_all do
@@ -766,7 +935,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when token belongs to a project related to group' do
-        let_it_be(:project) { create(:project, namespace: group) }
+        let_it_be(:project) { create(:project, namespace: group, creator: current_user) }
         let_it_be(:project_bot) do
           create(:user, :project_bot, bot_namespace: project.project_namespace, developer_of: project)
         end
@@ -800,7 +969,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
       end
 
       context 'when token belongs to an unrelated project' do
-        let_it_be(:project) { create(:project, namespace: create(:group)) }
+        let_it_be(:project) { create(:project, namespace: create(:group), creator: current_user) }
         let_it_be(:project_bot) do
           create(:user, :project_bot, bot_namespace: project.project_namespace, developer_of: project)
         end
@@ -824,7 +993,7 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
 
     # Tokens that should be returned by the API endpoint
 
-    let_it_be(:project) { create(:project, namespace: group) }
+    let_it_be(:project) { create(:project, namespace: group, creator: current_user) }
 
     let_it_be(:active_token1) { create(:resource_access_token, resource: project, group: group) }
     let_it_be(:active_token2) { create(:resource_access_token, resource: group, group: group) }
@@ -895,20 +1064,11 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
 
     let_it_be(:another_group) { create(:group) }
 
-    let_it_be(:resource_access_token_that_belongs_to_another_group) do
+    before_all do
       create(:resource_access_token, resource: another_group, group: another_group, scopes: [:api])
-    end
-
-    let_it_be(:resource_access_token_that_does_not_belong_to_any_group) do
       create(:resource_access_token, scopes: [:api])
-    end
-
-    let_it_be(:personal_access_token_that_belong_to_the_group) do
-      create(:personal_access_token, group: group, scopes: [:api])
-    end
-
-    let_it_be(:personal_access_token_that_belong_to_another_group) do
-      create(:personal_access_token, group: another_group, scopes: [:api])
+      create(:personal_access_token, user: current_user, group: group, scopes: [:api])
+      create(:personal_access_token, user: current_user, group: another_group, scopes: [:api])
     end
 
     it_behaves_like 'feature is not available to non saas versions', "get_request"
@@ -918,10 +1078,6 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
         let(:boundary_object) { group }
         let(:user) { current_user }
         let(:request) { get api(path, personal_access_token: pat) }
-      end
-
-      before do
-        stub_feature_flags(expose_last_used_ips_for_access_tokens: true)
       end
 
       it_behaves_like 'an access token GET API with access token params'
@@ -983,6 +1139,23 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
         end
       end
 
+      context 'when the bot user of an inactive token no longer has a membership' do
+        before do
+          Member.where(user_id: revoked_token1.user_id).delete_all
+        end
+
+        it 'returns the token with a nil access_level' do
+          get(api(path, personal_access_token: personal_access_token), params: { state: 'inactive' },
+            headers: dpop_headers_for(current_user))
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response).to match_response_schema('public_api/v4/resource_access_tokens')
+
+          token_response = json_response.find { |t| t['id'] == revoked_token1.id }
+          expect(token_response['access_level']).to be_nil
+        end
+      end
+
       it 'avoids N+1 queries' do
         dpop_header_val = dpop_headers_for(current_user)
 
@@ -999,6 +1172,38 @@ RSpec.describe API::Manage::Groups, :aggregate_failures, feature_category: :syst
         expect do
           get(api(path, personal_access_token: personal_access_token), headers: dpop_header_val)
         end.not_to exceed_all_query_limit(control)
+      end
+
+      context 'when bots have custom roles' do
+        let_it_be(:member_role) { create(:member_role, :developer, namespace: group, name: 'Custom developer') }
+
+        before do
+          stub_licensed_features(custom_roles: true)
+        end
+
+        def create_bot_token_with_custom_role
+          bot = create(:user, :project_bot, bot_namespace: group)
+          group.add_developer(bot).update!(member_role: member_role)
+          create(:personal_access_token, user: bot)
+        end
+
+        it 'exposes the custom role name without N+1 queries', :aggregate_failures do
+          dpop_header_val = dpop_headers_for(current_user)
+          token = create_bot_token_with_custom_role
+
+          get(api(path, personal_access_token: personal_access_token), headers: dpop_header_val)
+
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+            get(api(path, personal_access_token: personal_access_token), headers: dpop_header_val)
+          end
+
+          create_bot_token_with_custom_role
+
+          expect do
+            get(api(path, personal_access_token: personal_access_token), headers: dpop_header_val)
+          end.not_to exceed_all_query_limit(control)
+          expect(json_response.find { |t| t['id'] == token.id }).to include('role' => 'Custom developer')
+        end
       end
     end
   end

@@ -64,7 +64,7 @@ module Security
 
         # This switch ladder is tested in limit_service_spec.rb but not detected by coverage
         # rubocop:disable Gitlab/NoCodeCoverageComment -- Fully tested in EE and tested in Foss through feature specs in spec/features/invites_spec.rb
-        # :nocov:
+        # simplecov:disable
         limit = case policy_type
                 when :pipeline_execution_policies
                   root_ancestor&.pipeline_execution_policies_per_configuration_limit
@@ -78,7 +78,7 @@ module Security
                   root_ancestor&.dependency_firewall_policies_per_configuration_limit
                 end
         # rubocop:enable Metrics/CyclomaticComplexity
-        # :nocov:
+        # simplecov:enable
         # rubocop:enable Gitlab/NoCodeCoverageComment
 
         return if limit&.zero?

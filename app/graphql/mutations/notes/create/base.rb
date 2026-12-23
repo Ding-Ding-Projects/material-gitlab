@@ -6,6 +6,8 @@ module Mutations
       # This is a Base class for the Note creation Mutations and is not
       # mounted as a GraphQL mutation itself.
       class Base < Mutations::Notes::Base
+        DIFF_NOTE_INTERNAL_DESCRIPTION = 'Not supported for diff notes. Returns an error when true.'
+
         authorize :create_note
 
         authorize_granular_token permissions: :create_note,
@@ -33,10 +35,13 @@ module Mutations
           noteable = authorized_find!(id: args[:noteable_id])
           verify_rate_limit!(current_user)
 
+          note_params = create_note_params(noteable, args)
+          verify_internal_supported!(note_params)
+
           note = ::Notes::CreateService.new(
             noteable.project,
             current_user,
-            create_note_params(noteable, args).merge(scope_validator: context[:scope_validator])
+            note_params.merge(scope_validator: context[:scope_validator])
           ).execute
 
           data = {
@@ -59,17 +64,26 @@ module Mutations
           }
         end
 
-        def verify_rate_limit!(current_user)
+        # @note Without this, a user who can't mark notes as internal would silently get a public diff note.
+        # @raise [Gitlab::Graphql::Errors::ArgumentError] when internal is set on a note type that can't be internal
+        def verify_internal_supported!(note_params)
+          return unless note_params[:internal]
+          return if ::Note.internal_supported_for_type?(note_params[:type])
+
+          raise Gitlab::Graphql::Errors::ArgumentError, 'Internal notes are not supported for this note type'
+        end
+
+        def verify_rate_limit!(_current_user)
           return unless rate_limit_throttled?
 
-          raise_resource_not_available_error! 'This endpoint has been requested too many times. Try again later.'
+          raise_resource_not_available_error! Gitlab::ApplicationRateLimiter.throttled_error_message
         end
 
         def rate_limit_throttled?
           rate_limiter = ::Gitlab::ApplicationRateLimiter
           allowlist = Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist
 
-          rate_limiter.throttled?(:notes_create, scope: [current_user], users_allowlist: allowlist)
+          rate_limiter.throttled?(:notes_create, scope: { user: current_user }, users_allowlist: allowlist)
         end
       end
     end

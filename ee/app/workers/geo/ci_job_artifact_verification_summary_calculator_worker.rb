@@ -15,7 +15,8 @@ module Geo
     feature_category :geo_replication
 
     def perform
-      return unless Gitlab::Geo.enabled?
+      # The summaries live in the CI database, which is read-only on a secondary
+      return unless ::Gitlab::Geo.primary?
       return unless Feature.enabled?(:geo_job_artifact_verification_summaries, :instance)
 
       runtime_limiter = Gitlab::Metrics::RuntimeLimiter.new(MAX_RUNTIME)

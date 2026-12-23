@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::AiResource::BaseAiResource, feature_category: :duo_chat do
+RSpec.describe Ai::AiResource::BaseAiResource, feature_category: :chat_engine do
   describe '#serialize_for_ai' do
     it 'raises NotImplementedError' do
       expect { described_class.new(nil, nil).serialize_for_ai(_content_limit: nil) }

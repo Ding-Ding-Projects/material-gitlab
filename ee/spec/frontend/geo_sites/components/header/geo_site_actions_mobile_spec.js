@@ -66,10 +66,14 @@ describe('GeoSiteActionsMobile', () => {
         createComponent(null, null, mountExtended);
       });
 
-      it('emits remove when remove button is clicked', () => {
-        findGeoMobileActionsRemoveDropdownItem().trigger('click');
+      describe('when remove button is clicked', () => {
+        beforeEach(() => {
+          findGeoMobileActionsRemoveDropdownItem().trigger('click');
+        });
 
-        expect(wrapper.emitted('remove')).toHaveLength(1);
+        it('emits remove', () => {
+          expect(wrapper.emitted('remove')).toHaveLength(1);
+        });
       });
     });
 

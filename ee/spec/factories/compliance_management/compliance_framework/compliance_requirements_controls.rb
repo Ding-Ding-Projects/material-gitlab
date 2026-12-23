@@ -45,6 +45,17 @@ FactoryBot.define do
       end
     end
 
+    trait :default_branch_name_matches do
+      name { 'default_branch_name_matches' }
+      expression do
+        {
+          operator: "=",
+          field: "default_branch_name",
+          value: "main"
+        }.to_json
+      end
+    end
+
     trait :default_branch_protected do
       name { 'default_branch_protected' }
       expression do

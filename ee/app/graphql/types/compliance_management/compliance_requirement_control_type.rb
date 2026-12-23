@@ -12,7 +12,7 @@ module Types
 
       def control_expressions
         path = Rails.root.join('ee/config/compliance_management/requirement_controls.json')
-        ::Gitlab::Json.parse(File.read(path)).map do |control|
+        ::Gitlab::Json.safe_parse(File.read(path)).map do |control|
           ::ComplianceManagement::ControlExpression.new(id: control['id'], name: control['name'], expression: {
             field: control['expression']['field'],
             operator: control['expression']['operator'],

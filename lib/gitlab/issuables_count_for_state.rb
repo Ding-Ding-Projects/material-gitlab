@@ -139,21 +139,8 @@ module Gitlab
       finder.params[:exclude_group_work_items] != false
     end
 
-    def filter_by_issue_type?
-      # Filtering by issue_type is not available on group epics page
-      return false unless group_issues_list?
-
-      issue_types = finder.params[:issue_types]
-      return false if issue_types.blank?
-
-      # Check if issue_types differs from the default list
-      issue_types.sort != Issue::TYPES_FOR_LIST.sort
-    end
-
     def redis_cache_key
-      cache_key = ['group', parent_group&.id, finder.klass.model_name.plural]
-      cache_key << 'group_issues_list' if group_issues_list?
-      cache_key
+      ['group', parent_group.id, finder.klass.model_name.plural]
     end
 
     def cache_options
@@ -164,10 +151,8 @@ module Gitlab
       non_filtering_params = %i[
         scope state sort group_id include_subgroups include_descendants namespace_id
         attempt_group_search_optimizations non_archived lookahead exclude_projects
-        include_ancestors exclude_group_work_items
+        include_ancestors exclude_group_work_items issue_types
       ]
-
-      non_filtering_params += [:issue_types] unless filter_by_issue_type?
 
       finder.params.except(*non_filtering_params).values.any?
     end

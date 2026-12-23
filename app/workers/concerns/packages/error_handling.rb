@@ -18,6 +18,8 @@ module Packages
       ::Packages::Nuget::UpdatePackageFromMetadataService::ProtectedPackageError,
       ::Packages::Rubygems::ProcessGemService::ExtractionError,
       ::Packages::Rubygems::ProcessGemService::InvalidMetadataError,
+      ::Packages::Rubygems::ProcessGemService::DuplicatePackageError,
+      ::Packages::Rubygems::ProcessGemService::ProtectedPackageError,
       ::Packages::Npm::ProcessPackageFileService::ExtractionError,
       ::Packages::Npm::CheckManifestCoherenceService::MismatchError,
       ::Packages::Conan::MetadataExtractionService::ExtractionError,

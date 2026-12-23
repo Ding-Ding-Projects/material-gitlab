@@ -10,7 +10,7 @@ RSpec.describe 'Projects > Files > Template Undo Button', :js, feature_category:
     sign_in user
   end
 
-  context 'editing a matching file and applying a template' do
+  context 'when editing a matching file and applying a template' do
     before do
       visit project_edit_blob_path(project, File.join(project.default_branch, "LICENSE"))
       select_file_template('Apache License 2.0')
@@ -29,17 +29,17 @@ def try_template_undo(template_content, toggle_text)
 end
 
 def check_toggle_text_set(neutral_toggle_text)
-  expect(page).to have_content(neutral_toggle_text)
+  expect(page).to have_text(neutral_toggle_text)
 end
 
 def check_undo_button_display
-  expect(page).to have_content('template applied')
+  expect(page).to have_text('template applied')
   expect(page).to have_css('.b-toaster')
 end
 
 def check_content_reverted(template_content)
   find('.b-toaster a', text: 'Undo').click
-  expect(page).not_to have_content(template_content)
+  expect(page).to have_no_text(template_content)
 end
 
 def select_file_template(template_name)

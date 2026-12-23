@@ -4,7 +4,7 @@ require "spec_helper"
 
 require_relative './shared'
 
-RSpec.describe RapidDiffs::DiffFileComponent, type: :component, feature_category: :code_review_workflow do
+RSpec.describe RapidDiffs::DiffFileComponent, feature_category: :code_review_workflow do
   include_context "with diff file component tests"
 
   describe 'header slot' do
@@ -128,6 +128,20 @@ RSpec.describe RapidDiffs::DiffFileComponent, type: :component, feature_category
       expect(classes).to include('rd-diff-file-component')
       expect(classes).to include('class-one')
       expect(classes).to include('class-two')
+    end
+  end
+
+  describe 'when the file path contains traversal segments' do
+    let_it_be_with_reload(:diff_file) { build(:diff_file) }
+
+    before do
+      allow(diff_file).to receive(:path_traversal?).and_return(true)
+    end
+
+    it 'omits diff_lines_path so no traversal URL is fetched into the DOM' do
+      render_component
+
+      expect(file_data['diff_lines_path']).to be_nil
     end
   end
 

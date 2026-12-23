@@ -172,6 +172,31 @@ RSpec.describe Security::Category, feature_category: :security_asset_inventories
         expect(with_attributes.not_deleted_security_attributes).to contain_exactly(active_attribute)
       end
     end
+
+    describe '.order_by_id' do
+      it 'returns categories ordered by id' do
+        described_class.id_in(active_category).update_all(updated_at: Time.current)
+
+        expect(described_class.order_by_id).to eq([active_category, deleted_category])
+      end
+    end
+  end
+
+  describe '#not_deleted_security_attributes' do
+    let_it_be(:category) { create(:security_category, namespace: root_level_group) }
+    let_it_be(:first_attribute) do
+      create(:security_attribute, security_category: category, namespace: root_level_group)
+    end
+
+    let_it_be(:second_attribute) do
+      create(:security_attribute, security_category: category, namespace: root_level_group)
+    end
+
+    it 'returns attributes ordered by id' do
+      Security::Attribute.id_in(first_attribute).update_all(updated_at: Time.current)
+
+      expect(category.not_deleted_security_attributes).to eq([first_attribute, second_attribute])
+    end
   end
 
   describe '#destroy' do

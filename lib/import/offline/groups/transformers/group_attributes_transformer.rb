@@ -22,6 +22,7 @@ module Import
             {
               name: uniquify(namespace, data['name'], :name),
               path: uniquify(namespace, path, :path),
+              created_at: data['created_at'],
               description: data['description'],
               visibility_level: allowed_visibility_level(data['visibility_level'], namespace),
               project_creation_level: data['project_creation_level'],
@@ -30,7 +31,8 @@ module Import
               lfs_enabled: data['lfs_enabled'],
               membership_lock: data['membership_lock'],
               mentions_disabled: data['mentions_disabled'],
-              share_with_group_lock: data['share_with_group_lock'],
+              # .compact would drop a NULL lock and leave the group unlocked, so keep it locked.
+              share_with_group_lock: data['share_with_group_lock'] != false,
               parent_id: namespace&.id,
               require_two_factor_authentication: data['require_two_factor_authentication'],
               two_factor_grace_period: data['two_factor_grace_period'],

@@ -13,7 +13,7 @@ FactoryBot.modify do
     trait :import_hard_failed do
       import_status { :failed }
 
-      after(:create) do |project, evaluator|
+      after(:create) do |project, _evaluator|
         project.import_state.update!(
           retry_count: Gitlab::Mirror::MAX_RETRY + 1,
           last_update_at: Time.now - 1.minute
@@ -81,22 +81,27 @@ FactoryBot.modify do
     end
 
     trait :with_compliance_framework do
-      after(:build) do |project|
-        project.compliance_framework_settings = create_list(:compliance_framework_project_setting, 1, project: project)
+      after(:build) do |project, evaluator|
+        project.compliance_framework_settings = [
+          evaluator.association(:compliance_framework_project_setting, project: project)
+        ]
       end
     end
 
     trait :with_sox_compliance_framework do
-      after(:build) do |project|
-        project.compliance_framework_settings = create_list(:compliance_framework_project_setting, 1, :sox,
-          project: project)
+      after(:build) do |project, evaluator|
+        project.compliance_framework_settings = [
+          evaluator.association(:compliance_framework_project_setting, :sox, project: project)
+        ]
       end
     end
 
     trait :with_multiple_compliance_frameworks do
-      after(:build) do |project|
-        create(:compliance_framework_project_setting, project: project)
-        create(:compliance_framework_project_setting, :sox, project: project)
+      after(:build) do |project, evaluator|
+        project.compliance_framework_settings = [
+          evaluator.association(:compliance_framework_project_setting, project: project),
+          evaluator.association(:compliance_framework_project_setting, :sox, project: project)
+        ]
       end
     end
 
@@ -111,7 +116,9 @@ FactoryBot.modify do
     end
 
     trait :with_security_orchestration_policy_configuration do
-      association :security_orchestration_policy_configuration, factory: :security_orchestration_policy_configuration
+      security_orchestration_policy_configuration do
+        association(:security_orchestration_policy_configuration, project: instance, strategy: :build)
+      end
     end
 
     trait :with_ci_minutes do
@@ -138,23 +145,23 @@ FactoryBot.modify do
         project.repository.create_file(
           project.creator,
           '.gitlab/analytics/dashboards/dashboard_example_1/dashboard_example_1.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_example_1.yaml')).read,
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_1.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
 
         project.repository.create_file(
           project.creator,
-          '.gitlab/analytics/dashboards/visualizations/cube_line_chart.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/cube_line_chart.yaml')).read,
+          '.gitlab/analytics/dashboards/visualizations/line_chart.yaml',
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/line_chart.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
 
         project.repository.create_file(
           project.creator,
-          '.gitlab/analytics/dashboards/visualizations/cube_bar_chart.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/cube_bar_chart.yaml')).read,
+          '.gitlab/analytics/dashboards/visualizations/bar_chart.yaml',
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/bar_chart.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
@@ -168,7 +175,7 @@ FactoryBot.modify do
         project.repository.create_file(
           project.creator,
           '.gitlab/analytics/dashboards/dashboard_example_inline_vis/dashboard_example_inline_vis.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_example_inline_vis.yaml')).read,
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_inline_vis.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
@@ -183,8 +190,16 @@ FactoryBot.modify do
           project.creator,
           '.gitlab/analytics/dashboards/dashboard_invalid_datatable_fields/dashboard_invalid_datatable_fields.yaml',
           File.open(
-            Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_invalid_datatable_fields.yaml')
+            Rails.root.join('ee/spec/fixtures/analytics/dashboard_invalid_datatable_fields.yaml')
           ).read,
+          message: 'test',
+          branch_name: 'master'
+        )
+
+        project.repository.create_file(
+          project.creator,
+          '.gitlab/analytics/dashboards/visualizations/invalid_data_table.yaml',
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/invalid_data_table.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
@@ -199,7 +214,7 @@ FactoryBot.modify do
         project.repository.create_file(
           project.creator,
           ".gitlab/analytics/dashboards/#{dashboard}/#{dashboard}.yaml",
-          File.open(Rails.root.join("ee/spec/fixtures/product_analytics/#{dashboard}.yaml")).read,
+          File.open(Rails.root.join("ee/spec/fixtures/analytics/#{dashboard}.yaml")).read,
           message: 'test',
           branch_name: 'master'
         )
@@ -214,15 +229,15 @@ FactoryBot.modify do
         project.repository.create_file(
           project.creator,
           ".gitlab/analytics/dashboards/#{dashboard}/#{dashboard}.yaml",
-          File.open(Rails.root.join("ee/spec/fixtures/product_analytics/#{dashboard}.yaml")).read,
+          File.open(Rails.root.join("ee/spec/fixtures/analytics/#{dashboard}.yaml")).read,
           message: 'test',
           branch_name: 'master'
         )
 
         project.repository.create_file(
           project.creator,
-          '.gitlab/analytics/dashboards/visualizations/cube_line_chart.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/cube_line_chart.yaml')).read,
+          '.gitlab/analytics/dashboards/visualizations/line_chart.yaml',
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/line_chart.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
@@ -237,15 +252,15 @@ FactoryBot.modify do
         project.repository.create_file(
           project.creator,
           ".gitlab/analytics/dashboards/#{dashboard}/#{dashboard}.yaml",
-          File.open(Rails.root.join("ee/spec/fixtures/product_analytics/#{dashboard}.yaml")).read,
+          File.open(Rails.root.join("ee/spec/fixtures/analytics/#{dashboard}.yaml")).read,
           message: 'test',
           branch_name: 'master'
         )
 
         project.repository.create_file(
           project.creator,
-          '.gitlab/analytics/dashboards/visualizations/cube_line_chart.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/cube_line_chart.yaml')).read,
+          '.gitlab/analytics/dashboards/visualizations/line_chart.yaml',
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/line_chart.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
@@ -259,7 +274,7 @@ FactoryBot.modify do
         project.repository.create_file(
           project.creator,
           '.gitlab/analytics/dashboards/visualizations/example_custom_visualization.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/example_custom_visualization.yaml')).read,
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/example_custom_visualization.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
@@ -273,7 +288,7 @@ FactoryBot.modify do
         project.repository.create_file(
           project.creator,
           '.gitlab/analytics/dashboards/dashboard_example_invalid_vis/dashboard_example_invalid_vis.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_example_invalid_vis.yaml')).read,
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_invalid_vis.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
@@ -282,7 +297,7 @@ FactoryBot.modify do
           project.creator,
           '.gitlab/analytics/dashboards/visualizations/example_invalid_custom_visualization.yaml',
           File.open(
-            Rails.root.join('ee/spec/fixtures/product_analytics/example_invalid_custom_visualization.yaml')
+            Rails.root.join('ee/spec/fixtures/analytics/example_invalid_custom_visualization.yaml')
           ).read,
           message: 'test',
           branch_name: 'master'
@@ -297,72 +312,16 @@ FactoryBot.modify do
         project.repository.create_file(
           project.creator,
           '.gitlab/analytics/dashboards/dangerous_dashboard/dangerous_dashboard.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dangerous_dashboard.yaml')).read,
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/dangerous_dashboard.yaml')).read,
           message: 'test',
           branch_name: 'master'
         )
 
         project.repository.create_file(
           project.creator,
-          '.gitlab/analytics/dashboards/visualizations/cube_line_chart.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/cube_line_chart.yaml')).read,
+          '.gitlab/analytics/dashboards/visualizations/line_chart.yaml',
+          File.open(Rails.root.join('ee/spec/fixtures/analytics/line_chart.yaml')).read,
           message: 'test',
-          branch_name: 'master'
-        )
-      end
-    end
-
-    trait :with_product_analytics_funnel do
-      repository
-
-      after(:create) do |project|
-        project.repository.create_file(
-          project.creator,
-          '.gitlab/analytics/funnels/funnel_example_1.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/funnel_example_1.yaml')).read,
-          message: 'Add funnel definition',
-          branch_name: 'master'
-        )
-      end
-    end
-
-    trait :with_invalid_seconds_product_analytics_funnel do
-      repository
-
-      after(:create) do |project|
-        project.repository.create_file(
-          project.creator,
-          '.gitlab/analytics/funnels/funnel_example_invalid_seconds.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/funnel_example_invalid_seconds.yaml')).read,
-          message: 'Add invalid seconds funnel definition',
-          branch_name: 'master'
-        )
-      end
-    end
-
-    trait :with_invalid_step_name_product_analytics_funnel do
-      repository
-
-      after(:create) do |project|
-        project.repository.create_file(
-          project.creator,
-          '.gitlab/analytics/funnels/funnel_example_invalid_step_name.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/funnel_example_invalid_step_name.yaml')).read,
-          message: 'Add invalid step name funnel definition',
-          branch_name: 'master'
-        )
-      end
-    end
-
-    trait :with_invalid_step_target_product_analytics_funnel do
-      repository
-
-      after(:create) do |project|
-        project.repository.create_file(
-          project.creator,
-          '.gitlab/analytics/funnels/funnel_example_invalid_step_target.yaml',
-          File.open(Rails.root.join('ee/spec/fixtures/product_analytics/funnel_example_invalid_step_target.yaml')).read,
-          message: 'Add invalid step target funnel definition',
           branch_name: 'master'
         )
       end
@@ -391,20 +350,6 @@ FactoryBot.modify do
     trait :with_duo_features_disabled do
       after(:create) do |project|
         project.project_setting.update!(duo_features_enabled: false)
-      end
-    end
-
-    trait :with_code_review_automated_rules do
-      repository
-
-      transient do
-        automated_rules { nil }
-      end
-
-      after(:build, :stub) do |project, evaluator|
-        stub_method(project.repository, :code_review_automated_rules_for) do |*_args|
-          evaluator.automated_rules
-        end
       end
     end
   end

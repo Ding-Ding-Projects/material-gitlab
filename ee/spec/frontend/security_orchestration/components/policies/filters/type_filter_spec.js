@@ -6,13 +6,13 @@ import TypeFilter from 'ee/security_orchestration/components/policies/filters/ty
 describe('TypeFilter component', () => {
   let wrapper;
 
-  const createWrapper = ({ value = '', glFeatures = {} } = {}) => {
+  const createWrapper = ({ value = '', features = {} } = {}) => {
     wrapper = shallowMount(TypeFilter, {
       propsData: {
         value,
       },
       provide: {
-        glFeatures,
+        features,
       },
       stubs: {
         GlCollapsibleListbox,
@@ -32,25 +32,33 @@ describe('TypeFilter component', () => {
       expect(findToggle().props('items')).toMatchObject(expectedOptions);
     });
 
-    it('passes all options including dependency firewall when feature flag is enabled', () => {
-      createWrapper({ glFeatures: { dependencyFirewallPhase1: true } });
+    describe('when feature flag is enabled', () => {
+      beforeEach(() => {
+        createWrapper({ features: { dependency_firewall_access: true } });
+      });
 
-      expect(findToggle().props('items')).toMatchObject(
-        Object.values({ ...POLICY_TYPE_FILTER_OPTIONS }),
-      );
+      it('passes all options including dependency firewall', () => {
+        expect(findToggle().props('items')).toMatchObject(
+          Object.values({ ...POLICY_TYPE_FILTER_OPTIONS }),
+        );
+      });
     });
 
-    it.each`
+    describe.each`
       value                                              | expectedToggleText
       ${POLICY_TYPE_FILTER_OPTIONS.ALL.value}            | ${POLICY_TYPE_FILTER_OPTIONS.ALL.text}
       ${POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value} | ${POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.text}
-    `('selects the correct option when value is "$value"', ({ value, expectedToggleText }) => {
-      createWrapper({ value });
+    `('when value is "$value"', ({ value, expectedToggleText }) => {
+      beforeEach(() => {
+        createWrapper({ value });
+      });
 
-      expect(findToggle().props('toggleText')).toBe(expectedToggleText);
-      expect(findToggle().attributes('aria-label')).toBe(
-        `Select type, currently selected: ${expectedToggleText}`,
-      );
+      it('selects the correct option', () => {
+        expect(findToggle().props('toggleText')).toBe(expectedToggleText);
+        expect(findToggle().attributes('aria-label')).toBe(
+          `Select type, currently selected: ${expectedToggleText}`,
+        );
+      });
     });
 
     it('displays the "All policies" option first', () => {
@@ -61,14 +69,20 @@ describe('TypeFilter component', () => {
       );
     });
 
-    it('emits an event when an option is selected', () => {
-      createWrapper();
+    describe('when an option is selected', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(wrapper.emitted('input')).toBeUndefined();
+      it('emits an event', () => {
+        expect(wrapper.emitted('input')).toBeUndefined();
 
-      findToggle().vm.$emit('select', POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value);
+        findToggle().vm.$emit('select', POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value);
 
-      expect(wrapper.emitted('input')).toEqual([[POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]]);
+        expect(wrapper.emitted('input')).toEqual([
+          [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value],
+        ]);
+      });
     });
   });
 });

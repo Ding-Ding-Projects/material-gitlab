@@ -48,11 +48,8 @@ module Routes
       old_path_of_parent = changes.old_path_of_parent
       old_name_of_parent = changes.old_name_of_parent
 
-      # Batch by :path instead of the default :id so PostgreSQL can use the
-      # index_routes_on_path_text_pattern_ops index for both the LIKE filter
-      # and the ORDER BY, avoiding a slow sequential scan on the id index.
-      descendant_routes_inside(old_path_of_parent).each_batch(of: BATCH_SIZE, column: :path) do |relation|
-        relation.each do |descendant_route|
+      each_descendant_route_batch(old_path_of_parent) do |descendant_routes|
+        descendant_routes.each do |descendant_route|
           attributes_to_update = {}
 
           if saved_change_to_parent_path && descendant_route.path.present?
@@ -220,6 +217,16 @@ module Routes
 
     def descendant_routes_inside(path)
       Route.inside_path(path)
+    end
+
+    def each_descendant_route_batch(path, &block)
+      flag_actor = @parent_route.namespace.root_ancestor
+
+      if Feature.enabled?(:rename_descendant_routes_in_keyset_batches, flag_actor)
+        Route.each_batch_inside_path(path, of: BATCH_SIZE, &block)
+      else
+        descendant_routes_inside(path).each_batch(of: BATCH_SIZE, column: :path, &block)
+      end
     end
   end
 end

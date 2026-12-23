@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Auth::Ldap::User do
+RSpec.describe Gitlab::Auth::Ldap::User, feature_category: :system_access do
   include LdapHelpers
 
   let_it_be(:organization) { create(:organization) }
@@ -196,6 +196,27 @@ RSpec.describe Gitlab::Auth::Ldap::User do
     end
   end
 
+  describe 'updating location' do
+    before do
+      stub_omniauth_setting(sync_profile_attributes: true)
+    end
+
+    context 'when the LDAP strategy sets its synthetic location value' do
+      before do
+        # The gitlab_omniauth-ldap strategy always assigns a joined pattern
+        # string to the location field, even when the directory entry has no
+        # address data.
+        info[:location] = ', , ,  '
+      end
+
+      it 'does not sync the location', :aggregate_failures do
+        expect(gl_user.location).to be_blank
+        expect(gl_user.user_synced_attributes_metadata.location_synced).to be_falsey
+        expect(gl_user.read_only_attribute?(:location)).to be_falsey
+      end
+    end
+  end
+
   describe 'blocking' do
     def configure_block(value)
       stub_ldap_config(block_auto_created_users: value)
@@ -207,7 +228,7 @@ RSpec.describe Gitlab::Auth::Ldap::User do
           configure_block(false)
         end
 
-        it do
+        it 'creates a valid, unblocked user' do
           ldap_user.save # rubocop:disable Rails/SaveBang
           expect(gl_user).to be_valid
           expect(gl_user).not_to be_blocked
@@ -219,7 +240,7 @@ RSpec.describe Gitlab::Auth::Ldap::User do
           configure_block(true)
         end
 
-        it do
+        it 'creates a valid, blocked user' do
           ldap_user.save # rubocop:disable Rails/SaveBang
           expect(gl_user).to be_valid
           expect(gl_user).to be_blocked
@@ -238,7 +259,7 @@ RSpec.describe Gitlab::Auth::Ldap::User do
           configure_block(false)
         end
 
-        it do
+        it 'keeps the user valid and unblocked' do
           ldap_user.save # rubocop:disable Rails/SaveBang
           expect(gl_user).to be_valid
           expect(gl_user).not_to be_blocked
@@ -250,7 +271,7 @@ RSpec.describe Gitlab::Auth::Ldap::User do
           configure_block(true)
         end
 
-        it do
+        it 'leaves the already active user unblocked' do
           ldap_user.save # rubocop:disable Rails/SaveBang
           expect(gl_user).to be_valid
           expect(gl_user).not_to be_blocked

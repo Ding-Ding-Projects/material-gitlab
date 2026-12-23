@@ -12,10 +12,12 @@ module EE
           explanation do |epic_param|
             child_epic = extract_epic(epic_param)
 
-            _("Adds %{epic_ref} as child epic.") % { epic_ref: child_epic.to_reference(quick_action_target) } if child_epic
+            if child_epic
+              format(_("Adds %{epic_ref} as child epic."), epic_ref: child_epic.to_reference(quick_action_target))
+            end
           end
           types Epic
-          condition { can_perform_action?(:create) }
+          condition { can_perform_action?(:create_epic_tree_relation) }
           params '<&epic | group&epic | Epic URL>'
           command :child_epic do |epic_param|
             child_epic = extract_epic(epic_param)
@@ -35,10 +37,12 @@ module EE
           explanation do |epic_param|
             child_epic = extract_epic(epic_param)
 
-            _("Removes %{epic_ref} from child epics.") % { epic_ref: child_epic.to_reference(quick_action_target) } if child_epic
+            if child_epic
+              format(_("Removes %{epic_ref} from child epics."), epic_ref: child_epic.to_reference(quick_action_target))
+            end
           end
           types Epic
-          condition { quick_action_target.persisted? && can_perform_action?(:create) }
+          condition { quick_action_target.persisted? && can_perform_action?(:create_epic_tree_relation) }
           params '<&epic | group&epic | Epic URL>'
           command :remove_child_epic do |epic_param|
             child_epic = extract_epic(epic_param)
@@ -58,10 +62,12 @@ module EE
           explanation do |epic_param|
             parent_epic = extract_epic(epic_param)
 
-            _("Sets %{epic_ref} as parent epic.") % { epic_ref: parent_epic.to_reference(quick_action_target) } if parent_epic
+            if parent_epic
+              format(_("Sets %{epic_ref} as parent epic."), epic_ref: parent_epic.to_reference(quick_action_target))
+            end
           end
           types Epic
-          condition { can_perform_action?(:admin) }
+          condition { can_perform_action?(:update_epic_link) }
           params '<&epic | group&epic | Epic URL>'
           command :parent_epic do |epic_param|
             parent_epic = extract_epic(epic_param)
@@ -81,10 +87,12 @@ module EE
           explanation do
             parent_epic = quick_action_target.parent
 
-            _('Removes parent epic %{epic_ref}.') % { epic_ref: parent_epic.to_reference(quick_action_target) } if parent_epic
+            if parent_epic
+              format(_('Removes parent epic %{epic_ref}.'), epic_ref: parent_epic.to_reference(quick_action_target))
+            end
           end
           types Epic
-          condition { quick_action_target.persisted? && can_perform_action?(:admin) }
+          condition { quick_action_target.persisted? && can_perform_action?(:update_epic_link) }
           command :remove_parent_epic do
             parent_epic = quick_action_target.parent
             parent_error = validate_removal(quick_action_target, parent_epic, :parent)
@@ -107,8 +115,8 @@ module EE
             extract_references(params, :epic).first
           end
 
-          def can_perform_action?(policy, epic = quick_action_target)
-            current_user.can?(:"#{policy}_epic_tree_relation", epic)
+          def can_perform_action?(permission, epic = quick_action_target)
+            Ability.allowed?(current_user, permission, epic)
           end
 
           def epics_related?(epic, target_epic)
@@ -119,22 +127,22 @@ module EE
             return error_message(:does_not_exist, type) unless epic.present?
             return error_message(:already_related, type) if epics_related?(epic, target_epic)
 
-            error_message(:no_permission, type) unless can_perform_action?(policy_for(type), epic)
+            error_message(:no_permission, type) unless can_perform_action?(permission_for(type), epic)
           end
 
           def validate_removal(target_epic, epic, type)
             return error_message(:not_present, type) unless epic.present?
             return error_message(:does_not_exist, type) if type == :child && !target_epic.child?(epic.id)
 
-            error_message(:no_permission, type) unless can_perform_action?(policy_for(type), epic)
+            error_message(:no_permission, type) unless can_perform_action?(permission_for(type), epic)
           end
 
           def error_message(reason, relation)
             case reason
             when :does_not_exist
-              _('%{relation_type} epic does not exist.') % { relation_type: relation.to_s.capitalize }
+              format(_('%{relation_type} epic does not exist.'), relation_type: relation.to_s.capitalize)
             when :not_present
-              _('%{relation_type} epic is not present.') % { relation_type: relation.to_s.capitalize }
+              format(_('%{relation_type} epic is not present.'), relation_type: relation.to_s.capitalize)
             when :already_related
               _('Given epic is already related to this epic.')
             when :no_permission
@@ -147,9 +155,9 @@ module EE
 
             case relation
             when :child
-              _('Added %{epic_ref} as a child epic.') % { epic_ref: reference }
+              format(_('Added %{epic_ref} as a child epic.'), epic_ref: reference)
             when :parent
-              _('Set %{epic_ref} as the parent epic.') % { epic_ref: reference }
+              format(_('Set %{epic_ref} as the parent epic.'), epic_ref: reference)
             end
           end
 
@@ -158,14 +166,14 @@ module EE
 
             case relation
             when :child
-              _('Removed %{epic_ref} from child epics.') % { epic_ref: reference }
+              format(_('Removed %{epic_ref} from child epics.'), epic_ref: reference)
             when :parent
-              _('Removed parent epic %{epic_ref}.') % { epic_ref: reference }
+              format(_('Removed parent epic %{epic_ref}.'), epic_ref: reference)
             end
           end
 
-          def policy_for(relation)
-            relation == :parent ? :create : :admin
+          def permission_for(relation)
+            relation == :parent ? :create_epic_tree_relation : :update_epic_link
           end
         end
       end

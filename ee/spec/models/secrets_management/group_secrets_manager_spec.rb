@@ -13,6 +13,28 @@ RSpec.describe SecretsManagement::GroupSecretsManager, feature_category: :secret
 
   it_behaves_like 'a secrets manager'
 
+  # Read back with `find`, as the request after a transfer would.
+  describe '#usable? after the group moves' do
+    let_it_be(:old_root) { create(:group) }
+    let_it_be(:other_root) { create(:group) }
+    let_it_be(:sibling) { create(:group, parent: old_root) }
+    let_it_be_with_reload(:moved_group) { create(:group, parent: old_root) }
+
+    let!(:moved_secrets_manager) { create(:group_secrets_manager, :active, group: moved_group) }
+
+    it 'returns false after a move to another root namespace' do
+      moved_group.update!(parent: other_root)
+
+      expect(described_class.find(moved_secrets_manager.id).usable?).to be(false)
+    end
+
+    it 'returns true after a move inside the same root namespace' do
+      moved_group.update!(parent: sibling)
+
+      expect(described_class.find(moved_secrets_manager.id).usable?).to be(true)
+    end
+  end
+
   describe '#pending_deprovision_task?' do
     it 'delegates to GroupSecretsManagerMaintenanceTask.deprovision_pending_for?' do
       expect(SecretsManagement::GroupSecretsManagerMaintenanceTask)
@@ -102,6 +124,29 @@ RSpec.describe SecretsManagement::GroupSecretsManager, feature_category: :secret
   describe '#org_path' do
     it 'returns org_<organization_id>' do
       expect(secrets_manager.org_path).to eq("org_#{group.organization_id}")
+    end
+
+    context 'when the group moves to a different organization' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      it 'keeps the organization the secrets manager was created under' do
+        original_organization_id = secrets_manager.organization_id
+
+        group.update_column(:organization_id, other_organization.id)
+        secrets_manager.reload
+
+        expect(secrets_manager.org_path).to eq("org_#{original_organization_id}")
+        expect(secrets_manager.full_group_namespace_path)
+          .to eq("org_#{original_organization_id}/group_#{group.id}/group_#{group.id}")
+      end
+    end
+
+    context 'when the record is not saved yet' do
+      subject(:secrets_manager) { build(:group_secrets_manager, group: group) }
+
+      it 'uses the organization of the group' do
+        expect(secrets_manager.org_path).to eq("org_#{group.organization_id}")
+      end
     end
   end
 

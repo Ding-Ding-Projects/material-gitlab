@@ -9,11 +9,14 @@ module Types
 
       authorize :read_merge_request_closing_issue
 
+      # The merge request keeps its own read_merge_request directive.
+      authorize_granular_token parent_authorizes: :read_work_item
+
       field :from_mr_description, GraphQL::Types::Boolean,
         null: false,
         description: 'Whether this merge request link was created by referencing the work item on the ' \
           'merge request description, using the closing pattern.'
-      field :id, ::Types::GlobalIDType[::MergeRequestsClosingIssues],
+      field :id, ::Types::GlobalIDType[::MergeRequestIssue],
         null: false,
         description: 'Global ID of the closing merge request association.'
       field :merge_request, ::Types::MergeRequestType,

@@ -13,7 +13,7 @@ RSpec.describe Gitlab::JiraImport::HandleLabelsService do
 
     let(:jira_labels)               { %w[bug feature dev group::new] }
 
-    subject { described_class.new(project, jira_labels).execute }
+    subject(:execute) { described_class.new(project, jira_labels).execute }
 
     context 'when some provided jira labels are missing' do
       def created_labels
@@ -21,13 +21,13 @@ RSpec.describe Gitlab::JiraImport::HandleLabelsService do
       end
 
       it 'creates the missing labels on the project level' do
-        expect { subject }.to change { Label.count }.from(3).to(5)
+        expect { execute }.to change { Label.count }.from(3).to(5)
 
         expect(created_labels.map(&:title)).to match_array(%w[feature group::new])
       end
 
       it 'returns the id of all labels matching the title' do
-        expect(subject).to match_array([project_label.id, group_label.id] + created_labels.map(&:id))
+        expect(execute).to match_array([project_label.id, group_label.id] + created_labels.map(&:id))
       end
     end
 
@@ -35,11 +35,11 @@ RSpec.describe Gitlab::JiraImport::HandleLabelsService do
       let(:jira_labels) { %w[bug dev] }
 
       it 'does not create any new labels' do
-        expect { subject }.not_to change { Label.count }.from(3)
+        expect { execute }.not_to change { Label.count }.from(3)
       end
 
       it 'returns the id of all labels matching the title' do
-        expect(subject).to match_array([project_label.id, group_label.id])
+        expect(execute).to match_array([project_label.id, group_label.id])
       end
     end
 
@@ -47,7 +47,7 @@ RSpec.describe Gitlab::JiraImport::HandleLabelsService do
       let(:jira_labels) { [] }
 
       it 'does not create any new labels' do
-        expect { subject }.not_to change { Label.count }.from(3)
+        expect { execute }.not_to change { Label.count }.from(3)
       end
     end
   end

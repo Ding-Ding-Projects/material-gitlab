@@ -10,7 +10,7 @@ import {
   GlToastMixin,
 } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { s__, __, n__ } from '~/locale';
+import { s__, n__ } from '~/locale';
 import {
   DRAWER_MODES,
   STATUS_TYPES,
@@ -35,26 +35,6 @@ export default {
   },
   mixins: [GlToastMixin],
   inject: ['projectFullPath'],
-  i18n: {
-    typeLabel: s__('SecurityExclusions|Type'),
-    typeDescription: s__('SecurityExclusions|Select which type of content to exclude'),
-    contentLabel: s__('SecurityExclusions|Value'),
-    descriptionLabel: s__('SecurityExclusions|Description'),
-    descriptionDescription: s__(
-      'SecurityExclusions|Provide context for why the content is being excluded.',
-    ),
-    descriptionPlaceholder: s__('SecurityExclusions|ex: This secret is used for testing'),
-    enforcementLabel: s__('SecurityExclusions|Enforcement'),
-    enforcementDescription: s__(
-      'SecurityExclusions|Select the secret detection methods this exclusion should apply to.',
-    ),
-    secretPushProtection: s__('SecurityExclusions|Secret push protection'),
-    statusLabel: s__('SecurityExclusions|Status'),
-    cancelButton: __('Cancel'),
-    addButton: s__('SecurityExclusions|Add Exclusion'),
-    saveButton: s__('SecurityExclusions|Save Changes'),
-    unknownError: __('Something went wrong. Please try again.'),
-  },
   projectSecurityExclusionCreateMutation,
   projectSecurityExclusionUpdateMutation,
   props: {
@@ -92,12 +72,14 @@ export default {
   },
   computed: {
     saveButtonTitle() {
-      return this.isEdit ? this.$options.i18n.saveButton : this.$options.i18n.addButton;
+      return this.isEdit
+        ? s__('SecurityExclusions|Save Changes')
+        : s__('SecurityExclusions|Add Exclusion');
     },
     errorTitle() {
       return n__(
-        'SecurityExclusions|The following error occured while saving the exclusion:',
-        'SecurityExclusions|The following errors occured while saving the exclusion:',
+        'SecurityExclusions|The following error occurred while saving the exclusion:',
+        'SecurityExclusions|The following errors occurred while saving the exclusion:',
         this.errors.length,
       );
     },
@@ -177,8 +159,8 @@ export default {
       </ul>
     </gl-alert>
     <gl-form-group
-      :label="$options.i18n.typeLabel"
-      :label-description="$options.i18n.typeDescription"
+      :label="s__('SecurityExclusions|Type')"
+      :label-description="s__('SecurityExclusions|Select which type of content to exclude')"
     >
       <gl-form-radio-group v-model="form.type" :options="typeOptions" stacked>
         <template #help="{ option }">
@@ -188,7 +170,7 @@ export default {
     </gl-form-group>
 
     <gl-form-group
-      :label="$options.i18n.contentLabel"
+      :label="s__('SecurityExclusions|Value')"
       :label-description="selectedType.contentDescription"
     >
       <gl-form-textarea
@@ -199,26 +181,32 @@ export default {
     </gl-form-group>
 
     <gl-form-group
-      :label="$options.i18n.descriptionLabel"
-      :label-description="$options.i18n.descriptionDescription"
+      :label="s__('SecurityExclusions|Description')"
+      :label-description="
+        s__('SecurityExclusions|Provide context for why the content is being excluded.')
+      "
     >
       <gl-form-textarea
         v-model="form.description"
-        :placeholder="$options.i18n.descriptionPlaceholder"
+        :placeholder="s__('SecurityExclusions|ex: This secret is used for testing')"
         rows="3"
       />
     </gl-form-group>
 
     <gl-form-group
-      :label="$options.i18n.enforcementLabel"
-      :label-description="$options.i18n.enforcementDescription"
+      :label="s__('SecurityExclusions|Enforcement')"
+      :label-description="
+        s__(
+          'SecurityExclusions|Select the secret detection methods this exclusion should apply to.',
+        )
+      "
     >
       <gl-form-checkbox v-model="form.secretPushProtection" disabled>
-        {{ $options.i18n.secretPushProtection }}
+        {{ s__('SecurityExclusions|Secret push protection') }}
       </gl-form-checkbox>
     </gl-form-group>
 
-    <gl-form-group :label="$options.i18n.statusLabel">
+    <gl-form-group :label="s__('SecurityExclusions|Status')">
       <gl-form-radio-group v-model="form.status" :options="statusOptions" />
     </gl-form-group>
 
@@ -236,7 +224,7 @@ export default {
         variant="default"
         data-testid="form-cancel-button"
         @click="cancel"
-        >{{ $options.i18n.cancelButton }}</gl-button
+        >{{ __('Cancel') }}</gl-button
       >
     </div>
   </gl-form>

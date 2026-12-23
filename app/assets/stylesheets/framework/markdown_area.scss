@@ -1,6 +1,5 @@
 // stylelint-disable-next-line gitlab/no-js-class
 .js-highlight {
-  display: inline-block;
   color: var(--find-and-replace-match-text-color);
   background-color: var(--find-and-replace-match-background-color);
 }
@@ -96,17 +95,14 @@
 
 .md-suggestion-diff {
   display: table !important;
+  overflow: clip;
+  @apply gl-rounded-b-lg #{!important};
   @apply gl-border #{!important};
   @apply gl-border-section #{!important};
 
   td {
     border: 0 !important;
-  }
-
-  tr.old {
-    td {
-      border-radius: 0 !important;
-    }
+    border-radius: 0 !important;
   }
 }
 
@@ -121,7 +117,7 @@
   @apply gl-bg-section;
   @apply gl-border;
   @apply gl-border-section;
-  border-radius: $gl-border-radius-base $gl-border-radius-base 0 0;
+  @apply gl-rounded-t-lg;
 }
 
 /* these two styles are important to prevent certain LaTeX from
@@ -150,6 +146,8 @@
 .md-area-wrapper-fill {
   &,
   .md-content-editor-wrapper,
+  .md-content-editor-wrapper .content-editor-body,
+  .md-content-editor-wrapper .md,
   .md-area,
   .md-write-holder,
   .md-preview-holder,
@@ -167,6 +165,7 @@
   }
 
   .md .ProseMirror {
+    flex: 1 1 0;
     overflow-y: visible !important;
     resize: none !important;
     max-height: none !important;

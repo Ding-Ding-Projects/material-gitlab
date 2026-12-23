@@ -8,7 +8,7 @@ identifiers:
 additional_properties:
   label:
     description: Whether the setup page was reached from a group or a project context, e.g. "group" or "project".
-product_group: platform_insights
+product_group: embody_team
 product_categories:
 - observability
 milestone: '19.3'

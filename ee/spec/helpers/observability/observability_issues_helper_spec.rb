@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Observability::ObservabilityIssuesHelper, feature_category: :observability do
+RSpec.describe Observability::ObservabilityIssuesHelper, feature_category: :incident_management do
   using RSpec::Parameterized::TableSyntax
 
   let(:project) { build_stubbed(:project) }
@@ -28,13 +28,12 @@ RSpec.describe Observability::ObservabilityIssuesHelper, feature_category: :obse
     end
 
     before do
-      allow(Ability).to receive(:allowed?).and_call_original
-      allow(Ability).to receive(:allowed?).with(user, :read_observability, project).and_return(true)
+      stub_ability(user, project, read_observability: true)
     end
 
     context 'when user does not have permissions' do
       before do
-        allow(Ability).to receive(:allowed?).with(user, :read_observability, project).and_return(false)
+        stub_ability(user, project, read_observability: false)
       end
 
       it { is_expected.to eq({}) }

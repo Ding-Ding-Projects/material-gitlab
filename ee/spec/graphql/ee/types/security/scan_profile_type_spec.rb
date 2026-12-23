@@ -16,7 +16,9 @@ RSpec.describe Types::Security::ScanProfileType, feature_category: :security_tes
       :configuration,
       :trigger_settings,
       :created_at,
-      :updated_at
+      :updated_at,
+      :project_count,
+      :project_count_in_namespace
     )
   end
 
@@ -89,6 +91,52 @@ RSpec.describe Types::Security::ScanProfileType, feature_category: :security_tes
       it 'matches the output of Gitlab::GlobalId.build' do
         expected_id = ::Gitlab::GlobalId.build(scan_profile, id: scan_profile.scan_type)
         expect(resolved_id.to_s).to eq(expected_id.to_s)
+      end
+    end
+
+    context 'when the profile is a default' do
+      it 'keeps the scan type as the identifier for the defaults without a preset', :aggregate_failures do
+        defaults = ::Security::DefaultScanProfiles.all.reject(&:triage_and_remediation?)
+          .reject { |default| default.preset_key == Security::DefaultScanProfilesHelper::SECURITY_REVIEW_PRESET_KEY }
+
+        defaults.each do |default|
+          expect(resolve_field(:id, default, current_user: current_user).to_s)
+            .to eq("gid://gitlab/Security::ScanProfile/#{default.scan_type}")
+        end
+      end
+
+      it 'uses the preset key for the triage and remediation presets', :aggregate_failures do
+        presets = ::Security::DefaultScanProfiles.all.select(&:triage_and_remediation?)
+
+        expect(presets.map(&:preset_key)).to contain_exactly(
+          'triage_and_remediation_conservative',
+          'triage_and_remediation_standard',
+          'triage_and_remediation_proactive'
+        )
+
+        presets.each do |preset|
+          expect(resolve_field(:id, preset, current_user: current_user).to_s)
+            .to eq("gid://gitlab/Security::ScanProfile/#{preset.preset_key}")
+        end
+      end
+
+      it 'uses the preset key for the Security Review preset' do
+        preset = ::Security::DefaultScanProfiles.find_by_preset_key(
+          Security::DefaultScanProfilesHelper::SECURITY_REVIEW_PRESET_KEY
+        )
+
+        expect(resolve_field(:id, preset, current_user: current_user).to_s)
+          .to eq("gid://gitlab/Security::ScanProfile/#{Security::DefaultScanProfilesHelper::SECURITY_REVIEW_PRESET_KEY}")
+      end
+    end
+
+    context 'when the profile declares a preset key' do
+      let(:scan_profile) do
+        build(:security_scan_profile, scan_type: :sast).tap { |profile| profile.preset_key = 'sast_aggressive' }
+      end
+
+      it 'builds the identifier from the preset key' do
+        expect(resolved_id.to_s).to eq('gid://gitlab/Security::ScanProfile/sast_aggressive')
       end
     end
   end

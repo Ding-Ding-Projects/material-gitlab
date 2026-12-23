@@ -42,6 +42,8 @@ RSpec.describe Groups::SamlGroupLinksController, feature_category: :system_acces
 
         expect(response).to have_gitlab_http_status(:ok)
       end
+
+      it_behaves_like 'hides the settings search bar'
     end
   end
 
@@ -260,6 +262,27 @@ RSpec.describe Groups::SamlGroupLinksController, feature_category: :system_acces
 
         it 'removes the group link' do
           expect { call_action }.to change { group.saml_group_links.count }.by(-1)
+        end
+
+        context 'when the group link fails to delete' do
+          before do
+            allow_next_instance_of(::GroupSaml::SamlGroupLinks::DestroyService) do |service|
+              allow(service).to receive(:execute).and_return(
+                ServiceResponse.error(message: 'Failed to delete SamlGroupLink record', reason: :bad_request)
+              )
+            end
+          end
+
+          it 'displays an error' do
+            call_action
+
+            expect(response).to have_gitlab_http_status(:found)
+            expect(flash[:alert]).to include('SAML group link could not be removed.')
+          end
+
+          it 'does not remove the group link' do
+            expect { call_action }.not_to change { group.saml_group_links.count }
+          end
         end
       end
 

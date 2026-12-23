@@ -7,7 +7,7 @@ module Llm
     def valid?
       super &&
         resource.is_a?(Project) &&
-        user.can?(:access_summarize_new_merge_request, resource)
+        Ability.allowed?(user, :access_summarize_new_merge_request, resource)
     end
 
     private

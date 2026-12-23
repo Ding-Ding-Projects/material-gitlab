@@ -40,7 +40,7 @@ module Tags
     private
 
     def allowed_to_delete?(tag)
-      Ability.allowed?(current_user, :delete_tag, tag)
+      Ability.allowed?(current_user, :delete_repository_tag, tag)
     end
 
     def failed_to_remove_tag_error

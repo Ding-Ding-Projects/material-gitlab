@@ -6,7 +6,6 @@ class Groups::BillingsController < Groups::ApplicationController
 
   before_action only: [:index] do
     push_frontend_feature_flag(:refresh_billings_seats, type: :ops)
-    push_frontend_feature_flag(:targeted_messages_admin_ui)
     push_frontend_feature_flag(:credits_generalization_ui, @group)
   end
 
@@ -25,18 +24,15 @@ class Groups::BillingsController < Groups::ApplicationController
       .execute
 
     if free_or_trial_root_namespace?(relevant_group)
-      @monthly_commitment_purchased = fetch_monthly_commitment_purchased(relevant_group.id)
+      @monthly_commitment_purchased = fetch_monthly_commitment_purchased(relevant_group)
+      run_group_page_retrial_card_experiment(relevant_group)
     end
 
-    unless @plans_data
-      render 'shared/billings/customers_dot_unavailable'
-    end
+    render 'shared/billings/customers_dot_unavailable' unless @plans_data
   end
 
   def refresh_seats
-    if Feature.enabled?(:refresh_billings_seats, type: :ops)
-      success = update_subscription_seats
-    end
+    success = update_subscription_seats if Feature.enabled?(:refresh_billings_seats, type: :ops)
 
     if success
       render json: { success: true }
@@ -70,8 +66,17 @@ class Groups::BillingsController < Groups::ApplicationController
     root_namespace?
   end
 
-  def fetch_monthly_commitment_purchased(namespace_id)
-    GitlabSubscriptions::FetchMonthlyCommitmentService.new(namespace_id: namespace_id).execute.payload[:total_credits]
+  def run_group_page_retrial_card_experiment(namespace)
+    experiment(:group_page_retrial_card, namespace: namespace, only_assigned: true).run
+  end
+
+  def fetch_monthly_commitment_purchased(namespace)
+    cache_mode = Feature.enabled?(:cart_abandonment_server_side_credits, namespace) ? :refresh : :none
+
+    GitlabSubscriptions::FetchMonthlyCommitmentService
+      .new(namespace_id: namespace.id, cache_mode: cache_mode)
+      .execute
+      .payload[:total_credits]
   rescue StandardError
     0
   end

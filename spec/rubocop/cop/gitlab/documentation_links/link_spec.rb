@@ -176,10 +176,4 @@ RSpec.describe RuboCop::Cop::Gitlab::DocumentationLinks::Link, feature_category:
       end
     end
   end
-
-  describe '#external_dependency_checksum' do
-    it 'returns a SHA256 digest used by RuboCop to invalid cache' do
-      expect(cop.external_dependency_checksum).to match(/^\h{128}$/)
-    end
-  end
 end

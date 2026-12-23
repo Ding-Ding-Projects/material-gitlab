@@ -11,7 +11,27 @@ module EE
           super.merge(vulnerability_archive_export_path: vulnerability_archive_export_path)
         end
 
+        # Haml renders a boolean data attribute without a value, which the frontend reads as false.
+        override :to_html_data_attribute
+        def to_html_data_attribute
+          data = super
+
+          data.merge(
+            show_new_labels: ::Security::NavIndicator.show_new_labels?(user: current_user, namespace: project).to_s,
+            can_improve_scan_coverage_with_agent:
+              can_improve_scan_coverage_with_agent?(data[:can_apply_profiles]).to_s
+          )
+        end
+
         private
+
+        # @note The agent applies scan profiles, so the button shows only where the user can apply them and the
+        #   Security Analyst agent is available. Turning the agent off doesn't turn off Agentic Chat.
+        def can_improve_scan_coverage_with_agent?(can_apply_profiles)
+          ::Feature.enabled?(:security_analyst_scan_coverage_button, project.root_ancestor) &&
+            can_apply_profiles &&
+            ::Ai::UserAuthorizer.for(current_user).foundational_agent_available?('security_analyst_agent', project)
+        end
 
         def vulnerability_archive_export_path
           api_v4_security_projects_vulnerability_archive_exports_path(id: project.id)
@@ -126,7 +146,7 @@ module EE
           current_user &&
             ::Gitlab.com? && # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- Matching legacy code for consistency
             !project.licensed_feature_available?(:security_dashboard) &&
-            can?(current_user, :admin_namespace, project.root_ancestor)
+            Ability.allowed?(current_user, :admin_namespace, project.root_ancestor)
         end
       end
     end

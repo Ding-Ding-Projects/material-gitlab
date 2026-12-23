@@ -7,7 +7,8 @@ module Vulnerabilities
     self.table_name = 'vulnerability_partial_scans'
 
     enum :mode, {
-      differential: 1
+      differential: 1,
+      incomplete_graph: 2
     }
 
     enum :scan_type, Security::Scan.scan_types

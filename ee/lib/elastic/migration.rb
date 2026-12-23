@@ -36,7 +36,7 @@ module Elastic
       end
 
       def dedicated_with_es?
-        Gitlab::CurrentSettings.gitlab_dedicated_instance?
+        Gitlab::Dedicated.feature_available?(:elasticsearch_on_dedicated)
       end
     end
 

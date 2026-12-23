@@ -41,7 +41,7 @@ RSpec.shared_examples 'updating of user activity' do |paths_to_visit|
 
           get path
 
-          expect(user.last_activity_on).to eq(Date.today)
+          expect(user.last_activity_on).to eq(Date.current)
         end
 
         context 'when last_activity_on is nil' do
@@ -54,7 +54,7 @@ RSpec.shared_examples 'updating of user activity' do |paths_to_visit|
 
             get path
 
-            expect(user.last_activity_on).to eq(Date.today)
+            expect(user.last_activity_on).to eq(Date.current)
           end
         end
 
@@ -66,7 +66,7 @@ RSpec.shared_examples 'updating of user activity' do |paths_to_visit|
           it 'updates the last activity date' do
             get path
 
-            expect(user.last_activity_on).to eq(Date.today)
+            expect(user.last_activity_on).to eq(Date.current)
           end
         end
       end

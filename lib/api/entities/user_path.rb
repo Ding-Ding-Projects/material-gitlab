@@ -6,7 +6,7 @@ module API
       include RequestAwareEntity
       include UserStatusTooltip
 
-      expose :path do |user|
+      expose :path, documentation: { type: 'String', example: '/root' } do |user|
         user_path(user)
       end
     end

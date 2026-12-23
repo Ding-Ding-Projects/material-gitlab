@@ -70,18 +70,21 @@ describe('MRWidget approvals summary', () => {
       expect(wrapper.text()).toContain('Approval is optional');
     });
 
-    it("renders why popover when can't approve", () => {
-      window.gon.current_user_id = 1;
+    describe("when can't approve", () => {
+      beforeEach(() => {
+        window.gon.current_user_id = 1;
 
-      const approvalData = JSON.parse(JSON.stringify(approvalRulesResponse));
+        const approvalData = JSON.parse(JSON.stringify(approvalRulesResponse));
 
-      approvalData.data.project.mergeRequest.committers.nodes.push({
-        id: 'gid://gitlab/Users/1',
+        approvalData.data.project.mergeRequest.committers.nodes.push({
+          id: 'gid://gitlab/Users/1',
+        });
+
+        createComponent(approvalData, { optional: true, disableCommittersApproval: true });
       });
-
-      createComponent(approvalData, { optional: true, disableCommittersApproval: true });
-
-      expect(wrapper.find('[data-testid="commit-cant-approve"]').exists()).toBe(true);
+      it('renders why popover', () => {
+        expect(wrapper.find('[data-testid="commit-cant-approve"]').exists()).toBe(true);
+      });
     });
   });
 
@@ -90,10 +93,14 @@ describe('MRWidget approvals summary', () => {
       window.gon.current_user_id = null;
     });
 
-    it('does not show popover when setting is false', () => {
-      createComponent(approvalsRequiredResponse, { disableCommittersApproval: false });
+    describe('when setting is false', () => {
+      beforeEach(() => {
+        createComponent(approvalsRequiredResponse, { disableCommittersApproval: false });
+      });
 
-      expect(wrapper.find('[data-testid="commit-cant-approve"]').exists()).toBe(false);
+      it('does not show popover', () => {
+        expect(wrapper.find('[data-testid="commit-cant-approve"]').exists()).toBe(false);
+      });
     });
 
     it('shows popover if current user is a committer', () => {

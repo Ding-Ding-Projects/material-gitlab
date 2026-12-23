@@ -43,17 +43,16 @@ module RuboCop
         end
 
         alias_method :on_numblock, :on_block
+        alias_method :on_itblock, :on_block
 
         private
 
         def module_extends_activesupport_concern?(node)
-          while node = node.parent
-            break if node.module_type?
-          end
+          module_node = node.each_ancestor(:module).first
 
-          return false unless node
+          return false unless module_node
 
-          node.descendants.any? do |descendant|
+          module_node.descendants.any? do |descendant|
             extend_activesupport_concern?(descendant)
           end
         end

@@ -8,7 +8,7 @@ RSpec.describe Sidebars::Admin::Menus::AdminOverviewMenu, :enable_admin_mode, fe
 
   it_behaves_like 'Admin menu',
     link: '/admin',
-    title: s_('Admin|Overview'),
+    title: s_('Admin|Instance overview'),
     icon: 'overview'
 
   it_behaves_like 'Admin menu with sub menus'
@@ -26,6 +26,14 @@ RSpec.describe Sidebars::Admin::Menus::AdminOverviewMenu, :enable_admin_mode, fe
 
       context 'when ui_for_organizations_enabled? is false', :ui_for_organizations_disabled do
         it { is_expected.to be_nil }
+      end
+    end
+
+    describe 'Users' do
+      it 'keeps the Users item active on the cohorts page' do
+        users_item = described_class.new(context).renderable_items.find { |item| item.item_id == :users }
+
+        expect(users_item.active_routes).to eq(controller: ['admin/users', 'admin/cohorts'])
       end
     end
   end

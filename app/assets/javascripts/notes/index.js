@@ -1,13 +1,15 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { createAlert } from '~/alert';
 import { apolloProvider } from '~/graphql_shared/issuable_client';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { getLocationHash } from '~/lib/utils/url_utility';
+import { __ } from '~/locale';
 import { pinia } from '~/pinia/instance';
 import { useNotes } from '~/notes/store/legacy_notes';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import NotesApp from './components/notes_app.vue';
-import { store } from './stores';
 import { getNotesFilterData } from './utils/get_notes_filter_data';
 
 export default ({ editorAiActions = [] } = {}) => {
@@ -43,48 +45,38 @@ export default ({ editorAiActions = [] } = {}) => {
 
   const notesData = JSON.parse(notesDataset.notesData);
 
-  useNotes().syncWith({ store });
+  const notesStore = useNotes();
+  notesStore.setNotesData(notesData);
+  notesStore.setNoteableData(noteableData);
+  notesStore.setUserData(currentUserData);
+  notesStore.setTargetNoteHash(getLocationHash());
+  notesStore.fetchNotes().catch((error) =>
+    createAlert({
+      message: __('Something went wrong while fetching comments. Please try again.'),
+      captureError: true,
+      error,
+    }),
+  );
 
-  store.dispatch('setNotesData', notesData);
-  store.dispatch('setNoteableData', noteableData);
-  store.dispatch('setUserData', currentUserData);
-  store.dispatch('setTargetNoteHash', getLocationHash());
-  store.dispatch('fetchNotes');
-
-  // eslint-disable-next-line no-new
-  new Vue({
+  initVueApp({
     el,
     name: 'NotesRoot',
-    components: {
-      NotesApp,
-    },
-    store,
     pinia,
     apolloProvider,
     provide: {
       showTimelineViewToggle,
+      inDetailLayout: parseBoolean(notesDataset.detailLayout),
       reportAbusePath: notesDataset.reportAbusePath,
       newCommentTemplatePaths: JSON.parse(notesDataset.newCommentTemplatePaths),
       resourceGlobalId: convertToGraphQLId(noteableData.noteableType, noteableData.id),
       legacyEditorAiActions: editorAiActions.map((factory) => factory(noteableData)),
       newCustomEmojiPath: notesDataset.newCustomEmojiPath,
     },
-    data() {
-      return {
-        noteableData,
-        currentUserData,
-        notesData: JSON.parse(notesDataset.notesData),
-      };
-    },
-    render(createElement) {
-      return createElement('notes-app', {
-        props: {
-          noteableData: this.noteableData,
-          notesData: this.notesData,
-          userData: this.currentUserData,
-          ...notesFilterProps,
-        },
-      });
+    component: NotesApp,
+    props: {
+      noteableData,
+      notesData,
+      ...notesFilterProps,
     },
   });
 };

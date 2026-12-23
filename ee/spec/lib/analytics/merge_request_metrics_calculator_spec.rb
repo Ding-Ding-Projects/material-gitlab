@@ -3,11 +3,16 @@
 require 'spec_helper'
 
 RSpec.describe Analytics::MergeRequestMetricsCalculator, feature_category: :code_review_workflow do
-  subject { described_class.new(merge_request) }
+  subject(:calculator) { described_class.new(merge_request) }
 
   let_it_be_with_reload(:merge_request) { create(:merge_request, :merged, created_at: 31.days.ago) }
   let_it_be(:merge_request_note) do
-    create(:diff_note_on_merge_request, noteable: merge_request, project: merge_request.source_project, author: create(:user))
+    create(
+      :diff_note_on_merge_request,
+      noteable: merge_request,
+      project: merge_request.source_project,
+      author: create(:user)
+    )
   end
 
   let_it_be(:merge_request_author_note) do
@@ -43,13 +48,13 @@ RSpec.describe Analytics::MergeRequestMetricsCalculator, feature_category: :code
         modified_paths_size: merge_request.modified_paths.size
       }
 
-      expect(subject.productivity_data).to match(expected_data)
+      expect(calculator.productivity_data).to match(expected_data)
     end
   end
 
   describe '#first_comment_at' do
     it 'returns first non-author comment' do
-      expect(subject.first_comment_at).to be_like_time(merge_request_note.created_at)
+      expect(calculator.first_comment_at).to be_like_time(merge_request_note.created_at)
     end
   end
 
@@ -58,7 +63,7 @@ RSpec.describe Analytics::MergeRequestMetricsCalculator, feature_category: :code
       create :approval, merge_request: merge_request, created_at: 1.day.ago
       create :approval, merge_request: merge_request, created_at: 1.minute.ago
 
-      expect(subject.first_approved_at).to be_like_time(1.day.ago)
+      expect(calculator.first_approved_at).to be_like_time(1.day.ago)
     end
   end
 
@@ -68,7 +73,7 @@ RSpec.describe Analytics::MergeRequestMetricsCalculator, feature_category: :code
       merge_request.merge_request_assignees.create!(assignee: create(:user), created_at: 3.days.ago)
       merge_request.merge_request_assignees.create!(assignee: create(:user), created_at: 1.day.ago)
 
-      expect(subject.first_reassigned_at).to be_like_time(3.days.ago)
+      expect(calculator.first_reassigned_at).to be_like_time(3.days.ago)
     end
   end
 end

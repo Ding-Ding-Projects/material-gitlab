@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: メンバーロール 
 ---
 
@@ -44,7 +44,7 @@ title: メンバーロール
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - [管理者として認証してください](rest/authentication.md)。
 
@@ -106,7 +106,7 @@ curl --request GET \
 POST /member_roles
 ```
 
-サポートされている属性は以下のとおりです:
+サポートされている属性:
 
 | 属性 | 型 | 必須 | 説明 |
 |:----------|:--------|:---------|:-------------------------------------|
@@ -186,7 +186,7 @@ curl --request POST \
 DELETE /member_roles/:member_role_id
 ```
 
-サポートされている属性は以下のとおりです:
+サポートされている属性:
 
 | 属性 | 型 | 必須 | 説明 |
 |:----------|:--------|:---------|:-------------------------------------|
@@ -212,7 +212,7 @@ curl --request DELETE \
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -222,7 +222,7 @@ curl --request DELETE \
 GET /groups/:id/member_roles
 ```
 
-サポートされている属性は以下のとおりです:
+サポートされている属性:
 
 | 属性 | 型 | 必須 | 説明 |
 |:----------|:--------|:---------|:-------------------------------------|
@@ -311,7 +311,7 @@ curl --request GET \
 POST /groups/:id/member_roles
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型                | 必須 | 説明 |
 |:----------|:--------|:---------|:-------------------------------------|

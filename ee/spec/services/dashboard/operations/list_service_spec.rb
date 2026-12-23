@@ -3,14 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe Dashboard::Operations::ListService, feature_category: :continuous_delivery do
-  let(:subject) { described_class.new(user).execute }
-  let(:dashboard_project) { subject.first }
+  subject(:result) { described_class.new(user).execute }
+
+  let(:dashboard_project) { result.first }
 
   let_it_be_with_reload(:project) { create(:project, :repository) }
   let_it_be_with_reload(:user) { create(:user) }
 
   describe '#execute' do
-    let(:projects_service) { double(Dashboard::Projects::ListService) }
+    let(:projects_service) { instance_double(Dashboard::Projects::ListService) }
 
     before do
       allow(Dashboard::Projects::ListService)
@@ -19,11 +20,11 @@ RSpec.describe Dashboard::Operations::ListService, feature_category: :continuous
 
     shared_examples 'no projects' do
       it 'returns an empty list' do
-        expect(subject).to be_empty
+        expect(result).to be_empty
       end
 
       it 'ensures only a single query' do
-        queries = ActiveRecord::QueryRecorder.new { subject }.count
+        queries = ActiveRecord::QueryRecorder.new { result }.count
 
         expect(queries).to eq(1)
       end
@@ -38,7 +39,7 @@ RSpec.describe Dashboard::Operations::ListService, feature_category: :continuous
 
     shared_examples 'avoiding N+1 queries' do
       it 'ensures a fixed amount of queries' do
-        queries = ActiveRecord::QueryRecorder.new { subject }.count
+        queries = ActiveRecord::QueryRecorder.new { result }.count
 
         expect(queries).to eq(5)
       end
@@ -69,7 +70,7 @@ RSpec.describe Dashboard::Operations::ListService, feature_category: :continuous
       end
 
       it 'returns a list of projects' do
-        expect(subject.size).to eq(1)
+        expect(result.size).to eq(1)
       end
 
       it 'has some project information' do
@@ -117,7 +118,7 @@ RSpec.describe Dashboard::Operations::ListService, feature_category: :continuous
 
               allow(projects_service)
                 .to receive(:execute)
-                .with([project, project2], include_unavailable: true)
+                .with(match_array([project, project2]), include_unavailable: true)
                 .and_return([project, project2])
             end
 
@@ -190,7 +191,8 @@ RSpec.describe Dashboard::Operations::ListService, feature_category: :continuous
 
     context 'when organization is provided' do
       let_it_be(:organization) { create(:organization) }
-      let(:subject) { described_class.new(user, organization: organization).execute }
+
+      subject(:result) { described_class.new(user, organization: organization).execute }
 
       before do
         allow(Dashboard::Projects::ListService)
@@ -209,7 +211,7 @@ RSpec.describe Dashboard::Operations::ListService, feature_category: :continuous
           .with(user, feature: :operations_dashboard, organization: organization)
           .and_return(projects_service)
 
-        subject
+        result
       end
     end
   end

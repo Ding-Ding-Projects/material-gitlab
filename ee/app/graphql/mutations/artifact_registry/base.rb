@@ -16,11 +16,11 @@ module Mutations
     class Base < ::Mutations::BaseMutation # rubocop:disable GraphQL/GraphqlName -- abstract base; concrete mutations declare their own graphql_name
       include ::ArtifactRegistry::RendersErrors
       include ::ArtifactRegistry::AcquiresClient
+      include ::ArtifactRegistry::VerifiesRequestedOrganization
 
       def resolve(**args)
         ensure_artifact_registry_available!
 
-        errors = []
         payload = render_artifact_registry_response(operation: :mutation, errors: errors) do
           resolve_artifact_registry(**args)
         end
@@ -29,6 +29,13 @@ module Mutations
       end
 
       private
+
+      # The payload errors array, shared with RendersErrors so a client ApiError
+      # lands here, and exposed to subclasses that surface a recoverable refusal of
+      # their own rather than a raised client error.
+      def errors
+        @errors ||= []
+      end
 
       def resolve_artifact_registry(**args)
         raise NotImplementedError, "#{self.class} must implement #resolve_artifact_registry"
@@ -40,13 +47,21 @@ module Mutations
         context[:current_organization]
       end
 
-      # Raises a top-level ResourceNotAvailable before any client is acquired when the
-      # flag is off or the user cannot read the organization's Artifact Registry.
-      def ensure_artifact_registry_available!
-        raise_resource_not_available_error! unless artifact_registry_enabled?
+      def audit_repository_change(event_name, repository_name:, &attributes)
+        ::ArtifactRegistry::AuditRepositoryChangeService.new(
+          organization: artifact_registry_organization,
+          current_user: current_user,
+          event_name: event_name,
+          repository_name: repository_name
+        ).execute(&attributes)
+      end
 
-        organization = artifact_registry_organization
-        raise_resource_not_available_error! unless current_user&.can?(:read_artifact_registry, organization)
+      def present_registry(registry)
+        ::ArtifactRegistry::RegistryPresenter.new(registry, organization: artifact_registry_organization)
+      end
+
+      def present_repository(repository)
+        ::ArtifactRegistry::RepositoryPresenter.new(repository, organization: artifact_registry_organization)
       end
     end
   end

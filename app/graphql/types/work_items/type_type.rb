@@ -7,6 +7,11 @@ module Types
 
       authorize :read_work_item_type
 
+      # This type skips granular token auth: every field returning it must gate on a
+      # work item read permission itself. Project, Group and Organization workItemTypes
+      # add their own read_work_item_type directive because those parents only gate the container.
+      authorize_granular_token skip_reason: :parent_authorizes
+
       def self.authorization_scopes
         super + [:ai_workflows]
       end
@@ -25,7 +30,6 @@ module Types
       field :widget_definitions, [::Types::WorkItems::WidgetDefinitionInterface],
         null: true,
         description: 'Available widgets for the work item type.',
-        method: :widgets,
         experiment: { milestone: '16.7' }
 
       field :supported_conversion_types, [::Types::WorkItems::TypeType],
@@ -50,19 +54,12 @@ module Types
       field :use_issue_view, GraphQL::Types::Boolean,
         null: true,
         description: 'Indicates whether the work item type uses the issue view instead of work item view.',
-        method: :use_legacy_view?,
         experiment: { milestone: '18.8' }
 
       field :can_promote_to_objective, GraphQL::Types::Boolean,
         null: true,
         description: 'Indicates whether the work item type can be promoted to an objective.',
         method: :can_promote_to_objective?,
-        experiment: { milestone: '18.8' }
-
-      field :show_project_selector, GraphQL::Types::Boolean,
-        null: true,
-        description: 'Indicates whether the work item type should show the project selector.',
-        method: :show_project_selector?,
         experiment: { milestone: '18.8' }
 
       field :supports_move_action, GraphQL::Types::Boolean, # rubocop:disable GraphQL/ExtractType -- no need for extraction
@@ -92,7 +89,6 @@ module Types
       field :can_user_create_items, GraphQL::Types::Boolean, # rubocop:disable GraphQL/ExtractType -- no need for extraction
         null: true,
         description: 'Indicates whether the work item type is creatable by the API.',
-        method: :can_user_create_items?,
         experiment: { milestone: '18.8' }
 
       field :visible_in_settings, GraphQL::Types::Boolean,
@@ -131,12 +127,16 @@ module Types
         method: :filterable_board_view?,
         experiment: { milestone: '18.10' }
 
-      def widgets
-        object.widget_definitions(context[:resource_parent])
+      def can_user_create_items
+        object.can_user_create_items? && current_user_can_create_items?
       end
 
       def widget_definitions
         object.widgets(context[:resource_parent])
+      end
+
+      def use_issue_view
+        object.use_legacy_view?(context[:resource_parent])
       end
 
       def supported_conversion_types
@@ -150,6 +150,13 @@ module Types
         return [] unless source_type && target_type
 
         source_type.unavailable_widgets_on_conversion(target_type, context[:resource_parent])
+      end
+
+      private
+
+      # @note Overridden in EE.
+      def current_user_can_create_items?
+        true
       end
     end
   end

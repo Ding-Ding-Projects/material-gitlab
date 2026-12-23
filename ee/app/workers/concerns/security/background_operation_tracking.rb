@@ -42,17 +42,20 @@ module Security
       return unless operation
       return unless operation_complete?(operation)
 
-      send_failure_notification(operation) if operation.failed_items > 0
-      Gitlab::BackgroundOperations::RedisStore.delete_operation(operation_id)
+      # The claim is destructive, so a crash before the enqueue below loses the only
+      # notification the user gets for this operation: the retry finds nothing left
+      # to finalize.
+      failed_items = Gitlab::BackgroundOperations::RedisStore.claim_for_finalization(operation_id)
+      return unless failed_items
+
+      send_failure_notification(operation, failed_items) if operation.failed_items > 0
     end
 
     def operation_complete?(operation)
       (operation.successful_items + operation.failed_items) >= operation.total_items
     end
 
-    def send_failure_notification(operation)
-      failed_items = Gitlab::BackgroundOperations::RedisStore.get_failed_items(operation.id)
-
+    def send_failure_notification(operation, failed_items)
       operation_data = {
         id: operation.id,
         operation_type: operation.operation_type,

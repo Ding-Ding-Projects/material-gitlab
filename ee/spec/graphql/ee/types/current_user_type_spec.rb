@@ -44,6 +44,14 @@ RSpec.describe Types::CurrentUserType, feature_category: :user_profile do
     end
   end
 
+  describe 'aiUserMemory field' do
+    subject { described_class.fields['aiUserMemory'] }
+
+    it 'accepts the api, read_api, and ai_workflows scopes' do
+      is_expected.to have_graphql_scopes(:api, :read_api, :ai_workflows)
+    end
+  end
+
   describe 'admin field' do
     subject { described_class.fields['admin'] }
 

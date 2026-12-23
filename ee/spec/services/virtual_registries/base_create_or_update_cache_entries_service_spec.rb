@@ -12,8 +12,8 @@ RSpec.describe VirtualRegistries::BaseCreateOrUpdateCacheEntriesService, feature
   subject(:service) { described_class.new(upstream: upstream, current_user: user, params: params) }
 
   describe '#entry_class' do
-    it 'raises NotImplementedError' do
-      expect { service.entry_class }.to raise_error(NotImplementedError, /must implement entry_class/)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { service.entry_class }.to raise_error(::Gitlab::AbstractMethodError, /must implement entry_class/)
     end
   end
 end

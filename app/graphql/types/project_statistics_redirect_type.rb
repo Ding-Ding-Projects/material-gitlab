@@ -5,6 +5,8 @@ module Types
   class ProjectStatisticsRedirectType < BaseObject
     graphql_name 'ProjectStatisticsRedirect'
 
+    authorize_granular_token parent_authorizes: :read_project
+
     def self.authorization_scopes
       super + [:ai_workflows]
     end

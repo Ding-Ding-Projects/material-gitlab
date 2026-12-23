@@ -9,10 +9,16 @@ module Gitlab
         project.latest_pipeline_with_reports_for_ref(ref, ::Ci::JobArtifact.of_report_type(:sbom))
       end
 
+      def initialize(project, pipeline, user = ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: false)
+        super(project, pipeline, user)
+        @self_and_project_descendants = self_and_project_descendants
+      end
+
       def report
         return empty_report if pipeline.blank?
 
-        components = PipelineComponents.new(pipeline: pipeline).fetch
+        components = PipelineComponents.new(pipeline: pipeline, user: user,
+          self_and_project_descendants: @self_and_project_descendants).fetch
         package_licenses = PackageLicenses.new(components: components, project: project).fetch
 
         ::Gitlab::Ci::Reports::LicenseScanning::Report.new.tap do |license_scanning_report|
@@ -43,13 +49,16 @@ module Gitlab
       def has_data?
         return false if pipeline.blank?
 
-        pipeline.has_reports?(::Ci::JobArtifact.of_report_type(:sbom))
+        sbom_reports = ::Ci::JobArtifact.of_report_type(:sbom)
+        return pipeline.has_self_or_descendant_reports?(sbom_reports) if @self_and_project_descendants
+
+        pipeline.has_reports?(sbom_reports)
       end
 
       def results_available?
         return false if pipeline.blank?
 
-        pipeline.complete_or_manual_and_has_reports?(::Ci::JobArtifact.of_report_type(:sbom))
+        pipeline.complete_or_manual? && has_data?
       end
 
       def latest_build_for_default_branch

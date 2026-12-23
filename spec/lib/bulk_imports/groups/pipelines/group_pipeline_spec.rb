@@ -36,18 +36,18 @@ RSpec.describe BulkImports::Groups::Pipelines::GroupPipeline, feature_category: 
       }
     end
 
-    subject { described_class.new(context) }
+    subject(:pipeline) { described_class.new(context) }
 
     before do
       allow_next_instance_of(BulkImports::Common::Extractors::GraphqlExtractor) do |extractor|
         allow(extractor).to receive(:extract).and_return(BulkImports::Pipeline::ExtractedData.new(data: group_data))
       end
 
-      allow(subject).to receive(:set_source_objects_counter)
+      allow(pipeline).to receive(:set_source_objects_counter)
     end
 
     it 'imports new group into destination group' do
-      subject.run
+      pipeline.run
 
       imported_group = Group.find_by_path(destination_slug)
 
@@ -64,15 +64,15 @@ RSpec.describe BulkImports::Groups::Pipelines::GroupPipeline, feature_category: 
     end
 
     it 'skips duplicates on pipeline rerun' do
-      expect { subject.run }.to change { Group.count }.by(1)
-      expect { subject.run }.not_to change { Group.count }
+      expect { pipeline.run }.to change { Group.count }.by(1)
+      expect { pipeline.run }.not_to change { Group.count }
     end
 
     it 'does not send an email to owner on group creation' do
       group_data['emails_disabled'] = false
       allow(Notify).to receive(:member_access_granted_email).and_call_original
 
-      subject.run
+      pipeline.run
 
       imported_group_owner = Group.find_by_path(destination_slug).all_owner_members.first
 

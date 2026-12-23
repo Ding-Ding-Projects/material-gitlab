@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 class ProjectRepository < ApplicationRecord
-  include EachBatch
   include Shardable
+  include ::Repositories::HasUuid
 
   enum :object_format, { sha1: 0, sha256: 1 }
 

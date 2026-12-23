@@ -3,11 +3,17 @@ import AddPanelDrawer from './add_panel_drawer.vue';
 
 export default {
   component: AddPanelDrawer,
-  title: 'ee/explore/analytics_dashboards/add_panel_drawer',
+  title: 'ee/explore/analytics_dashboards/components/add_panel_drawer',
 };
 
 const Template = (args, { argTypes }) => ({
   components: { AddPanelDrawer, GlButton },
+  // Running a query mounts an analytics dashboard panel, which needs these.
+  provide: {
+    namespaceFullPath: 'gitlab-org',
+    dataSourceClickhouse: false,
+    overviewCountsAggregationEnabled: true,
+  },
   props: Object.keys(argTypes),
   data() {
     return {

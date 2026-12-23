@@ -10,6 +10,9 @@ module WorkItems
         include ::WorkItems::ConfigurableStatus
 
         MAX_STATUSES_PER_NAMESPACE = 70
+        # Above the old limit of 70 on all rows, so no namespace loses capacity, plus headroom for retained
+        # statuses until they are reaped: https://gitlab.com/gitlab-org/gitlab/-/work_items/604158
+        MAX_TOTAL_STATUSES_PER_NAMESPACE = 110
         DISALLOWED_NAME_CHARS = /\A["'`]|["'`]\z|[\x00-\x1F\x7F]/
 
         enum :category, CATEGORIES
@@ -33,6 +36,22 @@ module WorkItems
             .order('work_item_custom_statuses.category ASC,
                     work_item_custom_lifecycle_statuses.position ASC,
                     work_item_custom_statuses.id ASC')
+        }
+
+        # Statuses in no lifecycle that are kept only because a mapping (expired or not) references
+        # them are invisible, so they don't count against MAX_STATUSES_PER_NAMESPACE. They still
+        # count against MAX_TOTAL_STATUSES_PER_NAMESPACE until they are reaped.
+        scope :counting_towards_namespace_limit, -> {
+          lifecycle_statuses = Statuses::Custom::LifecycleStatus.arel_table
+          mappings = Statuses::Custom::Mapping.arel_table
+
+          where_exists(
+            Statuses::Custom::LifecycleStatus.where(lifecycle_statuses[:status_id].eq(arel_table[:id]))
+          ).or(
+            where_not_exists(
+              Statuses::Custom::Mapping.where(mappings[:old_status_id].eq(arel_table[:id]))
+            )
+          )
         }
 
         scope :converted_from_system_defined, -> { where.not(converted_from_system_defined_status_identifier: nil) }
@@ -106,15 +125,37 @@ module WorkItems
             !used_in_mapping?(namespace)
         end
 
+        def used_in_lifecycle_other_than?(excluded_lifecycle_id = nil)
+          lifecycles.id_not_in(excluded_lifecycle_id).exists?
+        end
+
+        def used_as_mapping_target?(namespace)
+          Statuses::Custom::Mapping.exists?(namespace: namespace, new_status: self)
+        end
+
+        def shielded_by_open_mapping?(namespace)
+          Statuses::Custom::Mapping.exists?(namespace: namespace, old_status: self, valid_until: nil)
+        end
+
+        def used_in_mapping?(namespace)
+          Statuses::Custom::Mapping.exists?(namespace: namespace, old_status: self)
+        end
+
         private
 
         def validate_statuses_per_namespace_limit
           return unless namespace.present?
-          return unless Status.where(namespace_id: namespace.id).count >= MAX_STATUSES_PER_NAMESPACE
 
-          errors.add(:namespace,
-            format(_('can only have a maximum of %{limit} statuses.'), limit: MAX_STATUSES_PER_NAMESPACE)
-          )
+          statuses = Status.in_namespace(namespace)
+
+          if statuses.count >= MAX_TOTAL_STATUSES_PER_NAMESPACE
+            message = _('can only have a maximum of %{limit} statuses, including removed statuses still in use.')
+            errors.add(:namespace, format(message, limit: MAX_TOTAL_STATUSES_PER_NAMESPACE))
+          elsif statuses.counting_towards_namespace_limit.count >= MAX_STATUSES_PER_NAMESPACE
+            errors.add(:namespace,
+              format(_('can only have a maximum of %{limit} statuses.'), limit: MAX_STATUSES_PER_NAMESPACE)
+            )
+          end
         end
 
         def direct_usage_exists?(lifecycle)
@@ -142,10 +183,6 @@ module WorkItems
             .where(namespace: namespace)
             .where.not(lifecycle: lifecycle)
             .exists?
-        end
-
-        def used_in_mapping?(namespace)
-          Statuses::Custom::Mapping.exists?(namespace: namespace, old_status: self)
         end
       end
     end

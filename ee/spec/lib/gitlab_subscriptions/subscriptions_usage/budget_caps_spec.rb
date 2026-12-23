@@ -111,6 +111,19 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::BudgetCaps, feature_cate
     end
   end
 
+  describe '#daily_cap and #daily_cap_enabled' do
+    before do
+      allow(subscription_usage_client).to receive(:get_budget_caps).and_return(
+        { success: true, budgetControls: { subscription: { dailyCap: 5.0, dailyCapEnabled: true } } }
+      )
+    end
+
+    it 'returns the daily cap fields' do
+      expect(budget_caps.daily_cap).to eq(5.0)
+      expect(budget_caps.daily_cap_enabled).to be(true)
+    end
+  end
+
   describe '#user_overrides' do
     let(:overrides_response) do
       {
@@ -122,6 +135,8 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::BudgetCaps, feature_cate
                 entityId: user1.id.to_s,
                 cap: 150.0,
                 capEnabled: true,
+                dailyCap: 5.0,
+                dailyCapEnabled: true,
                 createdAt: '2026-04-01T12:00:00Z',
                 updatedAt: '2026-04-01T12:00:00Z'
               },
@@ -164,6 +179,13 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::BudgetCaps, feature_cate
       expect(result.last.cap).to eq(200.0)
     end
 
+    it 'includes the daily cap fields' do
+      result = budget_caps.user_overrides
+
+      expect(result.first).to have_attributes(daily_cap: 5.0, daily_cap_enabled: true)
+      expect(result.last).to have_attributes(daily_cap: nil, daily_cap_enabled: nil)
+    end
+
     it 'sets declarative_policy_subject on each override' do
       result = budget_caps.user_overrides
 
@@ -198,6 +220,16 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::BudgetCaps, feature_cate
           .and_return(overrides_response)
 
         budget_caps.user_overrides(first: 10, after: 'cursor123')
+      end
+
+      it 'caps first and last at the CustomersDot page size, which bounds the query cost' do
+        expect(subscription_usage_client).to receive(:get_budget_caps)
+          .with(entity_ids: nil, args: { first: 20 }).ordered.and_return(overrides_response)
+        expect(subscription_usage_client).to receive(:get_budget_caps)
+          .with(entity_ids: nil, args: { last: 20, before: 'cursor123' }).ordered.and_return(overrides_response)
+
+        budget_caps.user_overrides(first: 100)
+        budget_caps.user_overrides(last: 25, before: 'cursor123')
       end
     end
 
@@ -239,6 +271,230 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::BudgetCaps, feature_cate
         expect(result).to be_a(Gitlab::Graphql::ExternallyPaginatedArray)
         expect(result).to be_empty
       end
+    end
+  end
+
+  describe '#spend_profiles' do
+    let(:nodes) do
+      [
+        { id: '1', isDefault: true, name: 'Everyone', sharedCap: nil, sharedCapEnabled: false,
+          membersCount: nil, sharedCreditsUsed: 12.5 },
+        { id: '7', isDefault: false, name: 'Team A', sharedCap: 500.0, sharedCapEnabled: true,
+          membersCount: 3, sharedCreditsUsed: 0.0 }
+      ]
+    end
+
+    before do
+      allow(subscription_usage_client).to receive(:get_spend_profiles)
+        .and_return({ success: true, spendProfiles: nodes })
+    end
+
+    it 'returns the spend profiles in the CustomersDot order' do
+      expect(budget_caps.spend_profiles).to contain_exactly(
+        have_attributes(id: '1', name: 'Everyone', shared_cap: nil, shared_cap_enabled: false, is_default: true,
+          members_count: nil, shared_credits_used: 12.5, declarative_policy_subject: subscription_usage),
+        have_attributes(id: '7', name: 'Team A', shared_cap: 500.0, shared_cap_enabled: true, is_default: false,
+          members_count: 3, shared_credits_used: 0.0)
+      )
+      expect(budget_caps.spend_profiles.map(&:id)).to eq(%w[1 7])
+    end
+
+    context 'when CustomersDot budget controls are off' do
+      let(:nodes) { nil }
+
+      it 'returns nil' do
+        expect(budget_caps.spend_profiles).to be_nil
+      end
+    end
+  end
+
+  describe '#spend_profile' do
+    let(:node) do
+      { id: '7', isDefault: false, name: 'Team A', sharedCap: 500.0, sharedCapEnabled: true,
+        membersCount: 3, sharedCreditsUsed: 0.0 }
+    end
+
+    before do
+      allow(subscription_usage_client).to receive(:get_spend_profile).and_return({ success: true, spendProfile: node })
+    end
+
+    it 'fetches the spend profile with the ID' do
+      expect(budget_caps.spend_profile('7')).to have_attributes(
+        id: '7', name: 'Team A', members_count: 3, declarative_policy_subject: subscription_usage
+      )
+      expect(subscription_usage_client).to have_received(:get_spend_profile).with(id: '7', members_request: nil)
+    end
+
+    context 'with the members arguments' do
+      it 'fetches the members in the same request' do
+        budget_caps.spend_profile('7', members: { first: 50, user_ids: [user1.to_global_id] })
+
+        expect(subscription_usage_client).to have_received(:get_spend_profile)
+          .with(id: '7', members_request: { entity_ids: [user1.id.to_s], args: { first: 20 } })
+      end
+    end
+
+    context 'when no spend profile has the ID' do
+      let(:node) { nil }
+
+      it 'returns nil' do
+        expect(budget_caps.spend_profile('999')).to be_nil
+      end
+    end
+  end
+
+  describe '#spend_profile_members' do
+    let(:policy_subject) { subscription_usage }
+    let(:spend_profile) do
+      described_class::SpendProfile.new(
+        id: '7', is_default: false, budget_caps: budget_caps, declarative_policy_subject: policy_subject
+      )
+    end
+
+    let(:members) do
+      {
+        nodes: [{ entityId: user1.id.to_s }, { entityId: user2.id.to_s }],
+        pageInfo: { hasNextPage: true, hasPreviousPage: false, startCursor: 'a', endCursor: 'b' }
+      }
+    end
+
+    let(:node) { { id: '7', members: members } }
+
+    before do
+      allow(subscription_usage_client).to receive(:get_spend_profile).and_return({ success: true, spendProfile: node })
+    end
+
+    it 'returns a page of members' do
+      result = budget_caps.spend_profile_members(spend_profile)
+
+      expect(subscription_usage_client).to have_received(:get_spend_profile)
+        .with(id: '7', members_request: { entity_ids: nil, args: {} })
+      expect(result).to be_a(Gitlab::Graphql::ExternallyPaginatedArray)
+      expect(result).to contain_exactly(
+        have_attributes(entity_id: user1.id.to_s, declarative_policy_subject: subscription_usage),
+        have_attributes(entity_id: user2.id.to_s, declarative_policy_subject: subscription_usage)
+      )
+      expect(result).to have_attributes(
+        start_cursor: 'a', end_cursor: 'b', has_next_page: true, has_previous_page: false
+      )
+    end
+
+    it 'asks for the same members as `spend_profile`, so the client returns its cached response' do
+      budget_caps.spend_profile('7', members: { first: 50 })
+      budget_caps.spend_profile_members(spend_profile, first: 50)
+
+      expect(subscription_usage_client).to have_received(:get_spend_profile)
+        .with(id: '7', members_request: { entity_ids: nil, args: { first: 20 } }).twice
+    end
+
+    it 'filters by user IDs and passes the pagination arguments' do
+      budget_caps.spend_profile_members(spend_profile, user_ids: [user1.to_global_id], first: 5, after: 'a')
+
+      expect(subscription_usage_client).to have_received(:get_spend_profile)
+        .with(id: '7', members_request: { entity_ids: [user1.id.to_s], args: { first: 5, after: 'a' } })
+    end
+
+    it 'clamps the page size to the CustomersDot maximum' do
+      budget_caps.spend_profile_members(spend_profile, first: 100)
+      budget_caps.spend_profile_members(spend_profile, last: 50, before: 'b')
+
+      expect(subscription_usage_client).to have_received(:get_spend_profile)
+        .with(id: '7', members_request: { entity_ids: nil, args: { first: 20 } })
+      expect(subscription_usage_client).to have_received(:get_spend_profile)
+        .with(id: '7', members_request: { entity_ids: nil, args: { last: 20, before: 'b' } })
+    end
+
+    it 'does not filter for an empty list of user IDs' do
+      budget_caps.spend_profile_members(spend_profile, user_ids: [])
+
+      expect(subscription_usage_client).to have_received(:get_spend_profile)
+        .with(id: '7', members_request: { entity_ids: nil, args: {} })
+    end
+
+    context 'with an organization as the policy subject' do
+      let(:policy_subject) { build_stubbed(:organization) }
+
+      it 'gives the members the policy subject of the spend profile' do
+        expect(budget_caps.spend_profile_members(spend_profile).map(&:declarative_policy_subject))
+          .to all(eq(policy_subject))
+      end
+    end
+
+    context 'with the default spend profile' do
+      let(:spend_profile) do
+        described_class::SpendProfile.new(
+          id: '1', is_default: true, budget_caps: budget_caps, declarative_policy_subject: policy_subject
+        )
+      end
+
+      it 'returns an empty page without calling CustomersDot' do
+        expect(budget_caps.spend_profile_members(spend_profile)).to be_empty
+        expect(subscription_usage_client).not_to have_received(:get_spend_profile)
+      end
+    end
+
+    context 'when no spend profile has the ID' do
+      let(:node) { nil }
+
+      it 'returns an empty page' do
+        expect(budget_caps.spend_profile_members(spend_profile)).to be_empty
+      end
+    end
+
+    context 'when CustomersDot returns no members connection' do
+      let(:members) { nil }
+
+      it 'returns an empty page' do
+        expect(budget_caps.spend_profile_members(spend_profile)).to be_empty
+      end
+    end
+
+    context 'when the spend profile has no members' do
+      let(:members) { { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: true, endCursor: 'b' } } }
+
+      it 'returns an empty page with the CustomersDot cursors' do
+        expect(budget_caps.spend_profile_members(spend_profile)).to be_empty
+          .and have_attributes(end_cursor: 'b', has_previous_page: true)
+      end
+    end
+  end
+
+  describe described_class::SpendProfile do
+    let(:owner) { instance_double(GitlabSubscriptions::SubscriptionsUsage::BudgetCaps) }
+
+    describe '.from_cdot' do
+      it 'maps the CustomersDot fields' do
+        node = { id: '7', name: 'Team A', sharedCap: 500.0, sharedCapEnabled: true, isDefault: false,
+                 membersCount: 3, sharedCreditsUsed: 1.5 }
+
+        expect(described_class.from_cdot(node, budget_caps: owner,
+          declarative_policy_subject: subscription_usage))
+          .to have_attributes(
+            id: '7', name: 'Team A', shared_cap: 500.0, shared_cap_enabled: true, is_default: false,
+            members_count: 3, shared_credits_used: 1.5, budget_caps: owner,
+            declarative_policy_subject: subscription_usage
+          )
+      end
+    end
+
+    describe '#fetch_members' do
+      it 'asks BudgetCaps for the members of the spend profile' do
+        spend_profile = described_class.new(id: '7', budget_caps: owner)
+        page = Gitlab::Graphql::ExternallyPaginatedArray.new(nil, nil)
+        allow(owner).to receive(:spend_profile_members).and_return(page)
+
+        expect(spend_profile.fetch_members(first: 5)).to eq(page)
+        expect(owner).to have_received(:spend_profile_members).with(spend_profile, first: 5)
+      end
+    end
+  end
+
+  describe '#namespace' do
+    it 'delegates to subscription_usage' do
+      namespace = build_stubbed(:group)
+      allow(subscription_usage).to receive(:namespace).and_return(namespace)
+
+      expect(budget_caps.namespace).to eq(namespace)
     end
   end
 

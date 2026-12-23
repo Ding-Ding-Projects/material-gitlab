@@ -1,9 +1,11 @@
 import { GlBreadcrumb } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import AiCatalogBreadcrumbs from 'ee/ai/catalog/router/ai_catalog_breadcrumbs.vue';
+import { breadcrumbState } from 'ee/ai/catalog/router/breadcrumb_state';
 import {
   AI_CATALOG_INDEX_ROUTE,
   AI_CATALOG_AGENTS_ROUTE,
+  AI_CATALOG_AGENTS_SHOW_ROUTE,
   AI_CATALOG_AGENTS_EDIT_ROUTE,
   AI_CATALOG_AGENTS_NEW_ROUTE,
   AI_CATALOG_FLOWS_ROUTE,
@@ -12,6 +14,10 @@ import {
 
 describe('AiCatalogBreadcrumbs', () => {
   let wrapper;
+
+  afterEach(() => {
+    breadcrumbState.clearName();
+  });
 
   const mockExploreBreadcrumb = {
     text: 'Explore',
@@ -56,13 +62,12 @@ describe('AiCatalogBreadcrumbs', () => {
   });
 
   describe.each`
-    routeName                                    | expectedText                | matched                                                                                                                                                                                                                         | params
-    ${AI_CATALOG_INDEX_ROUTE}                    | ${'AI Catalog'}             | ${[]}                                                                                                                                                                                                                           | ${{}}
-    ${AI_CATALOG_AGENTS_ROUTE}                   | ${'Agents'}                 | ${[{ path: '/agents', meta: { text: 'Agents' } }]}                                                                                                                                                                              | ${{}}
-    ${AI_CATALOG_AGENTS_NEW_ROUTE}               | ${'New agent'}              | ${[{ path: '/agents', meta: { text: 'Agents' } }, { path: '/agents/new', meta: { text: 'New agent' } }]}                                                                                                                        | ${{}}
-    ${AI_CATALOG_AGENTS_EDIT_ROUTE}              | ${'Edit agent'}             | ${[{ path: '/agents', meta: { text: 'Agents' } }, { path: '/agents/:id/edit', meta: { text: 'Edit agent' } }]}                                                                                                                  | ${{ id: 4 }}
-    ${AI_CATALOG_FOUNDATIONAL_AGENTS_SHOW_ROUTE} | ${'security_analyst_agent'} | ${[{ path: '/foundational_agents', meta: { text: 'Agents', indexRoute: AI_CATALOG_AGENTS_ROUTE } }, { path: '/foundational_agents/:reference', meta: { useId: true, indexRoute: AI_CATALOG_FOUNDATIONAL_AGENTS_SHOW_ROUTE } }]} | ${{ reference: 'security_analyst_agent' }}
-    ${AI_CATALOG_FLOWS_ROUTE}                    | ${'Flows'}                  | ${[{ path: '/flows', meta: { text: 'Flows' } }]}                                                                                                                                                                                | ${{}}
+    routeName                       | expectedText    | matched                                                                                                        | params
+    ${AI_CATALOG_INDEX_ROUTE}       | ${'AI Catalog'} | ${[]}                                                                                                          | ${{}}
+    ${AI_CATALOG_AGENTS_ROUTE}      | ${'Agents'}     | ${[{ path: '/agents', meta: { text: 'Agents' } }]}                                                             | ${{}}
+    ${AI_CATALOG_AGENTS_NEW_ROUTE}  | ${'New agent'}  | ${[{ path: '/agents', meta: { text: 'Agents' } }, { path: '/agents/new', meta: { text: 'New agent' } }]}       | ${{}}
+    ${AI_CATALOG_AGENTS_EDIT_ROUTE} | ${'Edit agent'} | ${[{ path: '/agents', meta: { text: 'Agents' } }, { path: '/agents/:id/edit', meta: { text: 'Edit agent' } }]} | ${{ id: 4 }}
+    ${AI_CATALOG_FLOWS_ROUTE}       | ${'Flows'}      | ${[{ path: '/flows', meta: { text: 'Flows' } }]}                                                               | ${{}}
   `('breadcrumbs on $routeName', ({ expectedText, matched, routeName, params }) => {
     beforeEach(() => {
       createComponent({
@@ -98,13 +103,17 @@ describe('AiCatalogBreadcrumbs', () => {
       expect(getItemTexts()).toEqual(['Group', 'AI Catalog']);
     });
 
-    it('uses the full static breadcrumbs when includeNamespaceBreadcrumbs is injected', () => {
-      createComponent(
-        { matched: [], params: {} },
-        { props, provide: { includeNamespaceBreadcrumbs: true } },
-      );
+    describe('when includeNamespaceBreadcrumbs is injected', () => {
+      beforeEach(() => {
+        createComponent(
+          { matched: [], params: {} },
+          { props, provide: { includeNamespaceBreadcrumbs: true } },
+        );
+      });
 
-      expect(getItemTexts()).toEqual(['Group', 'Project', 'AI Catalog']);
+      it('uses the full static breadcrumbs', () => {
+        expect(getItemTexts()).toEqual(['Group', 'Project', 'AI Catalog']);
+      });
     });
   });
 
@@ -117,10 +126,165 @@ describe('AiCatalogBreadcrumbs', () => {
       expect(getRootCrumb().to).toEqual({ name: AI_CATALOG_INDEX_ROUTE });
     });
 
-    it('links to the injected rootRouteName when provided', () => {
-      createComponent({ matched: [], params: {} }, { provide: { rootRouteName: 'sessions' } });
+    it('is rendered by default', () => {
+      createComponent({ matched: [{ path: '/agents', meta: { text: 'Agents' } }], params: {} });
 
-      expect(getRootCrumb().to).toEqual({ name: 'sessions' });
+      expect(getBreadcrumbItems().map((item) => item.text)).toEqual([
+        'Explore',
+        'AI Catalog',
+        'Agents',
+      ]);
+    });
+
+    describe('when showCatalogRootCrumb is injected as false', () => {
+      beforeEach(() => {
+        createComponent(
+          { matched: [{ path: '/agents', meta: { text: 'Agents' } }], params: {} },
+          { provide: { showCatalogRootCrumb: false } },
+        );
+      });
+
+      it('is omitted', () => {
+        expect(getBreadcrumbItems().map((item) => item.text)).toEqual(['Explore', 'Agents']);
+      });
+    });
+  });
+
+  describe('item name breadcrumb', () => {
+    describe('on a foundational agent route', () => {
+      const foundationalAgentRoute = {
+        name: AI_CATALOG_FOUNDATIONAL_AGENTS_SHOW_ROUTE,
+        matched: [
+          {
+            path: '/foundational_agents/:reference',
+            meta: { useId: true, indexRoute: AI_CATALOG_FOUNDATIONAL_AGENTS_SHOW_ROUTE },
+          },
+        ],
+        params: { reference: 'support_assistant' },
+      };
+
+      describe('when no item name is set', () => {
+        beforeEach(() => {
+          createComponent(foundationalAgentRoute);
+        });
+
+        it('omits the item crumb', () => {
+          expect(getBreadcrumbItems().at(-1).text).toBe('AI Catalog');
+        });
+      });
+
+      describe('when the item name is set for the current reference', () => {
+        beforeEach(() => {
+          breadcrumbState.setName('support_assistant', 'Support Assistant');
+          createComponent(foundationalAgentRoute);
+        });
+
+        it('shows the item name', () => {
+          expect(getBreadcrumbItems().at(-1).text).toBe('Support Assistant');
+        });
+      });
+
+      describe('when the item name belongs to another reference', () => {
+        beforeEach(() => {
+          breadcrumbState.setName('security_analyst_agent', 'Security Analyst');
+          createComponent(foundationalAgentRoute);
+        });
+
+        it('omits the item crumb', () => {
+          expect(getBreadcrumbItems().at(-1).text).toBe('AI Catalog');
+        });
+      });
+    });
+
+    describe('on a custom item route', () => {
+      const customAgentRoute = {
+        name: AI_CATALOG_AGENTS_SHOW_ROUTE,
+        matched: [
+          { path: '/agents/:id', meta: { useId: true, indexRoute: AI_CATALOG_AGENTS_SHOW_ROUTE } },
+        ],
+        params: { id: '4' },
+      };
+
+      describe('when the item name is set for the current id', () => {
+        beforeEach(() => {
+          breadcrumbState.setName('4', 'My Agent');
+          createComponent(customAgentRoute);
+        });
+
+        it('shows the item name', () => {
+          expect(getBreadcrumbItems().at(-1).text).toBe('My Agent');
+        });
+      });
+
+      it('truncates a long item name', () => {
+        breadcrumbState.setName('4', 'a'.repeat(80));
+        createComponent(customAgentRoute);
+
+        expect(getBreadcrumbItems().at(-1).text).toBe(`${'a'.repeat(24)}…`);
+      });
+
+      describe('when no item name is set', () => {
+        beforeEach(() => {
+          createComponent(customAgentRoute);
+        });
+
+        it('omits the item crumb', () => {
+          expect(getBreadcrumbItems().at(-1).text).toBe('AI Catalog');
+        });
+      });
+
+      describe('when the item name belongs to another item', () => {
+        beforeEach(() => {
+          breadcrumbState.setName('7', 'Another Agent');
+          createComponent(customAgentRoute);
+        });
+
+        it('omits the item crumb', () => {
+          expect(getBreadcrumbItems().at(-1).text).toBe('AI Catalog');
+        });
+      });
+
+      it('never renders the route id, so no id flashes before the name loads', () => {
+        createComponent(customAgentRoute);
+
+        expect(getBreadcrumbItems().map((item) => item.text)).not.toContain('4');
+      });
+
+      it('keeps the nested crumb but omits the item until its name loads', () => {
+        createComponent({
+          name: AI_CATALOG_AGENTS_EDIT_ROUTE,
+          matched: [
+            { path: '/agents/:id', meta: { useId: true } },
+            { path: '/agents/:id/edit', meta: { text: 'Edit agent' } },
+          ],
+          params: { id: '4' },
+        });
+
+        expect(getBreadcrumbItems().map((item) => item.text)).toEqual([
+          'Explore',
+          'AI Catalog',
+          'Edit agent',
+        ]);
+      });
+
+      it('shows the item name on nested routes such as edit', () => {
+        breadcrumbState.setName('4', 'My Agent');
+        createComponent({
+          name: AI_CATALOG_AGENTS_EDIT_ROUTE,
+          matched: [
+            { path: '/agents/:id', meta: { useId: true } },
+            { path: '/agents/:id/edit', meta: { text: 'Edit agent' } },
+          ],
+          params: { id: '4' },
+        });
+
+        expect(getBreadcrumbItems().map((item) => item.text)).toEqual([
+          'Explore',
+          'AI Catalog',
+          'My Agent',
+          'Edit agent',
+        ]);
+      });
     });
   });
 });

@@ -8,9 +8,11 @@ module Ai
         include Gitlab::Utils::StrongMemoize
         include ConfigFiles::Constants
 
-        # This limits the directory levels we search through, which reduces the number of glob
-        # comparisons we need to make with `File.fnmatch?` (via `ConfigFiles::Base.matches?`).
+        # This limits the directory levels we search through. It is part of the regexp sent to Gitaly,
+        # so it limits which paths Gitaly returns.
         MAX_SEARCH_DEPTH = 2
+
+        UNSUPPORTED_GLOB_CHARACTERS = /[?\[\]{}\\]/
 
         def initialize(project)
           @project = project
@@ -34,10 +36,26 @@ module Ai
         attr_reader :project, :repository
 
         def worktree_paths
-          paths = repository.ls_files(default_branch)
-          paths.reject { |path| path.count('/') > MAX_SEARCH_DEPTH }
+          repository.search_files_by_regexp(
+            config_file_paths_regexp, default_branch, timeout: Gitlab::GitalyClient.medium_timeout
+          )
         end
         strong_memoize_attr :worktree_paths
+
+        # Lets Gitaly return only the paths that can match a config file class, instead of every path in the
+        # repository. Mirrors `ConfigFiles::Base.matches?` within MAX_SEARCH_DEPTH directory levels.
+        def config_file_paths_regexp
+          file_names = CONFIG_FILE_CLASSES.map { |klass| glob_to_regexp(klass.file_name_glob) }.uniq
+
+          "^([^/]+/){0,#{MAX_SEARCH_DEPTH}}(#{file_names.join('|')})$"
+        end
+
+        # Only `*` is translated, so fail loudly instead of silently missing files for other glob syntax.
+        def glob_to_regexp(glob)
+          raise ArgumentError, "Unsupported glob syntax in `#{glob}`" if glob.match?(UNSUPPORTED_GLOB_CHARACTERS)
+
+          RE2::Regexp.escape(glob).gsub('\*', '[^/]*')
+        end
 
         def default_branch
           project.default_branch

@@ -48,9 +48,11 @@ module Ai
           "AND members.source_type = 'Namespace'"
       ).where(
         accessible_entity: accessible_entity,
-        members: { user_id: user.id },
         ai_namespace_feature_access_rules: { root_namespace: namespace }
-      ).select(:id)
+      )
+        # Keep the user filter inside the merge: merge replaces an outer condition on members.user_id.
+        .merge(::Member.authorizable.for_users(user.id))
+        .select(:id)
 
       default_ids = where(
         accessible_entity: accessible_entity,

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Jenkins
 ---
 
@@ -166,7 +166,7 @@ GitLabが[コミットステータスAPI](../api/commits.md#commit-status)を介
 
 このイシューが発生するのは、Jenkinsが正しく設定されていないか、APIを介してステータスを報告する際にエラーが発生した場合です。
 
-このイシューを解決するには、次の手順に従います:
+この問題を解決するには:
 
 1. GitLab APIアクセスのために[Jenkinsサーバーを設定](#configure-the-jenkins-server)します。
 1. [Jenkinsプロジェクトを設定](#configure-the-jenkins-project)します。フリースタイルプロジェクトを作成する場合は、ビルド後の処理として「Publish build status to GitLab」を選択していることを確認します。

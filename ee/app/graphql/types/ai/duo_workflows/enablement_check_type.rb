@@ -7,6 +7,8 @@ module Types
         graphql_name 'DuoWorkflowEnablementCheck'
         description "Represents single Duo Agent Platform enablement check."
 
+        authorize_granular_token parent_authorizes: :read_project
+
         field :name, GraphQL::Types::String,
           null: false,
           description: 'Name of the status check.'

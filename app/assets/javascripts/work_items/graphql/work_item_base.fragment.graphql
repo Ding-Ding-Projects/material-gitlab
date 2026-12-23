@@ -18,11 +18,11 @@ fragment WorkItemBase on WorkItem {
   closedAt
   userDiscussionsCount
   webUrl
+  webPath
   reference(full: true)
   createNoteEmail
   movedToWorkItemUrl
   duplicatedToWorkItemUrl
-  showPlanUpgradePromotion
   project {
     id
   }
@@ -31,7 +31,6 @@ fragment WorkItemBase on WorkItem {
     fullPath
     name
     fullName
-    webUrl
   }
   author {
     ...Author

@@ -3,6 +3,7 @@ import Vue, { nextTick } from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
+import { useFakeRequestAnimationFrame } from 'helpers/fake_request_animation_frame';
 import createEventHub from '~/helpers/event_hub_factory';
 import discussionNavigation from '~/notes/mixins/discussion_navigation';
 import { globalAccessorPlugin } from '~/pinia/plugins';
@@ -10,6 +11,7 @@ import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useDiscussions } from '~/notes/store/discussions';
 import { getScrollingElement } from '~/lib/utils/panels';
+import { scrollPastCoveringElements } from '~/lib/utils/sticky';
 
 jest.mock('~/lib/utils/sticky');
 jest.mock('~/lib/utils/viewport', () => ({
@@ -27,7 +29,7 @@ const discussion = (id, index) => ({
   diff_file: { file_path: 'test.js' },
 });
 const mockDiscussionIds = [...'abcde'];
-const createDiscussions = () => mockDiscussionIds.map(discussion);
+const createDiscussions = () => mockDiscussionIds.map((id, index) => discussion(id, index));
 const createComponent = () => ({
   mixins: [discussionNavigation],
   render() {
@@ -38,6 +40,8 @@ const createComponent = () => ({
 Vue.use(PiniaVuePlugin);
 
 describe('Discussion navigation mixin', () => {
+  useFakeRequestAnimationFrame();
+
   let wrapper;
   let pinia;
 
@@ -46,6 +50,7 @@ describe('Discussion navigation mixin', () => {
     scrollHeight: 2000,
     scrollTop: 0,
     clientHeight: 768,
+    scrollBy: jest.fn(),
     ...overrides,
   });
 
@@ -73,7 +78,7 @@ describe('Discussion navigation mixin', () => {
     useLegacyDiffs();
     useDiscussions().discussions = createDiscussions();
     useNotes().setCurrentDiscussionId.mockReturnValue();
-    wrapper = shallowMount(createComponent(), { pinia });
+    wrapper = shallowMount(createComponent(), { global: { plugins: [pinia] } });
   });
 
   afterEach(() => {
@@ -97,11 +102,13 @@ describe('Discussion navigation mixin', () => {
       expect(useNotes().setCurrentDiscussionId).toHaveBeenCalledWith(null);
     });
 
-    it('triggers the jumpToNextDiscussion action when the previous store action succeeds', async () => {
-      vm.jumpToFirstUnresolvedDiscussion();
+    describe('when the previous store action succeeds', () => {
+      it('triggers the jumpToNextDiscussion action', async () => {
+        vm.jumpToFirstUnresolvedDiscussion();
 
-      await nextTick();
-      expect(vm.jumpToNextDiscussion).toHaveBeenCalled();
+        await nextTick();
+        expect(vm.jumpToNextDiscussion).toHaveBeenCalled();
+      });
     });
   });
 
@@ -170,7 +177,7 @@ describe('Discussion navigation mixin', () => {
       useLegacyDiffs();
       useDiscussions().discussions = createDiscussions();
       useNotes().setCurrentDiscussionId.mockReturnValue();
-      wrapper = shallowMount(createComponent(), { pinia });
+      wrapper = shallowMount(createComponent(), { global: { plugins: [pinia] } });
     };
 
     describe.each`
@@ -189,7 +196,7 @@ describe('Discussion navigation mixin', () => {
         setupRapidDiffs(positions, () => stickyEl);
         jest.spyOn(window, 'getComputedStyle').mockReturnValue({ position: cssPosition });
 
-        wrapper.vm[fn]();
+        await wrapper.vm[fn]();
         await nextTick();
 
         expect(useNotes().expandDiscussion).toHaveBeenCalledWith({ discussionId: expectedId });
@@ -245,9 +252,9 @@ describe('Discussion navigation mixin', () => {
       useLegacyDiffs();
       useDiscussions().discussions = createDiscussions();
       useNotes().setCurrentDiscussionId.mockReturnValue();
-      wrapper = shallowMount(createComponent(), { pinia });
+      wrapper = shallowMount(createComponent(), { global: { plugins: [pinia] } });
 
-      wrapper.vm.jumpToNextDiscussion();
+      await wrapper.vm.jumpToNextDiscussion();
       await nextTick();
 
       // c is inside closed <details>, should be skipped → navigates from a to e
@@ -292,11 +299,11 @@ describe('Discussion navigation mixin', () => {
       useLegacyDiffs();
       useDiscussions().discussions = createDiscussions();
       useNotes().setCurrentDiscussionId.mockReturnValue();
-      wrapper = shallowMount(createComponent(), { pinia });
+      wrapper = shallowMount(createComponent(), { global: { plugins: [pinia] } });
 
       // Legacy strategy: contentTop = 0, first resolvable (a) at y=100
       // visibleOffset = 100, isActive = false → returns a
-      wrapper.vm.jumpToNextDiscussion();
+      await wrapper.vm.jumpToNextDiscussion();
       await nextTick();
 
       expect(useNotes().expandDiscussion).toHaveBeenCalledWith({ discussionId: 'a' });
@@ -313,7 +320,9 @@ describe('Discussion navigation mixin', () => {
     const setDiscussionPositions = (positions) => {
       mockDiscussionIds.forEach((id, index) => {
         const el = findDiscussionEl(id);
-        jest.spyOn(el, 'getBoundingClientRect').mockReturnValue({ y: positions[index] });
+        jest
+          .spyOn(el, 'getBoundingClientRect')
+          .mockReturnValue({ y: positions[index], top: positions[index] });
         jest.spyOn(el, 'scrollIntoView').mockImplementation(() => {});
       });
     };
@@ -336,7 +345,7 @@ describe('Discussion navigation mixin', () => {
           window.mrTabs.currentAction = 'show';
           setDiscussionPositions(positions);
 
-          wrapper.vm[fn]();
+          await wrapper.vm[fn]();
 
           await nextTick();
         });
@@ -350,6 +359,44 @@ describe('Discussion navigation mixin', () => {
         it(`scrolls to discussion element with id "${expectedId}"`, () => {
           expect(findDiscussionEl(expectedId).scrollIntoView).toHaveBeenCalledWith(true);
         });
+      });
+    });
+
+    it('measures the current thread against the hit-tested sticky header, not contentTop()', async () => {
+      window.mrTabs.currentAction = 'show';
+
+      const stickyHeader = document.createElement('div');
+      jest.spyOn(stickyHeader, 'getBoundingClientRect').mockReturnValue({ bottom: 145 });
+      document.elementFromPoint = jest.fn(() => stickyHeader);
+      jest.spyOn(window, 'getComputedStyle').mockReturnValue({ position: 'sticky' });
+
+      // contentTop() resolves to 0 in jsdom. Against that fallback, 'a' (y=140) is the
+      // current thread and Next would return it. Against the sticky header's bottom
+      // (145) 'a' is above the line and skipped, so Next returns 'c' instead. Asserting
+      // 'c' proves the sticky-hit branch of getTopOffset() drives the offset.
+      setDiscussionPositions([140, 160, 200, 300, 400]);
+
+      await wrapper.vm.jumpToNextDiscussion();
+      await nextTick();
+
+      expect(useNotes().expandDiscussion).toHaveBeenCalledWith({ discussionId: 'c' });
+    });
+
+    describe('re-checking sticky coverage after the next frame', () => {
+      beforeEach(() => {
+        window.mrTabs.currentAction = 'show';
+      });
+
+      it('re-runs the covering-element correction once after a frame, in case a sticky header settles late', async () => {
+        setDiscussionPositions([120, 200, 300, 400, 500]);
+
+        await wrapper.vm.jumpToNextDiscussion();
+        await nextTick();
+
+        const target = findDiscussionEl('a');
+        expect(scrollPastCoveringElements).toHaveBeenCalledTimes(2);
+        expect(scrollPastCoveringElements).toHaveBeenNthCalledWith(1, target);
+        expect(scrollPastCoveringElements).toHaveBeenNthCalledWith(2, target);
       });
     });
   });

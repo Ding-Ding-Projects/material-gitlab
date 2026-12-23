@@ -1,11 +1,16 @@
 import { GlLink, GlToggle } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
-import * as urlUtils from '~/lib/utils/url_utility';
+import * as urlUtils from '@gitlab/frontend-utils';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import AdvancedEditorToggle from 'ee/security_orchestration/components/policy_editor/advanced_editor_toggle.vue';
+
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
+  refreshCurrentPage: jest.fn(),
+}));
 
 describe('AdvancedEditorToggle', () => {
   let wrapper;
@@ -61,7 +66,6 @@ describe('AdvancedEditorToggle', () => {
 
     it('saves advanced editor settings', async () => {
       createComponent();
-      jest.spyOn(urlUtils, 'refreshCurrentPage').mockImplementation(() => '');
 
       findToggle().vm.$emit('change', true);
       await waitForPromises();

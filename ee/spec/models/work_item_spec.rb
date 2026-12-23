@@ -30,6 +30,8 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
 
   it { is_expected.to have_many(:linked_duo_workflows).through(:duo_workflow_links).source(:workflow) }
 
+  it { is_expected.to have_many(:decisions).class_name('WorkItems::Decision').inverse_of(:work_item) }
+
   describe 'custom validations' do
     subject(:valid?) { work_item.valid? }
 
@@ -301,6 +303,55 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
     end
   end
 
+  describe '#work_item_type', :request_store do
+    context 'when the stored type id is a custom type outside the namespace scope' do
+      let_it_be(:other_group) { create(:group) }
+      let_it_be(:project) { create(:project, group: reusable_group) }
+      # Only non-converted custom types persist their own id; converted ones store the system-defined id.
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: other_group) }
+
+      let(:work_item) do
+        # Mirrors a project transferred to another top-level group: the row keeps the old custom type id.
+        create(:work_item, project: project).tap { |wi| wi.update_column(:work_item_type_id, custom_type.id) }
+      end
+
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: true)
+      end
+
+      it 'falls back to the type of the custom type base type' do
+        expect(work_item.work_item_type).to eq(build(:work_item_system_defined_type, :issue))
+      end
+
+      it 'still resolves widget definitions' do
+        expect(work_item.widget_definitions).to include(:description)
+      end
+
+      it 'does not change the stored type id' do
+        expect { work_item.work_item_type }.not_to change { work_item.reload.work_item_type_id }.from(custom_type.id)
+      end
+
+      context 'when the namespace has a custom type with the same name' do
+        let_it_be(:custom_type) { create(:work_item_custom_type, namespace: other_group, name: 'Feature') }
+        let_it_be(:same_name_type) { create(:work_item_custom_type, namespace: reusable_group, name: 'feature') }
+
+        it 'resolves to the same-named type' do
+          expect(work_item.work_item_type.id).to eq(same_name_type.id)
+        end
+
+        it 'resolves the fallback again when the stored type id changes' do
+          other_custom_type = create(:work_item_custom_type, namespace: other_group, name: 'Unmatched')
+
+          expect(work_item.work_item_type.id).to eq(same_name_type.id)
+
+          work_item.work_item_type_id = other_custom_type.id
+
+          expect(work_item.work_item_type).to eq(build(:work_item_system_defined_type, :issue))
+        end
+      end
+    end
+  end
+
   describe '#widgets' do
     subject(:widgets) { build(:work_item).widgets }
 
@@ -479,7 +530,7 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
         end
 
         context 'when work item supports health_status' do
-          where(:work_item_type) { [:issue, :objective, :key_result] }
+          where(:work_item_type) { [:issue, :objective, :key_result, :test_case] }
 
           with_them do
             it 'returns an instance of the health status widget' do
@@ -489,7 +540,7 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
         end
 
         context 'when work item does not support health status' do
-          where(:work_item_type) { [:test_case, :requirement] }
+          where(:work_item_type) { [:requirement] }
 
           with_them do
             it 'omits an instance of the health status widget' do
@@ -579,6 +630,49 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
 
         expect(parent_work_item.average_progress_of_children).to eq(26)
       end
+    end
+  end
+
+  describe '#ai_planning_enabled?' do
+    let_it_be_with_reload(:work_item) { create(:work_item, project: reusable_project) }
+
+    it 'returns false when the work item has no agent plan' do
+      expect(work_item.ai_planning_enabled?).to be(false)
+    end
+
+    it 'returns the value of the agent plan', :aggregate_failures do
+      agent_plan = create(:work_item_agent_plan, work_item: work_item)
+
+      expect(work_item.reload.ai_planning_enabled?).to be(false)
+
+      agent_plan.update!(ai_planning_enabled: true)
+
+      expect(work_item.reload.ai_planning_enabled?).to be(true)
+    end
+  end
+
+  describe '#moved_in_database?' do
+    let_it_be(:work_item) { create(:work_item, project: reusable_project) }
+
+    it 'returns false when the work item has not moved' do
+      expect(work_item.moved_in_database?).to be(false)
+    end
+
+    it 'sees a move made after the work item was loaded', :aggregate_failures do
+      described_class.where(id: work_item.id).update_all(moved_to_id: create(:work_item, project: reusable_project).id)
+
+      expect(work_item).not_to be_moved
+      expect(work_item.moved_in_database?).to be(true)
+    end
+
+    it 'reads the primary' do
+      lb_session = ::Gitlab::Database::LoadBalancing::SessionMap.current(described_class.load_balancer)
+      allow(::Gitlab::Database::LoadBalancing::SessionMap).to receive(:current).and_call_original
+      allow(::Gitlab::Database::LoadBalancing::SessionMap)
+        .to receive(:current).with(described_class.load_balancer).and_return(lb_session)
+      expect(lb_session).to receive(:use_primary).and_call_original
+
+      work_item.moved_in_database?
     end
   end
 
@@ -677,6 +771,16 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
     it { is_expected.to contain_exactly(parent_work_item, work_item_without_parent) }
   end
 
+  describe '.iid_after' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:first_work_item) { create(:work_item, project: project) }
+    let_it_be(:second_work_item) { create(:work_item, project: project) }
+
+    subject { described_class.in_namespaces(project.project_namespace).iid_after(first_work_item.iid) }
+
+    it { is_expected.to contain_exactly(second_work_item) }
+  end
+
   describe '.with_assignees' do
     let_it_be(:user) { create(:user) }
     let_it_be(:with_assignee) { create(:work_item, project: reusable_project) }
@@ -724,6 +828,17 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
 
   # rubocop:disable RSpec/MultipleMemoizedHelpers -- Extra helpers are required for checking all scenarios
   describe 'status scopes' do
+    # @note Writes through a fresh instance so the shared `lifecycle` keeps its persisted attributes. Its reload
+    #   runs after a context's `let_it_be` blocks have read it, and a reload does not clear the destroyed flag,
+    #   which makes later `update!` calls fail validation.
+    def update_lifecycle!(**attributes)
+      lifecycle.class.find(lifecycle.id).update!(**attributes)
+    end
+
+    def destroy_lifecycle!
+      lifecycle.class.find(lifecycle.id).destroy!
+    end
+
     let_it_be(:reusable_group_2) { create(:group) }
     let_it_be(:project) { create(:project, group: reusable_group) }
     let_it_be(:project_2) { create(:project, group: reusable_group_2) }
@@ -860,6 +975,24 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
           is_expected.to contain_exactly(wi_custom_todo, wi_system_defined_todo, wi_default_open)
         end
 
+        context 'when the lifecycle default open status is a different custom status' do
+          # Captured before the default changes below, so the filtered status stays the converted one.
+          let!(:status) { lifecycle.default_open_status }
+
+          subject do
+            described_class.with_status(status, mapping, status_roles: status_roles, namespace: reusable_group)
+          end
+
+          before do
+            stub_feature_flags(work_item_status_single_column_filter: false)
+            update_lifecycle!(default_open_status: create(:work_item_custom_status, :triage, namespace: reusable_group))
+          end
+
+          it 'does not return items without a current_status' do
+            is_expected.to contain_exactly(wi_custom_todo, wi_system_defined_todo)
+          end
+        end
+
         context 'when status does not have converted_from_system_defined_status_identifier set' do
           before do
             status.update!(converted_from_system_defined_status_identifier: nil)
@@ -942,6 +1075,65 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
 
         it 'returns items with matching current_status' do
           is_expected.to contain_exactly(wi_custom)
+        end
+      end
+
+      context 'when the single column filter is enabled for the namespace' do
+        let(:status) { lifecycle.default_open_status }
+        let(:status_roles) { [{ role: :open, work_item_type_id: issue_work_item_type.id }] }
+
+        subject { described_class.with_status(status, mapping, status_roles: status_roles, namespace: reusable_group) }
+
+        it 'returns only items whose row points at the status' do
+          is_expected.to contain_exactly(wi_custom_todo)
+        end
+
+        context 'with an epic that has no row' do
+          let_it_be(:epic_without_row) { create(:work_item, :epic, namespace: reusable_group) }
+
+          it 'drops the missing-row branch because epics are backfilled' do
+            is_expected.to contain_exactly(wi_custom_todo)
+          end
+        end
+
+        context 'with an item of a type that is not backfilled and has no row' do
+          let_it_be(:test_case_without_row) { create(:work_item, :test_case, project: reusable_project) }
+
+          it 'does not add a missing-row branch for it' do
+            is_expected.to contain_exactly(wi_custom_todo)
+          end
+
+          context 'with a status role for that type' do
+            let(:test_case_type_id) { build(:work_item_system_defined_type, :test_case).id }
+            let(:status_roles) { [{ role: :open, work_item_type_id: test_case_type_id }] }
+
+            it 'still does not add a missing-row branch for it' do
+              is_expected.to contain_exactly(wi_custom_todo)
+            end
+          end
+        end
+
+        context 'with a mapping from a removed open status' do
+          let(:mapping) do
+            create(:work_item_custom_status_mapping,
+              namespace: reusable_group, work_item_type: issue_work_item_type,
+              old_status: custom_status, new_status: status,
+              valid_from: nil, valid_until: nil)
+          end
+
+          it 'does not add the missing-row branch back' do
+            is_expected.to contain_exactly(wi_custom_todo)
+          end
+        end
+
+        context 'when the flag is disabled for the namespace' do
+          before do
+            stub_feature_flags(work_item_status_single_column_filter: false)
+          end
+
+          it 'keeps the legacy and missing-row branches' do
+            is_expected.to contain_exactly(wi_custom_todo, wi_system_defined_todo, wi_default_open)
+          end
         end
       end
 
@@ -1061,16 +1253,15 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
           end
         end
 
-        context 'with old status role' do
+        context 'with a mapping from a status outside the lifecycle' do
           let!(:custom_mapping) do
             create(:work_item_custom_status_mapping,
               namespace: reusable_group, work_item_type: issue_work_item_type,
-              old_status: old_status, old_status_role: old_status_role,
-              new_status: target_status,
+              old_status: old_status, new_status: target_status,
               valid_from: nil, valid_until: 1.day.ago)
           end
 
-          context 'when set to open' do
+          context 'when the old status is open' do
             let!(:old_status) do
               create(:work_item_custom_status,
                 :without_conversion_mapping,
@@ -1079,14 +1270,13 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
             end
 
             let(:target_status) { custom_status }
-            let(:old_status_role) { :open }
 
-            it 'returns items with matching current_status' do
-              is_expected.to contain_exactly(wi_other_custom, wi_default_open)
+            it 'returns only items with matching current_status' do
+              is_expected.to contain_exactly(wi_other_custom)
             end
           end
 
-          context 'when set to closed' do
+          context 'when the old status is closed' do
             let!(:old_status) do
               create(:work_item_custom_status,
                 :closed,
@@ -1104,15 +1294,14 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
               )
             end
 
-            let(:old_status_role) { :closed }
             let(:status) { target_status }
 
-            it 'returns items with matching current_status' do
-              is_expected.to contain_exactly(wi_default_closed)
+            it 'does not return items without a current_status' do
+              is_expected.to be_empty
             end
           end
 
-          context 'when set to duplicate' do
+          context 'when the old status is a duplicate status' do
             let!(:old_status) do
               create(:work_item_custom_status,
                 :duplicate,
@@ -1130,11 +1319,10 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
               )
             end
 
-            let(:old_status_role) { :duplicate }
             let(:status) { target_status }
 
-            it 'returns items with matching current_status' do
-              is_expected.to contain_exactly(wi_default_duplicated)
+            it 'does not return items without a current_status' do
+              is_expected.to be_empty
             end
           end
         end
@@ -1151,6 +1339,72 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
 
         it 'returns items with matching current_status or open items' do
           is_expected.to contain_exactly(wi_system_defined_todo, wi_default_open)
+        end
+
+        context 'with an open epic that has no status record' do
+          let_it_be(:epic) { create(:work_item, :epic, namespace: reusable_group, created_at: 2.days.ago) }
+
+          # Epic status support is behind a root-namespace-scoped feature flag, so the
+          # scope only matches epics when given a namespace to evaluate the flag against.
+          it 'does not return the epic without a namespace' do
+            is_expected.to contain_exactly(wi_system_defined_todo, wi_default_open)
+          end
+
+          context 'with a namespace' do
+            subject { described_class.with_system_defined_status(status, mapping, namespace: namespace) }
+
+            let(:namespace) { reusable_group }
+
+            it 'returns the epic' do
+              is_expected.to contain_exactly(wi_system_defined_todo, wi_default_open, epic)
+            end
+
+            context 'when the custom lifecycle default open status is not converted from the status' do
+              before do
+                update_lifecycle!(
+                  default_open_status: create(:work_item_custom_status, :triage, namespace: reusable_group)
+                )
+              end
+
+              it 'does not return items without a current_status' do
+                is_expected.to contain_exactly(wi_system_defined_todo)
+              end
+            end
+
+            context 'when the namespace is a descendant of the root namespace' do
+              let_it_be(:subgroup) { create(:group, parent: reusable_group) }
+
+              let(:namespace) { subgroup }
+
+              before do
+                stub_feature_flags(work_item_status_for_epics: reusable_group)
+              end
+
+              it 'returns the epic' do
+                is_expected.to contain_exactly(wi_system_defined_todo, wi_default_open, epic)
+              end
+            end
+
+            context 'when the epic status flag is disabled' do
+              before do
+                stub_feature_flags(work_item_status_for_epics: false)
+              end
+
+              it 'does not return the epic' do
+                is_expected.to contain_exactly(wi_system_defined_todo, wi_default_open)
+              end
+            end
+
+            context 'when the epic status flag is enabled for another namespace only' do
+              before do
+                stub_feature_flags(work_item_status_for_epics: reusable_group_2)
+              end
+
+              it 'does not return the epic' do
+                is_expected.to contain_exactly(wi_system_defined_todo, wi_default_open)
+              end
+            end
+          end
         end
       end
 
@@ -1227,6 +1481,12 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
       end
     end
 
+    describe '.base_types_defaulting_to' do
+      it 'returns no types for a status that is not a lifecycle default' do
+        expect(described_class.base_types_defaulting_to(system_defined_wont_do_status, reusable_group)).to be_empty
+      end
+    end
+
     describe '.without_current_status' do
       it 'returns items that do not have an associated current_status' do
         expect(described_class.without_current_status).to contain_exactly(
@@ -1265,6 +1525,32 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
             wi_system_defined_in_progress, wi_converted_in_progress
           )
         end
+
+        context 'with an open epic that has no status record' do
+          let_it_be(:epic) { create(:work_item, :epic, namespace: reusable_group) }
+
+          it 'does not exclude the epic without a namespace' do
+            is_expected.to include(epic)
+          end
+
+          context 'with a namespace' do
+            subject { described_class.not_in_statuses(statuses, namespace: reusable_group) }
+
+            it 'excludes the epic' do
+              is_expected.not_to include(epic)
+            end
+
+            context 'when the epic status flag is disabled' do
+              before do
+                stub_feature_flags(work_item_status_for_epics: false)
+              end
+
+              it 'does not exclude the epic' do
+                is_expected.to include(epic)
+              end
+            end
+          end
+        end
       end
 
       context 'with custom statuses' do
@@ -1290,6 +1576,33 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
             is_expected.not_to include(wi_custom)
           end
         end
+
+        context 'with a status that is the lifecycle default for items without a status record' do
+          let_it_be(:new_status) do
+            create(:work_item_custom_status, :triage, name: 'New', namespace: reusable_group, lifecycles: [lifecycle])
+          end
+
+          let(:statuses) { [new_status] }
+
+          before do
+            # With the flag on, issue rows count as backfilled and record-less items are not matched.
+            stub_feature_flags(work_item_status_single_column_filter: false)
+            update_lifecycle!(default_open_status: new_status)
+          end
+
+          it 'does not exclude the items without a status record without a namespace' do
+            is_expected.to include(wi_default_open)
+          end
+
+          context 'with a namespace' do
+            subject { described_class.not_in_statuses(statuses, namespace: reusable_group) }
+
+            it 'excludes the open items without a status record' do
+              is_expected.not_to include(wi_default_open)
+              is_expected.to include(wi_default_closed, wi_default_duplicated, wi_no_status, wi_custom_todo)
+            end
+          end
+        end
       end
     end
 
@@ -1298,7 +1611,7 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
 
       context 'with system-defined statuses' do
         before do
-          lifecycle.destroy!
+          destroy_lifecycle!
         end
 
         context 'with explicitly set statuses' do
@@ -1395,6 +1708,64 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
               wi_custom_done,
               wi_custom_duplicated
             ])
+          end
+        end
+
+        context 'when the lifecycle defaults differ from the converted system-defined defaults' do
+          let(:work_items) do
+            [
+              wi_custom, wi_custom_todo, wi_converted_in_progress, wi_custom_done,
+              wi_default_open, wi_default_closed, wi_default_duplicated
+            ]
+          end
+
+          before do
+            update_lifecycle!(
+              default_open_status: create(:work_item_custom_status, :triage, name: 'Sort new',
+                namespace: reusable_group),
+              default_closed_status: create(:work_item_custom_status, :duplicate, name: 'Sort rejected',
+                namespace: reusable_group, converted_from_system_defined_status_identifier: nil),
+              default_duplicate_status: create(:work_item_custom_status, :closed, name: 'Sort resolved',
+                namespace: reusable_group, converted_from_system_defined_status_identifier: nil)
+            )
+          end
+
+          it 'sorts items without a status record as the current lifecycle defaults' do
+            expect(result).to eq([
+              wi_default_open,
+              wi_custom,
+              wi_custom_todo,
+              wi_converted_in_progress,
+              wi_custom_done,
+              wi_default_duplicated,
+              wi_default_closed
+            ])
+          end
+        end
+
+        context 'when another type and another root namespace use other lifecycle defaults' do
+          let_it_be(:wi_task_default_open) { create(:work_item, :task, project: project) }
+          let_it_be(:wi_default_open_2) { create(:work_item, project: project_2) }
+
+          let(:work_items) { [wi_task_default_open, wi_default_open_2, wi_default_open] }
+
+          before do
+            update_lifecycle!(default_open_status: create(:work_item_custom_status, :triage, namespace: reusable_group))
+
+            task_lifecycle = create(:work_item_custom_lifecycle, namespace: reusable_group,
+              default_open_status: create(:work_item_custom_status, :in_progress, namespace: reusable_group,
+                converted_from_system_defined_status_identifier: nil),
+              default_closed_status: create(:work_item_custom_status, :closed, namespace: reusable_group,
+                converted_from_system_defined_status_identifier: nil),
+              default_duplicate_status: create(:work_item_custom_status, :duplicate, namespace: reusable_group,
+                converted_from_system_defined_status_identifier: nil))
+
+            build(:work_item_type_custom_lifecycle, namespace: reusable_group, lifecycle: task_lifecycle,
+              work_item_type: build(:work_item_system_defined_type, :task)).save!(validate: false)
+          end
+
+          it 'sorts items without a status record by the lifecycle of their own type and root namespace' do
+            expect(result).to eq([wi_default_open, wi_default_open_2, wi_task_default_open])
           end
         end
       end
@@ -1519,7 +1890,7 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
 
       context 'with system-defined statuses' do
         before do
-          lifecycle.destroy!
+          destroy_lifecycle!
         end
 
         context 'with explicitly set statuses' do
@@ -1633,6 +2004,21 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
               wi_custom_todo
             ])
           end
+        end
+      end
+
+      context 'when the lifecycle default closed status differs from the converted system-defined default' do
+        let(:work_items) { [wi_custom_done, wi_default_closed] }
+
+        before do
+          update_lifecycle!(
+            default_closed_status: create(:work_item_custom_status, :duplicate, name: 'Sort rejected',
+              namespace: reusable_group, converted_from_system_defined_status_identifier: nil)
+          )
+        end
+
+        it 'sorts items without a status record as the current lifecycle default' do
+          expect(result).to eq([wi_default_closed, wi_custom_done])
         end
       end
 
@@ -1802,6 +2188,47 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
         expect(task_work_item).to be_valid
         expect(task_work_item.errors[:work_item_type_id]).to be_empty
       end
+    end
+  end
+
+  describe '#hierarchy_errors_for_move_to', :request_store do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:source_project) { create(:project, group: group) }
+    let_it_be(:destination_project) { create(:project, group: group) }
+    let_it_be(:non_converted_custom_type) { create(:work_item_custom_type, namespace: group) }
+    let_it_be(:converted_from_issue) { create(:work_item_custom_type, :converted_from_issue, namespace: group) }
+    let_it_be(:converted_from_task) { create(:work_item_custom_type, :converted_from_task, namespace: group) }
+    let(:issue_work_item) { create(:work_item, :issue, project: source_project) }
+    let(:task_work_item) { create(:work_item, :task, project: source_project) }
+    let(:target_namespace) { destination_project.project_namespace }
+
+    before do
+      stub_saas_features(namespace_scoped_work_item_types: true)
+      create(:parent_link, work_item_parent: issue_work_item, work_item: task_work_item)
+    end
+
+    it 'allows a non-converted custom type' do
+      expect(issue_work_item.hierarchy_errors_for_move_to(
+        target_namespace: target_namespace, target_type: non_converted_custom_type
+      )).to be_empty
+    end
+
+    it 'allows a custom type converted from Issue' do
+      expect(issue_work_item.hierarchy_errors_for_move_to(
+        target_namespace: target_namespace, target_type: converted_from_issue
+      )).to be_empty
+    end
+
+    it 'rejects a custom type converted from Task without changing the source', :aggregate_failures do
+      source_type_id = issue_work_item.work_item_type_id
+      validation_message = format(
+        _('cannot be changed to %{new_type} with these child item types.'), new_type: converted_from_task.name
+      )
+
+      expect(issue_work_item.hierarchy_errors_for_move_to(
+        target_namespace: target_namespace, target_type: converted_from_task
+      )).to include(a_string_including(validation_message))
+      expect(issue_work_item.reload.work_item_type_id).to eq(source_type_id)
     end
   end
 
@@ -2014,6 +2441,20 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
         expect(emoji_4.reload).to be_persisted
       end
     end
+
+    context 'and work item is blocked by another work item' do
+      let_it_be_with_reload(:blocking_work_item) { create(:work_item, project: reusable_project) }
+      let_it_be_with_refind(:work_item) { create(:work_item, project: reusable_project) }
+
+      before_all do
+        create(:work_item_link, source: blocking_work_item, target: work_item,
+          link_type: WorkItems::RelatedWorkItemLink::TYPE_BLOCKS)
+      end
+
+      it 'refreshes the blocking issues count of the blocking work item' do
+        expect { work_item.destroy! }.to change { blocking_work_item.reload.blocking_issues_count }.from(1).to(0)
+      end
+    end
   end
 
   context 'with subscriptions' do
@@ -2081,6 +2522,20 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
         it 'returns the current status' do
           expect(status_with_fallback.class).to eq(WorkItems::Statuses::SystemDefined::Status)
           expect(status_with_fallback.id).to eq(lifecycle.default_open_status_id)
+        end
+
+        context 'when the namespace cannot use work item statuses' do
+          before do
+            stub_licensed_features(work_item_status: false)
+          end
+
+          it 'returns nil' do
+            expect(status_with_fallback).to be_nil
+          end
+
+          it 'still returns the stored status from current_status_with_fallback' do
+            expect(work_item.current_status_with_fallback.status.id).to eq(lifecycle.default_open_status_id)
+          end
         end
       end
 
@@ -2270,8 +2725,8 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
             )
           end
 
-          it 'returns the mapped status' do
-            expect(status_with_fallback).to eq(new_custom_status)
+          it 'returns the default status without applying the mapping' do
+            expect(status_with_fallback).to eq(old_custom_status)
           end
         end
       end
@@ -2351,6 +2806,35 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
     end
   end
 
+  describe '#supports_parent?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:base_type, :resource_parent_type, :license, :licensed, :expected) do
+      :issue  | :project | :epics    | true  | true
+      :issue  | :project | :epics    | false | false
+      :ticket | :project | :epics    | true  | true
+      :ticket | :project | :epics    | false | false
+      :epic   | :group   | :subepics | true  | true
+      :epic   | :group   | :subepics | false | false
+      :task   | :project | :epics    | false | true
+      :task   | :project | :epics    | true  | true
+    end
+
+    with_them do
+      before do
+        stub_licensed_features(license => licensed)
+      end
+
+      it 'checks the license for the allowed parent types' do
+        resource_parent_attrs =
+          resource_parent_type == :project ? { project: reusable_project } : { namespace: reusable_group }
+        work_item = build(:work_item, base_type, **resource_parent_attrs)
+
+        expect(work_item.supports_parent?).to be(expected)
+      end
+    end
+  end
+
   describe '#supports_assignee?' do
     EE::WorkItems::TypesFramework::SystemDefined::Type::BASE_TYPES.pluck(:base_type).each do |base_type|
       specify do
@@ -2373,6 +2857,120 @@ RSpec.describe WorkItem, :elastic_helpers, feature_category: :team_planning do
         supports_time_tracking = widgets.include?('time_tracking')
 
         expect(work_item.supports_time_tracking?).to eq(supports_time_tracking)
+      end
+    end
+  end
+
+  describe '#supports_status?' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+
+    before do
+      stub_licensed_features(work_item_status: true, epics: true)
+    end
+
+    context 'with an issue' do
+      let(:work_item) { create(:work_item, :issue, project: project) }
+
+      it { expect(work_item.supports_status?).to be(true) }
+
+      it 'is unaffected by the epic status flag' do
+        stub_feature_flags(work_item_status_for_epics: false)
+
+        expect(work_item.supports_status?).to be(true)
+      end
+    end
+
+    context 'with an incident' do
+      let(:work_item) { create(:work_item, :incident, project: project) }
+
+      # Non-flag-gated Issue-backed types keep the license-only behavior, even
+      # when their type does not define the status widget.
+      it { expect(work_item.supports_status?).to be(true) }
+    end
+
+    context 'with an epic' do
+      let(:work_item) { create(:work_item, :epic, namespace: group) }
+
+      it 'is true when the epic status flag is enabled' do
+        expect(work_item.supports_status?).to be(true)
+      end
+
+      it 'is false when the epic status flag is disabled' do
+        stub_feature_flags(work_item_status_for_epics: false)
+
+        expect(work_item.supports_status?).to be(false)
+      end
+    end
+
+    context 'without a resource parent' do
+      let(:work_item) { build(:work_item, :issue, project: nil, namespace: nil, author: build(:user)) }
+
+      it { expect(work_item.supports_status?).to be(false) }
+    end
+
+    context 'when only the project is licensed through the legacy open source license',
+      :saas_gitlab_com_subscriptions do
+      let_it_be(:public_group) { create(:group, :public) }
+      let_it_be(:public_project) { create(:project, :public, group: public_group) }
+      let(:work_item) { create(:work_item, :issue, project: public_project) }
+
+      before do
+        stub_application_setting(check_namespace_plan: true)
+        create(:gitlab_subscription, :free, namespace: public_group)
+        public_project.project_setting.update!(legacy_open_source_license_available: true)
+      end
+
+      it 'is false and hides the status', :aggregate_failures do
+        expect(public_project.licensed_feature_available?(:work_item_status)).to be(true)
+        expect(work_item.supports_status?).to be(false)
+        expect(work_item.status_with_fallback).to be_nil
+      end
+    end
+  end
+
+  describe '.not_in_statuses with the single column filter on' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:column_status) { create(:work_item_custom_status, :without_conversion_mapping, namespace: group) }
+    let_it_be(:lifecycle) do
+      create(:work_item_custom_lifecycle, namespace: group).tap do |lifecycle|
+        create(:work_item_custom_lifecycle_status, lifecycle: lifecycle, status: column_status)
+        %i[issue task].each do |type|
+          # Skip validations to avoid the license check, which can't be stubbed in let_it_be.
+          build(:work_item_type_custom_lifecycle, namespace: group, lifecycle: lifecycle,
+            work_item_type: build(:work_item_system_defined_type, type)).save!(validate: false)
+        end
+      end
+    end
+
+    let_it_be(:issue_in_column) { create_with_status(:issue) }
+    let_it_be(:task_in_column) { create_with_status(:task) }
+
+    subject(:open_list) { described_class.where(project: project).not_in_statuses([column_status], namespace: group) }
+
+    before do
+      stub_licensed_features(work_item_status: true)
+      stub_const('WorkItems::Statuses::RowBackfill::BACKFILLED_BASE_TYPES', %w[issue].freeze)
+    end
+
+    it 'only excludes backfilled types, which are the ones their status column shows' do
+      expect(open_list).to contain_exactly(task_in_column)
+    end
+
+    context 'when the single column filter is disabled' do
+      before do
+        stub_feature_flags(work_item_status_single_column_filter: false)
+      end
+
+      it 'excludes every type in the status column' do
+        expect(open_list).to be_empty
+      end
+    end
+
+    def create_with_status(type)
+      create(:work_item, type, project: project).tap do |work_item|
+        create(:work_item_current_status, :custom, work_item: work_item, custom_status: column_status)
       end
     end
   end

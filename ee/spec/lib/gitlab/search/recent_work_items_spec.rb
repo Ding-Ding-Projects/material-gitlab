@@ -63,5 +63,35 @@ RSpec.describe ::Gitlab::Search::RecentWorkItems, feature_category: :global_sear
         expect(results).to contain_exactly(project_work_item)
       end
     end
+
+    describe 'synced epic work item with external authorization enabled',
+      :clean_gitlab_redis_shared_state, :request_store do
+      include ExternalAuthorizationServiceHelpers
+
+      let_it_be(:epic) { create(:epic, :with_synced_work_item, group: group) }
+      let_it_be(:epic_work_item) { epic.work_item }
+      let_it_be(:other_epics) { create_list(:epic, 2, :with_synced_work_item, group: group) }
+
+      before do
+        recent_work_items_service.log_view(epic_work_item)
+        enable_external_authorization_service_check
+      end
+
+      it 'excludes the synced epic work item from results' do
+        expect(recent_work_items_service.search('')).not_to include(epic_work_item)
+      end
+
+      it 'does not have N+1 queries when filtering multiple synced epic work items' do
+        recent_work_items_service.search('') # warm up
+        ::Gitlab::SafeRequestStore.clear!
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { recent_work_items_service.search('') }
+
+        other_epics.each { |other_epic| recent_work_items_service.log_view(other_epic.work_item) }
+        ::Gitlab::SafeRequestStore.clear!
+
+        expect { recent_work_items_service.search('') }.not_to exceed_all_query_limit(control)
+      end
+    end
   end
 end

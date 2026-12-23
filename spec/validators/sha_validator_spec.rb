@@ -6,7 +6,7 @@ RSpec.describe ShaValidator do
   let(:validator) { described_class.new(attributes: [:base_commit_sha]) }
   let!(:merge_diff) { build(:merge_request_diff) }
 
-  subject { validator.validate_each(merge_diff, :base_commit_sha, value) }
+  subject(:validate_sha) { validator.validate_each(merge_diff, :base_commit_sha, value) }
 
   context 'with empty value' do
     let(:value) { nil }
@@ -14,7 +14,7 @@ RSpec.describe ShaValidator do
     it 'does not add any error if value is empty' do
       expect(Commit).not_to receive(:valid_hash?)
 
-      subject
+      validate_sha
 
       expect(merge_diff.errors).to be_empty
     end
@@ -26,7 +26,7 @@ RSpec.describe ShaValidator do
     it 'does not add any error' do
       expect(Commit).to receive(:valid_hash?).and_call_original
 
-      subject
+      validate_sha
 
       expect(merge_diff.errors).to be_empty
     end
@@ -39,7 +39,7 @@ RSpec.describe ShaValidator do
       expect(Commit).to receive(:valid_hash?).and_call_original
       expect(merge_diff.errors).to be_empty
 
-      subject
+      validate_sha
 
       expect(merge_diff.errors).not_to be_empty
     end

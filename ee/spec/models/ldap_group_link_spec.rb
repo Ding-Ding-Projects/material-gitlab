@@ -151,6 +151,20 @@ RSpec.describe LdapGroupLink do
     end
   end
 
+  describe '#identifier_label' do
+    it 'returns the CN label when a cn is present' do
+      link = build(:ldap_group_link, cn: 'group1', filter: nil)
+
+      expect(link.identifier_label).to eq('CN - group1')
+    end
+
+    it 'returns the filter label when a filter is present' do
+      link = build(:ldap_group_link, cn: nil, filter: '(a=b)')
+
+      expect(link.identifier_label).to eq('Filter - (a=b)')
+    end
+  end
+
   it_behaves_like 'model with member role relation' do
     subject(:model) { ldap_group_link }
   end

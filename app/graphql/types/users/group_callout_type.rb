@@ -6,6 +6,7 @@ module Types
       graphql_name 'UserGroupCallout'
 
       authorize :read_user
+      authorize_granular_token parent_authorizes: :read_user
 
       field :dismissed_at, Types::TimeType, null: false, description: 'Date when the callout was dismissed.'
       field :feature_name,

@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 #import "ee/graphql_shared/fragments/merge_request.approval_rule.fragment.graphql"
 
 subscription approvalRulesApprovalStateUpdatedEE($issuableId: IssuableID!) {

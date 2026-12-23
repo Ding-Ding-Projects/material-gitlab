@@ -20,6 +20,18 @@
             access.
       - if ldap_restricted_access_warning?
         %p.gl-mt-3= ldap_restricted_access_warning
+      - if can?(current_user, :admin_group, @group) && @group.ldap_sync_failed? && @group.ldap_sync_error.present?
+        = render Pajamas::AlertComponent.new(title: _('The most recent LDAP sync failed'), variant: :danger, dismissible: false,
+          alert_options: { class: 'gl-mt-3' }) do |error_alert|
+          - error_alert.with_body do
+            - ldap_sync_error_entries = @group.ldap_sync_error.split('; ')
+            - if ldap_sync_error_entries.size > 1
+              %ul.gl-mt-0.gl-mb-3
+                - ldap_sync_error_entries.each do |entry|
+                  %li= entry
+            - else
+              %p.gl-mb-3= @group.ldap_sync_error
+            %p.gl-mb-0= _('An administrator can review the affected member\'s access or the group\'s email domain restrictions, then run the sync again.')
     - if can?(current_user, :admin_group, @group)
       - c.with_actions do
         = render 'sync_button'

@@ -24,7 +24,7 @@ module ComplianceManagement
         private
 
         def permitted?
-          can? current_user, :admin_compliance_framework, control.compliance_requirement.framework
+          Ability.allowed?(current_user, :admin_compliance_framework, control.compliance_requirement.framework)
         end
 
         def success

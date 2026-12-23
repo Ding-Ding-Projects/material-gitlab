@@ -13,8 +13,8 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
   describe 'GET #index' do
     let_it_be(:user_2) { create(:user) }
 
-    let_it_be(:user_role_1) { create(:user_member_role, user: user) }
-    let_it_be(:user_role_2) { create(:user_member_role, user: user_2) }
+    let_it_be(:user_role_1) { create(:user_member_role, :read_admin_users, user: user) }
+    let_it_be(:user_role_2) { create(:user_member_role, :read_admin_users, user: user_2) }
 
     it 'eager loads obstacles to user deletion' do
       get :index
@@ -27,6 +27,24 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
       get :index, params: { admin_role_id: user_role_2.member_role.id }
 
       expect(assigns(:users)).to eq([user_2])
+    end
+
+    context 'when extract_admin_roles_from_member_roles is enabled' do
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: true)
+      end
+
+      it 'filters by admin role in user_admin_roles' do
+        get :index, params: { admin_role_id: user_role_2.member_role.id }
+
+        expect(assigns(:users)).to eq([user_2])
+      end
+
+      it 'eager loads the admin role' do
+        get :index
+
+        expect(assigns(:users).first.association(:admin_role)).to be_loaded
+      end
     end
 
     context 'with search by partial email' do
@@ -73,7 +91,7 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
   end
 
   describe 'POST #update' do
-    context 'update custom attributes' do
+    context 'when updating custom attributes' do
       let!(:custom_attribute) do
         user.custom_attributes.create!(key: UserCustomAttribute::ARKOSE_RISK_BAND,
           value: Arkose::VerifyResponse::RISK_BAND_MEDIUM)
@@ -99,7 +117,7 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
       end
     end
 
-    context 'updating name' do
+    context 'when updating name' do
       shared_examples_for 'admin can update the name of a user' do
         it 'updates the name' do
           params = {
@@ -269,6 +287,18 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
         expect(response).to have_gitlab_http_status(:ok)
       end
     end
+
+    context 'when identity_verification is not available' do
+      before do
+        stub_saas_features(identity_verification: false)
+      end
+
+      it 'renders 404' do
+        get :card_match, params: { id: user.to_param }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 
   describe 'GET #phone_match', :saas do
@@ -288,6 +318,18 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
         get :phone_match, params: { id: user.to_param }
 
         expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when identity_verification is not available' do
+      before do
+        stub_saas_features(identity_verification: false)
+      end
+
+      it 'renders 404' do
+        get :phone_match, params: { id: user.to_param }
+
+        expect(response).to have_gitlab_http_status(:not_found)
       end
     end
   end

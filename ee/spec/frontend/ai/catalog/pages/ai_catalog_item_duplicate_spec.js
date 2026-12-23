@@ -143,7 +143,6 @@ describe('AiCatalogItemDuplicate', () => {
         name: `Copy of ${mockAgent.name}`,
         description: mockAgent.description,
         itemType: AI_CATALOG_TYPE_AGENT,
-        public: false,
         mcpTools: [],
         mcpServers: [],
         definition: '',
@@ -224,7 +223,7 @@ describe('AiCatalogItemDuplicate', () => {
         expect(findInitialValues()).toEqual(expectedInitialValuesWithProjectPinnedVersion);
       });
 
-      it('forces public to false when duplicating a public item', async () => {
+      it('forces visibility to private when duplicating a public item', async () => {
         resolveVersionSpy.mockReturnValue({
           ...mockAgentPinnedVersion,
           key: VERSION_PINNED,
@@ -232,7 +231,7 @@ describe('AiCatalogItemDuplicate', () => {
 
         const item = {
           ...mockAgent,
-          configurationForProject: { ...mockAgentConfigurationForProject, public: true },
+          configurationForProject: mockAgentConfigurationForProject,
         };
 
         createComponent({
@@ -241,30 +240,31 @@ describe('AiCatalogItemDuplicate', () => {
         });
         await waitForPromises();
 
-        expect(findInitialValues().public).toBe(false);
+        expect(findInitialValues().visibility).toBe(VISIBILITY_LEVEL_PRIVATE);
         expect(findInitialValues()).not.toHaveProperty('project');
       });
 
       describe('when duplicating a restricted agent', () => {
         const restrictedAgent = {
           ...mockAgent,
-          public: false,
           visibility: VISIBILITY_LEVEL_RESTRICTED,
         };
 
-        it('pre-selects Restricted when aiCatalogInternalVisibility is enabled', async () => {
+        it('pre-selects Restricted', async () => {
           createComponent({
             props: { aiCatalogItem: restrictedAgent },
-            provide: { glFeatures: { aiCatalogInternalVisibility: true } },
           });
           await waitForPromises();
 
           expect(findInitialValues().visibility).toBe(VISIBILITY_LEVEL_RESTRICTED);
         });
 
-        it('pre-selects Private when aiCatalogInternalVisibility is disabled', async () => {
+        it('pre-selects Private in the global namespace', async () => {
           createComponent({
             props: { aiCatalogItem: restrictedAgent },
+            provide: {
+              isGlobalNamespace: true,
+            },
           });
           await waitForPromises();
 
@@ -280,7 +280,6 @@ describe('AiCatalogItemDuplicate', () => {
         description,
         projectId: project.id,
         systemPrompt: 'A new system prompt',
-        public: true,
         visibility: VISIBILITY_LEVEL_PUBLIC,
       };
 
@@ -367,7 +366,6 @@ describe('AiCatalogItemDuplicate', () => {
           name,
           description,
           projectId: project.id,
-          public: true,
           definition: 'image:node@22',
           visibility: VISIBILITY_LEVEL_PUBLIC,
         };
@@ -500,7 +498,6 @@ describe('AiCatalogItemDuplicate', () => {
       const baseExpectedInitialValues = {
         name: `Copy of ${mockFlow.name}`,
         description: mockFlow.description,
-        public: false,
         visibility: VISIBILITY_LEVEL_PRIVATE,
       };
 
@@ -572,23 +569,24 @@ describe('AiCatalogItemDuplicate', () => {
       describe('when duplicating a restricted flow', () => {
         const restrictedFlow = {
           ...mockFlow,
-          public: false,
           visibility: VISIBILITY_LEVEL_RESTRICTED,
         };
 
-        it('pre-selects Restricted when aiCatalogInternalVisibility is enabled', async () => {
+        it('pre-selects Restricted', async () => {
           createComponent({
             props: { aiCatalogItem: restrictedFlow },
-            provide: { glFeatures: { aiCatalogInternalVisibility: true } },
           });
           await waitForPromises();
 
           expect(findInitialValues().visibility).toBe(VISIBILITY_LEVEL_RESTRICTED);
         });
 
-        it('pre-selects Private when aiCatalogInternalVisibility is disabled', async () => {
+        it('pre-selects Private in the global namespace', async () => {
           createComponent({
             props: { aiCatalogItem: restrictedFlow },
+            provide: {
+              isGlobalNamespace: true,
+            },
           });
           await waitForPromises();
 
@@ -603,7 +601,6 @@ describe('AiCatalogItemDuplicate', () => {
         name: `${name} 2`,
         description,
         projectId: project.id,
-        public: true,
         definition: latestVersion.definition,
         visibility: VISIBILITY_LEVEL_PUBLIC,
       };

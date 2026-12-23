@@ -1,5 +1,5 @@
 <script>
-import { s__, __, n__, sprintf } from '~/locale';
+import { __, n__, sprintf } from '~/locale';
 import BranchPatternException from './branch_pattern_exception.vue';
 import UsersGroupsExceptions from './users_groups_exceptions.vue';
 import RolesExceptions from './roles_exceptions.vue';
@@ -7,9 +7,6 @@ import ServiceAccountsException from './service_accounts_exception.vue';
 import TokensException from './tokens_exception.vue';
 
 export default {
-  i18n: {
-    header: s__('SecurityOrchestration|Policy Bypass Options'),
-  },
   name: 'PolicyExceptions',
   components: {
     BranchPatternException,
@@ -86,7 +83,9 @@ export default {
 
 <template>
   <div>
-    <h5 data-testid="header">{{ $options.i18n.header }}</h5>
+    <h4 class="gl-heading-scale-300 gl-mt-3" data-testid="header">
+      {{ s__('SecurityOrchestration|Policy Bypass Options') }}
+    </h4>
     <p v-if="totalExceptionsCount" data-testid="subheader" class="gl-mb-2">{{ subHeaderText }}</p>
 
     <tokens-exception v-if="hasTokens" :tokens="tokens" />

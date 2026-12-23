@@ -23,7 +23,7 @@ RSpec.describe IncidentManagement::PendingEscalations::Alert, feature_category: 
     it { is_expected.to eq(:alert) }
   end
 
-  context 'shared pending escalation features' do
+  context 'with shared pending escalation features' do
     include_examples 'IncidentManagement::PendingEscalation model'
   end
 end

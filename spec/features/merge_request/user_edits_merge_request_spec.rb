@@ -3,12 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe 'User edits a merge request', :js, feature_category: :code_review_workflow do
-  let(:project) { create(:project, :repository) }
+  include ListboxHelpers
+
+  let_it_be_with_reload(:project) { create(:project, :repository) }
   let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
   let(:user) { create(:user) }
 
   before do
-    project.add_maintainer(user)
+    project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is per-example and overridden in nested contexts
     sign_in(user)
   end
 
@@ -52,32 +54,32 @@ RSpec.describe 'User edits a merge request', :js, feature_category: :code_review
       project.project_setting.update!(squash_option: 'always')
       visit(edit_project_merge_request_path(project, merge_request))
 
-      expect(page).to have_content('Squash commits when merge request is accepted.')
-      expect(page).to have_content("Required in this branch")
+      expect(page).to have_text('Squash commits when merge request is accepted.')
+      expect(page).to have_text("Required in this branch")
     end
 
     it 'does not display message for "Allow" project setting squash option' do
       project.project_setting.update!(squash_option: 'default_off')
       visit(edit_project_merge_request_path(project, merge_request))
 
-      expect(page).to have_content('Squash commits when merge request is accepted.')
-      expect(page).not_to have_content("Required in this project")
+      expect(page).to have_text('Squash commits when merge request is accepted.')
+      expect(page).to have_no_text("Required in this branch")
     end
 
     it 'does not display message for "Encourage" project setting squash option' do
       project.project_setting.update!(squash_option: 'default_on')
       visit(edit_project_merge_request_path(project, merge_request))
 
-      expect(page).to have_content('Squash commits when merge request is accepted.')
-      expect(page).not_to have_content("Required in this project")
+      expect(page).to have_text('Squash commits when merge request is accepted.')
+      expect(page).to have_no_text("Required in this branch")
     end
 
     it 'is hidden for "Do not allow" project setting squash option' do
       project.project_setting.update!(squash_option: 'never')
       visit(edit_project_merge_request_path(project, merge_request))
 
-      expect(page).not_to have_content('Squash commits when merge request is accepted.')
-      expect(page).not_to have_css('#merge_request_squash')
+      expect(page).to have_no_text('Squash commits when merge request is accepted.')
+      expect(page).to have_no_css('#merge_request_squash')
     end
   end
 
@@ -85,16 +87,22 @@ RSpec.describe 'User edits a merge request', :js, feature_category: :code_review
     it 'allows user to change target branch' do
       visit(edit_project_merge_request_path(project, merge_request))
 
-      expect(page).to have_content('From master into feature')
+      expect(page).to have_text('From master into feature')
 
       first('.js-target-branch').click
 
-      first('.js-target-branch-dropdown a', text: 'merge-test').click
+      within('.ref-selector') do
+        expect(page).to have_text(_('Branches'))
+
+        find('input[aria-label="Search branches"]').set('merge-test')
+
+        select_listbox_item('merge-test', exact_text: true)
+      end
 
       click_button('Save changes')
 
-      expect(page).to have_content("requested to merge #{merge_request.source_branch} into merge-test")
-      expect(page).to have_content("changed target branch from #{merge_request.target_branch} to merge-test")
+      expect(page).to have_text("requested to merge #{merge_request.source_branch} into merge-test")
+      expect(page).to have_text("changed target branch from #{merge_request.target_branch} to merge-test")
     end
 
     describe 'merged merge request' do
@@ -103,18 +111,50 @@ RSpec.describe 'User edits a merge request', :js, feature_category: :code_review
       it 'does not allow user to change target branch' do
         visit(edit_project_merge_request_path(project, merge_request))
 
-        expect(page).to have_content('From master into feature')
-        expect(page).not_to have_selector('.js-target-branch.js-compare-dropdown')
+        expect(page).to have_text('From master into feature')
+        expect(page).to have_no_css('.js-target-branch')
       end
     end
   end
 
   context 'with rich text editor' do
+    include RichTextEditorHelpers
+
     before do
       visit(edit_project_merge_request_path(project, merge_request))
     end
 
-    it_behaves_like 'rich text editor - common'
+    it 'saves a description written in the rich text editor', feature_category: :markdown do
+      find('textarea').set('')
+      switch_to_content_editor
+      type_in_content_editor '**bold** text'
+      wait_until_hidden_field_is_updated(/\*\*bold\*\* text/)
+      click_button('Save changes')
+
+      within_testid('description-content') do
+        expect(page).to have_css('strong', text: 'bold')
+      end
+    end
+
+    it 'keeps images and links to repository files when switching editors', feature_category: :markdown do
+      markdown = '![logo](files/images/logo-black.png) and [readme](README.md)'
+
+      find('textarea').set(markdown)
+      switch_to_content_editor
+
+      page.within content_editor_testid do
+        expect(page).to have_css('img[src$="/-/raw/master/files/images/logo-black.png"]')
+        expect(page).to have_link('readme', href: %r{/-/blob/master/README\.md\z})
+      end
+
+      type_in_content_editor :end
+      type_in_content_editor ' and an edit'
+      wait_until_hidden_field_is_updated(/and an edit/)
+
+      switch_to_markdown_editor
+
+      expect(page).to have_field(type: 'textarea', with: "#{markdown} and an edit")
+    end
   end
 
   describe 'when deleting merge request' do

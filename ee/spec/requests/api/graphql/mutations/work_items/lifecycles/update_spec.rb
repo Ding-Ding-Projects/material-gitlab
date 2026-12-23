@@ -41,6 +41,11 @@ RSpec.describe 'Updating a custom lifecycle', feature_category: :team_planning d
     stub_licensed_features(work_item_status: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item_lifecycle do
+    let(:boundary_object) { group }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   context 'when custom lifecycle does not exist' do
     let(:lifecycle_name) { system_defined_lifecycle.name }
 
@@ -80,7 +85,7 @@ RSpec.describe 'Updating a custom lifecycle', feature_category: :team_planning d
   end
 
   context 'when custom lifecycle exists' do
-    let!(:custom_lifecycle) do
+    let_it_be_with_reload(:custom_lifecycle) do
       create(:work_item_custom_lifecycle, name: system_defined_lifecycle.name, namespace: group)
     end
 
@@ -96,11 +101,11 @@ RSpec.describe 'Updating a custom lifecycle', feature_category: :team_planning d
     end
 
     context 'when custom lifecycle is provided' do
-      let!(:existing_in_progress_status) do
+      let_it_be(:existing_in_progress_status) do
         create(:work_item_custom_status, name: 'In Progress', category: :in_progress, namespace: group)
       end
 
-      let!(:lifecycle_status) do
+      let_it_be_with_reload(:lifecycle_status) do
         create(:work_item_custom_lifecycle_status,
           lifecycle: custom_lifecycle, status: existing_in_progress_status, namespace: group)
       end
@@ -275,6 +280,153 @@ RSpec.describe 'Updating a custom lifecycle', feature_category: :team_planning d
             end
 
             it_behaves_like 'updates the lifecycle'
+          end
+        end
+      end
+
+      context 'with retained statuses and the per-namespace status limit' do
+        let_it_be(:retained_statuses) do
+          create_list(:work_item_custom_status, 3, :in_progress, namespace: group).each do |status|
+            create(:work_item_custom_status_mapping,
+              namespace: group,
+              work_item_type: build(:work_item_system_defined_type, :issue),
+              old_status: status,
+              new_status: custom_lifecycle.default_open_status)
+          end
+        end
+
+        let(:new_status_params) { { name: 'Brand new', color: '#737278', description: nil, category: 'TO_DO' } }
+        let(:second_new_status_params) { { name: 'Another new', color: '#108548', description: nil, category: 'DONE' } }
+        let(:attached_status_params) do
+          [
+            status_params_for(custom_lifecycle.default_open_status),
+            status_params_for(existing_in_progress_status),
+            status_params_for(custom_lifecycle.default_closed_status),
+            status_params_for(custom_lifecycle.default_duplicate_status)
+          ]
+        end
+
+        let(:statuses) { attached_status_params + [new_status_params] }
+        let(:params) do
+          {
+            namespace_path: group.full_path,
+            id: custom_lifecycle.to_gid,
+            statuses: statuses,
+            default_open_status_index: 0,
+            default_closed_status_index: 2,
+            default_duplicate_status_index: 3
+          }
+        end
+
+        let(:limit_error) { "Validation failed: Namespace can only have a maximum of #{limit} statuses." }
+        let(:status_names) { mutation_response['lifecycle']['statuses'].pluck('name') }
+
+        before do
+          stub_const('WorkItems::Statuses::Custom::Status::MAX_STATUSES_PER_NAMESPACE', limit)
+        end
+
+        context 'when the namespace is full of retained statuses only' do
+          let(:limit) { attached_status_params.size + 1 }
+
+          it 'still creates new statuses' do
+            expect { post_graphql_mutation(mutation, current_user: user) }
+              .to change { WorkItems::Statuses::Custom::Status.in_namespace(group).count }.by(1)
+
+            expect_graphql_errors_to_be_empty
+            expect(mutation_response['errors']).to be_empty
+            expect(status_names).to include('Brand new')
+          end
+        end
+
+        context 'when retained statuses fill the total status cap' do
+          let(:limit) { attached_status_params.size + 1 }
+          let(:total_limit) { WorkItems::Statuses::Custom::Status.in_namespace(group).count }
+
+          before do
+            stub_const('WorkItems::Statuses::Custom::Status::MAX_TOTAL_STATUSES_PER_NAMESPACE', total_limit)
+          end
+
+          it 'rejects new statuses' do
+            expect { post_graphql_mutation(mutation, current_user: user) }
+              .not_to change { WorkItems::Statuses::Custom::Status.in_namespace(group).count }
+
+            expect(mutation_response['errors']).to include(
+              "Validation failed: Namespace can only have a maximum of #{total_limit} statuses, " \
+                'including removed statuses still in use.'
+            )
+          end
+        end
+
+        context 'when the namespace is full of attached statuses' do
+          let(:limit) { attached_status_params.size }
+
+          it 'rejects new statuses' do
+            expect { post_graphql_mutation(mutation, current_user: user) }
+              .not_to change { WorkItems::Statuses::Custom::Status.in_namespace(group).count }
+
+            expect(mutation_response['errors']).to include(limit_error)
+          end
+        end
+
+        context 'when one mutation creates more statuses than the remaining slots' do
+          let(:limit) { attached_status_params.size + 1 }
+          let(:statuses) { attached_status_params + [new_status_params, second_new_status_params] }
+
+          it 'rejects the mutation and creates no status' do
+            expect { post_graphql_mutation(mutation, current_user: user) }
+              .not_to change { WorkItems::Statuses::Custom::Status.in_namespace(group).count }
+
+            expect(mutation_response['errors']).to include(limit_error)
+          end
+        end
+
+        context 'when re-attaching a retained status' do
+          let(:limit) { attached_status_params.size }
+          let(:retained_status) { retained_statuses.first }
+
+          shared_examples 're-attaches the retained status without a new slot' do
+            it 'succeeds and creates no status' do
+              expect { post_graphql_mutation(mutation, current_user: user) }
+                .not_to change { WorkItems::Statuses::Custom::Status.in_namespace(group).count }
+
+              expect(mutation_response['errors']).to be_empty
+              expect(status_names).to include(retained_status.name)
+            end
+          end
+
+          context 'when referenced by id' do
+            let(:statuses) { attached_status_params + [status_params_for(retained_status)] }
+
+            it_behaves_like 're-attaches the retained status without a new slot'
+          end
+
+          context 'when referenced by name' do
+            let(:statuses) { attached_status_params + [status_params_for(retained_status).except(:id)] }
+
+            it_behaves_like 're-attaches the retained status without a new slot'
+          end
+        end
+
+        context 'when removing a status that is already the old status of a mapping' do
+          let(:limit) { attached_status_params.size + 1 }
+          let(:statuses) { attached_status_params - [attached_status_params[1]] }
+          let(:params) { super().merge(default_closed_status_index: 1, default_duplicate_status_index: 2) }
+
+          before do
+            create(:work_item_custom_status_mapping,
+              namespace: group,
+              work_item_type: build(:work_item_system_defined_type, :issue),
+              old_status: existing_in_progress_status,
+              new_status: custom_lifecycle.default_open_status)
+          end
+
+          it 'retains the status instead of raising a foreign key violation' do
+            expect { post_graphql_mutation(mutation, current_user: user) }
+              .not_to change { WorkItems::Statuses::Custom::Status.in_namespace(group).count }
+
+            expect_graphql_errors_to_be_empty
+            expect(mutation_response['errors']).to be_empty
+            expect(status_names).not_to include(existing_in_progress_status.name)
           end
         end
       end

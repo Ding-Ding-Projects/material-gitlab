@@ -10,9 +10,12 @@ module Security
       data_consistency :sticky
       sidekiq_options retry: true
       urgency :low
-      concurrency_limit -> { 200 }
 
       feature_category :security_policy_management
+      concurrency_limit_scope :root_namespace, max_percentage: 0.5,
+        enabled: -> {
+          Feature.enabled?(:sync_merge_request_approvals_worker_concurrency_limit_scope, :instance)
+        }
 
       def perform(pipeline_id, merge_request_id)
         pipeline = Ci::Pipeline.find_by_id(pipeline_id)

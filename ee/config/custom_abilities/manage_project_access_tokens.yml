@@ -10,7 +10,7 @@ group_ability: false
 project_ability: true
 enabled_for_project_access_levels: [40, 50]
 project_permissions:
-  - create_resource_access_tokens
-  - destroy_resource_access_tokens
-  - manage_resource_access_tokens
-  - read_resource_access_tokens
+  - create_resource_access_token
+  - delete_resource_access_token
+  - rotate_resource_access_token
+  - read_resource_access_token

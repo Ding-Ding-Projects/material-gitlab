@@ -38,7 +38,7 @@ module Sidebars
         def security_dashboard_item
           ::Sidebars::MenuItem.new(
             title: _('Security dashboard'),
-            link: security_dashboard_path,
+            link: security_dashboard_path(organization_path: nil),
             active_routes: { path: 'security/dashboard#show' },
             item_id: :security_dashboard_menu
           )
@@ -47,7 +47,7 @@ module Sidebars
         def vulnerability_report_item
           ::Sidebars::MenuItem.new(
             title: _('Vulnerability report'),
-            link: security_vulnerabilities_path,
+            link: security_vulnerabilities_path(organization_path: nil),
             active_routes: { path: 'security/vulnerabilities#index' },
             item_id: :vulnerability_report
           )
@@ -56,7 +56,7 @@ module Sidebars
         def security_settings_item
           ::Sidebars::MenuItem.new(
             title: _('Settings'),
-            link: settings_security_dashboard_path,
+            link: settings_security_dashboard_path(organization_path: nil),
             active_routes: { path: 'security/dashboard#settings' },
             item_id: :security_settings
           )

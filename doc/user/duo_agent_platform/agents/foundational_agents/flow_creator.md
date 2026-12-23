@@ -1,21 +1,20 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Flow Creator
 ---
 
 {{< details >}}
 
 - Tier: Premium, Ultimate
-- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
-- Status: Experiment
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/22644) as an experiment in GitLab 19.3.
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/22644) in GitLab 19.3.
 
 {{< /history >}}
 
@@ -43,12 +42,11 @@ Use the Flow Creator when you need to:
 Prerequisites:
 
 - [Turn on](_index.md#turn-foundational-agents-on-or-off) foundational agents.
-- [Turn on beta and experimental features](../../turn_on_off.md#turn-on-beta-and-experimental-features).
 
 To use the Flow Creator in the GitLab UI:
 
 1. In the top bar, select **Search or go to** and find your project or group.
-1. On the GitLab Duo sidebar, select **Add new chat** ({{< icon name="pencil-square" >}}).
+1. On the GitLab Duo sidebar, select **New GitLab Duo Chat** ({{< icon name="pencil-square" >}}).
 1. From the dropdown list, select **Flow Creator**.
 
    A Chat conversation opens in the GitLab Duo sidebar on the right side of your screen.
@@ -67,15 +65,15 @@ To use the Flow Creator in the GitLab UI:
 ## Example prompts
 
 - Create a flow:
-  - "Create a flow that summarizes an issue when I am assigned to it."
-  - "Create a flow that adds a label to new issues based on the issue description."
-  - "Create a flow that asks me for approval before it comments on a merge request."
+  - > Create a flow that summarizes an issue when I am assigned to it.
+  - > Create a flow that adds a label to new issues based on the issue description.
+  - > Create a flow that asks me for approval before it comments on a merge request.
 - Debug a flow:
-  - "Why does this flow configuration fail validation? `<flow YAML>`"
-  - "This flow never stops running. What is wrong with it? `<flow YAML>`"
+  - > Why does this flow configuration fail validation? `<flow YAML>`
+  - > This flow never stops running. What is wrong with it? `<flow YAML>`
 - Understand how flows work:
-  - "How do I pass the branch name into my flow?"
-  - "Which component do I use to ask the user for input in the middle of a flow?"
+  - > How do I pass the branch name into my flow?
+  - > Which component do I use to ask the user for input in the middle of a flow?
 
 ## Known issues
 

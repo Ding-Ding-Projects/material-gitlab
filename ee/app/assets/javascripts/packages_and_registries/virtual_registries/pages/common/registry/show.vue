@@ -113,7 +113,7 @@ export default {
     </template>
     <gl-empty-state
       v-else
-      :title="s__('Virtual registry|Registry not found.')"
+      :title="s__('VirtualRegistry|Registry not found.')"
       :svg-path="$options.emptySearchSvg"
     />
   </div>

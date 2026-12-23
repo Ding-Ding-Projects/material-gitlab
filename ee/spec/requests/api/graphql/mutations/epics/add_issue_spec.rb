@@ -51,6 +51,42 @@ RSpec.describe 'Add an issue to an Epic', feature_category: :portfolio_managemen
         expect(response['epicIssue']['epic']['iid']).to eq(epic.iid.to_s)
         expect(issue.reload.epic).to eq(epic)
       end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :create_epic_issue do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'when the issue belongs to a project in a different group' do
+        let_it_be(:other_group) { create(:group) }
+        let_it_be(:other_project) { create(:project, namespace: other_group, developers: current_user) }
+
+        let(:project) { other_project }
+        let(:issue) { create(:issue, project: other_project) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :create_epic_issue do
+          let(:user) { current_user }
+          let(:boundary_object) { group }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+        end
+
+        context 'when a granular token is scoped only to the issue project' do
+          let(:pat) do
+            create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(other_project),
+              permissions: 'create_work_item')
+          end
+
+          it 'denies access and does not add the issue to the epic' do
+            post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+            expect(graphql_errors).to include(
+              a_hash_including('message' => include('fine-grained personal access token'))
+            )
+            expect(issue.reload.epic).to be_nil
+          end
+        end
+      end
     end
 
     context 'when the user is not a group member' do

@@ -16,10 +16,6 @@ module QA
             end
           end
         end
-
-        def create_initial_project
-          EE::Page::Registration::Welcome.perform(&:create_initial_project)
-        end
       end
     end
   end

@@ -5,6 +5,7 @@ module Search
     class Params
       UNLIMITED = 0
       LINE_MATCHES_FACTOR = 10
+      DEFAULT_NUM_CONTEXT_LINES = 1
 
       def initialize(options)
         @options = options
@@ -12,6 +13,15 @@ module Search
 
       def max_file_match_window
         UNLIMITED
+      end
+
+      # Clamped to the advanced-search ceiling so the two backends admit the same range and an
+      # unbounded value cannot reach the webserver, which expands every match by this much.
+      def num_context_lines
+        requested = options.dig(:filters, :num_context_lines)
+        return DEFAULT_NUM_CONTEXT_LINES if requested.blank?
+
+        requested.to_i.clamp(0, ::Gitlab::Elastic::SearchResults::MAX_NUM_CONTEXT_LINES)
       end
 
       def max_file_match_results
@@ -40,11 +50,6 @@ module Search
       end
 
       def max_line_match_results_per_file
-        # Aggregation-only requests need untruncated per-file counts so language buckets add up to
-        # the true total. Bumping to ZOEKT_COUNT_LIMIT effectively removes the per-file cap while
-        # keeping the same absolute upper bound as the global line-match window.
-        return ::Search::Zoekt::SearchResults::ZOEKT_COUNT_LIMIT if options[:aggregation_mode] == true
-
         (multi_match? ? options[:multi_match].max_chunks_size : MultiMatch::MAX_CHUNKS_PER_FILE) * LINE_MATCHES_FACTOR
       end
 

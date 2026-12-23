@@ -93,7 +93,15 @@ RSpec.describe Users::BuildService, feature_category: :user_management do
       end
     end
 
-    context 'with an admin current_user' do
+    context 'with an admin current_user not in admin mode' do
+      let_it_be(:current_user) { create(:admin) }
+
+      it 'raises AccessDeniedError exception' do
+        expect { described_class.new(current_user, params).execute }.to raise_error Gitlab::Access::AccessDeniedError
+      end
+    end
+
+    context 'with an admin current_user', :enable_admin_mode do
       let_it_be(:current_user) { create(:admin) }
 
       let(:service) { described_class.new(current_user, ActionController::Parameters.new(params).permit!) }

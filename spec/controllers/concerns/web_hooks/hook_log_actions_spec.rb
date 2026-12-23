@@ -11,9 +11,13 @@ RSpec.describe WebHooks::HookLogActions, feature_category: :webhooks do
     def after_retry_redirect_path
       '/redirect_path'
     end
+
+    def hook_log_container
+      hook.parent
+    end
   end
 
-  let(:user) { create(:user) }
+  let(:user) { create(:user, maintainer_of: project) }
   let_it_be(:project) { create(:project) }
   let(:webhook) { create(:project_hook, project: project) }
   let(:hook_log) { create(:web_hook_log, web_hook: webhook) }
@@ -42,7 +46,8 @@ RSpec.describe WebHooks::HookLogActions, feature_category: :webhooks do
     end
 
     it 'checks rate limit with correct scope' do
-      expect(controller).to receive(:check_rate_limit!).with(:web_hook_event_resend, scope: [webhook.parent, user])
+      expect(controller).to receive(:check_rate_limit!)
+        .with(:web_hook_event_resend, scope: { project: webhook.parent, user: user })
 
       get :retry, params: { id: hook_log.id }
     end

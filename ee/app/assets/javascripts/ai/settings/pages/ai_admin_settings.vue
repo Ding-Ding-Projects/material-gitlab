@@ -1,9 +1,10 @@
 <script>
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { updateApplicationSettings } from '~/rest_api';
 import axios from '~/lib/utils/axios_utils';
-import { visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import { __, s__ } from '~/locale';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   AVAILABILITY_OPTIONS,
   ACCESS_LEVELS_WITH_EVERYONE_AND_ADMIN,
@@ -13,6 +14,7 @@ import AiCommonSettings from '../components/ai_common_settings.vue';
 import CodeSuggestionsConnectionForm from '../components/code_suggestions_connection_form.vue';
 import DuoExpandedLoggingForm from '../components/duo_expanded_logging_form.vue';
 import DuoAuditEventStreamingForm from '../components/duo_audit_event_streaming_form.vue';
+import DuoTokenUsageTrackingForm from '../components/duo_token_usage_tracking_form.vue';
 import DuoChatHistoryExpirationForm from '../components/duo_chat_history_expiration.vue';
 import AiModelsForm from '../components/ai_models_form.vue';
 import AiGatewayUrlInputForm from '../components/ai_gateway_url_input_form.vue';
@@ -22,6 +24,10 @@ import DuoAgentPlatformSecurityForm from '../components/duo_agent_platform_secur
 import MissingSelfHostedModelsAlert from '../components/missing_self_hosted_models_alert.vue';
 import getDuoSettingsQuery from '../../graphql/get_ai_settings.query.graphql';
 import NetworkAccessSettings from '../components/network_access_settings.vue';
+import ExecutionEnvironmentSandboxForm from '../components/execution_environment_sandbox_form.vue';
+import DuoWorkflowFileAttachmentsForm from '../components/duo_workflow_file_attachments_form.vue';
+import DuoProjectMemoryForm from '../components/duo_project_memory_form.vue';
+import DuoWebSearchForm from '../components/duo_web_search_form.vue';
 import updateAiSettingsMutation from '../../graphql/update_ai_settings.mutation.graphql';
 
 export default {
@@ -34,27 +40,24 @@ export default {
     DuoAgentPlatformSecurityForm,
     MissingSelfHostedModelsAlert,
     NetworkAccessSettings,
+    ExecutionEnvironmentSandboxForm,
+    DuoProjectMemoryForm,
+    DuoWebSearchForm,
     AiModelsForm,
     CodeSuggestionsConnectionForm,
     DuoExpandedLoggingForm,
     DuoAuditEventStreamingForm,
+    DuoTokenUsageTrackingForm,
     DuoChatHistoryExpirationForm,
+    DuoWorkflowFileAttachmentsForm,
   },
-  i18n: {
-    successMessage: __('Application settings saved successfully.'),
-    errorMessage: __(
-      'An error occurred while updating your settings. Reload the page to try again.',
-    ),
-    duoSettingsErrorMessage: s__(
-      'AiPowered|An error occurred while loading GitLab Duo settings. Please try again.',
-    ),
-  },
+  mixins: [glFeatureFlagsMixin()],
   inject: [
     'duoAvailability',
     'disabledDirectConnectionMethod',
     'betaSelfHostedModelsEnabled',
     'toggleBetaModelsPath',
-    'canManageSelfHostedModels',
+    'canUpdateSelfHostedModelSettings',
     'canManageAigwTimeout',
     'canConfigureAiLogging',
     'duoInstanceModelSelectionPath',
@@ -62,6 +65,8 @@ export default {
     'exposeDuoAgentPlatformServiceUrl',
     'enabledExpandedLogging',
     'aiAuditEventsStreamingEnabled',
+    'showAiAuditEventsStreamingSetting',
+    'duoTokenUsageTrackingEnabled',
     'duoChatExpirationDays',
     'duoChatExpirationColumn',
     'duoCoreFeaturesEnabled',
@@ -72,6 +77,11 @@ export default {
     'includeRecommendedAllowedDomains',
     'allowAllUnixSockets',
     'allowProjectExtension',
+    'requireSandbox',
+    'initialDuoProjectMemoryEnabled',
+    'duoProjectMemoryAvailable',
+    'initialDuoWorkflowFileAttachmentsEnabled',
+    'initialWebSearchEnabled',
   ],
   provide: {
     isSaaS: false,
@@ -100,10 +110,12 @@ export default {
       selfHostedDuoAgentPlatformServiceSecureInput: false,
       expandedLogging: this.enabledExpandedLogging,
       auditEventStreamingEnabled: this.aiAuditEventsStreamingEnabled,
+      tokenUsageTrackingEnabled: this.duoTokenUsageTrackingEnabled,
       chatExpirationDays: this.duoChatExpirationDays,
       chatExpirationColumn: this.duoChatExpirationColumn,
       areDuoCoreFeaturesEnabled: this.duoCoreFeaturesEnabled,
       isDuoCliEnabled: this.initialDuoCliEnabled,
+      autoModelRoutingEnabled: undefined,
       minimumAccessLevelExecuteAsync: this.initialMinimumAccessLevelExecuteAsync,
       minimumAccessLevelExecuteSync: this.initialMinimumAccessLevelExecuteSync,
       duoTemplateProject: this.initialDuoTemplateProject,
@@ -111,6 +123,10 @@ export default {
       includeRecommendedAllowedDomainsInput: this.includeRecommendedAllowedDomains,
       allowAllUnixSocketsInput: this.allowAllUnixSockets,
       allowProjectExtensionInput: this.allowProjectExtension,
+      requireSandboxInput: this.requireSandbox,
+      duoProjectMemoryEnabledInput: this.initialDuoProjectMemoryEnabled,
+      duoWorkflowFileAttachmentsEnabled: this.initialDuoWorkflowFileAttachmentsEnabled,
+      webSearchEnabledInput: this.initialWebSearchEnabled,
     };
   },
   computed: {
@@ -150,8 +166,18 @@ export default {
         this.haveAiSettingsChanged ||
         this.hasExpandedAiLoggingChanged ||
         this.hasAuditEventStreamingChanged ||
+        this.hasTokenUsageTrackingChanged ||
         this.chatExpirationDays !== this.duoChatExpirationDays ||
-        this.chatExpirationColumn !== this.duoChatExpirationColumn
+        this.chatExpirationColumn !== this.duoChatExpirationColumn ||
+        this.hasDuoWorkflowFileAttachmentsEnabledChanged
+      );
+    },
+    showDuoWorkflowFileAttachmentsSetting() {
+      return Boolean(this.glFeatures.dapWebChatFileAttachments);
+    },
+    hasDuoWorkflowFileAttachmentsEnabledChanged() {
+      return (
+        this.duoWorkflowFileAttachmentsEnabled !== this.initialDuoWorkflowFileAttachmentsEnabled
       );
     },
     hasAiModelsFormChanged() {
@@ -170,14 +196,24 @@ export default {
         this.hasMinimumAccessLevelExecuteSyncChanged ||
         this.includeRecommendedAllowedDomainsInput !== this.includeRecommendedAllowedDomains ||
         this.allowAllUnixSocketsInput !== this.allowAllUnixSockets ||
-        this.allowProjectExtensionInput !== this.allowProjectExtension
+        this.allowProjectExtensionInput !== this.allowProjectExtension ||
+        this.hasRequireSandboxChanged ||
+        this.hasDuoProjectMemoryEnabledChanged ||
+        this.hasWebSearchEnabledChanged ||
+        this.autoModelRoutingEnabled !== undefined
       );
+    },
+    hasDuoProjectMemoryEnabledChanged() {
+      return this.duoProjectMemoryEnabledInput !== this.initialDuoProjectMemoryEnabled;
     },
     hasExpandedAiLoggingChanged() {
       return this.expandedLogging !== this.enabledExpandedLogging;
     },
     hasAuditEventStreamingChanged() {
       return this.auditEventStreamingEnabled !== this.aiAuditEventsStreamingEnabled;
+    },
+    hasTokenUsageTrackingChanged() {
+      return this.tokenUsageTrackingEnabled !== this.duoTokenUsageTrackingEnabled;
     },
     hasMinimumAccessLevelExecuteAsyncChanged() {
       return this.minimumAccessLevelExecuteAsync !== this.initialMinimumAccessLevelExecuteAsync;
@@ -193,6 +229,12 @@ export default {
     },
     hasAllowProjectExtensionChanged() {
       return this.allowProjectExtensionInput !== this.allowProjectExtension;
+    },
+    hasRequireSandboxChanged() {
+      return this.requireSandboxInput !== this.requireSandbox;
+    },
+    hasWebSearchEnabledChanged() {
+      return this.webSearchEnabledInput !== this.initialWebSearchEnabled;
     },
   },
   apollo: {
@@ -217,7 +259,9 @@ export default {
       },
       error(error) {
         createAlert({
-          message: this.$options.i18n.duoSettingsErrorMessage,
+          message: s__(
+            'AiPowered|An error occurred while loading GitLab Duo settings. Please try again.',
+          ),
           error,
           captureError: true,
         });
@@ -234,6 +278,8 @@ export default {
       duoRemoteFlowsAvailability,
       foundationalAgentsEnabled,
       duoFoundationalFlowsAvailability,
+      duoCodeSuggestionsAvailability,
+      duoScheduledTriggersAvailability,
       duoCustomAgentsAvailability,
       duoCustomFlowsAvailability,
       duoExternalAgentsAvailability,
@@ -242,16 +288,21 @@ export default {
       duoWorkflowsDefaultImageRegistry,
       duoAgentPlatformEnabled,
       toolApprovalForSessionAvailability,
+      duoAutoModeAvailability,
+      autoModelRoutingEnabled,
       namespaceAccessRules,
       minimumAccessLevelExecuteAsync,
       minimumAccessLevelExecuteSync,
       duoTemplateProject,
     }) {
+      if (this.isLoading) return;
+
       try {
         this.isLoading = true;
 
         this.areDuoCoreFeaturesEnabled = duoCoreFeaturesEnabled;
         this.isDuoCliEnabled = duoCliEnabled;
+        this.autoModelRoutingEnabled = autoModelRoutingEnabled;
         this.minimumAccessLevelExecuteAsync = minimumAccessLevelExecuteAsync;
         this.minimumAccessLevelExecuteSync = minimumAccessLevelExecuteSync;
         this.duoTemplateProject = duoTemplateProject;
@@ -273,6 +324,8 @@ export default {
           model_prompt_cache_enabled: promptCacheEnabled,
           duo_remote_flows_availability: duoRemoteFlowsAvailability,
           duo_foundational_flows_availability: duoFoundationalFlowsAvailability,
+          duo_code_suggestions_availability: duoCodeSuggestionsAvailability,
+          duo_scheduled_automations_availability: duoScheduledTriggersAvailability,
           duo_custom_agents_availability: duoCustomAgentsAvailability,
           duo_custom_flows_availability: duoCustomFlowsAvailability,
           duo_external_agents_availability: duoExternalAgentsAvailability,
@@ -280,14 +333,22 @@ export default {
           enabled_foundational_flows: selectedFoundationalFlowIds,
           disabled_direct_code_suggestions: this.disabledConnection,
           enabled_expanded_logging: this.expandedLogging,
-          ai_audit_events_streaming_enabled: this.auditEventStreamingEnabled,
+          duo_token_usage_tracking_enabled: this.tokenUsageTrackingEnabled,
           duo_chat_expiration_days: this.chatExpirationDays,
           duo_chat_expiration_column: this.chatExpirationColumn,
           duo_agent_platform_enabled: duoAgentPlatformEnabled,
           tool_approval_for_session_availability: toolApprovalForSessionAvailability,
+          duo_auto_mode_availability: duoAutoModeAvailability,
           foundational_agents_default_enabled: foundationalAgentsEnabled,
           duo_template_project_id: this.duoTemplateProject?.id ?? null,
           ...this.namespaceAccessRulesPayload(namespaceAccessRules),
+          // Omitted when AI Governance owns the setting, so this form cannot overwrite it.
+          ...(this.showAiAuditEventsStreamingSetting && {
+            ai_audit_events_streaming_enabled: this.auditEventStreamingEnabled,
+          }),
+          ...(this.hasDuoWorkflowFileAttachmentsEnabledChanged && {
+            duo_workflow_file_attachments_enabled: this.duoWorkflowFileAttachmentsEnabled,
+          }),
           ...(foundationalAgentsStatuses && {
             foundational_agents_statuses: transformedFoundationalAgentsStatuses,
           }),
@@ -299,25 +360,19 @@ export default {
 
         visitUrlWithAlerts(this.redirectPath, [
           {
-            message: this.$options.i18n.successMessage,
+            message: __('Application settings saved successfully.'),
             variant: VARIANT_INFO,
           },
         ]);
       } catch (error) {
-        this.onError(error);
-      } finally {
         this.isLoading = false;
+        this.onError(error);
       }
     },
     async updateAiModelsSetting() {
-      await axios
-        .post(this.toggleBetaModelsPath)
-        .catch((error) => {
-          this.onError(error);
-        })
-        .finally(() => {
-          this.isLoading = false;
-        });
+      await axios.post(this.toggleBetaModelsPath).catch((error) => {
+        this.onError(error);
+      });
     },
     async updateAiSettings() {
       const input = {
@@ -334,6 +389,19 @@ export default {
       if (this.hasAllowProjectExtensionChanged) {
         input.allowProjectExtension = this.allowProjectExtensionInput;
       }
+      if (this.hasRequireSandboxChanged) {
+        input.requireSandbox = this.requireSandboxInput;
+      }
+      if (this.hasDuoProjectMemoryEnabledChanged) {
+        input.duoProjectMemoryEnabled = this.duoProjectMemoryEnabledInput;
+      }
+      if (this.hasWebSearchEnabledChanged) {
+        input.webSearchEnabled = this.webSearchEnabledInput;
+      }
+      // Saved before Feature preview, so an explicit value is kept by the default-on rule.
+      if (this.autoModelRoutingEnabled !== undefined) {
+        input.autoModelRoutingEnabled = this.autoModelRoutingEnabled;
+      }
 
       if (this.hasMinimumAccessLevelExecuteAsyncChanged) {
         input.minimumAccessLevelExecuteAsync =
@@ -344,7 +412,7 @@ export default {
           ACCESS_LEVELS_WITH_EVERYONE_AND_ADMIN[this.minimumAccessLevelExecuteSync];
       }
 
-      if (this.canManageSelfHostedModels) {
+      if (this.canUpdateSelfHostedModelSettings) {
         input.aiGatewayUrl = this.aiGatewayUrlInput;
         input.duoAgentPlatformServiceUrl = this.duoAgentPlatformServiceUrlInput;
         input.selfHostedDuoAgentPlatformServiceSecure =
@@ -392,6 +460,9 @@ export default {
     onAuditEventStreamingChange(value) {
       this.auditEventStreamingEnabled = value;
     },
+    onTokenUsageTrackingChange(value) {
+      this.tokenUsageTrackingEnabled = value;
+    },
     onDuoChatHistoryExpirationDaysChange(value) {
       this.chatExpirationDays = value;
     },
@@ -410,6 +481,18 @@ export default {
     onAllowProjectExtensionChanged(value) {
       this.allowProjectExtensionInput = value;
     },
+    onRequireSandboxChanged(value) {
+      this.requireSandboxInput = value;
+    },
+    onDuoWorkflowFileAttachmentsChanged(value) {
+      this.duoWorkflowFileAttachmentsEnabled = value;
+    },
+    onDuoProjectMemoryChanged(value) {
+      this.duoProjectMemoryEnabledInput = value;
+    },
+    onWebSearchChanged(value) {
+      this.webSearchEnabledInput = value;
+    },
     namespaceAccessRulesPayload(rules) {
       if (rules === undefined || rules === null) return {};
 
@@ -422,7 +505,9 @@ export default {
     },
     onError(error) {
       createAlert({
-        message: error?.message || this.$options.i18n.errorMessage,
+        message:
+          error?.message ||
+          __('An error occurred while updating your settings. Reload the page to try again.'),
         captureError: true,
         error,
       });
@@ -433,6 +518,7 @@ export default {
 <template>
   <ai-common-settings
     :has-parent-form-changed="hasFormChanged"
+    :is-saving="isLoading"
     @submit="updateSettings"
     @radio-changed="onAvailabilityChanged"
   >
@@ -443,12 +529,41 @@ export default {
         @change="onExpandedLoggingChange"
       />
       <duo-audit-event-streaming-form
+        v-if="showAiAuditEventsStreamingSetting"
         :disabled-checkbox="disableConfigCheckboxes"
         @change="onAuditEventStreamingChange"
+      />
+      <duo-token-usage-tracking-form
+        :disabled-checkbox="disableConfigCheckboxes"
+        @change="onTokenUsageTrackingChange"
       />
       <duo-chat-history-expiration-form
         @change-expiration-days="onDuoChatHistoryExpirationDaysChange"
         @change-expiration-column="onDuoChatHistoryExpirationColumnChange"
+      />
+      <duo-workflow-file-attachments-form
+        v-if="showDuoWorkflowFileAttachmentsSetting"
+        :duo-workflow-file-attachments-enabled="duoWorkflowFileAttachmentsEnabled"
+        :disabled-checkbox="disableConfigCheckboxes"
+        @change="onDuoWorkflowFileAttachmentsChanged"
+      />
+      <duo-project-memory-form
+        v-if="duoProjectMemoryAvailable"
+        :duo-project-memory-enabled="duoProjectMemoryEnabledInput"
+        :disabled-checkbox="disableConfigCheckboxes"
+        instance-level
+        @change="onDuoProjectMemoryChanged"
+      />
+      <duo-web-search-form
+        :web-search-enabled="webSearchEnabledInput"
+        :disabled-checkbox="disableConfigCheckboxes"
+        instance-level
+        @change="onWebSearchChanged"
+      />
+      <execution-environment-sandbox-form
+        :require-sandbox="requireSandboxInput"
+        :disabled-checkbox="disableConfigCheckboxes"
+        @change="onRequireSandboxChanged"
       />
       <network-access-settings
         :include-recommended-allowed-domains="includeRecommendedAllowedDomainsInput"
@@ -477,7 +592,7 @@ export default {
         @change="onAiGatewayTimeoutChange"
       />
 
-      <template v-if="canManageSelfHostedModels">
+      <template v-if="canUpdateSelfHostedModelSettings">
         <ai-models-form @change="onAiModelsFormChange" />
         <duo-agent-platform-security-form
           v-if="exposeDuoAgentPlatformServiceUrl"

@@ -2,12 +2,21 @@
 
 class Projects::MergeRequests::DraftsController < Projects::MergeRequests::ApplicationController
   include Gitlab::Utils::StrongMemoize
+  include Gitlab::NotesCreateRateLimit
 
   respond_to :json
 
   before_action :authorize_create_note!, only: [:create, :publish]
   before_action :authorize_admin_draft!, only: [:update, :destroy]
-  before_action :authorize_admin_draft!, if: -> { action_name == 'publish' && params[:id].present? }
+  before_action :authorize_admin_draft!, if: -> { action_name == 'publish' && permitted_params[:id].present? }
+  before_action :check_publish_rate_limit!, only: [:publish]
+
+  # The diff line draft form reads `errors` from the JSON body on any status, so a plain-text 429 hides the message.
+  rescue_from RateLimitedService::RateLimitedError do |e|
+    e.log_request(request, current_user)
+    response.headers.merge!(e.headers)
+    render json: { errors: e.message }, status: :too_many_requests
+  end
 
   urgency :low, [
     :create,
@@ -17,14 +26,14 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
   ]
 
   def index
-    drafts = prepare_notes_for_rendering(draft_notes)
-    render json: DraftNoteSerializer.new(current_user: current_user).represent(drafts)
+    drafts = prepare_notes_for_rendering(requested_draft_notes)
+    render json: serialize_drafts(drafts)
   end
 
   def create
     create_params = draft_note_params.merge(
-      in_reply_to_discussion_id: params[:in_reply_to_discussion_id],
-      note_type: params.dig(:draft_note, :type)
+      in_reply_to_discussion_id: permitted_params[:in_reply_to_discussion_id],
+      note_type: draft_note_type_param
     )
 
     create_service = DraftNotes::CreateService.new(merge_request, current_user, create_params)
@@ -38,13 +47,17 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
 
     prepare_notes_for_rendering(draft_note)
 
-    render json: DraftNoteSerializer.new(current_user: current_user).represent(draft_note)
+    render json: serialize_drafts(draft_note)
   end
 
   def update
-    if draft_note.update(draft_note_params)
+    result = MergeRequests::UpdateDraftNoteService
+      .new(merge_request, current_user, draft_note_params)
+      .execute(draft_note)
+
+    if result.success?
       prepare_notes_for_rendering(draft_note)
-      render json: DraftNoteSerializer.new(current_user: current_user).represent(draft_note)
+      render json: serialize_drafts(draft_note)
     else
       render json: { errors: draft_note.errors.full_messages.to_sentence }, status: :unprocessable_entity
     end
@@ -57,26 +70,38 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
   end
 
   def publish
-    experience = Labkit::UserExperienceSli.start(:submit_mr_review_ui)
+    # Two experiences cover this action: submit_mr_review_ui stops once the review
+    # is visible in the app, submit_and_notify_mr_review_ui keeps running until the
+    # todos and notifications have been delivered in ProcessDraftNotePublishedWorker.
+    submit_experience = Labkit::UserExperienceSli.start(:submit_mr_review_ui)
+    submit_and_notify_experience = start_submit_and_notify_experience
 
-    result = DraftNotes::PublishService.new(merge_request, current_user, draft_note_ids_param)
-      .execute(draft: draft_note(allow_nil: true))
-
-    if create_note_params[:note]
-      ::Notes::CreateService.new(@project, current_user, create_note_params).execute
-
-      merge_request_activity_counter.track_submit_review_comment(user: current_user)
+    if ordered_review_decisions?
+      result = submit_review
+      reviewer_state_error = result.dig(:decision, :message)
+    else
+      result = publish_service.execute(draft: draft_note(allow_nil: true))
     end
 
-    update_reviewer_state if reviewer_state_params[:reviewer_state]
+    merge_request_activity_counter.track_submit_review_comment(user: current_user) if create_note_params[:note]
 
-    experience.checkpoint(checkpoint_action: 'notes_published') if result[:async_notifications]
+    # After publishing: auto-merge acts on an approval at once, so the threads of the review must exist by then.
+    # The published event is built before this, so it does not carry the reviewer state.
+    reviewer_state_error = update_reviewer_state if !ordered_review_decisions? && reviewer_state_params[:reviewer_state]
 
     if result[:status] == :success
-      experience.complete(notes_published: false) unless result[:async_notifications]
-      head :ok
+      submit_experience.complete
+
+      payload = { review_id: result[:review_id], summary_note_id: result[:summary_note_id] }
+      payload[:reviewer_state_error] = reviewer_state_error if reviewer_state_error
+
+      payload[:unpublished_drafts] = result[:unpublished_drafts] if result[:unpublished_drafts].present?
+
+      render json: payload
     else
-      experience.error!(result[:message]).complete
+      submit_experience.error!(result[:message]).complete
+      submit_and_notify_experience.error!(result[:message]).complete if submit_and_notify_experience
+
       render json: { message: result[:message] }, status: :internal_server_error
     end
   end
@@ -89,9 +114,17 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
 
   private
 
+  def permitted_params
+    params.permit(:id, :merge_request_id, :in_reply_to_discussion_id)
+  end
+
+  def draft_note_type_param
+    params.permit(draft_note: [:type]).dig(:draft_note, :type)
+  end
+
   def draft_note(allow_nil: false)
     strong_memoize(:draft_note) do
-      draft_notes.find(params[:id])
+      draft_notes.find(permitted_params[:id])
     end
   rescue ActiveRecord::RecordNotFound => e
     # draft_note is allowed to be nil in #publish
@@ -106,11 +139,53 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
     end
   end
 
+  def requested_draft_notes
+    ids = params.permit(ids: [])[:ids]
+
+    ids.present? ? draft_notes&.id_in(ids) : draft_notes
+  end
+
+  def check_publish_rate_limit!
+    check_notes_create_rate_limit!(cost: notes_create_cost) do
+      seconds = Gitlab::ApplicationRateLimiter.period_for(:notes_create).to_i
+      message = format(_('Too many notes have been created. Try again in %{seconds} seconds.'), seconds: seconds)
+
+      render json: { message: message }, status: :too_many_requests
+    end
+  end
+
+  def notes_create_cost
+    draft_count = permitted_params[:id].present? ? 1 : selected_draft_notes.count
+    summary_note_count = create_note_params[:note].present? ? 1 : 0
+
+    draft_count + summary_note_count
+  end
+
+  def selected_draft_notes
+    ids = publish_params[:ids]
+
+    ids.nil? ? draft_notes : draft_notes.id_in(ids)
+  end
+
+  def publish_service
+    strong_memoize(:publish_service) do
+      DraftNotes::PublishService.new(merge_request, current_user, publish_params)
+    end
+  end
+
+  # Completed by ProcessDraftNotePublishedWorker, which only runs when draft notes are published.
+  def start_submit_and_notify_experience
+    return if publish_params[:defer_notifications]
+    return unless publishes_draft_notes?
+
+    Labkit::UserExperienceSli.start(:submit_and_notify_mr_review_ui)
+  end
+
   # rubocop: disable CodeReuse/ActiveRecord
   def merge_request
     @merge_request ||= MergeRequestsFinder
       .new(current_user, project_id: @project.id)
-      .find_by!(iid: params[:merge_request_id])
+      .find_by!(iid: permitted_params[:merge_request_id])
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
@@ -140,11 +215,13 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
     end
   end
 
-  def draft_note_ids_param
-    permitted_params = params.permit(ids: [])
-    permitted_params[:ids] = permitted_params[:ids]&.map(&:to_i) if permitted_params[:ids].present?
-
-    permitted_params
+  def publish_params
+    params.permit(:review_id, :defer_notifications, ids: []).tap do |permitted|
+      permitted[:ids] = permitted[:ids]&.map(&:to_i) if permitted[:ids].present?
+      permitted[:defer_notifications] = Gitlab::Utils.to_boolean(permitted[:defer_notifications])
+      permitted[:summary_note] = create_note_params if create_note_params[:note].present?
+      permitted[:reviewer_state] = @applied_reviewer_state if @applied_reviewer_state
+    end
   end
 
   def approve_params
@@ -153,6 +230,14 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
 
   def reviewer_state_params
     params.permit(:reviewer_state)
+  end
+
+  def serialize_drafts(drafts)
+    DraftNotes::TraceMergeHeadPositionService.new(merge_request, drafts).execute
+
+    DraftNoteSerializer
+      .new(current_user: current_user)
+      .represent(drafts)
   end
 
   def prepare_notes_for_rendering(notes)
@@ -210,18 +295,69 @@ class Projects::MergeRequests::DraftsController < Projects::MergeRequests::Appli
     Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter
   end
 
+  # @return [String, nil] why the approval or request for changes was refused, so the review can still be published
   def update_reviewer_state
-    if reviewer_state_params[:reviewer_state] === 'approved'
-      ::MergeRequests::ApprovalService
+    state = reviewer_state_params[:reviewer_state]
+
+    if state === 'approved'
+      approval = ::MergeRequests::ApprovalService
         .new(project: @project, current_user: current_user, params: approve_params)
         .execute(merge_request)
 
+      @applied_reviewer_state = submit_review_as_reviewed[:state] if approval.error? && approval.reason == :not_eligible
+      return approval.message if approval.error? && approval.reason != :already_approved
+
       merge_request_activity_counter.track_submit_review_approve(user: current_user)
+      @applied_reviewer_state = state
+      nil
     else
-      ::MergeRequests::UpdateReviewerStateService
-        .new(project: @project, current_user: current_user)
-        .execute(merge_request, reviewer_state_params[:reviewer_state])
+      result = ::MergeRequests::UpdateReviewerStateService
+        .new(project: @project, current_user: current_user, fall_back_to_reviewed: true)
+        .execute(merge_request, state)
+
+      @applied_reviewer_state = result[:state]
+      result[:warning]
     end
+  end
+
+  def submit_review
+    result = submit_review_service.execute(merge_request, draft: draft_note(allow_nil: true))
+
+    if result.dig(:decision, :state) == 'approved'
+      merge_request_activity_counter.track_submit_review_approve(user: current_user)
+    end
+
+    result
+  end
+
+  def submit_review_service
+    ::MergeRequests::SubmitReviewService.new(
+      project: @project,
+      current_user: current_user,
+      params: {
+        reviewer_state: reviewer_state_params[:reviewer_state],
+        approval_params: approve_params,
+        publish_params: publish_params
+      }
+    )
+  end
+  strong_memoize_attr :submit_review_service
+
+  def publishes_draft_notes?
+    draft = draft_note(allow_nil: true)
+    return submit_review_service.publishes_draft_notes?(merge_request, draft: draft) if ordered_review_decisions?
+
+    publish_service.publishes_draft_notes?(draft: draft)
+  end
+
+  def ordered_review_decisions?
+    Feature.enabled?(:ordered_review_decisions, @project)
+  end
+
+  def submit_review_as_reviewed
+    ::MergeRequests::UpdateReviewerStateService
+      .new(project: @project, current_user: current_user)
+      .execute(merge_request, 'reviewed')
   end
 end
 

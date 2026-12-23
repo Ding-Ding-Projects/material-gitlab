@@ -19,3 +19,10 @@
 - <%= failure[:project].name %> (<%= project_url(failure[:project]) %>): <%= failure[:error_message] %>
 <% end %>
 <% end %>
+<% if @has_warnings %>
+
+<%= s_('AICatalog|Projects enabled with warnings:') %>
+<% @warnings.each do |warning| %>
+- <%= warning[:project].name %> (<%= project_url(warning[:project]) %>): <%= warning[:message] %>
+<% end %>
+<% end %>

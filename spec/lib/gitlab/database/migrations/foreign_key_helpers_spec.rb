@@ -34,11 +34,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
       context 'with a target column' do
         it 'defaults to (id) when no custom target column is provided' do
           expect(model).to receive(:with_lock_retries).and_call_original
-          expect(model).to receive(:disable_statement_timeout).and_call_original
-          expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+          expect(model).to receive(:disable_statement_timeout).and_yield
           expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-          expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
           expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
           expect(model).to receive(:execute).with(/REFERENCES users \(id\)/)
@@ -49,11 +46,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
 
         it 'references the custom taget column when provided' do
           expect(model).to receive(:with_lock_retries).and_call_original
-          expect(model).to receive(:disable_statement_timeout).and_call_original
-          expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+          expect(model).to receive(:disable_statement_timeout).and_yield
           expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-          expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
           expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
           expect(model).to receive(:execute).with(/REFERENCES users \(id_convert_to_bigint\)/)
@@ -68,11 +62,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'with on_delete: :nullify' do
           it 'appends ON DELETE SET NULL statement' do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).to receive(:execute).with(/ON DELETE SET NULL/)
@@ -86,11 +77,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'with on_delete: :cascade' do
           it 'appends ON DELETE CASCADE statement' do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).to receive(:execute).with(/ON DELETE CASCADE/)
@@ -104,11 +92,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'with on_delete: nil' do
           it 'appends no ON DELETE statement' do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).not_to receive(:execute).with(/ON DELETE/)
@@ -124,11 +109,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'with on_update: :nullify' do
           it 'appends ON UPDATE SET NULL statement' do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).to receive(:execute).with(/ON UPDATE SET NULL/)
@@ -142,11 +124,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'with on_update: :cascade' do
           it 'appends ON UPDATE CASCADE statement' do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).to receive(:execute).with(/ON UPDATE CASCADE/)
@@ -160,11 +139,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'with on_update: nil' do
           it 'appends no ON UPDATE statement' do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).not_to receive(:execute).with(/ON UPDATE/)
@@ -178,11 +154,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'when on_update is not provided' do
           it 'appends no ON UPDATE statement' do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).not_to receive(:execute).with(/ON UPDATE/)
@@ -196,13 +169,10 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
       context 'when no custom key name is supplied' do
         it 'creates a concurrent foreign key and validates it' do
           expect(model).to receive(:with_lock_retries).and_call_original
-          expect(model).to receive(:disable_statement_timeout).and_call_original
-          expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+          expect(model).to receive(:disable_statement_timeout).and_yield
           expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
           expect(model).to receive(:execute).ordered.with(/NOT VALID/)
           expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-          expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
           model.add_concurrent_foreign_key(:projects, :users, column: :user_id)
         end
@@ -227,13 +197,10 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'for creating a new foreign key for a column that does not presently exist' do
           it 'creates a new foreign key' do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).to receive(:execute).ordered.with(/NOT VALID/)
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT.+foo/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             model.add_concurrent_foreign_key(:projects, :users, column: :user_id, name: :foo)
           end
@@ -259,13 +226,10 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
           context 'when the supplied key name is different from the existing foreign key name' do
             it 'creates a new foreign key' do
               expect(model).to receive(:with_lock_retries).and_call_original
-              expect(model).to receive(:disable_statement_timeout).and_call_original
-              expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-              expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+              expect(model).to receive(:disable_statement_timeout).and_yield
               expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
               expect(model).to receive(:execute).ordered.with(/NOT VALID/)
               expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT.+bar/)
-              expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
               model.add_concurrent_foreign_key(:projects, :users, column: :user_id, name: :bar)
             end
@@ -297,17 +261,14 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
           let(:options) { { column: :user_id, name: constraint_name } }
 
           it "drops the constraint and raises an error", :aggregate_failures do
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
             expect(model).to receive(:execute).with(
               "ALTER TABLE projects ADD CONSTRAINT fk_projects_users_id FOREIGN KEY (user_id) REFERENCES users (id) " \
                 "ON DELETE CASCADE NOT VALID;"
             )
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/).ordered
             expect(model).to receive(:execute).with(/ALTER TABLE .* VALIDATE CONSTRAINT/)
               .and_raise(PG::ForeignKeyViolation.new("foreign key violation")).ordered
-            expect(model).to receive(:execute).with(/RESET statement_timeout/).ordered
             expect(model).to receive(:execute).with(/ALTER TABLE #{source} DROP CONSTRAINT #{constraint_name}/).ordered
 
             expect do
@@ -320,11 +281,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
       context 'when reverse_lock_order is default' do
         it 'explicitly locks the tables in target-source order by default', :aggregate_failures do
           expect(model).to receive(:with_lock_retries).and_call_original
-          expect(model).to receive(:disable_statement_timeout).and_call_original
-          expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+          expect(model).to receive(:disable_statement_timeout).and_yield
           expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-          expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
           expect(model).to receive(:execute).with('LOCK TABLE users, projects IN SHARE ROW EXCLUSIVE MODE')
           expect(model).to receive(:execute).with(/REFERENCES users \(id\)/)
@@ -336,11 +294,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
       context 'when reverse_lock_order is false' do
         it 'does not lock the tables in target-source order', :aggregate_failures do
           expect(model).to receive(:with_lock_retries).and_call_original
-          expect(model).to receive(:disable_statement_timeout).and_call_original
-          expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-          expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+          expect(model).to receive(:disable_statement_timeout).and_yield
           expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-          expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
           expect(model).not_to receive(:execute).with(/LOCK TABLE/)
           expect(model).to receive(:execute).with(/REFERENCES users \(id\)/)
@@ -464,11 +419,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'when reverse_lock_order is default' do
           it 'explicitly locks the tables in target-source order by default', :aggregate_failures do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).to receive(:execute).with("LOCK TABLE #{dest}, #{source} IN ACCESS EXCLUSIVE MODE")
             expect(model).to receive(:execute).with(/REFERENCES #{dest} \(partition_id, id\)/)
@@ -480,11 +432,8 @@ RSpec.describe Gitlab::Database::Migrations::ForeignKeyHelpers, feature_category
         context 'when reverse_lock_order is false' do
           it 'does not lock the tables in target-source order', :aggregate_failures do
             expect(model).to receive(:with_lock_retries).and_call_original
-            expect(model).to receive(:disable_statement_timeout).and_call_original
-            expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-            expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+            expect(model).to receive(:disable_statement_timeout).and_yield
             expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-            expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
             expect(model).not_to receive(:execute).with(/LOCK TABLE/)
             expect(model).to receive(:execute).with(/REFERENCES #{dest} \(partition_id, id\)/)

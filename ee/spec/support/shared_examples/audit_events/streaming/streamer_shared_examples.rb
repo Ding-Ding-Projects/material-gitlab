@@ -3,7 +3,11 @@
 RSpec.shared_examples 'streamer streaming audit events' do |scope|
   let_it_be(:group, freeze: false) { create(:group) if scope == :group }
   let_it_be(:audit_event, freeze: false) do
-    scope == :group ? create(:audit_event, :group_event, target_group: group) : create(:audit_event, :instance_event)
+    if scope == :group
+      create(:audit_events_group_audit_event, target_group: group)
+    else
+      create(:audit_events_instance_audit_event)
+    end
   end
 
   let(:event_type) { 'event_type_filters_created' }
@@ -45,6 +49,12 @@ RSpec.shared_examples 'streamer streaming audit events' do |scope|
         end
 
         it { is_expected.to be_truthy }
+
+        it 'runs the destination query only once when called again' do
+          streamer.streamable?
+
+          expect { streamer.streamable? }.not_to exceed_query_limit(0)
+        end
       end
 
       context 'when there is an active destination with a matching event type filter' do
@@ -141,6 +151,74 @@ RSpec.shared_examples 'streamer streaming audit events' do |scope|
           is_expected.to be_truthy
         end
       end
+
+      context 'with denylist filters' do
+        let(:filter_factory) do
+          scope == :group ? :audit_events_group_event_type_filters : :audit_events_instance_event_type_filters
+        end
+
+        let(:streaming_scope) { scope }
+
+        def create_destination(category = :http)
+          if streaming_scope == :group
+            create(:audit_events_group_external_streaming_destination, category,
+              group: audit_event.root_group_entity)
+          else
+            create(:audit_events_instance_external_streaming_destination, category)
+          end
+        end
+
+        def create_deny_filter(destination, audit_event_type)
+          create(filter_factory, external_streaming_destination: destination,
+            audit_event_type: audit_event_type, kind: :deny)
+        end
+
+        context 'when the only destination denylists the event type' do
+          before do
+            create_deny_filter(create_destination, event_type)
+          end
+
+          it { is_expected.to be_falsey }
+        end
+
+        context 'when the only destination denylists a different event type' do
+          before do
+            create_deny_filter(create_destination, 'event_type_filters_deleted')
+          end
+
+          it { is_expected.to be_truthy }
+        end
+
+        context 'when the destination denylists the event type and allowlists a different one' do
+          before do
+            destination = create_destination
+            create_deny_filter(destination, event_type)
+            create(filter_factory, external_streaming_destination: destination,
+              audit_event_type: 'event_type_filters_deleted')
+          end
+
+          it { is_expected.to be_falsey }
+        end
+
+        context 'when one destination denylists the event type and another has no filters' do
+          before do
+            create_deny_filter(create_destination, event_type)
+            create_destination(:gcp)
+          end
+
+          it { is_expected.to be_truthy }
+        end
+
+        context 'when event_type is blank and the destination has a deny filter' do
+          let(:event_type) { '' }
+
+          before do
+            create_deny_filter(create_destination, 'event_type_filters_deleted')
+          end
+
+          it { is_expected.to be_truthy }
+        end
+      end
     end
   end
 
@@ -206,9 +284,62 @@ RSpec.shared_examples 'streamer streaming audit events' do |scope|
   describe '#execute' do
     subject(:execute_streaming) { streamer.execute }
 
+    context 'with real destinations, event type filters and namespace filters' do
+      let(:streaming_scope) { scope }
+
+      let!(:event) do
+        if streaming_scope == :group
+          audit_event
+        else
+          create(:audit_events_instance_audit_event, target_type: 'Group', target_id: create(:group).id)
+        end
+      end
+
+      # The filters never match the event namespace, so every destination checks every filter.
+      def create_destination_with_filters(filter_count)
+        if streaming_scope == :group
+          destination = create(:audit_events_group_external_streaming_destination, :http, group: group)
+          create(:audit_events_group_event_type_filters, external_streaming_destination: destination,
+            audit_event_type: event_type)
+          create_list(:group, filter_count, parent: group).each do |subgroup|
+            create(:audit_events_streaming_group_namespace_filters, external_streaming_destination: destination,
+              namespace: subgroup)
+          end
+        else
+          destination = create(:audit_events_instance_external_streaming_destination, :http)
+          create(:audit_events_instance_event_type_filters, external_streaming_destination: destination,
+            audit_event_type: event_type)
+          create_list(:audit_events_streaming_instance_namespace_filters, filter_count,
+            external_streaming_destination: destination)
+        end
+      end
+
+      def execute_with_new_streamer
+        described_class.new(event_type, event.class.find(event.id)).execute
+      end
+
+      before do
+        stub_licensed_features(external_audit_events: true)
+      end
+
+      it 'does not run more queries when destinations and filters are added' do
+        create_destination_with_filters(1)
+        execute_with_new_streamer
+
+        control = ActiveRecord::QueryRecorder.new { execute_with_new_streamer }
+
+        create_destination_with_filters(3)
+
+        expect { execute_with_new_streamer }.not_to exceed_query_limit(control)
+      end
+    end
+
     context 'when streamable' do
       before do
         allow(streamer).to receive(:streamable?).and_return(true)
+        # These examples assert the legacy single-object stream path; the batch
+        # (array) schema is exercised separately in the destination specs.
+        stub_feature_flags(audit_event_streaming_via_nats: false)
       end
 
       context 'when there are active destinations' do
@@ -256,30 +387,33 @@ RSpec.shared_examples 'streamer streaming audit events' do |scope|
             end
           end
 
+          let(:outcome_class) { AuditEvents::Streaming::Outcome }
+          let(:delivered) { outcome_class.new }
+
           before do
             allow(streamer).to receive(:destinations).and_return([active_destination1, active_destination2])
           end
 
           it 'continues with other destinations and tracks the error' do
-            failing_streamer = instance_double(AuditEvents::Streaming::Destinations::HttpStreamDestination)
-            successful_streamer = instance_double(
+            failing_stream_destination = instance_double(AuditEvents::Streaming::Destinations::HttpStreamDestination)
+            successful_stream_destination = instance_double(
               AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination
             )
 
             expect(AuditEvents::Streaming::Destinations::HttpStreamDestination)
               .to receive(:new)
               .with(event_type, audit_event, active_destination1)
-              .and_return(failing_streamer)
+              .and_return(failing_stream_destination)
 
             expect(AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination)
               .to receive(:new)
               .with(event_type, audit_event, active_destination2)
-              .and_return(successful_streamer)
+              .and_return(successful_stream_destination)
 
-            expect(failing_streamer).to receive(:stream)
-              .and_raise(RuntimeError, 'Unexpected error')
+            failure = outcome_class.new(error: RuntimeError.new('Unexpected error'), error_category: :internal_error)
+            expect(failing_stream_destination).to receive(:deliver).and_return(failure)
 
-            expect(successful_streamer).to receive(:stream)
+            expect(successful_stream_destination).to receive(:deliver).and_return(delivered)
 
             expect(Gitlab::ErrorTracking).to receive(:track_exception)
               .with(
@@ -295,25 +429,25 @@ RSpec.shared_examples 'streamer streaming audit events' do |scope|
           end
 
           it 'continues with other destinations and logs user-config errors without Sentry alerts' do
-            failing_streamer = instance_double(AuditEvents::Streaming::Destinations::HttpStreamDestination)
-            successful_streamer = instance_double(
+            failing_stream_destination = instance_double(AuditEvents::Streaming::Destinations::HttpStreamDestination)
+            successful_stream_destination = instance_double(
               AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination
             )
 
             expect(AuditEvents::Streaming::Destinations::HttpStreamDestination)
               .to receive(:new)
               .with(event_type, audit_event, active_destination1)
-              .and_return(failing_streamer)
+              .and_return(failing_stream_destination)
 
             expect(AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination)
               .to receive(:new)
               .with(event_type, audit_event, active_destination2)
-              .and_return(successful_streamer)
+              .and_return(successful_stream_destination)
 
-            expect(failing_streamer).to receive(:stream)
-              .and_raise(URI::InvalidURIError, 'Invalid URL')
+            failure = outcome_class.new(error: URI::InvalidURIError.new('Invalid URL'), error_category: :invalid_config)
+            expect(failing_stream_destination).to receive(:deliver).and_return(failure)
 
-            expect(successful_streamer).to receive(:stream)
+            expect(successful_stream_destination).to receive(:deliver).and_return(delivered)
 
             expect(Gitlab::ErrorTracking).to receive(:log_exception)
               .with(
@@ -350,29 +484,38 @@ RSpec.shared_examples 'streamer streaming audit events' do |scope|
               end
             end
 
+            # A rejected token request carries the response; one without it means googleauth ran out of retries.
             [
-              [OpenSSL::PKey::RSAError, 'invalid private key'],
-              [Signet::AuthorizationError, 'unauthorized']
-            ].each do |error_class, error_message|
+              [OpenSSL::PKey::RSAError, -> { OpenSSL::PKey::RSAError.new('invalid private key') }, :invalid_config],
+              [
+                Signet::AuthorizationError,
+                -> { Signet::AuthorizationError.new('unauthorized', response: Faraday::Response.new(status: 401)) },
+                :auth
+              ]
+            ].each do |error_class, build_error, expected_error_category|
               context "with #{error_class}" do
                 it 'continues with other destinations and logs without Sentry alerts' do
-                  failing_streamer = instance_double(
-                    AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination
+                  failing_stream_destination = AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination
+                    .new(event_type, audit_event, active_destination1)
+                  successful_stream_destination = instance_double(
+                    AuditEvents::Streaming::Destinations::HttpStreamDestination
                   )
-                  successful_streamer = instance_double(AuditEvents::Streaming::Destinations::HttpStreamDestination)
 
                   expect(AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination)
                     .to receive(:new)
                     .with(event_type, audit_event, active_destination1)
-                    .and_return(failing_streamer)
+                    .and_return(failing_stream_destination)
 
                   expect(AuditEvents::Streaming::Destinations::HttpStreamDestination)
                     .to receive(:new)
                     .with(event_type, audit_event, active_destination2)
-                    .and_return(successful_streamer)
+                    .and_return(successful_stream_destination)
 
-                  expect(failing_streamer).to receive(:stream).and_raise(error_class, error_message)
-                  expect(successful_streamer).to receive(:stream)
+                  allow(failing_stream_destination).to receive(:stream).and_raise(build_error.call)
+                  allow(AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination)
+                    .to receive(:for_batch).with(active_destination1).and_return(failing_stream_destination)
+                  allow(failing_stream_destination).to receive(:stream_batch).and_raise(build_error.call)
+                  expect(successful_stream_destination).to receive(:deliver).and_return(delivered)
 
                   expect(Gitlab::ErrorTracking).to receive(:log_exception)
                     .with(
@@ -380,7 +523,8 @@ RSpec.shared_examples 'streamer streaming audit events' do |scope|
                       hash_including(
                         destination_id: 1,
                         destination_name: 'failing_gcp_destination',
-                        destination_category: 'gcp'
+                        destination_category: 'gcp',
+                        error_category: expected_error_category
                       )
                     )
                   expect(Gitlab::ErrorTracking).not_to receive(:track_exception)

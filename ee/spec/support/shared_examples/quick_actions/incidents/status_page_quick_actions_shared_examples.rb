@@ -17,8 +17,8 @@ RSpec.shared_examples 'status page quick actions' do
 
         add_note('/publish')
 
-        expect(page).not_to have_content('Issue published on status page.')
-        expect(page).not_to have_content('Failed to publish issue on status page.')
+        expect(page).to have_no_content('Issue published on status page.')
+        expect(page).to have_no_content('Failed to publish issue on status page.')
       end
     end
 
@@ -37,11 +37,11 @@ RSpec.shared_examples 'status page quick actions' do
         select('Incident', from: 'Type')
         fill_in('Title', with: 'Title')
         fill_in('Description', with: "Published issue \n\n/publish")
-        click_button('Create Incident')
+        click_button('Create incident')
 
         expect(page).to have_content('Published issue')
         # TODO update this to show the text once https://gitlab.com/gitlab-org/gitlab/-/issues/577908 is complete
-        expect(page).not_to have_content("#{user.name} published this issue to the status page")
+        expect(page).to have_no_content("#{user.name} published this issue to the status page")
       end
     end
 
@@ -51,7 +51,7 @@ RSpec.shared_examples 'status page quick actions' do
 
         add_note('/publish')
 
-        expect(page).not_to have_content("#{user.name} published this issue to the status page")
+        expect(page).to have_no_content("#{user.name} published this issue to the status page")
         expect(page).to have_content('Failed to publish issue on status page.')
       end
     end

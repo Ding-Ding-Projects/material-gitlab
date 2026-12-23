@@ -64,24 +64,30 @@ describe('Super Sidebar Collapsed State Manager', () => {
       expect(sidebarState.isCollapsed).toBe(false);
     });
 
-    it('sets only `isIconOnly` (not `isCollapsed`) to true when cookie is true', () => {
-      jest.spyOn(GlBreakpointInstance, 'windowWidth').mockReturnValue(xl);
-      getCookie.mockReturnValue('true');
+    describe('when cookie is true', () => {
+      beforeEach(() => {
+        jest.spyOn(GlBreakpointInstance, 'windowWidth').mockReturnValue(xl);
+        getCookie.mockReturnValue('true');
+        initSuperSidebarCollapsedState();
+      });
 
-      initSuperSidebarCollapsedState();
-
-      expect(sidebarState.isIconOnly).toBe(true);
-      expect(sidebarState.isCollapsed).toBe(false);
+      it('sets only `isIconOnly` (not `isCollapsed`) to true', () => {
+        expect(sidebarState.isIconOnly).toBe(true);
+        expect(sidebarState.isCollapsed).toBe(false);
+      });
     });
 
-    it('sets `isIconOnly` to false when cookie is false', () => {
-      jest.spyOn(GlBreakpointInstance, 'windowWidth').mockReturnValue(xl);
-      getCookie.mockReturnValue('false');
+    describe('when cookie is false', () => {
+      beforeEach(() => {
+        jest.spyOn(GlBreakpointInstance, 'windowWidth').mockReturnValue(xl);
+        getCookie.mockReturnValue('false');
+        initSuperSidebarCollapsedState();
+      });
 
-      initSuperSidebarCollapsedState();
-
-      expect(sidebarState.isIconOnly).toBe(false);
-      expect(sidebarState.isCollapsed).toBe(false);
+      it('sets `isIconOnly` to false', () => {
+        expect(sidebarState.isIconOnly).toBe(false);
+        expect(sidebarState.isCollapsed).toBe(false);
+      });
     });
   });
 
@@ -93,27 +99,31 @@ describe('Super Sidebar Collapsed State Manager', () => {
         removeEventListener();
       });
 
-      it.each`
+      describe.each`
         initialWindowWidth | updatedWindowWidth | hasClassBeforeResize | hasClassAfterResize
         ${xl}              | ${sm}              | ${false}             | ${true}
         ${sm}              | ${xl}              | ${true}              | ${false}
         ${xl}              | ${xl}              | ${false}             | ${false}
         ${sm}              | ${sm}              | ${true}              | ${true}
       `(
-        'when changing width from $initialWindowWidth to $updatedWindowWidth expect page to have collapsed class before resize to be $hasClassBeforeResize and after resize to be $hasClassAfterResize',
+        'when changing width from $initialWindowWidth to $updatedWindowWidth',
         ({ initialWindowWidth, updatedWindowWidth, hasClassBeforeResize, hasClassAfterResize }) => {
-          getCookie.mockReturnValue(undefined);
-          window.innerWidth = initialWindowWidth;
-          initSuperSidebarCollapsedState();
+          beforeEach(() => {
+            getCookie.mockReturnValue(undefined);
+            window.innerWidth = initialWindowWidth;
+            initSuperSidebarCollapsedState();
+          });
 
-          pageHasCollapsedClass(hasClassBeforeResize);
+          it(`has the collapsed class before resize: ${hasClassBeforeResize}, and after resize: ${hasClassAfterResize}`, () => {
+            pageHasCollapsedClass(hasClassBeforeResize);
 
-          removeEventListener = bindSuperSidebarCollapsedEvents();
+            removeEventListener = bindSuperSidebarCollapsedEvents();
 
-          window.innerWidth = updatedWindowWidth;
-          window.dispatchEvent(new Event('resize'));
+            window.innerWidth = updatedWindowWidth;
+            window.dispatchEvent(new Event('resize'));
 
-          pageHasCollapsedClass(hasClassAfterResize);
+            pageHasCollapsedClass(hasClassAfterResize);
+          });
         },
       );
     });
@@ -124,18 +134,27 @@ describe('Super Sidebar Collapsed State Manager', () => {
       sidebarState.isIconOnly = false;
     });
 
-    it('toggles isIconOnly state when called without parameters', () => {
-      toggleSuperSidebarIconOnly();
-      expect(sidebarState.isIconOnly).toBe(true);
+    describe('when called without parameters', () => {
+      beforeEach(() => {
+        toggleSuperSidebarIconOnly();
+      });
 
-      toggleSuperSidebarIconOnly();
-      expect(sidebarState.isIconOnly).toBe(false);
+      it('toggles isIconOnly state', () => {
+        expect(sidebarState.isIconOnly).toBe(true);
+
+        toggleSuperSidebarIconOnly();
+        expect(sidebarState.isIconOnly).toBe(false);
+      });
     });
 
-    it('sets isIconOnly to specific value when provided', () => {
-      toggleSuperSidebarIconOnly(true);
+    describe('when a value is provided', () => {
+      beforeEach(() => {
+        toggleSuperSidebarIconOnly(true);
+      });
 
-      expect(sidebarState.isIconOnly).toBe(true);
+      it('sets isIconOnly to specific value', () => {
+        expect(sidebarState.isIconOnly).toBe(true);
+      });
     });
 
     it('saves toggle state as cookie', () => {

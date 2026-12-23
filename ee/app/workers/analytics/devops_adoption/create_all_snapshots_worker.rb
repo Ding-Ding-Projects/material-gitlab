@@ -2,35 +2,39 @@
 
 module Analytics
   module DevopsAdoption
-    # Schedules update of snapshots for all enabled_namespaces
+    # Schedules update of snapshots for all enabled_namespaces, one job per organization
     class CreateAllSnapshotsWorker
       include ApplicationWorker
 
       data_consistency :sticky
 
-      # This worker does not perform work scoped to a context
-      include CronjobQueue # rubocop:disable Scalability/CronWorkerContext
+      include CronjobQueue
 
       feature_category :devops_reports
       idempotent!
 
-      WORKERS_GAP = 5.seconds
-
       def perform
-        each_pending_namespace_id do |enabled_namespace_id, index|
-          CreateSnapshotWorker.perform_in(index * WORKERS_GAP, enabled_namespace_id)
+        unless Feature.enabled?(:devops_adoption_snapshots_per_organization, :instance)
+          return CreateOrganizationSnapshotsWorker.new.perform(nil)
         end
-      end
 
-      private
+        counts = ::Analytics::DevopsAdoption::EnabledNamespace.pending_counts_by_organization
+        start_index = 0
 
-      def each_pending_namespace_id
-        index = 0
-        ::Analytics::DevopsAdoption::EnabledNamespace.pending_calculation.each_batch(of: 100) do |batch|
-          batch.pluck_primary_key.each do |id|
-            yield(id, index)
-            index += 1
+        # Only organizations with pending enabled namespaces get a job. Each organization job spaces
+        # its own snapshot jobs; the running offset keeps the gap instance-wide.
+        Organizations::Organization.id_in(counts.keys).each_batch(of: 100) do |batch|
+          organizations_with_offsets = batch.map do |organization|
+            offset = start_index
+            start_index += counts[organization.id]
+            [organization, offset]
           end
+
+          CreateOrganizationSnapshotsWorker.bulk_perform_async_with_contexts(
+            organizations_with_offsets,
+            arguments_proc: ->((organization, offset)) { [organization.id, offset] },
+            context_proc: ->((organization, _offset)) { { organization: organization } }
+          )
         end
       end
     end

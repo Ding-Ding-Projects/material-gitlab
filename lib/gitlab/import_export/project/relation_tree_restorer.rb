@@ -29,13 +29,21 @@ module Gitlab
           GROUP_MODELS
         end
 
+        def filter_attributes(params)
+          attributes = super
+
+          return attributes unless ::Gitlab::ImportSources.template?(@importable.import_type)
+
+          attributes.except('created_at')
+        end
+
         def bulk_insert_enabled
           true
         end
 
         def modify_attributes
           @importable.reconcile_shared_runners_setting!
-          @importable.drop_visibility_level!
+          ::Projects::DropVisibilityLevelService.new(@importable).execute
         end
 
         def after_save_importable

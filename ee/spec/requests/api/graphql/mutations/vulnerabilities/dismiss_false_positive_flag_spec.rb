@@ -8,7 +8,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
   let_it_be(:vulnerability) { create(:vulnerability, :with_finding, project: project) }
-  let_it_be(:finding) { vulnerability.findings.first }
+  let_it_be(:finding) { vulnerability.vulnerability_finding }
 
   let(:mutation) do
     graphql_mutation(
@@ -64,7 +64,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
       end
 
       context 'when vulnerability exists' do
-        let!(:existing_ai_flag) do
+        let_it_be(:existing_ai_flag) do
           create(
             :vulnerabilities_flag,
             finding: finding,
@@ -88,7 +88,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
           expect(vulnerability_response['uuid']).to eq(vulnerability.finding_uuid)
 
           # Verify the flag was actually created in the database
-          latest_flag = vulnerability.finding.vulnerability_flags.last
+          latest_flag = finding.vulnerability_flags.last
           expect(latest_flag.finding).to eq(finding)
           expect(latest_flag.flag_type).to eq('false_positive')
           expect(latest_flag.confidence_score).to eq(0.0)
@@ -109,7 +109,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
         end
 
         context 'when manual flags already exist for the vulnerability' do
-          let!(:existing_manual_flag) do
+          let_it_be_with_reload(:existing_manual_flag) do
             create(
               :vulnerabilities_flag,
               finding: finding,
@@ -120,7 +120,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
             )
           end
 
-          let!(:ai_flag) do
+          let_it_be(:ai_flag) do
             create(
               :vulnerabilities_flag,
               finding: finding,
@@ -144,7 +144,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
             expect(vulnerability_response['uuid']).to eq(vulnerability.finding_uuid)
 
             # Verify a new flag was created
-            new_flag = vulnerability.finding.vulnerability_flags.last
+            new_flag = finding.vulnerability_flags.last
             expect(new_flag).not_to eq(existing_manual_flag)
             expect(new_flag.finding).to eq(finding)
             expect(new_flag.flag_type).to eq('false_positive')
@@ -169,24 +169,6 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
         it_behaves_like 'denies access'
       end
 
-      context 'when vulnerability has no finding' do
-        let!(:vulnerability_without_finding) { create(:vulnerability, project: project) }
-        let(:mutation) do
-          graphql_mutation(
-            :vulnerability_dismiss_false_positive_flag,
-            id: vulnerability_without_finding.to_global_id.to_s
-          )
-        end
-
-        it 'returns an error' do
-          post_graphql_mutation(mutation, current_user: current_user)
-
-          expect(response).to have_gitlab_http_status(:success)
-          expect(mutation_response['errors']).to contain_exactly('No current finding available')
-          expect(mutation_response['vulnerability']).to be_nil
-        end
-      end
-
       context 'when vulnerability has no flags' do
         it 'returns an error' do
           post_graphql_mutation(mutation, current_user: current_user)
@@ -198,7 +180,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
       end
 
       context 'when latest vulnerability flag has confidence score of 0.0' do
-        let!(:existing_flag_with_zero_confidence) do
+        let_it_be(:existing_flag_with_zero_confidence) do
           create(
             :vulnerabilities_flag,
             finding: finding,
@@ -219,7 +201,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
       end
 
       context 'when latest vulnerability flag has confidence score greater than 0.0' do
-        let!(:existing_flag_with_positive_confidence) do
+        let_it_be(:existing_flag_with_positive_confidence) do
           create(
             :vulnerabilities_flag,
             finding: finding,
@@ -243,7 +225,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
           expect(vulnerability_response['uuid']).to eq(vulnerability.finding_uuid)
 
           # Verify the flag was actually created in the database
-          latest_flag = vulnerability.finding.vulnerability_flags.last
+          latest_flag = finding.vulnerability_flags.last
           expect(latest_flag.finding).to eq(finding)
           expect(latest_flag.flag_type).to eq('false_positive')
           expect(latest_flag.confidence_score).to eq(0.0)
@@ -252,7 +234,7 @@ RSpec.describe 'VulnerabilityDismissFalsePositiveFlag', feature_category: :vulne
       end
 
       context 'when service returns an error' do
-        let!(:existing_ai_flag) do
+        let_it_be(:existing_ai_flag) do
           create(
             :vulnerabilities_flag,
             finding: finding,

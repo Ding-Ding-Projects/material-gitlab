@@ -37,6 +37,7 @@ describe('Pipeline Status Token', () => {
         GlFilteredSearchToken: stubComponent(GlFilteredSearchToken, {
           template: `<div><slot name="suggestions"></slot></div>`,
         }),
+        GlFilteredSearchSuggestion: stubComponent(GlFilteredSearchSuggestion),
       },
     });
   };
@@ -53,6 +54,21 @@ describe('Pipeline Status Token', () => {
     it('renders all pipeline statuses available', () => {
       expect(findAllFilteredSearchSuggestions()).toHaveLength(wrapper.vm.statuses.length);
       expect(findAllGlIcons()).toHaveLength(wrapper.vm.statuses.length);
+    });
+
+    it('renders a named icon for every suggestion', () => {
+      findAllGlIcons().wrappers.forEach((icon) => {
+        expect(icon.props('name')).toEqual(expect.any(String));
+      });
+    });
+
+    it('renders the success suggestion with its label and icon', () => {
+      const suggestion = findAllFilteredSearchSuggestions().wrappers.find(
+        (item) => item.props('value') === 'success',
+      );
+
+      expect(suggestion.text()).toBe('Passed');
+      expect(suggestion.findComponent(GlIcon).props('name')).toBe('status_success');
     });
   });
 });

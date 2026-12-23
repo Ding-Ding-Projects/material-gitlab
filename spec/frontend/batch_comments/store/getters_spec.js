@@ -62,141 +62,163 @@ describe('Batch comments store getters', () => {
 
   describe('shouldRenderDraftRow', () => {
     describe('on latest diff', () => {
-      it('returns true even when head_sha differs', () => {
-        diffsStore.$patch({
-          latestDiff: true,
-          diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'new_head' } }],
+      describe('when head_sha differs', () => {
+        beforeEach(() => {
+          diffsStore.$patch({
+            latestDiff: true,
+            diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'new_head' } }],
+          });
+
+          store.$patch({
+            drafts: [
+              {
+                file_hash: 'hash1',
+                line_code: 'lc1',
+                position: { position_type: 'text', head_sha: 'old_head' },
+              },
+            ],
+          });
         });
 
-        store.$patch({
-          drafts: [
-            {
-              file_hash: 'hash1',
-              line_code: 'lc1',
-              position: { position_type: 'text', head_sha: 'old_head' },
-            },
-          ],
+        it('returns true', () => {
+          expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
         });
-
-        expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
       });
 
-      it('returns true when head_sha matches', () => {
-        diffsStore.$patch({
-          latestDiff: true,
-          diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'same' } }],
+      describe('when head_sha matches', () => {
+        beforeEach(() => {
+          diffsStore.$patch({
+            latestDiff: true,
+            diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'same' } }],
+          });
+          store.$patch({
+            drafts: [
+              {
+                file_hash: 'hash1',
+                line_code: 'lc1',
+                position: { position_type: 'text', head_sha: 'same' },
+              },
+            ],
+          });
         });
 
-        store.$patch({
-          drafts: [
-            {
-              file_hash: 'hash1',
-              line_code: 'lc1',
-              position: { position_type: 'text', head_sha: 'same' },
-            },
-          ],
+        it('returns true', () => {
+          expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
         });
-
-        expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
       });
     });
 
     describe('on commit view', () => {
-      it('returns true when head_sha matches commitId', () => {
-        diffsStore.$patch({
-          commit: { id: 'commitA' },
-          diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'commitA' } }],
+      describe('when head_sha matches commitId', () => {
+        beforeEach(() => {
+          diffsStore.$patch({
+            commit: { id: 'commitA' },
+            diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'commitA' } }],
+          });
+          store.$patch({
+            drafts: [
+              {
+                file_hash: 'hash1',
+                line_code: 'lc1',
+                position: { position_type: 'text', head_sha: 'commitA' },
+              },
+            ],
+          });
         });
 
-        store.$patch({
-          drafts: [
-            {
-              file_hash: 'hash1',
-              line_code: 'lc1',
-              position: { position_type: 'text', head_sha: 'commitA' },
-            },
-          ],
+        it('returns true', () => {
+          expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
         });
-
-        expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
       });
 
-      it('returns false when head_sha does not match commitId', () => {
-        diffsStore.$patch({
-          commit: { id: 'commitA' },
-          diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'commitA' } }],
+      describe('when head_sha does not match commitId', () => {
+        beforeEach(() => {
+          diffsStore.$patch({
+            commit: { id: 'commitA' },
+            diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'commitA' } }],
+          });
+          store.$patch({
+            drafts: [
+              {
+                file_hash: 'hash1',
+                line_code: 'lc1',
+                position: { position_type: 'text', head_sha: 'commitB' },
+              },
+            ],
+          });
         });
 
-        store.$patch({
-          drafts: [
-            {
-              file_hash: 'hash1',
-              line_code: 'lc1',
-              position: { position_type: 'text', head_sha: 'commitB' },
-            },
-          ],
+        it('returns false', () => {
+          expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(false);
         });
-
-        expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(false);
       });
     });
 
     describe('on older version', () => {
-      it('returns true when head_sha matches diff file head_sha', () => {
-        diffsStore.$patch({
-          latestDiff: false,
-          diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'versionX' } }],
+      describe('when head_sha matches diff file head_sha', () => {
+        beforeEach(() => {
+          diffsStore.$patch({
+            latestDiff: false,
+            diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'versionX' } }],
+          });
+          store.$patch({
+            drafts: [
+              {
+                file_hash: 'hash1',
+                line_code: 'lc1',
+                position: { position_type: 'text', head_sha: 'versionX' },
+              },
+            ],
+          });
         });
 
-        store.$patch({
-          drafts: [
-            {
-              file_hash: 'hash1',
-              line_code: 'lc1',
-              position: { position_type: 'text', head_sha: 'versionX' },
-            },
-          ],
+        it('returns true', () => {
+          expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
         });
-
-        expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
       });
 
-      it('returns false when head_sha does not match diff file head_sha', () => {
-        diffsStore.$patch({
-          latestDiff: false,
-          diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'versionX' } }],
+      describe('when head_sha does not match diff file head_sha', () => {
+        beforeEach(() => {
+          diffsStore.$patch({
+            latestDiff: false,
+            diffFiles: [{ file_hash: 'hash1', diff_refs: { head_sha: 'versionX' } }],
+          });
+          store.$patch({
+            drafts: [
+              {
+                file_hash: 'hash1',
+                line_code: 'lc1',
+                position: { position_type: 'text', head_sha: 'versionY' },
+              },
+            ],
+          });
         });
 
-        store.$patch({
-          drafts: [
-            {
-              file_hash: 'hash1',
-              line_code: 'lc1',
-              position: { position_type: 'text', head_sha: 'versionY' },
-            },
-          ],
+        it('returns false', () => {
+          expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(false);
         });
-
-        expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(false);
       });
 
-      it('returns true when diff file has no diff_refs', () => {
-        diffsStore.$patch({
-          latestDiff: false,
-          diffFiles: [{ file_hash: 'hash1' }],
+      describe('when diff file has no diff_refs', () => {
+        beforeEach(() => {
+          diffsStore.$patch({
+            latestDiff: false,
+            diffFiles: [{ file_hash: 'hash1' }],
+          });
+          store.$patch({
+            drafts: [
+              {
+                file_hash: 'hash1',
+                line_code: 'lc1',
+                position: { position_type: 'text', head_sha: 'any' },
+              },
+            ],
+          });
         });
 
-        store.$patch({
-          drafts: [
-            {
-              file_hash: 'hash1',
-              line_code: 'lc1',
-              position: { position_type: 'text', head_sha: 'any' },
-            },
-          ],
+        it('returns true', () => {
+          expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
         });
-
-        expect(store.shouldRenderDraftRow('hash1', { line_code: 'lc1' })).toBe(true);
       });
     });
   });

@@ -9,22 +9,22 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
 
   let(:path) { group.full_path }
   let(:params) { { namespace_path: path, jira_user: jira_user } }
-  let(:jira_user) { double(:JiraUser, jira_admin?: true) }
+  let(:jira_user) { instance_double(Atlassian::JiraConnect::JiraUser, jira_admin?: true) }
 
-  subject { described_class.new(installation, current_user, params).execute }
+  subject(:execute) { described_class.new(installation, current_user, params).execute }
 
   shared_examples 'a failed execution' do |**status_attributes|
     it 'does not create a subscription' do
-      expect { subject }.not_to change { installation.subscriptions.count }
+      expect { execute }.not_to change { installation.subscriptions.count }
     end
 
     it 'returns an error status' do
-      expect(subject[:status]).to eq(:error)
-      expect(subject).to include(status_attributes)
+      expect(execute[:status]).to eq(:error)
+      expect(execute).to include(status_attributes)
     end
 
     it 'does not create jira cloud app integration' do
-      expect { subject }.not_to change { Integration.count }
+      expect { execute }.not_to change { Integration.count }
     end
   end
 
@@ -45,7 +45,7 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
     it_behaves_like 'a failed execution', http_status: 403
 
     it 'returns an error message listing current groups' do
-      result = subject
+      result = execute
 
       expect(result[:message]).to include('site-admins or org-admins')
       expect(result[:message]).to include('jira-users, developers')
@@ -65,7 +65,7 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
     it_behaves_like 'a failed execution', http_status: 403
 
     it 'returns an error message about missing group membership' do
-      result = subject
+      result = execute
 
       expect(result[:message]).to include(
         'not a member of any Jira groups'
@@ -82,13 +82,15 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
       message: 'Could not fetch user information from Jira. Check the permissions in Jira and try again.'
   end
 
-  context 'when jira_user does not respond to not_an_admin_error_message' do
-    let(:jira_user) { double(:JiraUser, jira_admin?: false, not_an_admin_error_message: nil) }
+  context 'when jira_user has no detailed admin error message' do
+    let(:jira_user) do
+      instance_double(Atlassian::JiraConnect::JiraUser, jira_admin?: false, not_an_admin_error_message: nil)
+    end
 
     it_behaves_like 'a failed execution', http_status: 403
 
     it 'returns the generic admin error message' do
-      result = subject
+      result = execute
 
       expect(result[:message]).to include(
         'The Jira user is not a site or organization administrator'
@@ -106,13 +108,13 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
     end
 
     it 'creates a subscription' do
-      expect { subject }.to change { installation.subscriptions.count }.from(0).to(1)
-      expect(subject[:status]).to eq(:success)
+      expect { execute }.to change { installation.subscriptions.count }.from(0).to(1)
+      expect(execute[:status]).to eq(:success)
     end
 
     it 'creates an active jira cloud app integration for the group and returns success' do
-      expect { subject }.to change { Integrations::JiraCloudApp.for_group(group).count }.from(0).to(1)
-      expect(subject[:status]).to eq(:success)
+      expect { execute }.to change { Integrations::JiraCloudApp.for_group(group).count }.from(0).to(1)
+      expect(execute[:status]).to eq(:success)
 
       expect(Integrations::JiraCloudApp.for_group(group).first).to be_active
       expect(PropagateIntegrationWorker).to have_received(:perform_async)
@@ -121,9 +123,9 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
     it 'does not create integration when instance is not configured for Jira Cloud app and returns success' do
       stub_application_setting(jira_connect_application_key: nil)
 
-      expect(subject[:status]).to eq(:success)
+      expect { execute }.not_to change { Integrations::JiraCloudApp.count }
 
-      expect { subject }.not_to change { Integrations::JiraCloudApp.count }
+      expect(execute[:status]).to eq(:success)
       expect(PropagateIntegrationWorker).not_to have_received(:perform_async)
     end
 
@@ -131,7 +133,7 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
       let_it_be(:integration) { create(:jira_cloud_app_integration, :group, :inactive, group: group) }
 
       it 'activates the integration' do
-        expect { subject }.to change { integration.reload.active }.to be(true)
+        expect { execute }.to change { integration.reload.active }.to be(true)
       end
     end
 
@@ -149,7 +151,7 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
         expect(JiraConnect::SyncProjectWorker).to receive(:bulk_perform_in).with(1.minute, [[project_1.id, 123]])
         expect(JiraConnect::SyncProjectWorker).to receive(:bulk_perform_in).with(2.minutes, [[project_2.id, 123]])
 
-        subject
+        execute
       end
     end
 
@@ -161,7 +163,7 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
       end
 
       it 'activates the integration, but keeps it as non-inheriting' do
-        expect { subject }.to change { project_integration.reload.active }.to be(true)
+        expect { execute }.to change { project_integration.reload.active }.to be(true)
         expect(project_integration.inherit_from_id).to be_nil
       end
     end
@@ -190,12 +192,46 @@ RSpec.describe JiraConnectSubscriptions::CreateService, feature_category: :integ
     end
 
     it 'activate existing jira cloud app integrations if subscription saved successfully' do
-      expect(subject[:status]).to eq(:success)
+      expect(execute[:status]).to eq(:success)
 
       expect(group_integration.reload).to be_active
       expect(subgroup_integration_1.reload).to be_active
       expect(project_integration_1.reload).to be_active
       expect(jira_integration.reload).not_to be_active
+    end
+
+    context 'when another group has an inactive jira cloud app integration' do
+      let_it_be(:other_group_integration) { create(:jira_cloud_app_integration, :group, :inactive) }
+
+      it 'does not activate it' do
+        expect(execute[:status]).to eq(:success)
+
+        expect(other_group_integration.reload).not_to be_active
+      end
+    end
+
+    context 'when a descendant integration is already active' do
+      let_it_be(:active_integration) do
+        create(:jira_cloud_app_integration, project: create(:project, group: subgroup_2),
+          inherit_from_id: group_integration.id, updated_at: 1.day.ago)
+      end
+
+      it 'does not write it' do
+        expect { execute }.not_to change { active_integration.reload.updated_at }
+      end
+    end
+
+    context 'when a subgroup has a duplicate jira cloud app integration' do
+      let_it_be(:duplicate_integration) do
+        build(:jira_cloud_app_integration, :group, :inactive, group: subgroup_1).tap { |i| i.save!(validate: false) }
+      end
+
+      it 'activates all of them' do
+        expect(execute[:status]).to eq(:success)
+
+        expect(subgroup_integration_1.reload).to be_active
+        expect(duplicate_integration.reload).to be_active
+      end
     end
   end
 

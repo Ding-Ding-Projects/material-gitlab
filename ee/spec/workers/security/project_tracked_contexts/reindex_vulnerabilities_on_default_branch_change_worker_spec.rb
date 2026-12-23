@@ -33,6 +33,20 @@ RSpec.describe Security::ProjectTrackedContexts::ReindexVulnerabilitiesOnDefault
     end
   end
 
+  describe '.dispatch?' do
+    subject(:dispatch) { described_class.dispatch?(event) }
+
+    let_it_be(:project_without_reads) { create(:project) }
+
+    it { is_expected.to be(true) }
+
+    context 'when the project has no vulnerability reads' do
+      let(:data) { { container_id: project_without_reads.id, container_type: ::Project.name } }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   context 'when elasticsearch is not available' do
     let(:elasticsearch_enabled) { false }
 

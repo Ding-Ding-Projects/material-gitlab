@@ -6,6 +6,7 @@ module Resolvers
       include Gitlab::Graphql::Authorize::AuthorizeResource
       include Gitlab::InternalEventsTracking
       include LooksAhead
+      include ::Security::MalwareTrackedRefsValidation
 
       SORT_TO_PARAMS_MAP = {
         name_desc: { sort_by: 'name', sort: 'desc' },
@@ -67,23 +68,29 @@ module Resolvers
 
       argument :tracked_ref_ids, [::Types::GlobalIDType[::Security::ProjectTrackedContext]],
         as: :security_project_tracked_context_id,
-        prepare: ->(ids, _) { ids.map(&:model_id) },
+        prepare: ->(ids, _) { Array(ids).map(&:model_id) },
         required: false,
         experiment: { milestone: '19.0' },
         description: 'Filter dependencies by tracked ref IDs. ' \
-          'Only available when the vulnerabilities_across_contexts feature flag is enabled.'
+          'Applied only on `Project.dependencies`, and ignored on other fields. ' \
+          'Requires advanced search configured, advanced dependency management set up, and ' \
+          'the `vulnerabilities_across_contexts` and `project_dependency_tracked_ref` ' \
+          'feature flags enabled; the request is rejected otherwise.'
 
       argument :tracked_refs_scope, ::Types::Security::TrackedRefScopeEnum,
         required: false,
         experiment: { milestone: '19.0' },
         description: 'Filter dependencies by tracked ref scope. ' \
-          'Only available when the vulnerabilities_across_contexts feature flag is enabled.'
+          'Applied only on `Project.dependencies`, and ignored on other fields. ' \
+          'Requires advanced search configured, advanced dependency management set up, and ' \
+          'the `vulnerabilities_across_contexts` and `project_dependency_tracked_ref` ' \
+          'feature flags enabled; the request is rejected otherwise.'
 
       argument :malware, GraphQL::Types::Boolean,
         required: false,
-        experiment: { milestone: '19.0' },
         description: 'Filter dependencies by malware status. ' \
-          'Work in progress and gated with feature flag `malicious_packages_dependency_list_filtering`.'
+          'Cannot be combined with `trackedRefsScope: ALL_REFS` or with ' \
+          '`trackedRefIds` referring to a non-default-branch ref.'
 
       alias_method :project_or_namespace, :object
 
@@ -91,6 +98,9 @@ module Resolvers
         return ::Sbom::Occurrence.none unless project_or_namespace
 
         validate_tracked_context_args!(args)
+        validate_malware_tracked_refs_conflict!(malware_filter_actor, args)
+
+        context.scoped_set!(:sbom_tracked_ref_filter, tracked_ref_filter(args))
 
         args[:component_ids] = resolve_gids(args[:component_ids], ::Sbom::Component) if args[:component_ids]
 
@@ -98,7 +108,7 @@ module Resolvers
 
         track_event
 
-        offset_pagination(list)
+        paginate(list)
       end
 
       def preloads
@@ -108,12 +118,21 @@ module Resolvers
           component_version: [:component_version],
           packager: [:source],
           location: [:source],
-          vulnerabilities: [:vulnerabilities],
-          malware: [{ vulnerabilities: [:vulnerability_read] }]
+          malware: [:component, :component_version]
         }
       end
 
       private
+
+      def paginate(list)
+        offset_pagination(list)
+      end
+
+      def tracked_ref_filter(args)
+        return {} unless project_or_namespace.is_a?(::Project)
+
+        args.slice(:security_project_tracked_context_id, :tracked_refs_scope)
+      end
 
       def validate_tracked_context_args!(args)
         return if (args.keys & %i[security_project_tracked_context_id tracked_refs_scope]).blank?
@@ -135,16 +154,11 @@ module Resolvers
         raise NotImplementedError, "#{self.class.name} does not implement dependencies"
       end
 
-      def mapped_params(params)
-        # TODO: Wire up `:malware` to `Sbom::DependenciesFinder` (and `Sbom::AggregationsFinder`)
-        # once the malicious package data storage approach and SSCS license gating are finalised.
-        # See https://gitlab.com/gitlab-org/gitlab/-/issues/587758.
-        # Until then, strip the argument so it never reaches the finders, and validate the FF
-        # so consumers receive a clear error when the feature is disabled.
-        validate_malware_filter!(params)
-
+      # Only `Search::AdvancedFinders::Sbom::DependenciesFinder` understands `:malware`, so the
+      # Postgres finders leave `include_malware` off and the argument is stripped instead.
+      def mapped_params(params, include_malware: false)
         result = params.except(:sort, :not_component_versions)
-        result.delete(:malware) # TODO: wire up once Sbom::DependenciesFinder supports it (issue 587758)
+        result.delete(:malware) unless include_malware
         result.merge!(SORT_TO_PARAMS_MAP.fetch(params[:sort], {}))
 
         if params[:not_component_versions].present?
@@ -155,12 +169,8 @@ module Resolvers
         result
       end
 
-      def validate_malware_filter!(params)
-        return if params[:malware].nil?
-        return if Feature.enabled?(:malicious_packages_dependency_list_filtering, project_or_namespace, type: :wip)
-
-        raise ::Gitlab::Graphql::Errors::ArgumentError,
-          'The malware filter is not available.'
+      def malware_filter_actor
+        project_or_namespace.try(:project) || project_or_namespace
       end
 
       def track_event

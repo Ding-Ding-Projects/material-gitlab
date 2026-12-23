@@ -9,14 +9,7 @@ import GeoSiteProgressBar from '../geo_site_progress_bar.vue';
 export default {
   name: 'GeoSitePrimaryOtherInfo',
   i18n: {
-    otherInformation: __('Other information'),
-    replicationSlotWAL: s__('Geo|Replication slot WAL'),
-    replicationSlots: s__('Geo|Replication slots'),
     unknown: __('Unknown'),
-    used: __('Used'),
-    unused: __('Unused'),
-    noAvailableSlots: s__('Geo|No available replication slots'),
-    lastEventId: s__('Geo|Last event ID'),
   },
   components: {
     GlCard,
@@ -38,7 +31,7 @@ export default {
     },
     replicationSlots() {
       return {
-        title: this.$options.i18n.replicationSlots,
+        title: s__('Geo|Replication slots'),
         values: {
           total: this.site.replicationSlotsCount || 0,
           success: this.site.replicationSlotsUsedCount || 0,
@@ -59,7 +52,7 @@ export default {
 <template>
   <gl-card>
     <template #header>
-      <h5 class="gl-my-0">{{ $options.i18n.otherInformation }}</h5>
+      <h5 class="gl-my-0">{{ __('Other information') }}</h5>
     </template>
     <div class="gl-mb-5">
       <span>{{ replicationSlots.title }}</span>
@@ -67,19 +60,19 @@ export default {
         class="gl-mt-3"
         :title="replicationSlots.title"
         :values="replicationSlots.values"
-        :success-label="$options.i18n.used"
-        :queued-label="$options.i18n.unused"
-        :unavailable-label="$options.i18n.noAvailableSlots"
+        :success-label="__('Used')"
+        :queued-label="__('Unused')"
+        :unavailable-label="s__('Geo|No available replication slots')"
       />
     </div>
     <div class="gl-mb-5 gl-flex gl-flex-col">
-      <span>{{ $options.i18n.replicationSlotWAL }}</span>
+      <span>{{ s__('Geo|Replication slot WAL') }}</span>
       <span class="gl-mt-2 gl-font-bold" data-testid="replication-slot-wal">{{
         replicationSlotWAL
       }}</span>
     </div>
     <div class="gl-mb-5 gl-flex gl-flex-col">
-      <span>{{ $options.i18n.lastEventId }}</span>
+      <span>{{ s__('Geo|Last event ID') }}</span>
       <div class="gl-mt-2 gl-font-bold" data-testid="last-event">
         <template v-if="hasEventInfo">
           <span>{{ site.lastEventId }}</span>

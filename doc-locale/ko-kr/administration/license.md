@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab Enterprise Edition (EE)을 활성화하여 Premium 및 Ultimate 기능을 잠금 해제합니다. 활성화 단계, 라이선스 옵션 및 문제 해결 팁을 알아봅니다."
 title: GitLab Enterprise Edition (EE) 활성화
 ---

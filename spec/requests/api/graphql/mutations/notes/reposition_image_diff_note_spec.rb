@@ -82,4 +82,20 @@ RSpec.describe 'Repositioning an ImageDiffNote', feature_category: :code_review_
       let(:match_errors) { include(/At least one property of `UpdateDiffImagePositionInput` must be set/) }
     end
   end
+
+  context 'when the user exceeds the edit rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:notes_update, scope: { user: current_user }, users_allowlist: anything).and_return(true)
+    end
+
+    it_behaves_like 'a mutation that returns top-level errors',
+      errors: ['This endpoint has been requested too many times. Try again later.']
+
+    it 'does not move the note' do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .not_to change { note.reset.position.x }
+    end
+  end
 end

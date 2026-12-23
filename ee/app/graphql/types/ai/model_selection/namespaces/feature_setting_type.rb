@@ -9,6 +9,8 @@ module Types
           graphql_name 'AiModelSelectionNamespaceFeatureSetting'
           description 'Model Selection feature setting for namespaces.'
 
+          authorize_granular_token permissions: :read_model_selection, boundary: :namespace, boundary_type: :group
+
           field :namespace, Types::GroupType,
             null: false,
             description: 'Namespace that the feature setting is set for.'

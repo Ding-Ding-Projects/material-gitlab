@@ -1,8 +1,21 @@
 <script>
 import { GlBarChart } from '@gitlab/ui/src/charts';
 import { stackedPresentationOptions } from '@gitlab/ui/src/utils/constants';
+import { merge } from 'lodash-es';
+import { GL_DARK } from '~/constants';
+import {
+  CHART_STYLE_CLASSIC,
+  CHART_STYLER_INJECT,
+} from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
+import { withSeriesColors } from '~/explore/analytics_dashboards/components/visualizations/styled_chart_tooltip';
+import {
+  getSystemColorScheme,
+  listenSystemColorSchemeChange,
+  removeListenerSystemColorSchemeChange,
+} from '~/lib/utils/css_utils';
 import { DISPLAY_TYPES } from '../../../constants';
 import {
+  baseFieldKeyOf,
   buildBarSeriesData,
   dimensionLabelFormatter,
   labelWithParameter,
@@ -13,14 +26,31 @@ import {
   buildFormatterByLabel,
   buildSharedAxisFormatter,
   formatValueForLabel,
+  unitFor,
+  valueFormatterFor,
   yAxisTitleFor,
 } from '../../../utils/value_format';
 import FormattedTooltipContent from '../chart/formatted_tooltip_content.vue';
-import { barCategoryAxisOptions } from './bar_chart_options';
+import {
+  CATEGORY_SHADES_DARK,
+  CATEGORY_SHADES_LIGHT,
+  COLOR_BY_CATEGORY,
+  COLOR_BY_OPTIONS,
+  COLOR_BY_SERIES,
+  barCategoryAxisOptions,
+  barChartHeightFor,
+  categoryShadeFor,
+  colorSeriesByCategory,
+  shareLabelFormatter,
+} from './bar_chart_options';
 
 export default {
   name: 'SingleDimensionBarChart',
   components: { GlBarChart, FormattedTooltipContent },
+  inject: {
+    getVisualizationTitle: { default: () => () => '' },
+    styler: CHART_STYLER_INJECT,
+  },
   props: {
     data: {
       required: true,
@@ -39,10 +69,80 @@ export default {
       type: Boolean,
       default: false,
     },
+    shareLabels: {
+      required: false,
+      type: Boolean,
+      default: false,
+    },
+    showAxisTitles: {
+      required: false,
+      type: Boolean,
+      default: true,
+    },
+    colorBy: {
+      required: false,
+      type: String,
+      default: COLOR_BY_SERIES,
+      validator: (value) => COLOR_BY_OPTIONS.includes(value),
+    },
+  },
+  data() {
+    return {
+      colorScheme: getSystemColorScheme(),
+    };
   },
   computed: {
-    chartData() {
+    visualizationTitle() {
+      return this.getVisualizationTitle();
+    },
+    styled() {
+      return this.styler.name !== CHART_STYLE_CLASSIC;
+    },
+    // Share labels and per-category colours describe one series. With several
+    // metrics there is no single total and no single bar per category, so
+    // both fall back to the plain rendering.
+    singleMetric() {
+      return this.metrics.length === 1 ? this.metrics[0] : null;
+    },
+    // A share of the total only means something for additive metrics, so
+    // rates and durations keep plain labels.
+    hasShareLabels() {
+      return (
+        this.shareLabels &&
+        Boolean(this.singleMetric) &&
+        unitFor(baseFieldKeyOf(this.singleMetric)) === 'count'
+      );
+    },
+    seriesData() {
       return buildBarSeriesData(this.data.nodes, this.dimension, this.metrics);
+    },
+    categoryShades() {
+      return this.colorScheme === GL_DARK ? CATEGORY_SHADES_DARK : CATEGORY_SHADES_LIGHT;
+    },
+    colorsByCategory() {
+      return Boolean(this.singleMetric) && this.colorBy === COLOR_BY_CATEGORY;
+    },
+    chartKey() {
+      return this.styled ? this.styler.chartKey(Object.keys(this.seriesData)) : CHART_STYLE_CLASSIC;
+    },
+    chartData() {
+      if (!this.colorsByCategory) return this.seriesData;
+      return colorSeriesByCategory(this.seriesData, this.categoryShades);
+    },
+    categoryColors() {
+      if (!this.colorsByCategory) return undefined;
+
+      const [points = []] = Object.values(this.seriesData);
+      // The first category is at the bottom; the most prominent shade goes at the top.
+      return points.map((_, row) =>
+        categoryShadeFor(points.length - 1 - row, points.length, this.categoryShades),
+      );
+    },
+    styledData() {
+      return this.styler.barSeries(this.seriesData, {
+        stacked: this.stacked,
+        colors: this.categoryColors,
+      });
     },
     presentation() {
       return this.stacked ? stackedPresentationOptions.stacked : stackedPresentationOptions.tiled;
@@ -59,33 +159,75 @@ export default {
     categoryFormatter() {
       return dimensionLabelFormatter(this.data.nodes, this.dimension);
     },
+    // Share labels are for the axis only. The tooltip keeps the plain label,
+    // since its body already lists the value.
+    axisLabelFormatter() {
+      if (!this.hasShareLabels) return this.categoryFormatter;
+
+      const [points] = Object.values(this.seriesData);
+      return shareLabelFormatter(points ?? [], {
+        formatLabel: this.categoryFormatter,
+        formatValue: valueFormatterFor(this.singleMetric),
+      });
+    },
     // GlBarChart flips the axes: the metric/value axis is x, and the
     // dimension/category axis is y. yAxisTitleFor derives a title from the
     // metrics regardless of which axis it ends up on.
     xAxisTitle() {
-      return yAxisTitleFor(this.metrics);
+      return this.showAxisTitles ? yAxisTitleFor(this.metrics) : '';
+    },
+    yAxisTitle() {
+      return this.showAxisTitles ? this.dimensionLabel : '';
     },
     // Every series maps the same nodes in order, so the first series' tuples
     // carry all the category values; sizing needs their display labels.
     categoryLabels() {
-      const [firstSeries] = Object.values(this.chartData);
-      return (firstSeries ?? []).map(([, category]) => this.categoryFormatter(category));
+      const [firstSeries] = Object.values(this.seriesData);
+      return (firstSeries ?? []).map(([, category]) => this.axisLabelFormatter(category));
+    },
+    chartHeight() {
+      return barChartHeightFor(this.categoryLabels.length, {
+        axisTitle: this.showAxisTitles,
+        barsPerRow: this.stacked ? 1 : this.metrics.length,
+      });
     },
     chartOptions() {
       return {
-        ...barCategoryAxisOptions(this.categoryLabels, { formatter: this.categoryFormatter }),
+        ...barCategoryAxisOptions(this.categoryLabels, {
+          formatter: this.axisLabelFormatter,
+          axisTitle: this.showAxisTitles,
+          shareLabels: this.hasShareLabels,
+        }),
         ...(this.sharedAxisFormatter
           ? { xAxis: { axisLabel: { formatter: this.sharedAxisFormatter } } }
           : {}),
       };
     },
+    styledOptions() {
+      return merge({}, this.styler.chartOption('bar'), this.chartOptions);
+    },
+  },
+  created() {
+    listenSystemColorSchemeChange(this.setColorScheme);
+  },
+  beforeUnmount() {
+    removeListenerSystemColorSchemeChange(this.setColorScheme);
   },
   methods: {
+    setColorScheme(scheme) {
+      this.colorScheme = scheme;
+    },
     formatValueByLabel(label, value) {
       return formatValueForLabel(this.formatterByLabel, label, value);
     },
     contentFromParams(params) {
-      return tooltipContentFromParams(params, DISPLAY_TYPES.BAR_CHART);
+      const tooltipParams = this.styled
+        ? withSeriesColors(params, this.styler, {
+            horizontal: true,
+            categoryColors: this.categoryColors,
+          })
+        : params;
+      return tooltipContentFromParams(tooltipParams, DISPLAY_TYPES.BAR_CHART);
     },
     tooltipTitle(params) {
       return tooltipTitleFromParams(params, {
@@ -100,11 +242,14 @@ export default {
 
 <template>
   <gl-bar-chart
-    :data="chartData"
-    :option="chartOptions"
+    :key="chartKey"
+    :data="styled ? styledData : chartData"
+    :option="styled ? styledOptions : chartOptions"
+    :accessible-title="visualizationTitle"
     :presentation="presentation"
+    :height="chartHeight"
     :x-axis-title="xAxisTitle"
-    :y-axis-title="dimensionLabel"
+    :y-axis-title="yAxisTitle"
   >
     <template #tooltip-title="{ params }">{{ tooltipTitle(params) }}</template>
     <template #tooltip-content="{ params }">

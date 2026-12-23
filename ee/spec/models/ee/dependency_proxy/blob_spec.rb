@@ -33,26 +33,25 @@ RSpec.describe DependencyProxy::Blob, feature_category: :geo_replication do
       let_it_be(:nested_group_1) { create(:group, parent: group_1) }
 
       # Dependency Proxy Blob for the root group
-      let!(:first_replicable_and_in_selective_sync) do
-        stub_dependency_proxy_object_storage(enabled: false)
+      let_it_be(:first_replicable_and_in_selective_sync) do
         create(:dependency_proxy_blob, group: group_1)
       end
 
       # Dependency Proxy Blob for a subgroup
-      let!(:second_replicable_and_in_selective_sync) do
-        stub_dependency_proxy_object_storage(enabled: false)
+      let_it_be(:second_replicable_and_in_selective_sync) do
         create(:dependency_proxy_blob, group: nested_group_1)
       end
 
       # Dependency Proxy Blob for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
-        stub_dependency_proxy_object_storage(enabled: true)
-        create(:dependency_proxy_blob, :remote_store, group: group_1)
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
+        RSpec::Mocks.with_temporary_scope do
+          stub_dependency_proxy_object_storage(enabled: true)
+          create(:dependency_proxy_blob, :remote_store, group: group_1)
+        end
       end
 
       # Dependency Proxy Blob for a group not in selective sync
-      let!(:last_replicable_and_not_in_selective_sync) do
-        stub_dependency_proxy_object_storage(enabled: false)
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         create(:dependency_proxy_blob, group: group_2)
       end
 

@@ -1,13 +1,19 @@
 import { GlCard, GlPopover, GlLink, GlIcon } from '@gitlab/ui';
-import Vue from 'vue';
+import Vue, { nextTick } from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import GeoSiteProgressBar from 'ee/geo_sites/components/details/geo_site_progress_bar.vue';
+import GeoSiteReplicableTitle from 'ee/geo_sites/components/details/geo_site_replicable_title.vue';
 import GeoSiteVerificationInfo from 'ee/geo_sites/components/details/primary_site/geo_site_verification_info.vue';
 import { HELP_INFO_URL } from 'ee/geo_sites/constants';
-import { MOCK_PRIMARY_SITE, MOCK_VERIFICATION_INFO } from 'ee_jest/geo_sites/mock_data';
+import {
+  MOCK_PRIMARY_SITE,
+  MOCK_VERIFICATION_INFO,
+  MOCK_UPLOADS_GROUP_TYPE,
+  MOCK_UPLOAD_PARTITION_TYPES,
+} from 'ee_jest/geo_sites/mock_data';
 
 Vue.use(Vuex);
 
@@ -18,19 +24,16 @@ describe('GeoSiteVerificationInfo', () => {
     site: MOCK_PRIMARY_SITE,
   };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = ({ verificationInfo = MOCK_VERIFICATION_INFO } = {}) => {
     const store = new Vuex.Store({
       getters: {
-        verificationInfo: () => () => MOCK_VERIFICATION_INFO,
+        groupedVerificationInfo: () => () => verificationInfo,
       },
     });
 
     wrapper = shallowMountExtended(GeoSiteVerificationInfo, {
       store,
-      propsData: {
-        ...defaultProps,
-        ...props,
-      },
+      propsData: defaultProps,
       stubs: { GlCard, HelpIcon },
     });
   };
@@ -41,8 +44,8 @@ describe('GeoSiteVerificationInfo', () => {
   const findGlPopoverLink = () => findGlPopover().findComponent(GlLink);
   const findGeoSiteProgressBarLinks = () =>
     wrapper.findAllComponentsByTestId('verification-bar-data-management-link');
-  const findGeoSiteProgressBarNonLinks = () =>
-    wrapper.findAllByTestId('verification-bar-data-management-non-link');
+  const findGeoSiteProgressBarGroups = () => wrapper.findAllByTestId('verification-bar-group');
+  const findGroupToggle = () => wrapper.findComponent(GeoSiteReplicableTitle);
   const findGeoSiteProgressBarTitles = () => wrapper.findAllByTestId('verification-bar-title');
   const findGeoSiteProgressBars = () => wrapper.findAllComponents(GeoSiteProgressBar);
 
@@ -81,7 +84,7 @@ describe('GeoSiteVerificationInfo', () => {
       });
 
       it('renders progress bar containers as links', () => {
-        expect(findGeoSiteProgressBarNonLinks()).toHaveLength(0);
+        expect(findGeoSiteProgressBarGroups()).toHaveLength(0);
         expect(findGeoSiteProgressBarLinks()).toHaveLength(MOCK_VERIFICATION_INFO.length);
       });
 
@@ -101,6 +104,69 @@ describe('GeoSiteVerificationInfo', () => {
         expect(
           findGeoSiteProgressBarLinks().wrappers.map((w) => w.findComponent(GlIcon).exists()),
         ).toStrictEqual(MOCK_VERIFICATION_INFO.map(() => true));
+      });
+    });
+
+    describe('with a replicable group', () => {
+      const childInfo = (replicable, values) => ({
+        namePlural: replicable.namePlural,
+        titlePlural: replicable.titlePlural,
+        dataManagementUrl: replicable.dataManagementUrl,
+        values,
+      });
+      const MOCK_GROUP_INFO = {
+        namePlural: MOCK_UPLOADS_GROUP_TYPE.namePlural,
+        titlePlural: MOCK_UPLOADS_GROUP_TYPE.titlePlural,
+        values: { total: 20, success: 20, failed: 0 },
+        children: [
+          childInfo(MOCK_UPLOAD_PARTITION_TYPES[0], null),
+          childInfo(MOCK_UPLOAD_PARTITION_TYPES[1], { total: 20, success: 20, failed: 0 }),
+        ],
+      };
+
+      beforeEach(() => {
+        createComponent({ verificationInfo: [MOCK_VERIFICATION_INFO[1], MOCK_GROUP_INFO] });
+      });
+
+      it('renders the group as a collapsed non-link row with an aggregated progress bar', () => {
+        expect(findGeoSiteProgressBarLinks()).toHaveLength(1);
+        expect(findGeoSiteProgressBarGroups()).toHaveLength(1);
+        expect(findGroupToggle().props()).toMatchObject({ item: MOCK_GROUP_INFO, expanded: false });
+        expect(
+          findGeoSiteProgressBarGroups().at(0).findComponent(GeoSiteProgressBar).props('values'),
+        ).toStrictEqual({ total: 20, success: 20, failed: 0 });
+      });
+
+      describe('when the group is expanded', () => {
+        beforeEach(() => {
+          findGroupToggle().vm.$emit('toggle');
+        });
+
+        it('renders an indented link per child after the group row', () => {
+          expect(findGroupToggle().props('expanded')).toBe(true);
+          expect(findGeoSiteProgressBarLinks().wrappers.map((w) => w.props('href'))).toStrictEqual([
+            MOCK_VERIFICATION_INFO[1].dataManagementUrl,
+            MOCK_UPLOAD_PARTITION_TYPES[0].dataManagementUrl,
+            MOCK_UPLOAD_PARTITION_TYPES[1].dataManagementUrl,
+          ]);
+          expect(
+            findGeoSiteProgressBarLinks().wrappers.map((w) => w.classes('gl-ml-6')),
+          ).toStrictEqual([false, true, true]);
+        });
+
+        describe('when the group is toggled again', () => {
+          beforeEach(async () => {
+            findGroupToggle().vm.$emit('toggle');
+            await nextTick();
+          });
+
+          it('collapses the group and removes the child links', () => {
+            expect(findGroupToggle().props('expanded')).toBe(false);
+            expect(
+              findGeoSiteProgressBarLinks().wrappers.map((w) => w.props('href')),
+            ).toStrictEqual([MOCK_VERIFICATION_INFO[1].dataManagementUrl]);
+          });
+        });
       });
     });
   });

@@ -6,7 +6,7 @@ module FindSnippet
 
   private
 
-  # rubocop:disable CodeReuse/ActiveRecord
+  # rubocop:disable CodeReuse/ActiveRecord -- The model class and lookup conditions come from the including snippet controller, so no single model method can own this query
   def snippet
     snippet_klass.inc_relations_for_view.find_by(snippet_find_params)
   end

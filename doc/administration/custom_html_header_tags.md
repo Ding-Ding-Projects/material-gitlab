@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to modify the HTML header tags of your GitLab instance.
 title: Custom HTML header tags
 ---
@@ -30,16 +30,16 @@ Before enabling this feature, you should understand the security implications th
 A previously legit external resource could end up being compromised and then used to extract
 pretty much any data from any user in the GitLab instance. For that reason,
 you should never add resources from untrusted external sources. If possible, you should always
-use integrity checks like [Subresource Integrity](https://www.w3.org/TR/SRI/) with third-party
+use integrity checks like [Subresource Integrity](https://www.w3.org/TR/sri/) with third-party
 resources to confirm the authenticity of the resources that are loaded.
 
 Limit the functionality you are adding by using HTML header tags to the minimum.
-Otherwise, it could cause also stability or functionality issues if you, for example,
+Otherwise, it could also cause stability or functionality issues if you, for example,
 interact with other application code from GitLab.
 
 ## Add a custom HTML header tag
 
-You must add the externals sources to the Content Security Policy which is
+You must add the external sources to the Content Security Policy which is
 available in the `content_security_policy` option. For the following example, you
 must extend the `script_src` and `style_src`.
 

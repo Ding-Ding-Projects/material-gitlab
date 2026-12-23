@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::Catalog::ItemVersionsResolver, feature_category: :workflow_catalog do
+RSpec.describe Resolvers::Ai::Catalog::ItemVersionsResolver, feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
   subject(:resolver) { described_class }

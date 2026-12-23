@@ -3,7 +3,7 @@
 require 'spec_helper'
 require File.expand_path('ee/active_context/migrate/20260330103204_remove_deprecated_version_metadata.rb')
 
-RSpec.describe RemoveDeprecatedVersionMetadata, feature_category: :global_search do
+RSpec.describe RemoveDeprecatedVersionMetadata, feature_category: :semantic_code_search do
   let(:version) { 20260330103204 }
   let(:migration_class) { ::ActiveContext::Migration::Dictionary.instance.find_by_version(version) }
   let_it_be_with_reload(:collection) { create(:ai_active_context_collection, :code_collection) }

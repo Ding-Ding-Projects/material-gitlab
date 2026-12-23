@@ -77,7 +77,7 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
       visit admin_background_migration_path(active_migration)
 
       within '#content-body' do
-        expect(page).not_to have_content('Failed jobs')
+        expect(page).to have_no_content('Failed jobs')
       end
     end
   end
@@ -86,23 +86,44 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
     visit admin_background_migrations_path
 
     within '#content-body' do
-      expect(page).to have_selector('tbody tr', count: 1)
+      expect(page).to have_css('tbody tr', count: 1)
 
       expect(page).to have_content(active_migration.job_class_name)
       expect(page).to have_content(active_migration.table_name)
       expect(page).to have_content('0.00%')
-      expect(page).not_to have_content('Paused')
+      expect(page).to have_no_content('Paused')
       expect(page).to have_content('Active')
 
       click_on('Pause')
       expect(page).to have_content('Paused')
       expect(page).to have_link(href: resume_admin_background_migration_path(active_migration))
-      expect(page).not_to have_content('Active')
+      expect(page).to have_no_content('Active')
 
       click_on('Resume')
       expect(page).to have_content('Active')
       expect(page).to have_link(href: pause_admin_background_migration_path(active_migration))
-      expect(page).not_to have_content('Paused')
+      expect(page).to have_no_content('Paused')
+    end
+  end
+
+  context 'when progress cannot be calculated' do
+    let_it_be(:migration_without_estimate) do
+      create(:batched_background_migration, :active, table_name: 'no_estimate', total_tuple_count: nil)
+    end
+
+    before_all do
+      create(:batched_background_migration_job, :succeeded, batched_migration: migration_without_estimate, batch_size: 5)
+    end
+
+    it 'shows progress as unavailable with an explanatory tooltip' do
+      visit admin_background_migrations_path
+
+      within '#content-body' do
+        expect(page).to have_css(
+          '.has-tooltip[title*="Progress cannot be calculated"]',
+          text: 'Progress unavailable'
+        )
+      end
     end
   end
 
@@ -127,7 +148,7 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
         tab = find_link 'Failed'
         tab.click
 
-        expect(page).to have_selector("[data-method='post'][href='/admin/background_migrations/#{failed_migration.id}/retry?database=main']")
+        expect(page).to have_css("[data-method='post'][href='/admin/background_migrations/#{failed_migration.id}/retry?database=main']")
       end
     end
 
@@ -141,7 +162,7 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
         expect(page).to have_current_path(admin_background_migrations_path(tab: 'failed'))
         expect(tab[:class]).to include('gl-tab-nav-item-active')
 
-        expect(page).to have_selector('tbody tr', count: 1)
+        expect(page).to have_css('tbody tr', count: 1)
 
         expect(page).to have_content(failed_migration.job_class_name)
         expect(page).to have_content(failed_migration.table_name)
@@ -149,9 +170,9 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
         expect(page).to have_content(failed_migration.status_name.to_s)
 
         click_on('Retry')
-        expect(page).not_to have_content(failed_migration.job_class_name)
-        expect(page).not_to have_content(failed_migration.table_name)
-        expect(page).not_to have_content('0.00%')
+        expect(page).to have_no_content(failed_migration.job_class_name)
+        expect(page).to have_no_content(failed_migration.table_name)
+        expect(page).to have_no_content('0.00%')
       end
     end
   end
@@ -166,7 +187,7 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
       expect(page).to have_current_path(admin_background_migrations_path(tab: 'finished'))
       expect(tab[:class]).to include('gl-tab-nav-item-active')
 
-      expect(page).to have_selector('tbody tr', count: 1)
+      expect(page).to have_css('tbody tr', count: 1)
 
       expect(page).to have_content(finished_migration.job_class_name)
       expect(page).to have_content(finished_migration.table_name)
@@ -210,7 +231,7 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
       it 'does not render the database listbox' do
         visit admin_background_migrations_path
 
-        expect(page).not_to have_button('main')
+        expect(page).to have_no_button('main')
       end
     end
 

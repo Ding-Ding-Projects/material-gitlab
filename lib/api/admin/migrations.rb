@@ -6,6 +6,8 @@ module API
       feature_category :database
       urgency :low
 
+      helpers ::API::Helpers::DatabaseHelpers
+
       before do
         authenticated_as_admin!
       end
@@ -26,11 +28,12 @@ module API
           params do
             optional :database,
               type: String,
-              values: Gitlab::Database.all_database_names,
-              desc: 'The name of the database',
+              values: Gitlab::Database.sorted_database_names,
+              desc: 'Database name to query.',
               default: 'main'
           end
-          route_setting :authorization, permissions: :read_database_migration, boundary_type: :instance
+          route_setting :authorization, permissions: :read_database_migration, boundary_type: :instance,
+            assignable_when: [:admin]
           get 'pending' do
             response = Database::ListMigrationsService.new(
               connection: base_model.connection,
@@ -48,7 +51,7 @@ module API
         end
 
         params do
-          requires :timestamp, type: Integer, desc: 'The migration version timestamp'
+          requires :timestamp, type: Integer, desc: 'Version timestamp of the migration.'
         end
         resources 'migrations/:timestamp/mark' do
           desc 'Update status of a migration' do
@@ -69,14 +72,15 @@ module API
           params do
             optional :database,
               type: String,
-              values: Gitlab::Database.all_database_names,
-              desc: 'The name of the database',
+              values: Gitlab::Database.sorted_database_names,
+              desc: 'Database name for which the migration is skipped.',
               default: 'main'
             requires :timestamp,
               type: Integer,
-              desc: 'The migration version timestamp'
+              desc: 'Version timestamp of the migration.'
           end
-          route_setting :authorization, permissions: :mark_database_migration, boundary_type: :instance
+          route_setting :authorization, permissions: :mark_database_migration, boundary_type: :instance,
+            assignable_when: [:admin]
           post do
             response = Database::MarkMigrationService.new(
               connection: base_model.connection,
@@ -91,17 +95,6 @@ module API
               render_api_error!('You can mark only pending migrations', 422)
             end
           end
-        end
-      end
-
-      helpers do
-        def base_model
-          database = params[:database] || Gitlab::Database::MAIN_DATABASE_NAME
-          @base_model ||= Gitlab::Database.database_base_models[database]
-
-          not_found!("Database '#{database}' is not configured") unless @base_model
-
-          @base_model
         end
       end
     end

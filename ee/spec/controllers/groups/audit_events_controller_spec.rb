@@ -12,9 +12,9 @@ RSpec.describe Groups::AuditEventsController, feature_category: :audit_events do
   let_it_be(:new_events) { create_list(:audit_events_group_audit_event, 5, group_id: group.id) }
 
   describe 'GET #index' do
-    let(:sort) { nil }
-    let(:entity_type) { nil }
-    let(:entity_id) { nil }
+    let(:sort) { '' }
+    let(:entity_type) { '' }
+    let(:entity_id) { '' }
 
     shared_context 'when audit_events feature is available' do
       let(:audit_events_params) { ActionController::Parameters.new(sort: '', entity_type: '', entity_id: '', created_after: Date.current.beginning_of_month, created_before: Date.current.end_of_day).permit! }
@@ -179,7 +179,7 @@ RSpec.describe Groups::AuditEventsController, feature_category: :audit_events do
 
       let(:client) { owner }
 
-      context do
+      context 'when requesting the index' do
         let(:request) do
           get :index, params: { group_id: group.to_param, sort: sort, entity_type: entity_type, entity_id: entity_id }
         end
@@ -203,7 +203,7 @@ RSpec.describe Groups::AuditEventsController, feature_category: :audit_events do
 
       let(:client) { auditor }
 
-      context do
+      context 'when requesting the index' do
         let(:request) do
           get :index, params: { group_id: group.to_param, sort: sort, entity_type: entity_type, entity_id: entity_id }
         end

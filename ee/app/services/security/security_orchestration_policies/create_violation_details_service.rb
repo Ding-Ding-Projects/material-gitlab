@@ -27,17 +27,10 @@ module Security
       attr_reader :merge_request, :violation_detail_data
 
       def fetch_violations(attrs)
-        if deprecate_scan_result_policies?
-          ids = attrs.filter_map { |a| a[:approval_policy_rule_id] }
-          Security::ScanResultPolicyViolation
-            .for_merge_request_and_approval_policy_rules(merge_request, ids)
-            .select(:id, :project_id, :approval_policy_rule_id)
-        else
-          ids = attrs.filter_map { |a| a[:scan_result_policy_id] }
-          Security::ScanResultPolicyViolation
-            .for_merge_request_and_scan_result_policies(merge_request, ids)
-            .select(:id, :project_id, :scan_result_policy_id)
-        end
+        ids = attrs.filter_map { |a| a[:approval_policy_rule_id] }
+        Security::ScanResultPolicyViolation
+          .for_merge_request_and_approval_policy_rules(merge_request, ids)
+          .select(:id, :project_id, :approval_policy_rule_id)
       end
 
       def detail_rows_for(violation)
@@ -128,13 +121,8 @@ module Security
       end
       strong_memoize_attr :current_time
 
-      def deprecate_scan_result_policies?
-        Feature.enabled?(:deprecate_scan_result_policies, merge_request.project)
-      end
-      strong_memoize_attr :deprecate_scan_result_policies?
-
       def policy_key_for(violation)
-        deprecate_scan_result_policies? ? violation.approval_policy_rule_id : violation.scan_result_policy_id
+        violation.approval_policy_rule_id
       end
     end
   end

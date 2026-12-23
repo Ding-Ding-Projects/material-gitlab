@@ -1,9 +1,11 @@
-import { nextTick, markRaw } from 'vue';
-import { GlFilteredSearch } from '@gitlab/ui';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { nextTick } from 'vue';
+import { GlFilteredSearch, GlFilteredSearchToken } from '@gitlab/ui';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import setWindowLocation from 'helpers/set_window_location_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import FilteredSearch from 'ee/security_dashboard/components/shared/filtered_search/filtered_search.vue';
 import { ALL_ID } from 'ee/security_dashboard/components/shared/filtered_search/constants';
+import { MALWARE_TOKEN_DEFINITION } from 'ee/security_dashboard/components/shared/filtered_search/tokens/constants';
 import {
   OPERATORS_OR,
   OPERATORS_OR_NOT,
@@ -14,7 +16,7 @@ const TEST_TOKEN_A_DEFINITION = {
   title: 'Token A',
   multiSelect: true,
   unique: true,
-  token: markRaw(() => {}),
+  token: () => {},
   operators: OPERATORS_OR,
 };
 
@@ -29,9 +31,9 @@ const TEST_TOKEN_WITH_DEFAULTS = {
   title: 'Token With Defaults',
   multiSelect: true,
   unique: true,
-  token: markRaw({
+  token: {
     defaultValues: () => ['default1', 'default2'],
-  }),
+  },
   operators: OPERATORS_OR,
 };
 
@@ -40,7 +42,7 @@ const TEST_TOKEN_WITH_TRANSFORMS = {
   title: 'Token With Transforms',
   multiSelect: true,
   unique: true,
-  token: markRaw({
+  token: {
     transformFilters: (data, { filters, operator, dashboardType }) => ({
       ...filters,
       transformedKey: data.map((v) => `${operator === '!=' ? 'not_' : ''}transformed_${v}`),
@@ -48,8 +50,44 @@ const TEST_TOKEN_WITH_TRANSFORMS = {
     }),
     transformQueryParams: (data) => data.map((v) => `param_${v}`).join('|'),
     parseQueryParams: (values) => values.map((v) => v.replace('param_', '')),
-  }),
+  },
   operators: OPERATORS_OR_NOT,
+};
+
+const TEST_REF = { id: 'gid://gitlab/Security::ProjectTrackedContext/2', name: 'develop' };
+
+const TEST_TRACKED_REF_TOKEN_DEFINITION = {
+  type: 'trackedRefIds',
+  title: 'Tracked ref',
+  multiSelect: true,
+  unique: true,
+  token: {
+    parseQueryParams: (values) => values.map((name) => ({ ...TEST_REF, name })),
+  },
+  operators: OPERATORS_OR,
+};
+
+const TEST_SECURITY_BOUNDARY_TOKEN_DEFINITION = {
+  ...TEST_TOKEN_A_DEFINITION,
+  type: 'securityBoundary',
+  title: 'Security boundary',
+  defaultBranchOnly: true,
+};
+
+const TEST_AUTHENTICATION_TOKEN_DEFINITION = {
+  ...TEST_SECURITY_BOUNDARY_TOKEN_DEFINITION,
+  type: 'authentication',
+  title: 'Authentication',
+};
+
+const TEST_MALWARE_TOKEN_DEFINITION = {
+  type: 'malware',
+  title: 'Malware',
+  defaultBranchOnly: true,
+  multiSelect: false,
+  unique: true,
+  token: () => {},
+  operators: OPERATORS_OR,
 };
 
 describe('Security Dashboard Filtered Search', () => {
@@ -119,28 +157,40 @@ describe('Security Dashboard Filtered Search', () => {
   describe('filters-changed event', () => {
     beforeEach(createWrapper);
 
-    it('emits filters-changed when token is completed', async () => {
-      await updateValueAndEmit('token-complete', ['tokenA', ['5', '10']]);
+    describe('when token is completed', () => {
+      beforeEach(async () => {
+        await updateValueAndEmit('token-complete', ['tokenA', ['5', '10']]);
+      });
 
-      expect(getLastEmittedFilters()).toEqual({ tokenA: ['5', '10'] });
-    });
-
-    it('maintains other filters when adding a new token', async () => {
-      await updateValueAndEmit('token-complete', ['tokenA', ['5']]);
-      await updateValueAndEmit('token-complete', ['tokenA', ['5']], ['tokenB', ['15']]);
-
-      expect(getLastEmittedFilters()).toEqual({
-        tokenA: ['5'],
-        tokenB: ['15'],
+      it('emits filters-changed', () => {
+        expect(getLastEmittedFilters()).toEqual({ tokenA: ['5', '10'] });
       });
     });
 
-    it('updates existing filter when token is modified', async () => {
-      await updateValueAndEmit('token-complete', ['tokenA', ['5', '10']]);
-      await updateValueAndEmit('token-complete', ['tokenA', ['20']]);
+    describe('when adding a new token', () => {
+      beforeEach(async () => {
+        await updateValueAndEmit('token-complete', ['tokenA', ['5']]);
+        await updateValueAndEmit('token-complete', ['tokenA', ['5']], ['tokenB', ['15']]);
+      });
 
-      expect(wrapper.emitted('filters-changed')).toHaveLength(3);
-      expect(getLastEmittedFilters()).toEqual({ tokenA: ['20'] });
+      it('maintains other filters', () => {
+        expect(getLastEmittedFilters()).toEqual({
+          tokenA: ['5'],
+          tokenB: ['15'],
+        });
+      });
+    });
+
+    describe('when token is modified', () => {
+      beforeEach(async () => {
+        await updateValueAndEmit('token-complete', ['tokenA', ['5', '10']]);
+        await updateValueAndEmit('token-complete', ['tokenA', ['20']]);
+      });
+
+      it('updates existing filter', () => {
+        expect(wrapper.emitted('filters-changed')).toHaveLength(3);
+        expect(getLastEmittedFilters()).toEqual({ tokenA: ['20'] });
+      });
     });
 
     it('removes only the destroyed token while maintaining others', async () => {
@@ -150,11 +200,15 @@ describe('Security Dashboard Filtered Search', () => {
       expect(getLastEmittedFilters()).toEqual({ tokenB: ['15'] });
     });
 
-    it('emits empty filters when last token is destroyed', async () => {
-      await updateValueAndEmit('token-complete', ['tokenA', ['5']]);
-      await updateValueAndEmit('token-destroy');
+    describe('when last token is destroyed', () => {
+      beforeEach(async () => {
+        await updateValueAndEmit('token-complete', ['tokenA', ['5']]);
+        await updateValueAndEmit('token-destroy');
+      });
 
-      expect(getLastEmittedFilters()).toEqual({});
+      it('emits empty filters', () => {
+        expect(getLastEmittedFilters()).toEqual({});
+      });
     });
 
     it('removes ALL_ID value from token value', async () => {
@@ -168,6 +222,15 @@ describe('Security Dashboard Filtered Search', () => {
       await updateValueAndEmit('clear', []);
 
       expect(getLastEmittedFilters()).toEqual({});
+    });
+
+    // GlFilteredSearch nulls a token's data while it is being edited; destroying a
+    // sibling token in that state triggers an update that must not throw.
+    it('treats a token with null data as an empty selection', async () => {
+      await updateValueAndEmit('token-destroy', ['tokenA', null], ['tokenB', ['15']]);
+
+      expect(getLastEmittedFilters()).toEqual({ tokenA: [], tokenB: ['15'] });
+      expect(getLastEmittedUrlParams()).toMatchObject({ tokenA: undefined, tokenB: '15' });
     });
   });
 
@@ -214,19 +277,23 @@ describe('Security Dashboard Filtered Search', () => {
       ]);
     });
 
-    it('prefers include param over exclude param when both are present', () => {
-      setWindowLocation('?tokenA=5&not[tokenA]=10');
-      createWrapper();
+    describe('when both include and exclude params are present', () => {
+      beforeEach(() => {
+        setWindowLocation('?tokenA=5&not[tokenA]=10');
+        createWrapper();
+      });
 
-      expect(findFilteredSearch().props('value')).toEqual([
-        {
-          type: 'tokenA',
-          value: {
-            data: ['5'],
-            operator: '||',
+      it('prefers include param over exclude param', () => {
+        expect(findFilteredSearch().props('value')).toEqual([
+          {
+            type: 'tokenA',
+            value: {
+              data: ['5'],
+              operator: '||',
+            },
           },
-        },
-      ]);
+        ]);
+      });
     });
 
     it('ignores URL parameters for unrecognized tokens', async () => {
@@ -256,13 +323,16 @@ describe('Security Dashboard Filtered Search', () => {
 
   describe('token transform functions', () => {
     describe('transformFilters', () => {
-      it('uses token transformFilters when available', async () => {
-        createWrapper({ tokens: [TEST_TOKEN_WITH_TRANSFORMS] });
+      describe('when available', () => {
+        beforeEach(async () => {
+          createWrapper({ tokens: [TEST_TOKEN_WITH_TRANSFORMS] });
+          await updateValueAndEmit('token-complete', ['tokenWithTransforms', ['a', 'b']]);
+        });
 
-        await updateValueAndEmit('token-complete', ['tokenWithTransforms', ['a', 'b']]);
-
-        expect(getLastEmittedFilters()).toEqual({
-          transformedKey: ['transformed_a', 'transformed_b'],
+        it('uses token transformFilters', () => {
+          expect(getLastEmittedFilters()).toEqual({
+            transformedKey: ['transformed_a', 'transformed_b'],
+          });
         });
       });
 
@@ -273,6 +343,18 @@ describe('Security Dashboard Filtered Search', () => {
 
         expect(getLastEmittedFilters()).toEqual({
           transformedKey: ['not_transformed_a'],
+        });
+      });
+
+      describe('when data is null (mid-edit)', () => {
+        beforeEach(async () => {
+          createWrapper({ tokens: [TEST_TOKEN_WITH_TRANSFORMS] });
+          await updateValueAndEmit('token-destroy', ['tokenWithTransforms', null]);
+        });
+
+        it('passes an empty array to token transforms', () => {
+          expect(getLastEmittedFilters()).toEqual({ transformedKey: [] });
+          expect(getLastEmittedUrlParams()).toMatchObject({ tokenWithTransforms: undefined });
         });
       });
 
@@ -293,23 +375,29 @@ describe('Security Dashboard Filtered Search', () => {
         });
       });
 
-      it('falls back to default behavior when transformFilters is not defined', async () => {
-        createWrapper();
+      describe('when transformFilters is not defined', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await updateValueAndEmit('token-complete', ['tokenA', ['5', '10']]);
+        });
 
-        await updateValueAndEmit('token-complete', ['tokenA', ['5', '10']]);
-
-        expect(getLastEmittedFilters()).toEqual({ tokenA: ['5', '10'] });
+        it('falls back to default behavior', () => {
+          expect(getLastEmittedFilters()).toEqual({ tokenA: ['5', '10'] });
+        });
       });
     });
 
     describe('transformQueryParams', () => {
-      it('uses token transformQueryParams when available', async () => {
-        createWrapper({ tokens: [TEST_TOKEN_WITH_TRANSFORMS] });
+      describe('when available', () => {
+        beforeEach(async () => {
+          createWrapper({ tokens: [TEST_TOKEN_WITH_TRANSFORMS] });
+          await updateValueAndEmit('token-complete', ['tokenWithTransforms', ['a', 'b']]);
+        });
 
-        await updateValueAndEmit('token-complete', ['tokenWithTransforms', ['a', 'b']]);
-
-        expect(getLastEmittedUrlParams()).toMatchObject({
-          tokenWithTransforms: 'param_a|param_b',
+        it('uses token transformQueryParams', () => {
+          expect(getLastEmittedUrlParams()).toMatchObject({
+            tokenWithTransforms: 'param_a|param_b',
+          });
         });
       });
 
@@ -317,7 +405,7 @@ describe('Security Dashboard Filtered Search', () => {
         const transformQueryParams = jest.fn().mockReturnValue('');
         const tokenDef = {
           ...TEST_TOKEN_WITH_TRANSFORMS,
-          token: markRaw({ transformQueryParams }),
+          token: { transformQueryParams },
         };
         createWrapper({ tokens: [tokenDef] });
 
@@ -326,30 +414,37 @@ describe('Security Dashboard Filtered Search', () => {
         expect(transformQueryParams).toHaveBeenCalledWith(['a'], tokenDef);
       });
 
-      it('falls back to comma-separated values when transformQueryParams is not defined', async () => {
-        createWrapper();
+      describe('when transformQueryParams is not defined', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await updateValueAndEmit('token-complete', ['tokenA', ['5', '10']]);
+        });
 
-        await updateValueAndEmit('token-complete', ['tokenA', ['5', '10']]);
-
-        expect(getLastEmittedUrlParams()).toMatchObject({
-          tokenA: '5,10',
+        it('falls back to comma-separated values', () => {
+          expect(getLastEmittedUrlParams()).toMatchObject({
+            tokenA: '5,10',
+          });
         });
       });
     });
 
     describe('defaultValues', () => {
-      it('uses default values when no URL params exist for the token', () => {
-        createWrapper({ tokens: [TEST_TOKEN_WITH_DEFAULTS] });
+      describe('when no URL params exist for the token', () => {
+        beforeEach(() => {
+          createWrapper({ tokens: [TEST_TOKEN_WITH_DEFAULTS] });
+        });
 
-        expect(findFilteredSearch().props('value')).toEqual([
-          {
-            type: 'tokenWithDefaults',
-            value: {
-              data: ['default1', 'default2'],
-              operator: '||',
+        it('uses default values', () => {
+          expect(findFilteredSearch().props('value')).toEqual([
+            {
+              type: 'tokenWithDefaults',
+              value: {
+                data: ['default1', 'default2'],
+                operator: '||',
+              },
             },
-          },
-        ]);
+          ]);
+        });
       });
 
       it('emits default values in filters-changed on mount', () => {
@@ -383,10 +478,14 @@ describe('Security Dashboard Filtered Search', () => {
         ]);
       });
 
-      it('returns empty array when token has no defaultValues function', () => {
-        createWrapper();
+      describe('when token has no defaultValues function', () => {
+        beforeEach(() => {
+          createWrapper();
+        });
 
-        expect(findFilteredSearch().props('value')).toEqual([]);
+        it('returns empty array', () => {
+          expect(findFilteredSearch().props('value')).toEqual([]);
+        });
       });
     });
 
@@ -396,9 +495,9 @@ describe('Security Dashboard Filtered Search', () => {
         title: 'Token With Context Defaults',
         multiSelect: true,
         unique: true,
-        token: markRaw({
+        token: {
           defaultValues: (context) => (context?.defaultBranchContext ? ['branch_default'] : []),
-        }),
+        },
         operators: OPERATORS_OR,
       };
 
@@ -430,6 +529,21 @@ describe('Security Dashboard Filtered Search', () => {
         });
       });
 
+      it('passes the token type to transformFilters', async () => {
+        const TEST_TOKEN_WITH_TYPE_TRANSFORM = {
+          ...TEST_TOKEN_A_DEFINITION,
+          type: 'tokenWithTypeTransform',
+          token: {
+            transformFilters: (data, { type }) => ({ [`${type}Key`]: data }),
+          },
+        };
+        createWrapper({ tokens: [TEST_TOKEN_WITH_TYPE_TRANSFORM] });
+
+        await updateValueAndEmit('token-complete', ['tokenWithTypeTransform', ['a']]);
+
+        expect(getLastEmittedFilters()).toEqual({ tokenWithTypeTransformKey: ['a'] });
+      });
+
       it('passes the token definition as config to defaultValues', () => {
         const TEST_TOKEN_WITH_CONFIG_DEFAULT = {
           type: 'tokenWithConfigDefault',
@@ -437,9 +551,9 @@ describe('Security Dashboard Filtered Search', () => {
           multiSelect: true,
           unique: true,
           defaultValue: ['from_config'],
-          token: markRaw({
+          token: {
             defaultValues: ({ config } = {}) => config?.defaultValue ?? [],
-          }),
+          },
           operators: OPERATORS_OR,
         };
 
@@ -455,26 +569,30 @@ describe('Security Dashboard Filtered Search', () => {
     });
 
     describe('parseQueryParams', () => {
-      it('uses token parseQueryParams when available', () => {
-        setWindowLocation('?tokenWithTransforms=param_a,param_b');
-        createWrapper({ tokens: [TEST_TOKEN_WITH_TRANSFORMS] });
+      describe('when available', () => {
+        beforeEach(() => {
+          setWindowLocation('?tokenWithTransforms=param_a,param_b');
+          createWrapper({ tokens: [TEST_TOKEN_WITH_TRANSFORMS] });
+        });
 
-        expect(findFilteredSearch().props('value')).toEqual([
-          {
-            type: 'tokenWithTransforms',
-            value: {
-              data: ['a', 'b'],
-              operator: '||',
+        it('uses token parseQueryParams', () => {
+          expect(findFilteredSearch().props('value')).toEqual([
+            {
+              type: 'tokenWithTransforms',
+              value: {
+                data: ['a', 'b'],
+                operator: '||',
+              },
             },
-          },
-        ]);
+          ]);
+        });
       });
 
       it('forwards the token definition to parseQueryParams', () => {
         const parseQueryParams = jest.fn().mockReturnValue(['x']);
         const tokenDef = {
           ...TEST_TOKEN_WITH_TRANSFORMS,
-          token: markRaw({ parseQueryParams }),
+          token: { parseQueryParams },
         };
         setWindowLocation('?tokenWithTransforms=param_a');
         createWrapper({ tokens: [tokenDef] });
@@ -482,19 +600,23 @@ describe('Security Dashboard Filtered Search', () => {
         expect(parseQueryParams).toHaveBeenCalledWith(['param_a'], tokenDef);
       });
 
-      it('falls back to raw values when parseQueryParams is not defined', () => {
-        setWindowLocation('?tokenA=5,10');
-        createWrapper();
+      describe('when parseQueryParams is not defined', () => {
+        beforeEach(() => {
+          setWindowLocation('?tokenA=5,10');
+          createWrapper();
+        });
 
-        expect(findFilteredSearch().props('value')).toEqual([
-          {
-            type: 'tokenA',
-            value: {
-              data: ['5', '10'],
-              operator: '||',
+        it('falls back to raw values', () => {
+          expect(findFilteredSearch().props('value')).toEqual([
+            {
+              type: 'tokenA',
+              value: {
+                data: ['5', '10'],
+                operator: '||',
+              },
             },
-          },
-        ]);
+          ]);
+        });
       });
     });
   });
@@ -550,6 +672,358 @@ describe('Security Dashboard Filtered Search', () => {
 
     it('emits url-params-changed on mount', () => {
       expect(wrapper.emitted('url-params-changed')).toHaveLength(1);
+    });
+  });
+
+  // Temporary until https://gitlab.com/gitlab-org/gitlab/-/issues/612168
+  describe('appliedTrackedRefs', () => {
+    const tokensWithMalware = [
+      TEST_MALWARE_TOKEN_DEFINITION,
+      TEST_TOKEN_A_DEFINITION,
+      TEST_TRACKED_REF_TOKEN_DEFINITION,
+    ];
+
+    const findTokenByType = (type) =>
+      findFilteredSearch()
+        .props('availableTokens')
+        .find((token) => token.type === type);
+
+    const getAppliedTrackedRefs = () => findTokenByType('malware').appliedTrackedRefs;
+
+    it('is passed only to the default-branch-only tokens', () => {
+      createWrapper({ tokens: [...tokensWithMalware, TEST_SECURITY_BOUNDARY_TOKEN_DEFINITION] });
+
+      expect(getAppliedTrackedRefs()).toEqual([]);
+      expect(findTokenByType('securityBoundary').appliedTrackedRefs).toEqual([]);
+      expect(findTokenByType('tokenA')).not.toHaveProperty('appliedTrackedRefs');
+      expect(findTokenByType('tokenA')).toMatchObject(TEST_TOKEN_A_DEFINITION);
+    });
+
+    it('passes the selected refs', async () => {
+      createWrapper({ tokens: tokensWithMalware });
+
+      await updateValueAndEmit('token-complete', ['trackedRefIds', [TEST_REF]]);
+
+      expect(getAppliedTrackedRefs()).toEqual([TEST_REF]);
+    });
+
+    describe('when every tracked ref is selected', () => {
+      beforeEach(async () => {
+        createWrapper({ tokens: tokensWithMalware });
+        await updateValueAndEmit('token-complete', ['trackedRefIds', [ALL_ID]]);
+      });
+
+      it('passes ALL', () => {
+        expect(getAppliedTrackedRefs()).toEqual([ALL_ID]);
+      });
+    });
+
+    describe('when the filter comes from the url', () => {
+      beforeEach(() => {
+        setWindowLocation('?trackedRefIds=develop');
+        createWrapper({ tokens: tokensWithMalware });
+      });
+
+      // Tokens are created with this value, so it has to be right before the first render.
+      it('is populated on the first render', () => {
+        expect(getAppliedTrackedRefs()).toEqual([TEST_REF]);
+      });
+    });
+
+    describe('when the ref token is destroyed', () => {
+      beforeEach(async () => {
+        createWrapper({ tokens: tokensWithMalware });
+        await updateValueAndEmit('token-complete', ['trackedRefIds', [TEST_REF]]);
+        await updateValueAndEmit('token-destroy', ['tokenA', ['15']]);
+      });
+
+      it('clears the refs', () => {
+        expect(getAppliedTrackedRefs()).toEqual([]);
+      });
+    });
+  });
+
+  // Temporary until https://gitlab.com/gitlab-org/gitlab/-/issues/612168
+  describe('a malware filter the applied tracked refs put out of scope', () => {
+    const tokensWithMalware = [
+      TEST_MALWARE_TOKEN_DEFINITION,
+      TEST_TOKEN_A_DEFINITION,
+      TEST_TRACKED_REF_TOKEN_DEFINITION,
+    ];
+
+    const applyMalwareAndRef = () =>
+      updateValueAndEmit('token-complete', ['malware', ['true']], ['trackedRefIds', [TEST_REF]]);
+
+    describe('when the applied ref is the default branch', () => {
+      beforeEach(async () => {
+        createWrapper({ tokens: tokensWithMalware, provide: { defaultBranchContext: TEST_REF } });
+
+        await applyMalwareAndRef();
+      });
+
+      it('emits the malware filter', () => {
+        expect(getLastEmittedFilters()).toEqual({
+          malware: ['true'],
+          trackedRefIds: [TEST_REF],
+        });
+      });
+
+      it('keeps the malware url parameter', () => {
+        expect(getLastEmittedUrlParams()).toMatchObject({ malware: 'true' });
+      });
+    });
+
+    describe('when the same update applies a non-default ref', () => {
+      beforeEach(async () => {
+        createWrapper({ tokens: tokensWithMalware });
+
+        await applyMalwareAndRef();
+      });
+
+      // The token drops itself a pass later, so the filter must already be gone from this one.
+      it('emits no malware filter in any pass', () => {
+        expect(wrapper.emitted('filters-changed')).toEqual([[{}], [{ trackedRefIds: [TEST_REF] }]]);
+      });
+
+      it('clears the malware url parameter', () => {
+        expect(getLastEmittedUrlParams()).toMatchObject({ malware: undefined });
+      });
+    });
+
+    describe('when the url already pairs malware with a non-default ref', () => {
+      beforeEach(() => {
+        setWindowLocation('?malware=true&trackedRefIds=develop');
+        createWrapper({ tokens: tokensWithMalware });
+      });
+
+      it('emits no malware filter in any pass', () => {
+        expect(wrapper.emitted('filters-changed')).toEqual([[{ trackedRefIds: [TEST_REF] }]]);
+      });
+
+      it('clears the malware url parameter', () => {
+        expect(getLastEmittedUrlParams()).toMatchObject({ malware: undefined });
+      });
+    });
+  });
+
+  // Temporary until https://gitlab.com/gitlab-org/gitlab/-/issues/612168
+  describe('several default-branch-only filters the applied tracked refs put out of scope', () => {
+    const tokens = [
+      TEST_MALWARE_TOKEN_DEFINITION,
+      TEST_SECURITY_BOUNDARY_TOKEN_DEFINITION,
+      TEST_AUTHENTICATION_TOKEN_DEFINITION,
+      TEST_TOKEN_A_DEFINITION,
+      TEST_TRACKED_REF_TOKEN_DEFINITION,
+    ];
+    const remainingValue = [
+      { type: 'tokenA', value: { data: ['5'], operator: '||' } },
+      { type: 'trackedRefIds', value: { data: [TEST_REF], operator: '||' } },
+    ];
+
+    describe('when the url pairs them with a non-default ref', () => {
+      beforeEach(() => {
+        setWindowLocation(
+          '?malware=true&securityBoundary=NETWORK_ACCESS&authentication=REQUIRED&tokenA=5&trackedRefIds=develop',
+        );
+        createWrapper({ tokens });
+      });
+
+      it('drops them all from the value and keeps the rest', () => {
+        expect(findFilteredSearch().props('value')).toEqual(remainingValue);
+      });
+
+      it('emits the remaining filters once', () => {
+        expect(wrapper.emitted('filters-changed')).toEqual([
+          [{ tokenA: ['5'], trackedRefIds: [TEST_REF] }],
+        ]);
+      });
+
+      it('clears their url parameters', () => {
+        expect(getLastEmittedUrlParams()).toMatchObject({
+          malware: undefined,
+          securityBoundary: undefined,
+          authentication: undefined,
+          tokenA: '5',
+        });
+      });
+    });
+
+    describe('when a non-default ref is applied after them', () => {
+      beforeEach(async () => {
+        setWindowLocation(
+          '?malware=true&securityBoundary=NETWORK_ACCESS&authentication=REQUIRED&tokenA=5',
+        );
+        createWrapper({ tokens });
+
+        await updateValueAndEmit(
+          'token-complete',
+          ['malware', ['true']],
+          ['securityBoundary', ['NETWORK_ACCESS']],
+          ['authentication', ['REQUIRED']],
+          ['tokenA', ['5']],
+          ['trackedRefIds', [TEST_REF]],
+        );
+      });
+
+      it('drops them all from the value and keeps the rest', () => {
+        expect(findFilteredSearch().props('value')).toEqual(remainingValue);
+      });
+
+      it('emits the remaining filters', () => {
+        expect(getLastEmittedFilters()).toEqual({ tokenA: ['5'], trackedRefIds: [TEST_REF] });
+      });
+    });
+
+    describe('when the applied ref is the default branch', () => {
+      beforeEach(async () => {
+        createWrapper({ tokens, provide: { defaultBranchContext: TEST_REF } });
+
+        await updateValueAndEmit(
+          'token-complete',
+          ['securityBoundary', ['NETWORK_ACCESS']],
+          ['authentication', ['REQUIRED']],
+          ['trackedRefIds', [TEST_REF]],
+        );
+      });
+
+      it('keeps them', () => {
+        expect(getLastEmittedFilters()).toEqual({
+          securityBoundary: ['NETWORK_ACCESS'],
+          authentication: ['REQUIRED'],
+          trackedRefIds: [TEST_REF],
+        });
+      });
+    });
+  });
+
+  // Temporary until https://gitlab.com/gitlab-org/gitlab/-/issues/612168: GlFilteredSearch
+  // destroys tokens by index, so this needs the real filter bar.
+  describe('default-branch-only filters going out of scope in the rendered filter bar', () => {
+    const DEFAULT_REF = { id: 'gid://gitlab/Security::ProjectTrackedContext/1', name: 'main' };
+
+    const TokenStandIn = {
+      name: 'TokenStandIn',
+      inheritAttrs: false,
+      props: ['config', 'value', 'active'],
+      render(h) {
+        return h(GlFilteredSearchToken, {
+          props: { ...this.$props, ...this.$attrs, multiSelectValues: this.value.data || [] },
+          on: this.$listeners,
+        });
+      },
+    };
+    // Stands in for the tracked ref token, which needs Apollo.
+    const TrackedRefTokenStandIn = {
+      ...TokenStandIn,
+      name: 'TrackedRefTokenStandIn',
+      defaultValues: () => [DEFAULT_REF],
+      parseQueryParams: () => [TEST_REF],
+    };
+    const standInDefinition = (type, defaultBranchOnly) => ({
+      ...TEST_TOKEN_A_DEFINITION,
+      type,
+      title: type,
+      defaultBranchOnly,
+      token: TokenStandIn,
+    });
+    const tokens = [
+      standInDefinition('neighbour', false),
+      MALWARE_TOKEN_DEFINITION,
+      standInDefinition('defaultBranchOnlyA', true),
+      standInDefinition('defaultBranchOnlyB', true),
+      { ...TEST_TRACKED_REF_TOKEN_DEFINITION, token: TrackedRefTokenStandIn },
+    ];
+    const appliedFilters = 'neighbour=1&malware=true&defaultBranchOnlyA=2&defaultBranchOnlyB=3';
+
+    const mountWithUrl = async (search) => {
+      setWindowLocation(search);
+      wrapper = mountExtended(FilteredSearch, {
+        propsData: { tokens },
+        provide: { defaultBranchContext: DEFAULT_REF, dashboardType: 'project' },
+      });
+      await waitForPromises();
+    };
+    const findRenderedTokenTypes = () =>
+      wrapper
+        .findAllComponents(GlFilteredSearchToken)
+        .wrappers.map((token) => token.props('config').type);
+
+    const expectOnlyTheNeighbourAndTheRefToRemain = () => {
+      expect(findRenderedTokenTypes()).toEqual(['neighbour', 'trackedRefIds']);
+      expect(getLastEmittedFilters()).toEqual({
+        neighbour: ['1'],
+        trackedRefIds: [TEST_REF],
+      });
+      expect(wrapper.findByTestId('filtered-search-term-input').exists()).toBe(true);
+    };
+
+    describe('when the url applies a non-default ref', () => {
+      beforeEach(async () => {
+        await mountWithUrl(`?${appliedFilters}&trackedRefIds=develop`);
+      });
+
+      it('keeps the tracked ref and the neighbour', () => {
+        expectOnlyTheNeighbourAndTheRefToRemain();
+      });
+    });
+
+    describe('when a non-default ref is applied afterwards', () => {
+      beforeEach(async () => {
+        await mountWithUrl(`?${appliedFilters}`);
+        const trackedRefToken = wrapper.findComponent(TrackedRefTokenStandIn);
+        trackedRefToken.vm.$emit('activate');
+        await nextTick();
+        trackedRefToken.vm.$emit('input', { data: [TEST_REF], operator: '||' });
+        await nextTick();
+        trackedRefToken.vm.$emit('complete');
+        await waitForPromises();
+      });
+
+      it('keeps the tracked ref and the neighbour', () => {
+        expectOnlyTheNeighbourAndTheRefToRemain();
+      });
+    });
+  });
+
+  describe('when the tokens change', () => {
+    const TERM = { type: 'filtered-search-term', value: { data: 'text' } };
+
+    beforeEach(() => {
+      setWindowLocation('?tokenA=a1&tokenB=b1');
+      createWrapper();
+    });
+
+    describe('and a token in the value loses its definition', () => {
+      beforeEach(async () => {
+        findFilteredSearch().vm.$emit('input', [...findFilteredSearch().props('value'), TERM]);
+        await wrapper.setProps({ tokens: [TEST_TOKEN_A_DEFINITION] });
+      });
+
+      it('drops that token from the value and keeps the rest', () => {
+        expect(findFilteredSearch().props('value')).toEqual([
+          { type: 'tokenA', value: { data: ['a1'], operator: '||' } },
+          TERM,
+        ]);
+      });
+
+      it('emits the filters without it', () => {
+        expect(wrapper.emitted('filters-changed').at(-1)).toEqual([{ tokenA: ['a1'] }]);
+      });
+
+      it('clears its URL params', () => {
+        expect(getLastEmittedUrlParams()).toHaveProperty('tokenB', undefined);
+        expect(getLastEmittedUrlParams()).toHaveProperty(['not[tokenB]'], undefined);
+      });
+    });
+
+    describe('when every token in the value keeps its definition', () => {
+      beforeEach(async () => {
+        await wrapper.setProps({ tokens: [TEST_TOKEN_A_DEFINITION, TEST_TOKEN_B_DEFINITION] });
+      });
+
+      it('does not emit again', () => {
+        expect(wrapper.emitted('filters-changed')).toHaveLength(1);
+      });
     });
   });
 });

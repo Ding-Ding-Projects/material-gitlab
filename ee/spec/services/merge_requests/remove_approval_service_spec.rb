@@ -4,19 +4,14 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::RemoveApprovalService, feature_category: :code_review_workflow do
   describe '#execute' do
-    let(:user) { create(:user) }
-    let(:project) { create(:project, approvals_before_merge: 1) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project) { create(:project, approvals_before_merge: 1, developers: user) }
     let(:merge_request) { create(:merge_request, source_project: project) }
 
     subject(:service) { described_class.new(project: project, current_user: user) }
 
     def execute!
       service.execute(merge_request)
-    end
-
-    before do
-      # Add the main user to the project with approval permissions
-      project.add_developer(user)
     end
 
     context 'with a user who has approved' do
@@ -69,18 +64,16 @@ RSpec.describe MergeRequests::RemoveApprovalService, feature_category: :code_rev
       end
 
       context 'when MR remains approved after removal' do
-        let!(:other_user) { create(:user) }
-        let!(:third_user) { create(:user) }
+        let_it_be(:other_user) { create(:user) }
+        let_it_be(:third_user) { create(:user) }
+        # Set approval requirement so MR stays approved after removing 1 of 3 approvals
+        let(:merge_request) { create(:merge_request, source_project: project, approvals_before_merge: 2) }
         let!(:second_approval) { create(:approval, merge_request: merge_request, user: other_user) }
         let!(:third_approval) { create(:approval, merge_request: merge_request, user: third_user) }
 
-        before do
-          # Add all users to the project with approval permissions
+        before_all do
           project.add_developer(other_user)
           project.add_developer(third_user)
-
-          # Set approval requirement so MR stays approved after removing 1 of 3 approvals
-          merge_request.update!(approvals_before_merge: 2)
         end
 
         it 'does not change approval state' do
@@ -112,10 +105,8 @@ RSpec.describe MergeRequests::RemoveApprovalService, feature_category: :code_rev
       end
 
       context 'when MR was not approved before removal' do
-        before do
-          # Set high approval requirement so MR is not approved even with 1 approval
-          merge_request.update!(approvals_before_merge: 5)
-        end
+        # Set high approval requirement so MR is not approved even with 1 approval
+        let(:merge_request) { create(:merge_request, source_project: project, approvals_before_merge: 5) }
 
         it 'does not change approval state (remains unapproved)' do
           expect { execute! }.not_to change { merge_request.approved? }

@@ -2,10 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe 'getting an AI foundational chat agent', feature_category: :workflow_catalog do
+RSpec.describe 'getting an AI foundational chat agent', feature_category: :ai_catalog_curation do
   include GraphqlHelpers
-
-  let(:default_organization) { create(:organization) }
 
   let(:query) do
     <<~GQL

@@ -148,6 +148,7 @@ included_attributes:
     - :id
     - :public_email
     - :username
+    - :name
   user_contributions:
     - :id
     - :public_email
@@ -182,6 +183,10 @@ included_attributes:
     - :allow_composite_identities_to_run_pipelines
     - :display_pipeline_variables
     - :resource_group_default_process_mode
+    - :max_pipelines_per_merge_train
+    - :cross_project_push_for_job_token_allowed
+    - :merge_train_enforcement
+    - :skip_branch_pipelines_for_mrs
   project_badges:
     - :created_at
     - :image_url
@@ -707,6 +712,7 @@ included_attributes:
     - :autoclose_referenced_issues
     - :build_allow_git_fetch
     - :build_timeout
+    - :created_at
     - :description
     - :disable_overriding_approvers_per_merge_request
     - :external_authorization_classification_label
@@ -831,7 +837,6 @@ excluded_attributes:
     - :repository_storage
     - :repository_read_only
     - :lfs_enabled
-    - :created_at
     - :updated_at
     - :id
     - :star_count
@@ -1201,6 +1206,7 @@ methods:
 preloads:
   issues:
     project: :route
+    work_item_position: # read by the exported relative_position
   builds:
     project:
   bridges:
@@ -1210,8 +1216,8 @@ preloads:
     assignees: # needed by assigne_id that is implemented by DeprecatedAssignee
 
 # Specify a custom export reordering for a given relationship
-# For example for issues we use a custom export reordering by relative_position, so that on import, we can reset the
-# relative position value, but still keep the issues order to the order in which issues were in the exported project.
+# Issues use the default order: import resets their positions and `Issues::PlacementWorker` places them by
+# creation date, so the export order doesn't restore the manual order.
 # By default the ordering of relations is done by PK.
 # column - specify the column by which to reorder, by default it is relation's PK
 # direction - specify the ordering direction :asc or :desc, default :asc
@@ -1221,16 +1227,12 @@ preloads:
 # Example:
 # export_reorders:
 #   project:
-#     issues:
-#       column: :relative_position
+#     merge_requests:
+#       column: :created_at
 #       direction: :asc
 #       nulls_position: :nulls_last
 export_reorders:
   project:
-    issues:
-      column: :relative_position
-      direction: :asc
-      nulls_position: :nulls_last
     merge_requests:
       column: :created_at
       direction: :asc
@@ -1287,13 +1289,11 @@ ee:
       - :max_file_size
       - :deny_delete_tag
       - :member_check
-      - :is_sample
       - :prevent_secrets
       - :reject_unsigned_commits
       - :commit_committer_check
       - :regexp_uses_re2
       - :reject_non_dco_commits
-      - :organization
     unprotect_access_levels:
       - :access_level
       - :user_id

@@ -18,13 +18,9 @@ module EE
               attrs = attrs.except(*::EE::ApplicationSettingsHelper.repository_mirror_attributes)
             end
 
-            unless ::License.feature_available?(:email_additional_text)
-              attrs = attrs.except(:email_additional_text)
-            end
+            attrs = attrs.except(:email_additional_text) unless ::License.feature_available?(:email_additional_text)
 
-            unless ::License.feature_available?(:custom_file_templates)
-              attrs = attrs.except(:file_template_project_id)
-            end
+            attrs = attrs.except(:file_template_project_id) unless ::License.feature_available?(:custom_file_templates)
 
             unless ::License.feature_available?(:default_project_deletion_protection)
               attrs = attrs.except(:default_project_deletion_protection)
@@ -45,6 +41,12 @@ module EE
                 :maven_package_requests_forwarding,
                 :rubygems_package_requests_forwarding
               )
+            end
+
+            attrs = attrs.except(:audit_events_api_limit) unless License.feature_available?(:admin_audit_log)
+
+            unless License.feature_available?(:audit_events)
+              attrs = attrs.except(:project_audit_events_api_limit, :group_audit_events_api_limit)
             end
 
             unless License.feature_available?(:packages_virtual_registry)
@@ -92,12 +94,11 @@ module EE
               attrs = attrs.except(:delete_unconfirmed_users_attributes)
             end
 
-            unless License.feature_available?(:disable_private_profiles)
-              attrs = attrs.except(:make_profile_private)
-            end
+            attrs = attrs.except(:make_profile_private) unless License.feature_available?(:disable_private_profiles)
 
             unless License.ai_features_available?
-              attrs = attrs.except(:duo_features_enabled, :lock_duo_features_enabled)
+              attrs = attrs.except(:duo_features_enabled, :lock_duo_features_enabled,
+                :duo_code_suggestions_enabled, :lock_duo_code_suggestions_enabled)
             end
 
             unless ::GitlabSubscriptions::AddOnPurchase.exists_for_unit_primitive?(:complete_code, :instance)
@@ -108,15 +109,16 @@ module EE
               attrs = attrs.except(:receptive_cluster_agents_enabled)
             end
 
-            unless ::Gitlab::Saas.feature_available?(:pipl_compliance)
-              attrs = attrs.except(:enforce_pipl_compliance)
+            attrs = attrs.except(:enforce_pipl_compliance) unless ::Gitlab::Saas.feature_available?(:pipl_compliance)
+
+            if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+              attrs = attrs.except(:block_jwt_for_reclaimed_paths)
             end
 
-            # Prevent updating duo_features_enabled, duo_remote_flows_enabled, and duo_workflows_default_image_registry
-            # on GitLab.com
             if ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only)
               attrs = attrs.except(:duo_features_enabled, :duo_remote_flows_enabled,
-                :duo_workflows_default_image_registry)
+                :duo_workflows_default_image_registry, :duo_code_suggestions_enabled,
+                :lock_duo_code_suggestions_enabled)
             end
 
             if ::Feature.disabled?(:ci_job_telemetry_settings, :instance, type: :experiment)
@@ -129,6 +131,10 @@ module EE
 
             unless ::ApplicationSetting.current&.duo_template_project_available?
               attrs = attrs.except(:duo_template_project_id)
+            end
+
+            unless ::ApplicationSetting.current&.ai_governance_setting_available?
+              attrs = attrs.except(*::Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS)
             end
 
             attrs

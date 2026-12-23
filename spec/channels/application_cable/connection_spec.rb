@@ -178,5 +178,40 @@ RSpec.describe ApplicationCable::Connection, :clean_gitlab_redis_sessions do
         expect(connection.current_organization).to eq(organization)
       end
     end
+
+    context 'when a logged in user names an organization' do
+      let_it_be(:user) { create(:user) }
+
+      before do
+        stub_session(session_data: { 'warden.user.user.key' => [[user.id], user.authenticatable_salt] })
+      end
+
+      it 'builds the data context with the named organization and the user' do
+        expect(Gitlab::Current::DataContext).to receive(:new)
+          .with(organization: organization, user: user).and_call_original
+
+        connect headers: { "X-GitLab-Organization-ID" => organization.id }
+
+        expect(connection.data_context.context).to eq(user)
+      end
+    end
+
+    context 'when the request names no organization' do
+      it 'builds the data context without an organization' do
+        expect(Gitlab::Current::DataContext).to receive(:new)
+          .with(organization: nil, user: nil).and_call_original
+
+        connect
+
+        expect(connection.data_context.context).to be_nil
+      end
+    end
+
+    context 'when the http header names no organization' do
+      it 'rejects the connection' do
+        expect { connect headers: { "X-GitLab-Organization-ID" => non_existing_record_id } }
+          .to have_rejected_connection
+      end
+    end
   end
 end

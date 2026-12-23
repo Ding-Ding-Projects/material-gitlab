@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Conan 1 packages in the package registry
 ---
 
@@ -418,9 +418,6 @@ When you upload a Conan package, GitLab automatically extracts metadata from the
 - [Enabled on GitLab.com](https://gitlab.com/groups/gitlab-org/-/work_items/14896) in GitLab 18.3. Feature flag `conan_package_revisions_support` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
 
 Conan 1 revisions provide package immutability in the package registry. When you make changes to a recipe or a package without changing its version, Conan calculates a unique identifier (revision) to track these changes.
 

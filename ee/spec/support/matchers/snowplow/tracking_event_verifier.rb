@@ -84,7 +84,7 @@ module Matchers
 
       def verify_page_view_event(page_view_event)
         results.select { |r, _v| r['eventType'] == 'page_view' }.each do |e|
-          # fuzzy this a bit initially since we have project/group in path /namespace97/project31/-/learn_gitlab
+          # fuzzy this a bit initially since we have project/group in path /namespace97/project31/-/issues
           if e.dig('event', 'page_urlpath').match?(/#{page_view_event}\z/)
             @not_found_page_view_events.delete(page_view_event)
           end

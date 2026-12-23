@@ -17,13 +17,6 @@ module Features
       end
     end
 
-    def expect_to_be_on_gitlab_duo_page(path: 'gitlab', name: 'gitlab')
-      expect(page).to have_current_path("/groups/#{path}/-/settings/gitlab_duo")
-      within_testid('super-sidebar') do
-        expect(page).to have_link(name)
-      end
-    end
-
     def expect_to_be_on_group_page(path: 'gitlab', name: 'gitlab')
       expect(page).to have_current_path("/#{path}")
       within_testid('super-sidebar') do
@@ -86,108 +79,8 @@ module Features
       wait_for_requests
     end
 
-    def duo_enterprise_submit_trial_form(
-      lead_result: ServiceResponse.success,
-      trial_result: ServiceResponse.success,
-      glm: {},
-      last_name: user.last_name
-    )
-      stub_ai_cloud_connector
-
-      # lead
-      expect_duo_enterprise_lead_submission(lead_result, last_name: last_name, glm: glm)
-
-      # trial
-      if lead_result.success?
-        stub_apply_duo_enterprise_trial(result: trial_result, extra_params: glm)
-        stub_duo_landing_page_data
-      end
-
-      click_button 'Activate my trial'
-
-      wait_for_requests
-    end
-
-    def duo_enterprise_resubmit_full_request(
-      lead_result: ServiceResponse.success,
-      trial_result: ServiceResponse.success,
-      glm: {}
-    )
-      # lead
-      expect_duo_enterprise_lead_submission(lead_result, last_name: user.last_name, glm: glm)
-
-      # trial
-      if lead_result.success?
-        stub_apply_duo_enterprise_trial(result: trial_result, extra_params: existing_group_attrs)
-        stub_duo_landing_page_data
-      end
-
-      click_button 'Resubmit request'
-
-      wait_for_requests
-    end
-
-    def duo_enterprise_resubmit_trial_request(result: ServiceResponse.success)
-      stub_apply_duo_enterprise_trial(result: result, extra_params: existing_group_attrs)
-      stub_duo_landing_page_data
-
-      click_button 'Resubmit request'
-
-      wait_for_requests
-    end
-
     def resubmit_trial_request(result: ServiceResponse.success)
       stub_apply_trial(namespace_id: group.id, result: result, extra_params: existing_group_attrs)
-      stub_duo_landing_page_data
-
-      click_button 'Resubmit request'
-
-      wait_for_requests
-    end
-
-    def duo_pro_submit_trial_form(
-      lead_result: ServiceResponse.success,
-      trial_result: ServiceResponse.success,
-      glm: {},
-      last_name: user.last_name
-    )
-      stub_ai_cloud_connector
-
-      # lead
-      expect_duo_pro_lead_submission(lead_result, last_name: last_name, glm: glm)
-
-      # trial
-      if lead_result.success?
-        stub_apply_duo_pro_trial(result: trial_result, extra_params: glm)
-        stub_duo_landing_page_data
-      end
-
-      click_button 'Activate my trial'
-
-      wait_for_requests
-    end
-
-    def duo_pro_resubmit_full_request(
-      lead_result: ServiceResponse.success,
-      trial_result: ServiceResponse.success,
-      glm: {}
-    )
-      # lead
-      expect_duo_pro_lead_submission(lead_result, last_name: user.last_name, glm: glm)
-
-      # trial
-      if lead_result.success?
-        stub_apply_duo_pro_trial(result: trial_result)
-        stub_duo_landing_page_data
-      end
-
-      click_button 'Resubmit request'
-
-      wait_for_requests
-    end
-
-    def duo_pro_resubmit_trial_request(result: ServiceResponse.success)
-      stub_apply_duo_pro_trial(result: result)
       stub_duo_landing_page_data
 
       click_button 'Resubmit request'
@@ -221,62 +114,10 @@ module Features
         state: form_data.dig(:state, :id)
       }.merge(glm)
 
+      stub_cdot_trial_lead(success: lead_result.success?, errors: lead_result.message)
+
       expect_next_instance_of(GitlabSubscriptions::CreateLeadService) do |service|
-        expect(service).to receive(:execute).with({ trial_user: trial_user_params }).and_return(lead_result)
-      end
-    end
-
-    def expect_duo_enterprise_lead_submission(lead_result, glm:, last_name: user.last_name)
-      trial_user_params = {
-        company_name: form_data[:company_name],
-        first_name: user.first_name,
-        last_name: last_name,
-        phone_number: form_data[:phone_number],
-        country: form_data.dig(:country, :id),
-        work_email: user.email,
-        uid: user.id,
-        namespace_id: kind_of(Integer),
-        setup_for_company: user.onboarding_status_setup_for_company,
-        skip_email_confirmation: true,
-        gitlab_com_trial: true,
-        provider: 'gitlab',
-        state: form_data.dig(:state, :id),
-        product_interaction: 'duo_enterprise_trial',
-        preferred_language: ::Gitlab::I18n.trimmed_language_name(user.preferred_language),
-        opt_in: user.onboarding_status_email_opt_in,
-        add_on_name: 'duo_enterprise',
-        existing_plan: 'ultimate'
-      }.merge(glm)
-
-      expect_next_instance_of(GitlabSubscriptions::Trials::CreateAddOnLeadService) do |service|
-        expect(service).to receive(:execute).with({ trial_user: trial_user_params }).and_return(lead_result)
-      end
-    end
-
-    def expect_duo_pro_lead_submission(lead_result, glm:, last_name: user.last_name)
-      trial_user_params = {
-        company_name: form_data[:company_name],
-        first_name: user.first_name,
-        last_name: last_name,
-        phone_number: form_data[:phone_number],
-        country: form_data.dig(:country, :id),
-        work_email: user.email,
-        uid: user.id,
-        namespace_id: kind_of(Integer),
-        setup_for_company: user.onboarding_status_setup_for_company,
-        skip_email_confirmation: true,
-        gitlab_com_trial: true,
-        provider: 'gitlab',
-        state: form_data.dig(:state, :id),
-        product_interaction: 'duo_pro_trial',
-        preferred_language: ::Gitlab::I18n.trimmed_language_name(user.preferred_language),
-        opt_in: user.onboarding_status_email_opt_in,
-        add_on_name: 'code_suggestions',
-        existing_plan: 'premium'
-      }.merge(glm)
-
-      expect_next_instance_of(GitlabSubscriptions::Trials::CreateAddOnLeadService) do |service|
-        expect(service).to receive(:execute).with({ trial_user: trial_user_params }).and_return(lead_result)
+        expect(service).to receive(:execute).with({ trial_user: trial_user_params }).and_call_original
       end
     end
 
@@ -305,7 +146,7 @@ module Features
 
     def update_with_applied_trials
       group = Group.last
-      plan = create(:ultimate_trial_plan)
+      plan = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate_trial')
       group.gitlab_subscription.update!(
         hosted_plan: plan, trial: true, end_date: Time.current + 60.days, trial_starts_on: Time.current,
         trial_ends_on: Time.current + 60.days
@@ -352,91 +193,19 @@ module Features
         uid: user.id
       }
 
+      stub_cdot_namespace_eligible_trials
+      stub_cdot_trial(success: result.success?, errors: result.message)
+
       expect_next_instance_of(GitlabSubscriptions::Trials::ApplyTrialService, service_params) do |instance|
-        expect(instance).to receive(:execute) do
-          if result.success?
-            update_with_applied_trials
-            result = ServiceResponse.success
-          end
-
-          result
+        expect(instance).to receive(:execute).and_wrap_original do |method|
+          method.call.tap { |response| update_with_applied_trials if response.success? }
         end
       end
-    end
-
-    def stub_apply_duo_pro_trial(result: ServiceResponse.success, extra_params: {})
-      trial_user_params = {
-        namespace_id: group.id,
-        gitlab_com_trial: true,
-        sync_to_gl: true
-      }.merge(existing_group_attrs).merge(extra_params)
-
-      service_params = {
-        trial_user_information: trial_user_params,
-        uid: user.id
-      }
-
-      expect_next_instance_of(GitlabSubscriptions::Trials::ApplyDuoProService, service_params) do |instance|
-        expect(instance).to receive(:execute) do
-          if result.success?
-            add_on_purchase = update_with_duo_pro_trial
-            result = ServiceResponse.success(payload: { add_on_purchase: add_on_purchase })
-          end
-
-          result
-        end
-      end
-    end
-
-    def update_with_duo_pro_trial
-      group = Group.last
-      add_on = GitlabSubscriptions::AddOn.find_by_name('code_suggestions')
-      add_on_purchase = create(:gitlab_subscription_add_on_purchase, :trial, add_on: add_on, namespace: group)
-
-      # stub needed for landing on the duo page
-      stub_subscription_permissions_data(group.id)
-
-      add_on_purchase
-    end
-
-    def stub_apply_duo_enterprise_trial(result: ServiceResponse.success, extra_params: {})
-      trial_user_params = {
-        namespace_id: group.id,
-        gitlab_com_trial: true,
-        sync_to_gl: true
-      }.merge(existing_group_attrs).merge(extra_params)
-
-      service_params = {
-        trial_user_information: trial_user_params,
-        uid: user.id
-      }
-
-      expect_next_instance_of(GitlabSubscriptions::Trials::ApplyDuoEnterpriseService, service_params) do |instance|
-        expect(instance).to receive(:execute) do
-          if result.success?
-            add_on_purchase = update_with_duo_enterprise_trial
-            result = ServiceResponse.success(payload: { add_on_purchase: add_on_purchase })
-          end
-
-          result
-        end
-      end
-    end
-
-    def update_with_duo_enterprise_trial
-      group = Group.last
-      add_on = GitlabSubscriptions::AddOn.find_by_name('duo_enterprise')
-      add_on_purchase = create(:gitlab_subscription_add_on_purchase, :trial, add_on: add_on, namespace: group)
-
-      # stub needed for landing on the duo page
-      stub_subscription_permissions_data(group.id)
-
-      add_on_purchase
     end
 
     def trial_failure
       ServiceResponse
-        .error(message: '_trial_fail_', reason: GitlabSubscriptions::Trials::BaseApplyTrialService::GENERIC_TRIAL_ERROR)
+        .error(message: '_trial_fail_', reason: GitlabSubscriptions::Trials::ApplyTrialService::GENERIC_TRIAL_ERROR)
     end
 
     def lead_failure
@@ -446,8 +215,11 @@ module Features
     def expect_dap_panel_to_be_visible
       open_current_thread
 
+      # The prompt input, not the empty-state copy: it is the one element present
+      # whether or not `duo_chat_redesign` is on, and it is what makes the panel
+      # usable, which is what this helper is named for.
       within_testid('chat-component') do
-        expect(page).to have_content('GitLab Duo Agent Platform')
+        expect(page).to have_testid('chat-prompt-input')
       end
 
       clear_browser_logs

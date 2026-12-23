@@ -24,15 +24,15 @@
         = clipboard_button(text: ssh_public_key, variant: :default, category: :primary, size: :medium, class: 'rspec-copy-ssh-public-key', title: _('Copy SSH public key'), testid: 'copy-public-key-button')
       - if import_state.mirror_update_due? || import_state.updating_mirror?
         = render Pajamas::ButtonComponent.new(icon: 'retry',
-          button_options: { class: 'disabled', title: _('Updating'), data: { container: 'body', toggle: 'tooltip', testid: 'updating-button' } },
+          button_options: { class: 'disabled', title: _('Updating'), data: { toggle: 'tooltip', testid: 'updating-button' } },
           icon_classes: 'spin')
       - elsif @project.self_or_ancestors_archived?
         = render Pajamas::ButtonComponent.new(icon: 'retry',
-          button_options: { class: 'disabled', title: _('This project is archived and read-only. To resume pull mirroring, unarchive the project.'), data: { container: 'body', toggle: 'tooltip', testid: 'update-now-button' } },
+          button_options: { class: 'disabled', title: _('This project is archived and read-only. To resume pull mirroring, unarchive the project.'), data: { toggle: 'tooltip', testid: 'update-now-button' } },
           icon_classes: 'spin')
       - else
-        = link_button_to nil, update_now_project_mirror_path(@project), method: :post, class: 'js-force-update-mirror', data: { container: 'body', toggle: 'tooltip', testid: 'update-now-button' }, title: _('Update now'), icon: 'retry'
+        = link_button_to nil, update_now_project_mirror_path(@project), method: :post, class: 'js-force-update-mirror', data: { toggle: 'tooltip', testid: 'update-now-button' }, title: _('Update now'), icon: 'retry'
       = render Pajamas::ButtonComponent.new(variant: :danger,
         category: :secondary,
         icon: 'remove',
-        button_options: { class: 'js-delete-mirror js-delete-pull-mirror', title: _('Remove'), data: { toggle: 'tooltip', container: 'body' } })
+        button_options: { class: 'js-delete-mirror js-delete-pull-mirror', title: _('Remove'), data: { toggle: 'tooltip' } })

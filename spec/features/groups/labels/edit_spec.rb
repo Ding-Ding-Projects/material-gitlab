@@ -32,12 +32,12 @@ RSpec.describe 'Edit group label', feature_category: :team_planning do
     click_button 'Delete'
 
     within_modal do
-      expect(page).to have_content("#{label.title} will be permanently deleted from #{group.name}. This cannot be undone.")
+      expect(page).to have_text("#{label.title} will be permanently deleted from #{group.name}. This cannot be undone.")
 
       click_link 'Delete label'
     end
 
-    expect(page).to have_content("#{label.title} was removed").and have_no_content("#{label.title}</span>")
+    expect(page).to have_text("#{label.title} was removed").and have_no_css("#group_label_#{label.id}")
   end
 
   describe 'lock_on_merge' do

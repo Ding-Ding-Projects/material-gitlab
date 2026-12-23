@@ -16,6 +16,15 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
 
       it { is_expected.to include({ text: 'Admin role', variant: 'info', icon: 'admin' }) }
 
+      context 'when extract_admin_roles_from_member_roles is enabled' do
+        before do
+          stub_feature_flags(extract_admin_roles_from_member_roles: true)
+          allow(user).to receive(:admin_role).and_return(build_stubbed(:admin_role, name: 'New admin role'))
+        end
+
+        it { is_expected.to include({ text: 'New admin role', variant: 'info', icon: 'admin' }) }
+      end
+
       context 'when license does not have access to custom roles' do
         before do
           stub_licensed_features(custom_roles: false)
@@ -25,10 +34,13 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
       end
     end
 
-    subject { helper.user_badges_in_admin_section(user) }
+    subject(:badges) { helper.user_badges_in_admin_section(user, nil) }
 
     before do
-      allow(helper).to receive(:current_user).and_return(build(:user))
+      allow(helper).to receive(:current_user).and_return(build_stubbed(:user))
+      allow(helper).to receive(:can?).and_call_original
+      allow(helper).to receive(:can?).with(anything, :read_user_access_level, :global).and_return(true)
+      allow(helper).to receive(:can?).with(anything, :read_admin_users, :global).and_return(true)
       allow(::Gitlab).to receive(:com?) { gitlab_com? }
     end
 
@@ -45,8 +57,8 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
           allow(user).to receive(:admin?).and_return(true)
         end
 
-        it do
-          expect(subject).to eq(
+        it 'returns the admin and current user badges' do
+          expect(badges).to eq(
             [
               { text: 'Admin', variant: 'success' },
               { text: "It's you!", variant: 'neutral' }
@@ -61,7 +73,7 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
         end
 
         it 'returns the auditor badge' do
-          expect(subject).to eq(
+          expect(badges).to eq(
             [
               { text: 'Auditor', variant: 'neutral' }
             ]
@@ -71,7 +83,7 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
 
       it_behaves_like 'shows admin role badge when user is assigned admin role'
 
-      it { expect(subject).not_to eq([text: 'Is using seat', variant: 'light']) }
+      it { expect(badges).not_to eq([{ text: 'Is using seat', variant: 'light' }]) }
     end
 
     context 'when Gitlab.com? is false' do
@@ -88,8 +100,8 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
             allow(user).to receive(:admin?).and_return(true)
           end
 
-          it do
-            expect(subject).to eq(
+          it 'returns the admin, seat usage, and current user badges' do
+            expect(badges).to eq(
               [
                 { text: 'Admin', variant: 'success' },
                 { text: 'Is using seat', variant: 'neutral' },
@@ -105,7 +117,7 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
           end
 
           it 'returns the auditor badge' do
-            expect(subject).to eq(
+            expect(badges).to eq(
               [
                 { text: 'Auditor', variant: 'neutral' },
                 { text: 'Is using seat', variant: 'neutral' }
@@ -114,7 +126,7 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
           end
         end
 
-        it { expect(subject).to eq([text: 'Is using seat', variant: 'neutral']) }
+        it { expect(badges).to eq([{ text: 'Is using seat', variant: 'neutral' }]) }
       end
 
       context 'when user does not use a license seat' do
@@ -122,57 +134,154 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
           allow(user).to receive(:using_license_seat?).and_return(false)
         end
 
-        it { expect(subject).to eq([]) }
+        it { expect(badges).to eq([]) }
       end
 
       it_behaves_like 'shows admin role badge when user is assigned admin role'
     end
+
+    context 'in the organization admin area' do
+      let_it_be(:organization) { build_stubbed(:organization) }
+      let(:gitlab_com?) { false }
+
+      subject { helper.user_badges_in_admin_section(user, organization) }
+
+      before do
+        allow(user).to receive_messages(auditor?: true, using_license_seat?: true)
+      end
+
+      it 'does not expose the Auditor badge' do
+        is_expected.not_to include({ text: 'Auditor', variant: 'neutral' })
+      end
+
+      it 'does not expose the admin role badge' do
+        member_role = build_stubbed(:member_role, name: 'Admin role')
+        allow(user).to receive(:member_role).and_return(member_role)
+        stub_licensed_features(custom_roles: true)
+
+        is_expected.not_to include({ text: 'Admin role', variant: 'info', icon: 'admin' })
+      end
+
+      it 'does not expose the Is using seat badge' do
+        is_expected.not_to include({ text: 'Is using seat', variant: 'neutral' })
+      end
+    end
+
+    context 'when the viewer cannot read instance admin badges' do
+      let(:gitlab_com?) { false }
+
+      subject { helper.user_badges_in_admin_section(user, nil) }
+
+      before do
+        allow(helper).to receive(:can?)
+          .with(anything, :read_user_access_level, :global).and_return(false)
+        allow(helper).to receive(:can?)
+          .with(anything, :read_admin_users, :global).and_return(false)
+        allow(user).to receive_messages(auditor?: true, using_license_seat?: true)
+      end
+
+      it 'does not expose the Auditor badge' do
+        is_expected.not_to include({ text: 'Auditor', variant: 'neutral' })
+      end
+
+      it 'does not expose the Is using seat badge' do
+        is_expected.not_to include({ text: 'Is using seat', variant: 'neutral' })
+      end
+    end
+
+    context 'when the viewer is an auditor' do
+      let(:gitlab_com?) { false }
+
+      subject { helper.user_badges_in_admin_section(user, nil) }
+
+      before do
+        allow(helper).to receive(:current_user).and_return(build_stubbed(:user, :auditor))
+        allow(helper).to receive(:can?).and_call_original
+        allow(user).to receive_messages(auditor?: true, using_license_seat?: true)
+      end
+
+      it 'exposes the Auditor badge' do
+        is_expected.to include({ text: 'Auditor', variant: 'neutral' })
+      end
+
+      it 'does not expose the Is using seat badge' do
+        is_expected.not_to include({ text: 'Is using seat', variant: 'neutral' })
+      end
+    end
+  end
+
+  describe '#assigned_admin_role and #assigned_user_admin_role' do
+    let(:user) { build_stubbed(:user) }
+    let(:user_member_role) { build_stubbed(:user_member_role) }
+    let(:user_admin_role) { build_stubbed(:user_admin_role) }
+
+    before do
+      allow(user).to receive_messages(
+        user_member_role: user_member_role,
+        member_role: user_member_role.member_role,
+        user_admin_role: user_admin_role,
+        admin_role: user_admin_role.admin_role
+      )
+    end
+
+    it 'reads user_member_roles' do
+      expect(helper.assigned_user_admin_role(user)).to eq(user_member_role)
+      expect(helper.assigned_admin_role(user)).to eq(user_member_role.member_role)
+    end
+
+    context 'when extract_admin_roles_from_member_roles is enabled' do
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: true)
+      end
+
+      it 'reads user_admin_roles' do
+        expect(helper.assigned_user_admin_role(user)).to eq(user_admin_role)
+        expect(helper.assigned_admin_role(user)).to eq(user_admin_role.admin_role)
+      end
+    end
   end
 
   describe '#display_public_email?' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:scim_identity) { create(:scim_identity, group: group) }
-
-    let(:user) { create(:user, :public_email, provisioned_by_group: scim_identity.group) }
+    let(:group) { build_stubbed(:group) }
+    let(:user) { build_stubbed(:user, :public_email, provisioned_by_group: group) }
 
     subject { helper.display_public_email?(user) }
 
     it { is_expected.to be true }
 
     context 'when public_email is blank' do
-      before do
-        user.update!(public_email: '')
-      end
+      let(:user) { build_stubbed(:user, public_email: '', provisioned_by_group: group) }
 
       it { is_expected.to be false }
     end
 
     context 'when provisioned_by_group is nil' do
-      before do
-        user.update!(provisioned_by_group: nil)
-      end
+      let(:user) { build_stubbed(:user, :public_email, provisioned_by_group: nil) }
 
       it { is_expected.to be true }
     end
 
     context 'when user is an enterprise user' do
-      let_it_be_with_reload(:enterprise_group) { create(:group) }
-      let_it_be(:enterprise_user) { create(:user, :public_email, enterprise_group: enterprise_group) }
+      let(:enterprise_group) do
+        build_stubbed(
+          :group,
+          namespace_settings: build_stubbed(:namespace_settings, namespace: nil,
+            hide_email_on_profile: hide_email_on_profile)
+        )
+      end
+
+      let(:enterprise_user) { build_stubbed(:user, :public_email, enterprise_group: enterprise_group) }
 
       subject { helper.display_public_email?(enterprise_user) }
 
       context 'when enterprise group has hide_email_on_profile enabled' do
-        before do
-          enterprise_group.update!(hide_email_on_profile: true)
-        end
+        let(:hide_email_on_profile) { true }
 
         it { is_expected.to be false }
       end
 
       context 'when enterprise group has hide_email_on_profile disabled' do
-        before do
-          enterprise_group.update!(hide_email_on_profile: false)
-        end
+        let(:hide_email_on_profile) { false }
 
         it { is_expected.to be true }
       end
@@ -215,7 +324,7 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
 
   describe '#user_enterprise_group_text' do
     context 'when user is not enterprise user' do
-      let(:user_without_enterprise_group) { create(:user) }
+      let(:user_without_enterprise_group) { build_stubbed(:user) }
 
       it 'does not display' do
         expect(user_enterprise_group_text(user_without_enterprise_group)).to be_nil
@@ -224,7 +333,7 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
 
     context 'when user has no user_detail' do
       let(:user_without_user_detail) do
-        create(:user, user_detail: nil)
+        build_stubbed(:user, user_detail: nil)
       end
 
       it 'does not display' do
@@ -253,15 +362,16 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
   end
 
   describe '#admin_users_data_attributes', saas: false do
-    let_it_be(:users) { create_list(:user, 2) }
+    let_it_be(:users) { build_stubbed_list(:user, 2) }
     let(:license) { build_stubbed(:license) }
+    let(:current_user) { build_stubbed(:admin) }
 
     subject(:attributes) { helper.admin_users_data_attributes(users) }
 
     before do
       stub_ee_application_setting(seat_control: ::ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
       allow(License).to receive(:current).and_return(license)
-      allow(helper).to receive(:current_user).and_return(build_stubbed(:admin))
+      allow(helper).to receive(:current_user).and_return(current_user)
     end
 
     shared_examples 'includes parent class data' do
@@ -271,43 +381,71 @@ RSpec.describe UsersHelper, feature_category: :user_profile do
       end
     end
 
-    context 'when below license seat limit' do
-      before do
-        allow(license).to receive(:seats).and_return(10)
-        allow(::User).to receive_message_chain(:billable, :limit, :count).and_return(5)
-      end
+    context 'when there is no current user #security' do
+      let(:current_user) { nil }
 
-      it 'includes correct seat limit status' do
-        expect(attributes[:is_at_seats_limit]).to eq('false')
+      it 'does not expose instance seat limit state' do
+        expect(attributes).not_to have_key(:is_at_seats_limit)
       end
 
       it_behaves_like 'includes parent class data'
     end
 
-    context 'when at license seat limit' do
+    context 'when the current user cannot administer all resources #security' do
       before do
-        allow(license).to receive(:seats).and_return(10)
-        allow(::User).to receive_message_chain(:billable, :limit, :count).and_return(10)
+        allow(current_user).to receive(:can_admin_all_resources?).and_return(false)
       end
 
-      it 'includes correct seat limit status' do
-        expect(attributes[:is_at_seats_limit]).to eq('true')
+      it 'does not expose instance seat limit state' do
+        expect(attributes).not_to have_key(:is_at_seats_limit)
       end
 
       it_behaves_like 'includes parent class data'
     end
 
-    context 'when exceeding license seat limit' do
+    context 'when the current user can administer all resources' do
       before do
-        allow(license).to receive(:seats).and_return(10)
-        allow(::User).to receive_message_chain(:billable, :limit, :count).and_return(15)
+        allow(current_user).to receive(:can_admin_all_resources?).and_return(true)
       end
 
-      it 'includes correct seat limit status' do
-        expect(attributes[:is_at_seats_limit]).to eq('true')
+      context 'when below license seat limit' do
+        before do
+          allow(license).to receive(:seats).and_return(10)
+          allow(::User).to receive_message_chain(:billable, :limit, :count).and_return(5)
+        end
+
+        it 'includes correct seat limit status' do
+          expect(attributes[:is_at_seats_limit]).to eq('false')
+        end
+
+        it_behaves_like 'includes parent class data'
       end
 
-      it_behaves_like 'includes parent class data'
+      context 'when at license seat limit' do
+        before do
+          allow(license).to receive(:seats).and_return(10)
+          allow(::User).to receive_message_chain(:billable, :limit, :count).and_return(10)
+        end
+
+        it 'includes correct seat limit status' do
+          expect(attributes[:is_at_seats_limit]).to eq('true')
+        end
+
+        it_behaves_like 'includes parent class data'
+      end
+
+      context 'when exceeding license seat limit' do
+        before do
+          allow(license).to receive(:seats).and_return(10)
+          allow(::User).to receive_message_chain(:billable, :limit, :count).and_return(15)
+        end
+
+        it 'includes correct seat limit status' do
+          expect(attributes[:is_at_seats_limit]).to eq('true')
+        end
+
+        it_behaves_like 'includes parent class data'
+      end
     end
   end
 end

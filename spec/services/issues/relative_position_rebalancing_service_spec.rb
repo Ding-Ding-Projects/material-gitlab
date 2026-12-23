@@ -6,8 +6,8 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
   let_it_be_with_reload(:project) { create(:project, :repository_disabled, skip_disk_validation: true) }
   let_it_be(:user) { project.creator }
   let_it_be(:start) { RelativePositioning::START_POSITION }
-  let_it_be(:max_pos) { RelativePositioning::MAX_POSITION }
-  let_it_be(:min_pos) { RelativePositioning::MIN_POSITION }
+  let_it_be(:max_pos) { Issue.relative_positioning_max_position }
+  let_it_be(:min_pos) { Issue.relative_positioning_min_position }
   let_it_be(:clump_size) { 300 }
 
   let_it_be_with_reload(:unclumped) do
@@ -29,9 +29,13 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
   end
 
   let_it_be_with_reload(:nil_clump) do
-    (1..100).to_a.map do |i|
+    (1..100).to_a.map do |_i|
       create(:issue, project: project, author: user, relative_position: nil)
     end
+  end
+
+  def positioned_issue_ids
+    WorkItems::Position.where(work_item_id: project.issues.select(:id)).where.not(relative_position: nil).pluck(:work_item_id)
   end
 
   def issues_in_position_order
@@ -40,7 +44,40 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
 
   subject(:service) { described_class.new(project.project_namespace) }
 
-  context 'execute' do
+  describe '#execute' do
+    context 'when the prefetch spans several keyset pages' do
+      before do
+        stub_const("#{described_class}::PREFETCH_ISSUES_BATCH_SIZE", 100)
+      end
+
+      it 'caches every positioned issue' do
+        service.send(:preload_issue_ids)
+
+        expect(service.send(:caching).get_cached_issue_ids(0, 1000))
+          .to match_array(positioned_issue_ids.map(&:to_s))
+      end
+
+      it 'reads work_item_positions alone with a row-comparison cursor' do
+        recorder = ActiveRecord::QueryRecorder.new { service.send(:preload_issue_ids) }
+        prefetches = recorder.log.grep(/ORDER BY "work_item_positions"\."relative_position" ASC, "work_item_positions"\."work_item_id" ASC/)
+
+        row_comparison = '("work_item_positions"."relative_position", "work_item_positions"."work_item_id") > ('
+
+        expect(prefetches).to all(match(/\ASELECT "work_item_positions"\."work_item_id", "work_item_positions"\."relative_position" FROM "work_item_positions" WHERE "work_item_positions"\."namespace_id" = \d+ /))
+        expect(prefetches).to all(exclude('JOIN', ' OR '))
+        expect(prefetches.count { |sql| sql.include?(row_comparison) }).to be >= 8
+      end
+    end
+
+    it 'caches an issue whose positions row names another namespace in the hierarchy' do
+      issue = unclumped.first
+      WorkItems::Position.where(work_item_id: issue.id).update_all(namespace_id: project.namespace.id)
+
+      service.send(:preload_issue_ids)
+
+      expect(service.send(:caching).get_cached_issue_ids(0, 1000)).to include(issue.id.to_s)
+    end
+
     it 're-balances a set of issues with clumps at the end and start' do
       all_issues = start_clump + unclumped + end_clump.reverse
 
@@ -55,8 +92,8 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
 
       expect(caching.issue_count).to eq(900)
       expect(gaps).to all(be > RelativePositioning::MIN_GAP)
-      expect(all_issues.first.relative_position).to be > (RelativePositioning::MIN_POSITION * 0.9999)
-      expect(all_issues.last.relative_position).to be < (RelativePositioning::MAX_POSITION * 0.9999)
+      expect(all_issues.first.relative_position).to be > (min_pos * 0.9999)
+      expect(all_issues.last.relative_position).to be < (max_pos * 0.9999)
       expect(project.root_namespace.issue_repositioning_disabled?).to be false
       expect(project.issues.with_null_relative_position.count).to eq(100)
     end
@@ -83,8 +120,7 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
 
     it 'aborts if there are too many rebalances running' do
       caching = service.send(:caching)
-      allow(caching).to receive(:rebalance_in_progress?).and_return(false)
-      allow(caching).to receive(:concurrent_running_rebalances_count).and_return(10)
+      allow(caching).to receive_messages(rebalance_in_progress?: false, concurrent_running_rebalances_count: 10)
       allow(service).to receive(:caching).and_return(caching)
 
       expect { service.execute }.to raise_error(Issues::RelativePositionRebalancingService::TooManyConcurrentRebalances)
@@ -108,19 +144,15 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
       expect { service.execute }.not_to raise_error
     end
 
-    context 're-balancing is retried on statement timeout exceptions' do
-      subject { service }
-
+    context 'when re-balancing is retried on statement timeout exceptions' do
       it 'retries update statement' do
         call_count = 0
-        allow(subject).to receive(:run_update_query) do
+        allow(service).to receive(:run_update_query) do
           call_count += 1
-          if call_count < 13
-            raise(ActiveRecord::QueryCanceled)
-          else
-            call_count = 0 if call_count == 13 + 16 # 16 = 17 sub-batches - 1 call that succeeded as part of 5th batch
-            true
-          end
+          raise(ActiveRecord::QueryCanceled) if call_count < 13
+
+          call_count = 0 if call_count == 13 + 16 # 16 = 17 sub-batches - 1 call that succeeded as part of 5th batch
+          true
         end
 
         # call math:
@@ -135,9 +167,9 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
         # so out of 100 elements we created batches of 6 items => 100/6 = 17 sub-batches of 6 or less elements
         #
         # project.issues.count: 900 issues, so 9 batches of 100 => 9 * (13+16) = 261
-        expect(subject).to receive(:update_positions).exactly(261).times.and_call_original
+        expect(service).to receive(:update_positions).exactly(261).times.and_call_original
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -151,9 +183,9 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
       end
 
       it 'rebalances the other half of issues' do
-        expect(subject).to receive(:update_positions_with_retry).exactly(5).and_call_original
+        expect(service).to receive(:update_positions_with_retry).exactly(5).and_call_original
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -277,6 +309,20 @@ RSpec.describe Issues::RelativePositionRebalancingService, :clean_gitlab_redis_s
           # order is preserved
           expect(original_order).to match_array(issues_in_position_order.map(&:id))
         end
+      end
+    end
+
+    context 'when writing positions' do
+      it 'writes rebalanced positions to work_item_positions and leaves issues.relative_position untouched' do
+        issues_before = Issue.where(id: positioned_issue_ids).order(:id).pluck(:id, :relative_position)
+
+        service.execute
+
+        gaps = WorkItems::Position.where(work_item_id: positioned_issue_ids)
+          .order(:relative_position).pluck(:relative_position).each_cons(2).map { |a, b| b - a }
+
+        expect(gaps).to all(be > RelativePositioning::MIN_GAP)
+        expect(Issue.where(id: positioned_issue_ids).order(:id).pluck(:id, :relative_position)).to eq(issues_before)
       end
     end
   end

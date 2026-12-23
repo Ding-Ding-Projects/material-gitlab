@@ -14,7 +14,7 @@ require 'logger'
 
 # Monkeypatch gitlab gem in order to increase per_page size when fetching registry repositories
 # rubocop:disable Style/ClassAndModuleChildren, Gitlab/NoCodeCoverageComment -- monkeypatch
-# :nocov:
+# simplecov:disable
 #
 # TODO: Remove this monkeypatch once https://github.com/NARKOZ/gitlab/pull/710 is part of a new gem release (currently v5.1.0 doens't contain it) and the release is used in this project.
 class Gitlab::Client
@@ -24,7 +24,7 @@ class Gitlab::Client
     end
   end
 end
-# :nocov:
+# simplecov:enable
 # rubocop:enable Style/ClassAndModuleChildren, Gitlab/NoCodeCoverageComment
 
 module Trigger
@@ -206,11 +206,12 @@ module Trigger
   class CNG < Base
     TriggerRefBranchCreationFailed = Class.new(StandardError)
 
-    DEFAULT_DEBIAN_IMAGE = "debian:bookworm-slim"
-    DEFAULT_ALPINE_IMAGE = "alpine:3.20"
     DEFAULT_SKIPPED_JOBS = %w[final-images-listing].freeze
     DEFAULT_SKIPPED_JOB_REGEX = "/^(#{DEFAULT_SKIPPED_JOBS.join('|')})$/".freeze
     STABLE_BASE_JOBS = %w[alpine-stable debian-stable].freeze
+    # CNG never runs these in GITLAB_RAILS_UPSTREAM_TRIGGER pipelines, so their tags never exist.
+    # Counting them would stop skippable_jobs from noticing that it skips every job.
+    UPSTREAM_TRIGGER_EXCLUDED_JOBS = %w[gitaly-ee].freeze
 
     def variables
       hash = without_trigger_vars(super.dup)
@@ -259,7 +260,7 @@ module Trigger
 
     def assets_tag_variable
       tag = ENV['GLCI_ASSETS_IMAGE_TAG']
-      return { 'GITLAB_ASSETS_TAG' => tag } unless tag.nil? || tag.empty?
+      return { 'GITLAB_ASSETS_TAG' => tag } unless tag.nil? || tag.empty? || tag.start_with?('$')
 
       logger.warn("No image tag found in GLCI_ASSETS_IMAGE_TAG environment variable, enabling asset compilation in CNG pipeline")
       { 'COMPILE_ASSETS' => 'true' }
@@ -329,8 +330,12 @@ module Trigger
         "EE_PIPELINE" => Trigger.ee? ? "true" : nil, # Always set a value, even an empty string, so that the downstream pipeline can correctly check it.
         "FULL_RUBY_VERSION" => RUBY_VERSION,
         "SKIP_JOB_REGEX" => DEFAULT_SKIPPED_JOB_REGEX,
-        "DEBIAN_IMAGE" => DEFAULT_DEBIAN_IMAGE, # Make sure default values are always set to not end up as empty string
-        "ALPINE_IMAGE" => DEFAULT_ALPINE_IMAGE, # Make sure default values are always set to not end up as empty string
+        # DEBIAN_IMAGE and ALPINE_IMAGE are intentionally not set here. When the
+        # redundant-job check runs, #variables sets them (pinned to a digest) from
+        # CNG's ci_files/variables.yml. Otherwise they must be left unset so the
+        # downstream CNG pipeline uses its own variables.yml as the source of truth.
+        # Sending a stale hardcoded default here would override CNG and build the
+        # wrong base image (e.g. bookworm after CNG moved to trixie).
         **default_build_vars,
         **assets_tag_variable
       }
@@ -371,10 +376,21 @@ module Trigger
     # @return [Hash]
     def default_build_vars
       @default_build_vars ||= {
-        "CONTAINER_VERSION_SUFFIX" => ENV.fetch("CI_PROJECT_PATH_SLUG", "upstream-trigger"),
+        "CONTAINER_VERSION_SUFFIX" => container_version_suffix,
         "CACHE_BUSTER" => "false",
         "ARCH_LIST" => ENV.fetch("ARCH_LIST", "amd64")
       }
+    end
+
+    # Suffix added to every container version this script works out
+    #
+    # The tag ignores which assets were baked into the image, so two builds of the same commit
+    # would otherwise share one image. A build that needs its own images sets this to stay apart.
+    #
+    # @return [String]
+    def container_version_suffix
+      Trigger.non_empty_variable_value("CONTAINER_VERSION_SUFFIX") ||
+        ENV.fetch("CI_PROJECT_PATH_SLUG", "upstream-trigger")
     end
 
     # Skip redundant build jobs by calculating if container images are already present in the registry
@@ -513,13 +529,14 @@ module Trigger
         raise "Failed to fetch container versions! #{out}" unless status.success?
 
         component_versions = out.split("\n")
-        unless component_versions.all? { |line| line.match?(/^[A-Za-z0-9_\-]+=[^=]+$/) }
+        unless component_versions.all? { |line| line.match?(/^[A-Za-z0-9_-]+=[^=]+$/) }
           raise "Invalid container versions output format! Expected key=value pairs got:\n#{out}"
         end
 
         component_versions
           .to_h { |entry| entry.split("=") }
           .reject { |name, _version| Trigger.ee? ? name.end_with?("-ce") : name.end_with?("-ee") }
+          .except(*UPSTREAM_TRIGGER_EXCLUDED_JOBS)
           .tap { |versions| logger.info("Computed container versions:\n#{JSON.pretty_generate(versions)}") }
       end
     end
@@ -590,20 +607,20 @@ module Trigger
 
   # For GitLab documentation review apps
   class Docs < Base
-    def access_token
-      ENV['DOCS_PROJECT_API_TOKEN'] || super
-    end
-
     SUCCESS_MESSAGE = <<~MSG
     => You should now be able to preview your changes under the following URL:
 
     %<app_url>s
 
     => For more information, see the documentation
-    => https://docs.gitlab.com/ee/development/documentation/review_apps.html
+    => https://docs.gitlab.com/development/documentation/review_apps/
 
     => If something doesn't work, drop a line in the #docs chat channel.
     MSG
+
+    def access_token
+      ENV['DOCS_PROJECT_API_TOKEN'] || super
+    end
 
     def deploy!
       invoke!.wait!
@@ -616,7 +633,7 @@ module Trigger
     def cleanup!
       puts "=> Looking for downstream environment '#{downstream_environment}' in project '#{downstream_project_path}'"
 
-      environment = com_gitlab_client.environments(downstream_project_path, name: downstream_environment).first
+      environment = find_downstream_environment
 
       unless environment
         puts "=> No environment found matching '#{downstream_environment}'. Nothing to clean up."
@@ -644,6 +661,10 @@ module Trigger
 
     def downstream_environment
       "review/mr-#{review_slug}"
+    end
+
+    def find_downstream_environment
+      com_gitlab_client.environments(downstream_project_path, name: downstream_environment).first
     end
 
     def review_slug
@@ -694,11 +715,14 @@ module Trigger
         'get'
       when 'gitlab-org/ops/artifact-registry'
         'artifact_registry'
+      when 'gitlab-org/release/patch-release-blogs'
+        'patches'
       end
     end
 
     def app_url
-      "https://docs.gitlab.com/upstream-review-mr-#{review_slug}/"
+      find_downstream_environment&.external_url ||
+        abort("=> No review app URL found for downstream environment '#{downstream_environment}' in '#{downstream_project_path}'.")
     end
 
     def display_success_message

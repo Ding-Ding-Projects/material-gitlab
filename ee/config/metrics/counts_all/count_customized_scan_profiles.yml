@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_customized_scan_profiles
 description: Count of customized (non GitLab-recommended) security scan profiles.
-product_group: security_platform_management
+product_group: security_controls
 product_categories:
 - security_testing_configuration
 performance_indicator_type: []

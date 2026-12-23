@@ -59,7 +59,7 @@ RSpec.describe Grafana::Client do
           stub_request(:get, grafana_api_url).to_raise(exception)
         end
 
-        it do
+        it 'raises a Grafana::Client::Error with the mapped message' do
           expect { subject }
             .to raise_exception(Grafana::Client::Error, message)
         end

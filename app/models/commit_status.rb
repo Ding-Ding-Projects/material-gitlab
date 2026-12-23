@@ -9,33 +9,34 @@ class CommitStatus < Ci::ApplicationRecord
   include BulkInsertableAssociations
   include Ci::PartitionableFinder
 
-  ignore_column :environment_auto_stop_in, remove_with: '18.4', remove_after: '2025-09-01'
   ignore_columns %i[options yaml_variables], remove_with: '19.3', remove_after: '2026-08-15' # https://gitlab.com/gitlab-org/gitlab/-/work_items/604404
-  ignore_column :execution_config_id, remove_with: '19.4', remove_after: '2026-08-21' # https://gitlab.com/gitlab-org/gitlab/-/work_items/583736
 
   self.table_name = :p_ci_builds
   self.sequence_name = :ci_builds_id_seq
   self.primary_key = :id
 
   query_constraints :id, :partition_id
-  partitionable scope: :pipeline, partitioned: true
+  partitionable partitioned: true
 
   belongs_to :user
   belongs_to :project
   belongs_to :pipeline,
-    ->(build) { in_partition(build) },
     class_name: 'Ci::Pipeline',
-    foreign_key: :commit_id,
-    inverse_of: :statuses,
-    partition_foreign_key: :partition_id
+    foreign_key: [:commit_id, :partition_id],
+    primary_key: [:id, :partition_id],
+    inverse_of: :statuses
   belongs_to :auto_canceled_by, class_name: 'Ci::Pipeline', inverse_of: :auto_canceled_jobs
   belongs_to :ci_stage,
-    ->(build) { in_partition(build) },
     class_name: 'Ci::Stage',
-    foreign_key: :stage_id,
-    partition_foreign_key: :partition_id
+    foreign_key: [:stage_id, :partition_id],
+    primary_key: [:id, :partition_id],
+    inverse_of: :statuses
 
-  has_many :needs, class_name: 'Ci::BuildNeed', foreign_key: :build_id, inverse_of: :build
+  has_many :needs,
+    class_name: 'Ci::BuildNeed',
+    foreign_key: [:build_id, :partition_id],
+    primary_key: [:id, :partition_id],
+    inverse_of: :build
 
   attribute :retried, default: false
 
@@ -69,6 +70,7 @@ class CommitStatus < Ci::ApplicationRecord
   scope :retried, -> { where(retried: true) }
   scope :ordered, -> { order(:name) }
   scope :ordered_by_stage, -> { order(stage_idx: :asc) }
+  scope :ordered_by_allow_failure_and_stage, -> { order(:allow_failure, :stage_idx, :id) }
   scope :latest_ordered, -> { latest.ordered.includes(project: :namespace) }
   scope :retried_ordered, -> { retried.order(name: :asc, id: :desc).includes(project: :namespace) }
   scope :ordered_by_pipeline, -> { order(pipeline_id: :asc) }
@@ -79,7 +81,7 @@ class CommitStatus < Ci::ApplicationRecord
   scope :for_ref, ->(ref) { where(ref: ref) }
   scope :for_user, ->(user) { where(user: user) }
   scope :by_name, ->(name) { where(name: name) }
-  scope :in_pipelines, ->(pipelines) { where(pipeline: pipelines) }
+  scope :in_pipelines, ->(pipelines) { where(commit_id: pipelines) }
   scope :with_pipeline, -> { joins(:pipeline) }
   scope :updated_at_before, ->(date) { where("#{quoted_table_name}.updated_at < ?", date) }
   scope :created_at_before, ->(date) { where("#{quoted_table_name}.created_at < ?", date) }
@@ -128,7 +130,7 @@ class CommitStatus < Ci::ApplicationRecord
     # we mark `processed` as always changed:
     # another process might change its value and our object
     # will not be refreshed to pick the change
-    self.processed_will_change!
+    processed_will_change!
 
     if latest?
       self.processed = false # force refresh of all dependent ones
@@ -392,16 +394,16 @@ class CommitStatus < Ci::ApplicationRecord
   end
 
   def prepare_for_bulk_insert(pipeline)
-    self.commit_id = pipeline.id
-    self.partition_id = pipeline.partition_id
+    self.pipeline = pipeline
     self.project_id = pipeline.project_id
     self.processed = false
-    self.stage_id = ci_stage.id if ci_stage
+    self.ci_stage = association(:ci_stage).target # copies the id the stage got from the bulk insert
   end
 
   private
 
   def unrecoverable_failure?
-    script_failure? || missing_dependency_failure? || archived_failure? || scheduler_failure? || data_integrity_failure?
+    script_failure? || missing_dependency_failure? || archived_failure? || scheduler_failure? ||
+      data_integrity_failure? || pipeline_variables_file_missing? || runtime_environment_unavailable?
   end
 end

@@ -172,4 +172,44 @@ RSpec.describe API::ProjectContainerRegistryProtectionTagRules, :aggregate_failu
       end
     end
   end
+
+  context 'when the user is an auditor' do
+    let_it_be(:auditor) { create(:user, :auditor) }
+    let_it_be(:tag_rule) do
+      create(:container_registry_protection_tag_rule, project: project, tag_name_pattern: 'auditor-*')
+    end
+
+    let(:url) { "/projects/#{project.id}/registry/protection/tag/rules" }
+    let(:rule_url) { "#{url}/#{tag_rule.id}" }
+
+    it 'lists the rules' do
+      get api(url, auditor)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response).to include(a_hash_including('id' => tag_rule.id))
+    end
+
+    it 'does not create a rule' do
+      post api(url, auditor), params: {
+        tag_name_pattern: 'new-*', minimum_access_level_for_push: 'maintainer',
+        minimum_access_level_for_delete: 'maintainer'
+      }
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+
+    it 'does not update a rule' do
+      patch api(rule_url, auditor), params: { tag_name_pattern: 'changed-*' }
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(tag_rule.reload.tag_name_pattern).to eq('auditor-*')
+    end
+
+    it 'does not delete a rule' do
+      delete api(rule_url, auditor)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(tag_rule.reload).to be_present
+    end
+  end
 end

@@ -19,13 +19,13 @@ RSpec.describe QualifiedDomainArrayValidator do
     qualified_domain_array_validator_test_class.new(['gitlab.com'])
   end
 
-  subject { validator.validate(record) }
+  subject(:validate_record) { validator.validate(record) }
 
   shared_examples 'can be nil' do
     it 'allows when attribute is nil' do
       record.domain_array = nil
 
-      subject
+      validate_record
 
       expect(record.errors).to be_empty
     end
@@ -35,7 +35,7 @@ RSpec.describe QualifiedDomainArrayValidator do
     it 'allows when attribute is blank' do
       record.domain_array = []
 
-      subject
+      validate_record
 
       expect(record.errors).to be_empty
     end
@@ -49,14 +49,14 @@ RSpec.describe QualifiedDomainArrayValidator do
     it 'returns error when attribute is nil' do
       record.domain_array = nil
 
-      subject
+      validate_record
 
       expect(record.errors).to be_present
       expect(record.errors.added?(:domain_array, "entries cannot be nil")).to be true
     end
 
     it 'allows when domain is valid' do
-      subject
+      validate_record
 
       expect(record.errors).to be_empty
     end
@@ -64,7 +64,7 @@ RSpec.describe QualifiedDomainArrayValidator do
     it 'returns error when domain contains unicode' do
       record.domain_array = ['ğitlab.com']
 
-      subject
+      validate_record
 
       expect(record.errors).to be_present
       expect(record.errors.added?(:domain_array, 'unicode domains should use IDNA encoding')).to be true
@@ -73,7 +73,7 @@ RSpec.describe QualifiedDomainArrayValidator do
     it 'returns error when entry is larger than 255 chars' do
       record.domain_array = ['a' * 256]
 
-      subject
+      validate_record
 
       expect(record.errors).to be_present
       expect(record.errors.added?(:domain_array, 'entries cannot be larger than 255 characters')).to be true
@@ -82,7 +82,7 @@ RSpec.describe QualifiedDomainArrayValidator do
     it 'returns error when entry contains HTML tags' do
       record.domain_array = ['gitlab.com<h1>something</h1>']
 
-      subject
+      validate_record
 
       expect(record.errors).to be_present
       expect(record.errors.added?(:domain_array, 'entries cannot contain HTML tags')).to be true

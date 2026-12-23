@@ -44,11 +44,6 @@ RSpec.shared_examples 'group and project boards' do |route_definition, ee = fals
 
         expect_schema_match_for(response, 'public_api/v4/boards', ee)
       end
-
-      it_behaves_like 'authorizing granular token permissions', :read_issue_board do
-        let(:boundary_object) { board_parent }
-        let(:request) { get api(root_url, personal_access_token: pat) }
-      end
     end
   end
 
@@ -59,11 +54,6 @@ RSpec.shared_examples 'group and project boards' do |route_definition, ee = fals
       get api(url, user)
 
       expect_schema_match_for(response, 'public_api/v4/board', ee)
-    end
-
-    it_behaves_like 'authorizing granular token permissions', :read_issue_board do
-      let(:boundary_object) { board_parent }
-      let(:request) { get api(url, personal_access_token: pat) }
     end
   end
 
@@ -85,9 +75,35 @@ RSpec.shared_examples 'group and project boards' do |route_definition, ee = fals
       expect(json_response['hide_closed_list']).to be(true)
     end
 
-    it_behaves_like 'authorizing granular token permissions', :update_issue_board do
-      let(:boundary_object) { board_parent }
-      let(:request) { put api(url, personal_access_token: pat) }
+    context 'when the name is not valid' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:board_name, :name_error) do
+        ('a' * 256) | 'is too long (maximum is 255 characters)'
+        ''          | "can't be blank"
+      end
+
+      with_them do
+        it 'returns the validation errors and saves nothing', :aggregate_failures do
+          expect { put api(url, user), params: { name: board_name, hide_backlog_list: true } }
+            .to not_change { board.reload.name }
+            .and not_change { board.reload.hide_backlog_list }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']['name']).to contain_exactly(name_error)
+        end
+      end
+    end
+
+    it 'returns a 400 when the update fails without validation errors', :aggregate_failures do
+      allow_next_instance_of(Boards::UpdateService) do |service|
+        allow(service).to receive(:execute).and_return(false)
+      end
+
+      put api(url, user), params: { name: 'changed board name' }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['message']).to eq('400 Bad request - Failed to save board')
     end
   end
 
@@ -109,11 +125,6 @@ RSpec.shared_examples 'group and project boards' do |route_definition, ee = fals
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
-
-    it_behaves_like 'authorizing granular token permissions', :read_issue_board_list do
-      let(:boundary_object) { board_parent }
-      let(:request) { get api(url, personal_access_token: pat) }
-    end
   end
 
   describe "GET #{route_definition}/:board_id/lists/:list_id" do
@@ -132,11 +143,6 @@ RSpec.shared_examples 'group and project boards' do |route_definition, ee = fals
       get api("#{url}/5324", user)
 
       expect(response).to have_gitlab_http_status(:not_found)
-    end
-
-    it_behaves_like 'authorizing granular token permissions', :read_issue_board_list do
-      let(:boundary_object) { board_parent }
-      let(:request) { get api(url, personal_access_token: pat) }
     end
   end
 
@@ -162,11 +168,6 @@ RSpec.shared_examples 'group and project boards' do |route_definition, ee = fals
 
       expect(response).to have_gitlab_http_status(:forbidden)
     end
-
-    it_behaves_like 'authorizing granular token permissions', :create_issue_board_list do
-      let(:boundary_object) { board_parent }
-      let(:request) { post api(url, personal_access_token: pat), params: { label_id: ux_label.id } }
-    end
   end
 
   describe "PUT #{route_definition}/:board_id/lists/:list_id to update only position" do
@@ -189,11 +190,6 @@ RSpec.shared_examples 'group and project boards' do |route_definition, ee = fals
       put api("#{url}/#{test_list.id}", guest), params: { position: 1 }
 
       expect(response).to have_gitlab_http_status(:forbidden)
-    end
-
-    it_behaves_like 'authorizing granular token permissions', :update_issue_board_list do
-      let(:boundary_object) { board_parent }
-      let(:request) { put api("#{url}/#{test_list.id}", personal_access_token: pat), params: { position: 1 } }
     end
   end
 
@@ -238,12 +234,76 @@ RSpec.shared_examples 'group and project boards' do |route_definition, ee = fals
       it_behaves_like '412 response' do
         let(:request) { api("#{url}/#{dev_list.id}", owner) }
       end
+    end
+  end
+end
 
-      it_behaves_like 'authorizing granular token permissions', :delete_issue_board_list do
-        let(:boundary_object) { board_parent }
-        let(:user) { owner }
-        let(:request) { delete api("#{url}/#{dev_list.id}", personal_access_token: pat) }
+RSpec.shared_examples 'group and project boards granular token permissions' do |route_definition|
+  let(:root_url) { route_definition.gsub(":id", board_parent.id.to_s) }
+  let(:board_url) { "#{root_url}/#{board.id}" }
+  let(:lists_url) { "#{board_url}/lists" }
+  let(:boundary_object) { board_parent }
+
+  before do
+    board_parent.add_reporter(user)
+  end
+
+  describe "GET #{route_definition}" do
+    it_behaves_like 'authorizing granular token permissions', :read_issue_board do
+      let(:request) { get api(root_url, personal_access_token: pat) }
+    end
+  end
+
+  describe "GET #{route_definition}/:board_id" do
+    it_behaves_like 'authorizing granular token permissions', :read_issue_board do
+      let(:request) { get api(board_url, personal_access_token: pat) }
+    end
+  end
+
+  describe "PUT #{route_definition}/:board_id" do
+    it_behaves_like 'authorizing granular token permissions', :update_issue_board do
+      let(:request) { put api(board_url, personal_access_token: pat) }
+    end
+  end
+
+  describe "GET #{route_definition}/:board_id/lists" do
+    it_behaves_like 'authorizing granular token permissions', :read_issue_board_list do
+      let(:request) { get api(lists_url, personal_access_token: pat) }
+    end
+  end
+
+  describe "GET #{route_definition}/:board_id/lists/:list_id" do
+    it_behaves_like 'authorizing granular token permissions', :read_issue_board_list do
+      let(:request) { get api("#{lists_url}/#{dev_list.id}", personal_access_token: pat) }
+    end
+  end
+
+  describe "POST #{route_definition}/lists" do
+    it_behaves_like 'authorizing granular token permissions', :create_issue_board_list do
+      let(:request) { post api(lists_url, personal_access_token: pat), params: { label_id: ux_label.id } }
+    end
+  end
+
+  describe "PUT #{route_definition}/:board_id/lists/:list_id" do
+    it_behaves_like 'authorizing granular token permissions', :update_issue_board_list do
+      let(:request) { put api("#{lists_url}/#{test_list.id}", personal_access_token: pat), params: { position: 1 } }
+    end
+  end
+
+  describe "DELETE #{route_definition}/lists/:list_id" do
+    let_it_be_with_reload(:owner) { create(:user) }
+
+    before do
+      if board_parent.try(:namespace)
+        board_parent.update!(namespace: owner.namespace)
+      else
+        board.resource_parent.add_owner(owner)
       end
+    end
+
+    it_behaves_like 'authorizing granular token permissions', :delete_issue_board_list do
+      let(:user) { owner }
+      let(:request) { delete api("#{lists_url}/#{dev_list.id}", personal_access_token: pat) }
     end
   end
 end

@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.count_distinct_namespace_id_from_create_multi_select_custom_field
 description: Count of unique namespaces where multi_select custom fields were created
-product_group: project_management
+product_group: work_items
 product_categories:
 - team_planning
 performance_indicator_type: []

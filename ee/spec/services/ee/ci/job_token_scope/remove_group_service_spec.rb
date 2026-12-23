@@ -50,8 +50,7 @@ RSpec.describe Ci::JobTokenScope::RemoveGroupService, feature_category: :continu
     context 'when deleting the group link fails' do
       before do
         allow(::Ci::JobToken::GroupScopeLink).to receive(:for_source_and_target).and_return(group_link)
-        allow(group_link).to receive(:destroy).and_return(false)
-        allow(group_link).to receive(:errors).and_return(ActiveModel::Errors.new(group_link))
+        allow(group_link).to receive_messages(destroy: false, errors: ActiveModel::Errors.new(group_link))
         group_link.errors.add(:base, 'Custom error message')
       end
 

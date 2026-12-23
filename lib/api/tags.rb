@@ -24,11 +24,12 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all project repository tags' do
-        detail 'Lists all repository tags from a project, sorted by update date and time in descending order.'
+        detail 'Lists all repository tags from a project, sorted by update date and time in descending order. ' \
+          'This endpoint can be accessed without authentication if the repository is publicly accessible.'
         is_array true
         success code: 200, model: Entities::Tag
         failure [
@@ -41,11 +42,12 @@ module API
       end
       params do
         optional :sort, type: String, values: %w[asc desc], default: 'desc',
-          desc: 'Return tags sorted in updated by `asc` or `desc` order.'
+          desc: 'Sort results in ascending or descending order.'
         optional :order_by, type: String, values: %w[name updated version], default: 'updated',
-          desc: 'Return tags ordered by `name`, `updated`, `version` fields.'
-        optional :search, type: String, desc: 'Return list of tags matching the search criteria'
-        optional :page_token, type: String, desc: 'Name of tag to start the pagination from'
+          desc: 'Sort results by the specified field. With `order_by=version`, GitLab sorts tag names of any format ' \
+            'using the `version:refname` order in Git.'
+        optional :search, type: String, desc: 'Return only tags matching the search criteria. Use `^term` to find tags that begin with `term`, and `term$` to find tags that end with `term`. No other regular expressions are supported.'
+        optional :page_token, type: String, desc: 'Name of the tag to start the pagination from. Used for keyset pagination.'
         use :pagination
       end
       route_setting :authentication, job_token_allowed: true
@@ -57,9 +59,12 @@ module API
           sort: "#{params[:order_by]}_#{params[:sort]}",
           search: params[:search],
           page_token: params[:page_token],
-          per_page: params[:per_page])
+          per_page: params[:per_page],
+          page: params[:page],
+          bounded_tag_offset: true)
 
-        paginated_tags = Gitlab::Pagination::GitalyKeysetPager.new(self, user_project).paginate(tags_finder)
+        paginated_tags = Gitlab::Pagination::GitalyKeysetPager
+          .new(self, user_project).paginate(tags_finder)
 
         present_cached paginated_tags,
           with: Entities::Tag,
@@ -67,7 +72,7 @@ module API
           releases: find_releases(paginated_tags),
           current_user: current_user,
           cache_context: ->(_tag) do
-            [user_project.cache_key, can?(current_user, :read_release, user_project)].join(':')
+            [user_project.cache_key, Ability.allowed?(current_user, :read_release, user_project)].join(':')
           end
 
       rescue Gitlab::Git::InvalidPageToken => e
@@ -87,7 +92,7 @@ module API
         tags %w[tags]
       end
       params do
-        requires :tag_name, type: String, desc: 'The name of the tag'
+        requires :tag_name, type: String, desc: 'Name of the tag.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, job_token_policies: :read_repositories,
@@ -101,23 +106,33 @@ module API
       end
 
       desc 'Create a tag' do
-        detail 'Creates a tag in the repository that points to a specified reference.'
+        detail 'Creates a tag in the repository that points to a specified reference. This endpoint is ' \
+          'rate-limited for each project. The default is 100 requests every 30 minutes, configurable with the ' \
+          '`tags_create_limit` application setting. Set the limit to `0` to disable it. The limit is shared ' \
+          'between this endpoint, the GraphQL `tagCreate` mutation, tag creation in the UI, and the `/tag` quick ' \
+          'action. The limit applies to the project, so you can receive `429 Too Many Requests` after other users ' \
+          'of the project reach the limit. The type of tag created determines the contents of `created_at`, ' \
+          '`target`, and `message`. For annotated tags, `created_at` contains the timestamp of tag creation, ' \
+          '`message` contains the annotation, and `target` contains the ID of the tag object. For lightweight ' \
+          'tags, `created_at` and `message` are null, and `target` contains the commit ID.'
         success code: 201, model: Entities::Tag
         failure [
           { code: 400, message: 'Bad request' },
           { code: 403, message: 'Unauthenticated' },
-          { code: 404, message: 'Not found' }
+          { code: 404, message: 'Not found' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[tags]
       end
       params do
-        requires :tag_name, type: String, desc: 'The name of the tag', documentation: { example: 'v.1.0.0' }
-        requires :ref, type: String, desc: 'The commit sha or branch name', documentation: { example: '2695effb5807a22ff3d138d593fd856244e155e7' }
-        optional :message, type: String, desc: 'Specifying a message creates an annotated tag', documentation: { example: 'Release 1.0.0' }
+        requires :tag_name, type: String, desc: 'Name of the tag.', documentation: { example: 'v.1.0.0' }
+        requires :ref, type: String, desc: 'Commit SHA or name of the branch or tag to create the tag from.', documentation: { example: '2695effb5807a22ff3d138d593fd856244e155e7' }
+        optional :message, type: String, desc: 'Message for the annotated tag. If specified, creates an annotated tag.', documentation: { example: 'Release 1.0.0' }
       end
       route_setting :authorization, permissions: :create_repository_tag, boundary_type: :project
       post ':id/repository/tags', :release_orchestration do
-        authorize_admin_tag
+        authorize! :create_repository_tag, user_project
+        check_rate_limit!(:tags_create, scope: { project: user_project })
 
         result = ::Tags::CreateService.new(user_project, current_user)
           .execute(params[:tag_name], params[:ref], params[:message])
@@ -144,22 +159,20 @@ module API
         tags %w[tags]
       end
       params do
-        requires :tag_name, type: String, desc: 'The name of the tag'
+        requires :tag_name, type: String, desc: 'Name of the tag.'
       end
       route_setting :authorization, permissions: :delete_repository_tag, boundary_type: :project
       delete ':id/repository/tags/:tag_name', requirements: TAG_ENDPOINT_REQUIREMENTS, feature_category: :source_code_management do
         tag = user_project.repository.find_tag(params[:tag_name])
         not_found!('Tag') unless tag
-        authorize!(:delete_tag, tag)
+        authorize!(:delete_repository_tag, tag)
 
         commit = user_project.repository.commit(tag.dereferenced_target)
 
         destroy_conditionally!(commit, last_updated: commit.authored_date) do
           result = ::Tags::DestroyService.new(user_project, current_user).execute(params[:tag_name], skip_find: true)
 
-          if result[:status] != :success
-            render_api_error!(result[:message], result[:return_code])
-          end
+          render_api_error!(result[:message], result[:return_code]) if result[:status] != :success
         end
       end
 
@@ -172,7 +185,7 @@ module API
         ]
       end
       params do
-        requires :tag_name, type: String, desc: 'The name of the tag'
+        requires :tag_name, type: String, desc: 'Name of the tag.'
       end
       route_setting :authorization, permissions: :read_repository_tag_signature, boundary_type: :project
       get ':id/repository/tags/:tag_name/signature', requirements: TAG_ENDPOINT_REQUIREMENTS, feature_category: :source_code_management do

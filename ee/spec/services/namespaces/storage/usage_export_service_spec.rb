@@ -30,7 +30,7 @@ RSpec.describe Namespaces::Storage::UsageExportService, :saas, feature_category:
           :namespace_limit,
           namespace: free_group,
           additional_purchased_storage_size: 1024,
-          pre_enforcement_notification_at: Date.today
+          pre_enforcement_notification_at: Date.current
         )
       end
 

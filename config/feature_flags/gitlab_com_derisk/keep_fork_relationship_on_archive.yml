@@ -1,0 +1,11 @@
+---
+name: keep_fork_relationship_on_archive
+description: Keep fork relationships when a project or group is archived, and only
+  close merge requests from and to forks
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649875
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284496
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649886
+milestone: '19.8'
+group: group::change record
+type: gitlab_com_derisk
+default_enabled: false

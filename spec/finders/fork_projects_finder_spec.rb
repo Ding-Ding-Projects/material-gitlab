@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ForkProjectsFinder do
+RSpec.describe ForkProjectsFinder, feature_category: :source_code_management do
   include ProjectForksHelper
 
   let(:source_project) { create(:project, :public, :empty_repo) }
@@ -41,6 +41,16 @@ RSpec.describe ForkProjectsFinder do
       let(:current_user) { private_fork_member }
 
       it { is_expected.to eq([public_fork, internal_fork, private_fork]) }
+    end
+
+    describe 'with forks of another project' do
+      let(:current_user) { nil }
+
+      before do
+        fork_project(create(:project, :public, :empty_repo), nil, name: 'D')
+      end
+
+      it { is_expected.to eq([public_fork]) }
     end
   end
 end

@@ -219,14 +219,17 @@ describe('EE - DastProfiles', () => {
     ${'Site Profiles List'}    | ${'siteProfiles'}
     ${'Scanner Profiles List'} | ${'scannerProfiles'}
   `('$description', ({ profileType }) => {
-    it('passes down the loading state when loading is true', async () => {
-      createComponent();
+    describe('when loading is true', () => {
+      it('passes down the loading state', async () => {
+        createComponent();
 
-      await nextTick();
-      expect(getProfilesComponent(profileType).attributes('is-loading')).toBe('true');
+        await nextTick();
+
+        expect(getProfilesComponent(profileType).attributes('is-loading')).toBe('true');
+      });
     });
 
-    it('fetches more results when "@load-more-profiles" is emitted', async () => {
+    it('fetches more results on "@load-more-profiles"', async () => {
       const queryHandler = defaultHandlers.queries[profileType];
 
       createComponent();
@@ -239,7 +242,7 @@ describe('EE - DastProfiles', () => {
       expect(queryHandler).toHaveBeenCalledTimes(2);
     });
 
-    it('deletes profile when "@delete-profile" is emitted', async () => {
+    it('deletes profile on "@delete-profile"', async () => {
       const deletionHandler = defaultHandlers.deletions[profileType];
 
       createComponent();
@@ -252,32 +255,38 @@ describe('EE - DastProfiles', () => {
       expect(deletionHandler).toHaveBeenCalledTimes(1);
     });
 
-    it('passes on the error details when the delete mutation fails', async () => {
-      const errors = ['something went wrong', 'another error'];
+    describe('when the delete mutation fails', () => {
+      let errors;
 
-      const handlers = {
-        siteProfiles: siteProfileDeleteResponse(errors),
-        scannerProfiles: scannerProfileDeleteResponse(errors),
-      };
+      beforeEach(async () => {
+        errors = ['something went wrong', 'another error'];
 
-      createComponent({
-        handlers: {
-          ...defaultHandlers,
-          deletions: {
-            [profileType]: jest.fn().mockResolvedValue(handlers[profileType]),
+        const handlers = {
+          siteProfiles: siteProfileDeleteResponse(errors),
+          scannerProfiles: scannerProfileDeleteResponse(errors),
+        };
+
+        createComponent({
+          handlers: {
+            ...defaultHandlers,
+            deletions: {
+              [profileType]: jest.fn().mockResolvedValue(handlers[profileType]),
+            },
           },
-        },
+        });
+
+        await waitForPromises();
+
+        getProfilesComponent(profileType).vm.$emit('delete-profile', '1');
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      getProfilesComponent(profileType).vm.$emit('delete-profile', '1');
-
-      await waitForPromises();
-
-      expect(getProfilesComponent(profileType).attributes('error-details')).toEqual(
-        errors.toString(),
-      );
+      it('passes on the error details', () => {
+        expect(getProfilesComponent(profileType).attributes('error-details')).toEqual(
+          errors.toString(),
+        );
+      });
     });
 
     it('passes on that there are more profiles to be fetched', async () => {

@@ -8,7 +8,7 @@
   = inline_event_icon(event)
   .event-title-block.gl-inline-block.gl-mr-2
     %span.event-type{ class: event.action_name + user_profile_activity_classes }
-      = event.action_name
+      = localized_action_name(event)
     %span= event_note_title_html(event)
     - title = note_target_title(event.target)
     - if title.present?

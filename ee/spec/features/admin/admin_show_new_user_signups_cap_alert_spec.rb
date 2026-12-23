@@ -19,14 +19,14 @@ RSpec.describe 'displays new user signups cap alert', :js, feature_category: :ac
     end
 
     it 'displays and dismiss alert' do
-      expect(page).to have_content(expected_content)
+      expect(page).to have_text(expected_content)
       expect(page).to have_link('usage caps', href: help_page_href)
 
       visit root_dashboard_path
       find('.js-new-user-signups-cap-reached .gl-dismiss-btn').click
 
-      expect(page).not_to have_content(expected_content)
-      expect(page).not_to have_link('usage caps', href: help_page_href)
+      expect(page).to have_no_text(expected_content)
+      expect(page).to have_no_link('usage caps', href: help_page_href)
     end
   end
 end

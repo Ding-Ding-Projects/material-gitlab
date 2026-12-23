@@ -1,4 +1,4 @@
-import { GlAnimatedChevronRightDownIcon } from '@gitlab/ui';
+import { GlAnimatedChevronRightDownIcon, GlLoadingIcon } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
@@ -14,7 +14,6 @@ import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { globalAccessorPlugin } from '~/pinia/plugins';
 import { useNotes } from '~/notes/store/legacy_notes';
-import diffsEventHub from '~/diffs/event_hub';
 import { useCodeReview } from '~/diffs/stores/code_review';
 import diffDiscussionsMockData from '../mock_data/diff_discussions';
 
@@ -25,7 +24,6 @@ jest.mock('~/lib/utils/common_utils', () => ({
   isLoggedIn: () => true,
 }));
 jest.mock('~/lib/utils/scroll_utils');
-jest.mock('~/diffs/event_hub');
 
 const createDiffFile = () => ({
   ...diffDiscussionsMockData.diff_file,
@@ -61,7 +59,7 @@ describe('DiffFileHeader component', () => {
   const findExpandButton = () => wrapper.findComponent({ ref: 'expandDiffToFullFileButton' });
   const findFileActions = () => wrapper.find('.file-actions');
   const findModeChangedLine = () => wrapper.findComponent({ ref: 'fileMode' });
-  const findLfsLabel = () => wrapper.find('[data-testid="label-lfs"]');
+  const findLfsLabel = () => wrapper.findByTestId('label-lfs');
   const findToggleDiscussionsButton = () =>
     wrapper.findComponent({ ref: 'toggleDiscussionsButton' });
   const findExternalLink = () => wrapper.findComponent({ ref: 'externalLink' });
@@ -84,7 +82,7 @@ describe('DiffFileHeader component', () => {
         ...props,
       },
       ...options,
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -116,46 +114,49 @@ describe('DiffFileHeader component', () => {
     expect(findCollapseIconIsOn()).toBeUndefined();
   });
 
-  it('when header is clicked emits toggle-file', async () => {
-    createComponent();
-    findHeader().trigger('click');
+  describe('when header is clicked', () => {
+    beforeEach(async () => {
+      createComponent();
+      findHeader().trigger('click');
 
-    await nextTick();
-    expect(wrapper.emitted()['toggle-file']).toBeDefined();
-  });
+      await nextTick();
+    });
 
-  it('when header is clicked it emits set-file-active', async () => {
-    createComponent();
-    findHeader().trigger('click');
+    it('emits toggle-file', () => {
+      expect(wrapper.emitted('toggle-file')).toBeDefined();
+    });
 
-    await nextTick();
-
-    expect(diffsEventHub.$emit).toHaveBeenCalledWith('set-file-active', 'xyz');
-  });
-
-  it('when header is clicked it triggers the action that removes the value that forces a file to be uncollapsed', () => {
-    createComponent();
-    findHeader().trigger('click');
-
-    expect(useLegacyDiffs().setFileForcedOpen).toHaveBeenCalledWith({
-      filePath: getFirstDiffFile().file_path,
-      forced: false,
+    it('triggers the action that removes the value that forces a file to be uncollapsed', () => {
+      expect(useLegacyDiffs().setFileForcedOpen).toHaveBeenCalledWith({
+        filePath: getFirstDiffFile().file_path,
+        forced: false,
+      });
     });
   });
 
-  it('when collapseIcon is clicked emits toggle-file', async () => {
-    createComponent({ props: { collapsible: true } });
-    findCollapseButton().vm.$emit('click', new Event('click'));
-    await nextTick();
-    expect(wrapper.emitted()['toggle-file']).toBeDefined();
+  describe('when collapseIcon is clicked', () => {
+    beforeEach(async () => {
+      createComponent({ props: { collapsible: true } });
+      findCollapseButton().vm.$emit('click', new Event('click'));
+      await nextTick();
+    });
+
+    it('emits toggle-file', () => {
+      expect(wrapper.emitted('toggle-file')).toBeDefined();
+    });
   });
 
-  it('when other element in header is clicked does not emits toggle-file', async () => {
-    createComponent({ props: { collapsible: true } });
-    findTitleLink().trigger('click');
+  describe('when other element in header is clicked', () => {
+    beforeEach(async () => {
+      createComponent({ props: { collapsible: true } });
+      findTitleLink().trigger('click');
 
-    await nextTick();
-    expect(wrapper.emitted()['toggle-file']).not.toBeDefined();
+      await nextTick();
+    });
+
+    it('does not emit toggle-file', () => {
+      expect(wrapper.emitted('toggle-file')).not.toBeDefined();
+    });
   });
 
   describe('copy to clipboard', () => {
@@ -333,44 +334,59 @@ describe('DiffFileHeader component', () => {
           useLegacyDiffs().diffFiles = [diffFile];
         });
 
-        it('dispatches toggleFileDiscussionWrappers when user clicks on toggle discussions button', () => {
-          createComponent({ props: { diffFile, addMergeRequestButtons: true } });
-          expect(findToggleDiscussionsButton().exists()).toBe(true);
-          findToggleDiscussionsButton().props('item').action();
-          expect(useLegacyDiffs().toggleFileDiscussionWrappers).toHaveBeenCalledWith(
-            getFirstDiffFile(),
-          );
+        describe('when user clicks on toggle discussions button', () => {
+          beforeEach(() => {
+            createComponent({ props: { diffFile, addMergeRequestButtons: true } });
+          });
+
+          it('dispatches toggleFileDiscussionWrappers', () => {
+            expect(findToggleDiscussionsButton().exists()).toBe(true);
+            findToggleDiscussionsButton().props('item').action();
+            expect(useLegacyDiffs().toggleFileDiscussionWrappers).toHaveBeenCalledWith(
+              getFirstDiffFile(),
+            );
+          });
         });
       });
 
-      it('should show edit button when can edit', () => {
-        createComponent({
-          props: {
-            addMergeRequestButtons: true,
-            diffFile: {
-              ...getFirstDiffFile(),
-              can_modify_blob: true,
+      describe('when can edit', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              addMergeRequestButtons: true,
+              diffFile: {
+                ...getFirstDiffFile(),
+                can_modify_blob: true,
+              },
             },
-          },
+          });
         });
-        expect(findEditButton().exists()).toBe(true);
+
+        it('should show edit button', () => {
+          expect(findEditButton().exists()).toBe(true);
+        });
       });
 
       describe('view on environment button', () => {
-        it('is displayed when external url is provided', () => {
-          const externalUrl = 'link://to/external';
-          const formattedExternalUrl = 'link://formatted';
-          createComponent({
-            props: {
-              diffFile: {
-                ...createDiffFile(),
-                external_url: externalUrl,
-                formatted_external_url: formattedExternalUrl,
+        describe('when external url is provided', () => {
+          beforeEach(() => {
+            const externalUrl = 'link://to/external';
+            const formattedExternalUrl = 'link://formatted';
+            createComponent({
+              props: {
+                diffFile: {
+                  ...createDiffFile(),
+                  external_url: externalUrl,
+                  formatted_external_url: formattedExternalUrl,
+                },
+                addMergeRequestButtons: true,
               },
-              addMergeRequestButtons: true,
-            },
+            });
           });
-          expect(findExternalLink().exists()).toBe(true);
+
+          it('is displayed', () => {
+            expect(findExternalLink().exists()).toBe(true);
+          });
         });
 
         it('is hidden by default', () => {
@@ -406,6 +422,21 @@ describe('DiffFileHeader component', () => {
             `View file @ ${getFirstDiffFile().content_sha.substr(0, 8)}`,
           );
         });
+
+        describe('when view_path is dropped', () => {
+          beforeEach(() => {
+            createComponent({
+              props: {
+                diffFile: { ...createDiffFile(), view_path: null },
+                addMergeRequestButtons: true,
+              },
+            });
+          });
+
+          it('does not render the file view button', () => {
+            expect(findViewFileButton().exists()).toBe(false);
+          });
+        });
       });
     });
 
@@ -439,9 +470,19 @@ describe('DiffFileHeader component', () => {
           expect(findExpandButton().exists()).toBe(true);
         });
 
-        it('renders loading icon when loading full file', () => {
-          createComponent({ props: fullyNotExpandedFileProps });
-          expect(findExpandButton().exists()).toBe(true);
+        describe('when loading full file', () => {
+          beforeEach(() => {
+            createComponent({
+              props: {
+                ...fullyNotExpandedFileProps,
+                diffFile: { ...fullyNotExpandedFileProps.diffFile, isLoadingFullFile: true },
+              },
+            });
+          });
+
+          it('renders loading icon', () => {
+            expect(findExpandButton().findComponent(GlLoadingIcon).exists()).toBe(true);
+          });
         });
 
         it('toggles full diff on click', () => {
@@ -620,15 +661,14 @@ describe('DiffFileHeader component', () => {
       },
     );
 
-    it.each`
+    describe.each`
       open     | status   | fires
       ${true}  | ${true}  | ${true}
       ${false} | ${false} | ${true}
       ${true}  | ${false} | ${false}
       ${false} | ${true}  | ${false}
-    `(
-      'toggles appropriately when { fileExpanded: $open, newReviewStatus: $status }',
-      ({ open, status, fires }) => {
+    `('when { fileExpanded: $open, newReviewStatus: $status }', ({ open, status, fires }) => {
+      beforeEach(() => {
         createComponent({
           props: {
             diffFile: {
@@ -646,34 +686,40 @@ describe('DiffFileHeader component', () => {
         });
 
         findReviewFileCheckbox().vm.$emit('change', status);
-
-        expect(Boolean(wrapper.emitted()['toggle-file'])).toBe(fires);
-      },
-    );
-
-    it('removes the property that forces a file to be shown when the file review is toggled', () => {
-      createComponent({
-        props: {
-          diffFile: {
-            ...createDiffFile(),
-            viewer: {
-              ...createDiffFile().viewer,
-              automaticallyCollapsed: false,
-              manuallyCollapsed: null,
-            },
-          },
-          showLocalFileReviews: true,
-          addMergeRequestButtons: true,
-          expanded: false,
-        },
       });
 
-      findReviewFileCheckbox().vm.$emit('change', true);
-      findReviewFileCheckbox().vm.$emit('change', false);
+      it('toggles appropriately', () => {
+        expect(Boolean(wrapper.emitted('toggle-file'))).toBe(fires);
+      });
+    });
 
-      expect(useLegacyDiffs().setFileForcedOpen).toHaveBeenCalledWith({
-        filePath: getFirstDiffFile().file_path,
-        forced: false,
+    describe('when the file review is toggled', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            diffFile: {
+              ...createDiffFile(),
+              viewer: {
+                ...createDiffFile().viewer,
+                automaticallyCollapsed: false,
+                manuallyCollapsed: null,
+              },
+            },
+            showLocalFileReviews: true,
+            addMergeRequestButtons: true,
+            expanded: false,
+          },
+        });
+      });
+
+      it('removes the property that forces a file to be shown', () => {
+        findReviewFileCheckbox().vm.$emit('change', true);
+        findReviewFileCheckbox().vm.$emit('change', false);
+
+        expect(useLegacyDiffs().setFileForcedOpen).toHaveBeenCalledWith({
+          filePath: getFirstDiffFile().file_path,
+          forced: false,
+        });
       });
     });
   });
@@ -687,7 +733,7 @@ describe('DiffFileHeader component', () => {
       },
     });
 
-    expect(wrapper.find('[data-testid="comment-files-button"]').exists()).toEqual(true);
+    expect(wrapper.findByTestId('comment-files-button').exists()).toEqual(true);
   });
 
   describe('edit single file button', () => {
@@ -708,28 +754,47 @@ describe('DiffFileHeader component', () => {
       },
     });
 
-    it('hides when edit path is not present', () => {
-      createComponent(createProps({ canModifyBlob: true, editPath: null }));
-      expect(findEditButton().exists()).toBe(false);
+    describe('when edit path is not present', () => {
+      beforeEach(() => {
+        createComponent(createProps({ canModifyBlob: true, editPath: null }));
+      });
+
+      it('hides', () => {
+        expect(findEditButton().exists()).toBe(false);
+      });
     });
 
-    it('hides when can not modify blob and can not fork', () => {
-      createComponent(createProps({ canModifyBlob: false, canFork: false }));
-      expect(findEditButton().exists()).toBe(false);
+    describe('when can not modify blob and can not fork', () => {
+      beforeEach(() => {
+        createComponent(createProps({ canModifyBlob: false, canFork: false }));
+      });
+
+      it('hides', () => {
+        expect(findEditButton().exists()).toBe(false);
+      });
     });
 
-    it('has href when user can modify the blob', () => {
-      createComponent(createProps({ canModifyBlob: true }));
-      expect(findEditButton().props('item').href).toBe(existingEditPath);
+    describe('when user can modify the blob', () => {
+      beforeEach(() => {
+        createComponent(createProps({ canModifyBlob: true }));
+      });
+
+      it('has href', () => {
+        expect(findEditButton().props('item').href).toBe(existingEditPath);
+      });
     });
 
-    it('emits show-fork-message when button action is triggered', () => {
-      createComponent(createProps({ canModifyBlob: false, canFork: true }));
+    describe('when button action is triggered', () => {
+      beforeEach(() => {
+        createComponent(createProps({ canModifyBlob: false, canFork: true }));
+      });
 
-      findEditButton().props('item').action();
+      it('emits show-fork-message', () => {
+        findEditButton().props('item').action();
 
-      expect(findEditButton().props('item').href).toBeUndefined();
-      expect(wrapper.emitted('show-fork-message')).toStrictEqual([[]]);
+        expect(findEditButton().props('item').href).toBeUndefined();
+        expect(wrapper.emitted('show-fork-message')).toStrictEqual([[]]);
+      });
     });
   });
 });

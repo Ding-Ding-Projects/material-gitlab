@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::ComposerJsonLinker do
+RSpec.describe Gitlab::DependencyLinker::ComposerJsonLinker, feature_category: :source_code_management do
   describe '.support?' do
     it 'supports composer.json' do
       expect(described_class.support?('composer.json')).to be_truthy
@@ -47,39 +47,39 @@ RSpec.describe Gitlab::DependencyLinker::ComposerJsonLinker do
       CONTENT
     end
 
-    subject { Gitlab::Highlight.highlight(file_name, file_content) }
+    subject(:highlighted_text) { Gitlab::Highlight.highlight(file_name, file_content) }
 
     def link(name, url)
       %(<a href="#{url}" rel="nofollow noreferrer noopener" target="_blank">#{name}</a>)
     end
 
     it 'does not link the module name' do
-      expect(subject).not_to include(link('laravel/laravel', 'https://packagist.org/packages/laravel/laravel'))
+      expect(highlighted_text).not_to include(link('laravel/laravel', 'https://packagist.org/packages/laravel/laravel'))
     end
 
     it 'links the homepage' do
-      expect(subject).to include(link('https://laravel.com/', 'https://laravel.com/'))
+      expect(highlighted_text).to include(link('https://laravel.com/', 'https://laravel.com/'))
     end
 
     it 'links the repository URL' do
-      expect(subject).to include(link('https://github.com/laravel/laravel.git', 'https://github.com/laravel/laravel.git'))
+      expect(highlighted_text).to include(link('https://github.com/laravel/laravel.git', 'https://github.com/laravel/laravel.git'))
     end
 
     it 'links the license' do
-      expect(subject).to include(link('MIT', 'http://choosealicense.com/licenses/mit/'))
+      expect(highlighted_text).to include(link('MIT', 'http://choosealicense.com/licenses/mit/'))
     end
 
     it 'links dependencies' do
-      expect(subject).to include(link('laravel/framework', 'https://packagist.org/packages/laravel/framework'))
-      expect(subject).to include(link('fzaninotto/faker', 'https://packagist.org/packages/fzaninotto/faker'))
-      expect(subject).to include(link('mockery/mockery', 'https://packagist.org/packages/mockery/mockery'))
-      expect(subject).to include(link('phpunit/phpunit', 'https://packagist.org/packages/phpunit/phpunit'))
-      expect(subject).to include(link('symfony/css-selector', 'https://packagist.org/packages/symfony/css-selector'))
-      expect(subject).to include(link('symfony/dom-crawler', 'https://packagist.org/packages/symfony/dom-crawler'))
+      expect(highlighted_text).to include(link('laravel/framework', 'https://packagist.org/packages/laravel/framework'))
+      expect(highlighted_text).to include(link('fzaninotto/faker', 'https://packagist.org/packages/fzaninotto/faker'))
+      expect(highlighted_text).to include(link('mockery/mockery', 'https://packagist.org/packages/mockery/mockery'))
+      expect(highlighted_text).to include(link('phpunit/phpunit', 'https://packagist.org/packages/phpunit/phpunit'))
+      expect(highlighted_text).to include(link('symfony/css-selector', 'https://packagist.org/packages/symfony/css-selector'))
+      expect(highlighted_text).to include(link('symfony/dom-crawler', 'https://packagist.org/packages/symfony/dom-crawler'))
     end
 
     it 'does not link core dependencies' do
-      expect(subject).not_to include(link('php', 'https://packagist.org/packages/php'))
+      expect(highlighted_text).not_to include(link('php', 'https://packagist.org/packages/php'))
     end
   end
 end

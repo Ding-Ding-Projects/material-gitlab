@@ -12,9 +12,9 @@ RSpec.describe Projects::AuditEventsController, feature_category: :audit_events 
   let_it_be(:new_events) { create_list(:audit_events_project_audit_event, 5, project_id: project.id) }
 
   describe 'GET #index' do
-    let(:sort) { nil }
-    let(:entity_type) { nil }
-    let(:entity_id) { nil }
+    let(:sort) { '' }
+    let(:entity_type) { '' }
+    let(:entity_id) { '' }
 
     let(:request) do
       get :index, params: { project_id: project.to_param, namespace_id: project.namespace.to_param, sort: sort, entity_type: entity_type, entity_id: entity_id }
@@ -46,11 +46,11 @@ RSpec.describe Projects::AuditEventsController, feature_category: :audit_events 
         expect(response).to render_template(:index)
       end
 
-      context 'invokes AuditEventFinder with correct arguments' do
+      context 'when invoking AuditEventFinder with correct arguments' do
         it_behaves_like 'AuditEventFinder params'
       end
 
-      context 'author' do
+      context 'with author' do
         context 'when no author entity type is specified' do
           it_behaves_like 'AuditEventFinder params'
         end
@@ -64,7 +64,7 @@ RSpec.describe Projects::AuditEventsController, feature_category: :audit_events 
         end
       end
 
-      context 'ordering' do
+      context 'with ordering' do
         shared_examples 'orders by id descending' do
           it 'orders by id descending' do
             request
@@ -184,7 +184,7 @@ RSpec.describe Projects::AuditEventsController, feature_category: :audit_events 
         )
       end
 
-      context 'govern usage tracking' do
+      context 'with govern usage tracking' do
         it_behaves_like 'tracks govern usage event', 'audit_events'
 
         context 'with active frameworks' do
@@ -240,7 +240,7 @@ RSpec.describe Projects::AuditEventsController, feature_category: :audit_events 
       end
     end
 
-    context 'unauthorized' do
+    context 'when unauthorized' do
       before do
         stub_licensed_features(audit_events: true)
         sign_in(user)

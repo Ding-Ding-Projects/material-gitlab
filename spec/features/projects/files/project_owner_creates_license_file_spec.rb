@@ -23,8 +23,8 @@ RSpec.describe 'Projects > Files > Project owner creates a license file', :js, f
     select_template('MIT License')
 
     file_content = first('.file-editor')
-    expect(file_content).to have_content('MIT License')
-    expect(file_content).to have_content("Copyright (c) #{Time.zone.now.year} #{project.namespace.human_name}")
+    expect(file_content).to have_text('MIT License')
+    expect(file_content).to have_text("Copyright (c) #{Time.zone.now.year} #{project.namespace.human_name}")
 
     click_button 'Commit changes'
     fill_in :commit_message, with: 'Add a LICENSE file', visible: true
@@ -34,14 +34,14 @@ RSpec.describe 'Projects > Files > Project owner creates a license file', :js, f
 
     expect(page).to have_current_path(
       project_blob_path(project, 'master/LICENSE'), ignore_query: true)
-    expect(page).to have_content('MIT License')
-    expect(page).to have_content("Copyright (c) #{Time.zone.now.year} #{project.namespace.human_name}")
+    expect(page).to have_text('MIT License')
+    expect(page).to have_text("Copyright (c) #{Time.zone.now.year} #{project.namespace.human_name}")
   end
 
   it 'project maintainer creates a license file from the "Add license" link' do
     click_link 'Add LICENSE'
 
-    expect(page).to have_content('New file')
+    expect(page).to have_text('New file')
     expect(page).to have_current_path(
       project_new_blob_path(project, 'master'), ignore_query: true)
     expect(find('#file_name').value).to eq('LICENSE')
@@ -49,8 +49,8 @@ RSpec.describe 'Projects > Files > Project owner creates a license file', :js, f
     select_template('MIT License')
 
     file_content = first('.file-editor')
-    expect(file_content).to have_content('MIT License')
-    expect(file_content).to have_content("Copyright (c) #{Time.zone.now.year} #{project.namespace.human_name}")
+    expect(file_content).to have_text('MIT License')
+    expect(file_content).to have_text("Copyright (c) #{Time.zone.now.year} #{project.namespace.human_name}")
 
     click_button 'Commit changes'
     fill_in :commit_message, with: 'Add a LICENSE file', visible: true
@@ -60,8 +60,8 @@ RSpec.describe 'Projects > Files > Project owner creates a license file', :js, f
 
     expect(page).to have_current_path(
       project_blob_path(project, 'master/LICENSE'), ignore_query: true)
-    expect(page).to have_content('MIT License')
-    expect(page).to have_content("Copyright (c) #{Time.zone.now.year} #{project.namespace.human_name}")
+    expect(page).to have_text('MIT License')
+    expect(page).to have_text("Copyright (c) #{Time.zone.now.year} #{project.namespace.human_name}")
   end
 
   def select_template(template)

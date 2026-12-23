@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab-managed Terraform/OpenTofu state
 ---
 
@@ -181,6 +181,8 @@ glab opentofu init <old_state_name>
 
 {{< tab title="Manually with OpenTofu CLI" >}}
 
+If you use a fine-grained personal access token, it must have the **Read**, **Create**, and **Lock** permissions for the **Terraform State** resource.
+
 To initialize a backend with OpenTofu CLI, run the following command:
 
 ```shell
@@ -242,6 +244,8 @@ glab opentofu init <new-state-name> -- -migrate-state
 {{< /tab >}}
 
 {{< tab title="Manually with OpenTofu CLI" >}}
+
+If you use a fine-grained personal access token, it must have the **Read**, **Create**, and **Lock** permissions for the **Terraform State** resource.
 
 ```shell
 TF_ADDRESS="https://gitlab.com/api/v4/projects/${PROJECT_ID}/terraform/state/<new-state-name>"
@@ -352,7 +356,9 @@ You can use a GitLab-managed OpenTofu state backend as an
      a [personal access token](../../profile/personal_access_tokens.md) for
      authentication, this value is your GitLab username. If you are using GitLab CI/CD, this value is `'gitlab-ci-token'`.
    - **password**: The password to authenticate with the data source. If you are using a personal access token for
-     authentication, this value is the token value (the token must have the **API** scope).
+     authentication, this value is the token value. A legacy token must have the **API** scope. A
+     [fine-grained token](../../../auth/tokens/fine_grained_access_tokens.md) must have the **Read**
+     permission for the **Terraform State** resource.
      If you are using GitLab CI/CD, this value is the contents of the `${CI_JOB_TOKEN}` CI/CD variable.
 
 Outputs from the data source can now be referenced in your Terraform resources
@@ -378,6 +384,7 @@ Prerequisites:
 
 - To get state versions using their serial number, you must have the Developer, Maintainer, or Owner role.
 - To remove state versions using their serial number, you must have the Maintainer or Owner role.
+- If you use a fine-grained personal access token, it must have the **Read** permission for the **Terraform State** resource to get state versions, and the **Delete** permission to remove them.
 
 To get state versions using their serial number:
 {{< tabs >}}
@@ -429,6 +436,7 @@ curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
 Prerequisites:
 
 - To remove a state file, you must have the Maintainer or Owner role.
+- If you use a fine-grained personal access token, it must have the **Delete** permission for the **Terraform State** resource.
 
 {{< tabs >}}
 
@@ -454,7 +462,7 @@ curl --request DELETE --user "gitlab-ci-token:$CI_JOB_TOKEN" \
      --url "https://gitlab.example.com/api/v4/projects/<your_project_id>/terraform/state/<your_state_name>"
 ```
 
-You can also use [the GraphQL API](../../../api/graphql/reference/_index.md#mutationterraformstatedelete).
+You can also use [the GraphQL API](../../../api/graphql/reference/mutations.md#terraformstatedelete).
 
 {{< /tab >}}
 
@@ -474,6 +482,8 @@ To remove a state file using the UI:
 Prerequisites:
 
 - To lock a state file, you must have the Maintainer or Owner role.
+- If you use a fine-grained personal access token, it must have the **Lock** permission for the **Terraform State** resource. This permission also allows unlocking.
+  For more information, see [fine-grained permissions for the REST API](../../../auth/tokens/fine_grained_access_tokens_rest.md).
 
 {{< tabs >}}
 
@@ -519,6 +529,7 @@ To lock or unlock a state file using the UI:
 Prerequisites:
 
 - To download a state file, you must have the Developer, Maintainer, or Owner role.
+- If you use a fine-grained personal access token, it must have the **Read** permission for the **Terraform State** resource.
 
 {{< tabs >}}
 
@@ -563,7 +574,7 @@ There is no way to download a specific version of the state using the UI.
 
 #### Protect sensitive data in Terraform state files
 
-Terraform state files might contain sensitive information such as passwords private keys, API tokens, and database connection strings.
+Terraform state files might contain sensitive information such as passwords, private keys, API tokens, and database connection strings.
 In GitLab, any user with the Developer role or higher can download and view Terraform state files for projects where they are members.
 
 To reduce exposure of sensitive data:

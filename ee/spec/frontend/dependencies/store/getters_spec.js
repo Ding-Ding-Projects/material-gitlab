@@ -12,12 +12,18 @@ describe('Dependencies getters', () => {
       expect(getters.totals(state)).toBe(42);
     });
 
-    it('should return 0 when total is not defined', () => {
-      const state = {
-        pageInfo: {},
-      };
+    describe('when total is not defined', () => {
+      let state;
 
-      expect(getters.totals(state)).toBe(0);
+      beforeEach(() => {
+        state = {
+          pageInfo: {},
+        };
+      });
+
+      it('should return 0', () => {
+        expect(getters.totals(state)).toBe(0);
+      });
     });
   });
 
@@ -32,12 +38,18 @@ describe('Dependencies getters', () => {
       expect(getters.componentNames(state)).toEqual(['git', 'lodash']);
     });
 
-    it('should return an empty array when there are no component names', () => {
-      const state = {
-        searchFilterParameters: {},
-      };
+    describe('when there are no component names', () => {
+      let state;
 
-      expect(getters.componentNames(state)).toEqual([]);
+      beforeEach(() => {
+        state = {
+          searchFilterParameters: {},
+        };
+      });
+
+      it('should return an empty array', () => {
+        expect(getters.componentNames(state)).toEqual([]);
+      });
     });
   });
 });

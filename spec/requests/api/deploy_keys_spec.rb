@@ -68,7 +68,8 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
         deploy_key2 = create(:deploy_key, public: true)
         create(:deploy_keys_project, :write_access, project: project3, deploy_key: deploy_key2)
 
-        expect { make_api_request }.not_to exceed_all_query_limit(control)
+        # Issue to fix N+1 - https://gitlab.com/gitlab-org/gitlab/-/issues/638840
+        expect { make_api_request }.not_to exceed_all_query_limit(control).with_threshold(2)
       end
 
       it 'avoids N+1 database queries', :use_sql_query_cache, :request_store do
@@ -79,7 +80,8 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
         deploy_key2 = create(:deploy_key, public: true)
         create(:deploy_keys_project, :readonly_access, project: project3, deploy_key: deploy_key2)
 
-        expect { make_api_request }.not_to exceed_all_query_limit(control)
+        # Issue to fix N+1 - https://gitlab.com/gitlab-org/gitlab/-/issues/638840
+        expect { make_api_request }.not_to exceed_all_query_limit(control).with_threshold(2)
       end
 
       context 'when `public` parameter is `true`' do
@@ -193,7 +195,7 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
   end
 
   describe 'GET /projects/:id/deploy_keys' do
-    let(:deploy_key) { create(:deploy_key, public: true, user: admin) }
+    let_it_be(:deploy_key) { create(:deploy_key, public: true, user: admin) }
 
     it_behaves_like 'GET request permissions for admin mode' do
       let(:path) { project_path }
@@ -316,6 +318,19 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
       expect(new_key.organization).to eq(current_organization)
     end
 
+    context 'when the project is in a different organization than the current organization' do
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:other_organization_project) { create(:project, organization: other_organization, maintainers: maintainer) }
+
+      it 'creates the ssh key in the organization of the project' do
+        post api("/projects/#{other_organization_project.id}/deploy_keys", maintainer),
+          params: attributes_for(:another_key)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(other_organization_project.deploy_keys.last.organization).to eq(other_organization)
+      end
+    end
+
     it 'returns an existing ssh key when attempting to add a duplicate' do
       expect do
         post api(project_path, admin, admin_mode: true), params: { key: deploy_key.key, title: deploy_key.title }
@@ -330,6 +345,46 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
       end.to change { project2.deploy_keys.count }.by(1)
 
       expect(response).to have_gitlab_http_status(:created)
+    end
+
+    context 'when the project organization is isolated' do
+      let_it_be(:isolated_organization) { create(:organization, :isolated) }
+      let_it_be(:isolated_project) { create(:project, organization: isolated_organization) }
+      let_it_be(:same_organization_key) { create(:deploy_key, public: true, organization: isolated_organization) }
+
+      let(:isolated_project_path) { "/projects/#{isolated_project.id}/deploy_keys" }
+
+      it 'does not join an existing key from another organization' do
+        expect do
+          post api(isolated_project_path, admin, admin_mode: true), params: { key: deploy_key.key, title: deploy_key.title }
+        end.not_to change { isolated_project.deploy_keys.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+
+      it 'joins an existing key from the same organization' do
+        expect do
+          post api(isolated_project_path, admin, admin_mode: true),
+            params: { key: same_organization_key.key, title: same_organization_key.title }
+        end.to change { isolated_project.deploy_keys.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+      end
+    end
+
+    context 'when the key organization is isolated' do
+      let_it_be(:isolated_organization_key) do
+        create(:deploy_key, public: true, organization: create(:organization, :isolated))
+      end
+
+      it 'does not join the key to a project in another organization' do
+        expect do
+          post api(project_path, admin, admin_mode: true),
+            params: { key: isolated_organization_key.key, title: isolated_organization_key.title }
+        end.not_to change { project.deploy_keys.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
     end
 
     it 'accepts can_push parameter' do
@@ -401,12 +456,12 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
       end
 
       context 'private deploy key' do
-        let(:deploy_key) { create(:another_deploy_key, public: false) }
-        let(:deploy_keys_project) do
+        let_it_be(:deploy_key) { create(:another_deploy_key, public: false) }
+        let_it_be(:deploy_keys_project) do
           create(:deploy_keys_project, project: project, deploy_key: deploy_key)
         end
 
-        let(:extra_params) { { title: 'new title', can_push: true } }
+        let_it_be(:extra_params) { { title: 'new title', can_push: true } }
 
         it 'updates the title of the deploy key' do
           expect { subject }.to change { deploy_key.reload.title }.to 'new title'
@@ -432,7 +487,7 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
     context 'with admin as project maintainer' do
       let(:api_user) { admin }
 
-      before do
+      before_all do
         project.add_maintainer(admin)
       end
 
@@ -458,7 +513,7 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
     context 'with maintainer' do
       let(:api_user) { maintainer }
 
-      before do
+      before_all do
         project.add_maintainer(maintainer)
       end
 
@@ -497,7 +552,7 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
 
       context 'private deploy key attached to multiple projects' do
         let_it_be(:deploy_key) { create(:deploy_key, public: false) }
-        let_it_be(:another_project) { create(:project, title: 'hello world') }
+        let_it_be(:another_project) { create(:project, title: 'hello world', maintainers: maintainer) }
         let_it_be(:extra_params) { { title: 'new title', can_push: true } }
 
         let_it_be(:deploy_keys_project) do
@@ -506,8 +561,6 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
 
         before do
           create(:deploy_keys_project, project: another_project, deploy_key: deploy_key)
-
-          another_project.add_maintainer(maintainer)
         end
 
         it 'does not update the title of the deploy key' do
@@ -625,6 +678,29 @@ RSpec.describe API::DeployKeys, :with_current_organization, :aggregate_failures,
         post api("/projects/#{project2.id}/deploy_keys/#{deploy_key.id}/enable", user)
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the project organization is isolated' do
+      let_it_be(:isolated_organization) { create(:organization, :isolated) }
+      let_it_be(:isolated_project) { create(:project, organization: isolated_organization) }
+      let_it_be(:same_organization_key) { create(:deploy_key, public: true, organization: isolated_organization) }
+
+      it 'returns a 404 error for a key from another organization' do
+        expect do
+          post api("/projects/#{isolated_project.id}/deploy_keys/#{deploy_key.id}/enable", admin, admin_mode: true)
+        end.not_to change { isolated_project.deploy_keys.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('404 Deploy key Not Found')
+      end
+
+      it 'enables a key from the same organization' do
+        expect do
+          post api("/projects/#{isolated_project.id}/deploy_keys/#{same_organization_key.id}/enable", admin, admin_mode: true)
+        end.to change { isolated_project.deploy_keys.count }.from(0).to(1)
+
+        expect(response).to have_gitlab_http_status(:created)
       end
     end
   end

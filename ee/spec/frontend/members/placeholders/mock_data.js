@@ -27,3 +27,57 @@ export const mockEnterpriseUsersWithPaginationQueryResponse = {
   data: [mockEnterpriseUser2],
   headers: { 'X-Next-Page': 2 },
 };
+
+export const mockNonEnterpriseMember1 = {
+  __typename: 'UserCore',
+  id: 'gid://gitlab/User/1',
+  avatarUrl: '/avatar1',
+  name: 'Admin',
+  username: 'Administrator',
+  webUrl: '/root',
+  webPath: '/root',
+};
+
+export const mockNonEnterpriseMember2 = {
+  __typename: 'UserCore',
+  id: 'gid://gitlab/User/2',
+  avatarUrl: '/avatar2',
+  name: 'Rookie',
+  username: 'Rookie',
+  webUrl: '/rookie',
+  webPath: '/rookie',
+};
+
+export const mockNonEnterpriseMembersQueryResponse = ({
+  member = mockNonEnterpriseMember1,
+} = {}) => ({
+  data: {
+    users: {
+      __typename: 'UserConnection',
+      nodes: [member],
+      pageInfo: {
+        __typename: 'PageInfo',
+        hasNextPage: false,
+        hasPreviousPage: false,
+        startCursor: null,
+        endCursor: 'end456',
+      },
+    },
+  },
+});
+
+export const mockNonEnterpriseMembersWithPaginationQueryResponse = {
+  data: {
+    users: {
+      __typename: 'UserConnection',
+      nodes: [mockNonEnterpriseMember2],
+      pageInfo: {
+        __typename: 'PageInfo',
+        hasNextPage: true,
+        hasPreviousPage: false,
+        startCursor: null,
+        endCursor: 'end123',
+      },
+    },
+  },
+};

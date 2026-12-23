@@ -9,9 +9,10 @@ module RapidDiffs
       ::RapidDiffs::DiffSourceVersionEntity.represent(
         viewable_recent_merge_request_diffs(merge_request),
         merge_request: merge_request,
-        merge_request_diffs: viewable_recent_merge_request_diffs(merge_request),
-        diff_id: options[:diff_id],
-        start_sha: options[:start_sha],
+        version_indexes: version_indexes(merge_request),
+        current_merge_request_diff: current_merge_request_diff(merge_request),
+        start_sha: applicable_start_sha(merge_request),
+        start_version_id: start_version_id(merge_request),
         only_context_commits: only_context_commits?
       )
     end
@@ -21,8 +22,9 @@ module RapidDiffs
         viewable_target_versions(merge_request),
         merge_request: merge_request,
         merge_request_diffs: viewable_recent_merge_request_diffs(merge_request),
-        diff_id: options[:diff_id],
-        start_sha: options[:start_sha]
+        version_indexes: version_indexes(merge_request),
+        current_merge_request_diff: current_merge_request_diff(merge_request),
+        start_sha: applicable_start_sha(merge_request)
       )
     end
 
@@ -64,23 +66,64 @@ module RapidDiffs
 
     private
 
+    def applicable_start_sha(merge_request)
+      strong_memoize_with(:applicable_start_sha, merge_request.id) do
+        ::Gitlab::MergeRequests::DiffResolver
+          .new(merge_request, diff_id: options[:diff_id], start_sha: options[:start_sha])
+          .applicable_start_sha
+      end
+    end
+
     def only_context_commits?
       Gitlab::Utils.to_boolean(options[:only_context_commits], default: false)
     end
 
     def viewable_target_versions(merge_request)
-      return viewable_recent_merge_request_diffs(merge_request) unless merge_request.diffable_merge_ref?
+      target, *versions = viewable_recent_merge_request_diffs(merge_request)
 
-      # We drop the latest diff from the list of versions as we don't need to include
-      # it in the list if HEAD diff is diffable.
-      viewable_versions = viewable_recent_merge_request_diffs(merge_request).drop(1)
+      # A diffable HEAD diff replaces the latest diff as the target branch entry.
+      target = merge_request.merge_head_diff if merge_request.diffable_merge_ref?
+      # Empty diffs aren't viewable, but context commits still need the target branch to compare against
+      target ||= merge_request.latest_merge_request_diff
 
-      [merge_request.merge_head_diff] + viewable_versions
+      # Only versions older than the shown one can be compared against it.
+      versions = versions.select { |diff| diff.id < options[:diff_id].to_i } if options[:diff_id].present?
+
+      [target, *versions].compact
     end
 
     def viewable_recent_merge_request_diffs(merge_request)
       strong_memoize_with(:viewable_recent_merge_request_diffs, merge_request.id) do
         merge_request.viewable_recent_merge_request_diffs
+      end
+    end
+
+    # Built once per list so each version entry is a hash lookup, not a scan of every version.
+    def version_indexes(merge_request)
+      strong_memoize_with(:version_indexes, merge_request.id) do
+        diffs = viewable_recent_merge_request_diffs(merge_request).to_a
+        next {} unless diffs.size > 1
+
+        diffs.each_with_index.to_h { |diff, index| [diff.id, diffs.size - index] }
+      end
+    end
+
+    # The oldest version at start_sha. Source versions newer than it link to a comparison with it.
+    def start_version_id(merge_request)
+      start_sha = applicable_start_sha(merge_request)
+      return if start_sha.blank?
+
+      viewable_recent_merge_request_diffs(merge_request)
+        .select { |diff| diff.head_commit_sha == start_sha }
+        .map(&:id)
+        .min
+    end
+
+    def current_merge_request_diff(merge_request)
+      strong_memoize_with(:current_merge_request_diff, merge_request.id) do
+        next if options[:diff_id].blank?
+
+        ::Gitlab::MergeRequests::DiffResolver.new(merge_request, diff_id: options[:diff_id]).resolve
       end
     end
 

@@ -1,18 +1,21 @@
 <script>
 import { GlEmptyState } from '@gitlab/ui';
 import { isUndefined } from 'lodash-es';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 
 import { __ } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import {
+  EMPTY_STATE_SVG_PATH,
   INSIGHTS_CHART_ITEM_SETTINGS,
   INSIGHTS_CHART_ITEM_TRACKING_CLICK_ACTION,
 } from 'ee/insights/constants';
+import { useInsightsStore } from '../stores';
 import InsightsChart from './insights_chart.vue';
 
 export default {
+  name: 'InsightsPage',
+  EMPTY_STATE_SVG_PATH,
   components: {
     GlEmptyState,
     InsightsChart,
@@ -29,7 +32,7 @@ export default {
     },
   },
   computed: {
-    ...mapState('insights', ['chartData']),
+    ...mapState(useInsightsStore, ['chartData']),
     emptyState() {
       return {
         title: __('There are no charts configured for this page'),
@@ -57,7 +60,7 @@ export default {
     this.fetchCharts();
   },
   methods: {
-    ...mapActions('insights', ['fetchChartData', 'initChartData']),
+    ...mapActions(useInsightsStore, ['fetchChartData', 'initChartData']),
     fetchCharts() {
       if (this.hasChartsConfigured) {
         this.initChartData(this.chartKeys);
@@ -118,7 +121,7 @@ export default {
       v-else
       :title="emptyState.title"
       :description="emptyState.description"
-      svg-path="/assets/illustrations/empty-state/empty-dashboard-md.svg"
+      :svg-path="$options.EMPTY_STATE_SVG_PATH"
     />
   </div>
 </template>

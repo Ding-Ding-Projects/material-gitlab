@@ -30,9 +30,7 @@ module Ai
         availability == "never_on"
       end
 
-      def ensure_service_account_blocked!(current_user:, service_account: nil)
-        service_account ||= ai_settings.amazon_q_service_account_user
-
+      def ensure_service_account_blocked!(current_user:, service_account:)
         return ServiceResponse.success(message: "Service account not found. Nothing to do.") unless service_account
 
         if service_account.blocked?
@@ -42,9 +40,7 @@ module Ai
         end
       end
 
-      def ensure_service_account_unblocked!(current_user:, service_account: nil)
-        service_account ||= ai_settings.amazon_q_service_account_user
-
+      def ensure_service_account_unblocked!(current_user:, service_account:)
         return ServiceResponse.error(message: "Service account not found.") unless service_account
 
         if service_account.blocked?

@@ -29,8 +29,13 @@ module Mutations
 
       authorize :create_on_demand_dast_scan
 
-      def resolve(full_path:, target_url:)
+      authorize_granular_token permissions: :create_dast_site_token,
+        boundary_argument: :full_path, boundary_type: :project
+
+      def resolve(full_path:, target_url: nil)
         project = authorized_find!(full_path)
+
+        return error_response(['Target URL is required']) if target_url.blank?
 
         response = ::AppSec::Dast::SiteTokens::FindOrCreateService.new(
           project: project,

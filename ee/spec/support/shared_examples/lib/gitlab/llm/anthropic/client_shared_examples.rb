@@ -50,18 +50,21 @@ RSpec.shared_examples 'anthropic client' do
   let(:response_body) { expected_response.to_json }
   let(:http_status) { 200 }
   let(:response_headers) { { 'Content-Type' => 'application/json' } }
-  let(:logger) { instance_double('Gitlab::Llm::Logger') }
+  let(:logger) { instance_double(Gitlab::Llm::Logger) }
   let(:ai_gateway_url) { 'https://cloud.example.com/ai' }
 
   before do
     stub_application_setting(ai_gateway_url: ai_gateway_url)
-    allow(user).to receive_messages(governing_namespace: group, allowed_to_use: auth_response)
+    allow(user).to receive_messages(allowed_to_use: auth_response)
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:governing_namespace).and_return(group)
+    end
 
     allow(Gitlab::AiGateway)
       .to receive(:headers)
       .with(user: user, unit_primitive_name: unit_primitive, ai_feature_name: :anthropic_proxy,
-        organization_id: user.governing_namespace&.organization_id,
-        governing_namespace_id: user.governing_namespace&.id)
+        organization_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.organization_id,
+        governing_namespace_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.id)
       .and_return(aigw_headers)
 
     stub_request(:post, "#{ai_gateway_url}/v1/proxy/anthropic/v1/complete")
@@ -192,7 +195,9 @@ RSpec.shared_examples 'anthropic client' do
 
     context 'when governing_namespace is nil' do
       before do
-        allow(user).to receive(:governing_namespace).and_return(nil)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(nil)
+        end
         allow(Gitlab::AiGateway)
           .to receive(:headers)
           .with(user: user, unit_primitive_name: unit_primitive, ai_feature_name: :anthropic_proxy,

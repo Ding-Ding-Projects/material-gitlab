@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::InternalEvents::ServiceTracking, feature_category: :product_analytics do
+RSpec.describe Gitlab::InternalEvents::ServiceTracking, feature_category: :application_instrumentation do
   let(:user) { build_stubbed(:user) }
   let(:project) { build_stubbed(:project) }
   let(:namespace) { build_stubbed(:namespace) }
@@ -98,10 +98,21 @@ RSpec.describe Gitlab::InternalEvents::ServiceTracking, feature_category: :produ
 
             def execute
               obj = Object.new
-              def obj.persisted? = true
-              def obj.project = nil
-              def obj.namespace = nil
-              def obj.group = nil
+              def obj.persisted?
+                true
+              end
+
+              def obj.project
+                nil
+              end
+
+              def obj.namespace
+                nil
+              end
+
+              def obj.group
+                nil
+              end
               obj
             end
           end
@@ -122,7 +133,9 @@ RSpec.describe Gitlab::InternalEvents::ServiceTracking, feature_category: :produ
 
             def execute
               obj = Object.new
-              def obj.persisted? = false
+              def obj.persisted?
+                false
+              end
               obj
             end
           end

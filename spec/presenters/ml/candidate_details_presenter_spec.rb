@@ -3,20 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:user, freeze: false) { build_stubbed(:user, :with_avatar) }
   let_it_be(:project) { build_stubbed(:project, :private, creator: user) }
   let_it_be(:experiment) { build_stubbed(:ml_experiments, user: user, project: project, iid: 100) }
   let_it_be(:model_version) { build_stubbed(:ml_model_versions, project: project) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:candidate, freeze: false) do
     build_stubbed(:ml_candidates, :with_artifact, :with_ml_model, experiment: experiment, user: user, project: project,
       internal_id: 100)
@@ -48,8 +38,11 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
   let(:can_write_model_registry) { true }
 
   before do
-    allow(candidate).to receive(:metrics).and_return(metrics)
+    stub_feature_flags(ml_candidate_metrics_pagination: false)
     allow(candidate).to receive(:params).and_return(params)
+    allow(::Ml::CandidateMetric).to receive(:most_recent_for_candidate)
+      .with(candidate.id, described_class::MAX_EMBEDDED_METRICS + 1)
+      .and_return(metrics.reverse)
 
     allow(Ability).to receive(:allowed?).and_call_original
     allow(Ability).to receive(:allowed?)
@@ -102,6 +95,7 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
             },
             params: params,
             metrics: metrics,
+            metrics_truncated: false,
             metadata: [],
             projectPath: project.full_path,
             can_write_model_experiments: true,
@@ -115,19 +109,87 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
     end
   end
 
+  describe 'embedded metrics' do
+    subject(:presented) { described_class.new(candidate, user).present[:candidate] }
+
+    context 'when the run has more metric rows than MAX_EMBEDDED_METRICS' do
+      before do
+        stub_const("#{described_class}::MAX_EMBEDDED_METRICS", 2)
+        allow(::Ml::CandidateMetric).to receive(:most_recent_for_candidate)
+          .with(candidate.id, 3)
+          .and_return(metrics.last(3).reverse)
+      end
+
+      it 'embeds the most recent rows in logging order', :aggregate_failures do
+        expect(presented[:metrics]).to eq(metrics.last(2))
+        expect(presented[:metrics_truncated]).to be(true)
+      end
+    end
+  end
+
+  context 'when the ml_candidate_metrics_pagination feature flag is enabled' do
+    subject(:presented) { described_class.new(candidate, user).present[:candidate] }
+
+    before do
+      stub_feature_flags(ml_candidate_metrics_pagination: project)
+    end
+
+    it 'does not embed the metrics', :aggregate_failures do
+      expect(::Ml::CandidateMetric).not_to receive(:most_recent_for_candidate)
+      expect(presented[:metrics]).to be_nil
+      expect(presented[:metrics_truncated]).to be_nil
+    end
+  end
+
+  describe 'embedded metrics of a run in the database' do
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the limit depends on the rows the query returns
+    let_it_be(:run) { create(:ml_candidates) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+    subject(:presented) { described_class.new(run, user).present[:candidate] }
+
+    before do
+      allow(::Ml::CandidateMetric).to receive(:most_recent_for_candidate).and_call_original
+    end
+
+    def insert_metrics(count)
+      now = Time.current
+      rows = Array.new(count) do |i|
+        { candidate_id: run.id, project_id: run.project_id, name: "metric#{i % 2}", value: i, step: i / 2,
+          tracked_at: i, created_at: now, updated_at: now }
+      end
+
+      ::Ml::CandidateMetric.insert_all(rows)
+    end
+
+    it 'embeds every row of a run with MAX_EMBEDDED_METRICS rows', :aggregate_failures do
+      insert_metrics(described_class::MAX_EMBEDDED_METRICS)
+
+      expect(presented[:metrics].size).to eq(described_class::MAX_EMBEDDED_METRICS)
+      expect(presented[:metrics_truncated]).to be(false)
+    end
+
+    it 'leaves out the oldest row of a run with one row more', :aggregate_failures do
+      insert_metrics(described_class::MAX_EMBEDDED_METRICS + 1)
+
+      expect(presented[:metrics].map(&:id)).to eq(run.metrics.order(:id).drop(1).map(&:id))
+      expect(presented[:metrics_truncated]).to be(true)
+    end
+  end
+
   describe '#present_as_json' do
-    subject { Gitlab::Json.parse(described_class.new(candidate, user).present_as_json)['candidate'] }
+    subject(:json) { Gitlab::Json.parse(described_class.new(candidate, user).present_as_json)['candidate'] }
 
     context 'when candidate has metrics, params and artifacts' do
       it 'generates the correct params' do
-        expect(subject['params']).to include(
+        expect(json['params']).to include(
           hash_including('name' => 'param1', 'value' => 'p1'),
           hash_including('name' => 'param2', 'value' => 'p2')
         )
       end
 
       it 'generates the correct metrics' do
-        expect(subject['metrics']).to include(
+        expect(json['metrics']).to include(
           hash_including('name' => 'metric1', 'value' => 0.1, 'step' => 0),
           hash_including('name' => 'metric1', 'value' => 0.2, 'step' => 1),
           hash_including('name' => 'metric1', 'value' => 0.3, 'step' => 2),
@@ -147,7 +209,7 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
           'path' => "/#{project.full_path}/-/ml/candidates/#{candidate.iid}"
         }
 
-        expect(subject['info']).to include(expected_info)
+        expect(json['info']).to include(expected_info)
       end
     end
 
@@ -164,14 +226,14 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
           }
         }
 
-        expect(subject.dig('info', 'ciJob')).to include(expected_info)
+        expect(json.dig('info', 'ciJob')).to include(expected_info)
       end
 
       context 'when build user is nil' do
         it 'does not include build user info' do
           allow(build).to receive(:user).and_return(nil)
 
-          expect(subject.dig('info', 'ciJob')).not_to include(:user)
+          expect(json.dig('info', 'ciJob')).not_to include(:user)
         end
       end
 
@@ -183,7 +245,7 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
             'title' => mr.title
           }
 
-          expect(subject.dig('info', 'ciJob', 'mergeRequest')).to include(expected_info)
+          expect(json.dig('info', 'ciJob', 'mergeRequest')).to include(expected_info)
         end
       end
 
@@ -191,7 +253,7 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
         let(:can_user_read_build) { false }
 
         it 'ciJob is nil' do
-          expect(subject.dig('info', 'ciJob')).to be_nil
+          expect(json.dig('info', 'ciJob')).to be_nil
         end
       end
 
@@ -199,7 +261,7 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
         let(:can_write_model_registry) { false }
 
         it 'can_promote is false' do
-          expect(subject.dig('info', 'canPromote')).to be(false)
+          expect(json.dig('info', 'canPromote')).to be(false)
         end
       end
 
@@ -210,7 +272,7 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
         end
 
         it 'can_promote is false' do
-          expect(subject.dig('info', 'canPromote')).to be(false)
+          expect(json.dig('info', 'canPromote')).to be(false)
         end
       end
 
@@ -221,7 +283,7 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
         end
 
         it 'can_promote is false' do
-          expect(subject.dig('info', 'canPromote')).to be(false)
+          expect(json.dig('info', 'canPromote')).to be(false)
         end
       end
 

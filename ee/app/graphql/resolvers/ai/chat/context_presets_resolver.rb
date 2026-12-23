@@ -27,18 +27,46 @@ module Resolvers
           required: false,
           description: "Global ID of the project the user is acting on."
 
-        def resolve(url: nil, resource_id: nil, project_id: nil, question_count: 4)
+        argument :namespace_id, ::Types::GlobalIDType[::Namespace],
+          required: false,
+          description: "Global ID of the namespace the user is acting on."
+
+        argument :foundational_agent_reference,
+          GraphQL::Types::String,
+          required: false,
+          description: 'Reference of the selected foundational chat agent.'
+
+        def resolve(
+          url: nil, resource_id: nil, project_id: nil, namespace_id: nil, question_count: 4,
+          foundational_agent_reference: nil)
           ai_resource = find_ai_resource(resource_id, project_id)
-          questions = ::Gitlab::Duo::Chat::DefaultQuestions.new(current_user, url: url, resource: ai_resource)
-                        .execute
+          default_questions = ::Gitlab::Duo::Chat::DefaultQuestions.new(
+            current_user,
+            url: url,
+            resource: ai_resource,
+            foundational_agent: find_selectable_agent(foundational_agent_reference, project_id, namespace_id)
+          )
 
           {
-            questions: questions.sample(question_count),
+            questions: default_questions.execute.sample(question_count),
+            question_categories: default_questions.categories,
             ai_resource_data: ai_resource&.serialize_for_ai&.to_json
           }
         end
 
         private
+
+        # Only honour a reference the user could have selected, so the presets endpoint
+        # cannot surface an agent that the agent picker withholds.
+        def find_selectable_agent(reference, project_id, namespace_id)
+          return if reference.blank?
+
+          selectable_agents = ::Ai::FoundationalChatAgentsFinder
+            .new(current_user, project_id: project_id, namespace_id: namespace_id)
+            .execute
+
+          selectable_agents.find { |agent| agent.reference == reference }
+        end
 
         def find_ai_resource(resource_id, project_id)
           resource = find_resource(resource_id, project_id)

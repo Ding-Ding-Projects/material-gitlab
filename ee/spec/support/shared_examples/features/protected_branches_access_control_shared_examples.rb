@@ -3,7 +3,6 @@
 RSpec.shared_examples "protected branches > access control > EE" do
   include Spec::Support::Helpers::ModalHelpers
 
-  let_it_be(:no_one, freeze: false) { ProtectedRef::AccessLevel.humanize(::Gitlab::Access::NO_ACCESS) }
   let_it_be(:roles, freeze: false) { ProtectedRef::AccessLevel.human_access_levels.except(::Gitlab::Access::NO_ACCESS) }
   let_it_be(:edit_form, freeze: false) { '.js-protected-branch-edit-form' }
 
@@ -11,38 +10,47 @@ RSpec.shared_examples "protected branches > access control > EE" do
     context "for operation: #{git_operation}" do
       # Need to set a default for the `git_operation` access level that _isn't_ being tested
       let(:other_git_operation) { git_operation == 'merge' ? 'push' : 'merge' }
-      let(:users) { create_list(:user, 5) }
-      let(:groups) { create_list(:group, 5) }
+      let(:user_to_allow) { create(:user) }
+      let(:group_to_allow) { create(:group) }
 
       before do
-        users.each { |user| project.add_developer(user) }
-        groups.each do |group|
-          project.project_group_links.create(group: group, group_access: ::Gitlab::Access::DEVELOPER) # rubocop:disable Rails/SaveBang
-        end
+        project.add_developer(user_to_allow)
+        project.project_group_links.create!(group: group_to_allow, group_access: ::Gitlab::Access::DEVELOPER)
       end
 
-      it "allows creating protected branches that roles, users, and groups can #{git_operation} to" do
+      def create_protected_branch(git_operation:, other_git_operation:)
         visit project_protected_branches_path(project)
 
         show_add_form
         set_protected_branch_name('master')
         set_allowed_to(git_operation, roles.values)
-        set_allowed_to(git_operation, groups.map(&:name))
-        set_allowed_to(git_operation, users.map(&:name))
+        set_allowed_to(git_operation, group_to_allow.name)
+        set_allowed_to(git_operation, user_to_allow.name)
         set_allowed_to(other_git_operation)
 
         click_on_protect
 
-        within(".protected-branches-list") { expect(page).to have_content('master') }
-        expect(ProtectedBranch.count).to eq(1)
-        access_levels = ProtectedBranch.last.public_send("#{git_operation}_access_levels")
-        allowed_access_levels = access_levels.map(&:access_level)
-        user_ids = access_levels.map(&:user_id)
-        group_ids = access_levels.map(&:group_id)
+        expect(page).to have_css('.js-protected-branch-edit-form .ref-name', text: 'master')
+      end
 
-        roles.each { |(access_type_id, _)| expect(allowed_access_levels).to include(access_type_id) }
-        groups.each { |group| expect(group_ids).to include(group.id) }
-        users.each { |user| expect(user_ids).to include(user.id) }
+      def access_levels_for(git_operation)
+        ProtectedBranch.last.public_send("#{git_operation}_access_levels")
+      end
+
+      # @note The edit form saves on the dropdown's `hidden` event with no UI feedback, so wait on the DB state.
+      def wait_for_access_levels(description, git_operation)
+        wait_for(description, polling_interval: 0.1) { yield access_levels_for(git_operation) }
+      end
+
+      it "allows creating protected branches that roles, users, and groups can #{git_operation} to" do
+        create_protected_branch(git_operation: git_operation, other_git_operation: other_git_operation)
+
+        expect(ProtectedBranch.count).to eq(1)
+        access_levels = access_levels_for(git_operation)
+
+        expect(access_levels.for_role.map(&:access_level)).to include(*roles.keys)
+        expect(access_levels.filter_map(&:user_id)).to include(user_to_allow.id)
+        expect(access_levels.filter_map(&:group_id)).to include(group_to_allow.id)
       end
 
       it "allows updating protected branches so that roles and users can #{git_operation} to it" do
@@ -50,141 +58,56 @@ RSpec.shared_examples "protected branches > access control > EE" do
 
         show_add_form
         set_protected_branch_name('master')
-        set_allowed_to('merge')
-        set_allowed_to('push')
-
-        click_on_protect
-
-        set_allowed_to(git_operation, roles.values, form: edit_form)
-        set_allowed_to(git_operation, groups.map(&:name), form: edit_form)
-        set_allowed_to(git_operation, users.map(&:name), form: edit_form)
-
-        wait_for_requests
-
-        expect(ProtectedBranch.count).to eq(1)
-
-        access_levels = ProtectedBranch.last.public_send("#{git_operation}_access_levels")
-        allowed_access_levels = access_levels.map(&:access_level)
-        user_ids = access_levels.map(&:user_id)
-        group_ids = access_levels.map(&:group_id)
-
-        roles.each { |(access_type_id, _)| expect(allowed_access_levels).to include(access_type_id) }
-        groups.each { |group| expect(group_ids).to include(group.id) }
-        users.each { |user| expect(user_ids).to include(user.id) }
-      end
-
-      it "allows updating protected branches so that roles and users cannot #{git_operation} to it" do
-        visit project_protected_branches_path(project)
-
-        show_add_form
-        set_protected_branch_name('master')
-
-        set_allowed_to(git_operation, roles.values)
-        set_allowed_to(git_operation, groups.map(&:name))
-        set_allowed_to(git_operation, users.map(&:name))
+        # Not the default Maintainers: clicking every role in the edit form would toggle a preselected one off.
+        set_allowed_to(git_operation, 'No one')
         set_allowed_to(other_git_operation)
 
         click_on_protect
 
+        expect(page).to have_css('.js-protected-branch-edit-form .ref-name', text: 'master')
+
         set_allowed_to(git_operation, roles.values, form: edit_form)
-        set_allowed_to(git_operation, groups.map(&:name), form: edit_form)
-        set_allowed_to(git_operation, users.map(&:name), form: edit_form)
+        wait_for_access_levels('roles saved', git_operation) do |levels|
+          (roles.keys - levels.for_role.map(&:access_level)).empty?
+        end
 
-        wait_for_requests
+        set_allowed_to(git_operation, group_to_allow.name, form: edit_form)
+        wait_for_access_levels('group saved', git_operation) do |levels|
+          levels.map(&:group_id).include?(group_to_allow.id)
+        end
 
-        expect(ProtectedBranch.count).to eq(1)
-
-        access_levels = ProtectedBranch.last.public_send("#{git_operation}_access_levels")
-        expect(access_levels).to be_empty
-      end
-
-      it "prepends selected users that can #{git_operation} to" do
-        users = create_list(:user, 2)
-        users.each { |user| project.add_developer(user) }
-
-        visit project_protected_branches_path(project)
-
-        # Create Protected Branch
-        show_add_form
-        set_protected_branch_name('master')
-        set_allowed_to(git_operation, roles.values)
-        set_allowed_to(other_git_operation)
-
-        click_on_protect
-
-        # Update Protected Branch
-        within(".protected-branches-list") do
-          within_select(".js-allowed-to-#{git_operation}:not([disabled])") do
-            %w[Roles Groups Users].each do |header|
-              expect(page).to have_selector('.dropdown-header', text: header)
-            end
-
-            find(".gl-search-box-by-type-input", visible: true).set(users.last.name) # Find a user that is not loaded
-            wait_for_requests
-
-            click_on users.last.name
-          end
-
-          wait_for_requests
-
-          within_select(".js-allowed-to-#{git_operation}:not([disabled])") do
-            wait_for_requests
-            # Verify the user is appended in the dropdown
-            user_item = find('.dropdown-menu.show .gl-dropdown-item', text: users.last.name)
-            within user_item do
-              has_css?('.dropdown-item-checkbox')
-            end
-          end
+        set_allowed_to(git_operation, user_to_allow.name, form: edit_form)
+        wait_for_access_levels('user saved', git_operation) do |levels|
+          levels.map(&:user_id).include?(user_to_allow.id)
         end
 
         expect(ProtectedBranch.count).to eq(1)
-        access_levels = ProtectedBranch.last.public_send("#{git_operation}_access_levels")
-        allowed_access_levels = access_levels.map(&:access_level)
-        user_ids = access_levels.map(&:user_id)
+        access_levels = access_levels_for(git_operation)
 
-        roles.each { |(access_type_id, _)| expect(allowed_access_levels).to include(access_type_id) }
-        expect(user_ids).to include(users.last.id)
+        expect(access_levels.for_role.map(&:access_level)).to include(*roles.keys)
+        expect(access_levels.filter_map(&:user_id)).to include(user_to_allow.id)
+        expect(access_levels.filter_map(&:group_id)).to include(group_to_allow.id)
       end
-    end
-  end
 
-  context 'When updating a protected branch' do
-    it 'discards other roles when choosing "No one"' do
-      visit project_protected_branches_path(project)
+      it "allows updating protected branches so that roles and users cannot #{git_operation} to it" do
+        create_protected_branch(git_operation: git_operation, other_git_operation: other_git_operation)
 
-      show_add_form
-      set_protected_branch_name('fix')
-      set_allowed_to('merge')
-      set_allowed_to('push', roles.values)
-      click_on_protect
+        set_allowed_to(git_operation, roles.values, form: edit_form)
+        wait_for_access_levels('roles removed', git_operation) { |levels| levels.for_role.empty? }
 
-      allowed_access_levels = ProtectedBranch.last.push_access_levels.map(&:access_level)
-      roles.each { |(access_type_id, _)| expect(allowed_access_levels).to include(access_type_id) }
-      expect(allowed_access_levels).not_to include(::Gitlab::Access::NO_ACCESS)
+        set_allowed_to(git_operation, group_to_allow.name, form: edit_form)
+        wait_for_access_levels('group removed', git_operation) do |levels|
+          levels.map(&:group_id).exclude?(group_to_allow.id)
+        end
 
-      set_allowed_to('push', no_one, form: edit_form)
-      wait_for_requests
+        set_allowed_to(git_operation, user_to_allow.name, form: edit_form)
+        wait_for_access_levels('user removed', git_operation) do |levels|
+          levels.map(&:user_id).exclude?(user_to_allow.id)
+        end
 
-      allowed_access_levels = ProtectedBranch.last.push_access_levels.map(&:access_level)
-      roles.each { |(access_type_id, _)| expect(allowed_access_levels).not_to include(access_type_id) }
-      expect(allowed_access_levels).to include(::Gitlab::Access::NO_ACCESS)
-    end
-  end
-
-  context 'When creating a protected branch' do
-    it 'discards other roles when choosing "No one"' do
-      visit project_protected_branches_path(project)
-
-      show_add_form
-      set_protected_branch_name('master')
-      set_allowed_to('merge')
-      set_allowed_to('push', roles.values)
-      set_allowed_to('push', no_one)
-      click_on_protect
-
-      allowed_access_levels = ProtectedBranch.last.push_access_levels.map(&:access_level)
-      roles.each { |(access_type_id, _)| expect(allowed_access_levels).not_to include(access_type_id) }
-      expect(allowed_access_levels).to include(::Gitlab::Access::NO_ACCESS)
+        expect(ProtectedBranch.count).to eq(1)
+        expect(access_levels_for(git_operation)).to be_empty
+      end
     end
   end
 
@@ -198,9 +121,9 @@ RSpec.shared_examples "protected branches > access control > EE" do
     it 'unprotect/delete can be performed by a maintainer' do
       visit project_protected_branches_path(project)
 
-      expect(page).to have_selector('[data-testid="protected-branch"]')
+      expect(page).to have_testid('protected-branch')
       accept_gl_confirm(button_text: 'Unprotect branch') { click_on 'Unprotect' }
-      expect(page).not_to have_selector('[data-testid="protected-branch"]')
+      expect(page).to have_no_testid('protected-branch')
     end
   end
 end

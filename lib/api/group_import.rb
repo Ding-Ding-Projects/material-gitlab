@@ -7,10 +7,6 @@ module API
 
     helpers Helpers::FileUploadHelpers
 
-    before do
-      set_current_organization
-    end
-
     helpers do
       def parent_group
         find_group!(params[:parent_id]) if params[:parent_id].present?
@@ -36,6 +32,10 @@ module API
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Workhorse authorize the group import upload' do
         detail 'This feature was introduced in GitLab 12.8'
+        success code: 200
+        failure [
+          { code: 403, message: 'Forbidden' }
+        ]
         tags ['group_import_and_export']
       end
       route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization
@@ -53,12 +53,14 @@ module API
 
       desc 'Create a group import' do
         detail 'Creates a group import. The maximum import file size can be set by the Administrator on GitLab ' \
-          'Self-Managed (defaults to `0` (unlimited)).'
+          'Self-Managed (defaults to `0` (unlimited)). Administrators can set it in the Admin area or with the ' \
+          '`max_import_size` application setting.'
         success code: 202
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 403, message: 'Forbidden' },
           { code: 400, message: 'Bad request' },
+          { code: 429, message: 'Too many requests' },
           { code: 503, message: 'Service unavailable' }
         ]
         consumes ['multipart/form-data']
@@ -69,13 +71,19 @@ module API
         requires :name, type: String, desc: 'Group name'
         requires :file, type: ::API::Validations::Types::WorkhorseFile, desc: 'The group export file to be imported', documentation: { type: 'file' }
         optional :parent_id, type: Integer, desc: "The ID of the parent group that the group will be imported into. Defaults to the current user's namespace."
-        optional :organization_id, type: Integer, default: -> { Current.organization.id }, desc: "The ID of the organization that the group will be part of. "
+        optional :organization_id,
+          type: Integer,
+          desc: "The ID of the organization that the group will be part of. Defaults to the organization of the " \
+            "parent group if `parent_id` is provided, otherwise the current organization."
       end
       route_setting :authorization, permissions: :create_group_import, boundary_type: :instance
       post 'import' do
         authorize_create_group!
         require_gitlab_workhorse!
+        check_rate_limit! :group_import, scope: { user: current_user }
         validate_file!
+
+        params[:organization_id] ||= Current.organization.id if params[:parent_id].blank?
 
         group_params = {
           path: params[:path],
@@ -90,7 +98,11 @@ module API
         group = response[:group]
 
         if response.success?
-          ::Groups::ImportExport::ImportService.new(group: group, user: current_user).async_execute
+          ::Groups::ImportExport::ImportService.new(
+            group: group,
+            user: current_user,
+            request_channel: ::Gitlab::Import::RequestChannel.detect(request)
+          ).async_execute
 
           accepted!
         else

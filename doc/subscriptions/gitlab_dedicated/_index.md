@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Switchboard
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Discover available features and benefits of a single-tenant SaaS solution.
 title: GitLab Dedicated
 ---
@@ -196,7 +196,7 @@ If your network has no internet egress, your runners run in an offline environme
 
 ### Application
 
-GitLab Dedicated comes with the self-managed [Ultimate feature set](https://about.gitlab.com/pricing/feature-comparison/) with a small number of exceptions. For more information, see [Unavailable features](#unavailable-features).
+GitLab Dedicated comes with the GitLab Self-Managed [Ultimate feature set](https://about.gitlab.com/pricing/feature-comparison/) with a small number of exceptions. For more information, see [Unavailable features](#unavailable-features).
 
 #### Advanced search
 
@@ -397,14 +397,14 @@ The following are not included in service level availability calculations:
 ### Disaster recovery
 
 For more information about disaster recovery, including recovery objectives, see
-[disaster recovery for GitLab Dedicated](../../administration/dedicated/disaster_recovery.md).
+[disaster recovery](../../administration/dedicated/disaster_recovery.md).
 
 ## Migrate to GitLab Dedicated
 
 How you migrate to GitLab Dedicated depends on your source system.
 
 To migrate a complete GitLab Self-Managed instance, use
-[Geo](../../administration/dedicated/geo_migration.md).
+[Geo](../../administration/dedicated/migrate_with_geo/_index.md).
 Consider Geo first, because it replicates your entire instance and migrates the most complete set of data.
 
 To migrate specific groups and projects from GitLab Self-Managed or GitLab.com, use one of

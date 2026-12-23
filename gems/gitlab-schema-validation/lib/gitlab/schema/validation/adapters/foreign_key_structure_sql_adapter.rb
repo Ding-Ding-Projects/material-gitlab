@@ -13,7 +13,7 @@ module Gitlab
           end
 
           def name
-            "#{schema_name}.#{foreign_key_name}"
+            "#{schema_name}.#{table_name}.#{foreign_key_name}"
           end
 
           def table_name

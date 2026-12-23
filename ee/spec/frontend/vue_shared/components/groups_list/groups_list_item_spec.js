@@ -12,9 +12,9 @@ describe('GroupsListItem', () => {
 
   const defaultPropsData = { group };
 
-  const createComponent = ({ propsData = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMountExtended(GroupsListItem, {
-      propsData: { ...defaultPropsData, ...propsData },
+      propsData: defaultPropsData,
       stubs: {
         GroupsListItemPlanBadge: stubComponent(GroupsListItemPlanBadge),
       },

@@ -11,20 +11,15 @@ query getArtifactRegistryRepositoryImages(
 ) {
   organization(id: $organizationId) {
     id
-    # The paging arguments repeat here because Apollo prunes only the @client field's own
-    # variables; on `images` alone they reach the server unused and it rejects the query.
-    artifactRegistryRepository(
-      name: $name
-      first: $first
-      last: $last
-      before: $before
-      after: $after
-    ) @client {
+    artifactCentralRepository(name: $name) {
+      id
       name
+      format
       images(first: $first, last: $last, before: $before, after: $after) {
         nodes {
           id
           name
+          lastDownloadedAt
         }
         pageInfo {
           ...PageInfo

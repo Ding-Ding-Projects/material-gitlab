@@ -3,8 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category: :vulnerability_management do
-  let_it_be(:project) { create(:project) }
-  let_it_be(:scan) { create(:security_scan, project: project) }
+  include Security::PolicyAvailabilityHelpers
+
+  let_it_be_with_reload(:root_group) { create(:group) }
+  let_it_be(:project) { create(:project, group: root_group) }
+  let(:scan) { build_stubbed(:security_scan, project: project) }
 
   subject(:checker) { described_class.new(project) }
 
@@ -15,7 +18,7 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
   describe '#check' do
     context 'when there are no policies' do
       it 'returns false' do
-        finding = create(:security_finding, :with_finding_data, scan: scan)
+        finding = build_stubbed(:security_finding, :with_finding_data, scan: scan)
 
         result = checker.check(finding)
 
@@ -29,7 +32,7 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
       end
 
       it 'returns false' do
-        finding = create(:security_finding, :with_finding_data, scan: scan)
+        finding = build_stubbed(:security_finding, :with_finding_data, scan: scan)
 
         result = checker.check(finding)
 
@@ -53,7 +56,7 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
 
       context 'when finding matches the rule' do
         let(:finding) do
-          create(:security_finding, :with_finding_data, scan: scan,
+          build_stubbed(:security_finding, :with_finding_data, scan: scan,
             location: { file: 'test/spec/example_spec.rb' })
         end
 
@@ -66,11 +69,19 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
 
           it { is_expected.to be false }
         end
+
+        context 'when only the dependency firewall is enforced' do
+          before do
+            stub_dependency_firewall_enforced(root_group)
+          end
+
+          it { is_expected.to be true }
+        end
       end
 
       context 'when finding does not match the rule' do
         let(:finding) do
-          create(:security_finding, :with_finding_data, scan: scan, location: { file: 'src/main.rb' })
+          build_stubbed(:security_finding, :with_finding_data, scan: scan, location: { file: 'src/main.rb' })
         end
 
         it { is_expected.to be false }
@@ -84,9 +95,9 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
 
         context 'when any rule matches' do
           let(:finding) do
-            create(:security_finding, :with_finding_data, scan: scan,
+            build_stubbed(:security_finding, :with_finding_data, scan: scan,
               location: { file: 'test/spec/example_spec.rb' },
-              identifiers: [create(:ci_reports_security_identifier, name: 'CWE-79').to_hash])
+              identifiers: [build(:ci_reports_security_identifier, name: 'CWE-79').to_hash])
           end
 
           it { is_expected.to be true }
@@ -94,9 +105,9 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
 
         context 'when no rules match' do
           let(:finding) do
-            create(:security_finding, :with_finding_data, scan: scan,
+            build_stubbed(:security_finding, :with_finding_data, scan: scan,
               location: { file: 'src/main.c' },
-              identifiers: [create(:ci_reports_security_identifier, name: 'CWE-78').to_hash])
+              identifiers: [build(:ci_reports_security_identifier, name: 'CWE-78').to_hash])
           end
 
           it { is_expected.to be false }
@@ -108,7 +119,7 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
   describe '#check_batch' do
     context 'when there are no policies' do
       it 'returns an empty hash' do
-        findings = [create(:security_finding, :with_finding_data, scan: scan)]
+        findings = [build_stubbed(:security_finding, :with_finding_data, scan: scan)]
 
         result = checker.check_batch(findings)
 
@@ -122,8 +133,8 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
       end
 
       it 'returns a hash with all findings mapped to false' do
-        finding1 = create(:security_finding, :with_finding_data, scan: scan)
-        finding2 = create(:security_finding, :with_finding_data, scan: scan)
+        finding1 = build_stubbed(:security_finding, :with_finding_data, scan: scan)
+        finding2 = build_stubbed(:security_finding, :with_finding_data, scan: scan)
         findings = [finding1, finding2]
 
         result = checker.check_batch(findings)
@@ -147,10 +158,23 @@ RSpec.describe Security::Findings::PolicyAutoDismissalChecker, feature_category:
         )
       end
 
+      context 'when only the dependency firewall is enforced' do
+        before do
+          stub_dependency_firewall_enforced(root_group)
+        end
+
+        it 'maps the matching finding to true' do
+          finding = build_stubbed(:security_finding, :with_finding_data, scan: scan,
+            location: { file: 'test/spec/example_spec.rb' })
+
+          expect(checker.check_batch([finding])).to eq({ finding.uuid => true })
+        end
+      end
+
       it 'returns a hash mapping finding UUIDs to match results' do
-        matching_finding = create(:security_finding, :with_finding_data, scan: scan,
+        matching_finding = build_stubbed(:security_finding, :with_finding_data, scan: scan,
           location: { file: 'test/spec/example_spec.rb' })
-        non_matching_finding = create(:security_finding, :with_finding_data, scan: scan,
+        non_matching_finding = build_stubbed(:security_finding, :with_finding_data, scan: scan,
           location: { file: 'src/main.rb' })
 
         findings = [matching_finding, non_matching_finding]

@@ -16,6 +16,54 @@ RSpec.describe Security::SyncProjectPoliciesWorker, feature_category: :security_
   let(:project_id) { project.id }
   let(:policy_configuration_id) { policy_configuration.id }
 
+  it 'has until_executed deduplication with reschedule_once', :aggregate_failures do
+    expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
+    expect(described_class.get_deduplication_options).to eq({ if_deduplicated: :reschedule_once })
+  end
+
+  describe 'deduplication', :clean_gitlab_redis_queues_metadata do
+    let(:args) do
+      [project_id, policy_configuration_id, Security::SecurityOrchestrationPolicies::SyncReason.to_params(:force_resync)]
+    end
+
+    def execute_first_job
+      described_class.perform_async(*args)
+      job = described_class.jobs.sole
+      described_class.clear
+
+      Gitlab::SidekiqMiddleware::DuplicateJobs::Server.new.call(described_class.new, job, job['queue']) { yield }
+    end
+
+    def rescheduled_jobs
+      described_class.jobs.select { |job| job['rescheduled_once'] }
+    end
+
+    it 'reschedules a duplicate enqueued while a job executes instead of running both' do
+      execute_first_job do
+        described_class.perform_async(*args)
+
+        expect(described_class.jobs).to be_empty
+      end
+
+      expect(rescheduled_jobs.map { |job| job['args'] }).to eq([args])
+    end
+
+    it 'reschedules a scheduled duplicate that becomes due while a job executes' do
+      execute_first_job do
+        described_class.perform_in(1.second, *args)
+        scheduled_job = described_class.jobs.sole
+        described_class.clear
+
+        # Sidekiq's scheduler pushes the due job again, without `at`
+        Sidekiq::Client.push(scheduled_job.except('at'))
+
+        expect(described_class.jobs).to be_empty
+      end
+
+      expect(rescheduled_jobs.map { |job| job['args'] }).to eq([args])
+    end
+  end
+
   describe '#perform' do
     subject(:perform) { described_class.new.perform(project_id, policy_configuration_id) }
 
@@ -28,32 +76,56 @@ RSpec.describe Security::SyncProjectPoliciesWorker, feature_category: :security_
         perform
       end
 
-      context 'when force_resync is true' do
+      context 'when sync_reason is force_resync' do
         subject(:perform) do
-          described_class.new.perform(project_id, policy_configuration_id, { 'force_resync' => true })
+          described_class.new.perform(project_id, policy_configuration_id, { 'sync_reason' => 'force_resync' })
         end
 
-        it 'calls SyncProjectPolicyWorker with resync event payload' do
-          expect(Security::SyncProjectPolicyWorker).to receive(:perform_async).with(
-            project.id, security_policy.id, {}, { event: {
-              event_type: 'Security::PolicyResyncEvent',
-              data: { security_policy_id: security_policy.id }
-            } }
-          ).once
+        it 'resyncs all policies of the configuration in one job' do
+          expect_next_instance_of(
+            Security::SecurityOrchestrationPolicies::ResyncProjectPoliciesService,
+            project: project,
+            configuration: policy_configuration
+          ) do |service|
+            expect(service).to receive(:execute)
+          end
+          expect(Security::SyncProjectPolicyWorker).not_to receive(:perform_async)
 
           perform
         end
       end
 
-      context 'when force_resync is false' do
+      context 'when sync_reason is policy_change' do
         subject(:perform) do
-          described_class.new.perform(project_id, policy_configuration_id, { 'force_resync' => false })
+          described_class.new.perform(project_id, policy_configuration_id, { 'sync_reason' => 'policy_change' })
         end
 
         it 'calls SyncProjectPolicyWorker with empty params' do
           expect(Security::SyncProjectPolicyWorker).to receive(:perform_async).with(
             project.id, security_policy.id, {}, {}
           ).once
+
+          perform
+        end
+      end
+
+      context 'when sync_reason is configuration_assigned' do
+        subject(:perform) do
+          described_class.new.perform(
+            project_id, policy_configuration_id, { 'sync_reason' => 'configuration_assigned' }
+          )
+        end
+
+        it 'calls LinkPolicyConfigurationService instead of SyncProjectPolicyWorker' do
+          expect_next_instance_of(
+            Security::SecurityOrchestrationPolicies::LinkPolicyConfigurationService,
+            project: project,
+            configuration: policy_configuration
+          ) do |service|
+            expect(service).to receive(:execute)
+          end
+
+          expect(Security::SyncProjectPolicyWorker).not_to receive(:perform_async)
 
           perform
         end
@@ -87,6 +159,26 @@ RSpec.describe Security::SyncProjectPoliciesWorker, feature_category: :security_
         expect(Security::SyncProjectPolicyWorker).not_to receive(:perform_async)
 
         perform
+      end
+    end
+  end
+
+  describe 'concurrency limit scope' do
+    it 'caps each top-level group at half of the concurrency limit' do
+      expect(described_class.get_concurrency_limit_scope).to include(type: :root_namespace, max_percentage: 0.5)
+    end
+
+    describe 'enabled lambda' do
+      subject(:enabled) { described_class.get_concurrency_limit_scope[:enabled].call }
+
+      it { is_expected.to be(true) }
+
+      context 'when sync_project_policies_worker_concurrency_limit_scope is disabled' do
+        before do
+          stub_feature_flags(sync_project_policies_worker_concurrency_limit_scope: false)
+        end
+
+        it { is_expected.to be(false) }
       end
     end
   end

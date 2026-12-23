@@ -23,7 +23,7 @@
         - c.with_form do
           %h4.gl-mt-0
             = _('Add new application')
-          = render 'shared/doorkeeper/applications/form', url: form_url, cancel: true
+          = render 'shared/doorkeeper/applications/form', url: form_url, cancel: true, granular_scopes_owner: local_assigns[:granular_scopes_owner]
         - c.with_body do
           - if @applications.any?
             .table-holder
@@ -57,7 +57,7 @@
           - else
             .gl-text-subtle= _("You don't have any applications.")
         - c.with_pagination do
-          = keyset_paginate @applications, without_first_and_last_pages: true
+          = keyset_paginate @applications, without_first_and_last_pages: true, permitted_params: [:authorized_page]
 
     - else
       = render Pajamas::AlertComponent.new(variant: :warning, dismissible: false, alert_options: { class: 'gl-mb-5' }) do |c|
@@ -67,7 +67,7 @@
     - if oauth_authorized_applications_enabled
       = render ::Layouts::CrudComponent.new(_('Authorized applications'),
         icon: 'applications',
-        count: @authorized_records.size,
+        count: @authorized_records.total_count,
         options: { class: 'gl-mt-5', data: { testid: 'oauth-authorized-applications' } }) do |c|
         - c.with_body do
           - if @authorized_records.any?
@@ -81,10 +81,19 @@
                     %th
                 %tbody
                   - @authorized_records.each do |record|
+                    - remote_application = authorized_record_remote_application(record)
                     %tr{ id: ("application_#{record.application.id}" if record.application) }
                       %td{ data: { label: _('Name') } }
                         - if record.application
                           = record.application.name
+                          .form-text.gl-text-subtle
+                            = safe_format(_('%{owner} %{created_date} ago.'),
+                              { owner: auth_app_owner_text(record.application),
+                                created_date: time_ago_in_words(record.application.created_at) })
+                        - elsif remote_application
+                          = remote_application.name
+                          - if (description = remote_oauth_application_description(remote_application))
+                            .form-text.gl-text-subtle= description
                         - else
                           = _('Anonymous')
                           .form-text.gl-text-subtle
@@ -93,11 +102,25 @@
                         = record.created_at
                       %td{ data: { label: _('Scope') } }
                         = authorized_record_scopes(record)
+                        - if (granted = @granted_scopes[record.application&.id])
+                          - if granted[:scopes].any?
+                            .gl-mt-3
+                              = render 'shared/doorkeeper/applications/granular_scopes', scopes: granted[:scopes]
+                          - if (hidden_scopes = granted[:hidden_scopes]).any?
+                            .gl-mt-3{ data: { testid: 'hidden-granular-scopes' } }
+                              %p.gl-text-subtle.gl-text-sm.gl-mb-2
+                                = format(ns_("OAuthApplication|Also granted on %{count} group or project you can't view.",
+                                  "OAuthApplication|Also granted on %{count} groups or projects you can't view.", hidden_scopes.size),
+                                  count: hidden_scopes.size)
+                              = render 'shared/doorkeeper/applications/granular_permissions', permissions: hidden_scopes.flat_map(&:permissions).uniq
                       %td.gl-items-center{ class: '!gl-flex @sm/panel:!gl-table-cell !gl-py-4', data: { label: _('Actions') } }
                         %div{ class: '!gl-flex !gl-pl-0 @sm/panel:gl-justify-end' }
+                          -# Consents for applications on another cell cannot be revoked from here yet.
                           - if record.application
                             = render 'doorkeeper/authorized_applications/delete_form', application: record.application
-                          - else
+                          - elsif remote_application.nil?
                             = render 'doorkeeper/authorized_applications/delete_form', token: record
           - else
             .gl-text-subtle= _("You don't have any authorized applications.")
+        - c.with_pagination do
+          = paginate @authorized_records, param_name: :authorized_page, theme: 'gitlab', params: { authn_oauth_application: nil }

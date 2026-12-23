@@ -32,7 +32,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementWithoutStorageAlertCo
     it 'renders the alert' do
       render_inline(component)
 
-      expect(page).to have_content(body)
+      expect(page).to have_text(body)
       expect(page).to have_link('a read-only state',
         href: help_page_path('user/read_only_namespaces.md', anchor: 'read-only-namespaces')
       )
@@ -40,9 +40,9 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementWithoutStorageAlertCo
         href: help_page_path('user/free_user_limit.md')
       )
 
-      expect(page).not_to have_link('Explore paid plans')
-      expect(page).not_to have_css('.js-hand-raise-lead-trigger')
-      expect(page).not_to have_link('View your seat usage')
+      expect(page).to have_no_link('Explore paid plans')
+      expect(page).to have_no_css('.js-hand-raise-lead-trigger')
+      expect(page).to have_no_link('View your seat usage')
     end
 
     it 'renders all the expected tracking items' do
@@ -65,7 +65,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementWithoutStorageAlertCo
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(body)
+        expect(page).to have_no_text(body)
       end
     end
   end
@@ -78,7 +78,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementWithoutStorageAlertCo
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(body)
+      expect(page).to have_no_text(body)
     end
   end
 
@@ -88,7 +88,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementWithoutStorageAlertCo
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(body)
+      expect(page).to have_no_text(body)
     end
   end
 end

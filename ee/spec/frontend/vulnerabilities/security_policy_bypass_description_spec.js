@@ -63,6 +63,15 @@ describe('SecurityPolicyBypass', () => {
       );
       expect(listItems.at(3).text()).toBe('Bypassed by Administrator in merge request !16');
     });
+
+    it('renders comment consistently as plain text, not HTML', () => {
+      createWrapper({ ...defaultBypass, comment: '<strong>hello</strong>' });
+
+      const listItems = findReasonsList().findAll('li');
+
+      expect(listItems.at(2).text()).toBe('Reason detail: <strong>hello</strong>');
+      expect(listItems.at(2).find('strong').exists()).toBe(false);
+    });
   });
 
   describe('errors', () => {

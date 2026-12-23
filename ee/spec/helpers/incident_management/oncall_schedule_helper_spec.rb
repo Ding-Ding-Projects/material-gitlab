@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe IncidentManagement::OncallScheduleHelper do
-  let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project) }
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project, namespace: build_stubbed(:namespace)) }
 
   describe '#oncall_schedule_data' do
     subject(:data) { helper.oncall_schedule_data(project) }

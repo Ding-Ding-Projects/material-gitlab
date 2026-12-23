@@ -1,6 +1,5 @@
 <script>
 import { GlSprintf, GlLink } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
 import { DOCS_URL } from '~/constants';
 import ObservabilityUsageChart from './observability_usage_chart.vue';
 import ObservabilityUsageSectionedBar from './observability_usage_sectioned_bar.vue';
@@ -8,14 +7,6 @@ import ObservabilityUsageNoData from './observability_usage_no_data.vue';
 
 export default {
   name: 'ObservabilityUsageBreakdown',
-  i18n: {
-    title: __('Usage breakdown'),
-    subtitle: s__('Observability|Includes Logs, Traces and Metrics. %{learnMoreLink}'),
-    learnMoreLinkText: __('Learn more.'),
-    dayUsageTitle: s__('Observability|Usage by day'),
-    eventsChartTitle: __('Events'),
-    storageChartTitle: __('Storage'),
-  },
   docsLink: `${DOCS_URL}/operations`,
   components: {
     GlSprintf,
@@ -48,12 +39,14 @@ export default {
 <template>
   <section class="gl-flex gl-flex-col gl-gap-y-5">
     <div>
-      <h3 class="gl-heading-3">{{ $options.i18n.title }}</h3>
+      <h3 class="gl-heading-3">{{ __('Usage breakdown') }}</h3>
       <p>
-        <gl-sprintf :message="$options.i18n.subtitle">
+        <gl-sprintf
+          :message="s__('Observability|Includes Logs, Traces and Metrics. %{learnMoreLink}')"
+        >
           <template #learnMoreLink>
             <gl-link target="_blank" :href="$options.docsLink">
-              <span>{{ $options.i18n.learnMoreLinkText }}</span>
+              <span>{{ __('Learn more.') }}</span>
             </gl-link>
           </template>
         </gl-sprintf>
@@ -75,11 +68,11 @@ export default {
         data-testid="sectioned-events-usage"
       />
 
-      <h2 class="gl-heading-4 gl-mt-8">{{ $options.i18n.dayUsageTitle }}</h2>
+      <h2 class="gl-heading-4 gl-mt-8">{{ s__('Observability|Usage by day') }}</h2>
 
       <observability-usage-chart
         v-if="storageData"
-        :title="$options.i18n.storageChartTitle"
+        :title="__('Storage')"
         :usage-data="storageData"
         :unit="storageData"
         data-testid="storage-usage-chart"
@@ -87,7 +80,7 @@ export default {
 
       <observability-usage-chart
         v-if="eventsData"
-        :title="$options.i18n.eventsChartTitle"
+        :title="__('Events')"
         :usage-data="eventsData"
         data-testid="events-usage-chart"
       />

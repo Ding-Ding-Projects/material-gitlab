@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Go::SyncPackagesWorker, type: :worker, feature_category: :package_registry do
+RSpec.describe Packages::Go::SyncPackagesWorker, feature_category: :package_registry do
   include_context 'basic Go module'
 
   before do
@@ -25,7 +25,7 @@ RSpec.describe Packages::Go::SyncPackagesWorker, type: :worker, feature_category
   shared_examples 'it creates a package' do |path, version, exists: false|
     subject { perform(version, path) }
 
-    it "returns a package for example.com/project#{path.empty? ? '' : '/' + path}@#{version}" do
+    it "returns a package for example.com/project#{path.empty? ? '' : "/#{path}"}@#{version}" do
       expect { subject }
         .to change { ::Packages::Go::Package.for_projects(project).count }.by(exists ? 0 : 1)
         .and change { Packages::PackageFile.count }.by(exists ? 0 : 2)
@@ -98,7 +98,7 @@ RSpec.describe Packages::Go::SyncPackagesWorker, type: :worker, feature_category
         let(:job_args) { [project.id, version, path] }
 
         it 'creates a package' do
-          expect { subject }
+          expect { perform_idempotent_work }
             .to change { ::Packages::Go::Package.for_projects(project).count }.by(1)
             .and change { Packages::PackageFile.count }.by(2)
 

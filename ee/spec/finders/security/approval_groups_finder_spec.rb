@@ -104,6 +104,25 @@ RSpec.describe Security::ApprovalGroupsFinder, "#execute", feature_category: :se
         expect(found_groups).to contain_exactly(group_a, group_b)
       end
     end
+
+    context "with groups in a different organization than the container" do
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:container_c) { create(:group, organization: other_organization) }
+      let_it_be(:group_c) { create(:group, parent: container_c, name: group_name, organization: other_organization) }
+
+      let(:container) { container_a }
+      let(:search_globally) { true }
+      let(:group_ids) { [group_a.id, group_c.id] }
+      let(:group_paths) { [] }
+
+      before_all do
+        group_c.add_developer(user)
+      end
+
+      it "excludes groups belonging to a different organization" do
+        expect(found_groups).to contain_exactly(group_a)
+      end
+    end
   end
 
   context "with inaccessible groups included" do
@@ -124,6 +143,21 @@ RSpec.describe Security::ApprovalGroupsFinder, "#execute", feature_category: :se
 
       it 'includes groups the user lacks access to' do
         expect(found_groups).to contain_exactly(group_a, group_b)
+      end
+    end
+
+    describe 'organization boundary' do
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:container_c) { create(:group, organization: other_organization) }
+      let_it_be(:group_c) { create(:group, parent: container_c, name: group_name, organization: other_organization) }
+
+      let(:container) { container_a }
+      let(:group_ids) { [group_a.id, group_c.id] }
+      let(:group_paths) { [] }
+      let(:search_globally) { true }
+
+      it 'excludes groups belonging to a different organization even when inaccessible groups are included' do
+        expect(found_groups).to contain_exactly(group_a)
       end
     end
   end

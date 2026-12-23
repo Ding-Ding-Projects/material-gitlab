@@ -23,13 +23,13 @@ module Namespaces
 
       def alert_body
         safe_format(_("Your Free top-level group, %{group_name}, has more than %{free_users_limit} users " \
-                      "and uses more than %{free_storage_limit} of data. " \
-                      "After usage limits are applied to Free top-level groups, " \
-                      "projects in this group will be in a %{read_only_link_start}read-only state%{link_end}. " \
-                      "To ensure that your group does not become read-only, " \
-                      "you should contact a user with the Owner role for this group " \
-                      "to upgrade to a paid tier, or manage your usage. " \
-                      "%{faq_link_start}Learn more%{link_end} about the upcoming storage limits."
+          "and uses more than %{free_storage_limit} of data. " \
+          "After usage limits are applied to Free top-level groups, " \
+          "projects in this group will be in a %{read_only_link_start}read-only state%{link_end}. " \
+          "To ensure that your group does not become read-only, " \
+          "you should contact a user with the Owner role for this group " \
+          "to upgrade to a paid tier, or manage your usage. " \
+          "%{faq_link_start}Learn more%{link_end} about the upcoming storage limits."
                      ), alert_body_params)
       end
     end

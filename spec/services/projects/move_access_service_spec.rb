@@ -22,33 +22,50 @@ RSpec.describe Projects::MoveAccessService, feature_category: :groups_and_projec
     project_with_access.project_group_links.create!(group: reporter_group, group_access: Gitlab::Access::REPORTER)
   end
 
-  subject { described_class.new(target_project, user) }
+  subject(:service) { described_class.new(target_project, user) }
 
   describe '#execute' do
     shared_examples 'move the accesses' do
-      it 'moves the accesses', :sidekiq_inline do
-        expect(project_with_access.project_members.count).to eq 4
-        expect(project_with_access.project_group_links.count).to eq 3
-        expect(project_with_access.authorized_users.count).to eq 4
+      context 'when the refresh queue replaces the projects Sidekiq refresh' do
+        include_context 'with only the refresh queue writing project authorizations'
 
-        subject.execute(project_with_access)
+        let(:users) { [user, maintainer_user, developer_user, reporter_user] }
 
-        expect(project_with_access.project_members.count).to eq 0
-        expect(project_with_access.project_group_links.count).to eq 0
-        expect(project_with_access.authorized_users.count).to eq 1
-        expect(target_project.project_members.count).to eq 4
-        expect(target_project.project_group_links.count).to eq 3
-        expect(target_project.authorized_users.count).to eq 4
+        it 'leaves moving the authorizations to the refresh queue' do
+          expect(Projects::MoveProjectAuthorizationsService).not_to receive(:new)
+
+          refresh_through_queue { service.execute(project_with_access) }
+
+          expect(project_with_access.authorized_users.count).to eq 1
+          expect(target_project.authorized_users.count).to eq 4
+        end
       end
 
-      it 'rollbacks if an exception is raised' do
-        allow(subject).to receive(:success).and_raise(StandardError)
+      context 'when the projects Sidekiq refresh is on' do
+        it 'moves the accesses', :sidekiq_inline do
+          expect(project_with_access.project_members.count).to eq 4
+          expect(project_with_access.project_group_links.count).to eq 3
+          expect(project_with_access.authorized_users.count).to eq 4
 
-        expect { subject.execute(project_with_groups) }.to raise_error(StandardError)
+          service.execute(project_with_access)
 
-        expect(project_with_access.project_members.count).to eq 4
-        expect(project_with_access.project_group_links.count).to eq 3
-        expect(project_with_access.authorized_users.count).to eq 4
+          expect(project_with_access.project_members.count).to eq 0
+          expect(project_with_access.project_group_links.count).to eq 0
+          expect(project_with_access.authorized_users.count).to eq 1
+          expect(target_project.project_members.count).to eq 4
+          expect(target_project.project_group_links.count).to eq 3
+          expect(target_project.authorized_users.count).to eq 4
+        end
+
+        it 'rollbacks if an exception is raised' do
+          allow(service).to receive(:success).and_raise(StandardError)
+
+          expect { service.execute(project_with_access) }.to raise_error(StandardError)
+
+          expect(project_with_access.project_members.count).to eq 4
+          expect(project_with_access.project_group_links.count).to eq 3
+          expect(project_with_access.authorized_users.count).to eq 4
+        end
       end
     end
 
@@ -60,7 +77,7 @@ RSpec.describe Projects::MoveAccessService, feature_category: :groups_and_projec
         expect(project_with_access.namespace).not_to receive(:refresh_project_authorizations)
         expect(target_project.namespace).not_to receive(:refresh_project_authorizations)
 
-        subject.execute(project_with_access)
+        service.execute(project_with_access)
       end
 
       it_behaves_like 'move the accesses'
@@ -78,7 +95,7 @@ RSpec.describe Projects::MoveAccessService, feature_category: :groups_and_projec
         expect(user.namespace).to receive(:refresh_project_authorizations).once
         expect(group).to receive(:refresh_project_authorizations).once
 
-        subject.execute(project_with_access)
+        service.execute(project_with_access)
       end
 
       it_behaves_like 'move the accesses'
@@ -91,7 +108,7 @@ RSpec.describe Projects::MoveAccessService, feature_category: :groups_and_projec
       it 'does not remove remaining memberships' do
         target_project.add_maintainer(maintainer_user)
 
-        subject.execute(project_with_access, **options)
+        service.execute(project_with_access, **options)
 
         expect(project_with_access.project_members.count).not_to eq 0
       end
@@ -99,7 +116,7 @@ RSpec.describe Projects::MoveAccessService, feature_category: :groups_and_projec
       it 'does not remove remaining group links' do
         target_project.project_group_links.create!(group: maintainer_group, group_access: Gitlab::Access::MAINTAINER)
 
-        subject.execute(project_with_access, **options)
+        service.execute(project_with_access, **options)
 
         expect(project_with_access.project_group_links.count).not_to eq 0
       end
@@ -107,7 +124,7 @@ RSpec.describe Projects::MoveAccessService, feature_category: :groups_and_projec
       it 'does not remove remaining authorizations' do
         target_project.add_developer(developer_user)
 
-        subject.execute(project_with_access, **options)
+        service.execute(project_with_access, **options)
 
         expect(project_with_access.project_authorizations.count).not_to eq 0
       end

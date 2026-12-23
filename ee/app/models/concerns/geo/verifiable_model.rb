@@ -5,8 +5,8 @@ module Geo
   # to manage their verification states. Note that this concern does not handle
   # how verification is performed; see `VerifiableReplicator`.
   #
-  # It handles both cases where verification state is stored in a separate
-  # table or when it is stored in the same table as the model.
+  # Verification state is stored in a separate table, given by
+  # `verification_state_table_class`.
 
   module VerifiableModel
     extend ActiveSupport::Concern
@@ -16,37 +16,30 @@ module Geo
       # We need lazy loaded states when querying the model for the data management
       # endpoint `api/v4/admin/data_management/{model} to avoid N+1 queries
       scope :with_state_details, -> do
-        return unless separate_verification_state_table?
-
         includes(active_record_state_association.name)
       end
       scope :checksummed, -> do
-        return where.not(verification_checksum: nil) unless separate_verification_state_table?
-
         association = active_record_state_association.name
-        joins(association).where.not(association => { verification_checksum: nil })
+        available_verifiables.where.not(association => { verification_checksum: nil })
       end
       scope :not_checksummed, -> do
-        return where(verification_checksum: nil) unless separate_verification_state_table?
-
         association = active_record_state_association.name
-        joins(association).where(association => { verification_checksum: nil })
+        available_verifiables.where(association => { verification_checksum: nil })
       end
 
-      # When storing verification details in the same table as the model,
-      # the scope `available_verifiables` returns only those records
-      # that are eligible for verification, i.e. the same as the scope
-      # `verifiables`.
-      scope :available_verifiables, -> {
-        return verifiables unless separate_verification_state_table?
+      scope :with_verification_state, ->(state) {
+        condition = verification_arel_table[:verification_state].eq(verification_state_value(state))
+        available_verifiables.where(condition)
+      }
 
+      # Records that have a verification state row.
+      scope :available_verifiables, -> {
         joins(active_record_state_association.name)
       }
 
       def save_verification_details
         return unless Gitlab::Geo.primary?
         return unless self.class.replicator_class.verification_enabled?
-        return unless self.class.separate_verification_state_table?
 
         return unless in_verifiables?
 
@@ -70,13 +63,10 @@ module Geo
         verifiables.exists?
       end
 
-      # Implement this method in the class that includes this concern to specify
-      # a different ActiveRecord association name that stores the verification state
-      # See module EE::MergeRequestDiff for example
+      # Required: return the record from `verification_state_table_class` that holds this
+      # model's verification state. See module EE::MergeRequestDiff for example
       def verification_state_object
-        raise NotImplementedError if self.class.separate_verification_state_table?
-
-        self
+        raise NotImplementedError
       end
     end
 
@@ -93,6 +83,12 @@ module Geo
         verifiables(range).pluck_primary_key
       end
 
+      def pluck_verification_details_in_range(range)
+        verification_state_table_class
+          .where(verification_state_model_key => range)
+          .pluck(verification_state_model_key, :verification_state)
+      end
+
       def create_verification_details_for(primary_keys)
         rows = primary_keys.map do |id|
           { verification_state_model_key => id }
@@ -105,6 +101,26 @@ module Geo
         verification_state_table_class
           .where(verification_state_model_key => primary_keys)
           .delete_all
+      end
+
+      # @note Clears verification_failure like the disabled -> pending state machine transition does.
+      def mark_disabled_as_verification_pending(primary_keys)
+        # The `+ 0` fence keeps stale stats from picking the verification_state index over the primary key.
+        num_updated = verification_state_table_class
+          .where(verification_state_model_key => primary_keys)
+          .where(
+            (verification_arel_table[:verification_state] + 0).eq(verification_state_value(:verification_disabled))
+          )
+          .update_all(
+            verification_state: verification_state_value(:verification_pending),
+            verification_failure: nil
+          )
+
+        if num_updated > 0
+          log_batch_update(num_updated, __method__.to_s, 'verification_disabled', 'verification_pending')
+        end
+
+        num_updated
       end
 
       def active_record_state_association

@@ -28,7 +28,7 @@ RSpec.describe 'Destroying a model', feature_category: :mlops do
     it 'destroys model' do
       expect(::Ml::DestroyModelService).to receive(:new).with(model, user).and_call_original
 
-      expect { mutation_request }.to change { ::Ml::Model.count }.by(-1)
+      expect { mutation_request }.to change { ::Ml::Model.not_deleted.count }.by(-1)
     end
 
     it_behaves_like 'returning response status', :success
@@ -84,6 +84,41 @@ RSpec.describe 'Destroying a model', feature_category: :mlops do
         project.add_maintainer(user)
       end
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_ml_model do
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'when deleting the experiment of the model' do
+        let!(:experiment_id) { model.default_experiment.id }
+
+        before do
+          stub_feature_flags(ml_delete_models_in_batches: false)
+        end
+
+        it 'hides the experiment without enqueuing a job' do
+          expect(Ml::DestroyExperimentWorker).not_to receive(:perform_async)
+
+          mutation_request
+
+          expect(Ml::Experiment.find(experiment_id).deleted_on).to be_present
+        end
+
+        context 'when ml_delete_experiments_in_batches is disabled' do
+          before do
+            stub_feature_flags(ml_delete_experiments_in_batches: false)
+          end
+
+          it 'deletes the experiment in the request' do
+            expect(Ml::DestroyExperimentWorker).not_to receive(:perform_async)
+
+            mutation_request
+
+            expect(Ml::Experiment.find_by(id: experiment_id)).to be_nil
+          end
+        end
+      end
+
       context 'with invalid id' do
         let(:params) { { project_path: project.full_path, id: "gid://gitlab/Ml::Model/#{non_existing_record_id}" } }
 
@@ -105,9 +140,8 @@ RSpec.describe 'Destroying a model', feature_category: :mlops do
       context 'when an error occurs' do
         it 'returns the errors in the response' do
           allow_next_found_instance_of(::Ml::Model) do |model|
-            allow(model).to receive(:destroy).and_return(nil)
             errors = ActiveModel::Errors.new(model).tap { |e| e.add(:id, 'some error') }
-            allow(model).to receive(:errors).and_return(errors)
+            allow(model).to receive_messages(destroy: nil, mark_for_deletion: false, errors: errors)
           end
 
           mutation_request

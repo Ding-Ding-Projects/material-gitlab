@@ -2,7 +2,7 @@ import GroupItem from './group_item.vue';
 
 export default {
   component: GroupItem,
-  title: 'vue_shared/list_selector/group_item',
+  title: 'vue_shared/components/list_selector/group_item',
 };
 
 const Template = (args, { argTypes }) => ({

@@ -11,16 +11,16 @@ RSpec.describe Uploads::DestroyService, feature_category: :shared do
   let(:service) { described_class.new(model, user) }
 
   describe '#execute' do
-    subject { service.execute(upload) }
+    subject(:execute) { service.execute(upload) }
 
     shared_examples_for 'upload not found' do
       it 'does not delete any upload' do
-        expect { subject }.not_to change { Upload.count }
+        expect { execute }.not_to change { Upload.count }
       end
 
       it 'returns an error' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to eq("The resource that you are attempting to access does not "\
+        expect(execute[:status]).to eq(:error)
+        expect(execute[:message]).to eq("The resource that you are attempting to access does not "\
                                         "exist or you don't have permission to perform this action.")
       end
     end
@@ -32,7 +32,7 @@ RSpec.describe Uploads::DestroyService, feature_category: :shared do
     end
 
     context 'when user cannot destroy upload' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -40,17 +40,17 @@ RSpec.describe Uploads::DestroyService, feature_category: :shared do
     end
 
     context 'when user can destroy upload' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
       it 'deletes the upload' do
-        expect { subject }.to change { Upload.count }.by(-1)
+        expect { execute }.to change { Upload.count }.by(-1)
       end
 
       it 'returns success response' do
-        expect(subject[:status]).to eq(:success)
-        expect(subject[:upload]).to eq(upload)
+        expect(execute[:status]).to eq(:success)
+        expect(execute[:upload]).to eq(upload)
       end
 
       context 'when upload belongs to other model' do
@@ -65,8 +65,8 @@ RSpec.describe Uploads::DestroyService, feature_category: :shared do
         end
 
         it 'returns error' do
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to eq('Upload could not be deleted.')
+          expect(execute[:status]).to eq(:error)
+          expect(execute[:message]).to eq('Upload could not be deleted.')
         end
       end
     end

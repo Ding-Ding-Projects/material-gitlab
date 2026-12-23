@@ -23,7 +23,7 @@ module Security
 
       attr_reader :pipeline, :security_scan
 
-      delegate :findings, :report_findings, :project, to: :security_scan, private: true
+      delegate :findings, :report_findings, to: :security_scan, private: true
 
       def create_finding_map_for(security_finding)
         # For SAST findings, we override the finding UUID with an existing finding UUID
@@ -52,10 +52,6 @@ module Security
         end
       end
       strong_memoize_attr :deduplicated_findings
-
-      def sbom_scanner
-        @sbom_scanner ||= Vulnerabilities::Scanner.sbom_scanner(project_id: project.id)
-      end
 
       def tracked_context_finder
         @tracked_context_finder ||= TrackedContextFinder.new

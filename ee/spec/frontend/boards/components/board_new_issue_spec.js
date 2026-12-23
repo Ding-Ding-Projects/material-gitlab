@@ -6,6 +6,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import BoardNewIssue from 'ee/boards/components/board_new_issue.vue';
 import currentIterationQuery from 'ee/boards/graphql/board_current_iteration.query.graphql';
 import BoardNewItem from '~/boards/components/board_new_item.vue';
+import ProjectSelect from '~/boards/components/project_select.vue';
 import groupBoardQuery from '~/boards/graphql/group_board.query.graphql';
 
 import {
@@ -37,8 +38,6 @@ const currentIterationQueryHandlerSuccess = jest
 
 const createComponent = ({
   isGroupBoard = true,
-  data = { selectedProject: mockGroupProjects[0] },
-  provide = {},
   boardQueryHandler = groupBoardQueryHandlerSuccess,
   iterationQueryHandler = currentIterationQueryHandlerSuccess,
   list = mockList,
@@ -47,13 +46,12 @@ const createComponent = ({
     [groupBoardQuery, boardQueryHandler],
     [currentIterationQuery, iterationQueryHandler],
   ]);
-  return shallowMount(BoardNewIssue, {
+  const wrapper = shallowMount(BoardNewIssue, {
     apolloProvider: mockApollo,
     propsData: {
       list,
       boardId: 'gid://gitlab/Board/1',
     },
-    data: () => data,
     provide: {
       groupId: 1,
       fullPath: mockGroupProjects[0].fullPath,
@@ -62,12 +60,15 @@ const createComponent = ({
       isGroupBoard,
       boardType: isGroupBoard ? 'group' : 'project',
       isEpicBoard: false,
-      ...provide,
     },
     stubs: {
       BoardNewItem,
     },
   });
+
+  wrapper.findComponent(ProjectSelect).vm.$emit('select-project', mockGroupProjects[0]);
+
+  return wrapper;
 };
 
 describe('Issue boards new issue form', () => {
@@ -85,42 +86,35 @@ describe('Issue boards new issue form', () => {
     expect(currentIterationQueryHandlerSuccess).not.toHaveBeenCalled();
   });
 
-  it('fetches current iteration and cadence when board scope is set to current iteration without a cadence', async () => {
-    wrapper = createComponent({
-      boardQueryHandler: currentIterationBoardQueryHandlerSuccess,
-      data: {
-        selectedProject: mockGroupProjects[0],
-        board: { iteration: { id: 'gid://gitlab/Iteration/-4' }, iterationCadence: {} },
-      },
+  describe('when board scope is set to current iteration without a cadence', () => {
+    beforeEach(async () => {
+      wrapper = createComponent({
+        boardQueryHandler: currentIterationBoardQueryHandlerSuccess,
+      });
+      await waitForPromises();
+      findBoardNewItem().vm.$emit('form-submit', { title: 'Foo' });
+      await waitForPromises();
     });
 
-    await waitForPromises();
-    findBoardNewItem().vm.$emit('form-submit', { title: 'Foo' });
-
-    await waitForPromises();
-    expect(currentIterationQueryHandlerSuccess).toHaveBeenCalled();
-    expect(wrapper.emitted('add-new-issue')).toEqual([
-      [
-        expect.objectContaining({
-          iterationCadenceId: 'gid://gitlab/Iterations::Cadence/1',
-          iterationWildcardId: 'CURRENT',
-        }),
-      ],
-    ]);
+    it('fetches current iteration and cadence', () => {
+      expect(currentIterationQueryHandlerSuccess).toHaveBeenCalled();
+      expect(wrapper.emitted('add-new-issue')).toEqual([
+        [
+          expect.objectContaining({
+            iterationCadenceId: 'gid://gitlab/Iterations::Cadence/1',
+            iterationWildcardId: 'CURRENT',
+          }),
+        ],
+      ]);
+    });
   });
 
   describe('when board is scoped to the current iteration', () => {
-    const currentIterationBoardData = {
-      selectedProject: mockGroupProjects[0],
-      board: { iteration: { id: 'gid://gitlab/Iteration/-4' }, iterationCadence: {} },
-    };
-
     it('uses the already-loaded cadence without refetching the query', async () => {
       const iterationQueryHandler = jest.fn().mockResolvedValue(currentIterationQueryResponse);
       wrapper = createComponent({
         boardQueryHandler: currentIterationBoardQueryHandlerSuccess,
         iterationQueryHandler,
-        data: currentIterationBoardData,
       });
 
       await waitForPromises();
@@ -134,62 +128,72 @@ describe('Issue boards new issue form', () => {
       });
     });
 
-    it('refetches the cadence when it is not yet available and creates the issue', async () => {
-      const iterationQueryHandler = jest
-        .fn()
-        .mockResolvedValueOnce(currentIterationQueryResponseWithoutCadence)
-        .mockResolvedValueOnce(currentIterationQueryResponse);
-      wrapper = createComponent({
-        boardQueryHandler: currentIterationBoardQueryHandlerSuccess,
-        iterationQueryHandler,
-        data: currentIterationBoardData,
+    describe('when the cadence is not yet available', () => {
+      let iterationQueryHandler;
+
+      beforeEach(async () => {
+        iterationQueryHandler = jest
+          .fn()
+          .mockResolvedValueOnce(currentIterationQueryResponseWithoutCadence)
+          .mockResolvedValueOnce(currentIterationQueryResponse);
+        wrapper = createComponent({
+          boardQueryHandler: currentIterationBoardQueryHandlerSuccess,
+          iterationQueryHandler,
+        });
+        await waitForPromises();
+        findBoardNewItem().vm.$emit('form-submit', { title: 'Foo' });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      findBoardNewItem().vm.$emit('form-submit', { title: 'Foo' });
-
-      await waitForPromises();
-      expect(iterationQueryHandler).toHaveBeenCalledTimes(2);
-      expect(wrapper.emitted('add-new-issue')[0][0]).toMatchObject({
-        iterationCadenceId: 'gid://gitlab/Iterations::Cadence/1',
-        iterationWildcardId: 'CURRENT',
+      it('refetches the cadence and creates the issue', () => {
+        expect(iterationQueryHandler).toHaveBeenCalledTimes(2);
+        expect(wrapper.emitted('add-new-issue')[0][0]).toMatchObject({
+          iterationCadenceId: 'gid://gitlab/Iterations::Cadence/1',
+          iterationWildcardId: 'CURRENT',
+        });
       });
     });
 
-    it('does not create the issue when the cadence cannot be resolved even after refetching', async () => {
-      const iterationQueryHandler = jest.fn().mockResolvedValue(currentIterationQueryEmptyResponse);
-      wrapper = createComponent({
-        boardQueryHandler: currentIterationBoardQueryHandlerSuccess,
-        iterationQueryHandler,
-        data: currentIterationBoardData,
+    describe('when the cadence cannot be resolved even after refetching', () => {
+      let iterationQueryHandler;
+
+      beforeEach(async () => {
+        iterationQueryHandler = jest.fn().mockResolvedValue(currentIterationQueryEmptyResponse);
+        wrapper = createComponent({
+          boardQueryHandler: currentIterationBoardQueryHandlerSuccess,
+          iterationQueryHandler,
+        });
+        await waitForPromises();
+        findBoardNewItem().vm.$emit('form-submit', { title: 'Foo' });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      findBoardNewItem().vm.$emit('form-submit', { title: 'Foo' });
-
-      await waitForPromises();
-      expect(iterationQueryHandler).toHaveBeenCalledTimes(2);
-      expect(wrapper.emitted('add-new-issue')).toBeUndefined();
+      it('does not create the issue', () => {
+        expect(iterationQueryHandler).toHaveBeenCalledTimes(2);
+        expect(wrapper.emitted('add-new-issue')).toBeUndefined();
+      });
     });
   });
 
-  it('excludes iteration when board is scoped to No iteration', async () => {
-    wrapper = createComponent({ boardQueryHandler: noIterationBoardQueryHandlerSuccess });
+  describe('when board is scoped to No iteration', () => {
+    beforeEach(async () => {
+      wrapper = createComponent({ boardQueryHandler: noIterationBoardQueryHandlerSuccess });
+      await waitForPromises();
+      findBoardNewItem().vm.$emit('form-submit', { title: 'Foo' });
+      await waitForPromises();
+    });
 
-    await waitForPromises();
-    findBoardNewItem().vm.$emit('form-submit', { title: 'Foo' });
-
-    await waitForPromises();
-
-    expect(wrapper.emitted('add-new-issue')).toEqual([
-      [
-        expect.not.objectContaining({
-          iterationWildcardId: null,
-          iterationId: null,
-          iterationCadenceId: null,
-        }),
-      ],
-    ]);
+    it('excludes iteration', () => {
+      expect(wrapper.emitted('add-new-issue')).toEqual([
+        [
+          expect.not.objectContaining({
+            iterationWildcardId: null,
+            iterationId: null,
+            iterationCadenceId: null,
+          }),
+        ],
+      ]);
+    });
   });
 
   it('does not add the `statusId` argument to new issue create mutation if not a status list', async () => {

@@ -29,7 +29,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
 
     context 'with an expired signature error' do
       it 'returns nil' do
-        travel_to(Time.zone.now + Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
+        travel_to(Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
           expect(subject).to be_nil
         end
       end
@@ -37,7 +37,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
   end
 
   describe '.user_or_deploy_token_from_jwt' do
-    subject { described_class.user_or_deploy_token_from_jwt(token.encoded) }
+    subject(:user_or_deploy_token) { described_class.user_or_deploy_token_from_jwt(token.encoded) }
 
     shared_examples 'handling token errors' do
       context 'with a decoding error' do
@@ -58,7 +58,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
 
       context 'with an expired signature error' do
         it 'returns nil' do
-          travel_to(Time.zone.now + Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
+          travel_to(Auth::ContainerProxyAuthenticationService.token_expire_at + 1.minute) do
             expect(subject).to be_nil
           end
         end
@@ -74,7 +74,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
         let_it_be(:token) { build_jwt { |jwt| jwt['user_id'] = 'this_is_not_a_user_id' } }
 
         it 'raises an not found error' do
-          expect { subject }.to raise_error(ActiveRecord::RecordNotFound)
+          expect { user_or_deploy_token }.to raise_error(ActiveRecord::RecordNotFound)
         end
       end
 
@@ -103,7 +103,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
   end
 
   describe '.user_or_token_from_jwt' do
-    subject { described_class.user_or_token_from_jwt(token.encoded) }
+    subject(:user_or_token) { described_class.user_or_token_from_jwt(token.encoded) }
 
     context 'with a user' do
       let_it_be(:token) { build_jwt(user) }
@@ -114,7 +114,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
         let_it_be(:token) { build_jwt { |jwt| jwt['user_id'] = 'this_is_not_a_user_id' } }
 
         it 'raises an not found error' do
-          expect { subject }.to raise_error(ActiveRecord::RecordNotFound)
+          expect { user_or_token }.to raise_error(ActiveRecord::RecordNotFound)
         end
       end
 
@@ -183,13 +183,13 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
   end
 
   describe '.token_result_from_jwt' do
-    subject { described_class.token_result_from_jwt(token.encoded) }
+    subject(:token_result) { described_class.token_result_from_jwt(token.encoded) }
 
     context 'with a user' do
       let_it_be(:token) { build_jwt(user) }
 
       it 'returns a hash with user_or_token and service_type' do
-        expect(subject).to eq({ user_or_token: user, service_type: nil })
+        expect(token_result).to eq({ user_or_token: user, service_type: nil })
       end
     end
 
@@ -197,7 +197,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
       let_it_be(:token) { build_jwt(deploy_token) }
 
       it 'returns a hash with user_or_token and service_type' do
-        expect(subject).to eq({ user_or_token: deploy_token, service_type: nil })
+        expect(token_result).to eq({ user_or_token: deploy_token, service_type: nil })
       end
     end
 
@@ -211,7 +211,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
       end
 
       it 'returns the service_type' do
-        expect(subject).to eq({ user_or_token: user, service_type: 'virtual_registry' })
+        expect(token_result).to eq({ user_or_token: user, service_type: 'virtual_registry' })
       end
     end
 
@@ -227,7 +227,7 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
       end
 
       it 'returns the scoped_user_id' do
-        expect(subject).to eq({ user_or_token: user, service_type: nil, scoped_user_id: scoped_user.id })
+        expect(token_result).to eq({ user_or_token: user, service_type: nil, scoped_user_id: scoped_user.id })
       end
     end
 
@@ -239,6 +239,28 @@ RSpec.describe DependencyProxy::AuthTokenService, feature_category: :virtual_reg
       let(:token) { build_jwt(user) }
 
       it { is_expected.to be_nil }
+    end
+  end
+
+  describe 'with several db_key_base keys' do
+    include DbKeyBaseHelpers
+
+    let(:old_key) { Settings.db_key_base_keys.last }
+
+    it 'decodes a token signed with the previous key' do
+      old_secret = OpenSSL::HMAC.hexdigest('sha256', old_key, ::Auth::ContainerProxyAuthenticationService::HMAC_KEY)
+      jwt = JSONWebToken::HMACToken.new(old_secret).tap { |token| token['user_id'] = user.id }
+      stub_db_key_base_keys(old_key, SecureRandom.hex(64))
+
+      expect(described_class.new(jwt.encoded).execute['user_id']).to eq(user.id)
+    end
+
+    it 'rejects a token signed with a key that is no longer configured' do
+      old_secret = OpenSSL::HMAC.hexdigest('sha256', old_key, ::Auth::ContainerProxyAuthenticationService::HMAC_KEY)
+      jwt = JSONWebToken::HMACToken.new(old_secret).tap { |token| token['user_id'] = user.id }
+      stub_db_key_base_keys(SecureRandom.hex(64))
+
+      expect { described_class.new(jwt.encoded).execute }.to raise_error(JWT::VerificationError)
     end
   end
 end

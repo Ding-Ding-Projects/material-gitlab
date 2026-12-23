@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ import (
 	apipkg "gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/builds"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/config"
+	"gitlab.com/gitlab-org/gitlab/workhorse/internal/gitway"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/healthcheck"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/helper"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/helper/nginx"
@@ -32,6 +34,10 @@ import (
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/upstream/roundtripper"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/urlprefix"
 )
+
+// gitwayRouteRegexp matches the requests a Geo secondary sends to the primary
+// even when a local route matches them.
+var gitwayRouteRegexp = regexp.MustCompile(gitway.RoutePattern)
 
 var (
 	// DefaultBackend is the default URL for the backend.
@@ -56,6 +62,7 @@ type upstream struct {
 	geoLocalRoutes        []routeEntry
 	geoProxyCableRoute    routeEntry
 	geoProxyRoute         routeEntry
+	geoAssetsFromPrimary  http.Handler
 	geoProxyPollSleep     func(time.Duration) <-chan time.Time
 	geoPollerDone         chan struct{}
 	accessLogger          *logrus.Logger
@@ -180,7 +187,11 @@ func (u *upstream) configureURLPrefix() {
 func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fixRemoteAddr(r)
 
-	nginx.DisableResponseBuffering(w)
+	if u.NginxResponseBufferingControl {
+		nginx.DisableResponseBuffering(w)
+	} else {
+		w = nginx.StripResponseBufferingHeader(w)
+	}
 
 	// Drop RequestURI == "*" (FIXME: why?)
 	if r.RequestURI == "*" {
@@ -202,7 +213,10 @@ func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cleanedPath := prefix.Strip(URIPath)
+	// URIPath is already clean, so CleanedPath only strips the prefix here.
+	// Routing calls it anyway so routing and handlers that rewrite the path,
+	// such as gitway's, share one definition of the routed path.
+	cleanedPath := prefix.CleanedPath(URIPath)
 
 	route := u.findRoute(cleanedPath, r)
 
@@ -240,6 +254,13 @@ func (u *upstream) findGeoProxyRoute(cleanedPath string, r *http.Request) *route
 
 	if u.geoProxyBackend.String() == "" {
 		return nil
+	}
+
+	// gitway's repository API goes to the primary, where its token was minted.
+	// A clone there looks like a project's to the local git routes, which would
+	// preauth gitway's token against this site's Rails.
+	if gitwayRouteRegexp.MatchString(cleanedPath) {
+		return &u.geoProxyRoute
 	}
 
 	// Some routes are safe to serve from this GitLab instance
@@ -317,6 +338,7 @@ func (u *upstream) updateGeoProxyFieldsFromData(geoProxyData *apipkg.GeoProxyDat
 	u.geoProxyExtraData = geoProxyData.GeoProxyExtraData
 
 	if u.geoProxyBackend.String() == "" {
+		u.geoAssetsFromPrimary = nil
 		return
 	}
 
@@ -333,8 +355,42 @@ func (u *upstream) updateGeoProxyFieldsFromData(geoProxyData *apipkg.GeoProxyDat
 		proxypkg.WithForcedTargetHostHeader(),
 		proxypkg.WithCorrelationID(),
 	)
+	// Asset files fetched from the primary are counted as Geo proxied requests,
+	// so an operator can see on the secondary how often the fallback is used.
+	u.geoAssetsFromPrimary = instrumentGeoProxyRoute(geoProxyUpstream, "", newRoute(`^/assets/`, "geo_assets_from_primary", geoPrimaryBackend))
 	u.geoProxyCableRoute = u.wsRoute(newRoute(`^/-/cable\z`, "geo_action_cable", railsBackend), geoProxyUpstream)
 	u.geoProxyRoute = u.route("", newRoute("", "proxy", geoPrimaryBackend), geoProxyUpstream, withGeoProxy())
+}
+
+// geoPrimaryAssetsFallback returns a handler for asset files that are missing
+// on this Geo secondary's disk. In production it sends GET and HEAD requests
+// to the Geo primary. It uses the bare proxy, not geoProxyRoute, because the
+// asset route already logs, instruments and limits the request. It reads the
+// proxy on every request because callGeoProxyAPI can change it at any time.
+// Development mode keeps the local fallback, so GDK's Rails still compiles
+// assets on demand.
+func (u *upstream) geoPrimaryAssetsFallback(localFallback http.Handler) http.Handler {
+	if u.DevelopmentMode {
+		return localFallback
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			localFallback.ServeHTTP(w, r)
+			return
+		}
+
+		u.mu.RLock()
+		primary := u.geoAssetsFromPrimary
+		u.mu.RUnlock()
+
+		if primary == nil {
+			localFallback.ServeHTTP(w, r)
+			return
+		}
+
+		primary.ServeHTTP(w, r)
+	})
 }
 
 func httpError(w http.ResponseWriter, r *http.Request, err string, code int) {

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe FilterableByTestReports do
+RSpec.describe FilterableByTestReports, feature_category: :requirements_management do
   let(:test_class) do
     Class.new(ApplicationRecord) do
       self.table_name = 'issues'

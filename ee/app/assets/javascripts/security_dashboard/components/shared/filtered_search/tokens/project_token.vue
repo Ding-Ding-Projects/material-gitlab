@@ -9,7 +9,7 @@ import {
   DASHBOARD_TYPE_INSTANCE,
   DASHBOARD_TYPE_ORGANIZATION,
 } from 'ee/security_dashboard/constants';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import groupProjectsQuery from 'ee/security_dashboard/graphql/queries/group_projects.query.graphql';
@@ -24,6 +24,7 @@ const QUERIES = {
 };
 
 export default {
+  name: 'SecurityDashboardProjectToken',
   components: {
     GlFilteredSearchToken,
     SearchSuggestion,
@@ -63,9 +64,6 @@ export default {
   computed: {
     groupNamespace() {
       return this.groupFullPath;
-    },
-    selectedProjects() {
-      return this.projects.filter(({ rawId }) => this.selectedProjectIds.includes(rawId));
     },
     tokenValue() {
       return {
@@ -109,7 +107,9 @@ export default {
         this.projects.sort((p1, p2) => p1.name.localeCompare(p2.name));
       } catch {
         createAlert({
-          message: this.$options.i18n.fetchErrorMessage,
+          message: s__(
+            'SecurityReports|There was an error fetching the projects. Please try again later.',
+          ),
         });
       } finally {
         this.isLoadingProjects = false;
@@ -140,12 +140,6 @@ export default {
         this.fetchProjects();
       }
     }, DEFAULT_DEBOUNCE_AND_THROTTLE_MS),
-  },
-  i18n: {
-    label: __('Project'),
-    fetchErrorMessage: s__(
-      'SecurityReports|There was an error fetching the projects. Please try again later.',
-    ),
   },
 };
 </script>

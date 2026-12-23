@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUserSort'], feature_category: :consumables_cost_management do
+RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUserSort'], feature_category: :usage_visibility do
   specify { expect(described_class.graphql_name).to eq('GitlabSubscriptionUsageUserSort') }
 
   describe 'sort values' do

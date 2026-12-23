@@ -9,7 +9,6 @@ import { without } from 'lodash-es';
 import { s__ } from '~/locale';
 import { getSelectedOptionsText } from '~/lib/utils/listbox_helpers';
 import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { DASHBOARD_TYPE_GROUP, DASHBOARD_TYPE_PROJECT } from 'ee/security_dashboard/constants';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import { ALL_ID as ALL_ACTIVITY_VALUE } from '../constants';
@@ -124,6 +123,7 @@ const isGroupOrProjectDashboard = (dashboardType) => {
 };
 
 export default {
+  name: 'SecurityDashboardActivityToken',
   defaultValues: () => [ITEMS.STILL_DETECTED.value],
   transformFilters: (filters, { dashboardType }) => {
     const showAiFpFilter = window.gon?.abilities?.accessAdvancedVulnerabilityManagement;
@@ -181,7 +181,7 @@ export default {
     GlDropdownSectionHeader,
     SearchSuggestion,
   },
-  mixins: [glAbilitiesMixin(), glFeatureFlagsMixin(), glListenersMixin],
+  mixins: [glAbilitiesMixin(), glListenersMixin],
   inject: ['dashboardType', 'duoAgentPlatformAvailable'],
   props: {
     config: {
@@ -225,7 +225,7 @@ export default {
       return getSelectedOptionsText({
         options: Object.values(ITEMS),
         selected: this.selectedActivities,
-        placeholder: this.$options.i18n.allItemsText,
+        placeholder: s__('SecurityReports|All activity'),
         maxOptionsShown: 2,
       });
     },
@@ -323,10 +323,6 @@ export default {
     isActivitySelected(name) {
       return this.selectedActivities.includes(name);
     },
-  },
-  i18n: {
-    label: s__('SecurityReports|Activity'),
-    allItemsText: s__('SecurityReports|All activity'),
   },
 };
 </script>

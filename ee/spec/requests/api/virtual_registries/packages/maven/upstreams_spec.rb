@@ -21,7 +21,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Upstreams, :aggregate_fa
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to contain_exactly(
-          upstream.as_json.merge('upstream_type' => 'remote'),
+          upstream.as_json(methods: [:username]).merge('upstream_type' => 'remote'),
           local_upstream.as_json.merge('upstream_type' => 'local')
         )
       end
@@ -49,7 +49,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Upstreams, :aggregate_fa
           api_request
 
           expect(json_response).to contain_exactly(
-            upstream2.as_json.merge('upstream_type' => 'remote'),
+            upstream2.as_json(methods: [:username]).merge('upstream_type' => 'remote'),
             local_upstream2.as_json.merge('upstream_type' => 'local')
           )
         end
@@ -60,7 +60,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Upstreams, :aggregate_fa
           it 'returns empty array' do
             api_request
 
-            expect(Gitlab::Json.parse(response.body)).to be_empty
+            expect(::Gitlab::Json::SafeParser.parse(response.body)).to be_empty
           end
         end
       end
@@ -85,7 +85,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Upstreams, :aggregate_fa
           expect(response).to have_gitlab_http_status(:ok)
           # With equal updated_at, the [updated_at, upstream_type, id] sort (reversed)
           # decides the order: the remote upstream comes before the local one.
-          expect(json_response.map { |u| u['upstream_type'] }).to eq(%w[remote local])
+          expect(json_response.pluck('upstream_type')).to eq(%w[remote local])
         end
       end
 
@@ -254,7 +254,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Upstreams, :aggregate_fa
     let(:registry_id) { registry.id }
     let(:url) { "/virtual_registries/packages/maven/registries/#{registry_id}/upstreams" }
     let(:remote_as_json) do
-      upstream.as_json.merge(
+      upstream.as_json(methods: [:username]).merge(
         upstream_type: 'remote',
         registry_upstream: upstream.registry_upstreams.take.slice(:id, :registry_id, :position, :local_upstream_id)
       ).as_json
@@ -347,8 +347,10 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Upstreams, :aggregate_fa
     let(:registry_id) { registry.id }
     let(:url) { "/virtual_registries/packages/maven/registries/#{registry_id}/upstreams" }
     let(:params) { { url: 'http://example.com', name: 'foo', username: 'user', password: 'test' } }
+    # `username` is encrypted, so `as_json` omits it, but the entity exposes it
+    # for remote upstreams. The local expectation below does not need it.
     let(:upstream_as_json) do
-      upstream_model.last.as_json.merge(
+      upstream_model.last.as_json(methods: [:username]).merge(
         registry_upstream: upstream_model.last.registry_upstreams.take.slice(
           :id, :registry_id, :position, :local_upstream_id
         )
@@ -641,7 +643,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Upstreams, :aggregate_fa
   describe 'GET /api/v4/virtual_registries/packages/maven/upstreams/:id' do
     let(:url) { "/virtual_registries/packages/maven/upstreams/#{upstream.id}" }
     let(:upstream_as_json) do
-      upstream.as_json.merge(
+      upstream.as_json(methods: [:username]).merge(
         registry_upstreams: upstream.registry_upstreams.map do |e|
           e.slice(:id, :registry_id, :position, :local_upstream_id)
         end

@@ -67,6 +67,16 @@ export default {
       required: false,
       default: undefined,
     },
+    hideUsername: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    singleLine: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
     authorId() {
@@ -105,7 +115,10 @@ export default {
 </script>
 
 <template>
-  <div class="gl-flex gl-min-w-0 gl-flex-wrap gl-items-center gl-gap-3">
+  <div
+    class="gl-flex gl-min-w-0 gl-flex-wrap gl-items-center gl-gap-3"
+    :class="{ '!gl-flex-nowrap': singleLine }"
+  >
     <template v-if="author">
       <span v-if="showAvatar" class="gl-flex">
         <gl-avatar-link
@@ -120,13 +133,17 @@ export default {
             :alt="author.name"
             :size="24"
           />
-          <slot name="avatar-badge"></slot>
+          <slot name="avatar-badge" />
         </gl-avatar-link>
       </span>
-      <note-author :author="author" />
+      <note-author :author="author" :show-username="!hideUsername" :truncate="singleLine" />
     </template>
     <span v-else>{{ __('A deleted user') }}</span>
-    <span class="gl-flex gl-flex-wrap gl-items-center gl-gap-1 gl-text-subtle">
+    <span
+      class="js-note-headline-meta gl-flex gl-flex-wrap gl-items-center gl-gap-1 gl-text-subtle"
+      :class="{ 'gl-flex-1 !gl-flex-nowrap gl-truncate': singleLine }"
+    >
+      <slot />
       <template v-if="createdAt">
         <span></span>
         <time-ago-tooltip
@@ -138,11 +155,11 @@ export default {
         />
         <time-ago-tooltip v-else :time="createdAt" tooltip-placement="bottom" />
       </template>
-      <slot name="badge"></slot>
+      <slot name="badge" />
       <imported-badge v-if="isImported" />
       <gl-badge
         v-if="isInternalNote"
-        v-gl-tooltip:tooltipcontainer.bottom
+        v-gl-tooltip.bottom
         data-testid="internal-note-indicator"
         variant="warning"
         class="gl-ml-2"
@@ -150,7 +167,7 @@ export default {
       >
         {{ __('Internal note') }}
       </gl-badge>
-      <slot name="extra-controls"></slot>
+      <slot name="extra-controls" />
       <gl-loading-icon
         v-if="isUpdating"
         size="sm"

@@ -96,6 +96,10 @@ class ApprovalWrappedRule
     !any_approver? && approvals_required > approvers.size
   end
 
+  def invalid_fail_open?
+    invalid_rule? && fail_open?
+  end
+
   def allow_merge_when_invalid?
     return true if fail_open?
 
@@ -130,7 +134,7 @@ class ApprovalWrappedRule
   # requests (in case only one approval is needed).
   def approvals_left
     strong_memoize(:approvals_left) do
-      next 0 if invalid_rule? && fail_open?
+      next 0 if invalid_fail_open?
 
       approvals_left_count = approvals_required - approved_approvers.size
 
@@ -184,6 +188,26 @@ class ApprovalWrappedRule
     @approval_rule.user_defined?
   end
 
+  # Explains why the rule blocks the merge request. Only supported for the
+  # Coverage-Check rule, and only while the `coverage_minimum_threshold`
+  # feature flag is enabled.
+  #
+  # @return [Gitlab::Ci::CoverageApprovalCheck::Result, nil] nil when the rule does not block
+  def blockage_reason
+    return unless report_approver? && report_type == 'code_coverage'
+    return unless Feature.enabled?(:coverage_minimum_threshold, project)
+    return if approved?
+
+    result = ::Gitlab::Ci::CoverageApprovalCheck.check(
+      merge_request: merge_request,
+      pipeline: merge_request.head_pipeline,
+      threshold: approval_rule.coverage_minimum_threshold
+    )
+
+    result if result.required?
+  end
+  strong_memoize_attr :blockage_reason
+
   private
 
   def approval_rule_dismissed?
@@ -197,14 +221,10 @@ class ApprovalWrappedRule
 
   # There can only be one scan_result_policy_violation for each rule and merge request.
   def policy_violation
-    if Feature.enabled?(:deprecate_scan_result_policies, project)
-      approval_policy_rule_id = approval_rule.approval_policy_rule_id
-      return unless approval_policy_rule_id
+    approval_policy_rule_id = approval_rule.approval_policy_rule_id
+    return unless approval_policy_rule_id
 
-      merge_request.scan_result_policy_violations.find_by(approval_policy_rule_id: approval_policy_rule_id)
-    else
-      approval_rule.scan_result_policy_violations.for_merge_request(merge_request).first
-    end
+    merge_request.scan_result_policy_violations.find_by(approval_policy_rule_id: approval_policy_rule_id)
   end
   strong_memoize_attr :policy_violation
 
@@ -218,14 +238,28 @@ class ApprovalWrappedRule
   end
 
   def filter_approvers(approvers)
-    prevents_author_approval = approval_rule.prevents_author_approval?
-    prevents_committer_approval = approval_rule.prevents_committer_approval?
+    prevents_author_approval = prevents_author_approval?
+    prevents_committer_approval = prevents_committer_approval?
 
     return approvers unless prevents_author_approval || prevents_committer_approval
 
     approvers = filter_author_for_rule(approvers) if prevents_author_approval
     approvers = filter_committers_for_rule(approvers) if prevents_committer_approval
     approvers
+  end
+
+  # Policy rules apply only their own policy's approval settings. Other rules (for example
+  # code owner rules) must apply the settings of every enforced policy the merge request violates.
+  def prevents_author_approval?
+    return approval_rule.prevents_author_approval? if approval_rule.approval_policy_source
+
+    !merge_request.merge_requests_author_approval?
+  end
+
+  def prevents_committer_approval?
+    return approval_rule.prevents_committer_approval? if approval_rule.approval_policy_source
+
+    merge_request.merge_requests_disable_committers_approval?
   end
 
   # Excludes the author if 'author-approval' is explicitly disabled on instance,
@@ -252,14 +286,6 @@ class ApprovalWrappedRule
   end
 
   def overall_approver_ids
-    strong_memoize(:overall_approver_ids) do
-      current_approvals = merge_request.approvals
-
-      if current_approvals.is_a?(ActiveRecord::Relation) && !current_approvals.loaded?
-        current_approvals.distinct.pluck(:user_id).to_set
-      else
-        current_approvals.map(&:user_id).to_set
-      end
-    end
+    merge_request.approval_state.overall_approver_ids
   end
 end

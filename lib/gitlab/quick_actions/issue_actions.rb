@@ -18,16 +18,16 @@ module Gitlab
         # Issue only quick actions definition
         desc { _('Set due date') }
         explanation do |due_date|
-          _("Sets the due date to %{due_date}.") % { due_date: due_date.strftime('%b %-d, %Y') } if due_date
+          format(_("Sets the due date to %{due_date}."), due_date: due_date.strftime('%b %-d, %Y')) if due_date
         end
         execution_message do |due_date|
-          _("Set the due date to %{due_date}.") % { due_date: due_date.strftime('%b %-d, %Y') } if due_date
+          format(_("Set the due date to %{due_date}."), due_date: due_date.strftime('%b %-d, %Y')) if due_date
         end
         params '<in 2 days | this Friday | December 31st>'
         types Issue
         condition do
           quick_action_target.respond_to?(:due_date) &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         parse_params do |due_date_param|
           Chronic.parse(due_date_param).try(:to_date)
@@ -48,7 +48,7 @@ module Gitlab
           quick_action_target.persisted? &&
             quick_action_target.respond_to?(:due_date) &&
             quick_action_target.due_date? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         command :remove_due_date do
           @updates[:due_date] = nil
@@ -57,12 +57,12 @@ module Gitlab
         desc { _('Move issue from one column of the board to another') }
         explanation do |target_list_name|
           label = find_label_references(target_list_name).first
-          _("Moves issue to %{label} column in the board.") % { label: label } if label
+          format(_("Moves issue to %{label} column in the board."), label: label) if label
         end
         params '~"Target column"'
         types Issue
         condition do
-          current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target) &&
+          Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target) &&
             quick_action_target.project&.boards&.count == 1
         end
         command :board_move do |target_list_name|
@@ -80,7 +80,7 @@ module Gitlab
               quick_action_target.labels.on_project_boards(quick_action_target.project_id).id_not_in(label_id).pluck(:id) # rubocop: disable CodeReuse/ActiveRecord
             @updates[:add_label_ids] = [label_id]
 
-            message = _("Moved issue to %{label} column in the board.") % { label: labels_to_reference(labels).first }
+            message = format(_("Moved issue to %{label} column in the board."), label: labels_to_reference(labels).first)
           end
 
           @execution_message[:board_move] = message
@@ -96,7 +96,7 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.to_ability_name}_metadata", quick_action_target)
         end
         parse_params do |duplicate_param|
           extract_references(duplicate_param, :issue).first ||
@@ -132,7 +132,7 @@ module Gitlab
         types Issue, WorkItem
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"clone_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"clone_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         command :clone do |params = ''|
           remaining, target_type_name = extract_target_type_token!(params.to_s)
@@ -151,7 +151,7 @@ module Gitlab
           message =
             if target_container.nil?
               _("Unable to clone. Target project or group doesn't exist or doesn't support this item type.")
-            elsif !current_user.can?(:admin_issue, target_container)
+            elsif !Ability.allowed?(current_user, :admin_issue, target_container)
               _("Unable to clone. Insufficient permissions.")
             else
               target_type, type_error = resolve_target_work_item_type(target_container, target_type_name, action: 'clone')
@@ -162,7 +162,7 @@ module Gitlab
                 @updates[:target_clone_container] = target_container
                 @updates[:clone_with_notes] = with_notes
                 @updates[:target_work_item_type_id] = target_type.id if target_type
-                _("Cloned this item to %{path_to_group_or_project}.") % { path_to_group_or_project: target_container_path || target_container.full_path }
+                format(_("Cloned this item to %{path_to_group_or_project}."), path_to_group_or_project: target_container_path || target_container.full_path)
               end
             end
 
@@ -190,7 +190,7 @@ module Gitlab
         types Issue, WorkItem
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"move_#{quick_action_target.to_ability_name}", quick_action_target)
+            Ability.allowed?(current_user, :"move_#{quick_action_target.to_ability_name}", quick_action_target)
         end
         command :move do |params = ''|
           remaining, target_type_name = extract_target_type_token!(params.to_s)
@@ -207,7 +207,7 @@ module Gitlab
           message =
             if target_container.nil?
               _("Unable to move. Target project or group doesn't exist or doesn't support this item type.")
-            elsif !current_user.can?(:admin_issue, target_container)
+            elsif !Ability.allowed?(current_user, :admin_issue, target_container)
               _("Unable to move. Insufficient permissions.")
             else
               target_type, type_error = resolve_target_work_item_type(target_container, target_type_name, action: 'move')
@@ -217,7 +217,7 @@ module Gitlab
               else
                 @updates[:target_container] = target_container
                 @updates[:target_work_item_type_id] = target_type.id if target_type
-                _("Moved this item to %{path_to_container}.") % { path_to_container: target_container_path }
+                format(_("Moved this item to %{path_to_container}."), path_to_container: target_container_path)
               end
             end
 
@@ -227,14 +227,14 @@ module Gitlab
         desc { _('Create a merge request') }
         explanation do |branch_name = nil|
           if branch_name
-            _("Creates branch '%{branch_name}' and a merge request to resolve this issue.") % { branch_name: branch_name }
+            format(_("Creates branch '%{branch_name}' and a merge request to resolve this issue."), branch_name: branch_name)
           else
             _('Creates a branch and a merge request to resolve this issue.')
           end
         end
         execution_message do |branch_name = nil|
           if branch_name
-            _("Created branch '%{branch_name}' and a merge request to resolve this issue.") % { branch_name: branch_name }
+            format(_("Created branch '%{branch_name}' and a merge request to resolve this issue."), branch_name: branch_name)
           else
             _('Created a branch and a merge request to resolve this issue.')
           end
@@ -242,7 +242,7 @@ module Gitlab
         params "<branch name>"
         types Issue
         condition do
-          current_user.can?(:create_merge_request_in, project) && current_user.can?(:push_code, project)
+          Ability.allowed?(current_user, :create_merge_request_in, project) && Ability.allowed?(current_user, :push_code, project)
         end
         command :create_merge_request do |branch_name = nil|
           @updates[:create_merge_request] = {
@@ -290,8 +290,9 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
-            quick_action_target.resource_parent.is_a?(Project)
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
+            quick_action_target.resource_parent.is_a?(Project) &&
+            ::ServiceDesk.enabled?(quick_action_target.resource_parent)
         end
         command :add_email do |emails = ""|
           response = ::IssueEmailParticipants::CreateService.new(
@@ -309,7 +310,7 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.persisted? &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
             quick_action_target.issue_email_participants.any?
         end
         command :remove_email do |emails = ""|
@@ -329,7 +330,7 @@ module Gitlab
         condition do
           quick_action_target.persisted? &&
             ServiceDesk.enabled?(quick_action_target.resource_parent) &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target) &&
             !quick_action_target.work_item_type&.service_desk?
         end
         command :convert_to_ticket do |email = ""|
@@ -344,13 +345,13 @@ module Gitlab
 
         desc { _('Promote issue to incident') }
         explanation { _('Promotes issue to incident') }
-        execution_message { _('Issue has been promoted to incident') }
         types Issue
         condition do
           !quick_action_target.work_item_type&.incident? &&
-            current_user.can?(:"set_#{quick_action_target.issue_type}_metadata", quick_action_target)
+            Ability.allowed?(current_user, :"set_#{quick_action_target.issue_type}_metadata", quick_action_target)
         end
         command :promote_to_incident do
+          @execution_message[:promote_to_incident] = success_msg[:promote_to_incident]
           @updates[:work_item_type] =
             ::WorkItems::TypesFramework::Provider.new(quick_action_target.namespace).find_by_base_type(:incident)
         end
@@ -360,7 +361,7 @@ module Gitlab
         params '[contact:contact@example.com] [contact:person@example.org]'
         types Issue
         condition do
-          current_user.can?(:set_issue_crm_contacts, quick_action_target) &&
+          Ability.allowed?(current_user, :set_issue_crm_contacts, quick_action_target) &&
             CustomerRelations::Contact.exists_for_group?(quick_action_target.resource_parent.crm_group)
         end
         execution_message do
@@ -376,7 +377,7 @@ module Gitlab
         params '[contact:contact@example.com] [contact:person@example.org]'
         types Issue
         condition do
-          current_user.can?(:set_issue_crm_contacts, quick_action_target) &&
+          Ability.allowed?(current_user, :set_issue_crm_contacts, quick_action_target) &&
             quick_action_target.customer_relations_contacts.exists?
         end
         execution_message do
@@ -393,7 +394,7 @@ module Gitlab
         types Issue
         condition do
           quick_action_target.work_item_type&.incident? &&
-            current_user.can?(:admin_incident_management_timeline_event, quick_action_target)
+            Ability.allowed?(current_user, :create_timeline_event, quick_action_target)
         end
         parse_params do |event_params|
           Gitlab::QuickActions::TimelineTextAndDateTimeSeparator.new(event_params).execute
@@ -425,54 +426,38 @@ module Gitlab
       def mark_as_duplicate_message(canonical_item, for_explain)
         canonical_item_url = Gitlab::UrlBuilder.build(canonical_item)
         if for_explain
-          _("Closes this %{work_item_type}. Marks as related to, and a duplicate of, %{duplicate_param}.") % {
-            work_item_type: quick_action_target.work_item_type.name, duplicate_param: canonical_item_url
-          }
+          format(_("Closes this %{work_item_type}. Marks as related to, and a duplicate of, %{duplicate_param}."), work_item_type: quick_action_target.work_item_type.name, duplicate_param: canonical_item_url)
         else
-          _("Closed this %{work_item_type}. Marked as related to, and a duplicate of, %{duplicate_param}.") % {
-            work_item_type: quick_action_target.work_item_type.name, duplicate_param: canonical_item_url
-          }
+          format(_("Closed this %{work_item_type}. Marked as related to, and a duplicate of, %{duplicate_param}."), work_item_type: quick_action_target.work_item_type.name, duplicate_param: canonical_item_url)
         end
       end
 
       def can_mark_as_duplicate?(canonical_item)
-        current_user.can?("update_#{quick_action_target.to_ability_name}", quick_action_target) &&
-          current_user.can?(:create_note, canonical_item)
+        Ability.allowed?(current_user, "update_#{quick_action_target.to_ability_name}", quick_action_target) &&
+          Ability.allowed?(current_user, :create_note, canonical_item)
       end
 
       def insufficient_permission_message(for_explain)
         if for_explain
-          _('Cannot mark this %{work_item_type} as duplicate due to insufficient permissions.') % {
-            work_item_type: quick_action_target.work_item_type.name
-          }
+          format(_('Cannot mark this %{work_item_type} as duplicate due to insufficient permissions.'), work_item_type: quick_action_target.work_item_type.name)
         else
-          _('Failed to mark this %{work_item_type} as duplicate due to insufficient permissions.') % {
-            work_item_type: quick_action_target.work_item_type.name
-          }
+          format(_('Failed to mark this %{work_item_type} as duplicate due to insufficient permissions.'), work_item_type: quick_action_target.work_item_type.name)
         end
       end
 
       def same_item_message(for_explain)
         if for_explain
-          _('Cannot mark the %{work_item_type} as duplicate of itself.') % {
-            work_item_type: quick_action_target.work_item_type.name
-          }
+          format(_('Cannot mark the %{work_item_type} as duplicate of itself.'), work_item_type: quick_action_target.work_item_type.name)
         else
-          _('Failed to mark the %{work_item_type} as duplicate of itself.') % {
-            work_item_type: quick_action_target.work_item_type.name
-          }
+          format(_('Failed to mark the %{work_item_type} as duplicate of itself.'), work_item_type: quick_action_target.work_item_type.name)
         end
       end
 
       def item_not_found_message(for_explain)
         if for_explain
-          _('Cannot mark this %{work_item_type} as a duplicate because referenced item was not found.') % {
-            work_item_type: quick_action_target.work_item_type.name
-          }
+          format(_('Cannot mark this %{work_item_type} as a duplicate because referenced item was not found.'), work_item_type: quick_action_target.work_item_type.name)
         else
-          _('Failed to mark this %{work_item_type} as a duplicate because referenced item was not found.') % {
-            work_item_type: quick_action_target.work_item_type.name
-          }
+          format(_('Failed to mark this %{work_item_type} as a duplicate because referenced item was not found.'), work_item_type: quick_action_target.work_item_type.name)
         end
       end
 

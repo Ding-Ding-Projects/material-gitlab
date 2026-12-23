@@ -2,15 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe 'layouts/header/_ee_subscribable_banner' do
+RSpec.describe 'layouts/header/_ee_subscribable_banner', feature_category: :consumables_cost_management do
   let(:group) { build(:group) }
   let(:project_namespace) { build(:group) }
   let(:project) { build(:project, namespace: project_namespace) }
-  let(:message) { double(:message) }
+  let(:message) { 'Your subscription is about to expire.' }
+  let(:audience) { nil }
 
   before do
-    allow(view).to receive(:gitlab_subscription_or_license).and_return(license)
-    allow(view).to receive(:gitlab_subscription_message_or_license_message).and_return(message)
+    allow(view).to receive_messages(
+      gitlab_subscription_or_license: license,
+      gitlab_subscription_message_or_license_message: message,
+      gitlab_subscription_audience_or_license_audience: audience
+    )
   end
 
   shared_examples 'displays the correct link' do
@@ -71,6 +75,30 @@ RSpec.describe 'layouts/header/_ee_subscribable_banner' do
 
     it_behaves_like 'displays the correct link' do
       let(:namespace) { project.namespace }
+    end
+  end
+
+  describe 'audience line' do
+    let(:license) { build(:gitlab_license, expires_at: Date.current + 1.week) }
+    let(:message) { '<p>Your subscription will expire soon.</p>'.html_safe }
+
+    before do
+      assign(:group, group)
+      render
+    end
+
+    context 'with an audience line' do
+      let(:audience) { '<p>Only administrators can see this message.</p>'.html_safe }
+
+      it 'shows the audience line as the last line of the banner body' do
+        expect(rendered).to have_css('.gl-alert-body p:last-child', text: 'Only administrators can see this message.')
+      end
+    end
+
+    context 'without an audience line' do
+      it 'shows only the message in the banner body' do
+        expect(rendered).to have_css('.gl-alert-body p', count: 1)
+      end
     end
   end
 end

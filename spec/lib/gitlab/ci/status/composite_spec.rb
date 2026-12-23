@@ -6,11 +6,11 @@ RSpec.describe Gitlab::Ci::Status::Composite, feature_category: :continuous_inte
   let_it_be(:pipeline) { create(:ci_pipeline) }
 
   before_all do
-    @statuses = Ci::HasStatus::STATUSES_ENUM.to_h do |status, idx|
+    @statuses = Ci::HasStatus::STATUSES_ENUM.to_h do |status, _idx|
       [status, create(:ci_build, pipeline: pipeline, status: status, importing: true)]
     end
 
-    @statuses_with_allow_failure = Ci::HasStatus::STATUSES_ENUM.to_h do |status, idx|
+    @statuses_with_allow_failure = Ci::HasStatus::STATUSES_ENUM.to_h do |status, _idx|
       [status, create(:ci_build, pipeline: pipeline, status: status, allow_failure: true, importing: true)]
     end
   end

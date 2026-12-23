@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Sidebars::Projects::Menus::RepositoryMenu, feature_category: :source_code_management do
-  let_it_be_with_reload(:project) { create(:project, :small_repo) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a real Gitaly repository and persisted settings
 
   let(:user) { project.first_owner }
   let(:is_super_sidebar) { false }
@@ -12,21 +12,21 @@ RSpec.describe Sidebars::Projects::Menus::RepositoryMenu, feature_category: :sou
       is_super_sidebar: is_super_sidebar)
   end
 
-  subject { described_class.new(context) }
+  subject(:menu) { described_class.new(context) }
 
   describe '#render?' do
     context 'when project repository is empty' do
       it 'returns false' do
         allow(project).to receive(:empty_repo?).and_return(true)
 
-        expect(subject.render?).to eq false
+        expect(menu.render?).to be false
       end
     end
 
     context 'when project repository is not empty' do
       context 'when user can download code' do
         it 'returns true' do
-          expect(subject.render?).to eq true
+          expect(menu.render?).to be true
         end
       end
 
@@ -34,7 +34,7 @@ RSpec.describe Sidebars::Projects::Menus::RepositoryMenu, feature_category: :sou
         let(:user) { nil }
 
         it 'returns false' do
-          expect(subject.render?).to eq false
+          expect(menu.render?).to be false
         end
       end
     end
@@ -134,6 +134,33 @@ RSpec.describe Sidebars::Projects::Menus::RepositoryMenu, feature_category: :sou
             let(:route) { "/#{project.full_path}/-/graphs/#{ref}" }
           end
         end
+
+        context 'when analytics is set to project members only' do
+          subject { described_class.new(context).renderable_items.find { |e| e.item_id == item_id } }
+
+          before do
+            # A public project keeps the Repository menu visible to non-members,
+            # so these examples exercise the analytics permission check.
+            project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+            project.project_feature.update!(analytics_access_level: ProjectFeature::PRIVATE)
+          end
+
+          context 'when user is a project member' do
+            it { is_expected.not_to be_nil }
+          end
+
+          context 'when user is a signed-in non-member' do
+            let(:user) { build_stubbed(:user) }
+
+            it { is_expected.to be_nil }
+          end
+
+          context 'when user is anonymous' do
+            let(:user) { nil }
+
+            it { is_expected.to be_nil }
+          end
+        end
       end
 
       describe 'Network' do
@@ -156,11 +183,11 @@ RSpec.describe Sidebars::Projects::Menus::RepositoryMenu, feature_category: :sou
     end
 
     it 'gives every item a description and a unique library_icon', :aggregate_failures do
-      items = subject.renderable_items
+      items = menu.renderable_items
       serialized = items.map(&:serialize_for_super_sidebar)
 
       expect(serialized).to all(include(:description, :library_icon))
-      icons = serialized.map { |item| item[:library_icon] }
+      icons = serialized.pluck(:library_icon)
       expect(icons).to match_array(icons.uniq)
     end
   end

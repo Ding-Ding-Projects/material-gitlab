@@ -110,38 +110,49 @@ describe('boards sidebar remove issue', () => {
     });
   });
 
-  it('emits open when edit button is clicked and edit is initailized to false', async () => {
-    createComponent({ canUpdate: true });
+  describe('when edit button is clicked and edit is initialized to false', () => {
+    beforeEach(async () => {
+      createComponent({ canUpdate: true });
+      findEditButton().vm.$emit('click');
+      await nextTick();
+    });
 
-    findEditButton().vm.$emit('click');
-
-    await nextTick();
-
-    expect(wrapper.emitted().open).toHaveLength(1);
+    it('emits open', () => {
+      expect(wrapper.emitted().open).toHaveLength(1);
+    });
   });
 
-  it('does not emits events when collapsing with false `emitEvent`', async () => {
-    createComponent({ canUpdate: true });
+  describe('when collapsing with false `emitEvent`', () => {
+    beforeEach(async () => {
+      createComponent({ canUpdate: true });
+      findEditButton().vm.$emit('click');
+      await nextTick();
+      wrapper.vm.collapse({ emitEvent: false });
+    });
 
-    findEditButton().vm.$emit('click');
-
-    await nextTick();
-
-    wrapper.vm.collapse({ emitEvent: false });
-
-    expect(wrapper.emitted().close).toBeUndefined();
+    it('does not emit events', () => {
+      expect(wrapper.emitted().close).toBeUndefined();
+    });
   });
 
-  it('renders `Edit` test when passed `isDirty` prop is false', () => {
-    createComponent({ props: { isDirty: false }, canUpdate: true });
+  describe('when passed `isDirty` prop is false', () => {
+    beforeEach(() => {
+      createComponent({ props: { isDirty: false }, canUpdate: true });
+    });
 
-    expect(findEditButton().text()).toBe('Edit');
+    it('renders `Edit` text', () => {
+      expect(findEditButton().text()).toBe('Edit');
+    });
   });
 
-  it('renders `Apply` test when passed `isDirty` prop is true', () => {
-    createComponent({ props: { isDirty: true }, canUpdate: true });
+  describe('when passed `isDirty` prop is true', () => {
+    beforeEach(() => {
+      createComponent({ props: { isDirty: true }, canUpdate: true });
+    });
 
-    expect(findEditButton().text()).toBe('Apply');
+    it('renders `Apply` text', () => {
+      expect(findEditButton().text()).toBe('Apply');
+    });
   });
 
   describe('when initial loading is true', () => {

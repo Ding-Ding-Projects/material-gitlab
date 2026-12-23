@@ -4,7 +4,10 @@ module Types
   module Ci
     class ConfigVariableType < BaseObject # rubocop:disable Graphql/AuthorizeTypes
       graphql_name 'CiConfigVariable'
+      feature_category :pipeline_composition
       description 'CI/CD config variables.'
+
+      authorize_granular_token parent_authorizes: :create_pipeline
 
       field :key, GraphQL::Types::String,
         null: true,

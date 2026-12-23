@@ -4,18 +4,18 @@ require 'spec_helper'
 
 RSpec.describe GitlabSchema.types['InstanceSecurityDashboard'], feature_category: :vulnerability_management do
   let_it_be(:project) { create(:project) }
-  let(:result) { GitlabSchema.execute(query, context: { current_user: current_user }).as_json }
   let_it_be(:other_project) { create(:project) }
-  let_it_be(:user) { create(:user, security_dashboard_projects: [project]) }
+  let_it_be(:user) do
+    create(:user, developer_of: [project, other_project], security_dashboard_projects: [project])
+  end
+
+  let(:result) { GitlabSchema.execute(query, context: { current_user: current_user }).as_json }
 
   let(:fields) do
     %i[projects vulnerability_scanners vulnerability_severities_count vulnerability_grades cluster_agents]
   end
 
   before do
-    project.add_developer(user)
-    other_project.add_developer(user)
-
     stub_licensed_features(security_dashboard: true)
   end
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Graphql::Representation::TreeEntry do
+RSpec.describe Gitlab::Graphql::Representation::TreeEntry, feature_category: :source_code_management do
   let_it_be(:project) { create(:project, :small_repo) }
   let(:repository) { project.repository }
 

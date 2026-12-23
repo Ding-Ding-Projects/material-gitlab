@@ -10,6 +10,8 @@ module Ci
         validate_target_exists!(target)
         validate_permissions!(target)
 
+        return remove_self_link if reset_self_link_to_default?(target, default_permissions, policies)
+
         link = link_for(target)
 
         return error_link_not_found unless link
@@ -36,6 +38,21 @@ module Ci
         return unless target == project
 
         build_scope_for_self_target
+      end
+
+      def reset_self_link_to_default?(target, default_permissions, policies)
+        target == project && default_permissions == true && policies.blank? &&
+          !::Ci::JobToken::Allowlist.new(project).includes_fine_grained_group?(project)
+      end
+
+      def remove_self_link
+        link = find_link_using_source_and_target(project)
+
+        if link.nil? || link.destroy
+          ServiceResponse.success(payload: nil)
+        else
+          error_updating(link)
+        end
       end
 
       def error_target_not_found

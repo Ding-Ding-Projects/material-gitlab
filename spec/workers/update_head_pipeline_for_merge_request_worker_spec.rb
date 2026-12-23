@@ -4,16 +4,18 @@ require 'spec_helper'
 
 RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :continuous_integration do
   describe '#perform' do
+    subject(:worker) { described_class.new }
+
     let_it_be(:user) { create(:user) }
     let_it_be(:project) { create(:project, :repository) }
     let_it_be(:merge_request) { create(:merge_request, source_project: project) }
     let_it_be(:latest_sha) { 'b83d6e391c22777fca1ed3012fce84f633d7fed0' }
 
     context 'when pipeline exists for the source project and branch' do
-      let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project, ref: merge_request.source_branch, sha: latest_sha) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: merge_request.source_branch, sha: latest_sha) }
 
       it 'updates the head_pipeline_id of the merge_request' do
-        expect { subject.perform(merge_request.id) }
+        expect { worker.perform(merge_request.id) }
           .to change { merge_request.reload.head_pipeline_id }.from(nil).to(pipeline.id)
       end
 
@@ -21,7 +23,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
         let(:job_args) { merge_request.id }
 
         it 'sets the pipeline as the head pipeline when run multiple times' do
-          subject
+          perform_idempotent_work
 
           expect(merge_request.reload.head_pipeline_id).to eq(pipeline.id)
         end
@@ -33,7 +35,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
         end
 
         it 'does not update head pipeline' do
-          expect { subject.perform(merge_request.id) }
+          expect { worker.perform(merge_request.id) }
             .not_to change { merge_request.reload.head_pipeline_id }
         end
 
@@ -41,7 +43,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
           let(:job_args) { merge_request.id }
 
           it 'does not update the head_pipeline_id when run multiple times' do
-            expect { subject }
+            expect { perform_idempotent_work }
               .not_to change { merge_request.reload.head_pipeline_id }
           end
         end
@@ -50,7 +52,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
 
     context 'when pipeline does not exist for the source project and branch' do
       it 'does not update the head_pipeline_id of the merge_request' do
-        expect { subject.perform(merge_request.id) }
+        expect { worker.perform(merge_request.id) }
           .not_to change { merge_request.reload.head_pipeline_id }
       end
 
@@ -58,7 +60,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
         let(:job_args) { merge_request.id }
 
         it 'does not update the head_pipeline_id when run multiple times' do
-          expect { subject }
+          expect { perform_idempotent_work }
             .not_to change { merge_request.reload.head_pipeline_id }
         end
       end
@@ -76,7 +78,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
       end
 
       it 'sets the merge request pipeline as the head pipeline' do
-        expect { subject.perform(merge_request.id) }
+        expect { worker.perform(merge_request.id) }
           .to change { merge_request.reload.head_pipeline_id }
           .from(nil).to(merge_request_pipeline.id)
       end
@@ -85,7 +87,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
         let(:job_args) { merge_request.id }
 
         it 'sets the merge request pipeline as the head pipeline when run multiple times' do
-          subject
+          perform_idempotent_work
 
           expect(merge_request.reload.head_pipeline_id).to eq(merge_request_pipeline.id)
         end
@@ -97,7 +99,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
         end
 
         it 'prioritizes the merge request pipeline as the head pipeline' do
-          expect { subject.perform(merge_request.id) }
+          expect { worker.perform(merge_request.id) }
             .to change { merge_request.reload.head_pipeline_id }
             .from(nil).to(merge_request_pipeline.id)
         end
@@ -106,7 +108,7 @@ RSpec.describe UpdateHeadPipelineForMergeRequestWorker, feature_category: :conti
           let(:job_args) { merge_request.id }
 
           it 'sets the merge request pipeline as the head pipeline when run multiple times' do
-            subject
+            perform_idempotent_work
 
             expect(merge_request.reload.head_pipeline_id).to eq(merge_request_pipeline.id)
           end

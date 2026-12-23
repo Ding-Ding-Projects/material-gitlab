@@ -9,7 +9,7 @@ module Users
 
       def_delegators :new, :bot_avatar, :ghost, :support_bot, :alert_bot,
         :security_bot, :automation_bot,
-        :duo_code_review_bot, :admin_bot
+        :duo_code_review_bot, :admin_bot, :orbit_bot
 
       def in_organization(organization)
         new(organization: organization)
@@ -116,6 +116,18 @@ module Users
       end
     end
 
+    def orbit_bot
+      email_pattern = "gitlab-orbit%s@#{Settings.gitlab.host}"
+
+      unique_internal(User.with_user_types(:orbit_bot), 'GitLab-Orbit', email_pattern) do |u|
+        u.bio = 'GitLab Orbit bot for GitLab Orbit notifications'
+        u.name = 'GitLab Orbit'
+        u.avatar = bot_avatar(image: 'orbit-bot.png')
+        u.confirmed_at = Time.zone.now
+        u.private_profile = true
+      end
+    end
+
     def admin_bot
       email_pattern = "admin-bot%s@#{Settings.gitlab.host}"
 
@@ -147,13 +159,25 @@ module Users
     def unique_internal(scope, username, email_pattern, &block)
       scope = scope.in_organization(@organization_id) if @organization_id
 
-      scope.first || create_unique_internal(scope, username, email_pattern, &block)
+      existing = scope.first
+      return existing if existing
+
+      Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+        url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+        create_unique_internal(scope, username, email_pattern, &block)
+      end
     end
 
     def username_with_organization_suffix(username)
-      return username if organization.nil? || organization == first_organization
+      return username unless organization_suffix_required?
 
-      [username, organization.path].join('_')
+      [username, user_organization.path].join('_')
+    end
+
+    def email_organization_suffix
+      return '' unless organization_suffix_required?
+
+      "-#{user_organization.path}"
     end
 
     def display_name_with_organization_suffix(display_name)
@@ -166,6 +190,19 @@ module Users
       Organizations::Organization.first
     end
     strong_memoize_attr :first_organization
+
+    def user_organization
+      organization || first_organization
+    end
+
+    # Usernames and emails are cluster-wide claims. In a multi-cell cluster only the
+    # default organization may use the plain values, because the first organization
+    # on a non-legacy cell is a per-cell admin organization that collides otherwise.
+    def organization_suffix_required?
+      return !user_organization.default? if ::Gitlab.config.cell.enabled
+
+      user_organization != first_organization
+    end
 
     def create_unique_internal(scope, username, email_pattern, &creation_block)
       # Since we only want a single one of these in an instance, we use an
@@ -197,7 +234,7 @@ module Users
       global_username = username_with_organization_suffix(username)
       global_username = uniquify.string(global_username) { |s| Namespace.by_path(s) }
 
-      email = uniquify.string(->(n) { Kernel.sprintf(email_pattern, n) }) do |s|
+      email = uniquify.string(->(n) { Kernel.sprintf(email_pattern, "#{email_organization_suffix}#{n}") }) do |s|
         User.find_by_email(s)
       end
 
@@ -206,8 +243,6 @@ module Users
         email: email,
         &creation_block
       )
-
-      user_organization = organization || first_organization
 
       user.assign_personal_namespace(user_organization)
       user.organizations << user_organization

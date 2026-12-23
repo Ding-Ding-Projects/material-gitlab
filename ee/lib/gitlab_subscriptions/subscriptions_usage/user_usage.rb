@@ -59,11 +59,11 @@ module GitlabSubscriptions
           else
             users = case subscription_usage.subscription_target
                     when :namespace
-                      namespace_users = users_from_descendant_members
+                      namespace_users = users_in_subscription
 
                       username.present? ? namespace_users.by_username(username) : namespace_users
                     when :instance
-                      username.present? ? User.by_username(username) : User.all
+                      username.present? ? ::User.by_username(username) : ::User.all
                     end&.human_or_service_user
 
             next users if username.present?
@@ -96,6 +96,23 @@ module GitlabSubscriptions
         end
       end
 
+      def users_in_scope
+        case subscription_usage.subscription_target
+        when :namespace
+          users_in_subscription
+        else
+          ::User.all
+        end
+      end
+
+      # An Organization's usage covers all its users, not only the nominated group's members.
+      def users_in_subscription
+        organization = subscription_usage.organization
+        return organization.users.without_order if organization
+
+        users_from_descendant_members
+      end
+
       def users_from_descendant_members
         namespace = subscription_usage.namespace
         user_ids = Member.from_union(
@@ -106,7 +123,7 @@ module GitlabSubscriptions
           remove_duplicates: true
         ).select(:user_id)
 
-        User.id_in(user_ids).without_order
+        ::User.id_in(user_ids).without_order
       end
 
       def searched_users(users, search_query)
@@ -134,7 +151,7 @@ module GitlabSubscriptions
 
         user_ids = nodes.pluck(:userId) # rubocop:disable CodeReuse/ActiveRecord -- this is an array from a GraphQL response, not an ActiveRecord query
 
-        users = User.by_ids(user_ids).non_internal.limit(MAX_USERS_PER_PAGE)
+        users = users_in_scope.by_ids(user_ids).non_internal.limit(MAX_USERS_PER_PAGE)
 
         users_by_id = users.index_by(&:id)
         consumers_by_user_id = nodes.index_by { |node| node[:userId] }
@@ -143,7 +160,7 @@ module GitlabSubscriptions
           user = users_by_id[user_id]
           consumer = consumers_by_user_id[user_id]
           next unless user
-          next unless consumer[:totalCreditsUsed].to_f > 0
+          next unless consumer[:totalCreditsUsed].to_f + consumer[:nonBillableCreditsUsed].to_f > 0
 
           ::GitlabSubscriptions::SubscriptionsUsage::UserWithConsumption.new(user, consumer)
         end

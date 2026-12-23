@@ -69,12 +69,17 @@ describe('Dependency paths drawer component', () => {
       expect(findDrawer().props('showDrawer')).toBe(true);
     });
 
-    it('closes the drawer on click when it is opened', async () => {
-      await clicksButton(); // First, click to open drawer
-      expect(findDrawer().props('showDrawer')).toBe(true);
+    describe('when it is opened', () => {
+      beforeEach(async () => {
+        await clicksButton();
+      });
 
-      await clicksButton(); // Second, click to close drawer
-      expect(findDrawer().props('showDrawer')).toBe(false);
+      it('closes the drawer on click', async () => {
+        expect(findDrawer().props('showDrawer')).toBe(true);
+
+        await clicksButton();
+        expect(findDrawer().props('showDrawer')).toBe(false);
+      });
     });
   });
 

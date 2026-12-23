@@ -5,9 +5,7 @@ module Gitlab
     module Reports
       module CoverageFuzzing
         class Crash
-          attr_accessor :crash_address
-          attr_accessor :crash_type
-          attr_accessor :crash_state
+          attr_accessor :crash_address, :crash_type, :crash_state
           attr_reader :stacktrace_snippet
 
           def initialize(params = {})

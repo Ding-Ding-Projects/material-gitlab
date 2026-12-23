@@ -20,6 +20,10 @@ FactoryBot.define do
       converted_from_system_defined_type_identifier { 2 }
     end
 
+    trait :converted_from_test_case do
+      converted_from_system_defined_type_identifier { 3 }
+    end
+
     trait :converted_from_task do
       converted_from_system_defined_type_identifier { 5 }
     end

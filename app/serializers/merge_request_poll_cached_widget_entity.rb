@@ -36,10 +36,8 @@ class MergeRequestPollCachedWidgetEntity < IssuableEntity
   expose :diff_head_sha do |merge_request|
     merge_request.diff_head_sha.presence
   end
-  expose :metrics do |merge_request|
-    metrics = build_metrics(merge_request)
-
-    MergeRequestMetricsEntity.new(metrics).as_json
+  expose :metrics, using: MergeRequestMetricsEntity do |merge_request|
+    build_metrics(merge_request)
   end
 
   expose :diverged_commits_count do |merge_request|
@@ -54,14 +52,22 @@ class MergeRequestPollCachedWidgetEntity < IssuableEntity
     MergeRequests::PipelineEntity.represent(merge_request.diff_head_pipeline, options)
   end
 
-  expose :merge_pipeline, if: ->(mr, _) { mr.merged? && can?(request.current_user, :read_pipeline, mr.target_project) } do |merge_request, options|
+  expose :merge_pipeline, if: ->(mr, _) { mr.merged? && Ability.allowed?(request.current_user, :read_pipeline, mr.target_project) } do |merge_request, options|
     MergeRequests::PipelineEntity.represent(merge_request.merge_pipeline, options)
+  end
+
+  expose :pipeline_coverage_delta do |merge_request|
+    presenter(merge_request).pipeline_coverage_delta
   end
 
   # Paths
   #
   expose :target_branch_commits_path do |merge_request|
     presenter(merge_request).target_branch_commits_path
+  end
+
+  expose :diverged_commits_compare_path do |merge_request|
+    presenter(merge_request).diverged_commits_compare_path
   end
 
   expose :merge_request_widget_path do |merge_request|
@@ -73,9 +79,8 @@ class MergeRequestPollCachedWidgetEntity < IssuableEntity
   end
 
   expose :merged_commit_path do |merge_request|
-    if sha = merge_request.merged_commit_sha
-      project_commit_path(merge_request.project, sha)
-    end
+    sha = merge_request.merged_commit_sha
+    project_commit_path(merge_request.project, sha) if sha
   end
 
   expose :source_branch_path do |merge_request|
@@ -89,8 +94,6 @@ class MergeRequestPollCachedWidgetEntity < IssuableEntity
   expose :diffs_path do |merge_request|
     diffs_project_merge_request_path(merge_request.project, merge_request)
   end
-
-  expose :squash_enabled_by_default?, as: :squash_enabled_by_default
 
   expose :squash_readonly?, as: :squash_readonly
 
@@ -151,7 +154,7 @@ class MergeRequestPollCachedWidgetEntity < IssuableEntity
   expose :favicon_overlay_path,
     documentation: { type: 'string',
                      example: '/assets/ci_favicons/favicon_status_success.png' } do |merge_request|
-    if merge_request.state == 'merged'
+    if %w[merged closed].include?(merge_request.state)
       status_name = "favicon_status_#{merge_request.state}"
       Gitlab::Favicon.mr_status_overlay(status_name)
     else

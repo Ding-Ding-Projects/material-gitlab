@@ -19,6 +19,7 @@ exports[`DastProfileSummaryCard renders properly 1`] = `
         class="gl-flex gl-gap-x-3"
       >
         <gl-button-stub
+          accessibledisabled="true"
           buttontextclasses=""
           category="secondary"
           data-testid="profile-select-btn"
@@ -32,6 +33,7 @@ exports[`DastProfileSummaryCard renders properly 1`] = `
           Select
         </gl-button-stub>
         <gl-button-stub
+          accessibledisabled="true"
           aria-label="Edit %{profileType} profile"
           buttontextclasses=""
           category="primary"

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Tracking::AiUsageEventsRegistryDsl, feature_category: :value_stream_management do
   subject(:registry_module) do
@@ -63,6 +63,10 @@ RSpec.describe Gitlab::Tracking::AiUsageEventsRegistryDsl, feature_category: :va
           transformation(:multi_event) do
             { a: 'b' }
           end
+
+          events(report_event: 5)
+
+          non_user_action_events(:report_event)
         end
       end
 
@@ -90,7 +94,8 @@ RSpec.describe Gitlab::Tracking::AiUsageEventsRegistryDsl, feature_category: :va
             'simple_event' => 1,
             'multi_event' => 2,
             'no_block_event' => 3,
-            'old_event' => 4
+            'old_event' => 4,
+            'report_event' => 5
           })
         end
 
@@ -100,8 +105,57 @@ RSpec.describe Gitlab::Tracking::AiUsageEventsRegistryDsl, feature_category: :va
             'simple_event' => 1,
             'multi_event' => 2,
             'no_block_event' => 3,
+            'old_event' => 4,
+            'report_event' => 5
+          })
+        end
+      end
+
+      describe '.registered_user_action_events' do
+        it 'omits events marked as not user actions' do
+          expect(registry_module.registered_user_action_events).to eq({
+            'simple_event' => 1,
+            'multi_event' => 2,
+            'no_block_event' => 3,
             'old_event' => 4
           })
+        end
+
+        it 'filters by specific feature if passed' do
+          expect(registry_module.registered_user_action_events(:non_existing_feature)).to eq({})
+          expect(registry_module.registered_user_action_events(:test_feature).keys).not_to include('report_event')
+        end
+
+        it 'returns an empty hash when no events are registered' do
+          new_registry = Class.new.tap do |module_class|
+            module_class.extend(Gitlab::Tracking::AiUsageEventsRegistryDsl)
+          end
+
+          expect(new_registry.registered_user_action_events).to eq({})
+        end
+      end
+
+      describe '.non_user_action_event?' do
+        it 'returns true only for events marked as not user actions' do
+          expect(registry_module.non_user_action_event?(:report_event)).to be(true)
+          expect(registry_module.non_user_action_event?(:simple_event)).to be(false)
+          expect(registry_module.non_user_action_event?(:unknown_event)).to be(false)
+        end
+      end
+
+      describe '.non_user_action_events' do
+        it 'fails when the event is not registered' do
+          expect do
+            registry_module.register_feature(:another_feature) do
+              non_user_action_events(:unregistered_event)
+            end
+          end.to raise_error(KeyError)
+        end
+
+        it 'fails outside of a feature context' do
+          expect do
+            registry_module.non_user_action_events(:report_event)
+          end.to raise_error("Cannot register events outside of a feature context. Use register_feature method.")
         end
       end
 

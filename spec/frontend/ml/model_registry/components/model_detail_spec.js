@@ -16,7 +16,7 @@ const createWrapper = (modelProp = model) => {
 const findIssuable = () => wrapper.findComponent(IssuableDescription);
 const findEmptyDescription = () => wrapper.findByTestId('empty-description-state');
 
-describe('ShowMlModel', () => {
+describe('ModelDetail', () => {
   describe('when it has description', () => {
     beforeEach(() => {
       createWrapper();

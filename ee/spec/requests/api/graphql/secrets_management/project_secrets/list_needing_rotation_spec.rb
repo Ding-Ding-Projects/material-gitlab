@@ -32,8 +32,8 @@ RSpec.describe 'List project secrets needing rotation', :gitlab_secrets_manager,
     it_behaves_like 'a query that returns a top-level access error'
   end
 
-  context 'when current user is maintainer but has no policies in OpenBao' do
-    let(:current_user) { create(:user, maintainer_of: project) }
+  context 'when current user is reporter but has no policies in OpenBao' do
+    let(:current_user) { create(:user, reporter_of: project) }
 
     before do
       post_graphql(list_needing_rotation_query, current_user: current_user)
@@ -243,8 +243,8 @@ RSpec.describe 'List project secrets needing rotation', :gitlab_secrets_manager,
     end
   end
 
-  context 'when user is a developer with no permissions' do
-    let(:current_user) { create(:user, developer_of: project) }
+  context 'when user is a reporter with no permissions' do
+    let(:current_user) { create(:user, reporter_of: project) }
 
     before do
       provision_project_secrets_manager(secrets_manager, current_user)

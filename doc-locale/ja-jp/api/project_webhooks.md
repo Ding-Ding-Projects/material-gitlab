@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロジェクトWebhook API
 description: "プロジェクトのWebhookをREST APIで設定管理します。"
 ---
@@ -27,7 +27,7 @@ description: "プロジェクトのWebhookをREST APIで設定管理します。
 GET /projects/:id/hooks
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -48,7 +48,7 @@ GET /projects/:id/hooks
 GET /projects/:id/hooks/:hook_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -111,7 +111,7 @@ GET /projects/:id/hooks/:hook_id
 GET /projects/:id/hooks/:hook_id/events
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型              | 必須 | 説明 |
 |:-----------|:------------------|:---------|:------------|
@@ -388,7 +388,7 @@ GET /projects/:id/hooks/:hook_id/events
 POST /projects/:id/hooks/:hook_id/events/:hook_event_id/resend
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型    | 必須 | 説明 |
 |:----------------|:--------|:---------|:------------|
@@ -419,7 +419,7 @@ POST /projects/:id/hooks/:hook_id/events/:hook_event_id/resend
 POST /projects/:id/hooks
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                      | 型              | 必須 | 説明 |
 |:-------------------------------|:------------------|:---------|:------------|
@@ -467,7 +467,7 @@ POST /projects/:id/hooks
 PUT /projects/:id/hooks/:hook_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                      | 型              | 必須 | 説明 |
 |:-------------------------------|:------------------|:---------|:------------|
@@ -508,7 +508,7 @@ PUT /projects/:id/hooks/:hook_id
 DELETE /projects/:id/hooks/:hook_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -539,7 +539,7 @@ GitLab Self-ManagedおよびGitLab Dedicatedでこの制限を無効にするに
 POST /projects/:id/hooks/:hook_id/test/:trigger
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -565,7 +565,7 @@ POST /projects/:id/hooks/:hook_id/test/:trigger
 PUT /projects/:id/hooks/:hook_id/custom_headers/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -588,7 +588,7 @@ PUT /projects/:id/hooks/:hook_id/custom_headers/:key
 DELETE /projects/:id/hooks/:hook_id/custom_headers/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -604,7 +604,7 @@ DELETE /projects/:id/hooks/:hook_id/custom_headers/:key
 PUT /projects/:id/hooks/:hook_id/url_variables/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -621,7 +621,7 @@ PUT /projects/:id/hooks/:hook_id/url_variables/:key
 DELETE /projects/:id/hooks/:hook_id/url_variables/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|

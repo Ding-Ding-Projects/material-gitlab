@@ -106,6 +106,16 @@ RSpec.describe Database::MonitorLockedTablesWorker, feature_category: :cell do
             tables_need_unlock_count: 1
           }
         }
+
+        if Gitlab::Database.has_config?(:pm)
+          expected_log_results['pm'] = {
+            tables_need_lock: [],
+            tables_need_lock_count: 0,
+            tables_need_unlock: [],
+            tables_need_unlock_count: 0
+          }
+        end
+
         expect(tables_locker).to receive(:lock_writes).and_return(lock_writes_results)
         expect(worker).to receive(:log_extra_metadata_on_done).with(:results, expected_log_results)
 

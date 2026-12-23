@@ -42,6 +42,11 @@ export default {
       type: String,
       required: true,
     },
+    searchHint: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   computed: {
     hasSearch() {
@@ -57,6 +62,7 @@ export default {
     :search="search"
     :search-minimum-length="searchMinimumLength"
     :type="type"
+    :search-hint="searchHint"
   />
   <gl-empty-state
     v-else
@@ -66,10 +72,10 @@ export default {
     :svg-path="svgPath"
   >
     <template v-if="glSlots().description" #description>
-      <slot name="description"></slot>
+      <slot name="description" />
     </template>
     <template v-if="glSlots().actions" #actions>
-      <slot name="actions"></slot>
+      <slot name="actions" />
     </template>
   </gl-empty-state>
 </template>

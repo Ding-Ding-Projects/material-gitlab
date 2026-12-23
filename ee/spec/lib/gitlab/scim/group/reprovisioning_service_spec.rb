@@ -71,7 +71,6 @@ RSpec.describe ::Gitlab::Scim::Group::ReprovisioningService, feature_category: :
 
     context 'with BSO (Block Seat Overages) enabled' do
       before do
-        stub_feature_flags(bso_minimal_access_fallback: true)
         stub_licensed_features(minimal_access_role: true)
       end
 
@@ -99,8 +98,7 @@ RSpec.describe ::Gitlab::Scim::Group::ReprovisioningService, feature_category: :
               group_path: group.full_path,
               user_id: user.id,
               requested_access_level: Gitlab::Access::DEVELOPER,
-              adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS,
-              feature_flag: 'bso_minimal_access_fallback'
+              adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS
             )
           )
 

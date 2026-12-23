@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Banzai::Pipeline::PostProcessPipeline, feature_category: :markdown do
-  subject { described_class.call(doc, context) }
+  subject(:result) { described_class.call(doc, context) }
 
   let_it_be(:project) { create(:project, :public) }
 
@@ -20,7 +20,7 @@ RSpec.describe Banzai::Pipeline::PostProcessPipeline, feature_category: :markdow
     it 'does not make any Gitaly calls', :request_store do
       Gitlab::GitalyClient.reset_counts
 
-      subject
+      result
 
       expect(Gitlab::GitalyClient.get_request_count).to eq(0)
     end
@@ -36,13 +36,15 @@ RSpec.describe Banzai::Pipeline::PostProcessPipeline, feature_category: :markdow
     end
 
     let(:doc) { Banzai::PipelineBase.parse(html) }
-    let(:non_related_xpath_calls) { 2 }
+    # 1x each from RepositoryBlobEmbedFilter, IssuableReferenceExpansionFilter
+    # and SuggestionFilter.
+    let(:non_related_xpath_calls) { 3 }
 
     it 'searches for attributes only once' do
       expect(doc).to receive(:xpath).exactly(non_related_xpath_calls + 1).times
         .and_call_original
 
-      subject
+      result
     end
   end
 end

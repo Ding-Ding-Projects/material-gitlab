@@ -37,9 +37,6 @@ export default {
       tooltip: s__('ScanResultPolicy|Maximum of two status criteria allowed'),
     },
   ],
-  i18n: {
-    title: s__('SecurityOrchestration|SAST Scanning Rule'),
-  },
   name: 'SastScanner',
   components: {
     GlCollapse,
@@ -172,7 +169,7 @@ export default {
 <template>
   <div>
     <scanner-header
-      :title="$options.i18n.title"
+      :title="s__('SecurityOrchestration|SAST Scanning Rule')"
       :visible="localVisible"
       :is-default-configuration="isDefaultConfiguration"
       :show-default-rule-badge="showDefaultRuleBadge"

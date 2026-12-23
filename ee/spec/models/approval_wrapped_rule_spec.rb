@@ -70,9 +70,15 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
       end
 
       context 'when failing open' do
+        let(:fail_open_policy) do
+          create(:security_policy,
+            security_orchestration_policy_configuration: approvals_left_policy_config,
+            content: { fallback_behavior: { fail: 'open' } })
+        end
+
         before do
-          rule.update!(report_type: :scan_finding, scan_result_policy_read: create(:scan_result_policy_read, :fail_open,
-            security_orchestration_policy_configuration: approvals_left_policy_config))
+          rule.update!(report_type: :scan_finding,
+            approval_policy_rule: create(:approval_policy_rule, security_policy: fail_open_policy))
         end
 
         it 'requires no approvals' do
@@ -269,9 +275,14 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
         let(:approvals_required) { 2 }
 
         context 'when failing open' do
-          let_it_be(:scan_result_policy_read, freeze: false) do
-            create(:scan_result_policy_read, :fail_open,
-              security_orchestration_policy_configuration: policy_configuration)
+          let_it_be(:fail_open_policy, freeze: false) do
+            create(:security_policy,
+              security_orchestration_policy_configuration: policy_configuration,
+              content: { fallback_behavior: { fail: 'open' } })
+          end
+
+          before do
+            rule.update!(approval_policy_rule: create(:approval_policy_rule, security_policy: fail_open_policy))
           end
 
           it { is_expected.to be(true) }
@@ -318,10 +329,12 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
       )
     end
 
-    subject { described_class.new(merge_request, scan_finding_approval_rule).scan_result_policies }
+    subject(:scan_result_policies) do
+      described_class.new(merge_request, scan_finding_approval_rule).scan_result_policies
+    end
 
     it 'returns approval rules matching index' do
-      rules = subject
+      rules = scan_result_policies
       rule = rules.first
 
       expect(rules.size).to eq(1)
@@ -672,26 +685,6 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
           expect(approval_wrapped_rule.approvals_required).to eq(19)
         end
       end
-
-      context 'when deprecate_scan_result_policies is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
-
-        context 'when violation exists and is fully dismissed' do
-          let!(:policy_dismissal) do
-            create(:policy_dismissal,
-              merge_request: merge_request,
-              security_policy: security_policy,
-              security_findings_uuids: finding_uuids
-            )
-          end
-
-          it 'returns 0 when the rule is dismissed' do
-            expect(approval_wrapped_rule.approvals_required).to eq(0)
-          end
-        end
-      end
     end
 
     context 'when rule is bypassed' do
@@ -806,38 +799,21 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
   describe '#fail_open?' do
     subject { approval_wrapped_rule.fail_open? }
 
-    context 'when rule has a linked scan_result_policy_read' do
-      before do
-        rule.update!(report_type: :scan_finding, scan_result_policy_read: scan_result_policy_read)
-      end
-
-      context 'when rule is fail open' do
-        let(:scan_result_policy_read) { build(:scan_result_policy_read, :fail_open) }
-
-        it { is_expected.to be(true) }
-      end
-
-      context 'when rule is not fail closed' do
-        let(:scan_result_policy_read) { build(:scan_result_policy_read, :fail_closed) }
-
-        it { is_expected.to be(false) }
-      end
-    end
-
     context 'when rule has a linked approval_policy_rule' do
-      let(:security_policy) { create(:security_policy, content: { fallback_behavior: { fail: 'open' } }) }
       let(:approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
 
       before do
         rule.update!(report_type: :scan_finding, approval_policy_rule: approval_policy_rule)
       end
 
-      it { is_expected.to be(true) }
+      context 'when rule is fail open' do
+        let(:security_policy) { create(:security_policy, content: { fallback_behavior: { fail: 'open' } }) }
 
-      context 'when deprecate_scan_result_policies is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
+        it { is_expected.to be(true) }
+      end
+
+      context 'when rule is fail closed' do
+        let(:security_policy) { create(:security_policy, content: { fallback_behavior: { fail: 'closed' } }) }
 
         it { is_expected.to be(false) }
       end
@@ -849,12 +825,12 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
   end
 
   describe "#from_scan_result_policy?" do
-    subject { approval_wrapped_rule.from_scan_result_policy? }
+    subject(:from_scan_result_policy) { approval_wrapped_rule.from_scan_result_policy? }
 
     it 'delegates from_scan_result_policy to approval_rule' do
       expect(rule).to receive(:from_scan_result_policy?)
 
-      subject
+      from_scan_result_policy
     end
 
     context 'when the approval rule is from a scan result policy' do
@@ -1161,30 +1137,58 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
       end
     end
 
+    context 'with a code owner rule on a merge request violating a policy' do
+      let(:rule) { create(:code_owner_rule, merge_request: merge_request) }
+      let(:violated_policy_settings) { { prevent_approval_by_author: true } }
+
+      before do
+        stub_licensed_features(security_orchestration_policies: true)
+
+        violated_policy = create(:security_policy,
+          security_orchestration_policy_configuration: policy_config,
+          content: { approval_settings: violated_policy_settings })
+        create(:scan_result_policy_violation, project: project, merge_request: merge_request,
+          scan_result_policy_read: create(:scan_result_policy_read, project: project,
+            security_orchestration_policy_configuration: policy_config),
+          approval_policy_rule: create(:approval_policy_rule, security_policy: violated_policy))
+      end
+
+      it { is_expected.to contain_exactly(committer) }
+
+      context 'when the policy prevents committer approval' do
+        let(:violated_policy_settings) { { prevent_approval_by_commit_author: true } }
+
+        it { is_expected.to contain_exactly(author) }
+      end
+    end
+
     context 'with multiple rules' do
       context 'when one rule has policy preventing author approval' do
         let_it_be(:approvers_policy_configuration, freeze: false) do
           create(:security_orchestration_policy_configuration)
         end
 
-        let_it_be(:policy_read_preventing_author, freeze: false) do
-          create(:scan_result_policy_read, :prevent_approval_by_author,
-            security_orchestration_policy_configuration: approvers_policy_configuration)
+        let_it_be(:policy_preventing_author, freeze: false) do
+          create(:security_policy,
+            security_orchestration_policy_configuration: approvers_policy_configuration,
+            policy_index: 0,
+            content: { approval_settings: { prevent_approval_by_author: true } })
         end
 
-        let_it_be(:policy_read_allowing_author, freeze: false) do
-          create(:scan_result_policy_read,
-            security_orchestration_policy_configuration: approvers_policy_configuration)
+        let_it_be(:policy_allowing_author, freeze: false) do
+          create(:security_policy,
+            security_orchestration_policy_configuration: approvers_policy_configuration,
+            policy_index: 1)
         end
 
         let(:rule1) do
           create(:approval_merge_request_rule, merge_request: merge_request,
-            scan_result_policy_read: policy_read_preventing_author)
+            approval_policy_rule: create(:approval_policy_rule, security_policy: policy_preventing_author))
         end
 
         let(:rule2) do
           create(:approval_merge_request_rule, merge_request: merge_request,
-            scan_result_policy_read: policy_read_allowing_author)
+            approval_policy_rule: create(:approval_policy_rule, security_policy: policy_allowing_author))
         end
 
         let(:wrapped_rule1) { described_class.new(merge_request, rule1) }
@@ -1198,6 +1202,17 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
 
           rule2.users << author
           rule2.users << committer
+
+          # MR-level settings now prevent author and committer approval; policy rules must not inherit them
+          violated_policy = create(:security_policy,
+            security_orchestration_policy_configuration: approvers_policy_configuration,
+            policy_index: 2,
+            content: { approval_settings: { prevent_approval_by_author: true,
+                                            prevent_approval_by_commit_author: true } })
+          create(:scan_result_policy_violation, project: project, merge_request: merge_request,
+            scan_result_policy_read: create(:scan_result_policy_read, project: project,
+              security_orchestration_policy_configuration: approvers_policy_configuration),
+            approval_policy_rule: create(:approval_policy_rule, security_policy: violated_policy))
         end
 
         it 'filters author only from the rule with the policy' do
@@ -1207,6 +1222,88 @@ RSpec.describe ApprovalWrappedRule, factory_default: :keep, feature_category: :c
           # Rule2 should include author since its policy allows it
           expect(wrapped_rule2.approvers).to contain_exactly(author, committer)
         end
+      end
+    end
+  end
+
+  # The decision itself is covered in ee/spec/lib/gitlab/ci/coverage_approval_check_spec.rb.
+  # The base pipeline has a higher coverage, so every guard in #blockage_reason is the only
+  # thing that prevents the check from reporting a decrease.
+  describe '#blockage_reason' do
+    let_it_be(:project_with_repository) { create(:project, :repository) }
+
+    let(:merge_request) { create(:merge_request, source_project: project_with_repository) }
+    let(:approvals_required) { 1 }
+    let(:head_coverage) { 70.0 }
+    let(:head_pipeline) { create(:ci_pipeline, :success, project: project_with_repository) }
+
+    let(:rule) do
+      create(:report_approver_rule, :code_coverage,
+        merge_request: merge_request, approvals_required: approvals_required, coverage_minimum_threshold: 80.0)
+    end
+
+    before do
+      rule.users << approver1
+
+      create(:ci_build, :success, pipeline: head_pipeline, coverage: head_coverage)
+      merge_request.update!(head_pipeline: head_pipeline)
+
+      base_pipeline = create(:ci_pipeline, :success,
+        project: project_with_repository, ref: merge_request.target_branch, sha: merge_request.diff_base_sha)
+      create(:ci_build, :success, pipeline: base_pipeline, coverage: 90.0)
+    end
+
+    context 'when the coverage check requires approval' do
+      it 'returns the reason with the coverage details' do
+        expect(approval_wrapped_rule.blockage_reason).to have_attributes(
+          reason: :below_threshold,
+          coverage: 70.0,
+          threshold: 80.0
+        )
+      end
+    end
+
+    context 'when the coverage check does not require approval' do
+      let(:head_coverage) { 90.0 }
+
+      it 'returns nil' do
+        expect(approval_wrapped_rule.blockage_reason).to be_nil
+      end
+    end
+
+    context 'when the rule is approved' do
+      let(:approvals_required) { 0 }
+
+      it 'returns nil' do
+        expect(approval_wrapped_rule.blockage_reason).to be_nil
+      end
+    end
+
+    context 'when the rule is not a report approver rule' do
+      let(:rule) { create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 1) }
+
+      it 'returns nil' do
+        expect(approval_wrapped_rule.blockage_reason).to be_nil
+      end
+    end
+
+    context 'when the rule is a report approver rule for another report' do
+      let(:rule) do
+        create(:report_approver_rule, :license_scanning, merge_request: merge_request, approvals_required: 1)
+      end
+
+      it 'returns nil' do
+        expect(approval_wrapped_rule.blockage_reason).to be_nil
+      end
+    end
+
+    context 'when the coverage_minimum_threshold feature flag is disabled' do
+      before do
+        stub_feature_flags(coverage_minimum_threshold: false)
+      end
+
+      it 'returns nil' do
+        expect(approval_wrapped_rule.blockage_reason).to be_nil
       end
     end
   end

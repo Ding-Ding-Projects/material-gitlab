@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require 'fast_spec_helper'
+require_relative './age_rule_shared_examples'
+require_relative './risk_severity_rule_shared_examples'
+require_relative './package_version_rule_shared_examples'
 
 RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dependency_firewall do
   let(:schema_path) do
@@ -10,25 +13,28 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
   let(:schema) { JSONSchemer.schema(schema_path) }
   let(:validation_result) { schema.validate(policy, output_format: 'basic') }
 
+  let(:rules_by_type) do
+    {
+      'license' => {
+        type: 'license',
+        denied: [{ name: 'NIST Software License' }],
+        exceptions: [{ purl: 'pkg:npm/my-internal-lib' }]
+      },
+      'malicious' => { type: 'malicious', denied: [{ is_malicious: true }] },
+      'age' => { type: 'age', denied: [{ newer_than: 7 }] },
+      'risk_severity' => { type: 'risk_severity', denied: [{ severity: 'critical', threshold: 0 }] },
+      'package_version' => { type: 'package_version', denied: [{ name: 'lodash', version: '4.17.20' }] }
+    }
+  end
+
   let(:policy) do
     {
       name: 'License Policy #1',
-      description: 'Two rules for licenses',
+      description: 'One rule of each type',
       enabled: true,
       enforcement_type: 'warn',
       bypass_settings: { users: [{ id: 123 }], access_tokens: [{ id: 334 }] },
-      rules: [
-        {
-          type: 'license',
-          denied: [{ name: 'NIST Software License' }, { name: 'NTP License' }],
-          exceptions: [{ purl: 'pkg:npm/my-internal-lib' }]
-        },
-        {
-          type: 'license',
-          allowed: [{ name: 'MIT License' }, { name: 'Apache License 2.0' }],
-          exceptions: [{ purl: 'pkg:npm/my-internal-lib' }]
-        }
-      ]
+      rules: rules_by_type.values
     }
   end
 
@@ -49,6 +55,23 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
 
   context 'when policy has rules' do
     specify { expect(validation_result["valid"]).to be true }
+
+    context 'with duplicate rule types' do
+      where(:rule_type) do
+        %w[license malicious age risk_severity package_version]
+      end
+
+      with_them do
+        before do
+          policy[:rules] = [rules_by_type.fetch(rule_type), rules_by_type.fetch(rule_type)]
+        end
+
+        specify do
+          expect(validation_result["valid"]).to be false
+          expect_errors_to_include('number of array items at `/rules` matching `contains` schema is greater than: 1')
+        end
+      end
+    end
 
     context 'with both allowed and denied is invalid' do
       before do
@@ -99,34 +122,72 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
     end
   end
 
-  context 'when policy has vulnerability rules' do
+  context 'when policy has fallback_behavior' do
     before do
-      policy[:rules] = [{ type: 'vulnerability', denied: [{ severity: 'critical' }] }]
+      policy[:fallback_behavior] = fallback_behavior
     end
 
-    specify { expect(validation_result["valid"]).to be true }
-
-    context 'with allowed instead of denied' do
-      before do
-        policy[:rules] = [{ type: 'vulnerability', allowed: [{ severity: 'high' }] }]
+    context 'with every case set' do
+      let(:fallback_behavior) do
+        {
+          package_unknown: 'allow',
+          version_unknown: 'warn',
+          license_unknown: 'block',
+          age_unknown: 'warn',
+          evaluation_failed: 'block'
+        }
       end
 
       specify { expect(validation_result["valid"]).to be true }
     end
 
-    context 'with both denied and allowed' do
-      before do
-        policy[:rules] = [{
-          type: 'vulnerability',
-          denied: [{ severity: 'critical' }],
-          allowed: [{ severity: 'high' }]
-        }]
+    context 'with only some cases set' do
+      let(:fallback_behavior) { { version_unknown: 'warn' } }
+
+      specify { expect(validation_result["valid"]).to be true }
+    end
+
+    context 'with an action that is not allow, warn or block' do
+      where(:fallback_case) { %i[version_unknown age_unknown] }
+
+      with_them do
+        let(:fallback_behavior) { { fallback_case => 'deny' } }
+
+        specify do
+          expect(validation_result["valid"]).to be false
+          expect_errors_to_include(
+            %(value at `/fallback_behavior/#{fallback_case}` is not one of: ["allow", "warn", "block"]))
+        end
+      end
+    end
+
+    context 'with an unknown case' do
+      where(:fallback_behavior, :expected_error) do
+        [
+          [{ unknown_case: 'allow' },
+            'object property at `/fallback_behavior/unknown_case` is a disallowed additional property'],
+          [{ fail: 'open' }, 'object property at `/fallback_behavior/fail` is a disallowed additional property']
+        ]
       end
 
-      specify :aggregate_failures do
-        expect(validation_result["valid"]).to be false
-        expect_errors_to_include('value at `/rules/0` does not match exactly one `oneOf` schema')
+      with_them do
+        specify do
+          expect(validation_result["valid"]).to be false
+          expect_errors_to_include(expected_error)
+        end
       end
+    end
+  end
+
+  context 'when policy has a vulnerability rule' do
+    before do
+      policy[:rules] = [{ type: 'vulnerability', denied: [{ severity: 'critical' }] }]
+    end
+
+    specify 'is invalid since the type is no longer supported' do
+      expect(validation_result["valid"]).to be false
+      expect_errors_to_include(
+        'value at `/rules/0/type` is not one of: ["license", "malicious", "age", "risk_severity", "package_version"]')
     end
   end
 
@@ -148,7 +209,7 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
         policy[:rules] = [{ type: 'malicious', allowed: [{ is_malicious: true }] }]
       end
 
-      specify :aggregate_failures do
+      specify 'is invalid', :aggregate_failures do
         expect(validation_result["valid"]).to be false
         expect_errors_to_include('value at `/rules/0` does not match conditional `then` schema')
       end
@@ -163,7 +224,7 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
         }]
       end
 
-      specify :aggregate_failures do
+      specify 'is invalid', :aggregate_failures do
         expect(validation_result["valid"]).to be false
         expect_errors_to_include('value at `/rules/0` does not match exactly one `oneOf` schema')
       end
@@ -174,7 +235,7 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
         policy[:rules] = [{ type: 'malicious' }]
       end
 
-      specify :aggregate_failures do
+      specify 'is invalid', :aggregate_failures do
         expect(validation_result["valid"]).to be false
         expect_errors_to_include('value at `/rules/0` does not match exactly one `oneOf` schema')
       end
@@ -185,7 +246,7 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
         policy[:rules][0][:denied] = [{ is_malicious: false }]
       end
 
-      specify :aggregate_failures do
+      specify 'is invalid', :aggregate_failures do
         expect(validation_result["valid"]).to be false
         expect_errors_to_include('value at `/rules/0/denied/0/is_malicious` is not one of: [true]')
       end
@@ -196,7 +257,7 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
         policy[:rules][0][:exceptions] = [{}]
       end
 
-      specify :aggregate_failures do
+      specify 'is invalid', :aggregate_failures do
         expect(validation_result["valid"]).to be false
         expect_errors_to_include('value at `/rules/0/exceptions/0` does not match any `anyOf` schemas')
       end
@@ -207,7 +268,7 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
         policy[:rules][0][:exceptions] = [{ purl: 'pkg:npm/x', foo: 'extra' }]
       end
 
-      specify :aggregate_failures do
+      specify 'is invalid', :aggregate_failures do
         expect(validation_result["valid"]).to be false
         expect_errors_to_include('object property at `/rules/0/exceptions/0/foo` is a disallowed additional property')
       end
@@ -218,10 +279,40 @@ RSpec.describe 'dependency_firewall_policy_content.json', feature_category: :dep
         policy[:rules][0][:denied] = [{ name: 'MIT' }]
       end
 
-      specify :aggregate_failures do
+      specify 'is invalid', :aggregate_failures do
         expect(validation_result["valid"]).to be false
         expect_errors_to_include('object at `/rules/0/denied/0` is missing required properties: is_malicious')
       end
     end
+  end
+
+  context 'when policy has age rules' do
+    let(:denied_pointer) { '/rules/0/denied/0' }
+
+    before do
+      policy[:rules] = [rule]
+    end
+
+    it_behaves_like 'an age rule schema'
+  end
+
+  context 'when policy has risk_severity rules' do
+    let(:denied_pointer) { '/rules/0/denied/0' }
+
+    before do
+      policy[:rules] = [rule]
+    end
+
+    it_behaves_like 'a risk_severity rule schema'
+  end
+
+  context 'when policy has package_version rules' do
+    let(:denied_pointer) { '/rules/0/denied/0' }
+
+    before do
+      policy[:rules] = [rule]
+    end
+
+    it_behaves_like 'a package_version rule schema'
   end
 end

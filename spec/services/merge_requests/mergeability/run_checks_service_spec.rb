@@ -11,7 +11,7 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
   describe '#execute' do
     subject(:execute) { run_checks.execute(checks, execute_all: execute_all) }
 
-    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
     let(:params) { {} }
     let(:success_result) { Gitlab::MergeRequests::Mergeability::CheckResult.success }
@@ -52,8 +52,7 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
       before do
         checks.each do |check|
           allow_next_instance_of(check) do |service|
-            allow(service).to receive(:skip?).and_return(false)
-            allow(service).to receive(:execute).and_return(success_result)
+            allow(service).to receive_messages(skip?: false, execute: success_result)
           end
         end
 
@@ -81,8 +80,7 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
 
         before do
           allow_next_instance_of(MergeRequests::Mergeability::CheckOpenStatusService) do |service|
-            allow(service).to receive(:skip?).and_return(false)
-            allow(service).to receive(:execute).and_return(failed_result)
+            allow(service).to receive_messages(skip?: false, execute: failed_result)
           end
         end
 
@@ -104,8 +102,7 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
 
         before do
           allow_next_instance_of(MergeRequests::Mergeability::CheckOpenStatusService) do |service|
-            allow(service).to receive(:skip?).and_return(false)
-            allow(service).to receive(:execute).and_return(checking_result)
+            allow(service).to receive_messages(skip?: false, execute: checking_result)
           end
         end
 
@@ -127,8 +124,7 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
 
         before do
           allow_next_instance_of(MergeRequests::Mergeability::CheckOpenStatusService) do |service|
-            allow(service).to receive(:skip?).and_return(false)
-            allow(service).to receive(:execute).and_return(inactive_result)
+            allow(service).to receive_messages(skip?: false, execute: inactive_result)
           end
         end
 
@@ -154,32 +150,60 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
           end
         end
 
-        expect(MergeRequests::Mergeability::CheckCiStatusService).to receive(:new).and_return(merge_check)
-        expect(merge_check).to receive(:skip?).and_return(false)
-        allow(merge_check).to receive(:cacheable?).and_return(cacheable)
-        allow(merge_check).to receive(:cache_ttl).and_return(6.hours)
-        allow(merge_check).to receive(:execute).and_return(success_result)
+        allow(MergeRequests::Mergeability::CheckCiStatusService).to receive(:new).and_return(merge_check)
+        allow(merge_check).to receive(:skip?).and_return(false)
+        allow(merge_check).to receive_messages(cacheable?: cacheable, cache_ttl: 6.hours, execute: success_result)
+      end
+
+      def expect_ci_status_check_run_once
+        expect(MergeRequests::Mergeability::CheckCiStatusService).to have_received(:new).once
+        expect(merge_check).to have_received(:skip?).once
+      end
+
+      shared_examples 'checks are all executed and the ci status check ran once' do
+        context 'when all checks are set to be executed', :aggregate_failures do
+          let(:execute_all) { true }
+
+          specify do
+            result = execute
+
+            expect(result.success?).to eq(success?)
+            expect(result.payload[:results].count).to eq(expected_count)
+            expect_ci_status_check_run_once
+            expect_results_store_used_once
+          end
+        end
       end
 
       context 'when the check is cacheable' do
         context 'when the check is cached' do
           context 'when use_cache is true' do
+            let(:results_store) { instance_double(Gitlab::MergeRequests::Mergeability::ResultsStore) }
+
             before do
-              expect_next_instance_of(Gitlab::MergeRequests::Mergeability::ResultsStore) do |service|
-                expect(service).to receive(:read).with(merge_check: merge_check).and_return(success_result)
-              end
+              allow(Gitlab::MergeRequests::Mergeability::ResultsStore).to receive(:new).and_return(results_store)
+              allow(results_store).to receive(:read).with(merge_check: merge_check).and_return(success_result)
             end
 
-            it 'returns the cached result' do
+            def expect_results_store_used_once
+              expect(Gitlab::MergeRequests::Mergeability::ResultsStore).to have_received(:new).once
+              expect(results_store).to have_received(:read).with(merge_check: merge_check).once
+            end
+
+            it 'returns the cached result', :aggregate_failures do
               expect_next_instance_of(MergeRequests::Mergeability::Logger, merge_request: merge_request) do |logger|
-                expect(logger).to receive(:instrument).with(mergeability_name: 'check_ci_status_service').and_call_original
+                expect(logger).to receive(:instrument)
+                  .with(mergeability_name: 'check_ci_status_service')
+                  .and_call_original
                 expect(logger).to receive(:commit)
               end
 
               expect(execute.success?).to be(true)
+              expect_ci_status_check_run_once
+              expect_results_store_used_once
             end
 
-            it_behaves_like 'checks are all executed' do
+            it_behaves_like 'checks are all executed and the ci status check ran once' do
               let(:success?) { true }
               let(:expected_count) { 1 }
             end
@@ -192,29 +216,44 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
               expect(Gitlab::MergeRequests::Mergeability::ResultsStore).not_to receive(:new)
 
               expect(execute.success?).to be(true)
+              expect_ci_status_check_run_once
             end
           end
         end
 
         context 'when the check is not cached' do
           context 'when use_cache is true' do
+            let(:results_store) { instance_double(Gitlab::MergeRequests::Mergeability::ResultsStore) }
+
             before do
-              expect_next_instance_of(Gitlab::MergeRequests::Mergeability::ResultsStore) do |service|
-                expect(service).to receive(:read).with(merge_check: merge_check).and_return(nil)
-                expect(service).to receive(:write).with(merge_check: merge_check, result_hash: success_result.to_hash, ttl: 6.hours).and_return(true)
-              end
+              allow(Gitlab::MergeRequests::Mergeability::ResultsStore).to receive(:new).and_return(results_store)
+              allow(results_store).to receive(:read).with(merge_check: merge_check).and_return(nil)
+              allow(results_store).to receive(:write)
+                .with(merge_check: merge_check, result_hash: success_result.to_hash, ttl: 6.hours)
+                .and_return(true)
             end
 
-            it 'writes and returns the result' do
+            def expect_results_store_used_once
+              expect(Gitlab::MergeRequests::Mergeability::ResultsStore).to have_received(:new).once
+              expect(results_store).to have_received(:read).with(merge_check: merge_check).once
+              expect(results_store).to have_received(:write)
+                .with(merge_check: merge_check, result_hash: success_result.to_hash, ttl: 6.hours).once
+            end
+
+            it 'writes and returns the result', :aggregate_failures do
               expect_next_instance_of(MergeRequests::Mergeability::Logger, merge_request: merge_request) do |logger|
-                expect(logger).to receive(:instrument).with(mergeability_name: 'check_ci_status_service').and_call_original
+                expect(logger).to receive(:instrument)
+                  .with(mergeability_name: 'check_ci_status_service')
+                  .and_call_original
                 expect(logger).to receive(:commit)
               end
 
               expect(execute.success?).to be(true)
+              expect_ci_status_check_run_once
+              expect_results_store_used_once
             end
 
-            it_behaves_like 'checks are all executed' do
+            it_behaves_like 'checks are all executed and the ci status check ran once' do
               let(:success?) { true }
               let(:expected_count) { 1 }
             end
@@ -227,6 +266,7 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
               expect(Gitlab::MergeRequests::Mergeability::ResultsStore).not_to receive(:new)
 
               expect(execute.success?).to be(true)
+              expect_ci_status_check_run_once
             end
           end
         end
@@ -239,6 +279,7 @@ RSpec.describe MergeRequests::Mergeability::RunChecksService, :clean_gitlab_redi
           expect(Gitlab::MergeRequests::Mergeability::ResultsStore).not_to receive(:new)
 
           expect(execute.success?).to be(true)
+          expect_ci_status_check_run_once
         end
       end
     end

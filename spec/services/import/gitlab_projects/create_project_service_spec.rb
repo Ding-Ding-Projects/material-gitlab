@@ -31,7 +31,7 @@ RSpec.describe ::Import::GitlabProjects::CreateProjectService, :aggregate_failur
 
   let_it_be(:user) { create(:user) }
 
-  subject { described_class.new(user, params: params, file_acquisition_strategy: FakeStrategy) }
+  subject(:service) { described_class.new(user, params: params, file_acquisition_strategy: FakeStrategy) }
 
   before do
     stub_const('FakeStrategy', fake_file_acquisition_strategy)
@@ -39,7 +39,7 @@ RSpec.describe ::Import::GitlabProjects::CreateProjectService, :aggregate_failur
   end
 
   describe 'validation' do
-    it { expect(subject).to be_valid }
+    it { expect(service).to be_valid }
 
     it 'validates presence of path' do
       params[:path] = nil
@@ -80,7 +80,7 @@ RSpec.describe ::Import::GitlabProjects::CreateProjectService, :aggregate_failur
   describe '#execute' do
     it 'creates a project successfully' do
       response = nil
-      expect { response = subject.execute }
+      expect { response = service.execute }
         .to change { Project.count }.by(1)
 
       expect(response).to be_success
@@ -97,14 +97,28 @@ RSpec.describe ::Import::GitlabProjects::CreateProjectService, :aggregate_failur
       expect(project.import_type).to eq('gitlab_project')
     end
 
+    describe 'request_channel', :clean_gitlab_redis_shared_state, :request_store do
+      it 'defaults to :api' do
+        expect(service.execute.payload.import_state.request_channel).to eq('api')
+      end
+
+      it 'uses the given channel' do
+        channel_service = described_class.new(
+          user, params: params, file_acquisition_strategy: FakeStrategy, request_channel: :ui
+        )
+
+        expect(channel_service.execute.payload.import_state.request_channel).to eq('ui')
+      end
+    end
+
     context 'when the project creation raises an error' do
       it 'fails to create a project' do
-        expect_next_instance_of(Projects::GitlabProjectsImportService) do |service|
-          expect(service).to receive(:execute).and_raise(StandardError, "failed to create project")
+        expect_next_instance_of(Projects::GitlabProjectsImportService) do |import_service|
+          expect(import_service).to receive(:execute).and_raise(StandardError, "failed to create project")
         end
 
         response = nil
-        expect { response = subject.execute }.to not_change(Project, :count)
+        expect { response = service.execute }.to not_change(Project, :count)
 
         expect(response).to be_error
         expect(response.http_status).to eq(:bad_request)
@@ -118,7 +132,7 @@ RSpec.describe ::Import::GitlabProjects::CreateProjectService, :aggregate_failur
         params.delete(:path)
 
         response = nil
-        expect { response = subject.execute }.to not_change(Project, :count)
+        expect { response = service.execute }.to not_change(Project, :count)
 
         expect(response).to be_error
         expect(response.http_status).to eq(:bad_request)
@@ -131,7 +145,7 @@ RSpec.describe ::Import::GitlabProjects::CreateProjectService, :aggregate_failur
           params.merge!(name: '_ an invalid name _', path: '_ an invalid path _')
 
           response = nil
-          expect { response = subject.execute }.to not_change(Project, :count)
+          expect { response = service.execute }.to not_change(Project, :count)
 
           expect(response).to be_error
           expect(response.http_status).to eq(:bad_request)
@@ -154,12 +168,12 @@ RSpec.describe ::Import::GitlabProjects::CreateProjectService, :aggregate_failur
           expect(strategy).to receive(:project_params).and_return(name: 'the strategy name')
         end
 
-        subject.valid?
+        service.valid?
       end
 
       it 'merges the strategy project parameters' do
         response = nil
-        expect { response = subject.execute }
+        expect { response = service.execute }
           .to change { Project.count }.by(1)
 
         expect(response).to be_success

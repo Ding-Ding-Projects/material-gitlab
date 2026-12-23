@@ -24,9 +24,7 @@ module OmniAuth
         settings = Gitlab::Auth::GroupSaml::DynamicSettings.new(group_lookup.group).to_h
         env['omniauth.strategy'].options.merge!(settings)
 
-        if OmniAuth.config.test_mode && on_request_path?
-          emulate_relay_state
-        end
+        emulate_relay_state if OmniAuth.config.test_mode && on_request_path?
 
         super
       end
@@ -101,15 +99,11 @@ module OmniAuth
       end
 
       def require_saml_provider
-        unless group_lookup.group_saml_enabled?
-          self.class.invalid_group!(group_lookup.path)
-        end
+        self.class.invalid_group!(group_lookup.path) unless group_lookup.group_saml_enabled?
       end
 
       def require_discovery_token
-        unless group_lookup.token_discoverable?
-          self.class.invalid_group!(group_lookup.path)
-        end
+        self.class.invalid_group!(group_lookup.path) unless group_lookup.token_discoverable?
       end
     end
   end

@@ -6,11 +6,20 @@ RSpec.describe ::Packages::Cargo::MetadataFinder, feature_category: :package_reg
   let_it_be(:project) { create(:project) }
   let_it_be(:other_project) { create(:project) }
 
-  let_it_be(:package_v1) { create(:cargo_package, name: 'my-crate', version: '1.0.0', project: project) }
-  let_it_be(:package_v2, reload: true) { create(:cargo_package, name: 'my-crate', version: '2.0.0', project: project) }
-  let_it_be(:other_name_package) { create(:cargo_package, name: 'other-crate', version: '1.0.0', project: project) }
+  let_it_be(:package_v1) do
+    create(:cargo_package, without_package_files: true, name: 'my-crate', version: '1.0.0', project: project)
+  end
+
+  let_it_be(:package_v2, reload: true) do
+    create(:cargo_package, without_package_files: true, name: 'my-crate', version: '2.0.0', project: project)
+  end
+
+  let_it_be(:other_name_package) do
+    create(:cargo_package, without_package_files: true, name: 'other-crate', version: '1.0.0', project: project)
+  end
+
   let_it_be(:other_project_package) do
-    create(:cargo_package, name: 'my-crate', version: '1.0.0', project: other_project)
+    create(:cargo_package, without_package_files: true, name: 'my-crate', version: '1.0.0', project: other_project)
   end
 
   let_it_be(:metadatum_v1) { create(:cargo_metadatum, package: package_v1) }
@@ -29,7 +38,7 @@ RSpec.describe ::Packages::Cargo::MetadataFinder, feature_category: :package_reg
 
     context 'when a lower version is published after a higher one' do
       let_it_be(:later_lower_package) do
-        create(:cargo_package, name: 'my-crate', version: '1.5.0', project: project)
+        create(:cargo_package, without_package_files: true, name: 'my-crate', version: '1.5.0', project: project)
       end
 
       let_it_be(:later_lower_metadatum) { create(:cargo_metadatum, package: later_lower_package) }
@@ -49,7 +58,7 @@ RSpec.describe ::Packages::Cargo::MetadataFinder, feature_category: :package_reg
 
     context 'when the requested name uses underscores instead of hyphens' do
       let_it_be(:underscore_package) do
-        create(:cargo_package, name: 'with-underscore', version: '1.0.0', project: project)
+        create(:cargo_package, without_package_files: true, name: 'with-underscore', version: '1.0.0', project: project)
       end
 
       let_it_be(:underscore_metadatum) { create(:cargo_metadatum, package: underscore_package) }
@@ -104,7 +113,8 @@ RSpec.describe ::Packages::Cargo::MetadataFinder, feature_category: :package_reg
 
       it 'caps the result set, keeping the most recently published versions' do
         metadatum_v3 = create(:cargo_metadatum,
-          package: create(:cargo_package, name: 'my-crate', version: '3.0.0', project: project))
+          package: create(:cargo_package, without_package_files: true, name: 'my-crate', version: '3.0.0',
+            project: project))
 
         expect(execute).to eq([metadatum_v3, metadatum_v2])
       end

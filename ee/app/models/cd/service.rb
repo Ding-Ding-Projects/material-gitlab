@@ -6,8 +6,6 @@ module Cd
 
     self.table_name = 'cd_services'
 
-    ignore_column :group_id, remove_with: '19.2', remove_after: '2026-07-15'
-
     belongs_to :application, class_name: 'Cd::Application', inverse_of: :services, optional: false
     belongs_to :organization, class_name: '::Organizations::Organization', optional: false
     has_many :artifact_sources, class_name: 'Cd::ArtifactSource', inverse_of: :service
@@ -21,6 +19,7 @@ module Cd
 
     scope :in_organization, ->(organization) { where(organization_id: organization) }
     scope :search, ->(query) { fuzzy_search(query, [:name, :description]) }
+    scope :with_name, ->(name) { where(name: name) }
 
     validates :name, presence: true, length: { maximum: 255 }, uniqueness: { scope: :application_id },
       format: { with: Gitlab::Regex.cd_name_regex, message: Gitlab::Regex.cd_name_regex_message }

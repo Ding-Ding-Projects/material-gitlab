@@ -13,18 +13,20 @@ RSpec.describe 'gitlab:terraform_states', :silence_stdout, feature_category: :in
   end
 
   before do
+    # Lazily building `version` can autoload classes that create their own loggers
+    allow(Logger).to receive(:new).and_call_original
     allow(Logger).to receive(:new).with($stdout).and_return(logger)
   end
 
   describe 'gitlab:terraform_states:migrate' do
-    subject { run_rake_task('gitlab:terraform_states:migrate') }
+    subject(:execute) { run_rake_task('gitlab:terraform_states:migrate') }
 
     it 'invokes the migration helper to move files to object storage' do
       expect(Gitlab::Terraform::StateMigrationHelper).to receive(:migrate_to_remote_storage).and_yield(version)
       expect(logger).to receive(:info).with('Starting transfer of Terraform states to object storage')
       expect(logger).to receive(:info).with(/Transferred Terraform state version ID #{version.id}/)
 
-      subject
+      execute
     end
 
     context 'an error is raised while migrating' do
@@ -38,7 +40,7 @@ RSpec.describe 'gitlab:terraform_states', :silence_stdout, feature_category: :in
         expect(logger).to receive(:info).with('Starting transfer of Terraform states to object storage')
         expect(logger).to receive(:error).with("Failed to migrate: #{error_message}")
 
-        subject
+        execute
       end
     end
   end

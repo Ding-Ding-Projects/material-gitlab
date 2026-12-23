@@ -21,7 +21,12 @@ FactoryBot.define do
     info { 0 }
     unknown { 0 }
 
-    after(:build) do |inv, _|
+    transient do
+      # For example: { sast_false_positive: [true, true] }
+      triage_capabilities { {} }
+    end
+
+    after(:build) do |inv, evaluator|
       inv.project_name = inv.project&.name
       inv.archived = inv.project&.archived
       inv.traversal_ids = inv.project&.namespace&.traversal_ids
@@ -31,6 +36,10 @@ FactoryBot.define do
       inv.has_scanners = analyzer_values.any? { |v| v != 'not_configured' } if inv.has_scanners.nil?
       inv.has_failed_or_warning = analyzer_values.include?('failed') if inv.has_failed_or_warning.nil?
       inv.has_stale = analyzer_values.include?('stale') if inv.has_stale.nil?
+
+      if evaluator.triage_capabilities.present?
+        inv.assign_attributes(Security::TriageCoverage::CapabilityBitmask.encode(evaluator.triage_capabilities))
+      end
     end
 
     trait :all_analyzers_enabled do

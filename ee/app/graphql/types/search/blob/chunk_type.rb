@@ -8,6 +8,8 @@ module Types
         graphql_name 'SearchBlobChunk'
         description 'JSON structure of a matched chunk'
 
+        authorize_granular_token parent_authorizes: :use_global_search
+
         field :lines, [::Types::Search::Blob::LineType], null: true, experiment: { milestone: '17.2' },
           description: 'Path of the file.'
         field :match_count_in_chunk, GraphQL::Types::Int, null: true, experiment: { milestone: '17.2' },

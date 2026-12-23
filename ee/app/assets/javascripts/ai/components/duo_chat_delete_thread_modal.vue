@@ -1,6 +1,6 @@
 <script>
 import { GlModal } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { __ } from '~/locale';
 
 export default {
   name: 'DuoChatDeleteThreadModal',
@@ -46,10 +46,6 @@ export default {
       this.$emit('confirm');
     },
   },
-  i18n: {
-    title: s__('DuoChat|Delete chat'),
-    body: s__('DuoChat|Are you sure you want to delete this chat?'),
-  },
   modalId: 'duo-chat-delete-thread-modal',
 };
 </script>
@@ -58,7 +54,7 @@ export default {
   <gl-modal
     :modal-id="$options.modalId"
     :visible="visible"
-    :title="$options.i18n.title"
+    :title="s__('DuoChat|Delete chat')"
     size="sm"
     :action-primary="primaryAction"
     :action-cancel="cancelAction"
@@ -67,6 +63,6 @@ export default {
     @primary="onPrimary"
     @change="$emit('change', $event)"
   >
-    {{ $options.i18n.body }}
+    {{ s__('DuoChat|Are you sure you want to delete this chat?') }}
   </gl-modal>
 </template>

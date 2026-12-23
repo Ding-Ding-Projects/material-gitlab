@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SnippetsController do
+RSpec.describe SnippetsController, feature_category: :source_code_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:other_user) { create(:user) }
   let_it_be(:public_snippet) { create(:personal_snippet, :public, :repository, author: user) }
@@ -221,7 +221,7 @@ RSpec.describe SnippetsController do
     let(:inline) { nil }
     let(:params) { { id: snippet.to_param, inline: inline } }
 
-    subject { get :raw, params: params }
+    subject(:raw_request) { get :raw, params: params }
 
     shared_examples '200 status' do
       before do
@@ -284,7 +284,9 @@ RSpec.describe SnippetsController do
 
       context 'when snippet repository is empty' do
         before do
-          allow_any_instance_of(Repository).to receive(:empty?).and_return(true)
+          allow_next_instance_of(Repository) do |instance|
+            allow(instance).to receive(:empty?).and_return(true)
+          end
         end
 
         it_behaves_like '200 status'
@@ -326,7 +328,7 @@ RSpec.describe SnippetsController do
 
       context 'when not signed in' do
         it 'redirects to the sign in page' do
-          subject
+          raw_request
 
           expect(response).to redirect_to(new_user_session_path)
         end
@@ -346,7 +348,7 @@ RSpec.describe SnippetsController do
 
       context 'when not signed in' do
         it 'redirects to the sign in page' do
-          subject
+          raw_request
 
           expect(response).to redirect_to(new_user_session_path)
         end
@@ -366,7 +368,7 @@ RSpec.describe SnippetsController do
 
       context 'when not signed in' do
         it 'responds with status 200' do
-          subject
+          raw_request
 
           expect(assigns(:snippet)).to eq(snippet)
           expect(response).to have_gitlab_http_status(:ok)
@@ -397,7 +399,7 @@ RSpec.describe SnippetsController do
     end
   end
 
-  context 'award emoji on snippets' do
+  context 'for award emoji on snippets' do
     let(:personal_snippet) { public_snippet }
 
     before do
@@ -456,6 +458,53 @@ RSpec.describe SnippetsController do
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['body']).not_to include('class="gfm')
+      end
+    end
+
+    context 'with an issuable reference link that requests the title' do
+      let_it_be(:public_project) { create(:project, :public) }
+      let_it_be(:merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: public_project, target_project: public_project,
+          title: 'Expanded title')
+      end
+
+      it 'expands the reference with the title' do
+        sign_in(user)
+        url = Gitlab::Routing.url_helpers.project_merge_request_url(public_project, merge_request)
+
+        post :preview_markdown, params: { text: "[#{merge_request.to_reference}](#{url}+)" }
+
+        expect(json_response['body']).to include("Expanded title (#{merge_request.to_reference}")
+      end
+
+      context 'when the user cannot read the referenced merge request' do
+        let_it_be(:private_project) { create(:project, :private) }
+        let_it_be(:private_merge_request) do
+          create(:merge_request, :skip_diff_creation, source_project: private_project,
+            target_project: private_project, title: 'Secret title')
+        end
+
+        it 'does not leak the title #security' do
+          sign_in(user)
+          url = Gitlab::Routing.url_helpers.project_merge_request_url(private_project, private_merge_request)
+
+          post :preview_markdown, params: { text: "[#{private_merge_request.to_reference}](#{url}+)" }
+
+          expect(json_response['body']).not_to include('Secret title')
+        end
+      end
+    end
+
+    context 'with a user alias in the current organization' do
+      let(:org_user_detail) { create(:organization_user_detail, organization: user.organization) }
+
+      it 'links the alias to its user' do
+        sign_in(user)
+
+        post :preview_markdown, params: { text: "Hey #{org_user_detail.to_reference}" }
+
+        link = Nokogiri::HTML5.fragment(json_response['body']).at_css('a.gfm')
+        expect(link['href']).to eq(Gitlab::Routing.url_helpers.user_path(org_user_detail.user))
       end
     end
   end

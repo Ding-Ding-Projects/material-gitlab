@@ -23,7 +23,7 @@ RSpec.describe Banzai::Filter::References::CommitRangeReferenceFilter, feature_c
     end
   end
 
-  context 'internal reference' do
+  context 'for internal reference' do
     let(:reference)  { range.to_reference }
     let(:reference2) { range2.to_reference }
 
@@ -45,7 +45,7 @@ RSpec.describe Banzai::Filter::References::CommitRangeReferenceFilter, feature_c
       reference = "#{commit1.short_id}...#{commit2.id}"
       reference2 = "#{commit1.id}...#{commit2.short_id}"
 
-      exp = commit1.short_id + '...' + commit2.short_id
+      exp = "#{commit1.short_id}...#{commit2.short_id}"
 
       expect(reference_filter("See #{reference}").css('a').first.text).to eq exp
       expect(reference_filter("See #{reference2}").css('a').first.text).to eq exp
@@ -101,7 +101,7 @@ RSpec.describe Banzai::Filter::References::CommitRangeReferenceFilter, feature_c
     end
   end
 
-  context 'cross-project / cross-namespace complete reference' do
+  context 'for cross-project / cross-namespace complete reference' do
     let_it_be(:project2) { create(:project, :public, :repository) }
     let(:reference) { "#{project2.full_path}@#{commit1.id}...#{commit2.id}" }
 
@@ -134,7 +134,7 @@ RSpec.describe Banzai::Filter::References::CommitRangeReferenceFilter, feature_c
     end
   end
 
-  context 'cross-project / same-namespace complete reference' do
+  context 'for cross-project / same-namespace complete reference' do
     let_it_be(:namespace)   { create(:namespace) }
     let_it_be(:project)     { create(:project, :public, :repository, namespace: namespace) }
     let_it_be(:project2)    { create(:project, :public, :repository, path: "same-namespace", namespace: namespace) }
@@ -169,7 +169,7 @@ RSpec.describe Banzai::Filter::References::CommitRangeReferenceFilter, feature_c
     end
   end
 
-  context 'cross-project shorthand reference' do
+  context 'for cross-project shorthand reference' do
     let(:namespace)         { create(:namespace) }
     let(:project)           { create(:project, :public, :repository, namespace: namespace) }
     let(:project2)          { create(:project, :public, :repository, path: "same-namespace", namespace: namespace) }
@@ -204,7 +204,7 @@ RSpec.describe Banzai::Filter::References::CommitRangeReferenceFilter, feature_c
     end
   end
 
-  context 'cross-project URL reference' do
+  context 'for cross-project URL reference' do
     let_it_be(:namespace) { create(:namespace) }
     let_it_be(:project2) { create(:project, :public, :repository, namespace: namespace) }
     let(:range) { CommitRange.new("#{commit1.id}...master", project) }
@@ -237,7 +237,7 @@ RSpec.describe Banzai::Filter::References::CommitRangeReferenceFilter, feature_c
     end
   end
 
-  context 'group context' do
+  context 'in group context' do
     let(:context) { { project: nil, group: create(:group) } }
 
     it 'ignores internal references' do

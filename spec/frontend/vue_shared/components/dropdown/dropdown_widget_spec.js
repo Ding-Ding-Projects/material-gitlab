@@ -1,5 +1,5 @@
 import { GlDropdown, GlSearchBoxByType, GlDropdownItem } from '@gitlab/ui';
-import { shallowMount } from '@vue/test-utils';
+import { mount, shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import DropdownWidget from '~/vue_shared/components/dropdown/dropdown_widget/dropdown_widget.vue';
 import { stubComponent, RENDER_ALL_SLOTS_TEMPLATE } from 'helpers/stub_component';
@@ -51,22 +51,102 @@ describe('DropdownWidget component', () => {
       await nextTick();
     });
 
-    it('emits search event when typing in search box', () => {
+    describe('when typing in search box', () => {
       const searchTerm = 'searchTerm';
-      findSearch().vm.$emit('input', searchTerm);
 
-      expect(wrapper.emitted('set-search')).toEqual([[searchTerm]]);
+      beforeEach(() => {
+        findSearch().vm.$emit('input', searchTerm);
+      });
+
+      it('emits search event', () => {
+        expect(wrapper.emitted('set-search')).toEqual([[searchTerm]]);
+      });
     });
 
     it('renders one selectable item per passed option', () => {
       expect(findDropdownItems()).toHaveLength(2);
     });
 
-    it('emits set-option event when clicking on an option', async () => {
-      wrapper.findAll('[data-testid="unselected-option"]').at(1).trigger('click');
-      await nextTick();
+    describe('when clicking on an option', () => {
+      beforeEach(async () => {
+        findDropdownItems().at(1).vm.$emit('click', new MouseEvent('click'));
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('set-option')).toEqual([[wrapper.props().options[1]]]);
+      it('emits set-option event', () => {
+        expect(wrapper.emitted('set-option')).toEqual([[wrapper.props().options[1]]]);
+      });
+    });
+  });
+
+  describe('with a real dropdown', () => {
+    const createMountedComponent = (props = {}) => {
+      wrapper = mount(DropdownWidget, {
+        propsData: {
+          options: [{ id: '1', title: 'Option 1' }],
+          ...props,
+        },
+        attachTo: document.body,
+      });
+    };
+
+    const openDropdown = async () => {
+      findDropdown().vm.show();
+      jest.runOnlyPendingTimers();
+      await nextTick();
+    };
+
+    const clickOption = async () => {
+      wrapper.find('[data-testid="unselected-option"]').trigger('click');
+      jest.runOnlyPendingTimers();
+      await nextTick();
+    };
+
+    const isOpen = () => findDropdown().find('.dropdown-menu').classes('show');
+
+    it.each`
+      allowMultiselect | open     | hideEvents
+      ${true}          | ${true}  | ${undefined}
+      ${false}         | ${false} | ${[[expect.any(Object)]]}
+    `(
+      'keeps the dropdown open on option click: $open, with allowMultiselect $allowMultiselect',
+      async ({ allowMultiselect, open, hideEvents }) => {
+        createMountedComponent({ allowMultiselect });
+        await openDropdown();
+        expect(isOpen()).toBe(true);
+
+        await clickOption();
+
+        expect(wrapper.emitted('set-option')).toEqual([[{ id: '1', title: 'Option 1' }]]);
+        expect(isOpen()).toBe(open);
+        expect(wrapper.emitted('hide')).toEqual(hideEvents);
+      },
+    );
+
+    describe('when the dropdown closes after an option click', () => {
+      beforeEach(async () => {
+        createMountedComponent({ allowMultiselect: true });
+        await openDropdown();
+        await clickOption();
+        findDropdown().vm.hide();
+        await nextTick();
+      });
+
+      it('emits `hide`', () => {
+        expect(isOpen()).toBe(false);
+        expect(wrapper.emitted('hide')).toHaveLength(1);
+      });
+    });
+
+    it('does not propagate the option click', async () => {
+      const onClick = jest.fn();
+      createMountedComponent({ allowMultiselect: true });
+      document.body.addEventListener('click', onClick);
+      await openDropdown();
+      await clickOption();
+      document.body.removeEventListener('click', onClick);
+
+      expect(onClick).not.toHaveBeenCalled();
     });
   });
 

@@ -33,7 +33,7 @@ module EE
           def check_user_namespace_mcp_server_enabled(user)
             return unless ::Gitlab::Saas.feature_available?(:mcp_server_saas_only)
 
-            if user.any_group_with_mcp_server_enabled?
+            if ::Ai::UserAuthorizer.for(user).any_group_with_mcp_server_enabled?
               record(:user_namespace_mcp_server_enabled,
                 status: :pass,
                 message: "@#{user.username} belongs to a group with MCP server enabled.",

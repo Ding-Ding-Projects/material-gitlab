@@ -12,6 +12,6 @@ RSpec.describe 'explore/groups/index.html.haml', feature_category: :groups_and_p
   end
 
   it 'renders the Vue app with data attributes from `explore_groups_app_data`' do
-    expect(rendered).to have_selector('#js-explore-groups[data-test-attr="foo"]')
+    expect(rendered).to have_css('#js-explore-groups[data-test-attr="foo"]')
   end
 end

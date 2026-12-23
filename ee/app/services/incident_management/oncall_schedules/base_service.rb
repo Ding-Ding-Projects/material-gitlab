@@ -4,7 +4,7 @@ module IncidentManagement
   module OncallSchedules
     class BaseService < ::BaseProjectService
       def allowed?
-        current_user&.can?(:admin_incident_management_oncall_schedule, project)
+        Ability.allowed?(current_user, :admin_incident_management_oncall_schedule, project)
       end
 
       def available?

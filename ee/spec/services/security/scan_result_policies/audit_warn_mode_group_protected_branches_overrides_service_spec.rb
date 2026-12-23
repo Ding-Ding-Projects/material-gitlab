@@ -89,6 +89,12 @@ RSpec.describe Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranches
         expect { execute }.to change { policy_project.security_policy_bot }.from(nil).to(instance_of(User))
       end
     end
+
+    it 'loads the blocking policies only once' do
+      recorder = ActiveRecord::QueryRecorder.new { execute }
+
+      expect(recorder.log.grep(/FROM "security_policies"/).size).to eq(1)
+    end
   end
 
   context 'when enforced policies block modification' do

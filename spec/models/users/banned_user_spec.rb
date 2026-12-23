@@ -9,7 +9,7 @@ RSpec.describe Users::BannedUser, feature_category: :user_management do
   describe 'relationships' do
     it { is_expected.to belong_to(:user) }
 
-    it do
+    it 'has many emails keyed on user_id, with banned_user as the inverse' do
       is_expected.to have_many(:emails).with_primary_key('user_id').with_foreign_key('user_id')
         .inverse_of(:banned_user)
     end

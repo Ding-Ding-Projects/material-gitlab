@@ -1,15 +1,57 @@
 <script>
-import { GlDisclosureDropdown, GlTooltipDirective as GlTooltip } from '@gitlab/ui';
+import { GlDisclosureDropdown } from '@gitlab/ui';
 import { selectedRect as getSelectedRect, selectionCell, cellNear } from '@tiptap/pm/tables';
-import { __, n__ } from '~/locale';
+import { __, n__, s__ } from '~/locale';
+import { getModifierKey } from '~/constants';
 import EditorStateObserver from '../editor_state_observer.vue';
 import Table from '../../extensions/table';
 import TableHeader from '../../extensions/table_header';
 import TableCell from '../../extensions/table_cell';
+import { canReadClipboard } from '../../extensions/copy_paste';
 import { rectUnion } from '../../services/utils';
 import BubbleMenu from './bubble_menu.vue';
 
-function getDropdownItems({ selectedRect, cellType, rowspan = 1, colspan = 1, align = 'left' }) {
+/* eslint-disable @gitlab/require-i18n-strings -- key names are not translatable */
+function pasteShortcuts() {
+  const isMac = window.gl?.client?.isMac;
+  return {
+    intoCell: {
+      kbd: isMac ? `${getModifierKey(true)}⌥V` : `${getModifierKey()}Alt+V`,
+      ariaKeyshortcuts: isMac ? 'Meta+Alt+V' : 'Control+Alt+V',
+    },
+    intoTable: {
+      kbd: isMac ? `${getModifierKey(true)}V` : `${getModifierKey()}V`,
+      ariaKeyshortcuts: isMac ? 'Meta+V' : 'Control+V',
+    },
+  };
+}
+/* eslint-enable @gitlab/require-i18n-strings */
+
+function pasteItems() {
+  const { intoCell, intoTable } = pasteShortcuts();
+  return [
+    {
+      text: s__('ContentEditor|Paste into cell'),
+      value: 'pasteFromClipboardIntoCell',
+      kbd: intoCell.kbd,
+      extraAttrs: { 'aria-keyshortcuts': intoCell.ariaKeyshortcuts },
+    },
+    {
+      text: s__('ContentEditor|Paste and merge into table'),
+      value: 'pasteFromClipboardIntoTable',
+      kbd: intoTable.kbd,
+      extraAttrs: { 'aria-keyshortcuts': intoTable.ariaKeyshortcuts },
+    },
+  ];
+}
+
+function headerAlignments({ map, table, left, right }) {
+  return map
+    .cellsInRect({ left, right, top: 0, bottom: 1 })
+    .map((pos) => table.nodeAt(pos).attrs.align ?? 'left');
+}
+
+function getDropdownItems({ selectedRect, cellType, rowspan = 1, colspan = 1, aligns = ['left'] }) {
   const totalRows = selectedRect?.map.height;
   const totalCols = selectedRect?.map.width;
   const isTableBodyCell = cellType === TableCell.name;
@@ -23,9 +65,10 @@ function getDropdownItems({ selectedRect, cellType, rowspan = 1, colspan = 1, al
   const showDeleteColumnOption = totalCols > selectedCols;
 
   const isTableBodyHeader = cellType === TableHeader.name;
-  const showAlignLeftOption = isTableBodyHeader && (align === 'center' || align === 'right');
-  const showAlignCenterOption = isTableBodyHeader && align !== 'center';
-  const showAlignRightOption = isTableBodyHeader && align !== 'right';
+  const isAlignedEverywhere = (value) => aligns.every((align) => align === value);
+  const showAlignLeftOption = isTableBodyHeader && !isAlignedEverywhere('left');
+  const showAlignCenterOption = isTableBodyHeader && !isAlignedEverywhere('center');
+  const showAlignRightOption = isTableBodyHeader && !isAlignedEverywhere('right');
 
   return [
     {
@@ -42,6 +85,9 @@ function getDropdownItems({ selectedRect, cellType, rowspan = 1, colspan = 1, al
         isTableBodyCell && { text: __('Insert row above'), value: 'addRowBefore' },
         { text: __('Insert row below'), value: 'addRowAfter' },
       ].filter(Boolean),
+    },
+    {
+      items: canReadClipboard() ? pasteItems() : [],
     },
     {
       items: [
@@ -75,9 +121,6 @@ export default {
     EditorStateObserver,
     GlDisclosureDropdown,
   },
-  directives: {
-    GlTooltip,
-  },
   inject: ['tiptapEditor'],
   data() {
     return {
@@ -109,7 +152,7 @@ export default {
           cellType: cell.type.name,
           rowspan: cell.attrs.rowspan,
           colspan: cell.attrs.colspan,
-          align: cell.attrs.align,
+          aligns: headerAlignments(this.selectedRect),
         });
       } catch (e) {
         // ignore error if the selection is not in a table
@@ -133,8 +176,7 @@ export default {
     },
 
     runCommand({ value: command }) {
-      const { state } = this.tiptapEditor;
-      this.tiptapEditor.chain()[command](selectionCell(state)).run();
+      this.tiptapEditor.chain().focus()[command]().run();
     },
   },
 };
@@ -151,8 +193,20 @@ export default {
       :aria-label="__('Select action')"
       :toggle-text="__('Select action')"
       text-sr-only
+      fluid-width
       :items="dropdownItems"
       @action="runCommand"
-    />
+    >
+      <template #list-item="{ item }">
+        <span
+          class="gl-flex gl-w-max gl-min-w-full gl-max-w-full gl-items-center gl-justify-between gl-gap-3"
+        >
+          <span>{{ item.text }}</span>
+          <kbd v-if="item.kbd" class="flat gl-shrink-0 !gl-py-0" aria-hidden="true">{{
+            item.kbd
+          }}</kbd>
+        </span>
+      </template>
+    </gl-disclosure-dropdown>
   </bubble-menu>
 </template>

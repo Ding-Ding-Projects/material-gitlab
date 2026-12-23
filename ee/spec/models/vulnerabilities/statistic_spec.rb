@@ -43,7 +43,7 @@ RSpec.describe Vulnerabilities::Statistic, feature_category: :vulnerability_mana
     subject { described_class.by_grade(:a) }
 
     before do
-      %w[b c d f].each { create(:vulnerability_statistic, :"grade_#{_1}") }
+      %w[b c d f].each { |grade| create(:vulnerability_statistic, :"grade_#{grade}") }
     end
 
     it { is_expected.to match_array([statistic_grade_a]) }
@@ -67,24 +67,6 @@ RSpec.describe Vulnerabilities::Statistic, feature_category: :vulnerability_mana
     end
   end
 
-  describe '.by_group_excluding_subgroups' do
-    let_it_be(:group_1) { create(:group) }
-    let_it_be(:group_2) { create(:group) }
-    let_it_be(:group_1_1) { create(:group, parent: group_1) }
-    let_it_be(:project_1) { create(:project, group: group_1) }
-    let_it_be(:project_1_1) { create(:project, group: group_1_1) }
-    let_it_be(:project_2) { create(:project, group: group_2) }
-    let_it_be(:vulnerability_statistic_1) { create(:vulnerability_statistic, project: project_1) }
-    let_it_be(:vulnerability_statistic_1_1) { create(:vulnerability_statistic, project: project_1_1) }
-    let_it_be(:vulnerability_statistic_2) { create(:vulnerability_statistic, project: project_2) }
-
-    subject { described_class.by_group_excluding_subgroups(group_1) }
-
-    it 'returns all records within the group hierarchy' do
-      is_expected.to contain_exactly(vulnerability_statistic_1)
-    end
-  end
-
   describe '.unarchived' do
     let_it_be(:active_project) { create(:project) }
     let_it_be(:archived_project) { create(:project, :archived) }
@@ -94,6 +76,46 @@ RSpec.describe Vulnerabilities::Statistic, feature_category: :vulnerability_mana
     subject(:unarchived) { described_class.unarchived }
 
     it { is_expected.to contain_exactly(unarchived_vulnerability_statistic) }
+  end
+
+  describe '.project_ids_with_statistics' do
+    let_it_be(:statistic) { create(:vulnerability_statistic) }
+    let_it_be(:project_without_statistic) { create(:project) }
+
+    it 'returns only the given project ids that have a statistics row, once each' do
+      ids = [statistic.project_id, statistic.project_id, project_without_statistic.id]
+
+      expect(described_class.project_ids_with_statistics(ids)).to contain_exactly(statistic.project_id)
+    end
+
+    it 'returns an empty list without querying for no project ids' do
+      expect { expect(described_class.project_ids_with_statistics([])).to eq([]) }.not_to exceed_query_limit(0)
+    end
+  end
+
+  describe '.update_archived_for' do
+    # The factory copies `archived` from the project, so the starting values are written after creation.
+    let_it_be(:stale_statistic) { create_statistic(archived: false) }
+    let_it_be(:current_statistic) { create_statistic(archived: true) }
+    let_it_be(:other_statistic) { create_statistic(archived: false) }
+
+    def create_statistic(archived:)
+      create(:vulnerability_statistic).tap do |statistic|
+        statistic.update_columns(archived: archived, updated_at: 1.day.ago)
+      end
+    end
+
+    subject(:update_archived) do
+      described_class.update_archived_for([stale_statistic.project_id, current_statistic.project_id], archived: true)
+    end
+
+    it 'archives only the rows of the given projects that are not archived yet', :aggregate_failures, :freeze_time do
+      expect(update_archived).to eq(1)
+
+      expect(stale_statistic.reload).to have_attributes(archived: true, updated_at: Time.current)
+      expect(current_statistic.reload.updated_at).to be < 1.hour.ago
+      expect(other_statistic.reload).to have_attributes(archived: false)
+    end
   end
 
   describe '.letter_grade_for' do
@@ -261,12 +283,7 @@ RSpec.describe Vulnerabilities::Statistic, feature_category: :vulnerability_mana
 
     it 'returns a relation built from the SQL of the given relation' do
       ordered_scope = described_class.ordered_by_severity
-      # The select('*') was added to solve issue encountered when setting ignore_columns
-      # by adding adding select('*') we force rails to select all returned columns instead
-      # all columns - the ignored columns which caused the query to fail because the query
-      # wasn't returning all the columns
-      # This should be removed in https://gitlab.com/gitlab-org/gitlab/-/issues/578863
-      from_stats = described_class.from_statistics(ordered_scope).select('*')
+      from_stats = described_class.from_statistics(ordered_scope)
 
       result = from_stats.first
 
@@ -426,7 +443,21 @@ RSpec.describe Vulnerabilities::Statistic, feature_category: :vulnerability_mana
     end
   end
 
-  context 'loose foreign key on vulnerability_statistics.latest_pipeline_id' do
+  describe '.with_severity_at_or_above' do
+    let_it_be(:medium_statistic) { create(:vulnerability_statistic, medium: 1, unknown: 3) }
+    let_it_be(:low_statistic) { create(:vulnerability_statistic, low: 2, info: 1) }
+    let_it_be(:info_statistic) { create(:vulnerability_statistic, unknown: 1, info: 1) }
+
+    it 'returns statistics with a vulnerability at or above the severity', :aggregate_failures do
+      expect(described_class.with_severity_at_or_above('medium')).to contain_exactly(medium_statistic)
+      expect(described_class.with_severity_at_or_above(:low)).to contain_exactly(medium_statistic, low_statistic)
+      expect(described_class.with_severity_at_or_above('high')).to be_empty
+      expect(described_class.with_severity_at_or_above('info'))
+        .to contain_exactly(medium_statistic, low_statistic, info_statistic)
+    end
+  end
+
+  context 'with loose foreign key on vulnerability_statistics.latest_pipeline_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let!(:parent) { create(:ci_pipeline) }
       let!(:model) { create(:vulnerability_statistic, pipeline: parent) }

@@ -85,10 +85,10 @@ RSpec.describe 'Dashboard operations', :js, feature_category: :incident_manageme
     def assert_masked(card, project, pipeline, group)
       expect(card).to have_text(project.name)
       expect(card).to have_text("To see this project's operational details, contact an owner of group #{group.path} to upgrade the plan. You can also remove the project from the dashboard.")
-      expect(card).not_to have_text(pipeline.ref)
-      expect(card).not_to have_text(pipeline.short_sha)
-      expect(card).not_to have_text('Alerts')
-      expect(card).not_to have_text('Running')
+      expect(card).to have_no_text(pipeline.ref)
+      expect(card).to have_no_text(pipeline.short_sha)
+      expect(card).to have_no_text('Alerts')
+      expect(card).to have_no_text('Running')
     end
   end
 end

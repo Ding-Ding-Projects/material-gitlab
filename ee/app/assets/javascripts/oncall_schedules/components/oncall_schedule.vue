@@ -3,6 +3,7 @@ import {
   GlButton,
   GlButtonGroup,
   GlCard,
+  GlAlert,
   GlCollapse,
   GlIcon,
   GlDisclosureDropdown,
@@ -85,6 +86,7 @@ export default {
   presetListboxItems,
   PRESET_TYPES,
   components: {
+    GlAlert,
     GlButton,
     GlButtonGroup,
     GlCard,
@@ -134,15 +136,17 @@ export default {
           projectPath: this.projectPath,
           startsAt,
           endsAt,
-          iids: [this.schedule.iid],
+          iid: this.schedule.iid,
         };
       },
       update(data) {
+        this.hasRotationsError = false;
         const nodes = data.project?.incidentManagementOncallSchedules?.nodes ?? [];
         const [schedule] = nodes;
         return schedule?.rotations.nodes ?? [];
       },
       error(error) {
+        this.hasRotationsError = true;
         Sentry.captureException(error);
       },
     },
@@ -152,6 +156,7 @@ export default {
       presetType: this.$options.PRESET_TYPES.WEEKS,
       timeframeStartDate: getStartOfWeek(new Date()),
       rotations: this.schedule.rotations.nodes,
+      hasRotationsError: false,
       rotationToUpdate: {},
       scheduleVisible: this.scheduleIndex === 0,
     };
@@ -176,6 +181,9 @@ export default {
       return this.$apollo.queries.rotations.loading;
     },
     offset() {
+      // The stored timezone can be a valid IANA identifier that is missing from the list
+      if (!this.selectedTimezone) return '';
+
       return selectedTimezoneFormattedOffset(this.selectedTimezone.formatted_offset);
     },
     scheduleRange() {
@@ -197,10 +205,15 @@ export default {
       }
     },
     scheduleInfo() {
-      if (this.schedule.description) {
-        return `${this.schedule.description} | ${this.offset} ${this.schedule.timezone}`;
+      const { description, timezone } = this.schedule;
+
+      if (!this.offset) {
+        return description ? `${description} | ${timezone}` : timezone;
       }
-      return `${this.schedule.timezone} | ${this.offset}`;
+      if (description) {
+        return `${description} | ${this.offset} ${timezone}`;
+      }
+      return `${timezone} | ${this.offset}`;
     },
     scheduleVisibleAriaLabel() {
       return this.scheduleVisible
@@ -247,9 +260,9 @@ export default {
           break;
       }
     },
-    onRotationUpdate(message) {
+    onRotationUpdate(message, options) {
       this.$apollo.queries.rotations.refetch();
-      this.$emit('rotation-updated', message);
+      this.$emit('rotation-updated', message, options);
     },
     onRotationDelete() {
       this.$apollo.queries.rotations.refetch();
@@ -364,7 +377,16 @@ export default {
 
         <hr class="gl-my-3" />
 
+        <gl-alert
+          v-if="hasRotationsError"
+          data-testid="rotations-error"
+          variant="danger"
+          :dismissible="false"
+        >
+          {{ s__('OnCallSchedules|Failed to load rotations') }}
+        </gl-alert>
         <div
+          v-else
           class="schedule-shell gl-relative gl-h-full gl-w-full gl-overflow-x-auto"
           data-testid="rotations-body"
         >

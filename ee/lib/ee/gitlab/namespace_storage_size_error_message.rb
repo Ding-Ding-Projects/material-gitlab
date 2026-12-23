@@ -14,11 +14,9 @@ module EE
       end
 
       def commit_error
-        _(
+        format(_(
           "Your action has been rejected because the namespace storage limit has been reached. " \
-          "For more information, visit %{doc_url}.") % {
-            doc_url: ::Gitlab::Routing.url_helpers.help_page_url('user/storage_usage_quotas.md')
-          }
+          "For more information, visit %{doc_url}."), doc_url: ::Gitlab::Routing.url_helpers.help_page_url('user/storage_usage_quotas.md'))
       end
 
       def merge_error

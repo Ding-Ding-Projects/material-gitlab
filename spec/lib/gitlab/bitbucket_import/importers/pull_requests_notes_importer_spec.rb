@@ -4,8 +4,10 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::BitbucketImport::Importers::PullRequestsNotesImporter, :clean_gitlab_redis_shared_state, feature_category: :importers do
   let_it_be(:project) { create(:project, :import_started) }
-  let_it_be(:merge_request_1) { create(:merge_request, source_project: project) }
-  let_it_be(:merge_request_2) { create(:merge_request, source_project: project, source_branch: 'other-branch') }
+  let_it_be(:merge_request_1) { create(:merge_request, :skip_diff_creation, source_project: project) }
+  let_it_be(:merge_request_2) do
+    create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'other-branch')
+  end
 
   subject(:importer) { described_class.new(project) }
 

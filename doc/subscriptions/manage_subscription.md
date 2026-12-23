@@ -1,7 +1,7 @@
 ---
-stage: Fulfillment
-group: Subscription Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Monetization
+group: Subscription Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Buy, view, and renew your GitLab subscriptions.
 title: Manage subscription
 ---
@@ -70,7 +70,7 @@ To subscribe to GitLab.com:
 
 To subscribe to GitLab for a GitLab Self-Managed instance:
 
-- Go to the [Pricing page](https://about.gitlab.com/pricing/) and select a self-managed plan.
+- Go to the [Pricing page](https://about.gitlab.com/pricing/) and select a GitLab Self-Managed plan.
   You are redirected to the [Customers Portal](https://customers.gitlab.com/) to complete your purchase.
 
 > [!note]
@@ -197,7 +197,7 @@ Prerequisites:
 To upgrade your [GitLab tier](https://about.gitlab.com/pricing/):
 
 1. Sign in to the [Customers Portal](https://customers.gitlab.com/customers/sign_in).
-1. Select **Upgrade plan** on the relevant subscription card.
+1. By the relevant subscription, select **Upgrade plan**.
 1. Select the plan you want to upgrade to.
 1. Select **Continue to checkout**.
 1. Review the upgrade details and billing information.
@@ -211,7 +211,7 @@ The following is emailed to you:
 - On GitLab Self-Managed, a new activation code for your license.
 
 On GitLab Self-Managed, the new tier takes effect on the next subscription sync.
-You can also [synchronize your subscription manually](#subscription-data-synchronization)
+You can also synchronize your subscription manually
 to upgrade right away.
 
 On GitLab.com, you can also select a GitLab Credits option when you buy a subscription.
@@ -224,6 +224,15 @@ On GitLab.com, you can also select a GitLab Credits option when you buy a subscr
 - Offering: GitLab.com, GitLab Self-Managed
 
 {{< /details >}}
+
+{{< history >}}
+
+- Renewal period [changed](https://gitlab.com/gitlab-org/customers-gitlab-com/-/merge_requests/17543) from 15 to 30 days for non-community program subscriptions in GitLab 19.6.
+
+{{< /history >}}
+
+You can renew your subscription 30 days before it expires.
+[Community program](community_programs.md) subscriptions have different renewal periods.
 
 Before your subscription renewal date, you should review your account to check
 your current seat usage and billable users.
@@ -246,10 +255,10 @@ Contact the:
 
 ### Check when subscription expires
 
-15 days before a subscription expires, a banner with the subscription expiry date displays for
+30 days before a subscription expires, a banner with the subscription expiry date displays for
 administrators in the GitLab user interface.
 
-You cannot manually renew your subscription more than 15 days before the subscription
+You cannot manually renew your subscription more than 30 days before the subscription
 expires. To check when you can renew:
 
 1. Sign in to the [Customers Portal](https://customers.gitlab.com/customers/sign_in).
@@ -260,34 +269,41 @@ expires. To check when you can renew:
 
 Prerequisites:
 
-- For GitLab Self-Managed, you must [synchronize subscription data](#subscription-data-synchronization) and review your account at least two days before renewal to ensure your changes are synchronized.
+- For GitLab Self-Managed, you must synchronize subscription data and review your account at least two days before renewal to ensure your changes are synchronized.
 
 When a subscription is set to auto-renew, it renews automatically at midnight UTC on the expiration date without a gap in available service.
-You receive [email notifications](#renewal-notifications) before a subscription automatically renews.
+You receive email notifications before a subscription automatically renews.
 
 Seat counts do not decrease automatically at renewal time. If you have more billable users than your current subscription quantity at renewal time, your seat count increases automatically to match the current number of users in your
 [group](manage_seats.md#view-seat-usage) or [instance](../administration/moderate_users.md#view-users).
-To avoid unexpectedly renewing your subscription for more seats, learn how to [renew for fewer seats](#renew-for-fewer-seats).
+To avoid unexpectedly renewing your subscription for more seats, learn how to renew for fewer seats.
 
-Subscriptions purchased through the Customers Portal are set to auto-renew by default,
-but you can [turn off automatic subscription renewal](#turn-on-or-turn-off-automatic-subscription-renewal).
+Subscriptions purchased through the Customers Portal are set to auto-renew by default.
+The renewal setting is displayed by the subscription, on the **Subscriptions & purchases** page:
 
-#### Turn on or turn off automatic subscription renewal
+- **Auto-renews on DATE**: The subscription renews automatically.
+- **Expires on DATE**: The subscription does not renew automatically.
 
-You can use the Customers Portal to turn on or turn off automatic subscription renewal:
+#### Turn off automatic subscription renewal
+
+To turn off automatic subscription renewal:
 
 1. Sign in to the [Customers Portal](https://customers.gitlab.com/customers/sign_in).
-   You are taken to the **Subscriptions & purchases** page.
-1. Check the subscription card:
-   - If the card displays **Expires on DATE**, your subscription is not
-     set to automatically renew. To enable automatic renewal, in
-     **Subscription actions** ({{< icon name="ellipsis_v" >}}), select **Turn on auto-renew**.
-   - If the card displays **Auto-renews on DATE**, your subscription is set to
-     automatically renew. To disable automatic renewal:
-     1. In **Subscription actions** ({{< icon name="ellipsis_v" >}}), select **Cancel subscription**.
-     1. Select a reason for canceling.
-     1. Optional. In **Would you like to add anything?**, enter any relevant information.
-     1. Select **Cancel subscription**.
+1. Go to the **Subscriptions & purchases** page.
+1. By the relevant subscription, select **Subscription actions** ({{< icon name="ellipsis_v" >}}) > **Cancel subscription**.
+1. From the **Why do you want to cancel?** dropdown list, select a reason.
+1. Optional. In the **Would you like to add anything?** text box, enter any relevant information.
+1. Select **Cancel subscription**.
+
+Your subscription remains active until the end of the current term, and then expires.
+
+#### Turn on automatic subscription renewal
+
+To turn on automatic subscription renewal:
+
+1. Sign in to the [Customers Portal](https://customers.gitlab.com/customers/sign_in).
+1. Go to the **Subscriptions & purchases** page.
+1. By the relevant subscription, select **Subscription actions** ({{< icon name="ellipsis_v" >}}) > **Turn on auto-renew**.
 
 ### Renew manually
 
@@ -296,7 +312,7 @@ To manually renew your subscription:
 1. Determine the number of users you need in the next subscription period.
 1. Sign in to the [Customers Portal](https://customers.gitlab.com/customers/sign_in).
 1. Under your existing subscription, select **Start renewal**. This button does not display
-   until 15 days before the subscription expires.
+   until 30 days before the subscription expires.
 1. If renewing Premium or Ultimate products, in the **Seats** text box, enter the
    total number of user seats you need for the upcoming year.
 
@@ -315,7 +331,7 @@ To manually renew your subscription:
 1. Review your renewal details and select **Renew subscription** to complete the
    payment process.
 1. For GitLab Self-Managed, on the [Subscriptions & purchases](https://customers.gitlab.com/subscriptions)
-   page on the relevant subscription card, select **Copy activation code** to get
+   page by the relevant subscription, select **Copy activation code** to get
    a copy of the renewal term activation code, and [add the activation code](../administration/license.md) to your instance.
 
 To add products to your subscription, [contact the sales team](https://customers.gitlab.com/contact_us).
@@ -332,9 +348,9 @@ Before you renew your subscription:
 
 To manually renew your subscription for fewer seats, you can either:
 
-- [Manually renew](#renew-manually) within 15 days of the
+- Manually renew within 30 days of the
   subscription renewal date. Ensure that you specify the seat quantity when you renew.
-- [Turn off automatic renewal of your subscription](#turn-on-or-turn-off-automatic-subscription-renewal),
+- Turn off automatic renewal of your subscription,
   and contact the [sales team](https://customers.gitlab.com/contact_us) to renew it for the number of seats you want.
 
 ### Renewal notifications
@@ -343,7 +359,7 @@ To manually renew your subscription for fewer seats, you can either:
 about the renewal.
 
 - If your credit card is expired, the email tells you how to update it.
-- If you have any outstanding overages or your subscription is not able to automatically
+- If you have any outstanding overages or your subscription can't automatically
   renew for any other reason, the email tells you to contact our Sales team or
   manually renew in the Customers Portal.
 - If there are no issues, the email specifies the:
@@ -422,11 +438,11 @@ Prerequisites:
 - Connection to the internet, and must not have an offline environment.
 - [Activated](../administration/license.md) your instance with an activation code.
 
-Your [subscription data](#subscription-data) is automatically synchronized once
+Your subscription data is automatically synchronized once
 a day between your GitLab Self-Managed instance and GitLab.
 
 At approximately 3:00 AM (UTC), this daily synchronization job sends
-[subscription data](#subscription-data) to the Customers Portal. For this reason,
+subscription data to the Customers Portal. For this reason,
 updates and renewals might not apply immediately.
 
 The data is sent securely through an encrypted HTTPS connection to
@@ -472,7 +488,7 @@ Customers Portal:
   - Company name
   - Licensee name
   - Licensee email
-- Historical [maximum user count](manage_seats.md#self-managed-billing-and-usage)
+- Historical [maximum user count](manage_seats.md#gitlab-self-managed-billing-and-usage)
 - [Billable users count](manage_seats.md#billable-users)
 - GitLab version
 - Hostname

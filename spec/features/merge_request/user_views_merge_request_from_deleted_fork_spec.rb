@@ -27,6 +27,6 @@ RSpec.describe 'User views merged merge request from deleted fork', feature_cate
   it 'correctly shows the merge request' do
     visit(merge_request_path(merge_request))
 
-    expect(page).to have_content(merge_request.title)
+    expect(page).to have_text(merge_request.title)
   end
 end

@@ -29,9 +29,7 @@ module EE
       def check_push_access!
         return super unless group?
 
-        if group.repository_read_only?
-          raise ::Gitlab::GitAccess::ForbiddenError, ERROR_MESSAGES[:repo_read_only]
-        end
+        raise ::Gitlab::GitAccess::ForbiddenError, ERROR_MESSAGES[:repo_read_only] if group.repository_read_only?
 
         check_change_access!
       end
@@ -60,7 +58,7 @@ module EE
         return true if geo?
 
         if user
-          user.can?(:read_group, group)
+          Ability.allowed?(user, :read_group, group)
         else
           ::Users::Anonymous.can?(:read_group, group)
         end

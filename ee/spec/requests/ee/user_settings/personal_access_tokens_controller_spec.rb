@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe UserSettings::PersonalAccessTokensController, type: :request, feature_category: :shared do
+RSpec.describe UserSettings::PersonalAccessTokensController, feature_category: :shared do
   let(:user) { create(:enterprise_user, :with_namespace) }
 
   before do

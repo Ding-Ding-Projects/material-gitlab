@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Utils::ErrorMessage, feature_category: :observability do
+RSpec.describe Gitlab::Utils::ErrorMessage, feature_category: :shared do
   let(:klass) do
     Class.new do
       include Gitlab::Utils::ErrorMessage

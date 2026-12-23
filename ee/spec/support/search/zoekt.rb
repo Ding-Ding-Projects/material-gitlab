@@ -44,6 +44,7 @@ module Search
       # we are sending the HTTP post request to the indexer for indexing.
       # At the end if indexed files exists(success callback), we are moving task to done and zoekt_repository to ready
       def zoekt_ensure_project_indexed!(project) # rubocop:disable Metrics/AbcSize -- N/A
+        zoekt_delete_orphaned_shards!
         zoekt_ensure_namespace_indexed!(project.namespace)
         ::Search::Zoekt::IndexingTaskService.new(project.id, :index_repo).execute
         repository_storage = project.repository_storage
@@ -94,43 +95,8 @@ module Search
 
         indexing_succeeded = false
 
-        params = {
-          headers: {
-            'Content-Type' => 'application/json',
-            ::Gitlab::Search::Zoekt::Client::JWT_HEADER => JwtAuth.authorization_header
-          },
-          body: {
-            version: 2,
-            forward_to: [
-              query: {
-                and: {
-                  children: [
-                    {
-                      query_string: {
-                        query: '.*'
-                      }
-                    },
-                    {
-                      meta: {
-                        key: 'project_id', value: "^#{project.id}$"
-                      }
-                    }
-                  ]
-                }
-              },
-              endpoint: node.search_base_url
-            ]
-          }.to_json,
-          allow_local_requests: true
-        }
-        search_url = ::Gitlab::Search::Zoekt::Client.new.send(
-          :join_url, node.search_base_url, ::Gitlab::Search::Zoekt::Client::PROXY_SEARCH_PATH
-        )
         1000.times do
-          response = ::Gitlab::HTTP.post(search_url, params)
-          raise response.body unless response.success?
-
-          if response['Result'].try(:[], 'FileCount') == all_files_count
+          if zoekt_project_file_count(node.search_base_url, project.id) == all_files_count
             Task.index_repo.where(project_identifier: project.id).update_all(state: :done)
             project.zoekt_repositories.update_all(state: :ready)
             indexing_succeeded = true
@@ -141,13 +107,90 @@ module Search
         end
 
         raise "Zoekt indexing timed out for project #{project.id}." unless indexing_succeeded
+
+        TestHelpers.indexed_project_ids << project.id
+      end
+
+      def self.indexed_project_ids
+        @indexed_project_ids ||= Set.new
+      end
+
+      # Test transactions roll back indexed projects, but their shards stay in the shared index. Global
+      # searches still match them, and results for missing projects are dropped, which can empty a page.
+      def zoekt_delete_orphaned_shards!
+        # Shards of a custom Zoekt instance aren't on this machine.
+        return if ::Search::Zoekt::ZoektProcessManager.custom_urls_provided?
+
+        indexed_ids = TestHelpers.indexed_project_ids
+        orphaned_ids = indexed_ids.to_a - ::Project.id_in(indexed_ids.to_a).pluck_primary_key
+        return if orphaned_ids.empty?
+
+        search_base_url = ::Search::Zoekt::ZoektProcessManager.instance.search_base_url
+
+        orphaned_ids.each do |project_id|
+          # The indexer's delete API only marks shards, and removes them minutes later.
+          shards = File.join(::Search::Zoekt::ZoektProcessManager::INDEX_DIR, '**', "#{project_id}_*.zoekt")
+          FileUtils.rm_f(Dir.glob(shards))
+
+          removed = false
+          1000.times do
+            removed = zoekt_project_file_count(search_base_url, project_id) == 0
+            break if removed
+
+            sleep 0.1
+          end
+          raise "Zoekt webserver still serves shards of project #{project_id}." unless removed
+
+          indexed_ids.delete(project_id)
+        end
+      end
+
+      def zoekt_project_file_count(search_base_url, project_id)
+        params = {
+          headers: {
+            'Content-Type' => 'application/json',
+            ::Gitlab::Search::Zoekt::Client::JWT_HEADER => JwtAuth.authorization_header
+          },
+          body: {
+            version: 2,
+            forward_to: [
+              {
+                query: {
+                  and: {
+                    children: [
+                      {
+                        query_string: {
+                          query: '.*'
+                        }
+                      },
+                      {
+                        meta: {
+                          key: 'project_id', value: "^#{project_id}$"
+                        }
+                      }
+                    ]
+                  }
+                },
+                endpoint: search_base_url
+              }
+            ]
+          }.to_json,
+          allow_local_requests: true
+        }
+        search_url = ::Gitlab::Search::Zoekt::Client.new.send(
+          :join_url, search_base_url, ::Gitlab::Search::Zoekt::Client::PROXY_SEARCH_PATH
+        )
+        response = ::Gitlab::HTTP.post(search_url, params)
+        raise response.body unless response.success?
+
+        response['Result'].try(:[], 'FileCount')
       end
     end
   end
 
   RSpec.configure do |config|
     config.before do
-      # The Default threshold is 30 seconds; This is to ensure nodes are always online in tests.
+      # The Default threshold is 1 minute; This is to ensure nodes are always online in tests.
       stub_const('Search::Zoekt::Node::ONLINE_DURATION_THRESHOLD', 1.day)
     end
 

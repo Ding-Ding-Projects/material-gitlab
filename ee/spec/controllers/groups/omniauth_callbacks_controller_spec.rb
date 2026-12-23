@@ -9,7 +9,7 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
   let(:uid) { 'my-uid' }
   let(:user) { create(:user) }
   let(:provider) { :group_saml }
-  let(:group) { create(:group, :private) }
+  let_it_be_with_reload(:group) { create(:group, :private) }
   let!(:saml_provider) { create(:saml_provider, group: group) }
   let(:in_response_to) { '12345' }
   let(:last_request_id) { in_response_to }
@@ -46,19 +46,21 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
   context 'when the user is invalid' do
     let(:user) { build_stubbed(:user) }
 
-    before do
+    before_all do
       group.saml_discovery_token # ensure discovery token is initialized
     end
 
     context 'when the email is blank' do
+      let!(:original_env_config_omniauth_auth) { Rails.application.env_config['omniauth.auth'] }
+
       before do
-        @original_env_config_omniauth_auth = mock_auth_hash(provider, uid, nil, response_object: saml_response)
+        mock_auth_hash(provider, uid, nil, response_object: saml_response)
         stub_omniauth_provider(provider, context: request)
         stub_last_request_id(last_request_id)
       end
 
       after do
-        Rails.application.env_config['omniauth.auth'] = @original_env_config_omniauth_auth
+        Rails.application.env_config['omniauth.auth'] = original_env_config_omniauth_auth
       end
 
       it "redirects to the Group SAML sign in page with flash alert" do
@@ -70,16 +72,17 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
     end
 
     context 'when any other validation error occurs' do
+      let!(:original_env_config_omniauth_auth) { Rails.application.env_config['omniauth.auth'] }
+
       before do
         bad_name = Devise.friendly_token(150)
-        @original_env_config_omniauth_auth =
-          mock_auth_hash(provider, uid, user.email, response_object: saml_response, name: bad_name)
+        mock_auth_hash(provider, uid, user.email, response_object: saml_response, name: bad_name)
         stub_omniauth_provider(provider, context: request)
         stub_last_request_id(last_request_id)
       end
 
       after do
-        Rails.application.env_config['omniauth.auth'] = @original_env_config_omniauth_auth
+        Rails.application.env_config['omniauth.auth'] = original_env_config_omniauth_auth
       end
 
       it "redirects to the Group SAML sign in page with flash alert" do
@@ -91,17 +94,19 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
     end
   end
 
-  context "valid credentials" do
+  context "with valid credentials" do
     let(:stub_last_request_id_active) { true }
 
+    let!(:original_env_config_omniauth_auth) { Rails.application.env_config['omniauth.auth'] }
+
     before do
-      @original_env_config_omniauth_auth = mock_auth_hash(provider, uid, user.email, response_object: saml_response, groups: saml_groups)
+      mock_auth_hash(provider, uid, user.email, response_object: saml_response, groups: saml_groups)
       stub_omniauth_provider(provider, context: request)
       stub_last_request_id(last_request_id) if stub_last_request_id_active
     end
 
     after do
-      Rails.application.env_config['omniauth.auth'] = @original_env_config_omniauth_auth
+      Rails.application.env_config['omniauth.auth'] = original_env_config_omniauth_auth
     end
 
     context 'when not GitLab initiated' do
@@ -265,7 +270,7 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
 
       it_behaves_like "and identity already linked"
 
-      context 'oauth linked with different NameID' do
+      context 'when oauth is linked with different NameID' do
         before do
           create(:identity, user: user, extern_uid: 'some-other-name-id', provider: provider, saml_provider: saml_provider)
         end
@@ -295,7 +300,7 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
         end
       end
 
-      context 'oauth already linked to another account' do
+      context 'when oauth is already linked to another account' do
         before do
           create_linked_user
         end
@@ -332,8 +337,8 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
           end
         end
 
-        context 'custom roles', feature_category: :permissions do
-          let(:member_role) { create(:member_role, namespace: group) }
+        context 'with custom roles', feature_category: :permissions do
+          let_it_be(:member_role) { create(:member_role, namespace: group) }
 
           before do
             stub_licensed_features(group_saml: true, saml_group_sync: true, custom_roles: true)
@@ -493,7 +498,55 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
 
       it_behaves_like "and identity already linked"
 
-      context 'oauth linked with different NameID' do
+      context 'with an IAM login challenge' do
+        let!(:user) { create_linked_user }
+        let(:valid_challenge) { 'a' * 64 }
+        let(:iam_redirect_url) { "https://iam.example.com/oauth2/authorize?login_verifier=#{'b' * 64}" }
+        let(:accept_result) { ServiceResponse.success(payload: { redirect_to: iam_redirect_url }) }
+        let(:accept_service) { instance_double(Authn::IamService::AcceptLoginChallengeService, execute: accept_result) }
+
+        before do
+          stub_feature_flags(iam_svc_login: true)
+          allow(Authn::IamAuthService).to receive(:enabled?).and_return(true)
+          allow(Authn::IamService::AcceptLoginChallengeService).to receive(:new).and_return(accept_service)
+          session[:login_challenge] = valid_challenge
+          session[:login_challenge_client_id] = 'test-app'
+        end
+
+        it 'accepts the challenge and redirects to IAM instead of RelayState' do
+          post provider, params: { group_id: group, RelayState: '/explore' }
+
+          expect(response).to redirect_to(iam_redirect_url)
+          expect(Authn::IamService::AcceptLoginChallengeService).to have_received(:new)
+            .with(challenge: valid_challenge, user: user, client_id: 'test-app', signed_in_at: nil)
+          expect(session[:login_challenge]).to be_nil
+        end
+
+        context 'when the IAM service returns an error' do
+          let(:accept_result) { ServiceResponse.error(message: 'unavailable', reason: :service_unavailable) }
+
+          it 'falls back to the group path with a flash alert' do
+            post provider, params: { group_id: group }
+
+            expect(response).to redirect_to(group_path(group))
+            expect(flash[:alert]).to eq(_('An error occurred. Please try again.'))
+          end
+        end
+
+        context 'when IAM asks for a new sign-in' do
+          let(:accept_result) { ServiceResponse.success(payload: { reauthenticate: true }) }
+
+          it 'signs the user out and returns to sign-in with the challenge' do
+            post provider, params: { group_id: group }
+
+            expect(response).to redirect_to(new_user_session_path(login_challenge: valid_challenge, client_id: 'test-app'))
+            expect(request.env['warden']).not_to be_authenticated
+            expect(flash[:notice]).to be_nil
+          end
+        end
+      end
+
+      context 'when oauth is linked with different NameID' do
         let(:linked_identity) { create(:identity, user: user, extern_uid: 'some-other-name-id', provider: provider, saml_provider: saml_provider) }
 
         it "redirects to sign in page with flash notice" do
@@ -637,17 +690,17 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
     before do
       fake_error_callback_route
       stub_certificate_error
-      set_devise_mapping(context: @request)
+      set_devise_mapping(context: request)
     end
 
-    context "not signed in" do
+    context "when not signed in" do
       it "doesn't disclose group existence" do
         expect do
           post :failure, params: { group_id: group }
         end.to raise_error(ActionController::RoutingError)
       end
 
-      context "group doesn't exist" do
+      context "when group doesn't exist" do
         it "doesn't disclose group non-existence" do
           expect do
             post :failure, params: { group_id: 'not-a-group' }
@@ -676,10 +729,9 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
     end
 
     context "with access to SAML settings for the group" do
-      let(:user) { create_linked_user }
+      let(:user) { create_linked_user.tap { |u| group.add_owner(u) } }
 
       before do
-        group.add_owner(user)
         sign_in(user)
       end
 
@@ -688,44 +740,42 @@ RSpec.describe Groups::OmniauthCallbacksController, :aggregate_failures, feature
 
         expect(response).to redirect_to(group_saml_providers_path)
       end
-    end
-  end
 
-  describe 'read-only organization enforcement exemption' do
-    let_it_be_with_reload(:organization) { create(:organization) }
+      context "without read_saml_sso_setting" do
+        before do
+          stub_ability(user, group, read_saml_sso_setting: false)
+        end
 
-    # Sign in an already-linked user: Gitlab::Auth::OAuth::User#save blocks
-    # new-user creation during read-only (added in
-    # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242419), so the
-    # exemption only applies to plain sign-ins of existing identities.
-    let(:user) { create_linked_user }
+        it "redirects back to the SSO page" do
+          post :failure, params: { group_id: group }
 
-    before do
-      # The omniauth middleware must validate the request, otherwise the
-      # group_saml action raises ActionNotFound before enforcement runs.
-      mock_auth_hash(provider, uid, user.email, response_object: saml_response)
-      stub_omniauth_provider(provider, context: request)
-      stub_last_request_id(last_request_id)
-      organization.start_read_only(read_only_reason: 'migration')
-      organization.confirm_read_only
-      stub_current_organization(organization.reload)
-    end
-
-    it 'does not block Group SAML callback POST requests with a read-only error' do
-      post provider, params: { group_id: group }
-
-      expect(flash[:alert].to_s).not_to include('read-only mode')
-    end
-
-    context 'with the organization_read_only_enforcement flag disabled' do
-      before do
-        stub_feature_flags(organization_read_only_enforcement: false)
+          expect(response).to redirect_to(sso_group_saml_providers_path)
+        end
       end
 
-      it 'does not block Group SAML callback POST requests' do
-        post provider, params: { group_id: group }
+      context 'with a pending IAM login challenge' do
+        before do
+          stub_feature_flags(iam_svc_login: true)
+          allow(Authn::IamAuthService).to receive(:enabled?).and_return(true)
+          session[:login_challenge] = 'a' * 64
+        end
 
-        expect(flash[:alert].to_s).not_to include('read-only mode')
+        it 'returns to sign-in with the challenge, since the SSO page would redirect to the IdP again' do
+          post :failure, params: { group_id: group }
+
+          expect(response).to redirect_to(new_user_session_path(login_challenge: 'a' * 64))
+        end
+
+        context 'when the user has not linked the group yet' do
+          let(:user) { create(:user).tap { |u| group.add_owner(u) } }
+
+          it 'redirects back to the SSO page to retry' do
+            post :failure, params: { group_id: group }
+
+            expect(response).to redirect_to(sso_group_saml_providers_path)
+            expect(session[:login_challenge]).to eq('a' * 64)
+          end
+        end
       end
     end
   end

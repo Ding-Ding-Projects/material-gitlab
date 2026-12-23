@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 'Development Guidelines: Organization data isolation'
 title: Organization data isolation
 ---
@@ -11,8 +11,8 @@ data isolation for shared tables. It's the query-scoping mechanism
 behind [Organization isolation](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/organization/isolation/),
 and is a prerequisite for [Protocells](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/protocells/).
 
-Data isolation was [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226037) in GitLab 19.0
-behind a feature flag named `data_isolation`, which is disabled by default.
+Data isolation was [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226037) in GitLab 19.0.
+Query scoping is opt-in for each code path.
 
 ## Purpose of data isolation
 
@@ -43,49 +43,124 @@ SELECT "users"."id" FROM "users" WHERE "users"."username" = 'some_user' AND "use
 - The gem supports different strategies. It uses the Arel strategy, which operates on the query representation used by ActiveRecord.
 - In [`config/initializers/gitlab_database_data_isolation.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/config/initializers/gitlab_database_data_isolation.rb), the gem is wired
   into the monolith.
-- [`Gitlab::Organizations::Isolation.enabled?`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/organizations/isolation.rb) determines if isolation should be applied. This check
-  is run for each query.
+
+## Usage
+
+[Architecture decision record (ADR) 019](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/organization/decisions/019_isolation_severance_process/)
+defines the scope of Organization isolation.
+
+Query scoping is opt-in for each code path:
+
+- Scope a code path only when cross-organization data access would be visible to users.
+- A code path that is already limited to a group or a project does not require organization scoping.
+- A scoped query has an extra organization filter only for isolated organizations.
+  Query plans and query counts can differ between organizations.
+
+`Current.organization` does not define the isolation boundary.
+Queries are scoped only when [`Current.data_context`](_index.md#currentdata_context) resolves
+to an isolated organization.
+When `Current.data_context` is not set, or resolves to a user or to nothing, queries are not scoped.
+
+Not every code path sets `Current.data_context`.
+For example, Grape API requests are not scoped yet.
+For the list, see [Where `Current.data_context` is set](_index.md#where-currentdata_context-is-set).
+Sidekiq jobs run with the data context of the code that enqueued them.
+A job that is enqueued without a data context, such as a cron job, is not scoped.
+Other code that runs outside a request, such as Rake tasks and the Rails console, is not scoped either.
+
+To choose a method, check the [sharding keys](../database/database_dictionary.md#sharding-key-fields)
+of the table that the code path reads:
+
+| Table                      | Method |
+|----------------------------|--------|
+| One sharding key           | A `Gitlab::Organizations::Isolation.allow_query_scoping` block. |
+| More than one sharding key | An explicit filter, with `Gitlab::Organizations::Isolation.isolated_organization` as the condition. |
+
+### Tables with one sharding key
+
+Wrap the code in a `Gitlab::Organizations::Isolation.allow_query_scoping` block:
+
+```ruby
+Gitlab::Organizations::Isolation.allow_query_scoping do
+  SomeFinder.new.execute.to_a
+end
+```
+
+- The block allows query scoping but doesn't guarantee it.
+  The data context must also resolve to an isolated organization.
+- The block must cover the code that runs the query.
+  A relation is lazy: a relation that is created inside the block and loaded after the block is not scoped.
+
+### Tables with more than one sharding key
+
+The gem does not scope tables with more than one sharding key, such as `todos`.
+A scope for these tables requires an `OR` condition across the keys, which
+[performs poorly](https://gitlab.com/gitlab-org/gitlab/-/issues/594726).
+
+For these tables, add an explicit filter to the code path.
+Use `Gitlab::Organizations::Isolation.isolated_organization` as the condition:
+
+```ruby
+def by_organization(items)
+  organization = ::Gitlab::Organizations::Isolation.isolated_organization
+  return items unless organization
+
+  items.for_organization(organization.id)
+end
+```
+
+`Isolation.isolated_organization` returns the organization that `Current.data_context` resolves to.
+The method returns `nil` when the data context is not set or does not resolve to an isolated organization.
+
+Use `Isolation.isolated_organization` for the following purposes:
+
+- The condition for an explicit organization filter
+- Code that requires the organization and not a scoped query, for example to build a cache key
+
+Do not use the following as the condition for an explicit filter:
+
+- `Current.organization`. A non-isolated organization is not a boundary, and the home organization
+  of an isolated user takes precedence over the organization of the request.
+- `Isolation.enabled?`. This method is true only inside an `allow_query_scoping` block.
+  An explicit filter does not depend on that block.
 
 ## Known issues
 
 - Only queries processed by ActiveRecord are supported.
 - `UPDATE`, `DELETE`, and `INSERT` statements are not isolated.
-
-## Enable data isolation
-
-Isolation is applied to a query only when all of the following are true:
-
-- The feature flag is enabled: `Feature.enable(:data_isolation)`.
-- `Current.organization` is assigned.
-- The current organization is marked as isolated. To mark all organizations:
-  `Organizations::Organization.find_each(&:mark_as_isolated!)`.
+- Tables with more than one sharding key, such as `snippets` and `web_hooks`, are not isolated.
 
 ## Example
 
-To see the isolation in action, run the following script in the Rails console:
-
 ```ruby
-Feature.enable(:data_isolation)
 my_org = Organizations::Organization.find_or_create_by!(path: 'my-org') { |org| org.name = 'My Org' }
-puts my_org.isolated? # initially, the organization is not isolated
-Current.organization = my_org
-
-# my_org is not isolated, so this prints the organization ID of the first project:
-puts Project.first.organization.id
-
-# Mark my_org as isolated and repeat:
 my_org.mark_as_isolated!
-puts Project.first # prints nil, because no project belongs to my-org
 
-# Bypass the isolation:
-Gitlab::Database::DataIsolation::ScopeHelper.without_data_isolation do
-  puts Project.first.organization.id # No longer isolated, so it will print the organization id
+Current.data_context = Gitlab::Current::DataContext.new(organization: my_org)
+
+# No scoping by default:
+Group.count # SELECT COUNT(*) FROM "namespaces" WHERE "namespaces"."type" = 'Group'
+
+# Now it will scope to the my_org Organization
+Gitlab::Organizations::Isolation.allow_query_scoping do
+  # SELECT COUNT(*) FROM "namespaces" WHERE "namespaces"."type" = 'Group' AND "namespaces"."organization_id" = 1001
+  Group.count
 end
 ```
 
-## When to bypass query scoping
+A relation that loads after the block returns, such as a relation a GraphQL resolver returns
+for a connection, is not scoped by the block. Use `allow_query_scoping_for` instead.
+The relation, and every relation built from it, runs its queries inside `allow_query_scoping`:
 
-Possible reasons:
+```ruby
+Gitlab::Organizations::Isolation.allow_query_scoping_for(Group.all).limit(10).to_a
+```
 
-- Intentional cross-organization data access. For example, for admin tooling.
-- Poor query performance. The query modification may result in inefficient queries.
+SQL that is already a string, such as `UNION` members built with `to_sql`, is not scoped.
+Build it inside an `allow_query_scoping` block instead.
+
+Association preloads, such as `preload`, or `includes` without `references`, run their own queries
+after the relation loads, so `allow_query_scoping_for` does not scope them. Permission checks that
+read these associations still see records from every organization. A preload that runs inside an
+`allow_query_scoping` block is scoped, and drops associated records from other organizations.
+Joined tables, such as those from `eager_load` or `joins`, are not scoped. Only the `FROM` table is.

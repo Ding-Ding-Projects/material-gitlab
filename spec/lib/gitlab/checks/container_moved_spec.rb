@@ -11,19 +11,18 @@ RSpec.describe Gitlab::Checks::ContainerMoved, :clean_gitlab_redis_shared_state,
   let(:git_user) { user }
   let(:redirect_path) { 'foo/bar' }
 
-  subject { described_class.new(repository, git_user, protocol, redirect_path) }
+  subject(:container_moved) { described_class.new(repository, git_user, protocol, redirect_path) }
 
   describe '.fetch_message' do
     let(:key) { "redirect_namespace:#{user.id}:#{project.repository.gl_repository}" }
-    let(:legacy_key) { "redirect_namespace:#{user.id}:#{project.id}" }
 
     context 'with a redirect message queue' do
       before do
-        subject.add_message
+        container_moved.add_message
       end
 
       it 'returns the redirect message' do
-        expect(described_class.fetch_message(user, project.repository)).to eq(subject.message)
+        expect(described_class.fetch_message(user, project.repository)).to eq(container_moved.message)
       end
 
       it 'deletes the redirect message from redis' do
@@ -32,24 +31,6 @@ RSpec.describe Gitlab::Checks::ContainerMoved, :clean_gitlab_redis_shared_state,
         described_class.fetch_message(user, project.repository)
 
         expect(Gitlab::Redis::SharedState.with { |redis| redis.get(key) }).to be_nil
-      end
-
-      context 'with a message in the legacy key' do
-        before do
-          Gitlab::Redis::SharedState.with do |redis|
-            redis.set(legacy_key, 'legacy message')
-          end
-        end
-
-        it 'returns and deletes the legacy message' do
-          expect(Gitlab::Redis::SharedState.with { |redis| redis.get(key) }).not_to be_nil
-          expect(Gitlab::Redis::SharedState.with { |redis| redis.get(legacy_key) }).not_to be_nil
-
-          expect(described_class.fetch_message(user, project.repository)).to eq('legacy message')
-
-          expect(Gitlab::Redis::SharedState.with { |redis| redis.get(key) }).to be_nil
-          expect(Gitlab::Redis::SharedState.with { |redis| redis.get(legacy_key) }).to be_nil
-        end
       end
     end
 
@@ -62,14 +43,14 @@ RSpec.describe Gitlab::Checks::ContainerMoved, :clean_gitlab_redis_shared_state,
 
   describe '#add_message' do
     it 'queues a redirect message' do
-      expect(subject.add_message).to eq("OK")
+      expect(container_moved.add_message).to eq("OK")
     end
 
     context 'when user is nil' do
       let(:git_user) { nil }
 
       it 'handles anonymous clones' do
-        expect(subject.add_message).to be_nil
+        expect(container_moved.add_message).to be_nil
       end
     end
   end
@@ -77,7 +58,7 @@ RSpec.describe Gitlab::Checks::ContainerMoved, :clean_gitlab_redis_shared_state,
   describe '#message' do
     shared_examples 'errors per protocol' do
       shared_examples 'returns redirect message' do
-        it do
+        it 'names the new container path and the git remote set-url command' do
           message = <<~MSG
             #{container_label} '#{redirect_path}' was moved to '#{repository.container.full_path}'.
 
@@ -86,7 +67,7 @@ RSpec.describe Gitlab::Checks::ContainerMoved, :clean_gitlab_redis_shared_state,
               git remote set-url origin #{url_to_repo}
           MSG
 
-          expect(subject.message).to eq(message)
+          expect(container_moved.message).to eq(message)
         end
       end
 

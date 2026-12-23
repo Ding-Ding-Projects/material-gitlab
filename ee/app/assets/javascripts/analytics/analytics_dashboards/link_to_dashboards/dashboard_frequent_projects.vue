@@ -15,8 +15,12 @@ export default {
       required: true,
     },
   },
+  data() {
+    return {
+      frecentProjects: undefined,
+    };
+  },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     frecentProjects: {
       query: currentUserFrecentProjectsQueryWithDashboards,
       debounce: DEBOUNCE_DELAY,

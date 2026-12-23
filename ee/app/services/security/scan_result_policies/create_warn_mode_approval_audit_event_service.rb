@@ -24,7 +24,7 @@ module Security
 
         create_security_policy_bot! unless project.security_policy_bot
 
-        ::AuditEvent.transaction do
+        ::AuditEvents::ProjectAuditEvent.transaction do
           ::Gitlab::Audit::Auditor.audit(audit_context) do
             overrides.each do |override|
               case override.attribute

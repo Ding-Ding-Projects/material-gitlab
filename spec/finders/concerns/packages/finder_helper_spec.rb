@@ -3,10 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe ::Packages::FinderHelper, feature_category: :package_registry do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
+  # `freeze: false` is required: some `let_it_be` subjects cannot be frozen by default.
+  # Do not drop it or switch to `let_it_be_with_reload`/`refind`
   # (see gitlab-org/gitlab#602925).
   let_it_be(:finder_class, freeze: false) do
     Class.new do
@@ -30,10 +28,8 @@ RSpec.describe ::Packages::FinderHelper, feature_category: :package_registry do
 
   describe '#packages_for_project' do
     let_it_be_with_reload(:project1) { create(:project) }
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
+    # `freeze: false` is required: some `let_it_be` subjects cannot be frozen by default.
+    # Do not drop it or switch to `let_it_be_with_reload`/`refind`
     # (see gitlab-org/gitlab#602925).
     let_it_be(:package1, freeze: false) { create(:generic_package, project: project1) }
     let_it_be(:package2, freeze: false) { create(:generic_package, :error, project: project1) }
@@ -76,10 +72,8 @@ RSpec.describe ::Packages::FinderHelper, feature_category: :package_registry do
       subject { finder.packages_visible_to_user(user, within_group: group) }
 
       context 'with a user' do
-        # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-        # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-        # subject, or an in-memory mutation that survives reload/refind). Do not
-        # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
+        # `freeze: false` is required: some `let_it_be` subjects cannot be frozen by default.
+        # Do not drop it or switch to `let_it_be_with_reload`/`refind`
         # (see gitlab-org/gitlab#602925).
         let_it_be(:user, freeze: false) { create(:user) }
 
@@ -331,6 +325,27 @@ RSpec.describe ::Packages::FinderHelper, feature_category: :package_registry do
       with_them do
         it_behaves_like params[:shared_example_name]
       end
+
+      context 'when a reporter can see a project with the package registry disabled' do
+        let(:project1_package_registry_access_level) { ::ProjectFeature::PUBLIC }
+        let(:project2_package_registry_access_level) { ::ProjectFeature::DISABLED }
+
+        before_all do
+          subgroup.add_reporter(user)
+        end
+
+        it_behaves_like 'returning both projects'
+
+        context 'with with_package_registry_enabled set to true' do
+          subject do
+            finder.projects_visible_to_user_including_public_registries(
+              user, within_group: group, with_package_registry_enabled: true
+            )
+          end
+
+          it_behaves_like 'returning project1'
+        end
+      end
     end
 
     describe '#projects_visible_to_reporters' do
@@ -351,10 +366,8 @@ RSpec.describe ::Packages::FinderHelper, feature_category: :package_registry do
       it_behaves_like 'returning project1'
 
       context 'when within_public_package_registry set to true' do
-        # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-        # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-        # subject, or an in-memory mutation that survives reload/refind). Do not
-        # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
+        # `freeze: false` is required: some `let_it_be` subjects cannot be frozen by default.
+        # Do not drop it or switch to `let_it_be_with_reload`/`refind`
         # (see gitlab-org/gitlab#602925).
         let_it_be(:project_with_public_package_registry, freeze: false) { create(:project, group: group) }
 

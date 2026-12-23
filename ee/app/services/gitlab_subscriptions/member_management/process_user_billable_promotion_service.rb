@@ -128,7 +128,10 @@ module GitlabSubscriptions
           failed_approvals: failed_member_approvals
         )
 
-        SystemHooksService.new.execute_hooks(payload, :member_approval_hooks)
+        # A user belongs to exactly one organization, which is where the system hooks must run.
+        organization = user.organization # rubocop:disable Gitlab/AvoidUserOrganization -- see comment above
+
+        SystemHooksService.new.execute_hooks(payload, :member_approval_hooks, organization: organization)
       end
 
       def success(result = :success)

@@ -17,6 +17,12 @@ module QA
 
       InvalidCredentialsError = Class.new(RuntimeError)
 
+      def self.perform(*args)
+        Dir.mktmpdir do |dir|
+          Dir.chdir(dir) { super }
+        end
+      end
+
       def initialize(command_retry_sleep_interval: 10)
         # We set HOME to the current working directory (which is a
         # temporary directory created in .perform()) so the temporarily dropped
@@ -29,12 +35,6 @@ module QA
       end
 
       attr_reader :command_retry_sleep_interval
-
-      def self.perform(*args)
-        Dir.mktmpdir do |dir|
-          Dir.chdir(dir) { super }
-        end
-      end
 
       def password=(password)
         @password = password
@@ -146,9 +146,9 @@ module QA
         run_git("git merge #{branch}")
       end
 
-      def init_repository
+      def init_repository(sha256: Runtime::Env.use_sha256_repository_object_storage)
         cmd = "git init --initial-branch=#{default_branch}"
-        cmd += " --object-format=sha256" if Runtime::Env.use_sha256_repository_object_storage
+        cmd += " --object-format=sha256" if sha256
         run_git(cmd)
       end
 

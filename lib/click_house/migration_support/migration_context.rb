@@ -28,20 +28,6 @@ module ClickHouse
         migrate(:down, selected_migrations, target_version, step)
       end
 
-      private
-
-      attr_reader :migrations_paths, :schema_migration, :connection
-
-      def migrate(direction, selected_migrations, target_version = nil, step = nil)
-        ClickHouse::MigrationSupport::Migrator.new(
-          direction,
-          selected_migrations,
-          schema_migration,
-          target_version,
-          step
-        ).migrate
-      end
-
       def migrations
         migrations = migration_files.map do |file|
           version, name, scope = parse_migration_filename(file)
@@ -55,6 +41,20 @@ module ClickHouse
         end
 
         migrations.sort_by(&:version)
+      end
+
+      private
+
+      attr_reader :migrations_paths, :schema_migration, :connection
+
+      def migrate(direction, selected_migrations, target_version = nil, step = nil)
+        ClickHouse::MigrationSupport::Migrator.new(
+          direction,
+          selected_migrations,
+          schema_migration,
+          target_version,
+          step
+        ).migrate
       end
 
       def migration_files

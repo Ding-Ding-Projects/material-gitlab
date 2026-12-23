@@ -28,10 +28,18 @@ export const isDescriptionSystemNote = (note) => {
  * in between the notes can be anything, another type of system note
  * (such as 'changed the weight') or a comment.
  *
+ * A note whose description version is in `separateVersionIds` is never merged with another one,
+ * such as a change saved for a decision, so the change stays apart from the edits around it.
+ *
  * @param {Array} notes
+ * @param {String} sortOrder
+ * @param {Array<String>} separateVersionIds Global IDs of description versions to keep apart.
  * @returns {Array}
  */
-export const collapseSystemNotes = (notes, sortOrder = ASC) => {
+export const collapseSystemNotes = (notes, sortOrder = ASC, separateVersionIds = []) => {
+  const separateVersions = new Set(separateVersionIds);
+  const isSeparate = (note) =>
+    separateVersions.has(note.systemNoteMetadata?.descriptionVersion?.id);
   let lastDescriptionSystemNote = null;
   let lastDescriptionSystemNoteIndex = -1;
 
@@ -48,11 +56,14 @@ export const collapseSystemNotes = (notes, sortOrder = ASC) => {
       } else {
         const timeDifferenceMinutes = getTimeDifferenceInMinutes(lastDescriptionSystemNote, note);
 
-        // are they less than 10 minutes apart from the same user?
+        // are they less than 10 minutes apart from the same user and agent session?
         if (
           timeDifferenceMinutes > TIME_DIFFERENCE_VALUE ||
           note.author.id !== lastDescriptionSystemNote.author.id ||
-          lastDescriptionSystemNote.systemNoteMetadata?.descriptionVersion?.deleted
+          note.agentPresence?.sessionId !== lastDescriptionSystemNote.agentPresence?.sessionId ||
+          lastDescriptionSystemNote.systemNoteMetadata?.descriptionVersion?.deleted ||
+          isSeparate(note) ||
+          isSeparate(lastDescriptionSystemNote)
         ) {
           // update the previous system note
           lastDescriptionSystemNote = note;

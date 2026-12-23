@@ -24,7 +24,7 @@ module VirtualRegistries
     def allowed?
       return false unless current_user # anonymous users can't access virtual registries
 
-      can?(current_user, :create_virtual_registry, registry)
+      Ability.allowed?(current_user, :create_virtual_registry, registry)
     end
   end
 end

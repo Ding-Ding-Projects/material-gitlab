@@ -6,13 +6,12 @@ module API
 
     before do
       check_snippets_enabled
-      set_current_organization
     end
 
     feature_category :source_code_management
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       helpers Helpers::SnippetsHelpers
@@ -23,9 +22,7 @@ module API
         end
 
         def handle_project_member_errors(errors)
-          if errors[:project_access].any?
-            error!(errors[:project_access], 422)
-          end
+          error!(errors[:project_access], 422) if errors[:project_access].any?
 
           not_found!
         end
@@ -51,7 +48,8 @@ module API
       get ":id/snippets", urgency: :low do
         authenticate!
 
-        present paginate(snippets_for_current_user), with: Entities::ProjectSnippet, current_user: current_user
+        present paginate(snippets_for_current_user.inc_author.preload_repository_shard),
+          with: Entities::ProjectSnippet, current_user: current_user
       end
 
       desc 'Retrieve a project snippet' do
@@ -63,7 +61,7 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :snippet_id, type: Integer, desc: 'The ID of a project snippet'
+        requires :snippet_id, type: Integer, desc: 'ID of the snippet.'
       end
       route_setting :authorization, permissions: :read_snippet, boundary_type: :project
       get ":id/snippets/:snippet_id" do
@@ -75,7 +73,9 @@ module API
       end
 
       desc 'Create a project snippet' do
-        detail 'Creates a project snippet. The user must have permission to create snippets.'
+        detail 'Creates a project snippet. The user must have permission to create snippets. Creating snippets ' \
+          'has a rate limit of 300 requests every hour for each authenticated user. The limit is shared between ' \
+          'this endpoint, the endpoint that creates a personal snippet, and the `createSnippet` GraphQL mutation.'
         success Entities::ProjectSnippet
         failure [
           { code: 400, message: 'Validation error' },
@@ -85,11 +85,11 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :title, type: String, allow_blank: false, desc: 'The title of the snippet'
-        optional :description, type: String, desc: 'The description of a snippet'
+        requires :title, type: String, allow_blank: false, desc: 'Title of the snippet.'
+        optional :description, type: String, desc: 'Description of the snippet.'
         requires :visibility, type: String,
           values: Gitlab::VisibilityLevel.string_values,
-          desc: 'The visibility of the snippet'
+          desc: 'Visibility level for the snippet. On GitLab.com, the `internal` value is not available.'
         use :create_file_params
       end
       route_setting :authorization, permissions: :create_snippet, boundary_type: :project
@@ -97,6 +97,8 @@ module API
         authenticate!
 
         authorize! :create_snippet, user_project
+
+        check_rate_limit!(:snippets_create, scope: { user: current_user })
 
         snippet_params = process_create_params(declared_params(include_missing: false))
         service_response = ::Snippets::CreateService.new(project: user_project, current_user: current_user, params: snippet_params).execute
@@ -124,14 +126,14 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :snippet_id, type: Integer, desc: 'The ID of a project snippet'
-        optional :content, type: String, allow_blank: false, desc: 'The content of the snippet'
-        optional :description, type: String, desc: 'The description of a snippet'
-        optional :file_name, type: String, desc: 'The file name of the snippet'
-        optional :title, type: String, allow_blank: false, desc: 'The title of the snippet'
+        requires :snippet_id, type: Integer, desc: 'ID of the snippet.'
+        optional :content, type: String, allow_blank: false, desc: 'Content of the snippet. Deprecated. Use `files` instead.'
+        optional :description, type: String, desc: 'Description of the snippet.'
+        optional :file_name, type: String, desc: 'Name of the snippet file. Deprecated. Use `files` instead.'
+        optional :title, type: String, allow_blank: false, desc: 'Title of the snippet.'
         optional :visibility, type: String,
           values: Gitlab::VisibilityLevel.string_values,
-          desc: 'The visibility of the snippet'
+          desc: 'Visibility level for the snippet. On GitLab.com, the `internal` value is not available.'
 
         use :update_file_params
         use :minimum_update_params
@@ -173,7 +175,7 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :snippet_id, type: Integer, desc: 'The ID of a project snippet'
+        requires :snippet_id, type: Integer, desc: 'ID of the snippet.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :delete_snippet, boundary_type: :project
@@ -183,16 +185,14 @@ module API
         snippet = snippets_for_current_user.find_by(id: params[:snippet_id])
         not_found!('Snippet') unless snippet
 
-        authorize! :admin_snippet, snippet
+        authorize! :delete_snippet, snippet
 
         destroy_conditionally!(snippet) do |snippet|
           service = ::Snippets::DestroyService.new(current_user, snippet)
           response = service.execute
           http_status = Helpers::Snippets::HttpResponseMap.status_for(response.reason)
 
-          if response.error?
-            render_api_error!({ error: response.message }, http_status)
-          end
+          render_api_error!({ error: response.message }, http_status) if response.error?
         end
       end
       # rubocop: enable CodeReuse/ActiveRecord
@@ -206,7 +206,7 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :snippet_id, type: Integer, desc: 'The ID of a project snippet'
+        requires :snippet_id, type: Integer, desc: 'ID of the snippet.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_snippet, boundary_type: :project
@@ -248,10 +248,11 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :snippet_id, type: Integer, desc: 'The ID of a project snippet'
+        requires :snippet_id, type: Integer, desc: 'ID of the snippet.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :read_snippet_user_agent_detail, boundary_type: :instance
+      route_setting :authorization, permissions: :read_snippet_user_agent_detail, boundary_type: :instance,
+        assignable_when: [:admin]
       get ":id/snippets/:snippet_id/user_agent_detail" do
         authenticated_as_admin!
 

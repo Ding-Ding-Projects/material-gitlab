@@ -5,6 +5,7 @@ module DependencyManagement
     # Re-runs the scheduler after a remediation was skipped (a user-dismissed update we
     # won't recreate), so the freed slot is handed to the next candidate. Dismissed deps
     # are excluded from this run (skip_dismissed_branches: true) to avoid a re-check loop.
+    # Under the per-project reschedule limit, a run inside the window is dropped, not retried.
     class RescheduleWorker
       include ApplicationWorker
 

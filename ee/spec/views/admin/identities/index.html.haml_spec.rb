@@ -8,8 +8,9 @@ RSpec.describe 'admin/identities/index.html.haml', :aggregate_failures do
   let_it_be(:group) { create(:group) }
   let_it_be(:saml_provider) { create(:saml_provider, group: group) }
   let_it_be_with_refind(:saml_user) { create(:user) }
-  let_it_be(:saml_identity) do
-    create(
+
+  let(:saml_identity) do
+    build_stubbed(
       :identity, provider: 'group_saml', saml_provider_id: saml_provider.id, user: saml_user, extern_uid: 'saml-uid'
     )
   end

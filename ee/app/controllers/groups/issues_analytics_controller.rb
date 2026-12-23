@@ -6,6 +6,7 @@ class Groups::IssuesAnalyticsController < Groups::ApplicationController
 
   before_action :authorize_read_group!
   before_action :authorize_read_issue_analytics!
+  before_action :check_issues_analytics_rate_limit!, if: -> { request.format.json? }
 
   track_event :show,
     name: 'g_analytics_issues',
@@ -21,7 +22,11 @@ class Groups::IssuesAnalyticsController < Groups::ApplicationController
       format.html
 
       format.json do
-        @chart_data = IssuablesAnalytics.new(issuables: issuables_collection, months_back: params[:months_back]).data
+        @chart_data = IssuablesAnalytics.new(
+          issuables: issuables_collection,
+          months_back: chart_params[:months_back],
+          actor: group
+        ).data
 
         render json: @chart_data
       end
@@ -30,12 +35,22 @@ class Groups::IssuesAnalyticsController < Groups::ApplicationController
 
   private
 
+  def chart_params
+    params.permit(:months_back)
+  end
+
   def authorize_read_issue_analytics!
     render_404 unless group.licensed_feature_available?(:issues_analytics)
   end
 
   def authorize_read_group!
     render_404 unless can?(current_user, :read_group, group)
+  end
+
+  def check_issues_analytics_rate_limit!
+    caller_scope = current_user ? { user: current_user } : { ip: request.ip }
+
+    check_rate_limit!(:issues_analytics, scope: caller_scope.merge(namespace: group))
   end
 
   def finder_type

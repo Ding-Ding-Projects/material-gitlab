@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
   subject(:access) { described_class.new(user) }
 
   describe '#allowed?' do
-    context 'LDAP user' do
+    context 'for LDAP user' do
       it 'finds a user by dn first' do
         allow(Gitlab::Auth::Ldap::Person).to receive(:disabled_via_active_directory?).and_return(false)
         expect(Gitlab::Auth::Ldap::Person).to receive(:find_by_dn).and_return(user)
@@ -23,7 +23,9 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
       it 'finds a user by email if not found by dn' do
         allow(Gitlab::Auth::Ldap::Person).to receive(:disabled_via_active_directory?).and_return(false)
         expect(Gitlab::Auth::Ldap::Person).to receive(:find_by_dn).and_return(nil)
-        expect(Gitlab::Auth::Ldap::Person).to receive(:find_by_email).and_return(user)
+        expect(Gitlab::Auth::Ldap::Person)
+          .to receive(:find_by_email)
+          .and_return(instance_double(Gitlab::Auth::Ldap::Person, dn: user_dn(user.username)))
 
         access.allowed?
       end
@@ -40,8 +42,9 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
           allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_dn).and_return(user)
         end
 
-        context 'user blocked in LDAP/AD' do
+        context 'when user is blocked in LDAP/AD' do
           before do
+            stub_licensed_features(admin_audit_log: true)
             allow(Gitlab::Auth::Ldap::Person).to receive(:disabled_via_active_directory?).and_return(true)
           end
 
@@ -49,6 +52,34 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
             expect(access.allowed?).to be_falsey
             expect(user.blocked?).to be_truthy
             expect(user.ldap_blocked?).to be_truthy
+          end
+
+          it 'creates an audit event', :aggregate_failures do
+            expect { access.allowed? }.to change { AuditEvents::UserAuditEvent.count }.by(1)
+
+            audit_event = AuditEvents::UserAuditEvent.order(:id).last
+            expect(audit_event.user_id).to eq(user.id)
+            expect(audit_event.details[:custom_message]).to eq("Blocked user by LDAP sync")
+            expect(audit_event.details[:event_name]).to eq('user_blocked_by_ldap_sync')
+            expect(audit_event.details[:system_event]).to be true
+            expect(audit_event.details[:reason]).to eq('is disabled in Active Directory')
+            expect(audit_event.details[:extern_uid]).to eq(user.ldap_identity.extern_uid)
+            expect(audit_event.details[:author_name]).to eq('(System)')
+          end
+
+          it 'creates only one audit event across repeated syncs' do
+            expect { access.allowed? }.to change { AuditEvents::UserAuditEvent.count }.by(1)
+            expect { described_class.new(user).allowed? }.not_to change { AuditEvents::UserAuditEvent.count }
+          end
+
+          context 'when not licensed' do
+            before do
+              stub_licensed_features(admin_audit_log: false, audit_events: false, extended_audit_events: false)
+            end
+
+            it 'does not create an audit event' do
+              expect { access.allowed? }.not_to change { AuditEvents::UserAuditEvent.count }
+            end
           end
 
           context 'on a read-only instance' do
@@ -61,10 +92,14 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
               expect(user.blocked?).to be_falsey
               expect(user.ldap_blocked?).to be_falsey
             end
+
+            it 'does not create an audit event' do
+              expect { access.allowed? }.not_to change { AuditEvents::UserAuditEvent.count }
+            end
           end
         end
 
-        context 'user unblocked in LDAP/AD' do
+        context 'when user is unblocked in LDAP/AD' do
           before do
             user.update_column(:state, :ldap_blocked)
             allow(Gitlab::Auth::Ldap::Person).to receive(:disabled_via_active_directory?).and_return(false)
@@ -74,6 +109,10 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
             expect(access.allowed?).to be_truthy
             expect(user.blocked?).to be_falsey
             expect(user.ldap_blocked?).to be_falsey
+          end
+
+          it 'does not create an audit event' do
+            expect { access.allowed? }.not_to change { AuditEvents::UserAuditEvent.count }
           end
 
           context 'on a read-only instance' do
@@ -92,6 +131,7 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
 
       context 'when no longer exist in LDAP/AD' do
         before do
+          stub_licensed_features(admin_audit_log: true)
           stub_ldap_person_find_by_dn(nil)
           stub_ldap_person_find_by_email(user.email, nil)
         end
@@ -100,6 +140,28 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
           expect(access.allowed?).to be_falsey
           expect(user.blocked?).to be_truthy
           expect(user.ldap_blocked?).to be_truthy
+        end
+
+        it 'creates an audit event', :aggregate_failures do
+          expect { access.allowed? }.to change { AuditEvents::UserAuditEvent.count }.by(1)
+
+          audit_event = AuditEvents::UserAuditEvent.order(:id).last
+          expect(audit_event.user_id).to eq(user.id)
+          expect(audit_event.details[:custom_message]).to eq("Blocked user by LDAP sync")
+          expect(audit_event.details[:event_name]).to eq('user_blocked_by_ldap_sync')
+          expect(audit_event.details[:system_event]).to be true
+          expect(audit_event.details[:reason]).to eq('does not exist anymore')
+          expect(audit_event.details[:extern_uid]).to eq(user.ldap_identity.extern_uid)
+        end
+
+        context 'when not licensed' do
+          before do
+            stub_licensed_features(admin_audit_log: false, audit_events: false, extended_audit_events: false)
+          end
+
+          it 'does not create an audit event' do
+            expect { access.allowed? }.not_to change { AuditEvents::UserAuditEvent.count }
+          end
         end
 
         context 'on a read-only instance' do
@@ -112,6 +174,10 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
             expect(user.blocked?).to be_falsey
             expect(user.ldap_blocked?).to be_falsey
           end
+
+          it 'does not create an audit event' do
+            expect { access.allowed? }.not_to change { AuditEvents::UserAuditEvent.count }
+          end
         end
       end
     end
@@ -120,7 +186,7 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
   describe '#update_user' do
     let(:entry) { Net::LDAP::Entry.from_single_ldif_string("dn: cn=foo, dc=bar, dc=com") }
 
-    context 'email address' do
+    context 'for email address' do
       before do
         stub_ldap_person_find_by_dn(entry, provider)
       end
@@ -177,7 +243,7 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
       end
     end
 
-    context 'name' do
+    context 'for name' do
       before do
         stub_ldap_person_find_by_dn(entry, provider)
       end
@@ -306,7 +372,7 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
       end
     end
 
-    context 'group memberships' do
+    context 'for group memberships' do
       context 'when there is `memberof` param' do
         before do
           entry['memberof'] = [
@@ -370,7 +436,7 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
       end
     end
 
-    context 'SSH keys' do
+    context 'for SSH keys' do
       let_it_be(:ssh_key) { Gitlab::SSHPublicKey.new(SSHData::PrivateKey::RSA.generate(3072).public_key.openssh).key_text }
 
       let(:ssh_key_attribute_name) { 'altSecurityIdentities' }
@@ -433,7 +499,7 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
         expect(new_key.organization_id).to eq(user.organization_id)
       end
 
-      context 'user has at least one LDAPKey' do
+      context 'when user has at least one LDAPKey' do
         before do
           user.keys.ldap.create! key: ssh_key, title: 'to be removed', organization_id: user.organization_id
         end
@@ -454,7 +520,7 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
       end
     end
 
-    context 'kerberos identity' do
+    context 'for kerberos identity' do
       before do
         stub_ldap_config(active_directory: true)
         stub_kerberos_setting(enabled: true)
@@ -495,29 +561,6 @@ RSpec.describe Gitlab::Auth::Ldap::Access, feature_category: :system_access do
         allow_any_instance_of(EE::Gitlab::Auth::Ldap::Person).to receive_messages(kerberos_principal: 'mylogin@FOO.COM')
 
         expect { access.update_user }.not_to change { user.identities.where(provider: :kerberos).count }
-      end
-    end
-
-    context 'LDAP entity' do
-      context 'whent external UID changed in the entry' do
-        before do
-          stub_ldap_person_find_by_dn(ldap_user_entry('another uid'), provider)
-        end
-
-        it 'updates the external UID' do
-          access.update_user
-
-          expect(user.ldap_identity.reload.extern_uid)
-            .to eq('uid=another uid,ou=users,dc=example,dc=com')
-        end
-
-        it 'does not update the external UID when in a read-only GitLab instance' do
-          allow(Gitlab::Database).to receive(:read_only?).and_return(true)
-
-          access.update_user
-
-          expect(user.ldap_identity.reload.extern_uid).to eq('123456')
-        end
       end
     end
   end

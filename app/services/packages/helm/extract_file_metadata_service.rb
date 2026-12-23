@@ -29,7 +29,8 @@ module Packages
 
       def metadata
         YAML.safe_load(chart_yaml_content)
-      rescue Psych::Exception => e
+      rescue Psych::Exception, ArgumentError, TypeError => e
+        # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
         raise ExtractionError, "Error while parsing Chart.yaml: #{e.message}"
       end
 

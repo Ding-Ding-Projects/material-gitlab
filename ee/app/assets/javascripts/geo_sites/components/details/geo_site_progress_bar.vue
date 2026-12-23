@@ -6,9 +6,6 @@ import StackedProgressBar from './stacked_progress_bar.vue';
 
 export default {
   name: 'GeoSiteSyncProgress',
-  i18n: {
-    total: __('Total'),
-  },
   components: {
     GlPopover,
     StackedProgressBar,
@@ -90,7 +87,7 @@ export default {
       <section>
         <div class="gl-my-3 gl-flex gl-items-center" data-testid="geo-progress-count">
           <div class="gl-mr-3 gl-h-2 gl-w-5 gl-bg-transparent"></div>
-          <span class="gl-mr-4 gl-grow">{{ $options.i18n.total }}</span>
+          <span class="gl-mr-4 gl-grow">{{ __('Total') }}</span>
           <span class="gl-font-bold">{{ totalCount.toLocaleString() }}</span>
         </div>
         <div class="gl-my-3 gl-flex gl-items-center" data-testid="geo-progress-count">

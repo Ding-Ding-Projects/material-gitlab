@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemVersions::RestoreService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemVersions::RestoreService, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:maintainer) { create(:user) }
@@ -115,6 +115,14 @@ RSpec.describe Ai::Catalog::ItemVersions::RestoreService, feature_category: :wor
         expect(response).to be_success
       end
 
+      it 'locks the item before computing the next version number' do
+        service_item = source_version.item
+        expect(service_item).to receive(:lock!).ordered.and_call_original
+        expect(service_item).to receive(:next_version_number).ordered.and_call_original
+
+        response
+      end
+
       it 'creates a new version with the source definition' do
         expect { response }.to change { Ai::Catalog::ItemVersion.count }.by(1)
 
@@ -207,6 +215,41 @@ RSpec.describe Ai::Catalog::ItemVersions::RestoreService, feature_category: :wor
         it 'creates the version successfully' do
           expect(response).to be_success
           expect(response.payload[:item_version].version).to eq('1.2.0')
+        end
+      end
+
+      context 'when the item is one version below the versions limit' do
+        before do
+          stub_const('Ai::Catalog::Item::VERSIONS_LIMIT', item.versions.count + 1)
+        end
+
+        it 'restores the version' do
+          expect { response }.to change { item.versions.count }.by(1)
+          expect(response).to be_success
+        end
+      end
+
+      context 'when the item has reached the versions limit' do
+        before do
+          stub_const('Ai::Catalog::Item::VERSIONS_LIMIT', item.versions.count)
+        end
+
+        it 'returns an error and does not create a version', :aggregate_failures do
+          expect { response }.not_to change { item.reload.latest_version_id }
+          expect(item.versions.count).to eq(Ai::Catalog::Item::VERSIONS_LIMIT)
+          expect(response).to be_error
+          expect(response.message).to contain_exactly(
+            "This item has reached the maximum of #{item.versions.count} versions. " \
+              'To make more changes, create a new item.'
+          )
+        end
+
+        context 'when deprecate_current is true' do
+          let(:deprecate_current) { true }
+
+          it 'does not deprecate the current version' do
+            expect { response }.not_to change { version_1_1.reload.deprecated }
+          end
         end
       end
     end

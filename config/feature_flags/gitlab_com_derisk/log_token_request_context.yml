@@ -1,0 +1,11 @@
+---
+name: log_token_request_context
+description: Log the authenticating token context (type, id, OAuth application, granularity,
+  scopes, mcp scope flag) in controller request logs
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/561198
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274250
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/642363
+milestone: '19.8'
+group: group::compliance
+type: gitlab_com_derisk
+default_enabled: false

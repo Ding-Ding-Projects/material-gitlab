@@ -143,6 +143,29 @@ RSpec.describe ProjectsController, :with_license, feature_category: :groups_and_
 
     it_behaves_like 'enforces step-up authentication (request spec)'
 
+    context 'when creating a project in an organization', :with_current_organization do
+      let_it_be(:group_in_org) { create(:group, :public, organization: current_organization, owners: user) }
+
+      let(:project_params) do
+        {
+          name: 'Test Project',
+          path: 'test-project',
+          namespace_id: group_in_org.id,
+          visibility_level: Gitlab::VisibilityLevel::PRIVATE
+        }
+      end
+
+      it 'creates project in organization and redirects to unscoped URL' do
+        sign_in(user)
+
+        post organization_projects_path(current_organization), params: { project: project_params }
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(response).to redirect_to("/#{group_in_org.path}/test-project")
+        expect(Project.order(:id).last.organization).to eq(current_organization)
+      end
+    end
+
     context 'when rate limiting project creation' do
       let_it_be(:current_user) { user }
       let_it_be(:create_params) do
@@ -215,7 +238,7 @@ RSpec.describe ProjectsController, :with_license, feature_category: :groups_and_
       end
     end
 
-    context 'when groups_and_projects_async_transfer feature flag is enabled' do
+    context 'when transferring a project' do
       let_it_be(:user) { create(:user) }
       let_it_be_with_reload(:project) { create(:project) }
       let_it_be(:new_namespace) { create(:group) }
@@ -262,40 +285,6 @@ RSpec.describe ProjectsController, :with_license, feature_category: :groups_and_
 
           expect(response).to redirect_to(edit_project_path(project))
           expect(flash[:alert]).to eq('Unable to initiate transfer. The project may already have a transfer in progress.')
-        end
-      end
-    end
-
-    context 'when groups_and_projects_async_transfer feature flag is disabled' do
-      let_it_be(:user) { create(:user) }
-      let_it_be_with_reload(:project) { create(:project) }
-      let_it_be(:new_namespace) { create(:group) }
-
-      before_all do
-        project.add_owner(user)
-        new_namespace.add_owner(user)
-      end
-
-      before do
-        stub_feature_flags(groups_and_projects_async_transfer: false)
-        sign_in(user)
-      end
-
-      it 'transfers the project synchronously' do
-        expect(Projects::TransferWorker).not_to receive(:perform_async)
-
-        put transfer_project_path(project), params: { new_namespace_id: new_namespace.id }
-
-        expect(response).to have_gitlab_http_status(:found)
-        expect(project.reload.namespace).to eq(new_namespace)
-      end
-
-      context 'when the transfer fails' do
-        it 'redirects with an error' do
-          put transfer_project_path(project), params: { new_namespace_id: project.namespace_id }
-
-          expect(response).to redirect_to(edit_project_path(project))
-          expect(flash[:alert]).to include('Project is already in this namespace')
         end
       end
     end

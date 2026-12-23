@@ -22,7 +22,7 @@ class ApprovalProjectRule < ApplicationRecord
   belongs_to :project
 
   alias_method :rule_project, :project
-  has_and_belongs_to_many :protected_branches
+  has_and_belongs_to_many :protected_branches # rubocop:todo Rails/HasAndBelongsToMany -- https://gitlab.com/gitlab-org/gitlab/-/work_items/642960
   has_many :approval_merge_request_rule_sources
   has_many :approval_merge_request_rules, through: :approval_merge_request_rule_sources
 
@@ -75,7 +75,7 @@ class ApprovalProjectRule < ApplicationRecord
   validates :name, uniqueness: {
     scope: [
       :project_id, :rule_type, :security_orchestration_policy_configuration_id,
-      :orchestration_policy_idx, :approval_policy_action_idx
+      :orchestration_policy_idx, :approval_policy_action_idx, :approval_policy_rule_id
     ]
   }, if: :from_scan_result_policy?
   validate :validate_security_report_approver_name
@@ -121,14 +121,22 @@ class ApprovalProjectRule < ApplicationRecord
     nil
   end
 
-  def apply_report_approver_rules_to(merge_request, with_violation: true, &block)
-    rule = Retriable.retriable(on: ActiveRecord::RecordNotUnique, tries: 2) do
+  # @note With `skip_unchanged`, returns `:deleted` when rules or violations were deleted, and nil when nothing
+  #   changed, such as an unchanged merge request rule or a rule that does not apply.
+  def apply_report_approver_rules_to(merge_request, with_violation: true, skip_unchanged: false, &block)
+    # Deadlocked: a concurrent policy deletion may lock the rule row before its link row.
+    # InvalidForeignKey: the merge request rule was deleted before its source row was inserted;
+    # the retry re-finds or recreates it.
+    retry_on = [ActiveRecord::RecordNotUnique, ActiveRecord::Deadlocked, ActiveRecord::InvalidForeignKey]
+    rule = Retriable.retriable(on: retry_on, tries: 2) do
       ApplicationRecord.transaction do
-        update_report_approver_rule_for_merge_request(merge_request, with_violation: with_violation, &block)
+        update_report_approver_rule_for_merge_request(
+          merge_request, with_violation: with_violation, skip_unchanged: skip_unchanged, &block
+        )
       end
     end
 
-    return unless rule
+    return rule unless rule.is_a?(ApprovalMergeRequestRule)
 
     if rule.security_orchestration_policy_configuration_id
       Gitlab::AppJsonLogger.info(
@@ -147,7 +155,7 @@ class ApprovalProjectRule < ApplicationRecord
   end
 
   def audit_add(model)
-    push_audit_event("Added #{model.class.name} #{model.name} to approval group on #{self.name} rule")
+    push_audit_event("Added #{model.class.name} #{model.name} to approval group on #{name} rule")
   end
 
   def audit_creation
@@ -155,11 +163,15 @@ class ApprovalProjectRule < ApplicationRecord
   end
 
   def audit_remove(model)
-    push_audit_event("Removed #{model.class.name} #{model.name} from approval group on #{self.name} rule")
+    push_audit_event("Removed #{model.class.name} #{model.name} from approval group on #{name} rule")
+  end
+
+  def discard_queued_audit_events
+    _clear_after_commit_queue
   end
 
   def vulnerability_states_for_branch(branch = project.default_branch)
-    states = self.vulnerability_states.presence || DEFAULT_VULNERABILITY_STATUSES
+    states = vulnerability_states.presence || DEFAULT_VULNERABILITY_STATUSES
 
     if applies_to_branch?(branch)
       states
@@ -210,19 +222,25 @@ class ApprovalProjectRule < ApplicationRecord
   end
 
   def merge_request_report_approver_rule(merge_request)
-    if from_scan_result_policy?
-      merge_request
-        .approval_rules
-        .report_approver
-        .joins(:approval_merge_request_rule_source)
-        .where(approval_merge_request_rule_source: { approval_project_rule_id: self.id })
-        .first_or_initialize
-    else
-      merge_request
-        .approval_rules
-        .report_approver
-        .find_or_initialize_by(report_type: report_type)
-    end
+    rules = merge_request.approval_rules.report_approver
+
+    return rules.find_or_initialize_by(report_type: report_type) unless from_scan_result_policy?
+
+    rules
+      .joins(:approval_merge_request_rule_source)
+      .where(approval_merge_request_rule_source: { approval_project_rule_id: id })
+      .first || sourceless_merge_request_rule(rules) || rules.new
+  end
+
+  # A rule whose source row was lost (FK cascade or a failed insert) would otherwise
+  # fail the name uniqueness validation; adopting it lets the sync relink the source.
+  def sourceless_merge_request_rule(rules)
+    rules.with_added_approval_rules.find_by(
+      name: name,
+      security_orchestration_policy_configuration_id: security_orchestration_policy_configuration_id,
+      orchestration_policy_idx: orchestration_policy_idx,
+      approval_policy_action_idx: approval_policy_action_idx
+    )
   end
 
   def validate_security_report_approver_name
@@ -245,7 +263,7 @@ class ApprovalProjectRule < ApplicationRecord
   end
 
   def track_creation_event
-    Gitlab::UsageDataCounters::HLLRedisCounter.track_event(APPROVAL_PROJECT_RULE_CREATION_EVENT, values: self.id)
+    Gitlab::UsageDataCounters::HLLRedisCounter.track_event(APPROVAL_PROJECT_RULE_CREATION_EVENT, values: id)
   end
 
   def ignore_policy_rules_for_unprotected_branches?(branch)
@@ -267,18 +285,23 @@ class ApprovalProjectRule < ApplicationRecord
   end
   strong_memoize_attr :all_protected_branches_for_project
 
-  def update_report_approver_rule_for_merge_request(merge_request, with_violation: true, &block)
+  def update_report_approver_rule_for_merge_request(merge_request, with_violation: true, skip_unchanged: false, &block)
     unless applies_to_branch?(merge_request.target_branch)
-      delete_approver_rules_and_violations(merge_request)
+      deleted = delete_approver_rules_and_violations(merge_request)
+      return :deleted if skip_unchanged && deleted
+
       return
     end
 
     return unless policy_rule_linked_to_project?(merge_request)
+    return unless policy_rule_still_present?
 
     rule = merge_request_report_approver_rule(merge_request)
     rule_attributes = report_approver_attributes
 
     yield(rule_attributes) if block
+
+    return if skip_unchanged && report_approver_rule_unchanged?(rule, rule_attributes, merge_request)
 
     rule.update!(rule_attributes)
     create_violation(rule, merge_request) if with_violation
@@ -297,25 +320,72 @@ class ApprovalProjectRule < ApplicationRecord
       .exists?
   end
 
+  # Locks this row until the enclosing transaction commits. A policy sync deleting it meanwhile (the
+  # scan_result_policies delete cascades here) would otherwise leave a merge request rule with no
+  # approval_merge_request_rule_source, which nothing finds or cleans up afterwards.
+  def policy_rule_still_present?
+    return true if approval_policy_rule_id.blank?
+
+    self.class.lock('FOR SHARE').exists?(id)
+  end
+
+  # @note Anything not proven unchanged counts as changed. Evaluation zeroes `approvals_required` on a rule
+  #   that passed and deletes its violation, so that zero is not a change. A `running` violation still
+  #   needs its evaluation, so it counts as changed.
+  def report_approver_rule_unchanged?(rule, rule_attributes, merge_request)
+    return false unless same_source_and_approvers?(rule)
+
+    statuses = merge_request.scan_result_policy_violations
+      .where(approval_policy_rule_id: approval_policy_rule_id).select(:status).map(&:status)
+    return false if statuses.include?('running')
+
+    passed = statuses.empty?
+    return false if passed && rule.approvals_required != 0
+
+    attributes = rule_attributes.except(:users, :groups, :approval_project_rule)
+    attributes = attributes.except('approvals_required', :approvals_required) if passed
+
+    rule.assign_attributes(attributes)
+    !rule.changed?
+  end
+
+  # @note Reads the join tables, not `users` and `groups`: joining `users` is slow for thousands of approvers.
+  #   Foreign keys cascade, so a join row always has its user or group. An extra ID only means "changed".
+  def same_source_and_approvers?(rule)
+    return false if rule.new_record? || approval_policy_rule_id.blank?
+
+    rule.approval_merge_request_rule_source&.approval_project_rule_id == id &&
+      rule.approval_merge_request_rules_users.select(:user_id).map(&:user_id).sort == users.map(&:id).sort &&
+      merge_request_rule_group_ids(rule).sort == groups.map(&:id).sort
+  end
+
+  def merge_request_rule_group_ids(rule)
+    ApprovalRules::ApprovalMergeRequestRulesGroup
+      .where(approval_merge_request_rule_id: rule.id).select(:group_id).map(&:group_id)
+  end
+
   def create_violation(rule, merge_request)
     return unless rule.scan_result_policy_id
 
     Security::ScanResultPolicyViolation.upsert_all(
-      [merge_request_id: merge_request.id,
-       scan_result_policy_id: rule.scan_result_policy_id,
-       approval_policy_rule_id: rule.approval_policy_rule_id,
-       status: Security::ScanResultPolicyViolation.statuses[:running],
-       project_id: merge_request.project_id],
+      [{ merge_request_id: merge_request.id,
+         scan_result_policy_id: rule.scan_result_policy_id,
+         approval_policy_rule_id: rule.approval_policy_rule_id,
+         status: Security::ScanResultPolicyViolation.statuses[:running],
+         project_id: merge_request.project_id }],
       unique_by: %w[scan_result_policy_id merge_request_id])
   end
 
   def delete_approver_rules_and_violations(merge_request)
-    if Feature.enabled?(:deprecate_scan_result_policies, project) && approval_policy_rule_id
-      merge_request.scan_result_policy_violations.where(approval_policy_rule_id: approval_policy_rule_id).delete_all
-    elsif scan_result_policy_id
-      merge_request.scan_result_policy_violations.for_scan_result_policy_read(scan_result_policy_id).delete_all
-    end
+    deleted_violations =
+      if approval_policy_rule_id
+        merge_request.scan_result_policy_violations.where(approval_policy_rule_id: approval_policy_rule_id).delete_all
+      elsif scan_result_policy_id
+        merge_request.scan_result_policy_violations.for_scan_result_policy_read(scan_result_policy_id).delete_all
+      end
 
-    merge_request.approval_rules.report_approver.from_project_rule(self).delete_all
+    deleted_rules = merge_request.approval_rules.report_approver.from_project_rule(self).delete_all
+
+    (deleted_violations.to_i + deleted_rules) > 0
   end
 end

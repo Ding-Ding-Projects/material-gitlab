@@ -11,8 +11,8 @@ RSpec.describe Security::BackgroundOperationMailer, feature_category: :security_
       id: 'op_123',
       operation_type: 'attribute_update',
       total_items: 100,
-      successful_items: 95,
-      failed_items: 5
+      successful_items: 98,
+      failed_items: 2
     }
   end
 
@@ -58,8 +58,8 @@ RSpec.describe Security::BackgroundOperationMailer, feature_category: :security_
           id: 'op_123',
           operation_type: 'unknown_operation',
           total_items: 100,
-          successful_items: 95,
-          failed_items: 5
+          successful_items: 98,
+          failed_items: 2
         }
       end
 
@@ -68,17 +68,55 @@ RSpec.describe Security::BackgroundOperationMailer, feature_category: :security_
       end
     end
 
-    it 'includes summary in body' do
-      expect(mail.body.encoded).to include('100')
-      expect(mail.body.encoded).to include('95')
-      expect(mail.body.encoded).to include('5')
+    it 'renders the summary and every failed item', :aggregate_failures do
+      body = mail.body.encoded
+
+      expect(body).to include('Total items: 100', 'Successful: 98', 'Failed: 2')
+      expect(body).to include('My Project', 'Another Project', 'Permission denied', 'Feature not enabled')
+      expect(body).not_to include('Showing the first')
     end
 
-    it 'includes failed items with entity names in body' do
-      expect(mail.body.encoded).to include('My Project')
-      expect(mail.body.encoded).to include('Another Project')
-      expect(mail.body.encoded).to include('Permission denied')
-      expect(mail.body.encoded).to include('Feature not enabled')
+    context 'when the failed item list is capped' do
+      let(:operation) do
+        {
+          id: 'op_123',
+          operation_type: 'attribute_update',
+          total_items: 500,
+          successful_items: 100,
+          failed_items: 400
+        }
+      end
+
+      it 'states how many of the failures are listed' do
+        expect(mail.body.encoded).to include('Showing the first 2 of 400 failures.')
+      end
+    end
+
+    context 'when the failed item list expired before the counters' do
+      let(:failed_items) { [] }
+
+      it 'does not claim to be showing the first 0 failures' do
+        expect(mail.body.encoded).not_to include('Showing the first')
+      end
+    end
+
+    context 'when an item has omitted error messages' do
+      let(:failed_items) do
+        [
+          {
+            'entity_id' => 22,
+            'entity_type' => 'Group',
+            'entity_name' => 'Toolbox',
+            'entity_full_path' => 'toolbox',
+            'error_message' => ['Error 1', 'Error 2'],
+            'omitted_error_messages' => 8
+          }
+        ]
+      end
+
+      it 'states how many error messages were dropped' do
+        expect(mail.body.encoded).to include('and 8 more errors.')
+      end
     end
 
     context 'when error_message is an array with project references' do

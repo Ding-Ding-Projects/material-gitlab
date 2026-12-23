@@ -1,3 +1,5 @@
+- return unless can?(current_user, :create_ldap_group_link, group)
+
 %section.ldap-group-links
   = gitlab_ui_form_for [group, LdapGroupLink.new] do |f|
     .form-holder

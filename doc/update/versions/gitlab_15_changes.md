@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab 15 upgrade notes
 ---
 
@@ -30,7 +30,7 @@ For additional information for Helm chart installations, see
 
 ## 15.11.0
 
-- **Upgrade to patch release 15.11.3 or later**. This avoids [issue 408304](https://gitlab.com/gitlab-org/gitlab/-/issues/408304) when upgrading from 15.5.0 and earlier.
+- Upgrade to patch release 15.11.3 or later. This avoids [issue 408304](https://gitlab.com/gitlab-org/gitlab/-/issues/408304) when upgrading from 15.5.0 and earlier.
 - Usually, backups in environments that have PgBouncer must [bypass PgBouncer by setting variables that are prefixed with `GITLAB_BACKUP_`](../../administration/backup_restore/backup_gitlab.md#bypassing-pgbouncer). However, due to an [issue](https://gitlab.com/gitlab-org/gitlab/-/issues/422163), `gitlab-backup` uses the regular database connection through PgBouncer instead of the direct connection defined in the override, and the database backup fails. The workaround is to use `pg_dump` directly.
 
   **Affected releases**:
@@ -198,7 +198,7 @@ if you can't upgrade to 15.11.12 and later.
 - A bug with the [`BackfillTraversalIdsToBlobsAndWikiBlobs` advanced search migration](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107730) might cause the Elasticsearch cluster to become saturated.
   - When this issue occurs, searches might become slow and updates to the Elasticsearch cluster might take a long time to complete.
   - To resolve this issue, upgrade to GitLab 15.10 to [reduce the migration batch size](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/113719).
-- **Upgrade to patch release 15.9.3 or later**. This provides fixes for two database migration bugs:
+- Upgrade to patch release 15.9.3 or later. This provides fixes for two database migration bugs:
   - Patch releases 15.9.0, 15.9.1, 15.9.2 have a bug that can cause data loss
     from the user profile fields `linkedin`, `twitter`, `skype`, `website_url`,
     `location`, and `organization`. For more information, see
@@ -382,7 +382,7 @@ if you can't upgrade to 15.11.12 and later.
 
 ## 15.7.1
 
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -450,7 +450,7 @@ if you can't upgrade to 15.11.12 and later.
   that secrets or sensitive information could leak if the file variable and its
   contents printed. For example, if they were printed in an echo output. For more information,
   see [Understanding the file type variable expansion change in GitLab 15.7](https://about.gitlab.com/blog/impact-of-the-file-type-variable-change-15-7/).
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -557,7 +557,7 @@ if you can't upgrade to 15.11.12 and later.
 - We discovered an issue where [replication and verification of projects and wikis was not keeping up](https://gitlab.com/gitlab-org/gitlab/-/issues/387980) on small number of Geo installations. Your installation may be affected if you see some projects or wikis persistently in the "Queued" state for verification. This can lead to data loss after a failover.
   - Affected versions: GitLab versions 15.6.x, 15.7.x, and 15.8.0 - 15.8.2.
   - Versions containing fix: GitLab 15.8.3 and later.
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -578,7 +578,7 @@ if you can't upgrade to 15.11.12 and later.
 - We discovered an issue where [replication and verification of projects and wikis was not keeping up](https://gitlab.com/gitlab-org/gitlab/-/issues/387980) on small number of Geo installations. Your installation may be affected if you see some projects or wikis persistently in the "Queued" state for verification. This can lead to data loss after a failover.
   - Affected versions: GitLab versions 15.6.x, 15.7.x, and 15.8.0 - 15.8.2.
   - Versions containing fix: GitLab 15.8.3 and later.
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -599,7 +599,7 @@ if you can't upgrade to 15.11.12 and later.
 - We discovered an issue where [replication and verification of projects and wikis was not keeping up](https://gitlab.com/gitlab-org/gitlab/-/issues/387980) on small number of Geo installations. Your installation may be affected if you see some projects or wikis persistently in the "Queued" state for verification. This can lead to data loss after a failover.
   - Affected versions: GitLab versions 15.6.x, 15.7.x, and 15.8.0 - 15.8.2.
   - Versions containing fix: GitLab 15.8.3 and later.
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -647,7 +647,7 @@ potentially cause downtime.
 - We discovered an issue where [replication and verification of projects and wikis was not keeping up](https://gitlab.com/gitlab-org/gitlab/-/issues/387980) on small number of Geo installations. Your installation may be affected if you see some projects or wikis persistently in the "Queued" state for verification. This can lead to data loss after a failover.
   - Affected versions: GitLab versions 15.6.x, 15.7.x, and 15.8.0 - 15.8.2.
   - Versions containing fix: GitLab 15.8.3 and later.
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -656,7 +656,7 @@ potentially cause downtime.
 
 ## 15.5.5
 
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -664,7 +664,7 @@ potentially cause downtime.
 
 ## 15.5.4
 
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -680,7 +680,7 @@ potentially cause downtime.
     sidekiq['routing_rules'] = [['*', 'default']]
     ```
 
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -696,7 +696,7 @@ potentially cause downtime.
     sidekiq['routing_rules'] = [['*', 'default']]
     ```
 
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -712,7 +712,7 @@ potentially cause downtime.
     sidekiq['routing_rules'] = [['*', 'default']]
     ```
 
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -728,7 +728,7 @@ potentially cause downtime.
     sidekiq['routing_rules'] = [['*', 'default']]
     ```
 
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -749,7 +749,7 @@ potentially cause downtime.
 
 ## 15.4.6
 
-- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables.md) in the Linux package (Omnibus)
+- The `no_proxy` [custom environment variable](https://docs.gitlab.com/omnibus/settings/environment-variables/) in the Linux package (Omnibus)
   might not work properly due to a bug in the [version of cURL](https://github.com/curl/curl/issues/10122) included with GitLab 15.4.6.
   This issue causes all wildcard domains (like `.example.com`) to be ignored except for the last one listed in the `no_proxy` variable.
   To work around the issue, you can move your wildcard domain to the end of the list or upgrade to a [later version with a fixed cURL](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/).
@@ -1020,7 +1020,7 @@ A [license caching issue](https://gitlab.com/gitlab-org/gitlab/-/issues/376706) 
         ```
 
   1. Only then, continue to upgrade to later versions of GitLab.
-- Unauthenticated requests to the [`ciConfig` GraphQL field](../../api/graphql/reference/_index.md#queryciconfig) are no longer supported.
+- Unauthenticated requests to the [`ciConfig` GraphQL field](../../api/graphql/reference/queries.md#ciconfig) are no longer supported.
   Before you upgrade to GitLab 15.1, add an [access token](../../api/rest/authentication.md) to your requests.
   The user creating the token must have [permission](../../user/permissions.md) to create pipelines in the project.
 

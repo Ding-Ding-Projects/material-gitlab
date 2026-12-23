@@ -59,25 +59,16 @@ export default {
       });
     },
     emailLabel(number) {
-      return sprintf(this.$options.i18n.emailLabel, { number });
+      return sprintf(__('Email %{number}'), { number });
     },
     emailPlaceholder(number) {
       const emailPrefix = this.emailPlaceholderPrefix + number;
 
-      return sprintf(this.$options.i18n.emailPlaceholder, { emailPrefix });
+      return sprintf(__('%{emailPrefix}@company.com'), { emailPrefix });
     },
     emailID(number) {
       return `email-${number}`;
     },
-  },
-  i18n: {
-    inviteMembersLabel: s__('InviteMember|Invite Members (optional)'),
-    inviteMembersDescription: s__(
-      'InviteMember|Invited users will be added with developer level permissions. %{linkStart}View the documentation%{linkEnd} to see how to change this later.',
-    ),
-    emailLabel: __('Email %{number}'),
-    emailPlaceholder: __('%{emailPrefix}@company.com'),
-    inviteAnother: s__('InviteMember|Invite another member'),
   },
 };
 </script>
@@ -85,7 +76,13 @@ export default {
   <div class="gl-mb-6">
     <gl-form-group :label="inviteLabel" data-testid="no-input-form-group">
       <template #description>
-        <gl-sprintf :message="$options.i18n.inviteMembersDescription">
+        <gl-sprintf
+          :message="
+            s__(
+              'InviteMember|Invited users will be added with developer level permissions. %{linkStart}View the documentation%{linkEnd} to see how to change this later.',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="docsPath" target="_blank">
               {{ content }}

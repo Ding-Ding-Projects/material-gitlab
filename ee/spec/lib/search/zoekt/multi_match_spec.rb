@@ -68,7 +68,6 @@ RSpec.describe Search::Zoekt::MultiMatch, feature_category: :global_search do
     let(:fixtures_path) { 'ee/spec/fixtures/search/zoekt/' }
     let(:raw_response) { File.read Rails.root.join(fixtures_path, 'flightjs_response_success.json') }
     let(:response) { ::Gitlab::Search::Zoekt::Response.new(::Gitlab::Json.parse(raw_response), code: 200) }
-    let(:parsed_response_result_first) { response.parsed_response[:Result][:Files][0] }
     let(:file_count) { response.file_count }
     let(:expected_extracted_result) do
       json_result = File.read Rails.root.join(fixtures_path, extracted_result_path)

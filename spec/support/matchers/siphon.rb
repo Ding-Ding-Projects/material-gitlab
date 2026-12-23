@@ -35,7 +35,7 @@ RSpec::Matchers.define :match_database_schema do |table_config|
 
   failure_message do
     if @db_config.nil?
-      "expected database '#{@database}' to be 'main', 'sec', or 'ci'"
+      "expected database '#{@database}' to be one of #{Gitlab::Database.all_database_names.join(', ')}"
     else
       "expected database '#{@database}' to have gitlab_schema '#{@gitlab_schema}', it was #{@db_config.gitlab_schemas}"
     end
@@ -130,7 +130,7 @@ RSpec::Matchers.define :have_correct_reconcile_config do |table_config|
   end
 end
 
-RSpec::Matchers.define :have_correct_replication_target do |clickhouse_table_names, pg_table|
+RSpec::Matchers.define :have_correct_replication_target do |clickhouse_table_names, pg_table, allow_pk_prefix = false|
   # `ch_primary_keys` and `ch_column_names` are provided by the including example group
   # (delegated via the matcher's method_missing), backed by the ClickHouse schema cache.
   def unique_index_prefix?(table, target_keys)
@@ -146,14 +146,9 @@ RSpec::Matchers.define :have_correct_replication_target do |clickhouse_table_nam
 
     @errors = []
     replication_targets = Array(content['replication_targets'])
-    if replication_targets.size > 1
-      @errors << "expected exactly 0 or 1 replication target, got #{replication_targets.size}"
-    end
 
-    target = replication_targets.first
-    if target['name'] != 'clickhouse_main'
-      @errors << "expected replication target name to be 'clickhouse_main', got '#{target['name']}'"
-    end
+    target = replication_targets.find { |t| t['name'] == 'clickhouse_main' }
+    next true unless target
 
     unless clickhouse_table_names.include?(target['target'])
       @errors << "target ClickHouse table '#{target['target']}' does not exist"
@@ -175,8 +170,9 @@ RSpec::Matchers.define :have_correct_replication_target do |clickhouse_table_nam
     if target['dedup_by']
       dedup_cols = target['dedup_by'].join(', ')
       pkeys = postgresql_primary_keys.join(', ')
+      expected_cols = allow_pk_prefix ? postgresql_primary_keys.first(target['dedup_by'].length).join(', ') : pkeys
 
-      @errors << "dedup_by [#{dedup_cols}] does not match PG primary keys [#{pkeys}]" if dedup_cols != pkeys
+      @errors << "dedup_by [#{dedup_cols}] does not match PG primary keys [#{pkeys}]" if dedup_cols != expected_cols
 
       if clickhouse_primary_keys.last(postgresql_primary_keys.length) != postgresql_primary_keys
         @errors << "the ClickHouse primary keys (#{clickhouse_primary_keys.join(', ')}) don't match or end with " \
@@ -260,5 +256,77 @@ RSpec::Matchers.define :have_correct_replication_target do |clickhouse_table_nam
 
   failure_message do |content|
     "expected #{content['table']} to have correct replication target, but:\n  " + @errors.join("\n  ")
+  end
+end
+
+RSpec::Matchers.define :have_correct_consistency_checks do |pg_table|
+  # `ch_column_names` is provided by the including example group (delegated via the matcher's method_missing).
+  match do |content|
+    @errors = []
+    replication_targets = Array(content['replication_targets'])
+
+    replication_targets.each do |target|
+      next if target['name'] == 'clickhouse_main' || !target.key?('consistency_checks')
+
+      @errors << "consistency_checks is only supported on the clickhouse_main target, found on '#{target['name']}'"
+    end
+
+    target = replication_targets.find { |t| t['name'] == 'clickhouse_main' }
+    checks = Array(target&.dig('consistency_checks'))
+    next @errors.empty? if checks.empty?
+
+    postgresql_primary_keys = ApplicationRecord.connection.primary_keys(pg_table)
+    postgresql_columns = ApplicationRecord.connection.columns(pg_table).map(&:name)
+    clickhouse_columns = ch_column_names(target['target'])
+
+    checks.each do |check|
+      columns = Array(check['columns'])
+      identifier = check['identifier']
+
+      missing_primary_keys = postgresql_primary_keys - columns
+      if missing_primary_keys.any?
+        @errors << "consistency check '#{identifier}' is missing PG primary keys: #{missing_primary_keys.join(', ')}"
+      end
+
+      missing_in_pg = columns - postgresql_columns
+      if missing_in_pg.any?
+        @errors << "consistency check '#{identifier}' has columns not present in the PG table " \
+          "'#{pg_table}': #{missing_in_pg.join(', ')}"
+      end
+
+      missing_in_ch = columns - clickhouse_columns
+      if missing_in_ch.any?
+        @errors << "consistency check '#{identifier}' has columns not present in the ClickHouse table " \
+          "'#{target['target']}': #{missing_in_ch.join(', ')}"
+      end
+    end
+
+    @errors.empty?
+  end
+
+  failure_message do |content|
+    "expected #{content['table']} to have correct consistency checks, but:\n  " + @errors.join("\n  ")
+  end
+end
+
+RSpec::Matchers.define :have_correct_gcs_replication_target do |pg_table|
+  match do |content|
+    @errors = []
+
+    target = Array(content['replication_targets']).find { |t| t['name'] == 'gcs_parquet_consumer' }
+    next true unless target&.key?('dedup_by')
+
+    postgresql_primary_keys = ApplicationRecord.connection.primary_keys(pg_table)
+
+    if target['dedup_by'] != postgresql_primary_keys
+      @errors << "dedup_by [#{Array(target['dedup_by']).join(', ')}] does not match " \
+        "PG primary keys [#{postgresql_primary_keys.join(', ')}]"
+    end
+
+    @errors.empty?
+  end
+
+  failure_message do |content|
+    "expected #{content['table']} to have a correct gcs_parquet_consumer target, but:\n  " + @errors.join("\n  ")
   end
 end

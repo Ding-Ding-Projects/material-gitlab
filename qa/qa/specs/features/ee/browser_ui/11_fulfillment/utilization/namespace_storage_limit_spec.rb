@@ -54,7 +54,6 @@ module QA
 
         Runtime::Feature.enable(:namespace_storage_limit, group: group)
         Runtime::Feature.enable(:namespace_storage_limit_show_preenforcement_banner, group: group)
-        Runtime::Feature.enable(:reduce_aggregation_schedule_lease, group: group)
 
         group.visit!
 

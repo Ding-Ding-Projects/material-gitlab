@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Accédez à l'API Dependencies pour récupérer les informations de dépendances d'un projet, notamment les détails des packages, les versions, les vulnérabilités et les licences pour les gestionnaires de packages pris en charge."
 title: API Dependencies
 ---

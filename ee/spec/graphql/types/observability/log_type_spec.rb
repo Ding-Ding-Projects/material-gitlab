@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Observability::LogType, feature_category: :observability do
+RSpec.describe Types::Observability::LogType, feature_category: :incident_management do
   include GraphqlHelpers
 
   specify { expect(described_class).to require_graphql_authorizations(:read_observability) }

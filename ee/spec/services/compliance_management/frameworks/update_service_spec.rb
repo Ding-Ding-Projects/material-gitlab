@@ -37,6 +37,201 @@ RSpec.describe ComplianceManagement::Frameworks::UpdateService, feature_category
     it_behaves_like 'a failed update request'
   end
 
+  context 'when a security manager sets pipeline_configuration_full_path' do
+    let_it_be(:security_manager) { create(:user) }
+
+    let(:params) { { pipeline_configuration_full_path: '.compliance-gitlab-ci.yml@attacker/public-project' } }
+
+    subject { described_class.new(framework: framework, current_user: security_manager, params: params) }
+
+    before_all do
+      namespace.add_member(security_manager, Gitlab::Access::SECURITY_MANAGER)
+    end
+
+    before do
+      stub_licensed_features(custom_compliance_frameworks: true, evaluate_group_level_compliance_pipeline: true)
+    end
+
+    it 'does not set the path', :aggregate_failures do
+      result = subject.execute
+
+      expect(result.success?).to be false
+      expect(result.payload.full_messages)
+        .to include('Pipeline configuration full path feature is not available')
+      expect(framework.reload.pipeline_configuration_full_path).to be_nil
+    end
+
+    context 'when the framework already has a pipeline configuration and the params clear it' do
+      let_it_be_with_refind(:framework) { create(:compliance_framework, :sox, :with_pipeline, namespace: namespace) }
+
+      where(path: ['', nil, '   '])
+
+      with_them do
+        let(:params) { { name: 'New Name', pipeline_configuration_full_path: path } }
+
+        it 'ignores the blank path, keeps the stored one and applies the other attributes', :aggregate_failures do
+          result = subject.execute
+
+          expect(result.success?).to be true
+          expect(framework.reload.name).to eq('New Name')
+          expect(framework.pipeline_configuration_full_path).to eq('compliance.gitlab-ci.yml@test-project')
+        end
+      end
+    end
+
+    context 'when the framework has no pipeline configuration and the params send a blank path' do
+      let(:params) { { name: 'New Name', pipeline_configuration_full_path: '' } }
+
+      it 'updates the other attributes and keeps the path NULL', :aggregate_failures do
+        result = subject.execute
+
+        expect(result.success?).to be true
+        expect(framework.reload.name).to eq('New Name')
+        expect(framework.pipeline_configuration_full_path).to be_nil
+      end
+    end
+
+    context 'when the framework has a legacy blank path and the params send a different blank path' do
+      where(:stored, :path) do
+        [
+          ['', nil],
+          ['', '   '],
+          ['   ', ''],
+          ['   ', nil]
+        ]
+      end
+
+      with_them do
+        let(:params) { { pipeline_configuration_full_path: path } }
+
+        before do
+          framework.update_column(:pipeline_configuration_full_path, stored)
+        end
+
+        it 'ignores the blank path and keeps the stored value', :aggregate_failures do
+          result = subject.execute
+
+          expect(result.success?).to be true
+          expect(framework.reload.pipeline_configuration_full_path).to eq(stored)
+        end
+      end
+    end
+
+    context 'when the framework has a legacy blank path and the params send it back unchanged' do
+      let(:params) { { name: 'New Name', pipeline_configuration_full_path: '' } }
+
+      before do
+        framework.update_column(:pipeline_configuration_full_path, '')
+      end
+
+      it 'updates the other attributes and leaves the path as it is', :aggregate_failures do
+        result = subject.execute
+
+        expect(result.success?).to be true
+        expect(framework.reload.name).to eq('New Name')
+        expect(framework.pipeline_configuration_full_path).to eq('')
+      end
+    end
+
+    context 'when an Owner sets a path after the framework was loaded and the params send a blank path' do
+      let(:params) { { name: 'New Name', pipeline_configuration_full_path: '' } }
+
+      it 'keeps the Owner path and applies the other attributes', :aggregate_failures do
+        ComplianceManagement::Framework.where(id: framework.id)
+          .update_all(pipeline_configuration_full_path: 'owner.yml@group/project')
+
+        expect(subject.execute.success?).to be true
+        expect(framework.reload.name).to eq('New Name')
+        expect(framework.pipeline_configuration_full_path).to eq('owner.yml@group/project')
+      end
+    end
+
+    context 'when the framework has a legacy blank path and the params omit it' do
+      let(:params) { { name: 'New Name' } }
+
+      before do
+        framework.update_column(:pipeline_configuration_full_path, '')
+      end
+
+      it 'does not audit a pipeline configuration change', :aggregate_failures do
+        expect { subject.execute }.to change { AuditEventReader.count }.by(1)
+
+        expect(AuditEventReader.last.details[:custom_message])
+          .to eq('Changed compliance framework\'s "name" from "GDPR" to "New Name"')
+      end
+    end
+  end
+
+  context 'when the owner clears pipeline_configuration_full_path' do
+    let_it_be_with_refind(:framework) { create(:compliance_framework, :sox, :with_pipeline, namespace: namespace) }
+
+    let(:params) { { pipeline_configuration_full_path: '' } }
+
+    before do
+      stub_licensed_features(custom_compliance_frameworks: true, evaluate_group_level_compliance_pipeline: true)
+    end
+
+    it 'clears the path', :aggregate_failures do
+      expect(subject.execute.success?).to be true
+      expect(framework.reload.pipeline_configuration_full_path).to be_nil
+    end
+  end
+
+  context 'when a custom role with admin_compliance_framework sets pipeline_configuration_full_path' do
+    let_it_be(:custom_role_user) { create(:user) }
+    let_it_be(:member_role) { create(:member_role, :guest, :admin_compliance_framework, namespace: namespace) }
+
+    let(:params) { { pipeline_configuration_full_path: '.compliance-gitlab-ci.yml@attacker/public-project' } }
+
+    subject { described_class.new(framework: framework, current_user: custom_role_user, params: params) }
+
+    before_all do
+      create(:group_member, :guest, group: namespace, user: custom_role_user, member_role: member_role)
+    end
+
+    before do
+      stub_licensed_features(
+        custom_compliance_frameworks: true,
+        custom_roles: true,
+        evaluate_group_level_compliance_pipeline: true
+      )
+    end
+
+    it 'does not set the path', :aggregate_failures do
+      result = subject.execute
+
+      expect(result.success?).to be false
+      expect(result.payload.full_messages)
+        .to include('Pipeline configuration full path feature is not available')
+      expect(framework.reload.pipeline_configuration_full_path).to be_nil
+    end
+
+    context 'when the framework already has a pipeline configuration and the params omit it' do
+      let_it_be_with_refind(:framework) { create(:compliance_framework, :sox, :with_pipeline, namespace: namespace) }
+
+      let(:params) { { name: 'New Name' } }
+
+      it 'updates the other attributes and keeps the path', :aggregate_failures do
+        result = subject.execute
+
+        expect(result.success?).to be true
+        expect(framework.reload.name).to eq('New Name')
+        expect(framework.pipeline_configuration_full_path).to eq('compliance.gitlab-ci.yml@test-project')
+      end
+    end
+
+    context 'when the framework already has a pipeline configuration and the params clear it' do
+      let_it_be_with_refind(:framework) { create(:compliance_framework, :sox, :with_pipeline, namespace: namespace) }
+
+      let(:params) { { pipeline_configuration_full_path: '' } }
+
+      it 'ignores the blank path and keeps the stored one', :aggregate_failures do
+        expect(subject.execute.success?).to be true
+        expect(framework.reload.pipeline_configuration_full_path).to eq('compliance.gitlab-ci.yml@test-project')
+      end
+    end
+  end
+
   context 'when feature is licensed' do
     before do
       stub_licensed_features(custom_compliance_frameworks: true)
@@ -215,6 +410,63 @@ RSpec.describe ComplianceManagement::Frameworks::UpdateService, feature_category
             framework = subject.execute.payload[:framework]
             project_ids = ComplianceManagement::ComplianceFramework::ProjectSettings.where(framework_id: framework.id).pluck(:project_id)
             expect(project_ids).not_to include(existing_project.project_id)
+          end
+        end
+
+        context 'when the framework has a pipeline configuration and the user is a security manager' do
+          let_it_be_with_refind(:framework) do
+            create(:compliance_framework, :with_pipeline, name: 'With pipeline', namespace: namespace)
+          end
+
+          let_it_be(:other_framework) do
+            create(:compliance_framework, name: 'other', pipeline_configuration_full_path: 'b.yml@other/project',
+              namespace: namespace)
+          end
+
+          let_it_be(:security_manager) { create(:user) }
+          let_it_be(:project_with_both) { create(:project, namespace: namespace) }
+
+          subject { described_class.new(framework: framework, current_user: security_manager, params: params) }
+
+          before_all do
+            namespace.add_member(security_manager, Gitlab::Access::SECURITY_MANAGER)
+          end
+
+          before do
+            stub_licensed_features(custom_compliance_frameworks: true, evaluate_group_level_compliance_pipeline: true)
+
+            create(:compliance_framework_project_setting, project: project_with_both,
+              compliance_management_framework: framework)
+            create(:compliance_framework_project_setting, project: project_with_both,
+              compliance_management_framework: other_framework)
+
+            params[:projects] = { add_projects: [], remove_projects: [project_with_both.id] }
+          end
+
+          it 'keeps the framework on the project and reports the error', :aggregate_failures do
+            result = subject.execute
+
+            expect(project_with_both.reload.compliance_management_frameworks).to include(framework)
+            expect(result.message).to include(
+              "You are not allowed to remove framework #{framework.name} from project #{project_with_both.name}")
+          end
+
+          it 'adds the error to the framework so the mutation can return it' do
+            subject.execute
+
+            expect(framework.errors.full_messages).to include(
+              a_string_including("You are not allowed to remove framework #{framework.name}"))
+          end
+
+          it 'does not change the compliance pipeline when removing and adding the project back' do
+            expect(project_with_both.pipeline_configuration_full_path).to eq(framework.pipeline_configuration_full_path)
+
+            subject.execute
+            described_class.new(framework: framework, current_user: security_manager,
+              params: { projects: { add_projects: [project_with_both.id], remove_projects: [] } }).execute
+
+            expect(project_with_both.reload.pipeline_configuration_full_path)
+              .to eq(framework.pipeline_configuration_full_path)
           end
         end
 

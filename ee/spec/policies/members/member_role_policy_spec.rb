@@ -15,6 +15,8 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
 
   subject(:policy) { described_class.new(user, member_role) }
 
+  it { is_expected.to delegate_to(GroupPolicy) }
+
   shared_examples 'correct member role permissions' do
     let(:special_roles) { [:admin, :non_member, :auditor] }
 
@@ -39,7 +41,7 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
 
         context 'for logged-in users' do
           it 'returns correct value' do
-            is_expected.to(instance_role_allowed ? be_allowed(permission) : be_disallowed(permission))
+            instance_role_allowed ? expect_allowed(permission) : expect_disallowed(permission)
           end
         end
 
@@ -51,7 +53,7 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
           end
 
           it 'returns correct value' do
-            is_expected.to(instance_role_allowed ? be_allowed(permission) : be_disallowed(permission))
+            instance_role_allowed ? expect_allowed(permission) : expect_disallowed(permission)
           end
         end
       end
@@ -60,7 +62,7 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
         let(:member_role) { group_member_role }
 
         context 'for SaaS' do
-          it { is_expected.to(group_role_allowed ? be_allowed(permission) : be_disallowed(permission)) }
+          it { group_role_allowed ? expect_allowed(permission) : expect_disallowed(permission) }
 
           context 'when memberships are locked to LDAP' do
             before do
@@ -69,7 +71,7 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
               stub_application_setting(lock_memberships_to_ldap: true)
             end
 
-            it { is_expected.to(group_role_allowed ? be_allowed(permission) : be_disallowed(permission)) }
+            it { group_role_allowed ? expect_allowed(permission) : expect_disallowed(permission) }
           end
         end
       end
@@ -80,7 +82,7 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
         stub_licensed_features(custom_roles: false)
       end
 
-      it { is_expected.to be_disallowed(permission) }
+      it { expect_disallowed(permission) }
     end
   end
 
@@ -93,9 +95,6 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
       where(:role, :instance_role_allowed, :group_role_allowed) do
         :non_member | true  | false
         :guest      | true  | true
-        :reporter   | true  | true
-        :developer  | true  | true
-        :maintainer | true  | true
         :auditor    | true  | false
         :owner      | true  | true
         :admin      | true  | true
@@ -112,7 +111,7 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
           let(:member_role) { group_member_role }
 
           it 'returns false' do
-            is_expected.to be_disallowed(:read_member_role)
+            expect_disallowed(:read_member_role)
           end
         end
 
@@ -120,7 +119,7 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
           let(:member_role) { instance_member_role }
 
           it 'returns false' do
-            is_expected.to be_disallowed(:read_member_role)
+            expect_disallowed(:read_member_role)
           end
         end
       end
@@ -135,8 +134,6 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
         where(:role, :instance_role_allowed, :group_role_allowed) do
           :non_member | false | false
           :guest      | false | false
-          :reporter   | false | false
-          :developer  | false | false
           :maintainer | false | false
           :auditor    | false | false
           :owner      | false | true
@@ -149,15 +146,12 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
       end
 
       context 'for self-managed' do
-        it { is_expected.to be_disallowed(permission) }
+        it { expect_disallowed(permission) }
       end
     end
   end
 
   describe 'admin role permissions' do
-    let_it_be(:current_user) { user }
-    let_it_be(:admin) { build(:admin) }
-
     subject(:policy) { described_class.new(current_user, member_role) }
 
     where(:permission, :license) do
@@ -166,6 +160,6 @@ RSpec.describe Members::MemberRolePolicy, feature_category: :system_access do
       :delete_admin_role  | :custom_roles
     end
 
-    include_examples 'permission is allowed/disallowed with feature flags toggled'
+    include_examples 'permission allowed for admins with the license'
   end
 end

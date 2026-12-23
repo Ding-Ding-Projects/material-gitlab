@@ -26,6 +26,7 @@ export default {
     // `state` is used here to manage Apollo query result,
     state: {
       query: missingBranchQuery,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return this.mergeRequestQueryVariables;
       },

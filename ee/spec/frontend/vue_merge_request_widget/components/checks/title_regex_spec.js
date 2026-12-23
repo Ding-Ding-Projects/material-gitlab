@@ -75,36 +75,48 @@ describe('MergeChecksTitleRegex component', () => {
     const findPopover = () => wrapper.findComponent(GlPopover);
     const findHelpButton = () => wrapper.find('#title-regex-help');
 
-    it('renders popover when description is present', async () => {
-      await createComponent({
-        titleRegexQueryHandler: jest.fn().mockResolvedValue(
-          createTitleRegexQueryResponse({
-            mergeRequestTitleRegexDescription: 'Use conventional commits',
-          }),
-        ),
+    describe('when description is present', () => {
+      beforeEach(async () => {
+        await createComponent({
+          titleRegexQueryHandler: jest.fn().mockResolvedValue(
+            createTitleRegexQueryResponse({
+              mergeRequestTitleRegexDescription: 'Use conventional commits',
+            }),
+          ),
+        });
       });
 
-      expect(findPopover().exists()).toBe(true);
-      expect(findHelpButton().exists()).toBe(true);
+      it('renders popover', () => {
+        expect(findPopover().exists()).toBe(true);
+        expect(findHelpButton().exists()).toBe(true);
+      });
     });
 
-    it('renders popover when regex is present', async () => {
-      await createComponent({
-        titleRegexQueryHandler: jest.fn().mockResolvedValue(
-          createTitleRegexQueryResponse({
-            mergeRequestTitleRegex: '^(feat|fix):',
-          }),
-        ),
+    describe('when regex is present', () => {
+      beforeEach(async () => {
+        await createComponent({
+          titleRegexQueryHandler: jest.fn().mockResolvedValue(
+            createTitleRegexQueryResponse({
+              mergeRequestTitleRegex: '^(feat|fix):',
+            }),
+          ),
+        });
       });
 
-      expect(findPopover().exists()).toBe(true);
+      it('renders popover', () => {
+        expect(findPopover().exists()).toBe(true);
+      });
     });
 
-    it('does not render popover when neither description nor regex is present', async () => {
-      await createComponent();
+    describe('when neither description nor regex is present', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findPopover().exists()).toBe(false);
-      expect(findHelpButton().exists()).toBe(false);
+      it('does not render popover', () => {
+        expect(findPopover().exists()).toBe(false);
+        expect(findHelpButton().exists()).toBe(false);
+      });
     });
 
     it('displays description and regex in popover', async () => {

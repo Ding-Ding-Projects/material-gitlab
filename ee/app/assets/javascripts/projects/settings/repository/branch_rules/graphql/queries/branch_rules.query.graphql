@@ -14,9 +14,9 @@ query getBranchRulesEE($projectPath: ID!, $after: String, $first: Int) {
           allowForcePush
           codeOwnerApprovalRequired
           modificationBlockedByPolicy
-          protectedFromPushBySecurityPolicy @gl_introduced(version: "18.7.0")
-          warnModificationBlockedByPolicy @gl_introduced(version: "18.8.0")
-          warnProtectedFromPushBySecurityPolicy @gl_introduced(version: "18.8.0")
+          protectedFromPushBySecurityPolicy
+          warnModificationBlockedByPolicy
+          warnProtectedFromPushBySecurityPolicy
           mergeAccessLevels {
             edges {
               node {

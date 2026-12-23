@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for managing Git repository files in GitLab.
 title: Repository files API
 ---
@@ -14,8 +14,27 @@ title: Repository files API
 {{< /details >}}
 
 Use this API to manage [repository files](../user/project/repository/_index.md).
-You can also [configure rate limits](../administration/settings/files_api_rate_limits.md)
+You can also [configure rate limits](../rate_limits/api/repository-files.md)
 for this API.
+
+## Content SHA header for large files
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/604992) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `files_api_content_sha_size_cap`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+The `HEAD` file metadata, blame, and raw file endpoints do not return `X-Gitlab-Content-Sha256`
+for files larger than 300 MiB.
+This limit is fixed and does not change with the [fast Gitaly call timeout](../administration/settings/gitaly_timeouts.md#available-call-timeouts).
+Where available, use `X-Gitlab-Blob-Id` to identify the Git blob instead.
+With `lfs=true` on an LFS pointer, the raw endpoint serves the LFS object without these metadata headers.
+The blob ID identifies the pointer, not the LFS content.
 
 ## Available scopes for personal access tokens
 
@@ -56,14 +75,26 @@ response attributes:
 | `blob_id`          | string  | Blob SHA.   |
 | `commit_id`        | string  | Commit SHA for the file. |
 | `content`          | string  | Base64 encoded file content. |
-| `content_sha256`   | string  | SHA256 hash of the file content. |
+| `content_sha256`   | string  | SHA256 hash of the returned `content`. |
 | `encoding`         | string  | Encoding used for the file content. |
 | `execute_filemode` | boolean | If `true`, the execute flag is set on the file. |
 | `file_name`        | string  | Name of the file. |
 | `file_path`        | string  | Full path to the file. |
 | `last_commit_id`   | string  | SHA of the last commit that modified this file. |
 | `ref`              | string  | Name of the branch, tag, or commit used. |
-| `size`             | integer | Size of the file in bytes. |
+| `size`             | integer | Size of the raw Git blob in bytes. |
+{.sortable}
+
+> [!note]
+> For text files not stored as valid UTF-8 in Git (such as UTF-16 or `ISO-8859-1`),
+> `content` is converted to UTF-8 before Base64 encoding.
+> In these cases:
+>
+> - `size` reflects the raw blob size, which might differ from the length of the decoded content.
+> - `content_sha256` is the hash of the converted content, not the raw blob.
+>   It might not match `sha256sum` of the same file from `git clone` or when you select **Download**.
+>
+> To retrieve the exact bytes stored in Git, use the [raw file endpoint](#retrieve-a-raw-file-from-a-repository).
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -99,6 +130,7 @@ Example response:
 ### Get file metadata only
 
 You can also use `HEAD` to fetch just file metadata.
+For files larger than 300 MiB, this endpoint does not return the [content SHA header](#content-sha-header-for-large-files).
 
 ```plaintext
 HEAD /projects/:id/repository/files/:file_path
@@ -129,7 +161,27 @@ X-Gitlab-Execute-Filemode: false
 
 ## Retrieve file blame history from a repository
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261912) in GitLab 19.6.
+
+{{< /history >}}
+
 Retrieves blame history for a specified file in a repository. Each blame range contains lines and their corresponding commit information.
+For files larger than 300 MiB, this endpoint does not return the [content SHA header](#content-sha-header-for-large-files).
+
+This endpoint has the following rate limits:
+
+- Authenticated requests: 400 requests every minute for each user and project. Configure with the
+  `project_repositories_blame_limit` [application setting](settings.md#available-settings).
+- Unauthenticated requests: 400 requests every minute for each IP address. Configure with the
+  `project_repositories_blame_unauthenticated_limit` [application setting](settings.md#available-settings).
+
+Set a limit to `0` to disable it. Requests over a limit return
+`429 Too Many Requests`.
+`HEAD` requests do not count toward these limits.
+The GraphQL `blame` field on `RepositoryBlob` shares these limits. Each blob in a query
+counts as one request, and requests over a limit return a GraphQL error instead of `429`.
 
 ```plaintext
 GET /projects/:id/repository/files/:file_path/blame
@@ -145,6 +197,7 @@ Supported attributes:
 | `range`        | hash              | No       | Blame range. |
 | `range[end]`   | integer           | No       | Last line of the range to blame. |
 | `range[start]` | integer           | No       | First line of the range to blame. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -189,6 +242,7 @@ Example response:
 ### Get file blame metadata only
 
 Use the `HEAD` method to return just file blame metadata.
+For files larger than 300 MiB, this endpoint does not return the [content SHA header](#content-sha-header-for-large-files).
 
 ```plaintext
 HEAD /projects/:id/repository/files/:file_path/blame
@@ -256,6 +310,7 @@ Example response:
 ## Retrieve a raw file from a repository
 
 Retrieves the raw file contents on a specified file in a repository.
+For files larger than 300 MiB, this endpoint does not return the [content SHA header](#content-sha-header-for-large-files).
 
 ```plaintext
 GET /projects/:id/repository/files/:file_path/raw
@@ -290,18 +345,18 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 Creates a file in a specified repository. To create multiple files with a single request,
 see the [commits API](commits.md#create-a-commit).
 
+> [!note]
+> This endpoint is subject to [request size and rate limits](../administration/instance_limits.md#commits-and-files-api-limits). Requests larger than a default 300 MB limit are rejected. Requests greater than 20 MB are rate limited to 3 requests every 30 seconds.
+
 ```plaintext
 POST /projects/:id/repository/files/:file_path
 ```
-
-> [!note]
-> This endpoint is subject to [request size and rate limits](../administration/instance_limits.md#commits-and-files-api-limits). Requests larger than a default 300 MB limit are rejected. Requests greater than 20 MB are rate limited to 3 requests every 30 seconds.
 
 Supported attributes:
 
 | Attribute          | Type              | Required | Description |
 |--------------------|-------------------|----------|-------------|
-| `branch`           | string            | Yes      | Name of the branch to create. The commit is added to this branch. |
+| `branch`           | string            | Yes      | Name of the branch to commit into. To create a new branch, also provide `start_branch`. |
 | `commit_message`   | string            | Yes      | Commit message. |
 | `content`          | string            | Yes      | The file's content. |
 | `file_path`        | string            | Yes      | URL-encoded full path to the file. For example: `lib%2Fclass%2Erb`. |
@@ -311,6 +366,7 @@ Supported attributes:
 | `encoding`         | string            | No       | Change encoding to `base64`. Default is `text`. |
 | `execute_filemode` | boolean           | No       | If `true`, enables the `execute` flag on the file. If `false`, disables the `execute` flag on the file. |
 | `start_branch`     | string            | No       | Name of the base branch to create the branch from. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -349,18 +405,18 @@ Example response:
 Updates a specified file in a repository. To update multiple files with a single request,
 see the [commits API](commits.md#create-a-commit).
 
+> [!note]
+> This endpoint is subject to [request size and rate limits](../administration/instance_limits.md#commits-and-files-api-limits). Requests larger than a default 300 MB limit are rejected. Requests greater than 20 MB are rate limited to 3 requests every 30 seconds.
+
 ```plaintext
 PUT /projects/:id/repository/files/:file_path
 ```
-
-> [!note]
-> This endpoint is subject to [request size and rate limits](../administration/instance_limits.md#commits-and-files-api-limits). Requests larger than a default 300 MB limit are rejected. Requests greater than 20 MB are rate limited to 3 requests every 30 seconds.
 
 Supported attributes:
 
 | Attribute        | Type              | Required | Description |
 | ---------------- | ----------------- | -------- | ----------- |
-| `branch`         | string            | Yes      | Name of the branch to create. The commit is added to this branch. |
+| `branch`         | string            | Yes      | Name of the branch to commit into. To create a new branch, also provide `start_branch`. |
 | `commit_message` | string            | Yes      | Commit message. |
 | `content`        | string            | Yes      | File's content. |
 | `file_path`      | string            | Yes      | URL-encoded full path to the file. For example: `lib%2Fclass%2Erb`. |
@@ -371,6 +427,7 @@ Supported attributes:
 | `execute_filemode` | boolean         | No       | If `true`, enables the `execute` flag on the file. If `false`, disables the `execute` flag on the file. |
 | `last_commit_id` | string            | No       | Last known file commit ID. |
 | `start_branch`   | string            | No       | Name of the base branch to create the branch from. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -420,7 +477,7 @@ Supported attributes:
 
 | Attribute        | Type              | Required | Description |
 |------------------|-------------------|----------|-------------|
-| `branch`         | string            | Yes      | Name of the branch to create. The commit is added to this branch. |
+| `branch`         | string            | Yes      | Name of the branch to commit the deletion into. To create a new branch, also provide `start_branch`. |
 | `commit_message` | string            | Yes      | Commit message. |
 | `file_path`      | string            | Yes      | URL-encoded full path to the file. For example: `lib%2Fclass%2Erb`. |
 | `id`             | integer or string | Yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
@@ -428,6 +485,7 @@ Supported attributes:
 | `author_name`    | string            | No       | Commit author's name. |
 | `last_commit_id` | string            | No       | Last known file commit ID. |
 | `start_branch`   | string            | No       | Name of the base branch to create the branch from. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes).
 

@@ -5,7 +5,8 @@ require "spec_helper"
 RSpec.describe MergeRequests::Mergeability::CheckSecurityPolicyPipelineStatusService, feature_category: :security_policy_management do
   subject(:check_service) { described_class.new(merge_request: merge_request, params: params) }
 
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:root_group) { create(:group) }
+  let_it_be_with_reload(:project) { create(:project, :repository, group: root_group) }
   let_it_be(:policy_management_project) { create(:project) }
 
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
@@ -157,6 +158,20 @@ RSpec.describe MergeRequests::Mergeability::CheckSecurityPolicyPipelineStatusSer
 
               it 'returns inactive' do
                 expect(result.status).to eq Gitlab::MergeRequests::Mergeability::CheckResult::INACTIVE_STATUS
+              end
+
+              context 'when the dependency firewall is enforced' do
+                before do
+                  stub_saas_features(dependency_firewall: true)
+                  stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+                  root_group.namespace_settings.update!(dependency_firewall_enabled: true)
+                end
+
+                it 'still returns inactive because this check requires the policies license' do
+                  expect(::Security::DependencyFirewall::Availability.enforced_for?(project)).to be(true)
+
+                  expect(result.status).to eq Gitlab::MergeRequests::Mergeability::CheckResult::INACTIVE_STATUS
+                end
               end
             end
 

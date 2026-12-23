@@ -10,7 +10,7 @@ import { createAlert } from '~/alert';
 import RichTimestampTooltip from '~/work_items/components/rich_timestamp_tooltip.vue';
 import WorkItemStateBadge from '~/work_items/components/work_item_state_badge.vue';
 import WorkItemLinkChildContents from '~/work_items/components/shared/work_item_link_child_contents.vue';
-import { WORK_ITEM_TYPE_NAME_OBJECTIVE } from '~/work_items/constants';
+import { WIDGET_TYPE_HIERARCHY, WORK_ITEM_TYPE_NAME_OBJECTIVE } from '~/work_items/constants';
 import WorkItemRelationshipIcons from '~/work_items/components/shared/work_item_relationship_icons.vue';
 
 import {
@@ -31,7 +31,7 @@ describe('WorkItemLinkChildContents', () => {
   Vue.use(VueApollo);
 
   let wrapper;
-  const { LABELS, ASSIGNEES } = workItemObjectiveMetadataWidgets;
+  const { LABELS, ASSIGNEES, MILESTONE } = workItemObjectiveMetadataWidgets;
   const mockAssignees = ASSIGNEES.assignees.nodes;
   const mockLabels = LABELS.labels.nodes;
 
@@ -90,26 +90,34 @@ describe('WorkItemLinkChildContents', () => {
     createAlert.mockClear();
   });
 
-  it.each`
+  describe.each`
     status      | childItem             | workItemState | rawTimestamp                   | tooltipContents
     ${'open'}   | ${workItemTask}       | ${'OPEN'}     | ${workItemTask.createdAt}      | ${'Created'}
     ${'closed'} | ${closedWorkItemTask} | ${'CLOSED'}   | ${closedWorkItemTask.closedAt} | ${'Closed'}
   `(
-    'renders item status icon and tooltip when item status is `$status`',
+    'when item status is `$status`',
     ({ childItem, workItemState, rawTimestamp, tooltipContents }) => {
-      createComponent({ childItem });
+      beforeEach(() => {
+        createComponent({ childItem });
+      });
 
-      expect(findStatusBadgeComponent().props('workItemState')).toBe(workItemState);
-      expect(findStatusTooltipComponent().props('rawTimestamp')).toBe(rawTimestamp);
-      expect(findStatusTooltipComponent().props('timestampTypeText')).toContain(tooltipContents);
+      it('renders item status icon and tooltip', () => {
+        expect(findStatusBadgeComponent().props('workItemState')).toBe(workItemState);
+        expect(findStatusTooltipComponent().props('rawTimestamp')).toBe(rawTimestamp);
+        expect(findStatusTooltipComponent().props('timestampTypeText')).toContain(tooltipContents);
+      });
     },
   );
 
-  it('renders confidential icon when item is confidential', () => {
-    createComponent({ childItem: confidentialWorkItemTask });
+  describe('when item is confidential', () => {
+    beforeEach(() => {
+      createComponent({ childItem: confidentialWorkItemTask });
+    });
 
-    expect(findConfidentialIconComponent().props('name')).toBe('eye-slash');
-    expect(findConfidentialIconComponent().attributes('title')).toBe('Confidential');
+    it('renders confidential icon', () => {
+      expect(findConfidentialIconComponent().props('name')).toBe('eye-slash');
+      expect(findConfidentialIconComponent().attributes('title')).toBe('Confidential');
+    });
   });
 
   it('emits click event with correct parameters on clicking child', () => {
@@ -136,7 +144,7 @@ describe('WorkItemLinkChildContents', () => {
     });
   });
 
-  it('uses features.assignees over widgets assignees', () => {
+  it('renders the assignees from `features.assignees`', () => {
     const [firstAssignee] = mockAssigneesFromMockData;
     createComponent({
       childItem: {
@@ -224,25 +232,54 @@ describe('WorkItemLinkChildContents', () => {
   });
 
   describe('item metadata', () => {
-    it('renders item metadata component when item has metadata present', () => {
-      createComponent({
-        childItem: workItemObjectiveWithoutChild,
-        workItemType: WORK_ITEM_TYPE_NAME_OBJECTIVE,
+    describe('when item has metadata present', () => {
+      beforeEach(() => {
+        createComponent({
+          childItem: workItemObjectiveWithoutChild,
+          workItemType: WORK_ITEM_TYPE_NAME_OBJECTIVE,
+        });
       });
 
-      expect(findMetadataComponent().props()).toMatchObject({
-        reference: '#12',
-        metadataWidgets: workItemObjectiveMetadataWidgets,
-        namespacePath: workItemObjectiveWithoutChild.namespace.fullPath,
+      it('renders item metadata component', () => {
+        expect(findMetadataComponent().props()).toMatchObject({
+          reference: '#12',
+          metadataWidgets: { LABELS, ASSIGNEES, MILESTONE },
+          namespacePath: workItemObjectiveWithoutChild.namespace.fullPath,
+        });
       });
     });
 
-    it('renders full path when not in the same namespace', () => {
-      createComponent({
-        childItem: otherNamespaceChild,
+    describe('when the hierarchy has rolled-up counts', () => {
+      const rolledUpCountsByType = [
+        { countsByState: { all: 1, closed: 0 }, workItemType: { name: 'Task' } },
+      ];
+
+      beforeEach(() => {
+        createComponent({
+          childItem: {
+            ...workItemTask,
+            features: { hierarchy: { rolledUpCountsByType } },
+          },
+        });
       });
 
-      expect(findMetadataComponent().props('reference')).toBe('test-project-path/other#24');
+      it('passes the rolled-up counts to the metadata component', () => {
+        expect(findMetadataComponent().props('metadataWidgets')).toMatchObject({
+          [WIDGET_TYPE_HIERARCHY]: { type: WIDGET_TYPE_HIERARCHY, rolledUpCountsByType },
+        });
+      });
+    });
+
+    describe('when not in the same namespace', () => {
+      beforeEach(() => {
+        createComponent({
+          childItem: otherNamespaceChild,
+        });
+      });
+
+      it('renders full path', () => {
+        expect(findMetadataComponent().props('reference')).toBe('test-project-path/other#24');
+      });
     });
   });
 
@@ -259,22 +296,47 @@ describe('WorkItemLinkChildContents', () => {
       expect(findRelationshipIconsComponent().exists()).toBe(true);
     });
 
-    it('does not render relationship icons when item is closed', () => {
-      createComponent({ childItem: closedWorkItemTask });
+    it.each`
+      source                      | childItem
+      ${'the work item'}          | ${{ ...workItemTask, features: {}, blockingCount: 2, blockedByCount: 1 }}
+      ${'`features.linkedItems`'} | ${{ ...workItemTask, features: { linkedItems: { blockingCount: 2, blockedByCount: 1 } } }}
+    `('passes the blocked counts from $source to relationship icons', ({ childItem }) => {
+      createComponent({ childItem });
 
-      expect(findRelationshipIconsComponent().exists()).toBe(false);
+      expect(findRelationshipIconsComponent().props()).toMatchObject({
+        blockingCount: 2,
+        blockedByCount: 1,
+      });
     });
 
-    it('does not render work-item-links-menu when canUpdate is false', () => {
-      createComponent({ canUpdate: false });
+    describe('when item is closed', () => {
+      beforeEach(() => {
+        createComponent({ childItem: closedWorkItemTask });
+      });
 
-      expect(findRemoveButton().exists()).toBe(false);
+      it('does not render relationship icons', () => {
+        expect(findRelationshipIconsComponent().exists()).toBe(false);
+      });
     });
 
-    it('emits `remove-child` event when remove button is clicked', () => {
-      findRemoveButton().vm.$emit('click', { stopPropagation: jest.fn() });
+    describe('when canUpdate is false', () => {
+      beforeEach(() => {
+        createComponent({ canUpdate: false });
+      });
 
-      expect(wrapper.emitted('remove-child')).toEqual([[workItemTask]]);
+      it('does not render work-item-links-menu', () => {
+        expect(findRemoveButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when remove button is clicked', () => {
+      beforeEach(() => {
+        findRemoveButton().vm.$emit('click', { stopPropagation: jest.fn() });
+      });
+
+      it('emits `remove-child` event', () => {
+        expect(wrapper.emitted('remove-child')).toEqual([[workItemTask]]);
+      });
     });
   });
 
@@ -294,34 +356,49 @@ describe('WorkItemLinkChildContents', () => {
       expect(findScopedLabel().props('scoped')).toBe(true); // Second label is scoped
     });
 
-    it.each`
+    describe.each`
       expectedAssertion           | hiddenMetadataKeys
       ${'renders label'}          | ${[]}
       ${'does not render labels'} | ${['labels']}
     `(
-      '$expectedAssertion when labels are hidden: $hiddenMetadataKeys',
-      ({ hiddenMetadataKeys }) => {
-        const showLabels = !hiddenMetadataKeys.includes('labels');
-        createComponent({ hiddenMetadataKeys, childItem: workItemObjectiveWithChild });
+      'when labels are hidden: $hiddenMetadataKeys',
+      ({ expectedAssertion, hiddenMetadataKeys }) => {
+        beforeEach(() => {
+          createComponent({ hiddenMetadataKeys, childItem: workItemObjectiveWithChild });
+        });
 
-        expect(findAllLabels().exists()).toBe(showLabels);
+        it(`${expectedAssertion}`, () => {
+          const showLabels = !hiddenMetadataKeys.includes('labels');
+
+          expect(findAllLabels().exists()).toBe(showLabels);
+        });
       },
     );
   });
 
   describe('Anchor overlay rendering based on contextual view state', () => {
-    it('renders anchor overlay on card when contextual view is enabled', () => {
-      createComponent({
-        contextualViewEnabled: true,
+    describe('when contextual view is enabled', () => {
+      beforeEach(() => {
+        createComponent({
+          contextualViewEnabled: true,
+        });
       });
-      expect(findIssuableCardLinkOverlay().exists()).toBe(true);
-      expect(findIssuableCardLinkOverlay().element.tagName).toBe('A');
-      expect(findIssuableCardLinkOverlay().attributes('href')).toBe(workItemTask.webUrl);
+
+      it('renders anchor overlay on card', () => {
+        expect(findIssuableCardLinkOverlay().exists()).toBe(true);
+        expect(findIssuableCardLinkOverlay().element.tagName).toBe('A');
+        expect(findIssuableCardLinkOverlay().attributes('href')).toBe(workItemTask.webUrl);
+      });
     });
 
-    it('does not render anchor overlay when contextual view is disabled', () => {
-      createComponent();
-      expect(findIssuableCardLinkOverlay().exists()).toBe(false);
+    describe('when contextual view is disabled', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render anchor overlay', () => {
+        expect(findIssuableCardLinkOverlay().exists()).toBe(false);
+      });
     });
   });
 });

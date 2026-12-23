@@ -8,12 +8,12 @@ RSpec.describe BulkImports::PipelineSchemaInfo, feature_category: :importers do
 
   let(:pipeline_name) { BulkImports::Common::Pipelines::LabelsPipeline.to_s }
 
-  subject { described_class.new(tracker.pipeline_class, tracker.entity.portable_class) }
+  subject(:schema_info) { described_class.new(tracker.pipeline_class, tracker.entity.portable_class) }
 
   describe '#db_schema' do
     context 'when pipeline defines a relation name which is an association' do
       it 'returns the schema name of the table used by the association' do
-        expect(subject.db_schema).to eq(:gitlab_main_org)
+        expect(schema_info.db_schema).to eq(:gitlab_main_org)
       end
     end
 
@@ -21,7 +21,7 @@ RSpec.describe BulkImports::PipelineSchemaInfo, feature_category: :importers do
       let(:pipeline_name) { BulkImports::Common::Pipelines::EntityFinisher.to_s }
 
       it 'returns nil' do
-        expect(subject.db_schema).to eq(nil)
+        expect(schema_info.db_schema).to be_nil
       end
     end
 
@@ -29,7 +29,7 @@ RSpec.describe BulkImports::PipelineSchemaInfo, feature_category: :importers do
       let(:pipeline_name) { BulkImports::Projects::Pipelines::CommitNotesPipeline.to_s }
 
       it 'returns nil' do
-        expect(subject.db_schema).to eq(nil)
+        expect(schema_info.db_schema).to be_nil
       end
     end
   end

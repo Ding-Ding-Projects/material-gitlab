@@ -112,7 +112,7 @@ export default {
       return [...nonNullSeriesInfo, DURATION_OVERVIEW_CHART_NO_DATA_LEGEND_ITEM];
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.chart) {
       this.chart.off('mouseover', this.onChartDataSeriesMouseOver);
       this.chart.off('mouseout', this.onChartDataSeriesMouseOut);

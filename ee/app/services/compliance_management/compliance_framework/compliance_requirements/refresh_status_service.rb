@@ -45,6 +45,7 @@ module ComplianceManagement
             pass_count: status_counts.fetch("pass", 0),
             fail_count: status_counts.fetch("fail", 0),
             pending_count: status_counts.fetch("pending", 0),
+            not_applicable_count: status_counts.fetch("not_applicable", 0),
             updated_at: Time.current
           )
 

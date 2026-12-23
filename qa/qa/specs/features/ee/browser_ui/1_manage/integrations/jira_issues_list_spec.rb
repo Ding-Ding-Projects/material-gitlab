@@ -2,8 +2,7 @@
 
 module QA
   RSpec.describe 'Manage', feature_category: :team_planning do
-    describe 'Jira issues integration', :jira, :orchestrated, :requires_admin,
-      feature_flag: { name: 'jira_multiple_project_keys', scope: :project } do
+    describe 'Jira issues integration', :jira, :orchestrated, :requires_admin do
       # rubocop:disable RSpec/InstanceVariable
       before(:context) do
         jira_project_key = Vendor::Jira::JiraAPI.perform(&:create_project)

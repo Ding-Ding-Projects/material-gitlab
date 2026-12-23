@@ -10,13 +10,11 @@ RSpec.describe GitlabSubscriptions::TrialDurationService, feature_category: :acq
     let(:free_duration) { 1 }
     let(:premium_duration) { 2 }
     let(:premium_next_duration) { 3 }
-    let(:duo_enterprise_duration) { 4 }
-    let(:duo_enterprise_next_duration) { 5 }
     let(:corrupted_trial_type) { '_corrupted_trial_type_' }
     let(:corrupted_duration) { 6 }
     let(:corrupted_next_duration) { 7 }
     let(:default_free_duration) { 30 }
-    let(:default_duo_enterprise_duration) { 60 }
+    let(:default_premium_duration) { 30 }
 
     let(:trial_types) do
       {
@@ -30,11 +28,6 @@ RSpec.describe GitlabSubscriptions::TrialDurationService, feature_category: :acq
         GitlabSubscriptions::Trials::PREMIUM_TRIAL_TYPE_V2 => {
           duration_days: premium_duration,
           next_duration_days: premium_next_duration,
-          next_active_time: 1.day.ago.to_s
-        },
-        GitlabSubscriptions::Trials::DUO_ENTERPRISE_TRIAL_TYPE => {
-          duration_days: duo_enterprise_duration,
-          next_duration_days: duo_enterprise_next_duration,
           next_active_time: 1.day.from_now.to_s
         },
         corrupted_trial_type => {
@@ -66,10 +59,18 @@ RSpec.describe GitlabSubscriptions::TrialDurationService, feature_category: :acq
       expect(service.execute).to eq(free_duration)
     end
 
-    it 'uses Rails cache with correct key and expiry' do
+    it 'uses Rails cache with correct key, expiry and race condition TTL' do
       expect(Rails.cache).to receive(:fetch)
-        .with('gitlab_subscriptions_trial_duration_service', expires_in: 1.hour)
+        .with('gitlab_subscriptions_trial_duration_service', expires_in: 1.hour, race_condition_ttl: 1.minute)
         .and_call_original
+
+      service.execute
+    end
+
+    it 'requests trial types with a short timeout and no retries' do
+      expect(Gitlab::SubscriptionPortal::Client).to receive(:namespace_trial_types)
+        .with(timeout: 1.second, max_retries: 0)
+        .and_return(response)
 
       service.execute
     end
@@ -85,7 +86,7 @@ RSpec.describe GitlabSubscriptions::TrialDurationService, feature_category: :acq
     context 'when cache fails' do
       before do
         allow(Rails.cache).to receive(:fetch)
-          .with('gitlab_subscriptions_trial_duration_service', expires_in: 1.hour)
+          .with('gitlab_subscriptions_trial_duration_service', expires_in: 1.hour, race_condition_ttl: 1.minute)
           .and_return(nil)
       end
 
@@ -109,9 +110,9 @@ RSpec.describe GitlabSubscriptions::TrialDurationService, feature_category: :acq
         end
 
         context 'when next active time is in the future' do
-          let(:trial_type) { GitlabSubscriptions::Trials::DUO_ENTERPRISE_TRIAL_TYPE }
+          let(:trial_type) { GitlabSubscriptions::Trials::PREMIUM_TRIAL_TYPE_V2 }
 
-          it { expect(service.execute).to eq(duo_enterprise_duration) }
+          it { expect(service.execute).to eq(premium_duration) }
         end
 
         context 'when next active time is corrupted' do
@@ -135,12 +136,20 @@ RSpec.describe GitlabSubscriptions::TrialDurationService, feature_category: :acq
 
       it { expect(service.execute).to eq(default_free_duration) }
 
+      it 'caches the failure for 5 minutes' do
+        expect(Gitlab::SubscriptionPortal::Client).to receive(:namespace_trial_types).twice.and_call_original
+
+        service.execute
+        travel_to(4.minutes.from_now) { described_class.new.execute }
+        travel_to(6.minutes.from_now) { described_class.new.execute }
+      end
+
       context 'when trial type is specified' do
-        let(:trial_type) { GitlabSubscriptions::Trials::DUO_ENTERPRISE_TRIAL_TYPE }
+        let(:trial_type) { GitlabSubscriptions::Trials::PREMIUM_TRIAL_TYPE }
 
         subject(:service) { described_class.new(trial_type) }
 
-        it { expect(service.execute).to eq(default_duo_enterprise_duration) }
+        it { expect(service.execute).to eq(default_premium_duration) }
 
         context 'when trial type is missing from defaults' do
           let(:trial_type) { '__trial_type__' }

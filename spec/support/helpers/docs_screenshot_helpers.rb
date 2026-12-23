@@ -24,7 +24,7 @@ module DocsScreenshotHelpers
     image.crop "#{width}x#{height}+#{x}+#{y}"
   end
 
-  included do |base|
+  included do |_base|
     after do |example|
       filename = "#{example.description}.png"
       path = File.expand_path(filename, 'doc/')

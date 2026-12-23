@@ -67,7 +67,7 @@ module Gitlab
         def resolve_lines(resolution)
           section_id = nil
 
-          lines.map do |line|
+          lines.filter_map do |line|
             unless line[:type]
               section_id = nil
               next line
@@ -85,7 +85,7 @@ module Gitlab
             end
 
             line
-          end.compact
+          end
         end
 
         def resolve_content(resolution)

@@ -3,16 +3,16 @@
 module Security
   class UnenforceablePolicyRulesPipelineNotificationWorker
     include ApplicationWorker
+    include Gitlab::Utils::StrongMemoize
 
     idempotent!
     deduplicate :until_executed, if_deduplicated: :reschedule_once
     data_consistency :sticky
-    concurrency_limit -> { 200 }
     feature_category :security_policy_management
 
     # Value is based on 99.99th percentile of duration of the policy-related workers:
     # https://log.gprd.gitlab.net/app/lens#/edit/b7df98a8-dea6-461b-b32c-95bd9ecf0ac8?_g=(filters%3A!()%2CrefreshInterval%3A(pause%3A!t%2Cvalue%3A60000)%2Ctime%3A(from%3Anow-1w%2Cto%3Anow))
-    UNBLOCK_PENDING_VIOLATIONS_TIMEOUT = 90.seconds
+    UNBLOCK_PENDING_VIOLATIONS_TIMEOUT = 150.seconds
 
     def perform(pipeline_id)
       pipeline = ::Ci::Pipeline.find_by_id(pipeline_id)
@@ -24,11 +24,16 @@ module Security
       # It's enough to notify when parent finishes because it checks artifacts in all related pipelines for given `sha`.
       return if pipeline.parent_pipeline?
 
-      project = pipeline.project
-      return unless project.licensed_feature_available?(:security_orchestration_policies)
-      return unless project_has_approval_policy_rules?(project)
+      # This worker runs on every pipeline completion, so keep the cheap gate on the
+      # pipeline's own project for the case where it provably owns the merge requests:
+      # a non-fork, non-MR pipeline can only match merge requests targeting itself.
+      return unless pipeline.merge_request? || pipeline.project.forked? ||
+        policy_rules_applicable?(pipeline.project)
 
+      # Otherwise policies are enforced by each merge request's target project, which
+      # for fork merge requests differs from the pipeline's project.
       related_merge_requests = pipeline.opened_merge_requests_with_head_sha
+        .select { |merge_request| policy_rules_applicable?(merge_request.target_project) }
       return if related_merge_requests.none?
 
       Security::ScanResultPolicies::UnblockPendingMergeRequestViolationsWorker
@@ -41,11 +46,9 @@ module Security
 
     private
 
-    def project_has_approval_policy_rules?(project)
-      if Feature.enabled?(:deprecate_scan_result_policies, project)
-        project.approval_rules.with_approval_policy_rule.any?
-      else
-        project.approval_rules.with_scan_result_policy_read.any?
+    def policy_rules_applicable?(project)
+      strong_memoize_with(:policy_rules_applicable, project.id) do
+        ::Security::ScanResultPolicies::ApprovalPolicyApplicability.applicable?(project)
       end
     end
   end

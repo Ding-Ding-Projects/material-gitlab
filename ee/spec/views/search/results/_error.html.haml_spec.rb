@@ -91,7 +91,7 @@ RSpec.describe "search/results/_error", feature_category: :global_search do
     it 'does not display the Zoekt syntax help link' do
       render
 
-      expect(rendered).not_to have_content('What is the supported syntax?')
+      expect(rendered).to have_no_content('What is the supported syntax?')
     end
   end
 
@@ -104,7 +104,7 @@ RSpec.describe "search/results/_error", feature_category: :global_search do
     it 'does not display the Zoekt syntax help link' do
       render
 
-      expect(rendered).not_to have_content('What is the supported syntax?')
+      expect(rendered).to have_no_content('What is the supported syntax?')
     end
   end
 
@@ -117,7 +117,7 @@ RSpec.describe "search/results/_error", feature_category: :global_search do
     it 'does not display the Zoekt syntax help link' do
       render
 
-      expect(rendered).not_to have_content('What is the supported syntax?')
+      expect(rendered).to have_no_content('What is the supported syntax?')
     end
   end
 end

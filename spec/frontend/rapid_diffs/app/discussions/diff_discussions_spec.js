@@ -26,7 +26,7 @@ describe('DiffDiscussions', () => {
 
   const createComponent = (props = {}, provide = {}) => {
     wrapper = shallowMount(DiffDiscussions, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: props,
       provide: { store, ...provide },
     });
@@ -146,51 +146,75 @@ describe('DiffDiscussions', () => {
 
   describe('scrollToNoteFragment', () => {
     let noteElement;
+    let diffFile;
 
     beforeEach(() => {
+      diffFile = document.createElement('diff-file');
+      diffFile.id = 'file-hash';
       noteElement = document.createElement('div');
       noteElement.id = 'note_123';
       noteElement.innerHTML = '<a href="/mr/1#note_123"></a>';
       noteElement.scrollIntoView = jest.fn();
-      document.body.appendChild(noteElement);
+      diffFile.appendChild(noteElement);
+      document.body.appendChild(diffFile);
 
       setWindowLocation('https://example.com/diffs#note_123');
       jest.spyOn(window.history, 'replaceState').mockImplementation(() => {});
     });
 
     afterEach(() => {
-      noteElement.remove();
+      diffFile.remove();
     });
 
-    it('scrolls to note and applies highlight when linked file matches', () => {
-      const link = noteElement.querySelector('a');
-      jest.spyOn(link, 'click').mockImplementation(() => {});
-      const discussions = [{ id: '1', notes: [{ id: 123 }] }];
-      createComponent({ discussions }, { linkedFileData, filePaths });
-      expect(noteElement.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
-      expect(window.history.replaceState).toHaveBeenCalled();
-      expect(markAsScrolled).toHaveBeenCalled();
+    describe('when linked file matches', () => {
+      beforeEach(() => {
+        const link = noteElement.querySelector('a');
+        jest.spyOn(link, 'click').mockImplementation(() => {});
+        const discussions = [{ id: '1', notes: [{ id: 123 }] }];
+        createComponent({ discussions }, { linkedFileData, filePaths });
+      });
+
+      it('scrolls to note and applies highlight', () => {
+        expect(noteElement.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+        expect(window.history.replaceState).toHaveBeenCalled();
+        expect(markAsScrolled).toHaveBeenCalled();
+      });
     });
 
-    it('does not scroll when linkedFileData is not provided', () => {
-      const discussions = [{ id: '1', notes: [{ id: 123 }] }];
-      createComponent({ discussions }, { filePaths });
-      expect(noteElement.scrollIntoView).not.toHaveBeenCalled();
+    describe('when linkedFileData is not provided', () => {
+      beforeEach(() => {
+        const discussions = [{ id: '1', notes: [{ id: 123 }] }];
+        createComponent({ discussions }, { filePaths });
+      });
+
+      it('does not scroll', () => {
+        expect(noteElement.scrollIntoView).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not scroll when file paths do not match', () => {
-      const discussions = [{ id: '1', notes: [{ id: 123 }] }];
-      const mismatchedFilePaths = { oldPath: 'other.js', newPath: 'other.js' };
-      createComponent({ discussions }, { linkedFileData, filePaths: mismatchedFilePaths });
-      expect(noteElement.scrollIntoView).not.toHaveBeenCalled();
+    describe('when file paths do not match', () => {
+      beforeEach(() => {
+        const discussions = [{ id: '1', notes: [{ id: 123 }] }];
+        const mismatchedFilePaths = { oldPath: 'other.js', newPath: 'other.js' };
+        createComponent({ discussions }, { linkedFileData, filePaths: mismatchedFilePaths });
+      });
+
+      it('does not scroll', () => {
+        expect(noteElement.scrollIntoView).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not scroll when note element is not in the DOM', () => {
-      noteElement.remove();
-      setWindowLocation('https://example.com/diffs#note_999');
-      const discussions = [{ id: '1', notes: [{ id: 999 }] }];
-      createComponent({ discussions }, { linkedFileData, filePaths });
-      expect(markAsScrolled).not.toHaveBeenCalled();
+    describe('when note element is not in the DOM', () => {
+      beforeEach(() => {
+        noteElement.remove();
+        setWindowLocation('https://example.com/diffs#note_999');
+        const discussions = [{ id: '1', notes: [{ id: 999 }] }];
+        createComponent({ discussions }, { linkedFileData, filePaths });
+      });
+
+      it('does not scroll', () => {
+        expect(markAsScrolled).not.toHaveBeenCalled();
+      });
     });
   });
 });

@@ -7,6 +7,8 @@ import axios from '~/lib/utils/axios_utils';
 import { TYPENAME_GROUP, TYPENAME_PROJECT } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 
+const OWNER_ACCESS_LEVEL = 50;
+
 describe('groups show resolver', () => {
   let mockApollo;
   let mockAxios;
@@ -93,7 +95,7 @@ describe('groups show resolver', () => {
           viewEditPage: true,
           changeNamespace: true,
         },
-        maxAccessLevel: { integerValue: 0 },
+        maxAccessLevel: { integerValue: OWNER_ACCESS_LEVEL },
         isCatalogResource: false,
         exploreCatalogPath: '',
         isPublished: false,
@@ -136,7 +138,7 @@ describe('groups show resolver', () => {
           viewEditPage: true,
           changeNamespace: true,
         },
-        maxAccessLevel: { integerValue: 0 },
+        maxAccessLevel: { integerValue: OWNER_ACCESS_LEVEL },
         isCatalogResource: false,
         exploreCatalogPath: '',
         isPublished: false,
@@ -216,7 +218,7 @@ describe('groups show resolver', () => {
               viewEditPage: true,
               changeNamespace: true,
             },
-            maxAccessLevel: { integerValue: 0 },
+            maxAccessLevel: { integerValue: OWNER_ACCESS_LEVEL },
             isCatalogResource: false,
             exploreCatalogPath: '',
             isPublished: false,
@@ -296,7 +298,7 @@ describe('groups show resolver', () => {
                   viewEditPage: true,
                   changeNamespace: true,
                 },
-                maxAccessLevel: { integerValue: 0 },
+                maxAccessLevel: { integerValue: OWNER_ACCESS_LEVEL },
                 isCatalogResource: false,
                 exploreCatalogPath: '',
                 isPublished: false,

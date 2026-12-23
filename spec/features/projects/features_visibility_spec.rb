@@ -29,12 +29,12 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
           # disable by clicking toggle
           toggle_feature_off(tool_name)
           click_save_changes
-          expect(page).not_to have_selector(".shortcuts-#{shortcut_name}", **visibility_all)
+          expect(page).to have_no_css(".shortcuts-#{shortcut_name}", **visibility_all)
 
           # re-enable by clicking toggle again
           toggle_feature_on(tool_name)
           click_save_changes
-          expect(page).to have_selector(".shortcuts-#{shortcut_name}", **visibility_all)
+          expect(page).to have_css(".shortcuts-#{shortcut_name}", **visibility_all)
         end
       end
     end
@@ -47,8 +47,8 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
 
         visit project_path(project)
 
-        expect(page).to have_selector('.shortcuts-issues', **visibility_all)
-        expect(page).not_to have_selector('.shortcuts-labels', **visibility_all)
+        expect(page).to have_css('.shortcuts-issues', **visibility_all)
+        expect(page).to have_no_css('.shortcuts-labels', **visibility_all)
       end
     end
 
@@ -64,8 +64,8 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
       it 'hides issues tab' do
         visit project_path(project)
 
-        expect(page).not_to have_selector('.shortcuts-issues', **visibility_all)
-        expect(page).not_to have_selector('.shortcuts-labels', **visibility_all)
+        expect(page).to have_no_css('.shortcuts-issues', **visibility_all)
+        expect(page).to have_no_css('.shortcuts-labels', **visibility_all)
       end
     end
 
@@ -73,7 +73,7 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
       it "shows builds when enabled" do
         visit project_pipelines_path(project)
 
-        expect(page).to have_selector(".shortcuts-builds", **visibility_all)
+        expect(page).to have_css(".shortcuts-builds", **visibility_all)
       end
 
       it "hides builds when disabled" do
@@ -82,13 +82,13 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
 
         visit project_pipelines_path(project)
 
-        expect(page).not_to have_selector(".shortcuts-builds", **visibility_all)
+        expect(page).to have_no_css(".shortcuts-builds", **visibility_all)
       end
     end
   end
 
   describe 'project features visibility pages' do
-    let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+    let(:pipeline) { create(:ci_pipeline, project: project) }
     let(:job) { create(:ci_build, pipeline: pipeline) }
 
     let(:tools) do
@@ -185,7 +185,7 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
       toggle_feature_off('repository')
 
       click_save_changes
-      expect(find_by_testid("visibility-features-permissions-content")).to have_selector(".gl-toggle.is-disabled", minimum: 3)
+      expect(find_by_testid("visibility-features-permissions-content")).to have_css(".gl-toggle.is-disabled", minimum: 3)
     end
 
     it "shows empty features project homepage" do
@@ -213,9 +213,9 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
 
       page.within(".event-filter") do
         expect(page).to have_content("All")
-        expect(page).not_to have_content("Push events")
-        expect(page).not_to have_content("Merge events")
-        expect(page).not_to have_content("Comments")
+        expect(page).to have_no_content("Push events")
+        expect(page).to have_no_content("Merge events")
+        expect(page).to have_no_content("Comments")
       end
     end
 
@@ -240,7 +240,7 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
       toggle_feature_off('repository')
 
       save_changes_and_check_activity_tab do
-        expect(page).not_to have_content("Comments")
+        expect(page).to have_no_content("Comments")
       end
 
       visit edit_project_path(project)
@@ -269,7 +269,7 @@ RSpec.describe 'Edit Project Settings', feature_category: :groups_and_projects d
     end
 
     it "does not show project statistic for guest" do
-      expect(page).not_to have_selector('.project-stats')
+      expect(page).to have_no_css('.project-stats')
     end
   end
 

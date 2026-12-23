@@ -90,7 +90,11 @@ module Llm
 
       def resource_authorized?(prompt_message)
         !prompt_message.resource ||
-          prompt_message.user.can?("read_#{prompt_message.resource.to_ability_name}", prompt_message.resource)
+          Ability.allowed?(
+            prompt_message.user,
+            "read_#{prompt_message.resource.to_ability_name}",
+            prompt_message.resource
+          )
       end
 
       def update_error_rate(ai_action_name, response = nil)

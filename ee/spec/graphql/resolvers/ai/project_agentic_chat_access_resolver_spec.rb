@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::ProjectAgenticChatAccessResolver, feature_category: :duo_chat do
+RSpec.describe Resolvers::Ai::ProjectAgenticChatAccessResolver, feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
 
   describe '#resolve' do
     subject(:resolver) { resolve(described_class, obj: project, ctx: { current_user: user }) }

@@ -8,7 +8,7 @@ RSpec.shared_examples 'update with repository actions' do
 
     it 'commits the changes to the repository' do
       existing_blob = snippet.blobs.first
-      new_file_name = existing_blob.path + '_new'
+      new_file_name = "#{existing_blob.path}_new"
       new_content = 'New content'
 
       update_snippet(params: { content: new_content, file_name: new_file_name })

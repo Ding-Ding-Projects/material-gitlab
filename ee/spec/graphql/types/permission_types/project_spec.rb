@@ -8,9 +8,9 @@ RSpec.describe Types::PermissionTypes::Project, feature_category: :groups_and_pr
       create_path_lock
       read_path_locks
       admin_path_locks
+      delete_path_lock
       generate_description
       admin_work_item_lifecycle
-      manage_ai_flow_triggers
       read_ai_catalog_item
       read_ai_catalog_item_consumer
       admin_ai_catalog_item
@@ -18,6 +18,9 @@ RSpec.describe Types::PermissionTypes::Project, feature_category: :groups_and_pr
       create_ai_catalog_item_consumer
       read_runner_cloud_provisioning_info
       read_project_component_usages
+      read_pro_ai_analytics
+      read_dora4_analytics
+      read_security_resource
     ]
 
     expected_permissions.each do |permission|

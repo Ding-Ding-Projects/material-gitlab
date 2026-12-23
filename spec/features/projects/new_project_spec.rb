@@ -13,7 +13,7 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
     context 'for a new top-level project' do
       it 'shows the "Your work" navigation' do
         visit new_project_path
-        expect(page).to have_selector(".super-sidebar", text: "Your work")
+        expect(page).to have_css(".super-sidebar", text: "Your work")
       end
     end
 
@@ -26,7 +26,7 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
 
       it 'shows the group sidebar of the parent group' do
         visit new_project_path(namespace_id: parent_group.id)
-        expect(page).to have_selector(".super-sidebar", text: parent_group.name)
+        expect(page).to have_css(".super-sidebar", text: parent_group.name)
       end
     end
   end
@@ -40,6 +40,16 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
 
     it_behaves_like 'shows correct navigation'
 
+    it 'returns to the project types from the "New project" breadcrumb' do
+      visit new_project_path
+      click_link 'Create blank project'
+      expect(page).to have_field('Project name')
+
+      click_link 'New project'
+
+      expect(page).to have_link('Create from template')
+    end
+
     it 'shows the project description field when it should' do
       description_label = 'Project description (optional)'
 
@@ -47,7 +57,7 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
       click_link 'Create blank project'
 
       page.within('#blank-project-pane') do
-        expect(page).not_to have_content(description_label)
+        expect(page).to have_no_content(description_label)
       end
 
       visit new_project_path
@@ -281,8 +291,8 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
         first('.choose-template').click
 
         page.within '.project-fields-form' do
-          expect(page).not_to have_css('input#project_initialize_with_readme')
-          expect(page).not_to have_content('Initialize repository with a README')
+          expect(page).to have_no_css('input#project_initialize_with_readme')
+          expect(page).to have_no_content('Initialize repository with a README')
         end
       end
     end
@@ -326,6 +336,20 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
 
         it 'selects the group namespace' do
           expect(page).to have_button subgroup.full_path
+        end
+      end
+
+      context 'with group with DEVELOPER_PROJECT_ACCESS project_creation_level' do
+        let(:group) { create(:group, project_creation_level: ::Gitlab::Access::DEVELOPER_PROJECT_ACCESS) }
+
+        before do
+          group.add_developer(user)
+          visit new_project_path(namespace_id: group.id)
+          click_link 'Create blank project'
+        end
+
+        it 'selects the group namespace' do
+          expect(page).to have_button group.full_path
         end
       end
 
@@ -448,7 +472,7 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
         end
 
         it 'reports error when inaccessible url is provided' do
-          allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('http://foo.com/bar.git').and_return(false)
+          allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('http://foo.com/bar.git', resolved_address: '').and_return(false)
 
           fill_in 'project_import_url', with: 'http://foo.com/bar.git'
 
@@ -459,7 +483,7 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
         end
 
         it 'initiates import when valid repo url is provided' do
-          allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('http://foo.com/bar.git').and_return(true)
+          allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('http://foo.com/bar.git', resolved_address: '').and_return(true)
 
           fill_in 'project_import_url', with: 'http://foo.com/bar.git'
 
@@ -476,7 +500,7 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
         end
 
         it 'shows import instructions' do
-          expect(page).to have_content('Authenticate with GitHub')
+          expect(page).to have_content('Connect with GitHub')
           expect(page).to have_current_path new_import_github_path, ignore_query: true
         end
       end
@@ -489,22 +513,6 @@ RSpec.describe 'New project', :js, feature_category: :groups_and_projects do
         it 'shows import instructions' do
           expect(page).to have_content('Manifest file import')
           expect(page).to have_current_path new_import_manifest_path, ignore_query: true
-        end
-      end
-    end
-
-    context 'Namespace selector' do
-      context 'with group with DEVELOPER_PROJECT_ACCESS project_creation_level' do
-        let(:group) { create(:group, project_creation_level: ::Gitlab::Access::DEVELOPER_PROJECT_ACCESS) }
-
-        before do
-          group.add_developer(user)
-          visit new_project_path(namespace_id: group.id)
-          click_link 'Create blank project'
-        end
-
-        it 'selects the group namespace' do
-          expect(page).to have_button group.full_path
         end
       end
     end

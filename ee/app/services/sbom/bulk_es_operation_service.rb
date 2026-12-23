@@ -26,7 +26,7 @@ module Sbom
 
       ActiveRecord::Associations::Preloader.new(
         records: occurrence_refs,
-        associations: [project: [:namespace]]
+        associations: [{ project: [:namespace] }]
       ).call
 
       preloaded_namespaces = occurrence_refs.filter_map { |r| r.project&.namespace }

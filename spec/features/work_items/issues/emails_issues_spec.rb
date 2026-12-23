@@ -7,8 +7,11 @@ RSpec.describe "E-Mails > Issues", :js, feature_category: :team_planning do
   let_it_be_with_reload(:author) { create(:user, username: 'author', name: 'Sally Linsay') }
   let_it_be(:current_user) { create(:user, username: 'current_user', name: 'Shi-mi') }
 
-  before do
+  before_all do
     project.add_developer(current_user)
+  end
+
+  before do
     sign_in(current_user)
   end
 

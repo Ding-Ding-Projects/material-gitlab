@@ -1,9 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
 import { memoize, cloneDeep } from 'lodash-es';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import usersFixture from 'test_fixtures/autocomplete/users.json';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import UsersSelect from '~/users_select';
 
 // fixtures -------------------------------------------------------------------

@@ -29,7 +29,7 @@ RSpec.describe 'User sees Security Configuration table', :js, feature_category: 
       )
     end
 
-    context 'enabling SAST' do
+    context 'when enabling SAST' do
       let(:test_data_sast_string_fields_array) do
         [
           %w[SECURE_ANALYZERS_PREFIX registry.example.com],
@@ -91,18 +91,18 @@ RSpec.describe 'User sees Security Configuration table', :js, feature_category: 
       end
     end
 
-    context 'enabling SAST Advanced' do
+    context 'when enabling SAST Advanced' do
       it 'shows SAST Advanced' do
         visit_configuration_page
 
         within_sast_advanced_card do
           expect(page).to have_text('Advanced SAST')
-          expect(page).not_to have_button('Configure with a merge request')
+          expect(page).to have_no_button('Configure with a merge request')
         end
       end
     end
 
-    context 'enabling SAST IaC' do
+    context 'when enabling SAST IaC' do
       it 'redirects to new MR page' do
         visit_configuration_page
 
@@ -216,9 +216,9 @@ RSpec.describe 'User sees Security Configuration table', :js, feature_category: 
 
           toggle = find_by_testid('toggle-wrapper')
           expect(toggle).to have_css("button:not(.is-checked)")
-          expect(toggle).not_to have_css('.is-disabled')
+          expect(toggle).to have_no_css('.is-disabled')
 
-          toggle.find('button').click
+          toggle.click_button
 
           expect(page).to have_text('Enabled')
           expect(toggle).to have_css("button.is-checked")

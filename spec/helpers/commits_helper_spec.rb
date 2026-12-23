@@ -5,8 +5,9 @@ require 'spec_helper'
 RSpec.describe CommitsHelper do
   include ProjectForksHelper
 
+  let_it_be(:project) { create(:project, :repository) }
+
   describe '#commit_list_app_data' do
-    let_it_be(:project) { create(:project, :repository) }
     let(:ref) { 'feature-branch' }
     let(:ref_type) { 'heads' }
     let(:id) { 'commit-id' }
@@ -105,8 +106,7 @@ RSpec.describe CommitsHelper do
   end
 
   describe '#view_on_environment_button' do
-    let(:project) { create(:project) }
-    let(:environment) { create(:environment, external_url: 'http://example.com') }
+    let(:environment) { build_stubbed(:environment, external_url: 'http://example.com') }
     let(:path) { 'source/file.html' }
     let(:sha) { RepoHelpers.sample_commit.id }
 
@@ -149,7 +149,6 @@ RSpec.describe CommitsHelper do
   end
 
   describe '#commit_to_html' do
-    let(:project) { create(:project, :repository) }
     let(:ref) { 'master' }
     let(:commit) { project.commit(ref) }
 
@@ -163,8 +162,7 @@ RSpec.describe CommitsHelper do
 
   describe 'commit_path' do
     it 'returns a persisted merge request commit path' do
-      project = create(:project, :repository)
-      persisted_merge_request = create(:merge_request, source_project: project, target_project: project)
+      persisted_merge_request = build_stubbed(:merge_request, source_project: project, target_project: project)
       commit = project.repository.commit
 
       expect(helper.commit_path(persisted_merge_request.project, commit, merge_request: persisted_merge_request))
@@ -172,92 +170,25 @@ RSpec.describe CommitsHelper do
     end
 
     it 'returns a non-persisted merge request commit path which commits still reside in the source project' do
-      source_project = create(:project, :repository)
-      target_project = create(:project, :repository)
-      non_persisted_merge_request = build(:merge_request, source_project: source_project, target_project: target_project)
-      commit = source_project.repository.commit
+      target_project = build_stubbed(:project)
+      non_persisted_merge_request = build(:merge_request, source_project: project, target_project: target_project)
+      commit = project.repository.commit
 
       expect(helper.commit_path(non_persisted_merge_request.project, commit, merge_request: non_persisted_merge_request))
-        .to eq(project_commit_path(source_project, commit))
+        .to eq(project_commit_path(project, commit))
     end
 
     it 'returns a project commit path' do
-      project = create(:project, :repository)
       commit = project.repository.commit
 
       expect(helper.commit_path(project, commit)).to eq(project_commit_path(project, commit))
     end
   end
 
-  describe "#conditionally_paginate_diff_files" do
-    let_it_be(:project) { create(:project, :repository) }
-
-    let(:diffs_collection) { instance_double(Gitlab::Diff::FileCollection::Commit, diff_files: decorated_diff_files, project: project) }
-    let(:decorated_diff_files) do
-      diffs.map do |diff|
-        Gitlab::Diff::File.new(diff, repository: project.repository)
-      end
-    end
-
-    let(:diffs) { Gitlab::Git::DiffCollection.new(files) }
-    let(:files) do
-      Array.new(85).map do
-        { too_large: false, diff: "" }
-      end
-    end
-
-    let(:page) { nil }
-
-    subject { helper.conditionally_paginate_diff_files(diffs_collection, paginate: paginate, page: page, per: Projects::CommitController::COMMIT_DIFFS_PER_PAGE) }
-
-    before do
-      allow(helper).to receive(:params).and_return(params)
-    end
-
-    context "pagination is enabled" do
-      let(:paginate) { true }
-
-      it "has been paginated" do
-        expect(subject).to be_an(Array)
-      end
-
-      it "can change the number of items per page" do
-        commits = helper.conditionally_paginate_diff_files(diffs_collection, page: page, paginate: paginate, per: 10)
-
-        expect(commits).to be_an(Array)
-        expect(commits.size).to eq(10)
-      end
-
-      context "page 1" do
-        let(:page) { 1 }
-
-        it "has 20 diffs" do
-          expect(subject.size).to eq(20)
-        end
-      end
-
-      context "page 5" do
-        let(:page) { 5 }
-
-        it "has the remaining 5 out of 85 diffs" do
-          expect(subject.size).to eq(5)
-        end
-      end
-    end
-
-    context "pagination is disabled" do
-      let(:paginate) { false }
-
-      it "returns the unpaginated collection" do
-        expect(subject.size).to eq(85)
-      end
-    end
-  end
-
   describe '#cherry_pick_projects_data' do
-    let(:project) { create(:project, :repository) }
-    let(:user) { create(:user, maintainer_of: project) }
-    let!(:forked_project) { fork_project(project, user, { namespace: user.namespace, repository: true }) }
+    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:user) { create(:user, maintainer_of: project) }
+    let_it_be_with_reload(:forked_project) { fork_project(project, user, { namespace: user.namespace, repository: true }) }
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
@@ -274,7 +205,7 @@ RSpec.describe CommitsHelper do
     end
 
     context 'when user lacks push permissions to the original project' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -287,7 +218,7 @@ RSpec.describe CommitsHelper do
     end
 
     context 'when user lacks push permissions to both projects' do
-      let(:other_user) { create(:user) }
+      let(:other_user) { build_stubbed(:user) }
 
       before do
         allow(helper).to receive(:current_user).and_return(other_user)
@@ -308,7 +239,7 @@ RSpec.describe CommitsHelper do
 
     context "when user is logged in" do
       before do
-        allow(helper).to receive(:can?).with(user, :push_code, project).and_return(true)
+        stub_ability(user, project, push_code: true)
         allow(helper).to receive(:current_user).and_return(user)
       end
 
@@ -344,7 +275,7 @@ RSpec.describe CommitsHelper do
 
     context "when user is not logged in" do
       before do
-        allow(helper).to receive(:can?).with(nil, :push_code, project).and_return(false)
+        stub_ability(nil, project, push_code: false)
         allow(helper).to receive(:current_user).and_return(nil)
       end
 
@@ -372,15 +303,55 @@ RSpec.describe CommitsHelper do
     end
   end
 
+  describe '#commit_pipeline_summary_data' do
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:user) { create(:user) }
+
+    let(:can_read_pipeline) { true }
+
+    subject { helper.commit_pipeline_summary_data(project, pipeline) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(user)
+      allow(helper).to receive(:can?).with(user, :read_pipeline, pipeline).and_return(can_read_pipeline)
+    end
+
+    it 'returns the pipeline summary data' do
+      is_expected.to eq(
+        full_path: project.full_path,
+        iid: pipeline.iid,
+        graphql_resource_etag: graphql_etag_pipeline_path(pipeline)
+      )
+    end
+
+    context 'when the pipeline is nil' do
+      let(:pipeline) { nil }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the pipeline has no iid' do
+      let(:pipeline) { build_stubbed(:ci_pipeline, project: project, iid: nil) }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the user cannot read the pipeline' do
+      let(:can_read_pipeline) { false }
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe "#commit_partial_cache_key" do
     subject(:cache_key) { helper.commit_partial_cache_key(commit, ref: ref, merge_request: merge_request, request: request) }
 
-    let(:commit) { create(:commit).present(current_user: user) }
+    let(:commit) { build(:commit).present(current_user: user) }
     let(:commit_status) { Gitlab::Ci::Status::Running.new(pipeline, user) }
-    let(:pipeline) { create(:ci_pipeline, :running) }
-    let(:user) { create(:user) }
+    let(:pipeline) { build_stubbed(:ci_pipeline, :running) }
+    let(:user) { build_stubbed(:user) }
     let(:ref) { "master" }
-    let(:merge_request) { create(:merge_request) }
+    let(:merge_request) { build_stubbed(:merge_request) }
     let(:request) { double(xhr?: true) }
     let(:current_path) { "test" }
 
@@ -465,7 +436,6 @@ RSpec.describe CommitsHelper do
   end
 
   describe '#path_to_browse_file_or_directory' do
-    let_it_be(:project) { create(:project, :repository) }
     let(:ref) { 'my-branch' }
 
     before do

@@ -38,6 +38,14 @@ RSpec.shared_examples 'cloneable and moveable for ee widget data' do
     work_item.reload.health_status
   end
 
+  def wi_decisions(work_item)
+    work_item.reload.decisions.map(&:title)
+  end
+
+  def decision_log_supported?
+    original_work_item.work_item_type.issue? || original_work_item.work_item_type.task?
+  end
+
   def work_item_status_present?
     work_item_widgets.include?(::WorkItems::Widgets::Status) &&
       original_work_item.current_status.present?
@@ -106,6 +114,14 @@ RSpec.shared_examples 'cloneable and moveable for ee widget data' do
     original_work_item.health_status
   end
 
+  let_it_be(:decisions, freeze: false) do
+    if decision_log_supported?
+      create_list(:work_item_decision, 2, work_item: original_work_item).map(&:title)
+    else
+      []
+    end
+  end
+
   let_it_be(:move, freeze: false) { WorkItems::DataSync::MoveService }
   let_it_be(:clone, freeze: false) { WorkItems::DataSync::CloneService }
 
@@ -114,10 +130,11 @@ RSpec.shared_examples 'cloneable and moveable for ee widget data' do
     [
       # for hierarchy widget, ensure that epic(through epic_issue) is being copied to the new work item
       { widget: :hierarchy,       assoc_name: :epic,                    eval_value: :wi_epic,                expected: epic,                    operations: [move, clone] },
-      { widget: :weight,          assoc_name: :weights_source,          eval_value: :wi_weights_source,      expected: weights_source,          operations: [move, clone] },
+      { widget: :weight,          assoc_name: :weights_source,          eval_value: :wi_weights_source,      expected: weights_source,          operations: [move] },
       { widget: :linked_items,    assoc_name: :linked_work_items,       eval_value: :wi_linked_items,        expected: related_items,           operations: [move] },
       { widget: :status,          assoc_name: :current_status,          eval_value: :wi_status,              expected: status,                  operations: [move, clone] },
       { widget: :health_status,   assoc_name: :health_status,           eval_value: :wi_health_status,       expected: health_status,           operations: [move, clone] },
+      { widget: :decision_log,    assoc_name: :decisions,               eval_value: :wi_decisions,           expected: decisions,               operations: [move, clone] },
       # these are non widget associations, but we can test these the same way
       { widget: :vulnerabilities, assoc_name: :related_vulnerabilities, eval_value: :wi_vulnerabilities,     expected: related_vulnerabilities, operations: [move] },
       {                           assoc_name: :pending_escalations,     eval_value: :wi_pending_escalations, expected: pending_escalations,     operations: [move] }

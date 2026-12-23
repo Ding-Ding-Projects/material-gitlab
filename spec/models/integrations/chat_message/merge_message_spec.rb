@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Integrations::ChatMessage::MergeMessage do
+RSpec.describe Integrations::ChatMessage::MergeMessage, feature_category: :integrations do
   subject { described_class.new(args) }
 
   let(:args) do
@@ -31,8 +31,66 @@ RSpec.describe Integrations::ChatMessage::MergeMessage do
 
   it_behaves_like Integrations::ChatMessage
 
+  RSpec.shared_examples 'a push-triggered approvals reset message' do
+    where(system_action: %w[approvals_reset_on_push code_owner_approvals_reset_on_push])
+
+    with_them do
+      before do
+        args[:object_attributes][:system] = true
+        args[:object_attributes][:system_action] = system_action
+      end
+
+      it 'attributes the approval reset to the push' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) reset approvals by pushing to merge request '\
+          '<http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+
+      it 'identifies the push and its author in the activity title' do
+        expect(subject.activity[:title]).to eq(
+          'Test User (test.user) reset approvals by pushing to this merge request'
+        )
+      end
+    end
+  end
+
+  context 'with HTML formatting' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:message) { described_class.new(args) }
+
+    let(:args) do
+      super().merge(
+        html: true,
+        user: { name: 'Example <reviewer> & tools', username: 'example_bot' },
+        project_name: 'Project_<example> & tools',
+        project_url: 'https://gitlab.example.com/group/project',
+        object_attributes: { iid: 42, title: title, state: 'opened' }
+      )
+    end
+
+    where(:title, :escaped_title) do
+      'Fix *options* & <toolbar>' | 'Fix *options* &amp; &lt;toolbar&gt;'
+      "Fix <toolbar>\nSecond line" | 'Fix &lt;toolbar&gt;'
+      '' | ''
+      "\nSecond line" | ''
+    end
+
+    with_them do
+      it 'escapes the first title line once and keeps bold markup inside the link' do
+        expect(message.summary).to eq(
+          'Example &lt;reviewer&gt; &amp; tools (example_bot) opened merge request ' \
+            '<a href="https://gitlab.example.com/group/project/-/merge_requests/42">' \
+            "!42 <b>#{escaped_title}</b></a> in " \
+            '<a href="https://gitlab.example.com/group/project">Project_&lt;example&gt; &amp; tools</a>'
+        )
+      end
+    end
+  end
+
   context 'without markdown' do
-    let(:color) { '#345' }
+    let(:color) { '#334455' }
 
     context 'open' do
       it 'returns a message regarding opening of merge requests' do
@@ -117,6 +175,15 @@ RSpec.describe Integrations::ChatMessage::MergeMessage do
         'in <http://somewhere.com|project_name>')
       expect(subject.attachments).to be_empty
     end
+
+    it 'keeps the original wording for an unrelated system action' do
+      args[:object_attributes].merge!(system: true, system_action: 'another_system_action')
+
+      expect(subject.pretext).to start_with('Test User (test.user) unapproved merge request ')
+      expect(subject.activity[:title]).to eq('Merge request unapproved by Test User (test.user)')
+    end
+
+    it_behaves_like 'a push-triggered approvals reset message'
   end
 
   context 'approval' do
@@ -142,6 +209,251 @@ RSpec.describe Integrations::ChatMessage::MergeMessage do
         'Test User (test.user) removed their approval from merge request <http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
         'in <http://somewhere.com|project_name>')
       expect(subject.attachments).to be_empty
+    end
+
+    it_behaves_like 'a push-triggered approvals reset message'
+  end
+
+  context 'when reviewers change' do
+    before do
+      args[:object_attributes][:action] = 'update'
+    end
+
+    context 'when a reviewer is requested' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [],
+            current: [{ name: 'Jane Doe', username: 'jane', state: 'unreviewed' }]
+          }
+        }
+      end
+
+      it { is_expected.to be_reviewers_changed }
+
+      it 'names the requested reviewer in the message' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) requested a review from Jane Doe (jane) of merge request '\
+          '<http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+    end
+
+    context 'when several reviewers are requested at once' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [],
+            current: [
+              { name: 'Jane Doe', username: 'jane', state: 'unreviewed' },
+              { name: 'John Roe', username: 'john', state: 'unreviewed' }
+            ]
+          }
+        }
+      end
+
+      it 'names every requested reviewer in the message' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) requested a review from Jane Doe (jane) and John Roe (john) of merge request '\
+          '<http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+    end
+
+    context 'when all reviewers are removed' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [{ name: 'Jane Doe', username: 'jane', state: 'unreviewed' }],
+            current: []
+          }
+        }
+      end
+
+      it { is_expected.to be_reviewers_changed }
+
+      it 'returns a message regarding the reviewers being removed' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) removed all reviewers from merge request <http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+    end
+
+    context 'when a reviewer is added alongside existing reviewers' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [{ name: 'Jane Doe', username: 'jane', state: 'unreviewed' }],
+            current: [
+              { name: 'Jane Doe', username: 'jane', state: 'unreviewed' },
+              { name: 'John Roe', username: 'john', state: 'unreviewed' }
+            ]
+          }
+        }
+      end
+
+      it 'names only the newly requested reviewer in the message' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) requested a review from John Roe (john) of merge request '\
+          '<http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+    end
+
+    context 'when a review is re-requested from an existing reviewer' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [
+              { name: 'Jane Doe', username: 'jane', state: 'reviewed', re_requested: false },
+              { name: 'John Roe', username: 'john', state: 'unreviewed', re_requested: false }
+            ],
+            current: [
+              { name: 'Jane Doe', username: 'jane', state: 'unreviewed', re_requested: true },
+              { name: 'John Roe', username: 'john', state: 'unreviewed', re_requested: false }
+            ]
+          }
+        }
+      end
+
+      it { is_expected.to be_reviewers_changed }
+
+      it 'names the re-requested reviewer in the message' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) requested a review from Jane Doe (jane) of merge request '\
+          '<http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+    end
+
+    context 'when only a reviewer state changes without a re-request' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [{ name: 'Jane Doe', username: 'jane', state: 'unreviewed', re_requested: false }],
+            current: [{ name: 'Jane Doe', username: 'jane', state: 'reviewed', re_requested: false }]
+          }
+        }
+      end
+
+      it { is_expected.not_to be_reviewers_changed }
+
+      it 'falls back to the merge request state' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) opened merge request <http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+    end
+
+    context 'when a single reviewer is removed while others remain' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [
+              { name: 'Jane Doe', username: 'jane', state: 'unreviewed' },
+              { name: 'John Roe', username: 'john', state: 'unreviewed' }
+            ],
+            current: [{ name: 'Jane Doe', username: 'jane', state: 'unreviewed' }]
+          }
+        }
+      end
+
+      it { is_expected.to be_reviewers_changed }
+
+      it 'names the removed reviewer in the message' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) removed John Roe (john) as reviewer from merge request '\
+          '<http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+    end
+
+    context 'when several reviewers are removed while others remain' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [
+              { name: 'Jane Doe', username: 'jane', state: 'unreviewed' },
+              { name: 'John Roe', username: 'john', state: 'unreviewed' },
+              { name: 'Amy Roe', username: 'amy', state: 'unreviewed' }
+            ],
+            current: [{ name: 'Jane Doe', username: 'jane', state: 'unreviewed' }]
+          }
+        }
+      end
+
+      it 'names every removed reviewer in the message' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) removed John Roe (john) and Amy Roe (amy) as reviewers from merge request '\
+          '<http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
+    end
+
+    context 'when the acting user adds themselves as reviewer' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [],
+            current: [{ name: 'Test User', username: 'test.user', state: 'reviewed', re_requested: false }]
+          }
+        }
+      end
+
+      it { is_expected.not_to be_reviewers_changed }
+    end
+
+    context 'when the acting user re-requests a review from themselves' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [{ name: 'Test User', username: 'test.user', state: 'reviewed', re_requested: false }],
+            current: [{ name: 'Test User', username: 'test.user', state: 'unreviewed', re_requested: true }]
+          }
+        }
+      end
+
+      it { is_expected.not_to be_reviewers_changed }
+    end
+
+    context 'when the acting user adds themselves together with another reviewer' do
+      before do
+        args[:changes] = {
+          reviewers: {
+            previous: [],
+            current: [
+              { name: 'Test User', username: 'test.user', state: 'unreviewed', re_requested: false },
+              { name: 'Jane Doe', username: 'jane', state: 'unreviewed', re_requested: false }
+            ]
+          }
+        }
+      end
+
+      it 'names only the other reviewer in the message' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) requested a review from Jane Doe (jane) of merge request '\
+          '<http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+      end
+    end
+
+    context 'when the update does not change reviewers' do
+      it { is_expected.not_to be_reviewers_changed }
+
+      it 'falls back to the merge request state' do
+        expect(subject.pretext).to eq(
+          'Test User (test.user) opened merge request <http://somewhere.com/-/merge_requests/100|!100 *Merge request title*> '\
+          'in <http://somewhere.com|project_name>')
+        expect(subject.attachments).to be_empty
+      end
     end
   end
 end

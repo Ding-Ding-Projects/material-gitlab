@@ -28,7 +28,7 @@ RSpec.describe 'Project > Settings > access tokens', :js, feature_category: :sys
   end
 
   context 'when user is not a project maintainer' do
-    before do
+    before_all do
       project.add_developer(user)
     end
 
@@ -37,7 +37,7 @@ RSpec.describe 'Project > Settings > access tokens', :js, feature_category: :sys
 
   describe 'token creation' do
     context 'when user is a project owner' do
-      before do
+      before_all do
         project.add_owner(user)
       end
 
@@ -68,7 +68,10 @@ RSpec.describe 'Project > Settings > access tokens', :js, feature_category: :sys
   end
 
   context 'when token creation is not allowed' do
-    it_behaves_like 'resource access tokens creation disallowed', 'Project access token creation is disabled in this group.'
+    let(:docs_path) { help_page_path('user/project/settings/project_access_tokens.md') }
+
+    it_behaves_like 'resource access tokens creation disallowed',
+      s_('AccessTokens|Project access token creation is disabled in this group')
 
     context 'with a project in a personal namespace' do
       let(:personal_project) { create(:project) }
@@ -81,7 +84,7 @@ RSpec.describe 'Project > Settings > access tokens', :js, feature_category: :sys
         visit project_settings_access_tokens_path(personal_project)
 
         click_button 'Add new token'
-        expect(page).to have_selector('#js-new-access-token-form')
+        expect(page).to have_css('#js-new-access-token-form')
       end
     end
   end
@@ -94,7 +97,7 @@ RSpec.describe 'Project > Settings > access tokens', :js, feature_category: :sys
     end
 
     context 'when user is owner of project' do
-      before do
+      before_all do
         project.add_owner(user)
       end
 

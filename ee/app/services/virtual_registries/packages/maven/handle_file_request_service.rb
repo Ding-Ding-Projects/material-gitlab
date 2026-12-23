@@ -71,15 +71,34 @@ module VirtualRegistries
           true
         end
 
+        # @note Remote entries win over local ones. Within each, all_upstreams' position order decides.
+        #   Zero-byte remote entries predate skip_empty_file and are skipped.
         def cache_entry
-          [
-            [VirtualRegistries::Packages::Maven::Cache::Remote::Entry.default, registry.upstreams],
-            [VirtualRegistries::Packages::Maven::Cache::Local::Entry.preload_package_file, registry.local_upstreams]
-          ].lazy.filter_map do |scope, upstreams|
-            scope.for_group(registry.group).for_upstream(upstreams).find_by_relative_path(relative_path)
-          end.first
+          remote, local = registry.all_upstreams.partition(&:remote?)
+
+          remote_cache_entries.values_at(*remote.map(&:id)).compact.reject { |entry| entry.size <= 0 }.first ||
+            local_cache_entries.values_at(*local.map(&:id)).compact.first
         end
         strong_memoize_attr :cache_entry
+
+        def remote_cache_entries
+          cache_entries_by_upstream(
+            VirtualRegistries::Packages::Maven::Cache::Remote::Entry.default, registry.upstreams
+          )
+        end
+        strong_memoize_attr :remote_cache_entries
+
+        def local_cache_entries
+          cache_entries_by_upstream(
+            VirtualRegistries::Packages::Maven::Cache::Local::Entry.preload_package_file, registry.local_upstreams
+          )
+        end
+        strong_memoize_attr :local_cache_entries
+
+        def cache_entries_by_upstream(scope, upstreams)
+          scope.for_group(registry.group).for_upstream(upstreams).for_relative_path(relative_path)
+            .index_by(&:upstream_id)
+        end
 
         def create_cache_entry
           return check_registry_upstreams_response unless upstream
@@ -150,7 +169,6 @@ module VirtualRegistries
           return ERRORS[:fips_unsupported_md5] if format == 'md5' && Gitlab::FIPS.enabled?
 
           if cache_entry
-            # cache entry found. Return the digest from it.
             download_digest(digest: file_digest(cache_entry, format))
           elsif upstream
             # upstream with the requested file found. Send the digest
@@ -184,7 +202,7 @@ module VirtualRegistries
           return false unless current_user # anonymous users can't access virtual registries
 
           Rails.cache.fetch(permissions_cache_key, expires_in: PERMISSIONS_CACHE_TTL) do
-            can?(current_user, :read_virtual_registry, registry)
+            Ability.allowed?(current_user, :read_virtual_registry, registry)
           end
         end
 
@@ -231,7 +249,8 @@ module VirtualRegistries
             file: cache_entry.file,
             content_type: cache_entry.content_type,
             file_sha1: cache_entry.file_sha1,
-            file_md5: cache_entry.file_md5
+            file_md5: cache_entry.file_md5,
+            upstream_last_modified_at: cache_entry.remote? ? cache_entry.upstream_last_modified_at : nil
           )
         end
 
@@ -247,7 +266,7 @@ module VirtualRegistries
           )
         end
 
-        def download_file_response(file:, content_type:, file_sha1: nil, file_md5: nil)
+        def download_file_response(file:, content_type:, file_sha1: nil, file_md5: nil, upstream_last_modified_at: nil)
           ServiceResponse.success(
             payload: {
               action: :download_file,
@@ -255,6 +274,7 @@ module VirtualRegistries
                 file:,
                 file_sha1:,
                 file_md5:,
+                upstream_last_modified_at:,
                 content_type:
               }.compact
             }
@@ -267,9 +287,14 @@ module VirtualRegistries
           ServiceResponse.success(
             payload: {
               action: :workhorse_upload_url,
-              action_params: { url: upstream.url_for(path), upstream: upstream }
+              action_params: { url: upstream.url_for(path), upstream: upstream, overwrite: overwrite?(upstream) }
             }
           )
+        end
+
+        # @note The refetch writes to the picked upstream's entry, which can differ from the one cache_entry found.
+        def overwrite?(upstream)
+          remote_cache_entries.key?(upstream.id)
         end
 
         def workhorse_send_url_response(upstream:)

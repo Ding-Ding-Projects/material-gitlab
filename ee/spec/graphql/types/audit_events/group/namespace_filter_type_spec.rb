@@ -9,4 +9,5 @@ RSpec.describe GitlabSchema.types['GroupAuditEventNamespaceFilter'], feature_cat
 
   specify { expect(described_class.graphql_name).to eq('GroupAuditEventNamespaceFilter') }
   specify { expect(described_class).to have_graphql_fields(fields) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_audit_event_streaming_destination) }
 end

@@ -46,6 +46,16 @@ export const SHARED_LAYER = [
 export const ENTRYPOINTS = ['pages', 'entrypoints'];
 
 /**
+ * Domain packages. Each one holds code that several features of one domain share, for example the
+ * vulnerability management features. The features import it, so it may only import the shared
+ * layer. Its name ends in `_domain`, so you can spot one from the folder tree alone.
+ *
+ * Enforced by the `domain-packages-import-shared-layer-only` rule. `config/dependency_cruiser.mjs`
+ * also checks that every `_domain` folder is in this list.
+ */
+export const DOMAIN_PACKAGES = ['geo_domain', 'vulnerability_management_domain'];
+
+/**
  * Matches either edition's asset root. Anchored, for use as the prefix of a dependency-cruiser
  * `path` / `pathNot` regular expression.
  */

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CDコンポーネント
 description: パイプライン用のバージョン管理された再利用可能CI/CDコンポーネント
 ---
@@ -184,7 +184,7 @@ CI/CDカタログコンポーネントを参照して、仕様に一致する最
 
 このアプローチは、コンポーネントのユーザーと作成者の両方に大きなメリットをもたらします。
 
-- ユーザーにとって、部分的なバージョンの使用は、メジャーリリースからの破壊的な変更のリスクを冒すことなく、マイナーまたはパッチの更新を自動的に受信するための優れた方法です。これにより、安定性を維持しながら、最新のバグ修正とセキュリティパッチによりパイプラインを常に最新の状態に保つことができます。
+- ユーザーにとって、部分的なバージョンの使用は、メジャーリリースによる破壊的変更を伴うリスクなしに、マイナーアップデートまたはパッチアップデートを自動的に受信するための優れた方法です。これにより、安定性を維持しながら、最新のバグ修正とセキュリティパッチによりパイプラインを常に最新の状態に保つことができます。
 - コンポーネントの作成者にとって、部分的なバージョンのサポートにより、既存のパイプラインをすぐに中断するリスクなしに、メジャーバージョンのリリースが可能です。部分的なバージョンを指定したユーザーは、互換性のある最新のマイナーまたはパッチバージョンを引き続き使用するため、自分のペースでパイプラインを更新する時間を得ることができます。
 
 使用方法:

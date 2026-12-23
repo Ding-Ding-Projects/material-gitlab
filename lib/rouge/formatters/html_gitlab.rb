@@ -12,6 +12,7 @@ module Rouge
       def initialize(options = {})
         @tag = options[:tag]
         @line_number = options[:line_number] || 1
+        @line_limit = options[:line_limit]
         @suppress_line_ids = options[:suppress_line_ids]
         @ellipsis_indexes = options[:ellipsis_indexes] || []
         @ellipsis_svg = options[:ellipsis_svg]
@@ -19,9 +20,13 @@ module Rouge
 
       def stream(tokens)
         is_first = true
+        line_count = 0
         token_lines(tokens) do |line|
           yield "\n" unless is_first
           is_first = false
+
+          # Tokens are lexed as they are read, so leaving here also stops the lexer.
+          break if line_count == @line_limit
 
           id = " id=\"LC#{@line_number}\"" unless @suppress_line_ids
           language_tag = @tag.presence || 'plaintext'
@@ -41,7 +46,32 @@ module Rouge
           yield %(</span>)
 
           @line_number += 1
+          line_count += 1
         end
+      end
+
+      protected
+
+      # Replaces a poor performing version from rouge
+      # https://codeberg.org/rouge-ruby/rouge/src/commit/67060fbbb7e9d279d85a105a767fac4dc6f30372/lib/rouge/formatter.rb#L92
+      def token_lines(tokens, &block)
+        return enum_for(:token_lines, tokens) unless block
+
+        line = []
+        tokens.each do |token, value|
+          segments = value.split("\n", -1)
+          final_segment = segments.pop
+
+          segments.each do |segment|
+            line << [token, segment] unless segment.empty?
+            yield line
+            line = []
+          end
+
+          line << [token, final_segment] if final_segment && !final_segment.empty?
+        end
+
+        yield line if line.any?
       end
 
       private
@@ -51,11 +81,17 @@ module Rouge
       end
 
       def replace_space_characters(text)
-        text.gsub(Gitlab::Unicode::SPACE_REGEXP, ' ')
+        return text if text.ascii_only?
+        return text unless Gitlab::Unicode::NON_ASCII_SPACE_REGEXP.match?(text)
+
+        text.tr(Gitlab::Unicode::NON_ASCII_SPACE_CHARACTERS, ' ')
       end
 
       def highlight_unicode_control_characters(text)
-        text.gsub(Gitlab::Unicode::BIDI_REGEXP) do |char|
+        return text if text.ascii_only?
+        return text unless Gitlab::Unicode::BIDI_CONTROL_REGEXP.match?(text)
+
+        text.gsub(Gitlab::Unicode::BIDI_CONTROL_REGEXP) do |char|
           %(<span class="unicode-bidi has-tooltip" data-toggle="tooltip" title="#{Gitlab::Unicode.bidi_warning}">#{char}</span>)
         end
       end

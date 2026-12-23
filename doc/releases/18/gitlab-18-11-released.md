@@ -52,7 +52,7 @@ We welcome your feedback in [issue 585626](https://gitlab.com/gitlab-org/gitlab/
 
 - Tier: Free, Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
-- Links: [Documentation](../../user/duo_agent_platform/agents/foundational_agents/data_analyst.md) | [Related epic](https://gitlab.com/groups/gitlab-org/-/work_items/20337)
+- Links: [Documentation](../../user/analytics/data_analyst.md) | [Related epic](https://gitlab.com/groups/gitlab-org/-/work_items/20337)
 
 {{< /details >}}
 
@@ -70,7 +70,7 @@ These insights can be visualized directly in the agent output and embedded direc
 
 - Tier: Free, Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../user/duo_agent_platform/agents/foundational_agents/ci_expert_agent.md) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/587460)
+- Links: [Documentation](../../topics/build_your_application/ci_expert_agent.md) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/587460)
 
 {{< /details >}}
 
@@ -200,7 +200,7 @@ After you configure inputs for MR pipelines, you can optionally modify those inp
 
 ### Default model for GitLab Duo Agentic Chat updated from Haiku 4.5 to Sonnet 4.6
 
-<!-- categories: Duo Agent Platform -->
+<!-- categories: Model Selection -->
 
 {{< details >}}
 
@@ -216,7 +216,7 @@ You can select an alternative model, including Haiku, using the [model selection
 
 ### Configure tools in custom flow definitions
 
-<!-- categories: Duo Agent Platform -->
+<!-- categories: Agent Tools -->
 
 {{< details >}}
 
@@ -230,7 +230,7 @@ You can now configure tool options and parameter values directly in your custom 
 
 ### Mistral AI now supported as a self-hosted model in GitLab Duo Agent Platform
 
-<!-- categories: Self-Hosted Models -->
+<!-- categories: Model Selection -->
 
 {{< details >}}
 
@@ -252,7 +252,7 @@ GitLab Duo Agent Platform now supports Mistral AI as an LLM platform for self-ho
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../subscriptions/gitlab_credits.md#view-the-gitlab-credits-dashboard) | [Related issue](https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/15910)
+- Links: [Documentation](../../subscriptions/gitlab_credits_dashboard.md#view-the-gitlab-credits-dashboard) | [Related issue](https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/15910)
 
 {{< /details >}}
 
@@ -266,7 +266,7 @@ The GitLab Credits dashboard in Customers Portal now supports historical month n
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../subscriptions/gitlab_credits.md#usage-control-status)
+- Links: [Documentation](../../subscriptions/gitlab_credits_dashboard.md#usage-control-status)
 
 {{< /details >}}
 
@@ -280,7 +280,7 @@ Administrators can now set a monthly usage cap for On-Demand Credits at the subs
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../subscriptions/gitlab_credits.md#usage-control-status)
+- Links: [Documentation](../../subscriptions/gitlab_credits_dashboard.md#usage-control-status)
 
 {{< /details >}}
 
@@ -404,7 +404,7 @@ This change resolves the [issue](https://gitlab.com/gitlab-org/gitlab/-/work_ite
 The [GitLab Query Language (GLQL)](../../user/glql/_index.md) now has access to three new data sources: projects, pipelines, and jobs.
 These new data sources are also available as embedded views, letting teams surface pipeline results, job statuses,
 and project overviews directly in wikis, issue and merge request descriptions, and repository Markdown files.
-GLQL also powers the [Data Analyst Agent](../../user/duo_agent_platform/agents/foundational_agents/data_analyst.md).
+GLQL also powers the [Data Analyst Agent](../../user/analytics/data_analyst.md).
 
 With these new types, the agent can inspect CI/CD job results, debug failures, and provide detailed overviews of pipeline execution,
 as well as provide an accurate overview of projects in a namespace.

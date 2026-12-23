@@ -116,10 +116,9 @@ RSpec.describe JwtController, feature_category: :system_access do
   end
 
   context 'authenticating against container registry' do
-    let_it_be(:project) { create(:project, :private, group: group) }
+    let_it_be(:project) { create(:project, :private, group: group, reporters: user) }
 
     before do
-      project.add_reporter(user)
       stub_container_registry_config(enabled: true, issuer: 'gitlab-issuer', key: 'spec/fixtures/x509_certificate_pk.key')
     end
 

@@ -169,7 +169,7 @@ RSpec.describe Import::GithubFailureEntity, feature_category: :importers do
       let(:source) { 'Gitlab::GithubImport::Importer::MilestonesImporter' }
       let(:title) { '1 release' }
       let(:provider_url) { 'https://github.com/example/repo/milestone/1' }
-      let(:github_identifiers) { { 'iid' => 1, 'title' => '1 release',  'object_type' => 'milestone' } }
+      let(:github_identifiers) { { 'iid' => 1, 'title' => '1 release', 'object_type' => 'milestone' } }
     end
   end
 

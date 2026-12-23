@@ -19,7 +19,7 @@ RSpec.describe 'Create a todo', feature_category: :team_planning do
   let(:mutation_response) { graphql_mutation_response(:todoCreate) }
 
   shared_examples 'creates a todo for the target' do
-    context 'the user is not allowed to create todo' do
+    context 'when the user is not allowed to create todo' do
       it_behaves_like 'a mutation that returns a top-level access error'
     end
 
@@ -51,7 +51,7 @@ RSpec.describe 'Create a todo', feature_category: :team_planning do
   end
 
   context 'when target is a merge request' do
-    let_it_be(:target) { create(:merge_request) }
+    let_it_be(:target) { create(:merge_request, :skip_diff_creation) }
 
     it_behaves_like 'creates a todo for the target'
   end

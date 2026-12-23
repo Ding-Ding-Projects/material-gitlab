@@ -17,21 +17,29 @@ RSpec.describe AccessTokensHelper, feature_category: :system_access do
     end
   end
 
+  describe '#show_project_access_token_upgrade_card?' do
+    it 'returns false by default' do
+      expect(helper.show_project_access_token_upgrade_card?(build_stubbed(:project))).to be(false)
+    end
+  end
+
   describe '#tokens_app_data' do
     let_it_be(:feed_token) { 'DUKu345VD73Py7zz3z89' }
     let_it_be(:incoming_email_token) { 'az4a2l5f8ssa0zvdfbhidbzlx' }
-    let_it_be(:static_object_token) { 'QHXwGHYioHTgxQnAcyZ-' }
     let_it_be(:feed_token_reset_path) { '/-/profile/reset_feed_token' }
     let_it_be(:incoming_email_token_reset_path) { '/-/profile/reset_incoming_email_token' }
     let_it_be(:static_object_token_reset_path) { '/-/profile/reset_static_object_token' }
     let_it_be(:user) do
-      build(
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- reset_static_object_token! only persists an encrypted token on a saved record
+      create(
         :user,
         feed_token: feed_token,
-        incoming_email_token: incoming_email_token,
-        static_object_token: static_object_token
-      )
+        incoming_email_token: incoming_email_token
+      ).tap(&:reset_static_object_token!)
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
     end
+
+    let_it_be(:static_object_token) { user.static_object_token }
 
     it 'returns expected json' do
       allow(Gitlab::CurrentSettings).to receive_messages(
@@ -120,34 +128,20 @@ RSpec.describe AccessTokensHelper, feature_category: :system_access do
         helper.personal_access_token_data(token, user).dig(:access_token, :granular_tokens_enforced)
       end
 
-      context 'when `granular_personal_access_tokens` feature flag is disabled' do
+      context 'when granular tokens are not enforced' do
         before do
-          stub_feature_flags(granular_personal_access_tokens: false)
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
         end
 
         it { is_expected.to eq('false') }
       end
 
-      context 'when `granular_personal_access_tokens` feature flag is enabled' do
+      context 'when granular tokens are enforced' do
         before do
-          stub_feature_flags(granular_personal_access_tokens: user)
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
         end
 
-        context 'when granular tokens are not enforced' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
-          end
-
-          it { is_expected.to eq('false') }
-        end
-
-        context 'when granular tokens are enforced' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
-          end
-
-          it { is_expected.to eq('true') }
-        end
+        it { is_expected.to eq('true') }
       end
     end
 
@@ -170,6 +164,76 @@ RSpec.describe AccessTokensHelper, feature_category: :system_access do
         end
 
         it { is_expected.to eq('false') }
+      end
+    end
+  end
+
+  describe '#impersonation_access_token_data' do
+    let(:user) { build_stubbed(:user, id: 4) }
+    let(:admin) { build_stubbed(:admin) }
+
+    before do
+      allow(helper).to receive_messages(
+        current_user: admin,
+        expires_at_field_data: { max_date: '2022-03-02', min_date: '2022-03-02' }
+      )
+    end
+
+    it 'returns data for the impersonation token UI in the admin area' do
+      expect(helper.impersonation_access_token_data(user)).to eq({
+        access_token: {
+          max_date: '2022-03-02',
+          min_date: '2022-03-02',
+          available_scopes: helper.filter_sort_scopes(
+            ::Gitlab::Auth.available_scopes_for(admin), [:doorkeeper, :scope_desc]
+          ).to_json,
+          create: '/api/v4/users/4/impersonation_tokens',
+          revoke: '/api/v4/users/4/impersonation_tokens',
+          rotate: '/api/v4/personal_access_tokens',
+          show: '/api/v4/users/4/impersonation_tokens'
+        }
+      })
+    end
+
+    describe 'available scopes' do
+      let(:dependency_proxy_enabled) { true }
+
+      subject(:scopes) do
+        Gitlab::Json::SafeParser.parse(helper.impersonation_access_token_data(user)[:access_token][:available_scopes])
+          .pluck('value')
+      end
+
+      before do
+        stub_config(dependency_proxy: { enabled: dependency_proxy_enabled })
+      end
+
+      it "offers the acting administrator's scopes" do
+        expect(scopes).to include(
+          'api', 'read_api', 'sudo', 'admin_mode', 'read_virtual_registry', 'write_virtual_registry'
+        )
+      end
+
+      context 'with dependency proxy disabled' do
+        let(:dependency_proxy_enabled) { false }
+
+        it 'does not offer the virtual registry scopes' do
+          expect(scopes).not_to include('read_virtual_registry', 'write_virtual_registry')
+        end
+      end
+    end
+
+    context 'when GitLab is served from a relative URL root' do
+      before do
+        stub_config_setting(relative_url_root: '/gitlab')
+      end
+
+      it 'prefixes the API paths with the relative URL root' do
+        expect(helper.impersonation_access_token_data(user)[:access_token]).to include(
+          create: '/gitlab/api/v4/users/4/impersonation_tokens',
+          revoke: '/gitlab/api/v4/users/4/impersonation_tokens',
+          rotate: '/gitlab/api/v4/personal_access_tokens',
+          show: '/gitlab/api/v4/users/4/impersonation_tokens'
+        )
       end
     end
   end

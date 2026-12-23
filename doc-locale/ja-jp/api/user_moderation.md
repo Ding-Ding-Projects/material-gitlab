@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ユーザーモデレーションAPI
 ---
 
@@ -26,7 +26,7 @@ title: ユーザーモデレーションAPI
 POST /users/:id/approve
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明        |
 |------------|---------|----------|--------------------|
@@ -71,7 +71,7 @@ curl --request POST \
 POST /users/:id/reject
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明        |
 |------------|---------|----------|--------------------|
@@ -116,7 +116,7 @@ curl --request POST \
 POST /users/:id/deactivate
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明        |
 |------------|---------|----------|--------------------|
@@ -149,7 +149,7 @@ curl --request POST \
 POST /users/:id/activate
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明        |
 |------------|---------|----------|--------------------|
@@ -179,7 +179,7 @@ curl --request POST \
 POST /users/:id/block
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明        |
 |------------|---------|----------|--------------------|
@@ -211,7 +211,7 @@ curl --request POST \
 POST /users/:id/unblock
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明        |
 |------------|---------|----------|--------------------|
@@ -241,7 +241,7 @@ curl --request POST \
 POST /users/:id/ban
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明        |
 |------------|---------|----------|--------------------|
@@ -271,7 +271,7 @@ curl --request POST \
 POST /users/:id/unban
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明        |
 |------------|---------|----------|--------------------|

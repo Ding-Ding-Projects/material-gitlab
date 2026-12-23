@@ -77,7 +77,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { full: true } }
 
       it 'returns all lines' do
-        lines = subject.diff_lines
+        lines = result.diff_lines
 
         expect(lines.size).to eq(total_lines)
 
@@ -95,7 +95,7 @@ RSpec.describe Blobs::UnfoldPresenter do
         let(:data) { "1\n2\n" }
 
         it 'disregards last line' do
-          lines = subject.diff_lines
+          lines = result.diff_lines
 
           expect(lines.size).to eq(2)
         end
@@ -106,7 +106,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 1, to: 10, offset: 10 } }
 
       it 'does not add top match line' do
-        line = subject.diff_lines.first
+        line = result.diff_lines.first
 
         expect(line.type).to be_nil
       end
@@ -117,7 +117,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { default_params }
 
       it 'adds top match line' do
-        line = subject.diff_lines.first
+        line = result.diff_lines.first
 
         expect(line.type).to eq('match')
         expect(line.old_pos).to eq(5)
@@ -125,7 +125,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       end
 
       it 'marks expanded lines' do
-        lines = subject.diff_lines
+        lines = result.diff_lines
 
         lines.each do |line|
           next if line.type == 'match'
@@ -138,7 +138,7 @@ RSpec.describe Blobs::UnfoldPresenter do
         let(:params) { default_params.merge(to: total_lines + 10, bottom: true) }
 
         it 'does not add bottom match line' do
-          line = subject.diff_lines.last
+          line = result.diff_lines.last
 
           expect(line.type).to be_nil
         end
@@ -148,7 +148,7 @@ RSpec.describe Blobs::UnfoldPresenter do
         let(:params) { default_params.merge(to: total_lines, bottom: true) }
 
         it 'does not add bottom match line' do
-          line = subject.diff_lines.last
+          line = result.diff_lines.last
 
           expect(line.type).to be_nil
           expect(line.old_pos).to be_nil
@@ -160,7 +160,7 @@ RSpec.describe Blobs::UnfoldPresenter do
         let(:params) { default_params.merge(to: total_lines - 3, bottom: true) }
 
         it 'adds bottom match line' do
-          line = subject.diff_lines.last
+          line = result.diff_lines.last
 
           expect(line.type).to eq('match')
           expect(line.old_pos).to eq(total_lines - 3 - params[:offset])
@@ -173,7 +173,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 1, to: 5, offset: 10, bottom: true } }
 
       it 'adds bottom match line' do
-        line = subject.diff_lines.last
+        line = result.diff_lines.last
 
         expect(line.type).to eq('match')
         expect(line.old_pos).to eq(-5)
@@ -185,7 +185,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 1, to: total_lines, offset: 10, bottom: true } }
 
       it 'does not add bottom match line' do
-        line = subject.diff_lines.last
+        line = result.diff_lines.last
 
         expect(line.type).to be_nil
       end
@@ -195,13 +195,13 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 10, to: -1, offset: 10, bottom: true } }
 
       it 'does not add bottom match line' do
-        line = subject.diff_lines.last
+        line = result.diff_lines.last
 
         expect(line.type).to be_nil
       end
 
       it 'last line is the latest blob line' do
-        line = subject.diff_lines.last
+        line = result.diff_lines.last
 
         expect(line.text).to eq(total_lines.to_s)
       end
@@ -211,7 +211,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 2, to: 5 } }
 
       it 'adds bottom match line' do
-        line = subject.diff_lines(with_positions_and_indent: true)[2]
+        line = result.diff_lines(with_positions_and_indent: true)[2]
 
         expect(line.old_pos).to eq(3)
         expect(line.new_pos).to eq(3)
@@ -222,7 +222,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 10, to: 20, offset: 10, bottom: true } }
 
       it 'adds old_pos and new_pos to lines' do
-        line = subject.diff_lines(with_positions_and_indent: true).first
+        line = result.diff_lines(with_positions_and_indent: true).first
 
         expect(line.type).to be_nil
         expect(line.old_pos).to eq(0)
@@ -230,7 +230,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       end
 
       it 'indents the line by 1 space by default' do
-        line = subject.diff_lines(with_positions_and_indent: true).first
+        line = result.diff_lines(with_positions_and_indent: true).first
 
         expect(line.rich_text[0, 2]).to eq(' <')
       end
@@ -242,9 +242,9 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 2, to: 3 } }
 
       it 'returns lines cropped by params' do
-        expect(subject.lines.size).to eq(2)
-        expect(subject.lines[0]).to include('LC2')
-        expect(subject.lines[1]).to include('LC3')
+        expect(result.lines.size).to eq(2)
+        expect(result.lines[0]).to include('LC2')
+        expect(result.lines[1]).to include('LC3')
       end
     end
 
@@ -252,7 +252,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 2 } }
 
       it 'returns an empty list' do
-        expect(subject.lines.size).to eq(0)
+        expect(result.lines.size).to eq(0)
       end
     end
 
@@ -260,10 +260,10 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { full: true } }
 
       it 'returns all lines' do
-        expect(subject.lines.size).to eq(3)
-        expect(subject.lines[0]).to include('LC1')
-        expect(subject.lines[1]).to include('LC2')
-        expect(subject.lines[2]).to include('LC3')
+        expect(result.lines.size).to eq(3)
+        expect(result.lines[0]).to include('LC1')
+        expect(result.lines[1]).to include('LC2')
+        expect(result.lines[2]).to include('LC3')
       end
     end
   end
@@ -273,7 +273,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 2, to: 3, bottom: true } }
 
       it 'returns empty string' do
-        expect(subject.match_line_text).to eq('')
+        expect(result.match_line_text).to eq('')
       end
     end
 
@@ -281,7 +281,7 @@ RSpec.describe Blobs::UnfoldPresenter do
       let(:params) { { since: 2, to: 3, bottom: false } }
 
       it 'returns match line string' do
-        expect(subject.match_line_text).to eq("@@ -2,1+2,1 @@")
+        expect(result.match_line_text).to eq("@@ -2,1+2,1 @@")
       end
     end
   end

@@ -20,7 +20,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
     }
   end
 
-  let(:request) { instance_double(ActionDispatch::Request, headers: headers) }
+  let(:request) { instance_double(ActionDispatch::Request, headers: headers, ip: '127.0.0.1') }
   let(:expected_options) do
     {
       user_agent: "user-agent",
@@ -49,7 +49,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
       let(:arguments) { {} }
 
       it 'raises error' do
-        expect { subject.ready?(**arguments) }
+        expect { mutation.ready?(**arguments) }
           .to raise_error(
             Gitlab::Graphql::Errors::ArgumentError,
             described_class::MUTUALLY_EXCLUSIVE_ARGUMENTS_ERROR
@@ -65,7 +65,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
   end
 
   describe '#resolve' do
-    subject do
+    subject(:resolve_mutation) do
       mutation.resolve(**input)
     end
 
@@ -85,7 +85,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
           end
 
           it 'raises error' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
       end
@@ -96,7 +96,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
         let(:resource_id) { "gid://gitlab/Note/#{resource.id}" }
 
         it 'raises error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
         end
       end
 
@@ -104,17 +104,26 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
         let(:resource_id) { "gid://gitlab/Issue/#{non_existing_record_id}" }
 
         it 'raises error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
       context 'when the action is called too many times' do
         it 'raises error' do
           expect(Gitlab::ApplicationRateLimiter).to(
-            receive(:throttled?).with(:ai_action, scope: [user]).and_return(true)
+            receive(:throttled?).with(:ai_action, scope: { user: user }).and_return(true)
           )
 
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, /too many times/)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, /too many times/)
+        end
+      end
+
+      context 'when the AI users per IP limit is exceeded' do
+        it 'raises error' do
+          expect(Ai::UsersPerIpLimit).to receive(:new).with(user: user, request: request)
+            .and_return(instance_double(Ai::UsersPerIpLimit, throttled?: true))
+
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, /too many times/)
         end
       end
 
@@ -126,7 +135,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
             .with(user, "read_#{resource.to_ability_name}", resource)
             .and_return(false)
 
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -155,8 +164,8 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
                   }))
             end
 
-            expect(subject[:errors]).to be_empty
-            expect(subject[:request_id]).to eq(request_id)
+            expect(resolve_mutation[:errors]).to be_empty
+            expect(resolve_mutation[:request_id]).to eq(request_id)
           end
         end
 
@@ -181,8 +190,8 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
                   }))
             end
 
-            expect(subject[:errors]).to be_empty
-            expect(subject[:request_id]).to eq(request_id)
+            expect(resolve_mutation[:errors]).to be_empty
+            expect(resolve_mutation[:request_id]).to eq(request_id)
           end
 
           context 'when Llm::ExecuteMethodService errors out' do
@@ -199,8 +208,8 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
                   .and_return(ServiceResponse.error(message: 'error'))
               end
 
-              expect(subject[:errors]).to eq(['error'])
-              expect(subject[:request_id]).to be_nil
+              expect(resolve_mutation[:errors]).to eq(['error'])
+              expect(resolve_mutation[:request_id]).to be_nil
             end
           end
 
@@ -223,8 +232,8 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
                     }))
               end
 
-              expect(subject[:errors]).to be_empty
-              expect(subject[:request_id]).to eq(request_id)
+              expect(resolve_mutation[:errors]).to be_empty
+              expect(resolve_mutation[:request_id]).to eq(request_id)
             end
           end
         end
@@ -363,7 +372,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
       it 'creates a thread' do
         resource.project.add_developer(user)
 
-        expect { subject }.to change { user.ai_conversation_threads.in_organization(current_organization).count }.by(1)
+        expect { resolve_mutation }.to change { user.ai_conversation_threads.count }.by(1)
       end
 
       context 'when it fails to create a thread' do
@@ -372,7 +381,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
         it 'returns error' do
           resource.project.add_developer(user)
 
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError,
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ArgumentError,
             "Failed to create a thread for unknown.")
         end
       end
@@ -403,7 +412,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
       it 'does not create a thread' do
         resource.project.add_developer(user)
 
-        expect { subject }.not_to change { user.ai_conversation_threads.in_organization(current_organization).count }
+        expect { resolve_mutation }.not_to change { user.ai_conversation_threads.count }
       end
 
       context 'when thread is not found' do
@@ -412,7 +421,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
         it 'returns error' do
           resource.project.add_developer(user)
 
-          expect { subject }.to raise_error(
+          expect { resolve_mutation }.to raise_error(
             Gitlab::Graphql::Errors::ArgumentError, "Thread not found. It may have expired."
           )
         end
@@ -543,7 +552,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
               }))
         end
 
-        result = subject
+        result = resolve_mutation
         expect(result[:errors]).to be_empty
         expect(result[:request_id]).to eq(request_id)
       end
@@ -567,7 +576,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
                 }))
           end
 
-          result = subject
+          result = resolve_mutation
           expect(result[:errors]).to be_empty
           expect(result[:request_id]).to eq(request_id)
         end
@@ -587,7 +596,7 @@ RSpec.describe Mutations::Ai::Action, feature_category: :ai_abstraction_layer do
               .and_return(ServiceResponse.error(message: 'error'))
           end
 
-          result = subject
+          result = resolve_mutation
           expect(result[:errors]).to eq(['error'])
           expect(result[:request_id]).to be_nil
         end

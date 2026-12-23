@@ -10,9 +10,9 @@ RSpec.describe CustomerRelations::IssueContact, feature_category: :team_planning
   let_it_be(:subgroup_project) { create(:project, group: subgroup) }
   let_it_be(:issue) { create(:issue, project: project) }
 
-  subject { issue_contact }
+  subject(:issue_contact_record) { issue_contact }
 
-  it { expect(subject).to be_valid }
+  it { expect(issue_contact_record).to be_valid }
 
   describe 'associations' do
     it { is_expected.to belong_to(:issue).required }
@@ -46,7 +46,7 @@ RSpec.describe CustomerRelations::IssueContact, feature_category: :team_planning
 
   describe 'validation' do
     it 'fails when the contact group is unrelated to the issue group' do
-      built = build(:issue_customer_relations_contact, issue: create(:issue), contact: create(:contact))
+      built = build(:issue_customer_relations_contact, issue: build_stubbed(:issue, project: project), contact: build_stubbed(:contact))
 
       expect(built).not_to be_valid
     end
@@ -103,18 +103,6 @@ RSpec.describe CustomerRelations::IssueContact, feature_category: :team_planning
 
     it 'destroys all issue_contacts for project' do
       expect { described_class.delete_for_project(project.id) }.to change { described_class.count }.by(-3)
-    end
-  end
-
-  describe '.delete_for_group' do
-    let(:project_for_root_group) { create(:project, group: group) }
-
-    it 'destroys all issue_contacts for projects in group and subgroups' do
-      create_list(:issue_customer_relations_contact, 2, :for_issue, issue: create(:issue, project: project))
-      create_list(:issue_customer_relations_contact, 2, :for_issue, issue: create(:issue, project: project_for_root_group))
-      create(:issue_customer_relations_contact)
-
-      expect { described_class.delete_for_group(group) }.to change { described_class.count }.by(-4)
     end
   end
 end

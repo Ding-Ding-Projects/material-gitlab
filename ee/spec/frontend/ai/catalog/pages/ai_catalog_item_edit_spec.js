@@ -76,7 +76,6 @@ const AGENT_CASE = {
     mcpServers: [],
     definition: '',
     itemType: 'AGENT',
-    public: true,
     visibility: VISIBILITY_LEVEL_PUBLIC,
   },
   submitValues: {
@@ -84,7 +83,7 @@ const AGENT_CASE = {
     description: mockAgent.description,
     systemPrompt: mockAgent.systemPrompt,
     userPrompt: mockAgent.userPrompt,
-    public: mockAgent.public,
+    visibility: mockAgent.visibility,
     itemType: mockAgent.itemType,
   },
   expectedMutationInput: {
@@ -92,7 +91,7 @@ const AGENT_CASE = {
     description: mockAgent.description,
     systemPrompt: mockAgent.systemPrompt,
     userPrompt: mockAgent.userPrompt,
-    public: mockAgent.public,
+    visibility: mockAgent.visibility,
     id: convertToGraphQLId(TYPENAME_AI_CATALOG_ITEM, 1),
   },
 };
@@ -128,20 +127,17 @@ const FLOW_CASE = {
     description: mockFlow.description,
     projectId: 'gid://gitlab/Project/1',
     definition: mockFlow.latestVersion.definition,
-    public: true,
     visibility: VISIBILITY_LEVEL_PUBLIC,
   },
   submitValues: {
     name: mockFlow.name,
     description: mockFlow.description,
-    public: true,
     definition: mockFlow.latestVersion.definition,
     visibility: VISIBILITY_LEVEL_PUBLIC,
   },
   expectedMutationInput: {
     name: mockFlow.name,
     description: mockFlow.description,
-    public: true,
     definition: mockFlow.latestVersion.definition,
     id: mockFlow.id,
     visibility: VISIBILITY_LEVEL_PUBLIC,
@@ -250,22 +246,30 @@ describe('AiCatalogItemEdit', () => {
     });
 
     describe('version update availability behaviour', () => {
-      it('shows warning when version update is available', async () => {
-        mount({ version: { isUpdateAvailable: true } });
-        await waitForPromises();
+      describe('when version update is available', () => {
+        beforeEach(async () => {
+          mount({ version: { isUpdateAvailable: true } });
+          await waitForPromises();
+        });
 
-        expect(findEditingLatestVersionWarning().exists()).toBe(true);
-        const warningText = findEditVersionWarningText();
-        testCase.versionWarningContains.forEach((text) => {
-          expect(warningText).toContain(text);
+        it('shows warning', () => {
+          expect(findEditingLatestVersionWarning().exists()).toBe(true);
+          const warningText = findEditVersionWarningText();
+          testCase.versionWarningContains.forEach((text) => {
+            expect(warningText).toContain(text);
+          });
         });
       });
 
-      it('does not show warning when item is at the latest version already', async () => {
-        mount({ version: { isUpdateAvailable: false } });
-        await waitForPromises();
+      describe('when item is at the latest version already', () => {
+        beforeEach(async () => {
+          mount({ version: { isUpdateAvailable: false } });
+          await waitForPromises();
+        });
 
-        expect(findEditingLatestVersionWarning().exists()).toBe(false);
+        it('does not show warning', () => {
+          expect(findEditingLatestVersionWarning().exists()).toBe(false);
+        });
       });
 
       it('hides the warning while submitting', async () => {
@@ -312,20 +316,24 @@ describe('AiCatalogItemEdit', () => {
       });
 
       describe('when request succeeds with version change', () => {
-        it('shows toast when version was updated', async () => {
+        beforeEach(async () => {
           submitForm();
           await waitForPromises();
+        });
 
+        it('shows toast that the version was updated', () => {
           expect(mockToast.show).toHaveBeenCalledWith(testCase.updatedToast);
         });
       });
 
       describe('when request succeeds with metadata change only', () => {
-        it('shows toast when metadata was updated', async () => {
+        beforeEach(async () => {
           getMutationHandler().mockResolvedValue(testCase.metadataOnlyMutation);
           submitForm();
           await waitForPromises();
+        });
 
+        it('shows toast that the metadata was updated', () => {
           expect(mockToast.show).toHaveBeenCalledWith(testCase.updatedToast);
         });
       });
@@ -337,7 +345,7 @@ describe('AiCatalogItemEdit', () => {
           await waitForPromises();
         });
 
-        it('does not show toast when nothing was updated', () => {
+        it('does not show toast', () => {
           expect(mockToast.show).not.toHaveBeenCalled();
         });
 
@@ -386,23 +394,31 @@ describe('AiCatalogItemEdit', () => {
     });
 
     describe('created hook - redirect behavior', () => {
-      it('redirects when adminAiCatalogItem is false', () => {
-        mount({
-          item: { ...testCase.item, userPermissions: { adminAiCatalogItem: false } },
+      describe('when adminAiCatalogItem is false', () => {
+        beforeEach(() => {
+          mount({
+            item: { ...testCase.item, userPermissions: { adminAiCatalogItem: false } },
+          });
         });
 
-        expect(mockRouter.push).toHaveBeenCalledWith({
-          name: testCase.showRoute,
-          params: { id: testCase.routeId },
+        it('redirects', () => {
+          expect(mockRouter.push).toHaveBeenCalledWith({
+            name: testCase.showRoute,
+            params: { id: testCase.routeId },
+          });
         });
       });
 
-      it('does not redirect when adminAiCatalogItem is true', () => {
-        mount({
-          item: { ...testCase.item, userPermissions: { adminAiCatalogItem: true } },
+      describe('when adminAiCatalogItem is true', () => {
+        beforeEach(() => {
+          mount({
+            item: { ...testCase.item, userPermissions: { adminAiCatalogItem: true } },
+          });
         });
 
-        expect(mockRouter.push).not.toHaveBeenCalled();
+        it('does not redirect', () => {
+          expect(mockRouter.push).not.toHaveBeenCalled();
+        });
       });
     });
   });
@@ -413,7 +429,6 @@ describe('AiCatalogItemEdit', () => {
     const thirdPartyFlowInput = {
       name: mockThirdPartyFlow.name,
       description: mockThirdPartyFlow.description,
-      public: true,
       definition: mockThirdPartyFlow.latestVersion.definition,
       visibility: VISIBILITY_LEVEL_PUBLIC,
     };

@@ -10,6 +10,7 @@ import { getSlotFunction } from '~/lib/utils/vue3compat/normalize_render';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
   member as baseRoleMember,
+  ldapMember,
   updateableCustomRoleMember,
   updateableMember,
 } from '../../../mock_data';
@@ -77,15 +78,20 @@ describe('Role details drawer', () => {
   describe('when the member has a custom role', () => {
     beforeEach(createWrapper);
 
-    it('shows "No description" when there is no role description', async () => {
-      // Create a member that's assigned to a non-existent custom role.
-      const member = { ...updateableMember, accessLevel: { memberRoleId: 999 } };
-      wrapper.setProps({ member });
-      await nextTick();
-      const noDescriptionSpan = wrapper.findByTestId('description-value').find('span');
+    describe('when there is no role description', () => {
+      beforeEach(async () => {
+        // Create a member that's assigned to a non-existent custom role.
+        const member = { ...updateableMember, accessLevel: { memberRoleId: 999 } };
+        wrapper.setProps({ member });
+        await nextTick();
+      });
 
-      expect(noDescriptionSpan.text()).toBe('No description');
-      expect(noDescriptionSpan.classes('gl-text-subtle')).toBe(true);
+      it('shows "No description"', () => {
+        const noDescriptionSpan = wrapper.findByTestId('description-value').find('span');
+
+        expect(noDescriptionSpan.text()).toBe('No description');
+        expect(noDescriptionSpan.classes('gl-text-subtle')).toBe(true);
+      });
     });
 
     it('shows the base role in the permissions section', () => {
@@ -117,6 +123,15 @@ describe('Role details drawer', () => {
   describe('when the user does not have access to custom roles data', () => {
     it('shows the custom role name', () => {
       const member = { ...updateableCustomRoleMember, customRoles: [], canUpdate: false };
+      createWrapper({ member });
+
+      expect(findRoleText().text()).toBe('custom role 1');
+    });
+  });
+
+  describe('when the member is an inherited LDAP member', () => {
+    it('shows the role of the member', () => {
+      const member = { ...ldapMember, isDirectMember: false, canUpdate: false };
       createWrapper({ member });
 
       expect(findRoleText().text()).toBe('custom role 1');

@@ -37,7 +37,7 @@ module EE
             if !show_issues_menu_items? ||
                 context.project.personal? ||
                 !context.project.licensed_feature_available?(:iterations) ||
-                !can?(context.current_user, :read_iteration, context.project)
+                !Ability.allowed?(context.current_user, :read_iteration, context.project)
               return ::Sidebars::NilMenuItem.new(item_id: :iterations)
             end
 
@@ -47,16 +47,16 @@ module EE
               super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::PlanMenu,
               active_routes: { controller: :iteration_cadences },
               item_id: :iterations,
-              description: _('Group issues into time-boxed cycles to plan and track sprints'),
+              description: _('Plan and track work in time-boxed sprints'),
               library_icon: 'iteration',
-              tier: :premium
+              tier: tier_for(:iterations)
             )
           end
 
           def requirements_menu_item
             if !show_issues_menu_items? ||
                 !context.project.licensed_feature_available?(:requirements) ||
-                !can?(context.current_user, :read_requirement, context.project)
+                !Ability.allowed?(context.current_user, :read_requirement, context.project)
               return ::Sidebars::NilMenuItem.new(item_id: :requirements)
             end
 
@@ -66,8 +66,9 @@ module EE
               super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::PlanMenu,
               active_routes: { path: 'requirements#index' },
               item_id: :requirements,
-              library_icon: 'requirements',
-              description: _('Set criteria to check your products against')
+              library_icon: 'work-item-requirement',
+              description: _('Set criteria to check your products against'),
+              tier: tier_for(:requirements)
             )
           end
 

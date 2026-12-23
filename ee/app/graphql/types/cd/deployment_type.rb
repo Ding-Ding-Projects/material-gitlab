@@ -4,6 +4,7 @@ module Types
   module Cd
     class DeploymentType < ::Types::BaseObject
       graphql_name 'CdDeployment'
+      feature_category :continuous_delivery
       description 'Continuous deployment deployment.'
 
       connection_type_class Types::CountableConnectionType

@@ -2,7 +2,6 @@
 
 module Ci
   class FinishedBuildChSyncEvent < Ci::ApplicationRecord
-    include EachBatch
     include PartitionedTable
 
     PARTITION_DURATION = 1.day

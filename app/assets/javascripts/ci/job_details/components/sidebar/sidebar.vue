@@ -11,7 +11,6 @@ import ExternalLinksBlock from './external_links_block.vue';
 import JobsContainer from './jobs_container.vue';
 import JobRetryForwardDeploymentModal from './job_retry_forward_deployment_modal.vue';
 import JobSidebarDetailsContainer from './sidebar_job_details_container.vue';
-import SidebarHeader from './sidebar_header.vue';
 import StagesDropdown from './stages_dropdown.vue';
 import TriggerBlock from './trigger_block.vue';
 
@@ -24,7 +23,6 @@ export default {
     JobsContainer,
     JobRetryForwardDeploymentModal,
     JobSidebarDetailsContainer,
-    SidebarHeader,
     StagesDropdown,
     TriggerBlock,
     ExternalLinksBlock,
@@ -35,8 +33,12 @@ export default {
       required: false,
       default: '',
     },
+    jobDescription: {
+      type: String,
+      required: false,
+      default: null,
+    },
   },
-  emits: ['update-variables'],
   computed: {
     ...mapGetters(['hasForwardDeploymentFailure']),
     ...mapState(['job', 'stages', 'jobs', 'selectedStage']),
@@ -59,6 +61,9 @@ export default {
     selectedStageData() {
       return this.stages.find((val) => val.name === this.selectedStage);
     },
+    selectedStageId() {
+      return this.selectedStageData?.id ?? null;
+    },
     shouldShowJobRetryForwardDeploymentModal() {
       return this.job.retry_path && this.hasForwardDeploymentFailure;
     },
@@ -69,76 +74,62 @@ export default {
       return this.job?.reports || [];
     },
   },
-  watch: {
-    job(value, oldValue) {
-      const hasNewStatus = value.status.text !== oldValue.status.text;
-      const isCurrentStage = value?.stage === this.selectedStage;
-
-      if (hasNewStatus && isCurrentStage) {
-        this.fetchJobsForStage(this.selectedStageData);
-      }
-    },
-  },
   methods: {
     ...mapActions(['fetchJobsForStage']),
   },
 };
 </script>
 <template>
-  <aside class="right-sidebar build-sidebar">
-    <div class="sidebar-container">
-      <div class="gl-p-4 gl-pt-0">
-        <sidebar-header
-          class="gl-py-4"
-          :rest-job="job"
-          :job-id="job.id"
-          @update-variables="$emit('update-variables')"
-        />
+  <div class="build-sidebar">
+    <job-sidebar-details-container :job-description="jobDescription" />
 
-        <job-sidebar-details-container class="gl-border-b gl-border-subtle gl-py-4" />
+    <artifacts-block
+      v-if="hasArtifact"
+      class="gl-detail-layout-sidebar-item"
+      :artifact="artifact"
+      :reports="reports"
+      :help-url="artifactHelpUrl"
+    />
 
-        <artifacts-block
-          v-if="hasArtifact"
-          class="gl-border-b gl-border-subtle gl-py-4"
-          :artifact="artifact"
-          :reports="reports"
-          :help-url="artifactHelpUrl"
-        />
+    <external-links-block
+      v-if="hasExternalLinks"
+      class="gl-detail-layout-sidebar-item"
+      :external-links="externalLinks"
+    />
 
-        <external-links-block
-          v-if="hasExternalLinks"
-          class="gl-border-b gl-border-subtle gl-py-4"
-          :external-links="externalLinks"
-        />
+    <trigger-block
+      v-if="hasTriggers"
+      class="gl-detail-layout-sidebar-item"
+      :trigger="job.trigger"
+    />
 
-        <trigger-block
-          v-if="hasTriggers"
-          class="gl-border-b gl-border-subtle gl-py-4"
-          :trigger="job.trigger"
-        />
+    <commit-block
+      class="gl-detail-layout-sidebar-item"
+      :commit="commit"
+      :merge-request="job.merge_request"
+    />
 
-        <commit-block
-          class="gl-border-b gl-border-subtle gl-py-4"
-          :commit="commit"
-          :merge-request="job.merge_request"
-        />
+    <stages-dropdown
+      v-if="job.pipeline"
+      class="gl-detail-layout-sidebar-item"
+      :pipeline="job.pipeline"
+      :selected-stage="selectedStage"
+      :stages="stages"
+      @request-sidebar-stage-dropdown="fetchJobsForStage"
+    />
 
-        <stages-dropdown
-          v-if="job.pipeline"
-          class="gl-border-b gl-border-subtle gl-py-4"
-          :pipeline="job.pipeline"
-          :selected-stage="selectedStage"
-          :stages="stages"
-          @request-sidebar-stage-dropdown="fetchJobsForStage"
-        />
+    <jobs-container
+      v-if="jobs.length"
+      :job-id="job.id"
+      :jobs="jobs"
+      :stage-id="selectedStageId"
+      @refetch-jobs="fetchJobsForStage(selectedStageData)"
+    />
 
-        <jobs-container v-if="jobs.length" :job-id="job.id" :jobs="jobs" />
-      </div>
-    </div>
     <job-retry-forward-deployment-modal
       v-if="shouldShowJobRetryForwardDeploymentModal"
       :modal-id="$options.forwardDeploymentFailureModalId"
       :href="job.retry_path"
     />
-  </aside>
+  </div>
 </template>

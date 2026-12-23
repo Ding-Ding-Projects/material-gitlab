@@ -47,17 +47,8 @@ module Gitlab
 
               next { body: "#{header}#{footer}", from: from } if from == to
 
-              # NOTE: We're just interested in counting the existing lines as LLM doesn't
-              #   seem to be able to reliably set this by itself.
-              #   Also, since we have two optional matching pairs so either `multiline_from` and `multiline_to` or
-              #   `inline_from` and `inline_to` would exist.
-              line_offset_below = from.lines.count - 1
-
-              # NOTE: Inline code suggestion needs to be wrapped in new lines to format it correctly.
-              comment = inline_to.nil? ? "\n#{multiline_to}" : "\n#{inline_to}\n"
-
               {
-                body: "#{header}```suggestion:-0+#{line_offset_below}#{comment}```#{footer}",
+                body: "#{header}#{suggestion_block(from, to)}#{footer}",
                 from: from
               }
             end
@@ -71,6 +62,15 @@ module Gitlab
           # rubocop:disable CodeReuse/ActiveRecord -- Not an activerecord object
           { body:  body_with_suggestions.pluck(:body).join, from: body_with_suggestions.first[:from] }
           # rubocop:enable CodeReuse/ActiveRecord
+        end
+
+        # The offset counts the existing lines being replaced, which the LLM cannot set
+        # reliably itself. An empty `to` stays empty so the suggestion deletes the lines.
+        def self.suggestion_block(from, to, span = from.lines.count)
+          line_offset_below = span - 1
+          to = "#{to}\n" unless to.empty? || to.end_with?("\n")
+
+          "```suggestion:-0+#{line_offset_below}\n#{to}```"
         end
       end
     end

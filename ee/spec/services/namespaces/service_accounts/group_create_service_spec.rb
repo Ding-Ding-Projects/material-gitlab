@@ -171,11 +171,7 @@ RSpec.describe Namespaces::ServiceAccounts::GroupCreateService, feature_category
             )
           end
 
-          context 'when gitlab_com_subscriptions saas feature is available' do
-            before do
-              stub_saas_features(gitlab_com_subscriptions: true)
-            end
-
+          context 'when gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
             it 'produces an error', :aggregate_failures do
               expect(result.status).to eq(:error)
               expect(result.message).to include('does not have permission')
@@ -192,12 +188,8 @@ RSpec.describe Namespaces::ServiceAccounts::GroupCreateService, feature_category
             let(:username_prefix) { "service_account_group_#{group.id}" }
           end
 
-          context 'when gitlab_com_subscriptions saas feature is available', :saas do
+          context 'when gitlab_com_subscriptions saas feature is available', :saas, :saas_gitlab_com_subscriptions do
             let_it_be(:group) { create(:group_with_plan, plan: :premium_plan, owners: current_user) }
-
-            before do
-              stub_saas_features(gitlab_com_subscriptions: true)
-            end
 
             it_behaves_like 'service account creation success' do
               let(:username_prefix) { "service_account_group_#{group.id}" }
@@ -216,13 +208,12 @@ RSpec.describe Namespaces::ServiceAccounts::GroupCreateService, feature_category
     end
   end
 
-  describe '#creation_allowed?', :saas, :enable_admin_mode do
+  describe '#creation_allowed?', :saas, :enable_admin_mode, :saas_gitlab_com_subscriptions do
     let_it_be(:current_user) { create(:admin) }
     let_it_be(:group_for_delegation) { create(:group) }
     let(:namespace_id) { group_for_delegation.id }
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       create(:gitlab_subscription, :ultimate, namespace: group_for_delegation)
     end
 
@@ -235,11 +226,7 @@ RSpec.describe Namespaces::ServiceAccounts::GroupCreateService, feature_category
     end
   end
 
-  context 'when SaaS', :saas do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  context 'when SaaS', :saas, :saas_gitlab_com_subscriptions do
     context 'when current user is an admin', :enable_admin_mode do
       let_it_be(:current_user) { create(:admin) }
 
@@ -363,6 +350,101 @@ RSpec.describe Namespaces::ServiceAccounts::GroupCreateService, feature_category
       end
     end
 
+    describe 'email confirmation' do
+      let_it_be(:current_user) { create(:user, owner_of: group) }
+      let_it_be(:subgroup) { create(:group, parent: group) }
+
+      let(:email) { 'service_account@test.com' }
+      let(:namespace_id) { subgroup.id }
+
+      subject(:service) do
+        described_class.new(current_user,
+          { organization_id: organization.id, namespace_id: namespace_id, email: email })
+      end
+
+      before do
+        stub_application_setting_enum('email_confirmation_setting', 'hard')
+        stub_ee_application_setting(allow_top_level_group_owners_to_create_service_accounts: true)
+        stub_licensed_features(domain_verification: true)
+      end
+
+      context 'when the root ancestor owns the email domain' do
+        before do
+          create(:pages_domain, project: create(:project, group: group), domain: 'test.com')
+        end
+
+        it 'creates the service account without requiring confirmation', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(true)
+        end
+
+        context 'when the service account belongs to the top-level group' do
+          let(:namespace_id) { group.id }
+
+          it 'creates the service account without requiring confirmation', :aggregate_failures do
+            response = service.execute
+
+            expect(response.status).to eq(:success)
+            expect(response.payload[:user].email).to eq(email)
+            expect(response.payload[:user].confirmed?).to be(true)
+          end
+        end
+
+        context 'when the current user is a subgroup owner with no root group membership' do
+          let_it_be(:current_user) { create(:user, owner_of: subgroup) }
+
+          it 'creates the service account without requiring confirmation', :aggregate_failures do
+            response = service.execute
+
+            expect(response.status).to eq(:success)
+            expect(response.payload[:user].email).to eq(email)
+            expect(response.payload[:user].confirmed?).to be(true)
+          end
+        end
+      end
+
+      context 'when the root ancestor owns the email domain but has not verified it' do
+        before do
+          create(:pages_domain, :unverified, project: create(:project, group: group), domain: 'test.com')
+        end
+
+        it 'requires confirmation of the email', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(false)
+        end
+      end
+
+      context 'when another top-level group owns the email domain' do
+        before do
+          create(:pages_domain, project: create(:project, group: create(:group)), domain: 'test.com')
+        end
+
+        it 'requires confirmation of the email', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(false)
+        end
+      end
+
+      context 'when no group owns the email domain' do
+        it 'requires confirmation of the email', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(false)
+        end
+      end
+    end
+
     context 'when current user is not a group owner' do
       let_it_be(:group_with_ultimate) { create(:group) }
       let_it_be(:current_user) { create(:user, maintainer_of: group_with_ultimate) }
@@ -376,6 +458,73 @@ RSpec.describe Namespaces::ServiceAccounts::GroupCreateService, feature_category
       it 'produces an error', :aggregate_failures do
         expect(result.status).to eq(:error)
         expect(result.message).to include('does not have permission')
+      end
+    end
+  end
+
+  describe 'audit events' do
+    before do
+      allow(License).to receive(:current).and_return(create(:license, plan: License::ULTIMATE_PLAN))
+      # Service account creation triggers multiple audit events through the EE prepend chain
+      allow(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(name: 'user_created')).and_call_original
+      allow(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(name: 'email_created'))
+      allow(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(name: 'email_confirmation_sent'))
+    end
+
+    context 'for group-level service account', :enable_admin_mode do
+      let_it_be(:current_user) { create(:admin) }
+
+      it 'logs a service_account_created audit event' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(
+          name: 'service_account_created'
+        )).and_call_original
+
+        service.execute
+      end
+
+      it 'sets scope to the group' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(
+          name: 'service_account_created'
+        )) do |args|
+          expect(args[:scope]).to eq(group)
+          expect(args[:target_details]).to eq(args[:target].username)
+        end
+
+        service.execute
+      end
+    end
+
+    context 'when using skip_owner_check path', :enable_admin_mode do
+      let_it_be(:current_user) { create(:user, maintainer_of: group) }
+
+      let(:params) do
+        { organization_id: organization.id, namespace_id: namespace_id, skip_owner_check: true,
+          composite_identity_enforced: true }
+      end
+
+      subject(:service) { described_class.new(current_user, params) }
+
+      it 'still logs a service_account_created audit event' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(
+          name: 'service_account_created',
+          scope: group
+        )).and_call_original
+
+        result = service.execute
+
+        expect(result.status).to eq(:success)
+      end
+    end
+
+    context 'when creation fails' do
+      let_it_be(:current_user) { create(:user) }
+
+      it 'does not log a service_account_created audit event' do
+        expect(::Gitlab::Audit::Auditor).not_to receive(:audit).with(hash_including(
+          name: 'service_account_created'
+        ))
+
+        service.execute
       end
     end
   end

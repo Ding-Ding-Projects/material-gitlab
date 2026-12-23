@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'SaaS registration from an invite', :with_current_organization, :js, :saas_registration, :sidekiq_inline, feature_category: :onboarding do
-  it 'registers the user and sends them to the group page' do
+  it 'registers the user and sends them to the group page', :capture_snowplow_events do
     group = create(:group, name: 'Test Group')
 
     registers_from_invite(group: group)
@@ -16,6 +16,8 @@ RSpec.describe 'SaaS registration from an invite', :with_current_organization, :
 
     expect_to_be_on_page_for(group)
     ensure_onboarding_is_finished
+
+    expect_snowplow_tracking_journey('invite_registration')
   end
 
   it 'registers the user with identity verification and sends them to the group page' do
@@ -76,6 +78,26 @@ RSpec.describe 'SaaS registration from an invite', :with_current_organization, :
 
       expect_to_be_on_page_for(group)
       ensure_onboarding_is_finished
+    end
+  end
+
+  context 'with user cap concerns' do
+    it 'accepts the invite but redirects to the dashboard pending Owner approval', :aggregate_failures do
+      group = create(
+        :group_with_plan,
+        plan: :ultimate_plan,
+        namespace_settings: create(:namespace_settings, seat_control: :user_cap, new_user_signups_cap: 1)
+      )
+
+      registers_from_invite(group: group) { group.add_owner(create(:user)) }
+
+      expect_to_see_welcome_form_for_invites
+
+      fill_in_welcome_form
+      click_on 'Get started!'
+
+      expect(page).to have_current_path(dashboard_projects_path, ignore_query: true)
+      expect(page).to have_content('Your invitation has been accepted. Your access is pending approval from an owner.')
     end
   end
 

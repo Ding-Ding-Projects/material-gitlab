@@ -26,6 +26,6 @@ RSpec.describe 'Projects settings > Admin sets repository size limit', :js, feat
     visit edit_project_path(project)
 
     expect(page).to have_field 'Project ID', with: project.id
-    expect(page).not_to have_field 'Repository size limit (MiB)'
+    expect(page).to have_no_field 'Repository size limit (MiB)'
   end
 end

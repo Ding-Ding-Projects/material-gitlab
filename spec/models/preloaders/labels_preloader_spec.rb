@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Preloaders::LabelsPreloader do
+RSpec.describe Preloaders::LabelsPreloader, feature_category: :team_planning do
   let_it_be(:user) { create(:user) }
 
   shared_examples 'an efficient database query' do

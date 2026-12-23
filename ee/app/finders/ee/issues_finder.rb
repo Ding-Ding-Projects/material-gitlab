@@ -18,11 +18,6 @@ module EE
       def array_params
         @array_params ||= super.merge({ custom_field: {} })
       end
-
-      override :negatable_params
-      def negatable_params
-        @negatable_params ||= super + [:iteration_title, :weight]
-      end
     end
 
     override :filter_items

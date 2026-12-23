@@ -387,7 +387,7 @@ With an application this simple, it can be hard to see the benefits of the secon
 approach. But we already have some benefits:
 
 - We can test `Repository` creation logic separate from `Project` creation logic. Code
-  no longer violates law of demeter (`Repository` class doesn't need to know
+  no longer violates the Law of Demeter (`Repository` class doesn't need to know
   `project.name`).
 - Clarity of invocation order.
 - Open to change: if we decide there are some scenarios where we do not want a
@@ -520,6 +520,91 @@ Use [memoization](../utilities.md#strongmemoize) in case the result will not cha
 
 This applies to any logic that queries the database, calls services, or invokes I18n helpers such as `_()`.
 
+The same applies to a class that writes into another class or module when it loads,
+for example through a class-level setter.
+The value is missing until the writing class is autoloaded, which happens at different times
+in development (lazy loading) and production (eager loading), and reloading in development can discard it.
+Pass the value to an instance instead.
+
+```ruby
+# bad - Renderer.format is nil until something references Report
+module Renderer
+  class << self
+    attr_accessor :format
+  end
+end
+
+class Report
+  Renderer.format = :json
+
+  def render(data)
+    Renderer.render(data)
+  end
+end
+
+# good - Report builds the renderer with the value it needs
+class Renderer
+  def initialize(format)
+    @format = format
+  end
+end
+
+class Report
+  def render(data)
+    Renderer.new(:json).render(data)
+  end
+end
+```
+
+### Set instance variables in `initialize` or in a memoized reader
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/639255) in GitLab 19.6.
+
+{{< /history >}}
+
+In a plain Ruby object (a service, a finder, a class under `lib/`),
+set an instance variable in `initialize`.
+If the value is expensive or depends on other state, compute it in a reader method
+and memoize it with `strong_memoize_attr`.
+
+Do not set an instance variable in one method and read it in another.
+When callers run the methods in a different order, the variable is `nil`,
+and the `NoMethodError` appears far from its cause.
+
+This rule does not apply to controllers and views, where a `before_action`
+sets instance variables that actions and templates read.
+
+```ruby
+# bad - `render` raises NoMethodError if it runs before `prepare`
+class Report
+  def prepare
+    @renderer = Renderer.new(format)
+  end
+
+  def render(data)
+    @renderer.render(data)
+  end
+end
+
+# good
+class Report
+  include Gitlab::Utils::StrongMemoize
+
+  def render(data)
+    renderer.render(data)
+  end
+
+  private
+
+  def renderer
+    Renderer.new(format)
+  end
+  strong_memoize_attr :renderer
+end
+```
+
 ## Styles we have no opinion on
 
 If a RuboCop rule is proposed and we choose not to add it, we should document that decision in this guide so it is more discoverable and link the relevant discussion as a reference.
@@ -544,10 +629,9 @@ to enforce [type safety](https://en.wikipedia.org/wiki/Type_safety).
 
 Some of these options are supported as part of the Ruby syntax and do not require the use of specific type safety tools like [Sorbet](https://sorbet.org/) or [RBS](https://github.com/ruby/rbs). However, we might consider these tools in the future as well.
 
-For now, we can use [YARD annotations](../code_comments.md#class-and-method-documentation) to define types.
-IDEs such as RubyMine provide support for YARD when showing type-based inspection errors.
-
-For more information, see [Type safety](https://gitlab.com/gitlab-org/gitlab/-/tree/master/ee/lib/remote_development#type-safety) in the `remote_development` domain README.
+Some code keeps YARD annotations to define types for RubyMine type checks.
+For the list, see [class and method documentation](../code_comments.md#class-and-method-documentation).
+For an example, see [Type safety](https://gitlab.com/gitlab-org/gitlab/-/tree/master/ee/lib/remote_development#type-safety) in the `remote_development` domain README.
 
 ### Functional patterns
 

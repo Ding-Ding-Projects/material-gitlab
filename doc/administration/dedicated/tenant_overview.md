@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Switchboard
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Check instance health and find maintenance windows for your GitLab Dedicated instance in Switchboard.
 title: GitLab Dedicated instance details
 ---
@@ -30,6 +30,9 @@ The page displays:
 - Backup AWS region
 - Tenant AWS account ID
 - Hosted runners (if configured)
+
+You can also use the [Switchboard customer API](customer_api.md) to get your instance
+status and maintenance windows, or update the configuration you set in Switchboard.
 
 ## Maintenance
 
@@ -118,38 +121,23 @@ displays **No data yet** instead of the list of services.
 > [credit request process](https://handbook.gitlab.com/handbook/engineering/infrastructure-platforms/service-level-agreement/#credit-request-process)
 > in the SLA for GitLab Dedicated.
 
-## Switchboard customer API
+## Notifications
 
-You can retrieve your instance's SLA status programmatically with the Switchboard API.
-The API is available to Switchboard users with tenant administrator access,
-and returns data only for the instances you have access to.
+You can view a history of all notifications sent about your GitLab Dedicated instance,
+including maintenance, emergency maintenance, incident, and configuration-change notifications.
+Each notification includes a title and the date and time it was sent.
 
-The API has a single endpoint that returns the same instance health data the Switchboard
-**Health** page displays:
+Prerequisites:
 
-- The overall status of your instance.
-- The availability status of each covered experience.
-- A `data_as_of` timestamp that indicates when the data was last refreshed.
+- You must have the Admin or Read only role in Switchboard.
 
-You authenticate through Switchboard using an interactive browser sign-in.
-You can refresh the access token programmatically for up to 30 days without signing in again,
-after which you must sign in through the browser again.
-
-> [!note]
-> API responses are point-in-time snapshots. The API does not return historical or aggregated
-> availability data, and is not intended for alerting. The API does not determine compliance
-> with the SLA or your eligibility for service credits.
-
-### Access the API reference
-
-The API reference, including an authentication walkthrough and a glossary of status values, is
-available only to authenticated Switchboard users.
-
-To access the API reference:
+To view your notifications:
 
 1. Sign in to [Switchboard](https://console.gitlab-dedicated.com/).
-1. In the sidebar, select **Help**.
-1. Select **API documentation**.
+1. In the left sidebar, select **Notifications**.
+
+Select a notification title to view its details.
+To filter notifications by title, enter text in the search box above the notification list.
 
 ## Related topics
 

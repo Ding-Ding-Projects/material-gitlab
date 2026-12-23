@@ -7,7 +7,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesTool, feature_category: :mcp_serv
   let_it_be(:group, freeze: false) { create(:group) }
 
   let(:params) { { group_id: group.full_path } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     group.add_developer(user)
@@ -91,7 +91,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesTool, feature_category: :mcp_serv
 
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to eq(
-          "Group not found, or you do not have access to it."
+          "Group not found or inaccessible"
         )
       end
     end

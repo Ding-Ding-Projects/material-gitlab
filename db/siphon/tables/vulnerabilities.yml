@@ -8,9 +8,24 @@ ignored_columns:
 replication_targets:
   - name: clickhouse_main
     target: siphon_vulnerabilities
+    consistency_checks:
+      - identifier: vulnerabilities
+        columns:
+          - author_id
+          - finding_id
+          - id
+          - project_id
+          - report_type
+          - severity
+          - state
+          - title
+          - updated_at
     dedup_by:
       - id
     reconcile:
       column: traversal_path
       expression_key_columns:
         - project_id
+  - name: gcs_parquet_consumer
+    dedup_by:
+      - id

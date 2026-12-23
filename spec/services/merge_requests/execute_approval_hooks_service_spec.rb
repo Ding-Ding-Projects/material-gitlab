@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::ExecuteApprovalHooksService, feature_category: :code_review_workflow do
   let(:user) { create(:user) }
-  let(:merge_request) { create(:merge_request) }
+  let(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let(:project) { merge_request.project }
 
   subject(:service) { described_class.new(project: project, current_user: user) }

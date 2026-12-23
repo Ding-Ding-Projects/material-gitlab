@@ -44,7 +44,7 @@ describe('DeleteSelfHostedModelDisclosureItem', () => {
       createComponent();
     });
 
-    it('opens the delete modal when the disclosure button is clicked', async () => {
+    it('opens the delete modal on click', async () => {
       await findDisclosureDeleteButton().trigger('click');
 
       const showModalEmitted = createWrapper(wrapper.vm.$root).emitted(BV_SHOW_MODAL);
@@ -70,7 +70,7 @@ describe('DeleteSelfHostedModelDisclosureItem', () => {
       createComponent({ model: modelWithFeatureSettings });
     });
 
-    it('opens the cannot delete modal when the disclosure button is clicked', async () => {
+    it('opens the cannot delete modal on click', async () => {
       await findDisclosureDeleteButton().trigger('click');
 
       const showModalEmitted = createWrapper(wrapper.vm.$root).emitted(BV_SHOW_MODAL);

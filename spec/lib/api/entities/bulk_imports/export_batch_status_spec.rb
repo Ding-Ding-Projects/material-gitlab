@@ -7,10 +7,10 @@ RSpec.describe API::Entities::BulkImports::ExportBatchStatus, feature_category: 
 
   let(:entity) { described_class.new(batch, request: double) }
 
-  subject { entity.as_json }
+  subject(:json) { entity.as_json }
 
   it 'has the correct attributes' do
-    expect(subject).to eq(
+    expect(json).to eq(
       status: batch.status,
       batch_number: batch.batch_number,
       objects_count: batch.objects_count,

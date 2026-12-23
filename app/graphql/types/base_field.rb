@@ -11,12 +11,16 @@ module Types
     DEFAULT_COMPLEXITY = 1
 
     attr_reader :doc_reference, :scopes
-    attr_accessor :skip_type_authorization
+    attr_accessor :skip_type_authorization, :if_unauthorized
 
     def initialize(**kwargs, &block)
       @requires_argument = kwargs.delete(:requires_argument)
       @calls_gitaly = kwargs.delete(:calls_gitaly)
       @doc_reference = kwargs.delete(:see)
+      @feature_category = kwargs.delete(:feature_category)&.to_s
+      # Value GitlabSchema#unauthorized_field returns instead of nulling the field when
+      # authorization fails, so a non-nullable field does not null its parent object.
+      @if_unauthorized = kwargs.delete(:if_unauthorized)
 
       given_complexity = kwargs[:complexity] || kwargs[:resolver_class].try(:complexity)
       @constant_complexity = given_complexity.is_a?(Integer) && given_complexity > 0
@@ -28,7 +32,7 @@ module Types
       after_connection_extensions = kwargs.delete(:late_extensions) || []
       multi_directives = Array.wrap(kwargs.delete(:directives))
 
-      super(**kwargs, &block)
+      super
 
       multi_directives.each do |dir_hash|
         dir_hash.each do |(dir_class, options)|
@@ -41,7 +45,7 @@ module Types
       extension ::Gitlab::Graphql::Present::FieldExtension
       extension ::Gitlab::Graphql::Authorize::FieldExtension
 
-      after_connection_extensions.each { extension _1 } if after_connection_extensions.any?
+      after_connection_extensions.each { |ext| extension ext } if after_connection_extensions.any?
     end
 
     def may_call_gitaly?
@@ -79,7 +83,7 @@ module Types
         arguments = query.arguments_for(lookahead.ast_nodes.first, self)
 
         if arguments.respond_to?(:keyword_arguments)
-          defined_complexity.call(query.context, arguments.keyword_arguments, child_complexity)
+          defined_complexity.call(query.context, arguments.keyword_arguments, child_complexity, lookahead)
         else
           child_complexity
         end
@@ -104,6 +108,12 @@ module Types
       @constant_complexity
     end
 
+    # @return [String, nil] the first category declared on the field, its resolver or mutation,
+    #   or the type or interface that owns it
+    def feature_category
+      @feature_category || @resolver_class.try(:feature_category) || owner.try(:feature_category)
+    end
+
     private
 
     def field_authorized?(object, args, ctx)
@@ -121,12 +131,68 @@ module Types
     end
 
     def granular_token_authorized?(object, args, ctx)
-      return true if granular_scope_authorization.empty?
       # Mutations enforce their directives in BaseMutation#authorized?, where
       # the unwrapped input arguments are available (`args` here is `{ input: ... }`).
       return true if @resolver_class && @resolver_class <= GraphQL::Schema::Mutation
 
-      granular_scope_authorization.ok?(object, ctx, arguments: args)
+      authorization = granular_scope_authorization.empty? ? parent_authorizes_check(ctx) : granular_scope_authorization
+      return true unless authorization
+
+      authorization.ok?(object, ctx, arguments: args)
+    end
+
+    # A field without its own directive that returns a type declared with
+    # `parent_authorizes:` checks the type's permissions on the boundary of its parent,
+    # found through the directives of the concrete parent type.
+    def parent_authorizes_check(ctx)
+      return unless subject_to_granular_authorization?(ctx[:access_token])
+
+      permissions = parent_authorizes_permissions(ctx)
+      return unless permissions
+
+      parent_type = ctx[:current_object].class
+      @parent_authorizes_checks ||= Concurrent::Map.new
+      check = @parent_authorizes_checks.fetch_or_store(parent_type) do
+        parent_directives = granular_directives_of(parent_type)
+        next false if parent_directives.empty? || parent_directives.any? { |d| d.arguments[:skip_reason].present? }
+
+        ::Gitlab::Graphql::Authz::GranularScopeAuthorization.new(parent_directives, permissions: permissions)
+      end
+
+      check || nil
+    end
+
+    def parent_authorizes_permissions(ctx)
+      return @parent_authorizes_permissions if defined?(@parent_authorizes_permissions)
+
+      returned_type = type.unwrap
+      returned_type = returned_type.node_type if relay_wrapper_type?(returned_type)
+      candidates = returned_type.kind.abstract? ? ctx.schema.possible_types(returned_type) : [returned_type]
+      declared = candidates.map { |candidate| declared_parent_permissions(candidate) }
+
+      # Validation reports this field when the possible types of an interface or union declare
+      # different permissions, because nothing is checked then.
+      @parent_authorizes_permissions = (declared.first if declared.first && declared.uniq.one?)
+    end
+
+    def subject_to_granular_authorization?(token)
+      token.respond_to?(:granular?) && token.subject_to_granular_authorization?
+    end
+
+    def relay_wrapper_type?(type)
+      type.is_a?(Class) &&
+        (type < GraphQL::Types::Relay::ConnectionBehaviors || type < GraphQL::Types::Relay::EdgeBehaviors)
+    end
+
+    def declared_parent_permissions(type)
+      skip = granular_directives_of(type).find { |d| d.arguments[:skip_reason].present? }
+      skip&.arguments&.[](:parent_authorizes).presence&.sort
+    end
+
+    def granular_directives_of(type)
+      return [] unless type.respond_to?(:directives)
+
+      type.directives.select { |d| d.is_a?(::Directives::Authz::GranularScope) }
     end
 
     # Historically our resolvers have used declarative permission checks only
@@ -151,7 +217,9 @@ module Types
     end
 
     def field_complexity(resolver_class, current)
-      return current if current.present? && current > 0
+      # `complexity: 0` marks a field as free, for pure accessors over data the parent
+      # already loaded.
+      return current if current.present? && current >= 0
 
       if resolver_class
         field_resolver_complexity
@@ -166,13 +234,14 @@ module Types
       # arguments are available for computing complexity.  For resolvers we use
       # proc because we set complexity depending on arguments and number of
       # items which can be loaded.
-      proc do |ctx, args, child_complexity|
+      proc do |ctx, args, child_complexity, lookahead|
         # Resolvers may add extra complexity depending on used arguments
-        complexity = child_complexity + resolver&.try(
+        complexity = child_complexity + resolver.try(
           :resolver_complexity, args, child_complexity: child_complexity
         ).to_i
+        complexity += resolver.try(:selection_complexity, args, lookahead).to_i
         complexity += 1 if calls_gitaly?
-        ext_conn = resolver&.try(:calculate_ext_conn_complexity)
+        ext_conn = resolver.try(:calculate_ext_conn_complexity)
         complexity += complexity * connection_complexity_multiplier(ctx, args, calculate_ext_conn_complexity: ext_conn)
 
         complexity.to_i

@@ -22,47 +22,83 @@ describe('CiItemPresenter', () => {
       expect(link.attributes('href')).toBe(MOCK_PIPELINE.path);
     });
 
-    it('renders a span when no URL is available', () => {
-      const wrapper = createWrapper({ __typename: 'CiJob', name: 'test' });
+    describe('when no URL is available', () => {
+      let wrapper;
 
-      expect(wrapper.findComponent(GlLink).exists()).toBe(false);
-      expect(wrapper.text()).toContain('test');
+      beforeEach(() => {
+        wrapper = createWrapper({ __typename: 'CiJob', name: 'test' });
+      });
+
+      it('renders a span', () => {
+        expect(wrapper.findComponent(GlLink).exists()).toBe(false);
+        expect(wrapper.text()).toContain('test');
+      });
     });
   });
 
   describe('label', () => {
-    it('shows id and name when both are present', () => {
-      const wrapper = createWrapper(MOCK_JOB);
+    describe('when both id and name are present', () => {
+      let wrapper;
 
-      expect(wrapper.text()).toContain(`#${MOCK_JOB.id}: ${MOCK_JOB.name}`);
+      beforeEach(() => {
+        wrapper = createWrapper(MOCK_JOB);
+      });
+
+      it('shows id and name', () => {
+        expect(wrapper.text()).toContain(`#${MOCK_JOB.id}: ${MOCK_JOB.name}`);
+      });
     });
 
-    it('shows only name when id is missing', () => {
-      const wrapper = createWrapper({ __typename: 'CiJob', name: 'test', webPath: '/test' });
+    describe('when id is missing', () => {
+      let wrapper;
 
-      expect(wrapper.text()).toBe('test');
+      beforeEach(() => {
+        wrapper = createWrapper({ __typename: 'CiJob', name: 'test', webPath: '/test' });
+      });
+
+      it('shows only name', () => {
+        expect(wrapper.text()).toBe('test');
+      });
     });
 
-    it('shows only id when name is missing', () => {
-      const wrapper = createWrapper({ __typename: 'CiJob', id: 123, webPath: '/test' });
+    describe('when name is missing', () => {
+      let wrapper;
 
-      expect(wrapper.text()).toBe('#123');
+      beforeEach(() => {
+        wrapper = createWrapper({ __typename: 'CiJob', id: 123, webPath: '/test' });
+      });
+
+      it('shows only id', () => {
+        expect(wrapper.text()).toBe('#123');
+      });
     });
   });
 
   describe('status icon', () => {
-    it('renders CiIcon when status is present', () => {
-      const wrapper = createWrapper(MOCK_JOB);
-      const ciIcon = wrapper.findComponent(CiIcon);
+    describe('when status is present', () => {
+      let ciIcon;
 
-      expect(ciIcon.exists()).toBe(true);
-      expect(ciIcon.props('status')).toEqual({ icon: 'status_failed', text: 'Failed' });
+      beforeEach(() => {
+        const wrapper = createWrapper(MOCK_JOB);
+        ciIcon = wrapper.findComponent(CiIcon);
+      });
+
+      it('renders CiIcon', () => {
+        expect(ciIcon.exists()).toBe(true);
+        expect(ciIcon.props('status')).toEqual({ icon: 'status_failed', text: 'Failed' });
+      });
     });
 
-    it('does not render CiIcon when status is absent', () => {
-      const wrapper = createWrapper({ __typename: 'CiJob', name: 'test', webPath: '/test' });
+    describe('when status is absent', () => {
+      let wrapper;
 
-      expect(wrapper.findComponent(CiIcon).exists()).toBe(false);
+      beforeEach(() => {
+        wrapper = createWrapper({ __typename: 'CiJob', name: 'test', webPath: '/test' });
+      });
+
+      it('does not render CiIcon', () => {
+        expect(wrapper.findComponent(CiIcon).exists()).toBe(false);
+      });
     });
   });
 });

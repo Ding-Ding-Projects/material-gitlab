@@ -17,7 +17,7 @@ FactoryBot.define do
 
     transient do
       file_fixture do
-        # rubocop:disable Layout/LineLength
+        # rubocop:disable Layout/LineLength -- Fixture path cannot be wrapped
         'spec/fixtures/packages/rpm/repodata/364c77dd49e8f814d56e621d0b3306c4fd0696dcad506f527329b818eb0f5db3-repomd.xml'
         # rubocop:enable Layout/LineLength
       end

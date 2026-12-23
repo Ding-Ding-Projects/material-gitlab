@@ -66,16 +66,26 @@ describe('DastProfilesDrawer', () => {
     expect(findDrawerHeader().text()).toContain('Scanner profile library');
   });
 
-  it('should render new scan button when profiles exists', async () => {
-    createComponent({ profiles: scannerProfiles });
-    await waitForPromises();
-    expect(findNewScanButton().exists()).toBe(true);
+  describe('when profiles exists', () => {
+    beforeEach(async () => {
+      createComponent({ profiles: scannerProfiles });
+      await waitForPromises();
+    });
+
+    it('should render new scan button', () => {
+      expect(findNewScanButton().exists()).toBe(true);
+    });
   });
 
-  it('should hide new scan button when no profiles exists', async () => {
-    createComponent();
-    await waitForPromises();
-    expect(findNewScanButton().exists()).toBe(false);
+  describe('when no profiles exists', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
+    });
+
+    it('should hide new scan button', () => {
+      expect(findNewScanButton().exists()).toBe(false);
+    });
   });
 
   describe('new profile form', () => {
@@ -92,23 +102,32 @@ describe('DastProfilesDrawer', () => {
       expect(findNewScanButton().exists()).toBe(false);
     });
 
-    it('should close form when cancelled', async () => {
-      createComponent({ profiles: scannerProfiles });
-      await waitForPromises();
+    describe('when cancelled', () => {
+      beforeEach(async () => {
+        createComponent({ profiles: scannerProfiles });
+        await waitForPromises();
 
-      await openEditForm();
+        await openEditForm();
 
-      findCancelButton().vm.$emit('click');
-      await waitForPromises();
+        findCancelButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted()['close-drawer']).toHaveLength(1);
+      it('should close form', () => {
+        expect(wrapper.emitted('close-drawer')).toHaveLength(1);
+      });
     });
   });
 
   describe('loading state', () => {
-    it('should show loaders when loading is in progress', () => {
-      createComponent({ isLoading: true });
-      expect(findSkeletonLoader().exists()).toBe(true);
+    describe('when loading is in progress', () => {
+      beforeEach(() => {
+        createComponent({ isLoading: true });
+      });
+
+      it('should show loaders', () => {
+        expect(findSkeletonLoader().exists()).toBe(true);
+      });
     });
   });
 
@@ -206,7 +225,7 @@ describe('DastProfilesDrawer', () => {
       await waitForPromises();
 
       expect(resetHistoryMock).toHaveBeenCalledTimes(1);
-      expect(wrapper.emitted()['close-drawer']).toHaveLength(1);
+      expect(wrapper.emitted('close-drawer')).toHaveLength(1);
     });
 
     it('should discard changes from warning modal', async () => {
@@ -229,7 +248,7 @@ describe('DastProfilesDrawer', () => {
       expect(findModal().exists()).toBe(false);
       expect(goBackMock).toHaveBeenCalledTimes(1);
       expect(setCachedPayloadMock).toHaveBeenCalledTimes(1);
-      expect(wrapper.emitted()['close-drawer']).toHaveLength(2);
+      expect(wrapper.emitted('close-drawer')).toHaveLength(2);
     });
   });
 });

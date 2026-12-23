@@ -1,9 +1,22 @@
 ---
 stage: Data Access
 group: Database Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Upgrading operating systems for PostgreSQL
 ---
+
+Upgrade the operating system that runs PostgreSQL without corrupting database indexes.
+
+## Geo sites with externally managed databases
+
+If your Geo sites use an externally managed database, such as Amazon RDS or
+Google Cloud SQL, the procedures on this page do
+not apply as written. They use Linux package commands that do not control an
+external database.
+
+Coordinate the operating system change with the procedure offered by your
+database provider. The locale data and index requirements described on this page
+still apply to the database, regardless of which service manages it.
 
 ## When to check locale compatibility
 
@@ -17,6 +30,10 @@ operating systems, leading to index corruption. Check for locale compatibility w
 To check for locale compatibility, see
 [Check OS locale data compatibility](../geo/replication/troubleshooting/common.md#check-os-locale-data-compatibility).
 
+Nodes that run no local PostgreSQL, such as nodes running only Puma, Sidekiq, or
+Gitaly, are not affected by locale data changes. You can upgrade their operating
+systems independently of the PostgreSQL nodes.
+
 > [!warning]
 > [Geo](../geo/_index.md) cannot be used to migrate a PostgreSQL database from one operating system to another. If you attempt to do so, the secondary site may appear to be 100% replicated when in fact some data is not replicated, leading to data loss. This is because Geo depends on PostgreSQL streaming replication, which suffers from the limitations described in this document. Also see [Geo Troubleshooting - Check OS locale data compatibility](../geo/replication/troubleshooting/common.md#check-os-locale-data-compatibility).
 
@@ -29,7 +46,7 @@ migrate using one of the following options, roughly in order of complexity:
 - Recommended. [Rebuild all indexes](#rebuild-all-indexes).
 - [Rebuild only affected indexes](#rebuild-only-affected-indexes).
 
-Be sure to backup before attempting any migration, and validate the migration process in a
+Be sure to back up before attempting any migration, and validate the migration process in a
 production-like environment. If the length of downtime might be a problem, then consider timing
 different approaches with a copy of production data in a production-like environment.
 
@@ -53,7 +70,7 @@ Backup and restore recreates the entire database, including the indexes.
    gitlab-ctl start postgresql
    ```
 
-1. Backup the PostgreSQL database with `pg_dump` or the
+1. Back up the PostgreSQL database with `pg_dump` or the
    [GitLab backup tool, with all data types except `db` excluded](../backup_restore/backup_gitlab.md#excluding-specific-data-from-the-backup)
    (so only the database is backed up).
 1. In all PostgreSQL nodes, upgrade the OS.
@@ -82,7 +99,7 @@ Disadvantages:
    gitlab-ctl start postgresql
    ```
 
-1. In the primary site, backup the PostgreSQL database with `pg_dump` or the
+1. In the primary site, back up the PostgreSQL database with `pg_dump` or the
    [GitLab backup tool, with all data types except `db` excluded](../backup_restore/backup_gitlab.md#excluding-specific-data-from-the-backup)
    (so only the database is backed up).
 1. In all PostgreSQL nodes of all sites, upgrade the OS.
@@ -255,19 +272,29 @@ To see what version of `glibc` is used, run `ldd --version`.
 
 The following table shows the `glibc` versions shipped for different operating systems:
 
-| Operating system    | `glibc` version |
-|---------------------|-----------------|
-| CentOS 7            | 2.17            |
-| RedHat Enterprise 8 | 2.28            |
-| RedHat Enterprise 9 | 2.34            |
-| Ubuntu 18.04        | 2.27            |
-| Ubuntu 20.04        | 2.31            |
-| Ubuntu 22.04        | 2.35            |
-| Ubuntu 24.04        | 2.39            |
+| Operating system                                                     | `glibc` version |
+|----------------------------------------------------------------------|-----------------|
+| AlmaLinux 8, Oracle Linux 8, and Red Hat Enterprise Linux 8          | 2.28            |
+| AlmaLinux 9, Oracle Linux 9, and Red Hat Enterprise Linux 9          | 2.34            |
+| AlmaLinux 10, Oracle Linux 10, and Red Hat Enterprise Linux 10       | 2.39            |
+| Amazon Linux 2                                                       | 2.26            |
+| Amazon Linux 2023                                                    | 2.34            |
+| CentOS 7                                                             | 2.17            |
+| Debian 10                                                            | 2.28            |
+| Debian 11                                                            | 2.31            |
+| Debian 12                                                            | 2.36            |
+| Debian 13                                                            | 2.41            |
+| openSUSE Leap 15.5 and SUSE Linux Enterprise Server 15 SP5           | 2.31            |
+| openSUSE Leap 15.6 and SUSE Linux Enterprise Server 15 SP6 and SP7   | 2.38            |
+| Ubuntu 18.04                                                         | 2.27            |
+| Ubuntu 20.04                                                         | 2.31            |
+| Ubuntu 22.04                                                         | 2.35            |
+| Ubuntu 24.04                                                         | 2.39            |
+| Ubuntu 26.04                                                         | 2.43            |
 
-For example, suppose you are upgrading from CentOS 7 to RedHat
-Enterprise 8. In this case, using PostgreSQL on this upgraded operating
-system requires using one of the two mentioned approaches, because `glibc`
+For example, suppose you are upgrading from CentOS 7 to Red Hat Enterprise Linux 8.
+In this case, using PostgreSQL on this upgraded operating
+system requires using one of the migration options listed earlier, because `glibc`
 is upgraded from 2.17 to 2.28. Failing to handle the collation changes
 properly causes significant failures in GitLab, such as runners not
 picking jobs with tags.
@@ -275,8 +302,8 @@ picking jobs with tags.
 On the other hand, if PostgreSQL has already been running on `glibc` 2.28
 or higher with no issues, your indexes should continue to work without
 further action. For example, if you have been running PostgreSQL on
-RedHat Enterprise 8 (`glibc` 2.28) for a while, and want to upgrade
-to RedHat Enterprise 9 (`glibc` 2.34), there should be no collations-related issues.
+Red Hat Enterprise Linux 8 (`glibc` 2.28) for a while, and want to upgrade
+to Red Hat Enterprise Linux 9 (`glibc` 2.34), there should be no collations-related issues.
 
 ### Verifying `glibc` collation versions
 
@@ -346,7 +373,7 @@ reads against a replica with different locale data.
 
 The upgrade procedures documented previously are not set in stone. With Geo there are potentially more options,
 because there exists redundant infrastructure. You could consider modifications to suit your use-case,
-but be sure to weigh it against the added complexity. Here are some examples:
+but be sure to weigh them against the added complexity. Here are some examples:
 
 To reserve a secondary site as a warm standby in case of disaster during the OS upgrade of the
 primary site and the other secondary site:

@@ -12,7 +12,8 @@ module SystemNotes
     def change_incident_severity
       severity = noteable.severity
 
-      if severity_label = IssuableSeverity::SEVERITY_LABELS[severity.to_sym]
+      severity_label = IssuableSeverity::SEVERITY_LABELS[severity.to_sym]
+      if severity_label
         body = "changed the severity to **#{severity_label}**"
 
         create_note(NoteSummary.new(noteable, project, author, body, action: 'severity'))

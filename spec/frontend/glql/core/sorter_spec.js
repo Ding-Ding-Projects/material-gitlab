@@ -85,19 +85,76 @@ describe('sorterFor', () => {
 
   it('sorts status by category', () => {
     const items = [
-      { status: { category: 'triage' } },
-      { status: { category: 'done' } },
-      { status: { category: 'to_do' } },
-      { status: { category: 'triage' } },
-      { status: { category: 'in_progress' } },
+      { status: { category: 'triage', name: 'Triage' } },
+      { status: { category: 'done', name: 'Done' } },
+      { status: { category: 'to_do', name: 'To do' } },
+      { status: { category: 'triage', name: 'Triage' } },
+      { status: { category: 'in_progress', name: 'In progress' } },
     ];
 
     expect(items.sort(sorterFor('status'))).toEqual([
-      { status: { category: 'triage' } },
-      { status: { category: 'triage' } },
-      { status: { category: 'to_do' } },
-      { status: { category: 'in_progress' } },
-      { status: { category: 'done' } },
+      { status: { category: 'triage', name: 'Triage' } },
+      { status: { category: 'triage', name: 'Triage' } },
+      { status: { category: 'to_do', name: 'To do' } },
+      { status: { category: 'in_progress', name: 'In progress' } },
+      { status: { category: 'done', name: 'Done' } },
+    ]);
+  });
+
+  it('sorts statuses with the same category alphabetically by name', () => {
+    const items = [
+      { status: { category: 'in_progress', name: 'In review' } },
+      { status: { category: 'in_progress', name: 'In dev' } },
+    ];
+
+    expect(items.sort(sorterFor('status'))).toEqual([
+      { status: { category: 'in_progress', name: 'In dev' } },
+      { status: { category: 'in_progress', name: 'In review' } },
+    ]);
+
+    expect(items.sort(sorterFor('status', false))).toEqual([
+      { status: { category: 'in_progress', name: 'In review' } },
+      { status: { category: 'in_progress', name: 'In dev' } },
+    ]);
+  });
+
+  it('sorts statuses with the same category case-insensitively by name', () => {
+    const items = [
+      { status: { category: 'in_progress', name: 'In review' } },
+      { status: { category: 'in_progress', name: 'in dev' } },
+    ];
+
+    expect(items.sort(sorterFor('status'))).toEqual([
+      { status: { category: 'in_progress', name: 'in dev' } },
+      { status: { category: 'in_progress', name: 'In review' } },
+    ]);
+
+    expect(items.sort(sorterFor('status', false))).toEqual([
+      { status: { category: 'in_progress', name: 'In review' } },
+      { status: { category: 'in_progress', name: 'in dev' } },
+    ]);
+  });
+
+  it('sorts scalar string statuses alphabetically', () => {
+    const items = [
+      { status: 'SUCCESS' },
+      { status: 'FAILED' },
+      { status: 'running' },
+      { status: 'CANCELED' },
+    ];
+
+    expect(items.sort(sorterFor('status'))).toEqual([
+      { status: 'CANCELED' },
+      { status: 'FAILED' },
+      { status: 'running' },
+      { status: 'SUCCESS' },
+    ]);
+
+    expect(items.sort(sorterFor('status', false))).toEqual([
+      { status: 'SUCCESS' },
+      { status: 'running' },
+      { status: 'FAILED' },
+      { status: 'CANCELED' },
     ]);
   });
 
@@ -119,17 +176,19 @@ describe('sorterFor', () => {
   });
 
   it.each`
-    __typename                | field         | sortField
-    ${'Epic'}                 | ${'epic'}     | ${'title'}
-    ${'Label'}                | ${'label'}    | ${'title'}
-    ${'Project'}              | ${'project'}  | ${'nameWithNamespace'}
-    ${'UserCore'}             | ${'author'}   | ${'username'}
-    ${'MergeRequestAuthor'}   | ${'author'}   | ${'username'}
-    ${'MergeRequestReviewer'} | ${'reviewer'} | ${'username'}
-    ${'MergeRequestAssignee'} | ${'assignee'} | ${'username'}
-    ${'Pipeline'}             | ${'pipeline'} | ${'name'}
-    ${'CiJob'}                | ${'job'}      | ${'name'}
-    ${'CiStage'}              | ${'stage'}    | ${'name'}
+    __typename                     | field         | sortField
+    ${'Epic'}                      | ${'epic'}     | ${'title'}
+    ${'Label'}                     | ${'label'}    | ${'title'}
+    ${'Project'}                   | ${'project'}  | ${'nameWithNamespace'}
+    ${'Group'}                     | ${'group'}    | ${'fullName'}
+    ${'UserCore'}                  | ${'author'}   | ${'username'}
+    ${'MergeRequestAuthor'}        | ${'author'}   | ${'username'}
+    ${'MergeRequestReviewer'}      | ${'reviewer'} | ${'username'}
+    ${'MergeRequestAssignee'}      | ${'assignee'} | ${'username'}
+    ${'Pipeline'}                  | ${'pipeline'} | ${'name'}
+    ${'CiJob'}                     | ${'job'}      | ${'name'}
+    ${'CiStage'}                   | ${'stage'}    | ${'name'}
+    ${'DuoWorkflowsModelMetadata'} | ${'model'}    | ${'name'}
   `('sorts by $sortField for $__typename', ({ __typename, field, sortField }) => {
     const items = [
       { [field]: { __typename, [sortField]: 'foo' } },
@@ -147,6 +206,49 @@ describe('sorterFor', () => {
       { [field]: { __typename, [sortField]: 'foo' } },
       { [field]: { __typename, [sortField]: 'baz' } },
       { [field]: { __typename, [sortField]: 'bar' } },
+    ]);
+  });
+
+  it('sorts environments by the label the cell shows, so a shared name sorts by project', () => {
+    const environment = (name, path) => ({
+      environment: { __typename: 'Environment', name, path },
+    });
+    const items = [
+      environment('production', '/gitlab-org/gitlab/-/environments/1'),
+      environment('staging', '/gitlab-org/charts/-/environments/2'),
+      environment('production', '/gitlab-org/charts/-/environments/3'),
+      environment('production', null),
+    ];
+
+    expect(items.toSorted(sorterFor('environment'))).toEqual([
+      environment('production', null),
+      environment('production', '/gitlab-org/charts/-/environments/3'),
+      environment('production', '/gitlab-org/gitlab/-/environments/1'),
+      environment('staging', '/gitlab-org/charts/-/environments/2'),
+    ]);
+
+    expect(items.toSorted(sorterFor('environment', false))).toEqual([
+      environment('staging', '/gitlab-org/charts/-/environments/2'),
+      environment('production', '/gitlab-org/gitlab/-/environments/1'),
+      environment('production', '/gitlab-org/charts/-/environments/3'),
+      environment('production', null),
+    ]);
+  });
+
+  it('sorts typed objects with an empty sort field to the end, like nulls', () => {
+    const model = (name) => ({ __typename: 'DuoWorkflowsModelMetadata', name });
+    const items = [{ model: model('foo') }, { model: model(null) }, { model: model('bar') }];
+
+    expect(items.sort(sorterFor('model'))).toEqual([
+      { model: model('bar') },
+      { model: model('foo') },
+      { model: model(null) },
+    ]);
+
+    expect(items.sort(sorterFor('model', false))).toEqual([
+      { model: model('foo') },
+      { model: model('bar') },
+      { model: model(null) },
     ]);
   });
 
@@ -213,6 +315,41 @@ describe('sorterFor', () => {
       { labels: { nodes: [] } },
     ]);
   });
+
+  it('sorts strings in locale order, regardless of accents and case', () => {
+    const items = [
+      { title: 'Zebra' },
+      { title: 'Évaluation' },
+      { title: 'apple' },
+      { title: 'Ñoño' },
+      { title: 'über' },
+      { title: 'Mango' },
+    ];
+
+    expect(items.sort(sorterFor('title'))).toEqual([
+      { title: 'apple' },
+      { title: 'Évaluation' },
+      { title: 'Mango' },
+      { title: 'Ñoño' },
+      { title: 'über' },
+      { title: 'Zebra' },
+    ]);
+
+    expect(items.sort(sorterFor('title', false))).toEqual([
+      { title: 'Zebra' },
+      { title: 'über' },
+      { title: 'Ñoño' },
+      { title: 'Mango' },
+      { title: 'Évaluation' },
+      { title: 'apple' },
+    ]);
+  });
+
+  it('treats accented and base letters as equal, preserving input order', () => {
+    const items = [{ title: 'résumé' }, { title: 'resume' }];
+
+    expect(items.sort(sorterFor('title'))).toEqual([{ title: 'résumé' }, { title: 'resume' }]);
+  });
 });
 
 describe('sortBy', () => {
@@ -234,12 +371,19 @@ describe('sortBy', () => {
     expect(options).toEqual({ fieldName: 'name', ascending: true });
   });
 
-  it('sorts by field in descending order when called twice', () => {
-    let { options, items: sortedItems } = sortBy(items, 'name', sortOptions);
-    ({ options, items: sortedItems } = sortBy(sortedItems, 'name', options));
+  describe('when called twice', () => {
+    let options;
+    let sortedItems;
 
-    expect(sortedItems.map((item) => item.name)).toEqual(['Charlie', 'Bob', 'Alice']);
-    expect(options).toEqual({ fieldName: 'name', ascending: false });
+    beforeEach(() => {
+      ({ options, items: sortedItems } = sortBy(items, 'name', sortOptions));
+      ({ options, items: sortedItems } = sortBy(sortedItems, 'name', options));
+    });
+
+    it('sorts by field in descending order', () => {
+      expect(sortedItems.map((item) => item.name)).toEqual(['Charlie', 'Bob', 'Alice']);
+      expect(options).toEqual({ fieldName: 'name', ascending: false });
+    });
   });
 
   it('sorts by different field resets ascending order', () => {

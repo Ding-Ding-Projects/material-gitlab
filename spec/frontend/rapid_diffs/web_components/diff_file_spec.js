@@ -197,17 +197,22 @@ describe('DiffFile Web Component', () => {
       expect(scrollPastCoveringElements).toHaveBeenCalledWith(row);
     });
 
-    it('falls back to selectFile when line is not found', async () => {
-      mountWithLines({
-        [MOUNTED]: jest.fn(),
-        [EXPAND_FILE]: jest.fn(),
-        [HIGHLIGHT_LINES]: jest.fn(),
+    describe('when line is not found', () => {
+      beforeEach(() => {
+        mountWithLines({
+          [MOUNTED]: jest.fn(),
+          [EXPAND_FILE]: jest.fn(),
+          [HIGHLIGHT_LINES]: jest.fn(),
+        });
+        settledScrollIntoView.mockClear();
       });
-      settledScrollIntoView.mockClear();
-      await getWebComponentElement().selectLine(999, 999);
-      const element = getWebComponentElement();
-      const root = document.querySelector('[data-rapid-diffs]');
-      expect(settledScrollIntoView).toHaveBeenCalledWith(element, root);
+
+      it('falls back to selectFile', async () => {
+        await getWebComponentElement().selectLine(999, 999);
+        const element = getWebComponentElement();
+        const root = document.querySelector('[data-rapid-diffs]');
+        expect(settledScrollIntoView).toHaveBeenCalledWith(element, root);
+      });
     });
   });
 
@@ -247,6 +252,24 @@ describe('DiffFile Web Component', () => {
   describe('static methods', () => {
     it('#findByFileHash', () => {
       expect(DiffFile.findByFileHash('fileHash')).toBeInstanceOf(DiffFile);
+    });
+
+    describe('#findByPaths', () => {
+      const file = (oldPath, newPath) =>
+        `<diff-file data-file-data='${JSON.stringify({ old_path: oldPath, new_path: newPath })}'></diff-file>`;
+      const getFiles = () => Array.from(document.querySelectorAll('diff-file'));
+
+      beforeEach(() => {
+        document.body.innerHTML = file('a.js', 'b.js') + file('b.js', 'b.js');
+      });
+
+      it('finds the diff file matching both paths', () => {
+        expect(DiffFile.findByPaths({ oldPath: 'b.js', newPath: 'b.js' })).toBe(getFiles()[1]);
+      });
+
+      it('does not match on one path alone', () => {
+        expect(DiffFile.findByPaths({ oldPath: 'c.js', newPath: 'b.js' })).toBeUndefined();
+      });
     });
 
     it('#getAll', () => {

@@ -3,8 +3,6 @@
 module ComplianceManagement
   module ComplianceFramework
     class SecurityPolicy < ApplicationRecord
-      include EachBatch
-
       self.table_name = 'compliance_framework_security_policies'
 
       belongs_to :policy_configuration, class_name: 'Security::OrchestrationPolicyConfiguration'
@@ -41,10 +39,28 @@ module ComplianceManagement
           transaction do
             delete_for_security_policy(security_policy)
 
+            framework_policy_attrs = same_organization_framework_attrs(security_policy, framework_policy_attrs)
+
             if framework_policy_attrs.any?
               insert_all(framework_policy_attrs, unique_by: [:security_policy_id, :framework_id])
             end
           end
+        end
+
+        private
+
+        # insert_all bypasses model validations, so a framework from another organization must be
+        # filtered out here rather than relying solely on callers to pre-scope framework_policy_attrs.
+        def same_organization_framework_attrs(security_policy, framework_policy_attrs)
+          return framework_policy_attrs if framework_policy_attrs.empty?
+
+          organization = security_policy.source.organization
+          attrs_by_framework_id = framework_policy_attrs.group_by { |attrs| attrs[:framework_id] }
+
+          same_organization_framework_ids =
+            ComplianceManagement::Framework.ids_in_organization(attrs_by_framework_id.keys, organization)
+
+          same_organization_framework_ids.flat_map { |id| attrs_by_framework_id[id] }
         end
       end
     end

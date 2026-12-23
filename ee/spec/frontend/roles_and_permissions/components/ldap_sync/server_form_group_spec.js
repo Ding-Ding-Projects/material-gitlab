@@ -39,10 +39,14 @@ describe('ServerFormGroup component', () => {
       });
     });
 
-    it('emits input event when dropdown item is selected', () => {
-      findDropdown().vm.$emit('select', 'group1');
+    describe('when dropdown item is selected', () => {
+      beforeEach(() => {
+        findDropdown().vm.$emit('select', 'group1');
+      });
 
-      expect(wrapper.emitted('input')[0][0]).toBe('group1');
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')[0][0]).toBe('group1');
+      });
     });
 
     it.each([true, false])('passes disabled prop with value %s to dropdown', async (disabled) => {

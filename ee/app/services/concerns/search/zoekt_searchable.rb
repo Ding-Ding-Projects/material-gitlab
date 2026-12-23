@@ -35,7 +35,7 @@ module Search
     end
 
     def zoekt_filters
-      params.slice(:language, :include_archived, :exclude_forks)
+      params.slice(:language, :include_archived, :exclude_forks, :num_context_lines)
     end
 
     def zoekt_node_id

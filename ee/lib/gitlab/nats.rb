@@ -12,6 +12,8 @@ module Gitlab
   module Nats
     CLIENT_MUTEX = Mutex.new
 
+    SIDEKIQ_INBOX_PREFIX = '_INBOX_SK'
+
     def self.configured?
       servers.present?
     end
@@ -37,7 +39,8 @@ module Gitlab
       {
         servers: Array(config['servers']),
         tls: tls_options(config['tls']),
-        connect_timeout: config['connect_timeout'] || Client::DEFAULT_CONNECT_TIMEOUT
+        connect_timeout: config['connect_timeout'] || Client::DEFAULT_CONNECT_TIMEOUT,
+        inbox_prefix: (SIDEKIQ_INBOX_PREFIX if ::Gitlab::Runtime.sidekiq?)
       }.compact
     end
 

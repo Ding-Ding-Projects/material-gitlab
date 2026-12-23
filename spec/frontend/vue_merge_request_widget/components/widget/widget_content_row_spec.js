@@ -14,7 +14,6 @@ describe('~/vue_merge_request_widget/components/widget/widget_content_row.vue', 
   const createComponent = ({ propsData, slots } = {}) => {
     wrapper = shallowMountExtended(WidgetContentRow, {
       propsData: {
-        widgetName: 'MyWidget',
         level: 2,
         ...propsData,
       },
@@ -23,14 +22,24 @@ describe('~/vue_merge_request_widget/components/widget/widget_content_row.vue', 
   };
 
   describe('body', () => {
-    it('renders the status icon when provided', () => {
-      createComponent({ propsData: { statusIconName: 'failed' } });
-      expect(findStatusIcon().exists()).toBe(true);
+    describe('when the status icon name is provided', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { statusIconName: 'failed' } });
+      });
+
+      it('renders the status icon', () => {
+        expect(findStatusIcon().exists()).toBe(true);
+      });
     });
 
-    it('does not render the status icon when it is not provided', () => {
-      createComponent();
-      expect(findStatusIcon().exists()).toBe(false);
+    describe('when the status icon name is not provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render the status icon', () => {
+        expect(findStatusIcon().exists()).toBe(false);
+      });
     });
 
     it('renders slots properly', () => {
@@ -85,9 +94,14 @@ describe('~/vue_merge_request_widget/components/widget/widget_content_row.vue', 
       expect(wrapper.findByText('Learn more').attributes('target')).toBe('_blank');
     });
 
-    it('does not render help popover when it is not provided', () => {
-      createComponent({});
-      expect(findHelpPopover().exists()).toBe(false);
+    describe('when the help popover is not provided', () => {
+      beforeEach(() => {
+        createComponent({});
+      });
+
+      it('does not render help popover', () => {
+        expect(findHelpPopover().exists()).toBe(false);
+      });
     });
 
     it('does not display action buttons if actionButtons is not provided', () => {

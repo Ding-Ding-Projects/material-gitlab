@@ -35,7 +35,6 @@ const addLinkedItemsSuccessResponse = {
       workItem: {
         __typename: 'WorkItem',
         id: 'gid://gitlab/WorkItem/1',
-        widgets: [],
       },
     },
   },
@@ -57,7 +56,6 @@ describe('WorkItemRelationshipList', () => {
     canUpdate = true,
     isLoggedIn = true,
     activeChildItemId = null,
-    glFeatures = {},
   } = {}) => {
     if (isLoggedIn) {
       window.gon.current_user_id = 1;
@@ -83,7 +81,6 @@ describe('WorkItemRelationshipList', () => {
           { id: 'gid://gitlab/WorkItems::Type/8', name: 'Epic', useIssueView: false },
           { id: 'gid://gitlab/WorkItems::Type/9', name: 'Ticket', useIssueView: true },
         ],
-        glFeatures,
       },
       propsData: {
         parentWorkItemId,
@@ -115,9 +112,14 @@ describe('WorkItemRelationshipList', () => {
     removeEventListener: jest.fn(),
   };
 
-  it('renders work item list with drag and drop ability when canUpdate is true', () => {
-    createComponent({ linkedItems: mockLinkedItems });
-    expect(findDraggableWorkItemsList().exists()).toBe(true);
+  describe('when canUpdate is true', () => {
+    beforeEach(() => {
+      createComponent({ linkedItems: mockLinkedItems });
+    });
+
+    it('renders work item list with drag and drop ability', () => {
+      expect(findDraggableWorkItemsList().exists()).toBe(true);
+    });
   });
 
   it('renders work item link child contents with correct props', () => {
@@ -129,29 +131,44 @@ describe('WorkItemRelationshipList', () => {
     });
   });
 
-  it('highlights the item when the drawer is opened', () => {
-    const ACTIVE_DRAWER_CLASS = 'gl-border-default gl-bg-blue-50 hover:gl-bg-blue-50';
-    createComponent({
-      linkedItems: mockLinkedItems,
-      activeChildItemId: mockLinkedItems[0].workItem.id,
+  describe('when the drawer is opened', () => {
+    let ACTIVE_DRAWER_CLASS;
+
+    beforeEach(() => {
+      ACTIVE_DRAWER_CLASS = 'gl-border-default gl-bg-blue-50 hover:gl-bg-blue-50';
+      createComponent({
+        linkedItems: mockLinkedItems,
+        activeChildItemId: mockLinkedItems[0].workItem.id,
+      });
     });
-    expect(findWorkItemLinkChildContents().attributes('class')).toContain(ACTIVE_DRAWER_CLASS);
+
+    it('highlights the item', () => {
+      expect(findWorkItemLinkChildContents().attributes('class')).toContain(ACTIVE_DRAWER_CLASS);
+    });
   });
 
-  it('opens the drawer on click when the item is not an incident', () => {
-    createComponent({ linkedItems: mockLinkedItems });
-    findWorkItemLinkChildContents().vm.$emit('click', { target: null });
+  describe('when the item is not an incident', () => {
+    beforeEach(() => {
+      createComponent({ linkedItems: mockLinkedItems });
+      findWorkItemLinkChildContents().vm.$emit('click', { target: null });
+    });
 
-    expect(wrapper.emitted('show-modal')).toEqual([
-      [expect.objectContaining({ child: mockLinkedItems[0].workItem })],
-    ]);
+    it('opens the drawer on click', () => {
+      expect(wrapper.emitted('show-modal')).toEqual([
+        [expect.objectContaining({ child: mockLinkedItems[0].workItem })],
+      ]);
+    });
   });
 
-  it('emits remove-linked-item with the child when the child asks to be removed', () => {
-    createComponent({ linkedItems: mockLinkedItems });
-    findWorkItemLinkChildContents().vm.$emit('remove-child');
+  describe('when the child asks to be removed', () => {
+    beforeEach(() => {
+      createComponent({ linkedItems: mockLinkedItems });
+      findWorkItemLinkChildContents().vm.$emit('remove-child');
+    });
 
-    expect(wrapper.emitted('remove-linked-item')).toEqual([[mockLinkedItems[0].workItem]]);
+    it('emits remove-linked-item with the child', () => {
+      expect(wrapper.emitted('remove-linked-item')).toEqual([[mockLinkedItems[0].workItem]]);
+    });
   });
 
   describe('redirects to URL on click', () => {
@@ -161,6 +178,7 @@ describe('WorkItemRelationshipList', () => {
         workItem: {
           ...mockLinkedItems[0].workItem,
           workItemType,
+          webUrl: 'http://gdk.test/unused/-/work_items/83',
           ...additionalProps,
         },
       },
@@ -181,7 +199,7 @@ describe('WorkItemRelationshipList', () => {
       createComponent({ linkedItems });
       findWorkItemLinkChildContents().vm.$emit('click');
 
-      expect(visitUrl).toHaveBeenCalledWith(linkedItems[0].workItem.webUrl);
+      expect(visitUrl).toHaveBeenCalledWith(linkedItems[0].workItem.webPath);
     });
   });
 
@@ -277,24 +295,32 @@ describe('WorkItemRelationshipList', () => {
       expect(document.removeEventListener).toHaveBeenCalledWith('keyup', expect.any(Function));
     });
 
-    it('does not emit update-linked-item event when relationship type did not change', async () => {
-      await emitDragEnd(mockFrom, mockFrom);
+    describe('when relationship type did not change', () => {
+      beforeEach(async () => {
+        await emitDragEnd(mockFrom, mockFrom);
+      });
 
-      expect(wrapper.emitted('update-linked-item')).toBeUndefined();
+      it('does not emit update-linked-item event', () => {
+        expect(wrapper.emitted('update-linked-item')).toBeUndefined();
+      });
     });
 
-    it('emits update-linked-item event when relationship type did change', async () => {
-      await emitDragEnd(mockFrom, mockTo);
+    describe('when relationship type did change', () => {
+      beforeEach(async () => {
+        await emitDragEnd(mockFrom, mockTo);
+      });
 
-      expect(wrapper.emitted('update-linked-item')).toEqual([
-        [
-          {
-            linkedItem: mockLinkedItems[0],
-            fromRelationshipType: mockFrom.dataset.relationshipType,
-            toRelationshipType: mockTo.dataset.relationshipType,
-          },
-        ],
-      ]);
+      it('emits update-linked-item event', () => {
+        expect(wrapper.emitted('update-linked-item')).toEqual([
+          [
+            {
+              linkedItem: mockLinkedItems[0],
+              fromRelationshipType: mockFrom.dataset.relationshipType,
+              toRelationshipType: mockTo.dataset.relationshipType,
+            },
+          ],
+        ]);
+      });
     });
 
     it('triggers mutation to remove item from source list', async () => {
@@ -322,26 +348,6 @@ describe('WorkItemRelationshipList', () => {
           linkType: 'BLOCKED_BY',
           workItemsIds: [mockItem.dataset.workItemId],
         },
-        useWorkItemFeatures: false,
-      });
-    });
-
-    describe('when the workItemFeaturesField flag is enabled', () => {
-      beforeEach(() => {
-        createComponent({
-          linkedItems: mockLinkedItems,
-          glFeatures: { workItemFeaturesField: true },
-        });
-      });
-
-      it('passes useWorkItemFeatures as true to the add mutation', async () => {
-        await emitDragEnd(mockFrom, mockTo);
-
-        await waitForPromises();
-
-        expect(addLinkedItemsHandler).toHaveBeenCalledWith(
-          expect.objectContaining({ useWorkItemFeatures: true }),
-        );
       });
     });
   });

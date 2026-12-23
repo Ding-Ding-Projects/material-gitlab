@@ -36,6 +36,10 @@ module Security
         send_bot_message_action&.enabled == false
       end
 
+      def bot_message_internal?
+        actions.send_bot_message_actions.any?(&:internal?)
+      end
+
       def unblock_rules_using_execution_policies?
         policy_tuning.unblock_rules_using_execution_policies || false
       end

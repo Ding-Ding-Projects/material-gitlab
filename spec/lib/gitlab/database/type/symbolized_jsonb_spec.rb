@@ -58,7 +58,7 @@ RSpec.describe Gitlab::Database::Type::SymbolizedJsonb do
     it 'tracks changes to options' do
       record.options = { key: 'other value' }
 
-      expect(record.changes).to match('options' => [{ 'key' => 'value' }, { 'key' => 'other value' }])
+      expect(record.changes).to match('options' => [{ key: 'value' }, { key: 'other value' }])
     end
   end
 end

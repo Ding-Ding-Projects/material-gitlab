@@ -10,11 +10,7 @@ RSpec.describe ActiveSession, feature_category: :system_access do
   describe '.set_marketing_user_cookies', :freeze_time do
     subject(:set_marketing_user_cookies) { described_class.set_marketing_user_cookies(auth, user) }
 
-    context 'when the gitlab_com_subscriptions saas feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when the gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
       it 'sets marketing user cookies' do
         set_marketing_user_cookies
 
@@ -73,11 +69,7 @@ RSpec.describe ActiveSession, feature_category: :system_access do
 
     subject(:unset_marketing_user_cookies) { described_class.unset_marketing_user_cookies(auth) }
 
-    context 'when the gitlab_com_subscriptions saas feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when the gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
       it 'unsets the marketing cookies with the correct domain' do
         expect(cookies).to receive(:delete).with(:gitlab_user, domain: cookie_domain)
         expect(cookies).to receive(:delete).with(:gitlab_tier, domain: cookie_domain)

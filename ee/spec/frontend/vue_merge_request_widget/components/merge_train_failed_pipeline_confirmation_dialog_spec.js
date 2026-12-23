@@ -51,24 +51,36 @@ describe('MergeTrainFailedPipelineConfirmationDialog', () => {
     expect(wrapper.emitted('start-merge-train')).toHaveLength(1);
   });
 
-  it('when the cancel button is clicked should emit cancel and call hide', () => {
-    findCancelBtn().vm.$emit('click');
+  describe('when the cancel button is clicked', () => {
+    beforeEach(() => {
+      findCancelBtn().vm.$emit('click');
+    });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
-    expect(hideDropdown).toHaveBeenCalled();
+    it('should emit cancel and call hide', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      expect(hideDropdown).toHaveBeenCalled();
+    });
   });
 
-  it('should emit cancel when the hide event is emitted', () => {
-    findModal().vm.$emit('hide');
+  describe('when the hide event is emitted', () => {
+    beforeEach(() => {
+      findModal().vm.$emit('hide');
+    });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    it('should emit cancel', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
-  it('when modal is shown it will focus the cancel button', () => {
-    findCancelBtn().element.focus = jest.fn();
+  describe('when modal is shown', () => {
+    beforeEach(() => {
+      findCancelBtn().element.focus = jest.fn();
 
-    findModal().vm.$emit('shown');
+      findModal().vm.$emit('shown');
+    });
 
-    expect(findCancelBtn().element.focus).toHaveBeenCalled();
+    it('will focus the cancel button', () => {
+      expect(findCancelBtn().element.focus).toHaveBeenCalled();
+    });
   });
 });

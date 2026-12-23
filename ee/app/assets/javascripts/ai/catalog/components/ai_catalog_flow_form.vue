@@ -23,7 +23,6 @@ import {
 import { TYPENAME_PROJECT } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { __, s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import ErrorsAlert from '~/vue_shared/components/errors_alert.vue';
 import { AI_CATALOG_FLOWS_ROUTE, AI_CATALOG_FLOWS_SHOW_ROUTE } from '../router/constants';
 import { getCancelRoute, getSubmitButtonText } from '../utils';
@@ -52,7 +51,6 @@ export default {
     FormGroup,
     VisibilityLevelRadioGroup,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
     projectId: {
       default: null,
@@ -82,7 +80,6 @@ export default {
           name: '',
           description: '',
           definition: DEFAULT_FLOW_YML_STRING,
-          public: false,
           visibility: VISIBILITY_LEVEL_PRIVATE,
         };
       },
@@ -95,17 +92,11 @@ export default {
         ? convertToGraphQLId(TYPENAME_PROJECT, this.projectId)
         : this.initialValues.projectId;
 
-    const visibilityLevel = this.initialValues.public
-      ? VISIBILITY_LEVEL_PUBLIC
-      : VISIBILITY_LEVEL_PRIVATE;
-
     return {
       formValues: {
         ...this.initialValues,
         projectId,
-        visibilityLevel: this.glFeatures.aiCatalogInternalVisibility
-          ? this.initialValues.visibility
-          : visibilityLevel,
+        visibilityLevel: this.initialValues.visibility,
       },
       formErrors: [],
     };
@@ -150,13 +141,8 @@ export default {
         name: this.formValues.name.trim(),
         description: this.formValues.description.trim(),
         definition: this.formValues.definition.trim(),
+        visibility: this.formValues.visibilityLevel,
       };
-
-      if (this.glFeatures.aiCatalogInternalVisibility) {
-        transformedValues.visibility = this.formValues.visibilityLevel;
-      } else {
-        transformedValues.public = this.formValues.visibilityLevel === VISIBILITY_LEVEL_PUBLIC;
-      }
 
       this.$emit('submit', transformedValues);
     },
@@ -243,7 +229,7 @@ export default {
 </script>
 
 <template>
-  <div>
+  <div class="gl-max-w-limited">
     <errors-alert :errors="allErrors" @dismiss="dismissErrors" />
     <div class="gl-flex gl-min-w-0 gl-gap-5">
       <gl-form
@@ -261,6 +247,7 @@ export default {
             <gl-form-input
               :id="$options.fields.name.id"
               v-model="formValues.name"
+              width="xl"
               :data-testid="$options.fields.name.inputAttrs['data-testid']"
               :placeholder="$options.fields.name.inputAttrs.placeholder"
               :state="state"
@@ -298,6 +285,7 @@ export default {
             <form-project-dropdown
               :id="$options.fields.projectId.id"
               v-model="formValues.projectId"
+              class="gl-form-input-xl"
               :disabled="isEditMode"
               @error="onError"
             />

@@ -1,4 +1,4 @@
-# @feature_category: workflow_catalog
+# @feature_category: ai_catalog_curation
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 #import "../fragments/ai_catalog_item_consumer.fragment.graphql"
 
@@ -36,11 +36,27 @@ query aiCatalogConfiguredItems(
           id
           humanVersionName
         }
+        effectiveVersion(projectId: $projectId, groupId: $groupId) {
+          id
+          humanVersionName
+          createdAt
+          createdBy {
+            id
+            name
+            username
+            webPath
+          }
+        }
       }
       pinnedItemVersion {
         id
         humanVersionName
       }
+      group {
+        id
+        fullName
+      }
+      consumerKind
     }
     pageInfo {
       ...PageInfo

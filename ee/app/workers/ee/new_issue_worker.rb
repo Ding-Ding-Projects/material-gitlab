@@ -6,13 +6,18 @@ module EE
 
     private
 
+    override :cross_reference_note_author
+    def cross_reference_note_author
+      ::Ai::DuoWorkflows::AgentPresence.created_record_note_author(issuable, user) || super
+    end
+
     def log_audit_event
       audit_context = {
         name: "#{issuable.issue_type}_created_by_project_bot",
         author: user,
-        scope: issuable.respond_to?(:group) ? issuable.group : issuable.project,
+        scope: issuable.resource_parent,
         target: issuable,
-        message: "Created #{issuable.issue_type.humanize(capitalize: false)} #{issuable.title}",
+        message: "Created #{issuable.work_item_type_with_default.name} #{issuable.title}",
         target_details: { iid: issuable.iid, id: issuable.id }
       }
 

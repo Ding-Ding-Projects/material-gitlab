@@ -8,9 +8,9 @@ RSpec.describe Gitlab::GithubImport::ImportDiffNoteWorker, feature_category: :im
   describe '#import' do
     it 'imports a diff note' do
       import_state = create(:import_state, :started)
-      project = double(:project, full_path: 'foo/bar', id: 1, organization_id: 1, import_state: import_state)
-      client = double(:client)
-      importer = double(:importer)
+      project = instance_double(Project, full_path: 'foo/bar', id: 1, organization_id: 1, import_state: import_state)
+      client = instance_double(Gitlab::GithubImport::Client)
+      importer = instance_double(Gitlab::GithubImport::Importer::DiffNoteImporter)
       hash = {
         'noteable_id' => 42,
         'github_id' => 42,

@@ -8,7 +8,7 @@ export const agent = {
   project: {
     id: '1',
     fullPath: 'path/to/project',
-    webUrl: 'https://gdk.test/path/to/project',
+    webPath: '/path/to/project',
   },
 };
 const token = {

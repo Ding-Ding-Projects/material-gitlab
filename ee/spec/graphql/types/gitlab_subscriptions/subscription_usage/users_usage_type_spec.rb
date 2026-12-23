@@ -2,7 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUsersUsage'], feature_category: :consumables_cost_management do
+using RSpec::Parameterized::TableSyntax
+
+RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUsersUsage'], feature_category: :usage_visibility do
   it { expect(described_class.graphql_name).to eq('GitlabSubscriptionUsageUsersUsage') }
   it { expect(described_class).to require_graphql_authorizations(:read_subscription_usage) }
 
@@ -16,6 +18,26 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUsersUsage'], feature_
       :daily_usage,
       :users
     ])
+  end
+
+  describe 'deprecated fields' do
+    where(:field_name, :reason) do
+      'totalUsersUsingCredits'           | ref(:no_replacement)
+      'totalUsersUsingMonthlyCommitment' | ref(:no_replacement)
+      'totalUsersUsingOverage'           | ref(:no_replacement)
+      'creditsUsed'                      | 'Use `creditsUsed` on `GitlabSubscriptionUsage`. Deprecated in GitLab 19.6.'
+      'dailyUsage'                       | 'Use `dailyUsage` on `GitlabSubscriptionUsage`. Deprecated in GitLab 19.6.'
+    end
+
+    with_them do
+      let(:no_replacement) do
+        'No longer supported. Deprecated in GitLab 19.6.'
+      end
+
+      it 'is deprecated for removal in 20.0' do
+        expect(described_class.fields[field_name].deprecation_reason).to eq(reason)
+      end
+    end
   end
 
   it 'sets max_page_size of 20 to users field' do

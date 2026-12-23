@@ -9,7 +9,9 @@ module Mutations
 
         include Mutations::ResolvesGroup
 
-        authorize :admin_virtual_registry
+        authorize :update_virtual_registry_setting
+        authorize_granular_token permissions: :update_virtual_registry_setting,
+          boundary_argument: :full_path, boundary_type: :group
 
         argument :full_path,
           GraphQL::Types::ID,
@@ -50,7 +52,7 @@ module Mutations
         def authorized_resource?(group)
           return false if group.nil?
 
-          Ability.allowed?(current_user, :admin_virtual_registry, group.virtual_registry_policy_subject)
+          Ability.allowed?(current_user, :update_virtual_registry_setting, group.virtual_registry_policy_subject)
         end
 
         def virtual_registries_enabled?(group)

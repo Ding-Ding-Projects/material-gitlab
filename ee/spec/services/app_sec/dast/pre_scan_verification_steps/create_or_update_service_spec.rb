@@ -14,7 +14,7 @@ RSpec.describe AppSec::Dast::PreScanVerificationSteps::CreateOrUpdateService, :d
   let(:params) { { step: step, verification_errors: verification_errors, verification: dast_pre_scan_verification } }
 
   describe '#execute' do
-    subject { described_class.new(project: project, current_user: developer, params: params).execute }
+    subject(:service_result) { described_class.new(project: project, current_user: developer, params: params).execute }
 
     it_behaves_like 'feature security_on_demand_scans is not available'
 
@@ -26,11 +26,11 @@ RSpec.describe AppSec::Dast::PreScanVerificationSteps::CreateOrUpdateService, :d
       end
 
       it 'communicates success' do
-        expect(subject.status).to eq(:success)
+        expect(service_result.status).to eq(:success)
       end
 
       it 'does update the pre scan verification step' do
-        expect(subject.payload[:verification_step].verification_errors).to match_array(verification_errors)
+        expect(service_result.payload[:verification_step].verification_errors).to match_array(verification_errors)
       end
 
       context 'when the verification.project and project does not match' do

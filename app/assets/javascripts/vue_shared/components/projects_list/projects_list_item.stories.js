@@ -8,7 +8,7 @@ import ProjectsListItem from './projects_list_item.vue';
 
 export default {
   component: ProjectsListItem,
-  title: 'vue_shared/projects_list/projects-list-item',
+  title: 'vue_shared/components/projects_list/projects_list_item',
   argTypes: {
     showProjectIcon: {
       control: 'boolean',

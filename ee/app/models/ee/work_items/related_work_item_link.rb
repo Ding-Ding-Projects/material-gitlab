@@ -11,6 +11,24 @@ module EE
         :dates_source, :labels, :color, :author, :sync_object,
         { namespace: [:saml_provider, :route], parent_link: { work_item_parent: :sync_object } }
       ].freeze
+      BLOCKED_WORK_ITEM_BATCH_SIZE = 100
+
+      class_methods do
+        # Work items outside the namespace that block an open work item in it.
+        # Blockers count only open work items, so closed ones are skipped.
+        def blocking_ids_outside_namespace(namespace)
+          ids = Set.new
+          namespace.work_items.opened.each_batch(of: BLOCKED_WORK_ITEM_BATCH_SIZE, column: :iid) do |batch|
+            ids += blocks
+              .where(target_id: batch.select(:id))
+              .joins(:source).where.not(source: { namespace_id: namespace.id })
+              .limit(BLOCKED_WORK_ITEM_BATCH_SIZE * self::MAX_LINKS_COUNT)
+              .pluck(:source_id)
+          end
+
+          ids.to_a
+        end
+      end
 
       prepended do
         include FromUnion

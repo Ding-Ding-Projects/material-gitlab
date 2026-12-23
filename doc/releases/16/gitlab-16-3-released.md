@@ -499,7 +499,7 @@ GitLab SAST includes [many security analyzers](../../user/application_security/s
 If you [include the GitLab-managed SAST template](../../user/application_security/sast/_index.md) ([`SAST.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/blob/master/lib/gitlab/ci/templates/Security/SAST.gitlab-ci.yml)) and run GitLab 16.0 or higher, you automatically receive these updates.
 To remain on a specific version of any analyzer and prevent automatic updates, you can [pin its version](../../user/application_security/sast/_index.md).
 
-For previous changes, see [last month’s updates](https://about.gitlab.com/releases/2023/07/22/gitlab-16-2-released/#sast-analyzer-updates).
+For previous changes, see [last month’s updates](gitlab-16-2-released.md#sast-analyzer-updates).
 
 ### Dependency and License Scanning support for Java v21
 
@@ -550,10 +550,10 @@ We’ve released two improvements in GitLab 16.3:
   - JavaScript, in the NodeJS-Scan-based analyzer.
 1. Better tracking: We’ve improved the tracking algorithm to handle anonymous functions in JavaScript.
 
-This builds on previous expansions and improvements [released in GitLab 16.2](https://about.gitlab.com/releases/2023/07/22/gitlab-16-2-released/#improved-sast-vulnerability-tracking).
+This builds on previous expansions and improvements [released in GitLab 16.2](gitlab-16-2-released.md#improved-sast-vulnerability-tracking).
 We’re tracking further improvements, including expansion to more languages, better handling of more language constructs, and improved tracking for Python and Ruby, in [epic 5144](https://gitlab.com/groups/gitlab-org/-/epics/5144).
 
-These changes are included in [updated versions](https://docs.gitlab.com/#sast-analyzer-updates) of GitLab SAST [analyzers](../../user/application_security/sast/analyzers.md).
+These changes are included in [updated versions](#sast-analyzer-updates) of GitLab SAST [analyzers](../../user/application_security/sast/analyzers.md).
 Your project’s vulnerability findings are updated with new tracking signatures after the project is scanned with the updated analyzers.
 You don’t have to take action to receive this update unless you’ve [pinned SAST analyzers to a specific version](../../user/application_security/sast/_index.md).
 
@@ -570,7 +570,7 @@ You don’t have to take action to receive this update unless you’ve [pinned S
 
 We’ve integrated Secret Detection with Postman to better protect customers who use Postman in their GitLab projects.
 
-Secret Detection searches for [Postman API keys](https://learning.postman.com/docs/developer/postman-api/authentication/).
+Secret Detection searches for [Postman API keys](https://learning.postman.com/docs/reference/postman-api/authentication).
 If a key is exposed in a public project on GitLab.com, GitLab sends the leaked key to Postman.
 Postman verifies the key, then [notifies the owner of the Postman API key](https://learning.postman.com/docs/administration/token-scanner/#protecting-postman-api-keys-in-gitlab).
 

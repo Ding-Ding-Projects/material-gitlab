@@ -38,9 +38,37 @@ module Todos
       private
 
       def enqueue_private_features_worker
-        projects.each do |project|
-          TodosDestroyer::PrivateFeaturesWorker.perform_async(project.id, user.id)
+        unless Feature.enabled?(:todos_private_features_only_unauthorized_projects, user)
+          projects.each do |project|
+            TodosDestroyer::PrivateFeaturesWorker.perform_async(project.id, user.id)
+          end
+
+          return
         end
+
+        # The worker does nothing while the user can still access the project (for example after a
+        # downgrade to Guest), so only enqueue it for projects the user can no longer access.
+        projects
+          .where_not_exists(user.authorizations_for_projects(min_access_level: Gitlab::Access::GUEST))
+          .each_batch(of: BATCH_SIZE) do |batch|
+            project_ids = projects_to_clean_up(batch).pluck_primary_key
+            next if project_ids.empty?
+
+            # rubocop:disable Scalability/BulkPerformWithContext -- jobs inherit the context of the EntityLeaveWorker job running this service
+            TodosDestroyer::PrivateFeaturesWorker.bulk_perform_async(
+              project_ids.map { |project_id| [project_id, user.id] }
+            )
+            # rubocop:enable Scalability/BulkPerformWithContext
+          end
+      end
+
+      def projects_to_clean_up(batch)
+        return batch unless Feature.enabled?(:todos_private_features_only_projects_with_todos, user)
+
+        # The worker only deletes this user's todos, so it has nothing to do in a project without any.
+        # rubocop: disable CodeReuse/ActiveRecord -- correlated subquery against the batch
+        batch.where_exists(Todo.for_user(user).where(Todo.arel_table[:project_id].eq(Project.arel_table[:id])))
+        # rubocop: enable CodeReuse/ActiveRecord
       end
 
       def remove_confidential_resource_todos

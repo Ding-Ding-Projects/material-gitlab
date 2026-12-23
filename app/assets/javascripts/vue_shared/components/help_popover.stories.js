@@ -2,7 +2,7 @@ import HelpPopover from './help_popover.vue';
 
 export default {
   component: HelpPopover,
-  title: 'vue_shared/help_popover',
+  title: 'vue_shared/components/help_popover',
 };
 
 const defaultOptions = {

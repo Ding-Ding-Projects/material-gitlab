@@ -135,10 +135,14 @@ describe('AiCatalogMcpServerForm', () => {
       expect(findErrorAlert().props('errors')).toEqual(errors);
     });
 
-    it('emits dismiss-errors event when alert is dismissed', () => {
-      findErrorAlert().vm.$emit('dismiss');
+    describe('when alert is dismissed', () => {
+      beforeEach(() => {
+        findErrorAlert().vm.$emit('dismiss');
+      });
 
-      expect(wrapper.emitted('dismiss-errors')).toHaveLength(1);
+      it('emits dismiss-errors event', () => {
+        expect(wrapper.emitted('dismiss-errors')).toHaveLength(1);
+      });
     });
   });
 
@@ -147,7 +151,7 @@ describe('AiCatalogMcpServerForm', () => {
       createComponent({ isLoading: true, initialValues });
     });
 
-    it('disables all inputs when loading', () => {
+    it('disables all inputs', () => {
       expect(findNameInput().attributes('disabled')).toBeDefined();
       expect(findDescriptionTextarea().attributes('disabled')).toBeDefined();
       expect(findUrlInput().attributes('disabled')).toBeDefined();
@@ -165,27 +169,38 @@ describe('AiCatalogMcpServerForm', () => {
       createComponent();
     });
 
-    it('does not emit submit when name is empty', async () => {
-      await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
-
-      expect(wrapper.emitted('submit')).toBeUndefined();
-    });
-
-    it('does not emit submit when url is empty', async () => {
-      wrapper.vm.formData.name = 'Test Server';
-      await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
-
-      expect(wrapper.emitted('submit')).toBeUndefined();
-    });
-
-    it('emits submit when all required fields are filled', async () => {
-      createComponent({
-        initialValues: { name: 'Test Server', url: 'https://example.com' },
+    describe('when name is empty', () => {
+      beforeEach(async () => {
+        await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
       });
 
-      await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+      it('does not emit submit', () => {
+        expect(wrapper.emitted('submit')).toBeUndefined();
+      });
+    });
 
-      expect(wrapper.emitted('submit')).toHaveLength(1);
+    describe('when url is empty', () => {
+      beforeEach(async () => {
+        await wrapper.findComponent('#mcp-server-name').vm.$emit('input', 'Test Server');
+        await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+      });
+
+      it('does not emit submit', () => {
+        expect(wrapper.emitted('submit')).toBeUndefined();
+      });
+    });
+
+    describe('when all required fields are filled', () => {
+      beforeEach(async () => {
+        createComponent({
+          initialValues: { name: 'Test Server', url: 'https://example.com' },
+        });
+        await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+      });
+
+      it('emits submit', () => {
+        expect(wrapper.emitted('submit')).toHaveLength(1);
+      });
     });
   });
 

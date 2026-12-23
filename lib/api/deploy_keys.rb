@@ -7,7 +7,6 @@ module API
     deploy_keys_tags = %w[deploy_resources]
     before do
       authenticate!
-      set_current_organization
     end
 
     feature_category :continuous_delivery
@@ -26,7 +25,7 @@ module API
     end
 
     desc 'List all deploy keys' do
-      detail 'Lists all deploy keys for the instance.'
+      detail 'Lists all deploy keys for the instance. Requires administrator access.'
       success Entities::DeployKey
       failure [
         { code: 401, message: 'Unauthorized' },
@@ -37,9 +36,9 @@ module API
     end
     params do
       use :pagination
-      optional :public, type: Boolean, default: false, desc: "Only return deploy keys that are public"
+      optional :public, type: Boolean, default: false, desc: 'If `true`, returns only deploy keys that are public.'
     end
-    route_setting :authorization, permissions: :read_deploy_key, boundary_type: :instance
+    route_setting :authorization, permissions: :read_deploy_key, boundary_type: :instance, assignable_when: [:admin]
     get "deploy_keys" do
       authenticated_as_admin!
 
@@ -51,7 +50,8 @@ module API
     end
 
     desc 'Create a deploy key' do
-      detail 'Creates a deploy key for the GitLab instance. Requires administrator access.'
+      detail 'Creates a deploy key for the GitLab instance. Requires administrator access. This feature was ' \
+        'introduced in GitLab 17.5.'
       success Entities::DeployKey
       failure [
         { code: 400, message: 'Bad request' },
@@ -61,11 +61,11 @@ module API
       tags deploy_keys_tags
     end
     params do
-      requires :key, type: String, desc: 'New deploy key'
-      requires :title, type: String, desc: "New deploy key's title"
-      optional :expires_at, type: DateTime, desc: 'The expiration date of the SSH key in ISO 8601 format (YYYY-MM-DDTHH:MM:SSZ)'
+      requires :key, type: String, desc: 'Public key value of the deploy key.'
+      requires :title, type: String, desc: 'Title of the deploy key.'
+      optional :expires_at, type: DateTime, desc: 'Date when the deploy key expires. If omitted, the deploy key does not expire.'
     end
-    route_setting :authorization, permissions: :create_deploy_key, boundary_type: :instance
+    route_setting :authorization, permissions: :create_deploy_key, boundary_type: :instance, assignable_when: [:admin]
     post "deploy_keys" do
       authenticated_as_admin!
 
@@ -79,7 +79,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       before { authorize_admin_project }
@@ -116,7 +116,7 @@ module API
         tags deploy_keys_tags
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the deploy key'
+        requires :key_id, type: Integer, desc: 'ID of the deploy key.'
       end
       route_setting :authorization, permissions: :read_deploy_key, boundary_type: :project
       get ":id/deploy_keys/:key_id" do
@@ -137,10 +137,10 @@ module API
         tags deploy_keys_tags
       end
       params do
-        requires :key, type: String, desc: 'New deploy key'
-        requires :title, type: String, desc: "New deploy key's title"
-        optional :can_push, type: Boolean, desc: "Can deploy key push to the project's repository"
-        optional :expires_at, type: DateTime, desc: 'The expiration date of the SSH key in ISO 8601 format (YYYY-MM-DDTHH:MM:SSZ)'
+        requires :key, type: String, desc: 'Public key value of the deploy key.'
+        requires :title, type: String, desc: 'Title of the deploy key.'
+        optional :can_push, type: Boolean, desc: "If `true`, the deploy key can push to the project's repository."
+        optional :expires_at, type: DateTime, desc: 'Date when the deploy key expires. If omitted, the deploy key does not expire.'
       end
       route_setting :authorization, permissions: :create_deploy_key, boundary_type: :project
       # rubocop: disable CodeReuse/ActiveRecord
@@ -158,7 +158,10 @@ module API
         end
 
         # Check for available deploy keys in other projects
-        key = current_user.accessible_deploy_keys.find_by(key: params[:key])
+        key = current_user.accessible_deploy_keys
+          .within_organization_boundary(user_project.organization)
+          .find_by(key: params[:key])
+
         if key
           deploy_key_project = add_deploy_keys_project(user_project, deploy_key: key, can_push: !!params[:can_push])
 
@@ -167,7 +170,7 @@ module API
         end
 
         # Create a new deploy key
-        deploy_key_attributes = declared_params.except(:can_push).merge(user: current_user, organization: Current.organization)
+        deploy_key_attributes = declared_params.except(:can_push).merge(user: current_user, organization: user_project.organization)
         deploy_key_project = add_deploy_keys_project(user_project, deploy_key_attributes: deploy_key_attributes, can_push: !!params[:can_push])
 
         if deploy_key_project.valid?
@@ -180,7 +183,7 @@ module API
 
       desc 'Update a deploy key' do
         detail 'Updates a deploy key for a project.'
-        success Entities::DeployKey
+        success Entities::DeployKeysProject
         failure [
           { code: 400, message: 'Bad request' },
           { code: 401, message: 'Unauthorized' },
@@ -190,17 +193,17 @@ module API
         tags deploy_keys_tags
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the deploy key'
-        optional :title, type: String, desc: "New deploy key's title"
-        optional :can_push, type: Boolean, desc: "Can deploy key push to the project's repository"
+        requires :key_id, type: Integer, desc: 'ID of the deploy key.'
+        optional :title, type: String, desc: 'Title of the deploy key.'
+        optional :can_push, type: Boolean, desc: "If `true`, the deploy key can push to the project's repository."
         at_least_one_of :title, :can_push
       end
       route_setting :authorization, permissions: :update_deploy_key, boundary_type: :project
       put ":id/deploy_keys/:key_id" do
         deploy_keys_project = find_by_deploy_key(user_project, params[:key_id])
 
-        if !can?(current_user, :update_deploy_key, deploy_keys_project.deploy_key) &&
-            !can?(current_user, :update_deploy_keys_project, deploy_keys_project)
+        if !Ability.allowed?(current_user, :update_deploy_key, deploy_keys_project.deploy_key) &&
+            !Ability.allowed?(current_user, :update_deploy_keys_project, deploy_keys_project)
           forbidden!(nil)
         end
 
@@ -208,8 +211,8 @@ module API
         update_params[:can_push] = params[:can_push] if params.key?(:can_push)
         update_params[:deploy_key_attributes] = { id: params[:key_id] }
 
-        if can?(current_user, :update_deploy_key_title, deploy_keys_project.deploy_key)
-          update_params[:deploy_key_attributes][:title] = params[:title] if params.key?(:title)
+        if Ability.allowed?(current_user, :update_deploy_key_title, deploy_keys_project.deploy_key) && params.key?(:title)
+          update_params[:deploy_key_attributes][:title] = params[:title]
         end
 
         result = deploy_keys_project.update(update_params)
@@ -232,7 +235,7 @@ module API
         tags deploy_keys_tags
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the deploy key'
+        requires :key_id, type: Integer, desc: 'ID of the deploy key.'
       end
       route_setting :authorization, permissions: :enable_deploy_key, boundary_type: :project
       post ":id/deploy_keys/:key_id/enable" do
@@ -257,7 +260,7 @@ module API
         tags deploy_keys_tags
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the deploy key'
+        requires :key_id, type: Integer, desc: 'ID of the deploy key.'
       end
       route_setting :authorization, permissions: :delete_deploy_key, boundary_type: :project
       # rubocop: disable CodeReuse/ActiveRecord

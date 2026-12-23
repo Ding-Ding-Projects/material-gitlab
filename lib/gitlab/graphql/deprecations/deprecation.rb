@@ -14,6 +14,8 @@ module Gitlab
 
         include ActiveModel::Validations
 
+        attr_reader :milestone, :replacement
+
         validates :milestone, presence: true, format: { with: /\A\d+\.\d+\z/, message: 'must be milestone-ish' }
         validates :reason, presence: true
         validates :reason,
@@ -51,27 +53,6 @@ module Gitlab
         end
         alias_method :eql, :==
 
-        def markdown(context: :inline)
-          parts = [
-            "#{changed_in_milestone}.",
-            [reason_text, replacement_markdown.then { |r| "Use #{r} instead." if r }].compact.join(' ')
-          ].compact
-
-          case context
-          when :block
-            ['{{< details >}}', '', *parts.map { |p| "- #{p}" }, '', '{{< /details >}}'].join("\n")
-          when :inline
-            parts.join(' ')
-          end
-        end
-
-        def replacement_markdown
-          return unless replacement.present?
-          return "`#{replacement}`" unless replacement.include?('.') # only fully qualified references can be linked
-
-          "[`#{replacement}`](##{replacement.downcase.tr('.', '-')})"
-        end
-
         def edit_description(original_description)
           @original_description = original_description&.strip
           return unless @original_description
@@ -98,9 +79,17 @@ module Gitlab
           reason == REASON_EXPERIMENT
         end
 
+        def reason_text
+          @reason_text ||= REASONS[reason] || "#{reason.to_s.strip}."
+        end
+
+        def deprecated?
+          !experiment?
+        end
+
         private
 
-        attr_reader :reason, :milestone, :replacement
+        attr_reader :reason
 
         def milestone_is_string
           return if milestone.is_a?(String)
@@ -117,10 +106,6 @@ module Gitlab
 
         def reason_is_string?
           reason.is_a?(String)
-        end
-
-        def reason_text
-          @reason_text ||= REASONS[reason] || "#{reason.to_s.strip}."
         end
 
         def description_suffix

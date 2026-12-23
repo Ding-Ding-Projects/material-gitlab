@@ -21,6 +21,10 @@ module QA
           element 'new-project-button'
         end
 
+        def self.path
+          '/'
+        end
+
         def has_filtered_project_with_access_role?(project_name, access_role)
           # Retry as in some situations the filter may fail if sidekiq hasn't had a chance
           # to process all jobs after the project create
@@ -31,9 +35,9 @@ module QA
         end
 
         def filter_by_name(name)
-          filter_input = find_element('filtered-search-term-input')
-          filter_input.click
-          filter_input.set(name)
+          # Clicking the term input swaps it for the token segment input, so find the input again
+          find_element('filtered-search-term-input').click
+          find_element('filtered-search-token-segment-input').set(name)
           click_element 'search-button'
           wait_for_requests
         end
@@ -56,10 +60,6 @@ module QA
             click_link('Member')
           end
           wait_for_requests
-        end
-
-        def self.path
-          '/'
         end
 
         def clear_project_filter

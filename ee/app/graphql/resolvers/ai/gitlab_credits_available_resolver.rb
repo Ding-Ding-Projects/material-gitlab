@@ -21,7 +21,7 @@ module Resolvers
 
         namespace = authorized_find!(id: namespace_id) if namespace_id
 
-        ::Gitlab::Llm::DuoChat.new(user: current_user, group: namespace).credits_available?
+        ::Gitlab::Llm::DuoChat.new(user: current_user, container: namespace).credits_available?
       end
 
       private

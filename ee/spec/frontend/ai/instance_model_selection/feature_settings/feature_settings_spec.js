@@ -1,6 +1,5 @@
-import Vue from 'vue';
+import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlSprintf } from '@gitlab/ui';
 
 import { createAlert } from '~/alert';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -10,7 +9,9 @@ import FeatureSettings from 'ee/ai/instance_model_selection/feature_settings/com
 import getAiFeatureSettingsQuery from 'ee/ai/instance_model_selection/feature_settings/graphql/queries/get_ai_feature_settings.query.graphql';
 import getSelfHostedModelsQuery from 'ee/ai/instance_model_selection/self_hosted_models/graphql/queries/get_self_hosted_models.query.graphql';
 import BetaFeaturesAlert from 'ee/ai/instance_model_selection/shared/components/beta_features_alert.vue';
-import FeatureSettingsBlock from 'ee/ai/shared/feature_settings/feature_settings_block.vue';
+import FeatureSettingsTableHeader from 'ee/ai/shared/feature_settings/feature_settings_table_header.vue';
+import InstanceModelSelectionBatchSettingsUpdater from 'ee/ai/instance_model_selection/feature_settings/components/batch_settings_updater.vue';
+import { mockSelfHostedModelsList } from '../self_hosted_models/mock_data';
 
 import {
   mockAiFeatureSettings,
@@ -55,7 +56,7 @@ describe('FeatureSettings', () => {
       apolloProvider: mockApollo,
       provide: {
         betaModelsEnabled: true,
-        canManageSelfHostedModels: true,
+        canUpdateSelfHostedModelSettings: true,
         canManageDapSelfHostedModels: true,
         modelSelectionAllowlistAvailable: false,
         ...injectedProps,
@@ -71,9 +72,9 @@ describe('FeatureSettings', () => {
   const findDuoIssuesTable = () => wrapper.findComponentByTestId('duo-issues-table');
   const findDuoAgentPlatformTable = () => wrapper.findComponentByTestId('duo-agent-platform-table');
   const findAgenticChatTable = () => wrapper.findComponentByTestId('duo-agentic-chat-table');
-  const findAllSettingsBlock = () => wrapper.findAllComponents(FeatureSettingsBlock);
-  const findSettingsBlockByTitle = (title) =>
-    findAllSettingsBlock().wrappers.find((block) => block.props('title') === title);
+  const findAllHeaders = () => wrapper.findAllComponents(FeatureSettingsTableHeader);
+  const findHeaderByTitle = (title) =>
+    findAllHeaders().wrappers.find((header) => header.props('title') === title);
   const findBetaAlert = () => wrapper.findComponent(BetaFeaturesAlert);
 
   beforeEach(async () => {
@@ -87,7 +88,7 @@ describe('FeatureSettings', () => {
   });
 
   it('renders the sections in the expected order', () => {
-    expect(findAllSettingsBlock().wrappers.map((block) => block.props('title'))).toEqual([
+    expect(findAllHeaders().wrappers.map((header) => header.props('title'))).toEqual([
       'GitLab Duo Agent Platform',
       'GitLab Duo Chat',
       'Code Suggestions',
@@ -118,36 +119,41 @@ describe('FeatureSettings', () => {
     });
 
     describe.each`
-      section                         | expectedTitle                      | expectedDescription                                                                                                        | findSectionTableFn           | expectedFeatureSettings
-      ${'GitLab Duo Agent Platform'}  | ${'GitLab Duo Agent Platform'}     | ${'Multiple AI agents that work in parallel to help you create code, research results, and perform tasks simultaneously.'} | ${findDuoAgentPlatformTable} | ${[['duo_agent_platform', 'EXPERIMENT']]}
-      ${'Agentic Chat'}               | ${'GitLab Duo Agentic Chat'}       | ${'An AI chat assistant that autonomously uses tools and performs multi-step tasks to answer complex questions.'}          | ${findAgenticChatTable}      | ${[['duo_agent_platform_agentic_chat', 'GA']]}
-      ${'Duo Chat'}                   | ${'GitLab Duo Chat'}               | ${'An AI assistant that helps users accelerate software development using real-time conversational AI.'}                   | ${findDuoChatTable}          | ${[['duo_chat', 'GA'], ['duo_chat_explain_code', 'BETA'], ['duo_chat_troubleshoot_job', 'EXPERIMENT']]}
-      ${'Code Suggestions'}           | ${'Code Suggestions'}              | ${'Assists developers by generating and completing code in real-time.'}                                                    | ${findCodeSuggestionsTable}  | ${[['code_generations', 'GA'], ['code_completions', 'GA']]}
-      ${'Duo merge request features'} | ${'GitLab Duo for merge requests'} | ${'AI-native features that help users accomplish tasks during the lifecycle of a merge request.'}                          | ${findDuoMergeRequestTable}  | ${[['summarize_review', 'BETA'], ['generate_commit_message', 'BETA']]}
-      ${'Duo issues'}                 | ${'GitLab Duo for issues'}         | ${'An AI-native feature that generates a summary of discussions on an issue.'}                                             | ${findDuoIssuesTable}        | ${[['duo_chat_summarize_comments', 'BETA']]}
-      ${'Other Duo features'}         | ${'Other GitLab Duo features'}     | ${'AI-native features that support users outside of Chat or Code Suggestions.'}                                            | ${findOtherDuoFeaturesTable} | ${[['glab_ask_git_command', 'BETA']]}
+      section                         | expectedSectionTitle               | expectedDescription                                                                                                        | findSectionTableFn           | expectedTitlesAndReleaseStates
+      ${'GitLab Duo Agent Platform'}  | ${'GitLab Duo Agent Platform'}     | ${'Multiple AI agents that work in parallel to help you create code, research results, and perform tasks simultaneously.'} | ${findDuoAgentPlatformTable} | ${[['GitLab Duo Agent Platform - all agents', 'EXPERIMENT']]}
+      ${'Agentic Chat'}               | ${'GitLab Duo Agentic Chat'}       | ${'An AI chat assistant that autonomously uses tools and performs multi-step tasks to answer complex questions.'}          | ${findAgenticChatTable}      | ${[['GitLab Duo Agentic Chat', 'GA']]}
+      ${'Duo Chat'}                   | ${'GitLab Duo Chat'}               | ${'An AI assistant that helps users accelerate software development using real-time conversational AI.'}                   | ${findDuoChatTable}          | ${[['General Chat', 'GA'], ['Explain Code', 'BETA'], ['Troubleshoot Job', 'EXPERIMENT']]}
+      ${'Code Suggestions'}           | ${'Code Suggestions'}              | ${'Assists developers by generating and completing code in real-time.'}                                                    | ${findCodeSuggestionsTable}  | ${[['Code Completion', 'GA'], ['Code Generation', 'GA']]}
+      ${'Duo merge request features'} | ${'GitLab Duo for merge requests'} | ${'AI-native features that help users accomplish tasks during the lifecycle of a merge request.'}                          | ${findDuoMergeRequestTable}  | ${[['Code Review Summary', 'BETA'], ['Merge Commit Message Generation', 'BETA']]}
+      ${'Duo issues'}                 | ${'GitLab Duo for issues'}         | ${'An AI-native feature that generates a summary of discussions on an issue.'}                                             | ${findDuoIssuesTable}        | ${[['Discussion Summary', 'BETA']]}
+      ${'Other Duo features'}         | ${'Other GitLab Duo features'}     | ${'AI-native features that support users outside of Chat or Code Suggestions.'}                                            | ${findOtherDuoFeaturesTable} | ${[['GitLab Duo for CLI', 'BETA']]}
     `(
       '$section',
-      ({ expectedTitle, expectedDescription, findSectionTableFn, expectedFeatureSettings }) => {
+      ({
+        expectedSectionTitle,
+        expectedDescription,
+        findSectionTableFn,
+        expectedTitlesAndReleaseStates,
+      }) => {
         it('renders section and table', () => {
-          const settingsBlock = findSettingsBlockByTitle(expectedTitle);
+          const header = findHeaderByTitle(expectedSectionTitle);
 
-          expect(settingsBlock).toBeDefined();
+          expect(header).toBeDefined();
 
-          const msg = settingsBlock.findComponent(GlSprintf).attributes('message');
+          const msg = header.props('description');
           expect(msg).toContain(expectedDescription);
-          if (expectedTitle === 'GitLab Duo Chat') {
+          if (expectedSectionTitle === 'GitLab Duo Chat') {
             expect(msg).toContain('This setting is for regular Duo Chat only.');
           }
           expect(findSectionTableFn().exists()).toBe(true);
         });
 
-        it('passes sorted feature settings by release state as table props', () => {
+        it('passes feature settings sorted by release state, then alphabetically by title', () => {
           expect(
             findSectionTableFn()
               .props('featureSettings')
-              .map((fs) => [fs.feature, fs.releaseState]),
-          ).toEqual(expectedFeatureSettings);
+              .map((fs) => [fs.title, fs.releaseState]),
+          ).toEqual(expectedTitlesAndReleaseStates);
         });
       },
     );
@@ -202,7 +208,7 @@ describe('FeatureSettings', () => {
       });
 
       it('renders table sections in the expected order', () => {
-        expect(findAllSettingsBlock().wrappers.map((block) => block.props('title'))).toEqual([
+        expect(findAllHeaders().wrappers.map((header) => header.props('title'))).toEqual([
           'GitLab Duo Agent Platform',
           'GitLab Duo Agentic Chat',
           'GitLab Duo Chat',
@@ -228,51 +234,95 @@ describe('FeatureSettings', () => {
       });
     });
 
-    it('does not render optional sections when they have no feature settings', async () => {
-      const alwaysShownFeatureSettings = [
-        ...mockDuoChatFeatureSettings,
-        ...mockCodeSuggestionsFeatureSettings,
-      ];
-      const getFeatureSettingsExcludingOtherDuoSuccessHandler = jest.fn().mockResolvedValue({
-        data: {
-          aiFeatureSettings: {
-            nodes: alwaysShownFeatureSettings,
-            errors: [],
+    describe('when optional sections have no feature settings', () => {
+      beforeEach(async () => {
+        const alwaysShownFeatureSettings = [
+          ...mockDuoChatFeatureSettings,
+          ...mockCodeSuggestionsFeatureSettings,
+        ];
+        const getFeatureSettingsExcludingOtherDuoSuccessHandler = jest.fn().mockResolvedValue({
+          data: {
+            aiFeatureSettings: {
+              nodes: alwaysShownFeatureSettings,
+              errors: [],
+            },
           },
-        },
+        });
+
+        createComponent({
+          apolloHandlers: [
+            [getAiFeatureSettingsQuery, getFeatureSettingsExcludingOtherDuoSuccessHandler],
+            [getSelfHostedModelsQuery, getSelfHostedModelsEmptyHandler],
+          ],
+        });
+        await waitForPromises();
       });
 
-      createComponent({
-        apolloHandlers: [
-          [getAiFeatureSettingsQuery, getFeatureSettingsExcludingOtherDuoSuccessHandler],
-          [getSelfHostedModelsQuery, getSelfHostedModelsEmptyHandler],
-        ],
+      it('does not render optional sections', () => {
+        expect(findAllHeaders()).toHaveLength(2);
+        expect(findOtherDuoFeaturesTable().exists()).toBe(false);
+        expect(findDuoAgentPlatformTable().exists()).toBe(false);
+        expect(findDuoIssuesTable().exists()).toBe(false);
+        expect(findDuoMergeRequestTable().exists()).toBe(false);
       });
+    });
+  });
+
+  describe('bulk update action', () => {
+    const findUpdaterInHeader = (title) =>
+      findHeaderByTitle(title).findComponent(InstanceModelSelectionBatchSettingsUpdater);
+
+    beforeEach(async () => {
+      createComponent({ injectedProps: { modelSelectionAllowlistAvailable: true } });
       await waitForPromises();
+    });
 
-      expect(findAllSettingsBlock()).toHaveLength(2);
-      expect(findOtherDuoFeaturesTable().exists()).toBe(false);
-      expect(findDuoAgentPlatformTable().exists()).toBe(false);
-      expect(findDuoIssuesTable().exists()).toBe(false);
-      expect(findDuoMergeRequestTable().exists()).toBe(false);
+    it('renders a batch updater in the header for multi-feature sections', () => {
+      expect(findUpdaterInHeader('GitLab Duo Chat').exists()).toBe(true);
+    });
+
+    it('does not render a batch updater for single-feature sections', () => {
+      expect(findUpdaterInHeader('GitLab Duo for issues').exists()).toBe(false);
+    });
+
+    it('does not render a batch updater for the available-models (agentic chat) section', () => {
+      expect(findUpdaterInHeader('GitLab Duo Agentic Chat').exists()).toBe(false);
+    });
+
+    it('passes the section title as mainFeature and its features to the updater', () => {
+      const updater = findUpdaterInHeader('GitLab Duo Chat');
+
+      expect(updater.props('mainFeature')).toBe('GitLab Duo Chat');
+      expect(updater.props('aiFeatureSettings')).toEqual(
+        findDuoChatTable().props('featureSettings'),
+      );
+    });
+
+    it('forwards the updater saving state to the section table', async () => {
+      expect(findDuoChatTable().props('batchUpdateIsSaving')).toBe(false);
+
+      findUpdaterInHeader('GitLab Duo Chat').vm.$emit('update-batch-saving-state', true);
+      await nextTick();
+
+      expect(findDuoChatTable().props('batchUpdateIsSaving')).toBe(true);
     });
   });
 
   describe('beta features alert', () => {
     describe.each`
-      betaModelsEnabled | canManageSelfHostedModels | visible
-      ${false}          | ${true}                   | ${true}
-      ${false}          | ${false}                  | ${false}
-      ${true}           | ${true}                   | ${false}
-      ${true}           | ${false}                  | ${false}
+      betaModelsEnabled | canUpdateSelfHostedModelSettings | visible
+      ${false}          | ${true}                          | ${true}
+      ${false}          | ${false}                         | ${false}
+      ${true}           | ${true}                          | ${false}
+      ${true}           | ${false}                         | ${false}
     `(
-      'betaModelsEnabled=$betaModelsEnabled, canManageSelfHostedModels=$canManageSelfHostedModels',
-      ({ betaModelsEnabled, canManageSelfHostedModels, visible }) => {
+      'betaModelsEnabled=$betaModelsEnabled, canUpdateSelfHostedModelSettings=$canUpdateSelfHostedModelSettings',
+      ({ betaModelsEnabled, canUpdateSelfHostedModelSettings, visible }) => {
         it(`${visible ? 'displays' : 'hides'} beta features alert`, () => {
           createComponent({
             injectedProps: {
               betaModelsEnabled,
-              canManageSelfHostedModels,
+              canUpdateSelfHostedModelSettings,
             },
           });
 
@@ -313,7 +363,7 @@ describe('FeatureSettings', () => {
       const getAiFeatureSettingsErrorHandler = jest.fn().mockResolvedValue({
         data: {
           aiFeatureSettings: {
-            errors: ['An error occured'],
+            errors: ['An error occurred'],
           },
         },
       });
@@ -337,78 +387,59 @@ describe('FeatureSettings', () => {
     });
   });
 
-  describe('self-hosted models query', () => {
-    const featureSettingsWithGitlabModelsHandler = jest.fn().mockResolvedValue({
-      data: {
-        aiFeatureSettings: {
-          nodes: [
-            {
-              ...mockAiFeatureSettings[0],
-              validGitlabModels: {
-                nodes: [
-                  {
-                    ref: 'claude_sonnet_4_20250514',
-                    name: 'Claude Sonnet 4.0',
-                    modelProvider: 'Anthropic',
-                    modelDescription: 'Fast, cost-effective responses',
-                    costIndicator: '$$$',
-                  },
-                ],
-              },
-            },
-            ...mockAiFeatureSettings.slice(1),
-          ],
-          errors: [],
-        },
-      },
-    });
-
+  describe('Managed by column', () => {
     const selfHostedModelsSuccessHandler = jest.fn().mockResolvedValue({
-      data: {
-        aiSelfHostedModels: {
-          nodes: [
-            {
-              id: 'gid://gitlab/Ai::SelfHostedModel/1',
-              name: 'Model 1',
-              model: 'mistral',
-              modelDisplayName: 'Mistral',
-              identifier: 'mistral-1',
-              endpoint: 'https://example.com',
-              hasApiToken: false,
-              releaseState: 'GA',
-              featureSettings: { nodes: [] },
-            },
-          ],
-        },
-      },
+      data: { aiSelfHostedModels: { nodes: mockSelfHostedModelsList } },
     });
+    const selfHostedModelsErrorHandler = jest.fn().mockRejectedValue(new Error('failed'));
+    const buildFeatureSettingsHandler = (nodes) =>
+      jest.fn().mockResolvedValue({ data: { aiFeatureSettings: { nodes, errors: [] } } });
+    const featureSettingsWithGitlabModelsHandler =
+      buildFeatureSettingsHandler(mockAiFeatureSettings);
+    // Offline instances have no GitLab-managed models.
+    const offlineFeatureSettingsHandler = buildFeatureSettingsHandler(
+      mockAiFeatureSettings.map((setting) => ({
+        ...setting,
+        defaultGitlabModel: null,
+        validGitlabModels: { nodes: [] },
+      })),
+    );
 
-    it('renders the table with hasMixedSources=false when the query fails', async () => {
+    const createWithHandlers = (featureSettingsHandler, selfHostedModelsHandler) =>
       createComponent({
         apolloHandlers: [
-          [getAiFeatureSettingsQuery, featureSettingsWithGitlabModelsHandler],
-          [getSelfHostedModelsQuery, jest.fn().mockRejectedValue(new Error('failed'))],
+          [getAiFeatureSettingsQuery, featureSettingsHandler],
+          [getSelfHostedModelsQuery, selfHostedModelsHandler],
         ],
       });
 
-      await waitForPromises();
-
-      expect(findCodeSuggestionsTable().exists()).toBe(true);
-      expect(findCodeSuggestionsTable().props('hasMixedSources')).toBe(false);
-    });
-
-    it('renders the table with hasMixedSources=true when the query returns models alongside GitLab managed models', async () => {
-      createComponent({
-        apolloHandlers: [
-          [getAiFeatureSettingsQuery, featureSettingsWithGitlabModelsHandler],
-          [getSelfHostedModelsQuery, selfHostedModelsSuccessHandler],
-        ],
+    describe('while loading', () => {
+      beforeEach(() => {
+        createWithHandlers(featureSettingsWithGitlabModelsHandler, selfHostedModelsSuccessHandler);
       });
 
-      await waitForPromises();
+      it('hides the column', () => {
+        expect(findCodeSuggestionsTable().props('isLoading')).toBe(true);
+        expect(findCodeSuggestionsTable().props('showManagedByColumn')).toBe(false);
+      });
+    });
 
-      expect(findCodeSuggestionsTable().exists()).toBe(true);
-      expect(findCodeSuggestionsTable().props('hasMixedSources')).toBe(true);
+    describe.each`
+      scenario                                                     | featureSettingsHandler                    | selfHostedModelsHandler            | expected
+      ${'there are self-hosted and GitLab-managed models'}         | ${featureSettingsWithGitlabModelsHandler} | ${selfHostedModelsSuccessHandler}  | ${true}
+      ${'there are only self-hosted models, such as when offline'} | ${offlineFeatureSettingsHandler}          | ${selfHostedModelsSuccessHandler}  | ${false}
+      ${'there are only GitLab-managed models'}                    | ${featureSettingsWithGitlabModelsHandler} | ${getSelfHostedModelsEmptyHandler} | ${false}
+      ${'the self-hosted models query fails'}                      | ${featureSettingsWithGitlabModelsHandler} | ${selfHostedModelsErrorHandler}    | ${false}
+    `('when $scenario', ({ featureSettingsHandler, selfHostedModelsHandler, expected }) => {
+      beforeEach(async () => {
+        createWithHandlers(featureSettingsHandler, selfHostedModelsHandler);
+        await waitForPromises();
+      });
+
+      it(`sets showManagedByColumn=${expected}`, () => {
+        expect(findCodeSuggestionsTable().props('isLoading')).toBe(false);
+        expect(findCodeSuggestionsTable().props('showManagedByColumn')).toBe(expected);
+      });
     });
   });
 });

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::SlashCommand, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::SlashCommand, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
 
   let(:content) { '/explain' }

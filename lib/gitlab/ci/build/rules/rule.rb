@@ -15,7 +15,9 @@ module Gitlab
           @attributes = {}
 
           spec.each do |type, value|
-            if clause = Clause.fabricate(type, value)
+            clause = Clause.fabricate(type, value)
+
+            if clause
               @clauses << clause
             else
               @attributes.merge!(type => value)

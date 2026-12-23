@@ -8,12 +8,16 @@ module API
           # Reads from the issues.blocking_issues_count counter cache column, which the default
           # ActiveRecord select includes. Any narrowed .select(...) on the listing relation that
           # omits this column would silently return 0 instead of issuing N queries.
-          expose :blocking_count, documentation: { type: 'Integer', example: 2 } do |widget|
-            widget.work_item.blocking_issues_count
+          expose :blocking_count, documentation: {
+            type: 'Integer', example: 2, desc: 'Number of work items this work item blocks.'
+          } do |feature|
+            feature.work_item.blocking_issues_count
           end
 
-          expose :blocked_by_count, documentation: { type: 'Integer', example: 1 } do |widget, options|
-            options[:blocked_by_counts]&.fetch(widget.work_item.id, 0) || 0
+          expose :blocked_by_count, documentation: {
+            type: 'Integer', example: 1, desc: 'Number of work items that block this work item.'
+          } do |feature, options|
+            options[:blocked_by_counts]&.fetch(feature.work_item.id, 0) || 0
           end
         end
       end

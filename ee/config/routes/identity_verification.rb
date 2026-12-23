@@ -2,7 +2,9 @@
 
 scope :users, module: :users, as: 'signup' do
   resource :identity_verification, controller: :registrations_identity_verification, only: :show do
-    get :verification_state
+    # Drawn once: polled with etag caching, whose key is the request path, so
+    # the resource must have a single URL. See doc/development/polling.md.
+    get :verification_state unless @organization_scoped_routes
     post :verify_email_code
     post :resend_email_code
     post :send_phone_verification_code
@@ -19,7 +21,9 @@ end
 
 scope '-', module: :users do
   resource :identity_verification, controller: :identity_verification, only: :show do
-    get :verification_state
+    # Drawn once: polled with etag caching, whose key is the request path, so
+    # the resource must have a single URL. See doc/development/polling.md.
+    get :verification_state unless @organization_scoped_routes
     post :send_phone_verification_code
     post :verify_phone_verification_code
     patch :toggle_phone_exemption

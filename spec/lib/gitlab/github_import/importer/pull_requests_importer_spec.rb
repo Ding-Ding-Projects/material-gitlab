@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_category: :importers do
   let(:url) { 'https://github.com/foo/bar.git' }
   let(:project) { create(:project, import_source: 'foo/bar', import_url: url) }
-  let(:client) { double(:client) }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
 
   let(:pull_request) do
     {
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
       },
       milestone: { number: 4 },
       user: { id: 4, login: 'alice' },
-      assignee: { id: 4, login: 'alice' },
+      assignees: [{ id: 4, login: 'alice' }],
       merged_by: { id: 4, login: 'alice' },
       created_at: 1.second.ago,
       updated_at: 1.second.ago,
@@ -71,7 +71,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
   describe '#sequential_import' do
     it 'imports each pull request in sequence' do
       importer = described_class.new(project, client, parallel: false)
-      pull_request_importer = double(:pull_request_importer)
+      pull_request_importer = instance_double(Gitlab::GithubImport::Importer::PullRequestImporter)
 
       allow(importer)
         .to receive(:each_object_to_import)
@@ -170,6 +170,49 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
         expect(project.last_repository_updated_at).to be_like_time(Time.zone.now)
       end
     end
+
+    context 'when the project has a linked credential' do
+      let(:user) { project.creator }
+      let!(:credential) do
+        create(:import_user_credential, user: user, access_token: 'ghu_linked', refresh_token: nil, expires_at: nil)
+      end
+
+      before do
+        project.import_data.update!(credentials: { user: 'ghu_copy' }, data: { user_credential_id: credential.id })
+      end
+
+      it 'fetches with the linked credential token' do
+        importer = described_class.new(project, client)
+
+        expect(project.repository)
+          .to receive(:fetch_remote)
+          .with('https://ghu_linked@github.com/foo/bar.git', forced: true, refmap: Gitlab::GithubImport.refmap)
+
+        importer.update_repository
+      end
+    end
+
+    context 'when the token is refreshed between two fetches' do
+      before do
+        project.import_data.update!(credentials: { user: 'ghu_old' })
+        allow_next_instance_of(Gitlab::GithubImport::Logger) do |logger|
+          allow(logger).to receive(:info)
+        end
+      end
+
+      it 'fetches the second time with the refreshed token' do
+        importer = described_class.new(project, client)
+
+        expect(project.repository).to receive(:fetch_remote)
+          .with('https://ghu_old@github.com/foo/bar.git', forced: true, refmap: Gitlab::GithubImport.refmap).ordered
+        expect(project.repository).to receive(:fetch_remote)
+          .with('https://ghu_new@github.com/foo/bar.git', forced: true, refmap: Gitlab::GithubImport.refmap).ordered
+
+        importer.update_repository
+        project.import_data.update!(credentials: { user: 'ghu_new' })
+        importer.update_repository
+      end
+    end
   end
 
   describe '#update_repository?' do
@@ -196,7 +239,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
           .with('123')
           .and_return(false)
 
-        expect(importer.update_repository?(pr)).to eq(true)
+        expect(importer.update_repository?(pr)).to be(true)
       end
 
       it 'returns true when the base SHA is not present' do
@@ -210,7 +253,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
           .with('456')
           .and_return(false)
 
-        expect(importer.update_repository?(pr)).to eq(true)
+        expect(importer.update_repository?(pr)).to be(true)
       end
 
       it 'returns false if both the head and base SHAs are present' do
@@ -224,7 +267,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
           .with('456')
           .and_return(true)
 
-        expect(importer.update_repository?(pr)).to eq(false)
+        expect(importer.update_repository?(pr)).to be(false)
       end
     end
 
@@ -236,7 +279,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
           .to receive(:last_repository_updated_at)
           .and_return(Time.zone.now)
 
-        expect(importer.update_repository?(pr)).to eq(false)
+        expect(importer.update_repository?(pr)).to be(false)
       end
     end
   end
@@ -248,9 +291,9 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
       expect(project.repository)
         .to receive(:commit)
         .with('123')
-        .and_return(double(:commit))
+        .and_return(instance_double(Commit))
 
-      expect(importer.commit_exists?('123')).to eq(true)
+      expect(importer.commit_exists?('123')).to be(true)
     end
 
     it 'returns false when a commit does not exist' do
@@ -259,7 +302,7 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
         .with('123')
         .and_return(nil)
 
-      expect(importer.commit_exists?('123')).to eq(false)
+      expect(importer.commit_exists?('123')).to be(false)
     end
   end
 
@@ -269,6 +312,22 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequestsImporter, feature_cat
 
       expect(importer.id_for_already_imported_cache(pull_request))
         .to eq(42)
+    end
+  end
+
+  describe '#parallel_import_batch' do
+    it 'reads the batch size from the pull-request-specific application setting' do
+      stub_application_setting(concurrent_pull_request_import_jobs_limit: 25)
+
+      importer = described_class.new(project, client)
+
+      expect(importer.parallel_import_batch).to eq({ size: 25, delay: 1.minute })
+    end
+
+    it 'defaults to 200 when the setting has not been overridden' do
+      importer = described_class.new(project, client)
+
+      expect(importer.parallel_import_batch).to eq({ size: 200, delay: 1.minute })
     end
   end
 end

@@ -7,7 +7,7 @@ module ComplianceManagement
         include Gitlab::Utils::StrongMemoize
         include Gitlab::InternalEventsTracking
 
-        VALID_STATUSES = %w[pass fail].freeze
+        VALID_STATUSES = %w[pass fail not_applicable].freeze
 
         def initialize(current_user:, control:, project:, status_value:, params: {})
           @current_user = current_user

@@ -1,16 +1,22 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Linked epics API (deprecated)
 ---
 
 {{< details >}}
 
-- Tier: Ultimate
+- Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
+
+{{< history >}}
+
+- [Moved](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/171877) from GitLab Ultimate to GitLab Premium in GitLab 17.7.
+
+{{< /history >}}
 
 > [!warning]
 > The Epics REST API was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/460668) in GitLab 17.0
@@ -38,6 +44,7 @@ Supported attributes:
 | `created_before` | string | no | Return related epic links created on or before the given time. Format: ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ`) |
 | `updated_after` | string | no | Return related epic links updated on or after the given time. Format: ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ`)  |
 | `updated_before` | string | no | Return related epic links updated on or before the given time. Format: ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ`) |
+{.sortable}
 
 Example request:
 
@@ -139,7 +146,7 @@ Example response:
         "group": "http://gitlab.example.com/api/v4/groups/26",
         "parent": null
       }
-    },
+    }
   }
 ]
 ```
@@ -239,6 +246,7 @@ Supported attributes:
 | `target_epic_iid`   | integer or string | Yes      | Internal ID of a target group's epic. |
 | `target_group_id`   | integer or string | Yes      | ID or [URL-encoded path of the target group](rest/_index.md#namespaced-paths). |
 | `link_type`         | string         | No      | Type of the relation (`relates_to`, `blocks`, `is_blocked_by`), defaults to `relates_to`. |
+{.sortable}
 
 Example request:
 
@@ -339,7 +347,7 @@ Example response:
       "group": "http://gitlab.example.com/api/v4/groups/26",
       "parent": null
     }
-  },
+  }
 }
 ```
 
@@ -458,6 +466,6 @@ Example response:
       "group": "http://gitlab.example.com/api/v4/groups/26",
       "parent": null
     }
-  },
+  }
 }
 ```

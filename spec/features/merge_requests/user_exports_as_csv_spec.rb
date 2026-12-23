@@ -12,17 +12,17 @@ RSpec.describe 'Merge Requests > Exports as CSV', :js, feature_category: :code_r
     visit(project_merge_requests_path(project))
   end
 
-  context 'button is clicked' do
+  context 'when button is clicked' do
     before do
-      click_button 'Actions'
+      click_button 'More actions'
       click_button 'Export as CSV'
     end
 
     it 'shows a success message' do
-      click_link('Export merge requests')
+      click_button('Export merge requests')
 
-      expect(page).to have_content 'Your CSV export has started.'
-      expect(page).to have_content "It will be emailed to #{user.email} when complete"
+      expect(page).to have_content 'Your CSV export request has succeeded. ' \
+        "The result will be emailed to #{user.notification_email_or_default}."
     end
   end
 end

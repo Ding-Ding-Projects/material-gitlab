@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Developments::FixPipelineSeeder, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Developments::FixPipelineSeeder, feature_category: :chat_engine do
   describe 'GROUP_PATH' do
     it 'is set to gitlab-duo' do
       expect(described_class::GROUP_PATH).to eq('gitlab-duo')
@@ -57,6 +57,16 @@ RSpec.describe Gitlab::Duo::Developments::FixPipelineSeeder, feature_category: :
       it 'aborts with an error message' do
         expect { described_class.seed_pipelines }.to raise_error(SystemExit)
       end
+    end
+  end
+
+  describe '.fetch_dataset_from_langsmith' do
+    it 'exits when the LangSmith API key is missing' do
+      stub_env('LANGCHAIN_API_KEY', nil)
+
+      expect do
+        described_class.send(:fetch_dataset_from_langsmith)
+      end.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
     end
   end
 end

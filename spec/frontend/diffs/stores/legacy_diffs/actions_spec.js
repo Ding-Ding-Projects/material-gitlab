@@ -189,7 +189,6 @@ describe('legacyDiffs actions', () => {
 
     describe('when a tree entry exists for the file, but it has not been marked as loaded', () => {
       let state;
-      let hubSpy;
       const defaultParams = {
         old_path: 'old/123',
         new_path: 'new/123',
@@ -219,7 +218,6 @@ describe('legacyDiffs actions', () => {
           flatBlobsList: [treeEntry],
         };
         store.$patch(state);
-        hubSpy = jest.spyOn(diffsEventHub, '$emit');
       });
 
       it('does nothing if the file already exists in the loaded diff files', () => {
@@ -241,8 +239,6 @@ describe('legacyDiffs actions', () => {
         await waitForPromises();
 
         expect(store[types.SET_DIFF_DATA_BATCH].mock.calls[0]).toMatchObject([fileResult]);
-
-        expect(hubSpy).toHaveBeenCalledWith('diffFilesModified');
       });
 
       it('should fetch data without commit ID', async () => {
@@ -282,13 +278,15 @@ describe('legacyDiffs actions', () => {
         const startSha = 'abc';
         const pathRoot = 'a/a/-/merge_requests/1';
 
-        it('fetches the data when there is no mergeRequestDiff', async () => {
-          store.prefetchSingleFile(treeEntry);
+        describe('when there is no mergeRequestDiff', () => {
+          it('fetches the data', async () => {
+            store.prefetchSingleFile(treeEntry);
 
-          // wait for the mocked network request to return and start processing the .then
-          await waitForPromises();
+            // wait for the mocked network request to return and start processing the .then
+            await waitForPromises();
 
-          expect(mock.history.get[0].url).toEqual(diffForPath);
+            expect(mock.history.get[0].url).toEqual(diffForPath);
+          });
         });
 
         it.each`
@@ -362,7 +360,6 @@ describe('legacyDiffs actions', () => {
 
     describe('when a tree entry exists for the file, but it has not been marked as loaded', () => {
       let state;
-      let hubSpy;
       const defaultParams = {
         old_path: 'old/123',
         new_path: 'new/123',
@@ -389,7 +386,6 @@ describe('legacyDiffs actions', () => {
           flatBlobsList: [treeEntry],
         };
         store.$patch(state);
-        hubSpy = jest.spyOn(diffsEventHub, '$emit');
       });
 
       it('does nothing if the file already exists in the loaded diff files', () => {
@@ -411,8 +407,6 @@ describe('legacyDiffs actions', () => {
 
         expect(store[types.SET_DIFF_DATA_BATCH].mock.calls[0]).toMatchObject([fileResult]);
         expect(store[types.SET_BATCH_LOADING_STATE]).toHaveBeenCalledWith('loaded');
-
-        expect(hubSpy).toHaveBeenCalledWith('diffFilesModified');
       });
 
       it.each`
@@ -472,13 +466,15 @@ describe('legacyDiffs actions', () => {
         const startSha = 'abc';
         const pathRoot = 'a/a/-/merge_requests/1';
 
-        it('fetches the data when there is no mergeRequestDiff', async () => {
-          store.fetchFileByFile();
+        describe('when there is no mergeRequestDiff', () => {
+          it('fetches the data', async () => {
+            store.fetchFileByFile();
 
-          // wait for the mocked network request to return and start processing the .then
-          await waitForPromises();
+            // wait for the mocked network request to return and start processing the .then
+            await waitForPromises();
 
-          expect(mock.history.get[0].url).toEqual(diffForPath);
+            expect(mock.history.get[0].url).toEqual(diffForPath);
+          });
         });
 
         it.each`
@@ -1166,11 +1162,13 @@ describe('legacyDiffs actions', () => {
         jest.spyOn(axios, 'get').mockReturnValue(Promise.resolve({ data: {} }));
       });
 
-      it('fetches the data when there is no mergeRequestDiff', () => {
-        store.loadCollapsedDiff({ file });
+      describe('when there is no mergeRequestDiff', () => {
+        it('fetches the data', () => {
+          store.loadCollapsedDiff({ file });
 
-        expect(axios.get).toHaveBeenCalledWith(file.load_collapsed_diff_url, {
-          params: expect.any(Object),
+          expect(axios.get).toHaveBeenCalledWith(file.load_collapsed_diff_url, {
+            params: expect.any(Object),
+          });
         });
       });
 
@@ -1199,23 +1197,31 @@ describe('legacyDiffs actions', () => {
       line_code: 'ABC_123',
     };
 
-    it('should not call handleLocationHash when there is not hash', () => {
-      window.location.hash = '';
+    describe('when there is not hash', () => {
+      beforeEach(() => {
+        window.location.hash = '';
+      });
 
-      store.scrollToLineIfNeededInline(lineMock);
+      it('should not call handleLocationHash', () => {
+        store.scrollToLineIfNeededInline(lineMock);
 
-      expect(commonUtils.handleLocationHash).not.toHaveBeenCalled();
+        expect(commonUtils.handleLocationHash).not.toHaveBeenCalled();
+      });
     });
 
-    it('should not call handleLocationHash when the hash does not match any line', () => {
-      window.location.hash = 'XYZ_456';
+    describe('when the hash does not match any line', () => {
+      beforeEach(() => {
+        window.location.hash = 'XYZ_456';
+      });
 
-      store.scrollToLineIfNeededInline(lineMock);
+      it('should not call handleLocationHash', () => {
+        store.scrollToLineIfNeededInline(lineMock);
 
-      expect(commonUtils.handleLocationHash).not.toHaveBeenCalled();
+        expect(commonUtils.handleLocationHash).not.toHaveBeenCalled();
+      });
     });
 
-    it('should call handleLocationHash only when the hash matches a line', () => {
+    it('should call handleLocationHash only for the line that matches the hash', () => {
       window.location.hash = 'ABC_123';
 
       store.scrollToLineIfNeededInline({
@@ -1239,23 +1245,31 @@ describe('legacyDiffs actions', () => {
       },
     };
 
-    it('should not call handleLocationHash when there is not hash', () => {
-      window.location.hash = '';
+    describe('when there is not hash', () => {
+      beforeEach(() => {
+        window.location.hash = '';
+      });
 
-      store.scrollToLineIfNeededParallel(lineMock);
+      it('should not call handleLocationHash', () => {
+        store.scrollToLineIfNeededParallel(lineMock);
 
-      expect(commonUtils.handleLocationHash).not.toHaveBeenCalled();
+        expect(commonUtils.handleLocationHash).not.toHaveBeenCalled();
+      });
     });
 
-    it('should not call handleLocationHash when the hash does not match any line', () => {
-      window.location.hash = 'XYZ_456';
+    describe('when the hash does not match any line', () => {
+      beforeEach(() => {
+        window.location.hash = 'XYZ_456';
+      });
 
-      store.scrollToLineIfNeededParallel(lineMock);
+      it('should not call handleLocationHash', () => {
+        store.scrollToLineIfNeededParallel(lineMock);
 
-      expect(commonUtils.handleLocationHash).not.toHaveBeenCalled();
+        expect(commonUtils.handleLocationHash).not.toHaveBeenCalled();
+      });
     });
 
-    it('should call handleLocationHash only when the hash matches a line', () => {
+    it('should call handleLocationHash only for the line that matches the hash', () => {
       window.location.hash = 'ABC_123';
 
       store.scrollToLineIfNeededParallel({
@@ -1297,50 +1311,61 @@ describe('legacyDiffs actions', () => {
       expect(store[types.TOGGLE_LINE_DISCUSSIONS]).not.toHaveBeenCalled();
     });
 
-    it('collapses line discussion only when all discussions on line are resolved', () => {
-      const discussion = {
-        diff_file: { file_hash: fileHash },
-        line_code: lineCode,
-      };
-      const diffFile = {
-        file_hash: fileHash,
-        [INLINE_DIFF_LINES_KEY]: [
-          {
-            line_code: lineCode,
-            discussions: [{ resolved: true }, { resolved: true }],
-          },
-        ],
-      };
-      store.$patch({ diffFiles: [diffFile] });
+    describe('when all discussions on the line are resolved', () => {
+      beforeEach(() => {
+        const diffFile = {
+          file_hash: fileHash,
+          [INLINE_DIFF_LINES_KEY]: [
+            {
+              line_code: lineCode,
+              discussions: [{ resolved: true }, { resolved: true }],
+            },
+          ],
+        };
+        store.$patch({ diffFiles: [diffFile] });
+      });
 
-      store.collapseDiffDiscussion(discussion);
+      it('collapses the line discussion', () => {
+        const discussion = {
+          diff_file: { file_hash: fileHash },
+          line_code: lineCode,
+        };
 
-      expect(store[types.TOGGLE_LINE_DISCUSSIONS]).toHaveBeenCalledWith({
-        fileHash,
-        expanded: false,
-        lineCode,
+        store.collapseDiffDiscussion(discussion);
+
+        expect(store[types.TOGGLE_LINE_DISCUSSIONS]).toHaveBeenCalledWith({
+          fileHash,
+          expanded: false,
+          lineCode,
+        });
       });
     });
 
-    it('does not collapse line discussion when some discussions are unresolved', () => {
-      const discussion = {
-        diff_file: { file_hash: fileHash },
-        line_code: lineCode,
-      };
-      const diffFile = {
-        file_hash: fileHash,
-        [INLINE_DIFF_LINES_KEY]: [
-          {
-            line_code: lineCode,
-            discussions: [{ resolved: true }, { resolved: false }],
-          },
-        ],
-      };
-      store.$patch({ diffFiles: [diffFile] });
+    describe('when some discussions are unresolved', () => {
+      let discussion;
 
-      store.collapseDiffDiscussion(discussion);
+      beforeEach(() => {
+        discussion = {
+          diff_file: { file_hash: fileHash },
+          line_code: lineCode,
+        };
+        const diffFile = {
+          file_hash: fileHash,
+          [INLINE_DIFF_LINES_KEY]: [
+            {
+              line_code: lineCode,
+              discussions: [{ resolved: true }, { resolved: false }],
+            },
+          ],
+        };
+        store.$patch({ diffFiles: [diffFile] });
+      });
 
-      expect(store[types.TOGGLE_LINE_DISCUSSIONS]).not.toHaveBeenCalled();
+      it('does not collapse line discussion', () => {
+        store.collapseDiffDiscussion(discussion);
+
+        expect(store[types.TOGGLE_LINE_DISCUSSIONS]).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -1407,37 +1432,54 @@ describe('legacyDiffs actions', () => {
   });
 
   describe('getLinesForDiscussion', () => {
-    it('returns empty array when discussion is null or undefined', () => {
-      expect(store.getLinesForDiscussion({ discussion: null })).toEqual([]);
-      expect(store.getLinesForDiscussion({ discussion: undefined })).toEqual([]);
+    describe('when discussion is null or undefined', () => {
+      it('returns empty array', () => {
+        expect(store.getLinesForDiscussion({ discussion: null })).toEqual([]);
+        expect(store.getLinesForDiscussion({ discussion: undefined })).toEqual([]);
+      });
     });
 
-    it('returns empty array when discussion has no position', () => {
-      const result = store.getLinesForDiscussion({ discussion: {} });
-      expect(result).toEqual([]);
+    describe('when discussion has no position', () => {
+      it('returns empty array', () => {
+        const result = store.getLinesForDiscussion({ discussion: {} });
+        expect(result).toEqual([]);
+      });
     });
 
-    it('returns empty array when line_range is missing', () => {
-      const discussion = { position: {} };
-      const result = store.getLinesForDiscussion({ discussion });
-      expect(result).toEqual([]);
+    describe('when line_range is missing', () => {
+      let discussion;
+
+      beforeEach(() => {
+        discussion = { position: {} };
+      });
+
+      it('returns empty array', () => {
+        const result = store.getLinesForDiscussion({ discussion });
+        expect(result).toEqual([]);
+      });
     });
 
-    it('returns empty array when diffFile is not found', () => {
-      const discussion = {
-        diff_file: { file_hash: 'nonexistent_hash' },
-        position: {
-          line_range: {
-            start: { line_code: 'start_line' },
-            end: { line_code: 'end_line' },
+    describe('when diffFile is not found', () => {
+      let discussion;
+
+      beforeEach(() => {
+        discussion = {
+          diff_file: { file_hash: 'nonexistent_hash' },
+          position: {
+            line_range: {
+              start: { line_code: 'start_line' },
+              end: { line_code: 'end_line' },
+            },
           },
-        },
-      };
+        };
 
-      store.diffFiles = [{ file_hash: 'different_hash' }];
+        store.diffFiles = [{ file_hash: 'different_hash' }];
+      });
 
-      const result = store.getLinesForDiscussion({ discussion });
-      expect(result).toEqual([]);
+      it('returns empty array', () => {
+        const result = store.getLinesForDiscussion({ discussion });
+        expect(result).toEqual([]);
+      });
     });
 
     it('returns correct lines for a valid discussion', () => {
@@ -1508,72 +1550,84 @@ describe('legacyDiffs actions', () => {
       ]);
     });
 
-    it('handles case when start and end are the same line', () => {
-      const diffLines = [
-        { line_code: 'line1', type: 'new' },
-        { line_code: 'line2', type: 'new' },
-        { line_code: 'line3', type: 'new' },
-      ];
+    describe('when start and end are the same line', () => {
+      let discussion;
 
-      const diffFile = {
-        file_hash: 'abc123',
-        [INLINE_DIFF_LINES_KEY]: diffLines,
-      };
+      beforeEach(() => {
+        const diffLines = [
+          { line_code: 'line1', type: 'new' },
+          { line_code: 'line2', type: 'new' },
+          { line_code: 'line3', type: 'new' },
+        ];
 
-      const discussion = {
-        diff_file: { file_hash: 'abc123' },
-        position: {
-          line_range: {
-            start: { line_code: 'line2' },
-            end: { line_code: 'line2' },
-          },
-        },
-      };
+        const diffFile = {
+          file_hash: 'abc123',
+          [INLINE_DIFF_LINES_KEY]: diffLines,
+        };
 
-      store.diffFiles = [diffFile];
-
-      const result = store.getLinesForDiscussion({ discussion });
-      expect(result).toEqual([{ line_code: 'line2', type: 'new' }]);
-    });
-
-    it('stops by new_line when end line_code is stale', () => {
-      // After a force-push the old end line_code hash_16_18 no longer
-      // exists. The new_line fallback (18) matches hash_18_18 instead.
-      const diffLines = [
-        { line_code: 'hash_12_12', type: null, old_line: 12, new_line: 12 },
-        { line_code: 'hash_13_13', type: null, old_line: 13, new_line: 13 },
-        { line_code: 'hash_14_14', type: null, old_line: 14, new_line: 14 },
-        { line_code: 'hash_15_15', type: null, old_line: 15, new_line: 15 },
-        { line_code: 'hash_16_16', type: null, old_line: 16, new_line: 16 },
-        { line_code: 'hash_17_17', type: null, old_line: 17, new_line: 17 },
-        { line_code: 'hash_18_18', type: null, old_line: 18, new_line: 18 },
-        { line_code: null, type: 'match', old_line: null, new_line: null },
-        { line_code: 'hash_30_30', type: null, old_line: 30, new_line: 30 },
-      ];
-
-      store.diffFiles = [{ file_hash: 'abc', [INLINE_DIFF_LINES_KEY]: diffLines }];
-
-      const result = store.getLinesForDiscussion({
-        discussion: {
-          diff_file: { file_hash: 'abc' },
+        discussion = {
+          diff_file: { file_hash: 'abc123' },
           position: {
             line_range: {
-              start: { line_code: 'hash_14_14', old_line: 14, new_line: 14 },
-              end: { line_code: 'hash_16_18', old_line: 16, new_line: 18 },
+              start: { line_code: 'line2' },
+              end: { line_code: 'line2' },
             },
           },
-        },
+        };
+
+        store.diffFiles = [diffFile];
       });
 
-      // Collects lines 14-18. The stale hash_16_18 didn't match any
-      // line_code, but new_line=18 matched hash_18_18.
-      expect(result).toEqual([
-        diffLines[2], // 14/14
-        diffLines[3], // 15/15
-        diffLines[4], // 16/16
-        diffLines[5], // 17/17
-        diffLines[6], // 18/18 — matched by new_line fallback
-      ]);
+      it('returns only that line', () => {
+        const result = store.getLinesForDiscussion({ discussion });
+        expect(result).toEqual([{ line_code: 'line2', type: 'new' }]);
+      });
+    });
+
+    describe('when end line_code is stale', () => {
+      let diffLines;
+
+      beforeEach(() => {
+        // After a force-push the old end line_code hash_16_18 no longer
+        // exists. The new_line fallback (18) matches hash_18_18 instead.
+        diffLines = [
+          { line_code: 'hash_12_12', type: null, old_line: 12, new_line: 12 },
+          { line_code: 'hash_13_13', type: null, old_line: 13, new_line: 13 },
+          { line_code: 'hash_14_14', type: null, old_line: 14, new_line: 14 },
+          { line_code: 'hash_15_15', type: null, old_line: 15, new_line: 15 },
+          { line_code: 'hash_16_16', type: null, old_line: 16, new_line: 16 },
+          { line_code: 'hash_17_17', type: null, old_line: 17, new_line: 17 },
+          { line_code: 'hash_18_18', type: null, old_line: 18, new_line: 18 },
+          { line_code: null, type: 'match', old_line: null, new_line: null },
+          { line_code: 'hash_30_30', type: null, old_line: 30, new_line: 30 },
+        ];
+
+        store.diffFiles = [{ file_hash: 'abc', [INLINE_DIFF_LINES_KEY]: diffLines }];
+      });
+
+      it('stops by new_line', () => {
+        const result = store.getLinesForDiscussion({
+          discussion: {
+            diff_file: { file_hash: 'abc' },
+            position: {
+              line_range: {
+                start: { line_code: 'hash_14_14', old_line: 14, new_line: 14 },
+                end: { line_code: 'hash_16_18', old_line: 16, new_line: 18 },
+              },
+            },
+          },
+        });
+
+        // Collects lines 14-18. The stale hash_16_18 didn't match any
+        // line_code, but new_line=18 matched hash_18_18.
+        expect(result).toEqual([
+          diffLines[2], // 14/14
+          diffLines[3], // 15/15
+          diffLines[4], // 16/16
+          diffLines[5], // 17/17
+          diffLines[6], // 18/18 — matched by new_line fallback
+        ]);
+      });
     });
 
     it('stops at a meta/match line as a hard boundary', () => {
@@ -1751,7 +1805,7 @@ describe('legacyDiffs actions', () => {
 
       store.renderFileForDiscussionId('123');
 
-      expect($emit).toHaveBeenCalledTimes(1);
+      expect($emit).not.toHaveBeenCalled();
       expect(scrollToElement).toHaveBeenCalledTimes(1);
     });
 
@@ -1776,7 +1830,6 @@ describe('legacyDiffs actions', () => {
       putSpy = jest.spyOn(axios, 'put');
 
       mock.onPut(endpointUpdateUser).reply(HTTP_STATUS_OK, {});
-      jest.spyOn(eventHub, '$emit').mockImplementation();
     });
 
     it('commits SET_SHOW_WHITESPACE', () => {
@@ -1789,13 +1842,17 @@ describe('legacyDiffs actions', () => {
       );
     });
 
-    it('saves to the database when the user is logged in', async () => {
-      window.gon = { current_user_id: 12345 };
-      store.$patch({ endpointUpdateUser });
+    describe('when the user is logged in', () => {
+      beforeEach(() => {
+        window.gon = { current_user_id: 12345 };
+        store.$patch({ endpointUpdateUser });
+      });
 
-      await store.setShowWhitespace({ showWhitespace: true, updateDatabase: true });
+      it('saves to the database', async () => {
+        await store.setShowWhitespace({ showWhitespace: true, updateDatabase: true });
 
-      expect(putSpy).toHaveBeenCalledWith(endpointUpdateUser, { show_whitespace_in_diffs: true });
+        expect(putSpy).toHaveBeenCalledWith(endpointUpdateUser, { show_whitespace_in_diffs: true });
+      });
     });
 
     it('does not try to save to the API if the user is not logged in', async () => {
@@ -1805,12 +1862,6 @@ describe('legacyDiffs actions', () => {
       await store.setShowWhitespace({ showWhitespace: true, updateDatabase: true });
 
       expect(putSpy).not.toHaveBeenCalled();
-    });
-
-    it('emits eventHub event', async () => {
-      await store.setShowWhitespace({ showWhitespace: true, updateDatabase: false });
-
-      expect(eventHub.$emit).toHaveBeenCalledWith('refetchDiffData');
     });
   });
 
@@ -1879,14 +1930,16 @@ describe('legacyDiffs actions', () => {
       };
     });
 
-    it('dispatches fetchFullDiff when file is not expanded', () => {
-      return testAction(
-        store.toggleFullDiff,
-        'test',
-        state,
-        [{ type: store[types.REQUEST_FULL_DIFF], payload: 'test' }],
-        [{ type: store.fetchFullDiff, payload: state.diffFiles[0] }],
-      );
+    describe('when file is not expanded', () => {
+      it('dispatches fetchFullDiff', () => {
+        return testAction(
+          store.toggleFullDiff,
+          'test',
+          state,
+          [{ type: store[types.REQUEST_FULL_DIFF], payload: 'test' }],
+          [{ type: store.fetchFullDiff, payload: state.diffFiles[0] }],
+        );
+      });
     });
   });
 
@@ -1949,6 +2002,17 @@ describe('legacyDiffs actions', () => {
         },
       );
     });
+
+    describe('when context_lines_path is dropped for a traversal path (#security)', () => {
+      it('rejects without making a request', async () => {
+        renamedFile = { ...testFile, context_lines_path: undefined };
+
+        await expect(
+          store.switchToFullDiffFromRenamedFile({ diffFile: renamedFile }),
+        ).rejects.toBeUndefined();
+        expect(mock.history.get).toHaveLength(0);
+      });
+    });
   });
 
   describe('setFileCollapsedByUser', () => {
@@ -1991,47 +2055,56 @@ describe('legacyDiffs actions', () => {
       });
     });
 
-    it('commits SET_CURRENT_VIEW_DIFF_FILE_LINES when lines less than MAX_RENDERING_DIFF_LINES', () => {
-      utils.convertExpandLines.mockImplementation(() => ['test']);
+    describe('when lines less than MAX_RENDERING_DIFF_LINES', () => {
+      let file;
 
-      const file = { file_path: 'path' };
-      return testAction(
-        store.setExpandedDiffLines,
-        { file, data: [] },
-        { diffFiles: [file], diffViewType: 'inline' },
-        [
-          {
-            type: store.SET_CURRENT_VIEW_DIFF_FILE_LINES,
-            payload: { filePath: 'path', lines: ['test'] },
-          },
-        ],
-        [],
-      );
+      beforeEach(() => {
+        utils.convertExpandLines.mockImplementation(() => ['test']);
+
+        file = { file_path: 'path' };
+      });
+
+      it('commits SET_CURRENT_VIEW_DIFF_FILE_LINES', () => {
+        return testAction(
+          store.setExpandedDiffLines,
+          { file, data: [] },
+          { diffFiles: [file], diffViewType: 'inline' },
+          [
+            {
+              type: store.SET_CURRENT_VIEW_DIFF_FILE_LINES,
+              payload: { filePath: 'path', lines: ['test'] },
+            },
+          ],
+          [],
+        );
+      });
     });
 
-    it('commits ADD_CURRENT_VIEW_DIFF_FILE_LINES when lines more than MAX_RENDERING_DIFF_LINES', () => {
-      const lines = new Array(501).fill().map((_, i) => `line-${i}`);
-      utils.convertExpandLines.mockReturnValue(lines);
+    describe('when lines more than MAX_RENDERING_DIFF_LINES', () => {
+      it('commits ADD_CURRENT_VIEW_DIFF_FILE_LINES', () => {
+        const lines = new Array(501).fill().map((_, i) => `line-${i}`);
+        utils.convertExpandLines.mockReturnValue(lines);
 
-      const file = { file_path: 'path' };
-      return testAction(
-        store.setExpandedDiffLines,
-        { file, data: [] },
-        { diffFiles: [file], diffViewType: 'inline' },
-        [
-          {
-            type: store.SET_CURRENT_VIEW_DIFF_FILE_LINES,
-            payload: { filePath: 'path', lines: lines.slice(0, 200) },
-          },
-          { type: store.TOGGLE_DIFF_FILE_RENDERING_MORE, payload: 'path' },
-          ...new Array(301).fill().map((_, i) => ({
-            type: store.ADD_CURRENT_VIEW_DIFF_FILE_LINES,
-            payload: { filePath: 'path', line: `line-${i + 200}` },
-          })),
-          { type: store.TOGGLE_DIFF_FILE_RENDERING_MORE, payload: 'path' },
-        ],
-        [],
-      );
+        const file = { file_path: 'path' };
+        return testAction(
+          store.setExpandedDiffLines,
+          { file, data: [] },
+          { diffFiles: [file], diffViewType: 'inline' },
+          [
+            {
+              type: store.SET_CURRENT_VIEW_DIFF_FILE_LINES,
+              payload: { filePath: 'path', lines: lines.slice(0, 200) },
+            },
+            { type: store.TOGGLE_DIFF_FILE_RENDERING_MORE, payload: 'path' },
+            ...new Array(301).fill().map((_, i) => ({
+              type: store.ADD_CURRENT_VIEW_DIFF_FILE_LINES,
+              payload: { filePath: 'path', line: `line-${i + 200}` },
+            })),
+            { type: store.TOGGLE_DIFF_FILE_RENDERING_MORE, payload: 'path' },
+          ],
+          [],
+        );
+      });
     });
   });
 
@@ -2221,29 +2294,35 @@ describe('legacyDiffs actions', () => {
       expect(store[types.SET_CURRENT_DIFF_FILE]).toHaveBeenCalledWith('123');
     });
 
-    it('does not commit SET_CURRENT_DIFF_FILE when discussion has no diff_file', () => {
-      const commit = jest.fn();
-      notesGetters = {
-        getDiscussion: () => ({ id: '1' }),
-        notesById: { 1: { discussion_id: '2' } },
-      };
+    describe('when discussion has no diff_file', () => {
+      beforeEach(() => {
+        notesGetters = {
+          getDiscussion: () => ({ id: '1' }),
+          notesById: { 1: { discussion_id: '2' } },
+        };
 
-      store.setCurrentDiffFileIdFromNote('1');
+        store.setCurrentDiffFileIdFromNote('1');
+      });
 
-      expect(commit).not.toHaveBeenCalled();
+      it('does not commit SET_CURRENT_DIFF_FILE', () => {
+        expect(store[types.SET_CURRENT_DIFF_FILE]).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not commit SET_CURRENT_DIFF_FILE when diff file does not exist', () => {
-      const commit = jest.fn();
-      getters = { flatBlobsList: [{ fileHash: '123' }] };
-      notesGetters = {
-        getDiscussion: () => ({ diff_file: { file_hash: '124' } }),
-        notesById: { 1: { discussion_id: '2' } },
-      };
+    describe('when diff file does not exist', () => {
+      beforeEach(() => {
+        fileBrowserGetters = { flatBlobsList: [{ fileHash: '123' }] };
+        notesGetters = {
+          getDiscussion: () => ({ diff_file: { file_hash: '124' } }),
+          notesById: { 1: { discussion_id: '2' } },
+        };
 
-      store.setCurrentDiffFileIdFromNote('1');
+        store.setCurrentDiffFileIdFromNote('1');
+      });
 
-      expect(commit).not.toHaveBeenCalled();
+      it('does not commit SET_CURRENT_DIFF_FILE', () => {
+        expect(store[types.SET_CURRENT_DIFF_FILE]).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -2260,17 +2339,21 @@ describe('legacyDiffs actions', () => {
       );
     });
 
-    it('dispatches the fetchFileByFile action when the state value viewDiffsFileByFile is true', () => {
-      fileBrowserGetters = { flatBlobsList: [{ fileHash: '123' }] };
-      store.fetchFileByFile.mockReturnValueOnce(Promise.resolve());
+    describe('when the state value viewDiffsFileByFile is true', () => {
+      beforeEach(() => {
+        fileBrowserGetters = { flatBlobsList: [{ fileHash: '123' }] };
+        store.fetchFileByFile.mockReturnValueOnce(Promise.resolve());
+      });
 
-      return testAction(
-        store.navigateToDiffFileIndex,
-        0,
-        { viewDiffsFileByFile: true },
-        [{ type: store[types.SET_CURRENT_DIFF_FILE], payload: '123' }],
-        [{ type: store.unlinkFile }, { type: store.fetchFileByFile }],
-      );
+      it('dispatches the fetchFileByFile action', () => {
+        return testAction(
+          store.navigateToDiffFileIndex,
+          0,
+          { viewDiffsFileByFile: true },
+          [{ type: store[types.SET_CURRENT_DIFF_FILE], payload: '123' }],
+          [{ type: store.unlinkFile }, { type: store.fetchFileByFile }],
+        );
+      });
     });
   });
 
@@ -2373,7 +2456,6 @@ describe('legacyDiffs actions', () => {
       const linkedFileHref = `${TEST_HOST}/linked-file`;
       const linkedFile = getDiffFileMock();
       const diffFiles = [linkedFile];
-      const hubSpy = jest.spyOn(diffsEventHub, '$emit');
       mock.onGet(new RegExp(linkedFileHref)).reply(HTTP_STATUS_OK, { diff_files: diffFiles });
 
       await testAction(
@@ -2401,13 +2483,11 @@ describe('legacyDiffs actions', () => {
       );
 
       jest.runAllTimers();
-      expect(hubSpy).toHaveBeenCalledWith('diffFilesModified');
       expect(handleLocationHash).toHaveBeenCalled();
     });
 
     it('handles load error', async () => {
       const linkedFileHref = `${TEST_HOST}/linked-file`;
-      const hubSpy = jest.spyOn(diffsEventHub, '$emit');
       mock.onGet(new RegExp(linkedFileHref)).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
 
       try {
@@ -2428,7 +2508,6 @@ describe('legacyDiffs actions', () => {
       }
 
       jest.runAllTimers();
-      expect(hubSpy).not.toHaveBeenCalledWith('diffFilesModified');
       expect(handleLocationHash).not.toHaveBeenCalled();
     });
 
@@ -2480,8 +2559,10 @@ describe('legacyDiffs actions', () => {
       expect(window.location.search).toBe('');
     });
 
-    it('does nothing when no linked file present', () => {
-      return testAction(store.unlinkFile, undefined, {}, [], []);
+    describe('when no linked file present', () => {
+      it('does nothing', () => {
+        return testAction(store.unlinkFile, undefined, {}, [], []);
+      });
     });
   });
 
@@ -2520,39 +2601,45 @@ describe('legacyDiffs actions', () => {
   });
 
   describe('fetchLinkedExpandedLine', () => {
-    it('does nothing when no linked file is present', () => {
-      return testAction(
-        store.fetchLinkedExpandedLine,
-        { fileHash: 'foo', oldLine: 10, newLine: 10 },
-        { linkedFileHash: null },
-        [],
-        [],
-      );
+    describe('when no linked file is present', () => {
+      it('does nothing', () => {
+        return testAction(
+          store.fetchLinkedExpandedLine,
+          { fileHash: 'foo', oldLine: 10, newLine: 10 },
+          { linkedFileHash: null },
+          [],
+          [],
+        );
+      });
     });
 
-    it("does nothing when fragment doesn't match linked file hash", () => {
-      return testAction(
-        store.fetchLinkedExpandedLine,
-        { fileHash: 'foo', oldLine: 10, newLine: 10 },
-        { linkedFileHash: 'foobar' },
-        [],
-        [],
-      );
+    describe("when fragment doesn't match linked file hash", () => {
+      it('does nothing', () => {
+        return testAction(
+          store.fetchLinkedExpandedLine,
+          { fileHash: 'foo', oldLine: 10, newLine: 10 },
+          { linkedFileHash: 'foobar' },
+          [],
+          [],
+        );
+      });
     });
 
-    it('does nothing when line is already present', () => {
-      return testAction(
-        store.fetchLinkedExpandedLine,
-        { fileHash: 'foo', oldLine: 10, newLine: 10 },
-        {
-          linkedFileHash: 'foo',
-          diffFiles: [
-            { file_hash: 'foo', highlighted_diff_lines: [{ old_line: 10, new_line: 10 }] },
-          ],
-        },
-        [],
-        [],
-      );
+    describe('when line is already present', () => {
+      it('does nothing', () => {
+        return testAction(
+          store.fetchLinkedExpandedLine,
+          { fileHash: 'foo', oldLine: 10, newLine: 10 },
+          {
+            linkedFileHash: 'foo',
+            diffFiles: [
+              { file_hash: 'foo', highlighted_diff_lines: [{ old_line: 10, new_line: 10 }] },
+            ],
+          },
+          [],
+          [],
+        );
+      });
     });
 
     it('does nothing for lines in removed files', () => {
@@ -2585,27 +2672,35 @@ describe('legacyDiffs actions', () => {
       );
     });
 
-    it('propagates the error when fetching expanded line data', () => {
-      const fakeError = new Error();
-      store.loadMoreLines.mockRejectedValueOnce(fakeError);
-      const linkedFile = {
-        file_hash: 'abc123',
-        highlighted_diff_lines: [
-          { new_line: 1, old_line: 1 },
-          { meta_data: { old_pos: 2, new_pos: 2 } },
-        ],
-      };
+    describe('when loading more lines fails', () => {
+      let fakeError;
+      let linkedFile;
 
-      store.$patch({
-        diffFiles: [linkedFile],
-        linkedFileHash: linkedFile.file_hash,
+      beforeEach(() => {
+        fakeError = new Error();
+        store.loadMoreLines.mockRejectedValueOnce(fakeError);
+        linkedFile = {
+          file_hash: 'abc123',
+          highlighted_diff_lines: [
+            { new_line: 1, old_line: 1 },
+            { meta_data: { old_pos: 2, new_pos: 2 } },
+          ],
+        };
+        store.$patch({
+          diffFiles: [linkedFile],
+          linkedFileHash: linkedFile.file_hash,
+        });
       });
 
-      return store
-        .fetchLinkedExpandedLine({ fileHash: linkedFile.file_hash, oldLine: 10, newLine: 10 })
-        .catch((error) => {
-          expect(error).toBe(fakeError);
-        });
+      it('propagates the error', () => {
+        return expect(
+          store.fetchLinkedExpandedLine({
+            fileHash: linkedFile.file_hash,
+            oldLine: 10,
+            newLine: 10,
+          }),
+        ).rejects.toBe(fakeError);
+      });
     });
 
     describe('expansion', () => {
@@ -2772,43 +2867,48 @@ describe('legacyDiffs actions', () => {
         });
       });
 
-      it('expands lines upwards when the match line is after the target line', async () => {
-        const linkedFile = {
-          file_hash: 'abc123',
-          context_lines_path: `${TEST_HOST}/linked-file`,
-          highlighted_diff_lines: [
-            { old_line: 250, new_line: 250 },
-            { meta_data: { old_pos: 300, new_pos: 300 } },
-            { old_line: 300, new_line: 300 },
-          ],
-        };
+      describe('when the match line is after the target line', () => {
+        let linkedFile;
 
-        store.$patch({
-          diffFiles: [linkedFile],
-          linkedFileHash: linkedFile.file_hash,
+        beforeEach(() => {
+          linkedFile = {
+            file_hash: 'abc123',
+            context_lines_path: `${TEST_HOST}/linked-file`,
+            highlighted_diff_lines: [
+              { old_line: 250, new_line: 250 },
+              { meta_data: { old_pos: 300, new_pos: 300 } },
+              { old_line: 300, new_line: 300 },
+            ],
+          };
+          store.$patch({
+            diffFiles: [linkedFile],
+            linkedFileHash: linkedFile.file_hash,
+          });
         });
 
-        await store.fetchLinkedExpandedLine({
-          fileHash: linkedFile.file_hash,
-          oldLine: 286,
-          newLine: 286,
-        });
+        it('expands lines upwards', async () => {
+          await store.fetchLinkedExpandedLine({
+            fileHash: linkedFile.file_hash,
+            oldLine: 286,
+            newLine: 286,
+          });
 
-        expect(store.loadMoreLines).toHaveBeenCalledWith({
-          endpoint: linkedFile.context_lines_path,
-          fileHash: linkedFile.file_hash,
-          isExpandDown: false,
-          lineNumbers: {
-            oldLineNumber: 300,
-            newLineNumber: 300,
-          },
-          params: {
-            bottom: false,
-            offset: 0,
-            since: 286,
-            to: 299,
-            unfold: true,
-          },
+          expect(store.loadMoreLines).toHaveBeenCalledWith({
+            endpoint: linkedFile.context_lines_path,
+            fileHash: linkedFile.file_hash,
+            isExpandDown: false,
+            lineNumbers: {
+              oldLineNumber: 300,
+              newLineNumber: 300,
+            },
+            params: {
+              bottom: false,
+              offset: 0,
+              since: 286,
+              to: 299,
+              unfold: true,
+            },
+          });
         });
       });
 

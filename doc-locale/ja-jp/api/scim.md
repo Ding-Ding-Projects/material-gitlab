@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SCIM API
 ---
 
@@ -51,7 +51,7 @@ title: SCIM API
 GET /groups/:id/scim/identities
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型    | 必須 | 説明           |
 |:------------------|:--------|:---------|:----------------------|
@@ -99,7 +99,7 @@ curl --location --request GET \
 GET /groups/:id/scim/:uid
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明               |
 | --------- | ------- | -------- | ------------------------- |
@@ -144,7 +144,7 @@ SCIM IDの`extern_uid`フィールドを更新します。
 PATCH /groups/:groups_id/scim/:uid
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型   | 必須 | 説明               |
 | --------- | ------ | -------- | ------------------------- |
@@ -174,7 +174,7 @@ curl --location --request PATCH \
 DELETE /groups/:id/scim/:uid
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明               |
 | --------- | ------- | -------- | ------------------------- |

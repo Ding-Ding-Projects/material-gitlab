@@ -13,19 +13,11 @@ import {
 describe('CodeBlockStrategySelector', () => {
   let wrapper;
 
-  const defaultProvide = {
-    glFeatures: { scheduledPipelineExecutionPolicies: true },
-  };
-
-  const createComponent = ({ propsData = {}, provide = {} } = {}) => {
+  const createComponent = ({ propsData = {} } = {}) => {
     wrapper = shallowMount(CodeBlockStrategySelector, {
       propsData,
       stubs: {
         GlCollapsibleListbox,
-      },
-      provide: {
-        ...defaultProvide,
-        ...provide,
       },
     });
   };
@@ -53,25 +45,6 @@ describe('CodeBlockStrategySelector', () => {
 
     expect(findListBox().props('selected')).toBe(strategy);
     expect(findListBox().props('toggleText')).toBe(CUSTOM_STRATEGY_OPTIONS[strategy]);
-  });
-
-  describe("'schedule' strategy visibility", () => {
-    it('renders schedule strategy when feature flag is enabled', () => {
-      createComponent();
-      expect(findListBox().props('items')).toEqual([
-        { text: 'Inject', value: INJECT },
-        { text: 'Override', value: OVERRIDE },
-        { text: 'Schedule a new', value: SCHEDULE },
-      ]);
-    });
-
-    it('does not render schedule strategy when feature flag is disabled', () => {
-      createComponent({ provide: { glFeatures: { scheduledPipelineExecutionPolicies: false } } });
-      expect(findListBox().props('items')).toEqual([
-        { text: 'Inject', value: INJECT },
-        { text: 'Override', value: OVERRIDE },
-      ]);
-    });
   });
 
   describe('deprecated strategy', () => {

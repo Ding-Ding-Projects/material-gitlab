@@ -8,6 +8,7 @@ import SubscriptionActivationErrors, {
 import PromoPageLink from '~/vue_shared/components/promo_page_link/promo_page_link.vue';
 import {
   CONNECTIVITY_ERROR,
+  CREDITS_ONLY_TRIAL_SERVER_ERROR,
   EXPIRED_LICENSE_SERVER_ERROR,
   EXPIRED_TRIAL_SERVER_ERROR,
   INVALID_CODE_ERROR,
@@ -33,6 +34,8 @@ describe('SubscriptionActivationErrors', () => {
   const findConnectivityErrorAlert = () => wrapper.findByTestId(testIds.CONNECTIVITY_ERROR_ALERT);
   const findExpiredLicenseErrorAlert = () => wrapper.findByTestId(testIds.EXPIRED_ERROR_ALERT);
   const findExpiredTrialErrorAlert = () => wrapper.findByTestId(testIds.EXPIRED_TRIAL_ERROR_ALERT);
+  const findCreditsOnlyTrialErrorAlert = () =>
+    wrapper.findByTestId(testIds.CREDITS_ONLY_TRIAL_ERROR_ALERT);
   const findGeneralErrorAlert = () => wrapper.findByTestId(testIds.GENERAL_ERROR_ALERT);
   const findInvalidActivationCode = () =>
     wrapper.findByTestId(testIds.INVALID_ACTIVATION_ERROR_ALERT);
@@ -121,6 +124,13 @@ describe('SubscriptionActivationErrors', () => {
         testId: testIds.EXPIRED_TRIAL_ERROR_ALERT,
       },
       {
+        error: CREDITS_ONLY_TRIAL_SERVER_ERROR,
+        title: i18n.CREDITS_ONLY_TRIAL_ERROR_TITLE,
+        text: i18n.CREDITS_ONLY_TRIAL_ERROR_MESSAGE,
+        helpLinks: [links.supportLink],
+        testId: testIds.CREDITS_ONLY_TRIAL_ERROR_ALERT,
+      },
+      {
         error: INVALID_CODE_ERROR,
         title: i18n.GENERAL_ACTIVATION_ERROR_TITLE,
         text: i18n.INVALID_ACTIVATION_CODE,
@@ -171,6 +181,9 @@ describe('SubscriptionActivationErrors', () => {
           error === EXPIRED_LICENSE_SERVER_ERROR,
         );
         expect(findExpiredTrialErrorAlert().exists()).toBe(error === EXPIRED_TRIAL_SERVER_ERROR);
+        expect(findCreditsOnlyTrialErrorAlert().exists()).toBe(
+          error === CREDITS_ONLY_TRIAL_SERVER_ERROR,
+        );
         expect(findGeneralErrorAlert().exists()).toBe(error === 'A fake error');
         expect(findInvalidActivationCode().exists()).toBe(error === INVALID_CODE_ERROR);
       });

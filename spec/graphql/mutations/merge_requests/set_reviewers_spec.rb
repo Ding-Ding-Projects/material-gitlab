@@ -16,10 +16,10 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :api do
 
   describe '#resolve' do
     let(:reviewer_usernames) { [reviewer.username] }
-    let(:mutated_merge_request) { subject[:merge_request] }
     let(:mode) { described_class.arguments['operationMode'].default_value }
+    let(:mutated_merge_request) { execute[:merge_request] }
 
-    subject do
+    subject(:execute) do
       mutation.resolve(
         project_path: merge_request.project.full_path,
         iid: merge_request.iid,
@@ -31,13 +31,13 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :api do
     it 'does not change reviewers if the merge_request is not accessible to the reviewers' do
       merge_request.project.add_developer(user)
 
-      expect { subject }.not_to change { merge_request.reload.reviewer_ids }
+      expect { execute }.not_to change { merge_request.reload.reviewer_ids }
     end
 
     it 'returns an operational error if the merge_request is not accessible to the reviewers' do
       merge_request.project.add_developer(user)
 
-      result = subject
+      result = execute
 
       expect(result[:errors]).to include a_string_matching(/Cannot assign/)
     end
@@ -59,13 +59,13 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :api do
 
         expect(mutated_merge_request).to eq(merge_request)
         expect(mutated_merge_request.reviewers).to contain_exactly(reviewer)
-        expect(subject[:errors]).to be_empty
+        expect(execute[:errors]).to be_empty
       end
 
       it 'returns errors when merge_request could not be updated' do
         allow(merge_request).to receive(:errors_on_object).and_return(['foo'])
 
-        expect(subject[:errors]).not_to match_array(['foo'])
+        expect(execute[:errors]).not_to match_array(['foo'])
       end
 
       context 'when passing an empty reviewer list' do
@@ -79,12 +79,63 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :api do
         it 'removes all reviewers' do
           expect(mutated_merge_request).to eq(merge_request)
           expect(mutated_merge_request.reviewers).to eq([])
-          expect(subject[:errors]).to be_empty
+          expect(execute[:errors]).to be_empty
+        end
+      end
+
+      context 'when a username does not match a visible user' do
+        let(:reviewer_usernames) { [reviewer.username, 'does-not-exist'] }
+
+        before do
+          merge_request.reviewers = [reviewer2]
+          merge_request.save!
+        end
+
+        it 'returns an error naming the unresolved username' do
+          expect(execute[:errors]).to contain_exactly('Reviewers not able to be set: does-not-exist')
+        end
+
+        it 'still assigns the usernames that did resolve' do
+          expect(mutated_merge_request.reviewers).to contain_exactly(reviewer)
+        end
+      end
+
+      context 'when an existing reviewer is in a state UsersFinder excludes' do
+        let_it_be(:blocked_reviewer) { create(:user, :ldap_blocked) }
+
+        let(:reviewer_usernames) { [blocked_reviewer.username, reviewer.username] }
+
+        before do
+          merge_request.project.add_developer(blocked_reviewer)
+          merge_request.reviewers = [blocked_reviewer]
+          merge_request.save!
+        end
+
+        it 'assigns the reviewer that resolved and reports the excluded one' do
+          expect(mutated_merge_request.reviewers).to contain_exactly(reviewer)
+          expect(execute[:errors]).to contain_exactly("Reviewers not able to be set: #{blocked_reviewer.username}")
+        end
+      end
+
+      context 'when a username differs from the user only by case' do
+        let(:reviewer_usernames) { [reviewer.username.upcase] }
+
+        it 'assigns the reviewer' do
+          expect(mutated_merge_request.reviewers).to contain_exactly(reviewer)
+          expect(execute[:errors]).to be_empty
+        end
+      end
+
+      context 'when unresolvable usernames differ from each other only by case' do
+        let(:reviewer_usernames) { %w[Does-Not-Exist does-not-exist] }
+
+        it 'reports the username once' do
+          expect(execute[:errors]).to contain_exactly('Reviewers not able to be set: Does-Not-Exist')
         end
       end
 
       context 'when passing "append" as true' do
-        subject do
+        subject(:execute) do
           mutation.resolve(
             project_path: merge_request.project.full_path,
             iid: merge_request.iid,
@@ -105,7 +156,15 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :api do
         it 'is a NO-OP in FOSS' do
           expect(mutated_merge_request).to eq(merge_request)
           expect(mutated_merge_request.reviewers).to contain_exactly(reviewer2)
-          expect(subject[:errors]).to be_empty
+          expect(execute[:errors]).to be_empty
+        end
+
+        context 'when a username does not match a visible user' do
+          let(:reviewer_usernames) { ['does-not-exist'] }
+
+          it 'reports the unresolved username rather than reporting success' do
+            expect(execute[:errors]).to contain_exactly('Reviewers not able to be set: does-not-exist')
+          end
         end
       end
 
@@ -116,29 +175,31 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :api do
         end
 
         it 'removes named reviewer' do
-          mutated_merge_request = mutation.resolve(
+          result = mutation.resolve(
             project_path: merge_request.project.full_path,
             iid: merge_request.iid,
             reviewer_usernames: reviewer_usernames,
             operation_mode: Types::MutationOperationModeEnum.enum[:remove]
-          )[:merge_request]
+          )
+          removed_mr = result[:merge_request]
 
-          expect(mutated_merge_request).to eq(merge_request)
-          expect(mutated_merge_request.reviewers).to eq([])
-          expect(subject[:errors]).to be_empty
+          expect(removed_mr).to eq(merge_request)
+          expect(removed_mr.reviewers).to eq([])
+          expect(result[:errors]).to be_empty
         end
 
         it 'does not remove unnamed reviewer' do
-          mutated_merge_request = mutation.resolve(
+          result = mutation.resolve(
             project_path: merge_request.project.full_path,
             iid: merge_request.iid,
             reviewer_usernames: [reviewer2.username],
             operation_mode: Types::MutationOperationModeEnum.enum[:remove]
-          )[:merge_request]
+          )
+          kept_mr = result[:merge_request]
 
-          expect(mutated_merge_request).to eq(merge_request)
-          expect(mutated_merge_request.reviewers).to contain_exactly(reviewer)
-          expect(subject[:errors]).to be_empty
+          expect(kept_mr).to eq(merge_request)
+          expect(kept_mr.reviewers).to contain_exactly(reviewer)
+          expect(result[:errors]).to be_empty
         end
       end
     end

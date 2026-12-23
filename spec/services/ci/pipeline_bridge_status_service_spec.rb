@@ -9,7 +9,7 @@ RSpec.describe Ci::PipelineBridgeStatusService, feature_category: :continuous_in
   let(:pipeline) { build(:ci_pipeline, project: project) }
 
   describe '#execute' do
-    subject { described_class.new(project, user).execute(pipeline) }
+    subject(:execute) { described_class.new(project, user).execute(pipeline) }
 
     context 'when pipeline has upstream bridge' do
       let(:bridge) { build(:ci_bridge) }
@@ -21,7 +21,7 @@ RSpec.describe Ci::PipelineBridgeStatusService, feature_category: :continuous_in
       it 'calls inherit_status_from_downstream on upstream bridge' do
         expect(bridge).to receive(:inherit_status_from_downstream).with(pipeline)
 
-        subject
+        execute
       end
     end
   end

@@ -13,11 +13,10 @@ RSpec.describe Peek::Views::Zoekt, :zoekt_settings_enabled, :request_store, feat
 
   describe '#results' do
     let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, :public, :repository, group: group) }
+    let_it_be(:project) { create(:project, :public, group: group) }
     let(:node_id) { ::Search::Zoekt::Node.last.id }
 
     let(:results) { described_class.new.results }
-    let(:timeout) { '30s' }
 
     before do
       zoekt_ensure_namespace_indexed!(group)

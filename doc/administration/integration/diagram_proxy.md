@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Diagram proxy
 ---
@@ -34,9 +34,9 @@ Prerequisites:
 
 To turn on the diagram proxy:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Kroki** or **PlantUML**.
-1. Select the **Proxy Kroki diagrams through GitLab** or
-   **Proxy PlantUML diagrams through GitLab** checkbox.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Kroki" >}} or {{< ui text="PlantUML" >}}.
+1. Select the {{< ui text="Proxy Kroki diagrams through GitLab" >}} or
+   {{< ui text="Proxy PlantUML diagrams through GitLab" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.

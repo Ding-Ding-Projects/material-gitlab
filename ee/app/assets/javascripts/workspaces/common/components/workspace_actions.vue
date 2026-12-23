@@ -1,6 +1,6 @@
 <script>
 import { uniqueId } from 'lodash-es';
-import { GlDisclosureDropdown, GlTooltipDirective } from '@gitlab/ui';
+import { GlDisclosureDropdown } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import { WORKSPACE_DESIRED_STATES, WORKSPACE_STATES } from '../constants';
 
@@ -37,11 +37,9 @@ const ACTIONS = [
 ];
 
 export default {
+  name: 'WorkspaceActions',
   components: {
     GlDisclosureDropdown,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     workspaceDisplayState: {

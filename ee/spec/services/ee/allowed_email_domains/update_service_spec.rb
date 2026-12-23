@@ -6,7 +6,7 @@ RSpec.describe EE::AllowedEmailDomains::UpdateService, feature_category: :team_p
   let(:group) { create(:group) }
   let(:user) { create(:user) }
 
-  subject { described_class.new(user, group, comma_separated_domains_list).execute }
+  subject(:update_domains) { described_class.new(user, group, comma_separated_domains_list).execute }
 
   describe '#execute' do
     context 'as a normal user' do
@@ -15,14 +15,14 @@ RSpec.describe EE::AllowedEmailDomains::UpdateService, feature_category: :team_p
           let(:comma_separated_domains_list) { 'gitlab.com,acme.com' }
 
           it 'does not build new allowed_email_domain records' do
-            subject
+            update_domains
 
             expect { group.save! }
               .not_to(change { group.allowed_email_domains.count }.from(0))
           end
 
           it 'registers an error' do
-            subject
+            update_domains
 
             expect(group.errors[:allowed_email_domains]).to include('cannot be changed by you')
           end
@@ -40,14 +40,14 @@ RSpec.describe EE::AllowedEmailDomains::UpdateService, feature_category: :team_p
           let(:comma_separated_domains_list) { 'gitlab.com,acme.com' }
 
           it 'builds new allowed_email_domain records' do
-            subject
+            update_domains
 
             expect { group.save! }
               .to(change { group.allowed_email_domains.count }.from(0).to(2))
           end
 
           it 'builds new allowed_email_domain records with the provided domains' do
-            subject
+            update_domains
 
             expect(group.allowed_email_domains.map(&:domain)).to match_array(comma_separated_domains_list.split(","))
           end
@@ -67,14 +67,14 @@ RSpec.describe EE::AllowedEmailDomains::UpdateService, feature_category: :team_p
           let(:comma_separated_domains_list) { '' }
 
           it 'marks all existing allowed_email_domain records for destruction' do
-            expect { subject }
+            expect { update_domains }
               .to(change { group.allowed_email_domains.select(&:marked_for_destruction?).size }.from(0).to(2))
           end
         end
 
         context 'with valid domains' do
           before do
-            subject
+            update_domains
           end
 
           context 'with an entirely new set of domains' do
@@ -85,7 +85,7 @@ RSpec.describe EE::AllowedEmailDomains::UpdateService, feature_category: :team_p
               end
             end
 
-            context 'each domain in the list is unique' do
+            context 'when each domain in the list is unique' do
               let(:comma_separated_domains_list) { 'hey.com,google.com,twitter.com' }
 
               it_behaves_like 'removes all existing allowed_email_domain records'
@@ -96,7 +96,7 @@ RSpec.describe EE::AllowedEmailDomains::UpdateService, feature_category: :team_p
                 expect(newly_built_allowed_email_domain_records.map(&:domain)).to match_array(comma_separated_domains_list.split(",").map(&:strip))
               end
 
-              context 'list has space around the names of domains' do
+              context 'when list has space around the names of domains' do
                 let(:comma_separated_domains_list) { 'hey.com, google.com,  twitter.com' }
 
                 it_behaves_like 'removes all existing allowed_email_domain records'
@@ -109,7 +109,7 @@ RSpec.describe EE::AllowedEmailDomains::UpdateService, feature_category: :team_p
               end
             end
 
-            context 'domains in the list repeats' do
+            context 'when domains in the list repeat' do
               let(:comma_separated_domains_list) { 'hey.com,google.com,hey.com' }
 
               it_behaves_like 'removes all existing allowed_email_domain records'
@@ -122,7 +122,7 @@ RSpec.describe EE::AllowedEmailDomains::UpdateService, feature_category: :team_p
             end
           end
 
-          context 'replacing one of the existing domains with another' do
+          context 'when replacing one of the existing domains with another' do
             # replacing 'acme.com' with 'hey.com' and retaining 'gitlab.com'
 
             let(:comma_separated_domains_list) { 'gitlab.com,hey.com' }

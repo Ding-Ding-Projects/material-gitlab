@@ -90,6 +90,8 @@ export default {
             return;
           }
 
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (data?.aiCompletionResponse?.content) {
             this.insertResponse(data.aiCompletionResponse.content);
             this.loading = false;

@@ -16,7 +16,7 @@ RSpec.describe API::Statistics, 'Statistics', :aggregate_failures, feature_categ
         stub_licensed_features(custom_roles: true)
       end
 
-      MemberRole.all_customizable_admin_permission_keys.each do |ability|
+      ::Gitlab::CustomRoles::Definition.admin.each_key do |ability|
         context "with #{ability} ability" do
           before do
             create(:admin_member_role, ability, user: user)

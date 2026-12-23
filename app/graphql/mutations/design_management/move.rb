@@ -36,7 +36,7 @@ module Mutations
 
       def parameters(**args)
         args.transform_values { |id| find_design(id) }.transform_values(&:sync).tap do |hash|
-          hash.each { |k, design| not_found(args[k]) unless current_user.can?(:read_design, design) }
+          hash.each { |k, design| not_found(args[k]) unless Ability.allowed?(current_user, :read_design, design) }
         end
       end
 

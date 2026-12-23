@@ -3,7 +3,9 @@ import VueApollo from 'vue-apollo';
 import { GlBreadcrumb as mockGlBreadcrumb } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
+import createMockApollo from 'helpers/mock_apollo_helper';
 import RecursiveBreadcrumbs from 'ee/security_inventory/components/recursive_breadcrumbs.vue';
+import GroupAvatarAndParentQuery from 'ee/security_inventory/graphql/group_avatar_and_parent.query.graphql';
 import { hasReachedMainGroup as mockHasReachedMainGroup } from 'ee/security_inventory/utils';
 import { mockGroupAvatarAndParent } from '../mock_data';
 
@@ -14,9 +16,7 @@ jest.mock('ee/security_inventory/components/recursive_breadcrumbs.vue', () => ({
   props: ['items', 'currentPath', 'groupFullPath'],
   data: () => ({ group: mockGroupAvatarAndParent }),
   render(h) {
-    // in Vue 3: this.propName; in Vue 2: this._props.propName
-    // eslint-disable-next-line no-underscore-dangle
-    const { currentPath, groupFullPath, items = [] } = this || this._props;
+    const { currentPath, groupFullPath, items = [] } = this;
 
     const currentCrumb = {
       text: this.group.name,
@@ -114,6 +114,31 @@ describe('RecursiveBreadcrumbs', () => {
           ...items,
         ],
       });
+    });
+  });
+
+  describe('while the group query is still loading', () => {
+    // Bypass the file-level jest.mock so we exercise the real computed `crumbs`.
+    const RealRecursiveBreadcrumbs = jest.requireActual(
+      'ee/security_inventory/components/recursive_breadcrumbs.vue',
+    ).default;
+
+    beforeEach(() => {
+      const pendingHandler = jest.fn().mockReturnValue(new Promise(() => {}));
+      const apolloProvider = createMockApollo([[GroupAvatarAndParentQuery, pendingHandler]]);
+
+      wrapper = shallowMountExtended(RealRecursiveBreadcrumbs, {
+        apolloProvider,
+        propsData: {
+          items: [],
+          currentPath: 'path/to/group',
+          groupFullPath: 'path/to/group',
+        },
+      });
+    });
+
+    it('omits the current crumb so GlBreadcrumb never receives an item with undefined text', () => {
+      expect(findGlBreadcrumb().props('items')).toEqual([]);
     });
   });
 });

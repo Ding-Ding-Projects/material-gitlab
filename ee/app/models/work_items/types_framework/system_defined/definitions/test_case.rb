@@ -8,15 +8,34 @@ module WorkItems
           class << self
             def widgets
               %w[
+                agent_plan
                 ai_session
+                assignees
                 award_emoji
+                crm_contacts
                 current_user_todos
+                custom_fields
+                decision_log
                 description
+                designs
+                development
+                email_participants
+                error_tracking
+                health_status
+                hierarchy
+                iteration
+                labels
                 linked_items
+                linked_resources
+                milestone
                 notes
                 notifications
                 participants
+                start_and_due_date
+                status
                 time_tracking
+                vulnerabilities
+                weight
               ]
             end
 
@@ -33,24 +52,27 @@ module WorkItems
               }
             end
 
+            def allowed_child_types
+              [{ type: :task, maximum_depth: 1 }]
+            end
+
+            def licenses_for_parent
+              { 'epic' => :epics }
+            end
+
+            def filterable_board_view?
+              true
+            end
+
             def use_legacy_view?
               true
             end
 
             def license_name
-              # Check which license we should use here, :requirements or :quality_management.
-              :requirements
+              :quality_management
             end
 
             def creatable?
-              false
-            end
-
-            def can_be_conversion_target?
-              false
-            end
-
-            def filterable_list_view?
               false
             end
 
@@ -60,6 +82,10 @@ module WorkItems
 
             def configurable?
               false
+            end
+
+            def supports_move_action?
+              true
             end
           end
         end

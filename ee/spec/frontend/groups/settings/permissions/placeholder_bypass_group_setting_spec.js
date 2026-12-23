@@ -61,23 +61,36 @@ describe('PlaceholderBypassGroupSetting', () => {
       expect(findDatepicker().props('maxDate')).toBe(defaultProps.maxDate);
     });
 
-    it('picker uses the currentExpiryDate when passed in', () => {
-      createComponent({ currentExpiryDate: futureDate });
+    describe('when currentExpiryDate is passed in', () => {
+      beforeEach(() => {
+        createComponent({ currentExpiryDate: futureDate });
+      });
 
-      expect(findDatepicker().props('value')).toEqual(new Date(futureDate));
+      it('picker uses it', () => {
+        expect(findDatepicker().props('value')).toEqual(new Date(futureDate));
+      });
     });
 
-    it('picker is hidden when checkbox is disabled', () => {
-      createComponent({ shouldDisableCheckbox: true });
-      expect(findDatepicker().exists()).toBe(false);
+    describe('when checkbox is disabled', () => {
+      beforeEach(() => {
+        createComponent({ shouldDisableCheckbox: true });
+      });
+
+      it('picker is hidden', () => {
+        expect(findDatepicker().exists()).toBe(false);
+      });
     });
 
-    it('is set by default to the min date when the checkbox is checked', async () => {
-      createComponent({ shouldDisableCheckbox: false }, mountExtended);
-      setBypassCheckbox();
-      await nextTick();
+    describe('when the checkbox is checked', () => {
+      beforeEach(async () => {
+        createComponent({ shouldDisableCheckbox: false }, mountExtended);
+        setBypassCheckbox();
+        await nextTick();
+      });
 
-      expect(findDatepicker().props('value')).toBe(defaultProps.minDate);
+      it('picker is set by default to the min date', () => {
+        expect(findDatepicker().props('value')).toBe(defaultProps.minDate);
+      });
     });
 
     it('hidden input reflects the selectedDate value', async () => {
@@ -105,16 +118,20 @@ describe('PlaceholderBypassGroupSetting', () => {
       expect(datepicker.props('value')).toEqual(expDate);
     });
 
-    it('is cleared when the checkbox is unchecked', async () => {
-      createComponent(
-        { shouldDisableCheckbox: false, isBypassOn: true, currentExpiryDate: futureDate },
-        mountExtended,
-      );
-      setBypassCheckbox(false);
-      await nextTick();
+    describe('when the checkbox is unchecked', () => {
+      beforeEach(async () => {
+        createComponent(
+          { shouldDisableCheckbox: false, isBypassOn: true, currentExpiryDate: futureDate },
+          mountExtended,
+        );
+        setBypassCheckbox(false);
+        await nextTick();
+      });
 
-      expect(findDatepicker().vm.textInput).toBe('');
-      expect(findHiddenDatepicker().element.value).toBe('');
+      it('picker is cleared', () => {
+        expect(findDatepicker().vm.textInput).toBe('');
+        expect(findHiddenDatepicker().element.value).toBe('');
+      });
     });
 
     it('picker is disabled after checkbox is unchecked', async () => {

@@ -226,14 +226,17 @@ describe('PackageErrorsCount', () => {
         });
       });
 
-      it('should display the deletion modal when clicked on the `Delete this package` button', async () => {
-        findErrorAlertButton().vm.$emit('click');
+      describe('when clicked on the `Delete this package` button', () => {
+        beforeEach(async () => {
+          findErrorAlertButton().vm.$emit('click');
+          await nextTick();
+        });
 
-        await nextTick();
+        it('should display the deletion modal', () => {
+          expect(showMock).toHaveBeenCalledTimes(1);
 
-        expect(showMock).toHaveBeenCalledTimes(1);
-
-        expect(findDeletePackagesModal().props('itemsToBeDeleted')).toStrictEqual([firstPackage]);
+          expect(findDeletePackagesModal().props('itemsToBeDeleted')).toStrictEqual([firstPackage]);
+        });
       });
 
       describe('when modal confirms', () => {
@@ -242,7 +245,7 @@ describe('PackageErrorsCount', () => {
           findDeletePackagesModal().vm.$emit('confirm');
         });
 
-        it('emits delete when modal confirms', () => {
+        it('emits delete', () => {
           expect(wrapper.emitted('confirm-delete')[0][0]).toEqual([firstPackage]);
         });
       });

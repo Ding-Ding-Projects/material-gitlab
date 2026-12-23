@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 export STABLE_BRANCH_PATTERN="^[0-9-]+-stable(-ee)?$"
 export VERSION_TAG_PATTERN="^v([0-9]+)\.([0-9]+)\.([0-9]+).+(ee)$"
+# Assumes the scripts/ directory is under CI_PROJECT_DIR, which is an absolute path in CI.
+GLCI_OTEL_SPAN_EXPORTER="${GLCI_OTEL_SPAN_EXPORTER:-${CI_PROJECT_DIR:-.}/scripts/ci/otel_span_exporter.rb}"
 
 function retry() {
   retry_times_sleep 2 3 "$@"
@@ -88,6 +90,192 @@ function rspec_section() {
   section_end "rspec"
 }
 
+# Wrap the command in the current shell and export CI_TRACEPARENT for child executables to use the wrapper span
+# as their parent, then restore the caller's context. Without GLCI_OTEL_ENDPOINT, Ruby, or valid trace context,
+# run the command unchanged. Shell functions retain their current-shell behavior, including `set -e`.
+# Kill switch: a project Maintainer can unset the GLCI_OTEL_ENDPOINT CI/CD variable to stop all span export.
+#
+# Known limitations:
+# - If the job already has an EXIT trap, a command that exits the shell produces no span.
+# - A failing nested call exports only the innermost span.
+# - A cancelled job exports an error span with exit status 1, like any other failure.
+#
+# Usage: otel_span [--kind KIND] [--operation NAME] [--attempt NUMBER] [--rspec-report PATH] [--rspec-report-count COUNT] [NAME] -- COMMAND [ARGS...]
+# See https://gitlab.com/gitlab-org/gitlab/-/work_items/632111
+function otel_span() {
+  local _otel_span_new_kind="" _otel_span_new_operation="" _otel_span_new_attempt="" _otel_span_new_report=""
+  local _otel_span_new_report_count="1"
+  while [[ "$#" -ge 2 ]] && [[ "${2}" != "--" ]]; do
+    case "${1}" in
+      --kind) _otel_span_new_kind="${2}" ;;
+      --operation) _otel_span_new_operation="${2}" ;;
+      --attempt) _otel_span_new_attempt="${2}" ;;
+      --rspec-report) _otel_span_new_report="${2}" ;;
+      --rspec-report-count) _otel_span_new_report_count="${2}" ;;
+      *) break ;;
+    esac
+    shift 2
+  done
+  local _otel_span_new_name
+  if [[ "${1:-}" == "--" ]]; then
+    shift
+    _otel_span_new_name="${1:-}"
+    _otel_span_new_name="${_otel_span_new_name##*/}"
+  elif [[ "$#" -ge 3 ]] && [[ -n "${1:-}" ]] && [[ "${2:-}" == "--" ]]; then
+    _otel_span_new_name="${1}"
+    shift 2
+  else
+    echo "Usage: otel_span [--kind KIND] [--operation NAME] [--attempt NUMBER] [--rspec-report PATH] [--rspec-report-count COUNT] [NAME] -- COMMAND [ARGS...]" >&2
+    return 2
+  fi
+
+  if [[ -z "${1:-}" ]] || [[ -z "${_otel_span_new_name}" ]]; then
+    echo "Usage: otel_span [--kind KIND] [--operation NAME] [--attempt NUMBER] [--rspec-report PATH] [--rspec-report-count COUNT] [NAME] -- COMMAND [ARGS...]" >&2
+    return 2
+  fi
+
+  if [[ -z "${GLCI_OTEL_ENDPOINT:-}" ]]; then
+    "$@"
+    return
+  fi
+
+  if ! command -v ruby > /dev/null 2>&1 || [[ ! -f "${GLCI_OTEL_SPAN_EXPORTER}" ]]; then
+    echo "WARNING: otel_span: Ruby or the span exporter is unavailable, running ${_otel_span_new_name//[[:cntrl:]]/} without a span" >&2
+    "$@"
+    return
+  fi
+
+  # A nested call overwrites the state of the enclosing call, so restore it afterwards.
+  local _otel_span_outer_name="${_otel_span_name:-}"
+  local _otel_span_outer_command="${_otel_span_command:-}"
+  local _otel_span_outer_start_time_ns="${_otel_span_start_time_ns:-}"
+  local _otel_span_outer_id="${_otel_span_id:-}"
+  local _otel_span_outer_parent="${_otel_span_parent_traceparent:-}"
+  local _otel_span_outer_tracestate="${_otel_span_tracestate:-}"
+  local _otel_span_outer_kind="${_otel_span_kind:-}"
+  local _otel_span_outer_operation="${_otel_span_operation:-}"
+  local _otel_span_outer_attempt="${_otel_span_attempt:-}"
+  local _otel_span_outer_report="${_otel_span_report:-}"
+  local _otel_span_outer_report_count="${_otel_span_report_count:-1}"
+  local _otel_span_outer_resource_snapshot="${_otel_span_resource_snapshot:-}"
+  local _otel_span_owns_exit_trap="false"
+  local _otel_span_context
+  local _otel_span_prepare_option="--prepare-context"
+  if [[ "${GLCI_OTEL_RESOURCE_USAGE:-}" == "true" ]]; then
+    _otel_span_prepare_option="--prepare-resource-context"
+  fi
+  _otel_span_context="$(CI_TRACEPARENT="${CI_TRACEPARENT:-}" ruby "${GLCI_OTEL_SPAN_EXPORTER}" "${_otel_span_prepare_option}")" || _otel_span_context=""
+  _otel_span_resource_snapshot=""
+  if [[ "${_otel_span_context}" == *$'\n'* ]]; then
+    _otel_span_resource_snapshot="${_otel_span_context#*$'\n'}"
+    _otel_span_context="${_otel_span_context%%$'\n'*}"
+  fi
+  if [[ -z "${_otel_span_context}" ]]; then
+    _otel_span_resource_snapshot="${_otel_span_outer_resource_snapshot}"
+    "$@"
+    return
+  fi
+
+  _otel_span_parent_traceparent="${CI_TRACEPARENT}"
+  _otel_span_tracestate="${CI_TRACESTATE:-}"
+  _otel_span_id="${_otel_span_context:36:16}"
+  local CI_TRACEPARENT="${_otel_span_context}"
+  local CI_TRACESTATE="${_otel_span_tracestate}"
+  export CI_TRACEPARENT CI_TRACESTATE
+
+  _otel_span_name="${_otel_span_new_name}"
+  _otel_span_command="${1}"
+  _otel_span_kind="${_otel_span_new_kind}"
+  _otel_span_operation="${_otel_span_new_operation}"
+  _otel_span_attempt="${_otel_span_new_attempt}"
+  _otel_span_report="${_otel_span_new_report}"
+  _otel_span_report_count="${_otel_span_new_report_count}"
+  _otel_span_start_time_ns="$(_otel_span_time_ns)" || _otel_span_start_time_ns=""
+
+  # Under `set -e` a failing command exits the shell, so the EXIT trap exports the failed span.
+  if ! _otel_span_exit_trap_matches "."; then
+    trap '_otel_span_export "$?"' EXIT
+    _otel_span_owns_exit_trap="true"
+  fi
+
+  "$@"
+  local _otel_span_exit_code=$?
+
+  # Keep any EXIT trap that the command set for the job.
+  if [[ "${_otel_span_owns_exit_trap}" == "true" ]] && _otel_span_exit_trap_matches "_otel_span_export"; then
+    trap - EXIT
+  fi
+
+  _otel_span_export "${_otel_span_exit_code}"
+
+  _otel_span_name="${_otel_span_outer_name}"
+  _otel_span_command="${_otel_span_outer_command}"
+  _otel_span_start_time_ns="${_otel_span_outer_start_time_ns}"
+  _otel_span_id="${_otel_span_outer_id}"
+  _otel_span_parent_traceparent="${_otel_span_outer_parent}"
+  _otel_span_tracestate="${_otel_span_outer_tracestate}"
+  _otel_span_kind="${_otel_span_outer_kind}"
+  _otel_span_operation="${_otel_span_outer_operation}"
+  _otel_span_attempt="${_otel_span_outer_attempt}"
+  _otel_span_report="${_otel_span_outer_report}"
+  _otel_span_report_count="${_otel_span_outer_report_count}"
+  _otel_span_resource_snapshot="${_otel_span_outer_resource_snapshot}"
+
+  return "${_otel_span_exit_code}"
+}
+
+# Without Bash's EPOCHREALTIME, the exporter records the end time itself, which saves starting Ruby once more.
+function _otel_span_export() {
+  if [[ -n "${EPOCHREALTIME:-}" ]]; then
+    ruby "${GLCI_OTEL_SPAN_EXPORTER}" \
+      --name "${_otel_span_name}" \
+      --span-id "${_otel_span_id}" \
+      --parent-traceparent "${_otel_span_parent_traceparent}" \
+      --tracestate "${_otel_span_tracestate}" \
+      --resource-snapshot "${_otel_span_resource_snapshot}" \
+      --command "${_otel_span_command}" \
+      --operation-kind "${_otel_span_kind}" \
+      --operation-name "${_otel_span_operation}" \
+      --attempt "${_otel_span_attempt}" \
+      --rspec-report "${_otel_span_report}" \
+      --rspec-report-count "${_otel_span_report_count}" \
+      --start-time-ns "${_otel_span_start_time_ns}" \
+      --end-time-ns "$(_otel_span_time_ns)" \
+      --exit-code "${1}" || true
+  else
+    ruby "${GLCI_OTEL_SPAN_EXPORTER}" \
+      --name "${_otel_span_name}" \
+      --span-id "${_otel_span_id}" \
+      --parent-traceparent "${_otel_span_parent_traceparent}" \
+      --tracestate "${_otel_span_tracestate}" \
+      --resource-snapshot "${_otel_span_resource_snapshot}" \
+      --command "${_otel_span_command}" \
+      --operation-kind "${_otel_span_kind}" \
+      --operation-name "${_otel_span_operation}" \
+      --attempt "${_otel_span_attempt}" \
+      --rspec-report "${_otel_span_report}" \
+      --rspec-report-count "${_otel_span_report_count}" \
+      --start-time-ns "${_otel_span_start_time_ns}" \
+      --exit-code "${1}" || true
+  fi
+}
+
+# BusyBox `date` ignores `%N`, so use Bash's EPOCHREALTIME (microseconds) when available, and Ruby otherwise.
+function _otel_span_time_ns() {
+  if [[ -n "${EPOCHREALTIME:-}" ]]; then
+    echo "${EPOCHREALTIME//[!0-9]/}000"
+  else
+    ruby -e 'print Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond)'
+  fi
+}
+
+# `trap` must be the only command in the substitution: BusyBox lists no traps for `$(trap | ...)` or `( trap )`.
+function _otel_span_exit_trap_matches() {
+  local _otel_span_traps
+  _otel_span_traps="$(trap)"
+  printf '%s\n' "${_otel_span_traps}" | grep " EXIT\$" | grep -q -- "${1}"
+}
+
 function bundle_install_script() {
   section_start "bundle-info" "Ruby env info and bundle config"
   gem --version
@@ -111,10 +299,35 @@ function bundle_install_script() {
   section_end "bundle-install"
 }
 
+# Yarn 4 refetches every package even when a restored node_modules is current, so
+# the install is skipped when node_modules was built from the same inputs.
+function yarn_install_inputs_hash() {
+  local dir="${1}"
+
+  { node --version; echo "${NODE_ENV}"; cat .yarnrc.yml "${dir}/package.json" "${dir}/yarn.lock"; } | sha256sum | cut -d' ' -f1
+}
+
+function yarn_node_modules_current() {
+  local marker="${1}/node_modules/.gitlab-yarn-inputs"
+
+  [[ -f "${marker}" && "$(cat "${marker}")" == "$(yarn_install_inputs_hash "${1}")" ]]
+}
+
+function yarn_mark_node_modules_current() {
+  yarn_install_inputs_hash "${1}" > "${1}/node_modules/.gitlab-yarn-inputs"
+}
+
 function yarn_install_script() {
   section_start "yarn-install" "Installing Yarn packages"
 
-  retry yarn install --frozen-lockfile
+  if yarn_node_modules_current .; then
+    echo "node_modules matches the lockfile, skipping yarn install"
+    # The cache holds unpatched modules (GLCI_SKIP_NODE_MODULES_PATCHING), so apply the patches.
+    yarn run postinstall
+  else
+    retry yarn install --immutable
+    yarn_mark_node_modules_current .
+  fi
 
   section_end "yarn-install"
 }
@@ -122,9 +335,85 @@ function yarn_install_script() {
 function yarn_install_script_storybook() {
   section_start "yarn-install-storybook" "Installing Yarn packages for Storybook"
 
-  retry yarn storybook:install --frozen-lockfile
+  if yarn_node_modules_current storybook; then
+    echo "storybook/node_modules matches the lockfile, skipping yarn install"
+  else
+    retry yarn storybook:install --immutable
+    yarn_mark_node_modules_current storybook
+  fi
 
   section_end "yarn-install-storybook"
+}
+
+# Danger runs `git merge-base` between the MR diff base and head, but the shallow clone does not
+# reach the base, and Danger falls back to unshallowing the whole repository (slow, often fails).
+function fetch_merge_request_history_to_diff_base() {
+  local head base depth
+
+  [[ -n "${CI_MERGE_REQUEST_IID}" ]] || return 0
+  # Merged results pipelines check out a merge commit and export the MR head Danger diffs separately.
+  head="${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-${CI_COMMIT_SHA}}"
+
+  base="${CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+  if [[ -z "${base}" ]]; then
+    # GitLab exports no diff variables when the MR diff has no file changes, so ask the API like Danger does.
+    base="$(curl --silent --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+      "${CI_API_V4_URL}/projects/${CI_MERGE_REQUEST_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}" |
+      ruby -rjson -e 'puts JSON.parse(STDIN.read).dig("diff_refs", "base_sha")' 2> /dev/null)" || base=""
+  fi
+  if [[ -z "${base}" ]]; then
+    echoerr "Cannot determine the diff base of MR !${CI_MERGE_REQUEST_IID}; Danger will try to fetch history itself."
+    return 0
+  fi
+
+  # A plain merge-base is not enough: a shallow clone can answer it with an old master commit reached
+  # through a branch the MR merged, and Danger then diffs against that commit instead of the base.
+  if git merge-base --is-ancestor "${base}" "${head}" 2> /dev/null; then
+    echoinfo "Diff base ${base} is reachable from MR head ${head}; nothing to fetch."
+    return 0
+  fi
+
+  for depth in 20 100 500 2500; do
+    echoinfo "Diff base ${base} is not reachable from MR head ${head} in the shallow clone; fetching the commits of ${head} with --depth=${depth}."
+    # By SHA, as a fork pipeline's origin lacks the MR ref; not --deepen, which hangs on this repository.
+    retry git fetch --filter=tree:0 --depth="${depth}" origin "${head}" || break
+    # After a filtered fetch a missing base would be fetched on demand with its whole history.
+    GIT_NO_LAZY_FETCH=1 git merge-base --is-ancestor "${base}" "${head}" 2> /dev/null && return 0
+  done
+  echoerr "Diff base ${base} is still not reachable from ${head}; Danger will try to fetch it itself."
+}
+
+# Prints the commit the MR pipeline is based on, and fetches it when the shallow clone does not have it.
+# Callers diff against it with two dots, so they need only this commit and no history.
+function fetch_merge_request_diff_base() {
+  # Merged results pipelines set the first parent of the merge commit; detached pipelines set only the MR diff base.
+  local base="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-${CI_MERGE_REQUEST_DIFF_BASE_SHA}}"
+
+  if [[ -z "${base}" ]]; then
+    echoerr "Cannot determine the diff base: CI_MERGE_REQUEST_TARGET_BRANCH_SHA and CI_MERGE_REQUEST_DIFF_BASE_SHA are empty."
+    return 1
+  fi
+
+  if git rev-parse --verify --quiet "${base}^{commit}" > /dev/null; then
+    echoinfo "Diff base ${base} is in the clone; nothing to fetch."
+  else
+    echoinfo "Fetching diff base ${base}."
+    # The clone-gitlab-repo artifact has no job token in .git/config, and the private
+    # security mirror rejects anonymous fetches, so fetch through the token URL.
+    # stdout carries only the commit, so send retry's messages to stderr.
+    retry git fetch --depth=1 "${CI_REPOSITORY_URL}" "${base}" >&2 || return 1
+  fi
+
+  echo "${base}"
+}
+
+# The migration check scripts diff against the target branch name. Point that ref at the commit the
+# pipeline is based on, not the latest tip, so schema changes merged later do not leak into the diff.
+function set_migrations_diff_base() {
+  local base
+
+  base="$(fetch_merge_request_diff_base)" || return 1
+  git branch --force "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" "${base}"
 }
 
 function setup_database_yml() {
@@ -146,18 +435,18 @@ function setup_database_yml() {
     fi
   fi
 
-  # Set up Geo database if the job name matches `rspec-ee` or `geo`.
+  # Set up Geo database if the job name matches `rspec-ee` or `geo`, or GEO_EMBEDDING_DB is true.
   # Since Geo is an EE feature, we shouldn't set it up for non-EE tests.
-  if [[ "${CI_JOB_NAME}" =~ "rspec-ee" ]] || [[ "${CI_JOB_NAME}" =~ "geo" ]] || [[ "${CI_JOB_NAME}" =~ "db:setup-ee" ]]; then
+  if [[ "${CI_JOB_NAME}" =~ "rspec-ee" ]] || [[ "${CI_JOB_NAME}" =~ "geo" ]] || [[ "${CI_JOB_NAME}" =~ "db:setup-ee" ]] || [[ "${GEO_EMBEDDING_DB}" == "true" ]]; then
     echoinfo "Geo DB will be set up."
   else
     echoinfo "Geo DB won't be set up."
     sed -i '/geo:/,/^$/d' config/database.yml
   fi
 
-  # Set up Embedding database if the job name matches `rspec-ee`
+  # Set up Embedding database if the job name matches `rspec-ee`, or GEO_EMBEDDING_DB is true.
   # Since Embedding is an EE feature, we shouldn't set it up for non-EE tests.
-  if [[ "${CI_JOB_NAME}" =~ "rspec-ee" ]] || [[ "${CI_JOB_NAME}" =~ "db:setup-ee" ]]; then
+  if [[ "${CI_JOB_NAME}" =~ "rspec-ee" ]] || [[ "${CI_JOB_NAME}" =~ "db:setup-ee" ]] || [[ "${GEO_EMBEDDING_DB}" == "true" ]]; then
     echoinfo "Embedding DB will be set up."
   else
     echoinfo "Embedding DB won't be set up."
@@ -204,21 +493,68 @@ function setup_db() {
   section_end "setup-db"
 }
 
+# The cache key holds GLCI_DB_SCHEMA_HASH, but it's empty when cache:workhorse-hash
+# failed (allow_failure), so check the hash saved with the dump too.
+function restore_db_setup_dump_from_cache() {
+  local cache_dir="${GLCI_DB_SETUP_DUMP_CACHE_DIR}"
+
+  if [[ -n "${GLCI_DB_SCHEMA_HASH}" ]] && \
+    [[ "$(cat "${cache_dir}/schema-hash" 2>/dev/null)" == "${GLCI_DB_SCHEMA_HASH}" ]] && \
+    [[ -s "${cache_dir}/pg_dumpall.sql" ]]; then
+    echoinfo "Using the cached database dump for schema hash ${GLCI_DB_SCHEMA_HASH}."
+    cp "${cache_dir}/pg_dumpall.sql" pg_dumpall.sql
+    cp "${cache_dir}"/db/*schema_cache.yml db/
+    return 0
+  fi
+
+  echoinfo "No cached database dump for schema hash '${GLCI_DB_SCHEMA_HASH}', setting up the databases."
+  rm -rf "${cache_dir}"
+  return 1
+}
+
+function save_db_setup_dump_to_cache() {
+  local cache_dir="${GLCI_DB_SETUP_DUMP_CACHE_DIR}"
+
+  rm -rf "${cache_dir}"
+
+  if [[ -z "${GLCI_DB_SCHEMA_HASH}" ]]; then
+    return 0
+  fi
+
+  mkdir -p "${cache_dir}/db"
+  cp pg_dumpall.sql "${cache_dir}/"
+  cp db/*schema_cache.yml "${cache_dir}/db/"
+  echo "${GLCI_DB_SCHEMA_HASH}" > "${cache_dir}/schema-hash"
+}
+
+function install_locked_gem() {
+  local version start status=0 limit="${GLCI_GEM_INSTALL_TIMEOUT:-300}"
+  version=$(grep -E "^    ${1} \(" Gemfile.lock | sed 's/.*(\(.*\))/\1/')
+  start=$(date +%s)
+  # RubyGems < 4 can hang at exit when one download fails while others wait for the connection.
+  timeout "${limit}" gem install "$1" --no-document --version "${version:?$1 not found in Gemfile.lock}" || status=$?
+  # BusyBox timeout returns the stopped program's own status, so tell a timeout apart by the time taken.
+  if [ "${status}" -ne 0 ] && [ $(( $(date +%s) - start )) -ge "${limit}" ]; then
+    echoerr "gem install $1 did not finish within ${limit} seconds (GLCI_GEM_INSTALL_TIMEOUT)"
+  fi
+  return "${status}"
+}
+
 function install_gitlab_gem() {
-  gem install httparty --no-document --version 0.20.0
-  gem install gitlab --no-document --version 4.19.0
+  install_locked_gem httparty
+  install_locked_gem gitlab
 }
 
 function install_tff_gem() {
-  gem install test_file_finder --no-document --version 0.3.1
+  install_locked_gem test_file_finder
 }
 
 function install_activesupport_gem() {
-  gem install activesupport --no-document --version 7.0.8.4
+  install_locked_gem activesupport
 }
 
 function install_junit_merge_gem() {
-  gem install junit_merge --no-document --version 0.1.2
+  install_locked_gem junit_merge
 }
 
 function select_existing_files() {
@@ -364,8 +700,9 @@ function assets_image_tag() {
     echo -n "${CI_COMMIT_SHA}"
   fi
 
-  if [[ "$VUE_VERSION" = "3" ]]; then
-    echo -n '-vue3'
+  # Instrumented assets must never be reused by pipelines expecting plain ones
+  if [[ "$BABEL_ENV" = "istanbul" ]]; then
+    echo -n '-istanbul'
   fi
 }
 
@@ -390,7 +727,7 @@ function download_files() {
   echo "List of files to download:"
   cat urls_outputs.txt
 
-  curl -f --header "Private-Token: ${PROJECT_TOKEN_FOR_CI_SCRIPTS_API_USAGE}" --create-dirs --parallel --config urls_outputs.txt
+  curl -f --retry 2 --retry-all-errors --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --create-dirs --parallel --config urls_outputs.txt
 }
 
 # Taken from https://gist.github.com/jaytaylor/5a90c49e0976aadfe0726a847ce58736

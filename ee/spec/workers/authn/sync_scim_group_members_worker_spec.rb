@@ -52,6 +52,28 @@ RSpec.describe Authn::SyncScimGroupMembersWorker, feature_category: :system_acce
         expect(another_group.users).to include(user1, user2)
       end
 
+      it 'locks every linked group in id order before changing members' do
+        first, second = [group, another_group].sort_by(&:id)
+
+        expect(Member).to receive(:lock_source).with(first).ordered.and_call_original
+        expect(Member).to receive(:lock_source).with(second).ordered.and_call_original
+        allow(Member).to receive(:lock_source).and_call_original
+
+        worker.perform(scim_group_uid, user_ids, 'add')
+      end
+
+      context 'when lock_member_creation is disabled' do
+        before do
+          stub_feature_flags(lock_member_creation: false)
+        end
+
+        it 'does not lock the groups' do
+          expect(Member).not_to receive(:lock_source)
+
+          worker.perform(scim_group_uid, user_ids, 'add')
+        end
+      end
+
       context 'with multiple group links having different access levels' do
         let_it_be(:maintainer_link) do
           create(:saml_group_link,
@@ -117,7 +139,6 @@ RSpec.describe Authn::SyncScimGroupMembersWorker, feature_category: :system_acce
 
       context 'with BSO (Block Seat Overages) enabled' do
         before do
-          stub_feature_flags(bso_minimal_access_fallback: true)
           stub_licensed_features(minimal_access_role: true)
         end
 
@@ -192,7 +213,6 @@ RSpec.describe Authn::SyncScimGroupMembersWorker, feature_category: :system_acce
                 user_id: user1.id,
                 requested_access_level: Gitlab::Access::DEVELOPER,
                 adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS,
-                feature_flag: 'bso_minimal_access_fallback',
                 scim_group_uid: scim_group_uid
               )
             )
@@ -205,7 +225,6 @@ RSpec.describe Authn::SyncScimGroupMembersWorker, feature_category: :system_acce
                 user_id: user1.id,
                 requested_access_level: Gitlab::Access::DEVELOPER,
                 adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS,
-                feature_flag: 'bso_minimal_access_fallback',
                 scim_group_uid: scim_group_uid
               )
             )
@@ -253,19 +272,6 @@ RSpec.describe Authn::SyncScimGroupMembersWorker, feature_category: :system_acce
               expect(redis.sismember(root_groups_key, group.root_ancestor.id.to_s)).to be false
               expect(redis.sismember(root_groups_key, another_group.root_ancestor.id.to_s)).to be false
             end
-          end
-        end
-
-        context 'when feature flag is disabled' do
-          before do
-            stub_feature_flags(bso_minimal_access_fallback: false)
-          end
-
-          it 'adds users with the original access level (bypasses BSO)' do
-            execute_worker
-
-            member = group.members.find_by(user_id: user1.id)
-            expect(member.access_level).to eq(Gitlab::Access::DEVELOPER)
           end
         end
 
@@ -323,6 +329,57 @@ RSpec.describe Authn::SyncScimGroupMembersWorker, feature_category: :system_acce
         end
       end
 
+      context 'when a removed user belongs to another SCIM group' do
+        let_it_be(:other_scim_group_uid) { SecureRandom.uuid }
+
+        before do
+          create(:scim_group_membership, user: user1, scim_group_uid: other_scim_group_uid)
+        end
+
+        it 'keeps the user in a group the other SCIM group also links' do
+          create(:saml_group_link, group: group, scim_group_uid: other_scim_group_uid)
+
+          worker.perform(scim_group_uid, [user1.id], 'remove')
+
+          expect(group.member?(user1)).to be(true)
+          expect(another_group.member?(user1)).to be(false)
+        end
+
+        it 'does not lock or change groups linked only to the other SCIM group' do
+          other_group = create(:group)
+          create(:saml_group_link, group: other_group, scim_group_uid: other_scim_group_uid,
+            access_level: Gitlab::Access::MAINTAINER)
+          other_group.add_member(user1, Gitlab::Access::DEVELOPER)
+
+          expect(Member).not_to receive(:lock_source).with(other_group)
+          allow(Member).to receive(:lock_source).and_call_original
+
+          worker.perform(scim_group_uid, [user1.id], 'remove')
+
+          expect(other_group.members.find_by(user: user1).access_level).to eq(Gitlab::Access::DEVELOPER)
+        end
+
+        # Stands in for another job committing while this one waits: the membership appears only once the last
+        # up-front lock is taken, so the user is kept only if retained memberships are read after every lock.
+        it 'reads retained memberships after taking all the locks' do
+          last_locked = [group, another_group].max_by(&:id)
+          link = create(:saml_group_link, group: group, scim_group_uid: SecureRandom.uuid)
+
+          allow(Member).to receive(:lock_source).and_wrap_original do |original, source|
+            result = original.call(source)
+            uid = link.scim_group_uid
+            moved = Authn::ScimGroupMembership.exists?(user_id: user1.id, scim_group_uid: uid)
+            create(:scim_group_membership, user: user1, scim_group_uid: uid) if source == last_locked && !moved
+
+            result
+          end
+
+          worker.perform(scim_group_uid, [user1.id], 'remove')
+
+          expect(group.member?(user1)).to be(true)
+        end
+      end
+
       context 'with non-existent user IDs' do
         it 'handles non-existent user IDs' do
           expect { worker.perform(scim_group_uid, [non_existing_record_id], 'remove') }
@@ -363,6 +420,10 @@ RSpec.describe Authn::SyncScimGroupMembersWorker, feature_category: :system_acce
           create(:saml_group_link, group: another_group_for_replace, scim_group_uid: another_scim_group_uid)
         end
 
+        let_it_be(:another_link_to_group) do
+          create(:saml_group_link, group: group, scim_group_uid: another_scim_group_uid)
+        end
+
         before do
           create(:scim_group_membership, user: user1, scim_group_uid: another_scim_group_uid)
           another_group_for_replace.add_member(user1, Gitlab::Access::DEVELOPER)
@@ -375,11 +436,12 @@ RSpec.describe Authn::SyncScimGroupMembersWorker, feature_category: :system_acce
         it 'preserves group membership for users who belong to other SCIM groups' do
           worker.perform(scim_group_uid, [user3.id], 'replace')
 
+          # Only the retained link to the managed group is passed, not the one to another_group_for_replace
           expect(Groups::SyncService).to have_received(:new).with(
             group,
             user1,
             hash_including(
-              group_links: [another_group_link_for_replace],
+              group_links: [another_link_to_group],
               manage_group_ids: [group.id]
             )
           )

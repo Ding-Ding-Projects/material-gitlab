@@ -45,7 +45,7 @@ namespace :gitlab do
 
       puts "Successfully destroyed the Duo Enterprise add-on purchase" if duo_enterprise.destroy
 
-      if duo_pro.update(add_on: GitlabSubscriptions::AddOn.find_by(name: "duo_enterprise"))
+      if duo_pro.update(add_on: GitlabSubscriptions::SystemDefined::AddOn.find_by(name: "duo_enterprise"))
         puts "Successfully upgraded Duo Pro to Duo Enterprise"
       end
 

@@ -58,10 +58,16 @@ RSpec.describe Integrations::Datadog, feature_category: :continuous_integration 
 
   it_behaves_like Integrations::HasWebHook do
     let(:integration) { instance }
-    let(:hook_url) { "#{described_class::URL_TEMPLATE % { datadog_domain: dd_site }}?dd-api-key={api_key}&env=#{dd_env}&service=#{dd_service}" }
+    let(:hook_url) { "#{format(described_class::URL_TEMPLATE, datadog_domain: dd_site)}?dd-api-key={api_key}&env=#{dd_env}&service=#{dd_service}" }
   end
 
   it_behaves_like Integrations::HasAvatar
+
+  describe '#execution_budget_key' do
+    it 'uses its own budget bucket, separate from the shared one' do
+      expect(instance.execution_budget_key).to eq(:integration_executions_datadog)
+    end
+  end
 
   describe 'validations' do
     subject { instance }
@@ -135,8 +141,14 @@ RSpec.describe Integrations::Datadog, feature_category: :continuous_integration 
       context 'with datadog_ci_visibility disabled' do
         let(:dd_ci_visibility) { false }
 
-        it { is_expected.not_to allow_value(true).for(:archive_trace_events) }
         it { is_expected.to allow_value(false).for(:archive_trace_events) }
+
+        it 'syncs archive_trace_events to false instead of raising a validation error' do
+          instance.archive_trace_events = true
+
+          expect(instance).to be_valid
+          expect(instance.archive_trace_events).to be(false)
+        end
       end
 
       context 'with datadog_ci_visibility enabled' do
@@ -161,12 +173,33 @@ RSpec.describe Integrations::Datadog, feature_category: :continuous_integration 
     end
   end
 
+  describe 'datadog_exclude_pipeline_variables field' do
+    it 'is an opt-in checkbox in the CI Visibility section', :aggregate_failures do
+      field = instance.form_fields.find { |form_field| form_field[:name] == 'datadog_exclude_pipeline_variables' }
+
+      expect(field.type).to eq(:checkbox)
+      expect(field.section).to eq(described_class::SECTION_TYPE_CONFIGURATION)
+      expect([field.title, field.checkbox_label, field.help]).to all(be_present)
+      expect(instance.datadog_exclude_pipeline_variables).to be_falsey
+    end
+  end
+
   describe 'upgrade from previous version' do
     subject { instance.datadog_ci_visibility }
 
+    let(:instance) do
+      described_class.instantiate(
+        'id' => non_existing_record_id,
+        'project_id' => project.id,
+        'active' => active,
+        'type_new' => 'Integrations::Datadog',
+        'encrypted_properties' => nil,
+        'encrypted_properties_iv' => nil
+      )
+    end
+
     context 'with previously active integration' do
       let(:active) { true }
-      let(:dd_ci_visibility) { nil }
 
       # If the integration was active but no datadog_ci_visibility is in the
       # properties, we're expecting it to be true since this was the previous default
@@ -175,11 +208,102 @@ RSpec.describe Integrations::Datadog, feature_category: :continuous_integration 
 
     context 'with previously inactive integration' do
       let(:active) { false }
-      let(:dd_ci_visibility) { nil }
 
       # If the integration is not active, datadog_ci_visibility shouldn't be initialized
       # since it's now opt-in
       it { is_expected.to be(false) }
+    end
+  end
+
+  describe 'initial setup' do
+    let(:active) { false }
+    let(:dd_ci_visibility) { nil }
+
+    it 'defaults CI Visibility to enabled' do
+      expect(instance.datadog_ci_visibility).to be(true)
+    end
+
+    it 'defaults log pulling to enabled' do
+      expect(instance.archive_trace_events).to be(true)
+    end
+
+    it 'hides log pulling until the integration is saved' do
+      expect(instance.form_fields.pluck(:name)).not_to include('archive_trace_events')
+    end
+
+    it 'does not override an explicitly set value while CI Visibility is enabled' do
+      instance.archive_trace_events = false
+
+      expect(instance).to be_valid
+      expect(instance.archive_trace_events).to be(false)
+    end
+
+    it 'shows log pulling after the integration is saved' do
+      instance.save!
+
+      expect(instance.form_fields.pluck(:name)).to include('archive_trace_events')
+    end
+
+    context 'when CI Visibility is explicitly disabled' do
+      let(:dd_ci_visibility) { false }
+
+      it 'defaults log pulling to disabled' do
+        expect(instance.archive_trace_events).to be(false)
+      end
+
+      it 'keeps log pulling disabled during validation' do
+        instance.archive_trace_events = true
+
+        expect { instance.valid? }.to change { instance.archive_trace_events }.from(true).to(false)
+      end
+    end
+
+    context 'when activating the integration on first save with CI Visibility disabled' do
+      let(:active) { true }
+      let(:dd_ci_visibility) { false }
+
+      it 'keeps log pulling in sync with CI Visibility instead of raising a validation error' do
+        instance.archive_trace_events = true
+
+        expect(instance).to be_valid
+        expect(instance.archive_trace_events).to be(false)
+      end
+    end
+
+    context 'when the integration is built and then activated in a separate step' do
+      it 'keeps log pulling in sync with the final CI Visibility value on save' do
+        integration = described_class.new(project: project)
+
+        integration.assign_attributes(
+          active: true,
+          api_key: api_key,
+          datadog_site: dd_site,
+          datadog_ci_visibility: false
+        )
+
+        expect(integration).to be_valid
+        expect(integration.archive_trace_events).to be(false)
+      end
+    end
+
+    context 'once the integration has already been saved' do
+      let(:active) { true }
+      let(:dd_ci_visibility) { true }
+
+      it 'no longer syncs log pulling with CI Visibility on later edits' do
+        saved_instance.update!(archive_trace_events: false)
+
+        expect { saved_instance.update!(datadog_ci_visibility: false) }
+          .not_to change { saved_instance.archive_trace_events }
+      end
+
+      it 'raises a validation error when only disabling CI Visibility while log pulling stays enabled' do
+        saved_instance # both start enabled by default
+
+        expect(saved_instance.archive_trace_events).to be(true)
+        expect(saved_instance.update(datadog_ci_visibility: false)).to be(false)
+        expect(saved_instance.errors[:archive_trace_events]).to include('requires CI Visibility to be enabled')
+      end
     end
   end
 
@@ -263,11 +387,46 @@ RSpec.describe Integrations::Datadog, feature_category: :continuous_integration 
     end
 
     context 'with pipeline data' do
-      let(:data) { pipeline_data }
+      let(:data) { Gitlab::DataBuilder::Pipeline.build(Ci::Pipeline.find(pipeline.id)) }
       let(:expected_headers) { { ::Gitlab::WebHooks::GITLAB_EVENT_HEADER => 'Pipeline Hook' } }
       let(:expected_body) { data.with_retried_builds.to_json }
 
+      def sent_payload
+        body = nil
+        expect(a_request(:post, expected_hook_url).with { |req| body = req.body }).to have_been_made
+
+        Gitlab::Json::SafeParser.parse(body)
+      end
+
+      before_all do
+        create(:ci_pipeline_variable, pipeline: pipeline, key: 'FORWARDED', value: 'secret-value')
+      end
+
       it { expect(a_request(:post, expected_hook_url).with(headers: expected_headers, body: expected_body)).to have_been_made }
+
+      it 'sends pipeline variables' do
+        expect(sent_payload.dig('object_attributes', 'variables')).to eq([{ 'key' => 'FORWARDED', 'value' => 'secret-value' }])
+      end
+
+      context 'when pipeline variables are excluded' do
+        let(:instance) { super().tap { |integration| integration.datadog_exclude_pipeline_variables = true } }
+
+        shared_examples 'sends the pipeline without variables' do
+          it 'sends empty variables and keeps the rest of the payload', :aggregate_failures do
+            expect(sent_payload.dig('object_attributes', 'variables')).to eq([])
+            expect(sent_payload['builds']).not_to be_empty
+            expect(a_request(:post, expected_hook_url).with { |req| req.body.include?('secret-value') }).not_to have_been_made
+          end
+        end
+
+        it_behaves_like 'sends the pipeline without variables'
+
+        context 'when the payload went through the Sidekiq round trip' do
+          let(:data) { Gitlab::WebHooks.prepare_data(Gitlab::Json::SafeParser.parse(super().to_json)) }
+
+          it_behaves_like 'sends the pipeline without variables'
+        end
+      end
     end
 
     context 'with job data' do
@@ -276,6 +435,14 @@ RSpec.describe Integrations::Datadog, feature_category: :continuous_integration 
       let(:expected_body) { data.to_json }
 
       it { expect(a_request(:post, expected_hook_url).with(headers: expected_headers, body: expected_body)).to have_been_made }
+
+      context 'when pipeline variables are excluded' do
+        let(:instance) { super().tap { |integration| integration.datadog_exclude_pipeline_variables = true } }
+
+        it 'sends the payload unchanged' do
+          expect(a_request(:post, expected_hook_url).with(headers: expected_headers, body: expected_body)).to have_been_made
+        end
+      end
     end
 
     context 'with archive trace data' do

@@ -7,6 +7,7 @@ module Types
         graphql_name 'AiCatalogFlowVersion'
         description 'An AI catalog flow version'
         authorize :read_ai_catalog_item
+        authorize_granular_token permissions: :read_ai_catalog_item, boundary: :user, boundary_type: :user
 
         field :definition, GraphQL::Types::String,
           null: true,

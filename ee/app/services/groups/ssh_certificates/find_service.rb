@@ -3,6 +3,8 @@
 module Groups
   module SshCertificates
     class FindService
+      Reason = ::Gitlab::SshCertificates::Reason
+
       def initialize(ca_fingerprint, user_identifier, namespace_id: nil)
         @ca_fingerprint = ca_fingerprint
         @user_identifier = user_identifier
@@ -23,17 +25,17 @@ module Groups
 
       def find_by_namespace
         certificate = ::Groups::SshCertificate.for_fingerprint(ca_fingerprint).for_namespace(namespace_id).first
-        return error('Certificate Not Found', :not_found) unless certificate
+        return error('Certificate Not Found', Reason::CERTIFICATE_NOT_FOUND) unless certificate
 
         validate_certificate(certificate)
       end
 
       def find_across_namespaces
         certificates = ::Groups::SshCertificate.for_fingerprint(ca_fingerprint)
-        return error('Certificate Not Found', :not_found) if certificates.empty?
+        return error('Certificate Not Found', Reason::CERTIFICATE_NOT_FOUND) if certificates.empty?
 
         user = ::User.find_by_login(user_identifier)
-        return error('User Not Found', :not_found) unless user
+        return error('User Not Found', Reason::USER_NOT_FOUND) unless user
 
         last_error = nil
         certificates.each do |certificate|
@@ -48,13 +50,18 @@ module Groups
 
       def validate_certificate(certificate, user: nil)
         group = certificate.group
-        return error('Feature is not available', :forbidden) unless group.licensed_feature_available?(:ssh_certificates)
+        unless group.licensed_feature_available?(:ssh_certificates)
+          return error('Feature is not available', Reason::FEATURE_NOT_AVAILABLE)
+        end
 
         user ||= ::User.find_by_login(user_identifier)
         user = group.all_group_members.non_invite.with_user(user).first ? user : nil
 
-        return error('User Not Found', :not_found) unless user
-        return error('Not an Enterprise User of the group', :forbidden) unless user.enterprise_user_of_group?(group)
+        return error('User Not Found', Reason::USER_NOT_FOUND) unless user
+
+        unless user.enterprise_user_of_group?(group)
+          return error('Not an Enterprise User of the group', Reason::NOT_ENTERPRISE_USER)
+        end
 
         ServiceResponse.success(payload: { user: user, group: group })
       end

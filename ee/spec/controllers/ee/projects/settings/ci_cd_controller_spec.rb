@@ -25,13 +25,13 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to render_template(:show)
-        expect(subject.view_assigns['group_protected_environments'])
+        expect(controller.view_assigns['group_protected_environments'])
           .to match_array([group_protected_environment, parent_group_protected_environment])
       end
     end
 
     describe 'PATCH update' do
-      subject do
+      subject(:update_settings) do
         patch :update, params: {
           namespace_id: project.namespace.to_param,
           project_id: project,
@@ -111,7 +111,7 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
           let(:params) { { allow_pipeline_trigger_approve_deployment: true } }
 
           it 'sets allow_pipeline_trigger_approve_deployment' do
-            expect { subject }.to change {
+            expect { update_settings }.to change {
               project.reload.allow_pipeline_trigger_approve_deployment
             }.from(false).to(true)
           end
@@ -125,9 +125,46 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
           end
 
           it 'sets allow_composite_identities_to_run_pipelines' do
-            expect { subject }.to change {
+            expect { update_settings }.to change {
               project.reload.ci_cd_settings.allow_composite_identities_to_run_pipelines
             }.from(false).to(true)
+          end
+        end
+      end
+
+      context 'when a mirrored project has a CI configuration path' do
+        let_it_be(:mirror_user) { create(:user) }
+        let(:project) do
+          create(:project, group: group, maintainers: user, mirror: true,
+            import_url: 'http://example.com/repo.git', mirror_user: mirror_user, ci_config_path: 'ci/existing.yml')
+        end
+
+        let(:params) { { ci_config_path: ci_config_path, build_timeout_human_readable: '1h' } }
+
+        before do
+          stub_licensed_features(repository_mirrors: true)
+        end
+
+        context 'when the path is unchanged' do
+          let(:ci_config_path) { 'ci/existing.yml' }
+
+          it 'keeps the mirror user while saving other settings', :aggregate_failures do
+            update_settings
+
+            expect(response).to have_gitlab_http_status(:found)
+            expect(project.reload).to have_attributes(mirror: true, build_timeout: 3600, mirror_user_id: mirror_user.id)
+          end
+        end
+
+        context 'when the path changes' do
+          let(:ci_config_path) { 'ci/new.yml' }
+
+          it 'makes the maintainer the mirror user', :aggregate_failures do
+            update_settings
+
+            expect(response).to have_gitlab_http_status(:found)
+            expect(project.reload).to have_attributes(mirror: true, ci_config_path: ci_config_path,
+              mirror_user_id: user.id)
           end
         end
       end

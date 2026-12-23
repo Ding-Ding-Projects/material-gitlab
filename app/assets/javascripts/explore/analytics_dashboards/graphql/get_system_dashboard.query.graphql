@@ -7,5 +7,6 @@ query getSystemDashboard($slug: String!) {
     config
     system
     slug
+    errors
   }
 }

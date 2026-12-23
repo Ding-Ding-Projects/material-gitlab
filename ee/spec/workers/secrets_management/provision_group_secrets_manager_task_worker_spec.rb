@@ -17,9 +17,10 @@ RSpec.describe SecretsManagement::ProvisionGroupSecretsManagerTaskWorker, :gitla
 
   let(:provision_service_class) { SecretsManagement::GroupSecretsManagers::ProvisionService }
   let(:maintenance_task_class) { SecretsManagement::GroupSecretsManagerMaintenanceTask }
+  let(:full_namespace_path) { secrets_manager.full_group_namespace_path }
 
   before do
-    stub_feature_flags(secrets_manager_paid_experience: false)
+    stub_secrets_manager_entitlement
   end
 
   describe '#perform' do

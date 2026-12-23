@@ -16,7 +16,8 @@ module Deployments
       environment.deployments.build(deployment_attributes).tap do |deployment|
         # Deployment#change_status already saves the model, so we only need to
         # call #save ourselves if no status is provided.
-        if (status = params[:status])
+        status = params[:status]
+        if status
           deployment.update_status(status)
         else
           deployment.save

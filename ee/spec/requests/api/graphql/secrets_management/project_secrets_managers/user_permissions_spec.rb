@@ -52,13 +52,19 @@ RSpec.describe 'projectSecretsManager userPermissions', :gitlab_secrets_manager,
   it_behaves_like 'authorizing granular token permissions for GraphQL', :read_secrets_manager do
     let(:user) { create(:user, maintainer_of: project) }
     let(:boundary_object) { project }
-    # Query a data field, not userPermissions: permission-metadata types are
-    # not readable by granular tokens (they carry no directive by design).
     let(:query) do
       graphql_query_for('projectSecretsManager', { project_path: project.full_path }, 'status')
     end
 
     let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+    :read_secrets_manager do
+    let(:user) { create(:user, maintainer_of: project) }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { %i[project_secrets_manager user_permissions] }
   end
 
   context 'when current user is a guest' do
@@ -86,33 +92,93 @@ RSpec.describe 'projectSecretsManager userPermissions', :gitlab_secrets_manager,
     end
   end
 
-  context 'when current user has no OpenBao grant (Developer role)' do
-    let(:current_user) { create(:user, developer_of: project) }
+  context 'when current user has the default Maintainer role grant' do
+    let(:current_user) { create(:user, maintainer_of: project) }
 
-    it 'returns false for all permissions' do
+    it 'returns readMetadata, createSecrets and updateSecrets true and deleteSecrets false' do
       post_query
 
       expect(permissions).to eq(
-        'readMetadata' => false,
-        'createSecrets' => false,
+        'readMetadata' => true,
+        'createSecrets' => true,
+        'updateSecrets' => true,
+        'deleteSecrets' => false
+      )
+    end
+
+    context 'when an owner removes the Maintainer role grant' do
+      before do
+        SecretsManagement::ProjectSecretsPermissions::DeleteService.new(project, owner)
+          .execute(principal_id: Gitlab::Access::MAINTAINER, principal_type: 'Role')
+      end
+
+      it 'returns false for all permissions' do
+        post_query
+
+        expect(permissions).to eq(
+          'readMetadata' => false,
+          'createSecrets' => false,
+          'updateSecrets' => false,
+          'deleteSecrets' => false
+        )
+      end
+    end
+
+    context 'when an owner downgrades the Maintainer role grant to read only' do
+      before do
+        update_project_secrets_permission(
+          user: owner,
+          project: project,
+          actions: %w[read],
+          principal: { id: Gitlab::Access::MAINTAINER, type: 'Role' }
+        )
+      end
+
+      it 'returns readMetadata=true and others false' do
+        post_query
+
+        expect(permissions).to eq(
+          'readMetadata' => true,
+          'createSecrets' => false,
+          'updateSecrets' => false,
+          'deleteSecrets' => false
+        )
+      end
+    end
+  end
+
+  context 'when current user has the default Developer role grant' do
+    let(:current_user) { create(:user, developer_of: project) }
+
+    # The default grants `create` without `update`, so the pair of booleans is
+    # what separates the Developer default from the Maintainer default.
+    it 'returns readMetadata and createSecrets true, updateSecrets and deleteSecrets false' do
+      post_query
+
+      expect(permissions).to eq(
+        'readMetadata' => true,
+        'createSecrets' => true,
         'updateSecrets' => false,
         'deleteSecrets' => false
       )
     end
-  end
 
-  context 'when current user has no OpenBao grant (Maintainer role)' do
-    let(:current_user) { create(:user, maintainer_of: project) }
+    context 'when an owner removes the Developer role grant' do
+      before do
+        SecretsManagement::ProjectSecretsPermissions::DeleteService.new(project, owner)
+          .execute(principal_id: Gitlab::Access::DEVELOPER, principal_type: 'Role')
+      end
 
-    it 'returns false for all permissions' do
-      post_query
+      it 'returns false for all permissions' do
+        post_query
 
-      expect(permissions).to eq(
-        'readMetadata' => false,
-        'createSecrets' => false,
-        'updateSecrets' => false,
-        'deleteSecrets' => false
-      )
+        expect(permissions).to eq(
+          'readMetadata' => false,
+          'createSecrets' => false,
+          'updateSecrets' => false,
+          'deleteSecrets' => false
+        )
+      end
     end
   end
 
@@ -134,6 +200,32 @@ RSpec.describe 'projectSecretsManager userPermissions', :gitlab_secrets_manager,
       expect(permissions).to eq(
         'readMetadata' => true,
         'createSecrets' => false,
+        'updateSecrets' => false,
+        'deleteSecrets' => false
+      )
+    end
+  end
+
+  context 'when current user has read+create OpenBao grant' do
+    let(:current_user) { create(:user, reporter_of: project) }
+
+    before do
+      update_project_secrets_permission(
+        user: owner,
+        project: project,
+        actions: %w[read create],
+        principal: { id: current_user.id, type: 'User' }
+      )
+    end
+
+    # `create` withholds `update` on the data path, which is where both booleans
+    # are read from, so the pair distinguishes create-only from full write.
+    it 'returns createSecrets=true and updateSecrets=false' do
+      post_query
+
+      expect(permissions).to eq(
+        'readMetadata' => true,
+        'createSecrets' => true,
         'updateSecrets' => false,
         'deleteSecrets' => false
       )
@@ -224,7 +316,7 @@ RSpec.describe 'projectSecretsManager userPermissions', :gitlab_secrets_manager,
   end
 
   context 'when current user has an expired grant' do
-    let(:current_user) { create(:user, developer_of: project) }
+    let(:current_user) { create(:user, reporter_of: project) }
 
     before do
       update_project_secrets_permission(
@@ -270,11 +362,7 @@ RSpec.describe 'projectSecretsManager userPermissions', :gitlab_secrets_manager,
     end
   end
 
-  context 'when current user has a grant via Group principal' do
-    # The project belongs to a group; granting via that group's ID lets OpenBao
-    # union the group policy into the user's effective capabilities.
-    # The user must be a member of the group so the group ID appears in their
-    # JWT `groups` claim.
+  context 'when a leftover Group principal policy exists' do
     let_it_be(:group) { create(:group) }
     let_it_be(:group_project) { create(:project, group: group) }
     let(:group_project_secrets_manager) { create(:project_secrets_manager, project: group_project) }
@@ -297,29 +385,26 @@ RSpec.describe 'projectSecretsManager userPermissions', :gitlab_secrets_manager,
     end
 
     before_all do
-      group.add_developer(current_user)
+      group.add_reporter(current_user)
     end
 
     before do
       provision_project_secrets_manager(group_project_secrets_manager, group_owner)
 
-      update_project_secrets_permission(
-        user: group_owner,
-        project: group_project,
-        actions: %w[read write],
-        principal: { id: group.id, type: 'Group' }
-      )
+      create_legacy_group_policies(group_project_secrets_manager, group.id)
     end
 
-    it 'unions group-membership policy into effective capabilities' do
+    # Group principals were removed. A policy left in OpenBao never attaches,
+    # because the JWT no longer carries a groups claim.
+    it 'does not grant any capability through the group policy' do
       post_graphql(query, current_user: current_user)
 
       group_permissions = graphql_data_at(:project_secrets_manager, :user_permissions)
 
       expect(group_permissions).to eq(
-        'readMetadata' => true,
-        'createSecrets' => true,
-        'updateSecrets' => true,
+        'readMetadata' => false,
+        'createSecrets' => false,
+        'updateSecrets' => false,
         'deleteSecrets' => false
       )
     end
@@ -363,6 +448,59 @@ RSpec.describe 'projectSecretsManager userPermissions', :gitlab_secrets_manager,
         'updateSecrets' => false,
         'deleteSecrets' => false
       )
+    end
+  end
+
+  # `readOnly` must stay reachable while the instance is read-only: the read-only
+  # middleware allowlists GraphQL POSTs, and only mutations are refused. The
+  # frontend relies on this query to render the maintenance banner.
+  context 'when the instance is read-only (maintenance mode)' do
+    let(:current_user) { create(:user, maintainer_of: project) }
+
+    let(:query) do
+      graphql_query_for(
+        'projectSecretsManager',
+        { project_path: project.full_path },
+        <<~FIELDS
+          readOnly
+          userPermissions {
+            readMetadata
+            createSecrets
+            updateSecrets
+            deleteSecrets
+          }
+        FIELDS
+      )
+    end
+
+    before do
+      stub_maintenance_mode_setting(true)
+    end
+
+    it 'returns readOnly true and zeroes every write while keeping reads', :aggregate_failures do
+      post_query
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data_at(:project_secrets_manager, :read_only)).to be(true)
+      expect(permissions).to eq(
+        'readMetadata' => true,
+        'createSecrets' => false,
+        'updateSecrets' => false,
+        'deleteSecrets' => false
+      )
+    end
+
+    context 'when maintenance mode is turned off again' do
+      before do
+        stub_maintenance_mode_setting(false)
+      end
+
+      it 'returns readOnly false and the OpenBao capabilities' do
+        post_query
+
+        expect(graphql_data_at(:project_secrets_manager, :read_only)).to be(false)
+        expect(permissions).to include('createSecrets' => true, 'updateSecrets' => true)
+      end
     end
   end
 end

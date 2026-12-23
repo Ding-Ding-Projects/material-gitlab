@@ -37,6 +37,7 @@ $right-sidebar-policies-width: 350px;
 .security-policies {
   grid-template-areas: 'content sidebar';
   grid-template-columns: 1fr $right-sidebar-policies-width;
+  grid-template-rows: auto 1fr;
   grid-gap: $gl-spacing-scale-5;
 
   @include gl-container-width-up(lg, panel) {
@@ -47,9 +48,21 @@ $right-sidebar-policies-width: 350px;
 .security-policies-split-view {
   grid-template-areas: 'content sidebar';
   grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto 1fr;
+
+  // Section widths come from the panel resizer, but only apply while the
+  // two-column grid is active; below lg the sections stack at full width.
+  @include gl-container-width-up(lg, panel) {
+    .security-policies-rule-section {
+      width: var(--rule-section-width, 100%);
+    }
+
+    .security-policies-sidebar {
+      width: var(--yaml-section-width, 100%);
+    }
+  }
 }
 
-.security-policies-content,
 .security-policies-actions {
   grid-area: content;
   grid-row: auto;
@@ -62,6 +75,8 @@ $right-sidebar-policies-width: 350px;
 
 .security-policies-sidebar {
   grid-area: sidebar;
+  // Span the actions row too, so a tall YAML editor doesn't push the actions down.
+  grid-row: 1 / span 2;
 }
 
 .security-policies-drag-handle {

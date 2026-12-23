@@ -13,7 +13,7 @@ import {
 import { PARAM_KEY_SEARCH } from '~/ci/runner/constants';
 import { PARAM_KEY_UPGRADE_STATUS } from './constants';
 
-/* eslint-disable import/export */
+/* eslint-disable import-x/export */
 
 // Override following functions in EE, export the rest
 export * from '~/ci/runner/runner_search_utils';
@@ -61,4 +61,4 @@ export const fromSearchToVariables = (search) => {
   return { ...ceVariables, ...eeVariables };
 };
 
-/* eslint-enable import/export */
+/* eslint-enable import-x/export */

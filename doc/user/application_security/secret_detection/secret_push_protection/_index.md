@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Secret push protection
 ---
 
@@ -20,6 +20,7 @@ title: Secret push protection
 - Feature flag `pre_receive_secret_detection_beta_release` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/472418) in GitLab 17.4.
 - [Generally available](https://gitlab.com/groups/gitlab-org/-/epics/13107) in GitLab 17.5.
 - Feature flag `pre_receive_secret_detection_push_check` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/472419) in GitLab 17.7.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226410) to support enforcement for instances in GitLab 19.0.
 
 {{< /history >}}
 
@@ -39,7 +40,7 @@ the push is blocked.
 <!-- To edit the diagram, use either Draw.io or the VS Code extension "Draw.io Integration" -->
 ![A flowchart showing how secret protection can block a push](img/spp_workflow_v17_9.drawio.svg)
 
-When a push is blocked, GitLab prompts a message that includes:
+When a push is blocked, GitLab displays a message that includes:
 
 - Commit ID containing the secret.
 - Filename and line containing the secret.
@@ -71,36 +72,39 @@ You can [exclude](../exclusions.md) selected secrets from detection by secret pu
 
 ## Getting started
 
-On GitLab Dedicated and GitLab Self-Managed instances, you must:
+On GitLab Dedicated and GitLab Self-Managed instances, an administrator must configure
+secret push protection for the instance:
 
-1. Allow secret push protection on the entire instance.
-1. Enable secret push protection. You can either:
-   - Enable secret push protection in a specific project.
-   - Use the API to enable secret push protection for all projects in group.
+- If the setting is **Disabled**, secret push protection is unavailable for projects.
+- If the setting is **Available**, you can enable secret push protection in individual
+  projects or use the API to enable it for all projects in a group.
+- If the setting is **Enforced**, secret push protection is enabled for all projects
+  and cannot be disabled in individual projects.
 
-### Allow the use of secret push protection in your GitLab instance
+### Configure secret push protection for your GitLab instance
 
-On GitLab Dedicated and GitLab Self-Managed instances, you must allow secret push protection before you can enable it in a project.
+On GitLab Dedicated and GitLab Self-Managed instances, an administrator can make
+secret push protection available for configuration for each project or enforce it for all projects.
 
 Prerequisites:
 
-- You must be an administrator for your GitLab instance.
+- Administrator access to your GitLab instance.
 
-To allow the use of secret push protection in your GitLab instance:
+To configure secret push protection in your GitLab instance:
 
 1. Sign in to your GitLab instance as an administrator.
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Security and compliance**.
-1. Under **Secret detection**, select or clear **Allow secret push protection**.
-
-Secret push protection is allowed on the instance. To use this feature, you must enable it per project.
+1. Under **Secret detection**, select **Disabled**, **Available**, or **Enforced**.
+1. Select **Save changes**.
 
 ### Enable secret push protection in a project
 
 Prerequisites:
 
 - You must have the Security Manager, Maintainer, or Owner role for the project.
-- On GitLab Dedicated and GitLab Self-Managed, you must allow secret push protection on the instance.
+- On GitLab Dedicated and GitLab Self-Managed, the instance setting must be
+  **Available**.
 
 To enable secret push protection in a project:
 
@@ -120,7 +124,7 @@ You can also enable secret push protection for all projects in a group [with the
 
 Secret push protection does not block a secret when:
 
-- You used the skip secret push protection option when you pushed
+- You use the skip secret push protection option when you push
   the commits.
 - The secret is excluded from secret push protection.
 - The secret is in a path defined as an [exclusion](../exclusions.md).
@@ -129,7 +133,7 @@ Secret push protection does not check a file in a commit when:
 
 - The file is a binary file.
 - The file or diff patch is larger than 1 MiB.
-- The file was renamed, deleted, or moved without changes to the content.
+- The file is renamed, deleted, or moved without changes to the content.
 - The content of the file is identical to the content of another file in the source code.
 - The file is contained in the initial push that created the repository.
 - The push contains more than 350,000 changed lines in total.
@@ -142,11 +146,26 @@ Secret push protection does not check a file in a commit when:
 - [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/480092) in GitLab 17.6.
 - [Added](https://gitlab.com/gitlab-org/gitlab/-/issues/491282) support for Web IDE pushes in GitLab 17.10 [with a feature flag](../../../../administration/feature_flags/_index.md) named `secret_checks_for_web_requests`. Disabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/525627) in GitLab 17.11. Feature flag `spp_scan_diffs` removed.
-- [Removed](https://gitlab.com/gitlab-org/gitlab/-/issues/525629) `secret_checks_for_web_requests` feature flag in GitLab 17.11.
+- Feature flag `secret_checks_for_web_requests` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/525629) in GitLab 18.0.
 
 {{< /history >}}
 
-Secret push protection scans only the diffs of commits pushed over HTTP(S) and SSH.
+Secret push protection scans only the diffs of commits that you push over HTTP(S) and SSH,
+or that you create in GitLab when you perform the following actions:
+
+- Commit changes in the [Web Editor](../../../project/repository/web_editor.md)
+  or the [Web IDE](../../../project/web_ide/_index.md#commit-changes).
+- [Apply suggestions](../../../project/merge_requests/reviews/suggestions.md#apply-suggestions) in a merge request.
+- Create a commit with the [commits API](../../../../api/commits.md#create-a-commit),
+  the [repository files API](../../../../api/repository_files.md),
+  or the [GraphQL API](../../../../api/graphql/reference/mutations.md#commitcreate).
+- Cherry-pick [all changes from a merge request](../../../project/merge_requests/cherry_pick_changes.md#cherry-pick-all-changes-from-a-merge-request)
+  or [a single commit](../../../project/merge_requests/cherry_pick_changes.md#cherry-pick-a-single-commit),
+  in the UI or with the [commits API](../../../../api/commits.md#cherry-pick-a-commit).
+- [Rebase a merge request](../../../project/merge_requests/conflicts.md#rebase).
+- [Resolve merge conflicts in the UI](../../../project/merge_requests/conflicts.md#conflicts-you-can-resolve-in-the-user-interface).
+- [Attach patches to an email that creates a merge request](../../../project/merge_requests/creating_merge_requests.md#add-attachments-when-creating-a-merge-request-by-email).
+
 If a secret is already present in a file and not part of the changes, it is not detected.
 
 ## Audit events
@@ -154,11 +173,13 @@ If a secret is already present in a file and not part of the changes, it is not 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/604787) in GitLab 19.3.
+- Blocked push event [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/601632) in GitLab 19.4.
 
 {{< /history >}}
 
 [Audit events](../../../compliance/audit_event_types.md#secret-detection) are logged when:
 
+- Secret push protection blocks a push because it detects a secret in the changes.
 - Secret push protection is skipped because a push contains [too many changed paths](#push-size-threshold).
 - Secret push protection is skipped because a push [changes too many lines](#push-size-threshold).
 - Secret push protection scan timeout occurs and GitLab accepts the push.
@@ -215,7 +236,7 @@ False positives can significantly impact developer productivity and lead to secu
 To reduce false positives:
 
 - [Configure exclusions](../exclusions.md) strategically:
-  - Create path-based exclusions for test directories, documentation, and third party dependencies.
+  - Create path-based exclusions for test directories, documentation, and third-party dependencies.
   - Use pattern-based exclusions for known false positive patterns specific to your codebase.
   - Document your exclusion rules and review them regularly.
 - Create standards for placeholder values and test credentials,
@@ -291,7 +312,7 @@ secret push protection is skipped. Audit event details include:
 - Target branch. (Introduced in GitLab 17.4)
 - Commits that skipped secret push protection. (Introduced in GitLab 17.9)
 
-If pipeline secret detection is enabled, the content of all commits are
+If pipeline secret detection is enabled, the content of all commits is
 scanned after they are pushed to the repository.
 
 To skip secret push protection for all commits in a push, either:

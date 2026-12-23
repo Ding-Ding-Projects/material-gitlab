@@ -13,5 +13,6 @@ enabled_for_project_access_levels: [40, 50]
 requirements: []
 project_permissions:
   - admin_cicd_variables
+  - read_variable
 group_permissions:
   - admin_cicd_variables

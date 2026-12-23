@@ -12,4 +12,20 @@ RSpec.shared_examples 'active_context pause-controlled worker' do
 
     described_class.perform_async(*worker_params)
   end
+
+  it 'diverts to the pause_control waiting queue when active_context indexing is paused' do
+    allow(::ActiveContext).to receive(:indexing?).and_return(true)
+    stub_application_setting(active_context_pause_indexing: true)
+
+    expect { described_class.perform_async(*worker_params) }
+      .to change { Gitlab::SidekiqMiddleware::PauseControl::PauseControlService.queue_size(described_class.name) }.by(1)
+  end
+
+  it 'does not divert when active_context indexing is not paused' do
+    allow(::ActiveContext).to receive(:indexing?).and_return(true)
+    stub_application_setting(active_context_pause_indexing: false)
+
+    expect { described_class.perform_async(*worker_params) }
+      .not_to change { Gitlab::SidekiqMiddleware::PauseControl::PauseControlService.queue_size(described_class.name) }
+  end
 end

@@ -47,6 +47,54 @@ RSpec.describe 'Mutation.securityCategoryCreate', feature_category: :security_as
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
+    it 'triggers an internal event', :clean_gitlab_redis_shared_state do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .to trigger_internal_events('create_security_category').with(
+          category: 'Mutations::Security::Categories::Create',
+          user: current_user,
+          namespace: namespace
+        ).and increment_usage_metrics(
+          'redis_hll_counters.count_distinct_user_id_from_create_security_category_monthly',
+          'redis_hll_counters.count_distinct_user_id_from_create_security_category_weekly',
+          'redis_hll_counters.count_distinct_namespace_id_from_create_security_category_monthly',
+          'redis_hll_counters.count_distinct_namespace_id_from_create_security_category_weekly'
+        )
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:mutation) { graphql_mutation(:security_category_create, arguments, 'errors securityCategory { name }') }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(namespace),
+          permissions: permissions.map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      context 'with create_security_category and read_security_attribute' do
+        let(:permissions) { %i[create_security_category read_security_attribute] }
+
+        it 'returns the created category', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['securityCategory']).to eq('name' => name)
+        end
+      end
+
+      context 'with only create_security_category' do
+        let(:permissions) { %i[create_security_category] }
+
+        it 'creates the category without returning it', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(Security::Category.where(namespace: namespace, name: name)).to exist
+          expect(mutation_response['securityCategory']).to be_nil
+        end
+      end
+    end
+
     context 'when a granular token is scoped to a subgroup but the category is created on the root' do
       let_it_be(:subgroup) { create(:group, parent: namespace) }
 
@@ -174,6 +222,11 @@ RSpec.describe 'Mutation.securityCategoryCreate', feature_category: :security_as
         expect(response).to have_gitlab_http_status(:success)
         expect(mutation_response['securityCategory']).to be_nil
         expect(mutation_response['errors']).to include(/Failed to create security category/)
+      end
+
+      it 'does not trigger an internal event' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to trigger_internal_events('create_security_category')
       end
     end
 

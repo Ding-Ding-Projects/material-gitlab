@@ -1,17 +1,18 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'action_dispatch'
+require 'grape_logging'
 
 RSpec.describe Gitlab::GrapeLogging::Loggers::CloudflareLogger do
-  subject { described_class.new }
+  subject(:logger) { described_class.new }
 
   describe "#parameters" do
     let(:mock_request) { ActionDispatch::Request.new({}) }
-    let(:start_time) { Time.new(2018, 01, 01) }
 
     describe 'with no Cloudflare headers' do
       it 'returns an empty hash' do
-        expect(subject.parameters(mock_request, nil)).to eq({})
+        expect(logger.parameters(mock_request, nil)).to eq({})
       end
     end
 
@@ -21,7 +22,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::CloudflareLogger do
       end
 
       it 'returns the correct duration in seconds' do
-        data = subject.parameters(mock_request, nil)
+        data = logger.parameters(mock_request, nil)
 
         expect(data.keys).to contain_exactly(:cf_request_id)
       end

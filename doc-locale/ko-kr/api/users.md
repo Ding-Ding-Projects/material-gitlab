@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 사용자 API
 description: "GitLab 사용자 API는 사용자 계정을 생성, 수정, 검색 및 삭제할 수 있습니다. 또한 관리자 작업 및 SCIM 프로비저닝을 지원합니다."
 ---

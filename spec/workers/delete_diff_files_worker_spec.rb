@@ -28,9 +28,53 @@ RSpec.describe DeleteDiffFilesWorker, feature_category: :code_review_workflow do
     it 'does nothing if diff was already marked as "without_files"' do
       merge_request_diff.clean!
 
-      expect_any_instance_of(MergeRequestDiff).not_to receive(:clean!)
+      expect_next_found_instance_of(MergeRequestDiff) do |diff|
+        expect(diff).not_to receive(:clean_files!)
+      end
 
       described_class.new.perform(merge_request_diff.id)
+    end
+
+    context 'when the diff is stored externally' do
+      before do
+        stub_external_diffs_setting(enabled: true)
+      end
+
+      it 'removes the external file and resets the storage columns', :aggregate_failures do
+        file = merge_request_diff.external_diff
+
+        expect(merge_request_diff).to be_stored_externally
+        expect(file).to exist
+
+        described_class.new.perform(merge_request_diff.id)
+        merge_request_diff.reload
+
+        expect(file).not_to exist
+        expect(merge_request_diff).to be_without_files
+        expect(merge_request_diff).not_to be_stored_externally
+        expect(merge_request_diff.external_diff_store).to eq(ObjectStorage::Store::LOCAL)
+        expect(merge_request_diff.external_diff).to be_blank
+      end
+
+      it 'cleans a diff that is "without_files" but still stored externally', :aggregate_failures do
+        merge_request_diff.clean!
+        file = merge_request_diff.external_diff
+
+        expect(merge_request_diff).to be_stored_externally
+
+        described_class.new.perform(merge_request_diff.id)
+        merge_request_diff.reload
+
+        expect(file).not_to exist
+        expect(merge_request_diff).not_to be_stored_externally
+        expect(merge_request_diff.external_diff).to be_blank
+      end
+    end
+
+    it 'does nothing if the diff no longer exists' do
+      expect(MergeRequestDiffFile).not_to receive(:where)
+
+      expect { described_class.new.perform(non_existing_record_id) }.not_to raise_error
     end
 
     it 'rollsback if something goes wrong' do

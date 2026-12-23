@@ -17,15 +17,7 @@ RSpec.describe Tooling::Danger::ContainerQueries, feature_category: :tooling do
   let(:modified_files) { ['app/services/llm/ai_service.rb'] }
 
   before do
-    stub_const('Diff', Struct.new(:patch))
-    stub_const('Git', Struct.new(:modified_files, :file_content) do
-      def diff_for_file(_file)
-        file_content ? Diff.new(file_content) : nil
-      end
-    end)
-
-    allow(fake_helper).to receive_messages(all_changed_files: modified_files,
-      git: Git.new(modified_files, file_content))
+    allow(fake_helper).to receive_messages(all_changed_files: modified_files, diff_for_file: file_content)
   end
 
   describe '#check' do

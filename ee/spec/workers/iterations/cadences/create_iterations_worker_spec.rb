@@ -7,7 +7,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsWorker, feature_category: :
   let_it_be(:start_date) { 3.weeks.from_now }
   let_it_be(:cadence) { create(:iterations_cadence, group: group, automatic: true, start_date: start_date, duration_in_weeks: 1, iterations_in_advance: 2) }
 
-  let(:mock_service) { double('mock_service', execute: ::ServiceResponse.success) }
+  let(:mock_service) { instance_double(Iterations::Cadences::CreateIterationsInAdvanceService, execute: ::ServiceResponse.success) }
 
   subject(:worker) { described_class.new }
 
@@ -29,8 +29,8 @@ RSpec.describe Iterations::Cadences::CreateIterationsWorker, feature_category: :
     end
 
     context 'when passing existent cadence id' do
-      let(:mock_success_service) { double('mock_service', execute: ::ServiceResponse.success) }
-      let(:mock_error_service) { double('mock_service', execute: ::ServiceResponse.error(message: 'some error')) }
+      let(:mock_success_service) { instance_double(Iterations::Cadences::CreateIterationsInAdvanceService, execute: ::ServiceResponse.success) }
+      let(:mock_error_service) { instance_double(Iterations::Cadences::CreateIterationsInAdvanceService, execute: ::ServiceResponse.error(message: 'some error')) }
 
       it 'invokes CreateIterationsInAdvanceService' do
         expect(Iterations::Cadences::CreateIterationsInAdvanceService).to receive(:new).with(kind_of(User), kind_of(Iterations::Cadence)).and_return(mock_success_service)

@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Dependency scanning by using SBOM
 ---
 
@@ -19,7 +19,7 @@ title: Dependency scanning by using SBOM
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/15960) from experiment to beta with support for all branches and [Enabled by default with the latest dependency scanning CI/CD templates](https://gitlab.com/gitlab-org/gitlab/-/issues/519597) for Cargo, Conda, Cocoapods, and Swift in GitLab 17.9.
 - Feature flag `dependency_scanning_using_sbom_reports` removed in GitLab 17.10.
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/15960) from beta to limited availability for GitLab.com only with a new [V2 CI/CD dependency scanning template](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/201175/) in GitLab 18.5 [with a feature flag](../../../../administration/feature_flags/_index.md) named `dependency_scanning_sbom_scan_api`. Disabled by default.
-- Feature flag `dependency_scanning_using_sbom_reports` [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/551861) in GitLab 18.10.
+- Feature flag `dependency_scanning_sbom_scan_api` [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/551861) in GitLab 18.10.
 - [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/20456) in GitLab 19.0.
 
 {{< /history >}}
@@ -33,7 +33,7 @@ aspects of inspecting the items your code uses. These items typically include ap
 dependencies that are almost always imported from external sources, rather than sourced from items
 you wrote yourself.
 
-Dependency scanning can run in the development phase of your application's lifecycle. Using the new
+Dependency scanning can run in the development phase of your application's lifecycle. When you use the new
 dependency scanning analyzer in CI/CD pipelines, project dependencies are detected and reported in CycloneDX
 SBOM reports. Security findings are identified and compared between the source
 and target branches. Findings and their severity are listed in the merge request, enabling you to
@@ -106,7 +106,7 @@ without changing your CI/CD configuration.
 
 ### Maintenance policy
 
-GitLab follows the [release and maintenance policy](../../../../policy/maintenance.md),
+GitLab follows the [release and maintenance policy](../../../../policy/maintenance.md)
 to provide bug fixes for the current stable release and security fixes for the
 previous two monthly releases.
 
@@ -198,13 +198,40 @@ The following CycloneDX SBOMs are created as job artifacts:
     └── gl-sbom-packagist-composer.cdx.json
 ```
 
+#### Incomplete dependency graphs
+
+A dependency graph export is incomplete when the package manager could not resolve some of the
+dependencies of the project.
+For example, `gradle dependencies` marks each dependency that Gradle could not resolve as `FAILED`
+and still exits successfully.
+
+When a `gradle.graph.txt` or `gradle-html-dependency-report.js` file contains unresolved dependencies:
+
+- The dependency scanning job succeeds and reports the dependencies that Gradle resolved.
+- The CI/CD job log contains a warning that names the unresolved dependencies.
+- The SBOM created for that file has the `gitlab:dependency_scanning:incomplete_graph` property
+  set to `true` in its `metadata`.
+  SBOMs created for complete dependency graphs do not have this property.
+
+The SBOM might not include the unresolved dependencies or the dependencies they require.
+Vulnerabilities in dependencies that are missing from the SBOM are not reported for that pipeline.
+
+GitLab does not use this property when it processes the scan results.
+On the default branch, existing vulnerabilities in the missing dependencies are marked as
+[no longer detected](../../vulnerabilities/_index.md#vulnerability-is-no-longer-detected).
+A [vulnerability management policy](../../policies/vulnerability_management_policy.md) that
+automatically resolves vulnerabilities can change their status to
+{{< ui text="VulnerabilityStatusTypes|Resolved" >}}.
+The vulnerabilities are detected again in the next pipeline in which Gradle resolves the missing dependencies.
+When GitLab detects a resolved vulnerability again, it sets the status to {{< ui text="VulnerabilityStatusTypes|Needs triage" >}}.
+
+If you [exclude development and test dependencies](#exclude-development-and-test-dependencies),
+dependencies that are unresolved only in test configurations do not mark the SBOM as incomplete.
+
+To make the dependency graph complete, see
+[troubleshooting an incomplete dependency graph](troubleshooting_ds_sbom_analyzer.md#warning-sbom-is-marked-as-an-incomplete-dependency-graph).
+
 ### Dependency scanning report
-
-{{< details >}}
-
-- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
-
-{{< /details >}}
 
 The dependency scanning analyzer generates a dependency scanning report that documents all
 vulnerabilities identified in dependencies identified in the CycloneDX SBOM files.
@@ -215,6 +242,67 @@ The dependency scanning report is:
 - Available as a job artifact of the dependency scanning job.
 - Uploaded as a `dependency_scanning` report.
 - Saved in the root directory of the project.
+
+### Malicious packages
+
+Dependency scanning identifies malicious packages when it ingests a CycloneDX SBOM. GitLab
+compares the components in the SBOM against
+[GitLab malware advisories](../../gitlab_advisory_database/_index.md#gitlab-advisories-for-malware),
+in addition to the usual security advisories. A match creates a vulnerability.
+
+A malicious package finding means the package itself is harmful, rather than containing a defect
+an attacker could exploit. This happens when a package typosquats the name of a popular package,
+when a compromised maintainer account publishes a harmful release, or when a package contains
+code written to behave like malware. Because the finding describes the package rather than a
+specific defect, detection does not depend on a vulnerability having been publicly disclosed
+first, unlike a finding based on a CVE record.
+
+The vulnerability details page for a malicious package finding has no solution, and includes no
+CVSS, Exploit Prediction Scoring System (EPSS), or Known Exploited Vulnerabilities (KEV)
+information. Malware advisories carry none of that data. Those fields describe how exploitable a
+defect is and how to fix it, and neither applies to a package that is malicious in itself. To
+resolve a malicious package finding, remove the package from the project rather than upgrade it.
+
+These vulnerabilities always have `Critical` severity. Malware advisories state severity directly
+rather than deriving it from a Common Vulnerability Scoring System (CVSS) score.
+
+Each vulnerability has an identifier in the form `GLAM-<year>-<month>-<sequence>`, for example
+`GLAM-2026-09-00138`.
+
+Malware advisories cover fewer package types than dependency scanning supports generally. For the
+full list, see
+[Supported package types](../../gitlab_advisory_database/_index.md#supported-package-types-for-malware-advisories).
+
+This feature is available with GitLab Ultimate and has no separate setting to turn on. It follows
+your project's existing dependency scanning configuration. On GitLab Self-Managed, the package
+registries covered also follow the package metadata synchronization described in the
+[prerequisites](#prerequisites).
+
+If GitLab withdraws a malware advisory, it stops matching against that advisory and creates no new
+vulnerabilities from it.
+
+[Continuous vulnerability scanning](../../continuous_vulnerability_scanning/_index.md#malicious-packages)
+performs this same matching without requiring a pipeline to run.
+
+Malware findings appear in the [vulnerability report](../../vulnerability_report/_index.md) and the
+[dependency list](../../dependency_list/_index.md). Both show a red malware badge on an affected
+vulnerability or dependency, and both can filter by malware status.
+
+#### Known limitations
+
+Malware matching in dependency scanning has the following limitations:
+
+- GitLab evaluates components only on the default branch, and does not produce findings for
+  components on other branches.
+- GitLab does not proactively notify you when a new malware advisory is published for a package
+  you already use. You see the finding the next time you review the vulnerability report.
+- A finding lists the same advisory ID twice, once as `GLAM-<year>-<month>-<sequence>` and once as
+  a `Gemnasium-GLAM-<year>-<month>-<sequence>` identifier. The repeated entry affects only how the
+  identifiers are displayed, not detection or deduplication. For more information, see
+  [issue 627314](https://gitlab.com/gitlab-org/gitlab/-/issues/627314).
+- GitLab does not resolve vulnerabilities created from an advisory that is later withdrawn. Those
+  vulnerabilities stay in the vulnerability report until you resolve them. For more information,
+  see [issue 612099](https://gitlab.com/gitlab-org/gitlab/-/issues/612099).
 
 ## Improve scanning performance
 
@@ -228,6 +316,15 @@ By default, dependency scanning operates with the following scope:
 To improve performance, you can exclude specific paths, limit the scan directory depth, and exclude
 development and test dependencies.
 
+### Scan limits
+
+Each project has a soft throttle of 50 SBOM scans per hour across its pipelines.
+Additional scans are accepted at lower priority, which can increase scan duration for high-volume
+projects such as monorepos.
+
+You cannot configure this throttle.
+For details, see [dependency scanning using SBOM limits](../../../../administration/instance_limits.md#dependency-scanning-using-sbom-limits).
+
 ### Exclude paths from scanning
 
 To improve scanning performance, exclude paths. For example, you might exclude paths that contain
@@ -237,6 +334,13 @@ List excluded paths in the `.gitlab-ci.yml` file:
 
 - For the dependency scanning template, use the `DS_EXCLUDED_PATHS` CI/CD variable.
 - For the dependency scanning CI/CD component, use the `excluded_paths` spec input.
+
+To specify multiple patterns, separate them with commas and no spaces. For example:
+
+```yaml
+variables:
+  DS_EXCLUDED_PATHS: "**/*.Test/**,**/*.Test.*/**,src/Test/**"
+```
 
 Exclusion patterns follow these rules:
 
@@ -248,6 +352,8 @@ Exclusion patterns follow these rules:
   `a/x/y/b`.
 - Leading and trailing slashes are ignored. For example, `/build` and `build/` match the same
   results as `build`.
+- Spaces after commas become part of the pattern and cause matching to fail. Use
+  `"path/a/**,path/b/**"`, not `"path/a/**, path/b/**"`.
 
 ### Limit scan directory depth
 
@@ -310,6 +416,12 @@ following [PURL types](https://github.com/package-url/purl-spec/blob/34658984613
 
 ## Supported languages and files
 
+{{< history >}}
+
+- Bun support [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/592701) in GitLab 19.2.
+
+{{< /history >}}
+
 | Language                  | Package manager | File(s)                                         | Description                                                                                                                                                                           | Dependency graph export support | Static reachability support |
 | ------------------------- | --------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------------------- |
 | C#                        | NuGet           | `packages.lock.json`                            | Lockfiles generated by `nuget`.                                                                                                                                                       | {{< yes >}}                     | {{< no >}}                  |
@@ -329,7 +441,7 @@ following [PURL types](https://github.com/package-url/purl-spec/blob/34658984613
 | JavaScript/TypeScript     | npm             | `package-lock.json`, `npm-shrinkwrap.json`      | Lockfiles generated by `npm` v5 or later (earlier versions, which do not generate a `lockfileVersion` attribute, are not supported).                                                  | {{< yes >}}                     | {{< yes >}}                 |
 | JavaScript/TypeScript     | pnpm            | `pnpm-lock.yaml`                                | Lockfiles generated by `pnpm`.                                                                                                                                                        | {{< yes >}}                     | {{< yes >}}                 |
 | JavaScript/TypeScript     | yarn            | `yarn.lock`                                     | Lockfiles generated by `yarn`.                                                                                                                                                        | {{< yes >}}                     | {{< yes >}}                 |
-| Objective-C               | CocoaPods       | `Podfile.lock`                                  | Lockfiles generated by `cocoapods`.                                                                                                                                                   | {{< no >}}                      | {{< no >}}                  |
+| Objective-C               | CocoaPods       | `Podfile.lock`                                  | Lockfiles generated by `cocoapods`. Detection only: the SBOM is generated, but CocoaPods components do not appear in the [dependency list](../../dependency_list/_index.md), are not matched against vulnerability advisories, and are not included in license scanning.[^cocoapods-detection-only] | {{< no >}}                      | {{< no >}}                  |
 | PHP                       | composer        | `composer.lock`                                 | Lockfiles generated by `composer`.                                                                                                                                                    | {{< yes >}}                     | {{< no >}}                  |
 | Python                    | pip             | `pipdeptree.json`                               | Dependency graph exports generated by `pipdeptree --json`.                                                                                                                            | {{< yes >}}                     | {{< yes >}}                 |
 | Python                    | pip             | `requirements.txt` (lockfile)                   | Lockfiles generated by `pip-compile`.                                                                                                                                                 | {{< yes >}}                     | {{< yes >}}                 |
@@ -337,15 +449,16 @@ following [PURL types](https://github.com/package-url/purl-spec/blob/34658984613
 | Python                    | pipenv          | `Pipfile.lock`                                  | Lockfiles generated by `pipenv`.                                                                                                                                                      | {{< no >}}                      | {{< no >}}                  |
 | Python                    | pipenv          | `pipenv.graph.json`                             | Dependency graph exports generated by `pipenv graph --json-tree >pipenv.graph.json`.                                                                                                  | {{< yes >}}                     | {{< yes >}}                 |
 | Python                    | poetry          | `poetry.lock`                                   | Lockfiles generated by `poetry` v1 or v2.                                                                                                                                             | {{< yes >}}                     | {{< yes >}}                 |
-| Python                    | uv <sup>1</sup>  | `uv.lock`                                       | Lockfiles generated by `uv`.                                                                                                                                                          | {{< yes >}}                     | {{< yes >}}                 |
+| Python                    | uv[^lockfile-contains-multiple]  | `uv.lock`                                       | Lockfiles generated by `uv`.                                                                                                                                                          | {{< yes >}}                     | {{< yes >}}                 |
 | Ruby                      | bundler         | `Gemfile.lock`, `gems.locked`                   | Lockfiles generated by `bundler`.                                                                                                                                                     | {{< yes >}}                     | {{< no >}}                  |
 | Rust                      | cargo           | `Cargo.lock`                                    | Lockfiles generated by `cargo`.                                                                                                                                                       | {{< yes >}}                     | {{< no >}}                  |
 | Scala                     | sbt             | `dependencies-compile.dot`                      | Dependency graph exports generated by `sbt dependencyDot`.                                                                                                                            | {{< yes >}}                     | {{< no >}}                  |
 | Swift                     | swift           | `Package.resolved`                              | Lockfiles generated by `swift`.                                                                                                                                                       | {{< no >}}                      | {{< no >}}                  |
 
-**Footnotes**:
-
-1. If a lockfile contains multiple entries for the same package with different environment markers (for example, numpy==2.2.6 for Python <3.11 and numpy==2.4.1 for Python ≥3.11), only the first entry is parsed and reported.
+[^cocoapods-detection-only]: The `cocoapods` PURL type is not a supported package type.
+    To get full dependency list and vulnerability scanning coverage for iOS projects,
+    use [Swift Package Manager](https://www.swift.org/documentation/package-manager/) with `Package.resolved` instead.
+[^lockfile-contains-multiple]: If a lockfile contains multiple entries for the same package with different environment markers (for example, numpy==2.2.6 for Python <3.11 and numpy==2.4.1 for Python ≥3.11), only the first entry is parsed and reported.
 
 ### Package hash information
 
@@ -412,6 +525,8 @@ The following spec inputs can be used in combination with the `Dependency-Scanni
 | `resolution_jobs_stage`                     | string  | `.pre`                                                                                                    | The stage for the dependency resolution jobs.                                                                                                                                                                                                                         |
 | `resolution_jobs_allow_failure`             | boolean | `true`                                                                                                    | When `true`, a failed resolution job does not fail the pipeline. When `false`, a resolution failure blocks the pipeline.                                                                                                                                              |
 | `disabled_resolution_jobs`                  | string  | `""`                                                                                                      | Comma-separated list of resolution jobs to disable (for example, `"maven, python"`). By default, all available resolution jobs are enabled. Possible values are: `maven`,`gradle`,`python`. See [dependency resolution](#dependency-resolution)                       |
+| `resolution_jobs_checkout_timeout`          | number  | `60`                                                                                                      | Timeout in seconds that the resolution service waits for the repository checkout. Must be a positive integer.                                                                                                                                                         |
+| `resolution_jobs_script_timeout`            | number  | `60`                                                                                                      | Timeout in seconds to wait for the dependency resolution service to generate the resolution script. Must be a positive integer. If the service is still waiting for the repository checkout, increase `resolution_jobs_checkout_timeout` instead.                     |
 | `maven_resolution_job_name`                 | string  | `"dependency-scanning:maven-resolution"`                                                                  | The name of the job for Maven dependency resolution.                                                                                                                                                                                                                  |
 | `maven_resolution_image`                    | string  | `"registry.gitlab.com/security-products/dependency-resolution/ubi9/openjdk-21:1"`                         | The image used by the Maven dependency resolution job.                                                                                                                                                                                                                |
 | `maven_dependency_plugin_version`           | string  | `"3.7.0"`                                                                                                 | The version of `maven-dependency-plugin` used during Maven dependency resolution. Must be `3.7.0` or later.                                                                                                                                                           |
@@ -426,12 +541,12 @@ These variables can replace spec inputs and are also compatible with the beta `l
 
 | CI/CD variables                                | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AST_ENABLE_MR_PIPELINES`                      | Control whether dependency scanning job runs in MR or branch pipeline. Default: `"true"`. If your project does not use MR pipelines, disable this to avoid duplicate pipelines.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `AST_ENABLE_MR_PIPELINES`                      | Control whether dependency scanning job runs in MR or branch pipeline. Default: `"true"`. If your project does not use MR pipelines, disable this to avoid duplicate pipelines. For jobs injected by a pipeline execution policy, see [disable merge request pipelines for dependency scanning](#disable-merge-request-pipelines-for-dependency-scanning).                                                                                                                                                                                       |
 | `ADDITIONAL_CA_CERT_BUNDLE`                    | CA certificate bundle to trust. The CA bundle provided here is added to the system's certificates and also used by other tools during the scanning process. For more details, see [Custom TLS certificate authority](#custom-tls-certificate-authority).                                                                                                                                                                                                                                                                                                                                         |
 | `ANALYZER_ARTIFACT_DIR`                        | Directory where CycloneDX reports (SBOMs) are saved. Default `${CI_PROJECT_DIR}/sca-artifacts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `DEPENDENCY_SCANNING_DISABLED`                 | When set to `"true"` or `"1"`, disables all dependency scanning jobs. Default: not set.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `DS_EXCLUDED_ANALYZERS`                        | Specify the analyzers (by name) to exclude from dependency scanning.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `DS_EXCLUDED_PATHS`                            | Exclude files and directories from the scan based on the paths. A comma-separated list of patterns. Patterns can be globs (see [`doublestar.Match`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4@v4.0.2#Match) for supported patterns), or file or folder paths (for example, `doc,spec`). See [exclude paths from scanning](#exclude-paths-from-scanning) for matching rules. This is a pre-filter which is applied before the scan is executed. Applies both for dependency detection and static reachability. Default: `"**/spec,**/test,**/tests,**/tmp,**/node_modules,**/.bundle,**/vendor,**/.git"`. |
+| `DS_EXCLUDED_PATHS`                            | Exclude files and directories from the scan based on the paths. A comma-separated list of patterns. Patterns can be globs (see [`doublestar.Match`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4@v4.0.2#Match) for supported patterns), or file or folder paths (for example, `doc,spec`). See [exclude paths from scanning](#exclude-paths-from-scanning) for matching rules. This is a pre-filter, which is applied before the scan is executed. Applies both for dependency detection and static reachability. Default: `"**/spec,**/test,**/tests,**/tmp,**/node_modules,**/.bundle,**/vendor,**/.git"`. |
 | `DS_MAX_DEPTH`                                 | Defines how many directory levels deep that the analyzer should search for supported files to scan. A value of `-1` scans all directories regardless of depth. Default: `2`.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `DS_INCLUDE_DEV_DEPENDENCIES`                  | When set to `"false"`, development dependencies are not reported. Only projects using Composer, Conda, Gradle, Maven, npm, pnpm, Pipenv, Poetry, or uv are supported. Default: `"true"`                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `DS_PIP_MANIFEST_FILE_NAME_PATTERN`            | Defines which pip manifest files to process for dependency resolution and manifest scanning, using glob pattern matching (for example, `custom-requirements.txt` or `*-requirements.txt`). The pattern should match filenames only, not directory paths. See [glob pattern documentation](https://github.com/bmatcuk/doublestar/tree/v1?tab=readme-ov-file#patterns) for syntax details.                                                                                                                                                                                                         |
@@ -445,7 +560,7 @@ These variables can replace spec inputs and are also compatible with the beta `l
 | `DS_ENABLE_VULNERABILITY_SCAN`                 | Enable vulnerability scanning of generated SBOM files. Generates a [dependency scanning report](#dependency-scanning-report). Default: `"true"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `DS_API_TIMEOUT`                               | Dependency scanning SBOM API request timeout in seconds (minimum: `5`, maximum: `300`) Default: `10`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `DS_API_SCAN_DOWNLOAD_DELAY`                   | Initial delay in seconds before downloading scan results (minimum: 1, maximum: 120) Default: `3`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `DS_ENABLE_MANIFEST_FALLBACK`                  | Enable manifest fallback when no lockfile or dependency graph export is available. See [Manifest fallback](#manifest-fallback). Default: `"true"`.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `DS_ENABLE_MANIFEST_FALLBACK`                  | Enable manifest fallback when no lockfile or dependency graph export is available. See [Manifest fallback](#manifest-fallback). When set to `"false"`, directories with a manifest file but no lockfile or dependency graph export cause the analyzer to exit with a non-zero status and name each affected manifest. Default: `"true"`.                                                                                                                                                                                                                                                           |
 | `DS_SKIP_IF_NO_SUPPORTED_FILES`                | When set to `"true"`, skips the dependency scanning job if no [supported file](#supported-languages-and-files) is detected in the project. For details, see [skip the job when no supported file is present](#skip-the-job-when-no-supported-file-is-present). Default: `"false"`.                                                                                                                                                                                                                                                                                                                            |
 | `SECURE_LOG_LEVEL`                             | Log level. Default: `"info"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `DS_DISABLED_RESOLUTION_JOBS`                  | Comma-separated list of resolution jobs to disable (for example, `"maven, python"`). By default, all available resolution jobs are enabled. Possible values are: `maven`,`gradle`,`python`.                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -463,8 +578,28 @@ These variables can replace spec inputs and are also compatible with the beta `l
 By default, the `Dependency-Scanning.v2.gitlab-ci.yml` template runs the dependency scanning job in
 merge request pipelines. If your project does not use merge request pipelines for other jobs, this
 can cause two pipelines to run for each merge request, with other jobs running in a separate branch
-pipeline. To disable this behavior, set the spec input `enable_mr_pipelines: false` or CI/CD
-variable `AST_ENABLE_MR_PIPELINES: "false"`.
+pipeline. To disable this behavior, set the CI/CD variable `AST_ENABLE_MR_PIPELINES: "false"`.
+
+If the template is injected by a [pipeline execution policy](../../policies/pipeline_execution_policies.md),
+set `AST_ENABLE_MR_PIPELINES` in the policy CI/CD configuration instead of the project or group
+settings. Pipeline execution policies run in isolation by default and don't apply variables from
+project or group settings unless `variables_override` allows it. An unset variable in the policy
+defaults to `"true"`, so the job runs in merge request pipelines unless you set it explicitly. A
+project `workflow:rules` configuration does not stop this behavior either.
+
+To run the job in branch pipelines in every project the policy covers, set the variable in the
+policy CI/CD configuration:
+
+```yaml
+variables:
+  AST_ENABLE_MR_PIPELINES: "false"
+
+include:
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+```
+
+To use the project or group value instead, see
+[variables in pipeline execution policies](../../policies/pipeline_execution_policies.md#cicd-variables).
 
 ### Skip the job when no supported file is present
 
@@ -483,6 +618,301 @@ variables:
 When the variable is set, the dependency scanning job runs only if the project contains at least
 one file in the [supported files list](#supported-languages-and-files), or a custom pattern is set
 with `DS_PIPCOMPILE_LOCKFILE_FILE_NAME_PATTERN`, `DS_PIP_MANIFEST_FILE_NAME_PATTERN`, or `PIP_REQUIREMENTS_FILE` (deprecated).
+
+### Override the analyzer image for mirrored registries
+
+In environments where runners restrict container images through
+[`allowed_images`](https://docs.gitlab.com/runner/executors/docker/#restrict-docker-images-and-services) (for
+example, to enforce use of an internal registry mirror), you must override the default analyzer
+image used by the v2 template. If the override is not applied correctly, the job fails at
+environment preparation. For troubleshooting, see
+[Error: image is not present on list of allowed images](troubleshooting_ds_sbom_analyzer.md#error-image-is-not-present-on-list-of-allowed-images).
+
+Use one of the following approaches to override the analyzer image. They are listed from most
+recommended to least recommended.
+
+All three approaches set only the analyzer image. The Maven, Python, and Gradle
+[dependency resolution](#dependency-resolution) jobs run in their own images, which default to
+`registry.gitlab.com/security-products/dependency-resolution/...` and do not use
+`SECURE_ANALYZERS_PREFIX`. If your project triggers a resolution job, also mirror its image and
+override it with the `maven_resolution_image`, `python_resolution_image`, or
+`gradle_resolution_image` input, or disable the job with the `disabled_resolution_jobs` input.
+
+#### Variable precedence in the v2 template
+
+The `Dependency-Scanning.v2.gitlab-ci.yml` template sets `DS_ANALYZER_IMAGE` at the job level
+using interpolated spec inputs:
+
+```yaml
+# Inside the v2 template (simplified)
+"dependency-scanning":
+  variables:
+    DS_ANALYZER_IMAGE: $[[ inputs.analyzer_image_prefix ]]/$[[ inputs.analyzer_image_name ]]:$[[ inputs.analyzer_image_version ]]
+  image: "$DS_ANALYZER_IMAGE"
+```
+
+In GitLab CI/CD, [job-level variables take precedence over global variables](../../../../ci/variables/_index.md#cicd-variable-precedence).
+This means that setting `DS_ANALYZER_IMAGE` in a shared include file at the global level
+(for example, in `ci/security-images.yml`) does not override the job-level definition from
+the v2 template. The runner still uses the template's default image
+(`registry.gitlab.com/security-products/dependency-scanning:2`), which fails if `allowed_images`
+restricts images to an internal registry.
+
+#### Set `SECURE_ANALYZERS_PREFIX` globally
+
+The `SECURE_ANALYZERS_PREFIX` variable controls the registry prefix for all security analyzer
+images. When set as a global CI/CD variable, it is used by the v2 template's default
+`analyzer_image_prefix` spec input. This approach is the simplest and works across all security
+scanning templates.
+
+```yaml
+# In your project or shared CI/CD configuration
+variables:
+  SECURE_ANALYZERS_PREFIX: "my-registry.example.com/gitlab/security-products"
+
+include:
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+```
+
+#### Use spec inputs when you include the template
+
+If you need to override only the dependency scanning image (not all security analyzers), use the
+template's spec inputs directly:
+
+```yaml
+include:
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+    inputs:
+      analyzer_image_prefix: "my-registry.example.com/gitlab/security-products"
+      analyzer_image_name: "dependency-scanning"
+      analyzer_image_version: "2"
+```
+
+#### Re-declare `DS_ANALYZER_IMAGE` at the job level
+
+If you cannot use `SECURE_ANALYZERS_PREFIX` or spec inputs (for example, because a shared
+configuration that you can't change includes the template), you can override `DS_ANALYZER_IMAGE`
+at the job level in your
+project or shared CI/CD configuration. The override must be at the job level, not the global
+level, to take precedence over the template's job-level definition.
+
+This option applies only to the jobs you re-declare. The v2 template also sets a job-level
+`DS_ANALYZER_IMAGE` in the Maven, Python, and Gradle dependency resolution jobs and uses it as a
+`services` image. If your project contains a `pom.xml`, `requirements.txt`, or `build.gradle`
+file, re-declare the variable for each resolution job that runs, or disable the resolution jobs
+with the `disabled_resolution_jobs` input. The examples use the default job names. If you change
+them with the `job_name` or `*_resolution_job_name` inputs, use your job names instead. When
+resolution jobs run, setting `SECURE_ANALYZERS_PREFIX` or using spec inputs is simpler because they
+set `DS_ANALYZER_IMAGE` for every job.
+
+```yaml
+include:
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+  - local: ci/security-images.yml
+
+# Override at the job level to take precedence over the template
+dependency-scanning:
+  variables:
+    DS_ANALYZER_IMAGE: "my-registry.example.com/gitlab/security-products/dependency-scanning:2"
+
+# Repeat for each resolution job that runs in your project
+"dependency-scanning:maven-resolution":
+  variables:
+    DS_ANALYZER_IMAGE: "my-registry.example.com/gitlab/security-products/dependency-scanning:2"
+```
+
+Alternatively, place this override in a separate include file that is included after the v2
+template:
+
+```yaml
+# ci/ds-image-override.yml
+dependency-scanning:
+  variables:
+    DS_ANALYZER_IMAGE: "my-registry.example.com/gitlab/security-products/dependency-scanning:2"
+```
+
+```yaml
+# Project or shared CI/CD configuration
+include:
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+  - local: ci/ds-image-override.yml  # Must come after the v2 template
+```
+
+> [!note]
+> When you re-declare `DS_ANALYZER_IMAGE` at the job level, the override include must appear after
+> the v2 template include.
+> GitLab CI/CD merges job definitions from multiple includes, and the last definition of a
+> job-level variable wins. If the override appears before the template, the template's
+> value takes precedence.
+
+#### Avoid marking image variables as protected
+
+[Protected CI/CD variables](../../../../ci/variables/_index.md#protect-a-cicd-variable) are only
+available to pipelines running on
+[protected branches](../../../project/repository/branches/protected.md) or
+[protected tags](../../../project/protected_tags.md). Merge request pipelines that run on
+non-protected feature branches do not have access to protected variables, even when the target
+branch (for example, `main`) is protected.
+
+If you mark `SECURE_ANALYZERS_PREFIX`, `DS_ANALYZER_IMAGE`, or any variable used to construct the
+analyzer image as protected, the variable is not defined in merge request pipelines
+from feature branches. This causes the dependency scanning job to fall back to the template's
+default image (`registry.gitlab.com/security-products/dependency-scanning:2`), which can:
+
+- Fail `allowed_images` checks on runners restricted to an internal registry.
+- Produce unexpected scan results if the default image differs from your mirrored version.
+
+To avoid this issue:
+
+- Do not mark image override variables (`SECURE_ANALYZERS_PREFIX`, `DS_ANALYZER_IMAGE`) as
+  protected. These variables typically contain a registry URL, not a secret, and must be available
+  in all pipeline contexts.
+- If you must use protected variables for security reasons, consider using
+  [spec inputs](#available-spec-inputs) instead, which are resolved at template inclusion time and
+  are not affected by variable protection.
+- Alternatively, starting in GitLab 18.1, you can
+  [allow merge request pipelines to access protected variables and runners](../../../../ci/pipelines/merge_request_pipelines.md#control-access-to-protected-variables-and-runners)
+  when both the source and target branches are protected. However, this requires that feature
+  branches are also protected, which might not be practical for all workflows.
+
+#### Centralize analyzer image settings with group or instance variables
+
+In large environments with many projects, you can use
+[group](../../../../ci/variables/_index.md#define-a-cicd-variable-in-the-ui) or
+[instance](../../../../ci/variables/_index.md#for-an-instance) CI/CD variables
+to define analyzer image settings once and have them apply to all projects automatically. This
+approach provides a single source of truth for the analyzer registry location, so you
+don't need to edit dozens of CI/CD configuration files when you change registries.
+
+To centralize analyzer image configuration:
+
+1. Define `SECURE_ANALYZERS_PREFIX` as a group-level or instance-level CI/CD variable with the
+   value of your internal registry prefix, for example,
+   `my-registry.example.com/gitlab/security-products`.
+
+   This variable is used by all security scanning templates (SAST, Dependency Scanning, Container
+   Scanning, and others), so setting it once applies to all analyzers.
+
+1. In your project or shared CI/CD configuration, include the v2 template without any image
+   overrides. The template's default `analyzer_image_prefix` spec input resolves to
+   `$SECURE_ANALYZERS_PREFIX`, which picks up the group or instance variable:
+
+   ```yaml
+   include:
+     - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+   ```
+
+1. When you need to change the registry the analyzers are pulled from, change the variable in one
+   place (the group or instance settings). All projects that inherit the variable automatically
+   use the new prefix on their next pipeline run.
+
+This approach works because of
+[CI/CD variable precedence](../../../../ci/variables/_index.md#cicd-variable-precedence):
+group and instance variables are evaluated when the pipeline runs, and the v2 template's
+`analyzer_image_prefix` spec input defaults to `$SECURE_ANALYZERS_PREFIX`. A project-level variable
+with the same name takes precedence over the group or instance value. Variables defined in the
+`.gitlab-ci.yml` file, including job-level variables, have lower precedence and do not override it.
+
+> [!note]
+>
+> `SECURE_ANALYZERS_PREFIX` does not set the image tag. To pin a project to a specific analyzer
+> version, set the `analyzer_image_version` spec input when you
+> [include the template](#use-spec-inputs-when-you-include-the-template).
+
+For environments that mirror all security analyzer images to an internal registry, this pattern
+pairs well with the [offline environment](#offline-environment) configuration and the
+[gradual migration strategy](../migration_guide_to_sbom_based_scans.md#gradual-migration-in-large-shared-ci-environments)
+for transitioning from Gemnasium to SBOM-based scanning.
+
+#### Use dynamic registries with multi-region runners
+
+In environments where runners in different regions use different container registries (for example,
+region-specific AWS ECR mirrors), you can use a runner-provided CI/CD variable to dynamically
+resolve the analyzer image to the correct regional registry. This approach avoids hard-coding a single
+registry host and allows the same CI/CD configuration to work across all regions.
+
+A common pattern is to define a runner-level variable (for example, `RUNNER_IMAGE_REGISTRY`) in each
+runner's `config.toml` that points to the regional registry, then reference it in your analyzer
+image configuration.
+
+To set up dynamic registry resolution:
+
+1. On each runner, define a variable in the runner's
+   [`config.toml`](https://docs.gitlab.com/runner/configuration/advanced-configuration/) that
+   points to the regional registry:
+
+   ```toml
+   # config.toml on an EU runner
+   [[runners]]
+     environment = ["RUNNER_IMAGE_REGISTRY=123456789012.dkr.ecr.eu-central-1.amazonaws.com"]
+   ```
+
+   ```toml
+   # config.toml on a US runner
+   [[runners]]
+     environment = ["RUNNER_IMAGE_REGISTRY=123456789012.dkr.ecr.us-east-1.amazonaws.com"]
+   ```
+
+1. Define `SECURE_ANALYZERS_PREFIX` as a project or group CI/CD variable with the value
+   `$RUNNER_IMAGE_REGISTRY/gitlab/security-products`. Select the
+   {{< ui text="CiVariables|Expand variable reference" >}} checkbox so that the
+   `$RUNNER_IMAGE_REGISTRY` reference is expanded at runtime.
+
+   For more information, see
+   [allow CI/CD variable expansion](../../../../ci/variables/_index.md#allow-cicd-variable-expansion).
+
+   > [!note]
+   > Starting in GitLab 18.6, {{< ui text="CiVariables|Expand variable reference" >}} is disabled
+   > by default for new variables. You must explicitly enable it for variables that reference
+   > other variables.
+
+1. Include the v2 template without additional image overrides:
+
+   ```yaml
+   include:
+     - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+   ```
+
+   When the pipeline runs, the expansion chain resolves as follows:
+   - The v2 template sets `DS_ANALYZER_IMAGE` to `$SECURE_ANALYZERS_PREFIX/dependency-scanning:2`.
+   - `$SECURE_ANALYZERS_PREFIX` expands to `$RUNNER_IMAGE_REGISTRY/gitlab/security-products`.
+   - `$RUNNER_IMAGE_REGISTRY` expands to the runner's regional registry (for example,
+     `123456789012.dkr.ecr.eu-central-1.amazonaws.com`).
+   - The final image is
+     `123456789012.dkr.ecr.eu-central-1.amazonaws.com/gitlab/security-products/dependency-scanning:2`.
+
+#### Match `allowed_images` to the resolved image
+
+If your runners use
+[`allowed_images`](https://docs.gitlab.com/runner/executors/docker/#restrict-docker-images-and-services) to restrict
+which container images can run, ensure the pattern matches the dynamically resolved image. Because
+the runner variable is expanded before the image is pulled, the `allowed_images` pattern must match
+the final resolved image path, not the variable reference.
+
+For example, if your EU runner resolves images to
+`123456789012.dkr.ecr.eu-central-1.amazonaws.com/...`, the `allowed_images` configuration on that
+runner should include a matching pattern:
+
+```toml
+# config.toml
+[[runners]]
+  [runners.docker]
+    allowed_images = ["123456789012.dkr.ecr.eu-central-1.amazonaws.com/**/*:*"]
+```
+
+Alternatively, if you use the same ECR account across regions, you can use a broader pattern:
+
+```toml
+# config.toml
+[[runners]]
+  [runners.docker]
+    allowed_images = ["123456789012.dkr.ecr.*.amazonaws.com/**/*:*"]
+```
+
+> [!warning]
+> Do not [mask](../../../../ci/variables/_index.md#mask-a-cicd-variable) a variable that uses
+> variable expansion. Masking restricts the characters allowed in the value and prevents the use of
+> `$` to reference other variables.
 
 ### Custom TLS certificate authority
 
@@ -594,8 +1024,8 @@ arbitrary code at startup, including:
 
 Anyone who can set these CI/CD variables or modify the project's build
 files can cause arbitrary code to execute in the resolution job. The resolution
-job runs with `CI_JOB_TOKEN`, access masked CI/CD variables in scope, and
-read or write to the project repository for the duration of the job.
+job runs with `CI_JOB_TOKEN`, accesses masked CI/CD variables in scope, and
+reads or writes to the project repository for the duration of the job.
 
 This property is inherent to ecosystem-native build tooling, and not
 specific to dependency scanning. Treat the resolution job as a sensitive
@@ -639,7 +1069,6 @@ Therefore, the generated dependency graph may not reflect the exact set of depen
 project's actual build environment. Differences can arise from the fixed runtime version, unresolved environment markers,
 platform-specific dependencies, or conditional dependency groups that depend on build-time context unavailable in the resolution job.
 
-For the most accurate results, provide a lockfile or dependency graph export generated in your own build environment,
 For projects with highly customized builds that are not adequately covered by dependency resolution workflows,
 you should provide a lockfile or dependency graph export generated in your own build environment
 as described in [Create lockfile or dependency graph export manually](#create-lockfile-or-dependency-graph-export-manually).
@@ -666,19 +1095,44 @@ The following limitations apply for Gradle projects:
 
 - Wrapper requirement: When a Gradle wrapper (`gradlew`) is present, it must reference a valid `gradle-wrapper.jar`. If no wrapper is present, the job uses the system `gradle`.
 - Plugin and version compatibility: Projects that require specific Gradle plugins, custom toolchains, or Java versions other than Java 17 might fail. Override the resolution image (`spec:inputs:gradle_resolution_image`) with one that contains the required build environment.
+- Unresolved dependencies: `gradle dependencies` exits successfully even when Gradle cannot resolve some dependencies, for example, when a repository is unreachable from the resolution job or requires credentials. The resolution job succeeds, and the SBOM is marked as an [incomplete dependency graph](#incomplete-dependency-graphs).
 
 #### Python resolution known issues
 
 Default environment: Python 3.12, pip-tools 7
 
+The resolution job passes requirements files to `pip-compile`, which supports these options:
+
+- Nested requirements files: `-r` and `--requirement` lines are resolved the same way as with
+  `pip install`.
+  Dependencies from the included files appear in the generated lockfile.
+- Package index options: `--index-url` and `--extra-index-url` lines in a requirements file
+  apply during resolution.
+  The index URLs are not written to the generated lockfile.
+
 The following limitations apply for Python projects:
 
 - Pipfile unsupported: Pipfile projects (without a `Pipfile.lock` file) are not supported. The Python resolution job won't be triggered on the presence of `Pipfile` file in the repository.
-- Git/VCS dependencies: Dependencies specified as Git or VCS URLs (`git+https://...`) cannot be resolved. The resolution command will fail for this specific manifest file but continue to process the others, if any.
+- Git/VCS dependencies: Dependencies specified as Git or VCS URLs (`git+https://...`) cannot be
+  resolved.
+  The default resolution image does not include `git`, so `pip-compile` fails for the manifest
+  file that contains or includes the URL.
+  The resolution job continues to process other manifest files, if any.
+  To work around this issue, use a
+  [custom resolution image](#use-a-custom-dependency-resolution-image) that includes `git`.
+  To skip a file that does not affect your application, for example, a documentation
+  requirements file, [exclude its path](#exclude-paths-from-scanning).
 - Local/editable installs: Entries using `-e .`, `file:`, or local path references are stripped before resolution and a warning is emitted. Those packages do not appear in the output.
 - `setup.py` with dynamic `install_requires`: when `install_requires` reads from a file at runtime, a warning is emitted and `pip-compile` will attempt resolution but might fail.
 - `pyproject.toml` without a `[project]` table: A `pyproject.toml` that contains only build-system configuration is skipped and a warning is emitted.
 - `DS_INCLUDE_DEV_DEPENDENCIES` scope: Development dependency inclusion is implemented only for `pyproject.toml` with `[dependency-groups]`.
+- Native extensions: Packages that need a C compiler (`gcc`) or a Rust toolchain to build from
+  source might fail to resolve when no pre-built wheel is available for the resolution environment.
+  The default resolution image does not include these build tools.
+  To work around this issue, [create the lockfile with `pip-compile`](#pip-compile) in an
+  environment that has the build tools.
+  You can also use a [custom resolution image](#use-a-custom-dependency-resolution-image)
+  that includes them.
 
 ## Create lockfile or dependency graph export manually
 
@@ -799,6 +1253,10 @@ build:
     paths:
       - "**/gradle.graph.txt"
 ```
+
+If Gradle cannot resolve some dependencies, `gradle dependencies` marks them as `FAILED` in
+`gradle.graph.txt` and still exits successfully.
+In this case, the SBOM is marked as an [incomplete dependency graph](#incomplete-dependency-graphs).
 
 #### Dependency lock plugin
 
@@ -937,7 +1395,8 @@ allprojects {
 
 > [!note]
 > The dependency report may indicate that dependencies for some configurations `FAILED` to be
-> resolved. In this case dependency scanning logs a warning but does not fail the job. If you prefer
+> resolved. In this case dependency scanning logs a warning and marks the SBOM as an
+> [incomplete dependency graph](#incomplete-dependency-graphs), but does not fail the job. If you prefer
 > to have the pipeline fail if resolution failures are reported, add the following extra steps to the
 > `build` example above.
 
@@ -976,6 +1435,14 @@ stages:
   - test
 
 image: maven:3.9.9-eclipse-temurin-21
+
+variables:
+  # Disable the automatic Maven resolution job. The dependency graph is
+  # generated manually in the build job below. The built-in resolution
+  # job which runs whenever a `pom.xml` is present is redundant.
+  # Alternatively, set the `disabled_resolution_jobs: "maven"` input on the
+  # template include.
+  DS_DISABLED_RESOLUTION_JOBS: "maven"
 
 include:
   - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
@@ -1201,7 +1668,11 @@ build:
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/585886) in GitLab 18.9. Only Maven manifest files supported, disabled by default.
 - [Updated](https://gitlab.com/gitlab-org/gitlab/-/work_items/586921) in GitLab 18.9. Support for Python requirements file added, disabled by default.
 - [Updated](https://gitlab.com/gitlab-org/gitlab/-/work_items/588788) in GitLab 18.10. Support for Gradle manifest files added, disabled by default.
-- Enabled by default in GitLab 19.0
+- Enabled by default in GitLab 19.0.
+- Behavior when disabled [changed](https://gitlab.com/gitlab-org/security-products/analyzers/dependency-scanning/-/merge_requests/612):
+  the analyzer now exits with a non-zero status and names each affected manifest when
+  `DS_ENABLE_MANIFEST_FALLBACK` is `"false"` and a directory has no lockfile or dependency graph
+  export. Previously the analyzer skipped those directories and exited 0.
 
 {{< /history >}}
 
@@ -1234,11 +1705,27 @@ include:
   - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
 ```
 
+When `DS_ENABLE_MANIFEST_FALLBACK` is `"false"` and a directory contains a manifest file but no
+lockfile or dependency graph export, the analyzer:
+
+1. Writes SBOMs and findings for all directories that did resolve successfully.
+1. Withholds manifest-derived results from the SBOM and marks them as uncovered.
+1. Exits with a non-zero status and names each affected manifest file.
+
+This means a scan that previously appeared clean (exit 0, no findings) now fails visibly when
+projects exist that cannot be resolved without manifest fallback.
+
+> [!note]
+> Only Maven (`pom.xml`), Gradle (`build.gradle`, `build.gradle.kts`), and pip
+> (`requirements.txt`) have a manifest parser. A directory that contains only a `package.json`
+> or a `Gemfile` is not covered by this check. Additionally, a Gradle subproject is exempt only
+> when the nearest build root above it has a `gradle-html-dependency-report.js` file.
+
 ## How it scans an application
 
 The dependency scanning using SBOM feature relies on a decomposed dependency analysis approach that separates dependency detection from other analyses, like static reachability or vulnerability scanning.
 
-This separation of concerns and the modularity of this architecture allows to better support customers through expansion
+This separation of concerns and the modularity of this architecture allows us to better support customers through expansion
 of language support, a tighter integration and experience within the GitLab platform, and a shift towards industry standard
 report types.
 
@@ -1246,10 +1733,12 @@ When [dependency resolution](#dependency-resolution) is enabled, resolution jobs
 the `.pre` stage before the `dependency-scanning` job. These jobs generate lockfiles
 or dependency graph exports as artifacts, which the `dependency-scanning` job then consumes.
 
-The overall flow of dependency scanning is illustrated below
+The overall flow of dependency scanning is illustrated below.
 
 ```mermaid
 flowchart TD
+    accTitle: Dependency scanning flow
+    accDescr: A CI/CD job detects dependencies, generates SBOMs, analyzes reachability, and uploads the SBOMs to GitLab, which scans them and returns the results.
     subgraph CI[CI Pipeline]
         START([CI Job Starts])
         DETECT[Dependency Detection]
@@ -1279,40 +1768,185 @@ flowchart TD
     REPORT --> END
 ```
 
-In the dependency detection phase the analyzer parses available lockfiles to build a comprehensive inventory of your project's dependencies and their relationship (dependency graph). This inventory is captured in a CycloneDX SBOM (Software Bill of Materials) document.
+In the dependency detection phase, the analyzer parses available lockfiles to build a comprehensive inventory of your project's dependencies and their relationship (dependency graph). This inventory is captured in a CycloneDX SBOM (Software Bill of Materials) document.
 
-In the static reachability phase the analyzer parses source files to identify which SBOM components are actively used and marks them accordingly in the SBOM file.
+In the static reachability phase, the analyzer parses source files to identify which SBOM components are actively used and marks them accordingly in the SBOM file.
 This allows users to prioritize vulnerabilities based on whether the vulnerable component is reachable.
 For more information, see the [static reachability page](../static_reachability.md).
 
 The SBOM documents are temporarily uploaded to the GitLab instance via the dependency scanning SBOM API.
-The GitLab SBOM vulnerability scanner engine matches the SBOM components against advisories to generate a list of findings which is returned to the analyzer for inclusion in the dependency scanning report.
+The GitLab SBOM vulnerability scanner engine matches the SBOM components against advisories to generate a list of findings, which is returned to the analyzer for inclusion in the dependency scanning report.
 
-The API makes use of the default `CI_JOB_TOKEN` for authentication. Overriding the `CI_JOB_TOKEN` value with a different token might lead to 403 - forbidden responses from the API.
+The API makes use of the default `CI_JOB_TOKEN` for authentication. Overriding the `CI_JOB_TOKEN` value with a different token might lead to 403 Forbidden responses from the API.
 
 Users can configure the analyzer client that communicates with the dependency scanning SBOM API by using:
 
 - `vulnerability_scan_api_timeout` or `DS_API_TIMEOUT`
 - `vulnerability_scan_api_download_delay` or `DS_API_SCAN_DOWNLOAD_DELAY`
 
-For more information see [available spec inputs](#available-spec-inputs) and [available CI/CD variables](#available-cicd-variables).
+For more information, see [available spec inputs](#available-spec-inputs) and [available CI/CD variables](#available-cicd-variables).
 
 The generated reports are uploaded to the GitLab instance when the CI job completes and usually processed after pipeline completion.
 
-The SBOM reports are used to support other SBOM based features like the [dependency list](../../dependency_list/_index.md), [license scanning](../../../compliance/license_scanning_of_cyclonedx_files/_index.md) or [continuous vulnerability scanning](../../continuous_vulnerability_scanning/_index.md).
+The SBOM reports are used to support other SBOM based features like the [dependency list](../../dependency_list/_index.md), [license scanning](../../../compliance/license_scanning_of_cyclonedx_files/_index.md), or [continuous vulnerability scanning](../../continuous_vulnerability_scanning/_index.md).
 
-The dependency scanning report follows the generic process for [security scanning results](../../detect/security_scanning_results.md)
+The dependency scanning report follows the generic process for [security scanning results](../../detect/security_scanning_results.md):
 
 - If the dependency scanning report is declared by a CI/CD job on the default branch: vulnerabilities are created,
   and can be seen in the [vulnerability report](../../vulnerability_report/_index.md).
 - If the dependency scanning report is declared by a CI/CD job on a non-default branch: security findings are created,
   and can be seen in the [security tab of the pipeline view](../../detect/security_scanning_results.md) and [merge request reports](../../../project/merge_requests/reports.md).
 
+## Reference configuration for mirrored registries and merge request policies
+
+Use the following configuration to run SBOM-based dependency scanning on GitLab Self-Managed when:
+
+- Analyzer images are mirrored to an internal container registry, like AWS ECR.
+- Runners use `allowed_images` to restrict images to the internal registry.
+- Merge request approval policies use `scan_finding` rules for `dependency_scanning`.
+
+Adjust the registry URLs, image versions, and variable names to match your environment.
+
+Prerequisites:
+
+- GitLab Self-Managed with the Ultimate tier, version 18.10 or later. The v2 template was
+  introduced in GitLab 18.5, but the feature is enabled by default only in GitLab 18.10 and later.
+- The dependency scanning analyzer image mirrored to your internal registry:
+
+  ```shell
+  docker pull registry.gitlab.com/security-products/dependency-scanning:2
+  docker tag registry.gitlab.com/security-products/dependency-scanning:2 \
+    my-registry.example.com/gitlab/security-products/dependency-scanning:2
+  docker push my-registry.example.com/gitlab/security-products/dependency-scanning:2
+  ```
+
+- [Package metadata](../../../../administration/settings/security_and_compliance.md#choose-package-registry-metadata-to-sync)
+  synchronized for all PURL types you scan.
+
+### Configure runners
+
+Configure each runner's `config.toml` to allow images from your internal registry:
+
+```toml
+[[runners]]
+  name = "k8s-runner-eu"
+  [runners.kubernetes]
+    allowed_images = ["my-registry.example.com/**/*:*"]
+```
+
+If you use region-specific registries, see
+[use dynamic registries with multi-region runners](#use-dynamic-registries-with-multi-region-runners).
+
+### Define group variables
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Add a variable with the following settings:
+
+   | Variable                  | Value                                              | Protected | Masked | Expand variable reference |
+   | ------------------------- | -------------------------------------------------- | --------- | ------ | ------------------------- |
+   | `SECURE_ANALYZERS_PREFIX` | `my-registry.example.com/gitlab/security-products` | No        | No     | No                        |
+
+This variable is inherited by all projects in the group and used by the v2 template to construct
+the analyzer image path. Do not mark it as protected (see
+[Avoid marking image variables as protected](#avoid-marking-image-variables-as-protected)).
+
+### Configure the shared CI/CD template
+
+In your shared CI/CD configuration repository, create a template that projects include:
+
+```yaml
+# templates/dependency-scanning-v2.yml
+# SBOM-based dependency scanning.
+
+include:
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+
+# No image overrides needed here. The v2 template uses
+# $SECURE_ANALYZERS_PREFIX from the group variable to construct
+# DS_ANALYZER_IMAGE automatically.
+```
+
+Projects include this template in their `.gitlab-ci.yml`:
+
+```yaml
+include:
+  - project: 'my-group/ci-templates'
+    file: 'templates/dependency-scanning-v2.yml'
+```
+
+### Configure the merge request approval policy
+
+In your security policy project, create a merge request approval policy with a `scan_finding` rule
+targeting `dependency_scanning`:
+
+```yaml
+approval_policy:
+  - name: Require approval for new high or critical dependency vulnerabilities
+    description: >-
+      Requires approval when new high or critical vulnerabilities are
+      introduced by dependency changes.
+    enabled: true
+    rules:
+      - type: scan_finding
+        scanners:
+          - dependency_scanning
+        vulnerabilities_allowed: 0
+        severity_levels:
+          - critical
+          - high
+        vulnerability_states:
+          - new_needs_triage
+        branch_type: protected
+    actions:
+      - type: require_approval
+        approvals_required: 1
+        user_approvers_ids:
+          - 42  # Replace with your security team user IDs
+```
+
+### Verify the configuration
+
+After setting up the configuration, verify it by running a merge request pipeline:
+
+1. In the dependency scanning job log, verify the image line:
+
+   ```plaintext
+   Using Kubernetes executor with image my-registry.example.com/gitlab/security-products/dependency-scanning:2 ...
+   ```
+
+   If it shows `registry.gitlab.com/...` instead, the `SECURE_ANALYZERS_PREFIX` override is not
+   being applied. See
+   [Variable precedence in the v2 template](#variable-precedence-in-the-v2-template).
+
+1. Verify the job produces both:
+   - `gl-sbom-*.cdx.json` (CycloneDX SBOMs)
+   - `gl-dependency-scanning-report.json` (dependency scanning report)
+
+1. Verify the merge request displays dependency scanning findings in the security widget.
+
+1. If the merge request introduces new high or critical vulnerabilities, verify the approval
+   policy requires approval. If the approval is optional instead, check that:
+   - The dependency scanning job completed and uploaded its artifacts.
+   - The policy's `scanners` list includes `dependency_scanning`.
+   - The pipeline completed successfully on both the source and target branches.
+
+### Summary of components
+
+| Component                              | Configuration                                                                                                    |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Analyzer image                         | Mirrored to `my-registry.example.com/gitlab/security-products/dependency-scanning:2`                             |
+| Runner `allowed_images`                | `my-registry.example.com/**/*:*`                                                                                 |
+| `SECURE_ANALYZERS_PREFIX`              | Group variable: `my-registry.example.com/gitlab/security-products` (not protected, not masked)                   |
+| CI/CD template                         | `Jobs/Dependency-Scanning.v2.gitlab-ci.yml`                                                                      |
+| MR approval policy                     | `scan_finding` rule targeting `dependency_scanning` with `new_needs_triage` vulnerabilities                    |
+| Job artifacts                          | `gl-sbom-*.cdx.json` (CycloneDX) and `gl-dependency-scanning-report.json` (dependency scanning report)           |
+
 ## Offline environment
 
 {{< details >}}
 
-- Tier: Ultimate
 - Offering: GitLab Self-Managed
 
 {{< /details >}}
@@ -1327,7 +1961,7 @@ To run dependency scanning in an offline environment you must have:
 
 - A GitLab Runner with the `docker` or `kubernetes` executor.
 - Local copies of the dependency scanning analyzer images.
-- Access to the [Package Metadata Database](../../../../topics/offline/quick_start_guide.md#enabling-the-package-metadata-database). Required to have license and advisory data for your dependencies.
+- Access to the [Package Metadata Database](../../../../topics/offline/package-metadata-database.md). Required to have license and advisory data for your dependencies.
 
 ### Local copies of analyzer images
 
@@ -1336,7 +1970,7 @@ To use the dependency scanning analyzer:
 1. Import the [current images](#current-images) from `registry.gitlab.com` into
    your [local Docker container registry](../../../packages/container_registry/_index.md).
    The process for importing Docker images into a local offline Docker registry depends on
-   **your network security policy**. Consult your IT staff to find an accepted and approved
+   your network security policy. Consult your IT staff to find an accepted and approved
    process by which external resources can be imported or temporarily accessed.
    These images are regularly updated with new features, bug fixes and patches,
    and you might want to download them regularly. In case your offline instance
@@ -1455,7 +2089,7 @@ This approach ensures that:
 ## Other ways of enabling the new dependency scanning feature
 
 We strongly suggest you enable the dependency scanning feature using the `v2` template.
-In case this is not possible you can choose one of the following ways:
+In case this is not possible, you can choose one of the following ways.
 
 ### Using the `latest` template
 
@@ -1466,7 +2100,7 @@ Use the `latest` dependency scanning CI/CD template `Dependency-Scanning.latest.
 
 - The (deprecated) Gemnasium analyzer is used by default.
 - To enable the new dependency scanning analyzer, set the CI/CD variable `DS_ENFORCE_NEW_ANALYZER` to `true`.
-- A [supported lockfile, dependency graph export manually](#create-lockfile-or-dependency-graph-export-manually), or [trigger file](#trigger-files-for-the-latest-template) must exist in the repository to create the `dependency-scanning` job in pipelines.
+- A [supported lockfile or dependency graph export](#create-lockfile-or-dependency-graph-export-manually), or [trigger file](#trigger-files-for-the-latest-template) must exist in the repository to create the `dependency-scanning` job in pipelines.
 
   ```yaml
   include:
@@ -1476,9 +2110,9 @@ Use the `latest` dependency scanning CI/CD template `Dependency-Scanning.latest.
     DS_ENFORCE_NEW_ANALYZER: 'true'
   ```
 
-Alternatively you can enable the feature using the [Scan Execution Policies](../../policies/scan_execution_policies.md) with the `latest` template and enforce the new dependency scanning analyzer by setting the CI/CD variable `DS_ENFORCE_NEW_ANALYZER` to `true`.
+Alternatively, you can enable the feature using the [Scan Execution Policies](../../policies/scan_execution_policies.md) with the `latest` template and enforce the new dependency scanning analyzer by setting the CI/CD variable `DS_ENFORCE_NEW_ANALYZER` to `true`.
 
-If you wish to customize the analyzer behavior use the [available CI/CD variables](#available-cicd-variables)
+If you wish to customize the analyzer behavior, use the [available CI/CD variables](#available-cicd-variables).
 
 #### Trigger files for the `latest` template
 
@@ -1520,12 +2154,14 @@ When using the dependency scanning CI/CD component, the analyzer can be customiz
 ### Bringing your own SBOM
 
 > [!warning]
-> Third-party SBOM support is technically possible but highly subject to change as we complete official support with this [epic](https://www.gitlab.com/groups/gitlab-org/-/epics/14760).
+> Third-party SBOM support is technically possible but highly subject to change as we complete official support with this [epic](https://gitlab.com/groups/gitlab-org/-/work_items/14760).
 
-Use your own CycloneDX SBOM document generated with a 3rd party CycloneDX SBOM generator or a custom tool as [a CI/CD artifact report](../../../../ci/yaml/artifacts_reports.md#artifactsreportscyclonedx) in a custom CI job.
+Use your own CycloneDX SBOM document generated with a third-party CycloneDX SBOM generator or a custom tool as [a CI/CD artifact report](../../../../ci/yaml/artifacts_reports.md#artifactsreportscyclonedx) in a custom CI job.
+
+For the fields that GitLab reads from a third-party SBOM and how it handles them, see [SBOM support](sbom_support.md).
 
 To activate dependency scanning using SBOM, the provided CycloneDX SBOM document must:
 
-- Comply with [the CycloneDX specification](https://github.com/CycloneDX/specification) version `1.4`, `1.5`, or `1.6`. Online validator available on [CycloneDX Web Tool](https://cyclonedx.github.io/cyclonedx-web-tool/validate).
-- Comply with [the GitLab CycloneDX property taxonomy](../../../../development/sec/cyclonedx_property_taxonomy.md).
+- Comply with [the CycloneDX specification](https://github.com/CycloneDX/specification) version `1.4`, `1.5`, `1.6`, or `1.7`. Online validator available on [CycloneDX Web Tool](https://cyclonedx.github.io/cyclonedx-web-tool).
+- Comply with [the GitLab CycloneDX property taxonomy](../../../../development/sec/cyclonedx_property_taxonomy.md), unless the `third_party_sbom_support` feature flag is enabled for the project and the SBOM has no `gitlab:` properties in `metadata.properties`.
 - Be uploaded as [a CI/CD artifact report](../../../../ci/yaml/artifacts_reports.md#artifactsreportscyclonedx) from a successful CI job.

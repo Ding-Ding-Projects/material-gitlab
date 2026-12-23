@@ -42,19 +42,20 @@ describe('ExpirationToggle', () => {
   });
 
   describe('formattedValue', () => {
-    it.each`
+    describe.each`
       valueProp    | enabled  | expected
       ${value}     | ${true}  | ${'July 6, 2020 at 12:00:00 AM GMT'}
       ${value}     | ${false} | ${NOT_SCHEDULED_POLICY_TEXT}
       ${undefined} | ${false} | ${NOT_SCHEDULED_POLICY_TEXT}
       ${undefined} | ${true}  | ${NOT_SCHEDULED_POLICY_TEXT}
-    `(
-      'when value is $valueProp and enabled is $enabled the input value is $expected',
-      ({ valueProp, enabled, expected }) => {
+    `('when value is $valueProp and enabled is $enabled', ({ valueProp, enabled, expected }) => {
+      beforeEach(() => {
         mountComponent({ value: valueProp, enabled });
+      });
 
+      it(`the input value is ${expected}`, () => {
         expect(findInput().attributes('value')).toBe(expected);
-      },
-    );
+      });
+    });
   });
 });

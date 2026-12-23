@@ -51,7 +51,8 @@ module Gitlab
 
         def data
           @data ||= YAML.safe_load(text, symbolize_names: true)
-        rescue Psych::DisallowedClass, Psych::SyntaxError => error
+        rescue Psych::Exception, ArgumentError, TypeError => error
+          # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
           raise ParseError, error.message
         end
 
@@ -97,7 +98,9 @@ module Gitlab
       end
 
       def parse_front_matter_block
-        if match = Gitlab::FrontMatter::PATTERN_UNTRUSTED_REGEX.match(wiki_content)
+        match = Gitlab::FrontMatter::PATTERN_UNTRUSTED_REGEX.match(wiki_content)
+
+        if match
           Block.new(match[:delim], match[:lang], match[:front_matter])
         else
           Block.new

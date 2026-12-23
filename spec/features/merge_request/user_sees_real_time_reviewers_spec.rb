@@ -19,6 +19,6 @@ RSpec.describe 'Merge request > Real-time reviewers', feature_category: :code_re
     merge_request.update!(reviewer_ids: [user.id])
     GraphqlTriggers.merge_request_reviewers_updated(merge_request)
 
-    expect(find('.reviewer')).to have_content(user.name)
+    expect(find('.reviewer')).to have_text(user.name)
   end
 end

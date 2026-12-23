@@ -74,19 +74,19 @@ describe('dashboard', () => {
   const findPageLimitsMessage = () => wrapper.findByTestId('page-heading-description');
 
   describe('empty state', () => {
-    it('should render the empty state component', () => {
+    it('renders the empty state component', () => {
       expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
     });
 
-    it('should not the render title', () => {
+    it('renders the title for screen readers only', () => {
       expect(wrapper.findComponent(IndexLayout).props('pageHeadingSrOnly')).toBe(true);
     });
 
-    it('should not the render description', () => {
+    it('does not render the description', () => {
       expect(findPageLimitsMessage().exists()).toBe(false);
     });
 
-    it('should not render pagination', () => {
+    it('does not render pagination', () => {
       expect(findPagination().exists()).toBe(false);
     });
   });
@@ -146,12 +146,12 @@ describe('dashboard', () => {
     });
 
     describe('project header', () => {
-      it('should have one project header per project', () => {
+      it('renders one project header per project', () => {
         const headers = wrapper.findAllComponents(ProjectHeader);
         expect(headers).toHaveLength(2);
       });
 
-      it('should remove a project if it emits `remove`', () => {
+      it('removes a project if it emits `remove`', () => {
         const header = wrapper.findComponent(ProjectHeader);
         header.vm.$emit('remove');
         expect(actionSpies.removeProject).toHaveBeenCalled();
@@ -159,7 +159,7 @@ describe('dashboard', () => {
     });
 
     describe('environment component', () => {
-      it('should have one environment component per environment', () => {
+      it('renders one environment component per environment', () => {
         const environments = wrapper.findAllComponents(Environment);
         expect(environments).toHaveLength(3);
       });
@@ -171,40 +171,61 @@ describe('dashboard', () => {
         await nextTick();
       });
 
-      it('should fire the add projects action on ok', () => {
+      it('fires the add projects action on ok', () => {
         wrapper.findComponent(GlModal).vm.$emit('ok');
         expect(actionSpies.addProjectsToDashboard).toHaveBeenCalled();
       });
 
-      it('should fire clear search when the modal is hidden', () => {
-        wrapper.findComponent(GlModal).vm.$emit('hidden');
-        expect(actionSpies.clearSearchResults).toHaveBeenCalled();
-      });
+      describe('when the modal is hidden', () => {
+        beforeEach(() => {
+          wrapper.findComponent(GlModal).vm.$emit('hidden');
+        });
 
-      it('should set the search query when searching', () => {
-        wrapper.findComponent(ProjectSelector).vm.$emit('searched', 'test');
-        expect(actionSpies.setSearchQuery).toHaveBeenCalledWith(expect.any(Object), 'test');
-      });
-
-      it('should fetch query results when searching', () => {
-        wrapper.findComponent(ProjectSelector).vm.$emit('searched', 'test');
-        expect(actionSpies.fetchSearchResults).toHaveBeenCalled();
-      });
-
-      it('should toggle a project when clicked', () => {
-        wrapper.findComponent(ProjectSelector).vm.$emit('project-clicked', { name: 'test', id: 1 });
-        expect(actionSpies.toggleSelectedProject).toHaveBeenCalledWith(expect.any(Object), {
-          name: 'test',
-          id: 1,
+        it('fires the clear search action', () => {
+          expect(actionSpies.clearSearchResults).toHaveBeenCalled();
         });
       });
 
-      it('should fetch the next page when bottom is reached', () => {
-        wrapper.findComponent(ProjectSelector).vm.$emit('bottom-reached');
-        expect(actionSpies.fetchNextPage).toHaveBeenCalled();
+      describe('when searching', () => {
+        beforeEach(() => {
+          wrapper.findComponent(ProjectSelector).vm.$emit('searched', 'test');
+        });
+
+        it('sets the search query', () => {
+          expect(actionSpies.setSearchQuery).toHaveBeenCalledWith(expect.any(Object), 'test');
+        });
+
+        it('fetches query results', () => {
+          expect(actionSpies.fetchSearchResults).toHaveBeenCalled();
+        });
       });
 
-      it('should get the page info from the state', async () => {
+      describe('when a project is clicked', () => {
+        beforeEach(() => {
+          wrapper
+            .findComponent(ProjectSelector)
+            .vm.$emit('project-clicked', { name: 'test', id: 1 });
+        });
+
+        it('toggles the project', () => {
+          expect(actionSpies.toggleSelectedProject).toHaveBeenCalledWith(expect.any(Object), {
+            name: 'test',
+            id: 1,
+          });
+        });
+      });
+
+      describe('when bottom is reached', () => {
+        beforeEach(() => {
+          wrapper.findComponent(ProjectSelector).vm.$emit('bottom-reached');
+        });
+
+        it('fetches the next page', () => {
+          expect(actionSpies.fetchNextPage).toHaveBeenCalled();
+        });
+      });
+
+      it('passes the total results to the project selector', async () => {
         store.state.pageInfo = { totalResults: 100 };
 
         await nextTick();
@@ -221,10 +242,10 @@ describe('dashboard', () => {
         expect(findPagination().exists()).toBe(shouldRenderPagination);
       };
 
-      it('should not render the pagination component if there is only one page', () =>
+      it('does not render the pagination component if there is only one page', () =>
         testPagination({ totalPages: 1 }));
 
-      it('should render the pagination component if there are multiple pages', () =>
+      it('renders the pagination component if there are multiple pages', () =>
         testPagination({ totalPages: 2 }));
     });
   });

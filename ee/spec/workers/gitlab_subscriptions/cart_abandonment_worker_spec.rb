@@ -58,7 +58,7 @@ RSpec.describe GitlabSubscriptions::CartAbandonmentWorker, feature_category: :ac
       end
 
       it 'sends lead because plan name is nil' do
-        expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |service|
+        expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService, user: user) do |service|
           expect(service).to receive(:execute)
         end
 
@@ -107,6 +107,8 @@ RSpec.describe GitlabSubscriptions::CartAbandonmentWorker, feature_category: :ac
       end
 
       it 'sends lead with correct params' do
+        stub_cdot_hand_raise_lead
+
         expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |service|
           expect(service).to receive(:execute).with(
             hash_including(
@@ -118,7 +120,7 @@ RSpec.describe GitlabSubscriptions::CartAbandonmentWorker, feature_category: :ac
               existing_plan: namespace.actual_plan_name,
               skip_country_validation: true
             )
-          )
+          ).and_call_original
         end
 
         worker.perform(user.id, namespace.id, product_interaction, previous_plan_name)
@@ -145,13 +147,15 @@ RSpec.describe GitlabSubscriptions::CartAbandonmentWorker, feature_category: :ac
         end
 
         it 'includes role and preferred_language when present' do
+          stub_cdot_hand_raise_lead
+
           expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |service|
             expect(service).to receive(:execute).with(
               hash_including(
                 role: role_name,
                 preferred_language: trimmed_language_name
               )
-            )
+            ).and_call_original
           end
 
           worker.perform(user_with_attrs.id, namespace.id, product_interaction, previous_plan_name)

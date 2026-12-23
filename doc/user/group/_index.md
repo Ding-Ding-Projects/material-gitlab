@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Groups
 description: Project management, access control, client groups, and team groups.
 ---
@@ -72,7 +72,7 @@ The following table describes the most common models of structuring groups.
 > [!note]
 > On GitLab Self-Managed, if you want to see an overview of your entire organization, you should create one top-level group.
 > For more information about efforts to create an organization view of all groups,
-> [see epic 9266](https://gitlab.com/groups/gitlab-org/-/work_items/9266).
+> [see epic 9265](https://gitlab.com/groups/gitlab-org/-/work_items/9265).
 > A top-level group offers insights in your entire organization through a complete
 > [Security Dashboard and Center](../application_security/security_dashboard/_index.md),
 > [Vulnerability report](../application_security/vulnerability_report/_index.md),
@@ -132,6 +132,12 @@ For group shares:
 - If a new subgroup does not inherit permissions from a shared group, change the
   share's role to a different value and then back again to trigger a permission
   recalculation.
+- When you perform many group-share operations at once, such as bulk operations or automation,
+  run them one at a time or with limited concurrency instead of all in parallel.
+  Many simultaneous share operations against a group with large membership can create
+  database contention and degrade instance responsiveness.
+- Expect access from a group-to-group (nested) share to take longer to propagate than
+  a direct project share, because it is applied as a delayed batch update.
 
 For large hierarchies synced from an identity provider:
 
@@ -337,6 +343,13 @@ Prerequisites:
 
 - You must have the Owner role for a group.
 - If a group contains any projects, owners must be [allowed to delete projects](../../administration/settings/visibility_and_access_controls.md#restrict-project-deletion-to-administrators).
+- For a top-level group, no projects in the group or its subgroups can contain npm packages
+  scoped to the group path.
+  For example, for a group with the path `my-org`,
+  you must first [delete](../packages/package_registry/reduce_package_registry_storage.md#delete-a-package)
+  any `@my-org/package-name` packages.
+  Scheduling a group for deletion can change the group path,
+  and you cannot change the path of a group that contains these packages.
 
 To delete a group and its contents:
 
@@ -355,7 +368,11 @@ You can also delete a group from the groups dashboard:
 This action adds a background job to schedule a group for deletion. On GitLab.com, the group is deleted after 30 days. On GitLab Self-Managed,
 you can modify the retention period through the [instance settings](../../administration/settings/visibility_and_access_controls.md#deletion-protection).
 
-When a group is scheduled for deletion, scheduled CI/CD pipelines stop running.
+When a group is scheduled for deletion, scheduled CI/CD pipelines stop running, and the group,
+its subgroups, and its projects become read-only.
+You can still view their contents, but you cannot add members, create or delete content, or share
+them with other groups.
+To make them writable again, [restore the group](#restore-a-group).
 
 If the user who scheduled the group deletion loses access to the group (for example, by leaving the group, having their role downgraded, or being banned from the group) before the deletion occurs,
 the deletion job instead restores the group, and the group is no longer scheduled for deletion.
@@ -445,9 +462,9 @@ A table displays the member's:
 
 - **Account** name and username.
 - **Source** of their [membership](../project/members/_index.md#membership-types).
-  Group members with multiple sources show up twice in the **Members** table, and are counted as separate members. 
+  Group members with multiple sources show up twice in the **Members** table, and are counted as separate members.
   Group members with elevated roles, like Owner or Maintainer, override less restrictive roles in descendant groups and projects.
-  For example, a group member with the Owner role can be directly assigned the Developer role in a descendant subgroup or project. 
+  For example, a group member with the Owner role can be directly assigned the Developer role in a descendant subgroup or project.
   However, because the member is also assigned the Owner role, they have Owner-scoped permissions. [Issue 502458](https://gitlab.com/gitlab-org/gitlab/-/work_items/502458)
   proposes a change to this behavior where a member's source displays the highest effective role.
 - [**Role**](../project/members/_index.md#which-roles-you-can-assign) in the group.

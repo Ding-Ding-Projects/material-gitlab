@@ -9,7 +9,7 @@ module RendersProjectsList
 
     # Call the count methods on every project, so the BatchLoader would load them all at
     # once when the entities are rendered
-    projects.each(&:forks_count)
+    projects.each { |project| Projects::Forks::Counter.new(project).count }
     projects.each(&:open_issues_count)
     projects.each(&:open_merge_requests_count)
 

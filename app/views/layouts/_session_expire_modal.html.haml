@@ -1,3 +1,2 @@
-- return unless current_user && Gitlab::CurrentSettings.session_expire_from_init
-
-#js-session-expire-modal{ data: session_expire_modal_data }
+- if current_user && session_expire_modal_data
+  #js-session-expire-modal{ data: session_expire_modal_data }

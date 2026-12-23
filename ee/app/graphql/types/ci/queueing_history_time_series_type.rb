@@ -7,6 +7,8 @@ module Types
       graphql_name 'QueueingHistoryTimeSeries'
       description 'The amount of time for a job to be picked up by a runner, in percentiles.'
 
+      authorize_granular_token parent_authorizes: :read_jobs_statistics
+
       PERCENTILES = [50, 75, 90, 95, 99].freeze
 
       field :time,

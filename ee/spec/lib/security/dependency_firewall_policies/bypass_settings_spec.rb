@@ -370,6 +370,75 @@ RSpec.describe Security::DependencyFirewallPolicies::BypassSettings, feature_cat
     end
   end
 
+  describe '.access_token_bypassed?' do
+    let_it_be(:revoked_token) { create(:personal_access_token, :revoked, user: user) }
+
+    def settings_listing(*token_ids)
+      described_class.new(access_tokens: token_ids.map { |id| { id: id } })
+    end
+
+    it 'is true when any of several policies lists an active token of the user' do
+      all_settings = [settings_listing(non_existing_record_id), settings_listing(access_token.id)]
+
+      expect(described_class.access_token_bypassed?(all_settings, user)).to be(true)
+    end
+
+    it 'is false when the only token listed is revoked' do
+      expect(described_class.access_token_bypassed?([settings_listing(revoked_token.id)], user)).to be(false)
+    end
+
+    it 'is false when the token listed belongs to another user' do
+      expect(described_class.access_token_bypassed?([settings_listing(access_token.id)], other_user)).to be(false)
+    end
+
+    it 'is false without a user' do
+      expect(described_class.access_token_bypassed?([settings_listing(access_token.id)], nil)).to be(false)
+    end
+
+    it 'runs no query when no policy lists a token' do
+      queries = ActiveRecord::QueryRecorder.new do
+        described_class.access_token_bypassed?([described_class.new({}), settings_listing], user)
+      end
+
+      expect(queries.count).to eq(0)
+    end
+
+    it 'runs one query however many policies list tokens' do
+      all_settings = Array.new(4) { |i| settings_listing(non_existing_record_id - i) }
+
+      queries = ActiveRecord::QueryRecorder.new { described_class.access_token_bypassed?(all_settings, user) }
+
+      expect(queries.count).to eq(1)
+    end
+  end
+
+  describe '#bypassing_access_token_ids' do
+    let_it_be(:revoked_token) { create(:personal_access_token, :revoked, user: user) }
+    let_it_be(:unlisted_token) { create(:personal_access_token, user: user) }
+
+    let(:bypass_settings_hash) { { access_tokens: [{ id: access_token.id }, { id: revoked_token.id }] } }
+
+    it 'returns only the listed tokens of the user that are active' do
+      expect(bypass_settings.bypassing_access_token_ids(user)).to contain_exactly(access_token.id)
+    end
+
+    it 'returns an empty array for a user who owns none of the listed tokens' do
+      expect(bypass_settings.bypassing_access_token_ids(other_user)).to eq([])
+    end
+
+    it 'returns an empty array when user is nil' do
+      expect(bypass_settings.bypassing_access_token_ids(nil)).to eq([])
+    end
+
+    context 'when access token list is empty' do
+      let(:bypass_settings_hash) { { access_tokens: [] } }
+
+      it 'returns an empty array' do
+        expect(bypass_settings.bypassing_access_token_ids(user)).to eq([])
+      end
+    end
+  end
+
   describe 'interface parity with Security::ScanResultPolicies::BypassSettings' do
     # The shared Security::ScanResultPolicies::*BypassChecker classes are invoked
     # against ANY policy returned by `Security::Policy.with_bypass_settings`,

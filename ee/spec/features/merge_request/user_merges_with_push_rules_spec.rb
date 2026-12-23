@@ -44,12 +44,12 @@ RSpec.describe 'Merge request > User merges with push rules', :js, feature_categ
 
       click_button('Mark as ready')
 
-      expect(page).to have_content("#{user.name} merged just now")
+      expect(page).to have_text("#{user.name} merged just now")
       expect(merge_request.reload.merge_commit.message).to match(/Bug NS-04: Approved-by: #{user.name}/)
     end
   end
 
-  context 'commit message is invalid' do
+  context 'when commit message is invalid' do
     let(:push_rule) { create(:push_rule, :commit_message) }
 
     before do
@@ -60,11 +60,11 @@ RSpec.describe 'Merge request > User merges with push rules', :js, feature_categ
     it 'displays error message after merge request is clicked' do
       click_merge_button
 
-      expect(page).to have_content("Commit message does not follow the pattern '#{push_rule.commit_message_regex}'")
+      expect(page).to have_text("Commit message does not follow the pattern '#{push_rule.commit_message_regex}'")
     end
   end
 
-  context 'author email is invalid' do
+  context 'when author email is invalid' do
     let(:push_rule) { create(:push_rule, :author_email) }
 
     before do
@@ -75,7 +75,7 @@ RSpec.describe 'Merge request > User merges with push rules', :js, feature_categ
     it 'displays error message after merge request is clicked' do
       click_merge_button
 
-      expect(page).to have_content("Author's commit email '#{user.email}' does not follow the pattern '#{push_rule.author_email_regex}'")
+      expect(page).to have_text("Author's commit email '#{user.email}' does not follow the pattern '#{push_rule.author_email_regex}'")
     end
   end
 

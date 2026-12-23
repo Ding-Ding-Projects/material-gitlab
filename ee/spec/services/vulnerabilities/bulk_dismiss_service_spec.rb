@@ -28,6 +28,10 @@ RSpec.describe Vulnerabilities::BulkDismissService, :elastic, feature_category: 
       let(:perform_triage) { service.execute }
     end
 
+    it_behaves_like 'requires the granular vulnerability permission', :dismiss_vulnerability do
+      let(:action) { service.execute }
+    end
+
     context 'when the user is not authorized to dismiss vulnerabilities from one of the projects' do
       let_it_be(:other_project) { create(:project) }
       let_it_be(:other_vulnerability) { create(:vulnerability, :with_findings, project: other_project) }

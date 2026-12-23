@@ -6,7 +6,7 @@ RSpec.describe WikiPages::EventCreateService, feature_category: :wiki do
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
 
-  subject { described_class.new(user) }
+  subject(:service) { described_class.new(user) }
 
   describe '#execute' do
     let_it_be_with_reload(:page) { create(:wiki_page, project: project) }
@@ -14,17 +14,17 @@ RSpec.describe WikiPages::EventCreateService, feature_category: :wiki do
     let(:slug) { generate(:sluggified_title) }
     let(:action) { :created }
     let(:fingerprint) { page.sha }
-    let(:response) { subject.execute(slug, page, action, fingerprint) }
+    let(:response) { service.execute(slug, page, action, fingerprint) }
 
-    context 'the user is nil' do
-      subject { described_class.new(nil) }
+    context 'when the user is nil' do
+      subject(:service) { described_class.new(nil) }
 
       it 'raises an error on construction' do
-        expect { subject }.to raise_error ArgumentError
+        expect { service }.to raise_error ArgumentError
       end
     end
 
-    context 'the action is illegal' do
+    context 'when the action is illegal' do
       let(:action) { :illegal_action }
 
       it 'returns an error' do
@@ -40,7 +40,7 @@ RSpec.describe WikiPages::EventCreateService, feature_category: :wiki do
       expect(response).to be_success
     end
 
-    context 'the action is a deletion' do
+    context 'when the action is a deletion' do
       let(:action) { :destroyed }
 
       it 'does not synchronize the wiki metadata timestamps with the git commit' do

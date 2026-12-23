@@ -49,7 +49,7 @@ RSpec.describe 'Merge requests > User merges immediately', :js, feature_category
 
       wait_for_requests
 
-      expect(find_by_testid('merging-state')).to have_content('Merging!')
+      expect(find_by_testid('merging-state')).to have_text('Merging!')
     end
   end
 
@@ -70,7 +70,7 @@ RSpec.describe 'Merge requests > User merges immediately', :js, feature_category
 
         find(':focus').send_keys :enter
 
-        expect(merge_button).to have_content('Set to auto-merge')
+        expect(merge_button).to have_text('Set to auto-merge')
       end
     end
 
@@ -80,7 +80,7 @@ RSpec.describe 'Merge requests > User merges immediately', :js, feature_category
 
         click_button 'Merge immediately'
 
-        expect(find_by_testid('merging-state')).to have_content('Merging!')
+        expect(find_by_testid('merging-state')).to have_text('Merging!')
       end
     end
   end
@@ -103,7 +103,7 @@ RSpec.describe 'Merge requests > User merges immediately', :js, feature_category
 
         find(':focus').send_keys :enter
 
-        expect(merge_button).to have_content('Set to auto-merge')
+        expect(merge_button).to have_text('Set to auto-merge')
       end
     end
 

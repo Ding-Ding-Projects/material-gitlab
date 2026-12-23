@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe ::Gitlab::Database::Type::Color do
+RSpec.describe ::Gitlab::Database::Type::Color, feature_category: :database do
   subject(:type) { described_class.new }
 
   let(:color) { ::Gitlab::Color.of('red') }

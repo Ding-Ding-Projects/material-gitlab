@@ -120,7 +120,7 @@ title: CI/CDコンポーネントの例
 
 このセクションでは、CI/CDコンポーネントで一般的なパターンを実装するための実践的な例を示します。
 
-### ブール値の入力を使用してジョブを条件付きで設定する {#use-boolean-inputs-to-conditionally-configure-jobs}
+### ブール値の入力を使用して、ジョブを条件付きで設定する {#use-boolean-inputs-to-conditionally-configure-jobs}
 
 `boolean`型の入力と[`extends`](../yaml/_index.md#extends)機能を組み合わせることで、2つの条件分岐を持つジョブを構成できます。
 
@@ -300,7 +300,7 @@ CI/CDテンプレートを移行するには、次の手順を実行します:
    - `compile`ジョブは`go build`を実行しているため、`build`に名前を変更する必要があります。
 1. パイプラインの効率性を向上させるための最適化戦略を定義します。
    - さまざまなCI/CDパイプラインの利用者が活用できるように、`stage`ジョブ属性は設定可能でなければなりません。
-   - `image`キーは、ハードコーディングされたイメージタグ`latest`を使用します。より柔軟で再利用可能なパイプラインにするため、`latest`をデフォルト値とする[`golang_version`を入力として](../inputs/_index.md)追加します。入力は、Docker Hubのイメージタグの値と一致する必要があります。
+   - `image`キーは、ハードコードされたイメージタグ`latest`を使用します。より柔軟で再利用可能なパイプラインにするため、`latest`をデフォルト値とする[`golang_version`を入力として](../inputs/_index.md)追加します。入力は、Docker Hubのイメージタグの値と一致する必要があります。
    - `compile`ジョブは、バイナリをハードコーディングされたターゲットディレクトリ`mybinaries`にビルドします。これは、`mybinaries`をデフォルト値とする動的な[入力](../inputs/_index.md)として拡張できます。
 1. ジョブごとに1つのテンプレートを基にして、新しいコンポーネントのテンプレート用[ディレクトリ構造](_index.md#directory-structure)を作成します。
 
@@ -461,6 +461,6 @@ CI/CDテンプレートを移行するには、次の手順を実行します:
 1. 変更をコミットしてプッシュし、CI/CDパイプラインの結果を検証します。
 1. [コンポーネントを作成する](_index.md#write-a-component)に記載されたガイダンスに従って、`README.md`と`LICENSE.md`ファイルを更新します。
 1. [コンポーネントをリリース](_index.md#publish-a-new-release)し、CI/CDカタログで検証します。
-1. CI/CDコンポーネントをstagingステージ/本番環境に追加します。
+1. CI/CDコンポーネントをステージング/本番環境に追加します。
 
 [GitLabが管理するGoコンポーネント](https://gitlab.com/components/go)は、Go CI/CDテンプレートからの移行の成功例を示しており、入力とコンポーネントのベストプラクティスによって強化されています。詳細については、Gitの履歴をご覧ください。

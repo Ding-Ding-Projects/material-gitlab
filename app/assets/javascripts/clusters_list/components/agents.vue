@@ -2,6 +2,7 @@
 import { GlAlert, GlLoadingIcon, GlBanner, GlTabs, GlTab } from '@gitlab/ui';
 import feedbackBannerIllustration from '@gitlab/svgs/dist/illustrations/chat-sm.svg?url';
 import { s__ } from '~/locale';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import getAgentsQuery from 'ee_else_ce/clusters_list/graphql/queries/get_agents.query.graphql';
@@ -15,15 +16,6 @@ import AgentConfigsTable from './agents_configs_table.vue';
 
 export default {
   name: 'ClustersListAgents',
-  i18n: {
-    feedbackBannerTitle: s__('ClusterAgents|Tell us what you think'),
-    feedbackBannerText: s__(
-      'ClusterAgents|We would love to learn more about your experience with the GitLab Agent.',
-    ),
-    feedbackBannerButton: s__('ClusterAgents|Give feedback'),
-    error: s__('ClusterAgents|An error occurred while loading your agents'),
-    availableConfigs: s__('ClusterAgents|Available configurations'),
-  },
   AGENT_FEEDBACK_ISSUE,
   AGENT_FEEDBACK_KEY,
   apollo: {
@@ -145,13 +137,17 @@ export default {
         return !isDuplicate && !isSameProject;
       });
 
-      return filteredList
-        .map(({ agent }) => {
-          const lastContact = getAgentLastContact(agent?.tokens?.nodes);
-          const status = getAgentStatus(lastContact);
-          return { ...agent, lastContact, status, isShared: true };
-        })
-        .sort((a, b) => b.lastContact - a.lastContact);
+      return filteredList.map(({ agent }) => {
+        const lastContact = getAgentLastContact(agent?.tokens?.nodes);
+        const status = getAgentStatus(lastContact);
+        return {
+          ...agent,
+          lastContact,
+          status,
+          isShared: true,
+          agentId: getIdFromGraphQLId(agent.id),
+        };
+      });
     },
     agentListLoading() {
       return this.$apollo.queries.agents.loading;
@@ -220,30 +216,31 @@ export default {
       return this.configFolders?.find((folder) => folder.name === agentName);
     },
     updateTreeList(data) {
-      this.configFolders = data?.project?.repository?.tree?.trees?.nodes;
+      // A project without a repository has no tree; keep an array so later updates can filter it.
+      this.configFolders = data?.project?.repository?.tree?.trees?.nodes || [];
 
-      if (this.configFolders) {
-        this.agentList = this.agentList.map((agent) => {
-          const configFolder = this.findConfigFolder(agent.name);
-          return { ...agent, configFolder };
-        });
+      this.agentList = this.agentList.map((agent) => {
+        const configFolder = this.findConfigFolder(agent.name);
+        return { ...agent, configFolder };
+      });
 
-        this.updateConfigFolders();
-      }
+      this.updateConfigFolders();
     },
     updateAgentsList({ project, group }) {
       const agentsData = project?.clusterAgents || group?.clusterAgents;
       const agents = agentsData?.nodes || [];
-      this.agentList = agents
-        .map((agent) => {
-          const lastContact = getAgentLastContact(agent?.tokens?.nodes);
-          const status = getAgentStatus(lastContact);
-          const configFolder = this.findConfigFolder(agent.name);
-          return { ...agent, lastContact, status, configFolder };
-        })
-        .sort((a, b) => {
-          return b.lastContact - a.lastContact;
-        });
+      this.agentList = agents.map((agent) => {
+        const lastContact = getAgentLastContact(agent?.tokens?.nodes);
+        const status = getAgentStatus(lastContact);
+        const configFolder = this.findConfigFolder(agent.name);
+        return {
+          ...agent,
+          lastContact,
+          status,
+          configFolder,
+          agentId: getIdFromGraphQLId(agent.id),
+        };
+      });
 
       this.updateConfigFolders();
       this.currentTab = 0;
@@ -274,29 +271,35 @@ export default {
       <gl-banner
         v-if="!feedbackBannerDismissed"
         :class="feedbackBannerClasses"
-        :title="$options.i18n.feedbackBannerTitle"
-        :button-text="$options.i18n.feedbackBannerButton"
+        :title="s__('ClusterAgents|Tell us what you think')"
+        :button-text="s__('ClusterAgents|Give feedback')"
         :button-link="$options.AGENT_FEEDBACK_ISSUE"
         :svg-path="feedbackBannerIllustration"
         @close="handleBannerClose"
       >
-        <p>{{ $options.i18n.feedbackBannerText }}</p>
+        <p>
+          {{
+            s__(
+              'ClusterAgents|We would love to learn more about your experience with the GitLab Agent.',
+            )
+          }}
+        </p>
       </gl-banner>
     </local-storage-sync>
 
-    <slot name="alerts"></slot>
+    <slot name="alerts" />
 
     <gl-tabs v-model="currentTab">
       <gl-tab v-for="tab in agentTabs" :key="tab.name" :title="tab.name">
         <gl-loading-icon v-if="tab.loading" size="lg" />
         <gl-alert v-else-if="tab.error" variant="danger" :dismissible="false">
-          {{ $options.i18n.error }}
+          {{ s__('ClusterAgents|An error occurred while loading your agents') }}
         </gl-alert>
 
         <agent-table v-else :agents="tab.agents" :max-agents="limit" />
       </gl-tab>
 
-      <gl-tab v-if="availableConfigs.length" :title="$options.i18n.availableConfigs">
+      <gl-tab v-if="availableConfigs.length" :title="s__('ClusterAgents|Available configurations')">
         <agent-configs-table
           :configs="availableConfigs"
           :max-configs="limit"

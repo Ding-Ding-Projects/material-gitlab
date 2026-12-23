@@ -7,6 +7,9 @@ module Types
       graphql_name 'VulnerabilitiesByAge'
       description 'Represents vulnerability metrics by age with filtering and grouping capabilities'
 
+      # Only SecurityMetrics.vulnerabilitiesByAge returns it.
+      authorize_granular_token skip_reason: :parent_authorizes
+
       field :name,
         GraphQL::Types::String,
         null: false,

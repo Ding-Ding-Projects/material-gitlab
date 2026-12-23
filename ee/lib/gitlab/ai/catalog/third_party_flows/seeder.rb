@@ -23,7 +23,7 @@ module Gitlab
               {
                 name: 'Claude Agent by GitLab',
                 description: "Claude Code Agent by GitLab. Uses GitLab-managed credentials.\n\n" \
-                  "Learn more: https://docs.gitlab.com/user/duo_agent_platform/agents/external/",
+                  "Learn more: #{external_agents_docs_url}",
                 definition: <<~YAML
                 injectGatewayToken: true
                 image: node:22-slim
@@ -58,7 +58,7 @@ module Gitlab
                   - export ANTHROPIC_BASE_URL="#{anthropic_base_url}"
                   - echo "Running claude"
                   - |
-                    claude --allowedTools="Bash(glab:*),Bash(git:*)" --permission-mode acceptEdits --verbose --output-format stream-json -p "
+                    claude --allowedTools="Bash(glab:*),Bash(git:*)" --permission-mode acceptEdits --setting-sources '' --verbose --output-format stream-json -p "
                     You are an AI assistant helping with GitLab operations.
 
                     Context: $AI_FLOW_CONTEXT
@@ -89,7 +89,7 @@ module Gitlab
               {
                 name: 'Codex Agent by GitLab',
                 description: "Codex Agent by GitLab. Uses GitLab-managed credentials.\n\n" \
-                  "Learn more: https://docs.gitlab.com/user/duo_agent_platform/agents/external/",
+                  "Learn more: #{external_agents_docs_url}",
                 definition: <<~YAML
                 image: node:22-slim
                 injectGatewayToken: true
@@ -230,6 +230,10 @@ module Gitlab
 
           def glab_path_command
             %(export PATH="#{::Gitlab::DuoWorkflow::GlabSetup::GLAB_BIN_DIR}:$PATH")
+          end
+
+          def external_agents_docs_url
+            Rails.application.routes.url_helpers.help_page_url('user/duo_agent_platform/agents/external.md')
           end
 
           def already_seeded?

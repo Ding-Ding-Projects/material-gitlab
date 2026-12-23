@@ -2,7 +2,7 @@ import DashboardSettingsForm from './dashboard_settings_form.vue';
 
 export default {
   component: DashboardSettingsForm,
-  title: 'ee/explore/analytics_dashboards/dashboard_settings_form',
+  title: 'ee/explore/analytics_dashboards/components/dashboard_settings_form',
 };
 
 const Template = (args, { argTypes }) => ({

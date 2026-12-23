@@ -6,23 +6,22 @@ describe('Commits router spec', () => {
 
   describe('route matching', () => {
     it.each`
-      path                                    | expectedParams
-      ${'/main/'}                             | ${{ path: '' }}
-      ${'/main/README.md'}                    | ${{ path: ['README.md'] }}
-      ${'/main/app/assets'}                   | ${{ path: ['app', 'assets'] }}
-      ${'/main/app/assets/javascripts'}       | ${{ path: ['app', 'assets', 'javascripts'] }}
-      ${'/main/src/file%20with%20spaces.txt'} | ${{ path: ['src', 'file with spaces.txt'] }}
-      ${'/main/src/file.vue'}                 | ${{ path: ['src', 'file.vue'] }}
-    `('matches route "$path" correctly', async ({ path, expectedParams }) => {
+      path                                    | expectedPath
+      ${'/main/'}                             | ${''}
+      ${'/main/README.md'}                    | ${'README.md'}
+      ${'/main/app/assets'}                   | ${'app/assets'}
+      ${'/main/app/assets/javascripts'}       | ${'app/assets/javascripts'}
+      ${'/main/src/file%20with%20spaces.txt'} | ${'src/file with spaces.txt'}
+      ${'/main/src/file.vue'}                 | ${'src/file.vue'}
+    `('matches route "$path" correctly', async ({ path, expectedPath }) => {
       const router = createRouter(basePath, escapedRef);
       await router.push(path);
 
-      // Vue Router 3 returns string for repeatable params, Vue Router 4 returns array
-      const actualParams = router.currentRoute.params;
-      if (process.env.VUE_VERSION !== '3') {
-        actualParams.path = actualParams.path ? actualParams.path.split('/') : '';
-      }
-      expect(actualParams).toEqual(expectedParams);
+      // Vue Router 3 returns a string for repeatable params and Vue Router 4 an
+      // array, so join them the way commit_list_app.vue does.
+      const actualPath = [router.currentRoute.params.path ?? []].flat().join('/');
+
+      expect(actualPath).toBe(expectedPath);
     });
   });
 
@@ -46,15 +45,22 @@ describe('Commits router spec', () => {
   });
 
   describe('commitsAnyRef fallback', () => {
-    it('captures the encoded ref as a single param for refs with slashes', async () => {
+    it.each([
+      'feature/foo',
+      'feature/100%',
+      'feature/#1',
+      'feature/a+b',
+      'feat(x)',
+      'release-1.0',
+      'tag@1',
+      'a&b',
+    ])('captures %s as one decoded ref param', async (ref) => {
       const router = createRouter(basePath, escapedRef);
-      const encodedRef = encodeURIComponent('feature/foo');
-      await router.push(`/${encodedRef}/app/models/user.rb`);
+      await router.push(`/${encodeURIComponent(ref)}/app/models/user.rb`);
 
       expect(router.currentRoute.name).toBe('commitsAnyRef');
-      // Vue Router auto-decodes params, so we get the decoded ref back.
-      // The important thing is that it's captured as a single param, not split.
-      expect(router.currentRoute.params.ref).toBe('feature/foo');
+      expect(router.currentRoute.params.ref).toBe(ref);
+      expect([router.currentRoute.params.path ?? []].flat().join('/')).toBe('app/models/user.rb');
     });
   });
 });

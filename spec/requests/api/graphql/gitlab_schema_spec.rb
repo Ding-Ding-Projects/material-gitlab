@@ -158,7 +158,7 @@ RSpec.describe 'GitlabSchema configurations', feature_category: :api do
         # Expect errors for each query
         expect(graphql_errors.size).to eq(3)
         graphql_errors.each do |single_query_errors|
-          expect_graphql_errors_to_include(/Query has complexity of 8, which exceeds max complexity of #{max_complexity}/)
+          expect(single_query_errors.pluck('message')).to include(a_string_matching(/Query has complexity of 8, which exceeds max complexity of #{max_complexity}/))
         end
       end
     end
@@ -301,7 +301,7 @@ RSpec.describe 'GitlabSchema configurations', feature_category: :api do
             'foobar'
           end
 
-          def baz(arg:)
+          def baz(**)
             false
           end
         end)
@@ -312,7 +312,7 @@ RSpec.describe 'GitlabSchema configurations', feature_category: :api do
     let(:headers) { {} }
 
     before do
-      allow(GitlabSchema).to receive(:execute).and_wrap_original do |method, *args, **kwargs|
+      allow(GitlabSchema).to receive(:execute).and_wrap_original do |_method, *args, **kwargs|
         mock_schema.execute(*args, **kwargs)
       end
     end

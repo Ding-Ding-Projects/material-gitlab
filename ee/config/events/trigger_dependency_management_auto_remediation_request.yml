@@ -1,5 +1,5 @@
 ---
-description: Triggered when a dependency management auto-remediation request is dispatched
+description: Triggered for each vulnerable occurrence in a dependency management auto-remediation request whose workload started. A batch request triggers it once per occurrence, and each new attempt for the same occurrence triggers it again.
 internal_events: true
 status: active
 action: trigger_dependency_management_auto_remediation_request

@@ -2,7 +2,6 @@
 
 class SentNotification < ApplicationRecord
   include PartitionedTable
-  include EachBatch
 
   self.table_name = :p_sent_notifications
 
@@ -161,11 +160,10 @@ class SentNotification < ApplicationRecord
     )
 
     params[:external_author] = external_author if external_author.present?
+    # A full thread must not stop the notification from saving. The real reply still checks the limit.
+    params[:skip_notes_limit] = true if dryrun
 
-    klass.new(project,
-      recipient,
-      params
-    ).execute
+    klass.new(project, recipient, params).execute
   end
 
   def partitioned_reply_key

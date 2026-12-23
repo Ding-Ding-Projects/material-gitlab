@@ -14,7 +14,7 @@ RSpec.describe BuildDetailsEntity, feature_category: :continuous_integration do
     described_class.new(build, request: request, current_user: user, project: project)
   end
 
-  subject { entity.as_json }
+  subject(:serialized_entity) { entity.as_json }
 
   before do
     project.add_developer(user)
@@ -27,7 +27,7 @@ RSpec.describe BuildDetailsEntity, feature_category: :continuous_integration do
     end
 
     it 'contains compute minutes quota details' do
-      quota = subject.dig(:runners, :quota)
+      quota = serialized_entity.dig(:runners, :quota)
 
       expect(quota).to be_present
       expect(quota.fetch(:used)).to eq(800)
@@ -41,7 +41,7 @@ RSpec.describe BuildDetailsEntity, feature_category: :continuous_integration do
     end
 
     it 'does not contain compute minutes quota details' do
-      expect(subject.dig(:runners, :quota)).not_to be_present
+      expect(serialized_entity.dig(:runners, :quota)).not_to be_present
     end
   end
 end

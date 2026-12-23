@@ -6,8 +6,14 @@ import SmartInterval from '~/smart_interval';
 import enabledScansQuery from 'ee/vue_merge_request_widget/queries/enabled_scans.query.graphql';
 import findingReportsComparerQuery from 'ee/vue_merge_request_widget/queries/finding_reports_comparer.query.graphql';
 import {
+  POLL_INTERVAL,
+  MAX_POLL_INTERVAL,
+  POLL_INTERVAL_GROWTH_FACTOR,
   transformToEnabledScans,
   highlightsFromReport,
+  isReportNotCompared,
+  reportsFromScanTypes,
+  sumReports,
   updateFindingState,
 } from 'ee/vue_merge_request_widget/widgets/security_reports/utils';
 import { i18n, reportTypes } from 'ee/vue_merge_request_widget/widgets/security_reports/i18n';
@@ -21,8 +27,6 @@ import { MAX_NEW_VULNERABILITIES } from 'ee/vue_merge_request_widget/widgets/sec
 const SCAN_TYPES_WITHOUT_CLUSTER_IMAGE_SCANNING = Object.keys(SECURITY_SCAN_TO_REPORT_TYPE).filter(
   (scanType) => scanType !== 'clusterImageScanning',
 );
-const POLL_INTERVAL = 3000;
-const MAX_POLL_INTERVAL = 30000;
 const TEST_ID = {
   SAST: 'sast-scan-report',
   DAST: 'dast-scan-report',
@@ -44,6 +48,7 @@ export default normalizeRender({
       findingReports: computed(() => this.reports),
       findingReportsPerReportType: computed(() => this.reportsByScanType),
       totalNewFindings: computed(() => this.totalNewFindings),
+      allReportsNotCompared: computed(() => this.allReportsNotCompared),
       highlights: computed(() => this.highlights),
       topLevelErrorMessage: computed(() => this.topLevelErrorMessage),
       hasEnabledScans: computed(() => this.hasEnabledScans),
@@ -124,17 +129,30 @@ export default normalizeRender({
           partial: scans.enabledPartialSecurityScans || {},
         };
       },
+      result({ data }) {
+        if (!data) return;
+
+        const pipeline = data.project?.pipeline;
+        const isSettled = !pipeline || pipeline.enabledSecurityScans?.ready === true;
+        if (this.hasEnabledScans || isSettled) {
+          this.$emit('enabled-scans-change', this.hasEnabledScans);
+        }
+      },
       error() {
         this.topLevelErrorMessage = s__(
           'ciReport|Error while fetching enabled scans. Please try again later.',
         );
+        this.$emit('enabled-scans-change', true);
       },
       skip() {
-        return !this.pipelineIid || !this.targetProjectFullPath;
+        return this.isEnabledScansQuerySkipped;
       },
     },
   },
   computed: {
+    isEnabledScansQuerySkipped() {
+      return !this.pipelineIid || !this.targetProjectFullPath;
+    },
     pipelineIid() {
       return this.mr.pipeline?.iid;
     },
@@ -202,22 +220,13 @@ export default normalizeRender({
       );
     },
     reports() {
-      return Object.keys(reportTypes)
-        .filter(
-          (reportType) =>
-            this.reportsByScanType.full[reportType] || this.reportsByScanType.partial[reportType],
-        )
-        .map((reportType) => ({
-          reportType,
-          full: this.reportsByScanType.full[reportType],
-          partial: this.reportsByScanType.partial[reportType],
-        }));
+      return reportsFromScanTypes(this.reportsByScanType);
     },
     totalNewFindings() {
-      const sumFindings = (reports) =>
-        Object.values(reports).reduce((sum, report) => sum + (report.numberOfNewFindings || 0), 0);
-
-      return sumFindings(this.reportsByScanType.full) + sumFindings(this.reportsByScanType.partial);
+      return sumReports(this.reports, 'numberOfNewFindings');
+    },
+    allReportsNotCompared() {
+      return this.reports.length > 0 && this.reports.every(isReportNotCompared);
     },
     highlights() {
       if (this.totalNewFindings === 0) {
@@ -234,10 +243,10 @@ export default normalizeRender({
       return combinedHighlights;
     },
     hasAllReportError() {
-      return this.reports.length > 0 && this.reports.every(reportHasError);
+      return this.reports.length > 0 && this.reports.every((report) => reportHasError(report));
     },
     hasSomeReportError() {
-      return this.reports.some(reportHasError);
+      return this.reports.some((report) => reportHasError(report));
     },
     hasFindings() {
       return this.reports.some(
@@ -249,7 +258,15 @@ export default normalizeRender({
       );
     },
   },
-  beforeDestroy() {
+  watch: {
+    isEnabledScansQuerySkipped: {
+      immediate: true,
+      handler(skipped) {
+        if (skipped) this.$emit('enabled-scans-change', false);
+      },
+    },
+  },
+  beforeUnmount() {
     if (this.pollingInterval) {
       this.pollingInterval.destroy();
     }
@@ -260,7 +277,8 @@ export default normalizeRender({
       this.pollingInterval = new SmartInterval({
         callback: () => this.$apollo.queries.enabledScans.refetch(),
         startingInterval: POLL_INTERVAL,
-        incrementByFactorOf: 1,
+        maxInterval: MAX_POLL_INTERVAL,
+        incrementByFactorOf: POLL_INTERVAL_GROWTH_FACTOR,
         immediateExecution: true,
       });
     },
@@ -328,6 +346,7 @@ export default normalizeRender({
             findings: [...added, ...fixed],
             numberOfNewFindings: added.length,
             numberOfFixedFindings: fixed.length,
+            notCompared: data.report?.baseReportCreatedAt === null,
             testId: TEST_ID[reportType],
           };
 
@@ -362,7 +381,7 @@ export default normalizeRender({
         callback: () => this.fetchFindingReports(reportType, scanMode),
         startingInterval: POLL_INTERVAL,
         maxInterval: MAX_POLL_INTERVAL,
-        incrementByFactorOf: 1.5,
+        incrementByFactorOf: POLL_INTERVAL_GROWTH_FACTOR,
         immediateExecution: false,
       });
     },

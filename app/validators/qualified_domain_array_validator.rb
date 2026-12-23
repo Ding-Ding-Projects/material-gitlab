@@ -8,8 +8,8 @@
 #
 # Example:
 #
-#   class ApplicationSetting < ApplicationRecord
-#     validates :outbound_local_requests_whitelist, qualified_domain_array: true
+#   class Example < ApplicationRecord
+#     validates :domains, qualified_domain_array: true
 #   end
 #
 class QualifiedDomainArrayValidator < ActiveModel::EachValidator

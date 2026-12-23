@@ -6,8 +6,16 @@ module Mcp
       class GetMergeRequestConflictsService < Base::CustomService
         include Gitlab::Utils::StrongMemoize
 
+        # Unlisted pending removal: superseded by the get_merge_request conflicts facet
+        # (https://gitlab.com/gitlab-org/gitlab/-/work_items/622712).
+        override :unlisted?
+        def unlisted?
+          true
+        end
+
         # Register version with schema definition
-        register_version '0.1.0', {
+        register_version VERSIONS[:v0_1_0], {
+          toolset: :merge_requests,
           description: 'Get merge conflict content for a merge request that cannot be merged. ' \
             'Returns raw git conflict markers (<<<<<<, =======, >>>>>>>) exactly as they appear in conflicted files.',
           input_schema: {
@@ -25,7 +33,10 @@ module Mcp
             required: %w[project_id merge_request_iid]
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get merge request conflicts',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 
@@ -33,26 +44,33 @@ module Mcp
           :read_merge_request
         end
 
+        def granular_permissions
+          [:read_merge_request]
+        end
+
         def auth_target(params)
           strong_memoize_with(:auth_target, params[:arguments]) do
             mr = merge_request(params[:arguments])
-            raise ArgumentError, "#{name}: merge request not found" if mr.nil?
+            raise ResourceNotFoundError, "#{name}: merge request not found" if mr.nil?
 
             mr
           end
+        end
+
+        def governed_containers(arguments)
+          tool_governed_containers(arguments) { |args| [project(args)] }
         end
 
         def authorize!(params)
           super
 
           mr = auth_target(params)
-          raise ArgumentError, "#{name}: source project not found" unless mr.source_project
+          raise ResourceNotFoundError, "#{name}: source project not found" unless mr.source_project
 
           access = ::Gitlab::UserAccess.new(current_user, container: mr.source_project)
           return if access.can_push_to_branch?(mr.source_branch)
 
-          raise Gitlab::Access::AccessDeniedError, "User #{current_user.id} does not have permission to " \
-            "push to branch '#{mr.source_branch}' in project #{mr.source_project.id}"
+          raise ResourceForbiddenError, authorization_error_message
         end
 
         protected

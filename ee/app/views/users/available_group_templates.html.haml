@@ -40,5 +40,5 @@
       - c.with_body do
         = _("Custom project templates have not been set up for groups that you are a member of. They are enabled from a group’s settings page. Contact your group’s Owner or Maintainer to setup custom project templates.")
       - c.with_actions do
-        = render Pajamas::ButtonComponent.new(href: help_page_path("user/group/custom_project_templates.md")) do
+        = render Pajamas::ButtonComponent.new(size: :small, href: help_page_path("user/group/custom_project_templates.md")) do
           = _("Learn more about group-level project templates")

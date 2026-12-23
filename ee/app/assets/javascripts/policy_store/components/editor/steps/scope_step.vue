@@ -1,9 +1,13 @@
 <script>
 import { GlButton, GlFormRadioGroup, GlFormRadio, GlIcon, GlModal } from '@gitlab/ui';
+import { get } from 'lodash-es';
 import { __, s__, n__, sprintf } from '~/locale';
-import GroupProjectsDropdown from 'ee/security_orchestration/components/shared/group_projects_dropdown.vue';
-import getGroupProjects from 'ee/security_orchestration/graphql/queries/get_group_projects.query.graphql';
-import { SCOPE_ALL, SCOPE_SPECIFIC } from '../constants';
+import { convertToGraphQLId } from '~/graphql_shared/utils';
+import { TYPE_ORGANIZATION } from '~/graphql_shared/constants';
+import getGroupProjects from '../../../graphql/get_group_projects.query.graphql';
+import getOrganizationProjects from '../../../graphql/get_organization_projects.query.graphql';
+import { NAMESPACE_TYPE_ORGANIZATION, SCOPE_ALL, SCOPE_SPECIFIC } from '../constants';
+import BaseProjectsDropdown from '../base_projects_dropdown.vue';
 
 export default {
   name: 'ScopeStep',
@@ -13,54 +17,48 @@ export default {
     GlFormRadio,
     GlIcon,
     GlModal,
-    GroupProjectsDropdown,
+    BaseProjectsDropdown,
   },
-  inject: ['namespacePath'],
+  inject: {
+    namespacePath: { default: '' },
+    namespaceType: {},
+    organizationId: { default: '' },
+  },
   props: {
     scope: {
       type: Object,
       required: false,
-      default: () => ({ mode: SCOPE_ALL, projects: [], exclusions: [] }),
+      default: () => ({ mode: SCOPE_ALL, projects: [] }),
     },
   },
   emits: ['update'],
   SCOPE_ALL,
   SCOPE_SPECIFIC,
   modalId: 'policy-store-affected-projects',
-  modalPrimary: { text: __('Close') },
-  i18n: {
-    heading: s__('PolicyStore|Which projects should this policy govern?'),
-    subtitle: s__('PolicyStore|Scope sets the target projects. This can be adjusted at any time.'),
-    projects: s__('PolicyStore|Projects'),
-    allProjects: s__('PolicyStore|All projects'),
-    allProjectsHelp: s__('PolicyStore|Every project in this group, including newly created ones'),
-    specificProjects: s__('PolicyStore|Specific projects'),
-    specificProjectsHelp: s__('PolicyStore|Choose individual projects to govern'),
-    selectProjects: s__('PolicyStore|Select projects'),
-    exclusions: s__('PolicyStore|Exclusions'),
-    exclusionsHelp: s__('PolicyStore|Projects to exempt from this policy'),
-    addExclusion: s__('PolicyStore|Add exclusion'),
-    viewProjects: s__('PolicyStore|View projects'),
-    modalTitle: s__('PolicyStore|Affected projects'),
-    modalTruncated: s__('PolicyStore|Showing the first %{shown} of %{total} projects.'),
-  },
   apollo: {
-    groupProjects: {
-      query: getGroupProjects,
+    namespaceProjects: {
+      // The wizard mounts on group pages and on organization pages, which
+      // have no group to query, so the source switches with the surface.
+      // projectsDropdownProps is the single definition of that source.
+      query() {
+        return this.projectsDropdownProps.query;
+      },
       variables() {
-        return { fullPath: this.namespacePath, withCount: true };
+        return { ...this.projectsDropdownProps.pathVariables, withCount: true };
       },
       update(data) {
-        return data?.group?.projects || { nodes: [], count: 0 };
+        return get(data, this.projectsDropdownProps.responsePath) || { nodes: [], count: 0 };
       },
       error() {
-        this.groupProjects = { nodes: [], count: 0 };
+        this.namespaceProjects = { nodes: [], count: 0 };
       },
       skip() {
         // In specific mode the count comes from the selection and the projects
-        // come from GroupProjectsDropdown, so this query would just duplicate
-        // the dropdown's request. Only "all projects" needs the group total.
-        return !this.namespacePath || this.isSpecific;
+        // come from the dropdown, so this query would just duplicate the
+        // dropdown's request. Only "all projects" needs the namespace total.
+        if (this.isSpecific) return true;
+
+        return this.isOrganizationLevel ? !this.organizationId : !this.namespacePath;
       },
     },
   },
@@ -68,52 +66,65 @@ export default {
     return {
       mode: this.scope.mode || SCOPE_ALL,
       selectedProjects: this.scope.projects || [],
-      exclusions: this.scope.exclusions || [],
-      showExclusions: Boolean(this.scope.exclusions?.length),
       showModal: false,
-      groupProjects: { nodes: [], count: 0 },
+      namespaceProjects: { nodes: [], count: 0 },
     };
   },
   computed: {
     isSpecific() {
       return this.mode === SCOPE_SPECIFIC;
     },
+    isOrganizationLevel() {
+      return this.namespaceType === NAMESPACE_TYPE_ORGANIZATION;
+    },
+    allProjectsHelp() {
+      return this.isOrganizationLevel
+        ? s__('PolicyStore|Every project in this organization, including newly created ones')
+        : s__('PolicyStore|Every project in this group, including newly created ones');
+    },
+    organizationGid() {
+      return convertToGraphQLId(TYPE_ORGANIZATION, this.organizationId);
+    },
+    projectsDropdownProps() {
+      if (this.isOrganizationLevel) {
+        return {
+          query: getOrganizationProjects,
+          responsePath: 'organization.projects',
+          pathVariables: { id: this.organizationGid },
+        };
+      }
+
+      return {
+        query: getGroupProjects,
+        responsePath: 'group.projects',
+        pathVariables: { fullPath: this.namespacePath },
+      };
+    },
     selectedProjectIds() {
       return this.selectedProjects.map(({ id }) => id);
     },
-    excludedProjectIds() {
-      return this.exclusions.map(({ id }) => id);
-    },
-    baseCount() {
-      return this.isSpecific ? this.selectedProjects.length : this.groupProjects.count;
-    },
     affectedCount() {
-      return Math.max(this.baseCount - this.exclusions.length, 0);
+      return this.isSpecific ? this.selectedProjects.length : this.namespaceProjects.count;
     },
     affectedLabel() {
       return n__('%d project affected', '%d projects affected', this.affectedCount);
     },
     modalProjects() {
-      const projects = this.isSpecific ? this.selectedProjects : this.groupProjects.nodes;
-      const excludedIds = new Set(this.excludedProjectIds);
-      return projects.filter(({ id }) => !excludedIds.has(id));
+      return this.isSpecific ? this.selectedProjects : this.namespaceProjects.nodes;
     },
     modalTruncated() {
-      return !this.isSpecific && this.groupProjects.nodes.length < this.groupProjects.count;
+      return !this.isSpecific && this.namespaceProjects.nodes.length < this.namespaceProjects.count;
     },
     modalNote() {
-      return sprintf(this.$options.i18n.modalTruncated, {
+      return sprintf(s__('PolicyStore|Showing the first %{shown} of %{total} projects.'), {
         shown: this.modalProjects.length,
-        total: this.groupProjects.count,
+        total: this.namespaceProjects.count,
       });
     },
   },
   methods: {
     cardClass(value) {
       return this.mode === value ? 'gl-border-strong gl-bg-subtle' : 'gl-border-default';
-    },
-    addExclusion() {
-      this.showExclusions = true;
     },
     openModal() {
       this.showModal = true;
@@ -129,38 +140,35 @@ export default {
       this.selectedProjects = projects;
       this.emitUpdate();
     },
-    onExclusionsSelect(projects) {
-      this.exclusions = projects;
-      this.emitUpdate();
-    },
     emitUpdate() {
-      this.$emit('update', {
-        mode: this.mode,
-        projects: this.selectedProjects,
-        exclusions: this.exclusions,
-      });
+      this.$emit('update', { mode: this.mode, projects: this.selectedProjects });
     },
   },
+  modalPrimary: { text: __('Close') },
 };
 </script>
 
 <template>
   <div class="gl-flex gl-flex-col gl-gap-5">
     <div>
-      <h3 class="gl-heading-3 gl-mb-1">{{ $options.i18n.heading }}</h3>
-      <p class="gl-mb-0 gl-text-subtle">{{ $options.i18n.subtitle }}</p>
+      <h3 class="gl-heading-3 gl-mb-1">
+        {{ s__('PolicyStore|Which projects should this policy govern?') }}
+      </h3>
+      <p class="gl-mb-0 gl-text-subtle">
+        {{ s__('PolicyStore|Scope sets the target projects. This can be adjusted at any time.') }}
+      </p>
     </div>
 
     <div>
-      <span class="gl-mb-2 gl-block gl-font-bold">{{ $options.i18n.projects }}</span>
+      <span class="gl-mb-2 gl-block gl-font-bold">{{ s__('PolicyStore|Projects') }}</span>
       <gl-form-radio-group :checked="mode" @change="onModeChange">
         <div
           class="gl-mb-3 gl-rounded-base gl-border-1 gl-border-solid gl-p-4"
           :class="cardClass($options.SCOPE_ALL)"
         >
           <gl-form-radio :value="$options.SCOPE_ALL">
-            {{ $options.i18n.allProjects }}
-            <template #help>{{ $options.i18n.allProjectsHelp }}</template>
+            {{ s__('PolicyStore|All projects') }}
+            <template #help>{{ allProjectsHelp }}</template>
           </gl-form-radio>
         </div>
         <div
@@ -168,45 +176,22 @@ export default {
           :class="cardClass($options.SCOPE_SPECIFIC)"
         >
           <gl-form-radio :value="$options.SCOPE_SPECIFIC">
-            {{ $options.i18n.specificProjects }}
-            <template #help>{{ $options.i18n.specificProjectsHelp }}</template>
+            {{ s__('PolicyStore|Specific projects') }}
+            <template #help>{{ s__('PolicyStore|Choose individual projects to govern') }}</template>
           </gl-form-radio>
         </div>
       </gl-form-radio-group>
 
       <div v-if="isSpecific" class="gl-mt-3">
         <label class="gl-mb-2 gl-block gl-text-sm gl-text-subtle">
-          {{ $options.i18n.selectProjects }}
+          {{ s__('PolicyStore|Select projects') }}
         </label>
-        <group-projects-dropdown
-          :group-full-path="namespacePath"
+        <base-projects-dropdown
+          v-bind="projectsDropdownProps"
           :selected="selectedProjectIds"
           :state="true"
+          data-testid="projects-dropdown"
           @select="onProjectsSelect"
-        />
-      </div>
-    </div>
-
-    <div>
-      <span class="gl-font-bold">{{ $options.i18n.exclusions }}</span>
-      <span class="gl-ml-2 gl-text-sm gl-text-subtle">{{ $options.i18n.exclusionsHelp }}</span>
-      <div class="gl-mt-2">
-        <gl-button
-          v-if="!showExclusions"
-          category="tertiary"
-          size="small"
-          icon="plus"
-          data-testid="add-exclusion"
-          @click="addExclusion"
-        >
-          {{ $options.i18n.addExclusion }}
-        </gl-button>
-        <group-projects-dropdown
-          v-else
-          :group-full-path="namespacePath"
-          :selected="excludedProjectIds"
-          :state="true"
-          @select="onExclusionsSelect"
         />
       </div>
     </div>
@@ -217,14 +202,14 @@ export default {
         <span data-testid="affected-count">{{ affectedLabel }}</span>
       </span>
       <gl-button variant="link" data-testid="view-projects" @click="openModal">
-        {{ $options.i18n.viewProjects }}
+        {{ s__('PolicyStore|View projects') }}
       </gl-button>
     </div>
 
     <gl-modal
       :modal-id="$options.modalId"
       :visible="showModal"
-      :title="$options.i18n.modalTitle"
+      :title="s__('PolicyStore|Affected projects')"
       :action-primary="$options.modalPrimary"
       @primary="closeModal"
       @hidden="closeModal"

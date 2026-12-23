@@ -56,15 +56,12 @@ describe('ActionSection', () => {
     return createMockApollo([[getProjectId, handler]]);
   };
 
-  const factory = ({ propsData = {}, provide = {} } = {}) => {
+  const factory = ({ propsData = {} } = {}) => {
     wrapper = shallowMountExtended(ActionSection, {
       apolloProvider: createMockApolloProvider(defaultProjectId),
       propsData: {
         ...defaultProps,
         ...propsData,
-      },
-      provide: {
-        ...provide,
       },
     });
   };

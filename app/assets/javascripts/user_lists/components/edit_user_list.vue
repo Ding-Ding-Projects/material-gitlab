@@ -14,9 +14,6 @@ export default {
     UserListForm,
   },
   inject: ['userListsDocsPath'],
-  translations: {
-    saveButtonLabel: s__('UserLists|Save'),
-  },
   computed: {
     ...mapState(useEditUserList, ['userList', 'status', 'errorMessage']),
     title() {
@@ -66,7 +63,7 @@ export default {
       </h3>
       <user-list-form
         :cancel-path="userList.path"
-        :save-button-label="$options.translations.saveButtonLabel"
+        :save-button-label="__('Save')"
         :user-lists-docs-path="userListsDocsPath"
         :user-list="userList"
         @submit="updateUserList"

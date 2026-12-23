@@ -18,28 +18,16 @@ module VirtualRegistries
       return ERRORS[:path_not_present] unless path.present?
       return ERRORS[:file_not_present] unless file.present?
       return ERRORS[:unauthorized] unless allowed?
+      return skip_empty_file if file.empty_size?
 
       response = existing_entry_response
       return response if response
-
-      updates = {
-        upstream_etag: etag,
-        upstream_checked_at: Time.zone.now,
-        file: file,
-        size: file.size,
-        file_sha1: file.sha1,
-        content_type: content_type
-      }.compact_blank
-
-      updates[:file_md5] = file.md5 if !skip_md5? && !Gitlab::FIPS.enabled?
-
-      customize_updates(updates)
 
       cache_remote_entry = entry_class.create_or_update_by!(
         group_id: upstream.group_id,
         upstream: upstream,
         relative_path: relative_path,
-        updates: updates
+        updates: entry_updates
       )
 
       cache_remote_entry.bump_downloads_count
@@ -56,7 +44,7 @@ module VirtualRegistries
     end
 
     def entry_class
-      raise NotImplementedError, "#{self.class} must implement entry_class"
+      raise ::Gitlab::AbstractMethodError, "#{self.class} must implement entry_class"
     end
 
     private
@@ -65,8 +53,37 @@ module VirtualRegistries
       false
     end
 
+    # @note Succeed without caching, so Workhorse doesn't report an error for an empty upstream file.
+    def skip_empty_file
+      Gitlab::AppJsonLogger.info(
+        message: 'Skipped caching an empty virtual registry file',
+        Labkit::Fields::CLASS_NAME => self.class.name,
+        group_id: upstream.group_id,
+        upstream_id: upstream.id,
+        path: path
+      )
+
+      ServiceResponse.success
+    end
+
     def existing_entry_response
       nil
+    end
+
+    def entry_updates
+      updates = {
+        upstream_etag: etag,
+        upstream_checked_at: Time.zone.now,
+        file: file,
+        size: file.size,
+        file_sha1: file.sha1,
+        content_type: content_type
+      }.compact_blank
+
+      updates[:file_md5] = file.md5 if !skip_md5? && !Gitlab::FIPS.enabled?
+
+      customize_updates(updates)
+      updates
     end
 
     def customize_updates(updates); end
@@ -74,7 +91,7 @@ module VirtualRegistries
     def allowed?
       return true if skip_permission_check
 
-      can?(current_user, :read_virtual_registry, upstream)
+      Ability.allowed?(current_user, :read_virtual_registry, upstream)
     end
 
     def file

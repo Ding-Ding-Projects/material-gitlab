@@ -5,10 +5,8 @@ module Mutations
     module Instance
       module AuditEventStreamingDestinations
         class Base < BaseMutation
-          authorize :admin_instance_external_audit_events
-
           def ready?(**args)
-            raise_resource_not_available_error! unless current_user&.can?(:admin_instance_external_audit_events)
+            raise_resource_not_available_error! unless authorized_resource?(:global)
 
             super
           end

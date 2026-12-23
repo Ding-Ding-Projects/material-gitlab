@@ -89,7 +89,7 @@ describe('Iterations report tabs', () => {
       expect(findIterationReportIssues().isVisible()).toBe(true);
     });
 
-    it('updates the issue count when issues-update is emitted', async () => {
+    it('updates the issue count after issues-update is emitted', async () => {
       mountComponent({ mountFunction: mount });
 
       // Let the child component's query resolve first so its own issues-update
@@ -176,7 +176,7 @@ describe('Iterations report tabs', () => {
     describe('when labels with issues are selected', () => {
       beforeEach(() => {
         // User groups issues by 2 labels
-        findLabelsSelect().vm.$emit('updateSelectedLabels', selectedLabels);
+        findLabelsSelect().vm.$emit('update-selected-labels', selectedLabels);
 
         // API call updates for the 2 labels are emitted
         findIterationReportIssues().vm.$emit('issues-update', {
@@ -213,7 +213,7 @@ describe('Iterations report tabs', () => {
         expect(findIterationReportIssuesAt(2).isVisible()).toBe(false);
       });
 
-      it('hides label issues when the label is removed', async () => {
+      it('hides label issues after the label is removed', async () => {
         expect(findAllIterationReportIssues()).toHaveLength(3);
 
         await findIterationReportIssues().vm.$emit('remove-label', selectedLabels[0].id);
@@ -227,7 +227,7 @@ describe('Iterations report tabs', () => {
     describe('when labels with issues and no issues are selected', () => {
       beforeEach(() => {
         // User groups issues by 2 labels
-        findLabelsSelect().vm.$emit('updateSelectedLabels', selectedLabels);
+        findLabelsSelect().vm.$emit('update-selected-labels', selectedLabels);
 
         // API call updates for the 2 labels are emitted
         findIterationReportIssues().vm.$emit('issues-update', {
@@ -273,7 +273,7 @@ describe('Iterations report tabs', () => {
     describe('when labels with no issues are selected', () => {
       beforeEach(() => {
         // User groups issues by 2 labels
-        findLabelsSelect().vm.$emit('updateSelectedLabels', selectedLabels);
+        findLabelsSelect().vm.$emit('update-selected-labels', selectedLabels);
 
         // API call updates for the 2 labels are emitted
         findIterationReportIssues().vm.$emit('issues-update', {

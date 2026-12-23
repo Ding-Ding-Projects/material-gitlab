@@ -19,7 +19,7 @@ RSpec.describe Repositories::ProjectPushRulesChangesAuditor, feature_category: :
   context 'when auditing project-level changes in push rules' do
     using RSpec::Parameterized::TableSyntax
 
-    # rubocop:disable Layout/LineLength
+    # rubocop:disable Layout/LineLength -- Long event names in the parameterized table
     where(:key, :old_value, :new_value, :event_name) do
       :commit_committer_check        | false      | true                | 'project_push_rules_commit_committer_check_updated'
       :commit_committer_check        | true       | false               | 'project_push_rules_commit_committer_check_updated'

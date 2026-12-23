@@ -64,12 +64,17 @@ describe('PDF Viewer', () => {
       expect(findDownLoadButton().attributes('href')).toBe(DEFAULT_BLOB_DATA.rawPath);
     });
 
-    it('renders the correct href when stored externally', async () => {
+    describe('when stored externally', () => {
       const externalStorageUrl = 'https://cdn.test.com/project/some/file.js?token=1234';
-      loadComponent(externalStorageUrl);
-      await nextTick();
 
-      expect(findDownLoadButton().attributes('href')).toBe(externalStorageUrl);
+      beforeEach(async () => {
+        loadComponent(externalStorageUrl);
+        await nextTick();
+      });
+
+      it('renders the correct href', () => {
+        expect(findDownLoadButton().attributes('href')).toBe(externalStorageUrl);
+      });
     });
   });
 });

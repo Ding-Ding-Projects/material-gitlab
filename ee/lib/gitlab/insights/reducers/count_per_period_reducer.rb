@@ -49,9 +49,9 @@ module Gitlab
             raise InvalidPeriodFieldError, "Invalid value for `period_field`: `#{period_field}`. Allowed values are #{VALID_PERIOD_FIELDS[issuable_type].join(', ')}!"
           end
 
-          unless period_limit > 0
-            raise InvalidPeriodLimitError, "Invalid value for `period_limit`: `#{period_limit}`. Value must be greater than 0!"
-          end
+          return if period_limit > 0
+
+          raise InvalidPeriodLimitError, "Invalid value for `period_limit`: `#{period_limit}`. Value must be greater than 0!"
         end
 
         # Returns a hash { period => [array of issuables] }, e.g.

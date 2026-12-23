@@ -31,12 +31,12 @@ RSpec.describe 'Merge request > User opens checkout branch modal', :js, feature_
     it 'shows instructions' do
       visit project_merge_request_path(project, merge_request)
 
-      page.within 'main' do
+      page.within '.panel-header-inner-actions' do
         click_button 'Code'
         click_button 'Check out branch'
       end
 
-      expect(page).to have_content(source_project.http_url_to_repo)
+      expect(page).to have_text(source_project.http_url_to_repo)
     end
   end
 end

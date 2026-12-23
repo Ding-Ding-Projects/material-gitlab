@@ -6,14 +6,21 @@ module EE
       extend ActiveSupport::Concern
       extend ::Gitlab::Utils::Override
 
-      prepended do
-        before_action :log_audit_event, only: [:archive]
-        before_action :check_projects_download_throttling!, only: [:archive]
-      end
-
       private
 
-      def log_audit_event
+      override :check_archive_download_throttling!
+      def check_archive_download_throttling!
+        result = ::Users::Abuse::ProjectsDownloadBanCheckService.execute(current_user, project)
+        if result.error?
+          render(plain: _('You are not allowed to download code from this project.'), status: :forbidden)
+          return
+        end
+
+        super
+      end
+
+      override :log_archive_audit_event
+      def log_archive_audit_event
         project = repository.project
         audit_event_type = project.public? ? 'public_repository_download_operation' : 'repository_download_operation'
         audit_context = {
@@ -26,12 +33,6 @@ module EE
         }
 
         ::Gitlab::Audit::Auditor.audit(audit_context)
-      end
-
-      def check_projects_download_throttling!
-        result = ::Users::Abuse::ProjectsDownloadBanCheckService.execute(current_user, project)
-        error_message = _('You are not allowed to download code from this project.')
-        render(plain: error_message, status: :forbidden) if result.error?
       end
     end
   end

@@ -18,7 +18,7 @@ describe('ResolveWithDuoDropdownItem', () => {
     notes: [{ body: 'Please fix this typo.' }],
   };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     document.body.dataset.projectFullPath = projectPath;
 
     wrapper = shallowMount(ResolveWithDuoDropdownItem, {
@@ -26,7 +26,6 @@ describe('ResolveWithDuoDropdownItem', () => {
         discussion: defaultDiscussion,
         sourceBranch,
         iid,
-        ...props,
       },
     });
   };
@@ -63,6 +62,7 @@ describe('ResolveWithDuoDropdownItem', () => {
     expect(goal).toContain(defaultDiscussion.id);
     expect(goal).toContain(`${projectPath}!${iid}`);
     expect(goal).toContain(sourceBranch);
+    expect(goal).toContain('with your question instead');
   });
 
   describe('event forwarding', () => {

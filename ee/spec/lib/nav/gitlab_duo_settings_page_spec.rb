@@ -2,13 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Nav::GitlabDuoSettingsPage, feature_category: :duo_chat do
+RSpec.describe Nav::GitlabDuoSettingsPage, feature_category: :chat_engine do
   using RSpec::Parameterized::TableSyntax
 
   include ::Nav::GitlabDuoSettingsPage
 
-  let(:owner) { build_stubbed(:user, group_view: :security_dashboard) }
-  let(:current_user) { owner }
   let(:group) { create(:group, :private) }
 
   describe '#show_gitlab_duo_settings_menu_item?' do

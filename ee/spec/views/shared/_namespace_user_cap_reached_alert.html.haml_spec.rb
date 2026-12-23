@@ -5,12 +5,12 @@ require 'spec_helper'
 RSpec.describe 'shared/namespace_user_cap_reached_alert', :use_clean_rails_memory_store_caching do
   include ReactiveCachingHelpers
 
-  let_it_be_with_refind(:group) { create(:group, namespace_settings: create(:namespace_settings, seat_control: :user_cap, new_user_signups_cap: 1)) }
+  let_it_be_with_refind(:group) { create(:group, namespace_settings: build(:namespace_settings, seat_control: :user_cap, new_user_signups_cap: 1)) }
   let_it_be(:subgroup) { create(:group, parent: group) }
-  let_it_be(:other_group) { create(:group, namespace_settings: create(:namespace_settings, seat_control: :user_cap, new_user_signups_cap: 1)) }
-  let_it_be_with_refind(:project) { create(:project, namespace: other_group) }
+  let_it_be(:other_group) { create(:group, namespace_settings: build(:namespace_settings, seat_control: :user_cap, new_user_signups_cap: 1)) }
   let_it_be(:owner) { create(:user, owner_of: [group, other_group]) }
 
+  let(:project) { build_stubbed(:project, namespace: other_group) }
   let(:partial) { 'shared/namespace_user_cap_reached_alert' }
 
   before do

@@ -186,17 +186,136 @@ RSpec.describe Geo::MetricsUpdateService, :geo, feature_category: :geo_replicati
       it 'updates the GeoNodeStatus entry' do
         expect { service.execute }.to change { GeoNodeStatus.count }.by(1)
       end
+
+      context 'with logical replication slot fields' do
+        let(:gauges) { Hash.new { |hash, name| hash[name] = instance_double(::Prometheus::Client::Gauge, set: nil) } }
+        let(:logical_slots_data) do
+          {
+            logical_replication_slots_count: 5,
+            logical_replication_slots_inactive_count: 2,
+            logical_replication_slots_lost_count: 1,
+            logical_replication_slots_unreserved_count: 3,
+            logical_replication_slots_max_retained_wal_bytes: 900.gigabytes
+          }
+        end
+
+        before do
+          allow(Gitlab::Metrics).to receive(:gauge) { |name, *| gauges[name] }
+        end
+
+        it 'sets a gauge for each field' do
+          allow(GeoNodeStatus).to receive(:current_node_status)
+            .and_return(GeoNodeStatus.new(primary_data.merge(logical_slots_data)))
+
+          service.execute
+
+          {
+            geo_logical_replication_slots: 5,
+            geo_logical_replication_slots_inactive: 2,
+            geo_logical_replication_slots_lost: 1,
+            geo_logical_replication_slots_unreserved: 3,
+            geo_logical_replication_slots_max_retained_wal_bytes: 900.gigabytes
+          }.each do |name, value|
+            expect(gauges[name]).to have_received(:set).with(hash_including(name: primary.name), value)
+          end
+        end
+
+        it 'leaves the gauges alone when the fields are nil' do
+          allow(GeoNodeStatus).to receive(:current_node_status).and_return(GeoNodeStatus.new(primary_data))
+
+          service.execute
+
+          expect(gauges).to have_key(:geo_last_event_id)
+          expect(gauges.keys.grep(/\Ageo_logical_replication_slots/)).to be_empty
+        end
+      end
+    end
+
+    context 'with logical replication subscriber fields' do
+      let(:gauges) { Hash.new { |hash, name| hash[name] = instance_double(::Prometheus::Client::Gauge, set: nil) } }
+      let(:subscriber_data) do
+        {
+          logical_replication_subscriptions_count: 2,
+          logical_replication_subscriptions_down_count: 1,
+          logical_replication_subscription_errors_count: 4,
+          logical_replication_relations_not_ready_count: 3
+        }
+      end
+
+      let(:expected_gauges) do
+        {
+          geo_logical_replication_subscriptions: 2,
+          geo_logical_replication_subscriptions_down: 1,
+          geo_logical_replication_subscription_errors: 4,
+          geo_logical_replication_relations_not_ready: 3
+        }
+      end
+
+      before do
+        allow(Gitlab::Metrics).to receive(:gauge) { |name, *| gauges[name] }
+      end
+
+      it 'sets a gauge for each field from the secondary own status' do
+        stub_current_geo_node(secondary)
+        allow(GeoNodeStatus).to receive(:current_node_status)
+          .and_return(GeoNodeStatus.new(data.merge(subscriber_data)))
+
+        service.execute
+
+        expected_gauges.each do |name, value|
+          expect(gauges[name]).to have_received(:set).with(hash_including(name: secondary.name), value)
+        end
+      end
+
+      it 'sets a gauge for each field from the node status on the primary' do
+        stub_current_geo_node(primary)
+        allow(GeoNodeStatus).to receive(:current_node_status).and_return(GeoNodeStatus.new(primary_data))
+        test_secondary = create(:geo_node)
+        test_secondary.update!(status: GeoNodeStatus.new(data))
+        # The form-encoded POST from the secondary stores these values as strings.
+        node_status = test_secondary.status
+        node_status.update_column(:status,
+          node_status.status.merge(subscriber_data.to_h { |field, value| [field.to_s, value.to_s] }))
+
+        service.execute
+
+        expected_gauges.each do |name, value|
+          expect(gauges[name]).to have_received(:set).with(hash_including(name: test_secondary.name), value)
+        end
+      end
+
+      it 'leaves the lag gauge alone and sets subscriptions_down' do
+        stub_current_geo_node(secondary)
+        down_data = data.merge(db_replication_lag_seconds: nil, logical_replication_subscriptions_down_count: 1)
+        allow(GeoNodeStatus).to receive(:current_node_status).and_return(GeoNodeStatus.new(down_data))
+
+        service.execute
+
+        expect(gauges).not_to have_key(:geo_db_replication_lag_seconds)
+        expect(gauges[:geo_logical_replication_subscriptions_down]).to have_received(:set).with(anything, 1)
+      end
+
+      it 'leaves the gauges alone when the fields are nil' do
+        stub_current_geo_node(secondary)
+        allow(GeoNodeStatus).to receive(:current_node_status).and_return(GeoNodeStatus.new(data))
+
+        service.execute
+
+        expect(gauges).to have_key(:geo_last_event_id)
+        expect(gauges.keys.grep(/\Ageo_logical_replication_(subscription|relations)/)).to be_empty
+      end
     end
 
     context 'when node is a secondary' do
+      let(:node_status) { GeoNodeStatus.new(data) }
+
       before do
         stub_current_geo_node(secondary)
-        @status = GeoNodeStatus.new(data)
-        allow(GeoNodeStatus).to receive(:current_node_status).and_return(@status)
+        allow(GeoNodeStatus).to receive(:current_node_status).and_return(node_status)
       end
 
       it 'updates the cache' do
-        expect(@status).to receive(:update_cache!)
+        expect(node_status).to receive(:update_cache!)
 
         service.execute
       end
@@ -232,11 +351,12 @@ RSpec.describe Geo::MetricsUpdateService, :geo, feature_category: :geo_replicati
     end
 
     context 'when node is an org migration target' do
+      let(:node_status) { GeoNodeStatus.new(data) }
+
       before do
         stub_feature_flags(org_migration_target_cell: true)
         stub_current_geo_node(secondary)
-        @status = GeoNodeStatus.new(data)
-        allow(GeoNodeStatus).to receive(:current_node_status).and_return(@status)
+        allow(GeoNodeStatus).to receive(:current_node_status).and_return(node_status)
       end
 
       it 'sends status to primary' do
@@ -248,7 +368,7 @@ RSpec.describe Geo::MetricsUpdateService, :geo, feature_category: :geo_replicati
       end
 
       it 'updates the cache' do
-        expect(@status).to receive(:update_cache!)
+        expect(node_status).to receive(:update_cache!)
 
         service.execute
       end

@@ -23,7 +23,7 @@ describe('LicenseFilter', () => {
   const parsedSoftwareLicenses = [APACHE_LICENSE, MIT_LICENSE].map((l) => ({ text: l, value: l }));
   const allLicenses = [...parsedSoftwareLicenses, UNKNOWN_LICENSE];
 
-  const createComponent = ({ props = DEFAULT_PROPS, provide = {} } = {}) => {
+  const createComponent = ({ props = DEFAULT_PROPS } = {}) => {
     wrapper = shallowMountExtended(LicenseFilter, {
       propsData: {
         initRule: licenseRule,
@@ -31,7 +31,6 @@ describe('LicenseFilter', () => {
       },
       provide: {
         parsedSoftwareLicenses,
-        ...provide,
       },
       stubs: {
         SectionLayout,
@@ -48,12 +47,14 @@ describe('LicenseFilter', () => {
       createComponent();
     });
 
-    it('emits a "changed" event when the matchType is updated', async () => {
-      const matchType = false;
-      await findMatchTypeListBox().vm.$emit('select', matchType);
-      expect(wrapper.emitted('changed')).toStrictEqual([
-        [{ match_on_inclusion_license: matchType }],
-      ]);
+    describe('when the matchType is updated', () => {
+      it('emits a "changed" event', async () => {
+        const matchType = false;
+        await findMatchTypeListBox().vm.$emit('select', matchType);
+        expect(wrapper.emitted('changed')).toStrictEqual([
+          [{ match_on_inclusion_license: matchType }],
+        ]);
+      });
     });
 
     describe('license type list box', () => {
@@ -62,21 +63,25 @@ describe('LicenseFilter', () => {
         expect(findLicenseTypeListBox().props('toggleText')).toBe('Select license types');
       });
 
-      it('emits a "changed" event when the licenseType is updated', async () => {
-        await findLicenseTypeListBox().vm.$emit('select', MIT_LICENSE);
-        expect(wrapper.emitted('changed')).toStrictEqual([[{ license_types: MIT_LICENSE }]]);
+      describe('when the licenseType is updated', () => {
+        it('emits a "changed" event', async () => {
+          await findLicenseTypeListBox().vm.$emit('select', MIT_LICENSE);
+          expect(wrapper.emitted('changed')).toStrictEqual([[{ license_types: MIT_LICENSE }]]);
+        });
       });
 
       it('displays all licenses', () => {
         expect(findLicenseTypeListBox().props('items')).toStrictEqual(allLicenses);
       });
 
-      it('filters the licenses when searching', async () => {
-        const listBox = findLicenseTypeListBox();
-        await listBox.vm.$emit('search', APACHE_LICENSE);
-        expect(listBox.props('items')).toStrictEqual([
-          { value: APACHE_LICENSE, text: APACHE_LICENSE },
-        ]);
+      describe('when searching', () => {
+        it('filters the licenses', async () => {
+          const listBox = findLicenseTypeListBox();
+          await listBox.vm.$emit('search', APACHE_LICENSE);
+          expect(listBox.props('items')).toStrictEqual([
+            { value: APACHE_LICENSE, text: APACHE_LICENSE },
+          ]);
+        });
       });
     });
 
@@ -93,10 +98,15 @@ describe('LicenseFilter', () => {
         expect(listBox.props('toggleText')).toBe('2 licenses');
       });
 
-      it('falls back to the default toggle text when the selected license is not in the list', () => {
-        createComponent({ props: { initRule: UPDATED_RULE(['non-existent-license']) } });
-        const listBox = findLicenseTypeListBox();
-        expect(listBox.props('toggleText')).toBe('Select license types');
+      describe('when the selected license is not in the list', () => {
+        beforeEach(() => {
+          createComponent({ props: { initRule: UPDATED_RULE(['non-existent-license']) } });
+        });
+
+        it('falls back to the default toggle text', () => {
+          const listBox = findLicenseTypeListBox();
+          expect(listBox.props('toggleText')).toBe('Select license types');
+        });
       });
     });
 

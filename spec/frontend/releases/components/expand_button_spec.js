@@ -1,3 +1,4 @@
+import { GlButton } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import ExpandButton from '~/releases/components/expand_button.vue';
@@ -10,13 +11,22 @@ const text = {
 describe('Expand button', () => {
   let wrapper;
 
-  const expanderPrependEl = () => wrapper.find('.js-text-expander-prepend');
-  const expanderAppendEl = () => wrapper.find('.js-text-expander-append');
+  const findButton = () => wrapper.findComponent(GlButton);
 
-  const factory = (options = {}) => {
+  const factory = ({ propsData, slots } = {}) => {
     wrapper = mount(ExpandButton, {
-      ...options,
+      propsData: {
+        expandLabel: 'Expand it',
+        collapseLabel: 'Collapse it',
+        ...propsData,
+      },
+      slots,
     });
+  };
+
+  const toggle = async () => {
+    findButton().trigger('click');
+    await nextTick();
   };
 
   beforeEach(() => {
@@ -27,17 +37,50 @@ describe('Expand button', () => {
     });
   });
 
-  it('renders the prepended collapse button', () => {
-    expect(expanderPrependEl().isVisible()).toBe(true);
-    expect(expanderAppendEl().isVisible()).toBe(false);
+  it('renders a single toggle button', () => {
+    expect(wrapper.findAll('button')).toHaveLength(1);
+    expect(findButton().isVisible()).toBe(true);
   });
 
-  it('renders no text when short text is not provided', () => {
-    expect(wrapper.findComponent(ExpandButton).text()).toBe('');
+  describe('when short text is not provided', () => {
+    it('does not render any text', () => {
+      expect(wrapper.findComponent(ExpandButton).text()).toBe('');
+    });
   });
 
   it('does not render expanded text', () => {
-    expect(wrapper.findComponent(ExpandButton).text().trim()).not.toBe(text.short);
+    expect(wrapper.findComponent(ExpandButton).text().trim()).not.toBe(text.expanded);
+  });
+
+  describe('accessible name', () => {
+    it('toggles the collapse/expand label on click', async () => {
+      expect(findButton().attributes('aria-label')).toBe('Expand it');
+
+      await toggle();
+
+      expect(findButton().attributes('aria-label')).toBe('Collapse it');
+
+      await toggle();
+
+      expect(findButton().attributes('aria-label')).toBe('Expand it');
+    });
+
+    describe('with labels provided by the parent', () => {
+      beforeEach(() => {
+        factory({
+          propsData: { expandLabel: 'Expand foo', collapseLabel: 'Collapse foo' },
+          slots: { expanded: `<p>${text.expanded}</p>` },
+        });
+      });
+
+      it('uses the labels provided by the parent', async () => {
+        expect(findButton().attributes('aria-label')).toBe('Expand foo');
+
+        await toggle();
+
+        expect(findButton().attributes('aria-label')).toBe('Collapse foo');
+      });
+    });
   });
 
   describe('when short text is provided', () => {
@@ -54,27 +97,13 @@ describe('Expand button', () => {
       expect(wrapper.findComponent(ExpandButton).text().trim()).toBe(text.short);
     });
 
-    it('renders button before text', () => {
-      expect(expanderPrependEl().isVisible()).toBe(true);
-      expect(expanderAppendEl().isVisible()).toBe(false);
+    it('renders the expand button before the text', () => {
       expect(wrapper.findComponent(ExpandButton).element).toMatchSnapshot();
     });
   });
 
-  describe('on click', () => {
-    beforeEach(async () => {
-      expanderPrependEl().trigger('click');
-      await nextTick();
-    });
-
-    afterEach(() => {
-      expanderAppendEl().trigger('click');
-    });
-
-    it('renders only the append collapse button', () => {
-      expect(expanderAppendEl().isVisible()).toBe(true);
-      expect(expanderPrependEl().isVisible()).toBe(false);
-    });
+  describe('when toggled', () => {
+    beforeEach(() => toggle());
 
     it('renders the expanded text', () => {
       expect(wrapper.findComponent(ExpandButton).text()).toContain(text.expanded);
@@ -89,41 +118,26 @@ describe('Expand button', () => {
           },
         });
 
-        expanderPrependEl().trigger('click');
-        await nextTick();
+        await toggle();
       });
 
       it('only renders expanded text', () => {
         expect(wrapper.findComponent(ExpandButton).text().trim()).toBe(text.expanded);
       });
 
-      it('renders button after text', () => {
-        expect(expanderPrependEl().isVisible()).toBe(false);
-        expect(expanderAppendEl().isVisible()).toBe(true);
+      it('renders the collapse button before the text', () => {
         expect(wrapper.findComponent(ExpandButton).element).toMatchSnapshot();
       });
     });
   });
 
-  describe('append button', () => {
+  describe('when toggled twice', () => {
     beforeEach(async () => {
-      expanderPrependEl().trigger('click');
-      await nextTick();
+      await toggle();
+      await toggle();
     });
 
-    it('clicking hides itself and shows prepend', async () => {
-      expect(expanderAppendEl().isVisible()).toBe(true);
-      expanderAppendEl().trigger('click');
-
-      await nextTick();
-      expect(expanderPrependEl().isVisible()).toBe(true);
-    });
-
-    it('clicking hides expanded text', async () => {
-      expect(wrapper.findComponent(ExpandButton).text().trim()).toBe(text.expanded);
-      expanderAppendEl().trigger('click');
-
-      await nextTick();
+    it('hides the expanded text', () => {
       expect(wrapper.findComponent(ExpandButton).text().trim()).not.toBe(text.expanded);
     });
 
@@ -136,15 +150,11 @@ describe('Expand button', () => {
           },
         });
 
-        expanderPrependEl().trigger('click');
-        await nextTick();
+        await toggle();
+        await toggle();
       });
 
-      it('clicking reveals short text', async () => {
-        expect(wrapper.findComponent(ExpandButton).text().trim()).toBe(text.expanded);
-        expanderAppendEl().trigger('click');
-
-        await nextTick();
+      it('reveals the short text again', () => {
         expect(wrapper.findComponent(ExpandButton).text().trim()).toBe(text.short);
       });
     });

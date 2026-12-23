@@ -92,11 +92,16 @@ module API
                   documentation: { type: 'string', example: 'uploads' },
                   desc: 'See https://docs.gitlab.com/administration/admin_area/#data-management ' \
                     'for the list of allowed values'
-                requires :record_identifier, types: [Integer, String], desc: 'The identifier of the model record'
+                requires :record_identifier, types: [Integer, String], desc: 'Unique identifier of the record. ' \
+                                                                         'Can be an integer or a ' \
+                                                                         'Base64-encoded string, as returned ' \
+                                                                         'by the list endpoint.'
               end
 
               route_setting :lifecycle, :experiment
-              route_setting :authorization, permissions: :read_admin_data_management, boundary_type: :instance
+              route_setting :tier, :premium
+              route_setting :authorization, permissions: :read_admin_data_management, boundary_type: :instance,
+                assignable_when: [:admin]
               get do
                 model_class = Gitlab::Geo::ModelMapper.find_from_name(singular_model_name)
                 not_found!(params[:model_name]) unless model_class
@@ -104,7 +109,7 @@ module API
                 model = find_model_from_record_identifier(params[:record_identifier], model_class)
                 not_found!(params[:record_identifier]) unless model
 
-                present model, with: Entities::Admin::Model
+                present model, with: Entities::Admin::Model, with_links: true, current_user: current_user
               end
 
               # Example request:
@@ -130,11 +135,14 @@ module API
                   documentation: { type: 'string', example: 'uploads' },
                   desc: 'See https://docs.gitlab.com/administration/admin_area/#data-management ' \
                     'for the list of allowed values'
-                requires :record_identifier, type: Integer, desc: 'The identifier of the model record'
+                requires :record_identifier, type: Integer, desc: 'Unique identifier of the record, as returned ' \
+                                                              'by the list endpoint.'
               end
 
               route_setting :lifecycle, :experiment
-              route_setting :authorization, permissions: :update_admin_data_management, boundary_type: :instance
+              route_setting :tier, :premium
+              route_setting :authorization, permissions: :update_admin_data_management, boundary_type: :instance,
+                assignable_when: [:admin]
               put 'checksum' do
                 bad_request!('Endpoint only available on primary site.') unless ::Gitlab::Geo.primary?
 
@@ -144,11 +152,12 @@ module API
 
                 model.replicator.verify
 
-                if model.verification_state_object.verification_failed?
+                state = model.verification_state_object
+                if state.verification_failed? || state.verification_disabled?
                   bad_request!("Verifying #{params[:model_name]}/#{params[:record_identifier]} failed.")
                 end
 
-                present model, with: Entities::Admin::Model
+                present model, with: Entities::Admin::Model, with_links: true, current_user: current_user
               end
             end
 
@@ -156,7 +165,10 @@ module API
             #   GET /admin/data_management/:model_name
             desc 'Retrieve model information' do
               summary 'Retrieve all records of the requested model'
-              detail 'Retrieves information about a data model in an instance. Only available to administrators.'
+              detail 'Retrieves information about a data model in an instance. Only available to administrators. ' \
+                'Supports keyset pagination on the primary key of the model. To use keyset pagination, set ' \
+                '`pagination=keyset`. By default, keyset pagination returns 20 records per page in ascending order. ' \
+                'Use `sort` to set the order and `per_page` to set the number of records per page.'
               success code: 200, model: Entities::Admin::Model
               failure [
                 { code: 400, message: '400 Bad request' },
@@ -175,16 +187,24 @@ module API
                 documentation: { type: 'string', example: 'uploads' },
                 desc: 'See https://docs.gitlab.com/administration/admin_area/#data-management ' \
                   'for the list of allowed values'
-              optional :identifiers, types: [Array[Integer], Array[String]], desc: 'The record identifiers to filter by'
+              optional :identifiers, types: [Array[Integer], Array[String]], desc: 'Filter results with an array of ' \
+                                                                               'unique identifiers of the ' \
+                                                                               'requested model, which can be ' \
+                                                                               'integers or base64 encoded ' \
+                                                                               'strings.'
               optional :checksum_state,
                 type: String,
-                desc: 'The checksum status of the records to filter by',
+                desc: 'Filter by checksum status.',
                 values: VERIFICATION_STATES
-              optional :cursor, type: String, desc: 'Cursor for obtaining the next set of records'
-              optional :sort, type: String, values: %w[asc desc], default: 'asc', desc: 'Order of sorting'
+              optional :cursor, type: String, desc: 'Cursor for obtaining the next set of records.'
+              optional :sort, type: String, values: %w[asc desc], default: 'asc', desc: 'Sort results in ' \
+                                                                                    'ascending or descending ' \
+                                                                                    'order.'
             end
             route_setting :lifecycle, :experiment
-            route_setting :authorization, permissions: :read_admin_data_management, boundary_type: :instance
+            route_setting :tier, :premium
+            route_setting :authorization, permissions: :read_admin_data_management, boundary_type: :instance,
+              assignable_when: [:admin]
             get do
               model_class = Gitlab::Geo::ModelMapper.find_from_name(singular_model_name)
               not_found!(params[:model_name]) unless model_class
@@ -218,7 +238,9 @@ module API
               summary 'Marks all records from a given model for checksum recalculation'
               detail 'Recalculates checksums for selected records of a specified model, filtered by `checksum_state` ' \
                 'and `identifiers` parameters if provided. The request enqueues a background job to perform the ' \
-                'recalculation. Only available to administrators on primary Geo sites.'
+                'recalculation. Only available to administrators on primary Geo sites. If no records match ' \
+                '`identifiers`, returns `status` `success` with the message ' \
+                '`No records matched the given identifiers.`'
               success code: 200, model: Entities::Admin::Model
               failure [
                 { code: 400, message: '400 Bad request' },
@@ -235,14 +257,20 @@ module API
                 documentation: { type: 'string', example: 'uploads' },
                 desc: 'See https://docs.gitlab.com/administration/admin_area/#data-management ' \
                   'for the list of allowed values'
-              optional :identifiers, types: [Array[Integer], Array[String]], desc: 'The record identifiers to filter by'
+              optional :identifiers, types: [Array[Integer], Array[String]], desc: 'Filter results with an array of ' \
+                                                                               'unique identifiers of the ' \
+                                                                               'requested model, which can be ' \
+                                                                               'integers or base64 encoded ' \
+                                                                               'strings.'
               optional :checksum_state,
                 type: String,
-                desc: 'The checksum status of the records to filter by',
+                desc: 'Filter by checksum status.',
                 values: VERIFICATION_STATES.excluding('pending')
             end
             route_setting :lifecycle, :experiment
-            route_setting :authorization, permissions: :update_admin_data_management, boundary_type: :instance
+            route_setting :tier, :premium
+            route_setting :authorization, permissions: :update_admin_data_management, boundary_type: :instance,
+              assignable_when: [:admin]
             put 'checksum' do
               bad_request!('Endpoint only available on primary site.') unless ::Gitlab::Geo.primary?
               model_class = find_verifiable_model_class
@@ -260,11 +288,19 @@ module API
                 service_params[:checksum_state] = "verification_#{params[:checksum_state]}"
               end
 
-              service_result = ::Geo::BulkPrimaryVerificationService.new(model_class.name, service_params).async_execute
-              result = if service_result.success?
-                         { status: 'success', message: service_result.message }
+              no_matching_records = service_params.key?(:identifiers) && service_params[:identifiers].empty?
+
+              result = if no_matching_records
+                         { status: 'success', message: 'No records matched the given identifiers.' }
                        else
-                         { status: 'error', message: service_result.message }
+                         service_result = ::Geo::BulkPrimaryVerificationService
+                           .new(model_class.name, service_params).async_execute
+
+                         if service_result.success?
+                           { status: 'success', message: service_result.message }
+                         else
+                           { status: 'error', message: service_result.message }
+                         end
                        end
 
               present result

@@ -6,9 +6,11 @@ module Mutations
       module AuditEventStreamingDestinations
         class Update < Base
           graphql_name 'InstanceAuditEventStreamingDestinationsUpdate'
+          authorize :update_audit_event_streaming_destination
 
           authorize_granular_token permissions: :update_audit_event_streaming_destination,
-            boundary: :instance, boundary_type: :instance
+            boundary: :instance, boundary_type: :instance,
+            assignable_when: [:admin]
 
           include ::AuditEvents::Changes
           include ::AuditEvents::StreamDestinationSyncHelper

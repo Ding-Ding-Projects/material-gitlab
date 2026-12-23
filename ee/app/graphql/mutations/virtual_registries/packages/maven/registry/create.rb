@@ -8,6 +8,9 @@ module Mutations
           class Create < ::Mutations::VirtualRegistries::Registry::Create
             graphql_name 'MavenVirtualRegistryCreate'
 
+            authorize_granular_token permissions: :create_maven_virtual_registry,
+              boundary_argument: :group_path, boundary_type: :group
+
             field :registry,
               ::Types::VirtualRegistries::Packages::Maven::RegistryType,
               null: true,

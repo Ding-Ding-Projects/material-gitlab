@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'getting AI catalog items', :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe 'getting AI catalog items', :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -68,17 +68,42 @@ RSpec.describe 'getting AI catalog items', :with_current_organization, feature_c
     end
   end
 
-  context 'when selecting versions and their created by users' do
+  describe 'default ordering' do
+    let_it_be(:foundational_flow) do
+      create(:ai_catalog_flow, :public, verification_level: :gitlab_maintained, project: project)
+    end
+
+    let_it_be(:newer_public_item) { create(:ai_catalog_item, :public, project: project) }
+
+    context 'when anonymous' do
+      it 'sorts foundational items to the top' do
+        post_graphql(query, current_user: nil)
+
+        expect(nodes).to match([
+          a_graphql_entity_for(foundational_flow),
+          a_graphql_entity_for(newer_public_item)
+        ])
+      end
+    end
+
+    context 'when signed in' do
+      it 'sorts foundational items to the top' do
+        post_graphql(query, current_user: create(:user))
+
+        expect(nodes).to match([
+          a_graphql_entity_for(foundational_flow),
+          a_graphql_entity_for(newer_public_item)
+        ])
+      end
+    end
+  end
+
+  context 'when selecting latest versions and their created by users' do
     let(:query) do
       <<~GRAPHQL
         {
           aiCatalogItems {
             nodes {
-              versions {
-                nodes {
-                  createdBy { username }
-                }
-              }
               latestVersion {
                 createdBy { username }
               }
@@ -94,8 +119,6 @@ RSpec.describe 'getting AI catalog items', :with_current_organization, feature_c
 
       post_graphql(query, current_user: nil) # Warm up
 
-      expect(graphql_data_at(:ai_catalog_items, :nodes, :versions, :nodes).size).to eq(2)
-
       control_count = ActiveRecord::QueryRecorder.new do
         post_graphql(query, current_user: nil)
       end
@@ -107,8 +130,184 @@ RSpec.describe 'getting AI catalog items', :with_current_organization, feature_c
         post_graphql(query, current_user: nil)
       end.not_to exceed_query_limit(control_count)
 
-      expect(graphql_data_at(:ai_catalog_items, :nodes, :versions, :nodes).size).to eq(4)
       expect(graphql_data_at(:ai_catalog_items, :nodes, :latest_version).compact.size).to eq(2)
+    end
+  end
+
+  describe 'versions field' do
+    let_it_be(:catalog_items) { create_list(:ai_catalog_item, 3, :public, project: project) }
+
+    let(:query) do
+      <<~GRAPHQL
+        {
+          aiCatalogItems {
+            nodes {
+              versions { nodes { id } }
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    it 'resolves versions for one item only, when the versions field call limit is exceeded' do
+      post_graphql(query, current_user: nil)
+
+      versions = graphql_data_at(:ai_catalog_items, :nodes).pluck('versions')
+
+      expect(versions.size).to eq(3)
+      expect(versions.compact.size).to eq(1)
+      expect_graphql_errors_to_include(
+        '"versions" field can be requested only for 1 AiCatalogItem(s) at a time.'
+      )
+    end
+  end
+
+  context 'when selecting the project and user permissions of items in different projects' do
+    let_it_be(:group) { create(:group, :public) }
+    let_it_be(:current_user) { create(:user) }
+
+    let(:query) do
+      <<~GRAPHQL
+        {
+          aiCatalogItems {
+            nodes {
+              project { id nameWithNamespace }
+              userPermissions { adminAiCatalogItem readAiCatalogItem }
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    let(:project_queries) do
+      Regexp.union(
+        /FROM "(projects|routes|project_settings|organizations|project_authorizations|saml_providers)"/,
+        /find_projects_by_id/
+      )
+    end
+
+    def create_items_in_new_projects(count)
+      Array.new(count) do
+        create(:ai_catalog_item, :public, project: create(:project, :public, group: group))
+      end
+    end
+
+    it 'loads the projects and their policy data once per page' do
+      create_items_in_new_projects(2)
+
+      post_graphql(query, current_user: current_user) # Warm up
+
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        post_graphql(query, current_user: current_user)
+      end
+
+      create_items_in_new_projects(3)
+
+      expect do
+        post_graphql(query, current_user: current_user)
+      end.not_to exceed_all_query_limit(control).for_query(project_queries)
+
+      expect(graphql_data_at(:ai_catalog_items, :nodes).size).to eq(5)
+      expect(graphql_data_at(:ai_catalog_items, :nodes, :project, :name_with_namespace).compact.size).to eq(5)
+    end
+
+    context 'when the items are foundational and render their description' do
+      let(:query) do
+        <<~GRAPHQL
+          {
+            aiCatalogItems {
+              nodes {
+                descriptionHtml
+                project { id nameWithNamespace }
+                userPermissions { adminAiCatalogItem readAiCatalogItem }
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      def create_foundational_items_in_new_groups(count)
+        Array.new(count) do
+          project = create(:project, :public, group: create(:group, :public))
+          create(:ai_catalog_third_party_flow, :public, verification_level: :gitlab_maintained, project: project)
+        end
+      end
+
+      it 'loads the projects and their policy data once per page' do
+        create_foundational_items_in_new_groups(2)
+
+        post_graphql(query, current_user: current_user) # Warm up
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          post_graphql(query, current_user: current_user)
+        end
+
+        create_foundational_items_in_new_groups(3)
+
+        expect do
+          post_graphql(query, current_user: current_user)
+        end.not_to exceed_all_query_limit(control).for_query(project_queries)
+
+        expect(graphql_data_at(:ai_catalog_items, :nodes, :description_html).compact.size).to eq(5)
+        expect(graphql_data_at(:ai_catalog_items, :nodes, :project, :name_with_namespace).compact.size).to eq(5)
+      end
+    end
+  end
+
+  context 'when authorizing private items in different top-level groups', :saas_gitlab_com_subscriptions do
+    let_it_be(:current_user) { create(:user) }
+
+    let(:query) do
+      <<~GRAPHQL
+        {
+          aiCatalogItems(itemTypes: [FLOW]) {
+            nodes { id name foundationalFlowReference }
+          }
+        }
+      GRAPHQL
+    end
+
+    before do
+      stub_saas_features(gitlab_duo_saas_only: true)
+      stub_application_setting(check_namespace_plan: true)
+      # Run the real stage check so the policy reads each root ancestor's plan and settings.
+      allow(Gitlab::Llm::StageCheck).to receive(:available?).and_call_original
+    end
+
+    def create_flows_in_new_groups(count)
+      Array.new(count) do
+        group = create(:group, :private)
+        create(:gitlab_subscription, :ultimate, namespace: group)
+        project = create(:project, :private, group: group)
+        project.add_developer(current_user)
+        create(:ai_catalog_flow, :private, project: project)
+      end
+    end
+
+    it 'does not run more queries for more items' do
+      create_flows_in_new_groups(1)
+
+      post_graphql(query, current_user: current_user) # Warm up
+
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        post_graphql(query, current_user: current_user)
+      end
+
+      create_flows_in_new_groups(3)
+
+      # Each project still checks whether an ancestor locks `duo_features_enabled`, which has no batch loader.
+      expect do
+        post_graphql(query, current_user: current_user)
+      end.not_to exceed_all_query_limit(control).ignoring(/"lock_duo_features_enabled" = TRUE/)
+
+      expect(graphql_data_at(:ai_catalog_items, :nodes).size).to eq(4)
+    end
+
+    it 'loads no project for a page of public items' do
+      create_list(:ai_catalog_flow, 3, :public, project: create(:project, :public, group: create(:group, :public)))
+
+      expect { post_graphql(query, current_user: current_user) }
+        .not_to make_queries_matching(/FROM "projects" WHERE "projects"\."id"/)
     end
   end
 
@@ -167,13 +366,13 @@ RSpec.describe 'getting AI catalog items', :with_current_organization, feature_c
     end
   end
 
-  it 'returns only items in the current organization' do
+  it 'returns items in other organizations' do
     item = create(:ai_catalog_item, :public, organization: current_organization)
-    create(:ai_catalog_item, :public, organization: create(:organization))
+    other_organization_item = create(:ai_catalog_item, :public, organization: create(:organization))
 
     post_graphql(query, current_user: nil)
 
-    expect(nodes).to contain_exactly(a_graphql_entity_for(item))
+    expect(nodes).to include(a_graphql_entity_for(item), a_graphql_entity_for(other_organization_item))
   end
 
   describe 'search argument' do

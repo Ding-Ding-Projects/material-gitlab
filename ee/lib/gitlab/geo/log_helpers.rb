@@ -3,8 +3,6 @@
 module Gitlab
   module Geo
     module LogHelpers
-      SIDEKIQ_JID_LENGTH = 24
-
       def log_info(message, details = {})
         data = base_log_data(message)
         data.merge!(details) if details
@@ -58,7 +56,7 @@ module Gitlab
         index = context_data.index('JID-')
         return unless index
 
-        context_data[index + 4..]
+        context_data[(index + 4)..]
       end
 
       # If ExclusiveLeaseGuard is used, this overrides the log message to add

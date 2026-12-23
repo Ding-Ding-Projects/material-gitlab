@@ -29,10 +29,16 @@ module RapidDiffs
 
     def file_data
       project = @diff_file.repository.project
-      params = tree_join(@diff_file.content_sha, @diff_file.file_path)
+      diff_lines_path = unless @diff_file.path_traversal?
+                          project_blob_diff_lines_path(
+                            project,
+                            tree_join(@diff_file.content_sha, @diff_file.file_path)
+                          )
+                        end
+
       data = {
         viewer: viewer_component.viewer_name,
-        diff_lines_path: project_blob_diff_lines_path(project, params),
+        diff_lines_path: diff_lines_path,
         old_path: @diff_file.old_path,
         new_path: @diff_file.new_path
       }
@@ -64,7 +70,8 @@ module RapidDiffs
       )
     end
 
-    # enables virtual rendering through content-visibility: auto, significantly boosts client performance
+    # @note Only viewers that return `virtual_rendering_params` can be virtual. The CSS sizes the
+    #   off-screen placeholder from those values, so without them the page jumps while scrolling.
     def virtual?
       !viewer_component_instance.virtual_rendering_params.nil? && !@diff_file.rendered?
     end

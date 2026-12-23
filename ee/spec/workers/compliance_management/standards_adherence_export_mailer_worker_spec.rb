@@ -2,8 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ComplianceManagement::StandardsAdherenceExportMailerWorker, feature_category: :compliance_management,
-  type: :worker do
+RSpec.describe ComplianceManagement::StandardsAdherenceExportMailerWorker, feature_category: :compliance_management do
   describe '#perform', travel_to: '2023-09-22' do
     let_it_be(:user) { create :user }
     let_it_be(:namespace) { create :group, :private }
@@ -38,7 +37,7 @@ RSpec.describe ComplianceManagement::StandardsAdherenceExportMailerWorker, featu
     end
 
     context 'with unknown record' do
-      let(:user) { instance_double 'User', id: non_existing_record_id }
+      let(:user) { instance_double User, id: non_existing_record_id }
 
       it 'rescues from not found error and logs exception' do
         expect(Gitlab::ErrorTracking).to receive(:log_exception).with(ActiveRecord::RecordNotFound)

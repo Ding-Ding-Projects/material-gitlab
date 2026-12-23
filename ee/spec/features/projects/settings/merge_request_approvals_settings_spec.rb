@@ -8,7 +8,7 @@ RSpec.describe 'Project settings > [EE] Merge Request Approvals', :js, feature_c
   include ListboxHelpers
 
   let_it_be(:user) { create(:user) }
-  let_it_be_with_reload(:group) { create(:group) }
+  let_it_be_with_reload(:group) { create(:group, developers: user) }
   let_it_be_with_reload(:project) { create(:project, namespace: group) }
   let_it_be(:group_member) { create(:user) }
   let_it_be(:non_member) { create(:user) }
@@ -17,14 +17,16 @@ RSpec.describe 'Project settings > [EE] Merge Request Approvals', :js, feature_c
   let_it_be(:users_testid) { 'users-selector' }
   let_it_be(:groups_testid) { 'groups-selector' }
 
+  before_all do
+    group.add_developer(group_member)
+  end
+
   before do
     sign_in(user)
 
     stub_licensed_features(merge_request_approvers: true)
 
     project.add_maintainer(user)
-    group.add_developer(user)
-    group.add_developer(group_member)
   end
 
   it 'adds approver' do
@@ -38,7 +40,7 @@ RSpec.describe 'Project settings > [EE] Merge Request Approvals', :js, feature_c
 
     select_listbox_item(user.name)
 
-    expect(find_by_testid(users_testid)).to have_content(user.name)
+    expect(find_by_testid(users_testid)).to have_text(user.name)
 
     search(user.name, users_testid)
 
@@ -62,7 +64,7 @@ RSpec.describe 'Project settings > [EE] Merge Request Approvals', :js, feature_c
 
     select_listbox_item(group.name)
 
-    expect(find_by_testid(groups_testid)).to have_content(group.name)
+    expect(find_by_testid(groups_testid)).to have_text(group.name)
 
     within('.gl-drawer') do
       click_button 'Save changes'
@@ -79,7 +81,7 @@ RSpec.describe 'Project settings > [EE] Merge Request Approvals', :js, feature_c
       create(:approval_project_rule, project: project, groups: [group], users: [non_group_approver])
     end
 
-    before do
+    before_all do
       project.add_developer(non_group_approver)
     end
 

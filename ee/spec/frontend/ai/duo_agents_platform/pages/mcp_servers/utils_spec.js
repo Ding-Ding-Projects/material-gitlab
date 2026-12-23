@@ -39,9 +39,11 @@ describe('deduplicateMcpServers', () => {
     },
   });
 
-  it('returns an empty array when there are no configured items', () => {
-    expect(deduplicateMcpServers({})).toEqual([]);
-    expect(deduplicateMcpServers({ aiCatalogConfiguredItems: { nodes: [] } })).toEqual([]);
+  describe('when there are no configured items', () => {
+    it('returns an empty array', () => {
+      expect(deduplicateMcpServers({})).toEqual([]);
+      expect(deduplicateMcpServers({ aiCatalogConfiguredItems: { nodes: [] } })).toEqual([]);
+    });
   });
 
   it('returns servers annotated with their agent', () => {

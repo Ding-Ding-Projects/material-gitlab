@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Authentication token
 ---
 
@@ -15,14 +15,14 @@ API tokens must be unpredictable (random enough) to prevent guessing attacks, wh
 
 The authentication token may have been:
 
-- modified to an invalid value.
-- removed from request.
-- not match length requirements.
-- configured as a signature.
+- Modified to an invalid value.
+- Removed from the request.
+- Not matched length requirements.
+- Configured as a signature.
 
-An API operation failed to property restrict access using an authentication token. This allows an attacker to bypass authentication gaining access to information or even the ability to modify data.
+An API operation failed to properly restrict access using an authentication token. This allows an attacker to bypass authentication gaining access to information or even the ability to modify data.
 
 ## Links
 
-- [OWASP](https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/)
+- [OWASP](https://top10.owasp.org/A07_2021-Identification_and_Authentication_Failures/)
 - [CWE](https://cwe.mitre.org/data/definitions/285.html)

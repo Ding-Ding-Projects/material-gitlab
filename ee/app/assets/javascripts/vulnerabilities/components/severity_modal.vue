@@ -9,8 +9,8 @@ import {
   GlFormTextarea,
 } from '@gitlab/ui';
 import { __ } from '~/locale';
-import SeverityBadge from 'ee/vue_shared/security_reports/components/severity_badge.vue';
-import { SEVERITY_LEVELS } from 'ee/security_dashboard/constants';
+import SeverityBadge from 'ee/vulnerability_management_domain/components/severity_badge.vue';
+import { SEVERITY_LEVELS } from 'ee/vulnerability_management_domain/constants';
 
 export default {
   name: 'SeverityModal',

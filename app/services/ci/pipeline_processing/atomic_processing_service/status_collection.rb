@@ -64,9 +64,10 @@ module Ci
             .map { |job| job[:id] }
         end
 
-        # This method returns a list of all job, that are to be processed
         def processing_jobs
-          all_jobs.lazy.reject { |job| job[:processed] }
+          all_jobs.lazy.filter_map do |job|
+            { id: job[:id], lock_version: job[:lock_version] } unless job[:processed]
+          end
         end
 
         def max_finished_at_of_jobs(names)
@@ -100,6 +101,10 @@ module Ci
         ].freeze
 
         JOB_ATTRS_WITH_FINISHED_AT = (JOB_ATTRS + [:finished_at]).freeze
+
+        # Keep finished_at last so the shorter pluck leaves it nil until a job changes status.
+        JobStatus = Struct.new(*JOB_ATTRS_WITH_FINISHED_AT)
+        private_constant :JobStatus
 
         # We use these columns to perform an efficient calculation of a status
         def job_attrs
@@ -143,16 +148,11 @@ module Ci
           #
           # Since we need to reprocess everything we can fetch all of them and do processing ourselves.
           strong_memoize(:all_jobs) do
-            attrs = job_attrs
-
-            raw_jobs = pipeline
+            pipeline
               .current_jobs
               .ordered_by_stage
-              .pluck(*attrs)
-
-            raw_jobs.map do |row|
-              attrs.zip(row).to_h
-            end
+              .pluck(*job_attrs)
+              .map { |row| JobStatus.new(*row) }
           end
         end
         # rubocop: enable CodeReuse/ActiveRecord

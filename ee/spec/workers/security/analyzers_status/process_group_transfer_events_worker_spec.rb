@@ -19,32 +19,89 @@ RSpec.describe Security::AnalyzersStatus::ProcessGroupTransferEventsWorker, feat
   describe '#handle_event' do
     let(:update_ancestors_service) { Security::AnalyzersStatus::UpdateGroupAncestorsStatusesService }
     let(:update_traversal_service) { Security::AnalyzersStatus::UpdateNamespaceTraversalIdsService }
+    let(:inventory_filters_worker) { Security::InventoryFilters::UpdateTraversalIdsWorker }
 
     before do
       allow(update_ancestors_service).to receive(:execute)
       allow(update_traversal_service).to receive(:execute)
+      allow(inventory_filters_worker).to receive(:perform_in)
     end
 
     context 'when there is no group associated with the event' do
       let(:group_id) { non_existing_record_id }
 
-      it 'does not call the service layer logic' do
+      it 'does not call the service layer logic', :aggregate_failures do
         handle_event
 
         expect(update_ancestors_service).not_to have_received(:execute)
         expect(update_traversal_service).not_to have_received(:execute)
+        expect(inventory_filters_worker).not_to have_received(:perform_in)
       end
     end
 
     context 'when there is a group associated with the event' do
-      let(:group) { create(:group) }
+      let_it_be(:group) { create(:group) }
+      let_it_be(:analyzer_status) { create(:analyzer_namespace_status, group: group) }
       let(:group_id) { group.id }
 
-      it 'calls the service layer logic' do
+      context 'when the group has no analyzer statuses' do
+        let_it_be(:project) { create(:project, group: group) }
+
+        before do
+          Security::AnalyzerNamespaceStatus.where(namespace_id: group.id).delete_all
+        end
+
+        it 'skips the status services but still schedules the inventory filters update', :aggregate_failures do
+          handle_event
+
+          expect(update_ancestors_service).not_to have_received(:execute)
+          expect(update_traversal_service).not_to have_received(:execute)
+          expect(inventory_filters_worker).to have_received(:perform_in).with(0, [project.id])
+        end
+      end
+
+      it 'calls the service layer logic', :aggregate_failures do
         handle_event
 
         expect(update_ancestors_service).to have_received(:execute).with(group)
         expect(update_traversal_service).to have_received(:execute).with(group)
+      end
+
+      describe 'inventory filters traversal ids' do
+        context 'when the group has no projects' do
+          it 'does not schedule the worker' do
+            handle_event
+
+            expect(inventory_filters_worker).not_to have_received(:perform_in)
+          end
+        end
+
+        context 'when the group tree contains projects' do
+          let_it_be(:project) { create(:project, group: group) }
+          let_it_be(:subgroup_project) { create(:project, group: create(:group, parent: group)) }
+
+          it 'schedules the worker with every project id in the tree' do
+            handle_event
+
+            expect(inventory_filters_worker).to have_received(:perform_in)
+              .with(0, match_array([project.id, subgroup_project.id]))
+          end
+
+          context 'when the project ids exceed the batch size' do
+            before do
+              stub_const("#{described_class}::PROJECTS_BATCH_SIZE", 1)
+            end
+
+            it 'schedules one staggered worker per batch', :aggregate_failures do
+              handle_event
+
+              expect(inventory_filters_worker).to have_received(:perform_in).with(0, [project.id])
+              expect(inventory_filters_worker).to have_received(:perform_in)
+                .with(described_class::BATCH_DELAY, [subgroup_project.id])
+              expect(inventory_filters_worker).to have_received(:perform_in).twice
+            end
+          end
+        end
       end
 
       describe 'parallel execution' do
@@ -52,6 +109,7 @@ RSpec.describe Security::AnalyzersStatus::ProcessGroupTransferEventsWorker, feat
 
         let(:lease_key) { "security:#{group_id}:process_group_transfer_events_worker" }
         let(:lease_ttl) { 5.minutes }
+        let_it_be(:project) { create(:project, group: group) }
 
         before do
           stub_const("#{described_class}::LEASE_TRY_AFTER", 0.001)
@@ -82,6 +140,8 @@ RSpec.describe Security::AnalyzersStatus::ProcessGroupTransferEventsWorker, feat
 
             expect(described_class).to receive(:handle_event_in)
              .with(described_class::RETRY_IN_IF_LOCKED, event)
+
+            expect(inventory_filters_worker).not_to receive(:perform_in)
 
             handle_event
           end

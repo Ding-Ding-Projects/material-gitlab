@@ -9,7 +9,6 @@ import {
 import { isEmpty } from 'lodash-es';
 import { mergeUrlParams } from '~/lib/utils/url_utility';
 import { s__, __ } from '~/locale';
-import { RSS_FILTER_EXCLUDE_EPIC, RSS_FILTER_EPIC_ONLY } from '~/work_items/constants';
 import WorkItemByEmail from './work_item_by_email.vue';
 import WorkItemCsvExportModal from './work_items_csv_export_modal.vue';
 import WorkItemsCsvImportModal from './work_items_csv_import_modal.vue';
@@ -25,14 +24,6 @@ export default {
     WorkItemCsvExportModal,
     WorkItemsCsvImportModal,
     WorkItemByEmail,
-  },
-  i18n: {
-    exportAsCSV: s__('WorkItem|Export as CSV'),
-    importFromJira: s__('WorkItem|Import from Jira'),
-    importCsv: s__('WorkItem|Import CSV'),
-    rssLinkUpdateError: s__(
-      'WorkItem|An error occurred updating the RSS link. Please refresh the page to try again.',
-    ),
   },
   directives: {
     GlModal: GlModalDirective,
@@ -86,16 +77,6 @@ export default {
       required: false,
       default: () => ({}),
     },
-    isEpicsList: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    isGroupIssuesList: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
   },
   emits: ['error'],
   data() {
@@ -106,35 +87,37 @@ export default {
   computed: {
     importFromJira() {
       return {
-        text: this.$options.i18n.importFromJira,
+        text: s__('WorkItem|Import from Jira'),
         href: this.projectImportJiraPath,
       };
     },
     importCsv() {
       return {
-        text: this.$options.i18n.importCsv,
+        text: s__('WorkItem|Import CSV'),
       };
     },
     exportAsCSV() {
       return {
-        text: this.$options.i18n.exportAsCSV,
+        text: s__('WorkItem|Export as CSV'),
       };
     },
     dropdownTooltip() {
-      return !this.showTooltip ? __('Actions') : '';
+      return !this.showTooltip ? __('More actions') : '';
     },
     filteredRssPath() {
       if (!this.rssPath) return null;
 
-      const defaultTypeParams = this.getDefaultTypeParams();
-      const combinedParams = { ...defaultTypeParams, ...this.urlParams };
-
-      if (isEmpty(combinedParams)) return this.rssPath;
+      if (isEmpty(this.urlParams)) return this.rssPath;
 
       try {
-        return mergeUrlParams(combinedParams, this.rssPath);
+        return mergeUrlParams(this.urlParams, this.rssPath);
       } catch (error) {
-        this.$emit('error', this.$options.i18n.rssLinkUpdateError);
+        this.$emit(
+          'error',
+          s__(
+            'WorkItem|An error occurred updating the RSS link. Please refresh the page to try again.',
+          ),
+        );
 
         // Fall back to the original path if URL construction fails
         return this.rssPath;
@@ -181,19 +164,6 @@ export default {
     hideDropdown() {
       this.showTooltip = false;
     },
-    getDefaultTypeParams() {
-      // For group issues page, exclude epics by using negative filter
-      if (this.isGroupIssuesList) {
-        return RSS_FILTER_EXCLUDE_EPIC;
-      }
-
-      // For group epics page, add 'epic' as default type filter
-      if (this.isEpicsList) {
-        return RSS_FILTER_EPIC_ONLY;
-      }
-
-      return {};
-    },
   },
 };
 </script>
@@ -201,16 +171,15 @@ export default {
 <template>
   <gl-disclosure-dropdown
     v-if="shouldShowDropdown"
-    v-gl-tooltip
+    v-gl-tooltip.bottom
     category="tertiary"
-    icon="ellipsis_v"
+    icon="ellipsis_h"
+    size="small"
     no-caret
-    toggle-text="Actions"
+    :toggle-text="__('More actions')"
     :title="dropdownTooltip"
     text-sr-only
     data-testid="work-items-list-more-actions-dropdown"
-    toggle-class="!gl-m-0 gl-h-full"
-    class="!gl-w-7"
     @shown="showDropdown"
     @hidden="hideDropdown"
   >

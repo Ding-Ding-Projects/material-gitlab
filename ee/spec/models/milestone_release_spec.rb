@@ -47,7 +47,6 @@ RSpec.describe MilestoneRelease do
 
       context 'when milestone and group do not have the same project' do
         let(:group) { create(:group) }
-        let(:project2) { create(:project, group: group) }
 
         context 'when it is licenced' do
           before do

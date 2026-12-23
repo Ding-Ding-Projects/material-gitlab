@@ -1,11 +1,8 @@
 import { shallowMount } from '@vue/test-utils';
 import { GlFormCheckbox, GlFormGroup, GlFormInput, GlLink, GlSprintf } from '@gitlab/ui';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import DuoFlowSettings from 'ee/ai/settings/components/duo_flow_settings.vue';
-import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import CascadingLockIcon from '~/namespaces/cascading_settings/components/cascading_lock_icon.vue';
-import waitForPromises from 'helpers/wait_for_promises';
-
-jest.mock('~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal');
 
 describe('DuoFlowSettings', () => {
   let wrapper;
@@ -23,7 +20,13 @@ describe('DuoFlowSettings', () => {
       lockedByAncestor: false,
       lockedByApplicationSettings: false,
     },
-    availableFoundationalFlows: [],
+    duoScheduledTriggersCascadingSettings: {
+      lockedByAncestor: false,
+      lockedByApplicationSetting: false,
+    },
+    availableFoundationalFlows: [
+      { reference: 'code_review/v1', name: 'Code Review', description: 'Review merge requests.' },
+    ],
     duoEnterpriseActive: false,
     initialCodeReviewFlowConsentGiven: false,
   };
@@ -31,14 +34,23 @@ describe('DuoFlowSettings', () => {
   const findFormGroup = () => wrapper.findComponent(GlFormGroup);
   const findRemoteFlowsCheckbox = () => wrapper.findAllComponents(GlFormCheckbox).at(0);
   const findFoundationalFlowsCheckbox = () => wrapper.findAllComponents(GlFormCheckbox).at(1);
+  const findScheduledTriggersCheckbox = () => wrapper.findAllComponents(GlFormCheckbox).at(2);
   const findHelpLink = () => wrapper.findComponent(GlLink);
   const findAllCascadingLocks = () => wrapper.findAllComponents(CascadingLockIcon);
-  const findFoundationalFlowSelector = () =>
-    wrapper.findComponent({ name: 'FoundationalFlowSelector' });
+  const findFoundationalFlowPicker = () =>
+    wrapper.findComponent({ name: 'FoundationalFlowPicker' });
   const findDefaultImageRegistryInput = () =>
     wrapper.findComponent('[data-testid="duo-workflows-default-image-registry-input"]');
   const findFlowHeader = () => wrapper.find('[data-testid="flows-subsection-header"]');
   const findFlowDescription = () => wrapper.find('[data-testid="flows-subsection-description"]');
+  const findLabelTooltips = () =>
+    [
+      'duo-flow-execution-label',
+      'duo-foundational-flows-label',
+      'duo-scheduled-triggers-label',
+    ].map(
+      (testId) => getBinding(wrapper.find(`[data-testid="${testId}"]`).element, 'gl-tooltip').value,
+    );
 
   const createWrapper = (props = {}, provide = {}) => {
     return shallowMount(DuoFlowSettings, {
@@ -46,6 +58,7 @@ describe('DuoFlowSettings', () => {
         disabledCheckbox: false,
         duoRemoteFlowsAvailability: false,
         duoFoundationalFlowsAvailability: false,
+        duoScheduledTriggersAvailability: true,
         selectedFoundationalFlowIds: [],
         ...props,
       },
@@ -60,6 +73,7 @@ describe('DuoFlowSettings', () => {
         GlLink,
         GlSprintf,
       },
+      directives: { GlTooltip: createMockDirective('gl-tooltip') },
     });
   };
 
@@ -80,21 +94,38 @@ describe('DuoFlowSettings', () => {
 
     it('renders the form group with correct label', () => {
       expect(findFormGroup().exists()).toBe(true);
-      expect(findFormGroup().attributes('label')).toBe('Flow execution');
+      expect(findFormGroup().props('label')).toBe('Flow execution');
     });
 
-    it('renders both checkboxes', () => {
-      expect(wrapper.findAllComponents(GlFormCheckbox)).toHaveLength(2);
+    it('renders all three checkboxes', () => {
+      expect(wrapper.findAllComponents(GlFormCheckbox)).toHaveLength(3);
+    });
+
+    it('renders the scheduled automations checkbox with correct label', () => {
+      expect(findScheduledTriggersCheckbox().exists()).toBe(true);
+      expect(findScheduledTriggersCheckbox().text()).toContain('Allow scheduled automations');
+    });
+
+    it('sets initial scheduled automations checkbox state based on its prop', () => {
+      expect(findScheduledTriggersCheckbox().props('checked')).toBe(true);
+    });
+
+    describe('when flow execution is off', () => {
+      it('disables scheduled automations checkbox', () => {
+        expect(findScheduledTriggersCheckbox().props('disabled')).toBe(true);
+      });
     });
 
     it('renders the remote flows checkbox with correct label', () => {
       expect(findRemoteFlowsCheckbox().exists()).toBe(true);
-      expect(wrapper.findAll('#duo-flow-checkbox-label').at(0).text()).toBe('Allow flow execution');
+      expect(wrapper.find('[data-testid="duo-flow-execution-label"]').text()).toBe(
+        'Allow flow execution',
+      );
     });
 
     it('renders the foundational flows checkbox with correct label', () => {
       expect(findFoundationalFlowsCheckbox().exists()).toBe(true);
-      expect(wrapper.findAll('#duo-flow-checkbox-label').at(1).text()).toBe(
+      expect(wrapper.find('[data-testid="duo-foundational-flows-label"]').text()).toBe(
         'Allow foundational flows',
       );
     });
@@ -119,8 +150,10 @@ describe('DuoFlowSettings', () => {
       expect(findAllCascadingLocks()).toHaveLength(0);
     });
 
-    it('disables foundational flows checkbox when remote flows is disabled', () => {
-      expect(findFoundationalFlowsCheckbox().props('disabled')).toBe(true);
+    describe('when remote flows is disabled', () => {
+      it('disables foundational flows checkbox', () => {
+        expect(findFoundationalFlowsCheckbox().props('disabled')).toBe(true);
+      });
     });
   });
 
@@ -135,6 +168,10 @@ describe('DuoFlowSettings', () => {
 
     it('enables the foundational flows checkbox', () => {
       expect(findFoundationalFlowsCheckbox().attributes('disabled')).toBe(undefined);
+    });
+
+    it('enables the scheduled automations checkbox', () => {
+      expect(findScheduledTriggersCheckbox().props('disabled')).toBe(false);
     });
   });
 
@@ -163,8 +200,10 @@ describe('DuoFlowSettings', () => {
       expect(findRemoteFlowsCheckbox().attributes('disabled')).toBe(undefined);
     });
 
-    it('enables the foundational flows checkbox when remote flows is enabled', () => {
-      expect(findFoundationalFlowsCheckbox().attributes('disabled')).toBe(undefined);
+    describe('when remote flows is enabled', () => {
+      it('enables the foundational flows checkbox', () => {
+        expect(findFoundationalFlowsCheckbox().attributes('disabled')).toBe(undefined);
+      });
     });
   });
 
@@ -173,9 +212,10 @@ describe('DuoFlowSettings', () => {
       wrapper = createWrapper({ disabledCheckbox: true });
     });
 
-    it('disables both checkboxes', () => {
+    it('disables all three checkboxes', () => {
       expect(findRemoteFlowsCheckbox().props('disabled')).toBe(true);
       expect(findFoundationalFlowsCheckbox().props('disabled')).toBe(true);
+      expect(findScheduledTriggersCheckbox().props('disabled')).toBe(true);
     });
   });
 
@@ -189,6 +229,46 @@ describe('DuoFlowSettings', () => {
 
     it('disables the foundational flows checkbox', () => {
       expect(findFoundationalFlowsCheckbox().props('disabled')).toBe(true);
+    });
+  });
+
+  describe('label tooltips', () => {
+    describe('when GitLab Duo is available and flow execution is on', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({ duoRemoteFlowsAvailability: true });
+      });
+
+      it('does not show tooltips', () => {
+        expect(findLabelTooltips()).toEqual(['', '', '']);
+      });
+    });
+
+    describe('when GitLab Duo is available and flow execution is off', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({ duoRemoteFlowsAvailability: false });
+      });
+
+      it('explains on the dependent settings that flow execution must be on', () => {
+        expect(findLabelTooltips()).toEqual([
+          '',
+          'This setting only applies when flow execution is on.',
+          'This setting only applies when flow execution is on.',
+        ]);
+      });
+    });
+
+    describe('when GitLab Duo is not available', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({ disabledCheckbox: true, duoRemoteFlowsAvailability: true });
+      });
+
+      it('explains on every label why the checkbox is disabled', () => {
+        expect(findLabelTooltips()).toEqual([
+          'This setting only applies when GitLab Duo is available.',
+          'This setting only applies when flow execution is on.',
+          'This setting only applies when flow execution is on.',
+        ]);
+      });
     });
   });
 
@@ -294,6 +374,54 @@ describe('DuoFlowSettings', () => {
     });
   });
 
+  describe('cascading locks for scheduled automations', () => {
+    describe('when locked by application setting', () => {
+      beforeEach(() => {
+        wrapper = createWrapper(
+          {},
+          {
+            duoScheduledTriggersCascadingSettings: {
+              lockedByAncestor: false,
+              lockedByApplicationSetting: true,
+            },
+          },
+        );
+      });
+
+      it('shows cascading lock', () => {
+        expect(findAllCascadingLocks()).toHaveLength(1);
+        expect(findAllCascadingLocks().at(0).props('isLockedByApplicationSettings')).toBe(true);
+      });
+
+      it('disables the scheduled automations checkbox', () => {
+        expect(findScheduledTriggersCheckbox().props('disabled')).toBe(true);
+      });
+    });
+
+    describe('when locked by ancestor', () => {
+      beforeEach(() => {
+        wrapper = createWrapper(
+          {},
+          {
+            duoScheduledTriggersCascadingSettings: {
+              lockedByAncestor: true,
+              lockedByApplicationSetting: false,
+            },
+          },
+        );
+      });
+
+      it('shows cascading lock', () => {
+        expect(findAllCascadingLocks()).toHaveLength(1);
+        expect(findAllCascadingLocks().at(0).props('isLockedByGroupAncestor')).toBe(true);
+      });
+
+      it('disables the scheduled automations checkbox', () => {
+        expect(findScheduledTriggersCheckbox().props('disabled')).toBe(true);
+      });
+    });
+  });
+
   describe('help text variations', () => {
     describe('when isGroupSettings is true', () => {
       beforeEach(() => {
@@ -307,6 +435,12 @@ describe('DuoFlowSettings', () => {
       it('renders the group-specific help text for foundational flows', () => {
         expect(wrapper.text()).toContain(
           'Allow GitLab Duo agents to execute foundational flows in this group and its subgroups and projects',
+        );
+      });
+
+      it('renders the group-specific help text for scheduled automations', () => {
+        expect(wrapper.text()).toContain(
+          'Allow flows in this group and its subgroups and projects to run on a schedule. Turning this off stops scheduled automations but keeps existing schedules, and does not cancel runs already in progress.',
         );
       });
     });
@@ -325,7 +459,58 @@ describe('DuoFlowSettings', () => {
           'Allow GitLab Duo agents to execute foundational flows for the instance',
         );
       });
+
+      it('renders the instance-specific help text for scheduled automations', () => {
+        expect(wrapper.text()).toContain(
+          'Allow flows to run on a schedule for the instance. Turning this off stops scheduled automations but keeps existing schedules, and does not cancel runs already in progress.',
+        );
+      });
     });
+  });
+
+  describe('flow variables note', () => {
+    const findVariablesNote = () =>
+      wrapper.find('[data-testid="foundational-flows-variables-note"]');
+
+    const createWithFlag = (isGroupSettings, aiCatalogFlowVariables) => {
+      wrapper = createWrapper(
+        {},
+        {
+          isGroupSettings,
+          glFeatures: { ...defaultProvide.glFeatures, aiCatalogFlowVariables },
+        },
+      );
+    };
+
+    describe('when ai_catalog_flow_variables is enabled', () => {
+      beforeEach(() => {
+        createWithFlag(true, true);
+      });
+
+      it('renders the note text in group settings', () => {
+        expect(findVariablesNote().text()).toBe(
+          'Variables are set per project. Open this flow in each project to add them.',
+        );
+      });
+    });
+
+    describe.each`
+      isGroupSettings | aiCatalogFlowVariables | rendered
+      ${true}         | ${true}                | ${true}
+      ${true}         | ${false}               | ${false}
+      ${false}        | ${true}                | ${false}
+    `(
+      'when isGroupSettings=$isGroupSettings and aiCatalogFlowVariables=$aiCatalogFlowVariables',
+      ({ isGroupSettings, aiCatalogFlowVariables, rendered }) => {
+        beforeEach(() => {
+          createWithFlag(isGroupSettings, aiCatalogFlowVariables);
+        });
+
+        it(`renders the note: ${rendered}`, () => {
+          expect(findVariablesNote().exists()).toBe(rendered);
+        });
+      },
+    );
   });
 
   describe('checkbox interactions', () => {
@@ -333,22 +518,55 @@ describe('DuoFlowSettings', () => {
       wrapper = createWrapper();
     });
 
-    it('emits change event when remote flows checkbox is toggled', async () => {
-      await findRemoteFlowsCheckbox().vm.$emit('input', true);
+    describe('when remote flows checkbox is toggled', () => {
+      it('emits change event', async () => {
+        await findRemoteFlowsCheckbox().vm.$emit('input', true);
 
-      expect(wrapper.emitted('change')).toHaveLength(1);
-      expect(wrapper.emitted('change')[0]).toEqual([true]);
+        expect(wrapper.emitted('change')).toHaveLength(1);
+        expect(wrapper.emitted('change')[0]).toEqual([true]);
+      });
     });
 
-    it('emits change-foundational-flows event when foundational flows checkbox is toggled', async () => {
-      await findFoundationalFlowsCheckbox().vm.$emit('input', true);
+    describe('when foundational flows checkbox is toggled', () => {
+      it('emits change-foundational-flows event', async () => {
+        await findFoundationalFlowsCheckbox().vm.$emit('input', true);
 
-      expect(wrapper.emitted('change-foundational-flows')).toHaveLength(1);
-      expect(wrapper.emitted('change-foundational-flows')[0]).toEqual([true]);
+        expect(wrapper.emitted('change-foundational-flows')).toHaveLength(1);
+        expect(wrapper.emitted('change-foundational-flows')[0]).toEqual([true]);
+      });
+    });
+
+    describe('when scheduled automations checkbox is toggled', () => {
+      it('emits change-scheduled-triggers event', async () => {
+        await findScheduledTriggersCheckbox().vm.$emit('input', false);
+
+        expect(wrapper.emitted('change-scheduled-triggers')).toHaveLength(1);
+        expect(wrapper.emitted('change-scheduled-triggers')[0]).toEqual([false]);
+      });
     });
   });
 
-  describe('foundational flow selector', () => {
+  describe('foundational flow picker', () => {
+    // An empty picker still renders a margined wrapper, which reads as a blank band
+    // between the checkboxes either side of it.
+    describe('when no foundational flows are available', () => {
+      beforeEach(() => {
+        wrapper = createWrapper(
+          { duoRemoteFlowsAvailability: true, duoFoundationalFlowsAvailability: true },
+          { availableFoundationalFlows: [] },
+        );
+      });
+
+      it('does not render the picker at all', () => {
+        expect(findFoundationalFlowPicker().exists()).toBe(false);
+      });
+
+      it('keeps the three checkboxes adjacent', () => {
+        expect(wrapper.findAllComponents(GlFormCheckbox)).toHaveLength(3);
+        expect(findScheduledTriggersCheckbox().exists()).toBe(true);
+      });
+    });
+
     describe('when foundational flows are disabled', () => {
       beforeEach(() => {
         wrapper = createWrapper({
@@ -357,12 +575,12 @@ describe('DuoFlowSettings', () => {
         });
       });
 
-      it('renders the flow selector as hidden', () => {
-        expect(findFoundationalFlowSelector().isVisible()).toBe(false);
+      it('renders the flow picker as hidden', () => {
+        expect(findFoundationalFlowPicker().isVisible()).toBe(false);
       });
 
-      it('passes disabled state to the selector', () => {
-        expect(findFoundationalFlowSelector().props('disabled')).toBe(true);
+      it('passes disabled state to the picker', () => {
+        expect(findFoundationalFlowPicker().props('disabled')).toBe(true);
       });
     });
 
@@ -375,32 +593,40 @@ describe('DuoFlowSettings', () => {
         });
       });
 
-      it('renders the flow selector', () => {
-        expect(findFoundationalFlowSelector().exists()).toBe(true);
+      it('renders the flow picker', () => {
+        expect(findFoundationalFlowPicker().exists()).toBe(true);
       });
 
-      it('passes the selected flow ids to the selector', () => {
-        expect(findFoundationalFlowSelector().props('value')).toEqual([
+      it('passes the selected flow ids to the picker', () => {
+        expect(findFoundationalFlowPicker().props('value')).toEqual([
           'code_review/v1',
           'bug_triage/v1',
         ]);
       });
 
-      it('passes disabled state to the selector', () => {
-        expect(findFoundationalFlowSelector().props('disabled')).toBe(false);
+      it('passes disabled state to the picker', () => {
+        expect(findFoundationalFlowPicker().props('disabled')).toBe(false);
       });
 
-      it('emits change-selected-flow-ids when selector value changes', async () => {
-        await findFoundationalFlowSelector().vm.$emit('input', [
-          'documentation/v1',
-          'sast_fp_detection/v1',
-          'resolve_sast_vulnerability/v1',
-        ]);
+      describe('when the picker value changes', () => {
+        it('emits change-selected-flow-ids', async () => {
+          await findFoundationalFlowPicker().vm.$emit('input', [
+            'documentation/v1',
+            'sast_fp_detection/v1',
+            'resolve_sast_vulnerability/v1',
+          ]);
 
-        expect(wrapper.emitted('change-selected-flow-ids')).toHaveLength(1);
-        expect(wrapper.emitted('change-selected-flow-ids')[0]).toEqual([
-          ['documentation/v1', 'sast_fp_detection/v1', 'resolve_sast_vulnerability/v1'],
-        ]);
+          expect(wrapper.emitted('change-selected-flow-ids')).toHaveLength(1);
+          expect(wrapper.emitted('change-selected-flow-ids')[0]).toEqual([
+            ['documentation/v1', 'sast_fp_detection/v1', 'resolve_sast_vulnerability/v1'],
+          ]);
+        });
+      });
+
+      it('re-emits consent-given from the picker', () => {
+        findFoundationalFlowPicker().vm.$emit('consent-given');
+
+        expect(wrapper.emitted('consent-given')).toHaveLength(1);
       });
     });
 
@@ -413,8 +639,8 @@ describe('DuoFlowSettings', () => {
         });
       });
 
-      it('passes disabled state to the selector', () => {
-        expect(findFoundationalFlowSelector().props('disabled')).toBe(true);
+      it('passes disabled state to the picker', () => {
+        expect(findFoundationalFlowPicker().props('disabled')).toBe(true);
       });
     });
 
@@ -427,11 +653,13 @@ describe('DuoFlowSettings', () => {
         });
       });
 
-      it('clears selected flow ids when checkbox is unchecked', async () => {
-        await findFoundationalFlowsCheckbox().vm.$emit('input', false);
+      describe('when checkbox is unchecked', () => {
+        it('clears selected flow ids', async () => {
+          await findFoundationalFlowsCheckbox().vm.$emit('input', false);
 
-        expect(wrapper.emitted('change-selected-flow-ids')).toHaveLength(1);
-        expect(wrapper.emitted('change-selected-flow-ids')[0]).toEqual([[]]);
+          expect(wrapper.emitted('change-selected-flow-ids')).toHaveLength(1);
+          expect(wrapper.emitted('change-selected-flow-ids')[0]).toEqual([[]]);
+        });
       });
     });
 
@@ -443,8 +671,8 @@ describe('DuoFlowSettings', () => {
         });
       });
 
-      it('passes disabled state to the selector', () => {
-        expect(findFoundationalFlowSelector().props('disabled')).toBe(true);
+      it('passes disabled state to the picker', () => {
+        expect(findFoundationalFlowPicker().props('disabled')).toBe(true);
       });
     });
 
@@ -464,8 +692,8 @@ describe('DuoFlowSettings', () => {
         );
       });
 
-      it('passes disabled state to the selector', () => {
-        expect(findFoundationalFlowSelector().props('disabled')).toBe(true);
+      it('passes disabled state to the picker', () => {
+        expect(findFoundationalFlowPicker().props('disabled')).toBe(true);
       });
     });
   });
@@ -497,7 +725,7 @@ describe('DuoFlowSettings', () => {
 
       it('has the correct help text', () => {
         expect(wrapper.text()).toContain(
-          'Container registry for the foundational flow image. Enter either a registry hostname to use the default image from that registry or a full image reference to override the image entirely (for example, "registry.example.com/group/project/image:tag"). Leave blank to use "registry.gitlab.com".',
+          'Container registry for the foundational flow image. Enter a registry hostname (for example, "registry.example.com"). To use the default image from the registry, enter a path prefix that ends in "/" (for example, "harbor.example.com/proxy/"). To use the full image reference, add the path (for example, "registry.example.com/group/project/image:tag"). To use "registry.gitlab.com", leave blank.',
         );
       });
 
@@ -507,12 +735,16 @@ describe('DuoFlowSettings', () => {
         );
       });
 
-      it('emits change-default-image-registry event when input value changes', async () => {
-        wrapper.vm.defaultImageRegistry = 'custom.registry.io';
-        await wrapper.vm.onDefaultImageRegistryChanged();
+      describe('when the user types a registry', () => {
+        beforeEach(async () => {
+          await findDefaultImageRegistryInput().setValue('custom.registry.io');
+        });
 
-        expect(wrapper.emitted('change-default-image-registry')).toBeDefined();
-        expect(wrapper.emitted('change-default-image-registry')[0]).toEqual(['custom.registry.io']);
+        it('emits change-default-image-registry with the typed value', () => {
+          expect(wrapper.emitted('change-default-image-registry')).toEqual([
+            ['custom.registry.io'],
+          ]);
+        });
       });
     });
 
@@ -595,146 +827,6 @@ describe('DuoFlowSettings', () => {
 
       it('disables the image registry input', () => {
         expect(findDefaultImageRegistryInput().attributes('disabled')).toBe('disabled');
-      });
-    });
-  });
-
-  describe('Code Review Flow consent modal', () => {
-    const CODE_REVIEW_REFERENCE = 'code_review/v1';
-    const OTHER_FLOW_REFERENCE = 'bug_triage/v1';
-
-    const consentProvide = {
-      isGroupSettings: true,
-      duoEnterpriseActive: true,
-      initialCodeReviewFlowConsentGiven: false,
-      glFeatures: {
-        duoFoundationalFlows: true,
-      },
-    };
-
-    beforeEach(() => {
-      wrapper = createWrapper(
-        {
-          duoRemoteFlowsAvailability: true,
-          duoFoundationalFlowsAvailability: true,
-          selectedFoundationalFlowIds: [],
-        },
-        consentProvide,
-      );
-    });
-
-    afterEach(() => {
-      confirmAction.mockReset();
-    });
-
-    describe('DuoCodeReviewConsentMessage props', () => {
-      it('passes codeReviewFlowSelected as false when code review is not selected', () => {
-        expect(wrapper.vm.codeReviewFlowSelected).toBe(false);
-      });
-
-      it('passes codeReviewFlowSelected as true when code review is selected', async () => {
-        confirmAction.mockResolvedValue(true);
-        findFoundationalFlowSelector().vm.$emit('input', [CODE_REVIEW_REFERENCE]);
-        await waitForPromises();
-
-        expect(wrapper.vm.codeReviewFlowSelected).toBe(true);
-      });
-
-      it('passes codeReviewFlowConsentGiven as false initially', () => {
-        expect(wrapper.vm.codeReviewFlowConsentGiven).toBe(false);
-      });
-
-      it('passes codeReviewFlowConsentGiven as true after confirmation', async () => {
-        confirmAction.mockResolvedValue(true);
-        findFoundationalFlowSelector().vm.$emit('input', [CODE_REVIEW_REFERENCE]);
-        await waitForPromises();
-
-        expect(wrapper.vm.codeReviewFlowConsentGiven).toBe(true);
-      });
-
-      it('passes codeReviewFlowConsentGiven as true from the start when initialCodeReviewFlowConsentGiven is true', () => {
-        wrapper = createWrapper(
-          {
-            duoRemoteFlowsAvailability: true,
-            duoFoundationalFlowsAvailability: true,
-            selectedFoundationalFlowIds: [CODE_REVIEW_REFERENCE],
-          },
-          { ...consentProvide, initialCodeReviewFlowConsentGiven: true },
-        );
-
-        expect(wrapper.vm.codeReviewFlowConsentGiven).toBe(true);
-      });
-    });
-
-    describe('when user cancels the consent modal', () => {
-      beforeEach(async () => {
-        confirmAction.mockResolvedValue(false);
-        findFoundationalFlowSelector().vm.$emit('input', [CODE_REVIEW_REFERENCE]);
-        await waitForPromises();
-      });
-
-      it('shows the consent modal', () => {
-        expect(confirmAction).toHaveBeenCalledTimes(1);
-      });
-
-      it('does not add Code Review to the selection', () => {
-        expect(findFoundationalFlowSelector().props('value')).not.toContain(CODE_REVIEW_REFERENCE);
-      });
-
-      it('does not emit change-selected-flow-ids', () => {
-        expect(wrapper.emitted('change-selected-flow-ids')).toBeUndefined();
-      });
-
-      it('increments the selector key to force a remount of the flow selector', () => {
-        expect(wrapper.vm.selectorKey).toBe(1);
-      });
-
-      it('does not update codeReviewFlowConsentGiven', () => {
-        expect(wrapper.vm.codeReviewFlowConsentGiven).toBe(false);
-      });
-    });
-
-    describe('when user confirms the consent modal', () => {
-      beforeEach(async () => {
-        confirmAction.mockResolvedValue(true);
-        findFoundationalFlowSelector().vm.$emit('input', [CODE_REVIEW_REFERENCE]);
-        await waitForPromises();
-      });
-
-      it('adds Code Review to the selection', () => {
-        expect(findFoundationalFlowSelector().props('value')).toContain(CODE_REVIEW_REFERENCE);
-      });
-
-      it('emits change-selected-flow-ids with Code Review included', () => {
-        expect(wrapper.emitted('change-selected-flow-ids')).toBeDefined();
-        expect(wrapper.emitted('change-selected-flow-ids')[0][0]).toContain(CODE_REVIEW_REFERENCE);
-      });
-
-      it('emits consent-given', () => {
-        expect(wrapper.emitted('consent-given')).toBeDefined();
-      });
-
-      it('does not increment the selector key', () => {
-        expect(wrapper.vm.selectorKey).toBe(0);
-      });
-
-      it('sets codeReviewFlowConsentGiven to true', () => {
-        expect(wrapper.vm.codeReviewFlowConsentGiven).toBe(true);
-      });
-    });
-
-    describe('when adding a non-Code-Review flow', () => {
-      beforeEach(async () => {
-        findFoundationalFlowSelector().vm.$emit('input', [OTHER_FLOW_REFERENCE]);
-        await waitForPromises();
-      });
-
-      it('does not show the modal', () => {
-        expect(confirmAction).not.toHaveBeenCalled();
-      });
-
-      it('adds the flow to the selection immediately', () => {
-        expect(findFoundationalFlowSelector().props('value')).toContain(OTHER_FLOW_REFERENCE);
       });
     });
   });

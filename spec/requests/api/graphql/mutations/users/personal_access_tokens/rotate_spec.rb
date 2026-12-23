@@ -75,18 +75,6 @@ RSpec.describe 'Rotate a personal access token', feature_category: :system_acces
     end
   end
 
-  context 'when the granular_personal_access_tokens feature flag is disabled' do
-    before do
-      stub_feature_flags(granular_personal_access_tokens: false)
-    end
-
-    it 'does not rotate the specified personal access token', :aggregate_failures do
-      expect { mutation_request }.not_to change { token_owner.reload.personal_access_tokens.count }
-      expect(token.reload).not_to be_revoked
-      expect_graphql_errors_to_include("`granular_personal_access_tokens` feature flag is disabled.")
-    end
-  end
-
   describe 'granular PAT authorization' do
     it_behaves_like 'authorizing granular token permissions for GraphQL', :rotate_personal_access_token do
       let(:user) { current_user }

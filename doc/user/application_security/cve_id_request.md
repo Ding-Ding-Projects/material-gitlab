@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CVE ID request
 description: Vulnerability tracking and security disclosure.
 ---
@@ -13,9 +13,9 @@ description: Vulnerability tracking and security disclosure.
 
 {{< /details >}}
 
-A [Common Vulnerabilities and Exposures ID](https://cve.mitre.org/index.html) (CVE ID) is a unique
-identifier assigned to publicly-disclosed software vulnerabilities. GitLab is a
-[CVE Numbering Authority](<https://cve.mitre.org/cve/cna.html>) (CNA), which means we can assign CVE
+A [Common Vulnerabilities and Exposures ID](https://www.cve.org/) (CVE ID) is a unique
+identifier assigned to publicly disclosed software vulnerabilities. GitLab is a
+[CVE Numbering Authority](https://www.cve.org/programorganization/cnas) (CNA), which means we can assign CVE
 identifiers to vulnerabilities in projects hosted on GitLab.com.
 
 For public projects, you can request a CVE identifier to keep users informed about security issues.
@@ -35,20 +35,26 @@ Prerequisites:
 - The Maintainer or Owner role for the project.
 - The project is hosted on GitLab.com.
 - The project is public.
-- The vulnerability's issue is [confidential](../project/issues/confidential_issues.md).
+
+The {{< ui text="CVE|Create CVE ID Request" >}} button is available only on incidents.
+For more information, see [issue 556835](https://gitlab.com/gitlab-org/gitlab/-/issues/556835).
 
 To submit a CVE ID request:
 
-1. Go to the vulnerability's issue and select **Create CVE ID Request**. The new issue page of
-   the [GitLab CVE project](https://gitlab.com/gitlab-org/cves) opens.
+1. Open a CVE ID request:
+   - For a [confidential](../project/issues/confidential_issues.md) incident, go to the incident and select {{< ui text="CVE|Create CVE ID Request" >}}.
+     CVE ID requests must be [turned on for the project](../project/settings/_index.md#turn-off-cve-identifier-request-in-issues).
+   - For an issue, go to the [new issue page](https://gitlab.com/gitlab-org/cves/-/issues/new?issuable_template=CVE%20Request)
+     of the GitLab CVE project. In the description, link to the vulnerability's issue.
 1. In the **Title** box, enter a brief description of the vulnerability.
-1. In the **Description** box, enter the following details:
+1. In the **Description** box, under **Publishing Schedule**, select when to publish the vulnerability's details.
+1. In the YAML block, replace the `TODO` values, including the following details:
 
    - A detailed description of the vulnerability
-   - The project's vendor and name
-   - Impacted versions
-   - Fixed versions
    - The vulnerability class (a [CWE](https://cwe.mitre.org/data/index.html) identifier)
+   - The project's vendor and name
+   - Affected versions
+   - Fixed versions
    - A [CVSS v3 vector](https://nvd.nist.gov/vuln-metrics/cvss/v3-calculator)
 
 GitLab updates your CVE ID request issue when:

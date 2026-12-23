@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Use Buildah in a rootless container with GitLab Runner Operator on OpenShift'
 ---
 
@@ -95,8 +95,11 @@ For these steps, you need to run the commands in a terminal connected to the Ope
    ```toml
    [[runners]]
      [runners.kubernetes]
-         service_account_overwrite_allowed = "buildah-*"
+         service_account_overwrite_allowed = "^buildah-sa$"
    ```
+
+   The value of `service_account_overwrite_allowed` is a regular expression that the
+   `KUBERNETES_SERVICE_ACCOUNT_OVERWRITE` variable, defined later, must match.
 
 1. Create a `ConfigMap` named `custom-config-toml` from the `custom-config.toml` file:
 

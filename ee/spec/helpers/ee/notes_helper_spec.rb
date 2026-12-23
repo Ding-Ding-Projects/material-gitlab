@@ -10,7 +10,7 @@ RSpec.describe NotesHelper, feature_category: :team_planning do
       it 'return vulnerability notes path for vulnerability' do
         @vulnerability = vulnerability
 
-        expect(notes_url).to eq("/#{@vulnerability.project.full_path}/-/security/vulnerabilities/#{@vulnerability.id}/notes")
+        expect(notes_url).to eq("/#{vulnerability.project.full_path}/-/security/vulnerabilities/#{vulnerability.id}/notes")
       end
     end
   end

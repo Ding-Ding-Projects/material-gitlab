@@ -1,10 +1,11 @@
 <script>
-import { GlEmptyState, GlLoadingIcon, GlSprintf, GlLink, GlTooltipDirective } from '@gitlab/ui';
+import { GlEmptyState, GlLoadingIcon, GlSprintf, GlLink } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapActions, mapState } from 'vuex';
 import { getTimeago } from '~/lib/utils/datetime_utility';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import { NAMESPACE_PROJECT } from '../constants';
 import { SORT_FIELD_SEVERITY } from '../store/constants';
@@ -27,10 +28,7 @@ export default {
     HelpIcon,
     DependencyExportDropdown,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
-  mixins: [glFeatureFlagsMixin()],
+  mixins: [glFeatureFlagsMixin(), glAbilitiesMixin()],
   inject: {
     hasDependencies: {},
     emptyStateSvgPath: {},
@@ -89,6 +87,7 @@ export default {
     if (
       isTrackedRefFilterEnabled({
         glFeatures: this.glFeatures,
+        glAbilities: this.glAbilities,
         projectFullPath: this.projectFullPath,
         defaultBranchContext: this.defaultBranchContext,
       })
@@ -118,13 +117,6 @@ export default {
       }
     },
   },
-  i18n: {
-    emptyStateTitle: __('View dependency details for your project'),
-    emptyStateDescription: __(
-      'The dependency list details information about the components used within your project.',
-    ),
-    emptyStateLinkText: __('More Information'),
-  },
 };
 </script>
 
@@ -133,15 +125,17 @@ export default {
 
   <gl-empty-state
     v-else-if="!hasDependencies"
-    :title="$options.i18n.emptyStateTitle"
+    :title="__('View dependency details for your project')"
     :svg-path="emptyStateSvgPath"
     :svg-height="null"
     data-testid="dependency-list-empty-state-description-content"
   >
     <template #description>
-      {{ $options.i18n.emptyStateDescription }}
+      {{
+        __('The dependency list details information about the components used within your project.')
+      }}
       <gl-link target="_blank" :href="documentationPath">
-        {{ $options.i18n.emptyStateLinkText }}
+        {{ __('More Information') }}
       </gl-link>
     </template>
   </gl-empty-state>

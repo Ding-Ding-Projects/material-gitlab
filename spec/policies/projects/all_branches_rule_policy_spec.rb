@@ -8,29 +8,20 @@ RSpec.describe Projects::AllBranchesRulePolicy, feature_category: :source_code_m
 
   let(:branch_rule) { Projects::AllBranchesRule.new(project) }
 
-  subject { described_class.new(user, branch_rule) }
+  subject(:policy) { described_class.new(user, branch_rule) }
+
+  it { is_expected.to delegate_to(ProjectPolicy) }
 
   context 'as a maintainer' do
     before_all do
       project.add_maintainer(user)
     end
 
-    it_behaves_like 'allows branch rule crud'
-  end
+    it { expect_allowed(:read_branch_rule) }
+    it { expect_disallowed(:create_branch_rule) }
+    it { expect_disallowed(:update_branch_rule) }
+    it { expect_disallowed(:delete_branch_rule) }
 
-  context 'as a developer' do
-    before_all do
-      project.add_developer(user)
-    end
-
-    it_behaves_like 'disallows branch rule crud'
-  end
-
-  context 'as a guest' do
-    before_all do
-      project.add_guest(user)
-    end
-
-    it_behaves_like 'disallows branch rule crud'
+    it_behaves_like 'allows squash option crud'
   end
 end

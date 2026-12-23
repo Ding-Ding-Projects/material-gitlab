@@ -1,3 +1,4 @@
+# @feature_category: web_chat
 mutation createAiDuoWorkflow(
   $projectId: ProjectID
   $namespaceId: NamespaceID
@@ -14,6 +15,7 @@ mutation createAiDuoWorkflow(
       projectId: $projectId
       namespaceId: $namespaceId
       environment: WEB
+      source: WEB_CHAT
       goal: $goal
       workflowDefinition: $workflowDefinition
       agentPrivileges: $agentPrivileges

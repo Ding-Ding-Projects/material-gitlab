@@ -14,10 +14,10 @@ export default {
   <div>
     <gl-card class="ci-card" header-class="gl-px-0 gl-pb-4" body-class="gl-pt-2 gl-pb-0 gl-px-0">
       <template v-if="glSlots().stages" #header>
-        <slot name="stages"></slot>
+        <slot name="stages" />
       </template>
 
-      <template v-if="glSlots().jobs" #default><slot name="jobs"></slot></template>
+      <template v-if="glSlots().jobs" #default><slot name="jobs" /></template>
     </gl-card>
   </div>
 </template>

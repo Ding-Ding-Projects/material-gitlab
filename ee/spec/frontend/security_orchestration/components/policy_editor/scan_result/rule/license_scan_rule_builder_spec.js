@@ -46,7 +46,7 @@ describe('LicenseScanRuleBuilder', () => {
     license_states: ['newly_detected', 'detected'],
   };
 
-  const factory = ({ stubs = {}, props = {}, provide = {} } = {}) => {
+  const factory = ({ props = {}, provide = {} } = {}) => {
     wrapper = shallowMountExtended(LicenseScanRuleBuilder, {
       propsData: {
         initRule: licenseScanBuildRule(),
@@ -62,7 +62,6 @@ describe('LicenseScanRuleBuilder', () => {
         GlSprintf,
         BranchSelection: true,
         StatusFilter,
-        ...stubs,
       },
     });
   };
@@ -208,15 +207,18 @@ describe('LicenseScanRuleBuilder', () => {
 
     const MAPPED_LICENSES = mapComponentLicenseFormatToYaml(LICENSES);
 
-    it('does not render deny allow list when removed', async () => {
-      factory();
+    describe('when the deny allow list is removed', () => {
+      beforeEach(async () => {
+        factory();
+        await findDenyAllowList().vm.$emit('remove');
+      });
 
-      await findDenyAllowList().vm.$emit('remove');
-
-      expect(findDenyAllowList().exists()).toBe(false);
-      expect(findScanFilterSelector().props('filters')).toEqual(
-        LICENCE_FILTERS.filter((f) => f.value !== OVERRIDES),
-      );
+      it('does not render deny allow list', () => {
+        expect(findDenyAllowList().exists()).toBe(false);
+        expect(findScanFilterSelector().props('filters')).toEqual(
+          LICENCE_FILTERS.filter((f) => f.value !== OVERRIDES),
+        );
+      });
     });
 
     it('renders allow deny list filter', () => {
@@ -297,39 +299,47 @@ describe('LicenseScanRuleBuilder', () => {
       ]);
     });
 
-    it('renders error state when types and licenses selected', () => {
-      factory({
-        props: {
-          initRule: {
-            ...licenseScanBuildRule(),
-            license_types: [],
+    describe('when types and licenses selected', () => {
+      beforeEach(() => {
+        factory({
+          props: {
+            initRule: {
+              ...licenseScanBuildRule(),
+              license_types: [],
+            },
           },
-        },
+        });
       });
 
-      expect(findAlert().text()).toBe(
-        'You can specify either a license state (allowlist or denylist) or a license type, not both.',
-      );
-      expect(findLicenseFilter().props('hasError')).toBe(true);
-      expect(findDenyAllowList().props('hasError')).toBe(true);
+      it('renders error state', () => {
+        expect(findAlert().text()).toBe(
+          'You can specify either a license state (allowlist or denylist) or a license type, not both.',
+        );
+        expect(findLicenseFilter().props('hasError')).toBe(true);
+        expect(findDenyAllowList().props('hasError')).toBe(true);
+      });
     });
 
-    it('does not show error when only licenses selected', () => {
-      const rule = { ...licenseScanBuildRule() };
-      delete rule.license_types;
+    describe('when only licenses selected', () => {
+      beforeEach(() => {
+        const rule = { ...licenseScanBuildRule() };
+        delete rule.license_types;
 
-      factory({
-        props: {
-          initRule: {
-            ...rule,
-            licenses: { [DENIED]: MAPPED_LICENSES },
+        factory({
+          props: {
+            initRule: {
+              ...rule,
+              licenses: { [DENIED]: MAPPED_LICENSES },
+            },
           },
-        },
+        });
       });
 
-      expect(findAlert().exists()).toBe(false);
-      expect(findLicenseFilter().exists()).toBe(false);
-      expect(findDenyAllowList().props('hasError')).toBe(false);
+      it('does not show error', () => {
+        expect(findAlert().exists()).toBe(false);
+        expect(findLicenseFilter().exists()).toBe(false);
+        expect(findDenyAllowList().props('hasError')).toBe(false);
+      });
     });
   });
 
@@ -348,19 +358,28 @@ describe('LicenseScanRuleBuilder', () => {
       });
     });
 
-    it('emits changed with the updated overrides when non-empty', async () => {
+    describe('when non-empty overrides are saved', () => {
       const newOverrides = [{ purl: 'pkg:npm/lodash', license: 'MIT', mode: 'patch' }];
-      await findLicenseOverridesList().vm.$emit('update', newOverrides);
 
-      const emitted = wrapper.emitted('changed');
-      expect(emitted[emitted.length - 1][0][LICENSE_OVERRIDES]).toEqual(newOverrides);
+      beforeEach(async () => {
+        await findLicenseOverridesList().vm.$emit('update', newOverrides);
+      });
+
+      it('emits changed with the updated overrides', () => {
+        const emitted = wrapper.emitted('changed');
+        expect(emitted[emitted.length - 1][0][LICENSE_OVERRIDES]).toEqual(newOverrides);
+      });
     });
 
-    it('removes the license_overrides key when an empty array is saved', async () => {
-      await findLicenseOverridesList().vm.$emit('update', []);
+    describe('when an empty array is saved', () => {
+      beforeEach(async () => {
+        await findLicenseOverridesList().vm.$emit('update', []);
+      });
 
-      const emitted = wrapper.emitted('changed');
-      expect(emitted[emitted.length - 1][0]).not.toHaveProperty(LICENSE_OVERRIDES);
+      it('removes the license_overrides key', () => {
+        const emitted = wrapper.emitted('changed');
+        expect(emitted[emitted.length - 1][0]).not.toHaveProperty(LICENSE_OVERRIDES);
+      });
     });
   });
 });

@@ -2,20 +2,20 @@
 
 require 'spec_helper'
 
-RSpec.describe Sidebars::Projects::Menus::ExternalWikiMenu do
+RSpec.describe Sidebars::Projects::Menus::ExternalWikiMenu, feature_category: :navigation do
   let(:project) { build_stubbed(:project) }
   let(:user) { project.first_owner }
   let(:context) { Sidebars::Projects::Context.new(current_user: user, container: project) }
 
-  subject { described_class.new(context) }
+  subject(:menu) { described_class.new(context) }
 
   it 'does not contain any sub menu' do
-    expect(subject.has_items?).to be false
+    expect(menu.has_items?).to be false
   end
 
   describe '#render?' do
     before do
-      expect(subject).to receive(:external_wiki).and_return(external_wiki).at_least(1)
+      expect(menu).to receive(:external_wiki).and_return(external_wiki).at_least(1)
     end
 
     context 'when active external issue tracker' do
@@ -23,7 +23,7 @@ RSpec.describe Sidebars::Projects::Menus::ExternalWikiMenu do
 
       context 'is present' do
         it 'returns true' do
-          expect(subject.render?).to be_truthy
+          expect(menu.render?).to be_truthy
         end
       end
 
@@ -31,9 +31,19 @@ RSpec.describe Sidebars::Projects::Menus::ExternalWikiMenu do
         let(:external_wiki) { nil }
 
         it 'returns false' do
-          expect(subject.render?).to be_falsey
+          expect(menu.render?).to be_falsey
         end
       end
+    end
+  end
+
+  describe '#serialize_as_menu_item_args' do
+    before do
+      allow(menu).to receive(:external_wiki).and_return(build(:external_wiki_integration, project: project))
+    end
+
+    it 'uses the external-link icon in the Feature Library' do
+      expect(menu.serialize_as_menu_item_args[:library_icon]).to eq('external-link')
     end
   end
 end

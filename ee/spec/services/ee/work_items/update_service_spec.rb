@@ -38,7 +38,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         }
       end
 
-      let(:service_execute) { subject }
+      let(:service_execute) { update_work_item }
 
       let(:supported_widgets) do
         [
@@ -70,23 +70,23 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
       context 'for the weight widget' do
         let(:widget_params) { { weight_widget: { weight: new_weight } } }
 
+        before_all do
+          work_item.update!(weight: 1)
+        end
+
         before do
           stub_licensed_features(epics: true, issue_weights: true)
-
-          work_item.update!(weight: 1)
         end
 
         context 'when weight is changed' do
           let(:new_weight) { nil }
 
-          it "triggers 'issuableWeightUpdated' for issuable weight update subscription" do
+          it "triggers 'issuableWeightUpdated' and workItemUpdated subscriptions", :aggregate_failures do
+            allow(GraphqlTriggers).to receive(:work_item_updated).and_call_original
+            expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item, any_args).once.and_call_original
             expect(GraphqlTriggers).to receive(:issuable_weight_updated).with(work_item).and_call_original
 
-            subject
-          end
-
-          it_behaves_like 'update service that triggers GraphQL work_item_updated subscription' do
-            subject(:execute_service) { update_work_item }
+            update_work_item
           end
         end
 
@@ -96,7 +96,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           it "does not trigger 'issuableWeightUpdated' for issuable weight update subscription" do
             expect(GraphqlTriggers).not_to receive(:issuable_weight_updated)
 
-            subject
+            update_work_item
           end
         end
 
@@ -106,7 +106,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           it "does not trigger 'issuableWeightUpdated' for issuable weight update subscription" do
             expect(GraphqlTriggers).not_to receive(:issuable_weight_updated)
 
-            subject
+            update_work_item
           end
         end
       end
@@ -117,10 +117,12 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
 
         let(:widget_params) { { iteration_widget: { iteration: new_iteration } } }
 
+        before_all do
+          work_item.update!(iteration: nil)
+        end
+
         before do
           stub_licensed_features(epics: true, iterations: true)
-
-          work_item.update!(iteration: nil)
         end
 
         context 'when iteration is changed' do
@@ -129,7 +131,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           it "triggers 'issuableIterationUpdated' for issuable iteration update subscription" do
             expect(GraphqlTriggers).to receive(:issuable_iteration_updated).with(work_item).and_call_original
 
-            subject
+            update_work_item
           end
         end
 
@@ -139,7 +141,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           it "does not trigger 'issuableIterationUpdated' for issuable iteration update subscription" do
             expect(GraphqlTriggers).not_to receive(:issuable_iteration_updated)
 
-            subject
+            update_work_item
           end
         end
 
@@ -149,7 +151,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           it "does not trigger 'issuableIterationUpdated' for issuable iteration update subscription" do
             expect(GraphqlTriggers).not_to receive(:issuable_iteration_updated)
 
-            subject
+            update_work_item
           end
         end
       end
@@ -157,10 +159,12 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
       context 'for the health_status widget' do
         let(:widget_params) { { health_status_widget: { health_status: new_health_status } } }
 
+        before_all do
+          work_item.update!(health_status: :needs_attention)
+        end
+
         before do
           stub_licensed_features(epics: true, issuable_health_status: true)
-
-          work_item.update!(health_status: :needs_attention)
         end
 
         context 'when health_status is changed' do
@@ -169,7 +173,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           it "triggers 'issuableHealthStatusUpdated' subscription" do
             expect(GraphqlTriggers).to receive(:issuable_health_status_updated).with(work_item).and_call_original
 
-            subject
+            update_work_item
           end
         end
 
@@ -179,7 +183,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           it "does not trigger 'issuableHealthStatusUpdated' subscription" do
             expect(GraphqlTriggers).not_to receive(:issuable_health_status_updated)
 
-            subject
+            update_work_item
           end
         end
 
@@ -189,7 +193,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           it "does not trigger 'issuableHealthStatusUpdated' subscription" do
             expect(GraphqlTriggers).not_to receive(:issuable_health_status_updated)
 
-            subject
+            update_work_item
           end
         end
       end
@@ -210,19 +214,17 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           context 'when color changes' do
             let(:widget_params) { { color_widget: { color: new_color } } }
 
-            it 'updates existing color' do
-              expect { subject }.not_to change { WorkItems::Color.count }
-
-              expect(work_item.color.color.to_s).to eq(new_color)
-              expect(work_item.color.issue_id).to eq(work_item.id)
-            end
-
-            it 'creates system notes' do
+            it 'updates existing color and creates system notes', :aggregate_failures do
               expect(SystemNoteService).to receive(:change_color_note)
                .with(work_item, current_user, existing_color.color.to_s)
                .and_call_original
 
-              expect { subject }.to change { Note.count }.by(1)
+              expect { update_work_item }
+                .to not_change { WorkItems::Color.count }
+                .and change { Note.count }.by(1)
+
+              expect(work_item.color.color.to_s).to eq(new_color)
+              expect(work_item.color.issue_id).to eq(work_item.id)
               expect(work_item.notes.last.note).to eq(
                 "changed color from `#{existing_color.color}` **Custom** to `#{new_color}` **Dark red**"
               )
@@ -233,7 +235,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
             let(:widget_params) { {} }
 
             it 'does not update color' do
-              expect { subject }.to not_change { WorkItems::Color.count }.and not_change { Note.count }
+              expect { update_work_item }.to not_change { WorkItems::Color.count }.and not_change { Note.count }
               expect(work_item.color.color.to_s).to eq(existing_color.color.to_s)
             end
           end
@@ -242,7 +244,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
             let(:widget_params) { { color_widget: { color: existing_color.color.to_s } } }
 
             it 'does not update color' do
-              expect { subject }.to not_change { WorkItems::Color.count }.and not_change { Note.count }
+              expect { update_work_item }.to not_change { WorkItems::Color.count }.and not_change { Note.count }
             end
           end
 
@@ -255,16 +257,15 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
               end
             end
 
-            it 'removes color' do
-              expect { subject }.to change { work_item.reload.color }.from(existing_color).to(nil)
-            end
-
-            it 'creates system notes' do
+            it 'removes color and creates system notes', :aggregate_failures do
               expect(SystemNoteService).to receive(:change_color_note)
                 .with(work_item, current_user, nil)
                 .and_call_original
 
-              expect { subject }.to change { Note.count }.by(1)
+              expect { update_work_item }
+                .to change { work_item.reload.color }.from(existing_color).to(nil)
+                .and change { Note.count }.by(1)
+
               expect(Note.last.note).to eq("removed color `#{existing_color.color}` **Custom**")
             end
           end
@@ -273,19 +274,17 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         context 'when work item has no color' do
           let(:widget_params) { { color_widget: { color: new_color } } }
 
-          it 'creates a new color record' do
-            expect { subject }.to change { WorkItems::Color.count }.by(1)
-
-            expect(work_item.color.color.to_s).to eq(new_color)
-            expect(work_item.color.issue_id).to eq(work_item.id)
-          end
-
-          it 'creates system notes' do
+          it 'creates a new color record and system notes', :aggregate_failures do
             expect(SystemNoteService).to receive(:change_color_note)
               .with(work_item, current_user, nil)
               .and_call_original
 
-            expect { subject }.to change { Note.count }.by(1)
+            expect { update_work_item }
+              .to change { WorkItems::Color.count }.by(1)
+              .and change { Note.count }.by(1)
+
+            expect(work_item.color.color.to_s).to eq(new_color)
+            expect(work_item.color.issue_id).to eq(work_item.id)
             expect(work_item.notes.last.note).to eq("set color to `#{new_color}` **Dark red**")
           end
         end
@@ -344,7 +343,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
                 .with(WorkItem.id_in(work_item))
                 .and_call_original
 
-              expect { subject }
+              expect { update_work_item }
                 .to change { work_item.reload.dates_source.start_date }.from(from_start_date).to(to_start_date)
                 .and change { work_item.start_date }.from(from_start_date).to(to_start_date)
                 .and change { work_item.synced_epic.reload.start_date }.from(from_start_date).to(to_start_date)
@@ -367,7 +366,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
             expect(WorkItems::Widgets::RolledupDatesService::HierarchiesUpdateService)
               .not_to receive(:new)
 
-            expect { subject }.not_to change { WorkItems::DatesSource.count }
+            expect { update_work_item }.not_to change { WorkItems::DatesSource.count }
           end
         end
       end
@@ -383,7 +382,12 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         context "with status widget params" do
           let(:widget_params) { { status_widget: { status: status } } }
 
-          it 'creates a new current status record' do
+          it 'creates a new current status record and reports status_widget to the trigger',
+            :aggregate_failures do
+            expect(GraphqlTriggers).to receive(:work_item_updated).with(
+              work_item, updated_changes: include('status_widget')
+            ).and_call_original
+
             expect { update_work_item }.to change { WorkItems::Statuses::CurrentStatus.count }.by(1)
           end
 
@@ -405,6 +409,100 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
 
           it 'creates a new current status record' do
             expect { update_work_item }.not_to change { WorkItems::Statuses::CurrentStatus.count }
+          end
+        end
+
+        context 'with a status name' do
+          let(:name) { 'In progress' }
+          let(:widget_params) { { status_widget: { name: name } } }
+
+          shared_examples 'rejects the state and status change' do
+            it 'returns an error and changes neither the state nor the status' do
+              expect { update_work_item }.to not_change { work_item.reload.state }
+                .and not_change { WorkItems::Statuses::CurrentStatus.count }
+
+              expect(update_work_item[:status]).to eq(:error)
+              expect(update_work_item[:message])
+                .to eq('State event and status widget cannot be changed at the same time')
+            end
+          end
+
+          it 'sets the status without a state event' do
+            expect(update_work_item[:status]).to eq(:success)
+            expect(work_item.reload.current_status.status.name).to eq(name)
+          end
+
+          context 'when state_event closes the work item with an open-category name' do
+            let(:params) { { state_event: 'close' } }
+
+            it_behaves_like 'rejects the state and status change'
+          end
+
+          context 'when state_event reopens the work item with a closed-category name' do
+            let(:name) { 'Done' }
+            let(:params) { { state_event: 'reopen' } }
+
+            before do
+              work_item.close!
+            end
+
+            it_behaves_like 'rejects the state and status change'
+          end
+
+          context 'when state_event is nil' do
+            let(:params) { { state_event: nil } }
+
+            it_behaves_like 'rejects the state and status change'
+          end
+
+          context 'when the name is blank' do
+            let(:params) { { state_event: 'close' } }
+
+            where(:name) { ['', '   ', nil] }
+
+            with_them do
+              it 'applies the state event' do
+                expect(update_work_item[:status]).to eq(:success)
+                expect(work_item.reload).to be_closed
+              end
+            end
+          end
+        end
+
+        context 'for a masked epic in a custom-lifecycle namespace' do
+          let_it_be_with_refind(:work_item) { create(:work_item, :epic, namespace: group) }
+          let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+          let_it_be(:issue_lifecycle) { create(:work_item_custom_lifecycle, namespace: group) }
+
+          let(:status) { issue_lifecycle.default_closed_status }
+          let(:widget_params) { { status_widget: { status: status } } }
+
+          let(:service) do
+            described_class.new(
+              container: group,
+              current_user: current_user,
+              params: params,
+              widget_params: widget_params
+            )
+          end
+
+          before do
+            stub_licensed_features(work_item_status: true, epics: true)
+
+            create(:work_item_type_custom_lifecycle,
+              work_item_type: issue_type,
+              namespace: group,
+              lifecycle: issue_lifecycle)
+          end
+
+          it 'persists the connection and saves the custom status without validation errors',
+            :aggregate_failures do
+            expect { update_work_item }
+              .to change { ::WorkItems::TypeCustomLifecycle.with_namespace_id(group.id).count }.by(1)
+              .and change { WorkItems::Statuses::CurrentStatus.count }.by(1)
+
+            expect(update_work_item[:status]).not_to eq(:error)
+            expect(work_item.reload.current_status.status).to eq(status)
           end
         end
       end
@@ -447,10 +545,6 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         }
       end
 
-      before_all do
-        group.add_developer(developer)
-      end
-
       before do
         stub_licensed_features(epics: true, subepics: true, epic_colors: true)
       end
@@ -477,7 +571,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           end
 
           it 'creates description version on epic work item only' do
-            subject
+            execute
 
             expect(work_item.reload.own_description_versions.count).to eq(2)
             expect(work_item.sync_object.reload.own_description_versions.count).to eq(0)
@@ -529,7 +623,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           )
         end
 
-        before do
+        before_all do
           epic.labels << label1
           epic.work_item.labels << label2
         end
@@ -690,7 +784,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         end
 
         context 'when handling changes with todos' do
-          let_it_be(:todo) { create(:todo, target: epic, user: current_user) }
+          let_it_be(:todo) { create(:todo, target: epic, user: current_user, project: nil, group: group) }
 
           let(:widget_params) do
             {
@@ -768,7 +862,15 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
       context 'with system-defined lifecycle' do
         let_it_be(:lifecycle) { build(:work_item_system_defined_lifecycle) }
 
-        it 'updates the work item type and preserves the status' do
+        before do
+          stub_licensed_features(epics: true, work_item_status: true)
+        end
+
+        it 'updates the work item type, preserves the status, and triggers GraphQL work_item_updated subscription',
+          :aggregate_failures do
+          allow(GraphqlTriggers).to receive(:work_item_updated).and_call_original
+          expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item, any_args).once.and_call_original
+
           expect { update_work_item }
             .to change { work_item.reload.work_item_type }
             .from(issue_work_item_type).to(task_work_item_type)
@@ -776,8 +878,18 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           expect(work_item.reload.status_with_fallback).to eq(lifecycle.default_open_status)
         end
 
-        it_behaves_like 'update service that triggers GraphQL work_item_updated subscription' do
-          subject(:execute_service) { update_work_item }
+        context 'when the work item has a stored status' do
+          let(:in_progress) { build(:work_item_system_defined_status, :in_progress) }
+
+          before do
+            create(:work_item_current_status, work_item: work_item, system_defined_status_id: in_progress.id)
+          end
+
+          it 'keeps the status because the new type has a status lifecycle' do
+            update_work_item
+
+            expect(work_item.reload.status_with_fallback).to eq(in_progress)
+          end
         end
       end
 
@@ -821,17 +933,13 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           context 'when assigning a non-converted custom type' do
             let(:params) { { work_item_type: custom_type } }
 
-            it 'assigns the custom work item type to the work item' do
-              expect { update_work_item }
-                .to change { work_item.reload.work_item_type }.from(issue_work_item_type).to(custom_type)
-            end
-
-            it 'creates a system note about the type change' do
+            it 'assigns the custom work item type and creates a system note', :aggregate_failures do
               expect(SystemNoteService).to receive(:change_issue_type)
                 .with(work_item, current_user)
                 .and_call_original
 
-              update_work_item
+              expect { update_work_item }
+                .to change { work_item.reload.work_item_type }.from(issue_work_item_type).to(custom_type)
             end
           end
 
@@ -877,14 +985,10 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         context 'when work_item_type matches the current type' do
           let(:params) { { work_item_type: issue_work_item_type } }
 
-          it 'does not change the work item type' do
-            expect { update_work_item }.not_to change { work_item.reload.work_item_type_id }
-          end
-
-          it 'does not create a type change system note' do
+          it 'does not change the work item type or create a system note', :aggregate_failures do
             expect(SystemNoteService).not_to receive(:change_issue_type)
 
-            update_work_item
+            expect { update_work_item }.not_to change { work_item.reload.work_item_type_id }
           end
         end
       end
@@ -909,16 +1013,16 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
             )
           end
 
-          it 'updates the work item type and preserves the status' do
+          it 'updates the work item type, preserves the status, and triggers GraphQL work_item_updated subscription',
+            :aggregate_failures do
+            allow(GraphqlTriggers).to receive(:work_item_updated).and_call_original
+            expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item, any_args).once.and_call_original
+
             expect { update_work_item }
               .to change { work_item.reload.work_item_type }
               .from(issue_work_item_type).to(task_work_item_type)
 
             expect(work_item.reload.status_with_fallback).to eq(lifecycle.default_open_status)
-          end
-
-          it_behaves_like 'update service that triggers GraphQL work_item_updated subscription' do
-            subject(:execute_service) { update_work_item }
           end
         end
 
@@ -937,16 +1041,16 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
             )
           end
 
-          it 'updates the work item type and sets the default status' do
+          it 'updates the work item type, sets the default status, and triggers GraphQL work_item_updated subscription',
+            :aggregate_failures do
+            allow(GraphqlTriggers).to receive(:work_item_updated).and_call_original
+            expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item, any_args).once.and_call_original
+
             expect { update_work_item }
               .to change { work_item.reload.work_item_type }
               .from(issue_work_item_type).to(task_work_item_type)
               .and change { work_item.status_with_fallback }
               .from(lifecycle.default_open_status).to(lifecycle_2.default_open_status)
-          end
-
-          it_behaves_like 'update service that triggers GraphQL work_item_updated subscription' do
-            subject(:execute_service) { update_work_item }
           end
 
           context 'with status mapping between issue default open and a previous task status' do
@@ -1001,7 +1105,11 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
 
           let(:params) { { issue_type: 'incident' } }
 
-          it 'updates the work item type but without any status' do
+          it 'updates the work item type without status, and triggers GraphQL work_item_updated subscription',
+            :aggregate_failures do
+            allow(GraphqlTriggers).to receive(:work_item_updated).and_call_original
+            expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item, any_args).once.and_call_original
+
             expect { update_work_item }
               .to change { work_item.reload.work_item_type }
               .from(issue_work_item_type).to(incident_work_item_type)
@@ -1009,8 +1117,16 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
               .from(lifecycle.default_open_status).to(nil)
           end
 
-          it_behaves_like 'update service that triggers GraphQL work_item_updated subscription' do
-            subject(:execute_service) { update_work_item }
+          context 'when the work item has a stored status' do
+            before do
+              create(:work_item_current_status, work_item: work_item, custom_status: lifecycle.default_open_status)
+            end
+
+            it 'removes the status' do
+              update_work_item
+
+              expect(work_item.reload.current_status).to be_nil
+            end
           end
         end
       end

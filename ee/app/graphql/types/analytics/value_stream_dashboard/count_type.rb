@@ -8,6 +8,8 @@ module Types
         graphql_name 'ValueStreamDashboardCount'
         description 'Represents a recorded measurement (object count) for the requested group'
 
+        authorize_granular_token parent_authorizes: :read_cycle_analytics
+
         field :recorded_at, Types::TimeType, null: true,
           description: 'Time the measurement was taken.'
 

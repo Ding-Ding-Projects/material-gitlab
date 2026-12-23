@@ -3,7 +3,7 @@
 namespace :gitlab do
   namespace :workhorse do
     desc "GitLab | Workhorse | Install or upgrade gitlab-workhorse"
-    task :install, [:dir, :repo] => :gitlab_environment do |t, args|
+    task :install, [:dir, :repo] => :gitlab_environment do |_t, args|
       warn_user_is_not_gitlab
 
       unless args.dir.present?

@@ -17,7 +17,12 @@ RSpec.describe DependencyManagement::SecurityUpdate::CreateMergeRequestWorker,
   let_it_be(:build) { create(:ci_build, :success, pipeline: pipeline) }
 
   let(:event) do
-    Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: 'success' })
+    Ci::PipelineFinishedEvent.new(data: {
+      pipeline_id: pipeline.id,
+      status: 'success',
+      source: 'dependency_management_security_update',
+      partition_id: pipeline.partition_id
+    })
   end
 
   let(:vulnerability_id) { vulnerability.id.to_s }
@@ -51,6 +56,15 @@ RSpec.describe DependencyManagement::SecurityUpdate::CreateMergeRequestWorker,
           expect(service).to receive(:execute)
             .and_return(ServiceResponse.success(payload: { merge_request: build_stubbed(:merge_request) }))
         end
+
+        handle_event
+      end
+
+      it 'leaves the claim to the service' do
+        allow(DependencyManagement::SecurityUpdate::CreateMergeRequestService).to receive(:new)
+          .and_return(instance_double(DependencyManagement::SecurityUpdate::CreateMergeRequestService,
+            execute: ServiceResponse.success(payload: { merge_request: build_stubbed(:merge_request) })))
+        expect(DependencyManagement::SecurityUpdate::BatchCreateMergeRequestService).not_to receive(:release_claim)
 
         handle_event
       end
@@ -95,7 +109,14 @@ RSpec.describe DependencyManagement::SecurityUpdate::CreateMergeRequestWorker,
     end
 
     context 'when the pipeline does not exist' do
-      let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: non_existing_record_id, status: 'success' }) }
+      let(:event) do
+        Ci::PipelineFinishedEvent.new(data: {
+          pipeline_id: non_existing_record_id,
+          status: 'success',
+          source: 'dependency_management_security_update',
+          partition_id: pipeline.partition_id
+        })
+      end
 
       it 'does not call the service' do
         expect(DependencyManagement::SecurityUpdate::CreateMergeRequestService).not_to receive(:new)
@@ -128,6 +149,13 @@ RSpec.describe DependencyManagement::SecurityUpdate::CreateMergeRequestWorker,
 
         handle_event
       end
+
+      it 'releases the claim of a batch workload' do
+        expect(DependencyManagement::SecurityUpdate::BatchCreateMergeRequestService)
+          .to receive(:release_claim).with(pipeline, reason: :artifact_missing)
+
+        handle_event
+      end
     end
 
     context 'when the vulnerability_id variable is missing' do
@@ -137,6 +165,199 @@ RSpec.describe DependencyManagement::SecurityUpdate::CreateMergeRequestWorker,
         expect(DependencyManagement::SecurityUpdate::CreateMergeRequestService).not_to receive(:new)
 
         handle_event
+      end
+    end
+
+    context 'with a batch workload' do
+      let(:batch_service) { DependencyManagement::SecurityUpdate::BatchCreateMergeRequestService }
+      let(:result) { ServiceResponse.success(payload: { merge_request: build_stubbed(:merge_request) }) }
+      let(:raw_pairs) { [{ occurrence_id: non_existing_record_id, vulnerability_id: vulnerability.id }].to_json }
+
+      before do
+        allow(build).to receive(:variables).and_return(
+          Gitlab::Ci::Variables::Collection.new([{ key: 'DEPENDENCY_MANAGEMENT_REMEDIATIONS', value: raw_pairs }])
+        )
+        allow(Gitlab::AppLogger).to receive(:info)
+        allow(Gitlab::AppLogger).to receive(:error)
+      end
+
+      it 'hands the pairs to the batch service, and does not call the single-dependency service', :aggregate_failures do
+        expect(batch_service).to receive(:new)
+          .with(project: project, pipeline: pipeline, raw_remediations: raw_pairs)
+          .and_return(instance_double(batch_service, execute: result))
+        expect(DependencyManagement::SecurityUpdate::CreateMergeRequestService).not_to receive(:new)
+
+        handle_event
+      end
+
+      it 'does not back off the batch' do
+        allow(batch_service).to receive(:new).and_return(instance_double(batch_service, execute: result))
+        expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).not_to receive(:back_off)
+
+        handle_event
+      end
+
+      it 'looks up the workload job once' do
+        allow(batch_service).to receive(:new).and_return(instance_double(batch_service, execute: result))
+
+        handle_event
+
+        expect(pipeline).to have_received(:find_job_with_archive_artifacts).once
+      end
+
+      it 'logs a successful result at info level, with no error message', :aggregate_failures do
+        allow(batch_service).to receive(:new).and_return(instance_double(batch_service, execute: result))
+
+        handle_event
+
+        expect(Gitlab::AppLogger).to have_received(:info).with(hash_including(
+          'message' => 'DependencyManagement: batch merge request result',
+          'result_status' => :success,
+          'merge_request_id' => result.payload[:merge_request].id
+        ))
+        expect(Gitlab::AppLogger).not_to have_received(:info).with(hash_including('error_message'))
+      end
+
+      it 'says in the log when the batch was skipped' do
+        allow(batch_service).to receive(:new)
+          .and_return(instance_double(batch_service, execute: ServiceResponse.success(payload: { skipped: true })))
+
+        handle_event
+
+        expect(Gitlab::AppLogger).to have_received(:info).with(hash_including(
+          'message' => 'DependencyManagement: batch merge request result', 'skipped' => true
+        ))
+      end
+
+      it 'logs a failed result at error level' do
+        allow(batch_service).to receive(:new)
+          .and_return(instance_double(batch_service, execute: ServiceResponse.error(message: 'none')))
+
+        handle_event
+
+        expect(Gitlab::AppLogger).to have_received(:error).with(hash_including(
+          'message' => 'DependencyManagement: batch merge request result',
+          'result_status' => :error,
+          'error_message' => 'none'
+        ))
+      end
+
+      context 'when it names no pairs' do
+        let(:raw_pairs) { '[]' }
+
+        it 'still hands it to the batch service, which releases the claim' do
+          expect(batch_service).to receive(:new).with(hash_including(raw_remediations: '[]'))
+            .and_return(instance_double(batch_service, execute: ServiceResponse.error(message: 'none')))
+          expect(DependencyManagement::SecurityUpdate::CreateMergeRequestService).not_to receive(:new)
+
+          handle_event
+        end
+      end
+    end
+
+    context 'when a workload pipeline did not succeed' do
+      let(:source_ref) { DependencyManagement::SecurityUpdate::BatchRequest.source_ref_for('bundler', 'Gemfile.lock') }
+      let(:variables) do
+        [
+          { key: 'DEPENDENCY_MANAGEMENT_REMEDIATIONS', value: '[]' },
+          { key: 'DEPENDENCY_MANAGEMENT_SOURCE_REF', value: source_ref }
+        ]
+      end
+
+      let(:pipeline) { create(:ci_pipeline, :failed, project: project, source: :dependency_management_security_update) }
+
+      before do
+        create(:ci_build, :failed, pipeline: pipeline, name: 'workload')
+        allow_next_found_instance_of(Ci::Build) do |job|
+          allow(job).to receive(:variables).and_return(Gitlab::Ci::Variables::Collection.new(variables))
+        end
+        allow(Gitlab::AppLogger).to receive(:info)
+        allow(DependencyManagement::SecurityUpdate::WorkloadInFlight).to receive(:source_refs).and_return([source_ref])
+      end
+
+      it 'releases the claim of a batch workload and logs it', :aggregate_failures do
+        expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).to receive(:release).with(project, source_ref)
+        expect(DependencyManagement::SecurityUpdate::BatchCreateMergeRequestService).not_to receive(:new)
+
+        handle_event
+
+        expect(Gitlab::AppLogger).to have_received(:info).with(hash_including(
+          Labkit::Fields::CLASS_NAME => 'DependencyManagement::SecurityUpdate::BatchCreateMergeRequestService',
+          message: 'DependencyManagement: released the claim of a batch workload the service did not process',
+          pipeline_status: 'failed',
+          claim_release_reason: :pipeline_unsuccessful
+        ))
+      end
+
+      it 'backs off the batch' do
+        expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).to receive(:back_off).with(project, source_ref)
+
+        handle_event
+      end
+
+      context 'when the project holds no claim' do
+        before do
+          allow(DependencyManagement::SecurityUpdate::WorkloadInFlight).to receive(:source_refs).and_return([])
+        end
+
+        it 'reads no job and releases nothing', :aggregate_failures do
+          expect(pipeline).not_to receive(:builds)
+          expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).not_to receive(:release)
+
+          handle_event
+        end
+      end
+
+      context 'when the pipeline was canceled' do
+        let(:pipeline) do
+          create(:ci_pipeline, :canceled, project: project, source: :dependency_management_security_update)
+        end
+
+        it 'releases the claim and backs off the batch', :aggregate_failures do
+          expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).to receive(:release).with(project, source_ref)
+          expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).to receive(:back_off).with(project, source_ref)
+
+          handle_event
+        end
+      end
+
+      context 'when the pipeline was skipped' do
+        let(:pipeline) do
+          create(:ci_pipeline, :skipped, project: project, source: :dependency_management_security_update)
+        end
+
+        it 'releases the claim without backing off the batch', :aggregate_failures do
+          expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).to receive(:release).with(project, source_ref)
+          expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).not_to receive(:back_off)
+
+          handle_event
+        end
+      end
+
+      context 'when it is a single-dependency workload' do
+        let(:variables) do
+          [
+            { key: 'DEPENDENCY_MANAGEMENT_VULNERABILITY_ID', value: vulnerability.id.to_s },
+            { key: 'DEPENDENCY_MANAGEMENT_SOURCE_REF', value: 'dependency-management/bundler/rack' }
+          ]
+        end
+
+        it 'neither releases nor backs off anything', :aggregate_failures do
+          expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).not_to receive(:release)
+          expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).not_to receive(:back_off)
+
+          handle_event
+        end
+      end
+
+      context 'when the source ref is not a batch branch' do
+        let(:source_ref) { 'main' }
+
+        it 'releases nothing' do
+          expect(DependencyManagement::SecurityUpdate::WorkloadInFlight).not_to receive(:release)
+
+          handle_event
+        end
       end
     end
 
@@ -162,6 +383,13 @@ RSpec.describe DependencyManagement::SecurityUpdate::CreateMergeRequestWorker,
 
         handle_event
       end
+
+      it 'releases the claim of a batch workload' do
+        expect(DependencyManagement::SecurityUpdate::BatchCreateMergeRequestService)
+          .to receive(:release_claim).with(pipeline, reason: :unlicensed)
+
+        handle_event
+      end
     end
 
     context 'when the service returns an error' do
@@ -184,56 +412,28 @@ RSpec.describe DependencyManagement::SecurityUpdate::CreateMergeRequestWorker,
   end
 
   describe 'subscriptions' do
-    context 'when the event carries the pipeline source' do
-      context 'when source is dependency_management_security_update' do
-        it_behaves_like 'subscribes to event' do
-          let(:event) do
-            Ci::PipelineFinishedEvent.new(data: {
-              pipeline_id: pipeline.id, status: 'success', source: 'dependency_management_security_update'
-            })
-          end
-        end
-      end
-
-      context 'when source is not dependency_management_security_update' do
-        it_behaves_like 'ignores the published event' do
-          let(:event) do
-            Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: 'success', source: 'push' })
-          end
+    context 'when source is dependency_management_security_update' do
+      it_behaves_like 'subscribes to event' do
+        let(:event) do
+          Ci::PipelineFinishedEvent.new(data: {
+            pipeline_id: pipeline.id,
+            status: 'success',
+            source: 'dependency_management_security_update',
+            partition_id: pipeline.partition_id
+          })
         end
       end
     end
 
-    context 'when the event does not carry the pipeline source' do
-      context 'when pipeline is a dependency_management_security_update' do
-        it_behaves_like 'subscribes to event' do
-          let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: 'success' }) }
-        end
-      end
-
-      context 'when pipeline is not a dependency_management_security_update' do
-        let_it_be(:other_pipeline) { create(:ci_pipeline, :success, project: project, source: :push) }
-
-        it_behaves_like 'ignores the published event' do
-          let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: other_pipeline.id, status: 'success' }) }
-        end
-      end
-
-      context 'when the event carries a partition_id' do
-        it_behaves_like 'subscribes to event' do
-          let(:event) do
-            Ci::PipelineFinishedEvent.new(data: {
-              pipeline_id: pipeline.id, status: 'success', partition_id: pipeline.partition_id
-            })
-          end
-        end
-
-        it_behaves_like 'ignores the published event' do
-          let(:event) do
-            Ci::PipelineFinishedEvent.new(data: {
-              pipeline_id: pipeline.id, status: 'success', partition_id: pipeline.partition_id + 1
-            })
-          end
+    context 'when source is not dependency_management_security_update' do
+      it_behaves_like 'ignores the published event' do
+        let(:event) do
+          Ci::PipelineFinishedEvent.new(data: {
+            pipeline_id: pipeline.id,
+            status: 'success',
+            source: 'push',
+            partition_id: pipeline.partition_id
+          })
         end
       end
     end

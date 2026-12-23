@@ -42,6 +42,19 @@ RSpec.describe Resolvers::Sbom::DependencyAggregationResolver, feature_category:
     end
   end
 
+  context 'when malware is combined with a non-default tracked ref' do
+    let_it_be(:non_default_tracked_ref) { create(:security_project_tracked_context, project: project_1) }
+
+    let(:args) { { malware: true, tracked_ref_ids: [non_default_tracked_ref.to_global_id] } }
+
+    it 'returns a GraphQL ArgumentError' do
+      expect_graphql_error_to_be_created(
+        ::Gitlab::Graphql::Errors::ArgumentError,
+        'The malware filter cannot be combined with non-default tracked refs.'
+      ) { sync_resolve }
+    end
+  end
+
   context 'when project_ids is given' do
     let(:args) { { project_ids: [project_1.to_gid] } }
 

@@ -128,10 +128,8 @@ RSpec.describe 'Update instance Amazon S3 configuration', feature_category: :aud
             allow(mutation).to receive(:authorized_find!).with(id: config_gid).and_return(config)
           end
 
-          allow(config).to receive(:update).and_return(false)
-
           errors = ActiveModel::Errors.new(config).tap { |e| e.add(:base, 'error message') }
-          allow(config).to receive(:errors).and_return(errors)
+          allow(config).to receive_messages(update: false, errors: errors)
         end
 
         it 'does not update the configuration and returns the error' do

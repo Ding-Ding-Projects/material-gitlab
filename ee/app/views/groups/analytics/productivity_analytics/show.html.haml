@@ -1,9 +1,9 @@
-- page_title _('Productivity Analytics')
+- page_title _('Productivity analytics')
 - data_attributes = @request_params.valid? ? @request_params.to_data_attributes : @request_params.to_default_data_attributes
-- filtered_search_class = "gl-bg-transparent"
+- filtered_search_class = "gl-bg-transparent gl-pt-0"
 
 #js-productivity-analytics{ data: data_attributes.merge(hide_group_drop_down: 'true') }
-  = render ::Layouts::PageHeadingComponent.new(_('Productivity Analytics'))
+  = render ::Layouts::PageHeadingComponent.new(_('Productivity analytics'))
   %div{ class: "row-content-block second-block gl-flex gl-flex-col @lg/panel:gl-flex-row gl-mt-5 gl-py-3 gl-px-5" }
     .js-group-project-select-container
     .js-search-bar.filter-container.hide.gl-mr-0{ class: "gl-w-100 @lg/panel:gl-mr-5 @lg/panel:gl-w-1/2" }

@@ -7,6 +7,8 @@ const packageDuplicateSettings = {
   nugetDuplicateExceptionRegex: '',
   terraformModuleDuplicatesAllowed: true,
   terraformModuleDuplicateExceptionRegex: '',
+  rubygemsDuplicatesAllowed: false,
+  rubygemsDuplicateExceptionRegex: '',
 };
 
 export const packageForwardingSettings = {

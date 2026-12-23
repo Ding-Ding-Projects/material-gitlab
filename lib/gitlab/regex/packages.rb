@@ -12,8 +12,43 @@ module Gitlab
 
       # see https://github.com/apache/maven/blob/c1dfb947b509e195c75d4275a113598cf3063c3e/maven-artifact/src/main/java/org/apache/maven/artifact/Artifact.java#L46
       MAVEN_SNAPSHOT_DYNAMIC_PARTS = /\A.{0,1000}(-\d{8}\.\d{6}-\d+).{0,1000}\z/
+      # The capture group of MAVEN_SNAPSHOT_DYNAMIC_PARTS, as a PostgreSQL regular expression
+      MAVEN_SNAPSHOT_BUILD_SQL_REGEX = '-\d{8}\.\d{6}-\d+'
 
       API_PATH_REGEX = %r{^/api/v\d+/(projects/[^/]+/|groups?/[^/]+/-/)?packages/[A-Za-z]+}
+      # Also matches the package list, detail, delete, pipelines and package_files routes,
+      # which API_PATH_REGEX misses. Used behind the packages_api_throttle_extended_paths flag.
+      API_PATH_EXTENDED_REGEX = %r{\A/api/v\d+/(projects/[^/]+/|groups?/[^/]+/-/)?packages(?:/|\.json\z|\z)}
+
+      # @note Scope and name rules come from the Swift registry specification, sections 3.6.1 and 3.6.2.
+      # @see https://github.com/swiftlang/swift-package-manager/blob/main/Documentation/PackageRegistry/Registry.md
+      def unbounded_swift_package_scope_regex
+        @unbounded_swift_package_scope_regex ||= /[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}/
+      end
+
+      def unbounded_swift_package_name_regex
+        @unbounded_swift_package_name_regex ||= /[a-zA-Z0-9](?:[a-zA-Z0-9]|[-_](?=[a-zA-Z0-9])){0,99}/
+      end
+
+      def swift_package_scope_regex
+        @swift_package_scope_regex ||=
+          Regexp.new("\\A#{unbounded_swift_package_scope_regex.source}\\z")
+      end
+
+      def swift_package_name_regex
+        @swift_package_name_regex ||=
+          Regexp.new("\\A#{unbounded_swift_package_name_regex.source}\\z")
+      end
+
+      # @note A package is identified as `scope.name`, which is what we store in `packages_packages.name`.
+      def swift_package_identifier_regex
+        @swift_package_identifier_regex ||= begin
+          scope = unbounded_swift_package_scope_regex.source
+          name = unbounded_swift_package_name_regex.source
+
+          Regexp.new("\\A#{scope}\\.#{name}\\z")
+        end
+      end
 
       def cargo_package_name_regex
         @cargo_package_name_regex ||= /\A[a-zA-Z][a-zA-Z0-9\-_]{0,63}\z/
@@ -32,17 +67,15 @@ module Gitlab
       end
 
       def conan_revision_regex_v2
-        # The revision can be one of two types:
-        # - "hash" (default): the checksum hash of the recipe manifest: MD5 Hash 32 Characters
-        # - "scm" or "scm_folder": the commit ID for the repository system (Git or SVN): SHA-1 Hash 40 Characters
-        # according to https://docs.conan.io/2.10/reference/conanfile/attributes.html#revision-mode
+        # The revision is either "hash" (default, the MD5 of the recipe manifest: 32 characters) or
+        # "scm"/"scm_folder" (the Git or SVN commit ID: 40 characters), according to
+        # https://docs.conan.io/2.10/reference/conanfile/attributes.html#revision-mode
         @conan_revision_regex_v2 ||= %r/\A(?:\h{32}|\h{40})\z/
       end
 
-      # The revision format depends on the Conan protocol version:
-      # - v1: always "0" (revisions not supported)
-      # - v2: either MD5 hash (32 hex chars) or SCM commit ID (40 hex chars)
-      #   per https://docs.conan.io/2.10/reference/conanfile/attributes.html#revision-mode
+      # @note The revision format depends on the Conan protocol version: v1 always uses "0"
+      #   (revisions not supported), v2 uses an MD5 hash (32 hex chars) or an SCM commit ID (40 hex chars).
+      # @see https://docs.conan.io/2.10/reference/conanfile/attributes.html#revision-mode
       def conan_revision_regex_combined
         @conan_revision_regex_combined ||= %r{\A(?:0|\h{32}|\h{40})\z}
       end
@@ -68,13 +101,13 @@ module Gitlab
       def package_name_regex(other_accepted_chars_package_name = nil)
         strong_memoize_with(:package_name_regex, other_accepted_chars_package_name) do
           %r{
-              \A\@?
+              \A@?
               (?> # atomic group to prevent backtracking
-                (([\w\-\.\+]*)\/)*([\w\-\.]+)
+                (([\w\-.+]*)/)*([\w\-.]+)
               )
               @?
               (?> # atomic group to prevent backtracking
-                (([\w\-\.\+]*)\/)*([\w\-\.#{other_accepted_chars_package_name}]*)
+                (([\w\-.+]*)/)*([\w\-.#{other_accepted_chars_package_name}]*)
               )
               \z
             }x
@@ -82,15 +115,15 @@ module Gitlab
       end
 
       def maven_file_name_regex
-        @maven_file_name_regex ||= %r{\A[A-Za-z0-9\.\_\-\+]+\z}
+        @maven_file_name_regex ||= %r{\A[A-Za-z0-9._\-+]+\z}
       end
 
       def maven_path_regex
-        @maven_path_regex ||= %r{\A\@?(([\w\-\.]*)/)*([\w\-\.\+]*)\z}
+        @maven_path_regex ||= %r{\A@?(([\w\-.]*)/)*([\w\-.+]*)\z}
       end
 
       def maven_app_name_regex
-        @maven_app_name_regex ||= /\A[\w\-\.]+\z/
+        @maven_app_name_regex ||= /\A[\w\-.]+\z/
       end
 
       def maven_version_regex
@@ -103,7 +136,7 @@ module Gitlab
 
       def npm_package_name_regex(other_accepted_chars = nil)
         strong_memoize_with(:npm_package_name_regex, other_accepted_chars) do
-          %r{\A(?:@(#{Gitlab::PathRegex::NAMESPACE_FORMAT_REGEX})/)?[-+\.\_a-zA-Z0-9#{other_accepted_chars}]+\z}
+          %r{\A(?:@(#{Gitlab::PathRegex::NAMESPACE_FORMAT_REGEX})/)?[-+._a-zA-Z0-9#{other_accepted_chars}]+\z}
         end
       end
 
@@ -112,7 +145,7 @@ module Gitlab
       end
 
       def nuget_package_name_regex
-        @nuget_package_name_regex ||= %r{\A[-+\.\_a-zA-Z0-9]+\z}
+        @nuget_package_name_regex ||= %r{\A[-+._a-zA-Z0-9]+\z}
       end
 
       def nuget_version_regex
@@ -126,7 +159,7 @@ module Gitlab
       end
 
       def terraform_module_package_name_regex
-        @terraform_module_package_name_regex ||= %r{\A[-a-z0-9]+\/[-a-z0-9]+\z}
+        @terraform_module_package_name_regex ||= %r{\A[-a-z0-9]+/[-a-z0-9]+\z}
       end
 
       def pypi_version_regex
@@ -137,20 +170,18 @@ module Gitlab
             v?
             (?:([0-9]+)!)?                                                 (?# epoch)
             ([0-9]+(?:\.[0-9]+)*)                                          (?# release segment)
-            ([-_\.]?((a|b|c|rc|alpha|beta|pre|preview))[-_\.]?([0-9]+)?)?  (?# pre-release)
-            ((?:-([0-9]+))|(?:[-_\.]?(post|rev|r)[-_\.]?([0-9]+)?))?       (?# post release)
-            ([-_\.]?(dev)[-_\.]?([0-9]+)?)?                                (?# dev release)
-            (?:\+([a-z0-9]+(?:[-_\.][a-z0-9]+)*))?                         (?# local version)
+            ([-_.]?((a|b|c|rc|alpha|beta|pre|preview))[-_.]?([0-9]+)?)?    (?# pre-release)
+            ((?:-([0-9]+))|(?:[-_.]?(post|rev|r)[-_.]?([0-9]+)?))?         (?# post release)
+            ([-_.]?(dev)[-_.]?([0-9]+)?)?                                  (?# dev release)
+            (?:\+([a-z0-9]+(?:[-_.][a-z0-9]+)*))?                          (?# local version)
             )\z}xi
       end
 
       def debian_package_name_regex
-        # See official parser
+        # The official dpkg parser is less strict:
         # https://git.dpkg.org/cgit/dpkg/dpkg.git/tree/lib/dpkg/parsehelp.c?id=9e0c88ec09475f4d1addde9cdba1ad7849720356#n122
-        # @debian_package_name_regex ||= %r{\A[a-z0-9][-+\._a-z0-9]*\z}i.freeze
-        # But we prefer a more strict version from Lintian
-        # https://salsa.debian.org/lintian/lintian/-/blob/5080c0068ffc4a9ddee92022a91d0c2ff53e56d1/lib/Lintian/Util.pm#L116
-        @debian_package_name_regex ||= %r{\A[a-z0-9][-+\.a-z0-9]+\z}
+        # We prefer the stricter version from Lintian: https://salsa.debian.org/lintian/lintian/-/blob/5080c0068ffc4a9ddee92022a91d0c2ff53e56d1/lib/Lintian/Util.pm#L116
+        @debian_package_name_regex ||= %r{\A[a-z0-9][-+.a-z0-9]+\z}
       end
 
       def debian_version_regex
@@ -158,8 +189,8 @@ module Gitlab
         @debian_version_regex ||= %r{
           \A(?:
             (?:([0-9]{1,9}):)?            (?# epoch)
-            ([0-9][0-9a-z\.+~]*)          (?# version)
-            (-[0-9a-z\.+~]+){0,14}        (?# -revision)
+            ([0-9][0-9a-z.+~]*)           (?# version)
+            (-[0-9a-z.+~]+){0,14}         (?# -revision)
             (?<!-)
             )\z}xi
       end
@@ -214,8 +245,8 @@ module Gitlab
         'should follow SemVer: https://semver.org'
       end
 
-      # These partial semver regexes are intended for use in composing other
-      # regexes rather than being used alone.
+      # @note These partial semver regexes are intended for use in composing other
+      #   regexes rather than being used alone.
       def _semver_major_minor_patch_regex
         @_semver_major_minor_patch_regex ||= /
           #{_semver_major_regex}\.#{_semver_minor_regex}\.#{_semver_patch_regex}
@@ -284,7 +315,7 @@ module Gitlab
       end
 
       def generic_package_file_name_regex
-        @generic_package_file_name_regex ||= /\A(?!~)(?!@)[A-Za-z0-9\.\_\-\+~@]+(?<!~)(?<!@)\z/
+        @generic_package_file_name_regex ||= /\A(?!~)(?!@)[A-Za-z0-9._\-+~@]+(?<!~)(?<!@)\z/
       end
 
       def sha256_regex
@@ -292,7 +323,7 @@ module Gitlab
       end
 
       def slack_link_regex
-        @slack_link_regex ||= Gitlab::UntrustedRegexp.new('<([^|<>]*[|][^|<>]*)>')
+        @slack_link_regex ||= Gitlab::UntrustedRegexp.new('<([^<>]*[|][^<>]*)>')
       end
 
       def helm_index_app_version_quote_regex
@@ -302,7 +333,7 @@ module Gitlab
       private
 
       def conan_name_regex
-        @conan_name_regex ||= %r{[a-zA-Z0-9_][a-zA-Z0-9_\+\.-]{1,49}}
+        @conan_name_regex ||= %r{[a-zA-Z0-9_][a-zA-Z0-9_+.-]{1,49}}
       end
     end
   end

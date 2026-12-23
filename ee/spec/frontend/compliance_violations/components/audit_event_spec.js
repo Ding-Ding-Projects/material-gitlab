@@ -79,18 +79,26 @@ describe('AuditEvent', () => {
       expect(findDrawer().props('open')).toBe(false);
     });
 
-    it('opens drawer when link is clicked', async () => {
-      await findGlLink().vm.$emit('click');
+    describe('when link is clicked', () => {
+      beforeEach(async () => {
+        await findGlLink().vm.$emit('click');
+      });
 
-      expect(findDrawer().props('open')).toBe(true);
+      it('opens drawer', () => {
+        expect(findDrawer().props('open')).toBe(true);
+      });
     });
 
-    it('closes drawer when close event is emitted', async () => {
-      await findGlLink().vm.$emit('click');
-      expect(findDrawer().props('open')).toBe(true);
+    describe('when the drawer is open', () => {
+      beforeEach(async () => {
+        await findGlLink().vm.$emit('click');
+      });
 
-      await findDrawer().vm.$emit('close');
-      expect(findDrawer().props('open')).toBe(false);
+      it('closes drawer after close is emitted', async () => {
+        expect(findDrawer().props('open')).toBe(true);
+        await findDrawer().vm.$emit('close');
+        expect(findDrawer().props('open')).toBe(false);
+      });
     });
 
     it('renders drawer title with event name', async () => {
@@ -213,34 +221,40 @@ describe('AuditEvent', () => {
         expect(findChevronIcon().props('isOn')).toBe(false);
       });
 
-      it('expands details section when toggle is clicked', async () => {
-        await findGlLink().vm.$emit('click');
-        await findDetailsToggle().trigger('click');
+      describe('when toggle is clicked', () => {
+        beforeEach(async () => {
+          await findGlLink().vm.$emit('click');
+          await findDetailsToggle().trigger('click');
+        });
 
-        expect(findDetailsCollapse().props('visible')).toBe(true);
-        expect(findChevronIcon().props('isOn')).toBe(true);
+        it('expands details section', () => {
+          expect(findDetailsCollapse().props('visible')).toBe(true);
+          expect(findChevronIcon().props('isOn')).toBe(true);
+        });
       });
 
-      it('collapses details section when toggle is clicked again', async () => {
-        await findGlLink().vm.$emit('click');
-        await findDetailsToggle().trigger('click');
-        expect(findDetailsCollapse().props('visible')).toBe(true);
+      describe('when expanded', () => {
+        let detailsText;
 
-        await findDetailsToggle().trigger('click');
-        expect(findDetailsCollapse().props('visible')).toBe(false);
-        expect(findChevronIcon().props('isOn')).toBe(false);
-      });
+        beforeEach(async () => {
+          await findGlLink().vm.$emit('click');
+          await findDetailsToggle().trigger('click');
+          detailsText = findDetailsCollapse().text();
+        });
 
-      it('renders parsed details content when expanded', async () => {
-        await findGlLink().vm.$emit('click');
-        await findDetailsToggle().trigger('click');
+        it('collapses details section after the toggle is clicked again', async () => {
+          expect(findDetailsCollapse().props('visible')).toBe(true);
+          await findDetailsToggle().trigger('click');
+          expect(findDetailsCollapse().props('visible')).toBe(false);
+          expect(findChevronIcon().props('isOn')).toBe(false);
+        });
 
-        const detailsText = findDetailsCollapse().text();
-        expect(detailsText).toContain('custom_field:');
-        expect(detailsText).toContain('custom_value');
-
-        expect(detailsText).toContain('another_field:');
-        expect(detailsText).toContain('another_value');
+        it('renders parsed details content', () => {
+          expect(detailsText).toContain('custom_field:');
+          expect(detailsText).toContain('custom_value');
+          expect(detailsText).toContain('another_field:');
+          expect(detailsText).toContain('another_value');
+        });
       });
     });
   });

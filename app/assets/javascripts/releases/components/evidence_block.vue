@@ -33,6 +33,16 @@ export default {
       const [tag, evidence, filename] = this.release.evidences[index].filepath.split('/').slice(-3);
       return sprintf(__('%{tag}-%{evidence}-%{filename}'), { tag, evidence, filename });
     },
+    expandLabel(index) {
+      return sprintf(__('Expand evidence collection: %{evidenceTitle}'), {
+        evidenceTitle: this.evidenceTitle(index),
+      });
+    },
+    collapseLabel(index) {
+      return sprintf(__('Collapse evidence collection: %{evidenceTitle}'), {
+        evidenceTitle: this.evidenceTitle(index),
+      });
+    },
     evidenceUrl(index) {
       return this.release.evidences[index].filepath;
     },
@@ -74,7 +84,11 @@ export default {
           <gl-icon name="external-link" class="gl-ml-2 gl-shrink-0 gl-flex-grow-0" />
         </gl-link>
 
-        <expand-button class="gl-ml-4 gl-flex gl-items-center gl-gap-2">
+        <expand-button
+          :expand-label="expandLabel(index)"
+          :collapse-label="collapseLabel(index)"
+          class="gl-ml-4 gl-flex gl-items-center gl-gap-2"
+        >
           <template #short>
             <span class="js-short gl-font-monospace gl-text-subtle">{{ shortSha(index) }}</span>
           </template>

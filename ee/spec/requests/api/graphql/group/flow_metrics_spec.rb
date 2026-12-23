@@ -266,4 +266,42 @@ RSpec.describe 'getting group flow metrics', feature_category: :value_stream_man
   it_behaves_like 'value stream analytics flow metrics timeToMerge examples' do
     it_behaves_like 'unavailable when unlicensed'
   end
+
+  describe 'granular token authorization' do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:query) do
+      <<~QUERY
+        query {
+          group(fullPath: "#{full_path}") {
+            flowMetrics {
+              issueCount(from: "#{20.days.ago.iso8601}", to: "#{10.days.ago.iso8601}") { value identifier }
+              issuesCompletedCount(from: "#{20.days.ago.iso8601}", to: "#{10.days.ago.iso8601}") {
+                value
+                links { name url }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_cycle_analytics, :read_group]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group flow_metrics] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_cycle_analytics, :read_group] do
+      let(:skipped_data_path) { %i[group flow_metrics issue_count identifier] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_cycle_analytics, :read_group] do
+      let(:skipped_data_path) { %i[group flow_metrics issues_completed_count links name] }
+    end
+  end
 end

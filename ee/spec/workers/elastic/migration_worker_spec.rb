@@ -2,7 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Elastic::MigrationWorker, feature_category: :global_search do
+RSpec.describe Elastic::MigrationWorker, :clean_gitlab_redis_shared_state, feature_category: :global_search do
+  include ExclusiveLeaseHelpers
+
   subject(:worker) { described_class.new }
 
   let(:logger) { ::Gitlab::Elasticsearch::Logger.build }
@@ -262,6 +264,74 @@ RSpec.describe Elastic::MigrationWorker, feature_category: :global_search do
                 worker.perform
               end
             end
+          end
+        end
+
+        context 'for batch cadence' do
+          let(:throttle_key) { "elastic/migration_worker:throttle:#{migration.name_for_key}" }
+
+          before do
+            allow(migration).to receive_messages(started?: true, completed?: false, batched?: true,
+              retry_on_failure?: false, pause_indexing?: false, throttle_delay: 1.minute)
+            allow(migration).to receive(:save!)
+            allow(described_class).to receive(:perform_in)
+          end
+
+          it 'runs one batch per throttle_delay however many invocations arrive in the window' do
+            expect(migration).to receive(:migrate).once
+
+            3.times { described_class.new.perform }
+          end
+
+          it 'runs the next batch once the window has elapsed' do
+            expect(migration).to receive(:migrate).twice
+
+            described_class.new.perform
+            # Standing in for the TTL expiring, which is wall-clock in Redis and cannot be travelled past.
+            Gitlab::ExclusiveLease.cancel(throttle_key, Gitlab::ExclusiveLease.get_uuid(throttle_key))
+            described_class.new.perform
+          end
+
+          it 'leaves the window short of throttle_delay so a self-enqueued successor is not throttled' do
+            expect_to_obtain_exclusive_lease(throttle_key, timeout: 59)
+
+            described_class.new.perform
+          end
+
+          it 'keeps the throttle lease shorter than MINIMUM_THROTTLE_DELAY' do
+            allow(migration).to receive(:throttle_delay).and_return(Elastic::MigrationOptions::MINIMUM_THROTTLE_DELAY)
+
+            expect_to_obtain_exclusive_lease(throttle_key, timeout: 1)
+
+            described_class.new.perform
+          end
+
+          it 'throttles when the lease is already held elsewhere' do
+            Gitlab::ExclusiveLease.new(throttle_key, timeout: 60).try_obtain
+
+            expect(migration).not_to receive(:migrate)
+            expect(described_class).not_to receive(:perform_in)
+
+            described_class.new.perform
+          end
+
+          it 'takes the lease only after the batch finishes' do
+            expect(migration).to receive(:migrate) do
+              expect(Gitlab::ExclusiveLease.get_uuid(throttle_key)).to be_falsey
+            end
+
+            described_class.new.perform
+
+            expect(Gitlab::ExclusiveLease.get_uuid(throttle_key)).to be_present
+          end
+
+          it 'does not throttle an unbatched migration' do
+            allow(migration).to receive_messages(batched?: false, started?: false)
+            Gitlab::ExclusiveLease.new(throttle_key, timeout: 60).try_obtain
+
+            expect(migration).to receive(:migrate).twice
+
+            2.times { described_class.new.perform }
           end
         end
       end

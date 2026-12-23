@@ -10,7 +10,7 @@ RSpec.describe GitlabSchema.types['UntrustedRegexp'] do
   specify { expect(described_class.description).to eq('A regexp containing patterns sourced from user input') }
 
   describe '.coerce_input' do
-    subject { described_class.coerce_input(input, nil) }
+    subject(:coerced_input) { described_class.coerce_input(input, nil) }
 
     where(:input, :expected_result) do
       '.*'       | '.*'
@@ -25,17 +25,19 @@ RSpec.describe GitlabSchema.types['UntrustedRegexp'] do
       context "with input #{params[:input]}" do
         if params[:expected_result] == :raise_error
           it 'raises a coercion error' do
-            expect { subject }.to raise_error(GraphQL::CoercionError, /#{Regexp.quote(input)} is an invalid regexp/)
+            expect { coerced_input }.to raise_error(
+              GraphQL::CoercionError, /#{Regexp.quote(input)} is an invalid regexp/
+            )
           end
         else
-          it { expect(subject).to eq(expected_result) }
+          it { expect(coerced_input).to eq(expected_result) }
         end
       end
     end
   end
 
   describe '.coerce_result' do
-    subject { described_class.coerce_result(input, nil) }
+    subject(:coerced_result) { described_class.coerce_result(input, nil) }
 
     where(:input, :expected_result) do
       '1'  | '1'
@@ -45,7 +47,7 @@ RSpec.describe GitlabSchema.types['UntrustedRegexp'] do
 
     with_them do
       context "with input #{params[:input]}" do
-        it { expect(subject).to eq(expected_result) }
+        it { expect(coerced_result).to eq(expected_result) }
       end
     end
   end

@@ -70,6 +70,7 @@ RSpec.describe Ci::Taggable, feature_category: :continuous_integration do
     taggings_model.scope :scoped_taggables, -> {
       where('_test_gitlab_ci_taggings.test_ci_taggable_id = _test_gitlab_ci_taggable.id')
     }
+    taggings_model.scope :scoped_taggables_in_partition, -> { scoped_taggables } # the test table has no partitions
 
     allow(taggable_model).to receive(:taggings_join_model) { taggings_model }
 
@@ -131,17 +132,43 @@ RSpec.describe Ci::Taggable, feature_category: :continuous_integration do
     expect(taggable_record.reload.tag_list).to match_array(%w[ruby docker elasticsearch golang])
   end
 
-  describe '.tagged_with' do
+  describe 'tag scopes' do
     let!(:tags) { taggable_model.create!(name: 'tags', tag_list: 'ruby, docker, postgres') }
     let!(:other_tags) { taggable_model.create!(name: 'other tags', tag_list: 'ruby, golang') }
 
-    it { expect(taggable_model.tagged_with('ruby')).to match_array([tags, other_tags]) }
-    it { expect(taggable_model.tagged_with('ruby, docker')).to match_array([tags]) }
-    it { expect(taggable_model.tagged_with(%w[ruby docker])).to match_array([tags]) }
-    it { expect(taggable_model.tagged_with(%w[ruby docker golang])).to be_empty }
-    it { expect(taggable_model.tagged_with('uby', like_search_enabled: false)).to be_empty }
-    it { expect(taggable_model.tagged_with('uby', like_search_enabled: true)).to match_array([tags, other_tags]) }
-    it { expect(taggable_model.tagged_with('uby')).to be_empty }
+    describe '.tagged_with' do
+      it { expect(taggable_model.tagged_with('ruby')).to match_array([tags, other_tags]) }
+      it { expect(taggable_model.tagged_with('ruby, docker')).to match_array([tags]) }
+      it { expect(taggable_model.tagged_with(%w[ruby docker])).to match_array([tags]) }
+      it { expect(taggable_model.tagged_with(%w[ruby docker golang])).to be_empty }
+      it { expect(taggable_model.tagged_with('ruby, ruby')).to match_array([tags, other_tags]) }
+      it { expect(taggable_model.tagged_with('ruby, unknown')).to be_empty }
+      it { expect(taggable_model.tagged_with('')).to match_array([tags, other_tags]) }
+      it { expect(taggable_model.tagged_with('uby', like_search_enabled: false)).to be_empty }
+      it { expect(taggable_model.tagged_with('uby', like_search_enabled: true)).to match_array([tags, other_tags]) }
+      it { expect(taggable_model.tagged_with('uby')).to be_empty }
+    end
+
+    describe '.with_tag' do
+      it { expect(taggable_model.with_tag('docker')).to match_array([tags]) }
+      it { expect(taggable_model.with_tag('unknown')).to be_empty }
+      it { expect(taggable_model.with_tag('ola', like_search_enabled: true)).to match_array([other_tags]) }
+    end
+
+    it 'filters on the looked-up tag ID' do
+      sql = taggable_model.with_tag('docker').to_sql
+
+      expect(sql).to include("tag_id\" = #{Ci::Tag.find_by(name: 'docker').id}")
+      expect(sql).not_to include('FROM "tags"')
+    end
+
+    it { expect(taggable_model.with_all_tags_by_name(%w[ruby ruby])).to match_array([tags, other_tags]) }
+
+    it 'skips the taggables query when a tag does not exist' do
+      relation = taggable_model.tagged_with('ruby, unknown')
+
+      expect { relation.to_a }.not_to exceed_query_limit(0)
+    end
   end
 
   describe '#reload' do

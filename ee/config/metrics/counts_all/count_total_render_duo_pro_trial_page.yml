@@ -3,10 +3,12 @@ key_path: counts.count_total_render_duo_pro_trial_page
 description: Total count of renders Duo Pro trial page
 product_group: acquisition
 product_categories:
-- duo_chat
+- chat_engine
 performance_indicator_type: []
 value_type: number
-status: active
+status: removed
+milestone_removed: '19.6'
+removed_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258235
 milestone: '16.10'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/146059
 time_frame: all

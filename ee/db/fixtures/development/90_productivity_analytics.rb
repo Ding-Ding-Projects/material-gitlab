@@ -19,7 +19,7 @@ class Gitlab::Seeder::ProductivityAnalytics
   attr_reader :project, :maintainers, :admin, :default_branch, :organization
 
   def initialize(project)
-    @admin = User.admins.first
+    @admin = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
     @organization = @admin.organization
     @project = project || create_project_with_group
     @issue_count = 10
@@ -132,7 +132,7 @@ class Gitlab::Seeder::ProductivityAnalytics
       due_date: rand(5..10).days.from_now
     }
 
-    @milestone = Milestones::CreateService.new(@project, @project.team.users.sample, milestone_params).execute
+    @milestone = Milestones::CreateService.new(@project, @maintainers.sample, milestone_params).execute
   end
 
   def create_maintainers!
@@ -171,7 +171,7 @@ class Gitlab::Seeder::ProductivityAnalytics
         title: "Productivity Analytics: #{FFaker::Lorem.sentence(6)}",
         description: FFaker::Lorem.sentence,
         state: 'opened',
-        assignees: [project.team.users.sample]
+        assignees: [@maintainers.sample]
       }
 
       travel_to(random_past_date) do

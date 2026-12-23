@@ -70,7 +70,7 @@ RSpec.describe PersonalAccessToken, feature_category: :system_access do
   describe 'associations' do
     subject { create(:personal_access_token) }
 
-    it do
+    it 'has one workspace keyed by personal_access_token_id' do
       is_expected
         .to have_one(:workspace)
               .class_name('RemoteDevelopment::Workspace')
@@ -152,36 +152,8 @@ RSpec.describe PersonalAccessToken, feature_category: :system_access do
           stub_licensed_features(personal_access_token_expiration_policy: true)
         end
 
-        context 'when the user does not belong to a managed group' do
-          it_behaves_like 'PAT expiry rules are enforced' do
-            let(:max_expiration_date) { instance_level_max_expiration_date }
-          end
-        end
-
-        context 'when the user belongs to a managed group' do
-          let(:group_level_pat_expiration_policy) { nil }
-          let(:group) do
-            build(:group_with_managed_accounts, max_personal_access_token_lifetime: group_level_pat_expiration_policy)
-          end
-
-          let(:user) { build(:user, managing_group: group) }
-
-          context 'when the group has enforced a PAT expiry rule' do
-            let(:group_level_pat_expiration_policy) { 20 }
-            let(:group_level_max_expiration_date) { Date.current + group_level_pat_expiration_policy }
-
-            it_behaves_like 'PAT expiry rules are enforced' do
-              let(:max_expiration_date) { group_level_max_expiration_date }
-            end
-          end
-
-          context 'when the group has not enforced a PAT expiry setting' do
-            context 'when the instance has enforced a PAT expiry setting' do
-              it_behaves_like 'PAT expiry rules are enforced' do
-                let(:max_expiration_date) { instance_level_max_expiration_date }
-              end
-            end
-          end
+        it_behaves_like 'PAT expiry rules are enforced' do
+          let(:max_expiration_date) { instance_level_max_expiration_date }
         end
       end
     end
@@ -191,14 +163,14 @@ RSpec.describe PersonalAccessToken, feature_category: :system_access do
         personal_access_token.expires_at = nil
       end
 
-      context 'user is not service accounts' do
+      context 'when user is not service accounts' do
         it 'is invalid' do
           expect(personal_access_token).not_to be_valid
           expect(personal_access_token.errors[:expires_at]).to include("can't be blank")
         end
       end
 
-      context 'user is service accounts' do
+      context 'when user is service accounts' do
         context 'for group-level service accounts token expiry setting on saas', :saas do
           let(:group) { create(:group) }
           let(:user) { create(:service_account, provisioned_by_group: group) }

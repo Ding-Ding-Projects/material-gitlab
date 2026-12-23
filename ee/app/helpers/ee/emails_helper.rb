@@ -11,6 +11,11 @@ module EE
       super
     end
 
+    override :note_email_body
+    def note_email_body(note, format: :html)
+      ::Gitlab::WorkItems::DuoQuestionEmailBody.rewrite(note, format: format)
+    end
+
     override :service_desk_email_additional_text
     def service_desk_email_additional_text
       return unless show_email_additional_text?

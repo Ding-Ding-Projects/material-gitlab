@@ -54,6 +54,29 @@ RSpec.describe Import::BitbucketServerController, feature_category: :importers d
       expect(response).to have_gitlab_http_status(:ok)
     end
 
+    it 'sets request_channel: :ui on the service' do
+      expect_next_instance_of(Import::BitbucketServerService) do |service|
+        expect(service).to receive(:request_channel=).with(:ui)
+        allow(service).to receive(:execute).and_return(status: :success, project: project)
+      end
+
+      post :create, params: params, format: :json
+    end
+
+    it 'passes the project key and repo slug explicitly and drops unpermitted params', :aggregate_failures do
+      expect(Import::BitbucketServerService).to receive(:new) do |_client, _user, service_params|
+        expect(service_params[:bitbucket_server_project]).to eq(project_key)
+        expect(service_params[:bitbucket_server_repo]).to eq(repo_slug)
+        expect(service_params.to_h).not_to have_key('admin')
+
+        double(execute: { status: :success, project: project }, :request_channel= => nil)
+      end
+
+      post :create, params: params.merge(admin: true), format: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
     context 'with project key with tildes' do
       let(:project_key) { '~someuser_123' }
 
@@ -150,25 +173,45 @@ RSpec.describe Import::BitbucketServerController, feature_category: :importers d
   describe 'GET status' do
     render_views
 
+    let(:repo) do
+      double(
+        slug: 'vim',
+        project_key: 'asd',
+        full_name: 'asd/vim',
+        "valid?" => true,
+        project_name: 'asd',
+        browse_url: 'http://test',
+        name: 'vim'
+      )
+    end
+
+    let(:invalid_repo) do
+      double(
+        slug: 'invalid',
+        project_key: 'foobar',
+        full_name: 'asd/foobar',
+        "valid?" => false,
+        browse_url: 'http://bad-repo',
+        name: 'invalid'
+      )
+    end
+
     before do
       allow(controller).to receive(:client).and_return(client)
 
-      @repo = double(slug: 'vim', project_key: 'asd', full_name: 'asd/vim', "valid?" => true, project_name: 'asd', browse_url: 'http://test', name: 'vim')
-      @invalid_repo = double(slug: 'invalid', project_key: 'foobar', full_name: 'asd/foobar', "valid?" => false, browse_url: 'http://bad-repo', name: 'invalid')
-      @created_repo = double(slug: 'created', project_key: 'existing', full_name: 'group/created', "valid?" => true, browse_url: 'http://existing')
       assign_session_tokens
     end
 
     it 'returns invalid repos' do
-      allow(client).to receive(:repos).with(filter: nil, limit: 25, page_offset: 0).and_return([@repo, @invalid_repo])
+      allow(client).to receive(:repos).with(filter: nil, limit: 25, page_offset: 0).and_return([repo, invalid_repo])
 
       get :status, format: :json
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response['incompatible_repos'].length).to eq(1)
-      expect(json_response.dig("incompatible_repos", 0, "id")).to eq("#{@invalid_repo.project_key}/#{@invalid_repo.slug}")
+      expect(json_response.dig("incompatible_repos", 0, "id")).to eq("#{invalid_repo.project_key}/#{invalid_repo.slug}")
       expect(json_response['provider_repos'].length).to eq(1)
-      expect(json_response.dig("provider_repos", 0, "id")).to eq(@repo.full_name)
+      expect(json_response.dig("provider_repos", 0, "id")).to eq(repo.full_name)
     end
 
     it 'redirects to connection form if session is missing auth data' do
@@ -180,9 +223,8 @@ RSpec.describe Import::BitbucketServerController, feature_category: :importers d
     end
 
     it_behaves_like 'import controller status' do
-      let(:repo) { @repo }
-      let(:repo_id) { "#{@repo.project_key}/#{@repo.slug}" }
-      let(:import_source) { @repo.browse_url }
+      let(:repo_id) { "#{repo.project_key}/#{repo.slug}" }
+      let(:import_source) { repo.browse_url }
       let(:provider_name) { 'bitbucket_server' }
       let(:client_repos_field) { :repos }
     end
@@ -191,7 +233,7 @@ RSpec.describe Import::BitbucketServerController, feature_category: :importers d
       let(:filter) { 'test' }
 
       it 'passes filter param to bitbucket client' do
-        expect(client).to receive(:repos).with(filter: filter, limit: 25, page_offset: 0).and_return([@repo])
+        expect(client).to receive(:repos).with(filter: filter, limit: 25, page_offset: 0).and_return([repo])
 
         get :status, params: { filter: filter }, as: :json
       end
@@ -224,6 +266,28 @@ RSpec.describe Import::BitbucketServerController, feature_category: :importers d
         session[:bitbucket_server_username] = 'bitbucket'
         session[:bitbucket_server_personal_access_token] = 'some-token'
         get :status, format: :json
+      end
+    end
+
+    context 'with the bitbucket_server_import_limit setting', :freeze_time do
+      before do
+        allow(client).to receive(:repos).and_return([])
+      end
+
+      it 'returns 429 once the limit is reached' do
+        stub_application_setting(bitbucket_server_import_limit: 2)
+
+        3.times { get :status, format: :json }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not limit requests when the limit is 0' do
+        stub_application_setting(bitbucket_server_import_limit: 0)
+
+        7.times { get :status, format: :json }
+
+        expect(response).to have_gitlab_http_status(:ok)
       end
     end
   end

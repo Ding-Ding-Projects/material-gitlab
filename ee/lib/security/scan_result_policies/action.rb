@@ -27,6 +27,10 @@ module Security
         action[:enabled]
       end
 
+      def internal?
+        action[:visibility] == 'internal'
+      end
+
       def user_approvers
         action[:user_approvers] || []
       end

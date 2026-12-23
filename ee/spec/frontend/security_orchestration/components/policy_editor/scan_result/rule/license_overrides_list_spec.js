@@ -65,18 +65,22 @@ describe('LicenseOverridesList', () => {
       createComponent({ props: { overrides: mockOverrides } });
     });
 
-    it('emits remove when section layout emits remove', () => {
-      findSectionLayout().vm.$emit('remove');
+    describe('when section layout emits remove', () => {
+      it('emits remove', () => {
+        findSectionLayout().vm.$emit('remove');
 
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
 
-    it('emits update when modal saves', () => {
-      const updatedOverrides = [{ purl: 'pkg:npm/lodash', license: 'MIT', mode: 'patch' }];
+    describe('when modal saves', () => {
+      it('emits update', () => {
+        const updatedOverrides = [{ purl: 'pkg:npm/lodash', license: 'MIT', mode: 'patch' }];
 
-      findModal().vm.$emit('save', updatedOverrides);
+        findModal().vm.$emit('save', updatedOverrides);
 
-      expect(wrapper.emitted('update')).toEqual([[updatedOverrides]]);
+        expect(wrapper.emitted('update')).toEqual([[updatedOverrides]]);
+      });
     });
   });
 });

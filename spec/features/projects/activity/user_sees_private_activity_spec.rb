@@ -26,12 +26,12 @@ RSpec.describe 'Project > Activity > User sees private activity', :js, feature_c
     sign_in(user)
     visit activity_project_path(project)
 
-    expect(page).not_to have_content(message)
+    expect(page).to have_no_content(message)
   end
 
   it 'hides the activity from an anonymous user' do
     visit activity_project_path(project)
 
-    expect(page).not_to have_content(message)
+    expect(page).to have_no_content(message)
   end
 end

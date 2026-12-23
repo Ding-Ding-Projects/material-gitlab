@@ -69,6 +69,35 @@ RSpec.describe Postgresql::ReplicationSlot do
     end
   end
 
+  describe '.logical_slots_summary' do
+    it 'tracks the exception and returns nil if the query fails' do
+      connection = instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter, quote: "'pattern'")
+      allow(connection).to receive(:execute).and_raise(ActiveRecord::QueryCanceled.new('PG::QueryCanceled'))
+      allow(described_class).to receive(:connection).and_return(connection)
+
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(instance_of(ActiveRecord::QueryCanceled))
+      expect(described_class.logical_slots_summary).to be_nil
+    end
+  end
+
+  describe 'TABLE_SYNC_SLOT_NAME_PATTERN' do
+    def matches?(slot_name)
+      connection = described_class.connection
+      pattern = described_class::TABLE_SYNC_SLOT_NAME_PATTERN
+
+      connection.select_value("SELECT #{connection.quote(slot_name)} ~ #{connection.quote(pattern)}")
+    end
+
+    it 'matches initial-copy table sync slot names' do
+      expect(matches?('pg_16406_sync_16385_7701829609260225428')).to be(true)
+    end
+
+    it 'does not match other slot names' do
+      expect(matches?('geo_subscription')).to be(false)
+      expect(matches?('pg_16406_sync_x_1')).to be(false)
+    end
+  end
+
   context 'with enough slots available' do
     skip_examples = described_class.max_replication_slots <= described_class.count
 
@@ -114,12 +143,19 @@ RSpec.describe Postgresql::ReplicationSlot do
       end
     end
 
-    describe '#slots_retained_bytes' do
-      it 'returns the number of retained bytes' do
-        slot = described_class.slots_retained_bytes.find { |x| x['slot_name'] == 'test_slot' }
+    describe '.logical_slots_summary' do
+      it 'ignores physical slots' do
+        logical_slots = described_class.connection.select_value(
+          "SELECT COUNT(*) FROM pg_replication_slots WHERE slot_type = 'logical'")
+        skip 'the cluster already has logical slots' if logical_slots > 0
 
-        expect(slot).not_to be_nil
-        expect(slot['retained_bytes']).to be_nil
+        expect(described_class.logical_slots_summary).to eq(
+          count: 0,
+          inactive_count: 0,
+          lost_count: 0,
+          unreserved_count: 0,
+          max_retained_wal_bytes: 0
+        )
       end
     end
   end

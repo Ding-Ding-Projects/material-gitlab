@@ -47,12 +47,6 @@ export const instanceString = 'Instance';
 // eslint-disable-next-line @gitlab/require-i18n-strings
 export const projectString = 'Project';
 
-export const AWS_TIP_DISMISSED_COOKIE_NAME = 'ci_variable_list_constants_aws_tip_dismissed';
-export const AWS_TIP_TITLE = s__('CiVariable|Use OIDC to securely connect to cloud services');
-export const AWS_TIP_MESSAGE = s__(
-  'CiVariable|GitLab CI/CD supports OpenID Connect (OIDC) to give your build and deployment jobs access to cloud credentials and services. %{linkStart}How do I configure OIDC for my cloud provider?%{linkEnd}',
-);
-
 export const DRAWER_EVENT_LABEL = 'ci_variable_drawer';
 export const EVENT_ACTION = 'validation_error';
 
@@ -60,11 +54,7 @@ export const EVENT_ACTION = 'validation_error';
 export const AWS_ACCESS_KEY_ID = 'AWS_ACCESS_KEY_ID';
 export const AWS_DEFAULT_REGION = 'AWS_DEFAULT_REGION';
 export const AWS_SECRET_ACCESS_KEY = 'AWS_SECRET_ACCESS_KEY';
-export const AWS_TOKEN_CONSTANTS = [AWS_ACCESS_KEY_ID, AWS_DEFAULT_REGION, AWS_SECRET_ACCESS_KEY];
 
-export const CONTAINS_VARIABLE_REFERENCE_MESSAGE = __(
-  'Unselect "Expand variable reference" if you want to use the variable value as a raw string.',
-);
 export const DEFAULT_EXCEEDS_VARIABLE_LIMIT_TEXT = s__(
   'CiVariables|You have reached the maximum number of variables available. To add new variables, you must reduce the number of defined variables.',
 );

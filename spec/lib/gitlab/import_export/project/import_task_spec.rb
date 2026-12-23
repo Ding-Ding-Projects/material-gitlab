@@ -23,7 +23,7 @@ RSpec.describe Gitlab::ImportExport::Project::ImportTask, :request_store, :silen
     stub_application_setting(import_sources: ['gitlab_project'])
   end
 
-  subject { rake_task.import }
+  subject(:import) { rake_task.import }
 
   context 'when project import is valid' do
     let(:project_name) { 'import_rake_test_project' }
@@ -35,9 +35,8 @@ RSpec.describe Gitlab::ImportExport::Project::ImportTask, :request_store, :silen
 
     shared_examples 'successful project import' do
       it 'performs project import successfully' do
-        expect { subject }.to output(/Done!/).to_stdout
-        expect { subject }.not_to raise_error
-        expect(subject).to eq(true)
+        expect { import }.to output(/Done!/).to_stdout
+        expect(import).to be(true)
 
         expect(project.name).to eq(project_name)
         expect(project.merge_requests.count).to be > 0
@@ -65,9 +64,8 @@ RSpec.describe Gitlab::ImportExport::Project::ImportTask, :request_store, :silen
     let(:not_imported_message) { /Total number of not imported relations: 1/ }
 
     it 'performs project import successfully' do
-      expect { subject }.to output(not_imported_message).to_stdout
-      expect { subject }.not_to raise_error
-      expect(subject).to eq(true)
+      expect { import }.to output(not_imported_message).to_stdout
+      expect(import).to be(true)
 
       expect(project.merge_requests).to be_empty
       expect(project.import_state.last_error).to be_nil

@@ -24,7 +24,7 @@ RSpec.describe 'container repository details', feature_category: :container_regi
 
   context 'for protection field' do
     let(:raw_tags_response) { [{ name: 'latest', digest: 'sha256:123' }] }
-    let(:response_body) { { response_body: ::Gitlab::Json.parse(raw_tags_response.to_json) } }
+    let(:response_body) { { response_body: ::Gitlab::Json::SafeParser.parse(raw_tags_response.to_json) } }
     let(:tag_permissions_response) { container_repository_details_response.dig('tags', 'nodes')[0]['protection'] }
 
     let(:query) do

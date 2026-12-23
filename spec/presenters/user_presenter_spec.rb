@@ -17,21 +17,15 @@ RSpec.describe UserPresenter do
     it { expect(presenter.web_url).to eq("http://localhost/#{user.username}") }
   end
 
-  describe '#can?' do
-    it 'forwards call to the given user' do
-      expect(user).to receive(:can?).with("a", b: 24)
-
-      presenter.send(:can?, "a", b: 24)
-    end
-  end
-
   context 'Ona' do
     let(:gitpod_url) { "https://app.ona.com" }
     let(:gitpod_application_enabled) { true }
 
     before do
-      allow(Gitlab::CurrentSettings).to receive(:gitpod_enabled).and_return(gitpod_application_enabled)
-      allow(Gitlab::CurrentSettings).to receive(:gitpod_url).and_return(gitpod_url)
+      allow(Gitlab::CurrentSettings).to receive_messages(
+        gitpod_enabled: gitpod_application_enabled,
+        gitpod_url: gitpod_url
+      )
     end
 
     context 'Ona enabled for application' do
@@ -40,7 +34,7 @@ RSpec.describe UserPresenter do
       end
 
       describe '#profile_enable_gitpod_path' do
-        it do
+        it 'returns the profile settings path that enables Ona for the user' do
           expect(presenter.profile_enable_gitpod_path).to eq(
             "/-/user_settings/profile?user%5Bgitpod_enabled%5D=true")
         end
@@ -61,8 +55,9 @@ RSpec.describe UserPresenter do
   end
 
   describe '#saved_replies' do
-    let_it_be(:other_user) { create(:user) }
     let_it_be(:saved_reply) { create(:saved_reply, user: user) }
+
+    let(:other_user) { build_stubbed(:user) }
 
     context 'when user has no permission to read saved replies' do
       let(:current_user) { other_user }

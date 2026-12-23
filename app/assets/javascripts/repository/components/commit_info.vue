@@ -1,5 +1,9 @@
 <script>
 import { GlTooltipDirective, GlLink, GlButton, GlSprintf } from '@gitlab/ui';
+import CommitAttribution from 'ee_component/commit/components/commit_attribution.vue';
+import CommitSessionRow from 'ee_component/commit/components/commit_session_row.vue';
+import { commitAuthor, commitCommitter } from '~/commit/utils/attribution';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { __, sprintf } from '~/locale';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import defaultAvatarUrl from 'images/no_avatar.png';
@@ -7,10 +11,13 @@ import TimeagoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import UserAvatarLink from '~/vue_shared/components/user_avatar/user_avatar_link.vue';
 import UserAvatarImage from '~/vue_shared/components/user_avatar/user_avatar_image.vue';
 import getRefMixin from '../mixins/get_ref';
+import { isBlobRoute } from './header_area/utils';
 
 export default {
   name: 'CommitInfo',
   components: {
+    CommitAttribution,
+    CommitSessionRow,
     UserAvatarLink,
     TimeagoTooltip,
     GlButton,
@@ -22,7 +29,7 @@ export default {
     GlTooltip: GlTooltipDirective,
     SafeHtml,
   },
-  mixins: [getRefMixin],
+  mixins: [getRefMixin, glFeatureFlagsMixin()],
   props: {
     commit: {
       type: Object,
@@ -32,6 +39,11 @@ export default {
       type: Number,
       required: false,
       default: null,
+    },
+    projectPath: {
+      type: String,
+      required: false,
+      default: '',
     },
   },
   data() {
@@ -45,6 +57,9 @@ export default {
     avatarLinkAltText() {
       return sprintf(__(`%{username}'s avatar`), { username: this.commit.authorName });
     },
+    sessionTrackingLabel() {
+      return isBlobRoute(this.$route) ? 'blob' : 'repository_tree';
+    },
     truncateAuthorName() {
       return typeof this.span === 'number' && this.span < 3;
     },
@@ -53,6 +68,12 @@ export default {
         this.commit.authorName !== this.commit.committerName ||
         this.commit.authorEmail !== this.commit.committerEmail
       );
+    },
+    author() {
+      return commitAuthor(this.commit);
+    },
+    committer() {
+      return commitCommitter(this.commit);
     },
   },
   methods: {
@@ -66,16 +87,12 @@ export default {
   },
   i18n: {
     toggleCommitDescription: __('Toggle commit description'),
-    authoredOnly: __('%{author} authored %{authoredDate}'),
-    authoredAndCommitted: __(
-      '%{author} authored %{authoredDate} and %{committer} committed %{committedDate}',
-    ),
   },
 };
 </script>
 
 <template>
-  <div class="well-segment commit gl-flex gl-w-full !gl-px-5 !gl-py-4">
+  <div class="commit gl-flex gl-w-full gl-px-4 gl-py-3">
     <user-avatar-link
       v-if="commit.author"
       :link-href="commit.author.webPath"
@@ -119,13 +136,28 @@ export default {
           />
         </div>
         <div
-          class="committer gl-basis-full gl-truncate gl-text-sm"
-          :class="{ 'gl-inline-flex': truncateAuthorName }"
+          class="committer gl-basis-full gl-text-sm"
+          :class="{
+            'gl-truncate': !glFeatures.commitAgentSessions,
+            'gl-inline-flex': truncateAuthorName,
+          }"
           data-testid="committer"
         >
+          <template v-if="glFeatures.commitAgentSessions">
+            <commit-attribution :author="author" :committer="committer" />
+            <commit-session-row
+              :fetch-sessions="commit.hasAgentSession"
+              :project-path="projectPath"
+              :commit-sha="commit.sha"
+              separated
+              :tracking-label="sessionTrackingLabel"
+            />
+          </template>
           <gl-sprintf
-            v-if="commit.committerName && isCommitterDifferentFromAuthor"
-            :message="$options.i18n.authoredAndCommitted"
+            v-else-if="commit.committerName && isCommitterDifferentFromAuthor"
+            :message="
+              __('%{author} authored %{authoredDate} and %{committer} committed %{committedDate}')
+            "
           >
             <template #author>
               <gl-link
@@ -160,7 +192,7 @@ export default {
             </template>
           </gl-sprintf>
 
-          <gl-sprintf v-else :message="$options.i18n.authoredOnly">
+          <gl-sprintf v-else :message="__('%{author} authored %{authoredDate}')">
             <template #author>
               <gl-link
                 v-if="commit.author"
@@ -186,7 +218,7 @@ export default {
         ></pre>
       </div>
       <div class="gl-grow"></div>
-      <slot></slot>
+      <slot />
     </div>
   </div>
 </template>

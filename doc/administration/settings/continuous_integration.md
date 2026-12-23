@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: CI/CD settings
 ---
@@ -122,16 +122,19 @@ To set the default expiration time for job artifacts:
 
 #### Keep artifacts from latest successful pipelines
 
-Preserve artifacts from the most recent successful pipeline
-for each Git ref (branch or tag), regardless of their expiration time.
+For each Git ref (branch or tag), GitLab preserves artifacts from the following:
 
-By default, this setting is turned on.
+- The latest pipeline for the ref, even if it failed or is blocked by a manual job.
+- The most recent successful pipeline, if it's different from the latest pipeline.
+
+By default, these artifacts are preserved regardless of their expiration time.
 
 This setting takes precedence over [project settings](../../ci/jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs).
 If turned off for an instance, it cannot be turned on for individual projects.
 
 When this feature is turned off, existing preserved artifacts don't immediately expire.
-A new successful pipeline must run on a branch before its artifacts can expire.
+A newer pipeline on the branch must complete, or become blocked by a manual job,
+before those artifacts can expire.
 
 > [!note]
 > All application settings have a [customizable cache expiry interval](../application_settings_cache.md),
@@ -158,16 +161,33 @@ The external redirect warning page is displayed by default. To hide it:
 
 #### Archive pipelines
 
+{{< history >}}
+
+- Deletion of job configuration from archived pipelines [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271984) in GitLab 19.7.
+
+{{< /history >}}
+
 Archive old pipelines and all their jobs automatically after a specified time period. Archived jobs:
 
 - Display an informational notice **This job is archived** at the top of the job log.
 - Cannot be re-run or retried.
 - Cannot run as [on-stop deployment actions](../../ci/environments/_index.md#stopping-an-environment) when environments auto-stop.
-- Continue to have visible job logs.
+- Continue to have visible job logs. After jobs lose access to their configuration,
+  only users with the Developer, Maintainer, or Owner role can view the logs.
 
 The archive duration is measured from the time the pipeline is created. It must be at least 1 day.
 Examples of valid durations include `15 days`, `1 month`, and `2 years`.
 Leave this field empty to never archive pipelines automatically.
+
+GitLab groups pipelines into CI/CD partitions by creation time, one partition for each
+[time window](../cicd/limits.md#maximum-time-window-for-cicd-partitions).
+About one day after all pipelines in a partition are archived, their jobs lose access to their
+job configuration records.
+This configuration includes job keywords from the `.gitlab-ci.yml` file, such as `script`, `tags`, and `variables`.
+
+> [!warning]
+> GitLab permanently deletes job configurations two to four weeks after their pipelines are archived.
+> Changing or clearing the archive duration does not restore job configurations, and archived jobs stay archived.
 
 For GitLab.com, see [pipeline archival](../../user/gitlab_com/_index.md#cicd).
 
@@ -246,6 +266,25 @@ The Jenkins migration banner is displayed by default. To hide it:
 1. Select the **Show the migrate from Jenkins banner** checkbox.
 1. Select **Save changes**.
 
+#### Require authentication for the CI Lint API
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267969) in GitLab 19.6.
+
+{{< /history >}}
+
+By default, unauthenticated users can use the [CI Lint API](../../api/lint.md#validate-existing-cicd-configuration)
+to validate the CI/CD configuration of public projects.
+
+To require authentication for this endpoint:
+
+1. Select the **Require authentication for the CI Lint API** checkbox.
+1. Select **Save changes**.
+
+When this setting is turned on, requests that use a CI/CD job token (`CI_JOB_TOKEN`)
+also return `401 Unauthorized`, because this endpoint doesn't accept job tokens.
+
 ## Access package registry settings
 
 Configure NuGet package validation, Helm package limits, package file size limits, and package forwarding.
@@ -317,7 +356,7 @@ By default, GitLab forwards package requests to their respective public registri
 To turn off package forwarding:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Groups** and find your group.
+1. In the left sidebar, select **Instance overview** > **Groups** and find your group.
 1. Select **Settings** > **CI/CD**.
 1. Expand **Package registry**.
 1. Clear either of the following checkboxes:
@@ -387,7 +426,7 @@ Prerequisites:
 To restrict runner registration for a specific group:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Groups** and find your group.
+1. In the left sidebar, select **Instance overview** > **Groups** and find your group.
 1. Select **Edit**.
 1. Under **Runner Registration**, clear the **New group runners can be registered** checkbox.
 1. Select **Save changes**.
@@ -425,15 +464,68 @@ To enforce job token allowlists:
 1. Under **Authorized groups and projects**, select the **Enable and enforce job token allowlist for all projects** checkbox.
 1. Select **Save changes**.
 
+## JWT restriction for reclaimed project paths
+
+{{< history >}}
+
+- Restriction [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/600358) in GitLab 19.1.
+- `block_jwt_for_reclaimed_paths` application setting [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/623356) in GitLab 19.4.
+
+{{< /history >}}
+
+GitLab blocks JWT and OIDC token generation in CI/CD pipelines for projects that are
+renamed or moved to a previously used namespace path. This restriction prevents namespace-reclamation
+authentication bypass attacks.
+
+Administrators can disable this restriction if CI/CD pipelines are blocked in moved
+or renamed projects, but this is a security risk.
+
+> [!warning]
+> Disabling this restriction removes a security control that prevents namespace-reclamation
+> authentication bypass attacks. Only disable this setting if you understand and accept the
+> insider-threat risk. The restriction is enabled by default and should remain enabled on
+> most instances.
+
+To disable the reclaimed-path JWT restriction:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **CI/CD**.
+1. Expand **Continuous Integration and Deployment**.
+1. Clear the **Block JWT generation in reclaimed project paths** checkbox.
+1. Select **Save changes**.
+
+When enabled, tokens fail to generate in CI/CD jobs with this error:
+
+- ``ID token issuance is disabled in CI because a project path in the `sub` claim was previously used by a different project.``
+
 ## Access job log settings
 
-Control how CI/CD job logs are stored and processed.
+Control how CI/CD job logs are stored, processed, and updated.
 
 To access these settings:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **CI/CD**.
 1. Expand **Job logs**.
+
+### Configure the frequency of job log updates
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/565373) in GitLab 19.5.
+
+{{< /history >}}
+
+Configure how often job log updates are sent while a job is running.
+Lower intervals make job logs appear sooner, but increase the number of trace update requests.
+The interval used when the job log is open must be less than or equal to the interval used when the
+job log is not open.
+
+To configure job log update intervals:
+
+1. In **Job log update interval**, enter a value.
+1. In **Job log update interval when open**, enter a value.
+1. Select **Save changes**.
 
 ### Configure incremental logging
 

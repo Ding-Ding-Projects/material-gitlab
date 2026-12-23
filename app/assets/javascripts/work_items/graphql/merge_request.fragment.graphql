@@ -4,7 +4,7 @@ fragment MergeRequestFragment on MergeRequest {
   id
   iid
   title
-  webUrl
+  webPath
   state
   mergedAt
   closedAt

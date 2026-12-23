@@ -14,6 +14,13 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::ChildPipeline do
     expect(pipeline['include']).to contain_exactly({ 'local' => described_class::TEMPLATE_PATH })
   end
 
+  it 'serializes collectors across pipelines so notification checks cannot overlap' do
+    path = File.expand_path("../../../../../../#{described_class::TEMPLATE_PATH}", __dir__)
+    template = YAML.safe_load_file(path, aliases: true)
+
+    expect(template.fetch(described_class::COLLECT_JOB).fetch('resource_group')).to eq('ai-principles-publication')
+  end
+
   it 'emits one distill job per principle' do
     expect(pipeline.slice('distill:alpha', 'distill:beta')).to eq(
       'distill:alpha' => {

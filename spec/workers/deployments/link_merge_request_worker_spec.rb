@@ -60,7 +60,7 @@ RSpec.describe Deployments::LinkMergeRequestWorker, feature_category: :continuou
         target_branch: 'foo'
       )
 
-      subject
+      perform_idempotent_work
 
       expect(deployment.merge_requests).to include(mr1, mr2)
       expect(deployment.merge_requests).not_to include(mr3)

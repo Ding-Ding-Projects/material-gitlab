@@ -1,23 +1,13 @@
 #import "~/graphql_shared/fragments/user.fragment.graphql"
 
 # @feature_category: team_planning
-query workItemParticipants($fullPath: ID!, $iid: String!, $useWorkItemFeatures: Boolean = false) {
+query workItemParticipants($fullPath: ID!, $iid: String!) {
   namespace(fullPath: $fullPath) {
     id
     workItem(iid: $iid) {
       id
-      widgets @skip(if: $useWorkItemFeatures) {
-        ... on WorkItemWidgetParticipants {
-          type
-          participants {
-            count
-            nodes {
-              ...User
-            }
-          }
-        }
-      }
-      features @include(if: $useWorkItemFeatures) {
+
+      features {
         participants {
           type
           participants {

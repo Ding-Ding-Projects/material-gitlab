@@ -14,9 +14,11 @@ RSpec.describe 'User creates release', :js, feature_category: :continuous_delive
   let(:new_page_url) { new_project_release_path(project) }
   let(:tag_name) { 'new-tag' }
 
-  before do
+  before_all do
     project.add_developer(user)
+  end
 
+  before do
     sign_in(user)
 
     visit new_page_url
@@ -130,9 +132,9 @@ RSpec.describe 'User creates release', :js, feature_category: :continuous_delive
     it 'creates release with preselected tag' do
       expect(page).to have_button 'v1.1.0'
 
-      open_tag_popover 'v1.1.0'
+      open_tag_dropdown 'v1.1.0'
 
-      expect(page).not_to have_selector('[data-testid="create-from-field"]')
+      expect(page).to have_no_css('[data-testid="create-from-field"]')
 
       click_button('Create release')
 

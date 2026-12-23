@@ -5,9 +5,50 @@ module Security
     class VariablesOverride
       DOTENV_ALLOW_OVERRIDE = 'allow_override'
 
+      # Variables that select the analyzer image of the scan templates injected by Scan Execution Policies.
+      # Instance, group and project variables may set them (offline installs rely on that),
+      # but pipeline, schedule, manual and dotenv variables must not.
+      ANALYZER_IMAGE_VARIABLES = %w[
+        CI_TEMPLATE_REGISTRY_HOST
+        SECURE_ANALYZERS_PREFIX
+        SAST_ANALYZER_IMAGE
+        SAST_ANALYZER_IMAGE_TAG
+        SAST_IMAGE_SUFFIX
+        SECRETS_ANALYZER_IMAGE
+        SECRETS_ANALYZER_VERSION
+        GSS_ANALYZER_IMAGE
+        SECRET_DETECTION_IMAGE_SUFFIX
+        DS_ANALYZER_IMAGE
+        DS_ANALYZER_NAME
+        DS_MAJOR_VERSION
+        DS_IMAGE_SUFFIX
+        DS_MAVEN_RESOLUTION_IMAGE
+        DS_PYTHON_RESOLUTION_IMAGE
+        DS_GRADLE_RESOLUTION_IMAGE
+        CS_ANALYZER_IMAGE
+        CS_IMAGE_SUFFIX
+        DAST_VERSION
+        DAST_IMAGE_SUFFIX
+        DAST_API_IMAGE
+        DAST_API_VERSION
+        DAST_API_IMAGE_SUFFIX
+      ].to_set.freeze
+
+      # Runner and Git variables (`GIT_*`) control which source tree the injected scan job checks out.
+      # Locked from the same sources so policy scans always check out the pipeline source tree.
+      SOURCE_CHECKOUT_VARIABLE_PREFIX = 'GIT_'
+
       def initialize(project:, job_options:)
         @project = project
         extract_job_options(job_options)
+      end
+
+      def reject_locked_scan_job_variables(variables)
+        return variables unless policy_job? && !pipeline_execution_policy_job?
+
+        variables.reject do |var|
+          ANALYZER_IMAGE_VARIABLES.include?(var.key) || var.key.start_with?(SOURCE_CHECKOUT_VARIABLE_PREFIX)
+        end
       end
 
       # This is the original way of enforcing policy variables.

@@ -8,7 +8,7 @@ module Mutations
           graphql_name 'AiCatalogFlowCreate'
 
           include Gitlab::Graphql::Authorize::AuthorizeResource
-          include ::Mutations::Ai::Catalog::ValidatesItemVisibility
+          include ::Mutations::Ai::Catalog::AiCatalogSaveRateLimitable
 
           field :item,
             ::Types::Ai::Catalog::FlowType,
@@ -46,11 +46,15 @@ module Mutations
             description: 'YAML definition for the flow.'
 
           authorize :create_ai_catalog_flow
+          authorize_granular_token permissions: :create_ai_catalog_flow,
+            boundary_argument: :project_id, boundary_type: :project
 
           validates exactly_one_of: [:public, :visibility]
 
           def resolve(args)
             project = authorized_find!(id: args[:project_id])
+
+            return { item: nil, errors: [ai_catalog_save_rate_limited_message] } if ai_catalog_save_rate_limited?
 
             service_args = args.except(:project_id)
 

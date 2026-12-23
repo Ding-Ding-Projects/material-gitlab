@@ -116,19 +116,23 @@ describe('Design reply form component', () => {
     expect(findFileUploadContainer().exists()).toBe(true);
   });
 
-  it('renders button text as "Comment" when creating a comment', () => {
+  it('renders button text as "Comment" for a new comment', () => {
     expect(findSubmitButton().html()).toMatchSnapshot();
   });
 
-  it('renders button text as "Save comment" when creating a comment', () => {
-    createComponent({ props: { isNewComment: false } });
+  describe('when isNewComment is false', () => {
+    beforeEach(() => {
+      createComponent({ props: { isNewComment: false } });
+    });
 
-    expect(findSubmitButton().html()).toMatchSnapshot();
+    it('renders button text as "Save comment"', () => {
+      expect(findSubmitButton().html()).toMatchSnapshot();
+    });
   });
 
   describe('when form has no text', () => {
     it('submit button is disabled', () => {
-      expect(findSubmitButton().attributes().disabled).toBe('disabled');
+      expect(findSubmitButton().attributes()['aria-disabled']).toBe('true');
     });
 
     it.each`
@@ -157,7 +161,7 @@ describe('Design reply form component', () => {
   describe('when the form has text', () => {
     it('submit button is enabled', () => {
       createComponent({ props: { value: mockComment } });
-      expect(findSubmitButton().attributes().disabled).toBeUndefined();
+      expect(findSubmitButton().attributes()['aria-disabled']).toBeUndefined();
     });
 
     it('calls a mutation on submit button click event', () => {
@@ -213,22 +217,27 @@ describe('Design reply form component', () => {
       expect(createImageNoteMutationSuccessHandler).toHaveBeenCalledWith(createNoteMutationData);
     });
 
-    it('shows error message when mutation fails', async () => {
-      createComponent({
-        props: {
-          designNoteMutation: createImageDiffNoteMutation,
-          value: mockComment,
-        },
-        createImageNoteMutationHandler: createImageNoteMutationError,
-        data: {
-          errorMessage: 'error',
-        },
+    describe('when mutation fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            designNoteMutation: createImageDiffNoteMutation,
+            value: mockComment,
+          },
+          createImageNoteMutationHandler: createImageNoteMutationError,
+          data: {
+            errorMessage: 'error',
+          },
+        });
+
+        findSubmitButton().vm.$emit('click');
+
+        await waitForPromises();
       });
 
-      findSubmitButton().vm.$emit('click');
-
-      await waitForPromises();
-      expect(findAlert().exists()).toBe(true);
+      it('shows error message', () => {
+        expect(findAlert().exists()).toBe(true);
+      });
     });
 
     it.each`
@@ -252,15 +261,19 @@ describe('Design reply form component', () => {
       expect(wrapper.emitted('cancel-form')).toHaveLength(1);
     });
 
-    it('opens confirmation modal on Escape key when text has changed', () => {
-      findTextarea().setValue(mockComment);
+    describe('when text has changed', () => {
+      beforeEach(() => {
+        findTextarea().setValue(mockComment);
 
-      findTextarea().trigger('keydown.esc');
+        findTextarea().trigger('keydown.esc');
+      });
 
-      expect(confirmAction).toHaveBeenCalled();
+      it('opens confirmation modal on Escape key', () => {
+        expect(confirmAction).toHaveBeenCalled();
+      });
     });
 
-    it('emits cancelForm event when confirmed', async () => {
+    it('emits cancelForm event if the cancel is confirmed', async () => {
       confirmAction.mockResolvedValueOnce(true);
 
       createComponent({ props: { value: mockComment } });
@@ -274,7 +287,7 @@ describe('Design reply form component', () => {
       expect(wrapper.emitted('cancel-form')).toHaveLength(1);
     });
 
-    it('does not emit cancelForm event when not confirmed', async () => {
+    it('does not emit cancelForm event if the cancel is not confirmed', async () => {
       confirmAction.mockResolvedValueOnce(false);
 
       createComponent({ props: { value: mockComment } });
@@ -288,13 +301,17 @@ describe('Design reply form component', () => {
       expect(wrapper.emitted('cancel-form')).toBeUndefined();
     });
 
-    it('does not open a second confirmation modal when Escape is pressed multiple times rapidly', () => {
-      findTextarea().setValue(mockComment);
+    describe('when Escape is pressed multiple times rapidly', () => {
+      beforeEach(() => {
+        findTextarea().setValue(mockComment);
 
-      findTextarea().trigger('keydown.esc');
-      findTextarea().trigger('keydown.esc');
+        findTextarea().trigger('keydown.esc');
+        findTextarea().trigger('keydown.esc');
+      });
 
-      expect(confirmAction).toHaveBeenCalledTimes(1);
+      it('does not open a second confirmation modal', () => {
+        expect(confirmAction).toHaveBeenCalledTimes(1);
+      });
     });
   });
 

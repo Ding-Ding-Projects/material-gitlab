@@ -113,29 +113,46 @@ describe('DiffFileDiscussions', () => {
     expect(wrapper.findComponent(DiffFileDiscussionExpansion).exists()).toBe(false);
   });
 
-  it('renders NoteForm when a file discussion form exists', () => {
-    store.discussions = [createFileForm()];
-    createComponent();
-    expect(wrapper.findComponent(NoteForm).exists()).toBe(true);
+  describe('when a file discussion form exists', () => {
+    beforeEach(() => {
+      store.discussions = [createFileForm()];
+      createComponent();
+    });
+
+    it('renders NoteForm', () => {
+      expect(wrapper.findComponent(NoteForm).exists()).toBe(true);
+    });
   });
 
-  it('emits empty when discussions become empty', async () => {
-    store.discussions = [createFileForm()];
-    createComponent();
-    store.discussions = [];
-    await nextTick();
-    expect(wrapper.emitted('empty')).toStrictEqual([[]]);
+  describe('when discussions become empty', () => {
+    beforeEach(async () => {
+      store.discussions = [createFileForm()];
+      createComponent();
+      store.discussions = [];
+      await nextTick();
+    });
+
+    it('emits empty', () => {
+      expect(wrapper.emitted('empty')).toStrictEqual([[]]);
+    });
   });
 
-  it('delegates note saving to store.createFileDiscussion with undefined showWhitespace when not provided', async () => {
-    const form = createFileForm();
-    store.discussions = [form];
-    createComponent();
-    await wrapper.findComponent(NoteForm).props('saveNote')('my comment');
-    expect(store.createFileDiscussion).toHaveBeenCalledWith({
-      discussion: form,
-      noteBody: 'my comment',
-      showWhitespace: undefined,
+  describe('when showWhitespace is not provided', () => {
+    let form;
+
+    beforeEach(async () => {
+      form = createFileForm();
+      store.discussions = [form];
+      createComponent();
+      await wrapper.findComponent(NoteForm).props('saveNote')('my comment');
+    });
+
+    it('delegates note saving to store.createFileDiscussion with undefined showWhitespace', () => {
+      expect(store.createFileDiscussion).toHaveBeenCalledWith({
+        discussion: form,
+        noteBody: 'my comment',
+        showWhitespace: undefined,
+      });
     });
   });
 
@@ -170,13 +187,18 @@ describe('DiffFileDiscussions', () => {
       expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
     });
 
-    it('always shows drafts even when regular discussions are hidden', () => {
-      store.setInitialDiscussions([
-        { ...createFileDiscussion(), hidden: true },
-        createDraftDiscussion(),
-      ]);
-      createComponent();
-      expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
+    describe('when regular discussions are hidden', () => {
+      beforeEach(() => {
+        store.setInitialDiscussions([
+          { ...createFileDiscussion(), hidden: true },
+          createDraftDiscussion(),
+        ]);
+        createComponent();
+      });
+
+      it('always shows drafts', () => {
+        expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
+      });
     });
 
     it('does not include drafts in collapsed discussions count', () => {
@@ -229,30 +251,45 @@ describe('DiffFileDiscussions', () => {
   });
 
   describe('expand discussion for linked note fragment', () => {
-    it('expands collapsed file discussions when hash matches a note', () => {
-      setWindowLocation('https://example.com/diffs#note_100');
-      const disc = {
-        ...createFileDiscussion(),
-        hidden: true,
-        notes: [{ id: 100, author: { id: 1 }, created_at: new Date().toISOString() }],
-      };
-      store.setInitialDiscussions([disc]);
-      createComponent();
-      expect(store.discussions[0].hidden).toBe(false);
+    describe('when hash matches a note', () => {
+      beforeEach(() => {
+        setWindowLocation('https://example.com/diffs#note_100');
+        const disc = {
+          ...createFileDiscussion(),
+          hidden: true,
+          notes: [{ id: 100, author: { id: 1 }, created_at: new Date().toISOString() }],
+        };
+        store.setInitialDiscussions([disc]);
+        createComponent();
+      });
+
+      it('expands collapsed file discussions', () => {
+        expect(store.discussions[0].hidden).toBe(false);
+      });
     });
 
-    it('does not expand when hash does not match any note', () => {
-      setWindowLocation('https://example.com/diffs#note_999');
-      store.setInitialDiscussions([{ ...createFileDiscussion(), hidden: true }]);
-      createComponent();
-      expect(store.discussions[0].hidden).toBe(true);
+    describe('when hash does not match any note', () => {
+      beforeEach(() => {
+        setWindowLocation('https://example.com/diffs#note_999');
+        store.setInitialDiscussions([{ ...createFileDiscussion(), hidden: true }]);
+        createComponent();
+      });
+
+      it('does not expand', () => {
+        expect(store.discussions[0].hidden).toBe(true);
+      });
     });
 
-    it('does not expand when there is no note hash', () => {
-      setWindowLocation('https://example.com/diffs');
-      store.setInitialDiscussions([{ ...createFileDiscussion(), hidden: true }]);
-      createComponent();
-      expect(store.discussions[0].hidden).toBe(true);
+    describe('when there is no note hash', () => {
+      beforeEach(() => {
+        setWindowLocation('https://example.com/diffs');
+        store.setInitialDiscussions([{ ...createFileDiscussion(), hidden: true }]);
+        createComponent();
+      });
+
+      it('does not expand', () => {
+        expect(store.discussions[0].hidden).toBe(true);
+      });
     });
   });
 });

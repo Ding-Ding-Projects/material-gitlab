@@ -45,7 +45,7 @@ module Ci
     attr_reader :current_user, :parent_group
 
     def authorized?
-      current_user.can?(:admin_group, parent_group)
+      Ability.allowed?(current_user, :admin_group, parent_group)
     end
   end
 end

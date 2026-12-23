@@ -12,6 +12,22 @@ module Ai
           new(model_metadata, search: search).execute
         end
 
+        # Builds an embedding model straight from a self-hosted record, bypassing the
+        # by ID lookup. This should only be used for testing
+        #
+        # The model_metadata is inferred from the self_hosted_model record
+        # The `model_ref` and `field` values are relevant in the indexing pipeline,
+        # but can be mocked for testing purposes.
+        def self.for_self_hosted_model(self_hosted_model)
+          model_metadata = {
+            model_type: ::Ai::ActiveContext::Embedding::MODEL_TYPE_SELF_HOSTED,
+            model_ref: self_hosted_model.name.presence || 'dummy-model-ref',
+            field: 'dummy_field'
+          }
+
+          new(model_metadata).build_self_hosted_model(self_hosted_model)
+        end
+
         def initialize(model_metadata, search: false)
           @model_metadata = model_metadata
           @search = search
@@ -20,22 +36,34 @@ module Ai
         def execute
           return if model_metadata.nil?
 
-          validate_model_ref_and_field!
-          validate_model_type!
+          validate_model_metadata!
 
           return gitlab_managed_model if ::Ai::ActiveContext.gitlab_selects_embedding_model?
 
           user_selected_model
         end
 
+        def build_self_hosted_model(record)
+          return if model_metadata.nil?
+
+          validate_model_metadata!
+
+          self_hosted_model(record)
+        end
+
         private
 
         attr_reader :model_metadata, :search
 
+        def validate_model_metadata!
+          validate_model_ref_and_field!
+          validate_model_type!
+        end
+
         def user_selected_model
           case model_type
           when ::Ai::ActiveContext::Embedding::MODEL_TYPE_GITLAB_MANAGED
-            gitlab_managed_model(use_cloud_aigw: true)
+            gitlab_managed_model
           when ::Ai::ActiveContext::Embedding::MODEL_TYPE_SELF_HOSTED
             self_hosted_model
           else
@@ -47,12 +75,12 @@ module Ai
           end
         end
 
-        def gitlab_managed_model(use_cloud_aigw: false)
+        def gitlab_managed_model
           validate_gitlab_managed_model!
 
           model_definition = ::Gitlab::Llm::Embeddings::ModelDefinition.for_gitlab_provided_code_embeddings(
             identifier: model_ref,
-            use_cloud_aigw: use_cloud_aigw
+            use_cloud_aigw: true
           )
 
           ::ActiveContext::EmbeddingModel.new(
@@ -69,11 +97,11 @@ module Ai
           )
         end
 
-        def self_hosted_model
-          validate_self_hosted_model!
+        def self_hosted_model(record = nil)
+          record = fetch_and_validate_self_hosted_model!(record)
 
           model_definition = ::Gitlab::Llm::Embeddings::ModelDefinition.for_self_hosted_code_embedding(
-            self_hosted_model_id: model_ref
+            self_hosted_model: record
           )
 
           ::ActiveContext::EmbeddingModel.new(
@@ -127,11 +155,13 @@ module Ai
           raise MissingModelDefinition, "Missing definitions for Gitlab-managed model: #{model_ref}"
         end
 
-        def validate_self_hosted_model!
-          record = ::Ai::SelfHostedModel.find_by_id(model_ref.to_i)
+        def fetch_and_validate_self_hosted_model!(record = nil)
+          record ||= ::Ai::SelfHostedModel.find_by_id(model_ref.to_i)
 
           raise MissingModelDefinition, "Self-hosted model with ID '#{model_ref}' not found" if record.nil?
           raise UnexpectedModelConfiguration, "Self-hosted model must have 'embedding' family" unless record.embedding?
+
+          record
         end
       end
     end

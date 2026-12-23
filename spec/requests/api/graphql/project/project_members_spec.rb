@@ -8,12 +8,8 @@ RSpec.describe 'getting project members information', feature_category: :groups_
   let_it_be(:parent_group) { create(:group, :public) }
   let_it_be(:parent_project) { create(:project, :public, group: parent_group) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:user_1) { create(:user, username: 'user', name: 'Same Name') }
-  let_it_be(:user_2) { create(:user, username: 'test', name: 'Same Name') }
-
-  before_all do
-    [user_1, user_2].each { |user| parent_group.add_guest(user) }
-  end
+  let_it_be(:user_1) { create(:user, username: 'user', name: 'Same Name', guest_of: parent_group) }
+  let_it_be(:user_2) { create(:user, username: 'test', name: 'Same Name', guest_of: parent_group) }
 
   it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_member] do
     let_it_be(:project) { create(:project) }
@@ -29,6 +25,25 @@ RSpec.describe 'getting project members information', feature_category: :groups_
 
     before_all do
       project.add_guest(user)
+    end
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+    [:read_project, :read_member] do
+    let_it_be(:project) { create(:project, :private) }
+    let(:boundary_object) { project }
+    let(:query) do
+      graphql_query_for('project',
+        { full_path: project.full_path },
+        [query_graphql_field('projectMembers', { relations: [:DIRECT] }, 'nodes { accessLevel { integerValue } }')]
+      )
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { %i[project project_members nodes access_level integer_value] }
+
+    before_all do
+      project.add_developer(user)
     end
   end
 
@@ -149,13 +164,15 @@ RSpec.describe 'getting project members information', feature_category: :groups_
   context 'merge request interactions' do
     let(:project_path) { var('ID!').with(parent_project.full_path) }
     let(:mr_a) do
-      var('MergeRequestID!')
-        .with(global_id_of(create(:merge_request, source_project: parent_project, source_branch: 'branch-1')))
+      mr = create(:merge_request, :skip_diff_creation, source_project: parent_project, source_branch: 'branch-1')
+
+      var('MergeRequestID!').with(global_id_of(mr))
     end
 
     let(:mr_b) do
-      var('MergeRequestID!')
-        .with(global_id_of(create(:merge_request, source_project: parent_project, source_branch: 'branch-2')))
+      mr = create(:merge_request, :skip_diff_creation, source_project: parent_project, source_branch: 'branch-2')
+
+      var('MergeRequestID!').with(global_id_of(mr))
     end
 
     let(:interaction_query) do
@@ -257,6 +274,26 @@ RSpec.describe 'getting project members information', feature_category: :groups_
 
       expect(graphql_errors).to be_nil
       expect_array_response(user_1, user_2)
+    end
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+    [:read_project, :read_member] do
+    let_it_be(:project) { create(:project) }
+    let(:boundary_object) { project }
+    let(:query) do
+      graphql_query_for('project',
+        { full_path: project.full_path },
+        [query_graphql_field('projectMembers', { relations: [:DIRECT] },
+          'nodes { ... on ProjectMember { userPermissions { readProject } } }')]
+      )
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { [:project, :project_members, :nodes, 0, :user_permissions] }
+
+    before_all do
+      project.add_guest(user)
     end
   end
 

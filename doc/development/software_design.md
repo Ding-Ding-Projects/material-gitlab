@@ -91,7 +91,7 @@ domain layer and infrastructure layer.
 
 For **domain layer** we refer to:
 
-1. Code in `app`, excluding the **application adapters** (controllers, API endpoints, and views).
+1. Code in `app`, excluding the application adapters (controllers, API endpoints, and views).
 1. Code in `lib` that specifically relates to domain logic.
 
 This includes `ActiveRecord` models, service objects, workers, and domain-specific Plain Old Ruby Objects.
@@ -180,7 +180,7 @@ In exceptional cases, we may need to add a new bounded context to the list. This
 
 1. **Is there ever a situation where the cop should be disabled**?
 
-   - The cop **should not** be disabled but it **could** be disabled temporarily if the offending class or module is part
+   - The cop should not be disabled but it could be disabled temporarily if the offending class or module is part
      of a cluster of classes that should otherwise be moved all together.
      In this case you could disable the cop and create a follow-up issue to move all the classes at once.
 
@@ -219,7 +219,9 @@ the business logic.
 This means that generic code should be separate from the domain code.
 
 Today a lot of the generic code lives in `lib/` but it's mixed with domain code.
-We should extract gems into `gems/` directory instead, as described in our [Gems development guidelines](gems.md).
+Do not add new generic code to `lib/`.
+Put new generic code in a gem in the `gems/` directory instead, and extract existing generic code into gems,
+as described in our [Gems development guidelines](gems.md).
 
 ## Taming Omniscient classes
 
@@ -239,6 +241,54 @@ Guidelines:
   Try to define behavior in the bounded context where it belongs, not where the data (or some of it) is.
   This helps creating facets of the omniscient object that are much more relevant in the bounded context than
   having generic and overloaded objects which bring more coupling and complexity.
+- Do not move methods out of an omniscient class into a mixin, for example an `ActiveSupport::Concern`, that the
+  class includes. A mixin still uses inheritance: its methods are still part of the omniscient class. It hides
+  the problem and keeps the coupling. Use composition instead: a dedicated class in the bounded context that
+  receives the record or its ID, for example `project_id`, in `initialize` and wraps it with domain-specific
+  methods. See [Example: Define a thin domain object around a generic model](#example-define-a-thin-domain-object-around-a-generic-model).
+
+### RuboCop enforcement
+
+The `Gitlab/OmniscientClassMethods` RuboCop cop prevents new instance and class methods in `Project`, `Group`, `User`, and `Organizations::Organization`, and in their `EE::Project`, `EE::Group`, `EE::User`, and `EE::Organizations::Organization` counterparts.
+The cop source is in [`omniscient_class_methods.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/rubocop/cop/gitlab/omniscient_class_methods.rb).
+For each class, the cop reads the methods it can define from two files in [`rubocop/cop/gitlab/config/omniscient_classes/<class_name>/`](https://gitlab.com/gitlab-org/gitlab/-/tree/master/rubocop/cop/gitlab/config/omniscient_classes):
+
+- `intrinsic_methods.yml`: methods that are fundamental to the identity of the record. These stay in the class.
+  A method enters this list primarily when it moves from `legacy_methods.yml` after agreement with the domain owners.
+  Brand new methods added to this list should be considered rare exceptions. Changes to this file need approval from its code owners.
+- `legacy_methods.yml`: methods that existed when the cop was added. These should move to the bounded context where they belong.
+
+In these files, class methods have a `self.` prefix (for example `self.find_by_url`), and instance methods have no prefix.
+
+What makes a method intrinsic depends on the class.
+`Project`, `Group` and `User` are generic concepts that every domain uses, so keep them as identity objects as much as possible.
+A method is intrinsic when it is one of these:
+
+- It reads an attribute defined in the database table that the class represents.
+- It is a derived method strongly linked to the identity of the record, for example the project full path (`full_path`).
+
+A method is not intrinsic when it is a responsibility linked to a domain, or to a cross-functional concept that can have its own class.
+
+Do not add methods to these files. Instead, define the behavior in a dedicated class in the bounded context, as described in the guidelines above.
+When you remove or move a method out of one of these classes, also remove it from `legacy_methods.yml`. The cop reports baseline entries for methods that the class no longer defines, so the list only gets shorter.
+
+#### Protect another class
+
+To protect another omniscient class, add it to the cop and to the baseline.
+
+1. Add the model file, and its EE module file if one exists, to the `Include` list of `Gitlab/OmniscientClassMethods` in `.rubocop.yml`.
+1. Run the baseline task:
+
+   ```shell
+   bundle exec rake rubocop:omniscient_classes:baseline
+   ```
+
+1. Add the new `intrinsic_methods.yml` files to `.gitlab/CODEOWNERS`, with the team that owns the class.
+1. Commit `.rubocop.yml`, `.gitlab/CODEOWNERS`, and the new baseline files in the same merge request.
+
+The task adds a directory for every class from the `Include` list that does not have one. It puts all current methods of the class in `legacy_methods.yml` and creates an empty `intrinsic_methods.yml`. It does not change classes that already have a directory.
+
+The task takes the class name from the file path, following the Zeitwerk naming convention. For example, `app/models/organizations/organization.rb` defines `Organizations::Organization`, stored in `organizations_organization/`, and `ee/app/models/ee/project.rb` defines `EE::Project`, stored in `ee_project/`.
 
 ### Example: Define a thin domain object around a generic model
 
@@ -382,6 +432,55 @@ end
 ```
 
 Real example of [similar refactoring](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92985).
+
+## Extract classes that own a decision
+
+Moving behavior out of a large class only helps when the new class owns a decision.
+A class that holds a table or a mapping while the caller still decides what to do with it
+splits one responsibility across two files.
+
+Two signs that an extraction has gone wrong:
+
+- A method's return value is only passed back into the same class by the caller.
+- A public method has one caller, and that caller only forwards the result.
+
+In both cases the state belongs inside the class.
+Give the class its inputs in `initialize`, move the decision into it, and let the caller ask once.
+
+```ruby
+# bad - Report decides, Renderer only hands state back and forth
+names = Renderer.active_names(format)
+Renderer.render(data, names)
+
+# good - Renderer owns the decision for one format
+Renderer.new(format).render(data)
+```
+
+## Keep logic in the class that owns its constants
+
+Code sometimes maps or compares another class's constants, such as a hash keyed by `OtherClass::CONSTANT`
+or a check like `type == OtherClass::CONSTANT`.
+When `OtherClass` or another caller already makes the same decision, keep a single copy in `OtherClass`
+and have every caller use it.
+A second copy drifts from the first, and gives the caller a responsibility that is not its own.
+
+```ruby
+# bad - Report repeats the mapping from formats to renderers that Export uses internally
+class Report
+  RENDERERS = { Export::CSV => CsvRenderer, Export::JSON => JsonRenderer }.freeze
+
+  def build(export)
+    [header, RENDERERS.fetch(export.format).new(export.rows).render].join("\n")
+  end
+end
+
+# good - Export owns its formats, and Report asks it
+class Report
+  def build(export)
+    [header, export.render].join("\n")
+  end
+end
+```
 
 ## Design software around use-cases, not entities
 

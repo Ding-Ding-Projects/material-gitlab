@@ -9,8 +9,8 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::LdapAddOnSeatSyncWorker, fea
 
   describe '#perform' do
     let_it_be(:provider) { 'ldapmain' }
-    let_it_be(:extern_uid_1) { 'uid=john,ou=people,dc=example,dc=com'  }
-    let_it_be(:extern_uid_2) { 'uid=mary,ou=people,dc=example,dc=com'  }
+    let_it_be(:extern_uid_1) { 'uid=john,ou=people,dc=example,dc=com' }
+    let_it_be(:extern_uid_2) { 'uid=mary,ou=people,dc=example,dc=com' }
 
     let_it_be(:user) { create(:omniauth_user, provider: provider, extern_uid: extern_uid_1) }
     let_it_be(:other_user) { create(:omniauth_user, provider: provider, extern_uid: extern_uid_2) }
@@ -111,8 +111,14 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::LdapAddOnSeatSyncWorker, fea
         context 'when the ldap user does not belongs to duo_add_on_groups' do
           let(:user_id) { other_user.id }
 
-          it 'removes the assigned seat' do
+          it 'removes the assigned seat and records a system audit event', :aggregate_failures do
+            stub_licensed_features(audit_events: true, admin_audit_log: true)
+
             expect { perform }.to change { add_on_purchase.reload.assigned_users.by_user(other_user).count }.by(-1)
+
+            event = AuditEvents::InstanceAuditEvent.where(event_name: 'duo_seat_unassigned').order(:id).last
+            expect(event.details).to include(author_name: '(System)', system_event: true, target_id: other_user.id)
+            expect(event.present.action).to eq('Unassigned GitLab Duo Enterprise seat via system job')
           end
 
           context 'when user does not have any seat assigned' do

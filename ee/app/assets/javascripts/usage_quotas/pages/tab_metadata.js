@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { __ } from '~/locale';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { createAsyncTabContentWrapper } from '~/usage_quotas/components/async_tab_content_wrapper';
 import apolloProvider from '../shared/provider';
 
@@ -26,12 +26,14 @@ export const parseProvideData = (el) => {
 };
 
 export const getPagesTabMetadata = ({ viewType } = {}) => {
-  const el = document.querySelector('#js-pages-deployments-app');
+  const el = document.querySelector('#js-pages-deployments-usage-app');
 
   if (!el) return false;
 
-  const PagesDeploymentsApp = () => {
-    const component = import(/* webpackChunkName: 'uq_pages' */ './components/app.vue');
+  const PagesDeploymentsUsageApp = () => {
+    const component = import(
+      /* webpackChunkName: 'uq_pages' */ './components/pages_deployments_usage_app.vue'
+    );
     return createAsyncTabContentWrapper(component);
   };
 
@@ -41,14 +43,14 @@ export const getPagesTabMetadata = ({ viewType } = {}) => {
     testid: 'pages-tab',
     featureCategory: 'pages',
     component: {
-      name: 'PagesDeploymentsTab',
+      name: 'PagesDeploymentsUsageTab',
       apolloProvider,
       provide: {
         viewType,
         ...parseProvideData(el),
       },
       render(createElement) {
-        return createElement(PagesDeploymentsApp);
+        return createElement(PagesDeploymentsUsageApp);
       },
     },
   };

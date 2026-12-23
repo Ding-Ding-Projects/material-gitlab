@@ -43,6 +43,10 @@ module Resolvers
       apply_lookahead(projects)
     end
 
+    def apply_lookahead(query)
+      ::Gitlab::Organizations::Isolation.allow_query_scoping_for(super)
+    end
+
     private
 
     def finder_params(args)

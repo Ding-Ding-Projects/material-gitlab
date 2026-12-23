@@ -48,7 +48,7 @@ module API
             hostname: process['hostname'],
             pid: process['pid'],
             tag: process['tag'],
-            started_at: Time.at(process['started_at']),
+            started_at: Time.zone.at(process['started_at']),
             queues: process['queues'],
             labels: process['labels'],
             concurrency: process['concurrency'],
@@ -86,9 +86,10 @@ module API
     desc 'List all job queue metrics' do
       detail 'Lists all details about all Sidekiq job queues, including backlog size and latency.'
       failure [[401, 'Unauthorized'], [403, 'Forbidden']]
+      success code: 200
       tags ['sidekiq']
     end
-    route_setting :authorization, permissions: :read_sidekiq_metric, boundary_type: :instance
+    route_setting :authorization, permissions: :read_sidekiq_metric, boundary_type: :instance, assignable_when: [:admin]
     get 'sidekiq/queue_metrics' do
       { queues: queue_metrics }
     end
@@ -97,9 +98,10 @@ module API
       detail 'Lists all details about all registered Sidekiq worker processes, including hostname, process ID, ' \
         'queues, and concurrency settings.'
       failure [[401, 'Unauthorized'], [403, 'Forbidden']]
+      success code: 200
       tags ['sidekiq']
     end
-    route_setting :authorization, permissions: :read_sidekiq_metric, boundary_type: :instance
+    route_setting :authorization, permissions: :read_sidekiq_metric, boundary_type: :instance, assignable_when: [:admin]
     get 'sidekiq/process_metrics' do
       { processes: process_metrics }
     end
@@ -107,9 +109,10 @@ module API
     desc 'Retrieve job completion metrics' do
       detail 'Retrieves statistics on the completion status of all Sidekiq jobs.'
       failure [[401, 'Unauthorized'], [403, 'Forbidden']]
+      success code: 200
       tags ['sidekiq']
     end
-    route_setting :authorization, permissions: :read_sidekiq_metric, boundary_type: :instance
+    route_setting :authorization, permissions: :read_sidekiq_metric, boundary_type: :instance, assignable_when: [:admin]
     get 'sidekiq/job_stats' do
       { jobs: job_stats }
     end
@@ -117,9 +120,10 @@ module API
     desc 'List all Sidekiq metrics' do
       detail 'Lists all Sidekiq metrics. Includes queue, process, and job completion metrics.'
       failure [[401, 'Unauthorized'], [403, 'Forbidden']]
+      success code: 200
       tags ['sidekiq']
     end
-    route_setting :authorization, permissions: :read_sidekiq_metric, boundary_type: :instance
+    route_setting :authorization, permissions: :read_sidekiq_metric, boundary_type: :instance, assignable_when: [:admin]
     get 'sidekiq/compound_metrics' do
       { queues: queue_metrics, processes: process_metrics, jobs: job_stats }
     end

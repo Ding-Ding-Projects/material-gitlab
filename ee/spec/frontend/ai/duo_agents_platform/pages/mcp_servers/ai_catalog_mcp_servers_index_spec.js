@@ -51,9 +51,14 @@ describe('AiCatalogMcpServersIndex', () => {
       expect(findMcpServerList().props('isLoading')).toBe(true);
     });
 
-    it('passes isLoading as false to the list when not loading', () => {
-      createComponent({ isLoading: false });
-      expect(findMcpServerList().props('isLoading')).toBe(false);
+    describe('when not loading', () => {
+      beforeEach(() => {
+        createComponent({ isLoading: false });
+      });
+
+      it('passes isLoading as false to the list', () => {
+        expect(findMcpServerList().props('isLoading')).toBe(false);
+      });
     });
   });
 
@@ -92,8 +97,10 @@ describe('AiCatalogMcpServersIndex', () => {
       );
     });
 
-    it('does not render a description in the header when description prop is not set', () => {
-      expect(findListHeader().text()).not.toContain('MCP servers associated');
+    describe('when description prop is not set', () => {
+      it('does not render a description in the header', () => {
+        expect(findListHeader().text()).not.toContain('MCP servers associated');
+      });
     });
   });
 
@@ -113,19 +120,34 @@ describe('AiCatalogMcpServersIndex', () => {
       createComponent();
     });
 
-    it('emits next-page when the list emits next-page', () => {
-      findMcpServerList().vm.$emit('next-page');
-      expect(wrapper.emitted('next-page')).toHaveLength(1);
+    describe('when the list emits next-page', () => {
+      beforeEach(() => {
+        findMcpServerList().vm.$emit('next-page');
+      });
+
+      it('emits next-page', () => {
+        expect(wrapper.emitted('next-page')).toHaveLength(1);
+      });
     });
 
-    it('emits prev-page when the list emits prev-page', () => {
-      findMcpServerList().vm.$emit('prev-page');
-      expect(wrapper.emitted('prev-page')).toHaveLength(1);
+    describe('when the list emits prev-page', () => {
+      beforeEach(() => {
+        findMcpServerList().vm.$emit('prev-page');
+      });
+
+      it('emits prev-page', () => {
+        expect(wrapper.emitted('prev-page')).toHaveLength(1);
+      });
     });
 
-    it('emits connect with the server when the list emits connect', () => {
-      findMcpServerList().vm.$emit('connect', mockMcpServer1);
-      expect(wrapper.emitted('connect')).toEqual([[mockMcpServer1]]);
+    describe('when the list emits connect', () => {
+      beforeEach(() => {
+        findMcpServerList().vm.$emit('connect', mockMcpServer1);
+      });
+
+      it('emits connect with the server', () => {
+        expect(wrapper.emitted('connect')).toEqual([[mockMcpServer1]]);
+      });
     });
   });
 });

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_planning do
+RSpec.describe WorkItems::DataSync::MoveService, :clean_gitlab_redis_rate_limiting, feature_category: :team_planning do
   let_it_be(:support_bot) { create(:support_bot) }
   let_it_be(:parent_group) { create(:group) }
   let_it_be(:group) { create(:group) }
@@ -19,11 +19,14 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
 
   let_it_be_with_refind(:target_namespace) { target_group }
 
+  let(:service_params) { {} }
+
   let(:service) do
     described_class.new(
       work_item: original_work_item,
       target_namespace: target_namespace,
-      current_user: current_user
+      current_user: current_user,
+      params: service_params
     )
   end
 
@@ -32,7 +35,7 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
   end
 
   before do
-    stub_licensed_features(epics: true, work_item_status: true)
+    stub_licensed_features(epics: true, work_item_status: true, ai_workflows: true)
   end
 
   context 'when user does not have permissions' do
@@ -79,7 +82,103 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
         target_namespace.schedule_deletion!(transition_user: current_user)
       end
 
-      it_behaves_like 'fails to transfer work item', 'Unable to move. Target namespace is pending deletion.'
+      # A group scheduled for deletion is read-only, so `can_move?` now fails before
+      # `verify_can_move_work_item` reaches its pending-deletion branch. That branch still
+      # applies to deletion in progress and to project namespaces.
+      it_behaves_like 'fails to transfer work item', 'Unable to move. You have insufficient permissions.'
+    end
+
+    context 'when moving a test case with an epic parent' do
+      let_it_be(:source_project) { create(:project, group: group) }
+      let_it_be(:epic) { create(:work_item, :epic, namespace: group) }
+      let_it_be_with_reload(:original_work_item) { create(:work_item, :test_case, project: source_project) }
+      let_it_be(:parent_link) { create(:parent_link, work_item_parent: epic, work_item: original_work_item) }
+
+      let(:target_namespace) { project.project_namespace }
+
+      before do
+        stub_licensed_features(epics: true, quality_management: true)
+      end
+
+      it 'moves the test case with its parent', :aggregate_failures do
+        response = service.execute
+
+        expect(response).to be_success
+        expect(response[:work_item].reload.work_item_parent).to eq(epic)
+      end
+
+      context 'when work_item_test_case_migration is disabled for the target root group' do
+        before do
+          stub_feature_flags(work_item_test_case_migration: group)
+        end
+
+        it 'rejects the move before anything is created', :aggregate_failures do
+          response = nil
+
+          expect { response = service.execute }.not_to change { WorkItem.count }
+
+          expect(response).to be_error
+          expect(response.message).to eq(
+            'Unable to perform this action. The target namespace does not support test cases with a parent item. ' \
+              'Remove the parent and try again.'
+          )
+          expect(original_work_item.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+        end
+
+        context 'when the test case has no parent' do
+          before do
+            parent_link.destroy!
+          end
+
+          it 'moves the test case' do
+            expect(service.execute).to be_success
+          end
+        end
+      end
+    end
+
+    context 'when the target namespace has no status license' do
+      # Refind so the widget list memoized on the work item under the license-off stub does not leak into
+      # examples that share the default work item.
+      let_it_be_with_refind(:original_work_item) { create(:work_item, :group_level, namespace: group) }
+
+      before do
+        stub_licensed_features(epics: true, work_item_status: false)
+      end
+
+      it 'writes a status row for the moved work item' do
+        new_work_item = service.execute[:work_item]
+
+        expect(new_work_item.current_status).to be_present
+      end
+
+      context 'when rows are not written without a license' do
+        before do
+          stub_feature_flags(work_item_status_rows_without_license: false)
+        end
+
+        it 'does not write a status row' do
+          new_work_item = service.execute[:work_item]
+
+          expect(new_work_item.current_status).to be_nil
+        end
+      end
+    end
+
+    context 'when the work item has a decision log' do
+      before do
+        create(:note, noteable: original_work_item, namespace: group)
+      end
+
+      it 'locks the decisions after copying the notes and before setting moved_to', :aggregate_failures do
+        log = ActiveRecord::QueryRecorder.new { service.execute }.log
+        notes_copied_at = log.index { |sql| sql.include?('INSERT INTO "notes"') }
+        locked_at = log.index { |sql| sql.include?('pg_advisory_xact_lock(') }
+        moved_at = log.index { |sql| sql.match?(/UPDATE "issues" SET .*"moved_to_id"/) }
+
+        expect(locked_at).to be > notes_copied_at
+        expect(locked_at).to be < moved_at
+      end
     end
 
     context 'when cloning work item with success', :freeze_time do
@@ -158,6 +257,14 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
         end
 
         it_behaves_like 'cloneable and moveable work item'
+
+        # Epics skip type resolution; the id must still be consumed or it leaks
+        # into the create params (regression from the /move [type:] support).
+        context 'when target_work_item_type_id is provided' do
+          let(:service_params) { { target_work_item_type_id: original_work_item.work_item_type_id } }
+
+          it_behaves_like 'cloneable and moveable work item'
+        end
 
         context 'when cleanup original data is enabled' do
           before do

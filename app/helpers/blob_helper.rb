@@ -9,7 +9,7 @@ module BlobHelper
 
   def ide_edit_path(project = @project, ref = @ref, path = @path)
     project_path =
-      if !current_user || can?(current_user, :push_code, project)
+      if !current_user || Ability.allowed?(current_user, :push_code, project)
         project.full_path
       else
         # We currently always fork to the user's namespace
@@ -68,7 +68,8 @@ module BlobHelper
   end
 
   def edit_blob_button(project = @project, ref = @ref, path = @path, options = {})
-    return unless blob = readable_blob(options, path, project, ref)
+    blob = readable_blob(options, path, project, ref)
+    return unless blob
 
     common_classes = "js-edit-blob gl-ml-3 #{options[:extra_class]}"
 
@@ -161,7 +162,6 @@ module BlobHelper
       'blob-filename' => @blob && @blob.path,
       'project-id' => project.id,
       'project-path': project.full_path,
-      'is-markdown' => @blob && @blob.path && Gitlab::MarkupHelper.gitlab_markdown?(@blob.path),
       'preview-markdown-path' => preview_markdown_path(project),
       'form-method' => method
     }
@@ -184,14 +184,14 @@ module BlobHelper
     return if blob.binary? || blob.stored_externally?
 
     title = _('Open raw')
-    render Pajamas::ButtonComponent.new(href: external_storage_url_or_path(blob_raw_path), target: '_blank', icon: 'doc-code', button_options: { title: title, class: 'has-tooltip', rel: 'noopener noreferrer', data: { container: 'body' } })
+    render Pajamas::ButtonComponent.new(href: external_storage_url_or_path(blob_raw_path), target: '_blank', icon: 'doc-code', button_options: { title: title, class: 'has-tooltip', rel: 'noopener noreferrer' })
   end
 
   def download_blob_button(blob)
     return if blob.empty?
 
     title = _('Download')
-    render Pajamas::ButtonComponent.new(href: external_storage_url_or_path(blob_raw_path(inline: false)), target: '_blank', icon: 'download', button_options: { download: @path, title: title, class: 'has-tooltip', rel: 'noopener noreferrer', data: { container: 'body' } })
+    render Pajamas::ButtonComponent.new(href: external_storage_url_or_path(blob_raw_path(inline: false)), target: '_blank', icon: 'download', button_options: { download: @path, title: title, class: 'has-tooltip', rel: 'noopener noreferrer' })
   end
 
   def blob_render_error_reason(viewer)
@@ -234,7 +234,9 @@ module BlobHelper
   def contribution_options(project)
     options = []
 
-    options << link_to("submit an issue", new_project_issue_path(project)) if can?(current_user, :create_issue, project)
+    if Ability.allowed?(current_user, :create_issue, project)
+      options << link_to("submit an issue", new_project_issue_path(project))
+    end
 
     merge_project = merge_request_source_project_for_project(@project)
     options << link_to("create a merge request", project_new_merge_request_path(project)) if merge_project
@@ -275,7 +277,7 @@ module BlobHelper
 
     # Disabled buttons with tooltips should have the tooltip attached
     # to a wrapper element https://bootstrap-vue.org/docs/components/tooltip#disabled-elements
-    content_tag(:span, button, class: 'has-tooltip', title: _('You can only edit files when you are on a branch'), data: { container: 'body' })
+    content_tag(:span, button, class: 'has-tooltip', title: _('You can only edit files when you are on a branch'))
   end
 
   def edit_link_tag(link_text, edit_path, common_classes)
@@ -290,7 +292,7 @@ module BlobHelper
       # This condition only applies to users who are logged in
     elsif !current_user || (current_user && can_modify_blob?(blob, project, ref))
       edit_link_tag(text, edit_path, common_classes)
-    elsif can?(current_user, :fork_project, project) && can?(current_user, :create_merge_request_in, project)
+    elsif Ability.all_allowed?(current_user, [:fork_project, :create_merge_request_in], project)
       edit_fork_button_tag(common_classes, project, text, edit_blob_fork_params(edit_path))
     end
   end
@@ -302,9 +304,9 @@ module BlobHelper
       resource_id: project.to_global_id,
       original_branch: ref,
       escaped_ref: ActionDispatch::Journey::Router::Utils.escape_path(ref),
-      can_download_code: can?(current_user, :download_code, project).to_s,
+      can_download_code: Ability.allowed?(current_user, :download_code, project).to_s,
       full_name: project.name_with_namespace,
-      has_revs_file: (!project.repository.ignore_revs_file_blob.nil?).to_s
+      has_revs_file: project.repository.ignore_revs_file?.to_s
     }
   end
 
@@ -328,20 +330,22 @@ module BlobHelper
       http_url: http_enabled? ? http_clone_url_to_repo(project) : '',
       xcode_url: show_xcode_link?(project) ? xcode_uri_to_repo(project) : '',
       download_links: archive_download_links(project, ref, archive_prefix, @ref_type).to_json,
-      web_ide_button_options: web_ide_button_data({ blob: blob }).merge(fork_modal_options(project, blob)).to_json,
-      web_ide_button_default_branch: project.default_branch_or_main,
+      web_ide_button_options: repository_header_web_ide_button_options(blob),
       show_no_ssh_key_message: ssh_enabled? ? show_no_ssh_key_message?(project).to_s : '',
-      user_settings_ssh_keys_path: ssh_enabled? ? user_settings_ssh_keys_path : ''
+      user_settings_ssh_keys_path: ssh_enabled? ? user_settings_ssh_keys_path : '',
+      custom_code_dropdown_clients: custom_code_dropdown_clients_for(project).to_json
     }
   end
 
   def edit_blob_app_data(project, id, blob, ref, action)
     is_update = action == 'update'
     is_create = action == 'create'
-    can_push_to_project = can?(current_user, :push_code, project)
-    can_push_to_branch = project.present(current_user: current_user).can_current_user_push_to_branch?(ref)
+    can_push_to_project = Ability.allowed?(current_user, :push_code, project)
+    can_push_to_branch = !on_editable_commit?(project, ref) &&
+      project.present(current_user: current_user).can_current_user_push_to_branch?(ref)
     can_push_to_project_or_branch = can_push_to_project || can_push_to_branch
     next_fork_branch_name = edit_blob_next_fork_branch_name(project, can_push_to_project_or_branch)
+    fork_start_project_id = edit_blob_fork_start_project_id(project, can_push_to_project_or_branch)
 
     data = {
       action: action.to_s,
@@ -364,6 +368,7 @@ module BlobHelper
 
     # Only include next_fork_branch_name if we're actually using a fork
     data[:next_fork_branch_name] = next_fork_branch_name if next_fork_branch_name
+    data[:fork_start_project_id] = fork_start_project_id if fork_start_project_id
 
     data
   end
@@ -401,13 +406,13 @@ module BlobHelper
   def edit_blob_fork_project_id(project, ref)
     return unless can_collaborate_with_project?(project, ref: ref)
 
-    current_user&.fork_of(project)&.id
+    current_user&.namespace&.find_fork_of(project)&.id
   end
 
   def edit_blob_fork_project_path(project)
     return unless current_user&.namespace
 
-    fork_of_project = current_user.fork_of(project)
+    fork_of_project = current_user.namespace.find_fork_of(project)
     return unless fork_of_project
 
     fork_of_project.full_path
@@ -416,13 +421,21 @@ module BlobHelper
   def edit_blob_fork_project(project)
     return unless current_user&.namespace
 
-    current_user.fork_of(project)
+    current_user.namespace.find_fork_of(project)
   end
 
   def edit_blob_next_fork_branch_name(project, can_push_to_project_or_branch)
     return if can_push_to_project_or_branch
 
     edit_blob_fork_project(project)&.repository&.next_branch('patch')
+  end
+
+  # The Commits API only accepts a start_project that the fork was directly forked from
+  def edit_blob_fork_start_project_id(project, can_push_to_project_or_branch)
+    return if can_push_to_project_or_branch
+
+    fork_project = edit_blob_fork_project(project)
+    project.id if fork_project && Projects::Forks::Lineage.new(fork_project).forked_from?(project)
   end
 
   def archive_download_links(project, ref, archive_prefix, ref_type = nil)

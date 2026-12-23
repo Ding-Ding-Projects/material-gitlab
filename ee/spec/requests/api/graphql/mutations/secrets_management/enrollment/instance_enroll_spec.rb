@@ -43,20 +43,6 @@ RSpec.describe 'Enroll the instance in secrets manager', feature_category: :secr
       end
     end
 
-    context 'when enrollment feature flag is disabled' do
-      let_it_be(:current_user) { create(:admin) }
-
-      before do
-        stub_feature_flags(secrets_manager_instance_enrollment: false)
-      end
-
-      it 'returns a resource not available error' do
-        post_mutation
-
-        expect_graphql_errors_to_include("you don't have permission")
-      end
-    end
-
     context 'when current user is not an admin' do
       it 'returns a resource not available error' do
         post_mutation
@@ -67,6 +53,13 @@ RSpec.describe 'Enroll the instance in secrets manager', feature_category: :secr
 
     context 'when current user is an admin' do
       let_it_be(:current_user) { create(:admin) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        :create_secrets_manager_enrollment do
+        let(:user) { current_user }
+        let(:boundary_object) { :instance }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
 
       it 'enables instance enrollment', :aggregate_failures do
         post_mutation

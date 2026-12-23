@@ -2,20 +2,48 @@
 title: GitLab Duo and SDLC trends
 description: Visualize Duo usage and development trends side-by-side.
 version: '2'
+theme: modern
+constraints:
+  data:
+    - clickhouse
+filters:
+  dateRange:
+    enabled: false
+  scope:
+    requirePermissions:
+    - readProAiAnalytics
+# Analyze with Duo only reads GLQL panels, so each prompt must be answerable from them alone.
+duoPrompts:
+- How many users used GitLab Duo, and how many used agents or flows?
+- How many Agent Chat sessions and flow runs happened, and how has that changed?
+- Who are the most active GitLab Duo users?
+- How are Code Suggestions accepted across languages and IDEs?
+- How is GitLab Duo Code Review requested, and by which roles?
+- How many pipelines does GitLab Duo Agent Platform trigger, compared to all pipelines?
 panels:
 - title: "GitLab Duo users"
+  tooltip:
+    description: Number of users who used at least one GitLab Duo or GitLab Duo Agent Platform feature.
   visualization:
-    type: SingleStat
+    type: Glql
+    options:
+      showActions: false
+      showTrends: true
+      subtitle: Last 30 days
     data:
-      type: ai_impact_over_time
+      type: glql
       query:
-        metric: duo_used_count
-    options: {}
+        dateField: timestamp
+        glql: |
+          display: stat
+          mode: analytics
+          query: type = AiUsageEvent
+          metrics: usersCount
   gridAttributes:
     yPos: 0
     xPos: 0
-    width: 3
-    height: 1
+    width: 4
+    height: 16
 - title: "GitLab Duo power users"
   visualization:
     type: SingleStat
@@ -26,82 +54,147 @@ panels:
     options: {}
   gridAttributes:
     yPos: 0
-    xPos: 3
-    width: 3
-    height: 1
+    xPos: 4
+    width: 4
+    height: 16
   options: {}
 - title: "GitLab Duo agent/flow users"
+  tooltip:
+    description: Number of users who used at least one GitLab Duo agent or flow.
   visualization:
-    type: SingleStat
+    type: Glql
+    options:
+      showActions: false
+      showTrends: true
+      subtitle: Last 30 days
     data:
-      type: ai_impact_over_time
+      type: glql
       query:
-        metric: duo_agent_platform_agent_flows_users_count
-    options: {}
+        dateField: created
+        glql: |
+          display: stat
+          mode: analytics
+          query: type = AgentPlatformSession
+          metrics: usersCount
   gridAttributes:
     yPos: 0
-    xPos: 6
-    width: 3
-    height: 1
+    xPos: 8
+    width: 4
+    height: 16
   options: {}
 - title: "GitLab Duo Agent Chat sessions"
+  tooltip:
+    description: Number of chat sessions in Duo Agent Platform.
+  visualization:
+    type: Glql
+    options:
+      showActions: false
+      showTrends: true
+      subtitle: Last 30 days
+    data:
+      type: glql
+      query:
+        dateField: created
+        glql: |
+          display: stat
+          mode: analytics
+          query: type = AgentPlatformSession and flowType = "chat"
+          metrics: totalCount
+  gridAttributes:
+    yPos: 16
+    xPos: 0
+    width: 4
+    height: 16
+  options: {}
+- title: "Pipelines using GitLab Duo features"
   visualization:
     type: SingleStat
     data:
       type: ai_impact_over_time
       query:
-        metric: duo_agent_platform_chats
-    options: {}
+        metric: duo_pipelines_rate
+    options:
+      unit: percent
+      decimalPlaces: 1
   gridAttributes:
-    yPos: 0
-    xPos: 9
-    width: 3
-    height: 1
+    yPos: 16
+    xPos: 4
+    width: 4
+    height: 16
   options: {}
 - title: "GitLab Duo Agent Platform flow usage"
   visualization:
-    type: DataTable
-    data:
-      type: ai_agent_platform_flow_metrics
-      query:
-        sortBy: sessionsCount
-        sortDesc: true
+    type: Glql
     options:
-      refetchOnSort: true
-      fields:
-      - key: flowType
-        label: Flow
-        sortable: true
-      - key: sessionsCount
-        label: Number of sessions
-        sortable: true
-        thAlignRight: true
-        thClass: gl-text-right
-        tdClass: gl-text-right
-      - key: medianExecutionTime
-        label: Median duration (min)
-        sortable: true
-        thAlignRight: true
-        thClass: gl-text-right
-        tdClass: gl-text-right
-        component: FormatNumber
-      - key: usersCount
-        label: Unique users
-        sortable: true
-        thAlignRight: true
-        thClass: gl-text-right
-        tdClass: gl-text-right
-      - key: completionRate
-        label: Completion rate (%)
-        thAlignRight: true
-        thClass: gl-text-right
-        sortable: true
-        tdClass: gl-text-right
+      showActions: false
+      subtitle: Last 30 days
+    data:
+      type: glql
+      query:
+        dateField: created
+        glql: |
+          display: table
+          mode: analytics
+          query: type = AgentPlatformSession
+          dimensions: flowType as "Flow"
+          metrics: totalCount as "Number of sessions", durationQuantile(0.5) as "Median duration", usersCount as "Unique users", completionRate as "Completion rate"
+          sort: totalCount desc
   gridAttributes:
-    yPos: 1
+    yPos: 32
+    xPos: 0
+    width: 8
+    height: 55
+  options: {}
+- title: "Pipelines using GitLab Duo Agent Platform over time"
+  tooltip:
+    description: Tracks pipelines triggered by GitLab Duo Agent Platform compared to all pipelines.
+  visualization:
+    type: Glql
+    options:
+      showActions: false
+      subtitle: Last 180 days
+    data:
+      type: glql
+      query:
+        dateField: started
+        dateRange: 180d
+        glql: |
+          display: lineChart
+          mode: analytics
+          query: type = Pipeline and status in ("success", "failed", "canceled", "skipped")
+          dimensions: started(monthly) as "Month"
+          metrics: totalCount(source="duo_workflow") as "With Agent Platform", totalCount as "All pipelines"
+          sort: started asc
+  gridAttributes:
+    yPos: 32
+    xPos: 8
+    width: 4
+    # a GLQL line chart is 400px plus its legend, which wraps to two rows in a tile this narrow
+    height: 55
+  options: {}
+- title: "Returning GitLab Duo users by feature"
+  visualization:
+    type: LineChart
+    data:
+      type: duo_feature_user_retention_over_time
+      query: {}
+    options:
+      xAxis:
+        name: Date
+        type: time
+      yAxis:
+        name: "User retention (%)"
+        type: value
+        valueUnit: PERCENT
+      includeLegendAvgMax: false
+      chartTooltip:
+        titleFormatter: DATE
+        valueUnit: PERCENT
+  gridAttributes:
+    yPos: 87
     xPos: 0
     width: 12
-    height: 4
+    height: 52
   options: {}
 - title: "GitLab Duo usage metrics for the %{namespaceName} %{namespaceType}"
   visualization:
@@ -122,10 +215,10 @@ panels:
           - duo_agent_platform_chats
     options: {}
   gridAttributes:
-    yPos: 5
+    yPos: 139
     xPos: 0
     width: 12
-    height: 5
+    height: 63
   options: {}
 - title: "Development metrics for the %{namespaceName} %{namespaceType}"
   visualization:
@@ -142,10 +235,10 @@ panels:
           - vulnerability_critical
     options: {}
   gridAttributes:
-    yPos: 10
+    yPos: 202
     xPos: 0
     width: 12
-    height: 3
+    height: 44
   options: {}
 - title: "Pipeline metrics for the %{namespaceName} %{namespaceType}"
   visualization:
@@ -162,223 +255,224 @@ panels:
           - pipeline_other_rate
     options: {}
   gridAttributes:
-    yPos: 13
+    yPos: 246
     xPos: 0
     width: 12
-    height: 3
+    height: 39
   options: {}
 - title: "GitLab Duo usage by user"
   visualization:
-    type: DataTable
-    data:
-      type: user_ai_usage_data
-      query:
-        sortBy: totalEventCount
-        sortDesc: true
+    type: Glql
     options:
-      refetchOnSort: true
-      fields:
-      - key: user
-        component: UserLink
-      - key: totalEventCount
-        label: Total events
-        thAlignRight: true
-        tdClass: gl-text-right
-        sortable: true
+      showActions: false
+      subtitle: Last 30 days
+    data:
+      type: glql
+      query:
+        dateField: timestamp
+        dateRange: 30d
+        glql: |
+          display: table
+          mode: analytics
+          query: type = AiUsageEvent
+          dimensions: user
+          metrics: totalCount as "Total events"
+          # pages re-run the query with OFFSET, so ties need a stable second key
+          sort: totalCount desc, user asc
+          # one page of six rows fits the tile, so Previous and Next stay visible
+          limit: 6
   gridAttributes:
-    yPos: 16
+    yPos: 285
     xPos: 0
     width: 4
-    height: 4
+    height: 52
 - title: "GitLab Duo Code Review usage by user"
   visualization:
-    type: DataTable
-    data:
-      type: user_ai_usage_data
-      query:
-        sortBy: requestReviewDuoCodeReviewOnMrByAuthorEventCount
-        sortDesc: true
+    type: Glql
     options:
-      refetchOnSort: true
-      fields:
-      - key: user
-        component: UserLink
-      - key: requestReviewDuoCodeReviewOnMrByAuthorEventCount
-        label: Reviews requested
-        thAlignRight: true
-        tdClass: gl-text-right
-        sortable: true
-      - key: duoCodeReviewCommentsReactedTo
-        label: Reactions to review comments
-        thAlignRight: true
-        tdClass: gl-text-right
+      showActions: false
+      subtitle: Last 30 days
+    data:
+      type: glql
+      query:
+        dateField: timestamp
+        dateRange: 30d
+        glql: |
+          display: table
+          mode: analytics
+          query: type = AiUsageEvent and event in ("request_review_duo_code_review_on_mr_by_author", "react_thumbs_up_on_duo_code_review_comment", "react_thumbs_down_on_duo_code_review_comment")
+          dimensions: user
+          metrics: totalCount(event="request_review_duo_code_review_on_mr_by_author") as "Requested", totalCount(event=["react_thumbs_up_on_duo_code_review_comment", "react_thumbs_down_on_duo_code_review_comment"]) as "Reactions"
+          # pages re-run the query with OFFSET, so ties need a stable second key
+          sort: Requested desc, user asc
+          # one page of six rows fits the tile, so Previous and Next stay visible
+          limit: 6
   gridAttributes:
-    yPos: 16
+    yPos: 285
     xPos: 4
     width: 4
-    height: 4
+    height: 52
 - title: "GitLab Duo Root Cause Analysis usage by user"
   visualization:
-    type: DataTable
-    data:
-      type: user_ai_usage_data
-      query:
-        sortBy: troubleshootJobEventCount
-        sortDesc: true
+    type: Glql
     options:
-      refetchOnSort: true
-      fields:
-      - key: user
-        component: UserLink
-      - key: troubleshootJobEventCount
-        label: Usage
-        thAlignRight: true
-        tdClass: gl-text-right
-        sortable: true
+      showActions: false
+      subtitle: Last 30 days
+    data:
+      type: glql
+      query:
+        dateField: timestamp
+        dateRange: 30d
+        glql: |
+          display: table
+          mode: analytics
+          query: type = AiUsageEvent and event = "troubleshoot_job"
+          dimensions: user
+          metrics: totalCount as "Usage"
+          # pages re-run the query with OFFSET, so ties need a stable second key
+          sort: totalCount desc, user asc
+          # one page of six rows fits the tile, so Previous and Next stay visible
+          limit: 6
   gridAttributes:
-    yPos: 16
+    yPos: 285
     xPos: 8
     width: 4
-    height: 4
+    height: 52
 - title: Flows usage by user
   visualization:
-    type: DataTable
-    data:
-      type: ai_agent_platform_flows_usage_by_user
-      query: {}
+    type: Glql
     options:
-      fields:
-      - key: user
-        component: UserLink
-      - key: flowType
-        label: Flow name
-      - key: sessionsCount
-        label: Number of times triggered
-        thClass: gl-text-right
-        tdClass: gl-text-right
+      showActions: false
+      subtitle: Last 30 days
+    data:
+      type: glql
+      query:
+        dateField: created
+        dateRange: 30d
+        glql: |
+          display: table
+          mode: analytics
+          query: type = AgentPlatformSession
+          dimensions: user, flowType as "Flow name"
+          metrics: totalCount as "Number of times triggered"
+          # pages re-run the query with OFFSET, so ties need a stable order on every dimension
+          sort: totalCount desc, user asc, flowType asc
+          # one page of six rows fits the tile, so Previous and Next stay visible
+          limit: 6
   gridAttributes:
-    yPos: 20
+    yPos: 337
     xPos: 0
     width: 6
-    height: 4
+    height: 52
   options: {}
 - title: "GitLab Duo Code Suggestions usage by user"
   visualization:
-    type: DataTable
-    data:
-      type: user_ai_usage_data
-      query:
-        sortBy: codeSuggestionShownInIdeEventCount
-        sortDesc: true
+    type: Glql
     options:
-      refetchOnSort: true
-      fields:
-      - key: user
-        component: UserLink
-      - key: codeSuggestionShownInIdeEventCount
-        label: Suggestions shown
-        thAlignRight: true
-        thClass: gl-w-1/20 gl-text-right
-        tdClass: gl-text-right
-        sortable: true
-      - key: codeSuggestionAcceptedInIdeEventCount
-        label: Suggestions accepted
-        thAlignRight: true
-        thClass: gl-w-1/20 gl-text-right
-        tdClass: gl-text-right
-        sortable: true
-      - key: codeSuggestionsAcceptanceRate
-        label: Acceptance rate (%)
-        component: CalculatePercent
-        thAlignRight: true
-        thClass: gl-text-right
-        tdClass: gl-text-right
+      showActions: false
+    data:
+      type: glql
+      query:
+        dateField: timestamp
+        dateRange: 30d
+        glql: |
+          display: table
+          mode: analytics
+          query: type = CodeSuggestion
+          dimensions: user
+          metrics: shownCount as "Suggestions shown", acceptedCount as "Suggestions accepted", acceptanceRate as "Acceptance rate"
+          # pages re-run the query with OFFSET, so ties need a stable second key
+          sort: shownCount desc, user asc
+          # one page of six rows fits the tile, so Previous and Next stay visible
+          limit: 6
   gridAttributes:
-    yPos: 20
+    yPos: 337
     xPos: 6
     width: 6
-    height: 4
+    height: 52
 - title: "GitLab Duo Code Suggestions acceptance by language"
+  tooltip:
+    description: Accepted GitLab Duo Code Suggestions by programming language in the last 30 days.
   visualization:
-    type: BarChart
-    data:
-      type: code_suggestions_acceptance_by_language
-      query: {}
+    type: Glql
     options:
-      xAxis:
-        name: Suggestions accepted
-        type: value
-      yAxis:
-        name: ''
-        type: category
-      chartTooltip:
-        titleFormatter: VALUE_ONLY
-        valueUnit: COUNT
-        contextualData:
-        - key: shownCount
-          label: Suggestions shown
-          unit: COUNT
-        - key: acceptanceRate
-          label: Acceptance rate
-          unit: PERCENT
+      showActions: false
+      subtitle: Last 30 days
+    data:
+      type: glql
+      query:
+        dateField: timestamp
+        dateRange: 30d
+        glql: |
+          display: barChart
+          mode: analytics
+          query: type = CodeSuggestion and language != ""
+          dimensions: language
+          metrics: acceptedCount as "Suggestions accepted"
+          # a bar chart draws the first row at the bottom, so ascending puts the top language on top
+          sort: acceptedCount asc, language desc
   gridAttributes:
-    yPos: 24
+    yPos: 389
     xPos: 0
     width: 4
-    height: 3
+    height: 39
   options: {}
 - title: "GitLab Duo Code Suggestions acceptance by IDE"
+  tooltip:
+    description: Accepted GitLab Duo Code Suggestions by IDE in the last 30 days, excluding suggestions with no IDE name.
   visualization:
-    type: BarChart
-    data:
-      type: code_suggestions_acceptance_by_ide
-      query: {}
+    type: Glql
     options:
-      xAxis:
-        name: Suggestions accepted
-        type: value
-      yAxis:
-        name: ''
-        type: category
-      chartTooltip:
-        titleFormatter: VALUE_ONLY
-        valueUnit: COUNT
-        contextualData:
-        - key: shownCount
-          label: Suggestions shown
-          unit: COUNT
-        - key: acceptanceRate
-          label: Acceptance rate
-          unit: PERCENT
+      showActions: false
+      # bar charts ignore displayConfig.description
+      subtitle: Last 30 days
+    data:
+      type: glql
+      query:
+        dateField: timestamp
+        dateRange: 30d
+        glql: |
+          display: barChart
+          mode: analytics
+          query: type = CodeSuggestion and ideName != ""
+          dimensions: ideName as "IDE name"
+          metrics: acceptedCount as "Suggestions accepted"
+          # a bar chart draws the first row at the bottom, so ascending puts the top IDE on top
+          sort: acceptedCount asc, ideName desc
   gridAttributes:
-    yPos: 24
+    yPos: 389
     xPos: 4
     width: 4
-    height: 3
+    height: 39
   options: {}
 - title: "GitLab Duo Code Review requests by role"
+  tooltip:
+    description: Monthly GitLab Duo Code Review requests, split by whether the requester is the MR author.
   visualization:
-    type: StackedColumnChart
-    data:
-      type: code_review_requests_by_role_over_time
-      query:
-        dateRange: 180d
+    type: Glql
     options:
-      xAxis:
-        name: Month
-        type: category
-      yAxis:
-        name: GitLab Duo Code Review Requests
-        type: value
-      chartTooltip:
-        valueUnit: COUNT
-      presentation: tiled
-      includeLegendAvgMax: false
+      showActions: false
+      subtitle: Last 180 days
+    data:
+      type: glql
+      query:
+        dateField: timestamp
+        dateRange: 180d
+        glql: |
+          display: columnChart
+          mode: analytics
+          query: type = AiUsageEvent and event in ("request_review_duo_code_review_on_mr_by_author", "request_review_duo_code_review_on_mr_by_non_author")
+          dimensions: timestamp(monthly) as "Month"
+          metrics: totalCount(event="request_review_duo_code_review_on_mr_by_author") as "Requests by authors", totalCount(event="request_review_duo_code_review_on_mr_by_non_author") as "Requests by non-authors"
+          sort: timestamp asc
+          displayConfig:
+            # unstacked, a column chart puts two metrics on two separate y-axes
+            stacked: true
   gridAttributes:
-    yPos: 24
+    yPos: 389
     xPos: 8
     width: 4
-    height: 3
+    height: 39
   options: {}
 - title: "GitLab Duo Code Review comments sentiment"
   visualization:
@@ -398,10 +492,10 @@ panels:
         valueUnit: PERCENT
       includeLegendAvgMax: false
   gridAttributes:
-    yPos: 27
+    yPos: 428
     xPos: 0
     width: 6
-    height: 4
+    height: 52
   options: {}
 - title: "Code generation volume trends"
   visualization:
@@ -421,8 +515,8 @@ panels:
       chartTooltip:
         valueUnit: COUNT
   gridAttributes:
-    yPos: 27
+    yPos: 428
     xPos: 6
     width: 6
-    height: 4
+    height: 52
   options: {}

@@ -13,12 +13,6 @@ export default {
     item: {
       type: Object,
       required: true,
-      default: () => ({
-        name: '',
-        iconName: '',
-        color: '',
-        description: '',
-      }),
       validator: (value) => {
         return (
           (typeof value.name === 'string' &&

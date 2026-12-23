@@ -7,6 +7,7 @@ import { TYPENAME_CI_BUILD } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 
 export default {
+  name: 'RootCauseAnalysisButton',
   i18n,
   components: {
     GlButton,
@@ -73,7 +74,8 @@ export default {
   <gl-button
     v-if="shouldDisplayButton"
     icon="duo-chat"
-    variant="confirm"
+    size="small"
+    category="tertiary"
     data-testid="rca-duo-button"
     @click="callDuo"
   >

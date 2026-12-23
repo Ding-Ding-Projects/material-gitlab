@@ -8,15 +8,13 @@ RSpec.describe Ci::CreatePipelineService, '#execute',
 
   let(:upstream_project) { create(:project, :small_repo, group: group) }
   let(:downstream_project) { create(:project, :small_repo, group: group) }
-  let(:user) { create(:user) }
+  let(:user) { create(:user, developer_of: [upstream_project, downstream_project]) }
 
   let(:service) do
     described_class.new(upstream_project, user, ref: 'master')
   end
 
   before do
-    upstream_project.add_developer(user)
-    downstream_project.add_developer(user)
     create_gitlab_ci_yml(upstream_project, upstream_config)
     create_gitlab_ci_yml(downstream_project, downstream_config)
   end

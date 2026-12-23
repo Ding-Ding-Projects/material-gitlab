@@ -30,6 +30,9 @@ module Gitlab
           :queue_conflict,
           :queue_iteration,
           :queue_depth_limit,
+          :queue_time_budget_exhausted,
+          :queue_phase_timeout_pre_assign_runner_checks,
+          :queue_phase_timeout_present_build,
           :queue_replication_lag,
           :queue_merge_request_replication_lag,
           :runner_pre_assign_checks_failed,
@@ -128,7 +131,7 @@ module Gitlab
         end
 
         def self.increment_runner_tick(runner)
-          self.new(runner).increment_queue_operation(:runner_queue_tick)
+          new(runner).increment_queue_operation(:runner_queue_tick)
         end
 
         def self.failed_attempt_counter

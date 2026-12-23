@@ -2,7 +2,7 @@
 
 RSpec.describe QA::Page::View do
   let(:element) do
-    double('element', name: :something, pattern: /some element/)
+    instance_double(QA::Page::Element, name: :something)
   end
 
   subject { described_class.new('some/file.html', [element]) }

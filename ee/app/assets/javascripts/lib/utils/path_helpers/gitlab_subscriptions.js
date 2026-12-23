@@ -3,96 +3,8 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
-
-/**
- * Generates the Rails route:
- *
- * - href: `/-/trials/duo_pro/new(.:format)`
- * - Path helper: `new_trials_duo_pro_path`
- * - URL helper: `new_trials_duo_pro_url`
- * - controller#action: `gitlab_subscriptions/trials/duo_pro#new`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const newTrialsDuoProPath = /*#__PURE__*/ (...args) => {
-  const _newOrganizationTrialsDuoProPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"duo_pro"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-  const _newTrialsDuoProPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"duo_pro"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationTrialsDuoProPath(gon.current_organization.path, ...args);
-  }
-
-  return _newTrialsDuoProPath(...args);
-};
-
-/**
- * Generates the Rails route:
- *
- * - href: `/-/trials/duo_pro(.:format)`
- * - Path helper: `trials_duo_pro_path`
- * - URL helper: `trials_duo_pro_url`
- * - controller#action: `gitlab_subscriptions/trials/duo_pro#create`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const trialsDuoProPath = /*#__PURE__*/ (...args) => {
-  const _organizationTrialsDuoProPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"duo_pro"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _trialsDuoProPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"duo_pro"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationTrialsDuoProPath(gon.current_organization.path, ...args);
-  }
-
-  return _trialsDuoProPath(...args);
-};
-
-/**
- * Generates the Rails route:
- *
- * - href: `/-/trials/duo_enterprise/new(.:format)`
- * - Path helper: `new_trials_duo_enterprise_path`
- * - URL helper: `new_trials_duo_enterprise_url`
- * - controller#action: `gitlab_subscriptions/trials/duo_enterprise#new`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const newTrialsDuoEnterprisePath = /*#__PURE__*/ (...args) => {
-  const _newOrganizationTrialsDuoEnterprisePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"duo_enterprise"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-  const _newTrialsDuoEnterprisePath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"duo_enterprise"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationTrialsDuoEnterprisePath(gon.current_organization.path, ...args);
-  }
-
-  return _newTrialsDuoEnterprisePath(...args);
-};
-
-/**
- * Generates the Rails route:
- *
- * - href: `/-/trials/duo_enterprise(.:format)`
- * - Path helper: `trials_duo_enterprise_path`
- * - URL helper: `trials_duo_enterprise_url`
- * - controller#action: `gitlab_subscriptions/trials/duo_enterprise#create`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const trialsDuoEnterprisePath = /*#__PURE__*/ (...args) => {
-  const _organizationTrialsDuoEnterprisePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"duo_enterprise"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _trialsDuoEnterprisePath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"duo_enterprise"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationTrialsDuoEnterprisePath(gon.current_organization.path, ...args);
-  }
-
-  return _trialsDuoEnterprisePath(...args);
-};
 
 /**
  * Generates the Rails route:
@@ -103,17 +15,20 @@ export const trialsDuoEnterprisePath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/trials#create`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const trialsPath = /*#__PURE__*/ (...args) => {
   const _organizationTrialsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
   const _trialsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[1,[2,[8,"."],[3,"format"]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationTrialsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationTrialsPath(organizationPath, ...routeArgs);
   }
 
-  return _trialsPath(...args);
+  return _trialsPath(...routeArgs);
 };
 
 /**
@@ -125,17 +40,20 @@ export const trialsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/trials#new`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const newTrialPath = /*#__PURE__*/ (...args) => {
   const _newOrganizationTrialPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _newTrialPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationTrialPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _newOrganizationTrialPath(organizationPath, ...routeArgs);
   }
 
-  return _newTrialPath(...args);
+  return _newTrialPath(...routeArgs);
 };
 
 /**
@@ -147,17 +65,20 @@ export const newTrialPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/self_managed/trials#new`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const newSelfManagedTrialsPath = /*#__PURE__*/ (...args) => {
   const _newOrganizationSelfManagedTrialsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _newSelfManagedTrialsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationSelfManagedTrialsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _newOrganizationSelfManagedTrialsPath(organizationPath, ...routeArgs);
   }
 
-  return _newSelfManagedTrialsPath(...args);
+  return _newSelfManagedTrialsPath(...routeArgs);
 };
 
 /**
@@ -169,38 +90,20 @@ export const newSelfManagedTrialsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/self_managed/trials#create`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const selfManagedTrialsPath = /*#__PURE__*/ (...args) => {
   const _organizationSelfManagedTrialsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
   const _selfManagedTrialsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[1,[2,[8,"."],[3,"format"]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationSelfManagedTrialsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationSelfManagedTrialsPath(organizationPath, ...routeArgs);
   }
 
-  return _selfManagedTrialsPath(...args);
-};
-
-/**
- * Generates the Rails route:
- *
- * - href: `/-/trials/new(.:format)`
- * - Path helper: `trials_new_path`
- * - URL helper: `trials_new_url`
- *
- * @param {object | undefined} options
- * @returns {string} route path
- */
-export const trialsNewPath = /*#__PURE__*/ (...args) => {
-  const _organizationTrialsNewPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _trialsNewPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"trials"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationTrialsNewPath(gon.current_organization.path, ...args);
-  }
-
-  return _trialsNewPath(...args);
+  return _selfManagedTrialsPath(...routeArgs);
 };
 
 /**
@@ -212,17 +115,20 @@ export const trialsNewPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/groups#create`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const gitlabSubscriptionsGroupsPath = /*#__PURE__*/ (...args) => {
   const _organizationGitlabSubscriptionsGroupsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _gitlabSubscriptionsGroupsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGitlabSubscriptionsGroupsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationGitlabSubscriptionsGroupsPath(organizationPath, ...routeArgs);
   }
 
-  return _gitlabSubscriptionsGroupsPath(...args);
+  return _gitlabSubscriptionsGroupsPath(...routeArgs);
 };
 
 /**
@@ -234,17 +140,20 @@ export const gitlabSubscriptionsGroupsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/groups#new`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const newGitlabSubscriptionsGroupPath = /*#__PURE__*/ (...args) => {
   const _newOrganizationGitlabSubscriptionsGroupPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
   const _newGitlabSubscriptionsGroupPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationGitlabSubscriptionsGroupPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _newOrganizationGitlabSubscriptionsGroupPath(organizationPath, ...routeArgs);
   }
 
-  return _newGitlabSubscriptionsGroupPath(...args);
+  return _newGitlabSubscriptionsGroupPath(...routeArgs);
 };
 
 /**
@@ -256,17 +165,20 @@ export const newGitlabSubscriptionsGroupPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/subscriptions#buy_minutes`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const buyMinutesSubscriptionsPath = /*#__PURE__*/ (...args) => {
   const _buyMinutesOrganizationSubscriptionsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"buy_minutes"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _buyMinutesSubscriptionsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"buy_minutes"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _buyMinutesOrganizationSubscriptionsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _buyMinutesOrganizationSubscriptionsPath(organizationPath, ...routeArgs);
   }
 
-  return _buyMinutesSubscriptionsPath(...args);
+  return _buyMinutesSubscriptionsPath(...routeArgs);
 };
 
 /**
@@ -278,17 +190,20 @@ export const buyMinutesSubscriptionsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/subscriptions#buy_storage`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const buyStorageSubscriptionsPath = /*#__PURE__*/ (...args) => {
   const _buyStorageOrganizationSubscriptionsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"buy_storage"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _buyStorageSubscriptionsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"buy_storage"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _buyStorageOrganizationSubscriptionsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _buyStorageOrganizationSubscriptionsPath(organizationPath, ...routeArgs);
   }
 
-  return _buyStorageSubscriptionsPath(...args);
+  return _buyStorageSubscriptionsPath(...routeArgs);
 };
 
 /**
@@ -300,17 +215,20 @@ export const buyStorageSubscriptionsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/subscriptions#upgrade_base_plan`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const upgradeBasePlanSubscriptionsPath = /*#__PURE__*/ (...args) => {
   const _upgradeBasePlanOrganizationSubscriptionsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"upgrade_base_plan"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _upgradeBasePlanSubscriptionsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"upgrade_base_plan"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _upgradeBasePlanOrganizationSubscriptionsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _upgradeBasePlanOrganizationSubscriptionsPath(organizationPath, ...routeArgs);
   }
 
-  return _upgradeBasePlanSubscriptionsPath(...args);
+  return _upgradeBasePlanSubscriptionsPath(...routeArgs);
 };
 
 /**
@@ -322,17 +240,20 @@ export const upgradeBasePlanSubscriptionsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/subscriptions#payment_form`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const paymentFormSubscriptionsPath = /*#__PURE__*/ (...args) => {
   const _paymentFormOrganizationSubscriptionsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"payment_form"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _paymentFormSubscriptionsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"payment_form"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _paymentFormOrganizationSubscriptionsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _paymentFormOrganizationSubscriptionsPath(organizationPath, ...routeArgs);
   }
 
-  return _paymentFormSubscriptionsPath(...args);
+  return _paymentFormSubscriptionsPath(...routeArgs);
 };
 
 /**
@@ -344,17 +265,20 @@ export const paymentFormSubscriptionsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/subscriptions#validate_payment_method`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const validatePaymentMethodSubscriptionsPath = /*#__PURE__*/ (...args) => {
   const _validatePaymentMethodOrganizationSubscriptionsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"validate_payment_method"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _validatePaymentMethodSubscriptionsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"validate_payment_method"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _validatePaymentMethodOrganizationSubscriptionsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _validatePaymentMethodOrganizationSubscriptionsPath(organizationPath, ...routeArgs);
   }
 
-  return _validatePaymentMethodSubscriptionsPath(...args);
+  return _validatePaymentMethodSubscriptionsPath(...routeArgs);
 };
 
 /**
@@ -366,17 +290,20 @@ export const validatePaymentMethodSubscriptionsPath = /*#__PURE__*/ (...args) =>
  * - controller#action: `gitlab_subscriptions/subscriptions#new`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const newSubscriptionsPath = /*#__PURE__*/ (...args) => {
   const _newOrganizationSubscriptionsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _newSubscriptionsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"subscriptions"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationSubscriptionsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _newOrganizationSubscriptionsPath(organizationPath, ...routeArgs);
   }
 
-  return _newSubscriptionsPath(...args);
+  return _newSubscriptionsPath(...routeArgs);
 };
 
 /**
@@ -388,17 +315,20 @@ export const newSubscriptionsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `gitlab_subscriptions/hand_raise_leads#track_cart_abandonment`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const trackCartAbandonmentGitlabSubscriptionsHandRaiseLeadsPath = /*#__PURE__*/ (...args) => {
   const _trackCartAbandonmentOrganizationGitlabSubscriptionsHandRaiseLeadsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"gitlab_subscriptions"],[2,[7,"/"],[2,[6,"hand_raise_leads"],[2,[7,"/"],[2,[6,"track_cart_abandonment"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
   const _trackCartAbandonmentGitlabSubscriptionsHandRaiseLeadsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"gitlab_subscriptions"],[2,[7,"/"],[2,[6,"hand_raise_leads"],[2,[7,"/"],[2,[6,"track_cart_abandonment"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _trackCartAbandonmentOrganizationGitlabSubscriptionsHandRaiseLeadsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _trackCartAbandonmentOrganizationGitlabSubscriptionsHandRaiseLeadsPath(organizationPath, ...routeArgs);
   }
 
-  return _trackCartAbandonmentGitlabSubscriptionsHandRaiseLeadsPath(...args);
+  return _trackCartAbandonmentGitlabSubscriptionsHandRaiseLeadsPath(...routeArgs);
 };
 
 /**
@@ -410,16 +340,19 @@ export const trackCartAbandonmentGitlabSubscriptionsHandRaiseLeadsPath = /*#__PU
  * - controller#action: `gitlab_subscriptions/hand_raise_leads#create`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const gitlabSubscriptionsHandRaiseLeadsPath = /*#__PURE__*/ (...args) => {
   const _organizationGitlabSubscriptionsHandRaiseLeadsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"gitlab_subscriptions"],[2,[7,"/"],[2,[6,"hand_raise_leads"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _gitlabSubscriptionsHandRaiseLeadsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"gitlab_subscriptions"],[2,[7,"/"],[2,[6,"hand_raise_leads"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGitlabSubscriptionsHandRaiseLeadsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationGitlabSubscriptionsHandRaiseLeadsPath(organizationPath, ...routeArgs);
   }
 
-  return _gitlabSubscriptionsHandRaiseLeadsPath(...args);
+  return _gitlabSubscriptionsHandRaiseLeadsPath(...routeArgs);
 };
 

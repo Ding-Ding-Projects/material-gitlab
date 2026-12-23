@@ -1,6 +1,6 @@
 ---
 stage: Create
-group: Source Code
+group: Repository Services
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Code Owners development guidelines
 ---
@@ -70,7 +70,7 @@ The check order is as follows in `EE` (only LFS exists as a non-EE feature):
 ### `ProtectedBranch`
 
 The `ProtectedBranch` model is defined in `app/models/protected_branch.rb` and
-extended in `ee/app/models/concerns/ee/protected_branch.rb`. The EE version includes a column
+extended in `ee/app/models/ee/protected_branch.rb`. The EE version includes a column
 named `require_code_owner_approval` which prevents changes from being pushed directly
 to the branch being protected if the file is listed in `CODEOWNERS`.
 

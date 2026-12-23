@@ -45,33 +45,37 @@ describe('AttributeForm', () => {
   });
 
   describe('validation', () => {
-    it('marks name as invalid when empty', async () => {
-      findNameInput().vm.$emit('input', '');
-      findForm().vm.$emit('submit', { preventDefault: jest.fn() });
-      await nextTick();
+    describe('when empty', () => {
+      it('marks name as invalid', async () => {
+        findNameInput().vm.$emit('input', '');
+        findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+        await nextTick();
 
-      expect(findNameFormGroup().attributes('invalid-feedback')).toBe('Name is required');
-      expect(findNameFormGroup().attributes('state')).toBeUndefined();
+        expect(findNameFormGroup().props('invalidFeedback')).toBe('Name is required');
+        expect(findNameFormGroup().attributes('state')).toBeUndefined();
+      });
+
+      it('marks description as invalid', async () => {
+        findDescriptionTextarea().vm.$emit('input', '');
+        findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+        await nextTick();
+
+        expect(findDescriptionFormGroup().props('invalidFeedback')).toBe('Description is required');
+        expect(findDescriptionFormGroup().attributes('state')).toBeUndefined();
+      });
     });
 
-    it('marks description as invalid when empty', async () => {
-      findDescriptionTextarea().vm.$emit('input', '');
-      findForm().vm.$emit('submit', { preventDefault: jest.fn() });
-      await nextTick();
+    describe('when non-empty input is emitted', () => {
+      beforeEach(async () => {
+        findNameInput().vm.$emit('input', 'Some name');
+        findDescriptionTextarea().vm.$emit('input', 'Some desc');
+        await nextTick();
+      });
 
-      expect(findDescriptionFormGroup().attributes('invalid-feedback')).toBe(
-        'Description is required',
-      );
-      expect(findDescriptionFormGroup().attributes('state')).toBeUndefined();
-    });
-
-    it('sets both fields valid when non-empty input is emitted', async () => {
-      findNameInput().vm.$emit('input', 'Some name');
-      findDescriptionTextarea().vm.$emit('input', 'Some desc');
-      await nextTick();
-
-      expect(findNameFormGroup().attributes('state')).toBe('true');
-      expect(findDescriptionFormGroup().attributes('state')).toBe('true');
+      it('sets both fields valid', () => {
+        expect(findNameFormGroup().attributes('state')).toBe('true');
+        expect(findDescriptionFormGroup().attributes('state')).toBe('true');
+      });
     });
   });
 
@@ -91,20 +95,25 @@ describe('AttributeForm', () => {
       });
     });
 
-    it('emits saved with correct payload when valid', async () => {
-      findNameInput().vm.$emit('input', 'NewAttribute');
-      findDescriptionTextarea().vm.$emit('input', 'New description');
-      findColorPicker().vm.$emit('input', '#ff0000');
-      await nextTick();
+    describe('when valid', () => {
+      let emittedData;
 
-      findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+      beforeEach(async () => {
+        findNameInput().vm.$emit('input', 'NewAttribute');
+        findDescriptionTextarea().vm.$emit('input', 'New description');
+        findColorPicker().vm.$emit('input', '#ff0000');
+        await nextTick();
+        findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+        [[emittedData]] = wrapper.emitted('saved');
+      });
 
-      const emittedData = wrapper.emitted('saved')[0][0];
-      expect(emittedData).toEqual({
-        id: attribute.id,
-        name: 'NewAttribute',
-        description: 'New description',
-        color: '#ff0000',
+      it('emits saved with correct payload', () => {
+        expect(emittedData).toEqual({
+          id: attribute.id,
+          name: 'NewAttribute',
+          description: 'New description',
+          color: '#ff0000',
+        });
       });
     });
   });

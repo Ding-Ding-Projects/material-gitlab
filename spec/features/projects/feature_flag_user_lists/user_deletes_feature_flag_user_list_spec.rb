@@ -6,8 +6,11 @@ RSpec.describe 'User deletes feature flag user list', :js, feature_category: :gr
   let_it_be(:project) { create(:project) }
   let_it_be(:developer) { create(:user) }
 
-  before do
+  before_all do
     project.add_developer(developer)
+  end
+
+  before do
     sign_in(developer)
   end
 
@@ -23,7 +26,7 @@ RSpec.describe 'User deletes feature flag user list', :js, feature_category: :gr
       delete_user_list_modal_confirmation_button.click
 
       expect(page).to have_text('Lists')
-      expect(page).not_to have_selector('[data-testid="ffUserListName"]')
+      expect(page).to have_no_css('[data-testid="ffUserListName"]')
     end
   end
 
@@ -40,13 +43,13 @@ RSpec.describe 'User deletes feature flag user list', :js, feature_category: :gr
       delete_user_list_button.click
       delete_user_list_modal_confirmation_button.click
 
-      expect(page).to have_text('User list is associated with a strategy')
+      expect(page).to have_text(::Operations::FeatureFlags::UserList::IN_USE_BY_STRATEGY_MESSAGE)
       expect(page).to have_text('Lists 1')
       expect(page).to have_text('My List')
 
       alert_dismiss_button.click
 
-      expect(page).not_to have_text('User list is associated with a strategy')
+      expect(page).to have_no_text(::Operations::FeatureFlags::UserList::IN_USE_BY_STRATEGY_MESSAGE)
     end
   end
 

@@ -36,9 +36,9 @@ module Namespaces
         {
           title: n_(
             'On %{end_date}, your trial will end and %{namespace_name} will be limited to ' \
-            '%{free_user_limit} user',
+              '%{free_user_limit} user',
             'On %{end_date}, your trial will end and %{namespace_name} will be limited to ' \
-            '%{free_user_limit} users',
+              '%{free_user_limit} users',
             free_user_limit
           ) % {
             end_date: l(namespace.trial_ends_on, format: :long),

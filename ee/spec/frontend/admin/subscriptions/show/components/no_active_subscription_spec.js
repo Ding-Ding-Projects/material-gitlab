@@ -1,35 +1,25 @@
-import { GlSprintf } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import CreditPurchaseCard from 'ee/admin/subscriptions/show/components/credit_purchase_card.vue';
+import FutureDatedLicenseAlert from 'ee/admin/subscriptions/show/components/future_dated_license_alert.vue';
 import SubscriptionActivationCard from 'ee/admin/subscriptions/show/components/subscription_activation_card.vue';
 import SubscriptionDetailsHistory from 'ee/admin/subscriptions/show/components/subscription_details_history.vue';
 import NoActiveSubscription from 'ee_else_ce/admin/subscriptions/show/components/no_active_subscription.vue';
 import CurrentPlanHeader from 'ee/vue_shared/subscription/components/current_plan_header.vue';
 import UpgradePlanHeader from 'ee/vue_shared/subscription/components/upgrade_plan_header.vue';
-import { isInFuture } from '~/lib/utils/datetime/date_calculation_utility';
-import {
-  instanceHasFutureLicenseBanner,
-  SUBSCRIPTION_ACTIVATION_SUCCESS_EVENT,
-} from 'ee/admin/subscriptions/show/constants';
-import { useFakeDate } from 'helpers/fake_date';
+import { SUBSCRIPTION_ACTIVATION_SUCCESS_EVENT } from 'ee/admin/subscriptions/show/constants';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { sprintf } from '~/locale';
 import { license, subscriptionFutureHistory, subscriptionPastHistory } from '../mock_data';
 
 Vue.use(VueApollo);
 
 describe('NoActiveSubscription', () => {
-  // March 16th, 2020
-  useFakeDate(2021, 2, 16);
-
   let wrapper;
 
   const findActivateSubscriptionCard = () => wrapper.findComponent(SubscriptionActivationCard);
   const findCreditPurchaseCard = () => wrapper.findComponent(CreditPurchaseCard);
   const findSubscriptionDetailsHistory = () => wrapper.findComponent(SubscriptionDetailsHistory);
-  const findSubscriptionFutureLicensesAlert = () =>
-    wrapper.findByTestId('subscription-future-licenses-alert');
+  const findFutureDatedLicenseAlert = () => wrapper.findComponent(FutureDatedLicenseAlert);
 
   const provideProps = {
     freeTrialPath: 'free/trial/path',
@@ -46,9 +36,6 @@ describe('NoActiveSubscription', () => {
       propsData: props,
       listeners,
       provide: provideProps,
-      stubs: {
-        GlSprintf,
-      },
     });
   };
 
@@ -86,21 +73,11 @@ describe('NoActiveSubscription', () => {
       });
     });
 
-    it('shows the upcoming license notification', () => {
-      expect(findSubscriptionFutureLicensesAlert().exists()).toBe(true);
-    });
-
-    it('shows the upcoming license date in the notification', () => {
-      // Getting the next future dated license start date
-      const nextLicenseStartDate = [...subscriptionPastHistory, ...subscriptionFutureHistory]
-        .filter(({ startsAt }) => isInFuture(new Date(startsAt)))
-        .sort((a, b) => Date(a) - Date(b))
-        .pop().startsAt;
-
-      const expectedText = sprintf(instanceHasFutureLicenseBanner.message, {
-        date: nextLicenseStartDate,
-      });
-      expect(findSubscriptionFutureLicensesAlert().text()).toBe(expectedText);
+    it('passes the subscriptions to the future-dated license alert', () => {
+      expect(findFutureDatedLicenseAlert().props('subscriptionList')).toEqual([
+        ...subscriptionPastHistory,
+        ...subscriptionFutureHistory,
+      ]);
     });
 
     it('shows the upcoming licenses', () => {

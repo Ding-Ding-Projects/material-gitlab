@@ -31,8 +31,24 @@ module EE
         container.variables.find { |variable| variable.id.to_s == target_id.to_s }
       end
 
-      def find_variable_by_key(target_key)
-        container.variables.find { |variable| variable.key == target_key }
+      # @note The same key can exist once per environment scope, so match on
+      #   both. Matching on the key alone can return another variable and
+      #   record its attributes in the audit event. The models strip
+      #   whitespace from both attributes when saving, so strip the params too.
+      def find_created_variable(variable_params)
+        key = variable_params[:key].to_s.strip
+        environment_scope = variable_params[:environment_scope].to_s.strip.presence
+
+        container.variables.find do |variable|
+          variable.key == key &&
+            variable.environment_scope == (environment_scope || default_environment_scope(variable))
+        end
+      end
+
+      # @note Read from the matched variable rather than `variable_class`, so a
+      #   container without an association reflection (as in the CE spec) works.
+      def default_environment_scope(variable)
+        variable.class.column_defaults['environment_scope']
       end
 
       def variable_class
@@ -52,7 +68,7 @@ module EE
       def target_variable(action, variable_params)
         case action
         when :create
-          find_variable_by_key(variable_params[:key])
+          find_created_variable(variable_params)
         when :update
           find_variable_by_id(variable_params[:id])
         when :destroy

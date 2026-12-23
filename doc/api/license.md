@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
-group: Utilization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Usage Visibility
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: License API
 ---
@@ -17,7 +17,7 @@ Use this API to interact with license endpoints. For more information, see [acti
 
 Prerequisites:
 
-- You must have administrator access to the instance.
+- Administrator access.
 
 ## Retrieve license information
 
@@ -276,6 +276,7 @@ Returns:
 - `202 Accepted` if the request to refresh billable users is successfully initiated.
 - `403 Forbidden` if the current user is not permitted to refresh billable users for the license.
 - `404 Not Found` if the license could not be found.
+- `429 Too Many Requests` if the same administrator has refreshed billable users in the last 10 minutes.
 
 | Attribute                    | Type          | Description                               |
 |:-----------------------------|:--------------|:------------------------------------------|

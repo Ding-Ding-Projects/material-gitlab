@@ -17,7 +17,7 @@ RSpec.describe ConfirmEmailWarning, feature_category: :system_access do
   end
 
   RSpec::Matchers.define :set_confirm_warning_for do |email|
-    match do |response|
+    match do |_response|
       expect(controller).to set_flash.now[:warning].to include("Please check your email (#{email}) to verify that you own this address and unlock the power of CI/CD.")
     end
   end

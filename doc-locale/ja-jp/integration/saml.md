@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Self-ManagedのSAML SSO
 description: SAMLインテグレーションと認証を利用して、エンタープライズのSSOアクセスを設定します。
 ---
@@ -780,7 +780,7 @@ GitLabがSAML応答を解析できるように、これらの値を属性の`Nam
 - ユーザーが特定のグループのメンバーであることを必須にする。
 - グループメンバーシップに基づいて、ユーザーに[外部](../administration/external_users.md)、管理者、[監査担当者](../administration/auditor_users.md)のいずれかのロールを割り当てる。
 
-GitLabは、SAMLサインインのたびにこれらのグループをチェックし、必要に応じてユーザー属性を更新します。この機能では、GitLab [グループ](../user/group/_index.md)にユーザーを自動的に追加することはできません。
+GitLabは、SAMLサインインのたびにこれらのグループをチェックし、必要に応じてユーザー属性を更新します。ただし、この機能では、GitLab[グループ](../user/group/_index.md)にユーザーを自動的に追加することはできません。
 
 これらのグループのサポートは、以下に依存します。
 

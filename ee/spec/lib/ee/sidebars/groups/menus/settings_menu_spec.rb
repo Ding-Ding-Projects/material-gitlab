@@ -29,6 +29,18 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, feature_category: :navigat
 
       subject { menu.renderable_items.find { |e| e.item_id == item_id } }
 
+      describe 'Orbit menu', feature_category: :knowledge_graph do
+        let(:item_id) { :orbit }
+
+        it { is_expected.to be_present }
+
+        context 'when the group is a subgroup' do
+          let(:container) { subgroup }
+
+          it { is_expected.not_to be_present }
+        end
+      end
+
       describe 'Service accounts menu', feature_category: :user_management do
         let(:item_id) { :service_accounts }
 
@@ -148,6 +160,14 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, feature_category: :navigat
 
             it { is_expected.not_to be_present }
           end
+
+          context 'without read_saml_sso_setting' do
+            before do
+              stub_ability(user, group, read_saml_sso_setting: false)
+            end
+
+            it { is_expected.not_to be_present }
+          end
         end
       end
 
@@ -225,6 +245,15 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, feature_category: :navigat
 
         context 'when licensed feature :group_webhooks is enabled' do
           it { is_expected.to be_present }
+
+          context 'without read_webhook' do
+            before do
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(user, :read_webhook, group).and_return(false)
+            end
+
+            it { is_expected.not_to be_present }
+          end
         end
       end
 
@@ -244,7 +273,6 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, feature_category: :navigat
         let(:item_id) { :gitlab_duo_settings }
 
         before do
-          stub_saas_features(gitlab_com_subscriptions: true)
           stub_licensed_features(code_suggestions: true)
           add_on = create(:gitlab_subscription_add_on)
           create(:gitlab_subscription_add_on_purchase, quantity: 50, namespace: group, add_on: add_on)
@@ -260,62 +288,59 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, feature_category: :navigat
         end
       end
 
-      describe 'Governance menu', feature_category: :ai_abstraction_layer do
-        let(:item_id) { :governance }
+      describe 'Model governance menu', feature_category: :ai_abstraction_layer do
+        let(:item_id) { :model_governance }
 
-        before do
-          stub_licensed_features(ai_features: true)
-          create(:namespace_settings, namespace: group, duo_features_enabled: true) unless group.namespace_settings
-          group.namespace_settings.update!(duo_features_enabled: true)
-        end
-
-        it { is_expected.to be_present }
-
-        context 'when AI features are not licensed' do
+        context 'on GitLab.com', :saas_gitlab_com_subscriptions do
           before do
-            stub_licensed_features(ai_features: false)
+            stub_licensed_features(code_suggestions: true)
+            create(:gitlab_subscription_add_on_purchase, quantity: 50, namespace: group,
+              add_on: create(:gitlab_subscription_add_on))
+            allow(group).to receive(:usage_quotas_enabled?).and_return(true)
           end
 
+          it 'links to the Model governance page of the group' do
+            is_expected.to have_attributes(
+              title: 'Model governance',
+              link: "/groups/#{group.full_path}/-/settings/gitlab_duo/model_governance"
+            )
+          end
+
+          it 'sits directly below GitLab Duo' do
+            ids = menu.renderable_items.map(&:item_id)
+
+            expect(ids[ids.index(:gitlab_duo_settings) + 1]).to eq(:model_governance)
+          end
+
+          context 'when the group is a subgroup' do
+            let(:container) { subgroup }
+
+            it { is_expected.not_to be_present }
+          end
+
+          context 'when the model_boundary flag is off' do
+            before do
+              stub_feature_flags(model_boundary: false)
+            end
+
+            it { is_expected.not_to be_present }
+          end
+
+          context 'when the group cannot open GitLab Duo settings' do
+            before do
+              stub_licensed_features(code_suggestions: false)
+            end
+
+            it { is_expected.not_to be_present }
+          end
+        end
+
+        context 'when not on GitLab.com' do
           it { is_expected.not_to be_present }
-        end
-
-        context 'when the feature flag is disabled' do
-          before do
-            stub_feature_flags(gitlab_duo_governance_settings: false)
-          end
-
-          it { is_expected.not_to be_present }
-        end
-
-        context 'when the user cannot read tool rules (not an owner)' do
-          let(:user) { auditor }
-
-          it { is_expected.not_to be_present }
-        end
-
-        context 'when subgroup' do
-          let(:container) { subgroup }
-
-          before do
-            create(:namespace_settings, namespace: subgroup, duo_features_enabled: true) unless
-              subgroup.namespace_settings
-
-            subgroup.namespace_settings.update!(duo_features_enabled: true)
-          end
-
-          it 'is not present, since the tool-rules GraphQL surface only resolves root namespaces' do
-            is_expected.not_to be_present
-          end
-        end
-
-        it 'does not affect the SaaS-gated GitLab Duo menu item visibility on self-managed' do
-          duo_settings_item = menu.renderable_items.find { |e| e.item_id == :gitlab_duo_settings }
-
-          expect(duo_settings_item).not_to be_present
         end
       end
 
-      describe 'GitLab Credits menu', feature_category: :consumables_cost_management do
+      describe 'GitLab Credits menu', feature_category: :usage_visibility do
         let(:item_id) { :gitlab_credits_dashboard }
 
         context 'when in self-managed' do
@@ -368,6 +393,59 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, feature_category: :navigat
             let(:container) { subgroup }
 
             it { is_expected.not_to be_present }
+          end
+
+          context 'when the group is billed through its Organization' do
+            let_it_be(:organization) { create(:organization) }
+            let_it_be(:organization_gitlab_subscription) do
+              create(:organization_gitlab_subscription, organization: organization)
+            end
+
+            let_it_be_with_refind(:billed_group) { create(:group, organization: organization, owners: owner) }
+
+            let(:container) { billed_group }
+
+            it 'links to the group credits page' do
+              is_expected.to have_attributes(
+                link: "/groups/#{billed_group.full_path}/-/settings/gitlab_credits_dashboard"
+              )
+            end
+
+            context 'when the user is an Organization owner' do
+              let_it_be(:organization_owner) { create(:user, owner_of: organization) }
+
+              let(:user) { organization_owner }
+
+              before_all do
+                billed_group.add_owner(organization_owner)
+              end
+
+              it 'links to the Organization credits page' do
+                is_expected.to have_attributes(link: "/o/#{organization.path}/-/gitlab_credits_dashboard")
+              end
+            end
+
+            context 'when the group has no credits entitlement of its own' do
+              before do
+                stub_licensed_features(group_usage_billing: false)
+              end
+
+              it { is_expected.to be_present }
+
+              context 'when organization_billing is disabled' do
+                before do
+                  stub_feature_flags(organization_billing: false)
+                end
+
+                it { is_expected.not_to be_present }
+              end
+            end
+
+            context 'when subgroup' do
+              let(:container) { create(:group, parent: billed_group) }
+
+              it { is_expected.not_to be_present }
+            end
           end
         end
       end
@@ -487,9 +565,15 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, feature_category: :navigat
 
         it { is_expected.to be_present }
 
-        it 'does not show any other menu items' do
-          expect(menu.renderable_items.length).to equal(1)
+        it 'shows only the Billing and Webhooks menu items' do
+          expect(menu.renderable_items.map(&:item_id)).to contain_exactly(:billing, :webhooks)
         end
+      end
+
+      describe 'Webhooks menu' do
+        let(:item_id) { :webhooks }
+
+        it { is_expected.to be_present }
       end
     end
 
@@ -628,6 +712,7 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, feature_category: :navigat
         :manage_group_access_tokens    | 'Access tokens'
         :manage_merge_request_settings | 'General'
         :remove_group                  | 'General'
+        :archive_subgroup              | 'General'
         :admin_integrations            | 'Integrations'
         :admin_web_hook                | 'Webhooks'
       end

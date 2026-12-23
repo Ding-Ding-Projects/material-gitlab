@@ -82,7 +82,7 @@ RSpec.describe 'Merge request > User bypasses security policy in warn mode',
         visit(project_merge_request_path(project, merge_request))
 
         expect(page).to have_button('Merge', exact: true)
-        expect(page).not_to have_content 'Merge blocked'
+        expect(page).to have_no_text 'Merge blocked'
       end
 
       context 'when user bypasses the warn mode policy' do

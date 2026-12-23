@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Query.project.aiCatalogItem', feature_category: :workflow_catalog do
+RSpec.describe 'Query.project.aiCatalogItem', feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 

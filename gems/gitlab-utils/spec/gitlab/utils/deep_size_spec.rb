@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Utils::DeepSize do
       let(:max_size) { nil }
 
       it 'sets max_size to DEFAULT_MAX_SIZE' do
-        expect(subject.instance_variable_get(:@max_size)).to eq(described_class::DEFAULT_MAX_SIZE)
+        expect(deep_size.instance_variable_get(:@max_size)).to eq(described_class::DEFAULT_MAX_SIZE)
       end
     end
 
@@ -36,7 +36,7 @@ RSpec.describe Gitlab::Utils::DeepSize do
       let(:max_depth) { nil }
 
       it 'sets max_depth to DEFAULT_MAX_DEPTH' do
-        expect(subject.instance_variable_get(:@max_depth)).to eq(described_class::DEFAULT_MAX_DEPTH)
+        expect(deep_size.instance_variable_get(:@max_depth)).to eq(described_class::DEFAULT_MAX_DEPTH)
       end
     end
   end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::DesignManagement::VersionsResolver do
+RSpec.describe Resolvers::DesignManagement::VersionsResolver, feature_category: :design_management do
   include GraphqlHelpers
   include DesignManagementTestHelpers
 
@@ -41,7 +41,7 @@ RSpec.describe Resolvers::DesignManagement::VersionsResolver do
           expect(result.to_a).to eq(all_versions)
         end
 
-        context 'loading associations' do
+        context 'when loading associations' do
           it 'prevents N+1 queries when loading author' do
             control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
               resolve_versions(object).items.map(&:author)
@@ -63,19 +63,19 @@ RSpec.describe Resolvers::DesignManagement::VersionsResolver do
           it { is_expected.to eq(matching) }
         end
 
-        context 'by earlier_or_equal_to_id' do
+        context 'when filtering by earlier_or_equal_to_id' do
           let(:params) { { earlier_or_equal_to_id: global_id_of(first_version) } }
 
           it_behaves_like 'a query for all_versions up to the first_version'
         end
 
-        context 'by earlier_or_equal_to_sha' do
+        context 'when filtering by earlier_or_equal_to_sha' do
           let(:params) { { earlier_or_equal_to_sha: first_version.sha } }
 
           it_behaves_like 'a query for all_versions up to the first_version'
         end
 
-        context 'by earlier_or_equal_to_sha AND earlier_or_equal_to_id' do
+        context 'when filtering by earlier_or_equal_to_sha AND earlier_or_equal_to_id' do
           context 'and they match' do
             # This usage is rather dumb, but so long as they match, this will
             # return successfully

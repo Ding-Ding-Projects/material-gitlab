@@ -80,7 +80,7 @@ module Admin
     end
 
     def find_broadcast_messages
-      @broadcast_messages = System::BroadcastMessage.order(ends_at: :desc).page(pagination_params[:page]) # rubocop: disable CodeReuse/ActiveRecord
+      @broadcast_messages = System::BroadcastMessage.order(ends_at: :desc).page(pagination_params[:page]) # rubocop: disable CodeReuse/ActiveRecord -- The admin listing is the only caller of this ends_at sort, so a model scope would have a single user
     end
 
     def broadcast_message_params

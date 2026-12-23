@@ -2,7 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe 'gitlab:cleanup:duo_add_on_purchase_upgrade', :silence_stdout, type: :task, feature_category: :"add-on_provisioning" do
+RSpec.describe(
+  'gitlab:cleanup:duo_add_on_purchase_upgrade',
+  :silence_stdout,
+  feature_category: :"add-on_provisioning"
+) do
   let(:namespace) { create(:namespace) }
   let(:namespace_id_arg) { namespace.id }
   let(:run) { run_rake_task('gitlab:cleanup:duo_add_on_purchase_upgrade', namespace_id_arg) }
@@ -85,6 +89,20 @@ RSpec.describe 'gitlab:cleanup:duo_add_on_purchase_upgrade', :silence_stdout, ty
       run
 
       expect(duo_pro_add_on_purchase.reload.add_on).to be_duo_enterprise
+    end
+
+    context 'when the Duo Enterprise add-on purchase is not destroyed' do
+      before do
+        allow_next_found_instance_of(GitlabSubscriptions::AddOnPurchase) do |add_on_purchase|
+          allow(add_on_purchase).to receive(:destroy).and_return(false)
+        end
+      end
+
+      it 'does not upgrade the Duo Pro add-on purchase' do
+        expect { run }.to output("Cleanup finished 🎉\n").to_stdout
+
+        expect(duo_pro_add_on_purchase.reload.add_on).to be_code_suggestions
+      end
     end
   end
 end

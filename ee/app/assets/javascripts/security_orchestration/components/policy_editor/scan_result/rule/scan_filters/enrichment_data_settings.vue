@@ -1,6 +1,5 @@
 <script>
 import { GlFormRadioGroup, GlFormRadio } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import PolicyPopover from 'ee/security_orchestration/components/policy_popover.vue';
@@ -10,9 +9,6 @@ import { isValidEnrichmentDataAction } from './utils';
 export default {
   ENRICHMENT_DATA_ACTION_OPTIONS,
   HELP_PATH: helpPagePath('user/application_security/policies/_index.md'),
-  i18n: {
-    label: s__('ScanResultPolicy|Exception settings'),
-  },
   name: 'EnrichmentDataSettings',
   components: {
     GlFormRadioGroup,
@@ -42,7 +38,9 @@ export default {
 
 <template>
   <div>
-    <h5 class="gl-m-0 gl-mt-4 gl-bg-white gl-px-5 gl-py-4">{{ $options.i18n.label }}</h5>
+    <h5 class="gl-m-0 gl-mt-4 gl-bg-white gl-px-5 gl-py-4">
+      {{ s__('ScanResultPolicy|Exception settings') }}
+    </h5>
 
     <section-layout
       class="gl-w-full gl-bg-default gl-pr-1 @md/panel:gl-items-center"

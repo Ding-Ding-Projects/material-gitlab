@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "에픽과 함께 이슈를 나열, 연결 및 연결 해제하려면 에픽 이슈 API를 사용합니다."
 title: 에픽 이슈 API (더 이상 사용되지 않음)
 ---

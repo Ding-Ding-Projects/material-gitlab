@@ -78,55 +78,79 @@ describe('RoadmapSettings', () => {
   });
 
   describe('events', () => {
-    it('emits close event when drawer is closed', () => {
-      findSettingsDrawer().vm.$emit('close');
+    describe('when drawer is closed', () => {
+      beforeEach(() => {
+        findSettingsDrawer().vm.$emit('close');
+      });
 
-      expect(wrapper.emitted('toggle-settings')).toHaveLength(1);
+      it('emits close event', () => {
+        expect(wrapper.emitted('toggle-settings')).toHaveLength(1);
+      });
     });
 
-    it('calls `updateLocalRoadmapSettings` mutation when daterange emits `set-date-range` event', async () => {
-      findDaterange().vm.$emit('set-date-range', { timeframeRangeType: 'CURRENT_QUARTER' });
-      await waitForPromises();
+    describe('when daterange emits `set-date-range` event', () => {
+      beforeEach(async () => {
+        findDaterange().vm.$emit('set-date-range', { timeframeRangeType: 'CURRENT_QUARTER' });
+        await waitForPromises();
+      });
 
-      expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
-        ...expectPayload({ timeframeRangeType: 'CURRENT_QUARTER' }),
-      );
+      it('calls `updateLocalRoadmapSettings` mutation', () => {
+        expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
+          ...expectPayload({ timeframeRangeType: 'CURRENT_QUARTER' }),
+        );
+      });
     });
 
-    it('calls `updateLocalRoadmapSettings` mutation when milestones emits `set-milestones-settings` event', async () => {
-      findMilestones().vm.$emit('set-milestones-settings', { milestonesType: 'ALL' });
-      await waitForPromises();
+    describe('when milestones emits `set-milestones-settings` event', () => {
+      beforeEach(async () => {
+        findMilestones().vm.$emit('set-milestones-settings', { milestonesType: 'ALL' });
+        await waitForPromises();
+      });
 
-      expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
-        ...expectPayload({ milestonesType: 'ALL' }),
-      );
+      it('calls `updateLocalRoadmapSettings` mutation', () => {
+        expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
+          ...expectPayload({ milestonesType: 'ALL' }),
+        );
+      });
     });
 
-    it('calls `updateLocalRoadmapSettings` mutation when epics state emits `set-epics-state` event', async () => {
-      findEpicsSate().vm.$emit('set-epics-state', { epicsState: 'ALL' });
-      await waitForPromises();
+    describe('when epics state emits `set-epics-state` event', () => {
+      beforeEach(async () => {
+        findEpicsSate().vm.$emit('set-epics-state', { epicsState: 'ALL' });
+        await waitForPromises();
+      });
 
-      expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
-        ...expectPayload({ epicsState: 'ALL' }),
-      );
+      it('calls `updateLocalRoadmapSettings` mutation', () => {
+        expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
+          ...expectPayload({ epicsState: 'ALL' }),
+        );
+      });
     });
 
-    it('calls `updateLocalRoadmapSettings` mutation when progress tracking emits `set-progress-tracking` event', async () => {
-      findProgressTracking().vm.$emit('set-progress-tracking', { progressTracking: true });
-      await waitForPromises();
+    describe('when progress tracking emits `set-progress-tracking` event', () => {
+      beforeEach(async () => {
+        findProgressTracking().vm.$emit('set-progress-tracking', { progressTracking: true });
+        await waitForPromises();
+      });
 
-      expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
-        ...expectPayload({ progressTracking: true }),
-      );
+      it('calls `updateLocalRoadmapSettings` mutation', () => {
+        expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
+          ...expectPayload({ progressTracking: true }),
+        );
+      });
     });
 
-    it('calls `updateLocalRoadmapSettings` mutation when toggle labels emits `set-labels-visibility` event', async () => {
-      findToggleLabels().vm.$emit('set-labels-visibility', { isLabelsVisible: true });
-      await waitForPromises();
+    describe('when toggle labels emits `set-labels-visibility` event', () => {
+      beforeEach(async () => {
+        findToggleLabels().vm.$emit('set-labels-visibility', { isLabelsVisible: true });
+        await waitForPromises();
+      });
 
-      expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
-        ...expectPayload({ isLabelsVisible: true }),
-      );
+      it('calls `updateLocalRoadmapSettings` mutation', () => {
+        expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
+          ...expectPayload({ isLabelsVisible: true }),
+        );
+      });
     });
   });
 });

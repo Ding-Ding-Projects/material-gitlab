@@ -7,7 +7,7 @@ module EE
 
       override :search_params
       def search_params
-        params[:only_group_milestones].present? ? super.merge(project_ids: []) : super
+        params.permit(:only_group_milestones)[:only_group_milestones].present? ? super.merge(project_ids: []) : super
       end
     end
   end

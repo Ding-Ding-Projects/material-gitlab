@@ -4,6 +4,7 @@ import { s__ } from '~/locale';
 import ReviewAppLink from '~/vue_merge_request_widget/components/review_app_link.vue';
 
 export default {
+  name: 'EnvironmentHeader',
   components: {
     GlIcon,
     ReviewAppLink,
@@ -39,7 +40,7 @@ export default {
     },
   },
   reviewButtonText: {
-    text: s__('Review App|View app'),
+    text: s__('ReviewApp|View app'),
     tooltip: '',
   },
   tooltips: {

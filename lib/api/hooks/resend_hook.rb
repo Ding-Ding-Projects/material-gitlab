@@ -6,8 +6,9 @@ module API
     class ResendHook < ::Grape::API
       desc 'Resend a webhook event' do
         detail 'Resends a webhook event. This endpoint has a rate limit of five requests per minute for each ' \
-          'authenticated user for a given project or group. On GitLab Self-Managed and GitLab Dedicated, an ' \
-          'administrator can change this limit in the application settings.'
+          'authenticated user for a given project or group. All webhooks in the same project or group share the ' \
+          'limit. On GitLab Self-Managed and GitLab Dedicated, an administrator can change this limit in the ' \
+          'application settings. This feature was introduced in GitLab 17.4.'
         success code: 201
         failure [
           { code: 422, message: 'Unprocessable entity' },
@@ -17,15 +18,23 @@ module API
         tags ['hooks']
       end
       params do
-        requires :hook_id, type: Integer, desc: 'The ID of the hook'
-        requires :hook_log_id, type: Integer, desc: 'The ID of the hook log entry'
+        requires :hook_id, type: Integer, desc: 'ID of the hook.'
+        requires :hook_log_id, type: Integer, desc: 'ID of the hook log entry.'
+      end
+      given configuration[:tier] do
+        route_setting :tier, configuration[:tier]
       end
       route_setting :authorization, permissions: :resend_webhook_event, boundary_type: configuration[:boundary_type]
       post ":hook_id/events/:hook_log_id/resend" do
-        hook = find_hook
-        check_rate_limit!(:web_hook_event_resend, scope: [hook.parent, current_user])
+        authorize! :resend_webhook_event, hook_authorization_subject
 
-        web_hook_log = hook.web_hook_logs.find(params[:hook_log_id])
+        hook = find_hook
+        check_rate_limit!(
+          :web_hook_event_resend,
+          scope: ::Gitlab::ApplicationRateLimiter.parent_scope(hook.parent).merge(user: current_user)
+        )
+
+        web_hook_log = hook.web_hook_logs.recent(::WebHookLog::MAX_RECENT_DAYS).find(params[:hook_log_id])
         result = WebHooks::Events::ResendService.new(web_hook_log, current_user: current_user).execute
 
         if result.success?

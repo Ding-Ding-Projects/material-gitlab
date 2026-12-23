@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::MarkRepositoryAsPendingDeletionEventWorker, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Code::MarkRepositoryAsPendingDeletionEventWorker, feature_category: :semantic_code_search do
   let(:event_class) { Ai::ActiveContext::Code::MarkRepositoryAsPendingDeletionEvent }
-  let(:event) { event_class.new(data: {}) }
+  let(:event) { event_class.build }
 
   subject(:execute) { consume_event(subscriber: described_class, event: event) }
 
@@ -24,7 +24,7 @@ RSpec.describe Ai::ActiveContext::Code::MarkRepositoryAsPendingDeletionEventWork
       it 'does not process' do
         expect(Ai::ActiveContext::Code::Repository).not_to receive(:with_each_partition)
 
-        expect(execute).to eq([{}])
+        expect(execute).to eq([event.data])
       end
     end
 

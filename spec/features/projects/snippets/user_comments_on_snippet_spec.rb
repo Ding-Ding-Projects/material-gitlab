@@ -7,8 +7,11 @@ RSpec.describe 'Projects > Snippets > User comments on a snippet', :js, feature_
   let_it_be(:user) { create(:user) }
   let_it_be(:snippet) { create(:project_snippet, :repository, project: project, author: user) }
 
-  before do
+  before_all do
     project.add_maintainer(user)
+  end
+
+  before do
     sign_in(user)
 
     visit(project_snippet_path(project, snippet))
@@ -25,18 +28,18 @@ RSpec.describe 'Projects > Snippets > User comments on a snippet', :js, feature_
 
     wait_for_requests
 
-    expect(page).to have_content('Good snippet!')
+    expect(page).to have_text('Good snippet!')
   end
 
   it 'has autocomplete' do
     fill_in 'note[note]', with: '@'
 
-    expect(page).to have_selector('.atwho-view')
+    expect(page).to have_css('.atwho-view')
   end
 
   it 'has zen mode' do
     click_button 'Go full screen'
 
-    expect(page).to have_selector('.fullscreen')
+    expect(page).to have_css('.fullscreen')
   end
 end

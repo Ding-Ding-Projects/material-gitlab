@@ -28,8 +28,11 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
     end
 
     context 'when user is an owner' do
-      before do
+      before_all do
         group.add_owner(user)
+      end
+
+      before do
         sign_in(user)
       end
 
@@ -55,15 +58,33 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
           expect(find('li[data-testid^="projects-list-item"]:nth-child(1)')).to have_content(project2.title)
           expect(find('li[data-testid^="projects-list-item"]:nth-child(2)')).to have_content(project1.title)
           expect(find('li[data-testid^="projects-list-item"]:nth-child(3)')).to have_content(project3.title)
-          expect(page).to have_selector('button[data-testid="base-dropdown-toggle"]', text: 'Stars')
+          expect(page).to have_css('button[data-testid="base-dropdown-toggle"]', text: 'Stars')
         end
+      end
+
+      it 'invites a member from the group information sidebar', :js do
+        new_member = create(:user)
+
+        visit path
+
+        within_testid('group-page-sidebar') do
+          click_button _('Invite members')
+        end
+
+        invite_with_opened_modal(new_member.name, role: 'Reporter')
+
+        expect(page).to have_content(s_('InviteMembersModal|Members were successfully added.'))
+        expect(group.member?(new_member)).to be(true)
       end
     end
 
     context 'with subgroups and projects empty state', :js do
       context 'when user has permissions to create new subgroups or projects' do
-        before do
+        before_all do
           group.add_owner(user)
+        end
+
+        before do
           sign_in(user)
         end
 
@@ -73,31 +94,36 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
         end
 
         it 'shows `Create subgroup` link' do
-          link = new_group_path(parent_id: group.id, anchor: 'create-group-pane')
+          link = new_group_path(parent_id: group.id, anchor: 'create-group-pane',
+            organization_path: group.organization.path)
 
           expect(page_content).to have_link(_('Create subgroup'), href: link)
         end
 
         it 'shows `Create project` link' do
-          expect(page_content)
-            .to have_link(_('Create project'), href: new_project_path(namespace_id: group.id))
+          link = new_project_path(namespace_id: group.id, organization_path: group.organization.path)
+
+          expect(page_content).to have_link(_('Create project'), href: link)
         end
       end
     end
 
     context 'when user does not have permissions to create new subgroups or projects', :js do
-      before do
+      before_all do
         group.add_reporter(user)
+      end
+
+      before do
         sign_in(user)
         visit path
       end
 
       it 'does not show `Create subgroup` link' do
-        expect(page).not_to have_link _('Create subgroup')
+        expect(page).to have_no_link _('Create subgroup')
       end
 
       it 'does not show `Create project` link' do
-        expect(page).not_to have_link _('Create project')
+        expect(page).to have_no_link _('Create project')
       end
 
       it 'shows empty state' do
@@ -112,8 +138,11 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
 
     describe 'tab frontend routing' do
       context 'when route is not prefixed with group' do
-        before do
+        before_all do
           group.add_developer(user)
+        end
+
+        before do
           sign_in(user)
           visit group_path(group)
         end
@@ -128,8 +157,11 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
       end
 
       context 'when route is prefixed with group' do
-        before do
+        before_all do
           group.add_developer(user)
+        end
+
+        before do
           sign_in(user)
           visit group_canonical_path(group)
         end
@@ -161,8 +193,11 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
     end
 
     context 'for owners' do
-      before do
+      before_all do
         restricted_group.add_owner(user)
+      end
+
+      before do
         sign_in(user)
       end
 
@@ -198,14 +233,14 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
         end
 
         context 'when subgroup_creation_level is set to owners' do
-          before do
+          before_all do
             restricted_group.add_maintainer(user)
           end
 
           it 'does not allow creating subgroups' do
             visit group_path(restricted_group)
 
-            expect(page).not_to have_link(_('Create subgroup'))
+            expect(page).to have_no_link(_('Create subgroup'))
           end
         end
       end
@@ -213,15 +248,18 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
   end
 
   context 'for notification button', :js do
-    before do
+    before_all do
       group.add_maintainer(user)
+    end
+
+    before do
       sign_in(user)
     end
 
     it 'is enabled by default' do
       visit path
 
-      expect(page).to have_selector('[data-testid="notification-dropdown"] button:not(.disabled)')
+      expect(page).to have_css('[data-testid="notification-dropdown"] button:not(.disabled)')
     end
 
     it 'is disabled if emails are disabled' do
@@ -229,7 +267,7 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
 
       visit path
 
-      expect(page).to have_selector('[data-testid="notification-dropdown"] .disabled')
+      expect(page).to have_css('[data-testid="notification-dropdown"] .disabled')
     end
   end
 
@@ -262,31 +300,34 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
       wait_for_all_requests
 
       aggregate_failures do
-        expect(page).to have_selector('.content[itemscope][itemtype="https://schema.org/Organization"]')
+        expect(page).to have_css('.content[itemscope][itemtype="https://schema.org/Organization"]')
 
-        page.within('.group-home-panel') do
-          expect(page).to have_selector('[itemprop="logo"]')
-          expect(page).to have_selector('[itemprop="name"]', text: group.name)
-          expect(page).to have_selector('[itemprop="description"]', text: group.description)
+        expect(page).to have_css('header [itemprop="logo"]')
+        within_testid('page-heading') do
+          expect(page).to have_css('[itemprop="name"]', text: group.name)
+        end
+
+        within_testid('group-page-sidebar') do
+          expect(page).to have_css('[itemprop="description"]', text: group.description)
         end
 
         page.within('[itemprop="owns"][itemtype="https://schema.org/SoftwareSourceCode"]') do
-          expect(page).to have_selector('[itemprop="image"]')
-          expect(page).to have_selector('[itemprop="name"]', text: project.name)
-          expect(page).to have_selector('[itemprop="description"]', text: project.description)
+          expect(page).to have_css('[itemprop="image"]')
+          expect(page).to have_css('[itemprop="name"]', text: project.name)
+          expect(page).to have_css('[itemprop="description"]', text: project.description)
         end
 
         # Finding the subgroup row and expanding it
         click_group_caret(subgroup)
         within_testid("groups-list-item-#{subgroup.id}") do
-          expect(page).to have_selector('[itemprop="logo"]')
-          expect(page).to have_selector('[itemprop="name"]', text: subgroup.name)
-          expect(page).to have_selector('[itemprop="description"]', text: subgroup.description)
+          expect(page).to have_css('[itemprop="logo"]')
+          expect(page).to have_css('[itemprop="name"]', text: subgroup.name)
+          expect(page).to have_css('[itemprop="description"]', text: subgroup.description)
 
           page.within('[itemprop="owns"][itemtype="https://schema.org/SoftwareSourceCode"]') do
-            expect(page).to have_selector('[itemprop="image"]')
-            expect(page).to have_selector('[itemprop="name"]', text: subproject.name)
-            expect(page).to have_selector('[itemprop="description"]', text: subproject.description)
+            expect(page).to have_css('[itemprop="image"]')
+            expect(page).to have_css('[itemprop="name"]', text: subproject.name)
+            expect(page).to have_css('[itemprop="description"]', text: subproject.description)
           end
         end
       end
@@ -299,7 +340,7 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
       visit group_shared_path(group)
       wait_for_all_requests
 
-      expect(page).not_to have_selector('[itemprop="owns"][itemtype="https://schema.org/SoftwareSourceCode"]')
+      expect(page).to have_no_css('[itemprop="owns"][itemtype="https://schema.org/SoftwareSourceCode"]')
     end
   end
 end

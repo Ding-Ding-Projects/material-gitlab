@@ -7,11 +7,11 @@ RSpec.describe IncidentManagement::EscalationPolicyEntity, feature_category: :in
   let(:url) { Gitlab::Routing.url_helpers.project_incident_management_escalation_policies_url(policy.project) }
   let(:project_url) { Gitlab::Routing.url_helpers.project_url(policy.project) }
 
-  subject { described_class.new(policy) }
+  subject(:entity) { described_class.new(policy) }
 
   describe '.as_json' do
     it 'includes escalation policy attributes' do
-      attributes = subject.as_json
+      attributes = entity.as_json
 
       expect(attributes[:name]).to eq(policy.name)
       expect(attributes[:url]).to eq(url)

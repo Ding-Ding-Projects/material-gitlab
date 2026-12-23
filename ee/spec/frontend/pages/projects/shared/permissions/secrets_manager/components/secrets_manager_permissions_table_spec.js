@@ -2,19 +2,21 @@ import { GlButton, GlTab, GlTableLite } from '@gitlab/ui';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import PermissionsTable from 'ee/pages/projects/shared/permissions/secrets_manager/components/secrets_manager_permissions_table.vue';
 import {
-  PERMISSION_CATEGORY_GROUP,
   PERMISSION_CATEGORY_ROLE,
   PERMISSION_CATEGORY_USER,
 } from 'ee/pages/projects/shared/permissions/secrets_manager/constants';
-import {
-  OWNER_PERMISSION_NODE,
-  ROLE_PERMISSION_NODE,
-  GROUP_PERMISSION_NODE,
-  USER_PERMISSION_NODE,
-} from '../mock_data';
+import { OWNER_PERMISSION_NODE, ROLE_PERMISSION_NODE, USER_PERMISSION_NODE } from '../mock_data';
 
-describe('SecretsManagerPermissionsSettings', () => {
+describe('PermissionsTable', () => {
   let wrapper;
+
+  // Only declare the prop we assert on. Leaving title undeclared keeps it in
+  // $attrs, which is what the neighbouring attributes('title') test reads.
+  const GlTabStub = {
+    name: 'GlTab',
+    props: { titleLinkAttributes: { type: Object, default: () => ({}) } },
+    template: '<div><slot /></div>',
+  };
 
   const createComponent = ({ props, mountFn = shallowMountExtended } = {}) => {
     wrapper = mountFn(PermissionsTable, {
@@ -24,6 +26,7 @@ describe('SecretsManagerPermissionsSettings', () => {
         permissionCategory: PERMISSION_CATEGORY_USER,
         ...props,
       },
+      stubs: { GlTab: GlTabStub },
     });
   };
 
@@ -42,13 +45,6 @@ describe('SecretsManagerPermissionsSettings', () => {
     { key: 'access-granted', label: 'Access granted' },
     { key: 'actions', label: 'Actions' },
   ];
-  const groupFields = [
-    { key: 'group', label: 'Group' },
-    { key: 'scope', label: 'Scope' },
-    { key: 'expiration', label: 'Expiration' },
-    { key: 'access-granted', label: 'Access granted' },
-    { key: 'actions', label: 'Actions' },
-  ];
   const roleFields = [
     { key: 'role', label: 'Role' },
     { key: 'scope', label: 'Scope' },
@@ -56,6 +52,16 @@ describe('SecretsManagerPermissionsSettings', () => {
     { key: 'access-granted', label: 'Access granted' },
     { key: 'actions', label: 'Actions' },
   ];
+
+  // The E2E page object looks these up by name, so a rename here must fail a spec.
+  const userTestids = {
+    tab: 'secrets-manager-users-tab',
+    table: 'secrets-manager-users-content',
+  };
+  const roleTestids = {
+    tab: 'secrets-manager-roles-tab',
+    table: 'secrets-manager-roles-content',
+  };
 
   describe("when user can't delete", () => {
     beforeEach(() => {
@@ -68,11 +74,10 @@ describe('SecretsManagerPermissionsSettings', () => {
   });
 
   describe.each`
-    permissionCategory | tableFields    | title
-    ${'USER'}          | ${userFields}  | ${'Users'}
-    ${'GROUP'}         | ${groupFields} | ${'Group'}
-    ${'ROLE'}          | ${roleFields}  | ${'Roles'}
-  `('$permissionCategory table', ({ permissionCategory, tableFields, title }) => {
+    permissionCategory | tableFields   | title      | testids
+    ${'USER'}          | ${userFields} | ${'Users'} | ${userTestids}
+    ${'ROLE'}          | ${roleFields} | ${'Roles'} | ${roleTestids}
+  `('$permissionCategory table', ({ permissionCategory, tableFields, title, testids }) => {
     beforeEach(() => {
       createComponent({ props: { permissionCategory } });
     });
@@ -83,6 +88,11 @@ describe('SecretsManagerPermissionsSettings', () => {
 
     it('renders the correct table fields', () => {
       expect(findTable().props('fields')).toMatchObject(tableFields);
+    });
+
+    it('renders the tab and table testids', () => {
+      expect(findTab().props('titleLinkAttributes')).toEqual({ 'data-testid': testids.tab });
+      expect(findTable().attributes('data-testid')).toBe(testids.table);
     });
   });
 
@@ -100,59 +110,32 @@ describe('SecretsManagerPermissionsSettings', () => {
     it('renders user info', () => {
       expect(findRowCell().at(0).text()).toContain('kristina.moen');
       expect(findRowCell().at(1).text()).toContain('Maintainer');
-      expect(findRowCell().at(2).text()).toContain('Read, Read value, Delete');
+      expect(findRowCell().at(2).text()).toBe(
+        'Read secret details, Read secret values, Create secrets, Update secrets, Delete secrets',
+      );
       expect(findRowCell().at(3).text()).toContain('Never');
       expect(findRowCell().at(4).text()).toContain('root');
     });
 
-    it('emits delete-permission event when clicking on delete button', () => {
-      expect(wrapper.emitted('delete-permission')).toBeUndefined();
-
-      findDeleteButton(0).trigger('click');
-
-      expect(wrapper.emitted('delete-permission')).toHaveLength(1);
-      expect(wrapper.emitted('delete-permission')[0][0]).toMatchObject({
-        id: 49,
-        type: 'USER',
-        group: null,
-        user: {
-          name: 'Ginny McGlynn',
-        },
-      });
-    });
-  });
-
-  describe('Group table', () => {
-    beforeEach(() => {
-      createComponent({
-        mountFn: mountExtended,
-        props: {
-          items: [GROUP_PERMISSION_NODE],
-          permissionCategory: PERMISSION_CATEGORY_GROUP,
-        },
-      });
+    it('links the user and the granting user to their profile paths', () => {
+      expect(findRowCell().at(0).find('a').attributes('href')).toBe('/kristina.moen');
+      expect(findRowCell().at(4).find('a').attributes('href')).toBe('/root');
     });
 
-    it('renders group info', () => {
-      expect(findRowCell().at(0).text()).toContain('Toolbox');
-      expect(findRowCell().at(1).text()).toContain('Read, Write, Delete');
-      expect(findRowCell().at(2).text()).toContain('Jan 1, 2035');
-      expect(findRowCell().at(3).text()).toContain('lonnie');
-    });
+    describe('when clicking on delete button', () => {
+      it('emits delete-permission event', () => {
+        expect(wrapper.emitted('delete-permission')).toBeUndefined();
 
-    it('emits delete-permission event when clicking on delete button', () => {
-      expect(wrapper.emitted('delete-permission')).toBeUndefined();
+        findDeleteButton(0).trigger('click');
 
-      findDeleteButton(0).trigger('click');
-
-      expect(wrapper.emitted('delete-permission')).toHaveLength(1);
-      expect(wrapper.emitted('delete-permission')[0][0]).toMatchObject({
-        id: 22,
-        type: 'GROUP',
-        group: {
-          name: 'Toolbox',
-        },
-        user: null,
+        expect(wrapper.emitted('delete-permission')).toHaveLength(1);
+        expect(wrapper.emitted('delete-permission')[0][0]).toMatchObject({
+          id: 49,
+          type: 'USER',
+          user: {
+            name: 'Ginny McGlynn',
+          },
+        });
       });
     });
   });
@@ -173,27 +156,36 @@ describe('SecretsManagerPermissionsSettings', () => {
 
     it('renders role info', () => {
       expect(findOwner().at(0).text()).toBe('Owner');
-      expect(findOwner().at(1).text()).toBe('Read, Write, Delete');
+      expect(findOwner().at(1).text()).toBe(
+        'Read secret details, Create secrets, Update secrets, Delete secrets',
+      );
       expect(findOwner().at(2).text()).toBe('Never');
       expect(findOwner().at(3).text()).toBe('N/A');
 
       expect(findReporter(1).at(0).text()).toBe('Reporter');
-      expect(findReporter(1).at(1).text()).toBe('Read, Write');
+      expect(findReporter(1).at(1).text()).toBe(
+        'Read secret details, Create secrets, Update secrets',
+      );
       expect(findReporter(1).at(2).text()).toBe('Jan 1, 2035');
       expect(findReporter(1).at(3).text()).toContain('root');
     });
 
-    it('emits delete-permission event when clicking on delete button', () => {
-      expect(wrapper.emitted('delete-permission')).toBeUndefined();
+    it('links the granting user to their profile path', () => {
+      expect(findReporter(1).at(3).find('a').attributes('href')).toBe('/root');
+    });
 
-      findDeleteButton(1).trigger('click');
+    describe('when clicking on delete button', () => {
+      it('emits delete-permission event', () => {
+        expect(wrapper.emitted('delete-permission')).toBeUndefined();
 
-      expect(wrapper.emitted('delete-permission')).toHaveLength(1);
-      expect(wrapper.emitted('delete-permission')[0][0]).toMatchObject({
-        id: 20,
-        type: 'ROLE',
-        group: null,
-        user: null,
+        findDeleteButton(1).trigger('click');
+
+        expect(wrapper.emitted('delete-permission')).toHaveLength(1);
+        expect(wrapper.emitted('delete-permission')[0][0]).toMatchObject({
+          id: 20,
+          type: 'ROLE',
+          user: null,
+        });
       });
     });
   });

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Lograge::CustomOptions, feature_category: :observability do
+RSpec.describe Gitlab::Lograge::CustomOptions, feature_category: :scalability do
   describe '.call' do
     let(:params) do
       {
@@ -26,6 +26,12 @@ RSpec.describe Gitlab::Lograge::CustomOptions, feature_category: :observability 
         ua: 'Nyxt',
         queue_duration_s: 0.2,
         etag_route: '/etag',
+        token_type: 'OauthAccessToken',
+        token_id: 7,
+        token_application_id: 3,
+        token_granularity: 'legacy',
+        token_scopes: [:api, :mcp],
+        token_has_mcp_scope: true,
         json_total_elements: 2,
         json_max_array_count: 3,
         json_max_hash_count: 4,
@@ -61,6 +67,13 @@ RSpec.describe Gitlab::Lograge::CustomOptions, feature_category: :observability 
 
     it 'adds the user_is_bot flag' do
       expect(subject[:user_is_bot]).to be(false)
+    end
+
+    it 'adds the token information' do
+      expect(subject).to include(
+        token_type: 'OauthAccessToken', token_id: 7, token_application_id: 3, token_granularity: 'legacy',
+        token_scopes: [:api, :mcp], token_has_mcp_scope: true
+      )
     end
 
     it 'adds Cloudflare headers' do
@@ -141,7 +154,7 @@ RSpec.describe Gitlab::Lograge::CustomOptions, feature_category: :observability 
       end
     end
 
-    context 'when feature flags are present', :request_store do
+    context 'when feature flags are present', :request_store, :log_feature_flag_states do
       before do
         allow(Feature).to receive(:log_feature_flag_states?).and_return(false)
 

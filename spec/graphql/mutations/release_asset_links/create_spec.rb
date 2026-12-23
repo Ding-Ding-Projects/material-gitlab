@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Mutations::ReleaseAssetLinks::Create, feature_category: :release_orchestration do
   include GraphqlHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :private, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :private) }
   let_it_be_with_reload(:release) { create(:release, project: project, tag: 'v13.10') }
   let_it_be(:reporter) { create(:user, reporter_of: project) }
   let_it_be(:developer) { create(:user, developer_of: project) }
@@ -31,13 +31,13 @@ RSpec.describe Mutations::ReleaseAssetLinks::Create, feature_category: :release_
   let(:last_release_link) { release.links.last }
 
   describe '#resolve' do
-    subject do
+    subject(:mutation_result) do
       resolve(described_class, obj: project, args: args, ctx: context)
     end
 
     context 'when the user has access and no validation errors occur' do
       it 'creates a new release asset link', :aggregate_failures do
-        expect(subject).to include({
+        expect(mutation_result).to include({
           link: release.reload.links.first,
           errors: []
         })
@@ -55,7 +55,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Create, feature_category: :release_
         let!(:protected_tag) { create(:protected_tag, :developers_can_create, name: '*', project: project) }
 
         it 'does not have errors' do
-          expect(subject).to include(errors: [])
+          expect(mutation_result).to include(errors: [])
         end
       end
 
@@ -64,7 +64,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Create, feature_category: :release_
 
         it 'has an access error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-            subject
+            mutation_result
           end
         end
       end
@@ -75,7 +75,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Create, feature_category: :release_
 
       it 'generates an error' do
         expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-          subject
+          mutation_result
         end
       end
     end
@@ -85,14 +85,14 @@ RSpec.describe Mutations::ReleaseAssetLinks::Create, feature_category: :release_
 
       it 'generates an error' do
         expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-          subject
+          mutation_result
         end
       end
     end
 
     context "when a validation errors occur" do
       shared_examples 'returns errors-as-data' do |expected_messages|
-        it { expect(subject[:errors]).to eq(expected_messages) }
+        it { expect(mutation_result[:errors]).to eq(expected_messages) }
       end
 
       context "when the release doesn't exist" do

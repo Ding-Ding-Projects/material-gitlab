@@ -17,7 +17,7 @@ module Types
         value 'USERS', 'User count.', value: 'direct_members'
 
         text = 'Contributor count. EXPERIMENTAL: Only available on the SaaS ' \
-               'version of GitLab when the ClickHouse database backend is enabled.'
+          'version of GitLab when the ClickHouse database backend is enabled.'
         value 'CONTRIBUTORS', value: CONTRIBUTOR_METRIC, description: text
       end
     end

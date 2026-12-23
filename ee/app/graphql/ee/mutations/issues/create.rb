@@ -20,8 +20,8 @@ module EE
           argument :iteration_wildcard_id, ::Types::IssueCreationIterationWildcardIdEnum,
             required: false,
             description: 'Iteration wildcard ID. Supported values are: `CURRENT`. ' \
-                         'Mutually exclusive argument with `iterationId`. ' \
-                         'iterationCadenceId also required when this argument is provided.'
+              'Mutually exclusive argument with `iterationId`. ' \
+              'iterationCadenceId also required when this argument is provided.'
           argument :iteration_cadence_id, ::Types::GlobalIDType[::Iterations::Cadence],
             required: false,
             description: 'Global iteration cadence ID. Required when `iterationWildcardId` is provided.'

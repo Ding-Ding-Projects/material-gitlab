@@ -18,12 +18,12 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
     }
   end
 
-  subject { described_class.new(group, shared_with_group, user, opts) }
+  subject(:service) { described_class.new(group, shared_with_group, user, opts) }
 
   shared_examples_for 'not shareable' do
     it 'does not share and returns an error' do
       expect do
-        result = subject.execute
+        result = service.execute
 
         expect(result[:status]).to eq(:error)
         expect(result[:http_status]).to eq(404)
@@ -34,7 +34,7 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
   shared_examples_for 'shareable' do
     it 'adds group to another group' do
       expect do
-        result = subject.execute
+        result = service.execute
 
         expect(result[:status]).to eq(:success)
       end.to change { group.shared_with_group_links.count }.from(0).to(1)
@@ -88,7 +88,14 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
               }
             ).and_call_original
 
-          subject.execute
+          service.execute
+        end
+
+        it_behaves_like 'leaves the membership refresh to the refresh queue' do
+          let(:refresh_action) { service.execute }
+          let(:queued_refresh_event) do
+            { target_type: :group_group_link, target_id: shared_with_group.id, scope_id: group.id }
+          end
         end
       end
 
@@ -102,7 +109,7 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
           let(:user) { group_user }
 
           it 'create proper authorizations' do
-            subject.execute
+            service.execute
 
             expect(Ability.allowed?(user, :read_project, project_parent)).to be_falsey
             expect(Ability.allowed?(user, :read_project, project)).to be_truthy
@@ -114,7 +121,7 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
           let(:user) { parent_group_user }
 
           it 'create proper authorizations' do
-            subject.execute
+            service.execute
 
             expect(Ability.allowed?(user, :read_project, project_parent)).to be_falsey
             expect(Ability.allowed?(user, :read_project, project)).to be_falsey
@@ -126,7 +133,7 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
           let(:user) { child_group_user }
 
           it 'create proper authorizations' do
-            subject.execute
+            service.execute
 
             expect(Ability.allowed?(user, :read_project, project_parent)).to be_falsey
             expect(Ability.allowed?(user, :read_project, project)).to be_falsey
@@ -148,10 +155,13 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
   end
 
   context 'user does not have admin access to shared group' do
-    let(:user) { create(:user) }
+    let_it_be(:user) { create(:user) }
+
+    before_all do
+      shared_with_group.add_guest(user)
+    end
 
     before do
-      shared_with_group.add_guest(user)
       group.add_developer(user)
     end
 
@@ -165,7 +175,7 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
 
     it 'does not share and returns an error' do
       expect do
-        result = subject.execute
+        result = service.execute
 
         expect(result[:status]).to eq(:error)
         expect(result[:http_status]).to eq(404)

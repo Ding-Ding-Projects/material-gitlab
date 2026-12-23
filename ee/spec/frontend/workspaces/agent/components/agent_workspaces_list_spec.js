@@ -1,6 +1,8 @@
 import { shallowMount } from '@vue/test-utils';
 import VueApollo from 'vue-apollo';
 import Vue, { nextTick } from 'vue';
+import { cloneDeep } from 'lodash-es';
+import Visibility from 'visibilityjs';
 import { logError } from '~/lib/logger';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -16,6 +18,11 @@ import {
 } from '../../mock_data';
 
 jest.mock('~/lib/logger');
+jest.mock('visibilityjs', () => ({
+  hidden: jest.fn().mockReturnValue(false),
+  change: jest.fn().mockReturnValue('visibility-change-id'),
+  unbind: jest.fn(),
+}));
 
 Vue.use(VueApollo);
 
@@ -113,6 +120,147 @@ describe('workspaces/agent/components/agent_workspaces_list.vue', () => {
           projectPath: PROJECT_PATH,
           ...nextPageVariables,
         });
+      });
+    });
+  });
+
+  describe('polling', () => {
+    const buildResult = (states) => {
+      const result = cloneDeep(AGENT_WORKSPACES_LIST_QUERY_RESULT);
+      const { workspaces } = result.data.project.clusterAgent;
+      workspaces.nodes = workspaces.nodes.map((workspace, i) => ({
+        ...workspace,
+        desiredState: states[i][0],
+        actualState: states[i][1],
+      }));
+      return result;
+    };
+    const CHANGING_RESULT = buildResult([
+      ['Stopped', 'Running'],
+      ['Running', 'Running'],
+    ]);
+    const SETTLED_RESULT = buildResult([
+      ['Stopped', 'Stopped'],
+      ['Running', 'Running'],
+    ]);
+    const advanceTimers = async (ms) => {
+      jest.advanceTimersByTime(ms);
+      await waitForPromises();
+    };
+    const setPageHidden = async (hidden) => {
+      Visibility.hidden.mockReturnValue(hidden);
+      Visibility.change.mock.calls.at(-1)[0]();
+      await waitForPromises();
+    };
+    const mountWith = async (result) => {
+      agentWorkspacesListQueryHandler.mockReset().mockResolvedValue(result);
+      getProjectsDetailsQueryHandler
+        .mockReset()
+        .mockResolvedValue(GET_PROJECTS_DETAILS_QUERY_RESULT);
+      createWrapper();
+      await waitForPromises();
+    };
+
+    afterEach(() => {
+      Visibility.hidden.mockReturnValue(false);
+    });
+
+    describe('when a workspace has not reached its desired state', () => {
+      beforeEach(async () => {
+        await mountWith(CHANGING_RESULT);
+      });
+
+      it('polls every 3 seconds', async () => {
+        await advanceTimers(3000);
+
+        expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+      });
+
+      describe('when the page is hidden', () => {
+        beforeEach(async () => {
+          await setPageHidden(true);
+        });
+
+        it('stops polling', async () => {
+          await advanceTimers(15000);
+
+          expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(1);
+        });
+
+        describe('when the page is visible again', () => {
+          beforeEach(async () => {
+            await setPageHidden(false);
+          });
+
+          it('refetches the workspaces', () => {
+            expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+          });
+
+          it('resumes polling', async () => {
+            await advanceTimers(3000);
+
+            expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(3);
+          });
+        });
+      });
+    });
+
+    describe('when every workspace has reached its desired state', () => {
+      beforeEach(async () => {
+        await mountWith(SETTLED_RESULT);
+      });
+
+      it('does not poll every 3 seconds', async () => {
+        await advanceTimers(3000);
+
+        expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(1);
+      });
+
+      it('polls every 15 seconds', async () => {
+        await advanceTimers(15000);
+
+        expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+      });
+
+      describe('when the user goes to another page', () => {
+        beforeEach(async () => {
+          findWorkspacesList().vm.$emit('page', { after: 'end', first: 10 });
+          await waitForPromises();
+        });
+
+        it('keeps polling every 15 seconds', async () => {
+          await advanceTimers(100);
+
+          expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+
+          await advanceTimers(15000);
+
+          expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(3);
+        });
+      });
+
+      describe('when the server changes a workspace state', () => {
+        beforeEach(async () => {
+          agentWorkspacesListQueryHandler.mockResolvedValue(CHANGING_RESULT);
+          await advanceTimers(15000);
+        });
+
+        it('switches to polling every 3 seconds', async () => {
+          await advanceTimers(3000);
+
+          expect(agentWorkspacesListQueryHandler).toHaveBeenCalledTimes(3);
+        });
+      });
+    });
+
+    describe('when the component is destroyed', () => {
+      beforeEach(async () => {
+        await mountWith(SETTLED_RESULT);
+        wrapper.destroy();
+      });
+
+      it('stops watching the page visibility', () => {
+        expect(Visibility.unbind).toHaveBeenCalledWith('visibility-change-id');
       });
     });
   });

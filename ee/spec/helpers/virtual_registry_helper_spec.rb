@@ -8,7 +8,7 @@ RSpec.describe VirtualRegistryHelper, feature_category: :virtual_registry do
   describe '#virtual_registries_data' do
     let(:group) { build_stubbed(:group) }
 
-    subject { Gitlab::Json.parse(helper.virtual_registries_data(group)) }
+    subject { Gitlab::Json::SafeParser.parse(helper.virtual_registries_data(group)) }
 
     it 'returns the correct structure' do
       is_expected.to include(
@@ -23,7 +23,7 @@ RSpec.describe VirtualRegistryHelper, feature_category: :virtual_registry do
     end
 
     it 'includes maxRegistriesCount for each registry type' do
-      maven_data = Gitlab::Json.parse(helper.virtual_registries_data(group))
+      maven_data = Gitlab::Json::SafeParser.parse(helper.virtual_registries_data(group))
       expect(maven_data['registryTypes']['maven']['maxRegistriesCount']).to eq(
         VirtualRegistries::Packages::Maven::Registry::MAX_REGISTRY_COUNT
       )
@@ -126,7 +126,7 @@ RSpec.describe VirtualRegistryHelper, feature_category: :virtual_registry do
     end
   end
 
-  describe '#can_destroy_virtual_registry?' do
+  describe '#can_delete_virtual_registry?' do
     let(:group) { build_stubbed(:group) }
     let(:user) { build_stubbed(:user) }
     let(:policy_subject) { instance_double(::VirtualRegistries::Policies::Group) }
@@ -134,13 +134,13 @@ RSpec.describe VirtualRegistryHelper, feature_category: :virtual_registry do
     before do
       allow(helper).to receive(:current_user) { user }
       allow(group).to receive(:virtual_registry_policy_subject).and_return(policy_subject)
-      allow(Ability).to receive(:allowed?).with(user, :destroy_virtual_registry,
-        policy_subject).and_return(allow_destroy_virtual_registry)
+      allow(Ability).to receive(:allowed?).with(user, :delete_virtual_registry,
+        policy_subject).and_return(allow_delete_virtual_registry)
     end
 
-    subject { helper.can_destroy_virtual_registry?(group) }
+    subject { helper.can_delete_virtual_registry?(group) }
 
-    where(:allow_destroy_virtual_registry, :result) do
+    where(:allow_delete_virtual_registry, :result) do
       true  | true
       false | false
     end
@@ -153,7 +153,7 @@ RSpec.describe VirtualRegistryHelper, feature_category: :virtual_registry do
   describe '#maven_registries_and_upstreams_data' do
     let(:group) { build_stubbed(:group) }
 
-    subject { ::Gitlab::Json.parse(helper.maven_registries_and_upstreams_data(group)) }
+    subject { ::Gitlab::Json::SafeParser.parse(helper.maven_registries_and_upstreams_data(group)) }
 
     it 'returns maven registries JSON data' do
       is_expected.to include(
@@ -240,7 +240,7 @@ RSpec.describe VirtualRegistryHelper, feature_category: :virtual_registry do
       allow(helper).to receive(:maven_upstream_attributes).with(maven_upstream).and_return(maven_upstream_attributes)
     end
 
-    subject { ::Gitlab::Json.parse(helper.edit_upstream_template_data(maven_upstream)) }
+    subject { ::Gitlab::Json::SafeParser.parse(helper.edit_upstream_template_data(maven_upstream)) }
 
     it 'returns maven upstream edit template data' do
       is_expected.to include(
@@ -265,7 +265,7 @@ RSpec.describe VirtualRegistryHelper, feature_category: :virtual_registry do
       }
     end
 
-    subject { ::Gitlab::Json.parse(helper.maven_upstream_data(maven_upstream)) }
+    subject { ::Gitlab::Json::SafeParser.parse(helper.maven_upstream_data(maven_upstream)) }
 
     it 'returns maven upstream template data' do
       is_expected.to include(
@@ -283,7 +283,7 @@ RSpec.describe VirtualRegistryHelper, feature_category: :virtual_registry do
       build_stubbed(:virtual_registries_packages_maven_registry, group: group, name: 'test-registry')
     end
 
-    subject { ::Gitlab::Json.parse(helper.maven_registry_data(group, maven_registry)) }
+    subject { ::Gitlab::Json::SafeParser.parse(helper.maven_registry_data(group, maven_registry)) }
 
     it 'returns maven registry data as JSON' do
       is_expected.to include(

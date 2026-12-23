@@ -2,7 +2,7 @@ import InsightsChartError from './insights_chart_error.vue';
 
 export default {
   component: InsightsChartError,
-  title: 'ee/insights/components/insights_chart_error.vue',
+  title: 'ee/insights/components/insights_chart_error',
 };
 
 const createStory = ({ ...options } = {}) => {

@@ -3,9 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'projects/hooks/edit' do
-  let(:hook) { create(:project_hook, project: project) }
-
-  let_it_be_with_refind(:project) { create(:project) }
+  let(:project) { build_stubbed(:project) }
+  let(:hook) { build_stubbed(:project_hook, project: project) }
 
   before do
     assign :project, project
@@ -45,8 +44,7 @@ RSpec.describe 'projects/hooks/edit' do
 
   context 'when webhook is temporarily disabled' do
     before do
-      allow(hook).to receive(:temporarily_disabled?).and_return(true)
-      allow(hook).to receive(:disabled_until).and_return(Time.now + 10.minutes)
+      allow(hook).to receive_messages(temporarily_disabled?: true, disabled_until: Time.now + 10.minutes)
     end
 
     it 'renders alert' do

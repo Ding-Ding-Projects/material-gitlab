@@ -19,10 +19,12 @@ module Gitlab
         REMEDIATION_MESSAGE = <<~MESSAGE
           How to remediate:
 
-          The violation was detected before the commit was pushed:
+          Since the secret was detected after the commit but before the push, you need to:
 
-          1. Fix the violation in the detected files.
-          2. Commit and try pushing again.
+          1. Rewrite the Git history, making sure to remove the secret(s).
+          2. Push again.
+
+          For guidance, see %{path}
 
           [To apply with caution] If you want to bypass the secrets check:
 
@@ -88,11 +90,20 @@ module Gitlab
 
           return unless response.present?
 
-          message = response.join("\n") << REMEDIATION_MESSAGE
+          message = response.join("\n") << remediation_message
 
           raise ::Gitlab::GitAccess::ForbiddenError, message
         rescue Gitlab::GitGuardian::Client::RequestError => e
           raise ::Gitlab::GitAccess::ForbiddenError, "GitGuardian API error: #{e.message}"
+        end
+
+        def remediation_message
+          docs_url = ::Gitlab::Routing.url_helpers.help_page_url(
+            'user/application_security/secret_detection/remove_secrets_tutorial.md',
+            anchor: 'remove-the-secret-from-the-history'
+          )
+
+          format(REMEDIATION_MESSAGE, path: docs_url)
         end
       end
     end

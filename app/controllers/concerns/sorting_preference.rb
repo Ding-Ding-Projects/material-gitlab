@@ -47,7 +47,12 @@ module SortingPreference
 
     return sort_param if Gitlab::Database.read_only?
 
-    user_preference.update(field => sort_param) if user_preference[field] != sort_param
+    if user_preference[field] != sort_param
+      Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+        url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+        user_preference.update(field => sort_param)
+      end
+    end
 
     sort_param
   end
@@ -94,8 +99,7 @@ module SortingPreference
     if sort_order.include?('merged_at')
       return can_sort_by_merged_date?(
         controller_name == 'merge_requests' ||
-        action_name == 'merge_requests' ||
-        action_name == 'search_merge_requests'
+        action_name == 'merge_requests'
       )
     end
 

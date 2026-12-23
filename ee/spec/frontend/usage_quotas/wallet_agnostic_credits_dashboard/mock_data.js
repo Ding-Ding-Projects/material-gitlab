@@ -7,7 +7,6 @@ export const mockSubscriptionCreditsUsageData = {
       startDate: '2026-02-01',
       endDate: '2026-02-28',
       creditsUsed: 13800,
-      dailyAverage: 616,
       dailyUsage: [
         { __typename: 'SubscriptionCreditsDailyUsage', creditsUsed: 320, date: '2026-02-01' },
         { __typename: 'SubscriptionCreditsDailyUsage', creditsUsed: 540, date: '2026-02-02' },
@@ -59,7 +58,11 @@ export const mockSubscriptionCreditsUsageData = {
               avatarUrl:
                 'https://www.gravatar.com/avatar/00000000000000000000000000000001?d=identicon',
               entityType: 'user',
-              usage: { __typename: 'SubscriptionCreditsUserUsage', totalCreditsUsed: 1240 },
+              usage: {
+                __typename: 'SubscriptionCreditsUserUsage',
+                totalCreditsUsed: 1240,
+                nonBillableCreditsUsed: 20,
+              },
               blockedStatus: { __typename: 'GitlabSubscriptionUsageBlockedStatus', blocked: true },
             },
             {
@@ -70,7 +73,11 @@ export const mockSubscriptionCreditsUsageData = {
               avatarUrl:
                 'https://www.gravatar.com/avatar/00000000000000000000000000000002?d=identicon',
               entityType: 'non_human',
-              usage: { __typename: 'SubscriptionCreditsUserUsage', totalCreditsUsed: 890 },
+              usage: {
+                __typename: 'SubscriptionCreditsUserUsage',
+                totalCreditsUsed: 890,
+                nonBillableCreditsUsed: null,
+              },
               blockedStatus: { __typename: 'GitlabSubscriptionUsageBlockedStatus', blocked: false },
             },
             {
@@ -81,7 +88,11 @@ export const mockSubscriptionCreditsUsageData = {
               avatarUrl:
                 'https://www.gravatar.com/avatar/00000000000000000000000000000003?d=identicon',
               entityType: 'user',
-              usage: { __typename: 'SubscriptionCreditsUserUsage', totalCreditsUsed: 670 },
+              usage: {
+                __typename: 'SubscriptionCreditsUserUsage',
+                totalCreditsUsed: 670,
+                nonBillableCreditsUsed: 0,
+              },
               blockedStatus: { __typename: 'GitlabSubscriptionUsageBlockedStatus', blocked: false },
             },
             {
@@ -92,7 +103,11 @@ export const mockSubscriptionCreditsUsageData = {
               avatarUrl:
                 'https://www.gravatar.com/avatar/00000000000000000000000000000004?d=identicon',
               entityType: 'user',
-              usage: { __typename: 'SubscriptionCreditsUserUsage', totalCreditsUsed: 510 },
+              usage: {
+                __typename: 'SubscriptionCreditsUserUsage',
+                totalCreditsUsed: 510,
+                nonBillableCreditsUsed: 0,
+              },
               blockedStatus: { __typename: 'GitlabSubscriptionUsageBlockedStatus', blocked: false },
             },
             {
@@ -103,7 +118,11 @@ export const mockSubscriptionCreditsUsageData = {
               avatarUrl:
                 'https://www.gravatar.com/avatar/00000000000000000000000000000005?d=identicon',
               entityType: 'user',
-              usage: { __typename: 'SubscriptionCreditsUserUsage', totalCreditsUsed: 1000 },
+              usage: {
+                __typename: 'SubscriptionCreditsUserUsage',
+                totalCreditsUsed: 1000,
+                nonBillableCreditsUsed: 0,
+              },
               blockedStatus: { __typename: 'GitlabSubscriptionUsageBlockedStatus', blocked: false },
             },
           ],
@@ -149,6 +168,35 @@ export const mockSubscriptionCreditsUsageData = {
               id: 'code_suggestions',
               title: 'Code Suggestions',
             },
+          ],
+        },
+      ],
+    },
+  },
+};
+
+export const mockSubscriptionNonBillableUsageData = {
+  data: {
+    subscriptionUsage: {
+      __typename: 'GitlabSubscriptionUsage',
+      nonBillableUsage: [
+        {
+          __typename: 'GitlabSubscriptionUsageNonBillableUsage',
+          productId: 'hosted_runners',
+          skipReason: 'promo',
+          totalCreditsUsed: 300,
+          dailyUsage: [
+            { __typename: 'GitlabSubscriptionDailyUsage', creditsUsed: 100, date: '2026-02-01' },
+            { __typename: 'GitlabSubscriptionDailyUsage', creditsUsed: 200, date: '2026-02-03' },
+          ],
+        },
+        {
+          __typename: 'GitlabSubscriptionUsageNonBillableUsage',
+          productId: 'storage',
+          skipReason: null,
+          totalCreditsUsed: 50,
+          dailyUsage: [
+            { __typename: 'GitlabSubscriptionDailyUsage', creditsUsed: 50, date: '2026-02-02' },
           ],
         },
       ],

@@ -10,6 +10,9 @@ class Discussion
   # Bump this if we need to refresh the cached versions of discussions
   CACHE_VERSION = 1
 
+  # Counts every note in the thread, including the first note and system notes.
+  MAX_NOTES_LIMIT = 500
+
   attr_reader :context_noteable
   attr_accessor :notes
 
@@ -96,7 +99,7 @@ class Discussion
   #
   # If no override is necessary, return `nil`.
   # For the case described above, see `OutOfContextDiscussion.override_discussion_id`.
-  def self.override_discussion_id(note)
+  def self.override_discussion_id(_note)
     nil
   end
 
@@ -121,9 +124,9 @@ class Discussion
 
   def ==(other)
     other.class == self.class &&
-      other.context_noteable == self.context_noteable &&
-      other.id == self.id &&
-      other.notes == self.notes
+      other.context_noteable == context_noteable &&
+      other.id == id &&
+      other.notes == notes
   end
 
   def last_updated_at
@@ -195,7 +198,7 @@ class Discussion
   # Consolidate discussions GID. There is no need to have different GID for different class names as the discussion_id
   # hash is already unique per discussion. This also fixes the issue where same discussion may return different GIDs
   # depending on number of notes it has.
-  def to_global_id(options = {})
+  def to_global_id(_options = {})
     GlobalID.new(::Gitlab::GlobalId.build(model_name: discussion_class.to_s, id: id))
   end
 

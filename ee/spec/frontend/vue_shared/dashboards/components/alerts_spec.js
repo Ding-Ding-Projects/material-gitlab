@@ -9,20 +9,28 @@ describe('alerts component', () => {
       propsData,
     });
 
-  it('renders multiple alert count when multiple alerts are present', () => {
-    wrapper = mount({
-      count: 2,
+  describe('when multiple alerts are present', () => {
+    beforeEach(() => {
+      wrapper = mount({
+        count: 2,
+      });
     });
 
-    expect(wrapper.element.querySelector('.js-alert-count').innerText.trim()).toBe('2 Alerts');
+    it('renders multiple alert count', () => {
+      expect(wrapper.element.querySelector('.js-alert-count').innerText.trim()).toBe('2 Alerts');
+    });
   });
 
-  it('renders count for one alert when there is one alert', () => {
-    wrapper = mount({
-      count: 1,
+  describe('when there is one alert', () => {
+    beforeEach(() => {
+      wrapper = mount({
+        count: 1,
+      });
     });
 
-    expect(wrapper.element.querySelector('.js-alert-count').innerText.trim()).toBe('1 Alert');
+    it('renders count for one alert', () => {
+      expect(wrapper.element.querySelector('.js-alert-count').innerText.trim()).toBe('1 Alert');
+    });
   });
 
   describe('wrapped components', () => {

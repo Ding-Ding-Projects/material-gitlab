@@ -160,7 +160,7 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
       { title: "title changed" }
     end
 
-    subject do
+    subject(:update_request) do
       patch :update,
         params: {
           id: milestone.iid,
@@ -172,13 +172,13 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
 
     # TODO: We should also add more tests for update
     it "redirects project milestone show path" do
-      subject
+      update_request
 
       expect(response).to redirect_to project_milestone_path(project, milestone.iid)
     end
 
     it "updates project milestone be_successfully" do
-      subject
+      update_request
 
       milestone.reload
 
@@ -192,7 +192,7 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
 
       milestone_params[:title] = group_milestone.title
 
-      subject
+      update_request
 
       expect(response).not_to redirect_to(project_milestone_path(project, milestone.iid))
       expect(response).to render_template(:edit)
@@ -202,14 +202,23 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
       # Purposely reduce the lock_version to trigger an ActiveRecord::StaleObjectError
       milestone_params[:lock_version] = milestone.lock_version - 1
 
-      subject
+      update_request
 
       expect(response).not_to redirect_to(project_milestone_path(project, milestone.iid))
       expect(response).to render_template(:edit)
     end
 
+    it "renders 404 for a guest" do
+      sign_in(create(:user, guest_of: project))
+
+      update_request
+
+      expect(response).to have_gitlab_http_status(:not_found)
+      expect(milestone.reload.title).not_to eq(milestone_params[:title])
+    end
+
     context 'with format :json' do
-      subject do
+      subject(:update_request) do
         patch :update,
           params: {
             id: milestone.iid,
@@ -221,7 +230,7 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
       end
 
       it "responds :no_content (204) without content body and updates milestone successfully" do
-        subject
+        update_request
 
         expect(response).to have_gitlab_http_status(:no_content)
         expect(response.body).to be_blank
@@ -234,7 +243,7 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
       it 'responds unprocessable_entity (422) with error data' do
         milestone_params[:title] = ''
 
-        subject
+        update_request
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
 
@@ -246,7 +255,7 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
         # Purposely reduce the `lock_version` to trigger an ActiveRecord::StaleObjectError
         milestone_params[:lock_version] = milestone.lock_version - 1
 
-        subject
+        update_request
 
         expect(response).to have_gitlab_http_status(:conflict)
         expect(json_response).to include "errors" => [
@@ -290,6 +299,15 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response['redirect_url']).to eq(project_milestones_path(project))
       expect(flash[:toast]).to eq(_('Milestone deleted.'))
+    end
+
+    it "renders 404 for a guest" do
+      sign_in(create(:user, guest_of: project))
+
+      delete :destroy, params: { namespace_id: project.namespace, project_id: project, id: milestone.iid }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+      expect(Milestone.exists?(milestone.id)).to be(true)
     end
   end
 
@@ -347,7 +365,7 @@ RSpec.describe Projects::MilestonesController, feature_category: :team_planning 
       end
     end
 
-    context 'promotion succeeds' do
+    context 'when promotion succeeds' do
       before do
         group.add_developer(user)
       end

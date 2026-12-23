@@ -14,7 +14,7 @@ RSpec.describe AppSec::ContainerScanning::ScanImageService, feature_category: :s
   end
 
   shared_examples 'creates a throttled log entry' do
-    it do
+    it 'logs that the daily scan limit was reached' do
       expect(Gitlab::AppJsonLogger).to receive(:info).with(
         a_hash_including(
           class: described_class.name,
@@ -32,7 +32,7 @@ RSpec.describe AppSec::ContainerScanning::ScanImageService, feature_category: :s
   end
 
   shared_examples 'does not creates a throttled log entry' do
-    it do
+    it 'does not write an info log entry' do
       expect(Gitlab::AppJsonLogger).not_to receive(:info)
 
       execute
@@ -48,7 +48,7 @@ RSpec.describe AppSec::ContainerScanning::ScanImageService, feature_category: :s
     end
 
     it 'generates a valid yaml ci config' do
-      lint = Gitlab::Ci::Lint.new(project: project, current_user: bot_user)
+      lint = Gitlab::Ci::Lint.new(project: project, current_user: bot_user, surface: :rest_post)
       result = lint.legacy_validate(pipeline_config)
 
       expect(result).to be_valid

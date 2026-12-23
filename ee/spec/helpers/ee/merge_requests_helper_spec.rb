@@ -8,108 +8,63 @@ RSpec.describe EE::MergeRequestsHelper, feature_category: :code_review_workflow 
   include PageLayoutHelper
   include ProjectsHelper
 
-  describe '#diffs_tab_pane_data' do
-    subject(:diffs_tab_pane_data) { helper.diffs_tab_pane_data(project, merge_request, {}) }
-
-    let_it_be(:current_user) { build_stubbed(:user) }
-    let_it_be(:project) { build_stubbed(:project) }
-    let_it_be(:merge_request) { build_stubbed(:merge_request, project: project) }
-
-    before do
-      project.add_developer(current_user)
-
-      allow(helper).to receive(:current_user).and_return(current_user)
-    end
-
-    context 'for endpoint_codequality' do
-      before do
-        stub_licensed_features(inline_codequality: true)
-
-        allow(merge_request).to receive(:has_codequality_mr_diff_report?).and_return(true)
-      end
-
-      it 'returns expected value' do
-        expect(
-          subject[:endpoint_codequality]
-        ).to eq("/#{project.full_path}/-/merge_requests/#{merge_request.iid}/codequality_mr_diff_reports.json")
-      end
-    end
-
-    context 'for codequality_report_available' do
-      context 'when feature is licensed' do
-        before do
-          stub_licensed_features(inline_codequality: true)
-
-          allow(merge_request).to receive(:has_codequality_reports?).and_return('true')
-        end
-
-        it 'returns expected value' do
-          expect(subject[:codequality_report_available]).to eq('true')
-        end
-
-        context 'when merge request does not have codequality reports' do
-          before do
-            allow(merge_request).to receive(:has_codequality_reports?).and_return('false')
-          end
-
-          it 'returns expected value' do
-            expect(subject[:codequality_report_available]).to eq('false')
-          end
-        end
-      end
-
-      context 'when feature is not licensed' do
-        it 'does not return the variable' do
-          expect(subject).not_to have_key(:codequality_report_available)
-        end
-      end
-    end
-
-    context 'for sast_report_available' do
-      before do
-        allow(merge_request).to receive(:has_sast_reports?).and_return(true)
-      end
-
-      it 'returns expected value' do
-        expect(subject[:sast_report_available]).to eq('true')
-      end
-
-      context 'when merge request does not have SAST reports' do
-        before do
-          allow(merge_request).to receive(:has_sast_reports?).and_return(false)
-        end
-
-        it 'returns expected value' do
-          expect(subject[:sast_report_available]).to eq('false')
-        end
-      end
-    end
-  end
-
-  describe '#mr_compare_form_data' do
-    let_it_be(:project) { build_stubbed(:project) }
-    let_it_be(:merge_request) { build_stubbed(:merge_request, source_project: project) }
+  describe 'AI overview predicates' do
     let_it_be(:user) { build_stubbed(:user) }
 
-    subject(:mr_compare_form_data) { helper.mr_compare_form_data(user, merge_request) }
+    let(:cookies) { {} }
 
-    describe 'when the project does not have the correct license' do
-      before do
-        stub_licensed_features(target_branch_rules: false)
+    before do
+      allow(helper).to receive_messages(current_user: user, cookies: cookies)
+    end
+
+    describe '#ai_overview_available?' do
+      it 'is true when the flag is enabled for the current user' do
+        stub_feature_flags(mr_ai_overview: user)
+
+        expect(helper.ai_overview_available?).to be(true)
       end
 
-      it 'returns target_branch_finder_path as nil' do
-        expect(subject[:target_branch_finder_path]).to be_nil
+      it 'is false when the flag is enabled for a different user' do
+        stub_feature_flags(mr_ai_overview: build_stubbed(:user))
+
+        expect(helper.ai_overview_available?).to be(false)
+      end
+
+      it 'is false when the flag is disabled' do
+        stub_feature_flags(mr_ai_overview: false)
+
+        expect(helper.ai_overview_available?).to be(false)
       end
     end
 
-    describe 'when the project has the correct license' do
-      before do
-        stub_licensed_features(target_branch_rules: true)
+    describe '#ai_overview_enabled?' do
+      context 'when the flag is enabled for the current user' do
+        before do
+          stub_feature_flags(mr_ai_overview: user)
+        end
+
+        it 'is false without the opt-in cookie' do
+          expect(helper.ai_overview_enabled?).to be(false)
+        end
+
+        it 'is true with the opt-in cookie' do
+          cookies[:mr_ai_overview_enabled] = 'true'
+
+          expect(helper.ai_overview_enabled?).to be(true)
+        end
+
+        it 'is false when the cookie opts out' do
+          cookies[:mr_ai_overview_enabled] = 'false'
+
+          expect(helper.ai_overview_enabled?).to be(false)
+        end
       end
 
-      it 'returns target_branch_finder_path' do
-        expect(subject[:target_branch_finder_path]).to eq(project_target_branch_rules_path(project))
+      it 'is false when the flag is disabled even with the opt-in cookie' do
+        stub_feature_flags(mr_ai_overview: false)
+        cookies[:mr_ai_overview_enabled] = 'true'
+
+        expect(helper.ai_overview_enabled?).to be(false)
       end
     end
   end
@@ -119,7 +74,7 @@ RSpec.describe EE::MergeRequestsHelper, feature_category: :code_review_workflow 
     let(:author) { current_user }
     let(:merge_request) { build_stubbed(:merge_request, author: author) }
 
-    subject { helper.identity_verification_alert_data(merge_request) }
+    subject(:identity_verification_alert_data) { helper.identity_verification_alert_data(merge_request) }
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)
@@ -135,7 +90,7 @@ RSpec.describe EE::MergeRequestsHelper, feature_category: :code_review_workflow 
           identity_verification_path: identity_verification_path
         }
 
-        expect(subject).to eq(expected_data)
+        expect(identity_verification_alert_data).to eq(expected_data)
       end
     end
 
@@ -180,35 +135,6 @@ RSpec.describe EE::MergeRequestsHelper, feature_category: :code_review_workflow 
 
       it_behaves_like 'returns the correct data' do
         let(:iv_required) { false }
-      end
-    end
-  end
-
-  describe '#sticky_header_data' do
-    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Helper method accesses database
-    let_it_be(:current_user) { create(:user) }
-    let_it_be(:merge_request) { create(:merge_request, author: current_user) }
-    # rubocop:enable RSpec/FactoryBot/AvoidCreate
-    let(:reports_tab_data) do
-      ['reports', _('Reports'), reports_project_merge_request_path(merge_request.project, merge_request), 3]
-    end
-
-    before do
-      stub_licensed_features(security_dashboard: true)
-      allow(helper).to receive(:current_user).and_return(current_user)
-    end
-
-    it 'includes reports tab data' do
-      expect(helper.sticky_header_data(merge_request.project, merge_request)[:tabs]).to include(reports_tab_data)
-    end
-
-    context 'when license is not available' do
-      before do
-        stub_licensed_features(security_dashboard: false)
-      end
-
-      it 'does not include reports tab data' do
-        expect(helper.sticky_header_data(merge_request.project, merge_request)[:tabs]).not_to include(reports_tab_data)
       end
     end
   end
@@ -272,6 +198,112 @@ RSpec.describe EE::MergeRequestsHelper, feature_category: :code_review_workflow 
     it 'delegates to the merge request' do
       expect(helper.can_resolve_with_ai?(merge_request)).to be true
       expect(merge_request).to have_received(:can_resolve_with_ai?).with(current_user)
+    end
+  end
+
+  describe '#merge_request_dashboard_search_data' do
+    let_it_be(:current_user) { build_stubbed(:user) }
+
+    subject(:data) { helper.merge_request_dashboard_search_data }
+
+    before do
+      allow(helper).to receive_messages(current_user: current_user, default_merge_request_sort: 'created_desc')
+    end
+
+    context 'when scoped labels are available' do
+      before do
+        stub_licensed_features(scoped_labels: true)
+      end
+
+      it { expect(data[:has_scoped_labels_feature]).to eq('true') }
+    end
+
+    context 'when scoped labels are not available' do
+      before do
+        stub_licensed_features(scoped_labels: false)
+      end
+
+      it { expect(data[:has_scoped_labels_feature]).to eq('false') }
+    end
+  end
+
+  describe '#code_dropdown_data' do
+    let_it_be(:merge_request) { build_stubbed(:merge_request) }
+
+    subject(:data) { helper.code_dropdown_data(merge_request) }
+
+    before do
+      allow(helper).to receive_messages(
+        current_user: build_stubbed(:user),
+        controller_name: 'merge_requests',
+        action_name: 'show'
+      )
+    end
+
+    context 'when remote development is available' do
+      before do
+        stub_licensed_features(remote_development: true)
+      end
+
+      it 'returns the workspace path and event label' do
+        expect(data).to include(
+          workspace_path: helper.workspace_path_with_params(
+            project_path: merge_request.source_project.full_path,
+            ref: merge_request.source_branch
+          ),
+          workspace_event_label: 'merge_requests:show'
+        )
+      end
+    end
+
+    context 'when remote development is not available' do
+      before do
+        stub_licensed_features(remote_development: false)
+      end
+
+      it 'omits the workspace path' do
+        expect(data).not_to have_key(:workspace_path)
+      end
+    end
+  end
+
+  describe '#merge_request_header' do
+    let_it_be(:project) { build_stubbed(:project) }
+    let_it_be(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
+
+    let(:created_by_session) { true }
+    let(:header) { Nokogiri::HTML.fragment(helper.send(:merge_request_header, merge_request)) }
+    let(:agent_author) { header.at_css('.js-mr-agent-author') }
+    let(:agent_session) { header.at_css('.js-mr-agent-session') }
+
+    before do
+      helper.instance_variable_set(:@project, project)
+      allow(project).to receive(:default_branch).and_return(merge_request.target_branch)
+      allow(helper).to receive(:current_user).and_return(merge_request.author)
+      allow(::Ai::DuoWorkflows::WorkflowMergeRequest).to receive(:created_for_merge_request)
+        .with(merge_request)
+        .and_return(instance_double(ActiveRecord::Relation, exists?: created_by_session))
+    end
+
+    context 'when a session created the merge request' do
+      it 'wraps the author in the agent author mount point' do
+        expect(agent_author['data-project-path']).to eq(project.full_path)
+        expect(agent_author['data-iid']).to eq(merge_request.iid.to_s)
+        expect(agent_author.at_css('[data-testid="author-link"]')).to be_present
+      end
+
+      it 'adds the session mount point after the timestamp' do
+        expect(header.at_css('time + .merge-request-agent-session > .js-mr-agent-session')).to be_present
+      end
+    end
+
+    context 'when no session created the merge request' do
+      let(:created_by_session) { false }
+
+      it 'renders no agent mount points' do
+        expect(agent_author).to be_nil
+        expect(agent_session).to be_nil
+      end
     end
   end
 end

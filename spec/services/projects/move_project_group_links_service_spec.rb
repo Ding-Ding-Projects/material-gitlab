@@ -10,7 +10,7 @@ RSpec.describe Projects::MoveProjectGroupLinksService, feature_category: :groups
   let(:reporter_group) { create(:group) }
   let(:developer_group) { create(:group) }
 
-  subject { described_class.new(target_project, user) }
+  subject(:service) { described_class.new(target_project, user) }
 
   describe '#execute' do
     before do
@@ -23,7 +23,7 @@ RSpec.describe Projects::MoveProjectGroupLinksService, feature_category: :groups
       expect(project_with_groups.project_group_links.count).to eq 3
       expect(target_project.project_group_links.count).to eq 0
 
-      subject.execute(project_with_groups)
+      service.execute(project_with_groups)
 
       expect(project_with_groups.project_group_links.count).to eq 0
       expect(target_project.project_group_links.count).to eq 3
@@ -36,16 +36,16 @@ RSpec.describe Projects::MoveProjectGroupLinksService, feature_category: :groups
       expect(project_with_groups.project_group_links.count).to eq 3
       expect(target_project.project_group_links.count).to eq 2
 
-      subject.execute(project_with_groups)
+      service.execute(project_with_groups)
 
       expect(project_with_groups.project_group_links.count).to eq 0
       expect(target_project.project_group_links.count).to eq 3
     end
 
     it 'rollbacks changes if transaction fails' do
-      allow(subject).to receive(:success).and_raise(StandardError)
+      allow(service).to receive(:success).and_raise(StandardError)
 
-      expect { subject.execute(project_with_groups) }.to raise_error(StandardError)
+      expect { service.execute(project_with_groups) }.to raise_error(StandardError)
 
       expect(project_with_groups.project_group_links.count).to eq 3
       expect(target_project.project_group_links.count).to eq 0
@@ -58,7 +58,7 @@ RSpec.describe Projects::MoveProjectGroupLinksService, feature_category: :groups
         target_project.project_group_links.create!(group: maintainer_group, group_access: Gitlab::Access::MAINTAINER)
         target_project.project_group_links.create!(group: developer_group, group_access: Gitlab::Access::DEVELOPER)
 
-        subject.execute(project_with_groups, **options)
+        service.execute(project_with_groups, **options)
 
         expect(project_with_groups.project_group_links.count).not_to eq 0
       end

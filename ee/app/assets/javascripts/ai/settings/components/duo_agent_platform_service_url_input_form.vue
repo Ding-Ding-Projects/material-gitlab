@@ -9,12 +9,9 @@ export default {
     GlFormInput,
     GlSprintf,
   },
-  i18n: {
-    label: s__('AiPowered|Local URL for the GitLab Duo Agent Platform service'),
-    description: s__(
-      'AiPowered|Enter the URL for your Duo Agent Platform service. This endpoint is used for GitLab Duo Agent Platform requests. %{br} The URL must not include the "http://" or "https://" protocol. For example "example.com:50052".',
-    ),
-  },
+  description: s__(
+    'AiPowered|Enter the URL for your Duo Agent Platform service. This endpoint is used for GitLab Duo Agent Platform requests. %{br} The URL must not include the "http://" or "https://" protocol. For example "example.com:50052".',
+  ),
   props: {
     value: {
       type: String,
@@ -32,12 +29,12 @@ export default {
 </script>
 <template>
   <gl-form-group
-    :label="$options.i18n.label"
+    :label="s__('AiPowered|Local URL for the GitLab Duo Agent Platform service')"
     label-for="duo-agent-platform-service-url"
     class="gl-mt-5"
   >
     <template #label-description>
-      <gl-sprintf :message="$options.i18n.description">
+      <gl-sprintf :message="$options.description">
         <template #br><br /></template>
       </gl-sprintf>
     </template>

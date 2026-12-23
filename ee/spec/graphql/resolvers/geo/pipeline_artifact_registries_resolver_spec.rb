@@ -3,5 +3,5 @@
 require 'spec_helper'
 
 RSpec.describe Resolvers::Geo::PipelineArtifactRegistriesResolver, feature_category: :geo_replication do
-  it_behaves_like 'a Geo registries resolver', :geo_pipeline_artifact_registry
+  it_behaves_like 'a Geo registries resolver'
 end

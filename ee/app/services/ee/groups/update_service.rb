@@ -5,6 +5,10 @@ module EE
     module UpdateService
       extend ::Gitlab::Utils::Override
       include ::Gitlab::Utils::StrongMemoize
+      include ::Gitlab::InternalEventsTracking
+      include ::Ai::DuoSettings::GroupParams
+      include ::Ai::DuoWorkflows::CodeReview::DefaultLevelChangeTracking
+      include ::Ai::ModelSelection::AutoRoutingChangeTracking
 
       EE_SETTINGS_PARAMS = [
         :prevent_forking_outside_group,
@@ -17,12 +21,66 @@ module EE
         :dependency_firewall_enabled
       ].freeze
 
+      CASCADING_AI_SETTINGS = %i[
+        duo_features_enabled
+        lock_duo_features_enabled
+        duo_remote_flows_enabled
+        auto_duo_code_review_enabled
+        duo_foundational_flows_enabled
+        duo_scheduled_triggers_enabled
+        duo_code_suggestions_enabled
+        duo_custom_agents_enabled
+        duo_custom_flows_enabled
+        duo_external_agents_enabled
+        ai_audit_events_storage_enabled
+        ai_governance_enabled
+        ai_governance_dap_dashboard_enabled
+        ai_governance_external_agents_dashboard_enabled
+        ai_governance_mcp_auditing_enabled
+        duo_auto_mode_enabled
+        ai_agent_governance_enforcement
+        duo_code_review_depth_allowed
+        duo_code_review_default_depth
+      ].freeze
+
+      CASCADE_TRIGGERING_SETTINGS = (
+        CASCADING_AI_SETTINGS + %i[web_based_commit_signing_enabled built_in_project_templates_enabled]
+      ).freeze
+
+      # Their values resolve at read time, so only turning the lock on touches descendants.
+      CASCADE_LOCK_ONLY_SETTINGS = %i[
+        math_rendering_limits_enabled
+        resource_access_token_notify_inherited
+        require_sha_for_merge
+        tool_approval_for_session_enabled
+        auto_duo_code_review_on_push_enabled
+      ].freeze
+
+      CASCADE_TRIGGERING_LOCKS = (CASCADE_TRIGGERING_SETTINGS + CASCADE_LOCK_ONLY_SETTINGS)
+        .reject { |setting| setting.start_with?('lock_') }
+        .map { |setting| :"lock_#{setting}" }
+        .freeze
+
+      CASCADE_RATE_LIMITED_ERROR = :cascading_settings_rate_limited
+
+      override :initialize
+      def initialize(group, user, params = {})
+        @code_review_flow_consent_requested = ::Gitlab::Utils.to_boolean(params[:create_code_review_flow_consent], default: false)
+        super
+      end
+
       override :execute
       def execute
+        remove_unavailable_duo_settings_params
         capture_previous_foundational_flow_refs
-        strip_feature_flag_gated_foundational_flows!
+        strip_blocked_foundational_flows!
+        strip_subgroup_foundational_agents_statuses!
+        strip_self_managed_file_attachments_setting!
+        strip_unavailable_auto_model_routing_setting!
+        strip_unavailable_auto_mode_classifier_setting!
+        ::Ai::NamespaceSetting.insert_missing_for(group) if reads_ai_settings_before_save?
 
-        previous_agent_statuses = group.foundational_agents_statuses if params[:foundational_agents_statuses]
+        previous_agent_statuses = previous_foundational_agent_statuses if params[:foundational_agents_statuses]
         agents_default_enabled = group.foundational_agents_default_enabled if params[:foundational_agents_statuses]
         new_agent_statuses = params[:foundational_agents_statuses]
 
@@ -40,6 +98,8 @@ module EE
 
         return false if group.errors.present?
 
+        assign_seen_foundational_references
+
         super.tap do |success|
           if success
             log_audit_events
@@ -55,17 +115,20 @@ module EE
       def after_update
         super
 
-        if group.saved_change_to_max_personal_access_token_lifetime?
-          group.update_personal_access_tokens_lifetime
-        end
-
         update_cascading_settings
         handle_pending_members
         update_amazon_q!
         update_duo_workflow!
         publish_ai_settings_changed_event
         publish_mcp_server_settings_changed_event
+        track_mcp_server_setting_changed
+        track_require_sandbox_setting_changed
+        track_group_auto_model_routing_setting_changed
+        track_auto_mode_classifier_setting_changed
+        track_duo_code_review_default_level_changed(group.namespace_settings, 'group', namespace: group)
         schedule_remove_dormant_users
+        track_dependency_firewall_setting_changed
+        sync_dependency_firewall_enforcement_period
       end
 
       override :before_assignment_hook
@@ -80,8 +143,9 @@ module EE
       override :remove_unallowed_params
       def remove_unallowed_params
         reject_admin_locked_duo_availability_params
+        reject_admin_locked_amazon_q_auto_review_param
 
-        unless current_user&.admin?
+        unless Ability.allowed?(current_user, :update_compute_minutes_quota)
           params.delete(:shared_runners_minutes_limit)
           params.delete(:extra_shared_runners_minutes_limit)
         end
@@ -98,16 +162,35 @@ module EE
           params.delete(:web_based_commit_signing_enabled)
         end
 
-        unless group.auto_duo_code_review_settings_available?
+        unless ::Gitlab::Duo::CodeReview.automatic_review_available?(group)
           params.delete(:auto_duo_code_review_enabled)
+          params.delete(:auto_duo_code_review_on_push_enabled)
         end
 
-        unless group.built_in_project_templates_enabled_available?
-          params.delete(:built_in_project_templates_enabled)
-          params.delete(:lock_built_in_project_templates_enabled)
+        unless ::Gitlab::Duo::CodeReview.level_settings_available?(group)
+          params.delete(:duo_code_review_depth_allowed)
+          params.delete(:duo_code_review_default_depth)
         end
+
+        # A blank or nil value would save NULL and fail the cascade to projects, whose columns are NOT NULL.
+        %i[duo_code_review_depth_allowed duo_code_review_default_depth].each do |key|
+          params.delete(key) if params.key?(key) && params[key].to_s.strip.empty?
+        end
+
+        remove_unavailable_built_in_project_templates_params
 
         super
+      end
+
+      def remove_unavailable_built_in_project_templates_params
+        return if ::Projects::GroupTemplateAvailability.new(group).built_in_project_templates_enabled_available?
+
+        params.delete(:built_in_project_templates_enabled)
+        params.delete(:lock_built_in_project_templates_enabled)
+      end
+
+      def duo_settings_available?
+        duo_settings_available_for?(group)
       end
 
       # When a group's GitLab Duo availability is admin-locked, it can only be updated by an instance admin
@@ -135,11 +218,28 @@ module EE
           param_value = params.delete(param_key)
           next if param_value.nil? || unchanged.call(param_value)
 
-          group.errors.add(
-            param_key,
-            _('is locked by an instance administrator and can only be changed by an instance administrator.')
-          )
+          group.errors.add(param_key, admin_locked_duo_error_message)
         end
+      end
+
+      def admin_locked_duo_error_message
+        _('is locked by an instance administrator and can only be changed by an instance administrator.')
+      end
+
+      # Rejects enabling Amazon Q auto review while an admin lock keeps Duo at never_on.
+      #
+      # The Amazon Q integration row is not synced by the admin lock services, so its own availability
+      # cannot act as the gate. The lock flag is only set on the locked group, hence the ancestor lookup.
+      def reject_admin_locked_amazon_q_auto_review_param
+        return unless ::Gitlab::Utils.to_boolean(params[:amazon_q_auto_review_enabled])
+
+        settings = group.namespace_settings
+        return unless settings.duo_availability == :never_on
+        return unless settings.admin_locked_duo_features_enabled? ||
+          ::NamespaceSetting.admin_locked_duo_features_for_ancestors_locked(group).exists?
+
+        params.delete(:amazon_q_auto_review_enabled)
+        group.errors.add(:amazon_q_auto_review_enabled, admin_locked_duo_error_message)
       end
 
       def changes_file_template_project_id?
@@ -149,7 +249,7 @@ module EE
       end
 
       def check_file_template_project_id_change!
-        unless can?(current_user, :admin_group, group)
+        unless Ability.allowed?(current_user, :admin_group, group)
           group.errors.add(:file_template_project_id, s_('GroupSettings|cannot be changed by you'))
           return
         end
@@ -171,9 +271,7 @@ module EE
       end
 
       def check_duo_template_project_id_change!
-        unless can?(current_user, :admin_group, group)
-          params.delete(:duo_template_project_id)
-        end
+        params.delete(:duo_template_project_id) unless Ability.allowed?(current_user, :admin_group, group)
 
         return if params[:duo_template_project_id].blank?
         return if params[:duo_template_project_id] == group.namespace_template_setting&.duo_template_project_id
@@ -184,7 +282,7 @@ module EE
             :namespace_template_setting,
             s_('GroupSettings|Duo template project is invalid or not accessible')
           )
-        elsif duo_template_project.root_ancestor != group
+        elsif duo_template_project.namespace.self_and_ancestor_ids.exclude?(group.id)
           # Ensure project belongs to this group
           group.errors.add(
             :namespace_template_setting,
@@ -203,6 +301,20 @@ module EE
       def prepare_params!
         destroy_association_if_project_is_empty(:insight)
         destroy_association_if_project_is_empty(:analytics_dashboards_pointer, project_key: :target_project_id)
+        stamp_ai_settings_configured_at!
+      end
+
+      # Key presence in the submitted params (not dirty tracking) marks a setting as explicitly
+      # configured, so re-submitting the current/default value still counts as a deliberate choice.
+      def stamp_ai_settings_configured_at!
+        ai_settings_params = params[:ai_settings_attributes]
+        return unless ai_settings_params
+
+        submitted = ai_settings_params.keys.map(&:to_s) & ::Ai::NamespaceSetting::PROVENANCE_TRACKED_SETTINGS
+        return if submitted.empty?
+
+        stamps = submitted.index_with(Time.current.iso8601)
+        ai_settings_params[:configured_at] = group.ai_settings.configured_at.merge(stamps)
       end
 
       def destroy_association_if_project_is_empty(association_name, project_key: :project_id)
@@ -220,7 +332,58 @@ module EE
         handle_ip_restriction_update
         handle_ai_feature_rules
         handle_duo_template_project_update
+        handle_template_settings_update
         super
+      end
+
+      override :handle_namespace_settings
+      def handle_namespace_settings
+        super
+
+        default_auto_model_routing_on_feature_preview
+
+        return unless cascade_rate_limited?
+
+        group.errors.add(
+          :base,
+          CASCADE_RATE_LIMITED_ERROR,
+          message: s_('GroupSettings|Too many changes to inherited settings. Try again later.')
+        )
+      end
+
+      def cascade_rate_limited?
+        return false unless current_user
+        return false unless triggers_cascade?
+        return false unless ::Feature.enabled?(:rate_limit_cascading_settings_updates, group.root_ancestor)
+
+        ::Gitlab::ApplicationRateLimiter.throttled?(:group_cascading_settings_update, scope: { group: group }) ||
+          ::Gitlab::ApplicationRateLimiter.throttled?(:user_cascading_settings_update, scope: { user: current_user })
+      end
+
+      def triggers_cascade?
+        settings = group.namespace_settings
+
+        return true if CASCADE_TRIGGERING_SETTINGS.any? { |setting| settings.attribute_changed?(setting) }
+        return true if CASCADE_TRIGGERING_LOCKS.any? { |lock| settings.attribute_changed?(lock, to: true) }
+        return true if duo_availability_changing?(settings)
+
+        !settings.enabled_foundational_flows.nil? &&
+          foundational_flow_refs_changed?(settings.enabled_foundational_flows)
+      end
+
+      def duo_availability_changing?(settings)
+        params.key?(:duo_availability) && params[:duo_availability].to_s != settings.duo_availability.to_s
+      end
+
+      def handle_template_settings_update
+        template_setting_params = params.extract!(:file_template_project_id, :custom_project_templates_group_id)
+        return if template_setting_params.empty?
+
+        # Do not persist an all-NULL row when the values are only being cleared
+        return if group.namespace_template_setting.nil? && template_setting_params.values.all?(&:blank?)
+
+        setting = group.namespace_template_setting || group.build_namespace_template_setting
+        setting.assign_attributes(template_setting_params)
       end
 
       def handle_code_review_flow_consent_update
@@ -229,11 +392,13 @@ module EE
         create_code_review_flow_consent = params.delete(:create_code_review_flow_consent)
         updating_foundational_flows = params.key?(:enabled_foundational_flows)
         code_review_enabled = Array(params[:enabled_foundational_flows]).include?(
-          Ai::Catalog::FoundationalFlow.code_review.foundational_flow_reference
+          Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference
         )
 
         # If NOT updating foundational flows, skip entirely to avoid accidentally revoking the consent.
         return unless updating_foundational_flows
+        # The consent belongs to the top-level group, and a subgroup's flow list is always empty.
+        return unless group.root?
 
         has_duo_enterprise = group.root_ancestor.has_active_add_on_purchase?([:duo_enterprise])
         should_give_consent = has_duo_enterprise && code_review_enabled && create_code_review_flow_consent
@@ -256,7 +421,6 @@ module EE
 
       def handle_duo_template_project_update
         return unless params.key?(:duo_template_project_id)
-        return unless group.root?
 
         duo_template_project_id = params.delete(:duo_template_project_id)
 
@@ -312,9 +476,9 @@ module EE
           end
         end
 
-        group.ai_feature_rules = ai_feature_rules
+        result = group.replace_ai_feature_rules(ai_feature_rules)
 
-        audit_duo_namespace_access_rules_update(ai_feature_rules)
+        audit_duo_namespace_access_rules_update(ai_feature_rules) unless result == :unchanged
       rescue ArgumentError, ActiveRecord::RecordInvalid => e
         group.errors.add(:duo_namespace_access_rules, e.message)
       end
@@ -337,36 +501,24 @@ module EE
 
         return unless previous_changes.present? || submitted_flow_refs
 
-        cascading_ai_settings = [
-          :duo_features_enabled,
-          :lock_duo_features_enabled,
-          :duo_remote_flows_enabled,
-          :auto_duo_code_review_enabled,
-          :duo_foundational_flows_enabled,
-          :duo_custom_agents_enabled,
-          :duo_custom_flows_enabled,
-          :duo_external_agents_enabled,
-          :ai_audit_events_storage_enabled
-        ]
-
         # Collect all changed AI settings and their values
-        changed_ai_settings = cascading_ai_settings.filter_map do |setting|
-          if previous_changes.include?(setting)
-            [setting, group.namespace_settings[setting]]
-          end
+        changed_ai_settings = CASCADING_AI_SETTINGS.filter_map do |setting|
+          [setting, group.namespace_settings[setting]] if previous_changes.include?(setting)
         end.to_h
 
-        if submitted_flow_refs
+        add_audit_storage_synced_settings!(changed_ai_settings)
+
+        if cascade_flow_selection?(submitted_flow_refs)
           audit_enabled_foundational_flows_change(submitted_flow_refs)
           changed_ai_settings[:enabled_foundational_flows] = submitted_flow_refs
         end
 
-        if changed_ai_settings.any?
-          ::Namespaces::CascadeDuoSettingsWorker.perform_async(
-            group.id,
-            changed_ai_settings,
-            current_user&.id
-          )
+        sync_flows_directly = sync_foundational_flows_directly?(previous_changes, changed_ai_settings)
+
+        enqueue_duo_settings_cascade(changed_ai_settings) if changed_ai_settings.any?
+
+        if sync_flows_directly
+          ::Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker.perform_async_from_start(group.id, current_user&.id)
         end
 
         if previous_changes.include?(:web_based_commit_signing_enabled)
@@ -378,6 +530,50 @@ module EE
             group.id, group.built_in_project_templates_enabled
           )
         end
+      end
+
+      # @note Storage changes also cascade the AI Governance settings, even if the group already had those values.
+      def add_audit_storage_synced_settings!(changed_ai_settings)
+        return unless changed_ai_settings.key?(:ai_audit_events_storage_enabled)
+
+        settings = group.namespace_settings
+        storage = settings[:ai_audit_events_storage_enabled]
+
+        ::Ai::Governance::SyncsWithAuditEventStorage.synced_settings(storage).each do |setting|
+          next if changed_ai_settings.key?(setting)
+          next if settings[setting].nil?
+          next if settings.public_send(:"#{setting}_locked?") # rubocop:disable GitlabSecurity/PublicSend -- fixed list
+
+          changed_ai_settings[setting] = settings[setting]
+        end
+      end
+
+      # @note The cascade queues the sync itself when it receives a setting that needs one. Read before
+      #   {#enqueue_duo_settings_cascade}, which removes the flow selection from the hash.
+      # @param previous_changes [Hash] the namespace settings this save changed
+      # @param changed_ai_settings [Hash] the settings sent to the cascade
+      # @return [Boolean]
+      def sync_foundational_flows_directly?(previous_changes, changed_ai_settings)
+        flow_refs = changed_ai_settings[:enabled_foundational_flows]
+
+        ::Ai::Catalog::Flows::SyncSettings.sync_needed?(previous_changes.keys, flow_refs) &&
+          !::Ai::Catalog::Flows::SyncSettings.sync_needed?(changed_ai_settings.keys, flow_refs)
+      end
+
+      def enqueue_duo_settings_cascade(changed_ai_settings)
+        unless ::Feature.enabled?(:cascade_duo_settings_by_name, group.root_ancestor)
+          return ::Namespaces::CascadeDuoSettingsWorker.perform_async(group.id, changed_ai_settings, current_user&.id)
+        end
+
+        flow_refs = changed_ai_settings.delete(:enabled_foundational_flows)
+        options = flow_refs.nil? ? {} : { 'enabled_foundational_flows' => flow_refs }
+
+        ::Namespaces::CascadeDuoSettingsWorker.perform_async(
+          group.id,
+          changed_ai_settings.keys.map(&:to_s),
+          current_user&.id,
+          options
+        )
       end
 
       def handle_pending_members
@@ -394,15 +590,25 @@ module EE
       def update_amazon_q!
         return unless ::Ai::AmazonQ.connected?
 
-        # Amazon Q integration does not have an 'always_on' availability option;
-        # map it to 'default_on' (both mean Duo features are enabled for the group).
-        amazon_q_availability = params[:duo_availability] == 'always_on' ? 'default_on' : params[:duo_availability]
-        integration_params = {
-          availability: amazon_q_availability, auto_review_enabled: params[:amazon_q_auto_review_enabled]
-        }.compact
+        # The saved namespace availability is the source of truth: a lock can discard the submitted param, and
+        # the integration row keeps whatever it last synced to, including auto review left on before a lock.
+        # Amazon Q has no 'always_on' availability; both values mean Duo is enabled.
+        integration = group.amazon_q_integration
+        duo_availability = group.namespace_settings.duo_availability.to_s
+        amazon_q_availability = duo_availability == 'always_on' ? 'default_on' : duo_availability
+        auto_review_enabled =
+          amazon_q_availability == 'default_on' ? ::Gitlab::Utils.to_boolean(params[:amazon_q_auto_review_enabled]) : false
 
-        if group.amazon_q_integration.update(integration_params)
-          PropagateIntegrationWorker.perform_async(group.amazon_q_integration.id)
+        # Encrypted properties are re-encrypted on every save, so assigning an unchanged value still writes the row
+        # and propagates to every descendant. Only touch the row when a value actually differs.
+        integration_params = {}
+        integration_params[:availability] = amazon_q_availability if integration.availability != amazon_q_availability
+        if !auto_review_enabled.nil? && integration.auto_review_enabled != auto_review_enabled
+          integration_params[:auto_review_enabled] = auto_review_enabled
+        end
+
+        if integration_params.any? && integration.update(integration_params)
+          PropagateIntegrationWorker.perform_async(integration.id)
         end
 
         return unless params[:duo_availability] == 'never_on'
@@ -431,8 +637,48 @@ module EE
       def publish_mcp_server_settings_changed_event
         return unless mcp_server_settings_changed?
 
-        ::Gitlab::EventStore.publish(
-          ::Mcp::ServerSettingsChangedEvent.new(data: { group_id: group.id })
+        event = ::Mcp::ServerSettingsChangedEvent.new(data: { group_id: group.id })
+        group.run_after_commit_or_now { ::Gitlab::EventStore.publish(event) }
+      end
+
+      def track_mcp_server_setting_changed
+        before, after = group.namespace_settings.saved_change_to_mcp_server_enabled
+        return if !!before == !!after
+
+        track_internal_event(
+          'mcp_server_setting_changed',
+          user: current_user,
+          namespace: group,
+          additional_properties: { value: after ? 1 : 0 }
+        )
+      end
+
+      # The sandbox only reads the top-level group's value, so subgroup changes are not tracked.
+      def track_require_sandbox_setting_changed
+        return unless group.root?
+
+        before, after = group.ai_settings.saved_change_to_require_sandbox
+        return if !!before == !!after
+
+        track_internal_event(
+          'require_sandbox_setting_changed',
+          user: current_user,
+          namespace: group,
+          additional_properties: { label: 'group', value: after ? 1 : 0 }
+        )
+      end
+
+      def track_auto_mode_classifier_setting_changed
+        return unless group.root?
+
+        before, after = group.ai_settings.saved_change_to_auto_mode_classifier_enabled
+        return if !!before == !!after
+
+        track_internal_event(
+          'auto_mode_classifier_setting_changed',
+          user: current_user,
+          namespace: group,
+          additional_properties: { value: after ? 1 : 0 }
         )
       end
 
@@ -441,6 +687,23 @@ module EE
         return unless group.namespace_settings.remove_dormant_members
 
         ::Namespaces::RemoveDormantMembersWorker.perform_with_capacity
+      end
+
+      def track_dependency_firewall_setting_changed
+        return unless group.namespace_settings.previous_changes.include?(:dependency_firewall_enabled)
+
+        track_internal_event(
+          'dependency_firewall_setting_changed',
+          namespace: group,
+          additional_properties: { value: group.namespace_settings.dependency_firewall_enabled ? 1 : 0 }
+        )
+      end
+
+      def sync_dependency_firewall_enforcement_period
+        return unless group.namespace_settings.previous_changes.include?(:dependency_firewall_enabled)
+        return unless ::Feature.enabled?(:dependency_firewall_monitor_mode, group.root_ancestor)
+
+        ::Security::DependencyFirewall::EnforcementPeriods::SyncWorker.perform_async(group.id, current_user.id)
       end
 
       def ai_settings_changed?
@@ -460,7 +723,12 @@ module EE
       end
 
       def non_assignable_group_params
-        super + [:amazon_q_auto_review_enabled, :duo_template_project_id]
+        super + [
+          :amazon_q_auto_review_enabled,
+          :duo_template_project_id,
+          :file_template_project_id,
+          :custom_project_templates_group_id
+        ]
       end
 
       def audit_duo_namespace_access_rules_update(rules)
@@ -472,18 +740,139 @@ module EE
       end
 
       def capture_previous_foundational_flow_refs
-        return unless params[:enabled_foundational_flows]
+        return unless params.key?(:enabled_foundational_flows)
 
         @previous_foundational_flow_refs = group.selected_foundational_flow_references # rubocop:disable Gitlab/ModuleWithInstanceVariables -- Reason: We need this instance to log audit event post save
       end
 
-      def strip_feature_flag_gated_foundational_flows!
+      def previous_foundational_flow_refs
+        @previous_foundational_flow_refs
+      end
+
+      def cascade_flow_selection?(submitted_flow_refs)
+        return false unless submitted_flow_refs
+
+        foundational_flow_refs_changed = foundational_flow_refs_changed?(submitted_flow_refs)
+
+        # A save that only adds the consent must not re-cascade an unchanged selection to every descendant.
+        return false if code_review_flow_consent_requested? && !foundational_flow_refs_changed
+
+        return true if ::Feature.disabled?(:rate_limit_cascading_settings_updates, group.root_ancestor)
+
+        foundational_flow_refs_changed
+      end
+
+      def code_review_flow_consent_requested?
+        @code_review_flow_consent_requested
+      end
+
+      def foundational_flow_refs_changed?(new_flow_refs)
+        Array(previous_foundational_flow_refs).sort != Array(new_flow_refs).sort
+      end
+
+      # A failed per-instance lookup must not drop a flow the group selected, and neither must a disabled
+      # feature flag: the settings page hides such a flow, so it is never in the submitted list.
+      def strip_blocked_foundational_flows!
         return unless params.key?(:enabled_foundational_flows)
 
-        params[:enabled_foundational_flows] = Array(params[:enabled_foundational_flows]).reject do |ref|
+        submitted_flow_refs = Array(params[:enabled_foundational_flows]).reject do |ref|
           flow = ::Ai::Catalog::FoundationalFlow[ref]
-          flow.nil? || flow.blocked_by_feature_flag?(group.root_ancestor)
+          flow.nil? || flow.blocked_by_settings_for?(group.root_ancestor)
         end
+
+        params[:enabled_foundational_flows] = submitted_flow_refs | feature_flag_blocked_selected_flow_refs
+      end
+
+      # A subgroup submits no flows so that it falls back to its top-level group's flows.
+      #
+      # @return [Array<String>] foundational flow references
+      def feature_flag_blocked_selected_flow_refs
+        return [] unless group.root?
+
+        root_namespace = group.root_ancestor
+
+        Array(previous_foundational_flow_refs).select do |ref|
+          flow = ::Ai::Catalog::FoundationalFlow.find_by_reference(ref)
+          next false unless flow
+
+          flow.offered_to?(root_namespace) &&
+            flow.blocked_by_feature_flag_for?(root_namespace) &&
+            !flow.blocked_by_settings_for?(root_namespace, check_feature_flag: false)
+        end
+      end
+
+      def strip_subgroup_foundational_agents_statuses!
+        params.delete(:foundational_agents_statuses) unless group.root?
+      end
+
+      # Self-managed and Dedicated use the instance setting instead. Stripped before
+      # prepare_params! so configured_at is not stamped for a setting that was not saved.
+      def strip_self_managed_file_attachments_setting!
+        return if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+        params[:ai_settings_attributes]&.delete(:duo_workflow_file_attachments_enabled)
+      end
+
+      # Self-managed and Dedicated use the instance setting instead. The value is ignored while the flag is off.
+      def strip_unavailable_auto_model_routing_setting!
+        return if auto_model_routing_setting_available?
+
+        params[:ai_settings_attributes]&.delete(:auto_model_routing_enabled)
+      end
+
+      # @note The service reads `ai_settings` for the two lists only when the group is a top-level group.
+      def reads_ai_settings_before_save?
+        return true if params[:ai_settings_attributes]
+
+        group.root? && (params.key?(:foundational_agents_statuses) || params.key?(:enabled_foundational_flows))
+      end
+
+      # Groups that turn on Feature preview get Auto on, unless an admin already chose a value.
+      # Groups that had Feature preview on before stay unset (off) until an admin turns Auto on.
+      # Assigned before save so other AI setting changes keep their audit events. An explicit value still wins.
+      def default_auto_model_routing_on_feature_preview
+        return unless auto_model_routing_setting_available? && group.root?
+        return unless group.namespace_settings.experiment_features_enabled_change == [false, true]
+        return if params[:ai_settings_attributes]&.key?(:auto_model_routing_enabled)
+
+        ::Ai::NamespaceSetting.insert_missing_for(group)
+        return unless group.ai_settings.auto_model_routing_enabled.nil?
+
+        group.ai_settings.auto_model_routing_enabled = true
+        @auto_model_routing_defaulted = true # rubocop:disable Gitlab/ModuleWithInstanceVariables -- Reason: read by the event tracked after save
+      end
+
+      def track_group_auto_model_routing_setting_changed
+        track_auto_model_routing_setting_changed(
+          group.ai_settings, 'group',
+          defaulted: @auto_model_routing_defaulted, # rubocop:disable Gitlab/ModuleWithInstanceVariables -- Reason: set before save by default_auto_model_routing_on_feature_preview
+          namespace: group
+        )
+      end
+
+      def auto_model_routing_setting_available?
+        ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) &&
+          ::Feature.enabled?(:duo_developer_model_routing, current_user)
+      end
+
+      # A new agent is off until the group saves, so the audit reads its missing record as off, not as the switch.
+      def previous_foundational_agent_statuses
+        new_references = ::Ai::FoundationalItems::SeenReferences.new(group).new_agent_references
+
+        group.foundational_agents_statuses.map do |status|
+          next status unless status[:enabled].nil? && new_references.include?(status[:reference])
+
+          status.merge(enabled: false)
+        end
+      end
+
+      def assign_seen_foundational_references
+        return unless group.root?
+
+        ::Ai::FoundationalItems::SeenReferences.new(group).assign(
+          flows: params.key?(:enabled_foundational_flows),
+          agents: params.key?(:foundational_agents_statuses)
+        )
       end
 
       # Called in after_update
@@ -504,7 +893,8 @@ module EE
           scope: group,
           previous_statuses: previous_statuses,
           new_statuses: new_statuses,
-          default_enabled: default_enabled
+          default_enabled: default_enabled || false,
+          new_default_enabled: group.foundational_agents_default_enabled || false
         ).execute
       end
     end

@@ -1,4 +1,4 @@
-import { GlModal } from '@gitlab/ui';
+import { GlFormTextarea, GlModal } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { createMockSubscription } from 'mock-apollo-client';
@@ -28,9 +28,10 @@ describe('Convert description', () => {
   const findModal = () => wrapper.findComponent(GlModal);
   const clickSubmit = () => findModal().vm.$emit('primary', mockEvent);
   const findError = () => wrapper.findByTestId('convert-description-modal-error');
+  const findTextarea = () => wrapper.findComponent(GlFormTextarea);
 
   function openModalAndEnterDescription() {
-    wrapper.find('textarea').setValue(content);
+    findTextarea().vm.$emit('input', content);
 
     clickSubmit();
   }
@@ -54,6 +55,7 @@ describe('Convert description', () => {
       apolloProvider: mockApollo,
       propsData: {
         resourceId,
+        userId: `gid://gitlab/User/${userId}`,
         ...props,
       },
       stubs: { GlModal },
@@ -92,6 +94,29 @@ describe('Convert description', () => {
       jest.advanceTimersByTime(LONGER_THAN_MAX_REQUEST_TIMEOUT);
 
       expect(findError().exists()).toBe(false);
+    });
+  });
+
+  describe.each`
+    modifier
+    ${'ctrlKey'}
+    ${'metaKey'}
+  `('when $modifier+Enter is pressed in the textarea', ({ modifier }) => {
+    beforeEach(() => {
+      createWrapper();
+      aiActionMutationHandler.mockResolvedValue({ data: { aiAction: { errors: [] } } });
+
+      findTextarea().vm.$emit('input', content);
+      findTextarea().vm.$emit(
+        'keydown',
+        new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, [modifier]: true }),
+      );
+    });
+
+    it('calls the aiActionMutation', () => {
+      expect(aiActionMutationHandler).toHaveBeenCalledWith({
+        input: { generateDescription: { resourceId, content } },
+      });
     });
   });
 

@@ -17,7 +17,7 @@ RSpec.describe 'Boards licensed features', :js, feature_category: :planning_view
     sign_in user
   end
 
-  context "Project board sidebar" do
+  context "with project board sidebar" do
     shared_examples "hides group-level licensed features in sidebar" do
       before do
         visit project_board_path(project, board)
@@ -26,20 +26,20 @@ RSpec.describe 'Boards licensed features', :js, feature_category: :planning_view
       end
 
       it "hides epic widget" do
-        expect(page).not_to have_selector('[data-testid="sidebar-epic"]')
+        expect(page).to have_no_css('[data-testid="sidebar-epic"]')
       end
 
       it "hides iteration widget" do
-        expect(page).not_to have_selector('[data-testid="iteration-edit"]')
+        expect(page).to have_no_css('[data-testid="iteration-edit"]')
       end
     end
 
-    shared_context "project issue board" do
+    shared_context "with project issue board" do
       let_it_be(:issue) { create(:issue, project: project) }
       let_it_be(:board) { create(:board, project: project) }
     end
 
-    context "GitLab SaaS", :saas do
+    context "on GitLab SaaS", :saas do
       let_it_be(:plan_license) { :free }
       let_it_be(:global_license) { create(:license) }
 
@@ -52,25 +52,21 @@ RSpec.describe 'Boards licensed features', :js, feature_category: :planning_view
         ])
       end
 
-      context "Public project under Free plan under group namespace" do
-        let_it_be(:group) { create(:group, :public) }
+      context "with public project under Free plan under group namespace" do
+        let_it_be(:group) { create(:group, :public, owners: user) }
         let_it_be(:project) { create(:project, :public, group: group) }
         let_it_be(:gitlab_subscription) { create(:gitlab_subscription, :free, namespace: group) }
 
-        include_context "project issue board"
-
-        before do
-          group.add_owner(user)
-        end
+        include_context "with project issue board"
 
         include_examples "hides group-level licensed features in sidebar"
       end
 
-      context "Public project under Free plan under user namespace" do
+      context "with public project under Free plan under user namespace" do
         let_it_be(:project) { create(:project, :public, namespace: user.namespace) }
         let_it_be(:gitlab_subscription) { create(:gitlab_subscription, :free, namespace: user.namespace) }
 
-        include_context "project issue board"
+        include_context "with project issue board"
 
         include_examples "hides group-level licensed features in sidebar"
       end

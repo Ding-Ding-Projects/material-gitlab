@@ -17,7 +17,6 @@ export const reportIssues = {
       line: 22,
     },
   ],
-  existing_errors: [],
   summary: { total: 3, resolved: 0, errored: 3 },
 };
 

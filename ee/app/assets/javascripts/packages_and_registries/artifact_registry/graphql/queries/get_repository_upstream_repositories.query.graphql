@@ -1,0 +1,33 @@
+# @feature_category: artifact_registry
+
+query getArtifactRegistryRepositoryUpstreamRepositories(
+  $organizationId: OrganizationsOrganizationID!
+  $name: String!
+) {
+  organization(id: $organizationId) {
+    id
+    artifactCentralRepository(name: $name) {
+      id
+      name
+      kind
+      upstreamRepositories {
+        id
+        position
+        upstreamRepository {
+          id
+          name
+          kind
+          userPermissions {
+            updateRepository
+            deleteArtifact
+          }
+          sizeBytes
+          settings {
+            url
+            lastHealthStatus
+          }
+        }
+      }
+    }
+  }
+}

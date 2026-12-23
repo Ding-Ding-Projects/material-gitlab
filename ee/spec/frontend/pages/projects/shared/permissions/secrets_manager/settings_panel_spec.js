@@ -24,25 +24,26 @@ describe('Settings Panel', () => {
 
     return shallowMountExtended(settingsPanel, {
       propsData,
-      provide: {
-        cascadingSettingsData: {},
-      },
     });
   };
 
   const findSecretsManagerSettings = () => wrapper.findComponent(SecretsManagerSettings);
 
   describe('Secrets Manager Settings', () => {
-    it('does not render the secrets manager when feature is not licensed', () => {
-      wrapper = mountComponent({ isSecretsManagerAvailable: false });
+    describe('when feature is not licensed', () => {
+      it('does not render the secrets manager', () => {
+        wrapper = mountComponent({ isSecretsManagerAvailable: false });
 
-      expect(findSecretsManagerSettings().exists()).toBe(false);
+        expect(findSecretsManagerSettings().exists()).toBe(false);
+      });
     });
 
-    it('renders the secrets manager when feature is licensed', () => {
-      wrapper = mountComponent({ isSecretsManagerAvailable: true });
+    describe('when feature is licensed', () => {
+      it('renders the secrets manager', () => {
+        wrapper = mountComponent({ isSecretsManagerAvailable: true });
 
-      expect(findSecretsManagerSettings().exists()).toBe(true);
+        expect(findSecretsManagerSettings().exists()).toBe(true);
+      });
     });
 
     it('passes the correct props', () => {

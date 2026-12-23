@@ -7,8 +7,8 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
 
   describe '#execute' do
     context 'with multiple audit events' do
-      let(:audit_event_1) { create(:audit_events_project_audit_event) }
-      let(:audit_event_2) { create(:audit_events_project_audit_event) }
+      let(:audit_event_1) { build_stubbed(:audit_events_project_audit_event) }
+      let(:audit_event_2) { build_stubbed(:audit_events_project_audit_event) }
       let(:audit_events) { [audit_event_1, audit_event_2] }
 
       it 'schedules compliance check for each audit event' do
@@ -34,7 +34,7 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     let(:audit_events) { [audit_event] }
 
     context 'when should_schedule_compliance_check? returns false' do
-      let(:audit_event) { create(:audit_event) }
+      let(:audit_event) { build_stubbed(:audit_events_user_audit_event) }
 
       before do
         allow(scheduler).to receive(:should_schedule_compliance_check?).with(audit_event).and_return(false)
@@ -48,7 +48,7 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     end
 
     context 'when should_schedule_compliance_check? returns true' do
-      let(:audit_event) { create(:audit_events_project_audit_event, event_name: 'test_event') }
+      let(:audit_event) { build_stubbed(:audit_events_project_audit_event, event_name: 'test_event') }
 
       before do
         allow(scheduler).to receive(:should_schedule_compliance_check?).with(audit_event).and_return(true)
@@ -94,7 +94,7 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     let(:audit_events) { [audit_event] }
 
     context 'when audit event has no entity' do
-      let(:audit_event) { create(:audit_events_project_audit_event, project_id: non_existing_record_id) }
+      let(:audit_event) { build_stubbed(:audit_events_project_audit_event, project_id: non_existing_record_id) }
 
       before do
         allow(audit_event).to receive(:entity).and_return(nil)
@@ -106,7 +106,7 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     end
 
     context 'when audit event entity is NullEntity' do
-      let(:audit_event) { create(:audit_events_project_audit_event, project_id: non_existing_record_id) }
+      let(:audit_event) { build_stubbed(:audit_events_project_audit_event, project_id: non_existing_record_id) }
 
       before do
         allow(audit_event).to receive(:entity).and_return(Gitlab::Audit::NullEntity.new)
@@ -118,8 +118,8 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     end
 
     context 'when audit event has no event_name' do
-      let_it_be(:project) { create(:project) }
-      let(:audit_event) { create(:audit_events_project_audit_event, project_id: project.id, event_name: nil) }
+      let(:project) { build_stubbed(:project) }
+      let(:audit_event) { build_stubbed(:audit_events_project_audit_event, project_id: project.id, event_name: nil) }
 
       before do
         allow(audit_event).to receive(:project).and_return(project)
@@ -139,8 +139,8 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     end
 
     context 'when audit event has blank event_name' do
-      let_it_be(:project) { create(:project) }
-      let(:audit_event) { create(:audit_events_project_audit_event, project_id: project.id, event_name: '') }
+      let(:project) { build_stubbed(:project) }
+      let(:audit_event) { build_stubbed(:audit_events_project_audit_event, project_id: project.id, event_name: '') }
 
       before do
         allow(audit_event).to receive(:project).and_return(project)
@@ -160,8 +160,8 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     end
 
     context 'when audit event has whitespace-only event_name' do
-      let_it_be(:project) { create(:project) }
-      let(:audit_event) { create(:audit_events_project_audit_event, project_id: project.id, event_name: '   ') }
+      let(:project) { build_stubbed(:project) }
+      let(:audit_event) { build_stubbed(:audit_events_project_audit_event, project_id: project.id, event_name: '   ') }
 
       before do
         allow(audit_event).to receive(:project).and_return(project)
@@ -181,9 +181,9 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     end
 
     context 'when audit event entity is a Project' do
-      let_it_be(:project) { create(:project) }
+      let(:project) { build_stubbed(:project) }
       let(:audit_event) do
-        create(:audit_events_project_audit_event, project_id: project.id, event_name: 'test_event')
+        build_stubbed(:audit_events_project_audit_event, project_id: project.id, event_name: 'test_event')
       end
 
       context 'when project has licensed feature available' do
@@ -212,8 +212,8 @@ RSpec.describe AuditEvents::ComplianceViolationScheduler, feature_category: :com
     end
 
     context 'when audit event entity is a Group' do
-      let(:group) { create(:group) }
-      let(:audit_event) { create(:audit_events_group_audit_event, group_id: group.id, event_name: 'test_event') }
+      let(:group) { build_stubbed(:group) }
+      let(:audit_event) { build_stubbed(:audit_events_group_audit_event, group_id: group.id, event_name: 'test_event') }
 
       context 'when group has licensed feature available' do
         before do

@@ -6,11 +6,16 @@ module Slack
   class API
     BASE_URL = 'https://slack.com/api'
     BASE_HEADERS = { 'Content-Type' => 'application/json; charset=utf-8' }.freeze
+    NO_UNFURL = { unfurl_links: false, unfurl_media: false }.freeze
 
-    def initialize(slack_installation)
-      @token = slack_installation.bot_access_token
+    # Calls run as the installation's bot, or as a user when given their OAuth `user_token`.
+    def initialize(slack_installation = nil, user_token: nil)
+      @token = user_token || slack_installation&.bot_access_token
+      return if @token
 
-      raise ArgumentError, "No token for slack installation #{slack_installation.id}" unless @token
+      raise ArgumentError, 'Slack installation or user token required' unless slack_installation
+
+      raise ArgumentError, "No token for slack installation #{slack_installation.id}"
     end
 
     def post(api_method, payload)
@@ -42,20 +47,6 @@ module Slack
       handle_http_error(e, 'Slack API error when adding reaction', channel)
     end
 
-    def remove_reaction(channel:, name:, timestamp:)
-      Gitlab::IntegrationsLogger.info(
-        message: 'Slack API: removing reaction',
-        reaction: name,
-        channel_id: channel,
-        timestamp: timestamp
-      )
-      response = post('reactions.remove', channel: channel, name: name, timestamp: timestamp)
-      log_error('Slack API error when removing reaction', response, channel) unless response['ok']
-      response
-    rescue *Gitlab::HTTP::HTTP_ERRORS => e
-      handle_http_error(e, 'Slack API error when removing reaction', channel)
-    end
-
     def post_ephemeral(channel:, user:, text:, thread_ts: nil, blocks: nil)
       Gitlab::IntegrationsLogger.info(
         message: 'Slack API: posting ephemeral',
@@ -71,7 +62,7 @@ module Slack
       handle_http_error(e, 'Slack API error when posting ephemeral message', channel)
     end
 
-    def post_message(channel:, text:, thread_ts: nil, blocks: nil)
+    def post_message(channel:, text:, thread_ts: nil, blocks: nil, unfurl: true)
       Gitlab::IntegrationsLogger.info(
         message: 'Slack API: posting message',
         channel_id: channel,
@@ -82,6 +73,7 @@ module Slack
       # [] is intentionally skipped here (never post an empty message);
       # update_message uses `unless blocks.nil?` so it can clear blocks with [].
       payload[:blocks] = blocks if blocks.present?
+      payload.merge!(NO_UNFURL) unless unfurl
       response = post('chat.postMessage', payload)
       unless response['ok']
         log_error('Slack API error when posting message', response, channel,
@@ -96,13 +88,14 @@ module Slack
     # Edits a message in place. Needs only chat:write. Pass blocks: [] to clear
     # existing blocks (omitting the key leaves the prior blocks in place).
     # See https://docs.slack.dev/reference/methods/chat.update
-    def update_message(channel:, ts:, text:, blocks: nil)
+    def update_message(channel:, ts:, text:, blocks: nil, unfurl: true)
       Gitlab::IntegrationsLogger.info(
         message: 'Slack API: updating message',
         channel_id: channel
       )
       payload = { channel: channel, ts: ts, text: text }
       payload[:blocks] = blocks unless blocks.nil?
+      payload.merge!(NO_UNFURL) unless unfurl
       response = post('chat.update', payload)
       unless response['ok']
         log_error('Slack API error when updating message', response, channel,
@@ -116,7 +109,8 @@ module Slack
 
     # Sets a thread's AI status indicator. loading_messages (max 10) auto-rotate
     # as a loading animation; the status clears when the app posts a reply, and
-    # otherwise times out after 2 minutes. Needs only chat:write.
+    # otherwise times out after 2 minutes. Needs assistant:write, so installs
+    # that predate the Duo agent scopes fail silently here until reinstalled.
     # See https://docs.slack.dev/reference/methods/assistant.threads.setStatus
     def set_status(channel:, thread_ts:, status:, loading_messages: nil)
       Gitlab::IntegrationsLogger.info(
@@ -141,17 +135,48 @@ module Slack
       handle_http_error(e, 'Slack API error when opening view', nil)
     end
 
-    # Fetches metadata about a conversation (channel, private channel, DM, or
-    # group DM). Requires the matching read scope for the conversation type
-    # (channels:read, groups:read, im:read, or mpim:read).
-    # See https://docs.slack.dev/reference/methods/conversations.info
-    def conversation_info(channel:)
-      response = get('conversations.info', channel: channel)
+    def get_permalink(channel:, message_ts:)
+      response = get('chat.getPermalink', channel: channel, message_ts: message_ts)
       parsed = normalize_response(response)
-      log_error('Slack API error when fetching conversation info', parsed, channel) unless parsed['ok']
+      log_error('Slack API error when fetching permalink', parsed, channel) unless parsed['ok']
       parsed
     rescue *Gitlab::HTTP::HTTP_ERRORS => e
-      handle_http_error(e, 'Slack API error when fetching conversation info', channel)
+      handle_http_error(e, 'Slack API error when fetching permalink', channel)
+    end
+
+    def conversation_history(channel:, limit:, latest: nil)
+      response = get('conversations.history', **{ channel:, limit:, latest: }.compact)
+      parsed = normalize_response(response)
+      log_error('Slack API error when fetching conversation history', parsed, channel) unless parsed['ok']
+      parsed
+    rescue *Gitlab::HTTP::HTTP_ERRORS => e
+      handle_http_error(e, 'Slack API error when fetching conversation history', channel)
+    end
+
+    def auth_test(timeout:)
+      response = Integrations::Clients::HTTP.post(
+        "#{BASE_URL}/auth.test",
+        headers: BASE_HEADERS.merge('Authorization' => "Bearer #{token}"),
+        timeout: timeout
+      )
+      parsed = normalize_response(response)
+      log_error('Slack API error when testing auth', parsed, nil) unless parsed['ok']
+      parsed
+    rescue *Gitlab::HTTP::HTTP_ERRORS => e
+      handle_http_error(e, 'Slack API error when testing auth', nil)
+    end
+
+    def auth_revoke(timeout:)
+      response = Integrations::Clients::HTTP.get(
+        "#{BASE_URL}/auth.revoke",
+        headers: BASE_HEADERS.merge('Authorization' => "Bearer #{token}"),
+        timeout: timeout
+      )
+      parsed = normalize_response(response)
+      log_error('Slack API error when revoking token', parsed, nil) unless parsed['ok'] && parsed['revoked']
+      parsed
+    rescue *Gitlab::HTTP::HTTP_ERRORS => e
+      handle_http_error(e, 'Slack API error when revoking token', nil)
     end
 
     private

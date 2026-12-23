@@ -34,7 +34,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
         allow(lb).to receive(:primary_only?).and_return(true)
       end
 
-      expect(described_class.primary_only?).to eq(true)
+      expect(described_class.primary_only?).to be(true)
     end
 
     it 'returns false if at least one has replicas' do
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
         allow(lb).to receive(:primary_only?).and_return(index != 0)
       end
 
-      expect(described_class.primary_only?).to eq(false)
+      expect(described_class.primary_only?).to be(false)
     end
   end
 
@@ -53,6 +53,16 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
       end
 
       described_class.release_hosts
+    end
+  end
+
+  describe '.release_all_connections' do
+    it 'releases all connections of every load balancer' do
+      described_class.each_load_balancer do |lb|
+        expect(lb).to receive(:release_all_connections)
+      end
+
+      described_class.release_all_connections
     end
   end
 
@@ -110,15 +120,15 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
     let(:null_config) { ActiveRecord::ConnectionAdapters::NullPool::NullConfig.new }
 
     it 'returns true if the db config does not exist' do
-      expect(described_class.empty_config?(nil)).to eq(true)
+      expect(described_class.empty_config?(nil)).to be(true)
     end
 
     it 'returns true if the db config is a NullConfig' do
-      expect(described_class.empty_config?(null_config)).to eq(true)
+      expect(described_class.empty_config?(null_config)).to be(true)
     end
 
     it 'returns false if the db config is valid' do
-      expect(described_class.empty_config?(config)).to eq(false)
+      expect(described_class.empty_config?(config)).to be(false)
     end
   end
 
@@ -685,6 +695,11 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
   end
 
   describe 'LoadBalancing integration tests without any replicas' do
+    # Rails 8.1 moved the executor hooks to ActiveRecord::QueryCache::ExecutorHooks
+    let(:query_cache_hooks) do
+      Gitlab.next_rails? ? ActiveRecord::QueryCache::ExecutorHooks : ActiveRecord::QueryCache
+    end
+
     around do |ex|
       cache_was_enabled_per_db = Gitlab::Database.database_base_models.values.index_with do |model|
         model.connection_pool.query_cache_enabled
@@ -708,7 +723,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
     it 'manages the host query cache through the default rails lifecycle with a single database connection' do
       skip_if_database_exists(:ci)
 
-      enabled_pools = ActiveRecord::QueryCache.run
+      enabled_pools = query_cache_hooks.run
 
       expect(count_queries do
         Project.first
@@ -732,7 +747,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
         Ci::Build.first
       end).to satisfy { |r| r[:cached] < 2 && r[:queries] > 0 }
 
-      ActiveRecord::QueryCache.complete(enabled_pools)
+      query_cache_hooks.complete(enabled_pools)
 
       expect(count_queries do
         Project.first
@@ -743,7 +758,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
     it 'manages the host query cache through the default rails lifecycle with multiple databases set up' do
       skip_if_shared_database(:ci)
 
-      enabled_pools = ActiveRecord::QueryCache.run
+      enabled_pools = query_cache_hooks.run
 
       expect(count_queries do
         Project.first
@@ -764,7 +779,7 @@ RSpec.describe Gitlab::Database::LoadBalancing, :suppress_gitlab_schemas_validat
         Ci::Build.first
       end).to eq({ cached: 1, queries: 1 })
 
-      ActiveRecord::QueryCache.complete(enabled_pools)
+      query_cache_hooks.complete(enabled_pools)
 
       expect(count_queries do
         Project.first

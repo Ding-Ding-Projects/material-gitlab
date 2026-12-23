@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.count_distinct_namespace_id_from_called_dependency_api_graphql
 description: Count of unique namespaces where the GraphQL Dependency API was called
-product_group: security_infrastructure
+product_group: security_foundations
 product_categories:
 - dependency_management
 performance_indicator_type: []

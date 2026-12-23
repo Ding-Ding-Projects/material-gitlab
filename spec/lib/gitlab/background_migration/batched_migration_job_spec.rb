@@ -158,8 +158,7 @@ RSpec.describe Gitlab::BackgroundMigration::BatchedMigrationJob, feature_categor
 
     context 'when there is no additional scoping defined' do
       let(:job_class) do
-        Class.new(described_class) do
-        end
+        Class.new(described_class)
       end
 
       it 'returns provided relation as is' do
@@ -325,7 +324,7 @@ RSpec.describe Gitlab::BackgroundMigration::BatchedMigrationJob, feature_categor
         Class.new(described_class) do
           operation_name :update
 
-          def perform(*job_arguments)
+          def perform(*_job_arguments)
             each_sub_batch(
               batching_arguments: { order_hint: :updated_at },
               batching_scope: ->(relation) { relation.where.not(bar: nil) }
@@ -370,7 +369,7 @@ RSpec.describe Gitlab::BackgroundMigration::BatchedMigrationJob, feature_categor
             scope_to ->(r) { r.where('mod(id, 2) = 0') }
             operation_name :update
 
-            def perform(*job_arguments)
+            def perform(*_job_arguments)
               each_sub_batch(
                 batching_arguments: { order_hint: :updated_at },
                 batching_scope: ->(relation) { relation.where.not(bar: nil) }
@@ -536,7 +535,7 @@ RSpec.describe Gitlab::BackgroundMigration::BatchedMigrationJob, feature_categor
         Class.new(described_class) do
           operation_name :insert
 
-          def perform(*job_arguments)
+          def perform(*_job_arguments)
             distinct_each_batch do |sub_batch|
               sub_batch.pluck(:from_column).each do |value|
                 connection.execute("INSERT INTO _test_insert_table VALUES (#{value})")
@@ -592,8 +591,9 @@ RSpec.describe Gitlab::BackgroundMigration::BatchedMigrationJob, feature_categor
             scope_to ->(r) { r.where.not(from_column: 10) }
             operation_name :insert
 
-            def perform(*job_arguments)
-              distinct_each_batch do |sub_batch|
+            def perform(*_job_arguments)
+              distinct_each_batch do |_sub_batch|
+                nil
               end
             end
           end

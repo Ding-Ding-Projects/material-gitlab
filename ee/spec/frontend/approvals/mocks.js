@@ -43,23 +43,6 @@ export const createMRRule = () => ({
   ruleType: 'regular',
 });
 
-export const createEmptyRule = () => ({
-  id: 5,
-  name: 'All Members',
-  approvers: [],
-  approvalsRequired: 3,
-  minApprovalsRequired: 0,
-  ruleType: 'any_approver',
-});
-
-export const createMRRuleWithSource = () => ({
-  ...createEmptyRule(),
-  ...createMRRule(),
-  minApprovalsRequired: 1,
-  hasSource: true,
-  sourceId: 3,
-});
-
 export const createGroupApprovalsPayload = () => ({
   allow_author_approval: {
     value: true,

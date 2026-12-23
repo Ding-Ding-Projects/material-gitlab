@@ -8,6 +8,7 @@ import Api from 'ee/api';
 import { i18n } from './constants';
 
 export default {
+  name: 'LdapGroupSelect',
   i18n,
   components: {
     GlCollapsibleListbox,

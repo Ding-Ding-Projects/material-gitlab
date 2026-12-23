@@ -151,20 +151,22 @@ module Gitlab
         end
 
         def url
-          "#{Gitlab::AiGateway.url}/v1/proxy/anthropic"
+          "#{Gitlab::AiGateway.request_url!(unit_primitive: unit_primitive)}/v1/proxy/anthropic"
         end
 
         # We specificy the `anthropic-version` header to receive the stream word by word instead of the accumulated
         # response https://docs.anthropic.com/claude/reference/streaming.
         def request_headers
+          governing_namespace = ::Ai::UserAuthorizer.for(user).governing_namespace
+
           {
             "Accept" => "application/json",
             'anthropic-version' => '2023-06-01',
             'X-Gitlab-Unit-Primitive' => unit_primitive.to_s
           }.merge(Gitlab::AiGateway.headers(user: user, unit_primitive_name: unit_primitive,
             ai_feature_name: :anthropic_proxy,
-            organization_id: user.governing_namespace&.organization_id,
-            governing_namespace_id: user.governing_namespace&.id))
+            organization_id: governing_namespace&.organization_id,
+            governing_namespace_id: governing_namespace&.id))
         end
 
         def request_body(prompt:, options: {})

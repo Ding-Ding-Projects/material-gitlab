@@ -17,4 +17,4 @@
       = secondary_description
     - c.with_actions do
       - if ::Gitlab::Geo.primary_node.present?
-        = link_button_to s_('Geo|Go to the primary site'), ::Gitlab::Geo.primary_node_url, class: 'gl-alert-action', category: :secondary
+        = link_button_to s_('Geo|Go to the primary site'), ::Gitlab::Geo.primary_node_url, class: 'gl-alert-action', category: :secondary, size: :small

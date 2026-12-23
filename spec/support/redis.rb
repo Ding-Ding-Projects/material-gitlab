@@ -24,11 +24,11 @@ RSpec.configure do |config|
 
   config.before(:suite) do
     Gitlab::Redis::ALL_CLASSES.each do |instance_class|
-      instance_class.with(&:flushdb)
+      RedisHelpers.flush_for_suite(instance_class)
     end
   end
 
-  config.before(:each, :use_null_store_as_repository_cache) do |example|
+  config.before(:each, :use_null_store_as_repository_cache) do |_example|
     null_store = ActiveSupport::Cache::NullStore.new
 
     allow(Gitlab::Redis::RepositoryCache).to receive(:cache_store).and_return(null_store)

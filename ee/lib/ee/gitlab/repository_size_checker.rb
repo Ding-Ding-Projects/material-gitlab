@@ -9,7 +9,10 @@ module EE
       override :above_size_limit?
       def above_size_limit?
         return false unless enabled?
-        return false if additional_repo_storage_available? && total_repository_size_excess <= additional_purchased_storage
+
+        if additional_repo_storage_available? && total_repository_size_excess <= additional_purchased_storage
+          return false
+        end
 
         super
       end
@@ -31,11 +34,11 @@ module EE
       private
 
       def total_repository_size_excess
-        namespace&.total_repository_size_excess.to_i
+        namespace.actual_repository_size_excess.to_i
       end
 
       def additional_purchased_storage
-        namespace&.additional_purchased_storage_size&.megabytes.to_i
+        namespace.actual_additional_purchased_storage_size.megabytes.to_i
       end
 
       def current_project_excess

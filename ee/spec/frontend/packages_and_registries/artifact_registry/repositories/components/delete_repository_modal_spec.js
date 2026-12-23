@@ -10,12 +10,14 @@ import { createAlert } from '~/alert';
 import SuperConfirmation from '~/material_system/components/super_confirmation.vue';
 import DeleteRepositoryModal from 'ee/packages_and_registries/artifact_registry/repositories/components/delete_repository_modal.vue';
 import { typePolicies } from 'ee/packages_and_registries/artifact_registry/graphql/cache_config';
+import deleteRepositoryMutation from 'ee/packages_and_registries/artifact_registry/graphql/mutations/delete_repository.mutation.graphql';
 import getRepositoriesQuery from 'ee/packages_and_registries/artifact_registry/graphql/queries/get_repositories.query.graphql';
 import { createRouter } from 'ee/packages_and_registries/artifact_registry/router';
 import {
   BASE_PATH,
   ORGANIZATION_GID,
-  SLUG,
+  hasCachedRepositoriesConnection,
+  mockDeleteRepositoryResponse,
   mockRepository,
   mockRepositoryPage,
 } from '../../mock_data';
@@ -28,28 +30,16 @@ describe('ArtifactRegistryDeleteRepositoryModal', () => {
   let wrapper;
   let router;
   let cache;
-  let deleteMutationResolver;
+  let deleteHandler;
   let toastShow;
 
-  const MOCK_SUCCESS_PAYLOAD = {
-    __typename: 'LocalArtifactRegistryRepositoryDeletePayload',
-    errors: [],
-  };
-
-  const mockErrorPayload = (errors) => ({
-    __typename: 'LocalArtifactRegistryRepositoryDeletePayload',
-    errors,
-  });
-
+  const findModal = () => wrapper.findComponent(GlModal);
   const findPhraseLabel = () => wrapper.findByTestId('confirm-danger-phrase');
   const findConsequenceCopy = () => wrapper.findByTestId('confirm-danger-warning');
   const findSuperConfirmation = () => wrapper.findComponent(SuperConfirmation);
 
-  const organizationCacheId = () =>
-    cache.identify({ __typename: 'Organization', id: ORGANIZATION_GID });
-
   const repositoryCacheId = (name = mockRepository.name) =>
-    cache.identify({ __typename: 'ArtifactRegistryRepository', name });
+    cache.identify({ __typename: 'ArtifactCentralRepository', name });
 
   const seedRepositoriesList = () => {
     cache.writeQuery({
@@ -59,19 +49,19 @@ describe('ArtifactRegistryDeleteRepositoryModal', () => {
         organization: {
           __typename: 'Organization',
           id: ORGANIZATION_GID,
-          artifactRegistryRepositories: mockRepositoryPage,
+          artifactCentralRepositories: mockRepositoryPage,
         },
       },
     });
   };
 
-  const createComponent = async ({ deleteResolver } = {}) => {
-    deleteMutationResolver = deleteResolver ?? jest.fn().mockResolvedValue(MOCK_SUCCESS_PAYLOAD);
+  const createComponent = async ({ deleteResponse, repository = mockRepository } = {}) => {
+    deleteHandler = deleteResponse ?? jest.fn().mockResolvedValue(mockDeleteRepositoryResponse());
     toastShow = jest.fn();
 
     const mockApollo = createMockApollo(
-      [],
-      { Mutation: { artifactRegistryRepositoryDelete: deleteMutationResolver } },
+      [[deleteRepositoryMutation, deleteHandler]],
+      {},
       { typePolicies: { ...globalTypePolicies, ...typePolicies } },
     );
     cache = mockApollo.clients.defaultClient.cache;
@@ -83,12 +73,12 @@ describe('ArtifactRegistryDeleteRepositoryModal', () => {
     wrapper = mountExtended(DeleteRepositoryModal, {
       router,
       apolloProvider: mockApollo,
-      propsData: { repository: mockRepository, visible: true },
-      provide: { organizationGid: ORGANIZATION_GID, slug: SLUG },
+      propsData: { repository, visible: true },
+      provide: { organizationGid: ORGANIZATION_GID },
       mocks: { $toast: { show: toastShow } },
-      // The real GlModal renders its content only once shown, so its body is
-      // unreachable here. Stubbing it renders the slots and keeps `actionPrimary`
-      // readable, which is where the confirm button's state lives.
+      // The real GlModal renders its content only once shown, so its body is unreachable here.
+      // Stubbing it renders the slots and keeps `actionPrimary` readable, which is where the
+      // confirm button's state lives.
       stubs: { GlModal: stubComponent(GlModal) },
       attachTo: document.body,
     });
@@ -112,7 +102,7 @@ describe('ArtifactRegistryDeleteRepositoryModal', () => {
 
     it('states what deleting the repository destroys', () => {
       expect(findConsequenceCopy().text()).toBe(
-        'This action permanently deletes the repository and all of its artifacts. If this repository is connected to a virtual repository, the virtual repository loses access to this repository and its artifacts.',
+        'This action permanently deletes the repository and all of its artifacts. If a virtual repository uses this repository, remove it from that virtual repository before you delete it.',
       );
     });
 
@@ -122,28 +112,30 @@ describe('ArtifactRegistryDeleteRepositoryModal', () => {
     });
   });
 
+  describe('when the repository is virtual', () => {
+    const virtualRepository = { ...mockRepository, kind: 'VIRTUAL' };
+
+    it('says the upstream repositories are not deleted', async () => {
+      await createComponent({ repository: virtualRepository });
+
+      expect(findConsequenceCopy().text()).toBe(
+        'This action permanently deletes the virtual repository. Its upstream repositories and their artifacts are not deleted.',
+      );
+    });
+  });
+
   describe('when the delete succeeds', () => {
     beforeEach(async () => {
       await createComponent();
       await confirm();
     });
 
-    it('addresses the repository by slug and name', () => {
-      expect(deleteMutationResolver).toHaveBeenCalledWith(
-        expect.anything(),
-        { input: { slug: SLUG, name: mockRepository.name } },
-        expect.anything(),
-        expect.anything(),
-      );
+    it('addresses the repository by name', () => {
+      expect(deleteHandler).toHaveBeenCalledWith({ input: { name: mockRepository.name } });
     });
 
     it('evicts the cached repositories connection so the list refetches', () => {
-      // Matching the field rather than a bare key is what keeps this assertion honest:
-      // the connection caches under a filter-keyed name, which a bare-key check would
-      // report as absent whether or not the eviction ran.
-      expect(Object.keys(cache.extract()[organizationCacheId()])).not.toContainEqual(
-        expect.stringMatching(/^artifactRegistryRepositories[:(]/),
-      );
+      expect(hasCachedRepositoriesConnection(cache)).toBe(false);
     });
 
     it('evicts the repository itself, so its detail route cannot read a stale one', () => {
@@ -166,7 +158,9 @@ describe('ArtifactRegistryDeleteRepositoryModal', () => {
   describe('when the payload carries errors', () => {
     beforeEach(async () => {
       await createComponent({
-        deleteResolver: jest.fn().mockResolvedValue(mockErrorPayload(['Repository is in use.'])),
+        deleteResponse: jest
+          .fn()
+          .mockResolvedValue(mockDeleteRepositoryResponse({ errors: ['Repository is in use.'] })),
       });
       await confirm();
     });
@@ -176,11 +170,7 @@ describe('ArtifactRegistryDeleteRepositoryModal', () => {
     });
 
     it('leaves the repositories connection cached, because nothing was deleted', () => {
-      // The connection caches under a filter-keyed field, so the assertion matches the
-      // field rather than a bare key.
-      expect(Object.keys(cache.extract()[organizationCacheId()])).toContainEqual(
-        expect.stringMatching(/^artifactRegistryRepositories[:(]/),
-      );
+      expect(hasCachedRepositoriesConnection(cache)).toBe(true);
     });
 
     it('shows no success toast and stays put', () => {
@@ -192,7 +182,7 @@ describe('ArtifactRegistryDeleteRepositoryModal', () => {
   describe('when the mutation fails outright', () => {
     beforeEach(async () => {
       await createComponent({
-        deleteResolver: jest.fn().mockRejectedValue(new Error('Artifact Registry is down')),
+        deleteResponse: jest.fn().mockRejectedValue(new Error('Artifact Registry is down')),
       });
       await confirm();
     });

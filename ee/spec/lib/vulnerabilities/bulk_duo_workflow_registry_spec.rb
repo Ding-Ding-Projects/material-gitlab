@@ -49,16 +49,12 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflowRegistry, feature_category: :vuln
       context 'for the resolution workflow' do
         let_it_be(:finding) { create(:vulnerabilities_finding) }
 
-        let_it_be(:flag) do
-          create(:vulnerabilities_flag, :false_positive, finding: finding)
-        end
-
-        it 'returns false positive flag ids for finding uuids' do
+        it 'returns finding uuids' do
           resolver = described_class.fetch(
             Vulnerabilities::TriggerResolutionWorkflowWorker::WORKFLOW_DEFINITION
           )[:resolve_ids]
 
-          expect(resolver.call([finding.uuid])).to eq([flag.id])
+          expect(resolver.call([finding.uuid])).to eq([finding.uuid])
         end
       end
     end

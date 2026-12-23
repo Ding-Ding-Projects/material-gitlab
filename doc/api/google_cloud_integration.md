@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Google Cloud integration API
 ---
 
@@ -65,9 +65,9 @@ Only the [Google Artifact Management integration](../user/project/integrations/g
 is supported.
 The script creates IAM policies to access Google Artifact Registry:
 
-- [Artifact Registry Reader](https://cloud.google.com/artifact-registry/docs/access-control#roles)
+- [Artifact Registry Reader](https://docs.cloud.google.com/artifact-registry/docs/access-control#roles)
   role is granted to members with at least Reporter role
-- [Artifact Registry Writer](https://cloud.google.com/artifact-registry/docs/access-control#roles)
+- [Artifact Registry Writer](https://docs.cloud.google.com/artifact-registry/docs/access-control#roles)
   role is granted to members with at least Developer role
 
 Supported attributes:

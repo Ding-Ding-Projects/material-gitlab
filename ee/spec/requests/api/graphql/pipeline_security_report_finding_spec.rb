@@ -44,7 +44,7 @@ RSpec.describe 'PipelineSecurityReportFinding', feature_category: :vulnerability
     context 'when the current user is authorized' do
       subject(:make_request) { post_graphql(query, current_user: current_user) }
 
-      before do
+      before_all do
         project.add_maintainer(current_user)
       end
 
@@ -73,7 +73,7 @@ RSpec.describe 'PipelineSecurityReportFinding', feature_category: :vulnerability
 
     describe 'can admin vulnerability' do
       context 'when permission is absent' do
-        before do
+        before_all do
           project.add_developer(current_user)
         end
 
@@ -99,7 +99,7 @@ RSpec.describe 'PipelineSecurityReportFinding', feature_category: :vulnerability
       end
 
       context 'when permission is present' do
-        before do
+        before_all do
           project.add_maintainer(current_user)
         end
 

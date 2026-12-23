@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DuoChatPanel::Container, :aggregate_failures, feature_category: :duo_chat do
+RSpec.describe DuoChatPanel::Container, :aggregate_failures, feature_category: :chat_engine do
   let(:user) { build_stubbed(:user) }
   let(:project) { nil }
   let(:group) { nil }
@@ -13,6 +13,7 @@ RSpec.describe DuoChatPanel::Container, :aggregate_failures, feature_category: :
   end
 
   before do
+    allow(Ability).to receive(:allowed?).and_call_original
     allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
       .with(user, project, group, controller_name)
       .and_return(duo_scope)
@@ -50,17 +51,58 @@ RSpec.describe DuoChatPanel::Container, :aggregate_failures, feature_category: :
       expect(container.namespace_id).to be_nil
     end
 
+    it 'returns the project_path' do
+      expect(container.project_path).to eq(project.full_path)
+    end
+
+    it 'returns the record from #project and nil from #group' do
+      expect(container.project).to eq(project)
+      expect(container.group).to be_nil
+    end
+
+    it 'returns the root_namespace_id' do
+      expect(container.root_namespace_id).to eq(project.root_ancestor.to_global_id.to_s)
+    end
+
+    it 'returns default_namespace_applied?' do
+      expect(container.default_namespace_applied?).to be(false)
+    end
+
     describe '#user_can_admin?' do
       it 'checks admin_project permission' do
-        allow(user).to receive(:can?).with(:admin_project, project).and_return(true)
+        allow(Ability).to receive(:allowed?).with(user, :admin_project, project).and_return(true)
 
         expect(container.user_can_admin?(user)).to be(true)
       end
 
       it 'returns false when user lacks permission' do
-        allow(user).to receive(:can?).with(:admin_project, project).and_return(false)
+        allow(Ability).to receive(:allowed?).with(user, :admin_project, project).and_return(false)
 
         expect(container.user_can_admin?(user)).to be(false)
+      end
+    end
+
+    describe '#duo_settings_path' do
+      it 'returns the project edit path' do
+        expected_path = ::Gitlab::Routing.url_helpers.edit_project_path(
+          project, anchor: 'js-gitlab-duo-settings'
+        )
+
+        expect(container.duo_settings_path).to eq(expected_path)
+      end
+    end
+
+    describe '#admin_duo_settings_path' do
+      it 'returns the project settings anchor for an administrator' do
+        allow(Ability).to receive(:allowed?).with(user, :admin_project, project).and_return(true)
+
+        expect(container.admin_duo_settings_path(user)).to eq(container.duo_settings_path)
+      end
+
+      it 'returns nil when the user cannot administer the project' do
+        allow(Ability).to receive(:allowed?).with(user, :admin_project, project).and_return(false)
+
+        expect(container.admin_duo_settings_path(user)).to be_nil
       end
     end
   end
@@ -91,11 +133,72 @@ RSpec.describe DuoChatPanel::Container, :aggregate_failures, feature_category: :
       expect(container.project_id).to be_nil
     end
 
+    it 'returns nil for project_path' do
+      expect(container.project_path).to be_nil
+    end
+
+    it 'returns the record from #group and nil from #project' do
+      expect(container.group).to eq(group)
+      expect(container.project).to be_nil
+    end
+
     describe '#user_can_admin?' do
       it 'checks admin_group permission' do
-        allow(user).to receive(:can?).with(:admin_group, group).and_return(true)
+        allow(Ability).to receive(:allowed?).with(user, :admin_group, group).and_return(true)
 
         expect(container.user_can_admin?(user)).to be(true)
+      end
+    end
+
+    describe '#duo_settings_path' do
+      it 'delegates to the group record' do
+        allow(group).to receive(:duo_settings_path).and_return('/group/duo-settings')
+
+        expect(container.duo_settings_path).to eq('/group/duo-settings')
+      end
+    end
+
+    describe '#admin_duo_settings_path' do
+      before do
+        allow(group).to receive(:duo_settings_path).and_return('/group/duo-settings')
+      end
+
+      it 'delegates to the group for an administrator' do
+        allow(Ability).to receive(:allowed?).with(user, :admin_group, group).and_return(true)
+
+        expect(container.admin_duo_settings_path(user)).to eq('/group/duo-settings')
+      end
+
+      it 'returns nil when the user cannot administer the group' do
+        allow(Ability).to receive(:allowed?).with(user, :admin_group, group).and_return(false)
+
+        expect(container.admin_duo_settings_path(user)).to be_nil
+      end
+    end
+  end
+
+  context 'when duo_scope falls back to the default Duo namespace' do
+    let(:group) { build_stubbed(:group) }
+    let(:duo_scope) { { project: nil, namespace: group, default_namespace_applied: true } }
+
+    describe '#admin_duo_settings_path' do
+      it 'returns nil so the current page does not link to an unrelated container' do
+        expect(Ability).not_to receive(:allowed?).with(user, any_args)
+
+        expect(container.admin_duo_settings_path(user)).to be_nil
+      end
+    end
+  end
+
+  context 'when duo_scope resolves to a user namespace' do
+    let(:user_namespace) { build_stubbed(:user_namespace) }
+    let(:duo_scope) { { project: nil, namespace: user_namespace, default_namespace_applied: false } }
+
+    describe '#admin_duo_settings_path' do
+      it 'returns nil because only groups have Duo settings' do
+        allow(Ability).to receive(:allowed?).with(user, :admin_group, user_namespace).and_return(true)
+
+        expect(container.admin_duo_settings_path(user)).to be_nil
       end
     end
   end
@@ -127,6 +230,69 @@ RSpec.describe DuoChatPanel::Container, :aggregate_failures, feature_category: :
     it 'returns nil for project_id and namespace_id' do
       expect(container.project_id).to be_nil
       expect(container.namespace_id).to be_nil
+    end
+
+    it 'returns nil for root_namespace_id' do
+      expect(container.root_namespace_id).to be_nil
+    end
+
+    it 'returns default_namespace_applied?' do
+      expect(container.default_namespace_applied?).to be(true)
+    end
+
+    it 'returns nil for #project and #group' do
+      expect(container.project).to be_nil
+      expect(container.group).to be_nil
+    end
+
+    describe '#admin_duo_settings_path' do
+      it 'returns nil without checking permissions' do
+        expect(Ability).not_to receive(:allowed?).with(user, any_args)
+
+        expect(container.admin_duo_settings_path(user)).to be_nil
+      end
+    end
+  end
+
+  context 'when the project is not persisted' do
+    let(:project) { build(:project) }
+    let(:duo_scope) { { project: project, namespace: nil, default_namespace_applied: false } }
+
+    it 'returns nil for #project despite project? being true' do
+      expect(container.project?).to be(true)
+      expect(container.persisted?).to be(false)
+      expect(container.project).to be_nil
+    end
+
+    describe '#admin_duo_settings_path' do
+      it 'returns nil' do
+        expect(container.admin_duo_settings_path(user)).to be_nil
+      end
+    end
+  end
+
+  context 'when the group is not persisted' do
+    let(:group) { build(:group) }
+    let(:duo_scope) { { project: nil, namespace: group, default_namespace_applied: false } }
+
+    it 'returns nil for #group despite project? being false' do
+      expect(container.project?).to be(false)
+      expect(container.persisted?).to be(false)
+      expect(container.group).to be_nil
+    end
+  end
+
+  describe 'memoization' do
+    let(:project) { build_stubbed(:project) }
+    let(:duo_scope) { { project: project, namespace: nil, default_namespace_applied: false } }
+
+    it 'only resolves duo_scope_hash once across multiple calls' do
+      container.record
+      container.type
+      container.persisted?
+      container.project_id
+
+      expect(::Gitlab::Llm::DuoChat).to have_received(:duo_scope_hash).once
     end
   end
 end

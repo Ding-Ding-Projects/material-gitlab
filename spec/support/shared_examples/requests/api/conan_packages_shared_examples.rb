@@ -407,7 +407,7 @@ RSpec.shared_examples 'empty recipe for not found package' do
         project: ::Packages::Conan::Metadatum.package_username_from(full_path: project.full_path))
     end
 
-    let(:presenter) { double('::Packages::Conan::PackagePresenter') }
+    let(:presenter) { instance_double(::Packages::Conan::PackagePresenter) }
 
     before do
       allow(::Packages::Conan::PackagePresenter).to receive(:new)
@@ -436,7 +436,10 @@ end
 RSpec.shared_examples 'not selecting a package with the wrong type' do
   context 'with a nuget package with same name and version' do
     let(:conan_username) { ::Packages::Conan::Metadatum.package_username_from(full_path: project.full_path) }
-    let(:wrong_package) { create(:nuget_package, name: "wrong", version: '1.0.0', project: project) }
+    let(:wrong_package) do
+      create(:nuget_package, name: "wrong", version: '1.0.0', project: project, without_package_files: true)
+    end
+
     let(:recipe_path) { "#{wrong_package.name}/#{wrong_package.version}/#{conan_username}/foo" }
 
     it 'calls the presenter with a nil package' do
@@ -1268,6 +1271,24 @@ RSpec.shared_examples 'workhorse authorization' do
     expect(response.media_type).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
   end
 
+  context 'for the maximum file size' do
+    let(:maximum_size) { project.actual_limits.conan_max_file_size }
+
+    it_behaves_like 'sending the maximum size and its error response to Workhorse',
+      body: {
+        message: '400 Bad request - File is too large',
+        errors: [{ status: 400, message: 'Bad request - File is too large' }]
+      }.to_json
+
+    context 'when conan_structured_error_responses is disabled' do
+      before do
+        stub_feature_flags(conan_structured_error_responses: false)
+      end
+
+      it_behaves_like 'sending the maximum size and its error response to Workhorse'
+    end
+  end
+
   it 'rejects request without a valid token' do
     headers_with_token['HTTP_AUTHORIZATION'] = 'foo'
 
@@ -1304,6 +1325,7 @@ RSpec.shared_examples 'workhorse authorization' do
         expect(response).to have_gitlab_http_status(:ok)
         expect(response.media_type).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
         expect(json_response).not_to have_key('TempPath')
+        expect(json_response['LocalTempPath']).to eq(Dir.tmpdir)
         expect(json_response['RemoteObject']).to have_key('ID')
         expect(json_response['RemoteObject']).to have_key('GetURL')
         expect(json_response['RemoteObject']).to have_key('StoreURL')
@@ -1449,29 +1471,27 @@ RSpec.shared_examples 'GET package references metadata endpoint' do |with_recipe
     end
   end
 
-  if with_recipe_revision
-    context 'when recipe revision does not exist' do
-      let(:recipe_revision) { OpenSSL::Digest.hexdigest('MD5', 'nonexistent-revision') }
+  context 'when recipe revision does not exist', if: with_recipe_revision do
+    let(:recipe_revision) { OpenSSL::Digest.hexdigest('MD5', 'nonexistent-revision') }
 
-      it_behaves_like 'returning response status with message', status: :not_found,
-        message: '404 Revision Not Found'
+    it_behaves_like 'returning response status with message', status: :not_found,
+      message: '404 Revision Not Found'
+  end
+
+  context 'with different recipe revisions', if: with_recipe_revision do
+    let_it_be(:recipe_revision2, freeze: false) { create(:conan_recipe_revision, package: package) }
+    let_it_be(:reference2, freeze: false) do
+      create(:conan_package_reference, package: package, info: { 'settings' => { 'os' => 'Linux' } },
+        recipe_revision: recipe_revision2)
     end
 
-    context 'with different recipe revisions' do
-      let_it_be(:recipe_revision2, freeze: false) { create(:conan_recipe_revision, package: package) }
-      let_it_be(:reference2, freeze: false) do
-        create(:conan_package_reference, package: package, info: { 'settings' => { 'os' => 'Linux' } },
-          recipe_revision: recipe_revision2)
-      end
+    it 'returns only the package references for the requested recipe revision' do
+      request
 
-      it 'returns only the package references for the requested recipe revision' do
-        request
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response).to include(
-          reference1.reference => reference1.info
-        )
-      end
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response).to include(
+        reference1.reference => reference1.info
+      )
     end
   end
 end

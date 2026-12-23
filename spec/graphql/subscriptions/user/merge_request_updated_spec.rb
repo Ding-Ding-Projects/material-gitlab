@@ -10,7 +10,7 @@ RSpec.describe Subscriptions::User::MergeRequestUpdated, feature_category: :code
 
   describe '#resolve' do
     let_it_be(:unauthorized_user) { create(:user) }
-    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
     let(:current_user) { merge_request.author }
     let(:user_id) { merge_request.author.to_gid }

@@ -8,7 +8,7 @@ RSpec.describe AddressableUrlValidator do
   let(:validator) { described_class.new(validator_options.reverse_merge(attributes: [:link_url])) }
   let(:validator_options) { {} }
 
-  subject { validator.validate(badge) }
+  subject(:validate_badge) { validator.validate(badge) }
 
   include_examples 'url validator examples', described_class::DEFAULT_OPTIONS[:schemes]
 
@@ -60,7 +60,7 @@ RSpec.describe AddressableUrlValidator do
                   .with(badge.link_url, expected_opts)
                   .and_return(true)
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_empty
     end
@@ -72,7 +72,7 @@ RSpec.describe AddressableUrlValidator do
     it 'does not block urls pointing to localhost' do
       badge.link_url = 'https://127.0.0.1'
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_empty
     end
@@ -80,7 +80,7 @@ RSpec.describe AddressableUrlValidator do
     it 'does not block urls pointing to the local network' do
       badge.link_url = 'https://192.168.1.1'
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_empty
     end
@@ -88,7 +88,7 @@ RSpec.describe AddressableUrlValidator do
     it 'does block nil urls' do
       badge.link_url = nil
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_present
     end
@@ -96,7 +96,7 @@ RSpec.describe AddressableUrlValidator do
     it 'does block blank urls' do
       badge.link_url = '\n\r \n'
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_present
     end
@@ -110,7 +110,7 @@ RSpec.describe AddressableUrlValidator do
       # compatible with them.
       badge.link_url.freeze
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_empty
       expect(badge.link_url).to eq('https://127.0.0.1')
@@ -119,7 +119,7 @@ RSpec.describe AddressableUrlValidator do
     it 'allows urls that cannot be resolved' do
       badge.link_url = 'http://foobar.x'
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_empty
     end
@@ -142,7 +142,7 @@ RSpec.describe AddressableUrlValidator do
     it 'blocks url with provided error message' do
       badge.link_url = 'javascript:alert(window.opener.document.location)'
 
-      subject
+      validate_badge
 
       expect(badge.errors.added?(:link_url, 'is not allowed due to: Only allowed schemes are http, https')).to be true
     end
@@ -154,7 +154,7 @@ RSpec.describe AddressableUrlValidator do
     it 'does not block nil urls' do
       badge.link_url = nil
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_empty
     end
@@ -166,7 +166,7 @@ RSpec.describe AddressableUrlValidator do
     it 'does not block blank urls' do
       badge.link_url = "\n\r \n"
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_empty
     end
@@ -178,7 +178,7 @@ RSpec.describe AddressableUrlValidator do
     it 'blocks urls pointing to localhost' do
       badge.link_url = 'https://127.0.0.1'
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_present
     end
@@ -191,7 +191,7 @@ RSpec.describe AddressableUrlValidator do
 
         badge.link_url = 'https://127.0.0.1'
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_empty
       end
@@ -204,7 +204,7 @@ RSpec.describe AddressableUrlValidator do
     it 'blocks urls pointing to the local network' do
       badge.link_url = 'https://192.168.1.1'
 
-      subject
+      validate_badge
 
       expect(badge.errors).to be_present
     end
@@ -217,7 +217,7 @@ RSpec.describe AddressableUrlValidator do
 
         badge.link_url = 'https://192.168.1.1'
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_empty
       end
@@ -231,7 +231,7 @@ RSpec.describe AddressableUrlValidator do
       let(:ports) { [] }
 
       it 'does not block any port' do
-        subject
+        validate_badge
 
         expect(badge.errors).to be_empty
       end
@@ -241,7 +241,7 @@ RSpec.describe AddressableUrlValidator do
       let(:ports) { [443] }
 
       it 'blocks urls with a different port' do
-        subject
+        validate_badge
 
         expect(badge.errors).to be_present
       end
@@ -258,7 +258,7 @@ RSpec.describe AddressableUrlValidator do
       it 'checks user format' do
         badge.link_url = url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_present
       end
@@ -270,7 +270,7 @@ RSpec.describe AddressableUrlValidator do
       it 'does not check user format' do
         badge.link_url = url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_empty
       end
@@ -287,7 +287,7 @@ RSpec.describe AddressableUrlValidator do
       it 'prevents unicode characters' do
         badge.link_url = url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_present
       end
@@ -299,7 +299,7 @@ RSpec.describe AddressableUrlValidator do
       it 'does not prevent unicode characters' do
         badge.link_url = url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_empty
       end
@@ -321,7 +321,7 @@ RSpec.describe AddressableUrlValidator do
       it 'prevents the url' do
         badge.link_url = url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_present
       end
@@ -334,7 +334,7 @@ RSpec.describe AddressableUrlValidator do
         it 'allows the url' do
           badge.link_url = url
 
-          subject
+          validate_badge
 
           expect(badge.errors).to be_empty
         end
@@ -347,7 +347,7 @@ RSpec.describe AddressableUrlValidator do
       it 'allows the url' do
         badge.link_url = url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_empty
       end
@@ -364,7 +364,7 @@ RSpec.describe AddressableUrlValidator do
         it 'prevents the url' do
           badge.link_url = url
 
-          subject
+          validate_badge
 
           expect(badge.errors).to be_present
         end
@@ -377,7 +377,7 @@ RSpec.describe AddressableUrlValidator do
           it 'allows the url' do
             badge.link_url = url
 
-            subject
+            validate_badge
 
             expect(badge.errors).to be_empty
           end
@@ -390,7 +390,7 @@ RSpec.describe AddressableUrlValidator do
         it 'allows the url' do
           badge.link_url = url
 
-          subject
+          validate_badge
 
           expect(badge.errors).to be_empty
         end
@@ -406,7 +406,7 @@ RSpec.describe AddressableUrlValidator do
         it 'prevents the url' do
           badge.link_url = url
 
-          subject
+          validate_badge
 
           expect(badge.errors).to be_present
         end
@@ -418,7 +418,7 @@ RSpec.describe AddressableUrlValidator do
         it 'allows the url' do
           badge.link_url = url
 
-          subject
+          validate_badge
 
           expect(badge.errors).to be_empty
         end
@@ -442,7 +442,7 @@ RSpec.describe AddressableUrlValidator do
       it 'prevents unsafe urls' do
         badge.link_url = unsafe_url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_present
       end
@@ -450,7 +450,7 @@ RSpec.describe AddressableUrlValidator do
       it 'prevents unsafe internal urls' do
         badge.link_url = unsafe_internal_url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_present
       end
@@ -458,7 +458,7 @@ RSpec.describe AddressableUrlValidator do
       it 'allows safe urls' do
         badge.link_url = safe_url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_empty
       end
@@ -470,7 +470,7 @@ RSpec.describe AddressableUrlValidator do
       it 'allows unsafe urls' do
         badge.link_url = unsafe_url
 
-        subject
+        validate_badge
 
         expect(badge.errors).to be_empty
       end
@@ -482,9 +482,11 @@ RSpec.describe AddressableUrlValidator do
     let(:validator) { described_class.new(attributes: [:link_url], dns_rebind_protection: dns_value) }
 
     before do
+      # CI may set proxy env vars, which make UrlBlocker skip DNS resolution.
+      stub_env(Gitlab::HTTP_V2::UrlBlocker::HTTP_PROXY_ENV_VARS.index_with(nil))
       badge.link_url = not_resolvable_url
 
-      subject
+      validate_badge
     end
 
     context 'when true' do

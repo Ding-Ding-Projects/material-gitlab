@@ -3,7 +3,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 
 import GoogleCloudLearnMoreLink from '~/ci/runner/components/registration/google_cloud_learn_more_link.vue';
 
-describe('GoogleCloudRegistrationInstructions', () => {
+describe('GoogleCloudLearnMoreLink', () => {
   let wrapper;
 
   const findLink = () => wrapper.findComponent(GlLink);

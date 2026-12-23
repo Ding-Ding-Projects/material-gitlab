@@ -26,6 +26,11 @@ class ProjectImportScheduleWorker
         next
       end
 
+      if ::Import::Sync::Projects::WritePolicy.repository_mirroring_blocked?(project)
+        log_extra_metadata_on_done(:mirroring_skipped, 'GitHub updates control repository mirroring')
+        next
+      end
+
       # Recover mirrors from canceled state by transitioning through failed.
       # This handles the case where a GitHub import was canceled on a project
       # that later became a mirror. Mirrors preserve import_data (unlike regular

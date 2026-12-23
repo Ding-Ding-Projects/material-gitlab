@@ -3,25 +3,25 @@ import { GlButton, GlTooltipDirective, GlLoadingIcon } from '@gitlab/ui';
 import { computed, defineAsyncComponent } from 'vue';
 import { __ } from '~/locale';
 import { logError } from '~/lib/logger';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { visitUrl } from '~/lib/utils/url_utility';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { createAlert } from '~/alert';
 import getRefMixin from '~/repository/mixins/get_ref';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import initSourcegraph from '~/sourcegraph';
 import Shortcuts from '~/behaviors/shortcuts/shortcuts';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { keysFor, START_SEARCH_PROJECT_FILE } from '~/behaviors/shortcuts/keybindings';
 import { sanitize } from '~/lib/dompurify';
 import { InternalEvents } from '~/tracking';
-import { FIND_FILE_BUTTON_CLICK, BLAME_BUTTON_CLICK } from '~/tracking/constants';
+import { FIND_FILE_BUTTON_CLICK } from '~/tracking/constants';
 import {
   showSingleFileEditorForkSuggestion,
   showWebIdeForkSuggestion,
   isIdeTarget,
   forkSuggestionForSelectedEditor,
 } from '~/repository/utils/fork_suggestion_utils';
-import { showBlameButton, isUsingLfs } from '~/repository/utils/storage_info_utils';
+import { isUsingLfs } from '~/repository/utils/storage_info_utils';
 import blobControlsQuery from '~/repository/queries/blob_controls.query.graphql';
 import userGitpodInfo from '~/repository/queries/user_gitpod_info.query.graphql';
 import applicationInfoQuery from '~/repository/queries/application_info.query.graphql';
@@ -35,12 +35,8 @@ import { NO_MODIFY_PERMISSION_MESSAGE } from './constants';
 export default {
   name: 'BlobControls',
   i18n: {
-    findFile: __('Find file'),
-    blame: __('Blame'),
     errorMessage: __('An error occurred while loading file controls. Refresh the page.'),
-    archivedProjectTooltip: __('You cannot edit files in archived projects'),
     noPermissionTooltip: NO_MODIFY_PERMISSION_MESSAGE,
-    lfsFileTooltip: __('You cannot edit files stored in LFS'),
   },
   buttonClassList: '@sm/panel:gl-w-auto gl-w-full @sm/panel:gl-mt-0 gl-mt-3',
   components: {
@@ -52,11 +48,14 @@ export default {
     WebIdeLink: defineAsyncComponent(
       () => import('ee_else_ce/vue_shared/components/web_ide_link.vue'),
     ),
+    LockButton: defineAsyncComponent(
+      () => import('ee_component/repository/components/header_area/blob_controls_lock_button.vue'),
+    ),
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [getRefMixin, glFeatureFlagMixin(), InternalEvents.mixin()],
+  mixins: [getRefMixin, InternalEvents.mixin()],
   inject: ['currentRef', 'showWebIdeButton'],
   provide() {
     return {
@@ -78,13 +77,7 @@ export default {
       required: false,
       default: null,
     },
-    isBinary: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
   },
-  emits: ['locked-file'],
   apollo: {
     project: {
       query: blobControlsQuery,
@@ -146,10 +139,20 @@ export default {
       return this.$apollo.queries.project.loading;
     },
     filePath() {
-      return this.$route.params.path;
+      const { path } = this.$route.params;
+      // Vue Router 4 returns an array for `:path*` params
+      return Array.isArray(path) ? path.join('/') : path;
     },
     blobInfo() {
       return this.project?.repository?.blobs?.nodes[0] || {};
+    },
+    isBlobNotFound() {
+      return (
+        !this.isLoadingRepositoryBlob && Boolean(this.project?.repository) && !this.blobInfo.path
+      );
+    },
+    showLockButton() {
+      return Boolean(this.filePath) && !this.isBlobNotFound;
     },
     repository() {
       return this.project?.repository || DEFAULT_BLOB_INFO.repository;
@@ -157,19 +160,12 @@ export default {
     userPermissions() {
       return this.project?.userPermissions || DEFAULT_BLOB_INFO.userPermissions;
     },
-    showBlameButton() {
-      if (this.glFeatures.inlineBlame) return false;
-      return showBlameButton(this.blobInfo);
-    },
     isUsingLfs() {
       return isUsingLfs(this.blobInfo);
     },
     isBinaryFileType() {
-      return (
-        this.isBinary ||
-        (this.blobInfo.simpleViewer?.fileType !== TEXT_FILE_TYPE &&
-          this.blobInfo.simpleViewer?.fileType !== EMPTY_FILE)
-      );
+      const fileType = this.blobInfo.simpleViewer?.fileType;
+      return fileType !== TEXT_FILE_TYPE && fileType !== EMPTY_FILE;
     },
     shortcuts() {
       return {
@@ -177,7 +173,7 @@ export default {
       };
     },
     findFileTooltip() {
-      if (shouldDisableShortcuts()) return null;
+      if (keyboardShortcutsDisabled()) return null;
 
       const { description } = START_SEARCH_PROJECT_FILE;
       const shortcutKey = this.shortcuts.findFile;
@@ -212,17 +208,22 @@ export default {
     },
     webIdeDisabledReasons() {
       return {
+        loading: {
+          // While loading, `blobInfo` still belongs to the previous file
+          condition: () => this.isLoadingRepositoryBlob,
+          message: '',
+        },
         queryErrors: {
           condition: () => this.hasProjectQueryErrors,
           message: this.$options.i18n.errorMessage,
         },
         archived: {
           condition: () => this.blobInfo.archived,
-          message: this.$options.i18n.archivedProjectTooltip,
+          message: __('You cannot edit files in archived projects'),
         },
         lfs: {
           condition: () => this.isUsingLfs,
-          message: this.$options.i18n.lfsFileTooltip,
+          message: __('You cannot edit files stored in LFS'),
         },
         fileModifyPermission: {
           condition: () => !this.showWebIdeButton,
@@ -244,12 +245,8 @@ export default {
       this.trackEvent(FIND_FILE_BUTTON_CLICK);
       Shortcuts.focusSearchFile();
     },
-    handleBlameClick() {
-      this.trackEvent(BLAME_BUTTON_CLICK);
-    },
     onCopy() {
-      // eslint-disable-next-line no-restricted-properties
-      navigator.clipboard.writeText(this.blobInfo.rawTextBlob);
+      copyToClipboard(this.blobInfo.rawTextBlob);
     },
     onShowForkSuggestion() {
       this.isForkSuggestionModalVisible = true;
@@ -268,9 +265,6 @@ export default {
         visitUrl(isIdeTarget(target) ? ideEditPath : editBlobPath);
       }
     },
-    onLockedFile(event) {
-      this.$emit('locked-file', event);
-    },
   },
 };
 </script>
@@ -280,6 +274,7 @@ export default {
     data-testid="blob-controls"
   >
     <open-mr-badge :project-path="projectPath" :blob-path="filePath" :current-ref="currentRef" />
+    <lock-button v-if="showLockButton" :project-path="projectPath" :path="filePath" />
     <gl-button
       v-gl-tooltip.html="findFileTooltip"
       :title="findFileTooltip"
@@ -289,19 +284,10 @@ export default {
       :class="$options.buttonClassList"
       @click="handleFindFile"
     >
-      {{ $options.i18n.findFile }}
-    </gl-button>
-    <gl-button
-      v-if="showBlameButton"
-      data-testid="blame"
-      :href="blobInfo.blamePath"
-      class="js-blob-blame-link gl-hidden @md/panel:gl-inline-flex"
-      :class="$options.buttonClassList"
-      @click="handleBlameClick"
-    >
-      {{ $options.i18n.blame }}
+      {{ __('Find file') }}
     </gl-button>
 
+    <!-- While loading, `blobInfo` is still the previous file, so the dropdown keeps its previous visibility but is disabled -->
     <web-ide-link
       class="!gl-m-0"
       :show-edit-button="!isBinaryFileType"
@@ -350,7 +336,6 @@ export default {
       :is-using-lfs="isUsingLfs"
       @copy="onCopy"
       @show-fork-suggestion="onShowForkSuggestion"
-      @locked-file="onLockedFile"
     />
   </div>
 </template>

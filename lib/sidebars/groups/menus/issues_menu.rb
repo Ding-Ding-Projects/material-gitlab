@@ -24,7 +24,7 @@ module Sidebars
 
         override :sprite_icon
         def sprite_icon
-          'issues'
+          'work-item-issue'
         end
 
         override :has_pill?
@@ -68,7 +68,7 @@ module Sidebars
             active_routes: { path: 'groups#issues' },
             container_html_options: { aria: { label: _('Issues') } },
             item_id: :issue_list,
-            description: _('Track and prioritize work across all group projects'),
+            description: _('Track and prioritize work across projects'),
             library_icon: 'work-item-issue'
           )
         end
@@ -90,7 +90,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
             active_routes: { path: %w[boards#index boards#show] },
             item_id: context.is_super_sidebar ? :issue_boards : :boards,
-            description: _('Visualize and manage work with kanban-style boards'),
+            description: _('Manage work on kanban-style boards'),
             library_icon: 'work-item-issue-board'
           )
         end
@@ -106,7 +106,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
             active_routes: { path: 'milestones#index' },
             item_id: :milestones,
-            description: _('Plan releases and group work into time-based phases'),
+            description: _('Plan releases in time-based phases'),
             library_icon: 'milestone'
           )
         end

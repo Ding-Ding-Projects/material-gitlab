@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class NotificationSetting < ApplicationRecord
-  include EachBatch
   include FromUnion
 
   enum :level, { global: 3, watch: 2, participating: 1, mention: 4, disabled: 0, custom: 5 }, default: :global
@@ -65,7 +64,7 @@ class NotificationSetting < ApplicationRecord
     :approver
   ].freeze
 
-  def self.email_events(source = nil)
+  def self.email_events(_source = nil)
     EMAIL_EVENTS
   end
 
@@ -80,9 +79,7 @@ class NotificationSetting < ApplicationRecord
   def self.find_or_create_for(source)
     setting = find_or_initialize_by(source: source)
 
-    unless setting.persisted?
-      setting.save
-    end
+    setting.save unless setting.persisted?
 
     setting
   end
@@ -125,7 +122,9 @@ class NotificationSetting < ApplicationRecord
     return if user.temp_oauth_email?
     return if notification_email.blank?
 
-    errors.add(:notification_email, _("must be an email you have verified")) unless user.verified_emails.include?(notification_email)
+    return if user.verified_emails.include?(notification_email)
+
+    errors.add(:notification_email, _("must be an email you have verified"))
   end
 end
 

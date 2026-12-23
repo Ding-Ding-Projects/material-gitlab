@@ -9,39 +9,5 @@ RSpec.describe Security::ProjectSecurityExclusionPolicy, feature_category: :secr
 
   subject { described_class.new(user, security_exclusion) }
 
-  describe 'manage_project_security_exclusions' do
-    context 'when the current user can manage project security exclusions' do
-      before_all do
-        project.add_maintainer(user)
-      end
-
-      it { is_expected.to be_allowed(:manage_project_security_exclusions) }
-    end
-
-    context 'when the current user cannot manage project security exclusions' do
-      before_all do
-        project.add_developer(user)
-      end
-
-      it { is_expected.to be_disallowed(:manage_project_security_exclusions) }
-    end
-  end
-
-  describe 'read_project_security_exclusions' do
-    context 'when the current user can read project security exclusions' do
-      before_all do
-        project.add_maintainer(user)
-      end
-
-      it { is_expected.to be_allowed(:read_project_security_exclusions) }
-    end
-
-    context 'when the current user cannot read project security exclusions' do
-      before_all do
-        project.add_reporter(user)
-      end
-
-      it { is_expected.to be_disallowed(:read_project_security_exclusions) }
-    end
-  end
+  it { is_expected.to delegate_to(ProjectPolicy) }
 end

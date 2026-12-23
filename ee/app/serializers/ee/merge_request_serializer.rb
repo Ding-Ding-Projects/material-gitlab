@@ -11,7 +11,7 @@ module EE
       elsif opts[:serializer] == 'sidebar'
         ::MergeRequests::SidebarBasicEntity
       else
-        super(opts)
+        super
       end
     end
   end

@@ -53,11 +53,15 @@ describe('Signature details modal', () => {
       expect(findModal().props('visible')).toBe(visible);
     });
 
-    it('emits close event when modal is closed', () => {
-      createWrapper();
-      findModal().vm.$emit('hidden');
+    describe('when modal is closed', () => {
+      beforeEach(() => {
+        createWrapper();
+        findModal().vm.$emit('hidden');
+      });
 
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('emits close event', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 
@@ -72,10 +76,14 @@ describe('Signature details modal', () => {
       });
     });
 
-    it('does not call query when there is no digest', () => {
-      createWrapper({ digest: null });
+    describe('when there is no digest', () => {
+      beforeEach(() => {
+        createWrapper({ digest: null });
+      });
 
-      expect(defaultManifestDetailsHandler).not.toHaveBeenCalled();
+      it('does not call query', () => {
+        expect(defaultManifestDetailsHandler).not.toHaveBeenCalled();
+      });
     });
   });
 

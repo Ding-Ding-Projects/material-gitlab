@@ -50,10 +50,11 @@ describe('NoteHeader component', () => {
     status_tooltip_html: statusHtml,
   };
 
-  const createComponent = (props) => {
+  const createComponent = (props, slots = {}) => {
     wrapper = shallowMountExtended(NoteHeader, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: { ...props },
+      slots,
     });
   };
 
@@ -74,14 +75,18 @@ describe('NoteHeader component', () => {
     expect(wrapper.text()).toContain('A deleted user');
   });
 
-  it('renders participant email when author is a support-bot', () => {
-    createComponent({
-      author: supportBotAuthor,
-      emailParticipant: 'email@example.com',
+  describe('when author is a support-bot', () => {
+    beforeEach(() => {
+      createComponent({
+        author: supportBotAuthor,
+        emailParticipant: 'email@example.com',
+      });
     });
 
-    expect(findAuthorName().text()).toBe('email@example.com');
-    expect(authorUsernameLink().exists()).toBe(false);
+    it('renders participant email', () => {
+      expect(findAuthorName().text()).toBe('email@example.com');
+      expect(authorUsernameLink().exists()).toBe(false);
+    });
   });
 
   it('does not render created at information if createdAt is not passed as a prop', () => {
@@ -111,28 +116,43 @@ describe('NoteHeader component', () => {
       expect(findActionText().text()).toBe('Test action text');
     });
 
-    it('calls an action when timestamp is clicked', async () => {
-      createComponent({
-        createdAt: '2017-08-02T10:51:58.559Z',
-        noteId: 123,
+    describe('when timestamp is clicked', () => {
+      beforeEach(() => {
+        createComponent({
+          createdAt: '2017-08-02T10:51:58.559Z',
+          noteId: 123,
+        });
       });
-      findTimestampLink().vm.$emit('click');
 
-      await waitForPromises();
+      it('calls an action', async () => {
+        findTimestampLink().vm.$emit('click');
 
-      expect(useNotes().setTargetNoteHash).toHaveBeenCalled();
+        await waitForPromises();
+
+        expect(useNotes().setTargetNoteHash).toHaveBeenCalled();
+      });
     });
   });
 
   describe('loading spinner', () => {
-    it('shows spinner when showSpinner is true', () => {
-      createComponent();
-      expect(findSpinner().exists()).toBe(true);
+    describe('when showSpinner is true', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('shows spinner', () => {
+        expect(findSpinner().exists()).toBe(true);
+      });
     });
 
-    it('does not show spinner when showSpinner is false', () => {
-      createComponent({ showSpinner: false });
-      expect(findSpinner().exists()).toBe(false);
+    describe('when showSpinner is false', () => {
+      beforeEach(() => {
+        createComponent({ showSpinner: false });
+      });
+
+      it('does not show spinner', () => {
+        expect(findSpinner().exists()).toBe(false);
+      });
     });
   });
 
@@ -165,7 +185,55 @@ describe('NoteHeader component', () => {
     });
   });
 
+  describe('when hideAuthor is true', () => {
+    describe.each`
+      description         | props
+      ${'with an author'} | ${{ author }}
+      ${'without author'} | ${{}}
+    `('$description', ({ props }) => {
+      beforeEach(() => {
+        createComponent({ ...props, hideAuthor: true });
+      });
+
+      it('renders neither the author nor the deleted user text', () => {
+        expect(findAuthorNameLink().exists()).toBe(false);
+        expect(wrapper.text()).not.toContain('A deleted user');
+      });
+    });
+  });
+
+  describe('when hideUsername is true', () => {
+    beforeEach(() => {
+      createComponent({ author, hideUsername: true });
+    });
+
+    it('does not render the username link', () => {
+      expect(authorUsernameLink().exists()).toBe(false);
+    });
+
+    it('still renders the author name link', () => {
+      expect(findAuthorNameLink().exists()).toBe(true);
+      expect(findAuthorName().text()).toBe('Root');
+    });
+
+    it('drops the note-header-info slot, which sits inside the username link', () => {
+      const slots = { 'note-header-info': '<span>extra</span>' };
+
+      createComponent({ author }, slots);
+      expect(wrapper.text()).toContain('extra');
+
+      createComponent({ author, hideUsername: true }, slots);
+      expect(wrapper.text()).not.toContain('extra');
+    });
+  });
+
   describe('author username link', () => {
+    it('renders by default', () => {
+      createComponent({ author });
+
+      expect(authorUsernameLink().exists()).toBe(true);
+    });
+
     it('proxies `mouseenter` event to author name link', () => {
       createComponent({ author });
 
@@ -208,33 +276,50 @@ describe('NoteHeader component', () => {
   });
 
   describe('imported badge', () => {
-    it('renders with "comment" when note is imported', () => {
-      createComponent({ isImported: true });
+    describe('when note is imported', () => {
+      beforeEach(() => {
+        createComponent({ isImported: true });
+      });
 
-      expect(findImportedBadge().exists()).toBe(true);
+      it('renders with "comment"', () => {
+        expect(findImportedBadge().exists()).toBe(true);
+      });
     });
 
-    it('renders with "activity" when note is imported and is system note', () => {
-      createComponent({ isImported: true, isSystemNote: true });
+    describe('when note is imported and is system note', () => {
+      beforeEach(() => {
+        createComponent({ isImported: true, isSystemNote: true });
+      });
 
-      expect(findImportedBadge().exists()).toBe(true);
+      it('renders with "activity"', () => {
+        expect(findImportedBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render when note is not imported', () => {
-      createComponent({ isImported: false });
+    describe('when note is not imported', () => {
+      beforeEach(() => {
+        createComponent({ isImported: false });
+      });
 
-      expect(findImportedBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findImportedBadge().exists()).toBe(false);
+      });
     });
   });
 
   describe('with internal note badge', () => {
-    it.each`
+    describe.each`
       status   | condition
       ${true}  | ${'shows'}
       ${false} | ${'hides'}
-    `('$condition badge when isInternalNote is $status', ({ status }) => {
-      createComponent({ isInternalNote: status });
-      expect(findInternalNoteIndicator().exists()).toBe(status);
+    `('when isInternalNote is $status', ({ status, condition }) => {
+      beforeEach(() => {
+        createComponent({ isInternalNote: status });
+      });
+
+      it(`${condition} badge`, () => {
+        expect(findInternalNoteIndicator().exists()).toBe(status);
+      });
     });
 
     it('shows internal note badge tooltip for project context', () => {

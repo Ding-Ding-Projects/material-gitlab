@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AppSec::Dast::Profiles::BuildConfigService do
+RSpec.describe AppSec::Dast::Profiles::BuildConfigService, feature_category: :dynamic_application_security_testing do
   let_it_be(:project) { create(:project) }
   let_it_be(:dast_site_profile) { create(:dast_site_profile, project: project) }
   let_it_be(:dast_scanner_profile) { create(:dast_scanner_profile, project: project) }
@@ -13,7 +13,7 @@ RSpec.describe AppSec::Dast::Profiles::BuildConfigService do
 
   let(:params) { { dast_site_profile: dast_site_profile_name, dast_scanner_profile: dast_scanner_profile_name } }
 
-  subject { described_class.new(project: project, current_user: user, params: params).execute }
+  subject(:service_result) { described_class.new(project: project, current_user: user, params: params).execute }
 
   describe '#execute' do
     before do
@@ -22,9 +22,9 @@ RSpec.describe AppSec::Dast::Profiles::BuildConfigService do
 
     shared_examples 'an error occurred' do
       it 'communicates failure', :aggregate_failures do
-        expect(subject).to be_error
-        expect(subject.payload[profile.class.underscore.to_sym]).to be_nil
-        expect(subject.errors).to include(error_message)
+        expect(service_result).to be_error
+        expect(service_result.payload[profile.class.underscore.to_sym]).to be_nil
+        expect(service_result.errors).to include(error_message)
       end
     end
 
@@ -34,8 +34,8 @@ RSpec.describe AppSec::Dast::Profiles::BuildConfigService do
       context 'when licensed' do
         context 'when the profile exists' do
           it 'includes the profile in the payload', :aggregate_failures do
-            expect(subject).to be_success
-            expect(subject.payload[profile.class.underscore.to_sym]).to eq(profile)
+            expect(service_result).to be_success
+            expect(service_result.payload[profile.class.underscore.to_sym]).to eq(profile)
           end
         end
 
@@ -43,8 +43,8 @@ RSpec.describe AppSec::Dast::Profiles::BuildConfigService do
           let(dast_profile_name_key) { nil }
 
           it 'does not include the profile in the payload', :aggregate_failures do
-            expect(subject).to be_success
-            expect(subject.payload[profile.class.underscore.to_sym]).to be_nil
+            expect(service_result).to be_success
+            expect(service_result.payload[profile.class.underscore.to_sym]).to be_nil
           end
         end
 
@@ -94,7 +94,9 @@ RSpec.describe AppSec::Dast::Profiles::BuildConfigService do
     end
 
     it 'includes all profiles in the payload' do
-      expect(subject.payload).to eq(dast_site_profile: dast_site_profile, dast_scanner_profile: dast_scanner_profile)
+      expect(service_result.payload).to eq(
+        dast_site_profile: dast_site_profile, dast_scanner_profile: dast_scanner_profile
+      )
     end
   end
 end

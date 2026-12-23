@@ -19,6 +19,31 @@ describe('EE convertGraphQLVarsToRestParams', () => {
     });
   });
 
+  describe('iteration cadence filter', () => {
+    it('converts iterationCadenceId GIDs to numeric ids', () => {
+      const params = convertGraphQLVarsToRestParams({
+        iterationCadenceId: [
+          'gid://gitlab/Iterations::Cadence/1',
+          'gid://gitlab/Iterations::Cadence/2',
+        ],
+      });
+
+      expect(params.getAll('iteration_cadence_id[]')).toEqual(['1', '2']);
+    });
+
+    it('converts a single iterationCadenceId GID to a numeric id', () => {
+      const params = convertGraphQLVarsToRestParams({
+        iterationCadenceId: 'gid://gitlab/Iterations::Cadence/1',
+      });
+
+      expect(params.get('iteration_cadence_id')).toBe('1');
+    });
+
+    it('omits iteration_cadence_id if not provided', () => {
+      expect(convertGraphQLVarsToRestParams({}).get('iteration_cadence_id')).toBeNull();
+    });
+  });
+
   describe('health status filter', () => {
     it.each([
       ['onTrack', 'on_track'],
@@ -45,7 +70,7 @@ describe('EE convertGraphQLVarsToRestParams', () => {
       expect(params.get('health_status_filter')).toBe('something_else');
     });
 
-    it('omits health_status_filter when not provided', () => {
+    it('omits health_status_filter if not provided', () => {
       expect(convertGraphQLVarsToRestParams({}).get('health_status_filter')).toBeNull();
     });
   });
@@ -65,10 +90,16 @@ describe('EE convertGraphQLVarsToRestParams', () => {
       expect(params.getAll('not[health_status_filter][]')).toEqual(['at_risk', 'on_track']);
     });
 
-    it('does not emit not[health_status_filter] when value is missing', () => {
-      const params = convertGraphQLVarsToRestParams({ not: {} });
+    describe('when value is missing', () => {
+      let params;
 
-      expect(params.get('not[health_status_filter]')).toBeNull();
+      beforeEach(() => {
+        params = convertGraphQLVarsToRestParams({ not: {} });
+      });
+
+      it('does not emit not[health_status_filter]', () => {
+        expect(params.get('not[health_status_filter]')).toBeNull();
+      });
     });
 
     it('only emits one not[health_status_filter] parameter', () => {

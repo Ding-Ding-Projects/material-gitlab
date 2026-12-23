@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'getting group information', feature_category: :groups_and_projects do
   include GraphqlHelpers
 
-  let(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
 
   describe "Query group(fullPath)" do
     def group_query(group)
@@ -44,9 +44,68 @@ RSpec.describe 'getting group information', feature_category: :groups_and_projec
       end
     end
 
-    context 'when loading vulnerabilityGrades alongside with Vulnerability.userNotesCount' do
+    # Only EE adds :ai_workflows to the scopes accepted for GraphQL requests
+    # (ee/lib/ee/gitlab/auth/request_authenticator.rb), so these examples cannot live in
+    # the CE spec: FOSS rejects the token before any field resolves.
+    context 'when authenticated with an OAuth token carrying the ai_workflows scope' do
+      let_it_be(:developer) { create(:user) }
       let_it_be(:private_group) { create(:group, :private) }
-      let_it_be(:public_group) { create(:group, :public) }
+      let_it_be(:group_project) { create(:project, group: private_group) }
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: developer, scopes: [:ai_workflows]) }
+
+      before_all do
+        private_group.add_developer(developer)
+      end
+
+      before do
+        post_graphql(query, token: { oauth_access_token: oauth_token })
+      end
+
+      context 'when every selected field declares the scope' do
+        let(:query) do
+          graphql_query_for(
+            'group',
+            { fullPath: private_group.full_path },
+            <<~FIELDS
+              id
+              projects {
+                nodes {
+                  id
+                }
+              }
+            FIELDS
+          )
+        end
+
+        it 'returns the group and its projects' do
+          expect(response).to have_gitlab_http_status(:ok)
+          expect_graphql_errors_to_be_empty
+          expect(graphql_data_at(:group, :id)).to eq(private_group.to_global_id.to_s)
+          expect(graphql_data_at(:group, :projects, :nodes)).to contain_exactly(
+            a_hash_including('id' => group_project.to_global_id.to_s)
+          )
+        end
+      end
+
+      context 'when a selected field does not declare the scope' do
+        # `visibility` keeps the default [:api, :read_api] scopes, so the field-level
+        # check must still reject it while the scoped fields on the same query resolve.
+        let(:query) do
+          graphql_query_for('group', { fullPath: private_group.full_path }, 'id visibility')
+        end
+
+        it 'resolves the unscoped field to null' do
+          expect(response).to have_gitlab_http_status(:ok)
+          expect_graphql_errors_to_be_empty
+          expect(graphql_data_at(:group, :id)).to eq(private_group.to_global_id.to_s)
+          expect(graphql_data_at(:group, :visibility)).to be_nil
+        end
+      end
+    end
+
+    context 'when loading vulnerabilityGrades alongside with Vulnerability.userNotesCount' do
+      let_it_be(:private_group) { create(:group, :private, developers: user) }
+      let_it_be(:public_group) { create(:group, :public, developers: user) }
 
       let(:fields_public_group) do
         <<~QUERY
@@ -201,8 +260,6 @@ RSpec.describe 'getting group information', feature_category: :groups_and_projec
       end
 
       before do
-        public_group.add_developer(user)
-        private_group.add_developer(user)
         stub_licensed_features(security_dashboard: true)
 
         post_multiplex(queries, current_user: user)
@@ -355,6 +412,32 @@ RSpec.describe 'getting group information', feature_category: :groups_and_projec
       end
     end
 
+    context 'when authenticated with a granular token' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:group) { create(:group, :private, owners: user) }
+
+      let(:query) { graphql_query_for('group', { 'fullPath' => group.full_path }, query_fields) }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      context 'when loading the plan' do
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_group do
+          let(:boundary_object) { group }
+          let(:query_fields) { 'plan { name }' }
+          let(:skipped_data_path) { %i[group plan name] }
+        end
+      end
+
+      context 'when loading the stats' do
+        # The only field of GroupStats, releaseStats, also needs read_release
+        # (group/release_stats_spec.rb), so this reads __typename.
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_group do
+          let(:boundary_object) { group }
+          let(:query_fields) { 'stats { __typename }' }
+          let(:skipped_data_path) { %i[group stats __typename] }
+        end
+      end
+    end
+
     context 'when loading pending members' do
       let_it_be_with_reload(:group) { create(:group, :private) }
 
@@ -370,6 +453,10 @@ RSpec.describe 'getting group information', feature_category: :groups_and_projec
             invited
             avatarUrl
             approved
+            user {
+              id
+              webPath
+            }
           }
         }
         QUERY
@@ -423,6 +510,32 @@ RSpec.describe 'getting group information', feature_category: :groups_and_projec
           expect(pending_members.first[:username]).to eq(pending_member.user.username)
         end
 
+        context 'when authenticated with a granular token' do
+          let_it_be(:project) { create(:project, namespace: group) }
+          let_it_be(:group_member) { create(:group_member, :awaiting, group: group) }
+          let_it_be(:project_member) { create(:project_member, :awaiting, project: project) }
+
+          def post_with_token(permissions)
+            pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group), permissions: permissions)
+
+            post_graphql(query, token: { personal_access_token: pat })
+          end
+
+          it 'returns the pending group and project members to a token that can read members' do
+            post_with_token(%w[read_group read_member])
+
+            expect(pending_members.pluck(:username))
+              .to contain_exactly(group_member.user.username, project_member.user.username)
+          end
+
+          it 'does not return them to a token that can only read the group', :aggregate_failures do
+            post_with_token(%w[read_group])
+
+            expect(graphql_data_at(:group)).to be_present
+            expect(Array(pending_members).compact).to be_empty
+          end
+        end
+
         context 'when pending member has public email visibility' do
           let(:user_with_public_email) { create(:user, :public_email, email: 'public@example.com') }
 
@@ -440,6 +553,8 @@ RSpec.describe 'getting group information', feature_category: :groups_and_projec
 
         it 'does not produce N+1 queries' do
           create(:group_member, :awaiting, group: group)
+
+          post_graphql(query, current_user: user)
 
           baseline = ActiveRecord::QueryRecorder.new { post_graphql(query, current_user: user) }
 

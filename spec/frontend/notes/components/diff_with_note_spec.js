@@ -36,7 +36,7 @@ describe('diff_with_note', () => {
   const createComponent = (propsData) => {
     wrapper = shallowMount(DiffWithNote, {
       propsData,
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -77,6 +77,107 @@ describe('diff_with_note', () => {
 
     it('shows notes row', () => {
       expect(selectors.noteRow.exists()).toBe(true);
+    });
+  });
+
+  describe('highlighted lines', () => {
+    const lastLineIndex = discussionFixture[0].truncated_diff_lines.length - 1;
+
+    const highlightedRowIndexes = () => {
+      const indexes = selectors.diffRows.wrappers
+        .map((row, index) => (row.findAll('td.hll').length === 3 ? index : null))
+        .filter((index) => index !== null);
+
+      expect(wrapper.findAll('td.hll')).toHaveLength(indexes.length * 3);
+      return indexes;
+    };
+
+    const createWithLineRange = (lineRange) => {
+      const discussion = cloneDeep(discussionFixture[0]);
+      discussion.original_position.line_range = lineRange;
+      createComponent({ discussion });
+    };
+
+    it('highlights only the commented line for a single-line comment', () => {
+      createComponent({ discussion: discussionFixture[0] });
+
+      expect(highlightedRowIndexes()).toEqual([lastLineIndex]);
+    });
+
+    describe('when there is no original position', () => {
+      beforeEach(() => {
+        const discussion = cloneDeep(discussionFixture[0]);
+        delete discussion.original_position;
+        createComponent({ discussion });
+      });
+
+      it('highlights only the commented line', () => {
+        expect(highlightedRowIndexes()).toEqual([lastLineIndex]);
+      });
+    });
+
+    it('highlights every line in a multi-line comment range', () => {
+      const lines = discussionFixture[0].truncated_diff_lines;
+      createWithLineRange({
+        start: { line_code: lines[8].line_code },
+        end: { line_code: lines[11].line_code },
+      });
+
+      expect(highlightedRowIndexes()).toEqual([8, 9, 10, 11]);
+    });
+
+    it('marks the edges of the highlighted range like Rapid Diffs', () => {
+      const lines = discussionFixture[0].truncated_diff_lines;
+      createWithLineRange({
+        start: { line_code: lines[8].line_code },
+        end: { line_code: lines[11].line_code },
+      });
+
+      expect(selectors.diffRows.wrappers.map((row) => row.attributes('data-highlight'))).toEqual([
+        ...Array(8).fill(undefined),
+        'start',
+        '',
+        '',
+        'end',
+      ]);
+    });
+
+    it('marks a single highlighted line as both edges', () => {
+      createComponent({ discussion: discussionFixture[0] });
+
+      expect(selectors.diffRows.at(lastLineIndex).attributes('data-highlight')).toBe('start end');
+    });
+
+    describe.each`
+      startIndex | expected
+      ${8}       | ${[8, 9, 10, 11]}
+      ${10}      | ${[10, 11]}
+    `('when the range start line code differs (line $startIndex)', ({ startIndex, expected }) => {
+      beforeEach(() => {
+        const lines = discussionFixture[0].truncated_diff_lines;
+        const { type, old_line: oldLine, new_line: newLine } = lines[startIndex];
+        createWithLineRange({
+          start: { line_code: 'built_differently', type, old_line: oldLine, new_line: newLine },
+          end: { line_code: lines[11].line_code },
+        });
+      });
+
+      it('finds the range start by line number', () => {
+        expect(highlightedRowIndexes()).toEqual(expected);
+      });
+    });
+
+    describe('when the range starts before the truncated lines', () => {
+      beforeEach(() => {
+        createWithLineRange({
+          start: { line_code: 'line_outside_of_truncated_lines' },
+          end: { line_code: discussionFixture[0].truncated_diff_lines[11].line_code },
+        });
+      });
+
+      it('highlights all lines', () => {
+        expect(highlightedRowIndexes()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+      });
     });
   });
 
@@ -142,6 +243,26 @@ describe('diff_with_note', () => {
     });
   });
 
+  describe('text diff when discussion does not have a diff_file', () => {
+    beforeEach(() => {
+      const textDiscussion = cloneDeep(discussionFixture[0]);
+      textDiscussion.diff_file = null;
+      textDiscussion.truncated_diff_lines = [];
+
+      wrapper = shallowMount(DiffWithNote, {
+        propsData: { discussion: textDiscussion },
+        slots: { default: '<div data-testid="discussion-notes"></div>' },
+        pinia,
+      });
+    });
+
+    it('renders the notes without a diff', () => {
+      expect(wrapper.find('[data-testid="discussion-notes"]').exists()).toBe(true);
+      expect(findDiffViewer().exists()).toBe(false);
+      expect(findDiffFileHeader().exists()).toBe(false);
+    });
+  });
+
   describe('legacy diff note', () => {
     const mockCommitId = 'abc123';
 
@@ -185,38 +306,13 @@ describe('diff_with_note', () => {
       fileDiscussion.original_position.position_type = 'file';
     });
 
-    describe('when the discussion has a diff_file', () => {
-      beforeEach(() => {
-        wrapper = shallowMount(DiffWithNote, {
-          propsData: { discussion: fileDiscussion, diffFile: {} },
-          pinia,
-        });
+    it('links the file header to discussion_path', () => {
+      wrapper = shallowMount(DiffWithNote, {
+        propsData: { discussion: fileDiscussion, diffFile: {} },
+        global: { plugins: [pinia] },
       });
 
-      it('links directly to the file to take advantage of the prioritized Linked File feature', () => {
-        const header = findDiffFileHeader();
-
-        expect(header.attributes('discussionpath')).toContain(
-          `file=${fileDiscussion.diff_file.file_hash}`,
-        );
-      });
-    });
-
-    describe('when the discussion does not have a diff_file', () => {
-      beforeEach(() => {
-        delete fileDiscussion.diff_file;
-
-        wrapper = shallowMount(DiffWithNote, {
-          propsData: { discussion: fileDiscussion, diffFile: {} },
-          pinia,
-        });
-      });
-
-      it('does not include the `file` search parameter in the file link', () => {
-        const header = findDiffFileHeader();
-
-        expect(header.attributes('discussionpath')).not.toContain('file=');
-      });
+      expect(findDiffFileHeader().props('discussionPath')).toBe(fileDiscussion.discussion_path);
     });
   });
 });

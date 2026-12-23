@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Vulnerabilities::Export::Part, type: :model, feature_category: :vulnerability_management do
+RSpec.describe Vulnerabilities::Export::Part, feature_category: :vulnerability_management do
   describe 'associations' do
     it { is_expected.to belong_to(:vulnerability_export) }
     it { is_expected.to belong_to(:organization) }
@@ -13,6 +13,16 @@ RSpec.describe Vulnerabilities::Export::Part, type: :model, feature_category: :v
 
     it { is_expected.to validate_presence_of(:start_id) }
     it { is_expected.to validate_presence_of(:end_id) }
+  end
+
+  describe '.for_exports' do
+    let_it_be(:export) { create(:vulnerability_export) }
+    let_it_be(:part) { create(:vulnerability_export_part, vulnerability_export: export) }
+    let_it_be(:other_part) { create(:vulnerability_export_part) }
+
+    it 'returns only the parts belonging to the given exports' do
+      expect(described_class.for_exports(Vulnerabilities::Export.id_in(export.id))).to contain_exactly(part)
+    end
   end
 
   describe '#retrive_upload' do

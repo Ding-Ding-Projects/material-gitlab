@@ -1,7 +1,7 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import AjaxCache from '~/lib/utils/ajax_cache';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('AjaxCache', () => {
   const dummyEndpoint = '/AjaxCache/dummyEndpoint';
@@ -57,13 +57,13 @@ describe('AjaxCache', () => {
   });
 
   describe('remove', () => {
-    it('does nothing if cache is empty', () => {
+    it('does not change the cache if it is empty', () => {
       AjaxCache.remove(dummyEndpoint);
 
       expect(AjaxCache.internalStorage).toEqual({});
     });
 
-    it('does nothing if cache contains no matching data', () => {
+    it('does not change the cache if it contains no matching data', () => {
       AjaxCache.internalStorage['not matching'] = dummyResponse;
 
       AjaxCache.remove(dummyEndpoint);
@@ -142,20 +142,24 @@ describe('AjaxCache', () => {
       });
     });
 
-    it('makes Ajax call even if matching data exists when forceRequest parameter is provided', () => {
+    describe('when matching data exists', () => {
       const oldDummyResponse = {
         important: 'old dummy data',
       };
 
-      AjaxCache.internalStorage[dummyEndpoint] = oldDummyResponse;
+      beforeEach(() => {
+        AjaxCache.internalStorage[dummyEndpoint] = oldDummyResponse;
 
-      mock.onGet(dummyEndpoint).reply(HTTP_STATUS_OK, dummyResponse);
+        mock.onGet(dummyEndpoint).reply(HTTP_STATUS_OK, dummyResponse);
+      });
 
-      return Promise.all([
-        AjaxCache.retrieve(dummyEndpoint),
-        AjaxCache.retrieve(dummyEndpoint, true),
-      ]).then((data) => {
-        expect(data).toEqual([oldDummyResponse, dummyResponse]);
+      it('makes an Ajax call only for a forced request', () => {
+        return Promise.all([
+          AjaxCache.retrieve(dummyEndpoint),
+          AjaxCache.retrieve(dummyEndpoint, true),
+        ]).then((data) => {
+          expect(data).toEqual([oldDummyResponse, dummyResponse]);
+        });
       });
     });
   });

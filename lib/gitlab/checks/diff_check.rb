@@ -40,9 +40,8 @@ module Gitlab
 
       def validate_path(path)
         validations_for_path.each do |validation|
-          if error = validation.call(path)
-            raise ::Gitlab::GitAccess::ForbiddenError, error
-          end
+          error = validation.call(path)
+          raise ::Gitlab::GitAccess::ForbiddenError, error if error
         end
       end
 
@@ -58,9 +57,8 @@ module Gitlab
       def validate_file_paths(file_paths)
         logger.log_timed(LOG_MESSAGES[__method__]) do
           file_paths_validations.each do |validation|
-            if error = validation.call(file_paths)
-              raise ::Gitlab::GitAccess::ForbiddenError, error
-            end
+            error = validation.call(file_paths)
+            raise ::Gitlab::GitAccess::ForbiddenError, error if error
           end
         end
       end

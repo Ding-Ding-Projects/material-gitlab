@@ -104,24 +104,31 @@ describe('ProjectView', () => {
         expect(sizes.at(1).props('value')).toBe(2048);
       });
 
-      it('shows "View all" link when there are more deployments', () => {
-        expect(wrapper.text()).toContain('+ 98 more deployments');
-        expect(findViewAllLink().text()).toBe('View all');
-        expect(findViewAllLink().props('href')).toBe('/group/test-project/pages');
+      describe('when there are more deployments', () => {
+        it('shows "View all" link', () => {
+          expect(wrapper.text()).toContain('+ 98 more deployments');
+          expect(findViewAllLink().text()).toBe('View all');
+          expect(findViewAllLink().props('href')).toBe('/group/test-project/pages');
+        });
       });
 
-      it('does not show "View all" link when all deployments are displayed', async () => {
-        await wrapper.setProps({
-          project: {
-            ...mockProject,
-            pagesDeployments: {
-              count: 2,
-              nodes: mockProject.pagesDeployments.nodes,
+      describe('when all deployments are displayed', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({
+            project: {
+              ...mockProject,
+              pagesDeployments: {
+                count: 2,
+                nodes: mockProject.pagesDeployments.nodes,
+              },
             },
-          },
+          });
         });
-        expect(wrapper.text()).not.toContain('more deployments');
-        expect(findViewAllLink().exists()).toBe(false);
+
+        it('does not show "View all" link', () => {
+          expect(wrapper.text()).not.toContain('more deployments');
+          expect(findViewAllLink().exists()).toBe(false);
+        });
       });
     },
   );

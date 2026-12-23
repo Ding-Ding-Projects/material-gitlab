@@ -20,7 +20,7 @@ RSpec.describe SeatAlert::Admin::ReachedComponent, :aggregate_failures, feature_
   end
 
   it 'renders the reached title' do
-    expect(component).to have_content('Your instance has reached its seat limit')
+    expect(component).to have_text('Your instance has reached its seat limit')
   end
 
   it 'renders warning variant alert' do
@@ -35,11 +35,11 @@ RSpec.describe SeatAlert::Admin::ReachedComponent, :aggregate_failures, feature_
     let(:restricted_access_enabled) { true }
 
     it 'renders the seat count' do
-      expect(component).to have_content('all 100 seats')
+      expect(component).to have_text('all 100 seats')
     end
 
     it 'renders text about restricted access blocking new users' do
-      expect(component).to have_content('Restricted access is blocking new users')
+      expect(component).to have_text('Restricted access is blocking new users')
     end
 
     it 'renders turn off restricted access button' do
@@ -51,15 +51,15 @@ RSpec.describe SeatAlert::Admin::ReachedComponent, :aggregate_failures, feature_
     let(:restricted_access_enabled) { false }
 
     it 'renders the seat count' do
-      expect(component).to have_content('all 100 seats')
+      expect(component).to have_text('all 100 seats')
     end
 
     it 'renders text suggesting to turn on restricted access' do
-      expect(component).to have_content('turn on restricted access to block new users automatically')
+      expect(component).to have_text('turn on restricted access to block new users automatically')
     end
 
     it 'presents the actions as alternative suggestions' do
-      expect(component).to have_content('more seats or turn on restricted access')
+      expect(component).to have_text('more seats or turn on restricted access')
     end
 
     it 'renders turn on restricted access button' do
@@ -76,7 +76,7 @@ RSpec.describe SeatAlert::Admin::ReachedComponent, :aggregate_failures, feature_
       let(:restricted_access_enabled) { true }
 
       it 'renders singular form for total seats' do
-        expect(component).to have_content(/all 1 seat\b/)
+        expect(component).to have_text(/all 1 seat\b/)
       end
     end
 
@@ -84,7 +84,7 @@ RSpec.describe SeatAlert::Admin::ReachedComponent, :aggregate_failures, feature_
       let(:restricted_access_enabled) { false }
 
       it 'renders singular form for total seats' do
-        expect(component).to have_content(/all 1 seat\b/)
+        expect(component).to have_text(/all 1 seat\b/)
       end
     end
   end

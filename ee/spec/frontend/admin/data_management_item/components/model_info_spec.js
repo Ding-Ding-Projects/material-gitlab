@@ -1,4 +1,4 @@
-import { GlCard, GlSprintf } from '@gitlab/ui';
+import { GlCard, GlLink, GlSprintf } from '@gitlab/ui';
 import models from 'test_fixtures/api/admin/data_management/snippet_repositories.json';
 import ModelInfo from 'ee/admin/data_management_item/components/model_info.vue';
 import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
@@ -25,6 +25,8 @@ describe('ModelInfo', () => {
   const findModelId = () => wrapper.findByTestId('model-id');
   const findSize = () => wrapper.findByTestId('size');
   const findCreatedAt = () => wrapper.findByTestId('created-at');
+  const findModelLinks = () => wrapper.findByTestId('model-links');
+  const findLinks = () => findModelLinks().findAllComponents(GlLink);
 
   it('renders card header', () => {
     createComponent();
@@ -74,6 +76,86 @@ describe('ModelInfo', () => {
       createComponent({ props: { model: { ...model, createdAt: null } } });
 
       expect(findCreatedAt().text()).toBe('Created: Unknown');
+    });
+  });
+
+  describe('links', () => {
+    const viewModelLink = {
+      type: 'view_model',
+      text: 'View snippet',
+      link: 'http://test.host/snippets/1',
+    };
+    const modelDocsLink = {
+      type: 'model_docs',
+      text: 'Snippet documentation',
+      link: 'http://test.host/help/user/snippets',
+    };
+    const troubleshootingLink = {
+      type: 'troubleshooting',
+      text: 'Troubleshooting docs',
+      link: 'http://test.host/help/administration/geo/replication/troubleshooting',
+    };
+
+    describe('when all links are present', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            model: { ...model, links: [viewModelLink, modelDocsLink, troubleshootingLink] },
+          },
+        });
+      });
+
+      it('renders the links in API order with href and text', () => {
+        const links = findLinks().wrappers;
+
+        expect(links.map((link) => link.text())).toEqual([
+          'View snippet',
+          'Snippet documentation',
+          'Troubleshooting docs',
+        ]);
+        expect(links.map((link) => link.attributes('href'))).toEqual([
+          viewModelLink.link,
+          modelDocsLink.link,
+          troubleshootingLink.link,
+        ]);
+      });
+
+      it('opens only the documentation links in a new tab', () => {
+        expect(findLinks().wrappers.map((link) => link.attributes('target'))).toEqual([
+          undefined,
+          '_blank',
+          '_blank',
+        ]);
+      });
+    });
+
+    describe('when a link type is missing', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { model: { ...model, links: [modelDocsLink, troubleshootingLink] } },
+        });
+      });
+
+      it('renders only the links it has', () => {
+        expect(findLinks().wrappers.map((link) => link.text())).toEqual([
+          'Snippet documentation',
+          'Troubleshooting docs',
+        ]);
+      });
+    });
+
+    describe.each`
+      description | links
+      ${'empty'}  | ${[]}
+      ${'absent'} | ${undefined}
+    `('when links is $description', ({ links }) => {
+      beforeEach(() => {
+        createComponent({ props: { model: { ...model, links } } });
+      });
+
+      it('does not render links', () => {
+        expect(findModelLinks().exists()).toBe(false);
+      });
     });
   });
 });

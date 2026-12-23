@@ -4,13 +4,14 @@ require 'spec_helper'
 
 RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
   include Ci::SourcePipelineHelpers
+  include ProjectForksHelper
   using RSpec::Parameterized::TableSyntax
 
   let(:user) { create(:user) }
   let_it_be(:project) { create(:project, :repository) }
 
   let_it_be_with_refind(:pipeline) do
-    create(:ci_empty_pipeline, status: :created, project: project)
+    create(:ci_pipeline, status: :created, project: project)
   end
 
   describe 'associations' do
@@ -19,6 +20,18 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
     it { is_expected.to have_many(:downstream_bridges) }
     it { is_expected.to have_one(:dast_profiles_pipeline).class_name('Dast::ProfilesPipeline').with_foreign_key(:ci_pipeline_id) }
     it { is_expected.to have_one(:dast_profile).class_name('Dast::Profile').through(:dast_profiles_pipeline) }
+
+    it 'has many duo_workflow_links of WorkflowPipeline keyed by pipeline_id' do
+      is_expected.to have_many(:duo_workflow_links).class_name('::Ai::DuoWorkflows::WorkflowPipeline')
+        .with_foreign_key(:pipeline_id).inverse_of(:pipeline)
+    end
+
+    it { is_expected.to have_many(:linked_duo_workflows).through(:duo_workflow_links).source(:workflow) }
+
+    it 'has one source_project with composite keys' do
+      is_expected.to have_one(:source_project).class_name('Ci::Sources::Project').inverse_of(:pipeline)
+        .with_query_constraints([:pipeline_id, :partition_id]).with_primary_key([:id, :partition_id])
+    end
   end
 
   describe '.failure_reasons' do
@@ -28,22 +41,9 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
     end
   end
 
-  describe '.from_dependency_management', feature_category: :dependency_management do
-    let_it_be(:dep_mgmt_pipeline) do
-      create(:ci_pipeline, source: :dependency_management_security_update)
-    end
-
-    let_it_be(:push_pipeline) { create(:ci_pipeline, source: :push) }
-
-    it 'returns only dependency_management_security_update pipelines' do
-      expect(described_class.from_dependency_management).to include(dep_mgmt_pipeline)
-      expect(described_class.from_dependency_management).not_to include(push_pipeline)
-    end
-  end
-
   describe '.latest_completed_or_manual_pipeline_ids_per_source', feature_category: :security_policy_management do
     let_it_be(:push_pipeline_1) { create(:ci_pipeline, :success, project: project, source: Enums::Ci::Pipeline.sources[:push], sha: 'sha') }
-    let_it_be(:web_pipeline) { create(:ci_pipeline, :manual, project: project, source: Enums::Ci::Pipeline.sources[:web], sha: 'sha') }
+    let_it_be(:web_pipeline) { create(:ci_pipeline, :blocked, project: project, source: Enums::Ci::Pipeline.sources[:web], sha: 'sha') }
     let_it_be(:merge_request_pipeline_1) { create(:ci_pipeline, :failed, project: project, source: Enums::Ci::Pipeline.sources[:merge_request_event], sha: 'sha') }
     let_it_be(:security_policy_pipeline) { create(:ci_pipeline, :success, project: project, source: Enums::Ci::Pipeline.sources[:security_orchestration_policy], sha: 'sha') }
 
@@ -57,9 +57,27 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
     end
   end
 
+  describe '.without_other_merge_requests', feature_category: :security_policy_management do
+    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:other_merge_request) do
+      create(:merge_request, source_project: project, source_branch: merge_request.source_branch,
+        target_branch: 'improve/awesome')
+    end
+
+    let_it_be(:branch_pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:own_pipeline) { create(:ci_pipeline, project: project, merge_request: merge_request) }
+    let_it_be(:other_pipeline) { create(:ci_pipeline, project: project, merge_request: other_merge_request) }
+
+    it 'returns pipelines without a merge request or of the given merge request' do
+      pipelines = described_class.id_in([branch_pipeline, own_pipeline, other_pipeline])
+
+      expect(pipelines.without_other_merge_requests(merge_request.id)).to contain_exactly(branch_pipeline, own_pipeline)
+    end
+  end
+
   describe '.latest_limited_pipeline_ids_per_source', feature_category: :security_policy_management do
     let_it_be(:push_pipeline_1) { create(:ci_pipeline, :success, project: project, source: Enums::Ci::Pipeline.sources[:push], sha: 'sha') }
-    let_it_be(:web_pipeline) { create(:ci_pipeline, :manual, project: project, source: Enums::Ci::Pipeline.sources[:web], sha: 'sha') }
+    let_it_be(:web_pipeline) { create(:ci_pipeline, :blocked, project: project, source: Enums::Ci::Pipeline.sources[:web], sha: 'sha') }
     let_it_be(:merge_request_pipeline_1) { create(:ci_pipeline, :failed, project: project, source: Enums::Ci::Pipeline.sources[:merge_request_event], sha: 'sha') }
     let_it_be(:security_policy_pipeline) { create(:ci_pipeline, :success, project: project, source: Enums::Ci::Pipeline.sources[:security_orchestration_policy], sha: 'sha') }
 
@@ -87,6 +105,64 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
 
         expect(result).to contain_exactly(extra_pipelines.last, merge_request_pipeline_2, push_pipeline_2)
       end
+    end
+  end
+
+  describe '.recent_source_ids_in_window', feature_category: :vulnerability_management do
+    subject(:ids) { described_class.recent_source_ids_in_window(window_project, :duo_workflow, limit: 2) }
+
+    let_it_be(:window_project) { create(:project) }
+    let_it_be(:old_workload) { create(:ci_pipeline, project: window_project, source: :duo_workflow) }
+    let_it_be(:workloads) { create_list(:ci_pipeline, 2, project: window_project, source: :duo_workflow) }
+    let_it_be(:push_pipeline) { create(:ci_pipeline, project: window_project, source: :push) }
+
+    it 'returns the newest ids of the source, up to the limit' do
+      expect(ids).to eq(workloads.reverse.map(&:id))
+    end
+
+    it 'only looks through the newest pipelines of the window' do
+      stub_const('::EE::Ci::Pipeline::RECENT_SOURCE_IDS_WINDOW', 2)
+
+      expect(ids).to eq([workloads.last.id])
+    end
+
+    it 'only looks up pipelines in the recent CI partitions' do
+      allow(Ci::Partition).to receive(:recent_ids).and_return([old_workload.partition_id + 1])
+
+      expect(ids).to be_empty
+    end
+  end
+
+  describe '#has_self_or_descendant_report_type?' do
+    let(:pipeline) { create(:ci_pipeline, :success, project: project) }
+
+    shared_examples 'EE self or descendant report type lookup' do
+      it 'returns the same result as has_self_or_descendant_reports? for every report type' do
+        create(:ee_ci_job_artifact, :container_scanning, job: create(:ci_build, pipeline: pipeline))
+        child_pipeline = create(:ci_pipeline, :success, project: project, partition_id: 101, child_of: pipeline)
+        create(:ee_ci_job_artifact, :browser_performance, job: create(:ci_build, pipeline: child_pipeline))
+
+        report_types = Enums::Ci::JobArtifact.report_file_types.keys.union(EE::Ci::JobArtifact::EE_REPORT_FILE_TYPES.keys)
+
+        expected = report_types.index_with do |report_type|
+          described_class.find(pipeline.id).has_self_or_descendant_reports?(Ci::JobArtifact.of_report_type(report_type))
+        end
+
+        expect(expected.values_at(:container_scanning, :browser_performance)).to all(be(true))
+        expect(expected.values_at(:metrics, :dast)).to all(be(false))
+        expect(report_types.index_with { |report_type| pipeline.has_self_or_descendant_report_type?(report_type) })
+          .to eq(expected)
+      end
+    end
+
+    it_behaves_like 'EE self or descendant report type lookup'
+
+    context 'when ci_pipeline_report_file_types_single_query is disabled' do
+      before do
+        stub_feature_flags(ci_pipeline_report_file_types_single_query: false)
+      end
+
+      it_behaves_like 'EE self or descendant report type lookup'
     end
   end
 
@@ -198,15 +274,15 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
       end
 
       context 'when pipeline is a child pipeline' do
-        let_it_be(:parent_pipeline) { create(:ci_empty_pipeline, project: project) }
+        let_it_be(:parent_pipeline) { create(:ci_pipeline, project: project) }
         let_it_be(:pipeline) do
-          create(:ci_empty_pipeline, child_of: parent_pipeline, status: :created, project: project)
+          create(:ci_pipeline, child_of: parent_pipeline, status: :created, project: project)
         end
 
         let(:parent_reports) { parent_pipeline.security_reports.reports }
 
         it 'the reports should be accessible from the parent pipeline', :aggregate_failures do
-          expect(parent_reports.keys).to contain_exactly(*subject.reports.keys)
+          expect(parent_reports.keys).to match_array(subject.reports.keys)
           expect(parent_reports).not_to be_empty
         end
       end
@@ -372,6 +448,45 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
     end
   end
 
+  shared_examples 'loads the pipeline once for all builds' do |trait|
+    let_it_be(:public_project) { create(:project, :public) }
+    let_it_be(:report_pipeline) { create(:ci_pipeline, project: public_project) }
+    let_it_be(:developer) { create(:user, developer_of: public_project) }
+
+    before do
+      create(:ee_ci_build, :success, trait, pipeline: report_pipeline, project: public_project)
+    end
+
+    it 'does not load the pipeline once per build when checking access' do
+      pipeline_queries = -> do
+        ActiveRecord::QueryRecorder.new { accessible_reports(described_class.find(report_pipeline.id)) }
+          .log.grep(/FROM "p_ci_pipelines"/).size
+      end
+
+      control = pipeline_queries.call
+
+      create_list(:ee_ci_build, 2, :success, trait, pipeline: report_pipeline, project: public_project)
+
+      expect(pipeline_queries.call).to eq(control)
+    end
+  end
+
+  describe '#accessible_metrics_reports' do
+    it_behaves_like 'loads the pipeline once for all builds', :metrics do
+      def accessible_reports(pipeline)
+        pipeline.accessible_metrics_reports(developer)
+      end
+    end
+  end
+
+  describe '#accessible_sbom_reports' do
+    it_behaves_like 'loads the pipeline once for all builds', :cyclonedx do
+      def accessible_reports(pipeline)
+        pipeline.accessible_sbom_reports(developer, self_and_project_descendants: true)
+      end
+    end
+  end
+
   describe '#sbom_reports' do
     subject { pipeline.sbom_reports }
 
@@ -400,7 +515,7 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
 
     context 'when pipeline has children with sbom reports' do
       let_it_be(:child_pipeline) do
-        create(:ci_empty_pipeline, child_of: pipeline, status: :created, project: project)
+        create(:ci_pipeline, child_of: pipeline, status: :created, project: project)
       end
 
       let_it_be(:build_sbom) { create(:ee_ci_build, :success, :cyclonedx, pipeline: child_pipeline, project: project) }
@@ -413,19 +528,54 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
     end
   end
 
+  describe '#sbom_report_build_ids_in_self_and_project_descendants' do
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:child_pipeline) { create(:ci_pipeline, child_of: pipeline, project: project) }
+    let_it_be(:child_build) { create(:ee_ci_build, :success, :cyclonedx, pipeline: child_pipeline, project: project) }
+    let_it_be(:parent_build) { create(:ee_ci_build, :success, :cyclonedx, pipeline: pipeline, project: project) }
+
+    before_all do
+      create(:ee_ci_build, :success, :cyclonedx, :retried, pipeline: pipeline, project: project)
+      create(:ci_build, :success, pipeline: pipeline, project: project)
+    end
+
+    it 'returns the sorted ids of the latest sbom builds across the hierarchy' do
+      expect(pipeline.sbom_report_build_ids_in_self_and_project_descendants)
+        .to eq([child_build.id, parent_build.id])
+    end
+  end
+
   describe 'state machine transitions' do
-    context 'Ci::SyncReportsToReportApprovalRulesWorker' do
-      let(:pipeline) { create(:ci_empty_pipeline, status: from_status) }
+    context 'for Ci::SyncReportsToReportApprovalRulesWorker' do
+      let(:pipeline) { create(:ci_pipeline, status: from_status) }
+      let(:approval_rules) { true }
+
+      before do
+        next unless approval_rules
+
+        create(:report_approver_rule, :license_scanning,
+          merge_request: create(:merge_request, source_project: pipeline.project))
+      end
 
       shared_examples 'schedules worker' do
         Ci::HasStatus::ACTIVE_STATUSES.each do |status|
-          context "from #{status}" do
+          context "when transitioning from #{status}" do
             let(:from_status) { status }
 
-            it do
+            it 'schedules Ci::SyncReportsToReportApprovalRulesWorker for the pipeline' do
               expect(Ci::SyncReportsToReportApprovalRulesWorker).to receive(:perform_async).with(pipeline.id)
 
               transition_pipeline
+            end
+
+            context 'when the project has no merge request approval rules' do
+              let(:approval_rules) { false }
+
+              it 'does not schedule Ci::SyncReportsToReportApprovalRulesWorker' do
+                expect(Ci::SyncReportsToReportApprovalRulesWorker).not_to receive(:perform_async)
+
+                transition_pipeline
+              end
             end
           end
         end
@@ -445,7 +595,7 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
     end
 
     context 'when pipeline has downstream bridges' do
-      before do
+      before_all do
         pipeline.downstream_bridges << create(:ci_bridge)
       end
 
@@ -469,7 +619,7 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
     context 'when pipeline project has downstream subscriptions' do
       let(:downstream_project) { create(:project) }
       let(:project) { create(:project, :public) }
-      let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+      let(:pipeline) { create(:ci_pipeline, project: project) }
 
       context 'when pipeline runs on a tag' do
         before do
@@ -503,15 +653,15 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
       end
     end
 
-    context 'Security::PipelineAnalyzersStatusUpdateWorker' do
-      let(:pipeline) { create(:ci_empty_pipeline, project: project, status: from_status, ref: branch) }
+    context 'for security status update workers on pipeline finish' do
+      let(:pipeline) { create(:ci_pipeline, project: project, status: from_status, ref: branch) }
 
       shared_examples 'schedules security status update worker' do
         Ci::HasStatus::ACTIVE_STATUSES.each do |status|
-          context "from #{status}" do
+          context "when transitioning from #{status}" do
             let(:from_status) { status }
 
-            it do
+            it 'schedules Security::PipelineAnalyzersStatusUpdateWorker for the pipeline' do
               expect(Security::PipelineAnalyzersStatusUpdateWorker).to receive(:perform_async).with(pipeline.id)
 
               transition_pipeline
@@ -523,14 +673,27 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
       shared_examples 'only schedules scan profile status update worker' do
         let(:from_status) { Ci::HasStatus::ACTIVE_STATUSES.last }
 
-        it 'does not schedule Security::PipelineAnalyzersStatusUpdateWorker' do
-          expect(Security::PipelineAnalyzersStatusUpdateWorker).not_to receive(:perform_async).with(pipeline.id)
+        before do
+          stub_licensed_features(security_scan_profiles: true)
+        end
+
+        it 'schedules only Security::ScanProfileStatus::UpdateWorker', :aggregate_failures do
+          expect(Security::PipelineAnalyzersStatusUpdateWorker).not_to receive(:perform_async)
+          expect(Security::ScanProfileStatus::UpdateWorker).to receive(:perform_async).with(pipeline.id)
 
           transition_pipeline
         end
+      end
 
-        it 'schedules Security::ScanProfileStatus::UpdateWorker' do
-          expect(Security::ScanProfileStatus::UpdateWorker).to receive(:perform_async).with(pipeline.id)
+      shared_examples 'does not schedule scan profile status update worker' do
+        let(:from_status) { Ci::HasStatus::ACTIVE_STATUSES.last }
+
+        before do
+          stub_licensed_features(security_dashboard: true, security_scan_profiles: true)
+        end
+
+        it 'does not schedule Security::ScanProfileStatus::UpdateWorker' do
+          expect(Security::ScanProfileStatus::UpdateWorker).not_to receive(:perform_async)
 
           transition_pipeline
         end
@@ -565,6 +728,7 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
 
         context 'when the pipeline can store no security reports' do
           before do
+            stub_licensed_features(security_dashboard: true)
             allow(pipeline).to receive(:can_store_security_reports?).and_return(false)
           end
 
@@ -584,6 +748,53 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
             subject(:transition_pipeline) { pipeline.cancel }
 
             it_behaves_like 'schedules security status update worker'
+          end
+        end
+
+        context 'when gating on licenses' do
+          let(:from_status) { Ci::HasStatus::ACTIVE_STATUSES.last }
+
+          subject(:transition_pipeline) { pipeline.succeed }
+
+          before do
+            allow(pipeline).to receive(:can_store_security_reports?).and_return(false)
+          end
+
+          context 'when security_dashboard is not licensed' do
+            before do
+              stub_licensed_features(security_dashboard: false)
+            end
+
+            it 'does not schedule Security::PipelineAnalyzersStatusUpdateWorker' do
+              expect(Security::PipelineAnalyzersStatusUpdateWorker).not_to receive(:perform_async)
+
+              transition_pipeline
+            end
+          end
+
+          context 'when both features are licensed' do
+            before do
+              stub_licensed_features(security_dashboard: true, security_scan_profiles: true)
+            end
+
+            it 'schedules both workers', :aggregate_failures do
+              expect(Security::PipelineAnalyzersStatusUpdateWorker).to receive(:perform_async).with(pipeline.id)
+              expect(Security::ScanProfileStatus::UpdateWorker).to receive(:perform_async).with(pipeline.id)
+
+              transition_pipeline
+            end
+          end
+
+          context 'when security_scan_profiles is not licensed' do
+            before do
+              stub_licensed_features(security_scan_profiles: false)
+            end
+
+            it 'does not schedule Security::ScanProfileStatus::UpdateWorker' do
+              expect(Security::ScanProfileStatus::UpdateWorker).not_to receive(:perform_async)
+
+              transition_pipeline
+            end
           end
         end
       end
@@ -622,10 +833,54 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
           end
         end
       end
+
+      context 'when the pipeline is a business logic security scan of a merge request' do
+        let_it_be(:group) { create(:group) }
+        let_it_be(:project) { create(:project, :repository, group: group) }
+
+        let(:pipeline) do
+          create(:ee_ci_pipeline, :duo_workflow_workload, project: project, status: from_status,
+            ref: 'refs/workloads/abc123', sha: 'a' * 40)
+        end
+
+        subject(:transition_pipeline) { pipeline.succeed }
+
+        before do
+          stub_licensed_features(security_dashboard: true)
+          allow(pipeline).to receive(:can_store_security_reports?).and_return(false)
+        end
+
+        context 'when the project has a business logic scan profile attached' do
+          before_all do
+            create(:security_scan_profile, namespace: group, scan_type: :business_logic, projects: [project])
+          end
+
+          it_behaves_like 'only schedules scan profile status update worker'
+
+          context 'when the pipeline is a workload with another source' do
+            let(:pipeline) do
+              create(:ee_ci_pipeline, :duo_workflow_workload, project: project, status: from_status,
+                ref: 'refs/workloads/abc123', sha: 'a' * 40, source: :dependency_management_security_update)
+            end
+
+            it_behaves_like 'does not schedule scan profile status update worker'
+          end
+
+          context 'when the pipeline is not a workload and runs on a feature branch' do
+            let(:pipeline) { create(:ci_pipeline, project: project, status: from_status, ref: 'feature') }
+
+            it_behaves_like 'does not schedule scan profile status update worker'
+          end
+        end
+
+        context 'when the project has no flow-backed scan profile attached' do
+          it_behaves_like 'does not schedule scan profile status update worker'
+        end
+      end
     end
 
-    context 'Security::Policies::SkipPipelinesAuditWorker' do
-      let(:build) { create(:ci_empty_pipeline, project: project, status: from_status) }
+    context 'for Security::Policies::SkipPipelinesAuditWorker' do
+      let(:build) { create(:ci_pipeline, project: project, status: from_status) }
       let(:from_status) { Ci::HasStatus::ACTIVE_STATUSES[-1] }
 
       context 'on pipeline skipped' do
@@ -639,9 +894,9 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
       end
     end
 
-    context 'Security::Policies::FailedPipelinesAuditWorker' do
+    context 'for Security::Policies::FailedPipelinesAuditWorker' do
       let(:source) { :push }
-      let(:pipeline) { create(:ci_empty_pipeline, project: project, status: from_status, source: source) }
+      let(:pipeline) { create(:ci_pipeline, project: project, status: from_status, source: source) }
       let(:from_status) { Ci::HasStatus::ACTIVE_STATUSES[-1] }
 
       context 'on pipeline failed' do
@@ -705,30 +960,33 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
   describe '#latest_merged_result_pipeline?' do
     subject { pipeline.latest_merged_result_pipeline? }
 
-    let(:merge_request) { create(:merge_request, :with_merge_request_pipeline) }
-    let(:pipeline) { merge_request.all_pipelines.first }
     let(:args) { {} }
 
-    it { is_expected.to be_truthy }
+    context 'when pipeline is merge request pipeline' do
+      let_it_be(:merge_request) { create(:merge_request, :with_merge_request_pipeline) }
+      let_it_be_with_reload(:pipeline) { merge_request.all_pipelines.first }
+
+      it { is_expected.to be_truthy }
+
+      context 'when source sha is outdated' do
+        before do
+          pipeline.source_sha = merge_request.diff_base_sha
+        end
+
+        it { is_expected.to be_falsy }
+      end
+
+      context 'when target sha is outdated' do
+        before do
+          pipeline.target_sha = 'old-sha'
+        end
+
+        it { is_expected.to be_falsy }
+      end
+    end
 
     context 'when pipeline is not merge request pipeline' do
       let(:pipeline) { build(:ci_pipeline) }
-
-      it { is_expected.to be_falsy }
-    end
-
-    context 'when source sha is outdated' do
-      before do
-        pipeline.source_sha = merge_request.diff_base_sha
-      end
-
-      it { is_expected.to be_falsy }
-    end
-
-    context 'when target sha is outdated' do
-      before do
-        pipeline.target_sha = 'old-sha'
-      end
 
       it { is_expected.to be_falsy }
     end
@@ -886,7 +1144,7 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
   describe '#can_store_security_reports?', feature_category: :vulnerability_management do
     subject { pipeline.can_store_security_reports? }
 
-    let(:pipeline) { create(:ci_empty_pipeline, status: :created, project: project) }
+    let(:pipeline) { create(:ci_pipeline, status: :created, project: project) }
 
     before do
       pipeline.succeed!
@@ -942,6 +1200,83 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
         end
 
         it { is_expected.to be_truthy }
+      end
+    end
+  end
+
+  describe '#tracked_context_ref', feature_category: :vulnerability_management do
+    subject { pipeline.tracked_context_ref }
+
+    context 'with a branch pipeline' do
+      let(:pipeline) { build_stubbed(:ci_pipeline, project: project, ref: 'feature') }
+
+      it { is_expected.to eq('feature') }
+    end
+
+    context 'with a tag pipeline' do
+      let(:pipeline) { build_stubbed(:ci_pipeline, :tag, project: project, ref: 'v1.0.0') }
+
+      it { is_expected.to eq('v1.0.0') }
+    end
+
+    context 'with a detached merge request pipeline' do
+      let(:merge_request) do
+        create(:merge_request, source_project: project, source_branch: 'feature', target_branch: 'master')
+      end
+
+      let(:pipeline) do
+        create(:ci_pipeline, :detached_merge_request_pipeline, project: project, merge_request: merge_request)
+      end
+
+      it { is_expected.to eq('feature') }
+    end
+
+    context 'with a merged result pipeline' do
+      let(:merge_request) do
+        create(:merge_request, source_project: project, source_branch: 'feature', target_branch: 'master')
+      end
+
+      let(:pipeline) do
+        create(:ci_pipeline, :merged_result_pipeline, project: project, merge_request: merge_request)
+      end
+
+      it { is_expected.to eq('feature') }
+    end
+
+    context 'when the merge request source branch is the default branch' do
+      let(:merge_request) do
+        create(:merge_request,
+          source_project: project,
+          source_branch: project.default_branch,
+          target_branch: 'feature')
+      end
+
+      let(:pipeline) do
+        create(:ci_pipeline, :detached_merge_request_pipeline, project: project, merge_request: merge_request)
+      end
+
+      it 'falls back to the pipeline ref so the default branch context is left alone' do
+        is_expected.to eq(merge_request.ref_path)
+      end
+    end
+
+    context 'when the merge request comes from a fork and runs in the target project' do
+      let_it_be(:forked_project) { fork_project(project, nil, repository: true) }
+
+      let(:merge_request) do
+        create(:merge_request,
+          source_project: forked_project,
+          source_branch: 'feature',
+          target_project: project,
+          target_branch: 'master')
+      end
+
+      let(:pipeline) do
+        create(:ci_pipeline, :detached_merge_request_pipeline, project: project, merge_request: merge_request)
+      end
+
+      it 'falls back to the pipeline ref because the source branch is in another repository' do
+        is_expected.to eq(merge_request.ref_path)
       end
     end
   end
@@ -1006,15 +1341,15 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
       create(:merge_request, :opened, source_project: project, source_branch: 'feature', target_branch: 'master')
     end
 
-    let!(:other_merge_request) do
+    let_it_be(:other_merge_request) do
       create(:merge_request, :opened, source_project: project, source_branch: 'feature', target_branch: 'merge-test')
     end
 
-    let!(:closed_merge_request) do
+    let_it_be(:closed_merge_request) do
       create(:merge_request, :closed, source_project: project, source_branch: 'feature', target_branch: 'merged-target')
     end
 
-    before do
+    before_all do
       create(:merge_request_diff_commit,
         merge_request_diff: merge_request.merge_request_diff,
         sha: non_head_sha,
@@ -1024,59 +1359,159 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
 
     subject(:opened_merge_requests_with_head_sha) { pipeline.opened_merge_requests_with_head_sha }
 
-    context 'when the pipeline ran for head_sha' do
-      let(:pipeline) { create(:ci_pipeline, project: project, ref: 'feature', sha: merge_request.diff_head_sha) }
+    shared_examples 'finding the opened merge requests with head sha' do
+      context 'when the pipeline ran for head_sha' do
+        let(:pipeline) { create(:ci_pipeline, project: project, ref: 'feature', sha: merge_request.diff_head_sha) }
 
-      it { is_expected.to contain_exactly(merge_request, other_merge_request) }
+        it { is_expected.to contain_exactly(merge_request, other_merge_request) }
+      end
+
+      context 'when the pipeline did not run for head_sha' do
+        let(:pipeline) { create(:ci_pipeline, project: project, ref: 'feature', sha: non_head_sha) }
+
+        it { is_expected.to be_empty }
+      end
+
+      context 'when the pipeline source_sha matches the head_sha' do
+        let(:pipeline) do
+          create(:ci_pipeline, project: project, ref: 'feature', sha: non_head_sha,
+            source_sha: merge_request.diff_head_sha)
+        end
+
+        # Only merged results pipelines set source_sha, so this branch pipeline is synthetic
+        it { is_expected.to contain_exactly(merge_request, other_merge_request) }
+      end
+
+      context 'when there are multiple opened merge requests' do
+        let!(:pipeline1) do
+          create(:ci_pipeline, project: project, ref: 'feature',
+            sha: non_head_sha, source_sha: merge_request.diff_head_sha)
+        end
+
+        let!(:pipeline2) do
+          create(:ci_pipeline, project: project, ref: 'feature',
+            sha: non_head_sha, source_sha: merge_request.diff_head_sha)
+        end
+
+        it 'does not issue N+1 queries' do
+          query_recorder = ActiveRecord::QueryRecorder.new { pipeline1.opened_merge_requests_with_head_sha.to_a }
+          extra_merge_request = create(:merge_request, :opened,
+            source_project: project, source_branch: 'feature', target_branch: 'extra-target')
+          create(:merge_request_diff_commit,
+            merge_request_diff: extra_merge_request.merge_request_diff,
+            sha: non_head_sha,
+            relative_order: 6
+          )
+
+          expect { pipeline2.opened_merge_requests_with_head_sha.to_a }
+            .not_to exceed_query_limit(query_recorder)
+        end
+      end
+
+      context 'when the latest merge request diff has no commits' do
+        let_it_be(:empty_diff_head_sha) { OpenSSL::Digest.hexdigest('SHA1', 'empty-diff') }
+        let_it_be(:empty_merge_request) { create_merge_request_with_empty_diff(:opened, target_branch: 'master') }
+        let_it_be(:other_sha_merge_request) do
+          create_merge_request_with_empty_diff(:opened, target_branch: 'merge-test', head_sha: non_head_sha)
+        end
+
+        let_it_be(:closed_empty_merge_request) do
+          create_merge_request_with_empty_diff(:closed, target_branch: 'merged-target')
+        end
+
+        let_it_be(:merged_empty_merge_request) do
+          create_merge_request_with_empty_diff(:merged, target_branch: 'feature')
+        end
+
+        def create_merge_request_with_empty_diff(
+          state, target_branch:, source_project: project, head_sha: empty_diff_head_sha)
+          create(:merge_request, :skip_diff_creation, state, source_project: source_project, target_project: project,
+            source_branch: 'empty-diff', target_branch: target_branch).tap do |merge_request|
+            # importing skips loading commits from the repository, leaving the diff without commits
+            diff = create(:merge_request_diff, merge_request: merge_request, importing: true, state: :empty,
+              commits_count: 0, head_commit_sha: head_sha)
+            merge_request.update_column(:latest_merge_request_diff_id, diff.id)
+          end
+        end
+
+        context 'with a branch pipeline for the head sha' do
+          let(:pipeline) { create(:ci_pipeline, project: project, ref: 'empty-diff', sha: empty_diff_head_sha) }
+
+          it { is_expected.to contain_exactly(empty_merge_request) }
+        end
+
+        context 'with a merge request pipeline' do
+          let(:pipeline) do
+            create(:ci_pipeline, :detached_merge_request_pipeline, merge_request: empty_merge_request,
+              sha: empty_diff_head_sha)
+          end
+
+          it { is_expected.to contain_exactly(empty_merge_request) }
+        end
+
+        context 'with a branch pipeline in a fork' do
+          # reload drops the fork network cached on the shared project by the earlier fork context
+          let_it_be(:forked_project) { fork_project(project.reload, nil, repository: true) }
+          let_it_be(:fork_merge_request) do
+            create_merge_request_with_empty_diff(:opened, target_branch: 'fork-target', source_project: forked_project)
+          end
+
+          let(:pipeline) { create(:ci_pipeline, project: forked_project, ref: 'empty-diff', sha: empty_diff_head_sha) }
+
+          it 'returns the fork merge request with its target project preloaded', :aggregate_failures do
+            expect(opened_merge_requests_with_head_sha).to contain_exactly(fork_merge_request)
+            expect(opened_merge_requests_with_head_sha.first.association(:target_project)).to be_loaded
+          end
+        end
+      end
     end
 
-    context 'when the pipeline did not run for head_sha' do
-      let(:pipeline) { create(:ci_pipeline, project: project, ref: 'feature', sha: non_head_sha) }
+    it_behaves_like 'finding the opened merge requests with head sha'
 
-      it { is_expected.to be_empty }
+    it 'keeps main tables and head_commit_sha out of the merge request diffs query', :aggregate_failures do
+      pipeline = create(:ci_pipeline, project: project, ref: 'feature', sha: merge_request.diff_head_sha)
+
+      recorder = ActiveRecord::QueryRecorder.new { pipeline.opened_merge_requests_with_head_sha.to_a }
+      diff_queries = recorder.log.select { |sql| sql.include?('FROM "merge_request_diffs"') }
+
+      expect(diff_queries).to be_present
+      expect(diff_queries).to all(satisfy { |sql| sql.exclude?('"merge_requests"') })
+      expect(diff_queries).to all(satisfy { |sql| sql.split('WHERE', 2).last.exclude?('head_commit_sha') })
     end
 
-    context 'when the pipeline source_sha matches the head_sha' do
-      let(:pipeline) do
-        create(:ci_pipeline, project: project, ref: 'feature', sha: non_head_sha,
-          source_sha: merge_request.diff_head_sha)
+    context 'when the candidate diff ids span more than one slice' do
+      before do
+        # The method reads the constant lexically from EE::Ci::Pipeline, not Ci::Pipeline.
+        stub_const('EE::Ci::Pipeline::DIFF_LOOKUP_SLICE_SIZE', 1)
       end
 
-      it { is_expected.to contain_exactly(merge_request) }
+      it 'returns the matching merge requests from every slice', :aggregate_failures do
+        pipeline = create(:ci_pipeline, project: project, ref: 'feature', sha: merge_request.diff_head_sha)
+
+        merge_requests = nil
+        recorder = ActiveRecord::QueryRecorder.new { merge_requests = pipeline.opened_merge_requests_with_head_sha.to_a }
+
+        expect(merge_requests).to contain_exactly(merge_request, other_merge_request)
+        expect(recorder.log.grep(/FROM "merge_request_diffs"/).size).to eq(2)
+      end
     end
 
-    context 'when there are multiple opened merge requests' do
-      let!(:pipeline1) do
-        create(:ci_pipeline, project: project, ref: 'feature',
-          sha: non_head_sha, source_sha: merge_request.diff_head_sha)
+    context 'when feature flag opened_merge_requests_with_head_sha_without_cross_join is disabled' do
+      before do
+        stub_feature_flags(opened_merge_requests_with_head_sha_without_cross_join: false)
       end
 
-      let!(:pipeline2) do
-        create(:ci_pipeline, project: project, ref: 'feature',
-          sha: non_head_sha, source_sha: merge_request.diff_head_sha)
-      end
-
-      it 'does not issue N+1 queries' do
-        query_recorder = ActiveRecord::QueryRecorder.new { pipeline1.opened_merge_requests_with_head_sha }
-        create(:merge_request_diff_commit,
-          merge_request_diff: other_merge_request.merge_request_diff,
-          sha: non_head_sha,
-          relative_order: 6
-        )
-
-        expect { pipeline2.opened_merge_requests_with_head_sha }.not_to exceed_query_limit(query_recorder)
-      end
+      it_behaves_like 'finding the opened merge requests with head sha'
     end
   end
 
   describe '#has_all_security_policies_reports?', feature_category: :security_policy_management do
     subject { pipeline.has_all_security_policies_reports? }
 
-    let(:pipeline) { build(:ci_empty_pipeline, status: :created, project: project) }
+    let(:pipeline) { build(:ci_pipeline, status: :created, project: project) }
 
     before do
-      allow(pipeline).to receive(:can_store_security_reports?).and_return(can_store_security_reports)
-      allow(pipeline).to receive(:can_ingest_sbom_reports?).and_return(can_ingest_sbom_reports)
+      allow(pipeline).to receive_messages(can_store_security_reports?: can_store_security_reports, can_ingest_sbom_reports?: can_ingest_sbom_reports)
     end
 
     where(:can_store_security_reports, :can_ingest_sbom_reports, :result) do
@@ -1140,7 +1575,7 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
 
     let_it_be(:child_pipeline) { create(:ci_pipeline, project: project, source: :parent_pipeline) }
 
-    before do
+    before_all do
       create_source_pipeline(pipeline, child_pipeline)
     end
 
@@ -1156,29 +1591,6 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
 
     context 'when a child_pipeline does not have security_findings' do
       it { is_expected.to be_falsey }
-    end
-  end
-
-  describe '#triggered_for_ondemand_dast_scan?' do
-    let(:pipeline_params) { { source: :ondemand_dast_scan, config_source: :parameter_source } }
-    let(:pipeline) { build(:ci_pipeline, pipeline_params) }
-
-    subject { pipeline.triggered_for_ondemand_dast_scan? }
-
-    context 'when the feature flag is enabled' do
-      it { is_expected.to be_truthy }
-
-      context 'when the pipeline only has the correct source' do
-        let(:pipeline_params) { { source: :ondemand_dast_scan } }
-
-        it { is_expected.to be_falsey }
-      end
-
-      context 'when the pipeline only has the correct config_source' do
-        let(:pipeline_params) { { config_source: :parameter_source } }
-
-        it { is_expected.to be_falsey }
-      end
     end
   end
 
@@ -1517,64 +1929,254 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
   end
 
   describe '#all_security_jobs_complete?' do
-    let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project) }
+    let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
 
-    subject { pipeline.all_security_jobs_complete? }
+    subject(:all_security_jobs_complete) { pipeline.all_security_jobs_complete? }
 
-    context 'when all non-manual security jobs are complete and manual jobs exist' do
+    def create_child_pipeline_build(*traits)
+      child_pipeline = create(:ci_pipeline, project: project)
+
+      create_source_pipeline(pipeline, child_pipeline)
+
+      create(:ee_ci_build, *traits, pipeline: child_pipeline, project: project)
+    end
+
+    context 'when the pipeline has no builds' do
+      it { is_expected.to be(true) }
+    end
+
+    context 'when all security jobs are finished' do
       before do
-        create(:ee_ci_build, :sast, :success, pipeline: pipeline, project: project)
-        create(:ee_ci_build, :dast, :manual, pipeline: pipeline, project: project)
+        create(:ee_ci_build, :success, :sast, pipeline: pipeline, project: project)
+        create(:ee_ci_build, :failed, :dependency_scanning, pipeline: pipeline, project: project)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when a security job is still running' do
+      before do
+        create(:ee_ci_build, :success, :sast, pipeline: pipeline, project: project)
+        create(:ee_ci_build, :running, :dependency_scanning, pipeline: pipeline, project: project)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when a security job has not started yet' do
+      before do
+        create(:ee_ci_build, :created, :sast, pipeline: pipeline, project: project)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when only non-security jobs are still running' do
+      before do
+        create(:ee_ci_build, :success, :sast, pipeline: pipeline, project: project)
+        create(:ci_build, :running, pipeline: pipeline, project: project)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when a manual security job is waiting' do
+      before do
+        create(:ee_ci_build, :manual, :sast, pipeline: pipeline, project: project)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when a retried security job is still running' do
+      before do
+        create(:ee_ci_build, :running, :sast, :retried, pipeline: pipeline, project: project)
+        create(:ee_ci_build, :success, :sast, pipeline: pipeline, project: project)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when a security job in a child pipeline is still running' do
+      before do
+        create(:ee_ci_build, :success, :sast, pipeline: pipeline, project: project)
+        create_child_pipeline_build(:running, :sast)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when all security jobs in child pipelines are finished' do
+      before do
+        create_child_pipeline_build(:success, :sast)
+        create_child_pipeline_build(:running)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    it 'does not load job definitions of finished builds' do
+      create(:ee_ci_build, :success, :sast, pipeline: pipeline, project: project)
+
+      control = ActiveRecord::QueryRecorder.new { pipeline.reload.all_security_jobs_complete? }
+
+      create_list(:ee_ci_build, 3, :success, :sast, pipeline: pipeline, project: project)
+
+      expect { pipeline.reload.all_security_jobs_complete? }.not_to exceed_query_limit(control)
+    end
+
+    it 'does not query the job definition of each unfinished build separately' do
+      create(:ee_ci_build, :success, :sast, pipeline: pipeline, project: project)
+      create(:ci_build, :running, pipeline: pipeline, project: project)
+
+      control = ActiveRecord::QueryRecorder.new { pipeline.reload.all_security_jobs_complete? }
+
+      create_list(:ci_build, 3, :running, pipeline: pipeline, project: project)
+
+      expect { pipeline.reload.all_security_jobs_complete? }.not_to exceed_query_limit(control)
+    end
+  end
+
+  describe '#security_reports_ready_for_ingestion?' do
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+    let(:sast_build) do
+      create(:ee_ci_build, :success, :sast, pipeline: pipeline, project: project)
+    end
+
+    subject(:ready_for_ingestion) do
+      pipeline.security_reports_ready_for_ingestion?
+    end
+
+    before do
+      sast_build&.security_scans&.update_all(status: :succeeded)
+    end
+
+    def create_child_pipeline_build(status:, trait: nil, **extra_attributes)
+      child_pipeline = create(:ci_pipeline, project: project)
+
+      create_source_pipeline(pipeline, child_pipeline)
+
+      traits = [:ee_ci_build, status]
+      traits << trait if trait.present?
+
+      create(
+        *traits,
+        pipeline: child_pipeline,
+        project: project,
+        **extra_attributes
+      )
+    end
+
+    context 'when all report-producing jobs are complete' do
+      before do
+        sast_build
+
+        create(:ee_ci_build, :success, :cyclonedx, pipeline: pipeline, project: project)
       end
 
       it { is_expected.to be_truthy }
     end
 
-    context 'when non-manual security jobs are incomplete' do
+    context 'when a report-producing build is still running' do
       before do
-        create(:ee_ci_build, :sast, :running, pipeline: pipeline, project: project)
-        create(:ee_ci_build, :dast, :manual, pipeline: pipeline, project: project)
+        create(:ee_ci_build, :running, :sast, pipeline: pipeline, project: project)
       end
 
       it { is_expected.to be_falsey }
     end
 
-    context 'when all non-manual security jobs are complete and no manual jobs exist' do
+    context 'when non-report jobs are still running' do
       before do
-        create(:ee_ci_build, :sast, :success, pipeline: pipeline, project: project)
-        create(:ee_ci_build, :dast, :success, pipeline: pipeline, project: project)
+        sast_build
+
+        create(:ci_build, :running, pipeline: pipeline, project: project)
       end
 
       it { is_expected.to be_truthy }
     end
 
-    context 'when manual blocking jobs exist but non-manual jobs are complete' do
+    context 'when a security-configured job never started' do
       before do
-        create(:ee_ci_build, :sast, :success, pipeline: pipeline, project: project)
-        create(:ee_ci_build, :dast, :manual, :actionable, pipeline: pipeline, project: project)
+        sast_build
+
+        create(:ee_ci_build, :created, :sast, pipeline: pipeline, project: project)
       end
 
-      it { is_expected.to be_truthy }
+      it 'does not block ingestion readiness' do
+        expect(ready_for_ingestion).to be_truthy
+      end
     end
 
-    context 'when child pipeline has incomplete security jobs' do
+    context 'when there are zero security jobs' do
+      let(:sast_build) { nil }
+
+      it 'is ready for ingestion' do
+        expect(ready_for_ingestion).to be_truthy
+      end
+    end
+
+    context 'when a report-producing build is incomplete in a child pipeline' do
       before do
-        create(:ee_ci_build, :sast, :success, pipeline: pipeline, project: project)
-        child_pipeline = create(:ci_empty_pipeline, child_of: pipeline, project: project)
-        create(:ee_ci_build, :dast, :running, pipeline: child_pipeline, project: project)
+        sast_build
+
+        create_child_pipeline_build(
+          status: :running,
+          options: {
+            artifacts: {
+              reports: {
+                cyclonedx: ['gl-sbom.cdx.json']
+              }
+            }
+          }
+        )
       end
 
       it { is_expected.to be_falsey }
     end
 
-    context 'when all security jobs in parent and child pipelines are complete' do
+    context 'when all report-producing builds are complete across the hierarchy' do
       before do
-        create(:ee_ci_build, :sast, :success, pipeline: pipeline, project: project)
-        child_pipeline = create(:ci_empty_pipeline, child_of: pipeline, project: project)
-        create(:ee_ci_build, :dast, :success, pipeline: child_pipeline, project: project)
+        sast_build
+
+        create_child_pipeline_build(status: :success, trait: :cyclonedx)
       end
 
       it { is_expected.to be_truthy }
+    end
+
+    context 'when scans are still processing' do
+      before do
+        sast_build.security_scans.update_all(status: :preparing)
+      end
+
+      it { is_expected.to be_falsey }
+    end
+
+    context 'when a scan is still processing in a child pipeline' do
+      let(:sast_build) { nil }
+
+      before do
+        child_build = create_child_pipeline_build(status: :success, trait: :sast)
+        child_build.security_scans.update_all(status: :preparing)
+      end
+
+      it { is_expected.to be_falsey }
+    end
+
+    context 'when scans finished processing' do
+      it { is_expected.to be_truthy }
+    end
+
+    context 'when scan types are provided' do
+      subject(:ready_for_ingestion) do
+        pipeline.security_reports_ready_for_ingestion?([:sast])
+      end
+
+      before do
+        sast_build.security_scans.update_all(status: :preparing)
+      end
+
+      it { is_expected.to be_falsey }
     end
   end
 
@@ -1592,16 +2194,92 @@ RSpec.describe Ci::Pipeline, feature_category: :continuous_integration do
   end
 
   describe "#merge_requests_as_base_pipeline" do
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be_with_reload(:merge_request) { create(:merge_request, :with_head_pipeline, source_project: project) }
     let_it_be(:base_pipeline) { create(:ee_ci_pipeline, :success, project: project, ref: merge_request.target_branch, sha: merge_request.diff_base_sha) }
-    let_it_be(:head_pipeline) { create(:ee_ci_pipeline, :success, project: project, ref: merge_request.source_branch) }
 
-    it "returns merge requests whose `diff_base_sha` matches the pipeline's SHA" do
-      expect(base_pipeline.merge_requests_as_base_pipeline).to eq([merge_request])
+    context 'when feature flag merge_requests_as_base_pipeline_without_cross_join is enabled' do
+      before do
+        stub_feature_flags(merge_requests_as_base_pipeline_without_cross_join: true)
+      end
+
+      it "returns merge requests whose `diff_base_sha` matches the pipeline's SHA" do
+        expect(base_pipeline.merge_requests_as_base_pipeline).to eq([merge_request])
+      end
+
+      it "doesn't return merge requests whose `diff_base_sha` doesn't match the pipeline's SHA" do
+        expect(merge_request.head_pipeline.merge_requests_as_base_pipeline).to be_empty
+      end
+
+      it 'returns only the opened merge requests whose latest diff is based on the SHA', :aggregate_failures do
+        other_base = create(:merge_request, source_project: project, source_branch: 'feature_conflict', target_branch: 'markdown')
+        other_base.update!(head_pipeline_id: merge_request.head_pipeline_id)
+        closed = create(:merge_request, :closed, source_project: project, source_branch: 'improve/awesome', target_branch: merge_request.target_branch)
+        closed.update!(head_pipeline_id: merge_request.head_pipeline_id)
+
+        expect(closed.diff_base_sha).to eq(base_pipeline.sha)
+        expect(base_pipeline.merge_requests_as_base_pipeline).to contain_exactly(merge_request)
+      end
+
+      it 'does not reference merge_requests in the diff-table statements', :aggregate_failures do
+        recorder = ActiveRecord::QueryRecorder.new { base_pipeline.merge_requests_as_base_pipeline.to_a }
+
+        diff_table_statements = recorder.log.grep(/"merge_request_diffs"/)
+
+        expect(diff_table_statements).not_to be_empty
+        expect(diff_table_statements.grep(/"merge_requests"/)).to be_empty
+      end
+
+      context 'when the candidate diff ids span more than one slice' do
+        before do
+          # The method reads the constant lexically from EE::Ci::Pipeline, not Ci::Pipeline.
+          stub_const('EE::Ci::Pipeline::DIFF_LOOKUP_SLICE_SIZE', 1)
+        end
+
+        it 'returns the matching merge requests from every slice', :aggregate_failures do
+          second = create(:merge_request, source_project: project, source_branch: 'improve/awesome', target_branch: merge_request.target_branch)
+          second.update!(head_pipeline_id: merge_request.head_pipeline_id)
+
+          merge_requests = nil
+          recorder = ActiveRecord::QueryRecorder.new { merge_requests = base_pipeline.merge_requests_as_base_pipeline.to_a }
+
+          expect(merge_requests).to contain_exactly(merge_request, second)
+          expect(recorder.log.grep(/"merge_request_diffs"/).size).to eq(2)
+        end
+      end
+
+      context 'when the merge request has no head pipeline' do
+        before do
+          merge_request.update!(head_pipeline_id: nil)
+        end
+
+        it 'returns no merge requests without reading merge_request_diffs', :aggregate_failures do
+          merge_requests = nil
+          recorder = ActiveRecord::QueryRecorder.new { merge_requests = base_pipeline.merge_requests_as_base_pipeline.to_a }
+
+          expect(merge_requests).to be_empty
+          expect(recorder.log.grep(/"merge_request_diffs"/)).to be_empty
+        end
+      end
     end
 
-    it "doesn't return merge requests whose `diff_base_sha` doesn't match the pipeline's SHA" do
-      expect(head_pipeline.merge_requests_as_base_pipeline).to be_empty
+    context 'when feature flag merge_requests_as_base_pipeline_without_cross_join is disabled' do
+      before do
+        stub_feature_flags(merge_requests_as_base_pipeline_without_cross_join: false)
+      end
+
+      it "returns merge requests whose `diff_base_sha` matches the pipeline's SHA" do
+        expect(base_pipeline.merge_requests_as_base_pipeline).to eq([merge_request])
+      end
+
+      it "doesn't return merge requests whose `diff_base_sha` doesn't match the pipeline's SHA" do
+        expect(merge_request.head_pipeline.merge_requests_as_base_pipeline).to be_empty
+      end
+
+      it "doesn't return merge requests without a head pipeline" do
+        merge_request.update!(head_pipeline_id: nil)
+
+        expect(base_pipeline.merge_requests_as_base_pipeline).to be_empty
+      end
     end
   end
 end

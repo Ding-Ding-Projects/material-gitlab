@@ -1,3 +1,4 @@
+# @feature_category: dependency_management
 query getProjectDependencies(
   $fullPath: ID!
   $first: Int
@@ -66,9 +67,9 @@ query getProjectDependencies(
           }
         }
         vulnerabilityCount
-        malware @gl_introduced(version: "19.1.0")
+        malware
         hasDependencyPaths
-        trackedRefsCount @gl_introduced(version: "19.2.0")
+        trackedRefsCount
       }
     }
   }

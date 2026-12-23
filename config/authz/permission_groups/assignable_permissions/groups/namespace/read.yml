@@ -2,8 +2,9 @@
 name: read_namespace
 description: Grants the ability to read namespaces.
 boundaries:
-  - user
+  - group
   - project
+  - user
 available_for:
   - granular_access_token
 permissions:

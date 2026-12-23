@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe NamespaceStatistics, type: :model, feature_category: :consumables_cost_management do
+RSpec.describe NamespaceStatistics, feature_category: :consumables_cost_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
 
@@ -136,7 +136,7 @@ RSpec.describe NamespaceStatistics, type: :model, feature_category: :consumables
     context 'when storage_size is not updated' do
       it 'does not enqueue the job to update root storage statistics' do
         expect(statistics).not_to receive(:update_root_storage_statistics)
-        expect(Namespaces::ScheduleAggregationWorker).not_to receive(:perform_async)
+        expect(Namespaces::ScheduleAggregationWorker).not_to receive(:schedule_for)
 
         statistics.save!
       end
@@ -152,7 +152,7 @@ RSpec.describe NamespaceStatistics, type: :model, feature_category: :consumables
 
       it 'enqueues the job to update root storage statistics' do
         expect(statistics).to receive(:update_root_storage_statistics).and_call_original
-        expect(Namespaces::ScheduleAggregationWorker).to receive(:perform_async).with(group.id)
+        expect(Namespaces::ScheduleAggregationWorker).to receive(:schedule_for).with(group)
 
         statistics.save!
       end
@@ -162,7 +162,7 @@ RSpec.describe NamespaceStatistics, type: :model, feature_category: :consumables
 
         it 'does not enqueue the job to update root storage statistics' do
           expect(statistics).to receive(:update_root_storage_statistics).and_call_original
-          expect(Namespaces::ScheduleAggregationWorker).not_to receive(:perform_async)
+          expect(Namespaces::ScheduleAggregationWorker).not_to receive(:schedule_for)
 
           statistics.save!
         end
@@ -179,7 +179,7 @@ RSpec.describe NamespaceStatistics, type: :model, feature_category: :consumables
         end
 
         expect(statistics).not_to receive(:update_root_storage_statistics)
-        expect(Namespaces::ScheduleAggregationWorker).not_to receive(:perform_async)
+        expect(Namespaces::ScheduleAggregationWorker).not_to receive(:schedule_for)
 
         statistics.save!
       end
@@ -192,7 +192,7 @@ RSpec.describe NamespaceStatistics, type: :model, feature_category: :consumables
 
     it 'enqueues the job to update root storage statistics' do
       expect(statistics).to receive(:update_root_storage_statistics).and_call_original
-      expect(Namespaces::ScheduleAggregationWorker).to receive(:perform_async).with(group.id)
+      expect(Namespaces::ScheduleAggregationWorker).to receive(:schedule_for).with(group)
 
       statistics.destroy!
     end
@@ -202,7 +202,7 @@ RSpec.describe NamespaceStatistics, type: :model, feature_category: :consumables
 
       it 'does not enqueue the job to update root storage statistics' do
         expect(statistics).to receive(:update_root_storage_statistics).and_call_original
-        expect(Namespaces::ScheduleAggregationWorker).not_to receive(:perform_async)
+        expect(Namespaces::ScheduleAggregationWorker).not_to receive(:schedule_for)
 
         statistics.destroy!
       end

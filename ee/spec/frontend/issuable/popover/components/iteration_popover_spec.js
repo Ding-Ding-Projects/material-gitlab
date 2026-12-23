@@ -7,7 +7,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { useFakeDate } from 'helpers/fake_date';
 
-import iterationQuery from '~/issuable/popover/queries/iteration.query.graphql';
+import iterationQuery from 'ee/issuable/popover/queries/iteration.query.graphql';
 import IterationPopover from 'ee_component/issuable/popover/components/iteration_popover.vue';
 import TimeboxStatusBadge from 'ee_component/iterations/components/timebox_status_badge.vue';
 
@@ -21,7 +21,8 @@ describe('Iteration Popover', () => {
         startDate: '2025-07-29',
         dueDate: '2025-08-30',
         state: 'current',
-        webUrl: 'https://gdk.test:3000/gitlab/test/-/iterations/1',
+        webUrl: 'https://gdk.test:3000/groups/gitlab-org/-/iterations/1',
+        webPath: '/groups/gitlab-org/-/iterations/1',
         iterationCadence: {
           id: 'gid://gitlab/Iterations::Cadence/1',
           title: 'Ab repellat fugit sunt optio temporibus eius id.',
@@ -126,9 +127,7 @@ describe('Iteration Popover', () => {
 
     it('shows timeframe as a link', () => {
       expect(findIterationTimeframe().exists()).toBe(true);
-      expect(findIterationTimeframe().attributes('href')).toBe(
-        'https://gdk.test:3000/gitlab/test/-/iterations/1',
-      );
+      expect(findIterationTimeframe().attributes('href')).toBe('/groups/gitlab-org/-/iterations/1');
     });
 
     it.each`
@@ -158,28 +157,32 @@ describe('Iteration Popover', () => {
       },
     );
 
-    it.each`
+    describe.each`
       startDate       | dueDate         | expectedText
       ${'2024-04-01'} | ${'2024-04-30'} | ${'Apr 1 – 30, 2024'}
       ${'2025-07-29'} | ${'2025-08-30'} | ${'Jul 29 – Aug 30, 2025'}
     `(
-      'shows timeframe text when startDate is $startDate and dueDate is $dueDate',
-      async ({ startDate, dueDate, expectedText }) => {
-        mountComponent({
-          queryResponse: jest.fn().mockResolvedValue({
-            data: {
-              iteration: {
-                ...mockIteration,
-                startDate,
-                dueDate,
+      'when startDate is $startDate and dueDate is $dueDate',
+      ({ startDate, dueDate, expectedText }) => {
+        beforeEach(async () => {
+          mountComponent({
+            queryResponse: jest.fn().mockResolvedValue({
+              data: {
+                iteration: {
+                  ...mockIteration,
+                  startDate,
+                  dueDate,
+                },
               },
-            },
-          }),
+            }),
+          });
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findIterationTimeframe().text()).toBe(expectedText);
+        it('shows timeframe text', () => {
+          expect(findIterationTimeframe().text()).toBe(expectedText);
+        });
       },
     );
 
@@ -193,25 +196,29 @@ describe('Iteration Popover', () => {
       expect(progressEl.find('span').text()).toBe('50% complete');
     });
 
-    it.each`
-      description                                                                 | report                                                        | shouldShowProgress
-      ${'shows progress when report stats with total and complete are available'} | ${{ stats: { total: { count: 0 }, complete: { count: 0 } } }} | ${true}
-      ${'does not show progress when report stats are not available'}             | ${null}                                                       | ${false}
-    `('$description', async ({ report, shouldShowProgress }) => {
-      mountComponent({
-        queryResponse: jest.fn().mockResolvedValue({
-          data: {
-            iteration: {
-              ...mockIteration,
-              report,
+    describe.each`
+      condition                                               | report                                                        | shouldShowProgress
+      ${'report stats with total and complete are available'} | ${{ stats: { total: { count: 0 }, complete: { count: 0 } } }} | ${true}
+      ${'report stats are not available'}                     | ${null}                                                       | ${false}
+    `('when $condition', ({ report, shouldShowProgress }) => {
+      beforeEach(async () => {
+        mountComponent({
+          queryResponse: jest.fn().mockResolvedValue({
+            data: {
+              iteration: {
+                ...mockIteration,
+                report,
+              },
             },
-          },
-        }),
+          }),
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findIterationProgress().exists()).toBe(shouldShowProgress);
+      it(`${shouldShowProgress ? 'shows' : 'does not show'} progress`, () => {
+        expect(findIterationProgress().exists()).toBe(shouldShowProgress);
+      });
     });
 
     it('shows iteration group path', () => {

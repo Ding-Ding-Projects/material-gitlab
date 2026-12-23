@@ -41,8 +41,9 @@ RSpec.describe SupplyChain, feature_category: :artifact_security do
 
         context 'with private project' do
           let(:project) { create_default(:project, :private, :repository, group: group) }
+          let(:build_stage) { create(:ci_stage, name: "build", project: project) }
           let(:build) do
-            create(:ci_build, project: project)
+            create(:ci_build, project: project, pipeline: build_stage.pipeline, ci_stage: build_stage)
           end
 
           it { is_expected.to be_falsy }
@@ -58,8 +59,7 @@ RSpec.describe SupplyChain, feature_category: :artifact_security do
 
         context "without stage name 'build'" do
           let(:build) do
-            create(:ci_build, :slsa_artifacts, :finished, runner_manager: runner_manager, pipeline: pipeline,
-              stage: "test")
+            create(:ci_build, :slsa_artifacts, :finished, runner_manager: runner_manager, pipeline: pipeline)
           end
 
           it { is_expected.to be_falsy }
@@ -96,13 +96,49 @@ RSpec.describe SupplyChain, feature_category: :artifact_security do
 
         context 'with private project' do
           let(:project) { create_default(:project, :private, :repository, group: group) }
+          let(:build_stage) { create(:ci_stage, name: "build", project: project) }
           let(:build) do
-            create(:ci_build, project: project, stage: "build")
+            create(:ci_build, project: project, pipeline: build_stage.pipeline, ci_stage: build_stage)
           end
 
           it { is_expected.to be_truthy }
         end
       end
+    end
+  end
+
+  describe '.attest_method_allowed?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:allowed) { described_class.attest_method_allowed?(build) }
+
+    let(:project) { build_stubbed(:project, visibility) }
+    let(:build) { build_stubbed(:ci_build, project: project) }
+    let(:sigstore) { [{ key: 'ATTEST_METHOD', value: 'SIGSTORE', public: true }] }
+    let(:local_ca) { [{ key: 'ATTEST_METHOD', value: 'LOCAL_CA', public: true }] }
+    let(:unset) { [] }
+
+    before do
+      allow(Gitlab).to receive(:com?).and_return(gitlab_com)
+      allow(build).to receive(:yaml_variables).and_return(yaml_variables)
+    end
+
+    where(:visibility, :yaml_variables, :gitlab_com, :expected) do
+      :public   | ref(:sigstore) | true  | true
+      :public   | ref(:local_ca) | false | true
+      :public   | ref(:unset)    | true  | true
+      :public   | ref(:unset)    | false | true
+      :internal | ref(:sigstore) | false | false
+      :internal | ref(:local_ca) | false | true
+      :internal | ref(:unset)    | false | true
+      :private  | ref(:sigstore) | true  | false
+      :private  | ref(:local_ca) | true  | true
+      :private  | ref(:unset)    | true  | true
+      :private  | ref(:unset)    | false | true
+    end
+
+    with_them do
+      it { is_expected.to be(expected) }
     end
   end
 
@@ -157,8 +193,9 @@ RSpec.describe SupplyChain, feature_category: :artifact_security do
 
         context "with a private build" do
           let(:project) { create_default(:project, :private, :repository, group: group) }
+          let(:build_stage) { create(:ci_stage, name: "build", project: project) }
           let(:build) do
-            create(:ci_build, project: project, stage: "build")
+            create(:ci_build, project: project, pipeline: build_stage.pipeline, ci_stage: build_stage)
           end
 
           it { is_expected.to eq("LOCAL_CA") }
@@ -184,8 +221,9 @@ RSpec.describe SupplyChain, feature_category: :artifact_security do
         ]
       end
 
+      let(:build_stage) { create(:ci_stage, name: "build") }
       let(:build) do
-        create(:ci_build, :slsa_artifacts, :finished, stage: "build")
+        create(:ci_build, :slsa_artifacts, :finished, pipeline: build_stage.pipeline, ci_stage: build_stage)
       end
 
       before do
@@ -274,8 +312,9 @@ RSpec.describe SupplyChain, feature_category: :artifact_security do
         ]
       end
 
+      let(:build_stage) { create(:ci_stage, name: "build") }
       let(:build) do
-        create(:ci_build, :slsa_artifacts, :finished, stage: "build")
+        create(:ci_build, :slsa_artifacts, :finished, pipeline: build_stage.pipeline, ci_stage: build_stage)
       end
 
       before do
@@ -286,8 +325,9 @@ RSpec.describe SupplyChain, feature_category: :artifact_security do
     end
 
     context 'without the required variables' do
+      let(:build_stage) { create(:ci_stage, name: "build", project: project) }
       let(:build) do
-        create(:ci_build, :finished, project: project, stage: "build")
+        create(:ci_build, :finished, project: project, pipeline: build_stage.pipeline, ci_stage: build_stage)
       end
 
       before do

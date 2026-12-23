@@ -1,0 +1,18 @@
+# @feature_category: code_review_workflow
+# Used only by mr_widget_pipeline_legacy.vue. Remove it with the mr_widget_pipeline_graphql
+# flag: https://gitlab.com/gitlab-org/gitlab/-/work_items/647485
+
+query mergeRequestEventTypeQuery($projectPath: ID!, $iid: String!) {
+  project(fullPath: $projectPath) {
+    id
+    mergeRequest(iid: $iid) {
+      id
+      pipelines(first: 1) {
+        nodes {
+          id
+          mergeRequestEventType
+        }
+      }
+    }
+  }
+}

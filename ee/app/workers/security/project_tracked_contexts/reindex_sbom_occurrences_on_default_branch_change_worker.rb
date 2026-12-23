@@ -19,6 +19,12 @@ module Security
 
       feature_category :dependency_management
 
+      # Called from the subscription's `if:` lambda before the job is queued, so the
+      # defer_on_database_health_signal above does not apply to this query.
+      def self.dispatch?(event)
+        ::Sbom::OccurrenceRef.by_project(event.data[:container_id]).exists?
+      end
+
       def handle_event(event)
         project = Project.find_by_id(event.data[:container_id])
         return unless project

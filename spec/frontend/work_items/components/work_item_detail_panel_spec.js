@@ -7,6 +7,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { stubComponent } from 'helpers/stub_component';
 import { resetHTMLFixture, setHTMLFixture } from 'helpers/fixtures';
+import setWindowLocation from 'helpers/set_window_location_helper';
 
 import { TYPE_EPIC, TYPE_ISSUE } from '~/issues/constants';
 import {
@@ -15,12 +16,14 @@ import {
 } from '~/work_items/constants';
 import WorkItemDetailPanel from '~/work_items/components/work_item_detail_panel.vue';
 import WorkItemDetail from '~/work_items/components/work_item_detail.vue';
+import DynamicPanel from '~/vue_shared/components/dynamic_panel.vue';
 import deleteWorkItemMutation from '~/work_items/graphql/delete_work_item.mutation.graphql';
 import workspacePermissionsQuery from '~/work_items/graphql/workspace_permissions.query.graphql';
 import workItemMetadataQuery from 'ee_else_ce/work_items/graphql/work_item_metadata.query.graphql';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import { visitUrl, updateHistory, setUrlParams, removeParams } from '~/lib/utils/url_utility';
 import { makeDetailPanelUrlParam } from '~/work_items/utils';
+import * as pendingRequests from '~/lib/graphql_pending_requests';
 import {
   mockProjectPermissionsQueryResponse,
   workItemMetadataProviderResponse,
@@ -51,7 +54,7 @@ describe('WorkItemDetailPanel', () => {
 
   const findGlDrawer = () => wrapper.findComponent(GlDrawer);
   const findWorkItem = () => wrapper.findComponent(WorkItemDetail);
-  const findLinkButton = () => wrapper.findComponentByTestId('work-item-detail-panel-link-button');
+  const findDynamicPanel = () => wrapper.findComponent(DynamicPanel);
   const findReferenceLink = () => wrapper.findComponent(GlLink);
 
   const createComponent = ({
@@ -61,9 +64,11 @@ describe('WorkItemDetailPanel', () => {
     issuableType = TYPE_ISSUE,
     isGroup = true,
     mountFn = shallowMountExtended,
+    route = undefined,
     stubs = {
       WorkItemDetail,
       MountingPortal: { template: '<div data-testid="mounting-portal"><slot /></div>' },
+      DynamicPanel,
     },
   } = {}) => {
     wrapper = mountFn(WorkItemDetailPanel, {
@@ -85,11 +90,13 @@ describe('WorkItemDetailPanel', () => {
         hasSubepicsFeature: false,
         hasLinkedItemsEpicsFeature: true,
         isGroup,
+        workItemTypesConfiguration: [],
       },
       mocks: {
         $router: {
           push: mockRouterPush,
         },
+        $route: route,
       },
       stubs,
       apolloProvider: createMockApollo([
@@ -100,30 +107,34 @@ describe('WorkItemDetailPanel', () => {
     });
   };
 
-  it.skip('focus on first item when drawer loads the active item', async () => {
-    createComponent({
-      mountFn: mountExtended,
-      stubs: {
-        GlDrawer: stubComponent(GlDrawer, {
-          template: `
+  describe('when drawer loads the active item', () => {
+    beforeEach(async () => {
+      createComponent({
+        mountFn: mountExtended,
+        stubs: {
+          GlDrawer: stubComponent(GlDrawer, {
+            template: `
         <div>
           <slot name="title"></slot>
           <slot></slot>
         </div>`,
-        }),
-        WorkItemDetail: stubComponent(WorkItemDetail, {
-          template: `
+          }),
+          WorkItemDetail: stubComponent(WorkItemDetail, {
+            template: `
           <div>
             <slot></slot>
             <a ref="referenceLink" class="reference-link" href="test">gitlab#1</a>
           </div>`,
-        }),
-        WorkItemMetadataProvider: true,
-      },
+          }),
+          WorkItemMetadataProvider: true,
+        },
+      });
+      await nextTick();
     });
-    await nextTick();
 
-    expect(document.activeElement).toBe(findReferenceLink().element);
+    it.skip('focuses on first item', () => {
+      expect(document.activeElement).toBe(findReferenceLink().element);
+    });
   });
 
   it('displays correct URL and text in link', () => {
@@ -134,12 +145,10 @@ describe('WorkItemDetailPanel', () => {
     expect(link.text()).toBe('gitlab#1');
   });
 
-  it('displays the correct URL in the full page button', () => {
+  it('passes the correct URL to the panel maximize button', () => {
     createComponent();
 
-    expect(wrapper.findByTestId('work-item-detail-panel-link-button').attributes('href')).toBe(
-      'test',
-    );
+    expect(findDynamicPanel().props('maximizeUrl')).toBe('test');
   });
 
   it('has a copy to clipboard button for the item URL', () => {
@@ -161,14 +170,18 @@ describe('WorkItemDetailPanel', () => {
       fullPath: 'gitlab-org/gitlab',
     };
 
-    it.each`
-      testId                                  | attr
-      ${'work-item-detail-panel-link-button'} | ${'href'}
-      ${'work-item-detail-panel-ref-link'}    | ${'href'}
-    `('renders `webPath` in the $testId $attr', ({ testId, attr }) => {
+    it('renders `webPath` in the reference link href', () => {
       createComponent({ activeItem: boardItem });
 
-      expect(wrapper.findByTestId(testId).attributes(attr)).toBe('/gitlab-org/gitlab/-/issues/1');
+      expect(wrapper.findByTestId('work-item-detail-panel-ref-link').attributes('href')).toBe(
+        '/gitlab-org/gitlab/-/issues/1',
+      );
+    });
+
+    it('passes `webPath` to the panel maximize button', () => {
+      createComponent({ activeItem: boardItem });
+
+      expect(findDynamicPanel().props('maximizeUrl')).toBe('/gitlab-org/gitlab/-/issues/1');
     });
 
     it('copies the absolute URL built from `webPath` to the clipboard', () => {
@@ -181,22 +194,88 @@ describe('WorkItemDetailPanel', () => {
       ).toBe('http://test.host/gitlab-org/gitlab/-/issues/1');
     });
 
-    it('navigates to `webPath` when opening in full page from a board', () => {
-      createComponent({ isBoard: true, activeItem: boardItem });
+    describe('when opening in full page from a board', () => {
+      beforeEach(() => {
+        createComponent({ isBoard: true, activeItem: boardItem });
+        findDynamicPanel().vm.$emit('maximize', new MouseEvent('click'));
+      });
 
-      findLinkButton().vm.$emit('click', new MouseEvent('click'));
+      it('navigates to `webPath`', () => {
+        expect(visitUrl).toHaveBeenCalledWith('/gitlab-org/gitlab/-/issues/1');
+      });
+    });
+  });
 
-      expect(visitUrl).toHaveBeenCalledWith('/gitlab-org/gitlab/-/issues/1');
+  describe('when navigating browser history', () => {
+    beforeEach(() => {
+      createComponent({ open: true });
+      updateHistory.mockClear();
+    });
+
+    afterEach(() => {
+      document.body.classList.remove('modal-open');
+      setWindowLocation('/');
+    });
+
+    it('closes without adding another history entry', () => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+
+      expect(wrapper.emitted('close')).toHaveLength(1);
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    describe('when history navigates to another panel', () => {
+      beforeEach(() => {
+        setWindowLocation('?show=another-panel');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+
+      it('keeps the drawer open', () => {
+        expect(wrapper.emitted('close')).toBeUndefined();
+        expect(updateHistory).not.toHaveBeenCalled();
+      });
+    });
+
+    it('restores another item without adding a history entry', async () => {
+      const activeItem = {
+        id: 'gid://gitlab/WorkItem/2',
+        iid: '2',
+        webUrl: '/gitlab-org/gitlab/-/work_items/2',
+        fullPath: 'gitlab-org/gitlab',
+      };
+      const showParam = makeDetailPanelUrlParam(activeItem, 'gitlab-org/gitlab');
+      setWindowLocation(`?show=${encodeURIComponent(showParam)}`);
+
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await wrapper.setProps({ activeItem });
+
+      expect(findWorkItem().props('workItemIid')).toBe('2');
+      expect(wrapper.emitted('close')).toBeUndefined();
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    describe('when a modal is open', () => {
+      beforeEach(() => {
+        document.body.classList.add('modal-open');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+
+      it('keeps the drawer open', () => {
+        expect(wrapper.emitted('close')).toBeUndefined();
+      });
     });
   });
 
   describe.skip('closing the drawer', () => {
-    it('emits `close` event when drawer is closed', () => {
-      createComponent({ open: true });
+    describe('when drawer is closed', () => {
+      beforeEach(() => {
+        createComponent({ open: true });
+        findGlDrawer().vm.$emit('close');
+      });
 
-      findGlDrawer().vm.$emit('close');
-
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('emits `close` event', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
 
     it('calls `upddateHistory`', () => {
@@ -230,31 +309,36 @@ describe('WorkItemDetailPanel', () => {
   describe('when deleting work item', () => {
     it('calls deleteWorkItemMutation', () => {
       createComponent({ open: true });
-      findWorkItem().vm.$emit('deleteWorkItem', { workItemId: '1' });
+      findWorkItem().vm.$emit('delete-work-item', { workItemId: '1' });
 
       expect(deleteWorkItemMutationHandler).toHaveBeenCalledWith({
         input: { id: '1' },
       });
     });
 
-    it('emits `work-item-deleted` event when on successful mutation', async () => {
-      createComponent({ open: true });
-      findWorkItem().vm.$emit('deleteWorkItem', { workItemId: '1' });
+    describe('when on successful mutation', () => {
+      beforeEach(async () => {
+        createComponent({ open: true });
+        findWorkItem().vm.$emit('delete-work-item', { workItemId: '1' });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(wrapper.emitted('work-item-deleted')).toHaveLength(1);
+      it('emits `work-item-deleted` event', () => {
+        expect(wrapper.emitted('work-item-deleted')).toHaveLength(1);
+      });
     });
 
-    it('does not emit `work-item-deleted` event when mutation failed', async () => {
-      deleteWorkItemMutationHandler.mockRejectedValue('Houston, we have a problem');
+    describe('when mutation failed', () => {
+      beforeEach(async () => {
+        deleteWorkItemMutationHandler.mockRejectedValue('Houston, we have a problem');
+        createComponent({ open: true });
+        findWorkItem().vm.$emit('delete-work-item', { workItemId: '1' });
+        await waitForPromises();
+      });
 
-      createComponent({ open: true });
-      findWorkItem().vm.$emit('deleteWorkItem', { workItemId: '1' });
-
-      await waitForPromises();
-
-      expect(wrapper.emitted('work-item-deleted')).toBeUndefined();
+      it('does not emit `work-item-deleted` event', () => {
+        expect(wrapper.emitted('work-item-deleted')).toBeUndefined();
+      });
     });
   });
 
@@ -291,81 +375,162 @@ describe('WorkItemDetailPanel', () => {
   });
 
   describe('when redirecting to full screen view', () => {
-    it('calls `visitUrl` when link is not a work item path', () => {
-      createComponent();
-      findLinkButton().vm.$emit('click', new MouseEvent('click'));
-
-      expect(visitUrl).toHaveBeenCalledWith('test');
-    });
-
-    it('calls `router.push` when link is a group level work item and we are at the group level', () => {
-      createComponent({
-        isGroup: true,
-        activeItem: {
-          iid: '1',
-          webUrl: '/groups/gitlab-org/gitlab/-/work_items/1',
-          fullPath: 'gitlab-org/gitlab',
-        },
+    describe('when link is not a work item path', () => {
+      beforeEach(() => {
+        createComponent();
+        findDynamicPanel().vm.$emit('maximize', new MouseEvent('click'));
       });
-      findLinkButton().vm.$emit('click', new MouseEvent('click'));
 
-      expect(visitUrl).not.toHaveBeenCalled();
-      expect(mockRouterPush).toHaveBeenCalledWith({
-        name: 'workItem',
-        params: { iid: '1', type: 'work_items' },
+      it('calls `visitUrl`', () => {
+        expect(visitUrl).toHaveBeenCalledWith('test');
       });
     });
 
-    it('calls `router.push` when link is a group level work item and we are at the project level', () => {
-      createComponent({
-        isGroup: false,
-        activeItem: {
-          iid: '1',
-          webUrl: '/groups/gitlab-org/gitlab/-/work_items/1',
-          fullPath: 'gitlab-org/gitlab',
-        },
-      });
-      findLinkButton().vm.$emit('click', new MouseEvent('click'));
-
-      expect(mockRouterPush).toHaveBeenCalledWith({
-        name: 'workItem',
-        params: { iid: '1', type: 'work_items' },
-      });
-    });
-
-    it('calls `router.push` when work item is in same project', () => {
-      createComponent({
-        isGroup: false,
-        activeItem: {
-          iid: '1',
-          webUrl: '/gitlab-org/gitlab/-/work_items/1',
-          fullPath: 'gitlab-org/gitlab',
-        },
+    describe('when link is a group level work item and we are at the group level', () => {
+      beforeEach(() => {
+        createComponent({
+          isGroup: true,
+          activeItem: {
+            iid: '1',
+            webUrl: '/groups/gitlab-org/gitlab/-/work_items/1',
+            fullPath: 'gitlab-org/gitlab',
+          },
+        });
+        findDynamicPanel().vm.$emit('maximize', new MouseEvent('click'));
       });
 
-      findLinkButton().vm.$emit('click', new MouseEvent('click'));
-
-      expect(visitUrl).not.toHaveBeenCalled();
-      expect(mockRouterPush).toHaveBeenCalledWith({
-        name: 'workItem',
-        params: { iid: '1', type: 'work_items' },
+      it('calls `router.push`', () => {
+        expect(visitUrl).not.toHaveBeenCalled();
+        expect(mockRouterPush).toHaveBeenCalledWith({
+          name: 'workItem',
+          params: { iid: '1', type: 'work_items' },
+        });
       });
     });
 
-    it('does not call `router.push` when work item is in different project', () => {
-      createComponent({
-        isGroup: false,
-        activeItem: {
-          iid: '1',
-          webUrl: '/gitlab-org/gitlab-other/-/work_items/1',
-          fullPath: 'gitlab-org/gitlab',
-        },
+    describe('when link is a group level work item and we are at the project level', () => {
+      beforeEach(() => {
+        createComponent({
+          isGroup: false,
+          activeItem: {
+            iid: '1',
+            webUrl: '/groups/gitlab-org/gitlab/-/work_items/1',
+            fullPath: 'gitlab-org/gitlab',
+          },
+        });
+        findDynamicPanel().vm.$emit('maximize', new MouseEvent('click'));
       });
 
-      findLinkButton().vm.$emit('click', new MouseEvent('click'));
+      it('calls `router.push`', () => {
+        expect(mockRouterPush).toHaveBeenCalledWith({
+          name: 'workItem',
+          params: { iid: '1', type: 'work_items' },
+        });
+      });
+    });
 
-      expect(visitUrl).toHaveBeenCalledWith('/gitlab-org/gitlab-other/-/work_items/1');
-      expect(mockRouterPush).not.toHaveBeenCalled();
+    describe('when work item is in same project', () => {
+      beforeEach(() => {
+        createComponent({
+          isGroup: false,
+          activeItem: {
+            iid: '1',
+            webUrl: '/gitlab-org/gitlab/-/work_items/1',
+            fullPath: 'gitlab-org/gitlab',
+          },
+        });
+        findDynamicPanel().vm.$emit('maximize', new MouseEvent('click'));
+      });
+
+      it('calls `router.push`', () => {
+        expect(visitUrl).not.toHaveBeenCalled();
+        expect(mockRouterPush).toHaveBeenCalledWith({
+          name: 'workItem',
+          params: { iid: '1', type: 'work_items' },
+        });
+      });
+    });
+
+    describe('when work item is in different project', () => {
+      beforeEach(() => {
+        createComponent({
+          isGroup: false,
+          activeItem: {
+            iid: '1',
+            webUrl: '/gitlab-org/gitlab-other/-/work_items/1',
+            fullPath: 'gitlab-org/gitlab',
+          },
+        });
+        findDynamicPanel().vm.$emit('maximize', new MouseEvent('click'));
+      });
+
+      it('does not call `router.push`', () => {
+        expect(visitUrl).toHaveBeenCalledWith('/gitlab-org/gitlab-other/-/work_items/1');
+        expect(mockRouterPush).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('when content in the panel opens the item page', () => {
+    const query = { show: 'workplan', workplan_state: 'edit' };
+    // Stands in for panel content, such as the workplan, that asks for the item page.
+    const stubs = {
+      WorkItemDetail: stubComponent(WorkItemDetail, {
+        inject: ['openDetailPanelItemPage'],
+        data: () => ({ query }),
+        template: '<button data-testid="open-item-page" @click="openDetailPanelItemPage(query)" />',
+      }),
+      MountingPortal: { template: '<div data-testid="mounting-portal"><slot /></div>' },
+      DynamicPanel,
+    };
+    const openItemPage = () => wrapper.findByTestId('open-item-page').trigger('click');
+    const sameProjectItem = {
+      iid: '1',
+      webUrl: '/gitlab-org/gitlab/-/work_items/1',
+      fullPath: 'gitlab-org/gitlab',
+    };
+    const workItemRoute = { name: 'workItem', matched: [{ name: 'workItem' }] };
+    const designRoute = { name: 'design', matched: [{ name: 'workItem' }, { name: 'design' }] };
+    const createWithItem = (activeItem, options = {}) =>
+      createComponent({ isGroup: false, activeItem, stubs, ...options });
+
+    describe.each`
+      description                                        | route
+      ${'when the drawer is on a list page'}             | ${undefined}
+      ${'when the drawer is on a work item page'}        | ${workItemRoute}
+      ${'when the drawer is on a design of a work item'} | ${designRoute}
+    `('$description', ({ route }) => {
+      beforeEach(async () => {
+        createWithItem(sameProjectItem, { route });
+        await openItemPage();
+      });
+
+      it('stays in the app and keeps the query', () => {
+        expect(visitUrl).not.toHaveBeenCalled();
+        expect(mockRouterPush).toHaveBeenCalledWith({
+          name: 'workItem',
+          params: { iid: '1', type: 'work_items' },
+          query,
+        });
+      });
+    });
+
+    describe.each`
+      description                              | activeItem                                                                                        | options
+      ${'when the item is in another project'} | ${{ iid: '1', webUrl: '/gitlab-org/gitlab-other/-/work_items/1', fullPath: 'gitlab-org/gitlab' }} | ${{}}
+      ${'when on a board'}                     | ${sameProjectItem}                                                                                | ${{ isBoard: true }}
+    `('$description', ({ activeItem, options }) => {
+      beforeEach(async () => {
+        createWithItem(activeItem, options);
+        await openItemPage();
+      });
+
+      it('loads the item page with the query', () => {
+        expect(mockRouterPush).not.toHaveBeenCalled();
+        expect(visitUrl).toHaveBeenCalledWith(
+          `${activeItem.webUrl}?show=workplan&workplan_state=edit`,
+        );
+      });
     });
   });
 
@@ -434,60 +599,64 @@ describe('WorkItemDetailPanel', () => {
       resetHTMLFixture();
     });
 
-    it('focuses on the link when drawer is closed', async () => {
-      createComponent({ attachTo: '#drawer-container', open: true });
+    describe('when drawer is closed', () => {
+      beforeEach(async () => {
+        createComponent({ attachTo: '#drawer-container', open: true });
+        findGlDrawer().vm.$emit('close');
+        await nextTick();
+      });
 
-      findGlDrawer().vm.$emit('close');
-
-      await nextTick();
-
-      expect(document.activeElement).toBe(document.getElementById('listItem-gitlab-org/gitlab/1'));
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('focuses on the link', () => {
+        expect(document.activeElement).toBe(
+          document.getElementById('listItem-gitlab-org/gitlab/1'),
+        );
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 
   describe('when drawer is opened from a board', () => {
-    let originalWindow;
-
     beforeEach(() => {
-      originalWindow = global.window;
-      delete global.window;
-
-      global.window = {
-        ...originalWindow,
-        pendingApolloRequests: 2,
-      };
+      jest.spyOn(pendingRequests, 'pendingNonDedupedOperations').mockReturnValue(2);
     });
 
-    afterEach(() => {
-      global.window = originalWindow;
+    describe('when clicking to close drawer', () => {
+      beforeEach(() => {
+        createComponent({ isBoard: true, open: true });
+
+        findGlDrawer().vm.$emit('close');
+      });
+
+      it.skip('does not close drawer immediately while `pendingApolloRequests` exist', () => {
+        // `close` wasn't called right away, it has a delay
+        expect(wrapper.emitted('close')).toBeUndefined();
+      });
     });
 
-    it.skip('does not close drawer immediately when `pendingApolloRequests` exist when clicking to close drawer', () => {
-      createComponent({ isBoard: true, open: true });
+    describe('when clicking outside', () => {
+      beforeEach(() => {
+        createComponent({ isBoard: true, open: true });
 
-      findGlDrawer().vm.$emit('close');
+        document.dispatchEvent(new MouseEvent('click'));
+      });
 
-      // `close` wasn't called right away, it has a delay
-      expect(wrapper.emitted('close')).toBeUndefined();
+      it('does not close drawer immediately while `pendingApolloRequests` exist', () => {
+        // `close` wasn't called right away, it has a delay
+        expect(wrapper.emitted('close')).toBeUndefined();
+      });
     });
 
-    it('does not close drawer immediately when `pendingApolloRequests` exist when clicking outside', () => {
-      createComponent({ isBoard: true, open: true });
+    describe('when `bypassPendingRequests` is true regardless of pending mutations', () => {
+      beforeEach(() => {
+        createComponent({ isBoard: true, open: true });
 
-      document.dispatchEvent(new MouseEvent('click'));
+        findGlDrawer().vm.$emit('close', false, true);
+      });
 
-      // `close` wasn't called right away, it has a delay
-      expect(wrapper.emitted('close')).toBeUndefined();
-    });
-
-    it.skip('closes drawer when `bypassPendingRequests` is true regardless of pending mutations', () => {
-      createComponent({ isBoard: true, open: true });
-
-      findGlDrawer().vm.$emit('close', false, true);
-
-      // `close` was force called after the timeout by setting `bypassPendingRequests` to true
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it.skip('closes drawer', () => {
+        // `close` was force called after the timeout by setting `bypassPendingRequests` to true
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 
@@ -500,11 +669,38 @@ describe('WorkItemDetailPanel', () => {
       expect(wrapper.findByTestId('mounting-portal').exists()).toBe(true);
     });
 
-    it('closes the drawer when Escape key is pressed', async () => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      await nextTick();
+    describe('when Escape key is pressed', () => {
+      beforeEach(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('closes the drawer', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
+    });
+
+    describe('when Escape is pressed inside a modal', () => {
+      let modal;
+
+      beforeEach(async () => {
+        const modalButton = document.createElement('button');
+        modal = document.createElement('div');
+        modal.classList.add('modal');
+        modal.appendChild(modalButton);
+        document.body.appendChild(modal);
+
+        modalButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await nextTick();
+      });
+
+      afterEach(() => {
+        modal.remove();
+      });
+
+      it('does not close the drawer', () => {
+        expect(wrapper.emitted('close')).toBeUndefined();
+      });
     });
   });
 });

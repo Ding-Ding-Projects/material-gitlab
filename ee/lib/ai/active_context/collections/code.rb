@@ -39,6 +39,18 @@ module Ai
           Queues::CodeBackfill
         end
 
+        def self.retry_queue
+          Queues::CodeRetry
+        end
+
+        def self.shard_count_queue_classes
+          [queue, retry_queue]
+        end
+
+        def self.queue_class_for(queue_name)
+          shard_count_queue_classes.find { |queue_class| queue_class.queue_name == queue_name }
+        end
+
         def self.reference_klass
           References::Code
         end

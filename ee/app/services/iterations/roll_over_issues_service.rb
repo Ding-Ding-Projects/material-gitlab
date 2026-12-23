@@ -72,7 +72,7 @@ module Iterations
     def can_roll_over_issues?
       user && to_iteration && from_iteration &&
         !to_iteration.closed? && to_iteration.due_date > rolled_over_at.to_date &&
-        (user.automation_bot? || user.can?(:rollover_issues, to_iteration))
+        (user.automation_bot? || Ability.allowed?(user, :rollover_issues, to_iteration))
     end
 
     def rolled_over_at

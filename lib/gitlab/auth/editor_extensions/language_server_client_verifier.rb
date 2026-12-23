@@ -33,10 +33,13 @@ module Gitlab
         end
 
         def enforce_language_server_version?
-          return false unless Gitlab::CurrentSettings.gitlab_dedicated_instance? ||
-            Feature.enabled?(:enforce_language_server_version, current_user)
+          return false unless dedicated? || Feature.enabled?(:enforce_language_server_version, current_user)
 
           Gitlab::CurrentSettings.enable_language_server_restrictions
+        end
+
+        def dedicated?
+          false
         end
 
         def minimum_version
@@ -46,3 +49,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::Auth::EditorExtensions::LanguageServerClientVerifier.prepend_mod

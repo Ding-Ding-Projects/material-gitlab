@@ -6,13 +6,10 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
   let_it_be_with_reload(:project) { create(:project, :internal, :repository) }
   let_it_be(:user) { create(:user) }
 
-  let(:role) { nil }
-
   before do
     stub_feature_flags(hide_incident_management_features: false)
     stub_feature_flags(hide_error_tracking_features: false)
 
-    project.add_role(user, role) if role
     sign_in(user)
 
     project.update!(service_desk_enabled: true)
@@ -25,9 +22,12 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
     let(:enabled) { Featurable::PRIVATE }
     let(:disabled) { Featurable::DISABLED }
 
-    where(:monitor_level, :render) do
-      ref(:enabled)  | true
-      ref(:disabled) | false
+    let(:link_shown) { have_link('Incidents') }
+    let(:link_hidden) { have_no_link('Incidents', visible: :all) }
+
+    where(:monitor_level, :link_matcher) do
+      ref(:enabled)  | ref(:link_shown)
+      ref(:disabled) | ref(:link_hidden)
     end
 
     with_them do
@@ -39,11 +39,7 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
         click_button('Monitor')
 
         within_testid('super-sidebar') do
-          if render
-            expect(page).to have_link('Incidents')
-          else
-            expect(page).not_to have_link('Incidents', visible: :all)
-          end
+          expect(page).to link_matcher
         end
       end
     end
@@ -59,19 +55,19 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
       it 'does not show the incident menu' do
         visit project_work_items_path(project)
         click_button('Monitor')
-        expect(page).not_to have_link('Incidents', href: project_incidents_path(project))
+        expect(page).to have_no_link('Incidents', href: project_incidents_path(project))
       end
 
       it 'does not show the alert menu' do
         visit project_work_items_path(project)
         click_button('Monitor')
-        expect(page).not_to have_link('Alerts', href: project_alert_management_index_path(project))
+        expect(page).to have_no_link('Alerts', href: project_alert_management_index_path(project))
       end
 
       it 'does not show the error tracking menu' do
         visit project_work_items_path(project)
         click_button('Monitor')
-        expect(page).not_to have_link('Error Tracking', href: project_error_tracking_index_path(project))
+        expect(page).to have_no_link('Error Tracking', href: project_error_tracking_index_path(project))
       end
     end
 
@@ -119,16 +115,16 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
 
       expect(page).to have_link('Environments', href: project_environments_path(project))
 
-      expect(page).not_to have_link('Alerts', href: project_alert_management_index_path(project), visible: :all)
-      expect(page).not_to have_link('Error Tracking', href: project_error_tracking_index_path(project), visible: :all)
-      expect(page).not_to have_link('Kubernetes clusters', href: project_clusters_path(project), visible: :all)
+      expect(page).to have_no_link('Alerts', href: project_alert_management_index_path(project), visible: :all)
+      expect(page).to have_no_link('Error Tracking', href: project_error_tracking_index_path(project), visible: :all)
+      expect(page).to have_no_link('Kubernetes clusters', href: project_clusters_path(project), visible: :all)
     end
 
     context 'when monitor project feature is PRIVATE' do
       let(:access_level) { ProjectFeature::PRIVATE }
 
       it 'does not show common items of the `Monitor` menu' do
-        expect(page).not_to have_link('Error Tracking', href: project_incidents_path(project), visible: :all)
+        expect(page).to have_no_link('Error Tracking', href: project_incidents_path(project), visible: :all)
       end
     end
 
@@ -136,13 +132,17 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
       let(:access_level) { ProjectFeature::DISABLED }
 
       it 'does not show the `Incidents` menu' do
-        expect(page).not_to have_link('Error Tracking', href: project_incidents_path(project), visible: :all)
+        expect(page).to have_no_link('Error Tracking', href: project_incidents_path(project), visible: :all)
       end
     end
   end
 
   context 'when user has guest role' do
     let(:role) { :guest }
+
+    before do
+      project.add_role(user, role)
+    end
 
     it 'has the correct `Monitor` and `Operate` menu items' do
       visit project_work_items_path(project)
@@ -155,9 +155,9 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
 
       expect(page).to have_link('Environments', href: project_environments_path(project))
 
-      expect(page).not_to have_link('Alerts', href: project_alert_management_index_path(project), visible: :all)
-      expect(page).not_to have_link('Error Tracking', href: project_error_tracking_index_path(project), visible: :all)
-      expect(page).not_to have_link('Kubernetes clusters', href: project_clusters_path(project), visible: :all)
+      expect(page).to have_no_link('Alerts', href: project_alert_management_index_path(project), visible: :all)
+      expect(page).to have_no_link('Error Tracking', href: project_error_tracking_index_path(project), visible: :all)
+      expect(page).to have_no_link('Kubernetes clusters', href: project_clusters_path(project), visible: :all)
     end
 
     it_behaves_like 'shows common Monitor menu item based on the access level'
@@ -166,6 +166,10 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
 
   context 'when user has reporter role' do
     let(:role) { :reporter }
+
+    before do
+      project.add_role(user, role)
+    end
 
     it 'has the correct `Monitor` and `Operate` menu items' do
       visit project_work_items_path(project)
@@ -179,8 +183,8 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
 
       expect(page).to have_link('Environments', href: project_environments_path(project))
 
-      expect(page).not_to have_link('Alerts', href: project_alert_management_index_path(project), visible: :all)
-      expect(page).not_to have_link('Kubernetes clusters', href: project_clusters_path(project), visible: :all)
+      expect(page).to have_no_link('Alerts', href: project_alert_management_index_path(project), visible: :all)
+      expect(page).to have_no_link('Kubernetes clusters', href: project_clusters_path(project), visible: :all)
     end
 
     it_behaves_like 'shows common Monitor menu item based on the access level'
@@ -189,6 +193,10 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
 
   context 'when user has developer role' do
     let(:role) { :developer }
+
+    before do
+      project.add_role(user, role)
+    end
 
     it 'has the correct `Monitor` and `Operate` menu items' do
       visit project_work_items_path(project)
@@ -211,6 +219,10 @@ RSpec.describe 'Monitor dropdown sidebar', :js, feature_category: :shared do
 
   context 'when user has maintainer role' do
     let(:role) { :maintainer }
+
+    before do
+      project.add_role(user, role)
+    end
 
     it 'has the correct `Monitor` and `Operate` menu items' do
       visit project_work_items_path(project)

@@ -20,6 +20,14 @@ import {
 Vue.use(VueApollo);
 
 jest.mock('~/alert');
+jest.mock('~/locale', () => {
+  const { __: translate, ...locale } = jest.requireActual('~/locale');
+
+  return {
+    ...locale,
+    __: (text) => (text === 'Start time' ? '시작 시간' : translate(text)),
+  };
+});
 
 const fakeDate = '2020-07-08T00:00:00.000Z';
 
@@ -118,7 +126,8 @@ describe('Create Timeline events', () => {
         await waitForPromises();
       });
 
-      it('should call the mutation with the right variables', () => {
+      it('sends the canonical name for the translated tag', () => {
+        expect(findListboxItems().at(0).text()).toBe('시작 시간');
         expect(responseSpy).toHaveBeenCalledWith(expectedData);
       });
 
@@ -151,32 +160,48 @@ describe('Create Timeline events', () => {
   });
 
   describe('error handling', () => {
-    it('should show an error when submission returns an error', async () => {
-      const expectedAlertArgs = {
-        message: `Error creating incident timeline event: ${timelineEventsCreateEventError.data.timelineEventCreate.errors[0]}`,
-      };
-      responseSpy.mockResolvedValueOnce(timelineEventsCreateEventError);
-      mountComponent();
+    describe('when submission returns an error', () => {
+      let expectedAlertArgs;
 
-      findSubmitButton().trigger('click');
-      await waitForPromises();
+      beforeEach(async () => {
+        expectedAlertArgs = {
+          message: `Error creating incident timeline event: ${timelineEventsCreateEventError.data.timelineEventCreate.errors[0]}`,
+        };
+        responseSpy.mockResolvedValueOnce(timelineEventsCreateEventError);
+        mountComponent();
+        fillForm();
+        await waitForPromises();
 
-      expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+        findSubmitButton().trigger('click');
+        await waitForPromises();
+      });
+
+      it('should show an error', () => {
+        expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+      });
     });
 
-    it('should show an error when submission fails', async () => {
-      const expectedAlertArgs = {
-        captureError: true,
-        error: new Error(),
-        message: 'Something went wrong while creating the incident timeline event.',
-      };
-      responseSpy.mockRejectedValueOnce();
-      mountComponent();
+    describe('when submission fails', () => {
+      let expectedAlertArgs;
 
-      findSubmitButton().trigger('click');
-      await waitForPromises();
+      beforeEach(async () => {
+        expectedAlertArgs = {
+          captureError: true,
+          error: new Error(),
+          message: 'Something went wrong while creating the incident timeline event.',
+        };
+        responseSpy.mockRejectedValueOnce();
+        mountComponent();
+        fillForm();
+        await waitForPromises();
 
-      expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+        findSubmitButton().trigger('click');
+        await waitForPromises();
+      });
+
+      it('should show an error', () => {
+        expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+      });
     });
 
     it('should keep the form open on failed addition', async () => {

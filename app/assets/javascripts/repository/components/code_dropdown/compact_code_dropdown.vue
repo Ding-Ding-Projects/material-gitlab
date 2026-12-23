@@ -19,6 +19,8 @@ import {
   OPEN_INTELLIJ_HTTPS,
   IDE_TYPE_VSCODE,
   IDE_TYPE_INTELLIJ,
+  OPEN_CUSTOM_IDE_LINK,
+  EXTERNAL_LINK_REL,
 } from './constants';
 
 const IDE_TRACKING_EVENTS = {
@@ -110,11 +112,22 @@ export default {
       required: false,
       default: '',
     },
+    customClients: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
   },
+  emits: ['shown', 'hidden'],
   computed: {
+    httpProtocol() {
+      return getHTTPProtocol(this.httpUrl)?.toUpperCase();
+    },
     httpLabel() {
-      const protocol = getHTTPProtocol(this.httpUrl)?.toUpperCase();
-      return sprintf(__('Clone with %{protocol}'), { protocol });
+      return sprintf(__('Clone with %{protocol}'), { protocol: this.httpProtocol });
+    },
+    httpCopyLabel() {
+      return sprintf(__('Copy %{protocol} clone URL'), { protocol: this.httpProtocol });
     },
     sshUrlEncoded() {
       return encodeURIComponent(this.sshUrl);
@@ -175,9 +188,38 @@ export default {
         actions.push({
           text: __('Xcode'),
           href: this.xcodeUrl,
-          extraAttrs: { isUnsafeLink: true },
+          extraAttrs: { isUnsafeLink: true, rel: EXTERNAL_LINK_REL },
         });
       }
+
+      this.customClients.forEach((client) => {
+        const items = [];
+        if (client.sshUrl) {
+          items.push({
+            text: __('SSH'),
+            href: client.sshUrl,
+            tracking: {
+              action: OPEN_CUSTOM_IDE_LINK,
+              additionalProperties: { protocol: 'ssh' },
+            },
+            extraAttrs: { isUnsafeLink: true, rel: EXTERNAL_LINK_REL },
+          });
+        }
+        if (client.httpUrl) {
+          items.push({
+            text: __('HTTPS'),
+            href: client.httpUrl,
+            tracking: {
+              action: OPEN_CUSTOM_IDE_LINK,
+              additionalProperties: { protocol: 'https' },
+            },
+            extraAttrs: { isUnsafeLink: true, rel: EXTERNAL_LINK_REL },
+          });
+        }
+        if (items.length > 0) {
+          actions.push({ text: client.name, items });
+        }
+      });
 
       return actions;
     },
@@ -239,6 +281,7 @@ export default {
   methods: {
     onDropdownShown() {
       this.trackEvent(CODE_DROPDOWN_CLICK);
+      this.$emit('shown');
     },
     closeDropdown() {
       this.$refs.dropdown.close();
@@ -255,6 +298,7 @@ export default {
                   tracking: { action: IDE_TRACKING_EVENTS[ideType].ssh },
                   extraAttrs: {
                     isUnsafeLink: true,
+                    rel: EXTERNAL_LINK_REL,
                   },
                 },
               ]
@@ -267,6 +311,7 @@ export default {
                   tracking: { action: IDE_TRACKING_EVENTS[ideType].https },
                   extraAttrs: {
                     isUnsafeLink: true,
+                    rel: EXTERNAL_LINK_REL,
                   },
                 },
               ]
@@ -289,6 +334,7 @@ export default {
     :auto-close="false"
     data-testid="code-dropdown"
     @shown="onDropdownShown"
+    @hidden="$emit('hidden')"
   >
     <gl-disclosure-dropdown-group v-if="groups.sshUrl.show" :bordered="groups.sshUrl.bordered">
       <code-dropdown-clone-item
@@ -297,6 +343,7 @@ export default {
         name="ssh_project_clone"
         input-id="copy-ssh-url-input"
         test-id="copy-ssh-url-button"
+        :copy-button-label="__('Copy SSH clone URL')"
         :tracking="trackingData.ssh"
       />
       <li v-if="showNoSshKeyMessage" class="gl-mb-3 gl-flex gl-gap-3 gl-px-4">
@@ -322,6 +369,7 @@ export default {
         name="http_project_clone"
         input-id="copy-http-url-input"
         test-id="copy-http-url-button"
+        :copy-button-label="httpCopyLabel"
         :tracking="trackingData.https"
       />
     </gl-disclosure-dropdown-group>
@@ -334,8 +382,9 @@ export default {
         :label="__('Clone with KRB5')"
         :link="kerberosUrl"
         name="kerberos_project_clone"
-        input-id="copy-http-url-input"
-        test-id="copy-http-url-button"
+        input-id="copy-kerberos-url-input"
+        test-id="copy-kerberos-url-button"
+        :copy-button-label="__('Copy KRB5 clone URL')"
       />
     </gl-disclosure-dropdown-group>
 
@@ -345,7 +394,6 @@ export default {
         v-for="(item, index) in ideGroup"
         :key="index"
         :ide-item="item"
-        :label="__('Open with')"
         @close-dropdown="closeDropdown"
       />
     </gl-disclosure-dropdown-group>
@@ -368,7 +416,7 @@ export default {
         @close-dropdown="closeDropdown"
       />
     </gl-disclosure-dropdown-group>
-    <slot name="gl-ee-compact-code-dropdown"></slot>
+    <slot name="gl-ee-compact-code-dropdown" />
   </gl-disclosure-dropdown>
 </template>
 

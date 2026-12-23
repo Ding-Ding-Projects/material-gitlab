@@ -64,6 +64,30 @@ class NotifyPreview < ActionMailer::Preview
     end
   end
 
+  def note_issue_email_for_private_project
+    note_email(:note_issue_email) do
+      project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+
+      create_note(
+        noteable_type: 'Issue',
+        noteable_id: issue.id,
+        note: 'This is a note on an issue in a private project.'
+      )
+    end
+  end
+
+  def note_issue_email_for_internal_project
+    note_email(:note_issue_email) do
+      project.update!(visibility_level: Gitlab::VisibilityLevel::INTERNAL)
+
+      create_note(
+        noteable_type: 'Issue',
+        noteable_id: issue.id,
+        note: 'This is a note on an issue in an internal project.'
+      )
+    end
+  end
+
   def new_user_email
     Notify.new_user_email(user.id).message
   end
@@ -167,10 +191,6 @@ class NotifyPreview < ActionMailer::Preview
     Notify.changed_milestone_issue_email(user.id, issue.id, milestone, user.id)
   end
 
-  def import_issues_csv_email
-    Notify.import_issues_csv_email(user.id, project.id, { success: 3, errors: [5, 6, 7], valid_file: true })
-  end
-
   def import_work_items_csv_email
     Notify.import_work_items_csv_email(user.id, project.id, { success: 4, error_lines: [2, 3, 4], parse_error: false })
   end
@@ -200,6 +220,12 @@ class NotifyPreview < ActionMailer::Preview
 
   def new_gpg_key_email
     Notify.new_gpg_key_email(gpg_key.id).message
+  end
+
+  def updated_gpg_key_email
+    user_ids = gpg_key.user_infos.map { |info| "#{info[:name]} <#{info[:email]}>" }
+
+    Notify.updated_gpg_key_email(gpg_key.id, gpg_key.subkeys.map(&:fingerprint), user_ids).message
   end
 
   def new_release_email
@@ -491,9 +517,31 @@ class NotifyPreview < ActionMailer::Preview
   end
 
   def bulk_import_offline_complete
-    bulk_import = BulkImport.offline_export.last
+    cleanup do
+      bulk_import = create_offline_bulk_import(:finished)
+      Notify.bulk_import_offline_complete(user.id, bulk_import.id).message
+    end
+  end
 
-    Notify.bulk_import_offline_complete(user.id, bulk_import.id)
+  def bulk_import_offline_complete_with_errors
+    cleanup do
+      bulk_import = create_offline_bulk_import(:finished, has_failures: true)
+      Notify.bulk_import_offline_complete_with_errors(user.id, bulk_import.id).message
+    end
+  end
+
+  def bulk_import_offline_failed
+    cleanup do
+      bulk_import = create_offline_bulk_import(:failed, has_failures: true)
+      Notify.bulk_import_offline_failed(user.id, bulk_import.id).message
+    end
+  end
+
+  def bulk_import_offline_timeout
+    cleanup do
+      bulk_import = create_offline_bulk_import(:timeout)
+      Notify.bulk_import_offline_timeout(user.id, bulk_import.id).message
+    end
   end
 
   # To generate the appropriate test record via the Rails console:
@@ -551,6 +599,12 @@ class NotifyPreview < ActionMailer::Preview
     source_user = Import::SourceUser.last
 
     Notify.import_source_user_complete(source_user.id)
+  end
+
+  def import_source_user_revoked
+    source_user = Import::SourceUser.last
+
+    Notify.import_source_user_revoked(source_user.id)
   end
 
   def repository_rewrite_history_success_email
@@ -729,6 +783,31 @@ class NotifyPreview < ActionMailer::Preview
     # app/services/notes/create_service.rb:191 will obtain an exclusive lease.
     # visual_review_bot is a EE only method.
     Users::Internal.try(:visual_review_bot)
+  end
+
+  def create_offline_bulk_import(status, has_failures: false)
+    bulk_import = BulkImport.create!(
+      user: user,
+      organization: project.organization,
+      source_type: :offline_export,
+      status: BulkImport.state_machine.states[status].value,
+      has_failures: has_failures
+    )
+    Import::Offline::Configuration.create!(
+      bulk_import: bulk_import,
+      organization: project.organization,
+      provider: :aws,
+      bucket: 'gitlab-exports',
+      source_hostname: 'https://offline.example.com',
+      object_storage_credentials: {
+        aws_access_key_id: 'AwsUserAccessKey',
+        aws_secret_access_key: 'aws/secret+access/key',
+        region: 'us-east-1',
+        path_style: false
+      }
+    )
+
+    bulk_import
   end
 
   def cleanup

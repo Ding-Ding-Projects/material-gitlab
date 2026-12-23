@@ -21,15 +21,14 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
       click_button 'Label'
       page.first('.gl-filtered-search-suggestion-list .gl-filtered-search-suggestion').click # Select `=` operator
       wait_for_requests
-      page.find('.gl-filtered-search-suggestion-list .gl-filtered-search-suggestion', text: bug_label.title).click
+      page.find('.gl-filtered-search-suggestion-list .gl-filtered-search-suggestion', text: label.title).click
     end
     page.find('.gl-search-box-by-click-search-button').click
   end
 
   def expand_epic_at(index)
-    expand_buttons = page.all("button[aria-label='Expand']")
+    expand_buttons = page.all("button[aria-label='Expand']", minimum: index + 1)
     expand_buttons[index].click
-    wait_for_requests
   end
 
   def epic_titles
@@ -44,33 +43,34 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
   end
 
   context 'when epics exist for the group' do
-    let_it_be(:end_of_quarter) { Date.today.end_of_quarter }
+    let_it_be(:end_of_quarter) { Date.current.end_of_quarter }
     let_it_be(:epic_with_bug) { create(:labeled_epic, group: group, start_date: end_of_quarter - 10.days, end_date: end_of_quarter - 1.day, labels: [bug_label]) }
     let_it_be(:epic_with_critical) { create(:labeled_epic, group: group, start_date: end_of_quarter - 20.days, end_date: end_of_quarter - 2.days, labels: [critical_label]) }
     let_it_be(:closed_epic) { create(:epic, :closed, group: group, start_date: end_of_quarter - 20.days, end_date: end_of_quarter - 2.days) }
-    let_it_be_with_reload(:sub_epic) { create(:epic, group: group, parent: epic_with_bug) }
+    let_it_be_with_reload(:sub_epic) { create(:epic, group: group, parent: epic_with_bug, start_date: end_of_quarter - 20.days, end_date: end_of_quarter - 2.days) }
     let_it_be(:sub_sub_epic) { create(:epic, group: group, parent: sub_epic, start_date: end_of_quarter - 20.days, end_date: end_of_quarter - 2.days) }
     let_it_be(:milestone) { create(:milestone, :with_dates, group: group, start_date: end_of_quarter - 10.days, due_date: end_of_quarter - 1.day) }
     let_it_be(:milestone_subgroup) { create(:milestone, :with_dates, group: subgroup, start_date: end_of_quarter - 10.days, due_date: end_of_quarter - 1.day) }
     let_it_be(:milestone_project) { create(:milestone, :with_dates, project: project, start_date: end_of_quarter - 10.days, due_date: end_of_quarter - 1.day) }
     let_it_be(:milestone_project_2) { create(:milestone, :with_dates, project: project, start_date: end_of_quarter - 10.days, due_date: end_of_quarter - 1.day) }
+    let(:roadmap_group) { group }
 
     available_tokens = ['Author', 'Label', 'Milestone', 'Epic', 'My reaction']
     default_sort_option = 'Start date'
     available_sort_options = [default_sort_option, 'Due date']
 
     before do
-      visit group_roadmap_path(group)
+      visit group_roadmap_path(roadmap_group)
       wait_for_requests
     end
 
     describe 'roadmap page' do
       def open_settings_sidebar
         click_button 'Settings'
-        expect(page).to have_selector('[data-testid="roadmap-settings"]')
+        expect(page).to have_css('[data-testid="roadmap-settings"]')
       end
 
-      context 'roadmap daterange filtering' do
+      context 'for roadmap daterange filtering' do
         def select_date_range(range_type)
           open_settings_sidebar
 
@@ -84,9 +84,9 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           open_settings_sidebar
 
           within_testid('roadmap-settings') do
-            expect(page).to have_selector('[data-testid="daterange-dropdown"]')
-            expect(page).not_to have_selector('[data-testid="daterange-presets"]')
-            expect(page.find('[data-testid="daterange-dropdown"] button.gl-new-dropdown-toggle')).to have_content('This quarter')
+            expect(page).to have_css('[data-testid="daterange-dropdown"]')
+            expect(page).to have_no_css('[data-testid="daterange-presets"]')
+            expect(page.find('[data-testid="daterange-dropdown"] button.gl-new-dropdown-toggle')).to have_text('This quarter')
           end
         end
 
@@ -94,9 +94,9 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           select_date_range('This year')
 
           within_testid('roadmap-settings') do
-            expect(page).to have_selector('[data-testid="daterange-presets"]')
-            expect(page).to have_selector('input[value="MONTHS"]')
-            expect(page).to have_selector('input[value="WEEKS"]')
+            expect(page).to have_css('[data-testid="daterange-presets"]')
+            expect(page).to have_css('input[value="MONTHS"]')
+            expect(page).to have_css('input[value="WEEKS"]')
           end
         end
 
@@ -104,10 +104,10 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           select_date_range('Within 3 years')
 
           within_testid('roadmap-settings') do
-            expect(page).to have_selector('[data-testid="daterange-presets"]')
-            expect(page).to have_selector('input[value="QUARTERS"]')
-            expect(page).to have_selector('input[value="MONTHS"]')
-            expect(page).to have_selector('input[value="WEEKS"]')
+            expect(page).to have_css('[data-testid="daterange-presets"]')
+            expect(page).to have_css('input[value="QUARTERS"]')
+            expect(page).to have_css('input[value="MONTHS"]')
+            expect(page).to have_css('input[value="WEEKS"]')
           end
         end
       end
@@ -127,7 +127,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           select_state('Show open epics')
 
           page.within('.roadmap-container .epics-list-section') do
-            expect(page).to have_selector('.epics-list-item .epic-title', count: 2)
+            expect(page).to have_css('.epics-list-item .epic-title', count: 2)
           end
         end
 
@@ -135,7 +135,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           select_state('Show closed epics')
 
           page.within('.roadmap-container .epics-list-section') do
-            expect(page).to have_selector('.epics-list-item .epic-title', count: 1)
+            expect(page).to have_css('.epics-list-item .epic-title', count: 1)
           end
         end
 
@@ -147,15 +147,15 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           wait_for_requests
 
           page.within('.roadmap-container .epics-list-section') do
-            expect(page).to have_selector('.epics-list-item .epic-title', count: 2)
+            expect(page).to have_css('.epics-list-item .epic-title', count: 2)
           end
         end
 
         it 'renders top level epics only' do
           page.within('.roadmap-container .epics-list-section') do
-            expect(page).to have_content(epic_with_bug.title)
-            expect(page).not_to have_content(sub_epic.title)
-            expect(page).not_to have_content(sub_sub_epic.title)
+            expect(page).to have_text(epic_with_bug.title)
+            expect(page).to have_no_text(sub_epic.title)
+            expect(page).to have_no_text(sub_sub_epic.title)
           end
         end
       end
@@ -163,8 +163,8 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
       describe 'roadmap with epics progress tracking' do
         def wait_for_epics(count, icon)
           page.within('.roadmap-container .epics-list-section') do
-            expect(page).to have_selector('.epic-bar-progress', count: count)
-            expect(page).to have_selector("[data-testid='#{icon}']", count: count)
+            expect(page).to have_css('.epic-bar-progress', count: count)
+            expect(page).to have_css("[data-testid='#{icon}']", count: count)
           end
         end
 
@@ -190,9 +190,9 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           end
 
           page.within('.roadmap-container .epics-list-section') do
-            expect(page).not_to have_selector('.epic-bar-progress')
-            expect(page).not_to have_selector('[data-testid="issue-close-icon"]')
-            expect(page).not_to have_selector('[data-testid="weight-icon"]')
+            expect(page).to have_no_css('.epic-bar-progress')
+            expect(page).to have_no_css('[data-testid="issue-close-icon"]')
+            expect(page).to have_no_css('[data-testid="weight-icon"]')
           end
         end
       end
@@ -206,7 +206,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
 
         def expect_milestones_count(count)
           page.within('.roadmap-container .milestones-list-section') do
-            expect(page).to have_selector('.milestone-item-details', count: count)
+            expect(page).to have_css('.milestone-item-details', count: count)
           end
         end
 
@@ -216,7 +216,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
 
         it 'renders milestones section' do
           page.within('.roadmap-container') do
-            expect(page).to have_selector('.milestones-list-section')
+            expect(page).to have_css('.milestones-list-section')
           end
         end
 
@@ -241,7 +241,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           end
 
           page.within('.roadmap-container') do
-            expect(page).not_to have_selector('.milestones-list-section')
+            expect(page).to have_no_css('.milestones-list-section')
           end
         end
       end
@@ -249,7 +249,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
       describe 'roadmap labels settings' do
         it 'does not render labels by default' do
           page.within('.roadmap-container') do
-            expect(page).not_to have_selector('[data-testid="epic-labels"]')
+            expect(page).to have_no_css('[data-testid="epic-labels"]')
           end
         end
 
@@ -261,7 +261,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
           end
 
           page.within('.roadmap-container') do
-            expect(page).to have_selector('[data-testid="epic-labels"]')
+            expect(page).to have_css('[data-testid="epic-labels"]')
           end
         end
       end
@@ -272,16 +272,16 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
         end
       end
 
-      it 'filters by child epic', :aggregate_failures, quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24086' do
+      it 'filters by child epic', :aggregate_failures do
         find_by_testid('filtered-search-term-input').click
-        click_link 'Epic'
-        click_link sub_epic.title
+        click_button 'Epic'
+        click_button sub_epic.title
         click_button 'Search'
 
         wait_for_requests
 
-        expect(page).to have_content(sub_epic.title)
-        expect(page).not_to have_content(epic_with_bug.title)
+        expect(page).to have_text(sub_epic.title)
+        expect(page).to have_no_text(epic_with_bug.title)
       end
 
       describe 'roadmap rendering' do
@@ -294,7 +294,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
         context 'with nested children within date range' do
           it 'renders children under collapsed parent' do
             page.within('.roadmap-container .epics-list-section') do
-              expect(page).to have_selector('.epics-list-item .epic-title', count: 3)
+              expect(page).to have_css('.epics-list-item .epic-title', count: 3)
               expect(epic_titles).to eq([
                 closed_epic.title,
                 epic_with_critical.title,
@@ -303,7 +303,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
 
               expand_epic_at(0)
 
-              expect(page).to have_selector('.epics-list-item .epic-title', count: 4)
+              expect(page).to have_css('.epics-list-item .epic-title', count: 4)
               expect(epic_titles).to eq([
                 closed_epic.title,
                 epic_with_critical.title,
@@ -314,7 +314,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
 
             page.within('.roadmap-container .epics-list-section') do
               expand_epic_at(0)
-              expect(page).to have_selector('.epics-list-item .epic-title', count: 5)
+              expect(page).to have_css('.epics-list-item .epic-title', count: 5)
               expect(epic_titles).to eq([
                 closed_epic.title,
                 epic_with_critical.title,
@@ -328,14 +328,14 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
 
         it 'toggles settings sidebar on click settings button' do
           page.within('.content-wrapper .content') do
-            expect(page).not_to have_selector('[data-testid="roadmap-sidebar"]')
-            expect(page).to have_selector('[data-testid="settings-button"]')
+            expect(page).to have_no_css('[data-testid="roadmap-sidebar"]')
+            expect(page).to have_css('[data-testid="settings-button"]')
 
             click_button 'Settings'
-            expect(page).to have_selector('[data-testid="roadmap-settings"]')
+            expect(page).to have_css('[data-testid="roadmap-settings"]')
 
             click_button 'Settings'
-            expect(page).not_to have_selector('[data-testid="roadmap-settings"]')
+            expect(page).to have_no_css('[data-testid="roadmap-settings"]')
           end
         end
       end
@@ -360,11 +360,11 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
 
       it 'renders roadmap view with matching epic' do
         page.within('.roadmap-container .epics-list-section') do
-          expect(page).to have_selector('.epics-list-item .epic-title', count: 4)
-          expect(page).to have_content(epic_with_bug.title)
-          expect(page).to have_content(subepic_with_bug.title)
-          expect(page).to have_content(level_2.title)
-          expect(page).to have_content(level_4.title)
+          expect(page).to have_css('.epics-list-item .epic-title', count: 4)
+          expect(page).to have_text(epic_with_bug.title)
+          expect(page).to have_text(subepic_with_bug.title)
+          expect(page).to have_text(level_2.title)
+          expect(page).to have_text(level_4.title)
         end
       end
     end
@@ -378,14 +378,9 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
       let_it_be(:child_epic3) { create(:epic, title: 'Child Epic 3', group: group, parent: parent_epic2, end_date: end_of_quarter - 4.days) }
       let_it_be(:child_epic4) { create(:epic, title: 'Child Epic 4', group: group, parent: parent_epic2, end_date: end_of_quarter - 6.days) }
 
-      before do
-        visit group_roadmap_path(group)
-        wait_for_requests
-      end
-
       it 'renders the epics in expected order' do
         page.within('.roadmap-container .epics-list-section') do
-          expect(page).to have_selector('.epics-list-item .epic-title', count: 5)
+          expect(page).to have_css('.epics-list-item .epic-title', count: 5)
           expect(epic_titles).to eq([
             closed_epic.title,
             epic_with_critical.title,
@@ -396,7 +391,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
 
           expand_epic_at(0)
 
-          expect(page).to have_selector('.epics-list-item .epic-title', count: 7)
+          expect(page).to have_css('.epics-list-item .epic-title', count: 7)
           expect(epic_titles).to eq([
             closed_epic.title,
             epic_with_critical.title,
@@ -411,7 +406,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
         toggle_sort_direction
 
         page.within('.roadmap-container .epics-list-section') do
-          expect(page).to have_selector('.epics-list-item .epic-title', count: 5)
+          expect(page).to have_css('.epics-list-item .epic-title', count: 5)
           expect(epic_titles).to eq([
             epic_with_bug.title,
             parent_epic2.title,
@@ -422,7 +417,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
 
           expand_epic_at(2)
 
-          expect(page).to have_selector('.epics-list-item .epic-title', count: 7)
+          expect(page).to have_css('.epics-list-item .epic-title', count: 7)
           expect(epic_titles).to eq([
             epic_with_bug.title,
             parent_epic2.title,
@@ -442,14 +437,12 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
     end
 
     describe 'filtered search' do
-      let!(:epic1) { create(:epic, group: group, end_date: 10.days.ago) }
-      let!(:epic2) { create(:epic, group: group, start_date: 2.days.ago) }
-      let!(:award_emoji_star) { create(:award_emoji, name: 'star', user: user, awardable: epic1) }
+      let_it_be(:epic1) { create(:epic, group: group, end_date: 10.days.ago) }
+      let_it_be(:epic2) { create(:epic, group: group, start_date: 2.days.ago) }
+      let_it_be(:award_emoji_star) { create(:award_emoji, name: 'star', user: user, awardable: epic1) }
 
-      before do
+      before_all do
         group.add_developer(user_dev)
-        visit group_roadmap_path(group)
-        wait_for_requests
       end
 
       it_behaves_like 'filtered search bar', available_tokens, available_sort_options, default_sort_option
@@ -461,10 +454,10 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
       let_it_be(:sub_epic2) { create(:epic, group: subgroup, start_date: 2.days.ago) }
       let_it_be(:award_emoji_star) { create(:award_emoji, name: 'star', user: user, awardable: sub_epic1) }
 
-      before do
+      let(:roadmap_group) { subgroup }
+
+      before_all do
         subgroup.add_developer(user_dev)
-        visit group_roadmap_path(subgroup)
-        wait_for_requests
       end
 
       it_behaves_like 'filtered search bar', available_tokens, available_sort_options, default_sort_option
@@ -480,7 +473,7 @@ RSpec.describe 'group epic roadmap', :js, feature_category: :portfolio_managemen
     describe 'roadmap page' do
       it 'shows empty state page' do
         within_testid('epics-list-empty-state') do
-          expect(page).to have_content('The roadmap shows the progress of your epics along a timeline')
+          expect(page).to have_text('The roadmap shows the progress of your epics along a timeline')
         end
       end
     end

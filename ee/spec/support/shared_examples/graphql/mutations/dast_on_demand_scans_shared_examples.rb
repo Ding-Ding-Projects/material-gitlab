@@ -13,10 +13,8 @@ RSpec.shared_examples 'it creates a DAST on-demand scan pipeline' do
     )
   end
 
-  it 'creates a new ci_pipeline for the given project', :aggregate_failures do
+  it 'creates a new ci_pipeline for the given project' do
     expect { subject }.to change { Ci::Pipeline.where(project: project).count }.by(1)
-
-    expect(pipeline.triggered_for_ondemand_dast_scan?).to be_truthy
   end
 
   it 'creates a single build associated with the ci_pipeline' do

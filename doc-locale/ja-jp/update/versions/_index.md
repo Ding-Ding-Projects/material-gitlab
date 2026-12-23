@@ -1,9 +1,9 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLabアップグレードノート
-description: GitLabリリースのバージョン固有のアップグレード情報と破壊的な変更をまとめています。
+description: GitLabリリースのバージョン固有のアップグレード情報と破壊的変更をまとめています。
 ---
 
 サポートされているGitLabバージョンのアップグレードノートです。以前のバージョンのアップグレードノートについては、[GitLabドキュメントのアーカイブ](https://archives.docs.gitlab.com)を参照してください。

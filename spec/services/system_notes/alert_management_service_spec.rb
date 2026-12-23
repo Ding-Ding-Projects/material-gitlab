@@ -10,7 +10,7 @@ RSpec.describe ::SystemNotes::AlertManagementService, feature_category: :groups_
   end
 
   describe '#create_new_alert' do
-    subject { described_class.new(noteable: noteable, container: project).create_new_alert('Some Service') }
+    subject(:note) { described_class.new(noteable: noteable, container: project).create_new_alert('Some Service') }
 
     it_behaves_like 'a system note' do
       let(:author) { Users::Internal.in_organization(project.organization).alert_bot }
@@ -18,12 +18,14 @@ RSpec.describe ::SystemNotes::AlertManagementService, feature_category: :groups_
     end
 
     it 'has the appropriate message' do
-      expect(subject.note).to eq('logged an alert from **Some Service**')
+      expect(note.note).to eq('logged an alert from **Some Service**')
     end
   end
 
   describe '#change_alert_status' do
-    subject { described_class.new(noteable: noteable, container: project, author: author).change_alert_status(reason) }
+    subject(:note) do
+      described_class.new(noteable: noteable, container: project, author: author).change_alert_status(reason)
+    end
 
     context 'with no specified reason' do
       let(:reason) { nil }
@@ -33,7 +35,7 @@ RSpec.describe ::SystemNotes::AlertManagementService, feature_category: :groups_
       end
 
       it 'has the appropriate message' do
-        expect(subject.note).to eq("changed the status to **Acknowledged**")
+        expect(note.note).to eq("changed the status to **Acknowledged**")
       end
     end
 
@@ -41,7 +43,7 @@ RSpec.describe ::SystemNotes::AlertManagementService, feature_category: :groups_
       let(:reason) { ' by changing incident status' }
 
       it 'has the appropriate message' do
-        expect(subject.note).to eq("changed the status to **Acknowledged** by changing incident status")
+        expect(note.note).to eq("changed the status to **Acknowledged** by changing incident status")
       end
     end
   end
@@ -49,19 +51,21 @@ RSpec.describe ::SystemNotes::AlertManagementService, feature_category: :groups_
   describe '#new_alert_issue' do
     let_it_be(:issue) { noteable.issue }
 
-    subject { described_class.new(noteable: noteable, container: project, author: author).new_alert_issue(issue) }
+    subject(:note) do
+      described_class.new(noteable: noteable, container: project, author: author).new_alert_issue(issue)
+    end
 
     it_behaves_like 'a system note' do
       let(:action) { 'alert_issue_added' }
     end
 
     it 'has the appropriate message' do
-      expect(subject.note).to eq("created incident #{issue.to_reference(project)} for this alert")
+      expect(note.note).to eq("created incident #{issue.to_reference(project)} for this alert")
     end
   end
 
   describe '#log_resolving_alert' do
-    subject { described_class.new(noteable: noteable, container: project).log_resolving_alert('Some Service') }
+    subject(:note) { described_class.new(noteable: noteable, container: project).log_resolving_alert('Some Service') }
 
     it_behaves_like 'a system note' do
       let(:author) { Users::Internal.in_organization(project.organization).alert_bot }
@@ -69,7 +73,7 @@ RSpec.describe ::SystemNotes::AlertManagementService, feature_category: :groups_
     end
 
     it 'has the appropriate message' do
-      expect(subject.note).to eq('logged a recovery alert from **Some Service**')
+      expect(note.note).to eq('logged a recovery alert from **Some Service**')
     end
   end
 end

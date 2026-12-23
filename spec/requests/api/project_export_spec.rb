@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cache, feature_category: :importers do
+RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cache,
+  :clean_gitlab_redis_rate_limiting, feature_category: :importers do
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:project_none) { create(:project) }
   let_it_be(:project_started) { create(:project) }
@@ -266,7 +267,7 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
 
           it 'prevents requesting project export' do
             expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-              .with(:project_download_export, scope: [user, project]).and_return(true)
+              .with(:project_download_export, scope: { user: user, project: project }).and_return(true)
 
             request
 
@@ -333,6 +334,19 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
         upload = ImportExportUpload.new(project: project)
         upload.export_file = fixture_file_upload('spec/fixtures/project_export.tar.gz', "`/tar.gz")
         upload.save!
+      end
+
+      it 'returns download headers for import compatibility' do
+        upload = ImportExportUpload.new(project: project_finished, user: user)
+        upload.export_file = fixture_file_upload('spec/fixtures/project_export.tar.gz', "`/tar.gz")
+        upload.save!
+        project_finished.add_maintainer(user)
+
+        get api("/projects/#{project_finished.id}/export/download", user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.header['Content-Disposition']).to include('_export.tar.gz')
+        expect(response.header['Content-Type']).to eq('application/octet-stream')
       end
 
       it_behaves_like 'get project download by strategy'
@@ -437,12 +451,37 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
             expect(response).to have_gitlab_http_status(:bad_request)
             expect(json_response["message"]).to include('The project size exceeds the export limit.')
           end
+
+          context 'when the size exceeds the limit only because of lfs_objects' do
+            before do
+              project.statistics.update!(lfs_objects_size: 2.megabytes, repository_size: 0)
+              project.statistics.refresh_storage_size!
+            end
+
+            it 'starts if lfs_objects is excluded' do
+              params[:excluded_relations] = %w[lfs_objects]
+
+              request
+
+              expect(response).to have_gitlab_http_status(:accepted)
+            end
+
+            it '400 response if lfs_objects is not excluded' do
+              params[:excluded_relations] = %w[merge_requests]
+
+              request
+
+              expect(response).to have_gitlab_http_status(:bad_request)
+              expect(json_response["message"]).to include('The project size exceeds the export limit.')
+            end
+          end
         end
 
         context 'when export is already in progress' do
           before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
             allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-              .with(:project_export, scope: user).and_return(false)
+              .with(:project_export, scope: { user: user }).and_return(false)
           end
 
           it '400 response if export already queued' do
@@ -490,7 +529,124 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
 
         it_behaves_like 'post project export start'
 
+        context 'when the limit comes from application settings' do
+          before do
+            stub_application_setting(project_export_limit: 1)
+          end
+
+          it 'returns 429 after the limit is reached' do
+            post api(path, user)
+            expect(response).to have_gitlab_http_status(:accepted)
+
+            post api(path, user)
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+        end
+
+        context 'with the per top-level namespace limit' do
+          let_it_be(:group) { create(:group, maintainers: user) }
+          let_it_be(:group_project) { create(:project, group: group) }
+          let_it_be(:subgroup_project) { create(:project, group: create(:group, parent: group)) }
+          let_it_be(:other_group_project) { create(:project, group: create(:group, maintainers: user)) }
+
+          before do
+            stub_application_setting(project_export_limit: 100)
+          end
+
+          def request_export(target)
+            post api("/projects/#{target.id}/export", user)
+          end
+
+          context 'when a limit is set and the flag is disabled' do
+            before do
+              stub_application_setting(project_export_limit_per_root_namespace: 1)
+              stub_feature_flags(project_export_by_root_namespace_rate_limit: false)
+            end
+
+            it 'logs the second export in the same top-level group without rejecting it' do
+              rate_limit_state = []
+              allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, *args|
+                original.call(*args)
+                rate_limit_state.concat(Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, []))
+              end
+
+              request_export(group_project)
+              expect(response).to have_gitlab_http_status(:accepted)
+
+              request_export(subgroup_project)
+              expect(response).to have_gitlab_http_status(:accepted)
+              expect(rate_limit_state)
+                .to include('applimiter_project_export_by_root_namespace:limit_project_exports_by_root_namespace_log:log')
+            end
+          end
+
+          context 'when a limit is set' do
+            before do
+              stub_application_setting(project_export_limit_per_root_namespace: 1)
+              stub_feature_flags(project_export_by_root_namespace_rate_limit: true)
+            end
+
+            it 'returns 429 for a project in the same top-level group, including subgroups' do
+              request_export(group_project)
+              expect(response).to have_gitlab_http_status(:accepted)
+
+              request_export(subgroup_project)
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(response.headers['RateLimit-Name']).to eq('project_export_by_root_namespace')
+            end
+
+            it 'does not throttle a project in a different top-level group' do
+              request_export(group_project)
+              request_export(other_group_project)
+
+              expect(response).to have_gitlab_http_status(:accepted)
+            end
+
+            it 'returns 429 for a project in the same personal namespace' do
+              owner = create(:user, :with_namespace)
+              personal_projects = create_list(:project, 2, namespace: owner.namespace)
+
+              post api("/projects/#{personal_projects.first.id}/export", owner)
+              expect(response).to have_gitlab_http_status(:accepted)
+
+              post api("/projects/#{personal_projects.second.id}/export", owner)
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+            end
+          end
+
+          context 'when a limit is set and the namespace has no traversal_ids' do
+            before do
+              stub_application_setting(project_export_limit_per_root_namespace: 1)
+              stub_feature_flags(project_export_by_root_namespace_rate_limit: true)
+              Namespace.where(id: [group_project.project_namespace.id, other_group_project.project_namespace.id])
+                .update_all(traversal_ids: [])
+            end
+
+            it 'keys on namespace_id so projects in different groups are not throttled together' do
+              request_export(group_project)
+              request_export(other_group_project)
+
+              expect(response).to have_gitlab_http_status(:accepted)
+            end
+          end
+
+          context 'when the limit is 0' do
+            before do
+              stub_application_setting(project_export_limit_per_root_namespace: 0)
+            end
+
+            it 'does not throttle' do
+              request_export(group_project)
+              request_export(subgroup_project)
+
+              expect(response).to have_gitlab_http_status(:accepted)
+            end
+          end
+        end
+
         context 'with excluded_relations param' do
+          using RSpec::Parameterized::TableSyntax
+
           around do |example|
             Grape::Endpoint.before_each do |endpoint|
               allow(endpoint).to receive(:user_project).and_return(project)
@@ -502,8 +658,9 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
           end
 
           before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
             allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-              .with(:project_export, scope: user).and_return(false)
+              .with(:project_export, scope: { user: user }).and_return(false)
           end
 
           it 'passes excluded_relations to add_export_job' do
@@ -529,6 +686,82 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
             post api(path, user), params: {}
 
             expect(response).to have_gitlab_http_status(:accepted)
+          end
+
+          it 'accepts uploads and lfs_objects and passes them to add_export_job' do
+            expect(project).to receive(:add_export_job).with(
+              current_user: user,
+              after_export_strategy: nil,
+              params: hash_including(excluded_relations: %w[uploads lfs_objects])
+            )
+
+            post api(path, user), params: { excluded_relations: %w[uploads lfs_objects] }
+
+            expect(response).to have_gitlab_http_status(:accepted)
+          end
+
+          it 'enqueues the relation exports with the excluded relations' do
+            expect(Projects::ImportExport::CreateRelationExportsWorker).to receive(:perform_async).with(
+              user.id,
+              project.id,
+              nil,
+              hash_including('excluded_relations' => %w[uploads lfs_objects])
+            )
+
+            post api(path, user), params: { excluded_relations: %w[uploads lfs_objects] }
+
+            expect(response).to have_gitlab_http_status(:accepted)
+          end
+
+          context 'with a relation that can be excluded' do
+            where(:relation) do
+              [['uploads'], ['lfs_objects'], ['avatar'], ['wiki_repository'], ['merge_requests'], ['commit_notes']]
+            end
+
+            with_them do
+              it 'returns the same status as an export without excluded relations' do
+                expect(project).to receive(:add_export_job)
+
+                post api(path, user), params: { excluded_relations: [relation] }
+
+                expect(response).to have_gitlab_http_status(:accepted)
+              end
+            end
+          end
+
+          context 'with a relation that must not be excluded' do
+            where(:relation) do
+              [['project'], ['repository'], ['snippets_repository'], ['design_repository']]
+            end
+
+            with_them do
+              it 'returns 400 and does not start an export' do
+                expect(project).not_to receive(:add_export_job)
+
+                post api(path, user), params: { excluded_relations: [relation] }
+
+                expect(response).to have_gitlab_http_status(:bad_request)
+                expect(json_response['message']).to eq("Invalid excluded_relations: #{relation}")
+              end
+            end
+          end
+
+          it 'returns 400 with the unknown relation name' do
+            expect(project).not_to receive(:add_export_job)
+
+            post api(path, user), params: { excluded_relations: %w[totally_invalid_relation] }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['message']).to eq('Invalid excluded_relations: totally_invalid_relation')
+          end
+
+          it 'returns 400 listing only the invalid names when valid extra relations are sent along' do
+            expect(project).not_to receive(:add_export_job)
+
+            post api(path, user), params: { excluded_relations: %w[uploads totally_invalid_relation lfs_objects project] }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['message']).to eq('Invalid excluded_relations: totally_invalid_relation, project')
           end
         end
 
@@ -574,7 +807,7 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
             project.first_owner.id,
             project.id,
             nil,
-            { description: "Foo", exported_by_admin: false }
+            { 'description' => 'Foo', 'exported_by_admin' => false }
           )
 
           post api(path, project.first_owner), params: params
@@ -605,6 +838,46 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
           post api(path, user)
 
           expect(response).to have_gitlab_http_status(:accepted)
+        end
+
+        context 'when rate limit is exceeded' do
+          let_it_be(:other_project) { create(:project, maintainers: user) }
+
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:project_relations_export, scope: { user: user, project: project }).and_return(true)
+          end
+
+          it 'throttles the endpoint without starting an export' do
+            expect(BulkImports::ExportService).not_to receive(:new)
+
+            post api(path, user)
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(json_response['message']['error'])
+              .to eq('This endpoint has been requested too many times. Try again later.')
+          end
+
+          it 'does not throttle exports of another project by the same user' do
+            post api("/projects/#{other_project.id}/export_relations", user)
+
+            expect(response).to have_gitlab_http_status(:accepted)
+          end
+        end
+
+        context 'when the limit comes from application settings' do
+          before do
+            stub_application_setting(project_relations_export_limit: 1)
+          end
+
+          it 'returns 429 after the limit is reached' do
+            post api(path, user)
+            expect(response).to have_gitlab_http_status(:accepted)
+
+            post api(path, user)
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
         end
 
         it 'creates new audit event' do
@@ -660,6 +933,50 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
       end
 
       describe 'GET /projects/:id/export_relations/download' do
+        context 'when rate limit is exceeded' do
+          let_it_be(:other_project) { create(:project, maintainers: user) }
+
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:project_relations_export_download, scope: { user: user, project: project }).and_return(true)
+          end
+
+          it 'throttles the endpoint without serving a file' do
+            expect(::Import::BulkImports::Audit::Auditor).not_to receive(:new)
+
+            get api(download_path, user)
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(json_response['message']['error'])
+              .to eq('This endpoint has been requested too many times. Try again later.')
+          end
+
+          it 'does not throttle downloads from another project by the same user' do
+            get api("/projects/#{other_project.id}/export_relations/download?relation=#{relation}", user)
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+
+        context 'when the limit comes from application settings' do
+          before do
+            stub_application_setting(project_relations_export_download_limit: 1)
+
+            export = create(:bulk_import_export, project: project, relation: relation, user: user)
+            upload = create(:bulk_import_export_upload, export: export)
+            upload.update!(export_file: fixture_file_upload('spec/fixtures/bulk_imports/gz/labels.ndjson.gz'))
+          end
+
+          it 'returns 429 after the limit is reached' do
+            get api(download_path, user)
+            expect(response).to have_gitlab_http_status(:ok)
+
+            get api(download_path, user)
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+        end
+
         context 'when export request is not batched' do
           let_it_be_with_reload(:export) { create(:bulk_import_export, project: project, relation: 'labels', user: user) }
           let_it_be_with_reload(:upload) { create(:bulk_import_export_upload, export: export) }
@@ -808,6 +1125,17 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
         let_it_be(:finished_export) { create(:bulk_import_export, :finished, project: project, relation: 'milestones', user: user) }
         let_it_be(:failed_export) { create(:bulk_import_export, :failed, project: project, relation: 'project_badges', user: user) }
 
+        it 'is not subject to the relations export rate limits' do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:project_relations_export, any_args)
+          expect(Gitlab::ApplicationRateLimiter)
+            .not_to receive(:throttled?).with(:project_relations_export_download, any_args)
+
+          get api(status_path, user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
         it 'returns a list of relation export statuses' do
           get api(status_path, user)
 
@@ -859,11 +1187,7 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
         end
 
         context 'when the export was started by another user' do
-          let_it_be(:other_user) { create(:user) }
-
-          before_all do
-            project.add_maintainer(other_user)
-          end
+          let_it_be(:other_user) { create(:user, maintainer_of: project) }
 
           it 'returns not_found when a relation was specified' do
             get api(status_path, other_user), params: { relation: 'labels' }
@@ -944,11 +1268,7 @@ RSpec.describe API::ProjectExport, :aggregate_failures, :clean_gitlab_redis_cach
     end
 
     context 'when user is a developer' do
-      let_it_be(:developer) { create(:user) }
-
-      before do
-        project.add_developer(developer)
-      end
+      let_it_be(:developer) { create(:user, developer_of: project) }
 
       describe 'POST /projects/:id/export_relations' do
         it_behaves_like '403 response' do

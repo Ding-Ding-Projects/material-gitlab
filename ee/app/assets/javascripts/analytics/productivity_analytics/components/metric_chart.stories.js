@@ -14,21 +14,22 @@ const Template = (args, { argTypes }) => ({
     <metric-chart v-bind="$props" />`,
 });
 
-const WithScatterplot = (args, { argTypes }) => ({
-  components: { MetricChart, Scatterplot },
-  props: Object.keys(argTypes),
-  template: `
-    <metric-chart v-bind="$props">
-      <scatterplot x-axis-title="X Axis label" y-axis-title="Y Axis label" :scatter-data="scatterplotMainData" />
-    </metric-chart>
-  `,
-});
-
 const scatterplotMainData = [
   ['2024-02-18', 24, '2024-02-18T12:08:17.000Z'],
   ['2024-02-25', 3, '2024-02-25T10:00:05.000Z'],
   ['2024-03-03', 13, '2024-03-03T11:19:55.000Z'],
 ];
+
+const WithScatterplot = (args, { argTypes }) => ({
+  components: { MetricChart, Scatterplot },
+  props: Object.keys(argTypes),
+  scatterplotMainData,
+  template: `
+    <metric-chart v-bind="$props">
+      <scatterplot x-axis-title="X Axis label" y-axis-title="Y Axis label" :scatter-data="$options.scatterplotMainData" />
+    </metric-chart>
+  `,
+});
 
 const defaultArgs = {
   title: 'Fake metric chart',
@@ -66,6 +67,10 @@ NoData.args = {
 export const WithChartInDefaultSlot = WithScatterplot.bind({});
 WithChartInDefaultSlot.args = {
   ...defaultArgs,
-  isBlob: true,
-  scatterplotMainData,
+};
+
+export const TooManyDataError = Template.bind({});
+TooManyDataError.args = {
+  ...defaultArgs,
+  errorCode: 500,
 };

@@ -19,7 +19,7 @@ class Burndown
 
   # Returns an array of milestone issue event data in the following format:
   # [{"created_at":"2019-03-10T16:00:00.039Z", "weight":null, "action":"closed" }, ... ]
-  def as_json(opts = nil)
+  def as_json(_opts = nil)
     return [] unless valid?
 
     burndown_events

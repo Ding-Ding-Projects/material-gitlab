@@ -4,13 +4,10 @@ module Mcp
   module Tools
     module Concerns
       module Constants
-        GROUP_ONLY_TYPES = %w[Epic Objective KeyResult].freeze
-        PROJECT_AND_GROUP_TYPES = %w[Issue Task].freeze
-        ALL_TYPES = (PROJECT_AND_GROUP_TYPES + GROUP_ONLY_TYPES).freeze
+        # Deprecated: use Versionable::VERSIONS. Remove in https://gitlab.com/gitlab-org/gitlab/-/work_items/637260.
+        VERSIONS = Versionable::VERSIONS
 
-        VERSIONS = {
-          v0_1_0: '0.1.0'
-        }.freeze
+        MARKDOWN_TEXT_MAX_LENGTH = 1_048_576
       end
     end
   end

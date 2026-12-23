@@ -8,176 +8,6 @@ import {
   ROUTE_EDIT_FRAMEWORK,
 } from 'ee/compliance_dashboard/constants';
 
-export const createUser = (id) => ({
-  id: `gid://gitlab/User/${id}`,
-  avatarUrl: `https://${id}`,
-  name: `User ${id}`,
-  username: `user-${id}`,
-  webUrl: `http://localhost:3000/user-${id}`,
-  __typename: 'UserCore',
-});
-
-export const createApprovers = (count) => {
-  return Array(count)
-    .fill(null)
-    .map((_, id) => ({ ...createUser(id), id }));
-};
-
-export const createDefaultProjects = (count) => {
-  return Array(count)
-    .fill(null)
-    .map((_, id) => ({
-      id,
-      name: `project-${id}`,
-      fullPath: `group/project-${id}`,
-    }));
-};
-
-export const createDefaultProjectsResponse = (projects) => ({
-  data: {
-    group: {
-      id: '1',
-      projects: {
-        nodes: projects,
-        __typename: 'Project',
-      },
-      __typename: 'Group',
-    },
-  },
-});
-
-const complianceFrameworksNodesMock = [
-  {
-    id: 'gid://gitlab/ComplianceManagement::Framework/1',
-    name: 'Example Framework',
-    description: 'asds',
-    color: '#0000ff',
-    __typename: 'ComplianceFramework',
-    default: true,
-  },
-];
-
-export const createComplianceAdherence = (id, checkName, complianceFrameworksNodes) => ({
-  id: `gid://gitlab/Projects::ComplianceStandards::Adherence/${id}`,
-  updatedAt: 'July 1, 2023',
-  status: id % 2 === 0 ? 'SUCCESS' : 'FAIL',
-  checkName,
-  standard: 'GITLAB',
-  project: {
-    id: 'gid://gitlab/Project/1',
-    name: 'Example Project',
-    webUrl: 'example.com/groups/example-group/example-project',
-    complianceFrameworks: {
-      nodes: complianceFrameworksNodes,
-    },
-  },
-});
-
-export const createComplianceAdherencesResponse = ({
-  count = 1,
-  checkName = 'PREVENT_APPROVAL_BY_MERGE_REQUEST_AUTHOR',
-  pageInfo = {},
-  complianceFrameworksNodes = complianceFrameworksNodesMock,
-} = {}) => ({
-  data: {
-    container: {
-      id: 'gid://gitlab/Group/1',
-      __typename: 'Group',
-      projectComplianceStandardsAdherence: {
-        __typename: 'ComplianceStandardsAdherenceConnection',
-        nodes: Array(count)
-          .fill(null)
-          .map((_, id) => createComplianceAdherence(id, checkName, complianceFrameworksNodes)),
-        pageInfo: {
-          endCursor: 'abc',
-          hasNextPage: true,
-          hasPreviousPage: false,
-          startCursor: 'abc',
-          __typename: 'PageInfo',
-          ...pageInfo,
-        },
-      },
-    },
-  },
-});
-
-export const createComplianceViolation = (id) => ({
-  id: `gid://gitlab/MergeRequests::ComplianceViolation/${id}`,
-  severityLevel: 'HIGH',
-  reason: 'APPROVED_BY_COMMITTER',
-  violatingUser: createUser(1),
-  mergeRequest: {
-    id: `gid://gitlab/MergeRequest/1`,
-    title: `Merge request 1`,
-    mergedAt: '2022-03-06T16:39:12Z',
-    webUrl: 'http://gdk.test:3000/gitlab-org/gitlab-shell/-/merge_requests/56',
-    author: createUser(2),
-    mergeUser: createUser(1),
-    committers: {
-      nodes: [createUser(1)],
-      __typename: 'UserCoreConnection',
-    },
-    participants: {
-      nodes: [createUser(1), createUser(2)],
-      __typename: 'UserCoreConnection',
-    },
-    approvedBy: {
-      nodes: [createUser(1)],
-      __typename: 'UserCoreConnection',
-    },
-    ref: '!56',
-    fullRef: 'gitlab-org/gitlab-shell!56',
-    sourceBranch: 'master',
-    sourceBranchExists: false,
-    targetBranch: 'feature',
-    targetBranchExists: false,
-    project: {
-      id: 'gid://gitlab/Project/2',
-      avatarUrl: null,
-      name: 'Gitlab Shell',
-      webUrl: 'http://gdk.test:3000/gitlab-org/gitlab-shell',
-      complianceFrameworks: {
-        nodes: [
-          {
-            id: 'gid://gitlab/ComplianceManagement::Framework/1',
-            name: 'GDPR',
-            description: 'asds',
-            color: '#0000ff',
-            __typename: 'ComplianceFramework',
-          },
-        ],
-        __typename: 'ComplianceFrameworkConnection',
-      },
-      __typename: 'Project',
-    },
-    __typename: 'MergeRequest',
-  },
-  __typename: 'ComplianceViolation',
-});
-
-export const createComplianceViolationsResponse = ({ count = 1, pageInfo = {} } = {}) => ({
-  data: {
-    container: {
-      id: 'gid://gitlab/Group/1',
-      __typename: 'Group',
-      mergeRequestViolations: {
-        __typename: 'ComplianceViolationConnection',
-        nodes: Array(count)
-          .fill(null)
-          .map((_, id) => createComplianceViolation(id)),
-        pageInfo: {
-          endCursor: 'abc',
-          hasNextPage: true,
-          hasPreviousPage: true,
-          startCursor: 'abc',
-          __typename: 'PageInfo',
-          ...pageInfo,
-        },
-      },
-    },
-  },
-});
-
 export const complianceFramework = {
   id: 'gid://gitlab/ComplianceManagement::Framework/1',
   color: '#009966',
@@ -191,25 +21,11 @@ export const complianceFramework = {
   __typename: 'ComplianceFramework',
 };
 
-export const createComplianceFrameworkMutationResponse = (
-  mutationType = 'createComplianceFramework',
-  frameworkNamespace = 'framework',
-) => ({
-  data: {
-    [mutationType]: {
-      [frameworkNamespace]: complianceFramework,
-      errors: [],
-      clientMutationId: null,
-      __typename: 'CreateComplianceFrameworkPayload',
-    },
-  },
-});
-
 export const createProject = ({ id, groupPath, archived = false } = {}) => ({
   id: `gid://gitlab/Project/${id}`,
   name: `Project ${id}`,
   description: `Project description ${id}`,
-  webUrl: `${groupPath}/project${id}`,
+  webUrl: `http://test.host/${groupPath}/project${id}`,
   webPath: `${groupPath}/project${id}`,
   visibility: 'public',
   fullPath: `${groupPath}/project${id}`,
@@ -230,6 +46,7 @@ export const createProject = ({ id, groupPath, archived = false } = {}) => ({
         description: 'this is a framework',
         color: '#3cb371',
         namespaceId: 'gid://gitlab/Group/1',
+        namespace: { id: 'gid://gitlab/Group/1', __typename: 'Namespace' },
         __typename: 'ComplianceFramework',
       },
     ],
@@ -302,6 +119,13 @@ export const createFramework = ({
   color: `#3cb37${id}`,
   updatedAt: '2025-04-03T02:01:00Z',
   namespaceId: id ? `gid://gitlab/Types::Namespace/${id}` : null,
+  namespace: id
+    ? {
+        id: `gid://gitlab/Group/${id}`,
+        name: 'Framework group',
+        __typename: 'Namespace',
+      }
+    : undefined,
   complianceRequirements: {
     nodes: [],
   },
@@ -318,6 +142,7 @@ export const createFramework = ({
         id: `gid://gitlab/Security::ScanExecutionPolicy/${id}-1`,
         name: 'scan exec 1',
         type: 'scan_execution_policy',
+        hasActiveProjects: true,
         source: {
           namespace: {
             id: `gid://gitlab/Group/${id}`,
@@ -329,6 +154,7 @@ export const createFramework = ({
         id: `gid://gitlab/Security::ScanResultPolicy/${id}-1`,
         name: 'scan1',
         type: 'approval_policy',
+        hasActiveProjects: true,
         source: {
           namespace: {
             id: `gid://gitlab/Group/${id}`,
@@ -340,6 +166,7 @@ export const createFramework = ({
         id: `gid://gitlab/Security::ScanResultPolicy/${id}-2`,
         name: 'scan2',
         type: 'approval_policy',
+        hasActiveProjects: true,
         source: {
           namespace: {
             id: `gid://gitlab/Group/${id}`,
@@ -351,6 +178,7 @@ export const createFramework = ({
         id: `gid://gitlab/Security::PipelineExecutionPolicy/${id}-1`,
         name: 'pipeline exec 1',
         type: 'pipeline_execution_policy',
+        hasActiveProjects: true,
         source: {
           namespace: {
             id: `gid://gitlab/Group/${id}`,
@@ -362,6 +190,7 @@ export const createFramework = ({
         id: `gid://gitlab/Security::VulnerabilityManagementPolicy/${id}-1`,
         name: 'vuln management 1',
         type: 'vulnerability_management_policy',
+        hasActiveProjects: true,
         source: {
           namespace: {
             id: `gid://gitlab/Group/${id}`,
@@ -455,24 +284,6 @@ export const createComplianceFrameworksReportResponse = ({
           __typename: 'ComplianceFrameworkConnection',
         },
         __typename: 'Namespace',
-      },
-    },
-  };
-};
-
-export const createComplianceFrameworksReportProjectsResponse = ({ count = 1 } = {}) => {
-  return {
-    data: {
-      group: {
-        id: 'gid://gitlab/Group/1',
-        name: 'Gitlab Org',
-        projects: {
-          nodes: Array(count)
-            .fill(null)
-            .map((_, id) => createProject({ id })),
-          __typename: 'ProjectConnection',
-        },
-        __typename: 'Group',
       },
     },
   };
@@ -650,33 +461,6 @@ export const mockedRoutes = [
   { name: ROUTE_EDIT_FRAMEWORK, fullPath: `/${ROUTE_FRAMEWORKS}/123` },
 ];
 
-export const createFrameworkResponseWithEmptyPolicies = () => {
-  const response = createComplianceFrameworksReportResponse();
-  const framework = response.data.namespace.complianceFrameworks.nodes[0];
-
-  framework.securityPolicies = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
-
-  return response;
-};
-
-export const createFrameworkResponseWithPolicy = (policyType) => {
-  const response = createFrameworkResponseWithEmptyPolicies();
-  const framework = response.data.namespace.complianceFrameworks.nodes[0];
-
-  framework.securityPolicies = {
-    nodes: [
-      {
-        id: `gid://gitlab/Security::Policy/1`,
-        name: policyType.replace(/_/g, ' '),
-        type: policyType,
-      },
-    ],
-    pageInfo: { hasNextPage: false, endCursor: null },
-  };
-
-  return response;
-};
-
 export const addRequirementsToFrameworks = (frameworksData) => {
   return frameworksData.map((framework) => ({
     ...framework,
@@ -686,7 +470,7 @@ export const addRequirementsToFrameworks = (frameworksData) => {
   }));
 };
 
-export const createManyRequirements = (count = 15) => {
+const createManyRequirements = (count = 15) => {
   return Array(count)
     .fill()
     .map((_, i) => ({

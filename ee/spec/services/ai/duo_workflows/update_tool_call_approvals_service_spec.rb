@@ -43,7 +43,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
 
     context 'when user does not have permission to update workflow' do
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(false)
       end
 
       it 'returns unauthorized error', :aggregate_failures do
@@ -56,7 +57,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
 
     context 'when user has permission to update workflow but tool approval is not enabled' do
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
         group.namespace_settings.update!(tool_approval_for_session_enabled: false)
       end
 
@@ -69,7 +71,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
 
     context 'when workflow has no resource parent' do
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
         allow(workflow).to receive_messages(project: nil, namespace: nil)
       end
 
@@ -82,7 +85,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
 
     context 'when workflow project has no namespace but workflow has a namespace' do
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
         allow(workflow).to receive_messages(project: nil, namespace: group)
         group.namespace_settings.update!(tool_approval_for_session_enabled: true)
       end
@@ -99,7 +103,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
       let(:workflow) { create(:duo_workflows_workflow, project: subgroup_project, user: user) }
 
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
         group.namespace_settings.update!(tool_approval_for_session_enabled: true)
         subgroup.namespace_settings.update!(tool_approval_for_session_enabled: false)
       end
@@ -118,7 +123,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
       let(:workflow) { create(:duo_workflows_workflow, project: subgroup_project, user: user) }
 
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
         group.namespace_settings.update!(tool_approval_for_session_enabled: false)
       end
 
@@ -131,9 +137,49 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
 
     context 'when user has permission to update workflow' do
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
         group.namespace_settings.update!(tool_approval_for_session_enabled: true)
         project.project_setting.update!(tool_approval_for_session_enabled: true)
+      end
+
+      context 'when an admin rule sets the tool to Ask or Deny' do
+        where(:access) { [:ask, :deny] }
+
+        with_them do
+          before do
+            # The workflow runs in the IDE, so the rule's local access applies.
+            create(:ai_tool_rule, namespace: group, tool_name: tool_name, web_access: nil, local_access: access)
+          end
+
+          it 'refuses the approval and saves nothing', :aggregate_failures do
+            expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+            expect(result.error?).to be true
+            expect(result.message).to eq('An administrator rule does not allow approving this tool for the session')
+            expect(result.reason).to eq(:forbidden)
+            expect(workflow.reload.tool_call_approvals).to eq({})
+          end
+
+          context 'when a pattern is saved' do
+            let(:tool_call_args) { nil }
+            let(:extra_params) { { pattern: 'git *' } }
+
+            it 'refuses it too' do
+              expect(result.reason).to eq(:forbidden)
+            end
+          end
+
+          context 'when local tool governance is off' do
+            before do
+              stub_feature_flags(duo_workflow_local_tool_governance: false)
+            end
+
+            it 'saves the approval' do
+              expect(result.success?).to be true
+            end
+          end
+        end
       end
 
       it 'acquires a lock and saves workflow', :aggregate_failures do
@@ -202,11 +248,11 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
       context 'when approval_source is provided' do
         let(:extra_params) { { approval_source: 'user_explicit' } }
 
-        it 'includes approval_source in the audit event additional_details' do
+        it 'includes approval_source and the session scope in the audit event additional_details' do
           expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
             hash_including(
               name: 'duo_tool_call_approved',
-              additional_details: { approval_source: 'user_explicit' }
+              additional_details: { approval_source: 'user_explicit', approval_scope: 'session' }
             )
           )
 
@@ -219,7 +265,7 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateToolCallApprovalsService, feature_categ
           expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
             hash_including(
               name: 'duo_tool_call_approved',
-              additional_details: {}
+              additional_details: { approval_scope: 'session' }
             )
           )
 

@@ -11,7 +11,7 @@ RSpec.describe GitlabSchema.types['VirtualRegistriesSetting'], :aggregate_failur
     expect(described_class).to include_graphql_fields(*expected_fields)
   end
 
-  it { expect(described_class).to require_graphql_authorizations(:admin_virtual_registry) }
+  it { expect(described_class).to require_graphql_authorizations(:read_virtual_registry_setting) }
 
   it { expect(described_class.graphql_name).to eq('VirtualRegistriesSetting') }
 

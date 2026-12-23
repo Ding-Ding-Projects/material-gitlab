@@ -11,7 +11,7 @@ module Mutations
           boundaries: [
             { boundary_argument: :id, boundary: :owner, boundary_type: :project },
             { boundary_argument: :id, boundary: :owner, boundary_type: :group },
-            { boundary: :instance, boundary_type: :instance }
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
           ]
 
         RunnerID = ::Types::GlobalIDType[::Ci::Runner]
@@ -20,7 +20,7 @@ module Mutations
           required: true,
           description: 'ID of the runner to delete.'
 
-        def resolve(id:, **runner_attrs)
+        def resolve(id:, **_runner_attrs)
           runner = authorized_find!(id: id)
 
           ::Ci::Runners::UnregisterRunnerService.new(runner, current_user).execute

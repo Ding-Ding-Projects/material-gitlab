@@ -14,7 +14,9 @@ module API
         end
 
         def external_url
-          if options[:current_user].can?(:read_merge_request_status_check_url, options[:merge_request].project)
+          project = options[:merge_request].project
+
+          if Ability.allowed?(options[:current_user], :read_merge_request_status_check_url, project)
             return object.external_url[/[^?]+/]
           end
 

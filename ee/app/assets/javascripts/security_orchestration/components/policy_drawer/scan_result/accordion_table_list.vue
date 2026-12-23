@@ -9,6 +9,7 @@ export default {
   components: { GlAccordion, GlAccordionItem, GlTableLite },
   props: {
     title: { type: String, required: true },
+    description: { type: String, required: false, default: '' },
     fields: { type: Array, required: true },
     items: { type: Array, required: false, default: () => [] },
   },
@@ -27,6 +28,9 @@ export default {
 <template>
   <gl-accordion :header-level="3">
     <gl-accordion-item :title="title">
+      <p v-if="description" class="gl-mb-3" data-testid="accordion-table-list-description">
+        {{ description }}
+      </p>
       <gl-table-lite
         :fields="decoratedFields"
         :items="items"
@@ -35,7 +39,7 @@ export default {
       >
         <!-- eslint-disable-next-line @gitlab/vue-require-i18n-strings -->
         <template v-for="field in fields" #[`cell(${field.key})`]="slotProps">
-          <slot :name="`cell(${field.key})`" v-bind="slotProps"></slot>
+          <slot :name="`cell(${field.key})`" v-bind="slotProps" />
         </template>
       </gl-table-lite>
     </gl-accordion-item>

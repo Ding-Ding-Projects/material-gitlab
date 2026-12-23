@@ -12,9 +12,6 @@ RSpec.describe 'Instance variables', :js, feature_category: :pipeline_compositio
     stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
     sign_in(admin)
     enable_admin_mode!(admin)
-
-    visit page_path
-    wait_for_requests
   end
 
   context 'when ci_variables_pages FF is enabled' do

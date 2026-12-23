@@ -10,7 +10,7 @@ import {
   GlToastMixin,
 } from '@gitlab/ui';
 import SetContainerScanningForRegistry from 'ee/security_configuration/graphql/set_container_scanning_for_registry.mutation.graphql';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 
 export default {
   name: 'ContainerScanningForRegistryFeatureCard',
@@ -77,18 +77,18 @@ export default {
     },
     featureLockDescription() {
       if (!this.feature.canUserConfigure) {
-        return this.$options.i18n.accessLevelTooltipDescription;
+        return s__('CVS|Only security managers, maintainers, and owners can toggle this feature.');
       }
       return '';
     },
     statusText() {
       if (this.enabled) {
-        return this.$options.i18n.enabled;
+        return s__('SecurityConfiguration|Enabled');
       }
       if (this.available) {
-        return this.$options.i18n.notEnabled;
+        return s__('SecurityConfiguration|Not enabled');
       }
-      return this.$options.i18n.availableWith;
+      return s__('SecurityConfiguration|Available with Ultimate');
     },
   },
   methods: {
@@ -129,8 +129,8 @@ export default {
 
           this.$toast.show(
             this.toggleValue
-              ? this.$options.i18n.toastMessageEnabled
-              : this.$options.i18n.toastMessageDisabled,
+              ? s__('CVS|Container Scanning for Registry is enabled')
+              : s__('CVS|Container Scanning for Registry is disabled'),
           );
         }
       } catch (error) {
@@ -140,18 +140,6 @@ export default {
         this.isRunningMutation = false;
       }
     },
-  },
-  i18n: {
-    enabled: s__('SecurityConfiguration|Enabled'),
-    notEnabled: s__('SecurityConfiguration|Not enabled'),
-    availableWith: s__('SecurityConfiguration|Available with Ultimate'),
-    learnMore: __('Learn more'),
-    tooltipTitle: s__('CVS|Action unavailable'),
-    accessLevelTooltipDescription: s__(
-      'CVS|Only security managers, maintainers, and owners can toggle this feature.',
-    ),
-    toastMessageEnabled: s__('CVS|Container Scanning for Registry is enabled'),
-    toastMessageDisabled: s__('CVS|Container Scanning for Registry is disabled'),
   },
 };
 </script>
@@ -165,7 +153,7 @@ export default {
           <gl-icon v-if="showLock" id="ContainerScanningLockIcon" name="lock" class="gl-mb-1" />
         </h3>
         <gl-popover v-if="showLock" target="ContainerScanningLockIcon" placement="right">
-          <template #title> {{ $options.i18n.tooltipTitle }}</template>
+          <template #title> {{ s__('CVS|Action unavailable') }}</template>
           <slot>
             {{ featureLockDescription }}
           </slot>
@@ -186,7 +174,7 @@ export default {
 
     <p class="gl-mb-0" :class="textClasses">
       {{ feature.description }}
-      <gl-link :href="feature.helpPath" target="_blank">{{ $options.i18n.learnMore }}.</gl-link>
+      <gl-link :href="feature.helpPath" target="_blank">{{ __('Learn more') }}.</gl-link>
     </p>
 
     <template v-if="available">

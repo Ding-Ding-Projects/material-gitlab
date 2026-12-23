@@ -12,7 +12,6 @@ RSpec.describe BulkImports::Projects::Pipelines::ProjectAttributesPipeline, :wit
   let_it_be(:tracker, freeze: false) { create(:bulk_import_tracker, entity: entity) }
   let_it_be(:context, freeze: false) { BulkImports::Pipeline::Context.new(tracker) }
 
-  let(:tmpdir) { Dir.mktmpdir }
   let(:extra) { {} }
   let(:project_attributes) do
     {
@@ -85,7 +84,7 @@ RSpec.describe BulkImports::Projects::Pipelines::ProjectAttributesPipeline, :wit
       let(:extra) { { 'archived' => true } }
 
       it 'sets project as archived' do
-        expect(project.archived).to eq(true)
+        expect(project.archived).to be(true)
       end
     end
   end
@@ -110,12 +109,14 @@ RSpec.describe BulkImports::Projects::Pipelines::ProjectAttributesPipeline, :wit
     it 'marks the project as importing and assigns attributes' do
       expect(project).to receive(:assign_attributes).with(project_attributes)
       expect(project).to receive(:reconcile_shared_runners_setting!)
-      expect(project).to receive(:drop_visibility_level!)
+      expect_next_instance_of(::Projects::DropVisibilityLevelService, project) do |service|
+        expect(service).to receive(:execute)
+      end
       expect(project).to receive(:save!)
 
       pipeline.load(context, project_attributes)
 
-      expect(project.importing?).to eq(true)
+      expect(project.importing?).to be(true)
     end
   end
 

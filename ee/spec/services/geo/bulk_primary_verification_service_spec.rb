@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::BulkPrimaryVerificationService, :geo, feature_category: :geo_replication do
+RSpec.describe Geo::BulkPrimaryVerificationService, :geo, :clean_gitlab_redis_shared_state,
+  feature_category: :geo_replication do
   include EE::GeoHelpers
 
   let(:model_name) { 'Upload' }
@@ -166,6 +167,37 @@ RSpec.describe Geo::BulkPrimaryVerificationService, :geo, feature_category: :geo
         end
       end
 
+      context 'with an id filter that matches nothing' do
+        let(:params) { { identifiers: [] } }
+
+        it 'updates no records, rather than falling back to the whole table' do
+          service.execute
+
+          expect(Upload.verification_pending.size).to eq(0)
+          expect(Upload.verification_succeeded.size).to eq(5)
+        end
+      end
+
+      context 'with a nil id filter' do
+        let(:params) { { identifiers: nil } }
+
+        it 'treats it as no filter rather than as a filter matching nothing' do
+          service.execute
+
+          expect(Upload.verification_pending.size).to eq(5)
+        end
+      end
+
+      context 'without an id filter' do
+        let(:params) { {} }
+
+        it 'updates every record, which is what omitting the filter means' do
+          service.execute
+
+          expect(Upload.verification_pending.size).to eq(5)
+        end
+      end
+
       context 'with id and state filters' do
         let(:params) do
           { identifiers: [Upload.first.verification_state_object.id, Upload.last.verification_state_object.id],
@@ -263,11 +295,11 @@ RSpec.describe Geo::BulkPrimaryVerificationService, :geo, feature_category: :geo
 
     context 'with cursor continuation' do
       let(:uploads) { create_list(:upload, 3, :verification_succeeded) }
+      let(:cursor_value) { uploads.first.slice(*uploads.first.class.primary_key).values }
+      let(:serialized) { Gitlab::Json.dump(cursor_value) }
 
       before do
-        # Set cursor to skip first record
-        cursor_value = uploads.first.slice(*uploads.first.class.primary_key).values
-        Gitlab::Redis::SharedState.with { |redis| redis.set(redis_key, Gitlab::Json.dump(cursor_value)) }
+        Gitlab::Redis::SharedState.with { |redis| redis.set(redis_key, serialized) }
       end
 
       it 'continues from cursor position' do
@@ -277,6 +309,24 @@ RSpec.describe Geo::BulkPrimaryVerificationService, :geo, feature_category: :geo
         expect(uploads[0].reload.verification_state).to eq(2)
         expect(uploads[1].reload.verification_state).to eq(0)
         expect(uploads[2].reload.verification_state).to eq(0)
+      end
+
+      it 'parses the cursor using SafeParser' do
+        expect(Gitlab::Json::SafeParser).to receive(:parse).with(serialized).and_call_original
+
+        service.execute
+      end
+    end
+
+    context 'when cursor contains invalid JSON' do
+      before do
+        Gitlab::Redis::SharedState.with { |redis| redis.set(redis_key, 'invalid json') }
+      end
+
+      # Documents current behavior; see https://gitlab.com/gitlab-org/gitlab/-/work_items/600071
+      # for making load_cursor recover from a corrupted cursor instead of failing every retry.
+      it 'raises JSON::ParserError' do
+        expect { service.execute }.to raise_error(JSON::ParserError)
       end
     end
 

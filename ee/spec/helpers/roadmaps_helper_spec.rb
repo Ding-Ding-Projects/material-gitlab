@@ -8,7 +8,7 @@ RSpec.describe RoadmapsHelper do
   end
 
   describe '#roadmap_layout' do
-    context 'guest' do
+    context 'when user is a guest' do
       let(:user) { nil }
 
       it 'is sourced from params if exists' do
@@ -24,8 +24,8 @@ RSpec.describe RoadmapsHelper do
       end
     end
 
-    context 'logged in' do
-      let(:user) { double(:user) }
+    context 'when user is logged in' do
+      let(:user) { instance_double(User) }
 
       it 'is sourced from User#roadmap_layout' do
         allow(helper).to receive(:params).and_return(layout: 'WEEKS')

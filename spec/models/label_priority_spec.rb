@@ -15,8 +15,9 @@ RSpec.describe LabelPriority do
 
     it 'validates uniqueness of label_id scoped to project_id' do
       create(:label_priority)
+      label_priority = described_class.new
 
-      expect(subject).to validate_uniqueness_of(:label_id).scoped_to(:project_id)
+      expect(label_priority).to validate_uniqueness_of(:label_id).scoped_to(:project_id)
     end
 
     describe 'when importing' do

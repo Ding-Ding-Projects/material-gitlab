@@ -19,13 +19,19 @@ describe('content_editor/extensions/frontmatter', () => {
     expect(Frontmatter.parent).toBe(CodeBlockHighlight);
   });
 
-  it('does not insert a frontmatter block when executing code block input rule', () => {
-    const expectedDoc = doc(codeBlock({ language: 'plaintext' }, ''));
-    const inputRuleText = '``` ';
+  describe('when executing code block input rule', () => {
+    let expectedDoc;
 
-    triggerNodeInputRule({ tiptapEditor, inputRuleText });
+    beforeEach(() => {
+      expectedDoc = doc(codeBlock({ language: 'plaintext' }, ''));
+      const inputRuleText = '``` ';
 
-    expect(tiptapEditor.getJSON()).toEqual(expectedDoc.toJSON());
+      triggerNodeInputRule({ tiptapEditor, inputRuleText });
+    });
+
+    it('does not insert a frontmatter block', () => {
+      expect(tiptapEditor.getJSON()).toEqual(expectedDoc.toJSON());
+    });
   });
 
   it('sets isFrontmatter attribute to true by default', () => {

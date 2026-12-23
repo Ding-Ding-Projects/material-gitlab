@@ -25,6 +25,25 @@ module QA
         )
       end
 
+      # Discussions path
+      #
+      # @return [String]
+      def api_discussions_path
+        "#{api_get_path}/discussions"
+      end
+
+      # Get discussions, each with its notes
+      #
+      # @return [Array]
+      def discussions(auto_paginate: false, attempts: 0)
+        return parse_body(api_get_from(api_discussions_path)) unless auto_paginate
+
+        auto_paginated_response(
+          Runtime::API::Request.new(api_client, api_discussions_path, per_page: '100').url,
+          attempts: attempts
+        )
+      end
+
       # Create a new comment
       #
       # @param [String] body

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Tags do
+RSpec.describe Gitlab::Ci::Config::Entry::Tags, feature_category: :pipeline_composition do
   let(:entry) { described_class.new(config) }
 
   describe 'validation' do

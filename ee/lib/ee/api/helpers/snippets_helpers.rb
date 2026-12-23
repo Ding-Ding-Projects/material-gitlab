@@ -8,7 +8,8 @@ module EE
 
         prepended do
           params :optional_list_params_ee do
-            optional :repository_storage, type: String, desc: 'Filter by repository storage used by the snippet'
+            optional :repository_storage, type: String, desc: 'Filter by repository storage used by the snippet. ' \
+                                                          'Administrators only.'
           end
         end
       end

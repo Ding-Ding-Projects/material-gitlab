@@ -44,6 +44,7 @@ input LocalIterationInput {
   startDate: String
   dueDate: String
   webUrl: String
+  webPath: String
   updatedAt: String
   iterationCadence: [LocalIterationCadence]
 }
@@ -54,7 +55,6 @@ input LocalMilestoneInput {
   title: String
   state: String
   dueDate: String
-  webUrl: String
   webPath: String
 }
 
@@ -92,6 +92,7 @@ input LocalCustomFieldInput {
   type: String!
   numberValue: Float
   textValue: String
+  dateValue: String
   selectedOptions: [LocalCustomFieldSelectOptionInput]
 }
 
@@ -126,7 +127,6 @@ extend type Mutation {
   updateNewWorkItem(input: LocalUpdateNewWorkItemInput!): LocalWorkItemPayload
   localUpdateWorkItem(input: LocalUpdateWorkItemInput!): LocalWorkItemPayload
   updateActiveDesignDiscussion(id: ID!, source: String!): Boolean
-  updateWorkItemsGroupByVisibleGroups(visibleGroups: [String!]): [String!]
 }
 
 type ActiveDesignDiscussion {
@@ -136,7 +136,6 @@ type ActiveDesignDiscussion {
 
 extend type Query {
   activeDesignDiscussion: ActiveDesignDiscussion
-  workItemsGroupByVisibleGroups: [String!]
 }
 
 type LocalWorkItemChildIsExpanded {

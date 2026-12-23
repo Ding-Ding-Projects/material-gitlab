@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['AiAdditionalContextInput'], feature_category: :duo_chat do
+RSpec.describe GitlabSchema.types['AiAdditionalContextInput'], feature_category: :chat_engine do
   include GraphqlHelpers
 
   it { expect(described_class.graphql_name).to eq('AiAdditionalContextInput') }

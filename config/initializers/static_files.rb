@@ -15,12 +15,12 @@ if app.config.public_file_server.enabled
     headers: app.config.public_file_server.headers
   )
 
-  # If webpack-dev-server is configured, proxy webpack's public directory
+  # If the Rspack dev server is configured, proxy its public directory
   # instead of looking for static assets
   if Gitlab.config.webpack.dev_server.enabled && Gitlab.dev_or_test_env?
     app.config.middleware.insert_before(
       Gitlab::Middleware::Static,
-      Gitlab::Webpack::DevServerMiddleware,
+      Gitlab::Rspack::DevServerMiddleware,
       proxy_path: Gitlab.config.webpack.public_path,
       proxy_host: Gitlab.config.webpack.dev_server.host,
       proxy_port: Gitlab.config.webpack.dev_server.port,

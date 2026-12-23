@@ -6,7 +6,7 @@ module Gitlab
       module Build
         class WaitingForApproval < Status::Extended
           ## Extended in EE
-          def self.matches?(build, user)
+          def self.matches?(_build, _user)
             false
           end
         end

@@ -127,4 +127,23 @@ RSpec.describe "Add linked items to a work item", feature_category: :portfolio_m
       end
     end
   end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_work_item_link do
+    let_it_be(:epic_a) { create(:work_item, :epic, namespace: group) }
+    let_it_be(:epic_b) { create(:work_item, :epic, namespace: group) }
+
+    let(:user) { reporter }
+    let(:boundary_object) { group }
+    let(:mutation) do
+      graphql_mutation(:workItemAddLinkedItems,
+        { id: epic_a.to_gid.to_s, workItemsIds: [epic_b.to_gid.to_s] },
+        'errors')
+    end
+
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+    before do
+      stub_licensed_features(epics: true, related_epics: true)
+    end
+  end
 end

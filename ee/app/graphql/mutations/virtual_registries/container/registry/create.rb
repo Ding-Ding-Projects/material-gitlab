@@ -7,6 +7,9 @@ module Mutations
         class Create < ::Mutations::VirtualRegistries::Registry::Create
           graphql_name 'ContainerVirtualRegistryCreate'
 
+          authorize_granular_token permissions: :create_container_virtual_registry,
+            boundary_argument: :group_path, boundary_type: :group
+
           field :registry,
             ::Types::VirtualRegistries::Container::RegistryType,
             null: true,

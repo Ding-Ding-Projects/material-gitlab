@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::SchedulingWorker, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Code::SchedulingWorker, feature_category: :semantic_code_search do
   let(:tasks) do
     { example_task: { dispatch: { event: TestEvent } }, another_task: { dispatch: { event: TestEvent } } }
   end

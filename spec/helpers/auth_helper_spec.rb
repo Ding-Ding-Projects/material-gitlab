@@ -12,7 +12,7 @@ RSpec.describe AuthHelper, feature_category: :system_access do
       [[], []]].each do |(allow_single_sign_on, result)|
       context "when allow_single_sign_on is #{allow_single_sign_on}" do
         before do
-          allow(helper).to receive(:enabled_button_based_providers) { %w[github gitlab] }
+          allow(helper).to receive(:enabled_button_based_providers).and_return(%w[github gitlab])
           stub_omniauth_config(allow_single_sign_on: allow_single_sign_on)
         end
 
@@ -20,6 +20,14 @@ RSpec.describe AuthHelper, feature_category: :system_access do
           expect(helper.enabled_button_based_providers_for_signup).to eq(result)
         end
       end
+    end
+
+    it 'compares the canonical name of a swapped iam_ provider' do
+      allow(helper).to receive(:enabled_button_based_providers).and_return(%w[iam_github gitlab])
+      stub_omniauth_config(allow_single_sign_on: ['github'])
+      stub_feature_flags(iam_federated_login: true)
+
+      expect(helper.enabled_button_based_providers_for_signup).to eq(%w[iam_github])
     end
   end
 
@@ -44,48 +52,48 @@ RSpec.describe AuthHelper, feature_category: :system_access do
 
   describe "button_based_providers" do
     it 'returns all enabled providers from devise' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :github] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :github])
       expect(helper.button_based_providers).to include(*[:twitter, :github])
     end
 
     it 'does not return ldap provider' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :ldapmain] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :ldapmain])
       expect(helper.button_based_providers).to include(:twitter)
     end
 
     it 'returns empty array' do
-      allow(helper).to receive(:auth_providers) { [] }
+      allow(helper).to receive(:auth_providers).and_return([])
       expect(helper.button_based_providers).to eq([])
     end
   end
 
   describe "providers_for_base_controller" do
     it 'returns all enabled providers from devise' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :github] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :github])
       expect(helper.providers_for_base_controller).to include(*[:twitter, :github])
     end
 
     it 'excludes ldap providers' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :ldapmain] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :ldapmain])
       expect(helper.providers_for_base_controller).not_to include(:ldapmain)
     end
   end
 
   describe "form_based_providers" do
     it 'includes LDAP providers' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :ldapmain] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :ldapmain])
       expect(helper.form_based_providers).to eq %i[ldapmain]
     end
 
     it 'includes crowd provider' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :crowd] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :crowd])
       expect(helper.form_based_providers).to eq %i[crowd]
     end
   end
 
   describe 'form_based_auth_provider_has_active_class?' do
     it 'selects main LDAP server' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :ldapprimary, :ldapsecondary, :kerberos] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :ldapprimary, :ldapsecondary, :kerberos])
       expect(helper.form_based_auth_provider_has_active_class?(:twitter)).to be(false)
       expect(helper.form_based_auth_provider_has_active_class?(:ldapprimary)).to be(true)
       expect(helper.form_based_auth_provider_has_active_class?(:ldapsecondary)).to be(false)
@@ -99,20 +107,19 @@ RSpec.describe AuthHelper, feature_category: :system_access do
     end
 
     it 'detects form-based providers' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :ldapmain] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :ldapmain])
       expect(helper.any_form_based_providers_enabled?).to be(true)
     end
 
     it 'ignores ldap providers when ldap web sign in is disabled' do
-      allow(helper).to receive(:auth_providers) { [:twitter, :ldapmain] }
-      allow(helper).to receive(:ldap_sign_in_enabled?).and_return(false)
+      allow(helper).to receive_messages(auth_providers: [:twitter, :ldapmain], ldap_sign_in_enabled?: false)
       expect(helper.any_form_based_providers_enabled?).to be(false)
     end
   end
 
   describe 'enabled_button_based_providers' do
     before do
-      allow(helper).to receive(:auth_providers) { [:twitter, :github, :google_oauth2, :openid_connect] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :github, :google_oauth2, :openid_connect])
     end
 
     context 'all providers are enabled to sign in' do
@@ -139,36 +146,147 @@ RSpec.describe AuthHelper, feature_category: :system_access do
 
     context 'when chatgpt provider is configured' do
       before do
-        allow(helper).to receive(:auth_providers) { [:twitter, :github, :chatgpt] }
+        allow(helper).to receive(:auth_providers).and_return([:twitter, :github, :chatgpt])
       end
 
-      context 'when chatgpt_oauth_sign_in feature flag is disabled' do
+      it 'includes chatgpt in providers' do
+        expect(helper.enabled_button_based_providers).to include('chatgpt')
+      end
+    end
+  end
+
+  describe 'enabled_button_based_providers with iam_ providers' do
+    before do
+      allow(helper).to receive(:auth_providers).and_return([:github, :iam_github])
+    end
+
+    it 'hides the iam_ providers while iam_federated_login is disabled' do
+      expect(helper.enabled_button_based_providers).to eq(%w[github])
+    end
+
+    context 'when iam_federated_login is enabled' do
+      before do
+        stub_feature_flags(iam_federated_login: true)
+      end
+
+      it 'shows the iam_ provider in place of its direct partner' do
+        expect(helper.enabled_button_based_providers).to eq(%w[iam_github])
+      end
+
+      it 'hides an iam_ provider that is disabled for sign-in' do
+        stub_application_setting(disabled_oauth_sign_in_sources: ['iam_github'])
+
+        expect(helper.enabled_button_based_providers).to eq(%w[github])
+      end
+
+      it 'keeps the popular position of the swapped provider' do
+        allow(helper).to receive(:auth_providers).and_return([:twitter, :github, :iam_github, :google_oauth2])
+
+        expect(helper.enabled_button_based_providers).to eq(%w[google_oauth2 iam_github twitter])
+      end
+
+      it 'shows an iam_ provider without a direct partner as itself' do
+        allow(helper).to receive(:auth_providers).and_return([:github, :iam_bitbucket])
+
+        expect(helper.enabled_button_based_providers).to match_array(%w[github iam_bitbucket])
+      end
+
+      context 'when the rollout flag is disabled' do
         before do
-          stub_feature_flags(chatgpt_oauth_sign_in: false)
+          stub_feature_flags(federated_oidc_rollout_github: false)
         end
 
-        it 'excludes chatgpt from providers' do
-          expect(helper.enabled_button_based_providers).not_to include('chatgpt')
+        it 'shows the direct provider only' do
+          expect(helper.enabled_button_based_providers).to eq(%w[github])
         end
 
-        context 'when enable_chatgpt query param is present' do
+        it 'shows the iam_ provider while the direct one is disabled for sign-in' do
+          stub_application_setting(disabled_oauth_sign_in_sources: ['github'])
+
+          expect(helper.enabled_button_based_providers).to eq(%w[iam_github])
+        end
+      end
+    end
+  end
+
+  describe '#sign_in_provider_for' do
+    let(:session_actor) { Authn::FederatedLoginSession.from_session(helper.session) }
+
+    before do
+      allow(helper).to receive(:auth_providers).and_return([:github, :iam_github, :chatgpt, :iam_chatgpt, :twitter])
+    end
+
+    it 'picks the direct provider while iam_federated_login is disabled' do
+      stub_application_setting(disabled_oauth_sign_in_sources: ['github'])
+
+      expect(helper.sign_in_provider_for('github')).to eq('github')
+    end
+
+    context 'when iam_federated_login is enabled' do
+      before do
+        stub_feature_flags(iam_federated_login: true)
+      end
+
+      describe 'the rollout flag each provider reads' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:provider) { %w[github bitbucket google_oauth2 salesforce chatgpt] }
+
+        with_them do
           before do
-            allow(helper).to receive(:params).and_return({ enable_chatgpt: 'true' })
+            allow(helper).to receive(:auth_providers).and_return([provider.to_sym, :"iam_#{provider}"])
           end
 
-          it 'includes chatgpt in providers' do
-            expect(helper.enabled_button_based_providers).to include('chatgpt')
+          it 'picks the iam_ provider only when its own flag is on for the session', :aggregate_failures do
+            stub_feature_flags("federated_oidc_rollout_#{provider}": session_actor)
+
+            expect(helper.sign_in_provider_for(provider)).to eq("iam_#{provider}")
+
+            stub_feature_flags("federated_oidc_rollout_#{provider}": false)
+
+            expect(helper.sign_in_provider_for(provider)).to eq(provider)
           end
         end
       end
 
-      context 'when chatgpt_oauth_sign_in feature flag is enabled' do
+      it 'picks the direct provider for an iam_ pair with no rollout flag' do
+        allow(helper).to receive(:auth_providers).and_return([:twitter, :iam_twitter])
+
+        expect(helper.sign_in_provider_for('twitter')).to eq('twitter')
+      end
+
+      it 'picks the direct provider when the rollout flag is on for another session' do
+        stub_feature_flags(federated_oidc_rollout_github: Authn::FederatedLoginSession.new('other'))
+
+        expect(helper.sign_in_provider_for('github')).to eq('github')
+      end
+
+      it 'picks the direct provider when the session has no id' do
+        allow(helper.session).to receive(:id).and_return(nil)
+
+        expect(helper.sign_in_provider_for('github')).to eq('github')
+      end
+
+      it 'picks the direct provider when no iam_ partner is configured' do
+        expect(helper.sign_in_provider_for('twitter')).to eq('twitter')
+      end
+
+      it 'picks the direct provider when the iam_ partner is disabled for sign-in' do
+        stub_application_setting(disabled_oauth_sign_in_sources: ['iam_github'])
+
+        expect(helper.sign_in_provider_for('github')).to eq('github')
+      end
+
+      context 'when the rollout flags are disabled' do
         before do
-          stub_feature_flags(chatgpt_oauth_sign_in: true)
+          stub_feature_flags(federated_oidc_rollout_github: false, federated_oidc_rollout_chatgpt: false)
         end
 
-        it 'includes chatgpt in providers' do
-          expect(helper.enabled_button_based_providers).to include('chatgpt')
+        it 'picks the iam_ provider while the direct one is disabled for sign-in' do
+          stub_application_setting(disabled_oauth_sign_in_sources: %w[github chatgpt])
+
+          expect(helper.sign_in_provider_for('github')).to eq('iam_github')
+          expect(helper.sign_in_provider_for(:chatgpt)).to eq('iam_chatgpt')
         end
       end
     end
@@ -176,23 +294,30 @@ RSpec.describe AuthHelper, feature_category: :system_access do
 
   describe 'popular_enabled_button_based_providers' do
     it 'returns the intersection set of popular & enabled providers', :aggregate_failures do
-      allow(helper).to receive(:enabled_button_based_providers) { %w[twitter github google_oauth2] }
+      allow(helper).to receive(:enabled_button_based_providers).and_return(%w[twitter github google_oauth2])
 
       expect(helper.popular_enabled_button_based_providers).to eq(%w[github google_oauth2])
 
-      allow(helper).to receive(:enabled_button_based_providers) { %w[google_oauth2 bitbucket] }
+      allow(helper).to receive(:enabled_button_based_providers).and_return(%w[google_oauth2 bitbucket])
 
       expect(helper.popular_enabled_button_based_providers).to eq(%w[google_oauth2])
 
-      allow(helper).to receive(:enabled_button_based_providers) { %w[bitbucket] }
+      allow(helper).to receive(:enabled_button_based_providers).and_return(%w[bitbucket])
 
       expect(helper.popular_enabled_button_based_providers).to be_empty
+    end
+
+    it 'keeps a swapped iam_ provider' do
+      allow(helper).to receive(:enabled_button_based_providers).and_return(%w[iam_github twitter])
+      stub_feature_flags(iam_federated_login: true)
+
+      expect(helper.popular_enabled_button_based_providers).to eq(%w[iam_github])
     end
   end
 
   describe 'button_based_providers_enabled?' do
     before do
-      allow(helper).to receive(:auth_providers) { [:twitter, :github] }
+      allow(helper).to receive(:auth_providers).and_return([:twitter, :github])
     end
 
     context 'button based providers enabled' do
@@ -213,8 +338,8 @@ RSpec.describe AuthHelper, feature_category: :system_access do
   end
 
   describe '#link_provider_allowed?' do
-    let(:policy) { instance_double('IdentityProviderPolicy') }
-    let(:current_user) { instance_double('User') }
+    let(:policy) { instance_double(IdentityProviderPolicy) }
+    let(:current_user) { instance_double(User) }
     let(:provider) { double }
 
     before do
@@ -230,8 +355,8 @@ RSpec.describe AuthHelper, feature_category: :system_access do
   end
 
   describe '#unlink_provider_allowed?' do
-    let(:policy) { instance_double('IdentityProviderPolicy') }
-    let(:current_user) { instance_double('User') }
+    let(:policy) { instance_double(IdentityProviderPolicy) }
+    let(:current_user) { instance_double(User) }
     let(:provider) { double }
 
     before do
@@ -248,7 +373,7 @@ RSpec.describe AuthHelper, feature_category: :system_access do
 
   describe '#provider_has_icon?' do
     it 'returns true for defined providers' do
-      expect(helper.provider_has_icon?(described_class::PROVIDERS_WITH_ICONS.sample)).to eq true
+      expect(helper.provider_has_icon?(described_class::PROVIDERS_WITH_ICONS.sample)).to be true
     end
 
     it 'returns false for undefined providers' do
@@ -277,7 +402,7 @@ RSpec.describe AuthHelper, feature_category: :system_access do
   end
 
   describe '#allow_admin_mode_password_authentication_for_web?' do
-    let(:user) { create(:user) }
+    let(:user) { build_stubbed(:user) }
 
     subject { helper.allow_admin_mode_password_authentication_for_web? }
 
@@ -304,16 +429,14 @@ RSpec.describe AuthHelper, feature_category: :system_access do
     end
 
     context 'when user got password automatically set' do
-      before do
-        user.update_attribute(:password_automatically_set, true)
-      end
+      let(:user) { build_stubbed(:user, password_automatically_set: true) }
 
       it { is_expected.to be(false) }
     end
   end
 
   describe '#auth_active?' do
-    let(:user) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
 
     def auth_active?
       helper.auth_active?(provider)
@@ -352,6 +475,190 @@ RSpec.describe AuthHelper, feature_category: :system_access do
     end
   end
 
+  describe '#gitlab_provided_oauth_application?' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:owner) { build_stubbed(:user) }
+
+    where(:dot_com, :app_owner, :dynamic, :cimd_url, :expected) do
+      true  | nil    | false | nil                                 | true
+      false | nil    | false | nil                                 | false
+      true  | :owner | false | nil                                 | false
+      true  | nil    | true  | nil                                 | false
+      true  | nil    | false | 'https://client.example.com/c.json' | false
+    end
+
+    with_them do
+      let(:application) do
+        build_stubbed(:oauth_application, owner: app_owner && owner, dynamic: dynamic, cimd_url: cimd_url)
+      end
+
+      before do
+        allow(Gitlab).to receive(:com?).and_return(dot_com)
+      end
+
+      it { expect(helper.gitlab_provided_oauth_application?(application)).to eq(expected) }
+    end
+  end
+
+  describe '#gitlab_provided_iam_client?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:dot_com, :owner, :dynamic, :expected) do
+      true  | ''                 | false | true
+      true  | nil                | nil   | true
+      false | ''                 | false | false
+      true  | ''                 | true  | false
+      true  | 'GitLab User'      | false | false
+      true  | 'An administrator' | false | false
+    end
+
+    with_them do
+      before do
+        allow(Gitlab).to receive(:com?).and_return(dot_com)
+      end
+
+      it { expect(helper.gitlab_provided_iam_client?(owner: owner, dynamic: dynamic)).to eq(expected) }
+    end
+  end
+
+  describe '#normalize_provider' do
+    before do
+      stub_feature_flags(iam_federated_login: true)
+    end
+
+    it 'strips the iam_ prefix' do
+      expect(helper.normalize_provider('iam_github')).to eq('github')
+    end
+
+    it 'leaves a canonical name unchanged' do
+      expect(helper.normalize_provider('github')).to eq('github')
+    end
+
+    it 'leaves a blank provider unchanged' do
+      expect(helper.normalize_provider(nil)).to be_nil
+    end
+
+    context 'when the iam_federated_login feature flag is disabled' do
+      before do
+        stub_feature_flags(iam_federated_login: false)
+      end
+
+      it 'leaves the iam_ prefix in place' do
+        expect(helper.normalize_provider('iam_github')).to eq('iam_github')
+      end
+    end
+  end
+
+  describe '#display_providers_on_profile?' do
+    it 'hides the section when only iam_ providers exist and iam_federated_login is disabled' do
+      allow(helper).to receive(:auth_providers).and_return([:iam_github])
+
+      expect(helper.display_providers_on_profile?).to be(false)
+    end
+  end
+
+  describe '#profile_button_based_providers' do
+    before do
+      allow(helper).to receive(:auth_providers).and_return([:github, :iam_github])
+    end
+
+    it 'hides the iam_ providers while iam_federated_login is disabled' do
+      expect(helper.profile_button_based_providers).to eq([:github])
+    end
+
+    context 'when iam_federated_login is enabled' do
+      before do
+        stub_feature_flags(iam_federated_login: true)
+      end
+
+      it 'shows the iam_ provider in place of its direct partner' do
+        expect(helper.profile_button_based_providers).to eq([:iam_github])
+      end
+
+      it 'keeps one entry when both providers are disabled for sign-in' do
+        stub_application_setting(disabled_oauth_sign_in_sources: %w[github iam_github])
+
+        expect(helper.profile_button_based_providers).to eq([:github])
+      end
+
+      context 'when the rollout flag is disabled' do
+        before do
+          stub_feature_flags(federated_oidc_rollout_github: false)
+        end
+
+        it 'shows the direct provider only' do
+          expect(helper.profile_button_based_providers).to eq([:github])
+        end
+
+        it 'shows the iam_ provider while the direct one is disabled for sign-in' do
+          stub_application_setting(disabled_oauth_sign_in_sources: ['github'])
+
+          expect(helper.profile_button_based_providers).to eq([:iam_github])
+        end
+      end
+    end
+  end
+
+  describe '#federated_button_based_providers' do
+    before do
+      allow(helper).to receive(:auth_providers).and_return([:google_oauth2, :github, :iam_github, :iam_google_oauth2])
+    end
+
+    it 'returns only the iam_ providers' do
+      expect(helper.federated_button_based_providers).to eq(%w[iam_github iam_google_oauth2])
+    end
+
+    it 'drops an iam_ provider disabled for sign-in' do
+      stub_application_setting(disabled_oauth_sign_in_sources: ['iam_github'])
+
+      expect(helper.federated_button_based_providers).to eq(%w[iam_google_oauth2])
+    end
+
+    it 'keeps the iam_ providers while their direct partners are disabled for sign-in' do
+      stub_application_setting(disabled_oauth_sign_in_sources: %w[github google_oauth2])
+
+      expect(helper.federated_button_based_providers).to match_array(%w[iam_github iam_google_oauth2])
+    end
+  end
+
+  describe '#count_sign_in_page_providers' do
+    let(:counter) { instance_double(Prometheus::Client::Counter, increment: nil) }
+
+    before do
+      allow(Gitlab::Metrics).to receive(:counter).and_call_original
+      allow(Gitlab::Metrics).to receive(:counter)
+        .with(:gitlab_sign_in_page_provider_buttons_total, anything, anything)
+        .and_return(counter)
+    end
+
+    it 'counts nothing while iam_federated_login is disabled' do
+      stub_feature_flags(iam_federated_login: false)
+
+      helper.count_sign_in_page_providers('sign_in', %w[iam_github google_oauth2])
+
+      expect(counter).not_to have_received(:increment)
+    end
+
+    context 'when iam_federated_login is enabled' do
+      before do
+        stub_feature_flags(iam_federated_login: true)
+      end
+
+      it 'counts each button by the canonical name of its provider and the flow it starts', :aggregate_failures do
+        helper.count_sign_in_page_providers('sign_in', ['iam_github', 'google_oauth2', :saml])
+
+        expect(counter).to have_received(:increment).exactly(3).times
+        expect(counter).to have_received(:increment)
+          .with(sign_in_page: 'sign_in', provider: 'github', flow: 'federated')
+        expect(counter).to have_received(:increment)
+          .with(sign_in_page: 'sign_in', provider: 'google_oauth2', flow: 'direct')
+        expect(counter).to have_received(:increment)
+          .with(sign_in_page: 'sign_in', provider: 'saml', flow: 'direct')
+      end
+    end
+  end
+
   describe '#auth_app_owner_text' do
     shared_examples 'generates text with the correct info' do
       it 'includes the name of the application owner' do
@@ -363,7 +670,7 @@ RSpec.describe AuthHelper, feature_category: :system_access do
     end
 
     context 'when owner is a user' do
-      let_it_be(:application) { create(:oauth_application) }
+      let(:application) { build_stubbed(:oauth_application) }
 
       let(:path_to_owner) { user_path(application.owner) }
 
@@ -379,14 +686,24 @@ RSpec.describe AuthHelper, feature_category: :system_access do
     end
 
     context 'when the user is missing' do
-      let_it_be(:application) { create(:oauth_application, :without_owner) }
+      let(:application) { build_stubbed(:oauth_application, :without_owner) }
 
       context 'when the application is dynamically created' do
-        let_it_be(:application) { create(:oauth_application, :dynamic) }
+        let(:application) { build_stubbed(:oauth_application, :dynamic) }
 
         it 'returns a warning' do
           expect(helper.auth_app_owner_text(application))
             .to be('An anonymous service added this dynamically created OAuth application ')
+        end
+      end
+
+      context 'when the application was registered from a client metadata document' do
+        let(:application) do
+          build_stubbed(:oauth_application, :without_owner, cimd_url: 'https://client.example.com/oauth/client.json')
+        end
+
+        it 'names an anonymous service' do
+          expect(helper.auth_app_owner_text(application)).to be('An anonymous service added this OAuth application ')
         end
       end
 
@@ -840,7 +1157,7 @@ RSpec.describe AuthHelper, feature_category: :system_access do
   describe '#step_up_auth_params' do
     using RSpec::Parameterized::TableSyntax
 
-    let(:current_user) { instance_double('User', flipper_id: '1') }
+    let(:current_user) { instance_double(User, flipper_id: '1') }
 
     let(:oidc_setting_with_admin_mode_step_up) do
       build(:omniauth_provider_config,
@@ -932,7 +1249,7 @@ RSpec.describe AuthHelper, feature_category: :system_access do
   end
 
   describe '#current_password_required?' do
-    let(:user) { create(:user) }
+    let(:user) { build_stubbed(:user, password_automatically_set: password_automatically_set) }
 
     subject(:current_password_required) { helper.current_password_required? }
 
@@ -951,7 +1268,6 @@ RSpec.describe AuthHelper, feature_category: :system_access do
 
     with_them do
       it "returns the correct expectation" do
-        user.update_attribute(:password_automatically_set, password_automatically_set)
         stub_application_setting(password_authentication_enabled_for_web: allow_password_authentication_for_web)
 
         expect(current_password_required).to eq(expectation)

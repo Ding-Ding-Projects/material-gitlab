@@ -19,6 +19,19 @@ RSpec.describe Tooling::ParallelRSpecRunner, feature_category: :tooling do # rub
 
     before do
       allow(Knapsack::AllocatorBuilder).to receive(:new).and_return(allocator_builder)
+
+      # Neutralize the ambient CI/balancing environment so examples deterministically
+      # take the static path. In a balanced CI job these are set process-wide, which
+      # would otherwise send `runner.run` into the real balanced runner (nested).
+      # Contexts that exercise the CI/balancing paths override these below.
+      stub_env('GITLAB_CI', nil)
+      stub_env('GLCI_USE_TEST_BALANCING', nil)
+      stub_env('CI_NODE_TOTAL', nil)
+      stub_env('GLCI_FILE_READS_CAPTURE', nil)
+      stub_env('GLCI_PER_TEST_COVERAGE', nil)
+      stub_env('GLCI_PER_TEST_COVERAGE_DELTA', nil)
+      stub_env('CI_COMMIT_REF_NAME', 'master')
+      stub_env('CI_DEFAULT_BRANCH', 'master')
     end
 
     after do
@@ -164,7 +177,7 @@ RSpec.describe Tooling::ParallelRSpecRunner, feature_category: :tooling do # rub
 
       def expect_dry_run_command(command)
         expect(runner).to receive(:system).with(
-          hash_including('NO_KNAPSACK' => '1', 'SIMPLECOV' => '0'),
+          hash_including('NO_KNAPSACK' => '1', 'SIMPLECOV' => '0', 'GLCI_PER_TEST_COVERAGE' => nil),
           *command
         ) do
           File.write(json_report_path, JSON.dump({ 'examples' => dry_run_examples }))
@@ -253,6 +266,139 @@ RSpec.describe Tooling::ParallelRSpecRunner, feature_category: :tooling do # rub
       end
     end
     # rubocop:enable Gitlab/Json
+
+    context 'with test balancing (parallel job)' do
+      let(:rspec_args) { nil }
+      let(:balancing_runner) { instance_double(Gitlab::TestBalancing::Runner::Rspec) }
+      let(:master_report_file) do
+        Tempfile.new('master_report.json').tap do |f|
+          f.write(JSON.dump({ '01_spec.rb' => 65 })) # rubocop:disable Gitlab/Json -- standard JSON is sufficient
+          f.rewind
+        end
+      end
+
+      subject(:runner) { described_class.new(rspec_args: rspec_args) }
+
+      before do
+        stub_env('CI_NODE_TOTAL', '4')
+        stub_env('GLCI_USE_TEST_BALANCING', 'true')
+        stub_env('GITLAB_CI', 'true')
+        stub_env('KNAPSACK_RSPEC_SUITE_REPORT_PATH', master_report_file.path)
+        allow(Knapsack.logger).to receive(:info)
+        allow(allocator_builder).to receive(:filter_tests=).with(filter_tests)
+        allow(FileUtils).to receive(:mkdir_p)
+        allow(File).to receive(:write).and_call_original
+        allow(File).to receive(:write).with(%r{node_specs_expected_duration\.json}, anything)
+      end
+
+      after do
+        master_report_file.close
+        master_report_file.unlink
+      end
+
+      context 'when the node has no allocated tests' do
+        let(:node_tests) { [] }
+
+        it 'exits gracefully without balancing or running rspec' do
+          expect(Gitlab::TestBalancing::Runner::Rspec).not_to receive(:new)
+          expect(runner).not_to receive(:exec)
+
+          runner.run
+        end
+      end
+
+      context 'when GLCI_USE_TEST_BALANCING is not set' do
+        before do
+          stub_env('GLCI_USE_TEST_BALANCING', nil)
+        end
+
+        it 'falls back to the static split without balancing' do
+          expect(Gitlab::TestBalancing::Runner::Rspec).not_to receive(:new)
+          expect(runner).to receive(:exec).with(*(%w[bundle exec rspec --] + node_tests))
+
+          runner.run
+        end
+      end
+
+      context 'when file reads capture is enabled in the per-test coverage pipeline' do
+        before do
+          stub_env('GLCI_FILE_READS_CAPTURE', 'true')
+          stub_env('GLCI_PER_TEST_COVERAGE', 'true')
+          stub_env('GLCI_PER_TEST_COVERAGE_DELTA', 'true')
+        end
+
+        it 'skips balancing and runs the node split through the fork runner' do
+          expect(Gitlab::TestBalancing::Runner::Rspec).not_to receive(:new)
+          expect(runner).to receive(:exec).with(*(%w[bundle exec ruby tooling/bin/fork_rspec --] + node_tests))
+
+          runner.run
+        end
+      end
+
+      context 'when a file reads capture condition is not met' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:capture, :per_test_coverage, :delta, :ref) do
+          'true' | 'true' | 'true' | 'feature' # not the default branch
+          'true' | nil    | 'true' | 'master'  # outside the per-test coverage pipeline
+          'true' | 'true' | nil    | 'master'  # outside the delta per-test coverage pipeline
+          nil    | 'true' | 'true' | 'master'  # capture not enabled
+        end
+
+        with_them do
+          before do
+            stub_env('GLCI_FILE_READS_CAPTURE', capture)
+            stub_env('GLCI_PER_TEST_COVERAGE', per_test_coverage)
+            stub_env('GLCI_PER_TEST_COVERAGE_DELTA', delta)
+            stub_env('CI_COMMIT_REF_NAME', ref)
+          end
+
+          it 'keeps test balancing and plain rspec' do
+            allow(Gitlab::TestBalancing::Runner::Rspec).to receive(:new).and_return(balancing_runner)
+            expect(balancing_runner).to receive(:run)
+              .and_return(Gitlab::TestBalancing::Runner::Rspec::Result.new(status: 0, unavailable: true))
+            expect(runner).to receive(:exec).with(*(%w[bundle exec rspec --] + node_tests))
+
+            runner.run
+          end
+        end
+      end
+
+      it 'hands the node split (with durations) to the gem runner and exits with its status' do
+        expect(Gitlab::TestBalancing::Runner::Rspec).to receive(:new).with(
+          test_splits: [{ path: '01_spec.rb', expected_duration: 65 }, { path: '03_spec.rb', expected_duration: nil }],
+          rspec_args: [],
+          logger: Knapsack.logger
+        ).and_return(balancing_runner)
+
+        expect(balancing_runner).to receive(:run)
+          .and_return(Gitlab::TestBalancing::Runner::Rspec::Result.new(status: 0, unavailable: false))
+
+        expect(runner).to receive(:exit).with(0)
+
+        runner.run
+      end
+
+      it 'exits with the failure status returned by the gem runner' do
+        allow(Gitlab::TestBalancing::Runner::Rspec).to receive(:new).and_return(balancing_runner)
+        expect(balancing_runner).to receive(:run)
+          .and_return(Gitlab::TestBalancing::Runner::Rspec::Result.new(status: 1, unavailable: false))
+
+        expect(runner).to receive(:exit).with(1)
+
+        runner.run
+      end
+
+      it 'falls back to the static split when the feature is unavailable' do
+        allow(Gitlab::TestBalancing::Runner::Rspec).to receive(:new).and_return(balancing_runner)
+        expect(balancing_runner).to receive(:run)
+          .and_return(Gitlab::TestBalancing::Runner::Rspec::Result.new(status: 0, unavailable: true))
+
+        expect(runner).to receive(:exec).with(*(%w[bundle exec rspec --] + node_tests))
+
+        runner.run
+      end
+    end
 
     def expect_command(cmd)
       expect(runner).to receive(:exec).with(*cmd)

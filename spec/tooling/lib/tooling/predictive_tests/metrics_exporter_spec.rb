@@ -310,6 +310,23 @@ RSpec.describe Tooling::PredictiveTests::MetricsExporter, feature_category: :too
         )
       end
 
+      context "when feature specs are in a domain" do
+        let(:feature_spec) { "domains/example/ee/spec/features/foo_spec.rb" }
+        let(:non_feature_spec) { "domains/example/spec/models/bar_spec.rb" }
+
+        it "counts domain feature specs and skips other domain specs" do
+          exporter.execute
+
+          expect(read_metrics("duo")).to include(
+            "core_metrics" => hash_including(
+              "failed_test_files_count" => 1,
+              "missed_failing_test_files" => 0,
+              "predicted_failing_test_files" => 1
+            )
+          )
+        end
+      end
+
       context 'when GLCI_PREDICTIVE_DUO_SYSTEM_TESTS_PATH is not set' do
         before do
           stub_env('GLCI_PREDICTIVE_DUO_SYSTEM_TESTS_PATH' => nil)

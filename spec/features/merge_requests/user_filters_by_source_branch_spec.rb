@@ -30,8 +30,8 @@ RSpec.describe 'Merge Requests > User filters by source branch', :js, feature_ca
       select_tokens 'Source branch', 'source1', search_token: true, submit: true
 
       expect(page).to have_issuable_counts(open: 1, merged: 1, closed: 1, all: 3)
-      expect(page).to have_content mr1.title
-      expect(page).not_to have_content mr2.title
+      expect(page).to have_text mr1.title
+      expect(page).to have_no_text mr2.title
     end
   end
 
@@ -40,8 +40,8 @@ RSpec.describe 'Merge Requests > User filters by source branch', :js, feature_ca
       select_tokens 'Source branch', 'source2', search_token: true, submit: true
 
       expect(page).to have_issuable_counts(open: 1, merged: 0, closed: 0, all: 1)
-      expect(page).not_to have_content mr1.title
-      expect(page).to have_content mr2.title
+      expect(page).to have_no_text mr1.title
+      expect(page).to have_text mr2.title
     end
   end
 end

@@ -16,8 +16,8 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
   let(:commit_message)      { trailer_line(trailer, user.name, user.public_email) }
   let(:commit_message_html) { commit_html(commit_message) }
 
-  context 'detects' do
-    context 'trailers in the form of *-by' do
+  context 'when detecting' do
+    context 'for trailers in the form of *-by' do
       where(:commit_trailer) do
         ["#{FFaker::Lorem.word}-by:", "#{FFaker::Lorem.word}-BY:", "#{FFaker::Lorem.word}-By:"]
       end
@@ -79,7 +79,16 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
       )
     end
 
-    context 'non GitLab users' do
+    it 'finds users through the resolver shared with the pipeline run' do
+      resolver = Banzai::ReferenceResolver.new
+      expect(resolver).to receive(:users).at_least(:once).and_call_original
+
+      doc = filter(commit_message_html, {}, { reference_resolver: resolver })
+
+      expect_to_have_user_link_with_avatar(doc, user: user, trailer: trailer)
+    end
+
+    context 'for non GitLab users' do
       shared_examples 'mailto links' do
         it 'replaces them with mailto links' do
           _, message_html = build_commit_message(
@@ -100,6 +109,16 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
         end
 
         it_behaves_like 'mailto links'
+
+        it 'uses the absolute URL of the default avatar' do
+          _, message_html = build_commit_message(trailer: trailer, name: FFaker::Name.name, email: email)
+
+          doc = filter(message_html)
+
+          expect(doc.css('img')[0].attr('src')).to eq(
+            URI.join(Gitlab.config.gitlab.url, ActionController::Base.helpers.image_path('no_avatar.png')).to_s
+          )
+        end
       end
 
       context 'when Gravatar is enabled' do
@@ -124,7 +143,7 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
       expect_to_have_mailto_link_with_avatar(doc, email: email, trailer: different_trailer)
     end
 
-    context 'special names' do
+    context 'for special names' do
       where(:name) do
         [
           'John S. Doe',
@@ -133,7 +152,7 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
       end
 
       with_them do
-        it do
+        it 'replaces the trailer with a mailto link and keeps the name in the text' do
           message, message_html = build_commit_message(
             trailer: trailer,
             name: name,
@@ -149,7 +168,7 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
     end
   end
 
-  context "ignores" do
+  context "when ignoring" do
     it 'commit messages without trailers' do
       exp = message = commit_html(Array.new(5) { FFaker::Lorem.sentence }.join("\n"))
       doc = filter(message)
@@ -175,7 +194,7 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
     end
   end
 
-  context "structure" do
+  context "for structure" do
     it 'does not prepend newlines to the commit message' do
       doc = filter(commit_message_html)
 
@@ -255,9 +274,7 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
     end
 
     context 'with Gitlab-hosted avatars in commit trailers' do
-      # Because commit trailers are contained within markdown,
-      # any path-only link will automatically be prefixed
-      # with the path of its repository.
+      # Trailers live inside markdown, so path-only links get prefixed with the repository path.
       # See: "build_relative_path" in "lib/banzai/filter/relative_link_filter.rb"
       let(:user_with_avatar) { create(:user, :public_email, :with_avatar, username: 'foobar') }
 
@@ -272,6 +289,16 @@ RSpec.describe Banzai::Filter::CommitTrailersFilter, feature_category: :source_c
         expected = "#{Gitlab.config.gitlab.url}#{user_with_avatar.avatar_url}"
 
         expect(doc.css('img')[0].attr('src')).to start_with expected
+      end
+
+      it 'uses the absolute URL of the default avatar for a user without an avatar when Gravatar is disabled' do
+        stub_application_setting(gravatar_enabled: false)
+
+        doc = filter(commit_message_html)
+
+        expect(doc.css('img')[0].attr('src')).to eq(
+          URI.join(Gitlab.config.gitlab.url, ActionController::Base.helpers.image_path('no_avatar.png')).to_s
+        )
       end
     end
   end

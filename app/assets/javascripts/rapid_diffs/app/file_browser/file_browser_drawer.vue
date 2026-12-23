@@ -35,7 +35,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(useDiffsView, ['totalFilesCount']),
+    ...mapState(useDiffsView, ['totalFilesCount', 'currentDiffFileHash']),
     ...mapState(useDiffsList, ['loadedFiles']),
     ...mapState(useFileBrowser, ['fileBrowserDrawerVisible']),
   },
@@ -44,7 +44,7 @@ export default {
       this.openedOnce = true;
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     useFileBrowser().setFileBrowserDrawerVisibility(false);
   },
   methods: {
@@ -72,7 +72,7 @@ export default {
       @close="close"
     >
       <template #title>
-        <h2 class="gl-my-0 gl-text-size-h2 gl-leading-24">{{ s__('RapidDiffs|File browser') }}</h2>
+        <h2 class="gl-heading-scale-500 gl-my-0">{{ s__('RapidDiffs|File browser') }}</h2>
       </template>
       <template #default>
         <diffs-file-tree
@@ -80,8 +80,10 @@ export default {
           :loaded-files="loadedFiles"
           :total-files-count="totalFilesCount"
           :group-blobs-list-items="groupBlobsListItems"
+          :current-diff-file-id="currentDiffFileHash"
           :linked-file-path="linkedFilePath"
           @click-file="clickFile"
+          @select-file="close"
           @toggle-folder="toggleFolder"
         />
       </template>

@@ -111,17 +111,17 @@ export default {
 
         <div class="issuable-info gl-hidden @sm/panel:!gl-inline-block">
           <span class="issuable-authored">
-            <span v-gl-tooltip:tooltipcontainer.bottom :title="tooltipTitle(requirement.createdAt)"
+            <span v-gl-tooltip.bottom :title="tooltipTitle(requirement.createdAt)"
               >&middot;
               <time :datetime="requirement.createdAt">{{ createdAtFormatted }}</time></span
             >
             {{ __('by') }}
-            <gl-link ref="authorLink" class="author-link js-user-link" :href="author.webUrl">
+            <gl-link ref="authorLink" class="author-link js-user-link" :href="author.webPath">
               <span class="author">{{ author.name }}</span>
             </gl-link>
           </span>
           <span
-            v-gl-tooltip:tooltipcontainer.bottom
+            v-gl-tooltip.bottom
             :title="tooltipTitle(requirement.updatedAt)"
             class="issuable-updated-at"
             >&middot; <time :datetime="requirement.updatedAt">{{ updatedAtFormatted }}</time></span

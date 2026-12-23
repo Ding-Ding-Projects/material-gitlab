@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: AI Framework
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: セキュリティの脆弱性を分析し、ビジネスインパクトに基づいて修正の優先順位をつけます。
 title: セキュリティの脆弱性を分析し、修正の優先順位をつけます
 ---

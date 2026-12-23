@@ -70,6 +70,34 @@ RSpec.describe WorkItems::LegacyEpics::Imports::CreateFromImportedEpicService, f
       expect(work_item.resource_state_events.first.state).to eq('opened') # Assuming initial state
     end
 
+    context 'when the work item status feature is available' do
+      let(:lifecycle) do
+        WorkItems::TypesFramework::Provider.new(group).find_by_base_type(:epic).status_lifecycle_for(group.id)
+      end
+
+      before do
+        stub_licensed_features(epics: true, work_item_status: true)
+      end
+
+      it 'gives the work item the default status for its state' do
+        expect(result.issue.current_status.status).to eq(lifecycle.default_open_status)
+      end
+
+      it 'does not add a status system note' do
+        expect(result.issue.notes.system).to be_empty
+      end
+
+      context 'when the epic is closed' do
+        before do
+          epic_object.state_id = Epic.available_states[:closed]
+        end
+
+        it 'gives the work item the default closed status' do
+          expect(result.issue.current_status.status).to eq(lifecycle.default_closed_status)
+        end
+      end
+    end
+
     it 'raises when epic work item is invalid' do
       epic_object.title = nil
 
@@ -94,8 +122,11 @@ RSpec.describe WorkItems::LegacyEpics::Imports::CreateFromImportedEpicService, f
       yml_hash_associations = yml_epic_data.select { |attr| attr.is_a?(Hash) }.map { |h| h.each_key.first.to_s }
       all_yml_associations = yml_symbol_associations + yml_hash_associations
 
-      handled_associations =
-        ::WorkItems::LegacyEpics::Imports::CreateFromImportedEpicService::ADDITIONAL_IMPORT_ASSOCIATIONS
+      # Associations the service handles during epic-to-work-item import. Update the
+      # service and this list when import_export.yml gains an epic association.
+      handled_associations = %w[
+        award_emoji label_links parent relative_position events notes resource_state_events
+      ]
 
       unhandled_associations = all_yml_associations - handled_associations
 

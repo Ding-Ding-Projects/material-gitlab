@@ -8,14 +8,16 @@ module Gitlab
 
         SUPPORTED_RECORD_TYPES = [::Release.name, ::Issue.name, ::MergeRequest.name, ::Note.name].freeze
 
-        # note_text - An instance of `Gitlab::GithubImport::Representation::NoteText`.
-        # project - An instance of `Project`.
-        # client - An instance of `Gitlab::GithubImport::Client`.
-        def initialize(note_text, project, client)
+        # note_text - A Representation::NoteText. project - A Project. client - A Gitlab::GithubImport::Client.
+        # reuse_upload - Optional callable returning an existing upload link for an attachment, or nil to download it.
+        # record_upload - Optional callable receiving each attachment and the upload downloaded for it.
+        def initialize(note_text, project, client, reuse_upload: nil, record_upload: nil)
           @note_text = note_text
           @project = project
           @client = client
           @web_endpoint = client.web_endpoint
+          @reuse_upload = reuse_upload
+          @record_upload = record_upload
         end
 
         def execute
@@ -121,7 +123,7 @@ module Gitlab
             convert_project_content_link(attachment.url, project_import_source)
           elsif attachment.media?(project_import_source) || attachment.doc_belongs_to_project?(project_import_source) ||
               attachment.user_attachment?
-            download_attachment(attachment)
+            @reuse_upload&.call(attachment) || download_attachment(attachment)
           else # url to other GitHub project
             attachment.url
           end
@@ -150,19 +152,23 @@ module Gitlab
 
           file = downloader.perform
 
-          # for ghe imports skip file attachments
-          # in these cases the AttachmentsDownloader returns the redirect url
-          # so we return the original attachment.url
-          if web_endpoint != ::Octokit::Default.web_endpoint && file.is_a?(String) && file.starts_with?(github_file_url_regex) # rubocop:disable Layout/LineLength,Lint/RedundantCopDisableDirective -- minor infraction
-            return attachment.url
-          end
+          # AttachmentsDownloader returns the URL as a String instead of a File when a GHE
+          # server redirected it to a login page, whatever the attachment path looks like.
+          return attachment.url if file.is_a?(String)
 
           # for ghe imports check on filetype to add ext to video attachments
-          file = update_ghe_video_path(file) unless web_endpoint == ::Octokit::Default.web_endpoint
+          filepath = web_endpoint == ::Octokit::Default.web_endpoint ? file.path : update_ghe_video_path(file)
 
-          uploader = UploadService.new(project, file, FileUploader).execute
+          uploader = File.open(filepath, 'rb') { |f| UploadService.new(project, f, FileUploader).execute }
+          record_upload(attachment, uploader)
 
           uploader.to_h[:url]
+        ensure
+          downloader&.delete
+        end
+
+        def record_upload(attachment, uploader)
+          @record_upload&.call(attachment, uploader.upload)
         end
 
         def options
@@ -203,10 +209,9 @@ module Gitlab
 
         def update_ghe_video_path(file)
           filepath = file.path
-          return file if File.extname(filepath).present?
+          return filepath if File.extname(filepath).present?
 
           mime_type = Marcel::MimeType.for(Pathname.new(filepath))
-          return file unless mime_type.start_with?('video/')
 
           extension = case mime_type
                       when 'video/quicktime' then '.mov'
@@ -214,17 +219,15 @@ module Gitlab
                       when 'video/webm' then '.webm'
                       end
 
-          return file if extension.blank?
+          return filepath if extension.blank?
 
-          new_path = "#{filepath}.#{extension}"
+          new_path = "#{filepath}#{extension}"
           FileUtils.mv(filepath, new_path)
-          File.open(new_path, 'rb')
-        end
-
-        def github_file_url_regex
-          %r{#{Regexp.escape(web_endpoint)}/.*/files/}
+          new_path
         end
       end
     end
   end
 end
+
+Gitlab::GithubImport::Importer::NoteAttachmentsImporter.prepend_mod

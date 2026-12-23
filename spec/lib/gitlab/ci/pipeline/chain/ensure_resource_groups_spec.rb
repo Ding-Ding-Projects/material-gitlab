@@ -16,7 +16,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureResourceGroups do
   let(:step) { described_class.new(pipeline, command) }
 
   describe '#perform!' do
-    subject { step.perform! }
+    subject(:perform) { step.perform! }
 
     before do
       job.pipeline = pipeline
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureResourceGroups do
       end
 
       it 'ensures the resource group existence' do
-        expect { subject }.to change { Ci::ResourceGroup.count }.by(1)
+        expect { perform }.to change { Ci::ResourceGroup.count }.by(1)
 
         expect(project.resource_groups.find_by_key('production')).to be_present
         expect(job.resource_group.key).to eq('production')
@@ -40,7 +40,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureResourceGroups do
         end
 
         it 'ensures the resource group existence' do
-          expect { subject }.not_to change { Ci::ResourceGroup.count }
+          expect { perform }.not_to change { Ci::ResourceGroup.count }
 
           expect(project.resource_groups.find_by_key('production')).to be_present
           expect(job.resource_group.key).to eq('production')
@@ -53,7 +53,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureResourceGroups do
         end
 
         it 'does not create any resource groups' do
-          expect { subject }.not_to change { Ci::ResourceGroup.count }
+          expect { perform }.not_to change { Ci::ResourceGroup.count }
 
           expect(job.resource_group).to be_nil
         end
@@ -69,7 +69,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureResourceGroups do
           let(:resource_group_key) { '${VAR}_GROUP' }
 
           it 'always expands the single layer of variables' do
-            expect { subject }.to change { Ci::ResourceGroup.count }.by(1)
+            expect { perform }.to change { Ci::ResourceGroup.count }.by(1)
             expect(project.resource_groups.find_by_key('TE_GROUP')).to be_present
           end
         end
@@ -78,7 +78,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureResourceGroups do
           let(:resource_group_key) { '${NESTED_VAR}_GROUP' }
 
           it 'expands all of the nested variables before creating the group' do
-            expect { subject }.to change { Ci::ResourceGroup.count }.by(1)
+            expect { perform }.to change { Ci::ResourceGroup.count }.by(1)
             expect(project.resource_groups.find_by_key('TEST_GROUP')).to be_present
           end
         end
@@ -89,7 +89,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureResourceGroups do
       let!(:job) { build(:ci_build, project: project) }
 
       it 'does not create any resource groups' do
-        expect { subject }.not_to change { Ci::ResourceGroup.count }
+        expect { perform }.not_to change { Ci::ResourceGroup.count }
       end
     end
   end

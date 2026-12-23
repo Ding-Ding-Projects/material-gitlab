@@ -8,19 +8,26 @@ RSpec.describe Packages::Npm::DeprecatePackageService, feature_category: :packag
 
   let_it_be(:package_name) { "@#{namespace.path}/my-app" }
   let_it_be_with_reload(:package_1) do
-    create(:npm_package, project: project, name: package_name, version: '1.0.1').tap do |package|
+    create(:npm_package, project: project, name: package_name, version: '1.0.1',
+      without_package_files: true).tap do |package|
       create(:npm_metadatum, package: package)
     end
   end
 
   let_it_be_with_reload(:package_2) do
-    create(:npm_package, project: project, name: package_name, version: '1.0.2').tap do |package|
+    create(:npm_package, project: project, name: package_name, version: '1.0.2',
+      without_package_files: true).tap do |package|
       create(:npm_metadatum, package: package)
     end
   end
 
-  let_it_be(:package_3) { create(:npm_package, project: project, name: package_name, version: '1.0.3') }
-  let_it_be(:package_4) { create(:npm_package, project: project, name: package_name, version: '1.0.4') }
+  let_it_be(:package_3) do
+    create(:npm_package, project: project, name: package_name, version: '1.0.3', without_package_files: true)
+  end
+
+  let_it_be(:package_4) do
+    create(:npm_package, project: project, name: package_name, version: '1.0.4', without_package_files: true)
+  end
 
   let(:service) { described_class.new(project, params) }
 
@@ -63,14 +70,8 @@ RSpec.describe Packages::Npm::DeprecatePackageService, feature_category: :packag
           execute
         end
 
-        # 1. each_batch lower bound
-        # 2. each_batch upper bound
-        # 3. SELECT packages_packages.id, packages_packages.version FROM packages_packages
-        # 4. SELECT packages_npm_metadata.* FROM packages_npm_metadata
-        # 5. TRANSACTION
-        # 6. INSERT INSERT INTO packages_npm_metadata (...) VALUES (...) DO UPDATE SET ...
-        # 7. UPDATE packages_packages SET status =
-        # 8. TRANSACTION
+        # each_batch bounds (2), packages and npm metadata selects (2), then a transaction
+        # around the metadata upsert and the status update (2 + 2).
         expect(queries.count).to eq(8)
       end
 

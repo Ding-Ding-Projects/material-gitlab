@@ -13,26 +13,34 @@ describe('Productivity Analytics utils', () => {
   const projectWithNamespace = 'gitlab-org/gitlab-test';
 
   describe('getLabelsEndpoint', () => {
-    it('returns the group labels path when no project is given', () => {
-      expect(getLabelsEndpoint(namespacePath)).toBe('/groups/gitlab-org/-/labels');
+    describe('when no project is given', () => {
+      it('returns the group labels path', () => {
+        expect(getLabelsEndpoint(namespacePath)).toBe('/groups/gitlab-org/-/labels');
+      });
     });
 
-    it('returns the project labels path when a project is given', () => {
-      expect(getLabelsEndpoint(namespacePath, projectWithNamespace)).toBe(
-        '/gitlab-org/gitlab-test/-/labels',
-      );
+    describe('when a project is given', () => {
+      it('returns the project labels path', () => {
+        expect(getLabelsEndpoint(namespacePath, projectWithNamespace)).toBe(
+          '/gitlab-org/gitlab-test/-/labels',
+        );
+      });
     });
   });
 
   describe('getMilestonesEndpoint', () => {
-    it('returns the group milestone path when no project is given', () => {
-      expect(getMilestonesEndpoint(namespacePath)).toBe('/groups/gitlab-org/-/milestones');
+    describe('when no project is given', () => {
+      it('returns the group milestone path', () => {
+        expect(getMilestonesEndpoint(namespacePath)).toBe('/groups/gitlab-org/-/milestones');
+      });
     });
 
-    it('returns the project milestone path when a project is given', () => {
-      expect(getMilestonesEndpoint(namespacePath, projectWithNamespace)).toBe(
-        '/gitlab-org/gitlab-test/-/milestones',
-      );
+    describe('when a project is given', () => {
+      it('returns the project milestone path', () => {
+        expect(getMilestonesEndpoint(namespacePath, projectWithNamespace)).toBe(
+          '/gitlab-org/gitlab-test/-/milestones',
+        );
+      });
     });
   });
 
@@ -49,16 +57,28 @@ describe('Productivity Analytics utils', () => {
       global.Date.now = realDateNow;
     });
 
-    it('returns the minDate when the computed date (today minus defaultDaysInPast) is before the minDate', () => {
-      const minDate = new Date('2019-09-30');
+    describe('when the computed date (today minus defaultDaysInPast) is before the minDate', () => {
+      let minDate;
 
-      expect(getDefaultStartDate(minDate, defaultDaysInPast)).toEqual(minDate);
+      beforeEach(() => {
+        minDate = new Date('2019-09-30');
+      });
+
+      it('returns the minDate', () => {
+        expect(getDefaultStartDate(minDate, defaultDaysInPast)).toEqual(minDate);
+      });
     });
 
-    it('returns the computed date (today minus defaultDaysInPast) when this is after the minDate', () => {
-      const minDate = new Date('2019-09-01');
+    describe('when the computed date (today minus defaultDaysInPast) is after the minDate', () => {
+      let minDate;
 
-      expect(getDefaultStartDate(minDate, defaultDaysInPast)).toEqual(new Date('2019-09-21'));
+      beforeEach(() => {
+        minDate = new Date('2019-09-01');
+      });
+
+      it('returns the computed date (today minus defaultDaysInPast)', () => {
+        expect(getDefaultStartDate(minDate, defaultDaysInPast)).toEqual(new Date('2019-09-21'));
+      });
     });
   });
 

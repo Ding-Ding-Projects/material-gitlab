@@ -7,8 +7,8 @@ query searchNamespacesWhereUserCanCreateProjects($search: String) {
         fullPath
         name
         visibility
-        webUrl
-        canPushInitialCommit @gl_introduced(version: "18.11.0")
+        webPath
+        canPushInitialCommit
       }
     }
     namespace {
@@ -16,8 +16,8 @@ query searchNamespacesWhereUserCanCreateProjects($search: String) {
       fullPath
       name
       visibility
-      webUrl
-      canPushInitialCommit @gl_introduced(version: "18.11.0")
+      webPath
+      canPushInitialCommit
     }
   }
 }

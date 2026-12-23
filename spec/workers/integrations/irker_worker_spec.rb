@@ -5,12 +5,7 @@ require 'spec_helper'
 RSpec.describe Integrations::IrkerWorker, '#perform', feature_category: :team_planning do
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:user) { create(:user) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:push_data, freeze: false) { HashWithIndifferentAccess.new(Gitlab::DataBuilder::Push.build_sample(project, user)) }
+  let(:push_data) { HashWithIndifferentAccess.new(Gitlab::DataBuilder::Push.build_sample(project, user)) }
   let_it_be(:channels) { ['irc://test.net/#test'] }
 
   let_it_be(:server_settings) do
@@ -20,7 +15,7 @@ RSpec.describe Integrations::IrkerWorker, '#perform', feature_category: :team_pl
     }
   end
 
-  let_it_be(:arguments) do
+  let(:arguments) do
     [
       project.id,
       channels,
@@ -36,8 +31,7 @@ RSpec.describe Integrations::IrkerWorker, '#perform', feature_category: :team_pl
 
   before do
     allow(TCPSocket).to receive(:new).and_return(tcp_socket)
-    allow(tcp_socket).to receive(:puts).and_return(true)
-    allow(tcp_socket).to receive(:close).and_return(true)
+    allow(tcp_socket).to receive_messages(puts: true, close: true)
   end
 
   context 'when local requests are not allowed' do
@@ -53,7 +47,7 @@ RSpec.describe Integrations::IrkerWorker, '#perform', feature_category: :team_pl
       allow(TCPSocket).to receive(:new).and_raise(Errno::ECONNREFUSED.new('test'))
     end
 
-    it { expect(subject.perform(*arguments)).to be_falsey }
+    it { expect(worker.perform(*arguments)).to be_falsey }
   end
 
   context 'when connection successful' do
@@ -62,7 +56,7 @@ RSpec.describe Integrations::IrkerWorker, '#perform', feature_category: :team_pl
         .to receive(:allow_local_requests_from_web_hooks_and_services?).and_return(true)
     end
 
-    it { expect(subject.perform(*arguments)).to be_truthy }
+    it { expect(worker.perform(*arguments)).to be_truthy }
 
     context 'with new branch' do
       it 'sends a correct message with branches url' do
@@ -75,7 +69,7 @@ RSpec.describe Integrations::IrkerWorker, '#perform', feature_category: :team_pl
 
         expect(tcp_socket).to receive(:puts).with(wrap_message(message))
 
-        subject.perform(*arguments)
+        worker.perform(*arguments)
       end
     end
 
@@ -87,7 +81,7 @@ RSpec.describe Integrations::IrkerWorker, '#perform', feature_category: :team_pl
 
         expect(tcp_socket).to receive(:puts).with(wrap_message(message))
 
-        subject.perform(*arguments)
+        worker.perform(*arguments)
       end
     end
 
@@ -104,7 +98,7 @@ RSpec.describe Integrations::IrkerWorker, '#perform', feature_category: :team_pl
 
         expect(tcp_socket).to receive(:puts).with(wrap_message(message))
 
-        subject.perform(*arguments)
+        worker.perform(*arguments)
       end
     end
   end

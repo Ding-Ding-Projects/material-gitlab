@@ -8,7 +8,9 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Aggregated::RecordsFetcher, fe
   let_it_be(:issue_2) { create(:issue, :confidential, project: project) }
   let_it_be(:issue_3) { create(:issue, project: project) }
 
-  let_it_be(:merge_request) { create(:merge_request, :unique_branches, source_project: project, target_project: project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project, target_project: project)
+  end
 
   let_it_be(:user) { create(:user, developer_of: project) }
 
@@ -18,7 +20,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Aggregated::RecordsFetcher, fe
   let_it_be(:stage_event_2) { create(:cycle_analytics_issue_stage_event, stage_event_hash_id: stage.stage_event_hash_id, project_id: project.id, issue_id: issue_2.id, start_event_timestamp: 5.years.ago, end_event_timestamp: 2.years.ago) } # duration: 3 years
   let_it_be(:stage_event_3) { create(:cycle_analytics_issue_stage_event, stage_event_hash_id: stage.stage_event_hash_id, project_id: project.id, issue_id: issue_3.id, start_event_timestamp: 6.years.ago, end_event_timestamp: 3.months.ago) } # duration: 5+ years
 
-  let(:params) { { from: 10.years.ago, to: Date.today, current_user: user } }
+  let(:params) { { from: 10.years.ago, to: Date.current, current_user: user } }
 
   subject(:records_fetcher) do
     query_builder = Gitlab::Analytics::CycleAnalytics::Aggregated::BaseQueryBuilder.new(stage: stage, params: params)

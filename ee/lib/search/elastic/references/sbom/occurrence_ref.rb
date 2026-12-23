@@ -14,16 +14,21 @@ module Search
 
           # Fields that need a migration to be finished. Use #set_field to conditionally set a field value
           # depending on if the migration has completed.
-          FIELDS_WITH_MIGRATIONS = {}.freeze
+          FIELDS_WITH_MIGRATIONS = {
+            'policy_violations' => :add_policy_violations_to_sbom_occurrence_refs
+          }.freeze
 
           # Maps schema versions to their corresponding migration names.
           # Set migration to nil for baseline versions that don't require migration completion.
           # The schema_version method dynamically selects the highest version whose migration
           # has completed.
           SCHEMA_VERSIONS = {
+            26_02 => FIELDS_WITH_MIGRATIONS['policy_violations'],
             26_01 => nil
           }.freeze
           SCHEMA_VERSION = SCHEMA_VERSIONS.keys.max.freeze
+
+          DEFAULT_SOURCE_FIELDS = %w[sbom_occurrence_id].freeze
 
           # Fields read directly from the sbom_occurrence_refs row.
           DIRECT_FIELDS = %w[
@@ -49,10 +54,16 @@ module Search
             updated_at
           ].freeze
 
+          # Fields assigned per batch by `.preload_indexing_data` rather than read off a column.
+          PRELOADED_FIELDS = %w[
+            policy_violations
+            malware
+          ].freeze
+
           # Enum fields indexed as their integer value via `#{field}_before_type_cast`.
           ENUM_TYPECAST_FIELDS = {
             'highest_severity' => :occurrence,
-            'reachability' => :occurrence,
+            'reachability' => :reachability_record,
             'source_type' => :source,
             'purl_type' => :component,
             'component_type' => :component
@@ -77,10 +88,9 @@ module Search
               ids = refs.map(&:identifier)
               records = model_klass.id_in(ids).preload_indexing_data
 
-              records_by_id = records.index_by(&:id)
-              refs.each do |ref|
-                ref.database_record = records_by_id[ref.identifier]
-              end
+              ::Search::Elastic::Preloaders::SbomOccurrenceRef::EnhancedProxy
+                .new(refs, records)
+                .preload_and_enhance!
 
               refs
             end
@@ -113,11 +123,14 @@ module Search
 
           override :as_indexed_json
           def as_indexed_json
+            validate_record!(database_record)
+
             internal_es_fields.tap do |fields|
               add_direct_fields(fields)
               add_occurrence_fields(fields)
               add_enum_typecast_fields(fields)
               add_fields_from_associations(fields)
+              add_preloaded_fields(fields)
             end
           end
 
@@ -128,6 +141,15 @@ module Search
 
           private
 
+          # sbom_occurrence_refs lives in the sec database and its project is cleaned up by a loose
+          # foreign key, so the row outlives the project it points at. Indexing one would raise and
+          # unwind the whole bulk batch before it is cleared from the queue.
+          def validate_record!(record)
+            return unless record.project.nil?
+
+            raise ::Elastic::Latest::DocumentShouldBeDeletedFromIndexError.new(model_klass.name, record.id)
+          end
+
           def occurrence
             database_record.occurrence
           end
@@ -137,6 +159,11 @@ module Search
             occurrence.component
           end
           strong_memoize_attr :component
+
+          # A ref whose reachability ingestion has not written yet falls back to the occurrence.
+          def reachability_record
+            database_record.reachability.nil? ? occurrence : database_record
+          end
 
           def component_version
             occurrence.component_version
@@ -179,9 +206,22 @@ module Search
               primary_license_name: primary&.fetch(:name, nil),
               secondary_license_spdx_identifier: secondary&.fetch(:spdx_identifier, nil),
               secondary_license_name: secondary&.fetch(:name, nil),
-              source_package_name: component_version&.source_package_name,
-              malware: occurrence.malware_status
+              source_package_name: component_version&.source_package_name
             })
+          end
+
+          def add_preloaded_fields(fields)
+            PRELOADED_FIELDS.each do |name|
+              set_field(fields, name) { fetch_record_attribute(database_record, name) }
+            end
+          end
+
+          # A record that skipped preloading is not a proxy and answers to neither field. Both are
+          # scalar mappings, so the fallback has to be a value a term filter can match.
+          def fetch_record_attribute(record, attribute)
+            return record.public_send(attribute) if record.respond_to?(attribute) # rubocop:disable GitlabSecurity/PublicSend -- frozen constant
+
+            ::Search::Elastic::Preloaders::SbomOccurrenceRef::EnhancedProxy.default_value_for(attribute, record)
           end
 
           def occurrence_licenses

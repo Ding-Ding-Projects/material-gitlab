@@ -54,7 +54,7 @@ RSpec.describe PackageMetadata::AdvisoryDataObject, feature_category: :software_
 
     it { is_expected.to be_kind_of(described_class) }
 
-    it do
+    it 'maps the advisory and its affected packages to attributes' do
       is_expected.to match(have_attributes(advisory_xid: 'd4f176d6-0a07-46f4-9da5-22df92e5efa0', source_xid: 'glad',
         title: "Incorrect Permission Assignment for Critical Resource",
         description: "A missing permission check in Jenkins Google Kubernetes Engine Plugin allows attackers with " \
@@ -99,21 +99,23 @@ RSpec.describe PackageMetadata::AdvisoryDataObject, feature_category: :software_
       end
 
       context 'and it is on the advisory hash' do
-        where(:attribute, :required) do
-          :title | false
-          :description  | false
-          :cvvs_v2      | false
-          :cvvs_v3      | false
-          :urls         | false
-          :identifiers  | false
-          :cve          | false
-          :id           | true
-          :source       | true
+        context 'when the attribute is required' do
+          where(:attribute) do
+            [[:id], [:source]]
+          end
+
+          with_them do
+            specify { expect { create! }.to raise_error(ArgumentError) }
+          end
         end
 
-        with_them do
-          specify do
-            required ? expect { create! }.to(raise_error(ArgumentError)) : expect { create! }.not_to(raise_error)
+        context 'when the attribute is optional' do
+          where(:attribute) do
+            [[:title], [:description], [:cvvs_v2], [:cvvs_v3], [:urls], [:identifiers], [:cve]]
+          end
+
+          with_them do
+            specify { expect { create! }.not_to raise_error }
           end
         end
       end
@@ -125,25 +127,43 @@ RSpec.describe PackageMetadata::AdvisoryDataObject, feature_category: :software_
       end
     end
 
+    context 'when the record carries a field this version does not know' do
+      let(:unknown_advisory) { hash.deep_dup.tap { |h| h['advisory']['unknown_field'] = 'x' } }
+      let(:unknown_package) { hash.deep_dup.tap { |h| h['packages'][0]['unknown_field'] = 'x' } }
+
+      it 'ignores it on the advisory and still builds the object' do
+        expect(described_class.create(unknown_advisory, purl_type))
+          .to have_attributes(advisory_xid: 'd4f176d6-0a07-46f4-9da5-22df92e5efa0')
+      end
+
+      it 'ignores it on a package rather than dropping the whole advisory' do
+        expect(described_class.create(unknown_package, purl_type).affected_packages)
+          .to match([have_attributes(package_name: 'org.jenkins-ci.plugins/google-kubernetes-engine')])
+      end
+    end
+
     context 'with source attribute' do
       using RSpec::Parameterized::TableSyntax
 
-      where(:source, :expect_source_to_be_valid) do
-        'glad'          | true
-        'trivy-db'      | true
-        'gLad'          | false
-        'tRiVy-Db'      | false
-        'trivy'         | false
-        'gemnasium-db'  | false
-        'foo'           | false
-        nil             | false
+      context 'when the source is supported' do
+        where(:source) do
+          [['glad'], ['trivy-db']]
+        end
+
+        with_them do
+          specify do
+            expect(create).to be_kind_of(described_class)
+          end
+        end
       end
 
-      with_them do
-        specify do
-          if expect_source_to_be_valid
-            expect(create).to be_kind_of(described_class)
-          else
+      context 'when the source is not supported' do
+        where(:source) do
+          [['gLad'], ['tRiVy-Db'], ['trivy'], ['gemnasium-db'], ['foo'], [nil]]
+        end
+
+        with_them do
+          specify do
             expect { create }.to(raise_error(ArgumentError, /Unsupported advisory source/)) # rubocop:disable Rails/SaveBang -- subject comes from outside of context, no need to override for this case
           end
         end
@@ -190,6 +210,33 @@ RSpec.describe PackageMetadata::AdvisoryDataObject, feature_category: :software_
       it 'extracts the CVE name case-insensitively' do
         expect(described_class.create(hash, purl_type).cve).to eq('CVE-2021-5678')
       end
+    end
+  end
+
+  describe '#false_positive?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:source_xid, :title, :expected) do
+      'glad'     | 'False positive' | true
+      'glad'     | 'false positive' | true
+      'glad'     | 'FALSE POSITIVE' | true
+      'glad'     | 'False Positive' | true
+      'glad'     | 'Some other title' | false
+      'glad'     | 'This is False Positive' | false
+      'glad'     | '' | false
+      'glad'     | nil | false
+      'trivy-db' | 'False positive' | false
+      'trivy-db' | 'Some other title' | false
+      nil        | 'False positive' | false
+      nil        | nil | false
+    end
+
+    with_them do
+      subject(:data_object) do
+        build(:pm_advisory_data_object, source_xid: source_xid, title: title)
+      end
+
+      it { expect(data_object.false_positive?).to eq(expected) }
     end
   end
 end

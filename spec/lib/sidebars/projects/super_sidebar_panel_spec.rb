@@ -14,8 +14,6 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
       is_super_sidebar: true,
       # Turn features on that impact the list of items rendered
       can_view_pipeline_editor: true,
-      learn_gitlab_enabled: true,
-      show_get_started_menu: false,
       show_discover_project_security: true,
       # Turn features off that do not add/remove items
       show_cluster_hint: false,
@@ -23,16 +21,18 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
     )
   end
 
-  subject { described_class.new(context) }
+  subject(:panel) { described_class.new(context) }
 
   before do
     # Enable integrations with menu items
-    allow(project).to receive(:external_wiki).and_return(build(:external_wiki_integration, project: project))
-    allow(project).to receive(:external_issue_tracker).and_return(build(:bugzilla_integration, project: project))
+    allow(project).to receive_messages(
+      external_wiki: build(:external_wiki_integration, project: project),
+      external_issue_tracker: build(:bugzilla_integration, project: project)
+    )
   end
 
   it 'implements #super_sidebar_context_header' do
-    expect(subject.super_sidebar_context_header).to eq(_('Project'))
+    expect(panel.super_sidebar_context_header).to eq(_('Project'))
   end
 
   describe '#renderable_menus' do
@@ -54,7 +54,7 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
     end
 
     it "is exposed as a renderable menu" do
-      expect(subject.instance_variable_get(:@menus).map(&:class)).to include(*category_menu)
+      expect(panel.instance_variable_get(:@menus).map(&:class)).to include(*category_menu)
     end
 
     context 'when the project belongs to a group' do
@@ -68,7 +68,7 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
         end
 
         it 'includes ObserveMenu' do
-          expect(subject.instance_variable_get(:@menus).map(&:class))
+          expect(panel.instance_variable_get(:@menus).map(&:class))
             .to include(Sidebars::Projects::SuperSidebarMenus::ObserveMenu)
         end
       end
@@ -79,7 +79,7 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
         end
 
         it 'does not include ObserveMenu' do
-          expect(subject.instance_variable_get(:@menus).map(&:class))
+          expect(panel.instance_variable_get(:@menus).map(&:class))
             .not_to include(Sidebars::Projects::SuperSidebarMenus::ObserveMenu)
         end
       end
@@ -92,7 +92,7 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
         end
 
         it 'includes ObserveMenu' do
-          expect(subject.instance_variable_get(:@menus).map(&:class))
+          expect(panel.instance_variable_get(:@menus).map(&:class))
             .to include(Sidebars::Projects::SuperSidebarMenus::ObserveMenu)
         end
       end
@@ -103,7 +103,7 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
         end
 
         it 'does not include ObserveMenu' do
-          expect(subject.instance_variable_get(:@menus).map(&:class))
+          expect(panel.instance_variable_get(:@menus).map(&:class))
             .not_to include(Sidebars::Projects::SuperSidebarMenus::ObserveMenu)
         end
       end

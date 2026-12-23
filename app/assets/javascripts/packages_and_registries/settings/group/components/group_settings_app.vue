@@ -80,7 +80,7 @@ export default {
       name="virtual-registries-setting"
       :handle-success="handleSuccess"
       :handle-error="handleError"
-    ></slot>
+    />
 
     <packages-settings
       id="packages-settings"

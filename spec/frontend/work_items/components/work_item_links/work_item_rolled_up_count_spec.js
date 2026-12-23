@@ -40,11 +40,15 @@ describe('Work Item rolled up count', () => {
       expect(findRolledUpCountDetailedView().exists()).toBe(false);
     });
 
-    it('renders count in `detailed` view when passed appropriate props', () => {
-      createComponent({ infoType: 'detailed' });
+    describe('when passed appropriate props', () => {
+      beforeEach(() => {
+        createComponent({ infoType: 'detailed' });
+      });
 
-      expect(findRolledUpCountBadgeView().exists()).toBe(false);
-      expect(findRolledUpCountDetailedView().exists()).toBe(true);
+      it('renders count in `detailed` view', () => {
+        expect(findRolledUpCountBadgeView().exists()).toBe(false);
+        expect(findRolledUpCountDetailedView().exists()).toBe(true);
+      });
     });
   });
 
@@ -61,16 +65,20 @@ describe('Work Item rolled up count', () => {
       expect(findBadgePopoverRolledUpCountInfo().exists()).toBe(true);
     });
 
-    it('renders the default badge popover warning when rolled up counts exist in header', () => {
+    it('renders the default badge popover warning with rolled up counts in header', () => {
       expect(findBadgePopoverWarning().exists()).toBe(true);
       expect(findBadgePopoverWarning().text()).toBe(
         'Roll up totals may reflect child items you don’t have access to.',
       );
     });
+  });
 
-    it('when the rolled up count is zero shows a different warning', () => {
+  describe('when the rolled up count is zero', () => {
+    beforeEach(() => {
       createComponent({ rolledUpCountsByType: [] });
+    });
 
+    it('shows a different badge popover warning', () => {
       expect(findBadgePopoverWarning().exists()).toBe(true);
       expect(findBadgePopoverWarning().text()).toBe('No child items are currently assigned.');
     });
@@ -90,33 +98,38 @@ describe('Work Item rolled up count', () => {
     });
   });
 
-  it.each`
+  describe.each`
     hideCount | wrapperVisible | shouldRender
     ${false}  | ${true}        | ${'renders'}
     ${true}   | ${false}       | ${'does not render'}
   `(
-    '$shouldRender the wrapper when total count is zero and `hideCountWhenZero` is $hideCount',
-    ({ hideCount, wrapperVisible }) => {
-      createComponent({
-        rolledUpCountsByType: [
-          {
-            countsByState: {
-              all: 0,
-              closed: 0,
-              __typename: 'WorkItemStateCountsType',
+    'when total count is zero and `hideCountWhenZero` is $hideCount',
+    ({ hideCount, wrapperVisible, shouldRender }) => {
+      beforeEach(() => {
+        createComponent({
+          rolledUpCountsByType: [
+            {
+              countsByState: {
+                all: 0,
+                closed: 0,
+                __typename: 'WorkItemStateCountsType',
+              },
+              workItemType: {
+                id: 'gid://gitlab/WorkItems::Type/5',
+                name: 'Task',
+                iconName: 'work-item-task',
+                __typename: 'WorkItemType',
+              },
+              __typename: 'WorkItemTypeCountsByState',
             },
-            workItemType: {
-              id: 'gid://gitlab/WorkItems::Type/5',
-              name: 'Task',
-              iconName: 'work-item-task',
-              __typename: 'WorkItemType',
-            },
-            __typename: 'WorkItemTypeCountsByState',
-          },
-        ],
-        hideCountWhenZero: hideCount,
+          ],
+          hideCountWhenZero: hideCount,
+        });
       });
-      expect(findRolledUpCountWrapper().exists()).toBe(wrapperVisible);
+
+      it(`${shouldRender} the wrapper`, () => {
+        expect(findRolledUpCountWrapper().exists()).toBe(wrapperVisible);
+      });
     },
   );
 });

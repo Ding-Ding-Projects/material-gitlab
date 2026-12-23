@@ -64,10 +64,8 @@ RSpec.describe 'Destroy Instance Google Cloud logging configuration', feature_ca
             allow(mutation).to receive(:authorized_find!).and_return(config)
           end
 
-          allow(config).to receive(:destroy).and_return(false)
-
           errors = ActiveModel::Errors.new(config).tap { |e| e.add(:base, 'error message') }
-          allow(config).to receive(:errors).and_return(errors)
+          allow(config).to receive_messages(destroy: false, errors: errors)
         end
 
         it 'does not destroy the configuration and returns the error' do

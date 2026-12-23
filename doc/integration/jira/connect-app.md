@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Install the GitLab for Jira Cloud app on GitLab.com to sync groups and projects with Jira Cloud in real time.
 title: GitLab for Jira Cloud app
 ---
 
@@ -95,7 +96,7 @@ To configure the GitLab for Jira Cloud app:
 <!-- markdownlint-disable MD044 -->
 
 1. In Jira, select the horizontal ellipsis ({{< icon name="ellipsis_h" >}}) beside **Apps** and select **Manage your apps**.
-1. Navigate to the app using one of these methods:
+1. Go to the app by using one of these methods:
 
    - For instances with centralized app management:
 
@@ -104,7 +105,6 @@ To configure the GitLab for Jira Cloud app:
         - **GitLab for Jira (gitlab.com)** if you [installed the app from the Atlassian Marketplace](https://marketplace.atlassian.com/apps/1221011/gitlab-com-for-jira-cloud?tab=overview&hosting=cloud).
         - **GitLab for Jira (`<gitlab.example.com>`)** if you [installed the app manually](../../administration/settings/jira_cloud_app.md#install-the-gitlab-for-jira-cloud-app-manually).
      1. Select the horizontal ellipsis ({{< icon name="ellipsis_h" >}}) and then select **Get started** to configure the integration.
-
    - For instances with legacy app management:
 
      1. Expand **GitLab for Jira**. Depending on how you installed the app, the name of the app is:
@@ -134,8 +134,8 @@ After you link to a GitLab group:
 
 - Data is synced to Jira for all projects in that group. The initial data sync happens in batches of 20 projects per minute.
   For groups with many projects, the data sync for some projects is delayed.
-- A GitLab for Jira Cloud app integration is automatically enabled for the group, and all subgroups or projects in that group.
-  The integration allows you to [configure Jira Service Management](#configure-jira-service-management).
+- A GitLab for Jira Cloud app integration is automatically turned on for the group, and all subgroups or projects in that group.
+  With the integration, you can [configure Jira Service Management](#configure-jira-service-management).
 
 ## Configure Jira Service Management
 
@@ -157,9 +157,9 @@ Prerequisites:
 You can connect GitLab to your IT service project to track your deployments.
 
 Configuration happens in GitLab, in the GitLab for
-Jira Cloud app integration. The integration is enabled for a group, its subgroups, and projects in GitLab after a [GitLab group has been linked](#configure-the-gitlab-for-jira-cloud-app).
+Jira Cloud app integration. The integration is turned on for a group, its subgroups, and projects in GitLab after a [GitLab group has been linked](#configure-the-gitlab-for-jira-cloud-app).
 
-Enabling and disabling the GitLab for Jira Cloud app integration happens entirely automatically through group linking,
+The GitLab for Jira Cloud app integration turns on and off automatically through group linking,
 and not through the GitLab integrations form or API.
 
 In Jira Service Management:
@@ -171,9 +171,9 @@ In GitLab:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Integrations**.
-1. Select **GitLab for Jira Cloud app**. If the integration is disabled, first [link a GitLab group](#configure-the-gitlab-for-jira-cloud-app)
-   which enables the GitLab for Jira Cloud app integration for the group, its subgroups, and projects.
-1. In the **Service ID** field, enter the service ID that you want to map into this project. To use multiple service IDs,
+1. Select **GitLab for Jira Cloud app**. If the integration is turned off, first [link a GitLab group](#configure-the-gitlab-for-jira-cloud-app)
+   which turns on the GitLab for Jira Cloud app integration for the group, its subgroups, and projects.
+1. In the **Service ID** text box, enter the service ID that you want to map into this project. To use multiple service IDs,
    add a comma between each service ID.
 
 You can map up to 100 services.
@@ -219,7 +219,7 @@ To create the service account token:
 
 #### Enable deployment gating
 
-To enable deployment gating:
+To turn on deployment gating:
 
 - In GitLab:
 
@@ -227,7 +227,7 @@ To enable deployment gating:
   1. Select **Settings** > **Integrations**.
   1. Select **GitLab for Jira Cloud app**.
   1. Under **Deployment gating**, select the **Enable deployment gating** checkbox.
-  1. In the **Environment tiers** text box, enter the names of the environments you want to enable deployment gating for.
+  1. In the **Environment tiers** text box, enter the names of the environments you want to turn on deployment gating for.
      You can enter multiple environment names separated by commas (for example, `production, staging, testing, development`).
      Use lowercase letters only.
   1. Select **Save changes**.
@@ -313,28 +313,47 @@ If you installed the GitLab for Jira Cloud app from the
 - You do not have to change your GitLab configuration.
 
 If you previously installed the GitLab for Jira Cloud app manually with the Connect-based
-**App descriptor URL** workflow, you must migrate to the Forge-based method.
+**App descriptor URL** workflow, you must move to a private Forge app.
 Atlassian [disabled Connect-based private installs on 2026-03-31](https://www.atlassian.com/blog/developer/announcing-connect-end-of-support-timeline-and-next-steps),
 so the previous workflow no longer works.
 
-To migrate and preserve your existing data:
-
-1. [Convert your Connect app descriptor to a Forge manifest](https://developer.atlassian.com/platform/adopting-forge-from-connect/how-to-adopt/#part-2--convert-your-descriptor-to-a-manifest).
-1. [Register the new Forge app](https://developer.atlassian.com/platform/adopting-forge-from-connect/how-to-adopt/#part-3--register-and-deploy-your-app-to-your-forge-development-site)
-   using the converted manifest.
-
-These steps ensure the new Forge app retains the original `connect.app.key`.
-Jira uses this key, together with the new Forge app ID, to recognize both
-installations as linked, so your previously synced development data remains intact.
-
-After conversion, follow the
-[Forge-based manual install instructions](../../administration/settings/jira_cloud_app.md#install-the-gitlab-for-jira-cloud-app-manually)
-to publish a private copy of the
-[GitLab for Jira Cloud Forge app](https://gitlab.com/gitlab-org/gitlab-jira-forge) under your own
-Atlassian developer account.
+To switch between the Atlassian Marketplace listing and a private Forge app, see
+[Switch installation methods](../../administration/settings/jira_cloud_app.md#switch-installation-methods).
 
 For more information about the transition from Connect to Forge, see
 [the Atlassian guide on how to adopt Forge](https://developer.atlassian.com/platform/adopting-forge-from-connect/how-to-adopt/).
+
+### Migrate a manual Connect installation to a private Forge app
+
+If the Forge app registers with the same app key as your Connect app,
+this migration keeps group links and synced development data.
+
+Prerequisites:
+
+- Administrator access.
+- A blank **Jira Connect Proxy URL** setting.
+- The redirect URI of your instance on the OAuth application.
+
+> [!warning]
+> Do not uninstall the old app first.
+> Jira deletes the development information that the app sent,
+> and GitLab deletes the installation record and its group links.
+> Install the private Forge app while the old app is still installed.
+
+To migrate:
+
+1. [Record your group links](../../administration/settings/jira_cloud_app.md#record-your-group-links).
+1. Publish the private Forge app by following
+   [Install the GitLab for Jira Cloud app manually](../../administration/settings/jira_cloud_app.md#install-the-gitlab-for-jira-cloud-app-manually).
+   The wrapper script derives the same `gitlab-jira-connect-<host>` key from `GITLAB_URL`.
+   If the hostname that Jira uses differs from the `external_url` of your instance,
+   also set `GITLAB_APP_KEY_HOST`.
+   For more information, see
+   [when the Forge URL and `external_url` hosts differ](https://gitlab.com/gitlab-org/gitlab-jira-forge/-/blob/main/docs/self-managed-install.md#when-the-forge-url-and-external_url-hosts-differ).
+1. In Jira, confirm that the app shows as updated and not as a second app.
+1. Record your group links again.
+   Confirm that the linked groups are the same as before.
+   If you use the Rails console, also confirm that the installation ID is unchanged.
 
 ## Security considerations
 
@@ -342,8 +361,11 @@ The GitLab for Jira Cloud app connects GitLab and Jira. Data must be shared betw
 
 ### GitLab access to Jira
 
-When you [configure the GitLab for Jira Cloud app](#configure-the-gitlab-for-jira-cloud-app), GitLab receives a **shared secret token** from Jira.
-The token grants GitLab `READ`, `WRITE`, and `DELETE` [app scopes](https://developer.atlassian.com/cloud/jira/software/scopes-for-connect-apps/#scopes-for-atlassian-connect-apps) for the Jira project.
+Both installation methods, the Atlassian Marketplace listing and a private Forge app,
+use Atlassian Connect authentication on the Forge platform.
+
+When you [configure the GitLab for Jira Cloud app](#configure-the-gitlab-for-jira-cloud-app), GitLab receives a shared secret token from Jira.
+The token grants GitLab the `read:connect-jira`, `write:connect-jira`, and `delete:connect-jira` scopes for the Jira project.
 These scopes are required to update information in the Jira project's development panel.
 The token does not grant GitLab access to any other Atlassian product besides the Jira project the app was installed in.
 

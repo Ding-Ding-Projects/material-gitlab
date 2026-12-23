@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Advanced SAST uses cross-file, cross-function taint analysis to detect complex vulnerabilities with high accuracy.
 title: GitLab Advanced SAST
 ---
@@ -31,10 +31,11 @@ GitLab Advanced SAST is a static application security testing (SAST) analyzer th
 cross-function and cross-file taint analysis to detect complex vulnerabilities with fewer false
 positives than traditional SAST.
 
-GitLab Advanced SAST is an opt-in feature. When enabled, GitLab Advanced SAST scans all supported
-language files using its predefined ruleset, while the SAST analyzer continues to scan other
-files. Both analyzers can run in parallel. SAST and GitLab Advanced SAST do not have complete
-parity — each analyzer detects some vulnerabilities the other does not. An automated
+When you enable GitLab Advanced SAST, it scans all supported language files with
+its predefined ruleset. The Semgrep-based SAST analyzer
+[stops scanning some languages](#supported-languages) and keeps reporting on the rest.
+SAST and GitLab Advanced SAST do not have complete parity.
+Each analyzer detects some vulnerabilities the other does not. An automated
 [transition process](#transitioning-from-semgrep-to-gitlab-advanced-sast) deduplicates findings when
 both analyzers detect the same vulnerability.
 
@@ -46,7 +47,8 @@ computational resources and longer scan duration.
 For an overview, see [GitLab Advanced SAST: Accelerating Vulnerability Resolution](https://youtu.be/xDa1MHOcyn8).
 <!-- Video published on 2025-09-19 -->
 
-For a product tour, see the [GitLab Advanced SAST product tour](https://gitlab.navattic.com/advanced-sast).
+For a click-through demo, see [GitLab Advanced SAST](https://click-through-demo-generator-v-2-d63870.gitlab.io/demos/gitlab-advanced-sast-short/).
+<!-- Demo published on 2024-09-22 -->
 
 ## Features
 
@@ -66,6 +68,8 @@ Prerequisites:
 
 - The Maintainer or Owner role for the project.
 - Turn on the standard SAST analyzer. For details, see [SAST prerequisites](_index.md#getting-started).
+- If an auto-resolve policy applies to the project and has Semgrep vulnerabilities, first
+  [review existing Semgrep vulnerabilities](#review-existing-semgrep-vulnerabilities).
 - For GitLab Self-Managed, use a supported GitLab version:
   - Minimum version: GitLab 17.1 or later
   - Recommended version: GitLab 17.4 or later (includes code-flow view, vulnerability deduplication, and updated templates)
@@ -158,18 +162,22 @@ Code flow information is available for vulnerabilities that are detected by trac
 - Cross-site scripting (XSS)
 - Path traversal
 
-The code flow information is shown in the **Data flow** tab and includes:
+The code flow information is shown in the **Data flow** section of the vulnerability details page and includes:
 
 - The steps from source to sink.
 - The relevant files, including code snippets.
 
-![The data flow of a SQL injection, from the request parameter that supplies the search term to the database query that executes it](img/code_flow_view_v19_3.png)
+![The Data flow section of a vulnerability, showing the steps of a SQL injection from the user name argument to the database query that runs it](img/code_flow_view_v19_4.png)
 
 ## Supported languages
 
 {{< history >}}
 
 - C# version support [increased from 10.0 to 13.0](https://gitlab.com/gitlab-org/gitlab/-/issues/570499) in GitLab 18.6.
+- Support for Dart [added](https://gitlab.com/gitlab-org/gitlab/-/issues/630101) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta).
+- Support for Scala [added](https://gitlab.com/gitlab-org/gitlab/-/issues/630101) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta).
+- Support for Kotlin [added](https://gitlab.com/gitlab-org/gitlab/-/issues/630101) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta).
+- Support for Rust [added](https://gitlab.com/gitlab-org/gitlab/-/issues/630101) in GitLab 19.5 as a [beta](../../../policy/development_stages_support.md#beta).
 
 {{< /history >}}
 
@@ -177,24 +185,41 @@ GitLab Advanced SAST supports the following languages:
 
 - C# (up to and including 13.0)
 - C/C++
+- Dart (beta)
 - Go
 - Java, including Java Server Pages (JSP)
 - JavaScript, TypeScript
+- Kotlin (beta)
 - Objective-C (beta)
 - PHP
 - Python
 - Ruby
+- Rust (beta)
+- Scala (beta)
 - Swift (beta)
 
 GitLab Advanced SAST CPP requires additional configuration, including a compilation database. For
 details, see [C/C++ configuration](advanced_sast_cpp.md). GitLab Advanced SAST CPP and Semgrep both
 run for C/C++ projects, each with different rule sets.
 
-Swift and Objective-C support is in [beta](../../../policy/development_stages_support.md#beta).
+Dart, Kotlin, Objective-C, Rust, Scala, and Swift support is in
+[beta](../../../policy/development_stages_support.md#beta).
 Analysis runs as a separate CI/CD job, `gitlab-advanced-sast-ext`, when GitLab Advanced SAST is
-enabled and the repository contains Swift or Objective-C files. No additional variable is required.
-For more information, see
-[Swift and Objective-C configuration](advanced_sast_swift_objc.md).
+enabled and the repository contains files for one of these languages. No additional variable is
+required. For details, see
+[Advanced SAST configuration for additional languages](advanced_sast_ext.md).
+
+For Kotlin, Objective-C, Scala, and Swift, `semgrep-sast` also runs, and `gitlab-advanced-sast-ext`
+defers to it for the weaknesses Semgrep already reports, so the same weakness class is not reported
+twice. For Kotlin these are CWE-89, CWE-78, CWE-22, CWE-79, CWE-327, and CWE-295. For Scala these
+are CWE-89, CWE-78, CWE-79, CWE-918, and CWE-601. For Swift these are the Keychain accessibility and
+file protection checks (CWE-922). Except for Swift, Semgrep does not detect every vulnerable call
+for these weaknesses, so neither analyzer reports some of them. Use
+`GITLAB_ADVANCED_SAST_EXT_DEDUP_LANGUAGES` to change or turn off this behavior. For Dart and Rust,
+`semgrep-sast` does not run, because the SAST template does not route `.dart` or `.rs` files to it.
+
+For the other languages on this list, except C/C++, `semgrep-sast` stops scanning their files when
+GitLab Advanced SAST is enabled.
 
 ### PHP known issues
 
@@ -213,6 +238,38 @@ When analyzing PHP code, GitLab Advanced SAST has the following known issues:
 GitLab Advanced SAST scanning performance is determined primarily by code coverage and runner
 resources. To improve GitLab Advanced SAST scan performance, you can tune code coverage and runner
 resources.
+
+### Diagnose scan performance
+
+Find what is slow before you change any settings. GitLab Advanced SAST can produce two timing
+artifacts for each scan, which show where scan time goes. These artifacts are not uploaded by default.
+
+To collect them, add the paths to the job's existing `artifacts` configuration in your
+`.gitlab-ci.yml` file:
+
+```yaml
+gitlab-advanced-sast:
+  artifacts:
+    paths:
+      - '**/scan_metrics.csv'
+      - '**/lightz_times.json'
+    when: always
+```
+
+If you already override `artifacts` for this job (for example, for incremental scanning), add these
+paths to the existing `artifacts.paths` list. Adding a second `gitlab-advanced-sast` block can drop
+other artifacts, such as the SAST report.
+
+`scan_metrics.csv` and `lightz_times.json` contain timing information for each rule and file. You can use
+this information to find which rules and files take the most time to scan. `scan_metrics.csv` is sortable in a
+spreadsheet by its timing column. `lightz_times.json` holds more detailed timing for each file that
+GitLab Support can help interpret. The analyzer produces these artifacts only when the job completes
+successfully. A job that times out does not produce them. If your job is timing out, first raise
+the job [`timeout`](../../../ci/yaml/_index.md#timeout) so a scan can complete, then collect the
+artifacts.
+
+After you identify the slowest rules and files, you can [exclude paths](#exclude-paths) or
+[disable specific rules](customize_rulesets.md#disable-specific-default-gitlab-advanced-sast-rules).
 
 ### Tune code coverage
 
@@ -261,6 +318,10 @@ contain vulnerabilities.
 When excluding paths, be selective to avoid hiding vulnerabilities. Make changes incrementally and
 test the effect on scan duration after each exclusion.
 
+GitLab Advanced SAST excludes many common paths by default, including tests, `node_modules`,
+`vendor`, and build output. Use `SAST_EXCLUDED_PATHS` for additional paths specific to your
+project that the defaults do not cover.
+
 Consider excluding paths containing the following:
 
 - Database migrations
@@ -272,6 +333,16 @@ Consider excluding paths containing the following:
 - Test data
 - Infrastructure-as-code
 
+To identify exclusion candidates, list your repository's file-type distribution:
+
+```shell
+git ls-files | grep -o '\.[^.]*$' | sort | uniq -c | sort -nr
+```
+
+Bundled UI dependencies are common candidates. For example, excluding `swagger-ui` or
+`swagger-ui-dist/` directories can reduce scan time, because their bundled files inflate it.
+The wildcard pattern `**/*.min.js` also excludes minified content.
+
 Prerequisites:
 
 - The Maintainer or Owner role for the project.
@@ -280,6 +351,15 @@ To exclude paths:
 
 - List the excluded paths in the [`SAST_EXCLUDED_PATHS`](_index.md#vulnerability-filters) CI/CD
   variable.
+
+After you add exclusions, compare the finding count with a previous full scan. A drop can indicate
+that you excluded paths that contained real code. Review what each pattern removed and narrow the
+exclusions if needed.
+
+Finding counts do not map directly to the number of files excluded. Judge by which paths a change
+affected rather than by the totals. Expect some run-to-run variation, because under load, a rule that
+reaches its timeout for each file (`GITLAB_ADVANCED_SAST_RULE_TIMEOUT`) can be skipped.
+A persistent drop tied to specific excluded paths is more likely to indicate lost coverage.
 
 #### Exclude lines
 
@@ -414,6 +494,21 @@ Incremental scanning works like this:
    containing a cache artifact. If found, the cache is fetched and unchanged results are reused.
    After the scan completes, the updated cache is stored as a new artifact.
 
+If the analyzer cannot retrieve the cache, it runs a full scan and you see no improvement in scan
+speed. This can happen when:
+
+- No previous pipeline has a cache artifact yet (for example, on the first run).
+- The cache artifact expired or falls outside `GITLAB_ADV_SAST_INCR_SCAN_SEARCH_PERIOD`.
+- The job was renamed without setting `GITLAB_ADV_SAST_INCR_SCAN_CUSTOM_JOB_NAME`.
+- The cache exceeds the artifact size limit.
+
+If incremental scanning does not improve scan speed, check the job log for a line that starts with
+the following. Read the reason after the colon:
+
+```plaintext
+Failed to retrieve cache, continuing without cache:
+```
+
 ##### Cache invalidation
 
 The cache is invalidated to ensure accuracy while maximizing reuse:
@@ -445,14 +540,17 @@ To turn on incremental scanning:
 
 ##### Configure cache retention
 
-The SAST CI/CD template stores the cache artifact with a default expiry of 3 days. The
-`GITLAB_ADV_SAST_INCR_SCAN_SEARCH_PERIOD` variable controls how far back the analyzer searches for a
-cache artifact (default: `3 days`).
+The SAST CI/CD template does not set an expiry for the cache artifact, so it follows the
+[**Default artifacts expiration**](../../../administration/settings/continuous_integration.md#set-default-artifacts-expiration)
+setting for your instance. The `GITLAB_ADV_SAST_INCR_SCAN_SEARCH_PERIOD` variable controls how far
+back the analyzer searches for a cache artifact (default: `3 days`).
 
-These two values should be aligned. The search period should not exceed the artifact expiry, or the
-analyzer may search for artifacts that have already expired.
+The search period should not exceed the artifact expiry, or the analyzer searches for expired
+artifacts.
 
-To customize both values, override the `artifacts:expire_in` and set the search period variable:
+To set an explicit expiry for the cache and align the search period with it, override
+`artifacts:expire_in` and set the search period variable. `expire_in` applies to the whole
+`artifacts` block, so this also changes how long the security report is kept:
 
 ```yaml
 gitlab-advanced-sast:
@@ -559,6 +657,10 @@ which prioritizes accuracy over coverage. To detect more potential data flows, y
 unverified vulnerabilities. This feature reports findings even when a complete data flow path cannot
 be established, which increases coverage but may also increase the number of false positives.
 
+Unverified vulnerability reporting applies to the `gitlab-advanced-sast` job and the
+`gitlab-advanced-sast-ext` job. The `gitlab-advanced-sast-cpp` job (GitLab Advanced SAST CPP) does
+not support it and ignores the `REPORT_UNVERIFIED_VULNS` variable.
+
 When you enable unverified vulnerability reporting, the analyzer also reports findings where a
 partial taint flow was detected but could not be fully verified from source to sink. These
 near-miss findings help you identify and proactively fix risky code before it becomes exploitable.
@@ -568,7 +670,7 @@ Unverified findings are clearly distinguished from fully verified vulnerabilitie
 
 - In the pipeline **Security** tab, the vulnerability description begins with an **(Unverified)** prefix.
 - In the **Vulnerability report**, unverified findings are similarly prefixed.
-- In the **Data flow** tab, unverified vulnerabilities have no source node. The first node in the
+- In the **Data flow** section of the vulnerability details page, unverified vulnerabilities have no source node. The first node in the
   flow is a **Trace Entry Point**, indicating where the partial trace begins.
 
 #### Turn on unverified vulnerability reporting
@@ -577,10 +679,11 @@ To include unverified findings in scan results, set the `REPORT_UNVERIFIED_VULNS
 to a truthy value in your `.gitlab-ci.yml` file:
 
 ```yaml
-gitlab-advanced-sast:
-  variables:
-    REPORT_UNVERIFIED_VULNS: "true"
+variables:
+  REPORT_UNVERIFIED_VULNS: "true"
 ```
+
+A variable set under one job's `variables` keyword applies to that job only.
 
 > [!warning]
 > Enabling unverified vulnerability reporting can significantly increase the number of findings generated by the analyzer.
@@ -614,6 +717,13 @@ GitLab Advanced SAST entries. For example:
 [INFO] [GitLab Advanced SAST] [2026-03-30T02:38:09Z] ▶ Detected 2 CPU Cores
 [INFO] [GitLab Advanced SAST] [2026-03-30T02:38:09Z] ▶ No Memory limit is detected
 ```
+
+#### Recommended starting point
+
+For a large repository with slow scans, start with several CPU cores and enough memory for 4 GB per
+core. Then adjust based on the scan duration you observe. For an example configuration, see
+[configure runner resource settings](#configure-runner-resource-settings). Set the job
+[`timeout`](../../../ci/yaml/_index.md#timeout) high enough for a first full scan to complete.
 
 #### Configure runner resource settings
 
@@ -652,18 +762,58 @@ variables:
   ADVANCED_SAST_AVAILABLE_MEMORY: '16384'  # 16 GB for 4 cores
 ```
 
+#### Verify runner resource tuning took effect
+
+After you set `ADVANCED_SAST_AVAILABLE_CPUS` or `ADVANCED_SAST_AVAILABLE_MEMORY`, confirm the
+effective values in the `gitlab-advanced-sast` job log. The log reports the detected CPU and, when
+memory is set, the detected memory. For example:
+
+```plaintext
+Detected 2 CPU Cores
+Detected 8192 MB of Memory
+```
+
+If the effective values are lower than you requested:
+
+1. Confirm the runner's actual CPU and memory. The analyzer applies your override as set and does
+   not cap it to the runner's capacity. A value above the real capacity causes resource
+   contention rather than a faster scan. For GitLab-hosted runners, see the
+   [hosted runner specifications](../../../ci/runners/hosted_runners/linux.md). On self-managed runners,
+   check `nproc` and the cgroup limits on the runner host.
+1. Confirm the variable is set at the
+   [correct scope](../../../ci/variables/_index.md#cicd-variable-precedence) and that nothing else
+   overrides it.
+
+By default, the analyzer uses at most one core less than `MAX_UNVERIFIED_CORES` (default `4`), so it
+uses three cores. This behavior can make the job log show a line like the following even when you have
+not changed any settings:
+
+```plaintext
+Detected 8 cores but using 3; set --multi-core or MAX_UNVERIFIED_CORES for more
+```
+
+To use more cores, raise `MAX_UNVERIFIED_CORES`, or request a specific number with `--multi-core`
+through `SAST_SCANNER_ALLOWED_CLI_OPTS`:
+
+```yaml
+variables:
+  SAST_SCANNER_ALLOWED_CLI_OPTS: "--multi-core 6"
+```
+
 ## Configuration
 
 You can adjust GitLab Advanced SAST behavior using the following variables:
 
 | CI/CD variable                              | Default                | Description                                                                                                                                                                                     |
 |---------------------------------------------|------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `GITLAB_ADVANCED_SAST_ENABLED`              | `false`                | Enable GitLab Advanced SAST scanning for all supported languages except C and C++. Swift and Objective-C analysis runs as a separate `gitlab-advanced-sast-ext` job. |
+| `GITLAB_ADVANCED_SAST_ENABLED`              | `false`                | Enable GitLab Advanced SAST scanning for all supported languages except C and C++. Dart, Kotlin, Objective-C, Rust, Scala, and Swift analysis runs as a separate `gitlab-advanced-sast-ext` job. |
 | `GITLAB_ADVANCED_SAST_CPP_ENABLED`          | `false`                | Enable GitLab Advanced SAST scanning specifically for C and C++ projects.                                                                                                                       |
-| `ADVANCED_SAST_PARTIAL_SCAN`                | `false`                | Enable GitLab Advanced SAST diff-scanning mode by setting to `differential`.                                                                                                                    |
+| `GITLAB_ADV_SAST_INCR_SCAN`                 | `false`                | Enable [incremental scanning](#incremental-scanning) to cache taint signatures between pipeline runs. |
+| `GITLAB_ADVANCED_SAST_EXT_INCREMENTAL_ENABLED` | `true` | Applies only to the `gitlab-advanced-sast-ext` analyzer (Dart, Kotlin, Objective-C, Rust, Scala, and Swift), which has [incremental scanning](advanced_sast_ext.md#incremental-scanning) enabled by default. Set to `false` to turn it off. Has no effect on repositories without files for those languages. For other languages, use `GITLAB_ADV_SAST_INCR_SCAN` instead. |
+| `GITLAB_ADVANCED_SAST_EXT_DEDUP_LANGUAGES` | `go,java,kotlin,python,ruby,scala,swift` | Applies only to the `gitlab-advanced-sast-ext` analyzer. Comma-separated list of languages for which the analyzer defers to `semgrep-sast` for the weaknesses Semgrep already reports, so they are not reported twice. For Kotlin: CWE-89, CWE-78, CWE-22, CWE-79, CWE-327, and CWE-295. For Scala: CWE-89, CWE-78, CWE-79, CWE-918, and CWE-601. For Swift: the Keychain accessibility and file protection checks (CWE-922). For Go, Java, Ruby, and Python: the weaknesses Semgrep already reports, only when `gitlab-advanced-sast` is in `SAST_EXCLUDED_ANALYZERS`. Except for Swift, Semgrep does not detect every vulnerable call for these weaknesses, so neither analyzer reports some of them. Set to an empty value to turn the de-duplication off, for example when benchmarking. |
+| `ADVANCED_SAST_PARTIAL_SCAN`                | `false`                | Enable GitLab Advanced SAST diff-scanning mode by setting to `differential`. For the `gitlab-advanced-sast-ext` analyzer, `differential` turns on incremental scanning instead. For more information, see [diff-based scanning for additional languages](advanced_sast_ext.md#diff-based-scanning). |
 | `GITLAB_ADVANCED_SAST_RULE_TIMEOUT`         | `30`                   | Timeout in seconds per rule per file. When exceeded, that analysis is skipped.                                                                                                                  |
-| `REPORT_UNVERIFIED_VULNS`                   | `false`                | Include unverified findings in scan results. Set to `true`, `1`, or `True` to enable.                                                                                                           |
-| `GITLAB_ADV_SAST_INCR_SCAN`                 | `false`                | Enable [incremental scanning](#incremental-scanning) to cache taint signatures between pipeline runs.                                                                                           |
+| `REPORT_UNVERIFIED_VULNS`                   | `false`                | Include unverified findings in scan results. Set to `true`, `1`, or `True` to enable. Applies to the `gitlab-advanced-sast` and `gitlab-advanced-sast-ext` jobs. The `gitlab-advanced-sast-cpp` job ignores it. |
 | `GITLAB_ADV_SAST_INCR_SCAN_SEARCH_PERIOD`   | `3 days`               | How far back to search for a cached taint signature artifact. Supported format: number followed by `d`, `day`, or `days` (for example, `7 days`). Should not exceed the artifact expiry period. |
 | `GITLAB_ADV_SAST_INCR_SCAN_CUSTOM_JOB_NAME` | `gitlab-advanced-sast` | Custom job name for cache artifact lookup. Set this if you renamed the `gitlab-advanced-sast` job.                                                                                              |
 | `GITLAB_ADV_SAST_INCR_SCAN_STORAGE`         | Not set                | Cache storage backend. Set to `s3` to store the cache in AWS S3 instead of CI/CD artifacts. For details, see [store cache in external object storage](#store-cache-in-external-object-storage).           |
@@ -679,7 +829,8 @@ higher level (for example, for a group), set `GITLAB_ADVANCED_SAST_ENABLED` (or
 
 After you are confident in GitLab Advanced SAST results for one project, extend it to additional
 projects and groups. You should create a shared CI/CD configuration that includes GitLab Advanced
-SAST and enforce it across the desired groups and projects.
+SAST and enforce it across the desired groups and projects. First, see the
+[prerequisites](#turn-on-gitlab-advanced-sast) for each project.
 
 For more details, see [Security configuration](../detect/security_configuration.md).
 
@@ -703,21 +854,92 @@ see [GitLab Advanced SAST CWE coverage](advanced_sast_coverage.md).
 
 When you migrate from Semgrep to GitLab Advanced SAST, an automated transition process deduplicates vulnerabilities. This process links previously detected Semgrep vulnerabilities with corresponding GitLab Advanced SAST findings, replacing them when a match is found.
 
+> [!warning]
+> Existing Semgrep vulnerabilities that the transition process does not match can be marked
+> **No longer detected**. An [auto-resolve policy](../policies/vulnerability_management_policy.md)
+> can then resolve these vulnerabilities even though the code has not changed.
+> For more information, see [vulnerability changes](#vulnerability-changes).
+> To review these vulnerabilities first, see [review existing Semgrep vulnerabilities](#review-existing-semgrep-vulnerabilities).
+
+### Review existing Semgrep vulnerabilities
+
+If auto-resolve policies apply to a project with existing Semgrep vulnerabilities,
+review those vulnerabilities before the policies resolve them.
+
+Prerequisites:
+
+- [Permissions to manage auto-resolve policies](../policies/_index.md#required-permissions).
+
+1. On the project's **Secure** > **Policies** page, find every relevant auto-resolve policy.
+   In the [`policy_scope`](../policies/_index.md#configure-the-policy-scope) of each policy,
+   add the project to `projects: excluding`, then merge the changes in the security policy projects.
+   Do not set `enabled: false`. Otherwise, the policy is turned off for every project in its scope.
+
+   If a policy scope uses `match_mode: any`, do not exclude the project. The project stays in scope
+   if another condition matches it, and the exclusion can apply the policy to other projects. Instead,
+   change the scope so that no condition matches the project. For more information, see
+   [understanding `match_mode`](../policies/_index.md#understanding-match_mode).
+
+1. In the project's `.gitlab-ci.yml` file, enable GitLab Advanced SAST.
+   If you enable it in a scan execution policy instead, GitLab Advanced SAST applies
+   to every project in that policy's scope, so exclude each project in the previous step.
+1. Run a pipeline on the default branch. Wait until **Security reports last updated** in the
+   project's [vulnerability report](../vulnerability_report/_index.md) shows that pipeline.
+1. In the vulnerability report, set the **Scanner** filter to **Semgrep**. If the pipeline ran the
+   `semgrep-sast` job, also set the **Activity** filter to **No longer detected**. If it did not,
+   no vulnerabilities have been marked. A later pipeline that runs the job marks these vulnerabilities,
+   and the policies resolve them after the next step.
+   Review each vulnerability:
+   - If GitLab Advanced SAST reports the same weakness, resolve the Semgrep vulnerability.
+     For more information, see [resolve duplicate vulnerabilities](#resolve-duplicate-vulnerabilities).
+   - If neither analyzer reports the weakness, check whether it's still in the code. If it is,
+     keep the project excluded from the policies while the vulnerability stays open. If it is not,
+     leave the vulnerability for the policies to resolve after the next step.
+1. Undo the previous scope changes and merge them.
+
+### Find vulnerabilities an auto-resolve policy already resolved
+
+If auto-resolve policies ran before you reviewed the vulnerabilities,
+find the vulnerabilities they resolved:
+
+1. In the top bar, select **Search or go to** and find your project.
+1. In the left sidebar, select **Secure** > **Vulnerability report**.
+1. In the filter bar, set the following:
+   - **Scanner** to **Semgrep**.
+   - **Activity** to **No longer detected**.
+   - **Status** to **Resolved**.
+
+Each of these vulnerabilities has a note from the **GitLab Security Policy Bot** that names the
+policy and the pipeline.
+
+Semgrep no longer reports these vulnerabilities. If you reopen a vulnerability, the policies resolve it again on
+the next default branch scan that runs the Semgrep job. Before you change the status, exclude the
+project from every relevant auto-resolve policy.
+
+### Conditions for deduplication
+
 After enabling Advanced SAST scanning in the default branch when a scan runs and detects
 vulnerabilities, it checks whether any of them should replace existing Semgrep vulnerabilities based
 on the following conditions.
-
-### Conditions for deduplication
 
 1. **Matching Identifier**:
    - At least one of the GitLab Advanced SAST vulnerability's identifiers (excluding CWE and OWASP) must match the **primary identifier** of an existing Semgrep vulnerability.
    - The primary identifier is the first identifier in the vulnerability's identifiers array in the [SAST report](_index.md#download-a-sast-report).
    - For example, if a GitLab Advanced SAST vulnerability has identifiers including `bandit.B506` and a Semgrep vulnerability's primary identifier is also `bandit.B506`, this condition is met.
+   - Not every GitLab Advanced SAST rule carries a Semgrep identifier. If no GitLab Advanced SAST
+     rule lists a Semgrep vulnerability's primary identifier, that vulnerability is never converted
+     even when both analyzers report the same line.
 
 1. **Matching Location**:
    - The vulnerabilities must be associated with the **same location** in the code. This is determined using one of the following fields in a vulnerability in the [SAST report](_index.md#download-a-sast-report):
      - Tracking field (if present)
      - Location field (if the Tracking field is absent)
+   - When GitLab Advanced SAST reports the same weakness on a different line,
+     the locations do not match. For example, GitLab Advanced SAST might report
+     the sink rather than the start of the statement.
+     In that case, both vulnerabilities remain. The GitLab Advanced SAST finding
+     is reported, and the Semgrep vulnerability is not converted. For more information, see
+     [resolve duplicate vulnerabilities](#resolve-duplicate-vulnerabilities).
 
 ### Vulnerability changes
 
@@ -727,7 +949,16 @@ When the conditions are met, the existing Semgrep vulnerability is converted int
 - Any additional identifiers present in the GitLab Advanced SAST vulnerability are added to the existing vulnerability.
 - All other details of the vulnerability remain unchanged.
 
-When the conditions are not met, the existing Semgrep vulnerabilities persist in the vulnerability dashboard even if the underlying code issues have been fixed. To mark these fixed vulnerabilities as resolved in GitLab, you must either manually resolve them in the vulnerability dashboard, or run the Semgrep analyzer again.
+When the conditions are not met, the Semgrep vulnerability is not converted.
+What happens to the vulnerability next depends on whether the Semgrep job still runs:
+
+- If the project still has files Semgrep scans, including Java properties and Spring configuration
+  files, the Semgrep job runs. Semgrep vulnerabilities in languages `semgrep-sast` stops
+  scanning are marked **No longer detected** on the next default branch scan. Their status changes
+  only if a vulnerability management policy changes it.
+- If the project has no such files, the Semgrep job does not run. Semgrep vulnerabilities keep
+  their status until a later pipeline runs the Semgrep job (for example, after a file Semgrep scans is
+  added). That pipeline marks these vulnerabilities **No longer detected**.
 
 ### Resolve duplicate vulnerabilities
 

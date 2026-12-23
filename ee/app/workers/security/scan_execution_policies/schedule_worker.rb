@@ -42,7 +42,7 @@ module Security
         project = project_schedule.project
 
         return unless Feature.enabled?(:scan_execution_policy_per_project_scheduling, project)
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
         return if project.deletion_in_progress_or_scheduled_in_hierarchy_chain?
 
         unless valid_cadence?(project_schedule.cron)

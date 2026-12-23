@@ -1,9 +1,23 @@
+import { PROMO_URL } from '~/constants';
 import { s__ } from '~/locale';
 
-export const STATUS_HEALTHY = 'healthy';
-export const STATUS_MIGRATING = 'migrating';
-export const STATUS_UNKNOWN = 'unknown';
-export const GITLAB_COM_STATUS_URL = 'https://status.gitlab.com';
+export const STATUS_HEALTHY = 'HEALTHY';
+export const STATUS_MIGRATING = 'MIGRATING';
+export const STATUS_DEGRADED = 'DEGRADED';
+export const STATUS_UNKNOWN = 'UNKNOWN';
+export const ORBIT_SALES_URL = `${PROMO_URL}/sales/`;
+export const RECENTLY_ENABLED_MS = 10 * 60 * 1000;
+export const INDEXING_START_TIMEOUT_MS = 3 * 24 * 60 * 60 * 1000;
+
+// `key` is the Orbit domain name.
+export const ORBIT_AREAS = [
+  { key: 'core', label: s__('Orbit|Core') },
+  { key: 'plan', label: s__('Orbit|Planning') },
+  { key: 'code_review', label: s__('Orbit|Code review') },
+  { key: 'ci', label: s__('Orbit|CI/CD') },
+  { key: 'source_code', label: s__('Orbit|Source code') },
+  { key: 'security', label: s__('Orbit|Security') },
+];
 
 export const COMPONENT_LABELS = {
   schema_migration: s__('Orbit|Schema migration'),
@@ -14,9 +28,9 @@ export const TOON_BLOCK_PATTERN = /<toon>([\s\S]*?)<\/toon>/;
 
 // --- Entity styling ---
 
-// Backup colors used before the schema endpoint responds.
-// Authoritative colors are returned via GET /api/v4/orbit/schema?expand=*
-// from the GKG ontology YAML definitions and override these at runtime.
+// Backup colors used before the schema responds.
+// Authoritative colors come from `Query.orbit.schema` (the GKG ontology YAML)
+// and override these at runtime.
 export const DEFAULT_NODE_COLOR = '#6B7280';
 export const DEFAULT_ENTITY_COLOR = DEFAULT_NODE_COLOR;
 
@@ -98,7 +112,7 @@ export const ENTITY_TYPE_ICONS = {
   mergerequestdifffile: 'file-modified',
   label: 'label',
   milestone: 'milestone',
-  workitem: 'issue-type-issue',
+  workitem: 'work-item-issue',
   pipeline: 'pipeline',
   stage: 'stage-all',
   job: 'settings',
@@ -109,26 +123,22 @@ export const ENTITY_TYPE_ICONS = {
   finding: 'bug',
   securityscan: 'eye',
   branch: 'branch',
+  commit: 'commit',
+  deployment: 'deployments',
+  environment: 'environment',
+  runner: 'cloud-gear',
+  containerrepository: 'container-image',
+  package: 'package',
+  packagefile: 'doc-text',
+  dependency: 'link',
   file: 'document',
   directory: 'folder',
   definition: 'code',
   importedsymbol: 'import',
+  agentsession: 'tanuki-ai',
 };
 
 // --- Domain styling ---
-
-// Display order is encoded in this object's key order; consumers iterate
-// `Object.keys(DOMAIN_LABELS)` so adding/renaming a domain only touches one place.
-export const DOMAIN_LABELS = {
-  core: s__('Orbit|Core'),
-  code_review: s__('Orbit|Code Review'),
-  plan: s__('Orbit|Planning'),
-  ci: s__('Orbit|CI/CD'),
-  security: s__('Orbit|Security'),
-  source_code: s__('Orbit|Source Code'),
-};
-
-export const DOMAIN_ORDER = Object.keys(DOMAIN_LABELS);
 
 export const DOMAIN_COLORS = {
   core: '#6B7280',
@@ -142,6 +152,14 @@ export const DOMAIN_COLORS = {
 // Invoked directly by name (node expansion supplies entity + node_ids per
 // click), so it is not part of the fetched dropdown catalog.
 export const NAMED_QUERY_EXPAND_NEIGHBORS = 'expand_neighbors';
+export const NAMED_QUERY_LIST_NODES = 'list_nodes';
+
+// Code intelligence panel queries, invoked directly by name with per-file or
+// per-definition parameters.
+export const NAMED_QUERY_FILE_DEFINITIONS = 'file_definitions';
+export const NAMED_QUERY_FILE_DEFINITION_CALLERS = 'file_definition_callers';
+export const NAMED_QUERY_DEFINITION_REFERENCES = 'definition_references';
+export const NAMED_QUERY_DEFINITION_CALLEES = 'definition_callees';
 
 // --- Graph rendering ---
 
@@ -180,8 +198,6 @@ export const GRAPH_DEFAULTS = {
   ZOOM_LABEL_IN_FULL: 0.6,
   ZOOM_LABEL_OUT_HIDE: 2.0,
   ZOOM_LABEL_FADE_WIDTH: 0.2,
-  ZOOM_LABEL_IN_FULL_2D: 1.2,
-  ZOOM_LABEL_OUT_HIDE_2D: 2.5,
   CITY_LIGHT_COUNT: 8000,
   IDLE_TIMEOUT_MS: 3000,
   AUTO_ROTATE_SPEED: 0.0003,
@@ -195,17 +211,11 @@ export const GRAPH_DEFAULTS = {
   ARROW_RADIAL_SEGMENTS: 4,
   ARROW_OPACITY_BOOST: 0.3,
   COUNTER_SCALE_MIN_FACTOR: 0.6,
-  MIN_ZOOM_DISTANCE: 0.001,
-  MIN_SEARCH_LENGTH: 2,
 };
 
-export const VIEW_3D = '3d';
-export const VIEW_2D = '2d';
+// --- Code Navigation internal events ---
 
-export const TAB_GRAPH = 'graph';
-export const TAB_TABLE = 'table';
-
-export const DIMENSION_OPTIONS = [
-  { value: VIEW_3D, text: '3D' },
-  { value: VIEW_2D, text: '2D' },
-];
+export const EVENT_OPEN_CODE_NAVIGATION_PANEL = 'open_code_navigation_panel';
+export const EVENT_SELECT_CODE_NAVIGATION_SYMBOL = 'select_code_navigation_symbol';
+export const EVENT_VIEW_CODE_NAVIGATION_TAB = 'view_code_navigation_tab';
+export const EVENT_CLICK_JUMP_TO_DEFINITION = 'click_jump_to_definition_in_code_navigation';

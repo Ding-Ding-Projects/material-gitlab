@@ -7,8 +7,7 @@ RSpec.describe 'groups/settings/_permissions.html.haml', :aggregate_failures, :s
 
   before do
     assign(:group, group)
-    allow(view).to receive(:can?).and_return(true)
-    allow(view).to receive(:current_user).and_return(build(:user))
+    allow(view).to receive_messages(can?: true, current_user: build(:user))
   end
 
   context 'for extended token expiry webhook execution setting' do
@@ -27,7 +26,7 @@ RSpec.describe 'groups/settings/_permissions.html.haml', :aggregate_failures, :s
         render
 
         expect(rendered).to render_template('groups/settings/_extended_grat_expiry_webhook_execute')
-        expect(rendered).not_to have_content(
+        expect(rendered).to have_no_content(
           s_('GroupSettings|Add additional webhook triggers for group access token expiration')
         )
       end
@@ -64,37 +63,35 @@ RSpec.describe 'groups/settings/_permissions.html.haml', :aggregate_failures, :s
       it 'does not render enterprise users section' do
         render
 
-        expect(rendered).not_to have_content(section_title)
-        expect(rendered).not_to have_content(section_description)
+        expect(rendered).to have_no_content(section_title)
+        expect(rendered).to have_no_content(section_description)
       end
     end
 
     context 'when domain verification is not available' do
       before do
-        allow(group).to receive(:root?).and_return(true)
-        allow(group).to receive(:domain_verification_available?).and_return(false)
+        allow(group).to receive_messages(root?: true, domain_verification_available?: false)
       end
 
       it 'does not render enterprise users section' do
         render
 
-        expect(rendered).not_to have_content(section_title)
-        expect(rendered).not_to have_content(section_description)
+        expect(rendered).to have_no_content(section_title)
+        expect(rendered).to have_no_content(section_description)
       end
     end
 
     context 'when user does not have read_enterprise_user permission' do
       before do
-        allow(group).to receive(:root?).and_return(true)
-        allow(group).to receive(:domain_verification_available?).and_return(true)
+        allow(group).to receive_messages(root?: true, domain_verification_available?: true)
         allow(view).to receive(:can?).with(anything, :read_enterprise_user, group).and_return(false)
       end
 
       it 'does not render enterprise users section' do
         render
 
-        expect(rendered).not_to have_content(section_title)
-        expect(rendered).not_to have_content(section_description)
+        expect(rendered).to have_no_content(section_title)
+        expect(rendered).to have_no_content(section_description)
       end
     end
 
@@ -138,14 +135,13 @@ RSpec.describe 'groups/settings/_permissions.html.haml', :aggregate_failures, :s
         it 'does not render extensions marketplace checkbox' do
           render
 
-          expect(rendered).not_to have_field(s_('GroupSettings|Enable extension marketplace'), type: 'checkbox')
+          expect(rendered).to have_no_field(s_('GroupSettings|Enable extension marketplace'), type: 'checkbox')
         end
       end
 
       context 'when enterprise user account deletion can be configured' do
         before do
           allow(group).to receive(:can_configure_enterprise_user_account_deletion?).and_return(true)
-          stub_feature_flags(deleting_account_disabled_for_enterprise_users: group)
         end
 
         shared_examples 'with :allow_enterprise_user_account_deletion UI text' do |checked|
@@ -181,28 +177,6 @@ RSpec.describe 'groups/settings/_permissions.html.haml', :aggregate_failures, :s
 
           it_behaves_like 'with :allow_enterprise_user_account_deletion UI text', false
         end
-
-        context 'when feature flag is disabled' do
-          before do
-            stub_feature_flags(deleting_account_disabled_for_enterprise_users: false)
-          end
-
-          it 'does not render the checkbox and UI texts' do
-            render
-
-            expect(rendered).not_to have_field(
-              s_('GroupSettings|Allow account self-deletion by enterprise users'),
-              type: 'checkbox'
-            )
-
-            expect(rendered).not_to have_content(
-              s_(
-                'GroupSettings|When disabled, enterprise users in this group ' \
-                  'cannot delete their own accounts.'
-              )
-            )
-          end
-        end
       end
     end
   end
@@ -212,58 +186,149 @@ RSpec.describe 'groups/settings/_permissions.html.haml', :aggregate_failures, :s
       allow(group).to receive(:licensed_feature_available?).and_return(true)
     end
 
+    # Subgroups keep the Secrets Manager settings under General; the top-level
+    # group moves them to the Secure tab. Availability's own FF/licensed inputs
+    # are covered in its dedicated spec, so stub at that boundary here.
+    context 'when the group is a subgroup' do
+      before do
+        allow(group).to receive(:root?).and_return(false)
+      end
+
+      context 'when secrets manager is available for the group' do
+        before do
+          allow(::SecretsManagement::Availability).to receive(:for_group?).with(group).and_return(true)
+        end
+
+        it 'renders secret manager settings under General' do
+          render
+
+          expect(rendered).to have_css('.js-group-secrets-manager-settings')
+        end
+      end
+
+      context 'when secrets manager is not available for the group' do
+        before do
+          allow(::SecretsManagement::Availability).to receive(:for_group?).with(group).and_return(false)
+        end
+
+        it 'does not render secret manager settings' do
+          render
+
+          expect(rendered).to have_no_css('.js-group-secrets-manager-settings')
+        end
+      end
+    end
+
+    context 'when the group is the top-level group' do
+      before do
+        allow(group).to receive(:root?).and_return(true)
+        # Available, but the setting now lives under the Secure tab, not General.
+        allow(::SecretsManagement::Availability).to receive(:for_group?).with(group).and_return(true)
+      end
+
+      it 'does not render secret manager settings under General' do
+        render
+
+        expect(rendered).to have_no_css('.js-group-secrets-manager-settings')
+      end
+    end
+  end
+
+  context 'for non-enterprise placeholder reassignment checkbox' do
+    let_it_be(:section_title) { s_('UserMapping|Placeholder user reassignment') }
+    let_it_be(:checkbox_label) do
+      s_('UserMapping|Allow reassigning placeholder users to all group members')
+    end
+
     context 'when feature flag is disabled' do
       before do
-        # The view also renders for the enrollment toggle when
-        # `allow_secrets_manager_namespace_enrollment?` is true on SaaS.
-        # Disable both flags to assert the "fully hidden" state.
-        stub_feature_flags(group_secrets_manager: false, secrets_manager_namespace_enrollment: false)
+        stub_feature_flags(setting_allow_non_enterprise_placeholder_reassignment: false)
       end
 
-      it 'does not render secret manager settings' do
+      it 'does not render the checkbox' do
         render
 
-        expect(rendered).not_to have_css('.js-group-secrets-manager-settings')
+        expect(rendered).to have_no_content(checkbox_label)
       end
     end
 
-    context 'when licensed feature is not available' do
+    context 'when group is not root' do
       before do
-        stub_feature_flags(group_secrets_manager: true)
-        allow(group).to receive(:licensed_feature_available?)
-          .with(:native_secrets_management).and_return(false)
+        allow(group).to receive(:root?).and_return(false)
       end
 
-      it 'does not render secret manager settings' do
+      it 'does not render the checkbox' do
         render
 
-        expect(rendered).not_to have_css('.js-group-secrets-manager-settings')
+        expect(rendered).to have_no_content(checkbox_label)
       end
     end
 
-    context 'when feature flag is enabled and licensed' do
+    context 'when domain verification is not available' do
       before do
-        stub_feature_flags(group_secrets_manager: true)
-        allow(group).to receive(:licensed_feature_available?)
-          .with(:native_secrets_management).and_return(true)
+        allow(group).to receive_messages(root?: true, domain_verification_available?: false)
       end
 
-      it 'renders secret manager settings' do
+      it 'does not render the checkbox' do
         render
 
-        expect(rendered).to have_css('.js-group-secrets-manager-settings')
+        expect(rendered).to have_no_content(checkbox_label)
+      end
+    end
+
+    context 'when user does not have read_enterprise_user permission' do
+      before do
+        allow(group).to receive(:enterprise_user_settings_available?).and_return(false)
+      end
+
+      it 'does not render the checkbox' do
+        render
+
+        expect(rendered).to have_no_content(checkbox_label)
+      end
+    end
+
+    context 'when all conditions are met' do
+      before do
+        allow(group).to receive(:enterprise_user_settings_available?).and_return(true)
+      end
+
+      it 'renders the section title, checkbox, and a risk warning' do
+        render
+
+        expect(rendered).to have_content(section_title)
+        expect(rendered).to have_unchecked_field(checkbox_label, type: 'checkbox')
+        expect(rendered).to have_content(
+          s_('UserMapping|Reassigning contributions to the wrong person cannot be undone.')
+        )
+      end
+
+      context 'when allow_non_enterprise_placeholder_reassignment? is true' do
+        before do
+          allow(group.namespace_settings).to receive(:allow_non_enterprise_placeholder_reassignment?)
+            .and_return(true)
+        end
+
+        it 'renders the checkbox as checked' do
+          render
+
+          expect(rendered).to have_checked_field(checkbox_label, type: 'checkbox')
+        end
       end
     end
   end
 
   context 'for MCP client access checkbox' do
+    let(:mcp_group_settings) { instance_double(Mcp::GroupSettings) }
+
     before do
-      allow(group).to receive(:mcp_server_setting_available?).and_return(true)
+      allow(Mcp::GroupSettings).to receive(:new).with(group).and_return(mcp_group_settings)
+      allow(mcp_group_settings).to receive(:setting_available?).and_return(true)
     end
 
     context 'when mcp_server_enabled? is true' do
       before do
-        allow(group).to receive(:mcp_server_enabled?).and_return(true)
+        allow(mcp_group_settings).to receive(:mcp_server_enabled?).and_return(true)
       end
 
       it 'renders the checkbox as checked' do
@@ -278,7 +343,7 @@ RSpec.describe 'groups/settings/_permissions.html.haml', :aggregate_failures, :s
 
     context 'when mcp_server_enabled? is false' do
       before do
-        allow(group).to receive(:mcp_server_enabled?).and_return(false)
+        allow(mcp_group_settings).to receive(:mcp_server_enabled?).and_return(false)
       end
 
       it 'renders the checkbox as unchecked' do
@@ -288,6 +353,64 @@ RSpec.describe 'groups/settings/_permissions.html.haml', :aggregate_failures, :s
           s_('GroupSettings|Allow connection to GitLab'),
           type: 'checkbox'
         )
+      end
+    end
+  end
+
+  context 'for policy store experiment setting' do
+    let_it_be(:checkbox_label) { s_('GroupSettings|Enable the Policy Store experiment') }
+
+    context 'when the policy store experiment is not available' do
+      before do
+        allow(group).to receive(:policy_store_experiment_available?).and_return(false)
+      end
+
+      it 'does not render the checkbox' do
+        render
+
+        expect(rendered).to have_no_field(checkbox_label)
+      end
+    end
+
+    context 'when the policy store experiment is available' do
+      before do
+        allow(group).to receive(:policy_store_experiment_available?).and_return(true)
+      end
+
+      context 'when the group has not opted in' do
+        before do
+          allow(group).to receive(:policy_store_experiment_enabled?).and_return(false)
+        end
+
+        it 'renders the checkbox as unchecked' do
+          render
+
+          expect(rendered).to have_unchecked_field(checkbox_label, type: 'checkbox')
+        end
+      end
+
+      context 'when the group has opted in' do
+        before do
+          allow(group).to receive(:policy_store_experiment_enabled?).and_return(true)
+        end
+
+        it 'renders the checkbox as checked' do
+          render
+
+          expect(rendered).to have_checked_field(checkbox_label, type: 'checkbox')
+        end
+      end
+
+      context 'when the group is a sub-group' do
+        before do
+          allow(group).to receive(:root?).and_return(false)
+        end
+
+        it 'does not render the checkbox, because only the top-level group opts in' do
+          render
+
+          expect(rendered).to have_no_field(checkbox_label)
+        end
       end
     end
   end

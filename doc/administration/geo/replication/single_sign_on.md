@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo with Single Sign On (SSO)
 ---
 
@@ -125,7 +125,7 @@ If you have configured SAML on the primary site correctly, then it should work o
 
 {{< history >}}
 
-- OIDC with separate URL with proxying enabled [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/396745) in GitLab 19.3
+- OIDC with separate URL with proxying enabled [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/396745) in GitLab 19.3
   [with a feature flag](../../feature_flags/_index.md) named `geo_oidc_proxied_redirect_uri`. Disabled by default.
 
 {{< /history >}}

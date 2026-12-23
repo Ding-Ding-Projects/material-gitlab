@@ -4,68 +4,133 @@ module Mcp
   module Tools
     module MergeRequests
       class GetMergeRequestTool < Mcp::Tools::Base::GraphqlTool
+        extend Gitlab::Utils::Override
         include Mcp::Tools::Concerns::ResourceFinder
+        include Mcp::Tools::Concerns::CursorPagination
+        include Mcp::Tools::Concerns::SuggestionIdUnwrapping
+
+        DEFAULT_NOTES_PAGE_SIZE = 100
+
+        DIFF_OVERFLOW_INSTRUCTION = 'The merge request diff exceeded the diff size limits, so some changed files ' \
+          'have no patch text. With detail: "full_patch", page through the diffs with diffs_after set to ' \
+          'diffs.pageInfo.endCursor until diffs.pageInfo.hasNextPage is false. detail: "stats" lists every changed ' \
+          'file. Read a file that is in stats but in no full_patch page with get_repository_file at diffHeadSha; ' \
+          'a deleted file does not exist there.'
 
         def self.build_query
           load_graphql('merge_requests/get_merge_request.query.graphql')
         end
 
         register_version VERSIONS[:v0_1_0], {
-          operation_name: 'project',
           graphql_operation: build_query
         }
 
+        def governed_containers
+          [resolve_target.first]
+        end
+
         def build_variables
-          full_path, iid = resolve_target
+          project, iid = resolve_target
           facets = Array(params[:include]).map(&:to_s)
+          detail = params[:detail].to_s
+          diffs_requested = facets.include?('diffs')
+
+          # Full patches plus several facets exceed the GraphQL max complexity (307 > 250 with all seven).
+          if diffs_requested && detail == 'full_patch' && facets.uniq.size > 1
+            raise ArgumentError,
+              'detail=full_patch cannot be combined with other include facets. Request include: ["diffs"] ' \
+                'on its own, then the other facets in a second call.'
+          end
+
+          # All seven facets exceed the GraphQL max complexity (253 > 250).
+          if facets.uniq.size > 6
+            raise ArgumentError,
+              'include accepts at most six facets in one call. notes and discussions return the same notes, ' \
+                'so leave one of them out.'
+          end
 
           {
-            fullPath: full_path,
+            fullPath: project.full_path,
             iid: iid.to_s,
-            includeDiffs: facets.include?('diffs'),
+            includeDiffs: diffs_requested,
+            includeDiffFiles: diffs_requested && detail != 'none',
+            includeDiffPatches: diffs_requested && detail == 'full_patch',
             includeCommits: facets.include?('commits'),
             includeNotes: facets.include?('notes'),
             includePipelines: facets.include?('pipelines'),
             includeDiscussions: facets.include?('discussions'),
-            notesAfter: params[:notes_after],
-            notesFirst: params[:notes_first]
+            includeApprovals: facets.include?('approvals'),
+            includeConflicts: facets.include?('conflicts'),
+            includeAssignees: facets.empty?,
+            **notes_pagination_variables(facets),
+            diffsAfter: params[:diffs_after],
+            diffsFirst: params[:diffs_first],
+            commitsAfter: params[:commits_after],
+            commitsFirst: params[:commits_first],
+            pipelinesAfter: params[:pipelines_after],
+            pipelinesFirst: params[:pipelines_first],
+            discussionsAfter: params[:discussions_after],
+            discussionsFirst: params[:discussions_first]
           }.compact
-        end
-
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
         end
 
         private
 
+        override :default_page_size
+        def default_page_size
+          DEFAULT_NOTES_PAGE_SIZE
+        end
+
+        def notes_pagination_variables(facets)
+          return {} unless facets.include?('notes')
+
+          pagination_params = {
+            first: params[:notes_first],
+            after: params[:notes_after],
+            last: params[:notes_last],
+            before: params[:notes_before]
+          }
+
+          resolve_pagination_direction(pagination_params).transform_keys { |key| :"notes#{key.to_s.camelize}" }
+        end
+
         def resolve_target
-          if params[:url].present?
-            match = ::MergeRequest.link_reference_pattern.match(params[:url])
-            raise ArgumentError, "Invalid merge request URL: #{params[:url]}" unless match
+          @resolve_target ||=
+            if params[:url].present?
+              match = ::MergeRequest.link_reference_pattern.match(params[:url].to_s)
+              raise ArgumentError, "Invalid merge request URL: #{params[:url]}" unless match
 
-            ["#{match[:namespace]}/#{match[:project]}", match[:merge_request]]
-          else
-            iid = params[:merge_request_iid]
-            project_id = params[:project_id]
+              [find_project!("#{match[:namespace]}/#{match[:project]}"), match[:merge_request]]
+            else
+              iid = params[:merge_request_iid]
+              project_id = params[:project_id]
 
-            raise ArgumentError, 'Provide either url, or project_id and merge_request_iid' unless iid && project_id
+              raise ArgumentError, 'Provide either url, or project_id and merge_request_iid' unless iid && project_id
 
-            [find_project!(project_id).full_path, iid]
-          end
+              [find_project!(project_id), iid]
+            end
         end
 
         def process_result(result)
           missing = missing_resource(result)
-          return resource_not_found_error(missing) if missing
+          return missing_resource_error(missing) if missing
 
           processed_result = super
           return processed_result if processed_result[:isError]
 
-          merge_request = processed_result[:structuredContent]['mergeRequest']
+          merge_request = unwrap_suggestion_ids(processed_result[:structuredContent]['mergeRequest'])
+          flatten_conflict_files!(merge_request)
+          merge_request['system_instruction'] = DIFF_OVERFLOW_INSTRUCTION if merge_request['diffsOverflow']
           formatted_content = [{ type: 'text', text: Gitlab::Json.dump(merge_request) }]
           ::Mcp::Tools::Base::Response.success(formatted_content, merge_request)
+        end
+
+        # @todo Remove when get_merge_request exposes paginated conflictFiles.
+        #   https://gitlab.com/gitlab-org/gitlab/-/work_items/628651
+        def flatten_conflict_files!(merge_request)
+          return unless merge_request.is_a?(Hash) && merge_request['conflictFiles'].is_a?(Hash)
+
+          merge_request['conflictFiles'] = merge_request['conflictFiles']['nodes']
         end
 
         def missing_resource(result)
@@ -77,12 +142,14 @@ module Mcp
           'Merge request' if project['mergeRequest'].nil?
         end
 
-        def resource_not_found_error(resource)
+        def missing_resource_error(resource)
           ::Mcp::Tools::Base::Response.error(
-            "#{resource} not found: it does not exist or you do not have access to it."
+            "#{resource} not found or inaccessible", reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND
           )
         end
       end
     end
   end
 end
+
+Mcp::Tools::MergeRequests::GetMergeRequestTool.prepend_mod

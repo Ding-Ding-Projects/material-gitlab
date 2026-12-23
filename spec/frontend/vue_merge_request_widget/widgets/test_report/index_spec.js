@@ -1,18 +1,20 @@
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
+import {
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_NO_CONTENT,
+  HTTP_STATUS_OK,
+} from '@gitlab/frontend-utils';
 import api from '~/api';
 import testReportExtension from '~/vue_merge_request_widget/widgets/test_report/index.vue';
 import { i18n } from '~/vue_merge_request_widget/widgets/test_report/constants';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { trimText } from 'helpers/text_helper';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
-import {
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-  HTTP_STATUS_NO_CONTENT,
-  HTTP_STATUS_OK,
-} from '~/lib/utils/http_status';
 import TestCaseDetails from '~/ci/pipeline_details/test_reports/test_case_details.vue';
+import Widget from '~/vue_merge_request_widget/components/widget/widget.vue';
 
 import { failedReport } from 'jest/ci/reports/mock_data/mock_data';
 import mixedResultsTestReports from 'jest/ci/reports/mock_data/new_and_fixed_failures_report.json';
@@ -50,6 +52,7 @@ describe('Test report extension', () => {
   const findCopyFailedSpecsBtn = () => wrapper.findByTestId('copy-failed-specs-btn');
   const findAllExtensionListItems = () => wrapper.findAllByTestId('extension-list-item');
   const findModal = () => wrapper.findComponent(TestCaseDetails);
+  const findWidget = () => wrapper.findComponent(Widget);
 
   const createComponent = (props) => {
     wrapper = mountExtended(testReportExtension, {
@@ -88,6 +91,15 @@ describe('Test report extension', () => {
     expect(wrapper.emitted('loaded')[0]).toContain(2);
   });
 
+  it('does not emit loaded while the report is parsing', async () => {
+    mock.onGet(endpoint).reply(HTTP_STATUS_NO_CONTENT, '', { 'poll-interval': 3000 });
+    createComponent();
+
+    await waitForPromises();
+
+    expect(wrapper.emitted('loaded')).toBeUndefined();
+  });
+
   describe('summary', () => {
     describe('loading state', () => {
       it('displays loading state initially', () => {
@@ -114,7 +126,7 @@ describe('Test report extension', () => {
           await waitForPromises();
         });
 
-        it('displays loading state when pipeline is active and artifacts are produced', () => {
+        it('displays loading state while artifacts are produced', () => {
           expect(wrapper.text()).toContain('Test summary results are being parsed');
         });
 
@@ -176,38 +188,50 @@ describe('Test report extension', () => {
       expect(findFullReportLink().attributes('href')).toBe('/foo/bar/-/pipelines/1/test_report');
     });
 
-    it('hides copy failed tests button when there are no failing tests', async () => {
-      mockApi(HTTP_STATUS_OK);
-      createComponent();
+    describe('when there are no failing tests', () => {
+      beforeEach(async () => {
+        mockApi(HTTP_STATUS_OK);
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(findCopyFailedSpecsBtn().exists()).toBe(false);
+      it('hides copy failed tests button', () => {
+        expect(findCopyFailedSpecsBtn().exists()).toBe(false);
+      });
     });
 
-    it('displays copy failed tests button when there are failing tests', async () => {
-      mockApi(HTTP_STATUS_OK, newFailedTestReports);
-      createComponent();
+    describe('when there are failing tests', () => {
+      beforeEach(async () => {
+        mockApi(HTTP_STATUS_OK, newFailedTestReports);
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(findCopyFailedSpecsBtn().exists()).toBe(true);
-      expect(findCopyFailedSpecsBtn().text()).toBe(i18n.copyFailedSpecs);
-      expect(findCopyFailedSpecsBtn().attributes('data-clipboard-text')).toBe(
-        'spec/file_1.rb spec/file_2.rb',
-      );
+      it('displays copy failed tests button', () => {
+        expect(findCopyFailedSpecsBtn().exists()).toBe(true);
+        expect(findCopyFailedSpecsBtn().text()).toBe(i18n.copyFailedSpecs);
+        expect(findCopyFailedSpecsBtn().attributes('data-clipboard-text')).toBe(
+          'spec/file_1.rb spec/file_2.rb',
+        );
+      });
     });
 
-    it('hides copy failed tests button when endpoint returns null files', async () => {
-      mockApi(HTTP_STATUS_OK, newFailedTestWithNullFilesReport);
-      createComponent();
+    describe('when endpoint returns null files', () => {
+      beforeEach(async () => {
+        mockApi(HTTP_STATUS_OK, newFailedTestWithNullFilesReport);
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(findCopyFailedSpecsBtn().exists()).toBe(false);
+      it('hides copy failed tests button', () => {
+        expect(findCopyFailedSpecsBtn().exists()).toBe(false);
+      });
     });
 
-    it('copy failed tests button updates tooltip text when clicked', async () => {
+    it('updates the copy failed tests button tooltip text after it is clicked', async () => {
       mockApi(HTTP_STATUS_OK, newFailedTestReports);
       createComponent();
 
@@ -235,13 +259,17 @@ describe('Test report extension', () => {
       });
     });
 
-    it('shows an error when a suite has a parsing error', async () => {
-      mockApi(HTTP_STATUS_OK, reportWithParsingErrors);
-      createComponent();
+    describe('when a suite has a parsing error', () => {
+      beforeEach(async () => {
+        mockApi(HTTP_STATUS_OK, reportWithParsingErrors);
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.text()).toContain(i18n.error);
+      it('shows an error', () => {
+        expect(wrapper.text()).toContain(i18n.error);
+      });
     });
   });
 
@@ -315,6 +343,50 @@ describe('Test report extension', () => {
       expect(findModal().props('testCase')).toMatchObject(
         mixedResultsTestReports.suites[0].new_failures[0],
       );
+    });
+  });
+
+  describe('"View report" button', () => {
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+    const reportsTabPath = '/root/repo/-/merge_requests/4/reports';
+    const findViewReportButton = () =>
+      findWidget()
+        .props('actionButtons')
+        .find(({ text }) => text === 'View report');
+
+    beforeEach(() => mockApi(HTTP_STATUS_OK));
+
+    it.each`
+      description                  | props
+      ${'without a reports tab'}   | ${{}}
+      ${'while the pipeline runs'} | ${{ reportsTabPath, isPipelineActive: true }}
+    `('is not rendered, and the widget stays expandable, $description', async ({ props }) => {
+      createComponent(props);
+      await waitForPromises();
+
+      expect(findViewReportButton()).toBeUndefined();
+      expect(findWidget().props('isCollapsible')).toBe(true);
+    });
+
+    it('navigates to the test summary report instead of expanding, and tracks the click', async () => {
+      createComponent({ reportsTabPath });
+      await waitForPromises();
+
+      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+      const pushStateSpy = jest.spyOn(window.history, 'pushState');
+      const button = findViewReportButton();
+      const event = { preventDefault: jest.fn() };
+
+      button.onClick(button, event);
+
+      expect(findWidget().props('isCollapsible')).toBe(false);
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'click_view_report_on_merge_request_widget',
+        { label: 'test_summary' },
+        undefined,
+      );
+      expect(pushStateSpy).toHaveBeenCalledWith(null, null, `${reportsTabPath}/test-summary`);
     });
   });
 });

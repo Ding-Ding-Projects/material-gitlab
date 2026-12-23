@@ -34,14 +34,17 @@ module Gitlab
 
             verify_all_integer_ids_are_included!
             check_trigger_permissions!
+            source_columns = integer_columns
             # The reason why `disable_ddl_transaction!` is required
             # for `initialize_conversion_of_integer_to_bigint`
             migration.with_lock_retries do
               # Only integer columns should be considered
               # because in new instance, every ID will be bigint and should be skipped for conversion
-              create_bigint_columns(source: integer_columns, type: 'bigint')
+              create_bigint_columns(source: source_columns, type: 'bigint')
               create_trigger
             end
+
+            copy_not_null_check_constraints(source_columns)
           end
 
           def revert_init
@@ -57,10 +60,12 @@ module Gitlab
           def restore_cleanup
             verify_table_and_columns_exist!
             check_trigger_permissions!
+            source_columns = selected_columns
             # All given columns should be bigint for now
             # If source is integer_columns, there will be no columns to restore
-            create_bigint_columns(source: selected_columns, type: 'integer')
+            create_bigint_columns(source: source_columns, type: 'integer')
             create_trigger
+            copy_not_null_check_constraints(source_columns)
           end
 
           def cleanup
@@ -91,6 +96,19 @@ module Gitlab
               column_name: primary_key,
               job_arguments: column_pair
             )
+          end
+
+          def validate_not_null_constraints
+            verify_table_and_columns_exist!
+            constraints = check_constraints
+
+            columns.each do |column|
+              constraint = not_null_check_constraint(migration.convert_to_bigint_column(column), constraints)
+              next unless constraint
+              next if constraint.validated?
+
+              migration.validate_check_constraint(table, constraint.name)
+            end
           end
 
           def revert_backfill(primary_key:)
@@ -178,6 +196,54 @@ module Gitlab
             end
 
             clear_memoization(:all_columns)
+          end
+
+          def copy_not_null_check_constraints(source_columns)
+            constraints = check_constraints
+            names = constraints.map(&:name)
+
+            source_columns.each do |column|
+              bigint_column = migration.convert_to_bigint_column(column.name)
+              # A NOT VALID source can still hold NULLs, and copying one into the bigint column fails the backfill.
+              next unless not_null_check_constraint(column.name, constraints)&.validated?
+              next if not_null_check_constraint(bigint_column, constraints)
+
+              add_not_valid_not_null_constraint(
+                bigint_column, free_not_null_constraint_name(column.name, bigint_column, names)
+              )
+            end
+          end
+
+          # @note `add_check_constraint` raises inside a transaction, but a cleanup migration rolls back inside its
+          #   DDL transaction, which already holds the table lock taken when the column was added.
+          def add_not_valid_not_null_constraint(column, constraint_name)
+            unless migration.transaction_open?
+              return migration.add_not_null_constraint(
+                table, column, constraint_name: constraint_name, validate: false
+              )
+            end
+
+            migration.execute(<<~SQL)
+              ALTER TABLE #{migration.quote_table_name(table)}
+              ADD CONSTRAINT #{migration.quote_column_name(constraint_name)}
+              CHECK (#{migration.quote_column_name(column)} IS NOT NULL) NOT VALID
+            SQL
+          end
+
+          # @note `swap_columns` moves the table's original name onto whichever constraint guards the live
+          #   column, so a restored copy takes whichever of the two names is not in use.
+          def free_not_null_constraint_name(column, bigint_column, names)
+            [bigint_column, column]
+              .map { |name| migration.check_constraint_name(table, name, 'not_null') }
+              .find { |name| names.exclude?(name) }
+          end
+
+          def not_null_check_constraint(column, constraints = check_constraints)
+            constraints.find { |constraint| constraint.expression == "#{column} IS NOT NULL" }
+          end
+
+          def check_constraints
+            migration.connection.check_constraints(table)
           end
 
           # Since trigger checks if bigint column for conversion exists or not,

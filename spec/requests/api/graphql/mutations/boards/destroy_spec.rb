@@ -18,7 +18,7 @@ RSpec.describe Mutations::Boards::Destroy, feature_category: :planning_views do
     graphql_mutation(:destroy_board, variables)
   end
 
-  subject { post_graphql_mutation(mutation, current_user: current_user) }
+  subject(:destroy_board) { post_graphql_mutation(mutation, current_user: current_user) }
 
   def mutation_response
     graphql_mutation_response(:destroy_board)
@@ -28,12 +28,12 @@ RSpec.describe Mutations::Boards::Destroy, feature_category: :planning_views do
     it_behaves_like 'a mutation that returns a top-level access error'
 
     it 'does not destroy the board' do
-      expect { subject }.not_to change { Board.count }
+      expect { destroy_board }.not_to change { Board.count }
     end
   end
 
   context 'when the user has permission' do
-    before do
+    before_all do
       project.add_maintainer(current_user)
     end
 
@@ -41,7 +41,7 @@ RSpec.describe Mutations::Boards::Destroy, feature_category: :planning_views do
       let_it_be(:board) { build_stubbed(:issue, project: project) }
 
       it 'returns an error' do
-        subject
+        destroy_board
 
         expect(graphql_errors.first['message']).to include('does not represent an instance of Board')
       end
@@ -49,7 +49,7 @@ RSpec.describe Mutations::Boards::Destroy, feature_category: :planning_views do
 
     context 'when everything is ok' do
       it 'destroys the board' do
-        expect { subject }.to change { Board.count }.from(2).to(1)
+        expect { destroy_board }.to change { Board.count }.from(2).to(1)
       end
 
       it 'returns an empty board' do
@@ -66,7 +66,31 @@ RSpec.describe Mutations::Boards::Destroy, feature_category: :planning_views do
       end
 
       it 'does destroy the board' do
-        expect { subject }.to change { Board.count }.by(-1)
+        expect { destroy_board }.to change { Board.count }.by(-1)
+      end
+    end
+  end
+
+  describe 'granular PAT authorization' do
+    context 'for a project board' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_issue_board do
+        let_it_be(:user) { create(:user, maintainer_of: project) }
+
+        let(:boundary_object) { project }
+        let(:mutation) { graphql_mutation(:destroy_board, { id: board.to_global_id.to_s }, 'errors') }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+    end
+
+    context 'for a group board' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_issue_board do
+        let_it_be(:group) { create(:group) }
+        let_it_be(:group_board) { create(:board, group: group) }
+        let_it_be(:user) { create(:user, maintainer_of: group) }
+
+        let(:boundary_object) { group }
+        let(:mutation) { graphql_mutation(:destroy_board, { id: group_board.to_global_id.to_s }, 'errors') }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
     end
   end

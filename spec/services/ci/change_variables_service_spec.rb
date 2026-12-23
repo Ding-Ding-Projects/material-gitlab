@@ -7,7 +7,7 @@ RSpec.describe Ci::ChangeVariablesService, feature_category: :pipeline_compositi
 
   let_it_be(:user) { create(:user) }
 
-  let(:group) { spy(:group, variables: []) }
+  let(:group) { instance_spy(Group, variables: []) }
   let(:params) { { variables_attributes: [{ key: 'new_variable', value: 'variable_value' }] } }
 
   describe '#execute' do

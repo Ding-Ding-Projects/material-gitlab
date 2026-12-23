@@ -91,10 +91,12 @@ describe('IssueHealthStatus', () => {
       });
     });
 
-    describe('when textSize prop is set', () => {
-      it.each(['base', 'sm'])('When the textSize is %s', (size) => {
+    describe.each(['base', 'sm'])('when textSize prop is %s', (size) => {
+      beforeEach(() => {
         wrapper = createComponent({ displayAsText: true, textSize: size });
+      });
 
+      it('applies the matching text size class', () => {
         expect(findStatusText().classes(`gl-text-${size}`)).toBe(true);
       });
     });

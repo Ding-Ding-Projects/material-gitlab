@@ -24,6 +24,38 @@ RSpec.describe Namespaces::Storage::RootSize, :saas, feature_category: :consumab
     set_enforcement_limit(namespace, megabytes: 100)
   end
 
+  # `namespace` becomes the nominated group, so the top-level subscription and statistics belong to it.
+  shared_context 'with an Organization billed through the namespace' do
+    # Setup resolves each group's plan through the Organization before its subscription exists, and the
+    # group objects memoize that answer, so build RootSize from fresh records.
+    let(:model) { fresh_root_size(namespace) }
+    let(:organization) { create(:organization) }
+    let(:namespace) { create(:group, organization: organization) }
+    let(:other_group) { create(:group, organization: organization) }
+    let(:current_size) { 3.gigabytes }
+    let(:other_group_statistics) do
+      create(:namespace_root_storage_statistics, namespace: other_group, storage_size: 4.gigabytes)
+    end
+
+    before do
+      create(:organization_gitlab_subscription, organization: organization, gitlab_subscription: subscription)
+      create(:gitlab_subscription, namespace: other_group, hosted_plan: free_plan)
+      create(:plan_limits, plan: free_plan, enforcement_limit: 1_024, storage_size_limit: 2_048)
+      other_group_statistics
+
+      set_enforcement_limit(namespace, megabytes: 10_240)
+      namespace.update!(additional_purchased_storage_size: 5_120)
+      other_group.update!(additional_purchased_storage_size: 512)
+    end
+  end
+
+  shared_context 'with a group in the default Organization' do
+    # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- exercising the default Organization short-circuit
+    let_it_be(:default_organization) { create(:organization, :default) }
+    # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+    let(:namespace) { create(:group, organization: default_organization) }
+  end
+
   describe '#above_size_limit?' do
     subject(:above_size_limit?) { model.above_size_limit? }
 
@@ -141,12 +173,63 @@ RSpec.describe Namespaces::Storage::RootSize, :saas, feature_category: :consumab
         end
       end
     end
+
+    context 'when the namespace is in an Organization of two top-level groups' do
+      include_context 'with an Organization billed through the namespace'
+
+      before do
+        allow(model).to receive(:enforce_limit?).and_return(true)
+        set_enforcement_limit(namespace, megabytes: 1_024)
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: organization)
+        end
+
+        it 'compares the Organization size with the Organization limit' do
+          expect(above_size_limit?).to be(true)
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'compares the group size with the group limit' do
+          expect(above_size_limit?).to be(false)
+        end
+      end
+    end
   end
 
   describe '#usage_ratio' do
     subject { model.usage_ratio }
 
     it { is_expected.to eq(0.5) }
+
+    context 'when the namespace is in an Organization of two top-level groups' do
+      include_context 'with an Organization billed through the namespace'
+
+      let(:model) { fresh_root_size(other_group) }
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: organization)
+        end
+
+        it { is_expected.to eq(7.gigabytes.to_f / 15_872.megabytes) }
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it { is_expected.to eq(4.gigabytes.to_f / 1_536.megabytes) }
+      end
+    end
 
     context 'when limit is 0' do
       before do
@@ -231,6 +314,133 @@ RSpec.describe Namespaces::Storage::RootSize, :saas, feature_category: :consumab
         expect(model.current_size).to eq(905)
       end
     end
+
+    context 'when the namespace is in the default Organization' do
+      include_context 'with a group in the default Organization'
+
+      it { is_expected.to eq(current_size) }
+
+      it 'does not run extra queries' do
+        expect_no_extra_queries_for_default_organization(&:current_size)
+      end
+    end
+
+    context 'when the namespace is in an Organization of two top-level groups' do
+      include_context 'with an Organization billed through the namespace'
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the size of each group' do
+          expect(model.current_size).to eq(3.gigabytes)
+          expect(fresh_root_size(other_group).current_size).to eq(4.gigabytes)
+        end
+
+        context 'with cached values', :use_clean_rails_memory_store_caching do
+          it 'caches each group under its own key' do
+            model.current_size
+            fresh_root_size(other_group).current_size
+
+            expect(Rails.cache.read(current_size_cache_key(create_statistics))).to eq(3.gigabytes)
+            expect(Rails.cache.read(current_size_cache_key(other_group_statistics))).to eq(4.gigabytes)
+          end
+        end
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: organization)
+        end
+
+        it 'returns the size of the Organization for the nominated group' do
+          expect(model.current_size).to eq(7.gigabytes)
+        end
+
+        it 'returns the size of the Organization for another top-level group' do
+          expect(fresh_root_size(other_group).current_size).to eq(7.gigabytes)
+        end
+
+        it 'returns the size of the Organization for a subgroup of another top-level group' do
+          expect(fresh_root_size(create(:group, parent: other_group)).current_size).to eq(7.gigabytes)
+        end
+
+        it 'reads the latest statistics update once per request for the Organization', :request_store do
+          # Setup ran in this request store before the Organization was billed, so start the request afresh.
+          Gitlab::SafeRequestStore.clear!
+          expect(fresh_root_size(namespace).current_size).to eq(7.gigabytes)
+          model = fresh_root_size(other_group)
+
+          recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { model.current_size }
+
+          expect(recorder.log)
+            .not_to include(a_string_including('MAX("namespace_root_storage_statistics"."updated_at")'))
+        end
+
+        # Plan checks resolve through the Organization's subscription, which is cached per request.
+        it 'does not run more queries for each top-level group in the Organization', :request_store do
+          # Each measured call is its own request; setup ran in this store before the Organization was billed.
+          Gitlab::SafeRequestStore.clear!
+          control = ActiveRecord::QueryRecorder.new { fresh_root_size(other_group).current_size }
+
+          third_group = create(:group, organization: organization)
+          create(:gitlab_subscription, namespace: third_group, hosted_plan: free_plan)
+          create(:namespace_root_storage_statistics, namespace: third_group, storage_size: 1.gigabyte)
+          Gitlab::SafeRequestStore.clear!
+
+          expect { expect(fresh_root_size(other_group).current_size).to eq(8.gigabytes) }
+            .not_to exceed_query_limit(control)
+        end
+
+        context 'with cached values', :use_clean_rails_memory_store_caching do
+          it 'does not use the cache key of either group' do
+            fresh_root_size(other_group).current_size
+
+            expect(Rails.cache.read(current_size_cache_key(create_statistics))).to be_nil
+            expect(Rails.cache.read(current_size_cache_key(other_group_statistics))).to be_nil
+          end
+
+          it 'caches the size of the Organization while no statistics change' do
+            expect(fresh_root_size(other_group).current_size).to eq(7.gigabytes)
+
+            other_group_statistics.update_column(:storage_size, 5.gigabytes)
+
+            expect(fresh_root_size(namespace).current_size).to eq(7.gigabytes)
+          end
+
+          it 'refreshes the size of the Organization when the statistics of another top-level group change' do
+            expect(fresh_root_size(namespace).current_size).to eq(7.gigabytes)
+
+            travel_to(1.minute.from_now) do
+              other_group_statistics.update!(storage_size: 5.gigabytes)
+            end
+
+            expect(fresh_root_size(namespace).current_size).to eq(8.gigabytes)
+            expect(fresh_root_size(other_group).current_size).to eq(8.gigabytes)
+          end
+        end
+
+        context 'when no top-level group in the Organization has statistics yet' do
+          let(:create_statistics) { nil }
+          let(:other_group_statistics) { nil }
+
+          it 'returns zero' do
+            expect(fresh_root_size(other_group).current_size).to eq(0)
+          end
+
+          context 'with cached values', :use_clean_rails_memory_store_caching do
+            it 'refreshes the size of the Organization once the first statistics are recorded' do
+              expect(fresh_root_size(namespace).current_size).to eq(0)
+
+              create(:namespace_root_storage_statistics, namespace: other_group, storage_size: 4.gigabytes)
+
+              expect(fresh_root_size(namespace).current_size).to eq(4.gigabytes)
+            end
+          end
+        end
+      end
+    end
   end
 
   describe '#limit' do
@@ -286,6 +496,77 @@ RSpec.describe Namespaces::Storage::RootSize, :saas, feature_category: :consumab
         expect(Rails.cache.read(key)).to eq(104_000.megabytes)
       end
     end
+
+    context 'when the namespace is in the default Organization' do
+      include_context 'with a group in the default Organization'
+
+      before do
+        namespace.update!(additional_purchased_storage_size: 0)
+      end
+
+      it { is_expected.to eq(15_000.megabytes) }
+
+      it 'does not run extra queries' do
+        expect_no_extra_queries_for_default_organization(&:limit)
+      end
+    end
+
+    context 'when the namespace is in an Organization of two top-level groups' do
+      include_context 'with an Organization billed through the namespace'
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the plan limit and purchased storage of each group' do
+          expect(model.limit).to eq(15_360.megabytes)
+          expect(fresh_root_size(other_group).limit).to eq(1_536.megabytes)
+        end
+
+        context 'with cached values', :use_clean_rails_memory_store_caching do
+          it 'caches each group under its own key' do
+            fresh_root_size(other_group).limit
+
+            expect(Rails.cache.read(limit_cache_key(other_group))).to eq(1_536.megabytes)
+            expect(Rails.cache.read(limit_cache_key(namespace))).to be_nil
+          end
+        end
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: organization)
+        end
+
+        it 'returns the nominated group plan limit and the pooled purchased storage for the nominated group' do
+          expect(model.limit).to eq(15_872.megabytes)
+        end
+
+        it 'returns the nominated group plan limit and the pooled purchased storage for another top-level group' do
+          expect(fresh_root_size(other_group).limit).to eq(15_872.megabytes)
+        end
+
+        context 'with cached values', :use_clean_rails_memory_store_caching do
+          it 'caches the limit of another top-level group under the nominated group pool key' do
+            fresh_root_size(other_group).limit
+
+            expect(Rails.cache.read(limit_cache_key(namespace, pool: [namespace, other_group])))
+              .to eq(15_872.megabytes)
+            expect(Rails.cache.read(limit_cache_key(namespace))).to be_nil
+            expect(Rails.cache.read(limit_cache_key(other_group))).to be_nil
+          end
+
+          it 'reads the nominated group own limit as soon as the flag is turned off' do
+            fresh_root_size(namespace).limit
+
+            stub_feature_flags(organization_billing: false)
+
+            expect(fresh_root_size(namespace).limit).to eq(15_360.megabytes)
+          end
+        end
+      end
+    end
   end
 
   describe '#dashboard_limit' do
@@ -330,6 +611,73 @@ RSpec.describe Namespaces::Storage::RootSize, :saas, feature_category: :consumab
         subject
 
         expect(Rails.cache.read(key)).to eq(104_000.megabytes)
+      end
+    end
+
+    context 'when the namespace is in the default Organization' do
+      include_context 'with a group in the default Organization'
+
+      it { is_expected.to eq(5_120.megabytes) }
+
+      it 'does not run extra queries' do
+        expect_no_extra_queries_for_default_organization(&:dashboard_limit)
+      end
+    end
+
+    context 'when the namespace is in an Organization of two top-level groups' do
+      include_context 'with an Organization billed through the namespace'
+
+      before do
+        set_dashboard_limit(namespace, megabytes: 20_480)
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the dashboard limit and purchased storage of each group' do
+          expect(model.dashboard_limit).to eq(25_600.megabytes)
+          expect(fresh_root_size(other_group).dashboard_limit).to eq(2_560.megabytes)
+        end
+
+        context 'with cached values', :use_clean_rails_memory_store_caching do
+          it 'caches each group under its own key' do
+            fresh_root_size(other_group).dashboard_limit
+
+            expect(Rails.cache.read(dashboard_limit_cache_key(other_group))).to eq(2_560.megabytes)
+            expect(Rails.cache.read(dashboard_limit_cache_key(namespace))).to be_nil
+          end
+        end
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: organization)
+        end
+
+        it 'returns the nominated group dashboard limit and the pooled purchased storage for another top-level group' do
+          expect(fresh_root_size(other_group).dashboard_limit).to eq(26_112.megabytes)
+        end
+
+        context 'with cached values', :use_clean_rails_memory_store_caching do
+          it 'caches the dashboard limit of another top-level group under the nominated group pool key' do
+            fresh_root_size(other_group).dashboard_limit
+
+            expect(Rails.cache.read(dashboard_limit_cache_key(namespace, pool: [namespace, other_group])))
+              .to eq(26_112.megabytes)
+            expect(Rails.cache.read(dashboard_limit_cache_key(namespace))).to be_nil
+            expect(Rails.cache.read(dashboard_limit_cache_key(other_group))).to be_nil
+          end
+
+          it 'reads the nominated group own dashboard limit as soon as the flag is turned off' do
+            fresh_root_size(namespace).dashboard_limit
+
+            stub_feature_flags(organization_billing: false)
+
+            expect(fresh_root_size(namespace).dashboard_limit).to eq(25_600.megabytes)
+          end
+        end
       end
     end
   end
@@ -506,5 +854,40 @@ RSpec.describe Namespaces::Storage::RootSize, :saas, feature_category: :consumab
       fork_network: fork_network, forked_from_project: project)
 
     project_fork
+  end
+
+  def fresh_root_size(group)
+    described_class.new(Namespace.find(group.id))
+  end
+
+  def current_size_cache_key(statistics)
+    [statistics.cache_key_with_version, 'namespaces', statistics.namespace_id, 'root_storage_current_size']
+  end
+
+  def limit_cache_key(group, pool: [])
+    [group.actual_limits.cache_key_with_version, 'namespaces', group.id, *pool_key_parts(pool),
+      'root_storage_size_limit']
+  end
+
+  def dashboard_limit_cache_key(group, pool: [])
+    [group.actual_limits.cache_key_with_version, 'namespaces', group.id, *pool_key_parts(pool),
+      'root_dashboard_size_limit']
+  end
+
+  def pool_key_parts(groups)
+    return [] if groups.empty?
+
+    ['pool', OpenSSL::Digest::SHA256.hexdigest(groups.map(&:id).sort.join(','))]
+  end
+
+  # @note The control runs today's path, where no Organization billing applies.
+  def expect_no_extra_queries_for_default_organization
+    control_namespace = Namespace.find(namespace.id)
+    allow(control_namespace).to receive(:organization_billing_namespace).and_return(nil)
+    control = ActiveRecord::QueryRecorder.new { yield described_class.new(control_namespace) }
+
+    actual_namespace = Namespace.find(namespace.id)
+
+    expect { yield described_class.new(actual_namespace) }.not_to exceed_query_limit(control)
   end
 end

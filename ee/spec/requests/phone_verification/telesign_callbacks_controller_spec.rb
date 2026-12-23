@@ -63,12 +63,10 @@ RSpec.describe PhoneVerification::TelesignCallbacksController, feature_category:
           an_instance_of(ActionDispatch::Request),
           an_instance_of(ActionController::Parameters)
         ) do |callback|
-          allow(callback).to receive(:valid?).and_return(true)
-          allow(callback).to receive(:user).and_return(user)
           allow(callback).to receive(:log)
 
           payload = instance_double(Telesign::TransactionCallbackPayload, { country_blocked?: true })
-          allow(callback).to receive(:payload).and_return(payload)
+          allow(callback).to receive_messages(valid?: true, user: user, payload: payload)
         end
       end
 

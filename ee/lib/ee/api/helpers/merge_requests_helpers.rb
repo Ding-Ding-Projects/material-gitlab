@@ -11,7 +11,11 @@ module EE
           params :ee_approval_params do
             optional :approval_password,
               type: String,
-              desc: 'Current user\'s password if project is set to require explicit auth on approval',
+              desc: "Current user's password, needed if [user re-authentication to approve]" \
+                "(https://docs.gitlab.com/user/project/merge_requests/approvals/settings/" \
+                "#require-user-re-authentication-to-approve) is enabled in the project settings. " \
+                "Always fails if the group or GitLab Self-Managed instance is configured to force " \
+                "SAML authentication.",
               documentation: { example: 'secret' }
           end
         end

@@ -27,7 +27,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
     context 'expires_at' do
       it { is_expected.not_to allow_value(Date.yesterday).for(:expires_at) }
       it { is_expected.to allow_value(Date.tomorrow).for(:expires_at) }
-      it { is_expected.to allow_value(Date.today).for(:expires_at) }
+      it { is_expected.to allow_value(Date.current).for(:expires_at) }
       it { is_expected.to allow_value(nil).for(:expires_at) }
     end
 
@@ -261,15 +261,20 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       @member_with_minimal_access = create(:group_member, :minimal_access, source: group)
     end
 
-    describe '.access_for_user_ids' do
-      it 'returns the right access levels' do
-        users = [@owner_user.id, @maintainer_user.id, @blocked_maintainer_user.id]
-        expected = {
-          @owner_user.id => Gitlab::Access::OWNER,
-          @maintainer_user.id => Gitlab::Access::MAINTAINER
-        }
+    describe '.in_organization' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:group) { create(:group, organization: organization) }
+      let_it_be(:other_group) { create(:group, organization: other_organization) }
+      let_it_be(:member) { create(:group_member, group: group) }
+      let_it_be(:other_member) { create(:group_member, group: other_group) }
 
-        expect(described_class.access_for_user_ids(users)).to eq(expected)
+      it 'returns members belonging to the given organization' do
+        expect(described_class.in_organization(organization)).to contain_exactly(member)
+      end
+
+      it 'does not return members outside the given organization' do
+        expect(described_class.in_organization(organization)).not_to include(other_member)
       end
     end
 
@@ -297,7 +302,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
         context 'for a project' do
           subject { described_class.in_hierarchy(project) }
 
-          it { is_expected.to contain_exactly(*hierarchy_members) }
+          it { is_expected.to match_array(hierarchy_members) }
 
           context 'with scope prefix' do
             subject { described_class.where.not(source: project).in_hierarchy(subgroup) }
@@ -315,7 +320,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
         context 'for a group' do
           subject(:group_related_members) { described_class.in_hierarchy(subgroup) }
 
-          it { is_expected.to contain_exactly(*hierarchy_members) }
+          it { is_expected.to match_array(hierarchy_members) }
         end
       end
 
@@ -329,7 +334,109 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
         subject(:self_and_descendant_members) { described_class.for_self_and_descendants(subgroup) }
 
-        it { is_expected.to contain_exactly(*expected_members) }
+        it { is_expected.to match_array(expected_members) }
+      end
+
+      describe '.user_in_hierarchy_or_invited_groups?' do
+        using RSpec::Parameterized::TableSyntax
+
+        let_it_be(:other_root) { create(:group) }
+        let_it_be(:invited_group_member) { create(:group_member) }
+        let_it_be(:project_invited_group_member) { create(:group_member) }
+        let_it_be(:other_root_invited_group_member) { create(:group_member) }
+
+        before_all do
+          create(:group_group_link, shared_group: subgroup, shared_with_group: invited_group_member.group)
+          create(:project_group_link, project: subgroup_project, group: project_invited_group_member.group)
+          create(:group_group_link, shared_group: other_root, shared_with_group: other_root_invited_group_member.group)
+        end
+
+        def in_hierarchy?(user_id, namespace = root_ancestor)
+          described_class.user_in_hierarchy_or_invited_groups?(user_id, namespace)
+        end
+
+        shared_examples 'a hierarchy membership check' do
+          context 'when the user is a member of the hierarchy or of a group invited to it' do
+            where(:membership) do
+              [
+                :root_ancestor_member,
+                :subgroup_member,
+                :project_member,
+                :subgroup_project_member,
+                :invited_group_member,
+                :project_invited_group_member
+              ]
+            end
+
+            with_them do
+              it 'returns true' do
+                expect(in_hierarchy?(public_send(membership).user_id)).to be(true)
+              end
+            end
+          end
+
+          it 'checks the whole hierarchy when given a subgroup' do
+            expect(in_hierarchy?(root_ancestor_member.user_id, subgroup)).to be(true)
+          end
+
+          it 'returns false for a user without memberships in the hierarchy' do
+            expect(in_hierarchy?(create(:user).id)).to be(false)
+          end
+
+          it 'returns false for a member of a group invited to another hierarchy' do
+            expect(in_hierarchy?(other_root_invited_group_member.user_id)).to be(false)
+          end
+
+          it 'returns false for a member of a group invited with Minimal Access' do
+            member = create(:group_member)
+            # Minimal Access links need an EE license, which CE specs can't stub.
+            build(:group_group_link, shared_group: root_ancestor, shared_with_group: member.group,
+              group_access: Gitlab::Access::MINIMAL_ACCESS).save!(validate: false)
+
+            expect(in_hierarchy?(member.user_id)).to be(false)
+          end
+
+          context 'when the membership does not grant access' do
+            where(:trait) { [:access_request, :awaiting, :minimal_access] }
+
+            with_them do
+              it 'returns false' do
+                member = create(:group_member, trait, source: root_ancestor)
+
+                expect(in_hierarchy?(member.user_id)).to be(false)
+              end
+            end
+          end
+        end
+
+        it_behaves_like 'a hierarchy membership check'
+
+        context 'when anchoring on the hierarchy is cheaper' do
+          before do
+            allow(described_class).to receive(:user_anchored_cheaper?).and_return(false)
+          end
+
+          it_behaves_like 'a hierarchy membership check'
+        end
+
+        describe 'choosing the query' do
+          it 'anchors on the user when they have no more memberships than the hierarchy has groups and projects' do
+            expect(described_class).to receive(:user_anchored_memberships).and_call_original
+            expect(described_class).not_to receive(:hierarchy_anchored_memberships)
+
+            in_hierarchy?(subgroup_member.user_id)
+          end
+
+          it 'anchors on the hierarchy when the user has more memberships than it has groups and projects' do
+            user = create(:user)
+            create_list(:group_member, 5, user: user)
+
+            expect(described_class).to receive(:hierarchy_anchored_memberships).and_call_original
+            expect(described_class).not_to receive(:user_anchored_memberships)
+
+            expect(in_hierarchy?(user.id)).to be(false)
+          end
+        end
       end
     end
 
@@ -541,7 +648,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
     describe '.not_accepted_invitations' do
       let_it_be(:not_accepted_invitation) { create(:project_member, :invited) }
-      let_it_be(:accepted_invitation) { create(:project_member, :invited, invite_accepted_at: Date.today) }
+      let_it_be(:accepted_invitation) { create(:project_member, :invited, invite_accepted_at: Date.current) }
 
       subject { described_class.not_accepted_invitations }
 
@@ -580,7 +687,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
     describe '.expiring_and_not_notified' do
       let_it_be(:expiring_in_5_days) { create(:group_member, expires_at: 5.days.from_now) }
-      let_it_be(:expiring_in_5_days_with_notified) { create(:group_member, expires_at: 5.days.from_now, expiry_notified_at: Date.today) }
+      let_it_be(:expiring_in_5_days_with_notified) { create(:group_member, expires_at: 5.days.from_now, expiry_notified_at: Date.current) }
       let_it_be(:expiring_in_7_days) { create(:group_member, expires_at: 7.days.from_now) }
       let_it_be(:expiring_in_10_days) { create(:group_member, expires_at: 10.days.from_now) }
       let_it_be(:not_expiring) { create(:group_member) }
@@ -622,16 +729,60 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       it { is_expected.not_to include(created_today, created_eleven_days_ago) }
     end
 
-    describe '.search_invite_email' do
-      it 'returns only members the matching e-mail' do
-        invited_member = create(:group_member, :invited, invite_email: 'invited@example.com')
+    describe '.search_by_invite_email_or_user' do
+      let_it_be(:invited_member) { create(:group_member, :invited, invite_email: 'invited@example.com') }
+      let_it_be(:user_member) do
+        user = create(:user, :public_email, name: 'Search Person', username: 'search_person',
+          email: 'public.contact@example.com')
 
-        invited = described_class.search_invite_email(invited_member.invite_email)
+        create(:group_member, user: user)
+      end
 
-        expect(invited.count).to eq(1)
-        expect(invited.first).to eq(invited_member)
+      it 'matches email invites by invite email' do
+        expect(described_class.search_by_invite_email_or_user(invited_member.invite_email))
+          .to contain_exactly(invited_member)
+        expect(described_class.search_by_invite_email_or_user('bad-email@example.com')).to be_empty
+      end
 
-        expect(described_class.search_invite_email('bad-email@example.com').count).to eq(0)
+      it 'matches members with a user by partial name, username or exact public email' do
+        expect(described_class.search_by_invite_email_or_user('Search Pers')).to contain_exactly(user_member)
+        expect(described_class.search_by_invite_email_or_user('SEARCH_person')).to contain_exactly(user_member)
+        expect(described_class.search_by_invite_email_or_user(user_member.user.public_email.upcase))
+          .to contain_exactly(user_member)
+      end
+
+      it 'ignores a leading @ like the Members tab search' do
+        expect(described_class.search_by_invite_email_or_user('@search_person')).to contain_exactly(user_member)
+      end
+
+      it 'matches each word of a multi word search like the Members tab search' do
+        expect(described_class.search_by_invite_email_or_user('Person Search')).to contain_exactly(user_member)
+      end
+
+      it 'returns nothing when the search is only @' do
+        expect(described_class.search_by_invite_email_or_user('@')).to be_empty
+      end
+
+      it 'ignores spaces around the search' do
+        expect(described_class.search_by_invite_email_or_user(" #{invited_member.invite_email} "))
+          .to contain_exactly(invited_member)
+        expect(described_class.search_by_invite_email_or_user(' @search_person ')).to contain_exactly(user_member)
+        expect(described_class.search_by_invite_email_or_user(" #{user_member.user.public_email} "))
+          .to contain_exactly(user_member)
+        expect(described_class.search_by_invite_email_or_user('   ')).to be_empty
+      end
+
+      it 'does not match a partial public email' do
+        expect(described_class.search_by_invite_email_or_user(user_member.user.public_email.split('@').first))
+          .to be_empty
+      end
+
+      it 'treats LIKE wildcards as literal characters' do
+        expect(described_class.search_by_invite_email_or_user('%')).to be_empty
+
+        underscore_results = described_class.search_by_invite_email_or_user('_')
+        expect(underscore_results).to include(user_member)
+        expect(underscore_results).not_to include(invited_member)
       end
     end
 
@@ -723,16 +874,10 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
       subject { described_class.security_managers }
 
-      context 'when security manager role is enabled' do
-        it { is_expected.to include security_manager }
-        it { is_expected.to include security_manager_invited }
-        it { is_expected.not_to include developer }
-        it { is_expected.not_to include blocked_security_manager }
-      end
-
-      context 'when security manager role is disabled', :disable_security_manager do
-        it { is_expected.to be_empty }
-      end
+      it { is_expected.to include security_manager }
+      it { is_expected.to include security_manager_invited }
+      it { is_expected.not_to include developer }
+      it { is_expected.not_to include blocked_security_manager }
     end
 
     describe '.developers' do
@@ -834,6 +979,20 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       it { is_expected.not_to include @blocked_maintainer }
       it { is_expected.not_to include @blocked_developer }
       it { is_expected.not_to include @member_with_minimal_access }
+
+      context 'when minimal_access is true' do
+        subject { described_class.active_without_invites_and_requests(minimal_access: true).to_a }
+
+        it { is_expected.to include @owner }
+        it { is_expected.to include @maintainer }
+        it { is_expected.not_to include @invited_member }
+        it { is_expected.to include @accepted_invite_member }
+        it { is_expected.not_to include @requested_member }
+        it { is_expected.to include @accepted_request_member }
+        it { is_expected.not_to include @blocked_maintainer }
+        it { is_expected.not_to include @blocked_developer }
+        it { is_expected.to include @member_with_minimal_access }
+      end
     end
 
     describe '.without_invites_and_requests' do
@@ -1116,6 +1275,64 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
     it 'is not a valid email format' do
       expect(described_class.valid_email?('foo@example.com')).to be(true)
+    end
+  end
+
+  describe '.lock_source' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+
+    def held_advisory_locks
+      described_class.connection.select_value(
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+      )
+    end
+
+    it 'takes one lock per source until the transaction ends' do
+      described_class.transaction do
+        expect { described_class.lock_source(group) }.to change { held_advisory_locks }.by(1)
+        expect { described_class.lock_source(project) }.to change { held_advisory_locks }.by(1)
+        expect { described_class.lock_source(group) }.not_to change { held_advisory_locks }
+      end
+    end
+  end
+
+  describe '#prevent_concurrent_inserts' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:user) { create(:user) }
+
+    it 'locks the source when a member is created' do
+      expect(described_class).to receive(:lock_source).with(project).and_call_original
+
+      create(:project_member, source: project, user: user)
+    end
+
+    it 'does not lock the source when a member is updated' do
+      member = create(:project_member, source: project, user: user)
+
+      expect(described_class).not_to receive(:lock_source)
+
+      member.update!(access_level: Gitlab::Access::MAINTAINER)
+    end
+
+    it 'locks the source when an invite is accepted' do
+      invite = create(:project_member, :invited, source: project)
+
+      expect(described_class).to receive(:lock_source).with(project).and_call_original
+
+      invite.accept_invite!(create(:user))
+    end
+
+    context 'when lock_member_creation is disabled' do
+      before do
+        stub_feature_flags(lock_member_creation: false)
+      end
+
+      it 'does not lock the source' do
+        expect(described_class).not_to receive(:lock_source)
+
+        create(:project_member, source: project, user: user)
+      end
     end
   end
 
@@ -1506,7 +1723,8 @@ RSpec.describe Member, feature_category: :groups_and_projects do
   end
 
   describe '#decline_invite!' do
-    let!(:member) { create(:project_member, invite_email: "user@example.com", user: nil) }
+    let_it_be(:inviter) { create(:user) }
+    let!(:member) { create(:project_member, invite_email: "user@example.com", user: nil, created_by: inviter) }
 
     it 'destroys the member' do
       member.decline_invite!
@@ -1514,12 +1732,15 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       expect(member).to be_destroyed
     end
 
-    it 'enqueues an invite declined email' do
-      allow(Members::InviteDeclinedMailer).to receive(:email).with(member: member).and_call_original
-
+    it 'sends an invite declined email to the inviter', :aggregate_failures do
       expect do
-        member.decline_invite!
-      end.to have_enqueued_mail(Members::InviteDeclinedMailer, :email)
+        perform_enqueued_jobs { member.decline_invite! }
+      end.to change { ActionMailer::Base.deliveries.count }.by(1)
+
+      expect(ActionMailer::Base.deliveries.last).to have_attributes(
+        to: [inviter.notification_email_or_default],
+        subject: 'Invitation declined'
+      )
     end
   end
 
@@ -1561,6 +1782,16 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
     it 'plucks the user ids' do
       expect(described_class.where(id: member).pluck_user_ids).to match([member.user_id])
+    end
+  end
+
+  describe '.pluck_ids_user_ids_and_access_levels' do
+    let_it_be(:members) { create_list(:group_member, 2) }
+
+    it 'plucks the id, user id, and access level of at most limit rows' do
+      rows = described_class.id_in(members).order(:id).pluck_ids_user_ids_and_access_levels(1)
+
+      expect(rows).to eq([[members.first.id, members.first.user_id, members.first.access_level]])
     end
   end
 
@@ -1623,27 +1854,126 @@ RSpec.describe Member, feature_category: :groups_and_projects do
   end
 
   describe '#authorized_projects_refresh_priority' do
-    # Not let_it_be: the priority is a transient attribute, so a shared instance
-    # would leak it between examples.
-    let(:member) { build(:group_member) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:user) { create(:user) }
 
     subject(:priority) { member.send(:authorized_projects_refresh_priority) }
 
-    context 'when no priority has been set' do
+    # Each context builds its own member rather than sharing one with let_it_be: the priority is
+    # a transient attribute, and the saved changes it reads would leak between examples.
+    context 'when the member was not saved' do
+      let(:member) { build(:group_member) }
+
       it { is_expected.to eq(UserProjectAccessChangedService::HIGH_PRIORITY) }
+
+      context 'when a priority has been set' do
+        before do
+          member.authorized_projects_refresh_priority = UserProjectAccessChangedService::MEDIUM_PRIORITY
+        end
+
+        it { is_expected.to eq(UserProjectAccessChangedService::MEDIUM_PRIORITY) }
+      end
     end
 
-    context 'when a priority has been set' do
+    context 'when the member was just created' do
+      let(:member) { create(:group_member, group: group, user: user) }
+
+      it { is_expected.to eq(UserProjectAccessChangedService::GRANT_PRIORITY) }
+
+      context 'when a priority has been set' do
+        before do
+          member.authorized_projects_refresh_priority = UserProjectAccessChangedService::HIGH_PRIORITY
+        end
+
+        it { is_expected.to eq(UserProjectAccessChangedService::HIGH_PRIORITY) }
+      end
+    end
+
+    context 'when an invite was accepted' do
+      let(:member) { create(:group_member, :invited, group: group) }
+
       before do
-        member.authorized_projects_refresh_priority = UserProjectAccessChangedService::MEDIUM_PRIORITY
+        member.accept_invite!(create(:user))
       end
 
-      it { is_expected.to eq(UserProjectAccessChangedService::MEDIUM_PRIORITY) }
+      it { is_expected.to eq(UserProjectAccessChangedService::GRANT_PRIORITY) }
+    end
+
+    context 'when an access request was accepted' do
+      let(:member) { create(:group_member, :access_request, group: group, user: user) }
+
+      before do
+        member.accept_request(create(:user))
+      end
+
+      it { is_expected.to eq(UserProjectAccessChangedService::GRANT_PRIORITY) }
+    end
+
+    context 'when an existing member was updated' do
+      let(:member) { create(:group_member, :developer, group: group, user: user) }
+
+      where(:attribute, :value) do
+        :access_level | Gitlab::Access::MAINTAINER
+        :state        | Member::STATE_AWAITING
+        :requested_at | Time.current
+        :expires_at   | 1.week.from_now.to_date
+      end
+
+      with_them do
+        before do
+          member.update!(attribute => value)
+        end
+
+        it { is_expected.to eq(UserProjectAccessChangedService::HIGH_PRIORITY) }
+      end
+    end
+
+    context 'when the member was destroyed' do
+      let(:member) { create(:group_member, group: group, user: user) }
+
+      before do
+        member.destroy!
+      end
+
+      it { is_expected.to eq(UserProjectAccessChangedService::HIGH_PRIORITY) }
+    end
+  end
+
+  describe 'skip_authorized_projects_refresh' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:user) { create(:user) }
+
+    let(:member) { create(:group_member, group: group, user: user) }
+
+    it 'skips the refresh for the update it is set for' do
+      member.skip_authorized_projects_refresh = true
+
+      expect(AuthorizedProjectsWorker).not_to receive(:new)
+
+      member.update!(access_level: Gitlab::Access::MAINTAINER)
+    end
+
+    it 'is cleared once the save it was set for is committed' do
+      member.skip_authorized_projects_refresh = true
+
+      member.update!(access_level: Gitlab::Access::MAINTAINER)
+
+      expect(member.skip_authorized_projects_refresh).to be(false)
+    end
+
+    context 'when importing' do
+      let(:member) { build(:group_member, group: group, user: user, importing: true) }
+
+      it 'does not refresh' do
+        expect(AuthorizedProjectsWorker).not_to receive(:new)
+
+        member.save!
+      end
     end
   end
 
   describe '#refresh_member_authorized_projects' do
-    let_it_be(:member) { create(:group_member) }
+    let_it_be_with_refind(:member) { create(:group_member) }
 
     let(:service) { instance_double(UserProjectAccessChangedService) }
 
@@ -1675,6 +2005,64 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
       refresh
     end
+
+    context 'when the member was just created' do
+      let(:member) { create(:group_member) }
+
+      it 'refreshes with grant priority' do
+        expect(service).to receive(:execute).with(priority: UserProjectAccessChangedService::GRANT_PRIORITY)
+
+        refresh
+      end
+    end
+
+    context 'on update' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:other_user) { create(:user) }
+      let_it_be(:other_group) { create(:group) }
+      let_it_be_with_reload(:member) { create(:group_member, :developer, group: group) }
+
+      subject(:update_member) { member.update!(attributes) }
+
+      where(:attribute, :value) do
+        :access_level | Gitlab::Access::MAINTAINER
+        :user         | ref(:other_user)
+        :source       | ref(:other_group)
+        :requested_at | Time.current
+        :state        | Member::STATE_AWAITING
+      end
+
+      with_them do
+        let(:attributes) { { attribute => value } }
+
+        it 'refreshes authorized projects' do
+          expect(member).to receive(:refresh_member_authorized_projects)
+
+          update_member
+        end
+      end
+
+      context 'when no authorization column changes' do
+        let(:attributes) { { expires_at: 1.week.from_now.to_date } }
+
+        it 'does not refresh authorized projects' do
+          expect(member).not_to receive(:refresh_member_authorized_projects)
+
+          update_member
+        end
+      end
+
+      context 'when the member is updated more than once in a transaction' do
+        it 'refreshes authorized projects if any update changed an authorization column' do
+          expect(member).to receive(:refresh_member_authorized_projects)
+
+          Member.transaction do
+            member.update!(access_level: Gitlab::Access::MAINTAINER)
+            member.update!(expires_at: 1.week.from_now.to_date)
+          end
+        end
+      end
+    end
   end
 
   describe 'destroying a record', :delete, :sidekiq_inline do
@@ -1686,6 +2074,36 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       member.destroy!
 
       expect(user.authorized_projects).not_to include(project)
+    end
+
+    context 'when skip_authorized_projects_refresh is set' do
+      it 'leaves the refresh to the caller for a project member' do
+        project = create(:project, :private)
+        user    = create(:user)
+        member  = project.add_reporter(user)
+        member.skip_authorized_projects_refresh = true
+
+        expect(AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker).not_to receive(:new)
+        expect(UserProjectAccessChangedService).not_to receive(:new)
+
+        member.destroy!
+
+        expect(user.authorized_projects).to include(project)
+      end
+
+      it 'leaves the refresh to the caller for a group member' do
+        group   = create(:group, :private)
+        project = create(:project, :private, group: group)
+        user    = create(:user)
+        member  = group.add_reporter(user)
+        member.skip_authorized_projects_refresh = true
+
+        expect(AuthorizedProjectsWorker).not_to receive(:new)
+
+        member.destroy!
+
+        expect(user.authorized_projects).to include(project)
+      end
     end
   end
 
@@ -1788,7 +2206,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       shared_examples 'an action that creates an organization record after commit' do
         it 'inserts new record on member creation' do
           expect { commit_member }.to change { Organizations::OrganizationUser.count }.by(1)
-          expect(group.organization.user?(user)).to be(true)
+          expect(::Organizations::OrganizationUser.member?(group.organization, user)).to be(true)
         end
 
         context 'when organization does not exist' do
@@ -1813,7 +2231,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
           it 'rolls back the member creation', :aggregate_failures do
             expect { commit_member }.to raise_error(ActiveRecord::StatementTimeout)
-            expect(group.organization.user?(user)).to be(false)
+            expect(::Organizations::OrganizationUser.member?(group.organization, user)).to be(false)
             expect(member.reset.user).to be_nil
           end
         end
@@ -1834,7 +2252,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
           it 'rolls back the member creation', :aggregate_failures do
             expect { commit_member }.to raise_error(ActiveRecord::StatementTimeout)
-            expect(group.organization.user?(user)).to be(false)
+            expect(::Organizations::OrganizationUser.member?(group.organization, user)).to be(false)
             expect(member.reset.requested_at).not_to be_nil
           end
         end
@@ -2037,20 +2455,24 @@ RSpec.describe Member, feature_category: :groups_and_projects do
   end
 
   context 'when after_create :update_two_factor_requirement' do
-    it 'calls update_two_factor_requirement after creation' do
+    it 'recalculates the 2FA requirement after creation' do
       user = create(:user)
 
-      expect(user).to receive(:update_two_factor_requirement)
+      expect_next_instance_of(Authn::Users::UpdateTwoFactorRequirementService, user) do |service|
+        expect(service).to receive(:execute).and_return(ServiceResponse.success(payload: { user: user }))
+      end
 
       create(:group_member, user: user)
     end
   end
 
   context 'when after_destroy :update_two_factor_requirement' do
-    it 'calls update_two_factor_requirement after deletion' do
+    it 'recalculates the 2FA requirement after deletion' do
       group_member = create(:group_member)
 
-      expect(group_member.user).to receive(:update_two_factor_requirement)
+      expect_next_instance_of(Authn::Users::UpdateTwoFactorRequirementService, group_member.user) do |service|
+        expect(service).to receive(:execute).and_return(ServiceResponse.success(payload: { user: group_member.user }))
+      end
 
       group_member.destroy!
     end
@@ -2124,9 +2546,9 @@ RSpec.describe Member, feature_category: :groups_and_projects do
   end
 
   describe '.sort_by_attribute' do
-    let_it_be(:user1) { create(:user, created_at: Date.today, last_sign_in_at: Date.today, last_activity_on: Date.today, name: 'Alpha') }
-    let_it_be(:user2) { create(:user, created_at: Date.today - 1, last_sign_in_at: Date.today - 1, last_activity_on: Date.today - 1, name: 'Omega') }
-    let_it_be(:user3) { create(:user, created_at: Date.today - 2, name: 'Beta') }
+    let_it_be(:user1) { create(:user, created_at: Date.current, last_sign_in_at: Date.current, last_activity_on: Date.current, name: 'Alpha') }
+    let_it_be(:user2) { create(:user, created_at: Date.current - 1, last_sign_in_at: Date.current - 1, last_activity_on: Date.current - 1, name: 'Omega') }
+    let_it_be(:user3) { create(:user, created_at: Date.current - 2, name: 'Beta') }
     let_it_be(:group) { create(:group) }
     let_it_be(:member1) { create(:group_member, :reporter, group: group, user: user1) }
     let_it_be(:member2) { create(:group_member, :developer, group: group, user: user2) }
@@ -2187,6 +2609,163 @@ RSpec.describe Member, feature_category: :groups_and_projects do
     it_behaves_like 'cleanup by a loose foreign key' do
       let_it_be(:parent) { create(:user) }
       let_it_be(:model) { create(:group_member, user: parent) }
+    end
+  end
+
+  describe 'database triggers on members', feature_category: :permissions do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:other_user) { create(:user) }
+
+    def refresh_events_for(user, source)
+      Authz::ProjectAuthorizations::RefreshEvent.where(target_id: user.id, scope_id: source.id)
+    end
+
+    def project_member_attributes(user)
+      { source_id: project.id, source_type: 'Project', type: 'ProjectMember',
+        member_namespace_id: project.project_namespace_id, user_id: user.id, access_level: Gitlab::Access::DEVELOPER,
+        notification_level: NotificationSetting.levels[:global] }
+    end
+
+    # The values of one column before and after a change that makes a member who
+    # granted no access to the project grant it.
+    def access_granted_through(column)
+      {
+        'access_level' => [Gitlab::Access::MINIMAL_ACCESS, Gitlab::Access::DEVELOPER],
+        'user_id' => [nil, user.id],
+        'source_id' => [other_project.id, project.id],
+        'source_type' => %w[Namespace Project],
+        'requested_at' => [Time.current, nil],
+        'state' => [described_class::STATE_AWAITING, described_class::STATE_ACTIVE]
+      }.fetch(column)
+    end
+
+    it 'queues the user on the project when a project member is added' do
+      expect { create(:project_member, project: project, user: user) }
+        .to change { refresh_events_for(user, project).user_in_project.count }.by(1)
+    end
+
+    it 'queues the user on the group when a group member is added' do
+      expect { create(:group_member, group: group, user: user) }
+        .to change { refresh_events_for(user, group).user_in_group.count }.by(1)
+    end
+
+    it 'makes the event ready at once' do
+      create(:project_member, project: project, user: user)
+
+      expect(refresh_events_for(user, project).first.visible_at).to be_nil
+    end
+
+    it 'queues nothing for a pending invite' do
+      expect { create(:project_member, :invited, project: project) }
+        .not_to change { Authz::ProjectAuthorizations::RefreshEvent.count }
+    end
+
+    it 'queues nothing for an access request' do
+      expect { create(:project_member, :access_request, project: project, user: user) }
+        .not_to change { refresh_events_for(user, project).count }
+    end
+
+    it 'queues nothing for a Minimal Access member' do
+      expect { create(:group_member, :minimal_access, group: group, user: user) }
+        .not_to change { refresh_events_for(user, group).count }
+    end
+
+    it 'queues nothing for an awaiting member' do
+      expect { create(:project_member, project: project, user: user, state: described_class::STATE_AWAITING) }
+        .not_to change { refresh_events_for(user, project).count }
+    end
+
+    # insert_all, delete, update_all and update_column skip callbacks, so only the trigger can queue these.
+    it 'queues every member added in one statement' do
+      expect { described_class.insert_all([project_member_attributes(user), project_member_attributes(other_user)]) }
+        .to change { refresh_events_for(user, project).user_in_project.count }.by(1)
+        .and change { refresh_events_for(other_user, project).user_in_project.count }.by(1)
+    end
+
+    it 'queues the user when a member is removed' do
+      member = create(:project_member, project: project, user: user)
+
+      expect { member.delete }.to change { refresh_events_for(user, project).user_in_project.count }.by(1)
+    end
+
+    it 'queues nothing for the memberships of a deleted user' do
+      deleted_user = create(:user)
+      create(:project_member, project: project, user: deleted_user)
+
+      # The loose foreign key cleanup removes the memberships after the user row is gone.
+      User.where(id: deleted_user.id).delete_all
+
+      expect { described_class.where(user_id: deleted_user.id).delete_all }
+        .not_to change { Authz::ProjectAuthorizations::RefreshEvent.where(target_id: deleted_user.id).count }
+    end
+
+    it 'queues nothing for members deleted when their project is deleted' do
+      deleted_project = create(:project)
+      create(:project_member, project: deleted_project, user: user)
+
+      # The members go with the project namespace through the foreign key cascade.
+      expect { Namespace.where(id: deleted_project.project_namespace_id).delete_all }
+        .to change { described_class.where(source: deleted_project).count }.to(0)
+        .and not_change { refresh_events_for(user, deleted_project).count }
+    end
+
+    it 'queues members deleted when their group is deleted, so removing its shares can still capture them' do
+      deleted_group = create(:group)
+      create(:group_member, group: deleted_group, user: user)
+
+      expect { Namespace.where(id: deleted_group.id).delete_all }
+        .to change { described_class.where(source: deleted_group).count }.to(0)
+        .and change { refresh_events_for(user, deleted_group).user_in_group.count }.by(1)
+    end
+
+    it 'queues the user when the access level of a member changes' do
+      member = create(:project_member, :developer, project: project, user: user)
+
+      expect { described_class.where(id: member.id).update_all(access_level: Gitlab::Access::MAINTAINER) }
+        .to change { refresh_events_for(user, project).user_in_project.count }.by(1)
+    end
+
+    it 'queues the user when a member is reduced to Minimal Access' do
+      member = create(:group_member, :developer, group: group, user: user)
+
+      expect { described_class.where(id: member.id).update_all(access_level: Gitlab::Access::MINIMAL_ACCESS) }
+        .to change { refresh_events_for(user, group).user_in_group.count }.by(1)
+    end
+
+    it 'queues nothing when the access level of an access request changes' do
+      member = create(:project_member, :access_request, project: project, user: user)
+
+      expect { described_class.where(id: member.id).update_all(access_level: Gitlab::Access::MAINTAINER) }
+        .not_to change { refresh_events_for(user, project).count }
+    end
+
+    described_class::AUTHORIZATION_COLUMNS.each do |column|
+      it "queues the user on the project when #{column} changes" do
+        from, to = access_granted_through(column)
+        member = create(:project_member, project: project, user: user)
+        member.update_column(column, from)
+
+        expect { member.update_column(column, to) }
+          .to change { refresh_events_for(user, project).user_in_project.count }.by(1)
+      end
+    end
+
+    it 'queues both users when a membership is reassigned' do
+      member = create(:project_member, project: project, user: user)
+
+      expect { member.update_column(:user_id, other_user.id) }
+        .to change { refresh_events_for(user, project).user_in_project.count }.by(1)
+        .and change { refresh_events_for(other_user, project).user_in_project.count }.by(1)
+    end
+
+    it 'queues nothing when a column that does not affect access changes' do
+      member = create(:project_member, project: project, user: user)
+
+      expect { member.update!(notification_level: NotificationSetting.levels[:mention]) }
+        .not_to change { refresh_events_for(user, project).count }
     end
   end
 end

@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabSubscriptionUsageUsersUsage'
         description 'Describes the usage of consumables by users under the subscription'
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         # rubocop: disable GraphQL/ExtractType -- no value for now
@@ -16,25 +18,45 @@ module Types
 
         field :total_users_using_credits, GraphQL::Types::Int,
           null: true,
-          description: 'Total number of users consuming GitLab Credits from their included allocation.'
+          description: 'Total number of users consuming GitLab Credits from their included allocation.',
+          deprecated: {
+            reason: 'No longer supported',
+            milestone: '19.6'
+          }
 
         field :total_users_using_monthly_commitment, GraphQL::Types::Int,
           null: true,
-          description: 'Total number of users consuming GitLab Credits from the subscription monthly commitment.'
+          description: 'Total number of users consuming GitLab Credits from the subscription monthly commitment.',
+          deprecated: {
+            reason: 'No longer supported',
+            milestone: '19.6'
+          }
 
         field :total_users_using_overage, GraphQL::Types::Int,
           null: true,
-          description: 'Total number of users consuming overage.'
+          description: 'Total number of users consuming overage.',
+          deprecated: {
+            reason: 'No longer supported',
+            milestone: '19.6'
+          }
         # rubocop:enable GraphQL/ExtractType
 
         field :credits_used, GraphQL::Types::Float,
           null: true,
-          description: 'GitLab Credits used by consumers of the subscription.'
+          description: 'GitLab Credits used by consumers of the subscription.',
+          deprecated: {
+            reason: 'Use `creditsUsed` on `GitlabSubscriptionUsage`',
+            milestone: '19.6'
+          }
 
         field :daily_usage,
           [DailyUsageType],
           null: true,
-          description: 'Array of daily usage of GitLab Credits.'
+          description: 'Array of daily usage of GitLab Credits.',
+          deprecated: {
+            reason: 'Use `dailyUsage` on `GitlabSubscriptionUsage`',
+            milestone: '19.6'
+          }
 
         field :users, UserType.connection_type,
           connection_extension: Gitlab::Graphql::Extensions::ExternallyPaginatedArrayExtension,

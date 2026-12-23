@@ -1,16 +1,10 @@
 <script>
 import { GlFormGroup } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import ScopedGroupsDropdown from 'ee/security_orchestration/components/shared/scoped_groups_dropdown.vue';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_GROUP } from '~/graphql_shared/constants';
 
 export default {
-  i18n: {
-    title: s__('ScanResultPolicy|Groups'),
-    groupSelectorLabel: s__('ScanResultPolicy|Select group exceptions'),
-    groupSelectorDescription: s__('ScanResultPolicy|Choose which groups can bypass this policy'),
-  },
   name: 'GroupsSelector',
   components: {
     GlFormGroup,
@@ -57,8 +51,8 @@ export default {
       class="gl-w-full"
       :optional="false"
       label-for="groups-list"
-      :label="$options.i18n.groupSelectorLabel"
-      :description="$options.i18n.groupSelectorDescription"
+      :label="s__('ScanResultPolicy|Select group exceptions')"
+      :description="s__('ScanResultPolicy|Choose which groups can bypass this policy')"
     >
       <scoped-groups-dropdown
         state

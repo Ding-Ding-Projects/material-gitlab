@@ -5,89 +5,31 @@ require 'spec_helper'
 RSpec.describe 'User creates work items', :js, feature_category: :team_planning do
   include WorkItemsHelpers
   include ListboxHelpers
+  include RichTextEditorHelpers
 
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group, :public) }
   let_it_be(:project) { create(:project, :public, developers: user, group: group) }
 
+  let(:suggestions_dropdown) { '[data-testid="content-editor-suggestions-dropdown"]' }
+
   before do
     sign_in(user)
   end
 
-  context 'when on new work items page' do
-    before do
-      visit "#{project_path(project)}/-/work_items/new"
-    end
+  # @note The suggestions load their data asynchronously, so a trigger typed
+  #   too early shows no dropdown. Type it again until the user is listed.
+  def open_user_suggestions
+    wait_for('the user suggestions to show', max_wait_time: 20) do
+      type_in_content_editor '@'
 
-    context 'when creating an issue' do
-      it_behaves_like 'creates work item with widgets from new page', 'issue', %w[
-        work-item-title-input
-        work-item-description-wrapper
-        work-item-assignees
-        work-item-labels
-        work-item-milestone
-      ]
-
-      context 'when using keyboard shortcuts' do
-        it 'supports label shortcuts' do
-          within_testid 'work-item-labels' do
-            expect(page).to have_button('Edit')
-          end
-
-          find('body').native.send_key('l')
-
-          expect(find('.js-labels')).to have_selector('.gl-new-dropdown-panel')
-        end
-      end
+      page.has_css?(suggestions_dropdown, text: user.username, wait: 2) || remove_last_character
     end
   end
 
-  context 'when on project work items list page' do
-    before do
-      visit project_work_items_path(project)
-    end
-
-    context 'when creating a work item' do
-      let_it_be(:label) { create(:label, title: 'Label 1', project: project) }
-      let_it_be(:milestone) { create(:milestone, project: project, title: 'Milestone') }
-      let(:issuable_container) { '[data-testid="issuable-container"]' }
-
-      before do
-        first(:link, 'New item').click
-      end
-
-      it_behaves_like 'creates work item with widgets from a modal', 'Issue', %w[
-        work-item-title-input
-        work-item-description-wrapper
-        work-item-assignees
-        work-item-labels
-        work-item-milestone
-      ]
-
-      it 'renders metadata as set during work item creation' do
-        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(125)
-
-        select_work_item_type('Issue')
-
-        fill_work_item_title('Issue with metadata')
-
-        assign_work_item_to_yourself
-
-        set_work_item_label(label.title)
-
-        set_work_item_milestone(milestone.title)
-
-        create_work_item_with_type('Issue')
-
-        wait_for_all_requests
-
-        within(all(issuable_container)[0]) do
-          expect(page).to have_link(milestone.title)
-            .and have_link(label.name)
-            .and have_link(user.name, href: user_path(user))
-        end
-      end
-    end
+  def remove_last_character
+    type_in_content_editor :backspace
+    false
   end
 
   context 'when opening modal from super sidebar' do
@@ -109,6 +51,10 @@ RSpec.describe 'User creates work items', :js, feature_category: :team_planning 
         work-item-labels work-item-milestone work-item-due-dates work-item-parent]
     end
 
+    it 'focuses the title' do
+      expect(page).to have_css('[data-testid="work-item-title-input"]:focus')
+    end
+
     with_them do
       it 'creates a work item with expected widgets', :aggregate_failures do
         select_work_item_type(type)
@@ -127,6 +73,39 @@ RSpec.describe 'User creates work items', :js, feature_category: :team_planning 
         expect(created_work_item.title).to eq("#{type} from sidebar")
         expect(created_work_item.description).to eq("#{type} description from sidebar")
       end
+    end
+
+    it 'closes the description suggestions on Escape and reaches the form only on a second Escape' do
+      discard_prompt = 'Are you sure you want to cancel creating this issue?'
+
+      fill_work_item_title('Keyboard draft')
+      switch_to_content_editor
+      type_in_content_editor 'Draft description '
+      open_user_suggestions
+
+      expect(find(suggestions_dropdown)).to have_text(user.username)
+
+      send_keys :escape
+
+      expect(page).to have_no_css(suggestions_dropdown)
+      expect(page).to have_no_text(discard_prompt)
+      expect(page).to have_css('.create-work-item-modal')
+      expect(find(content_editor_testid)).to have_text('Draft description @')
+      expect(page).to have_css("#{content_editor_testid}:focus")
+
+      send_keys :escape
+
+      expect(page).to have_text(discard_prompt)
+    end
+  end
+
+  context 'when visiting the new work item page' do
+    before do
+      visit new_project_issue_path(project)
+    end
+
+    it 'focuses the title' do
+      expect(page).to have_css('[data-testid="work-item-title-input"]:focus')
     end
   end
 end

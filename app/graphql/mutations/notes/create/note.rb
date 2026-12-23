@@ -27,7 +27,8 @@ module Mutations
         def create_note_params(noteable, args)
           discussion_id = nil
 
-          if gid = args[:discussion_id]
+          gid = args[:discussion_id]
+          if gid
             discussion_id = ::GitlabSchema.parse_gid(gid, expected_type: ::Discussion).model_id
             discussion = noteable.notes.find_discussion(discussion_id)
 

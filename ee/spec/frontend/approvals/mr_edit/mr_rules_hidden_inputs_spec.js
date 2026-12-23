@@ -124,6 +124,44 @@ describe('EE Approvlas MRRulesHiddenInputs', () => {
         ]);
       });
 
+      describe('with several new rules', () => {
+        beforeEach(() => {
+          store.modules.approvals.state.rules = [
+            { ...rule, id: null, isNew: true },
+            { ...rule, id: null, isNew: true },
+          ];
+        });
+
+        it('renders hidden fields for each rule', () => {
+          factory();
+
+          expect(findHiddenInputs().filter((x) => x.name === INPUT_NAME)).toEqual([
+            { name: INPUT_NAME, value: rule.name },
+            { name: INPUT_NAME, value: rule.name },
+          ]);
+        });
+      });
+
+      describe('with ids shared across users, groups and rules to delete', () => {
+        beforeEach(() => {
+          rule.users = [{ id: 0 }];
+          rule.groups = [{ id: 0 }];
+          store.modules.approvals.state.rulesToDelete = [0];
+        });
+
+        it('renders an input for each without duplicate keys', () => {
+          factory();
+
+          expect(findHiddenInputs()).toEqual(
+            expect.arrayContaining([
+              { name: INPUT_DELETE, value: '1' },
+              { name: INPUT_USER_IDS, value: '0' },
+              { name: INPUT_GROUP_IDS, value: '0' },
+            ]),
+          );
+        });
+      });
+
       describe('with empty users', () => {
         beforeEach(() => {
           rule.users = [];

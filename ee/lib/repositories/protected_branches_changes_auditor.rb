@@ -36,8 +36,8 @@ module Repositories
       access_inputs.each do |change, old_access_levels, new_access_levels|
         next if old_access_levels == new_access_levels
 
-        from = old_access_levels.map(&:humanize)
-        to = new_access_levels.map(&:humanize)
+        from = old_access_levels.map(&:humanize_for_audit)
+        to = new_access_levels.map(&:humanize_for_audit)
         audit_context = {
           author: @current_user,
           scope: model.entity,

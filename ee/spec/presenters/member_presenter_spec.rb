@@ -106,7 +106,7 @@ RSpec.describe MemberPresenter, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#valid_member_roles' do
+  describe '#valid_member_roles', :saas_gitlab_com_subscriptions do
     let_it_be(:member_role_guest) { create(:member_role, :guest, name: 'guest plus', namespace: root_group) }
     let_it_be(:member_role_reporter) do
       create(:member_role, :reporter, name: 'reporter plus', namespace: root_group, description: 'My custom role')
@@ -121,7 +121,6 @@ RSpec.describe MemberPresenter, feature_category: :groups_and_projects do
     end
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       stub_licensed_features(custom_roles: true)
     end
 

@@ -11,7 +11,7 @@ module DesignManagement
 
         @target_issue = params.fetch(:target_issue)
         @target_project = @target_issue.project
-        @target_repository = @target_project.design_repository
+        @target_repository = DesignManagement.repository_for(@target_project)
         @target_design_collection = @target_issue.design_collection
         @temporary_branch = "CopyDesignCollectionService_#{SecureRandom.hex}"
         # The user who triggered the copy may not have permissions to push
@@ -89,8 +89,8 @@ module DesignManagement
       end
 
       def user_can_copy?
-        current_user.can?(:read_design, design_collection) &&
-          current_user.can?(:admin_issue, target_issue)
+        Ability.allowed?(current_user, :read_design, design_collection) &&
+          Ability.allowed?(current_user, :admin_issue, target_issue)
       end
 
       def with_temporary_branch(&block)
@@ -185,7 +185,7 @@ module DesignManagement
         design_attributes = attributes_config[:design_attributes]
 
         DesignManagement::Design.with_project_iid_supply(target_project) do |supply|
-          new_rows = designs.each_with_index.map do |design, i|
+          new_rows = designs.map do |design|
             design.attributes.slice(*design_attributes).merge(
               issue_id: target_issue.id,
               project_id: target_project.id,
@@ -287,6 +287,7 @@ module DesignManagement
           {
             project_id: target_project.id,
             lfs_object_id: lfs_object.id,
+            oid: lfs_object.oid,
             repository_type: repository_type
           }
         end

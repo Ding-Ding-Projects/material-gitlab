@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLabアプリケーションの制限
 description: インスタンスの制限を設定します。
 ---
@@ -964,7 +964,7 @@ GitLab Self-Managedインスタンスの場合、[依存関係スキャン設定
 コミットとファイルAPIは、以下のエンドポイントで最大サイズとレート制限を強制します:
 
 - `POST /projects/:id/repository/commits` - [コミットを作成する](../api/commits.md#create-a-commit)
-- `POST /projects/:id/repository/files/:file_path` - [リポジトリにファイルを作成する](../api/repository_files.md#create-a-file-in-a-repository)
+- `POST /projects/:id/repository/files/:file_path` - [リポジトリ内にファイルを作成する](../api/repository_files.md#create-a-file-in-a-repository)
 - `PUT /projects/:id/repository/files/:file_path` - [リポジトリ内のファイルを更新する](../api/repository_files.md#update-a-file-in-a-repository)
 - **最大リクエストサイズ**: この制限を超えるリクエストは、`413 Request Entity Too Large`エラーとともに次のメッセージ`RequestBody: upload failed: the upload size <size> is over maximum of 314572800 bytes: entity is too large`を受け取ります。デフォルトは300 MB（314,572,800バイト）です。
 - **レート制限**: 20 MBを超えるリクエストの場合、30秒あたり3リクエスト。

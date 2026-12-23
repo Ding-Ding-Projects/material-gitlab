@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: REST API to retrieve iterations for a group.
 title: Group iterations API
 ---
 
@@ -44,6 +45,7 @@ GET /groups/:id/iterations?updated_after=2013-10-02T09%3A24%3A18Z
 | `include_descendants` | boolean  | no       | Include iterations for group and its descendants. Defaults to `false`. |
 | `updated_before`      | datetime | no       | Return only iterations updated before the given datetime. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 | `updated_after`       | datetime | no       | Return only iterations updated after the given datetime. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
+{.sortable}
 
 Example request:
 

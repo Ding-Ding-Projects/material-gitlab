@@ -46,7 +46,7 @@ RSpec.shared_examples 'includes GcpExternallyDestinationable concern' do
 
     describe '#allowed_to_stream?' do
       it 'always returns true' do
-        expect(subject.allowed_to_stream?).to eq(true)
+        expect(subject.allowed_to_stream?).to be(true)
       end
     end
 

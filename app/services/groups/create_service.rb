@@ -71,16 +71,11 @@ module Groups
       ) do
         Group.transaction do
           if @group.save
-            # A brand-new group has no projects, so recalculating the owner's
-            # authorized projects here is a no-op. Skip the high-urgency refresh
-            # to keep it off the AuthorizedProjectsWorker 10s-target path.
-            @group.add_owner(
-              current_user,
-              skip_authorized_projects_refresh: Feature.enabled?(
-                :skip_authorized_projects_refresh_for_new_group, current_user
-              )
-            )
+            # The group was saved in this transaction, so it has no projects and no
+            # inbound group or project share: the owner's authorizations cannot change.
+            @group.add_owner(current_user, skip_authorized_projects_refresh: true)
             Integration.create_from_default_integrations(@group, :group_id)
+            after_save_in_transaction_hook
           end
         end
       end
@@ -90,12 +85,14 @@ module Groups
       inherit_group_shared_runners_settings
     end
 
+    def after_save_in_transaction_hook; end
+
     def after_successful_creation_hook
       handle_crm_settings_update
     end
 
     def remove_unallowed_params
-      unless can?(current_user, :create_group_with_default_branch_protection)
+      unless Ability.allowed?(current_user, :create_group_with_default_branch_protection)
         params.delete(:default_branch_protection)
         params.delete(:default_branch_protection_defaults)
       end
@@ -113,14 +110,14 @@ module Groups
 
     def valid_user_permissions?
       if @group.subgroup?
-        unless can?(current_user, :create_subgroup, @group.parent)
+        unless Ability.allowed?(current_user, :create_subgroup, @group.parent)
           @group.parent = nil
           @group.errors.add(:parent_id, s_('CreateGroup|You don’t have permission to create a subgroup in this group.'))
 
           return false
         end
       else
-        unless can?(current_user, :create_group)
+        unless Ability.allowed?(current_user, :create_group)
           @group.errors.add(:base, s_('CreateGroup|You don’t have permission to create groups.'))
 
           return false
@@ -137,7 +134,8 @@ module Groups
     end
 
     def can_create_group_in_organization?
-      return true if can?(current_user, :create_group, @group.organization)
+      return true if @group.subgroup?
+      return true if Ability.allowed?(current_user, :create_group, @group.organization)
 
       message = s_("CreateGroup|You don't have permission to create a group in the provided organization.")
       @group.errors.add(:organization_id, message)
@@ -195,7 +193,7 @@ module Groups
     def set_require_sha_for_merge_default
       return if require_sha_for_merge_locked_for_new_group?
 
-      params[:require_sha_for_merge] = true
+      params[:require_sha_for_merge] = false
     end
 
     def require_sha_for_merge_locked_for_new_group?

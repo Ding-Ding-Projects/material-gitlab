@@ -109,7 +109,10 @@ module Database
               pg_namespace.nspname AS schema,
               pg_class.relname AS name,
               (((parent_namespace.nspname)::text || '.'::text) || (parent_class.relname)::text) AS parent_identifier,
-              pg_get_expr(pg_class.relpartbound, pg_inherits.inhrelid) AS condition
+              pg_get_expr(pg_class.relpartbound, pg_inherits.inhrelid) AS condition,
+              pg_inherits.inhdetachpending AS pending_detach,
+              parent_namespace.nspname AS parent_schema,
+              parent_class.relname AS parent_name
              FROM ((((pg_class
                JOIN pg_namespace ON ((pg_namespace.oid = pg_class.relnamespace)))
                JOIN pg_inherits ON ((pg_class.oid = pg_inherits.inhrelid)))
@@ -134,6 +137,16 @@ module Database
 
     def skip_if_database_exists(database_name)
       skip "Skipping because database #{database_name} exists" if database_exists?(database_name)
+    end
+
+    # Adds gitlab_pm to the main connection's schemas, as when pm falls back to main. Only
+    # gitlab_schemas_for_connection changes: the pm connection, schemas_to_base_models and EachDatabase still use pm.
+    def stub_pm_falling_back_to_main
+      allow(::Gitlab::Database).to receive(:gitlab_schemas_for_connection).and_wrap_original do |original, connection|
+        schemas = original.call(connection)
+
+        ::Gitlab::Database.db_config_name(connection) == 'main' ? (schemas | [:gitlab_pm]).freeze : schemas
+      end
     end
 
     def execute_on_each_database(query, databases: %I[main ci])
@@ -210,7 +223,7 @@ module Database
 
     def ensure_schema_and_empty_tables
       # Ensure all schemas for both databases are migrated back
-      Gitlab::Database.database_base_models.each do |_, base_model|
+      Gitlab::Database.database_base_models.each_value do |base_model|
         with_reestablished_active_record_base do
           reconfigure_db_connection(
             model: ActiveRecord::Base,
@@ -281,7 +294,7 @@ module Database
 
     def with_db_configs(test: test_config)
       current_configurations = ActiveRecord::Base.configurations
-      ActiveRecord::Base.configurations = { test: test_config }
+      ActiveRecord::Base.configurations = { test: test }
       yield
     ensure
       ActiveRecord::Base.configurations = current_configurations

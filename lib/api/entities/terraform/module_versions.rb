@@ -4,7 +4,7 @@ module API
   module Entities
     module Terraform
       class ModuleVersions < Grape::Entity
-        expose :modules
+        expose :modules, documentation: { type: 'Hash', is_array: true }
       end
     end
   end

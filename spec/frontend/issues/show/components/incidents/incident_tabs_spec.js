@@ -1,5 +1,6 @@
 import { merge } from 'lodash-es';
-import { nextTick } from 'vue';
+import { nextTick, reactive } from 'vue';
+import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { trackIncidentDetailsViewsOptions } from '~/incidents/constants';
 import DescriptionComponent from '~/issues/show/components/description.vue';
@@ -75,7 +76,9 @@ describe('Incident Tabs component', () => {
             uploadMetricsFeatureAvailable: true,
             slaFeatureAvailable: true,
             canUpdate: true,
+            canCreateTimelineEvent: true,
             canUpdateTimelineEvent: true,
+            canDeleteTimelineEvent: true,
             hasLinkedAlerts,
           },
           data() {
@@ -95,7 +98,8 @@ describe('Incident Tabs component', () => {
   const findAlertDetailsComponent = () => wrapper.findComponent(AlertDetailsTable);
   const findDescriptionComponent = () => wrapper.findComponent(DescriptionComponent);
   const findHighlightBarComponent = () => wrapper.findComponent(HighlightBar);
-  const findTabButtonByFilter = (filter) => wrapper.findAllByRole('tab').filter(filter);
+  const findTabButtonByFilter = (filter) =>
+    wrapper.findAllByRole('tab').filter((tab) => filter(tab));
   const findTimelineTabButton = () =>
     findTabButtonByFilter((inner) => inner.text() === incidentTabsI18n.timelineTitle).at(0);
   const findActiveTabs = () => findTabButtonByFilter((inner) => inner.classes('active'));
@@ -186,36 +190,107 @@ describe('Incident Tabs component', () => {
     });
   });
 
+  describe('when the route changes', () => {
+    const findWidgets = () => document.querySelector('.js-issue-widgets');
+    const findWidgetsSlot = () => document.querySelector('.gl-detail-layout-widgets');
+
+    const mountWithRoute = (params) => {
+      const $route = reactive({ params });
+      mountComponent({ mocks: { $route } });
+      return $route;
+    };
+
+    beforeEach(() => {
+      setHTMLFixture(`
+        <div class="js-issue-details">
+          <div class="js-detail-page-description"></div>
+          <div class="gl-detail-layout-widgets"><div class="js-issue-widgets"></div></div>
+        </div>
+      `);
+    });
+
+    afterEach(() => {
+      resetHTMLFixture();
+    });
+
+    describe('when navigating to another tab', () => {
+      beforeEach(async () => {
+        const $route = mountWithRoute({});
+
+        $route.params = { tabId: 'timeline' };
+        await nextTick();
+      });
+
+      it('hides the widgets', () => {
+        expect(findWidgets().classList).toContain('gl-hidden');
+        expect(findWidgetsSlot().classList).toContain('gl-hidden');
+      });
+    });
+
+    describe('when navigating back to the summary tab', () => {
+      let $route;
+
+      beforeEach(() => {
+        $route = mountWithRoute({ tabId: 'timeline' });
+      });
+
+      it('shows the widgets again', async () => {
+        expect(findWidgets().classList).toContain('gl-hidden');
+
+        $route.params = {};
+        await nextTick();
+
+        expect(findWidgets().classList).not.toContain('gl-hidden');
+        expect(findWidgetsSlot().classList).not.toContain('gl-hidden');
+      });
+    });
+  });
+
   describe('loading page with tab', () => {
-    it('shows the timeline tab when timeline path is passed', async () => {
-      mountComponent({
-        mount: mountExtended,
-        mocks: { $route: { params: { tabId: 'timeline' } } },
+    describe('when timeline path is passed', () => {
+      beforeEach(async () => {
+        mountComponent({
+          mount: mountExtended,
+          mocks: { $route: { params: { tabId: 'timeline' } } },
+        });
+        await nextTick();
       });
-      await nextTick();
-      expect(findActiveTabs()).toHaveLength(1);
-      expect(findActiveTabs().at(0).text()).toBe(incidentTabsI18n.timelineTitle);
+
+      it('shows the timeline tab', () => {
+        expect(findActiveTabs()).toHaveLength(1);
+        expect(findActiveTabs().at(0).text()).toBe(incidentTabsI18n.timelineTitle);
+      });
     });
 
-    it('shows the alerts tab when timeline path is passed', async () => {
-      mountComponent({
-        mount: mountExtended,
-        mocks: { $route: { params: { tabId: 'alerts' } } },
-        hasLinkedAlerts: true,
+    describe('when alerts path is passed', () => {
+      beforeEach(async () => {
+        mountComponent({
+          mount: mountExtended,
+          mocks: { $route: { params: { tabId: 'alerts' } } },
+          hasLinkedAlerts: true,
+        });
+        await nextTick();
       });
-      await nextTick();
-      expect(findActiveTabs()).toHaveLength(1);
-      expect(findActiveTabs().at(0).text()).toBe(incidentTabsI18n.alertsTitle);
+
+      it('shows the alerts tab', () => {
+        expect(findActiveTabs()).toHaveLength(1);
+        expect(findActiveTabs().at(0).text()).toBe(incidentTabsI18n.alertsTitle);
+      });
     });
 
-    it('shows the metrics tab when metrics path is passed', async () => {
-      mountComponent({
-        mount: mountExtended,
-        mocks: { $route: { params: { tabId: 'metrics' } } },
+    describe('when metrics path is passed', () => {
+      beforeEach(async () => {
+        mountComponent({
+          mount: mountExtended,
+          mocks: { $route: { params: { tabId: 'metrics' } } },
+        });
+        await nextTick();
       });
-      await nextTick();
-      expect(findActiveTabs()).toHaveLength(1);
-      expect(findActiveTabs().at(0).text()).toBe(incidentTabsI18n.metricsTitle);
+
+      it('shows the metrics tab', () => {
+        expect(findActiveTabs()).toHaveLength(1);
+        expect(findActiveTabs().at(0).text()).toBe(incidentTabsI18n.metricsTitle);
+      });
     });
   });
 

@@ -60,15 +60,11 @@ module Gitlab
           end
 
           def load_queued_records
-            unless tree[@epic_id]
-              load_records_into_tree
-            end
+            load_records_into_tree unless tree[@epic_id]
           end
 
           def validate_facet(aggregate_facet)
-            unless aggregate_facet.present?
-              return "No aggregate facet provided."
-            end
+            return "No aggregate facet provided." unless aggregate_facet.present?
 
             unless PERMITTED_FACETS.include?(aggregate_facet.to_sym)
               "Invalid aggregate facet #{aggregate_facet} provided."
@@ -104,7 +100,7 @@ module Gitlab
           end
 
           def relate_parents_and_children
-            tree.each do |_, node|
+            tree.each_value do |node|
               parent = tree[node.parent_id]
               next if parent.nil?
 

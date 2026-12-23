@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting SCIM
 ---
 
@@ -42,7 +42,7 @@ The following are possible solutions for problems where users cannot sign in:
 - Ensure that the user was added to the SCIM app.
 - If you receive the `User is not linked to a SAML account` error, the user probably already exists in GitLab. Have the
   user follow the [Link SCIM and SAML identities](scim_setup.md#link-scim-and-saml-identities) instructions.
-  Alternatively, self-managed administrators can [add a user identity](../../../administration/admin_area.md#user-identities).
+  Alternatively, GitLab Self-Managed administrators can [add a user identity](../../../administration/admin_area.md#user-identities).
 - The **Identity** (`extern_uid`) value stored by GitLab is updated by SCIM whenever `id` or `externalId` changes. Users
   cannot sign in unless the GitLab identifier (`extern_uid`) of the sign-in method matches the ID sent by the provider, such as
   the `NameId` sent by SAML. This value is also used by SCIM to match users on the `id`, and is updated by SCIM whenever the `id` or `externalId` values change.
@@ -120,8 +120,8 @@ When the SCIM app changes:
 Changing the SAML or SCIM configuration or provider can cause the following problems:
 
 - SAML and SCIM identity mismatch. To solve this problem:
-  1. [Verify that the user's SAML `NameId` matches the SCIM `extern_uid`](#unsure-if-users-saml-nameid-matches-the-scim-externalid).
-  1. [Update or fix the mismatched SCIM `extern_uid` and SAML `NameId`](#mismatched-scim-extern_uid-and-saml-nameid).
+  1. Verify that the user's SAML `NameId` matches the SCIM `extern_uid`.
+  1. Update or fix the mismatched SCIM `extern_uid` and SAML `NameId`.
 - SCIM identity mismatch between GitLab and the identity provider SCIM app. To solve this problem:
   1. Use the [SCIM API](../../../api/scim.md), which displays the user's `extern_uid` stored in GitLab and compares it with the user `externalId` in
      the SCIM app.
@@ -177,7 +177,7 @@ a user with that email address already exists. You might see the following error
 when the:
 
 - User exists, but does not have a SAML identity linked.
-- User exists, has a SAML identity, **and** has a SCIM identity that is set to `active: false`.
+- User exists, has a SAML identity, and has a SCIM identity that is set to `active: false`.
 - User exists, but is not a member of the associated top-level group and SAML SSO enforcement is enabled.
 
 ```plaintext
@@ -201,7 +201,7 @@ If the error persists, the user most likely already exists, has both a SAML and
 SCIM identity, and a SCIM identity that is set to `active: false`. To resolve
 this:
 
-1. Optional. If you did not save your SCIM token when you first configured SCIM, [generate a new token](scim_setup.md#configure-gitlab). If you generate a new SCIM token, you **must** update the token in your identity provider's SCIM configuration, or SCIM will stop working.
+1. Optional. If you did not save your SCIM token when you first configured SCIM, [generate a new token](scim_setup.md#configure-gitlab). If you generate a new SCIM token, you must update the token in your identity provider's SCIM configuration, or SCIM will stop working.
 1. Locate your SCIM token.
 1. Use the API to [get a single SCIM provisioned user](../../../development/internal_api/_index.md#get-a-single-scim-provisioned-user).
 1. Check the returned information to make sure that:

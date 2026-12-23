@@ -12,11 +12,16 @@ module Security
         scan_result_policy: :approval_policy
       }.freeze
 
-      def initialize(policy_configuration:, policies:, policy_type:, force_resync: false)
+      DEPENDENCY_FIREWALL_ENFORCEMENT_VALUES = {
+        'enforced' => 1,
+        'warn' => 0
+      }.freeze
+
+      def initialize(policy_configuration:, policies:, policy_type:, sync_reason: :policy_change)
         @policy_configuration = policy_configuration
         @policies = policies
         @policy_type = POLICY_TYPE_ALIAS[policy_type] || policy_type
-        @force_resync = force_resync
+        @sync_reason = sync_reason
         raise ArgumentError, "unrecognized policy_type" unless Security::Policy.types.symbolize_keys.key?(@policy_type)
       end
 
@@ -38,6 +43,7 @@ module Security
         ApplicationRecord.transaction do
           mark_policies_for_deletion(deleted_policies)
           update_rearranged_policies(rearranged_policies)
+          update_security_policy_management_project
           created_policies = create_policies(new_policies)
           updated_policies = update_policies(policies_changes)
         end
@@ -66,18 +72,23 @@ module Security
         track_approval_policy_feature_usage(:create, created_policies)
         track_approval_policy_feature_usage(:update, updated_policies)
 
+        track_dependency_firewall_policy_rule_changes(
+          created_policies: created_policies,
+          policies_changes: policies_changes,
+          deleted_policies: deleted_policies
+        )
+
         Security::SecurityOrchestrationPolicies::EventPublisher.new(
-          db_policies: db_policies.undeleted,
           created_policies: created_policies,
           policies_changes: policies_changes,
           deleted_policies: deleted_policies,
-          force_resync: force_resync
+          sync_reason: sync_reason
         ).publish
       end
 
       private
 
-      attr_reader :policy_configuration, :policies, :policy_type, :force_resync
+      attr_reader :policy_configuration, :policies, :policy_type, :sync_reason
 
       delegate :security_policies, to: :policy_configuration
 
@@ -100,14 +111,16 @@ module Security
         ).execute
       end
 
-      def mark_policies_for_deletion(deleted_policies)
-        return if deleted_policies.empty?
+      # Rebinds existing policies and all their rules after a reassignment. Runs before update_policies,
+      # which only writes changed rules, so unchanged rules of updated policies are rebound too.
+      def update_security_policy_management_project
+        db_policies.update_security_policy_management_project!(
+          policy_configuration.security_policy_management_project_id
+        )
+      end
 
-        max_index = all_db_policies.next_deletion_index
-        deleted_policies.each_with_index do |policy, index|
-          new_index = max_index + index
-          policy.update!(policy_index: -new_index, enabled: false)
-        end
+      def mark_policies_for_deletion(deleted_policies)
+        Security::Policy.soft_delete_all!(deleted_policies)
       end
 
       # Updates in two steps to avoid unique constraint violations
@@ -175,6 +188,78 @@ module Security
           project: policy_configuration.project,
           namespace: policy_configuration.namespace,
           additional_properties: { label: action.to_s }
+        )
+      end
+
+      def track_dependency_firewall_policy_rule_changes(created_policies:, policies_changes:, deleted_policies:)
+        return unless policy_type == :dependency_firewall_policy
+
+        Gitlab::InternalEvents.with_batched_redis_writes do
+          created_policies.each do |policy|
+            content = policy.policy_content
+            enforcement = content[:enforcement_type]
+            Array.wrap(content[:rules]).each do |rule|
+              emit_dependency_firewall_rule_event(action: 'create',
+                rule_type: rule[:type], enforcement_type: enforcement)
+            end
+          end
+
+          policies_changes.each do |policy_changes|
+            enforcement = policy_changes.yaml_policy[:enforcement_type]
+            rules_diff = policy_changes.diff.rules_diff
+
+            rules_diff.created.each do |rule_diff|
+              emit_dependency_firewall_rule_event(action: 'create',
+                rule_type: rule_type_from_diff_side(rule_diff.to),
+                enforcement_type: enforcement)
+            end
+
+            rules_diff.updated.each do |rule_diff|
+              emit_dependency_firewall_rule_event(action: 'update',
+                rule_type: rule_type_from_diff_side(rule_diff.to),
+                enforcement_type: enforcement)
+            end
+
+            rules_diff.deleted.each do |rule_diff|
+              emit_dependency_firewall_rule_event(action: 'delete',
+                rule_type: rule_type_from_diff_side(rule_diff.from),
+                enforcement_type: enforcement)
+            end
+          end
+
+          deleted_policies.each do |policy|
+            content = policy.policy_content
+            enforcement = content[:enforcement_type]
+            Array.wrap(content[:rules]).each do |rule|
+              emit_dependency_firewall_rule_event(action: 'delete',
+                rule_type: rule[:type],
+                enforcement_type: enforcement)
+            end
+          end
+        end
+      end
+
+      def rule_type_from_diff_side(side)
+        case side
+        when Hash then side[:type] || side['type']
+        else side.typed_content['type'] if side.respond_to?(:typed_content)
+        end
+      end
+
+      def emit_dependency_firewall_rule_event(action:, rule_type:, enforcement_type:)
+        value = DEPENDENCY_FIREWALL_ENFORCEMENT_VALUES[enforcement_type.to_s]
+        return unless value
+        return if rule_type.blank?
+
+        track_internal_event(
+          'dependency_firewall_policy_rule_changed',
+          project: policy_configuration.project,
+          namespace: policy_configuration.namespace,
+          additional_properties: {
+            label: action.to_s,
+            property: rule_type.to_s,
+            value: value
+          }
         )
       end
     end

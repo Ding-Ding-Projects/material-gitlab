@@ -24,7 +24,6 @@ module EE
 
         before_action do
           push_frontend_feature_flag(:show_overage_on_role_promotion)
-          push_frontend_feature_flag(:show_role_details_in_drawer, @project)
         end
       end
 
@@ -43,10 +42,10 @@ module EE
       end
 
       def pending_promotion_members_count
-        return unless can?(current_user, :admin_project_member, project)
+        return unless can?(current_user, :read_project_member_invite, project)
 
         ::GitlabSubscriptions::MemberManagement::MemberApprovalFinder
-          .new(current_user: current_user, params: params, source: project)
+          .new(current_user: current_user, source: project)
           .execute
           .count
       end

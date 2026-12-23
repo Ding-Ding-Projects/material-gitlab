@@ -4,6 +4,7 @@ module Types
   module Cd
     class EnvironmentType < ::Types::BaseObject
       graphql_name 'CdEnvironment'
+      feature_category :continuous_delivery
       description 'Continuous deployment environment.'
 
       connection_type_class Types::CountableConnectionType
@@ -59,6 +60,11 @@ module Types
         resolver: ::Resolvers::Cd::RolloutEnvironmentsResolver,
         experiment: { milestone: '19.2' }
 
+      field :latest_finished_rollout_environment, ::Types::Cd::RolloutEnvironmentType,
+        null: true,
+        description: 'Most recently finished rollout environment for the environment.',
+        experiment: { milestone: '19.4' }
+
       field :applications_count, GraphQL::Types::Int,
         null: false,
         description: 'Number of applications with services in the environment.',
@@ -75,8 +81,27 @@ module Types
         description: 'Number of services with observed health in the environment.',
         experiment: { milestone: '19.3' }
 
+      field :health_status, ::Types::Cd::ServiceHealthEnum,
+        null: true,
+        description: 'Worst observed service health across the environment. ' \
+          'Null when no service health has been reported.',
+        experiment: { milestone: '19.4' }
+
       def organization
         ::Gitlab::Graphql::Loaders::BatchModelLoader.new(::Organizations::Organization, object.organization_id).find
+      end
+
+      def latest_finished_rollout_environment
+        return unless Feature.enabled?(:ai_native_deploy, current_user)
+
+        BatchLoader::GraphQL.for(object.id).batch(
+          default_value: nil,
+          key: :latest_finished_rollout_environment
+        ) do |environment_ids, loader|
+          records = ::Cd::RolloutEnvironment.latest_finished_per_environment(environment_ids)
+
+          records.each { |record| loader.call(record.environment_id, record) }
+        end
       end
 
       def applications_count
@@ -92,6 +117,16 @@ module Types
           counts = ::Cd::ServiceEnvironmentHealth.services_count_by_environment(environment_ids)
 
           counts.each { |environment_id, count| loader.call(environment_id, count) }
+        end
+      end
+
+      # No default_value: environments absent from the rollup resolve to nil,
+      # distinguishing "no signal yet" from an observed unknown health.
+      def health_status
+        BatchLoader::GraphQL.for(object.id).batch do |environment_ids, loader|
+          ::Cd::ServiceEnvironmentHealth.for_environment(environment_ids).worst_per_environment.each do |health|
+            loader.call(health.environment_id, health.health)
+          end
         end
       end
     end

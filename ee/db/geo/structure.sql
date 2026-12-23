@@ -16,7 +16,11 @@ CREATE TABLE abuse_report_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_092ecba666 CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_5e7625c70b CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_bcef1e1a3b CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_dfb1ef19d9 CHECK ((char_length(last_sync_failure) <= 255))
 );
 
@@ -47,6 +51,10 @@ CREATE TABLE achievement_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_530a6db824 CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_9a06e63fdd CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_9e9800aaf6 CHECK ((char_length(last_sync_failure) <= 255)),
     CONSTRAINT check_d96ae068de CHECK ((char_length(verification_failure) <= 255))
 );
@@ -78,8 +86,12 @@ CREATE TABLE ai_vectorizable_file_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_03a52f6c2d CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_227d7134c6 CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_40ebb5beea CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_40ebb5beea CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_758d624daf CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE ai_vectorizable_file_upload_registry_id_seq
@@ -109,6 +121,10 @@ CREATE TABLE alert_management_metric_image_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_09024e4a09 CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_29c9bb7315 CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_dc2ed0248e CHECK ((char_length(verification_failure) <= 255)),
     CONSTRAINT check_df60246fca CHECK ((char_length(last_sync_failure) <= 255))
 );
@@ -140,8 +156,12 @@ CREATE TABLE appearance_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_39d89717a6 CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_c3aa1ade2a CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_91cb6ad8d9 CHECK ((char_length(uploader_class) <= 255)),
+    CONSTRAINT check_c3aa1ade2a CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_d64f28216a CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE appearance_upload_registry_id_seq
@@ -178,7 +198,11 @@ CREATE TABLE bulk_import_export_upload_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_1ef654449c CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_2e9978efef CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_dc2f33047d CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_f00d8a63d1 CHECK ((char_length(last_sync_failure) <= 255))
 );
 
@@ -209,8 +233,10 @@ CREATE TABLE ci_secure_file_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
     CONSTRAINT check_17bd5fc9fa CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_420f14e38c CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_420f14e38c CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_5644befead CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE ci_secure_file_registry_id_seq
@@ -272,7 +298,11 @@ CREATE TABLE dependency_list_export_part_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_1a3c91eb4a CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_73d2ea2bfc CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_d5981e6780 CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_f69f4b181e CHECK ((char_length(verification_failure) <= 255))
 );
 
@@ -303,8 +333,12 @@ CREATE TABLE dependency_list_export_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_1cbfcaf7af CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_6e4d7aa3fe CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_a296524fb2 CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_a296524fb2 CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_e370ec7ea5 CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE dependency_list_export_upload_registry_id_seq
@@ -334,8 +368,10 @@ CREATE TABLE dependency_proxy_blob_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
     CONSTRAINT check_d14529e1aa CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_d3ca83a09e CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_d3ca83a09e CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_f49c2b49ff CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE dependency_proxy_blob_registry_id_seq
@@ -365,6 +401,8 @@ CREATE TABLE dependency_proxy_manifest_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    CONSTRAINT check_75dff69e5a CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_925e921a2c CHECK ((char_length(last_sync_failure) <= 255)),
     CONSTRAINT check_a0ddec148d CHECK ((char_length(verification_failure) <= 255))
 );
@@ -396,7 +434,11 @@ CREATE TABLE design_management_action_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_21db8a9734 CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_98356b2bf7 CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_b8c07dc54d CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_c6d5a0d260 CHECK ((char_length(last_sync_failure) <= 255))
 );
 
@@ -441,6 +483,39 @@ CREATE SEQUENCE design_management_repository_registry_id_seq
 
 ALTER SEQUENCE design_management_repository_registry_id_seq OWNED BY design_management_repository_registry.id;
 
+CREATE TABLE duo_workflows_session_file_registry (
+    id bigint NOT NULL,
+    duo_workflows_session_file_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    last_synced_at timestamp with time zone,
+    retry_at timestamp with time zone,
+    verified_at timestamp with time zone,
+    verification_started_at timestamp with time zone,
+    verification_retry_at timestamp with time zone,
+    state smallint DEFAULT 0 NOT NULL,
+    verification_state smallint DEFAULT 0 NOT NULL,
+    retry_count smallint DEFAULT 0 NOT NULL,
+    verification_retry_count smallint DEFAULT 0 NOT NULL,
+    checksum_mismatch boolean DEFAULT false NOT NULL,
+    verification_checksum bytea,
+    verification_checksum_mismatched bytea,
+    verification_failure text,
+    last_sync_failure text,
+    blob_path text,
+    CONSTRAINT check_15b4fa81fc CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_557d621508 CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_920b20f210 CHECK ((char_length(last_sync_failure) <= 255))
+);
+
+CREATE SEQUENCE duo_workflows_session_file_registry_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE duo_workflows_session_file_registry_id_seq OWNED BY duo_workflows_session_file_registry.id;
+
 CREATE TABLE event_log_states (
     event_id bigint NOT NULL,
     created_at timestamp without time zone NOT NULL
@@ -474,7 +549,11 @@ CREATE TABLE file_registry (
     verification_checksum_mismatched bytea,
     checksum_mismatch boolean DEFAULT false NOT NULL,
     verification_failure text,
-    CONSTRAINT check_1886652634 CHECK ((char_length(verification_failure) <= 256))
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_1886652634 CHECK ((char_length(verification_failure) <= 256)),
+    CONSTRAINT check_8cc7c5aee5 CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_b1405efadb CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE file_registry_id_seq
@@ -505,8 +584,12 @@ CREATE TABLE group_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_3f4ba66676 CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_93eb766854 CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_73978a7389 CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_93eb766854 CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_c67c0e9c61 CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE group_upload_registry_id_seq
@@ -567,6 +650,10 @@ CREATE TABLE import_export_upload_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_4276268677 CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_8fb4aefa36 CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_c23968fde1 CHECK ((char_length(last_sync_failure) <= 255)),
     CONSTRAINT check_d9451d68c6 CHECK ((char_length(verification_failure) <= 255))
 );
@@ -598,8 +685,12 @@ CREATE TABLE issuable_metric_image_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_14b9fdbfb1 CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_b5b6aba2b2 CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_c396a26e8b CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_c396a26e8b CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_c46acb7c19 CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE issuable_metric_image_upload_registry_id_seq
@@ -631,7 +722,9 @@ CREATE TABLE job_artifact_registry (
     verification_checksum bytea,
     verification_checksum_mismatched bytea,
     checksum_mismatch boolean DEFAULT false NOT NULL,
-    verification_failure character varying(255)
+    verification_failure character varying(255),
+    blob_path text,
+    CONSTRAINT check_91faba8ae2 CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE job_artifact_registry_id_seq
@@ -666,6 +759,8 @@ CREATE TABLE lfs_object_registry (
     verification_checksum bytea,
     verification_checksum_mismatched bytea,
     verification_failure text,
+    blob_path text,
+    CONSTRAINT check_251f787681 CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_8bcaa12138 CHECK ((char_length(verification_failure) <= 255))
 );
 
@@ -695,7 +790,9 @@ CREATE TABLE merge_request_diff_registry (
     checksum_mismatch boolean,
     verification_checksum bytea,
     verification_checksum_mismatched bytea,
-    verification_failure character varying(255)
+    verification_failure character varying(255),
+    blob_path text,
+    CONSTRAINT check_5b35c4ed1d CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE merge_request_diff_registry_id_seq
@@ -725,8 +822,12 @@ CREATE TABLE organization_detail_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_41ddf26cd0 CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_d3bf810d54 CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_de2f46c536 CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_de2f46c536 CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_f4e578df05 CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE organization_detail_upload_registry_id_seq
@@ -755,7 +856,9 @@ CREATE TABLE package_file_registry (
     verified_at timestamp with time zone,
     verification_retry_at timestamp with time zone,
     verification_state smallint DEFAULT 0 NOT NULL,
-    verification_started_at timestamp with time zone
+    verification_started_at timestamp with time zone,
+    blob_path text,
+    CONSTRAINT check_baa17458d1 CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE package_file_registry_id_seq
@@ -786,7 +889,9 @@ CREATE TABLE packages_debian_project_component_file_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
     CONSTRAINT check_2ef314d0a7 CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_3a31e36a4c CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_b87464fbfe CHECK ((char_length(last_sync_failure) <= 255))
 );
 
@@ -817,7 +922,9 @@ CREATE TABLE packages_helm_metadata_cache_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
     CONSTRAINT check_692956eb3c CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_f0c64ec7fd CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_fdce76cea0 CHECK ((char_length(verification_failure) <= 255))
 );
 
@@ -848,8 +955,10 @@ CREATE TABLE packages_nuget_symbol_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
     CONSTRAINT check_353acf9c46 CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_4b08fc53d8 CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_4b08fc53d8 CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_6c64bdb976 CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE packages_nuget_symbol_registry_id_seq
@@ -879,6 +988,8 @@ CREATE TABLE pages_deployment_registry (
     verification_checksum bytea,
     verification_checksum_mismatched bytea,
     verification_failure text,
+    blob_path text,
+    CONSTRAINT check_06c347e437 CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_7eb0430eff CHECK ((char_length(verification_failure) <= 255))
 );
 
@@ -909,8 +1020,12 @@ CREATE TABLE personal_snippet_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_8a297a0234 CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_c002a1bc04 CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_9796933c30 CHECK ((char_length(uploader_class) <= 255)),
+    CONSTRAINT check_c002a1bc04 CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_e2ec7cf64a CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE personal_snippet_upload_registry_id_seq
@@ -939,7 +1054,9 @@ CREATE TABLE pipeline_artifact_registry (
     verification_checksum bytea,
     verification_checksum_mismatched bytea,
     verification_failure character varying(255),
-    last_sync_failure character varying(255)
+    last_sync_failure character varying(255),
+    blob_path text,
+    CONSTRAINT check_23c2939591 CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE pipeline_artifact_registry_id_seq
@@ -969,8 +1086,12 @@ CREATE TABLE project_import_export_relation_export_upload_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_2bb59c3d8f CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_c3ef59c9ca CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_6bc4c3d349 CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_c3ef59c9ca CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_fa50035ba7 CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE project_import_export_relation_export_upload_upload_regi_id_seq
@@ -1033,7 +1154,11 @@ CREATE TABLE project_topic_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_6a262bdef7 CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_bb14d27775 CHECK ((char_length(uploader_class) <= 255)),
+    CONSTRAINT check_bc88b8d8ba CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_e0ca0d5703 CHECK ((char_length(verification_failure) <= 255))
 );
 
@@ -1064,8 +1189,12 @@ CREATE TABLE project_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_3cfc848d98 CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_5e9e57915f CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_aed304e9e0 CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_aed304e9e0 CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_e01baaf255 CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE project_upload_registry_id_seq
@@ -1178,7 +1307,9 @@ CREATE TABLE supply_chain_attestation_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
     CONSTRAINT check_70b27e12c6 CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_70bd67f7e6 CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_83facb720c CHECK ((char_length(last_sync_failure) <= 255))
 );
 
@@ -1208,7 +1339,9 @@ CREATE TABLE terraform_state_version_registry (
     checksum_mismatch boolean DEFAULT false NOT NULL,
     verification_checksum bytea,
     verification_checksum_mismatched bytea,
-    verification_failure character varying(255)
+    verification_failure character varying(255),
+    blob_path text,
+    CONSTRAINT check_f93b1197e5 CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE terraform_state_version_registry_id_seq
@@ -1238,8 +1371,12 @@ CREATE TABLE user_permission_export_upload_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_24b19f311a CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_3aa1bc141c CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_cc83fad07a CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_cc83fad07a CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_ed827154ce CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE user_permission_export_upload_upload_registry_id_seq
@@ -1269,8 +1406,12 @@ CREATE TABLE user_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_119ab7beb4 CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_a560aaad8b CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_54902ff286 CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_a560aaad8b CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_d5b421b5c4 CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE user_upload_registry_id_seq
@@ -1300,8 +1441,10 @@ CREATE TABLE virtual_registries_packages_maven_cache_remote_entry_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
     CONSTRAINT check_30504a8e67 CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_31fdc9a498 CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_31fdc9a498 CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_544b18f26a CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE virtual_registries_packages_maven_cache_remote_entry_reg_id_seq
@@ -1331,8 +1474,12 @@ CREATE TABLE vulnerability_archive_export_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_30a10d4fdb CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_83d20425aa CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_810c705cf5 CHECK ((char_length(uploader_class) <= 255)),
+    CONSTRAINT check_83d20425aa CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_8c785dd51a CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE vulnerability_archive_export_upload_registry_id_seq
@@ -1362,7 +1509,11 @@ CREATE TABLE vulnerability_export_part_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_4081858da3 CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_4b5fbfcc91 CHECK ((char_length(uploader_class) <= 255)),
+    CONSTRAINT check_940f13dfcc CHECK ((char_length(blob_path) <= 1024)),
     CONSTRAINT check_d164e047af CHECK ((char_length(verification_failure) <= 255))
 );
 
@@ -1393,8 +1544,12 @@ CREATE TABLE vulnerability_export_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
+    CONSTRAINT check_7cbbf54418 CHECK ((char_length(uploader_class) <= 255)),
     CONSTRAINT check_7eb093d5c8 CHECK ((char_length(last_sync_failure) <= 255)),
-    CONSTRAINT check_8c33102b2c CHECK ((char_length(verification_failure) <= 255))
+    CONSTRAINT check_8c33102b2c CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_e25006f4ce CHECK ((char_length(blob_path) <= 1024))
 );
 
 CREATE SEQUENCE vulnerability_export_upload_registry_id_seq
@@ -1424,8 +1579,12 @@ CREATE TABLE vulnerability_remediation_upload_registry (
     verification_checksum_mismatched bytea,
     verification_failure text,
     last_sync_failure text,
+    blob_path text,
+    uploader_class text,
     CONSTRAINT check_4a38858aa9 CHECK ((char_length(verification_failure) <= 255)),
-    CONSTRAINT check_4d835f3e92 CHECK ((char_length(last_sync_failure) <= 255))
+    CONSTRAINT check_4d835f3e92 CHECK ((char_length(last_sync_failure) <= 255)),
+    CONSTRAINT check_6d3d4a2440 CHECK ((char_length(blob_path) <= 1024)),
+    CONSTRAINT check_b62e8243a2 CHECK ((char_length(uploader_class) <= 255))
 );
 
 CREATE SEQUENCE vulnerability_remediation_upload_registry_id_seq
@@ -1464,6 +1623,8 @@ ALTER TABLE ONLY dependency_proxy_manifest_registry ALTER COLUMN id SET DEFAULT 
 ALTER TABLE ONLY design_management_action_upload_registry ALTER COLUMN id SET DEFAULT nextval('design_management_action_upload_registry_id_seq'::regclass);
 
 ALTER TABLE ONLY design_management_repository_registry ALTER COLUMN id SET DEFAULT nextval('design_management_repository_registry_id_seq'::regclass);
+
+ALTER TABLE ONLY duo_workflows_session_file_registry ALTER COLUMN id SET DEFAULT nextval('duo_workflows_session_file_registry_id_seq'::regclass);
 
 ALTER TABLE ONLY event_log_states ALTER COLUMN event_id SET DEFAULT nextval('event_log_states_event_id_seq'::regclass);
 
@@ -1578,6 +1739,9 @@ ALTER TABLE ONLY design_management_action_upload_registry
 
 ALTER TABLE ONLY design_management_repository_registry
     ADD CONSTRAINT design_management_repository_registry_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY duo_workflows_session_file_registry
+    ADD CONSTRAINT duo_workflows_session_file_registry_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY event_log_states
     ADD CONSTRAINT event_log_states_pkey PRIMARY KEY (event_id);
@@ -1740,6 +1904,12 @@ CREATE INDEX design_management_repository_registry_failed_verification ON design
 CREATE INDEX design_management_repository_registry_needs_verification ON design_management_repository_registry USING btree (verification_state) WHERE ((state = 2) AND (verification_state = ANY (ARRAY[0, 3])));
 
 CREATE INDEX design_management_repository_registry_pending_verification ON design_management_repository_registry USING btree (verified_at NULLS FIRST) WHERE ((state = 2) AND (verification_state = 0));
+
+CREATE INDEX duo_workflows_session_file_registry_failed_verification ON duo_workflows_session_file_registry USING btree (verification_retry_at NULLS FIRST) WHERE ((state = 2) AND (verification_state = 3));
+
+CREATE INDEX duo_workflows_session_file_registry_needs_verification ON duo_workflows_session_file_registry USING btree (verification_state) WHERE ((state = 2) AND (verification_state = ANY (ARRAY[0, 3])));
+
+CREATE INDEX duo_workflows_session_file_registry_pending_verification ON duo_workflows_session_file_registry USING btree (verified_at NULLS FIRST) WHERE ((state = 2) AND (verification_state = 0));
 
 CREATE INDEX file_registry_failed_verification ON file_registry USING btree (verification_retry_at NULLS FIRST) WHERE ((state = 2) AND (verification_state = 3));
 
@@ -1957,7 +2127,13 @@ CREATE INDEX index_design_management_repository_registry_on_verified_at ON desig
 
 CREATE UNIQUE INDEX index_design_repo_registry_on_design_repo_id ON design_management_repository_registry USING btree (design_management_repository_id);
 
-CREATE INDEX index_file_registry_file_id ON file_registry USING btree (file_id);
+CREATE INDEX index_duo_workflows_session_file_registry_on_retry_at ON duo_workflows_session_file_registry USING btree (retry_at);
+
+CREATE UNIQUE INDEX index_duo_workflows_session_file_registry_on_session_file_id ON duo_workflows_session_file_registry USING btree (duo_workflows_session_file_id);
+
+CREATE INDEX index_duo_workflows_session_file_registry_on_state ON duo_workflows_session_file_registry USING btree (state);
+
+CREATE UNIQUE INDEX index_file_registry_on_file_id_unique ON file_registry USING btree (file_id);
 
 CREATE INDEX index_file_registry_on_last_synced_at ON file_registry USING btree (last_synced_at);
 
@@ -1995,7 +2171,7 @@ CREATE INDEX index_issuable_metric_image_upload_registry_on_retry_at ON issuable
 
 CREATE INDEX index_issuable_metric_image_upload_registry_on_state ON issuable_metric_image_upload_registry USING btree (state);
 
-CREATE INDEX index_job_artifact_registry_on_artifact_id ON job_artifact_registry USING btree (artifact_id);
+CREATE UNIQUE INDEX index_job_artifact_registry_on_artifact_id_unique ON job_artifact_registry USING btree (artifact_id);
 
 CREATE INDEX index_job_artifact_registry_on_last_synced_at ON job_artifact_registry USING btree (last_synced_at);
 
@@ -2033,7 +2209,7 @@ CREATE INDEX index_organization_detail_upload_registry_on_state ON organization_
 
 CREATE INDEX index_package_file_registry_on_last_synced_at ON package_file_registry USING btree (last_synced_at);
 
-CREATE INDEX index_package_file_registry_on_repository_id ON package_file_registry USING btree (package_file_id);
+CREATE UNIQUE INDEX index_package_file_registry_on_package_file_id_unique ON package_file_registry USING btree (package_file_id);
 
 CREATE INDEX index_package_file_registry_on_retry_at ON package_file_registry USING btree (retry_at);
 

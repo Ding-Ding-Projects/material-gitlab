@@ -35,9 +35,9 @@ module Security
               removed = truncate_each(Array(from) - Array(to))
               next if added.empty? && removed.empty?
 
-              { change: property, added: added, removed: removed }
+              { property: property, added: added, removed: removed }
             else
-              { change: property, from: truncate(from), to: truncate(to) }
+              { property: property, previous_value: truncate(from), new_value: truncate(to) }
             end
           end
         end
@@ -57,22 +57,26 @@ module Security
             scope: profile.namespace,
             target: profile,
             message: message_for(change),
-            additional_details: change.merge(profile_id: profile.id, scan_type: profile.scan_type)
+            additional_details: change.merge(
+              organization_id: profile.namespace.organization_id,
+              profile_id: profile.id,
+              scan_type: profile.scan_type
+            )
           )
         end
 
         def message_for(change)
-          property = change[:change]
+          property = change[:property]
 
           if change.key?(:added)
             [("Added #{change[:added].join(', ')} to #{property}" if change[:added].any?),
               ("Removed #{change[:removed].join(', ')} from #{property}" if change[:removed].any?)].compact.join('; ')
-          elsif change[:from].nil?
-            "Set #{property} to #{change[:to]}"
-          elsif change[:to].nil?
-            "Removed #{property} (was #{change[:from]})"
+          elsif change[:previous_value].nil?
+            "Set #{property} to #{change[:new_value]}"
+          elsif change[:new_value].nil?
+            "Removed #{property} (was #{change[:previous_value]})"
           else
-            "Changed #{property} from #{change[:from]} to #{change[:to]}"
+            "Changed #{property} from #{change[:previous_value]} to #{change[:new_value]}"
           end
         end
 

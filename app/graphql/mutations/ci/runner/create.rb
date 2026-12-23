@@ -11,7 +11,7 @@ module Mutations
           boundaries: [
             { boundary_argument: :project_id, boundary_type: :project },
             { boundary_argument: :group_id, boundary_type: :group },
-            { boundary: :instance, boundary_type: :instance }
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
           ]
 
         include Mutations::Ci::Runner::CommonMutationArguments
@@ -52,7 +52,7 @@ module Mutations
             args[:scope] = authorized_find!(**args)
             args.except!(:group_id, :project_id)
           else
-            raise_resource_not_available_error! unless current_user.can?(:create_instance_runners)
+            raise_resource_not_available_error! unless Ability.allowed?(current_user, :create_instance_runners)
           end
 
           response = { runner: nil, errors: [] }

@@ -8,7 +8,7 @@ RSpec.describe GitlabSubscriptions::ExpertContactComponent, feature_category: :a
   end
 
   it 'renders the heading text' do
-    expect(page).to have_content("Have a question? We're here to help.")
+    expect(page).to have_text("Have a question? We're here to help.")
   end
 
   it 'has correct hand raise lead tracking data' do

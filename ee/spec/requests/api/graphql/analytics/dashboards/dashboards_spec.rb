@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Query.resource(id).dashboards', feature_category: :product_analytics do
+RSpec.describe 'Query.resource(id).dashboards', feature_category: :custom_dashboards_foundation do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -59,29 +59,21 @@ RSpec.describe 'Query.resource(id).dashboards', feature_category: :product_analy
       stub_licensed_features(product_analytics: true, project_level_analytics_dashboard: true,
         project_merge_request_analytics: true)
       resource_parent.project_setting.update!(product_analytics_instrumentation_key: "key")
-      allow_next_instance_of(::ProductAnalytics::CubeDataQueryService) do |instance|
-        allow(instance).to receive(:execute).and_return(ServiceResponse.success(payload: {
-          'results' => [{ "data" => [{ "TrackedEvents.count" => "1" }] }]
-        }))
-      end
-
       resource_parent.reload
     end
 
     it_behaves_like 'list dashboards as guest'
 
     context 'when current user is a developer' do
-      before do
+      before_all do
         resource_parent.add_developer(user)
       end
 
-      it 'returns all dashboards',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24064' do
+      it 'returns all dashboards' do
         post_graphql(query, current_user: user)
 
         expect(graphql_data_at(resource_parent_type, :customizable_dashboards, :nodes).pluck('title'))
-          .to match_array(["Behavior", "Audience", "Value Streams Dashboard", "Merge request analytics",
-            "Dashboard Example 1"])
+          .to match_array(["Value stream dashboard", "Merge request analytics", "Dashboard Example 1"])
       end
 
       context 'when product analytics onboarding is incomplete' do
@@ -93,7 +85,7 @@ RSpec.describe 'Query.resource(id).dashboards', feature_category: :product_analy
           post_graphql(query, current_user: user)
 
           expect(graphql_data_at(resource_parent_type, :customizable_dashboards, :nodes).pluck('title'))
-            .to match_array(["Value Streams Dashboard", "Merge request analytics", "Dashboard Example 1"])
+            .to match_array(["Value stream dashboard", "Merge request analytics", "Dashboard Example 1"])
         end
       end
 
@@ -106,7 +98,7 @@ RSpec.describe 'Query.resource(id).dashboards', feature_category: :product_analy
           post_graphql(query, current_user: user)
 
           expect(graphql_data_at(resource_parent_type, :customizable_dashboards, :nodes).pluck('title'))
-            .to match_array(["Value Streams Dashboard", "Merge request analytics", "Dashboard Example 1"])
+            .to match_array(["Value stream dashboard", "Merge request analytics", "Dashboard Example 1"])
         end
       end
 
@@ -130,7 +122,7 @@ RSpec.describe 'Query.resource(id).dashboards', feature_category: :product_analy
     it_behaves_like 'list dashboards as guest'
 
     context 'when current user is a developer' do
-      before do
+      before_all do
         resource_parent.add_developer(user)
       end
 
@@ -138,7 +130,7 @@ RSpec.describe 'Query.resource(id).dashboards', feature_category: :product_analy
         post_graphql(query, current_user: user)
 
         expect(graphql_data_at(resource_parent_type, :customizable_dashboards, :nodes).pluck('title'))
-          .to match_array(["Value Streams Dashboard", "Dashboard Example 1", "Contributions Dashboard"])
+          .to match_array(["Value stream dashboard", "Dashboard Example 1", "Contributions Dashboard"])
       end
 
       it_behaves_like 'list dashboards without analytics dashboards license'

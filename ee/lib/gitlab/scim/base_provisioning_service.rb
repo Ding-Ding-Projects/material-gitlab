@@ -6,7 +6,6 @@ module Gitlab
       include ::Gitlab::Utils::StrongMemoize
 
       PASSWORD_AUTOMATICALLY_SET = true
-      SKIP_EMAIL_CONFIRMATION = false
 
       def initialize(parsed_hash, group = nil)
         raise ArgumentError, 'Group cannot be nil' if group.nil? && ::Gitlab.com?
@@ -34,6 +33,15 @@ module Gitlab
 
       def valid_username
         ::Gitlab::Auth::ExternalUsernameSanitizer.new(@parsed_hash[:username]).sanitize
+      end
+
+      def username_too_long?
+        @parsed_hash[:username].to_s.length > ::User::MAX_USERNAME_LENGTH
+      end
+
+      def username_too_long_error_message
+        format(_('Username cannot be longer than %{max_length} characters.'),
+          max_length: ::User::MAX_USERNAME_LENGTH)
       end
 
       def missing_params

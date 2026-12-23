@@ -4,13 +4,15 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
   describe '#parse!' do
+    subject(:parser) { described_class.new }
+
     let(:report) { Gitlab::Ci::Reports::LicenseScanning::Report.new }
 
     context 'when parsing a valid v1 report' do
       let(:v1_json) { fixture_file('security_reports/master/gl-license-scanning-report.json', dir: 'ee') }
 
       before do
-        subject.parse!(v1_json, report)
+        parser.parse!(v1_json, report)
       end
 
       it { expect(report.version).to eql('1.0') }
@@ -45,7 +47,7 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
       let(:v1_1_data) { fixture_file('security_reports/license_compliance/gl-license-scanning-report-v1.1.json', dir: 'ee') }
 
       before do
-        subject.parse!(v1_1_data, report)
+        parser.parse!(v1_1_data, report)
       end
 
       it { expect(report.version).to eql('1.1') }
@@ -77,7 +79,7 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
       let(:v2_0_data) { fixture_file('security_reports/license_compliance/gl-license-scanning-report-v2.json', dir: 'ee') }
 
       before do
-        subject.parse!(v2_0_data, report)
+        parser.parse!(v2_0_data, report)
       end
 
       it { expect(report.version).to eql('2.0') }
@@ -109,7 +111,7 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
       let(:v2_1_data) { fixture_file('security_reports/license_compliance/gl-license-scanning-report-v2.1.json', dir: 'ee') }
 
       before do
-        subject.parse!(v2_1_data, report)
+        parser.parse!(v2_1_data, report)
       end
 
       it { expect(report.version).to eql('2.1') }
@@ -184,7 +186,7 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
       end
 
       before do
-        subject.parse!(v2_data, report)
+        parser.parse!(v2_data, report)
       end
 
       it { expect(report.licenses.count).to be(1) }
@@ -195,16 +197,16 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
     end
 
     context 'when the report version is not recognized' do
-      it do
+      it 'raises a KeyError' do
         expect do
-          subject.parse!(Gitlab::Json.pretty_generate({ version: 'x' }), report)
+          parser.parse!(Gitlab::Json.pretty_generate({ version: 'x' }), report)
         end.to raise_error(KeyError)
       end
     end
 
     context 'when the report version is missing' do
       before do
-        subject.parse!(Gitlab::Json.pretty_generate({}), report)
+        parser.parse!(Gitlab::Json.pretty_generate({}), report)
       end
 
       it { expect(report.version).to eq('1.0') }
@@ -213,7 +215,7 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
 
     context 'when the report version is nil' do
       before do
-        subject.parse!(Gitlab::Json.pretty_generate({ version: nil }), report)
+        parser.parse!(Gitlab::Json.pretty_generate({ version: nil }), report)
       end
 
       it { expect(report.version).to eq('1.0') }
@@ -222,7 +224,7 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
 
     context 'when the report version is blank' do
       before do
-        subject.parse!(Gitlab::Json.pretty_generate({ version: '' }), report)
+        parser.parse!(Gitlab::Json.pretty_generate({ version: '' }), report)
       end
 
       it { expect(report.version).to eq('1.0') }
@@ -233,7 +235,7 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
       let(:invalid_json) { Gitlab::Json.pretty_generate([]) }
 
       before do
-        subject.parse!(invalid_json, report)
+        parser.parse!(invalid_json, report)
       end
 
       it { expect(report).to be_empty }
@@ -243,13 +245,13 @@ RSpec.describe Gitlab::Ci::Parsers::LicenseCompliance::LicenseScanning do
       it 'uses safe_parse to parse the JSON' do
         expect(Gitlab::Json).to receive(:safe_parse).with('{}', symbolize_names: true, object_class: Hash).and_call_original
 
-        subject.parse!('{}', report)
+        parser.parse!('{}', report)
       end
     end
 
     context 'when the report is not a valid JSON document' do
       before do
-        subject.parse!('invalid', report)
+        parser.parse!('invalid', report)
       end
 
       it { expect(report.version).to eql('1.0') }

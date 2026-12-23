@@ -2,6 +2,8 @@
 name: test_webhook
 description: Grants the ability to test webhooks
 deprecated: true
+replaced_by:
+  - trigger_webhook
 boundaries:
   - group
   - project

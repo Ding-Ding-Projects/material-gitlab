@@ -5,14 +5,10 @@ require 'spec_helper'
 RSpec.describe Mutations::Security::ProjectTrackedContexts::Create, feature_category: :vulnerability_management do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
   let_it_be(:user) { create(:user) }
+  let_it_be(:project) { create(:project, :small_repo, create_tag: 'v1.1.0', maintainers: user) }
 
   let(:current_user) { user }
-
-  before_all do
-    project.add_maintainer(user)
-  end
 
   before do
     stub_licensed_features(security_dashboard: true)
@@ -104,7 +100,7 @@ RSpec.describe Mutations::Security::ProjectTrackedContexts::Create, feature_cate
         }
       end
 
-      let!(:existing_branch_context) do
+      let_it_be(:existing_branch_context) do
         create(:security_project_tracked_context, :tracked,
           project: project,
           context_name: 'master',
@@ -112,7 +108,7 @@ RSpec.describe Mutations::Security::ProjectTrackedContexts::Create, feature_cate
           is_default: false)
       end
 
-      let!(:existing_tag_context) do
+      let_it_be(:existing_tag_context) do
         create(:security_project_tracked_context, :tracked,
           project: project,
           context_name: 'v1.1.0',
@@ -151,7 +147,7 @@ RSpec.describe Mutations::Security::ProjectTrackedContexts::Create, feature_cate
     end
 
     context 'when tracking mixed existing and non-existing refs' do
-      let!(:existing_context) do
+      let_it_be(:existing_context) do
         create(:security_project_tracked_context, :tracked,
           project: project,
           context_name: 'master',
@@ -244,13 +240,11 @@ RSpec.describe Mutations::Security::ProjectTrackedContexts::Create, feature_cate
         }
       end
 
-      it 'returns feature not available error' do
+      it 'returns feature not available error and does not create tracked contexts', :aggregate_failures do
+        expect { execute }.not_to change { Security::ProjectTrackedContext.count }
+
         expect(response['errors']).to include('Feature not available')
         expect(response['trackedRefs']).to be_empty
-      end
-
-      it 'does not create any tracked contexts' do
-        expect { execute }.not_to change { Security::ProjectTrackedContext.count }
       end
     end
   end

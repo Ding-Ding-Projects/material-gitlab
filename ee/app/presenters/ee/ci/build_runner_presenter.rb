@@ -80,14 +80,16 @@ module EE
       end
 
       def gitlab_groups_secrets_manager_server(groups_secrets_manager)
-        {
-          'url' => SecretsManagement::GroupSecretsManager.server_url,
-          'inline_auth' => {
-            'jwt' => groups_secrets_manager.ci_jwt(self),
-            'role' => groups_secrets_manager.ci_auth_role,
-            'path' => groups_secrets_manager.ci_auth_path
-          }.compact
-        }
+        strong_memoize_with(:gitlab_groups_secrets_manager_server, groups_secrets_manager.id) do
+          {
+            'url' => SecretsManagement::GroupSecretsManager.server_url,
+            'inline_auth' => {
+              'jwt' => groups_secrets_manager.ci_jwt(self),
+              'role' => groups_secrets_manager.ci_auth_role,
+              'path' => groups_secrets_manager.ci_auth_path
+            }.compact
+          }
+        end
       end
 
       def gitlab_secrets_manager_payload(secret)
@@ -105,7 +107,7 @@ module EE
 
         secret_name = secret['gitlab_secrets_manager']['name']
         project_secrets_manager = SecretsManagement::ProjectSecretsManager.find_by_project_id(project.id)
-        return {} unless project_secrets_manager&.active?
+        return {} unless project_secrets_manager&.usable?
 
         {
           'engine' => { 'name' => "kv-v2", 'path' => project_secrets_manager.ci_secrets_mount_full_path },
@@ -133,32 +135,35 @@ module EE
       end
 
       # Memoized so a build with many `gitlab_secrets_manager` secrets pays the
-      # license + FF + enrollment check once per project / once per distinct group,
+      # license + enrollment check once per project / once per distinct group,
       # not once per secret.
       def project_secrets_manager_available?
-        ::SecretsManagement::Availability.for_project?(project) &&
-          secrets_manager_entitlement_permits_direct_read?(project.root_ancestor)
+        return false unless ::SecretsManagement::Availability.for_project?(project)
+
+        raise_if_entitlement_denies_direct_read!(project.root_ancestor)
+        true
       end
       strong_memoize_attr :project_secrets_manager_available?
 
       def group_secrets_manager_available?(group)
         strong_memoize_with(:group_secrets_manager_available, group.id) do
-          ::SecretsManagement::Availability.for_group?(group) &&
-            secrets_manager_entitlement_permits_direct_read?(group.root_ancestor)
+          next false unless ::SecretsManagement::Availability.for_group?(group)
+
+          raise_if_entitlement_denies_direct_read!(group.root_ancestor)
+          true
         end
       end
 
-      # Returns `true` (access permitted) when the `secrets_manager_paid_experience` flag is
-      # disabled; otherwise delegates to `Entitlement#permits_direct_read?`, which is stricter
-      # than the UI/API's `permits_read?` -- only the `grace` window permits CI secret reads.
-      # Entitlement-driven suppression (not the `Availability` checks) also emits denial
-      # telemetry; `grace` never appears as a denial reason here because it permits direct reads.
-      def secrets_manager_entitlement_permits_direct_read?(root_namespace)
-        return true unless ::Feature.enabled?(:secrets_manager_paid_experience, root_namespace)
-
+      # Raises instead of returning false, unlike the availability check above: a denied build
+      # must be dropped with `secrets_manager_access_denied` (EE::Ci::RegisterJobService), not
+      # shipped a payload with no inline_auth. `grace` never raises since it permits direct reads.
+      def raise_if_entitlement_denies_direct_read!(root_namespace)
         entitlement_namespace = ::SecretsManagement::Entitlement.root_namespace_for(root_namespace)
-        entitlement = ::SecretsManagement::Entitlement.for(entitlement_namespace)
-        return true if entitlement.permits_direct_read?
+        entitlement = ::SecretsManagement::Entitlement.for(
+          entitlement_namespace,
+          cache_ttl: ::SecretsManagement::Entitlement::JOB_PICKUP_CACHE_TTL
+        )
+        return if entitlement.permits_direct_read?
 
         ::SecretsManagement::Entitlement::DenialTelemetry.track(
           entitlement: entitlement,
@@ -166,17 +171,18 @@ module EE
           namespace: entitlement_namespace
         )
 
-        false
+        raise ::SecretsManagement::Entitlement::AccessDeniedError
       end
 
       def cached_group_secrets_manager(group_full_path)
         return group_secrets_manager_cache[group_full_path] if group_secrets_manager_cache.key?(group_full_path)
 
         accessing_group = accessible_ancestor_groups&.find_by_full_path(group_full_path)
-        group_secrets_manager = accessing_group &&
-          SecretsManagement::GroupSecretsManager.find_by_group_id(accessing_group.id)
+        raise ::SecretsManagement::SourceNotAccessibleError if accessing_group.nil?
+
+        group_secrets_manager = SecretsManagement::GroupSecretsManager.find_by_group_id(accessing_group.id)
         group_secrets_manager_cache[group_full_path] =
-          group_secrets_manager&.active? ? group_secrets_manager : nil
+          group_secrets_manager&.usable? ? group_secrets_manager : nil
       end
 
       def group_secrets_manager_cache

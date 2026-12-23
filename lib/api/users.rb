@@ -47,12 +47,12 @@ module API
 
       before do
         authenticate_non_get!
-        set_current_organization
       end
 
       helpers Helpers::UsersHelpers
       helpers Gitlab::Tracking::Helpers::WeakPasswordErrorEvent
       helpers ::API::Helpers::PersonalAccessTokensHelpers
+      helpers ::API::Helpers::Authz::GranularScopesHelpers
 
       helpers do
         def custom_order_by_or_sort?
@@ -77,7 +77,7 @@ module API
         # Auditors can :read_all_resources while admins can :read_all_resources and
         # read_admin_users. In EE, a regular user can read_admin_users through custom admin roles.
         def can_read_admin_user_data?
-          current_user&.can?(:read_admin_users) || current_user&.can_read_all_resources?
+          Ability.allowed?(current_user, :read_admin_users) || current_user&.can_read_all_resources?
         end
 
         params :optional_attributes do
@@ -89,22 +89,22 @@ module API
           optional :organization, type: String, desc: 'The organization of the user. Empty string or nil clears the field.'
           optional :projects_limit, type: Integer, desc: 'The number of projects a user can create'
           optional :extern_uid, type: String, desc: 'The external authentication provider UID'
-          optional :provider, type: String, desc: 'The external provider'
+          optional :provider, type: String, desc: 'Name of the external authentication provider.'
           optional :bio, type: String, desc: 'The biography of the user'
           optional :location, type: String, desc: 'The location of the user'
           optional :pronouns, type: String, desc: 'The pronouns of the user'
-          optional :public_email, type: String, desc: 'The public email of the user'
+          optional :public_email, type: String, desc: 'The public email of the user. Must be a verified email address of the user.'
           optional :commit_email, type: String, desc: 'The commit email, _private for private commit email'
-          optional :admin, type: Boolean, desc: 'Flag indicating the user is an administrator'
-          optional :can_create_group, type: Boolean, desc: 'Flag indicating the user can create groups'
-          optional :external, type: Boolean, desc: 'Flag indicating the user is an external user'
+          optional :admin, type: Boolean, desc: 'Flag indicating the user is an administrator. Default is `false` for new users.'
+          optional :can_create_group, type: Boolean, desc: 'Flag indicating the user can create top-level groups'
+          optional :external, type: Boolean, desc: 'Flag indicating the user is an external user. For new users, the default comes from the instance setting for new external users.'
           optional :avatar, type: ::API::Validations::Types::WorkhorseFile, desc: 'Avatar image for user', documentation: { type: 'file' }
           optional :theme_id, type: Integer, desc: 'The GitLab theme for the user'
           optional :color_scheme_id, type: Integer, desc: 'The color scheme for the file viewer'
           # TODO: Add `allow_blank: false` in 16.0. Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/387005
-          optional :private_profile, type: Boolean, desc: 'Flag indicating the user has a private profile'
+          optional :private_profile, type: Boolean, desc: 'Flag indicating the user has a private profile. For new users, the default comes from the instance setting for new user profiles.'
           optional :note, type: String, desc: 'Admin note for this user'
-          optional :view_diffs_file_by_file, type: Boolean, desc: 'Flag indicating the user sees only one file diff per page'
+          optional :view_diffs_file_by_file, type: Boolean, desc: 'If `true`, the user sees only one file diff per page.'
           optional :policy_advanced_editor, type: Boolean, desc: 'Flag indicating that advanced editor is enabled'
           all_or_none_of :extern_uid, :provider
 
@@ -113,9 +113,9 @@ module API
 
         params :sort_params do
           optional :order_by, type: String, values: %w[id name username created_at updated_at],
-            default: 'id', desc: 'Return users ordered by a field'
+            default: 'id', desc: 'Sort results by the specified field.'
           optional :sort, type: String, values: %w[asc desc], default: 'desc',
-            desc: 'Return users sorted in ascending and descending order'
+            desc: 'Sort results in ascending or descending order.'
         end
 
         # Grape doesn't make it easy to tell whether a user supplied a
@@ -124,23 +124,24 @@ module API
         # not provided.
         params :sort_params_no_defaults do
           optional :order_by, type: String, values: %w[id name username created_at updated_at],
-            desc: 'Return users ordered by a field'
+            desc: 'Sort results by the specified field. Default is `id`.'
           optional :sort, type: String, values: %w[asc desc],
-            desc: 'Return users sorted in ascending and descending order'
+            desc: 'Sort results in ascending or descending order. Default is `desc`.'
         end
       end
 
       desc 'Retrieve a Support PIN for a user' do
         detail 'Retrieves a Support PIN for a specified user. GitLab Support may ask for this PIN to validate your ' \
-          'identity. Administrators only.'
+          'identity. Administrators only. This feature was introduced in GitLab 17.8.'
         success Entities::UserSupportPin
         is_array false
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
-      route_setting :authorization, permissions: :read_user_support_pin, boundary_type: :instance
+      route_setting :authorization, permissions: :read_user_support_pin, boundary_type: :instance,
+        assignable_when: [:admin]
       get ":id/support_pin", feature_category: :user_management do
         authenticated_as_admin!
 
@@ -161,16 +162,17 @@ module API
       end
 
       desc 'Revoke a Support PIN for a user' do
-        detail 'Revokes a Support PIN for a specified user. This immediately expires and removes the ' \
-          'PIN. Administrators only.'
+        detail 'Revokes a Support PIN for a specified user before its natural expiration. This immediately ' \
+          'expires and removes the PIN. Administrators only. This feature was introduced in GitLab 17.11.'
         success code: 204
         is_array false
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
-      route_setting :authorization, permissions: :revoke_user_support_pin, boundary_type: :instance
+      route_setting :authorization, permissions: :revoke_user_support_pin, boundary_type: :instance,
+        assignable_when: [:admin]
       post ":id/support_pin/revoke", feature_category: :user_management do
         authenticated_as_admin!
 
@@ -186,6 +188,8 @@ module API
         case result[:status]
         when :success
           status :accepted
+          # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+          body 202
         when :not_found
           not_found!(result[:message])
         else
@@ -194,33 +198,36 @@ module API
       end
 
       desc 'List all users' do
-        detail 'Lists all users on the instance. This endpoint supports keyset pagination. In GitLab 17.0 and later, ' \
-          'keyset pagination is used by default.'
+        detail 'Lists all users on the instance. This endpoint supports keyset pagination. By default, offset ' \
+          'pagination is limited to 50,000 results. Use keyset pagination to retrieve more. Only administrators ' \
+          'and auditors can use the `created_after`, `created_before`, `two_factor`, and `without_projects` ' \
+          'parameters. For other users, these parameters are ignored. The response does not include the ' \
+          '`current_sign_in_ip` and `last_sign_in_ip` fields. To get them, use `GET /users/:id`.'
         success Entities::UserBasic
         is_array true
         tags ['users']
       end
       params do
         # CE
-        optional :username, type: String, desc: 'Get a single user with a specific username'
-        optional :extern_uid, type: String, desc: 'Get a single user with a specific external authentication provider UID'
-        optional :public_email, type: String, desc: 'Get a single user with a specific public email'
-        optional :provider, type: String, desc: 'The external provider'
-        optional :search, type: String, desc: 'Search for a username'
-        optional :active, type: Boolean, default: false, desc: 'Filters only active users'
-        optional :humans, type: Boolean, default: false, desc: 'Filters only human users'
-        optional :external, type: Boolean, default: false, desc: 'Filters only external users'
-        optional :blocked, type: Boolean, default: false, desc: 'Filters only blocked users'
-        optional :created_after, type: DateTime, desc: 'Return users created after the specified time'
-        optional :created_before, type: DateTime, desc: 'Return users created before the specified time'
-        optional :without_projects, type: Boolean, default: false, desc: 'Filters only users without projects'
-        optional :without_project_bots, type: Boolean, default: false, desc: 'Filters users without project bots'
-        optional :admins, type: Boolean, default: false, desc: 'Filters only admin users'
-        optional :two_factor, type: String, desc: 'Filter users by Two-factor authentication.'
-        optional :exclude_active, as: :without_active, type: Boolean, default: false, desc: 'Filters only non active users'
-        optional :exclude_external, as: :non_external, type: Boolean, default: false, desc: 'Filters only non external users'
-        optional :exclude_humans, as: :without_humans, type: Boolean, default: false, desc: 'Filters only non human users'
-        optional :exclude_internal, as: :non_internal, type: Boolean, default: false, desc: 'Filters only non internal users'
+        optional :username, type: String, desc: 'Return a single user with the specified username. The match is case-insensitive.'
+        optional :extern_uid, type: String, desc: 'Return a single user with the specified external authentication provider UID. Use with `provider`. Administrators only.'
+        optional :public_email, type: String, desc: 'Return a single user with the specified public email.'
+        optional :provider, type: String, desc: 'Name of the external authentication provider. The `scim` provider is available in Premium and Ultimate only.'
+        optional :search, type: String, desc: 'Search for users by name, username, or public email. Administrators can also search private email addresses. Email matches must be exact. Name and username matches are fuzzy.'
+        optional :active, type: Boolean, default: false, desc: 'If `true`, returns only active users. `false` has no effect.'
+        optional :humans, type: Boolean, default: false, desc: 'If `true`, returns only regular users that are not bot or internal users.'
+        optional :external, type: Boolean, default: false, desc: 'If `true`, returns only external users. `false` has no effect.'
+        optional :blocked, type: Boolean, default: false, desc: 'If `true`, returns only blocked users. `false` has no effect.'
+        optional :created_after, type: DateTime, desc: 'Return users created on or after the specified time.'
+        optional :created_before, type: DateTime, desc: 'Return users created on or before the specified time.'
+        optional :without_projects, type: Boolean, default: false, desc: 'If `true`, returns only users that do not have any projects.'
+        optional :without_project_bots, type: Boolean, default: false, desc: 'If `true`, excludes bot users for projects and groups from the results.'
+        optional :admins, type: Boolean, default: false, desc: 'If `true`, returns only administrators.'
+        optional :two_factor, type: String, desc: 'Filter users by two-factor authentication. Possible values are `enabled` and `disabled`. By default, returns all users.'
+        optional :exclude_active, as: :without_active, type: Boolean, default: false, desc: 'If `true`, returns only users that are not active.'
+        optional :exclude_external, as: :non_external, type: Boolean, default: false, desc: 'If `true`, returns only users that are not external.'
+        optional :exclude_humans, as: :without_humans, type: Boolean, default: false, desc: 'If `true`, returns only bot or internal users.'
+        optional :exclude_internal, as: :non_internal, type: Boolean, default: false, desc: 'If `true`, returns only users that are not internal. Internal users include the alert bot and the support bot. Bot users for projects and groups are not excluded.'
         all_or_none_of :extern_uid, :provider
 
         use :sort_params_no_defaults
@@ -239,7 +246,7 @@ module API
           index_params.except!(:created_after, :created_before, :order_by, :sort, :two_factor, :without_projects)
         end
 
-        authorized = can?(current_user, :read_users_list)
+        authorized = Ability.allowed?(current_user, :read_users_list)
 
         # When `current_user` is not present, require that the `username`
         # parameter is passed, to prevent an unauthenticated user from accessing
@@ -263,17 +270,18 @@ module API
 
         users = users.preload(:user_detail)
 
-        present paginate_with_strategies(users), options
+        present paginate_with_strategies(users), **options
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
-      desc 'Retrieve a user as a regular user' do
-        detail 'Retrieves a specified user as a regular user.'
+      desc 'Retrieve a user' do
+        detail 'Retrieves a specified user. Requires authentication. Administrators and auditors see more ' \
+          'attributes in the response.'
         success Entities::UserProfile
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
 
         use :with_custom_attributes
       end
@@ -284,19 +292,19 @@ module API
 
         unless current_user.can_read_all_resources?
           check_rate_limit!(:users_get_by_id,
-            scope: current_user,
+            scope: { user: current_user },
             users_allowlist: Gitlab::CurrentSettings.current_application_settings.users_get_by_id_limit_allowlist
           )
         end
 
         user = User.find_by(id: params[:id])
 
-        not_found!('User') unless user && can?(current_user, :read_user, user)
+        not_found!('User') unless user && Ability.allowed?(current_user, :read_user, user)
 
         opts = { with: can_read_admin_user_data? ? Entities::UserDetailsWithAdmin : Entities::UserProfile, current_user: current_user }
         user, opts = with_custom_attributes(user, opts)
 
-        present user, opts
+        present user, **opts
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
@@ -306,7 +314,7 @@ module API
         success Entities::UserStatus
       end
       params do
-        requires :user_id, type: String, desc: 'The ID or username of the user'
+        requires :user_id, type: String, desc: 'ID or username of the user.'
       end
       route_setting :authorization, permissions: :read_user_status, boundary_type: :user
       get ":user_id/status", requirements: ::API::USER_REQUIREMENTS, feature_category: :user_profile, urgency: :default do
@@ -314,7 +322,7 @@ module API
 
         user = find_user(params[:user_id])
 
-        not_found!('User') unless user && can?(current_user, :read_user, user)
+        not_found!('User') unless user && Ability.allowed?(current_user, :read_user, user)
 
         present user.status || {}, with: Entities::UserStatus
       end
@@ -322,10 +330,10 @@ module API
       desc 'Follow a user' do
         detail 'Follows a specified user account.'
         tags ['users']
-        success Entities::User
+        success Entities::UserBasic
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
       route_setting :authorization, permissions: :follow_user, boundary_type: :user
       post ':id/follow', feature_category: :user_profile do
@@ -346,10 +354,10 @@ module API
       desc 'Unfollow a user' do
         detail 'Unfollows a specified user account.'
         tags ['users']
-        success Entities::User
+        success Entities::UserBasic
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
       route_setting :authorization, permissions: :unfollow_user, boundary_type: :user
       post ':id/unfollow', feature_category: :user_profile do
@@ -375,7 +383,7 @@ module API
         is_array true
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_user_following, boundary_type: :user
@@ -385,7 +393,7 @@ module API
         check_rate_limit_by_user_or_ip!(:user_following) unless current_user.can_read_all_resources?
 
         user = find_user(params[:id])
-        not_found!('User') unless user && can?(current_user, :read_user_profile, user)
+        not_found!('User') unless user && Ability.allowed?(current_user, :read_user_profile, user)
 
         present paginate(user.followees), with: Entities::UserBasic
       end
@@ -397,7 +405,7 @@ module API
         is_array true
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_user_follower, boundary_type: :user
@@ -407,28 +415,29 @@ module API
         check_rate_limit_by_user_or_ip!(:user_followers) unless current_user.can_read_all_resources?
 
         user = find_user(params[:id])
-        not_found!('User') unless user && can?(current_user, :read_user_profile, user)
+        not_found!('User') unless user && Ability.allowed?(current_user, :read_user_profile, user)
 
         present paginate(user.followers), with: Entities::UserBasic
       end
 
       desc 'Create a user' do
-        detail 'Creates a user. Administrators only.'
+        detail 'Creates a user. If `private_profile` is not set, it defaults to the instance setting for new user ' \
+          'profiles. If `bio` is not set, it defaults to an empty string. Administrators only.'
         tags ['users']
         success Entities::UserWithAdmin
       end
       params do
-        requires :email, type: String, desc: 'The email of the user'
-        optional :password, type: String, desc: 'The password of the new user'
-        optional :reset_password, type: Boolean, desc: 'Flag indicating the user will be sent a password reset token'
-        optional :skip_confirmation, type: Boolean, desc: 'Flag indicating the account is confirmed'
+        requires :email, type: String, desc: 'Email address of the user.'
+        optional :password, type: String, desc: 'The password of the new user. If `force_random_password` or `reset_password` is `true`, it takes priority over `password`. Must meet the [password requirements](https://docs.gitlab.com/user/profile/user_passwords/#password-requirements).'
+        optional :reset_password, type: Boolean, desc: 'Flag indicating the user will be sent a password reset token. Can be used with `force_random_password`. Takes priority over `password`.'
+        optional :skip_confirmation, type: Boolean, desc: 'Flag indicating the account is confirmed. Default is `false`.'
         at_least_one_of :password, :reset_password, :force_random_password
         requires :name, type: String, desc: 'The name of the user'
         requires :username, type: String, desc: 'The username of the user'
-        optional :force_random_password, type: Boolean, desc: 'Flag indicating a random password will be set'
+        optional :force_random_password, type: Boolean, desc: 'Flag indicating a random password will be set. Can be used with `reset_password`. Takes priority over `password`.'
         use :optional_attributes
       end
-      route_setting :authorization, permissions: :create_user, boundary_type: :instance
+      route_setting :authorization, permissions: :create_user, boundary_type: :instance, assignable_when: [:admin]
       post feature_category: :user_profile do
         authenticated_as_admin!
 
@@ -460,21 +469,25 @@ module API
       end
 
       desc 'Update a user' do
-        detail 'Updates the details of a specified user.'
+        detail 'Updates the details of a specified user. If an administrator updates the password of another user, ' \
+          'that user must change it when they next sign in. Administrators only. If `email` is a confirmed secondary ' \
+          'email address of the user, it becomes the primary email address at once. Any other address is stored as ' \
+          'unconfirmed and becomes the primary email address only after the user confirms it, unless ' \
+          '`skip_reconfirmation` is `true`.'
         tags ['users']
         success Entities::UserWithAdmin
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        optional :email, type: String, desc: 'The email of the user'
-        optional :password, type: String, desc: 'The password of the new user'
-        optional :skip_reconfirmation, type: Boolean, desc: 'Flag indicating the account skips the confirmation by email'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        optional :email, type: String, desc: 'Primary email address of the user.'
+        optional :password, type: String, desc: 'The password of the user. Must meet the [password requirements](https://docs.gitlab.com/user/profile/user_passwords/#password-requirements).'
+        optional :skip_reconfirmation, type: Boolean, desc: 'Flag indicating the account skips the confirmation by email. Default is `false`.'
         optional :name, type: String, desc: 'The name of the user'
         optional :username, type: String, desc: 'The username of the user'
         use :optional_attributes
       end
 
-      route_setting :authorization, permissions: :update_user, boundary_type: :instance
+      route_setting :authorization, permissions: :update_user, boundary_type: :instance, assignable_when: [:admin]
       put ":id", feature_category: :user_profile do
         authenticated_as_admin!
 
@@ -496,14 +509,15 @@ module API
 
         admin_making_changes_for_another_user = (current_user != user)
 
-        if user_params[:password].present?
-          user_params[:password_expires_at] = Time.current if admin_making_changes_for_another_user
+        if user_params[:password].present? && admin_making_changes_for_another_user
+          user_params[:password_expires_at] = Time.current
         end
 
         user_params[:company] = user_params.delete(:organization) if user_params.key?(:organization)
 
         result = ::Users::UpdateService.new(current_user, user_params.merge(user: user)).execute do |user|
           user.send_only_admin_changed_your_password_notification! if admin_making_changes_for_another_user
+          user.skip_enterprise_user_email_change_restrictions!
         end
 
         if result[:status] == :success
@@ -515,14 +529,22 @@ module API
       end
 
       desc 'Disable two-factor authentication for a user' do
-        detail 'Disables two-factor authentication for a specified user account. Administrators only.'
-        success Entities::UserWithAdmin
+        detail 'Disables two-factor authentication for a specified user account. Two-factor authentication ' \
+          'cannot be disabled for administrators, including your own account. Administrators only.'
+        success code: 204, message: 'Two-factor authentication was disabled'
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
-      route_setting :authorization, permissions: :disable_two_factor_user, boundary_type: :instance
+      route_setting :authorization, permissions: :disable_two_factor_user, boundary_type: :instance,
+        assignable_when: [:admin]
       patch ":id/disable_two_factor", feature_category: :system_access do
         authenticated_as_admin!
 
@@ -544,15 +566,15 @@ module API
       desc 'Delete authentication identity from a user' do
         detail 'Deletes a user authentication identity using the provider name associated with that identity. ' \
           'Administrators only.'
-        success Entities::UserWithAdmin
+        success code: 204, message: 'Identity was deleted'
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :provider, type: String, desc: 'The external provider'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :provider, type: String, desc: 'Name of the external authentication provider.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :delete_identity, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_identity, boundary_type: :instance, assignable_when: [:admin]
       delete ":id/identities/:provider", feature_category: :system_access do
         authenticated_as_admin!
 
@@ -567,19 +589,20 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'List all project deploy keys for a user' do
-        detail 'Lists all project deploy keys accessible to a specified user.'
+        detail 'Lists all project deploy keys accessible to a specified user. Only keys enabled in projects common ' \
+          'to the specified user and the authenticated user are listed, where both have at least the Maintainer role.'
         success Entities::DeployKey
         is_array true
         tags ['deploy_resources']
       end
       params do
-        requires :user_id, type: String, desc: 'The ID or username of the user'
+        requires :user_id, type: String, desc: 'ID or username of the user.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_user_project_deploy_key, boundary_type: :user
       get ':user_id/project_deploy_keys', requirements: ::API::USER_REQUIREMENTS, feature_category: :continuous_delivery do
         user = find_user(params[:user_id])
-        not_found!('User') unless user && can?(current_user, :read_user, user)
+        not_found!('User') unless user && Ability.allowed?(current_user, :read_user, user)
 
         project_ids = Project.visible_to_user_and_access_level(current_user, Gitlab::Access::MAINTAINER)
 
@@ -595,20 +618,23 @@ module API
       end
 
       desc 'Add an SSH key for a user' do
-        detail 'Adds an SSH key for a specified user account. Administrators only.'
+        detail 'Adds an SSH key for a specified user account. This also adds an audit event. If the key or its ' \
+          'fingerprint is already in use, returns a validation error with the message `has already been taken`. ' \
+          'Administrators only.'
         success Entities::SSHKey
         tags ['keys']
       end
       params do
-        requires :user_id, type: Integer, desc: 'The ID of the user'
-        requires :key, type: String, desc: 'The new SSH key'
-        requires :title, type: String, desc: 'The title of the new SSH key'
-        optional :expires_at, type: DateTime, desc: 'The expiration date of the SSH key in ISO 8601 format (YYYY-MM-DDTHH:MM:SSZ)'
+        requires :user_id, type: Integer, desc: 'ID of the user.'
+        requires :key, type: String, desc: 'Public key value of the SSH key.'
+        requires :title, type: String, desc: 'Title of the SSH key.'
+        optional :expires_at, type: DateTime, desc: 'Date when the SSH key expires.'
         optional :usage_type, type: String, values: Key.usage_types.keys, default: 'auth_and_signing',
-          desc: 'Scope of usage for the SSH key'
+          desc: 'Usage scope for the key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :create_user_ssh_key, boundary_type: :instance
+      route_setting :authorization, permissions: :create_user_ssh_key, boundary_type: :instance,
+        assignable_when: [:admin]
       post ":user_id/keys", feature_category: :system_access do
         authenticated_as_admin!
 
@@ -626,13 +652,13 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'List all SSH keys for a user' do
-        detail 'Lists all SSH keys for a specified user account.'
+        detail 'Lists all SSH keys for a specified user account. This endpoint does not require authentication.'
         success Entities::SSHKey
         is_array true
         tags ['keys']
       end
       params do
-        requires :user_id, type: String, desc: 'The ID or username of the user'
+        requires :user_id, type: String, desc: 'ID or username of the user.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_user_ssh_key, boundary_type: :user
@@ -640,7 +666,7 @@ module API
         check_rate_limit_by_user_or_ip!(:user_ssh_keys)
 
         user = find_user(params[:user_id])
-        not_found!('User') unless user && can?(current_user, :read_user, user)
+        not_found!('User') unless user && Ability.allowed?(current_user, :read_user, user)
 
         keys = user.keys.preload_users
         present paginate(keys), with: Entities::SSHKey
@@ -652,15 +678,15 @@ module API
         tags ['keys']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :key_id, type: Integer, desc: 'The ID of the SSH key'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :key_id, type: Integer, desc: 'ID of the SSH key.'
       end
       route_setting :authorization, permissions: :read_user_ssh_key, boundary_type: :user
       get ':id/keys/:key_id', requirements: ::API::USER_REQUIREMENTS, feature_category: :system_access do
         check_rate_limit_by_user_or_ip!(:user_ssh_key)
 
         user = find_user(params[:id])
-        not_found!('User') unless user && can?(current_user, :read_user, user)
+        not_found!('User') unless user && Ability.allowed?(current_user, :read_user, user)
 
         key = user.keys.find_by(id: params[:key_id]) # rubocop: disable CodeReuse/ActiveRecord
         not_found!('Key') unless key
@@ -670,15 +696,16 @@ module API
 
       desc 'Delete an SSH key for a user' do
         detail 'Deletes an SSH key from a specified user account. Administrators only.'
-        success Entities::SSHKey
+        success code: 204, message: 'SSH key was deleted'
         tags ['keys']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :key_id, type: Integer, desc: 'The ID of the SSH key'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :key_id, type: Integer, desc: 'ID of the SSH key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :delete_user_ssh_key, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_user_ssh_key, boundary_type: :instance,
+        assignable_when: [:admin]
       delete ':id/keys/:key_id', feature_category: :system_access do
         authenticated_as_admin!
 
@@ -701,11 +728,12 @@ module API
         tags ['keys']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :key, type: String, desc: 'The new GPG key'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :key, type: String, desc: 'Public key value of the GPG key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :create_user_gpg_key, boundary_type: :instance
+      route_setting :authorization, permissions: :create_user_gpg_key, boundary_type: :instance,
+        assignable_when: [:admin]
       post ':id/gpg_keys', feature_category: :system_access do
         authenticated_as_admin!
 
@@ -729,7 +757,7 @@ module API
         tags ['keys']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
         use :pagination
       end
       # rubocop: disable CodeReuse/ActiveRecord
@@ -750,8 +778,8 @@ module API
         tags ['keys']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :key_id, type: Integer, desc: 'The ID of the GPG key'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :key_id, type: Integer, desc: 'ID of the GPG key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_user_gpg_key, boundary_type: :user
@@ -774,11 +802,12 @@ module API
         tags ['keys']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :key_id, type: Integer, desc: 'The ID of the GPG key'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :key_id, type: Integer, desc: 'ID of the GPG key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :delete_user_gpg_key, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_user_gpg_key, boundary_type: :instance,
+        assignable_when: [:admin]
       delete ':id/gpg_keys/:key_id', feature_category: :system_access do
         authenticated_as_admin!
 
@@ -801,11 +830,12 @@ module API
         tags ['keys']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :key_id, type: Integer, desc: 'The ID of the GPG key'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :key_id, type: Integer, desc: 'ID of the GPG key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :revoke_user_gpg_key, boundary_type: :instance
+      route_setting :authorization, permissions: :revoke_user_gpg_key, boundary_type: :instance,
+        assignable_when: [:admin]
       post ':id/gpg_keys/:key_id/revoke', feature_category: :system_access do
         authenticated_as_admin!
 
@@ -817,6 +847,8 @@ module API
 
         key.revoke
         status :accepted
+        # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+        body 202
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
@@ -826,12 +858,12 @@ module API
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :email, type: String, desc: 'The email of the user'
-        optional :skip_confirmation, type: Boolean, desc: 'Skip confirmation of email and assume it is verified'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :email, type: String, desc: 'Email address to add to the user account.'
+        optional :skip_confirmation, type: Boolean, desc: 'If `true`, skips email confirmation and assumes the email is verified. Default is `false`.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :create_user_email, boundary_type: :instance
+      route_setting :authorization, permissions: :create_user_email, boundary_type: :instance, assignable_when: [:admin]
       post ":id/emails", feature_category: :user_profile do
         authenticated_as_admin!
 
@@ -855,11 +887,11 @@ module API
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
         use :pagination
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :read_user_email, boundary_type: :instance
+      route_setting :authorization, permissions: :read_user_email, boundary_type: :instance, assignable_when: [:admin]
       get ':id/emails', feature_category: :user_profile do
         authenticated_as_admin!
         user = User.find_by(id: params[:id])
@@ -872,15 +904,15 @@ module API
       desc 'Delete an email address for a user' do
         detail 'Deletes a specified email address for a user account. You cannot delete a primary ' \
           'email address. Administrators only.'
-        success Entities::Email
+        success code: 204, message: 'Email was deleted'
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        requires :email_id, type: Integer, desc: 'The ID of the email'
+        requires :id, type: Integer, desc: 'ID of the user.'
+        requires :email_id, type: Integer, desc: 'ID of the email.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :delete_user_email, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_user_email, boundary_type: :instance, assignable_when: [:admin]
       delete ':id/emails/:email_id', feature_category: :user_profile do
         authenticated_as_admin!
         user = User.find_by(id: params[:id])
@@ -897,19 +929,18 @@ module API
 
       desc 'Delete a user' do
         detail 'Deletes a user. Administrators only.'
-        success Entities::Email
+        success code: 204, message: 'User was scheduled for deletion'
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
-        optional :hard_delete, type: Boolean, desc: "Whether to remove a user's contributions"
+        requires :id, type: Integer, desc: 'ID of the user.'
+        optional :hard_delete, type: Boolean, desc: 'If `true`, contributions that would usually be [moved to a ghost user](https://docs.gitlab.com/user/profile/account/delete_account/#associated-records) are deleted instead, along with groups owned solely by this user.'
       end
-      # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :delete_user, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_user, boundary_type: :instance, assignable_when: [:admin]
       delete ":id", feature_category: :user_profile do
-        authenticated_as_admin!
+        authorize! :delete_user
 
-        user = User.find_by(id: params[:id])
+        user = User.find_by_id(params[:id])
         not_found!('User') unless user
 
         unless user.can_be_removed? || params[:hard_delete]
@@ -920,7 +951,6 @@ module API
           user.delete_async(deleted_by: current_user, params: params)
         end
       end
-      # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Reactivate a user' do
         detail 'Reactivates a specified user account that was previously deactivated. Administrators only.'
@@ -928,10 +958,10 @@ module API
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :activate_user, boundary_type: :instance
+      route_setting :authorization, permissions: :activate_user, boundary_type: :instance, assignable_when: [:admin]
       post ':id/activate', feature_category: :system_access do
         authenticated_as_admin!
 
@@ -947,17 +977,19 @@ module API
       end
 
       desc 'Approve access to a user' do
-        detail 'Approves access to a specified user account that is pending approval. Administrators only.'
+        detail 'Approves access to a specified user account that is pending approval. If the user is not pending ' \
+          'approval, returns the message `The user you are trying to approve is not pending approval`. ' \
+          'Administrators only.'
         success code: 201
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
-      route_setting :authorization, permissions: :approve_user, boundary_type: :instance
+      route_setting :authorization, permissions: :approve_user, boundary_type: :instance, assignable_when: [:admin]
       post ':id/approve', feature_category: :system_access do
         user = User.find_by(id: params[:id])
-        not_found!('User') unless can?(current_user, :read_user, user)
+        not_found!('User') unless Ability.allowed?(current_user, :read_user, user)
 
         result = ::Users::ApproveService.new(current_user).execute(user)
 
@@ -969,14 +1001,15 @@ module API
       end
 
       desc 'Reject access to a user' do
-        detail 'Rejects access to a specified user account that is pending approval. Administrators only.'
+        detail 'Rejects access to a specified user account that is pending approval. If the user is not pending ' \
+          'approval, returns the message `User does not have a pending request`. Administrators only.'
         success code: 201
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
-      route_setting :authorization, permissions: :reject_user, boundary_type: :instance
+      route_setting :authorization, permissions: :reject_user, boundary_type: :instance, assignable_when: [:admin]
       post ':id/reject', feature_category: :system_access do
         user = find_user_by_id(params)
 
@@ -991,15 +1024,17 @@ module API
 
       # rubocop: enable CodeReuse/ActiveRecord
       desc 'Deactivate a user' do
-        detail 'Deactivates a specified user account. Administrators only.'
+        detail 'Deactivates a specified user account. A user cannot be deactivated if they are blocked by an ' \
+          'administrator or by LDAP synchronization, are banned or pending approval, are not dormant, or are an ' \
+          'internal user. Administrators only.'
         success code: 201
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :deactivate_user, boundary_type: :instance
+      route_setting :authorization, permissions: :deactivate_user, boundary_type: :instance, assignable_when: [:admin]
       post ':id/deactivate', feature_category: :system_access do
         authenticated_as_admin!
         user = User.find_by(id: params[:id])
@@ -1017,15 +1052,16 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Block access to a user' do
-        detail 'Blocks a specified user account. Administrators only.'
+        detail 'Blocks a specified user account. A user cannot be blocked if they are blocked through LDAP, are an ' \
+          'internal user, or are the user making the request. Administrators only.'
         success code: 201
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :block_user, boundary_type: :instance
+      route_setting :authorization, permissions: :block_user, boundary_type: :instance, assignable_when: [:admin]
       post ':id/block', feature_category: :system_access do
         authenticated_as_admin!
         user = User.find_by(id: params[:id])
@@ -1054,10 +1090,10 @@ module API
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
-      route_setting :authorization, permissions: :unblock_user, boundary_type: :instance
+      route_setting :authorization, permissions: :unblock_user, boundary_type: :instance, assignable_when: [:admin]
       post ':id/unblock', feature_category: :system_access do
         authenticated_as_admin!
         user = User.find_by(id: params[:id])
@@ -1080,9 +1116,9 @@ module API
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
-      route_setting :authorization, permissions: :ban_user, boundary_type: :instance
+      route_setting :authorization, permissions: :ban_user, boundary_type: :instance, assignable_when: [:admin]
       post ':id/ban', feature_category: :system_access do
         authenticated_as_admin!
         user = find_user_by_id(params)
@@ -1101,9 +1137,9 @@ module API
         tags ['users']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the user'
+        requires :id, type: Integer, desc: 'ID of the user.'
       end
-      route_setting :authorization, permissions: :unban_user, boundary_type: :instance
+      route_setting :authorization, permissions: :unban_user, boundary_type: :instance, assignable_when: [:admin]
       post ':id/unban', feature_category: :system_access do
         authenticated_as_admin!
         user = find_user_by_id(params)
@@ -1117,17 +1153,18 @@ module API
       end
 
       desc 'List all project and group memberships for a user' do
-        detail 'Lists all project and group memberships for a specified user. Administrators only.'
+        detail 'Lists all project and group memberships for a specified user. Only direct memberships are ' \
+          'returned. Inherited memberships, for example in subgroups, are not included. Administrators only.'
         success Entities::Membership
         is_array true
         tags ['users']
       end
       params do
-        requires :user_id, type: Integer, desc: 'The ID of the user'
-        optional :type, type: String, desc: 'Filter memberships by type', values: %w[Project Namespace]
+        requires :user_id, type: Integer, desc: 'ID of the user.'
+        optional :type, type: String, desc: 'Filter memberships by type.', values: %w[Project Namespace]
         use :pagination
       end
-      route_setting :authorization, permissions: :read_user, boundary_type: :instance
+      route_setting :authorization, permissions: :read_user, boundary_type: :instance, assignable_when: [:admin]
       get ":user_id/memberships", feature_category: :user_profile, urgency: :high do
         authenticated_as_admin!
         user = find_user_by_id(params)
@@ -1155,21 +1192,22 @@ module API
         end
 
         desc 'Retrieve association counts for a user' do
-          detail 'Retrieves the number of groups, projects, issues, and merge requests associated with a specified user.'
+          detail 'Retrieves the number of groups, projects, issues, and merge requests associated with a specified ' \
+            'user. Administrators can query any user. Other users can query only themselves.'
           success ::API::Entities::UserAssociationsCount
           tags ['users']
         end
         params do
           requires :id,
             type: Integer,
-            desc: 'ID of the user to query.'
+            desc: 'ID of the user.'
         end
         route_setting :authorization, permissions: :read_user_association, boundary_type: :user
         get do
           authenticate!
 
           user = find_user_by_id(params)
-          forbidden! unless can?(current_user, :get_user_associations_count, user)
+          forbidden! unless Ability.allowed?(current_user, :get_user_associations_count, user)
           not_found!('User') unless user
 
           present_entity(user)
@@ -1177,7 +1215,7 @@ module API
       end
 
       params do
-        requires :user_id, type: Integer, desc: 'The ID of the user'
+        requires :user_id, type: Integer, desc: 'ID of the user.'
       end
       segment ':user_id' do
         resource :impersonation_tokens do
@@ -1195,44 +1233,58 @@ module API
           before { authenticated_as_admin! }
 
           desc 'List all impersonation tokens for a user' do
-            detail 'Lists all impersonation tokens for a specified user. Administrators only.'
+            detail 'Lists all impersonation tokens for a specified user. Administrators only. The `last_used_ips` ' \
+              'attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242819) in GitLab ' \
+              '19.2 and made generally available in GitLab 19.4. The `granular_scopes` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632315) in GitLab 19.5.'
             success Entities::ImpersonationToken
             is_array true
             tags ['access_tokens']
           end
           params do
             use :pagination
-            optional :state, type: String, default: 'all', values: %w[all active inactive], desc: 'Filters (all|active|inactive) impersonation_tokens'
+            use :access_token_params
           end
-          route_setting :authorization, permissions: :read_impersonation_token, boundary_type: :instance
+          route_setting :authorization, permissions: :read_impersonation_token, boundary_type: :instance,
+            assignable_when: [:admin]
           get feature_category: :system_access do
             tokens = finder(declared_params(include_missing: false)).execute.preload_users.preload_last_used_ips
+            paginated_tokens = paginate(tokens)
 
-            present paginate(tokens), with: Entities::ImpersonationToken
+            present paginated_tokens, with: Entities::ImpersonationToken,
+              **granular_scopes_options_for(paginated_tokens)
           end
 
           desc 'Create an impersonation token' do
-            detail 'Creates an impersonation token. These tokens are used to act on behalf of a user and can perform ' \
-              'API calls as well as Git read and write actions. These tokens are not visible to the associated user ' \
-              'on their profile settings page. Token values are included with the response, but cannot be retrieved ' \
-              'later. Administrators only.'
+            detail 'Creates an impersonation token for a specified user. These tokens are used to act on behalf of a ' \
+              'user and can perform API calls as well as Git read and write actions. These tokens are not visible to ' \
+              'the associated user on their profile settings page. To create a fine-grained impersonation token, use ' \
+              '`granular_scopes` instead of `scopes`. The scopes in `granular_scopes` apply to the user the token is ' \
+              'for. With `selected_memberships`, that user must have access to each group and project listed. ' \
+              'Either `scopes` or `granular_scopes` is required. ' \
+              'Token values are included with the response, but cannot be retrieved later. Administrators only. ' \
+              'The `last_used_ips` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242819) in GitLab 19.2 and made ' \
+              'generally available in GitLab 19.4. The `granular_scopes` parameter was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243990) in GitLab 19.2, and the ' \
+              '`granular_scopes` attribute in the response was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632315) in GitLab 19.5.'
             success Entities::ImpersonationTokenWithToken
             tags ['access_tokens']
           end
           params do
-            requires :name, type: String, desc: 'The name of the impersonation token'
-            optional :description, type: String, desc: 'The description of the personal access token'
-            optional :expires_at, type: Date, desc: 'The expiration date in the format YEAR-MONTH-DAY of the impersonation token'
-            optional :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'The array of scopes of the impersonation token'
+            requires :name, type: String, desc: 'Name of the impersonation token.'
+            optional :description, type: String, desc: 'Description of the impersonation token. Limited to 255 characters.'
+            optional :expires_at, type: Date, desc: 'Date when the impersonation token expires. If omitted and the token requires an expiration date, defaults to the [maximum allowable lifetime limit](https://docs.gitlab.com/user/profile/personal_access_tokens/#access-token-expiration). If not required, the token does not expire.'
+            optional :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Array of approved scopes. For a list of possible values, see [access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/). Required if `granular_scopes` is not provided.'
             use :granular_scope_params
             mutually_exclusive :scopes, :granular_scopes
           end
-          route_setting :authorization, permissions: :create_impersonation_token, boundary_type: :instance
+          route_setting :authorization, permissions: :create_impersonation_token, boundary_type: :instance,
+            assignable_when: [:admin]
           post feature_category: :system_access do
             if params[:granular_scopes]
               target_user = find_user_by_id(params)
-              not_found! if Feature.disabled?(:granular_personal_access_tokens, target_user)
-
               all_params = declared_params(include_missing: false)
               granular_scopes = build_granular_scopes(target_user, all_params[:granular_scopes])
               token_params = all_params.except(:granular_scopes)
@@ -1241,33 +1293,54 @@ module API
               response = create_granular_token(current_user, granular_scopes, token_params, target_user: target_user)
 
               if response.success?
-                present response.payload[:personal_access_token], with: Entities::ImpersonationTokenWithToken
+                impersonation_token = response.payload[:personal_access_token]
+
+                present impersonation_token, with: Entities::ImpersonationTokenWithToken,
+                  **granular_scopes_options_for([impersonation_token])
               else
                 render_api_error!(response.message, response.reason || :unprocessable_entity)
               end
             else
-              impersonation_token = finder.build(declared_params(include_missing: false))
-              impersonation_token.organization = Current.organization
+              token_params = declared_params(include_missing: false)
+                .merge(impersonation: true, creation_source: PersonalAccessToken::CREATION_SOURCE_API)
 
-              if impersonation_token.save
+              response = ::PersonalAccessTokens::CreateService.new(
+                current_user: current_user,
+                target_user: find_user_by_id(params),
+                organization_id: Current.organization.id,
+                params: token_params
+              ).execute
+
+              impersonation_token = response.payload[:personal_access_token]
+
+              if response.success?
                 present impersonation_token, with: Entities::ImpersonationTokenWithToken
-              else
+              elsif impersonation_token
                 render_validation_error!(impersonation_token)
+              else
+                render_api_error!(response.message, response.reason || :unprocessable_entity)
               end
             end
           end
 
           desc 'Retrieve an impersonation token for a user' do
-            detail 'Retrieves an impersonation token for a specified user. Administrators only.'
+            detail 'Retrieves an impersonation token for a specified user. Administrators only. The `last_used_ips` ' \
+              'attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242819) in GitLab ' \
+              '19.2 and made generally available in GitLab 19.4. The `granular_scopes` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632315) in GitLab 19.5.'
             success Entities::ImpersonationToken
             tags ['access_tokens']
           end
           params do
-            requires :impersonation_token_id, type: Integer, desc: 'The ID of the impersonation token'
+            requires :impersonation_token_id, type: Integer, desc: 'ID of the impersonation token.'
           end
-          route_setting :authorization, permissions: :read_impersonation_token, boundary_type: :instance
+          route_setting :authorization, permissions: :read_impersonation_token, boundary_type: :instance,
+            assignable_when: [:admin]
           get ':impersonation_token_id', feature_category: :system_access do
-            present find_impersonation_token, with: Entities::ImpersonationToken
+            impersonation_token = find_impersonation_token
+
+            present impersonation_token, with: Entities::ImpersonationToken,
+              **granular_scopes_options_for([impersonation_token])
           end
 
           desc 'Revoke an impersonation token' do
@@ -1276,9 +1349,10 @@ module API
             tags ['access_tokens']
           end
           params do
-            requires :impersonation_token_id, type: Integer, desc: 'The ID of the impersonation token'
+            requires :impersonation_token_id, type: Integer, desc: 'ID of the impersonation token.'
           end
-          route_setting :authorization, permissions: :revoke_impersonation_token, boundary_type: :instance
+          route_setting :authorization, permissions: :revoke_impersonation_token, boundary_type: :instance,
+            assignable_when: [:admin]
           delete ':impersonation_token_id', feature_category: :system_access do
             token = find_impersonation_token
 
@@ -1298,26 +1372,50 @@ module API
           before { authenticated_as_admin! }
 
           desc 'Create a personal access token for a user' do
-            detail 'Creates a personal access token for a user. Token values are included with the response, but ' \
-              'cannot be retrieved later. Administrators only.'
+            detail 'Creates a personal access token for a user. To create a fine-grained personal access token, ' \
+              'use `granular_scopes` instead of `scopes`. The scopes in `granular_scopes` apply to the user the ' \
+              'token is for. With `selected_memberships`, that user must have access to each group and project ' \
+              'listed. Token values are included with the response, but cannot be retrieved later. ' \
+              'Administrators only. The `last_used_ips` attribute was ' \
+              '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4. The ' \
+              '`granular_scopes` attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/630541) in ' \
+              'GitLab 19.6.'
             success Entities::PersonalAccessTokenWithToken
             tags ['access_tokens']
           end
           params do
             use :create_personal_access_token_params
-            requires :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, values: ::Gitlab::Auth.all_available_scopes.map(&:to_s),
-              desc: 'The array of scopes of the personal access token'
+            optional :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, values: ::Gitlab::Auth.all_available_scopes.map(&:to_s),
+              desc: 'Array of approved scopes. For a list of possible values, see [access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/).'
+            use :granular_scope_params
+            exactly_one_of :scopes, :granular_scopes
           end
-          route_setting :authorization, permissions: :create_personal_access_token, boundary_type: :instance
+          route_setting :authorization, permissions: :create_personal_access_token, boundary_type: :instance,
+            assignable_when: [:admin]
           post feature_category: :system_access do
-            response = ::PersonalAccessTokens::CreateService.new(
-              current_user: current_user, target_user: target_user, organization_id: Current.organization.id, params: declared_params(include_missing: false).merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
-            ).execute
+            user = target_user
+
+            response =
+              if params[:granular_scopes]
+                all_params = declared_params(include_missing: false)
+                granular_scopes = build_granular_scopes(user, all_params[:granular_scopes])
+                token_params = all_params.except(:granular_scopes)
+                  .merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
+
+                create_granular_token(current_user, granular_scopes, token_params, target_user: user)
+              else
+                ::PersonalAccessTokens::CreateService.new(
+                  current_user: current_user, target_user: user, organization_id: Current.organization.id, params: declared_params(include_missing: false).merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
+                ).execute
+              end
 
             if response.success?
-              present response.payload[:personal_access_token], with: Entities::PersonalAccessTokenWithToken
+              personal_access_token = response.payload[:personal_access_token]
+
+              present personal_access_token, with: Entities::PersonalAccessTokenWithToken,
+                **granular_scopes_options_for([personal_access_token])
             else
-              render_api_error!(response.message, response.http_status || :unprocessable_entity)
+              render_api_error!(response.message, response.http_status || response.reason || :unprocessable_entity)
             end
           end
         end
@@ -1327,10 +1425,10 @@ module API
     resource :user do
       before do
         authenticate!
-        set_current_organization
       end
 
       helpers ::API::Helpers::PersonalAccessTokensHelpers
+      helpers ::API::Helpers::Authz::GranularScopesHelpers
 
       # Enabling /user endpoint for the v3 version to allow oauth
       # authentication through this endpoint.
@@ -1357,7 +1455,7 @@ module API
 
       helpers do
         def set_user_status(include_missing_params:)
-          forbidden! unless can?(current_user, :update_user_status, current_user)
+          forbidden! unless Ability.allowed?(current_user, :update_user_status, current_user)
 
           if ::Users::SetStatusService.new(current_user, declared_params(include_missing: include_missing_params)).execute
             present current_user.status, with: Entities::UserStatus
@@ -1367,10 +1465,10 @@ module API
         end
 
         params :set_user_status_params do
-          optional :emoji, type: String, desc: "The emoji to set on the status"
-          optional :message, type: String, desc: "The status message to set"
-          optional :availability, type: String, desc: "The availability of user to set"
-          optional :clear_status_after, type: String, desc: "Automatically clear emoji, message and availability fields after a certain time", values: UserStatus::CLEAR_STATUS_QUICK_OPTIONS.keys
+          optional :emoji, type: String, desc: 'Name of the emoji to use as a status. If omitted, `speech_balloon` is used. Must be one of the names in the [Gemojione index](https://github.com/bonusly/gemojione/blob/master/config/index.json).'
+          optional :message, type: String, desc: 'Message to set as a status. Can contain emoji codes. Maximum of 100 characters.'
+          optional :availability, type: String, desc: 'Availability of the user. Possible values are `busy` and `not_set`.'
+          optional :clear_status_after, type: String, desc: 'Time after which the status is cleared automatically.', values: UserStatus::CLEAR_STATUS_QUICK_OPTIONS.keys
         end
       end
 
@@ -1396,7 +1494,7 @@ module API
         tags ['keys']
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the SSH key'
+        requires :key_id, type: Integer, desc: 'ID of the SSH key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_user_ssh_key, boundary_type: :user
@@ -1409,16 +1507,17 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Add an SSH key' do
-        detail 'Adds an SSH key for the currently authenticated user.'
+        detail 'Adds an SSH key for the currently authenticated user. If the key or its fingerprint is already in ' \
+          'use, returns a validation error with the message `has already been taken`.'
         success Entities::SSHKey
         tags ['keys']
       end
       params do
-        requires :key, type: String, desc: 'The new SSH key'
-        requires :title, type: String, desc: 'The title of the new SSH key'
-        optional :expires_at, type: DateTime, desc: 'The expiration date of the SSH key in ISO 8601 format (YYYY-MM-DDTHH:MM:SSZ)'
+        requires :key, type: String, desc: 'Public key value of the SSH key.'
+        requires :title, type: String, desc: 'Title of the SSH key.'
+        optional :expires_at, type: DateTime, desc: 'Date when the SSH key expires.'
         optional :usage_type, type: String, values: Key.usage_types.keys, default: 'auth_and_signing',
-          desc: 'Scope of usage for the SSH key'
+          desc: 'Usage scope for the key.'
       end
       route_setting :authorization, permissions: :create_user_ssh_key, boundary_type: :user
       post "keys", feature_category: :system_access do
@@ -1433,11 +1532,11 @@ module API
 
       desc 'Delete an SSH key' do
         detail 'Deletes a specified SSH key from the currently authenticated user.'
-        success Entities::SSHKey
+        success code: 204, message: 'SSH key was deleted'
         tags ['keys']
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the SSH key'
+        requires :key_id, type: Integer, desc: 'ID of the SSH key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :delete_user_ssh_key, boundary_type: :user
@@ -1472,7 +1571,7 @@ module API
         tags ['keys']
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the GPG key'
+        requires :key_id, type: Integer, desc: 'ID of the GPG key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_user_gpg_key, boundary_type: :user
@@ -1490,7 +1589,7 @@ module API
         tags ['keys']
       end
       params do
-        requires :key, type: String, desc: 'The new GPG key'
+        requires :key, type: String, desc: 'Public key value of the GPG key.'
       end
       route_setting :authorization, permissions: :create_user_gpg_key, boundary_type: :user
       post 'gpg_keys', feature_category: :system_access do
@@ -1509,7 +1608,7 @@ module API
         tags ['keys']
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the GPG key'
+        requires :key_id, type: Integer, desc: 'ID of the GPG key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :revoke_user_gpg_key, boundary_type: :user
@@ -1519,6 +1618,8 @@ module API
 
         key.revoke
         status :accepted
+        # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+        body 202
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
@@ -1528,7 +1629,7 @@ module API
         tags ['keys']
       end
       params do
-        requires :key_id, type: Integer, desc: 'The ID of the SSH key'
+        requires :key_id, type: Integer, desc: 'ID of the GPG key.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :delete_user_gpg_key, boundary_type: :user
@@ -1564,20 +1665,21 @@ module API
         tags ['users']
       end
       params do
-        requires :user_id, type: String, desc: 'The ID or username of the user'
-        requires :credit_card_validated_at, type: DateTime, desc: 'The time when the user\'s credit card was validated'
-        requires :credit_card_expiration_month, type: Integer, desc: 'The month the credit card expires'
-        requires :credit_card_expiration_year, type: Integer, desc: 'The year the credit card expires'
-        requires :credit_card_holder_name, type: String, desc: 'The credit card holder name'
-        requires :credit_card_mask_number, type: String, desc: 'The last 4 digits of credit card number'
-        requires :credit_card_type, type: String, desc: 'The credit card network name'
+        requires :user_id, type: String, desc: 'ID or username of the user.'
+        requires :credit_card_validated_at, type: DateTime, desc: "Time when the user's credit card was validated."
+        requires :credit_card_expiration_month, type: Integer, desc: 'Month the credit card expires.'
+        requires :credit_card_expiration_year, type: Integer, desc: 'Year the credit card expires.'
+        requires :credit_card_holder_name, type: String, desc: 'Name of the credit card holder.'
+        requires :credit_card_mask_number, type: String, desc: 'Last 4 digits of the credit card number.'
+        requires :credit_card_type, type: String, desc: 'Name of the credit card network.'
 
-        optional :zuora_payment_method_xid, type: String, desc: 'The Zuora payment method ID'
-        optional :stripe_setup_intent_xid, type: String, desc: 'The Stripe setup intent ID'
-        optional :stripe_payment_method_xid, type: String, desc: 'The Stripe payment method ID'
-        optional :stripe_card_fingerprint, type: String, desc: 'The Stripe credit card fingerprint'
+        optional :zuora_payment_method_xid, type: String, desc: 'ID of the Zuora payment method.'
+        optional :stripe_setup_intent_xid, type: String, desc: 'ID of the Stripe setup intent.'
+        optional :stripe_payment_method_xid, type: String, desc: 'ID of the Stripe payment method.'
+        optional :stripe_card_fingerprint, type: String, desc: 'Stripe credit card fingerprint.'
       end
-      route_setting :authorization, permissions: :update_credit_card_validation, boundary_type: :instance
+      route_setting :authorization, permissions: :update_credit_card_validation, boundary_type: :instance,
+        assignable_when: [:admin]
       put ":user_id/credit_card_validation", urgency: :low, feature_category: :subscription_management do
         authenticated_as_admin!
 
@@ -1598,8 +1700,8 @@ module API
       end
 
       desc 'Create a Support PIN' do
-        detail 'Creates a Support PIN. The PIN expires seven days after creation. GitLab Support may ask for this ' \
-          'PIN to validate your identity.'
+        detail 'Creates a Support PIN for your user account. The PIN expires seven days after creation. GitLab ' \
+          'Support may ask for this PIN to validate your identity. This feature was introduced in GitLab 17.8.'
         success Entities::UserSupportPin
         tags ['users']
       end
@@ -1618,7 +1720,7 @@ module API
 
       desc 'Retrieve Support PIN' do
         detail 'Retrieves a Support PIN for the currently authenticated user. GitLab Support may ask for this PIN ' \
-          'to validate your identity.'
+          'to validate your identity. This feature was introduced in GitLab 17.8.'
         success Entities::UserSupportPin
         failure [[401, 'Unauthorized'], [403, 'Forbidden'], [404, 'Not Found']]
         tags ['users']
@@ -1641,15 +1743,35 @@ module API
 
       desc 'Update your user preferences' do
         success Entities::UserPreferences
-        detail 'Updates your user preferences.'
+        detail 'Updates your user preferences. At least one attribute is required.'
         tags ['users']
       end
       params do
-        optional :view_diffs_file_by_file, type: Boolean, desc: 'Flag indicating the user sees only one file diff per page'
-        optional :show_whitespace_in_diffs, type: Boolean, desc: 'Flag indicating the user sees whitespace changes in diffs'
-        optional :pass_user_identities_to_ci_jwt, type: Boolean, desc: 'Flag indicating the user passes their external identities to a CI job as part of a JSON web token.'
-        optional :policy_advanced_editor, type: Boolean, desc: 'Flag indicating that advanced editor is enabled.'
-        at_least_one_of :view_diffs_file_by_file, :show_whitespace_in_diffs, :pass_user_identities_to_ci_jwt, :policy_advanced_editor
+        optional :view_diffs_file_by_file, type: Boolean, desc: 'If `true`, the user sees only one file diff per page.'
+        optional :show_whitespace_in_diffs, type: Boolean, desc: 'If `true`, the user sees whitespace changes in diffs.'
+        optional :pass_user_identities_to_ci_jwt, type: Boolean, desc: "If `true`, passes the user's external identities to CI jobs as part of a JSON web token. This attribute does not contain enough information to identify or authorize the user in an external system. It is internal to GitLab and must not be passed to third-party services. For more information, see [Token Payload](https://docs.gitlab.com/ci/secrets/id_token_authentication/#token-payload)."
+        optional :policy_advanced_editor, type: Boolean, desc: 'If `true`, enables the advanced policy editor.'
+        optional :emoji_skin_tone, type: String, values: UserPreference.emoji_skin_tones.keys,
+          desc: 'Default skin tone for emoji that have skin tone variants. One of `default`, `light`, `medium_light`, `medium`, `medium_dark`, or `dark`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633107) in GitLab 19.6.'
+        optional :mobile_push_working_hours_enabled, type: Boolean,
+          desc: 'If `true`, mobile push notifications are sent only during the working hours below. ' \
+            'To-dos created outside them are summarized in one notification when the working hours begin. ' \
+            'Setting this to `true` requires a start time, an end time that differs from it, a time zone, ' \
+            'and at least one working day. Send them in the same request or set them first.'
+        optional :mobile_push_working_hours_start, type: Integer, values: 0..1439,
+          desc: 'Start of the working hours as minutes after midnight, for example `540` for 09:00.'
+        optional :mobile_push_working_hours_end, type: Integer, values: 0..1439,
+          desc: 'End of the working hours as minutes after midnight. A value before the start means the window ' \
+            'crosses midnight.'
+        optional :mobile_push_working_days, type: Array[String], values: ::Gitlab::MobilePush::WorkingHours::DAYS,
+          desc: 'Weekdays with working hours, for example `["monday", "tuesday"]`. Defaults to Monday through Friday. ' \
+            'The array you send replaces the whole set.'
+        optional :mobile_push_working_hours_time_zone, type: String, limit: 64,
+          desc: 'IANA time zone the working hours are defined in, for example `Europe/Berlin`.'
+        at_least_one_of :view_diffs_file_by_file, :show_whitespace_in_diffs, :pass_user_identities_to_ci_jwt,
+          :policy_advanced_editor, :emoji_skin_tone, :mobile_push_working_hours_enabled,
+          :mobile_push_working_hours_start, :mobile_push_working_hours_end, :mobile_push_working_days,
+          :mobile_push_working_hours_time_zone
       end
       route_setting :authorization, permissions: :update_user_preference, boundary_type: :user
       put "preferences", feature_category: :user_profile, urgency: :high do
@@ -1665,7 +1787,8 @@ module API
         if service.success?
           present preferences, with: Entities::UserPreferences
         else
-          bad_request!
+          # Surface the validation message so a client can show what was wrong.
+          bad_request!(preferences.errors.full_messages.to_sentence.presence)
         end
       end
 
@@ -1686,7 +1809,7 @@ module API
         tags ['users']
       end
       params do
-        requires :email_id, type: Integer, desc: 'The ID of the email'
+        requires :email_id, type: Integer, desc: 'ID of the email.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_user_email, boundary_type: :user
@@ -1699,12 +1822,13 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Add an email address' do
-        detail 'Adds an email address for the currently authenticated user.'
+        detail 'Adds an email address for the currently authenticated user. If the email address is already in use, ' \
+          'returns a validation error with the message `has already been taken`.'
         success Entities::Email
         tags ['users']
       end
       params do
-        requires :email, type: String, desc: 'The new email'
+        requires :email, type: String, desc: 'Email address to add to the account.'
       end
       route_setting :authorization, permissions: :create_user_email, boundary_type: :user
       post "emails", feature_category: :user_profile do
@@ -1724,7 +1848,7 @@ module API
         tags ['users']
       end
       params do
-        requires :email_id, type: Integer, desc: 'The ID of the email'
+        requires :email_id, type: Integer, desc: 'ID of the email.'
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :delete_user_email, boundary_type: :user
@@ -1739,7 +1863,9 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'List all activity for a user' do
-        detail 'Lists all activity for a specified user.'
+        detail 'Lists the last activity date of users, sorted from oldest to newest. By default, lists users ' \
+          'active in the last six months. Use `from` to change the start date. Only users with public profiles are ' \
+          'listed, unless you are an administrator or auditor.'
         success Entities::UserActivity
         is_array true
         tags ['users']
@@ -1749,7 +1875,7 @@ module API
           :from,
           type: DateTime,
           default: 6.months.ago,
-          desc: 'Date string in the format YEAR-MONTH-DAY',
+          desc: 'Date string in the format `YEAR-MM-DD`, for example `2016-03-11`. Default is six months ago.',
           documentation: {
             default: 'As default, the current time - 6 month will be calculated',
             example: '2024-08-14T17:26:19.883Z'
@@ -1787,7 +1913,8 @@ module API
       desc 'Update a user status' do
         success Entities::UserStatus
         detail 'Sets the status of the currently authenticated user. Any parameters that are not passed are ' \
-          'ignored. This operation is similar but distinct from the Set a user status operation.'
+          'ignored. To clear a field, pass `null` explicitly. This operation is similar but distinct from the Set ' \
+          'a user status operation.'
         tags ['users']
       end
       params do
@@ -1817,8 +1944,9 @@ module API
 
       desc 'Upload an avatar' do
         success Entities::Avatar
-        detail 'Uploads an avatar for the currently authenticated user. This feature was ' \
-          'introduced in GitLab 17.0.'
+        detail 'Uploads an avatar for the currently authenticated user. The file must be 200 KB or smaller. The ' \
+          'ideal image size is 192 x 192 pixels. Supported file types are `.avif`, `.bmp`, `.gif`, `.ico`, `.jpeg`, ' \
+          '`.jpg`, `.png`, `.tiff`, and `.webp`. This feature was introduced in GitLab 17.0.'
         tags ['avatars']
       end
       params do
@@ -1841,9 +1969,16 @@ module API
 
       resource :personal_access_tokens do
         desc 'Create a personal access token' do
-          detail 'Creates a personal access token for the currently authenticated user. For security purposes, ' \
-            'the token is limited to the `k8s_proxy` and `self_rotate` scope. Token values are included with the ' \
-            'response, but cannot be retrieved later. This feature was introduced in GitLab 16.5.'
+          detail 'Creates a personal access token for the currently authenticated user. To create a fine-grained ' \
+            'personal access token, use `granular_scopes` instead of `scopes`. For security purposes, a token ' \
+            'created with `scopes` is limited to the `k8s_proxy` and `self_rotate` scope. With ' \
+            '`selected_memberships`, you must have access to each group and project listed. Token values are ' \
+            'included with the response, but cannot be retrieved later. The `granular_scopes` parameter was ' \
+            '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243428) in GitLab 19.2. The ' \
+            '`last_used_ips` attribute was ' \
+            '[introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4. The ' \
+            '`granular_scopes` attribute in the response was ' \
+            '[introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632314) in GitLab 19.5.'
           success Entities::PersonalAccessTokenWithToken
           tags ['access_tokens']
         end
@@ -1855,21 +1990,22 @@ module API
           # and in https://gitlab.com/gitlab-org/gitlab/-/issues/425171
           # and in https://gitlab.com/gitlab-org/gitlab/-/issues/555546
           optional :scopes, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, values: [::Gitlab::Auth::K8S_PROXY_SCOPE, ::Gitlab::Auth::SELF_ROTATE_SCOPE].map(&:to_s),
-            desc: 'The array of scopes of the personal access token'
+            desc: 'Array of approved scopes. For a list of possible values, see [access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/).'
           exactly_one_of :scopes, :granular_scopes
         end
         route_setting :authorization, permissions: :create_personal_access_token, boundary_type: :user
         post feature_category: :system_access do
           response =
             if params[:granular_scopes]
-              not_found! if Feature.disabled?(:granular_personal_access_tokens, current_user)
-
               all_params = declared_params(include_missing: false)
               granular_scopes = build_granular_scopes(current_user, all_params[:granular_scopes])
               token_params = all_params.except(:granular_scopes)
                 .merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
 
-              create_granular_token(current_user, granular_scopes, token_params)
+              create_granular_token(
+                current_user, granular_scopes, token_params,
+                organization: granular_token_organization(granular_scopes)
+              )
             else
               ::PersonalAccessTokens::CreateService.new(
                 current_user: current_user, target_user: current_user, params: declared_params(include_missing: false).merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API), organization_id: Current.organization.id
@@ -1877,7 +2013,10 @@ module API
             end
 
           if response.success?
-            present response.payload[:personal_access_token], with: Entities::PersonalAccessTokenWithToken
+            personal_access_token = response.payload[:personal_access_token]
+
+            present personal_access_token, with: Entities::PersonalAccessTokenWithToken,
+              **granular_scopes_options_for([personal_access_token])
           else
             render_api_error!(response.message, response.reason || :unprocessable_entity)
           end

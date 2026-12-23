@@ -3,9 +3,20 @@
 module Search
   module Elastic
     class Relation
-      # Elasticsearch uses these sentinel values to represent null/missing fields in sort operations
-      ELASTICSEARCH_LONG_MAX_VALUE = 9223372036854775807  # Used for ASC sort
-      ELASTICSEARCH_LONG_MIN_VALUE = -9223372036854775808 # Used for DESC sort
+      # Elasticsearch substitutes a sentinel for a missing value when sorting, chosen by the field's
+      # numeric comparator rather than its declared range. Elasticsearch 8.19 and 9.1 moved byte,
+      # short and integer onto the int comparator, so both widths have to be recognised.
+      ELASTICSEARCH_LONG_MAX_VALUE = 9223372036854775807
+      ELASTICSEARCH_LONG_MIN_VALUE = -9223372036854775808
+      ELASTICSEARCH_INT_MAX_VALUE = 2147483647
+      ELASTICSEARCH_INT_MIN_VALUE = -2147483648
+
+      MISSING_SORT_VALUES = [
+        ELASTICSEARCH_LONG_MAX_VALUE,
+        ELASTICSEARCH_LONG_MIN_VALUE,
+        ELASTICSEARCH_INT_MAX_VALUE,
+        ELASTICSEARCH_INT_MIN_VALUE
+      ].freeze
 
       def initialize(klass, query, options)
         @klass = klass
@@ -39,20 +50,12 @@ module Search
       end
 
       def cursor_for(record)
-        hit = hit_for(record)
-        sort_values = hit['sort']
+        # Pagination sorts by [sort property, tie breaker] and branches on a nil sort value to build
+        # its missing-value filter. The tie breaker is a non-null long id that legitimately reaches
+        # these magnitudes, so converting it would strand the cursor rather than repair it.
+        sort_value, tie_breaker_value = hit_for(record)['sort']
 
-        # Elasticsearch uses sentinel values for null fields in sorting:
-        # - ASC order: LONG_MAX_VALUE - nulls sort last
-        # - DESC order: LONG_MIN_VALUE - nulls still sort last
-        # Convert these back to nil so pagination can handle them correctly.
-        sort_values.map do |v|
-          if v == ELASTICSEARCH_LONG_MAX_VALUE || v == ELASTICSEARCH_LONG_MIN_VALUE
-            nil
-          else
-            v
-          end
-        end
+        [MISSING_SORT_VALUES.include?(sort_value) ? nil : sort_value, tie_breaker_value]
       end
 
       def preload(*preloads)
@@ -90,12 +93,15 @@ module Search
         @paginator ||= Pagination.new(query, primary_key)
       end
 
+      # Must be included in the query's `source_fields`, since both #records and #hit_for read it
+      # from `_source`. The document `_id` is unusable here: it is the indexed reference's
+      # identifier, which for sbom_occurrence_refs is the ref id rather than the occurrence id.
       def primary_key
         @primary_key ||= options[:primary_key] || :id
       end
 
       def hit_for(record)
-        @response_mapper.results.find { |result| result['_id'].to_i == record.id }
+        response_mapper.results.find { |result| result.dig('_source', primary_key).to_i == record.id }
       end
     end
   end

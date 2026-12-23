@@ -33,6 +33,7 @@ module Security
         @skip_ci_strategy = policy[:skip_ci].presence || DEFAULT_SKIP_CI_STRATEGY
         @no_pipeline_strategy = policy[:no_pipeline].presence || DEFAULT_NO_PIPELINE_STRATEGY
         @variables_override_strategy = policy[:variables_override]&.deep_symbolize_keys
+        @enforce_on_child_pipelines = policy[:enforce_on_child_pipelines] == true
         # Don't delegate to policy_config to ensure it doesn't change while building the pipeline
         @policy_sha = policy_config.configuration_sha
       end
@@ -64,6 +65,12 @@ module Security
 
       def no_pipeline_allowed?(user_id)
         no_pipeline_allowed_for_strategy?(no_pipeline_strategy, user_id)
+      end
+
+      # The experiment fallback keeps existing configurations working and will be removed in
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/632456.
+      def enforce_on_child_pipelines?
+        @enforce_on_child_pipelines || experiment_enabled?(:enforce_pipeline_policy_on_child_pipelines)
       end
 
       private

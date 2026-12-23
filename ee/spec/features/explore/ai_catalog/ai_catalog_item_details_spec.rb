@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog Item Details', :js, :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog Item Details', :js, :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:user) { create(:user) }
@@ -13,7 +13,9 @@ RSpec.describe 'AI Catalog Item Details', :js, :with_current_organization, featu
     sign_in(user)
   end
 
-  (Ai::Catalog::Item.item_types.keys - ['foundational_agent']).each do |item_type_name|
+  # Skills (https://gitlab.com/groups/gitlab-org/-/work_items/22961) and factories
+  # (https://gitlab.com/gitlab-org/gitlab/-/issues/641248) have no detail page yet.
+  (Ai::Catalog::Item.item_types.keys - %w[foundational_agent skill software_factory]).each do |item_type_name|
     describe "#{item_type_name.humanize} detail page" do
       let_it_be(:item) do
         create(:"ai_catalog_#{item_type_name}", :public, project: project, name: "Test #{item_type_name.humanize}")
@@ -24,7 +26,7 @@ RSpec.describe 'AI Catalog Item Details', :js, :with_current_organization, featu
 
         visit url
 
-        expect(page).to have_content("Test #{item_type_name.humanize}")
+        expect(page).to have_text("Test #{item_type_name.humanize}")
       end
     end
   end

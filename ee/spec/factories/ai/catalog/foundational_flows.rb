@@ -29,10 +29,6 @@ FactoryBot.define do
       foundational_flow_reference { 'developer/v1' }
     end
 
-    trait :convert_to_gl_ci do
-      foundational_flow_reference { 'convert_to_gl_ci/v1' }
-    end
-
     trait :recommend_reviewers do
       foundational_flow_reference { 'recommend_reviewers/v1' }
     end
@@ -42,7 +38,7 @@ FactoryBot.define do
     end
 
     trait :resolve_dependency_bump do
-      foundational_flow_reference { 'resolve_dependency_bump/experimental' }
+      foundational_flow_reference { 'resolve_dependency_bump/v1' }
     end
 
     trait :security_review do

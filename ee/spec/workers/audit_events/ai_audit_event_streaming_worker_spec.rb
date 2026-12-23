@@ -168,6 +168,73 @@ RSpec.describe AuditEvents::AiAuditEventStreamingWorker, feature_category: :audi
       end
     end
 
+    context 'with internal event tracking', :clean_gitlab_redis_shared_state do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: root_group) }
+      let_it_be(:project_in_subgroup) { create(:project, group: subgroup) }
+      let_it_be(:ai_audit_event) { create(:audit_events_ai_audit_event, target_project: project_in_subgroup) }
+
+      let(:streamer_double) do
+        instance_double(::AuditEvents::ExternalDestinationStreamer, stream_to_destinations: nil, streamable?: true)
+      end
+
+      before do
+        allow(::AuditEvents::ExternalDestinationStreamer).to receive(:new).and_return(streamer_double)
+      end
+
+      it 'fires the streaming event with the project and its top-level group and counts the group' do
+        expect { perform }
+          .to trigger_internal_events('stream_ai_audit_event_to_external_destination')
+          .with(project: project_in_subgroup, namespace: root_group)
+          .and increment_usage_metrics(
+            'redis_hll_counters.count_distinct_namespace_id_from_stream_ai_audit_event_to_external_destination_weekly',
+            'redis_hll_counters.count_distinct_namespace_id_from_stream_ai_audit_event_to_external_destination_monthly'
+          ).by(1)
+      end
+
+      context 'when the project belongs to a personal namespace' do
+        let_it_be(:ai_audit_event) { create(:audit_events_ai_audit_event, target_project: project) }
+
+        it 'does not fire the streaming event without a top-level group' do
+          expect { perform }.not_to trigger_internal_events('stream_ai_audit_event_to_external_destination')
+        end
+      end
+
+      context 'when no destination is streamable' do
+        before do
+          allow(streamer_double).to receive(:streamable?).and_return(false)
+        end
+
+        it 'does not fire the streaming event' do
+          expect { perform }.not_to trigger_internal_events('stream_ai_audit_event_to_external_destination')
+        end
+      end
+
+      context 'when streaming raises an error' do
+        before do
+          allow(streamer_double).to receive(:stream_to_destinations).and_raise(StandardError, 'boom')
+        end
+
+        it 'does not fire the streaming event' do
+          expect do
+            expect { perform }.to raise_error(StandardError, 'boom')
+          end.not_to trigger_internal_events('stream_ai_audit_event_to_external_destination')
+        end
+      end
+
+      context 'when the audit event belongs to a group' do
+        let_it_be(:ai_audit_event) do
+          create(:audit_events_ai_audit_event, project_id: nil, namespace_id: subgroup.id)
+        end
+
+        it 'fires the streaming event with the top-level group as namespace and no project' do
+          expect { perform }
+            .to trigger_internal_events('stream_ai_audit_event_to_external_destination')
+            .with(project: nil, namespace: root_group)
+        end
+      end
+    end
+
     context 'with circuit breaker integration' do
       let_it_be(:group) { create(:group) }
       let_it_be(:project_in_group) { create(:project, group: group) }
@@ -186,13 +253,19 @@ RSpec.describe AuditEvents::AiAuditEventStreamingWorker, feature_category: :audi
       context 'when the destination circuit breaker is open' do
         before do
           allow(AuditEvents::Streaming::CircuitBreaker)
-            .to receive(:reject_open).with([destination]).and_return([])
+            .to receive(:reject_open).with([destination], delivery_mode: :per_event, event_count: 1).and_return([])
         end
 
         it 'does not instantiate the HTTP stream destination' do
           expect(AuditEvents::Streaming::Destinations::HttpStreamDestination).not_to receive(:new)
 
           perform
+        end
+
+        it 'fires the streaming event even though no destination receives the event (attempt semantics)' do
+          expect { perform }
+            .to trigger_internal_events('stream_ai_audit_event_to_external_destination')
+            .with(project: project_in_group, namespace: group)
         end
       end
 
@@ -213,6 +286,12 @@ RSpec.describe AuditEvents::AiAuditEventStreamingWorker, feature_category: :audi
           expect(AuditEvents::Streaming::CircuitBreaker).to receive(:record_failure).with(destination)
 
           perform
+        end
+
+        it 'fires the streaming event even though delivery failed (attempt semantics)' do
+          expect { perform }
+            .to trigger_internal_events('stream_ai_audit_event_to_external_destination')
+            .with(project: project_in_group, namespace: group)
         end
       end
     end

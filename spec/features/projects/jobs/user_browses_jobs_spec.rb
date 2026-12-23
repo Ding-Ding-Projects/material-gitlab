@@ -10,13 +10,15 @@ end
 
 RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
   describe 'Jobs', :js do
-    let(:project) { create(:project, :repository) }
-    let(:user) { create(:user) }
+    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be(:user) { create(:user) }
 
-    before do
+    before_all do
       project.add_maintainer(user)
       project.enable_ci
+    end
 
+    before do
       sign_in(user)
     end
 
@@ -53,11 +55,11 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
     end
 
     describe 'Job actions' do
-      let!(:pipeline) { create(:ci_empty_pipeline, project: project, sha: project.commit.id, ref: 'master') }
+      let!(:pipeline) { create(:ci_pipeline, project: project, sha: project.commit.id, ref: 'master') }
 
       context 'when a job can be canceled' do
         let!(:job) do
-          create(:ci_build, pipeline: pipeline, stage: 'test')
+          create(:ci_build, pipeline: pipeline)
         end
 
         before do
@@ -74,8 +76,8 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
 
             wait_for_requests
 
-            expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Canceling')
-            expect(page).not_to have_selector('[data-testid="jobs-table-error-alert"]')
+            expect(page).to have_css('[data-testid="ci-icon"]', text: 'Canceling')
+            expect(page).to have_no_css('[data-testid="jobs-table-error-alert"]')
           end
         end
 
@@ -85,15 +87,15 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
 
             wait_for_requests
 
-            expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Canceled')
-            expect(page).not_to have_selector('[data-testid="jobs-table-error-alert"]')
+            expect(page).to have_css('[data-testid="ci-icon"]', text: 'Canceled')
+            expect(page).to have_no_css('[data-testid="jobs-table-error-alert"]')
           end
         end
       end
 
       context 'when a job can be retried' do
         let!(:job) do
-          create(:ci_build, pipeline: pipeline, stage: 'test')
+          create(:ci_build, pipeline: pipeline)
         end
 
         before do
@@ -107,7 +109,7 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
 
           wait_for_requests
 
-          expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Pending')
+          expect(page).to have_css('[data-testid="ci-icon"]', text: 'Pending')
         end
       end
 
@@ -147,7 +149,7 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
 
           wait_for_requests
 
-          expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Pending')
+          expect(page).to have_css('[data-testid="ci-icon"]', text: 'Pending')
         end
 
         it 'unschedules a job successfully' do
@@ -155,13 +157,13 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
 
           wait_for_requests
 
-          expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Manual')
+          expect(page).to have_css('[data-testid="ci-icon"]', text: 'Manual')
         end
       end
 
       context 'with downloadable artifacts' do
         let!(:with_artifacts) do
-          build = create(:ci_build, :success, pipeline: pipeline, name: 'rspec tests', stage: 'test')
+          build = create(:ci_build, :success, pipeline: pipeline, name: 'rspec tests')
 
           create(:ci_job_artifact, :archive, job: build)
         end
@@ -171,13 +173,13 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
         end
 
         it 'shows the download artifacts button' do
-          expect(page).to have_selector('[data-testid="download-artifacts"]')
+          expect(page).to have_css('[data-testid="download-artifacts"]')
         end
       end
 
       context 'with artifacts expired' do
         let!(:with_artifacts_expired) do
-          create(:ci_build, :expired, :success, pipeline: pipeline, name: 'rspec', stage: 'test')
+          create(:ci_build, :expired, :success, pipeline: pipeline, name: 'rspec')
         end
 
         before do
@@ -185,17 +187,17 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
         end
 
         it 'does not show the download artifacts button' do
-          expect(page).not_to have_selector('[data-testid="download-artifacts"]')
+          expect(page).to have_no_css('[data-testid="download-artifacts"]')
         end
       end
     end
 
     describe 'Jobs table' do
-      let!(:pipeline) { create(:ci_empty_pipeline, project: project, sha: project.commit.id, ref: 'master') }
+      let!(:pipeline) { create(:ci_pipeline, project: project, sha: project.commit.id, ref: 'master') }
 
       context 'column links' do
         let!(:job) do
-          create(:ci_build, pipeline: pipeline, stage: 'test')
+          create(:ci_build, pipeline: pipeline)
         end
 
         before do
@@ -250,6 +252,34 @@ RSpec.describe 'User browses jobs', feature_category: :continuous_integration do
           expect(page).to have_content 'Sign in or sign up before continuing'
           expect(page).to have_current_path("/users/sign_in")
         end
+      end
+    end
+
+    describe 'real-time updates' do
+      include Spec::Support::Helpers::GraphqlSubscriptionHelpers
+
+      let!(:pipeline) { create(:ci_pipeline, project: project, sha: project.commit.id, ref: 'master') }
+      let!(:job) { create(:ci_build, :running, pipeline: pipeline, name: 'rspec') }
+
+      before do
+        wait_for_new_graphql_subscription('jobProcessed') { visit_jobs_page }
+      end
+
+      it 'updates the status of a listed job' do
+        expect(page).to have_css('[data-testid="ci-icon"]', text: 'Running')
+
+        job.success!
+        GraphqlTriggers.ci_job_processed(job)
+
+        expect(page).to have_css('[data-testid="ci-icon"]', text: 'Passed')
+      end
+
+      it 'adds a new job to the top of the list' do
+        new_job = create(:ci_build, :pending, pipeline: pipeline, name: 'new-job')
+        GraphqlTriggers.ci_job_processed(new_job)
+
+        expect(page).to have_css('tbody tr:first-child', text: 'new-job')
+        expect(page).to have_css('tbody tr', count: 2)
       end
     end
   end

@@ -25,7 +25,6 @@ module QA
       ) do # See https://gitlab.com/gitlab-org/gitlab/-/issues/423943
         Page::Project::Monitor::Incidents::Show.perform do |show|
           show.close_dap_panel_if_exists
-          show.expand_right_sidebar
 
           expect(show).to have_label(incident_label.title)
           expect(show).to have_severity('Medium - S3')

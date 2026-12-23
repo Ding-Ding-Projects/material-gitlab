@@ -38,8 +38,8 @@ RSpec.describe 'Projects > Settings > Webhook Settings', feature_category: :webh
         expect(page).to have_content('SSL Verification: enabled')
         expect(page).to have_content('Push events')
         expect(page).to have_content('Tag push events')
-        expect(page).to have_content('Issue events')
-        expect(page).to have_content('Confidential issue events')
+        expect(page).to have_content('Work item events')
+        expect(page).to have_content('Confidential work item events')
         expect(page).to have_content('Comment')
         expect(page).to have_content('Merge request events')
         expect(page).to have_content('Pipeline events')
@@ -81,8 +81,8 @@ RSpec.describe 'Projects > Settings > Webhook Settings', feature_category: :webh
         expect(page).to have_content('Enable SSL verification')
         expect(page).to have_current_path(edit_project_hook_path(project, hook), ignore_query: true)
         click_link 'Close'
-        expect(page).not_to have_content('Save changes')
-        expect(page).not_to have_current_path(edit_project_hook_path(project, hook), ignore_query: true)
+        expect(page).to have_no_content('Save changes')
+        expect(page).to have_no_current_path(edit_project_hook_path(project, hook), ignore_query: true)
       end
 
       it 'test existing webhook', :js do
@@ -149,7 +149,7 @@ RSpec.describe 'Projects > Settings > Webhook Settings', feature_category: :webh
       it 'does not show search settings on the hook log details' do
         visit project_hook_hook_log_path(project, hook, hook_log)
 
-        expect(page).not_to have_field(placeholder: 'Search settings', disabled: true)
+        expect(page).to have_no_field(placeholder: 'Search settings', disabled: true)
       end
     end
   end

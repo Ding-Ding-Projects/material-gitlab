@@ -2,6 +2,8 @@
 
 module Gitlab
   class SearchResults
+    include ::Search::ScopeHandlers::Delegation
+
     COUNT_LIMIT = 100
     COUNT_LIMIT_MESSAGE = "#{COUNT_LIMIT - 1}+".freeze
     DEFAULT_PAGE = 1
@@ -38,6 +40,10 @@ module Gitlab
     end
 
     def objects(scope, page: nil, per_page: DEFAULT_PER_PAGE, preload_method: nil)
+      if handler_for_scope(scope)
+        return delegate_to_handler(scope, :objects, page: page, per_page: per_page, preload_method: preload_method)
+      end
+
       should_preload = preload_method.present?
       collection = collection_for(scope)
       collection = collection.public_send(preload_method) if should_preload # rubocop:disable GitlabSecurity/PublicSend
@@ -46,6 +52,8 @@ module Gitlab
     end
 
     def formatted_count(scope)
+      return delegate_to_handler(scope, :formatted_count) if handler_for_scope(scope)
+
       case scope
       when 'projects'
         formatted_limited_count(limited_projects_count)
@@ -199,6 +207,12 @@ module Gitlab
         results.reorder('upvotes_count ASC')
       when :popularity_desc
         results.reorder('upvotes_count DESC')
+      when :title_asc
+        # Break ties with the ID column so LIMIT/OFFSET pages stay stable, as
+        # Issuable.sort_by_attribute does for the same two sorts.
+        results.order_title_asc.with_order_id_desc
+      when :title_desc
+        results.order_title_desc.with_order_id_desc
       else
         # :created_at_desc is default
         results.reorder('created_at DESC')
@@ -234,7 +248,7 @@ module Gitlab
     end
 
     def merge_requests
-      merge_requests = MergeRequestsFinder.new(current_user, issuable_params).execute
+      merge_requests = MergeRequestsFinder.new(current_user, merge_request_finder_params).execute
 
       unless default_project_filter
         project_ids = project_ids_relation
@@ -251,19 +265,13 @@ module Gitlab
       'projects'
     end
 
-    # Filter milestones by authorized projects.
-    # For performance reasons project_id is being plucked
-    # to be used on a smaller query.
     def filter_milestones_by_project(milestones)
       candidate_project_ids = project_ids_relation
 
       candidate_project_ids = candidate_project_ids.self_and_ancestors_non_archived unless filters[:include_archived]
 
-      project_ids = milestones.of_projects(candidate_project_ids).select(:project_id).distinct.pluck(:project_id) # rubocop: disable CodeReuse/ActiveRecord
-
-      return Milestone.none if project_ids.nil?
-
-      authorized_project_ids_relation = Project.id_in(project_ids).ids_with_issuables_available_for(current_user)
+      authorized_project_ids_relation = Project.id_in(candidate_project_ids)
+        .with_issues_or_mrs_available_for_user(current_user).select(:id)
 
       milestones.of_projects(authorized_project_ids_relation)
     end
@@ -286,6 +294,12 @@ module Gitlab
 
         params[:confidential] = filters[:confidential] if [true, false].include?(filters[:confidential])
       end
+    end
+
+    # Finder params for the merge request scope. Overridden in EE to forward the
+    # merge request filters the PostgreSQL path can apply cheaply.
+    def merge_request_finder_params
+      issuable_params
     end
 
     def current_user_authorized_group_ids

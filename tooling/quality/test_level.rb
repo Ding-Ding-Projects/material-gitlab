@@ -1,8 +1,18 @@
 # frozen_string_literal: true
 
+require_relative '../lib/tooling/domains'
+
 module Quality
   class TestLevel
     UnknownTestLevelError = Class.new(StandardError)
+
+    # The CE and EE prefixes also cover the same tree inside every
+    # domains/<name> root. Domains have no JH half, so jh/ gets no copy.
+    DOMAINS_PREFIX = Tooling::Domains::GLOB_PREFIX
+    DOMAIN_CODE_PREFIXES = ['', 'ee/'].freeze
+    # Used to split selected specs between the FOSS and EE jobs.
+    FOSS_SPEC_PATH = %r{\A#{Tooling::Domains::PATH_PREFIX}spec/}
+    EE_SPEC_PATH = %r{\A#{Tooling::Domains::PATH_PREFIX}ee/spec/}
 
     TEST_LEVEL_FOLDERS = {
       migration: %w[
@@ -15,7 +25,14 @@ module Quality
       frontend_fixture: %w[
         frontend/fixtures
       ],
-      unit: %w[
+      # Unit is split into unit_a and unit_b so each maps to a CI job group under the
+      # `parallel:` max of 50. unit_b holds the two heaviest folders (services, models).
+      # unit_a and unit_b must stay disjoint, otherwise a folder runs in both CI job groups.
+      unit_b: %w[
+        models
+        services
+      ],
+      unit_a: %w[
         active_context
         bin
         cells
@@ -42,7 +59,6 @@ module Quality
         keeps
         lib
         metrics_server
-        models
         policies
         presenters
         rack_servers
@@ -51,7 +67,6 @@ module Quality
         rubocop
         scripts
         serializers
-        services
         sidekiq
         sidekiq_cluster
         spam
@@ -76,7 +91,9 @@ module Quality
     attr_reader :prefixes
 
     def initialize(prefixes = nil)
-      @prefixes = Array(prefixes)
+      @prefixes = Array(prefixes).flat_map do |prefix|
+        DOMAIN_CODE_PREFIXES.include?(prefix) ? [prefix, "#{DOMAINS_PREFIX}#{prefix}"] : [prefix]
+      end
       @patterns = {}
       @regexps = {}
     end
@@ -101,6 +118,8 @@ module Quality
       # Detect frontend fixture before matching other unit tests
       when regexp(:frontend_fixture)
         :frontend_fixture
+      # unit_a/unit_b is a CI-only split for job sizing; detection returns the
+      # single :unit level so consumers of example metadata stay split-agnostic.
       when regexp(:unit)
         :unit
       when regexp(:integration)
@@ -123,7 +142,7 @@ module Quality
     def prefixes_for_regex
       return '' if prefixes.empty?
 
-      regex_prefix = prefixes.map { |prefix| Regexp.escape(prefix) }.join('|')
+      regex_prefix = prefixes.map { |prefix| Regexp.escape(prefix).gsub('\*', '[^/]+') }.join('|')
 
       "(#{regex_prefix})"
     end
@@ -137,12 +156,21 @@ module Quality
       end
     end
 
+    # :unit is a virtual level covering both unit_a and unit_b, kept so callers that
+    # want every unit spec (e.g. the `spec:unit` rake task) don't need to know about
+    # the CI-only split.
+    def folders_for(level)
+      return TEST_LEVEL_FOLDERS.fetch(level) unless level == :unit
+
+      TEST_LEVEL_FOLDERS.fetch(:unit_a) + TEST_LEVEL_FOLDERS.fetch(:unit_b)
+    end
+
     def folders_pattern(level)
       case level
       when :all
         '**'
       else
-        "{#{TEST_LEVEL_FOLDERS.fetch(level).join(',')}}"
+        "{#{folders_for(level).join(',')}}"
       end
     end
 
@@ -151,7 +179,7 @@ module Quality
       when :all
         ''
       else
-        "(#{TEST_LEVEL_FOLDERS.fetch(level).join('|')})/"
+        "(#{folders_for(level).join('|')})/"
       end
     end
   end

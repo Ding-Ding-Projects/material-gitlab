@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Developer
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: AGENTS.md customization files
 ---
 
@@ -72,13 +72,13 @@ instructions. Previously existing conversations do not.
 
   ```yaml
   components:
-  - name: "my_agent"
-     type: AgentComponent
-     prompt_id: "my_prompt"
-     inputs:
-     - from: "context:inputs.user_rule"
-        as: "agents_dot_md"
-      optional: true
+    - name: "my_agent"
+      type: AgentComponent
+      prompt_id: "my_prompt"
+      inputs:
+        - from: "context:inputs.user_rule"
+          as: "agents_dot_md"
+          optional: true
   ```
 
   By setting `optional: true`, the flow gracefully handles cases where no `AGENTS.md` file exists.

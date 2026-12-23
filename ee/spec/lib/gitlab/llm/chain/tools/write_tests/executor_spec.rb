@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::WriteTests::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::WriteTests::Executor, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
 
@@ -43,10 +43,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::WriteTests::Executor, feature_category
     it 'returns tool name' do
       expect(described_class::NAME).to eq('WriteTests')
     end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('Write Tests')
-    end
   end
 
   describe '#description' do
@@ -67,6 +63,8 @@ RSpec.describe Gitlab::Llm::Chain::Tools::WriteTests::Executor, feature_category
 
       it_behaves_like 'slash command tool' do
         let(:prompt_class) { Gitlab::Llm::Chain::Tools::WriteTests::Prompts::Anthropic }
+        let(:blank_input_action) { 'write tests for' }
+        let(:blank_input_tool_name) { 'write tests' }
         let(:extra_params) { { libraries: ['bcrypt (3.1.20)', 'logger (1.5.3)'] } }
       end
 
@@ -121,6 +119,18 @@ RSpec.describe Gitlab::Llm::Chain::Tools::WriteTests::Executor, feature_category
           expect(answer.error_code).to eq("M4000")
         end
       end
+
+      context 'for internal events tracking' do
+        before do
+          allow(tool).to receive(:request).and_return('response')
+        end
+
+        it 'tracks the write_tests usage event' do
+          expect { tool.execute }
+            .to trigger_internal_events('write_tests')
+            .with(user: user, project: project)
+        end
+      end
     end
 
     context 'when context is not authorized' do
@@ -139,6 +149,12 @@ RSpec.describe Gitlab::Llm::Chain::Tools::WriteTests::Executor, feature_category
           "either don't exist, you don't have access to them, or your session has expired."
         expect(answer.content).to eq(response)
         expect(answer.error_code).to eq("M3003")
+      end
+
+      it 'does not track the write_tests usage event' do
+        allow(tool).to receive(:authorize).and_return(false)
+
+        expect { tool.execute }.not_to trigger_internal_events('write_tests')
       end
     end
 

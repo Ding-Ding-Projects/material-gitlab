@@ -32,7 +32,7 @@ describe('workspaces/common/components/workspaces_list/workspaces_list_spec.js',
       createWrapper({ isLoading: true });
     });
 
-    it('shows loading state when workspaces are being fetched', () => {
+    it('shows loading state', () => {
       expect(wrapper.findComponent(GlSkeletonLoader).exists()).toBe(true);
     });
   });
@@ -42,7 +42,7 @@ describe('workspaces/common/components/workspaces_list/workspaces_list_spec.js',
       createWrapper({ workspaces: [] });
     });
 
-    it('renders empty state when no workspaces are available', () => {
+    it('renders empty state', () => {
       expect(wrapper.findComponent(WorkspaceEmptyState).exists()).toBe(true);
     });
 

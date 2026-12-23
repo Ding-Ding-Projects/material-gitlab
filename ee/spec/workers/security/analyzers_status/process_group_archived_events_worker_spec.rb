@@ -20,31 +20,19 @@ RSpec.describe Security::AnalyzersStatus::ProcessGroupArchivedEventsWorker, feat
   describe '#handle_event' do
     subject(:handle_event) { worker.handle_event(event) }
 
-    it 'schedules UpdateArchivedAnalyzerStatusWorker for each project in the group and subgroups' do
-      project_ids = []
-      context_projects = []
-
+    it 'schedules UpdateArchivedAnalyzerStatusWorker once with all project ids in the group and subgroups' do
       expect(Security::AnalyzersStatus::UpdateArchivedAnalyzerStatusWorker)
-        .to receive(:bulk_perform_async_with_contexts).at_least(:once) do |projects, arguments_proc:, context_proc:|
-          project_ids += projects.map(&arguments_proc)
-          context_projects += projects.map(&context_proc)
-        end
+        .to receive(:perform_async).with(match_array([project_1.id, project_2.id, project_3.id])).once
 
       handle_event
-
-      expect(project_ids).to contain_exactly(project_1.id, project_2.id, project_3.id)
-      expect(context_projects).to contain_exactly(
-        { project: project_1 },
-        { project: project_2 },
-        { project: project_3 }
-      )
     end
 
     it 'schedules RecalculateWorker with delay based on 3 projects' do
       expect(Security::AnalyzerNamespaceStatuses::RecalculateWorker)
-        .to receive(:perform_in) do |delay, namespace_id|
+        .to receive(:perform_in) do |delay, namespace_id, trigger|
           expect(delay).to be_within(1.minute).of(5.minutes)
           expect(namespace_id).to eq(group.id)
+          expect(trigger).to eq(Security::AnalyzerNamespaceStatuses::RecalculateWorker::GROUP_ARCHIVED_TRIGGER)
         end
 
       handle_event
@@ -53,7 +41,7 @@ RSpec.describe Security::AnalyzersStatus::ProcessGroupArchivedEventsWorker, feat
     context 'with 1000 projects' do
       before do
         allow(Security::AnalyzersStatus::UpdateArchivedAnalyzerStatusWorker)
-          .to receive(:bulk_perform_async_with_contexts)
+          .to receive(:perform_async)
 
         allow_next_instance_of(Gitlab::Database::NamespaceEachBatch) do |instance|
           allow(instance).to receive(:each_batch).and_yield([group.id], nil)
@@ -61,7 +49,7 @@ RSpec.describe Security::AnalyzersStatus::ProcessGroupArchivedEventsWorker, feat
 
         allow(Project).to receive_message_chain(:in_namespace, :each_batch) do |&block|
           10.times do # Simulate 10 batches of 100 projects each to reach 1000 total
-            batch = instance_double(ActiveRecord::Relation, size: 100)
+            batch = instance_double(ActiveRecord::Relation, size: 100, map: [])
             block.call(batch)
           end
         end
@@ -69,9 +57,10 @@ RSpec.describe Security::AnalyzersStatus::ProcessGroupArchivedEventsWorker, feat
 
       it 'schedules RecalculateWorker with delay based on 1000 projects' do
         expect(Security::AnalyzerNamespaceStatuses::RecalculateWorker)
-          .to receive(:perform_in) do |delay, namespace_id|
+          .to receive(:perform_in) do |delay, namespace_id, trigger|
           expect(delay).to be_within(1.minute).of(22.minutes)
           expect(namespace_id).to eq(group.id)
+          expect(trigger).to eq(Security::AnalyzerNamespaceStatuses::RecalculateWorker::GROUP_ARCHIVED_TRIGGER)
         end
 
         handle_event

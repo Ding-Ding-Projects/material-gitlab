@@ -23,7 +23,7 @@ RSpec.describe Mutations::DastSiteTokens::Create, feature_category: :dynamic_app
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:mutation_result) do
       mutation.resolve(
         full_path: full_path,
         target_url: target_url
@@ -35,7 +35,7 @@ RSpec.describe Mutations::DastSiteTokens::Create, feature_category: :dynamic_app
         let(:full_path) { 'project-does-not-exist' }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -44,21 +44,29 @@ RSpec.describe Mutations::DastSiteTokens::Create, feature_category: :dynamic_app
           project.add_developer(current_user)
         end
 
+        context 'when target URL is omitted' do
+          let(:target_url) { nil }
+
+          it 'returns an error' do
+            expect(mutation_result[:errors]).to include('Target URL is required')
+          end
+        end
+
         it 'returns the dast_site_token id' do
-          expect(subject[:id]).to eq(dast_site_token.to_global_id)
+          expect(mutation_result[:id]).to eq(dast_site_token.to_global_id)
         end
 
         it 'returns the dast_site_token status' do
-          expect(subject[:status]).to eq('pending')
+          expect(mutation_result[:status]).to eq('pending')
         end
 
         it 'returns the dast_site_token token' do
-          expect(subject[:token]).to eq(SecureRandom.uuid)
+          expect(mutation_result[:token]).to eq(SecureRandom.uuid)
         end
 
         context 'when the associated dast_site_validation has been validated' do
           it 'returns the correct status' do
-            create(:dast_site_validation, dast_site_token: subject[:id].find, state: :failed)
+            create(:dast_site_validation, dast_site_token: mutation_result[:id].find, state: :failed)
 
             result = mutation.resolve(
               full_path: full_path,

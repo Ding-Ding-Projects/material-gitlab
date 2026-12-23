@@ -84,6 +84,14 @@ describe('FailedJobDetails component', () => {
       it('disables the retry button', () => {
         expect(findRetryButton().props().disabled).toBe(true);
       });
+
+      it('shows the correct title for the retry button', () => {
+        expect(findRetryButton().attributes('title')).toBe('This job cannot be retried.');
+      });
+
+      it('sets the correct aria-label for the retry button', () => {
+        expect(findRetryButton().attributes('aria-label')).toBe('Run again');
+      });
     });
 
     describe('when the job is a bridge', () => {
@@ -93,6 +101,12 @@ describe('FailedJobDetails component', () => {
 
       it('disables the retry button', () => {
         expect(findRetryButton().props().disabled).toBe(true);
+      });
+
+      it('shows the correct title for the retry button', () => {
+        expect(findRetryButton().attributes('title')).toBe(
+          'You cannot rerun trigger jobs from this list.',
+        );
       });
     });
 
@@ -104,6 +118,10 @@ describe('FailedJobDetails component', () => {
 
         it('enables the retry button', () => {
           expect(findRetryButton().props().disabled).toBe(false);
+        });
+
+        it('shows the retry tooltip', () => {
+          expect(findRetryButton().attributes('title')).toBe('Run again');
         });
 
         describe('when clicking on the retry button', () => {
@@ -167,6 +185,12 @@ describe('FailedJobDetails component', () => {
 
         it('disables the retry button', () => {
           expect(findRetryButton().props().disabled).toBe(true);
+        });
+
+        it('shows the correct title for the retry button', () => {
+          expect(findRetryButton().attributes('title')).toBe(
+            'You do not have permission to run this job again.',
+          );
         });
       });
     });

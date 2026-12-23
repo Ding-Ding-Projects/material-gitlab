@@ -27,6 +27,10 @@ module AlertManagement
 
       private
 
+      def allowed?
+        Ability.allowed?(current_user, :create_http_integration, project)
+      end
+
       def error_no_permissions
         error(_('You have insufficient permissions to create an HTTP integration for this project'))
       end

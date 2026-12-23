@@ -8,6 +8,7 @@ module Gitlab
     TokenNotFoundError = Class.new(AuthenticationError)
     ExpiredError = Class.new(AuthenticationError)
     RevokedError = Class.new(AuthenticationError)
+    RevocationCheckUnavailableError = Class.new(AuthenticationError)
     ImpersonationDisabled = Class.new(AuthenticationError)
     UnauthorizedError = Class.new(AuthenticationError)
     GranularPermissionsError = Class.new(AuthenticationError)
@@ -25,10 +26,11 @@ module Gitlab
     end
 
     class InsufficientScopeError < AuthenticationError
-      attr_reader :scopes
+      attr_reader :scopes, :description
 
-      def initialize(scopes)
+      def initialize(scopes, description: nil)
         @scopes = scopes.map { |s| s.try(:name) || s }
+        @description = description
       end
     end
 
@@ -36,7 +38,6 @@ module Gitlab
       include Gitlab::Utils::StrongMemoize
       include ActionController::HttpAuthentication::Basic
       include ActionController::HttpAuthentication::Token
-      include Gitlab::RackLoadBalancingHelpers
 
       PRIVATE_TOKEN_HEADER = 'HTTP_PRIVATE_TOKEN'
       PRIVATE_TOKEN_PARAM = :private_token
@@ -44,6 +45,7 @@ module Gitlab
       JOB_TOKEN_PARAM = :job_token
       DEPLOY_TOKEN_HEADER = 'HTTP_DEPLOY_TOKEN'
       RUNNER_TOKEN_PARAM = :token
+      RUNNER_TOKEN_HEADER = 'HTTP_RUNNER_TOKEN'
       RUNNER_JOB_TOKEN_PARAM = :token
 
       PARAM_TOKEN_KEYS = [
@@ -125,7 +127,8 @@ module Gitlab
 
         validate_and_save_access_token!
 
-        access_token&.user || raise(UnauthorizedError)
+        user = access_token.user || raise(UnauthorizedError)
+        resolve_personal_agent(user)
       end
 
       # We allow private access tokens with `api` scope to be used by web
@@ -141,10 +144,12 @@ module Gitlab
 
         validate_and_save_access_token!(scopes: scopes)
 
-        ::PersonalAccessTokens::LastUsedService.new(access_token).execute unless access_token.is_a?(::Authn::Tokens::IamOauthToken)
+        unless access_token.is_a?(::Authn::Tokens::IamOauthToken)
+          ::PersonalAccessTokens::LastUsedService.new(access_token).execute
+        end
 
         user = access_token.user || raise(UnauthorizedError)
-        resolve_composite_identity_user(user)
+        resolve_composite_identity_user(resolve_personal_agent(user))
       end
 
       def find_user_from_access_token
@@ -152,10 +157,12 @@ module Gitlab
 
         validate_and_save_access_token!
 
-        ::PersonalAccessTokens::LastUsedService.new(access_token).execute unless access_token.is_a?(::Authn::Tokens::IamOauthToken)
+        unless access_token.is_a?(::Authn::Tokens::IamOauthToken)
+          ::PersonalAccessTokens::LastUsedService.new(access_token).execute
+        end
 
         user = access_token.user || raise(UnauthorizedError)
-        resolve_composite_identity_user(user)
+        resolve_composite_identity_user(resolve_personal_agent(user))
       end
 
       # This returns a deploy token, not a user since a deploy token does not
@@ -168,9 +175,7 @@ module Gitlab
 
         self.current_token = current_request.env[DEPLOY_TOKEN_HEADER].presence || parsed_oauth_token
 
-        if has_basic_credentials?(current_request)
-          _, self.current_token = user_name_and_password(current_request)
-        end
+        _, self.current_token = user_name_and_password(current_request) if has_basic_credentials?(current_request)
 
         deploy_token = DeployToken.active.find_by_token(current_token.to_s)
         @current_authenticated_deploy_token = deploy_token # rubocop:disable Gitlab/ModuleWithInstanceVariables
@@ -191,7 +196,8 @@ module Gitlab
       def find_runner_from_token
         return unless api_request?
 
-        token = current_request.params[RUNNER_TOKEN_PARAM].presence
+        token = current_request.params[RUNNER_TOKEN_PARAM].presence ||
+          current_request.env[RUNNER_TOKEN_HEADER].presence
         return unless token
 
         ::Ci::Runner.find_by_token(token.to_s) || raise(UnauthorizedError)
@@ -223,18 +229,23 @@ module Gitlab
         # We're using reload instead and disabling the rubocop rule to prevent similar incidents.
         access_token.reload if reset_token # rubocop:disable Cop/ActiveRecordAssociationReload
 
-        case AccessTokenValidationService.new(access_token, request: request).validate(scopes: scopes)
+        validation = AccessTokenValidationService.new(access_token, request: request)
+
+        case validation.validate(scopes: scopes)
         when AccessTokenValidationService::INSUFFICIENT_SCOPE
           save_auth_failure_in_application_context(access_token, :insufficient_scope, scopes) if save_auth_context
-          raise InsufficientScopeError, scopes
+          # Name only the scopes that can authorize this request: a scope whose `if`
+          # condition fails for it cannot. The error keeps the names alone, so the
+          # conditions are applied here, to the request the check judged.
+          raise InsufficientScopeError, validation.applicable_scopes(scopes)
         when AccessTokenValidationService::EXPIRED
           save_auth_failure_in_application_context(access_token, :token_expired, scopes) if save_auth_context
           raise ExpiredError
         when AccessTokenValidationService::REVOKED
-          save_auth_failure_in_application_context(access_token, :token_revoked, scopes) if save_auth_context
+          save_auth_failure_in_application_context(access_token, revoked_failure_reason, scopes) if save_auth_context
           revoke_token_family(access_token)
 
-          raise RevokedError
+          raise revoked_error_class
         when AccessTokenValidationService::IMPERSONATION_DISABLED
           save_auth_failure_in_application_context(access_token, :impersonation_disabled, scopes) if save_auth_context
           raise ImpersonationDisabled
@@ -265,6 +276,16 @@ module Gitlab
 
         identity.scoped_user.composite_identity_enforced!
         identity.scoped_user
+      end
+
+      # A personal agent's token runs as the agent's owner.
+      def resolve_personal_agent(user)
+        return user unless access_token.is_a?(::PersonalAccessToken)
+
+        ::Gitlab::Auth::PersonalAgent.link_from_personal_access_token!(access_token)
+      rescue ::Gitlab::Auth::Identity::IdentityError => e
+        save_auth_failure_in_application_context(access_token, ::Gitlab::Auth::PersonalAgent.refusal_reason(e), nil)
+        raise UnauthorizedError
       end
 
       def extract_personal_access_token
@@ -312,7 +333,10 @@ module Gitlab
         }
 
         token_info[:token_application_id] = access_token.application_id if access_token.respond_to?(:application_id)
-        token_info[:pat_type] = access_token.granular? ? 'granular' : 'legacy' if access_token.is_a?(PersonalAccessToken)
+
+        if access_token.is_a?(::Authz::GranularTokenInterface)
+          token_info[:token_granularity] = access_token.granular? ? 'granular' : 'legacy'
+        end
 
         ::Current.token_info = token_info
       end
@@ -351,6 +375,7 @@ module Gitlab
 
         self.current_token = parsed_oauth_token
         return unless current_token
+        return unless ::Authn::Tokens::CiJobToken.prefix_for_authentication?(current_token)
 
         job = ::Ci::AuthJobFinder.new(token: current_token).execute
         return unless job
@@ -369,29 +394,44 @@ module Gitlab
       def access_token
         strong_memoize(:access_token) do
           # Kubernetes API OAuth header is not OauthAccessToken or PersonalAccessToken
-          # and should be ignored by this method. When the kubernetes API uses a different
-          # header, we can remove this guard
-          # https://gitlab.com/gitlab-org/gitlab/-/issues/406582
+          # and should be ignored by this method (including by EE's stateless-token
+          # resolution). When the kubernetes API uses a different header, we can
+          # remove this guard. https://gitlab.com/gitlab-org/gitlab/-/issues/406582
           next if current_request.path.starts_with? "/api/v4/internal/kubernetes/"
 
-          if try(:inheritable_setting)&.namespace_inheritable&.[](:authentication)
-            access_token_from_namespace_inheritable
-          elsif pat_prefix_token?
-            # If the token has a PAT prefix (glpat-), skip OAuth lookup entirely.
-            # This avoids the expensive PBKDF2 hashing in OauthAccessToken.by_token
-            # for tokens that are clearly Personal Access Tokens.
-            find_personal_access_token
-          else
-            # The token can be a PAT or an OAuth (doorkeeper or IAM JWT) token
-            begin
-              find_oauth_access_token
-            rescue UnauthorizedError
-              # It is also possible that a PAT is encapsulated in a `Bearer` OAuth token
-              # (e.g. NPM client registry auth). In that case, we rescue UnauthorizedError
-              # and try to find a personal access token.
-            end || find_personal_access_token
-          end
+          resolve_access_token
         end
+      end
+
+      # Split out so EE can override just the resolution logic; access_token
+      # itself must stay unprepended since specs stub it via `allow_any_instance_of`,
+      # which rspec-mocks refuses for methods defined on a prepended module.
+      def resolve_access_token
+        if namespace_inheritable_authentication?
+          access_token_from_namespace_inheritable
+        elsif pat_prefix_token?
+          # If the token has a PAT prefix (glpat-), skip OAuth lookup entirely.
+          # This avoids the expensive PBKDF2 hashing in OauthAccessToken.by_token
+          # for tokens that are clearly Personal Access Tokens.
+          find_personal_access_token
+        else
+          # The token can be a PAT or an OAuth (doorkeeper or IAM JWT) token
+          begin
+            find_oauth_access_token
+          rescue TokenNotFoundError
+            # It is also possible that a PAT is encapsulated in a `Bearer` OAuth token
+            # (e.g. NPM client registry auth). In that case, we rescue the error
+            # and try to find a personal access token. An OAuth token that is found
+            # but has an invalid composite identity raises UnauthorizedError instead.
+          end || find_personal_access_token
+        end
+      end
+
+      def namespace_inheritable_authentication?
+        # `!!` coerces to a real boolean while preserving truthiness semantics:
+        # an empty (but present) strategies hash from `authenticate_with` still
+        # counts as registered, so this must not become `.present?`.
+        !!try(:inheritable_setting)&.namespace_inheritable&.[](:authentication)
       end
 
       def pat_prefix_token?
@@ -408,41 +448,27 @@ module Gitlab
         # The runner sends the job token for PUT /api/jobs/:id in the PRIVATE-TOKEN header
         # and the token JSON parameter. Ignore this personal access token so
         # that the job token can be authenticated.
-        return if api_request? && ::Authn::Tokens::CiJobToken.prefix?(current_token)
+        return if api_request? && ::Authn::Tokens::CiJobToken.prefix_for_authentication?(current_token)
 
         # Expiration, revocation and scopes are verified in `validate_access_token!`
-        PersonalAccessToken.find_by_token(current_token.to_s) || raise(UnauthorizedError)
+        personal_access_token_for(current_token.to_s) || raise(TokenNotFoundError)
+      end
+
+      # The API helpers, the admin-mode check, the DPoP check and the rate limiter each build
+      # their own finder, and `access_token` only memoizes per finder; every extra pass rebuilds
+      # the relation and the record. Keyed by digest so no plaintext enters the store.
+      def personal_access_token_for(token)
+        Gitlab::SafeRequestStore.fetch([:personal_access_token, PersonalAccessToken.encode(token)]) do
+          PersonalAccessToken.find_by_token(token)
+        end
       end
 
       def find_oauth_access_token
         self.current_token = parsed_oauth_token
         return unless current_token
 
-        # Try IAM JWT first (if enabled and looks like JWT)
-        oauth_token = Authn::Tokens::IamOauthToken.from_jwt(current_token)
-
-        # Fallback to Doorkeeper OAuth tokens
-        unless oauth_token
-          # Ensure we use correct load balancing logic in case it's a newly created token
-          load_balancer_stick_request(
-            ::OauthAccessToken,
-            :oauth_token,
-            current_token,
-            hash_id: true
-          )
-
-          # Expiration, revocation and scopes are verified in `validate_access_token!`
-          oauth_token = OauthAccessToken.by_token(current_token)
-          raise UnauthorizedError unless oauth_token
-
-          oauth_token.revoke_previous_refresh_token!
-        end
-
-        ::Gitlab::Auth::Identity.link_from_oauth_token(oauth_token).tap do |identity|
-          raise UnauthorizedError if identity && !identity.valid?
-        end
-
-        oauth_token
+        # Expiration, revocation and scopes are verified in `validate_access_token!`
+        OauthAccessTokenFinder.find!(current_token)
       end
 
       def find_personal_access_token_from_http_basic_auth
@@ -450,7 +476,7 @@ module Gitlab
         return unless has_basic_credentials?(current_request)
 
         _username, self.current_token = user_name_and_password(current_request)
-        PersonalAccessToken.find_by_token(current_token.to_s)
+        personal_access_token_for(current_token.to_s)
       end
 
       def find_feed_token_user(token)
@@ -614,8 +640,25 @@ module Gitlab
         end
       end
 
+      # @note An IAM token whose revocation check failed reads as revoked, but may still be valid.
+      def access_token_revocation_check_failed?
+        access_token.try(:revocation_check_failed?)
+      end
+
+      def revoked_failure_reason
+        access_token_revocation_check_failed? ? :revocation_check_unavailable : :token_revoked
+      end
+
+      def revoked_error_class
+        access_token_revocation_check_failed? ? RevocationCheckUnavailableError : RevokedError
+      end
+
       def revoke_token_family(token)
         return unless access_token_rotation_request?
+        # Only PersonalAccessToken has a family to revoke. Other duck-typed
+        # access tokens (e.g. a StatelessAccessToken JWT) have a non-integer
+        # `id`, which would raise a DB type error against the bigint FK below.
+        return unless token.is_a?(PersonalAccessToken)
 
         PersonalAccessTokens::RevokeTokenFamilyService.new(token).execute
       end
@@ -652,25 +695,28 @@ module Gitlab
       end
 
       def find_user_from_dependency_proxy_token
-        return unless dependency_proxy_request?
-
-        token, _ = ActionController::HttpAuthentication::Token.token_and_options(current_request)
-
-        return unless token
-
-        user_or_deploy_token = ::DependencyProxy::AuthTokenService.user_or_deploy_token_from_jwt(token)
+        user_or_deploy_token = dependency_proxy_requester
 
         # Do not return deploy tokens
         # See https://gitlab.com/gitlab-org/gitlab/-/issues/342481
-        return unless user_or_deploy_token.is_a?(::User)
+        user_or_deploy_token if user_or_deploy_token.is_a?(::User)
+      end
 
-        user_or_deploy_token
-      rescue ActiveRecord::RecordNotFound
-        nil # invalid id used return no user
+      def dependency_proxy_requester
+        strong_memoize(:dependency_proxy_requester) do
+          next unless dependency_proxy_request?
+
+          token, _ = ActionController::HttpAuthentication::Token.token_and_options(current_request)
+          next unless token
+
+          ::DependencyProxy::AuthTokenService.user_or_deploy_token_from_jwt(token)
+        rescue ActiveRecord::RecordNotFound
+          nil # invalid id used return no user
+        end
       end
 
       def dependency_proxy_request?
-        Gitlab::PathRegex.dependency_proxy_route_regex.match?(current_request.path)
+        Gitlab::PathRegex.dependency_proxy_containers_route_regex.match?(current_request.path)
       end
 
       def validate_job_token_size!(token)

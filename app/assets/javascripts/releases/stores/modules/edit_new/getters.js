@@ -117,7 +117,7 @@ export const validationErrors = (state) => {
 export const isValid = (_state, getters) => {
   const errors = getters.validationErrors;
   return (
-    Object.values(errors.assets.links).every(isEmpty) &&
+    Object.values(errors.assets.links).every((linkErrors) => isEmpty(linkErrors)) &&
     !errors.isTagNameEmpty &&
     !errors.existingRelease
   );

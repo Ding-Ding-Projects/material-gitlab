@@ -8,7 +8,6 @@ RSpec.describe 'compliance_framework_template.json', feature_category: :complian
   end
 
   let(:schema) { JSONSchemer.schema(schema_path) }
-  let(:templates_path) { Rails.root.join('ee/config/compliance_management/templates') }
 
   describe 'all template files conform to schema' do
     Dir.glob(Rails.root.join('ee/config/compliance_management/templates/*.json')).each do |file_path|

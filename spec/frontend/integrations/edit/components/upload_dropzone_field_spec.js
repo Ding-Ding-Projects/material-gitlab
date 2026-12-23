@@ -52,7 +52,7 @@ describe('UploadDropzoneField', () => {
   });
 
   describe('clearError', () => {
-    it('clears uploadError when called', async () => {
+    it('clears uploadError on dismiss', async () => {
       createComponent();
 
       expect(findGlAlert().exists()).toBe(false);

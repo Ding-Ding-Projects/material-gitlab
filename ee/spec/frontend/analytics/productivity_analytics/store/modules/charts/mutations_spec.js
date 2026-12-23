@@ -1,4 +1,4 @@
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { chartKeys } from 'ee/analytics/productivity_analytics/constants';
 import * as types from 'ee/analytics/productivity_analytics/store/modules/charts/mutation_types';
 import mutations from 'ee/analytics/productivity_analytics/store/modules/charts/mutations';
@@ -39,31 +39,37 @@ describe('Productivity analytics chart mutations', () => {
       expect(state.charts[chartKey].data).toEqual(mockHistogramData);
     });
 
-    it('updates the transformedData when chartKey=scatterplot', () => {
-      const transformedData = [
-        [
-          {
-            metric: 139,
-            merged_at: '2019-08-18T22:00:00.000Z',
-          },
-        ],
-        [
-          {
-            metric: 138,
-            merged_at: '2019-08-17T22:00:00.000Z',
-          },
-        ],
-      ];
-      mutations[types.RECEIVE_CHART_DATA_SUCCESS](state, {
-        chartKey: chartKeys.scatterplot,
-        data: mockScatterplotData,
-        transformedData,
+    describe('when chartKey=scatterplot', () => {
+      let transformedData;
+
+      beforeEach(() => {
+        transformedData = [
+          [
+            {
+              metric: 139,
+              merged_at: '2019-08-18T22:00:00.000Z',
+            },
+          ],
+          [
+            {
+              metric: 138,
+              merged_at: '2019-08-17T22:00:00.000Z',
+            },
+          ],
+        ];
+        mutations[types.RECEIVE_CHART_DATA_SUCCESS](state, {
+          chartKey: chartKeys.scatterplot,
+          data: mockScatterplotData,
+          transformedData,
+        });
       });
 
-      expect(state.charts[chartKey].isLoading).toBe(false);
-      expect(state.charts[chartKey].errorCode).toBe(null);
-      expect(state.charts[chartKey].data).toEqual(mockScatterplotData);
-      expect(state.charts[chartKey].transformedData).toEqual(transformedData);
+      it('updates the transformedData', () => {
+        expect(state.charts[chartKey].isLoading).toBe(false);
+        expect(state.charts[chartKey].errorCode).toBe(null);
+        expect(state.charts[chartKey].data).toEqual(mockScatterplotData);
+        expect(state.charts[chartKey].transformedData).toEqual(transformedData);
+      });
     });
   });
 
@@ -86,12 +92,17 @@ describe('Productivity analytics chart mutations', () => {
       expect(state.charts[chartKey].data).toEqual({});
     });
 
-    it('clears transformedData when chartKey=scatterplot', () => {
-      mutations[types.RECEIVE_CHART_DATA_ERROR](state, {
-        chartKey: chartKeys.scatterplot,
-        status: HTTP_STATUS_INTERNAL_SERVER_ERROR,
+    describe('when chartKey=scatterplot', () => {
+      beforeEach(() => {
+        mutations[types.RECEIVE_CHART_DATA_ERROR](state, {
+          chartKey: chartKeys.scatterplot,
+          status: HTTP_STATUS_INTERNAL_SERVER_ERROR,
+        });
       });
-      expect(state.charts[chartKey].transformedData).toEqual([]);
+
+      it('clears transformedData', () => {
+        expect(state.charts[chartKey].transformedData).toEqual([]);
+      });
     });
   });
 
@@ -110,24 +121,36 @@ describe('Productivity analytics chart mutations', () => {
     chartKey = chartKeys.timeBasedHistogram;
     const item = 5;
 
-    it('sets the list of selected items to [] when the item is null', () => {
-      mutations[types.UPDATE_SELECTED_CHART_ITEMS](state, { chartKey, item: null });
+    describe('when the item is null', () => {
+      beforeEach(() => {
+        mutations[types.UPDATE_SELECTED_CHART_ITEMS](state, { chartKey, item: null });
+      });
 
-      expect(state.charts[chartKey].selected).toEqual([]);
+      it('sets the list of selected items to []', () => {
+        expect(state.charts[chartKey].selected).toEqual([]);
+      });
     });
 
-    it('adds the item to the list of selected items when not included', () => {
-      mutations[types.UPDATE_SELECTED_CHART_ITEMS](state, { chartKey, item });
+    describe('when the item is not selected yet', () => {
+      beforeEach(() => {
+        mutations[types.UPDATE_SELECTED_CHART_ITEMS](state, { chartKey, item });
+      });
 
-      expect(state.charts[chartKey].selected).toEqual([5]);
+      it('adds the item to the list of selected items', () => {
+        expect(state.charts[chartKey].selected).toEqual([5]);
+      });
     });
 
-    it('removes the item from the list of selected items when already included', () => {
-      state.charts[chartKey].selected.push(5);
+    describe('when the item is already selected', () => {
+      beforeEach(() => {
+        state.charts[chartKey].selected.push(5);
 
-      mutations[types.UPDATE_SELECTED_CHART_ITEMS](state, { chartKey, item });
+        mutations[types.UPDATE_SELECTED_CHART_ITEMS](state, { chartKey, item });
+      });
 
-      expect(state.charts[chartKey].selected).toEqual([]);
+      it('removes the item from the list of selected items', () => {
+        expect(state.charts[chartKey].selected).toEqual([]);
+      });
     });
   });
 

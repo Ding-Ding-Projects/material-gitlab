@@ -1,8 +1,30 @@
 import { uniqueId } from 'lodash-es';
+import { isNumeric } from '~/lib/utils/number_utils';
 import { getIdFromGraphQLId, convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_ANALYTICS_CUSTOM_DASHBOARD } from '~/graphql_shared/constants';
+import { byReadingOrder } from '~/explore/analytics_dashboards/components/dashboards_list/dashboard_preview_layout';
+import { CHART_STYLE_CLASSIC } from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
 
 export const getUniquePanelId = () => uniqueId('panel-');
+
+// The page CSS for a theme keys off this `body` class. Classic is the page as it is, so it has none.
+export const dashboardThemeClass = (theme) =>
+  theme === CHART_STYLE_CLASSIC ? null : `dashboard-theme-${theme}`;
+
+export const resetButtonCategory = (theme) =>
+  theme === CHART_STYLE_CLASSIC ? 'secondary' : 'tertiary';
+
+// Custom dashboards are routed by their numeric ID; system dashboards by their slug.
+export const isSystemDashboardSlug = (slug) => !isNumeric(slug);
+
+// GlDashboardLayout drops `gridAttributes` from the panel it hands to its slot, so the reading-order
+// index is computed here, while the position is still known. Client-only: serializePanelsForMutation
+// strips it again before a dashboard is saved.
+export const assignLoadPriority = (panels = []) => {
+  const order = new Map([...panels].sort(byReadingOrder).map((panel, index) => [panel, index]));
+
+  return panels.map((panel) => ({ ...panel, loadPriority: order.get(panel) }));
+};
 
 /**
  * Extracts the numeric database ID from an Analytics Custom Dashboard GraphQL global ID.

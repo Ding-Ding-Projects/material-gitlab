@@ -88,7 +88,9 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
 
     it 'has an empty link if issue_url is invalid' do
-      expect_any_instance_of(project.external_issue_tracker.class).to receive(:issue_url) { 'javascript:alert("foo");' }
+      expect(project.external_issue_tracker).to receive(:issue_url).and_return(
+        'javascript:alert("foo");'
+      )
 
       doc = filter("Issue #{reference}")
       link = doc.css('a').first.attr('href')
@@ -97,7 +99,9 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
 
     it 'has an empty link if issue_path is invalid' do
-      expect_any_instance_of(project.external_issue_tracker.class).to receive(:issue_path) { 'javascript:alert("foo");' }
+      expect(project.external_issue_tracker).to receive(:issue_path).and_return(
+        'javascript:alert("foo");'
+      )
 
       doc = filter("Issue #{reference}", only_path: true)
       link = doc.css('a').first.attr('href')
@@ -109,13 +113,13 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
       let(:reference_filter) { Banzai::PipelineBase.new([described_class]) }
 
       it 'queries the collection on the first call' do
-        expect_any_instance_of(Project).to receive(:default_issues_tracker?).once.and_call_original
-        expect_any_instance_of(Project).to receive(:external_issue_reference_pattern).once.and_call_original
+        expect(project).to receive(:default_issues_tracker?).once.and_call_original
+        expect(project).to receive(:external_issue_reference_pattern).once.and_call_original
 
         not_cached = reference_filter.call("look for #{reference}", { project: project })
 
-        expect_any_instance_of(Project).not_to receive(:default_issues_tracker?)
-        expect_any_instance_of(Project).not_to receive(:external_issue_reference_pattern)
+        expect(project).not_to receive(:default_issues_tracker?)
+        expect(project).not_to receive(:external_issue_reference_pattern)
 
         cached = reference_filter.call("look for #{reference}", { project: project })
 
@@ -130,7 +134,7 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
   end
 
-  context "redmine project" do
+  context "with a redmine project" do
     let_it_be(:integration) { create(:redmine_integration, project: project) }
 
     before do
@@ -152,7 +156,7 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
   end
 
-  context "youtrack project" do
+  context "with a youtrack project" do
     before_all do
       create(:youtrack_integration, project: project)
     end
@@ -195,9 +199,16 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
 
       it_behaves_like "external issue tracker"
     end
+
+    context "with a reference inside a longer hyphenated identifier" do
+      it "ignores reference" do
+        exp = act = "See PRJ-A-41 for details"
+        expect(filter(act).to_html).to eq exp
+      end
+    end
   end
 
-  context "clickup project" do
+  context "with a clickup project" do
     before_all do
       create(:clickup_integration, project: project)
     end
@@ -235,7 +246,7 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
   end
 
-  context "jira project" do
+  context "with a jira project" do
     let_it_be_with_reload(:service) { create(:jira_integration, project: project) }
 
     let(:reference) { issue.to_reference }
@@ -295,42 +306,42 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
   end
 
-  context "ewm project" do
+  context "with an ewm project" do
     let_it_be(:integration) { create(:ewm_integration, project: project) }
 
     before do
       project.update!(issues_enabled: false)
     end
 
-    context "rtcwi keyword" do
+    context "with the rtcwi keyword" do
       let(:issue) { ExternalIssue.new("rtcwi 123", project) }
       let(:reference) { issue.to_reference }
 
       it_behaves_like "external issue tracker"
     end
 
-    context "workitem keyword" do
+    context "with the workitem keyword" do
       let(:issue) { ExternalIssue.new("workitem 123", project) }
       let(:reference) { issue.to_reference }
 
       it_behaves_like "external issue tracker"
     end
 
-    context "defect keyword" do
+    context "with the defect keyword" do
       let(:issue) { ExternalIssue.new("defect 123", project) }
       let(:reference) { issue.to_reference }
 
       it_behaves_like "external issue tracker"
     end
 
-    context "task keyword" do
+    context "with the task keyword" do
       let(:issue) { ExternalIssue.new("task 123", project) }
       let(:reference) { issue.to_reference }
 
       it_behaves_like "external issue tracker"
     end
 
-    context "bug keyword" do
+    context "with the bug keyword" do
       let(:issue) { ExternalIssue.new("bug 123", project) }
       let(:reference) { issue.to_reference }
 
@@ -338,7 +349,7 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
   end
 
-  context "phorge project" do
+  context "with a phorge project" do
     before_all do
       create(:phorge_integration, project: project)
     end
@@ -355,7 +366,7 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
   end
 
-  context 'checking N+1' do
+  context 'when checking N+1' do
     let_it_be(:integration) { create(:redmine_integration, project: project) }
     let_it_be(:issue1) { ExternalIssue.new("#123", project) }
     let_it_be(:issue2) { ExternalIssue.new("YT-123", project) }
@@ -374,29 +385,30 @@ RSpec.describe Banzai::Filter::References::ExternalIssueReferenceFilter, feature
     end
   end
 
-  context 'ReferenceFilter#references_in' do
+  context 'for ReferenceFilter#references_in' do
     let(:issue) { ExternalIssue.new("T-123", project) }
     let(:reference) { issue.to_reference }
 
     let(:filter_instance) { described_class.new(nil, { project: }) }
 
-    context "pattern is Regexp" do
+    context "when the pattern is Regexp" do
       it_behaves_like 'ReferenceFilter#references_in' do
         let_it_be(:integration) { create(:redmine_integration, project: project) }
       end
     end
 
-    context "pattern is Gitlab::UntrustedRegexp" do
+    context "when the pattern is Gitlab::UntrustedRegexp" do
       it_behaves_like 'ReferenceFilter#references_in' do
         let_it_be(:integration) { create(:redmine_integration, project: project) }
 
         before do
-          allow_any_instance_of(described_class).to receive(:object_reference_pattern).and_return(Gitlab::UntrustedRegexp.new("\\b[A-Z][A-Z0-9_]*-(?<issue>\\d{1,20})"))
+          allow(filter_instance).to receive(:object_reference_pattern)
+            .and_return(Gitlab::UntrustedRegexp.new("\\b[A-Z][A-Z0-9_]*-(?<issue>\\d{1,20})"))
         end
       end
     end
 
-    context "pattern is unknown type" do
+    context "when the pattern is of an unknown type" do
       it 'raises ArgumentError' do
         expect { filter_instance.references_in("some text", Object.new) }.to raise_error(ArgumentError)
       end

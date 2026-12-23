@@ -4,6 +4,7 @@ module Types
   module Ci
     class FreezePeriodType < BaseObject
       graphql_name 'CiFreezePeriod'
+      feature_category :continuous_delivery
       description 'Represents a deployment freeze window of a project'
 
       authorize :read_freeze_period

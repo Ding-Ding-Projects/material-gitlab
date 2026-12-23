@@ -4,7 +4,7 @@ module SecretsManagement
   module Helpers
     module ErrorResponseHelper
       def secrets_manager_inactive_response
-        ServiceResponse.error(message: 'Secrets manager is not active')
+        ServiceResponse.error(message: 'Secrets manager is not active', reason: :secrets_manager_inactive)
       end
 
       def deprovision_in_progress_response

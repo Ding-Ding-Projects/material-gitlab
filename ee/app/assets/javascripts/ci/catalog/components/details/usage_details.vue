@@ -12,7 +12,7 @@ import {
   GlCollapsibleListbox,
   GlTooltipDirective,
 } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 import { OPERATORS_IS, OPERATORS_OR } from '~/vue_shared/components/filtered_search_bar/constants';
 import {
   SORT_BY_OLDEST_VERSION,
@@ -98,7 +98,7 @@ export default {
       return [
         {
           type: TOKEN_TYPE_COMPONENT,
-          title: s__('CiCatalog|Component'),
+          title: __('Component'),
           unique: true,
           token: ComponentNameToken,
           operators: OPERATORS_IS,

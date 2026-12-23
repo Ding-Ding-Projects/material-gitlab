@@ -20,7 +20,7 @@ module API
             candidate.status.to_s.upcase
           end
           expose :artifact_uri, documentation: { type: 'String' }
-          expose(:lifecycle_stage, documentation: { type: 'String', example: 'active' }) { |candidate| 'active' }
+          expose(:lifecycle_stage, documentation: { type: 'String', example: 'active' }) { |_candidate| 'active' }
           expose(:user_id, documentation: { type: 'String' }) { |candidate| candidate.user_id.to_s }
 
           private

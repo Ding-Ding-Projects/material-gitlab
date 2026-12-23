@@ -107,7 +107,6 @@ RSpec.describe 'group secrets manager', :gitlab_secrets_manager, feature_categor
       # entitlement-appropriate UI. Values and mutations are gated by other
       # abilities in the same entitlement-denies rule.
       before do
-        stub_feature_flags(secrets_manager_paid_experience: true)
         allow(SecretsManagement::Entitlement).to receive(:for)
           .and_return(SecretsManagement::Entitlement.new(state: :ineligible))
 

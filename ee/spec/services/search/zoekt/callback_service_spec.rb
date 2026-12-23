@@ -108,6 +108,62 @@ RSpec.describe Search::Zoekt::CallbackService, feature_category: :global_search 
         end
       end
 
+      context 'when chaining replica ready events' do
+        let(:task_type) { 'index' }
+        let(:task_id) { index_zoekt_task.id }
+        let(:index) { index_zoekt_task.zoekt_repository.zoekt_index }
+
+        before do
+          index.update!(state: :initializing)
+        end
+
+        it 'publishes IndexMarkedAsReadyEvent when the last repository of an initializing index is done' do
+          expect { execute }.to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent).with({})
+        end
+
+        it 'does not publish when the index has other uncompleted repositories' do
+          create(:zoekt_repository, zoekt_index: index, state: :pending)
+
+          expect { execute }.not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+        end
+
+        it 'does not publish when the index is not initializing' do
+          index.update!(state: :ready)
+
+          expect { execute }.not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+        end
+
+        it 'does not query the index or its repositories when the loaded index is ready' do
+          index.update!(state: :ready)
+
+          recorder = ActiveRecord::QueryRecorder.new { execute }
+
+          expect(recorder.log).not_to include(a_string_matching(/FROM "zoekt_indices" WHERE .*"state" = .* LIMIT/))
+          expect(recorder.log).not_to include(a_string_matching(/ORDER BY "zoekt_repositories"\."state"/))
+        end
+
+        it 'publishes when the index moved from pending to initializing after it was loaded' do
+          index.update!(state: :pending)
+          allow(Search::Zoekt::Task).to receive(:transaction).and_wrap_original do |original, *args, &block|
+            original.call(*args, &block).tap do
+              Search::Zoekt::Index.id_in(index.id).update_all(state: Search::Zoekt::Index.states[:initializing])
+            end
+          end
+
+          expect { execute }.to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent).with({})
+        end
+
+        context 'when zoekt_chain_replica_ready_events is disabled' do
+          before do
+            stub_feature_flags(zoekt_chain_replica_ready_events: false)
+          end
+
+          it 'does not publish' do
+            expect { execute }.not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+          end
+        end
+      end
+
       context 'when the task type is delete' do
         let(:task_type) { 'delete' }
         let_it_be_with_reload(:delete_zoekt_task) { create(:zoekt_task, task_type: :delete_repo, node: node) }
@@ -118,13 +174,49 @@ RSpec.describe Search::Zoekt::CallbackService, feature_category: :global_search 
           expect(delete_zoekt_task.zoekt_repository).to be_nil
         end
 
+        context 'when chaining replica ready events' do
+          let(:index) { delete_zoekt_task.zoekt_repository.zoekt_index }
+
+          before do
+            index.update!(state: :initializing)
+          end
+
+          it 'publishes IndexMarkedAsReadyEvent when it deletes the last unfinished repository' do
+            expect { execute }.to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent).with({})
+          end
+
+          it 'does not publish when the index has other uncompleted repositories' do
+            create(:zoekt_repository, zoekt_index: index, state: :pending)
+
+            expect { execute }.not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+          end
+
+          it 'does not publish when the index was deleted meanwhile' do
+            allow(Search::Zoekt::Index).to receive(:find_by_id).with(index.id).and_return(nil)
+
+            expect { execute }.to change { delete_zoekt_task.reload.state }.to('done')
+              .and not_publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+          end
+
+          context 'when zoekt_chain_replica_ready_events is disabled' do
+            before do
+              stub_feature_flags(zoekt_chain_replica_ready_events: false)
+            end
+
+            it 'does not publish' do
+              expect { execute }.not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+            end
+          end
+        end
+
         context 'when repository is already deleted' do
           before do
             delete_zoekt_task.zoekt_repository.destroy!
           end
 
-          it 'moves the task to done' do
+          it 'moves the task to done without publishing IndexMarkedAsReadyEvent' do
             expect { execute }.to change { delete_zoekt_task.reload.state }.to('done')
+              .and not_publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
           end
         end
       end
@@ -138,7 +230,9 @@ RSpec.describe Search::Zoekt::CallbackService, feature_category: :global_search 
             expect(Gitlab::Metrics::ZoektTasksSlis).to receive(:increment_apdex).with(
               zoekt_node_id: index_zoekt_task.zoekt_node_id,
               task_type: index_zoekt_task.task_type,
-              duration: instance_of(Float)
+              duration: instance_of(Float),
+              queue_wait: nil,
+              processing: nil
             )
 
             execute
@@ -171,6 +265,196 @@ RSpec.describe Search::Zoekt::CallbackService, feature_category: :global_search 
           end
         end
       end
+
+      # The retry path rewrites `perform_at` into the future, so a success
+      # callback that races it computes a negative total. `_sum` must hold.
+      context 'when a retry has pushed perform_at into the future', :prometheus do
+        let(:task_type) { 'index' }
+        let(:task_id) { index_zoekt_task.id }
+
+        it 'does not decrease the total-duration _sum' do
+          histogram = Gitlab::Metrics::ZoektTasksSlis.send(:duration_histogram)
+          label_set = { zoekt_node: index_zoekt_task.zoekt_node_id.to_s, task_type: 'index_repo' }
+          histogram.observe(label_set, 60) # the series is absent until first observed
+          before_sum = histogram.values[label_set].sum.get
+
+          index_zoekt_task.update!(state: :processing, perform_at: 1.hour.from_now, claimed_until: nil)
+
+          execute
+
+          expect(histogram.values[label_set].sum.get).to eq(before_sum)
+        end
+      end
+
+      context 'when observing the queue-wait and processing split', :prometheus do
+        let(:task_type) { 'index' }
+        let(:task_id) { index_zoekt_task.id }
+        let(:offset) { Search::Zoekt::Task.claim_offset }
+        let(:labels) do
+          { zoekt_node: index_zoekt_task.zoekt_node_id.to_s, task_type: index_zoekt_task.task_type.to_s }
+        end
+
+        it 'records the wait from the claim derived off claimed_until, not off updated_at' do
+          freeze_time do
+            index_zoekt_task.update!(
+              state: :processing,
+              perform_at: 100.seconds.ago,
+              claimed_until: (offset - 40.seconds).from_now
+            )
+
+            expect(Gitlab::Metrics::ZoektTasksSlis).to receive(:observe_queue_duration)
+              .with(zoekt_node_id: index_zoekt_task.zoekt_node_id, task_type: index_zoekt_task.task_type,
+                duration: 60.0)
+            expect(Gitlab::Metrics::ZoektTasksSlis).to receive(:observe_processing_duration)
+              .with(zoekt_node_id: index_zoekt_task.zoekt_node_id, task_type: index_zoekt_task.task_type,
+                duration: 40.0)
+
+            execute
+          end
+        end
+
+        it 'records two observations summing to the apdex duration' do
+          freeze_time do
+            index_zoekt_task.update!(
+              state: :processing,
+              perform_at: 100.seconds.ago,
+              claimed_until: (offset - 40.seconds).from_now
+            )
+
+            observed = {}
+            allow(Gitlab::Metrics::ZoektTasksSlis).to receive(:increment_apdex) do |kw|
+              observed[:apdex] = kw[:duration]
+            end
+            allow(Gitlab::Metrics::ZoektTasksSlis).to receive(:observe_queue_duration) do |kw|
+              observed[:queue] = kw[:duration]
+            end
+            allow(Gitlab::Metrics::ZoektTasksSlis).to receive(:observe_processing_duration) do |kw|
+              observed[:processing] = kw[:duration]
+            end
+
+            execute
+
+            expect(observed[:queue] + observed[:processing]).to be_within(0.001).of(observed[:apdex])
+          end
+        end
+
+        it 'counts a 45-second wait at the le=60 bucket and not at le=30' do
+          freeze_time do
+            index_zoekt_task.update!(
+              state: :processing,
+              perform_at: 50.seconds.ago,
+              claimed_until: (offset - 5.seconds).from_now
+            )
+
+            execute
+
+            buckets = Gitlab::Metrics::ZoektTasksSlis.send(:queue_duration_histogram).get(labels)
+
+            expect(buckets[30]).to eq(0)
+            expect(buckets[60]).to eq(1)
+          end
+        end
+
+        it 'passes the split terms to increment_apdex for the log line' do
+          freeze_time do
+            index_zoekt_task.update!(
+              state: :processing,
+              perform_at: 100.seconds.ago,
+              claimed_until: (offset - 40.seconds).from_now
+            )
+
+            expect(Gitlab::Metrics::ZoektTasksSlis).to receive(:increment_apdex)
+              .with(hash_including(duration: 100.0, queue_wait: 60.0, processing: 40.0))
+
+            execute
+          end
+        end
+
+        it 'records the apdex and skips the split when claimed_until is NULL' do
+          index_zoekt_task.update!(state: :processing, perform_at: 100.seconds.ago, claimed_until: nil)
+
+          expect(Gitlab::Metrics::ZoektTasksSlis).to receive(:increment_apdex)
+            .with(hash_including(queue_wait: nil, processing: nil))
+          expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:observe_queue_duration)
+          expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:observe_processing_duration)
+
+          execute
+        end
+
+        it 'records the apdex and skips the split when the derived start precedes perform_at' do
+          index_zoekt_task.update!(
+            state: :processing,
+            perform_at: 10.seconds.ago,
+            claimed_until: (offset - 1.hour).from_now
+          )
+
+          expect(Gitlab::Metrics::ZoektTasksSlis).to receive(:increment_apdex)
+          expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:observe_queue_duration)
+          expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:observe_processing_duration)
+
+          execute
+        end
+
+        it 'records the apdex and skips the split when the derived start postdates now' do
+          index_zoekt_task.update!(
+            state: :processing,
+            perform_at: 1.hour.ago,
+            claimed_until: (offset + 1.hour).from_now
+          )
+
+          expect(Gitlab::Metrics::ZoektTasksSlis).to receive(:increment_apdex)
+          expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:observe_queue_duration)
+          expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:observe_processing_duration)
+
+          execute
+        end
+
+        context 'when the task is already done' do
+          it 'emits no second observation on either histogram' do
+            index_zoekt_task.update!(state: :done, claimed_until: (offset - 40.seconds).from_now)
+
+            expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:observe_queue_duration)
+            expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:observe_processing_duration)
+
+            execute
+          end
+        end
+
+        # The property a reader gets wrong when both ship: the split is a
+        # decomposition of the total, not a second opinion about it.
+        it 'observes the total duration and its two parts from one completion' do
+          freeze_time do
+            index_zoekt_task.update!(
+              state: :processing,
+              perform_at: 100.seconds.ago,
+              claimed_until: (offset - 40.seconds).from_now
+            )
+
+            observed = []
+            allow(Gitlab::Metrics::ZoektTasksSlis).to receive(:observe_queue_duration) do |kw|
+              observed << [:queue, kw[:duration]]
+            end
+            allow(Gitlab::Metrics::ZoektTasksSlis).to receive(:observe_processing_duration) do |kw|
+              observed << [:processing, kw[:duration]]
+            end
+
+            total = Gitlab::Metrics::ZoektTasksSlis.send(:duration_histogram)
+            allow(Gitlab::Metrics::ZoektTasksSlis).to receive(:duration_histogram).and_return(total)
+            allow(total).to receive(:observe).and_wrap_original do |orig, labels_arg, value|
+              observed << [:total, value]
+              orig.call(labels_arg, value)
+            end
+
+            execute
+
+            expect(observed.map(&:first)).to contain_exactly(:total, :queue, :processing)
+            by_kind = observed.to_h
+            expect(by_kind[:queue]).to eq(60.0)
+            expect(by_kind[:processing]).to eq(40.0)
+            expect(by_kind[:queue] + by_kind[:processing]).to be_within(0.001).of(by_kind[:total])
+          end
+        end
+      end
     end
 
     context 'for non-successful operation' do
@@ -198,6 +482,20 @@ RSpec.describe Search::Zoekt::CallbackService, feature_category: :global_search 
         it 'updates retries_left and perform_at without updating the task state' do
           expect { execute }.to change { zoekt_task.reload.retries_left }.by(-1).and not_change { zoekt_task.state }
           expect(zoekt_task.perform_at).to be_within(jitter).of(base_delay.from_now)
+        end
+      end
+
+      context 'when the task was claimed and is retried', :freeze_time do
+        let_it_be_with_reload(:zoekt_task) do
+          create(:zoekt_task, node: node, state: :processing, retries_left: 2, claimed_until: 1.hour.from_now)
+        end
+
+        let(:base_delay) { Search::Zoekt::Task::RETRY_DELAY * 2 }
+
+        it 'resets state to pending and clears the claim, so the next hand-out renews it' do
+          expect { execute }.to change { zoekt_task.reload.state }.from('processing').to('pending')
+            .and change { zoekt_task.claimed_until }.to(nil)
+            .and change { zoekt_task.retries_left }.by(-1)
         end
       end
 
@@ -254,6 +552,42 @@ RSpec.describe Search::Zoekt::CallbackService, feature_category: :global_search 
             expect(Gitlab::Metrics::ZoektTasksSlis).not_to receive(:increment_error_count)
 
             execute
+          end
+        end
+      end
+
+      context 'when the task has already reached a terminal state' do
+        where(:terminal_state) { %i[done skipped orphaned] }
+
+        with_them do
+          context 'with no retries left' do
+            let_it_be_with_reload(:zoekt_task) { create(:zoekt_task, node: node, retries_left: 1) }
+
+            before do
+              zoekt_task.update!(state: terminal_state)
+            end
+
+            it 'does not flip the task back to pending' do
+              expect { execute }.not_to change { zoekt_task.reload.state }
+            end
+
+            it 'does not publish a TaskFailed event' do
+              expect { execute }.not_to publish_event(Search::Zoekt::TaskFailedEvent)
+            end
+          end
+
+          context 'with retries remaining' do
+            # Also guards the retry branch: retries_left > 1 would otherwise route
+            # straight into the pending-reset without re-checking terminal state.
+            let_it_be_with_reload(:zoekt_task) { create(:zoekt_task, node: node, retries_left: 3) }
+
+            before do
+              zoekt_task.update!(state: terminal_state)
+            end
+
+            it 'does not flip the task back to pending when retries remain' do
+              expect { execute }.not_to change { zoekt_task.reload.state }
+            end
           end
         end
       end

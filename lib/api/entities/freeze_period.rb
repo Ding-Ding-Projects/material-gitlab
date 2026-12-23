@@ -7,7 +7,8 @@ module API
       expose :freeze_start, documentation: { type: 'String', example: '0 23 * * 5' }
       expose :freeze_end, documentation: { type: 'String', example: '0 8 * * 1' }
       expose :cron_timezone, documentation: { type: 'String', example: 'UTC' }
-      expose :created_at, :updated_at, documentation: { type: 'dateTime', example: '2020-05-15T17:03:35.702Z' }
+      expose :created_at, documentation: { type: 'DateTime', example: '2020-05-15T17:03:35.702Z' }
+      expose :updated_at, documentation: { type: 'DateTime', example: '2020-05-15T17:03:35.702Z' }
     end
   end
 end

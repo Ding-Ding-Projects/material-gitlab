@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Gitaly
 ---
 
@@ -44,7 +44,7 @@ GitLabは、設定された[リポジトリストレージ](../repository_storag
 
 ## ディスク要件 {#disk-requirements}
 
-GitalyとGitalyクラスター (Praefect) は、I/O負荷の高いプロセスであるため、効果的に動作させるには高速ローカルストレージが必要です。そのため、すべてのGitalyノードでソリッドステートドライブ（SSD）を使用することを強くおすすめします。これらのSSDは、Gitalyが多くの小さなファイルを並行処理でオペレートするため、高い読み取りおよび書き込みスループットが必要です。
+GitalyとGitaly Cluster (Praefect)は、I/O負荷の高いプロセスであるため、効果的に動作させるには高速ローカルストレージが必要です。そのため、すべてのGitalyノードでソリッドステートドライブ（SSD）を使用することを強くおすすめします。これらのSSDは、Gitalyが多くの小さなファイルを並行処理でオペレートするため、高い読み取りおよび書き込みスループットが必要です。
 
 参考として、次のチャートは、GitLab.com上のGitalyの本番環境フリート全体のP99ディスクIOPSを1分単位で示しています。データは、月曜日の朝に始まり、月曜日の朝に終わる7日間の代表的な期間からクエリされました。稼働週におけるトラフィック増加に伴い、IOPSが定期的にスパイクしていることがわかります。Rawデータではさらに大きなスパイクが確認でき、書き込みは最大で8000 IOPSに達しました。ディスクのスループットは、こうしたスパイクを処理できる必要があり、Gitalyリクエストの途切れを防ぐ上で不可欠です。
 
@@ -63,9 +63,9 @@ GitalyとGitalyクラスター (Praefect) は、I/O負荷の高いプロセス�
 
 執筆時点でのGitalyフリートの大部分は、`t2d-standard-32`インスタンスと`pd-ssd`ディスクです。[Advertised](https://cloud.google.com/compute/docs/disks/performance#t2d_instances)（アドバタイズ）されている最大書き込みおよび読み取りIOPSは60,000です。
 
-GitLab.comでは、GitLab Self-Managedインスタンスではデフォルトで有効になっていない、コストの大きいGit操作に対して、より厳格な[並行処理制限](concurrency_limiting.md)を設けています。反対に、並行処理制限が緩い場合や、特に大規模モノレポに対する操作、あるいは[pack-objectsキャッシュ](configure_gitaly.md#pack-objects-cache)の利用などによっても、ディスクアクティビティーは大幅に増加する可能性があります。
+GitLab.comでは、GitLab Self-Managedインスタンスではデフォルトで有効になっていない、コストの大きいGit操作に対して、より厳格な[並行処理制限](concurrency_limiting.md)を設けています。反対に、並行処理制限が緩い場合や、特に大規模モノレポに対する操作、あるいは[pack-objectsキャッシュ](configure_gitaly.md#pack-objects-cache)の利用などによっても、ディスクアクティビティは大幅に増加する可能性があります。
 
-実際には、独自の環境では、Gitalyインスタンスで観察されるディスクアクティビティーは、公開されているこれらの結果とは大きく異なる場合があります。クラウドプロバイダー環境で実行している場合、より大きなインスタンスを選択すると、通常、利用可能なディスクIOPSが増加します。スループットが保証されたプロビジョニングされたIOPSディスクタイプを選択することもできます。IOPSを正しく構成する方法については、クラウドプロバイダーのドキュメントを参照してください。
+実際には、独自の環境では、Gitalyインスタンスで観察されるディスクアクティビティは、公開されているこれらの結果とは大きく異なる場合があります。クラウドプロバイダー環境で実行している場合、より大きなインスタンスを選択すると、通常、利用可能なディスクIOPSが増加します。スループットが保証されたプロビジョニングされたIOPSディスクタイプを選択することもできます。IOPSを正しく構成する方法については、クラウドプロバイダーのドキュメントを参照してください。
 
 リポジトリデータについては、パフォーマンスと一貫性の理由から、GitalyとGitaly Cluster (Praefect)ではローカルストレージのみがサポートされています。[NFS](../nfs.md)や[クラウドベースのファイルシステム](../nfs.md#avoid-using-cloud-based-file-systems)などの代替手段はサポートされていません。
 

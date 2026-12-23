@@ -42,3 +42,12 @@ export const Loading = {
 export const NoData = {
   render: createStory({ response: groupTestCoverageNoDataResponse }),
 };
+
+// The component resets its data on error, so this looks like NoData.
+export const ErrorState = {
+  render: createStory({
+    mockApollo: createMockApollo([
+      [getGroupTestCoverage, () => Promise.reject(new Error('Network error'))],
+    ]),
+  }),
+};

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ディスカッションAPI
 ---
 
@@ -40,7 +40,7 @@ APIの結果はページネーションされるため、デフォルトでは�
 GET /projects/:id/issues/:issue_iid/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -165,7 +165,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/issues/:issue_iid/discussions/:discussion_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -190,7 +190,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/issues/:issue_iid/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -220,7 +220,7 @@ curl --request POST \
 POST /projects/:id/issues/:issue_iid/discussions/:discussion_id/notes
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -248,7 +248,7 @@ curl --request POST \
 PUT /projects/:id/issues/:issue_iid/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -276,7 +276,7 @@ curl --request PUT \
 DELETE /projects/:id/issues/:issue_iid/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -305,7 +305,7 @@ curl --request DELETE \
 GET /projects/:id/snippets/:snippet_id/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -413,7 +413,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/snippets/:snippet_id/discussions/:discussion_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型           | 必須 | 説明 |
 | --------------- | -------------- | -------- | ----------- |
@@ -438,7 +438,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/snippets/:snippet_id/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -465,7 +465,7 @@ curl --request POST \
 POST /projects/:id/snippets/:snippet_id/discussions/:discussion_id/notes
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -493,7 +493,7 @@ curl --request POST \
 PUT /projects/:id/snippets/:snippet_id/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型           | 必須 | 説明 |
 | --------------- | -------------- | -------- | ----------- |
@@ -521,7 +521,7 @@ curl --request PUT \
 DELETE /projects/:id/snippets/:snippet_id/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -567,7 +567,7 @@ curl --request DELETE \
 GET /groups/:id/epics/:epic_id/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -676,7 +676,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /groups/:id/epics/:epic_id/discussions/:discussion_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -701,7 +701,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /groups/:id/epics/:epic_id/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -728,7 +728,7 @@ curl --request POST \
 POST /groups/:id/epics/:epic_id/discussions/:discussion_id/notes
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -756,7 +756,7 @@ curl --request POST \
 PUT /groups/:id/epics/:epic_id/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -784,7 +784,7 @@ curl --request PUT \
 DELETE /groups/:id/epics/:epic_id/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -813,7 +813,7 @@ curl --request DELETE \
 GET /projects/:id/merge_requests/:merge_request_iid/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1026,7 +1026,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/merge_requests/:merge_request_iid/discussions/:discussion_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1199,7 +1199,7 @@ curl --request POST \
 PUT /projects/:id/merge_requests/:merge_request_iid/discussions/:discussion_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1226,7 +1226,7 @@ curl --request PUT \
 POST /projects/:id/merge_requests/:merge_request_iid/discussions/:discussion_id/notes
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1254,7 +1254,7 @@ curl --request POST \
 PUT /projects/:id/merge_requests/:merge_request_iid/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1291,7 +1291,7 @@ curl --request PUT \
 DELETE /projects/:id/merge_requests/:merge_request_iid/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1320,7 +1320,7 @@ curl --request DELETE \
 GET /projects/:id/repository/commits/:commit_id/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -1474,7 +1474,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/commits/:commit_id/discussions/:discussion_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -1499,7 +1499,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/repository/commits/:commit_id/discussions
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                 | 型              | 必須                         | 説明 |
 |---------------------------|-------------------|----------------------------------|-------------|
@@ -1545,7 +1545,7 @@ APIリクエストを作成するルールは、[マージリクエスト差分�
 POST /projects/:id/repository/commits/:commit_id/discussions/:discussion_id/notes
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -1573,7 +1573,7 @@ curl --request POST \
 PUT /projects/:id/repository/commits/:commit_id/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|
@@ -1609,7 +1609,7 @@ curl --request PUT \
 DELETE /projects/:id/repository/commits/:commit_id/discussions/:discussion_id/notes/:note_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |-----------------|-------------------|----------|-------------|

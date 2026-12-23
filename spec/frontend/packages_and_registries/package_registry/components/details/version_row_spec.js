@@ -91,12 +91,21 @@ describe('VersionRow', () => {
   });
 
   describe('left action template', () => {
-    it('does not render checkbox if not permitted', () => {
-      createComponent({
-        packageEntity: { ...packageVersion, userPermissions: { destroyPackage: false } },
+    describe('when destroying the package is not permitted', () => {
+      beforeEach(() => {
+        createComponent({
+          mountFn: mountExtended,
+          packageEntity: { ...packageVersion, userPermissions: { destroyPackage: false } },
+        });
       });
 
-      expect(findBulkDeleteAction().exists()).toBe(false);
+      it('does not render checkbox', () => {
+        expect(findBulkDeleteAction().exists()).toBe(false);
+      });
+
+      it('does not leave an empty left action container', () => {
+        expect(wrapper.findByTestId('left-action-container').exists()).toBe(false);
+      });
     });
 
     it('renders checkbox', () => {
@@ -106,12 +115,15 @@ describe('VersionRow', () => {
       expect(findBulkDeleteAction().attributes('checked')).toBeUndefined();
     });
 
-    it('emits select when checked', () => {
-      createComponent();
+    describe('when checked', () => {
+      beforeEach(() => {
+        createComponent();
+        findBulkDeleteAction().vm.$emit('change');
+      });
 
-      findBulkDeleteAction().vm.$emit('change');
-
-      expect(wrapper.emitted('select')).toHaveLength(1);
+      it('emits select', () => {
+        expect(wrapper.emitted('select')).toHaveLength(1);
+      });
     });
 
     it('renders checkbox in selected state if selected', () => {
@@ -123,12 +135,16 @@ describe('VersionRow', () => {
   });
 
   describe('delete button', () => {
-    it('does not exist when package cannot be destroyed', () => {
-      createComponent({
-        packageEntity: { ...packageVersion, userPermissions: { destroyPackage: false } },
+    describe('when package cannot be destroyed', () => {
+      beforeEach(() => {
+        createComponent({
+          packageEntity: { ...packageVersion, userPermissions: { destroyPackage: false } },
+        });
       });
 
-      expect(findDeleteDropdownItem().exists()).toBe(false);
+      it('does not exist', () => {
+        expect(findDeleteDropdownItem().exists()).toBe(false);
+      });
     });
 
     it('exists', () => {
@@ -137,12 +153,15 @@ describe('VersionRow', () => {
       expect(findDeleteDropdownItem().exists()).toBe(true);
     });
 
-    it('emits the delete event when the delete button is clicked', async () => {
-      createComponent({ mountFn: mountExtended });
+    describe('when the delete button is clicked', () => {
+      beforeEach(async () => {
+        createComponent({ mountFn: mountExtended });
+        await findDeleteDropdownItem().find('button').trigger('click');
+      });
 
-      await findDeleteDropdownItem().find('button').trigger('click');
-
-      expect(wrapper.emitted('delete')).toHaveLength(1);
+      it('emits the delete event', () => {
+        expect(wrapper.emitted('delete')).toHaveLength(1);
+      });
     });
   });
 

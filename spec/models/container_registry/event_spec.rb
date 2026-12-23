@@ -25,6 +25,51 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
     end
   end
 
+  describe '#user' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:deploy_token) { create(:deploy_token, projects: [project]) }
+    let_it_be(:rsa_key) { OpenSSL::PKey::RSA.generate(3072) }
+
+    let(:key_file) { Tempfile.new('keypath') }
+    let(:user_id) { user.id }
+    let(:deploy_token_id) { deploy_token.id }
+    let(:token) do
+      ContainerRegistry::SigningToken.new(key_file.path).tap { |token| token[:user_info] = { id_key => origin_id } }
+    end
+
+    let(:raw_event) { { 'action' => 'push', 'actor' => { 'user_type' => user_type, 'user' => token.encoded } } }
+
+    subject { described_class.new(raw_event).user }
+
+    before do
+      allow(Gitlab.config.registry).to receive(:key).and_return(key_file.path)
+      File.write(key_file.path, rsa_key.to_pem)
+    end
+
+    after do
+      ContainerRegistry::SigningToken::KEYS.delete(key_file.path)
+      key_file.close
+      FileUtils.rm_f(key_file.path)
+    end
+
+    where(:user_type, :id_key, :origin_id, :expected_user) do
+      'gitlab_or_ldap' | :user_id         | ref(:user_id)                | ref(:user)
+      'deploy_token'   | :deploy_token_id | ref(:deploy_token_id)        | nil
+      'gitlab_or_ldap' | :user_id         | ref(:non_existing_record_id) | nil
+      'deploy_token'   | :deploy_token_id | ref(:non_existing_record_id) | nil
+    end
+
+    with_them do
+      it { is_expected.to eq(expected_user) }
+    end
+
+    context 'without an actor' do
+      let(:raw_event) { { 'action' => 'push' } }
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe '#handle!' do
     let(:action) { 'push' }
     let(:repository) { project.full_path }
@@ -114,23 +159,26 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
 
     let_it_be(:rsa_key) { OpenSSL::PKey::RSA.generate(3072) }
     let(:raw_event) { { 'action' => action, 'target' => target } }
+    let(:signing_key) { rsa_key }
     let(:key_file) { Tempfile.new('keypath') }
 
     before do
       allow(Gitlab.config.registry).to receive_messages(enabled: true, issuer: 'rspec', key: key_file.path)
-      allow(OpenSSL::PKey::RSA).to receive(:new).and_return(rsa_key)
-
-      allow_next_instance_of(JSONWebToken::RSAToken) do |instance|
-        allow(instance).to receive(:key).and_return(rsa_key)
-      end
+      File.write(key_file.path, signing_key.to_pem)
     end
 
-    subject { described_class.new(raw_event).track! }
+    after do
+      ContainerRegistry::SigningToken::KEYS.delete(key_file.path)
+      key_file.close
+      FileUtils.rm_f(key_file.path)
+    end
+
+    subject(:track_event) { described_class.new(raw_event).track! }
 
     shared_examples 'tracking a deploy_token internal event' do
       it 'sends a tracking event' do
         event_name = "i_container_registry_#{event}_deploy_token"
-        expect { subject }
+        expect { track_event }
           .to trigger_internal_events(event_name)
           .with(
             project: project,
@@ -144,7 +192,7 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
     shared_examples 'tracking a user internal event' do
       it 'sends a tracking event' do
         event_name = "i_container_registry_#{event}_user"
-        expect { subject }
+        expect { track_event }
           .to trigger_internal_events(event_name)
           .with(
             user: originator,
@@ -157,7 +205,7 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
 
     shared_examples 'no tracking is sent' do
       it 'does not send a tracking event' do
-        expect { subject }.not_to trigger_internal_events
+        expect { track_event }.not_to trigger_internal_events
       end
     end
 
@@ -167,7 +215,7 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
           expect(originator_class).to receive(:find).with(originator.id)
         end
 
-        subject
+        track_event
       end
     end
 
@@ -189,7 +237,7 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
       with_them do
         # Internal events are tested via the shared examples in the actor-specific contexts below
         it 'processes the event' do
-          expect { subject }.not_to raise_error
+          expect { track_event }.not_to raise_error
         end
       end
     end
@@ -213,7 +261,7 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
       with_them do
         # Internal events are tested via the shared examples in the actor-specific contexts below
         it 'processes the event' do
-          expect { subject }.not_to raise_error
+          expect { track_event }.not_to raise_error
         end
       end
     end
@@ -249,7 +297,7 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
         end
 
         let(:token) do
-          JSONWebToken::RSAToken.new(rsa_key).tap do |token|
+          ContainerRegistry::SigningToken.new(key_file.path).tap do |token|
             token[:user_info] = deploy_token_info
           end
         end
@@ -287,9 +335,10 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
           let(:target) { { 'tag' => 'latest' } }
 
           context 'when the registry key file does not exist' do
+            let!(:encoded_user) { raw_event }
+
             before do
-              allow(File).to receive(:read).and_call_original
-              allow(File).to receive(:read).with(key_file.path).and_raise(Errno::ENOENT)
+              File.unlink(key_file.path)
             end
 
             it_behaves_like 'no tracking is sent'
@@ -299,7 +348,7 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
             context "when JWT decoding encounters #{error}" do
               before do
                 allow(JWT).to receive(:decode)
-                .with(token.encoded, rsa_key, true, { algorithm: "RS256", verify_expiration: true })
+                .with(token.encoded, kind_of(OpenSSL::PKey::RSA), true, { algorithm: 'RS256' })
                 .and_raise(error)
               end
 
@@ -323,7 +372,7 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
         end
 
         let(:token) do
-          JSONWebToken::RSAToken.new(rsa_key).tap do |token|
+          ContainerRegistry::SigningToken.new(key_file.path).tap do |token|
             token[:user_info] = user_info
           end
         end
@@ -350,11 +399,22 @@ RSpec.describe ContainerRegistry::Event, feature_category: :container_registry d
           it_behaves_like 'tracking a user internal event'
         end
 
+        context 'with an ECDSA signing key' do
+          let(:signing_key) { OpenSSL::PKey::EC.generate('secp384r1') }
+          let(:target) { { 'tag' => 'latest', 'repository' => 'group/test/container' } }
+          let(:action) { 'push' }
+          let(:event) { 'push_tag' }
+          let(:user_type) { 'personal_access_token' }
+          let(:count) { 1 }
+
+          it_behaves_like 'tracking a user internal event'
+        end
+
         context 'when the event is not a valid trackable event' do
           where(:target, :action, :event, :user_type, :count) do
-            { 'repository' => 'foo/bar' }  | 'delete'   | 'delete_repository'  |  'not_a_user'              |  0
-            { 'tag' => 'latest' }          | 'copy'     | ''                   |  nil                       |  0
-            { 'repository' => 'foo/bar' }  | 'copy'     | ''                   |  ''                        |  0
+            { 'repository' => 'foo/bar' } | 'delete' | 'delete_repository' | 'not_a_user' | 0
+            { 'tag' => 'latest' }         | 'copy'   | ''                  | nil          | 0
+            { 'repository' => 'foo/bar' } | 'copy'   | ''                  | ''           | 0
           end
 
           with_them do

@@ -8,12 +8,12 @@ RSpec.describe BlobViewer::License do
   let(:project) { create(:project, :repository) }
   let(:blob) { fake_blob(path: 'LICENSE') }
 
-  subject { described_class.new(blob) }
+  subject(:viewer) { described_class.new(blob) }
 
   describe '#license' do
     it 'returns the blob project repository license' do
-      expect(subject.license).not_to be_nil
-      expect(subject.license).to eq(project.repository.license)
+      expect(viewer.license).not_to be_nil
+      expect(viewer.license).to eq(project.repository.license)
     end
   end
 
@@ -24,13 +24,13 @@ RSpec.describe BlobViewer::License do
       end
 
       it 'returns :unknown_license' do
-        expect(subject.render_error).to eq(:unknown_license)
+        expect(viewer.render_error).to eq(:unknown_license)
       end
     end
 
     context 'when there is a license' do
       it 'returns nil' do
-        expect(subject.render_error).to be_nil
+        expect(viewer.render_error).to be_nil
       end
     end
   end

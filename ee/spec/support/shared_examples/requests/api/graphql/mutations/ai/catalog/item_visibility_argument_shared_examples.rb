@@ -19,40 +19,6 @@ RSpec.shared_examples 'an AI catalog mutation with a visibility argument' do
       expect(graphql_errors.first['message']).to include(mutually_exclusive_error_message)
     end
   end
-
-  context 'when ai_catalog_internal_visibility feature flag is disabled' do
-    before do
-      stub_feature_flags(ai_catalog_internal_visibility: false)
-    end
-
-    context 'when visibility is RESTRICTED' do
-      it 'returns a restricted visibility not available error' do
-        execute
-
-        expect(graphql_errors.first['message']).to include('`restricted` visibility is not available')
-      end
-    end
-
-    context 'when visibility is PUBLIC' do
-      let(:params) { super().merge(visibility: 'PUBLIC') }
-
-      it 'does not return an error' do
-        execute
-
-        expect(graphql_errors).to be_blank
-      end
-    end
-
-    context 'when visibility is PRIVATE' do
-      let(:params) { super().merge(visibility: 'PRIVATE') }
-
-      it 'does not return an error' do
-        execute
-
-        expect(graphql_errors).to be_blank
-      end
-    end
-  end
 end
 
 RSpec.shared_examples 'an AI catalog create mutation with a visibility argument' do
@@ -65,17 +31,7 @@ RSpec.shared_examples 'an AI catalog create mutation with a visibility argument'
       execute
 
       expect(graphql_data_at(mutation_name, :item, :visibility)).to eq('RESTRICTED')
-      expect(Ai::Catalog::Item.last).to have_attributes(visibility: 'restricted', public: false)
-    end
-
-    context 'when ai_catalog_internal_visibility feature flag is disabled' do
-      before do
-        stub_feature_flags(ai_catalog_internal_visibility: false)
-      end
-
-      it 'does not create an item' do
-        expect { execute }.not_to change { Ai::Catalog::Item.count }
-      end
+      expect(Ai::Catalog::Item.last).to have_attributes(visibility: 'restricted')
     end
   end
 
@@ -100,7 +56,7 @@ RSpec.shared_examples 'an AI catalog update mutation with a visibility argument'
       execute
 
       expect(graphql_data_at(mutation_name, :item, :visibility)).to eq('RESTRICTED')
-      expect(visibility_item.reload).to have_attributes(visibility: 'restricted', public: false)
+      expect(visibility_item.reload).to have_attributes(visibility: 'restricted')
     end
   end
 end

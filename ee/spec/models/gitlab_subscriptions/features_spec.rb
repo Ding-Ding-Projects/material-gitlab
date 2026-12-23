@@ -11,10 +11,16 @@ RSpec.describe GitlabSubscriptions::Features, feature_category: :subscription_ma
         end
       end
     end
+
+    it 'maps every SaaS plan name to a plan_name_uid' do
+      saas_plan_names = described_class::LICENSE_PLANS_TO_SAAS_PLANS.values.flatten
+
+      expect(::Plan.uids_for_names(saas_plan_names).size).to eq(saas_plan_names.size)
+    end
   end
 
   describe '.plans_with_feature' do
-    subject { described_class.plans_with_feature(feature) }
+    subject(:plans) { described_class.plans_with_feature(feature) }
 
     it 'starter feature is in all plans' do
       (described_class::STARTER_FEATURES - described_class::GLOBAL_FEATURES).each do |feature|
@@ -40,7 +46,7 @@ RSpec.describe GitlabSubscriptions::Features, feature_category: :subscription_ma
     context 'when param is a global feature' do
       let(:feature) { described_class::GLOBAL_FEATURES.sample }
 
-      it { expect { subject }.to raise_error(ArgumentError) }
+      it { expect { plans }.to raise_error(ArgumentError) }
     end
 
     context 'when feature does not exist' do
@@ -50,14 +56,48 @@ RSpec.describe GitlabSubscriptions::Features, feature_category: :subscription_ma
     end
   end
 
+  describe '.minimum_plan_for' do
+    subject(:minimum_plan) { described_class.minimum_plan_for(feature) }
+
+    context 'with a starter feature' do
+      let(:feature) { (described_class::STARTER_FEATURES - described_class::GLOBAL_FEATURES).first }
+
+      it { is_expected.to eq(License::STARTER_PLAN) }
+    end
+
+    context 'with a premium feature' do
+      let(:feature) { (described_class::PREMIUM_FEATURES - described_class::GLOBAL_FEATURES).first }
+
+      it { is_expected.to eq(License::PREMIUM_PLAN) }
+    end
+
+    context 'with an ultimate feature' do
+      let(:feature) { (described_class::ULTIMATE_FEATURES - described_class::GLOBAL_FEATURES).first }
+
+      it { is_expected.to eq(License::ULTIMATE_PLAN) }
+    end
+
+    context 'when param is a global feature' do
+      let(:feature) { described_class::GLOBAL_FEATURES.sample }
+
+      it { expect { minimum_plan }.to raise_error(ArgumentError) }
+    end
+
+    context 'when feature does not exist' do
+      let(:feature) { :does_not_exist }
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe '.saas_plans_with_feature' do
-    subject { described_class.saas_plans_with_feature(feature) }
+    subject(:saas_plans) { described_class.saas_plans_with_feature(feature) }
 
     describe 'a Starter feature' do
       let(:feature) { :audit_events }
 
       it 'is present in all paid plans' do
-        expect(subject).to contain_exactly(*::Plan::PAID_HOSTED_PLANS)
+        expect(saas_plans).to match_array(::Plan::PAID_HOSTED_PLANS)
       end
     end
 
@@ -66,7 +106,7 @@ RSpec.describe GitlabSubscriptions::Features, feature_category: :subscription_ma
 
       it 'is present in all Premium+ plans' do
         expected_plans = ::Plan::PAID_HOSTED_PLANS - [::Plan::BRONZE]
-        expect(subject).to contain_exactly(*expected_plans)
+        expect(saas_plans).to match_array(expected_plans)
       end
     end
 
@@ -75,7 +115,7 @@ RSpec.describe GitlabSubscriptions::Features, feature_category: :subscription_ma
 
       it 'is present in all top plans' do
         expected_plans = ::Plan::PAID_HOSTED_PLANS - [::Plan::BRONZE, ::Plan::SILVER, ::Plan::PREMIUM, ::Plan::PREMIUM_TRIAL]
-        expect(subject).to contain_exactly(*expected_plans)
+        expect(saas_plans).to match_array(expected_plans)
       end
     end
 
@@ -83,7 +123,7 @@ RSpec.describe GitlabSubscriptions::Features, feature_category: :subscription_ma
       let(:feature) { :elastic_search }
 
       it 'cannot be checked using this method' do
-        expect { subject }.to raise_error(ArgumentError)
+        expect { saas_plans }.to raise_error(ArgumentError)
       end
     end
 
@@ -91,7 +131,7 @@ RSpec.describe GitlabSubscriptions::Features, feature_category: :subscription_ma
       let(:feature) { :unknown_feature }
 
       it 'is not in any plan' do
-        expect(subject).to be_empty
+        expect(saas_plans).to be_empty
       end
     end
   end

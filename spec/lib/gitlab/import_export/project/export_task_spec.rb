@@ -23,7 +23,7 @@ RSpec.describe Gitlab::ImportExport::Project::ExportTask, :silence_stdout, featu
     }
   end
 
-  subject { rake_task.export }
+  subject(:export) { rake_task.export }
 
   context 'when project is found' do
     let(:project) { create(:project, creator: user, namespace: user.namespace) }
@@ -39,9 +39,9 @@ RSpec.describe Gitlab::ImportExport::Project::ExportTask, :silence_stdout, featu
     it_behaves_like 'rake task with disabled object_storage', ::Projects::ImportExport::ExportService, :success
 
     it 'performs project export successfully' do
-      expect { subject }.to output(/Done!/).to_stdout
+      expect { export }.to output(/Done!/).to_stdout
 
-      expect(subject).to eq(true)
+      expect(export).to be(true)
 
       expect(File).to exist(file_path)
     end
@@ -51,11 +51,11 @@ RSpec.describe Gitlab::ImportExport::Project::ExportTask, :silence_stdout, featu
     let(:project_path) { 'invalid project path' }
 
     it 'logs an error' do
-      expect { subject }.to output(/Project with path: #{project_path} was not found. Please provide correct project path/).to_stdout
+      expect { export }.to output(/Project with path: #{project_path} was not found. Please provide correct project path/).to_stdout
     end
 
     it 'returns false' do
-      expect(subject).to eq(false)
+      expect(export).to be(false)
     end
   end
 
@@ -63,11 +63,11 @@ RSpec.describe Gitlab::ImportExport::Project::ExportTask, :silence_stdout, featu
     let(:file_path) { '/invalid_file_path/test_project_export.tar.gz' }
 
     it 'logs an error' do
-      expect { subject }.to output(/Invalid file path: #{file_path}. Please provide correct file path/).to_stdout
+      expect { export }.to output(/Invalid file path: #{file_path}. Please provide correct file path/).to_stdout
     end
 
     it 'returns false' do
-      expect(subject).to eq(false)
+      expect(export).to be(false)
     end
   end
 
@@ -81,7 +81,7 @@ RSpec.describe Gitlab::ImportExport::Project::ExportTask, :silence_stdout, featu
     it 'error is logged' do
       expect(rake_task).to receive(:error).and_call_original
 
-      expect(subject).to eq(false)
+      expect(export).to be(false)
     end
   end
 
@@ -95,7 +95,7 @@ RSpec.describe Gitlab::ImportExport::Project::ExportTask, :silence_stdout, featu
     it 'error is logged' do
       expect(rake_task).to receive(:error).and_call_original
 
-      expect(subject).to eq(false)
+      expect(export).to be(false)
     end
   end
 end

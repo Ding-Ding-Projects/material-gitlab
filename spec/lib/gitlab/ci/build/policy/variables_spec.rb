@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Ci::Build::Policy::Variables do
   let_it_be(:project) { create(:project) }
 
   let(:pipeline) do
-    build(:ci_empty_pipeline, project: project, ref: 'master', source: :push)
+    build(:ci_pipeline, project: project, ref: 'master', source: :push)
   end
 
   let(:ci_build) do
@@ -14,8 +14,7 @@ RSpec.describe Gitlab::Ci::Build::Policy::Variables do
   end
 
   let(:seed) do
-    double('build seed',
-      to_resource: ci_build,
+    instance_double(Gitlab::Ci::Build::Context::Build,
       variables_hash: ci_build.scoped_variables.to_hash
     )
   end
@@ -80,23 +79,22 @@ RSpec.describe Gitlab::Ci::Build::Policy::Variables do
       described_class.new('$VAR').satisfied_by?(pipeline, seed)
 
       expect(pipeline).not_to be_persisted
-      expect(seed.to_resource).not_to be_persisted
+      expect(ci_build).not_to be_persisted
     end
 
     context 'when a bridge job is used' do
       let(:bridge) do
-        build(:ci_bridge, pipeline: pipeline, project: project, ref: 'master')
+        build(:ci_bridge, pipeline: pipeline, project: project, ref: 'master', name: 'deploy_bridge')
       end
 
       let(:seed) do
-        double('bridge seed',
-          to_resource: bridge,
-          variables_hash: ci_build.scoped_variables.to_hash
+        instance_double(Gitlab::Ci::Build::Context::Build,
+          variables_hash: bridge.scoped_variables.to_hash
         )
       end
 
       it 'is satisfied by a matching expression for a bridge job' do
-        policy = described_class.new(['$MY_VARIABLE'])
+        policy = described_class.new(['$MY_VARIABLE && $CI_JOB_NAME == "deploy_bridge"'])
 
         expect(policy).to be_satisfied_by(pipeline, seed)
       end
@@ -109,7 +107,6 @@ RSpec.describe Gitlab::Ci::Build::Policy::Variables do
           pipeline: pipeline,
           project: project,
           ref: 'master',
-          stage: 'review',
           environment: 'test/$CI_JOB_STAGE/1',
           ci_stage: build(:ci_stage, name: 'review', project: project, pipeline: pipeline)
         )

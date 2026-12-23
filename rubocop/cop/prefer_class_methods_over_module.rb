@@ -62,11 +62,7 @@ module RuboCop
       end
 
       def container_module_of(node)
-        while node = node.parent
-          break if node.module_type?
-        end
-
-        node
+        node.each_ancestor(:module).first
       end
 
       def module_range(node)

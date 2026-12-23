@@ -13,9 +13,6 @@ module Gitlab
         include Gitlab::View::Presenter::Base
 
         delegator_override_with Gitlab::Routing.url_helpers
-        delegator_override :can?
-        delegator_override :can_all?
-        delegator_override :can_any?
         delegator_override :declarative_policy_delegate
         delegator_override :present
         delegator_override :web_url
@@ -24,9 +21,7 @@ module Gitlab
           @subject = subject
 
           attributes.each do |key, value|
-            if subject.respond_to?(key)
-              raise CannotOverrideMethodError, "#{subject} already respond to #{key}!"
-            end
+            raise CannotOverrideMethodError, "#{subject} already respond to #{key}!" if subject.respond_to?(key)
 
             define_singleton_method(key) { value }
           end

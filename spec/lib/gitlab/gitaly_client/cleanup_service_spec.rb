@@ -3,9 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::GitalyClient::CleanupService, feature_category: :gitaly do
+  using RSpec::Parameterized::TableSyntax
+
   let(:project) { create(:project) }
-  let(:storage_name) { project.repository_storage }
-  let(:relative_path) { project.disk_path + '.git' }
   let(:client) { described_class.new(project.repository) }
 
   describe '#apply_bfg_object_map_stream' do
@@ -21,6 +21,51 @@ RSpec.describe Gitlab::GitalyClient::CleanupService, feature_category: :gitaly d
       end
 
       client.apply_bfg_object_map_stream(StringIO.new)
+    end
+
+    it 'asks to cancel the call when the consumer stops reading' do
+      client
+
+      expect(Gitlab::GitalyClient).to receive(:call)
+        .with(
+          anything, :cleanup_service, :apply_bfg_object_map_stream, anything,
+          hash_including(cancel_abandoned_stream: true)
+        )
+        .and_return([])
+
+      client.apply_bfg_object_map_stream(StringIO.new)
+    end
+
+    describe 'streamed requests' do
+      let(:streamed_requests) do
+        client # create the project before GitalyClient.call is stubbed
+        enum = nil
+        allow(Gitlab::GitalyClient).to receive(:call) do |*args|
+          enum = args[3]
+          []
+        end
+
+        client.apply_bfg_object_map_stream(io)
+        enum.to_a
+      end
+
+      before do
+        stub_const('Gitlab::GitalyClient::RepositoryService::MAX_MSG_SIZE', 4)
+      end
+
+      where(:object_map, :expected_chunks) do
+        ''           | []
+        'abcdefgh'   | %w[abcd efgh]
+        'abcdefghij' | %w[abcd efgh ij]
+      end
+
+      with_them do
+        let(:io) { StringIO.new(object_map) }
+
+        it 'sends the repository request followed by one request per chunk' do
+          expect(streamed_requests.map(&:object_map)).to eq(['', *expected_chunks])
+        end
+      end
     end
   end
 

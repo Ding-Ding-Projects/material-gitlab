@@ -1,6 +1,5 @@
 <script>
-// eslint-disable-next-line no-restricted-imports
-import { mapGetters } from 'vuex';
+import { mapState } from 'pinia';
 import {
   nMonthsBefore,
   getCurrentUtcDate,
@@ -12,6 +11,7 @@ import { transformFilters } from 'ee/analytics/shared/utils';
 import { DEFAULT_RENAMED_FILTER_KEYS } from 'ee/analytics/shared/constants';
 import FilteredSearchIssueAnalytics from '../filtered_search_issues_analytics';
 import { DEFAULT_MONTHS_BACK } from '../constants';
+import { useIssuesAnalytics } from '../stores';
 import IssuesAnalyticsTable from './issues_analytics_table.vue';
 import IssuesAnalyticsChart from './issues_analytics_chart.vue';
 import TotalIssuesAnalyticsChart from './total_issues_analytics_chart.vue';
@@ -19,6 +19,7 @@ import TotalIssuesAnalyticsChart from './total_issues_analytics_chart.vue';
 const DROP_FILTER_KEYS = ['scope', 'include_subepics'];
 
 export default {
+  name: 'IssuesAnalytics',
   components: {
     IssuesAnalyticsTable,
     IssuesAnalyticsChart,
@@ -36,7 +37,7 @@ export default {
     },
   },
   computed: {
-    ...mapGetters('issueAnalytics', ['appliedFilters']),
+    ...mapState(useIssuesAnalytics, ['appliedFilters']),
     supportsIssuesCompletedAnalytics() {
       return this.hasIssuesCompletedFeature;
     },
@@ -73,7 +74,9 @@ export default {
       handler(filters) {
         if (filters?.search) {
           createAlert({
-            message: this.$options.i18n.rawTextSearchWarning,
+            message: s__(
+              'IssuesAnalytics|Raw text search is not supported. Please use the available filters.',
+            ),
             variant: VARIANT_WARNING,
           });
         }
@@ -94,11 +97,6 @@ export default {
     hideFilteredSearchBar() {
       this.filterBlockEl.classList.add('hide');
     },
-  },
-  i18n: {
-    rawTextSearchWarning: s__(
-      'IssuesAnalytics|Raw text search is not supported. Please use the available filters.',
-    ),
   },
 };
 </script>

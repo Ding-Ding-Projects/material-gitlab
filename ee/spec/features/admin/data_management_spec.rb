@@ -16,7 +16,7 @@ RSpec.describe 'Admin > Data Management', :enable_admin_mode, feature_category: 
     it 'renders page', :js do
       visit admin_data_management_path
 
-      expect(page).to have_content(_('Data management'))
+      expect(page).to have_text(_('Data management'))
     end
   end
 
@@ -27,7 +27,7 @@ RSpec.describe 'Admin > Data Management', :enable_admin_mode, feature_category: 
     it 'renders page', :js do
       visit show_path
 
-      expect(page).to have_content("#{model.class.name}/#{model.id}")
+      expect(page).to have_text("#{model.class.name}/#{model.id}")
     end
   end
 end

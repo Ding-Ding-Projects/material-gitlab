@@ -32,9 +32,10 @@ module RemoteDevelopment
       WORKSPACE_RECONCILED_ACTUAL_STATE_FILE_NAME = "gl_workspace_reconciled_actual_state.txt"
       WORKSPACE_RECONCILED_ACTUAL_STATE_FILE_PATH =
         "#{VARIABLES_VOLUME_PATH}/#{WORKSPACE_RECONCILED_ACTUAL_STATE_FILE_NAME}".freeze
-      # Image digest used to avoid arm64 compatibility issues in local development
-      # See https://gitlab.com/gitlab-org/gitlab/-/issues/550128 for tracking arm64 support
-      WORKSPACE_TOOLS_IMAGE = "registry.gitlab.com/gitlab-org/gitlab-build-images:20250903132715-workspaces-tools@sha256:0f92a034804994de1cd5fa3b77833f3f167b652ae9bc89f478d1e74319378f0e" # rubocop:disable Layout/LineLength, Lint/RedundantCopDisableDirective -- Docker image should not be in multi-lines
+      # Pinned by the digest of the multi-platform image index (linux/amd64 and linux/arm64), so the container
+      # runtime pulls the variant matching the node. The tools run inside the workspace's main container, so the
+      # default devfile image (settings/default_devfile.yaml) must be built for the same platforms.
+      WORKSPACE_TOOLS_IMAGE = "registry.gitlab.com/gitlab-org/gitlab-build-images:20261013232549-workspaces-tools@sha256:ec12f2a705dac25bc0aa6dcf80b01a5de35ece297a258e5677dc023c82ee7ef6" # rubocop:disable Layout/LineLength, Lint/RedundantCopDisableDirective -- Docker image should not be in multi-lines
     end
   end
 end

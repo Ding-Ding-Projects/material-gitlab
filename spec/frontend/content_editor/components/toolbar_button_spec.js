@@ -66,51 +66,79 @@ describe('content_editor/components/toolbar_button', () => {
     });
   });
 
-  it.each`
+  describe.each`
     editorState                             | outcomeDescription         | outcome
     ${{ isActive: true, isFocused: true }}  | ${'button is active'}      | ${true}
     ${{ isActive: false, isFocused: true }} | ${'button is not active'}  | ${false}
     ${{ isActive: true, isFocused: false }} | ${'button is not active '} | ${false}
-  `(
-    '$outcomeDescription when when editor state is $editorState',
-    async ({ editorState, outcome }) => {
+  `('when editor state is $editorState', ({ editorState, outcomeDescription, outcome }) => {
+    beforeEach(async () => {
       tiptapEditor.isActive.mockReturnValueOnce(editorState.isActive);
       tiptapEditor.isFocused = editorState.isFocused;
 
       buildWrapper();
 
       await emitEditorEvent({ event: 'transaction', tiptapEditor });
-
-      expect(findButton().props('selected')).toBe(outcome);
-      expect(tiptapEditor.isActive).toHaveBeenCalledWith(CONTENT_TYPE);
-    },
-  );
-
-  describe('when button is clicked', () => {
-    it('executes the content type command when executeCommand = true', async () => {
-      const editorCommand = 'toggleFoo';
-      const mockCommands = mockChainedCommands(tiptapEditor, [editorCommand, 'focus', 'run']);
-
-      buildWrapper({ editorCommand });
-
-      await findButton().vm.$emit('click');
-
-      expect(mockCommands[editorCommand]).toHaveBeenCalled();
-      expect(mockCommands.focus).toHaveBeenCalled();
-      expect(mockCommands.run).toHaveBeenCalled();
-      expect(wrapper.emitted().execute).toHaveLength(1);
     });
 
-    it('does not executes the content type command when executeCommand = false', async () => {
-      const editorCommand = 'toggleFoo';
-      const mockCommands = mockChainedCommands(tiptapEditor, [editorCommand, 'run']);
+    it(`${outcomeDescription}`, () => {
+      expect(findButton().props('selected')).toBe(outcome);
+      expect(findButton().attributes('aria-pressed')).toBe(String(outcome));
+      expect(tiptapEditor.isActive).toHaveBeenCalledWith(CONTENT_TYPE);
+    });
+  });
 
-      buildWrapper();
+  it('sets aria-pressed to false before the first editor transaction', () => {
+    buildWrapper();
 
-      await findButton().vm.$emit('click');
+    expect(findButton().attributes('aria-pressed')).toBe('false');
+  });
 
-      expect(mockCommands[editorCommand]).not.toHaveBeenCalled();
-      expect(wrapper.emitted().execute).toHaveLength(1);
+  describe('when showActiveState is false', () => {
+    beforeEach(() => {
+      buildWrapper({ showActiveState: false });
+    });
+
+    it('does not set aria-pressed', () => {
+      expect(findButton().attributes('aria-pressed')).toBeUndefined();
+    });
+  });
+
+  describe('when button is clicked', () => {
+    describe('when executeCommand = true', () => {
+      let editorCommand;
+      let mockCommands;
+
+      beforeEach(async () => {
+        editorCommand = 'toggleFoo';
+        mockCommands = mockChainedCommands(tiptapEditor, [editorCommand, 'focus', 'run']);
+        buildWrapper({ editorCommand });
+        await findButton().vm.$emit('click');
+      });
+
+      it('executes the content type command', () => {
+        expect(mockCommands[editorCommand]).toHaveBeenCalled();
+        expect(mockCommands.focus).toHaveBeenCalled();
+        expect(mockCommands.run).toHaveBeenCalled();
+        expect(wrapper.emitted().execute).toHaveLength(1);
+      });
+    });
+
+    describe('when executeCommand = false', () => {
+      let editorCommand;
+      let mockCommands;
+
+      beforeEach(async () => {
+        editorCommand = 'toggleFoo';
+        mockCommands = mockChainedCommands(tiptapEditor, [editorCommand, 'run']);
+        buildWrapper();
+        await findButton().vm.$emit('click');
+      });
+
+      it('does not executes the content type command', () => {
+        expect(mockCommands[editorCommand]).not.toHaveBeenCalled();
+        expect(wrapper.emitted().execute).toHaveLength(1);
+      });
     });
   });
 });

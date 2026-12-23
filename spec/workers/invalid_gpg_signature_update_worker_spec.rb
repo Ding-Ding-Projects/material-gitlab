@@ -6,9 +6,12 @@ RSpec.describe InvalidGpgSignatureUpdateWorker, feature_category: :source_code_m
   context 'when GpgKey is found' do
     it 'calls NotificationService.new.run' do
       gpg_key = create(:gpg_key)
-      invalid_signature_updater = double(:invalid_signature_updater)
+      invalid_signature_updater = instance_double(Gitlab::Gpg::InvalidGpgSignatureUpdater)
 
-      expect(Gitlab::Gpg::InvalidGpgSignatureUpdater).to receive(:new).with(gpg_key).and_return(invalid_signature_updater)
+      expect(Gitlab::Gpg::InvalidGpgSignatureUpdater)
+        .to receive(:new)
+        .with(gpg_key)
+        .and_return(invalid_signature_updater)
       expect(invalid_signature_updater).to receive(:run)
 
       described_class.new.perform(gpg_key.id)

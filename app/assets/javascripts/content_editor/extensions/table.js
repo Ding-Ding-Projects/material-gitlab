@@ -4,10 +4,12 @@ import { debounce } from 'lodash-es';
 import { VARIANT_WARNING } from '~/alert';
 import {
   STICKY_HEADER_CLASSES,
+  STICKY_HEADER_MAX_HEIGHT_CLASS,
   STICKY_TABLE_WRAPPER_CLASSES,
 } from '~/lib/utils/table_sticky_header';
 import { __ } from '~/locale';
 import { ALERT_EVENT } from '../constants';
+import { htmlAttributes } from '../services/html_attributes';
 import { getMarkdownSource } from '../services/markdown_source';
 import { shouldRenderHTMLTable } from '../services/serializer/table';
 
@@ -18,11 +20,11 @@ export default Table.extend({
         default: null,
         parseHTML: (element) => Boolean(getMarkdownSource(element)),
       },
+      ...htmlAttributes(['dir', 'lang', 'align'], { ignoredValues: { dir: 'auto' } }),
     };
   },
 
   renderHTML({ HTMLAttributes }) {
-    const stickyEnabled = window.gon?.features?.editorStickyTableHeaders;
     const tableEl = [
       'table',
       mergeAttributes(this.options.HTMLAttributes, HTMLAttributes),
@@ -32,13 +34,9 @@ export default Table.extend({
     // Outer div is needed to set the width and margin-left/margin-right of
     // .immersive .rte-text-box > *, .immersive .placeholder,
     // but keep the table inside left-aligned
-    if (!stickyEnabled) {
-      return ['div', {}, ['div', {}, tableEl]];
-    }
-
     return [
       'div',
-      {},
+      { class: 'markdown-table' },
       [
         'div',
         { class: STICKY_TABLE_WRAPPER_CLASSES.join(' ') },
@@ -46,7 +44,7 @@ export default Table.extend({
           'div',
           {
             'data-sticky-header': true,
-            class: STICKY_HEADER_CLASSES.join(' '),
+            class: [STICKY_HEADER_MAX_HEIGHT_CLASS, ...STICKY_HEADER_CLASSES].join(' '),
           },
           tableEl,
         ],

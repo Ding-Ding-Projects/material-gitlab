@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "응답자를 위한 온콜(긴급) 일정 및 로테이션을 관리하며, 사건 대응을 위한 일정 및 로테이션을 작성, 편집, 삭제합니다."
 title: 온콜(긴급) 일정 관리
 ---

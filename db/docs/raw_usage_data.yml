@@ -3,7 +3,7 @@ table_name: raw_usage_data
 classes:
 - RawUsageData
 feature_categories:
-- observability
+- service_ping
 description: Stores the JSON payload of each weekly Service Ping submission, used
   to track what usage data was sent to GitLab.
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/38457

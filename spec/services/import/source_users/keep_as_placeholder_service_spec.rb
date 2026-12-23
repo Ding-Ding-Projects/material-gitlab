@@ -47,7 +47,9 @@ RSpec.describe Import::SourceUsers::KeepAsPlaceholderService, feature_category: 
 
     context 'when import source user does not have an reassignable status' do
       before do
-        allow(current_user).to receive(:can?).with(:admin_import_source_user, import_source_user).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?)
+          .with(current_user, :admin_import_source_user, import_source_user).and_return(true)
         allow(import_source_user).to receive(:reassignable_status?).and_return(false)
       end
 
@@ -59,9 +61,10 @@ RSpec.describe Import::SourceUsers::KeepAsPlaceholderService, feature_category: 
 
     context 'when an error occurs' do
       before do
-        allow(import_source_user).to receive(:keep_as_placeholder).and_return(false)
-        allow(import_source_user).to receive(:errors).and_return(instance_double(ActiveModel::Errors,
-          full_messages: ['Error']))
+        allow(import_source_user).to receive_messages(
+          keep_as_placeholder: false,
+          errors: instance_double(ActiveModel::Errors, full_messages: ['Error'])
+        )
       end
 
       it 'returns an error' do

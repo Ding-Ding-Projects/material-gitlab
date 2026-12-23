@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe LegacyDiffNote do
+RSpec.describe LegacyDiffNote, feature_category: :code_review_workflow do
   describe '#to_ability_name' do
     subject { described_class.new.to_ability_name }
 

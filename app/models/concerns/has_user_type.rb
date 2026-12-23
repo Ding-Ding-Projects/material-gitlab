@@ -20,7 +20,8 @@ module HasUserType
     # 14: Deprecated llm_bot type (removed)
     placeholder: 15,
     duo_code_review_bot: 16,
-    import_user: 17
+    import_user: 17,
+    orbit_bot: 18
   }.with_indifferent_access.freeze
 
   BOT_USER_TYPES = %w[
@@ -34,6 +35,7 @@ module HasUserType
     admin_bot
     service_account
     duo_code_review_bot
+    orbit_bot
   ].freeze
 
   # `service_account` allows instance/namespaces to configure a user for external integrations/automations
@@ -47,17 +49,18 @@ module HasUserType
 
     scope :bots, -> { where(user_type: BOT_USER_TYPES) }
     scope :without_bots, -> { where(user_type: USER_TYPES.keys - BOT_USER_TYPES) }
+    scope :without_bots_except_service_accounts, -> do
+      where(user_type: USER_TYPES.keys - (BOT_USER_TYPES - ['service_account']))
+    end
     scope :non_internal, -> { where(user_type: NON_INTERNAL_USER_TYPES) }
     scope :with_duo_code_review_bot, -> { where(user_type: NON_INTERNAL_USER_TYPES + ['duo_code_review_bot']) }
     scope :without_ghosts, -> { where(user_type: USER_TYPES.keys - ['ghost']) }
     scope :without_project_bot, -> { where(user_type: USER_TYPES.keys - ['project_bot']) }
+    scope :without_duo_code_review_bot, -> { where(user_type: USER_TYPES.keys - ['duo_code_review_bot']) }
     scope :without_humans, -> { where(user_type: USER_TYPES.keys - ['human']) }
     scope :human_or_service_user, -> { where(user_type: %i[human service_user]) }
     scope :resource_access_token_bot, -> { where(user_type: 'project_bot') }
     scope :service_accounts, -> { where(user_type: 'service_account') }
-    scope :service_accounts_without_composite_identity, -> do
-      where(user_type: 'service_account', composite_identity_enforced: false)
-    end
     scope :with_user_types, ->(user_types) { where(user_type: user_types) }
     scope :without_placeholders, -> { where.not(user_type: 'placeholder') }
 
@@ -73,14 +76,15 @@ module HasUserType
   end
 
   def redacted_name(viewing_user)
-    return self.name unless self.project_bot?
+    return name unless project_bot?
 
-    cache_key = "redacted_name:#{self.class}:#{self.id}:#{viewing_user&.id}"
+    cache_key = "redacted_name:#{self.class}:#{id}:#{viewing_user&.id}"
 
     Gitlab::SafeRequestStore.fetch(cache_key) do
-      if (self.groups.any? && viewing_user&.can?(:read_group, self.groups.first)) ||
-          viewing_user&.can?(:read_project, self.projects.first)
-        self.name
+      if viewing_user &&
+          ((groups.any? && Ability.allowed?(viewing_user, :read_group, groups.first)) ||
+            Ability.allowed?(viewing_user, :read_project, projects.first))
+        name
       else
         # If the requester does not have permission to read the project bot name,
         # the API returns an arbitrary string. UI changes will be addressed in a follow up issue:

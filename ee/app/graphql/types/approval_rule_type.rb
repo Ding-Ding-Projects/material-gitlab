@@ -7,7 +7,7 @@ module Types
     authorize :read_approval_rule
     authorize_granular_token permissions: :read_approval_rule, boundary: :project, boundary_type: :project
 
-    present_using ::ApprovalRulePresenter
+    present_using ::ApprovalRulePresenter, reuse: false
 
     field :id,
       type: ::Types::GlobalIDType,
@@ -47,6 +47,13 @@ module Types
       type: GraphQL::Types::String,
       null: true,
       description: 'Named section of the Code Owners file that the rule applies to.'
+
+    field :patterns,
+      type: [GraphQL::Types::String],
+      null: true,
+      experiment: { milestone: '19.4' },
+      description: 'CODEOWNERS patterns grouped into this rule. ' \
+        'Returns null when the rule is not a grouped Code Owner rule.'
 
     field :contains_hidden_groups,
       type: GraphQL::Types::Boolean,
@@ -102,6 +109,21 @@ module Types
     field :scan_result_policies,
       type: [Types::SecurityOrchestration::ApprovalScanResultPolicyType],
       null: true,
-      description: 'List of scan result policies associated with the rule.'
+      description: 'List of scan result policies associated with the rule.',
+      directives: granular_scope_directive(permissions: :read_approval_rule, boundary: :project,
+        boundary_type: :project)
+
+    field :blockage_reason,
+      type: ::Types::MergeRequests::ApprovalRuleBlockageReasonType,
+      null: true,
+      experiment: { milestone: '19.5' },
+      description: 'Reason why the rule blocks the merge request. ' \
+        'Returns null when the rule does not block the merge request. ' \
+        'Only supported for the Coverage-Check rule. Returns null when the ' \
+        '`coverage_minimum_threshold` feature flag is disabled.'
+
+    def patterns
+      object.try(:patterns)
+    end
   end
 end

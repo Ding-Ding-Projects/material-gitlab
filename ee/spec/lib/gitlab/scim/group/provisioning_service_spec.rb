@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe ::Gitlab::Scim::Group::ProvisioningService, :saas,
   feature_category: :system_access do
   describe '#execute' do
-    let(:group) { create(:group) }
+    let_it_be(:group) { create(:group) }
     let_it_be(:service_params) do
       {
         email: 'work@example.com',
@@ -182,9 +182,36 @@ RSpec.describe ::Gitlab::Scim::Group::ProvisioningService, :saas,
         end
       end
 
+      context 'when validating username length' do
+        using RSpec::Parameterized::TableSyntax
+
+        subject(:result) { service.execute }
+
+        let(:service_params) do
+          {
+            email: 'work@example.com',
+            name: 'Test Name',
+            extern_uid: 'test_uid',
+            username: 'a' * username_length
+          }
+        end
+
+        where(:username_length, :expected_status, :expected_message, :expected_user_count_change) do
+          255 | :success | nil                                              | 1
+          256 | :error   | 'Username cannot be longer than 255 characters.' | 0
+        end
+
+        with_them do
+          it 'returns the expected result' do
+            expect { result }.to change { User.count }.by(expected_user_count_change)
+            expect(result.status).to eq(expected_status)
+            expect(result.message).to eq(expected_message)
+          end
+        end
+      end
+
       context 'with BSO (Block Seat Overages) enabled' do
         before do
-          stub_feature_flags(bso_minimal_access_fallback: true)
           stub_licensed_features(minimal_access_role: true)
         end
 
@@ -212,8 +239,7 @@ RSpec.describe ::Gitlab::Scim::Group::ProvisioningService, :saas,
                 group_path: group.full_path,
                 user_id: be_a(Integer),
                 requested_access_level: Gitlab::Access::DEVELOPER,
-                adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS,
-                feature_flag: 'bso_minimal_access_fallback'
+                adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS
               )
             )
 
@@ -366,11 +392,11 @@ RSpec.describe ::Gitlab::Scim::Group::ProvisioningService, :saas,
     end
 
     context 'for an existing user' do
-      before do
+      let_it_be(:user) { create(:user) }
+
+      before_all do
         create(:email, :confirmed, user: user, email: 'work@example.com')
       end
-
-      let(:user) { create(:user) }
 
       context 'when user is not a group member' do
         it_behaves_like 'existing user'
@@ -397,7 +423,7 @@ RSpec.describe ::Gitlab::Scim::Group::ProvisioningService, :saas,
       end
 
       context 'when user is an existing group member' do
-        before do
+        before_all do
           group.add_guest(user)
         end
 
@@ -456,7 +482,7 @@ RSpec.describe ::Gitlab::Scim::Group::ProvisioningService, :saas,
           'User is pending deprovisioning. Please wait for the user to be deprovisioned and try again later.'
         end
 
-        before do
+        before_all do
           group.add_reporter(user)
           create(:members_deletion_schedules, user: user, namespace: group)
         end

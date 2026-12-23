@@ -67,7 +67,7 @@ export default {
       </p>
     </div>
     <div class="gl-mt-3">
-      <slot></slot>
+      <slot />
     </div>
   </section>
 </template>

@@ -55,10 +55,18 @@ RSpec.describe LabelLink, feature_category: :global_search do
         let_it_be(:issue2) { create(:labeled_issue, labels: [label]) }
         let_it_be(:issue3) { create(:labeled_issue, labels: [label2]) }
 
-        it 'synchronizes elasticsearch only for issues which have deleted label attached' do
-          expect(Elastic::ProcessBookkeepingService).to receive(:track!).with(issue).once
-          expect(Elastic::ProcessBookkeepingService).to receive(:track!).with(issue2).once
-          label.destroy!
+        it 'synchronizes elasticsearch only for issues which have deleted label attached, after commit' do
+          allow(Elastic::ProcessBookkeepingService).to receive(:track!)
+
+          LabelLink.transaction do
+            label.destroy!
+
+            expect(Elastic::ProcessBookkeepingService).not_to have_received(:track!)
+          end
+
+          expect(Elastic::ProcessBookkeepingService).to have_received(:track!).with(issue).once
+          expect(Elastic::ProcessBookkeepingService).to have_received(:track!).with(issue2).once
+          expect(Elastic::ProcessBookkeepingService).not_to have_received(:track!).with(issue3)
         end
       end
 

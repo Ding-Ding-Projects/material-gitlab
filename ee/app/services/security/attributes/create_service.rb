@@ -42,7 +42,7 @@ module Security
       private
 
       def permitted?
-        current_user.can?(:admin_security_attributes, category)
+        Ability.allowed?(current_user, :admin_security_attributes, category)
       end
 
       def success
@@ -73,6 +73,7 @@ module Security
               message: "Created security attribute #{attribute.name}",
               additional_details: {
                 event_name: AUDIT_EVENT_NAME,
+                organization_id: root_namespace.organization_id,
                 attribute_name: attribute.name,
                 attribute_description: attribute.description,
                 attribute_color: attribute.color.to_s,

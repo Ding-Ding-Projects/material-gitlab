@@ -10,9 +10,9 @@ RSpec.describe 'Creation of a new release', feature_category: :release_orchestra
   let_it_be(:milestone_12_3) { create(:milestone, project: project, title: '12.3') }
   let_it_be(:milestone_12_4) { create(:milestone, project: project, title: '12.4') }
   let_it_be(:public_user) { create(:user) }
-  let_it_be(:guest) { create(:user) }
-  let_it_be(:reporter) { create(:user) }
-  let_it_be(:developer) { create(:user) }
+  let_it_be(:guest) { create(:user, guest_of: project) }
+  let_it_be(:reporter) { create(:user, reporter_of: project) }
+  let_it_be(:developer) { create(:user, developer_of: project) }
 
   let(:mutation_name) { :release_create }
 
@@ -64,6 +64,7 @@ RSpec.describe 'Creation of a new release', feature_category: :release_orchestra
           }
         }
       }
+      warnings
       errors
     FIELDS
   end
@@ -76,10 +77,6 @@ RSpec.describe 'Creation of a new release', feature_category: :release_orchestra
   end
 
   before do
-    project.add_guest(guest)
-    project.add_reporter(reporter)
-    project.add_developer(developer)
-
     stub_default_url_options(host: 'www.example.com')
   end
 
@@ -247,6 +244,29 @@ RSpec.describe 'Creation of a new release', feature_category: :release_orchestra
 
         expect(mutation_response[:release]).to include({ releasedAt: Time.current.utc.iso8601 })
       end
+
+      it 'returns no warnings' do
+        create_release
+
+        expect(mutation_response[:warnings]).to eq([])
+      end
+
+      context 'when the evidence would exceed the size limit' do
+        before do
+          stub_application_setting(release_evidence_max_size_bytes: 1)
+        end
+
+        it_behaves_like 'no errors'
+
+        it 'creates the release and returns a warning that no evidence was collected' do
+          create_release
+
+          expect(mutation_response[:release]).to include(tagName: tag_name)
+          expect(mutation_response[:warnings]).to eq(
+            [Releases::EvidenceSizeLimit.new(project.releases.find_by(tag: tag_name)).warning_message]
+          )
+        end
+      end
     end
 
     context "when a release asset doesn't include an explicit linkType" do
@@ -275,6 +295,16 @@ RSpec.describe 'Creation of a new release', feature_category: :release_orchestra
 
         expect(returned_asset_link_type).to eq(asset_link[:url])
       end
+    end
+
+    context 'when the release write limit is reached' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:release_writes_per_project, scope: { project: project }).and_return(true)
+      end
+
+      it_behaves_like 'errors-as-data with message', 'This endpoint has been requested too many times. Try again later.'
     end
 
     context 'empty milestones' do

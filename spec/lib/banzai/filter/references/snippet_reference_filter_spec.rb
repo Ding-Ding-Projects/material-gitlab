@@ -20,7 +20,7 @@ RSpec.describe Banzai::Filter::References::SnippetReferenceFilter, feature_categ
     end
   end
 
-  context 'internal reference' do
+  context 'with an internal reference' do
     it 'links to a valid reference' do
       doc = reference_filter("See #{reference}")
 
@@ -81,7 +81,7 @@ RSpec.describe Banzai::Filter::References::SnippetReferenceFilter, feature_categ
     end
   end
 
-  context 'cross-project / cross-namespace complete reference' do
+  context 'with a cross-project / cross-namespace complete reference' do
     let(:namespace) { create(:namespace) }
     let(:project2)  { create(:project, :public, namespace: namespace) }
     let!(:snippet)  { create(:project_snippet, project: project2) }
@@ -120,7 +120,7 @@ RSpec.describe Banzai::Filter::References::SnippetReferenceFilter, feature_categ
     end
   end
 
-  context 'cross-project / same-namespace complete reference' do
+  context 'with a cross-project / same-namespace complete reference' do
     let_it_be(:namespace) { create(:namespace) }
     let_it_be(:project)   { create(:project, :public, namespace: namespace) }
     let_it_be(:project2)  { create(:project, :public, namespace: namespace) }
@@ -153,7 +153,7 @@ RSpec.describe Banzai::Filter::References::SnippetReferenceFilter, feature_categ
     end
   end
 
-  context 'cross-project shorthand reference' do
+  context 'with a cross-project shorthand reference' do
     let_it_be(:namespace) { create(:namespace) }
     let_it_be(:project)   { create(:project, :public, namespace: namespace) }
     let_it_be(:project2)  { create(:project, :public, namespace: namespace) }
@@ -186,7 +186,7 @@ RSpec.describe Banzai::Filter::References::SnippetReferenceFilter, feature_categ
     end
   end
 
-  context 'cross-project URL reference' do
+  context 'with a cross-project URL reference' do
     let_it_be(:namespace) { create(:namespace, name: 'cross-reference') }
     let_it_be(:project2)  { create(:project, :public, namespace: namespace) }
     let_it_be(:snippet)   { create(:project_snippet, project: project2) }
@@ -211,7 +211,7 @@ RSpec.describe Banzai::Filter::References::SnippetReferenceFilter, feature_categ
     end
   end
 
-  context 'group context' do
+  context 'in group context' do
     it 'links to a valid reference' do
       reference = "#{project.full_path}$#{snippet.id}"
 
@@ -227,7 +227,7 @@ RSpec.describe Banzai::Filter::References::SnippetReferenceFilter, feature_categ
     end
   end
 
-  context 'user context' do
+  context 'in user context' do
     let_it_be(:user) { create(:user) }
 
     it 'links to a valid cross-project reference' do
@@ -246,7 +246,7 @@ RSpec.describe Banzai::Filter::References::SnippetReferenceFilter, feature_categ
     end
   end
 
-  context 'checking N+1' do
+  context 'when checking N+1' do
     let_it_be(:namespace2) { create(:namespace) }
     let_it_be(:project2)   { create(:project, :public, namespace: namespace2) }
     let_it_be(:snippet2)   { create(:project_snippet, project: project2) }

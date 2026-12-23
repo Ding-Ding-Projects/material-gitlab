@@ -122,8 +122,7 @@ Capybara.enable_aria_label = true
 
 # Pajamas buttons stay focusable while unavailable: GlButton renders
 # `aria-disabled="true"` and ignores its click listener rather than using the
-# native `disabled` attribute. That is true of `loading` today, and of
-# `disabled` once `accessible_disabled_button` is on.
+# native `disabled` attribute. That is true of both `loading` and `disabled`.
 #
 # Capybara's `disabled` filter reads the native property, so it matches an
 # unavailable button, clicks it, and the click is discarded. The spec then
@@ -152,8 +151,10 @@ end
 # Keep only the screenshots generated from the last failing test suite
 Capybara::Screenshot.prune_strategy = :keep_last_run
 # From https://github.com/mattheworiordan/capybara-screenshot/issues/84#issuecomment-41219326
-Capybara::Screenshot.register_driver(:chrome) do |driver, path|
-  driver.browser.save_screenshot(path)
+%i[chrome firefox].each do |driver_name|
+  Capybara::Screenshot.register_driver(driver_name) do |driver, path|
+    driver.browser.save_screenshot(path)
+  end
 end
 
 RSpec.configure do |config|
@@ -228,7 +229,7 @@ RSpec.configure do |config|
   # flaky tests. When transactional tests are enabled, the web server threads
   # share the same query cache which can lead to unstable query counts.
   config.around(:each, :js) do |example|
-    Gitlab::QueryLimiting.with_suppressed { example.run }
+    Gitlab::QueryLimiting.with_suppressed_globally { example.run }
   end
 
   # The :capybara_ignore_server_errors metadata means unhandled exceptions raised
@@ -260,14 +261,35 @@ RSpec.configure do |config|
     end
   end
 
-  config.after(:example, :js) do |example|
-    if example.exception && !example.exception.is_a?(RSpec::Core::Pending::PendingExampleFixedError)
-      raise_if_unexpected_browser_console_output
-    end
+  config.before(:example, :js) do
+    session = Capybara.current_session
+    browser = session.driver.browser
 
-    # prevent localStorage from introducing side effects based on test order
-    unless ['', 'about:blank', 'data:,'].include? Capybara.current_session.driver.browser.current_url
-      execute_script("localStorage.clear();")
+    # Capybara does a best-effort localStorage clear via execute_script after each example
+    # finishes, but doing it *before* navigating to the target is most reliable. Firefox doesn't
+    # support CDP [1], so this only works in Chrome.
+    #
+    # [1] https://fxdx.dev/cdp-retirement-in-firefox/
+    if browser.respond_to?(:execute_cdp)
+      browser.execute_cdp(
+        'Storage.clearDataForOrigin',
+        origin: session.server.base_url,
+        storageTypes: 'local_storage,session_storage'
+      )
+    end
+  end
+
+  config.after(:example, :js) do |example|
+    # A passing example can hide a swallowed Vue render error. Check the console for every example.
+    # Raise only after the cleanup below, so in-flight requests never leak into the next example.
+    console_error = nil
+    begin
+      unless example.exception.is_a?(RSpec::Core::Pending::PendingExampleFixedError)
+        # A failed example shows every console error, allowlisted or not, to help debugging.
+        raise_if_unexpected_browser_console_output(example.exception ? nil : example)
+      end
+    rescue StandardError => e
+      console_error = e
     end
 
     # capybara/rspec already calls Capybara.reset_sessions! in an `after` hook,
@@ -275,8 +297,11 @@ RSpec.configure do |config|
     # calling it explicitly here, we prevent any new requests from being fired
     # See https://github.com/teamcapybara/capybara/blob/ffb41cfad620de1961bb49b1562a9fa9b28c0903/lib/capybara/rspec.rb#L20-L25
     # We don't reset the session when the example failed, because we need capybara-screenshot to have access to it.
-    Capybara.reset_sessions! unless example.exception
+    Capybara.reset_sessions! unless example.exception || console_error
     block_and_wait_for_requests_complete
     block_and_wait_for_action_cable_requests_complete
+
+    raise console_error if console_error
   end
 end
+# rubocop:enable Style/GlobalVars

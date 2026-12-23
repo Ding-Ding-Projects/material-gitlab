@@ -261,10 +261,8 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Reconcile::Main, "Integra
 
       agent.unversioned_latest_workspaces_agent_config.update!(dns_zone: new_dns_zone)
 
-      # Verify that the new versioned value is used in the agent config, and the previous versioned value
-      # is used in the workspace. This is an attempt to avoid an occasional flake
-      # where the tests seem to not detect the existence of the new paper_trail reified version. These assertions
-      # will help narrow down if there is some race condition or caching issue with the versioning logic.
+      # These assertions help narrow down an occasional flake where the new paper_trail reified version
+      # is not detected (a possible race condition or caching issue).
       expect(agent.unversioned_latest_workspaces_agent_config.dns_zone).to eq(new_dns_zone)
       expect(agent.workspaces.first.reload.workspaces_agent_config.dns_zone).to eq(previous_dns_zone)
 

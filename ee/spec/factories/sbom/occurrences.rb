@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :sbom_occurrence, class: 'Sbom::Occurrence' do
-    pipeline { association :ci_pipeline }
+    pipeline { association(:ci_pipeline, **@overrides.slice(:project).compact) }
     project { pipeline.project }
     commit_sha { pipeline.sha }
     component_version { association :sbom_component_version }
@@ -28,7 +28,7 @@ FactoryBot.define do
 
     trait :with_vulnerabilities do
       vulnerability_count { 2 }
-      vulnerabilities { build_list(:vulnerability, vulnerability_count) }
+      vulnerabilities { Array.new(vulnerability_count) { association(:vulnerability, project: project) } }
     end
 
     transient do

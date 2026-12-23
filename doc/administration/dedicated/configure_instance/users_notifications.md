@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Switchboard
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Manage Switchboard users and configure notification preferences, including SMTP email service settings.
 title: GitLab Dedicated users and notifications
 ---
@@ -110,6 +110,8 @@ To turn your personal notifications on or off:
 
 1. In the upper-right corner, select the user icon.
 1. Select **Turn off email notifications** or **Turn on email notifications**.
+
+To view a history of notifications sent to your instance, see [Notifications](../tenant_overview.md#notifications).
 
 ## SMTP email service
 

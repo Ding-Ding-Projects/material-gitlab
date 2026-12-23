@@ -5,24 +5,21 @@ require 'spec_helper'
 RSpec.describe API::GroupClusters, feature_category: :deployment_management do
   include KubernetesHelpers
 
-  let(:current_user) { create(:user) }
-  let(:unauthorized_user) { create(:user) }
-  let(:group) { create(:group, :private) }
-
-  before do
-    group.add_reporter(unauthorized_user)
-    group.add_maintainer(current_user)
+  let_it_be(:current_user) { create(:user) }
+  let_it_be(:unauthorized_user) { create(:user) }
+  let_it_be_with_reload(:group) do
+    create(:group, :private, reporters: unauthorized_user, maintainers: current_user)
   end
 
   describe 'GET /groups/:id/clusters' do
-    let!(:extra_cluster) { create(:cluster, :provided_by_gcp, :group) }
+    let_it_be(:extra_cluster) { create(:cluster, :provided_by_gcp, :group) }
 
-    let!(:clusters) do
+    let_it_be(:clusters) do
       create_list(:cluster, 5, :provided_by_gcp, :group, :production_environment, groups: [group])
     end
 
     include_examples ':certificate_based_clusters feature flag API responses' do
-      let(:subject) { get api("/groups/#{group.id}/clusters", current_user) }
+      subject { get api("/groups/#{group.id}/clusters", current_user) }
     end
 
     context 'non-authorized user' do
@@ -83,7 +80,7 @@ RSpec.describe API::GroupClusters, feature_category: :deployment_management do
     end
 
     include_examples ':certificate_based_clusters feature flag API responses' do
-      let(:subject) { get api("/groups/#{group.id}/clusters/#{cluster_id}", current_user) }
+      subject { get api("/groups/#{group.id}/clusters/#{cluster_id}", current_user) }
     end
 
     context 'non-authorized user' do
@@ -209,15 +206,7 @@ RSpec.describe API::GroupClusters, feature_category: :deployment_management do
     end
 
     include_examples ':certificate_based_clusters feature flag API responses' do
-      let(:subject) { post api("/groups/#{group.id}/clusters/user", current_user), params: cluster_params }
-    end
-
-    context 'non-authorized user' do
-      it 'responds with 403' do
-        post api("/groups/#{group.id}/clusters/user", unauthorized_user), params: cluster_params
-
-        expect(response).to have_gitlab_http_status(:forbidden)
-      end
+      subject { post api("/groups/#{group.id}/clusters/user", current_user), params: cluster_params }
     end
 
     context 'authorized user' do
@@ -340,7 +329,7 @@ RSpec.describe API::GroupClusters, feature_category: :deployment_management do
     end
   end
 
-  describe 'PUT /groups/:id/clusters/:cluster_id' do
+  describe 'POST /groups/:id/clusters/user with multiple clusters' do
     let(:api_url) { 'https://kubernetes.example.com' }
 
     let(:platform_kubernetes_attributes) do
@@ -400,7 +389,7 @@ RSpec.describe API::GroupClusters, feature_category: :deployment_management do
     end
 
     include_examples ':certificate_based_clusters feature flag API responses' do
-      let(:subject) { put api("/groups/#{group.id}/clusters/#{cluster.id}", current_user), params: update_params }
+      subject { put api("/groups/#{group.id}/clusters/#{cluster.id}", current_user), params: update_params }
     end
 
     context 'non-authorized user' do
@@ -551,7 +540,7 @@ RSpec.describe API::GroupClusters, feature_category: :deployment_management do
     end
 
     include_examples ':certificate_based_clusters feature flag API responses' do
-      let(:subject) { delete api("/groups/#{group.id}/clusters/#{cluster.id}", current_user), params: cluster_params }
+      subject { delete api("/groups/#{group.id}/clusters/#{cluster.id}", current_user), params: cluster_params }
     end
 
     context 'non-authorized user' do

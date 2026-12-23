@@ -7,6 +7,8 @@ module Types
       graphql_name 'MlModel'
       description 'Machine learning model in the model registry'
 
+      authorize_granular_token permissions: :read_ml_model, boundary: :project, boundary_type: :project
+
       connection_type_class Types::LimitedCountableConnectionType
 
       present_using ::Ml::ModelPresenter
@@ -34,14 +36,16 @@ module Types
         description: 'Count of candidates in the model.'
 
       field :_links, ::Types::Ml::ModelLinksType, null: false, method: :itself,
-        description: 'Map of links to perform actions on the model.'
+        description: 'Map of links to perform actions on the model.',
+        directives: granular_scope_directive(permissions: :read_ml_model, boundary: :project, boundary_type: :project)
 
       field :versions, ::Types::Ml::ModelVersionType.connection_type, null: true,
         description: 'Versions of the model.',
         resolver: ::Resolvers::Ml::FindModelVersionsResolver
 
       field :candidates, ::Types::Ml::CandidateType.connection_type, null: true,
-        description: 'Version candidates of the model.'
+        description: 'Version candidates of the model.',
+        resolver: ::Resolvers::Ml::CandidatesResolver
 
       field :default_experiment_path, ::GraphQL::Types::String,
         null: true,

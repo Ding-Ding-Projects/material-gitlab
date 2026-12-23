@@ -2,18 +2,24 @@ import * as getters from '~/sidebar/components/labels/labels_select_vue/store/ge
 
 describe('LabelsSelect Getters', () => {
   describe('dropdownButtonText', () => {
-    it.each`
+    describe.each`
       labelType    | dropdownButtonText | expected
       ${'default'} | ${''}              | ${'Label'}
       ${'custom'}  | ${'Custom label'}  | ${'Custom label'}
     `(
-      'returns $labelType text when state.labels has no selected labels',
-      ({ dropdownButtonText, expected }) => {
-        const labels = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
-        const selectedLabels = [];
-        const state = { labels, selectedLabels, dropdownButtonText };
+      'when state.labels has no selected labels and uses the $labelType dropdown button text',
+      ({ labelType, dropdownButtonText, expected }) => {
+        let state;
 
-        expect(getters.dropdownButtonText(state, {})).toBe(expected);
+        beforeEach(() => {
+          const labels = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
+          const selectedLabels = [];
+          state = { labels, selectedLabels, dropdownButtonText };
+        });
+
+        it(`returns ${labelType} text`, () => {
+          expect(getters.dropdownButtonText(state, {})).toBe(expected);
+        });
       },
     );
 
@@ -24,29 +30,41 @@ describe('LabelsSelect Getters', () => {
     `(
       'when dropdown variant is $dropdownVariant',
       ({ isDropdownVariantSidebar, isDropdownVariantEmbedded }) => {
-        it('returns label title when state.labels has only 1 label', () => {
-          const labels = [{ id: 1, title: 'Foobar', set: true }];
+        describe('when state.labels has only 1 label', () => {
+          let labels;
 
-          expect(
-            getters.dropdownButtonText(
-              { labels },
-              { isDropdownVariantSidebar, isDropdownVariantEmbedded },
-            ),
-          ).toBe('Foobar');
+          beforeEach(() => {
+            labels = [{ id: 1, title: 'Foobar', set: true }];
+          });
+
+          it('returns label title', () => {
+            expect(
+              getters.dropdownButtonText(
+                { labels },
+                { isDropdownVariantSidebar, isDropdownVariantEmbedded },
+              ),
+            ).toBe('Foobar');
+          });
         });
 
-        it('returns first label title and remaining labels count when state.labels has more than 1 label', () => {
-          const labels = [
-            { id: 1, title: 'Foo', set: true },
-            { id: 2, title: 'Bar', set: true },
-          ];
+        describe('when state.labels has more than 1 label', () => {
+          let labels;
 
-          expect(
-            getters.dropdownButtonText(
-              { labels },
-              { isDropdownVariantSidebar, isDropdownVariantEmbedded },
-            ),
-          ).toBe('Foo +1 more');
+          beforeEach(() => {
+            labels = [
+              { id: 1, title: 'Foo', set: true },
+              { id: 2, title: 'Bar', set: true },
+            ];
+          });
+
+          it('returns first label title and remaining labels count', () => {
+            expect(
+              getters.dropdownButtonText(
+                { labels },
+                { isDropdownVariantSidebar, isDropdownVariantEmbedded },
+              ),
+            ).toBe('Foo +1 more');
+          });
         });
       },
     );
@@ -61,14 +79,18 @@ describe('LabelsSelect Getters', () => {
   });
 
   describe('isDropdownVariantSidebar', () => {
-    it('returns `true` when `state.variant` is "sidebar"', () => {
-      expect(getters.isDropdownVariantSidebar({ variant: 'sidebar' })).toBe(true);
+    describe('when `state.variant` is "sidebar"', () => {
+      it('returns `true`', () => {
+        expect(getters.isDropdownVariantSidebar({ variant: 'sidebar' })).toBe(true);
+      });
     });
   });
 
   describe('isDropdownVariantStandalone', () => {
-    it('returns `true` when `state.variant` is "standalone"', () => {
-      expect(getters.isDropdownVariantStandalone({ variant: 'standalone' })).toBe(true);
+    describe('when `state.variant` is "standalone"', () => {
+      it('returns `true`', () => {
+        expect(getters.isDropdownVariantStandalone({ variant: 'standalone' })).toBe(true);
+      });
     });
   });
 });

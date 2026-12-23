@@ -59,41 +59,49 @@ describe('initOAuthCallbacks', () => {
       };
     });
 
-    it('posts success message when code and state params are present', async () => {
-      setQueryString('?code=test-code&state=test-state');
+    describe('when code and state params are present', () => {
+      beforeEach(async () => {
+        setQueryString('?code=test-code&state=test-state');
 
-      await import('~/pages/jira_connect/oauth_callbacks/index');
+        await import('~/pages/jira_connect/oauth_callbacks/index');
+      });
 
-      expect(postMessageSpy).toHaveBeenCalledWith(
-        {
-          success: true,
-          code: 'test-code',
-          state: 'test-state',
-          type: OAUTH_CALLBACK_MESSAGE_TYPE,
-        },
-        'https://gitlab.com/-/jira_connect',
-      );
-      expect(window.close).toHaveBeenCalled();
+      it('posts success message', () => {
+        expect(postMessageSpy).toHaveBeenCalledWith(
+          {
+            success: true,
+            code: 'test-code',
+            state: 'test-state',
+            type: OAUTH_CALLBACK_MESSAGE_TYPE,
+          },
+          'https://gitlab.com/-/jira_connect',
+        );
+        expect(window.close).toHaveBeenCalled();
+      });
     });
 
-    it.each`
+    describe.each`
       scenario                | search
       ${'no params'}          | ${''}
       ${'only code present'}  | ${'?code=test-code'}
       ${'only state present'} | ${'?state=test-state'}
-    `('posts failure message when $scenario', async ({ search }) => {
-      setQueryString(search);
+    `('when $scenario', ({ search }) => {
+      beforeEach(async () => {
+        setQueryString(search);
 
-      await import('~/pages/jira_connect/oauth_callbacks/index');
+        await import('~/pages/jira_connect/oauth_callbacks/index');
+      });
 
-      expect(postMessageSpy).toHaveBeenCalledWith(
-        {
-          success: false,
-          type: OAUTH_CALLBACK_MESSAGE_TYPE,
-        },
-        'https://gitlab.com/-/jira_connect',
-      );
-      expect(window.close).toHaveBeenCalled();
+      it('posts failure message', () => {
+        expect(postMessageSpy).toHaveBeenCalledWith(
+          {
+            success: false,
+            type: OAUTH_CALLBACK_MESSAGE_TYPE,
+          },
+          'https://gitlab.com/-/jira_connect',
+        );
+        expect(window.close).toHaveBeenCalled();
+      });
     });
   });
 });

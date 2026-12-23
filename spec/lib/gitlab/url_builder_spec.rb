@@ -3,49 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::UrlBuilder do
-  subject { described_class }
+  subject(:url_builder) { described_class }
 
   describe '#build' do
     it 'delegates to the class method' do
-      expect(subject).to receive(:build).with(:foo, bar: :baz)
+      expect(url_builder).to receive(:build).with(:foo, bar: :baz)
 
-      subject.instance.build(:foo, bar: :baz)
+      url_builder.instance.build(:foo, bar: :baz)
     end
   end
 
   describe '.build' do
     using RSpec::Parameterized::TableSyntax
-
-    context 'when work_item_legacy_url: true', feature_category: :team_planning do
-      before do
-        stub_feature_flags(work_item_legacy_url: true)
-      end
-
-      where(:factory, :path_generator) do
-        :issue                     | ->(issue)     { "/#{issue.project.full_path}/-/issues/#{issue.iid}" }
-        [:issue, :task]            | ->(issue)     { "/#{issue.project.full_path}/-/work_items/#{issue.iid}" }
-        [:issue, :group_level]     | ->(issue)     { "/groups/#{issue.namespace.full_path}/-/work_items/#{issue.iid}" }
-        [:work_item, :issue]       | ->(work_item) { "/#{work_item.project.full_path}/-/issues/#{work_item.iid}" }
-        [:work_item, :incident]    | ->(work_item) { "/#{work_item.project.full_path}/-/issues/#{work_item.iid}" }
-        [:work_item, :task]        | ->(work_item) { "/#{work_item.project.full_path}/-/work_items/#{work_item.iid}" }
-        [:work_item, :group_level] | ->(work_item) { "/groups/#{work_item.namespace.full_path}/-/work_items/#{work_item.iid}" }
-        :note_on_issue             | ->(note)      { "/#{note.project.full_path}/-/issues/#{note.noteable.iid}#note_#{note.id}" }
-        :discussion_note_on_issue  | ->(note)      { "/#{note.project.full_path}/-/issues/#{note.noteable.iid}#note_#{note.id}" }
-      end
-
-      with_them do
-        let(:object) { build_stubbed(*Array(factory)) }
-        let(:path) { path_generator.call(object) }
-
-        it 'returns the full URL' do
-          expect(subject.build(object)).to eq("#{Gitlab.config.gitlab.url}#{path}")
-        end
-
-        it 'returns only the path if only_path is given' do
-          expect(subject.build(object, only_path: true)).to eq(path)
-        end
-      end
-    end
 
     where(:factory, :path_generator) do
       :project           | ->(project)       { "/#{project.full_path}" }
@@ -105,11 +74,11 @@ RSpec.describe Gitlab::UrlBuilder do
       let(:path) { path_generator.call(object) }
 
       it 'returns the full URL' do
-        expect(subject.build(object)).to eq("#{Gitlab.config.gitlab.url}#{path}")
+        expect(url_builder.build(object)).to eq("#{Gitlab.config.gitlab.url}#{path}")
       end
 
       it 'returns only the path if only_path is given' do
-        expect(subject.build(object, only_path: true)).to eq(path)
+        expect(url_builder.build(object, only_path: true)).to eq(path)
       end
     end
 
@@ -118,7 +87,7 @@ RSpec.describe Gitlab::UrlBuilder do
 
       subject { described_class.build(ticket, only_path: true) }
 
-      it { is_expected.to eq("/#{ticket.project.full_path}/-/issues/#{ticket.iid}") }
+      it { is_expected.to eq("/#{ticket.project.full_path}/-/work_items/#{ticket.iid}") }
     end
 
     context 'when passing a wiki note' do
@@ -129,11 +98,11 @@ RSpec.describe Gitlab::UrlBuilder do
       let(:path) { "/#{note.project.full_path}/-/wikis/#{note.noteable.canonical_slug}#note_#{note.id}" }
 
       it 'returns the full URL' do
-        expect(subject.build(note)).to eq("#{Gitlab.config.gitlab.url}#{path}")
+        expect(url_builder.build(note)).to eq("#{Gitlab.config.gitlab.url}#{path}")
       end
 
       it 'returns only the path if only_path is given' do
-        expect(subject.build(note, only_path: true)).to eq(path)
+        expect(url_builder.build(note, only_path: true)).to eq(path)
       end
     end
 
@@ -144,7 +113,7 @@ RSpec.describe Gitlab::UrlBuilder do
       it 'returns the full URL' do
         path = "#{wiki_page_meta.container.wiki.wiki_base_path}/#{wiki_page_meta.canonical_slug}"
 
-        expect(subject.build(wiki_page_meta)).to eq("#{Gitlab.config.gitlab.url}#{path}")
+        expect(url_builder.build(wiki_page_meta)).to eq("#{Gitlab.config.gitlab.url}#{path}")
       end
     end
 
@@ -155,7 +124,7 @@ RSpec.describe Gitlab::UrlBuilder do
       let_it_be(:project) { compare.project }
 
       it 'returns the full URL with three dots' do
-        expect(subject.build(compare)).to eq("#{Gitlab.config.gitlab.url}/#{project.full_path}/-/compare/#{compare.base_commit_sha}...#{compare.head_commit_sha}")
+        expect(url_builder.build(compare)).to eq("#{Gitlab.config.gitlab.url}/#{project.full_path}/-/compare/#{compare.base_commit_sha}...#{compare.head_commit_sha}")
       end
 
       context 'when compare is straight' do
@@ -163,18 +132,18 @@ RSpec.describe Gitlab::UrlBuilder do
         let(:project) { compare.project }
 
         it 'returns the URL with two dots' do
-          expect(subject.build(compare)).to eq("#{Gitlab.config.gitlab.url}/#{project.full_path}/-/compare/#{compare.start_commit_sha}..#{compare.head_commit_sha}")
+          expect(url_builder.build(compare)).to eq("#{Gitlab.config.gitlab.url}/#{project.full_path}/-/compare/#{compare.start_commit_sha}..#{compare.head_commit_sha}")
         end
       end
 
       it 'returns only the path if only_path is given' do
-        expect(subject.build(compare, only_path: true)).to eq("/#{project.full_path}/-/compare/#{compare.base_commit_sha}...#{compare.head_commit_sha}")
+        expect(url_builder.build(compare, only_path: true)).to eq("/#{project.full_path}/-/compare/#{compare.base_commit_sha}...#{compare.head_commit_sha}")
       end
 
       it 'returns an empty string for missing project' do
         expect(compare).to receive(:project).and_return(nil)
 
-        expect(subject.build(compare)).to eq('')
+        expect(url_builder.build(compare)).to eq('')
       end
     end
 
@@ -184,7 +153,7 @@ RSpec.describe Gitlab::UrlBuilder do
       it 'returns an empty string' do
         allow(commit).to receive(:project).and_return(nil)
 
-        expect(subject.build(commit)).to eq('')
+        expect(url_builder.build(commit)).to eq('')
       end
     end
 
@@ -194,7 +163,7 @@ RSpec.describe Gitlab::UrlBuilder do
       it 'returns an empty string' do
         allow(note).to receive(:project).and_return(nil)
 
-        expect(subject.build(note)).to eq('')
+        expect(url_builder.build(note)).to eq('')
       end
     end
 
@@ -209,13 +178,13 @@ RSpec.describe Gitlab::UrlBuilder do
         let(:snippet) { personal_snippet }
 
         it 'returns a raw snippet URL if requested' do
-          url = subject.build(snippet, raw: true)
+          url = url_builder.build(snippet, raw: true)
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/-/snippets/#{snippet.id}/raw"
         end
 
         it 'returns a raw snippet blob URL if requested' do
-          url = subject.build(snippet, file: blob.path, ref: ref)
+          url = url_builder.build(snippet, file: blob.path, ref: ref)
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"
         end
@@ -225,13 +194,13 @@ RSpec.describe Gitlab::UrlBuilder do
         let(:snippet) { project_snippet }
 
         it 'returns a raw snippet URL if requested' do
-          url = subject.build(snippet, raw: true)
+          url = url_builder.build(snippet, raw: true)
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/#{snippet.project.full_path}/-/snippets/#{snippet.id}/raw"
         end
 
         it 'returns a raw snippet blob URL if requested' do
-          url = subject.build(snippet, file: blob.path, ref: ref)
+          url = url_builder.build(snippet, file: blob.path, ref: ref)
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/#{snippet.project.full_path}/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}"
         end
@@ -243,13 +212,13 @@ RSpec.describe Gitlab::UrlBuilder do
 
       describe '#wiki_url' do
         it 'uses the default collection action' do
-          url = subject.wiki_url(wiki)
+          url = url_builder.wiki_url(wiki)
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/#{wiki.project.full_path}/-/wikis/home"
         end
 
         it 'supports a custom collection action' do
-          url = subject.wiki_url(wiki, action: :pages)
+          url = url_builder.wiki_url(wiki, action: :pages)
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/#{wiki.project.full_path}/-/wikis/pages"
         end
@@ -257,13 +226,13 @@ RSpec.describe Gitlab::UrlBuilder do
 
       describe '#wiki_page_url' do
         it 'uses the default member action' do
-          url = subject.wiki_page_url(wiki, 'foo')
+          url = url_builder.wiki_page_url(wiki, 'foo')
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/#{wiki.project.full_path}/-/wikis/foo"
         end
 
         it 'supports a custom member action' do
-          url = subject.wiki_page_url(wiki, 'foo', action: :edit)
+          url = url_builder.wiki_page_url(wiki, 'foo', action: :edit)
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/#{wiki.project.full_path}/-/wikis/foo/edit"
         end
@@ -275,7 +244,7 @@ RSpec.describe Gitlab::UrlBuilder do
 
       context 'with terraform module package' do
         it 'returns the url for terraform module registry' do
-          url = subject.build(package)
+          url = url_builder.build(package)
 
           expect(url).to eq "#{Gitlab.config.gitlab.url}/#{package.project.full_path}/-/terraform_module_registry/#{package.id}"
         end
@@ -286,7 +255,7 @@ RSpec.describe Gitlab::UrlBuilder do
       let(:design) { build_stubbed(:design) }
 
       it 'uses the given ref and size in the URL' do
-        url = subject.build(design, ref: 'feature', size: 'small')
+        url = url_builder.build(design, ref: 'feature', size: 'small')
 
         expect(url).to eq "#{Settings.gitlab['url']}/#{design.project.full_path}/-/design_management/designs/#{design.id}/feature/resized_image/small"
       end
@@ -296,7 +265,7 @@ RSpec.describe Gitlab::UrlBuilder do
       let(:object) { Object.new }
 
       it 'raises an exception' do
-        expect { subject.build(object) }.to raise_error(NotImplementedError)
+        expect { url_builder.build(object) }.to raise_error(NotImplementedError)
       end
     end
 
@@ -309,7 +278,7 @@ RSpec.describe Gitlab::UrlBuilder do
       end
 
       it 'returns the URL for the real object' do
-        expect(subject.build(object, only_path: true)).to eq("/#{project.full_path}")
+        expect(url_builder.build(object, only_path: true)).to eq("/#{project.full_path}")
       end
     end
   end

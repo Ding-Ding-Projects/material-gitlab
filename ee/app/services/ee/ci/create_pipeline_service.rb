@@ -16,7 +16,6 @@ module EE
       def after_successful_creation_hook
         super
 
-        ::Onboarding::ProgressService.async(project.namespace_id, 'pipeline_created')
         track_secrets_usage
       end
 

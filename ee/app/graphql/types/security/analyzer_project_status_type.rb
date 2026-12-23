@@ -6,42 +6,54 @@ module Types
       graphql_name 'AnalyzerProjectStatusType'
       description 'Analyzer status (success/fail) for projects'
       authorize :read_security_inventory
+      authorize_granular_token parent_authorizes: :read_security_dashboard
+
+      def self.authorization_scopes
+        super + [:ai_workflows]
+      end
 
       field :project_id,
         type: GraphQL::Types::Int,
         null: false,
-        description: 'Project ID.'
+        description: 'Project ID.',
+        scopes: [:api, :read_api, :ai_workflows]
 
       field :analyzer_type,
         type: AnalyzerTypeForStatusEnum,
         null: false,
-        description: 'Analyzer type.'
+        description: 'Analyzer type.',
+        scopes: [:api, :read_api, :ai_workflows]
 
       field :status,
         type: AnalyzerStatusEnum,
         null: false,
-        description: 'Analyzer status.'
+        description: 'Analyzer status.',
+        scopes: [:api, :read_api, :ai_workflows]
 
       field :last_call,
         type: Types::TimeType,
         null: false,
-        description: 'Last time analyzer was called.'
+        description: 'Last time analyzer was called.',
+        scopes: [:api, :read_api, :ai_workflows]
 
       field :build_id,
         type: ::Types::GlobalIDType[::CommitStatus],
         null: true,
-        description: 'Build ID.'
+        description: 'Build ID.',
+        scopes: [:api, :read_api, :ai_workflows]
 
       field :updated_at,
         type: GraphQL::Types::ISO8601DateTime,
         null: false,
-        description: 'Timestamp of when the status was last updated.'
+        description: 'Timestamp of when the status was last updated.',
+        scopes: [:api, :read_api, :ai_workflows]
 
       field :source,
         type: AnalyzerSourceEnum,
         null: true,
         experiment: { milestone: '19.0' },
-        description: 'Source of the build associated with the analyzer status.'
+        description: 'Source of the build associated with the analyzer status.',
+        scopes: [:api, :read_api, :ai_workflows]
 
       def source
         return unless object.build_id

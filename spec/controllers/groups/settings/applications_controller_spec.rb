@@ -15,7 +15,7 @@ RSpec.describe Groups::Settings::ApplicationsController, feature_category: :syst
 
   describe 'GET #index' do
     context 'when user is owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -115,7 +115,7 @@ RSpec.describe Groups::Settings::ApplicationsController, feature_category: :syst
 
   describe 'GET #edit' do
     context 'when user is owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -180,7 +180,7 @@ RSpec.describe Groups::Settings::ApplicationsController, feature_category: :syst
 
   describe 'POST #create' do
     context 'when user is owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -314,7 +314,7 @@ RSpec.describe Groups::Settings::ApplicationsController, feature_category: :syst
 
   describe 'PUT #renew' do
     context 'when user is owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -410,7 +410,7 @@ RSpec.describe Groups::Settings::ApplicationsController, feature_category: :syst
 
   describe 'PATCH #update' do
     context 'when user is owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -431,6 +431,24 @@ RSpec.describe Groups::Settings::ApplicationsController, feature_category: :syst
 
         expect(response).to render_template :edit
         expect(assigns[:scopes]).to be_kind_of(Doorkeeper::OAuth::Scopes)
+      end
+
+      it 'audits the changed attributes on the group' do
+        previous_redirect_uri = application.reload.redirect_uri
+
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(
+          name: 'oauth_application_updated',
+          author: user,
+          scope: group,
+          target: application,
+          additional_details: hash_including(
+            changes: { redirect_uri: { from: previous_redirect_uri, to: 'http://example.com/' } }
+          )
+        ))
+
+        patch :update, params: {
+          group_id: group, id: application.id, authn_oauth_application: { redirect_uri: 'http://example.com/' }
+        }
       end
 
       context 'when updating the application to be confidential' do

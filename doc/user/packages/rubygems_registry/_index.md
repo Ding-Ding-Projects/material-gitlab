@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Ruby gems in the package registry
 ---
 
@@ -85,6 +85,12 @@ To authenticate with a CI/CD job token:
       - gem push my_gem-0.0.1.gem --host ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/rubygems
   ```
 
+  > [!note]
+  > The `gem` client uses the `GEM_HOST_API_KEY` environment variable before it reads `~/.gem/credentials`.
+  > If a CI/CD variable named `GEM_HOST_API_KEY` exists, for example one inherited from a group,
+  > `gem push` ignores the job token and fails with `401 Unauthorized`.
+  > Remove that variable from the job, or set `GEM_HOST_API_KEY` to `${CI_JOB_TOKEN}`.
+
   You can also use `CI_JOB_TOKEN` in a `~/.gem/credentials` file you check in to GitLab:
 
   ```ini
@@ -127,10 +133,59 @@ Pushing gem to https://gitlab.example.com/api/v4/projects/1/packages/rubygems...
 The gem is published to your package registry, and is shown on the **Packages and registries** page.
 It can take up to 10 minutes before GitLab processes and displays your gem.
 
-### Pushing gems with the same name or version
+### Protect gems
 
-You can push a gem if a package of the same name and version already exists.
-Both are visible and accessible in the UI.
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/603267) in GitLab 19.6.
+
+{{< /history >}}
+
+To control who can push or delete specific gems, add a
+[package protection rule](../package_registry/package_protection_rules.md) with the package type **RubyGems**.
+
+If you push a protected gem without the required role, or with a deploy token,
+the `gem push` command still returns `201 Created`, because GitLab processes gems after upload.
+GitLab then marks the new package with an error: `Gem '<name>' with version '<version>' is protected`.
+
+### Duplicate gems
+
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/issues/323796) to prevent duplicate gems by default in GitLab 19.6.
+
+{{< /history >}}
+
+By default, you can't push a gem if a gem with the same name and version already exists in the project.
+The `gem push` command still returns `201 Created`, because GitLab processes gems after upload.
+GitLab then marks the new package with an error: `Gem '<name>' with version '<version>' already exists`.
+
+Prerequisites:
+
+- You must have the Owner role for the group.
+
+To allow duplicate gems for a group:
+
+1. In the top bar, select **Search or go to** and find your group.
+1. In the left sidebar, select **Settings** > **Packages and registries**.
+1. In the **RubyGems** row of the **Duplicate packages** table, turn on the **Allow duplicates** toggle.
+   This toggle is off by default.
+1. Optional. In the **Exceptions** text box, enter a regular expression that matches the names and versions of gems.
+   - When **Allow duplicates** is off, gems that match the regex can be duplicated.
+   - When **Allow duplicates** is on, gems that match the regex can't be duplicated.
+
+Your changes are automatically saved.
+
+You can also change this behavior with the
+[`updateNamespacePackageSettings`](../../../api/graphql/reference/mutations.md#updatenamespacepackagesettings) GraphQL mutation:
+
+- To allow duplicate gems, set `rubygemsDuplicatesAllowed` to `true`.
+- To make exceptions, set `rubygemsDuplicateExceptionRegex` to a regular expression.
+  The regex is matched against the gem name and version.
+  - When duplicates are not allowed, gems that match the regex can be duplicated.
+  - When duplicates are allowed, gems that match the regex can't be duplicated.
+
+The setting applies to projects that belong directly to the group.
 
 ## Delete a Ruby gem
 

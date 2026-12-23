@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use CI/CD configuration from other files
 description: Use the `include` keyword to extend your CI/CD configuration with content from other YAML files.
 ---
@@ -248,7 +248,9 @@ test:
 In this example:
 
 - Variables are only evaluated after all the files are merged together. A job in an included file
-  might end up using a variable value defined in a different file.
+  might end up using a variable value defined in a different file. After the merge,
+  [CI/CD variable precedence](../variables/_index.md#cicd-variable-precedence) determines the final
+  value for each variable.
 - `rules` is an array so it cannot be merged. The top-level file takes precedence.
 - `artifacts` is a hash map so it can be deep merged.
 
@@ -432,8 +434,6 @@ For an example of how you can include predefined variables, and the variables' i
 see this [CI/CD variable demo](https://www.youtube.com/watch?v=4XR8gw3Pkos).
 
 You cannot use CI/CD variables in an `include` section in a dynamic child pipeline's configuration.
-[Issue 378717](https://gitlab.com/gitlab-org/gitlab/-/issues/378717) proposes fixing
-this issue.
 
 ## Use `rules` with `include`
 

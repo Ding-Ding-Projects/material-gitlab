@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Git::HookEnv, feature_category: :source_code_management d
     end
 
     context 'with RequestStore enabled', :request_store do
-      it 'whitelist some `GIT_*` variables and stores them using RequestStore' do
+      it 'allowlists some `GIT_*` variables and stores them using RequestStore' do
         described_class.set(
           gl_repository,
           relative_path,
@@ -124,7 +124,7 @@ RSpec.describe Gitlab::Git::HookEnv, feature_category: :source_code_management d
 
       let(:key) { 'GIT_OBJECT_DIRECTORY_RELATIVE' }
 
-      subject { described_class.to_env_hash(gl_repository) }
+      subject(:env_hash) { described_class.to_env_hash(gl_repository) }
 
       where(:input, :output) do
         nil         | nil
@@ -141,9 +141,9 @@ RSpec.describe Gitlab::Git::HookEnv, feature_category: :source_code_management d
 
         it 'puts the right value in the hash' do
           if output
-            expect(subject.fetch(key)).to eq(output)
+            expect(env_hash.fetch(key)).to eq(output)
           else
-            expect(subject.has_key?(key)).to eq(false)
+            expect(env_hash.has_key?(key)).to be(false)
           end
         end
       end

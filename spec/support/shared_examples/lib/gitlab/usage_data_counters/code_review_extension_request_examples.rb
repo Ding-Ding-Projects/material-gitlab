@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.shared_examples 'a request from an extension' do |event|
+RSpec.shared_examples 'a request from an extension' do |_event|
   before do
     stub_application_setting(usage_ping_enabled: true)
   end

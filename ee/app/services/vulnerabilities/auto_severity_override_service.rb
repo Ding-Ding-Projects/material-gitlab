@@ -7,6 +7,7 @@ module Vulnerabilities
   class AutoSeverityOverrideService
     include Gitlab::Utils::StrongMemoize
     include Gitlab::InternalEventsTracking
+    include SkippedPolicyEvaluationLogging
 
     BATCH_SIZE = 1000
     AUTO_OVERRIDE_LIMIT = 1000
@@ -22,8 +23,12 @@ module Vulnerabilities
     end
 
     def execute
-      return success unless project.licensed_feature_available?(:security_orchestration_policies)
-      return success unless severity_override_checker.policies_present?
+      return success unless ::Security::PolicyAvailability.any_available?(project)
+
+      unless severity_override_checker.policies_present?
+        log_skipped_policy_evaluation('auto_severity_override')
+        return success
+      end
 
       track_policy_evaluation
       ensure_bot_user_exists
@@ -184,7 +189,7 @@ module Vulnerabilities
         message: 'Failed to insert system notes for auto-severity-override',
         project_id: project.id,
         pipeline_id: pipeline.id,
-        exception: e.message
+        Labkit::Fields::ERROR_MESSAGE => e.message
       )
     end
 
@@ -195,8 +200,8 @@ module Vulnerabilities
         message: 'Failed to create audit events for auto-severity-override',
         project_id: project.id,
         pipeline_id: pipeline.id,
-        exception_class: e.class.name,
-        exception: e.message
+        Labkit::Fields::ERROR_TYPE => e.class.name,
+        Labkit::Fields::ERROR_MESSAGE => e.message
       )
     end
 

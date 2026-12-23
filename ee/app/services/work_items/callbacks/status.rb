@@ -12,7 +12,7 @@ module WorkItems
       end
 
       def after_create
-        return unless work_item_status_licensed_feature_available?
+        return unless status_row_allowed?
 
         if status_from_params
           update_current_status(status_from_params)
@@ -32,6 +32,8 @@ module WorkItems
       end
 
       def after_update_commit
+        return unless work_item_status_licensed_feature_available?
+
         current_status = work_item.current_status
         return unless current_status
 
@@ -96,22 +98,38 @@ module WorkItems
       def update_current_status(status)
         return unless status
 
-        case status.state
-        when :open
-          if work_item.closed?
-            Issues::ReopenService.new(container: work_item.namespace, current_user: current_user)
-              .execute(work_item, status: status)
-          else
-            ::WorkItems::Widgets::Statuses::UpdateService.new(work_item, current_user, status).execute
-          end
-        when :closed
-          if work_item.open?
-            Issues::CloseService.new(container: work_item.namespace, current_user: current_user)
-              .execute(work_item, status: status)
-          else
-            ::WorkItems::Widgets::Statuses::UpdateService.new(work_item, current_user, status).execute
+        preserving_previous_changes do
+          case status.state
+          when :open
+            if work_item.closed?
+              Issues::ReopenService.new(container: work_item.namespace, current_user: current_user)
+                .execute(work_item, status: status)
+            else
+              ::WorkItems::Widgets::Statuses::UpdateService.new(work_item, current_user, status).execute
+            end
+          when :closed
+            if work_item.open?
+              Issues::CloseService.new(container: work_item.namespace, current_user: current_user)
+                .execute(work_item, status: status)
+            else
+              ::WorkItems::Widgets::Statuses::UpdateService.new(work_item, current_user, status).execute
+            end
           end
         end
+      end
+
+      # Closing, reopening, or the status system note touching the work item replaces previous_changes from
+      # the update's own save and stops resource events (iteration, weight, etc.) from being recorded for it.
+      def preserving_previous_changes
+        mutations = work_item.send(:mutations_before_last_save) # rubocop:disable GitlabSecurity/PublicSend -- no public API to restore it
+
+        yield
+      ensure
+        work_item.instance_variable_set(:@mutations_before_last_save, mutations)
+      end
+
+      def status_row_allowed?
+        ::WorkItems::Statuses::Availability.write_status_row?(work_item.work_item_type.base_type, root_ancestor)
       end
 
       def work_item_status_licensed_feature_available?

@@ -2,7 +2,7 @@ import { nextTick } from 'vue';
 
 import NewEditForm from '~/organizations/shared/components/new_edit_form.vue';
 import OrganizationUrlField from '~/organizations/shared/components/organization_url_field.vue';
-import AvatarUploadDropzone from '~/organizations/shared/components/avatar_upload_dropzone.vue';
+import AvatarUploadDropzone from '~/vue_shared/components/avatar_upload_dropzone.vue';
 import MarkdownField from '~/vue_shared/components/markdown/field.vue';
 import { RESTRICTED_TOOLBAR_ITEMS_BASIC_EDITING_ONLY } from '~/vue_shared/components/markdown/constants';
 import { helpPagePath } from '~/helpers/help_page_helper';
@@ -135,14 +135,18 @@ describe('NewEditForm', () => {
         );
       });
 
-      it('renders client-side error when user attempts to submit', async () => {
-        await submitForm();
+      describe('when user attempts to submit', () => {
+        beforeEach(async () => {
+          await submitForm();
+        });
 
-        expect(
-          wrapper
-            .findByText('Organization description is too long (maximum is 1024 characters).')
-            .exists(),
-        ).toBe(true);
+        it('renders client-side error', () => {
+          expect(
+            wrapper
+              .findByText('Organization description is too long (maximum is 1024 characters).')
+              .exists(),
+          ).toBe(true);
+        });
       });
     });
   });
@@ -182,6 +186,8 @@ describe('NewEditForm', () => {
       visibilityLevels: [VISIBILITY_LEVEL_PRIVATE_INTEGER, VISIBILITY_LEVEL_PUBLIC_INTEGER],
       visibilityLevelDescriptions: ORGANIZATION_VISIBILITY_LEVEL_DESCRIPTIONS,
       minVisibilityLevel: VISIBILITY_LEVEL_PRIVATE_INTEGER,
+      disabledVisibilityLevels: {},
+      name: null,
     });
   });
 
@@ -269,8 +275,10 @@ describe('NewEditForm', () => {
       await submitForm();
     });
 
-    it('sets `Organization URL` when typing in `Organization name`', () => {
-      expect(findUrlField().props('value')).toBe('foo-bar');
+    describe('when typing in `Organization name`', () => {
+      it('sets `Organization URL`', () => {
+        expect(findUrlField().props('value')).toBe('foo-bar');
+      });
     });
   });
 
@@ -283,8 +291,10 @@ describe('NewEditForm', () => {
       await submitForm();
     });
 
-    it('does not modify `Organization URL` when typing in `Organization name`', () => {
-      expect(findUrlField().props('value')).toBe('foo-bar-baz');
+    describe('when typing in `Organization name`', () => {
+      it('does not modify `Organization URL`', () => {
+        expect(findUrlField().props('value')).toBe('foo-bar-baz');
+      });
     });
   });
 
@@ -305,8 +315,10 @@ describe('NewEditForm', () => {
       await submitForm();
     });
 
-    it('does not modify `Organization URL` when typing in `Organization name`', () => {
-      expect(wrapper.emitted('submit')).toEqual([[{ name: 'Foo bar baz', id: 1 }]]);
+    describe('when typing in `Organization name`', () => {
+      it('does not modify `Organization URL`', () => {
+        expect(wrapper.emitted('submit')).toEqual([[{ name: 'Foo bar baz', id: 1 }]]);
+      });
     });
   });
 

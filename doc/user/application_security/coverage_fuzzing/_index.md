@@ -1,12 +1,12 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Coverage-guided fuzz testing (deprecated)
 description: Coverage-guided fuzzing, random inputs, and unexpected behavior.
 ---
 
-<!--- start_remove The following content will be removed on remove_date: '2026-08-15' -->
+<!--- start_remove The following content will be removed on remove_date: '2026-12-31' -->
 
 {{< details >}}
 
@@ -28,7 +28,7 @@ bugs and potential security issues that other QA processes may miss.
 
 You should use fuzz testing in addition to the other security scanners in [GitLab Secure](../_index.md)
 and your own test processes. If you're using [GitLab CI/CD](../../../ci/_index.md),
-you can run your coverage-guided fuzz testing as part your CI/CD workflow.
+you can run your coverage-guided fuzz testing as part of your CI/CD workflow.
 
 <i class="fa-youtube-play" aria-hidden="true"></i>
 For an overview, see [Coverage-guided Fuzzing - Advanced Security Testing](https://www.youtube.com/watch?v=bbIenVVcjW0).
@@ -81,7 +81,7 @@ my_fuzz_target:
 
 The `Coverage-Fuzzing` template includes the [hidden job](../../../ci/jobs/_index.md#hide-a-job)
 `.fuzz_base`, which you must [extend](../../../ci/yaml/_index.md#extends) for each of your fuzzing
-targets. Each fuzzing target **must** have a separate job. For example, the
+targets. Each fuzzing target must have a separate job. For example, the
 [go-fuzzing-example project](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/go-fuzzing-example)
 contains one job that extends `.fuzz_base` for its single fuzzing target.
 
@@ -171,7 +171,7 @@ name of the relevant corpus, view details of the corpus registry.
 
 Prerequisites:
 
-- [Enable coverage-guide fuzz testing](#enable-coverage-guided-fuzz-testing) in the project.
+- [Enable coverage-guided fuzz testing](#enable-coverage-guided-fuzz-testing) in the project.
 
 1. Set the following variables in the `.gitlab-ci.yml` file:
    - Set `COVFUZZ_USE_REGISTRY` to `true`.
@@ -264,7 +264,7 @@ Use the following variables to configure coverage-guided fuzz testing in your CI
 #### Seed corpus
 
 Files in the [seed corpus](../terminology/_index.md#seed-corpus) must be updated manually. They are
-not updated or overwritten by the coverage-guide fuzz testing job.
+not updated or overwritten by the coverage-guided fuzz testing job.
 
 ### Coverage-guided fuzz testing process
 
@@ -298,13 +298,13 @@ You can use the following fuzzing engines to test the specified languages.
 | Go                                          | [go-fuzz (libFuzzer support)](https://github.com/dvyukov/go-fuzz)                                    | [go-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/go-fuzzing-example)                 |
 | Swift                                       | [libFuzzer](https://github.com/swiftlang/swift/blob/main/docs/libFuzzerIntegration.md)                 | [swift-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/swift-fuzzing-example)           |
 | Rust                                        | [cargo-fuzz (libFuzzer support)](https://github.com/rust-fuzz/cargo-fuzz)                            | [rust-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/rust-fuzzing-example)             |
-| Java (Maven only)<sup>1</sup>               | [Javafuzz](https://gitlab.com/gitlab-org/security-products/analyzers/fuzzers/javafuzz) (recommended) | [javafuzz-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/javafuzz-fuzzing-example)     |
+| Java (Maven only)[^support-gradle-planned]               | [Javafuzz](https://gitlab.com/gitlab-org/security-products/analyzers/fuzzers/javafuzz) (recommended) | [javafuzz-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/javafuzz-fuzzing-example)     |
 | Java                                        | [JQF](https://github.com/rohanpadhye/JQF) (not preferred)                                            | [jqf-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/java-fuzzing-example)              |
 | JavaScript                                  | [`jsfuzz`](https://gitlab.com/gitlab-org/security-products/analyzers/fuzzers/jsfuzz)                 | [jsfuzz-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/jsfuzz-fuzzing-example)         |
 | Python                                      | [`pythonfuzz`](https://gitlab.com/gitlab-org/security-products/analyzers/fuzzers/pythonfuzz)         | [pythonfuzz-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/pythonfuzz-fuzzing-example) |
 | AFL (any language that works on top of AFL) | [AFL](https://lcamtuf.coredump.cx/afl/)                                                              | [afl-fuzzing-example](https://gitlab.com/gitlab-org/security-products/demos/coverage-fuzzing/afl-fuzzing-example)               |
 
-1. Support for Gradle is planned in [issue 409764](https://gitlab.com/gitlab-org/gitlab/-/issues/409764).
+[^support-gradle-planned]: Support for Gradle is planned in [issue 409764](https://gitlab.com/gitlab-org/gitlab/-/issues/409764).
 
 ### Duration of coverage-guided fuzz testing
 
@@ -324,7 +324,7 @@ pipeline. This configuration uses the GitLab
 
 The suggested workflow in this scenario is to have long-running, asynchronous fuzzing jobs on the
 main or development branch, and short synchronous fuzzing jobs on all other branches and MRs. This
-balances the needs of completing the per-commit pipeline complete quickly, while also giving the
+balances the needs of completing the per-commit pipeline quickly, while also giving the
 fuzzer a large amount of time to fully explore and test the app. Long-running fuzzing jobs are
 usually necessary for the coverage-guided fuzzer to find deeper bugs in your codebase.
 

@@ -90,7 +90,7 @@ RSpec.describe Gitlab::Ci::Pipeline::CommandLogger, feature_category: :continuou
     end
 
     context 'for a command with merge_request' do
-      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+      let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
       let(:command) do
         Gitlab::Ci::Pipeline::Chain::Command.new(

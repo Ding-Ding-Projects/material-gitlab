@@ -29,6 +29,25 @@ RSpec.describe Projects::Settings::MergeRequestsController, feature_category: :c
       end
     end
 
+    context 'when only update_merge_request_setting is denied' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_merge_request_setting, project).and_return(false)
+      end
+
+      it 'responds with not found and does not update the project' do
+        expect do
+          put :update, params: {
+            namespace_id: project.namespace,
+            project_id: project,
+            project: { merge_requests_template: 'denied' }
+          }
+        end.not_to change { project.reload.merge_requests_template }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
     context 'when merge_pipelines_enabled param is specified' do
       let(:params) { { merge_pipelines_enabled: true } }
 
@@ -93,7 +112,7 @@ RSpec.describe Projects::Settings::MergeRequestsController, feature_category: :c
       end
 
       it 'updates the attribute' do
-        allow_any_instance_of(Project).to receive(:suggested_reviewers_available?).and_return(true) # rubocop:disable RSpec/AnyInstanceOf
+        allow(::Gitlab::Duo::SuggestedReviewers).to receive(:available?).with(project).and_return(true)
 
         request
         expect(project.reload.suggested_reviewers_enabled).to be(true)
@@ -110,6 +129,43 @@ RSpec.describe Projects::Settings::MergeRequestsController, feature_category: :c
       it 'updates the attribute' do
         request
         expect(project.reload.auto_duo_code_review_enabled).to be(true)
+      end
+    end
+
+    context 'when the Duo Code Review level params are specified' do
+      let(:params) do
+        {
+          project_setting_attributes: { duo_code_review_depth_allowed: '1', duo_code_review_default_depth: 'standard' }
+        }
+      end
+
+      let(:request) do
+        put :update, params: { namespace_id: project.namespace, project_id: project, project: params }
+      end
+
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:level_settings_available?).and_return(available)
+      end
+
+      context 'when the settings are available' do
+        let(:available) { true }
+
+        it 'updates the attributes' do
+          request
+
+          expect(project.reload.project_setting).to have_attributes(
+            duo_code_review_depth_allowed: true,
+            duo_code_review_default_depth: 'standard'
+          )
+        end
+      end
+
+      context 'when the settings are not available' do
+        let(:available) { false }
+
+        it 'does not update the attributes' do
+          expect { request }.not_to change { project.reload.project_setting.duo_code_review_default_depth }
+        end
       end
     end
 
@@ -198,6 +254,9 @@ RSpec.describe Projects::Settings::MergeRequestsController, feature_category: :c
         end
 
         it 'updates the attribute' do
+          expect(::Security::PolicyAvailability).to receive(:available?).with(project, :security_orchestration_policies)
+            .at_least(:once).and_call_original
+
           request
 
           expect(project.reload.security_policy_pipeline_must_succeed).to be(true)
@@ -256,6 +315,31 @@ RSpec.describe Projects::Settings::MergeRequestsController, feature_category: :c
           request
 
           expect(project.reload.auto_rollback_enabled).to be_falsy
+        end
+      end
+
+      context 'when auto_rollback authorization checks are applied' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:admin_pipeline, :admin_protected_environments, :updates_attribute) do
+          false | false | false
+          false | true  | true
+          true  | false | true
+          true  | true  | true
+        end
+
+        with_them do
+          before do
+            stub_ability(user, project,
+              admin_pipeline: admin_pipeline,
+              admin_protected_environments: admin_protected_environments)
+          end
+
+          it 'updates the attribute only when authorized' do
+            request
+
+            expect(project.reload.auto_rollback_enabled).to eq(updates_attribute)
+          end
         end
       end
     end

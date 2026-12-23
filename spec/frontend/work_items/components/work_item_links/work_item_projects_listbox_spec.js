@@ -137,11 +137,15 @@ describe('WorkItemProjectsListbox', () => {
       expect(content.at(0).text()).toContain(namespaceProjectsData[0].name);
     });
 
-    it('default-selects the first project from the API when there is no `selectedProjectFullPath`', async () => {
-      findDropdown().vm.$emit('shown');
-      await nextTick();
+    describe('when there is no `selectedProjectFullPath`', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('shown');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('select-project')).toEqual([[namespaceProjectsData[0].fullPath]]);
+      it('default-selects the first project from the API', () => {
+        expect(wrapper.emitted('select-project')).toEqual([[namespaceProjectsData[0].fullPath]]);
+      });
     });
   });
 
@@ -166,28 +170,34 @@ describe('WorkItemProjectsListbox', () => {
       expect(dropdownItem.text()).toContain(namespaceProjectsData[0].nameWithNamespace);
     });
 
-    it('auto-selects the current project when the selected project is in the list of projects', async () => {
+    it('auto-selects the current project if the selected project is in the list of projects', async () => {
       await nextTick();
 
       expect(findDropdownToggle().text()).toBe(namespaceProjectsData[0].name);
     });
 
-    it('auto-selects the current project for user-namespace when projectNamespaceFullPath is present', async () => {
-      const projectNamespaceFullPath = 'root';
-      await createComponent({
-        isGroup: false,
-        fullPath: 'root/example-project-a',
-        projectNamespaceFullPath,
-      });
-      await nextTick();
+    describe('when projectNamespaceFullPath is present', () => {
+      let projectNamespaceFullPath;
 
-      // Since `beforeEach` is already running the query once, we need to look
-      // for second call with expected variables.
-      expect(namespaceProjectsFormLinksWidgetResolver).toHaveBeenNthCalledWith(2, {
-        fullPath: projectNamespaceFullPath,
-        projectSearch: '',
+      beforeEach(async () => {
+        projectNamespaceFullPath = 'root';
+        await createComponent({
+          isGroup: false,
+          fullPath: 'root/example-project-a',
+          projectNamespaceFullPath,
+        });
+        await nextTick();
       });
-      expect(findDropdownToggle().text()).toBe(namespaceProjectsData[0].name);
+
+      it('auto-selects the current project for user-namespace', () => {
+        // Since `beforeEach` is already running the query once, we need to look
+        // for second call with expected variables.
+        expect(namespaceProjectsFormLinksWidgetResolver).toHaveBeenNthCalledWith(2, {
+          fullPath: projectNamespaceFullPath,
+          projectSearch: '',
+        });
+        expect(findDropdownToggle().text()).toBe(namespaceProjectsData[0].name);
+      });
     });
 
     it('auto-selects the frequently used project if the selected project is not in the list of projects', async () => {
@@ -203,13 +213,17 @@ describe('WorkItemProjectsListbox', () => {
       removeLocalstorageFrequentItems();
     });
 
-    it('auto-selects the first project when frequently used projects are not available and the selected project is not in the list of projects', async () => {
-      await createComponent({
-        isGroup: false,
-        selectedProjectFullPath: '/group-a/unavailable-project',
+    describe('when frequently used projects are not available and the selected project is not in the list of projects', () => {
+      beforeEach(async () => {
+        await createComponent({
+          isGroup: false,
+          selectedProjectFullPath: '/group-a/unavailable-project',
+        });
       });
 
-      expect(findDropdownToggle().text()).toBe('Example project A');
+      it('auto-selects the first project', () => {
+        expect(findDropdownToggle().text()).toBe('Example project A');
+      });
     });
 
     it('supports selecting a project', async () => {

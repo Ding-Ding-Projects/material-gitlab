@@ -1,9 +1,13 @@
 import { nextTick } from 'vue';
 import GroupSettingsCreateOrganization from '~/groups/settings/create_organization/components/app.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_GROUP } from '~/graphql_shared/constants';
 import ReconciliationModal from '~/groups/settings/create_organization/components/modal.vue';
+import { mockDefaultGroupOrganization } from './mock_data';
+
+const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
 describe('GroupSettingsCreateOrganization', () => {
   let wrapper;
@@ -11,6 +15,7 @@ describe('GroupSettingsCreateOrganization', () => {
   const defaultPropsData = {
     groupFullPath: 'mock-group',
     groupGid: convertToGraphQLId(TYPENAME_GROUP, 1),
+    groupOrganization: mockDefaultGroupOrganization,
   };
 
   const createComponent = () => {
@@ -29,7 +34,7 @@ describe('GroupSettingsCreateOrganization', () => {
     expect(findReconciliationModal().props()).toMatchObject(defaultPropsData);
   });
 
-  it('opens reconciliation modal when clicked', async () => {
+  it('opens reconciliation modal on click', async () => {
     expect(findReconciliationModal().props('visible')).toBe(false);
     findStartCreatingOrganizationButton().vm.$emit('click');
     await nextTick();
@@ -37,7 +42,21 @@ describe('GroupSettingsCreateOrganization', () => {
     expect(findReconciliationModal().props('visible')).toBe(true);
   });
 
-  it('closes modal when change event is emitted with false', async () => {
+  describe('when create organization button is clicked', () => {
+    it('tracks the click', () => {
+      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+      findStartCreatingOrganizationButton().vm.$emit('click');
+
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'click_create_organization_from_group_settings',
+        {},
+        undefined,
+      );
+    });
+  });
+
+  it('closes modal after the opened modal emits change with false', async () => {
     findStartCreatingOrganizationButton().vm.$emit('click');
 
     await nextTick();

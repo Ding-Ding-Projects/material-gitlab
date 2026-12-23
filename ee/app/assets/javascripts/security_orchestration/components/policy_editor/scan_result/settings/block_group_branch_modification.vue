@@ -1,14 +1,8 @@
 <script>
 import { debounce, uniqBy } from 'lodash-es';
-import {
-  GlAvatarLabeled,
-  GlCollapsibleListbox,
-  GlLink,
-  GlSprintf,
-  GlTooltipDirective,
-} from '@gitlab/ui';
+import { GlAvatarLabeled, GlCollapsibleListbox, GlLink, GlSprintf } from '@gitlab/ui';
 import produce from 'immer';
-import { createAlert } from '~/alert';
+import { createAlert } from 'ee/security_orchestration/services';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { getSelectedOptionsText } from '~/lib/utils/listbox_helpers';
@@ -63,9 +57,6 @@ export default {
     GlCollapsibleListbox,
     GlLink,
     GlSprintf,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   inject: ['assignedPolicyProject', 'namespacePath'],
   props: {
@@ -147,7 +138,7 @@ export default {
   created() {
     this.handleSearch = debounce(this.setSearchValue, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.handleSearch.cancel();
   },
   methods: {

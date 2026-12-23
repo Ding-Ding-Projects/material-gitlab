@@ -15,6 +15,16 @@ export default {
       type: Boolean,
       required: true,
     },
+    activeEmoji: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    idPrefix: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   emits: ['emoji-click'],
   methods: {
@@ -30,7 +40,10 @@ export default {
     <template v-if="renderGroup">
       <gl-button
         v-for="emoji in emojis"
+        :id="idPrefix ? `${idPrefix}-${emoji}` : null"
         :key="emoji"
+        :role="idPrefix ? 'option' : null"
+        :aria-selected="idPrefix ? activeEmoji === emoji : null"
         type="button"
         category="tertiary"
         class="emoji-picker-emoji"

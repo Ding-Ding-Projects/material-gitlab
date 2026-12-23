@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionStartAndDueDate'
         description 'Represents a start and due date widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         implements ::Types::WorkItems::WidgetDefinitionInterface
 
         field :can_roll_up, GraphQL::Types::Boolean,

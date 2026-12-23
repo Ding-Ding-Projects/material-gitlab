@@ -101,4 +101,16 @@ describe('DeleteButton', () => {
 
     expect(button.text()).toBe('Delete project immediately');
   });
+
+  it('renders a primary danger button by default', () => {
+    createComponent();
+
+    expect(findDeleteButton().props()).toMatchObject({ category: 'primary', variant: 'danger' });
+  });
+
+  it('renders the button with a custom category', () => {
+    createComponent({ buttonCategory: 'tertiary' });
+
+    expect(findDeleteButton().props()).toMatchObject({ category: 'tertiary', variant: 'danger' });
+  });
 });

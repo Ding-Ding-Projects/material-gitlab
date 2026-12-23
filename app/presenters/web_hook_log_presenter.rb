@@ -10,4 +10,12 @@ class WebHookLogPresenter < Gitlab::View::Presenter::Delegated
   def retry_path
     web_hook.present.logs_retry_path(self)
   end
+
+  def resend_disabled_reason
+    if oversize?
+      _('Request data is too large')
+    elsif !request_data_logged?
+      _('Request data was not logged')
+    end
+  end
 end

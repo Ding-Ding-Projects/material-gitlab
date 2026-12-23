@@ -8,13 +8,16 @@
     "last_deployment",
     "environment_path",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "can_force_stop"
   ],
   "properties": {
     "id": {
       "type": "integer"
     },
-    "global_id": { "type": "string" },
+    "global_id": {
+      "type": "string"
+    },
     "name": {
       "type": "string"
     },
@@ -28,7 +31,10 @@
       "type": "string"
     },
     "environment_type": {
-      "type": ["string", "null"]
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "last_deployment": {
       "oneOf": [
@@ -36,7 +42,9 @@
           "$ref": "../../../../../spec/fixtures/api/schemas/deployment.json"
         },
         {
-          "type": ["null"]
+          "type": [
+            "null"
+          ]
         }
       ]
     },
@@ -67,21 +75,41 @@
     "enable_advanced_logs_querying": {
       "type": "boolean"
     },
-    "created_at": { "type": "string", "format": "date-time" },
-    "updated_at": { "type": "string", "format": "date-time" },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
     "can_stop": {
       "type": "boolean"
     },
-    "has_opened_alert": { "type": "boolean" },
-    "cancel_auto_stop_path": { "type": "string" },
-    "auto_stop_at": { "type": "string", "format": "date-time" },
+    "can_force_stop": {
+      "type": "boolean"
+    },
+    "has_opened_alert": {
+      "type": "boolean"
+    },
+    "cancel_auto_stop_path": {
+      "type": "string"
+    },
+    "auto_stop_at": {
+      "type": "string",
+      "format": "date-time"
+    },
     "can_delete": {
       "type": "boolean"
     },
     "delete_path": {
       "type": "string"
     },
-    "tier": { "type": "string" },
-    "required_approval_count": { "type": "integer" }
+    "tier": {
+      "type": "string"
+    },
+    "required_approval_count": {
+      "type": "integer"
+    }
   }
 }

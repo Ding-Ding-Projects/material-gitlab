@@ -28,6 +28,31 @@ RSpec.describe Snippets::NotesController, feature_category: :team_planning do
       get :index, params: { snippet_id: public_snippet, format: :json }
     end
 
+    describe 'finder params' do
+      let!(:note) { create(:note_on_personal_snippet, noteable: public_snippet) }
+
+      it 'forwards the client-supplied keys NotesFinder reads' do
+        expect(NotesFinder).to receive(:new)
+          .with(anything,
+            hash_including(notes_filter: '1', target_iid: '2', search: 'findme', sort: 'created_desc'))
+          .and_call_original
+
+        get :index, params: {
+          snippet_id: public_snippet, notes_filter: 1, target_iid: 2, search: 'findme', sort: 'created_desc'
+        }
+      end
+
+      it 'does not let the client override the target the notes are scoped to' do
+        expect(NotesFinder).to receive(:new)
+          .with(anything, hash_including(target_id: public_snippet.id, target_type: 'personal_snippet'))
+          .and_call_original
+
+        get :index, params: { snippet_id: public_snippet, target: private_snippet.id, target_type: 'issue' }
+
+        expect(json_response['notes'].count).to eq(1)
+      end
+    end
+
     context 'when a snippet is public' do
       before do
         note_on_public
@@ -116,13 +141,15 @@ RSpec.describe Snippets::NotesController, feature_category: :team_planning do
       end
     end
 
-    context 'dont show non visible notes' do
+    context 'when notes are not visible' do
       before do
         note_on_public
 
         sign_in(user)
 
-        expect_any_instance_of(Note).to receive(:readable_by?).and_return(false)
+        expect_next_found_instance_of(Note) do |instance|
+          expect(instance).to receive(:readable_by?).and_return(false)
+        end
       end
 
       it "does not return any note" do
@@ -347,9 +374,11 @@ RSpec.describe Snippets::NotesController, feature_category: :team_planning do
         expect { delete :destroy, params: request_params }.to change { Note.count }.from(1).to(0)
       end
 
-      context 'system note' do
+      context 'with system note' do
         before do
-          expect_any_instance_of(Note).to receive(:system?).and_return(true)
+          expect_next_found_instance_of(Note) do |instance|
+            expect(instance).to receive(:system?).and_return(true)
+          end
         end
 
         it "does not delete the note" do

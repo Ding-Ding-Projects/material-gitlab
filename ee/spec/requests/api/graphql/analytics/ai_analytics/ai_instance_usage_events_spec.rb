@@ -145,6 +145,22 @@ RSpec.describe 'aiUsageData.all', feature_category: :code_suggestions do
     end
 
     it_behaves_like 'ai usage events endpoint tests'
+
+    describe 'granular token authorization' do
+      let(:user) { admin }
+      let(:boundary_object) { :instance }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:query) do
+        graphql_query_for(:aiUsageData, {}, query_graphql_field(:all, filter_params, 'nodes { event timestamp }'))
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_enterprise_ai_analytics
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        :read_enterprise_ai_analytics do
+        let(:skipped_data_path) { %i[ai_usage_data all nodes event] }
+      end
+    end
   end
 
   context 'when using ClickHouse data source', :click_house do

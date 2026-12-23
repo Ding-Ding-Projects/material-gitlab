@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Scheduled pipelines
 description: Create and manage schedules to run CI/CD pipelines automatically using cron patterns.
 ---
@@ -44,18 +44,19 @@ Prerequisites:
 
 To create a pipeline schedule:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipeline schedules**.
-1. Select **New schedule**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline schedules" >}}.
+1. Select {{< ui text="PipelineSchedules|New schedule" >}}.
 1. Complete the fields.
-   - **Interval Pattern**: Select one of the preconfigured intervals, or enter a custom
+   - {{< ui text="PipelineSchedules|Interval Pattern" >}}: Select one of the preconfigured intervals, or enter a custom
      interval in [cron notation](../../topics/cron/_index.md). You can use any cron value,
      but scheduled pipelines cannot run more frequently than the instance's
      [maximum scheduled pipeline frequency](../../administration/cicd/limits.md#maximum-scheduled-pipeline-frequency).
-   - **Target branch or tag**: Select the branch or tag for the pipeline.
-   - **Inputs**: Set values for any [inputs](../inputs/_index.md) defined in your pipeline's `spec:inputs` section.
-     These input values are used every time the scheduled pipeline runs. A schedule can have a maximum of 20 inputs.
-   - **Variables**: Add any number of [CI/CD variables](../variables/_index.md) to the schedule.
+   - {{< ui text="Select target branch or tag" >}}: Select the branch or tag for the pipeline.
+   - {{< ui text="Pipelines|Inputs" >}}: Set values for any [CI/CD inputs](../inputs/_index.md) defined in your pipeline's `spec:inputs` section.
+     These input values are used every time the scheduled pipeline runs. By default, [a schedule can have up to 20 inputs](../../administration/cicd/limits.md#maximum-number-of-cicd-inputs).
+     If a scheduled pipeline has more inputs than the limit, the pipeline does not get created.
+   - {{< ui text="Pipeline|Variables" >}}: Add any number of [CI/CD variables](../variables/_index.md) to the schedule.
      These variables are available only when the scheduled pipeline runs,
      and not in any other pipeline run. Inputs are recommended for pipeline configuration instead of variables
      because they offer improved security and flexibility.
@@ -76,21 +77,23 @@ Prerequisites:
 
 To edit a pipeline schedule:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipeline schedules**.
-1. Next to the schedule, select **Edit** ({{< icon name="pencil" >}}).
-1. Make your changes, then select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline schedules" >}}.
+1. Next to the schedule, select {{< ui text="PipelineSchedules|Edit scheduled pipeline" >}} ({{< icon name="pencil" >}}).
+1. Make your changes, then select {{< ui text="PipelineSchedules|Save changes" >}}.
 
 ## Run manually
 
 You can manually run scheduled pipelines once per minute.
 When you run a scheduled pipeline manually, it uses your permissions instead of the schedule owner's permissions.
+If the schedule targets a protected branch, you must have merge permissions for that branch.
+If the schedule runs on a protected tag, you must be allowed to create protected tags.
 
 To trigger a pipeline schedule immediately instead of waiting for the next scheduled time:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipeline schedules**.
-1. Next to the schedule, select **Run** ({{< icon name="play" >}}).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline schedules" >}}.
+1. Next to the schedule, select {{< ui text="PipelineSchedules|Run scheduled pipeline" >}} ({{< icon name="play" >}}).
 
 ## Take ownership
 
@@ -104,9 +107,10 @@ Prerequisites:
 
 To take ownership of a schedule:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipeline schedules**.
-1. Next to the schedule, select **Take ownership**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline schedules" >}}.
+1. Next to the schedule, select {{< ui text="PipelineSchedules|Take ownership of pipeline schedule" >}} ({{< icon name="user" >}}).
+1. In the dialog, select {{< ui text="PipelineSchedules|Take ownership" >}}.
 
 ## View your scheduled pipelines
 
@@ -119,9 +123,37 @@ To take ownership of a schedule:
 To view the active pipeline schedules that you own across all your projects:
 
 1. In the upper-right corner, select your avatar.
-1. Select **Edit profile**.
-1. Select **Account**.
-1. Scroll to **Scheduled pipelines you own**.
+1. Select {{< ui text="CurrentUser|Edit profile" >}}.
+1. Select {{< ui text="Account" >}}.
+1. Scroll to {{< ui text="Profiles|Scheduled pipelines you own" >}}.
+
+## Pipeline schedule variable limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267557) in GitLab 19.7 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_pipeline_schedule_variable_limits`. Enabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/640715) in GitLab 19.8. Feature flag `ci_pipeline_schedule_variable_limits` removed.
+
+{{< /history >}}
+
+Pipeline schedule variables have
+[limits](../../administration/cicd/limits.md#limit-pipeline-schedule-variables).
+The two size limits are shared with every other kind of CI/CD variable.
+
+| Limit                           | GitLab.com | Default (GitLab Self-Managed and GitLab Dedicated) |
+|---------------------------------|------------|----------------------------------------------------|
+| Variables per schedule          | 1,200      | Not set                                            |
+| Value size                      | 128 KiB    | Not set                                            |
+| Value size, file type variables | 1 MiB      | Not set                                            |
+
+GitLab checks the count limit when you add a variable to a schedule, and the
+size limits when you change a variable value or type. When a limit is exceeded,
+the variable is not saved and an error names the limit, or the variable for a
+size limit.
+
+Existing data is not affected. A schedule that already holds more variables than
+the limit keeps working and can still be edited, and a variable whose stored
+value is already over the size limit keeps working until someone changes it.
 
 ## Related topics
 
@@ -140,6 +172,36 @@ If a scheduled pipeline status changes to `Inactive` unexpectedly,
 the schedule owner might have been blocked or removed from the project.
 
 Take ownership of the schedule to reactivate it.
+
+### No pipeline appears after a schedule runs
+
+Pipeline schedules create pipelines in the background,
+both at the scheduled time and when you run a schedule manually.
+If GitLab cannot create the pipeline, no pipeline appears on the {{< ui text="Pipelines" >}} page
+and GitLab does not display an error.
+
+To resolve this issue, check for these causes:
+
+- The [`rules`](../yaml/_index.md#rules) for every job exclude scheduled pipelines.
+  Update the `rules` so that at least one job runs when `$CI_PIPELINE_SOURCE` is `schedule`.
+- The [`workflow:rules`](../yaml/_index.md#workflowrules) exclude scheduled pipelines.
+  Update the `workflow:rules` so that the pipeline runs when `$CI_PIPELINE_SOURCE` is `schedule`.
+- The target branch or tag of the schedule does not exist.
+  Edit the schedule and select an existing branch or tag.
+- The target branch or tag of the schedule does not have a CI/CD configuration file.
+  Add the configuration file to the branch or tag,
+  or edit the schedule and select a branch or tag that has one.
+- For scheduled runs, the schedule owner cannot run pipelines on the protected target branch or tag.
+  Update the protection rules to include the owner,
+  or take ownership of the schedule with a user who can run pipelines there.
+
+Other configuration errors do not cause this issue.
+For example, when a job `needs` a job that does not run in scheduled pipelines,
+GitLab creates a failed pipeline that shows the error.
+
+On GitLab Self-Managed, administrators can find the reason in the
+[`application_json.log`](../../administration/logs/_index.md#application_jsonlog) file.
+Search for entries that contain `Failed to create a scheduled pipeline`.
 
 ### Distribute pipeline schedules to prevent system load
 

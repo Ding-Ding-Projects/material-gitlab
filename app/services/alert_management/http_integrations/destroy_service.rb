@@ -25,7 +25,7 @@ module AlertManagement
       attr_reader :integration, :current_user
 
       def allowed?
-        current_user&.can?(:admin_operations, integration)
+        Ability.allowed?(current_user, :delete_http_integration, integration)
       end
 
       def error(message)

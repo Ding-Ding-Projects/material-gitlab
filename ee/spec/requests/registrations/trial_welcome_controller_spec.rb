@@ -70,28 +70,12 @@ RSpec.describe Registrations::TrialWelcomeController, :with_current_organization
         login_as(user)
       end
 
-      context 'when remove_onboarding_tutorial_pages is enabled' do
-        it "redirects to the new project page when successful" do
-          expect_trial_namespace_create_service(params: params) do
-            ServiceResponse.success(message: 'Trial applied', payload: { namespace: namespace, project: project })
-          end
-
-          expect(put_update).to redirect_to(new_project_path(namespace_id: namespace.id))
-        end
-      end
-
-      context 'when remove_onboarding_tutorial_pages is disabled' do
-        before do
-          stub_feature_flags(remove_onboarding_tutorial_pages: false)
+      it "redirects to the new project page when successful" do
+        expect_trial_namespace_create_service(params: params) do
+          ServiceResponse.success(message: 'Trial applied', payload: { namespace: namespace })
         end
 
-        it "redirects to get started path when successful" do
-          expect_trial_namespace_create_service(params: params) do
-            ServiceResponse.success(message: 'Trial applied', payload: { namespace: namespace, project: project })
-          end
-
-          expect(put_update).to redirect_to(namespace_project_get_started_path(namespace, project))
-        end
+        expect(put_update).to redirect_to(new_project_path(namespace_id: namespace.id))
       end
 
       it "renders form with group_flow step when group creation fails" do
@@ -100,7 +84,7 @@ RSpec.describe Registrations::TrialWelcomeController, :with_current_organization
             message: 'Trial creation failed in namespace stage',
             reason: Onboarding::TrialNamespaceCreateService::NAMESPACE_CREATE_FAILED,
             payload: { namespace_id: nil, project_id: nil,
-                       model_errors: [groupName: ["group creation failed"]] }
+                       model_errors: [{ groupName: ["group creation failed"] }] }
           )
         end
 
@@ -136,7 +120,7 @@ RSpec.describe Registrations::TrialWelcomeController, :with_current_organization
             message: 'Trial creation failed in project stage',
             reason: Onboarding::TrialNamespaceCreateService::PROJECT_CREATE_FAILED,
             payload: { namespace_id: namespace.id, project_id: nil,
-                       model_errors: [projectName: ["project creation failed"]] }
+                       model_errors: [{ projectName: ["project creation failed"] }] }
           )
         end
 
@@ -162,6 +146,22 @@ RSpec.describe Registrations::TrialWelcomeController, :with_current_organization
         expect(response.body).to include("step=#{Onboarding::TrialNamespaceCreateService::FULL}")
       end
 
+      it "renders the form with errors when the lead names are blank" do
+        expect_trial_namespace_create_service(params: params) do
+          ServiceResponse.error(
+            message: 'Trial creation failed in lead validation',
+            reason: Onboarding::TrialNamespaceCreateService::LEAD_VALIDATION_FAILED,
+            payload: { model_errors: { company_name: 'Company name is required.' } }
+          )
+        end
+
+        put_update
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include('Company name is required.')
+        expect(response.body).to include("step=#{Onboarding::TrialNamespaceCreateService::FULL}")
+      end
+
       it "renders resubmit form with lead_flow step when lead creation fails" do
         expect_trial_namespace_create_service(params: params) do
           ServiceResponse.error(
@@ -182,70 +182,62 @@ RSpec.describe Registrations::TrialWelcomeController, :with_current_organization
         let(:step) { Onboarding::TrialNamespaceCreateService::PROJECT_FLOW }
         let(:params) { default_params.merge(namespace_id: namespace.id) }
 
-        context 'when remove_onboarding_tutorial_pages is enabled' do
-          it "creates the project and redirects to the new project page" do
-            expect_trial_namespace_create_service(
-              params: params.without(:namespace_id),
-              step: Onboarding::TrialNamespaceCreateService::PROJECT_FLOW,
-              namespace_id: namespace.id.to_s
-            ) do
-              ServiceResponse.success(
-                message: 'Trial applied',
-                payload: { namespace: namespace, project: project }
-              )
-            end
-
-            expect(put_update).to redirect_to(new_project_path(namespace_id: namespace.id))
+        it "creates the project and redirects to the new project page" do
+          expect_trial_namespace_create_service(
+            params: params.without(:namespace_id),
+            step: Onboarding::TrialNamespaceCreateService::PROJECT_FLOW,
+            namespace_id: namespace.id.to_s
+          ) do
+            ServiceResponse.success(
+              message: 'Trial applied',
+              payload: { namespace: namespace }
+            )
           end
+
+          expect(put_update).to redirect_to(new_project_path(namespace_id: namespace.id))
         end
 
-        context 'when remove_onboarding_tutorial_pages is disabled' do
-          before do
-            stub_feature_flags(remove_onboarding_tutorial_pages: false)
+        it "renders the form with project_flow step when the lead names are blank" do
+          expect_trial_namespace_create_service(
+            params: params.without(:namespace_id),
+            step: Onboarding::TrialNamespaceCreateService::PROJECT_FLOW,
+            namespace_id: namespace.id.to_s
+          ) do
+            ServiceResponse.error(
+              message: 'Trial creation failed in lead validation',
+              reason: Onboarding::TrialNamespaceCreateService::LEAD_VALIDATION_FAILED,
+              payload: { namespace_id: namespace.id, model_errors: { company_name: 'Company name is required.' } }
+            )
           end
 
-          it "creates the project and redirects successfully" do
-            expect_trial_namespace_create_service(
-              params: params.without(:namespace_id),
-              step: Onboarding::TrialNamespaceCreateService::PROJECT_FLOW,
-              namespace_id: namespace.id.to_s
-            ) do
-              ServiceResponse.success(
-                message: 'Trial applied',
-                payload: { namespace: namespace, project: project }
-              )
-            end
-
-            expect(put_update).to redirect_to(namespace_project_get_started_path(namespace, project))
-          end
+          expect(put_update).to have_gitlab_http_status(:ok)
+          expect(response.body).to include('Company name is required.')
+          expect(response.body).to include("step=#{Onboarding::TrialNamespaceCreateService::PROJECT_FLOW}")
         end
       end
 
       context 'when first_name and last_name are provided' do
         let(:params) { default_params.merge(first_name: 'Jane', last_name: 'Smith') }
 
-        context 'when remove_onboarding_tutorial_pages is enabled' do
-          it 'permits and passes name params to service and redirects to the new project page' do
-            expect_trial_namespace_create_service(params: params) do
-              ServiceResponse.success(message: 'Trial applied', payload: { namespace: namespace, project: project })
-            end
-
-            expect(put_update).to redirect_to(new_project_path(namespace_id: namespace.id))
+        it 'permits and passes name params to service and redirects to the new project page' do
+          expect_trial_namespace_create_service(params: params) do
+            ServiceResponse.success(message: 'Trial applied', payload: { namespace: namespace })
           end
+
+          expect(put_update).to redirect_to(new_project_path(namespace_id: namespace.id))
         end
+      end
 
-        context 'when remove_onboarding_tutorial_pages is disabled' do
-          before do
-            stub_feature_flags(remove_onboarding_tutorial_pages: false)
-          end
-
-          it 'permits and passes name params to service' do
-            expect_trial_namespace_create_service(params: params) do
-              ServiceResponse.success(message: 'Trial applied', payload: { namespace: namespace, project: project })
-            end
-
-            expect(put_update).to redirect_to(namespace_project_get_started_path(namespace, project))
-          end
+      it_behaves_like 'welcome step with namespace create rate limits',
+        service_class: Onboarding::TrialNamespaceCreateService,
+        keys_by_step: {
+          Onboarding::TrialNamespaceCreateService::FULL => %i[trial_create groups_create projects_create],
+          Onboarding::TrialNamespaceCreateService::GROUP_FLOW => %i[trial_create groups_create projects_create],
+          Onboarding::TrialNamespaceCreateService::PROJECT_FLOW => %i[trial_create projects_create],
+          Onboarding::TrialNamespaceCreateService::LEAD_FLOW => %i[trial_create]
+        } do
+        def send_update(step)
+          put users_sign_up_welcome_path, params: params.merge(step: step)
         end
       end
     end

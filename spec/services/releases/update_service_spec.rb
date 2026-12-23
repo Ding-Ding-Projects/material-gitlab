@@ -38,6 +38,30 @@ RSpec.describe Releases::UpdateService, feature_category: :continuous_integratio
       service.execute
     end
 
+    it_behaves_like 'a release write counted toward the release write limits' do
+      def write_release
+        described_class.new(project, user, params).execute
+      end
+    end
+
+    it_behaves_like 'a release write that renders the description before the save transaction' do
+      let(:new_description) { '**Awesome** release!' }
+
+      def execute_service(**overrides)
+        described_class.new(project, user, params.merge(overrides)).execute
+      end
+    end
+
+    context 'without a description' do
+      let(:params) { { name: new_name, tag: tag_name } }
+
+      it 'leaves the cached description as it is' do
+        expect(Banzai::Renderer).not_to receive(:cacheless_render_field)
+
+        service.execute
+      end
+    end
+
     context 'when the tag does not exists' do
       let(:tag_name) { 'foobar' }
 
@@ -45,7 +69,7 @@ RSpec.describe Releases::UpdateService, feature_category: :continuous_integratio
     end
 
     context 'when the release does not exist' do
-      let!(:release) {}
+      let!(:release) { nil }
 
       it_behaves_like 'a failed update'
     end

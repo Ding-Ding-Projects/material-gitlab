@@ -1,7 +1,10 @@
 import { s__, __ } from '~/locale';
-import vulnerabilityStateMutations from 'ee/security_dashboard/graphql/mutate_vulnerability_state';
+import vulnerabilityStateMutations from 'ee/vulnerabilities/graphql/mutate_vulnerability_state';
 import dismissFindingMutation from 'ee/security_dashboard/graphql/mutations/dismiss_finding.mutation.graphql';
-import revertFindingToDetectedMutation from 'ee/security_dashboard/graphql/mutations/revert_finding_to_detected.mutation.graphql';
+import revertFindingToDetectedMutation from 'ee/vulnerability_management_domain/graphql/mutations/revert_finding_to_detected.mutation.graphql';
+import confirmFindingMutation from 'ee/vulnerabilities/graphql/mutations/confirm_finding.mutation.graphql';
+import resolveFindingMutation from 'ee/vulnerabilities/graphql/mutations/resolve_finding.mutation.graphql';
+import { VULNERABILITY_STATES } from 'ee/vulnerability_management_domain/constants';
 
 import {
   FEEDBACK_TYPE_ISSUE,
@@ -23,8 +26,6 @@ export const UNKNOWN = 'unknown';
  * All vulnerability severities in decreasing order.
  */
 export const SEVERITIES = [CRITICAL, HIGH, MEDIUM, LOW, INFO, UNKNOWN];
-
-export const SEVERITY_COUNT_LIMIT = 1000;
 
 const falsePositiveMessage = s__('VulnerabilityManagement|Will not fix or a false-positive');
 
@@ -58,13 +59,6 @@ export const DISMISSAL_REASON_DESCRIPTIONS = {
   ),
 };
 
-export const VULNERABILITY_STATES = {
-  detected: s__('VulnerabilityStatusTypes|Needs triage'),
-  confirmed: s__('VulnerabilityStatusTypes|Confirmed'),
-  dismissed: s__('VulnerabilityStatusTypes|Dismissed'),
-  resolved: s__('VulnerabilityStatusTypes|Resolved'),
-};
-
 export const VULNERABILITY_STATE_OBJECTS = {
   detected: {
     action: 'revert',
@@ -86,6 +80,7 @@ export const VULNERABILITY_STATE_OBJECTS = {
     dropdownDescription: s__('VulnerabilityManagement|A true-positive and will fix'),
     description: s__('VulnerabilityManagement|A verified true-positive vulnerability'),
     mutation: vulnerabilityStateMutations.confirm,
+    findingMutation: confirmFindingMutation,
   },
   dismissed: {
     action: 'dismiss',
@@ -106,6 +101,7 @@ export const VULNERABILITY_STATE_OBJECTS = {
     dropdownDescription: s__('VulnerabilityManagement|Verified as fixed or mitigated'),
     description: s__('VulnerabilityManagement|A removed or remediated vulnerability'),
     mutation: vulnerabilityStateMutations.resolve,
+    findingMutation: resolveFindingMutation,
   },
 };
 
@@ -124,7 +120,7 @@ export const RELATED_ISSUES_ERRORS = {
 
 export const REGEXES = {
   ISSUE_FORMAT: /^#?(\d+)$/, // Matches '123' and '#123'.
-  LINK_FORMAT: /\/(.+\/.+)\/-\/issues\/(\d+)/, // Matches '/username/project/-/issues/123'.
+  LINK_FORMAT: /\/(.+\/.+)\/-\/(?:issues|work_items)\/(\d+)/, // Matches '/username/project/-/(issues|work_items)/123'.
 };
 
 export const SUPPORTING_MESSAGE_TYPES = {
@@ -154,17 +150,10 @@ export const DOWNLOAD_PATCH_ACTION = {
   action: 'download-patch',
 };
 
-export const CODE_FLOW_TAB_URL = 'code_flow';
-export const DETAIL_TAB_URL = 'details';
-
 export const VULNERABILITY_TAB_NAMES = Object.freeze({
   DETAILS: s__('Vulnerability|Details'),
   CODE_FLOW: s__('Vulnerability|Code flow'),
 });
-
-export const VULNERABILITY_TAB_INDEX_TO_NAME = {
-  1: CODE_FLOW_TAB_URL,
-};
 
 export const CONFIDENCE_SCORES = {
   MINIMAL: 0.6,
@@ -202,3 +191,8 @@ export const COMPLETED_DETECTION_STATUSES = [
 export const PENDING_DETECTION_STATUSES = [FLAG_STATUSES.NOT_STARTED, FLAG_STATUSES.IN_PROGRESS];
 
 export const MANUAL_ORIGIN_PREFIX = 'manual_';
+
+export const AI_SAST_FP_DETECTION_ORIGIN = 'ai_sast_fp_detection';
+
+// Mirrors `Vulnerabilities::Flag::AI_MANAGED_ORIGINS` on the backend.
+export const AI_MANAGED_ORIGINS = [AI_SAST_FP_DETECTION_ORIGIN, 'ai_secret_detection_fp_detection'];

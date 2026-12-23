@@ -47,6 +47,8 @@ module Elastic
         indexes :schema_version, type: :integer
         indexes :archived, type: :boolean
         indexes :traversal_ids, type: :keyword
+        indexes :organization_id, type: :long
+        indexes :organization_traversal_ids, type: :keyword
       end
     end
   end

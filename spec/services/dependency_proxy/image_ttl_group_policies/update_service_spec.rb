@@ -10,7 +10,7 @@ RSpec.describe ::DependencyProxy::ImageTtlGroupPolicies::UpdateService, feature_
   let_it_be(:params) { {} }
 
   describe '#execute' do
-    subject { described_class.new(container: group, current_user: user, params: params).execute }
+    subject(:execute_service) { described_class.new(container: group, current_user: user, params: params).execute }
 
     shared_examples 'returning a success' do
       it 'returns a success' do
@@ -114,10 +114,19 @@ RSpec.describe ::DependencyProxy::ImageTtlGroupPolicies::UpdateService, feature_
         end
 
         before do
-          expect(group).to receive(:dependency_proxy_image_ttl_policy).and_return nil
+          allow(group).to receive(:dependency_proxy_image_ttl_policy).and_return nil
         end
 
-        it_behaves_like 'returning an error', 'Dependency proxy image TTL Policy not found', 404
+        it 'returns an error', :aggregate_failures do
+          result = execute_service
+
+          expect(group).to have_received(:dependency_proxy_image_ttl_policy).once
+          expect(result).to have_attributes(
+            message: 'Dependency proxy image TTL Policy not found',
+            status: :error,
+            http_status: 404
+          )
+        end
       end
     end
   end

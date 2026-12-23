@@ -23,7 +23,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupWorker, featur
   end
 
   describe '#perform' do
-    subject { worker.perform(resource_group_id) }
+    subject(:perform) { worker.perform(resource_group_id) }
 
     let(:resource_group) { create(:ci_resource_group) }
     let(:resource_group_id) { resource_group.id }
@@ -38,7 +38,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupWorker, featur
           expect(service).to receive(:execute).with(resource_group)
         end
 
-        subject
+        perform
       end
     end
 
@@ -48,7 +48,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupWorker, featur
       it 'does not execute AssignResourceFromResourceGroupService' do
         expect(Ci::ResourceGroups::AssignResourceFromResourceGroupService).not_to receive(:new)
 
-        subject
+        perform
       end
     end
   end

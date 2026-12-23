@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::DuoWorkflowPayloadBuilder::V1AgentDefinitionWrapper, :aggregate_failures, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::DuoWorkflowPayloadBuilder::V1AgentDefinitionWrapper, :aggregate_failures, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let(:system_prompt) { 'You are a helpful coding assistant.' }

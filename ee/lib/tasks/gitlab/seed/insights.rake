@@ -13,9 +13,7 @@ namespace :gitlab do
               error_message = "Project '#{args.project_full_path}' does not exist!"
               potential_projects = Project.search(args.project_full_path)
 
-              if potential_projects.present?
-                error_message += " Did you mean '#{potential_projects.first.full_path}'?"
-              end
+              error_message += " Did you mean '#{potential_projects.first.full_path}'?" if potential_projects.present?
 
               puts Rainbow(error_message).red
               exit 1

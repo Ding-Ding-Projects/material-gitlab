@@ -34,48 +34,55 @@ describe('TestCaseListEmptyState', () => {
 
   describe('computed', () => {
     describe('emptyStateTitle', () => {
-      it('returns string "There are no open test cases" when value of `currentState` prop is "opened" and project has some test cases', async () => {
-        wrapper.setProps({
-          testCasesCount: {
-            opened: 0,
-            closed: 2,
-            all: 2,
-          },
+      describe('when value of `currentState` prop is "opened" and project has some test cases', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            testCasesCount: {
+              opened: 0,
+              closed: 2,
+              all: 2,
+            },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.emptyStateTitle).toBe('There are no open test cases');
+        it('returns string "There are no open test cases"', () => {
+          expect(wrapper.vm.emptyStateTitle).toBe('There are no open test cases');
+        });
       });
 
-      it('returns string "There are no archived test cases" when value of `currenState` prop is "closed" and project has some test cases', async () => {
-        wrapper.setProps({
-          currentState: 'closed',
-          testCasesCount: {
-            opened: 2,
-            closed: 0,
-            all: 2,
-          },
+      describe('when value of `currentState` prop is "closed" and project has some test cases', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            currentState: 'closed',
+            testCasesCount: {
+              opened: 2,
+              closed: 0,
+              all: 2,
+            },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.emptyStateTitle).toBe('There are no archived test cases');
+        it('returns string "There are no archived test cases"', () => {
+          expect(wrapper.vm.emptyStateTitle).toBe('There are no archived test cases');
+        });
       });
 
-      it('returns a generic string when project has no test cases', () => {
-        expect(wrapper.vm.emptyStateTitle).toBe('Improve quality with test cases');
+      describe('when project has no test cases', () => {
+        it('returns a generic string', () => {
+          expect(wrapper.vm.emptyStateTitle).toBe('Improve quality with test cases');
+        });
       });
     });
 
     describe('showDescription', () => {
-      it.each`
+      describe.each`
         allCount | returnValue
         ${0}     | ${true}
         ${1}     | ${false}
-      `(
-        'returns $returnValue when count of total test cases in project is $allCount',
-        async ({ allCount, returnValue }) => {
+      `('when count of total test cases in project is $allCount', ({ allCount, returnValue }) => {
+        beforeEach(async () => {
           wrapper.setProps({
             testCasesCount: {
               opened: allCount,
@@ -85,10 +92,12 @@ describe('TestCaseListEmptyState', () => {
           });
 
           await nextTick();
+        });
 
+        it(`returns ${returnValue}`, () => {
           expect(wrapper.vm.showDescription).toBe(returnValue);
-        },
-      );
+        });
+      });
     });
   });
 

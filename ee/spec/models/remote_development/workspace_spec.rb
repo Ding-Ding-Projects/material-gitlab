@@ -149,11 +149,8 @@ RSpec.describe RemoteDevelopment::Workspace, :freeze_time, feature_category: :wo
           end
 
           it "sets workspaces_agent_config_version to number of versions" do
-            # We are calling #valid? to exercise the `before_validation` callback.
-            # This value is 3 because that's the number of versions that exist at this point based on previous updates
-            # to the fixtures. See
+            # The value is 3 because earlier fixture updates created that many versions. See
             # https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/remote_development/README.md#workspaces_agent_configs-versioning
-            # for more details on how versioning works and why this value is 3.
             workspace.valid?
             expect(workspace.workspaces_agent_config_version).to eq(3)
           end

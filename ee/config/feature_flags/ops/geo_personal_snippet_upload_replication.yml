@@ -6,4 +6,4 @@ rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/589924
 milestone: '19.1'
 group: group::geo
 type: ops
-default_enabled: false
+default_enabled: true

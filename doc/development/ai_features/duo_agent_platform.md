@@ -56,7 +56,7 @@ graph TD
 
 ## Adding a New Navigation Item
 
-The GitLab Duo Agent Platform uses a router-driven navigation system where the Vue Router configuration directly drives the breadcrumb navigation. The key insight is that **the router structure in `ee/app/assets/javascripts/ai/duo_agents_platform/router/index.js` determines both the URL structure and the breadcrumb hierarchy**.
+The GitLab Duo Agent Platform uses a router-driven navigation system where the Vue Router configuration directly drives the breadcrumb navigation. The key insight is that the router structure in `ee/app/assets/javascripts/ai/duo_agents_platform/router/index.js` determines both the URL structure and the breadcrumb hierarchy.
 
 ### How Router-Driven Navigation Works
 
@@ -211,7 +211,7 @@ scope :automate do
 end
 ```
 
-**Important**: If you're adding a sidebar menu item (Step 4), you must add a named route helper:
+If you're adding a sidebar menu item (Step 4), you must add a named route helper:
 
 ```ruby
 scope :automate do
@@ -490,5 +490,5 @@ To generate fake flows to test out the platform, you can run
 Example to make 50 flows, 20 made by the specified user in a specific project
 
 ```shell
-bundle exec rake "gitlab:duo_workflow:populate[50,20,user@example.com,gitlab-org/gitlab-test]
+bundle exec rake "gitlab:duo_workflow:populate[50,20,user@example.com,gitlab-org/gitlab-test]"
 ```

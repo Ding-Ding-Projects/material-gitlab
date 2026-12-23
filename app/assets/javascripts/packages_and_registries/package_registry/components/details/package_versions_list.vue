@@ -178,7 +178,7 @@ export default {
     <gl-alert v-else-if="fetchPackageVersionsError" variant="danger" :dismissible="false">{{
       $options.i18n.errorMessage
     }}</gl-alert>
-    <slot v-else-if="isListEmpty" name="empty-state"></slot>
+    <slot v-else-if="isListEmpty" name="empty-state" />
     <div v-else>
       <registry-list
         :hidden-delete="!canDestroy"

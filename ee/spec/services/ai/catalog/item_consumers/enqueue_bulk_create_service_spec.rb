@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:current_user) { create(:user) }
@@ -14,11 +14,12 @@ RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_cat
 
   let(:trigger_types) { nil }
   let(:trigger_filter) { nil }
+  let(:trigger_goals) { nil }
   let(:pinned_version) { nil }
   let(:project_ids) { [project_1.to_global_id.to_s, project_2.to_global_id.to_s] }
 
   subject(:execute) do
-    described_class.new(current_user:, item:, project_ids:, trigger_types:, trigger_filter:,
+    described_class.new(current_user:, item:, project_ids:, trigger_types:, trigger_filter:, trigger_goals:,
       pinned_version:).execute
   end
 
@@ -78,6 +79,16 @@ RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_cat
     end.not_to exceed_query_limit(control).with_threshold(1)
   end
 
+  context 'when item is a skill', :sidekiq_inline do
+    let_it_be(:item) { create(:ai_catalog_skill, :with_released_version, :public) }
+
+    it 'creates item consumers for each project' do
+      expect(execute).to be_success
+      expect(Ai::Catalog::ItemConsumer.exists?(project: project_1, ai_catalog_item_id: item.id)).to be true
+      expect(Ai::Catalog::ItemConsumer.exists?(project: project_2, ai_catalog_item_id: item.id)).to be true
+    end
+  end
+
   context 'when item is foundational' do
     let_it_be(:item) { create(:ai_catalog_agent, :public) }
 
@@ -90,6 +101,18 @@ RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_cat
       expect(execute.message).to include(
         'Foundational agents and flows must be enabled in the Admin area or group settings.'
       )
+    end
+  end
+
+  context 'when item is a software_factory' do
+    let_it_be(:item) { create(:ai_catalog_software_factory, :with_released_version, :restricted) }
+
+    it 'returns an error and enqueues nothing', :aggregate_failures do
+      expect(::Ai::Catalog::ItemConsumers::BulkCreateWorker).not_to receive(:perform_async)
+
+      expect(execute).to be_error
+      expect(execute.message)
+        .to include('Enabling a Software Factory in several projects at once is not supported yet.')
     end
   end
 
@@ -135,6 +158,15 @@ RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_cat
     end
   end
 
+  context 'when trigger_goals is provided for an agent' do
+    let(:trigger_goals) { { 'mention' => 'Summarise the thread.' } }
+
+    it 'returns an error' do
+      expect(execute).to be_error
+      expect(execute.message).to include('Trigger goals are not supported for this item type.')
+    end
+  end
+
   context 'when project_ids contain duplicates' do
     let(:project_ids) { [project_1.to_global_id.to_s, project_1.to_global_id.to_s] }
 
@@ -162,6 +194,24 @@ RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_cat
         item.id,
         contain_exactly(project_1.id, project_2.id),
         { 'trigger_types' => trigger_types, 'trigger_filter' => trigger_filter }
+      )
+
+      expect(execute).to be_success
+    end
+  end
+
+  context 'when trigger_types and trigger_goals are provided for a flow' do
+    let_it_be(:item) { create(:ai_catalog_flow, :with_released_version, :public) }
+
+    let(:trigger_types) { %w[mention] }
+    let(:trigger_goals) { { 'mention' => 'Summarise the thread.' } }
+
+    it 'enqueues the worker with trigger_goals and drops the unset filter', :aggregate_failures do
+      expect(::Ai::Catalog::ItemConsumers::BulkCreateWorker).to receive(:perform_async).with(
+        current_user.id,
+        item.id,
+        contain_exactly(project_1.id, project_2.id),
+        { 'trigger_types' => trigger_types, 'trigger_goals' => trigger_goals }
       )
 
       expect(execute).to be_success
@@ -210,11 +260,6 @@ RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_cat
     context 'when the version does not exist' do
       let(:pinned_version) { '9.9.9' }
 
-      # Swallow the dev exception Item#resolve_version raises for unknown versions.
-      before do
-        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
-      end
-
       it_behaves_like 'returns a version error'
     end
   end
@@ -243,9 +288,43 @@ RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_cat
 
     let(:project_ids) { [project_1.to_global_id.to_s, other_org_project.to_global_id.to_s] }
 
-    it 'returns an organization mismatch error' do
-      expect(execute).to be_error
-      expect(execute.message).to include('All projects must belong to the same organization as the agent or flow.')
+    shared_examples 'returns an organization mismatch error' do
+      it 'returns an organization mismatch error' do
+        expect(execute).to be_error
+        expect(execute.message).to include(
+          'All projects must belong to the same organization as the agent or flow.'
+        )
+      end
+    end
+
+    it 'creates item consumers in both organizations, as neither is isolated', :sidekiq_inline do
+      expect(execute).to be_success
+      expect(Ai::Catalog::ItemConsumer.exists?(project: project_1, ai_catalog_item_id: item.id)).to be true
+      expect(Ai::Catalog::ItemConsumer.exists?(project: other_org_project, ai_catalog_item_id: item.id)).to be true
+    end
+
+    context "when the project's organization is isolated" do
+      let_it_be(:isolated_organization) do
+        create(:organization, :isolated).tap do |organization|
+          create(:organization_user, organization: organization, user: current_user)
+        end
+      end
+
+      let_it_be(:other_org_project) do
+        create(:project, :in_group, organization: isolated_organization, maintainers: current_user)
+      end
+
+      it_behaves_like 'returns an organization mismatch error'
+    end
+
+    context "when the item's organization is isolated" do
+      let_it_be(:item) do
+        create(:ai_catalog_agent, :with_released_version, :public, organization: create(:organization, :isolated))
+      end
+
+      let(:project_ids) { [other_org_project.to_global_id.to_s] }
+
+      it_behaves_like 'returns an organization mismatch error'
     end
   end
 
@@ -290,9 +369,21 @@ RSpec.describe Ai::Catalog::ItemConsumers::EnqueueBulkCreateService, feature_cat
       it_behaves_like 'returns a permission error'
     end
 
+    context 'when item is a skill' do
+      let_it_be(:item) { create(:ai_catalog_skill, :with_released_version, :public) }
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(current_user, :create_ai_catalog_skill_item_consumer,
+          anything).and_return(false)
+      end
+
+      it_behaves_like 'returns a permission error'
+    end
+
     context 'when item type does not match any known type' do
       before do
-        allow(item).to receive_messages(agent?: false, flow?: false, third_party_flow?: false)
+        allow(item).to receive_messages(agent?: false, flow?: false, third_party_flow?: false, skill?: false)
       end
 
       it 'raises an ArgumentError' do

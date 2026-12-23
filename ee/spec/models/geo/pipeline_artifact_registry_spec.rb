@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::PipelineArtifactRegistry, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::PipelineArtifactRegistry, :geo, feature_category: :geo_replication do
   let_it_be(:registry, freeze: true) { build(:geo_pipeline_artifact_registry) }
 
   specify 'factory is valid' do

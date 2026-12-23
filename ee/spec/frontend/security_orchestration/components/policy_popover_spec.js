@@ -56,14 +56,18 @@ describe('PolicyPopover', () => {
     expect(findGlPopover().props('showCloseButton')).toBe(false);
   });
 
-  it('hides link when href is not provided', () => {
-    createComponent({
-      propsData: {
-        href: undefined,
-      },
+  describe('when href is not provided', () => {
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          href: undefined,
+        },
+      });
     });
 
-    expect(findLink().exists()).toBe(false);
+    it('hides link', () => {
+      expect(findLink().exists()).toBe(false);
+    });
   });
 
   it('does not render link if it is not provided in template', () => {

@@ -29,24 +29,30 @@ describe('Source Editor Toolbar Extension', () => {
       instance = createInstance();
     });
 
-    it.each`
+    describe.each`
       id                  | type         | prefix               | expectedElFn
       ${undefined}        | ${'default'} | ${'Sets up'}         | ${getDefaultEl}
       ${'custom-toolbar'} | ${'custom'}  | ${'Sets up'}         | ${getCustomEl}
       ${'non-existing'}   | ${'default'} | ${'Does not set up'} | ${getDefaultEl}
-    `('Sets up the Vue application on $type node when node is $id', ({ id, expectedElFn }) => {
-      jest.spyOn(ToolbarExtension, 'setupVue');
+    `('when node is $id', ({ id, type, expectedElFn }) => {
+      let expectedEl;
 
-      const el = document.getElementById(id);
-      const expectedEl = expectedElFn();
+      beforeEach(() => {
+        jest.spyOn(ToolbarExtension, 'setupVue');
 
-      instance.use({ definition: ToolbarExtension, setupOptions: { el } });
+        const el = document.getElementById(id);
+        expectedEl = expectedElFn();
 
-      if (expectedEl) {
-        expect(ToolbarExtension.setupVue).toHaveBeenCalledWith(expectedEl);
-      } else {
-        expect(ToolbarExtension.setupVue).not.toHaveBeenCalled();
-      }
+        instance.use({ definition: ToolbarExtension, setupOptions: { el } });
+      });
+
+      it(`sets up the Vue application on ${type} node`, () => {
+        if (expectedEl) {
+          expect(ToolbarExtension.setupVue).toHaveBeenCalledWith(expectedEl);
+        } else {
+          expect(ToolbarExtension.setupVue).not.toHaveBeenCalled();
+        }
+      });
     });
   });
 

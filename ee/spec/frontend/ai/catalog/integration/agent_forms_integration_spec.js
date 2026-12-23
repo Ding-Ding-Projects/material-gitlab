@@ -1,5 +1,4 @@
 import waitForPromises from 'helpers/wait_for_promises';
-import { itSkipVue3, SkipReason } from 'helpers/vue3_conditional';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { AI_CATALOG_TYPE_AGENT } from 'ee/ai/catalog/constants';
 import AiCatalogItemNew from 'ee/ai/catalog/pages/ai_catalog_item_new.vue';
@@ -46,12 +45,11 @@ describe('Agent — forms integration', () => {
       createHandler = jest.fn().mockResolvedValue(mockCreateAiCatalogAgentSuccessMutation);
     });
 
-    const mountCreatePage = ({ provide = {} } = {}) => {
-      const result = createIntegrationWrapper(AiCatalogItemNew, {
+    const mountCreatePage = async () => {
+      const result = await createIntegrationWrapper(AiCatalogItemNew, {
         provide: {
           ...PROJECT_PROVIDE,
           glAbilities: { adminAiCatalogItem: true },
-          ...provide,
         },
         props: {
           itemType: AI_CATALOG_TYPE_AGENT,
@@ -76,7 +74,7 @@ describe('Agent — forms integration', () => {
 
     describe('when submitting the form', () => {
       beforeEach(async () => {
-        mountCreatePage();
+        await mountCreatePage();
         await fillCreateForm();
         await submitAgentForm(wrapper);
         await waitForPromises();
@@ -97,7 +95,7 @@ describe('Agent — forms integration', () => {
     describe('when creation fails', () => {
       beforeEach(async () => {
         createHandler.mockResolvedValue(mockCreateAiCatalogAgentErrorMutation);
-        mountCreatePage();
+        await mountCreatePage();
         await fillCreateForm();
         await submitAgentForm(wrapper);
         await waitForPromises();
@@ -124,8 +122,8 @@ describe('Agent — forms integration', () => {
       updateHandler = jest.fn().mockResolvedValue(mockUpdateAiCatalogAgentSuccessMutation);
     });
 
-    const mountEditPage = ({ versionProp = mockVersionProp } = {}) => {
-      const result = createIntegrationWrapper(AiCatalogItemEdit, {
+    const mountEditPage = async ({ versionProp = mockVersionProp } = {}) => {
+      const result = await createIntegrationWrapper(AiCatalogItemEdit, {
         provide: {
           ...PROJECT_PROVIDE,
           glAbilities: { adminAiCatalogItem: true },
@@ -147,7 +145,7 @@ describe('Agent — forms integration', () => {
     };
 
     it('pre-populates form with current agent values', async () => {
-      mountEditPage();
+      await mountEditPage();
       await waitForPromises();
 
       expect(wrapper.findByTestId('agent-form-input-name').element.value).toBe(agent.name);
@@ -157,7 +155,7 @@ describe('Agent — forms integration', () => {
     });
 
     it('submitting the form updates the agent and shows a success toast', async () => {
-      mountEditPage();
+      await mountEditPage();
       await waitForPromises();
 
       await fillFormField(wrapper, 'agent-form-input-name', 'Updated Agent');
@@ -173,27 +171,20 @@ describe('Agent — forms integration', () => {
       expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Agent updated.');
     });
 
-    itSkipVue3(
-      new SkipReason({
-        name: 'redirects to show page after successful update',
-        reason: 'Vue Router 4 async navigation timing differs',
-        issue: 'https://gitlab.com/gitlab-org/gitlab/-/issues/593350',
-      }),
-      async () => {
-        mountEditPage();
-        await waitForPromises();
+    it('redirects to show page after successful update', async () => {
+      await mountEditPage();
+      await waitForPromises();
 
-        await submitAgentForm(wrapper);
-        await waitForPromises();
+      await submitAgentForm(wrapper);
+      await waitForPromises();
 
-        expect(router.currentRoute.name).toBe(ROUTE_PRESETS.agentShow.name); // eslint-disable-line jest/no-standalone-expect
-      },
-    );
+      expect(router.currentRoute.name).toBe(ROUTE_PRESETS.agentShow.name);
+    });
 
     describe('when update fails', () => {
       beforeEach(async () => {
         updateHandler.mockResolvedValue(mockUpdateAiCatalogAgentErrorMutation);
-        mountEditPage();
+        await mountEditPage();
         await waitForPromises();
 
         await submitAgentForm(wrapper);
@@ -233,12 +224,11 @@ describe('Agent — forms integration', () => {
       createHandler = jest.fn().mockResolvedValue(mockCreateAiCatalogAgentSuccessMutation);
     });
 
-    const mountDuplicatePage = ({ provide = {}, apolloHandlers = [] } = {}) => {
-      const result = createIntegrationWrapper(AiCatalogItemDuplicate, {
+    const mountDuplicatePage = async ({ apolloHandlers = [] } = {}) => {
+      const result = await createIntegrationWrapper(AiCatalogItemDuplicate, {
         provide: {
           ...EXPLORE_PROVIDE,
           glAbilities: { adminAiCatalogItem: true },
-          ...provide,
         },
         props: { aiCatalogItem: agent },
         apolloHandlers: [[createAiCatalogAgentMutation, createHandler], ...apolloHandlers],
@@ -250,7 +240,7 @@ describe('Agent — forms integration', () => {
     };
 
     it('pre-fills the form with a "Copy of" prefixed name and private visibility', async () => {
-      mountDuplicatePage();
+      await mountDuplicatePage();
       await waitForPromises();
 
       expect(wrapper.findByTestId('agent-form-input-name').element.value).toBe(
@@ -259,7 +249,7 @@ describe('Agent — forms integration', () => {
     });
 
     it('submitting the form creates the duplicate and redirects to the new agent', async () => {
-      mountDuplicatePage({
+      await mountDuplicatePage({
         apolloHandlers: [[getAiCatalogProjects, jest.fn().mockResolvedValue(mockProjectsResponse)]],
       });
       await waitForPromises();
@@ -275,31 +265,24 @@ describe('Agent — forms integration', () => {
       );
     });
 
-    itSkipVue3(
-      new SkipReason({
-        name: 'third-party flow without createAiCatalogThirdPartyFlow ability is redirected',
-        reason: 'Vue Router 4 throws on missing param during created() redirect',
-        issue: 'https://gitlab.com/gitlab-org/gitlab/-/issues/593350',
-      }),
-      async () => {
-        const thirdPartyAgent = {
-          ...agent,
-          itemType: 'THIRD_PARTY_FLOW',
-        };
-        const result = createIntegrationWrapper(AiCatalogItemDuplicate, {
-          provide: {
-            ...EXPLORE_PROVIDE,
-            glAbilities: { adminAiCatalogItem: true, createAiCatalogThirdPartyFlow: false },
-            glFeatures: { aiCatalogThirdPartyFlows: false, aiCatalogCreateThirdPartyFlows: false },
-          },
-          props: { aiCatalogItem: thirdPartyAgent },
-          apolloHandlers: [[createAiCatalogAgentMutation, jest.fn()]],
-          route: ROUTE_PRESETS.agentDuplicate,
-        });
-        await waitForPromises();
+    it('third-party flow without createAiCatalogThirdPartyFlow ability is redirected', async () => {
+      const thirdPartyAgent = {
+        ...agent,
+        itemType: 'THIRD_PARTY_FLOW',
+      };
+      const result = await createIntegrationWrapper(AiCatalogItemDuplicate, {
+        provide: {
+          ...EXPLORE_PROVIDE,
+          glAbilities: { adminAiCatalogItem: true, createAiCatalogThirdPartyFlow: false },
+          glFeatures: { aiCatalogThirdPartyFlows: false, aiCatalogCreateThirdPartyFlows: false },
+        },
+        props: { aiCatalogItem: thirdPartyAgent },
+        apolloHandlers: [[createAiCatalogAgentMutation, jest.fn()]],
+        route: ROUTE_PRESETS.agentDuplicate,
+      });
+      await waitForPromises();
 
-        expect(result.router.currentRoute.name).toBe(ROUTE_PRESETS.agentShow.name); // eslint-disable-line jest/no-standalone-expect
-      },
-    );
+      expect(result.router.currentRoute.name).toBe(ROUTE_PRESETS.agentShow.name);
+    });
   });
 });

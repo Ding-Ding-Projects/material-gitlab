@@ -14,18 +14,18 @@ RSpec.describe Mutations::Environments::Update, feature_category: :environment_m
   subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
   describe '#resolve' do
-    subject { mutation.resolve(id: environment_id, **kwargs) }
+    subject(:resolve) { mutation.resolve(id: environment_id, **kwargs) }
 
     let(:environment_id) { environment.to_global_id }
     let(:kwargs) { { external_url: 'https://gitlab.com/' } }
 
     context 'when service execution succeeded' do
       it 'returns no errors' do
-        expect(subject[:errors]).to be_empty
+        expect(resolve[:errors]).to be_empty
       end
 
       it 'updates the environment' do
-        expect(subject[:environment][:external_url]).to eq('https://gitlab.com/')
+        expect(resolve[:environment][:external_url]).to eq('https://gitlab.com/')
       end
     end
 
@@ -33,7 +33,7 @@ RSpec.describe Mutations::Environments::Update, feature_category: :environment_m
       let(:kwargs) { { external_url: 'http://${URL}' } }
 
       it 'returns an error' do
-        expect(subject)
+        expect(resolve)
           .to eq({
             environment: environment,
             errors: ['External url URI is invalid']
@@ -49,7 +49,7 @@ RSpec.describe Mutations::Environments::Update, feature_category: :environment_m
       let(:kwargs) { { cluster_agent_id: cluster_agent.to_global_id } }
 
       it 'sets the cluster agent to the environment' do
-        expect(subject[:environment].cluster_agent).to eq(cluster_agent)
+        expect(resolve[:environment].cluster_agent).to eq(cluster_agent)
       end
     end
 
@@ -63,7 +63,7 @@ RSpec.describe Mutations::Environments::Update, feature_category: :environment_m
       end
 
       it 'removes the cluster agent from the environment' do
-        expect(subject[:environment].cluster_agent).to be_nil
+        expect(resolve[:environment].cluster_agent).to be_nil
       end
     end
 
@@ -77,7 +77,7 @@ RSpec.describe Mutations::Environments::Update, feature_category: :environment_m
       end
 
       it 'does not change the environment cluster agent' do
-        expect(subject[:environment].cluster_agent).to eq(cluster_agent)
+        expect(resolve[:environment].cluster_agent).to eq(cluster_agent)
       end
     end
 
@@ -85,7 +85,7 @@ RSpec.describe Mutations::Environments::Update, feature_category: :environment_m
       let(:current_user) { reporter }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
       end
     end
   end

@@ -262,6 +262,14 @@ RSpec.describe FileUploader do
 
       uploader.upload = upload
     end
+
+    it 'does not set a secret when the path has no dynamic segment' do
+      allow(upload).to receive_messages(uploader_context: {}, path: 'file.txt')
+
+      uploader.upload = upload
+
+      expect(uploader.instance_variable_get(:@secret)).to be_nil
+    end
   end
 
   describe '#replace_file_without_saving!' do

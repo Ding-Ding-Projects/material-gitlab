@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 query k8sPodLogsWatcherQuery(
   $configuration: LocalConfiguration
   $namespace: String

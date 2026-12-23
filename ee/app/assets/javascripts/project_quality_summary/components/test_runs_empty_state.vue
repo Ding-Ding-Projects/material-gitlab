@@ -5,6 +5,7 @@ import { helpPagePath } from '~/helpers/help_page_helper';
 import { i18n } from '../constants';
 
 export default {
+  name: 'TestRunsEmptyState',
   components: {
     GlEmptyState,
     GlLink,

@@ -57,6 +57,44 @@ RSpec.describe Analytics::ValueStreamDashboard::CountWorker, :clean_gitlab_redis
         end
       end
 
+      context 'when aggregations belong to different organizations' do
+        it 'counts each aggregation in the context of its organization' do
+          organization = create(:organization)
+          other_organization = create(:organization)
+          aggregation = create(:value_stream_dashboard_aggregation, last_run_at: nil,
+            namespace: create(:group, organization: organization))
+          other_aggregation = create(:value_stream_dashboard_aggregation, last_run_at: nil,
+            namespace: create(:group, organization: other_organization))
+
+          organization_ids = {}
+          allow(Analytics::ValueStreamDashboard::TopLevelGroupCounterService).to receive(:new)
+            .and_wrap_original do |original, **kwargs|
+              organization_ids[kwargs[:aggregation].id] = Gitlab::ApplicationContext.current['meta.organization_id']
+              original.call(**kwargs)
+            end
+
+          run_job
+
+          expect(organization_ids).to eq(
+            aggregation.id => organization.id,
+            other_aggregation.id => other_organization.id
+          )
+        end
+
+        it 'does not run a query per aggregation to load the organizations' do
+          create_list(:value_stream_dashboard_aggregation, 2, last_run_at: nil)
+          allow(Analytics::ValueStreamDashboard::TopLevelGroupCounterService).to receive(:new)
+            .and_return(instance_double(Analytics::ValueStreamDashboard::TopLevelGroupCounterService,
+              execute: ServiceResponse.success(payload: { cursor: nil, result: :finished })))
+
+          control = ActiveRecord::QueryRecorder.new { run_job }
+
+          create_list(:value_stream_dashboard_aggregation, 2, last_run_at: nil)
+
+          expect { run_job }.not_to exceed_query_limit(control)
+        end
+      end
+
       context 'when some records were processed recently' do
         it 'skips the recently processed record' do
           create(:value_stream_dashboard_aggregation, last_run_at: 3.days.ago) # should not be processed
@@ -106,7 +144,7 @@ RSpec.describe Analytics::ValueStreamDashboard::CountWorker, :clean_gitlab_redis
 
         def expect_service_invocation_for(aggregation, returned_payload)
           response = ServiceResponse.success(payload: returned_payload)
-          service = instance_double('Analytics::ValueStreamDashboard::TopLevelGroupCounterService',
+          service = instance_double(Analytics::ValueStreamDashboard::TopLevelGroupCounterService,
             execute: response)
 
           expect(Analytics::ValueStreamDashboard::TopLevelGroupCounterService).to receive(:new).with(

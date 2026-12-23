@@ -1,5 +1,6 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -13,7 +14,6 @@ import CustomStageFields from 'ee/analytics/cycle_analytics/vsa_settings/compone
 import DefaultStageFields from 'ee/analytics/cycle_analytics/vsa_settings/components/default_stage_fields.vue';
 import ValueStreamFormContent from 'ee/analytics/cycle_analytics/vsa_settings/components/value_stream_form_content.vue';
 import { mockTracking, unmockTracking } from 'helpers/tracking_helper';
-import { visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import ValueStreamFormContentActions from 'ee/analytics/cycle_analytics/vsa_settings/components/value_stream_form_content_actions.vue';
 import createValueStream from 'ee/analytics/cycle_analytics/vsa_settings/graphql/create_value_stream.mutation.graphql';
 import updateValueStream from 'ee/analytics/cycle_analytics/vsa_settings/graphql/update_value_stream.mutation.graphql';
@@ -23,8 +23,8 @@ import { defaultStages, mockChangeValueStreamResponse } from '../mock_data';
 Vue.use(VueApollo);
 
 jest.mock('~/alert');
-jest.mock('~/lib/utils/url_utility', () => ({
-  ...jest.requireActual('~/lib/utils/url_utility'),
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
   visitUrlWithAlerts: jest.fn(),
 }));
 
@@ -88,10 +88,10 @@ describe('ValueStreamFormContent', () => {
   const findPresetSelector = () => wrapper.findComponentByTestId('vsa-preset-selector');
   const findRestoreButton = () => wrapper.findComponentByTestId('vsa-reset-button');
   const findHiddenStages = () => wrapper.findAllByTestId('vsa-hidden-stage').wrappers;
-  const findNameFormGroup = () => wrapper.findByTestId('create-value-stream-name');
+  const findNameFormGroup = () => wrapper.findComponentByTestId('create-value-stream-name');
   const findNameInput = () => wrapper.findComponentByTestId('create-value-stream-name-input');
 
-  const clickSubmit = () => findFormActions().vm.$emit('clickPrimaryAction');
+  const clickSubmit = () => findFormActions().vm.$emit('click-primary-action');
   const clickAddStage = async () => {
     findAddStageBtn().vm.$emit('click');
     await nextTick();
@@ -134,28 +134,36 @@ describe('ValueStreamFormContent', () => {
         expect(findCustomStages()).toHaveLength(0);
       });
 
-      it('does not clear name when toggling templates', async () => {
-        await findNameInput().vm.$emit('input', initialData.name);
+      describe('with a name entered', () => {
+        beforeEach(async () => {
+          await findNameInput().vm.$emit('input', initialData.name);
+        });
 
-        expect(findNameInput().attributes('value')).toBe(initialData.name);
+        it('does not clear the name on template toggles', async () => {
+          expect(findNameInput().attributes('value')).toBe(initialData.name);
 
-        await changeToCustomStages();
+          await changeToCustomStages();
 
-        expect(findNameInput().attributes('value')).toBe(initialData.name);
+          expect(findNameInput().attributes('value')).toBe(initialData.name);
 
-        await changeToDefaultStages();
+          await changeToDefaultStages();
 
-        expect(findNameInput().attributes('value')).toBe(initialData.name);
+          expect(findNameInput().attributes('value')).toBe(initialData.name);
+        });
       });
 
-      it('each stage has a transition key when toggling', async () => {
-        await changeToCustomStages();
+      describe('with the blank template selected', () => {
+        beforeEach(async () => {
+          await changeToCustomStages();
+        });
 
-        expectStageTransitionKeys(wrapper.vm.stages);
+        it('each stage has a transition key', async () => {
+          expectStageTransitionKeys(wrapper.vm.stages);
 
-        await changeToDefaultStages();
+          await changeToDefaultStages();
 
-        expectStageTransitionKeys(wrapper.vm.stages);
+          expectStageTransitionKeys(wrapper.vm.stages);
+        });
       });
 
       it('does not display any hidden stages', () => {
@@ -176,7 +184,7 @@ describe('ValueStreamFormContent', () => {
         });
       });
 
-      it('adds a blank custom stage when clicked', async () => {
+      it('adds a blank custom stage on clicking add stage', async () => {
         expect(findDefaultStages()).toHaveLength(defaultStages.length);
         expect(findCustomStages()).toHaveLength(0);
 
@@ -204,12 +212,12 @@ describe('ValueStreamFormContent', () => {
         createWrapper();
       });
 
-      it('validates existing fields when clicked', async () => {
+      it('validates existing fields on clicking add stage', async () => {
         expect(findNameFormGroup().attributes('invalid-feedback')).toBe(undefined);
 
         await clickAddStage();
 
-        expect(findNameFormGroup().attributes('invalid-feedback')).toBe('Name is required');
+        expect(findNameFormGroup().props('invalidFeedback')).toBe('Name is required');
       });
 
       it('does not allow duplicate stage names', async () => {
@@ -391,7 +399,7 @@ describe('ValueStreamFormContent', () => {
     });
 
     describe('restore defaults button', () => {
-      it('only renders when there are pending changes', async () => {
+      it('only renders if there are pending changes', async () => {
         expect(findRestoreButton().exists()).toBe(false);
 
         await findNameInput().vm.$emit('input', 'new name');
@@ -444,6 +452,35 @@ describe('ValueStreamFormContent', () => {
       });
     });
 
+    describe('with a default stage', () => {
+      const [defaultStage] = defaultStages;
+      const updateProvider = jest.fn().mockResolvedValue(mockChangeValueStreamResponse);
+
+      beforeEach(async () => {
+        createWrapper({
+          provide: {
+            valueStreamGid,
+          },
+          props: {
+            initialData: { ...initialData, stages: [...initialData.stages, defaultStage] },
+          },
+          updateProvider,
+        });
+
+        await clickAddStage();
+        await findLastCustomStage().vm.$emit('input', {
+          field: 'name',
+          value: defaultStage.name,
+        });
+        await clickSubmit();
+      });
+
+      it('does not allow a custom stage with the default stage name', () => {
+        expect(findLastCustomStage().props().errors.name).toEqual(['Stage name already exists']);
+        expect(updateProvider).not.toHaveBeenCalled();
+      });
+    });
+
     describe('with hidden stages', () => {
       const hiddenStages = defaultStages.map((s) => ({ ...s, hidden: true }));
 
@@ -466,7 +503,7 @@ describe('ValueStreamFormContent', () => {
         });
       });
 
-      it('when `Restore stage` is clicked, the stage is restored', async () => {
+      it('restores the stage on clicking `Restore stage`', async () => {
         expect(findHiddenStages()).toHaveLength(hiddenStages.length);
         expect(findDefaultStages()).toHaveLength(0);
         expect(findCustomStages()).toHaveLength(stageCount);
@@ -492,7 +529,7 @@ describe('ValueStreamFormContent', () => {
         });
       });
 
-      it('adds a blank custom stage when clicked', async () => {
+      it('adds a blank custom stage on clicking add stage', async () => {
         expect(findCustomStages()).toHaveLength(stageCount);
 
         await clickAddStage();
@@ -500,7 +537,7 @@ describe('ValueStreamFormContent', () => {
         expect(findCustomStages()).toHaveLength(stageCount + 1);
       });
 
-      it('validates existing fields when clicked', async () => {
+      it('validates existing fields on clicking add stage', async () => {
         expect(findNameInput().props().state).toBe(true);
 
         await findNameInput().vm.$emit('input', '');

@@ -108,7 +108,7 @@ RSpec.describe ::Search::Elastic::ClusterReindexingService, :elastic, :clean_git
 
     context 'when MigrationsIndexConfig explicitly requested but migration not ready' do
       let(:task) do
-        create(:elastic_reindexing_task, state: :initial, targets: ['Search::Elastic::MigrationsIndexConfig'],
+        create(:elastic_reindexing_task, state: :initial, targets: ['Search::Elastic::Types::MigrationsIndexConfig'],
           options: { skip_pending_migrations_check: true })
       end
 
@@ -146,7 +146,7 @@ RSpec.describe ::Search::Elastic::ClusterReindexingService, :elastic, :clean_git
 
         # Migrations index should not be in target_classes when migration not finished
         expect(cluster_reindexing_service.send(:target_classes))
-          .not_to include(Search::Elastic::MigrationsIndexConfig)
+          .not_to include(Search::Elastic::Types::MigrationsIndexConfig)
       end
     end
 
@@ -168,7 +168,7 @@ RSpec.describe ::Search::Elastic::ClusterReindexingService, :elastic, :clean_git
       end
 
       before do
-        allow(Search::Elastic::MigrationsIndexConfig).to receive(:ready?).and_return(false)
+        allow(Search::Elastic::Types::MigrationsIndexConfig).to receive(:ready?).and_return(false)
         allow(helper).to receive_messages(index_size_bytes: 10.megabytes, cluster_free_size_bytes: 300.megabytes)
       end
 
@@ -177,7 +177,7 @@ RSpec.describe ::Search::Elastic::ClusterReindexingService, :elastic, :clean_git
           .to change { task.reload.state }.from('initial').to('indexing_paused')
 
         expect(cluster_reindexing_service.send(:target_classes))
-          .not_to include(Search::Elastic::MigrationsIndexConfig)
+          .not_to include(Search::Elastic::Types::MigrationsIndexConfig)
       end
     end
 
@@ -187,7 +187,7 @@ RSpec.describe ::Search::Elastic::ClusterReindexingService, :elastic, :clean_git
       end
 
       before do
-        allow(Search::Elastic::MigrationsIndexConfig).to receive(:ready?).and_return(true)
+        allow(Search::Elastic::Types::MigrationsIndexConfig).to receive(:ready?).and_return(true)
         allow(helper).to receive_messages(index_size_bytes: 10.megabytes, cluster_free_size_bytes: 300.megabytes)
       end
 
@@ -196,92 +196,18 @@ RSpec.describe ::Search::Elastic::ClusterReindexingService, :elastic, :clean_git
           .to change { task.reload.state }.from('initial').to('indexing_paused')
 
         expect(cluster_reindexing_service.send(:target_classes))
-          .to include(Search::Elastic::MigrationsIndexConfig)
-      end
-    end
-
-    context 'when elasticsearch_migrations_type_class feature flag is disabled' do
-      before do
-        stub_feature_flags(elasticsearch_migrations_type_class: false)
-        allow(helper).to receive_messages(
-          index_size_bytes: 10.megabytes,
-          cluster_free_size_bytes: 300.megabytes
-        )
-      end
-
-      context 'with blank targets and migrations index not ready' do
-        let!(:task) do
-          create(:elastic_reindexing_task, state: :initial, targets: nil,
-            options: { skip_pending_migrations_check: true })
-        end
-
-        before do
-          allow(Elastic::DataMigrationService).to receive(:migration_has_finished?)
-            .with(:delete_legacy_migrations_index)
-            .and_return(false)
-        end
-
-        it 'excludes migrations index from target_classes' do
-          expect { cluster_reindexing_service.execute }
-            .to change { task.reload.state }.from('initial').to('indexing_paused')
-
-          expect(cluster_reindexing_service.send(:target_classes))
-            .not_to include(Search::Elastic::MigrationsIndexConfig)
-        end
-      end
-
-      context 'with blank targets and migrations index ready' do
-        let!(:task) do
-          create(:elastic_reindexing_task, state: :initial, targets: nil,
-            options: { skip_pending_migrations_check: true })
-        end
-
-        before do
-          allow(Elastic::DataMigrationService).to receive(:migration_has_finished?)
-            .with(:delete_legacy_migrations_index)
-            .and_return(true)
-        end
-
-        it 'includes migrations index in target_classes' do
-          expect { cluster_reindexing_service.execute }
-            .to change { task.reload.state }.from('initial').to('indexing_paused')
-
-          expect(cluster_reindexing_service.send(:target_classes))
-            .to include(Search::Elastic::MigrationsIndexConfig)
-        end
-      end
-
-      context 'with explicit MigrationsIndexConfig target that is not ready' do
-        let(:task) do
-          create(:elastic_reindexing_task, state: :initial,
-            targets: ['Search::Elastic::MigrationsIndexConfig'],
-            options: { skip_pending_migrations_check: true })
-        end
-
-        before do
-          allow(Elastic::DataMigrationService).to receive(:migration_has_finished?)
-            .with(:delete_legacy_migrations_index)
-            .and_return(false)
-        end
-
-        it 'aborts reindexing with error message' do
-          expect { cluster_reindexing_service.execute }
-            .to change { task.reload.state }.from('initial').to('failure')
-
-          expect(task.reload.error_message).to include('MigrationsIndexConfig was explicitly requested')
-          expect(task.reload.error_message).to include('delete_legacy_migrations_index migration has not finished')
-        end
+          .to include(Search::Elastic::Types::MigrationsIndexConfig)
       end
     end
 
     context 'when target class with ready? method is not ready' do
       let_it_be(:task) do
-        create(:elastic_reindexing_task, targets: ['Search::Elastic::MigrationsIndexConfig'],
+        create(:elastic_reindexing_task, targets: ['Search::Elastic::Types::MigrationsIndexConfig'],
           options: { skip_pending_migrations_check: true })
       end
 
       before do
-        allow(Search::Elastic::MigrationsIndexConfig).to receive(:ready?).and_return(false)
+        allow(Search::Elastic::Types::MigrationsIndexConfig).to receive(:ready?).and_return(false)
       end
 
       it 'aborts reindexing with backward-compatible error message for MigrationsIndexConfig' do
@@ -462,7 +388,7 @@ RSpec.describe ::Search::Elastic::ClusterReindexingService, :elastic, :clean_git
         create(
           :elastic_reindexing_task,
           state: :indexing_paused,
-          targets: ['Note', 'Search::Elastic::MigrationsIndexConfig']
+          targets: ['Note', 'Search::Elastic::Types::MigrationsIndexConfig']
         )
       end
 
@@ -507,7 +433,7 @@ RSpec.describe ::Search::Elastic::ClusterReindexingService, :elastic, :clean_git
             alias_name: migrations_alias,
             with_alias: false,
             settings: hash_including(number_of_shards: 1),
-            mappings: ::Search::Elastic::MigrationsIndexConfig.mappings
+            mappings: ::Search::Elastic::Types::MigrationsIndexConfig.mappings
           )
         )
 

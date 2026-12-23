@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Publish npm packages to the GitLab package registry using semantic-release
 ---
 
@@ -93,23 +93,23 @@ The default `before_script` generates a temporary `.npmrc` that is used to authe
 As part of publishing a package, semantic-release increases the version number in `package.json`. For semantic-release to commit this change and push it back to GitLab, the pipeline requires a custom CI/CD variable named `GITLAB_TOKEN`. To create this variable:
 
 1. Open the left sidebar.
-1. Select **Settings** > **Access tokens**.
-1. In your project, select **Add new token**.
-1. In the **Token name** box, enter a token name.
-   <!-- markdownlint-disable MD044 -->
-<!-- vale gitlab_base.Spelling = NO -->
-1. Under **Select scopes**, select the **api** checkbox.
-<!-- vale gitlab_base.Spelling = YES -->
-   <!-- markdownlint-enable MD044 -->
+1. Select {{< ui text="Settings" >}} > {{< ui text="Access tokens" >}}.
+1. In your project, select {{< ui text="Add new token" >}}.
+1. In the {{< ui text="AccessTokens|Token name" >}} box, enter a token name.
+   <!-- vale gitlab_docs.Capitalization = NO -->
+   <!-- vale gitlab_base.Spelling = NO -->
+1. Under {{< ui text="AccessTokens|Select scopes" >}}, select the **api** checkbox.
+   <!-- vale gitlab_base.Spelling = YES -->
+   <!-- vale gitlab_docs.Capitalization = YES -->
 1. Select **Create project access token**.
 1. Copy the token value.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. Select **Add variable**.
-1. Under **Visibility**, select **Masked**.
-1. In the **Key** box, enter `GITLAB_TOKEN`.
-1. In the **Value** box, enter the token value.
-1. Select **Add variable**.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Select {{< ui text="CiVariables|Add variable" >}}.
+1. Under {{< ui text="Visibility" >}}, select {{< ui text="CiVariables|Masked" >}}.
+1. In the {{< ui text="Key" >}} box, enter `GITLAB_TOKEN`.
+1. In the {{< ui text="Value" >}} box, enter the token value.
+1. Select {{< ui text="CiVariables|Add variable" >}}.
 
 ## Configure semantic-release
 
@@ -144,7 +144,7 @@ Test the pipeline by creating a commit with a message like:
 fix: testing patch releases
 ```
 
-Push the commit to the default branch. The pipeline should create a new release (`v1.0.0`) on the project's **Releases** page and publish a new version of the package to the project's **Package registry** page.
+Push the commit to the default branch. The pipeline should create a new release (`v1.0.0`) on the project's {{< ui text="Releases" >}} page and publish a new version of the package to the project's {{< ui text="Package registry" >}} page.
 
 To create a minor release, use a commit message like:
 

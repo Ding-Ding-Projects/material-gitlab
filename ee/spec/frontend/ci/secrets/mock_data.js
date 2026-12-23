@@ -422,8 +422,23 @@ export const openbaoHealthResponse = (healthy = true) => ({
 export const secretManagerStatusResponse = (
   status,
   context = 'project',
-  entity = { archived: false, markedForDeletion: false },
+  {
+    entity = { archived: false, markedForDeletion: false },
+    readOnly = false,
+    userPermissions = {},
+    writeDenialReason = null,
+  } = {},
 ) => {
+  const typenamePrefix = context === 'group' ? 'Group' : 'Project';
+  const permissions = userPermissions && {
+    readMetadata: true,
+    createSecrets: true,
+    updateSecrets: true,
+    deleteSecrets: true,
+    ...userPermissions,
+    __typename: `${typenamePrefix}SecretsManagerPermissions`,
+  };
+
   if (context === 'group') {
     return {
       data: {
@@ -432,7 +447,10 @@ export const secretManagerStatusResponse = (
             id: 'gid://gitlab/Group/96',
             ...entity,
           },
+          readOnly,
           status,
+          userPermissions: permissions,
+          writeDenialReason,
           __typename: 'GroupSecretsManager',
         },
       },
@@ -446,7 +464,10 @@ export const secretManagerStatusResponse = (
           id: 'gid://gitlab/Project/96',
           ...entity,
         },
+        readOnly,
         status,
+        userPermissions: permissions,
+        writeDenialReason,
         __typename: 'ProjectSecretsManager',
       },
     },
@@ -471,7 +492,10 @@ export const mockDeleteGroupSecretResponse = ({ error = undefined } = {}) => ({
   },
 });
 
-export const mockEntitlement = (entitlement = {}) => ({
+const mockEntitlement = (entitlement = {}) => ({
+  // Required: the entitlement fields are selected through a fragment, which
+  // the mocked Apollo client only applies when the typename matches.
+  __typename: 'SecretsManagerEntitlement',
   state: 'TRIAL_ELIGIBLE',
   blockedReason: null,
   trialStartedAt: null,
@@ -479,6 +503,8 @@ export const mockEntitlement = (entitlement = {}) => ({
   creditsRemaining: 0,
   creditsTotal: 0,
   onDemandEnabled: true,
+  betaProgramEnded: false,
+  betaWindowEligible: false,
   ...entitlement,
 });
 
@@ -488,6 +514,36 @@ export const entitlementResponse = (entitlement = {}) => ({
       id: 'gid://gitlab/Group/96',
       secretsManagerEntitlement: mockEntitlement(entitlement),
       __typename: 'Group',
+    },
+  },
+});
+
+export const enrollNamespaceSuccessResponse = () => ({
+  data: {
+    namespaceSecretsManagerEnroll: {
+      enrollment: { namespace: { id: 'gid://gitlab/Group/96' } },
+      errors: [],
+      __typename: 'NamespaceSecretsManagerEnrollPayload',
+    },
+  },
+});
+
+export const enrollNamespaceAlreadyEnrolledResponse = () => ({
+  data: {
+    namespaceSecretsManagerEnroll: {
+      enrollment: null,
+      errors: ['Namespace is already enrolled.'],
+      __typename: 'NamespaceSecretsManagerEnrollPayload',
+    },
+  },
+});
+
+export const enrollNamespaceErrorResponse = (errors = ['Not authorized']) => ({
+  data: {
+    namespaceSecretsManagerEnroll: {
+      enrollment: null,
+      errors,
+      __typename: 'NamespaceSecretsManagerEnrollPayload',
     },
   },
 });
@@ -511,3 +567,65 @@ export const startTrialErrorResponse = (errors = ['This group is not eligible'])
     },
   },
 });
+
+export const enableAddOnSuccessResponse = () => ({
+  data: {
+    secretsManagerEnableAddOn: {
+      entitlement: mockEntitlement({ state: 'PAID' }),
+      errors: [],
+      __typename: 'SecretsManagerEnableAddOnPayload',
+    },
+  },
+});
+
+export const refreshEntitlementResponse = ({ entitlement = {}, errors = [] } = {}) => ({
+  data: {
+    secretsManagerRefreshEntitlement: {
+      entitlement: entitlement && mockEntitlement(entitlement),
+      errors,
+      __typename: 'SecretsManagerRefreshEntitlementPayload',
+    },
+  },
+});
+
+export const enableAddOnErrorResponse = (
+  errors = ['This group is not eligible to enable the Secrets Manager add-on.'],
+) => ({
+  data: {
+    secretsManagerEnableAddOn: {
+      entitlement: null,
+      errors,
+      __typename: 'SecretsManagerEnableAddOnPayload',
+    },
+  },
+});
+
+export const enableSecretManagerResponse = ({
+  context = 'project',
+  status = 'PROVISIONING',
+  errors = [],
+} = {}) => {
+  if (context === 'group') {
+    return {
+      data: {
+        groupSecretsManagerInitialize: {
+          errors,
+          groupSecretsManager: errors.length ? null : { status, __typename: 'GroupSecretsManager' },
+          __typename: 'GroupSecretsManagerInitializePayload',
+        },
+      },
+    };
+  }
+
+  return {
+    data: {
+      projectSecretsManagerInitialize: {
+        errors,
+        projectSecretsManager: errors.length
+          ? null
+          : { status, __typename: 'ProjectSecretsManager' },
+        __typename: 'ProjectSecretsManagerInitializePayload',
+      },
+    },
+  };
+};

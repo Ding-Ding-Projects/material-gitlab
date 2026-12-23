@@ -9,6 +9,8 @@ class Projects::Analytics::CycleAnalytics::SummaryController < Projects::Applica
   feature_category :value_stream_management
 
   before_action :authorize_read_cycle_analytics!
+  before_action :check_project_value_stream_analytics_rate_limit!
+  before_action :validate_params
 
   urgency :low
 

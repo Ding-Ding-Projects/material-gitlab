@@ -4,7 +4,7 @@ RSpec.shared_examples 'a secret rotation info' do
   # Expected let variables:
   #   rotation_info_factory  - e.g. :project_secret_rotation_info or :group_secret_rotation_info
   #   parent                 - the project or group instance
-  #   other_parent           - another project or group instance (for .for_secret isolation test)
+  #   other_parent           - another project or group instance (for .find_by_version isolation test)
   #   parent_association     - e.g. :project or :group
 
   describe 'validations' do
@@ -42,9 +42,18 @@ RSpec.shared_examples 'a secret rotation info' do
         expect(result).to eq([older_reminder, pending_reminder, due_now_reminder])
       end
     end
+
+    describe '.for_parent' do
+      let!(:own_rows) { create_list(rotation_info_factory, 2, parent_association => parent) }
+      let!(:other_parent_row) { create(rotation_info_factory, parent_association => other_parent) }
+
+      it 'returns every row for the parent and none for other parents' do
+        expect(described_class.for_parent(parent.id)).to match_array(own_rows)
+      end
+    end
   end
 
-  describe '.for_secret' do
+  describe '.find_by_version' do
     let!(:rotation_info) do
       create(rotation_info_factory,
         parent_association => parent,
@@ -62,16 +71,39 @@ RSpec.shared_examples 'a secret rotation info' do
     end
 
     it 'returns the correct rotation info' do
-      result = described_class.for_secret(parent, 'TEST_SECRET', 1)
+      result = described_class.find_by_version(parent, 'TEST_SECRET', 1)
 
       expect(result).to eq(rotation_info)
       expect(result).not_to eq(other_rotation_info)
     end
 
     it 'returns nil when no matching record exists' do
-      result = described_class.for_secret(parent, 'NONEXISTENT', 1)
+      result = described_class.find_by_version(parent, 'NONEXISTENT', 1)
 
       expect(result).to be_nil
+    end
+  end
+
+  describe '.for_secret_name' do
+    let!(:version_one) do
+      create(rotation_info_factory, parent_association => parent, secret_name: 'TEST_SECRET')
+    end
+
+    let!(:version_three) do
+      create(rotation_info_factory, parent_association => parent, secret_name: 'TEST_SECRET',
+        secret_metadata_version: 3)
+    end
+
+    let!(:other_name) do
+      create(rotation_info_factory, parent_association => parent, secret_name: 'OTHER_SECRET')
+    end
+
+    let!(:other_parent_row) do
+      create(rotation_info_factory, parent_association => other_parent, secret_name: 'TEST_SECRET')
+    end
+
+    it 'returns every version of the secret for the parent only' do
+      expect(described_class.for_secret_name(parent, 'TEST_SECRET')).to contain_exactly(version_one, version_three)
     end
   end
 

@@ -52,8 +52,8 @@ RSpec.describe 'Starting a Jira Import', feature_category: :importers do
       let(:current_user) { user }
       let(:project_path) { project.full_path }
 
-      before do
-        project.add_developer(current_user)
+      before_all do
+        project.add_developer(user)
       end
 
       it_behaves_like 'Jira import does not start'

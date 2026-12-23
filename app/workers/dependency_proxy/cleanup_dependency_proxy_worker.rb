@@ -3,7 +3,7 @@
 module DependencyProxy
   class CleanupDependencyProxyWorker
     include ApplicationWorker
-    include CronjobQueue # rubocop:disable Scalability/CronWorkerContext
+    include CronjobQueue # rubocop:disable Scalability/CronWorkerContext -- Worker has no context to set
 
     data_consistency :sticky
     idempotent!

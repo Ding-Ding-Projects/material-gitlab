@@ -8,15 +8,11 @@ module WorkItems
 
         self.table_name = 'work_item_custom_status_mappings'
 
+        ignore_column :old_status_role, remove_with: '19.9', remove_after: '2027-01-21'
+
         belongs_to :namespace
         belongs_to :old_status, class_name: 'WorkItems::Statuses::Custom::Status'
         belongs_to :new_status, class_name: 'WorkItems::Statuses::Custom::Status'
-
-        enum :old_status_role, {
-          open: 0,
-          closed: 1,
-          duplicate: 2
-        }, allow_nil: true
 
         validates :old_status, :new_status, :work_item_type_id, :namespace, presence: true
 

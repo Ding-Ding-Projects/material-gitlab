@@ -9,6 +9,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionHierarchy'
         description 'Represents a hierarchy widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         implements ::Types::WorkItems::WidgetDefinitionInterface
 
         field :allowed_child_types, ::Types::WorkItems::TypeType.connection_type,

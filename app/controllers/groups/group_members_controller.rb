@@ -9,13 +9,15 @@ class Groups::GroupMembersController < Groups::ApplicationController
 
   MEMBER_PER_PAGE_LIMIT = 50
 
-  def self.admin_not_required_endpoints
-    %i[index leave request_access]
-  end
-
   # Authorize
-  before_action :authorize_admin_group_member!, except: admin_not_required_endpoints
   before_action :authorize_read_group_member!, only: :index
+  before_action :authorize_update_group_member!, only: :update
+  before_action :authorize_delete_group_member!, only: :destroy
+  before_action :authorize_admin_member_access_request!, only: :approve_access_request
+  before_action :authorize_create_group_member!, only: [:resend_invite, :invite_search]
+  before_action :check_member_add_update_rate_limit!, only: [:update, :approve_access_request]
+  before_action :check_member_notification_email_rate_limit!, only: :resend_invite
+  before_action :check_member_delete_rate_limit!, only: :destroy
 
   skip_before_action :check_two_factor_requirement, only: :leave
   skip_cross_project_access_check :index, :update, :destroy, :request_access,
@@ -25,15 +27,14 @@ class Groups::GroupMembersController < Groups::ApplicationController
   urgency :low
 
   def index
-    @sort = params[:sort].presence || sort_value_name
+    @sort = index_params[:sort].presence || sort_value_name
     @include_relations ||= requested_relations(:groups_with_inherited_permissions)
 
-    if can?(current_user, :admin_group_member, @group)
+    if can?(current_user, :read_group_member_invite, @group)
       @invited_members = invited_members
 
-      if params[:search_invited].present?
-        @invited_members = @invited_members.search_invite_email(params[:search_invited])
-      end
+      search_invited = index_params[:search_invited]
+      @invited_members = search_invited_members(@invited_members, search_invited) if search_invited.present?
 
       @invited_members = present_invited_members(@invited_members)
     end
@@ -65,17 +66,31 @@ class Groups::GroupMembersController < Groups::ApplicationController
     members.non_invite
   end
 
+  def search_invited_members(invited_members, query)
+    invited_members.search_by_invite_email_or_user(query)
+  end
+
   def present_invited_members(invited_members)
     present_members(invited_members
-      .page(params[:invited_members_page])
+      .page(member_page_params[:invited_members_page])
       .per(MEMBER_PER_PAGE_LIMIT))
   end
 
   def present_group_members(members)
     present_members(members
-      .page(params[:page])
+      .page(member_page_params[:page])
       .per(MEMBER_PER_PAGE_LIMIT))
   end
+
+  def index_params
+    params.permit(:sort, :search_invited)
+  end
+  strong_memoize_attr :index_params
+
+  def member_page_params
+    params.permit(:invited_members_page, :page)
+  end
+  strong_memoize_attr :member_page_params
 
   def filter_params
     params.permit(:two_factor, :search, :user_type, :max_role).merge(sort: @sort)

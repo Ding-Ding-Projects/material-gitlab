@@ -103,15 +103,19 @@ describe('Delete Modal', () => {
         expectPrimaryActionStatus(false);
       });
 
-      it('if the user types the image name when available', async () => {
-        itemsToBeDeleted = [{ name: 'foo' }];
-        mountComponent({ deleteImage: true, itemsToBeDeleted });
+      describe('when the image name is available', () => {
+        beforeEach(() => {
+          itemsToBeDeleted = [{ name: 'foo' }];
+          mountComponent({ deleteImage: true, itemsToBeDeleted });
+        });
 
-        findInputComponent().vm.$emit('input', 'foo');
+        it('is enabled if the user types the image name', async () => {
+          findInputComponent().vm.$emit('input', 'foo');
 
-        await nextTick();
+          await nextTick();
 
-        expectPrimaryActionStatus(false);
+          expectPrimaryActionStatus(false);
+        });
       });
     });
   });

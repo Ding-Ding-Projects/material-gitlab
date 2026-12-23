@@ -26,6 +26,9 @@ module Mutations
 
         authorize :update_secret_detection_validity_check
 
+        authorize_granular_token permissions: :update_security_setting,
+          boundary_argument: :namespace_path, boundary_type: :project
+
         def resolve(namespace_path:, enable:)
           project = authorized_find!(project_path: namespace_path)
           response = ::Security::Configuration::SetValidityChecksService

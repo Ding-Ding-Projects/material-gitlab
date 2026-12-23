@@ -9,6 +9,8 @@ module Evidences
     expose :iid
     expose :created_at
     expose :due_date
-    expose :issues, using: Evidences::IssueEntity
+    expose :issues, using: Evidences::IssueEntity do |milestone, options|
+      options[:milestone_issues] ? options[:milestone_issues].fetch(milestone.id, []) : milestone.issues
+    end
   end
 end

@@ -1,8 +1,8 @@
 <script>
 import { GlLink, GlToggle } from '@gitlab/ui';
+import { refreshCurrentPage } from '@gitlab/frontend-utils';
 import { __, s__ } from '~/locale';
 import Api from 'ee/api';
-import { refreshCurrentPage } from '~/lib/utils/url_utility';
 
 export default {
   FEEDBACK_ISSUE_LINK: 'https://gitlab.com/gitlab-org/gitlab/-/issues/545147',

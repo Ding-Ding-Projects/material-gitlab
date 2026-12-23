@@ -104,6 +104,105 @@ RSpec.shared_examples 'querying a GraphQL type with labels' do
           expect(labels_response.pluck('title')).to contain_exactly(label_b.title)
         end
       end
+
+      context 'with fuzzy_search' do
+        let(:labels_params) { { search_term: 'mtchng', search_in: [:TITLE], fuzzy_search: true } }
+
+        it 'finds labels containing the searched characters in order' do
+          expect(labels_response.pluck('title')).to contain_exactly(
+            label_c.title,
+            label_d.title
+          )
+        end
+
+        context 'when a page boundary falls between contiguous and subsequence-only matches' do
+          # These sort after label_c and label_d alphabetically, so only the
+          # contiguous-first ordering puts them on the first page.
+          let_it_be(:contiguous_labels, freeze: false) do
+            Array.new(2) { |i| create(label_factory, title: "mtchng #{i}", **label_attrs) }
+          end
+
+          let(:labels_params) { { search_term: 'mtchng', search_in: [:TITLE], fuzzy_search: true, first: 2 } }
+          let(:end_cursor) { graphql_data.dig(*path_prefix, 'labels', 'pageInfo', 'endCursor') }
+
+          let(:query) do
+            make_query(
+              [
+                query_graphql_field(:labels, labels_params,
+                  ['pageInfo { endCursor }', query_graphql_field(:nodes, nil, %w[title])])
+              ]
+            )
+          end
+
+          let(:paginated_query) do
+            make_query(
+              [
+                query_graphql_field(:labels, labels_params.merge(after: end_cursor),
+                  [query_graphql_field(:nodes, nil, %w[title])])
+              ]
+            )
+          end
+
+          it 'returns the contiguous matches first and the rest on the next page' do
+            expect(labels_response.pluck('title')).to match_array(contiguous_labels.map(&:title))
+
+            post_graphql(paginated_query, current_user: current_user)
+
+            expect(graphql_errors).not_to be_present
+            expect(graphql_data.dig(*path_prefix, 'labels', 'nodes').pluck('title'))
+              .to contain_exactly(label_c.title, label_d.title)
+          end
+        end
+      end
+
+      context 'when an exact title match sorts after the first page' do
+        let_it_be(:exact_label, freeze: false) { create(label_factory, title: 'Toast', **label_attrs) }
+        let_it_be(:prefixed_labels, freeze: false) do
+          Array.new(2) { |i| create(label_factory, title: "S_TOAST_#{i}", **label_attrs) }
+        end
+
+        where(fuzzy_search: [true, false])
+
+        with_them do
+          let(:labels_params) { { search_term: 'toast', search_in: [:TITLE], fuzzy_search: fuzzy_search, first: 1 } }
+          let(:query) { labels_page_query(labels_params) }
+
+          def labels_page_query(params)
+            make_query(
+              [
+                query_graphql_field(:labels, params,
+                  ['pageInfo { endCursor }', query_graphql_field(:nodes, nil, %w[title])])
+              ]
+            )
+          end
+
+          it 'returns the exact match on the first page' do
+            expect(labels_response.pluck('title')).to eq([exact_label.title])
+          end
+
+          it 'returns the other matches on the next pages without repeating rows' do
+            titles = labels_response.pluck('title')
+
+            2.times do
+              cursor = graphql_data.dig(*path_prefix, 'labels', 'pageInfo', 'endCursor')
+              post_graphql(labels_page_query(labels_params.merge(after: cursor)), current_user: current_user)
+
+              expect(graphql_errors).not_to be_present
+              titles += graphql_data.dig(*path_prefix, 'labels', 'nodes').pluck('title')
+            end
+
+            expect(titles).to eq([exact_label.title, *prefixed_labels.map(&:title)])
+          end
+        end
+      end
+
+      context 'without fuzzy_search' do
+        let(:labels_params) { { search_term: 'mtchng', search_in: [:TITLE] } }
+
+        it 'does not match non-contiguous characters' do
+          expect(labels_response).to be_empty
+        end
+      end
     end
 
     context 'title search' do

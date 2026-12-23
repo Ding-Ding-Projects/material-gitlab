@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループMarkdownアップロードAPI
 ---
 
@@ -30,7 +30,7 @@ title: グループMarkdownアップロードAPI
 POST /groups/:id/uploads
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -124,7 +124,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /groups/:id/uploads/:upload_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -154,7 +154,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /groups/:id/uploads/:secret/:filename
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -185,7 +185,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 DELETE /groups/:id/uploads/:upload_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -216,7 +216,7 @@ curl --request DELETE \
 DELETE /groups/:id/uploads/:secret/:filename
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|

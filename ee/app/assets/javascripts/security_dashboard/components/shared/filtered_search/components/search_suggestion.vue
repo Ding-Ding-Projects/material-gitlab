@@ -2,6 +2,7 @@
 import { GlFilteredSearchSuggestion, GlIcon, GlTruncate, GlTooltipDirective } from '@gitlab/ui';
 
 export default {
+  name: 'SearchSuggestion',
   components: {
     GlFilteredSearchSuggestion,
     GlIcon,
@@ -53,7 +54,7 @@ export default {
       <template v-else>{{ text }}</template>
       <gl-icon
         v-if="tooltipText"
-        v-gl-tooltip="{ boundary: 'viewport' }"
+        v-gl-tooltip
         data-testid="tooltip-icon"
         name="question-o"
         variant="subtle"

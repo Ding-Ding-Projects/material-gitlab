@@ -6,11 +6,17 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
   subject(:presenter) { described_class.new(ci_build) }
 
   describe '#secrets_configuration' do
-    let!(:ci_build) { create(:ee_ci_build, secrets: secrets, id_tokens: id_tokens) }
+    let_it_be_with_refind(:project) { create(:project) }
+    let_it_be_with_refind(:pipeline) { create(:ci_pipeline, project: project) }
+
+    let!(:ci_build) do
+      create(:ee_ci_build, pipeline: pipeline, secrets: secrets, id_tokens: id_tokens)
+    end
+
     let(:jwt_token) { "TESTING" }
     let(:id_tokens) { nil }
 
-    context 'build has no secrets' do
+    context 'when build has no secrets' do
       let(:secrets) { {} }
 
       it 'returns empty hash' do
@@ -18,7 +24,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
       end
     end
 
-    context 'build has secrets' do
+    context 'when build has secrets' do
       context 'with Hashicorp vault' do
         let(:secrets) do
           {
@@ -37,22 +43,22 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
           create(:ci_variable, project: ci_build.project, key: 'VAULT_SERVER_URL', value: 'https://vault.example.com')
         end
 
-        context 'Vault server URL' do
+        context 'for Vault server URL' do
           let(:vault_server) { presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'vault', 'server') }
 
-          context 'VAULT_SERVER_URL CI variable is present' do
+          context 'when VAULT_SERVER_URL CI variable is present' do
             it 'returns the URL' do
               expect(vault_server.fetch('url')).to eq('https://vault.example.com')
             end
           end
         end
 
-        context 'Vault auth role' do
+        context 'for Vault auth role' do
           let(:vault_auth_data) do
             presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'vault', 'server', 'auth', 'data')
           end
 
-          context 'VAULT_AUTH_ROLE CI variable is present' do
+          context 'when VAULT_AUTH_ROLE CI variable is present' do
             it 'contains the auth role' do
               create(:ci_variable, project: ci_build.project, key: 'VAULT_AUTH_ROLE', value: 'production')
 
@@ -60,17 +66,17 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'VAULT_AUTH_ROLE CI variable is not present' do
+          context 'when VAULT_AUTH_ROLE CI variable is not present' do
             it 'skips the auth role' do
               expect(vault_auth_data).not_to have_key('role')
             end
           end
         end
 
-        context 'Vault auth path' do
+        context 'for Vault auth path' do
           let(:vault_auth) { presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'vault', 'server', 'auth') }
 
-          context 'VAULT_AUTH_PATH CI variable is present' do
+          context 'when VAULT_AUTH_PATH CI variable is present' do
             it 'contains user defined auth path' do
               create(:ci_variable, project: ci_build.project, key: 'VAULT_AUTH_PATH', value: 'custom/path')
 
@@ -78,17 +84,17 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'VAULT_AUTH_PATH CI variable is not present' do
+          context 'when VAULT_AUTH_PATH CI variable is not present' do
             it 'contains the default auth path' do
               expect(vault_auth.fetch('path')).to eq('jwt')
             end
           end
         end
 
-        context 'Vault namespace' do
+        context 'for Vault namespace' do
           let(:vault_server) { presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'vault', 'server') }
 
-          context 'VAULT_NAMESPACE CI variable is present' do
+          context 'when VAULT_NAMESPACE CI variable is present' do
             it 'contains user defined namespace' do
               create(:ci_variable, project: ci_build.project, key: 'VAULT_NAMESPACE', value: 'custom_namespace')
 
@@ -96,14 +102,14 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'VAULT_NAMESPACE CI variable is not present' do
+          context 'when VAULT_NAMESPACE CI variable is not present' do
             it 'returns nil' do
               expect(vault_server.fetch('namespace')).to be_nil
             end
           end
         end
 
-        context 'File variable configuration' do
+        context 'with file variable configuration' do
           subject { presenter.secrets_configuration['DATABASE_PASSWORD'] }
 
           it 'contains the file configuration directive' do
@@ -171,8 +177,8 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
           presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'azure_key_vault', 'server')
         end
 
-        context 'Vault azure key vault server url' do
-          context 'AZURE_KEY_VAULT_SERVER_URL CI variable is present' do
+        context 'for Vault azure key vault server url' do
+          context 'when AZURE_KEY_VAULT_SERVER_URL CI variable is present' do
             it 'returns the URL' do
               create(:ci_variable, project: ci_build.project, key: 'AZURE_KEY_VAULT_SERVER_URL', value: 'test')
 
@@ -180,15 +186,15 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'AZURE_KEY_VAULT_SERVER_URL CI variable is not present' do
+          context 'when AZURE_KEY_VAULT_SERVER_URL CI variable is not present' do
             it 'returns the nil' do
               expect(azure_key_vault_server.fetch('url')).to be_nil
             end
           end
         end
 
-        context 'Vault client id' do
-          context 'AZURE_CLIENT_ID CI variable is present' do
+        context 'for Vault client id' do
+          context 'when AZURE_CLIENT_ID CI variable is present' do
             it 'returns the URL' do
               create(:ci_variable, project: ci_build.project, key: 'AZURE_CLIENT_ID', value: 'test')
 
@@ -196,15 +202,15 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'AZURE_CLIENT_ID CI variable is not present' do
+          context 'when AZURE_CLIENT_ID CI variable is not present' do
             it 'returns the nil' do
               expect(azure_key_vault_server.fetch('client_id')).to be_nil
             end
           end
         end
 
-        context 'Vault tenant id' do
-          context 'AZURE_TENANT_ID CI variable is present' do
+        context 'for Vault tenant id' do
+          context 'when AZURE_TENANT_ID CI variable is present' do
             it 'returns the URL' do
               create(:ci_variable, project: ci_build.project, key: 'AZURE_TENANT_ID', value: 'test')
 
@@ -212,7 +218,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'AZURE_TENANT_ID CI variable is not present' do
+          context 'when AZURE_TENANT_ID CI variable is not present' do
             it 'returns the nil' do
               expect(azure_key_vault_server.fetch('tenant_id')).to be_nil
             end
@@ -284,8 +290,8 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
           presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'aws_secrets_manager', 'server')
         end
 
-        context 'Secrets Manager Region' do
-          context 'AWS_REGION CI variable is present' do
+        context 'for Secrets Manager Region' do
+          context 'when AWS_REGION CI variable is present' do
             it 'returns the Region' do
               create(:ci_variable, project: ci_build.project, key: 'AWS_REGION', value: 'test')
 
@@ -293,15 +299,15 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'AWS_REGION CI variable is not present' do
+          context 'when AWS_REGION CI variable is not present' do
             it 'returns the nil' do
               expect(aws_secrets_manager_server.fetch('region')).to be_nil
             end
           end
         end
 
-        context 'AWS Role ARN' do
-          context 'AWS_ROLE_ARN CI variable is present' do
+        context 'for AWS Role ARN' do
+          context 'when AWS_ROLE_ARN CI variable is present' do
             it 'returns the Arn' do
               create(:ci_variable, project: ci_build.project, key: 'AWS_ROLE_ARN', value: 'test')
 
@@ -309,15 +315,15 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'AWS_ROLE_ARN CI variable is not present' do
+          context 'when AWS_ROLE_ARN CI variable is not present' do
             it 'returns the nil' do
               expect(aws_secrets_manager_server.fetch('role_arn')).to be_nil
             end
           end
         end
 
-        context 'AWS Role Session Name' do
-          context 'AWS_ROLE_SESSION_NAME CI variable is present' do
+        context 'for AWS Role Session Name' do
+          context 'when AWS_ROLE_SESSION_NAME CI variable is present' do
             it 'returns the Role Session Name' do
               create(:ci_variable, project: ci_build.project, key: 'AWS_ROLE_SESSION_NAME', value: 'test')
 
@@ -325,7 +331,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'AWS_ROLE_SESSION_NAME CI variable is not present' do
+          context 'when AWS_ROLE_SESSION_NAME CI variable is not present' do
             it 'returns the nil' do
               expect(aws_secrets_manager_server.fetch('role_session_name')).to be_nil
             end
@@ -423,8 +429,8 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
           presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'gcp_secret_manager', 'server')
         end
 
-        context 'GCP project number' do
-          context 'GCP_PROJECT_NUMBER CI variable is present' do
+        context 'for GCP project number' do
+          context 'when GCP_PROJECT_NUMBER CI variable is present' do
             it 'returns the value' do
               create(:ci_variable, project: ci_build.project, key: 'GCP_PROJECT_NUMBER', value: '1234')
 
@@ -432,15 +438,15 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'GCP_PROJECT_NUMBER CI variable is not present' do
+          context 'when GCP_PROJECT_NUMBER CI variable is not present' do
             it 'returns nil' do
               expect(gcp_secret_manager_server.fetch('project_number')).to be_nil
             end
           end
         end
 
-        context 'GCP workload federation pool id' do
-          context 'GCP_WORKLOAD_IDENTITY_FEDERATION_POOL_ID CI variable is present' do
+        context 'for GCP workload federation pool id' do
+          context 'when GCP_WORKLOAD_IDENTITY_FEDERATION_POOL_ID CI variable is present' do
             it 'returns the pool id' do
               create(:ci_variable, project: ci_build.project, key: 'GCP_WORKLOAD_IDENTITY_FEDERATION_POOL_ID',
                 value: 'pool')
@@ -449,15 +455,15 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'GCP_WORKLOAD_IDENTITY_FEDERATION_POOL_ID CI variable is not present' do
+          context 'when GCP_WORKLOAD_IDENTITY_FEDERATION_POOL_ID CI variable is not present' do
             it 'returns nil' do
               expect(gcp_secret_manager_server.fetch('workload_identity_federation_pool_id')).to be_nil
             end
           end
         end
 
-        context 'GCP workload federation provider id' do
-          context 'GCP_WORKLOAD_IDENTITY_FEDERATION_PROVIDER_ID CI variable is present' do
+        context 'for GCP workload federation provider id' do
+          context 'when GCP_WORKLOAD_IDENTITY_FEDERATION_PROVIDER_ID CI variable is present' do
             it 'returns the provider id' do
               create(:ci_variable, project: ci_build.project, key: 'GCP_WORKLOAD_IDENTITY_FEDERATION_PROVIDER_ID',
                 value: 'provider')
@@ -466,14 +472,14 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             end
           end
 
-          context 'GCP_WORKLOAD_IDENTITY_FEDERATION_PROVIDER_ID CI variable is not present' do
+          context 'when GCP_WORKLOAD_IDENTITY_FEDERATION_PROVIDER_ID CI variable is not present' do
             it 'returns nil' do
               expect(gcp_secret_manager_server.fetch('workload_identity_federation_provider_id')).to be_nil
             end
           end
         end
 
-        context 'JWT token' do
+        context 'with JWT token' do
           it 'uses the specified token variable' do
             jwt = presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'gcp_secret_manager', 'server', 'jwt')
 
@@ -483,6 +489,10 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
       end
 
       context 'with Gitlab Secrets Manager' do
+        let_it_be_with_reload(:group) { create(:group) }
+        let_it_be_with_reload(:root_group) { create(:group) }
+        let_it_be_with_reload(:child_group) { create(:group, parent: root_group) }
+
         let(:gitlab_secrets_manager_payload) do
           presenter.secrets_configuration.dig('DATABASE_PASSWORD', 'gitlab_secrets_manager')
         end
@@ -492,10 +502,9 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
         end
 
         before do
-          # The presenter delegates SM availability to `Availability`. Stub it
-          # here at the abstraction boundary; the AND-composition of license/FF/
-          # enrollment is covered in `availability_spec.rb`. Negative-path tests
-          # below override per-context to return `false`.
+          # The presenter delegates SM availability to `Availability`. Stub it at this boundary;
+          # license/FF/enrollment composition is covered in `availability_spec.rb`.
+          # Negative-path tests override per-context to return `false`.
           allow(::SecretsManagement::Availability)
             .to receive_messages(for_project?: true, for_group?: true)
 
@@ -503,6 +512,12 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
           # entitlement check) keep exercising the `ci_jwt` path. Overridden below.
           entitlement = instance_double(SecretsManagement::Entitlement, permits_direct_read?: true)
           allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
+        end
+
+        shared_examples 'an inaccessible group secret source' do
+          it 'raises SourceNotAccessibleError' do
+            expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::SourceNotAccessibleError)
+          end
         end
 
         context 'when project level secret' do
@@ -546,6 +561,15 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
               }
             )
             expect(gitlab_secrets_manager_server.dig('inline_auth', 'path')).to include('/cel/')
+          end
+
+          it 'resolves the entitlement with the cross-request cache TTL shared with the job-scheduling gate' do
+            expect(::SecretsManagement::Entitlement).to receive(:for).with(
+              anything,
+              cache_ttl: ::SecretsManagement::Entitlement::JOB_PICKUP_CACHE_TTL
+            ).and_return(instance_double(SecretsManagement::Entitlement, permits_direct_read?: true))
+
+            gitlab_secrets_manager_payload
           end
         end
 
@@ -605,6 +629,27 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
           end
         end
 
+        context 'when project level secret but the active project secrets manager stores an old root namespace' do
+          let(:secrets) do
+            {
+              DATABASE_PASSWORD: {
+                gitlab_secrets_manager: {
+                  name: "password"
+                }
+              }
+            }
+          end
+
+          before do
+            create(:project_secrets_manager, :active, project: ci_build.project)
+              .update_column(:root_namespace_id, non_existing_record_id)
+          end
+
+          it 'returns empty hash for the payload' do
+            expect(gitlab_secrets_manager_payload).to eq({})
+          end
+        end
+
         context 'when project level secret but SM availability is not satisfied' do
           let(:secrets) do
             {
@@ -646,8 +691,8 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
           end
 
-          it 'returns empty hash for the payload' do
-            expect(gitlab_secrets_manager_payload).to eq({})
+          it 'raises so the build gets dropped instead of shipping a broken payload' do
+            expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::Entitlement::AccessDeniedError)
           end
         end
 
@@ -699,19 +744,48 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
           end
 
-          it 'returns empty hash for the payload' do
-            expect(gitlab_secrets_manager_payload).to eq({})
+          it 'raises so the build gets dropped instead of shipping a broken payload' do
+            expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::Entitlement::AccessDeniedError)
           end
 
-          it 'emits denial telemetry for the ci_runner_payload surface' do
+          it 'emits denial telemetry for the ci_runner_payload surface before raising' do
             expect(::SecretsManagement::Entitlement::DenialTelemetry)
               .to receive(:track).with(hash_including(surface: :ci_runner_payload))
 
-            gitlab_secrets_manager_payload
+            expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::Entitlement::AccessDeniedError)
           end
         end
 
-        context 'when project level secret and entitlement is not paid-experience-aware' do
+        context 'when project level secret but entitlement is trial_eligible after the beta cutoff' do
+          let(:secrets) do
+            {
+              DATABASE_PASSWORD: {
+                gitlab_secrets_manager: {
+                  name: "password"
+                }
+              }
+            }
+          end
+
+          before do
+            create(:project_secrets_manager, :active, project: ci_build.project)
+            entitlement = ::SecretsManagement::Entitlement.new(state: :trial_eligible, beta_program_ended: true)
+            allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
+          end
+
+          it 'raises so the build gets dropped instead of shipping a broken payload' do
+            expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::Entitlement::AccessDeniedError)
+          end
+
+          it 'emits denial telemetry for the ci_runner_payload surface before raising' do
+            expect(::SecretsManagement::Entitlement::DenialTelemetry)
+              .to receive(:track).with(hash_including(surface: :ci_runner_payload))
+
+            expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::Entitlement::AccessDeniedError)
+          end
+        end
+
+        context 'when project level secret and entitlement is trial_eligible before the beta cutoff' do
           let(:secrets) do
             {
               DATABASE_PASSWORD: {
@@ -727,17 +801,22 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             allow_next_found_instance_of(SecretsManagement::ProjectSecretsManager) do |sm|
               allow(sm).to receive(:ci_jwt).and_return(jwt_token)
             end
-            stub_feature_flags(secrets_manager_paid_experience: false)
+            entitlement = ::SecretsManagement::Entitlement.new(state: :trial_eligible, beta_program_ended: false)
+            allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
           end
 
-          it 'still returns the payload, ignoring entitlement' do
+          it 'still returns the payload (free beta access)' do
             expect(gitlab_secrets_manager_payload).not_to eq({})
+          end
+
+          it 'does not emit denial telemetry' do
+            expect(::SecretsManagement::Entitlement::DenialTelemetry).not_to receive(:track)
+
+            gitlab_secrets_manager_payload
           end
         end
 
         context 'when group level secret for a root group' do
-          let_it_be_with_reload(:group) { create(:group) }
-
           let(:secrets) do
             {
               DATABASE_PASSWORD: {
@@ -802,8 +881,8 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
               allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
             end
 
-            it 'returns empty hash for the payload' do
-              expect(gitlab_secrets_manager_payload).to eq({})
+            it 'raises so the build gets dropped instead of shipping a broken payload' do
+              expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::Entitlement::AccessDeniedError)
             end
           end
 
@@ -824,33 +903,20 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
               allow(::SecretsManagement::Entitlement).to receive(:for).and_return(entitlement)
             end
 
-            it 'returns empty hash for the payload' do
-              expect(gitlab_secrets_manager_payload).to eq({})
+            it 'raises so the build gets dropped instead of shipping a broken payload' do
+              expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::Entitlement::AccessDeniedError)
             end
 
-            it 'emits denial telemetry for the ci_runner_payload surface' do
+            it 'emits denial telemetry for the ci_runner_payload surface before raising' do
               expect(::SecretsManagement::Entitlement::DenialTelemetry)
                 .to receive(:track).with(hash_including(surface: :ci_runner_payload))
 
-              gitlab_secrets_manager_payload
-            end
-          end
-
-          context 'when the paid experience feature flag is disabled' do
-            before do
-              stub_feature_flags(secrets_manager_paid_experience: false)
-            end
-
-            it 'still returns the payload, ignoring entitlement' do
-              expect(gitlab_secrets_manager_payload).not_to eq({})
+              expect { gitlab_secrets_manager_payload }.to raise_error(SecretsManagement::Entitlement::AccessDeniedError)
             end
           end
         end
 
         context 'when group level secret for a nested subgroup' do
-          let_it_be_with_reload(:root_group) { create(:group) }
-          let_it_be_with_reload(:child_group) { create(:group, parent: root_group) }
-
           let(:secrets) do
             {
               DATABASE_PASSWORD: {
@@ -898,9 +964,6 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
         end
 
         context 'when project in nested subgroup accesses ancestor group secrets' do
-          let_it_be_with_reload(:root_group) { create(:group) }
-          let_it_be_with_reload(:child_group) { create(:group, parent: root_group) }
-
           let(:secrets) do
             {
               DATABASE_PASSWORD: {
@@ -963,9 +1026,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             allow(ci_build.project).to receive(:group).and_return(nil)
           end
 
-          it 'returns empty hash for the payload' do
-            expect(gitlab_secrets_manager_payload).to eq({})
-          end
+          it_behaves_like 'an inaccessible group secret source'
         end
 
         context 'when group is not an ancestor of the project' do
@@ -987,14 +1048,18 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             allow(ci_build.project).to receive(:group) { project_group }
           end
 
-          it 'returns empty hash for the payload' do
-            expect(gitlab_secrets_manager_payload).to eq({})
+          it_behaves_like 'an inaccessible group secret source'
+
+          context 'when the group does not exist' do
+            let(:secrets) do
+              { DATABASE_PASSWORD: { gitlab_secrets_manager: { name: "password", source: "group/non_existent_group" } } }
+            end
+
+            it_behaves_like 'an inaccessible group secret source'
           end
         end
 
         context 'when group secrets manager does not exist for the group' do
-          let_it_be_with_reload(:group) { create(:group) }
-
           let(:secrets) do
             {
               DATABASE_PASSWORD: {
@@ -1016,8 +1081,6 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
         end
 
         context 'when group secrets manager exists but is not active' do
-          let_it_be_with_reload(:group) { create(:group) }
-
           let(:secrets) do
             {
               DATABASE_PASSWORD: {
@@ -1039,9 +1102,29 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
           end
         end
 
-        context 'when multiple secrets reference the same group' do
-          let_it_be_with_reload(:group) { create(:group) }
+        context 'when the active group secrets manager stores an old root namespace' do
+          let(:secrets) do
+            {
+              DATABASE_PASSWORD: {
+                gitlab_secrets_manager: {
+                  name: "password",
+                  source: "group/#{group.full_path}"
+                }
+              }
+            }
+          end
 
+          before do
+            create(:group_secrets_manager, :active, group: group).update_column(:root_namespace_id, non_existing_record_id)
+            allow(ci_build.project).to receive(:group) { group }
+          end
+
+          it 'returns empty hash for the payload' do
+            expect(gitlab_secrets_manager_payload).to eq({})
+          end
+        end
+
+        context 'when multiple secrets reference the same group' do
           let(:secrets) do
             {
               SECRET_ONE: {
@@ -1075,6 +1158,65 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :secrets_management d
             expect(ancestors_relation).to receive(:find_by_full_path).once.and_call_original
 
             presenter.secrets_configuration
+          end
+
+          it 'generates the JWT once for the group secrets manager' do
+            expect_next_found_instance_of(SecretsManagement::GroupSecretsManager) do |sm|
+              expect(sm).to receive(:ci_jwt).once.and_return(jwt_token)
+            end
+
+            presenter.secrets_configuration
+          end
+        end
+
+        context 'when secrets reference different groups' do
+          let(:secrets) do
+            {
+              ROOT_SECRET_ONE: {
+                gitlab_secrets_manager: { name: "root_secret_one", source: "group/#{root_group.full_path}" }
+              },
+              ROOT_SECRET_TWO: {
+                gitlab_secrets_manager: { name: "root_secret_two", source: "group/#{root_group.full_path}" }
+              },
+              CHILD_SECRET_ONE: {
+                gitlab_secrets_manager: { name: "child_secret_one", source: "group/#{child_group.full_path}" }
+              },
+              CHILD_SECRET_TWO: {
+                gitlab_secrets_manager: { name: "child_secret_two", source: "group/#{child_group.full_path}" }
+              }
+            }
+          end
+
+          let!(:root_secrets_manager) { create(:group_secrets_manager, :active, group: root_group) }
+          let!(:child_secrets_manager) { create(:group_secrets_manager, :active, group: child_group) }
+
+          before do
+            allow(ci_build.project).to receive(:group) { child_group }
+          end
+
+          it 'generates the JWT once for each group secrets manager' do
+            expect_next_found_instances_of(SecretsManagement::GroupSecretsManager, 2) do |sm|
+              expect(sm).to receive(:ci_jwt).once.and_return(jwt_token)
+            end
+
+            presenter.secrets_configuration
+          end
+
+          it 'uses the auth path of the secret group for each secret' do
+            allow_next_found_instances_of(SecretsManagement::GroupSecretsManager, 2) do |sm|
+              allow(sm).to receive(:ci_jwt).and_return(jwt_token)
+            end
+
+            auth_paths = presenter.secrets_configuration.transform_values do |secret|
+              secret.dig('gitlab_secrets_manager', 'server', 'inline_auth', 'path')
+            end
+
+            expect(auth_paths).to eq(
+              'ROOT_SECRET_ONE' => root_secrets_manager.ci_auth_path,
+              'ROOT_SECRET_TWO' => root_secrets_manager.ci_auth_path,
+              'CHILD_SECRET_ONE' => child_secrets_manager.ci_auth_path,
+              'CHILD_SECRET_TWO' => child_secrets_manager.ci_auth_path
+            )
           end
         end
       end

@@ -51,7 +51,7 @@ describe('WorkItemStatusBadge', () => {
       expect(findIcon().props('name')).toBe('status-cancelled');
     });
 
-    it('does not apply color style when color prop is not provided', () => {
+    it('does not apply a color style without the color prop', () => {
       expect(findIcon().attributes('style')).toBeUndefined();
     });
   });
@@ -87,32 +87,51 @@ describe('WorkItemStatusBadge', () => {
   });
 
   describe('tooltip behavior', () => {
-    it('shows tooltip when description is provided', () => {
-      const description = 'This describes the status.';
-      createComponent({ description });
+    describe('when description is provided', () => {
+      let description;
+      let tooltip;
 
-      const tooltip = findTooltip();
-      expect(tooltip.exists()).toBe(true);
-      expect(tooltip.text()).toContain('Duplicate');
-      expect(tooltip.text()).toContain(description);
+      beforeEach(() => {
+        description = 'This describes the status.';
+        createComponent({ description });
+        tooltip = findTooltip();
+      });
+
+      it('shows tooltip', () => {
+        expect(tooltip.exists()).toBe(true);
+        expect(tooltip.text()).toContain('Duplicate');
+        expect(tooltip.text()).toContain(description);
+      });
     });
 
-    it('does not show tooltip when description is empty', () => {
-      createComponent();
+    describe('when description is empty', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findTooltip().exists()).toBe(false);
+      it('does not show tooltip', () => {
+        expect(findTooltip().exists()).toBe(false);
+      });
     });
 
-    it('avoids duplicate tooltips when description is present', () => {
-      createComponent({ description: 'Some description' });
+    describe('when description is present', () => {
+      beforeEach(() => {
+        createComponent({ description: 'Some description' });
+      });
 
-      expect(findTruncate().props('withTooltip')).toBe(false);
+      it('avoids duplicate tooltips', () => {
+        expect(findTruncate().props('withTooltip')).toBe(false);
+      });
     });
 
-    it('shows truncation tooltip when needed and no description is present', () => {
-      createComponent();
+    describe('when needed and no description is present', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findTruncate().props('withTooltip')).toBe(true);
+      it('shows truncation tooltip', () => {
+        expect(findTruncate().props('withTooltip')).toBe(true);
+      });
     });
   });
 });

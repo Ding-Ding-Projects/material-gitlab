@@ -11,7 +11,7 @@ module EE
           def remove_link_class?(node)
             return if node['class'] == ::Banzai::Filter::JiraPrivateImageLinkFilter::CSS_WITH_ATTACHMENT_ICON
 
-            super(node)
+            super
           end
         end
       end

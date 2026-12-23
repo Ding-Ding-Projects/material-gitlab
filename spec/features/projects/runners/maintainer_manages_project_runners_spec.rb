@@ -30,7 +30,7 @@ RSpec.describe 'Maintainer manages project runners', feature_category: :fleet_vi
 
     it 'shows an instance badge' do
       within_runner_row(project_runner.id) do
-        expect(page).to have_selector '.badge', text: 'Project'
+        expect(page).to have_css '.badge', text: 'Project'
       end
     end
   end
@@ -58,7 +58,7 @@ RSpec.describe 'Maintainer manages project runners', feature_category: :fleet_vi
 
       wait_for_requests
 
-      expect(page).not_to have_content(project_2_runner.short_sha)
+      expect(page).to have_no_content(project_2_runner.short_sha)
 
       # Find runner in the "Assigned project runners" tab
       click_on 'Assigned project runners'

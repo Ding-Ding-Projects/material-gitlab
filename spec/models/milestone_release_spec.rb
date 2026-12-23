@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe MilestoneRelease do
+RSpec.describe MilestoneRelease, feature_category: :release_orchestration do
   let(:project) { create(:project) }
   let(:release) { create(:release, project: project) }
   let(:milestone) { create(:milestone, project: project) }
 
-  subject { build(:milestone_release, release: release, milestone: milestone) }
+  subject(:milestone_release) { build(:milestone_release, release: release, milestone: milestone) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:release) }
@@ -19,7 +19,7 @@ RSpec.describe MilestoneRelease do
       create(:milestone_release, milestone: milestone, release: release)
 
       expect do
-        subject.save!
+        milestone_release.save!
       end.to raise_error(ActiveRecord::RecordNotUnique)
     end
   end

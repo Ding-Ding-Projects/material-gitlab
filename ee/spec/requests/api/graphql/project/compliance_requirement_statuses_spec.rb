@@ -27,7 +27,8 @@ RSpec.describe 'getting the compliance requirement statuses for a project', feat
   end
 
   let_it_be(:requirement_status1) do
-    create(:project_requirement_compliance_status, compliance_requirement: requirement1, project: project1)
+    create(:project_requirement_compliance_status, compliance_requirement: requirement1, project: project1,
+      not_applicable_count: 3)
   end
 
   let_it_be(:requirement_status2) do
@@ -54,6 +55,7 @@ RSpec.describe 'getting the compliance requirement statuses for a project', feat
         passCount
         failCount
         pendingCount
+        notApplicableCount
         project {
           id
           name
@@ -101,6 +103,7 @@ RSpec.describe 'getting the compliance requirement statuses for a project', feat
       'passCount' => requirement_status.pass_count,
       'failCount' => requirement_status.fail_count,
       'pendingCount' => requirement_status.pending_count,
+      'notApplicableCount' => requirement_status.not_applicable_count,
       'project' => {
         'id' => requirement_status.project.to_global_id.to_s,
         'name' => requirement_status.project.name

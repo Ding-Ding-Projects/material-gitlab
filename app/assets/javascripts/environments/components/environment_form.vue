@@ -63,29 +63,10 @@ export default {
   },
   emits: ['change', 'submit'],
   i18n: {
-    agentSelectorHelp: s__(
-      'Environments|Select an agent with Kubernetes access to the project or group.',
-    ),
-    agentSelectorLinkText: s__('Environments|How do I grant Kubernetes access?'),
-    header: __('Environments'),
     helpNewMessage: ENVIRONMENT_NEW_HELP_TEXT,
     helpEditMessage: ENVIRONMENT_EDIT_HELP_TEXT,
-    nameLabel: __('Name'),
-    nameFeedback: __('This field is required'),
-    nameDisabledHelp: __("You cannot rename an environment after it's created."),
-    nameDisabledLinkText: __('How do I rename an environment?'),
     descriptionLabel: __('Description'),
-    descriptionPlaceholder: s__('Environments|Write a description or drag your files here…'),
-    descriptionHelpText: s__(
-      'Environments|The description is displayed to anyone who can see this environment.',
-    ),
-    urlLabel: __('External URL'),
-    urlFeedback: __('The URL should start with http:// or https://'),
-    agentLabel: s__('Environments|GitLab agent'),
     agentHelpText: s__('Environments|Select agent'),
-    save: __('Save'),
-    cancel: __('Cancel'),
-    reset: __('Reset'),
   },
   agentSelectorHelpPagePath: helpPagePath('user/clusters/agent/user_access.md'),
   environmentsHelpPagePath: helpPagePath('ci/environments/_index.md'),
@@ -164,7 +145,7 @@ export default {
     descriptionFieldProps() {
       return {
         'aria-label': this.$options.i18n.descriptionLabel,
-        placeholder: this.$options.i18n.descriptionPlaceholder,
+        placeholder: s__('Environments|Write a description or drag your files here…'),
         id: 'environment_description',
       };
     },
@@ -223,7 +204,7 @@ export default {
     </h1>
     <div class="row gl-col-12">
       <h4 class="gl-mt-0">
-        {{ $options.i18n.header }}
+        {{ __('Environments') }}
       </h4>
       <p class="gl-w-full">
         <gl-sprintf
@@ -246,15 +227,15 @@ export default {
         @submit.prevent="$emit('submit')"
       >
         <gl-form-group
-          :label="$options.i18n.nameLabel"
+          :label="__('Name')"
           label-for="environment_name"
           :state="valid.name"
-          :invalid-feedback="$options.i18n.nameFeedback"
+          :invalid-feedback="__('This field is required')"
         >
           <template v-if="isNameDisabled" #description>
-            {{ $options.i18n.nameDisabledHelp }}
+            {{ __("You cannot rename an environment after it's created.") }}
             <gl-link :href="$options.renamingDisabledHelpPagePath" target="_blank">
-              {{ $options.i18n.nameDisabledLinkText }}
+              {{ __('How do I rename an environment?') }}
             </gl-link>
           </template>
           <gl-form-input
@@ -270,7 +251,9 @@ export default {
         </gl-form-group>
         <gl-form-group
           :label="$options.i18n.descriptionLabel"
-          :description="$options.i18n.descriptionHelpText"
+          :description="
+            s__('Environments|The description is displayed to anyone who can see this environment.')
+          "
           label-for="environment_description"
           :state="valid.description"
         >
@@ -287,9 +270,9 @@ export default {
           </div>
         </gl-form-group>
         <gl-form-group
-          :label="$options.i18n.urlLabel"
+          :label="__('External URL')"
           :state="valid.url"
-          :invalid-feedback="$options.i18n.urlFeedback"
+          :invalid-feedback="__('The URL should start with http:// or https://')"
           label-for="environment_external_url"
         >
           <gl-form-input
@@ -303,7 +286,7 @@ export default {
           />
         </gl-form-group>
 
-        <gl-form-group :label="$options.i18n.agentLabel" label-for="environment_agent">
+        <gl-form-group :label="s__('Environments|GitLab agent')" label-for="environment_agent">
           <gl-collapsible-listbox
             id="environment_agent"
             v-model="selectedAgentId"
@@ -314,7 +297,7 @@ export default {
             :loading="loadingAgentsList"
             :toggle-text="agentDropdownToggleText"
             :header-text="$options.i18n.agentHelpText"
-            :reset-button-label="$options.i18n.reset"
+            :reset-button-label="__('Reset')"
             :searchable="true"
             @shown="getAgentsList"
             @search="onAgentSearch"
@@ -322,9 +305,11 @@ export default {
             @reset="onChange({ ...environment, clusterAgentId: null })"
           />
           <template #description>
-            {{ $options.i18n.agentSelectorHelp }}
+            {{
+              s__('Environments|Select an agent with Kubernetes access to the project or group.')
+            }}
             <gl-link :href="$options.agentSelectorHelpPagePath" target="_blank"
-              >{{ $options.i18n.agentSelectorLinkText }}
+              >{{ s__('Environments|How do I grant Kubernetes access?') }}
             </gl-link>
           </template>
         </gl-form-group>
@@ -354,9 +339,9 @@ export default {
             name="commit"
             class="js-no-auto-disable"
             data-testid="save-environment"
-            >{{ $options.i18n.save }}</gl-button
+            >{{ __('Save') }}</gl-button
           >
-          <gl-button :href="cancelPath">{{ $options.i18n.cancel }}</gl-button>
+          <gl-button :href="cancelPath">{{ __('Cancel') }}</gl-button>
         </div>
       </gl-form>
     </div>

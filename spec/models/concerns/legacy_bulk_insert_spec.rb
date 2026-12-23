@@ -14,7 +14,7 @@ RSpec.describe LegacyBulkInsert do
       allow(dummy_connection).to receive(:execute)
     end
 
-    let(:dummy_connection) { double(:connection) }
+    let(:dummy_connection) { instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter) }
 
     let(:rows) do
       [
@@ -76,7 +76,7 @@ RSpec.describe LegacyBulkInsert do
 
     context 'when using PostgreSQL' do
       it 'allows the returning of the IDs of the inserted rows' do
-        result = double(:result, values: [['10']])
+        result = instance_double(PG::Result, values: [['10']])
 
         expect(dummy_connection)
           .to receive(:execute)

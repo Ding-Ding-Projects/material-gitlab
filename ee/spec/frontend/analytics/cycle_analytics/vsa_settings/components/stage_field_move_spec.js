@@ -4,7 +4,7 @@ import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 
 const stageCount = 3;
 
-describe('StageFieldActions', () => {
+describe('StageFieldMove', () => {
   function createComponent({ index = 0 }) {
     return extendedWrapper(
       shallowMount(StageFieldMove, {
@@ -38,14 +38,24 @@ describe('StageFieldActions', () => {
     expect(findMoveUpBtn().props('disabled')).toBe(true);
   });
 
-  it('when the down button is clicked will emit a `move` event', () => {
-    findMoveDownBtn().vm.$emit('click');
-    expect(wrapper.emitted('move')[0]).toEqual([{ direction: 'DOWN', index: 0 }]);
+  describe('when the down button is clicked', () => {
+    beforeEach(() => {
+      findMoveDownBtn().vm.$emit('click');
+    });
+
+    it('emits a `move` event', () => {
+      expect(wrapper.emitted('move')[0]).toEqual([{ direction: 'DOWN', index: 0 }]);
+    });
   });
 
-  it('when the up button is clicked will emit a `move` event', () => {
-    findMoveUpBtn().vm.$emit('click');
-    expect(wrapper.emitted('move')[0]).toEqual([{ direction: 'UP', index: 0 }]);
+  describe('when the up button is clicked', () => {
+    beforeEach(() => {
+      findMoveUpBtn().vm.$emit('click');
+    });
+
+    it('emits a `move` event', () => {
+      expect(wrapper.emitted('move')[0]).toEqual([{ direction: 'UP', index: 0 }]);
+    });
   });
 
   describe('when the current index is the same as the total number of stages', () => {

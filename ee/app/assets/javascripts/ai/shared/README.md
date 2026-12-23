@@ -10,6 +10,7 @@ duplication and keep behavior consistent.
 
 | Directory | Purpose |
 | --------- | ------- |
+| `components/` | Chat UI components used by more than one chat (header, alerts, chat model selector). |
 | `feature_settings/` | Components and constants for AI feature configuration UI (model selection dropdowns, settings tables, batch update controls). |
-| `utils/` | Utility functions shared across AI features (model data formatting, trusted URL computation). |
+| `utils/` | Utility functions shared across AI features (model data formatting, trusted URL computation, agent avatar colors). |
 | `widgets/` | Small, self-contained UI components used in multiple AI features (status icons, quick actions). |

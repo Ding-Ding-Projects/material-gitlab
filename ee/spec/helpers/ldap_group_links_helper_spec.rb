@@ -30,14 +30,6 @@ RSpec.describe LdapGroupLinksHelper, feature_category: :system_access do
     context 'when restricted access is disabled' do
       it { is_expected.to be false }
     end
-
-    context 'when bso_minimal_access_fallback is disabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: false)
-      end
-
-      it { is_expected.to be false }
-    end
   end
 
   describe '#ldap_group_link_restricted_access_warning' do

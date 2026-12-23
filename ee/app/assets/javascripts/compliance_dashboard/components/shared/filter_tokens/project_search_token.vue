@@ -3,6 +3,7 @@ import { GlFilteredSearchToken } from '@gitlab/ui';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
+  name: 'ProjectSearchToken',
   components: {
     GlFilteredSearchToken,
   },
@@ -23,6 +24,6 @@ export default {
 <template>
   <gl-filtered-search-token :config="config" v-bind="{ ...$props, ...$attrs }" v-on="glListeners()">
     <!-- This allows free-text search input for a project name or description, but does not suggest specific project matches -->
-    <template #suggestions></template>
+    <template #suggestions />
   </gl-filtered-search-token>
 </template>

@@ -40,7 +40,7 @@ RSpec.describe ResolvesPipelines, feature_category: :source_code_management do
   it { is_expected.to have_graphql_arguments(:status, :scope, :ref, :ref_type, :sha, :source, :updated_after, :updated_before, :username, :ids) }
 
   it 'finds all pipelines' do
-    expect(resolve_pipelines).to contain_exactly(*all_pipelines)
+    expect(resolve_pipelines).to match_array(all_pipelines)
   end
 
   it 'allows filtering by status' do
@@ -125,7 +125,7 @@ RSpec.describe ResolvesPipelines, feature_category: :source_code_management do
     expect(resolve_pipelines(sha: 'deadbeef')).to contain_exactly(sha_pipeline)
   end
 
-  context 'filtering by source' do
+  context 'when filtering by source' do
     let_it_be(:source_pipeline) { create(:ci_pipeline, project: project, source: 'web') }
 
     it 'does filter by source' do
@@ -175,7 +175,7 @@ RSpec.describe ResolvesPipelines, feature_category: :source_code_management do
     expect(field.complexity.call({}, { sha: 'ref' }, 1)).to eq 5
   end
 
-  context 'filtering by IDs' do
+  context 'when filtering by IDs' do
     let_it_be(:pipeline1) { create(:ci_pipeline, project: project) }
     let_it_be(:pipeline2) { create(:ci_pipeline, project: project) }
     let_it_be(:pipeline3) { create(:ci_pipeline, project: project) }
@@ -206,6 +206,20 @@ RSpec.describe ResolvesPipelines, feature_category: :source_code_management do
       ids = [invalid_id, valid_id]
 
       expect(resolve_pipelines(ids: ids)).to contain_exactly(pipeline1)
+    end
+
+    context 'when a child pipeline id is included' do
+      let_it_be(:child_pipeline) { create(:ci_pipeline, project: project, source: :parent_pipeline) }
+
+      it 'returns the child pipeline' do
+        ids = [pipeline1.to_global_id.to_s, child_pipeline.to_global_id.to_s]
+
+        expect(resolve_pipelines(ids: ids)).to contain_exactly(pipeline1, child_pipeline)
+      end
+
+      it 'excludes child pipelines when ids are not given' do
+        expect(resolve_pipelines).to contain_exactly(*all_pipelines, pipeline1, pipeline2, pipeline3)
+      end
     end
   end
 

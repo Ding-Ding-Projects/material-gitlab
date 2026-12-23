@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::AlertManagement::Payload::Generic do
+RSpec.describe Gitlab::AlertManagement::Payload::Generic, feature_category: :incident_management do
   let_it_be(:project) { create(:project) }
 
   let(:raw_payload) { {} }
@@ -287,7 +287,7 @@ RSpec.describe Gitlab::AlertManagement::Payload::Generic do
       it { is_expected.to eq(expected_fingerprint) }
     end
 
-    context 'license feature enabled' do
+    context 'when license feature is enabled' do
       let(:expected_fingerprint) { Gitlab::AlertManagement::Fingerprint.generate(plain_fingerprint) }
       let(:plain_fingerprint) { raw_payload.except('hosts', 'start_time') }
       let(:raw_payload) do
@@ -304,7 +304,7 @@ RSpec.describe Gitlab::AlertManagement::Payload::Generic do
 
       it { is_expected.to eq(expected_fingerprint) }
 
-      context 'payload has no values' do
+      context 'when payload has no values' do
         let(:raw_payload) do
           {
             'start_time' => '2020-09-17 12:49:54 -0400',
@@ -318,7 +318,7 @@ RSpec.describe Gitlab::AlertManagement::Payload::Generic do
       end
     end
 
-    context 'license feature not enabled' do
+    context 'when license feature is not enabled' do
       it { is_expected.to be_nil }
     end
   end

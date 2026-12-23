@@ -12,16 +12,20 @@ describe('BotAccessSettings', () => {
   const findGroupSelect = () => wrapper.findComponent(GroupSelect);
 
   describe('group selector', () => {
-    it('does not show group selector when bot access is disabled', () => {
-      createComponent({ enabled: false });
+    describe('when bot access is disabled', () => {
+      it('does not show group selector', () => {
+        createComponent({ enabled: false });
 
-      expect(findGroupSelect().exists()).toBe(false);
+        expect(findGroupSelect().exists()).toBe(false);
+      });
     });
 
-    it('shows group selector when bot access is enabled', () => {
-      createComponent({ enabled: true });
+    describe('when bot access is enabled', () => {
+      it('shows group selector', () => {
+        createComponent({ enabled: true });
 
-      expect(findGroupSelect().exists()).toBe(true);
+        expect(findGroupSelect().exists()).toBe(true);
+      });
     });
 
     it('passes initial group ID to group selector', () => {
@@ -38,12 +42,14 @@ describe('BotAccessSettings', () => {
       expect(groupSelect.props('groupsFilter')).toBe('descendant_groups');
     });
 
-    it('renders group selector without parent filter when rootGroupId is null', () => {
-      createComponent({ enabled: true, rootGroupId: null });
+    describe('when rootGroupId is null', () => {
+      it('renders group selector without parent filter', () => {
+        createComponent({ enabled: true, rootGroupId: null });
 
-      const groupSelect = findGroupSelect();
-      expect(groupSelect.props('parentGroupID')).toBeNull();
-      expect(groupSelect.props('groupsFilter')).toBeNull();
+        const groupSelect = findGroupSelect();
+        expect(groupSelect.props('parentGroupID')).toBeNull();
+        expect(groupSelect.props('groupsFilter')).toBeNull();
+      });
     });
   });
 });

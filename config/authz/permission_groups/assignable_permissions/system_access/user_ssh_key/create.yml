@@ -2,6 +2,8 @@
 name: create_user_ssh_key
 description: Grants the ability to create user SSH keys
 deprecated: true
+replaced_by:
+  - create_ssh_key
 boundaries:
   - user
 available_for:

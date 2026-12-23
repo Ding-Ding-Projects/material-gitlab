@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::WebHooks::RecursionDetection, :clean_gitlab_redis_shared_state, :request_store do
+RSpec.describe Gitlab::WebHooks::RecursionDetection, :clean_gitlab_redis_shared_state, :request_store, feature_category: :webhooks do
   let_it_be(:web_hook) { create(:project_hook) }
 
   let!(:uuid_class) { described_class::UUID }
@@ -145,7 +145,7 @@ RSpec.describe Gitlab::WebHooks::RecursionDetection, :clean_gitlab_redis_shared_
     end
 
     it 'returns false if webhook should not be blocked' do
-      is_expected.to eq(false)
+      is_expected.to be(false)
     end
 
     context 'when the webhook has previously fired' do
@@ -154,7 +154,7 @@ RSpec.describe Gitlab::WebHooks::RecursionDetection, :clean_gitlab_redis_shared_
       end
 
       it 'returns true' do
-        is_expected.to eq(true)
+        is_expected.to be(true)
       end
 
       context 'when the request UUID changes again' do
@@ -163,7 +163,7 @@ RSpec.describe Gitlab::WebHooks::RecursionDetection, :clean_gitlab_redis_shared_
         end
 
         it 'returns false' do
-          is_expected.to eq(false)
+          is_expected.to be(false)
         end
       end
     end
@@ -180,7 +180,7 @@ RSpec.describe Gitlab::WebHooks::RecursionDetection, :clean_gitlab_redis_shared_
       end
 
       it 'returns true' do
-        is_expected.to eq(true)
+        is_expected.to be(true)
       end
 
       context 'when the request UUID changes again' do
@@ -189,7 +189,7 @@ RSpec.describe Gitlab::WebHooks::RecursionDetection, :clean_gitlab_redis_shared_
         end
 
         it 'returns false' do
-          is_expected.to eq(false)
+          is_expected.to be(false)
         end
       end
     end
@@ -213,7 +213,7 @@ RSpec.describe Gitlab::WebHooks::RecursionDetection, :clean_gitlab_redis_shared_
       uuid = SecureRandom.uuid
       allow(uuid_class.instance).to receive(:uuid_for_hook).and_return(uuid)
       registered_web_hooks = create_list(:project_hook, 2)
-      registered_web_hooks.each { described_class.register!(_1) }
+      registered_web_hooks.each { |hook| described_class.register!(hook) }
 
       is_expected.to eq({ uuid: uuid, ids: registered_web_hooks.map(&:id) })
     end

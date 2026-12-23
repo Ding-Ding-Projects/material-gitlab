@@ -15,7 +15,7 @@ RSpec.describe Sidebars::Groups::Menus::IssuesMenu, feature_category: :navigatio
   let(:context) { Sidebars::Groups::Context.new(current_user: user, container: group) }
 
   describe 'Menu Items' do
-    subject { described_class.new(context).renderable_items.find { |e| e.item_id == item_id } }
+    subject(:menu_item) { described_class.new(context).renderable_items.find { |e| e.item_id == item_id } }
 
     describe 'Iterations' do
       let(:item_id) { :iterations }
@@ -50,15 +50,15 @@ RSpec.describe Sidebars::Groups::Menus::IssuesMenu, feature_category: :navigatio
       end
 
       it 'contains the iteration cadences link' do
-        expect(subject.link).to include "/groups/#{group.full_path}/-/cadences"
+        expect(menu_item.link).to include "/groups/#{group.full_path}/-/cadences"
       end
 
       it 'includes iteration and iteration_cadences active routes' do
-        expect(subject.active_routes[:path]).to contain_exactly('iterations#index', 'iterations#show', 'iterations#new', 'iteration_cadences#index')
+        expect(menu_item.active_routes[:path]).to contain_exactly('iterations#index', 'iterations#show', 'iterations#new', 'iteration_cadences#index')
       end
 
       it 'tags the item as a Premium feature with Feature Library metadata', :aggregate_failures do
-        serialized = subject.serialize_for_super_sidebar
+        serialized = menu_item.serialize_for_super_sidebar
 
         expect(serialized[:tier]).to eq(:premium)
         expect(serialized).to include(:description, :library_icon)

@@ -28,7 +28,7 @@ RSpec.describe 'Project', :js, feature_category: :groups_and_projects do
 
     it 'allows file creation from a group template' do
       stub_licensed_features(custom_file_templates_for_namespace: true)
-      set_file_template_project_id(group, template_project.id)
+      create(:namespace_template_setting, namespace: group, file_template_project_id: template_project.id)
 
       visit project_new_blob_path(project, 'master', file_name: 'LICENSE')
 

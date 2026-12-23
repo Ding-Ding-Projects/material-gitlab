@@ -3,8 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_policy_management do
-  let_it_be_with_reload(:project) { create(:project, group: create(:group)) }
+  let_it_be(:group) { create(:group) }
+  let_it_be_with_reload(:project) { create(:project, group: group) }
   let_it_be_with_refind(:namespace) { create(:group, :public, owners: [create(:user)]) }
+  let_it_be_with_refind(:policy_management_project) { create(:project) }
   let_it_be(:timezones) { [{ identifier: "Europe/Paris" }] }
 
   let(:policy_file_path) { '.gitlab/security-policies/policy.yml' }
@@ -47,23 +49,23 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
     end
   end
 
-  describe '#assigned_policy_project' do
-    context 'for project' do
-      subject { helper.assigned_policy_project(project) }
+  describe '#policy_yaml_state_data' do
+    shared_examples 'policy.yml state of a container' do
+      subject { helper.policy_yaml_state_data(container) }
 
-      context 'when a project does have a security policy project' do
-        let_it_be(:policy_management_project) { create(:project) }
-
-        let_it_be(:security_orchestration_policy_configuration) do
-          create(
-            :security_orchestration_policy_configuration,
-            security_policy_management_project: policy_management_project, project: project
+      context 'when the container has no security policy project' do
+        it 'reports no linked project' do
+          is_expected.to eq(
+            policy_project_linked: 'false', policy_yaml_missing: 'false', policy_yaml_has_syntax_errors: 'false'
           )
         end
+      end
 
+      context 'when the container has a security policy project' do
         let(:policy_yaml) { build(:orchestration_policy_yaml, scan_execution_policy: [build(:scan_execution_policy)]) }
 
         before do
+          configuration
           allow_next_instance_of(Repository) do |repository|
             allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
           end
@@ -72,15 +74,9 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
         context 'when policy.yml file is missing' do
           let(:policy_yaml) { nil }
 
-          it 'includes policy_yaml_missing as true and policy_yaml_has_syntax_errors as false' do
-            is_expected.to include(
-              id: policy_management_project.to_global_id.to_s,
-              name: policy_management_project.name,
-              full_path: policy_management_project.full_path,
-              branch: policy_management_project.default_branch_or_main,
-              policy_yaml_has_syntax_errors: 'false',
-              policy_yaml_missing: 'true',
-              policy_yaml_path: "/#{policy_management_project.full_path}/-/blob/main/#{policy_file_path}"
+          it 'reports a linked project with a missing policy.yml' do
+            is_expected.to eq(
+              policy_project_linked: 'true', policy_yaml_missing: 'true', policy_yaml_has_syntax_errors: 'false'
             )
           end
         end
@@ -90,15 +86,9 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
             allow(Security::OrchestrationPolicyConfiguration::POLICY_SCHEMA).to receive(:valid?).and_return(false)
           end
 
-          it 'include information about policy management project and policy yaml status' do
-            is_expected.to include(
-              id: policy_management_project.to_global_id.to_s,
-              name: policy_management_project.name,
-              full_path: policy_management_project.full_path,
-              branch: policy_management_project.default_branch_or_main,
-              policy_yaml_has_syntax_errors: 'true',
-              policy_yaml_missing: 'false',
-              policy_yaml_path: "/#{policy_management_project.full_path}/-/blob/main/#{policy_file_path}"
+          it 'reports a linked project with an invalid policy.yml' do
+            is_expected.to eq(
+              policy_project_linked: 'true', policy_yaml_missing: 'false', policy_yaml_has_syntax_errors: 'true'
             )
           end
         end
@@ -108,57 +98,51 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
             allow(Security::OrchestrationPolicyConfiguration::POLICY_SCHEMA).to receive(:valid?).and_return(true)
           end
 
-          it 'includes policy_yaml_has_syntax_errors as false and policy_yaml_missing as false' do
-            is_expected.to include(
-              id: policy_management_project.to_global_id.to_s,
-              name: policy_management_project.name,
-              full_path: policy_management_project.full_path,
-              branch: policy_management_project.default_branch_or_main,
-              policy_yaml_has_syntax_errors: 'false',
-              policy_yaml_missing: 'false',
-              policy_yaml_path: "/#{policy_management_project.full_path}/-/blob/main/#{policy_file_path}"
+          it 'reports a linked project with a valid policy.yml' do
+            is_expected.to eq(
+              policy_project_linked: 'true', policy_yaml_missing: 'false', policy_yaml_has_syntax_errors: 'false'
             )
           end
         end
       end
+    end
 
-      context 'when a project does not have a security policy project' do
-        subject { helper.assigned_policy_project(project) }
-
-        it { is_expected.to be_nil }
+    context 'when the container is nil' do
+      it 'reports no linked project' do
+        expect(helper.policy_yaml_state_data(nil)).to eq(
+          policy_project_linked: 'false', policy_yaml_missing: 'false', policy_yaml_has_syntax_errors: 'false'
+        )
       end
     end
 
+    context 'for project' do
+      let(:container) { project }
+      let(:configuration) do
+        create(
+          :security_orchestration_policy_configuration,
+          security_policy_management_project: policy_management_project, project: project
+        )
+      end
+
+      it_behaves_like 'policy.yml state of a container'
+    end
+
     context 'for namespace' do
-      subject { helper.assigned_policy_project(project) }
-
-      context 'when a namespace does have a security policy project' do
-        let_it_be(:policy_management_project) { create(:project) }
-        let_it_be(:security_orchestration_policy_configuration) do
-          create(
-            :security_orchestration_policy_configuration, :namespace,
-            security_policy_management_project: policy_management_project, namespace: namespace
-          )
-        end
-
-        subject { helper.assigned_policy_project(namespace) }
-
-        it 'include information about policy management project' do
-          is_expected.to include({
-            id: policy_management_project.to_global_id.to_s,
-            name: policy_management_project.name,
-            full_path: policy_management_project.full_path,
-            branch: policy_management_project.default_branch_or_main,
-            policy_yaml_has_syntax_errors: 'false',
-            policy_yaml_missing: 'true',
-            policy_yaml_path: "/#{policy_management_project.full_path}/-/blob/main/#{policy_file_path}"
-          })
-        end
+      let(:container) { namespace }
+      let(:configuration) do
+        create(
+          :security_orchestration_policy_configuration, :namespace,
+          security_policy_management_project: policy_management_project, namespace: namespace
+        )
       end
 
-      context 'when a namespace does not have a security policy project' do
-        it { is_expected.to be_nil }
-      end
+      it_behaves_like 'policy.yml state of a container'
+    end
+  end
+
+  describe '#enabled_policy_experiments' do
+    context 'when container is nil' do
+      it { expect(helper.enabled_policy_experiments(nil)).to eq([]) }
     end
   end
 
@@ -189,6 +173,14 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
       end
     end
 
+    context 'when dependency firewall policy' do
+      let_it_be(:policy_type) { 'dependency_firewall_policy' }
+
+      it 'returns correct breadcrumb type' do
+        is_expected.to eq('New dependency firewall policy')
+      end
+    end
+
     context 'when policy type does not exist' do
       let_it_be(:policy_type) { 'wrong type' }
 
@@ -215,12 +207,10 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
       let(:policy_type) { 'scan_execution_policy' }
       let(:base_data) do
         {
-          assigned_policy_project: nil.to_json,
-          disable_scan_policy_update: 'false',
           namespace_id: project.id,
           namespace_path: kind_of(String),
-          designated_as_csp: 'false',
           policy_editor_empty_state_svg_path: kind_of(String),
+          policy_project_linked: 'false',
           policies_path: kind_of(String),
           policy: policy&.to_json,
           policy_type: policy_type,
@@ -229,7 +219,6 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
           software_licenses: kind_of(Array),
           global_group_approvers_enabled:
             Gitlab::CurrentSettings.security_policy_global_group_approvers_enabled.to_json,
-          root_namespace_path: project.root_ancestor.full_path,
           timezones: timezones.to_json,
           max_active_scan_execution_policies_reached: 'false',
           max_active_pipeline_execution_policies_reached: 'false',
@@ -270,17 +259,7 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
         it { is_expected.to match(base_data) }
       end
 
-      context 'when scan policy update is disabled' do
-        before do
-          allow(helper).to receive(:can?).with(owner, :create_security_policy, project).and_return(false)
-        end
-
-        it { is_expected.to match(base_data.merge(disable_scan_policy_update: 'true')) }
-      end
-
       context 'when a project does have a security policy project' do
-        let_it_be(:policy_management_project) { create(:project) }
-
         let_it_be(:security_orchestration_policy_configuration) do
           create(
             :security_orchestration_policy_configuration,
@@ -293,20 +272,14 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
           allow(helper).to receive(:can?).with(owner, :modify_security_policy, project).and_return(true)
         end
 
-        it 'include information about policy management project' do
-          is_expected.to match(base_data.merge(assigned_policy_project: {
-            id: policy_management_project.to_global_id.to_s,
-            name: policy_management_project.name,
-            full_path: policy_management_project.full_path,
-            branch: policy_management_project.default_branch_or_main,
-            policy_yaml_has_syntax_errors: 'false',
-            policy_yaml_missing: 'true',
-            policy_yaml_path: "/#{policy_management_project.full_path}/-/blob/main/#{policy_file_path}"
-          }.to_json))
-        end
+        it { is_expected.to match(base_data.merge(policy_project_linked: 'true')) }
       end
 
       it_behaves_like 'loads software_licenses names'
+    end
+
+    context 'when container is nil' do
+      it { expect(helper.orchestration_policy_data(nil)).to be_nil }
     end
 
     context 'for namespace' do
@@ -315,21 +288,18 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
       let(:policy_type) { 'scan_execution_policy' }
       let(:base_data) do
         {
-          assigned_policy_project: nil.to_json,
-          disable_scan_policy_update: 'false',
           policy: policy&.to_json,
           policy_editor_empty_state_svg_path: kind_of(String),
+          policy_project_linked: 'false',
           policy_type: policy_type,
           policies_path: kind_of(String),
           role_approver_types: %w[developer maintainer owner],
           scan_policy_documentation_path: kind_of(String),
           namespace_path: namespace.full_path,
           namespace_id: namespace.id,
-          designated_as_csp: 'false',
           software_licenses: kind_of(Array),
           global_group_approvers_enabled:
             Gitlab::CurrentSettings.security_policy_global_group_approvers_enabled.to_json,
-          root_namespace_path: namespace.root_ancestor.full_path,
           timezones: timezones.to_json,
           max_active_scan_execution_policies_reached: 'false',
           max_active_pipeline_execution_policies_reached: 'false',
@@ -384,19 +354,7 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
         it { is_expected.to match(base_data) }
       end
 
-      context 'when scan policy update is disabled' do
-        before do
-          allow(helper).to receive(:can?)
-            .with(owner, :create_security_policy, namespace)
-            .and_return(false)
-        end
-
-        it { is_expected.to match(base_data.merge(disable_scan_policy_update: 'true')) }
-      end
-
       context 'when a namespace does have a security policy project' do
-        let_it_be(:policy_management_project) { create(:project) }
-
         let_it_be(:security_orchestration_policy_configuration) do
           create(
             :security_orchestration_policy_configuration, :namespace,
@@ -409,30 +367,10 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
           allow(helper).to receive(:can?).with(owner, :modify_security_policy, namespace).and_return(true)
         end
 
-        it 'include information about policy management project' do
-          is_expected.to match(base_data.merge(assigned_policy_project: {
-            id: policy_management_project.to_global_id.to_s,
-            name: policy_management_project.name,
-            full_path: policy_management_project.full_path,
-            branch: policy_management_project.default_branch_or_main,
-            policy_yaml_has_syntax_errors: 'false',
-            policy_yaml_missing: 'true',
-            policy_yaml_path: "/#{policy_management_project.full_path}/-/blob/main/#{policy_file_path}"
-          }.to_json))
-        end
+        it { is_expected.to match(base_data.merge(policy_project_linked: 'true')) }
       end
 
       it_behaves_like 'loads software_licenses names'
-
-      context 'when the namespace is designated as CSP' do
-        include Security::PolicyCspHelpers
-
-        before do
-          stub_csp_group(namespace)
-        end
-
-        it { is_expected.to match(base_data.merge(designated_as_csp: 'true')) }
-      end
     end
   end
 
@@ -473,8 +411,6 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
   end
 
   describe '#max_active_scan_execution_policies_reached?' do
-    let_it_be(:policy_management_project) { create(:project, :repository) }
-
     let(:policy_yaml) { build(:orchestration_policy_yaml, scan_execution_policy: [build(:scan_execution_policy)]) }
 
     context 'for project' do
@@ -525,8 +461,6 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
   end
 
   describe '#max_active_vulnerability_management_policies_reached?' do
-    let_it_be(:policy_management_project) { create(:project, :repository) }
-
     let(:policy_yaml) do
       build(:orchestration_policy_yaml, vulnerability_management_policy: [build(:vulnerability_management_policy)])
     end
@@ -579,8 +513,6 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
   end
 
   describe '#max_active_pipeline_execution_policies_reached?' do
-    let_it_be(:policy_management_project) { create(:project, :repository) }
-
     let(:policy_yaml) do
       build(:orchestration_policy_yaml, pipeline_execution_policy: [build(:pipeline_execution_policy)])
     end
@@ -631,8 +563,6 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
   end
 
   describe '#max_active_scan_result_policies_reached?' do
-    let_it_be(:policy_management_project) { create(:project, :repository) }
-
     let(:policy_yaml) { build(:orchestration_policy_yaml, approval_policy: [build(:approval_policy)]) }
 
     context 'for project' do
@@ -662,9 +592,24 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
     end
   end
 
-  describe '#security_configurations_preventing_project_deletion' do
-    let_it_be(:project) { create(:project) }
+  describe 'active policy counts' do
+    where(:method_name) do
+      %i[
+        active_scan_execution_policy_count
+        active_scan_result_policy_count
+        active_pipeline_execution_policy_count
+        active_vulnerability_management_policy_count
+      ]
+    end
 
+    with_them do
+      it 'returns 0 when container is nil' do
+        expect(helper.public_send(method_name, nil)).to eq(0)
+      end
+    end
+  end
+
+  describe '#security_configurations_preventing_project_deletion' do
     subject(:preventing_configurations) { helper.security_configurations_preventing_project_deletion(project) }
 
     before do
@@ -679,7 +624,8 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
 
     context 'when there are preventing configurations' do
       let_it_be(:config) do
-        create(:security_orchestration_policy_configuration, security_policy_management_project: project)
+        create(:security_orchestration_policy_configuration, security_policy_management_project: project,
+          project: project)
       end
 
       it 'returns the preventing configurations' do
@@ -699,8 +645,6 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
   end
 
   describe '#policy_configurations_within_group' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, group: group) }
     let(:feature_licensed) { true }
 
     subject(:preventing_configurations) { helper.policy_configurations_within_group(group) }
@@ -724,8 +668,9 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
     end
 
     context 'when there are preventing configurations' do
-      let!(:config) do
-        create(:security_orchestration_policy_configuration, security_policy_management_project: project)
+      let_it_be(:config) do
+        create(:security_orchestration_policy_configuration, security_policy_management_project: project,
+          project: project)
       end
 
       it 'returns the preventing configurations' do
@@ -735,8 +680,6 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
   end
 
   describe '#security_configurations_preventing_group_deletion' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, group: group) }
     let(:feature_licensed) { true }
 
     subject(:result) { helper.security_configurations_preventing_group_deletion(group) }
@@ -763,8 +706,9 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
     end
 
     context 'when there are preventing configurations' do
-      let!(:config) do
-        create(:security_orchestration_policy_configuration, security_policy_management_project: project)
+      let_it_be(:config) do
+        create(:security_orchestration_policy_configuration, security_policy_management_project: project,
+          project: project)
       end
 
       it 'returns limited configurations and no more records' do
@@ -774,7 +718,8 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
 
       context 'when there are more than the limit configurations' do
         before do
-          create_list(:security_orchestration_policy_configuration, 3, security_policy_management_project: project)
+          create_list(:security_orchestration_policy_configuration, 3, :namespace,
+            security_policy_management_project: project)
         end
 
         it 'limits configurations to the mocked limit and indicates more records exist' do
@@ -786,7 +731,16 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
   end
 
   describe '#access_tokens_for_container' do
-    let_it_be(:policy_management_project) { create(:project) }
+    let_it_be_with_reload(:bot_user1) { create(:user, :project_bot) }
+    let_it_be_with_reload(:bot_user2) { create(:user, :project_bot) }
+    let_it_be(:regular_user) { create(:user) }
+
+    let_it_be_with_refind(:bot_token1) { create(:personal_access_token, user: bot_user1, name: 'Bot Token 1') }
+    let_it_be_with_refind(:bot_token2) { create(:personal_access_token, user: bot_user2, name: 'Bot Token 2') }
+    let_it_be(:regular_token) { create(:personal_access_token, user: regular_user, name: 'Regular Token') }
+    let_it_be(:impersonation_token) do
+      create(:personal_access_token, :impersonation, user: bot_user1, name: 'Impersonation Token')
+    end
 
     subject(:access_tokens) { helper.access_tokens_for_container(container) }
 
@@ -799,17 +753,6 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
     end
 
     shared_examples 'with policy configuration' do
-      let_it_be_with_reload(:bot_user1) { create(:user, :project_bot) }
-      let_it_be_with_reload(:bot_user2) { create(:user, :project_bot) }
-      let_it_be(:regular_user) { create(:user) }
-
-      let_it_be_with_refind(:bot_token1) { create(:personal_access_token, user: bot_user1, name: 'Bot Token 1') }
-      let_it_be_with_refind(:bot_token2) { create(:personal_access_token, user: bot_user2, name: 'Bot Token 2') }
-      let_it_be(:regular_token) { create(:personal_access_token, user: regular_user, name: 'Regular Token') }
-      let_it_be(:impersonation_token) do
-        create(:personal_access_token, :impersonation, user: bot_user1, name: 'Impersonation Token')
-      end
-
       context 'when there are bot users with access tokens' do
         before do
           setup_bot_users
@@ -887,6 +830,8 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
         bot_user2.user_detail.update!(bot_namespace: root_group)
         container.add_maintainer(bot_user1)
         root_group.add_maintainer(bot_user2)
+        # Tokens were created before the bots got a namespace, so set what `set_group_id` stores on create.
+        PersonalAccessToken.id_in([bot_token1, bot_token2, impersonation_token]).update_all(group_id: root_group.id)
       end
 
       def remove_bot_users
@@ -896,6 +841,42 @@ RSpec.describe EE::SecurityOrchestrationHelper, feature_category: :security_poli
 
       it_behaves_like 'without policy configuration'
       it_behaves_like 'with policy configuration'
+
+      it 'looks up tokens by the root ancestor group_id' do
+        setup_bot_users
+
+        recorder = ActiveRecord::QueryRecorder.new { access_tokens }
+
+        expect(recorder.log).to include(
+          a_string_including(
+            %("personal_access_tokens"."group_id" = #{root_group.id}),
+            %("personal_access_tokens"."user_type" = #{HasUserType::USER_TYPES[:project_bot]})
+          )
+        )
+      end
+
+      it 'excludes tokens stored with another root, such as tokens created before a transfer' do
+        setup_bot_users
+        bot_token2.update_column(:group_id, create(:group).id)
+
+        expect(access_tokens).to contain_exactly({ id: bot_token1.id, name: 'Bot Token 1' })
+      end
+
+      context 'when the container is nested more than one level below the root' do
+        let_it_be(:middle_group) { create(:group, parent: root_group) }
+        let_it_be(:deep_group) { create(:group, parent: middle_group) }
+
+        let(:container) { deep_group }
+
+        it 'filters by the root ancestor, not the parent' do
+          bot_user1.user_detail.update!(bot_namespace: deep_group)
+          bot_user2.user_detail.update!(bot_namespace: deep_group)
+          bot_token1.update_column(:group_id, root_group.id)
+          bot_token2.update_column(:group_id, middle_group.id)
+
+          expect(access_tokens).to contain_exactly({ id: bot_token1.id, name: 'Bot Token 1' })
+        end
+      end
     end
   end
 end

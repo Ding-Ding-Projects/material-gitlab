@@ -18,13 +18,13 @@ RSpec.describe DeprecatedApprovalsBeforeMerge, feature_category: :source_code_ma
   end
 
   context 'for unmerged merge request' do
-    subject { create(:merge_request, approvals_before_merge: 2) }
+    subject { create(:merge_request, :skip_diff_creation, approvals_before_merge: 2) }
 
     it_behaves_like 'with approvals before merge deprecated'
   end
 
   context 'for merged MR' do
-    subject(:merge_request) { create(:merge_request, :merged, approvals_before_merge: 2) }
+    subject(:merge_request) { create(:merge_request, :skip_diff_creation, :merged, approvals_before_merge: 2) }
 
     it 'does not change approval rules' do
       expect(merge_request).not_to receive(:update_any_approver_rule)

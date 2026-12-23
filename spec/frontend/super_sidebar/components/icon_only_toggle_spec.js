@@ -64,10 +64,14 @@ describe('IconOnlyToggle', () => {
       createComponent();
     });
 
-    it('emits toggle event when clicked', async () => {
-      await findNavItem().vm.$emit('click');
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        await findNavItem().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('toggle')).toHaveLength(1);
+      it('emits toggle event', () => {
+        expect(wrapper.emitted('toggle')).toHaveLength(1);
+      });
     });
   });
 });

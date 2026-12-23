@@ -12,6 +12,9 @@ module Members
     #   - destroy_bot: Whether this is a bot member destruction.
     #   - skip_saml_identity: Whether to skip SAML identity deletion.
     #   - ip_address: IP address of the request, used for audit events.
+    #   - audit_reason: Why the member is removed, used for audit events.
+    #   - skip_authorized_projects_refresh: Whether to skip the per-member authorized projects refresh.
+    #     The caller then refreshes the user's authorizations itself.
     def initialize(member, current_user: nil, **options)
       @member = member
       @current_user = current_user
@@ -21,6 +24,8 @@ module Members
       @destroy_bot = options[:destroy_bot]
       @skip_saml_identity = options[:skip_saml_identity]
       @ip_address = options[:ip_address]
+      @audit_reason = options[:audit_reason]
+      @skip_authorized_projects_refresh = options[:skip_authorized_projects_refresh]
     end
 
     def execute
@@ -53,7 +58,7 @@ module Members
     private
 
     attr_reader :member, :skip_authorization, :skip_subresources, :unassign_issuables,
-      :destroy_bot, :skip_saml_identity, :ip_address
+      :destroy_bot, :skip_saml_identity, :ip_address, :audit_reason, :skip_authorized_projects_refresh
 
     def publish_events_once
       return if recursive_call?
@@ -97,6 +102,7 @@ module Members
     end
 
     def destroy_member
+      member.skip_authorized_projects_refresh = skip_authorized_projects_refresh
       member.destroy
     end
 
@@ -160,7 +166,8 @@ module Members
     def destroy_project_members(members)
       members.each do |project_member|
         service = self.class.new(project_member, current_user: current_user,
-          skip_authorization: skip_authorization, ip_address: ip_address)
+          skip_authorization: skip_authorization, ip_address: ip_address,
+          skip_authorized_projects_refresh: skip_authorized_projects_refresh)
         service.mark_as_recursive_call
         service.execute
       end
@@ -169,7 +176,8 @@ module Members
     def destroy_group_members(members)
       members.each do |group_member|
         service = self.class.new(group_member, current_user: current_user,
-          skip_authorization: skip_authorization, skip_subresources: true, ip_address: ip_address)
+          skip_authorization: skip_authorization, skip_subresources: true, ip_address: ip_address,
+          skip_authorized_projects_refresh: skip_authorized_projects_refresh)
         service.mark_as_recursive_call
         service.execute
       end
@@ -183,19 +191,19 @@ module Members
     end
 
     def can_destroy_member?
-      can?(current_user, destroy_member_permission, member)
+      Ability.allowed?(current_user, destroy_member_permission, member)
     end
 
     def can_destroy_bot_member?
-      can?(current_user, destroy_bot_member_permission, member)
+      Ability.allowed?(current_user, destroy_bot_member_permission, member)
     end
 
     def can_destroy_member_access_request?
-      can?(current_user, :admin_member_access_request, member.source)
+      Ability.allowed?(current_user, :admin_member_access_request, member.source)
     end
 
     def can_withdraw_member_access_request?
-      can?(current_user, :withdraw_member_access_request, member)
+      Ability.allowed?(current_user, :withdraw_member_access_request, member)
     end
 
     def destroying_member_with_owner_access_level?
@@ -207,7 +215,7 @@ module Members
       when GroupMember
         destroy_group_member_permission
       when ProjectMember
-        :destroy_project_member
+        :delete_project_member
       else
         raise "Unknown member type: #{member}!"
       end
@@ -215,13 +223,13 @@ module Members
 
     # overridden in EE::Members::DestroyService
     def destroy_group_member_permission
-      :destroy_group_member
+      :delete_group_member
     end
 
     def destroy_bot_member_permission
       raise "Unsupported bot member type: #{member}" unless member.is_a?(ProjectMember)
 
-      :destroy_project_bot_member
+      :delete_project_bot_member
     end
 
     def enqueue_unassign_issuables
@@ -241,20 +249,18 @@ module Members
     end
 
     def publish_destroyed_event
-      root_namespace_id = member.source.root_ancestor.id
-      member_source_id = member.source_id
-      member_source_type = member.source_type
+      member_source = member.source
+      root_namespace_id = member_source.root_ancestor.id
       member_user_id = member.user_id
+      event_actor = current_user
 
       member.run_after_commit_or_now do
         Gitlab::EventStore.publish(
-          Members::DestroyedEvent.new(
-            data: {
-              root_namespace_id: root_namespace_id,
-              source_id: member_source_id,
-              source_type: member_source_type,
-              user_id: member_user_id
-            }
+          Members::DestroyedCloudEvent.build(
+            source: member_source,
+            current_user: event_actor,
+            user_id: member_user_id,
+            root_namespace_id: root_namespace_id
           )
         )
       end

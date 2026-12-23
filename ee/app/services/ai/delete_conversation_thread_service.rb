@@ -2,8 +2,6 @@
 
 module Ai
   class DeleteConversationThreadService
-    include ::Gitlab::Allowable
-
     def initialize(current_user:)
       @current_user = current_user
     end
@@ -21,7 +19,7 @@ module Ai
     private
 
     def can_delete?(thread)
-      can?(@current_user, :delete_conversation_thread, thread)
+      Ability.allowed?(@current_user, :delete_duo_conversation, thread)
     end
 
     def unauthorized_response

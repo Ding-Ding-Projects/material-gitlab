@@ -32,15 +32,24 @@ export default {
 
     return {
       mergeStatus: MERGE_ACTIVE_STATUS_PHRASES[Math.floor(Math.random() * statusCount)],
+      isMerged: false,
     };
   },
   mounted() {
     this.initiateMergePolling();
   },
+  beforeUnmount() {
+    this.isDestroyed = true;
+  },
   methods: {
     initiateMergePolling() {
       simplePoll(
         (continuePolling, stopPolling) => {
+          if (this.isDestroyed) {
+            stopPolling();
+            return;
+          }
+
           this.handleMergePolling(continuePolling, stopPolling);
         },
         { timeout: 0 },
@@ -52,21 +61,18 @@ export default {
         .then((res) => res.data)
         .then((data) => {
           if (data.state === STATUS_MERGED) {
-            // If state is merged we should update the widget and stop the polling
-            eventHub.$emit('MRWidgetUpdateRequested');
-            eventHub.$emit('FetchActionsContent');
-            MergeRequest.decreaseCounter();
-            stopPolling();
-
-            fetchUserCounts();
-
-            // If user checked remove source branch and we didn't remove the branch yet
-            // we should start another polling for source branch remove process
-            if (this.removeSourceBranch && data.source_branch_exists) {
-              this.initiateRemoveSourceBranchPolling();
+            if (!this.isMerged) {
+              this.isMerged = true;
+              eventHub.$emit('fetch-actions-content');
+              MergeRequest.decreaseCounter();
+              fetchUserCounts();
             }
+
+            // Retry until REST shows the merged view, which unmounts this component.
+            eventHub.$emit('mr-widget-check-status');
+            continuePolling();
           } else if (data.merge_error) {
-            eventHub.$emit('FailedToMerge', data.merge_error);
+            eventHub.$emit('failed-to-merge', data.merge_error);
             this.mr.transitionStateMachine({ transition: MERGE_FAILURE });
             stopPolling();
           } else {

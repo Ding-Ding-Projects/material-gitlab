@@ -6,7 +6,7 @@
     "accessKeyXid": {
       "description": "Access key id of the bucket",
       "type": "string",
-      "pattern": "^[a-zA-Z0-9_]+$",
+      "pattern": "\\A[a-zA-Z0-9_]+\\z",
       "minLength": 16,
       "maxLength": 128
     },
@@ -15,7 +15,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 63,
-      "pattern": "^[a-z0-9][a-z0-9\\-.]*$"
+      "pattern": "\\A[a-z0-9][a-z0-9\\-.]*\\z"
     },
     "awsRegion": {
       "description": "Aws region",
@@ -25,7 +25,9 @@
     }
   },
   "required": [
-    "accessKeyXid", "bucketName", "awsRegion"
+    "accessKeyXid",
+    "bucketName",
+    "awsRegion"
   ],
   "additionalProperties": false
 }

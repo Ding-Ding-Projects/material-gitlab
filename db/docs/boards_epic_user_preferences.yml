@@ -3,7 +3,7 @@ table_name: boards_epic_user_preferences
 classes:
 - Boards::EpicUserPreference
 feature_categories:
-- portfolio_management
+- planning_views
 description: The epic_ids used to create swimlanes on issue boards; stored per user,
   per board
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/40360

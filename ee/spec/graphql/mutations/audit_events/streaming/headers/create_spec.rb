@@ -19,37 +19,37 @@ RSpec.describe Mutations::AuditEvents::Streaming::Headers::Create, feature_categ
     }
   end
 
-  subject { mutation.resolve(**params) }
+  subject(:resolve_mutation) { mutation.resolve(**params) }
 
   describe '#resolve' do
-    context 'feature is unlicensed' do
+    context 'when feature is unlicensed' do
       before do
         stub_licensed_features(external_audit_events: false)
       end
 
       it 'is not authorized' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
-    context 'feature is licensed' do
+    context 'when feature is licensed' do
       before do
         stub_licensed_features(external_audit_events: true)
       end
 
-      context 'current_user is not group owner' do
+      context 'when current_user is not group owner' do
         it 'returns useful error messages' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
-      context 'current_user is group owner' do
+      context 'when current_user is group owner' do
         before do
           group.add_owner(current_user)
         end
 
         it 'creates a new header' do
-          expect { subject }.to change { destination.headers.count }.by 1
+          expect { resolve_mutation }.to change { destination.headers.count }.by 1
         end
       end
     end

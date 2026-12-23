@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Utilisez des règles push pour contrôler le contenu et le format des commits Git que votre dépôt accepte. Définissez des standards pour les messages de commit et bloquez les secrets ou les identifiants pour éviter qu'ils soient ajoutés accidentellement."
 title: API des règles push de groupe
 ---

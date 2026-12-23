@@ -1,13 +1,21 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlToast } from '@gitlab/ui';
+import {
+  GlButton,
+  GlCollapsibleListboxFooterButton,
+  GlIntersectionObserver,
+  GlSprintf,
+} from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
-import createMockApollo from 'helpers/mock_apollo_helper';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
+import createMockApollo, { createControlledMockApollo } from 'helpers/mock_apollo_helper';
 import ModelSelector from 'ee/ai/instance_model_selection/feature_settings/components/model_selector.vue';
 import GitlabManagedModelsDisclaimerModal from 'ee/ai/instance_model_selection/feature_settings/components/gitlab_managed_models_disclaimer_modal.vue';
 import ModelSelectDropdown from 'ee/ai/shared/feature_settings/model_select_dropdown.vue';
+import { createCreditsSaveErrorAlert } from 'ee/ai/shared/feature_settings/credits_save_error_alert';
+import UnavailableModelNotice from 'ee/ai/shared/feature_settings/unavailable_model_notice.vue';
 import updateAiFeatureSetting from 'ee/ai/instance_model_selection/feature_settings/graphql/mutations/update_ai_feature_setting.mutation.graphql';
 import getAiFeatureSettingsQuery from 'ee/ai/instance_model_selection/feature_settings/graphql/queries/get_ai_feature_settings.query.graphql';
 import getSelfHostedModelsQuery from 'ee/ai/instance_model_selection/self_hosted_models/graphql/queries/get_self_hosted_models.query.graphql';
@@ -23,12 +31,15 @@ import {
   mockAiFeatureSettings,
   mockGitlabManagedModels,
   mockDefaultGitlabModel,
+  mockModelsWithLoadBalancedDefault,
+  mockLoadBalancedDefaultModel,
+  mockDuoDeveloperFeatureSetting,
 } from './mock_data';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 jest.mock('~/alert');
+jest.mock('ee/ai/shared/feature_settings/credits_save_error_alert');
 
 const EXPECTED_SELF_HOSTED_MODELS_OPTIONS = [
   {
@@ -65,6 +76,7 @@ const EXPECTED_GITLAB_MANAGED_MODELS_OPTIONS = [
     provider: 'Anthropic',
     description: 'Fast, cost-effective responses',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   {
     text: 'Claude Sonnet 3.7',
@@ -72,6 +84,7 @@ const EXPECTED_GITLAB_MANAGED_MODELS_OPTIONS = [
     provider: 'Anthropic',
     description: 'Fast, cost-effective responses',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   {
     text: 'Claude Sonnet 4.6 - Anthropic',
@@ -79,6 +92,7 @@ const EXPECTED_GITLAB_MANAGED_MODELS_OPTIONS = [
     provider: 'Anthropic',
     description: 'Fast, cost-effective responses',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
 ];
 
@@ -94,12 +108,12 @@ const EXPECTED_SELF_HOSTED_MODELS_GROUPED_OPTIONS = {
 };
 
 const EXPECTED_GITLAB_MANAGED_MODELS_GROUPED_OPTIONS = {
-  text: 'GitLab managed models',
+  text: 'GitLab-managed models',
   options: EXPECTED_GITLAB_MANAGED_MODELS_OPTIONS,
 };
 
 const EXPECTED_GITLAB_MANAGED_MODELS_GROUPED_OPTIONS_WITH_DEFAULT_MODEL_OPTION = {
-  text: 'GitLab managed models',
+  text: 'GitLab-managed models',
   options: [
     ...EXPECTED_GITLAB_MANAGED_MODELS_OPTIONS,
     {
@@ -108,6 +122,7 @@ const EXPECTED_GITLAB_MANAGED_MODELS_GROUPED_OPTIONS_WITH_DEFAULT_MODEL_OPTION =
       provider: 'Anthropic',
       description: 'Fast, cost-effective responses',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
   ],
 };
@@ -121,6 +136,7 @@ describe('ModelSelector', () => {
     data: {
       aiFeatureSettingUpdate: {
         errors: [],
+        errorCodes: [],
       },
     },
   });
@@ -128,37 +144,34 @@ describe('ModelSelector', () => {
   const getFeatureSettingsSuccessHandler = jest.fn().mockResolvedValue({
     data: {
       aiFeatureSettings: {
-        errors: [],
+        nodes: [],
       },
     },
   });
 
   const getSelfHostedModelsSuccessHandler = jest.fn().mockResolvedValue({
     data: {
-      aiFeatureSettingUpdate: {
-        errors: [],
+      aiSelfHostedModels: {
+        nodes: [],
       },
     },
   });
   const mockShowModal = jest.fn();
 
-  const createComponent = ({
-    apolloHandlers = [
-      [updateAiFeatureSetting, updateFeatureSettingsSuccessHandler],
-      [getAiFeatureSettingsQuery, getFeatureSettingsSuccessHandler],
-      [getSelfHostedModelsQuery, getSelfHostedModelsSuccessHandler],
-    ],
-    props = {},
-    injectedProps = {},
-  } = {}) => {
-    const mockApollo = createMockApollo([...apolloHandlers]);
+  const defaultHandlers = [
+    [updateAiFeatureSetting, updateFeatureSettingsSuccessHandler],
+    [getAiFeatureSettingsQuery, getFeatureSettingsSuccessHandler],
+    [getSelfHostedModelsQuery, getSelfHostedModelsSuccessHandler],
+  ];
 
+  const mountComponent = (mockApollo, { props = {}, injectedProps = {}, stubs = {} } = {}) => {
     wrapper = extendedWrapper(
       shallowMount(ModelSelector, {
         apolloProvider: mockApollo,
         provide: {
-          canManageSelfHostedModels: false,
+          canCreateSelfHostedModels: false,
           canManageDapSelfHostedModels: false,
+          autoRoutingEnabled: false,
           ...injectedProps,
         },
         propsData: {
@@ -172,6 +185,7 @@ describe('ModelSelector', () => {
               showModal: mockShowModal,
             },
           }),
+          ...stubs,
         },
         mocks: {
           $toast: {
@@ -182,11 +196,31 @@ describe('ModelSelector', () => {
     );
   };
 
+  const createComponent = ({ apolloHandlers = defaultHandlers, ...options } = {}) => {
+    mountComponent(createMockApollo([...apolloHandlers]), options);
+  };
+
+  const createControlledComponent = ({ apolloHandlers = defaultHandlers, ...options } = {}) => {
+    const { apolloProvider, resolveMutation, resolveQuery } = createControlledMockApollo([
+      ...apolloHandlers,
+    ]);
+
+    mountComponent(apolloProvider, options);
+
+    return { resolveMutation, resolveQuery };
+  };
+
   const findModelSelector = () => wrapper.findComponent(ModelSelector);
   const findModelSelectDropdown = () => wrapper.findComponent(ModelSelectDropdown);
   const findAddModelButton = () => wrapper.findComponentByTestId('add-self-hosted-model-button');
   const findDisclaimerModal = () => wrapper.findComponent(GitlabManagedModelsDisclaimerModal);
-  const findSourceInfoIcon = () => wrapper.findComponentByTestId('model-source-info');
+
+  const findDefaultOptions = () =>
+    findModelSelectDropdown()
+      .props('items')
+      .flatMap(({ options }) => options)
+      .filter(({ value }) => value === GITLAB_DEFAULT_MODEL);
+  const findGitLabDefaultOption = () => findDefaultOptions()[0];
 
   it('renders the component', () => {
     createComponent();
@@ -203,24 +237,25 @@ describe('ModelSelector', () => {
   describe('canAddSelfHostedModel', () => {
     describe('for Classic settings', () => {
       it.each`
-        canManageDapSelfHostedModels | canManageSelfHostedModels | expected
+        canManageDapSelfHostedModels | canCreateSelfHostedModels | expected
         ${true}                      | ${true}                   | ${true}
         ${false}                     | ${true}                   | ${true}
         ${true}                      | ${false}                  | ${false}
         ${false}                     | ${false}                  | ${false}
       `(
         'returns expected canAddSelfHostedModel props',
-        ({ canManageSelfHostedModels, canManageDapSelfHostedModels, expected }) => {
+        ({ canCreateSelfHostedModels, canManageDapSelfHostedModels, expected }) => {
           createComponent({
             props: {
               aiFeatureSetting: { feature: 'code_suggestions', title: 'Code Suggestions' },
             },
-            injectedProps: { canManageDapSelfHostedModels, canManageSelfHostedModels },
+            injectedProps: { canManageDapSelfHostedModels, canCreateSelfHostedModels },
+            stubs: { GlCollapsibleListboxFooterButton },
           });
 
           if (expected) {
             expect(findAddModelButton().text()).toBe('Add self-hosted model');
-            expect(findAddModelButton().props('to')).toEqual({
+            expect(findAddModelButton().findComponent(GlButton).props('to')).toEqual({
               name: INSTANCE_MODEL_SELECTION_ROUTE_NAMES.NEW,
             });
           } else {
@@ -237,24 +272,25 @@ describe('ModelSelector', () => {
         ${'duo_agent_platform_agentic_chat'} | ${'Duo Agent Platform Agentic Chat'}
       `('for $feature: returns expected canAddSelfHostedModel props', ({ feature, title }) => {
         it.each`
-          canManageDapSelfHostedModels | canManageSelfHostedModels | expected
+          canManageDapSelfHostedModels | canCreateSelfHostedModels | expected
           ${true}                      | ${true}                   | ${true}
           ${true}                      | ${false}                  | ${true}
           ${false}                     | ${true}                   | ${false}
           ${false}                     | ${false}                  | ${false}
         `(
-          'with canManageDapSelfHostedModels=$canManageDapSelfHostedModels and canManageSelfHostedModels=$canManageSelfHostedModels',
-          ({ canManageSelfHostedModels, canManageDapSelfHostedModels, expected }) => {
+          'with canManageDapSelfHostedModels=$canManageDapSelfHostedModels and canCreateSelfHostedModels=$canCreateSelfHostedModels',
+          ({ canCreateSelfHostedModels, canManageDapSelfHostedModels, expected }) => {
             createComponent({
               props: {
                 aiFeatureSetting: { feature, title },
               },
-              injectedProps: { canManageDapSelfHostedModels, canManageSelfHostedModels },
+              injectedProps: { canManageDapSelfHostedModels, canCreateSelfHostedModels },
+              stubs: { GlCollapsibleListboxFooterButton },
             });
 
             if (expected) {
               expect(findAddModelButton().text()).toBe('Add self-hosted model');
-              expect(findAddModelButton().props('to')).toEqual({
+              expect(findAddModelButton().findComponent(GlButton).props('to')).toEqual({
                 name: INSTANCE_MODEL_SELECTION_ROUTE_NAMES.NEW,
               });
             } else {
@@ -339,6 +375,186 @@ describe('ModelSelector', () => {
         EXPECTED_GITLAB_MANAGED_MODELS_GROUPED_OPTIONS_WITH_DEFAULT_MODEL_OPTION,
       ]);
     });
+
+    describe('when `validGitlabModels` contains a load-balanced default model', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            aiFeatureSetting: {
+              ...mockAiFeatureSetting,
+              validModels: { nodes: [] },
+              validGitlabModels: { nodes: mockModelsWithLoadBalancedDefault },
+              defaultGitlabModel: mockLoadBalancedDefaultModel,
+            },
+          },
+        });
+      });
+
+      it('overwrites the matching GitLab default model instead of appending a separate entry', () => {
+        const modelOptions = findModelSelectDropdown().props('items');
+
+        expect(modelOptions).toStrictEqual([
+          {
+            text: 'GitLab-managed models',
+            options: [
+              {
+                text: 'Claude Sonnet 4.6 - Default',
+                value: GITLAB_DEFAULT_MODEL,
+                provider: 'Load-balanced',
+                description: 'Fast, cost-effective responses',
+                costIndicator: '$$$',
+                requiresPaidCredits: false,
+              },
+              ...EXPECTED_GITLAB_MANAGED_MODELS_OPTIONS,
+            ],
+          },
+        ]);
+      });
+
+      it('does not append a separate default model entry', () => {
+        const modelOptions = findModelSelectDropdown().props('items');
+
+        expect(modelOptions[0].options).toHaveLength(mockModelsWithLoadBalancedDefault.length);
+      });
+    });
+
+    describe('when `validGitlabModels` does not contain a load-balanced model', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            aiFeatureSetting: {
+              ...mockAiFeatureSetting,
+              validModels: { nodes: [] },
+              validGitlabModels: { nodes: mockGitlabManagedModels },
+              defaultGitlabModel: mockDefaultGitlabModel,
+            },
+          },
+        });
+      });
+
+      it('appends the default model as a separate entry', () => {
+        const modelOptions = findModelSelectDropdown().props('items');
+
+        expect(modelOptions).toStrictEqual([
+          EXPECTED_GITLAB_MANAGED_MODELS_GROUPED_OPTIONS_WITH_DEFAULT_MODEL_OPTION,
+        ]);
+        expect(modelOptions[0].options).toHaveLength(mockGitlabManagedModels.length + 1);
+      });
+    });
+
+    describe('when Duo Developer auto routing is enabled', () => {
+      describe('when the feature setting is Duo Developer', () => {
+        beforeEach(() => {
+          createComponent({
+            injectedProps: { autoRoutingEnabled: true },
+            props: { aiFeatureSetting: mockDuoDeveloperFeatureSetting },
+          });
+        });
+
+        it('renders the default option as "Auto"', () => {
+          expect(findGitLabDefaultOption()).toEqual({
+            text: 'Auto',
+            value: GITLAB_DEFAULT_MODEL,
+            description: 'GitLab dynamically routes each request to the most suitable model',
+          });
+        });
+
+        it('renders the "Auto" option first in the model selector', () => {
+          const firstOption = findModelSelectDropdown().props('items')[0].options[0];
+
+          expect(firstOption).toEqual({
+            text: 'Auto',
+            value: GITLAB_DEFAULT_MODEL,
+            description: 'GitLab dynamically routes each request to the most suitable model',
+          });
+        });
+
+        it('renders only one default option', () => {
+          expect(findDefaultOptions()).toHaveLength(1);
+        });
+      });
+
+      it('does not render "Auto" as the default option for non-Duo Developer feature settings', () => {
+        createComponent({
+          injectedProps: { autoRoutingEnabled: true },
+          props: {
+            aiFeatureSetting: {
+              ...mockAiFeatureSetting,
+              validModels: { nodes: [] },
+              validGitlabModels: { nodes: mockGitlabManagedModels },
+              defaultGitlabModel: mockDefaultGitlabModel,
+            },
+          },
+        });
+
+        expect(findModelSelectDropdown().props('items')).toStrictEqual([
+          EXPECTED_GITLAB_MANAGED_MODELS_GROUPED_OPTIONS_WITH_DEFAULT_MODEL_OPTION,
+        ]);
+      });
+    });
+
+    describe('when Duo Developer auto routing is disabled', () => {
+      it('does not render "Auto" as the default option for Duo Developer', () => {
+        createComponent({
+          injectedProps: { autoRoutingEnabled: false },
+          props: { aiFeatureSetting: mockDuoDeveloperFeatureSetting },
+        });
+
+        expect(findGitLabDefaultOption()).toMatchObject({
+          text: 'Claude Sonnet 4.0 - Default',
+          value: GITLAB_DEFAULT_MODEL,
+        });
+      });
+
+      it('renders only one default option', () => {
+        createComponent({
+          injectedProps: { autoRoutingEnabled: false },
+          props: { aiFeatureSetting: mockDuoDeveloperFeatureSetting },
+        });
+
+        expect(findDefaultOptions()).toHaveLength(1);
+      });
+    });
+  });
+
+  describe('when the selected GitLab managed model is no longer valid for the feature', () => {
+    it('shows the GitLab default model', () => {
+      createComponent({
+        props: {
+          aiFeatureSetting: {
+            ...mockAiFeatureSetting,
+            provider: PROVIDERS.VENDORED,
+            gitlabModel: { ref: 'removed_model', name: 'Removed model' },
+            defaultGitlabModel: mockDefaultGitlabModel,
+            validGitlabModels: { nodes: mockGitlabManagedModels },
+          },
+        },
+      });
+
+      expect(findModelSelectDropdown().props('selectedOption').text).toBe(
+        'Claude Sonnet 4.0 - Default',
+      );
+    });
+  });
+
+  describe('unavailable model notice', () => {
+    const findNotice = () => wrapper.findComponent(UnavailableModelNotice);
+
+    describe('when an unavailable model name is passed', () => {
+      it('renders the notice with the model name', () => {
+        createComponent({ props: { unavailableModelName: 'Removed model' } });
+
+        expect(findNotice().props('modelName')).toBe('Removed model');
+      });
+    });
+
+    describe('when no unavailable model name is passed', () => {
+      it('does not render the notice', () => {
+        createComponent();
+
+        expect(findNotice().exists()).toBe(false);
+      });
+    });
   });
 
   describe('when an update is saving', () => {
@@ -393,7 +609,7 @@ describe('ModelSelector', () => {
           });
         });
 
-        it('does not call show disclaimer modal when selected', () => {
+        it('does not call show disclaimer modal on selection', () => {
           expect(mockShowModal).not.toHaveBeenCalled();
         });
       },
@@ -420,7 +636,7 @@ describe('ModelSelector', () => {
           modelSelectDropdown.vm.$emit('select', selectedOption);
         });
 
-        it('calls show disclaimer modal when selected', () => {
+        it('calls show disclaimer modal on selection', () => {
           expect(mockShowModal).toHaveBeenCalledTimes(1);
           expect(mockShowModal).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -430,7 +646,7 @@ describe('ModelSelector', () => {
           );
         });
 
-        it('calls update operations when Gitlab managed model modal is acknowledged', async () => {
+        it('calls update operations after the Gitlab managed model modal is acknowledged', async () => {
           findDisclaimerModal().vm.$emit('confirm', selectedOption);
           await waitForPromises();
 
@@ -442,50 +658,57 @@ describe('ModelSelector', () => {
               offeredModelRef,
             },
           });
-          expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(
-            'Successfully updated Code Suggestions / Code Generation',
-          );
+          expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Updated model for Code Generation');
         });
       },
     );
 
     describe('when initial state is unassigned', () => {
-      it('sets default GitLab model as the default when it is available', () => {
-        createComponent({
-          props: {
-            aiFeatureSetting: {
-              ...mockAiFeatureSetting,
-              provider: PROVIDERS.UNASSIGNED,
-              defaultGitlabModel: mockDefaultGitlabModel,
-              gitlabModel: mockDefaultGitlabModel,
+      describe('when the default GitLab model is available', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              aiFeatureSetting: {
+                ...mockAiFeatureSetting,
+                provider: PROVIDERS.UNASSIGNED,
+                defaultGitlabModel: mockDefaultGitlabModel,
+                gitlabModel: mockDefaultGitlabModel,
+              },
             },
-          },
+          });
         });
 
-        const modelSelectDropdown = findModelSelectDropdown();
-        expect(modelSelectDropdown.props('selectedOption')).toStrictEqual({
-          text: 'Claude Sonnet 4.0 - Default',
-          value: GITLAB_DEFAULT_MODEL,
-          provider: 'Anthropic',
-          description: 'Fast, cost-effective responses',
-          costIndicator: '$$$',
+        it('sets default GitLab model as the default', () => {
+          const modelSelectDropdown = findModelSelectDropdown();
+          expect(modelSelectDropdown.props('selectedOption')).toStrictEqual({
+            text: 'Claude Sonnet 4.0 - Default',
+            value: GITLAB_DEFAULT_MODEL,
+            provider: 'Anthropic',
+            description: 'Fast, cost-effective responses',
+            costIndicator: '$$$',
+            requiresPaidCredits: false,
+          });
         });
       });
 
-      it('does not set default GitLab model as the default when it is not available', () => {
-        createComponent({
-          props: {
-            aiFeatureSetting: {
-              ...mockAiFeatureSetting,
-              provider: PROVIDERS.UNASSIGNED,
-              defaultGitlabModel: null,
-              gitlabModel: null,
+      describe('when the default GitLab model is not available', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              aiFeatureSetting: {
+                ...mockAiFeatureSetting,
+                provider: PROVIDERS.UNASSIGNED,
+                defaultGitlabModel: null,
+                gitlabModel: null,
+              },
             },
-          },
+          });
         });
 
-        const modelSelectDropdown = findModelSelectDropdown();
-        expect(modelSelectDropdown.props('selectedOption')).toEqual(null);
+        it('does not set default GitLab model as the default', () => {
+          const modelSelectDropdown = findModelSelectDropdown();
+          expect(modelSelectDropdown.props('selectedOption')).toEqual(null);
+        });
       });
     });
 
@@ -494,9 +717,7 @@ describe('ModelSelector', () => {
 
       await waitForPromises();
 
-      expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(
-        'Successfully updated Code Suggestions / Code Generation',
-      );
+      expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Updated model for Code Generation');
     });
 
     it('does not HTML-escape special characters in the toast message', async () => {
@@ -514,9 +735,7 @@ describe('ModelSelector', () => {
 
       await waitForPromises();
 
-      expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(
-        'Successfully updated GitLab Duo Agent Platform / Agents & flows',
-      );
+      expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Updated model for Agents & flows');
     });
 
     it('refreshes self-hosted models and feature settings data', async () => {
@@ -526,6 +745,30 @@ describe('ModelSelector', () => {
 
       expect(getSelfHostedModelsSuccessHandler).toHaveBeenCalled();
       expect(getFeatureSettingsSuccessHandler).toHaveBeenCalled();
+    });
+
+    describe('when the mutation has resolved but the refetched queries have not', () => {
+      let resolveMutation;
+      let resolveQuery;
+
+      beforeEach(async () => {
+        ({ resolveMutation, resolveQuery } = createControlledComponent());
+
+        findModelSelectDropdown().vm.$emit('select', 'gid://gitlab/Ai::SelfHostedModel/1');
+
+        await resolveMutation(updateAiFeatureSetting);
+      });
+
+      it('keeps the saving state until the refetched queries resolve', async () => {
+        expect(wrapper.emitted('update:is-saving')).toEqual([[true]]);
+        expect(findModelSelectDropdown().props('isLoading')).toBe(true);
+
+        await resolveQuery(getSelfHostedModelsQuery);
+        await resolveQuery(getAiFeatureSettingsQuery);
+
+        expect(wrapper.emitted('update:is-saving')).toEqual([[true], [false]]);
+        expect(findModelSelectDropdown().props('isLoading')).toBe(false);
+      });
     });
 
     describe('when the feature state is changed', () => {
@@ -597,98 +840,8 @@ describe('ModelSelector', () => {
           provider: selectedModel.modelProvider,
           description: selectedModel.modelDescription,
           costIndicator: selectedModel.costIndicator,
+          requiresPaidCredits: false,
         });
-      });
-    });
-  });
-
-  describe('source indicator', () => {
-    const selfHostedTooltip =
-      'This feature is using a self-hosted model, deployed on your own infrastructure.';
-    const gitlabManagedTooltip =
-      'This feature is using a GitLab managed model, external to your infrastructure.';
-
-    describe('when the instance has both self-hosted and GitLab managed models', () => {
-      const selfHostedFeature = {
-        provider: PROVIDERS.SELF_HOSTED,
-        selfHostedModel: { id: mockSelfHostedModels[0].id },
-      };
-      const gitlabManagedFeature = {
-        provider: PROVIDERS.VENDORED,
-        validGitlabModels: { nodes: mockGitlabManagedModels },
-        gitlabModel: { ref: mockGitlabManagedModels[0].ref },
-      };
-      const defaultGitlabFeature = {
-        provider: PROVIDERS.UNASSIGNED,
-        defaultGitlabModel: mockDefaultGitlabModel,
-        gitlabModel: null,
-      };
-
-      it.each`
-        scenario                      | featureOverrides        | subtext                   | tooltip
-        ${'a self-hosted model'}      | ${selfHostedFeature}    | ${'Self-hosted model'}    | ${selfHostedTooltip}
-        ${'a GitLab managed model'}   | ${gitlabManagedFeature} | ${'GitLab managed model'} | ${gitlabManagedTooltip}
-        ${'the default GitLab model'} | ${defaultGitlabFeature} | ${'GitLab managed model'} | ${gitlabManagedTooltip}
-      `(
-        'renders the subtext and info icon when $scenario is selected',
-        ({ featureOverrides, subtext, tooltip }) => {
-          createComponent({
-            props: {
-              hasMixedSources: true,
-              aiFeatureSetting: { ...mockAiFeatureSetting, ...featureOverrides },
-            },
-          });
-
-          expect(findModelSelectDropdown().props('selectedOption')).toMatchObject({ subtext });
-          expect(findSourceInfoIcon().attributes('arialabel')).toBe(tooltip);
-          expect(findSourceInfoIcon().props()).toMatchObject({
-            name: 'information-o',
-            variant: 'info',
-          });
-        },
-      );
-
-      it('hides the indicator when the feature is disabled', () => {
-        createComponent({
-          props: {
-            hasMixedSources: true,
-            aiFeatureSetting: {
-              ...mockAiFeatureSetting,
-              provider: PROVIDERS.DISABLED,
-              selfHostedModel: null,
-              gitlabModel: null,
-              defaultGitlabModel: null,
-            },
-          },
-        });
-
-        expect(findModelSelectDropdown().props('selectedOption')).not.toHaveProperty('subtext');
-        expect(findSourceInfoIcon().exists()).toBe(false);
-      });
-
-      it('hides the indicator when no model is selected', () => {
-        createComponent({ props: { hasMixedSources: true } });
-
-        expect(findSourceInfoIcon().exists()).toBe(false);
-      });
-    });
-
-    describe('when the instance does not have a mix of model sources', () => {
-      it('hides the indicator even when a model is selected', () => {
-        createComponent({
-          props: {
-            hasMixedSources: false,
-            aiFeatureSetting: {
-              ...mockAiFeatureSetting,
-              provider: PROVIDERS.VENDORED,
-              validGitlabModels: { nodes: mockGitlabManagedModels },
-              gitlabModel: { ref: mockGitlabManagedModels[0].ref },
-            },
-          },
-        });
-
-        expect(findModelSelectDropdown().props('selectedOption')).not.toHaveProperty('subtext');
-        expect(findSourceInfoIcon().exists()).toBe(false);
       });
     });
   });
@@ -699,6 +852,7 @@ describe('ModelSelector', () => {
       data: {
         aiFeatureSettingUpdate: {
           errors: ['Codegemma is incompatible with the Duo Chat feature'],
+          errorCodes: [],
         },
       },
     });
@@ -727,6 +881,240 @@ describe('ModelSelector', () => {
           message: 'Codegemma is incompatible with the Duo Chat feature',
         }),
       );
+    });
+  });
+
+  describe('when saving a credit-gated model fails', () => {
+    const creditsErrorMessage =
+      "Offered model ref Selected model 'claude_sonnet_4_20250514' requires purchased GitLab Credits";
+    const purchaseCreditsPath = 'https://customers.example.com/purchase_credits';
+
+    const mockUpdateError = (errorCodes) =>
+      jest.fn().mockResolvedValue({
+        data: {
+          aiFeatureSettingUpdate: {
+            errors: [creditsErrorMessage],
+            errorCodes,
+          },
+        },
+      });
+
+    const createWithUpdateError = async (errorCodes) => {
+      createComponent({
+        props: {
+          aiFeatureSetting: {
+            ...mockAiFeatureSetting,
+            validGitlabModels: { nodes: mockGitlabManagedModels },
+          },
+        },
+        injectedProps: { purchaseCreditsPath },
+        apolloHandlers: [
+          [updateAiFeatureSetting, mockUpdateError(errorCodes)],
+          [getAiFeatureSettingsQuery, getFeatureSettingsSuccessHandler],
+          [getSelfHostedModelsQuery, getSelfHostedModelsSuccessHandler],
+        ],
+      });
+
+      findDisclaimerModal().vm.$emit('confirm', 'claude_sonnet_4_20250514');
+
+      await waitForPromises();
+    };
+
+    describe('when the error has the credits error code', () => {
+      beforeEach(async () => {
+        await createWithUpdateError(['MODEL_REQUIRES_CREDITS']);
+      });
+
+      it('shows the credits save error alert for the attempted model', () => {
+        expect(createCreditsSaveErrorAlert).toHaveBeenCalledWith({
+          modelRef: 'claude_sonnet_4_20250514',
+          modelName: 'Claude Sonnet 4.0',
+          feature: 'code_generations',
+          purchaseCreditsPath,
+          trackEvent: expect.any(Function),
+        });
+      });
+
+      it('does not create the generic error alert', () => {
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+    });
+
+    describe.each`
+      scenario                                      | errorCodes
+      ${'the error has no error codes'}             | ${[]}
+      ${'the backend does not support error codes'} | ${null}
+    `('when $scenario', ({ errorCodes }) => {
+      beforeEach(async () => {
+        await createWithUpdateError(errorCodes);
+      });
+
+      it('creates the generic error alert with the backend message', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({ message: creditsErrorMessage, captureError: true }),
+        );
+        expect(createCreditsSaveErrorAlert).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('credit-gated model', () => {
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+    const purchaseCreditsPath = 'https://customers.example.com/purchase_credits';
+    const findCreditValidation = () => wrapper.findByTestId('requires-paid-credits-validation');
+    const showCreditValidation = () =>
+      wrapper.findComponent(GlIntersectionObserver).vm.$emit('appear');
+    const findPurchaseCreditsLink = () => wrapper.findComponentByTestId('purchase-credits-link');
+
+    const settingWithSelectedModel = (requiresPaidCredits) => {
+      const model = { ...mockGitlabManagedModels[0], requiresPaidCredits };
+
+      return {
+        ...mockAiFeatureSetting,
+        provider: PROVIDERS.VENDORED,
+        selfHostedModel: null,
+        gitlabModel: model,
+        validGitlabModels: { nodes: [model] },
+      };
+    };
+
+    describe('when the selected model does not require credits', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { aiFeatureSetting: settingWithSelectedModel(false) },
+          injectedProps: { purchaseCreditsPath },
+        });
+      });
+
+      it('stays hidden', () => {
+        expect(findCreditValidation().exists()).toBe(false);
+      });
+
+      it('does not track a view', () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        expect(trackEventSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the selected model requires credits', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { aiFeatureSetting: settingWithSelectedModel(true) },
+          injectedProps: { purchaseCreditsPath },
+        });
+      });
+
+      it('warns that the model needs credits', () => {
+        expect(findCreditValidation().exists()).toBe(true);
+        expect(findCreditValidation().findComponent(GlSprintf).attributes('message')).toContain(
+          'Requires paid credits for use',
+        );
+      });
+
+      it('does not track a view before the message is visible', () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        expect(trackEventSpy).not.toHaveBeenCalled();
+      });
+
+      describe('when the message becomes visible', () => {
+        beforeEach(() => {
+          showCreditValidation();
+        });
+
+        it('tracks one view with the gated model', () => {
+          const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+          expect(trackEventSpy).toHaveBeenCalledTimes(1);
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'view_gated_model_default_setting_validation',
+            {
+              label: 'claude_sonnet_4_20250514',
+              property: 'default_model_setting',
+              feature: 'code_generations',
+            },
+            undefined,
+          );
+        });
+
+        it('does not track another view on a repeated appearance', () => {
+          const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+          showCreditValidation();
+
+          expect(trackEventSpy).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe('with the message rendered', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { aiFeatureSetting: settingWithSelectedModel(true) },
+            injectedProps: { purchaseCreditsPath },
+            stubs: { GlSprintf },
+          });
+        });
+
+        it('tags the purchase link with its ref_source', () => {
+          expect(findPurchaseCreditsLink().attributes('href')).toBe(
+            `${purchaseCreditsPath}?ref_source=gated_model_default_setting`,
+          );
+        });
+
+        it('tracks a click on the purchase link', () => {
+          const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+          findPurchaseCreditsLink().vm.$emit('click');
+
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'click_gated_model_default_setting_purchase_credits',
+            {
+              label: 'claude_sonnet_4_20250514',
+              property: 'default_model_setting',
+              feature: 'code_generations',
+            },
+            undefined,
+          );
+        });
+      });
+    });
+
+    describe('when the default model requires credits', () => {
+      beforeEach(() => {
+        const defaultModel = { ...mockGitlabManagedModels[1], requiresPaidCredits: true };
+
+        createComponent({
+          props: {
+            aiFeatureSetting: {
+              ...mockAiFeatureSetting,
+              provider: PROVIDERS.VENDORED,
+              selfHostedModel: null,
+              gitlabModel: null,
+              defaultGitlabModel: defaultModel,
+              validGitlabModels: { nodes: [defaultModel] },
+            },
+          },
+          injectedProps: { purchaseCreditsPath },
+        });
+      });
+
+      it('tracks a view with the default model', () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        showCreditValidation();
+
+        expect(findCreditValidation().exists()).toBe(true);
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'view_gated_model_default_setting_validation',
+          {
+            label: 'claude_sonnet_3_7_20250219_vertex',
+            property: 'default_model_setting',
+            feature: 'code_generations',
+          },
+          undefined,
+        );
+      });
     });
   });
 });

@@ -37,6 +37,7 @@ RSpec.describe API::GroupBoards, :with_license, feature_category: :planning_view
   let_it_be_with_reload(:board) { create(:board, group: board_parent, lists: [dev_list, test_list]) }
 
   it_behaves_like 'group and project boards', "/groups/:id/boards", false
+  it_behaves_like 'group and project boards granular token permissions', "/groups/:id/boards"
 
   describe 'POST /groups/:id/boards/lists' do
     let(:url) { "/groups/#{board_parent.id}/boards/#{board.id}/lists" }

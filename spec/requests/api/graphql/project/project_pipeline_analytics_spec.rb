@@ -66,6 +66,133 @@ RSpec.describe 'Query.project.pipelineAnalytics', :aggregate_failures, :click_ho
     it_behaves_like 'pipeline analytics graphql query', :project
   end
 
+  describe 'nameSearch argument' do
+    let_it_be(:named_pipelines) do
+      current_time = Time.utc(2024, 5, 11)
+
+      [[:success, 1.day], [:failed, 5.days], [:canceled, 4.days]].map do |status, age|
+        started_at = age.before(current_time)
+
+        create(:ci_pipeline, status, project: project, created_at: started_at, started_at: started_at,
+          finished_at: 30.minutes.after(started_at), duration: 30.minutes)
+      end
+    end
+
+    let(:simulated_current_time) { Time.utc(2024, 5, 11) }
+    let(:name_search) { 'tier-1' }
+    let(:fields) do
+      <<~QUERY
+        aggregate { #{period_fields} }
+        timeSeries(period: DAY) { all: count }
+        weekPipelinesTotals
+      QUERY
+    end
+
+    let(:query) do
+      graphql_query_for(
+        :project, { full_path: project.full_path },
+        query_graphql_field(:pipeline_analytics, { name_search: name_search }, fields)
+      )
+    end
+
+    let(:analytics) { graphql_data_at(:project, :pipelineAnalytics) }
+
+    before do
+      insert_ci_pipelines_to_click_house(named_pipelines)
+      insert_ci_pipeline_metadata_to_siphon([
+        { pipeline: named_pipelines[0], name: 'tier-1' },
+        { pipeline: named_pipelines[1], name: 'tier-1-nightly' },
+        { pipeline: named_pipelines[2], name: 'tier-2' }
+      ])
+    end
+
+    it 'filters aggregate and timeSeries by pipeline name' do
+      perform_request
+
+      expect_graphql_errors_to_be_empty
+      expect(analytics['aggregate']).to eq(
+        'label' => nil, 'all' => '2', 'success' => '1', 'failed' => '1', 'other' => '0'
+      )
+      expect(analytics['timeSeries'].sum { |entry| entry['all'].to_i }).to eq(2)
+    end
+
+    it 'does not filter the legacy fields' do
+      perform_request
+
+      expect(analytics['weekPipelinesTotals'].sum).to eq(3)
+    end
+
+    context 'when only legacy fields are selected' do
+      let(:fields) { 'weekPipelinesTotals' }
+
+      it 'returns them unfiltered' do
+        perform_request
+
+        expect_graphql_errors_to_be_empty
+        expect(analytics['weekPipelinesTotals'].sum).to eq(3)
+      end
+    end
+
+    context 'when nameSearch is blank' do
+      let(:name_search) { ' ' }
+
+      it 'does not filter' do
+        perform_request
+
+        expect_graphql_errors_to_be_empty
+        expect(analytics['aggregate']['all']).to eq('3')
+      end
+    end
+
+    context 'when nameSearch is at the pipeline name length limit' do
+      let(:name_search) { 'n' * ::Ci::PipelineMetadata::NAME_MAX_LENGTH }
+
+      it 'accepts the term' do
+        perform_request
+
+        expect_graphql_errors_to_be_empty
+        expect(analytics['aggregate']['all']).to eq('0')
+      end
+    end
+
+    context 'when nameSearch is longer than the pipeline name length limit' do
+      let(:name_search) { 'n' * (::Ci::PipelineMetadata::NAME_MAX_LENGTH + 1) }
+
+      it 'returns a validation error without querying ClickHouse' do
+        expect(::Ci::CollectAggregatePipelineAnalyticsService).not_to receive(:new)
+
+        perform_request
+
+        expect_graphql_errors_to_include(/nameSearch is too long \(maximum is 255\)/)
+        expect(analytics).to be_nil
+      end
+    end
+
+    context 'when pipeline_analytics_siphon is disabled' do
+      before do
+        stub_feature_flags(pipeline_analytics_siphon: false)
+      end
+
+      it 'returns an argument error' do
+        perform_request
+
+        expect_graphql_errors_to_include(/`nameSearch` requires the `pipeline_analytics_siphon` feature flag/)
+        expect(analytics).to be_nil
+      end
+
+      context 'when only legacy fields are selected' do
+        let(:fields) { 'weekPipelinesTotals' }
+
+        it 'still returns the argument error' do
+          perform_request
+
+          expect_graphql_errors_to_include(/`nameSearch` requires the `pipeline_analytics_siphon` feature flag/)
+          expect(analytics).to be_nil
+        end
+      end
+    end
+  end
+
   describe 'legacy statistics' do
     let_it_be(:pipelines) do
       pipelines_data.map { |data| create_pipeline(**data) }

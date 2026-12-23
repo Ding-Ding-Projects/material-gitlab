@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker, feature_category: :seat_cost_management do
   describe '#perform' do
+    subject(:worker) { described_class.new }
+
     let_it_be(:namespace) { create(:group) }
     let_it_be(:add_on) { create(:gitlab_subscription_add_on) }
     let_it_be(:add_on_purchase) do
@@ -27,7 +29,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
     shared_examples 'does not remove seat assignment' do
       specify do
         expect do
-          subject.perform(root_namespace_id)
+          worker.perform(root_namespace_id)
         end.not_to change { GitlabSubscriptions::UserAddOnAssignment.count }
       end
     end
@@ -36,7 +38,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
       specify do
         freeze_time do
           expect do
-            subject.perform(root_namespace_id)
+            worker.perform(root_namespace_id)
           end.to change { add_on_purchase.reload.last_assigned_users_refreshed_at }.from(nil).to(Time.current)
         end
       end
@@ -54,7 +56,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
 
         it 'removes the all ineligible user assignments' do
           expect do
-            subject
+            perform_idempotent_work
           end.to change { GitlabSubscriptions::UserAddOnAssignment.where(add_on_purchase: add_on_purchase).count }
             .by(-2)
 
@@ -69,7 +71,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
 
           it 'removes only the ineligible user assignment' do
             expect do
-              subject
+              perform_idempotent_work
             end.to change { GitlabSubscriptions::UserAddOnAssignment.count }.by(-1)
 
             expect(add_on_purchase.assigned_users.by_user(user_1).count).to eq(1)
@@ -97,7 +99,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
 
           it 'removes ineligible users and reconciles any seat overage' do
             expect do
-              subject
+              perform_idempotent_work
             end.to change { GitlabSubscriptions::UserAddOnAssignment.count }.by(-2)
 
             expect(add_on_purchase.assigned_users.map(&:user)).to eq([user_1])
@@ -125,7 +127,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
         namespace_id: namespace.id
       ).ordered
 
-      subject.perform(root_namespace_id)
+      worker.perform(root_namespace_id)
     end
 
     context 'when root_namespace_id is nil' do
@@ -143,7 +145,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
 
         it 'refreshes users seat assignments' do
           expect do
-            subject.perform(root_namespace_id)
+            worker.perform(root_namespace_id)
           end.to change { add_on_purchase.reload.assigned_users.count }.from(2).to(1)
 
           expect(add_on_purchase.assigned_users.map(&:user)).to eq([user_1])
@@ -180,7 +182,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
       it 'does not log any info about assignments refreshed' do
         expect(Gitlab::AppLogger).not_to receive(:info)
 
-        subject.perform(root_namespace_id)
+        worker.perform(root_namespace_id)
       end
     end
 
@@ -194,7 +196,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
         it 'obtains a new exclusive lease' do
           expect_to_obtain_exclusive_lease(lock_key, timeout: timeout)
 
-          subject.perform(root_namespace_id)
+          worker.perform(root_namespace_id)
         end
       end
 
@@ -204,7 +206,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
         end
 
         it 'raises an error' do
-          expect { subject.perform(root_namespace_id) }
+          expect { worker.perform(root_namespace_id) }
             .to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
         end
       end

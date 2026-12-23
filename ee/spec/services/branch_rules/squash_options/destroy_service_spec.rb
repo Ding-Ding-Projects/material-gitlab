@@ -84,8 +84,10 @@ RSpec.describe ::BranchRules::SquashOptions::DestroyService, feature_category: :
 
       it 'returns a not supported error', :aggregate_failures do
         expect(execute).to be_error
-        expect(execute.message).to eq('All protected branch rules cannot configure squash options')
-        expect(execute.payload[:errors]).to contain_exactly('All protected branches not allowed')
+        expect(execute.message).to eq(s_('BranchRules|Cannot configure squash options with this rule type.'))
+        expect(execute.payload[:errors]).to contain_exactly(
+          s_('BranchRules|Cannot configure squash options with this rule type.')
+        )
         expect(execute.reason).to eq(:unprocessable_entity)
       end
     end

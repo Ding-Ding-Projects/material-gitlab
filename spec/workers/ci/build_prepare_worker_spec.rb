@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::BuildPrepareWorker, feature_category: :continuous_integration do
-  subject { described_class.new.perform(build_id) }
+  subject(:perform_worker) { described_class.new.perform(build_id) }
 
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :sticky
 
@@ -16,7 +16,7 @@ RSpec.describe Ci::BuildPrepareWorker, feature_category: :continuous_integration
       expect(Ci::PrepareBuildService).to receive(:new).with(build).and_return(service)
       expect(service).to receive(:execute).once
 
-      subject
+      perform_worker
     end
   end
 
@@ -26,7 +26,7 @@ RSpec.describe Ci::BuildPrepareWorker, feature_category: :continuous_integration
     it 'does not attempt to prepare the build' do
       expect(Ci::PrepareBuildService).not_to receive(:new)
 
-      subject
+      perform_worker
     end
   end
 end

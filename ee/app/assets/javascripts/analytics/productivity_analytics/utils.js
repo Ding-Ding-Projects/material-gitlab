@@ -3,6 +3,8 @@ import { dateFormats } from '~/analytics/shared/constants';
 import dateFormat from '~/lib/dateformat';
 import { getDayDifference, getDateInPast } from '~/lib/utils/datetime_utility';
 import { median } from '~/lib/utils/number_utils';
+import { groupLabelsPath, groupMilestonesPath } from '~/lib/utils/path_helpers/group';
+import { projectLabelsPath, projectMilestonesPath } from '~/lib/utils/path_helpers/project';
 
 /**
  * Gets the labels endpoint for a given group or project
@@ -12,10 +14,10 @@ import { median } from '~/lib/utils/number_utils';
  */
 export const getLabelsEndpoint = (namespacePath, projectPathWithNamespace) => {
   if (projectPathWithNamespace) {
-    return `/${projectPathWithNamespace}/-/labels`;
+    return projectLabelsPath(projectPathWithNamespace);
   }
 
-  return `/groups/${namespacePath}/-/labels`;
+  return groupLabelsPath(namespacePath);
 };
 
 /**
@@ -26,10 +28,10 @@ export const getLabelsEndpoint = (namespacePath, projectPathWithNamespace) => {
  */
 export const getMilestonesEndpoint = (namespacePath, projectPathWithNamespace) => {
   if (projectPathWithNamespace) {
-    return `/${projectPathWithNamespace}/-/milestones`;
+    return projectMilestonesPath(projectPathWithNamespace);
   }
 
-  return `/groups/${namespacePath}/-/milestones`;
+  return groupMilestonesPath(namespacePath);
 };
 
 /**

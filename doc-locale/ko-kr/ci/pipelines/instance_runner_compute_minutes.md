@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "인스턴스 러너의 컴퓨팅 분, 구매, 사용 추적, 할당량 관리(GitLab.com 및 GitLab Self-Managed)."
 title: 인스턴스 러너의 컴퓨팅 사용량
 ---

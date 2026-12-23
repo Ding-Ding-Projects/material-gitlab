@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Changelog::Generator do
+RSpec.describe Gitlab::Changelog::Generator, feature_category: :source_code_management do
   describe '#add' do
     let(:project) { build_stubbed(:project) }
     let(:author) { build_stubbed(:user) }

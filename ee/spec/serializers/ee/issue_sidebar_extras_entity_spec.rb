@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IssueSidebarExtrasEntity do
+RSpec.describe IssueSidebarExtrasEntity, feature_category: :portfolio_management do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:user) { create(:user) }
@@ -10,9 +10,9 @@ RSpec.describe IssueSidebarExtrasEntity do
 
   let(:request) { double('request', current_user: user) }
 
-  subject { described_class.new(issue, request: request).as_json }
+  subject(:json) { described_class.new(issue, request: request).as_json }
 
-  context 'exposing epic' do
+  context 'when exposing epic' do
     before do
       stub_licensed_features(epics: true)
     end
@@ -24,13 +24,13 @@ RSpec.describe IssueSidebarExtrasEntity do
       it 'returns nil for a user who is a project member' do
         project.add_developer(user)
 
-        expect(subject[:epic]).to be_nil
+        expect(json[:epic]).to be_nil
       end
 
       it 'exposes the epic for a user who is a group member' do
         group.add_developer(user)
 
-        expect(subject[:epic].keys).to match_array([:id, :iid, :title, :url, :group_id, :epic_issue_id])
+        expect(json[:epic].keys).to match_array([:id, :iid, :title, :url, :group_id, :epic_issue_id])
       end
     end
 
@@ -41,13 +41,13 @@ RSpec.describe IssueSidebarExtrasEntity do
       it 'exposes the epic for a project member' do
         project.add_developer(user)
 
-        expect(subject[:epic].keys).to match_array([:id, :iid, :title, :url, :group_id, :epic_issue_id])
+        expect(json[:epic].keys).to match_array([:id, :iid, :title, :url, :group_id, :epic_issue_id])
       end
 
       it 'exposes the epic for a user who is a group member' do
         group.add_developer(user)
 
-        expect(subject[:epic].keys).to match_array([:id, :iid, :title, :url, :group_id, :epic_issue_id])
+        expect(json[:epic].keys).to match_array([:id, :iid, :title, :url, :group_id, :epic_issue_id])
       end
     end
   end

@@ -21,5 +21,14 @@ module DiffViewer
 
       super
     end
+
+    # Images render from blobs, so the diff collection's soft limits do not apply.
+    # Generated files stay collapsed, because .gitattributes asked for it.
+    def collapsed?
+      return @collapsed if defined?(@collapsed)
+      return @collapsed = true if diff_file.collapsed? && diff_file.generated?
+
+      @collapsed = !diff_file.expanded? && diff_file.raw_size > collapse_limit
+    end
   end
 end

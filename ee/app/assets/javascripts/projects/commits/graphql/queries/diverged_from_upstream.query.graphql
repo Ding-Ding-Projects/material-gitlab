@@ -1,0 +1,9 @@
+# @feature_category: source_code_management
+query divergedFromUpstream($projectPath: ID!, $ref: String!) {
+  project(fullPath: $projectPath) {
+    id
+    repository {
+      divergedFromUpstream(ref: $ref)
+    }
+  }
+}

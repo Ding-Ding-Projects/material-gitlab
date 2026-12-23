@@ -202,23 +202,30 @@ describe('augmentFeatures', () => {
   });
 
   describe('follows onDemandAvailable', () => {
-    it('deletes badge when false', () => {
-      expect(
-        augmentFeatures([
-          {
-            ...mockSecurityFeaturesDast[0],
-            ...mockValidCustomFeatureWithOnDemandAvailableFalse[0],
-          },
-        ]),
-      ).toEqual(expectedOutputCustomFeatureWithOnDemandAvailableFalse);
+    describe('when false', () => {
+      it('deletes badge', () => {
+        expect(
+          augmentFeatures([
+            {
+              ...mockSecurityFeaturesDast[0],
+              ...mockValidCustomFeatureWithOnDemandAvailableFalse[0],
+            },
+          ]),
+        ).toEqual(expectedOutputCustomFeatureWithOnDemandAvailableFalse);
+      });
     });
 
-    it('keeps badge when true', () => {
-      expect(
-        augmentFeatures([
-          { ...mockSecurityFeaturesDast[0], ...mockValidCustomFeatureWithOnDemandAvailableTrue[0] },
-        ]),
-      ).toEqual(expectedOutputCustomFeatureWithOnDemandAvailableTrue);
+    describe('when true', () => {
+      it('keeps badge', () => {
+        expect(
+          augmentFeatures([
+            {
+              ...mockSecurityFeaturesDast[0],
+              ...mockValidCustomFeatureWithOnDemandAvailableTrue[0],
+            },
+          ]),
+        ).toEqual(expectedOutputCustomFeatureWithOnDemandAvailableTrue);
+      });
     });
   });
 });

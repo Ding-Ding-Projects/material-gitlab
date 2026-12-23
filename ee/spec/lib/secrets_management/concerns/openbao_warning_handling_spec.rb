@@ -79,32 +79,30 @@ RSpec.describe SecretsManagement::Concerns::OpenbaoWarningHandling, feature_cate
           endpoint: "sys/namespaces/user_1", namespace: "n", method: :post)
       end.to raise_error(described_class::WarningError, /requested namespace does not exist/)
     end
+  end
 
-    it "reports blocking warnings to Sentry and raises" do
-      expected_warning = "namespace not found"
-
-      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_exception) do |ex, opts|
+  describe "Sentry reporting" do
+    # track_and_raise_exception is (exception, extra, tags), all positional. The
+    # third slot is deliberately left empty: tags_payload runs no scrubbing, and
+    # every other call site in the repo puts its context in extra.
+    it "reports blocking warnings in the extra position and raises" do
+      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_exception) do |ex, extra, tags|
         expect(ex).to be_a(described_class::WarningError)
         expect(ex.message).to match(/namespace not found/i)
+        expect(tags).to be_nil
 
-        expect(opts).to include(
-          tags: a_hash_including(
-            component: "secrets_manager",
-            subsystem: "openbao",
-            endpoint: "kv/data/x",
-            method: "post"
-          ),
-          extra: a_hash_including(
-            namespace: "n",
-            safe_warnings: be_a(Array),
-            critical_warnings: be_a(Array),
-            unknown_warnings: be_a(Array)
-          )
+        expect(extra).to include(
+          subsystem: "openbao",
+          operation: "kv/data",
+          method: "post",
+          namespace: "n",
+          safe_warnings: be_a(Array),
+          critical_warnings: be_a(Array),
+          unknown_warnings: be_a(Array)
         )
 
-        extras = opts[:extra]
-        in_critical = extras[:critical_warnings].any? { |w| w =~ /namespace not found/i }
-        in_unknown  = extras[:unknown_warnings].any?  { |w| w =~ /namespace not found/i }
+        in_critical = extra[:critical_warnings].any? { |w| w =~ /namespace not found/i }
+        in_unknown  = extra[:unknown_warnings].any? { |w| w =~ /namespace not found/i }
         expect(in_critical || in_unknown).to be(true)
 
         raise ex
@@ -112,12 +110,41 @@ RSpec.describe SecretsManagement::Concerns::OpenbaoWarningHandling, feature_cate
 
       expect do
         object.handle_openbao_warnings!(
-          body(expected_warning),
+          body("namespace not found"),
           endpoint: "kv/data/x",
           namespace: "n",
           method: :post
         )
       end.to raise_error(described_class::WarningError, /namespace not found/i)
+    end
+
+    it "keeps the secret name out of both the Sentry payload and the log line", :aggregate_failures do
+      logged = nil
+      tracked = nil
+      tracked_tags = nil
+
+      allow(Gitlab::AppLogger).to receive(:warn) { |payload| logged = payload }
+      allow(Gitlab::ErrorTracking).to receive(:track_and_raise_exception) do |ex, extra, tags|
+        tracked = extra
+        tracked_tags = tags
+        raise ex
+      end
+
+      expect do
+        object.handle_openbao_warnings!(
+          body("namespace not found"),
+          endpoint: "user_1/secrets/kv/data/explicit/MY_DB_PASSWORD",
+          namespace: "n",
+          method: :post
+        )
+      end.to raise_error(described_class::WarningError)
+
+      expect(logged.to_s).not_to include("MY_DB_PASSWORD")
+      expect(tracked.to_s).not_to include("MY_DB_PASSWORD")
+      expect(tracked_tags).to be_nil
+      expect(logged).to include(operation: "kv/data")
+      expect(tracked).to include(operation: "kv/data")
+      expect(logged).to include(::Labkit::Fields::LOG_MESSAGE => "[OpenBao] warnings")
     end
   end
 end

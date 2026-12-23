@@ -54,6 +54,7 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsage, feature_category: :hosted_run
 
         expect(subject).not_to be_persisted
         expect(subject.namespace_id).to eq(namespace.id)
+        expect(subject.shard_number).to eq(described_class::FIRST_SHARD_NUMBER)
       end
     end
 
@@ -64,6 +65,7 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsage, feature_category: :hosted_run
         expect(subject.amount_used).to eq(0)
         expect(subject.namespace).to eq(namespace)
         expect(subject.date).to eq(described_class.beginning_of_month)
+        expect(subject.shard_number).to eq(described_class::FIRST_SHARD_NUMBER)
         expect(subject.notification_level).to eq(::Ci::Minutes::Notification::PERCENTAGES.fetch(:not_set))
         expect(subject.created_at).to eq(Time.current)
       end
@@ -228,6 +230,317 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsage, feature_category: :hosted_run
 
       it_behaves_like 'does not update the additional minutes'
     end
+
+    context 'when several shards exist for the current month' do
+      let_it_be(:other_shard) do
+        create(:ci_namespace_monthly_usage, namespace: namespace, shard_number: 2)
+      end
+
+      it 'returns the first shard rather than an arbitrary one' do
+        expect { subject }.not_to change { described_class.count }
+
+        expect(subject).to eq(current_usage)
+        expect(subject.shard_number).to eq(described_class::FIRST_SHARD_NUMBER)
+      end
+    end
+
+    context 'when only a different shard exists for the current month' do
+      let_it_be_with_reload(:previous_usage) do
+        create(:ci_namespace_monthly_usage,
+          namespace: namespace,
+          date: described_class.beginning_of_month(1.month.ago),
+          amount_used: 1_200)
+      end
+
+      before do
+        current_usage.update!(shard_number: 2)
+      end
+
+      it 'creates and returns the first shard' do
+        expect { subject }.to change { described_class.count }.by(1)
+
+        expect(subject.shard_number).to eq(described_class::FIRST_SHARD_NUMBER)
+      end
+
+      # The month is already under way, so the backfilled first shard must not
+      # recalculate a second time.
+      it 'does not kick off Ci::Minutes::RefreshCachedDataWorker' do
+        expect(::Ci::Minutes::RefreshCachedDataWorker).not_to receive(:perform_async)
+
+        subject
+      end
+
+      it_behaves_like 'does not update the additional minutes'
+    end
+  end
+
+  describe '.find_or_create_current_shard' do
+    let(:build_id) { 10 }
+    let(:shard_number) { described_class.generate_shard_number(build_id) }
+
+    subject { described_class.find_or_create_current_shard(namespace_id: namespace.id, build_id: build_id) }
+
+    shared_examples 'does not update the additional minutes' do
+      it 'does not update the additional minutes' do
+        expect { subject }
+          .not_to change { namespace.reload.extra_shared_runners_minutes_limit }
+      end
+    end
+
+    shared_examples 'does not kick off RefreshCachedData worker' do
+      it 'does not kick off Ci::Minutes::RefreshCachedDataWorker' do
+        expect(::Ci::Minutes::RefreshCachedDataWorker).not_to receive(:perform_async)
+
+        subject
+      end
+    end
+
+    context 'when build_id is nil' do
+      let(:build_id) { nil }
+
+      it 'raises an ArgumentError instead of resolving a shard' do
+        expect { subject }.to raise_error(ArgumentError, 'build_id is required to select a shard')
+      end
+    end
+
+    context 'when the database is read-only' do
+      before do
+        current_usage.destroy!
+        allow(::Gitlab::Database).to receive(:read_only?).and_return(true)
+      end
+
+      it 'returns a new unsaved record on the resolved shard without persisting it' do
+        expect { subject }.not_to change { described_class.count }
+
+        expect(subject).not_to be_persisted
+        expect(subject.namespace_id).to eq(namespace.id)
+        expect(subject.shard_number).to eq(shard_number)
+      end
+    end
+
+    context 'when the unique index rejects the insert' do
+      let!(:conflicting_shard) do
+        create(:ci_namespace_monthly_usage, namespace: namespace, shard_number: shard_number, amount_used: 50)
+      end
+
+      before do
+        # A committed duplicate is normally caught by the uniqueness validation first, so
+        # the validation is skipped here to reach the index branch that a race still hits.
+        allow_next_instance_of(described_class) do |usage|
+          allow(usage).to receive(:valid?).and_return(true)
+        end
+
+        # Only the first read misses, which is what lets the insert reach the index.
+        reads = 0
+        allow(described_class).to receive(:unsafe_find_current_shard).and_wrap_original do |original, *args|
+          reads += 1
+          reads == 1 ? nil : original.call(*args)
+        end
+      end
+
+      it 'returns the existing shard without creating a new record' do
+        expect { subject }.not_to change { described_class.count }
+
+        expect(subject).to eq(conflicting_shard)
+      end
+
+      it_behaves_like 'does not kick off RefreshCachedData worker'
+      it_behaves_like 'does not update the additional minutes'
+    end
+
+    context 'when a concurrent write creates the first shard before this one lands' do
+      let(:racing_build_id) { 5 }
+      let(:racing_shard_number) { described_class.generate_shard_number(racing_build_id) }
+
+      let_it_be_with_reload(:previous_usage) do
+        create(:ci_namespace_monthly_usage,
+          namespace: namespace,
+          date: described_class.beginning_of_month(1.month.ago),
+          amount_used: 1_200)
+      end
+
+      before do
+        current_usage.destroy!
+
+        # Reproduces the reported interleaving: the racing write commits the first shard
+        # after this call decides that it starts the month, but before its own insert.
+        raced = false
+        allow(described_class).to receive(:create_or_find_shard).and_wrap_original do |original, *args, &block|
+          if !raced && args.last == described_class::FIRST_SHARD_NUMBER
+            raced = true
+            described_class.find_or_create_current_shard(namespace_id: namespace.id, build_id: racing_build_id)
+          end
+
+          original.call(*args, &block)
+        end
+      end
+
+      it 'recalculates the remaining additional minutes only once' do
+        expect { subject }
+          .to change { namespace.reload.extra_shared_runners_minutes_limit }
+          .from(500).to(300)
+      end
+
+      it 'keeps a single first shard and creates both resolved shards' do
+        subject
+
+        expect(described_class.all_current_usages(namespace.id).pluck(:shard_number))
+          .to contain_exactly(described_class::FIRST_SHARD_NUMBER, shard_number, racing_shard_number)
+      end
+
+      it 'kicks off Ci::Minutes::RefreshCachedDataWorker once' do
+        expect(::Ci::Minutes::RefreshCachedDataWorker)
+          .to receive(:perform_async)
+          .with(namespace.id)
+          .once
+
+        subject
+      end
+    end
+
+    context 'when no usage exists for the current month' do
+      before do
+        current_usage.destroy!
+      end
+
+      it 'creates the first shard alongside the resolved shard' do
+        expect { subject }.to change { described_class.count }.by(2)
+
+        expect(described_class.all_current_usages(namespace.id).pluck(:shard_number))
+          .to contain_exactly(described_class::FIRST_SHARD_NUMBER, shard_number)
+      end
+
+      it 'returns a record on the resolved shard with consumption reset', :freeze_time do
+        expect(subject.amount_used).to eq(0)
+        expect(subject.namespace).to eq(namespace)
+        expect(subject.date).to eq(described_class.beginning_of_month)
+        expect(subject.shard_number).to eq(shard_number)
+        expect(subject.notification_level).to eq(::Ci::Minutes::Notification::PERCENTAGES.fetch(:not_set))
+        expect(subject.created_at).to eq(Time.current)
+      end
+
+      it 'kicks off Ci::Minutes::RefreshCachedDataWorker' do
+        expect(::Ci::Minutes::RefreshCachedDataWorker)
+          .to receive(:perform_async)
+          .with(namespace.id)
+
+        subject
+      end
+
+      it_behaves_like 'does not update the additional minutes'
+
+      context 'when usage exists for the previous month' do
+        let_it_be_with_reload(:previous_usage) do
+          create(:ci_namespace_monthly_usage,
+            namespace: namespace,
+            date: described_class.beginning_of_month(1.month.ago))
+        end
+
+        context 'when last known amount_used exceeds the monthly limit' do
+          before do
+            previous_usage.update!(amount_used: 1_200)
+          end
+
+          it 'recalculates the remaining additional minutes' do
+            expect { subject }
+              .to change { namespace.reload.extra_shared_runners_minutes_limit }
+              .from(500).to(300)
+          end
+        end
+
+        context 'when last known amount_used is below the monthly limit' do
+          before do
+            previous_usage.update!(amount_used: 900)
+          end
+
+          it_behaves_like 'does not update the additional minutes'
+        end
+      end
+    end
+
+    context 'when the resolved shard already exists for the current month' do
+      before do
+        current_usage.update!(shard_number: shard_number)
+      end
+
+      it 'returns the existing shard without creating a new record', :freeze_time do
+        expect { subject }.not_to change { described_class.count }
+
+        expect(subject).to eq(current_usage)
+      end
+
+      it_behaves_like 'does not kick off RefreshCachedData worker'
+      it_behaves_like 'does not update the additional minutes'
+    end
+
+    context 'when the first shard already exists for the current month' do
+      let_it_be_with_reload(:previous_usage) do
+        create(:ci_namespace_monthly_usage,
+          namespace: namespace,
+          date: described_class.beginning_of_month(1.month.ago),
+          amount_used: 1_200)
+      end
+
+      it 'creates the resolved shard as an additional row' do
+        expect { subject }.to change { described_class.count }.by(1)
+
+        expect(subject.shard_number).to eq(shard_number)
+        expect(described_class.all_current_usages(namespace.id).pluck(:shard_number))
+          .to contain_exactly(described_class::FIRST_SHARD_NUMBER, shard_number)
+      end
+
+      # The month was recalculated when the first shard was created.
+      it_behaves_like 'does not kick off RefreshCachedData worker'
+      it_behaves_like 'does not update the additional minutes'
+    end
+
+    context 'when only a different shard exists for the current month' do
+      let(:existing_shard_number) do
+        shard_number == described_class::MAX_NUMBER_OF_SHARDS ? shard_number - 1 : shard_number + 1
+      end
+
+      before do
+        current_usage.update!(shard_number: existing_shard_number)
+      end
+
+      it 'creates the resolved shard and backfills the first shard' do
+        expect { subject }.to change { described_class.count }.by(2)
+
+        expect(subject.shard_number).to eq(shard_number)
+        expect(described_class.all_current_usages(namespace.id).pluck(:shard_number))
+          .to contain_exactly(described_class::FIRST_SHARD_NUMBER, existing_shard_number, shard_number)
+      end
+
+      # The month is already under way, so the backfilled first shard must not
+      # recalculate a second time.
+      it_behaves_like 'does not kick off RefreshCachedData worker'
+    end
+  end
+
+  describe '.generate_shard_number' do
+    it 'maps a build_id to a shard within the valid range' do
+      expect(described_class.generate_shard_number(12345))
+        .to be_between(1, described_class::MAX_NUMBER_OF_SHARDS)
+    end
+
+    it 'is deterministic for the same build_id' do
+      first_result = described_class.generate_shard_number(999)
+
+      expect(described_class.generate_shard_number(999)).to eq(first_result)
+    end
+
+    it 'maps build_id 424242 to the expected shard' do
+      expect(described_class.generate_shard_number(424242)).to eq(2)
+    end
+  end
+
+  describe '.for_shard' do
+    it 'returns usages for the given shard number' do
+      other_shard = create(:ci_namespace_monthly_usage, namespace: namespace, shard_number: 2)
+
+      expect(described_class.for_namespace(namespace).for_shard(1)).to contain_exactly(current_usage)
+      expect(described_class.for_namespace(namespace).for_shard(2)).to contain_exactly(other_shard)
+    end
   end
 
   describe '.all_current_usages' do
@@ -329,6 +642,69 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsage, feature_category: :hosted_run
 
       it 'only includes the given namespace' do
         expect(subject).to eq(100)
+      end
+    end
+  end
+
+  describe '.aggregated_by_month' do
+    let_it_be(:previous_month) { described_class.beginning_of_month(1.month.ago).to_date }
+
+    subject(:aggregated) { described_class.aggregated_by_month(namespace) }
+
+    it 'returns the shard values unchanged when a month holds a single shard' do
+      expect(aggregated.size).to eq(1)
+      expect(aggregated.first.date).to eq(described_class.beginning_of_month.to_date)
+      expect(aggregated.first.amount_used).to eq(100)
+    end
+
+    it 'adds the shard values together for a month' do
+      create(:ci_namespace_monthly_usage,
+        namespace: namespace, shard_number: 2, amount_used: 50, shared_runners_duration: 30)
+
+      expect(aggregated.size).to eq(1)
+      expect(aggregated.first.amount_used).to eq(150)
+      expect(aggregated.first.shared_runners_duration).to eq(30)
+    end
+
+    it 'returns one record for each month, most recent first' do
+      create(:ci_namespace_monthly_usage, namespace: namespace, date: previous_month, amount_used: 20)
+      create(:ci_namespace_monthly_usage,
+        namespace: namespace, date: previous_month, shard_number: 2, amount_used: 5)
+
+      expect(aggregated.map(&:date)).to eq([described_class.beginning_of_month.to_date, previous_month])
+      expect(aggregated.map(&:amount_used)).to eq([100, 25])
+    end
+
+    it 'excludes other namespaces' do
+      create(:ci_namespace_monthly_usage, amount_used: 999)
+
+      expect(aggregated.map(&:amount_used)).to eq([100])
+    end
+
+    it 'returns readonly records that are not persisted and that carry the namespace' do
+      usage = aggregated.first
+
+      expect(usage).not_to be_persisted
+      expect(usage.namespace).to eq(namespace)
+      expect { usage.save!(validate: false) }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    end
+
+    context 'when a date is given' do
+      subject(:aggregated) { described_class.aggregated_by_month(namespace, date: previous_month) }
+
+      it 'returns that month only' do
+        create(:ci_namespace_monthly_usage, namespace: namespace, date: previous_month, amount_used: 20)
+
+        expect(aggregated.map(&:date)).to eq([previous_month])
+        expect(aggregated.first.amount_used).to eq(20)
+      end
+    end
+
+    context 'when the namespace is nil' do
+      it 'returns an empty array without querying' do
+        expect(described_class).not_to receive(:for_namespace)
+
+        expect(described_class.aggregated_by_month(nil)).to eq([])
       end
     end
   end
@@ -565,7 +941,7 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsage, feature_category: :hosted_run
   end
 
   describe 'scope: .by_namespace_and_date', :freeze_time do
-    let_it_be(:date) { Date.today.beginning_of_month }
+    let_it_be(:date) { Date.current.beginning_of_month }
     let_it_be(:namespace) { create(:namespace) }
     let_it_be(:ci_usage) { create(:ci_namespace_monthly_usage, namespace: namespace, amount_used: 200, date: date) }
     let_it_be(:other_namespace) { create(:namespace) }

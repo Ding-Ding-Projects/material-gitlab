@@ -51,6 +51,14 @@ module ApiHelpers
     end
   end
 
+  # Marks a request the way Mcp::Tools::Base::ApiTool does when the MCP server calls a tool route.
+  def mcp_tool_dispatch_env
+    {
+      ::Mcp::Tools::Base::ApiTool::DISPATCH_ENV_KEY => true,
+      ::Gitlab::Auth::ScopeValidator::MCP_TOOL_CALL_ENV_KEY => true
+    }
+  end
+
   def expect_empty_array_response
     expect_successful_response_with_paginated_array
     expect(json_response.length).to eq(0)
@@ -72,14 +80,14 @@ module ApiHelpers
   def expect_response_contain_exactly(*items)
     expect(response).to have_gitlab_http_status(:ok)
     expect(json_response).to be_an Array
-    expect(json_response.map { |item| item['id'] }).to contain_exactly(*items)
+    expect(json_response.map { |item| item['id'] }).to match_array(items)
   end
 
   def expect_paginated_array_response_contain_exactly(*items)
     expect(response).to have_gitlab_http_status(:ok)
     expect(response).to include_pagination_headers
     expect(json_response).to be_an Array
-    expect(json_response.map { |item| item['id'] }).to contain_exactly(*items)
+    expect(json_response.map { |item| item['id'] }).to match_array(items)
   end
 
   def stub_last_activity_update

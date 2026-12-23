@@ -251,12 +251,12 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
   end
 
   describe '#compose!' do
-    let(:unspecified) { double('unspecified', 'specified?' => false) }
-    let(:default) { double('default', '[]' => unspecified) }
-    let(:workflow) { double('workflow', 'has_rules?' => false) }
+    let(:unspecified) { instance_double(Gitlab::Config::Entry::Node, 'specified?' => false) }
+    let(:default) { instance_double(Gitlab::Ci::Config::Entry::Default, '[]' => unspecified) }
+    let(:workflow) { instance_double(Gitlab::Ci::Config::Entry::Workflow, 'has_rules?' => false) }
 
     let(:deps) do
-      double('deps',
+      instance_double(Gitlab::Ci::Config::Entry::Root,
         default_entry: default,
         workflow_entry: workflow)
     end
@@ -287,9 +287,9 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
     end
 
     context 'when skip_branch_pipelines_for_mrs is enabled' do
-      let(:project) { double('project', ci_skip_branch_pipelines_for_mrs?: true) }
+      let(:project) { instance_double(Project, ci_skip_branch_pipelines_for_mrs?: true) }
       let(:entry) { node_class.new(config, name: :rspec, project: project) }
-      let(:workflow) { double('workflow', 'has_rules?' => false) }
+      let(:workflow) { instance_double(Gitlab::Ci::Config::Entry::Workflow, 'has_rules?' => false) }
 
       context 'when job has no rules or only/except' do
         let(:config) { { script: 'ls' } }
@@ -338,7 +338,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
       end
 
       context 'when workflow:rules is also present' do
-        let(:workflow) { double('workflow', 'has_rules?' => true) }
+        let(:workflow) { instance_double(Gitlab::Ci::Config::Entry::Workflow, 'has_rules?' => true) }
         let(:config) { { script: 'ls' } }
 
         it 'removes the default only entry' do
@@ -350,9 +350,9 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
     end
 
     context 'when skip_branch_pipelines_for_mrs is disabled' do
-      let(:project) { double('project', ci_skip_branch_pipelines_for_mrs?: false) }
+      let(:project) { instance_double(Project, ci_skip_branch_pipelines_for_mrs?: false) }
       let(:entry) { node_class.new(config, name: :rspec, project: project) }
-      let(:workflow) { double('workflow', 'has_rules?' => false) }
+      let(:workflow) { instance_double(Gitlab::Ci::Config::Entry::Workflow, 'has_rules?' => false) }
       let(:config) { { script: 'ls' } }
 
       it 'keeps the default only entry' do
@@ -369,7 +369,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
     end
 
     context 'when workflow rules is used' do
-      let(:workflow) { double('workflow', 'has_rules?' => true) }
+      let(:workflow) { instance_double(Gitlab::Ci::Config::Entry::Workflow, 'has_rules?' => true) }
 
       before do
         entry.compose!(deps)
@@ -393,7 +393,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
     end
 
     context 'when workflow rules is not used' do
-      let(:workflow) { double('workflow', 'has_rules?' => false) }
+      let(:workflow) { instance_double(Gitlab::Ci::Config::Entry::Workflow, 'has_rules?' => false) }
 
       before do
         entry.compose!(deps)
@@ -442,8 +442,8 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
       end
     end
 
-    context 'when workflow rules is used' do
-      let(:workflow) { double('workflow', 'has_rules?' => true) }
+    context 'when workflow rules is used with a last rule containing only `when`' do
+      let(:workflow) { instance_double(Gitlab::Ci::Config::Entry::Workflow, 'has_rules?' => true) }
 
       before do
         entry.compose!(deps)
@@ -476,7 +476,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
       with_them do
         let(:config) { { script: 'ls', resource_group: resource_group }.compact }
 
-        it do
+        it 'sets resource_group to the configured value' do
           entry.compose!(deps)
 
           expect(entry.resource_group).to eq(result)
@@ -542,7 +542,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
           end
 
           let(:default_specified_tags) do
-            double('tags',
+            instance_double(Gitlab::Config::Entry::ArrayOfStrings,
               'specified?' => true,
               'valid?' => true,
               'value' => default_tags,
@@ -579,7 +579,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
         it 'sets interruptible to the value' do
           entry.compose!(deps)
 
-          expect(entry.value[:interruptible]).to eq(true)
+          expect(entry.value[:interruptible]).to be(true)
         end
       end
     end

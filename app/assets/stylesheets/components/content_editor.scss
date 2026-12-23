@@ -84,11 +84,14 @@
   audio.ProseMirror-selectednode,
   .ProseMirror-selectednode audio,
   video.ProseMirror-selectednode,
-  .ProseMirror-selectednode video,
-  iframe.ProseMirror-selectednode,
-  .ProseMirror-selectednode iframe {
+  .ProseMirror-selectednode video {
     outline: 3px solid $blue-200;
     outline-offset: -3px;
+  }
+
+  .ProseMirror-selectednode .iframe-embed,
+  .content-editor-selection .iframe-embed {
+    outline: 3px solid $blue-200;
   }
 
   .selectedCell::after {
@@ -430,13 +433,16 @@
   background-color: var(--gl-color-chip-color);
 }
 
-.content-editor-comment {
-  &::before {
-    content: '<!--';
-  }
+.content-editor-placeholder {
+  @apply gl-rounded-base;
+  @apply gl-border-1;
+  @apply gl-border-dashed;
+  @apply gl-border-default;
+  @apply gl-px-2;
 
-  &::after {
-    content: '-->';
+  &.content-editor-placeholder-selected {
+    @apply gl-border-solid;
+    border-color: var(--gl-focus-ring-outer-color);
   }
 }
 
@@ -446,15 +452,26 @@
 }
 
 .content-editor-suggestions-dropdown {
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-new-dropdown-panel {
+  .content-editor-suggestions-panel {
     width: max-content;
+    max-width: min(#{$gl-new-dropdown-max-width}, calc(100vw - 2rem));
   }
 
-  // stylelint-disable-next-line gitlab/no-gl-class
-  li.focused div.gl-new-dropdown-item-content {
+  .focused .content-editor-suggestions-item-content {
     @include gl-focus($inset: true);
     background-color: var(--gl-dropdown-option-background-color-unselected-hover);
+  }
+
+  .content-editor-suggestions-secondary-text {
+    @apply gl-text-subtle;
+  }
+
+  .content-editor-suggestions-member-names {
+    grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+  }
+
+  .focused .content-editor-suggestions-secondary-text {
+    color: inherit;
   }
 }
 
@@ -469,7 +486,7 @@
 }
 
 .immersive {
-  .rte-text-box>*, .placeholder {
+  .rte-text-box:not(.md-readable-width)>*, .placeholder:not(.md-readable-width-column) {
     margin-left: auto !important;
     margin-right: auto !important;
     max-width: var(--immersive-editor-text-width, $immersive-editor-text-width);
@@ -499,4 +516,33 @@
 
   @apply gl-absolute;
   top: -9999px;
+}
+
+.collaboration-cursor-caret {
+  @apply gl-pointer-events-none;
+  @apply gl-relative;
+  @apply gl-break-normal;
+  // The caret sits between two characters, so it is pulled back over its own
+  // border width to avoid nudging the surrounding text.
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 1px solid;
+  border-right: 1px solid;
+}
+
+.collaboration-cursor-label {
+  @apply gl-absolute;
+  @apply gl-select-none;
+  @apply gl-whitespace-nowrap;
+  @apply gl-px-1;
+  @apply gl-text-sm;
+  @apply gl-font-bold;
+  @apply gl-not-italic;
+  @apply gl-text-white;
+  // Sits above the caret, with the bottom-left corner squared off so the label
+  // reads as a flag attached to it.
+  top: -1.4em;
+  left: -1px;
+  border-radius: $gl-border-radius-base $gl-border-radius-base $gl-border-radius-base 0;
+  line-height: 1.4;
 }

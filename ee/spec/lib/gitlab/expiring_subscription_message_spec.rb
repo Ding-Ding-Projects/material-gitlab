@@ -8,9 +8,11 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
   describe 'message' do
     using RSpec::Parameterized::TableSyntax
 
-    subject(:message) { strip_tags(raw_message) }
+    # strip_tags HTML-encodes quotes since Rails 8.0.5.2, so read the plain text directly.
+    subject(:message) { self.class.full_sanitizer.sanitize(raw_message) }
 
-    let(:subject) { strip_tags(raw_subject) }
+    let(:message_subject) { self.class.full_sanitizer.sanitize(raw_subject) }
+
     let(:subscribable) { double(:license, temporary_extension?: false) }
     let(:namespace) { nil }
     let(:force_notification) { false }
@@ -51,39 +53,35 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
         end
       end
 
-      context 'subscribable installed' do
+      context 'when subscribable is installed' do
         let(:auto_renew) { false }
 
         before do
-          allow(subscribable).to receive(:plan).and_return(plan_name)
-          allow(subscribable).to receive(:expires_at).and_return(expired_date)
-          allow(subscribable).to receive(:auto_renew).and_return(auto_renew)
+          allow(subscribable).to receive_messages(plan: plan_name, expires_at: expired_date, auto_renew: auto_renew)
         end
 
-        context 'subscribable should not notify admins' do
+        context 'when subscribable should not notify admins' do
           it 'returns nil' do
-            allow(subscribable).to receive(:notify_admins?).and_return(false)
-            allow(subscribable).to receive(:notify_users?).and_return(false)
+            allow(subscribable).to receive_messages(notify_admins?: false, notify_users?: false)
 
             expect(message).to be_nil
           end
         end
 
-        context 'subscribable should notify admins' do
+        context 'when subscribable should notify admins' do
           before do
             allow(subscribable).to receive(:notify_admins?).and_return(true)
           end
 
-          context 'admin signed in' do
+          context 'when admin is signed in' do
             let(:signed_in) { true }
             let(:notify_as_admin) { true }
 
-            context 'subscribable expired' do
+            context 'when subscribable is expired' do
               let(:expired_date) { Time.utc(2020, 3, 1, 10).to_date }
 
               before do
-                allow(subscribable).to receive(:expired?).and_return(true)
-                allow(subscribable).to receive(:expires_at).and_return(expired_date)
+                allow(subscribable).to receive_messages(expired?: true, expires_at: expired_date)
               end
 
               context 'when it blocks changes' do
@@ -95,8 +93,7 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                   let(:plan_name) { ::Plan::FREE }
 
                   before do
-                    allow(subscribable).to receive(:block_changes?).and_return(true)
-                    allow(subscribable).to receive(:block_changes_at).and_return(expired_date)
+                    allow(subscribable).to receive_messages(block_changes?: true, block_changes_at: expired_date)
                   end
 
                   context "when the subscription hasn't been properly downgraded yet" do
@@ -108,10 +105,10 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                   end
 
                   it 'has a nice subject' do
-                    expect(subject).to include('Your subscription expired!')
+                    expect(message_subject).to include('Your subscription expired!')
                   end
 
-                  context 'no namespace' do
+                  context 'with no namespace' do
                     it 'has an expiration blocking message' do
                       expect(message).to include("This instance is now read-only. Don't worry, your data is safe. To change to GitLab Free and restore write access to this instance, delete your expired license")
                     end
@@ -132,11 +129,13 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                       expect(message).to include("Your subscription for No Limit Records has expired and you are now on the GitLab Free tier. Don't worry, your data is safe. Get in touch with our support team (support@gitlab.com). They'll gladly help with your subscription renewal.")
                     end
 
-                    context 'is auto_renew' do
+                    context 'when auto_renew is true' do
                       let(:auto_renew) { true }
 
                       it 'has a nice subject' do
-                        expect(subject).to include('Something went wrong with your automatic subscription renewal')
+                        expect(message_subject).to include(
+                          'Something went wrong with your automatic subscription renewal'
+                        )
                       end
 
                       it 'has an expiration blocking message' do
@@ -147,7 +146,7 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                     context 'when there is a future renewal' do
                       let(:has_future_renewal) { true }
 
-                      it { is_expected.to be_nil }
+                      it { expect(message_subject).to be_nil }
                     end
 
                     context 'without gitlab_subscription' do
@@ -166,14 +165,16 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                   let(:plan_name) { ::Plan::ULTIMATE }
 
                   before do
-                    allow(subscribable).to receive(:block_changes?).and_return(false)
-                    allow(subscribable).to receive(:block_changes_at).and_return((today + 4.days).to_date)
+                    allow(subscribable).to receive_messages(
+                      block_changes?: false,
+                      block_changes_at: (today + 4.days).to_date
+                    )
                   end
 
                   it 'has a nice subject' do
                     allow(subscribable).to receive(:will_block_changes?).and_return(false)
 
-                    expect(subject).to include('Your subscription expired!')
+                    expect(message_subject).to include('Your subscription expired!')
                   end
 
                   it 'has an expiration blocking message' do
@@ -186,15 +187,19 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
               end
             end
 
-            context 'subscribable is expiring soon' do
+            context 'when subscribable is expiring soon' do
               before do
-                allow(subscribable).to receive(:expired?).and_return(false)
-                allow(subscribable).to receive(:will_block_changes?).and_return(true)
-                allow(subscribable).to receive(:expires_at).and_return(expired_date)
+                allow(subscribable).to receive_messages(
+                  expired?: false,
+                  will_block_changes?: true,
+                  expires_at: expired_date
+                )
               end
 
               it 'has a nice subject' do
-                expect(subject).to include("Your #{plan_name.capitalize} subscription will expire on #{expired_date.iso8601}")
+                expect(message_subject).to include(
+                  "Your #{plan_name.capitalize} subscription will expire on #{expired_date.iso8601}"
+                )
               end
 
               context 'without namespace' do
@@ -270,7 +275,7 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                   expect(message).to include("Your Bronze subscription for No Limit Records will expire on 2020-03-09. If you do not renew by 2020-03-09, you can't use merge approvals, code quality, or any other paid features.")
                 end
 
-                context 'is auto_renew nil' do
+                context 'when auto_renew is nil' do
                   let(:auto_renew) { nil }
 
                   it 'returns nil' do
@@ -278,7 +283,7 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                   end
                 end
 
-                context 'is auto_renew' do
+                context 'when auto_renew is true' do
                   let(:auto_renew) { true }
 
                   it 'returns nil' do
@@ -289,7 +294,7 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                 context 'when there is a future renewal' do
                   let(:has_future_renewal) { true }
 
-                  it { is_expected.to be_nil }
+                  it { expect(message_subject).to be_nil }
                 end
 
                 context 'without gitlab_subscription' do
@@ -314,13 +319,13 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                   context 'when parent namespace has a future renewal' do
                     let(:has_future_renewal) { true }
 
-                    it { is_expected.to be_nil }
+                    it { expect(message_subject).to be_nil }
                   end
                 end
               end
             end
 
-            context 'subscribable is a temporary extension license' do
+            context 'when subscribable is a temporary extension license' do
               let(:subscribable) { double(:license, temporary_extension?: true) }
 
               before do
@@ -336,7 +341,10 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                 let(:expired?) { false }
 
                 it 'has a subject and message indicating the temporary extension is expiring soon' do
-                  expect(subject).to include("Your #{plan_name.capitalize} subscription with a temporary extension will expire on #{expired_date.iso8601}")
+                  expect(message_subject).to include(
+                    "Your #{plan_name.capitalize} subscription with a temporary extension " \
+                      "will expire on #{expired_date.iso8601}"
+                  )
                   expect(message).to include("If you don\'t renew by #{expired_date.iso8601} your instance will become read-only, and you won't be able to create issues or merge requests. You will also lose access to your paid features and support entitlement. How do I renew my subscription?")
                 end
               end
@@ -349,7 +357,7 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                 end
 
                 it 'has a subject and message indicating the temporary extension has expired' do
-                  expect(subject).to include("Your subscription with temporary extension expired!")
+                  expect(message_subject).to include("Your subscription with temporary extension expired!")
                   expect(message).to include("This instance is now read-only. Don't worry, your data is safe. To change to GitLab Free and restore write access to this instance, delete your expired license")
                 end
               end
@@ -359,7 +367,7 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
                 let(:expired_date) { (today + 20.days).to_date }
 
                 it 'does not return a subject and message' do
-                  expect(subject).to be_nil
+                  expect(message_subject).to be_nil
                   expect(message).to be_nil
                 end
               end
@@ -368,10 +376,103 @@ RSpec.describe Gitlab::ExpiringSubscriptionMessage, :saas do
         end
       end
 
-      context 'no subscribable installed' do
+      context 'without subscribable installed' do
         let(:subscribable) { nil }
 
-        it { is_expected.to be_blank }
+        it { expect(message_subject).to be_blank }
+      end
+    end
+  end
+
+  describe '#audience_message' do
+    subject(:audience_message) do
+      described_class.new(
+        subscribable: subscribable,
+        signed_in: true,
+        notify_as_admin: notify_as_admin,
+        namespace: namespace
+      ).audience_message
+    end
+
+    let(:subscribable) { double(:license, temporary_extension?: false) }
+    let(:namespace) { nil }
+    let(:notify_as_admin) { true }
+    let(:notify_users) { false }
+
+    before do
+      allow(subscribable).to receive_messages(
+        auto_renew: false,
+        expired?: false,
+        notify_admins?: true,
+        notify_users?: notify_users
+      )
+    end
+
+    context 'with a self-managed license' do
+      let(:administrators_only) { s_('SubscriptionBanner|Only administrators can see this message.') }
+
+      before do
+        allow(subscribable).to receive(:is_a?).with(::License).and_return(true)
+      end
+
+      it 'says that only administrators can see the message' do
+        expect(audience_message).to eq("<p>#{administrators_only}</p>")
+      end
+
+      context 'when all users see the message' do
+        let(:notify_users) { true }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the user is not an administrator' do
+        let(:notify_as_admin) { false }
+        let(:notify_users) { true }
+
+        it { is_expected.to be_nil }
+      end
+    end
+
+    context 'with a GitLab.com subscription' do
+      let_it_be(:group) { create(:group_with_plan) }
+
+      let(:namespace) { group }
+      let(:owners_only) { s_('SubscriptionBanner|Only Owners of the top-level group can see this message.') }
+
+      before do
+        allow_next_instance_of(GitlabSubscriptions::CheckFutureRenewalService) do |service|
+          allow(service).to receive(:execute).and_return(false)
+        end
+      end
+
+      it 'says that only Owners of the top-level group can see the message' do
+        expect(audience_message).to eq("<p>#{owners_only}</p>")
+      end
+
+      context 'when viewed from a subgroup' do
+        let(:namespace) { build(:group, parent: group) }
+
+        it 'says that only Owners of the top-level group can see the message' do
+          expect(audience_message).to eq("<p>#{owners_only}</p>")
+        end
+      end
+
+      context 'with a personal namespace' do
+        let(:namespace) { build(:user_namespace) }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'without a namespace' do
+        let(:namespace) { nil }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the user cannot manage billing for the group' do
+        let(:notify_as_admin) { false }
+
+        it { is_expected.to be_nil }
       end
     end
   end

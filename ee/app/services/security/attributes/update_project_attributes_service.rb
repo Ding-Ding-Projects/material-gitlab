@@ -4,6 +4,7 @@ module Security
   module Attributes
     class UpdateProjectAttributesService < BaseService
       include Gitlab::Utils::StrongMemoize
+      include Gitlab::InternalEventsTracking
 
       MAX_PROJECT_ATTRIBUTES = 20
       MAX_ATTRIBUTES = MAX_PROJECT_ATTRIBUTES * 2
@@ -27,6 +28,7 @@ module Security
 
         apply_changes
         create_audit_events
+        track_attribute_events
 
         ServiceResponse.success(payload: {
           project: project.reset,
@@ -47,7 +49,7 @@ module Security
       strong_memoize_attr :validation_errors
 
       def permitted?
-        current_user.can?(:admin_security_attributes, project)
+        Ability.allowed?(current_user, :update_security_attribute, project)
       end
 
       def root_namespace
@@ -231,6 +233,26 @@ module Security
         end
       end
 
+      def track_attribute_events
+        associations_to_create.each do |association|
+          track_attribute_event('attach_security_attribute_to_project', association)
+        end
+
+        associations_to_destroy.each do |association|
+          track_attribute_event('detach_security_attribute_from_project', association)
+        end
+      end
+
+      def track_attribute_event(event, association)
+        track_internal_event(
+          event,
+          user: current_user,
+          project: project,
+          namespace: root_namespace,
+          additional_properties: { label: association.security_attribute.template_type || 'custom' }
+        )
+      end
+
       def attached_audit_context
         {
           author: current_user,
@@ -259,6 +281,7 @@ module Security
           message: "Attached security attribute #{attribute.name} to project #{project.name}",
           additional_details: {
             event_name: ATTACHED_AUDIT_EVENT_NAME,
+            organization_id: project.organization_id,
             attribute_name: attribute.name,
             category_name: attribute.security_category.name,
             project_name: project.name,
@@ -277,6 +300,7 @@ module Security
           message: "Detached security attribute #{attribute.name} from project #{project.name}",
           additional_details: {
             event_name: DETACHED_AUDIT_EVENT_NAME,
+            organization_id: project.organization_id,
             attribute_name: attribute.name,
             category_name: attribute.security_category.name,
             project_name: project.name,

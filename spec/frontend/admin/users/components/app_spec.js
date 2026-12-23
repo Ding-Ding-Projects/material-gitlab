@@ -6,6 +6,7 @@ import waitForPromises from 'helpers/wait_for_promises';
 import AdminUsersApp from '~/admin/users/components/app.vue';
 import UserActions from '~/admin/users/components/user_actions.vue';
 import getUsersMembershipCountsQuery from '~/admin/users/graphql/queries/get_users_membership_counts.query.graphql';
+import getOrganizationUsersMembershipCountsQuery from '~/admin/users/graphql/queries/get_organization_users_membership_counts.query.graphql';
 import UsersTable from '~/vue_shared/components/users_table/users_table.vue';
 import { createAlert } from '~/alert';
 import { users, paths, createMembershipCountResponse } from '../mock_data';
@@ -27,16 +28,24 @@ describe('AdminUsersApp component', () => {
   const loadingResolver = jest.fn().mockResolvedValue(new Promise(() => {}));
   const errorResolver = jest.fn().mockRejectedValueOnce(mockError);
   const successfulResolver = createFetchMembershipCount(mockSuccessData);
+  const organizationResolver = createFetchMembershipCount(mockSuccessData);
 
-  function createMockApolloProvider(resolverMock) {
-    const requestHandlers = [[getUsersMembershipCountsQuery, resolverMock]];
+  function createMockApolloProvider(resolverMock, organizationResolverMock) {
+    const requestHandlers = [
+      [getUsersMembershipCountsQuery, resolverMock],
+      [getOrganizationUsersMembershipCountsQuery, organizationResolverMock],
+    ];
 
     return createMockApollo(requestHandlers);
   }
 
-  const initComponent = (props = {}, resolverMock = successfulResolver) => {
+  const initComponent = (
+    props = {},
+    resolverMock = successfulResolver,
+    organizationResolverMock = organizationResolver,
+  ) => {
     wrapper = mount(AdminUsersApp, {
-      apolloProvider: createMockApolloProvider(resolverMock),
+      apolloProvider: createMockApolloProvider(resolverMock, organizationResolverMock),
       propsData: {
         users,
         paths,
@@ -75,6 +84,73 @@ describe('AdminUsersApp component', () => {
             captureError: true,
           })
         : expect(createAlert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('membership counts query', () => {
+    it('fetches instance-wide counts by default', async () => {
+      initComponent();
+      await waitForPromises();
+
+      expect(successfulResolver).toHaveBeenCalledWith({
+        usernames: users.map(({ username }) => username),
+      });
+      expect(organizationResolver).not.toHaveBeenCalled();
+    });
+
+    describe('when organizationId is given', () => {
+      beforeEach(async () => {
+        initComponent({ organizationId: 1 });
+        await waitForPromises();
+      });
+
+      it('fetches counts scoped to the organization', () => {
+        expect(organizationResolver).toHaveBeenCalledWith({
+          usernames: users.map(({ username }) => username),
+          organizationId: 'gid://gitlab/Organizations::Organization/1',
+        });
+        expect(successfulResolver).not.toHaveBeenCalled();
+        expect(findUsersTable().props('membershipCounts')).toStrictEqual(mockParsedMembershipCount);
+      });
+    });
+  });
+
+  describe('project count limit', () => {
+    const findProjectCount = () => wrapper.find(`[data-testid="user-project-count-${user.id}"]`);
+
+    const initWithProjectCount = async (projectCount, props = {}) => {
+      const resolver = createFetchMembershipCount([{ id: user.id, groupCount: 5, projectCount }]);
+
+      initComponent(props, resolver, resolver);
+      await waitForPromises();
+    };
+
+    it('renders exact count', async () => {
+      await initWithProjectCount(1001);
+
+      expect(findProjectCount().text()).toBe('1001');
+    });
+
+    describe('when scoped to organization', () => {
+      describe('when the count is at the limit', () => {
+        beforeEach(async () => {
+          await initWithProjectCount(1000, { organizationId: 1 });
+        });
+
+        it('renders exact count', () => {
+          expect(findProjectCount().text()).toBe('1000');
+        });
+      });
+
+      describe('when the count exceeds the limit', () => {
+        beforeEach(async () => {
+          await initWithProjectCount(1001, { organizationId: 1 });
+        });
+
+        it('renders limited count', () => {
+          expect(findProjectCount().text()).toBe('1,000+');
+        });
+      });
     });
   });
 

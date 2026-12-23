@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create a GitLab workspaces proxy to authenticate and authorize workspaces in your cluster.
 title: 'Tutorial: Set up the GitLab agent for Kubernetes'
 ---
@@ -87,16 +87,16 @@ Kubernetes cluster to connect your cluster to GitLab:
 
 GitLab Relay (KAS) is the component that communicates with the agent in your cluster.
 
-- On GitLab.com, GitLab Relay (KAS) is available at `wss://kas.gitlab.com` by default.
+- On GitLab.com, GitLab Relay (KAS) is available at `grpcs://kas.gitlab.com` by default.
 - On GitLab Self-Managed, an administrator must
   [set up GitLab Relay (KAS)](../../administration/clusters/kas.md).
-  It's then available at `wss://gitlab.example.com/-/kubernetes-agent/`.
+  It's then available at `grpcs://gitlab.example.com`, or at `wss://gitlab.example.com/-/kubernetes-agent/` on instances without HTTPS or with a relative URL root.
 
 ## Configure the GitLab agent for Kubernetes
 
 To configure the `remote_development` module in the agent project:
 
-1. In the top bar, select **Search or go to** and find your project.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
 1. In your project, create a `.gitlab/agents/<agentName>/config.yaml` file.
    `agentName` is the name of the agent you configured when you set up workspace infrastructure.
 1. In `config.yaml`, use the following configuration for workspace settings:
@@ -126,11 +126,11 @@ use that agent.
 
 To allow your GitLab agent for Kubernetes in a group and make it available to all projects in that group:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **Workspaces**.
-1. In the **Group agents** section, select the **All agents** tab.
-1. For the GitLab agent for Kubernetes, select **Allow**.
-1. On the confirmation dialog, select **Allow agent**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Workspaces" >}}.
+1. In the {{< ui text="Workspaces|Group agents" >}} section, select the {{< ui text="Workspaces|All agents" >}} tab.
+1. For the GitLab agent for Kubernetes, select {{< ui text="Allow" >}}.
+1. On the confirmation dialog, select {{< ui text="Workspaces|Allow agent" >}}.
 
 ## Grant workspace permissions
 
@@ -223,7 +223,7 @@ To register an OAuth application on your GitLab instance:
    - Group-owned application
    - Instance-wide application from the Admin area
 1. Set the redirect URI to `https://${GITLAB_WORKSPACES_PROXY_DOMAIN}/auth/callback`.
-1. Ensure the **Confidential** checkbox is selected. It should be selected by default.
+1. Ensure the {{< ui text="Confidential" >}} checkbox is selected. It should be selected by default.
 1. If you create an instance-wide application, also select the **Trusted** checkbox.
 1. Set the scopes to `api`, `read_user`, `openid`, and `profile`.
 1. Export your configuration values:
@@ -334,6 +334,50 @@ To install the Helm chart for the GitLab workspaces proxy:
 
    If you're using a different Ingress class, modify the `ingress.className` parameter.
 
+### Trust a custom certificate authority
+
+If your GitLab instance uses a certificate from a private certificate authority (CA),
+the workspaces proxy must trust that CA to connect to GitLab. Otherwise, requests from
+the proxy to GitLab fail with a certificate error.
+
+The proxy reads trusted CA certificates from `/etc/ssl/certs/ca-certificates.crt` in its container.
+To replace that file with a bundle that includes your CA:
+
+1. Create a bundle that contains the public CA certificates and your CA certificate.
+   For example, on a host that has the CA bundle at `/etc/ssl/certs/ca-certificates.crt` and
+   your CA certificate in `my-ca.crt`:
+
+   ```shell
+   cat /etc/ssl/certs/ca-certificates.crt my-ca.crt > ca-certificates.crt
+   ```
+
+1. Store the bundle in a ConfigMap:
+
+   ```shell
+   kubectl -n gitlab-workspaces create configmap custom-ca-bundle \
+     --from-file=ca-certificates.crt
+   ```
+
+1. Create a file named `custom-ca-values.yaml` that mounts the ConfigMap over the CA file:
+
+   ```yaml
+   volumes:
+     - name: custom-ca
+       configMap:
+         name: custom-ca-bundle
+   volumeMounts:
+     - name: custom-ca
+       mountPath: /etc/ssl/certs/ca-certificates.crt
+       subPath: ca-certificates.crt
+       readOnly: true
+   ```
+
+1. Run the `helm upgrade --install` command from the previous section again,
+   and add `--values="custom-ca-values.yaml"`.
+
+Kubernetes does not update a ConfigMap mounted with `subPath` in running pods.
+After you change the bundle, restart the proxy pods.
+
 ## Verify your setup
 
 1. Verify the Ingress configuration for the `gitlab-workspaces` namespace:
@@ -362,7 +406,7 @@ To update your DNS records:
 
    This command returns a `400 Bad Request` error until you create a workspace.
 
-1. From another terminal, check the proxy logs::
+1. From another terminal, check the proxy logs:
 
    ```shell
    kubectl -n gitlab-workspaces logs -f -l app.kubernetes.io/name=gitlab-workspaces-proxy

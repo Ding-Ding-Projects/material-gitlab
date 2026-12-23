@@ -338,6 +338,54 @@ RSpec.describe Ci::JobToken::Scope, feature_category: :continuous_integration, f
         it_behaves_like 'capturing job token policies'
       end
     end
+
+    context 'when the accessed project belongs to a group in its own allowlist' do
+      let_it_be(:ancestor_group) { create(:group) }
+      let_it_be(:grouped_group) { create(:group, parent: ancestor_group) }
+      let_it_be(:grouped_project) do
+        create(:project, namespace: grouped_group, ci_inbound_job_token_scope_enabled: true)
+      end
+
+      let_it_be(:sibling_project) { create(:project, namespace: grouped_group) }
+
+      let(:scope) { described_class.new(origin) }
+      let(:accessed_project) { grouped_project }
+
+      where(:origin, :group_entry, :group_policies, :self_entry, :policies, :result, :result_with_flag_disabled) do
+        ref(:grouped_project) | ref(:grouped_group)  | %w[read_packages] | nil      | [:read_jobs]     | true  | false
+        ref(:grouped_project) | ref(:ancestor_group) | %w[read_packages] | nil      | [:read_jobs]     | true  | false
+        ref(:grouped_project) | ref(:grouped_group)  | []                | nil      | [:read_jobs]     | true  | false
+        ref(:grouped_project) | nil                  | nil               | :limited | [:read_jobs]     | false | false
+        ref(:grouped_project) | ref(:grouped_group)  | %w[read_packages] | :limited | [:read_jobs]     | false | false
+        ref(:grouped_project) | ref(:grouped_group)  | %w[read_packages] | :default | [:read_jobs]     | true  | true
+        ref(:sibling_project) | ref(:grouped_group)  | %w[read_packages] | nil      | [:read_jobs]     | false | false
+        ref(:sibling_project) | ref(:grouped_group)  | %w[read_packages] | nil      | [:read_packages] | true  | true
+      end
+
+      with_them do
+        before do
+          if group_entry
+            create(:ci_job_token_group_scope_link, source_project: grouped_project, target_group: group_entry,
+              job_token_policies: group_policies, default_permissions: false)
+          end
+
+          if self_entry
+            create(:ci_job_token_project_scope_link, source_project: grouped_project, target_project: grouped_project,
+              direction: :inbound, job_token_policies: %w[read_packages], default_permissions: self_entry == :default)
+          end
+        end
+
+        it { is_expected.to be(result) }
+
+        context 'when ci_job_token_skip_group_entries_for_own_project is disabled' do
+          before do
+            stub_feature_flags(ci_job_token_skip_group_entries_for_own_project: false)
+          end
+
+          it { is_expected.to be(result_with_flag_disabled) }
+        end
+      end
+    end
   end
 
   describe '#self_referential?' do

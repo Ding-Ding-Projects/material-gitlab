@@ -22,7 +22,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
       group_tree_restorer.restore
     end
 
-    context 'epics' do
+    context 'for epics' do
       it 'has group epics' do
         expect(group.epics.count).to eq(3)
         expect(group.work_items.count).to eq(3)
@@ -46,7 +46,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
       end
     end
 
-    context 'epic notes' do
+    context 'for epic notes' do
       it 'has epic notes' do
         expect(group.epics.find_by_iid(1).notes.count).to eq(1)
       end
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
       end
     end
 
-    context 'epic labels' do
+    context 'for epic labels' do
       it 'has epic labels' do
         label = group.epics.first.labels.first
 
@@ -74,7 +74,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
       end
     end
 
-    context 'epic resource state events' do
+    context 'for epic resource state events' do
       it 'has resource state events' do
         event = group.epics.first.resource_state_events.first
 
@@ -82,7 +82,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
       end
     end
 
-    context 'board lists' do
+    context 'for board lists' do
       it 'has milestone & assignee lists' do
         lists = group.boards.find_by(name: 'first board').lists
 
@@ -90,7 +90,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
       end
     end
 
-    context 'epic board' do
+    context 'for epic board' do
       it 'has epic board lists' do
         epic_lists = group.epic_boards.find_by(name: 'first epic board').epic_lists
 
@@ -98,7 +98,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
       end
     end
 
-    context 'boards' do
+    context 'for boards' do
       it 'has user generated milestones' do
         board = group.boards.find_by(name: 'second board')
 
@@ -112,7 +112,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
       end
     end
 
-    context 'iteration candences', :aggregate_failures do
+    context 'for iteration cadences', :aggregate_failures do
       it 'has cadence information' do
         cadence = group.iterations_cadences.first
 
@@ -130,6 +130,42 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature_category: :imp
         expect(iteration.state).to eq('closed')
         expect(iteration.description).to eq('description')
         expect(iteration.sequence).to eq(1)
+      end
+    end
+  end
+
+  context 'when a non-admin top-level group Owner imports enterprise users', :saas do
+    let(:root_group) { create(:group) }
+    let(:group) { create(:group, parent: root_group, name: 'group', path: 'group') }
+    let(:user) { create(:user, owner_of: root_group) }
+
+    before do
+      stub_licensed_features(epics: true, board_assignee_lists: true, board_milestone_lists: true,
+        domain_verification: true)
+      setup_import_export_config('group_exports/complex')
+      create(:user, email: 'gwendolyn_robel@gitlabexample.com')
+    end
+
+    context 'when the exported author is an enterprise user of the root group' do
+      let!(:enterprise_user) { create(:enterprise_user, enterprise_group: root_group, email: 'admin@example.com') }
+
+      it 'keeps the enterprise user as the epic author and skips non-enterprise users' do
+        group_tree_restorer.restore
+
+        expect(group.epics.map(&:author).uniq).to eq([enterprise_user])
+        expect(group.members.joins(:user).where(users: { email: 'gwendolyn_robel@gitlabexample.com' })).to be_empty
+      end
+    end
+
+    context 'when the exported author is not an enterprise user' do
+      before do
+        create(:user, email: 'admin@example.com')
+      end
+
+      it 'assigns the epics to the importer' do
+        group_tree_restorer.restore
+
+        expect(group.epics.map(&:author).uniq).to eq([user])
       end
     end
   end

@@ -64,7 +64,7 @@ RSpec.describe Projects::TemplatesController do
     shared_examples 'renders issue templates as json' do
       let(:expected_issue_template) { expected_issue_template_2 }
 
-      it do
+      it 'returns the issue template as json' do
         get(:show, params: { namespace_id: project.namespace, template_type: 'issue', key: 'issue_template_2', project_id: project }, format: :json)
 
         expect(response).to have_gitlab_http_status(:ok)
@@ -75,7 +75,7 @@ RSpec.describe Projects::TemplatesController do
     shared_examples 'renders merge request templates as json' do
       let(:expected_merge_request_template) { expected_merge_request_template_2 }
 
-      it do
+      it 'returns the merge request template as json' do
         get(:show, params: { namespace_id: project.namespace, template_type: 'merge_request', key: 'merge_request_template_2', project_id: project }, format: :json)
 
         expect(response).to have_gitlab_http_status(:ok)
@@ -84,7 +84,7 @@ RSpec.describe Projects::TemplatesController do
     end
 
     shared_examples 'renders 404 when requesting an issue template' do
-      it do
+      it 'returns 404 for the issue template' do
         get(:show, params: { namespace_id: project.namespace, template_type: 'issue', key: 'issue_template_1', project_id: project }, format: :json)
 
         expect(response).to have_gitlab_http_status(:not_found)
@@ -92,7 +92,7 @@ RSpec.describe Projects::TemplatesController do
     end
 
     shared_examples 'renders 404 when requesting a merge request template' do
-      it do
+      it 'returns 404 for the merge request template' do
         get(:show, params: { namespace_id: project.namespace, template_type: 'merge_request', key: 'merge_request_template_1', project_id: project }, format: :json)
 
         expect(response).to have_gitlab_http_status(:not_found)

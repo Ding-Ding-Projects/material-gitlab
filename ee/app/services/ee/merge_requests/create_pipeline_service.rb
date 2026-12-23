@@ -36,8 +36,12 @@ module EE
 
         result = ::MergeRequests::MergeabilityCheckService.new(merge_request).execute(recheck: true)
 
-        if result.success? || result.reason == :merge_status_race
+        if result.success? || result.reason == ::MergeRequests::MergeabilityCheckService::MERGE_STATUS_RACE
           ref_payload = result.payload.fetch(:merge_ref_head)
+
+          if checkout_sha_mismatch?(ref_payload)
+            return cannot_create_pipeline_error('merge ref source changed since the pinned commit')
+          end
 
           ::Ci::CreatePipelineService
             .new(merge_request.target_project, current_user,
@@ -47,11 +51,26 @@ module EE
               source_sha: ref_payload[:source_id],
               pipeline_creation_request: params[:pipeline_creation_request],
               push_options: params[:push_options],
-              defer_request_completion: params[:defer_request_completion])
-            .execute(:merge_request_event, merge_request: merge_request)
+              defer_request_completion: params[:defer_request_completion],
+              variables_attributes: params[:variables_attributes])
+            .execute(:merge_request_event, merge_request: merge_request, **pipeline_execute_options)
         else
           cannot_create_pipeline_error('mergeability check failed')
         end
+      end
+
+      # The merge ref is recomputed from the live source branch head by
+      # MergeabilityCheckService. When a checkout_sha was pinned at push time, a
+      # racing push could have moved the head, so the merge ref may have been
+      # built on an unexpected source commit. Refuse to create a merged result
+      # pipeline against a merge ref whose source no longer matches the pinned
+      # SHA; the pipeline for the newer push is created by that push's own
+      # refresh job with its own pinned checkout_sha.
+      def checkout_sha_mismatch?(ref_payload)
+        pinned_sha = params[:checkout_sha]
+        return false if pinned_sha.blank?
+
+        ref_payload[:source_id] != pinned_sha
       end
 
       def can_create_merged_result_pipeline_for?(merge_request)

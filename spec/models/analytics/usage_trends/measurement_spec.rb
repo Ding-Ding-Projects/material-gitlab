@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::UsageTrends::Measurement, type: :model, feature_category: :devops_reports do
+RSpec.describe Analytics::UsageTrends::Measurement, feature_category: :devops_reports do
   describe 'validation' do
     let!(:measurement) { create(:usage_trends_measurement) }
 
@@ -38,54 +38,54 @@ RSpec.describe Analytics::UsageTrends::Measurement, type: :model, feature_catego
     let_it_be(:measurement_3) { create(:usage_trends_measurement, :group_count, recorded_at: 5.days.ago) }
 
     describe '.order_by_latest' do
-      subject { described_class.order_by_latest }
+      subject(:measurements) { described_class.order_by_latest }
 
       it { is_expected.to eq([measurement_2, measurement_3, measurement_1]) }
     end
 
     describe '.with_identifier' do
-      subject { described_class.with_identifier(:projects) }
+      subject(:measurements) { described_class.with_identifier(:projects) }
 
       it { is_expected.to match_array([measurement_1, measurement_2]) }
     end
 
     describe '.recorded_after' do
-      subject { described_class.recorded_after(8.days.ago) }
+      subject(:measurements) { described_class.recorded_after(8.days.ago) }
 
       it { is_expected.to match_array([measurement_2, measurement_3]) }
 
       context 'when nil is given' do
-        subject { described_class.recorded_after(nil) }
+        subject(:measurements) { described_class.recorded_after(nil) }
 
         it 'does not apply filtering' do
-          expect(subject).to match_array([measurement_1, measurement_2, measurement_3])
+          expect(measurements).to match_array([measurement_1, measurement_2, measurement_3])
         end
       end
     end
 
     describe '.recorded_before' do
-      subject { described_class.recorded_before(4.days.ago) }
+      subject(:measurements) { described_class.recorded_before(4.days.ago) }
 
       it { is_expected.to match_array([measurement_1, measurement_3]) }
 
       context 'when nil is given' do
-        subject { described_class.recorded_after(nil) }
+        subject(:measurements) { described_class.recorded_before(nil) }
 
         it 'does not apply filtering' do
-          expect(subject).to match_array([measurement_1, measurement_2, measurement_3])
+          expect(measurements).to match_array([measurement_1, measurement_2, measurement_3])
         end
       end
     end
   end
 
   describe '.identifier_query_mapping' do
-    subject { described_class.identifier_query_mapping }
+    subject(:mapping) { described_class.identifier_query_mapping }
 
     it { is_expected.to be_a Hash }
   end
 
   describe '.identifier_min_max_queries' do
-    subject { described_class.identifier_min_max_queries }
+    subject(:queries) { described_class.identifier_min_max_queries }
 
     it { is_expected.to be_a Hash }
     it { is_expected.to include described_class.identifiers[:issues] }
@@ -94,7 +94,7 @@ RSpec.describe Analytics::UsageTrends::Measurement, type: :model, feature_catego
   describe '.measurement_identifier_values' do
     let(:expected_count) { described_class.identifiers.size }
 
-    subject { described_class.measurement_identifier_values.count }
+    subject(:identifier_count) { described_class.measurement_identifier_values.count }
 
     it { is_expected.to eq(expected_count) }
   end

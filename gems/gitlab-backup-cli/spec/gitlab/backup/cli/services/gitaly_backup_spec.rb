@@ -64,11 +64,11 @@ RSpec.describe Gitlab::Backup::Cli::Services::GitalyBackup do
     end
 
     context 'when started' do
-      let(:thread) { instance_double('Thread', join: nil, value: instance_double(Process::Status, exitstatus: 0)) }
+      let(:thread) { instance_double(Thread, join: nil, value: instance_double(Process::Status, exitstatus: 0)) }
 
       before do
         gitaly_backup.instance_variable_set(:@thread, thread)
-        gitaly_backup.instance_variable_set(:@input_stream, instance_double('InputStream', close: nil))
+        gitaly_backup.instance_variable_set(:@input_stream, instance_double(IO, close: nil))
       end
 
       it 'closes the input stream and joins the thread' do
@@ -80,7 +80,7 @@ RSpec.describe Gitlab::Backup::Cli::Services::GitalyBackup do
       end
 
       context 'when the process exits with a non-zero status' do
-        let(:thread) { instance_double('Thread', join: nil, value: instance_double(Process::Status, exitstatus: 1)) }
+        let(:thread) { instance_double(Thread, join: nil, value: instance_double(Process::Status, exitstatus: 1)) }
 
         it 'raises an error' do
           expect do
@@ -101,7 +101,7 @@ RSpec.describe Gitlab::Backup::Cli::Services::GitalyBackup do
     end
 
     context 'when started' do
-      let(:input_stream) { instance_double('InputStream', puts: nil) }
+      let(:input_stream) { instance_double(IO, puts: nil) }
 
       before do
         gitaly_backup.instance_variable_set(:@input_stream, input_stream)

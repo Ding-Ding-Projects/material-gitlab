@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::BulkItemConsumerMailer, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::BulkItemConsumerMailer, feature_category: :ai_catalog_curation do
   include EmailSpec::Matchers
 
   let(:user) { build_stubbed(:user) }
@@ -20,9 +20,11 @@ RSpec.describe Ai::Catalog::BulkItemConsumerMailer, feature_category: :workflow_
   describe '#bulk_create_result_email' do
     subject(:email) do
       described_class.bulk_create_result_email(
-        user: user, item: item, successful_count: successful_count, failures: failures
+        user: user, item: item, successful_count: successful_count, failures: failures, warnings: warnings
       )
     end
+
+    let(:warnings) { [] }
 
     context 'when all projects succeed' do
       let(:successful_count) { 3 }
@@ -83,6 +85,39 @@ RSpec.describe Ai::Catalog::BulkItemConsumerMailer, feature_category: :workflow_
         expect(email).to have_body_text('Project A')
         expect(email).not_to have_body_text('Some error')
         expect(email).to have_body_text('Failed: 1')
+      end
+    end
+
+    context 'when a project is enabled with a warning' do
+      let(:successful_count) { 2 }
+      let(:failures) { [] }
+      let(:warnings) do
+        [{ project_id: project_a.id, message: 'The scheduled automation was not created. Quota reached' }]
+      end
+
+      it 'lists the project without reporting a failure', :aggregate_failures do
+        expect(email).to have_subject('Bulk enablement completed for Code Review Agent')
+        expect(email).to have_body_text('completed successfully')
+        expect(email).to have_body_text('Projects enabled with warnings:')
+        expect(email).to have_body_text('Project A')
+        expect(email).to have_body_text('The scheduled automation was not created. Quota reached')
+        expect(email).not_to have_body_text('Failed projects:')
+      end
+    end
+
+    context 'when a warned project no longer exists' do
+      let(:successful_count) { 1 }
+      let(:failures) { [] }
+      let(:warnings) do
+        [
+          { project_id: project_a.id, message: 'Kept warning' },
+          { project_id: non_existing_record_id, message: 'Dropped warning' }
+        ]
+      end
+
+      it 'excludes the missing project from the email', :aggregate_failures do
+        expect(email).to have_body_text('Kept warning')
+        expect(email).not_to have_body_text('Dropped warning')
       end
     end
 

@@ -1,5 +1,6 @@
 <script>
 import { GlFormCheckbox, GlIcon, GlPopover, GlBadge, GlSprintf } from '@gitlab/ui';
+import { __, sprintf } from '~/locale';
 import { ACCESS_LEVELS_STRING_TO_INTEGER, ACCESS_LEVEL_LABELS } from '~/access_level/constants';
 
 export default {
@@ -24,6 +25,9 @@ export default {
     },
     hasChildPermissions() {
       return this.permission.children?.length > 0;
+    },
+    descriptionAriaLabel() {
+      return sprintf(__('%{permission} information'), { permission: this.permission.name });
     },
   },
   // Classes for the vertical line to the left of nested permissions. It has the following behavior:
@@ -61,8 +65,14 @@ export default {
       <span class="gl-text-default">{{ permission.name }}</span>
     </gl-form-checkbox>
 
-    <gl-icon ref="description" name="information-o" class="gl-ml-1 gl-shrink-0 gl-cursor-pointer" />
-    <gl-popover :target="() => $refs.description" triggers="focus" no-fade placement="auto">
+    <gl-icon
+      ref="description"
+      name="information-o"
+      class="gl-ml-1 gl-shrink-0 gl-cursor-pointer"
+      tabindex="0"
+      :aria-label="descriptionAriaLabel"
+    />
+    <gl-popover :target="() => $refs.description" no-fade placement="auto">
       {{ permission.description }}
     </gl-popover>
 

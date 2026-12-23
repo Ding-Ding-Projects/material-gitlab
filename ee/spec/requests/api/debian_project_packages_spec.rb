@@ -9,9 +9,10 @@ RSpec.describe API::DebianProjectPackages, feature_category: :package_registry d
   let_it_be(:personal_access_token) { create(:personal_access_token, user: user) }
   let_it_be(:group) { create(:group, maintainers: user) }
   let_it_be(:project) { create(:project, group: group) }
-  # rubocop:disable Layout/LineLength
-  let_it_be(:distribution) { create(:debian_project_distribution, :with_file, container: project, codename: 'existing-codename') }
-  # rubocop:enable Layout/LineLength
+  let_it_be(:distribution) do
+    create(:debian_project_distribution, :with_file, container: project, codename: 'existing-codename')
+  end
+
   let_it_be(:package) { create(:debian_package, project: project, published_in: distribution) }
 
   let(:letter) { package.name[0..2] == 'lib' ? package.name[0..3] : package.name[0] }

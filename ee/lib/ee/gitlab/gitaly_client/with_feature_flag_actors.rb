@@ -6,17 +6,17 @@ module EE
       module WithFeatureFlagActors
         extend ActiveSupport::Concern
         extend ::Gitlab::Utils::Override
+        include ::Gitlab::Utils::StrongMemoize
 
         override :group_actor
         def group_actor
-          strong_memoize(:group_actor) do
-            if repository_container.is_a?(::GroupWiki)
-              ::Feature::Gitaly::ActorWrapper.new(::Group, repository_container.id)
-            else
-              ::Feature::Gitaly.group_actor(repository_container)
-            end
+          if repository_container.is_a?(::GroupWiki)
+            ::Feature::Gitaly::ActorWrapper.new(::Group, repository_container.id)
+          else
+            ::Feature::Gitaly.group_actor(repository_container)
           end
         end
+        strong_memoize_attr :group_actor
       end
     end
   end

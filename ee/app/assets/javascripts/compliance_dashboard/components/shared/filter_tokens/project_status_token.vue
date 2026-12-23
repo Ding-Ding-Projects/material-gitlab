@@ -2,8 +2,13 @@
 import { GlFilteredSearchToken, GlFilteredSearchSuggestion } from '@gitlab/ui';
 import { __ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import {
+  PROJECT_STATUS_ARCHIVED,
+  PROJECT_STATUS_NON_ARCHIVED,
+} from 'ee/compliance_dashboard/constants';
 
 export default {
+  name: 'ProjectStatusToken',
   components: {
     GlFilteredSearchToken,
     GlFilteredSearchSuggestion,
@@ -23,16 +28,12 @@ export default {
     checks() {
       return [
         {
-          text: __('All'),
-          value: 'all',
-        },
-        {
           text: __('Archived'),
-          value: 'archived',
+          value: PROJECT_STATUS_ARCHIVED,
         },
         {
           text: __('Non-archived'),
-          value: 'non-archived',
+          value: PROJECT_STATUS_NON_ARCHIVED,
         },
       ];
     },

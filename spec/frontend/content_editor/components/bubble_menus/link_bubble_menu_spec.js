@@ -2,13 +2,21 @@ import { GlLink, GlForm } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { createGon } from 'helpers/gon_helper';
+import waitForPromises from 'helpers/wait_for_promises';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import LinkBubbleMenu from '~/content_editor/components/bubble_menus/link_bubble_menu.vue';
 import EditorStateObserver from '~/content_editor/components/editor_state_observer.vue';
 import eventHubFactory from '~/helpers/event_hub_factory';
 import BubbleMenu from '~/content_editor/components/bubble_menus/bubble_menu.vue';
 import { stubComponent } from 'helpers/stub_component';
+import { iframeProviders } from 'helpers/iframe_providers';
+import Iframe from '~/content_editor/extensions/iframe';
 import Link from '~/content_editor/extensions/link';
 import { createTestEditor, emitEditorEvent, createTransactionWithMeta } from '../../test_utils';
+
+jest.mock('~/lib/utils/copy_to_clipboard');
+jest.mock('~/sentry/sentry_browser_wrapper');
 
 const createFakeEvent = () => ({ preventDefault: jest.fn(), stopPropagation: jest.fn() });
 
@@ -123,7 +131,7 @@ describe('content_editor/components/bubble_menus/link_bubble_menu', () => {
     expect(wrapper.text()).toContain('Uploading: 100%');
   });
 
-  it('updates the bubble menu state when @selection-update event is triggered', async () => {
+  it('updates the bubble menu state after @selection-update event is triggered', async () => {
     const linkUrl = 'https://gitlab.com';
 
     await buildWrapperAndDisplayMenu();
@@ -171,7 +179,7 @@ describe('content_editor/components/bubble_menus/link_bubble_menu', () => {
     });
   });
 
-  it('cleans bubble menu state when hidden event is triggered', async () => {
+  it('cleans bubble menu state after hidden event is triggered', async () => {
     await buildWrapperAndDisplayMenu();
 
     expect(findLink().attributes()).toEqual(
@@ -199,12 +207,10 @@ describe('content_editor/components/bubble_menus/link_bubble_menu', () => {
 
       await buildWrapperAndDisplayMenu();
 
-      jest.spyOn(navigator.clipboard, 'writeText');
-
       await wrapper.findComponentByTestId('copy-link-url').vm.$emit('click');
 
       const expectedUrl = `${window.gon.gitlab_url}/path/to/project/-/wikis/uploads/my_file.pdf`;
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expectedUrl);
+      expect(copyToClipboard).toHaveBeenCalledWith(expectedUrl);
     });
 
     it('copies the contextualized link to clipboard for group uploads', async () => {
@@ -213,12 +219,26 @@ describe('content_editor/components/bubble_menus/link_bubble_menu', () => {
 
       await buildWrapperAndDisplayMenu();
 
-      jest.spyOn(navigator.clipboard, 'writeText');
-
       await wrapper.findComponentByTestId('copy-link-url').vm.$emit('click');
 
       const expectedUrl = `${window.gon.gitlab_url}/path/to/project/-/wikis/uploads/my_file.pdf`;
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expectedUrl);
+      expect(copyToClipboard).toHaveBeenCalledWith(expectedUrl);
+    });
+
+    describe('when copying fails', () => {
+      let error;
+
+      beforeEach(async () => {
+        error = new Error('Copy command failed');
+        copyToClipboard.mockRejectedValueOnce(error);
+        await buildWrapperAndDisplayMenu();
+        await wrapper.findComponentByTestId('copy-link-url').vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('logs the error in Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(error);
+      });
     });
   });
 
@@ -280,6 +300,21 @@ describe('content_editor/components/bubble_menus/link_bubble_menu', () => {
       });
     });
 
+    describe('when saving the link hides the menu', () => {
+      beforeEach(() => {
+        // The bubble menu hides when the save moves the selection off the link.
+        tiptapEditor.on('transaction', () => findBubbleMenu().vm.$emit('hidden'));
+      });
+
+      it('resolves the URL that the user entered', async () => {
+        linkHrefInput.setValue('https://example.com');
+
+        await wrapper.findComponent(GlForm).vm.$emit('submit', createFakeEvent());
+
+        expect(contentEditor.resolveUrl).toHaveBeenCalledWith('https://example.com');
+      });
+    });
+
     describe('when a document-sync event arrives before clicking apply', () => {
       const editedUrl = 'https://google.com';
 
@@ -325,6 +360,253 @@ describe('content_editor/components/bubble_menus/link_bubble_menu', () => {
 
       it('hides the form and shows the copy/edit/remove link buttons', () => {
         expectLinkButtonsToExist();
+      });
+    });
+
+    describe('after clearing the URL, changing the text and clicking apply', () => {
+      beforeEach(async () => {
+        linkHrefInput.setValue('');
+        wrapper.findByTestId('link-text').setValue('New text');
+
+        await wrapper.findComponent(GlForm).vm.$emit('submit', createFakeEvent());
+        await waitForPromises();
+      });
+
+      it('does not resolve the empty URL', () => {
+        expect(contentEditor.resolveUrl).not.toHaveBeenCalled();
+      });
+
+      it('does not keep linking to the previous URL', () => {
+        expect(findLink().attributes('href')).toBe('#');
+      });
+    });
+  });
+
+  describe('when creating a new link', () => {
+    beforeEach(async () => {
+      tiptapEditor.chain().setContent('Download PDF File').setTextSelection(3).run();
+
+      buildWrapper();
+      tiptapEditor.commands.editLink();
+      await showMenu();
+    });
+
+    describe('when cancel is clicked', () => {
+      beforeEach(async () => {
+        await wrapper.findComponentByTestId('cancel-link').vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('does not resolve the empty URL', () => {
+        expect(contentEditor.resolveUrl).not.toHaveBeenCalled();
+      });
+
+      it('removes the empty link', () => {
+        expect(tiptapEditor.getHTML()).toBe('<p dir="auto">Download PDF File</p>');
+      });
+    });
+
+    describe('when only link text is applied', () => {
+      beforeEach(async () => {
+        wrapper.findByTestId('link-text').setValue('PDF');
+
+        await wrapper.findComponent(GlForm).vm.$emit('submit', createFakeEvent());
+        await waitForPromises();
+      });
+
+      it('does not resolve the empty URL', () => {
+        expect(contentEditor.resolveUrl).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('embed button', () => {
+    const YOUTUBE_URL = 'https://www.youtube.com/watch?v=xyz';
+    const YOUTUBE_EMBED_URL = 'https://www.youtube.com/embed/xyz';
+
+    const findEmbedButton = () => wrapper.findByTestId('embed-link');
+    const iframeNodes = () => {
+      const nodes = [];
+      tiptapEditor.state.doc.descendants((node) => {
+        if (node.type.name === Iframe.name) nodes.push(node);
+      });
+      return nodes;
+    };
+
+    const setLink = (url, text) => {
+      tiptapEditor
+        .chain()
+        .setContent(`Watch <a href="${url}" data-canonical-src="${url}">${text}</a>`)
+        .setTextSelection(9)
+        .run();
+    };
+
+    beforeEach(() => {
+      window.gon = {
+        ...createGon(false),
+        iframe_rendering_providers: iframeProviders(),
+      };
+
+      tiptapEditor = createTestEditor({ extensions: [Link, Iframe] });
+      contentEditor = { resolveUrl: jest.fn(), resolveEmbed: jest.fn(), iframeEnabled: true };
+    });
+
+    describe('when the link is to an embed provider host', () => {
+      beforeEach(() => {
+        setLink(YOUTUBE_URL, 'the demo');
+      });
+
+      describe('when the URL resolves to an embed', () => {
+        beforeEach(async () => {
+          contentEditor.resolveEmbed.mockResolvedValue({
+            src: YOUTUBE_EMBED_URL,
+            providerId: 'youtube',
+          });
+
+          await buildWrapperAndDisplayMenu();
+          await waitForPromises();
+        });
+
+        it('resolves the link URL', () => {
+          expect(contentEditor.resolveEmbed).toHaveBeenCalledWith(YOUTUBE_URL);
+        });
+
+        it('shows the embed button', () => {
+          expect(findEmbedButton().attributes('aria-label')).toBe('Embed link');
+        });
+
+        describe('when the embed button is clicked', () => {
+          beforeEach(async () => {
+            await findEmbedButton().trigger('click');
+          });
+
+          it('replaces the link with an iframe node titled with the link text', () => {
+            const [node] = iframeNodes();
+
+            expect(node.attrs).toMatchObject({
+              src: YOUTUBE_EMBED_URL,
+              canonicalSrc: YOUTUBE_URL,
+              providerId: 'youtube',
+              alt: 'the demo',
+            });
+            expect(tiptapEditor.getText()).toBe('Watch ');
+          });
+        });
+
+        describe('when editing the link', () => {
+          beforeEach(async () => {
+            await findEditLinkButton().trigger('click');
+          });
+
+          describe('and the edit is cancelled', () => {
+            beforeEach(async () => {
+              await wrapper.findComponentByTestId('cancel-link').vm.$emit('click');
+              await waitForPromises();
+            });
+
+            it('shows the embed button again', () => {
+              expect(findEmbedButton().exists()).toBe(true);
+            });
+          });
+        });
+      });
+
+      describe('when the link text is the URL', () => {
+        beforeEach(async () => {
+          setLink(YOUTUBE_URL, YOUTUBE_URL);
+          contentEditor.resolveEmbed.mockResolvedValue({
+            src: YOUTUBE_EMBED_URL,
+            providerId: 'youtube',
+          });
+
+          await buildWrapperAndDisplayMenu();
+          await waitForPromises();
+          await findEmbedButton().trigger('click');
+        });
+
+        it('inserts an iframe node without a title', () => {
+          expect(iframeNodes()[0].attrs.alt).toBeNull();
+        });
+      });
+
+      describe('#security: when the URL cannot be embedded', () => {
+        beforeEach(async () => {
+          contentEditor.resolveEmbed.mockResolvedValue(null);
+
+          await buildWrapperAndDisplayMenu();
+          await waitForPromises();
+        });
+
+        it('does not show the embed button', () => {
+          expect(findEmbedButton().exists()).toBe(false);
+        });
+      });
+
+      describe('when the link changes while the URL resolves', () => {
+        beforeEach(async () => {
+          const deferred = () => {
+            let settle;
+            const promise = new Promise((resolve) => {
+              settle = resolve;
+            });
+            return { promise, resolve: settle };
+          };
+          const earlier = deferred();
+          const later = deferred();
+          contentEditor.resolveEmbed
+            .mockReturnValueOnce(earlier.promise)
+            .mockReturnValueOnce(later.promise);
+
+          await buildWrapperAndDisplayMenu();
+
+          setLink('https://youtu.be/other', 'another demo');
+          findEditorStateObserver().vm.$emit('selection-update');
+          await nextTick();
+
+          later.resolve(null);
+          await waitForPromises();
+          earlier.resolve({ src: YOUTUBE_EMBED_URL, providerId: 'youtube' });
+          await waitForPromises();
+        });
+
+        it('does not show the embed button for the earlier link', () => {
+          expect(findEmbedButton().exists()).toBe(false);
+        });
+      });
+    });
+
+    describe('when the link is to a host no embed provider matches', () => {
+      beforeEach(async () => {
+        setLink('https://example.com/watch?v=xyz', 'the demo');
+
+        await buildWrapperAndDisplayMenu();
+        await waitForPromises();
+      });
+
+      it('does not resolve the link URL', () => {
+        expect(contentEditor.resolveEmbed).not.toHaveBeenCalled();
+      });
+
+      it('does not show the embed button', () => {
+        expect(findEmbedButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when iframe rendering is disabled', () => {
+      beforeEach(async () => {
+        contentEditor.iframeEnabled = false;
+        setLink(YOUTUBE_URL, 'the demo');
+
+        await buildWrapperAndDisplayMenu();
+        await waitForPromises();
+      });
+
+      it('does not resolve the link URL', () => {
+        expect(contentEditor.resolveEmbed).not.toHaveBeenCalled();
+      });
+
+      it('does not show the embed button', () => {
+        expect(findEmbedButton().exists()).toBe(false);
       });
     });
   });

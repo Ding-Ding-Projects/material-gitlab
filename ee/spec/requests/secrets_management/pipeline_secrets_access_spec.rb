@@ -23,19 +23,14 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
       end
 
       it 'cannot read secret with pipeline_jwt of project in same namespace' do
-        build = create(:ee_ci_build, pipeline: pipeline_of_project_in_same_namespace,
-          user: owner_of_project_in_same_namespace)
-
         expect do
-          read_project_secret_as_pipeline(project_secrets_manager, build, 'my_secret')
+          read_project_secret_as_pipeline(project_secrets_manager, build_of_project_in_same_namespace, 'my_secret')
         end.to raise_error(SecretsManagement::SecretsManagerClient::AuthenticationError)
       end
 
       it 'cannot read secret with pipeline_jwt of forked project' do
-        build = create(:ee_ci_build, pipeline: forked_project_pipeline, user: project_owner)
-
         expect do
-          read_project_secret_as_pipeline(project_secrets_manager, build, 'my_secret')
+          read_project_secret_as_pipeline(project_secrets_manager, build_of_forked_project, 'my_secret')
         end.to raise_error(SecretsManagement::SecretsManagerClient::AuthenticationError)
       end
 
@@ -55,6 +50,23 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
           ref: project.default_branch, status: 'success', user: project_owner)
       end
 
+      let_it_be(:feature_pipeline) do
+        create(:ci_pipeline, project: project, sha: project.commit.id,
+          ref: 'feature-branch', status: 'success', user: project_owner)
+      end
+
+      let_it_be(:build_without_environment) { create(:ee_ci_build, pipeline: pipeline, user: project_owner) }
+
+      let_it_be(:build_with_production_environment) do
+        create(:ee_ci_build, :with_deployment, pipeline: pipeline, user: project_owner,
+          environment: production_environment.name)
+      end
+
+      let_it_be(:build_with_staging_environment) do
+        create(:ee_ci_build, :with_deployment, pipeline: pipeline, user: project_owner,
+          environment: staging_environment.name)
+      end
+
       context 'with global secret (branch: *, environment: *)' do
         before do
           create_project_secret(user: project_owner, project: project, name: 'GLOBAL_SECRET',
@@ -62,16 +74,14 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access from pipeline without environment' do
-          build = create(:ee_ci_build, pipeline: pipeline, user: project_owner)
-          value = read_project_secret_as_pipeline(project_secrets_manager, build, 'GLOBAL_SECRET')
+          value = read_project_secret_as_pipeline(project_secrets_manager, build_without_environment, 'GLOBAL_SECRET')
 
           expect(value).to eq('global-value')
         end
 
         it 'can access from pipeline with any environment' do
-          build = create(:ee_ci_build, :with_deployment, pipeline: pipeline,
-            user: project_owner, environment: production_environment.name)
-          value = read_project_secret_as_pipeline(project_secrets_manager, build, 'GLOBAL_SECRET')
+          value = read_project_secret_as_pipeline(
+            project_secrets_manager, build_with_production_environment, 'GLOBAL_SECRET')
 
           expect(value).to eq('global-value')
         end
@@ -84,27 +94,21 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access when pipeline has matching environment' do
-          build = create(:ee_ci_build, :with_deployment, pipeline: pipeline,
-            user: project_owner, environment: production_environment.name)
-          value = read_project_secret_as_pipeline(project_secrets_manager, build, 'PROD_SECRET')
+          value = read_project_secret_as_pipeline(
+            project_secrets_manager, build_with_production_environment, 'PROD_SECRET')
 
           expect(value).to eq('prod-value')
         end
 
         it 'cannot access when pipeline has different environment' do
-          build = create(:ee_ci_build, :with_deployment, pipeline: pipeline,
-            user: project_owner, environment: staging_environment.name)
-
           expect do
-            read_project_secret_as_pipeline(project_secrets_manager, build, 'PROD_SECRET')
+            read_project_secret_as_pipeline(project_secrets_manager, build_with_staging_environment, 'PROD_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
 
         it 'cannot access when pipeline has no environment' do
-          build = create(:ee_ci_build, pipeline: pipeline, user: project_owner)
-
           expect do
-            read_project_secret_as_pipeline(project_secrets_manager, build, 'PROD_SECRET')
+            read_project_secret_as_pipeline(project_secrets_manager, build_without_environment, 'PROD_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
       end
@@ -116,15 +120,13 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access when pipeline ref matches branch' do
-          build = create(:ee_ci_build, pipeline: pipeline, user: project_owner)
-          value = read_project_secret_as_pipeline(project_secrets_manager, build, 'MASTER_SECRET')
+          value = read_project_secret_as_pipeline(
+            project_secrets_manager, build_without_environment, 'MASTER_SECRET')
 
           expect(value).to eq('master-value')
         end
 
         it 'cannot access when pipeline ref does not match branch' do
-          feature_pipeline = create(:ci_pipeline, project: project, sha: project.commit.id,
-            ref: 'feature-branch', status: 'success', user: project_owner)
           build = create(:ee_ci_build, pipeline: feature_pipeline, user: project_owner)
 
           expect do
@@ -140,33 +142,25 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access when pipeline ref and environment both match' do
-          build = create(:ee_ci_build, :with_deployment, pipeline: pipeline,
-            user: project_owner, environment: production_environment.name)
-          value = read_project_secret_as_pipeline(project_secrets_manager, build, 'MASTER_PROD')
+          value = read_project_secret_as_pipeline(
+            project_secrets_manager, build_with_production_environment, 'MASTER_PROD')
 
           expect(value).to eq('master-prod-value')
         end
 
         it 'cannot access when pipeline ref matches but environment does not' do
-          build = create(:ee_ci_build, :with_deployment, pipeline: pipeline,
-            user: project_owner, environment: staging_environment.name)
-
           expect do
-            read_project_secret_as_pipeline(project_secrets_manager, build, 'MASTER_PROD')
+            read_project_secret_as_pipeline(project_secrets_manager, build_with_staging_environment, 'MASTER_PROD')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
 
         it 'cannot access when pipeline ref matches but has no environment' do
-          build = create(:ee_ci_build, pipeline: pipeline, user: project_owner)
-
           expect do
-            read_project_secret_as_pipeline(project_secrets_manager, build, 'MASTER_PROD')
+            read_project_secret_as_pipeline(project_secrets_manager, build_without_environment, 'MASTER_PROD')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
 
         it 'cannot access when environment matches but ref does not' do
-          feature_pipeline = create(:ci_pipeline, project: project, sha: project.commit.id,
-            ref: 'feature-branch', status: 'success', user: project_owner)
           build = create(:ee_ci_build, :with_deployment, pipeline: feature_pipeline,
             user: project_owner, environment: production_environment.name)
 
@@ -183,7 +177,6 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
     let_it_be(:project) { create(:project, :repository, namespace: namespace) }
     let_it_be(:project_in_same_namespace) { create(:project, :repository, namespace: namespace) }
     let_it_be(:project_owner) { create(:user, owner_of: project) }
-    let_it_be(:project_developer) { create(:user, developer_of: project) }
     let_it_be(:owner_of_project_in_same_namespace) { create(:user, owner_of: project_in_same_namespace) }
 
     let_it_be(:forked_project) { fork_project(project, project_owner, repository: true) }
@@ -212,7 +205,16 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         ref: forked_project.default_branch, status: 'success', user: project_owner)
     end
 
-    let(:project_build) { create(:ee_ci_build, pipeline: project_pipeline, user: project_owner) }
+    let_it_be(:project_build) { create(:ee_ci_build, pipeline: project_pipeline, user: project_owner) }
+
+    let_it_be(:build_of_project_in_same_namespace) do
+      create(:ee_ci_build, pipeline: pipeline_of_project_in_same_namespace,
+        user: owner_of_project_in_same_namespace)
+    end
+
+    let_it_be(:build_of_forked_project) do
+      create(:ee_ci_build, pipeline: forked_project_pipeline, user: project_owner)
+    end
 
     before do
       clean_all_kv_secrets_engines
@@ -246,20 +248,15 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
       end
 
       it 'cannot read secret with pipeline_jwt of project in same namespace' do
-        build = create(:ee_ci_build, pipeline: pipeline_of_project_in_same_namespace,
-          user: owner_of_project_in_same_namespace)
-
         expect do
-          read_project_secret_as_pipeline(project_secrets_manager, build, 'my_secret')
+          read_project_secret_as_pipeline(project_secrets_manager, build_of_project_in_same_namespace, 'my_secret')
         end.to raise_error(SecretsManagement::SecretsManagerClient::AuthenticationError,
           /token project_id does not match project/)
       end
 
       it 'rejects pipeline_jwt of forked project with CEL error' do
-        build = create(:ee_ci_build, pipeline: forked_project_pipeline, user: project_owner)
-
         expect do
-          read_project_secret_as_pipeline(project_secrets_manager, build, 'my_secret')
+          read_project_secret_as_pipeline(project_secrets_manager, build_of_forked_project, 'my_secret')
         end.to raise_error(SecretsManagement::SecretsManagerClient::AuthenticationError,
           /token project_id does not match project/)
       end
@@ -275,8 +272,9 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
     let_it_be(:production_environment) { create(:environment, project: project, name: 'production') }
     let_it_be(:staging_environment) { create(:environment, project: project, name: 'staging') }
 
-    before_all do
-      group.add_owner(owner)
+    let_it_be(:pipeline) do
+      create(:ci_pipeline, project: project, sha: project.commit.id,
+        ref: project.default_branch, status: 'success', user: owner)
     end
 
     before do
@@ -285,9 +283,11 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
     end
 
     describe 'unprotected pipeline accessing secrets' do
-      let_it_be(:pipeline) do
-        create(:ci_pipeline, project: project, sha: project.commit.id,
-          ref: project.default_branch, status: 'success', user: owner)
+      let_it_be(:unprotected_build) { create(:ee_ci_build, pipeline: pipeline, user: owner) }
+
+      let_it_be(:unprotected_build_with_production_environment) do
+        create(:ee_ci_build, :with_deployment, pipeline: pipeline, user: owner,
+          environment: production_environment.name)
       end
 
       context 'with global secret (environment: "*")' do
@@ -303,16 +303,14 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access the secret from unprotected pipeline without environment' do
-          build = create(:ee_ci_build, pipeline: pipeline, user: owner)
-          secret_value = read_group_secret_as_pipeline(group_secrets_manager, build, 'GLOBAL_SECRET')
+          secret_value = read_group_secret_as_pipeline(group_secrets_manager, unprotected_build, 'GLOBAL_SECRET')
 
           expect(secret_value).to eq('global-value')
         end
 
         it 'can access the secret from pipeline with any environment' do
-          build = create(:ee_ci_build, :with_deployment, pipeline: pipeline,
-            user: owner, environment: production_environment.name)
-          secret_value = read_group_secret_as_pipeline(group_secrets_manager, build, 'GLOBAL_SECRET')
+          secret_value = read_group_secret_as_pipeline(
+            group_secrets_manager, unprotected_build_with_production_environment, 'GLOBAL_SECRET')
 
           expect(secret_value).to eq('global-value')
         end
@@ -331,9 +329,8 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access the secret when pipeline has matching environment' do
-          build = create(:ee_ci_build, :with_deployment, pipeline: pipeline,
-            user: owner, environment: production_environment.name)
-          secret_value = read_group_secret_as_pipeline(group_secrets_manager, build, 'PROD_SECRET')
+          secret_value = read_group_secret_as_pipeline(
+            group_secrets_manager, unprotected_build_with_production_environment, 'PROD_SECRET')
 
           expect(secret_value).to eq('prod-value')
         end
@@ -348,10 +345,8 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'cannot access the secret when pipeline has no environment' do
-          build = create(:ee_ci_build, pipeline: pipeline, user: owner)
-
           expect do
-            read_group_secret_as_pipeline(group_secrets_manager, build, 'PROD_SECRET')
+            read_group_secret_as_pipeline(group_secrets_manager, unprotected_build, 'PROD_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
       end
@@ -369,10 +364,8 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'cannot access protected secret from unprotected pipeline' do
-          build = create(:ee_ci_build, pipeline: pipeline, user: owner)
-
           expect do
-            read_group_secret_as_pipeline(group_secrets_manager, build, 'PROTECTED_SECRET')
+            read_group_secret_as_pipeline(group_secrets_manager, unprotected_build, 'PROTECTED_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
       end
@@ -390,20 +383,25 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'cannot access protected env secret from unprotected pipeline with matching environment' do
-          build = create(:ee_ci_build, :with_deployment, pipeline: pipeline,
-            user: owner, environment: production_environment.name)
-
           expect do
-            read_group_secret_as_pipeline(group_secrets_manager, build, 'PROTECTED_PROD_SECRET')
+            read_group_secret_as_pipeline(
+              group_secrets_manager, unprotected_build_with_production_environment, 'PROTECTED_PROD_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
       end
     end
 
     describe 'protected pipeline accessing secrets' do
-      let_it_be(:pipeline) do
-        create(:ci_pipeline, project: project, sha: project.commit.id,
-          ref: project.default_branch, status: 'success', user: owner)
+      let_it_be(:protected_build) { create(:ee_ci_build, :protected, pipeline: pipeline, user: owner) }
+
+      let_it_be(:protected_build_with_production_environment) do
+        create(:ee_ci_build, :protected, :with_deployment, pipeline: pipeline, user: owner,
+          environment: production_environment.name)
+      end
+
+      let_it_be(:protected_build_with_staging_environment) do
+        create(:ee_ci_build, :protected, :with_deployment, pipeline: pipeline, user: owner,
+          environment: staging_environment.name)
       end
 
       context 'with unprotected global secret (environment: "*", protected: false)' do
@@ -419,8 +417,8 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access unprotected global secret from protected pipeline' do
-          build = create(:ee_ci_build, :protected, pipeline: pipeline, user: owner)
-          secret_value = read_group_secret_as_pipeline(group_secrets_manager, build, 'UNPROTECTED_GLOBAL_SECRET')
+          secret_value = read_group_secret_as_pipeline(
+            group_secrets_manager, protected_build, 'UNPROTECTED_GLOBAL_SECRET')
 
           expect(secret_value).to eq('unprotected-global-value')
         end
@@ -439,27 +437,22 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access unprotected env secret from protected pipeline with matching environment' do
-          build = create(:ee_ci_build, :protected, :with_deployment, pipeline: pipeline,
-            user: owner, environment: production_environment.name)
-          secret_value = read_group_secret_as_pipeline(group_secrets_manager, build, 'UNPROTECTED_PROD_SECRET')
+          secret_value = read_group_secret_as_pipeline(
+            group_secrets_manager, protected_build_with_production_environment, 'UNPROTECTED_PROD_SECRET')
 
           expect(secret_value).to eq('unprotected-prod-value')
         end
 
         it 'cannot access unprotected env secret from protected pipeline with wrong environment' do
-          build = create(:ee_ci_build, :protected, :with_deployment, pipeline: pipeline,
-            user: owner, environment: staging_environment.name)
-
           expect do
-            read_group_secret_as_pipeline(group_secrets_manager, build, 'UNPROTECTED_PROD_SECRET')
+            read_group_secret_as_pipeline(
+              group_secrets_manager, protected_build_with_staging_environment, 'UNPROTECTED_PROD_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
 
         it 'cannot access unprotected env secret from protected pipeline with no environment' do
-          build = create(:ee_ci_build, :protected, pipeline: pipeline, user: owner)
-
           expect do
-            read_group_secret_as_pipeline(group_secrets_manager, build, 'UNPROTECTED_PROD_SECRET')
+            read_group_secret_as_pipeline(group_secrets_manager, protected_build, 'UNPROTECTED_PROD_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
       end
@@ -477,8 +470,7 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access protected secret from protected pipeline' do
-          build = create(:ee_ci_build, :protected, pipeline: pipeline, user: owner)
-          secret_value = read_group_secret_as_pipeline(group_secrets_manager, build, 'PROTECTED_SECRET')
+          secret_value = read_group_secret_as_pipeline(group_secrets_manager, protected_build, 'PROTECTED_SECRET')
 
           expect(secret_value).to eq('protected-value')
         end
@@ -497,27 +489,22 @@ RSpec.describe 'Secrets Manager Secret Access', :gitlab_secrets_manager, feature
         end
 
         it 'can access the secret when pipeline is protected and has matching environment' do
-          build = create(:ee_ci_build, :protected, :with_deployment, pipeline: pipeline,
-            user: owner, environment: production_environment.name)
-          secret_value = read_group_secret_as_pipeline(group_secrets_manager, build, 'PROTECTED_PROD_SECRET')
+          secret_value = read_group_secret_as_pipeline(
+            group_secrets_manager, protected_build_with_production_environment, 'PROTECTED_PROD_SECRET')
 
           expect(secret_value).to eq('protected-prod-value')
         end
 
         it 'cannot access the secret when pipeline is protected but has wrong environment' do
-          build = create(:ee_ci_build, :protected, :with_deployment, pipeline: pipeline,
-            user: owner, environment: staging_environment.name)
-
           expect do
-            read_group_secret_as_pipeline(group_secrets_manager, build, 'PROTECTED_PROD_SECRET')
+            read_group_secret_as_pipeline(
+              group_secrets_manager, protected_build_with_staging_environment, 'PROTECTED_PROD_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
 
         it 'cannot access the secret when pipeline is protected but has no environment' do
-          build = create(:ee_ci_build, :protected, pipeline: pipeline, user: owner)
-
           expect do
-            read_group_secret_as_pipeline(group_secrets_manager, build, 'PROTECTED_PROD_SECRET')
+            read_group_secret_as_pipeline(group_secrets_manager, protected_build, 'PROTECTED_PROD_SECRET')
           end.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
         end
       end

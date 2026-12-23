@@ -150,18 +150,103 @@ RSpec.describe 'getting organization information', feature_category: :organizati
         let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
       end
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_organization, :read_organization_user] do
+        let(:user) { private_organization_owner.user }
+        let(:boundary_object) { :instance }
+        let(:query_param) { { 'id' => private_organization.to_gid } }
+        let(:organization_fields) { 'organizationUsers { nodes { userPermissions { deleteOrganizationUser } } }' }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { [:organization, :organization_users, :nodes, 0, :user_permissions] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_organization, :read_organization_user] do
+        let(:user) { private_organization_owner.user }
+        let(:boundary_object) { :instance }
+        let(:query_param) { { 'id' => private_organization.to_gid } }
+        let(:organization_fields) { 'organizationUsers { nodes { accessLevel { stringValue } } }' }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { [:organization, :organization_users, :nodes, 0, :access_level, :string_value] }
+      end
+
       it 'returns correct organization user fields' do
         request_organization
 
         organization_user_nodes = graphql_data_at(:organization, :organizationUsers, :nodes)
         expected_attributes = {
           "accessLevel" => { "integerValue" => 50, "stringValue" => "OWNER" },
-          "badges" => [{ "text" => "It's you!", "variant" => 'neutral' }],
+          "badges" => [
+            { "text" => "Organization admin", "variant" => 'success' },
+            { "text" => "It's you!", "variant" => 'neutral' }
+          ],
           "id" => organization_owner.to_global_id.to_s,
           "isLastOwner" => true,
           "user" => { "id" => user.to_global_id.to_s }
         }
         expect(organization_user_nodes).to include(expected_attributes)
+      end
+
+      it 'does not expose instance admin badges to an organization owner' do
+        admin_member = create(:organization_user, organization: organization, user: create(:admin)).user
+
+        request_organization
+
+        admin_node = graphql_data_at(:organization, :organizationUsers, :nodes).find do |node|
+          node["user"]["id"] == admin_member.to_global_id.to_s
+        end
+
+        expect(admin_node["badges"]).not_to include({ "text" => "Admin", "variant" => 'success' })
+      end
+
+      context 'when the user is a member but not an owner' do
+        let(:current_user) { create(:organization_user, organization: organization).user }
+
+        it 'returns organization users without owner-only fields' do
+          request_organization
+
+          expect(graphql_data_at(:organization, :organizationUsers, :nodes)).to include(
+            "accessLevel" => nil,
+            "badges" => nil,
+            "id" => organization_owner.to_global_id.to_s,
+            "isLastOwner" => nil,
+            "user" => { "id" => user.to_global_id.to_s }
+          )
+        end
+      end
+
+      context 'when requesting adminOrganization' do
+        let(:organization_fields) { 'organizationUsers { nodes { id userPermissions { adminOrganization } } }' }
+
+        def admin_organization_for(organization_user)
+          node = graphql_data_at(:organization, :organizationUsers, :nodes).find do |candidate|
+            candidate['id'] == organization_user.to_global_id.to_s
+          end
+
+          node.dig('userPermissions', 'adminOrganization')
+        end
+
+        it 'is true for an organization owner' do
+          request_organization
+
+          expect(admin_organization_for(organization_owner)).to be(true)
+        end
+
+        it 'is false for a member who is not an owner' do
+          member = create(:organization_user, organization: organization).user
+
+          post_graphql(query, current_user: member)
+
+          expect(admin_organization_for(organization_owner)).to be(false)
+        end
+
+        it 'is false for an owner denied only update_organization' do
+          stub_ability(user, organization_owner, update_organization: false)
+
+          request_organization
+
+          expect(admin_organization_for(organization_owner)).to be(false)
+        end
       end
 
       it 'avoids N+1 queries for all the fields' do
@@ -173,6 +258,136 @@ RSpec.describe 'getting organization information', feature_category: :organizati
         project.add_developer(organization_user_from_project.user)
 
         expect { run_query }.not_to exceed_query_limit(base_query_count)
+      end
+
+      context 'with search argument' do
+        let_it_be(:searched_user) { create(:user, organizations: [], name: 'Jane Searchable') }
+        let_it_be(:searched_organization_user) do
+          create(:organization_user, organization: organization, user: searched_user)
+        end
+
+        let(:search) { 'searchable' }
+        let(:organization_fields) do
+          <<~FIELDS
+            organizationUsers(search: "#{search}") {
+              nodes {
+                id
+              }
+            }
+          FIELDS
+        end
+
+        it 'returns only the matching organization users' do
+          request_organization
+
+          expect(graphql_data_at(:organization, :organizationUsers, :nodes))
+            .to contain_exactly(a_graphql_entity_for(searched_organization_user))
+        end
+
+        context 'when paginating' do
+          let_it_be(:newer_searched_organization_user) do
+            create(:organization_user, organization: organization,
+              user: create(:user, organizations: [], name: 'John Searchable'))
+          end
+
+          let(:page_args) { 'first: 1' }
+          let(:organization_fields) do
+            <<~FIELDS
+              organizationUsers(search: "#{search}", #{page_args}) {
+                nodes { id }
+                pageInfo { endCursor }
+              }
+            FIELDS
+          end
+
+          shared_examples 'pages after the cursor' do
+            it 'returns the next page after the cursor' do
+              request_organization
+
+              expect(graphql_data_at(:organization, :organizationUsers, :nodes))
+                .to contain_exactly(a_graphql_entity_for(newer_searched_organization_user))
+
+              cursor = graphql_data_at(:organization, :organizationUsers, :pageInfo, :endCursor)
+              post_graphql(query.sub('first: 1', "first: 1, after: \"#{cursor}\""), current_user: current_user)
+
+              expect(graphql_data_at(:organization, :organizationUsers, :nodes))
+                .to contain_exactly(a_graphql_entity_for(searched_organization_user))
+            end
+          end
+
+          context 'when fewer members match than the sparse search limit' do
+            it_behaves_like 'pages after the cursor'
+          end
+
+          context 'when as many members match as the sparse search limit' do
+            before do
+              stub_const('Organizations::OrganizationUsersFinder::SPARSE_SEARCH_LIMIT', 2)
+            end
+
+            it_behaves_like 'pages after the cursor'
+          end
+        end
+
+        context 'when the search times out' do
+          before do
+            allow(ApplicationRecord).to receive(:with_fast_read_statement_timeout)
+              .and_raise(ActiveRecord::QueryCanceled)
+          end
+
+          it 'nulls only the nullable nodes field' do
+            request_organization
+
+            expect(graphql_data_at(:organization, :organizationUsers)).to eq('nodes' => nil)
+            expect(graphql_errors).to contain_exactly(a_hash_including(
+              'path' => %w[organization organizationUsers nodes],
+              'extensions' => { 'code' => 'search_too_broad' }
+            ))
+          end
+
+          context 'when pageInfo is also selected' do
+            let(:organization_fields) do
+              <<~FIELDS
+                organizationUsers(search: "#{search}") {
+                  nodes { id }
+                  pageInfo { hasNextPage }
+                }
+              FIELDS
+            end
+
+            it 'nulls the organization and returns an error for each page field' do
+              request_organization
+
+              expect(graphql_data_at(:organization)).to be_nil
+              expect(graphql_errors.pluck('path')).to contain_exactly(
+                %w[organization organizationUsers nodes],
+                %w[organization organizationUsers pageInfo hasNextPage]
+              )
+            end
+          end
+        end
+
+        context 'when search is too short for partial matching' do
+          let(:search) { 'ja' }
+
+          it 'returns no partial matches' do
+            request_organization
+
+            expect(graphql_data_at(:organization, :organizationUsers, :nodes)).to be_empty
+          end
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :autocomplete_users, graphql: true,
+          use_second_scope: false do
+          def request
+            post_graphql(query, current_user: current_user)
+          end
+        end
+      end
+
+      it_behaves_like 'unthrottled endpoint', rate_limit_key: :autocomplete_users, graphql: true do
+        def request
+          post_graphql(query, current_user: current_user)
+        end
       end
 
       private
@@ -237,6 +452,93 @@ RSpec.describe 'getting organization information', feature_category: :organizati
         end
       end
 
+      context 'with `sort: "similarity"`' do
+        # `zeta` is the closer match but has the lower ID, so this distinguishes
+        # similarity from the `id_desc` fallback.
+        let_it_be(:closest_match) do
+          create(:group, :private, name: 'zeta', organization: organization) { |g| g.add_developer(user) }
+        end
+
+        let_it_be(:distant_match) do
+          create(:group, :private, name: 'analytics zeta reporting', organization: organization) do |g|
+            g.add_developer(user)
+          end
+        end
+
+        let(:organization_fields) do
+          <<~FIELDS
+            id
+            groups(search: "zeta", allAvailable: false, sort: "similarity") {
+              nodes {
+                fullPath
+              }
+            }
+          FIELDS
+        end
+
+        it 'ranks the closest match first' do
+          request_organization
+
+          expect(groups.pluck('fullPath')).to eq([closest_match.full_path, distant_match.full_path])
+        end
+
+        context 'when the scope is not bounded by membership' do
+          let(:organization_fields) do
+            <<~FIELDS
+              id
+              groups(search: "zeta", allAvailable: true, sort: "similarity") {
+                nodes {
+                  fullPath
+                }
+              }
+            FIELDS
+          end
+
+          it 'falls back to id_desc' do
+            request_organization
+
+            expect(groups.pluck('fullPath')).to eq([distant_match.full_path, closest_match.full_path])
+          end
+        end
+      end
+
+      context 'with `sort: "storage_size_keyset_desc"`' do
+        # The larger group has the lower ID, so honoring the sort would list it first, while
+        # the `id_desc` fallback lists it last.
+        let_it_be(:large_group) do
+          create(:group, :private, name: 'storage-large', organization: organization) do |g|
+            g.add_developer(user)
+            create(:project, namespace: g,
+              statistics: build(:project_statistics, namespace: g, storage_size: 200.megabytes))
+          end
+        end
+
+        let_it_be(:small_group) do
+          create(:group, :private, name: 'storage-small', organization: organization) do |g|
+            g.add_developer(user)
+            create(:project, namespace: g,
+              statistics: build(:project_statistics, namespace: g, storage_size: 1.megabyte))
+          end
+        end
+
+        let(:organization_fields) do
+          <<~FIELDS
+            id
+            groups(search: "storage", sort: "storage_size_keyset_desc") {
+              nodes {
+                fullPath
+              }
+            }
+          FIELDS
+        end
+
+        it 'drops the sort for a non-admin' do
+          request_organization
+
+          expect(groups.pluck('fullPath')).to eq([small_group.full_path, large_group.full_path])
+        end
+      end
+
       context 'with negated `ids` argument' do
         let(:organization_fields) do
           <<~FIELDS
@@ -256,6 +558,66 @@ RSpec.describe 'getting organization information', feature_category: :organizati
 
           expect(groups.pluck('id')).not_to include(private_group.to_global_id.to_s)
           expect(groups.pluck('id')).to include(public_group.to_global_id.to_s)
+        end
+      end
+
+      context 'with `ownedOnly` argument' do
+        shared_examples 'filtering groups by owner role' do
+          let(:organization_fields) do
+            <<~FIELDS
+              id
+              path
+              groups(ownedOnly: #{owned_only}) {
+                nodes {
+                  id
+                }
+              }
+            FIELDS
+          end
+
+          context 'when `ownedOnly` is true' do
+            let(:owned_only) { true }
+
+            it 'returns only groups where the current user is an owner' do
+              request_organization
+
+              expect(groups).to contain_exactly(a_graphql_entity_for(owned_group))
+            end
+          end
+
+          context 'when `ownedOnly` is false' do
+            let(:owned_only) { false }
+
+            it 'returns all accessible groups' do
+              request_organization
+
+              expect(groups.pluck('id')).to include(
+                owned_group.to_global_id.to_s,
+                developer_group.to_global_id.to_s
+              )
+            end
+          end
+        end
+
+        context 'when organization is not the default organization' do
+          let_it_be(:owned_group) { create(:group, organization: organization, owners: user) }
+          let_it_be(:developer_group) { create(:group, organization: organization, developers: user) }
+
+          it_behaves_like 'filtering groups by owner role'
+        end
+
+        context 'when organization is the default organization' do
+          # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- Organizations::GroupsFinder branches on
+          # `organization.default?`, so the default organization needs its own coverage.
+          let_it_be(:default_organization) { create(:organization, :default) }
+          # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+          let_it_be(:owned_group) { create(:group, organization: default_organization, owners: user) }
+          let_it_be(:developer_group) { create(:group, organization: default_organization, developers: user) }
+
+          let(:organization) { default_organization }
+          let(:query_param) { { 'id' => default_organization.to_gid } }
+
+          it_behaves_like 'filtering groups by owner role'
         end
       end
 
@@ -289,6 +651,58 @@ RSpec.describe 'getting organization information', feature_category: :organizati
       end
     end
 
+    context 'when requesting groups of an organization that links a group' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- linked groups come from the default organization
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be(:linked_organization) { create(:organization, :public) }
+      let_it_be(:linked_group) do
+        create(:group, :private, name: 'linked', organization: default_organization, developers: user)
+      end
+
+      let_it_be(:linked_subgroup) do
+        create(:group, :private, name: 'linked-subgroup', parent: linked_group, organization: default_organization)
+      end
+
+      let_it_be(:link) { create(:organization_linked_group, organization: linked_organization, group: linked_group) }
+      let_it_be(:linked_organization_group) do
+        create(:group, name: 'org-group', organization: linked_organization, developers: user)
+      end
+
+      let(:organization) { linked_organization }
+      let(:groups) { graphql_data_at(:organization, :groups, :nodes) }
+
+      before_all do
+        create(:group, organization: default_organization, developers: user)
+      end
+
+      it 'returns the linked group tree alongside the groups in the organization' do
+        request_organization
+
+        expect(groups).to contain_exactly(
+          a_graphql_entity_for(linked_group),
+          a_graphql_entity_for(linked_subgroup),
+          a_graphql_entity_for(linked_organization_group)
+        )
+      end
+
+      it_behaves_like 'sorted paginated query' do
+        let(:sort_param) { 'name_asc' }
+        let(:first_param) { 2 }
+        let(:data_path) { [:organization, :groups] }
+        let(:all_records) do
+          [linked_group, linked_subgroup, linked_organization_group].map { |group| global_id_of(group).to_s }
+        end
+      end
+
+      def pagination_query(params)
+        graphql_query_for(
+          :organization, { id: linked_organization.to_global_id },
+          query_nodes(:groups, :id, include_pagination_info: true, args: params)
+        )
+      end
+    end
+
     context 'when requesting projects' do
       let(:projects) { graphql_data_at(:organization, :projects, :nodes) }
       let(:organization_fields) do
@@ -314,6 +728,69 @@ RSpec.describe 'getting organization information', feature_category: :organizati
 
       it 'returns projects' do
         expect(projects).to contain_exactly(a_graphql_entity_for(project))
+      end
+
+      context 'when the organization links a group' do
+        # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- linked groups come from the default organization
+        let_it_be(:default_organization) { create(:organization, :default) }
+        # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+        let_it_be(:linked_organization) { create(:organization, :public) }
+        let_it_be(:linked_group) { create(:group, :private, organization: default_organization, developers: user) }
+        let_it_be(:linked_group_project) { create(:project, :private, group: linked_group) }
+        let_it_be(:linked_subgroup_project) do
+          create(:project, :private, group: create(:group, :private, parent: linked_group))
+        end
+
+        let_it_be(:linked_organization_project) do
+          create(:project, organization: linked_organization) { |p| p.add_developer(user) }
+        end
+
+        let(:organization) { linked_organization }
+
+        before_all do
+          create(:project, group: create(:group, organization: default_organization, developers: user))
+          create(:organization_linked_group, organization: linked_organization, group: linked_group)
+        end
+
+        it 'returns only projects in the organization' do
+          expect(projects).to contain_exactly(a_graphql_entity_for(linked_organization_project))
+        end
+
+        context 'with includeLinkedGroup: true' do
+          let(:organization_fields) do
+            <<~FIELDS
+              projects(includeLinkedGroup: true) {
+                nodes {
+                  id
+                }
+              }
+            FIELDS
+          end
+
+          it 'returns projects in the linked group tree alongside projects in the organization' do
+            expect(projects).to contain_exactly(
+              a_graphql_entity_for(linked_group_project),
+              a_graphql_entity_for(linked_subgroup_project),
+              a_graphql_entity_for(linked_organization_project)
+            )
+          end
+        end
+
+        context 'with includeLinkedGroup: false' do
+          let(:organization_fields) do
+            <<~FIELDS
+              projects(includeLinkedGroup: false) {
+                nodes {
+                  id
+                }
+              }
+            FIELDS
+          end
+
+          it 'returns only projects in the organization' do
+            expect(projects).to contain_exactly(a_graphql_entity_for(linked_organization_project))
+          end
+        end
       end
 
       describe 'project searching' do
@@ -345,8 +822,16 @@ RSpec.describe 'getting organization information', feature_category: :organizati
       end
 
       describe 'project sorting' do
-        let_it_be(:another_project) { create(:project, organization: organization) { |p| p.add_developer(user) } }
-        let_it_be(:another_project2) { create(:project, organization: organization) { |p| p.add_developer(user) } }
+        # Letter-only names that bracket the factory's "Project N Name", so the name order does not
+        # depend on the database collation or the sequence number.
+        let_it_be(:another_project) do
+          create(:project, name: 'Alpha', organization: organization) { |p| p.add_developer(user) }
+        end
+
+        let_it_be(:another_project2) do
+          create(:project, name: 'Zulu', organization: organization) { |p| p.add_developer(user) }
+        end
+
         let_it_be(:all_projects) { [another_project2, another_project, project] }
         let_it_be(:first_param) { 2 }
         let_it_be(:data_path) { [:organization, :projects] }

@@ -11,9 +11,8 @@ export default {
     visible: {
       type: Boolean,
       required: true,
-      default: false,
     },
-    scannerName: {
+    profileName: {
       type: String,
       required: true,
     },
@@ -21,16 +20,16 @@ export default {
   emits: ['confirm', 'cancel'],
   computed: {
     modalTitle() {
-      return sprintf(s__('SecurityProfiles|Disable %{scannerName}'), {
-        scannerName: this.scannerName,
+      return sprintf(s__('SecurityProfiles|Disable %{profileName}'), {
+        profileName: this.profileName,
       });
     },
     confirmationMessage() {
       return sprintf(
         s__(
-          'SecurityProfiles|You are about to disable %{scannerName} for this project. Are you sure you want to proceed?',
+          'SecurityProfiles|You are about to disable the %{profileName} profile for this project. Are you sure you want to proceed?',
         ),
-        { scannerName: this.scannerName },
+        { profileName: this.profileName },
       );
     },
     actionPrimaryProps() {

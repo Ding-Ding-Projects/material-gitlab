@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Aggregates::Sources::PostgresHll, :clean_gitlab_redis_shared_state do
+RSpec.describe Gitlab::Usage::Metrics::Aggregates::Sources::PostgresHll, :clean_gitlab_redis_shared_state, feature_category: :service_ping do
   let_it_be(:start_date) { 7.days.ago }
   let_it_be(:end_date) { Date.current }
   let_it_be(:recorded_at) { Time.current }
@@ -11,8 +11,6 @@ RSpec.describe Gitlab::Usage::Metrics::Aggregates::Sources::PostgresHll, :clean_
 
   let(:metric_1) { 'metric_1' }
   let(:metric_2) { 'metric_2' }
-  let(:metric_names) { [metric_1, metric_2] }
-  let(:error_rate) { Gitlab::Database::PostgresHll::BatchDistinctCounter::ERROR_RATE }
 
   describe '.save_aggregated_metrics' do
     subject(:save_aggregated_metrics) do

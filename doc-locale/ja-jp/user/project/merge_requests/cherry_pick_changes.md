@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: あるブランチから別のブランチに単一のコミットを追加する場合は、Gitコミットをcherry-pickします。
 title: 変更をcherry-pickする
 ---
@@ -74,7 +74,7 @@ GitLab UIまたはAPIの外部でチェリーピックされたコミットで�
   > [!note]
   > [システムノート](#view-system-notes-for-cherry-picked-commits)は、早送りマージ方式を使用すると作成されません。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. 左サイドバーで、**コード** > **マージリクエスト**を選択し、目的のマージリクエストを見つけます。
@@ -84,7 +84,7 @@ GitLab UIまたはAPIの外部でチェリーピックされたコミットで�
    ![マージリクエストをCherry-pick](img/cherry_pick_v15_4.png)
 1. ダイアログで、cherry-pick先のプロジェクトとブランチを選択します。
 1. オプション。**これらの変更で新しいマージリクエストを開始**を選択します。
-1. **Cherry-pick**を選択します。
+1. **cherry-pick**を選択します。
 
 ## 単一のコミットをcherry-pickする {#cherry-pick-a-single-commit}
 
@@ -102,7 +102,7 @@ GitLabプロジェクトの複数の場所から単一のコミットをcherry-p
 1. 右上隅で、**オプション** > **cherry-pick**を選択します。
 1. cherry-pickダイアログで、cherry-pick先のプロジェクトとブランチを選択します。
 1. オプション。**これらの変更で新しいマージリクエストを開始**を選択します。
-1. **Cherry-pick**を選択します。
+1. **cherry-pick**を選択します。
 
 ### リポジトリのファイルビューから {#from-the-file-view-of-a-repository}
 
@@ -115,7 +115,7 @@ GitLabプロジェクトの複数の場所から単一のコミットをcherry-p
 1. 右上隅で、**オプション** > **cherry-pick**を選択します。
 1. cherry-pickダイアログで、cherry-pick先のプロジェクトとブランチを選択します。
 1. オプション。**これらの変更で新しいマージリクエストを開始**を選択します。
-1. **Cherry-pick**を選択します。
+1. **cherry-pick**を選択します。
 
 ## 別の親コミットを選択する {#select-a-different-parent-commit}
 

@@ -2,11 +2,20 @@ export const addIsChildEpicTrueProperty = (obj) => ({ ...obj, isChildEpic: true 
 
 export const generateKey = (epic) => `${epic.isChildEpic ? 'child-epic-' : 'epic-'}${epic.id}`;
 
+// Scrolls only the roadmap shell, horizontally. `scrollIntoView` would also scroll ancestors
+// and vertically, which can push the toolbar under the panel header.
 export const scrollToCurrentDay = (parentEl) => {
   const todayIndicatorEl = parentEl.querySelector('.js-current-day-indicator');
-  if (todayIndicatorEl) {
-    todayIndicatorEl.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const shellEl = parentEl.closest('.js-roadmap-shell');
+  if (!todayIndicatorEl || !shellEl) {
+    return;
   }
+
+  const indicatorRect = todayIndicatorEl.getBoundingClientRect();
+  const shellRect = shellEl.getBoundingClientRect();
+  const indicatorCenter = indicatorRect.left - shellRect.left + shellEl.scrollLeft;
+
+  shellEl.scrollLeft = indicatorCenter + indicatorRect.width / 2 - shellEl.clientWidth / 2;
 };
 
 /**

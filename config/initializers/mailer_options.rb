@@ -14,4 +14,13 @@ Rails.application.config.after_initialize do
 
   # Assigns store for JobWrapper class for accuracy of client-side metric's store label
   ActiveJob::QueueAdapters::SidekiqAdapter::JobWrapper.sidekiq_options store: store_name
+
+  ActiveJob::QueueAdapters::SidekiqAdapter::JobWrapper.include(Gitlab::SidekiqLogging::ActiveJobLoggingExtras::Wrapper)
+  ActionMailer::MailDeliveryJob.include(Gitlab::SidekiqLogging::ActiveJobLoggingExtras::Job)
+
+  # All mails share this job class, so log which mail it sends for cost attribution.
+  ActionMailer::MailDeliveryJob.before_perform do |job|
+    mailer_class, mailer_method = job.arguments
+    job.log_hash_metadata_on_done(mailer_class: mailer_class, mailer_method: mailer_method)
+  end
 end

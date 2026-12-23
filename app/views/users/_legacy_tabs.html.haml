@@ -9,6 +9,7 @@
         .js-infinite-scrolling-root
           %ul.content_list.gl-list-none.gl-pl-0.user-activity-content.js-infinite-scrolling-content{ data: { href: user_activity_path } }
           .js-infinite-scrolling-page-end
+            .js-infinite-scrolling-error
             .js-infinite-scrolling-loading
               .loading
                 = render Pajamas::SpinnerComponent.new(size: :md)

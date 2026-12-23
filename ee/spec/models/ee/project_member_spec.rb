@@ -3,53 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe ProjectMember, feature_category: :groups_and_projects do
+  using RSpec::Parameterized::TableSyntax
+
   it { is_expected.to include_module(EE::ProjectMember) }
 
   it_behaves_like 'member validations' do
     let(:entity) { create(:project, group: group) }
-  end
-
-  context 'validates GMA enforcement' do
-    let_it_be(:group) { create(:group_with_managed_accounts, :private) }
-    let_it_be(:entity) { create(:project, namespace: group) }
-
-    before do
-      stub_feature_flags(group_managed_accounts: true)
-    end
-
-    context 'enforced group managed account enabled' do
-      before do
-        stub_licensed_features(group_saml: true)
-      end
-
-      it 'allows adding a user linked to the GMA account as project member' do
-        user = create(:user, :group_managed, managing_group: group)
-        member = entity.add_developer(user)
-
-        expect(member).to be_valid
-      end
-
-      it 'does not allow adding a user not linked to the GMA account as project member' do
-        member = entity.add_developer(create(:user))
-
-        expect(member).not_to be_valid
-        expect(member.errors.messages[:user]).to include('is not in the group enforcing Group Managed Account')
-      end
-
-      it 'allows adding a project bot' do
-        member = entity.add_developer(create(:user, :project_bot))
-
-        expect(member).to be_valid
-      end
-    end
-
-    context 'enforced group managed account disabled' do
-      it 'allows adding any user as project member' do
-        member = entity.add_developer(create(:user))
-
-        expect(member).to be_valid
-      end
-    end
   end
 
   describe 'scopes' do
@@ -122,7 +81,7 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
     end
   end
 
-  context 'SSO enforcement for project-provisioned service accounts' do
+  context 'with SSO enforcement for project-provisioned service accounts' do
     let_it_be(:root_group) { create(:group) }
     let_it_be_with_reload(:project) { create(:project, namespace: root_group) }
     let_it_be(:saml_provider) { create(:saml_provider, group: root_group, enforced_sso: true) }
@@ -209,7 +168,7 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
     end
   end
 
-  describe 'delete protected environment acceses cascadingly' do
+  describe 'delete protected environment accesses cascadingly' do
     let_it_be_with_reload(:project) { create(:project) }
     let_it_be(:user) { create(:user) }
     let_it_be(:environment) { create(:environment, project: project) }
@@ -247,7 +206,7 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
         .to include(deploy_access_for_diffent_user, deploy_access_for_group, deploy_access_for_maintainer_role)
     end
 
-    context 'when the user is assiged to multiple protected environments in the same project' do
+    context 'when the user is assigned to multiple protected environments in the same project' do
       let!(:other_protected_environment) { create(:protected_environment, project: project, name: 'staging') }
       let!(:other_deploy_access) do
         create(:protected_environment_deploy_access_level, protected_environment: other_protected_environment,
@@ -263,7 +222,7 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
       end
     end
 
-    context 'when the user is assiged to multiple protected environments across different projects' do
+    context 'when the user is assigned to multiple protected environments across different projects' do
       let!(:other_project) { create(:project) }
       let!(:other_protected_environment) { create(:protected_environment, project: other_project, name: 'staging') }
       let!(:other_deploy_access) do
@@ -312,6 +271,32 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
         .to change { ProtectedBranch::PushAccessLevel.count }.by(-2)
     end
 
+    it 'deletes associated unprotect_access_levels on branches that have another unprotect rule' do
+      protected_branches.each do |protected_branch|
+        protected_branch.unprotect_access_levels.create!(access_level: Gitlab::Access::MAINTAINER)
+        protected_branch.unprotect_access_levels.create!(user: user)
+      end
+
+      expect { member.destroy! }
+        .to change { ProtectedBranch::UnprotectAccessLevel.by_user(user).count }.by(-2)
+        .and change { ProtectedBranch::UnprotectAccessLevel.count }.by(-2)
+    end
+
+    context "when the user is a branch's only unprotect rule" do
+      let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+
+      before do
+        protected_branches.first.unprotect_access_levels.create!(user: user)
+      end
+
+      it 'keeps the rule so other maintainers still cannot unprotect the branch', :aggregate_failures do
+        expect { member.destroy! }
+          .not_to change { ProtectedBranch::UnprotectAccessLevel.count }
+
+        expect(protected_branches.first.reload.can_unprotect?(maintainer)).to be(false)
+      end
+    end
+
     context 'when user still has inherited access to the project' do
       let!(:inherited_membership) { group.add_guest(user) }
 
@@ -332,6 +317,16 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
         expect { member.destroy! }
           .not_to change { ProtectedBranch::PushAccessLevel.count }
       end
+
+      it 'does not delete associated unprotect_access_levels in the project' do
+        protected_branches.each do |protected_branch|
+          protected_branch.unprotect_access_levels.create!(access_level: Gitlab::Access::MAINTAINER)
+          protected_branch.unprotect_access_levels.create!(user: user)
+        end
+
+        expect { member.destroy! }
+          .not_to change { ProtectedBranch::UnprotectAccessLevel.count }
+      end
     end
   end
 
@@ -348,6 +343,53 @@ RSpec.describe ProjectMember, feature_category: :groups_and_projects do
       expect(member.invite_accepted_at).to be_nil
       expect(member.invite_token).not_to be_nil
       expect(member).not_to receive(:after_accept_invite)
+    end
+
+    context 'with an instance-wide membership lock' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:project) { create(:project, group: group) }
+      # `member` stays `let` (not `let_it_be`): the lock-disabled example accepts the invite and
+      # mutates the row, which would leak into other examples if the record were shared.
+      let(:member) { create(:project_member, :invited, project: project) }
+
+      where(:setting) { %i[lock_memberships_to_ldap lock_memberships_to_saml] }
+
+      with_them do
+        it 'does not accept the invite when the lock is enabled' do
+          stub_application_setting(setting => true)
+
+          member.accept_invite!(user)
+
+          expect(member.user).to be_nil
+          expect(member.invite_accepted_at).to be_nil
+          expect(member.invite_token).not_to be_nil
+        end
+
+        it 'accepts the invite when the lock is disabled' do
+          stub_application_setting(setting => false)
+
+          member.accept_invite!(user)
+
+          expect(member.reload.user).to eq(user)
+          expect(member.invite_accepted_at).not_to be_nil
+        end
+
+        context 'when the invited user is a service account' do
+          let(:user) { create(:user, :service_account) }
+
+          # Not exempt: acceptance has no acting user to authorize a service
+          # account past the lock, so the pre-lock invite stays blocked.
+          it 'does not accept the invite when the lock is enabled' do
+            stub_application_setting(setting => true)
+
+            member.accept_invite!(user)
+
+            expect(member.user).to be_nil
+            expect(member.invite_accepted_at).to be_nil
+            expect(member.invite_token).not_to be_nil
+          end
+        end
+      end
     end
   end
 

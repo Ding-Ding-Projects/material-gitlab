@@ -100,7 +100,7 @@ module Issues
     end
 
     def allowed?
-      current_user&.can?(:set_issue_crm_contacts, issue)
+      Ability.allowed?(current_user, :set_issue_crm_contacts, issue)
     end
 
     def valid_params?
@@ -149,7 +149,7 @@ module Issues
     end
 
     def error_too_many
-      ServiceResponse.error(payload: issue, message: _("You can only add up to %{max_contacts} contacts at one time") % { max_contacts: MAX_ADDITIONAL_CONTACTS })
+      ServiceResponse.error(payload: issue, message: format(_("You can only add up to %{max_contacts} contacts at one time"), max_contacts: MAX_ADDITIONAL_CONTACTS))
     end
   end
 end

@@ -18,7 +18,7 @@ RSpec.describe Mutations::DastSiteProfiles::Delete, feature_category: :dynamic_a
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:mutation_result) do
       mutation.resolve(id: dast_site_profile.to_global_id)
     end
 
@@ -29,7 +29,7 @@ RSpec.describe Mutations::DastSiteProfiles::Delete, feature_category: :dynamic_a
         end
 
         it 'deletes the dast_site_profile' do
-          expect { subject }.to change { DastSiteProfile.count }.by(-1)
+          expect { mutation_result }.to change { DastSiteProfile.count }.by(-1)
         end
 
         context 'when there is an issue deleting the dast_site_profile' do
@@ -38,7 +38,7 @@ RSpec.describe Mutations::DastSiteProfiles::Delete, feature_category: :dynamic_a
               allow(service).to receive(:execute).and_return(double(success?: false, errors: ['Name is weird']))
             end
 
-            expect(subject[:errors]).to include('Name is weird')
+            expect(mutation_result[:errors]).to include('Name is weird')
           end
         end
       end

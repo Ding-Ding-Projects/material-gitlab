@@ -15,7 +15,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/gitaly"
 
-	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v19/proto/go/gitalypb"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
 )
@@ -106,6 +106,35 @@ func TestHandleReceivePack_Success(t *testing.T) {
 	require.Equal(t, "user-123", mockServer.captured.glID)
 	require.Equal(t, "testuser", mockServer.captured.glUsername)
 	require.Equal(t, "project-456", mockServer.captured.glRepository)
+}
+
+func TestReceivePackFlushesProgress(t *testing.T) {
+	release := make(chan struct{})
+
+	addr := startSmartHTTPServer(t, &mockReceivePackServer{
+		receivePackFunc: func(stream gitalypb.SmartHTTPService_PostReceivePackServer) error {
+			for {
+				_, err := stream.Recv()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					return err
+				}
+			}
+			if err := stream.Send(&gitalypb.PostReceivePackResponse{Data: []byte(progressPacket)}); err != nil {
+				return err
+			}
+
+			select {
+			case <-release:
+				return nil
+			case <-stream.Context().Done():
+				return stream.Context().Err()
+			}
+		},
+	})
+	requireProgressFlushed(t, addr, release, "git-receive-pack", handleReceivePack)
 }
 
 func TestHandleReceivePack_GitalyError(t *testing.T) {

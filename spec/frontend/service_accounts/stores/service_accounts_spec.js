@@ -1,13 +1,13 @@
 import MockAdapter from 'axios-mock-adapter';
 import { setActivePinia, createPinia } from 'pinia';
 
-import axios from '~/lib/utils/axios_utils';
 import {
   HTTP_STATUS_OK,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
   HTTP_STATUS_NO_CONTENT,
   HTTP_STATUS_CREATED,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import axios from '~/lib/utils/axios_utils';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import { useServiceAccounts } from '~/service_accounts/stores/service_accounts';
 
@@ -64,7 +64,7 @@ describe('useAccessTokens store', () => {
 
   describe('actions', () => {
     describe('fetchServiceAccounts', () => {
-      it('sets busy to true when fetching', () => {
+      it('sets busy to true while fetching', () => {
         store.fetchServiceAccounts(url, params);
 
         expect(store.busy).toBe(true);
@@ -173,15 +173,19 @@ describe('useAccessTokens store', () => {
         );
       });
 
-      it('calls the create endpoint with the correct params when using a user provided email', async () => {
-        await store.createServiceAccount(url, { ...values, email: 'test@gitlab.com' });
+      describe('when using a user provided email', () => {
+        beforeEach(async () => {
+          await store.createServiceAccount(url, { ...values, email: 'test@gitlab.com' });
+        });
 
-        expect(mockAxios.history.post[0]).toEqual(
-          expect.objectContaining({
-            url,
-            data: '{"username":"service_account_group_33_71573d686886d1e49b90c9705f4f534b","name":"Service account user","email":"test@gitlab.com"}',
-          }),
-        );
+        it('calls the create endpoint with the correct params', () => {
+          expect(mockAxios.history.post[0]).toEqual(
+            expect.objectContaining({
+              url,
+              data: '{"username":"service_account_group_33_71573d686886d1e49b90c9705f4f534b","name":"Service account user","email":"test@gitlab.com"}',
+            }),
+          );
+        });
       });
 
       it('shows alert', async () => {
@@ -268,15 +272,19 @@ describe('useAccessTokens store', () => {
         );
       });
 
-      it('calls the edit endpoint with the correct params when using a user provided email', async () => {
-        await store.editServiceAccount(url, { ...values, email: 'test@gitlab.com' });
+      describe('when using a user provided email', () => {
+        beforeEach(async () => {
+          await store.editServiceAccount(url, { ...values, email: 'test@gitlab.com' });
+        });
 
-        expect(mockAxios.history.patch[0]).toEqual(
-          expect.objectContaining({
-            url: `${url}/85`,
-            data: '{"username":"service_account_group_33_71573d686886d1e49b90c9705f4f534b","name":"Service account user","email":"test@gitlab.com"}',
-          }),
-        );
+        it('calls the edit endpoint with the correct params', () => {
+          expect(mockAxios.history.patch[0]).toEqual(
+            expect.objectContaining({
+              url: `${url}/85`,
+              data: '{"username":"service_account_group_33_71573d686886d1e49b90c9705f4f534b","name":"Service account user","email":"test@gitlab.com"}',
+            }),
+          );
+        });
       });
 
       it('shows alert', async () => {

@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロジェクトリポジトリストレージの移動API
 ---
 
@@ -79,7 +79,7 @@ GET /projects/:project_id/repository_storage_moves
 
 APIの結果は[ページネーション](rest/_index.md#pagination)されるため、デフォルトでは、`GET`リクエストは一度に20件の結果を返します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -121,7 +121,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /project_repository_storage_moves/:repository_storage_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -161,7 +161,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:project_id/repository_storage_moves/:repository_storage_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -202,7 +202,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:project_id/repository_storage_moves
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型 | 必須 | 説明                                                                                                                                                                                                        |
 | --------- | ---- | -------- |--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -248,7 +248,7 @@ curl --request POST \
 POST /project_repository_storage_moves
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |

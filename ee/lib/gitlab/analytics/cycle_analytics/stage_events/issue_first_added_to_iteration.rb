@@ -20,12 +20,11 @@ module Gitlab
             Issue
           end
 
-          override :object_type
           def event_model
             ResourceIterationEvent
           end
 
-          override :object_type
+          override :issuable_id_column
           def issuable_id_column
             event_model.arel_table[:issue_id]
           end

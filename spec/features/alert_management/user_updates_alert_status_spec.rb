@@ -17,7 +17,7 @@ RSpec.describe 'User updates Alert Management status', :js, feature_category: :i
 
   context 'when a developer+ displays the alerts list and the alert service is enabled they can update an alert status' do
     it 'shows the alert table with an alert status dropdown' do
-      expect(page).to have_selector('.gl-table')
+      expect(page).to have_css('.gl-table')
       expect(find('.dropdown-menu-selectable')).to have_content('Triggered')
     end
 

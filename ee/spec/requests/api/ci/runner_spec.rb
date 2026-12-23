@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe API::Ci::Runner, feature_category: :runner_core do
-  let_it_be_with_reload(:project) { create(:project, :repository, :in_group, :allow_runner_registration_token) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo, :in_group, :allow_runner_registration_token) }
 
   let_it_be_with_reload(:user) { create(:user, developer_of: project) }
   let_it_be(:ref) { 'master' }
@@ -15,7 +15,7 @@ RSpec.describe API::Ci::Runner, feature_category: :runner_core do
     let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: ref) }
 
     describe 'POST /api/v4/jobs/request' do
-      context 'secrets management' do
+      context 'with secrets management' do
         let(:valid_secrets) do
           {
             DATABASE_PASSWORD: {
@@ -59,7 +59,7 @@ RSpec.describe API::Ci::Runner, feature_category: :runner_core do
             end
 
             context 'when runner supports secrets' do
-              context 'Vault Secrets' do
+              context 'with Vault Secrets' do
                 before do
                   create(:ci_variable, project: project, key: 'VAULT_SERVER_URL', value: 'https://vault.example.com')
                   create(:ci_variable, project: project, key: 'VAULT_AUTH_ROLE', value: 'production')
@@ -96,15 +96,34 @@ RSpec.describe API::Ci::Runner, feature_category: :runner_core do
                 end
               end
 
-              context 'GitLab Secrets Manager secrets' do
+              context 'with GitLab Secrets Manager secrets' do
                 let(:secrets) { native_secrets }
-                let!(:project_secrets_manager) { create(:project_secrets_manager, project: project, status: 1) }
+                let_it_be(:project_secrets_manager) { create(:project_secrets_manager, project: project, status: 1) }
 
                 before do
                   allow_any_instance_of(SecretsManagement::ProjectSecretsManager).to receive(:ci_jwt).and_return('jwt_token') # rubocop:disable RSpec/AnyInstanceOf -- It's not the next instance
-                  # SM availability requires `license AND FF AND enrollment`.
-                  # License is stubbed above, FF defaults on; enrollment must be set.
+                  # SM availability requires `license AND enrollment`.
+                  # License is stubbed above; enrollment must be set.
                   enroll_instance_in_secrets_manager
+                  # Job scheduling resolves with `.for!`, which the helper above does not stub.
+                  allow(::SecretsManagement::Entitlement).to receive(:for!)
+                    .and_return(::SecretsManagement::Entitlement.new(state: :paid))
+                end
+
+                context 'when the entitlement denies access' do
+                  before do
+                    allow(::SecretsManagement::Entitlement).to receive(:for!).and_return(
+                      ::SecretsManagement::Entitlement.new(state: :blocked, blocked_reason: :trial_expired)
+                    )
+                  end
+
+                  it 'drops the build before runner assignment and returns no job' do
+                    request_job_with_secrets_supported
+
+                    expect(response).to have_gitlab_http_status(:no_content)
+                    expect(ci_build.reload).to be_failed
+                    expect(ci_build.failure_reason).to eq('secrets_manager_access_denied')
+                  end
                 end
 
                 context 'when the instance is not enrolled in Secrets Manager' do
@@ -112,11 +131,14 @@ RSpec.describe API::Ci::Runner, feature_category: :runner_core do
                     stub_application_setting(secrets_manager_instance_enrolled: false)
                   end
 
-                  it 'returns an empty secrets manager payload' do
+                  # The group is not available, so job scheduling drops the build
+                  # instead of shipping an empty secrets manager payload.
+                  it 'drops the build before runner assignment and returns no job' do
                     request_job_with_secrets_supported
 
-                    expect(response).to have_gitlab_http_status(:created)
-                    expect(json_response.dig('secrets', 'SERVER_PASSWORD', 'gitlab_secrets_manager')).to eq({})
+                    expect(response).to have_gitlab_http_status(:no_content)
+                    expect(ci_build.reload).to be_failed
+                    expect(ci_build.failure_reason).to eq('secrets_manager_access_denied')
                   end
                 end
 
@@ -154,7 +176,7 @@ RSpec.describe API::Ci::Runner, feature_category: :runner_core do
             end
           end
 
-          context 'job does not have secrets configured' do
+          context 'when job does not have secrets configured' do
             let(:secrets) { {} }
 
             it 'doesn not return secrets configuration' do
@@ -171,7 +193,7 @@ RSpec.describe API::Ci::Runner, feature_category: :runner_core do
             stub_licensed_features(ci_secrets_management: false)
           end
 
-          context 'job has secrets configured' do
+          context 'when job has secrets configured' do
             let(:secrets) { valid_secrets }
 
             it 'does not return secrets configuration' do

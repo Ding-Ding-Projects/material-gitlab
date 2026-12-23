@@ -31,44 +31,32 @@ module Analytics
 
       def get_frontmatter_yaml
         frontmatter_match = glql_yaml.match(FRONTMATTER_REGEX)
-        query = ''
-        config = {}
+        return [{}, ''] unless frontmatter_match
 
-        begin
-          if frontmatter_match
-            # Frontmatter format
-            config_yaml = frontmatter_match[:config].strip
-            query = frontmatter_match[:query].strip
-            config = config_yaml.empty? ? {} : YAML.safe_load(config_yaml)
-          end
-
-          [config, query]
-        rescue Psych::Exception
-          [{}, '']
-        end
-      end
-
-      def get_standard_yaml
-        # Check if it's pure YAML (no frontmatter)
-        begin
-          parsed = YAML.safe_load(glql_yaml)
-
-          if parsed.is_a?(Hash) && parsed['query']
-            # Pure YAML format with query key
-            query = parsed.delete('query')
-            config = parsed
-          else
-            # Assume it's just a query string
-            query = glql_yaml.strip
-            config = {}
-          end
-        rescue Psych::SyntaxError, Psych::Exception
-          # Not valid YAML, treat as plain query
-          query = glql_yaml.strip
-          config = {}
-        end
+        config_yaml = frontmatter_match[:config].strip
+        query = frontmatter_match[:query].strip
+        config = YAML.safe_load(config_yaml)
+        # A blank, null, or comment-only config parses to nil and counts as empty.
+        config = {} if config.nil?
+        raise ArgumentError, 'Front matter configuration must be YAML key-value pairs' unless config.is_a?(Hash)
 
         [config, query]
+      rescue Psych::Exception, TypeError
+        # Psych raises TypeError for malformed tags, such as `!float ~`.
+        [{}, '']
+      end
+
+      # Pure YAML with a `query` key, otherwise the whole input is a plain query string
+      def get_standard_yaml
+        parsed = YAML.safe_load(glql_yaml)
+        return [{}, glql_yaml.strip] unless parsed.is_a?(Hash) && parsed['query']
+
+        query = parsed.delete('query')
+        raise ArgumentError, 'Query must be a string' unless query.is_a?(String)
+
+        [parsed, query]
+      rescue Psych::Exception, TypeError
+        [{}, glql_yaml.strip]
       end
     end
   end

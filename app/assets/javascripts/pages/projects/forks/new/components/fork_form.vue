@@ -278,8 +278,9 @@ export default {
         visitUrl(data.web_url);
       } catch (error) {
         this.isSaving = false;
+        const rawMessage = error?.response?.data?.message;
         const message =
-          error?.response?.data?.message?.join('. ') ||
+          (Array.isArray(rawMessage) ? rawMessage.join('. ') : rawMessage) ||
           s__('ForkProject|An error occurred while forking the project. Please try again.');
         createAlert({
           message,

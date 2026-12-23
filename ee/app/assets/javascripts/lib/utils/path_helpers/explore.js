@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -15,17 +15,20 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * - controller#action: `explore/ai_catalog#index`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const exploreAiCatalogAgentsPath = /*#__PURE__*/ (...args) => {
   const _organizationExploreAiCatalogAgentsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[6,"agents"]]]]]]]]]]);
   const _exploreAiCatalogAgentsPath = /*#__PURE__*/ __jsr.r({}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[6,"agents"]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationExploreAiCatalogAgentsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreAiCatalogAgentsPath(organizationPath, ...routeArgs);
   }
 
-  return _exploreAiCatalogAgentsPath(...args);
+  return _exploreAiCatalogAgentsPath(...routeArgs);
 };
 
 /**
@@ -38,17 +41,20 @@ export const exploreAiCatalogAgentsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} id
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const exploreAiCatalogAgentPath = /*#__PURE__*/ (...args) => {
   const _organizationExploreAiCatalogAgentPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[2,[6,"agents"],[2,[7,"/"],[3,"id"]]]]]]]]]]]]);
   const _exploreAiCatalogAgentPath = /*#__PURE__*/ __jsr.r({"id":{"r":true}}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[2,[6,"agents"],[2,[7,"/"],[3,"id"]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationExploreAiCatalogAgentPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreAiCatalogAgentPath(organizationPath, ...routeArgs);
   }
 
-  return _exploreAiCatalogAgentPath(...args);
+  return _exploreAiCatalogAgentPath(...routeArgs);
 };
 
 /**
@@ -60,17 +66,20 @@ export const exploreAiCatalogAgentPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `explore/ai_catalog#index`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const exploreAiCatalogFlowsPath = /*#__PURE__*/ (...args) => {
   const _organizationExploreAiCatalogFlowsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[6,"flows"]]]]]]]]]]);
   const _exploreAiCatalogFlowsPath = /*#__PURE__*/ __jsr.r({}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[6,"flows"]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationExploreAiCatalogFlowsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreAiCatalogFlowsPath(organizationPath, ...routeArgs);
   }
 
-  return _exploreAiCatalogFlowsPath(...args);
+  return _exploreAiCatalogFlowsPath(...routeArgs);
 };
 
 /**
@@ -83,17 +92,71 @@ export const exploreAiCatalogFlowsPath = /*#__PURE__*/ (...args) => {
  *
  * @param {any} id
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const exploreAiCatalogFlowPath = /*#__PURE__*/ (...args) => {
   const _organizationExploreAiCatalogFlowPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[2,[6,"flows"],[2,[7,"/"],[3,"id"]]]]]]]]]]]]);
   const _exploreAiCatalogFlowPath = /*#__PURE__*/ __jsr.r({"id":{"r":true}}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[2,[6,"flows"],[2,[7,"/"],[3,"id"]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationExploreAiCatalogFlowPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreAiCatalogFlowPath(organizationPath, ...routeArgs);
   }
 
-  return _exploreAiCatalogFlowPath(...args);
+  return _exploreAiCatalogFlowPath(...routeArgs);
+};
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/explore/ai-catalog/skills`
+ * - Path helper: `explore_ai_catalog_skills_path`
+ * - URL helper: `explore_ai_catalog_skills_url`
+ * - controller#action: `explore/ai_catalog#index`
+ *
+ * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
+ * @returns {string} route path
+ */
+export const exploreAiCatalogSkillsPath = /*#__PURE__*/ (...args) => {
+  const _organizationExploreAiCatalogSkillsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[6,"skills"]]]]]]]]]]);
+  const _exploreAiCatalogSkillsPath = /*#__PURE__*/ __jsr.r({}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[6,"skills"]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreAiCatalogSkillsPath(organizationPath, ...routeArgs);
+  }
+
+  return _exploreAiCatalogSkillsPath(...routeArgs);
+};
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/explore/ai-catalog/skills/:id`
+ * - Path helper: `explore_ai_catalog_skill_path`
+ * - URL helper: `explore_ai_catalog_skill_url`
+ * - controller#action: `explore/ai_catalog#index`
+ *
+ * @param {any} id
+ * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
+ * @returns {string} route path
+ */
+export const exploreAiCatalogSkillPath = /*#__PURE__*/ (...args) => {
+  const _organizationExploreAiCatalogSkillPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[2,[6,"skills"],[2,[7,"/"],[3,"id"]]]]]]]]]]]]);
+  const _exploreAiCatalogSkillPath = /*#__PURE__*/ __jsr.r({"id":{"r":true}}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[2,[7,"/"],[2,[6,"skills"],[2,[7,"/"],[3,"id"]]]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreAiCatalogSkillPath(organizationPath, ...routeArgs);
+  }
+
+  return _exploreAiCatalogSkillPath(...routeArgs);
 };
 
 /**
@@ -105,16 +168,69 @@ export const exploreAiCatalogFlowPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `explore/ai_catalog#index`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const exploreAiCatalogPath = /*#__PURE__*/ (...args) => {
   const _organizationExploreAiCatalogPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"vueroute":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]]]]]);
   const _exploreAiCatalogPath = /*#__PURE__*/ __jsr.r({"vueroute":{}}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"ai-catalog"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationExploreAiCatalogPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreAiCatalogPath(organizationPath, ...routeArgs);
   }
 
-  return _exploreAiCatalogPath(...args);
+  return _exploreAiCatalogPath(...routeArgs);
+};
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/explore/gitlab-intelligence(/*vueroute)`
+ * - Path helper: `explore_gitlab_intelligence_path`
+ * - URL helper: `explore_gitlab_intelligence_url`
+ * - controller#action: `explore/gitlab_intelligence#index`
+ *
+ * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
+ * @returns {string} route path
+ */
+export const exploreGitlabIntelligencePath = /*#__PURE__*/ (...args) => {
+  const _organizationExploreGitlabIntelligencePath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"vueroute":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"gitlab-intelligence"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]]]]]);
+  const _exploreGitlabIntelligencePath = /*#__PURE__*/ __jsr.r({"vueroute":{}}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"gitlab-intelligence"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreGitlabIntelligencePath(organizationPath, ...routeArgs);
+  }
+
+  return _exploreGitlabIntelligencePath(...routeArgs);
+};
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/explore/analytics_dashboards(/*vueroute)(.:format)`
+ * - Path helper: `explore_analytics_dashboards_path`
+ * - URL helper: `explore_analytics_dashboards_url`
+ * - controller#action: `explore/analytics_dashboards#index`
+ *
+ * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
+ * @returns {string} route path
+ */
+export const exploreAnalyticsDashboardsPath = /*#__PURE__*/ (...args) => {
+  const _organizationExploreAnalyticsDashboardsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"vueroute":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"analytics_dashboards"],[2,[1,[2,[7,"/"],[5,[3,"vueroute"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]);
+  const _exploreAnalyticsDashboardsPath = /*#__PURE__*/ __jsr.r({"vueroute":{},"format":{}}, [2,[7,"/"],[2,[6,"explore"],[2,[7,"/"],[2,[6,"analytics_dashboards"],[2,[1,[2,[7,"/"],[5,[3,"vueroute"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationExploreAnalyticsDashboardsPath(organizationPath, ...routeArgs);
+  }
+
+  return _exploreAnalyticsDashboardsPath(...routeArgs);
 };
 

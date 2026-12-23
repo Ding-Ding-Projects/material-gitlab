@@ -3,7 +3,7 @@ import { GlButton, GlCollapse, GlAnimatedChevronLgRightDownIcon } from '@gitlab/
 import { uniqueId } from 'lodash-es';
 import { historyPushState } from '~/lib/utils/common_utils';
 
-import { __ } from '~/locale';
+import { __, sprintf } from '~/locale';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
 export default {
@@ -39,10 +39,13 @@ export default {
       return this.localExpanded ? 'true' : 'false';
     },
     toggleButtonText() {
-      return this.localExpanded ? this.$options.i18n.collapseText : this.$options.i18n.expandText;
+      return this.localExpanded ? __('Collapse') : __('Expand');
     },
     toggleButtonAriaLabel() {
-      return `${this.toggleButtonText} ${this.glSlots().title || this.title}`;
+      const title = this.glSlots().title || this.title;
+      return this.localExpanded
+        ? sprintf(__('Collapse %{title}'), { title }, false)
+        : sprintf(__('Expand %{title}'), { title }, false);
     },
     expandedClass() {
       return this.localExpanded ? 'expanded' : '';
@@ -74,12 +77,6 @@ export default {
       this.localExpanded = !this.localExpanded;
       this.$emit('toggle-expand', this.localExpanded);
     },
-  },
-  i18n: {
-    collapseText: __('Collapse'),
-    expandText: __('Expand'),
-    collapseAriaLabel: __('Collapse settings section'),
-    expandAriaLabel: __('Expand settings section'),
   },
 };
 </script>
@@ -116,12 +113,12 @@ export default {
             {{ title }}
           </h2>
         </button>
-        <p class="gl-m-0 gl-text-subtle"><slot name="description"></slot></p>
+        <p class="gl-m-0 gl-text-subtle"><slot name="description" /></p>
       </div>
     </div>
     <gl-collapse :id="collapseId" :visible="localExpanded" data-testid="settings-block-content">
       <div class="gl-pl-7 gl-pt-5 @sm/panel:gl-pl-8">
-        <slot></slot>
+        <slot />
       </div>
     </gl-collapse>
   </section>

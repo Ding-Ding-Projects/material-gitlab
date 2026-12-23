@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Environment Automation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Limites de débit pour les utilisateurs authentifiés dans GitLab Dedicated, limites par défaut par architecture de référence et stratégies de gestion."
 title: Limites de débit pour les utilisateurs authentifiés
 ---

@@ -1,0 +1,21 @@
+---
+description: Click the View session action on the Session started toast after a Duo session is started from a merge request or pipeline trigger
+internal_events: true
+status: active
+action: click_view_session_action_on_session_started_toast
+identifiers:
+- project
+- namespace
+- user
+additional_properties:
+  label:
+    description: Surface the session was started from - fix_pipeline, merge_request_fix_pipeline, merge_request_dependency_bump, or merge_request_code_conflict
+product_group: agent_execution
+product_categories:
+- duo_agent_platform
+milestone: '19.8'
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284663
+tiers:
+- premium
+- ultimate
+classification: duo

@@ -22,7 +22,6 @@ const badgeIcons = {
     closed: 'merge-request-close',
     merged: 'merge',
   },
-  default: { opened: 'issue-open-m', closed: 'issue-close' },
 };
 
 const normalizeState = (state) => {
@@ -65,7 +64,7 @@ export default {
     // states, instead of rendering an empty badge.
     const badgeVariant = badgeVariants[source][state] ?? 'neutral';
     const badgeLabel = badgeLabels[source][state] ?? capitalizeFirstCharacter(state);
-    const badgeIcon = badgeIcons[source][state] ?? null;
+    const badgeIcon = badgeIcons[source]?.[state] ?? null;
 
     return { badgeVariant, badgeLabel, badgeIcon };
   },

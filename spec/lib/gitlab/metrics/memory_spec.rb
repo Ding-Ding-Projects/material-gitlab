@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Metrics::Memory do
+RSpec.describe Gitlab::Metrics::Memory, feature_category: :durability_metrics do
   describe '.gc_heap_fragmentation' do
     subject(:call) do
       described_class.gc_heap_fragmentation(

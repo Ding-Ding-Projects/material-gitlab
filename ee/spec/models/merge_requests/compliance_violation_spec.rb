@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequests::ComplianceViolation, type: :model, feature_category: :compliance_management do
+RSpec.describe MergeRequests::ComplianceViolation, feature_category: :compliance_management do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:merge_request) { create(:merge_request, state: :merged, title: 'zyxw') }
@@ -40,24 +40,6 @@ RSpec.describe MergeRequests::ComplianceViolation, type: :model, feature_categor
     it { is_expected.to define_enum_for(:reason).with_values(::Enums::MergeRequests::ComplianceViolation.reasons) }
 
     it { is_expected.to define_enum_for(:severity_level).with_values(::Enums::MergeRequests::ComplianceViolation.severity_levels) }
-  end
-
-  describe '#by_approved_by_committer' do
-    let_it_be(:violations) do
-      [
-        create(:compliance_violation, :approved_by_committer, merge_request: merge_request, violating_user: user),
-        create(:compliance_violation, :approved_by_committer, merge_request: merge_request, violating_user: create(:user))
-      ]
-    end
-
-    before do
-      # Add a violation using a different reason to make sure it doesn't pick it up
-      create(:compliance_violation, :approved_by_insufficient_users, merge_request: merge_request, violating_user: user)
-    end
-
-    it 'returns the correct collection of violations' do
-      expect(merge_request.compliance_violations.by_approved_by_committer).to eq violations
-    end
   end
 
   describe '#by_group' do
@@ -173,24 +155,6 @@ RSpec.describe MergeRequests::ComplianceViolation, type: :model, feature_categor
 
     it 'returns the correct collection of violations' do
       expect(described_class.by_target_branch('master')).to contain_exactly(violations[1])
-    end
-  end
-
-  describe '.process_merge_request' do
-    it 'loops through each violation class', :aggregate_failures do
-      expect_next_instance_of(::Gitlab::ComplianceManagement::Violations::ApprovedByMergeRequestAuthor, merge_request) do |violation|
-        expect(violation).to receive(:execute)
-      end
-
-      expect_next_instance_of(::Gitlab::ComplianceManagement::Violations::ApprovedByCommitter, merge_request) do |violation|
-        expect(violation).to receive(:execute)
-      end
-
-      expect_next_instance_of(::Gitlab::ComplianceManagement::Violations::ApprovedByInsufficientUsers, merge_request) do |violation|
-        expect(violation).to receive(:execute)
-      end
-
-      described_class.process_merge_request(merge_request)
     end
   end
 end

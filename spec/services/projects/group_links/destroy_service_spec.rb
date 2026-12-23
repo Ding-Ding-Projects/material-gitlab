@@ -4,18 +4,18 @@ require 'spec_helper'
 
 RSpec.describe Projects::GroupLinks::DestroyService, '#execute', feature_category: :groups_and_projects do
   let_it_be(:user) { create :user }
-  let_it_be(:project) { create(:project, :private) }
+  let_it_be_with_reload(:project) { create(:project, :private) }
   let_it_be(:group) { create(:group) }
   let_it_be(:group_user) { create(:user, guest_of: group) }
 
   let(:group_access) { Gitlab::Access::DEVELOPER }
   let!(:group_link) { create(:project_group_link, project: project, group: group, group_access: group_access) }
 
-  subject { described_class.new(project, user) }
+  subject(:service) { described_class.new(project, user) }
 
   shared_examples_for 'removes group from project' do
     it 'removes group from project' do
-      expect { subject.execute(group_link) }.to change { project.reload.project_group_links.count }.from(1).to(0)
+      expect { service.execute(group_link) }.to change { project.reload.project_group_links.count }.from(1).to(0)
     end
   end
 
@@ -24,7 +24,7 @@ RSpec.describe Projects::GroupLinks::DestroyService, '#execute', feature_categor
 
     it 'returns 404 not found' do
       expect do
-        result = subject.execute(group_link)
+        result = service.execute(group_link)
 
         expect(result[:status]).to eq(:error)
         expect(result[:reason]).to eq(:not_found)
@@ -35,7 +35,7 @@ RSpec.describe Projects::GroupLinks::DestroyService, '#execute', feature_categor
   context 'if the user does not have access to destroy the link' do
     it 'returns 404 not found' do
       expect do
-        result = subject.execute(group_link)
+        result = service.execute(group_link)
 
         expect(result[:status]).to eq(:error)
         expect(result[:reason]).to eq(:forbidden)
@@ -44,37 +44,36 @@ RSpec.describe Projects::GroupLinks::DestroyService, '#execute', feature_categor
   end
 
   context 'when the user has proper permissions to remove a group-link from a project' do
-    context 'when the user is a OWNER in the project' do
-      before do
-        project.add_owner(user)
-      end
+    before_all do
+      project.add_owner(user)
+    end
 
+    context 'when the user is an OWNER in the project' do
       it_behaves_like 'removes group from project'
 
-      context 'project authorizations refresh', :sidekiq_inline do
+      context 'project authorizations refresh' do
         it 'calls AuthorizedProjectUpdate::ProjectRecalculateWorker to update project authorizations' do
           expect(AuthorizedProjectUpdate::ProjectRecalculateWorker)
             .to receive(:perform_async).with(group_link.project.id)
 
-          subject.execute(group_link)
+          service.execute(group_link)
         end
 
-        it 'calls AuthorizedProjectUpdate::UserRefreshFromReplicaWorker with a delay to update project authorizations' do
-          stub_feature_flags(do_not_run_safety_net_auth_refresh_jobs: false)
+        it_behaves_like 'leaves the project refresh to the refresh queue' do
+          let(:refresh_action) { service.execute(group_link) }
+          let(:queued_refresh_event) { { target_type: :project, target_id: project.id } }
+        end
 
-          expect(AuthorizedProjectUpdate::UserRefreshFromReplicaWorker).to(
-            receive(:bulk_perform_in).with(
-              1.hour,
-              [[group_user.id]],
-              batch_delay: 30.seconds, batch_size: 100
-            )
+        it 'enqueues a safety net refresh for group members' do
+          expect(AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker).to(
+            receive(:perform_async).with(group_link.group.id)
           )
 
-          subject.execute(group_link)
+          service.execute(group_link)
         end
 
         it 'updates project authorizations of users who had access to the project via the group share', :sidekiq_inline do
-          expect { subject.execute(group_link) }.to(
+          expect { service.execute(group_link) }.to(
             change { Ability.allowed?(group_user, :read_project, project) }
               .from(true).to(false))
         end
@@ -86,7 +85,7 @@ RSpec.describe Projects::GroupLinks::DestroyService, '#execute', feature_categor
             expect(TodosDestroyer::ProjectPrivateWorker).to receive(:perform_in).with(Todo::WAIT_FOR_DELETE, project.id)
             expect(project.private?).to be true
 
-            subject.execute(group_link)
+            service.execute(group_link)
           end
         end
 
@@ -97,18 +96,22 @@ RSpec.describe Projects::GroupLinks::DestroyService, '#execute', feature_categor
               expect(TodosDestroyer::ConfidentialIssueWorker).to receive(:perform_in).with(Todo::WAIT_FOR_DELETE, nil, project.id)
               expect(project.private?).to be false
 
-              subject.execute(group_link)
+              service.execute(group_link)
             end
           end
 
           context 'when project is public' do
-            let(:project) { create(:project, :public) }
+            before_all do
+              Project.where(id: project.id).update_all(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+            end
 
             it_behaves_like 'removes confidential todos'
           end
 
           context 'when project is internal' do
-            let(:project) { create(:project, :public) }
+            before_all do
+              Project.where(id: project.id).update_all(visibility_level: Gitlab::VisibilityLevel::INTERNAL)
+            end
 
             it_behaves_like 'removes confidential todos'
           end
@@ -118,35 +121,21 @@ RSpec.describe Projects::GroupLinks::DestroyService, '#execute', feature_categor
       context 'on trying to destroy a link with OWNER access' do
         let(:group_access) { Gitlab::Access::OWNER }
 
-        it 'does not remove the group from project' do
+        it 'removes the group from project and returns success' do
           expect do
-            result = subject.execute(group_link)
+            result = service.execute(group_link)
 
             expect(result[:status]).to eq(:success)
-          end.to change { project.reload.project_group_links.count }
+          end.to change { project.reload.project_group_links.count }.from(1).to(0)
         end
 
         context 'if the user is an OWNER of the group' do
-          before do
+          before_all do
             group.add_owner(user)
           end
 
           it_behaves_like 'removes group from project'
         end
-      end
-    end
-
-    context 'when the user is an OWNER in the project' do
-      before do
-        project.add_owner(user)
-      end
-
-      it_behaves_like 'removes group from project'
-
-      context 'on trying to destroy a link with OWNER access' do
-        let(:group_access) { Gitlab::Access::OWNER }
-
-        it_behaves_like 'removes group from project'
       end
     end
   end

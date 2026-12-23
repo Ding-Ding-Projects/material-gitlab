@@ -120,10 +120,13 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProjectCreateService, fe
       let(:container) { project }
       let(:current_user) { developer }
 
+      before_all do
+        project.add_owner(developer)
+      end
+
       before do
         project.update!(namespace: group)
         group.add_developer(developer)
-        project.add_owner(developer)
       end
 
       it 'successfully create the security policy project without errors' do
@@ -146,11 +149,52 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProjectCreateService, fe
         allow(service).to receive(:add_members).and_return([error_member])
       end
 
-      it 'returns error' do
+      it 'returns error with the created policy project' do
         response = service.execute
 
         expect(response[:status]).to eq(:error)
         expect(response[:message]).to eq('Project was created and assigned as security policy project, but failed adding users to the project.')
+        expect(response[:policy_project]).to eq(project.reload.security_orchestration_policy_configuration.security_policy_management_project)
+      end
+
+      it 'logs the member errors' do
+        expect(Gitlab::AppJsonLogger).to receive(:warn).with(hash_including(
+          Labkit::Fields::CLASS_NAME => described_class.name,
+          'message' => 'Failed to add users to security policy project',
+          Labkit::Fields::GL_PROJECT_ID => project.id,
+          'errors' => ['Source cannot be nil']
+        ))
+
+        service.execute
+      end
+    end
+
+    context 'when the group has membership lock enabled' do
+      before_all do
+        project.add_developer(developer)
+      end
+
+      before do
+        Group.find(group.id).update!(membership_lock: true)
+      end
+
+      it 'returns error with the created policy project' do
+        response = service.execute
+
+        expect(response[:status]).to eq(:error)
+        expect(response[:message]).to eq('Project was created and assigned as security policy project, but failed adding users to the project.')
+        expect(response[:policy_project]).to eq(project.reload.security_orchestration_policy_configuration.security_policy_management_project)
+        expect(response[:policy_project].team.developers).to be_empty
+      end
+
+      it 'logs that membership is locked' do
+        expect(Gitlab::AppJsonLogger).to receive(:warn).with(hash_including(
+          'message' => 'Failed to add users to security policy project',
+          Labkit::Fields::GL_PROJECT_ID => project.id,
+          'membership_locked' => true
+        ))
+
+        service.execute
       end
     end
 

@@ -1,8 +1,8 @@
 const path = require('path');
 
-const { IS_EE, IS_JH, ROOT_PATH } = require('../webpack.constants');
-const { CONTEXT_ALIASES } = require('./context_aliases_shared');
-const { USE_VUE3 } = require('./vue_version');
+const resolve = require('resolve');
+const { IS_EE, IS_JH, ROOT_PATH } = require('../rspack.constants');
+const { CONTEXT_ALIASES } = require('../vue3migration/aliases');
 
 const aliases = {
   // Map Apollo client to apollo/client/core to prevent react related imports from being loaded
@@ -12,12 +12,11 @@ const aliases = {
   images: path.join(ROOT_PATH, 'app/assets/images'),
   vendor: path.join(ROOT_PATH, 'vendor/assets/javascripts'),
   jquery$: 'jquery/dist/jquery.slim.js',
-  lodash$: 'lodash-es',
 
   // `raphael/raphael.no-deps` declares `eve` as an external dependency
   // (the package was renamed to `eve-raphael` years ago, but Raphael's
   // UMD wrapper still does `require("eve")`). Alias the bare name to
-  // the actual installed package so both webpack and Vite resolve it.
+  // the actual installed package so both Rspack and Vite resolve it.
   eve$: 'eve-raphael',
   shared_queries: path.join(ROOT_PATH, 'app/graphql/queries'),
 
@@ -47,10 +46,12 @@ const aliases = {
   ),
 
   // prevent loading of index.js to avoid duplicate instances of classes
-  graphql: path.join(ROOT_PATH, 'node_modules/graphql/index.mjs'),
+  graphql: require.resolve('graphql/index.mjs'),
 
-  // load mjs version instead of cjs
-  'markdown-it': path.join(ROOT_PATH, 'node_modules/markdown-it/index.mjs'),
+  // load mjs version instead of cjs, from prosemirror-markdown, which depends on it
+  'markdown-it': resolve.sync('markdown-it/index.mjs', {
+    basedir: path.dirname(resolve.sync('prosemirror-markdown/package.json')),
+  }),
 
   // test-environment-only aliases duplicated from Jest config
   'spec/test_constants$': path.join(ROOT_PATH, 'spec/frontend/__helpers__/test_constants'),
@@ -59,7 +60,6 @@ const aliases = {
   jest: path.join(ROOT_PATH, 'spec/frontend'),
   test_fixtures: path.join(ROOT_PATH, 'tmp/tests/frontend/fixtures'),
   test_fixtures_static: path.join(ROOT_PATH, 'spec/frontend/fixtures/static'),
-  test_helpers: path.join(ROOT_PATH, 'spec/frontend_integration/test_helpers'),
   public: path.join(ROOT_PATH, 'public'),
   storybook_addons: path.resolve(ROOT_PATH, 'storybook/config/addons'),
   storybook_helpers: path.resolve(ROOT_PATH, 'storybook/helpers'),
@@ -73,7 +73,6 @@ if (IS_EE) {
     ee_else_ce: path.join(ROOT_PATH, 'ee/app/assets/javascripts'),
     jh_else_ee: path.join(ROOT_PATH, 'ee/app/assets/javascripts'),
     any_else_ce: path.join(ROOT_PATH, 'ee/app/assets/javascripts'),
-    fe_islands: path.join(ROOT_PATH, 'ee/frontend_islands/apps'),
 
     // test-environment-only aliases duplicated from Jest config
     ee_else_ce_jest: path.join(ROOT_PATH, 'ee/spec/frontend'),
@@ -97,8 +96,6 @@ if (IS_JH) {
   });
 }
 
-if (USE_VUE3) {
-  Object.assign(aliases, CONTEXT_ALIASES);
-}
+Object.assign(aliases, CONTEXT_ALIASES);
 
 module.exports = { aliases };

@@ -31,20 +31,31 @@ module EE
           can?(:delete_enterprise_user, @subject.enterprise_group)
       end
 
+      desc "Service account dedicated to a GitLab Duo automation"
+      condition(:duo_automation_service_account, scope: :subject) do
+        ::Ai::FlowTrigger.dedicated_service_account?(@subject)
+      end
+
       condition(:profiles_can_be_made_private, scope: :global) { profiles_can_be_made_private? }
 
       rule { can?(:update_user) }.enable :update_name
 
       rule { updating_name_disabled_for_users & ~admin }.prevent :update_name
 
-      rule { user_is_self & ~can_remove_self }.prevent :destroy_user
+      rule { user_is_self & ~can_remove_self }.prevent :delete_user
 
       rule { personal_access_tokens_disabled | personal_access_tokens_disabled_by_enterprise_group }
         .prevent :create_personal_access_token
 
+      # The automation mints a token for each run. A standing token would let its holder run Duo as the account.
+      rule { duo_automation_service_account }.policy do
+        prevent :create_personal_access_token
+        prevent :rotate_personal_access_token
+      end
+
       rule { ~profiles_can_be_made_private & ~admin }.prevent :make_profile_private
 
-      rule { can_delete_enterprise_user }.enable :destroy_user
+      rule { can_delete_enterprise_user }.enable :delete_user
     end
 
     def profiles_can_be_made_private?

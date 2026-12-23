@@ -1,9 +1,12 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlForm } from '@gitlab/ui';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import createRouter from 'ee/ai/instance_model_selection/router';
+import { INSTANCE_MODEL_SELECTION_ROUTE_NAMES } from 'ee/ai/instance_model_selection/constants';
 import SelfHostedModelForm from 'ee/ai/instance_model_selection/self_hosted_models/components/self_hosted_model_form.vue';
 import PlatformSelector from 'ee/ai/instance_model_selection/self_hosted_models/components/platform_selector.vue';
 import TestConnectionButton from 'ee/ai/instance_model_selection/self_hosted_models/components/test_connection_button.vue';
@@ -13,7 +16,6 @@ import InputCopyToggleVisibility from '~/vue_shared/components/input_copy_toggle
 import createSelfHostedModelMutation from 'ee/ai/instance_model_selection/self_hosted_models/graphql/mutations/create_self_hosted_model.mutation.graphql';
 import updateSelfHostedModelMutation from 'ee/ai/instance_model_selection/self_hosted_models/graphql/mutations/update_self_hosted_model.mutation.graphql';
 import { createAlert } from '~/alert';
-import { visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import {
   SELF_HOSTED_MODEL_MUTATIONS,
   SELF_HOSTED_MODEL_PLATFORMS,
@@ -30,7 +32,10 @@ import {
 Vue.use(VueApollo);
 
 jest.mock('~/alert');
-jest.mock('~/lib/utils/url_utility');
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
+  visitUrlWithAlerts: jest.fn(),
+}));
 
 describe('SelfHostedModelForm', () => {
   let wrapper;
@@ -60,9 +65,11 @@ describe('SelfHostedModelForm', () => {
     wrapper = mountExtended(SelfHostedModelForm, {
       attachTo: document.body,
       apolloProvider: mockApollo,
+      router: createRouter(basePath),
       provide: {
         basePath,
         betaModelsEnabled: true,
+        instanceId: 'test-instance-id',
         modelOptions: SELF_HOSTED_MODEL_OPTIONS,
         duoConfigurationSettingsPath,
         ...injectedProps,
@@ -96,10 +103,16 @@ describe('SelfHostedModelForm', () => {
   const findApiKeyInputField = () => wrapper.findComponent(InputCopyToggleVisibility);
   const findModelSelector = () => wrapper.findComponent(ModelSelector);
   const findCreateButton = () => wrapper.find('button[type="submit"]');
-  const findCancelButton = () => wrapper.findByText('Cancel');
+  const findCancelButton = () => wrapper.findByRole('link', { name: 'Cancel' });
   const findTestConnectionButton = () => wrapper.findComponent(TestConnectionButton);
   const findBetaAlert = () => wrapper.findComponent(BetaFeaturesAlert);
   const findIdentifierInput = () => wrapper.findByLabelText('Model identifier', { exact: false });
+  const findIamRoleInputField = () =>
+    wrapper.findByLabelText('IAM role to assume', { exact: false });
+  const findIamRoleHelpLink = () =>
+    wrapper.findByRole('link', { name: 'How do I configure LLM platforms' });
+  const findIamRoleValidationMessage = () =>
+    wrapper.findByText(/Enter a valid role ARN/, { exact: false });
   const findIdentifierLabelDescription = () =>
     wrapper.findByText(/Provide the model identifier/, { exact: false });
 
@@ -160,7 +173,7 @@ describe('SelfHostedModelForm', () => {
           expect(findModelSelector().exists()).toBe(true);
         });
 
-        it('updates model value when model selector emits `update:model`', async () => {
+        it('updates model value after model selector emits `update:model`', async () => {
           expect(findModelSelector().props('selectedModel')).toBe('');
 
           findModelSelector().vm.$emit('update:model', 'MISTRAL');
@@ -217,6 +230,88 @@ describe('SelfHostedModelForm', () => {
       });
     });
 
+    describe('IAM role field', () => {
+      describe.each([SELF_HOSTED_MODEL_PLATFORMS.API, SELF_HOSTED_MODEL_PLATFORMS.VERTEX_AI])(
+        'when platform is %s',
+        (platform) => {
+          beforeEach(async () => {
+            await findPlatformSelector().vm.$emit('update:platform', platform);
+          });
+
+          it('is not rendered', () => {
+            expect(findIamRoleInputField().exists()).toBe(false);
+          });
+        },
+      );
+
+      describe('when platform is BEDROCK', () => {
+        beforeEach(async () => {
+          await findPlatformSelector().vm.$emit(
+            'update:platform',
+            SELF_HOSTED_MODEL_PLATFORMS.BEDROCK,
+          );
+        });
+
+        it('renders the optional IAM role field', () => {
+          expect(findIamRoleInputField().exists()).toBe(true);
+          expect(findIamRoleInputField().element.value).toBe('');
+        });
+
+        it('shows an example IAM role ARN as the placeholder', () => {
+          expect(findIamRoleInputField().attributes('placeholder')).toBe(
+            'arn:aws:iam::123456789012:role/role-name',
+          );
+        });
+
+        it('shows the instance ID to use as the STS external ID', () => {
+          expect(wrapper.text()).toContain('sts:ExternalId');
+          expect(wrapper.text()).toContain('test-instance-id');
+        });
+
+        it('renders a help link that opens in a new tab', () => {
+          expect(findIamRoleHelpLink().exists()).toBe(true);
+          expect(findIamRoleHelpLink().attributes('target')).toBe('_blank');
+        });
+
+        it.each([
+          'not-an-arn',
+          'arn:aws:iam::123:role/my-role',
+          'arn:aws:iam::123456789012:user/me',
+          'arn:aws:iam::123456789012:role/path/',
+          'arn:aws:iam::123456789012:role//x',
+          `arn:aws:iam::123456789012:role/${'a'.repeat(65)}`,
+        ])('shows a validation error for %s', async (value) => {
+          await findIamRoleInputField().setValue(value);
+          await findIamRoleInputField().trigger('blur');
+
+          expect(findIamRoleValidationMessage().exists()).toBe(true);
+        });
+
+        it.each([
+          'arn:aws:iam::123456789012:role/path/to/my_role+=,.@-1',
+          `arn:aws:iam::123456789012:role/${'a'.repeat(64)}`,
+        ])('does not show a validation error for %s', async (value) => {
+          await findIamRoleInputField().setValue(value);
+          await findIamRoleInputField().trigger('blur');
+
+          expect(findIamRoleValidationMessage().exists()).toBe(false);
+        });
+
+        it('does not show a validation error for a valid role ARN', async () => {
+          await findIamRoleInputField().setValue('arn:aws:iam::123456789012:role/my-role');
+          await findIamRoleInputField().trigger('blur');
+
+          expect(findIamRoleValidationMessage().exists()).toBe(false);
+        });
+
+        it('does not show a validation error for an empty field', async () => {
+          await findIamRoleInputField().trigger('blur');
+
+          expect(findIamRoleValidationMessage().exists()).toBe(false);
+        });
+      });
+    });
+
     describe.each`
       platform                                 | identifierPrefix | setupMessage
       ${SELF_HOSTED_MODEL_PLATFORMS.BEDROCK}   | ${'bedrock/'}    | ${'AWS Bedrock Configuration Guide'}
@@ -266,7 +361,7 @@ describe('SelfHostedModelForm', () => {
 
   describe('form validations', () => {
     describe('when platform is API', () => {
-      it('displays validation errors when required fields are empty', async () => {
+      it('displays validation errors for empty required fields', async () => {
         await findGlForm().trigger('submit');
 
         expect(findNameValidationMessage().exists()).toBe(true);
@@ -275,7 +370,7 @@ describe('SelfHostedModelForm', () => {
         expect(findIdentifierValidationMessage().exists()).toBe(true);
       });
 
-      it('displays validation error when identifier is too long', async () => {
+      it('displays validation error for a too long identifier', async () => {
         const longModelIdentifier = `identifier/${'looooong-identifier'.repeat(255)}`;
         await findIdentifierInputField().setValue(longModelIdentifier);
         await findGlForm().trigger('submit');
@@ -293,7 +388,7 @@ describe('SelfHostedModelForm', () => {
         findPlatformSelector().vm.$emit('update:platform', platform);
       });
 
-      it('displays validation errors when required fields are empty', async () => {
+      it('displays validation errors for empty required fields', async () => {
         await findGlForm().trigger('submit');
 
         expect(findNameValidationMessage().exists()).toBe(true);
@@ -310,7 +405,7 @@ describe('SelfHostedModelForm', () => {
         ).toBe(true);
       });
 
-      it('displays validation error when identifier is too long', async () => {
+      it('displays validation error for a too long identifier', async () => {
         const longModelIdentifier = `${identifierPrefix}${'looooong-identifier'.repeat(255)}`;
         await findIdentifierInputField().setValue(longModelIdentifier);
         await findGlForm().trigger('submit');
@@ -345,13 +440,13 @@ describe('SelfHostedModelForm', () => {
       });
     });
 
-    it('is disabled when there are missing inputs', () => {
+    it('is disabled with missing inputs', () => {
       expect(findTestConnectionButton().props('disabled')).toBe(true);
     });
   });
 
-  it('renders a cancel button', () => {
-    expect(findCancelButton().exists()).toBe(true);
+  it('links the cancel button to the AI-native features tab', () => {
+    expect(findCancelButton().attributes('href')).toBe(basePath);
   });
 
   describe('when required form inputs are missing', () => {
@@ -494,8 +589,55 @@ describe('SelfHostedModelForm', () => {
             apiToken: '',
             identifier: `${identifierPrefix}example-model`,
             provider: platform,
+            ...(platform === SELF_HOSTED_MODEL_PLATFORMS.BEDROCK ? { iamRole: '' } : {}),
           },
         });
+      });
+    });
+
+    it('sends the IAM role for a BEDROCK model', async () => {
+      const iamRole = 'arn:aws:iam::123456789012:role/my-role';
+
+      await findPlatformSelector().vm.$emit('update:platform', SELF_HOSTED_MODEL_PLATFORMS.BEDROCK);
+      await findIdentifierInputField().setValue('bedrock/example-model');
+      await findIamRoleInputField().setValue(iamRole);
+
+      wrapper.find('form').trigger('submit.prevent');
+
+      await waitForPromises();
+
+      expect(createMutationSuccessHandler).toHaveBeenCalledWith({
+        input: expect.objectContaining({ provider: 'BEDROCK', iamRole, apiToken: '' }),
+      });
+    });
+
+    it('does not submit an IAM role longer than 2048 characters', async () => {
+      await findPlatformSelector().vm.$emit('update:platform', SELF_HOSTED_MODEL_PLATFORMS.BEDROCK);
+      await findIdentifierInputField().setValue('bedrock/example-model');
+      await findIamRoleInputField().setValue(`arn:aws:iam::123456789012:role/${'a'.repeat(2048)}`);
+
+      wrapper.find('form').trigger('submit.prevent');
+
+      await waitForPromises();
+
+      expect(createMutationSuccessHandler).not.toHaveBeenCalledWith({
+        input: expect.objectContaining({ provider: 'BEDROCK' }),
+      });
+    });
+
+    it('does not send the IAM role after switching away from BEDROCK', async () => {
+      await findPlatformSelector().vm.$emit('update:platform', SELF_HOSTED_MODEL_PLATFORMS.BEDROCK);
+      await findIamRoleInputField().setValue('arn:aws:iam::123456789012:role/my-role');
+      await findPlatformSelector().vm.$emit('update:platform', SELF_HOSTED_MODEL_PLATFORMS.API);
+      await findEndpointInputField().setValue('http://test.com');
+      await findIdentifierInputField().setValue('custom_openai/example-model');
+
+      wrapper.find('form').trigger('submit.prevent');
+
+      await waitForPromises();
+
+      expect(createMutationSuccessHandler).toHaveBeenLastCalledWith({
+        input: expect.not.objectContaining({ iamRole: expect.anything() }),
       });
     });
 
@@ -504,11 +646,49 @@ describe('SelfHostedModelForm', () => {
         await waitForPromises();
       });
 
-      it('displays success message', () => {
+      it('returns to the AI-native features tab with a success message', () => {
         expect(visitUrlWithAlerts).toHaveBeenCalledWith(basePath, [
           expect.objectContaining({
             message: 'Model added. Select it for a feature to start using it.',
             variant: 'success',
+          }),
+        ]);
+      });
+    });
+  });
+
+  describe('when the add form was opened from the self-hosted models tab', () => {
+    beforeEach(async () => {
+      await createComponent({
+        props: {
+          mutationData: {
+            name: SELF_HOSTED_MODEL_MUTATIONS.CREATE,
+            mutation: createSelfHostedModelMutation,
+          },
+          cancelRouteName: INSTANCE_MODEL_SELECTION_ROUTE_NAMES.MODELS,
+        },
+      });
+    });
+
+    it('links the cancel button to the self-hosted models tab', () => {
+      expect(findCancelButton().attributes('href')).toBe(`${basePath}/models`);
+    });
+
+    describe('when a model is added', () => {
+      beforeEach(async () => {
+        await findNameInputField().setValue('test deployment');
+        await findEndpointInputField().setValue('http://test.com');
+        await findModelSelector().vm.$emit('update:model', 'MISTRAL');
+        await findIdentifierInputField().setValue('provider/model-name');
+
+        wrapper.find('form').trigger('submit.prevent');
+        await waitForPromises();
+      });
+
+      it('still goes to the AI-native features tab', () => {
+        expect(visitUrlWithAlerts).toHaveBeenLastCalledWith(basePath, [
+          expect.objectContaining({
+            message: 'Model added. Select it for a feature to start using it.',
           }),
         ]);
       });
@@ -546,6 +726,10 @@ describe('SelfHostedModelForm', () => {
 
     it('renders the model selector with initial model', () => {
       expect(findModelSelector().props('selectedModel')).toBe('MISTRAL');
+    });
+
+    it('links the cancel button to the self-hosted models tab', () => {
+      expect(findCancelButton().attributes('href')).toBe(`${basePath}/models`);
     });
 
     describe('when model is an API model', () => {
@@ -611,22 +795,75 @@ describe('SelfHostedModelForm', () => {
             apiToken: '',
             identifier: `${identifierPrefix}new-example-model`,
             provider: mockData.provider,
+            ...(mockData.provider === SELF_HOSTED_MODEL_PLATFORMS.BEDROCK ? { iamRole: '' } : {}),
           },
         });
       });
     });
 
-    it('displays success message when model successfully saved', async () => {
-      wrapper.find('form').trigger('submit');
+    describe('when a BEDROCK model has an IAM role', () => {
+      const iamRole = 'arn:aws:iam::123456789012:role/my-role';
 
-      await waitForPromises();
+      beforeEach(async () => {
+        await createComponent({
+          props: {
+            initialFormValues: { ...mockBedrockSelfHostedModel, iamRole },
+            mutationData: {
+              name: SELF_HOSTED_MODEL_MUTATIONS.UPDATE,
+              mutation: updateSelfHostedModelMutation,
+            },
+            submitButtonText: 'Edit self-hosted model',
+          },
+          apolloHandlers: [[updateSelfHostedModelMutation, updateMutationSuccessHandler]],
+        });
+      });
 
-      expect(visitUrlWithAlerts).toHaveBeenCalledWith(basePath, [
-        expect.objectContaining({
-          message: 'The self-hosted model was successfully saved.',
-          variant: 'success',
-        }),
-      ]);
+      it('prefills the IAM role field', () => {
+        expect(findIamRoleInputField().element.value).toBe(iamRole);
+      });
+
+      it('clears the IAM role after it is emptied', async () => {
+        await findIamRoleInputField().setValue('');
+
+        wrapper.find('form').trigger('submit.prevent');
+
+        await waitForPromises();
+
+        expect(updateMutationSuccessHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({ iamRole: '' }),
+        });
+      });
+
+      it('clears the IAM role after switching to another platform', async () => {
+        await findPlatformSelector().vm.$emit('update:platform', SELF_HOSTED_MODEL_PLATFORMS.API);
+        await findEndpointInputField().setValue('http://test.com');
+        await findIdentifierInputField().setValue('custom_openai/example-model');
+
+        wrapper.find('form').trigger('submit.prevent');
+
+        await waitForPromises();
+
+        expect(updateMutationSuccessHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({ provider: 'API', iamRole: '' }),
+        });
+      });
+    });
+
+    describe('when saved', () => {
+      beforeEach(async () => {
+        wrapper.find('form').trigger('submit');
+
+        await waitForPromises();
+      });
+
+      it('returns to the self-hosted models tab with a success message', () => {
+        expect(visitUrlWithAlerts).toHaveBeenCalledWith(`${basePath}/models`, [
+          expect.objectContaining({
+            message: 'The self-hosted model was successfully saved.',
+            variant: 'success',
+          }),
+        ]);
+      });
     });
   });
 });

@@ -1,14 +1,10 @@
 <script>
-import { __, n__, s__, sprintf } from '~/locale';
+import { __, n__, sprintf } from '~/locale';
 import ToggleList from './toggle_list.vue';
 
 export default {
   name: 'AttributeScopesList',
   components: { ToggleList },
-  i18n: {
-    includingLabel: s__('SecurityOrchestration|Including:'),
-    excludingLabel: s__('SecurityOrchestration|Excluding:'),
-  },
   props: {
     attributeScopes: {
       type: Array,
@@ -88,7 +84,7 @@ export default {
           class="gl-mb-2"
           data-testid="attribute-scope-including"
         >
-          <p class="gl-mb-1 gl-font-bold">{{ $options.i18n.includingLabel }}</p>
+          <p class="gl-mb-1 gl-font-bold">{{ s__('SecurityOrchestration|Including:') }}</p>
           <toggle-list :items="namesOf(scope.including)" bullet-style />
           <p
             v-if="moreText(scope.including, scope.includingCount)"
@@ -103,7 +99,7 @@ export default {
           class="gl-mb-0"
           data-testid="attribute-scope-excluding"
         >
-          <p class="gl-mb-1 gl-font-bold">{{ $options.i18n.excludingLabel }}</p>
+          <p class="gl-mb-1 gl-font-bold">{{ s__('SecurityOrchestration|Excluding:') }}</p>
           <toggle-list :items="namesOf(scope.excluding)" bullet-style />
           <p
             v-if="moreText(scope.excluding, scope.excludingCount)"

@@ -11,7 +11,7 @@ module EE
         condition(:troubleshoot_job_cloud_connector_authorized) do
           next false unless user
 
-          user.allowed_to_use?(:troubleshoot_job)
+          ::Ai::UserAuthorizer.for(user).allowed_to_use?(:troubleshoot_job)
         end
 
         condition(:troubleshoot_job_with_ai_authorized) do

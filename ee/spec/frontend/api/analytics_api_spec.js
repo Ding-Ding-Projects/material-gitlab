@@ -1,11 +1,10 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import {
   getTypeOfWorkTasksByType,
   getTypeOfWorkTopLabels,
   getValueStreams,
-  getDurationChart,
   getStageEvents,
   getStagesAndEvents,
   deleteValueStream,
@@ -178,30 +177,6 @@ describe('ValueStreamAnalyticsApi', () => {
       mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, response);
 
       const responseObj = await getStageEvents({
-        namespacePath,
-        valueStreamId,
-        stageId,
-        params,
-      });
-      expectRequestWithCorrectParameters(responseObj, {
-        response,
-        params,
-        expectedUrl,
-      });
-    });
-  });
-
-  describe('getDurationChart', () => {
-    it('fetches stage duration data', async () => {
-      const response = [];
-      const params = { ...defaultParams };
-      const expectedUrl = valueStreamBaseUrl({
-        id: valueStreamId,
-        resource: `stages/${stageId}/average_duration_chart`,
-      });
-      mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, response);
-
-      const responseObj = await getDurationChart({
         namespacePath,
         valueStreamId,
         stageId,

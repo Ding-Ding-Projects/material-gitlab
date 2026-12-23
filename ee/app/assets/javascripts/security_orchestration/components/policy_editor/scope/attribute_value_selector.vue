@@ -1,18 +1,10 @@
 <script>
 import { GlFormGroup, GlLabel, GlPopover } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
-import { s__ } from '~/locale';
 import { searchInItemsProperties } from '~/lib/utils/search_utils';
 import BaseItemsDropdown from 'ee/security_orchestration/components/shared/base_items_dropdown.vue';
 
 export default {
-  i18n: {
-    header: s__('SecurityOrchestration|Select attributes'),
-    noAttributesPopover: s__(
-      'SecurityOrchestration|There are no attributes for the selected category',
-    ),
-    itemTypeName: s__('SecurityOrchestration|attributes'),
-  },
   name: 'AttributeValueSelector',
   components: {
     BaseItemsDropdown,
@@ -95,7 +87,9 @@ export default {
       :show="true"
       data-testid="no-attributes-popover"
     >
-      <p class="gl-m-0">{{ $options.i18n.noAttributesPopover }}</p>
+      <p class="gl-m-0">
+        {{ s__('SecurityOrchestration|There are no attributes for the selected category') }}
+      </p>
     </gl-popover>
     <base-items-dropdown
       :id="dropdownId"
@@ -104,8 +98,8 @@ export default {
       :loading="loading"
       :items="filteredItems"
       :selected="selected"
-      :header-text="$options.i18n.header"
-      :item-type-name="$options.i18n.itemTypeName"
+      :header-text="s__('SecurityOrchestration|Select attributes')"
+      :item-type-name="s__('SecurityOrchestration|attributes')"
       @search="setSearchTerm"
       @select="$emit('select', $event)"
       @reset="$emit('reset')"

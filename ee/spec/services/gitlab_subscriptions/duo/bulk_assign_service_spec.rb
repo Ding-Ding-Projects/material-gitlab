@@ -6,14 +6,10 @@ RSpec.describe GitlabSubscriptions::Duo::BulkAssignService, feature_category: :s
   describe '#execute' do
     let_it_be(:add_on) { create(:gitlab_subscription_add_on) }
 
-    context 'on Gitlab.com' do
+    context 'on Gitlab.com', :saas_gitlab_com_subscriptions do
       subject(:bulk_assign) do
         described_class.new(add_on_purchase: add_on_purchase,
           user_ids: user_ids).execute
-      end
-
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
       end
 
       context 'with different namespace memberships' do
@@ -132,9 +128,16 @@ RSpec.describe GitlabSubscriptions::Duo::BulkAssignService, feature_category: :s
             }
           end
 
-          it 'executes a limited number of queries', :use_clean_rails_redis_caching do
-            control = ActiveRecord::QueryRecorder.new { bulk_assign }
-            expect(control.count).to be <= 24
+          it 'executes a limited number of queries', :use_clean_rails_redis_caching, :request_store do
+            audit_events = AuditEvents::GroupAuditEvent.where(group_id: namespace.id,
+              event_name: 'duo_seat_assigned')
+            control = nil
+
+            expect { control = ActiveRecord::QueryRecorder.new { bulk_assign } }
+              .to change { audit_events.count }.by(3)
+
+            # Reuses the group across the audit events for this batch.
+            expect(control.count).to be <= 39
           end
 
           it 'returns assigned and not eligible users' do
@@ -246,8 +249,8 @@ RSpec.describe GitlabSubscriptions::Duo::BulkAssignService, feature_category: :s
                 expect(service_instance).to receive(:seats_available?).and_return(false)
                 expect(Gitlab::AppLogger).to receive(:error).with(expected_logs)
 
-                expect(response.error?).to be_truthy
                 expect { response }.not_to raise_error
+                expect(response.error?).to be_truthy
                 expect(response.errors).to eq(['NOT_ENOUGH_SEATS'])
               end
             end
@@ -322,7 +325,7 @@ RSpec.describe GitlabSubscriptions::Duo::BulkAssignService, feature_category: :s
         end
 
         context 'without Duo add-on' do
-          let(:add_on) { create(:gitlab_subscription_add_on, :product_analytics) }
+          let(:add_on) { create(:gitlab_subscription_add_on, :secrets_manager) }
           let(:add_on_purchase) do
             create(:gitlab_subscription_add_on_purchase, quantity: 5, namespace: namespace, add_on: add_on)
           end

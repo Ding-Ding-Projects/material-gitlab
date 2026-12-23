@@ -5,14 +5,12 @@ module EE
     module GeoGitAccess
       include ::Gitlab::ConfigHelper
       include ::EE::GitlabRoutingHelper # rubocop: disable Cop/InjectEnterpriseEditionModule
-      include GrapePathHelpers::NamedRouteMatcher
       extend ::Gitlab::Utils::Override
 
       def geo_custom_ssh_action
         payload = {
           'action' => 'geo_proxy_to_primary',
           'data' => {
-            'api_endpoints' => custom_action_api_endpoints_for(cmd),
             'primary_repo' => primary_http_repo_internal_url,
             'geo_proxy_fetch_ssh_direct_to_primary' => ::Feature.enabled?(
               :geo_proxy_fetch_ssh_to_primary
@@ -111,24 +109,6 @@ module EE
 
       def current_replication_lag
         @current_replication_lag ||= ::Gitlab::Geo::HealthCheck.new.db_replication_lag_seconds
-      end
-
-      def custom_action_api_endpoints_for(cmd)
-        receive_pack? ? custom_action_push_api_endpoints : custom_action_pull_api_endpoints
-      end
-
-      def custom_action_pull_api_endpoints
-        [
-          api_v4_geo_proxy_git_ssh_info_refs_upload_pack_path,
-          api_v4_geo_proxy_git_ssh_upload_pack_path
-        ]
-      end
-
-      def custom_action_push_api_endpoints
-        [
-          api_v4_geo_proxy_git_ssh_info_refs_receive_pack_path,
-          api_v4_geo_proxy_git_ssh_receive_pack_path
-        ]
       end
     end
   end

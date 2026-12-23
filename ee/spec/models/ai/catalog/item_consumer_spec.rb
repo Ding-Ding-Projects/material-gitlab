@@ -2,7 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :ai_catalog_curation do
+  include Ai::Catalog::TestHelpers
+
   describe 'associations' do
     it { is_expected.to belong_to(:item).required }
 
@@ -11,12 +13,55 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
     it { is_expected.to belong_to(:service_account).optional }
     it { is_expected.to belong_to(:parent_item_consumer).optional }
 
-    it { is_expected.to have_one(:flow_trigger).optional }
+    it { is_expected.to have_many(:flow_triggers) }
 
-    it { is_expected.to accept_nested_attributes_for(:flow_trigger) }
+    it 'has the triggers it manages as a factory' do
+      is_expected.to have_many(:factory_managed_triggers).class_name('Ai::FlowTrigger')
+        .with_foreign_key(:factory_consumer_id).inverse_of(:factory_consumer)
+    end
+
+    it { is_expected.to accept_nested_attributes_for(:flow_triggers) }
+
+    it 'deletes only its own managed triggers when it is deleted', :aggregate_failures do
+      project = create(:project)
+      other_project = create(:project)
+      factory = create(:ai_catalog_item_consumer, :for_software_factory, project: project)
+      other_factory = create(:ai_catalog_item_consumer, :for_software_factory, project: other_project)
+      managed = create(:ai_flow_trigger, project: project, factory_consumer: factory, factory_key: 'build',
+        factory_definition_version: 1)
+      other_managed = create(:ai_flow_trigger, project: other_project, factory_consumer: other_factory,
+        factory_key: 'build', factory_definition_version: 1)
+
+      factory.destroy!
+
+      expect(Ai::FlowTrigger.find_by(id: managed.id)).to be_nil
+      expect(other_managed.reload).to be_present
+    end
   end
 
   describe 'validations' do
+    describe 'variables limit' do
+      let(:limit) { ::Ai::Catalog::ItemConsumerVariable::MAX_VARIABLES_PER_CONSUMER }
+
+      def variables_attributes(count)
+        Array.new(count) { |i| { key: "NEW_RECORD_#{i}", value: 'secret-value-1' } }
+      end
+
+      it 'rejects a new consumer created with more variables than the limit' do
+        consumer = build(:ai_catalog_item_consumer, :for_flow, variables_attributes: variables_attributes(limit + 1))
+
+        expect(consumer).not_to be_valid
+        expect(consumer.errors[:variables]).to include("cannot be more than #{limit} per flow")
+      end
+
+      it 'accepts a new consumer created with variables up to the limit' do
+        consumer = build(:ai_catalog_item_consumer, :for_flow, project: create(:project),
+          variables_attributes: variables_attributes(limit))
+
+        expect(consumer).to be_valid
+      end
+    end
+
     it { is_expected.to validate_inclusion_of(:enabled).in_array([true, false]) }
     it { is_expected.to validate_inclusion_of(:locked).in_array([true, false]) }
 
@@ -95,6 +140,160 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
         other_consumer = build(:ai_catalog_item_consumer, project: create(:project), item: existing_consumer.item)
 
         expect(other_consumer).to be_valid
+      end
+    end
+
+    describe 'one software_factory per project' do
+      let_it_be(:project) { create(:project, :in_group) }
+      let_it_be(:existing_consumer) { create(:ai_catalog_item_consumer, :for_software_factory, project: project) }
+      let_it_be(:other_factory) do
+        create(:ai_catalog_software_factory, :restricted, project: create(:project, group: project.group))
+      end
+
+      it 'is invalid when the project already has a different software_factory', :aggregate_failures do
+        consumer = build(:ai_catalog_item_consumer, project: project, item: other_factory)
+
+        expect(consumer).not_to be_valid
+        expect(consumer.errors[:base]).to contain_exactly('Only one Software Factory can be enabled in a project')
+      end
+
+      it 'reports only the duplicate error for the same software_factory', :aggregate_failures do
+        consumer = build(:ai_catalog_item_consumer, project: project, item: existing_consumer.item)
+
+        expect(consumer).not_to be_valid
+        expect(consumer.errors[:base]).to contain_exactly('Agent or flow already enabled')
+      end
+
+      it 'is valid for a software_factory in another project' do
+        expect(build(:ai_catalog_item_consumer, project: create(:project, group: project.group), item: other_factory))
+          .to be_valid
+      end
+
+      it 'is valid for another item type in the same project' do
+        expect(build(:ai_catalog_item_consumer, project: project)).to be_valid
+      end
+
+      it 'keeps the existing software_factory consumer valid' do
+        expect(existing_consumer).to be_valid
+      end
+
+      it 'is enforced by the database when validations are skipped' do
+        consumer = build(:ai_catalog_item_consumer, project: project, item: other_factory)
+
+        expect { consumer.save!(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)
+      end
+    end
+
+    describe 'uniqueness of item for group scoped by kind' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:item) { create(:ai_catalog_flow, :public) }
+
+      it 'is invalid for an inheritance record when a direct record exists for the same item' do
+        create(:ai_catalog_item_consumer, group: group, item: item)
+
+        duplicate = build(:ai_catalog_item_consumer, :inheritance, group: group, item: item)
+
+        expect(duplicate).not_to be_valid
+        expect(duplicate.errors[:base]).to include('Agent or flow already enabled')
+      end
+
+      it 'is invalid for a direct record when an inheritance record exists for the same item' do
+        create(:ai_catalog_item_consumer, :inheritance, group: group, item: item)
+
+        duplicate = build(:ai_catalog_item_consumer, group: group, item: item)
+
+        expect(duplicate).not_to be_valid
+        expect(duplicate.errors[:base]).to include('Agent or flow already enabled')
+      end
+
+      it 'is invalid for another inheritance record on the same item' do
+        create(:ai_catalog_item_consumer, :inheritance, group: group, item: item)
+
+        duplicate = build(:ai_catalog_item_consumer, :inheritance, group: group, item: item)
+
+        expect(duplicate).not_to be_valid
+        expect(duplicate.errors[:base]).to include('Agent or flow already enabled')
+      end
+    end
+
+    describe 'kind' do
+      it { is_expected.to define_enum_for(:kind).with_values(direct: 0, inheritance: 1).validating }
+
+      it 'is immutable after create' do
+        item_consumer = create(:ai_catalog_item_consumer, :inheritance)
+
+        item_consumer.kind = :direct
+
+        expect(item_consumer).not_to be_valid
+        expect(item_consumer.errors[:kind]).to include('cannot be changed')
+      end
+
+      it 'allows updating other attributes without changing kind' do
+        item_consumer = create(:ai_catalog_item_consumer, :inheritance)
+
+        item_consumer.enabled = !item_consumer.enabled
+
+        expect(item_consumer).to be_valid
+      end
+    end
+
+    describe 'inheritance requires a top-level group' do
+      it 'is invalid for a subgroup' do
+        top_level_group = create(:group)
+        subgroup = create(:group, parent: top_level_group)
+
+        item_consumer = build(:ai_catalog_item_consumer, :inheritance, group: subgroup)
+
+        expect(item_consumer).not_to be_valid
+        expect(item_consumer.errors[:base]).to include('Inheritance is only supported for a top-level group')
+      end
+
+      it 'is valid for a top-level group' do
+        item_consumer = build(:ai_catalog_item_consumer, :inheritance)
+
+        expect(item_consumer).to be_valid
+      end
+    end
+
+    describe 'inheritance item visibility' do
+      it 'is invalid when the item is private' do
+        item_consumer = build(:ai_catalog_item_consumer, :inheritance, item: create(:ai_catalog_flow))
+
+        expect(item_consumer).not_to be_valid
+        expect(item_consumer.errors[:item]).to include('cannot be inherited because it is private')
+      end
+
+      it 'is valid when the item is public' do
+        item_consumer = build(:ai_catalog_item_consumer, :inheritance, item: create(:ai_catalog_flow, :public))
+
+        expect(item_consumer).to be_valid
+      end
+    end
+
+    describe '#validate_item_not_deleted' do
+      where(:trait) { [:for_agent, :for_flow, :for_third_party_flow, :for_software_factory] }
+
+      with_them do
+        it 'is invalid when the item is deleted' do
+          item_consumer = build(:ai_catalog_item_consumer, trait)
+          item_consumer.item.deleted_at = Time.current
+
+          expect(item_consumer).not_to be_valid
+          expect(item_consumer.errors[:base])
+            .to include(s_('AICatalog|Item cannot be enabled because it has been deleted'))
+        end
+      end
+
+      it 'is valid when the item is not deleted' do
+        expect(build(:ai_catalog_item_consumer)).to be_valid
+      end
+
+      it 'keeps an existing consumer valid after its item is deleted' do
+        item_consumer = create(:ai_catalog_item_consumer)
+        item_consumer.item.soft_delete
+        item_consumer.pinned_version_prefix = '1.0.0'
+
+        expect(item_consumer).to be_valid
       end
     end
 
@@ -288,8 +487,8 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
     end
 
     describe 'item and item_consumer organization checks' do
-      let_it_be(:default_organization) { create(:organization) }
-      let_it_be(:different_organization) { create(:organization) }
+      let_it_be_with_reload(:default_organization) { create(:organization) }
+      let_it_be_with_reload(:different_organization) { create(:organization) }
 
       let_it_be(:project_with_different_org) { build(:project, organization: different_organization) }
       let_it_be(:group_with_different_org) { build(:group, organization: different_organization) }
@@ -299,19 +498,29 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
 
       let_it_be_with_reload(:item) { create(:ai_catalog_item, organization: default_organization) }
 
-      where(:organization, :project, :group, :expected_validity) do
+      where(:project, :group, :isolated_organization, :expected_validity) do
         [
-          [nil, ref(:project_with_default_org), nil, true],
-          [nil, nil, ref(:group_with_default_org), true],
-          [nil, ref(:project_with_different_org), nil, false],
-          [nil, nil, ref(:group_with_different_org), false]
+          [ref(:project_with_default_org), nil, nil, true],
+          [nil, ref(:group_with_default_org), nil, true],
+          [ref(:project_with_default_org), nil, ref(:default_organization), true],
+          [nil, ref(:group_with_default_org), ref(:default_organization), true],
+          [ref(:project_with_different_org), nil, nil, true],
+          [nil, ref(:group_with_different_org), nil, true],
+          [ref(:project_with_different_org), nil, ref(:default_organization), false],
+          [nil, ref(:group_with_different_org), ref(:default_organization), false],
+          [ref(:project_with_different_org), nil, ref(:different_organization), false],
+          [nil, ref(:group_with_different_org), ref(:different_organization), false]
         ]
       end
 
       with_them do
         subject(:item_consumer) { build(:ai_catalog_item_consumer, group:, project:, item:) }
 
-        it 'validates they belong to the same organization' do
+        before do
+          isolated_organization&.mark_as_isolated!
+        end
+
+        it 'validates they belong to the same organization, unless neither organization is isolated' do
           expect(item_consumer.valid?).to eq(expected_validity)
 
           unless expected_validity
@@ -583,65 +792,208 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
     end
   end
 
-  describe '.exists_for_service_account_and_project_id' do
+  describe '.group_consumer_service_account_ids' do
     let_it_be(:group) { create(:group) }
-    let_it_be(:service_account) { create(:service_account, provisioned_by_group: group) }
+    let_it_be(:other_group) { create(:group) }
+    let_it_be(:project) { create(:project, namespace: group) }
+    let_it_be(:item) { create(:ai_catalog_item, :flow) }
+    let_it_be(:other_item) { create(:ai_catalog_item, :flow) }
 
-    let_it_be(:project_with_consumer) { create(:project, namespace: group, developers: service_account) }
-    let_it_be(:project_without_consumer_for_flow) { create(:project, namespace: group, developers: service_account) }
+    let_it_be(:direct_consumer) { create(:ai_catalog_item_consumer, item: item, group: group) }
+    let_it_be(:other_group_consumer) { create(:ai_catalog_item_consumer, item: item, group: other_group) }
 
-    let_it_be(:parent_item_consumer) { create(:ai_catalog_item_consumer, :for_flow, group:, service_account:) }
+    before_all do
+      create(:ai_catalog_item_consumer, item: other_item, group: group)
+      create(:ai_catalog_item_consumer, :inheritance, group: group)
+      create(:ai_catalog_item_consumer, item: item, project: project, parent_item_consumer: direct_consumer)
+    end
 
-    let_it_be(:child_item_consumer) do
-      create(
-        :ai_catalog_item_consumer,
-        :for_flow,
-        project: project_with_consumer,
-        parent_item_consumer: parent_item_consumer,
-        item: parent_item_consumer.item
+    it "returns the service accounts of the group's direct consumers of the items" do
+      expect(described_class.group_consumer_service_account_ids(group, [item.id])).to contain_exactly(
+        direct_consumer.service_account_id
       )
     end
 
-    let_it_be(:unrelated_item_consumer) do
-      create(:ai_catalog_item_consumer, :for_flow, project: project_without_consumer_for_flow)
+    it 'accepts several group IDs' do
+      service_account_ids = described_class.group_consumer_service_account_ids([group.id, other_group.id], [item.id])
+
+      expect(service_account_ids).to contain_exactly(
+        direct_consumer.service_account_id, other_group_consumer.service_account_id
+      )
+    end
+  end
+
+  describe '#software_factory' do
+    it 'is true for a software_factory item' do
+      expect(create(:ai_catalog_item_consumer, :for_software_factory)).to be_software_factory
     end
 
-    let_it_be(:project_item_consumer_with_no_parent) do
-      create(:ai_catalog_item_consumer, project: project_without_consumer_for_flow, parent_item_consumer: nil)
+    it 'is false for other item types, even when passed' do
+      expect(create(:ai_catalog_item_consumer, software_factory: true)).not_to be_software_factory
     end
 
-    let(:project_id) { project_with_consumer.id }
+    it 'is set when validations are skipped' do
+      consumer = build(:ai_catalog_item_consumer, :for_software_factory, project: create(:project, :in_group))
+      consumer.save!(validate: false)
 
-    subject(:exists_for_service_account_and_project_id) do
-      described_class.exists_for_service_account_and_project_id?(service_account, project_id)
+      expect(consumer.reload).to be_software_factory
+    end
+  end
+
+  describe '.enabled_software_factory_for' do
+    let_it_be(:project) { create(:project, :in_group) }
+    let_it_be_with_reload(:consumer) { create(:ai_catalog_item_consumer, :for_software_factory, project: project) }
+
+    before_all do
+      create(:ai_catalog_item_consumer, project: project, item: create(:ai_catalog_flow, project: project))
     end
 
-    context 'when a consumer exists for the project' do
-      it { is_expected.to be(true) }
+    it 'returns the enabled Software Factory consumer of the project' do
+      expect(described_class.enabled_software_factory_for(project)).to eq(consumer)
     end
 
-    context 'when a consumer does not exist for the project' do
-      let(:project_id) { project_without_consumer_for_flow.id }
+    it 'returns nil when the consumer is not enabled' do
+      consumer.update!(enabled: false)
 
-      it { is_expected.to be(false) }
+      expect(described_class.enabled_software_factory_for(project)).to be_nil
+    end
+  end
+
+  describe '.project_ids_needing_service_account' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:service_account) { create(:service_account, provisioned_by_group: group) }
+    let_it_be(:parent_item_consumer) { create(:ai_catalog_item_consumer, :for_flow, group:, service_account:) }
+
+    let_it_be(:configured_project) { create(:project, namespace: group) }
+    let_it_be(:unconfigured_project) { create(:project, namespace: group) }
+    let_it_be(:transferred_project) { create(:project, namespace: group) }
+
+    let_it_be(:inheritance_root) { create(:group) }
+    let_it_be(:inherited_project) { create(:project, namespace: create(:group, parent: inheritance_root)) }
+
+    let(:project_ids) { [configured_project, unconfigured_project, transferred_project, inherited_project].map(&:id) }
+    let(:service_account_id) { service_account.id }
+
+    subject(:needed_project_ids) do
+      described_class.project_ids_needing_service_account(service_account_id, project_ids)
+    end
+
+    before_all do
+      [configured_project, transferred_project].each do |project|
+        create(:ai_catalog_item_consumer, :for_flow, project: project, parent_item_consumer: parent_item_consumer,
+          item: parent_item_consumer.item)
+      end
+
+      create(:ai_catalog_item_consumer, :for_flow, project: unconfigured_project)
+      Project.id_in(transferred_project.id).update_all(namespace_id: create(:group).id)
+    end
+
+    it 'returns the projects configured from a consumer of the service account in their top-level group' do
+      expect(needed_project_ids).to contain_exactly(configured_project.id)
+    end
+
+    it 'runs three queries for all the projects' do
+      recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { needed_project_ids }
+
+      expect(recorder.count).to eq(3)
+    end
+
+    it 'reads the service account consumer with a limit' do
+      queries = ActiveRecord::QueryRecorder.new(skip_cached: false) { needed_project_ids }.log
+
+      expect(queries.first).to match(/"service_account_id" = \d+ LIMIT 1/)
+    end
+
+    it 'reads the project consumers by project only', :aggregate_failures do
+      queries = ActiveRecord::QueryRecorder.new(skip_cached: false) { needed_project_ids }.log
+      consumer_query = queries.find { |sql| sql.include?('"parent_item_consumer_id" FROM "ai_catalog_item_consumers"') }
+
+      expect(consumer_query).to include('"ai_catalog_item_consumers"."project_id" IN')
+      expect(consumer_query).not_to include('"ai_catalog_item_consumers"."ai_catalog_item_id"')
+      expect(consumer_query).not_to include('"ai_catalog_item_consumers"."parent_item_consumer_id" =')
+      expect(consumer_query).not_to include('"ai_catalog_item_consumers"."parent_item_consumer_id" IN')
+    end
+
+    context 'when a project consumer is for a different item than its parent' do
+      let_it_be(:mismatched_project) { create(:project, namespace: group) }
+      let(:project_ids) { [configured_project.id, mismatched_project.id] }
+
+      before_all do
+        # Saved without validations, like children created before the same-item validation was added.
+        build(:ai_catalog_item_consumer, :for_flow, project: mismatched_project,
+          parent_item_consumer: parent_item_consumer).save!(validate: false)
+      end
+
+      it 'still returns that project' do
+        expect(needed_project_ids).to contain_exactly(configured_project.id, mismatched_project.id)
+      end
+    end
+
+    context 'when a project in the group has a consumer for the same flow without a parent' do
+      let_it_be(:unparented_project) { create(:project, namespace: group) }
+      let(:project_ids) { [configured_project.id, unparented_project.id] }
+
+      before_all do
+        create(:ai_catalog_item_consumer, project: unparented_project, item: parent_item_consumer.item)
+      end
+
+      it 'does not return that project' do
+        expect(needed_project_ids).to contain_exactly(configured_project.id)
+      end
+    end
+
+    context 'with an inheritance consumer on a top-level group' do
+      let_it_be(:inheritance_consumer) { create(:ai_catalog_item_consumer, :inheritance, group: inheritance_root) }
+
+      it 'does not return its projects for another service account' do
+        expect(needed_project_ids).to contain_exactly(configured_project.id)
+      end
+
+      context 'when it holds the service account' do
+        let(:service_account_id) { inheritance_consumer.service_account_id }
+
+        it 'returns the projects in that group only' do
+          expect(needed_project_ids).to contain_exactly(inherited_project.id)
+        end
+
+        it 'reads no project consumers' do
+          expect(ActiveRecord::QueryRecorder.new(skip_cached: false) { needed_project_ids }.count).to eq(2)
+        end
+      end
+    end
+
+    context 'when the service account has no consumers' do
+      let_it_be(:account_without_consumers) { create(:service_account) }
+      let(:service_account_id) { account_without_consumers.id }
+
+      it 'returns nothing after one query', :aggregate_failures do
+        expect(ActiveRecord::QueryRecorder.new(skip_cached: false) { needed_project_ids }.count).to eq(1)
+        expect(needed_project_ids).to be_empty
+      end
+    end
+
+    context 'when none of the projects is in the consumer top-level group' do
+      let(:project_ids) { [transferred_project.id, inherited_project.id] }
+
+      it 'returns nothing without reading project consumers', :aggregate_failures do
+        expect(ActiveRecord::QueryRecorder.new(skip_cached: false) { needed_project_ids }.count).to eq(2)
+        expect(needed_project_ids).to be_empty
+      end
     end
 
     context 'when the service account is nil' do
-      let(:service_account) { nil }
+      let(:service_account_id) { nil }
 
-      it { is_expected.to be(false) }
+      it 'returns nothing without a query', :aggregate_failures do
+        expect(ActiveRecord::QueryRecorder.new { needed_project_ids }.count).to eq(0)
+        expect(needed_project_ids).to be_empty
+      end
     end
 
-    context 'when the project_id is nil' do
-      let_it_be(:project_id) { nil }
+    context 'when there are no projects' do
+      let(:project_ids) { [] }
 
-      it { is_expected.to be(false) }
-    end
-
-    context 'when there is no parent item consumer' do
-      let_it_be(:service_account) { create(:service_account) }
-
-      it { is_expected.to be(false) }
+      it { is_expected.to be_empty }
     end
   end
 
@@ -710,6 +1062,74 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
     end
   end
 
+  describe '#active_service_account_id' do
+    subject(:active_service_account_id) { item_consumer.active_service_account_id }
+
+    context 'for child consumer' do
+      let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, :child_item_consumer) }
+
+      it { is_expected.to eq(item_consumer.parent_item_consumer.service_account_id).and(be_an(Integer)) }
+    end
+
+    context 'for parent consumer' do
+      let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, :parent_item_consumer) }
+
+      it { is_expected.to eq(item_consumer.service_account_id).and(be_an(Integer)) }
+    end
+
+    context 'for consumer without service account or parent' do
+      let_it_be(:item_consumer) do
+        create(:ai_catalog_item_consumer, :for_agent, service_account: nil, parent_item_consumer: nil)
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    it 'does not load the service account' do
+      item_consumer = create(:ai_catalog_item_consumer, :child_item_consumer).reload
+      item_consumer.parent_item_consumer
+
+      expect { item_consumer.active_service_account_id }.not_to exceed_query_limit(0)
+    end
+  end
+
+  describe '#active_service_account_access_level' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:service_account) { create(:service_account, provisioned_by_group: group) }
+
+    let_it_be(:parent_item_consumer) do
+      create(:ai_catalog_item_consumer, :parent_item_consumer, group: group, service_account: service_account)
+    end
+
+    let_it_be(:item_consumer) do
+      create(:ai_catalog_item_consumer, :for_flow,
+        project: project, item: parent_item_consumer.item, parent_item_consumer: parent_item_consumer)
+    end
+
+    subject(:access_level) { item_consumer.active_service_account_access_level(project) }
+
+    context 'when the account is a project member' do
+      before_all do
+        project.add_developer(service_account)
+      end
+
+      it { is_expected.to eq(Gitlab::Access::DEVELOPER) }
+    end
+
+    context 'when the account is not a project member' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when there is no active service account' do
+      let_it_be(:item_consumer) do
+        create(:ai_catalog_item_consumer, :for_agent, service_account: nil, parent_item_consumer: nil)
+      end
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe '#container' do
     context 'when item_consumer belongs to a project' do
       let(:item_consumer) { build_stubbed(:ai_catalog_item_consumer, project: build_stubbed(:project)) }
@@ -752,6 +1172,86 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
     end
   end
 
+  describe '#inherited_by?' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:subgroup_project) { create(:project, group: create(:group, parent: group)) }
+    let_it_be(:other_project) { create(:project, :in_group) }
+
+    context 'when the item consumer is an inheritance record' do
+      let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, :inheritance, group: group) }
+
+      it 'returns true for projects in the top-level group and its subgroups', :aggregate_failures do
+        expect(item_consumer.inherited_by?(project)).to be(true)
+        expect(item_consumer.inherited_by?(subgroup_project)).to be(true)
+      end
+
+      it 'returns false for a project in another top-level group' do
+        expect(item_consumer.inherited_by?(other_project)).to be(false)
+      end
+    end
+
+    context 'when the item consumer is a direct record on the top-level group' do
+      let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, :parent_item_consumer, group: group) }
+
+      it 'returns false' do
+        expect(item_consumer.inherited_by?(project)).to be(false)
+      end
+    end
+  end
+
+  describe '#project_foundational_flow?' do
+    let_it_be(:project) { create(:project, :in_group) }
+    let_it_be(:foundational_flow) { create(:ai_catalog_flow, :public, foundational_flow_reference: 'code_review/v1') }
+    let_it_be(:flow) { create(:ai_catalog_flow, :public) }
+
+    it 'is true for a project consumer of a foundational flow' do
+      expect(build(:ai_catalog_item_consumer, project: project, item: foundational_flow).project_foundational_flow?)
+        .to be(true)
+    end
+
+    it 'is false for a project consumer of another flow' do
+      expect(build(:ai_catalog_item_consumer, project: project, item: flow).project_foundational_flow?).to be(false)
+    end
+
+    it 'is false for a group consumer of a foundational flow' do
+      group_consumer = build(:ai_catalog_item_consumer, :parent_item_consumer, item: foundational_flow)
+
+      expect(group_consumer.project_foundational_flow?).to be(false)
+    end
+  end
+
+  describe '#authorization_subject' do
+    let(:project) { build_stubbed(:project) }
+
+    context 'when item_consumer is an inheritance record' do
+      let(:item_consumer) { build_stubbed(:ai_catalog_item_consumer, :inheritance) }
+
+      it 'returns the item consumer scoped to the project', :aggregate_failures do
+        policy_subject = item_consumer.authorization_subject(project: project)
+
+        expect(policy_subject).to be_a(Ai::Catalog::ItemConsumerAuthorizationSubject)
+        expect(policy_subject).to have_attributes(item_consumer: item_consumer, project: project)
+      end
+
+      it 'returns itself when given a group' do
+        expect(item_consumer.authorization_subject(project: build_stubbed(:group))).to eq(item_consumer)
+      end
+
+      it 'returns itself when given nil' do
+        expect(item_consumer.authorization_subject(project: nil)).to eq(item_consumer)
+      end
+    end
+
+    context 'when item_consumer is a direct record' do
+      let(:item_consumer) { build_stubbed(:ai_catalog_item_consumer, :parent_item_consumer) }
+
+      it 'returns itself' do
+        expect(item_consumer.authorization_subject(project: project)).to eq(item_consumer)
+      end
+    end
+  end
+
   describe '.for_service_account' do
     let_it_be(:group) { create(:group) }
     let_it_be(:service_account) { create(:service_account, provisioned_by_group: group) }
@@ -770,6 +1270,126 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
     end
   end
 
+  describe '.inherited_with_service_account_for' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:other_group) { create(:group) }
+
+    let_it_be(:inheritance_consumer) { create(:ai_catalog_item_consumer, :inheritance, group: group) }
+    let_it_be(:other_group_inheritance_consumer) { create(:ai_catalog_item_consumer, :inheritance, group: other_group) }
+    let_it_be(:direct_consumer) { create(:ai_catalog_item_consumer, :for_flow, group: group) }
+    let_it_be(:agent_inheritance_consumer) do
+      create(:ai_catalog_item_consumer, :inheritance, group: group,
+        item: create(:ai_catalog_agent, :public), service_account: nil)
+    end
+
+    it 'returns inheritance consumers with a service account on the given group' do
+      expect(described_class.inherited_with_service_account_for(group)).to contain_exactly(inheritance_consumer)
+    end
+
+    it 'returns them for several groups' do
+      expect(described_class.inherited_with_service_account_for([group, other_group]))
+        .to contain_exactly(inheritance_consumer, other_group_inheritance_consumer)
+    end
+  end
+
+  describe '.for_groups_with_service_account' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:flow_consumer) { create(:ai_catalog_item_consumer, :for_flow, group: group) }
+    let_it_be(:agent_consumer) { create(:ai_catalog_item_consumer, :for_agent, group: group) }
+
+    it 'returns the group consumers holding a service account' do
+      expect(described_class.for_groups_with_service_account(group)).to contain_exactly(flow_consumer)
+    end
+  end
+
+  describe '.service_account_group_id_pairs' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:other_group) { create(:group) }
+    let_it_be(:flow_consumer) { create(:ai_catalog_item_consumer, :for_flow, group: group) }
+    let_it_be(:other_flow_consumer) { create(:ai_catalog_item_consumer, :for_flow, group: other_group) }
+    let_it_be(:agent_consumer) { create(:ai_catalog_item_consumer, :for_agent, group: group) }
+    let_it_be(:project_consumer) { create(:ai_catalog_item_consumer, :child_item_consumer) }
+
+    it 'returns the service account and group IDs of the group consumers holding a service account' do
+      expect(described_class.service_account_group_id_pairs).to contain_exactly(
+        [flow_consumer.service_account_id, group.id],
+        [other_flow_consumer.service_account_id, other_group.id],
+        [project_consumer.parent_item_consumer.service_account_id, project_consumer.parent_item_consumer.group_id]
+      )
+    end
+
+    it 'reads at most the given number of consumers' do
+      consumers = described_class.id_in([flow_consumer.id, other_flow_consumer.id])
+
+      expect(consumers.service_account_group_id_pairs(1).size).to eq(1)
+    end
+  end
+
+  describe '.with_parent_on_groups' do
+    let_it_be(:project) { create(:project, :in_group) }
+    let_it_be(:other_project) { create(:project, :in_group) }
+    let_it_be(:project_consumer) { create(:ai_catalog_item_consumer, :child_item_consumer, project: project) }
+    let_it_be(:other_project_consumer) do
+      create(:ai_catalog_item_consumer, :child_item_consumer, project: other_project)
+    end
+
+    it 'returns the consumers whose parent is on the given groups' do
+      expect(described_class.with_parent_on_groups(project.root_ancestor)).to contain_exactly(project_consumer)
+    end
+
+    it 'does not apply the outer scope to the parent lookup' do
+      expect(described_class.for_projects(project).with_parent_on_groups(project.root_ancestor))
+        .to contain_exactly(project_consumer)
+    end
+  end
+
+  describe '.with_any_child_item_consumers' do
+    let_it_be(:project) { create(:project, :in_group) }
+    let_it_be(:child_consumer) { create(:ai_catalog_item_consumer, :child_item_consumer, project: project) }
+    let_it_be(:parent_with_child) { child_consumer.parent_item_consumer }
+    let_it_be(:parent_without_child) { create(:ai_catalog_item_consumer, :parent_item_consumer) }
+
+    it 'returns the consumers that have at least one child' do
+      expect(described_class.with_any_child_item_consumers).to contain_exactly(parent_with_child)
+    end
+
+    it 'does not apply the outer scope to the child lookup' do
+      expect(described_class.for_groups(parent_with_child.group).direct.with_any_child_item_consumers)
+        .to contain_exactly(parent_with_child)
+    end
+  end
+
+  describe '.self_and_child_item_consumers' do
+    let_it_be(:project) { create(:project, :in_group) }
+    let_it_be(:child_consumer) { create(:ai_catalog_item_consumer, :child_item_consumer, project: project) }
+    let_it_be(:parent_consumer) { child_consumer.parent_item_consumer }
+    let_it_be(:unrelated_consumer) { create(:ai_catalog_item_consumer, :child_item_consumer, project: project) }
+
+    it 'returns the given consumer and its children for an ID' do
+      expect(described_class.self_and_child_item_consumers(parent_consumer.id))
+        .to contain_exactly(parent_consumer, child_consumer)
+    end
+
+    it 'returns the given consumers and their children for a subquery' do
+      expect(described_class.self_and_child_item_consumers(described_class.id_in(parent_consumer.id).select(:id)))
+        .to contain_exactly(parent_consumer, child_consumer)
+    end
+  end
+
+  describe '.excluding_foundational_flows' do
+    let_it_be(:project) { create(:project, :in_group) }
+    let_it_be(:custom_flow_consumer) { create(:ai_catalog_item_consumer, :for_flow, project: project) }
+    let_it_be(:foundational_flow_consumer) do
+      create(:ai_catalog_item_consumer, project: project,
+        item: create(:ai_catalog_flow, :with_foundational_flow_reference))
+    end
+
+    it 'excludes consumers of foundational flows' do
+      expect(described_class.for_projects(project).excluding_foundational_flows)
+        .to contain_exactly(custom_flow_consumer)
+    end
+  end
+
   describe 'scopes' do
     describe '.by_enabled' do
       let_it_be(:project) { create(:project) }
@@ -782,6 +1402,15 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
 
       it 'returns only disabled consumers when false' do
         expect(described_class.by_enabled(false)).to contain_exactly(disabled_consumer)
+      end
+    end
+
+    describe '.order_by_id_asc' do
+      it 'returns the consumers in ascending order of ID' do
+        project = create(:project)
+        first, second = create_list(:ai_catalog_item_consumer, 2, project: project)
+
+        expect(described_class.for_projects(project).order_by_id_asc.to_a).to eq([first, second])
       end
     end
 
@@ -872,6 +1501,13 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
         expect(described_class.not_for_projects(excluded_projects)).to match_array(
           included_item_consumers
         )
+      end
+
+      it 'includes group records with no project' do
+        excluded_project = create(:project)
+        group_consumer = create(:ai_catalog_item_consumer, group: create(:group))
+
+        expect(described_class.not_for_projects(excluded_project)).to include(group_consumer)
       end
     end
 
@@ -1005,6 +1641,18 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
       end
     end
 
+    describe '.with_containers' do
+      it 'preloads the project and group associations', :aggregate_failures do
+        create(:ai_catalog_item_consumer)
+        create(:ai_catalog_item_consumer, group: create(:group))
+
+        consumers = described_class.with_containers.to_a
+
+        expect(consumers.map { |consumer| consumer.association(:project) }).to all(be_loaded)
+        expect(consumers.map { |consumer| consumer.association(:group) }).to all(be_loaded)
+      end
+    end
+
     describe '.with_items' do
       it 'preloads the item association' do
         project = create(:project)
@@ -1013,6 +1661,18 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
         consumers = described_class.with_items
 
         expect(consumers.first.association(:item)).to be_loaded
+      end
+    end
+
+    describe '.with_items_and_latest_versions' do
+      it 'preloads the item and its latest version', :aggregate_failures do
+        project = create(:project)
+        create(:ai_catalog_item_consumer, project: project)
+
+        consumer = described_class.with_items_and_latest_versions.first
+
+        expect(consumer.association(:item)).to be_loaded
+        expect(consumer.item.association(:latest_version)).to be_loaded
       end
     end
 
@@ -1058,6 +1718,67 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
         expect(described_class.with_items_configurable_for_project(project.id)).to contain_exactly(
           public_item_consumer, private_item_consumer_for_project
         )
+      end
+    end
+
+    describe '.with_items_visible_to_user' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:member_project) { create(:project, guests: user) }
+      let_it_be(:other_project) { create(:project) }
+
+      let_it_be(:public_consumer) do
+        create(:ai_catalog_item_consumer, project: other_project,
+          item: create(:ai_catalog_item, :public, project: other_project))
+      end
+
+      let_it_be(:member_private_consumer) do
+        create(:ai_catalog_item_consumer, project: member_project,
+          item: create(:ai_catalog_item, project: member_project))
+      end
+
+      let_it_be(:member_restricted_consumer) do
+        create(:ai_catalog_item_consumer, project: member_project,
+          item: create(:ai_catalog_item, :restricted, project: member_project))
+      end
+
+      let_it_be(:other_private_consumer) do
+        create(:ai_catalog_item_consumer, project: other_project,
+          item: create(:ai_catalog_item, project: other_project))
+      end
+
+      it 'returns consumers of public items and of items in projects the user is a member of' do
+        expect(described_class.with_items_visible_to_user(user))
+          .to contain_exactly(public_consumer, member_private_consumer, member_restricted_consumer)
+      end
+
+      it 'returns only consumers of public items without a user' do
+        expect(described_class.with_items_visible_to_user(nil)).to contain_exactly(public_consumer)
+      end
+    end
+
+    describe '.with_restricted_items_in_root_namespace' do
+      let_it_be(:top_level_group) { create(:group) }
+      let_it_be(:subgroup_project) { create(:project, group: create(:group, parent: top_level_group)) }
+
+      let_it_be(:restricted_consumer) do
+        create(:ai_catalog_item_consumer, group: top_level_group,
+          item: create(:ai_catalog_item, :restricted, project: subgroup_project))
+      end
+
+      let_it_be(:public_consumer) do
+        create(:ai_catalog_item_consumer, group: top_level_group,
+          item: create(:ai_catalog_item, :public, project: subgroup_project))
+      end
+
+      let_it_be(:restricted_consumer_outside) do
+        project = create(:project, group: create(:group))
+        create(:ai_catalog_item_consumer, project: project,
+          item: create(:ai_catalog_item, :restricted, project: project))
+      end
+
+      it 'returns only consumers of restricted items whose project is under the root namespace' do
+        expect(described_class.with_restricted_items_in_root_namespace(top_level_group))
+          .to contain_exactly(restricted_consumer)
       end
     end
 
@@ -1134,6 +1855,132 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
       end
     end
 
+    describe '.with_usage_ordering' do
+      let_it_be(:project) { create(:project) }
+
+      let_it_be(:low_usage_item) { create(:ai_catalog_item, last_30_day_usage_count: 5) }
+      let_it_be(:high_usage_item) { create(:ai_catalog_item, last_30_day_usage_count: 100) }
+      let_it_be(:mid_usage_item_a) { create(:ai_catalog_item, last_30_day_usage_count: 50) }
+      let_it_be(:mid_usage_item_b) { create(:ai_catalog_item, last_30_day_usage_count: 50) }
+
+      let_it_be(:low_usage_consumer) { create(:ai_catalog_item_consumer, item: low_usage_item, project: project) }
+      let_it_be(:high_usage_consumer) { create(:ai_catalog_item_consumer, item: high_usage_item, project: project) }
+      let_it_be(:mid_usage_consumer_a) { create(:ai_catalog_item_consumer, item: mid_usage_item_a, project: project) }
+      let_it_be(:mid_usage_consumer_b) { create(:ai_catalog_item_consumer, item: mid_usage_item_b, project: project) }
+
+      it 'orders consumers by usage count descending with id descending tiebreak' do
+        result = described_class.with_usage_ordering(:desc).to_a
+
+        expect(result).to eq([
+          high_usage_consumer,
+          mid_usage_consumer_b,
+          mid_usage_consumer_a,
+          low_usage_consumer
+        ])
+      end
+
+      it 'orders consumers by usage count ascending with id ascending tiebreak' do
+        result = described_class.with_usage_ordering(:asc).to_a
+
+        expect(result).to eq([
+          low_usage_consumer,
+          mid_usage_consumer_a,
+          mid_usage_consumer_b,
+          high_usage_consumer
+        ])
+      end
+    end
+
+    describe '.find_by_project_and_flow_reference' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:sast_item) do
+        create(:ai_catalog_item, :flow,
+          foundational_flow_reference: 'sast_fp_detection/v1',
+          visibility: :public)
+      end
+
+      let_it_be(:vuln_context_item) do
+        create(:ai_catalog_item, :flow,
+          foundational_flow_reference: 'business_context_security_guidelines/experimental', visibility: :public)
+      end
+
+      let_it_be(:sast_consumer) { create(:ai_catalog_item_consumer, project: project, item: sast_item) }
+      let_it_be(:vuln_context_consumer) { create(:ai_catalog_item_consumer, project: project, item: vuln_context_item) }
+
+      it 'returns the consumer matching the flow reference' do
+        result = described_class.find_by_project_and_flow_reference(
+          project, 'business_context_security_guidelines/experimental'
+        )
+
+        expect(result).to eq(vuln_context_consumer)
+      end
+
+      it 'returns nil when no consumer matches' do
+        result = described_class.find_by_project_and_flow_reference(
+          project, 'nonexistent/flow'
+        )
+
+        expect(result).to be_nil
+      end
+    end
+
+    describe '.without_service_accounts_hidden_from_user_lists' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:project) { create(:project, group: subgroup) }
+      let_it_be(:code_review_account) { create(:composite_identity_service_account_for_project, project: project) }
+      let_it_be(:sast_fp_account) { create(:composite_identity_service_account_for_project, project: project) }
+      let_it_be(:other_flow_account) { create(:composite_identity_service_account_for_project, project: project) }
+      let_it_be(:code_review_item) do
+        create(:ai_catalog_item, :flow, :public,
+          foundational_flow_reference: ::Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference)
+      end
+
+      let(:users) { User.id_in([code_review_account, sast_fp_account, other_flow_account]) }
+
+      before_all do
+        sast_fp_item = create(:ai_catalog_item, :flow, :public, foundational_flow_reference: 'sast_fp_detection/v1')
+        other_item = create(:ai_catalog_item, :flow, :public, foundational_flow_reference: 'developer/v1')
+
+        create(:ai_catalog_item_consumer, group: group, item: code_review_item, service_account: code_review_account)
+        create(:ai_catalog_item_consumer, group: group, item: sast_fp_item, service_account: sast_fp_account)
+        create(:ai_catalog_item_consumer, group: group, item: other_item, service_account: other_flow_account)
+      end
+
+      def visible_users(namespace)
+        described_class.without_service_accounts_hidden_from_user_lists(users, namespace)
+      end
+
+      where(:namespace) { [ref(:project), ref(:subgroup), ref(:group)] }
+
+      with_them do
+        it 'removes the root group accounts of flows hidden from user lists' do
+          expect(visible_users(namespace)).to contain_exactly(other_flow_account)
+        end
+      end
+
+      it 'keeps every user for a root group without such flow service accounts' do
+        expect(visible_users(create(:group))).to match_array(users)
+      end
+
+      context 'when the group also has a Code Review flow record without a service account' do
+        before do
+          build(:ai_catalog_item_consumer, group: group, item: code_review_item, service_account: nil)
+            .save!(validate: false)
+        end
+
+        it 'keeps NULL out of the subquery so other users are still returned' do
+          expect(visible_users(group)).to contain_exactly(other_flow_account)
+        end
+      end
+
+      it 'returns the relation unchanged for a project in a personal namespace' do
+        personal_project = create(:project, namespace: create(:user, :with_namespace).namespace)
+
+        expect(visible_users(personal_project)).to be(users)
+      end
+    end
+
     describe '.with_synthesized_foundational_agent_consumers' do
       let_it_be(:foundational_agent) { create(:ai_catalog_item) }
       let_it_be(:foundational_agent2) { create(:ai_catalog_item) }
@@ -1161,9 +2008,10 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
         ]
       end
 
-      # Reload is needed due to foundational_agents_default_enabled changing in some specs
+      # Reload both: foundational_agents_default_enabled changes in some specs, and the scope
+      # reaches the group through project.root_ancestor, so a stale project keeps a stale group.
       let_it_be_with_reload(:group) { create(:group) }
-      let_it_be(:project) { create(:project, group:) }
+      let_it_be_with_reload(:project) { create(:project, group:) }
 
       let_it_be_with_reload(:item) do
         create(:ai_catalog_item, :public, organization_id: nil, project_id: project.id)
@@ -1201,8 +2049,19 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
         foundational_agent2_consumer = with_synthesized_foundational_agent_consumers
           .find_by(ai_catalog_item_id: foundational_agent2.id)
 
-        expect(foundational_agent_consumer).to have_attributes(enabled: true, id: -1)
-        expect(foundational_agent2_consumer).to have_attributes(enabled: true, id: -2)
+        expect(foundational_agent_consumer).to have_attributes(enabled: true, id: -1, kind: 'direct')
+        expect(foundational_agent2_consumer).to have_attributes(enabled: true, id: -2, kind: 'direct')
+      end
+
+      context 'when the definitions list the later-created item first' do
+        let(:foundational_agents_items_const) { super().reverse }
+
+        it 'numbers the synthetic consumers in definition order' do
+          expect(with_synthesized_foundational_agent_consumers.find_by(ai_catalog_item_id: foundational_agent2.id))
+            .to have_attributes(id: -1)
+          expect(with_synthesized_foundational_agent_consumers.find_by(ai_catalog_item_id: foundational_agent.id))
+            .to have_attributes(id: -2)
+        end
       end
 
       it 'applies filters to both the real and synthetic consumers' do
@@ -1291,13 +2150,255 @@ RSpec.describe Ai::Catalog::ItemConsumer, feature_category: :workflow_catalog do
             create(:namespace_foundational_agent_statuses, namespace: group, reference: 'duo_planner')
           end
 
-          it 'only returns the enabled foundational agents' do
+          it 'still returns no foundational agents while the group readiness card is on' do
             expect(with_synthesized_foundational_agent_consumers.pluck(:ai_catalog_item_id))
-              .to include(foundational_agent.id)
-              .and not_include(foundational_agent2.id)
+              .not_to include(foundational_agent.id, foundational_agent2.id)
+          end
+
+          context 'when the group readiness card is off' do
+            before do
+              stub_feature_flags(duo_group_agent_readiness_settings: false)
+            end
+
+            it 'only returns the enabled foundational agents' do
+              expect(with_synthesized_foundational_agent_consumers.pluck(:ai_catalog_item_id))
+                .to include(foundational_agent.id)
+                .and not_include(foundational_agent2.id)
+            end
           end
         end
       end
+
+      context 'when the given attributes explicitly set an enum column (e.g. kind)' do
+        let(:attributes) { { project_id: project.id, kind: :inheritance } }
+
+        it 'builds valid SQL for the synthesized consumers' do
+          expect { with_synthesized_foundational_agent_consumers.to_a }.not_to raise_error
+        end
+
+        it 'preserves the explicitly assigned enum value' do
+          foundational_agent_consumer = with_synthesized_foundational_agent_consumers
+            .find_by(ai_catalog_item_id: foundational_agent.id)
+
+          expect(foundational_agent_consumer.kind).to eq('inheritance')
+        end
+      end
+    end
+  end
+
+  describe '#beta_flow_blocked_for?' do
+    let_it_be_with_refind(:root_group) { create(:group) }
+    let_it_be_with_refind(:project) { create(:project, group: root_group) }
+    let_it_be(:item) { create(:ai_catalog_item, :with_foundational_flow_reference, project: project) }
+
+    let(:item_consumer) { build_stubbed(:ai_catalog_item_consumer, project: project, item: item) }
+
+    subject(:blocked) { item_consumer.beta_flow_blocked_for?(project) }
+
+    context 'with a beta foundational flow' do
+      before do
+        allow(::Ai::Catalog::FoundationalFlow).to receive(:beta?).and_call_original
+        allow(::Ai::Catalog::FoundationalFlow).to receive(:beta?).with(item.foundational_flow_reference)
+          .and_return(true)
+      end
+
+      context 'on GitLab.com', :saas_gitlab_com_subscriptions do
+        it 'is blocked when the top-level group has not turned on beta features' do
+          root_group.namespace_settings.update!(experiment_features_enabled: false)
+
+          expect(blocked).to be(true)
+        end
+
+        it 'is not blocked when the top-level group turned on beta features' do
+          root_group.namespace_settings.update!(experiment_features_enabled: true)
+
+          expect(blocked).to be(false)
+        end
+      end
+
+      context 'on self-managed' do
+        it 'is blocked when the instance has not turned on AI beta features' do
+          stub_application_setting(instance_level_ai_beta_features_enabled: false)
+
+          expect(blocked).to be(true)
+        end
+
+        it 'is not blocked when the instance turned on AI beta features' do
+          stub_application_setting(instance_level_ai_beta_features_enabled: true)
+
+          expect(blocked).to be(false)
+        end
+      end
+    end
+
+    context 'with a generally available foundational flow' do
+      it 'is not blocked when beta features are off' do
+        stub_application_setting(instance_level_ai_beta_features_enabled: false)
+        allow(::Ai::Catalog::FoundationalFlow).to receive(:beta?).and_return(false)
+
+        expect(blocked).to be(false)
+      end
+    end
+  end
+
+  describe '#blocked_by_settings_for?' do
+    let_it_be_with_refind(:root_group) { create(:group) }
+    let_it_be_with_refind(:project) { create(:project, group: create(:group, parent: root_group)) }
+    let_it_be_with_refind(:outside_group) { create(:group) }
+    let_it_be_with_refind(:outside_project) { create(:project, group: outside_group) }
+    let_it_be(:flow) { create(:ai_catalog_flow, :public, project: create(:project, group: root_group)) }
+    let_it_be(:third_party_flow) { create(:ai_catalog_third_party_flow, :public, project: outside_project) }
+
+    let(:item) { flow }
+    let(:container) { project }
+    let(:item_consumer) { build_stubbed(:ai_catalog_item_consumer, :inheritance, group: root_group, item: item) }
+
+    subject(:blocked) { item_consumer.blocked_by_settings_for?(container) }
+
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+      [root_group, outside_group].each do |group|
+        group.namespace_settings.update!(duo_custom_flows_enabled: true, duo_external_agents_enabled: true)
+      end
+    end
+
+    it { is_expected.to be(false) }
+
+    context 'when custom flows are turned off' do
+      before do
+        root_group.namespace_settings.update!(duo_custom_flows_enabled: false)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the license does not include custom flows' do
+      before do
+        allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :ai_catalog_flows).and_return(false)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'with an external agent' do
+      let(:item) { third_party_flow }
+
+      it { is_expected.to be(false) }
+
+      context 'when external agents are turned off' do
+        before do
+          root_group.namespace_settings.update!(duo_external_agents_enabled: false)
+        end
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context 'with a custom agent' do
+      let(:item) { create(:ai_catalog_agent, :public, project: outside_project) }
+
+      it { is_expected.to be(false) }
+
+      context 'when custom agents are turned off' do
+        before do
+          root_group.namespace_settings.update!(duo_custom_agents_enabled: false)
+        end
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context 'with an ultimate-only foundational flow' do
+      let(:item) { create(:ai_catalog_item, :risk_assessment_v1, project: outside_project) }
+
+      before do
+        allow(item).to receive(:foundational_flow)
+          .and_return(instance_double(::Ai::Catalog::FoundationalFlow, blocked_by_settings_for?: false))
+        stub_licensed_features(ai_features: ai_features)
+      end
+
+      context 'with the ai_features license' do
+        let(:ai_features) { true }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'without the ai_features license' do
+        let(:ai_features) { false }
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context 'when the foundational flow is blocked by its own settings' do
+      let(:item) { create(:ai_catalog_item, :with_foundational_flow_reference, project: outside_project) }
+
+      before do
+        allow(item).to receive(:foundational_flow)
+          .and_return(instance_double(::Ai::Catalog::FoundationalFlow, blocked_by_settings_for?: true))
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the top-level group confines the AI Catalog to its hierarchy' do
+      before do
+        root_group.ai_settings.update!(ai_catalog_restricted_to_group_hierarchy: true)
+      end
+
+      it { is_expected.to be(false) }
+
+      context 'with an item from outside the hierarchy' do
+        let(:item) { third_party_flow }
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context 'with a restricted item' do
+      let(:item) { create(:ai_catalog_flow, :restricted, project: create(:project, group: root_group)) }
+
+      it 'allows the item only under its own top-level group', :aggregate_failures do
+        expect(item_consumer.blocked_by_settings_for?(project)).to be(false)
+        expect(item_consumer.blocked_by_settings_for?(root_group)).to be(false)
+        expect(item_consumer.blocked_by_settings_for?(outside_project)).to be(true)
+      end
+    end
+  end
+
+  describe '#third_party_flow_blocked_for?' do
+    let_it_be_with_refind(:root_group) { create(:group) }
+    let_it_be_with_refind(:project) { create(:project, group: create(:group, parent: root_group)) }
+
+    let(:item_consumer) { build_stubbed(:ai_catalog_item_consumer, :inheritance, group: root_group, item: item) }
+
+    subject(:blocked) { item_consumer.third_party_flow_blocked_for?(project) }
+
+    before do
+      stub_stage_checks(project, third_party_flows: available)
+    end
+
+    context 'with a third-party flow' do
+      let(:item) { create(:ai_catalog_third_party_flow, :public, project: create(:project, group: root_group)) }
+
+      context 'when the third-party flows stage check is available' do
+        let(:available) { true }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when the third-party flows stage check is not available' do
+        let(:available) { false }
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context 'with a non-third-party flow' do
+      let(:item) { create(:ai_catalog_flow, :public, project: create(:project, group: root_group)) }
+      let(:available) { false }
+
+      it { is_expected.to be(false) }
     end
   end
 end

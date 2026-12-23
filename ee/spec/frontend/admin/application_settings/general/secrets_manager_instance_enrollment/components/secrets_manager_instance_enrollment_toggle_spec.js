@@ -1,37 +1,23 @@
-import { GlBadge, GlToggle } from '@gitlab/ui';
+import { GlToggle } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import SecretsManagerBillingAlert from 'ee/ci/secrets/components/secrets_manager_billing_alert.vue';
+import SecretsManagerDisableModal from 'ee/ci/secrets/components/secrets_manager_disable_modal.vue';
 import SecretsManagerInstanceEnrollmentToggle from 'ee/admin/application_settings/general/secrets_manager_instance_enrollment/components/secrets_manager_instance_enrollment_toggle.vue';
-import getEntitlementQuery from 'ee/ci/secrets/graphql/queries/get_secrets_manager_entitlement.graphql';
-import getInstanceSecretsManagerEnrollmentQuery from 'ee/admin/application_settings/general/secrets_manager_instance_enrollment/graphql/queries/get_instance_secrets_manager_enrollment.query.graphql';
 import enrollInstanceSecretsManagerMutation from 'ee/admin/application_settings/general/secrets_manager_instance_enrollment/graphql/mutations/enroll_instance_secrets_manager.mutation.graphql';
 import unenrollInstanceSecretsManagerMutation from 'ee/admin/application_settings/general/secrets_manager_instance_enrollment/graphql/mutations/unenroll_instance_secrets_manager.mutation.graphql';
-import { entitlementResponse } from 'ee_jest/pages/projects/shared/permissions/secrets_manager/mock_data';
 
 Vue.use(VueApollo);
 jest.mock('~/lib/logger');
 
 describe('SecretsManagerInstanceEnrollmentToggle', () => {
   let wrapper;
-  let mockEntitlementQuery;
-  let mockEnrollmentQuery;
   let mockEnrollMutation;
   let mockUnenrollMutation;
   const mockToastShow = jest.fn();
 
-  const enrollmentResponse = (enrolled) => ({
-    data: {
-      instanceSecretsManagerEnrollment: {
-        __typename: 'SecretsManagerInstanceEnrollment',
-        enrolled,
-        beta: enrolled,
-      },
-    },
-  });
   const enrollMutationResponse = (errors = []) => ({
     data: { instanceSecretsManagerEnroll: { errors } },
   });
@@ -39,9 +25,8 @@ describe('SecretsManagerInstanceEnrollmentToggle', () => {
     data: { instanceSecretsManagerUnenroll: { errors } },
   });
 
-  const findBetaBadge = () => wrapper.findComponent(GlBadge);
   const findToggle = () => wrapper.findComponent(GlToggle);
-  const findBillingAlert = () => wrapper.findComponent(SecretsManagerBillingAlert);
+  const findDisableModal = () => wrapper.findComponent(SecretsManagerDisableModal);
   const findErrorAlert = () => wrapper.findComponentByTestId('enrollment-error-alert');
 
   const flipToggle = async (value) => {
@@ -49,13 +34,8 @@ describe('SecretsManagerInstanceEnrollmentToggle', () => {
     await waitForPromises();
   };
 
-  const createComponent = ({
-    secretsManagerPaidExperience = false,
-    topLevelGroupFullPath = 'some-root-group',
-  } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     const apolloProvider = createMockApollo([
-      [getEntitlementQuery, mockEntitlementQuery],
-      [getInstanceSecretsManagerEnrollmentQuery, mockEnrollmentQuery],
       [enrollInstanceSecretsManagerMutation, mockEnrollMutation],
       [unenrollInstanceSecretsManagerMutation, mockUnenrollMutation],
     ]);
@@ -63,12 +43,8 @@ describe('SecretsManagerInstanceEnrollmentToggle', () => {
     wrapper = shallowMountExtended(SecretsManagerInstanceEnrollmentToggle, {
       apolloProvider,
       propsData: {
-        topLevelGroupFullPath,
-      },
-      provide: {
-        glFeatures: {
-          secretsManagerPaidExperience,
-        },
+        isEnrolled: false,
+        ...props,
       },
       mocks: {
         $toast: { show: mockToastShow },
@@ -77,59 +53,57 @@ describe('SecretsManagerInstanceEnrollmentToggle', () => {
   };
 
   beforeEach(() => {
-    mockEntitlementQuery = jest.fn().mockResolvedValue(entitlementResponse());
-    mockEnrollmentQuery = jest.fn().mockResolvedValue(enrollmentResponse(false));
     mockEnrollMutation = jest.fn().mockResolvedValue(enrollMutationResponse());
     mockUnenrollMutation = jest.fn().mockResolvedValue(unenrollMutationResponse());
     mockToastShow.mockClear();
   });
 
-  describe('on mount', () => {
-    it('queries the enrollment state', async () => {
-      createComponent();
-      await waitForPromises();
-
-      expect(mockEnrollmentQuery).toHaveBeenCalledTimes(1);
-      expect(findToggle().props('value')).toBe(false);
-    });
-
-    it('reflects an enrolled state', async () => {
-      mockEnrollmentQuery.mockResolvedValueOnce(enrollmentResponse(true));
-      createComponent();
-      await waitForPromises();
+  describe('rendering', () => {
+    it('reflects the isEnrolled prop on the toggle', () => {
+      createComponent({ props: { isEnrolled: true } });
 
       expect(findToggle().props('value')).toBe(true);
     });
 
-    it('does not render the error alert initially', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when the disabled prop is set', () => {
+      beforeEach(() => {
+        createComponent({ props: { disabled: true } });
+      });
 
-      expect(findErrorAlert().exists()).toBe(false);
+      it('disables the toggle', () => {
+        expect(findToggle().props('disabled')).toBe(true);
+      });
     });
 
-    it('renders an inline error when the query fails', async () => {
-      mockEnrollmentQuery.mockRejectedValueOnce(new Error('boom'));
-      createComponent();
-      await waitForPromises();
+    describe('when the loading prop is set', () => {
+      beforeEach(() => {
+        createComponent({ props: { loading: true } });
+      });
 
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findErrorAlert().text()).not.toBe('');
+      it('sets the toggle to loading', () => {
+        expect(findToggle().props('isLoading')).toBe(true);
+        expect(findToggle().props('disabled')).toBe(true);
+      });
+    });
+
+    it('does not render the error alert initially', () => {
+      createComponent();
+
+      expect(findErrorAlert().exists()).toBe(false);
     });
   });
 
   describe('toggling on', () => {
-    beforeEach(async () => {
+    beforeEach(() => {
       createComponent();
-      await waitForPromises();
     });
 
-    it('calls the enroll mutation and reflects the new state', async () => {
+    it('calls the enroll mutation and emits the new state', async () => {
       await flipToggle(true);
 
       expect(mockEnrollMutation).toHaveBeenCalledTimes(1);
       expect(mockUnenrollMutation).not.toHaveBeenCalled();
-      expect(findToggle().props('value')).toBe(true);
+      expect(wrapper.emitted('toggled')).toEqual([[true]]);
       expect(findErrorAlert().exists()).toBe(false);
     });
 
@@ -158,24 +132,36 @@ describe('SecretsManagerInstanceEnrollmentToggle', () => {
       expect(mockToastShow).toHaveBeenCalledWith('Secrets Manager is enabled.');
     });
 
-    it('renders an inline error when the mutation returns errors', async () => {
-      mockEnrollMutation.mockResolvedValueOnce(enrollMutationResponse(['nope']));
+    describe('when the mutation returns errors', () => {
+      beforeEach(async () => {
+        mockEnrollMutation.mockResolvedValueOnce(enrollMutationResponse(['nope']));
+        await flipToggle(true);
+      });
 
-      await flipToggle(true);
-
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findToggle().props('value')).toBe(false);
-      expect(mockToastShow).not.toHaveBeenCalled();
+      it('renders an inline error', () => {
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(wrapper.emitted('toggled')).toBeUndefined();
+        expect(mockToastShow).not.toHaveBeenCalled();
+      });
     });
 
-    it('renders an inline error when the mutation throws', async () => {
-      mockEnrollMutation.mockRejectedValueOnce(new Error('boom'));
+    describe('when the mutation throws', () => {
+      beforeEach(async () => {
+        mockEnrollMutation.mockRejectedValueOnce(new Error('boom'));
+        await flipToggle(true);
+      });
 
+      it('renders an inline error', () => {
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(wrapper.emitted('toggled')).toBeUndefined();
+        expect(mockToastShow).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not show the disable confirmation modal', async () => {
       await flipToggle(true);
 
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findToggle().props('value')).toBe(false);
-      expect(mockToastShow).not.toHaveBeenCalled();
+      expect(findDisableModal().props('visible')).toBe(false);
     });
 
     it('clears a previous error before the next mutation attempt', async () => {
@@ -190,145 +176,139 @@ describe('SecretsManagerInstanceEnrollmentToggle', () => {
     });
   });
 
-  describe('toggling off', () => {
-    beforeEach(async () => {
-      mockEnrollmentQuery.mockResolvedValueOnce(enrollmentResponse(true));
-      createComponent();
-      await waitForPromises();
-    });
-
-    it('calls the unenroll mutation and reflects the new state', async () => {
-      await flipToggle(false);
-
-      expect(mockUnenrollMutation).toHaveBeenCalledTimes(1);
-      expect(mockEnrollMutation).not.toHaveBeenCalled();
-      expect(findToggle().props('value')).toBe(false);
-      expect(findErrorAlert().exists()).toBe(false);
-    });
-
-    it('shows the unenroll-specific success toast', async () => {
-      await flipToggle(false);
-
-      expect(mockToastShow).toHaveBeenCalledTimes(1);
-      expect(mockToastShow).toHaveBeenCalledWith('Secrets Manager is disabled.');
-    });
-
-    it('renders an inline error when the mutation returns errors', async () => {
-      mockUnenrollMutation.mockResolvedValueOnce(unenrollMutationResponse(['nope']));
-
-      await flipToggle(false);
-
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findToggle().props('value')).toBe(true);
-    });
-  });
-
   describe('dismissing the error alert', () => {
     beforeEach(async () => {
       mockEnrollMutation.mockRejectedValueOnce(new Error('boom'));
       createComponent();
-      await waitForPromises();
       await flipToggle(true);
     });
 
-    it('hides the alert when dismissed', async () => {
-      expect(findErrorAlert().exists()).toBe(true);
+    describe('when dismissed', () => {
+      it('hides the alert', async () => {
+        expect(findErrorAlert().exists()).toBe(true);
 
-      findErrorAlert().vm.$emit('dismiss');
-      await nextTick();
+        findErrorAlert().vm.$emit('dismiss');
+        await nextTick();
 
-      expect(findErrorAlert().exists()).toBe(false);
+        expect(findErrorAlert().exists()).toBe(false);
+      });
     });
   });
 
-  describe('entitlement query', () => {
-    describe('when topLevelGroupFullPath is empty', () => {
-      beforeEach(async () => {
-        await createComponent({ topLevelGroupFullPath: '' });
-      });
-
-      it('skips the entitlement query', () => {
-        expect(mockEntitlementQuery).not.toHaveBeenCalled();
-      });
+  describe('toggling off with the disable confirmation modal', () => {
+    beforeEach(() => {
+      createComponent({ props: { isEnrolled: true } });
     });
 
-    describe('when query has loaded', () => {
-      it('passes entitlement to billing alert', async () => {
-        createComponent();
-        await waitForPromises();
+    it('shows the disable confirmation modal instead of calling the mutation', async () => {
+      expect(findDisableModal().props('visible')).toBe(false);
 
-        expect(findBillingAlert().props('entitlement')).toMatchObject({
-          state: 'PAID',
-          blockedReason: null,
-          trialStartedAt: null,
-          trialExpiresAt: null,
-          creditsRemaining: 50,
-          creditsTotal: 500,
-          onDemandEnabled: true,
+      await flipToggle(false);
+
+      expect(findDisableModal().props('visible')).toBe(true);
+      expect(mockUnenrollMutation).not.toHaveBeenCalled();
+    });
+
+    it('shows the trial note by default', () => {
+      expect(findDisableModal().props('showTrialNote')).toBe(true);
+    });
+
+    describe('when the showTrialNote prop is false', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { isEnrolled: true, showTrialNote: false },
         });
       });
 
-      it('enables toggle when on-demand is enabled', async () => {
-        createComponent();
-        await waitForPromises();
+      it('hides the trial note', () => {
+        expect(findDisableModal().props('showTrialNote')).toBe(false);
+      });
+    });
 
-        expect(findToggle().props('disabled')).toBe(false);
+    describe('when the modal is dismissed', () => {
+      beforeEach(async () => {
+        await flipToggle(false);
+        findDisableModal().vm.$emit('hide');
+        await nextTick();
       });
 
-      it.each([
-        { state: 'BLOCKED', blockedReason: 'ON_DEMAND_DISABLED' },
-        { state: 'BLOCKED', blockedReason: 'TRIAL_EXPIRED' },
-        { state: 'BLOCKED', blockedReason: 'CREDITS_EXHAUSTED' },
-        { state: 'BLOCKED', blockedReason: 'GRACE' },
-        { state: 'BLOCKED', blockedReason: 'SUBSCRIPTION_GRACE_PERIOD_EXPIRED' },
-        { state: 'INELIGIBLE', blockedReason: null },
-      ])(
-        'disables toggle when entitlement state is $state with reason $blockedReason',
-        async ({ state, blockedReason }) => {
-          mockEntitlementQuery = jest
-            .fn()
-            .mockResolvedValue(entitlementResponse({ state, blockedReason }));
-          createComponent({ secretsManagerPaidExperience: true });
+      it('hides the modal without calling the mutation', () => {
+        expect(findDisableModal().props('visible')).toBe(false);
+        expect(mockUnenrollMutation).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the modal confirms unenrollment', () => {
+      beforeEach(async () => {
+        await flipToggle(false);
+      });
+
+      it('sets the modal to loading while the mutation is in flight', async () => {
+        findDisableModal().vm.$emit('unenroll');
+        await nextTick();
+
+        expect(findDisableModal().props('loading')).toBe(true);
+      });
+
+      it('calls the mutation and hides the modal on success', async () => {
+        findDisableModal().vm.$emit('unenroll');
+        await waitForPromises();
+
+        expect(mockUnenrollMutation).toHaveBeenCalledTimes(1);
+        expect(findDisableModal().props('visible')).toBe(false);
+        expect(wrapper.emitted('toggled')).toEqual([[false]]);
+        expect(mockToastShow).toHaveBeenCalledWith('Secrets Manager is disabled.');
+      });
+
+      describe('when unenrollment fails', () => {
+        beforeEach(async () => {
+          mockUnenrollMutation.mockResolvedValueOnce(unenrollMutationResponse(['nope']));
+          findDisableModal().vm.$emit('unenroll');
           await waitForPromises();
+        });
 
-          expect(findToggle().props('disabled')).toBe(true);
-        },
-      );
+        it('keeps the modal open and shows the error in the modal', () => {
+          expect(findDisableModal().props('visible')).toBe(true);
+          expect(findDisableModal().props('errorMessage')).toBe(
+            'Failed to update Secrets Manager enrollment.',
+          );
+          expect(findErrorAlert().exists()).toBe(false);
+          expect(wrapper.emitted('toggled')).toBeUndefined();
+        });
+      });
 
-      it.each([{ state: 'TRIAL' }, { state: 'PAID' }, { state: 'OFFLINE_PAID' }])(
-        'keeps toggle enabled for $state state when on-demand is disabled',
-        async ({ state }) => {
-          mockEntitlementQuery = jest
-            .fn()
-            .mockResolvedValue(entitlementResponse({ state, onDemandEnabled: false }));
-          createComponent({ secretsManagerPaidExperience: true });
+      it('clears the modal error on a successful retry', async () => {
+        mockUnenrollMutation.mockResolvedValueOnce(
+          unenrollMutationResponse(['Unenrollment error message from API']),
+        );
+        findDisableModal().vm.$emit('unenroll');
+        await waitForPromises();
+
+        findDisableModal().vm.$emit('unenroll');
+        await waitForPromises();
+
+        expect(findDisableModal().props('errorMessage')).toBe('');
+        expect(findDisableModal().props('visible')).toBe(false);
+        expect(wrapper.emitted('toggled')).toEqual([[false]]);
+      });
+
+      describe('when the modal is dismissed', () => {
+        beforeEach(async () => {
+          mockUnenrollMutation.mockResolvedValueOnce(
+            unenrollMutationResponse(['Unenrollment error message from API']),
+          );
+          findDisableModal().vm.$emit('unenroll');
           await waitForPromises();
+          findDisableModal().vm.$emit('hide');
+          await nextTick();
+        });
 
-          expect(findToggle().props('disabled')).toBe(false);
-        },
-      );
-    });
-  });
-
-  describe('when secretsManagerPaidExperience feature flag is disabled', () => {
-    beforeEach(async () => {
-      createComponent();
-      await waitForPromises();
-    });
-
-    it('renders the beta badge', () => {
-      expect(findBetaBadge().exists()).toBe(true);
-    });
-  });
-
-  describe('when secretsManagerPaidExperience feature flag is enabled', () => {
-    beforeEach(async () => {
-      createComponent({ secretsManagerPaidExperience: true });
-      await waitForPromises();
-    });
-
-    it('does not render the beta badge', () => {
-      expect(findBetaBadge().exists()).toBe(false);
+        it('clears the modal error', () => {
+          expect(findDisableModal().props('visible')).toBe(false);
+          expect(findDisableModal().props('errorMessage')).toBe('');
+          expect(findErrorAlert().exists()).toBe(false);
+        });
+      });
     });
   });
 });

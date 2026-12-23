@@ -17,7 +17,7 @@ module Resolvers
 
       def resolve(group_path:)
         group = authorized_find!(group_path: group_path)
-        sm = group.secrets_manager
+        sm = group.secrets_manager&.refreshed_after_activation
         return sm if sm
 
         # SM row may have been deleted while OpenBao cleanup is still

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'prevent_cross_joins/analyzer'
+
 # This module tries to discover and prevent cross-joins across tables
 # This will forbid usage of tables of different gitlab_schemas
 # on a same query unless explicitly allowed by. This will change execution
@@ -24,47 +26,41 @@ module Database
     ALLOW_THREAD_KEY = :allow_cross_joins_across_databases
     ALLOW_ANNOTATE_KEY = ALLOW_THREAD_KEY.to_s.freeze
 
-    def self.validate_cross_joins!(sql)
-      return if Thread.current[ALLOW_THREAD_KEY] || sql.include?(ALLOW_ANNOTATE_KEY)
+    # Suppresses the analyzer in all threads, because Puma threads in feature specs
+    # do not share the example thread's state.
+    def self.with_allowlist_for(file_path)
+      previous = Analyzer.suppress_in_rspec
+      Analyzer.suppress_in_rspec = ALLOW_LIST.include?(file_path)
 
-      # Allow spec/support/database_cleaner.rb queries to disable/enable triggers for many tables
-      # See https://gitlab.com/gitlab-org/gitlab/-/issues/339396
-      return if sql.include?("DISABLE TRIGGER") || sql.include?("ENABLE TRIGGER")
-
-      begin
-        tables = PgQuery.parse(sql).tables
-      rescue PgQuery::ParseError
-        # PgQuery might fail in some cases due to limited nesting:
-        # https://github.com/pganalyze/pg_query/issues/209
-        return
-      end
-
-      unless ::Gitlab::Database::GitlabSchema.cross_joins_allowed?(tables)
-        Thread.current[:has_cross_join_exception] = true
-        schemas = ::Gitlab::Database::GitlabSchema.table_schemas!(tables)
-        raise CrossJoinAcrossUnsupportedTablesError,
-          "Unsupported cross-join across '#{tables.join(', ')}' querying '#{schemas.to_a.join(', ')}' discovered " \
-          "when executing query '#{sql}'. Please refer to https://docs.gitlab.com/ee/development/database/multiple_databases.html#removing-joins-between-main-and-non-main-tables for details on how to resolve this exception."
-      end
+      yield
+    ensure
+      Analyzer.suppress_in_rspec = previous
     end
 
     module SpecHelpers
-      def with_cross_joins_prevented
-        subscriber = ActiveSupport::Notifications.subscribe('sql.active_record') do |event|
-          next if event.payload[:cached]
+      def with_cross_joins_prevented(&block)
+        previous = Analyzer.suppress_in_rspec
+        Analyzer.suppress_in_rspec = false
 
-          ::Database::PreventCrossJoins.validate_cross_joins!(event.payload[:sql])
-        end
-
-        Thread.current[ALLOW_THREAD_KEY] = false
-
-        yield
+        prevent_cross_joins_in_current_thread(&block)
       ensure
-        ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+        Analyzer.suppress_in_rspec = previous
       end
 
       def allow_cross_joins_across_databases(url:, &block)
         ::Gitlab::Database.allow_cross_joins_across_databases(url: url, &block)
+      end
+
+      private
+
+      def prevent_cross_joins_in_current_thread
+        thread = Thread.current
+        previous = thread[ALLOW_THREAD_KEY]
+        thread[ALLOW_THREAD_KEY] = false
+
+        ::Gitlab::Database::QueryAnalyzer.instance.within([Analyzer]) { yield }
+      ensure
+        thread[ALLOW_THREAD_KEY] = previous
       end
     end
 
@@ -93,18 +89,14 @@ Gitlab::Database.singleton_class.prepend(
 ActiveRecord::Relation.prepend(
   Database::PreventCrossJoins::ActiveRecordRelationMixin)
 
+Gitlab::Database::QueryAnalyzer.instance.all_analyzers.append(Database::PreventCrossJoins::Analyzer)
+
 ALLOW_LIST = Set.new(YAML.load_file(File.join(__dir__, 'cross-join-allowlist.yml'))).freeze
 
 RSpec.configure do |config|
   config.include(::Database::PreventCrossJoins::SpecHelpers)
 
   config.around do |example|
-    Thread.current[:has_cross_join_exception] = false
-
-    if ALLOW_LIST.include?(example.file_path_rerun_argument)
-      example.run
-    else
-      with_cross_joins_prevented { example.run }
-    end
+    Database::PreventCrossJoins.with_allowlist_for(example.file_path_rerun_argument) { example.run }
   end
 end

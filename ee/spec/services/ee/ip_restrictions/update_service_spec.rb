@@ -10,21 +10,21 @@ RSpec.describe EE::IpRestrictions::UpdateService, feature_category: :rate_limiti
   let(:comma_separated_ranges) { '192.168.0.0/24,10.0.0.0/8' }
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:execute_service) { service.execute }
 
     context 'for a group that has no ip restriction' do
       context 'with valid IP subnets' do
         it 'builds new ip_restriction records' do
-          subject
+          execute_service
 
           expect { group.save! }
             .to(change { group.ip_restrictions.count }.from(0).to(2))
         end
 
         it 'builds new ip_restriction records with the provided ranges' do
-          expect { subject }
+          expect { execute_service }
             .to(change { group.ip_restrictions.map(&:range) }
-            .from([]).to(contain_exactly(*comma_separated_ranges.split(","))))
+            .from([]).to(match_array(comma_separated_ranges.split(","))))
         end
       end
     end
@@ -42,21 +42,21 @@ RSpec.describe EE::IpRestrictions::UpdateService, feature_category: :rate_limiti
         let(:comma_separated_ranges) { '' }
 
         it 'marks all existing ip_restriction records for destruction' do
-          expect { subject }
+          expect { execute_service }
             .to(change { group.ip_restrictions.select(&:marked_for_destruction?).size }.from(0).to(2))
         end
       end
 
       context 'with valid IP subnets' do
         before do
-          subject
+          execute_service
         end
 
         context 'with an entirely new set of ranges' do
           shared_examples 'removes all existing ip_restriction records' do
             it 'marks all the existing ip_restriction records for destruction' do
               records_marked_for_destruction = group.ip_restrictions.select(&:marked_for_destruction?)
-              expect(records_marked_for_destruction.map(&:range)).to contain_exactly(*ranges)
+              expect(records_marked_for_destruction.map(&:range)).to match_array(ranges)
             end
           end
 
@@ -68,7 +68,7 @@ RSpec.describe EE::IpRestrictions::UpdateService, feature_category: :rate_limiti
             it 'builds new ip_restriction records with all of the specified ranges' do
               newly_built_ip_restriction_records = group.ip_restrictions.select { |ip_restriction| ip_restriction.id.nil? }
 
-              expect(newly_built_ip_restriction_records.map(&:range)).to contain_exactly(*comma_separated_ranges.split(","))
+              expect(newly_built_ip_restriction_records.map(&:range)).to match_array(comma_separated_ranges.split(","))
             end
           end
 
@@ -80,7 +80,9 @@ RSpec.describe EE::IpRestrictions::UpdateService, feature_category: :rate_limiti
             it 'builds new ip_restriction records with only the unique ranges in the specified ranges' do
               newly_built_ip_restriction_records = group.ip_restrictions.select { |ip_restriction| ip_restriction.id.nil? }
 
-              expect(newly_built_ip_restriction_records.map(&:range)).to contain_exactly(*comma_separated_ranges.split(",").uniq)
+              expect(newly_built_ip_restriction_records.map(&:range)).to match_array(
+                comma_separated_ranges.split(",").uniq
+              )
             end
           end
         end
@@ -119,7 +121,7 @@ RSpec.describe EE::IpRestrictions::UpdateService, feature_category: :rate_limiti
 
     context 'when new ranges are different from old ranges' do
       it "logs ip_restrictions_changed event" do
-        subject.execute
+        service.execute
 
         expect(Gitlab::Audit::Auditor).to receive(:audit).with(
           name: 'ip_restrictions_changed',
@@ -129,7 +131,7 @@ RSpec.describe EE::IpRestrictions::UpdateService, feature_category: :rate_limiti
           author: current_user
         ).and_call_original
 
-        subject.log_audit_event
+        service.log_audit_event
       end
 
       context "when license doesn't allow auditing" do
@@ -138,11 +140,11 @@ RSpec.describe EE::IpRestrictions::UpdateService, feature_category: :rate_limiti
         end
 
         it "doesn't log any events" do
-          subject.execute
+          service.execute
 
           expect(Gitlab::Audit::Auditor).not_to receive(:audit)
 
-          subject.log_audit_event
+          service.log_audit_event
         end
       end
     end
@@ -155,17 +157,17 @@ RSpec.describe EE::IpRestrictions::UpdateService, feature_category: :rate_limiti
       end
 
       it "doesn't log any events" do
-        subject.execute
+        service.execute
 
         expect(Gitlab::Audit::Auditor).not_to receive(:audit)
 
-        subject.log_audit_event
+        service.log_audit_event
       end
     end
 
     context 'when log is called without prior execute' do
       it 'raises an error' do
-        expect { subject.log_audit_event }
+        expect { service.log_audit_event }
           .to raise_error("Nothing to log, the service must be executed first.")
       end
     end

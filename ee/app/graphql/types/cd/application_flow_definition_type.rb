@@ -4,6 +4,7 @@ module Types
   module Cd
     class ApplicationFlowDefinitionType < ::Types::BaseObject
       graphql_name 'CdApplicationFlowDefinition'
+      feature_category :continuous_delivery
       description 'Continuous deployment application flow definition.'
 
       connection_type_class Types::CountableConnectionType
@@ -31,6 +32,16 @@ module Types
       field :application, ::Types::Cd::ApplicationType,
         null: true,
         description: 'Application the flow definition belongs to.'
+
+      # Plain list, not a connection, and computed rather than persisted: mirrors
+      # CdRollout#rolloutSteps, but there is no Cd::RolloutStep row behind it (see
+      # Cd::ApplicationFlowDefinitions::DefinitionSteps::Builder).
+      field :definition_steps, [::Types::Cd::DefinitionStepType],
+        null: true,
+        description: 'Top-level nodes of the flow definition\'s static step tree, computed from its YAML ' \
+          'and not persisted. A stage node exposes its nested steps through its own `steps` field.',
+        resolver: ::Resolvers::Cd::DefinitionStepsResolver,
+        experiment: { milestone: '19.3' }
 
       field :created_at, Types::TimeType,
         null: false,

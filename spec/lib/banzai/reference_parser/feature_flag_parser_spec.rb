@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Banzai::ReferenceParser::FeatureFlagParser, feature_category: :feature_flags do
   include ReferenceParserHelpers
 
-  subject { described_class.new(Banzai::RenderContext.new(project, user)) }
+  subject(:parser) { described_class.new(Banzai::RenderContext.new(project, user)) }
 
   let(:link) { empty_html_link }
 
@@ -37,7 +37,7 @@ RSpec.describe Banzai::ReferenceParser::FeatureFlagParser, feature_category: :fe
         it 'returns an Array of feature flags' do
           link['data-feature-flag'] = feature_flag.id.to_s
 
-          expect(subject.referenced_by([link])).to eq([feature_flag])
+          expect(parser.referenced_by([link])).to eq([feature_flag])
         end
       end
 
@@ -45,7 +45,7 @@ RSpec.describe Banzai::ReferenceParser::FeatureFlagParser, feature_category: :fe
         it 'returns an empty Array' do
           link['data-feature-flag'] = ''
 
-          expect(subject.referenced_by([link])).to eq([])
+          expect(parser.referenced_by([link])).to eq([])
         end
       end
     end

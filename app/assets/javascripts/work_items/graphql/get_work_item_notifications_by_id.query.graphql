@@ -1,15 +1,10 @@
 # @feature_category: team_planning
-query getWorkItemNotificationsById($id: WorkItemID!, $useWorkItemFeatures: Boolean = false) {
+query getWorkItemNotificationsById($id: WorkItemID!) {
   workItem(id: $id) {
     id
     iid
-    widgets(onlyTypes: [NOTIFICATIONS]) @skip(if: $useWorkItemFeatures) {
-      ... on WorkItemWidgetNotifications {
-        type
-        subscribed
-      }
-    }
-    features @include(if: $useWorkItemFeatures) {
+
+    features {
       notifications {
         type
         subscribed

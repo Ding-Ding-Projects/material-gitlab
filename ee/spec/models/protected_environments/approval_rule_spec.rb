@@ -21,7 +21,7 @@ RSpec.describe ProtectedEnvironments::ApprovalRule,
         .only_integer.is_greater_than_or_equal_to(1).is_less_than_or_equal_to(5)
     end
 
-    it do
+    it 'restricts group_inheritance_type to the known inheritance types' do
       is_expected.to validate_inclusion_of(:group_inheritance_type)
         .in_array(ProtectedEnvironments::Authorizable::GROUP_INHERITANCE_TYPE.values)
     end

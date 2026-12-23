@@ -5,8 +5,9 @@ module SecretsManagement
     # Emits structured telemetry (an internal event plus a structured log
     # line) whenever Secrets Manager access is denied by entitlement state.
     # One firing point shared by every denial entry point: the GraphQL write
-    # concern, the CI runner payload gate and the service-layer entitlement
-    # gate. Policy conditions deliberately do not emit: they are pure
+    # concern, the CI runner payload gate, the job-scheduling drop check and
+    # the service-layer entitlement gate. Policy conditions deliberately do
+    # not emit: they are pure
     # predicates re-run on speculative `can?` checks and type authorization,
     # which would pollute the metric with non-actions.
     #
@@ -18,7 +19,7 @@ module SecretsManagement
 
       EVENT_NAME = 'secrets_manager_access_denied'
       MODE = 'enforce'
-      SURFACES = %i[graphql_mutation ci_runner_payload service_gate].freeze
+      SURFACES = %i[graphql_mutation ci_runner_payload service_gate job_scheduling].freeze
 
       class << self
         # `namespace` is the entitlement root namespace (a top-level Group,
@@ -29,7 +30,6 @@ module SecretsManagement
 
           reason = entitlement&.write_action_denial_reason
           return unless reason
-          return unless ::Feature.enabled?(:secrets_manager_denial_telemetry, namespace)
           return if duplicate_in_request?(namespace, reason)
 
           track_internal_event(

@@ -23,6 +23,7 @@ RSpec.describe Types::Sbom::DependencyInterface, feature_category: :dependency_m
   end
 
   let(:dependency) { instance_double(::Sbom::Occurrence) }
+  let(:context) { query_context(user: User.new) }
 
   let(:interface) do
     Class.new do
@@ -34,7 +35,7 @@ RSpec.describe Types::Sbom::DependencyInterface, feature_category: :dependency_m
         @object = object
         @context = context
       end
-    end.new(dependency, query_context(user: User.new))
+    end.new(dependency, context)
   end
 
   it { expect(described_class).to have_graphql_fields(fields) }
@@ -102,6 +103,46 @@ RSpec.describe Types::Sbom::DependencyInterface, feature_category: :dependency_m
 
         expect(interface.licenses).to eq([])
       end
+    end
+  end
+
+  describe '#reachability' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:default_context) { create(:security_project_tracked_context, :default, project: project) }
+    let_it_be(:feature_context) { create(:security_project_tracked_context, :tracked, project: project) }
+    let_it_be(:occurrence) { create(:sbom_occurrence, project: project, reachability: :unknown) }
+
+    let(:ref_filter) { {} }
+    let(:context) { query_context(user: User.new).tap { |ctx| ctx[:sbom_tracked_ref_filter] = ref_filter } }
+    let(:dependency) { occurrence }
+
+    subject(:reachability) { batch_sync { interface.reachability } }
+
+    before_all do
+      create(:sbom_occurrence_ref, occurrence: occurrence, project: project, tracked_context: default_context,
+        reachability: :not_found)
+      create(:sbom_occurrence_ref, occurrence: occurrence, project: project, tracked_context: feature_context,
+        reachability: :in_use)
+    end
+
+    it { is_expected.to eq('not_found') }
+
+    context 'when the list is filtered to a tracked ref' do
+      let(:ref_filter) { { security_project_tracked_context_id: [feature_context.id] } }
+
+      it { is_expected.to eq('in_use') }
+    end
+
+    context 'when the list is scoped to all refs' do
+      let(:ref_filter) { { tracked_refs_scope: :all_refs } }
+
+      it { is_expected.to eq('in_use') }
+    end
+
+    context 'when the occurrence has no refs' do
+      let(:dependency) { create(:sbom_occurrence, project: project, reachability: :in_use) }
+
+      it { is_expected.to eq('in_use') }
     end
   end
 

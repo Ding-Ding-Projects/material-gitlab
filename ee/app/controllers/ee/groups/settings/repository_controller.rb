@@ -8,7 +8,7 @@ module EE
         extend ActiveSupport::Concern
 
         prepended do
-          before_action :define_push_rule_variable, if: -> { can?(current_user, :change_push_rules, group) }
+          before_action :define_push_rule_variable, if: -> { can?(current_user, :read_push_rule, group) }
           before_action :define_protected_branches, only: [:show]
         end
 
@@ -16,8 +16,8 @@ module EE
 
         override :authorize_access!
         def authorize_access!
-          render_404 unless can?(current_user, :admin_group, group) || can?(current_user, :change_push_rules, group) ||
-            can?(current_user, :manage_deploy_tokens, group)
+          render_404 unless can?(current_user, :admin_group, group) || can?(current_user, :read_push_rule, group) ||
+            can?(current_user, :create_deploy_token, group)
         end
 
         def define_push_rule_variable
@@ -26,18 +26,13 @@ module EE
           end
         end
 
-        def custom_roles_for_protected_branches_enabled?
-          group.licensed_feature_available?(:custom_roles) &&
-            ::Feature.enabled?(:custom_roles_for_protected_branches, group)
-        end
-
         # rubocop:disable CodeReuse/ActiveRecord
         def define_protected_branches
           @protected_branches = group.protected_branches.order(:name).page(pagination_params[:page])
           @protected_branch = group.protected_branches.new
           gon.push(helpers.protected_access_levels_for_dropdowns)
           gon.push(current_group_id: group.id)
-          gon.push(custom_roles_for_protected_branches_enabled: custom_roles_for_protected_branches_enabled?)
+          gon.push(custom_roles_licensed: group.licensed_feature_available?(:custom_roles))
 
           protected_from_deletion =
             ::Security::SecurityOrchestrationPolicies::GroupProtectedBranchesDeletionCheckService

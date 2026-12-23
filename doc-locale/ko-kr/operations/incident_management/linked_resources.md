@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab 인시던트의 연결된 리소스를 보고 업데이트하는 방법(URL 및 Zoom 회의에 대한 빠른 작업을 사용하는 방법 포함)을 알아봅니다.
 title: 인시던트의 연결된 리소스
 ---

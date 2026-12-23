@@ -10,7 +10,10 @@ module API
         end
 
         params :work_item_update_features do
-          optional :features, type: Hash, desc: 'Input for work item features (widgets).' do
+          optional :features, type: Hash,
+            desc: 'Input for work item features. Features that are not available in the namespace, ' \
+              'for example because of the subscription tier, are ignored. If the work item type does not ' \
+              'support a feature, the request returns 400 Bad Request.' do
             optional :description, type: Hash, desc: 'Input for description feature.' do
               requires :description, type: String, desc: 'Description text for the work item.'
             end
@@ -40,37 +43,37 @@ module API
               optional :due_date, type: Date, desc: 'Due date for the work item.'
             end
 
-            optional :crm_contacts, type: Hash, desc: 'Input for CRM contacts widget.' do
+            optional :crm_contacts, type: Hash, desc: 'Input for CRM contacts feature.' do
               requires :contact_ids, type: Array[Integer],
                 desc: 'IDs of CRM contacts to set on the work item.'
               optional :operation_mode, type: String, values: %w[REPLACE APPEND REMOVE], default: 'REPLACE',
                 desc: 'Operation mode for updating CRM contacts. Supported values: REPLACE, APPEND, REMOVE.'
             end
 
-            optional :notes, type: Hash, desc: 'Input for notes widget.' do
+            optional :notes, type: Hash, desc: 'Input for notes feature.' do
               requires :discussion_locked, type: Boolean,
                 desc: 'Whether discussion is locked on the work item.'
             end
 
-            optional :notifications, type: Hash, desc: 'Input for notifications widget.' do
+            optional :notifications, type: Hash, desc: 'Input for notifications feature.' do
               requires :subscribed, type: Boolean,
                 desc: 'Desired state of the subscription.'
             end
 
-            optional :current_user_todos, type: Hash, desc: 'Input for current user todos widget.' do
+            optional :current_user_todos, type: Hash, desc: 'Input for current user todos feature.' do
               requires :action, type: String, values: %w[mark_as_done add],
                 desc: 'Action for the to-do update. Supported values: mark_as_done, add.'
               optional :todo_id, type: Integer,
                 desc: 'ID of the to-do. If not provided, all to-dos for the work item will be updated.'
             end
 
-            optional :award_emoji, type: Hash, desc: 'Input for award emoji widget.' do
+            optional :award_emoji, type: Hash, desc: 'Input for award emoji feature.' do
               requires :action, type: String, values: %w[add remove toggle],
                 desc: 'Action for the award emoji update. Supported values: add, remove, toggle.'
               requires :name, type: String, desc: 'Name of the emoji.'
             end
 
-            optional :time_tracking, type: Hash, desc: 'Input for time tracking widget.' do
+            optional :time_tracking, type: Hash, desc: 'Input for time tracking feature.' do
               optional :time_estimate, type: String,
                 desc: 'Time estimate in human readable format. For example: 1h 30m.'
               optional :timelog, type: Hash, desc: 'Timelog entry for time spent.' do
@@ -91,6 +94,24 @@ module API
           optional :confidential, type: Boolean, desc: 'Whether the work item is confidential.'
           optional :state_event, type: String, values: %w[close reopen],
             desc: 'Close or reopen the work item. Supported values: close, reopen.'
+          optional :lock_version, type: Integer, allow_blank: false, values: 0..::Gitlab::Database::MAX_INT_VALUE,
+            desc: 'The `lock_version` of the work item when it was last read. If the title or description changed ' \
+              'after that, updates that change the title or description return `409 Conflict`. ' \
+              'If omitted, no check is performed.'
+          optional :work_item_type_name, type: String, allow_blank: false, limit: 255,
+            desc: 'Name of the work item type to change the work item to, matched case-insensitively. ' \
+              'Custom types are supported. Cannot be used with `title`, `confidential`, `state_event`, ' \
+              'or `features`. Legacy personal access tokens and OAuth tokens must have the `api` scope. ' \
+              'Requires permission to create work items of the target type. If the current status is not ' \
+              "in the target type's lifecycle, the status changes to that lifecycle's default status. " \
+              'Introduced in GitLab 19.7.'
+          optional :work_item_type_id, type: Integer, allow_blank: false,
+            desc: 'ID of the work item type to change the work item to. Cannot be used with `title`, ' \
+              '`confidential`, `state_event`, or `features`. Legacy personal access tokens and OAuth ' \
+              'tokens must have the `api` scope. Requires permission to create work items of the target type. ' \
+              "If the current status is not in the target type's lifecycle, the status changes to that " \
+              "lifecycle's default status. Introduced in GitLab 19.7."
+          mutually_exclusive :work_item_type_name, :work_item_type_id
 
           use :work_item_update_features
         end

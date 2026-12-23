@@ -1,11 +1,11 @@
 <script>
 import { GlButton, GlIcon } from '@gitlab/ui';
 import { s__, sprintf } from '~/locale';
-import GenericConfig from './generic_config.vue';
+import ConfigWrapper from './config_wrapper.vue';
 
 export default {
   name: 'BuilderSection',
-  components: { GlButton, GlIcon, GenericConfig },
+  components: { GlButton, GlIcon, ConfigWrapper },
   props: {
     section: {
       type: Object,
@@ -75,9 +75,11 @@ export default {
         </div>
 
         <div v-if="hasFields(entry)" class="gl-border-t gl-border-subtle gl-p-4">
-          <generic-config
+          <config-wrapper
             :fields="entry.fields"
             :value="entry.config"
+            :field-errors="entry.fieldErrors"
+            :show-field-errors="Boolean(entry.showFieldErrors)"
             @input="$emit('update-config', { id: entry.id, config: $event })"
           />
         </div>

@@ -6,6 +6,8 @@ module Types
       graphql_name 'PolicyViolationDetails'
       description 'Represents the details of merge request approval policy violations.'
 
+      authorize_granular_token parent_authorizes: :read_vulnerability
+
       field :policies,
         type: [Types::SecurityOrchestration::PolicyViolationInfoType],
         null: false,

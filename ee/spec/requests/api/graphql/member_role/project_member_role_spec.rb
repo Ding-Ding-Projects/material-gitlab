@@ -32,7 +32,7 @@ RSpec.describe 'Query.project_member_role', feature_category: :system_access do
 
   let(:user) { group_owner }
 
-  subject do
+  subject(:member_role_nodes) do
     graphql_data.dig('project', 'memberRoles', 'nodes')
   end
 
@@ -40,14 +40,14 @@ RSpec.describe 'Query.project_member_role', feature_category: :system_access do
     it_behaves_like 'a working graphql query'
 
     it 'returns all group-level member roles' do
-      subject
+      member_role_nodes
 
       expected_result = [
         { 'id' => group_member_role_1.to_global_id.to_s, 'name' => group_member_role_1.name },
         { 'id' => group_member_role_2.to_global_id.to_s, 'name' => group_member_role_2.name }
       ]
 
-      expect(subject).to match_array(expected_result)
+      expect(member_role_nodes).to match_array(expected_result)
     end
   end
 
@@ -56,10 +56,8 @@ RSpec.describe 'Query.project_member_role', feature_category: :system_access do
       stub_licensed_features(custom_roles: true)
     end
 
-    context 'when on SaaS' do
+    context 'when on SaaS', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-
         post_graphql(member_roles_query, current_user: user)
       end
 
@@ -79,7 +77,7 @@ RSpec.describe 'Query.project_member_role', feature_category: :system_access do
         let(:user) { other_user }
 
         it 'does not return any member roles' do
-          expect(subject).to be_nil
+          expect(member_role_nodes).to be_nil
         end
       end
     end
@@ -94,7 +92,7 @@ RSpec.describe 'Query.project_member_role', feature_category: :system_access do
       it_behaves_like 'a working graphql query'
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(member_role_nodes).to be_empty
       end
     end
   end
@@ -107,7 +105,7 @@ RSpec.describe 'Query.project_member_role', feature_category: :system_access do
     end
 
     it 'does not return any member roles' do
-      expect(subject).to be_nil
+      expect(member_role_nodes).to be_nil
     end
   end
 end

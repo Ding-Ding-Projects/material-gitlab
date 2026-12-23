@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Integrations::SlackEventService, feature_category: :integrations do
+  using RSpec::Parameterized::TableSyntax
+
   describe '#execute' do
     subject(:execute) { described_class.new(params).execute }
 
@@ -47,6 +49,47 @@ RSpec.describe Integrations::SlackEventService, feature_category: :integrations 
 
     context 'when event is unknown' do
       let(:params) { super().merge(event: { type: 'foo' }) }
+
+      it 'raises an error' do
+        expect { execute }.to raise_error(described_class::UnknownEventError)
+      end
+    end
+
+    context 'when event is a 1:1 DM message' do
+      let(:params) { super().merge(event: { type: 'message', channel_type: 'im', foo: 'bar' }) }
+
+      it 'queues a worker and returns success response' do
+        expect(Integrations::SlackEventWorker).to receive(:perform_async)
+          .with(
+            {
+              slack_event: 'message',
+              params: {
+                event: {
+                  channel_type: 'im',
+                  foo: 'bar'
+                }
+              }
+            }
+          )
+
+        expect(execute.payload).to eq({})
+        is_expected.to be_success
+      end
+    end
+
+    context 'when event is a group DM message' do
+      let(:params) { super().merge(event: { type: 'message', channel_type: 'mpim', foo: 'bar' }) }
+
+      it 'drops it without queueing a worker or raising an error' do
+        expect(Integrations::SlackEventWorker).not_to receive(:perform_async)
+
+        expect(execute.payload).to eq({})
+        is_expected.to be_success
+      end
+    end
+
+    context 'when event is a non-DM message' do
+      let(:params) { super().merge(event: { type: 'message', channel_type: 'channel' }) }
 
       it 'raises an error' do
         expect { execute }.to raise_error(described_class::UnknownEventError)

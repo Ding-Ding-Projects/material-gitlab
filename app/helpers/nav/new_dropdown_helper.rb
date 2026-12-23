@@ -25,13 +25,14 @@ module Nav
 
     def group_menu_section(group)
       menu_items = []
+      path_options = organization_path_options(group.organization)
 
       if can?(current_user, :create_projects, group)
         menu_items.push(
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'new_project',
             title: _('New project/repository'),
-            href: new_project_path(namespace_id: group.id)
+            href: new_project_path(namespace_id: group.id, **path_options)
           )
         )
       end
@@ -41,7 +42,7 @@ module Nav
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'new_subgroup',
             title: _('New subgroup'),
-            href: new_group_path(parent_id: group.id, anchor: 'create-group-pane')
+            href: new_group_path(parent_id: group.id, anchor: 'create-group-pane', **path_options)
           )
         )
       end
@@ -51,6 +52,7 @@ module Nav
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'new_group_work_item',
             title: _('New work item'),
+            href: group_work_item_new_path(group),
             component: 'create_new_work_item_modal'
           )
         )
@@ -58,7 +60,7 @@ module Nav
 
       menu_items.push(create_group_wiki_menu_item(group))
 
-      if can?(current_user, :admin_group_member, group)
+      if can?(current_user, :create_group_member, group)
         menu_items.push(invite_members_menu_item(partial: 'groups/invite_members_top_nav_link'))
       end
 
@@ -77,6 +79,7 @@ module Nav
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'new_work_item',
             title: _('New work item'),
+            href: new_project_work_item_path(project),
             component: 'create_new_work_item_modal'
           )
         )
@@ -97,7 +100,7 @@ module Nav
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'new_wiki_page',
             title: _('New wiki page'),
-            href: project_wikis_new_path(project)
+            href: project_wikis_new_path(project, back_url: request.fullpath)
           )
         )
       end
@@ -124,30 +127,33 @@ module Nav
 
     def general_menu_section
       menu_items = []
+      organization = ::Current.organization_resolver&.from_params
+      path_options = organization_path_options(organization)
+      organization_scoped = path_options[:organization_path].present?
+      section_title = organization_scoped ? _('In this organization') : _('In GitLab')
 
       if current_user.can_create_project?
         menu_items.push(
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'general_new_project',
             title: _('New project/repository'),
-            href: new_project_path
+            href: new_project_path(**path_options)
           )
         )
       end
 
-      if current_user.can_create_group?
+      if can?(current_user, :create_group)
         menu_items.push(
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'general_new_group',
             title: _('New group'),
-            href: new_group_path
+            href: new_group_path(**path_options)
           )
         )
       end
 
-      if Feature.enabled?(:organization_switching, current_user) &&
-          ui_for_organizations_enabled? &&
-          current_user.can?(:create_organization)
+      if !organization_scoped && ::Organizations::Release.enabled?(:org_creation, current_user) &&
+          Ability.allowed?(current_user, :create_organization)
         menu_items.push(
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'general_new_organization',
@@ -157,20 +163,32 @@ module Nav
         )
       end
 
-      if current_user.can?(:create_snippet)
+      if !organization_scoped && Ability.allowed?(current_user, :create_snippet)
         menu_items.push(
           ::Gitlab::Nav::TopNavMenuItem.build(
             id: 'general_new_snippet',
             title: _('New snippet'),
-            href: new_snippet_path
+            href: new_snippet_path(**path_options)
           )
         )
       end
 
       {
-        title: _('In GitLab'),
+        title: section_title,
         menu_items: menu_items
       }
+    end
+
+    def organization_scoped_new_dropdown?
+      return false unless Feature.enabled?(:organization_scoped_new_dropdown, current_user)
+
+      ::Organizations::Release.enrolled?(current_user)
+    end
+
+    def organization_path_options(organization)
+      return { organization_path: nil } unless organization_scoped_new_dropdown?
+
+      { organization_path: organization&.scoped_path }
     end
 
     def invite_members_menu_item(partial:)
@@ -183,8 +201,7 @@ module Nav
       )
     end
 
-    # Overridden in EE
-    def create_group_wiki_menu_item(group)
+    def create_group_wiki_menu_item(_group)
       nil
     end
   end

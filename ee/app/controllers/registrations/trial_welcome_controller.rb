@@ -7,8 +7,14 @@ module Registrations
     include GoogleAnalyticsCSP
     include GoogleSyndicationCSP
     include BizibleCSP
+    include ::Onboarding::NamespaceCreateRateLimitable
 
     before_action :verify_onboarding_enabled!
+    before_action only: :update do
+      check_namespace_create_rate_limits!(
+        ::Onboarding::TrialNamespaceCreateService::RATE_LIMIT_KEYS.fetch(step_param, [])
+      )
+    end
 
     feature_category :onboarding
     urgency :low
@@ -29,13 +35,7 @@ module Registrations
       ).execute
 
       if result.success?
-        namespace = result.payload[:namespace]
-
-        if Feature.enabled?(:remove_onboarding_tutorial_pages, current_user)
-          redirect_to new_project_path(namespace_id: namespace.id)
-        else
-          redirect_to namespace_project_get_started_path(namespace, result.payload[:project])
-        end
+        redirect_to new_project_path(namespace_id: result.payload[:namespace].id)
       elsif result.reason == Onboarding::TrialNamespaceCreateService::NOT_FOUND
         render_404
       elsif result.reason == Onboarding::TrialNamespaceCreateService::USER_VALIDATION_FAILED
@@ -45,6 +45,9 @@ module Registrations
             step: Onboarding::TrialNamespaceCreateService::FULL
           )
         )
+      elsif result.reason == Onboarding::TrialNamespaceCreateService::LEAD_VALIDATION_FAILED
+        render GitlabSubscriptions::Trials::Welcome::TrialFormComponent.new(user: current_user,
+          params: resubmit_params(result, step: step_param))
       elsif result.reason == Onboarding::TrialNamespaceCreateService::NAMESPACE_CREATE_FAILED
         render GitlabSubscriptions::Trials::Welcome::TrialFormComponent.new(user: current_user,
           params: resubmit_params(

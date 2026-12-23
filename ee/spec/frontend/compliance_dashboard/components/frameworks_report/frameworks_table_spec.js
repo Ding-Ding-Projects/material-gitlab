@@ -9,7 +9,6 @@ import {
 } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { createApolloProvider } from '@vue/apollo-option';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 
 import { mountExtended } from 'helpers/vue_test_utils_helper';
@@ -105,7 +104,7 @@ describe('FrameworksTable component', () => {
 
     const defaultApolloProvider =
       options.apolloProvider ||
-      createApolloProvider({
+      new VueApollo({
         defaultClient: createMockClient(),
       });
 
@@ -152,14 +151,18 @@ describe('FrameworksTable component', () => {
       expect(findTable().text()).not.toContain('No frameworks found');
     });
 
-    it('renders the empty state when no frameworks found', () => {
-      wrapper = createComponent({ isLoading: false });
+    describe('when no frameworks found', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ isLoading: false });
+      });
 
-      const emptyState = findEmptyState();
+      it('renders the empty state', () => {
+        const emptyState = findEmptyState();
 
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(emptyState.exists()).toBe(true);
-      expect(emptyState.text()).toBe('No frameworks found');
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(emptyState.exists()).toBe(true);
+        expect(emptyState.text()).toBe('No frameworks found');
+      });
     });
 
     it('has the correct table headers for top-level group', () => {
@@ -177,21 +180,21 @@ describe('FrameworksTable component', () => {
       ]);
     });
 
-    it('emits search event when underlying search box is submitted', () => {
+    it('emits search event on submit of the underlying search box', () => {
       wrapper = createComponent({ isLoading: false });
 
       findSearchBox().vm.$emit('submit', 'test');
       expect(wrapper.emitted('search').at(-1)).toStrictEqual(['test']);
     });
 
-    it('emits search event with empty value when underlying search box is cleared', () => {
+    it('emits search event with empty value on clear of the underlying search box', () => {
       wrapper = createComponent({ isLoading: false });
 
       findSearchBox().vm.$emit('clear');
       expect(wrapper.emitted('search').at(-1)).toStrictEqual(['']);
     });
 
-    it('emits sort-changed when sorting items', async () => {
+    it('emits sort-changed on sorting items', async () => {
       wrapper = createComponent({ isLoading: false });
 
       const expectedPayload = { sortBy: 'updatedAt', sortDesc: false };
@@ -225,35 +228,52 @@ describe('FrameworksTable component', () => {
   });
 
   describe('No frameworks alert', () => {
-    it('does not render for a top-level group when there are frameworks', () => {
-      wrapper = createComponent({
-        isLoading: false,
+    describe('in a top-level group', () => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          isLoading: false,
+        });
       });
-      expect(findNoFrameworksAlert().exists()).toBe(false);
+
+      it('does not render', () => {
+        expect(findNoFrameworksAlert().exists()).toBe(false);
+      });
     });
 
-    it('renders alert with links for a sub group when there are no frameworks', () => {
-      const links = () => findNoFrameworksAlert().findAllComponents(GlLink);
-      wrapper = createComponent({
-        isLoading: false,
-        groupPath: SUBGROUP_PATH,
-      });
-      expect(findNoFrameworksAlert().text()).toMatchInterpolatedText(
-        'No frameworks found. Create a framework in top-level group Group. Learn more.',
-      );
-      expect(links().at(0).attributes('href')).toBe('group/compliance_dashboard');
-      expect(links().at(1).attributes('href')).toBe(
-        `${DOCS_URL}/user/group/compliance_frameworks.html#prerequisites`,
-      );
-    });
+    describe('in a sub group', () => {
+      describe('when there are no frameworks', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            isLoading: false,
+            groupPath: SUBGROUP_PATH,
+          });
+        });
 
-    it('does not render for a sub group when there are frameworks', () => {
-      wrapper = createComponent({
-        frameworks,
-        groupPath: SUBGROUP_PATH,
-        isLoading: false,
+        it('renders alert with links', () => {
+          const links = () => findNoFrameworksAlert().findAllComponents(GlLink);
+          expect(findNoFrameworksAlert().text()).toMatchInterpolatedText(
+            'No frameworks found. Create a framework in top-level group Group. Learn more.',
+          );
+          expect(links().at(0).attributes('href')).toBe('group/compliance_dashboard');
+          expect(links().at(1).attributes('href')).toBe(
+            `${DOCS_URL}/user/group/compliance_frameworks.html#prerequisites`,
+          );
+        });
       });
-      expect(findNoFrameworksAlert().exists()).toBe(false);
+
+      describe('when there are frameworks', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            frameworks,
+            groupPath: SUBGROUP_PATH,
+            isLoading: false,
+          });
+        });
+
+        it('does not render', () => {
+          expect(findNoFrameworksAlert().exists()).toBe(false);
+        });
+      });
     });
   });
 
@@ -299,18 +319,22 @@ describe('FrameworksTable component', () => {
       expect(findRequirementItems).toHaveLength(10);
     });
 
-    it('does not show and X more when requirements are within display limit', () => {
-      wrapper = createComponent({
-        frameworks: frameworksWithRequirements,
-        isLoading: false,
+    describe('when requirements are within display limit', () => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          frameworks: frameworksWithRequirements,
+          isLoading: false,
+        });
       });
 
-      const requirementsColumn = findRequirementsColumn(0);
-      const findRequirementItems = requirementsColumn.findAll('[data-testid="requirement-item"]');
+      it('does not show and X more', () => {
+        const requirementsColumn = findRequirementsColumn(0);
+        const findRequirementItems = requirementsColumn.findAll('[data-testid="requirement-item"]');
 
-      expect(requirementsColumn.text()).not.toContain('and');
-      expect(requirementsColumn.text()).not.toContain('more');
-      expect(findRequirementItems).toHaveLength(3);
+        expect(requirementsColumn.text()).not.toContain('and');
+        expect(requirementsColumn.text()).not.toContain('more');
+        expect(findRequirementItems).toHaveLength(3);
+      });
     });
   });
 
@@ -410,7 +434,7 @@ describe('FrameworksTable component', () => {
 
       expect(projectLinks.wrappers).toHaveLength(2);
       expect(projectLinks.wrappers.map((w) => w.attributes('href'))).toStrictEqual(
-        projects.map((p) => p.webUrl),
+        projects.map((p) => p.webPath),
       );
     });
 
@@ -461,7 +485,7 @@ describe('FrameworksTable component', () => {
       });
 
       describe('closing the sidebar', () => {
-        it('has the correct props when closed', async () => {
+        it('has the correct props after close', async () => {
           await toggleSidebar();
 
           await findFrameworkInfoSidebar().vm.$emit('close');
@@ -530,7 +554,7 @@ describe('FrameworksTable component', () => {
           expect(tooltipElement.text()).toBe('Set as default');
         });
 
-        it('triggers updateDefaultFramework when clicked', async () => {
+        it('triggers updateDefaultFramework on click', async () => {
           const component = wrapper.findComponent(FrameworksTable);
           jest.spyOn(component.vm, 'updateDefaultFramework');
           await findSetAsDefaultAction().trigger('click');
@@ -576,56 +600,100 @@ describe('FrameworksTable component', () => {
         expect(wrapper.emitted('delete-framework')).toEqual([[frameworks[rowCheckIndex].id]]);
       });
 
-      it('disables delete action and shows correct tooltip when framework is default', async () => {
-        const defaultFramework = createFramework();
-        wrapper = createComponent({
-          frameworks: [defaultFramework],
-          isLoading: false,
+      describe('when framework is default', () => {
+        beforeEach(async () => {
+          const defaultFramework = createFramework({ isDefault: true });
+          wrapper = createComponent({
+            frameworks: [defaultFramework],
+            isLoading: false,
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
-        expect(findDeleteAction().props('disabled')).toBe(true);
+        it('disables delete action and shows correct tooltip', () => {
+          expect(findDeleteAction().props('disabled')).toBe(true);
 
-        const tooltip = getBinding(findDeleteActionTooltip().element, 'gl-tooltip');
-        expect(tooltip).toBeDefined();
-        expect(findDeleteActionTooltip().attributes('title')).toBe(
-          "Compliance frameworks that are linked to an active policy can't be deleted",
-        );
+          const tooltip = getBinding(findDeleteActionTooltip().element, 'gl-tooltip');
+          expect(tooltip).toBeDefined();
+          expect(findDeleteActionTooltip().attributes('title')).toBe(
+            "The default framework can't be deleted",
+          );
+        });
       });
 
-      it('disables delete action and shows correct tooltip when framework has linked policies', async () => {
-        const frameworkWithPolicies = createFramework();
-        wrapper = createComponent({
-          frameworks: [frameworkWithPolicies],
-          isLoading: false,
+      describe('when framework has linked policies', () => {
+        beforeEach(async () => {
+          const frameworkWithPolicies = createFramework();
+          wrapper = createComponent({
+            frameworks: [frameworkWithPolicies],
+            isLoading: false,
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
+        it('disables delete action and shows correct tooltip', () => {
+          expect(findDeleteAction().props('disabled')).toBe(true);
 
-        expect(findDeleteAction().props('disabled')).toBe(true);
-
-        const tooltip = getBinding(findDeleteActionTooltip().element, 'gl-tooltip');
-        expect(tooltip).toBeDefined();
-        expect(findDeleteActionTooltip().attributes('title')).toBe(
-          "Compliance frameworks that are linked to an active policy can't be deleted",
-        );
+          const tooltip = getBinding(findDeleteActionTooltip().element, 'gl-tooltip');
+          expect(tooltip).toBeDefined();
+          expect(findDeleteActionTooltip().attributes('title')).toBe(
+            "Compliance frameworks that are linked to an active policy can't be deleted",
+          );
+        });
       });
 
-      it('enables delete action when framework is not default and has no linked policies', async () => {
-        const frameworkWithoutPolicies = createFramework({
-          options: {
-            securityPolicies: { nodes: [] },
-          },
-        });
-        wrapper = createComponent({
-          frameworks: [frameworkWithoutPolicies],
-          isLoading: false,
+      describe('when framework is not default and has no linked policies', () => {
+        beforeEach(async () => {
+          const frameworkWithoutPolicies = createFramework({
+            options: {
+              securityPolicies: { nodes: [] },
+            },
+          });
+          wrapper = createComponent({
+            frameworks: [frameworkWithoutPolicies],
+            isLoading: false,
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
+        it('enables delete action', () => {
+          expect(findDeleteAction().props('disabled')).toBe(false);
+          expect(findDeleteActionTooltip().attributes('title')).toBe('');
+        });
+      });
 
-        expect(findDeleteAction().props('disabled')).toBe(false);
-        expect(findDeleteActionTooltip().attributes('title')).toBe('');
+      describe('when all linked policies have only archived projects', () => {
+        beforeEach(async () => {
+          const frameworkWithArchivedOnlyPolicies = createFramework({
+            options: {
+              securityPolicies: {
+                nodes: [
+                  {
+                    id: 'gid://gitlab/Security::ScanResultPolicy/1-1',
+                    name: 'scan1',
+                    type: 'approval_policy',
+                    hasActiveProjects: false,
+                  },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          });
+          wrapper = createComponent({
+            frameworks: [frameworkWithArchivedOnlyPolicies],
+            isLoading: false,
+          });
+
+          await nextTick();
+        });
+
+        it('enables delete action', () => {
+          expect(findDeleteAction().props('disabled')).toBe(false);
+          expect(findDeleteActionTooltip().attributes('title')).toBe('');
+        });
       });
     });
 
@@ -733,8 +801,8 @@ describe('FrameworksTable component', () => {
   });
 
   describe('exportFramework', () => {
-    const mockFrameworkId = '123';
-    const expectedUrl = '/groups/group-path/-/security/compliance_frameworks/123.json';
+    const mockFrameworkId = frameworks[0].id;
+    const expectedUrl = '/groups/group-path/-/security/compliance_frameworks/1.json';
     let locationMock;
     let dropdownStub;
     let closeAndFocusSpy;
@@ -758,53 +826,58 @@ describe('FrameworksTable component', () => {
       wrapper = createComponent(
         {
           groupPath: 'group-path',
+          frameworks: [frameworks[0]],
+          isLoading: false,
         },
         {},
         {
-          GlDisclosureDropdown: dropdownStub,
+          stubs: {
+            GlDisclosureDropdown: dropdownStub,
+          },
         },
       );
 
       jest.clearAllMocks();
     });
 
-    it('redirects to framework export URL when export succeeds', async () => {
-      const framework = { id: mockFrameworkId };
-      const resolvedRoute = { href: expectedUrl };
-
-      $router.resolve = jest.fn().mockReturnValue(resolvedRoute);
-
-      await wrapper.vm.exportFramework(framework);
-
-      expect($router.resolve).toHaveBeenCalledWith({
-        name: ROUTE_EXPORT_FRAMEWORK,
-        params: { id: getIdFromGraphQLId(mockFrameworkId) },
+    describe('when export succeeds', () => {
+      beforeEach(() => {
+        $router.resolve = jest.fn().mockReturnValue({ href: expectedUrl });
       });
-      expect(locationMock.href).toBe(expectedUrl);
+
+      it('redirects to framework export URL', async () => {
+        const framework = { id: mockFrameworkId };
+
+        await wrapper.vm.exportFramework(framework);
+
+        expect($router.resolve).toHaveBeenCalledWith({
+          name: ROUTE_EXPORT_FRAMEWORK,
+          params: { id: getIdFromGraphQLId(mockFrameworkId) },
+        });
+        expect(locationMock.href).toBe(expectedUrl);
+        expect(closeAndFocusSpy).toHaveBeenCalled();
+      });
     });
 
-    it('shows error toast when export fails', async () => {
-      const error = new Error('Export failed');
-      const toastSpy = jest.spyOn(wrapper.vm.$toast, 'show');
-
-      $router.resolve = jest.fn().mockImplementation(() => {
-        throw error;
+    describe('when export fails', () => {
+      beforeEach(() => {
+        $router.resolve = jest.fn().mockImplementation(() => {
+          throw new Error('Export failed');
+        });
       });
 
-      await wrapper.vm.exportFramework({ id: mockFrameworkId });
+      it('shows error toast', async () => {
+        await wrapper.vm.exportFramework({ id: mockFrameworkId });
 
-      expect(toastSpy).toHaveBeenCalledWith('Failed to export framework');
-    });
-
-    it('does not close dropdown if export fails', async () => {
-      $router.resolve = jest.fn().mockImplementation(() => {
-        throw new Error('Failed to resolve route');
+        expect($toast.show).toHaveBeenCalledWith('Failed to export framework');
       });
 
-      await wrapper.vm.exportFramework({ id: mockFrameworkId });
-      await nextTick();
+      it('does not close dropdown', async () => {
+        await wrapper.vm.exportFramework({ id: mockFrameworkId });
+        await nextTick();
 
-      expect(closeAndFocusSpy).not.toHaveBeenCalled();
+        expect(closeAndFocusSpy).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -831,7 +904,7 @@ describe('FrameworksTable component', () => {
                     name: 'Test Project',
                     fullPath: 'test-project',
                     visibility: 'public',
-                    webUrl: 'https://gitlab.com/test-project',
+                    webPath: '/test-project',
                     description: 'Test Description',
                     namespace: {
                       id: 'gid://gitlab/Group/1',
@@ -851,7 +924,7 @@ describe('FrameworksTable component', () => {
         [updateComplianceFrameworkMutation, mutationResolver],
       ]);
 
-      apolloProvider = createApolloProvider({
+      apolloProvider = new VueApollo({
         defaultClient: mockApolloClient,
       });
 
@@ -896,45 +969,57 @@ describe('FrameworksTable component', () => {
       },
     );
 
-    it('shows error toast and logs to Sentry when mutation fails', async () => {
-      const framework = { id: 'gid://gitlab/ComplianceFramework/1' };
+    describe('when mutation fails', () => {
       const error = new Error('GraphQL error');
-      jest.spyOn(Sentry, 'captureException');
-      mutationResolver.mockRejectedValueOnce(error);
 
-      await wrapper.vm.updateDefaultFramework({ framework, isDefault: true });
+      beforeEach(() => {
+        jest.spyOn(Sentry, 'captureException');
+        mutationResolver.mockRejectedValueOnce(error);
+      });
 
-      expect(wrapper.emitted('update-frameworks')).toBeUndefined();
-      expect($toast.show).toHaveBeenCalledWith('Failed to set default framework');
-      expect(Sentry.captureException).toHaveBeenCalledWith(error, {
-        tags: {
-          vue_component: 'frameworks_table',
-        },
+      it('shows error toast and logs to Sentry', async () => {
+        const framework = { id: 'gid://gitlab/ComplianceFramework/1' };
+
+        await wrapper.vm.updateDefaultFramework({ framework, isDefault: true });
+
+        expect(wrapper.emitted('update-frameworks')).toBeUndefined();
+        expect($toast.show).toHaveBeenCalledWith('Failed to set default framework');
+        expect(Sentry.captureException).toHaveBeenCalledWith(error, {
+          tags: {
+            vue_component: 'frameworks_table',
+          },
+        });
       });
     });
 
-    it('shows error toast and logs to Sentry when mutation returns errors', async () => {
-      const framework = { id: 'gid://gitlab/ComplianceFramework/1' };
+    describe('when mutation returns errors', () => {
       const mutationError = 'Something went wrong';
-      jest.spyOn(Sentry, 'captureException');
-      mutationResolver.mockResolvedValueOnce({
-        data: {
-          updateComplianceFramework: {
-            errors: [mutationError],
-            clientMutationId: 'test-id',
-            complianceFramework: null,
+
+      beforeEach(() => {
+        jest.spyOn(Sentry, 'captureException');
+        mutationResolver.mockResolvedValueOnce({
+          data: {
+            updateComplianceFramework: {
+              errors: [mutationError],
+              clientMutationId: 'test-id',
+              complianceFramework: null,
+            },
           },
-        },
+        });
       });
 
-      await wrapper.vm.updateDefaultFramework({ framework, isDefault: true });
+      it('shows error toast and logs to Sentry', async () => {
+        const framework = { id: 'gid://gitlab/ComplianceFramework/1' };
 
-      expect(wrapper.emitted('update-frameworks')).toBeUndefined();
-      expect($toast.show).toHaveBeenCalledWith('Failed to set default framework');
-      expect(Sentry.captureException).toHaveBeenCalledWith(new Error(mutationError), {
-        tags: {
-          vue_component: 'frameworks_table',
-        },
+        await wrapper.vm.updateDefaultFramework({ framework, isDefault: true });
+
+        expect(wrapper.emitted('update-frameworks')).toBeUndefined();
+        expect($toast.show).toHaveBeenCalledWith('Failed to set default framework');
+        expect(Sentry.captureException).toHaveBeenCalledWith(new Error(mutationError), {
+          tags: {
+            vue_component: 'frameworks_table',
+          },
+        });
       });
     });
   });
@@ -945,11 +1030,15 @@ describe('FrameworksTable component', () => {
         const inheritedFrameworks = [
           createFramework({
             id: 1,
-            options: { namespaceId: 'gid://gitlab/Types::Namespace/456' }, // Different namespace
+            options: {
+              // Different namespace from the group the table is mounted with
+              namespaceId: 'gid://gitlab/Types::Namespace/456',
+              namespace: { id: 'gid://gitlab/Group/456', name: 'Security Standards' },
+            },
           }),
           createFramework({
             id: 2,
-            options: { namespaceId: 'gid://gitlab/Types::Namespace/123' }, // Same namespace
+            options: { namespace: { id: 'gid://gitlab/Group/123' } }, // Same namespace
           }),
         ];
 
@@ -960,14 +1049,94 @@ describe('FrameworksTable component', () => {
         });
       });
 
-      it('shows "CSP Group" for inherited frameworks', () => {
+      it('shows the CSP group name for inherited frameworks', () => {
         const sourceCell = findTableRowData(0).at(1);
-        expect(sourceCell.text()).toBe('CSP group');
+        expect(sourceCell.text()).toBe('CSP group (Security Standards)');
+      });
+
+      it('renders special characters in the CSP group name as text', () => {
+        wrapper = createComponent({
+          frameworks: [
+            createFramework({
+              id: 1,
+              options: {
+                namespaceId: 'gid://gitlab/Types::Namespace/456',
+                namespace: { id: 'gid://gitlab/Group/456', name: '<Security> & Standards' },
+              },
+            }),
+          ],
+          isLoading: false,
+          namespaceId: 'gid://gitlab/Group/123',
+        });
+
+        const sourceCell = findTableRowData(0).at(1);
+        expect(sourceCell.text()).toBe('CSP group (<Security> & Standards)');
+        // The name must render as text, not as a <security> element.
+        expect(sourceCell.find('security').exists()).toBe(false);
+      });
+
+      describe('when the backend does not return the CSP group name', () => {
+        const createInheritedFramework = (options = {}) =>
+          createFramework({
+            id: 1,
+            options: { namespaceId: 'gid://gitlab/Types::Namespace/456', ...options },
+          });
+
+        const createFrameworkWithoutNamespace = () => {
+          const framework = createInheritedFramework();
+          delete framework.namespace;
+          return framework;
+        };
+
+        describe.each`
+          description               | buildFramework
+          ${'namespace is null'}    | ${() => createInheritedFramework({ namespace: null })}
+          ${'namespace is missing'} | ${createFrameworkWithoutNamespace}
+        `('when $description', ({ buildFramework }) => {
+          beforeEach(() => {
+            wrapper = createComponent({
+              frameworks: [buildFramework()],
+              isLoading: false,
+              namespaceId: 'gid://gitlab/Group/123',
+            });
+          });
+
+          it('shows the CSP group label without a name', () => {
+            expect(findTableRowData(0).at(1).text()).toBe('CSP group');
+          });
+        });
       });
 
       it('shows "This group" for non-inherited frameworks', () => {
         const sourceCell = findTableRowData(1).at(1);
         expect(sourceCell.text()).toBe('This group');
+      });
+
+      describe.each`
+        description                                             | frameworkNamespaceId        | expected
+        ${'framework namespace is null (private CSP)'}          | ${'gid://gitlab/Group/456'} | ${'CSP group'}
+        ${'framework namespace is null during rolling upgrade'} | ${'gid://gitlab/Group/123'} | ${'This group'}
+      `('when $description', ({ frameworkNamespaceId, expected }) => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            frameworks: [
+              createFramework({
+                id: 3,
+                options: {
+                  namespaceId: frameworkNamespaceId,
+                  namespace: null,
+                },
+              }),
+            ],
+            isLoading: false,
+            namespaceId: 'gid://gitlab/Group/123',
+          });
+        });
+
+        it(`shows "${expected}"`, () => {
+          const sourceCell = findTableRowData(0).at(1);
+          expect(sourceCell.text()).toBe(expected);
+        });
       });
 
       it('includes source column in table headers', () => {
@@ -981,7 +1150,7 @@ describe('FrameworksTable component', () => {
         const inheritedFramework = createFramework({
           id: 1,
           options: {
-            namespaceId: 'gid://gitlab/Types::Namespace/456',
+            namespace: { id: 'gid://gitlab/Group/456' },
             securityPolicies: { nodes: [] },
             default: false,
           },
@@ -1004,9 +1173,9 @@ describe('FrameworksTable component', () => {
       });
 
       it('disables the set as default button', () => {
-        const setAsDefaultButton = wrapper.find('[data-testid="action-set-as-default"]');
+        const setAsDefaultButton = findSetAsDefaultAction();
 
-        expect(setAsDefaultButton.attributes('disabled')).toBeDefined();
+        expect(setAsDefaultButton.attributes('aria-disabled')).toBe('true');
       });
     });
 
@@ -1016,12 +1185,12 @@ describe('FrameworksTable component', () => {
           createFramework({
             id: 1,
             isDefault: true,
-            options: { namespaceId: 'gid://gitlab/Types::Namespace/456' },
+            options: { namespace: { id: 'gid://gitlab/Group/456' } },
           }),
           createFramework({
             id: 2,
             isDefault: true,
-            options: { namespaceId: 'gid://gitlab/Types::Namespace/123' },
+            options: { namespace: { id: 'gid://gitlab/Group/123' } },
           }),
         ];
 
@@ -1044,40 +1213,182 @@ describe('FrameworksTable component', () => {
     });
 
     describe('shouldDisableDeleteAction method', () => {
-      it('returns true for inherited frameworks even when not default and no policies', () => {
-        const inheritedFramework = createFramework({
-          options: {
-            namespaceId: 'gid://gitlab/Types::Namespace/456',
-            default: false,
-            securityPolicies: { nodes: [] },
-          },
+      describe('for an inherited framework that is not default and has no policies', () => {
+        let inheritedFramework;
+
+        beforeEach(() => {
+          inheritedFramework = createFramework({
+            options: {
+              namespace: { id: 'gid://gitlab/Group/456' },
+              default: false,
+              securityPolicies: { nodes: [] },
+            },
+          });
+
+          wrapper = createComponent({
+            frameworks: [inheritedFramework],
+            isLoading: false,
+            namespaceId: 'gid://gitlab/Group/123',
+          });
         });
 
-        wrapper = createComponent({
-          frameworks: [inheritedFramework],
-          isLoading: false,
-          namespaceId: 'gid://gitlab/Group/123',
+        it('returns true', () => {
+          expect(wrapper.vm.shouldDisableDeleteAction(inheritedFramework)).toBe(true);
         });
-
-        expect(wrapper.vm.shouldDisableDeleteAction(inheritedFramework)).toBe(true);
       });
 
-      it('returns false for non-inherited frameworks when not default and no policies', () => {
-        const nonInheritedFramework = createFramework({
-          options: {
-            namespaceId: 'gid://gitlab/Types::Namespace/123',
-            default: false,
-            securityPolicies: { nodes: [] },
-          },
+      describe('when framework namespace is null for a private CSP group', () => {
+        beforeEach(() => {
+          const privateCspFramework = createFramework({
+            options: {
+              namespaceId: 'gid://gitlab/Group/456',
+              namespace: null,
+              default: false,
+              securityPolicies: { nodes: [] },
+            },
+          });
+
+          wrapper = createComponent({
+            frameworks: [privateCspFramework],
+            isLoading: false,
+            namespaceId: 'gid://gitlab/Group/123',
+          });
         });
 
-        wrapper = createComponent({
-          frameworks: [nonInheritedFramework],
-          isLoading: false,
-          namespaceId: 'gid://gitlab/Group/123',
+        it('returns true', () => {
+          expect(findDeleteAction().props('disabled')).toBe(true);
+        });
+      });
+
+      describe('when framework namespace is null during rolling upgrade', () => {
+        beforeEach(() => {
+          const localFramework = createFramework({
+            options: {
+              namespaceId: 'gid://gitlab/Group/123',
+              namespace: null,
+              default: false,
+              securityPolicies: { nodes: [] },
+            },
+          });
+
+          wrapper = createComponent({
+            frameworks: [localFramework],
+            isLoading: false,
+            namespaceId: 'gid://gitlab/Group/123',
+          });
         });
 
-        expect(wrapper.vm.shouldDisableDeleteAction(nonInheritedFramework)).toBe(false);
+        it('returns false', () => {
+          expect(findDeleteAction().props('disabled')).toBe(false);
+        });
+      });
+
+      describe('for a non-inherited framework that is not default and has no policies', () => {
+        let nonInheritedFramework;
+
+        beforeEach(() => {
+          nonInheritedFramework = createFramework({
+            options: {
+              namespace: { id: 'gid://gitlab/Group/123' },
+              default: false,
+              securityPolicies: { nodes: [] },
+            },
+          });
+
+          wrapper = createComponent({
+            frameworks: [nonInheritedFramework],
+            isLoading: false,
+            namespaceId: 'gid://gitlab/Group/123',
+          });
+        });
+
+        it('returns false', () => {
+          expect(wrapper.vm.shouldDisableDeleteAction(nonInheritedFramework)).toBe(false);
+        });
+      });
+
+      describe('when all linked policies have only archived projects', () => {
+        let framework;
+
+        beforeEach(() => {
+          framework = createFramework({
+            options: {
+              namespace: { id: 'gid://gitlab/Group/123' },
+              default: false,
+              securityPolicies: {
+                nodes: [{ name: 'scan1', type: 'approval_policy', hasActiveProjects: false }],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          });
+
+          wrapper = createComponent({
+            frameworks: [framework],
+            isLoading: false,
+            namespaceId: 'gid://gitlab/Group/123',
+          });
+        });
+
+        it('returns false', () => {
+          expect(wrapper.vm.shouldDisableDeleteAction(framework)).toBe(false);
+        });
+      });
+
+      describe('when at least one linked policy has active projects', () => {
+        let framework;
+
+        beforeEach(() => {
+          framework = createFramework({
+            options: {
+              namespace: { id: 'gid://gitlab/Group/123' },
+              default: false,
+              securityPolicies: {
+                nodes: [
+                  { name: 'scan1', type: 'approval_policy', hasActiveProjects: false },
+                  { name: 'scan2', type: 'approval_policy', hasActiveProjects: true },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          });
+
+          wrapper = createComponent({
+            frameworks: [framework],
+            isLoading: false,
+            namespaceId: 'gid://gitlab/Group/123',
+          });
+        });
+
+        it('returns true', () => {
+          expect(wrapper.vm.shouldDisableDeleteAction(framework)).toBe(true);
+        });
+      });
+
+      describe('when policies span multiple pages even if loaded ones have no active projects', () => {
+        let framework;
+
+        beforeEach(() => {
+          framework = createFramework({
+            options: {
+              namespace: { id: 'gid://gitlab/Group/123' },
+              default: false,
+              securityPolicies: {
+                nodes: [{ name: 'scan1', type: 'approval_policy', hasActiveProjects: false }],
+                pageInfo: { hasNextPage: true, endCursor: 'cursor' },
+              },
+            },
+          });
+
+          wrapper = createComponent({
+            frameworks: [framework],
+            isLoading: false,
+            namespaceId: 'gid://gitlab/Group/123',
+          });
+        });
+
+        it('returns true', () => {
+          expect(wrapper.vm.shouldDisableDeleteAction(framework)).toBe(true);
+        });
       });
     });
   });

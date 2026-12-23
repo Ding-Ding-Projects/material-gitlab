@@ -73,7 +73,7 @@ RSpec.describe 'Hook logs', feature_category: :webhooks do
       visit(project_hook_hook_log_path(project, project_hook, web_hook_log))
 
       expect(page).to have_content('Request data is too large')
-      expect(page).not_to have_button(
+      expect(page).to have_no_button(
         _('Resent request'),
         disabled: true, class: 'has-tooltip', title: _("Request data is too large")
       )

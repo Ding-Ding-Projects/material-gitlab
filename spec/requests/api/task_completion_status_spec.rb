@@ -89,7 +89,9 @@ RSpec.describe 'task completion status response', features: :team_planning do
 
   context 'task list completion status for merge_requests' do
     it_behaves_like 'taskable completion status provider', '/merge_requests' do
-      let(:taskable) { create(:merge_request, source_project: project, target_project: project, author: user) }
+      let(:taskable) do
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, author: user)
+      end
     end
   end
 end

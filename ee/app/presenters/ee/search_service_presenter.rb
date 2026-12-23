@@ -13,10 +13,5 @@ module EE
     def zoekt_enabled?
       search_service.use_zoekt?
     end
-
-    override :zoekt_language_aggregations_enabled?
-    def zoekt_language_aggregations_enabled?
-      ::Feature.enabled?(:zoekt_language_aggregations, current_user)
-    end
   end
 end

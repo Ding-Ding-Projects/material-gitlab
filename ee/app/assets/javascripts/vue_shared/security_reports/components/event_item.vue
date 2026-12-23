@@ -83,10 +83,10 @@ export default {
         <slot name="header-message"><template v-if="createdAt">&middot;</template></slot>
       </note-header>
 
-      <slot></slot>
+      <slot />
     </div>
 
-    <slot v-if="showRightSlot" name="right-content"></slot>
+    <slot v-if="showRightSlot" name="right-content" />
 
     <div
       v-else-if="showActionButtons"

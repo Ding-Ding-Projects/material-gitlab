@@ -5,6 +5,7 @@ import { getIdFromGraphQLId, isGid, convertToGraphQLId } from '~/graphql_shared/
 import { TYPENAME_GROUP } from '~/graphql_shared/constants';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { logError } from '~/lib/logger';
+import AccessorUtilities from '~/lib/utils/accessor';
 import { getSlotFunction, normalizeRender } from '~/lib/utils/vue3compat/normalize_render';
 
 /**
@@ -139,7 +140,10 @@ export default normalizeRender({
     },
   },
   created() {
-    if (sessionStorage.getItem(this.sessionStorageKey) === null) {
+    if (
+      !AccessorUtilities.canUseSessionStorage() ||
+      sessionStorage.getItem(this.sessionStorageKey) === null
+    ) {
       this.isDismissedLocal = false;
     }
   },

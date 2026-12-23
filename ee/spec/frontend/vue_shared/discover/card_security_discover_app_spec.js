@@ -73,21 +73,29 @@ describe('Card security discover app', () => {
         spy = mockTracking('_category_', wrapper.element, jest.spyOn);
       });
 
-      it('tracks an event when clicked on upgrade', () => {
-        wrapper.findByTestId('discover-button-upgrade').trigger('click');
+      describe('when clicked on upgrade', () => {
+        beforeEach(() => {
+          wrapper.findByTestId('discover-button-upgrade').trigger('click');
+        });
 
-        expect(spy).toHaveBeenCalledWith('_category_', 'click_button', {
-          label: 'security-discover-upgrade-cta',
-          property: '0',
+        it('tracks an event', () => {
+          expect(spy).toHaveBeenCalledWith('_category_', 'click_button', {
+            label: 'security-discover-upgrade-cta',
+            property: '0',
+          });
         });
       });
 
-      it('tracks an event when clicked on trial', () => {
-        wrapper.findByTestId('discover-button-trial').trigger('click');
+      describe('when clicked on trial', () => {
+        beforeEach(() => {
+          wrapper.findByTestId('discover-button-trial').trigger('click');
+        });
 
-        expect(spy).toHaveBeenCalledWith('_category_', 'click_button', {
-          label: 'security-discover-trial-cta',
-          property: '0',
+        it('tracks an event', () => {
+          expect(spy).toHaveBeenCalledWith('_category_', 'click_button', {
+            label: 'security-discover-trial-cta',
+            property: '0',
+          });
         });
       });
     });

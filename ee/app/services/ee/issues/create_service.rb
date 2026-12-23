@@ -3,6 +3,7 @@
 module EE
   module Issues
     module CreateService
+      include ::Ai::DuoWorkflows::Concerns::LinkArtifact
       extend ::Gitlab::Utils::Override
 
       override :create
@@ -37,11 +38,31 @@ module EE
 
       private
 
+      override :assign_description_from_template
+      def assign_description_from_template
+        return if params[:description].present?
+        return super unless container.licensed_feature_available?(:issuable_default_templates)
+        return super unless container.respond_to?(:issues_template)
+
+        super unless container.issues_template.present?
+        # When a project settings template exists it takes priority over any repo Default.md.
+        # Leave params[:description] unset so BuildService#issue_params_from_template applies
+        # the project template directly (its else-branch) without concatenating a repo template.
+      end
+
+      override :before_create
+      def before_create(issue)
+        super
+
+        # NewIssueWorker reads this link to attribute the `created` event. AfterCommitQueue runs callbacks
+        # last in, first out, so registering after super writes the link before the worker is queued.
+        link = -> { link_creating_duo_workflow(issue) }
+        issue.run_after_commit { link.call }
+      end
+
       override :after_create
       def after_create(issue)
         super
-
-        link_creating_duo_workflow(issue)
 
         # rubocop:disable Gitlab/ModuleWithInstanceVariables -- see declaration at top of file
         ::Observability::IssueLinks::CreateService
@@ -54,41 +75,16 @@ module EE
         ::Epics::UpdateDatesService.new([issue.epic_issue.epic]).execute
       end
 
-      # When an agent flow creates a work item via the API (`glab`), the request carries
-      # the `X-Gitlab-Duo-Workflow-Id` header, which Gitlab::Middleware::DuoWorkflowId
-      # exposes through ApplicationContext. Record a `created` link back to that workflow.
-      #
-      # Best-effort: failure must never block issue creation. The header is client-supplied,
-      # so authorize the current user against the workflow (owner / service-account only) to
-      # stop a spoofed header from cross-linking into a workflow that isn't theirs.
+      # Record a `created` link back to the session the request came from. Best-effort: a failure
+      # never blocks issue creation.
       def link_creating_duo_workflow(issue)
-        workflow_id = ::Gitlab::ApplicationContext.current_context_attribute(:duo_workflow_id)
-        return unless workflow_id
+        workflow = ::Ai::FlowTriggers::CallerContext.authorized_parent_workflow_for_request(current_user)
 
-        workflow = ::Ai::DuoWorkflows::Workflow.find_by_id(workflow_id)
-        return unless workflow
-        return unless ::Ability.allowed?(current_user, :update_duo_workflow, workflow)
-
-        work_item = ::WorkItem.find_by_id(issue.id)
-        return unless work_item
-
-        ::Ai::DuoWorkflows::LinkArtifactService.new(
-          workflow: workflow,
-          artifact: work_item,
-          link_type: :created
-        ).execute
+        link_artifact(workflow, link_type: :created) { ::WorkItem.find_by_id(issue.id) }
       rescue StandardError => e
-        ::Gitlab::ErrorTracking.track_exception(e, duo_workflow_id: workflow_id)
-      end
-
-      override :after_commit_tasks
-      def after_commit_tasks(_user, issue)
-        super
-
-        issue.run_after_commit do
-          # issue.namespace_id can point to either a project through project namespace or a group.
-          ::Onboarding::ProgressService.async(issue.namespace_id, 'issue_created')
-        end
+        ::Gitlab::ErrorTracking.track_exception(
+          e, workflow_id: ::Gitlab::ApplicationContext.current_context_attribute(:duo_workflow_id)
+        )
       end
     end
   end

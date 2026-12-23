@@ -5,11 +5,11 @@ module QA
     module Project
       module WorkItem
         class Index < Page::Base
-          view 'app/assets/javascripts/vue_shared/issuable/list/components/issuable_list_root.vue' do
+          view 'app/assets/javascripts/issuable/list/components/issuable_list_root.vue' do
             element 'issuable-container'
           end
 
-          view 'app/assets/javascripts/vue_shared/issuable/list/components/issuable_tabs.vue' do
+          view 'app/assets/javascripts/issuable/list/components/issuable_tabs.vue' do
             element 'closed-issuables-tab', ':data-testid="`${tab.name}-issuables-tab`"' # rubocop:disable QA/ElementWithPattern
           end
 

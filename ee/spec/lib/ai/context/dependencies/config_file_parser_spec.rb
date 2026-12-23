@@ -45,23 +45,85 @@ RSpec.describe Ai::Context::Dependencies::ConfigFileParser, feature_category: :c
           })
       end
 
-      it 'returns config file objects up to MAX_DEPTH with the expected attributes' do
-        expect(config_files_array).to contain_exactly(
-          {
-            lang: 'java',
-            valid: false,
-            error_message: 'Error while parsing file `dir1/pom.xml`: file empty',
-            payload: nil
-          },
-          {
-            lang: 'go',
-            valid: true,
-            error_message: nil,
-            payload: a_hash_including(
-              file_path: 'dir1/dir2/go.mod',
-              libs: contain_exactly({ name: 'abc.org/mylib (1.3.0)' }, { name: 'golang.org/x/mod (0.5.0)' }))
-          }
-        )
+      shared_examples 'returns config file objects up to MAX_DEPTH' do
+        it 'returns config file objects up to MAX_DEPTH with the expected attributes' do
+          expect(config_files_array).to contain_exactly(
+            {
+              lang: 'java',
+              valid: false,
+              error_message: 'Error while parsing file `dir1/pom.xml`: file empty',
+              payload: nil
+            },
+            {
+              lang: 'go',
+              valid: true,
+              error_message: nil,
+              payload: a_hash_including(
+                file_path: 'dir1/dir2/go.mod',
+                libs: contain_exactly({ name: 'abc.org/mylib (1.3.0)' }, { name: 'golang.org/x/mod (0.5.0)' }))
+            }
+          )
+        end
+      end
+
+      it 'fetches only candidate config file paths from Gitaly' do
+        expect(project.repository).not_to receive(:ls_files)
+        expect(project.repository).to receive(:search_files_by_regexp)
+          .with(
+            satisfy { |filter| filter.bytesize <= 1000 },
+            project.default_branch,
+            timeout: Gitlab::GitalyClient.medium_timeout
+          ).and_call_original
+
+        extract_config_files
+      end
+
+      it_behaves_like 'returns config file objects up to MAX_DEPTH'
+
+      it 'supports the glob syntax of every config file class' do
+        globs = Ai::Context::Dependencies::ConfigFiles::Constants::CONFIG_FILE_CLASSES.map(&:file_name_glob)
+
+        expect(globs.grep(described_class::UNSUPPORTED_GLOB_CHARACTERS)).to be_empty
+      end
+
+      context 'when a config file class uses unsupported glob syntax' do
+        before do
+          allow(Ai::Context::Dependencies::ConfigFiles::GoModules).to receive(:file_name_glob).and_return('go.mo?')
+        end
+
+        it 'raises an error instead of missing the files' do
+          expect { extract_config_files }.to raise_error(ArgumentError, 'Unsupported glob syntax in `go.mo?`')
+        end
+      end
+
+      context 'with paths that are close to config file names' do
+        let_it_be(:project) do
+          create(:project, :custom_repo, files:
+            {
+              '.config/package.json' => '',
+              'package.json.orig' => '',
+              'mypackage.json' => '',
+              'GO.MOD' => '',
+              'dir1/my-requirements.txt' => '',
+              'requirements/base.txt' => '',
+              'dir1/App.csproj' => '',
+              'dir1/dir2/Gemfile.lock' => '',
+              'dir1/dir2/dir3/pom.xml' => ''
+            })
+        end
+
+        let(:expected_error_messages) do
+          [
+            'Error while parsing file `.config/package.json`: file empty',
+            'Error while parsing file `dir1/my-requirements.txt`: file empty',
+            'Error while parsing file `dir1/App.csproj`: file empty',
+            'Error while parsing file `dir1/dir2/Gemfile.lock`: file empty'
+          ]
+        end
+
+        it 'matches the same paths as File.fnmatch?' do
+          expect(config_files_array.pluck(:error_message)).to match_array(expected_error_messages)
+        end
       end
 
       context 'with a config file that supports multiple languages' do
@@ -198,6 +260,21 @@ RSpec.describe Ai::Context::Dependencies::ConfigFileParser, feature_category: :c
                   libs: contain_exactly({ name: 'python_dateutil (>=2.5.3)' }, { name: 'fastapi-health (!=0.3.0)' }))
               }
             )
+          end
+
+          context 'when more files match than a scan reads' do
+            before do
+              stub_const('Ai::Context::Dependencies::ConfigFiles::Base::MAX_MATCHING_FILES', 1)
+            end
+
+            it 'fetches and parses only the file nearest the repository root' do
+              expect(project.repository).to receive(:blobs_at)
+                .with([[project.commit(project.default_branch).sha, 'requirements.txt']]).and_call_original
+
+              expect(config_files_array).to contain_exactly(
+                a_hash_including(payload: a_hash_including(file_path: 'requirements.txt'))
+              )
+            end
           end
         end
       end

@@ -18,11 +18,11 @@ RSpec.describe Projects::GroupLinks::UpdateService, '#execute', feature_category
       expires_at: expiry_date }
   end
 
-  subject { described_class.new(link, user).execute(group_link_params) }
+  subject(:execute) { described_class.new(link, user).execute(group_link_params) }
 
   context 'when the user does not have proper permissions to update a project group link' do
     it 'returns 404 not found' do
-      result = subject
+      result = execute
 
       expect(result[:status]).to eq(:error)
       expect(result[:reason]).to eq(:not_found)
@@ -42,7 +42,7 @@ RSpec.describe Projects::GroupLinks::UpdateService, '#execute', feature_category
 
         it 'updates existing link' do
           expect do
-            result = subject
+            result = execute
 
             expect(result[:status]).to eq(:success)
           end.to change { link.reload.expires_at }.to(group_link_params[:expires_at])
@@ -56,17 +56,22 @@ RSpec.describe Projects::GroupLinks::UpdateService, '#execute', feature_category
 
         it 'updates existing link' do
           expect do
-            result = subject
+            result = execute
 
             expect(result[:status]).to eq(:success)
           end.to change { link.reload.group_access }.to(group_link_params[:group_access])
+        end
+
+        it_behaves_like 'leaves the project refresh to the refresh queue' do
+          let(:refresh_action) { execute }
+          let(:queued_refresh_event) { { target_type: :project, target_id: project.id } }
         end
       end
 
       context 'updating both expires_at and group_access' do
         it 'updates existing link' do
           expect do
-            result = subject
+            result = execute
 
             expect(result[:status]).to eq(:success)
           end.to change { link.reload.group_access }.to(group_link_params[:group_access])

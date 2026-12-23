@@ -1,4 +1,7 @@
 import {
+  isAgentSessionAction,
+  noteAgentSession,
+  parseAgentPresence,
   userIsAgent,
   userHasFlowTriggerEvent,
   userDisabledReason,
@@ -8,7 +11,7 @@ import {
 import { FLOW_TRIGGER_EVENTS } from '~/vue_shared/constants';
 
 describe('Agents utils', () => {
-  const noTriggersForThisEventMessage = 'No triggers for this event';
+  const noAutomationsForThisEventMessage = 'No automations for this event';
   const cannotBeAssignedMessage = 'Cannot be assigned';
 
   // non-agent users
@@ -153,17 +156,17 @@ describe('Agents utils', () => {
       [
         agentWithDuoStatusAndAssignTrigger,
         FLOW_TRIGGER_EVENTS.MENTION,
-        noTriggersForThisEventMessage,
+        noAutomationsForThisEventMessage,
       ],
       [
         agentWithCamelCaseAndAssignTrigger,
         FLOW_TRIGGER_EVENTS.MENTION,
-        noTriggersForThisEventMessage,
+        noAutomationsForThisEventMessage,
       ],
       [
         agentWithSnakeCaseAndAssignTrigger,
         FLOW_TRIGGER_EVENTS.MENTION,
-        noTriggersForThisEventMessage,
+        noAutomationsForThisEventMessage,
       ],
       [
         disabledAgentWithDuoStatusAndReason,
@@ -256,20 +259,154 @@ describe('Agents utils', () => {
       [
         agentWithDuoStatusAndAssignTrigger,
         FLOW_TRIGGER_EVENTS.MENTION,
-        { ...disabled, disabledReason: noTriggersForThisEventMessage },
+        { ...disabled, disabledReason: noAutomationsForThisEventMessage },
       ],
       [
         agentWithCamelCaseAndAssignTrigger,
         FLOW_TRIGGER_EVENTS.MENTION,
-        { ...disabled, disabledReason: noTriggersForThisEventMessage },
+        { ...disabled, disabledReason: noAutomationsForThisEventMessage },
       ],
       [
         agentWithSnakeCaseAndAssignTrigger,
         FLOW_TRIGGER_EVENTS.MENTION,
-        { ...disabled, disabledReason: noTriggersForThisEventMessage },
+        { ...disabled, disabledReason: noAutomationsForThisEventMessage },
       ],
     ])('with %s returns %s', (user, trigger, expected) => {
       expect(userDisabledAttributes(user, trigger)).toEqual(expected);
+    });
+  });
+
+  describe('parseAgentPresence', () => {
+    const graphqlPresence = {
+      sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+      agentName: 'Developer Agent',
+      triggerSource: 'HUMAN',
+      sourceLink: null,
+      user: { id: 'gid://gitlab/User/7', username: 'root', webPath: '/root' },
+      userPermissions: { readDuoWorkflow: true },
+    };
+
+    it('returns the GraphQL shape as is', () => {
+      expect(parseAgentPresence(graphqlPresence)).toEqual(graphqlPresence);
+    });
+
+    it('converts the REST shape to camelCase, including nested objects', () => {
+      expect(
+        parseAgentPresence({
+          session_id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+          agent_name: 'Developer Agent',
+          trigger_source: 'HUMAN',
+          source_link: null,
+          user: { id: 'gid://gitlab/User/7', username: 'root', web_path: '/root' },
+          user_permissions: { read_duo_workflow: true },
+        }),
+      ).toEqual(graphqlPresence);
+    });
+
+    describe.each`
+      description             | presence
+      ${'missing'}            | ${undefined}
+      ${'null'}               | ${null}
+      ${'without agent name'} | ${{ ...graphqlPresence, agentName: null }}
+      ${'without session'}    | ${{ ...graphqlPresence, sessionId: null }}
+    `('when the presence is $description', ({ presence }) => {
+      it('returns null', () => {
+        expect(parseAgentPresence(presence)).toBeNull();
+      });
+    });
+  });
+
+  describe('noteAgentSession', () => {
+    const presence = {
+      agent_name: 'Developer Agent',
+      agent_catalog_web_path: '/-/ai/catalog/agents/3',
+      session_id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+      trigger_source: 'HUMAN',
+      user: { id: 'gid://gitlab/User/7', username: 'nokafor', web_path: '/nokafor' },
+      user_permissions: { read_duo_workflow: true },
+    };
+    const note = { presence, action: 'FAILED', failureReason: 'dropped' };
+    let session;
+
+    describe('when a session posted the note', () => {
+      beforeEach(() => {
+        session = noteAgentSession(note);
+      });
+
+      it('returns the lowercased session action and the actor line props', () => {
+        expect(session).toEqual({
+          sessionAction: 'failed',
+          actorLineProps: {
+            agentName: 'Developer Agent',
+            agentCatalogPath: '/-/ai/catalog/agents/3',
+            sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+            triggerSource: 'HUMAN',
+            user: { id: 'gid://gitlab/User/7', username: 'nokafor', webPath: '/nokafor' },
+            canViewSession: true,
+            sessionAction: 'failed',
+            sessionFailureReason: 'dropped',
+          },
+        });
+      });
+    });
+
+    describe('when no session posted the note', () => {
+      beforeEach(() => {
+        session = noteAgentSession({ ...note, presence: null });
+      });
+
+      it('returns null', () => {
+        expect(session).toBeNull();
+      });
+    });
+
+    describe.each`
+      description                       | userPermissions
+      ${'cannot read the session'}      | ${{ read_duo_workflow: false }}
+      ${'has no permissions available'} | ${null}
+    `('when the viewer $description', ({ userPermissions }) => {
+      beforeEach(() => {
+        session = noteAgentSession({
+          ...note,
+          presence: { ...presence, user_permissions: userPermissions },
+        });
+      });
+
+      it('marks the session as not openable', () => {
+        expect(session.actorLineProps.canViewSession).toBe(false);
+      });
+    });
+
+    describe.each`
+      description              | action       | expected
+      ${'a lowercase action'}  | ${'failed'}  | ${'failed'}
+      ${'an uppercase action'} | ${'FAILED'}  | ${'failed'}
+      ${'an unknown action'}   | ${'unknown'} | ${''}
+      ${'no action'}           | ${null}      | ${''}
+    `('when the note has $description', ({ action, expected }) => {
+      beforeEach(() => {
+        session = noteAgentSession({ ...note, action });
+      });
+
+      it('returns the action lowercased, or empty for a non-session action', () => {
+        expect(session.sessionAction).toBe(expected);
+      });
+    });
+  });
+
+  describe('isAgentSessionAction', () => {
+    it.each`
+      action         | expected
+      ${'started'}   | ${true}
+      ${'completed'} | ${true}
+      ${'failed'}    | ${true}
+      ${'stopped'}   | ${true}
+      ${'STARTED'}   | ${false}
+      ${'unknown'}   | ${false}
+      ${''}          | ${false}
+      ${null}        | ${false}
+    `('returns $expected for $action', ({ action, expected }) => {
+      expect(isAgentSessionAction(action)).toBe(expected);
     });
   });
 });

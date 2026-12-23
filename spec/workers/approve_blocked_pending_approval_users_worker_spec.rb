@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe ApproveBlockedPendingApprovalUsersWorker, type: :worker, feature_category: :user_profile do
+RSpec.describe ApproveBlockedPendingApprovalUsersWorker, feature_category: :user_profile do
   let_it_be(:admin) { create(:admin) }
   let_it_be(:active_user) { create(:user) }
   let_it_be(:blocked_user) { create(:user, state: 'blocked_pending_approval') }
 
   describe '#perform' do
-    subject do
+    subject(:perform_worker) do
       described_class.new.perform(admin.id)
     end
 
@@ -34,7 +34,7 @@ RSpec.describe ApproveBlockedPendingApprovalUsersWorker, type: :worker, feature_
         expect(service).to receive(:execute).with(blocked_user)
       end
 
-      subject
+      perform_worker
     end
 
     it 'does not call ApproveService for active users' do
@@ -42,7 +42,7 @@ RSpec.describe ApproveBlockedPendingApprovalUsersWorker, type: :worker, feature_
         expect(service).not_to receive(:execute).with(active_user)
       end
 
-      subject
+      perform_worker
     end
   end
 end

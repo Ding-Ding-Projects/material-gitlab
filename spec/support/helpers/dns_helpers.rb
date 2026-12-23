@@ -85,7 +85,7 @@ module DnsHelpers
   end
 
   def stub_resolver(stubbed_lookups = {})
-    resolver = instance_double('Resolv::DNS')
+    resolver = instance_double(Resolv::DNS)
     allow(resolver).to receive(:timeouts=)
 
     expect(Resolv::DNS).to receive(:open).and_yield(resolver)

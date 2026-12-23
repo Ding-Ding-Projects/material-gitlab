@@ -78,15 +78,19 @@ describe('EpicCountables', () => {
     expect(wrapper.findByTestId('epic-progress').text()).toBe('67%');
   });
 
-  it('does not render progress when weight is zero', () => {
-    wrapper = createComponent({
-      props: {
-        allowSubEpics: true,
-        openedIssuesCount: 1,
-      },
+  describe('when weight is zero', () => {
+    beforeEach(() => {
+      wrapper = createComponent({
+        props: {
+          allowSubEpics: true,
+          openedIssuesCount: 1,
+        },
+      });
     });
 
-    expect(wrapper.findByTestId('epic-progress').exists()).toBe(false);
+    it('does not render progress', () => {
+      expect(wrapper.findByTestId('epic-progress').exists()).toBe(false);
+    });
   });
 
   it('renders the popover with the correct data', () => {

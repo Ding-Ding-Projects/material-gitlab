@@ -6,7 +6,9 @@ module API
     #
     # To be removed in https://gitlab.com/gitlab-org/gitlab/issues/13574.
     class ProjectApprovalSettings < Grape::Entity
-      expose :rules, using: ::API::Entities::ProjectApprovalSettingRule do |project, options|
+      expose :rules,
+        using: ::API::Entities::ProjectApprovalSettingRule,
+        documentation: { is_array: true } do |project, options|
         project.visible_approval_rules(target_branch: options[:target_branch])
       end
 

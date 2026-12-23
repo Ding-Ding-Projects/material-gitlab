@@ -2,8 +2,10 @@ import { GlAvatar, GlPopover, GlSkeletonLoader, GlTruncate } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import CommitPopoverContent from 'ee_component/commit/components/commit_popover_content.vue';
 import CommitPopover from '~/issuable/popover/components/commit_popover.vue';
 import commitQuery from '~/issuable/popover/queries/commit.query.graphql';
 
@@ -15,10 +17,17 @@ const mockCommit = {
   shortId: 'abc123de',
   authoredDate: '2024-01-15T10:00:00Z',
   authorName: 'Test Author',
+  authorEmail: 'author@example.com',
+  authorGravatar: 'https://example.com/gravatar.png',
+  committerName: 'Test Committer',
+  committerEmail: 'committer@example.com',
+  committedDate: '2024-01-16T10:00:00Z',
   author: {
     id: 'gid://gitlab/User/1',
     name: 'Test Author',
     avatarUrl: 'https://example.com/avatar.png',
+    webPath: '/test-author',
+    bot: false,
   },
   webPath: '/gitlab-org/gitlab-test/-/commit/abc123de',
 };
@@ -50,6 +59,8 @@ describe('CommitPopover', () => {
 
   const createComponent = ({
     queryResponse = jest.fn().mockResolvedValue(mockQueryResponse),
+    commitAgentSessions = false,
+    pageProjectPath,
   } = {}) => {
     wrapper = shallowMountExtended(CommitPopover, {
       apolloProvider: createMockApollo([[commitQuery, queryResponse]]),
@@ -57,6 +68,21 @@ describe('CommitPopover', () => {
         target: document.createElement('a'),
         commitSha: 'abc123de',
         projectPath: 'gitlab-org/gitlab-test',
+        pageProjectPath,
+      },
+      provide: { glFeatures: { commitAgentSessions } },
+      // Declares the props so the spec also passes in FOSS, where the EE component is empty.
+      stubs: {
+        CommitPopoverContent: stubComponent(CommitPopoverContent, {
+          props: [
+            'commit',
+            'projectPath',
+            'sessions',
+            'showProjectPath',
+            'loading',
+            'trackingLabel',
+          ],
+        }),
       },
     });
   };
@@ -69,6 +95,7 @@ describe('CommitPopover', () => {
   const findSha = () => wrapper.findByTestId('commit-sha-link');
   const findAuthor = () => wrapper.findByTestId('commit-author-name');
   const findErrorMessage = () => wrapper.findByTestId('commit-error-message');
+  const findContent = () => wrapper.findComponent(CommitPopoverContent);
 
   describe('when loading', () => {
     beforeEach(() => {
@@ -137,20 +164,8 @@ describe('CommitPopover', () => {
       await waitForPromises();
     });
 
-    it('does not render the skeleton loader', () => {
-      expect(findSkeletonLoader().exists()).toBe(false);
-    });
-
-    it('does not render commit content', () => {
-      expect(findCommitLink().exists()).toBe(false);
-    });
-
-    it('does not render the error message', () => {
-      expect(findErrorMessage().exists()).toBe(false);
-    });
-
-    it('hides the popover', () => {
-      expect(findPopover().props('show')).toBe(false);
+    it('removes the popover so nothing shows for the reference', () => {
+      expect(findPopover().exists()).toBe(false);
     });
   });
 
@@ -175,6 +190,81 @@ describe('CommitPopover', () => {
     it('renders a user-friendly error message', () => {
       expect(findErrorMessage().exists()).toBe(true);
       expect(findErrorMessage().text()).toBe('Could not load commit. Please reload the page.');
+    });
+  });
+
+  describe('with the commit_agent_sessions flag on', () => {
+    it('renders the new content while loading', () => {
+      createComponent({ commitAgentSessions: true });
+
+      expect(findContent().props()).toEqual({
+        commit: {},
+        projectPath: 'gitlab-org/gitlab-test',
+        sessions: null,
+        showProjectPath: true,
+        loading: true,
+        trackingLabel: 'commit_reference',
+      });
+      expect(findSkeletonLoader().exists()).toBe(false);
+    });
+
+    it('renders the new content with the commit once loaded', async () => {
+      createComponent({ commitAgentSessions: true });
+      await waitForPromises();
+
+      expect(findContent().props()).toEqual({
+        commit: mockCommit,
+        projectPath: 'gitlab-org/gitlab-test',
+        sessions: null,
+        showProjectPath: true,
+        loading: false,
+        trackingLabel: 'commit_reference',
+      });
+      expect(findCommitLink().exists()).toBe(false);
+    });
+
+    it.each`
+      case                        | pageProjectPath             | showProjectPath
+      ${'the same project'}       | ${'gitlab-org/gitlab-test'} | ${false}
+      ${'another project'}        | ${'gitlab-org/gitlab'}      | ${true}
+      ${'a page with no project'} | ${undefined}                | ${true}
+    `(
+      'sets showProjectPath to $showProjectPath on $case',
+      ({ pageProjectPath, showProjectPath }) => {
+        createComponent({ commitAgentSessions: true, pageProjectPath });
+
+        expect(findContent().props('showProjectPath')).toBe(showProjectPath);
+      },
+    );
+
+    describe('when the query errors', () => {
+      beforeEach(async () => {
+        createComponent({
+          commitAgentSessions: true,
+          queryResponse: jest.fn().mockRejectedValue(new Error('Network error')),
+        });
+        await waitForPromises();
+      });
+
+      it('keeps the error message and its width', () => {
+        expect(findContent().exists()).toBe(false);
+        expect(findErrorMessage().exists()).toBe(true);
+        expect(findPopover().props('cssClasses')).toEqual(['gl-min-w-30']);
+      });
+    });
+
+    describe('when the commit is not found', () => {
+      beforeEach(async () => {
+        createComponent({
+          commitAgentSessions: true,
+          queryResponse: jest.fn().mockResolvedValue(mockNullResponse),
+        });
+        await waitForPromises();
+      });
+
+      it('removes the popover', () => {
+        expect(findPopover().exists()).toBe(false);
+      });
     });
   });
 });

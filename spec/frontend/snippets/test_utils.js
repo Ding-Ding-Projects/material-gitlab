@@ -23,7 +23,7 @@ export const createGQLSnippet = () => ({
   blobs: [],
   userPermissions: {
     __typename: 'SnippetPermissions',
-    adminSnippet: true,
+    deleteSnippet: true,
     updateSnippet: true,
   },
   project: {
@@ -39,7 +39,7 @@ export const createGQLSnippet = () => ({
     avatarUrl: `${TEST_HOST}/avatar.png`,
     name: 'root',
     username: 'root',
-    webUrl: `${TEST_HOST}/root`,
+    webPath: '/root',
     status: {
       __typename: 'UserStatus',
       emoji: '',

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect Sentry to GitLab for error tracking in your projects.
 title: Sentry error tracking
 ---
@@ -70,6 +70,16 @@ you might see an error when you try to [enable Sentry integration for a project]
 The resulting request to `/project/path/-/error_tracking/projects.json?api_host=https:%2F%2Fsentry.example.com%2F&token=<token>` returns a 404 error.
 
 To fix this issue, enable the **Monitor** feature for the project.
+
+### Error: `Failed to load errors from Sentry`
+
+You might get this error, `Failed to load error details from Sentry.`, or `Failed to load stacktrace.`
+when you or other users of the project request many Sentry errors that GitLab has not cached yet.
+For example, you might search the error list with many different terms in one minute. GitLab
+[limits](../rate_limits/non_configurable.md) how many new Sentry requests a user and a project
+can start each minute.
+
+To work around this issue, wait one minute, then reload the page.
 
 ### Error `Connection has failed. Re-check Auth Token and try again`
 

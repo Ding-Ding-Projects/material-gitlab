@@ -90,10 +90,22 @@ describe('SidebarIterationWidget', () => {
       expect(findCurrentIterationText()).toContain(mockIteration2.title);
     });
 
-    it('renders iteration period when collapsed', async () => {
+    it('links to the current iteration path', async () => {
       await createComponentWithApollo({ iterationCadences: true });
 
-      expect(findCollapsedIterationText()).toContain(getIterationPeriod(mockIteration1));
+      expect(wrapper.findByTestId('iteration-link').attributes('href')).toBe(
+        mockIteration1.webPath,
+      );
+    });
+
+    describe('when collapsed', () => {
+      beforeEach(async () => {
+        await createComponentWithApollo({ iterationCadences: true });
+      });
+
+      it('renders iteration period', () => {
+        expect(findCollapsedIterationText()).toContain(getIterationPeriod(mockIteration1));
+      });
     });
   });
 

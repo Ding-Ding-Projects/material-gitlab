@@ -28,7 +28,7 @@ RSpec.describe Security::UnassignPolicyConfigurationsForExpiredLicensesCronWorke
       end
     end
 
-    context 'when on SaaS', :saas do
+    context 'when on SaaS', :saas, :saas_gitlab_com_subscriptions do
       let_it_be(:ultimate_plan) { create(:ultimate_plan) }
       let_it_be(:premium_plan) { create(:premium_plan) }
 
@@ -42,10 +42,6 @@ RSpec.describe Security::UnassignPolicyConfigurationsForExpiredLicensesCronWorke
 
       let_it_be(:active_ultimate_history) do
         create(:gitlab_subscription_history, hosted_plan: ultimate_plan, end_date: nil)
-      end
-
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
       end
 
       it 'only schedules worker for expired ultimate subscriptions' do
@@ -74,14 +70,38 @@ RSpec.describe Security::UnassignPolicyConfigurationsForExpiredLicensesCronWorke
         it 'skips expired ultimate plans if currently active under ultimate' do
           expired_but_downgraded_history = create(:gitlab_subscription_history,
             hosted_plan: ultimate_plan, end_date: 17.days.ago.to_date)
-          expired_but_downgraded_history.namespace.gitlab_subscription.update!(hosted_plan: premium_plan)
-          expired_ultimate_history.namespace.gitlab_subscription.update!(hosted_plan: ultimate_plan)
+          expired_but_downgraded_history.namespace.gitlab_subscription.update!(plan_code: 'premium')
+          expired_ultimate_history.namespace.gitlab_subscription.update!(plan_code: 'ultimate')
 
           expect(namespace_unassign_worker).to receive(:perform_async).with(expired_but_downgraded_history.namespace_id)
           expect(namespace_unassign_worker).not_to receive(:perform_async).with(expired_premium_history.namespace_id)
           expect(namespace_unassign_worker).not_to receive(:perform_async).with(expired_ultimate_history.namespace_id)
 
           worker.perform
+        end
+      end
+
+      context 'when Organization billing applies to the namespace' do
+        let_it_be(:billed_organization) { create(:organization) }
+        let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+        let_it_be_with_refind(:billed_group) { create(:group, organization: billed_organization) }
+
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+          create(:organization_gitlab_subscription, organization: billed_organization,
+            gitlab_subscription: create(:gitlab_subscription, :ultimate, namespace: nominated_group))
+          create(:gitlab_subscription, :ultimate, :expired, namespace: billed_group)
+          create(:gitlab_subscription_history, namespace: billed_group, hosted_plan: ultimate_plan,
+            end_date: 17.days.ago.to_date)
+        end
+
+        it 'skips a namespace whose own row expired while the Organization subscription is active Ultimate' do
+          allow(namespace_unassign_worker).to receive(:perform_async)
+
+          worker.perform
+
+          expect(namespace_unassign_worker).to have_received(:perform_async).with(expired_ultimate_history.namespace_id)
+          expect(namespace_unassign_worker).not_to have_received(:perform_async).with(billed_group.id)
         end
       end
     end

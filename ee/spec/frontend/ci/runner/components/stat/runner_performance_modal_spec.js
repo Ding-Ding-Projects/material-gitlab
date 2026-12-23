@@ -52,11 +52,16 @@ describe('RunnerPerformanceModal', () => {
     });
   });
 
-  it('does not load data when modal is not shown', () => {
-    createComponent();
-    expect(runnersJobsQueueDurationHandler).not.toHaveBeenCalled();
+  describe('when modal is not shown', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(wrapper.text()).toContain('- seconds');
+    it('does not load data', () => {
+      expect(runnersJobsQueueDurationHandler).not.toHaveBeenCalled();
+
+      expect(wrapper.text()).toContain('- seconds');
+    });
   });
 
   describe.each`

@@ -1,8 +1,8 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: GeoノードAPI (非推奨)
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+title: GeoノードAPI（非推奨）
 ---
 
 {{< details >}}
@@ -55,7 +55,7 @@ curl --request POST \
 | `minimum_reverification_interval` | 整数 | いいえ | リポジトリ検証が有効である間隔（日数）。期限が切れると再検証されます。セカンダリノードに設定されている場合、これは効果がありません。 |
 | `blob_download_timeout`           | 整数 | いいえ       | blobレプリケーションのタイムアウト（秒）。デフォルトは28800です。最大は86400です。 |
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -96,12 +96,12 @@ GET /geo_nodes
 ```
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://primary.example.com/api/v4/geo_nodes"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -165,12 +165,12 @@ curl \
 指定されたGeoノードを取得します。
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://primary.example.com/api/v4/geo_nodes/1"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -226,7 +226,7 @@ PUT /geo_nodes/:id
 | `minimum_reverification_interval` | 整数 | いいえ      | リポジトリ検証が有効である間隔（日数）。期限が切れると再検証されます。セカンダリノードに設定されている場合、これは効果がありません。 |
 | `blob_download_timeout`           | 整数 | いいえ      | blobレプリケーションのタイムアウト（秒）。デフォルトは28800です。最大は86400です。 |
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -280,7 +280,7 @@ _これはプライマリGeoノードに対してのみ実行できます。_
 POST /geo_nodes/:id/repair
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -315,12 +315,12 @@ GET /geo_nodes/status
 ```
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://primary.example.com/api/v4/geo_nodes/status"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -544,19 +544,45 @@ curl \
     "dependency_list_export_part_uploads_synced_in_percentage": "0.00%",
     "dependency_list_export_part_uploads_verified_in_percentage": "0.00%",
     "dependency_list_export_part_uploads_oldest_unsynced_time": null,
-"vulnerability_remediation_uploads_count": 0,
-"vulnerability_remediation_uploads_checksum_total_count": 0,
-"vulnerability_remediation_uploads_checksummed_count": 0,
-"vulnerability_remediation_uploads_checksum_failed_count": 0,
-"vulnerability_remediation_uploads_synced_count": null,
-"vulnerability_remediation_uploads_failed_count": null,
-"vulnerability_remediation_uploads_registry_count": null,
-"vulnerability_remediation_uploads_verification_total_count": null,
-"vulnerability_remediation_uploads_verified_count": null,
-"vulnerability_remediation_uploads_verification_failed_count": null,
-"vulnerability_remediation_uploads_synced_in_percentage": "0.00%",
-"vulnerability_remediation_uploads_verified_in_percentage": "0.00%",
-"vulnerability_remediation_uploads_oldest_unsynced_time": null,
+    "vulnerability_remediation_uploads_count": 0,
+    "vulnerability_remediation_uploads_checksum_total_count": 0,
+    "vulnerability_remediation_uploads_checksummed_count": 0,
+    "vulnerability_remediation_uploads_checksum_failed_count": 0,
+    "vulnerability_remediation_uploads_synced_count": null,
+    "vulnerability_remediation_uploads_failed_count": null,
+    "vulnerability_remediation_uploads_registry_count": null,
+    "vulnerability_remediation_uploads_verification_total_count": null,
+    "vulnerability_remediation_uploads_verified_count": null,
+    "vulnerability_remediation_uploads_verification_failed_count": null,
+    "vulnerability_remediation_uploads_synced_in_percentage": "0.00%",
+    "vulnerability_remediation_uploads_verified_in_percentage": "0.00%",
+    "vulnerability_remediation_uploads_oldest_unsynced_time": null,
+    "project_topic_uploads_count": 0,
+    "project_topic_uploads_checksum_total_count": 0,
+    "project_topic_uploads_checksummed_count": 0,
+    "project_topic_uploads_checksum_failed_count": 0,
+    "project_topic_uploads_synced_count": null,
+    "project_topic_uploads_failed_count": null,
+    "project_topic_uploads_registry_count": null,
+    "project_topic_uploads_verification_total_count": null,
+    "project_topic_uploads_verified_count": null,
+    "project_topic_uploads_verification_failed_count": null,
+    "project_topic_uploads_synced_in_percentage": "0.00%",
+    "project_topic_uploads_verified_in_percentage": "0.00%",
+    "project_topic_uploads_oldest_unsynced_time": null,
+    "appearance_uploads_count": 0,
+    "appearance_uploads_checksum_total_count": 0,
+    "appearance_uploads_checksummed_count": 0,
+    "appearance_uploads_checksum_failed_count": 0,
+    "appearance_uploads_synced_count": null,
+    "appearance_uploads_failed_count": null,
+    "appearance_uploads_registry_count": null,
+    "appearance_uploads_verification_total_count": null,
+    "appearance_uploads_verified_count": null,
+    "appearance_uploads_verification_failed_count": null,
+    "appearance_uploads_synced_in_percentage": "0.00%",
+    "appearance_uploads_verified_in_percentage": "0.00%",
+    "appearance_uploads_oldest_unsynced_time": null,
     "git_fetch_event_count_weekly": 0,
     "git_push_event_count_weekly": 0,
     "proxy_remote_requests_event_count_weekly": 0,
@@ -1046,6 +1072,19 @@ curl \
     "personal_snippet_uploads_synced_in_percentage": "0.00%",
     "personal_snippet_uploads_verified_in_percentage": "0.00%",
     "personal_snippet_uploads_oldest_unsynced_time": null,
+    "project_topic_uploads_count": 0,
+    "project_topic_uploads_checksum_total_count": 0,
+    "project_topic_uploads_checksummed_count": 0,
+    "project_topic_uploads_checksum_failed_count": 0,
+    "project_topic_uploads_synced_count": null,
+    "project_topic_uploads_failed_count": null,
+    "project_topic_uploads_registry_count": null,
+    "project_topic_uploads_verification_total_count": null,
+    "project_topic_uploads_verified_count": null,
+    "project_topic_uploads_verification_failed_count": null,
+    "project_topic_uploads_synced_in_percentage": "0.00%",
+    "project_topic_uploads_verified_in_percentage": "0.00%",
+    "project_topic_uploads_oldest_unsynced_time": null,
     "organization_detail_uploads_count": 0,
     "organization_detail_uploads_checksum_total_count": 0,
     "organization_detail_uploads_checksummed_count": 0,
@@ -1072,19 +1111,32 @@ curl \
     "dependency_list_export_part_uploads_synced_in_percentage": "0.00%",
     "dependency_list_export_part_uploads_verified_in_percentage": "0.00%",
     "dependency_list_export_part_uploads_oldest_unsynced_time": null,
-"vulnerability_remediation_uploads_count": 0,
-"vulnerability_remediation_uploads_checksum_total_count": 0,
-"vulnerability_remediation_uploads_checksummed_count": 0,
-"vulnerability_remediation_uploads_checksum_failed_count": 0,
-"vulnerability_remediation_uploads_synced_count": null,
-"vulnerability_remediation_uploads_failed_count": null,
-"vulnerability_remediation_uploads_registry_count": null,
-"vulnerability_remediation_uploads_verification_total_count": null,
-"vulnerability_remediation_uploads_verified_count": null,
-"vulnerability_remediation_uploads_verification_failed_count": null,
-"vulnerability_remediation_uploads_synced_in_percentage": "0.00%",
-"vulnerability_remediation_uploads_verified_in_percentage": "0.00%",
-"vulnerability_remediation_uploads_oldest_unsynced_time": null,
+    "vulnerability_remediation_uploads_count": 0,
+    "vulnerability_remediation_uploads_checksum_total_count": 0,
+    "vulnerability_remediation_uploads_checksummed_count": 0,
+    "vulnerability_remediation_uploads_checksum_failed_count": 0,
+    "vulnerability_remediation_uploads_synced_count": null,
+    "vulnerability_remediation_uploads_failed_count": null,
+    "vulnerability_remediation_uploads_registry_count": null,
+    "vulnerability_remediation_uploads_verification_total_count": null,
+    "vulnerability_remediation_uploads_verified_count": null,
+    "vulnerability_remediation_uploads_verification_failed_count": null,
+    "vulnerability_remediation_uploads_synced_in_percentage": "0.00%",
+    "vulnerability_remediation_uploads_verified_in_percentage": "0.00%",
+    "vulnerability_remediation_uploads_oldest_unsynced_time": null,
+    "appearance_uploads_count": 0,
+    "appearance_uploads_checksum_total_count": 0,
+    "appearance_uploads_checksummed_count": 0,
+    "appearance_uploads_checksum_failed_count": 0,
+    "appearance_uploads_synced_count": null,
+    "appearance_uploads_failed_count": null,
+    "appearance_uploads_registry_count": null,
+    "appearance_uploads_verification_total_count": null,
+    "appearance_uploads_verified_count": null,
+    "appearance_uploads_verification_failed_count": null,
+    "appearance_uploads_synced_in_percentage": "0.00%",
+    "appearance_uploads_verified_in_percentage": "0.00%",
+    "appearance_uploads_oldest_unsynced_time": null,
     "git_fetch_event_count_weekly": 0,
     "git_push_event_count_weekly": 0,
     "proxy_remote_requests_event_count_weekly": 0,
@@ -1369,12 +1421,12 @@ curl \
 指定されたGeoノードステータスを取得します。
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://primary.example.com/api/v4/geo_nodes/2/status"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -1756,6 +1808,19 @@ curl \
   "personal_snippet_uploads_synced_in_percentage": "0.00%",
   "personal_snippet_uploads_verified_in_percentage": "0.00%",
   "personal_snippet_uploads_oldest_unsynced_time": null,
+  "project_topic_uploads_count": 0,
+  "project_topic_uploads_checksum_total_count": 0,
+  "project_topic_uploads_checksummed_count": 0,
+  "project_topic_uploads_checksum_failed_count": 0,
+  "project_topic_uploads_synced_count": null,
+  "project_topic_uploads_failed_count": null,
+  "project_topic_uploads_registry_count": null,
+  "project_topic_uploads_verification_total_count": null,
+  "project_topic_uploads_verified_count": null,
+  "project_topic_uploads_verification_failed_count": null,
+  "project_topic_uploads_synced_in_percentage": "0.00%",
+  "project_topic_uploads_verified_in_percentage": "0.00%",
+  "project_topic_uploads_oldest_unsynced_time": null,
   "organization_detail_uploads_count": 0,
   "organization_detail_uploads_checksum_total_count": 0,
   "organization_detail_uploads_checksummed_count": 0,
@@ -1795,6 +1860,19 @@ curl \
 "vulnerability_remediation_uploads_synced_in_percentage": "0.00%",
 "vulnerability_remediation_uploads_verified_in_percentage": "0.00%",
 "vulnerability_remediation_uploads_oldest_unsynced_time": null,
+    "appearance_uploads_count": 0,
+    "appearance_uploads_checksum_total_count": 0,
+    "appearance_uploads_checksummed_count": 0,
+    "appearance_uploads_checksum_failed_count": 0,
+    "appearance_uploads_synced_count": null,
+    "appearance_uploads_failed_count": null,
+    "appearance_uploads_registry_count": null,
+    "appearance_uploads_verification_total_count": null,
+    "appearance_uploads_verified_count": null,
+    "appearance_uploads_verification_failed_count": null,
+    "appearance_uploads_synced_in_percentage": "0.00%",
+    "appearance_uploads_verified_in_percentage": "0.00%",
+    "appearance_uploads_oldest_unsynced_time": null,
   "git_fetch_event_count_weekly": 0,
   "git_push_event_count_weekly": 0,
   "proxy_remote_requests_event_count_weekly": 0,

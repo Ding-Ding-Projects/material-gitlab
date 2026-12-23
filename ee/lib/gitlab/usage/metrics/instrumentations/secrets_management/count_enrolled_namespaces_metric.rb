@@ -6,7 +6,8 @@ module Gitlab
       module Instrumentations
         module SecretsManagement
           class CountEnrolledNamespacesMetric < DatabaseMetric
-            relation { ::SecretsManagement::NamespaceEnrollment }
+            # Namespaces that opted out keep their record, so they must not count as enrolled.
+            relation { ::SecretsManagement::NamespaceEnrollment.enabled }
 
             operation :count
           end

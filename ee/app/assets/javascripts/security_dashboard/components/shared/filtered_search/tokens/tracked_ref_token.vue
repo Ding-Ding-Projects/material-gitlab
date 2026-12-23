@@ -299,9 +299,6 @@ export default {
       return this.selectedRefs.some((r) => (r === ALL_ID ? refId === ALL_ID : r.id === refId));
     },
   },
-  i18n: {
-    label: s__('SecurityReports|Tracked ref'),
-  },
 };
 </script>
 

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab에서 에스컬레이션 정책을 만들고, 편집하고, 삭제하여 중요한 경고를 올바르게 처리하고 온콜 담당자에게 라우팅하는 방법을 알아봅니다."
 title: 에스컬레이션 정책
 ---

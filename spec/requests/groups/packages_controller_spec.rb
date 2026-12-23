@@ -24,5 +24,14 @@ RSpec.describe Groups::PackagesController, feature_category: :package_registry d
     end
 
     it { is_expected.to have_gitlab_http_status(:ok) }
+
+    context 'when the package does not exist' do
+      subject do
+        get group_package_path(group_id: group.full_path, id: non_existing_record_id)
+        response
+      end
+
+      it { is_expected.to have_gitlab_http_status(:ok) }
+    end
   end
 end

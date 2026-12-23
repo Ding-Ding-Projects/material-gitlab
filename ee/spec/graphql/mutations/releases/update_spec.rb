@@ -35,13 +35,13 @@ RSpec.describe Mutations::Releases::Update, feature_category: :release_orchestra
 
   describe '#resolve' do
     let(:current_user) { developer }
-    let(:updated_release) { subject[:release] }
+    let(:updated_release) { resolve[:release] }
 
     subject(:resolve) do
       mutation.resolve(**mutation_arguments)
     end
 
-    context 'milestones' do
+    context 'with milestones' do
       context 'when the provided milestones include a group milestone' do
         let(:milestones) { [group_milestone.title] }
 
@@ -65,7 +65,9 @@ RSpec.describe Mutations::Releases::Update, feature_category: :release_orchestra
           end
 
           it 'returns a validation error' do
-            expect(subject[:errors]).to eq(['Validation failed: None of the group milestones have the same project as the release'])
+            expect(resolve[:errors]).to eq(
+              ['Validation failed: None of the group milestones have the same project as the release']
+            )
           end
         end
       end

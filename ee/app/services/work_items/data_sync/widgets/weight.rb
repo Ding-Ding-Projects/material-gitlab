@@ -11,6 +11,8 @@ module WorkItems
         end
 
         def after_create
+          # The weights source caches weights rolled up from child items, which only a move carries over
+          return unless params[:operation] == :move
           return unless target_work_item.get_widget(:weight)
           return unless work_item.weights_source
 

@@ -524,10 +524,51 @@
           "type": "boolean",
           "default": false,
           "description": "When true, the scanner's matching findings are treated as malware violations regardless of severity/state filters. Only valid for `dependency_scanning` and `container_scanning`."
+        },
+        "dependency_change": {
+          "type": "string",
+          "enum": [
+            "introduced",
+            "unchanged",
+            "any"
+          ],
+          "description": "Match findings by whether the MR introduced or changed the component and version compared with the target branch. Only valid for `dependency_scanning`."
+        },
+        "dependency_type": {
+          "type": "string",
+          "enum": [
+            "direct",
+            "transitive",
+            "any"
+          ],
+          "description": "Match findings by whether the component is a direct or transitive dependency. Only valid for `dependency_scanning`."
         }
       },
       "additionalProperties": false,
       "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "dependency_change"
+                ]
+              },
+              {
+                "required": [
+                  "dependency_type"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "dependency_scanning"
+              }
+            }
+          }
+        },
         {
           "if": {
             "properties": {

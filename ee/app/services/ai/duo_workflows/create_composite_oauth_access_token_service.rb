@@ -10,18 +10,35 @@ module Ai
       IncompleteOnboardingError = Class.new(StandardError)
       TOKEN_EXPIRES_IN = 1.hour
 
-      def initialize(current_user:, organization:, service_account:, scopes: nil, container: nil)
+      def initialize(
+        current_user:, organization:, service_account:, scopes: nil, container: nil, workflow_id: nil,
+        audit_workflow_id: nil, expires_in: TOKEN_EXPIRES_IN)
         @current_user = current_user
         @organization = organization
         @service_account = service_account
         @container = container
-        @scopes = (scopes || (::Gitlab::Auth::AI_WORKFLOW_SCOPES + [::Gitlab::Auth::MCP_SCOPE])) + dynamic_user_scope
+        @workflow_id = workflow_id
+        # audit_workflow_id: only labels the audit event; just workflow_id: adds a token scope.
+        @audit_workflow_id = audit_workflow_id || workflow_id
+        @scopes = scopes || (::Gitlab::Auth::AI_WORKFLOW_SCOPES + [::Gitlab::Auth::MCP_SCOPE])
+        @scopes += workflow_scope
+        @scopes += dynamic_user_scope unless use_jwt_issuer?
+        # Callers cannot exceed the instance-wide OAuth ceiling without an AppSec exception
+        # (see ee/lib/ai/duo_workflows/workload_credential.rb), so clamp rather than trust the caller.
+        @expires_in = [expires_in || TOKEN_EXPIRES_IN, ::Ai::DuoWorkflows::WorkloadCredential::EXPIRES_IN].min
       end
 
       def execute
         ensure_service_account!
-        ensure_oauth_application!
-        token = create_oauth_access_token
+
+        token =
+          if use_jwt_issuer?
+            create_jwt_token
+          else
+            ensure_oauth_application!
+            create_oauth_access_token
+          end
+
         return ServiceResponse.error(message: "Failed to generate composite oauth token") unless token
 
         audit_token_creation(token)
@@ -29,6 +46,25 @@ module Ai
       end
 
       private
+
+      # Memoized: @scopes (set in #initialize) and #execute must agree on one answer.
+      def use_jwt_issuer?
+        ::Gitlab::Auth::StatelessAccessTokenGate.issuance_enabled?(@current_user)
+      end
+      strong_memoize_attr :use_jwt_issuer?
+
+      # sub = service account (composite identity primary); the human user is
+      # carried in gitlab.identities rather than a `user:<id>` Doorkeeper scope.
+      def create_jwt_token
+        ::Authn::Tokens::StatelessAccessToken.issue(
+          user: @service_account,
+          organization: @organization,
+          ttl: @expires_in.to_i,
+          scopes: @scopes,
+          identities: [{ kind: ::Authn::Tokens::StatelessAccessToken::IDENTITY_KIND_USER, local_id: @current_user.id }],
+          routing: { o: @organization.id, u: @current_user.id }
+        )
+      end
 
       def audit_token_creation(token)
         audit_context = {
@@ -40,9 +76,13 @@ module Ai
           message: 'Created composite OAuth token for Duo workflow',
           additional_details: {
             scopes: token.scopes.to_a,
-            expires_in: TOKEN_EXPIRES_IN.to_i
-          }
+            expires_in: @expires_in.to_i,
+            token_type: use_jwt_issuer? ? 'stateless_jwt' : 'oauth',
+            workflow_id: @audit_workflow_id
+          }.compact
         }
+        # A JWT has no database row, so its jti here is the only link from a request back to its issuance.
+        audit_context[:additional_details][:jti] = token.id if use_jwt_issuer?
 
         ::Gitlab::Audit::Auditor.audit(audit_context)
       end
@@ -52,7 +92,7 @@ module Ai
 
         OauthAccessToken.create!(
           application_id: ai_settings.duo_workflow_oauth_application_id,
-          expires_in: TOKEN_EXPIRES_IN,
+          expires_in: @expires_in,
           resource_owner_id: @service_account.id,
           organization: @organization,
           scopes: @scopes
@@ -90,7 +130,7 @@ module Ai
           ai_settings.update!(duo_workflow_oauth_application_id: oauth_app.id)
         end
       rescue ActiveRecord::RecordInvalid => e
-        Gitlab::AppLogger.error("Failed to create OAuth application: #{e.message}")
+        Gitlab::AppLogger.error(message: "Failed to create OAuth application", error_message: e.message)
       end
 
       def oauth_callback_url
@@ -103,6 +143,10 @@ module Ai
 
       def dynamic_user_scope
         ["user:#{@current_user.id}"]
+      end
+
+      def workflow_scope
+        ::Ai::DuoWorkflows::WorkflowTokenScope.for(@workflow_id)
       end
 
       def ai_settings

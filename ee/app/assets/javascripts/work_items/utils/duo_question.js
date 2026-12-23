@@ -37,22 +37,66 @@
  * dropped and reported in `diagnostics` while the rest still render.
  */
 
-export const QUESTION_TYPE_OPEN = 'open';
-export const QUESTION_TYPE_CLOSED = 'closed';
-
-export const PARSE_STATUS_NONE = 'none';
-export const PARSE_STATUS_OK = 'ok';
-export const PARSE_STATUS_INVALID = 'invalid';
+import {
+  ANSWER_ID_CUSTOM,
+  PARSE_STATUS_INVALID,
+  PARSE_STATUS_NONE,
+  PARSE_STATUS_OK,
+  QUESTION_TYPE_CLOSED,
+  QUESTION_TYPE_OPEN,
+} from '../constants';
 
 // Anchored to a line start, with the up-to-3-space indent CommonMark allows, so
 // prose that merely mentions the fence inline is not mistaken for a payload.
+// Mirrored by FENCE_REGEX in ee/lib/gitlab/work_items/duo_question.rb, which
+// rewrites the same payload for email. Keep the two in sync.
 const FENCE_RE = /^ {0,3}```json:duo-question[^\n]*\n([\s\S]*?)^ {0,3}```/m;
 
+// Mirrored by MARKER_REGEX in ee/lib/gitlab/work_items/duo_question.rb.
 const MARKER_RE = /<!--\s*duo:options\s*([\s\S]*?)-->/;
 const MARKER_ARRAY_RE = /(\[[\s\S]*?\])/;
 const MARKER_RECOMMENDED_RE = /duo:recommended\s*(\d+)/;
 
+// The marker's shape, defined once and used two ways below, so a change to the format
+// cannot leave reading and stripping disagreeing about what a marker looks like.
+const ANSWER_MARKER = String.raw`<!--\s*duo-answer:\s*([^\s>]+)\s*-->`;
+
+// Reading an id needs the line anchor, like the fence above, so a reply quoting an
+// earlier answer does not read as a fresh one: a blockquote line starts with `>`.
+const ANSWER_MARKER_RE = new RegExp(String.raw`^ {0,3}${ANSWER_MARKER}`, 'm');
+
+// Stripping needs neither the anchor nor a single match: removing only the anchored one
+// would promote the next marker to the line start, where it would read back instead.
+const ANSWER_MARKER_ANYWHERE_RE = new RegExp(ANSWER_MARKER, 'g');
+
+// A label is written into the reply as markdown. A single line cannot introduce
+// headings, lists or fences into a comment posted under someone else's name.
+const MAX_LABEL_LENGTH = 200;
+const MAX_DESCRIPTION_LENGTH = 500;
+
+// A closed question offers a handful of choices. Far more than this is a degenerate
+// payload, not a question, and would render as a wall of buttons. Mirrored by
+// MAX_OPTIONS in ee/lib/gitlab/work_items/duo_question.rb, so email drops the
+// same payloads this does. Keep the two in sync.
+const MAX_OPTIONS = 5;
+
 const isNonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0;
+
+// The marker form carries labels only, so an id has to be derived from one. It has to
+// survive a round trip through the answer marker, which stops at the first space: a
+// label like "Entra ID" used verbatim never read back at all.
+const toOptionId = (label) => {
+  const id = String(label)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+
+  // A label of "Rejected" would otherwise derive the reserved id and see the option
+  // dropped, losing a choice the reader was meant to have.
+  // eslint-disable-next-line @gitlab/require-i18n-strings -- an id fragment, never rendered
+  return id === ANSWER_ID_CUSTOM ? `${id}-option` : id;
+};
 
 const isPlainObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -80,6 +124,12 @@ const DIAGNOSTIC = {
   NO_USABLE_OPTIONS: 'closed question has no usable options',
   PAYLOAD_NOT_AN_OBJECT: 'not a JSON object',
   OPTIONS_NOT_AN_ARRAY: 'not a JSON array',
+  MULTILINE_LABEL: 'must be a single line',
+  TOO_LONG: 'exceeds the maximum length',
+  TOO_MANY_OPTIONS: 'more options than can be rendered',
+  RESERVED_ID: 'uses the id reserved for a typed answer',
+  COMMA_IN_ID: 'contains a comma',
+  DUPLICATE_ID: 'duplicates an earlier option id',
 };
 /* eslint-enable @gitlab/require-i18n-strings */
 
@@ -96,10 +146,24 @@ const validateOption = (raw, index) => {
   if (!isNonEmptyString(raw.label)) issues.push(issue(at('label'), DIAGNOSTIC.REQUIRED));
   if (issues.length) return fail(issues);
 
+  // Picking an option that claims the reserved id would post the same marker a typed
+  // answer does, leaving the two indistinguishable. Such an option is unusable, so it
+  // is dropped like any other invalid one.
+  if (raw.id === ANSWER_ID_CUSTOM) return fail([issue(at('id'), DIAGNOSTIC.RESERVED_ID)]);
+
+  // A multi-select answer joins its ids with commas, so an id holding one would read
+  // back as several.
+  if (raw.id.includes(',')) return fail([issue(at('id'), DIAGNOSTIC.COMMA_IN_ID)]);
+
+  if (/[\r\n]/.test(raw.label)) return fail([issue(at('label'), DIAGNOSTIC.MULTILINE_LABEL)]);
+  if (raw.label.length > MAX_LABEL_LENGTH) return fail([issue(at('label'), DIAGNOSTIC.TOO_LONG)]);
+
+  const description = isNonEmptyString(raw.description) ? raw.description : '';
+
   return ok({
     id: raw.id,
     label: raw.label,
-    description: isNonEmptyString(raw.description) ? raw.description : '',
+    description: description.slice(0, MAX_DESCRIPTION_LENGTH),
     recommended: raw.recommended === true,
   });
 };
@@ -117,10 +181,21 @@ const validateQuestion = (raw) => {
   // Only a closed question renders options, so an open one skips validating
   // them: reporting problems with options nobody will see is just noise.
   if (wantsClosed) {
+    if (raw.options.length > MAX_OPTIONS) {
+      return fail([issue('options', DIAGNOSTIC.TOO_MANY_OPTIONS)]);
+    }
+
+    const optionIds = new Set();
+
     raw.options.forEach((option, index) => {
       const result = validateOption(option, index);
       if (result.success) {
-        options.push(result.data);
+        if (optionIds.has(result.data.id)) {
+          issues.push(issue(`options[${index}].id`, DIAGNOSTIC.DUPLICATE_ID));
+        } else {
+          optionIds.add(result.data.id);
+          options.push(result.data);
+        }
       } else {
         issues.push(...result.issues);
       }
@@ -180,7 +255,7 @@ const markerToRaw = (text) => {
     question: '',
     multiple: /duo:multiple\b/.test(content),
     options: labels.map((label, index) => ({
-      id: label,
+      id: toOptionId(label),
       label,
       description: '',
       recommended: index === recommendedIndex,
@@ -205,3 +280,57 @@ export const parseDuoQuestion = (body = '') => {
     ? { status: PARSE_STATUS_OK, question: result.data, diagnostics: result.issues }
     : { status: PARSE_STATUS_INVALID, diagnostics: result.issues };
 };
+
+/**
+ * The reply carries the chosen option's label, because its readers are the next
+ * model run and a human scrolling the thread. The id rides along in an HTML
+ * comment so a reload can recover the choice without parsing prose.
+ *
+ * @param {{id: string, label: string}} option The option that was chosen.
+ * @returns {string} Body for the reply that answers the question.
+ */
+export const buildDuoAnswer = ({ id, label }) => `${label}\n\n<!-- duo-answer: ${id} -->`;
+
+/**
+ * @param {string} body Raw markdown body of a reply.
+ * @returns {?string} Id of the option it answered with, or null.
+ */
+export const parseDuoAnswer = (body = '') => String(body).match(ANSWER_MARKER_RE)?.[1] ?? null;
+
+/**
+ * A question that accepts several answers names each one as a bullet, so the next model
+ * run reads them as a set rather than one run-on sentence, and records every id in a
+ * single marker so a reload can tell which were picked.
+ *
+ * @param {Array<{id: string, label: string}>} selections The chosen options, in order.
+ * @returns {string} Body for the reply that answers the question.
+ */
+export const buildDuoAnswers = (selections) => {
+  const bullets = selections.map(({ label }) => `- ${label}`).join('\n');
+  const ids = selections.map(({ id }) => id).join(',');
+
+  return `${bullets}\n\n<!-- duo-answer: ${ids} -->`;
+};
+
+/**
+ * The prose half of an answer reply, with every answer marker stripped so an id is
+ * never rendered, and never read back in place of the one `buildDuoAnswer` appends.
+ *
+ * @param {string} body Raw markdown body of a reply.
+ * @returns {string} The reply without its answer markers.
+ */
+export const stripDuoAnswerMarker = (body = '') =>
+  String(body).replace(ANSWER_MARKER_ANYWHERE_RE, '').trim();
+
+/**
+ * The answers a reply carries, read back as the labels it names rather than by mapping
+ * ids to options: an answer written in the reader's own words exists only in the body.
+ *
+ * @param {string} body Raw markdown body of a reply.
+ * @returns {Array<string>} One entry per answer, in the order they were given.
+ */
+export const parseDuoAnswerLabels = (body = '') =>
+  stripDuoAnswerMarker(body)
+    .split('\n')
+    .map((line) => line.replace(/^\s*-\s+/, '').trim())
+    .filter(Boolean);

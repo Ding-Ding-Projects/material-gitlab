@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: サブグループ
 ---
 
@@ -52,7 +52,7 @@ accDescr: How parent groups, subgroups, and projects nest.
 
 ## グループのサブグループを表示する {#view-subgroups-of-a-group}
 
-前提要件:
+前提条件:
 
 - プライベートネストされたサブグループを表示するには、プライベートサブグループの直接または継承されたメンバーである必要があります。
 
@@ -70,7 +70,7 @@ accDescr: How parent groups, subgroups, and projects nest.
 
 ## サブグループを作成する {#create-a-subgroup}
 
-前提要件:
+前提条件:
 
 - 次のいずれかが必要です:
   - グループのメンテナー以上のロール。
@@ -91,7 +91,7 @@ accDescr: How parent groups, subgroups, and projects nest.
 
 ### サブグループを作成できるユーザーを変更する {#change-who-can-create-subgroups}
 
-前提要件:
+前提条件:
 
 - グループの設定に応じて、グループのメンテナー以上のロールが必要です。
 

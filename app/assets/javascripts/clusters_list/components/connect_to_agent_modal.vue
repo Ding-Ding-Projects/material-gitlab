@@ -1,7 +1,7 @@
 <script>
 import { GlLink, GlModal, GlSprintf, GlButton } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { isGid, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 import CodeBlockHighlighted from '~/vue_shared/components/code_block_highlighted.vue';
@@ -9,17 +9,6 @@ import { CONNECT_MODAL_ID } from '../constants';
 
 export default {
   name: 'ConnectToAgentModal',
-  i18n: {
-    title: s__('ClusterAgents|Connect to a cluster'),
-    notConfiguredText: s__(
-      'ClusterAgents|You can connect to your cluster from the command line. To use this feature, configure %{monotypeStart}user_access%{monotypeEnd} in the agent configuration project.',
-    ),
-    configuredText: s__(
-      'ClusterAgents|You can connect to your cluster from the command line. Configure %{linkStart}kubectl%{linkEnd} command-line access by running the following command:',
-    ),
-    learnMoreText: s__('ClusterAgents|Learn more about user access'),
-    buttonClose: __('Close'),
-  },
   learnMoreDocsLink: helpPagePath('user/clusters/agent/user_access'),
   kubectlLink: 'https://kubernetes.io/docs/reference/kubectl/',
   modalId: CONNECT_MODAL_ID,
@@ -55,8 +44,12 @@ export default {
   computed: {
     descriptionText() {
       return this.isConfigured
-        ? this.$options.i18n.configuredText
-        : this.$options.i18n.notConfiguredText;
+        ? s__(
+            'ClusterAgents|You can connect to your cluster from the command line. Configure %{linkStart}kubectl%{linkEnd} command-line access by running the following command:',
+          )
+        : s__(
+            'ClusterAgents|You can connect to your cluster from the command line. To use this feature, configure %{monotypeStart}user_access%{monotypeEnd} in the agent configuration project.',
+          );
     },
     agentIdNumber() {
       return isGid(this.agentId) ? getIdFromGraphQLId(this.agentId) : this.agentId;
@@ -105,7 +98,7 @@ export default {
   <gl-modal
     v-model="visible"
     :modal-id="$options.modalId"
-    :title="$options.i18n.title"
+    :title="s__('ClusterAgents|Connect to a cluster')"
     no-focus-on-show
   >
     <p>
@@ -135,12 +128,14 @@ export default {
     </p>
 
     <p>
-      <gl-link :href="$options.learnMoreDocsLink">{{ $options.i18n.learnMoreText }}</gl-link
+      <gl-link :href="$options.learnMoreDocsLink">{{
+        s__('ClusterAgents|Learn more about user access')
+      }}</gl-link
       >.
     </p>
 
     <template #modal-footer>
-      <gl-button @click="hideModal">{{ $options.i18n.buttonClose }} </gl-button>
+      <gl-button @click="hideModal">{{ __('Close') }} </gl-button>
     </template>
   </gl-modal>
 </template>

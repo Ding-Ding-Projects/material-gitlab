@@ -149,30 +149,6 @@ export const mockAllVersions = [
   },
 ];
 
-export const designCollectionResponse = (mockDesigns = [mockDesign]) => ({
-  data: {
-    workItem: {
-      id: 'gid://gitlab/WorkItem/1',
-      workItemType: {
-        id: 'gid://gitlab/WorkItems::Type/1',
-        name: 'Issue',
-        __typename: 'WorkItemType',
-      },
-      widgets: [
-        {
-          __typename: 'WorkItemWidgetDesigns',
-          type: 'DESIGNS',
-          designCollection: {
-            copyState: 'READY',
-            designs: { nodes: mockDesigns },
-            versions: { nodes: mockAllVersions },
-          },
-        },
-      ],
-    },
-  },
-});
-
 export const designCollectionFeaturesResponse = (mockDesigns = [mockDesign]) => ({
   data: {
     workItem: {
@@ -243,30 +219,6 @@ export const designDescriptionFactory = ({
     __typename: 'DiscussionConnection',
   },
   __typename: 'Design',
-});
-
-export const allDesignsArchivedResponse = () => ({
-  data: {
-    workItem: {
-      id: 'gid://gitlab/WorkItem/1',
-      workItemType: {
-        id: 'gid://gitlab/WorkItems::Type/1',
-        name: 'Issue',
-        __typename: 'WorkItemType',
-      },
-      widgets: [
-        {
-          __typename: 'WorkItemWidgetDesigns',
-          type: 'DESIGNS',
-          designCollection: {
-            copyState: 'READY',
-            designs: { nodes: [] },
-            versions: { nodes: mockAllVersions },
-          },
-        },
-      ],
-    },
-  },
 });
 
 export const getDesignResponse = {

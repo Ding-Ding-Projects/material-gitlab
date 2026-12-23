@@ -1,12 +1,13 @@
 import { shallowMount } from '@vue/test-utils';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import ModalUpdate from 'ee/status_checks/components/modal_update.vue';
 import SharedModal from 'ee/status_checks/components/shared_modal.vue';
+import { useStatusChecks } from 'ee/status_checks/store';
 import { TEST_PROTECTED_BRANCHES } from 'ee_jest/vue_shared/components/branches_selector/mock_data';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 const projectId = '1';
 const statusChecksPath = '/api/v4/projects/1/external_approval_rules';
@@ -21,26 +22,19 @@ const statusCheck = {
 
 describe('Modal update', () => {
   let wrapper;
+  let pinia;
   let store;
-  const actions = {
-    putStatusCheck: jest.fn(),
-  };
 
   const createWrapper = () => {
-    store = new Vuex.Store({
-      actions,
-      state: {
-        isLoading: false,
-        settings: { projectId, statusChecksPath },
-        statusChecks: [],
-      },
-    });
+    pinia = createTestingPinia();
+    store = useStatusChecks();
+    store.$patch({ settings: { projectId, statusChecksPath } });
 
     wrapper = shallowMount(ModalUpdate, {
       propsData: {
         statusCheck,
       },
-      store,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -58,6 +52,12 @@ describe('Modal update', () => {
         title,
         statusCheck,
       });
+    });
+
+    it('passes the putStatusCheck action', () => {
+      findModal().props('action')(statusCheck);
+
+      expect(store.putStatusCheck).toHaveBeenCalledWith(statusCheck);
     });
   });
 });

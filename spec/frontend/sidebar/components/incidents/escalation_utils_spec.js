@@ -3,16 +3,28 @@ import { getStatusLabel } from '~/sidebar/utils';
 
 describe('EscalationUtils', () => {
   describe('getStatusLabel', () => {
-    it('returns a label when provided with a valid status', () => {
-      const label = getStatusLabel(STATUS_ACKNOWLEDGED);
+    describe('when provided with a valid status', () => {
+      let label;
 
-      expect(label).toEqual('Acknowledged');
+      beforeEach(() => {
+        label = getStatusLabel(STATUS_ACKNOWLEDGED);
+      });
+
+      it('returns a label', () => {
+        expect(label).toEqual('Acknowledged');
+      });
     });
 
-    it("returns 'None' when status is null", () => {
-      const label = getStatusLabel(null);
+    describe('when status is null', () => {
+      let label;
 
-      expect(label).toEqual('None');
+      beforeEach(() => {
+        label = getStatusLabel(null);
+      });
+
+      it("returns 'None'", () => {
+        expect(label).toEqual('None');
+      });
     });
   });
 });

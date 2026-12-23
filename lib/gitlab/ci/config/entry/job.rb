@@ -58,7 +58,9 @@ module Gitlab
               else
                 missing_needs = dependencies - needs_value[:job].pluck(:name) # rubocop:disable CodeReuse/ActiveRecord -- Array#pluck
 
-                errors.add(:dependencies, "the #{missing_needs.join(', ')} should be part of needs") if missing_needs.any?
+                if missing_needs.any?
+                  errors.add(:dependencies, "the #{missing_needs.join(', ')} should be part of needs")
+                end
               end
             end
 
@@ -179,6 +181,10 @@ module Gitlab
             true
           end
 
+          def self.allowed_keys
+            ALLOWED_KEYS
+          end
+
           def delayed?
             self.when == 'delayed'
           end
@@ -192,7 +198,7 @@ module Gitlab
               cache: cache_value,
               tags: tags_value,
               when: self.when,
-              start_in: self.start_in,
+              start_in: start_in,
               dependencies: dependencies,
               coverage: coverage_defined? ? coverage_value : nil,
               retry: retry_defined? ? retry_value : nil,
@@ -209,16 +215,21 @@ module Gitlab
               id_tokens: id_tokens_value,
               publish: publish,
               pages: pages,
-              manual_confirmation: self.manual_confirmation,
+              manual_confirmation: manual_confirmation,
               run: run,
               inputs: inputs_value
             ).compact
           end
 
           def parsed_timeout
-            return unless has_timeout?
+            return ChronicDuration.parse(timeout.to_s) if has_timeout?
 
-            ChronicDuration.parse(timeout.to_s)
+            # `timeout` only reads the job's own config, so a timeout inherited from `default:` needs the entry.
+            unless timeout_defined? && ::Gitlab::Ci::Config::FeatureFlags.enabled?(:ci_default_timeout_inheritance)
+              return
+            end
+
+            ChronicDuration.parse(timeout_value.to_s)
           end
 
           def ignored?
@@ -242,16 +253,10 @@ module Gitlab
             artifacts.merge(paths: artifacts[:paths] + [pages_publish_path])
           end
 
-          def self.allowed_keys
-            ALLOWED_KEYS
-          end
-
           private
 
           def allow_failure_criteria
-            if allow_failure_defined? && allow_failure_value.is_a?(Hash)
-              allow_failure_value
-            end
+            allow_failure_value if allow_failure_defined? && allow_failure_value.is_a?(Hash)
           end
 
           def static_allow_failure

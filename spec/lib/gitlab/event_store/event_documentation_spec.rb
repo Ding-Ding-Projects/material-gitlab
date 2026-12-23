@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require_relative '../../../../tooling/docs/event_nodoc'
+require_relative '../../../../tooling/docs/event_doc_paths'
 
 RSpec.describe 'Event store documentation', feature_category: :tooling do
   let(:ce_events_dir) { Rails.root.join('app/events') }
@@ -12,25 +13,24 @@ RSpec.describe 'Event store documentation', feature_category: :tooling do
     end
   end
 
-  let(:docs_dir) { Rails.root.join('data/events') }
   let(:feature_categories) { YAML.safe_load_file(Rails.root.join('config/feature_categories.yml')) }
 
   let(:all_event_files) do
-    files = Dir[ce_events_dir.join('**/*.rb')] + Dir[ee_events_dir.join('**/*.rb')]
+    files = Dir[ce_events_dir.join('**/*.rb')] + Dir[ee_events_dir.join('**/*.rb')] +
+      Dir[Rails.root.join('domains/*/{,ee/}app/events/**/*.rb')]
     files.reject { |f| Docs::EventNodoc.excluded?(f, Rails.root) }
   end
 
   let(:all_doc_files) do
-    Dir[docs_dir.join('**/*.yml')].reject { |f| f.include?('/templates/') }.sort
+    Docs::EventDocPaths.doc_files(Rails.root).reject { |f| f.include?('/templates/') }
   end
 
   def doc_path_for(event_file)
-    relative = event_file.sub(%r{^.+/app/events/}, '')
-    docs_dir.join(relative.sub(/\.rb$/, '.yml')).to_s
+    Docs::EventDocPaths.doc_path_for(event_file)
   end
 
   def event_in_ee?(event_file)
-    event_file.start_with?(ee_events_dir.to_s)
+    event_file.include?('/ee/app/events/')
   end
 
   describe 'coverage' do

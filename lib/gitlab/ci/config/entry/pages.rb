@@ -9,10 +9,10 @@ module Gitlab
         # Entry that represents the pages attributes
         #
         class Pages < ::Gitlab::Config::Entry::Node
-          ALLOWED_KEYS = %i[path_prefix expire_in publish].freeze
-
           include ::Gitlab::Config::Entry::Attributable
           include ::Gitlab::Config::Entry::Validatable
+
+          ALLOWED_KEYS = %i[path_prefix expire_in publish].freeze
 
           attributes ALLOWED_KEYS
 

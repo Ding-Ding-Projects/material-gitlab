@@ -15,7 +15,6 @@ import {
   workItemByIidResponseFactory,
   workItemDevelopmentFragmentResponse,
   workItemDevelopmentMRNodes,
-  workItemDevelopmentResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 import WorkItemDevelopment from '~/work_items/components/work_item_development/work_item_development.vue';
@@ -33,13 +32,20 @@ describe('WorkItemDevelopment CE', () => {
 
   const workItemSuccessQueryHandler = jest.fn().mockResolvedValue(workItemResponse);
 
-  const createWorkItemDevelopmentResponse = (config) =>
-    workItemDevelopmentResponse({
-      widgets: [
-        ...workItemResponse.data.namespace.workItem.widgets,
-        workItemDevelopmentFragmentResponse(config),
-      ],
-    });
+  const createWorkItemDevelopmentResponse = (config) => ({
+    data: {
+      workItem: {
+        __typename: 'WorkItem',
+        id: 'gid://gitlab/WorkItem/1',
+        iid: '1',
+        namespace: { __typename: 'Project', id: '1' },
+        features: {
+          __typename: 'WorkItemFeatures',
+          development: workItemDevelopmentFragmentResponse(config),
+        },
+      },
+    },
+  });
 
   const devWidgetWithOneMR = createWorkItemDevelopmentResponse({
     mrNodes: [workItemDevelopmentMRNodes[0]],
@@ -85,7 +91,7 @@ describe('WorkItemDevelopment CE', () => {
     workItemDevelopmentUpdatedSubscriptionHandler:
       subscriptionHandler = workItemDevelopmentUpdatedSubscriptionHandler,
     namespaceMergeRequestsEnabledHandler = defaultNamespaceMergeRequestsEnabledHandler,
-    provide = {},
+    canCreateBranch = true,
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemDevelopment, {
       apolloProvider: createMockApollo([
@@ -97,11 +103,12 @@ describe('WorkItemDevelopment CE', () => {
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
       },
-      provide,
       propsData: {
         workItemId: 'gid://gitlab/WorkItem/1',
         workItemIid: '1',
         workItemFullPath: 'full-path',
+        canCreateBranch,
+        suggestedBranchName: '1-suggested-branch',
       },
       stubs: {
         WorkItemCreateBranchMergeRequestModal: true,
@@ -127,24 +134,47 @@ describe('WorkItemDevelopment CE', () => {
       expect(findCrudComponent().props('title')).toBe('Development');
     });
 
-    it('should render the add button when `canUpdate` is true', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when `canUpdate` is true', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findAddButton().exists()).toBe(true);
+      it('should render the add button', () => {
+        expect(findAddButton().exists()).toBe(true);
+      });
     });
 
-    it('does not render the modal when the queries are still loading', () => {
-      createComponent();
+    describe('when the user cannot create a branch', () => {
+      beforeEach(async () => {
+        createComponent({ canCreateBranch: false });
+        await waitForPromises();
+      });
 
-      expect(findWorkItemCreateMergeRequestModal().exists()).toBe(false);
+      it('does not render the add button', () => {
+        expect(findAddButton().exists()).toBe(false);
+      });
     });
 
-    it('renders the modal when the queries are have loaded', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when the queries are still loading', () => {
+      it('does not render the modal', () => {
+        createComponent();
 
-      expect(findWorkItemCreateMergeRequestModal().exists()).toBe(true);
+        expect(findWorkItemCreateMergeRequestModal().exists()).toBe(false);
+      });
+    });
+
+    describe('when the queries have loaded', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('renders the modal', () => {
+        expect(findWorkItemCreateMergeRequestModal().props('suggestedBranchName')).toBe(
+          '1-suggested-branch',
+        );
+      });
     });
   });
 
@@ -160,45 +190,58 @@ describe('WorkItemDevelopment CE', () => {
       });
     });
 
-    it('when auto close flag is disabled, should not show the "i" indicator', async () => {
-      createComponent({
-        workItemDevelopmentQueryHandler: devWidgetSuccessHandlerWithAutoCloseDisabled,
-      });
-      await waitForPromises();
-
-      expect(findMoreInformation().exists()).toBe(false);
-    });
-
-    it('when auto close flag is enabled, should show the "i" indicator', async () => {
-      createComponent({
-        workItemDevelopmentQueryHandler: devWidgetSuccessQueryHandlerWithOneMR,
-      });
-      await waitForPromises();
-
-      expect(findMoreInformation().exists()).toBe(true);
-    });
-
-    it.each`
-      developmentWidgetQueryHandler             | message                                                            | workItemState   | linkedMRsNumber
-      ${devWidgetSuccessQueryHandlerWithOneMR}  | ${'This Task will be closed when the following is merged.'}        | ${STATE_OPEN}   | ${1}
-      ${devWidgetSuccessQueryHandlerWithMRList} | ${'This Task will be closed when any of the following is merged.'} | ${STATE_OPEN}   | ${workItemDevelopmentMRNodes.length}
-      ${devWidgetSuccessQueryHandlerWithMRList} | ${'The Task was closed automatically when a branch was merged.'}   | ${STATE_CLOSED} | ${workItemDevelopmentMRNodes.length}
-    `(
-      'when the workItemState is `$workItemState` and number of linked MRs is `$linkedMRsNumber` shows message `$message`',
-      async ({ developmentWidgetQueryHandler, message, workItemState }) => {
-        const workItemQueryResponse = workItemByIidResponseFactory({
-          canUpdate: true,
-          state: workItemState,
-        });
+    describe('when auto close flag is disabled', () => {
+      beforeEach(async () => {
         createComponent({
-          workItemQueryHandler: jest.fn().mockResolvedValue(workItemQueryResponse),
-          workItemDevelopmentQueryHandler: developmentWidgetQueryHandler,
+          workItemDevelopmentQueryHandler: devWidgetSuccessHandlerWithAutoCloseDisabled,
         });
         await waitForPromises();
-        const tooltip = getBinding(findMoreInformation().element, 'gl-tooltip');
+      });
 
-        expect(findMoreInformation().attributes('aria-label')).toBe(message);
-        expect(tooltip).toBeDefined();
+      it('should not show the "i" indicator', () => {
+        expect(findMoreInformation().exists()).toBe(false);
+      });
+    });
+
+    describe('when auto close flag is enabled', () => {
+      beforeEach(async () => {
+        createComponent({
+          workItemDevelopmentQueryHandler: devWidgetSuccessQueryHandlerWithOneMR,
+        });
+        await waitForPromises();
+      });
+
+      it('should show the "i" indicator', () => {
+        expect(findMoreInformation().exists()).toBe(true);
+      });
+    });
+
+    describe.each`
+      developmentWidgetQueryHandler             | message                                                            | workItemState   | linkedMRsNumber
+      ${devWidgetSuccessQueryHandlerWithOneMR}  | ${'This task will be closed when the following is merged.'}        | ${STATE_OPEN}   | ${1}
+      ${devWidgetSuccessQueryHandlerWithMRList} | ${'This task will be closed when any of the following is merged.'} | ${STATE_OPEN}   | ${workItemDevelopmentMRNodes.length}
+      ${devWidgetSuccessQueryHandlerWithMRList} | ${'The task was closed automatically when a branch was merged.'}   | ${STATE_CLOSED} | ${workItemDevelopmentMRNodes.length}
+    `(
+      'when the workItemState is `$workItemState` and number of linked MRs is `$linkedMRsNumber`',
+      ({ developmentWidgetQueryHandler, message, workItemState }) => {
+        beforeEach(async () => {
+          const workItemQueryResponse = workItemByIidResponseFactory({
+            canUpdate: true,
+            state: workItemState,
+          });
+          createComponent({
+            workItemQueryHandler: jest.fn().mockResolvedValue(workItemQueryResponse),
+            workItemDevelopmentQueryHandler: developmentWidgetQueryHandler,
+          });
+          await waitForPromises();
+        });
+
+        it('shows the message', () => {
+          const tooltip = getBinding(findMoreInformation().element, 'gl-tooltip');
+
+          expect(findMoreInformation().attributes('aria-label')).toBe(message);
+          expect(tooltip).toBeDefined();
+        });
       },
     );
   });
@@ -279,75 +322,29 @@ describe('WorkItemDevelopment CE', () => {
     });
   });
 
-  describe('workItemFeaturesField feature flag', () => {
-    describe('when the feature flag is disabled', () => {
-      let queryHandler;
-      let subscriptionHandler;
+  describe('query variables', () => {
+    let queryHandler;
+    let subscriptionHandler;
 
-      beforeEach(async () => {
-        queryHandler = jest.fn().mockResolvedValue(devWidgetWithOneMR);
-        subscriptionHandler = jest.fn().mockResolvedValue({ data: { workItemUpdated: null } });
-        createComponent({
-          workItemDevelopmentQueryHandler: queryHandler,
-          workItemDevelopmentUpdatedSubscriptionHandler: subscriptionHandler,
-        });
-        await waitForPromises();
+    beforeEach(async () => {
+      queryHandler = jest.fn().mockResolvedValue(devWidgetWithOneMR);
+      subscriptionHandler = jest.fn().mockResolvedValue({ data: { workItemUpdated: null } });
+      createComponent({
+        workItemDevelopmentQueryHandler: queryHandler,
+        workItemDevelopmentUpdatedSubscriptionHandler: subscriptionHandler,
       });
+      await waitForPromises();
+    });
 
-      it('passes useWorkItemFeatures as false to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: 'gid://gitlab/WorkItem/1',
-          useWorkItemFeatures: false,
-        });
-      });
-
-      it('passes useWorkItemFeatures as false to the subscription', () => {
-        expect(subscriptionHandler).toHaveBeenCalledWith({
-          id: 'gid://gitlab/WorkItem/1',
-          useWorkItemFeatures: false,
-        });
+    it('passes the work item id to the query', () => {
+      expect(queryHandler).toHaveBeenCalledWith({
+        id: 'gid://gitlab/WorkItem/1',
       });
     });
 
-    describe('when the feature flag is enabled', () => {
-      let queryHandler;
-
-      beforeEach(async () => {
-        queryHandler = jest.fn().mockResolvedValue({
-          data: {
-            workItem: {
-              __typename: 'WorkItem',
-              id: 'gid://gitlab/WorkItem/1',
-              iid: '1',
-              namespace: { __typename: 'Project', id: '1' },
-              features: {
-                development: workItemDevelopmentFragmentResponse({
-                  mrNodes: [workItemDevelopmentMRNodes[0]],
-                  willAutoCloseByMergeRequest: true,
-                  featureFlagNodes: null,
-                  branchNodes: [],
-                  relatedMergeRequests: [],
-                }),
-              },
-            },
-          },
-        });
-        createComponent({
-          workItemDevelopmentQueryHandler: queryHandler,
-          provide: { glFeatures: { workItemFeaturesField: true } },
-        });
-        await waitForPromises();
-      });
-
-      it('passes useWorkItemFeatures as true to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: 'gid://gitlab/WorkItem/1',
-          useWorkItemFeatures: true,
-        });
-      });
-
-      it('renders the relationship list with features.development data', () => {
-        expect(findRelationshipList().exists()).toBe(true);
+    it('passes the work item id to the subscription', () => {
+      expect(subscriptionHandler).toHaveBeenCalledWith({
+        id: 'gid://gitlab/WorkItem/1',
       });
     });
   });

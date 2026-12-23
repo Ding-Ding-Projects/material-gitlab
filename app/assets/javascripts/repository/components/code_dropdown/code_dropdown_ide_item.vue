@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlButtonGroup, GlDisclosureDropdownItem } from '@gitlab/ui';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { InternalEvents } from '~/tracking';
 
 export default {
@@ -20,16 +20,18 @@ export default {
   emits: ['close-dropdown'],
   computed: {
     shortcutsDisabled() {
-      return shouldDisableShortcuts();
+      return keyboardShortcutsDisabled();
     },
   },
   methods: {
     closeDropdown() {
       this.$emit('close-dropdown');
     },
-    trackAndClose({ action, label } = {}) {
+    trackAndClose({ action, label, additionalProperties } = {}) {
       if (action) {
-        this.trackEvent(action, label && { label });
+        const payload = { ...(additionalProperties || {}) };
+        if (label) payload.label = label;
+        this.trackEvent(action, Object.keys(payload).length ? payload : undefined);
       }
       this.closeDropdown();
     },
@@ -38,13 +40,13 @@ export default {
 </script>
 
 <template>
-  <gl-disclosure-dropdown-item
+  <li
     v-if="ideItem.items"
     :data-testid="ideItem.testId"
-    class="gl-mb-3 gl-flex gl-w-full gl-items-center gl-justify-between gl-px-4 gl-py-2"
+    class="gl-mb-3 gl-mt-1 gl-flex gl-w-full gl-items-center gl-justify-between gl-px-4 gl-py-2 first:gl-mt-0 last:gl-mb-0"
   >
     <span class="gl-min-w-0">{{ ideItem.text }}</span>
-    <gl-button-group>
+    <gl-button-group :aria-label="ideItem.text">
       <gl-button
         v-for="(ideOption, ideOptionIndex) in ideItem.items"
         :key="ideOptionIndex"
@@ -52,12 +54,13 @@ export default {
         is-unsafe-link
         target="_blank"
         size="small"
+        v-bind="ideOption.extraAttrs"
         @click="trackAndClose(ideOption.tracking)"
       >
         {{ ideOption.text }}
       </gl-button>
     </gl-button-group>
-  </gl-disclosure-dropdown-item>
+  </li>
   <gl-disclosure-dropdown-item
     v-else-if="ideItem.href"
     :item="ideItem"

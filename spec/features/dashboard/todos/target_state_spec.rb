@@ -19,7 +19,7 @@ RSpec.describe 'Dashboard > Todo target states', :js, feature_category: :team_pl
     visit dashboard_todos_path
 
     within_testid 'todo-item-list-container' do
-      expect(page).to have_content('Closed')
+      expect(page).to have_text('Closed')
     end
   end
 
@@ -29,7 +29,7 @@ RSpec.describe 'Dashboard > Todo target states', :js, feature_category: :team_pl
     visit dashboard_todos_path
 
     within_testid 'todo-item-list-container' do
-      expect(page).not_to have_content('Open')
+      expect(page).to have_no_text('Open')
     end
   end
 
@@ -39,7 +39,7 @@ RSpec.describe 'Dashboard > Todo target states', :js, feature_category: :team_pl
     visit dashboard_todos_path
 
     within_testid 'todo-item-list-container' do
-      expect(page).to have_content('Merged')
+      expect(page).to have_text('Merged')
     end
   end
 
@@ -49,7 +49,7 @@ RSpec.describe 'Dashboard > Todo target states', :js, feature_category: :team_pl
     visit dashboard_todos_path
 
     within_testid 'todo-item-list-container' do
-      expect(page).to have_content('Closed')
+      expect(page).to have_text('Closed')
     end
   end
 
@@ -59,7 +59,7 @@ RSpec.describe 'Dashboard > Todo target states', :js, feature_category: :team_pl
     visit dashboard_todos_path
 
     within_testid 'todo-item-list-container' do
-      expect(page).not_to have_content('Open')
+      expect(page).to have_no_text('Open')
     end
   end
 

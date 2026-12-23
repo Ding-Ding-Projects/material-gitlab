@@ -1,11 +1,12 @@
 <script>
 import { GlEmptyState, GlLink, GlSprintf } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { sprintf, s__ } from '~/locale';
+import { sprintf } from '~/locale';
 import { NEW_POLICY_BUTTON_TEXT } from '../constants';
 import { EMPTY_LIST_DESCRIPTION, EMPTY_POLICY_PROJECT_DESCRIPTION } from './constants';
 
 export default {
+  name: 'EmptyStateEE',
   link: helpPagePath('user/application_security/policies/_index.md'),
   components: {
     GlEmptyState,
@@ -13,22 +14,17 @@ export default {
     GlSprintf,
   },
   i18n: {
-    emptyFilterTitle: s__('SecurityOrchestration|Sorry, your filter produced no results.'),
-    emptyFilterDescription: s__(
-      'SecurityOrchestration|To widen your search, change filters above or select a different security policy project.',
-    ),
     EMPTY_LIST_DESCRIPTION,
     EMPTY_POLICY_PROJECT_DESCRIPTION,
     newPolicyButtonText: NEW_POLICY_BUTTON_TEXT,
   },
-  inject: [
-    'disableScanPolicyUpdate',
-    'emptyFilterSvgPath',
-    'emptyListSvgPath',
-    'namespaceType',
-    'newPolicyPath',
-  ],
+  inject: ['emptyFilterSvgPath', 'emptyListSvgPath', 'namespaceType', 'newPolicyPath'],
   props: {
+    disableScanPolicyUpdate: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     hasExistingPolicies: {
       type: Boolean,
       required: false,
@@ -64,8 +60,12 @@ export default {
     data-testid="empty-filter-state"
     :svg-path="emptyFilterSvgPath"
     :svg-height="150"
-    :title="$options.i18n.emptyFilterTitle"
-    :description="$options.i18n.emptyFilterDescription"
+    :title="s__('SecurityOrchestration|Sorry, your filter produced no results.')"
+    :description="
+      s__(
+        'SecurityOrchestration|To widen your search, change filters above or select a different security policy project.',
+      )
+    "
   />
   <gl-empty-state
     v-else

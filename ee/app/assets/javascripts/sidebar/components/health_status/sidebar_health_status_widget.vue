@@ -51,14 +51,14 @@ export default {
       type: String,
     },
   },
-  emits: ['statusUpdated'],
+  emits: ['status-updated'],
   data() {
     return {
+      issuable: undefined,
       isUpdating: false,
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     issuable: {
       query() {
         return healthStatusQueries[this.issuableType].query;
@@ -133,7 +133,7 @@ export default {
           if (data.updateIssue.errors.length) {
             throw new Error(data.updateIssue.errors.join('\n'));
           } else {
-            this.$emit('statusUpdated', healthStatus);
+            this.$emit('status-updated', healthStatus);
           }
         })
         .catch((error) => {
@@ -153,7 +153,7 @@ export default {
 <template>
   <sidebar-editable-item
     ref="editable"
-    class="block health-status"
+    class="block gl-detail-layout-sidebar-item health-status"
     :can-edit="canEdit"
     :loading="isLoading"
     :title="$options.HEALTH_STATUS_I18N_HEALTH_STATUS"
@@ -163,7 +163,7 @@ export default {
   >
     <template #collapsed>
       <div
-        v-gl-tooltip.left.viewport.title="healthStatusTooltip"
+        v-gl-tooltip.left="healthStatusTooltip"
         class="sidebar-collapsed-icon"
         @click="expandSidebar"
       >

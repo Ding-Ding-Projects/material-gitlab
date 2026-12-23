@@ -8,26 +8,61 @@ module EE
 
       private
 
-      attr_accessor :blocking_merge_requests_params, :duo_review_user
+      attr_accessor :blocking_merge_requests_params, :duo_review_user, :requested_duo_code_review_level,
+        :automatic_security_reviewer
 
       def assign_duo_as_reviewer_automatically(merge_request)
         project = merge_request.project
         return unless project.auto_duo_code_review_enabled
-        return unless project.auto_duo_code_review_settings_available?
+        return unless ::Gitlab::Duo::CodeReview.automatic_review_available?(project)
 
         author = merge_request.author
         return unless author
 
         service = ::Gitlab::Duo::CodeReview::AutomatedRulesResolver.new(project, current_user)
         return if service.excluded?(merge_request)
+        return unless duo_code_review_pipeline_permitted?(merge_request, author)
 
-        if merge_request.ai_review_merge_request_allowed?(author)
+        if ::Gitlab::Duo::CodeReview.allowed_for_merge_request?(user: author, merge_request: merge_request)
           self.duo_review_user = author
-          duo_bot = ::Users::Internal.in_organization(author.organization_id).duo_code_review_bot
+          duo_bot = ::Users::Internal.in_organization(project.organization_id).duo_code_review_bot
           merge_request.reviewers << duo_bot unless merge_request.reviewer_ids.include?(duo_bot.id)
         else
           merge_request.duo_code_review_attempted = :automatic
         end
+      end
+
+      # Assigns the Security Review Flow to run on behalf of the author, whoever marks the merge
+      # request ready. The flow's service account bills the namespace.
+      def assign_security_review_as_reviewer_automatically(merge_request)
+        automatic = ::Gitlab::Duo::SecurityReview::Automatic
+        return unless automatic.applicable?(merge_request)
+
+        service_account = automatic.trigger_for(merge_request.project)&.service_account
+        return unless service_account
+        return if merge_request.reviewer_ids.include?(service_account.id)
+        return unless automatic.permitted?(merge_request, merge_request.author)
+
+        self.automatic_security_reviewer = service_account
+        merge_request.reviewers << service_account
+      end
+
+      # @note The review runs with the IP of the author's own request, which a server-side turn signs for its
+      #   /execute call: https://gitlab.com/gitlab-org/gitlab/-/work_items/644386
+      def schedule_automatic_security_review(merge_request)
+        worker = ::Ai::FlowTriggers::AutomaticSecurityReviewWorker
+        worker = worker.with_ip_address_state if authors_own_request_ip?(merge_request)
+        worker.perform_async(merge_request.id)
+      end
+
+      # @note The review acts as the author, so the IP of another user who marks the merge request ready, or of
+      #   a flow that acts for the author, must not be checked as the author's.
+      def authors_own_request_ip?(merge_request)
+        return false unless ::Gitlab::IpAddressState.current.present?
+        return false unless current_user && current_user == merge_request.author
+        return false unless ::Gitlab::Auth::Identity.resolve_composite_identity_actor(current_user) == current_user
+
+        ::Feature.enabled?(:duo_workflow_execute_forward_client_ip, current_user)
       end
 
       override :handle_reviewers_change
@@ -35,8 +70,48 @@ module EE
         super
         new_reviewers = merge_request.reviewers - old_reviewers
         set_requested_changes(merge_request, new_reviewers) if new_reviewers.any?
-        request_duo_code_review(merge_request) if new_reviewers.any?(&:duo_code_review_bot?)
-        execute_flow_triggers(merge_request, new_reviewers, :assign_reviewer)
+
+        if new_reviewers.any?(&:duo_code_review_bot?)
+          request_duo_code_review(merge_request, level: requested_duo_code_review_level)
+        end
+
+        flow_trigger_reviewers = new_reviewers
+        # The automatic review runs for the author, so it must not also run as the current user.
+        if automatic_security_reviewer && new_reviewers.include?(automatic_security_reviewer)
+          flow_trigger_reviewers -= [automatic_security_reviewer]
+          # On create, AfterCreateService starts it once the diffs exist.
+          schedule_automatic_security_review(merge_request) unless merge_request.previously_new_record?
+        end
+
+        execute_flow_triggers(merge_request, flow_trigger_reviewers, :assign_reviewer)
+        trigger_merge_request_ai_suggested_reviewers_updated(merge_request)
+        track_ai_suggested_reviewers_assigned(merge_request, new_reviewers)
+      end
+
+      # Assigning a reviewer drops that user from the suggestions, so subscribers
+      # need the recalculated list even though no suggestion record changed.
+      def trigger_merge_request_ai_suggested_reviewers_updated(merge_request)
+        return unless ::Gitlab::Duo::RecommendReviewers.available?(merge_request.project)
+
+        ::GraphqlTriggers.merge_request_ai_suggested_reviewers_updated(merge_request)
+      end
+
+      def track_ai_suggested_reviewers_assigned(merge_request, new_reviewers)
+        return if new_reviewers.empty? || params[:auto_assigned]
+        return unless ::Gitlab::Duo::RecommendReviewers.available?(merge_request.project)
+
+        assigned_count = merge_request.ai_suggested_reviewers.for_users(new_reviewers.map(&:id)).count
+        return if assigned_count == 0
+
+        track_internal_event(
+          'assign_duo_suggested_reviewer',
+          project: merge_request.project,
+          user: current_user,
+          additional_properties: {
+            property: merge_request.id.to_s,
+            value: assigned_count
+          }
+        )
       end
 
       override :execute_external_hooks
@@ -46,7 +121,7 @@ module EE
 
       override :filter_params
       def filter_params(merge_request)
-        unless current_user.can?(:update_approvers, merge_request)
+        unless Ability.allowed?(current_user, :update_approvers, merge_request)
           params.delete(:approvals_before_merge)
           params.delete(:approver_ids)
           params.delete(:approver_group_ids)
@@ -60,7 +135,16 @@ module EE
         self.blocking_merge_requests_params =
           ::MergeRequests::UpdateBlocksService.extract_params!(params)
 
+        extract_duo_code_review_level!(params)
+
         super
+      end
+
+      def extract_duo_code_review_level!(params)
+        level = params.delete(:duo_code_review_level)
+        return unless level && ::Gitlab::Duo::CodeReview.standard_available?(project: project)
+
+        self.requested_duo_code_review_level = level
       end
 
       def filter_approval_params(merge_request, current_user, params)
@@ -75,34 +159,115 @@ module EE
       end
 
       override :request_duo_code_review
-      def request_duo_code_review(merge_request)
+      def request_duo_code_review(merge_request, level: nil)
         # NOTE: Skip if the merge_request has just been created and its diffs are not yet ready since
         #   they are generated asynchronously.
         #   Duo code review will then be triggered in AfterCreateService after diffs are created.
-        return if merge_request.merged? || merge_request.closed?
-        return unless merge_request.merge_request_diff.persisted?
-        return if merge_request.merge_request_diff.empty?
+        return unless merge_request.duo_code_review_startable?
 
         # Use the MR author for automatic flows (set by assign_duo_as_reviewer_automatically
         # or refresh_service). Falls back to current_user for manual reviewer additions.
         user = duo_review_user || current_user
 
         if use_duo_agent_platform?(merge_request, user: user)
-          ::Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService.new(
-            user: user,
-            merge_request: merge_request
-          ).execute
-        elsif merge_request.ai_review_merge_request_allowed?(user)
+          start_duo_code_review(merge_request, user, duo_code_review_parent_workflow, level)
+        elsif ::Gitlab::Duo::CodeReview.allowed_for_merge_request?(user: user, merge_request: merge_request)
           ::Llm::ReviewMergeRequestService.new(user, merge_request).execute
         end
       end
 
+      # Out of band so a merge request created or un-drafted by another Duo flow can be
+      # reviewed at all: a request carries only one composite identity.
+      # See https://gitlab.com/gitlab-org/gitlab/-/work_items/612038.
+      def start_duo_code_review(merge_request, user, parent_workflow, level)
+        if ::Feature.enabled?(:duo_code_review_clean_identity_start, merge_request.project)
+          # The worker links no composite identity, so it cannot resolve a service account
+          # back to the human holding the add-on seat. Resolve here instead.
+          actor = duo_code_review_actor(user)
+          return log_no_billable_actor(merge_request, user) unless actor
+
+          # A parent needs the ai_flow_trigger_chaining flag, so jobs stay two-argument until it is enabled.
+          # Only trailing nils are dropped, so a level without a parent stays in the fourth slot.
+          args = [merge_request.id, actor.id, parent_workflow&.id, level]
+          args.pop while args.last.nil?
+          ::Ai::DuoWorkflows::CodeReview::StartReviewWorker.perform_async(*args)
+        else
+          ::Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService.new(
+            user: user,
+            merge_request: merge_request,
+            parent_workflow: parent_workflow,
+            level: level
+          ).execute
+        end
+      end
+
+      # Only a request from the flow itself carries the workflow id, so reviews started later
+      # from Sidekiq, such as automatic reviews on push, still start without a parent.
+      # Automatic reviews run as the author, who may not own the flow's workflow.
+      def duo_code_review_parent_workflow
+        return if duo_review_user
+        return unless flow_originated_chainable_request?
+
+        ::Ai::FlowTriggers::CallerContext.authorized_parent_workflow_for_request(current_user)
+      end
+
+      # Resolves this user's own linked identity, not the request's. User#authorization_user
+      # reads whichever identity the request carries, which on the automatic path is the
+      # pusher's rather than the author's - billing a human who never requested the review.
+      #
+      # Nil for a composite service account with no identity of its own linked: the gate
+      # above resolved entitlement through another flow's identity, so there is no human to
+      # bill and the worker would find an account that can hold no add-on seat.
+      #
+      # `composite_ai_service_account?` and not `composite_identity_enforced?` alone: a composite request
+      # arrives as the SCOPED USER carrying an in-memory override, and that user is already the
+      # resolved human, so returning it unchanged is the answer rather than a fallback.
+      def duo_code_review_actor(user)
+        return user unless user.composite_ai_service_account?
+
+        identity = ::Gitlab::Auth::Identity.fabricate(user)
+        return unless identity.linked?
+
+        identity.scoped_user
+      end
+
+      def log_no_billable_actor(merge_request, user)
+        ::Gitlab::AppLogger.info(
+          message: 'Duo Code Review flow not started: no billable human for the requesting identity',
+          merge_request_id: merge_request.id,
+          Labkit::Fields::GL_USER_ID => user.id
+        )
+
+        nil
+      end
+
       def use_duo_agent_platform?(merge_request, user: current_user)
-        ::Ai::DuoCodeReview.dap?(user: user, container: merge_request.project)
+        strong_memoize_with(:use_duo_agent_platform, merge_request, user) do
+          ::Gitlab::Duo::CodeReview.dap?(user: user, container: merge_request.project)
+        end
+      end
+
+      def duo_code_review_pipeline_permitted?(merge_request, user)
+        return true unless use_duo_agent_platform?(merge_request, user: user)
+
+        clean_identity_start = ::Feature.enabled?(:duo_code_review_clean_identity_start, merge_request.project)
+        actor = clean_identity_start ? duo_code_review_actor(user) : user
+        return true unless actor
+        return true if Ability.allowed?(actor, :create_duo_workflow_for_ci, merge_request.project)
+
+        ::Gitlab::AppLogger.info(
+          message: 'Automatic Duo Code Review skipped: author cannot create the flow pipeline',
+          merge_request_id: merge_request.id,
+          Labkit::Fields::GL_USER_ID => actor.id
+        )
+
+        false
       end
 
       def reset_approvals?(merge_request, _newrev)
-        delete_approvals?(merge_request) || merge_request.target_project.project_setting.selective_code_owner_removals
+        delete_approvals?(merge_request) ||
+          merge_request.target_project.project_setting.selective_code_owner_removals ||
+          selective_code_owner_removals_from_policy?(merge_request)
       end
 
       def delete_approvals?(merge_request)
@@ -110,13 +275,14 @@ module EE
           merge_request.policy_approval_settings.fetch(:remove_approvals_with_new_commit, false)
       end
 
-      def delete_approvals(merge_request, patch_id_sha: nil, cause: nil)
-        merge_request.log_approval_deletion_on_merged_or_locked_mr(
-          source: 'EE::MergeRequests::BaseService#delete_approvals',
-          current_user: current_user,
-          cause: cause
-        )
+      def selective_code_owner_removals_from_policy?(merge_request)
+        return false unless ::Feature.enabled?(
+          :approval_policy_selective_code_owner_removals, merge_request.target_project)
 
+        merge_request.policy_approval_settings.fetch(:remove_code_owner_approvals_with_new_commit, false)
+      end
+
+      def delete_approvals(merge_request, patch_id_sha: nil, cause: nil)
         approvals = merge_request.approvals
         approvals = filter_approvals(approvals, patch_id_sha) if patch_id_sha.present?
         approver_ids = approvals.map(&:user_id)
@@ -195,6 +361,10 @@ module EE
         matching_policies.each do |policy|
           log_audit_event_for_policy_bypass(merge_request, policy)
         end
+      end
+
+      def recheck_automatic_security_policy_bypass(merge_request)
+        ::Security::ScanResultPolicies::AutomaticMergeRequestBypass.schedule_recheck(merge_request, actor: current_user)
       end
 
       def log_audit_event_for_policy_bypass(merge_request, policy)

@@ -16,22 +16,46 @@ RSpec.describe Security::SecretDetection::PartnerTokens::PostmanClient, feature_
       end
 
       context 'with different response scenarios' do
-        where(:code, :expected_status_check) do
-          '200' | :active?
-          '401' | :inactive?
-          '404' | :unknown?
-          '200' | :active?
+        let(:auth_error_body) do
+          '{"error":{"message":"Invalid API Key. Every request requires a valid API Key to be sent.",' \
+            '"name":"AuthenticationError"}}'
+        end
+
+        where(:code, :body, :expected_status_check) do
+          '200' | '{}'                                  | :active?
+          '401' | ref(:auth_error_body)                 | :inactive?
+          '401' | '{"error":{"name":"BlockedError"}}'   | :unknown?
+          '401' | '{"error":"Unauthorized"}'            | :unknown?
+          '401' | '["AuthenticationError"]'             | :unknown?
+          '401' | '<html>Access denied</html>'          | :unknown?
+          '404' | '{}'                                  | :unknown?
+          '200' | ''                                    | :active?
         end
 
         with_them do
           before do
-            allow(response).to receive_messages(code: code)
+            allow(response).to receive_messages(code: code, body: body)
           end
 
           it 'handles response correctly' do
             result = client.verify_token(valid_api_key)
             expect(result.send(expected_status_check)).to be true
           end
+        end
+      end
+
+      context 'when a 401 body is not the vendor invalid-key verdict' do
+        before do
+          allow(response).to receive_messages(code: '401', body: '{"error":{"name":"BlockedError"}}')
+        end
+
+        it 'never reports inactive and warns for diagnosability' do
+          expect(Gitlab::AppLogger).to receive(:warn).with(hash_including(partner: 'postman'))
+
+          result = client.verify_token(valid_api_key)
+
+          expect(result.inactive?).to be false
+          expect(result.unknown?).to be true
         end
       end
 
@@ -120,48 +144,6 @@ RSpec.describe Security::SecretDetection::PartnerTokens::PostmanClient, feature_
 
         expect(result.metadata[:partner]).to eq('POSTMAN')
         expect(result.metadata[:verified_at]).to match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/)
-      end
-    end
-
-    context 'with invalid token format' do
-      where(:token) do
-        [
-          ['PMAK-invalid'], # Too short
-          ['PMAK-1234567890abcdef-toolong'], # Wrong structure
-          ['invalid-token'],                        # No PMAK prefix
-          [''],                                     # Empty string
-          [nil],                                    # Nil value
-          ['PMAK-UPPERCASE-LETTERS'],             # Uppercase letters (should be lowercase hex)
-          ['PMAK-123456789012345678901234-1234']  # Wrong segment lengths
-        ]
-      end
-
-      with_them do
-        it 'returns unknown status without API call' do
-          expect(Integrations::Clients::HTTP).not_to receive(:get)
-
-          result = client.verify_token(token)
-          expect(result.unknown?).to be true
-        end
-      end
-    end
-
-    context 'with valid Postman token formats' do
-      where(:token) do
-        [
-          ["PMAK-#{SecureRandom.hex(12)}-#{SecureRandom.hex(17)}"],
-          ["PMAK-abcdef1234567890abcdef12-abcdef1234567890abcdef1234567890ab"],
-          ["PMAK-000000000000000000000000-0000000000000000000000000000000000"]
-        ]
-      end
-
-      with_them do
-        it 'accepts valid Postman API key formats' do
-          allow(Integrations::Clients::HTTP).to receive(:get).and_return(response)
-          allow(response).to receive_messages(code: '200', body: '{}')
-
-          expect(client.verify_token(token).active?).to be true
-        end
       end
     end
 

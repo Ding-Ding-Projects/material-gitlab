@@ -6,6 +6,9 @@ RSpec.describe Types::Ai::Governance::MetricsType, feature_category: :compliance
   specify { expect(described_class.graphql_name).to eq('AiGovernanceMetrics') }
 
   it 'has the expected fields' do
-    expect(described_class).to have_graphql_fields(:sessions, :agents)
+    expect(described_class).to have_graphql_fields(
+      :sessions, :agents, :tool_calls, :top_users, :top_projects, :connected_agents, :session_distribution,
+      :violations_count
+    )
   end
 end

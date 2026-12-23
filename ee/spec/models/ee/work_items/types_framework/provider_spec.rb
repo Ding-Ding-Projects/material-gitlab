@@ -37,7 +37,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
   let(:provider) { described_class.new(namespace) }
 
   before do
-    stub_licensed_features(epics: true, requirements: true)
+    stub_licensed_features(epics: true, requirements: true, quality_management: true)
     stub_saas_features(namespace_scoped_work_item_types: true)
   end
 
@@ -646,6 +646,76 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
       end
     end
 
+    describe 'custom types sharing' do
+      let_it_be(:other_project) { create(:project, group: group) }
+      let_it_be(:other_root_project) { create(:project, group: create(:group, organization: organization)) }
+
+      def custom_type_queries(&block)
+        ActiveRecord::QueryRecorder.new(&block).log.count { |q| q.include?('FROM "work_item_custom_types"') }
+      end
+
+      shared_examples 'loads custom types once per scope' do
+        it 'queries custom types once for namespaces sharing the scope' do
+          expect(custom_type_queries { described_class.new(project).all }).to eq(1)
+          expect(custom_type_queries { described_class.new(other_project).all }).to eq(0)
+        end
+
+        it 'reloads custom types after invalidate_cache!' do
+          described_class.new(project).all
+          described_class.new(other_project).invalidate_cache!
+
+          expect(custom_type_queries { described_class.new(project).all }).to eq(1)
+          expect(custom_type_queries { described_class.new(other_project).all }).to eq(0)
+        end
+
+        it 'returns custom types created before invalidate_cache! to namespaces that already built their cache' do
+          described_class.new(project).all
+          new_custom_type = create(:work_item_custom_type, *custom_type_traits)
+
+          described_class.new(other_project).invalidate_cache!
+
+          expect(described_class.new(project).all).to include(new_custom_type)
+        end
+
+        it 'returns custom types created before invalidate_cache! to the other namespaces in the scope' do
+          described_class.new(project).all
+          new_custom_type = create(:work_item_custom_type, *custom_type_traits)
+
+          described_class.new(other_project).invalidate_cache!
+
+          expect(described_class.new(other_project).all).to include(new_custom_type)
+        end
+      end
+
+      context 'when custom types are scoped to the root namespace' do
+        let(:custom_type_traits) { [{ namespace: group }] }
+
+        it_behaves_like 'loads custom types once per scope'
+
+        it 'queries again for a namespace under a different root' do
+          described_class.new(project).all
+
+          expect(custom_type_queries { described_class.new(other_root_project).all }).to eq(1)
+        end
+      end
+
+      context 'when custom types are scoped to the organization' do
+        let(:custom_type_traits) { [:with_organization, { organization: organization }] }
+
+        before do
+          stub_saas_features(namespace_scoped_work_item_types: false)
+        end
+
+        it_behaves_like 'loads custom types once per scope'
+
+        it 'shares custom types with a namespace under a different root in the same organization' do
+          described_class.new(project).all
+
+          expect(custom_type_queries { described_class.new(other_root_project).all }).to eq(0)
+        end
+      end
+    end
+
     context 'with organization as namespace' do
       let(:provider) { described_class.new(organization) }
 
@@ -670,7 +740,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
 
         context 'with requirements disabled' do
           before do
-            stub_licensed_features(requirements: false)
+            stub_licensed_features(requirements: false, quality_management: false)
           end
 
           it_behaves_like 'excludes disabled workflow types from results'
@@ -710,7 +780,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
 
         context 'with requirements disabled' do
           before do
-            stub_licensed_features(requirements: false)
+            stub_licensed_features(requirements: false, quality_management: false)
           end
 
           it_behaves_like 'excludes disabled workflow types from results'
@@ -719,7 +789,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
         context 'with epics enabled' do
           context 'with project epics enabled' do
             before do
-              allow(project).to receive(:project_epics_enabled?).and_return(true)
+              allow(::WorkItems::ProjectEpics).to receive(:enabled_for?).with(project).and_return(true)
             end
 
             it_behaves_like 'includes epic types in results'
@@ -764,7 +834,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
 
         context 'with requirements disabled' do
           before do
-            stub_licensed_features(requirements: false)
+            stub_licensed_features(requirements: false, quality_management: false)
           end
 
           it_behaves_like 'excludes disabled workflow types from results'
@@ -826,6 +896,14 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
 
     it_behaves_like 'filters types by feature availability'
 
+    it 'gates test cases on the quality_management license' do
+      stub_licensed_features(requirements: true, quality_management: false)
+
+      result_base_types = result.map { |t| t.base_type.to_s }
+      expect(result_base_types).to include('requirement')
+      expect(result_base_types).not_to include('test_case')
+    end
+
     it 'includes custom work item types' do
       expect(result).to include(namespace_custom_work_item_type, namespace_converted_custom_work_item_type)
     end
@@ -854,7 +932,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
 
       context 'with requirements disabled' do
         before do
-          stub_licensed_features(requirements: false)
+          stub_licensed_features(requirements: false, quality_management: false)
         end
 
         it_behaves_like 'excludes disabled workflow types from results'
@@ -898,7 +976,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
 
       context 'with requirements disabled' do
         before do
-          stub_licensed_features(requirements: false)
+          stub_licensed_features(requirements: false, quality_management: false)
         end
 
         it_behaves_like 'excludes disabled workflow types from results'
@@ -917,8 +995,8 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
       end
 
       # On project namespaces, the epic type is ALWAYS included in
-      # #available_types. Its `enabled` flag reflects `project_epics_enabled?`
-      # so the UI can display it as disabled rather than missing.
+      # #available_types. Its `enabled` flag reflects
+      # `WorkItems::ProjectEpics.enabled_for?` so the UI can display it as disabled rather than missing.
       describe 'epic type inclusion' do
         let(:epic_in_result) { result.find { |t| t.base_type.to_s == 'epic' } }
 
@@ -1007,6 +1085,27 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
     end
   end
 
+  context 'with a custom type converted from a test case' do
+    let_it_be(:test_case_group) { create(:group, organization: organization) }
+    let_it_be(:converted_test_case_type) do
+      create(:work_item_custom_type, :converted_from_test_case, namespace: test_case_group)
+    end
+
+    let(:provider) { described_class.new(test_case_group) }
+
+    it 'includes the converted type when quality_management is licensed' do
+      expect(provider.filtered_types).to include(converted_test_case_type)
+      expect(provider.available_types).to include(converted_test_case_type)
+    end
+
+    it 'excludes the converted type when quality_management is not licensed' do
+      stub_licensed_features(quality_management: false)
+
+      expect(provider.filtered_types).not_to include(converted_test_case_type)
+      expect(provider.available_types).not_to include(converted_test_case_type)
+    end
+  end
+
   describe '#available_system_defined_types_count' do
     subject(:result) { provider.available_system_defined_types_count }
 
@@ -1017,7 +1116,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
 
       context 'when all features are enabled' do
         before do
-          stub_licensed_features(epics: true, requirements: true)
+          stub_licensed_features(epics: true, requirements: true, quality_management: true)
           stub_feature_flags(okrs_mvc: true)
         end
 
@@ -1028,7 +1127,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
 
       context 'when some features are disabled' do
         before do
-          stub_licensed_features(epics: false, requirements: false)
+          stub_licensed_features(epics: false, requirements: false, quality_management: false)
           stub_feature_flags(okrs_mvc: false)
         end
 
@@ -1094,7 +1193,7 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
       end
 
       it 'applies licensed feature filtering for disabled workflow types' do
-        stub_licensed_features(requirements: false)
+        stub_licensed_features(requirements: false, quality_management: false)
 
         expect(result).not_to include('requirement', 'test_case')
       end
@@ -1191,6 +1290,15 @@ RSpec.describe ::WorkItems::TypesFramework::Provider, :request_store, feature_ca
           work_item_type_id: epic_type_id, enabled: false, propagate: true)
 
         expect(provider.find_by_base_type(:epic).enabled?).to be false
+      end
+
+      it 'applies a propagating ancestor override saved after the descendant built its cache' do
+        expect(provider.find_by_base_type(:epic).enabled?).to be true
+
+        create(:work_item_type_visibility, namespace: root_group,
+          work_item_type_id: epic_type_id, enabled: false, propagate: true)
+
+        expect(described_class.new(child_group).find_by_base_type(:epic).enabled?).to be false
       end
 
       it 'fires only one DB query for visibility resolution per build_indexed_lookup' do

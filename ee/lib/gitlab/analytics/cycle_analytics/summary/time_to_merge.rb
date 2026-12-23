@@ -33,7 +33,7 @@ module Gitlab
               { "name" => title,
                 "url" => helpers.help_page_path('user/analytics/_index.md', anchor: 'definitions'),
                 "docs_link" => true,
-                "label" => s_('ValueStreamAnalytics|Learn more') }
+                "label" => _('Learn more') }
             ]
           end
         end

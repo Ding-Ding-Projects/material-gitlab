@@ -12,6 +12,7 @@ import { isEmpty } from 'lodash-es';
 import { produce } from 'immer';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { getIdFromGraphQLId, convertToGraphQLId } from '~/graphql_shared/utils';
+import { isOtherToneOfSameEmoji } from '~/emoji/skin_tone';
 import AwardsList from '~/vue_shared/components/awards_list.vue';
 import { __ } from '~/locale';
 import { setUrlFragment } from '~/lib/utils/url_utility';
@@ -34,8 +35,6 @@ export default {
   i18n: {
     editCommentLabel: __('Edit comment'),
     moreActionsLabel: __('More actions'),
-    deleteCommentText: __('Delete comment'),
-    copyCommentLink: __('Copy link'),
   },
   components: {
     AwardsList,
@@ -144,7 +143,7 @@ export default {
           },
         },
         {
-          text: this.$options.i18n.copyCommentLink,
+          text: __('Copy link'),
           action: () => {
             this.$toast.show(__('Link copied to clipboard.'));
           },
@@ -156,7 +155,7 @@ export default {
           },
         },
         {
-          text: this.$options.i18n.deleteCommentText,
+          text: __('Delete comment'),
           action: () => {
             this.$emit('delete-note', this.note);
           },
@@ -208,7 +207,17 @@ export default {
           },
         };
 
-        return [...this.note.awardEmoji.nodes, newEmoji];
+        // The server keeps one tone per user and emoji, so the other tones leave with the add.
+        return [
+          ...this.note.awardEmoji.nodes.filter(
+            (emoji) =>
+              !(
+                getIdFromGraphQLId(emoji.user.id) === this.currentUserId &&
+                isOtherToneOfSameEmoji(name, emoji.name)
+              ),
+          ),
+          newEmoji,
+        ];
       }
 
       // else just filter the emoji
@@ -270,7 +279,7 @@ export default {
 <template>
   <timeline-entry-item :id="`note_${noteAnchorId}`" class="design-note note-form">
     <gl-avatar-link
-      :href="author.webUrl"
+      :href="author.webPath"
       :data-user-id="authorId"
       :data-username="author.username"
       class="link-inherit-color js-user-link gl-float-left gl-mr-3"
@@ -288,7 +297,7 @@ export default {
         <gl-link
           v-if="hasAuthor"
           v-once
-          :href="author.webUrl"
+          :href="author.webPath"
           class="js-user-link link-inherit-color"
           data-testid="user-link"
           :data-user-id="authorId"
@@ -300,9 +309,9 @@ export default {
         </gl-link>
         <span v-else>{{ __('A deleted user') }}</span>
         <span class="note-headline-light note-headline-meta">
-          <span class="system-note-message"> <slot></slot> </span>
+          <span class="system-note-message"> <slot /> </span>
           <gl-link
-            class="note-timestamp system-note-separator link-inherit-color gl-inline-block gl-text-sm"
+            class="note-timestamp link-inherit-color gl-inline-block gl-text-sm"
             :href="`#note_${noteAnchorId}`"
           >
             <time-ago-tooltip :time="note.createdAt" tooltip-placement="bottom" />
@@ -311,7 +320,7 @@ export default {
         </span>
       </div>
       <div class="gl-flex gl-items-start">
-        <slot name="resolve-discussion"></slot>
+        <slot name="resolve-discussion" />
         <emoji-picker
           v-if="canAwardEmoji"
           toggle-class="add-reaction-button btn-default-tertiary"
@@ -347,7 +356,7 @@ export default {
     </div>
     <template v-if="!isEditing">
       <div v-safe-html="note.bodyHtml" class="note-text md" data-testid="note-text"></div>
-      <slot name="resolved-status"></slot>
+      <slot name="resolved-status" />
     </template>
     <awards-list
       v-if="awards.length"

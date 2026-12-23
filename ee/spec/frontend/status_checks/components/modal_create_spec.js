@@ -1,13 +1,14 @@
 import { GlButton } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import ModalCreate from 'ee/status_checks/components/modal_create.vue';
 import SharedModal from 'ee/status_checks/components/shared_modal.vue';
+import { useStatusChecks } from 'ee/status_checks/store';
 import { stubComponent } from 'helpers/stub_component';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 const projectId = '1';
 const statusChecksPath = '/api/v4/projects/1/external_approval_rules';
@@ -16,23 +17,16 @@ const title = 'Add status check';
 
 describe('Modal create', () => {
   let wrapper;
+  let pinia;
   let store;
-  const actions = {
-    postStatusCheck: jest.fn(),
-  };
 
   const createWrapper = ({ stubs = {} } = {}) => {
-    store = new Vuex.Store({
-      actions,
-      state: {
-        isLoading: false,
-        settings: { projectId, statusChecksPath },
-        statusChecks: [],
-      },
-    });
+    pinia = createTestingPinia();
+    store = useStatusChecks();
+    store.$patch({ settings: { projectId, statusChecksPath } });
 
     wrapper = shallowMount(ModalCreate, {
-      store,
+      global: { plugins: [pinia] },
       stubs: {
         GlButton,
         ...stubs,
@@ -76,6 +70,14 @@ describe('Modal create', () => {
         title,
         statusCheck: undefined,
       });
+    });
+
+    it('passes the postStatusCheck action', () => {
+      const payload = { name: 'Foo', externalUrl: 'https://foo.com' };
+
+      findModal().props('action')(payload);
+
+      expect(store.postStatusCheck).toHaveBeenCalledWith(payload);
     });
   });
 });

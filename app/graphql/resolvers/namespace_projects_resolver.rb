@@ -64,6 +64,11 @@ module Resolvers
       ::Preloaders::GroupPolicyPreloader.new(projects.filter_map(&:group), current_user).execute
     end
 
+    def self.resolver_complexity(args, child_complexity:)
+      complexity = super
+      complexity + 10
+    end
+
     def resolve_with_lookahead(args)
       # The namespace could have been loaded in batch by `BatchLoader`.
       # At this point we need the `id` or the `full_path` of the namespace
@@ -72,11 +77,6 @@ module Resolvers
       apply_lookahead(
         find_projects(args)
       )
-    end
-
-    def self.resolver_complexity(args, child_complexity:)
-      complexity = super
-      complexity + 10
     end
 
     private

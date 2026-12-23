@@ -12,32 +12,35 @@ RSpec.describe '(Group|Project|Organization).analytics.pipelines', :click_house,
   let_it_be(:group2) { create(:group, organization: organization) }
   let_it_be(:project1) { create(:project, group: group) }
   let_it_be(:project2) { create(:project, group: group2) }
-  let_it_be(:current_user) { create(:user, reporter_of: [group, group2]) }
+  let_it_be(:current_user) { create(:user, organization: organization, reporter_of: [group, group2]) }
   let_it_be(:guest) { create(:user, guest_of: [group, group2]) }
+  let_it_be(:user1) { create(:user) }
+  let_it_be(:user2) { create(:user) }
 
   let(:sources) { ::Enums::Ci::Pipeline.sources }
 
   let(:pipelines_data) do
     [
       { id: 1, ref: 'main', source: :push, status: 'success', duration: 60,
-        started_at: 100.days.ago, project: project1 },
+        user_id: user1.id, started_at: 100.days.ago, project: project1 },
       { id: 2, ref: 'main', source: :push, status: 'success', duration: 120,
-        started_at: 50.days.ago, project: project1 },
+        user_id: user1.id, started_at: 50.days.ago, project: project1 },
       { id: 3, ref: 'main', source: :push, status: 'failed', duration: 30,
-        started_at: 15.days.ago, project: project1 },
+        user_id: user1.id, started_at: 15.days.ago, project: project1 },
+      # scheduled pipelines have no user
       { id: 4, ref: 'main', source: :schedule, status: 'success', duration: 90,
-        started_at: 12.days.ago, project: project1 },
+        user_id: nil, started_at: 12.days.ago, project: project1 },
       { id: 5, ref: 'develop', source: :push, status: 'canceled', duration: 20,
-        started_at: 8.days.ago, project: project1 },
+        user_id: user2.id, started_at: 8.days.ago, project: project1 },
       { id: 6, ref: 'develop', source: :push, status: 'skipped', duration: 0,
-        started_at: 8.days.ago, project: project1 },
+        user_id: user2.id, started_at: 8.days.ago, project: project1 },
       { id: 7, ref: 'main', source: :push, status: 'success', duration: 45,
-        started_at: 8.days.ago, project: project1 },
+        user_id: user2.id, started_at: 8.days.ago, project: project1 },
       { id: 8, ref: 'main', source: :push, status: 'success', duration: 75,
-        started_at: 10.days.ago, project: project1 },
+        user_id: user2.id, started_at: 10.days.ago, project: project1 },
       # group2 scope
       { id: 9, ref: 'main', source: :push, status: 'success', duration: 55,
-        started_at: 8.days.ago, project: project2 }
+        user_id: user1.id, started_at: 8.days.ago, project: project2 }
     ]
   end
 
@@ -58,7 +61,8 @@ RSpec.describe '(Group|Project|Organization).analytics.pipelines', :click_house,
   end
 
   before do
-    allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
+    stub_feature_flags(aggregation_engine_request_limits: false)
+    allow(Gitlab::ClickHouse).to receive_messages(globally_enabled_for_analytics?: true, siphon_enabled?: true)
 
     rows = pipelines_data.map do |p|
       {
@@ -70,6 +74,7 @@ RSpec.describe '(Group|Project|Organization).analytics.pipelines', :click_house,
         source: sources[p[:source]],
         status: p[:status],
         duration: p[:duration],
+        user_id: p[:user_id],
         started_at: p[:started_at],
         finished_at: p[:started_at] + p[:duration].seconds,
         _siphon_replicated_at: Time.current,
@@ -250,6 +255,51 @@ RSpec.describe '(Group|Project|Organization).analytics.pipelines', :click_house,
       end
     end
 
+    context 'when querying the duration measurement group' do
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                pipelines#{field_arguments} {
+                  aggregated {
+                    nodes {
+                      duration {
+                        min
+                        max
+                        mean
+                        quantile(quantile: 0.5)
+                        sum
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      it 'returns nested duration aggregates' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+
+        nodes = graphql_data.dig(query_type, 'analytics', 'pipelines', 'aggregated', 'nodes')
+
+        expect(nodes.size).to eq(1)
+        expect(nodes[0]).to match(
+          'duration' => {
+            'min' => 0,
+            'max' => 120,
+            'mean' => 55.0,
+            'quantile' => be_within(0.01).of(52.5),
+            'sum' => 440
+          }
+        )
+      end
+    end
+
     context 'when querying outcomeRate with an array of statuses' do
       let(:query) do
         <<~QUERY
@@ -322,6 +372,77 @@ RSpec.describe '(Group|Project|Organization).analytics.pipelines', :click_house,
       end
     end
 
+    context 'when querying sourceRate' do
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                pipelines#{field_arguments} {
+                  aggregated {
+                    nodes {
+                      totalCount
+                      scheduleCount: totalCount(source: "schedule")
+                      scheduleRate: sourceRate(source: "schedule")
+                      pushOrScheduleRate: sourceRate(source: ["push", "schedule"])
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      it 'returns the rate of pipelines with the given sources', :aggregate_failures do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+
+        nodes = graphql_data.dig(query_type, 'analytics', 'pipelines', 'aggregated', 'nodes')
+        expect(nodes.size).to eq(1)
+        expect(nodes.first).to include('totalCount' => 8, 'scheduleCount' => 1)
+        expect(nodes.first['scheduleRate']).to be_within(0.01).of(0.125)
+        expect(nodes.first['pushOrScheduleRate']).to be_within(0.01).of(1.0)
+      end
+    end
+
+    context 'when filtering by user Global ID and grouping by user' do
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                pipelines#{field_arguments(%(userId: ["#{user1.to_global_id}"]))} {
+                  aggregated {
+                    nodes {
+                      dimensions {
+                        user { id }
+                      }
+                      totalCount
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      it 'returns pipelines triggered by the given user with the resolved association' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+
+        nodes = graphql_data.dig(query_type, 'analytics', 'pipelines', 'aggregated', 'nodes')
+
+        expect(nodes).to eq([{
+          'dimensions' => { 'user' => { 'id' => user1.to_global_id.to_s } },
+          'totalCount' => 3
+        }])
+      end
+    end
+
     context 'when querying count' do
       let(:query) do
         <<~QUERY
@@ -362,6 +483,15 @@ RSpec.describe '(Group|Project|Organization).analytics.pipelines', :click_house,
 
     it_behaves_like 'pipelines query'
     it_behaves_like 'reports inaccessible sources for guest'
+    it_behaves_like 'a Siphon-dependent aggregation engine' do
+      let(:siphon_query) { access_query }
+    end
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :pipelines, :read_ci_cd_analytics, :read_group do
+      let(:boundary_object) { group }
+      let(:engine_query) { access_query }
+    end
 
     context 'when requesting projects within the group' do
       let(:scope_arguments) { %(descendantsScope: { projectFullPaths: #{full_paths_argument(project1)} }) }
@@ -396,6 +526,12 @@ RSpec.describe '(Group|Project|Organization).analytics.pipelines', :click_house,
 
     it_behaves_like 'pipelines query'
     it_behaves_like 'reports inaccessible sources for guest'
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :pipelines, :read_ci_cd_analytics, :read_project do
+      let(:boundary_object) { project1 }
+      let(:engine_query) { access_query }
+    end
 
     context 'when passing source arguments' do
       let(:scope_arguments) { %(descendantsScope: { groupFullPaths: #{full_paths_argument(group)} }) }
@@ -561,6 +697,162 @@ RSpec.describe '(Group|Project|Organization).analytics.pipelines', :click_house,
       expect(nodes.size).to eq(2)
       project_paths = nodes.map { |n| n.dig('dimensions', 'project', 'fullPath') }
       expect(project_paths).to match_array([project1.full_path, project3.full_path])
+    end
+
+    context 'when grouping by project across several parent namespaces' do
+      # The exact selection GLQL compiles for a project dimension.
+      let(:query) do
+        <<~QUERY
+          query {
+            group(fullPath: "#{group.full_path}") {
+              analytics {
+                pipelines {
+                  aggregated {
+                    nodes {
+                      dimensions { project { id name avatarUrl fullPath webPath nameWithNamespace } }
+                      totalCount
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      # @note Each project gets its own parent namespace, so a query per namespace shows up.
+      def add_projects_in_own_namespaces(count, first_id:)
+        projects = Array.new(count) { create(:project, :private, group: create(:group, :private, parent: group)) }
+
+        clickhouse_fixture(:siphon_p_ci_pipelines, projects.each_with_index.map do |project, index|
+          { id: first_id + index, partition_id: 100, project_id: project.id,
+            traversal_path: project.project_namespace.traversal_path(with_organization: true).to_s,
+            ref: 'main', source: sources[:push], status: 'success', duration: 60, user_id: user1.id,
+            started_at: 10.days.ago, finished_at: 10.days.ago + 60.seconds,
+            _siphon_replicated_at: Time.current, _siphon_deleted: false }
+        end)
+
+        projects
+      end
+
+      it 'does not run policy or route queries per project', :aggregate_failures do
+        # The control needs a project in a subgroup of its own too: the request has already
+        # loaded the scope group, so a project directly in it skips the namespace queries.
+        projects = add_projects_in_own_namespaces(1, first_id: 100)
+
+        # The first request warms request-independent caches, so it is not a fair baseline.
+        post_graphql(query, current_user: current_user)
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: current_user) }
+
+        projects += add_projects_in_own_namespaces(2, first_id: 101)
+
+        expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
+
+        # Only resolved projects render their fields, so every new one must resolve.
+        expect(graphql_errors).to be_nil
+        resolved_ids = graphql_data.dig('group', 'analytics', 'pipelines', 'aggregated', 'nodes')
+          .filter_map { |node| node.dig('dimensions', 'project', 'id') }
+        expect(resolved_ids).to include(*projects.map { |project| project.to_global_id.to_s })
+      end
+    end
+  end
+
+  describe 'user dimension' do
+    let(:pipelines_data) do
+      [
+        { id: 1, ref: 'main', source: :push, status: 'success', duration: 60,
+          user_id: user1.id, started_at: 10.days.ago, project: project1 },
+        { id: 2, ref: 'main', source: :push, status: 'success', duration: 30,
+          user_id: user2.id, started_at: 10.days.ago, project: project1 },
+        # scheduled pipelines have no user
+        { id: 3, ref: 'main', source: :schedule, status: 'success', duration: 90,
+          user_id: nil, started_at: 10.days.ago, project: project1 }
+      ]
+    end
+
+    let(:query) do
+      <<~QUERY
+        query {
+          group(fullPath: "#{group.full_path}") {
+            analytics {
+              pipelines {
+                aggregated {
+                  nodes {
+                    dimensions {
+                      user {
+                        id
+                      }
+                    }
+                    totalCount
+                  }
+                }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    it 'resolves the user association and returns null when a pipeline has no user', :aggregate_failures do
+      post_graphql(query, current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+
+      nodes = graphql_data.dig('group', 'analytics', 'pipelines', 'aggregated', 'nodes')
+
+      expect(nodes).to match_array([
+        { 'dimensions' => { 'user' => { 'id' => user1.to_global_id.to_s } }, 'totalCount' => 1 },
+        { 'dimensions' => { 'user' => { 'id' => user2.to_global_id.to_s } }, 'totalCount' => 1 },
+        { 'dimensions' => { 'user' => nil }, 'totalCount' => 1 }
+      ])
+    end
+  end
+
+  describe 'negative filters' do
+    def negative_filter_query(filters)
+      <<~QUERY
+        query {
+          group(fullPath: "#{group.full_path}") {
+            analytics {
+              pipelines(#{filters}) {
+                aggregated {
+                  nodes { totalCount }
+                }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    it 'excludes the given statuses' do
+      post_graphql(negative_filter_query('statusNot: ["success"]'), current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('group', 'analytics', 'pipelines', 'aggregated', 'nodes'))
+        .to eq([{ 'totalCount' => 3 }])
+    end
+
+    it 'excludes the given user, along with pipelines that have no user' do
+      post_graphql(
+        negative_filter_query(%(userIdNot: ["#{user1.to_global_id}"])),
+        current_user: current_user
+      )
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('group', 'analytics', 'pipelines', 'aggregated', 'nodes'))
+        .to eq([{ 'totalCount' => 4 }])
+    end
+
+    it 'combines a positive and a negative filter' do
+      post_graphql(
+        negative_filter_query('ref: ["main"], statusNot: ["success"]'),
+        current_user: current_user
+      )
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('group', 'analytics', 'pipelines', 'aggregated', 'nodes'))
+        .to eq([{ 'totalCount' => 1 }])
     end
   end
 end

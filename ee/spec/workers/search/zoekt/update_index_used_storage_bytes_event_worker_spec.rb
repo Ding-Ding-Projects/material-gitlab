@@ -48,6 +48,8 @@ RSpec.describe Search::Zoekt::UpdateIndexUsedStorageBytesEventWorker, :zoekt_set
 
   it_behaves_like 'subscribes to event'
 
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_indices]
+
   context 'when Zoekt is not licensed or indexing is disabled' do
     before do
       allow(::Search::Zoekt).to receive(:licensed_and_indexing_enabled?).and_return(false)

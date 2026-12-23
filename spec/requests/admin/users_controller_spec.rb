@@ -20,6 +20,33 @@ RSpec.describe Admin::UsersController, :enable_admin_mode, feature_category: :us
     end
   end
 
+  describe 'GET #index' do
+    it 'does not render the invite organization user button' do
+      get admin_users_path
+
+      expect(response.body).not_to include('js-admin-add-organization-users')
+    end
+  end
+
+  describe 'POST #create' do
+    context 'when the params include email_otp_required_after' do
+      let(:user_params) { attributes_for(:user).merge(email_otp_required_after: 1.day.ago) }
+
+      before do
+        stub_application_setting(
+          email_otp_enabled: true,
+          require_minimum_email_based_otp_for_users_with_passwords: false
+        )
+      end
+
+      it 'creates the user without saving the date', :aggregate_failures do
+        expect { post admin_users_path, params: { user: user_params } }.to change { User.count }.by(1)
+
+        expect(User.find_by(email: user_params[:email]).email_otp_required_after).to be_nil
+      end
+    end
+  end
+
   describe 'PATCH #update' do
     let(:user) { create(:user) }
 

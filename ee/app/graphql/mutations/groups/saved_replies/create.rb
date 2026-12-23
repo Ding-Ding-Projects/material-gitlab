@@ -6,6 +6,10 @@ module Mutations
       class Create < ::Mutations::SavedReplies::Create
         graphql_name 'GroupSavedReplyCreate'
 
+        authorize_granular_token permissions: :create_saved_reply,
+          boundary_argument: :group_id,
+          boundary_type: :group
+
         field :saved_reply, ::Types::Groups::SavedReplyType,
           null: true,
           description: 'Saved reply after mutation.'

@@ -24,6 +24,11 @@ RSpec.describe 'Every GitLab uploader' do
       @uploaders ||=
         [].then { |ary| ary.concat(find_uploaders(Rails.root.join('app/uploaders'))) }
           .then { |ary| ary.concat(find_uploaders(Rails.root.join('ee/app/uploaders'))) }
+          .then { |ary| ary.concat(domain_uploader_roots.flat_map { |root| find_uploaders(root) }) }
+    end
+
+    def domain_uploader_roots
+      Dir[Rails.root.join('domains/*/{,ee/}app/uploaders')].map { |root| Pathname(root) }
     end
 
     def find_uploaders(root)
@@ -74,8 +79,11 @@ RSpec.describe 'Every GitLab uploader' do
         SupplyChain::AttestationUploader => 'This feature is not yet released. We do want to replicate this, see https://gitlab.com/gitlab-org/gitlab/-/issues/571772.',
         Ai::Catalog::YamlDefinitionUploader => 'This feature is not yet released. We do want to replicate this, see https://gitlab.com/gitlab-org/gitlab/-/work_items/595333.',
         WorkItems::AgentPlanContentUploader => 'This feature is not yet released. Agent plan content is stored in object storage for work items. Geo replication to be evaluated.',
+        WorkItems::AgentPlanVersionContentUploader => 'This feature is not yet released. Stores the versions of the agent plan content, next to the AgentPlanContentUploader objects. Geo replication to be evaluated.',
+        Ai::DuoWorkflows::SessionCapsuleUploader => 'This feature is not yet released. Session capsules are short-lived state for resuming Duo Agent Platform sessions, see https://gitlab.com/gitlab-org/gitlab/-/work_items/628516. Geo replication to be evaluated.',
         Cd::ApplicationFlowDefinitionUploader => 'This feature is not yet released. We do want to replicate this, see https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239072.',
-        Ci::Catalog::BundledResources::ComponentUploader => "This feature is not yet released and is currently scoped to GitLab.com Cells. Bundled components are a regenerable cache compiled from catalog component sources that Geo already replicates, though a promoted secondary would need to recompile them. Geo replication to be evaluated, see https://gitlab.com/gitlab-org/gitlab/-/issues/600454."
+        Ci::Catalog::BundledResources::ComponentUploader => "This feature is not yet released and is currently scoped to GitLab.com Cells. Bundled components are a regenerable cache compiled from catalog component sources that Geo already replicates, though a promoted secondary would need to recompile them. Geo replication to be evaluated, see https://gitlab.com/gitlab-org/gitlab/-/issues/600454.",
+        Ci::Catalog::BundledResources::ReadmeUploader => "This feature is not yet released and is currently scoped to GitLab.com Cells. Bundled readmes are a regenerable copy of catalog README content that Geo already replicates through the source repository, though a promoted secondary would need to recompile them. Geo replication to be evaluated, see https://gitlab.com/gitlab-org/gitlab/-/issues/624275."
       }.key?(uploader)
     end
     # rubocop:enable Layout/LineLength
@@ -93,6 +101,7 @@ RSpec.describe 'Every GitLab uploader' do
       object_type = uploader.name.delete_suffix('Uploader').underscore.tr('/', '_')
 
       unmatched_data_types = {
+        'ai_duo_workflows_session_file' => 'duo_workflows_session_file',
         'ci_pipeline_artifact' => 'pipeline_artifact',
         'external_diff' => 'merge_request_diff',
         'packages_package_file' => 'package_file',

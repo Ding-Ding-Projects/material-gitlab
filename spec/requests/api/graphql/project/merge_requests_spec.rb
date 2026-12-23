@@ -316,6 +316,62 @@ RSpec.describe 'getting merge request listings nested in a project', feature_cat
       include_examples 'N+1 query check'
     end
 
+    context 'when requesting `time_to_merge`' do
+      let(:requested_fields) { [:time_to_merge] }
+      let(:merge_request_ids) { [merge_request_a.id, merge_request_b.id, merge_request_c.id] }
+
+      before do
+        ::MergeRequest.where(id: merge_request_ids).update_all(state_id: MergeRequest.available_states[:merged])
+        ::MergeRequest::Metrics.where(merge_request_id: merge_request_ids).update_all(merged_at: Time.now)
+      end
+
+      include_examples 'N+1 query check'
+    end
+
+    context 'when requesting `merge_source`' do
+      let(:requested_fields) { [:iid, 'mergeSource { commitSha mergeRequest { iid } }'] }
+      let(:merge_request_ids) { [merge_request_a.id, merge_request_b.id, merge_request_c.id] }
+
+      before do
+        ::MergeRequest.where(id: merge_request_ids).update_all(state_id: MergeRequest.available_states[:merged])
+        create(:resource_state_event, merge_request: merge_request_a, state: :merged,
+          source_merge_request: merge_request_e)
+        create(:resource_state_event, merge_request: merge_request_b, state: :merged, source_commit: 'abcd1234')
+        create(:resource_state_event, merge_request: merge_request_c, state: :merged,
+          source_merge_request: merge_request_d)
+      end
+
+      include_examples 'N+1 query check'
+
+      it 'exposes the merge source' do
+        execute_query
+
+        expect(results).to contain_exactly(
+          { 'iid' => merge_request_a.iid.to_s,
+            'mergeSource' => { 'commitSha' => nil, 'mergeRequest' => { 'iid' => merge_request_e.iid.to_s } } },
+          { 'iid' => merge_request_b.iid.to_s,
+            'mergeSource' => { 'commitSha' => 'abcd1234', 'mergeRequest' => nil } }
+        )
+      end
+
+      context 'when the source merge request is not readable' do
+        let(:search_params) { { iids: [merge_request_c.iid.to_s] } }
+
+        before do
+          private_merge_request = create(:merge_request, :merged, source_project: create(:project, :private))
+          merge_request_c.resource_state_events.update_all(source_merge_request_id: private_merge_request.id)
+        end
+
+        it 'returns null for the source merge request' do
+          execute_query
+
+          expect(results).to contain_exactly(
+            { 'iid' => merge_request_c.iid.to_s, 'mergeSource' => { 'commitSha' => nil, 'mergeRequest' => nil } }
+          )
+        end
+      end
+    end
+
     context 'when requesting `closed_at`' do
       let(:requested_fields) { [:closed_at] }
       let(:merge_request_ids) { [merge_request_a.id, merge_request_b.id, merge_request_c.id] }
@@ -349,6 +405,30 @@ RSpec.describe 'getting merge request listings nested in a project', feature_cat
       end
 
       include_examples 'N+1 query check'
+    end
+
+    context 'when requesting `diffs_overflow`' do
+      let(:requested_fields) { [:diffs_overflow] }
+
+      include_examples 'N+1 query check'
+
+      it 'preloads the latest diff when returning several merge requests', :aggregate_failures do
+        execute_query
+        expect(graphql_errors).to be_blank
+        expect(results.size).to eq(2)
+
+        control = ActiveRecord::QueryRecorder.new { execute_query }
+        expect(control.count).to be > 0
+
+        search_params[:iids].concat([merge_request_c.iid.to_s, merge_request_d.iid.to_s, merge_request_e.iid.to_s])
+
+        expect { execute_query }.not_to exceed_query_limit(control)
+        expect(graphql_errors).to be_blank
+
+        nodes = graphql_data.dig('project', 'mergeRequests', 'nodes')
+        expect(nodes.size).to eq(5)
+        expect(nodes).to all(include('diffsOverflow' => false))
+      end
     end
 
     context 'when requesting reviewers' do
@@ -405,7 +485,8 @@ RSpec.describe 'getting merge request listings nested in a project', feature_cat
         create_list(:merge_request_diff, 2, merge_request: merge_request_c)
       end
 
-      include_examples 'N+1 query check', skip_cached: false
+      # diffStats calls Gitaly once per merge request: https://gitlab.com/gitlab-org/gitlab/-/issues/438487
+      include_examples 'N+1 query check', skip_cached: false, gitaly_threshold: 1
 
       context 'when each merge request diff has no head_commit_sha' do
         before do

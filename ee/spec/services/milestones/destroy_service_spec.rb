@@ -15,7 +15,9 @@ RSpec.describe Milestones::DestroyService, feature_category: :team_planning do
 
       context 'with an existing merge request' do
         let!(:issue) { create(:issue, project: container, milestone: milestone) }
-        let!(:merge_request) { create(:merge_request, source_project: container, milestone: milestone) }
+        let!(:merge_request) do
+          create(:merge_request, :skip_diff_creation, source_project: container, milestone: milestone)
+        end
 
         it 'manually queues MergeRequests::SyncCodeOwnerApprovalRulesWorker jobs' do
           expect(::MergeRequests::SyncCodeOwnerApprovalRulesWorker).to receive(:perform_async).with(merge_request.id)

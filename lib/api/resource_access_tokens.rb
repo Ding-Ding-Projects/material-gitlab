@@ -11,24 +11,27 @@ module API
     feature_category :system_access
 
     helpers ::API::Helpers::PersonalAccessTokensHelpers
+    helpers ::API::Helpers::ResourceAccessTokensHelpers
 
     %w[project group].each do |source_type|
       resource source_type.pluralize, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "List all #{source_type} access tokens" do
-          detail "Lists all #{source_type} access tokens for a specified #{source_type}."
+          detail "Lists all #{source_type} access tokens for a specified #{source_type}. The `last_used_ips` " \
+            "attribute was [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/600347) in GitLab 19.2 " \
+            "and made generally available in GitLab 19.4."
           is_array true
           tags ['access_tokens']
           success code: 200, model: Entities::ResourceAccessToken
         end
         params do
-          requires :id, types: [String, Integer], desc: "ID or URL-encoded path of the #{source_type}"
+          requires :id, types: [String, Integer], desc: "ID or URL-encoded path of the #{source_type}."
           use :access_token_params
         end
         route_setting :authorization, permissions: :read_resource_access_token, boundary_type: source_type.to_sym
         get ":id/access_tokens" do
           resource = find_source(source_type, params[:id])
 
-          next unauthorized! unless current_user.can?(:read_resource_access_tokens, resource)
+          next unauthorized! unless Ability.allowed?(current_user, :read_resource_access_token, resource)
 
           tokens = PersonalAccessTokensFinder
             .new(declared(params, include_missing: false).merge({ user: resource.bots, impersonation: false }))
@@ -52,14 +55,14 @@ module API
           success code: 200, model: Entities::ResourceAccessToken
         end
         params do
-          requires :id, types: [String, Integer], desc: "ID or URL-encoded path of the #{source_type}"
-          requires :token_id, type: String, desc: "The ID of the token"
+          requires :id, types: [String, Integer], desc: "ID or URL-encoded path of the #{source_type}."
+          requires :token_id, type: String, desc: 'ID of the token.'
         end
         route_setting :authorization, permissions: :read_resource_access_token, boundary_type: source_type.to_sym
         get ":id/access_tokens/:token_id" do
           resource = find_source(source_type, params[:id])
 
-          next unauthorized! unless current_user.can?(:read_resource_access_tokens, resource)
+          next unauthorized! unless Ability.allowed?(current_user, :read_resource_access_token, resource)
 
           token = find_token(resource, params[:token_id])
 
@@ -79,8 +82,8 @@ module API
           ]
         end
         params do
-          requires :id, type: String, desc: "The #{source_type} ID"
-          requires :token_id, type: String, desc: "The ID of the token"
+          requires :id, type: String, desc: "ID or URL-encoded path of the #{source_type}."
+          requires :token_id, type: String, desc: 'ID of the token.'
         end
         route_setting :authorization, permissions: :delete_resource_access_token, boundary_type: source_type.to_sym
         delete ':id/access_tokens/:token_id' do
@@ -102,7 +105,8 @@ module API
           detail "Creates a #{source_type} access token for a specified #{source_type}. You cannot create a token " \
             "with an access level greater than your account. For example, a user with the Maintainer role cannot " \
             "create a #{source_type} access token with the Owner role. You must use a personal access token with " \
-            "this endpoint. You cannot authenticate with a #{source_type} access token."
+            "this endpoint. You cannot authenticate with a #{source_type} access token." \
+            "#{' You must have the Owner role for the group.' if source_type == 'group'}"
           tags ['access_tokens']
           success code: 201, model: Entities::ResourceAccessTokenWithToken
         end
@@ -110,16 +114,16 @@ module API
           use :create_personal_access_token_params
           requires :id,
             type: String,
-            desc: "The #{source_type} ID",
+            desc: "ID or URL-encoded path of the #{source_type}.",
             documentation: { example: '2' }
           requires :scopes,
             type: Array[String],
             values: ::Gitlab::Auth.resource_bot_scopes.map(&:to_s),
-            desc: "The permissions of the token",
+            desc: 'List of [scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/) available to the token.',
             documentation: { example: %w[api read_repository] }
           optional :expires_at,
             type: Date,
-            desc: "The expiration date of the token. If 'Require personal access token expiry' is enabled, you must provide a valid value, if not, the token will never expire.",
+            desc: 'Date when the access token expires. If omitted, the token does not expire, which is accepted only when [token expiry is not enforced](https://docs.gitlab.com/user/profile/personal_access_tokens/#access-token-expiration).',
             documentation: {
               example: '2026-02-14'
             }
@@ -139,8 +143,10 @@ module API
           token_response = ::ResourceAccessTokens::CreateService.new(
             current_user,
             resource,
-            declared(params, include_missing: false)
-            .merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
+            declared(params, include_missing: false).merge(
+              creation_source: PersonalAccessToken::CREATION_SOURCE_API,
+              audit_user_agent: Gitlab::Audit::Sanitizer.sanitize_user_agent(headers['User-Agent'])
+            )
           ).execute
 
           if token_response.success?
@@ -155,23 +161,27 @@ module API
             "token. Generally, this endpoint rotates a specific #{source_type} access token by authenticating with " \
             "a personal access token. You can also use a #{source_type} access token to rotate itself. If you " \
             "attempt to use this endpoint to rotate a token that was previously revoked, any active tokens from " \
-            "the same token family are revoked. This feature was introduced in GitLab 16.0."
+            "the same token family are revoked. To rotate another #{source_type} access token, you must use a " \
+            "personal access token with the `api` scope. To self-rotate a #{source_type} access token, the token " \
+            "must have the `api` or `self_rotate` scope. This feature was introduced in GitLab 16.0."
           tags ['access_tokens']
           success code: 200, model: Entities::ResourceAccessTokenWithToken
         end
         params do
-          requires :id, type: String, desc: "The #{source_type} ID"
-          requires :token_id, type: String, desc: "The ID of the token"
+          requires :id, type: String, desc: "ID or URL-encoded path of the #{source_type}."
+          requires :token_id,
+            type: String,
+            desc: 'ID of the token, or the keyword `self` to rotate the token used to authenticate the request.'
           optional :expires_at,
             type: Date,
-            desc: "The expiration date of the token",
+            desc: 'Date when the access token expires. If omitted, the new token expires one week after rotation when [token expiry is enforced](https://docs.gitlab.com/user/profile/personal_access_tokens/#access-token-expiration), and does not expire otherwise.',
             documentation: { example: '2021-01-31' }
         end
         route_setting :authorization, permissions: :rotate_resource_access_token, boundary_type: source_type.to_sym
         post ':id/access_tokens/:token_id/rotate' do
           resource = find_source(source_type, params[:id])
 
-          resource_accessible = Ability.allowed?(current_user, :manage_resource_access_tokens, resource)
+          resource_accessible = Ability.allowed?(current_user, :rotate_resource_access_token, resource)
           token = find_token(resource, params[:token_id]) if resource_accessible
 
           if token
@@ -199,16 +209,6 @@ module API
             current_user.can_admin_all_resources? ? not_found! : unauthorized!
           end
         end
-      end
-    end
-
-    helpers do
-      def find_source(source_type, id)
-        public_send("find_#{source_type}!", id) # rubocop:disable GitlabSecurity/PublicSend
-      end
-
-      def find_token(resource, token_id)
-        PersonalAccessTokensFinder.new({ user: resource.bots, impersonation: false }).find_by_id(token_id)
       end
     end
   end

@@ -47,9 +47,14 @@ describe('EditSection', () => {
       expect(findCountBadge().exists()).toBe(false);
     });
 
-    it('renders count badge with number when itemsCount is provided', () => {
-      createComponent({ itemsCount });
-      expect(findCountBadge().text()).toBe('10');
+    describe('when itemsCount is provided', () => {
+      beforeEach(() => {
+        createComponent({ itemsCount });
+      });
+
+      it('renders count badge with number', () => {
+        expect(findCountBadge().text()).toBe('10');
+      });
     });
   });
 
@@ -59,9 +64,14 @@ describe('EditSection', () => {
       expect(findStatusBadge().text()).toBe('Optional');
     });
 
-    it('renders status badge as Required when isRequired prop is true', () => {
-      createComponent({ isRequired: true });
-      expect(findStatusBadge().text()).toBe('Required');
+    describe('when isRequired prop is true', () => {
+      beforeEach(() => {
+        createComponent({ isRequired: true });
+      });
+
+      it('renders status badge as Required', () => {
+        expect(findStatusBadge().text()).toBe('Required');
+      });
     });
 
     it('does not render icon by default', () => {
@@ -69,14 +79,24 @@ describe('EditSection', () => {
       expect(findStatusBadge().props('icon')).toBe('');
     });
 
-    it('renders icon when items count is passed', () => {
-      createComponent({ itemsCount });
-      expect(findStatusBadge().props('icon')).toBe('check-circle');
+    describe('when itemsCount is provided', () => {
+      beforeEach(() => {
+        createComponent({ itemsCount });
+      });
+
+      it('renders status badge icon', () => {
+        expect(findStatusBadge().props('icon')).toBe('check-circle');
+      });
     });
 
-    it('renders icon when isCompleted is true', () => {
-      createComponent({ isCompleted: true });
-      expect(findStatusBadge().props('icon')).toBe('check-circle');
+    describe('when isCompleted prop is true', () => {
+      beforeEach(() => {
+        createComponent({ isCompleted: true });
+      });
+
+      it('renders status badge icon', () => {
+        expect(findStatusBadge().props('icon')).toBe('check-circle');
+      });
     });
   });
 });

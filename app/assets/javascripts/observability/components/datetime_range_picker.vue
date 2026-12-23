@@ -106,6 +106,8 @@ export default {
     :default-min-date="defaultMinDate"
     :max-date-range="maxDateRange"
     :same-day-selection="true"
+    :from-label="__('From')"
+    :to-label="__('To')"
     :start-picker-state="state"
     :end-picker-state="state"
     @input="onDateRangeChange"
@@ -114,6 +116,7 @@ export default {
       <gl-form-input
         v-model="timeInputStart"
         :class="$options.TIME_INPUT_CLASS"
+        :aria-label="__('Start time')"
         type="time"
         step="10"
         :state="state"
@@ -124,6 +127,7 @@ export default {
       <gl-form-input
         v-model="timeInputEnd"
         :class="$options.TIME_INPUT_CLASS"
+        :aria-label="__('End time')"
         type="time"
         step="10"
         :state="state"

@@ -15,6 +15,7 @@ import {
   SPECIFIC_BRANCHES,
   TARGET_BRANCHES,
   TARGET_DEFAULT,
+  SCAN_EXECUTION_BRANCH_TYPE_OPTIONS,
   VALID_SCAN_EXECUTION_BRANCH_TYPE_OPTIONS,
 } from 'ee/security_orchestration/components/policy_editor/constants';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
@@ -26,6 +27,11 @@ describe('BaseRuleComponent', () => {
     branches: [],
   };
 
+  const branchTypesFor =
+    (namespaceType) =>
+    (options = {}) =>
+      SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ ...options, namespaceType });
+
   const createComponent = ({ props = {}, provide = {} } = {}) => {
     wrapper = shallowMountExtended(BaseRuleComponent, {
       propsData: {
@@ -33,7 +39,7 @@ describe('BaseRuleComponent', () => {
         ...props,
       },
       provide: {
-        namespaceType: NAMESPACE_TYPES.PROJECT,
+        scanExecutionBranchTypes: branchTypesFor(NAMESPACE_TYPES.PROJECT),
         ...provide,
       },
       stubs: {
@@ -71,7 +77,7 @@ describe('BaseRuleComponent', () => {
     it('selects pipeline rule', async () => {
       findRuleTypeDropDown().vm.$emit('select', SCAN_EXECUTION_RULES_PIPELINE_KEY);
       await nextTick();
-      const [eventPayload] = wrapper.emitted()['select-rule'];
+      const [eventPayload] = wrapper.emitted('select-rule');
 
       expect(eventPayload[0]).toEqual(SCAN_EXECUTION_RULES_PIPELINE_KEY);
     });
@@ -167,6 +173,60 @@ describe('BaseRuleComponent', () => {
     });
   });
 
+  describe('branch type options', () => {
+    it.each`
+      namespaceType              | type                            | includeTargetTypes
+      ${NAMESPACE_TYPES.GROUP}   | ${SCAN_EXECUTION_PIPELINE_RULE} | ${true}
+      ${NAMESPACE_TYPES.GROUP}   | ${SCAN_EXECUTION_SCHEDULE_RULE} | ${false}
+      ${NAMESPACE_TYPES.PROJECT} | ${SCAN_EXECUTION_PIPELINE_RULE} | ${true}
+      ${NAMESPACE_TYPES.PROJECT} | ${SCAN_EXECUTION_SCHEDULE_RULE} | ${false}
+    `(
+      'passes the provided $namespaceType options for a $type rule',
+      ({ namespaceType, type, includeTargetTypes }) => {
+        createComponent({
+          props: { initRule: { type, branches: [] } },
+          provide: { scanExecutionBranchTypes: branchTypesFor(namespaceType) },
+        });
+
+        expect(findBranchTypeSelector().props('branchTypes')).toEqual(
+          SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ namespaceType, includeTargetTypes }),
+        );
+      },
+    );
+
+    it.each`
+      type                            | includeTargetTypes
+      ${SCAN_EXECUTION_PIPELINE_RULE} | ${true}
+      ${SCAN_EXECUTION_SCHEDULE_RULE} | ${false}
+    `(
+      'asks the provided builder for target types $includeTargetTypes on a $type rule',
+      ({ type, includeTargetTypes }) => {
+        const scanExecutionBranchTypes = jest.fn().mockReturnValue([]);
+
+        createComponent({
+          props: { initRule: { type, branches: [] } },
+          provide: { scanExecutionBranchTypes },
+        });
+
+        expect(scanExecutionBranchTypes).toHaveBeenCalledWith(
+          expect.objectContaining({ includeTargetTypes }),
+        );
+      },
+    );
+
+    it('ignores a provided namespaceType', () => {
+      wrapper = shallowMountExtended(BaseRuleComponent, {
+        propsData: { initRule: { type: SCAN_EXECUTION_PIPELINE_RULE, branches: [] } },
+        provide: { namespaceType: NAMESPACE_TYPES.PROJECT },
+        stubs: { GlSprintf },
+      });
+
+      expect(findBranchTypeSelector().props('branchTypes')).toEqual(
+        SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ includeTargetTypes: true }),
+      );
+    });
+  });
+
   describe('branch types', () => {
     it.each(VALID_SCAN_EXECUTION_BRANCH_TYPE_OPTIONS)(
       'should select branch type %s',
@@ -218,19 +278,16 @@ describe('BaseRuleComponent', () => {
   describe('branch exceptions', () => {
     const exceptions = { branch_exceptions: ['main', 'test'] };
 
-    it.each`
-      title                                                       | namespaceType              | expectedResult
-      ${'renders branch exception selector on the project level'} | ${NAMESPACE_TYPES.PROJECT} | ${true}
-      ${'renders branch exception selector on the group level'}   | ${NAMESPACE_TYPES.GROUP}   | ${true}
-    `('$title', ({ namespaceType, expectedResult }) => {
-      createComponent({
-        provide: {
-          namespaceType,
-        },
-      });
+    it.each([NAMESPACE_TYPES.PROJECT, NAMESPACE_TYPES.GROUP])(
+      'renders branch exception selector with the %s branch types',
+      (namespaceType) => {
+        createComponent({
+          provide: { scanExecutionBranchTypes: branchTypesFor(namespaceType) },
+        });
 
-      expect(findBranchExceptionSelector().exists()).toBe(expectedResult);
-    });
+        expect(findBranchExceptionSelector().exists()).toBe(true);
+      },
+    );
 
     it('selects exceptions', () => {
       createComponent();
@@ -322,19 +379,26 @@ describe('BaseRuleComponent', () => {
     });
 
     describe('selection', () => {
-      it('updates the rule when pipeline sources are selected', async () => {
-        createComponent({
-          props: {
-            initRule: {
-              type: SCAN_EXECUTION_RULES_PIPELINE_KEY,
-              branch_type: TARGET_DEFAULT,
-            },
-          },
-        });
+      describe('when pipeline sources are selected', () => {
         const pipelineSources = { pipeline_sources: { including: ['web', 'api'] } };
-        await findPipelineSourceSelector().vm.$emit('select', pipelineSources);
 
-        expect(wrapper.emitted('changed')[0][0]).toEqual(expect.objectContaining(pipelineSources));
+        beforeEach(async () => {
+          createComponent({
+            props: {
+              initRule: {
+                type: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+                branch_type: TARGET_DEFAULT,
+              },
+            },
+          });
+          await findPipelineSourceSelector().vm.$emit('select', pipelineSources);
+        });
+
+        it('updates the rule', () => {
+          expect(wrapper.emitted('changed')[0][0]).toEqual(
+            expect.objectContaining(pipelineSources),
+          );
+        });
       });
 
       it('should remove selection from rule', () => {

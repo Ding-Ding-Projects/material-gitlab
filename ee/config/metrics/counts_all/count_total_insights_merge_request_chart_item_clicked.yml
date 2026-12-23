@@ -3,7 +3,7 @@ key_path: counts.count_total_insights_merge_request_chart_item_clicked
 description: Count of Insights merge request chart item clicked occurrences.
 product_group: optimize
 product_categories:
-- product_analytics
+- value_stream_management
 performance_indicator_type: []
 value_type: number
 status: active

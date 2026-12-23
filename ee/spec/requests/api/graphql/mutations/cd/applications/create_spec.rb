@@ -73,7 +73,8 @@ RSpec.describe 'Create a continuous deployment application', feature_category: :
           {
             name: 'web',
             artifact_sources: [
-              { name: 'api', source_ref: 'registry.example.com/acme/api' },
+              { name: 'api', source_ref: 'registry.example.com/acme/api',
+                source_config: { name: 'api', type: 'oci_image' } },
               { name: 'worker', source_ref: 'registry.example.com/acme/worker' }
             ]
           },
@@ -94,6 +95,10 @@ RSpec.describe 'Create a continuous deployment application', feature_category: :
           ['api', 'registry.example.com/acme/api'],
           ['worker', 'registry.example.com/acme/worker']
         )
+        expect(web_service.artifact_sources.find_by(name: 'api').source_config).to eq(
+          'name' => 'api', 'type' => 'oci_image'
+        )
+        expect(web_service.artifact_sources.find_by(name: 'worker').source_config).to eq({})
       end
 
       context 'when a nested artifact source is invalid' do

@@ -1,16 +1,12 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import {
-  GlCollapsibleListbox,
-  GlFormInput,
-  GlDatepicker,
-  GlFormCheckbox,
-  GlModal,
-} from '@gitlab/ui';
+import { GlCollapsibleListbox, GlDatepicker, GlFormGroup, GlModal } from '@gitlab/ui';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
+import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { createAlert } from '~/alert';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { ALERT_CONTAINER_SELECTOR } from 'ee/pages/projects/shared/permissions/secrets_manager/constants';
 import PermissionsModal from 'ee/pages/projects/shared/permissions/secrets_manager/components/secrets_manager_permissions_modal.vue';
 import createSecretsPermissionMutation from 'ee/pages/projects/shared/permissions/secrets_manager/graphql/create_secrets_permission.mutation.graphql';
@@ -31,6 +27,7 @@ import {
 jest.mock('~/alert');
 
 const mockToastShow = jest.fn();
+const RENDER_SLOT = '<div><slot></slot></div>';
 Vue.use(VueApollo);
 
 describe('SecretsManagerPermissionsModal', () => {
@@ -62,7 +59,11 @@ describe('SecretsManagerPermissionsModal', () => {
     },
   ];
 
-  const createComponent = ({ permissionCategory = null, context = 'project' } = {}) => {
+  const createComponent = ({
+    permissionCategory = null,
+    context = 'project',
+    mountFn = shallowMountExtended,
+  } = {}) => {
     const config = contextConfigs.find((c) => c.context === context);
 
     mockApollo = createMockApollo([
@@ -70,7 +71,7 @@ describe('SecretsManagerPermissionsModal', () => {
       [config.memberSearchQuery, mockMemberSearchQuery],
     ]);
 
-    wrapper = shallowMountExtended(PermissionsModal, {
+    wrapper = mountFn(PermissionsModal, {
       apolloProvider: mockApollo,
       propsData: {
         permissionCategory,
@@ -78,9 +79,13 @@ describe('SecretsManagerPermissionsModal', () => {
         projectId: 123,
         context,
       },
-      provide: {
-        groupPathRegex: /^[\w.-]+(?:\/[\w.-]+)*$/,
+      directives: {
+        GlTooltip: createMockDirective('gl-tooltip'),
       },
+      stubs:
+        mountFn === mountExtended
+          ? { GlModal: stubComponent(GlModal, { template: RENDER_SLOT }) }
+          : {},
       mocks: {
         $toast: { show: mockToastShow },
       },
@@ -88,23 +93,24 @@ describe('SecretsManagerPermissionsModal', () => {
   };
 
   const findDatepicker = () => wrapper.findComponent(GlDatepicker);
-  const findCheckbox = (index) => wrapper.findAllComponents(GlFormCheckbox).at(index);
+  const findReadMetadataCheckbox = () => wrapper.findComponentByTestId('read-metadata-checkbox');
+  const findReadValueCheckbox = () => wrapper.findComponentByTestId('read-value-checkbox');
+  const findDeleteCheckbox = () => wrapper.findComponentByTestId('delete-checkbox');
+  const findCreateCheckbox = () => wrapper.findComponentByTestId('create-checkbox');
+  const findUpdateCheckbox = () => wrapper.findComponentByTestId('update-checkbox');
+  const findTooltipIcon = () => wrapper.findByTestId('read-details-tooltip-icon');
+  const findScopesFormGroup = () =>
+    wrapper.findAllComponents(GlFormGroup).wrappers.find((w) => w.props('label') === 'Scopes');
   const findModal = () => wrapper.findComponent(GlModal);
   const findPrincipalField = () => wrapper.findComponent(GlCollapsibleListbox);
-  const findGroupPathInput = () => wrapper.findComponent(GlFormInput);
-  const findGroupPathFormGroup = () => wrapper.findByTestId('secret-permissions-group-path');
 
-  const inputRequiredFields = async (selectedItem = 'MAINTAINER', isGroup = false) => {
+  const inputRequiredFields = async (selectedItem = 'MAINTAINER') => {
     // expiredAt is optional
-    findCheckbox(0).vm.$emit('input', true);
-    findCheckbox(1).vm.$emit('input', true);
-    findCheckbox(2).vm.$emit('input', true);
+    findReadMetadataCheckbox().vm.$emit('input', true);
+    findReadValueCheckbox().vm.$emit('input', true);
+    findDeleteCheckbox().vm.$emit('input', true);
 
-    if (isGroup) {
-      findGroupPathInput().vm.$emit('input', 'my-org/sub-group');
-    } else {
-      findPrincipalField().vm.$emit('select', selectedItem);
-    }
+    findPrincipalField().vm.$emit('select', selectedItem);
 
     await nextTick();
   };
@@ -112,13 +118,12 @@ describe('SecretsManagerPermissionsModal', () => {
   const submitPermission = async ({
     includeOptionalFields = false,
     selectedItem = 'MAINTAINER',
-    isGroup = false,
   } = {}) => {
     if (includeOptionalFields) {
       findDatepicker().vm.$emit('input', new Date('2055-08-12'));
     }
 
-    await inputRequiredFields(selectedItem, isGroup);
+    await inputRequiredFields(selectedItem);
     findModal().vm.$emit('primary', { preventDefault: jest.fn() });
     await waitForPromises();
   };
@@ -138,8 +143,10 @@ describe('SecretsManagerPermissionsModal', () => {
       createComponent();
     });
 
-    it('hides modal when permission category is not provided', () => {
-      expect(findModal().props('visible')).toBe(false);
+    describe('when permission category is not provided', () => {
+      it('hides modal', () => {
+        expect(findModal().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -148,39 +155,85 @@ describe('SecretsManagerPermissionsModal', () => {
       createComponent({ permissionCategory: 'ROLE' });
     });
 
-    it('disables all checkboxes except the first', () => {
-      expect(findCheckbox(0).attributes('disabled')).toBeUndefined();
-      expect(findCheckbox(1).attributes('disabled')).toBeDefined();
-      expect(findCheckbox(2).attributes('disabled')).toBeDefined();
+    it('selects Read secret details by default', () => {
+      expect(findReadMetadataCheckbox().attributes('checked')).toBe('true');
     });
 
-    it('enables all checkboxes when the first checkbox is selected', async () => {
-      findCheckbox(0).vm.$emit('input', true);
-      await nextTick();
-
-      expect(findCheckbox(1).attributes('disabled')).toBeUndefined();
-      expect(findCheckbox(2).attributes('disabled')).toBeUndefined();
+    it('enables all checkboxes by default', () => {
+      expect(findReadValueCheckbox().attributes('disabled')).toBeUndefined();
+      expect(findDeleteCheckbox().attributes('disabled')).toBeUndefined();
+      expect(findCreateCheckbox().attributes('disabled')).toBeUndefined();
+      expect(findUpdateCheckbox().attributes('disabled')).toBeUndefined();
     });
 
-    it.each`
+    it('renders a tooltip explaining that Read secret details is required', () => {
+      const tooltip = getBinding(findTooltipIcon().element, 'gl-tooltip');
+
+      expect(findTooltipIcon().exists()).toBe(true);
+      expect(tooltip.value).toBeUndefined();
+      expect(findTooltipIcon().attributes('title')).toBe('Required to select any other scope.');
+    });
+
+    it('makes the tooltip icon focusable so keyboard users can open the tooltip', () => {
+      expect(findTooltipIcon().attributes('tabindex')).toBe('0');
+    });
+
+    describe('when the tooltip icon is clicked', () => {
+      beforeEach(async () => {
+        createComponent({ permissionCategory: 'ROLE', mountFn: mountExtended });
+        await findTooltipIcon().trigger('click');
+      });
+
+      it('keeps Read secret details selected and the other scopes enabled', () => {
+        expect(wrapper.find('input[type="checkbox"]').element.checked).toBe(true);
+        expect(wrapper.findByTestId('create-checkbox').element.disabled).toBe(false);
+      });
+    });
+
+    describe('when Read secret details is unselected', () => {
+      beforeEach(async () => {
+        findReadMetadataCheckbox().vm.$emit('input', false);
+        await nextTick();
+      });
+
+      it('disables all other checkboxes', () => {
+        expect(findReadValueCheckbox().attributes('disabled')).toBeDefined();
+        expect(findDeleteCheckbox().attributes('disabled')).toBeDefined();
+        expect(findCreateCheckbox().attributes('disabled')).toBeDefined();
+        expect(findUpdateCheckbox().attributes('disabled')).toBeDefined();
+      });
+
+      describe('when the modal is hidden', () => {
+        beforeEach(async () => {
+          findModal().vm.$emit('hidden');
+          await nextTick();
+        });
+
+        it('resets Read secret details to selected and the other scopes to enabled', () => {
+          expect(findReadMetadataCheckbox().attributes('checked')).toBe('true');
+          expect(findReadValueCheckbox().attributes('disabled')).toBeUndefined();
+        });
+      });
+    });
+
+    describe.each`
       modalEvent     | emittedEvent
       ${'canceled'}  | ${'hide'}
       ${'hidden'}    | ${'hide'}
       ${'secondary'} | ${'hide'}
-    `(
-      'emits the $emittedEvent event when $modalEvent event is triggered',
-      ({ modalEvent, emittedEvent }) => {
+    `('when $modalEvent event is triggered', ({ modalEvent, emittedEvent }) => {
+      it(`emits the ${emittedEvent} event`, () => {
         expect(wrapper.emitted(emittedEvent)).toBeUndefined();
 
         findModal().vm.$emit(modalEvent);
 
         expect(wrapper.emitted(emittedEvent)).toHaveLength(1);
-      },
-    );
+      });
+    });
   });
 
-  const USER_ITEMS = ['Administrator', 'John Doe'];
-  const ROLE_ITEMS = ['Reporter', 'Developer', 'Maintainer'];
+  const USER_ITEMS = ['Administrator', 'John Doe', 'Olivia Owner'];
+  const ROLE_ITEMS = ['Reporter', 'Security Manager', 'Developer', 'Maintainer'];
 
   describe.each([
     {
@@ -218,10 +271,27 @@ describe('SecretsManagerPermissionsModal', () => {
         it('renders template correctly', () => {
           expect(findModal().props('title')).toBe(title);
           expect(findDatepicker().exists()).toBe(true);
-          expect(findCheckbox(0).text()).toContain('Read metadata');
-          expect(findCheckbox(1).text()).toContain('Read value');
-          expect(findCheckbox(2).text()).toContain('Write');
-          expect(findCheckbox(3).text()).toContain('Delete');
+          expect(findReadMetadataCheckbox().text()).toContain('Read secret details');
+          expect(findReadMetadataCheckbox().text()).toContain(
+            'Read secret metadata. Does not grant permission to read secret values.',
+          );
+          expect(findReadValueCheckbox().text()).toContain('Read secret values');
+          expect(findReadValueCheckbox().text()).toContain(
+            'Retrieve secret values through the API.',
+          );
+          expect(findCreateCheckbox().text()).toMatch(/^Create secrets\s/);
+          expect(findCreateCheckbox().find('p').text()).toBe(
+            'Add new secrets. Does not grant permission to update existing secrets.',
+          );
+          expect(findUpdateCheckbox().text()).toMatch(/^Update secrets\s/);
+          expect(findUpdateCheckbox().find('p').text()).toBe(
+            'Update existing secrets. When cleared, users cannot update any secrets, including secrets they have created.',
+          );
+          expect(findDeleteCheckbox().text()).toContain('Delete secrets');
+          expect(findDeleteCheckbox().text()).toContain('Permanently delete secrets.');
+          expect(findScopesFormGroup().props('labelDescription')).toBe(
+            'Select the access scopes to grant to this user for GitLab Secrets Manager and related API endpoints.',
+          );
         });
 
         it('sets expiration date in the future', () => {
@@ -247,116 +317,114 @@ describe('SecretsManagerPermissionsModal', () => {
               id: principalId,
               type: category,
             },
-            actions: ['READ', 'READ_VALUE', 'WRITE'],
+            actions: ['READ', 'READ_VALUE', 'DELETE'],
             expiredAt: '2055-08-12',
+          });
+        });
+
+        describe('when only Create is selected', () => {
+          beforeEach(async () => {
+            findReadMetadataCheckbox().vm.$emit('input', true);
+            findCreateCheckbox().vm.$emit('input', true);
+            findPrincipalField().vm.$emit('select', selectedItem);
+            await nextTick();
+
+            findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+            await waitForPromises();
+          });
+
+          it('calls the create mutation with the CREATE action', () => {
+            expect(mockCreatePermission).toHaveBeenCalledWith(
+              expect.objectContaining({ actions: ['READ', 'CREATE'] }),
+            );
+          });
+        });
+
+        describe('when Create and Update are selected', () => {
+          beforeEach(async () => {
+            findReadMetadataCheckbox().vm.$emit('input', true);
+            findCreateCheckbox().vm.$emit('input', true);
+            await nextTick();
+            findUpdateCheckbox().vm.$emit('input', true);
+            findPrincipalField().vm.$emit('select', selectedItem);
+            await nextTick();
+
+            findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+            await waitForPromises();
+          });
+
+          it('calls the create mutation with the CREATE and UPDATE actions', () => {
+            expect(mockCreatePermission).toHaveBeenCalledWith(
+              expect.objectContaining({ actions: ['READ', 'CREATE', 'UPDATE'] }),
+            );
+          });
+        });
+
+        describe('when only Update is selected', () => {
+          beforeEach(async () => {
+            findReadMetadataCheckbox().vm.$emit('input', true);
+            await nextTick();
+            findUpdateCheckbox().vm.$emit('input', true);
+            findPrincipalField().vm.$emit('select', selectedItem);
+            await nextTick();
+
+            findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+            await waitForPromises();
+          });
+
+          it('calls the create mutation with the UPDATE action', () => {
+            expect(mockCreatePermission).toHaveBeenCalledWith(
+              expect.objectContaining({ actions: ['READ', 'UPDATE'] }),
+            );
+          });
+        });
+
+        describe('when Create is cleared after Update is selected', () => {
+          beforeEach(async () => {
+            findReadMetadataCheckbox().vm.$emit('input', true);
+            findCreateCheckbox().vm.$emit('input', true);
+            findUpdateCheckbox().vm.$emit('input', true);
+            await nextTick();
+            findCreateCheckbox().vm.$emit('input', false);
+            findPrincipalField().vm.$emit('select', selectedItem);
+            await nextTick();
+
+            findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+            await waitForPromises();
+          });
+
+          it('keeps Update selected', () => {
+            expect(mockCreatePermission).toHaveBeenCalledWith(
+              expect.objectContaining({ actions: ['READ', 'UPDATE'] }),
+            );
           });
         });
       },
     );
 
-    describe('GROUP permissions form', () => {
-      beforeEach(() => {
+    describe('when an Owner user is selected', () => {
+      beforeEach(async () => {
         mockCreatePermission = jest.fn().mockResolvedValue(contextConfig.mockSuccessResponse);
         mockMemberSearchQuery = jest
           .fn()
           .mockResolvedValue(contextConfig.mockMemberSearchQueryResponse);
-        createComponent({ permissionCategory: 'GROUP', context: contextName });
+        createComponent({ permissionCategory: 'USER', context: contextName });
+        findPrincipalField().vm.$emit('shown');
+        await waitForPromises();
       });
 
-      it('renders modal', () => {
-        expect(findModal().props('visible')).toBe(true);
+      it('lists the Owner user in the listbox', () => {
+        const items = findPrincipalField().props('items');
+
+        expect(items.map((item) => item.value)).toContain('olivia.owner');
       });
 
-      it('renders group path input instead of listbox', () => {
-        expect(findGroupPathInput().exists()).toBe(true);
-        expect(findPrincipalField().exists()).toBe(false);
-      });
+      it('submits the Owner as a USER principal', async () => {
+        await submitPermission({ selectedItem: 'olivia.owner' });
 
-      it('renders template correctly', () => {
-        expect(findModal().props('title')).toBe('Add group');
-        expect(findDatepicker().exists()).toBe(true);
-        expect(findCheckbox(0).text()).toContain('Read metadata');
-        expect(findCheckbox(1).text()).toContain('Read value');
-        expect(findCheckbox(2).text()).toContain('Write');
-        expect(findCheckbox(3).text()).toContain('Delete');
-      });
-
-      it('calls the create mutation with the correct variables', async () => {
-        await submitPermission({ includeOptionalFields: true, isGroup: true });
-
-        expect(mockCreatePermission).toHaveBeenCalledWith({
-          fullPath: contextConfig.fullPath,
-          principal: {
-            groupPath: 'my-org/sub-group',
-            type: 'GROUP',
-          },
-          actions: ['READ', 'READ_VALUE', 'WRITE'],
-          expiredAt: '2055-08-12',
-        });
-      });
-
-      describe('group path validation', () => {
-        const setGroupPath = async (path) => {
-          const groupPathInput = findGroupPathInput();
-          groupPathInput.vm.$emit('input', path);
-          groupPathInput.vm.$emit('blur');
-          await nextTick();
-        };
-
-        it('shows error state for invalid group path', async () => {
-          expect(findGroupPathFormGroup().attributes('state')).toBe('true');
-
-          await setGroupPath('invalid path with spaces');
-
-          expect(findGroupPathFormGroup().attributes('state')).toBeUndefined();
-        });
-
-        it('does not show error for blank group path', async () => {
-          expect(findGroupPathFormGroup().attributes('state')).toBe('true');
-
-          await setGroupPath('');
-
-          expect(findGroupPathFormGroup().attributes('state')).toBe('true');
-        });
-
-        it('does not show error for valid group path', async () => {
-          expect(findGroupPathFormGroup().attributes('state')).toBe('true');
-
-          await setGroupPath('my-group/sub-group');
-
-          expect(findGroupPathFormGroup().attributes('state')).toBe('true');
-        });
-
-        it('disables submit button when group path is invalid', async () => {
-          findCheckbox(0).vm.$emit('input', true);
-          await nextTick();
-
-          await setGroupPath('invalid path');
-
-          expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
-        });
-
-        it('enables submit button when group path is valid', async () => {
-          findCheckbox(0).vm.$emit('input', true);
-          await nextTick();
-
-          await setGroupPath('my-group/sub-group');
-
-          expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
-        });
-
-        it('re-enables submit button when error is cleared', async () => {
-          findCheckbox(0).vm.$emit('input', true);
-          await nextTick();
-
-          await setGroupPath('invalid path');
-          expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
-
-          await setGroupPath('my-group');
-          await nextTick();
-
-          expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
-        });
+        expect(mockCreatePermission).toHaveBeenCalledWith(
+          expect.objectContaining({ principal: { type: 'USER', id: 3 } }),
+        );
       });
     });
 
@@ -373,10 +441,24 @@ describe('SecretsManagerPermissionsModal', () => {
         expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
       });
 
-      it('enables submission button when required fields are provided', async () => {
-        await inputRequiredFields();
+      describe('when required fields are provided', () => {
+        it('enables submission button', async () => {
+          await inputRequiredFields();
 
-        expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
+          expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
+        });
+      });
+
+      describe('when Read secret details is cleared but other scopes are selected', () => {
+        beforeEach(async () => {
+          await inputRequiredFields();
+          findReadMetadataCheckbox().vm.$emit('input', false);
+          await nextTick();
+        });
+
+        it('disables submission button', () => {
+          expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+        });
       });
 
       it('emits the refetch event', async () => {
@@ -460,7 +542,7 @@ describe('SecretsManagerPermissionsModal', () => {
         expect(mockMemberSearchQuery).toHaveBeenCalledWith({
           fullPath: contextConfig.fullPath,
           search: '',
-          accessLevels: ['REPORTER', 'DEVELOPER', 'MAINTAINER'],
+          accessLevels: ['REPORTER', 'DEVELOPER', 'MAINTAINER', 'OWNER'],
           relations: contextConfig.relations,
         });
 
@@ -471,7 +553,7 @@ describe('SecretsManagerPermissionsModal', () => {
         expect(mockMemberSearchQuery).toHaveBeenCalledWith({
           fullPath: contextConfig.fullPath,
           search: 'Foo',
-          accessLevels: ['REPORTER', 'DEVELOPER', 'MAINTAINER'],
+          accessLevels: ['REPORTER', 'DEVELOPER', 'MAINTAINER', 'OWNER'],
           relations: contextConfig.relations,
         });
       });

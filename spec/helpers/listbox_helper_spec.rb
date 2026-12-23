@@ -2,13 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe ListboxHelper do
-  subject do
+RSpec.describe ListboxHelper, feature_category: :design_system do
+  subject(:node) do
     tag = helper.gl_redirect_listbox_tag(items, selected, html_options)
     Nokogiri::HTML.fragment(tag).children.first
   end
 
   before do
+    allow(helper).to receive(:current_user).and_return(nil)
     allow(helper).to receive(:sprite_icon).with(
       'chevron-down',
       css_class: 'gl-button-icon gl-new-dropdown-chevron gl-icon'
@@ -26,7 +27,7 @@ RSpec.describe ListboxHelper do
 
   describe '#gl_redirect_listbox_tag' do
     it 'creates root element with expected classes' do
-      expect(subject.classes).to include(
+      expect(node.classes).to include(
         *%w[
           gl-new-dropdown
           js-redirect-listbox
@@ -34,27 +35,27 @@ RSpec.describe ListboxHelper do
     end
 
     it 'sets data attributes for items and selected' do
-      expect(subject.attributes['data-items'].value).to eq(items.to_json)
-      expect(subject.attributes['data-selected'].value).to eq(selected)
+      expect(node.attributes['data-items'].value).to eq(items.to_json)
+      expect(node.attributes['data-selected'].value).to eq(selected)
     end
 
     it 'adds styled button' do
-      expect(subject.at_css('button').classes).to include(
+      expect(node.at_css('button').classes).to include(
         *%w[
           gl-new-dropdown-toggle
         ])
     end
 
     it 'sets button text to selected item' do
-      expect(subject.at_css('button').content.strip).to eq('Bar')
+      expect(node.at_css('button').content.strip).to eq('Bar')
     end
 
     context 'given html_options' do
       let(:html_options) { { class: 'test-class', data: { qux: 'qux' } } }
 
       it 'applies them to the root element' do
-        expect(subject.attributes['data-qux'].value).to eq('qux')
-        expect(subject.classes).to include('test-class')
+        expect(node.attributes['data-qux'].value).to eq('qux')
+        expect(node.classes).to include('test-class')
       end
     end
 
@@ -63,8 +64,8 @@ RSpec.describe ListboxHelper do
 
       with_them do
         it 'selects first item' do
-          expect(subject.at_css('button').content.strip).to eq('Foo')
-          expect(subject.attributes['data-selected'].value).to eq('foo')
+          expect(node.at_css('button').content.strip).to eq('Foo')
+          expect(node.attributes['data-selected'].value).to eq('foo')
         end
       end
     end

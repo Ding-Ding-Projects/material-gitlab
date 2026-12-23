@@ -1,21 +1,22 @@
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import Vue from 'vue';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import SettingsBlock from '~/vue_shared/components/settings/settings_block.vue';
 import StatusPageSettingsForm from 'ee/status_page_settings/components/settings_form.vue';
-import createStore from 'ee/status_page_settings/store';
+import { useStatusPageSettings } from 'ee/status_page_settings/store';
+
+Vue.use(PiniaVuePlugin);
 
 describe('Status Page settings form', () => {
   let wrapper;
-  const { state } = createStore();
-  const updateStatusPageSettingsSpy = jest.fn();
+  let pinia;
+  let store;
 
-  const fakeStore = () => {
-    return new Vuex.Store({
-      state,
-      actions: {
-        updateStatusPageSettings: updateStatusPageSettingsSpy,
-      },
+  const createComponent = () => {
+    wrapper = shallowMountExtended(StatusPageSettingsForm, {
+      global: { plugins: [pinia] },
+      stubs: { SettingsBlock },
     });
   };
 
@@ -25,10 +26,9 @@ describe('Status Page settings form', () => {
   const findSectionSubHeader = () => wrapper.findComponent({ ref: 'sectionSubHeader' });
 
   beforeEach(() => {
-    wrapper = shallowMountExtended(StatusPageSettingsForm, {
-      store: fakeStore(),
-      stubs: { SettingsBlock },
-    });
+    pinia = createTestingPinia();
+    store = useStatusPageSettings();
+    createComponent();
   });
 
   describe('default state', () => {
@@ -57,10 +57,16 @@ describe('Status Page settings form', () => {
   });
 
   describe('form', () => {
+    it('writes input changes to the store', async () => {
+      await wrapper.findComponent({ name: 'GlFormInput' }).vm.$emit('input', 'http://status.io');
+
+      expect(store.url).toBe('http://status.io');
+    });
+
     describe('submit button', () => {
       it('submits form on click', () => {
         findForm().trigger('submit');
-        expect(updateStatusPageSettingsSpy).toHaveBeenCalled();
+        expect(store.updateStatusPageSettings).toHaveBeenCalledTimes(1);
       });
     });
   });

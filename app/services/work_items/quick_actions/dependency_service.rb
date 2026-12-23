@@ -6,7 +6,7 @@ module WorkItems
       def can_admin_link?
         return false unless @target.is_a?(Issue)
 
-        @user.can?(:admin_issue_link, @target) # rubocop:disable Gitlab/Authz/PermissionCheck -- there is no more specific permission check for this.
+        Ability.allowed?(@user, :admin_issue_link, @target) # rubocop:disable Gitlab/Authz/PermissionCheck -- there is no more specific permission check for this.
       end
 
       def can_block?

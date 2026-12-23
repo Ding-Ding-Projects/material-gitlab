@@ -27,11 +27,11 @@ export default {
     <div class="timeline-content">
       <div class="note-header">
         <div class="note-header-info gl-mt-1">
-          <slot></slot>
+          <slot />
         </div>
       </div>
       <div class="note-body">
-        <slot name="body"></slot>
+        <slot name="body" />
       </div>
     </div>
   </timeline-entry-item>

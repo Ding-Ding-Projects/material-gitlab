@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Define custom Git attributes for your GitLab project to set options for file handling, display, locking, and storage.
 title: Git attributes
 ---
@@ -51,7 +51,7 @@ With this example configuration, Git maintains all `.xhtml` files in the reposit
 encoding in the local tree, but converts to and from UTF-8 when committing into the repository. GitLab
 renders the files accurately as it only sees correctly encoded UTF-8.
 
-If applying this configuration to an existing repository, files may need to be touched and recommitted
+If applying this configuration to an existing repository, files might need to be touched and recommitted
 if the local copy has the correct encoding but the repository does not. This can
 be performed for the whole repository by running `git add --renormalize .`.
 
@@ -68,13 +68,13 @@ For more information, see [syntax highlighting](highlighting.md).
 {{< details >}}
 
 - Tier: Free, Premium, Ultimate
-- Offering: GitLab Self-Managed, GitLab Dedicated
+- Offering: GitLab Self-Managed
 
 {{< /details >}}
 
 GitLab Self-Managed administrators can define [custom merge drivers](https://git-scm.com/docs/gitattributes#_defining_a_custom_merge_driver)
 in a GitLab configuration file, then use the custom merge drivers in a Git `.gitattributes` file.
-Custom merge drivers are not supported on GitLab.com.
+Custom merge drivers are not supported on GitLab.com or GitLab Dedicated.
 
 Custom merge drivers are a Git feature that gives you advanced control over conflict
 resolution.
@@ -107,6 +107,37 @@ How to configure a custom merge driver depends on the type of installation.
        ],
      },
    }
+   ```
+
+{{< /tab >}}
+
+{{< tab title="Helm chart (Kubernetes)" >}}
+
+If your Gitaly nodes run outside the Kubernetes cluster, such as in a
+[Cloud Native Hybrid](../../../../administration/reference_architectures/_index.md#cloud-native-hybrid)
+architecture, follow the Linux package instructions on each Gitaly node instead.
+
+1. Export the Helm values:
+
+   ```shell
+   helm get values gitlab > gitlab_values.yaml
+   ```
+
+1. Edit `gitlab_values.yaml`:
+
+   ```yaml
+   gitlab:
+     gitaly:
+       git:
+         config:
+           - key: "merge.foo.driver"
+             value: "true"
+   ```
+
+1. Save the file and apply the new values:
+
+   ```shell
+   helm upgrade -f gitlab_values.yaml gitlab gitlab/gitlab
    ```
 
 {{< /tab >}}

@@ -2,7 +2,6 @@
 
 class GroupScimAuthAccessToken < ApplicationRecord # rubocop:disable Gitlab/NamespacedClass,Gitlab/BoundedContexts -- Split from existing file
   include TokenAuthenticatable
-  include IgnorableColumns
 
   ignore_column :temp_source_id, remove_with: '18.8', remove_after: '2025-12-22'
 
@@ -26,7 +25,7 @@ class GroupScimAuthAccessToken < ApplicationRecord # rubocop:disable Gitlab/Name
   end
 
   def as_entity_json
-    ScimOauthAccessTokenEntity.new(self).as_json
+    Authn::GroupScimAuthAccessTokenEntity.new(self).as_json
   end
 
   def prefix_for_token

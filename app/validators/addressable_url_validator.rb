@@ -70,10 +70,28 @@ class AddressableUrlValidator < ActiveModel::EachValidator
     blocked_message: 'is blocked: %{exception_message}'
   }).freeze
 
+  def self.allow_setting_local_requests?
+    # We cannot use Gitlab::CurrentSettings as ApplicationSetting itself
+    # uses UrlValidator to validate urls. This ends up in a cycle
+    # when Gitlab::CurrentSettings creates an ApplicationSetting which then
+    # calls this validator.
+    #
+    # See https://gitlab.com/gitlab-org/gitlab/issues/9833
+    ApplicationSetting.current&.allow_local_requests_from_web_hooks_and_services?
+  end
+
+  def self.deny_all_requests_except_allowed?
+    ApplicationSetting.current&.deny_all_requests_except_allowed?
+  end
+
+  def self.outbound_local_requests_allowlist
+    ApplicationSetting.current&.outbound_local_requests_whitelist || [] # rubocop:disable Naming/InclusiveLanguage -- existing setting
+  end
+
   def initialize(options)
     options.reverse_merge!(DEFAULT_OPTIONS)
 
-    super(options)
+    super
   end
 
   def validate_each(record, attribute, value)
@@ -108,29 +126,9 @@ class AddressableUrlValidator < ActiveModel::EachValidator
 
   def blocker_args
     current_options.slice(*BLOCKER_VALIDATE_OPTIONS.keys).tap do |args|
-      if self.class.allow_setting_local_requests?
-        args[:allow_localhost] = args[:allow_local_network] = true
-      end
+      args[:allow_localhost] = args[:allow_local_network] = true if self.class.allow_setting_local_requests?
 
       args[:outbound_local_requests_allowlist] = self.class.outbound_local_requests_allowlist
     end
-  end
-
-  def self.allow_setting_local_requests?
-    # We cannot use Gitlab::CurrentSettings as ApplicationSetting itself
-    # uses UrlValidator to validate urls. This ends up in a cycle
-    # when Gitlab::CurrentSettings creates an ApplicationSetting which then
-    # calls this validator.
-    #
-    # See https://gitlab.com/gitlab-org/gitlab/issues/9833
-    ApplicationSetting.current&.allow_local_requests_from_web_hooks_and_services?
-  end
-
-  def self.deny_all_requests_except_allowed?
-    ApplicationSetting.current&.deny_all_requests_except_allowed?
-  end
-
-  def self.outbound_local_requests_allowlist
-    ApplicationSetting.current&.outbound_local_requests_whitelist || [] # rubocop:disable Naming/InclusiveLanguage -- existing setting
   end
 end

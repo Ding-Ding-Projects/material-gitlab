@@ -15,24 +15,24 @@ module API
         authorize!(:read_epic, epic)
       end
 
-      def authorize_admin_epic_tree_relation!
-        authorize!(:admin_epic_tree_relation, epic)
+      def authorize_update_epic_link!
+        authorize!(:update_epic_link, epic)
       end
 
       def authorize_create_epic_tree_relation!
         authorize!(:create_epic_tree_relation, epic)
       end
 
-      def authorize_can_admin_epic!
-        authorize!(:admin_epic, epic)
+      def authorize_can_update!
+        authorize!(:update_epic, epic)
       end
 
       def authorize_can_create!
-        authorize!(:admin_epic, user_group)
+        authorize!(:create_epic, user_group)
       end
 
       def authorize_can_destroy!
-        authorize!(:destroy_epic, epic)
+        authorize!(:delete_epic, epic)
       end
 
       # rubocop: disable CodeReuse/ActiveRecord

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IssuableMetricImage, feature_category: :observability do
+RSpec.describe IssuableMetricImage, feature_category: :incident_management do
   subject { build(:issuable_metric_image) }
 
   describe 'associations' do
@@ -49,11 +49,11 @@ RSpec.describe IssuableMetricImage, feature_category: :observability do
 
     let_it_be_with_refind(:issue) { create(:issue) }
 
-    context 'license enabled' do
+    context 'when license is enabled' do
       it { is_expected.to be(true) }
     end
 
-    context 'license disabled' do
+    context 'when license is disabled' do
       before do
         stub_licensed_features(incident_metric_upload: false)
       end
@@ -77,7 +77,7 @@ RSpec.describe IssuableMetricImage, feature_category: :observability do
       end
     end
 
-    context 'no asset path configured' do
+    context 'when no asset path is configured' do
       it 'returns a full URL with the base url and system path' do
         base_url = Gitlab.config.gitlab.base_url
         expect(file_path).to eq("#{base_url}#{expected_path}")

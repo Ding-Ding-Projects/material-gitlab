@@ -21,8 +21,8 @@ RSpec.describe Notes::CopyService, feature_category: :team_planning do
 
     subject(:execute_service) { described_class.new(user, from_noteable, to_noteable).execute }
 
-    context 'rewriting the note body' do
-      context 'simple notes' do
+    context 'when rewriting the note body' do
+      context 'with simple notes' do
         let_it_be(:notes, freeze: false) do
           [
             create(
@@ -107,7 +107,7 @@ RSpec.describe Notes::CopyService, feature_category: :team_planning do
         end
       end
 
-      context 'notes with mentions' do
+      context 'with notes with mentions' do
         let_it_be(:note_with_mention) { create(:note, noteable: from_noteable, author: from_noteable.author, project: from_noteable.project, note: "note with mention #{user.to_reference}") }
         let_it_be(:note_with_no_mention) { create(:note, noteable: from_noteable, author: from_noteable.author, project: from_noteable.project, note: "note without mention") }
 
@@ -121,7 +121,7 @@ RSpec.describe Notes::CopyService, feature_category: :team_planning do
         end
       end
 
-      context 'notes with reference' do
+      context 'with notes with reference' do
         let_it_be(:other_issue) { create(:issue, project: from_noteable.project) }
         let_it_be(:merge_request) { create(:merge_request) }
         let_it_be(:note) { create(:note, noteable: from_noteable, note: "See ##{other_issue.iid} and #{merge_request.project.full_path}!#{merge_request.iid}", project: from_noteable.project) }
@@ -147,7 +147,7 @@ RSpec.describe Notes::CopyService, feature_category: :team_planning do
         end
       end
 
-      context 'notes with upload' do
+      context 'with notes with upload' do
         let!(:note) { create(:note, noteable: from_noteable, note: "Simple text with image: #{build(:file_uploader, container: from_noteable.project).markdown_link} ", project: from_noteable.project) }
 
         it 'rewrites note content correctly' do
@@ -172,7 +172,7 @@ RSpec.describe Notes::CopyService, feature_category: :team_planning do
         end
       end
 
-      context 'discussion notes' do
+      context 'with discussion notes' do
         let_it_be(:note) { create(:note, noteable: from_noteable, note: 'sample note', project: from_noteable.project) }
         let_it_be(:discussion) { create(:discussion_note_on_issue, in_reply_to: note, note: 'reply to sample note') }
 

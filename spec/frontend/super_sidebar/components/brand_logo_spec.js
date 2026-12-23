@@ -39,11 +39,15 @@ describe('Brand Logo component', () => {
       expect(wrapper.find('a').attributes('href')).toBe('/');
     });
 
-    it('when logoUrl given empty', () => {
-      createWrapper({ logoUrl: '' });
+    describe('when logoUrl is empty', () => {
+      beforeEach(() => {
+        createWrapper({ logoUrl: '' });
+      });
 
-      expect(findBrandLogo().exists()).toBe(false);
-      expect(findDefaultLogo().exists()).toBe(true);
+      it('renders the default logo', () => {
+        expect(findBrandLogo().exists()).toBe(false);
+        expect(findDefaultLogo().exists()).toBe(true);
+      });
     });
   });
 
@@ -70,12 +74,16 @@ describe('Brand Logo component', () => {
       expect(getTooltip()).toBeNull();
     });
 
-    it('calls hasTouchCapability when computing tooltip', () => {
-      touchDetection.hasTouchCapability.mockReturnValue(false);
-      createWrapper();
+    describe('when computing tooltip', () => {
+      beforeEach(() => {
+        touchDetection.hasTouchCapability.mockReturnValue(false);
+        createWrapper();
+      });
 
-      expect(getTooltip()).toBe('Homepage');
-      expect(touchDetection.hasTouchCapability).toHaveBeenCalled();
+      it('calls hasTouchCapability', () => {
+        expect(getTooltip()).toBe('Homepage');
+        expect(touchDetection.hasTouchCapability).toHaveBeenCalled();
+      });
     });
   });
 });

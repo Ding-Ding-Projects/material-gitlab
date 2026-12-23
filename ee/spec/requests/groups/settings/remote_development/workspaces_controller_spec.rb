@@ -26,6 +26,8 @@ RSpec.describe Groups::Settings::RemoteDevelopment::WorkspacesController,
 
           expect(response).to have_gitlab_http_status(:ok)
         end
+
+        it_behaves_like 'hides the settings search bar'
       end
 
       context 'with remote development not licensed' do

@@ -55,12 +55,12 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
         stub_licensed_features(group_ip_restriction: true)
       end
 
-      context 'group with restriction' do
+      context 'when group has restriction' do
         before do
           create(:ip_restriction, group: group, range: range)
         end
 
-        context 'address is within the range' do
+        context 'when address is within the range' do
           let(:range) { '192.168.0.0/24' }
 
           context 'when actor is a DeployKey with access to project' do
@@ -108,7 +108,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
           end
         end
 
-        context 'address is outside the range' do
+        context 'when address is outside the range' do
           let(:range) { '10.0.0.0/8' }
 
           context 'when actor is a DeployKey with access to project' do
@@ -157,7 +157,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
         end
       end
 
-      context 'group without restriction' do
+      context 'when group has no restriction' do
         context 'when actor is a DeployKey with access to project' do
           let(:actor) { deploy_key }
 
@@ -255,9 +255,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
       end
 
       it 'allows githook for new branch with an old bad commit' do
-        bad_commit = double("Commit", safe_message: 'Some change', id: end_sha).as_null_object
-        ref_object = double(name: 'heads/master')
-        allow(bad_commit).to receive(:refs).and_return([ref_object])
+        bad_commit = object_double(project.commit(end_sha), safe_message: 'Some change', id: end_sha, parent_ids: []).as_null_object
         allow_next_instance_of(Repository) do |instance|
           allow(instance).to receive(:commits_between).and_return([bad_commit])
         end
@@ -269,9 +267,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
       end
 
       it 'allows githook for any change with an old bad commit' do
-        bad_commit = double("Commit", safe_message: 'Some change', id: end_sha).as_null_object
-        ref_object = double(name: 'heads/master')
-        allow(bad_commit).to receive(:refs).and_return([ref_object])
+        bad_commit = object_double(project.commit(end_sha), safe_message: 'Some change', id: end_sha, parent_ids: []).as_null_object
         allow(project.repository).to receive(:commits_between).and_return([bad_commit])
 
         project.create_push_rule(commit_message_regex: "Change some files")
@@ -281,12 +277,8 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
       end
 
       it 'does not allow any change from Web UI with bad commit' do
-        bad_commit = double("Commit", safe_message: 'Some change', id: end_sha).as_null_object
-        # We use tmp ref a a temporary for Web UI commiting
-        ref_object = double(name: 'refs/tmp')
-        allow(bad_commit).to receive(:refs).and_return([ref_object])
-        allow(project.repository).to receive(:commits_between).and_return([bad_commit])
-        allow(project.repository).to receive(:new_commits).and_return([bad_commit])
+        bad_commit = object_double(project.commit(end_sha), safe_message: 'Some change', id: end_sha, parent_ids: []).as_null_object
+        allow(project.repository).to receive_messages(commits_between: [bad_commit], new_commits: [bad_commit])
 
         project.create_push_rule(commit_message_regex: "Change some files")
 
@@ -574,7 +566,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
     let_it_be_with_reload(:primary_node) { create(:geo_node, :primary) }
     let_it_be_with_reload(:secondary_node) { create(:geo_node) }
 
-    context 'git pull' do
+    context 'when using git pull' do
       let(:actor) { :geo }
 
       it { expect { pull_changes }.not_to raise_error }
@@ -643,7 +635,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
       end
     end
 
-    context 'git push' do
+    context 'when using git push' do
       context 'for a primary' do
         before do
           stub_licensed_features(geo: true)
@@ -872,7 +864,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
     }
 
     [%w[feature exact], ['feat*', 'wildcard']].each do |protected_branch_name, protected_branch_type|
-      context "user-specific access control" do
+      context "with user-specific access control" do
         let(:user) { create(:user) }
 
         context "when a specific user is allowed to push into the #{protected_branch_type} protected branch" do
@@ -925,7 +917,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
         end
       end
 
-      context "group-specific access control" do
+      context "with group-specific access control" do
         let(:user) { create(:user) }
         let(:group) { create(:group) }
 
@@ -986,7 +978,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
       project.add_developer(user)
     end
 
-    context 'user with a smartcard session', :clean_gitlab_redis_sessions do
+    context 'when user has a smartcard session', :clean_gitlab_redis_sessions do
       let(:session_id) { '42' }
       let(:stored_session) do
         { 'smartcard_signins' => { 'last_signin_at' => 5.minutes.ago } }
@@ -1008,7 +1000,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
       end
     end
 
-    context 'user without a smartcard session' do
+    context 'when user has no smartcard session' do
       it 'does not allow pull changes' do
         expect { pull_changes }.to raise_error(Gitlab::GitAccess::ForbiddenError)
       end
@@ -1060,7 +1052,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
         end
       end
 
-      context 'based on the duration set by the `git_two_factor_session_expiry` setting' do
+      context 'with the duration set by the `git_two_factor_session_expiry` setting' do
         let_it_be(:git_two_factor_session_expiry) { 20 }
         let_it_be(:redis_key_expiry_at) { git_two_factor_session_expiry.minutes.from_now }
 
@@ -1076,7 +1068,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
         end
 
         def stub_redis
-          redis = double(:redis)
+          redis = instance_double(::Redis)
           expect(Gitlab::Redis::Sessions).to receive(:with).at_most(:twice).and_yield(redis)
 
           expect(redis).to(
@@ -1086,7 +1078,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
                        .and_return(value_of_key)
         end
 
-        context 'at a time before the stipulated expiry' do
+        context 'when it is at a time before the stipulated expiry' do
           it 'allows push and pull access' do
             travel_to(10.minutes.from_now) do
               stub_redis
@@ -1099,7 +1091,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
           end
         end
 
-        context 'at a time after the stipulated expiry' do
+        context 'when it is at a time after the stipulated expiry' do
           it 'does not allow push and pull access' do
             travel_to(30.minutes.from_now) do
               stub_redis
@@ -1245,7 +1237,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
 
       where(:project_namespace, :git_check_enforced?, :owner_of_project_namespace?, :owner_of_root_group?, :active_session?, :user_is_admin?, :enable_admin_mode?, :user_is_auditor?, :shared_examples) do
         # Project without a namespace
-        nil              | nil   | nil   | nil   | nil   | nil   | nil   | nil   | 'Git access allowed'
+        nil              | nil   | nil   | nil   | nil   | nil | nil | nil | 'Git access allowed'
 
         # Project with a namespace
         ref(:root_group) | false | nil   | nil   | nil   | nil   | nil   | nil   | 'Git access allowed'
@@ -1349,6 +1341,79 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
     end
   end
 
+  describe '#check_read_only_push!' do
+    let(:changes) { Gitlab::GitAccess::ANY }
+
+    def push_access_check
+      access.check('git-receive-pack', changes)
+    end
+
+    context 'when continuous GitHub sync is on' do
+      before do
+        project.update!(import_type: 'github')
+        create(:import_sync_repository, project: project,
+          authority_state: :provider_canonical)
+        project.association(:import_sync_repository).reset
+      end
+
+      context 'when the user can manage the project' do
+        before do
+          project.add_maintainer(user)
+        end
+
+        it 'blocks git push' do
+          expect { push_access_check }.to raise_forbidden(
+            'Git push is not allowed because updates from GitHub are on for this project. ' \
+              'Push to GitHub, or ask a project Maintainer or Owner to stop updates in project repository settings.'
+          )
+        end
+      end
+
+      context 'when the user cannot manage the project' do
+        before do
+          project.add_developer(user)
+        end
+
+        it 'blocks git push' do
+          expect { push_access_check }.to raise_forbidden(
+            'Git push is not allowed because updates from GitHub are on for this project. ' \
+              'Push to GitHub, or ask a project Maintainer or Owner to stop updates in project repository settings.'
+          )
+        end
+      end
+
+      context 'when pushing via a DeployKey, which has no associated user' do
+        let_it_be_with_reload(:deploy_key) { create(:deploy_key, user: user) }
+        let(:actor) { deploy_key }
+
+        before do
+          deploy_key.deploy_keys_projects.create!(project: project, can_push: true)
+        end
+
+        it 'blocks git push' do
+          expect { push_access_check }.to raise_forbidden(
+            'Git push is not allowed because updates from GitHub are on for this project. ' \
+              'Push to GitHub, or ask a project Maintainer or Owner to stop updates in project repository settings.'
+          )
+        end
+      end
+    end
+
+    context 'when continuous GitHub sync is off' do
+      before do
+        project.add_maintainer(user)
+        project.update!(import_type: 'github')
+        create(:import_sync_repository, project: project,
+          authority_state: :gitlab_canonical)
+        project.association(:import_sync_repository).reset
+      end
+
+      it 'allows git push' do
+        expect { push_access_check }.not_to raise_error
+      end
+    end
+  end
+
   describe '#check_valid_actor!' do
     before do
       project.add_maintainer(user)
@@ -1357,14 +1422,14 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
     context 'for LDAPKey' do
       let(:actor) { build(:ldap_key, user: user) }
 
-      context 'key is valid' do
+      context 'when key is valid' do
         it 'allows pull and push access', :aggregate_failures do
           expect { pull_changes }.not_to raise_error
           expect { push_changes }.not_to raise_error
         end
       end
 
-      context 'key is expired' do
+      context 'when key is expired' do
         before do
           actor.expires_at = 2.days.ago
         end
@@ -1375,7 +1440,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
         end
       end
 
-      context 'key is too small' do
+      context 'when key is too small' do
         before do
           stub_application_setting(rsa_key_restriction: 4096)
         end
@@ -1387,7 +1452,7 @@ RSpec.describe Gitlab::GitAccess, feature_category: :system_access do
         end
       end
 
-      context 'key type is not allowed' do
+      context 'when key type is not allowed' do
         before do
           stub_application_setting(rsa_key_restriction: ApplicationSetting::FORBIDDEN_KEY_VALUE)
         end

@@ -61,11 +61,11 @@ export default {
     operationsDropdownItems() {
       return [
         {
-          text: this.$options.i18n.applyFramework,
+          text: s__('ComplianceReport|Apply frameworks to selected projects'),
           value: this.$options.operations.APPLY_OPERATION,
         },
         {
-          text: this.$options.i18n.removeFramework,
+          text: s__('ComplianceReport|Remove frameworks from selected projects'),
           value: this.$options.operations.REMOVE_OPERATION,
         },
       ];
@@ -128,11 +128,6 @@ export default {
   },
   i18n: {
     dropdownActionPlaceholder: s__('ComplianceReport|Choose one bulk action'),
-    applyFramework: s__('ComplianceReport|Apply frameworks to selected projects'),
-    removeFramework: s__('ComplianceReport|Remove frameworks from selected projects'),
-    operationSelectionTooltip: s__(
-      'ComplianceReport|Select at least one project to apply the bulk action',
-    ),
   },
   operations: {
     APPLY_OPERATION: 'apply',
@@ -155,7 +150,7 @@ export default {
       </gl-sprintf>
     </span>
     <gl-tooltip :target="() => $refs.operations" :disabled="hasSelection">
-      {{ $options.i18n.operationSelectionTooltip }}
+      {{ s__('ComplianceReport|Select at least one project to apply the bulk action') }}
     </gl-tooltip>
     <div ref="operations" class="gl-mb-4 gl-pl-0 @md/panel:gl-mb-0 @md/panel:gl-pl-5">
       <gl-collapsible-listbox

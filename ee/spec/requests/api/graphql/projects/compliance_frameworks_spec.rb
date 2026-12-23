@@ -21,7 +21,7 @@ RSpec.describe 'getting compliance frameworks for a collection of projects', fea
     end
   end
 
-  context 'querying a single project' do
+  context 'when querying a single project' do
     let(:single_project_query) do
       graphql_query_for(
         :projects, { ids: [project_ids.first] }, "nodes { #{query_nodes(:compliance_frameworks)} }"
@@ -29,9 +29,14 @@ RSpec.describe 'getting compliance frameworks for a collection of projects', fea
     end
 
     it 'avoids N+1 queries', :use_sql_query_cache do
-      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: current_user) }
+      # Warm up first, so that one-time queries do not pad the control.
+      post_graphql(single_project_query, current_user: current_user)
 
-      expect { post_graphql(single_project_query, current_user: current_user) }.not_to exceed_all_query_limit(control)
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        post_graphql(single_project_query, current_user: current_user)
+      end
+
+      expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
     end
 
     it 'contains the expected compliance framework' do
@@ -41,7 +46,7 @@ RSpec.describe 'getting compliance frameworks for a collection of projects', fea
     end
   end
 
-  context 'projects can have a compliance framework' do
+  context 'when projects can have a compliance framework' do
     let_it_be(:compliance_projects) { create_list(:project, 2, :with_compliance_framework) }
     let_it_be(:non_compliance_project) { create(:project) }
 
@@ -59,16 +64,16 @@ RSpec.describe 'getting compliance frameworks for a collection of projects', fea
       post_graphql(query, current_user: current_user)
     end
 
-    subject { graphql_data_at(:projects, :nodes).map { |p| p.dig('complianceFrameworks', 'nodes') } }
+    subject(:frameworks) { graphql_data_at(:projects, :nodes).map { |p| p.dig('complianceFrameworks', 'nodes') } }
 
     it 'contains the correct number of compliance frameworks' do
-      expect(subject[0].size).to eq 0
-      expect(subject[1].size).to eq 1
-      expect(subject[2].size).to eq 1
+      expect(frameworks[0].size).to eq 0
+      expect(frameworks[1].size).to eq 1
+      expect(frameworks[2].size).to eq 1
     end
   end
 
-  context 'projects that share the same compliance framework' do
+  context 'when projects share the same compliance framework' do
     let_it_be(:framework) { create(:compliance_framework) }
     let_it_be(:project_1) { create(:project, compliance_framework_settings: create_list(:compliance_framework_project_setting, 1, compliance_management_framework: framework)) }
     let_it_be(:project_2) { create(:project, compliance_framework_settings: create_list(:compliance_framework_project_setting, 1, compliance_management_framework: framework)) }
@@ -86,10 +91,10 @@ RSpec.describe 'getting compliance frameworks for a collection of projects', fea
       post_graphql(query, current_user: current_user)
     end
 
-    subject { graphql_data_at(:projects, :nodes).map { |p| p.dig('complianceFrameworks', 'nodes', 0, 'id') } }
+    subject(:framework_ids) { graphql_data_at(:projects, :nodes).map { |p| p.dig('complianceFrameworks', 'nodes', 0, 'id') } }
 
     it 'shares the same compliance framework id' do
-      expect(subject[0]).to eq(subject[1])
+      expect(framework_ids[0]).to eq(framework_ids[1])
     end
   end
 end

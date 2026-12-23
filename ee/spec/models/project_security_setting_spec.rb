@@ -12,7 +12,7 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
   end
 
   describe 'associations' do
-    subject { create(:project).security_setting }
+    subject { build(:project_security_setting) }
 
     it { is_expected.to belong_to(:project) }
   end
@@ -52,9 +52,11 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
       end
     end
 
-    context 'when changing container_scanning_for_registry_enabled value' do
-      let(:setting) { create(:project_security_setting, container_scanning_for_registry_enabled: false) }
+    let_it_be_with_reload(:setting) do
+      create(:project_security_setting, container_scanning_for_registry_enabled: false)
+    end
 
+    context 'when changing container_scanning_for_registry_enabled value' do
       it 'schedules analyzer status update worker when value changes' do
         expect(Security::AnalyzersStatus::SettingChangedUpdateWorker)
           .to receive(:perform_async).with([setting.project_id], 'container_scanning')
@@ -64,8 +66,6 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
     end
 
     context 'when updating container_scanning_for_registry_enabled value to the already existing value' do
-      let!(:setting) { create(:project_security_setting, container_scanning_for_registry_enabled: false) }
-
       it 'does not schedule worker when value does not change' do
         expect(Security::AnalyzersStatus::SettingChangedUpdateWorker)
           .not_to receive(:perform_async)
@@ -118,9 +118,9 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
       end
     end
 
-    context 'when changing secret_push_protection_enabled value' do
-      let!(:setting) { create(:project_security_setting, secret_push_protection_enabled: false) }
+    let_it_be_with_reload(:setting) { create(:project_security_setting, secret_push_protection_enabled: false) }
 
+    context 'when changing secret_push_protection_enabled value' do
       it 'schedules analyzer status update worker when value changes' do
         expect(Security::AnalyzersStatus::SettingChangedUpdateWorker)
           .to receive(:perform_async).with([setting.project_id], 'secret_detection')
@@ -130,8 +130,6 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
     end
 
     context 'when updating secret_push_protection_enabled value to the already existing value' do
-      let!(:setting) { create(:project_security_setting, secret_push_protection_enabled: false) }
-
       it 'does not schedule worker when value does not change' do
         expect(Security::AnalyzersStatus::SettingChangedUpdateWorker)
           .not_to receive(:perform_async)
@@ -142,7 +140,7 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
   end
 
   describe 'validity_checks_enabled tracking' do
-    let!(:setting) { create(:project_security_setting, validity_checks_enabled: false) }
+    let_it_be_with_reload(:setting) { create(:project_security_setting, validity_checks_enabled: false) }
 
     context 'when validity_checks_enabled changes from false to true' do
       it 'does not track internal event disabled_validity_checks' do
@@ -196,7 +194,7 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
   end
 
   describe 'fast_dependency_paths_enabled tracking' do
-    let!(:setting) { create(:project_security_setting, fast_dependency_paths_enabled: false) }
+    let_it_be_with_reload(:setting) { create(:project_security_setting, fast_dependency_paths_enabled: false) }
 
     context 'when fast_dependency_paths_enabled changes from false to true' do
       it 'tracks internal event enabled_fast_dependency_paths' do
@@ -245,24 +243,6 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
         )
 
         setting.update!(secret_push_protection_enabled: true)
-      end
-    end
-  end
-
-  describe '#set_validity_checks' do
-    where(:value_before, :enabled, :value_after) do
-      true  | false | false
-      true  | true  | true
-      false | true  | true
-      false | false | false
-    end
-
-    with_them do
-      let(:setting) { create(:project_security_setting, validity_checks_enabled: value_before) }
-
-      it 'updates the attribute and returns the new value' do
-        expect(setting.set_validity_checks!(enabled: enabled)).to eq(value_after)
-        expect(setting.reload.validity_checks_enabled).to eq(value_after)
       end
     end
   end
@@ -330,9 +310,10 @@ RSpec.describe ProjectSecuritySetting, feature_category: :software_composition_a
 
   describe 'scopes' do
     describe '.for_projects' do
-      let_it_be(:project_1) { create(:project) }
-      let_it_be(:project_2) { create(:project) }
-      let_it_be(:project_3) { create(:project) }
+      let_it_be(:namespace) { create(:namespace) }
+      let_it_be(:project_1) { create(:project, namespace: namespace) }
+      let_it_be(:project_2) { create(:project, namespace: namespace) }
+      let_it_be(:project_3) { create(:project, namespace: namespace) }
 
       it 'only returns security settings for selected projects' do
         expect(described_class.for_projects([project_1.id, project_2.id]))

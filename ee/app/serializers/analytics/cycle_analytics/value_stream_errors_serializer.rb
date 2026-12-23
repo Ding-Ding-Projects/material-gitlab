@@ -24,7 +24,7 @@ module Analytics
         @value_stream = value_stream
       end
 
-      def as_json(options = {})
+      def as_json(_options = {})
         value_stream.errors.messages.each_with_object({}) do |(attribute, messages), errors|
           # Parse out the indexed stage errors: "stages[1].name"
           if attribute.to_s.start_with?('stages[')

@@ -5,13 +5,17 @@ require 'spec_helper'
 RSpec.describe DeployToken, feature_category: :continuous_delivery do
   subject(:deploy_token) { create(:deploy_token) }
 
-  it { is_expected.to have_many :project_deploy_tokens }
-  it { is_expected.to have_many(:projects).through(:project_deploy_tokens) }
-  it { is_expected.to have_many :group_deploy_tokens }
-  it { is_expected.to have_many(:groups).through(:group_deploy_tokens) }
-  it { is_expected.to belong_to(:user).with_foreign_key('creator_id') }
-  it { is_expected.to belong_to(:owner_project).class_name('Project').optional }
-  it { is_expected.to belong_to(:owner_group).class_name('Group').optional }
+  describe 'associations' do
+    subject(:deploy_token) { build_stubbed(:deploy_token) }
+
+    it { is_expected.to have_many :project_deploy_tokens }
+    it { is_expected.to have_many(:projects).through(:project_deploy_tokens) }
+    it { is_expected.to have_many :group_deploy_tokens }
+    it { is_expected.to have_many(:groups).through(:group_deploy_tokens) }
+    it { is_expected.to belong_to(:user).with_foreign_key('creator_id') }
+    it { is_expected.to belong_to(:owner_project).class_name('Project').optional }
+    it { is_expected.to belong_to(:owner_group).class_name('Group').optional }
+  end
 
   it_behaves_like 'having unique enum values'
 
@@ -37,7 +41,7 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
 
     context 'expired' do
       before do
-        deploy_token.update!(expires_at: Date.today - 1.month)
+        deploy_token.update!(expires_at: Date.current - 1.month)
       end
 
       it { is_expected.to be(false) }
@@ -83,12 +87,142 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     end
   end
 
+  describe '#token' do
+    include ::TokenAuthenticatableMatchers
+
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:root_group) { create(:group, organization: organization) }
+    let_it_be(:subgroup) { create(:group, parent: root_group, organization: organization) }
+    let_it_be(:project) { create(:project, group: subgroup, organization: organization) }
+
+    let(:deploy_token) { create(:deploy_token, projects: [project]) }
+    let(:expected_token_prefix) { described_class::DEPLOY_TOKEN_PREFIX }
+
+    subject(:token) { deploy_token.token }
+
+    shared_examples 'a non-routable deploy token' do
+      let(:devise_token) { 'devise-token' }
+
+      before do
+        allow(Devise).to receive(:friendly_token).and_return(devise_token)
+      end
+
+      it_behaves_like 'an encrypted token' do
+        let(:expected_token) { token }
+        let(:expected_token_payload) { devise_token }
+        let(:expected_encrypted_token) { deploy_token.token_encrypted }
+      end
+    end
+
+    context 'when the routable_deploy_token feature flag is disabled' do
+      before do
+        stub_feature_flags(routable_deploy_token: false)
+      end
+
+      it_behaves_like 'a non-routable deploy token'
+    end
+
+    context 'when the routable_deploy_token feature flag is enabled' do
+      include_context 'with token authenticatable routable token context'
+
+      it 'fits the token_encrypted column with the largest ids and instance prefix' do
+        max_id = (2**63) - 1
+        stub_config_cell({ enabled: true, id: max_id })
+        stub_application_setting(instance_token_prefix: 'a' * 20)
+        deploy_token = build(:deploy_token, projects: [project], project_id: project.id)
+        allow(deploy_token).to receive_messages(organization_id: max_id, project_id: max_id)
+
+        deploy_token.save!
+
+        expect(deploy_token.token).to start_with("#{'a' * 20}-#{expected_token_prefix}")
+        expect(deploy_token.token_encrypted.length).to be <= described_class.columns_hash['token_encrypted'].limit
+        max_id36 = max_id.to_s(36)
+        expect(decoded_routing_payload(deploy_token.token)).to eq("c:#{max_id36}\no:#{max_id36}\np:#{max_id36}")
+      end
+    end
+
+    context 'when the routable_deploy_token feature flag is enabled for the top-level group' do
+      include_context 'with token authenticatable routable token context'
+
+      before do
+        stub_feature_flags(routable_deploy_token: root_group)
+      end
+
+      context 'when the token is of project type in a subgroup' do
+        it_behaves_like 'an encrypted routable token' do
+          let(:expected_token) { token }
+          let(:expected_random_bytes) { random_bytes }
+          let(:expected_encrypted_token) { deploy_token.token_encrypted }
+          let(:expected_routing_payload) do
+            "c:1\no:#{organization.id.to_s(36)}\np:#{project.id.to_s(36)}"
+          end
+        end
+      end
+
+      context 'when the token is of group type for a subgroup' do
+        let(:deploy_token) { create(:deploy_token, :group, groups: [subgroup]) }
+
+        it_behaves_like 'an encrypted routable token' do
+          let(:expected_token) { token }
+          let(:expected_random_bytes) { random_bytes }
+          let(:expected_encrypted_token) { deploy_token.token_encrypted }
+          let(:expected_routing_payload) do
+            "c:1\ng:#{subgroup.id.to_s(36)}\no:#{organization.id.to_s(36)}"
+          end
+        end
+      end
+    end
+
+    context 'when the token is of project type in a personal namespace' do
+      let_it_be(:personal_project) { create(:project, organization: organization) }
+
+      let(:deploy_token) { create(:deploy_token, projects: [personal_project]) }
+
+      context 'when the routable_deploy_token feature flag is enabled for the user namespace' do
+        include_context 'with token authenticatable routable token context'
+
+        before do
+          stub_feature_flags(routable_deploy_token: personal_project.namespace)
+        end
+
+        it_behaves_like 'an encrypted routable token' do
+          let(:expected_token) { token }
+          let(:expected_random_bytes) { random_bytes }
+          let(:expected_encrypted_token) { deploy_token.token_encrypted }
+          let(:expected_routing_payload) do
+            "c:1\no:#{organization.id.to_s(36)}\np:#{personal_project.id.to_s(36)}"
+          end
+        end
+      end
+
+      context 'when the routable_deploy_token feature flag is enabled only for a group' do
+        before do
+          stub_feature_flags(routable_deploy_token: root_group)
+        end
+
+        it_behaves_like 'a non-routable deploy token'
+      end
+    end
+
+    context 'when the routable_deploy_token feature flag is enabled for another top-level group' do
+      before do
+        stub_feature_flags(routable_deploy_token: create(:group))
+      end
+
+      it_behaves_like 'a non-routable deploy token'
+    end
+  end
+
   describe '#bot?' do
+    let(:deploy_token) { build(:deploy_token) }
+
     it { expect(deploy_token.bot?).to be_truthy }
   end
 
   describe '#ensure_at_least_one_scope' do
     context 'with at least one scope' do
+      let(:deploy_token) { build(:deploy_token) }
+
       it { is_expected.to be_valid }
     end
 
@@ -164,7 +298,7 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
 
     context 'with only one scope' do
       it 'returns scopes assigned to DeployToken' do
-        deploy_token = create(:deploy_token, read_registry: false, write_registry: false)
+        deploy_token = build_stubbed(:deploy_token, read_registry: false, write_registry: false)
         expect(deploy_token.scopes).to eq([:read_repository])
       end
     end
@@ -186,6 +320,8 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     end
 
     context "when it hasn't been revoked and is not expired" do
+      let(:deploy_token) { build_stubbed(:deploy_token) }
+
       it 'returns true' do
         expect(deploy_token.active?).to be_truthy
       end
@@ -193,16 +329,32 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
 
     context "when it hasn't been revoked and is expired" do
       it 'returns true' do
-        deploy_token.update_attribute(:expires_at, Date.today - 5.days)
+        deploy_token.update_attribute(:expires_at, Date.current - 5.days)
         expect(deploy_token.active?).to be_falsy
       end
     end
 
     context "when it hasn't been revoked and has no expiry" do
-      let(:deploy_token) { create(:deploy_token, expires_at: nil) }
+      let(:deploy_token) { build_stubbed(:deploy_token, expires_at: nil) }
 
       it 'returns true' do
         expect(deploy_token.active?).to be_truthy
+      end
+    end
+
+    context "when it expired at the start of the current day" do
+      let(:deploy_token) { build_stubbed(:deploy_token, expires_at: Time.current.beginning_of_day) }
+
+      it 'returns false' do
+        expect(deploy_token.active?).to be(false)
+      end
+    end
+
+    context "when it expires at the end of the current day" do
+      let(:deploy_token) { build_stubbed(:deploy_token, expires_at: Time.current.end_of_day) }
+
+      it 'returns true' do
+        expect(deploy_token.active?).to be(true)
       end
     end
   end
@@ -218,6 +370,8 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     end
 
     context "when it hasn't been revoked and is not expired" do
+      let(:deploy_token) { build_stubbed(:deploy_token) }
+
       it 'returns false' do
         expect(deploy_token.deactivated?).to be_falsy
       end
@@ -225,14 +379,14 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
 
     context "when it hasn't been revoked and is expired" do
       it 'returns false' do
-        deploy_token.update_attribute(:expires_at, Date.today - 5.days)
+        deploy_token.update_attribute(:expires_at, Date.current - 5.days)
 
         expect(deploy_token.deactivated?).to be_truthy
       end
     end
 
     context "when it hasn't been revoked and has no expiry" do
-      let(:deploy_token) { create(:deploy_token, expires_at: nil) }
+      let(:deploy_token) { build_stubbed(:deploy_token, expires_at: nil) }
 
       it 'returns false' do
         expect(deploy_token.deactivated?).to be_falsy
@@ -242,12 +396,14 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
 
   describe '#username' do
     context 'persisted records' do
+      let(:deploy_token) { build_stubbed(:deploy_token) }
+
       it 'returns a default username if none is set' do
         expect(deploy_token.username).to eq("gitlab+deploy-token-#{deploy_token.id}")
       end
 
       it 'returns the username provided if one is set' do
-        deploy_token = create(:deploy_token, username: 'deployer')
+        deploy_token = build_stubbed(:deploy_token, username: 'deployer')
 
         expect(deploy_token.username).to eq('deployer')
       end
@@ -278,7 +434,6 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     end
 
     context 'when the token is of group type' do
-      let(:group) { create(:group) }
       let(:deploy_token) { create(:deploy_token, :group) }
 
       it 'returns the relevant holder token' do
@@ -304,6 +459,39 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
       let(:deploy_token) { create(:deploy_token, :group, groups: [group]) }
 
       it { is_expected.to eq(organization.id) }
+    end
+
+    context 'when the token has no owner project or group' do
+      let(:deploy_token) { build(:deploy_token, projects: []) }
+
+      it { is_expected.to be_nil }
+    end
+  end
+
+  describe '#routable_token_actor' do
+    subject { deploy_token.routable_token_actor }
+
+    let_it_be(:root_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: root_group) }
+
+    context 'when the token is of project type' do
+      let_it_be(:project) { create(:project, group: subgroup) }
+      let(:deploy_token) { create(:deploy_token, projects: [project]) }
+
+      it { is_expected.to eq(root_group) }
+    end
+
+    context 'when the token is of project type in a personal namespace' do
+      let_it_be(:project) { create(:project) }
+      let(:deploy_token) { create(:deploy_token, projects: [project]) }
+
+      it { is_expected.to eq(project.namespace) }
+    end
+
+    context 'when the token is of group type' do
+      let(:deploy_token) { create(:deploy_token, :group, groups: [subgroup]) }
+
+      it { is_expected.to eq(root_group) }
     end
 
     context 'when the token has no owner project or group' do
@@ -344,7 +532,7 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
       end
 
       context 'when deploy token is revoked and not related to the project' do
-        let(:deploy_token) { create(:deploy_token, :revoked) }
+        let(:deploy_token) { build_stubbed(:deploy_token, :revoked) }
 
         it { is_expected.to be_falsy }
       end
@@ -390,7 +578,13 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
         end
 
         context 'and the passed-in project does not belong to the token group' do
-          it { is_expected.to be_falsy }
+          let(:other_group) { create(:group) }
+
+          it 'is false' do
+            other_group.projects << project
+
+            is_expected.to be_falsy
+          end
         end
 
         context 'and the project belongs to a group that is parent of the token group' do
@@ -424,7 +618,7 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
 
   describe '#expires_at' do
     context 'when using Forever.date' do
-      let(:deploy_token) { create(:deploy_token, expires_at: nil) }
+      let(:deploy_token) { build_stubbed(:deploy_token, expires_at: nil) }
 
       it 'returns nil' do
         expect(deploy_token.expires_at).to be_nil
@@ -432,8 +626,8 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     end
 
     context 'when using a personalized date' do
-      let(:expires_at) { Date.today + 5.months }
-      let(:deploy_token) { create(:deploy_token, expires_at: expires_at) }
+      let(:expires_at) { Date.current + 5.months }
+      let(:deploy_token) { build_stubbed(:deploy_token, expires_at: expires_at) }
 
       it 'returns the personalized date' do
         expect(deploy_token.expires_at).to eq(expires_at)
@@ -443,7 +637,7 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
 
   describe '#expires_at=' do
     context 'when passing nil' do
-      let(:deploy_token) { create(:deploy_token, expires_at: nil) }
+      let(:deploy_token) { build_stubbed(:deploy_token, expires_at: nil) }
 
       it 'assigns Forever.date' do
         expect(deploy_token.read_attribute(:expires_at)).to eq(Forever.date)
@@ -451,8 +645,8 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     end
 
     context 'when passing a value' do
-      let(:expires_at) { Date.today + 5.months }
-      let(:deploy_token) { create(:deploy_token, expires_at: expires_at) }
+      let(:expires_at) { Date.current + 5.months }
+      let(:deploy_token) { build_stubbed(:deploy_token, expires_at: expires_at) }
 
       it 'respects the value' do
         expect(deploy_token.read_attribute(:expires_at)).to eq(expires_at)
@@ -461,7 +655,7 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
   end
 
   describe '.gitlab_deploy_token' do
-    let(:project) { create(:project) }
+    let_it_be(:project) { create(:project) }
 
     subject { project.deploy_tokens.gitlab_deploy_token }
 
@@ -505,6 +699,8 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
   end
 
   describe '.impersonated?' do
+    subject(:deploy_token) { build_stubbed(:deploy_token) }
+
     it 'returns false' do
       expect(subject.impersonated?).to be(false)
     end
@@ -581,21 +777,21 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     let_it_be(:project) { create(:project) }
 
     context 'for seven_days interval' do
-      let!(:token_in_range) do
+      let_it_be(:token_in_range) do
         create(:deploy_token, :project, projects: [project], expires_at: 5.days.from_now.iso8601)
       end
 
-      let!(:token_out_of_range) do
+      let_it_be(:token_out_of_range) do
         create(:deploy_token, :project, projects: [project], expires_at: 10.days.from_now.iso8601)
       end
 
-      let!(:already_notified_token) do
+      let_it_be(:already_notified_token) do
         create(:deploy_token, :project, projects: [project],
           expires_at: 3.days.from_now.iso8601,
           seven_days_notification_sent_at: 1.day.ago)
       end
 
-      let!(:revoked_token) do
+      let_it_be(:revoked_token) do
         create(:deploy_token, :project, :revoked, projects: [project], expires_at: 4.days.from_now.iso8601)
       end
 
@@ -610,7 +806,7 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     end
 
     context 'with custom date range' do
-      let!(:token) do
+      let_it_be(:token) do
         create(:deploy_token, :project, projects: [project], expires_at: 15.days.from_now.iso8601)
       end
 
@@ -627,14 +823,11 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
   end
 
   describe 'scopes' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:group_deploy_token) { create(:deploy_token, :group) }
+    let_it_be(:project_deploy_token) { create(:deploy_token, :project, projects: [project]) }
+
     describe '.project_token' do
-      let_it_be(:project) { create(:project) }
-      let_it_be(:group_deploy_token) { create(:deploy_token, :group) }
-
-      let!(:project_deploy_token) do
-        create(:deploy_token, :project, projects: [project])
-      end
-
       it 'returns only project type tokens' do
         expect(described_class.project_token).to include(project_deploy_token)
         expect(described_class.project_token).not_to include(group_deploy_token)
@@ -642,26 +835,9 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
     end
 
     describe '.group_token' do
-      let_it_be(:project) { create(:project) }
-      let_it_be(:group_deploy_token) { create(:deploy_token, :group) }
-
-      let!(:project_deploy_token) do
-        create(:deploy_token, :project, projects: [project])
-      end
-
       it 'returns only group type tokens' do
         expect(described_class.group_token).to include(group_deploy_token)
         expect(described_class.group_token).not_to include(project_deploy_token)
-      end
-    end
-
-    describe '.order_expires_at_asc' do
-      let!(:token_expires_later) { create(:deploy_token, expires_at: 10.days.from_now.iso8601) }
-      let!(:token_expires_sooner) { create(:deploy_token, expires_at: 5.days.from_now.iso8601) }
-
-      it 'orders tokens by expires_at in ascending order' do
-        result = described_class.order_expires_at_asc.to_a
-        expect(result.index(token_expires_sooner)).to be < result.index(token_expires_later)
       end
     end
 
@@ -669,6 +845,41 @@ RSpec.describe DeployToken, feature_category: :continuous_delivery do
       it 'includes projects association with owners and maintainers' do
         query = described_class.with_project_owners_and_maintainers
         expect(query.includes_values).to include(projects: :owners_and_maintainers)
+      end
+    end
+
+    describe '.active' do
+      let_it_be(:revoked_token) { create(:deploy_token, :revoked) }
+      let_it_be(:never_expiring_token) { create(:deploy_token, expires_at: nil) }
+
+      # travel_to moves the application's clock and leaves the database's
+      # where it is, so a scope comparing expires_at with the database's
+      # NOW() fails these examples in one direction or the other.
+      shared_examples 'a scope that compares expires_at with Time.current' do
+        let!(:expired_a_second_ago) { create(:deploy_token, expires_at: 1.second.ago.iso8601) }
+        let!(:expiring_now) { create(:deploy_token, expires_at: Time.current.iso8601) }
+        let!(:expiring_in_a_second) { create(:deploy_token, expires_at: 1.second.from_now.iso8601) }
+
+        it 'returns the tokens that are not revoked and expire after Time.current' do
+          expect(described_class.active).to include(expiring_in_a_second, never_expiring_token)
+          expect(described_class.active).not_to include(expired_a_second_ago, expiring_now, revoked_token)
+        end
+      end
+
+      context "when the application's clock is a day ahead of the database's" do
+        around do |example|
+          travel_to(1.day.from_now) { example.run }
+        end
+
+        it_behaves_like 'a scope that compares expires_at with Time.current'
+      end
+
+      context "when the application's clock is a day behind the database's" do
+        around do |example|
+          travel_to(1.day.ago) { example.run }
+        end
+
+        it_behaves_like 'a scope that compares expires_at with Time.current'
       end
     end
   end

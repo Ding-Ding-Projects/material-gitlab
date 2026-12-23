@@ -23,11 +23,11 @@ RSpec.describe Sbom::DependencyLicenseListEntity, feature_category: :dependency_
     ]
   end
 
-  subject { described_class.represent(licenses).as_json }
+  subject(:entity_json) { described_class.represent(licenses).as_json }
 
   it 'has a list of licenses' do
-    expect(subject).to include(:licenses)
-    expect(subject[:licenses]).to eq([
+    expect(entity_json).to include(:licenses)
+    expect(entity_json[:licenses]).to eq([
       {
         spdx_identifier: 'Apache-2.0',
         name: 'Apache 2.0 License',

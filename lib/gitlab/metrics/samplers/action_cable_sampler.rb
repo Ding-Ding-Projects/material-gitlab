@@ -6,9 +6,10 @@ module Gitlab
       class ActionCableSampler < BaseSampler
         DEFAULT_SAMPLING_INTERVAL_SECONDS = 5
 
-        def initialize(action_cable: ::ActionCable.server, **options)
+        def initialize(action_cable: ::ActionCable.server, subscriptions: -> { GitlabSchema.subscriptions }, **options)
           super(**options)
           @action_cable = action_cable
+          @subscriptions = subscriptions
         end
 
         def metrics
@@ -33,6 +34,9 @@ module Gitlab
             ),
             pool_pending_tasks: ::Gitlab::Metrics.gauge(
               :action_cable_pool_pending_tasks, 'Number of tasks waiting to be executed in ActionCable thread pool'
+            ),
+            graphql_coalescer_keys: ::Gitlab::Metrics.gauge(
+              :action_cable_graphql_coalescer_keys, 'Number of records with an open GraphQL subscription coalescing window'
             )
           }
         end
@@ -47,6 +51,15 @@ module Gitlab
           metrics[:pool_largest_size].set({}, pool.largest_length)
           metrics[:pool_completed_tasks].set({}, pool.completed_task_count)
           metrics[:pool_pending_tasks].set({}, pool.queue_length)
+          record_graphql_coalescer_keys
+        end
+
+        private
+
+        def record_graphql_coalescer_keys
+          return unless Rails.application.initialized?
+
+          metrics[:graphql_coalescer_keys].set({}, @subscriptions.call.coalescer_size)
         end
       end
     end

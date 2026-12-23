@@ -4,8 +4,10 @@ import { nextTick } from 'vue';
 import api from '~/api';
 import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import Widget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import BrowserPerformanceWidget from 'ee/vue_merge_request_widget/widgets/browser_performance/index.vue';
 import waitForPromises from 'helpers/wait_for_promises';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { baseBrowserPerformance, headBrowserPerformance } from '../../mock_data';
 
 describe('Browser performance widget', () => {
@@ -17,13 +19,18 @@ describe('Browser performance widget', () => {
     base_path: 'base.json',
   };
 
-  const createComponent = () => {
+  const reportsTabPath = '/root/repo/-/merge_requests/4/reports';
+
+  const findWidget = () => wrapper.findComponent(Widget);
+
+  const createComponent = ({ mrProps = {} } = {}) => {
     wrapper = mount(BrowserPerformanceWidget, {
       propsData: {
         mr: {
           browserPerformance: {
             ...DEFAULT_BROWSER_PERFORMANCE,
           },
+          ...mrProps,
         },
       },
     });
@@ -50,7 +57,7 @@ describe('Browser performance widget', () => {
 
     await waitForPromises();
 
-    expect(wrapper.emitted('loaded')[1]).toContain(2);
+    expect(wrapper.emitted('loaded')).toEqual([[2, expect.any(String)]]);
   });
 
   describe('summary', () => {
@@ -182,6 +189,54 @@ describe('Browser performance widget', () => {
       expect(listItems.at(0).text()).toBe('Speed Index: 1155 (-10) (-1%) in /some/path');
       expect(listItems.at(1).text()).toBe('Total Score: 80 (-2) (-2%) in /some/path');
       expect(listItems.at(2).text()).toBe('Transfer Size (KB): 1070.09 (5) (+0%) in /some/path');
+    });
+  });
+
+  describe('"View report" button', () => {
+    const { head_path: headPath, base_path: basePath } = DEFAULT_BROWSER_PERFORMANCE;
+
+    beforeEach(() => {
+      mock.onGet(headPath).reply(HTTP_STATUS_OK, headBrowserPerformance, {});
+      mock.onGet(basePath).reply(HTTP_STATUS_OK, baseBrowserPerformance, {});
+    });
+
+    describe('when the merge request has no reports tab', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('is not rendered', () => {
+        expect(findWidget().props('actionButtons')).toHaveLength(0);
+      });
+    });
+
+    describe('when the merge request has a reports tab', () => {
+      const { bindInternalEventDocument } = useMockInternalEventsTracking();
+      const reportPath = `${reportsTabPath}/browser-performance`;
+
+      it('links to the report and navigates to it without a page reload', async () => {
+        createComponent({ mrProps: { reportsTabPath } });
+        await waitForPromises();
+
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+        const pushStateSpy = jest.spyOn(window.history, 'pushState');
+        const dispatchEventSpy = jest.spyOn(window, 'dispatchEvent');
+        const [button] = findWidget().props('actionButtons');
+
+        expect(button).toMatchObject({ text: 'View report', href: reportPath });
+        expect(findWidget().props('isCollapsible')).toBe(false);
+
+        button.onClick(button, { preventDefault: jest.fn() });
+
+        expect(pushStateSpy).toHaveBeenCalledWith(null, null, reportPath);
+        expect(dispatchEventSpy).toHaveBeenCalledWith(expect.any(PopStateEvent));
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_view_report_on_merge_request_widget',
+          { label: 'browser_performance' },
+          undefined,
+        );
+      });
     });
   });
 });

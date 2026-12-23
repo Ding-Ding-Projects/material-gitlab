@@ -20,11 +20,11 @@ module Gitlab
 
       return if groups_relation.null_relation?
 
-      groups_and_ancestors = groups_and_ancestors_for(groups_relation)
+      groups_and_ancestors = groups_and_ancestors_for(groups_relation, organization_billing_ids(groups))
       # A Hash mapping group IDs to their corresponding Group instances.
       groups_map = groups_and_ancestors.index_by(&:id)
 
-      all_plan_ids = Set.new
+      all_plan_uids = Set.new
 
       plans_map = groups_and_ancestors
         .each_with_object({}) do |group, hash|
@@ -32,9 +32,9 @@ module Gitlab
 
           while current
 
-            if (plan_id = current.hosted_plan_id)
-              hash[group.id] = plan_id
-              all_plan_ids << plan_id
+            if (plan_uid = current.hosted_plan_name_uid)
+              hash[group.id] = plan_uid
+              all_plan_uids << plan_uid
             end
 
             current = groups_map[current.parent_id]
@@ -42,8 +42,8 @@ module Gitlab
         end
 
       # Grab all the plans for all the Groups, using only a single query.
-      plans = Plan
-        .id_in(all_plan_ids.to_a)
+      plans = ::GitlabSubscriptions::SystemDefined::Plan
+        .where(id: all_plan_uids.to_a) # rubocop:disable CodeReuse/ActiveRecord -- not an ActiveRecord method
         .index_by(&:id)
 
       # Assign all the plans to the groups that have access to them.
@@ -52,13 +52,17 @@ module Gitlab
       end
     end
 
-    # Returns an ActiveRecord::Relation that includes the given groups, and all
-    # their (recursive) ancestors.
-    def groups_and_ancestors_for(groups)
+    # @param organization_ids [Array<Integer>] Organizations whose root groups get the Organization's plan
+    # @return [ActiveRecord::Relation] the given groups and all their ancestors
+    def groups_and_ancestors_for(groups, organization_ids = [])
       groups
        .self_and_ancestors
-       .join_gitlab_subscription
-       .select('namespaces.id', 'namespaces.parent_id', 'gitlab_subscriptions.hosted_plan_id')
+       .join_actual_gitlab_subscription(organization_ids)
+       .select(
+         'namespaces.id',
+         'namespaces.parent_id',
+         "#{::Namespace.actual_hosted_plan_name_uid_sql(organization_ids)} AS hosted_plan_name_uid"
+       )
     end
 
     private
@@ -69,6 +73,12 @@ module Gitlab
       else
         Group.id_in(groups)
       end
+    end
+
+    # @note Reads the given groups' organization_id, not the roots': reading the roots' would add a query to every
+    #   preload, and only a subgroup with a stale id mid-transfer gets the root's own plan, for that request.
+    def organization_billing_ids(groups)
+      ::GitlabSubscriptions::OrganizationBilling::OrganizationIds.filter(groups.map(&:organization_id))
     end
   end
 end

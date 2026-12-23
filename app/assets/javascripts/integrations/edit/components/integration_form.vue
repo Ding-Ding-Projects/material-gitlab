@@ -1,6 +1,8 @@
 <script>
 import { GlAlert, GlForm, GlToastMixin } from '@gitlab/ui';
 import { mapState, mapActions } from 'pinia';
+import SlackDuoAdminSection from 'ee_component/integrations/edit/components/slack_duo_admin_section.vue';
+import SlackDuoSection from 'ee_component/integrations/edit/components/slack_duo_section.vue';
 import axios from '~/lib/utils/axios_utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { s__ } from '~/locale';
@@ -33,6 +35,8 @@ export default {
     DynamicField,
     IntegrationFormActions,
     IntegrationFormSection,
+    SlackDuoAdminSection,
+    SlackDuoSection,
     GlAlert,
     GlForm,
   },
@@ -85,6 +89,12 @@ export default {
     isGoogleCloudIAMIntegration() {
       return this.propsSource.type === INTEGRATION_FORM_TYPE_GOOGLE_CLOUD_IAM;
     },
+    slackDuo() {
+      return this.isSlackIntegration ? this.customState.slackDuo : null;
+    },
+    slackDuoAdmin() {
+      return this.isSlackIntegration ? this.customState.slackDuoAdmin : null;
+    },
     showHelpHtml() {
       if (
         this.isSlackIntegration ||
@@ -95,12 +105,19 @@ export default {
       }
       return !this.hasSections && this.helpHtml;
     },
-    shouldUpgradeSlack() {
+    showSlackUpgradeAlert() {
       return (
         this.isSlackIntegration &&
-        this.customState.shouldUpgradeSlack &&
+        (this.customState.shouldUpgradeSlack || this.customState.shouldUpgradeSlackForDuo) &&
         (this.hasFieldsWithoutSection || this.hasSections)
       );
+    },
+    slackUpgradeAlert() {
+      const { shouldUpgradeSlack, slackAppUpdateHelpPath } = this.customState;
+
+      if (shouldUpgradeSlack) return this.$options.slackUpgradeInfo;
+      if (slackAppUpdateHelpPath) return this.$options.slackDuoSelfManagedUpgradeInfo;
+      return this.$options.slackDuoUpgradeInfo;
     },
   },
   methods: {
@@ -195,6 +212,21 @@ export default {
     ),
     btnText: s__('SlackIntegration|Update to the latest version'),
   },
+  slackDuoUpgradeInfo: {
+    title: s__('SlackIntegration|Reinstall GitLab for Slack to use GitLab Duo'),
+    text: s__(
+      'SlackIntegration|Reinstall the GitLab for Slack app to give GitLab Duo the Slack permissions it needs.',
+    ),
+    btnText: s__('SlackIntegration|Reinstall the app'),
+  },
+  slackDuoSelfManagedUpgradeInfo: {
+    title: s__('SlackIntegration|Reinstall GitLab for Slack to use GitLab Duo'),
+    text: s__(
+      "SlackIntegration|To give GitLab Duo the Slack permissions it needs, an administrator must first update this instance's GitLab for Slack app from the latest manifest. Then reinstall the app.",
+    ),
+    btnText: s__('SlackIntegration|Reinstall the app'),
+    helpBtnText: s__('SlackIntegration|How to update the app'),
+  },
 };
 </script>
 
@@ -216,16 +248,21 @@ export default {
       data-testid="redirect-to-field"
     />
 
-    <div v-if="shouldUpgradeSlack" class="gl-mb-6">
+    <div v-if="showSlackUpgradeAlert" class="gl-mb-6">
       <gl-alert
         :dismissible="false"
-        :title="$options.slackUpgradeInfo.title"
+        :title="slackUpgradeAlert.title"
         :primary-button-link="customState.upgradeSlackUrl"
-        :primary-button-text="$options.slackUpgradeInfo.btnText"
+        :primary-button-text="slackUpgradeAlert.btnText"
+        :secondary-button-link="customState.slackAppUpdateHelpPath"
+        :secondary-button-text="slackUpgradeAlert.helpBtnText"
         class="gl-mb-5"
-        >{{ $options.slackUpgradeInfo.text }}</gl-alert
+        >{{ slackUpgradeAlert.text }}</gl-alert
       >
     </div>
+
+    <slack-duo-section v-if="slackDuo" :slack-duo="slackDuo" />
+    <slack-duo-admin-section v-if="slackDuoAdmin" :slack-duo-admin="slackDuoAdmin" />
 
     <override-dropdown
       v-if="defaultState !== null"

@@ -80,7 +80,7 @@ RSpec.describe Lfs::UnlockFileService, feature_category: :source_code_management
           project.add_maintainer(maintainer)
         end
 
-        context 'by a regular user' do
+        context 'with a regular user' do
           let(:current_user) { developer }
           let(:params) do
             { id: lock.id,
@@ -98,7 +98,7 @@ RSpec.describe Lfs::UnlockFileService, feature_category: :source_code_management
           it_behaves_like 'does not refresh project.lfs_file_locks_changed_epoch'
         end
 
-        context 'by a maintainer user' do
+        context 'with a maintainer user' do
           let(:current_user) { maintainer }
           let(:params) do
             { id: lock.id,

@@ -1,7 +1,13 @@
 <script>
 import { GlButton, GlTooltipDirective } from '@gitlab/ui';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import SourceEditor from '~/vue_shared/components/source_editor.vue';
+import { AgentReferenceExtension } from '../flow_editor/agent_reference_ext';
+import aiCatalogAgentReferencesQuery from '../graphql/queries/ai_catalog_agent_references.query.graphql';
+
+const AGENT_REFERENCES_PAGE_SIZE = 100;
 
 export default {
   name: 'FormFlowConfiguration',
@@ -12,6 +18,36 @@ export default {
   },
   directives: {
     GlTooltip: GlTooltipDirective,
+  },
+  mixins: [glFeatureFlagsMixin()],
+  apollo: {
+    agents: {
+      query: aiCatalogAgentReferencesQuery,
+      variables() {
+        return { first: AGENT_REFERENCES_PAGE_SIZE };
+      },
+      skip() {
+        return !this.agentReferencesEnabled;
+      },
+      update(data) {
+        return (data?.aiCatalogItems?.nodes ?? []).map((node) => {
+          const versions = (node.versions?.nodes ?? [])
+            .filter((version) => version.released)
+            .map((version) => version.versionName)
+            .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+
+          return {
+            id: String(getIdFromGraphQLId(node.id)),
+            name: node.name,
+            version: versions[0] ?? null,
+            versions,
+          };
+        });
+      },
+      error() {
+        this.agents = [];
+      },
+    },
   },
   props: {
     readOnly: {
@@ -26,12 +62,32 @@ export default {
     },
   },
   emits: ['input'],
+  data() {
+    return {
+      agents: [],
+    };
+  },
   computed: {
     editorOptions() {
       return {
         padding: { top: 4 },
         readOnly: this.readOnly,
+        // The word highlight competes with the agent reference underline.
+        ...(this.agentReferencesEnabled && { occurrencesHighlight: false }),
       };
+    },
+    agentReferencesEnabled() {
+      return Boolean(this.glFeatures.aiCatalogFlowAgentReferences);
+    },
+    editorExtensions() {
+      if (!this.agentReferencesEnabled) return [];
+
+      return [
+        {
+          definition: AgentReferenceExtension,
+          setupOptions: { getAgents: () => this.agents, readOnly: this.readOnly },
+        },
+      ];
     },
   },
   methods: {
@@ -63,9 +119,9 @@ export default {
 </script>
 
 <template>
-  <div class="gl-rounded-base gl-border-1 gl-border-solid gl-border-default">
+  <div class="gl-rounded-lg gl-border-1 gl-border-solid gl-border-default">
     <div
-      class="gl-flex gl-justify-between gl-border-b-1 gl-border-default gl-bg-subtle gl-px-5 gl-py-3 gl-border-b-solid"
+      class="gl-flex gl-justify-between gl-rounded-t-lg gl-border-b-1 gl-border-default gl-bg-subtle gl-px-5 gl-py-3 gl-border-b-solid"
       data-testid="flow-definition-header"
     >
       <strong>{{ $options.configFile }}</strong>
@@ -95,8 +151,9 @@ export default {
       :value="value"
       file-name="*.yaml"
       :editor-options="editorOptions"
+      :extensions="editorExtensions"
       :use-dynamic-height="false"
-      class="gl-break-normal"
+      class="gl-overflow-hidden gl-break-normal gl-rounded-b-lg"
       @input="onInput"
     />
   </div>

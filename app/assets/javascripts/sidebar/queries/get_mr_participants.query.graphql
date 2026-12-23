@@ -2,6 +2,7 @@
 #import "~/graphql_shared/fragments/user_availability.fragment.graphql"
 #import "ee_else_ce/graphql_shared/fragments/user_disabled_for_duo_usage.fragment.graphql"
 
+# @feature_category: code_review_workflow
 query getMrParticipants($fullPath: ID!, $iid: String!, $getStatus: Boolean = false) {
   namespace: project(fullPath: $fullPath) {
     id

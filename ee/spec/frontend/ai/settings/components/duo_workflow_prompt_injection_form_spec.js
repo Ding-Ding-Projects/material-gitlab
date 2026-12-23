@@ -5,7 +5,7 @@ import { stubComponent } from 'helpers/stub_component';
 import DuoWorkflowPromptInjectionForm from 'ee/ai/settings/components/duo_workflow_prompt_injection_form.vue';
 import { PROTECTION_LEVEL_OPTIONS } from 'ee/ai/settings/constants';
 
-describe('DuoWorkflowSettingsForm', () => {
+describe('DuoWorkflowPromptInjectionForm', () => {
   let wrapper;
 
   const createComponent = (props = {}) => {
@@ -86,9 +86,14 @@ describe('DuoWorkflowSettingsForm', () => {
       });
     });
 
-    it('hides protection section when showProtection is false', () => {
-      wrapper = createComponent({ showProtection: false });
-      expect(wrapper.findComponent(GlFormGroup).exists()).toBe(false);
+    describe('when showProtection is false', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ showProtection: false });
+      });
+
+      it('hides protection section', () => {
+        expect(wrapper.findComponent(GlFormGroup).exists()).toBe(false);
+      });
     });
   });
 

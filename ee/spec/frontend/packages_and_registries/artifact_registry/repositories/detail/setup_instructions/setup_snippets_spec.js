@@ -5,7 +5,7 @@ import {
   SETUP_SECTION_PUBLISH,
 } from 'ee/packages_and_registries/artifact_registry/constants';
 import SetupSnippets from 'ee/packages_and_registries/artifact_registry/repositories/detail/setup_instructions/setup_snippets.vue';
-import SnippetCodeBlock from 'ee/packages_and_registries/artifact_registry/repositories/detail/setup_instructions/snippet_code_block.vue';
+import SnippetCodeBlock from 'ee/packages_and_registries/artifact_registry/components/snippet_code_block.vue';
 import { CLIENT_BASE_URL, SLUG } from '../../../mock_data';
 
 describe('ArtifactRegistrySetupSnippets', () => {
@@ -18,12 +18,13 @@ describe('ArtifactRegistrySetupSnippets', () => {
 
   const createComponent = ({
     format = 'MAVEN',
+    kind = null,
     tool = 'maven',
     section = SETUP_SECTION_INSTALL,
     provide = {},
   } = {}) => {
     wrapper = mountExtended(SetupSnippets, {
-      propsData: { name: 'my-repository', format, tool, section },
+      propsData: { name: 'my-repository', format, kind, tool, section },
       provide: { slug: SLUG, clientBaseUrl: CLIENT_BASE_URL, ...provide },
     });
   };
@@ -40,7 +41,7 @@ describe('ArtifactRegistrySetupSnippets', () => {
     });
 
     it('pairs every snippet with the prose that introduces it', () => {
-      expect(wrapper.findAll('p')).toHaveLength(findBlocks().length);
+      expect(wrapper.findAll('p')).toHaveLength(wrapper.findAllByTestId('setup-block').length);
     });
 
     it('marks a filename in the prose as code rather than as prose', () => {
@@ -63,37 +64,78 @@ describe('ArtifactRegistrySetupSnippets', () => {
       expect(findBlocks().wrappers.map((b) => b.props('copyText'))).toEqual([
         'Copy the dependency declaration',
         'Copy the install command',
+        'Copy the glab login command',
         'Copy the repository configuration',
-        'Copy the authentication configuration',
       ]);
     });
 
-    it('names every copy button in a view distinctly, so they can be told apart', () => {
-      createComponent();
-      const names = findBlocks().wrappers.map((b) => b.props('copyText'));
+    it.each([null, 'HOSTED', 'VIRTUAL', 'REMOTE'])(
+      'names every copy button distinctly on a %s repository',
+      (kind) => {
+        createComponent({ kind });
+        const names = findBlocks().wrappers.map((b) => b.props('copyText'));
 
-      expect(new Set(names).size).toBe(names.length);
-    });
+        expect(new Set(names).size).toBe(names.length);
+      },
+    );
 
-    it('swaps the snippets when the tool changes', async () => {
-      createComponent({ section: SETUP_SECTION_PUBLISH });
-      const before = findSnippets();
-
-      await wrapper.setProps({ tool: 'gradle_kotlin' });
-
-      expect(findSnippets()).not.toEqual(before);
-      expect(findSnippets().join()).toContain('HttpHeaderCredentials::class');
-    });
-
-    it('swaps the snippets when the section changes', async () => {
+    it('keeps the placeholder Maven coordinates, because the drawer names no artifact', () => {
       createComponent();
 
-      expect(findSnippets()).toContain('mvn install');
+      expect(findSnippets()).toContain(`<dependency>
+  <groupId>com.company</groupId>
+  <artifactId>app</artifactId>
+  <version>1.0.0</version>
+</dependency>`);
+    });
 
-      await wrapper.setProps({ section: SETUP_SECTION_PUBLISH });
-      await nextTick();
+    it('keeps the npm install command unpinned to a version', () => {
+      createComponent({ format: 'NPM', tool: 'npm' });
 
-      expect(findSnippets()).toContain('mvn deploy');
+      expect(findSnippets()).toContain('npm install @scope/package');
+    });
+
+    it('configures a virtual repository as the default registry', () => {
+      createComponent({ format: 'NPM', kind: 'VIRTUAL', tool: 'npm' });
+
+      expect(findSnippets()).toContain(
+        'registry=https://artifact-registry.example.com/acme/npm/my-repository/',
+      );
+    });
+
+    describe('when the tool changes', () => {
+      let before;
+
+      beforeEach(async () => {
+        createComponent({ section: SETUP_SECTION_PUBLISH });
+        before = findSnippets();
+        await wrapper.setProps({ tool: 'gradle_kotlin' });
+      });
+
+      it('swaps the snippets', () => {
+        expect(findSnippets()).not.toEqual(before);
+
+        expect(findSnippets().join()).toContain(
+          'providers.gradleProperty("ar-acme.my-repositoryUrl")',
+        );
+      });
+    });
+
+    describe('when the section changes', () => {
+      let before;
+
+      beforeEach(async () => {
+        createComponent();
+        before = findSnippets();
+        await wrapper.setProps({ section: SETUP_SECTION_PUBLISH });
+        await nextTick();
+      });
+
+      it('swaps the snippets', () => {
+        expect(before).toContain('mvn install');
+
+        expect(findSnippets()).toContain('mvn deploy');
+      });
     });
   });
 

@@ -11,7 +11,14 @@ module SecurityPoliciesPermissions
   private
 
   def ensure_feature_is_available!
-    render_404 unless container.licensed_feature_available?(:security_orchestration_policies)
+    render_404 unless ::Security::PolicyAvailability.any_available?(container)
+  end
+
+  def ensure_policy_type_is_available!
+    return unless params.permit(:type)[:type] == 'dependency_firewall_policy'
+    return if ::Security::DependencyFirewall::Availability.access_enabled?(container)
+
+    render_404
   end
 
   def authorize_action!(action)

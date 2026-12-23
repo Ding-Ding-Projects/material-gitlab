@@ -33,6 +33,17 @@ RSpec.describe API::PackageFiles, feature_category: :package_registry do
       let(:request) { get api(url), params: { job_token: target_job.token } }
     end
 
+    it_behaves_like 'a REST list endpoint without N+1 queries' do
+      let(:api_request) { -> { get api(url, user) } }
+      let(:add_record) do
+        -> do
+          package_file = create(:package_file, package: package)
+          pipeline = create(:ci_pipeline, :with_job, project: project, user: create(:user))
+          create(:package_file_build_info, package_file: package_file, pipeline: pipeline)
+        end
+      end
+    end
+
     context 'with build info' do
       let_it_be(:package_file) { create(:package_file, package: package) }
       let_it_be(:package_file_build_info) do
@@ -89,6 +100,23 @@ RSpec.describe API::PackageFiles, feature_category: :package_registry do
             expect(json_response).to include(
               hash_including('pipelines' => be_present)
             )
+          end
+        end
+
+        context 'when a pipeline belongs to another private project' do
+          let_it_be(:private_pipeline) { create(:ci_pipeline, project: create(:project, :private)) }
+
+          before_all do
+            create(:package_file_build_info, package_file: package_file, pipeline: private_pipeline)
+          end
+
+          it 'does not include the pipeline from the private project' do
+            get api(url, user)
+
+            expect(response).to have_gitlab_http_status(:ok)
+
+            pipeline_ids = json_response.flat_map { |file| Array(file['pipelines']).pluck('id') }
+            expect(pipeline_ids).to contain_exactly(package_file_build_info.pipeline_id)
           end
         end
       end
@@ -653,6 +681,69 @@ RSpec.describe API::PackageFiles, feature_category: :package_registry do
           it_behaves_like 'allow to download package file', :reporter
           it_behaves_like 'a package tracking event', 'API::PackageFiles', 'pull_package'
           it_behaves_like 'resource not found'
+        end
+      end
+    end
+
+    context 'with remote storage' do
+      let(:package_file) { create(:package_file, :object_storage, package: package) }
+
+      subject(:request) { get api(url, user), params: params }
+
+      context 'when direct download is enabled' do
+        before do
+          stub_package_file_object_storage
+        end
+
+        it 'redirects to object storage' do
+          request
+
+          expect(response).to have_gitlab_http_status(:redirect)
+        end
+      end
+
+      context 'when proxy_download is true' do
+        before do
+          stub_package_file_object_storage(
+            proxy_download: true,
+            allowed_download_modes: allowed_download_modes
+          )
+        end
+
+        context 'when allowed_download_modes only allows proxy' do
+          let(:allowed_download_modes) { %w[proxy] }
+
+          context 'when download_mode=direct is requested' do
+            let(:params) { { download_mode: 'direct' } }
+
+            it 'proxies the file via Workhorse' do
+              request
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+          end
+        end
+
+        context 'when allowed_download_modes includes direct' do
+          let(:allowed_download_modes) { %w[proxy direct] }
+
+          context 'when download_mode=direct is requested' do
+            let(:params) { { download_mode: 'direct' } }
+
+            it 'redirects to object storage' do
+              request
+
+              expect(response).to have_gitlab_http_status(:redirect)
+            end
+          end
+
+          context 'when download_mode is not requested' do
+            it 'proxies the file via Workhorse' do
+              request
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+          end
         end
       end
     end

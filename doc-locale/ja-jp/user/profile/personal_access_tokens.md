@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: パーソナルアクセストークンを使用して、HTTPSを介してGitLab APIまたはGitで認証します。作成、ローテーション、取り消し、スコープ、および有効期限の設定などについて説明します。
 title: パーソナルアクセストークン
 ---
@@ -280,7 +280,7 @@ git clone https://<username>@gitlab.com/gitlab-org/gitlab.git
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 GitLabインスタンス全体で、ユーザーがアクセストークンで認証するのを防ぐことができます。この設定は、パーソナルアクセストークン、グループアクセストークン、プロジェクトアクセストークン、および代理トークンに影響します。この設定は、サービスアカウントのパーソナルアクセストークンにも適用されます。
 

@@ -58,7 +58,9 @@ export default {
           this.issue = convertObjectPropsToCamelCase(issue, { deep: true });
         })
         .catch(() => {
-          this.errorMessage = this.$options.i18n.defaultErrorMessage;
+          this.errorMessage = s__(
+            'ZenTaoIntegration|Failed to load ZenTao issue. View the issue in ZenTao, or reload the page.',
+          );
         })
         .finally(() => {
           this.isLoading = false;
@@ -67,11 +69,6 @@ export default {
     externalIssueCommentId(id) {
       return `external_note_${id}`;
     },
-  },
-  i18n: {
-    defaultErrorMessage: s__(
-      'ZenTaoIntegration|Failed to load ZenTao issue. View the issue in ZenTao, or reload the page.',
-    ),
   },
 };
 </script>

@@ -53,7 +53,7 @@ RSpec.describe InternalId do
   end
 
   describe '.flush_records!' do
-    subject { described_class.flush_records!(namespace: project.project_namespace) }
+    subject(:flush) { described_class.flush_records!(namespace: project.project_namespace) }
 
     let(:another_project) { create(:project) }
 
@@ -63,11 +63,11 @@ RSpec.describe InternalId do
     end
 
     it 'deletes all records for the given project' do
-      expect { subject }.to change { described_class.where(namespace: project.project_namespace).count }.from(1).to(0)
+      expect { flush }.to change { described_class.where(namespace: project.project_namespace).count }.from(1).to(0)
     end
 
     it 'retains records for other projects' do
-      expect { subject }.not_to change { described_class.where(namespace: another_project.project_namespace).count }
+      expect { flush }.not_to change { described_class.where(namespace: another_project.project_namespace).count }
     end
 
     it 'does not allow an empty filter' do
@@ -76,15 +76,15 @@ RSpec.describe InternalId do
   end
 
   describe '.generate_next' do
-    subject { described_class.generate_next(id_subject, scope, usage, init) }
+    subject(:generate) { described_class.generate_next(id_subject, scope, usage, init) }
 
     context 'in the absence of a record' do
       it 'creates a record if not yet present' do
-        expect { subject }.to change { described_class.count }.from(0).to(1)
+        expect { generate }.to change { described_class.count }.from(0).to(1)
       end
 
       it 'stores record attributes' do
-        subject
+        generate
 
         described_class.first.tap do |record|
           expect(record.namespace).to eq(project.project_namespace)
@@ -99,7 +99,7 @@ RSpec.describe InternalId do
         end
 
         it 'calculates last_value values automatically' do
-          expect(subject).to eq(project.issues.size + 1)
+          expect(generate).to eq(project.issues.size + 1)
         end
       end
     end
@@ -110,25 +110,25 @@ RSpec.describe InternalId do
       end
       normalized = seq.map { |i| i - seq.min }
 
-      expect(normalized).to eq((0..seq.size - 1).to_a)
+      expect(normalized).to eq((0..(seq.size - 1)).to_a)
     end
 
     context 'there are no instances to pass in' do
       let(:id_subject) { Issue }
 
       it 'accepts classes instead' do
-        expect(subject).to eq(1)
+        expect(generate).to eq(1)
       end
     end
 
     context 'when executed outside of transaction' do
       it 'increments counter with in_transaction: "false"' do
-        allow(ApplicationRecord.connection).to receive(:transaction_open?) { false }
+        allow(ApplicationRecord.connection).to receive(:transaction_open?).and_return(false)
 
         expect(described_class.internal_id_transactions_total).to receive(:increment)
           .with(operation: :generate, usage: 'issues', in_transaction: 'false').and_call_original
 
-        subject
+        generate
       end
     end
 
@@ -137,20 +137,20 @@ RSpec.describe InternalId do
         expect(described_class.internal_id_transactions_total).to receive(:increment)
           .with(operation: :generate, usage: 'issues', in_transaction: 'true').and_call_original
 
-        InternalId.transaction { subject }
+        InternalId.transaction { generate }
       end
     end
   end
 
   describe '.reset' do
-    subject { described_class.reset(issue, scope, usage, value) }
+    subject(:reset) { described_class.reset(issue, scope, usage, value) }
 
     context 'in the absence of a record' do
       let(:value) { 2 }
 
       it 'does not revert back the value' do
-        expect { subject }.not_to change { described_class.count }
-        expect(subject).to be_falsey
+        expect { reset }.not_to change { described_class.count }
+        expect(reset).to be_falsey
       end
     end
 
@@ -159,7 +159,7 @@ RSpec.describe InternalId do
 
       context 'and iid is a latest one' do
         it 'does rewind and next generated value is the same' do
-          expect(subject).to be_truthy
+          expect(reset).to be_truthy
           expect(generate_next).to eq(value)
         end
       end
@@ -168,7 +168,7 @@ RSpec.describe InternalId do
         it 'does not rewind' do
           generate_next
 
-          expect(subject).to be_falsey
+          expect(reset).to be_falsey
           expect(generate_next).to be > value
         end
       end
@@ -182,12 +182,12 @@ RSpec.describe InternalId do
       let(:value) { 2 }
 
       it 'increments counter with in_transaction: "false"' do
-        allow(ApplicationRecord.connection).to receive(:transaction_open?) { false }
+        allow(ApplicationRecord.connection).to receive(:transaction_open?).and_return(false)
 
         expect(described_class.internal_id_transactions_total).to receive(:increment)
           .with(operation: :reset, usage: 'issues', in_transaction: 'false').and_call_original
 
-        subject
+        reset
       end
     end
 
@@ -198,7 +198,7 @@ RSpec.describe InternalId do
         expect(described_class.internal_id_transactions_total).to receive(:increment)
           .with(operation: :reset, usage: 'issues', in_transaction: 'true').and_call_original
 
-        InternalId.transaction { subject }
+        InternalId.transaction { reset }
       end
     end
   end
@@ -206,16 +206,16 @@ RSpec.describe InternalId do
   describe '.track_greatest' do
     let(:value) { 9001 }
 
-    subject { described_class.track_greatest(id_subject, scope, usage, value, init) }
+    subject(:track) { described_class.track_greatest(id_subject, scope, usage, value, init) }
 
     context 'in the absence of a record' do
       it 'creates a record if not yet present' do
-        expect { subject }.to change { described_class.count }.from(0).to(1)
+        expect { track }.to change { described_class.count }.from(0).to(1)
       end
     end
 
     it 'stores record attributes' do
-      subject
+      track
 
       described_class.first.tap do |record|
         expect(record.namespace).to eq(project.project_namespace)
@@ -231,7 +231,7 @@ RSpec.describe InternalId do
       end
 
       it 'still returns the last value to that of the given value' do
-        expect(subject).to eq(value)
+        expect(track).to eq(value)
       end
     end
 
@@ -239,7 +239,7 @@ RSpec.describe InternalId do
       it 'returns the current last_value' do
         described_class.create!(**scope, usage: usage, last_value: 10_001)
 
-        expect(subject).to eq 10_001
+        expect(track).to eq 10_001
       end
     end
 
@@ -247,18 +247,18 @@ RSpec.describe InternalId do
       let(:id_subject) { Issue }
 
       it 'accepts classes instead' do
-        expect(subject).to eq(value)
+        expect(track).to eq(value)
       end
     end
 
     context 'when executed outside of transaction' do
       it 'increments counter with in_transaction: "false"' do
-        allow(ApplicationRecord.connection).to receive(:transaction_open?) { false }
+        allow(ApplicationRecord.connection).to receive(:transaction_open?).and_return(false)
 
         expect(described_class.internal_id_transactions_total).to receive(:increment)
           .with(operation: :track_greatest, usage: 'issues', in_transaction: 'false').and_call_original
 
-        subject
+        track
       end
     end
 
@@ -267,7 +267,7 @@ RSpec.describe InternalId do
         expect(described_class.internal_id_transactions_total).to receive(:increment)
           .with(operation: :track_greatest, usage: 'issues', in_transaction: 'true').and_call_original
 
-        InternalId.transaction { subject }
+        InternalId.transaction { track }
       end
     end
   end

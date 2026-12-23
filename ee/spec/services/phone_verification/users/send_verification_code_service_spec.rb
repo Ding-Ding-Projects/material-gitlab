@@ -19,13 +19,18 @@ RSpec.describe PhoneVerification::Users::SendVerificationCodeService, feature_ca
   describe '#execute' do
     before do
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:phone_verification_send_code, scope: user).and_return(false)
+        .with(:phone_verification_send_code, scope: { user: user }).and_return(false)
 
       %i[soft hard].each do |prefix|
         rate_limit_name = :"#{prefix}_phone_verification_transactions_limit"
         allow(Gitlab::ApplicationRateLimiter)
-          .to receive(:throttled?).with(rate_limit_name, scope: :global).and_return(false)
+          .to receive(:throttled?).with(rate_limit_name, scope: { scope: :global }).and_return(false)
       end
+
+      allow(Gitlab::ApplicationRateLimiter).to receive(:peek)
+        .with(:dial_code_phone_verification_transactions_limit, any_args).and_return(false)
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:dial_code_phone_verification_transactions_limit, any_args).and_return(false)
 
       allow_next_instance_of(PhoneVerification::TelesignClient::RiskScoreService,
         phone_number: "#{phone_number_details[:international_dial_code]}#{phone_number_details[:phone_number]}",
@@ -35,7 +40,11 @@ RSpec.describe PhoneVerification::Users::SendVerificationCodeService, feature_ca
         allow(instance).to receive(:execute).and_return(risk_service_response)
       end
 
-      allow_next_instance_of(PhoneVerification::TelesignClient::SendVerificationCodeService) do |instance|
+      allow_next_instance_of(PhoneVerification::TelesignClient::SendVerificationCodeService,
+        phone_number: "#{phone_number_details[:international_dial_code]}#{phone_number_details[:phone_number]}",
+        international_dial_code: phone_number_details[:international_dial_code],
+        user: user
+      ) do |instance|
         allow(instance).to receive(:execute).and_return(send_verification_code_response)
       end
     end
@@ -74,7 +83,7 @@ RSpec.describe PhoneVerification::Users::SendVerificationCodeService, feature_ca
 
         before do
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-          .with(:phone_verification_send_code, scope: user).and_return(true)
+          .with(:phone_verification_send_code, scope: { user: user }).and_return(true)
         end
 
         it 'resets sms_send_count and sms_sent_at' do
@@ -138,11 +147,284 @@ RSpec.describe PhoneVerification::Users::SendVerificationCodeService, feature_ca
         end
       end
 
-      context 'when intelligence score has already been determined' do
-        let(:phone_number) { phone_number_details[:phone_number] }
+      context 'with a cost restricted dial code' do
+        let_it_be_with_refind(:user) { create(:user) }
+        let_it_be(:send_verification_code_response) { ServiceResponse.success }
 
         before do
-          create(:phone_number_validation, phone_number: phone_number, risk_score: low_risk_score, user: user)
+          stub_application_setting(sms_cost_restricted_dial_codes: [1, 44])
+        end
+
+        it 'returns an error directing the user to credit card verification', :aggregate_failures do
+          response = service.execute
+
+          expect(response).to be_error
+          expect(response.message).to eq('Verify a payment method to continue.')
+          expect(response.reason).to eq(:card_verification_required)
+        end
+
+        it 'assumes the user is high risk so credit card is required first', :aggregate_failures do
+          service.execute
+
+          expect(user.assumed_high_risk?).to be true
+          expect(user.custom_attributes.find_by(key: 'assumed_high_risk_reason').value)
+            .to eq('Cost-restricted dial code')
+        end
+
+        it 'does not send a verification code' do
+          expect(PhoneVerification::TelesignClient::SendVerificationCodeService).not_to receive(:new)
+
+          service.execute
+        end
+
+        it 'does not consume a phone verification send attempt' do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+            .with(:phone_verification_send_code, scope: { user: user })
+
+          service.execute
+        end
+
+        context 'when the dial code is not on the list' do
+          before do
+            stub_application_setting(sms_cost_restricted_dial_codes: [44])
+          end
+
+          it 'sends the verification code as normal' do
+            expect(service.execute).to be_success
+          end
+        end
+
+        context 'when the setting has no value' do
+          before do
+            stub_application_setting(sms_cost_restricted_dial_codes: nil)
+          end
+
+          it 'sends the verification code as normal' do
+            expect(service.execute).to be_success
+          end
+        end
+
+        context 'when credit card verification is disabled instance-wide' do
+          before do
+            stub_application_setting(credit_card_verification_enabled: false)
+          end
+
+          it 'sends the verification code rather than locking the user out' do
+            expect(service.execute).to be_success
+          end
+
+          it 'does not assume the user is high risk' do
+            service.execute
+
+            expect(user.assumed_high_risk?).to be false
+          end
+        end
+
+        context 'when the user has already verified a credit card' do
+          before do
+            create(:credit_card_validation, user: user)
+          end
+
+          it 'sends the verification code as normal' do
+            expect(service.execute).to be_success
+          end
+
+          it 'does not assume the user is high risk' do
+            service.execute
+
+            expect(user.assumed_high_risk?).to be false
+          end
+        end
+
+        context 'when the user is already assumed high risk for another reason' do
+          before do
+            user.assume_high_risk!(reason: 'Duplicate phone number')
+          end
+
+          it 'keeps the original reason' do
+            service.execute
+
+            expect(user.custom_attributes.find_by(key: 'assumed_high_risk_reason').value)
+              .to eq('Duplicate phone number')
+          end
+
+          it 'does not block again, since credit card already precedes phone' do
+            expect(service.execute).to be_success
+          end
+        end
+      end
+
+      context 'when the dial code has exceeded its daily phone verification transaction limit' do
+        let_it_be_with_refind(:user) { create(:user) }
+        let_it_be(:send_verification_code_response) { ServiceResponse.success }
+
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:peek)
+            .with(:dial_code_phone_verification_transactions_limit,
+              scope: { international_dial_code: 1 }, threshold: nil)
+            .and_return(true)
+        end
+
+        it 'returns an error directing the user to credit card verification', :aggregate_failures do
+          response = service.execute
+
+          expect(response).to be_error
+          expect(response.message).to eq('Verify a payment method to continue.')
+          expect(response.reason).to eq(:card_verification_required)
+        end
+
+        it 'assumes the user is high risk so credit card is required first', :aggregate_failures do
+          service.execute
+
+          expect(user.assumed_high_risk?).to be true
+          expect(user.custom_attributes.find_by(key: 'assumed_high_risk_reason').value)
+            .to eq('Dial code phone verification daily transaction limit exceeded')
+        end
+
+        it 'does not send a verification code' do
+          expect(PhoneVerification::TelesignClient::SendVerificationCodeService).not_to receive(:new)
+
+          service.execute
+        end
+
+        context 'when the dial code has a limit override' do
+          before do
+            stub_application_setting(dial_code_phone_verification_transactions_daily_limit_overrides: { '1' => 800 })
+          end
+
+          it 'checks the limit using the override' do
+            expect(Gitlab::ApplicationRateLimiter).to receive(:peek)
+              .with(:dial_code_phone_verification_transactions_limit,
+                scope: { international_dial_code: 1 }, threshold: 800)
+              .and_return(true)
+
+            expect(service.execute.reason).to eq(:card_verification_required)
+          end
+        end
+
+        context 'when the user has already verified a credit card' do
+          before do
+            create(:credit_card_validation, user: user)
+          end
+
+          it 'sends the verification code as normal' do
+            expect(service.execute).to be_success
+          end
+        end
+
+        context 'when credit card verification is disabled instance-wide' do
+          before do
+            stub_application_setting(credit_card_verification_enabled: false)
+          end
+
+          it 'sends the verification code rather than locking the user out' do
+            expect(service.execute).to be_success
+          end
+
+          it 'does not assume the user is high risk' do
+            service.execute
+
+            expect(user.assumed_high_risk?).to be false
+          end
+        end
+
+        context 'when the user is already assumed high risk for another reason' do
+          before do
+            user.assume_high_risk!(reason: 'Duplicate phone number')
+          end
+
+          it 'keeps the original reason' do
+            service.execute
+
+            expect(user.custom_attributes.find_by(key: 'assumed_high_risk_reason').value)
+              .to eq('Duplicate phone number')
+          end
+
+          it 'does not block again, since credit card already precedes phone' do
+            expect(service.execute).to be_success
+          end
+        end
+      end
+
+      context 'when the user has a verified credit card' do
+        let_it_be(:send_verification_code_response) do
+          ServiceResponse.success(payload: { telesign_reference_xid: '123' })
+        end
+
+        let(:stripe_card_fingerprint) { 'card_fingerprint' }
+        let(:card_fingerprint_limit_reached) { false }
+
+        before do
+          create(:credit_card_validation, user: user, stripe_card_fingerprint: stripe_card_fingerprint)
+
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:card_fp_phone_verification_transactions_limit,
+              scope: { stripe_card_fingerprint: 'card_fingerprint' })
+            .and_return(card_fingerprint_limit_reached)
+        end
+
+        it 'counts the send against the card fingerprint', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:card_fp_phone_verification_transactions_limit,
+              scope: { stripe_card_fingerprint: 'card_fingerprint' })
+
+          expect(service.execute).to be_success
+        end
+
+        context 'when the card fingerprint limit is reached' do
+          let(:card_fingerprint_limit_reached) { true }
+
+          it 'returns a rate limited error', :aggregate_failures do
+            response = service.execute
+
+            expect(response).to be_error
+            expect(response.reason).to eq(:rate_limited)
+            expect(response.message).to eq("You've reached the maximum number of tries. Wait 1 day and try again.")
+          end
+
+          it 'does not send a verification code' do
+            expect(PhoneVerification::TelesignClient::SendVerificationCodeService).not_to receive(:new)
+
+            service.execute
+          end
+
+          it 'logs the exceeded limit' do
+            expect(Gitlab::AppLogger).to receive(:info).with(
+              hash_including(
+                exceeded_limit: 'card_fp_phone_verification_transactions_limit',
+                international_dial_code: 1,
+                Labkit::Fields::GL_USER_NAME => user.username
+              )
+            )
+
+            service.execute
+          end
+        end
+
+        context 'when the card has no Stripe fingerprint' do
+          let(:stripe_card_fingerprint) { nil }
+
+          it 'does not check the card fingerprint limit', :aggregate_failures do
+            expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+              .with(:card_fp_phone_verification_transactions_limit, any_args)
+
+            expect(service.execute).to be_success
+          end
+        end
+      end
+
+      context 'when intelligence score has already been determined' do
+        let(:phone_number) { phone_number_details[:phone_number] }
+        let(:international_dial_code) { phone_number_details[:international_dial_code] }
+
+        before do
+          create(
+            :phone_number_validation,
+            phone_number: phone_number,
+            international_dial_code: international_dial_code,
+            risk_score: low_risk_score,
+            user: user
+          )
         end
 
         it 'does not execute the risk score service' do
@@ -153,6 +435,16 @@ RSpec.describe PhoneVerification::Users::SendVerificationCodeService, feature_ca
 
         context 'when the phone number has changed' do
           let(:phone_number) { '12345' }
+
+          it 'executes the risk score service' do
+            expect(::PhoneVerification::TelesignClient::RiskScoreService).to receive(:new)
+
+            service.execute
+          end
+        end
+
+        context 'when the international dial code has changed' do
+          let(:international_dial_code) { 44 }
 
           it 'executes the risk score service' do
             expect(::PhoneVerification::TelesignClient::RiskScoreService).to receive(:new)
@@ -383,10 +675,38 @@ RSpec.describe PhoneVerification::Users::SendVerificationCodeService, feature_ca
 
         it 'increments phone verification transactions count' do
           expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-            .with(:soft_phone_verification_transactions_limit, scope: :global).and_return(true)
+            .with(:soft_phone_verification_transactions_limit, scope: { scope: :global }).and_return(true)
           expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-            .with(:hard_phone_verification_transactions_limit, scope: :global).and_return(true)
+            .with(:hard_phone_verification_transactions_limit, scope: { scope: :global }).and_return(true)
           service.execute
+        end
+
+        it 'increments the dial code phone verification transactions count' do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:dial_code_phone_verification_transactions_limit,
+              scope: { international_dial_code: 1 }, threshold: nil)
+
+          service.execute
+        end
+
+        context 'when the dial code limit is hit' do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:dial_code_phone_verification_transactions_limit, any_args).and_return(true)
+          end
+
+          it 'logs the event with the dial code' do
+            expect(Gitlab::AppLogger).to receive(:info).with({
+              class: described_class.name,
+              message: 'IdentityVerification::Phone',
+              event: 'Phone verification daily transaction limit exceeded',
+              exceeded_limit: 'dial_code_phone_verification_transactions_limit',
+              international_dial_code: 1,
+              Labkit::Fields::GL_USER_NAME => user.username
+            })
+
+            service.execute
+          end
         end
 
         context 'when limit is hit' do
@@ -398,7 +718,7 @@ RSpec.describe PhoneVerification::Users::SendVerificationCodeService, feature_ca
           with_them do
             before do
               allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(rate_limit_key,
-                scope: :global).and_return(true)
+                scope: { scope: :global }).and_return(true)
             end
 
             it 'logs the event' do
@@ -406,7 +726,9 @@ RSpec.describe PhoneVerification::Users::SendVerificationCodeService, feature_ca
                 class: described_class.name,
                 message: 'IdentityVerification::Phone',
                 event: 'Phone verification daily transaction limit exceeded',
-                exceeded_limit: rate_limit_key.to_s
+                exceeded_limit: rate_limit_key.to_s,
+                international_dial_code: 1,
+                Labkit::Fields::GL_USER_NAME => user.username
               })
 
               service.execute

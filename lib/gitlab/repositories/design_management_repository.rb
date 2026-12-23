@@ -11,7 +11,7 @@ module Gitlab
         :design
       end
 
-      override :design
+      override :suffix
       def suffix
         :design
       end

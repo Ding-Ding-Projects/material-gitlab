@@ -17,6 +17,7 @@ import SubgroupsQuery from '../../graphql/subgroups.query.graphql';
 import GroupList from './group_list.vue';
 
 export default {
+  name: 'SubgroupSidebar',
   components: {
     GroupList,
     PanelResizer,

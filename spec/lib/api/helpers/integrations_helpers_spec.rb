@@ -17,15 +17,24 @@ RSpec.describe API::Helpers::IntegrationsHelpers, feature_category: :integration
 
   describe '.integration_classes', :eager_load do
     it 'returns correct integrations' do
-      expect(described_class.integration_classes)
-        .to match_array(Integration.descendants.without(base_classes, development_classes, instance_level_classes,
-          deprecated))
+      excluded = [*base_classes, *development_classes, *instance_level_classes, *deprecated]
+      # Workday is a group integration on GitLab.com, so the group API lists it although it is instance-level here.
+      excluded.delete(Integrations::Workday) if Gitlab.ee?
+
+      expect(described_class.integration_classes).to match_array(Integration.descendants.without(excluded))
     end
   end
 
   describe '.development_integration_classes' do
     it 'returns correct integrations' do
       expect(described_class.development_integration_classes).to eq(development_classes)
+    end
+  end
+
+  describe '.after_disable' do
+    # EE records an audit event here. See ee/spec/requests/api/integrations_spec.rb.
+    it 'does nothing', unless: Gitlab.ee? do
+      expect(described_class.after_disable(build(:asana_integration), build(:user))).to be_nil
     end
   end
 

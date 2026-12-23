@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Application security testing'
 description: Scanning, vulnerabilities, compliance, customization, and reporting.
 ---
@@ -31,7 +31,7 @@ exploits, new risks to your project's software libraries and container images ar
 Together, these methods identify risks that weren't previously known during the original development
 cycle.
 
-For a click-through demo, see [Integrating security to the pipeline](https://gitlab.navattic.com/gitlab-scans).
+For a click-through demo, see [Integrating security to the pipeline](https://click-through-demo-generator-v-2-d63870.gitlab.io/demos/security-scans-in-ci-pipeline/).
 <!-- Demo published on 2024-01-15 -->
 
 ## Vulnerability management cycle

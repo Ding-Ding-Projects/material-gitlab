@@ -13,7 +13,7 @@ RSpec.describe MergeRequests::Mergeability::CheckOpenStatusService, feature_cate
     let(:result) { check_open_status.execute }
 
     before do
-      expect(merge_request).to receive(:open?).and_return(open)
+      allow(merge_request).to receive(:open?).and_return(open)
     end
 
     context 'when the merge request is open' do
@@ -21,6 +21,7 @@ RSpec.describe MergeRequests::Mergeability::CheckOpenStatusService, feature_cate
 
       it 'returns a check result with status success' do
         expect(result.status).to eq Gitlab::MergeRequests::Mergeability::CheckResult::SUCCESS_STATUS
+        expect(merge_request).to have_received(:open?).once
       end
     end
 
@@ -30,6 +31,7 @@ RSpec.describe MergeRequests::Mergeability::CheckOpenStatusService, feature_cate
       it 'returns a check result with status failed' do
         expect(result.status).to eq Gitlab::MergeRequests::Mergeability::CheckResult::FAILED_STATUS
         expect(result.payload[:identifier]).to eq(:not_open)
+        expect(merge_request).to have_received(:open?).once
       end
     end
   end

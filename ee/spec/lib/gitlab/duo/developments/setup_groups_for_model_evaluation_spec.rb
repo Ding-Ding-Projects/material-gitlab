@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Developments::SetupGroupsForModelEvaluation, :saas, :gitlab_duo, :silence_stdout, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Developments::SetupGroupsForModelEvaluation, :saas, :gitlab_duo, :silence_stdout, feature_category: :chat_engine do
   let_it_be(:user) { create(:user, username: 'root') }
   let_it_be(:group) { create(:group, path: 'gitlab_duo') }
   let(:setup_evaluation) { described_class.new(group: group, root_group_path: group.path) }
@@ -16,8 +16,7 @@ RSpec.describe Gitlab::Duo::Developments::SetupGroupsForModelEvaluation, :saas, 
   describe '#execute' do
     context 'when the server is running' do
       before do
-        allow(http_response).to receive(:success?).and_return(true)
-        allow(http_response).to receive(:parsed_response).and_return({ 'id' => 1 })
+        allow(http_response).to receive_messages(success?: true, parsed_response: { 'id' => 1 })
         allow(Gitlab::HTTP).to receive(:get).and_return(http_response)
         allow(Gitlab::HTTP).to receive(:get).with("https://gitlab.com/gitlab-org/ai-powered/datasets/-/package_files/135727282/download")
           .and_return(http_response)
@@ -193,8 +192,10 @@ RSpec.describe Gitlab::Duo::Developments::SetupGroupsForModelEvaluation, :saas, 
         context 'when time limit is exceeded' do
           before do
             stub_const("#{described_class}::TIME_LIMIT", 1)
-            allow(http_response).to receive(:parsed_response).and_return({ 'import_status' => 'scheduled' })
-            allow(http_response).to receive(:success?).and_return(true)
+            allow(http_response).to receive_messages(
+              parsed_response: { 'import_status' => 'scheduled' },
+              success?: true
+            )
           end
 
           it 'waits for the import to finish' do

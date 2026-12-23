@@ -71,5 +71,5 @@ export const parseCallbackUrls = (callbackUrlsJson) => {
     return [];
   }
 
-  return urls.map(parseCallbackUrl).filter(Boolean);
+  return urls.map((urlStr) => parseCallbackUrl(urlStr)).filter(Boolean);
 };

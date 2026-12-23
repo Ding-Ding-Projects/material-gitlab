@@ -10,6 +10,8 @@ module API
 
     urgency :low
 
+    helpers ::Gitlab::NotesCreateRateLimit
+
     helpers do
       def merge_request(params:)
         strong_memoize(:merge_request) do
@@ -31,24 +33,48 @@ module API
           .execute(draft_note)
       end
 
+      def scope_validator
+        ::Gitlab::Auth::ScopeValidator.new(current_user, Gitlab::Auth::RequestAuthenticator.new(request))
+      end
+
       def publish_draft_note(params:)
         ::DraftNotes::PublishService
-          .new(merge_request(params: params), current_user)
+          .new(merge_request(params: params), current_user, scope_validator: scope_validator)
           .execute(draft: get_draft_note(params: params))
+      end
+
+      # @note An explicit `ids` list, even an empty one, selects only those drafts.
+      # @param params [Hash]
+      # @return [ActiveRecord::Relation<DraftNote>]
+      def selected_draft_notes(params:)
+        drafts = load_draft_notes(params: params)
+        params[:ids].nil? ? drafts : drafts.id_in(params[:ids])
+      end
+
+      def submit_review(params:)
+        ::MergeRequests::SubmitReviewService.new(
+          project: user_project,
+          current_user: current_user,
+          params: {
+            reviewer_state: params[:reviewer_state],
+            clear_requested_changes: true,
+            publish_params: { scope_validator: scope_validator, ids: params[:ids] }
+          }
+        ).execute(merge_request(params: params))
       end
 
       def publish_draft_notes(params:)
         ::DraftNotes::PublishService
-          .new(merge_request(params: params), current_user)
+          .new(merge_request(params: params), current_user, scope_validator: scope_validator, ids: params[:ids])
           .execute
       end
 
       def authorize_create_note!(params:)
-        access_denied! unless can?(current_user, :create_note, merge_request(params: params))
+        forbidden! unless Ability.allowed?(current_user, :create_note, merge_request(params: params))
       end
 
       def authorize_admin_draft!(draft_note)
-        access_denied! unless can?(current_user, :admin_note, draft_note)
+        forbidden! unless Ability.allowed?(current_user, :admin_note, draft_note)
       end
 
       # rubocop:disable CodeReuse/ActiveRecord -- narrow update scoped to composite identity reviewer
@@ -78,32 +104,33 @@ module API
       def clear_requested_changes_on_review(mr); end
 
       params :positional do
-        optional :position, type: Hash, desc: 'Position when creating a note' do
-          requires :base_sha, type: String, desc: 'Base commit SHA in the source branch'
-          requires :start_sha, type: String, desc: 'SHA referencing commit in target branch'
-          requires :head_sha, type: String, desc: 'SHA referencing HEAD of this merge request'
-          requires :position_type, type: String, desc: 'Type of the position reference', values: %w[text image file]
-          optional :new_path, type: String, desc: 'File path after change'
-          optional :new_line, type: Integer, desc: 'Line number after change'
-          optional :old_path, type: String, desc: 'File path before change'
-          optional :old_line, type: Integer, desc: 'Line number before change'
-          optional :width, type: Integer, desc: 'Width of the image'
-          optional :height, type: Integer, desc: 'Height of the image'
-          optional :x, type: Integer, desc: 'X coordinate in the image'
-          optional :y, type: Integer, desc: 'Y coordinate in the image'
+        optional :position, type: Hash, desc: 'Position of a diff note. If omitted when creating, creates a regular ' \
+                                          'discussion note. If omitted when updating, the existing position is kept.' do
+          requires :base_sha, type: String, desc: 'Base commit SHA of the diff.'
+          requires :start_sha, type: String, desc: 'SHA of the latest commit in the target branch.'
+          requires :head_sha, type: String, desc: 'SHA of the latest commit in the source branch.'
+          requires :position_type, type: String, desc: 'Type of the position reference.', values: %w[text image file]
+          optional :new_path, type: String, desc: 'File path after the change.'
+          optional :new_line, type: Integer, desc: 'Line number after the change, for `text` diff notes.'
+          optional :old_path, type: String, desc: 'File path before the change.'
+          optional :old_line, type: Integer, desc: 'Line number before the change, for `text` diff notes.'
+          optional :width, type: Integer, desc: 'Width of the image, for `image` diff notes.'
+          optional :height, type: Integer, desc: 'Height of the image, for `image` diff notes.'
+          optional :x, type: Integer, desc: 'X coordinate in the image, for `image` diff notes.'
+          optional :y, type: Integer, desc: 'Y coordinate in the image, for `image` diff notes.'
 
-          optional :line_range, type: Hash, desc: 'Line range for a multi-line note' do
-            optional :start, type: Hash, desc: 'Start line for a multi-line note' do
-              optional :line_code, type: String, desc: 'Start line code for multi-line note'
-              optional :type, type: String, desc: 'Start line type for multi-line note'
-              optional :old_line, type: Integer, desc: 'Start old_line line number'
-              optional :new_line, type: Integer, desc: 'Start new_line line number'
+          optional :line_range, type: Hash, desc: 'Line range for a multi-line note.' do
+            optional :start, type: Hash, desc: 'Start line for a multi-line note.' do
+              optional :line_code, type: String, desc: 'Start line code for a multi-line note.'
+              optional :type, type: String, desc: 'Start line type for a multi-line note.'
+              optional :old_line, type: Integer, desc: 'Line number before the change at the start of the line range.'
+              optional :new_line, type: Integer, desc: 'Line number after the change at the start of the line range.'
             end
-            optional :end, type: Hash, desc: 'End line for a multi-line note' do
-              optional :line_code, type: String, desc: 'End line code for multi-line note'
-              optional :type, type: String, desc: 'End line type for multi-line note'
-              optional :old_line, type: Integer, desc: 'End old_line line number'
-              optional :new_line, type: Integer, desc: 'End new_line line number'
+            optional :end, type: Hash, desc: 'End line for a multi-line note.' do
+              optional :line_code, type: String, desc: 'End line code for a multi-line note.'
+              optional :type, type: String, desc: 'End line type for a multi-line note.'
+              optional :old_line, type: Integer, desc: 'Line number before the change at the end of the line range.'
+              optional :new_line, type: Integer, desc: 'Line number after the change at the end of the line range.'
             end
           end
         end
@@ -131,8 +158,8 @@ module API
         tags ['draft_notes']
       end
       params do
-        requires :id,                type: String,  desc: "The ID of a project"
-        requires :merge_request_iid, type: Integer, desc: "The ID of a merge request"
+        requires :id,                type: String,  desc: 'ID or URL-encoded path of the project.'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
       end
       route_setting :authorization, permissions: :read_merge_request_draft_note, boundary_type: :project
       get ":id/merge_requests/:merge_request_iid/draft_notes", feature_category: :code_review_workflow do
@@ -149,9 +176,9 @@ module API
         tags ['draft_notes']
       end
       params do
-        requires :id,                type: String,  desc: "The ID of a project"
-        requires :merge_request_iid, type: Integer, desc: "The ID of a merge request"
-        requires :draft_note_id,     type: Integer, desc: "The ID of a draft note"
+        requires :id,                type: String,  desc: 'ID or URL-encoded path of the project.'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
+        requires :draft_note_id,     type: Integer, desc: 'ID of the draft note.'
       end
       route_setting :authorization, permissions: :read_merge_request_draft_note, boundary_type: :project
       get ":id/merge_requests/:merge_request_iid/draft_notes/:draft_note_id", feature_category: :code_review_workflow do
@@ -174,12 +201,12 @@ module API
         tags ['draft_notes']
       end
       params do
-        requires :id,                        type: String,  desc: "The ID of a project."
-        requires :merge_request_iid,         type: Integer, desc: "The ID of a merge request."
-        requires :note,                      type: String,  desc: 'The content of a note.'
-        optional :in_reply_to_discussion_id, type: String,  desc: 'The ID of a discussion the draft note replies to.'
-        optional :commit_id,                 type: String,  desc: 'The sha of a commit to associate the draft note to.'
-        optional :resolve_discussion,        type: Boolean, desc: 'The associated discussion should be resolved.'
+        requires :id,                        type: String,  desc: 'ID or URL-encoded path of the project.'
+        requires :merge_request_iid,         type: Integer, desc: 'Internal ID of the merge request.'
+        requires :note,                      type: String,  desc: 'Content of the note.'
+        optional :in_reply_to_discussion_id, type: String,  desc: 'ID of the discussion the draft note replies to.'
+        optional :commit_id,                 type: String,  desc: 'SHA of the commit to associate the draft note with.'
+        optional :resolve_discussion,        type: Boolean, desc: 'If `true`, resolves the associated discussion.'
         use :positional
       end
       route_setting :authorization, permissions: :create_merge_request_draft_note, boundary_type: :project
@@ -208,10 +235,10 @@ module API
         tags ['draft_notes']
       end
       params do
-        requires :id,                type: String,  desc: "The ID of a project."
-        requires :merge_request_iid, type: Integer, desc: "The ID of a merge request."
-        requires :draft_note_id,     type: Integer, desc: "The ID of a draft note"
-        optional :note,              type: String, allow_blank: false, desc: 'The content of a note.'
+        requires :id,                type: String,  desc: 'ID or URL-encoded path of the project.'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
+        requires :draft_note_id,     type: Integer, desc: 'ID of the draft note.'
+        optional :note,              type: String, allow_blank: false, desc: 'Content of the note.'
         use :positional
       end
       route_setting :authorization, permissions: :update_merge_request_draft_note, boundary_type: :project
@@ -223,7 +250,15 @@ module API
         if draft_note
           authorize_admin_draft!(draft_note)
 
-          draft_note.update!(note: params[:note], position: params[:position])
+          update_params = { note: params[:note] }
+          # Leaving out position keeps the existing one, so text-only updates don't turn a diff note into a general one.
+          update_params[:position] = params[:position] if params[:position].present?
+
+          result = ::MergeRequests::UpdateDraftNoteService
+            .new(merge_request(params: params), current_user, update_params)
+            .execute(draft_note)
+          render_validation_error!(draft_note) if result.error?
+
           present draft_note, with: Entities::DraftNote
         else
           not_found!("Draft Note")
@@ -232,7 +267,7 @@ module API
 
       desc 'Delete a draft note' do
         detail 'Deletes a draft note for a specified merge request.'
-        success Entities::DraftNote
+        success code: 204, message: 'Draft note was deleted'
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 404, message: 'Not found' }
@@ -240,9 +275,9 @@ module API
         tags ['draft_notes']
       end
       params do
-        requires :id,                type: String,  desc: "The ID of a project"
-        requires :merge_request_iid, type: Integer, desc: "The ID of a merge request"
-        requires :draft_note_id,     type: Integer, desc: "The ID of a draft note"
+        requires :id,                type: String,  desc: 'ID or URL-encoded path of the project.'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
+        requires :draft_note_id,     type: Integer, desc: 'ID of the draft note.'
       end
       route_setting :authorization, permissions: :delete_merge_request_draft_note, boundary_type: :project
       delete(
@@ -269,27 +304,31 @@ module API
         tags ['draft_notes']
       end
       params do
-        requires :id,                type: String,  desc: "The ID of a project"
-        requires :merge_request_iid, type: Integer, desc: "The ID of a merge request"
-        requires :draft_note_id,     type: Integer, desc: "The ID of a draft note"
+        requires :id,                type: String,  desc: 'ID or URL-encoded path of the project.'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
+        requires :draft_note_id,     type: Integer, desc: 'ID of the draft note.'
       end
       route_setting :authorization, permissions: :publish_merge_request_draft_note, boundary_type: :project
       put(
         ":id/merge_requests/:merge_request_iid/draft_notes/:draft_note_id/publish",
         feature_category: :code_review_workflow) do
+        check_notes_create_rate_limit!
+
         result = publish_draft_note(params: params)
 
         if result[:status] == :success
           status 204
           body false
         else
-          status 500
+          render_api_error!(result[:message], :internal_server_error)
         end
+      rescue QuickActions::InterpretService::QuickActionsNotAllowedError => error
+        forbidden!(error.message)
       end
 
       desc 'Publish all pending draft notes' do
-        detail 'Publishes all pending draft notes for the current user on the specified merge request. ' \
-          'Optionally sets the reviewer state and posts a summary note.'
+        detail 'Publishes all pending draft notes for the current user on the specified merge request, ' \
+          'or only the ones in `ids`. Optionally sets the reviewer state and posts a summary note.'
         success code: 204
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -298,20 +337,34 @@ module API
         tags ['draft_notes']
       end
       params do
-        requires :id, type: String, desc: "The ID of a project"
-        requires :merge_request_iid, type: Integer, desc: "The ID of a merge request"
+        requires :id, type: String, desc: 'ID or URL-encoded path of the project.'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
         optional :reviewer_state, type: String,
-          desc: "Set reviewer review state after publishing. Does not record a formal approval",
+          desc: 'Sets the review state after publishing. Does not record a formal approval. ' \
+            "If you can't request changes, sets `reviewed` instead.",
           values: %w[requested_changes reviewed]
-        optional :note, type: String, desc: "Summary note body to post on the merge request"
-        optional :internal, type: Boolean, desc: "If true, the summary note is internal",
+        optional :note, type: String, desc: 'Text of the summary note to add to the merge request.'
+        optional :internal, type: Boolean, desc: 'If `true`, the summary note is internal.',
           default: false
+        optional :ids, type: Array[Integer],
+          desc: 'IDs of the draft notes to publish. If omitted, publishes all pending draft notes. ' \
+            'If empty, publishes none.'
       end
       route_setting :authorization, permissions: :publish_merge_request_draft_note, boundary_type: :project
       post(
         ":id/merge_requests/:merge_request_iid/draft_notes/bulk_publish",
         feature_category: :code_review_workflow) do
-        result = publish_draft_notes(params: params)
+        summary_note_count = params[:note].present? ? 1 : 0
+        check_notes_create_rate_limit!(cost: selected_draft_notes(params: params).count + summary_note_count)
+
+        if params[:note].present?
+          ::QuickActions::InterpretService
+            .new(container: user_project, current_user: current_user, params: { scope_validator: scope_validator })
+            .check_quick_actions!(params[:note], merge_request(params: params))
+        end
+
+        ordered_decision = Feature.enabled?(:ordered_review_decisions, user_project)
+        result = ordered_decision ? submit_review(params: params) : publish_draft_notes(params: params)
 
         render_api_error!(result[:message], :internal_server_error) unless result[:status] == :success
 
@@ -320,10 +373,16 @@ module API
             note: params[:note],
             noteable_type: 'MergeRequest',
             noteable_id: merge_request(params: params).id,
-            internal: params[:internal]
+            internal: params[:internal],
+            scope_validator: scope_validator
           }
           note = ::Notes::CreateService.new(user_project, current_user, opts).execute
-          render_api_error!(note.errors.full_messages.join(', '), :unprocessable_entity) unless note.persisted?
+          commands_status = note.quick_actions_status
+          commands_applied = commands_status&.commands_only? && commands_status.success?
+          unless note.persisted? || commands_applied
+            message = note.errors.full_messages.presence || commands_status&.error_messages
+            render_api_error!(Array(message).join(', '), :unprocessable_entity)
+          end
         end
 
         if params[:reviewer_state].present?
@@ -334,17 +393,22 @@ module API
           # (only `approved` does, via UpdateReviewerStateService), so a clean re-review would
           # leave the merge request blocked. Clear the caller's own requested changes here so a
           # `reviewed` re-review can unblock without recording a formal approval. No-op in CE.
-          clear_requested_changes_on_review(mr) if params[:reviewer_state] == 'reviewed'
+          unless ordered_decision
+            clear_requested_changes_on_review(mr) if params[:reviewer_state] == 'reviewed'
 
-          ::MergeRequests::UpdateReviewerStateService
-            .new(project: user_project, current_user: current_user)
-            .execute(mr, params[:reviewer_state])
+            result = ::MergeRequests::UpdateReviewerStateService
+              .new(project: user_project, current_user: current_user, fall_back_to_reviewed: true)
+              .execute(mr, params[:reviewer_state])
+          end
 
-          update_composite_identity_reviewer_state(mr, params[:reviewer_state])
+          applied_state = ordered_decision ? result.dig(:decision, :state) : result[:state]
+          update_composite_identity_reviewer_state(mr, applied_state || params[:reviewer_state])
         end
 
         status 204
         body false
+      rescue QuickActions::InterpretService::QuickActionsNotAllowedError => error
+        forbidden!(error.message)
       end
     end
   end

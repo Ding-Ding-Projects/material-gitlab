@@ -80,7 +80,7 @@ module Integrations
       "#{buildkite_endpoint('gitlab')}/status/#{status_token}.json?commit=#{sha}"
     end
 
-    def build_page(sha, ref)
+    def build_page(sha, _ref)
       "#{project_url}/builds?commit=#{sha}"
     end
 
@@ -100,7 +100,7 @@ module Integrations
       'buildkite'
     end
 
-    def calculate_reactive_cache(sha, ref)
+    def calculate_reactive_cache(sha, _ref)
       response = Clients::HTTP.try_get(commit_status_path(sha), request_options)
 
       status =

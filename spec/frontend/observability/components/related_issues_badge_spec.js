@@ -37,11 +37,15 @@ describe('RelatedIssuesBadge', () => {
       expect(findTotalBadge().text()).toBe('3');
     });
 
-    it('scrolls to the element when clicked', () => {
-      findButton().vm.$emit('click');
+    describe('when clicked', () => {
+      beforeEach(() => {
+        findButton().vm.$emit('click');
+      });
 
-      expect(scrollToElement).toHaveBeenCalledWith('#anchor', {
-        parent: '#parent',
+      it('scrolls to the element', () => {
+        expect(scrollToElement).toHaveBeenCalledWith('#anchor', {
+          parent: '#parent',
+        });
       });
     });
   });

@@ -4,30 +4,34 @@ module Authn
   class UnauthenticatedSecurityEventAuditor
     attr_reader :author, :scope, :authentication_method
 
-    def initialize(user_or_login, authentication_method = 'STANDARD')
-      if user_or_login.is_a?(User)
+    def initialize(
+      user_or_login, authentication_method = 'STANDARD',
+      event_name: nil, message: nil, additional_details: {}, ip_address: nil)
+      @authentication_method = authentication_method
+      @event_name = event_name
+      @message = message
+      @additional_details = additional_details
+      @ip_address = ip_address
+
+      if user_or_login.is_a?(::User) && user_or_login.persisted?
         @author = @scope = user_or_login
       else
-        @author = ::Gitlab::Audit::UnauthenticatedAuthor.new(
-          name: user_or_login.is_a?(String) ? user_or_login : nil
-        )
-        @scope = Gitlab::Audit::InstanceScope.new
+        login = user_or_login.is_a?(::User) ? user_or_login.username : user_or_login
+        @author = ::Gitlab::Audit::UnauthenticatedAuthor.new(name: login)
+        @scope = ::Gitlab::Audit::InstanceScope.new
       end
-
-      @authentication_method = authentication_method
     end
 
     def execute
       context = {
-        name: "login_failed_with_#{@authentication_method.downcase}_authentication",
+        name: @event_name || "login_failed_with_#{@authentication_method.downcase}_authentication",
         scope: @scope,
         author: @author,
         target: @author,
-        message: "Failed to login with #{@authentication_method} authentication",
-        additional_details: {
-          failed_login: @authentication_method
-        }
+        message: @message || "Failed to login with #{@authentication_method} authentication",
+        additional_details: @additional_details.merge(failed_login: @authentication_method)
       }
+      context[:ip_address] = @ip_address if @ip_address
 
       ::Gitlab::Audit::Auditor.audit(context)
     end

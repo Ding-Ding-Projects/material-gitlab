@@ -22,9 +22,12 @@ RSpec.describe GitlabSchema.types['Todo'], feature_category: :notifications do
       :state,
       :created_at,
       :note,
+      :pipeline,
       :member_access_type,
+      :review_id,
       :target_url,
       :transfer_failed_retry_url,
+      :transfer_failure_reason,
       :snoozed_until
     ]
 
@@ -40,14 +43,14 @@ RSpec.describe GitlabSchema.types['Todo'], feature_category: :notifications do
   end
 
   describe 'fields with :ai_workflows scope' do
-    %w[id state createdAt action body targetUrl transferFailedRetryUrl].each do |field_name|
+    %w[id state createdAt action body targetUrl transferFailedRetryUrl transferFailureReason].each do |field_name|
       it "includes :ai_workflows scope for the #{field_name} field" do
         expect(described_class.fields[field_name]).to include_graphql_scopes(:ai_workflows)
       end
     end
   end
 
-  subject { GitlabSchema.execute(query, context: { current_user: current_user }).as_json }
+  subject(:result) { GitlabSchema.execute(query, context: { current_user: current_user }).as_json }
 
   describe 'project field' do
     let(:todo) do
@@ -79,7 +82,7 @@ RSpec.describe GitlabSchema.types['Todo'], feature_category: :notifications do
 
       context 'when the user does not have access' do
         it 'returns the project' do
-          expect(subject.dig('data', 'todo', 'project', 'id')).to eq(project.to_global_id.to_s)
+          expect(result.dig('data', 'todo', 'project', 'id')).to eq(project.to_global_id.to_s)
         end
       end
     end
@@ -89,17 +92,17 @@ RSpec.describe GitlabSchema.types['Todo'], feature_category: :notifications do
 
       context 'when the user does not have access' do
         it 'returns null' do
-          expect(subject.dig('data', 'todo', 'project')).to be_nil
+          expect(result.dig('data', 'todo', 'project')).to be_nil
         end
       end
 
       context 'when the user does have access' do
-        before do
+        before_all do
           project.add_guest(current_user)
         end
 
         it 'returns the project' do
-          expect(subject.dig('data', 'todo', 'project', 'id')).to eq(project.to_global_id.to_s)
+          expect(result.dig('data', 'todo', 'project', 'id')).to eq(project.to_global_id.to_s)
         end
       end
     end
@@ -136,7 +139,7 @@ RSpec.describe GitlabSchema.types['Todo'], feature_category: :notifications do
 
       context 'when the user does not have access' do
         it 'returns the group' do
-          expect(subject.dig('data', 'todo', 'group', 'id')).to eq(group.to_global_id.to_s)
+          expect(result.dig('data', 'todo', 'group', 'id')).to eq(group.to_global_id.to_s)
         end
       end
     end
@@ -147,17 +150,17 @@ RSpec.describe GitlabSchema.types['Todo'], feature_category: :notifications do
 
       context 'when the user does not have access' do
         it 'returns null' do
-          expect(subject.dig('data', 'todo', 'group')).to be_nil
+          expect(result.dig('data', 'todo', 'group')).to be_nil
         end
       end
 
       context 'when the user does have access' do
-        before do
+        before_all do
           group.add_guest(current_user)
         end
 
         it 'returns the group' do
-          expect(subject.dig('data', 'todo', 'group', 'id')).to eq(group.to_global_id.to_s)
+          expect(result.dig('data', 'todo', 'group', 'id')).to eq(group.to_global_id.to_s)
         end
       end
     end

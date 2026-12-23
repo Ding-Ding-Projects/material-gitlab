@@ -33,6 +33,7 @@ exports[`AddContextCommitsModal renders modal with 2 tabs 1`] = `
           availabletokens="[object Object],[object Object],[object Object]"
           class="!gl-grow"
           clearbuttontitle="Clear"
+          nomatchingfilterslabel="No matching filters"
           placeholder="Search or filter commits"
           searchbuttonattributes="[object Object]"
           searchinputattributes="[object Object]"

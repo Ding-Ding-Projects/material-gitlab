@@ -1,6 +1,9 @@
 import { GlChart } from '@gitlab/ui/src/charts';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import TimelineChart from '~/error_tracking/components/timeline_chart.vue';
+import { logError } from '~/lib/logger';
+
+jest.mock('~/lib/logger');
 
 const MOCK_HEIGHT = 123;
 
@@ -89,6 +92,20 @@ describe('TimelineChart', () => {
         expect(xData).toEqual(expectedX);
         expect(yData).toEqual(expectedY);
       });
+    });
+
+    it('drops items whose count is a non-numeric object carrying tooltip overrides', () => {
+      mountComponent([
+        {
+          time: 1686218400,
+          count: { value: 10, tooltip: { trigger: 'item', formatter: '<img src=x>' } },
+        },
+        { time: 1686222000, count: 2 },
+      ]);
+
+      const yData = wrapper.findComponent(GlChart).props('options').series[0].data;
+      expect(yData).toEqual([2]);
+      expect(logError).toHaveBeenCalled();
     });
   });
 });

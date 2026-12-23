@@ -15,17 +15,30 @@ module WorkItems
 
     def execute(work_item)
       updated_work_item = super
+      valid_work_item = updated_work_item.valid?
+      add_deferred_errors(updated_work_item)
 
-      if updated_work_item.valid?
+      if valid_work_item && updated_work_item.errors.empty?
         success(payload(work_item))
       else
         error(updated_work_item.errors.full_messages, :unprocessable_entity, pass_back: payload(updated_work_item))
       end
     rescue ::Issuable::Callbacks::Base::Error => e
       error(e.message, :unprocessable_entity)
+    rescue ActiveRecord::RecordNotUnique => e
+      raise unless parent_link_unique_violation?(e)
+
+      error(_('A work item was already assigned to a parent by another request. Refresh and try again.'),
+        :unprocessable_entity)
     end
 
     private
+
+    def parent_link_unique_violation?(error)
+      error.cause.is_a?(PG::UniqueViolation) &&
+        error.cause.result&.error_field(PG::Result::PG_DIAG_CONSTRAINT_NAME) ==
+          'index_work_item_parent_links_on_work_item_id'
+    end
 
     attr_reader :extra_params
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemStar, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemStar, feature_category: :ai_catalog_curation do
   let_it_be(:organization) { create(:organization) }
   let_it_be(:item, freeze: false) { create(:ai_catalog_item, organization: organization) }
   let_it_be(:user_active) { create(:user, state: 'active') }

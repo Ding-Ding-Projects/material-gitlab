@@ -22,17 +22,17 @@ RSpec.describe 'Prioritize labels', feature_category: :team_planning do
     it 'user can prioritize a group label', :js do
       visit project_labels_path(project)
 
-      expect(page).to have_content('Star labels to start sorting by priority')
+      expect(page).to have_text('Star labels to start sorting by priority')
 
       page.within('.other-labels') do
         all('.js-toggle-priority')[1].click
         wait_for_requests
-        expect(page).not_to have_content('feature')
+        expect(page).to have_no_text('feature')
       end
 
       page.within('.prioritized-labels') do
-        expect(page).not_to have_content('Star labels to start sorting by priority')
-        expect(page).to have_content('feature')
+        expect(page).to have_no_text('Star labels to start sorting by priority')
+        expect(page).to have_text('feature')
       end
     end
 
@@ -42,32 +42,32 @@ RSpec.describe 'Prioritize labels', feature_category: :team_planning do
       visit project_labels_path(project)
 
       page.within('.prioritized-labels') do
-        expect(page).to have_content('feature')
+        expect(page).to have_text('feature')
 
         first('.js-toggle-priority').click
         wait_for_requests
-        expect(page).not_to have_content('bug')
+        expect(page).to have_no_text('bug')
       end
 
       page.within('.other-labels') do
-        expect(page).to have_content('feature')
+        expect(page).to have_text('feature')
       end
     end
 
     it 'user can prioritize a project label', :js do
       visit project_labels_path(project)
 
-      expect(page).to have_content('Star labels to start sorting by priority')
+      expect(page).to have_text('Star labels to start sorting by priority')
 
       page.within('.other-labels') do
         first('.js-toggle-priority').click
         wait_for_requests
-        expect(page).not_to have_content('bug')
+        expect(page).to have_no_text('bug')
       end
 
       page.within('.prioritized-labels') do
-        expect(page).not_to have_content('Star labels to start sorting by priority')
-        expect(page).to have_content('bug')
+        expect(page).to have_no_text('Star labels to start sorting by priority')
+        expect(page).to have_text('bug')
       end
     end
 
@@ -77,16 +77,16 @@ RSpec.describe 'Prioritize labels', feature_category: :team_planning do
       visit project_labels_path(project)
 
       page.within('.prioritized-labels') do
-        expect(page).to have_content('bug')
+        expect(page).to have_text('bug')
 
         first('.js-toggle-priority').click
         wait_for_requests
-        expect(page).not_to have_content('bug')
+        expect(page).to have_no_text('bug')
       end
 
       page.within('.other-labels') do
-        expect(page).to have_content('bug')
-        expect(page).to have_content('wontfix')
+        expect(page).to have_text('bug')
+        expect(page).to have_text('wontfix')
       end
     end
 
@@ -96,24 +96,29 @@ RSpec.describe 'Prioritize labels', feature_category: :team_planning do
 
       visit project_labels_path(project)
 
-      expect(page).to have_content 'bug'
-      expect(page).to have_content 'feature'
-      expect(page).to have_content 'wontfix'
+      expect(page).to have_text 'bug'
+      expect(page).to have_text 'feature'
+      expect(page).to have_text 'wontfix'
 
       # Sort labels
       drag_to(selector: '.js-label-list-item .label-content', from_index: 1, to_index: 2)
 
       page.within('.prioritized-labels') do
-        expect(first('.js-label-list-item')).to have_content('feature')
-        expect(page.all('.js-label-list-item').last).to have_content('bug')
+        expect(first('.js-label-list-item')).to have_text('feature')
+        expect(page.all('.js-label-list-item').last).to have_text('bug')
+      end
+
+      # The sort is saved by a request that has no visible outcome, so wait for the saved priority before reloading.
+      wait_for('label sort to be saved', polling_interval: 0.1) do
+        LabelPriority.find_by(project: project, label: feature)&.priority == 0
       end
 
       refresh
       wait_for_requests
 
       page.within('.prioritized-labels') do
-        expect(first('.js-label-list-item')).to have_content('feature')
-        expect(page.all('.js-label-list-item').last).to have_content('bug')
+        expect(first('.js-label-list-item')).to have_text('feature')
+        expect(page.all('.js-label-list-item').last).to have_text('bug')
       end
     end
 
@@ -121,9 +126,7 @@ RSpec.describe 'Prioritize labels', feature_category: :team_planning do
       visit project_labels_path(project)
 
       page.within('.other-labels') do
-        all('.js-toggle-priority').each do |el|
-          el.click
-        end
+        all('.js-toggle-priority').each(&:click)
         wait_for_requests
       end
 
@@ -135,7 +138,7 @@ RSpec.describe 'Prioritize labels', feature_category: :team_planning do
     it 'shows a help message about prioritized labels' do
       visit project_labels_path(project)
 
-      expect(page).to have_content 'Star a label'
+      expect(page).to have_text 'Star a label'
     end
   end
 
@@ -152,18 +155,18 @@ RSpec.describe 'Prioritize labels', feature_category: :team_planning do
     end
 
     it 'cannot prioritize labels' do
-      expect(page).to have_content 'bug'
-      expect(page).to have_content 'wontfix'
-      expect(page).to have_content 'feature'
-      expect(page).not_to have_content 'Star a label'
+      expect(page).to have_text 'bug'
+      expect(page).to have_text 'wontfix'
+      expect(page).to have_text 'feature'
+      expect(page).to have_no_text 'Star a label'
     end
 
     it 'cannot sort prioritized labels', :js do
       drag_to(selector: '.prioritized-labels .js-label-list-item', from_index: 1, to_index: 2)
 
       page.within('.prioritized-labels') do
-        expect(first('.js-label-list-item')).to have_content('bug')
-        expect(page.all('.js-label-list-item').last).to have_content('feature')
+        expect(first('.js-label-list-item')).to have_text('bug')
+        expect(page.all('.js-label-list-item').last).to have_text('feature')
       end
     end
   end
@@ -172,10 +175,10 @@ RSpec.describe 'Prioritize labels', feature_category: :team_planning do
     it 'cannot prioritize labels' do
       visit project_labels_path(project)
 
-      expect(page).to have_content 'bug'
-      expect(page).to have_content 'wontfix'
-      expect(page).to have_content 'feature'
-      expect(page).not_to have_content 'Star a label'
+      expect(page).to have_text 'bug'
+      expect(page).to have_text 'wontfix'
+      expect(page).to have_text 'feature'
+      expect(page).to have_no_text 'Star a label'
     end
   end
 end

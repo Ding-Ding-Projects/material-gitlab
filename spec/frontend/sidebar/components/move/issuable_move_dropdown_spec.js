@@ -1,6 +1,6 @@
 import { GlCollapsibleListbox, GlListboxItem } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import IssuableMoveDropdown from '~/sidebar/components/move/issuable_move_dropdown.vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
@@ -62,49 +62,60 @@ describe('IssuableMoveDropdown', () => {
     expect(findDropdown().props('headerText')).toBe(mockProps.dropdownHeaderTitle);
   });
 
-  it('renders the dropdown button as disabled when disabled prop is true', () => {
-    createComponent({ disabled: true });
+  describe('when disabled prop is true', () => {
+    beforeEach(() => {
+      createComponent({ disabled: true });
+    });
 
-    expect(findDropdownButton().props('disabled')).toBe(true);
+    it('renders the dropdown button as disabled', () => {
+      expect(findDropdownButton().props('disabled')).toBe(true);
+    });
   });
 
-  it('triggers a project search when dropdown button is clicked', async () => {
-    createComponent();
+  describe('when dropdown button is clicked', () => {
+    beforeEach(async () => {
+      createComponent();
+      await findDropdownButton().trigger('click');
+      await waitForPromises();
+    });
 
-    await findDropdownButton().trigger('click');
-    await waitForPromises();
+    it('triggers a project search', () => {
+      expect(mock.history.get).toHaveLength(1);
 
-    expect(mock.history.get).toHaveLength(1);
-
-    expect(findDropdownItemsText()).toEqual([
-      'Gitlab Org / Gitlab Shell',
-      'Gnuwget / Wget2',
-      'Commit451 / Lab Coat',
-    ]);
+      expect(findDropdownItemsText()).toEqual([
+        'Gitlab Org / Gitlab Shell',
+        'Gnuwget / Wget2',
+        'Commit451 / Lab Coat',
+      ]);
+    });
   });
 
-  it('shows "No matching results" when no projects are found', async () => {
-    createComponent();
+  describe('when no projects are found', () => {
+    beforeEach(async () => {
+      createComponent();
+      mock.onGet(mockProps.projectsFetchPath).reply(HTTP_STATUS_OK, []);
+      await findDropdown().vm.$emit('search', 'foobar');
+      await waitForPromises();
+    });
 
-    mock.onGet(mockProps.projectsFetchPath).reply(HTTP_STATUS_OK, []);
-
-    await findDropdown().vm.$emit('search', 'foobar');
-    await waitForPromises();
-
-    expect(findDropdown().text()).toContain('No matching results');
-    expect(findDropdownItemsText()).toEqual([]);
+    it('shows "No matching results"', () => {
+      expect(findDropdown().text()).toContain('No matching results');
+      expect(findDropdownItemsText()).toEqual([]);
+    });
   });
 
-  it('shows "Failed to load projects" when request fails', async () => {
-    createComponent();
+  describe('when request fails', () => {
+    beforeEach(async () => {
+      createComponent();
+      mock.onGet(mockProps.projectsFetchPath).networkError();
+      await findDropdown().vm.$emit('search', 'foobar');
+      await waitForPromises();
+    });
 
-    mock.onGet(mockProps.projectsFetchPath).networkError();
-
-    await findDropdown().vm.$emit('search', 'foobar');
-    await waitForPromises();
-
-    expect(findDropdown().text()).toContain('Failed to load projects');
-    expect(findDropdownItemsText()).toEqual([]);
+    it('shows "Failed to load projects"', () => {
+      expect(findDropdown().text()).toContain('Failed to load projects');
+      expect(findDropdownItemsText()).toEqual([]);
+    });
   });
 
   it('disables the Move issuable button if no project is selected', async () => {
@@ -116,52 +127,61 @@ describe('IssuableMoveDropdown', () => {
     expect(findDropdownMoveButton().props('disabled')).toBe(true);
   });
 
-  it('shows search results when search is successful', async () => {
-    createComponent();
+  describe('when search is successful', () => {
+    beforeEach(async () => {
+      createComponent();
+      mock.onGet(mockProps.projectsFetchPath).reply(HTTP_STATUS_OK, [
+        {
+          id: 2,
+          name_with_namespace: 'Gitlab Org / Gitlab Shell',
+          full_path: 'gitlab-org/gitlab-shell',
+        },
+      ]);
+      await findDropdown().vm.$emit('search', 'shell');
+      await waitForPromises();
+    });
 
-    mock.onGet(mockProps.projectsFetchPath).reply(HTTP_STATUS_OK, [
-      {
-        id: 2,
-        name_with_namespace: 'Gitlab Org / Gitlab Shell',
-        full_path: 'gitlab-org/gitlab-shell',
-      },
-    ]);
-
-    await findDropdown().vm.$emit('search', 'shell');
-    await waitForPromises();
-
-    expect(findDropdownItemsText()).toEqual(['Gitlab Org / Gitlab Shell']);
+    it('shows search results', () => {
+      expect(findDropdownItemsText()).toEqual(['Gitlab Org / Gitlab Shell']);
+    });
   });
 
-  it('emits "move-issuable" event when Move issuable button is clicked', async () => {
-    createComponent();
+  describe('when Move issuable button is clicked', () => {
+    beforeEach(async () => {
+      createComponent();
+      await findDropdownButton().trigger('click');
+      await waitForPromises();
+      await wrapper.findAllComponents(GlListboxItem).wrappers[0].trigger('click');
+      await findDropdownMoveButton().trigger('click');
+    });
 
-    await findDropdownButton().trigger('click');
-    await waitForPromises();
-
-    await wrapper.findAllComponents(GlListboxItem).wrappers[0].trigger('click');
-    await findDropdownMoveButton().trigger('click');
-
-    expect(wrapper.emitted('move-issuable')).toEqual([[mockProjects[0]]]);
+    it('emits "move-issuable" event', () => {
+      expect(wrapper.emitted('move-issuable')).toEqual([[mockProjects[0]]]);
+    });
   });
 
-  it('disables the Move issuable button when moveInProgress prop is true', async () => {
-    createComponent({ moveInProgress: true });
+  describe('when moveInProgress prop is true', () => {
+    beforeEach(async () => {
+      createComponent({ moveInProgress: true });
+      await findDropdownButton().trigger('click');
+      await waitForPromises();
+    });
 
-    await findDropdownButton().trigger('click');
-    await waitForPromises();
-
-    expect(findDropdownMoveButton().props('disabled')).toBe(true);
+    it('disables the Move issuable button', () => {
+      expect(findDropdownMoveButton().props('disabled')).toBe(true);
+    });
   });
 
-  it('emits "dropdown-close" event when dropdown is hidden', async () => {
-    createComponent();
+  describe('when dropdown is hidden', () => {
+    beforeEach(async () => {
+      createComponent();
+      await findDropdownButton().trigger('click');
+      await waitForPromises();
+      await findDropdown().vm.$emit('hidden');
+    });
 
-    await findDropdownButton().trigger('click');
-    await waitForPromises();
-
-    await findDropdown().vm.$emit('hidden');
-
-    expect(wrapper.emitted('dropdown-close')).toHaveLength(1);
+    it('emits "dropdown-close" event', () => {
+      expect(wrapper.emitted('dropdown-close')).toHaveLength(1);
+    });
   });
 });

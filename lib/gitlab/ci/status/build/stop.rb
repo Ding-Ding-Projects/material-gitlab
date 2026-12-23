@@ -10,7 +10,7 @@ module Gitlab
           end
 
           def has_action?
-            can?(user, :play_job, subject)
+            Ability.allowed?(user, :play_job, subject)
           end
 
           def action_icon
@@ -33,7 +33,7 @@ module Gitlab
             :post
           end
 
-          def self.matches?(build, user)
+          def self.matches?(build, _user)
             build.playable? && build.stops_environment?
           end
 

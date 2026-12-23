@@ -67,6 +67,13 @@ RSpec.describe Sbom::SyncTraversalIdsService, feature_category: :dependency_mana
         end
       end
 
+      describe 'Elasticsearch reindexing', :elastic_helpers do
+        let_it_be(:occurrence_ref) { create(:sbom_occurrence_ref, project: project, occurrence: sbom_occurrence) }
+        let(:reindex) { update_traversal_ids }
+
+        it_behaves_like 'tracks sbom occurrence refs for reindexing'
+      end
+
       describe 'batching over records' do
         let!(:other_sbom_occurrence) { create(:sbom_occurrence, project: project) }
         let(:sql_queries) { ActiveRecord::QueryRecorder.new { update_traversal_ids }.log }

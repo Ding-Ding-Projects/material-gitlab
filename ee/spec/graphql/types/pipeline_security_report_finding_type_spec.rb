@@ -62,6 +62,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       details
       vulnerability
       finding_token_status
+      validity_display_state
       issueLinks
       merge_request
       remediations
@@ -116,7 +117,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
     stub_licensed_features(sast: true, dependency_scanning: true, security_dashboard: true, sast_fp_reduction: true)
   end
 
-  subject { GitlabSchema.execute(sast_query, context: { current_user: user }).as_json }
+  subject(:query_result) { GitlabSchema.execute(sast_query, context: { current_user: user }).as_json }
 
   specify { expect(described_class.graphql_name).to eq('PipelineSecurityReportFinding') }
   specify { expect(described_class).to require_graphql_authorizations(:read_security_resource) }
@@ -152,6 +153,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       uuid
       vulnerability
       findingTokenStatus
+      validityDisplayState
       issueLinks
       mergeRequest
       remediations
@@ -188,13 +190,13 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       end
 
       it 'returns false-positive value' do
-        expect(get_findings_from_response(subject).first['falsePositive']).to be(true)
+        expect(get_findings_from_response(query_result).first['falsePositive']).to be(true)
       end
     end
 
     context 'when the security finding does not have any false-positive flag' do
       it 'returns false for false-positive field' do
-        expect(get_findings_from_response(subject).first['falsePositive']).to be(false)
+        expect(get_findings_from_response(query_result).first['falsePositive']).to be(false)
       end
     end
 
@@ -204,7 +206,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       end
 
       it 'returns nil for false-positive field' do
-        expect(get_findings_from_response(subject).first['falsePositive']).to be_nil
+        expect(get_findings_from_response(query_result).first['falsePositive']).to be_nil
       end
     end
   end
@@ -227,7 +229,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
     end
 
     it 'returns no vulnerabilities for the security findings when none exists' do
-      expect(get_findings_from_response(subject).first['vulnerabilty']).to be_nil
+      expect(get_findings_from_response(query_result).first['vulnerabilty']).to be_nil
     end
 
     context 'when the security finding has a related vulnerability' do
@@ -236,7 +238,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
         create(:vulnerabilities_finding, project: project, vulnerability: vulnerability, uuid: sast_findings.first.uuid)
       end
 
-      let(:vulnerability_description) { get_findings_from_response(subject).first['vulnerability']['description'] }
+      let(:vulnerability_description) { get_findings_from_response(query_result).first['vulnerability']['description'] }
 
       it 'returns vulnerabilities for the security findings' do
         expect(vulnerability_description).to eq(vulnerability.description)
@@ -248,7 +250,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
 
         control = ActiveRecord::QueryRecorder.new { run_with_clean_state(sast_query, context: { current_user: user }) }
 
-        vulnerabilities = get_findings_from_response(subject).pluck('vulnerability').compact
+        vulnerabilities = get_findings_from_response(query_result).pluck('vulnerability').compact
         issues = get_issues_from_vulnerabilities(vulnerabilities)
         expect(vulnerabilities.count).to eq(1)
         expect(issues.count).to eq(2)
@@ -288,7 +290,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
     end
 
     it 'returns no issues for the security findings when no vulnerability exists' do
-      expect(get_findings_from_response(subject).first['issueLinks']).to be_nil
+      expect(get_findings_from_response(query_result).first['issueLinks']).to be_nil
     end
 
     context 'when there is a vulnerabillty with no issues' do
@@ -297,7 +299,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
         create(:vulnerabilities_finding, project: project, vulnerability: vulnerability, uuid: sast_findings.first.uuid)
       end
 
-      let(:issue_links) { get_findings_from_response(subject).first['issueLinks']['nodes'] }
+      let(:issue_links) { get_findings_from_response(query_result).first['issueLinks']['nodes'] }
 
       it 'returns no issues' do
         expect(issue_links).to be_empty
@@ -324,7 +326,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       end
 
       let(:issue_description) do
-        get_findings_from_response(subject).first['issueLinks']['nodes'].first['issue']['description']
+        get_findings_from_response(query_result).first['issueLinks']['nodes'].first['issue']['description']
       end
 
       it 'returns issues for the security findings' do
@@ -337,7 +339,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
 
         control = ActiveRecord::QueryRecorder.new { run_with_clean_state(sast_query, context: { current_user: user }) }
 
-        findings = get_findings_from_response(subject)
+        findings = get_findings_from_response(query_result)
         issues = get_issues_from_findings(findings)
         expect(issues.count).to eq(1)
 
@@ -374,8 +376,15 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
 
       context 'when a blob path exists' do
         it 'returns the blob path' do
-          blob_paths = graphql_dig_at(subject, :data, :project, :pipeline, :security_report_findings, :nodes, :location)
-                         .map { |location| graphql_dig_at(location, :blob_path) }
+          blob_paths = graphql_dig_at(
+            query_result,
+            :data,
+            :project,
+            :pipeline,
+            :security_report_findings,
+            :nodes,
+            :location
+          ).map { |location| graphql_dig_at(location, :blob_path) }
           expect(blob_paths).to all(match blob_path_regex)
         end
       end
@@ -426,7 +435,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       end
 
       it 'returns the linked merged requests' do
-        ids = graphql_dig_at(subject, :data, :project, :pipeline, :security_report_findings, :nodes)
+        ids = graphql_dig_at(query_result, :data, :project, :pipeline, :security_report_findings, :nodes)
           .filter_map { |node| graphql_dig_at(node, :merge_request, :id) }
 
         expect(ids).to match_array(merge_requests.map { |mr| mr.to_global_id.to_s })
@@ -451,7 +460,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       end
 
       it 'does not return a merge request' do
-        nodes = graphql_dig_at(subject, :data, :project, :pipeline, :security_report_findings, :nodes)
+        nodes = graphql_dig_at(query_result, :data, :project, :pipeline, :security_report_findings, :nodes)
 
         expect(nodes.length).to eq(sast_findings.length)
         expect(nodes.filter_map { |node| graphql_dig_at(node, :merge_request) }).to be_empty
@@ -459,7 +468,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
     end
 
     it 'returns no merge requests for the security findings when no vulnerability finding exists' do
-      expect(get_findings_from_response(subject).first['mergeRequest']).to be_nil
+      expect(get_findings_from_response(query_result).first['mergeRequest']).to be_nil
     end
 
     context 'when there is a security finding with no merge request' do
@@ -468,7 +477,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       end
 
       it 'returns no merge requests' do
-        expect(get_findings_from_response(subject).first['mergeRequest']).to be_nil
+        expect(get_findings_from_response(query_result).first['mergeRequest']).to be_nil
       end
     end
   end
@@ -567,7 +576,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
 
     context 'when there is a security finding with no dismissal state transition' do
       it 'returns no dismissal data' do
-        expect(get_findings_from_response(subject).first['dismissed_at']).to be_nil
+        expect(get_findings_from_response(query_result).first['dismissed_at']).to be_nil
       end
     end
 
@@ -587,7 +596,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
         )
       end
 
-      let(:response_finding) { get_findings_from_response(subject).first }
+      let(:response_finding) { get_findings_from_response(query_result).first }
       let(:expected_response_finding) do
         {
           'uuid' => sast_vulnerability.finding_uuid,
@@ -602,9 +611,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
         expect(response_finding).to eq(expected_response_finding)
       end
 
-      # There is an N+1 query issue.
-      # Address this by https://gitlab.com/gitlab-org/gitlab/-/issues/468190
-      xit 'avoids N+1 queries' do
+      it 'avoids N+1 queries', skip: 'N+1 queries, see https://gitlab.com/gitlab-org/gitlab/-/issues/468190' do
         # Warm up table schema and other data (e.g. SAML providers, license)
         run_with_clean_state(sast_query, context: { current_user: user })
 
@@ -667,7 +674,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
     end
 
     it 'returns no records for the security findings when no vulnerability exists' do
-      expect(get_findings_from_response(subject).first['severityOverrides']).to be_nil
+      expect(get_findings_from_response(query_result).first['severityOverrides']).to be_nil
     end
 
     context 'when the security finding has a related vulnerability without severity overrides' do
@@ -676,7 +683,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
         create(:vulnerabilities_finding, project: project, vulnerability: vulnerability, uuid: sast_findings.first.uuid)
       end
 
-      let(:severity_overrides) { get_findings_from_response(subject).first['severityOverrides']['nodes'] }
+      let(:severity_overrides) { get_findings_from_response(query_result).first['severityOverrides']['nodes'] }
 
       it 'returns no severity overrides' do
         expect(severity_overrides).to be_empty
@@ -689,7 +696,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
         create(:vulnerabilities_finding, project: project, vulnerability: vulnerability, uuid: sast_findings.first.uuid)
       end
 
-      let(:severity_override) { get_findings_from_response(subject).first['severityOverrides']['nodes'].first }
+      let(:severity_override) { get_findings_from_response(query_result).first['severityOverrides']['nodes'].first }
 
       it 'returns severity overrides' do
         expect(severity_override['newSeverity'].capitalize).to eq("Medium")
@@ -710,8 +717,36 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
 
     context 'when the security finding has no overrides' do
       it 'returns the original severity from the security finding' do
-        original_severity = get_findings_from_response(subject).first['originalSeverity']
-        expect(original_severity).to eq('CRITICAL')
+        original_severity = get_findings_from_response(query_result).first['originalSeverity']
+        expect(original_severity).to eq('MEDIUM')
+      end
+    end
+
+    context 'when scanner_reported_severity is nil (legacy row)' do
+      before do
+        Security::Finding.where(uuid: sast_findings.first.uuid).update_all(
+          severity: Security::Finding.severities[:high], scanner_reported_severity: nil)
+      end
+
+      it 'falls back to the severity column' do
+        finding = get_findings_from_response(query_result).find { |f| f['uuid'] == sast_findings.first.uuid }
+
+        expect(finding['originalSeverity']).to eq('HIGH')
+      end
+    end
+
+    context 'when an override was applied at ingestion' do
+      before do
+        Security::Finding.where(uuid: sast_findings.first.uuid).update_all(
+          severity: Security::Finding.severities[:low],
+          scanner_reported_severity: Security::Finding.scanner_reported_severities[:critical])
+      end
+
+      it 'returns the scanner reported severity', :aggregate_failures do
+        finding = get_findings_from_response(query_result).find { |f| f['uuid'] == sast_findings.first.uuid }
+
+        expect(finding['originalSeverity']).to eq('CRITICAL')
+        expect(finding['severity']).to eq('LOW')
       end
     end
 
@@ -722,9 +757,9 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
       end
 
       it 'returns the original severity from security finding, not the overridden severity' do
-        finding = get_findings_from_response(subject).find { |f| f['uuid'] == sast_findings.first.uuid }
+        finding = get_findings_from_response(query_result).find { |f| f['uuid'] == sast_findings.first.uuid }
         expect(finding['severity'].capitalize).to eq(vulnerability.severity.capitalize)
-        expect(finding['originalSeverity'].capitalize).to eq('Critical')
+        expect(finding['originalSeverity'].capitalize).to eq('Medium')
       end
     end
   end
@@ -743,7 +778,7 @@ RSpec.describe GitlabSchema.types['PipelineSecurityReportFinding'], feature_cate
     ::Gitlab::Ci::Parsers.parsers[report.type].parse!(content, report)
     report.merge!(report)
     report.findings.map do |finding|
-      create(:security_finding, :with_finding_data, uuid: finding.uuid, scan: scan, deduplicated: true,
+      create(:security_finding, :from_report_finding, report_finding: finding, scan: scan,
         location: finding.location_data)
     end
   end

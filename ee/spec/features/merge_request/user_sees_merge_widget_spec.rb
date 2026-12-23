@@ -35,16 +35,21 @@ RSpec.describe 'Merge request > User sees merge widget', :js, feature_category: 
     context 'when the head pipeline is merge request pipeline' do
       let(:traits) { [:with_merge_request_pipeline] }
       let(:options) { {} }
+      let(:pipeline) { merge_request.all_pipelines.first }
 
       before do
         merge_request.update_head_pipeline
-        merge_request.all_pipelines.first.succeed!
+        pipeline.succeed!
       end
 
-      it 'does not show any warnings' do
+      it 'shows the passed pipeline without the fork pipeline warning' do
         visit project_merge_request_path(project, merge_request)
 
-        expect(page).not_to have_css('.danger_message')
+        within '.ci-widget-content' do
+          expect(page).to have_text("Merged results pipeline ##{pipeline.id} passed")
+        end
+
+        expect(page).not_to have_testid('merge-pipeline-fork-warning')
       end
     end
 
@@ -61,8 +66,8 @@ RSpec.describe 'Merge request > User sees merge widget', :js, feature_category: 
         visit project_merge_request_path(project, merge_request)
 
         within '.ci-widget-content' do
-          expect(page).to have_content("Merge train pipeline ##{pipeline.id} pending")
-          expect(page).to have_content("Merge train pipeline pending for #{pipeline.short_sha}")
+          expect(page).to have_text("Merge train pipeline ##{pipeline.id} pending")
+          expect(page).to have_text("Merge train pipeline pending for #{pipeline.short_sha}")
         end
       end
     end
@@ -75,7 +80,7 @@ RSpec.describe 'Merge request > User sees merge widget', :js, feature_category: 
       it 'shows a warning that fork project merge request does not create merge request pipelines by default', :sidekiq_might_not_need_inline do
         visit project_merge_request_path(project, merge_request)
 
-        expect(page).to have_content('If the last pipeline ran in the fork project, it may be inaccurate.')
+        expect(page).to have_text('If the last pipeline ran in the fork project, it may be inaccurate.')
       end
     end
   end

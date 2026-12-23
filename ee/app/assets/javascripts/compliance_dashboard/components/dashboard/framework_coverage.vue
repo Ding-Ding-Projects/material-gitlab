@@ -9,9 +9,9 @@ import {
 } from '@gitlab/ui';
 
 import { s__, sprintf } from '~/locale';
-import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import { ROUTE_NEW_FRAMEWORK, ROUTE_PROJECTS, i18n } from '../../constants';
+import { isInheritedFramework } from '../../utils';
 import FrameworkBadge from '../shared/framework_badge.vue';
 
 export const FRAMEWORKS_PER_PAGE = 20;
@@ -95,10 +95,7 @@ export default {
   },
   methods: {
     isCentralizedFramework(framework) {
-      const frameworkNamespaceId = getIdFromGraphQLId(framework.namespaceId);
-      const groupId = getIdFromGraphQLId(this.summary.groupId);
-
-      return frameworkNamespaceId !== groupId;
+      return isInheritedFramework(framework, this.summary.groupId);
     },
     coveragePercent(item) {
       if (!this.summary.totalProjects) {

@@ -5,14 +5,12 @@ require 'spec_helper'
 RSpec.describe GitlabSchema.types['Note'], feature_category: :team_planning do
   include GraphqlHelpers
 
-  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- we need the project and author for the test, id needed
   let_it_be(:project) { create(:project, :public) }
   let_it_be(:user) { build_stubbed(:user) }
 
   let_it_be(:note_text) { 'note body content' }
   let_it_be(:note) { create(:note, note: note_text, project: project) }
   let_it_be(:email) { 'user@example.com' }
-  # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
   let(:batch_loader) { instance_double(Gitlab::Graphql::Loaders::BatchModelLoader) }
   let(:obfuscated_email) { 'us*****@e*****.c**' }
@@ -32,6 +30,7 @@ RSpec.describe GitlabSchema.types['Note'], feature_category: :team_planning do
       id
       noteable_type
       noteable_id
+      review_id
       position
       project
       resolvable
@@ -60,13 +59,11 @@ RSpec.describe GitlabSchema.types['Note'], feature_category: :team_planning do
   context 'when system note with issue_email_participants action', feature_category: :service_desk do
     let_it_be(:note_text) { "added #{email}" }
     # Create project and issue separately because we need a public project.
-    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Notes::RenderService updates #note and #cached_markdown_version
     let_it_be(:issue) { create(:issue, project: project) }
     let_it_be(:support_bot) { create(:support_bot) }
     let_it_be(:note) { create(:note, :system, project: project, noteable: issue, author: support_bot, note: note_text) }
 
     let_it_be(:system_note_metadata) { create(:system_note_metadata, note: note, action: :issue_email_participants) }
-    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     describe '#body' do
       subject { resolve_field(:body, note, current_user: user) }
@@ -146,7 +143,7 @@ RSpec.describe GitlabSchema.types['Note'], feature_category: :team_planning do
   end
 
   describe 'fields with :ai_workflows scope' do
-    %w[author body createdAt discussion id].each do |field_name|
+    %w[author awardEmoji body createdAt discussion id].each do |field_name|
       it "includes :ai_workflows scope for the #{field_name} field" do
         field = described_class.fields[field_name]
         expect(field.instance_variable_get(:@scopes)).to include(:ai_workflows)

@@ -13,10 +13,6 @@ module SnippetAuthorizations
     render_404 unless can?(current_user, :update_snippet, snippet)
   end
 
-  def authorize_admin_snippet!
-    render_404 unless can?(current_user, :admin_snippet, snippet)
-  end
-
   def authorize_create_snippet!
     render_404 unless can?(current_user, :create_snippet)
   end

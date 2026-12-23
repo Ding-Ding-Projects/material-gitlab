@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 直接コントリビュートする権限がないアップストリームリポジトリに変更をコントリビュートしたい場合は、Gitリポジトリをフォークします。
 title: フォークを更新する
 ---
@@ -17,7 +17,7 @@ title: フォークを更新する
 
 [GitLab UI](../../user/project/repository/forking_workflow.md#from-the-ui)でフォークを更新することもできます。
 
-前提要件:
+前提条件:
 
 - ローカルマシンに[Gitクライアントをダウンロードしてインストール](how_to_install_git/_index.md)する必要があります。
 - 更新するリポジトリの[フォークを作成](../../user/project/repository/forking_workflow.md#create-a-fork)する必要があります。

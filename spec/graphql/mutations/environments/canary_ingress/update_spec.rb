@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Environments::CanaryIngress::Update do
+RSpec.describe Mutations::Environments::CanaryIngress::Update, feature_category: :environment_management do
   include GraphqlHelpers
   let_it_be(:project) { create(:project) }
   let_it_be(:environment) { create(:environment, project: project) }
@@ -14,11 +14,11 @@ RSpec.describe Mutations::Environments::CanaryIngress::Update do
   subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
   describe '#resolve' do
-    subject { mutation.resolve(id: environment_id, weight: weight) }
+    subject(:resolve) { mutation.resolve(id: environment_id, weight: weight) }
 
     let(:environment_id) { environment.to_global_id }
     let(:weight) { 50 }
-    let(:update_service) { double('update_service') }
+    let(:update_service) { instance_double(Environments::CanaryIngress::UpdateService) }
 
     before do
       allow(Environments::CanaryIngress::UpdateService).to receive(:new) { update_service }
@@ -26,11 +26,11 @@ RSpec.describe Mutations::Environments::CanaryIngress::Update do
 
     context 'when service execution succeeded' do
       before do
-        allow(update_service).to receive(:execute_async) { { status: :success } }
+        allow(update_service).to receive(:execute_async).and_return({ status: :success })
       end
 
       it 'returns no errors' do
-        expect(subject[:errors]).to be_empty
+        expect(resolve[:errors]).to be_empty
       end
 
       context 'with certificate_based_clusters disabled' do
@@ -39,7 +39,7 @@ RSpec.describe Mutations::Environments::CanaryIngress::Update do
         end
 
         it 'returns notice about feature removal' do
-          expect(subject[:errors]).to match_array(
+          expect(resolve[:errors]).to match_array(
             [
               'This endpoint was deactivated as part of the certificate-based' \
               'kubernetes integration removal. See Epic:' \
@@ -51,11 +51,11 @@ RSpec.describe Mutations::Environments::CanaryIngress::Update do
 
     context 'when service encounters a problem' do
       before do
-        allow(update_service).to receive(:execute_async) { { status: :error, message: 'something went wrong' } }
+        allow(update_service).to receive(:execute_async).and_return({ status: :error, message: 'something went wrong' })
       end
 
       it 'returns an error' do
-        expect(subject[:errors]).to eq(['something went wrong'])
+        expect(resolve[:errors]).to eq(['something went wrong'])
       end
     end
 
@@ -63,7 +63,7 @@ RSpec.describe Mutations::Environments::CanaryIngress::Update do
       let(:current_user) { reporter }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
       end
     end
   end

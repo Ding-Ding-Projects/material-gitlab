@@ -8,8 +8,11 @@ RSpec.describe 'Project deploy keys', :js, feature_category: :groups_and_project
   let_it_be(:deploy_keys_project) { create(:deploy_keys_project, project: project) }
   let_it_be(:deploy_key) { deploy_keys_project.deploy_key }
 
-  before do
+  before_all do
     project.add_maintainer(user)
+  end
+
+  before do
     sign_in(user)
   end
 
@@ -21,7 +24,7 @@ RSpec.describe 'Project deploy keys', :js, feature_category: :groups_and_project
       expect(find('#deploy_key_fingerprint_sha256').value).to eq(deploy_key.fingerprint_sha256)
 
       if Gitlab::FIPS.enabled?
-        expect(page).not_to have_content('Fingerprint (MD5)')
+        expect(page).to have_no_content('Fingerprint (MD5)')
       else
         expect(page).to have_content('Fingerprint (MD5)')
         expect(find('#deploy_key_fingerprint').value).to eq(deploy_key.fingerprint)
@@ -36,14 +39,14 @@ RSpec.describe 'Project deploy keys', :js, feature_category: :groups_and_project
 
     it 'removes association between project and deploy key' do
       page.within(find('.rspec-deploy-keys-settings')) do
-        expect(page).to have_selector('.deploy-key', count: 1)
+        expect(page).to have_css('.deploy-key', count: 1)
 
         click_button 'Remove'
         click_button 'Remove deploy key'
 
         wait_for_requests
 
-        expect(page).to have_selector('.deploy-key', count: 0)
+        expect(page).to have_css('.deploy-key', count: 0)
       end
     end
   end

@@ -8,7 +8,7 @@ module Analytics
       attr_reader :type, :container, :data, :options, :config, :slug, :errors
 
       VISUALIZATIONS_ROOT_LOCATION = '.gitlab/analytics/dashboards/visualizations'
-      SCHEMA_PATH = 'ee/app/validators/json_schemas/analytics_visualization.json'
+      SCHEMA_PATH = 'ee/app/validators/json_schemas/analytics_visualization_legacy.json'
 
       DORA_METRICS_VISUALIZATIONS_PATH = 'ee/lib/gitlab/analytics/dora_metrics/visualizations'
       DORA_METRICS_VISUALIZATIONS = %w[
@@ -103,14 +103,18 @@ module Analytics
       end
 
       def self.custom_visualizations(container, config_project)
-        trees = config_project&.repository&.tree(:head, VISUALIZATIONS_ROOT_LOCATION)
+        return [] unless config_project
 
-        return [] unless trees.present?
+        entries = ConfigCache.fetch(config_project, :visualization_entries) do
+          trees = config_project.repository.tree(:head, VISUALIZATIONS_ROOT_LOCATION)
 
-        trees.entries.map do |entry|
-          config = config_project.repository.blob_data_at(config_project.repository.root_ref_sha, entry.path)
+          trees ? trees.entries.map { |entry| [entry.name, entry.path] } : []
+        end
 
-          new(container: container, config: config, slug: File.basename(entry.name, File.extname(entry.name)))
+        configs = ConfigCache.blobs_data_at(config_project, entries.map(&:last))
+
+        entries.map do |name, path|
+          new(container: container, config: configs[path], slug: File.basename(name, File.extname(name)))
         end
       end
 
@@ -202,7 +206,8 @@ module Analytics
           @type = @config['type']
           @options = @config['options']
           @data = @config['data']
-        rescue Psych::Exception => e
+        rescue Psych::Exception, ArgumentError, TypeError => e
+          # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
           @errors = [e.message]
         end
         @container = container
@@ -243,12 +248,9 @@ module Analytics
         end
 
         def load_project_visualization_data(filename:, project:)
-          return unless project && !project.empty_repo?
+          return unless project
 
-          project.repository.blob_data_at(
-            project.repository.root_ref_sha,
-            visualization_config_path(filename)
-          )
+          ConfigCache.blob_data_at(project, visualization_config_path(filename))
         end
 
         def load_builtin_visualization_data(filename:)

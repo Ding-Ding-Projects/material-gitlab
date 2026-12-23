@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Cherry-pick a Git commit when you want to add a single commit from one branch to another.
 title: Cherry-pick changes with Git
 ---
@@ -156,7 +156,7 @@ When you cherry-pick the merge commit for a branch, your cherry-pick copies all 
 to your current working branch. Cherry-picking a merge commit requires the `-m` flag. This flag tells Git
 which parent commit to use. Merge commits can have multiple parent commits depending on how they were created.
 
-In simple cases, `-m 1` uses the first parent, which is the merge commit for the branch. To specify the
+`-m 1` uses the first parent, which is usually the merge commit for the branch. To specify the
 second parent, which is often the last commit before the feature branch merged, use `-m 2`. These flags
 determine which changes Git applies to your current branch.
 

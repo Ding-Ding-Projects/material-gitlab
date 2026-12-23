@@ -22,7 +22,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       described_class.new(container: project, current_user: user, params: opts).execute(issue)
     end
 
-    context 'updating weight' do
+    context 'when updating weight' do
       before_all { project.add_developer(author) }
 
       before do
@@ -111,7 +111,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'update health_status' do
+    context 'when updating health_status' do
       before_all { project.add_developer(author) }
 
       before do
@@ -145,14 +145,14 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'refresh epic dates' do
+    context 'when refreshing epic dates' do
       let_it_be(:cadence) { create(:iterations_cadence, group: group) }
 
       before do
         create(:epic_issue, epic: epic, issue: issue)
       end
 
-      context 'updating milestone' do
+      context 'when updating milestone' do
         let_it_be(:milestone) { create(:milestone, project: project) }
 
         it 'calls UpdateDatesService' do
@@ -163,7 +163,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         end
       end
 
-      context 'updating iteration' do
+      context 'when updating iteration' do
         let_it_be(:iteration) { create(:iteration, iterations_cadence: cadence) }
 
         context 'when issue does not already have an iteration' do
@@ -197,7 +197,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
             end
           end
 
-          context 'setting to nil' do
+          context 'when setting to nil' do
             it 'calls NotificationService#removed_iteration_issue' do
               expect_next_instance_of(NotificationService::Async) do |ns|
                 expect(ns).to receive(:removed_iteration_issue)
@@ -207,7 +207,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
             end
           end
 
-          context 'setting to IssuableFinder::Params::NONE' do
+          context 'when setting to IssuableFinder::Params::NONE' do
             it 'calls NotificationService#removed_iteration_issue' do
               expect_next_instance_of(NotificationService::Async) do |ns|
                 expect(ns).to receive(:removed_iteration_issue)
@@ -223,7 +223,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
             end
           end
 
-          context 'setting to another iteration' do
+          context 'when setting to another iteration' do
             it 'calls NotificationService#changed_iteration_issue' do
               expect_next_instance_of(NotificationService::Async) do |ns|
                 expect(ns).to receive(:changed_iteration_issue)
@@ -235,7 +235,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         end
       end
 
-      context 'updating weight' do
+      context 'when updating weight' do
         before_all { project.add_maintainer(author) }
 
         before do
@@ -272,7 +272,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         let(:parent) { project }
       end
 
-      context 'updating other fields' do
+      context 'when updating other fields' do
         it 'does not call UpdateDatesService' do
           expect(Epics::UpdateDatesService).not_to receive(:new)
           update_issue(title: 'foo')
@@ -280,7 +280,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'assigning iteration' do
+    context 'when assigning iteration' do
       let_it_be(:cadence) { create(:iterations_cadence, group: group) }
 
       before_all { group.add_maintainer(author) }
@@ -303,23 +303,23 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         end
       end
 
-      context 'group iterations' do
+      context 'for group iterations' do
         let_it_be(:iteration) { create(:iteration, iterations_cadence: cadence) }
 
         it_behaves_like 'creates iteration resource event'
       end
     end
 
-    context 'changing issue_type' do
+    context 'when changing issue_type' do
       let_it_be(:sla_setting) { create(:project_incident_management_setting, :sla_enabled, project: project) }
 
       before do
         stub_licensed_features(incident_sla: true, quality_management: true)
       end
 
-      context 'from issue to incident' do
+      context 'when changing from issue to incident' do
         shared_examples 'creates an SLA' do
-          it do
+          it 'changes the issue to an incident with an SLA' do
             expect { update_issue(issue_type: 'incident') }.to change { IssuableSla.count }.by(1)
             expect(issue.reload.work_item_type).to be_incident
             expect(issue.issuable_sla).to be_present
@@ -328,7 +328,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
 
         it_behaves_like 'creates an SLA'
 
-        context 'system note fails to be created' do
+        context 'when system note fails to be created' do
           before do
             expect_next_instance_of(Note) do |note|
               expect(note).to receive(:valid?).and_return(false)
@@ -339,7 +339,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         end
       end
 
-      context 'from incident to issue' do
+      context 'when changing from incident to issue' do
         let!(:issue) { create(:incident, project: project) }
         let!(:sla) { create(:issuable_sla, issue: issue) }
 
@@ -360,7 +360,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         end
       end
 
-      context 'from issue to restricted issue types' do
+      context 'when changing from issue to restricted issue types' do
         context 'with permissions' do
           it 'changes the type' do
             expect { update_issue(issue_type: 'test_case') }
@@ -387,22 +387,69 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           end
         end
       end
+
+      context 'when the issue has a status' do
+        let(:in_progress) { build(:work_item_system_defined_status, :in_progress) }
+
+        before do
+          stub_licensed_features(incident_sla: true, quality_management: true, work_item_status: true)
+
+          create(:work_item_current_status, work_item_id: issue.id, system_defined_status_id: in_progress.id)
+          issue.association(:current_status).reset
+        end
+
+        context 'when test cases have no status lifecycle' do
+          before do
+            stub_feature_flags(work_item_test_case_migration: false)
+          end
+
+          where(issue_type: %w[incident test_case])
+
+          with_them do
+            it 'removes the status' do
+              update_issue(issue_type: issue_type)
+
+              expect(issue.reload.current_status).to be_nil
+            end
+          end
+        end
+
+        context 'when test cases have a status lifecycle' do
+          it 'keeps the status' do
+            update_issue(issue_type: 'test_case')
+
+            expect(issue.reload.current_status).to be_present
+          end
+        end
+
+        it 'reports the removed status in the webhook changes payload', :aggregate_failures do
+          old_status = issue.status_with_fallback
+
+          update_issue(issue_type: 'incident')
+
+          hook_data = issue.to_hook_data(user, old_associations: { status: old_status }, action: 'update')
+
+          status_change = hook_data[:changes][:status]
+          expect(status_change[:previous]).to include('name' => 'In progress', 'category' => :in_progress)
+          expect(status_change[:current]).to be_nil
+        end
+      end
     end
 
-    context 'assigning epic' do
+    context 'when assigning epic' do
       before do
         stub_licensed_features(epics: true)
       end
 
       let(:params) { { epic: epic } }
 
-      subject { update_issue(params) }
+      subject(:updated_issue) { update_issue(params) }
 
       context 'when a user does not have permissions to assign an epic' do
         let(:user) { non_member }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)
+          expect { updated_issue }.to raise_error(Gitlab::Access::AccessDeniedError)
         end
       end
 
@@ -411,15 +458,28 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
 
         context 'when ::WorkItems::LegacyEpics::EpicIssues::CreateService returns failure', :aggregate_failures do
           it 'does not send usage data for added or changed epic action' do
-            link_sevice = double
+            link_sevice = instance_double(::WorkItems::LegacyEpics::EpicIssues::CreateService)
             expect(::WorkItems::LegacyEpics::EpicIssues::CreateService).to receive(:new)
-                                                   .with(epic, user, { target_issuable: issue, skip_epic_dates_update: true })
+                                                   .with(epic, user,
+                                                     { target_issuable: issue, skip_epic_dates_update: true, skip_add_children_limits: true, skip_work_item_update_limit: true })
                                                    .and_return(link_sevice)
             expect(link_sevice).to receive(:execute).and_return({ status: :failure })
 
             expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).not_to receive(:track_issue_added_to_epic_action)
 
-            subject
+            updated_issue
+          end
+        end
+
+        context 'when the user is over the add children rate limit' do
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(WorkItems::Callbacks::Hierarchy::ADD_CHILDREN_RATE_LIMIT_KEY, any_args).and_return(true)
+          end
+
+          it 'assigns the epic' do
+            expect { update_issue(epic: epic) }.to change { issue.reload.epic }.from(nil).to(epic)
           end
         end
 
@@ -429,13 +489,13 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           end
 
           it 'calls ::WorkItems::LegacyEpics::EpicIssues::CreateService' do
-            link_sevice = double
+            link_sevice = instance_double(::WorkItems::LegacyEpics::EpicIssues::CreateService)
             expect(::WorkItems::LegacyEpics::EpicIssues::CreateService).to receive(:new)
-              .with(epic, user, { target_issuable: issue, skip_epic_dates_update: true })
+              .with(epic, user, { target_issuable: issue, skip_epic_dates_update: true, skip_add_children_limits: true, skip_work_item_update_limit: true })
               .and_return(link_sevice)
             expect(link_sevice).to receive(:execute).and_return({ status: :success })
 
-            subject
+            updated_issue
           end
 
           describe 'events tracking', :snowplow do
@@ -443,7 +503,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
               expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_added_to_epic_action)
                                                                                  .with(author: user, project: project)
 
-              subject
+              updated_issue
             end
 
             it_behaves_like 'internal event tracking' do
@@ -452,7 +512,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           end
 
           it 'updates epic cache counts', :sidekiq_inline do
-            expect { subject }.to change { epic.reload.total_opened_issue_count }.by(1)
+            expect { updated_issue }.to change { epic.reload.total_opened_issue_count }.by(1)
           end
         end
 
@@ -462,7 +522,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           end
 
           it 'does not error and keeps the same epic' do
-            expect { subject }.not_to change { issue.reload.epic }
+            expect { updated_issue }.not_to change { issue.reload.epic }
           end
         end
 
@@ -474,17 +534,17 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           end
 
           it 'assigns the issue passed to the provided epic' do
-            expect { subject }.to change { issue.reload.epic }.from(epic2).to(epic)
+            expect { updated_issue }.to change { issue.reload.epic }.from(epic2).to(epic)
           end
 
           it 'calls EpicIssues::CreateService' do
-            link_sevice = double
+            link_sevice = instance_double(::WorkItems::LegacyEpics::EpicIssues::CreateService)
             expect(::WorkItems::LegacyEpics::EpicIssues::CreateService).to receive(:new)
-              .with(epic, user, { target_issuable: issue, skip_epic_dates_update: true })
+              .with(epic, user, { target_issuable: issue, skip_epic_dates_update: true, skip_add_children_limits: true, skip_work_item_update_limit: true })
               .and_return(link_sevice)
             expect(link_sevice).to receive(:execute).and_return({ status: :success })
 
-            subject
+            updated_issue
           end
 
           describe 'events tracking', :snowplow do
@@ -492,7 +552,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
               expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_changed_epic_action)
                                                                                  .with(author: user, project: project)
 
-              subject
+              updated_issue
             end
 
             it_behaves_like 'internal event tracking' do
@@ -501,7 +561,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           end
 
           it 'updates epic cache counts', :sidekiq_inline do
-            expect { subject }.to change { epic.reload.total_opened_issue_count }.by(1)
+            expect { updated_issue }.to change { epic.reload.total_opened_issue_count }.by(1)
               .and(change { epic2.reload.total_opened_issue_count }.by(-1))
           end
         end
@@ -516,7 +576,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
 
           it 'assigns the issue passed to the provided epic', :sidekiq_inline do
             expect do
-              subject
+              updated_issue
               issue.reload
             end.to change { issue.epic }.from(nil).to(epic)
                    .and(change { issue.assignees }.from([]).to([assignee_user1]))
@@ -530,7 +590,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
 
             it 'assigns the issue passed to the provided epic', :sidekiq_inline do
               expect do
-                subject
+                updated_issue
                 issue.reload
               end.to change { issue.epic }.from(nil).to(epic)
                      .and(change { issue.assignees }.from([]).to([assignee_user1]))
@@ -541,42 +601,42 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           end
 
           context 'when assigning epic raises an exception' do
-            let(:mock_service) { double('service', execute: { status: :error, message: 'failed to assign epic' }) }
+            let(:mock_service) { instance_double(::WorkItems::LegacyEpics::EpicIssues::CreateService, execute: { status: :error, message: 'failed to assign epic' }) }
 
             it 'assigns the issue passed to the provided epic' do
               expect(::WorkItems::LegacyEpics::EpicIssues::CreateService).to receive(:new).and_return(mock_service)
 
-              expect { subject }.to raise_error(EE::Issues::BaseService::EpicAssignmentError, 'failed to assign epic')
+              expect { updated_issue }.to raise_error(EE::Issues::BaseService::EpicAssignmentError, 'failed to assign epic')
             end
           end
         end
       end
     end
 
-    context 'removing epic' do
+    context 'when removing epic' do
       before do
         stub_licensed_features(epics: true)
       end
 
-      subject { update_issue(epic: nil) }
+      subject(:updated_issue) { update_issue(epic: nil) }
 
       context 'when a user has permissions to assign an epic' do
         before_all { group.add_maintainer(author) }
 
         context 'when issue does not belong to an epic yet' do
           it 'does not do anything' do
-            expect { subject }.not_to change { issue.reload.epic }
+            expect { updated_issue }.not_to change { issue.reload.epic }
           end
 
           describe 'events tracking', :snowplow do
             it 'does not send usage data for removed epic action' do
               expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).not_to receive(:track_issue_removed_from_epic_action)
 
-              subject
+              updated_issue
             end
 
             it 'does not send a Snowplow event' do
-              subject
+              updated_issue
 
               expect_no_snowplow_event
             end
@@ -589,15 +649,15 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           end
 
           it 'unassigns the epic' do
-            expect { subject }.to change { issue.reload.epic }.from(epic).to(nil)
+            expect { updated_issue }.to change { issue.reload.epic }.from(epic).to(nil)
           end
 
           it 'calls WorkItems::LegacyEpics::EpicIssues::DestroyService' do
-            link_sevice = double
+            link_sevice = instance_double(::WorkItems::LegacyEpics::EpicIssues::DestroyService)
             expect(::WorkItems::LegacyEpics::EpicIssues::DestroyService).to receive(:new).with(EpicIssue.last, user).and_return(link_sevice)
             expect(link_sevice).to receive(:execute).and_return({ status: :success })
 
-            subject
+            updated_issue
           end
 
           describe 'events tracking', :snowplow do
@@ -605,7 +665,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
               expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_removed_from_epic_action)
                                                                                  .with(author: user, project: project)
 
-              subject
+              updated_issue
             end
 
             it_behaves_like 'internal event tracking' do
@@ -613,21 +673,21 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
             end
           end
 
-          context 'but EpicIssues::DestroyService returns failure', :aggregate_failures do
+          context 'when EpicIssues::DestroyService returns failure', :aggregate_failures do
             it 'does not send usage data for removed epic action' do
-              link_sevice = double
+              link_sevice = instance_double(::WorkItems::LegacyEpics::EpicIssues::DestroyService)
               expect(::WorkItems::LegacyEpics::EpicIssues::DestroyService).to receive(:new).with(EpicIssue.last, user).and_return(link_sevice)
               expect(link_sevice).to receive(:execute).and_return({ status: :failure })
               expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).not_to receive(:track_issue_removed_from_epic_action)
 
-              subject
+              updated_issue
             end
           end
         end
       end
     end
 
-    context 'updating escalation status' do
+    context 'when updating escalation status' do
       let(:opts) { { escalation_status: { policy: policy } } }
       let(:escalation_update_class) { ::IncidentManagement::IssuableEscalationStatuses::AfterUpdateService }
 
@@ -697,7 +757,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         context 'when issue is an incident' do
           let(:issue) { create(:incident, :unchanged, project: project) }
 
-          context 'setting the escalation policy' do
+          context 'when setting the escalation policy' do
             include_examples 'updates the escalation status record' do
               let(:expected_policy) { policy }
               let(:expected_status) { :triggered }
@@ -723,7 +783,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
             end
           end
 
-          context 'unsetting the escalation policy' do
+          context 'when unsetting the escalation policy' do
             let(:policy) { nil }
 
             context 'when the policy is already set' do
@@ -836,22 +896,22 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       let(:epic_issue) { issue.epic_issue }
       let(:params) { { epic_id: nil } }
 
-      subject { update_issue(params) }
+      subject(:updated_issue) { update_issue(params) }
 
       it 'removes epic issue link' do
-        expect { subject }.to change { issue.reload.epic }.from(epic).to(nil)
+        expect { updated_issue }.to change { issue.reload.epic }.from(epic).to(nil)
       end
 
       it 'calls EpicIssues::DestroyService' do
-        link_sevice = double
+        link_sevice = instance_double(::WorkItems::LegacyEpics::EpicIssues::DestroyService)
         expect(::WorkItems::LegacyEpics::EpicIssues::DestroyService).to receive(:new).with(epic_issue, user).and_return(link_sevice)
         expect(link_sevice).to receive(:execute).and_return({ status: :success })
 
-        subject
+        updated_issue
       end
     end
 
-    context 'promoting to epic' do
+    context 'when promoting to epic' do
       before_all { group.add_developer(author) }
 
       before do
@@ -863,6 +923,21 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           expect { update_issue(promote_to_epic: true) }.to change { Epic.count }.by(1)
           expect(issue.reload.promoted_to_epic_id).to be_present
         end
+
+        context 'when the user is over the work item update limit' do
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:work_item_update, scope: { user: user }, users_allowlist: []).and_return(true)
+          end
+
+          it 'does not promote the issue' do
+            expect(::WorkItems::LegacyEpics::IssuePromoteService).not_to receive(:new)
+
+            expect { update_issue(promote_to_epic: true) }.to raise_error(RateLimitedService::RateLimitedError)
+            expect(issue.reload.promoted_to_epic_id).to be_nil
+          end
+        end
       end
 
       context 'when promote_to_epic param is not present' do
@@ -870,6 +945,60 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           expect { update_issue(promote_to_epic: false) }.not_to change { Epic.count }
           expect(issue.reload.promoted_to_epic_id).to be_nil
         end
+      end
+
+      context 'when the promotion fails' do
+        before do
+          allow_next_instance_of(::WorkItems::LegacyEpics::IssuePromoteService) do |service|
+            allow(service).to receive(:execute)
+              .and_raise(::WorkItems::LegacyEpics::IssuePromoteService::PromoteError, 'Promotion failed.')
+          end
+        end
+
+        it 'returns the error and applies the other changes' do
+          result = update_issue(promote_to_epic: true, title: 'New title')
+
+          expect(result.errors[:base]).to contain_exactly('Promotion failed.')
+          expect(issue.reload.title).to eq('New title')
+          expect(issue.promoted_to_epic_id).to be_nil
+        end
+
+        context 'when combined with a move' do
+          let_it_be(:target_project) { create(:project, developers: [author]) }
+
+          it 'reports the promotion error on the moved issue' do
+            result = nil
+
+            expect { result = update_issue(promote_to_epic: true, target_container: target_project) }
+              .to change { target_project.issues.count }.by(1)
+
+            expect(result.project).to eq(target_project)
+            expect(result.errors.full_messages).to contain_exactly('Promotion failed.')
+            expect(issue.reload.promoted_to_epic_id).to be_nil
+          end
+        end
+      end
+    end
+
+    context 'when source and destination validation errors overlap for a work item' do
+      let_it_be(:target_project) { create(:project, developers: author) }
+
+      before_all do
+        project.add_developer(author)
+      end
+
+      it 'returns the validation error once without moving the issue', :aggregate_failures do
+        work_item = WorkItem.find(issue.id)
+        original_title = work_item.title
+        expected_error = work_item.errors.full_message(:title, work_item.errors.generate_message(:title, :blank))
+
+        result = described_class.new(
+          container: project, current_user: author, params: { title: '', target_container: target_project }
+        ).execute(work_item)
+
+        expect(result.errors.full_messages).to contain_exactly(expected_error)
+        expect(issue.reload).to have_attributes(title: original_title, state: 'opened', moved_to_id: nil)
+        expect(target_project.work_items).to be_empty
       end
     end
 
@@ -904,6 +1033,70 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         let(:params) { { title: nil } }
 
         include_examples 'no trigger status page publish'
+
+        it 'retains the validation error' do
+          result = update_issue(params)
+
+          expect(result.errors[:title]).not_to be_empty
+        end
+      end
+
+      context 'when a move fails after saving a title edit' do
+        include_context 'status page enabled'
+
+        it 'publishes the edit and keeps the move error', :aggregate_failures do
+          validation_message = format(
+            _('cannot be changed to %{new_type} with these child item types.'), new_type: 'Task'
+          )
+          project.add_maintainer(user)
+          target_project = create(:project, maintainers: user)
+          task_child = create(:work_item, :task, project: project)
+          create(:parent_link, work_item_parent: WorkItem.find(issue.id), work_item: task_child)
+          allow(StatusPage::PublishWorker).to receive(:perform_async)
+
+          result = update_issue(
+            title: 'New title', target_container: target_project,
+            target_work_item_type_id: build(:work_item_system_defined_type, :task).id
+          )
+
+          expect(StatusPage::PublishWorker).to have_received(:perform_async).with(user.id, project.id, issue.id)
+          expect(result.errors.full_messages).to contain_exactly(
+            "#{WorkItem.human_attribute_name(:work_item_type_id)} #{validation_message}"
+          )
+          expect(issue.reload).to have_attributes(title: 'New title', state: 'opened', moved_to_id: nil)
+        end
+      end
+
+      context 'when model validation and a move both fail' do
+        let_it_be(:target_project) { create(:project, maintainers: author) }
+        let(:task_child) { create(:work_item, :task, project: project) }
+        let(:params) do
+          {
+            title: nil, target_container: target_project,
+            target_work_item_type_id: build(:work_item_system_defined_type, :task).id
+          }
+        end
+
+        before_all do
+          project.add_maintainer(author)
+        end
+
+        before do
+          create(:parent_link, work_item_parent: WorkItem.find(issue.id), work_item: task_child)
+        end
+
+        include_examples 'no trigger status page publish'
+
+        it 'returns each error once' do
+          validation_message = format(
+            _('cannot be changed to %{new_type} with these child item types.'), new_type: 'Task'
+          )
+
+          expect(update_issue(params).errors.full_messages).to contain_exactly(
+            issue.errors.full_message(:title, issue.errors.generate_message(:title, :blank)),
+            "#{WorkItem.human_attribute_name(:work_item_type_id)} #{validation_message}"
+          )
+        end
       end
     end
 
@@ -921,9 +1114,9 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
             expect { update_issue(last_test_report_state: 'passed') }.to change { RequirementsManagement::TestReport.count }.from(0).to(1)
             test_report = requirement.test_reports.last
             expect(requirement.last_test_report_state).to eq('passed')
-            expect(requirement.last_test_report_manually_created?).to eq(true)
+            expect(requirement.last_test_report_manually_created?).to be(true)
             expect(test_report.state).to eq('passed')
-            expect(test_report.build).to eq(nil)
+            expect(test_report.build).to be_nil
             expect(test_report.author).to eq(user)
           end
         end
@@ -933,9 +1126,9 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
             expect { update_issue(last_test_report_state: 'failed') }.to change { RequirementsManagement::TestReport.count }.from(0).to(1)
             test_report = requirement.test_reports.last
             expect(requirement.last_test_report_state).to eq('failed')
-            expect(requirement.last_test_report_manually_created?).to eq(true)
+            expect(requirement.last_test_report_manually_created?).to be(true)
             expect(test_report.state).to eq('failed')
-            expect(test_report.build).to eq(nil)
+            expect(test_report.build).to be_nil
             expect(test_report.author).to eq(user)
           end
         end
@@ -964,7 +1157,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
     context 'with Amazon Q disabled' do
       before_all { project.add_developer(author) }
 
-      context '/q dev' do
+      context 'with /q dev' do
         it 'does not trigger the Amazon Q service' do
           expect(::Ai::AmazonQ::AmazonQTriggerService).not_to receive(:new)
 
@@ -980,7 +1173,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         allow(::Ai::AmazonQ).to receive(:enabled?).and_return(true)
       end
 
-      context '/q dev' do
+      context 'with /q dev' do
         let(:trigger_service) { instance_double(::Ai::AmazonQ::AmazonQTriggerService) }
 
         it 'triggers the Amazon Q service' do
@@ -996,7 +1189,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'clone a group level Epic work item' do
+    context 'when cloning a group level Epic work item' do
       let_it_be(:work_item_epic, freeze: false) { create(:work_item, :epic_with_legacy_epic, :group_level, namespace: group) }
       let_it_be(:sub_group) { create(:group, parent: group) }
       let_it_be(:clone_service_class, freeze: false) { ::WorkItems::DataSync::CloneService }
@@ -1011,7 +1204,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       end
 
       shared_examples 'does not call the clone service' do
-        it do
+        it 'does not instantiate the clone service' do
           expect(::WorkItems::DataSync::CloneService).not_to receive(:new)
 
           described_class.new(
@@ -1041,7 +1234,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         it_behaves_like 'does not call the clone service'
       end
 
-      context 'clone an epic with notes' do
+      context 'when cloning an epic with notes' do
         it 'calls the move service with the proper issue and group' do
           expect_next_instance_of(clone_service_class) do |service|
             expect(service).to receive(:execute).and_call_original
@@ -1056,7 +1249,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'move a group level Epic work item' do
+    context 'when moving a group level Epic work item' do
       let_it_be(:work_item_epic, freeze: false) { create(:work_item, :epic_with_legacy_epic, :group_level, namespace: group) }
       let_it_be(:sub_group) { create(:group, parent: group) }
       let_it_be(:move_service_class, freeze: false) { ::WorkItems::DataSync::MoveService }
@@ -1071,7 +1264,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       end
 
       shared_examples 'does not call the move service' do
-        it do
+        it 'does not instantiate the move service' do
           expect(::WorkItems::DataSync::MoveService).not_to receive(:new)
 
           described_class.new(
@@ -1102,7 +1295,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'AI flow triggers on assignment' do
+    context 'for AI flow triggers on assignment' do
       let_it_be(:service_account_1) { create(:service_account, username: 'flow-trigger-1') }
       let_it_be(:service_account_2) { create(:service_account, username: 'flow-trigger-2') }
       let_it_be(:service_account_3) { create(:service_account, username: 'flow-trigger-3') }
@@ -1125,7 +1318,9 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
       before do
         allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
         stub_ee_application_setting(duo_features_enabled: true)
-        allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+        end
       end
 
       context 'when assigning multiple users with flow triggers' do
@@ -1138,10 +1333,10 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
           )
 
           expect(::Ai::FlowTriggers::RunService).to receive(:new)
-            .with(project: project, current_user: user, resource: issue, flow_trigger: flow_trigger_1)
+            .with(project: project, current_user: user, resource: issue, flow_trigger: flow_trigger_1, parent_workflow: nil)
             .and_return(run_service_1)
           expect(::Ai::FlowTriggers::RunService).to receive(:new)
-            .with(project: project, current_user: user, resource: issue, flow_trigger: flow_trigger_2)
+            .with(project: project, current_user: user, resource: issue, flow_trigger: flow_trigger_2, parent_workflow: nil)
             .and_return(run_service_2)
 
           update_issue(assignee_ids: [service_account_1.id, service_account_2.id])
@@ -1154,7 +1349,7 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
             { input: issue.iid.to_s, event: :assign, triggered_by_username: user.username }
           )
           expect(::Ai::FlowTriggers::RunService).to receive(:new)
-            .with(project: project, current_user: user, resource: issue, flow_trigger: flow_trigger_1)
+            .with(project: project, current_user: user, resource: issue, flow_trigger: flow_trigger_1, parent_workflow: nil)
             .and_return(run_service_1)
 
           expect(::Ai::FlowTriggers::RunService).not_to receive(:new)
@@ -1172,6 +1367,54 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
         end
       end
 
+      context 'when assigning a service account with a trigger inherited from the top-level group' do
+        let_it_be(:inheritance_consumer) { create(:ai_catalog_item_consumer, :inheritance, group: group) }
+        let_it_be(:inherited_trigger) do
+          create(:ai_flow_trigger, :for_inheritance_consumer, group: group,
+            ai_catalog_item_consumer: inheritance_consumer, event_types: [::Ai::FlowTrigger::EVENT_TYPES[:assign]])
+        end
+
+        before_all do
+          project.add_developer(inheritance_consumer.service_account)
+        end
+
+        it 'triggers the inherited flow trigger' do
+          expect(run_service_1).to receive(:execute).with(
+            { input: issue.iid.to_s, event: :assign, triggered_by_username: user.username }
+          )
+          expect(::Ai::FlowTriggers::RunService).to receive(:new)
+            .with(project: project, current_user: user, resource: issue, flow_trigger: inherited_trigger,
+              parent_workflow: nil)
+            .and_return(run_service_1)
+
+          update_issue(assignee_ids: [inheritance_consumer.service_account.id])
+        end
+
+        context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+          before do
+            stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+          end
+
+          it 'does not trigger any flow trigger services' do
+            expect(::Ai::FlowTriggers::RunService).not_to receive(:new)
+
+            update_issue(assignee_ids: [inheritance_consumer.service_account.id])
+          end
+        end
+      end
+
+      context 'when the matching flow trigger is inactive' do
+        before do
+          ::Ai::FlowTrigger.find(flow_trigger_1.id).update!(active: false)
+        end
+
+        it 'does not trigger any flow trigger services' do
+          expect(::Ai::FlowTriggers::RunService).not_to receive(:new)
+
+          update_issue(assignee_ids: [service_account_1.id])
+        end
+      end
+
       context 'when no new assignees are added' do
         before do
           issue.update!(assignee_ids: [service_account_1.id])
@@ -1186,7 +1429,8 @@ RSpec.describe Issues::UpdateService, feature_category: :team_planning do
 
       context 'when user cannot trigger AI flow' do
         before do
-          allow(user).to receive(:can?).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :trigger_ai_flow, project).and_return(false)
         end
 
         it 'does not trigger any flow trigger services' do

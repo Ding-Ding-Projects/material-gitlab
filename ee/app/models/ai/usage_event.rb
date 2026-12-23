@@ -2,7 +2,6 @@
 
 module Ai
   class UsageEvent < ApplicationRecord
-    include EachBatch
     include ClickHouseModel
     include PartitionedTable
     include Analytics::HasWriteBuffer
@@ -12,6 +11,10 @@ module Ai
 
     partitioned_by :timestamp, strategy: :monthly, retain_for: 3.months
     self.primary_key = :id
+
+    # Partitions are only created a few months ahead. A row beyond them fails the whole
+    # write buffer batch, so reject client timestamps past a small clock skew.
+    MAX_FUTURE_TIMESTAMP_SKEW = 1.day
 
     # Falls back to the Default Organization for a nil user - deliberate, temporary
     # regression, see https://gitlab.com/gitlab-org/gitlab/-/issues/610965.
@@ -44,20 +47,7 @@ module Ai
     scope :with_users, ->(users) { where(user: users) }
     scope :for_namespace_hierarchy, ->(namespace) do
       base_usage_events = order_values.any? ? self : sort_by_timestamp_id
-      related_namespaces = namespace.self_and_descendant_ids(skope: Namespace)
-      namespace_mapping_scope = ->(namespace_ids) do
-        ::Ai::UsageEvent.where(arel_table[:namespace_id].eq(namespace_ids))
-      end
-      finder_query = ->(_timestamp_expression, id_expression) do
-        ::Ai::UsageEvent.where(arel_table[:id].eq(id_expression))
-      end
-
-      Gitlab::Pagination::Keyset::InOperatorOptimization::QueryBuilder.new(
-        scope: base_usage_events,
-        array_scope: related_namespaces,
-        array_mapping_scope: namespace_mapping_scope,
-        finder_query: finder_query
-      ).execute
+      base_usage_events.where(namespace_id: namespace.self_and_descendant_ids(skope: Namespace))
     end
 
     def store_to_pg
@@ -67,6 +57,8 @@ module Ai
       attrs['extras'] = attributes['extras'] # preserve JSON type for extras
 
       self.class.write_buffer.add(attrs)
+
+      true
     end
 
     def to_clickhouse_csv_row
@@ -77,7 +69,11 @@ module Ai
         # is resolved
         timestamp: Time.zone.parse(timestamp.as_json).to_f.round(3),
         user_id: user&.id,
+        # `namespace_path` is deprecated in favour of the org-scoped `traversal_path`, but is still
+        # forwarded by materialized views into tables not yet migrated. See
+        # https://gitlab.com/gitlab-org/gitlab/-/issues/603734
         namespace_path: namespace&.traversal_path(with_organization: false),
+        traversal_path: namespace&.traversal_path(with_organization: true) || "#{organization_id}/",
         extras: extras.to_json
       }
     end
@@ -92,9 +88,13 @@ module Ai
     end
 
     def validate_recent_timestamp
-      return unless timestamp && timestamp < self.class.partitioning_strategy.retain_for.ago
+      return unless timestamp
 
-      errors.add(:timestamp, _('must be 3 months old at the most'))
+      if timestamp < self.class.partitioning_strategy.retain_for.ago
+        errors.add(:timestamp, _('must be 3 months old at the most'))
+      elsif timestamp > MAX_FUTURE_TIMESTAMP_SKEW.from_now
+        errors.add(:timestamp, _('must be 1 day in the future at the most'))
+      end
     end
 
     def validate_event_status

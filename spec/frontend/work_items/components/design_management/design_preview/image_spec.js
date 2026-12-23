@@ -1,7 +1,6 @@
 import { GlIcon } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { stubPerformanceWebAPI } from 'helpers/performance';
 import DesignImage from '~/work_items/components/design_management/design_preview/image.vue';
 
 describe('Design management large image component', () => {
@@ -16,21 +15,8 @@ describe('Design management large image component', () => {
     wrapper.setData(data);
   }
 
-  beforeEach(() => {
-    stubPerformanceWebAPI();
-  });
-
-  it('renders loading state', () => {
-    createComponent({
-      isLoading: true,
-    });
-
-    expect(wrapper.element).toMatchSnapshot();
-  });
-
   it('renders image', () => {
     createComponent({
-      isLoading: false,
       image: 'test.jpg',
       name: 'test',
     });
@@ -40,7 +26,6 @@ describe('Design management large image component', () => {
 
   it('renders SVG with proper height and width', () => {
     createComponent({
-      isLoading: false,
       image: 'mockImage.svg',
       name: 'test',
     });
@@ -51,7 +36,6 @@ describe('Design management large image component', () => {
   it('sets correct classes and styles if imageStyle is set', async () => {
     createComponent(
       {
-        isLoading: false,
         image: 'test.jpg',
         name: 'test',
       },
@@ -68,7 +52,6 @@ describe('Design management large image component', () => {
 
   it('renders media broken icon on error', async () => {
     createComponent({
-      isLoading: false,
       image: 'test.jpg',
       name: 'test',
     });
@@ -87,7 +70,6 @@ describe('Design management large image component', () => {
     beforeEach(() => {
       createComponent(
         {
-          isLoading: false,
           image: 'test.jpg',
           name: 'test',
         },
@@ -119,16 +101,21 @@ describe('Design management large image component', () => {
       ]);
     });
 
-    it('emits @resize event with base image size when scale=1', async () => {
-      wrapper.vm.zoom(1);
+    describe('when scale=1', () => {
+      beforeEach(async () => {
+        wrapper.vm.zoom(1);
 
-      await nextTick();
-      expect(wrapper.emitted('resize')).toEqual([
-        [{ width: baseImageWidth, height: baseImageHeight }],
-      ]);
+        await nextTick();
+      });
+
+      it('emits @resize event with base image size', () => {
+        expect(wrapper.emitted('resize')).toEqual([
+          [{ width: baseImageWidth, height: baseImageHeight }],
+        ]);
+      });
     });
 
-    it('sets image style when zoomed', async () => {
+    it('sets image style after zooming', async () => {
       const zoomAmount = 2;
       wrapper.vm.zoom(zoomAmount);
       expect(wrapper.vm.imageStyle).toEqual({

@@ -33,10 +33,8 @@ describe('RuleSection', () => {
     });
 
     describe('schedule form', () => {
-      const provide = { glFeatures: { scheduledPipelineExecutionPolicies: true } };
-
       it('renders schedule form when schedule is selected', () => {
-        createComponent({ propsData: { strategy: SCHEDULE }, provide });
+        createComponent({ propsData: { strategy: SCHEDULE } });
         expect(wrapper.findComponent(GlSprintf).exists()).toBe(false);
         expect(findScheduleForm().exists()).toBe(true);
         expect(findScheduleForm().props('schedule')).toEqual(DEFAULT_SCHEDULE);
@@ -46,14 +44,13 @@ describe('RuleSection', () => {
         const customSchedule = { type: 'weekly', days: ['Monday'] };
         createComponent({
           propsData: { schedules: [customSchedule], strategy: SCHEDULE },
-          provide,
         });
 
         expect(findScheduleForm().props(SCHEDULE)).toEqual(customSchedule);
       });
 
       it('listens for changed event from schedule form', async () => {
-        createComponent({ propsData: { strategy: SCHEDULE }, provide });
+        createComponent({ propsData: { strategy: SCHEDULE } });
 
         const updatedSchedule = { type: 'monthly', days_of_month: '15' };
         await findScheduleForm().vm.$emit('changed', updatedSchedule);
@@ -65,16 +62,14 @@ describe('RuleSection', () => {
   });
 
   describe('errorSources', () => {
-    const provide = { glFeatures: { scheduledPipelineExecutionPolicies: true } };
-
     it('passes errorSources to ScheduleForm', () => {
       const errorSources = [['schedules', '0', 'time_window']];
-      createComponent({ propsData: { strategy: SCHEDULE, errorSources }, provide });
+      createComponent({ propsData: { strategy: SCHEDULE, errorSources } });
       expect(findScheduleForm().props('errorSources')).toEqual(errorSources);
     });
 
     it('passes empty errorSources by default', () => {
-      createComponent({ propsData: { strategy: SCHEDULE }, provide });
+      createComponent({ propsData: { strategy: SCHEDULE } });
       expect(findScheduleForm().props('errorSources')).toEqual([]);
     });
   });

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'routes to the proper webhooks controller', type: :routing do
+RSpec.describe 'routes to the proper webhooks controller', feature_category: :webhooks do
   context 'with a project context' do
     let(:project) { create(:project) }
     let(:project_hook) { create(:project_hook) }

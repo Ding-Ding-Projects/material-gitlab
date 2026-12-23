@@ -1,5 +1,6 @@
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import GroupSelector from 'ee/security_orchestration/components/policy_editor/scope/group_selector.vue';
+import PolicyPopover from 'ee/security_orchestration/components/policy_popover.vue';
 import {
   generateMockProjects,
   generateMockGroups,
@@ -54,19 +55,27 @@ describe('GroupSelector', () => {
       expect(findProjectSelector().exists()).toBe(true);
     });
 
-    it('does not render project selector when no groups were selected', () => {
-      createComponent();
-
-      expect(findExceptionTypeSelector().props('disabled')).toBe(true);
-      expect(findProjectSelector().exists()).toBe(false);
-    });
-
-    it('does not render project selector when type is without exceptions', () => {
-      createComponent({
-        groups: { including: mappedGroups },
+    describe('when no groups were selected', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findProjectSelector().exists()).toBe(false);
+      it('does not render project selector', () => {
+        expect(findExceptionTypeSelector().props('disabled')).toBe(true);
+        expect(findProjectSelector().exists()).toBe(false);
+      });
+    });
+
+    describe('when type is without exceptions', () => {
+      beforeEach(() => {
+        createComponent({
+          groups: { including: mappedGroups },
+        });
+      });
+
+      it('does not render project selector', () => {
+        expect(findProjectSelector().exists()).toBe(false);
+      });
     });
   });
 
@@ -90,11 +99,16 @@ describe('GroupSelector', () => {
       ]);
     });
 
-    it('should select without exceptions type when there are groups', async () => {
-      createComponent();
-      await findGroupsDropdown().vm.$emit('select', []);
+    describe('when there are groups', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(wrapper.emitted('select-exception-type')).toEqual([[WITHOUT_EXCEPTIONS]]);
+      it('should select without exceptions type', async () => {
+        await findGroupsDropdown().vm.$emit('select', []);
+
+        expect(wrapper.emitted('select-exception-type')).toEqual([[WITHOUT_EXCEPTIONS]]);
+      });
     });
 
     it('should select groups and projects', () => {
@@ -168,23 +182,31 @@ describe('GroupSelector', () => {
   });
 
   describe('error state', () => {
-    it('emits error when groups loading fails', () => {
-      createComponent();
-
-      findGroupsDropdown().vm.$emit('linked-items-query-error');
-
-      expect(wrapper.emitted('error')).toEqual([['Failed to load groups']]);
-    });
-
-    it('emits error when projects loading fails', () => {
-      createComponent({
-        groups: { including: mappedGroups },
-        exceptionType: EXCEPT_PROJECTS,
+    describe('when groups loading fails', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      findProjectSelector().vm.$emit('projects-query-error');
+      it('emits error', () => {
+        findGroupsDropdown().vm.$emit('linked-items-query-error');
 
-      expect(wrapper.emitted('error')).toEqual([['Failed to load projects']]);
+        expect(wrapper.emitted('error')).toEqual([['Failed to load groups']]);
+      });
+    });
+
+    describe('when projects loading fails', () => {
+      beforeEach(() => {
+        createComponent({
+          groups: { including: mappedGroups },
+          exceptionType: EXCEPT_PROJECTS,
+        });
+      });
+
+      it('emits error', () => {
+        findProjectSelector().vm.$emit('projects-query-error');
+
+        expect(wrapper.emitted('error')).toEqual([['Failed to load projects']]);
+      });
     });
 
     it('does not render initial error state for a dropdown', () => {
@@ -192,21 +214,30 @@ describe('GroupSelector', () => {
       expect(findGroupsDropdown().props('state')).toBe(true);
     });
 
-    it('renders error state for a dropdown when form is dirty', () => {
-      createComponent({
-        isDirty: true,
+    describe('when form is dirty', () => {
+      beforeEach(() => {
+        createComponent({
+          isDirty: true,
+        });
       });
-      expect(findGroupsDropdown().props('state')).toBe(false);
+
+      it('renders error state for a dropdown', () => {
+        expect(findGroupsDropdown().props('state')).toBe(false);
+      });
     });
   });
 
   describe('exception type', () => {
-    it('does not render exception list box when there are no groups', async () => {
-      createComponent();
+    describe('when there are no groups', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      await findGroupsDropdown().vm.$emit('loaded', []);
+      it('does not render exception list box', async () => {
+        await findGroupsDropdown().vm.$emit('loaded', []);
 
-      expect(findExceptionTypeSelector().exists()).toBe(false);
+        expect(findExceptionTypeSelector().exists()).toBe(false);
+      });
     });
 
     it('should select exception type EXCEPT_PROJECTS', () => {
@@ -237,6 +268,18 @@ describe('GroupSelector', () => {
           },
         ],
       ]);
+    });
+  });
+
+  describe('help link', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('links the linked group popover to the security policies documentation', () => {
+      expect(wrapper.findComponent(PolicyPopover).props('href')).toBe(
+        '/help/user/application_security/policies/_index.md',
+      );
     });
   });
 });

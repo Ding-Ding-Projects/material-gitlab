@@ -56,7 +56,7 @@ module VirtualRegistries
                                .not_hidden
                                .find_by_id(local_project_id)
 
-              can?(current_user, :read_package, project&.packages_policy_subject)
+              Ability.allowed?(current_user, :read_package, project&.packages_policy_subject)
             end
 
             def allowed_local_group?
@@ -64,7 +64,7 @@ module VirtualRegistries
 
               group = Group.find_by_id(local_group_id)
 
-              can?(current_user, :read_package_within_public_registries, group&.packages_policy_subject)
+              Ability.allowed?(current_user, :read_package_within_public_registries, group&.packages_policy_subject)
             end
 
             def local_project_id
@@ -76,11 +76,11 @@ module VirtualRegistries
             end
 
             def process_upstream
-              raise NotImplementedError, "#{self.class} must implement #process_upstream"
+              raise ::Gitlab::AbstractMethodError, "#{self.class} must implement #process_upstream"
             end
 
             def allowed?
-              raise NotImplementedError, "#{self.class} must implement #allowed?"
+              raise ::Gitlab::AbstractMethodError, "#{self.class} must implement #allowed?"
             end
           end
         end

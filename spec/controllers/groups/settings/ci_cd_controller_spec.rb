@@ -14,7 +14,7 @@ RSpec.describe Groups::Settings::CiCdController, feature_category: :continuous_i
 
   describe 'GET #show' do
     context 'when user is owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -24,10 +24,19 @@ RSpec.describe Groups::Settings::CiCdController, feature_category: :continuous_i
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to render_template(:show)
       end
+
+      it 'assigns the variable limit enforced for the group' do
+        stub_feature_flags(ci_variable_count_limit_override: false)
+        group.actual_limits.update!(group_ci_variables: 10, ci_group_variables_count: 5)
+
+        get :show, params: { group_id: group }
+
+        expect(assigns(:variable_limit)).to eq(5)
+      end
     end
 
     context 'when user is not owner' do
-      before do
+      before_all do
         group.add_maintainer(user)
       end
 
@@ -39,9 +48,12 @@ RSpec.describe Groups::Settings::CiCdController, feature_category: :continuous_i
     end
 
     context 'external authorization' do
+      before_all do
+        group.add_owner(user)
+      end
+
       before do
         enable_external_authorization_service_check
-        group.add_owner(user)
       end
 
       it 'renders show with 200 status code' do
@@ -52,9 +64,12 @@ RSpec.describe Groups::Settings::CiCdController, feature_category: :continuous_i
     end
 
     context 'when accessing CI/CD Settings page for a group' do
+      before_all do
+        group.add_owner(user)
+      end
+
       before do
         enable_external_authorization_service_check
-        group.add_owner(user)
       end
 
       it 'creates a streaming audit event' do
@@ -90,7 +105,7 @@ RSpec.describe Groups::Settings::CiCdController, feature_category: :continuous_i
     end
 
     context 'when user does not have enough permission' do
-      before do
+      before_all do
         group.add_maintainer(user)
       end
 
@@ -98,7 +113,7 @@ RSpec.describe Groups::Settings::CiCdController, feature_category: :continuous_i
     end
 
     context 'when user has enough privileges' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -205,7 +220,7 @@ RSpec.describe Groups::Settings::CiCdController, feature_category: :continuous_i
     end
 
     context 'when user is a group maintainer' do
-      let_it_be(:user) { create(:user).tap { |user| group.add_maintainer(user) } }
+      let_it_be(:user) { create(:user, maintainer_of: group) }
 
       context 'when updating allow_runner_registration_token' do
         let(:params) { { group_id: group, group: { allow_runner_registration_token: false } } }
@@ -229,7 +244,7 @@ RSpec.describe Groups::Settings::CiCdController, feature_category: :continuous_i
     end
 
     context 'when user is an admin' do
-      let_it_be(:user) { create(:admin).tap { |user| group.add_owner(user) } }
+      let_it_be(:user) { create(:admin, owner_of: group) }
 
       context 'when admin mode is disabled' do
         context 'when updating max_artifacts_size' do

@@ -31,7 +31,7 @@ module Ci
           .includes(:project, :owner) # rubocop:disable CodeReuse/ActiveRecord -- Preloading to prevent N+1
 
         schedules.find_each do |schedule|
-          next if schedule.owner.can?(:create_pipeline, schedule.project)
+          next if Ability.allowed?(schedule.owner, :create_pipeline, schedule.project)
 
           NotificationService.new.pipeline_schedule_owner_unavailable(schedule)
           schedule.deactivate!

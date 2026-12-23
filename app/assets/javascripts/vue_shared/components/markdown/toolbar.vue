@@ -109,7 +109,7 @@ export default {
           {{ __('Cancel') }}
         </gl-button>
       </div>
-      <slot name="toolbar"></slot>
+      <slot name="toolbar" />
       <gl-button
         v-if="markdownDocsPath"
         v-gl-tooltip

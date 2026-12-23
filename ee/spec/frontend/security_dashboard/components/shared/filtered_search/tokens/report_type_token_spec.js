@@ -6,7 +6,7 @@ import SearchSuggestion from 'ee/security_dashboard/components/shared/filtered_s
 import { OPERATORS_OR } from '~/vue_shared/components/filtered_search_bar/constants';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { ALL_ID as ALL_REPORT_TYPES_ID } from 'ee/security_dashboard/components/shared/filtered_search/constants';
-import { REPORT_TYPES_WITH_MANUALLY_ADDED } from 'ee/security_dashboard/constants';
+import { REPORT_TYPES_WITH_MANUALLY_ADDED } from 'ee/vulnerability_management_domain/constants';
 
 Vue.use(VueRouter);
 
@@ -116,14 +116,18 @@ describe('ReportTypeToken', () => {
       expect(isOptionChecked('ALL')).toBe(false);
     });
 
-    it('selects only "All report types" when that item is selected', async () => {
-      await clickDropdownItem('SAST', 'DAST', 'ALL');
-
-      allOptionsExcept('ALL').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
+    describe('when "All report types" is selected after other items', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('SAST', 'DAST', 'ALL');
       });
 
-      expect(isOptionChecked('ALL')).toBe(true);
+      it('selects only "All report types"', () => {
+        allOptionsExcept('ALL').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
+
+        expect(isOptionChecked('ALL')).toBe(true);
+      });
     });
   });
 
@@ -153,24 +157,44 @@ describe('ReportTypeToken', () => {
       await clickDropdownItem('ALL');
     });
 
-    it('shows "All report types" when "All report types" is selected', async () => {
-      await clickDropdownItem('ALL');
-      expect(findViewSlot().text()).toBe('All report types');
+    describe('when "All report types" is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('ALL');
+      });
+
+      it('shows "All report types"', () => {
+        expect(findViewSlot().text()).toBe('All report types');
+      });
     });
 
-    it('shows only 1 report type when 1 option is selected', async () => {
-      await clickDropdownItem('DAST');
-      expect(findViewSlot().text()).toBe('DAST');
+    describe('when 1 option is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('DAST');
+      });
+
+      it('shows only 1 report type', () => {
+        expect(findViewSlot().text()).toBe('DAST');
+      });
     });
 
-    it('shows the 2 report types when 2 option is selected', async () => {
-      await clickDropdownItem('DAST', 'SAST');
-      expect(findViewSlot().text()).toBe('DAST, SAST');
+    describe('when 2 options are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('DAST', 'SAST');
+      });
+
+      it('shows the 2 report types', () => {
+        expect(findViewSlot().text()).toBe('DAST, SAST');
+      });
     });
 
-    it('shows the 2 report types with "+1" when more than 3 options are selected', async () => {
-      await clickDropdownItem('DAST', 'API_FUZZING', 'SAST');
-      expect(findViewSlot().text()).toBe('API Fuzzing, DAST +1 more');
+    describe('when 3 options are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('DAST', 'API_FUZZING', 'SAST');
+      });
+
+      it('shows the 2 report types with "+1"', () => {
+        expect(findViewSlot().text()).toBe('API Fuzzing, DAST +1 more');
+      });
     });
   });
 

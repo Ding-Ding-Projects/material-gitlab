@@ -25,12 +25,16 @@ module Doorkeeper # rubocop:disable Gitlab/BoundedContexts -- Override from a ge
         # @note This method skips lookup for already hashed tokens to avoid unnecessary processing:
         #   - PBKDF2 hashed tokens (format: $pbkdf2-sha512$20000$$.c0G5XJV...)
         #   - SHA512 hashed tokens (128 hexadecimal characters)
+        #   - tokens with the prefix of a token type this model does not store (glpat-,
+        #     gldt-, ...), since the PBKDF2 strategy alone is 20,000 HMAC iterations
         #
         # @see #upgrade_fallback_value
         # @see .fallback_strategies
         def find_by_fallback_token(attr, plain_secret)
           return if plain_secret.start_with?('$pbkdf2-') || # PBKDF2 format
             (plain_secret.length == 128 && plain_secret.match?(/\A[a-f0-9]{128}\z/i)) # SHA512 format
+
+          return if ::Authn::AgnosticTokenIdentifier.token?(plain_secret) && !own_prefix?(plain_secret)
 
           # Try each fallback strategy until we find a match
           fallback_strategies.each do |fallback_strategy|
@@ -43,6 +47,11 @@ module Doorkeeper # rubocop:disable Gitlab/BoundedContexts -- Override from a ge
             end
           end
           nil
+        end
+
+        # Overridden by a model that stores one of the prefixed token types itself.
+        def own_prefix?(_plain_secret)
+          false
         end
 
         def fallback_strategies

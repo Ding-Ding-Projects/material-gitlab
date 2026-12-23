@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Container registry metadata database
 description: Store your container registry's data in a database to manage multiple container images more efficiently.
 ---
@@ -58,7 +58,7 @@ metadata database version.
 ## Known limitations
 
 - Metadata import for existing registries requires a period of read-only time.
-- Prior to 18.3, registry regular schema and post-deployment database migrations must be run manually when upgrading versions.
+- Prior to 18.3, the registry's regular schema and post-deployment database migrations must be run manually when upgrading versions.
 - No guarantee for registry [zero downtime during upgrades](../../update/zero_downtime.md) on multi-node Linux package environments.
 - During metadata imports for existing registries, the `createdAt` and `publishedAt` timestamp values for image tags are set to the import date. This is intentional to ensure consistency, because the legacy registry does not collect tag published dates for all images. While some images have build dates in their metadata, many do not. For more information, see [issue 1384](https://gitlab.com/gitlab-org/container-registry/-/issues/1384).
 
@@ -116,18 +116,18 @@ Prerequisites:
 ### Before you start
 
 - After you enable the database, you must continue to use it. The database is
-  now the source of the registry metadata, disabling it after this point
+  now the source of the registry metadata. Disabling it after this point
   causes the registry to lose visibility on all images written to it while
   the database was active.
 - [Offline garbage collection](container_registry.md#container-registry-garbage-collection) is no longer required.
   The garbage collection command included with GitLab will safely exit when the database is enabled, but third-party
   commands, such as the one provided by the upstream registry, will delete data associated with tagged images.
-- Verify you have not automated offline garbage collection: especially with a third-party command.
-- You can first [reduce the storage of your registry](../../user/packages/container_registry/reduce_container_registry_storage.md)
-  to speed up the process.
+- Verify you have not automated offline garbage collection, especially with a third-party command.
+- To speed up the import, first [delete tags you no longer need](#reduce-the-number-of-tags-before-you-import).
 - Back up [your container registry data](../backup_restore/backup_gitlab.md#container-registry)
   if possible.
 - Configure container registry [notifications](container_registry.md#configure-container-registry-notifications).
+- To display container registry usage statistics on the **Usage quotas** page, you must configure notifications.
 
 ### Enable the database for new installations
 
@@ -142,7 +142,7 @@ You can import your existing container registry metadata
 using either a one-step import method or three-step import method.
 A few factors affect the duration of the import:
 
-- The number of tagged images in your registry.
+- The number of tagged images in your registry. This factor has the largest effect.
 - The size of your existing registry data.
 - The specifications of your PostgreSQL instance.
 - The number of registry instances running.
@@ -152,7 +152,9 @@ You do not need to do the following in preparation before importing:
 
 - Allocate extra object storage or file system space: The import makes no significant writes to this storage.
 - Run offline garbage collection: While not harmful, offline garbage collection does not shorten the
-  import enough to recoup the time spent running this command.
+  import enough to recoup the time spent running this command. For large registries, offline garbage collection
+  is often not practical. For more information, see
+  [garbage collection for large registries](container_registry.md#garbage-collection-for-large-registries).
 
 > [!note]
 > The metadata import only targets tagged images. Untagged and unreferenced manifests, and the layers
@@ -161,6 +163,15 @@ You do not need to do the following in preparation before importing:
 > left behind in the backend. After import to the new registry, all images are subject
 > to continuous online garbage collection, by default deleting any untagged and unreferenced manifests
 > and layers that remain for longer than 24 hours.
+
+#### Reduce the number of tags before you import
+
+Deleting tags you don't need is the most effective way to shorten the import.
+For example, one user reported that after deleting unused tags,
+step one for a 535 TiB registry went from 278 hours to 145 hours.
+
+To delete tags, use [cleanup policies](../../user/packages/container_registry/reduce_container_registry_storage.md#cleanup-policy)
+or the [container registry API](../../api/container_registry.md#delete-registry-repository-tags-in-bulk).
 
 ### Choose the right import method
 
@@ -176,6 +187,43 @@ If you use an external database, make sure you set up the
 external database connection before proceeding with a migration path.
 
 For more information, see [Using an external database](#using-an-external-database).
+
+#### Supported import methods
+
+The one-step import and three-step import methods are the only supported ways to
+move an existing registry to the metadata database.
+Custom tools or scripts that clean up, copy, or modify registry storage directly
+are not supported and can cause data loss.
+
+If you do not need to keep all of your existing images, you can instead set up a
+[new registry with the metadata database enabled](container_registry_metadata_database_new_install.md)
+and push only the images you need to it. GitLab does not provide tooling for this approach.
+
+### Plan an import for a large registry
+
+For registries with tens or hundreds of terabytes of data, use the
+[three-step import](container_registry_metadata_database_three_step_import.md) method.
+
+> [!note]
+> Only step two requires downtime. During step two, the registry is in read-only mode.
+> During step one and step three, you can continue to push and pull images.
+
+| Step       | Registry availability | What affects the duration |
+|------------|-----------------------|---------------------------|
+| Step one   | Read and write        | The number of tagged images. |
+| Step two   | Read-only (downtime)  | The data written to the registry after step one. |
+| Step three | Read and write        | The number of blobs that steps one and two did not import, which are mostly unreferenced blobs. |
+
+For example, [one user reported](https://gitlab.com/gitlab-org/gitlab/-/work_items/423459#completed-tests-and-user-reports)
+these durations for a 609 TiB registry on S3:
+
+- Step one: 344 hours, with the registry available for reads and writes.
+- Step two: 12.5 hours, with the registry in read-only mode.
+- Step three: 615 hours, with the registry available for reads and writes.
+
+Import speed varies between environments. Treat published durations as a minimum,
+and allow for longer import times. To shorten the import,
+[reduce the number of tags](#reduce-the-number-of-tags-before-you-import) first.
 
 ### Restore interrupted imports
 
@@ -209,6 +257,9 @@ For more information about valid duration units, see [Go duration strings](https
 
 After completing a large import, hundreds of thousands or even millions of blobs can be queued for garbage collection review. This is normal.
 
+Storage usage does not decrease during step one or step two of a three-step import.
+Step three makes unreferenced blobs visible to the online garbage collector so that it can remove them.
+
 Because tagged images are imported before dangling blobs are inventoried, the garbage collector initially reviews blobs that are still referenced by tagged images. Garbage collection removes these blobs from the queue, but does not delete them from storage.
 
 Storage decreases only after the garbage collector reaches the dangling blobs. Registry storage might take 48 hours or more to decrease after a post-import, because the garbage collector delays review to avoid interference with image blobs.
@@ -238,7 +289,7 @@ has not been imported to the database yet.
 
 To enable prefer mode:
 
-1. In `/etc/gitlab/gitlab.rb`, set `database.enabled` to `"prefer"`
+1. In `/etc/gitlab/gitlab.rb`, set `database.enabled` to `'prefer'`
    instead of `true` or `false`:
 
    ```ruby
@@ -255,19 +306,69 @@ To enable prefer mode:
 1. Save the file and [reconfigure GitLab](../restart_gitlab.md).
 
 After you reconfigure GitLab, the registry evaluates which metadata backend to use at startup
-based on lockfiles that track previous writes to the filesystem or database:
+based on lockfiles that track previous writes to the filesystem or database.
 
-- Filesystem lockfile exists: The registry has existing filesystem metadata.
-  It falls back to legacy metadata storage and logs a warning.
-  The registry operates identically to `enabled: false` until you complete
-  a [metadata import](#enable-the-database-for-existing-registries).
-- Database lockfile exists: The registry already uses the database.
-  It connects to the database normally, identical to `enabled: true`.
-- Neither lockfile exists: The registry is a fresh installation.
-  It requires a configured and reachable database to start
-  and does not fall back to legacy storage.
-- Both lockfiles exist: The registry refuses to start. This indicates a
-  configuration error that you must resolve manually.
+#### Prefer mode lockfile workflow
+
+The registry writes lockfiles at startup and the metadata import writes one when it completes,
+but a push never writes one.
+
+A registry using legacy metadata writes `filesystem-in-use` when it starts against storage that
+already contains metadata.
+A registry using the metadata database writes `database-in-use` at startup, regardless of what
+storage holds.
+The [metadata import](#enable-the-database-for-existing-registries) also writes `database-in-use`
+when it completes.
+
+The following table shows the outcome for each lockfile state under `enabled: false` and
+`enabled: 'prefer'`.
+It assumes storage holds a complete catalog and the configured database is reachable, holds the
+registry schema, and contains no repository rows.
+
+| Lockfile in storage | `enabled` | Registry starts | Catalog served |
+|---------------------|-----------|-----------------|----------------|
+| None | `false` | Yes, uses legacy metadata and writes `filesystem-in-use` | Complete |
+| `filesystem-in-use` | `'prefer'` | Yes, falls back to legacy metadata | Complete |
+| None | `'prefer'` | Yes, adopts the database and writes `database-in-use` | Empty, with `200 OK` |
+| `database-in-use` | `false` | No, `registry metadata database in use` | None |
+| Both | `'prefer'` | No, `database-in-use and filesystem-in-use lockfiles present` | None |
+| `filesystem-in-use` | `false` | Yes, uses legacy metadata | Complete |
+
+The last row of the table is intended for a site that has not yet served a push from the database.
+On a site that has, the registry starts and serves a catalog missing everything pushed after the
+import ran.
+For more information, see [Revert to object storage metadata](#revert-to-object-storage-metadata).
+
+Only the third row fails without reporting an error.
+The others either serve the complete catalog or refuse to start and name the reason.
+
+A missing lockfile does not always mean the storage is empty.
+Any registry that has not restarted after its storage was first populated has no lockfile.
+This includes a Geo secondary site filled through its registry API by replication.
+It also includes storage restored from a snapshot or mirrored from another site, unless the copy
+included a lockfile.
+
+If the database is not usable (for example, the server accepts connections but rejects the
+configured credentials), the registry does not start and `gitlab-ctl reconfigure` also fails at
+the registry database migration.
+For more information on how to avoid both the empty catalog and the failure to start, see
+[Existing installations](#existing-installations).
+
+Emptying or recreating storage does not clear the lockfiles.
+The `lockfiles` directory is a sibling of `v2/` rather than inside it.
+Deleting `v2/blobs` and `v2/repositories` to reclaim space leaves `filesystem-in-use` in place.
+The registry then falls back to legacy metadata again at the next start against storage that is now
+empty.
+In that state, pushes succeed and tags appear, while the metadata database stays empty, which can
+read as an unfinished import.
+If you intend to move to the metadata database and nothing was pushed after the storage was
+emptied, remove the lockfile.
+Stop the registry, delete `filesystem-in-use` from the directory described in
+[Check lockfiles on disk](#check-lockfiles-on-disk), and start the registry.
+If anything was pushed after the storage was emptied, run the
+[metadata import](#enable-the-database-for-existing-registries) instead, because removing the
+lockfile leaves those images out of the catalog.
+If you want to stay on legacy metadata, keep the lockfile.
 
 The fallback decision occurs once at startup and does not change while the
 registry is running. There is no automatic retry or reconnection to the
@@ -285,8 +386,8 @@ and restart the registry.
 
 In GitLab 19.0 and later, the metadata database is enabled by default in prefer mode for new installations:
 
-- Linux package (Omnibus) installations: `registry['database']['enabled']` defaults to `"prefer"` when the setting is not specified in `/etc/gitlab/gitlab.rb`. For more information, see [issue 9396](https://gitlab.com/gitlab-org/omnibus-gitlab/-/issues/9396).
-- Self-compiled installations: `database.enabled` defaults to `"prefer"` when the setting is not specified in the registry configuration file.
+- Linux package (Omnibus) installations: `registry['database']['enabled']` defaults to `'prefer'` when the setting is not specified in `/etc/gitlab/gitlab.rb`. For more information, see [issue 9396](https://gitlab.com/gitlab-org/omnibus-gitlab/-/issues/9396).
+- Self-compiled installations: `database.enabled` defaults to `'prefer'` when the setting is not specified in the registry configuration file.
 
 After upgrading, check which backend the registry uses. For the procedure, see [Verify which metadata backend is active](#verify-which-metadata-backend-is-active).
 
@@ -294,12 +395,12 @@ After upgrading, check which backend the registry uses. For the procedure, see [
 
 On a new GitLab 19.0 or later installation, the registry starts in prefer mode. If a reachable metadata database is configured, the registry uses it. Without a reachable database, the registry fails to start.
 
-To keep a new installation on filesystem metadata, set the database mode to `"false"` before the first registry start:
+To keep a new installation on filesystem metadata, set the database mode to `false` before the first registry start:
 
 - For Linux package (Omnibus) installations, in `/etc/gitlab/gitlab.rb`:
 
   ```ruby
-  registry['database']['enabled'] = "false"
+  registry['database']['enabled'] = false
   ```
 
 - For self-compiled installations, in `/home/git/gitlab/config/gitlab.yml`:
@@ -316,6 +417,22 @@ Upgrading an existing installation to GitLab 19.0 or later preserves the current
 
 An existing prefer-mode installation with filesystem metadata continues to use filesystem metadata after the upgrade. To switch to the database, complete a [metadata import](#enable-the-database-for-existing-registries).
 
+If `registry['database']['enabled']` is not set in `/etc/gitlab/gitlab.rb`, the upgrade
+leaves the setting unspecified, and the registry starts in prefer mode. Before upgrading such a site,
+confirm the lockfile is present. For the procedure, see
+[check lockfiles on disk](#check-lockfiles-on-disk).
+
+If the registry uses legacy metadata and `filesystem-in-use` is absent, restart the
+registry once before you upgrade:
+
+```shell
+sudo gitlab-ctl restart registry
+```
+
+The restart writes the lockfile, so prefer mode falls back to legacy metadata correctly.
+Without the restart, the registry finds no lockfile and takes the no-lockfile path described in
+[Prefer mode](#prefer-mode).
+
 #### Metadata database backups
 
 When the registry uses the metadata database, include the registry database in your backups. For the procedure, see [Backup with metadata database](#backup-with-metadata-database).
@@ -331,10 +448,32 @@ use one of the following methods.
 
 #### Check the registry API response header
 
+The registry requires authentication on the `/v2/` endpoint. The endpoint answers an unauthenticated
+request with `401 Unauthorized` and none of the `gitlab-container-registry-*` headers, so
+the check produces no output rather than an answer.
+
+To check the registry API response header:
+
+1. Get a token for the registry. The registry accepts only a JWT issued by GitLab.
+   Request one from the
+   [registry token endpoint](../../api/container_registry.md#obtain-token-from-gitlab).
+   Authenticate with a personal access token that has at least the `read_registry` scope.
+   You do not need to be an administrator. This request does not need a `scope` parameter,
+   because `/v2/` requires a valid token rather than access to a repository:
+
+   ```shell
+   token=$(curl --silent --user "<username>:<personal-access-token>" \
+     "https://gitlab.example.com/jwt/auth?service=container_registry" \
+     | grep --only-matching '"token":"[^"]*"' | cut --delimiter='"' --fields=4)
+   ```
+
+   If the personal access token has no registry scope, the endpoint returns a `403 Forbidden`
+   status code and an empty token.
+
 1. Send a request to the registry `/v2/` endpoint:
 
    ```shell
-   curl --silent --head "https://registry.example.com/v2/" | grep --ignore-case gitlab-container-registry-database-enabled
+   curl --silent --head --header "Authorization: Bearer ${token}" "https://registry.example.com/v2/" | grep --ignore-case gitlab-container-registry-database-enabled
    ```
 
 1. Inspect the
@@ -342,6 +481,18 @@ use one of the following methods.
 
    - A value of `true` means the registry is using the metadata database.
    - A value of `false` means it is using legacy filesystem storage.
+   - No output means the header was absent, so the command answered nothing rather than `false`.
+     An absent header does not mean the metadata database is disabled.
+     Confirm the response status before you act on the result:
+
+     ```shell
+     curl --silent --output /dev/null --write-out '%{http_code}\n' --header "Authorization: Bearer ${token}" "https://registry.example.com/v2/"
+     ```
+
+     A `401` means the request was not authenticated, either because `token` is empty or
+     because the token was rejected. If you cannot authenticate, use
+     [Check lockfiles on disk](#check-lockfiles-on-disk) or
+     [Check registry logs](#check-registry-logs) instead.
 
 #### Check lockfiles on disk
 
@@ -457,7 +608,7 @@ To skip post-deployment migrations:
 
 ## Online garbage collection monitoring
 
-The initial runs of online garbage collection following the import process varies
+The initial runs of online garbage collection following the import process vary
 in duration based on the number of imported images. You should monitor the efficiency and
 health of your online garbage collection during this period.
 
@@ -652,7 +803,7 @@ for messages related to garbage collection. Filter for entries by
 
 ##### GC queue sizes
 
-The unfiltered size of the `gc_manifest_review_queue` and `gc_blob_review_queue`
+The unfiltered sizes of the `gc_manifest_review_queue` and `gc_blob_review_queue`
 are not good indicators of the health of the online garbage collector. These
 queues constantly have new entries added to them; therefore, these queues
 never fully clear for an active registry.
@@ -709,7 +860,7 @@ If most of your images are tagged, garbage collection won't significantly reduce
 because it only deletes untagged images.
 
 Implement cleanup policies to remove unneeded tags, which eventually causes images
-to be removed through garbage collection and storage space being recovered.
+to be removed through garbage collection and storage space to be recovered.
 
 ## Using an external database
 
@@ -1020,6 +1171,11 @@ You can revert your registry to use object storage metadata after completing a m
 To revert to object storage metadata:
 
 1. Restore a [backup](../backup_restore/backup_gitlab.md#container-registry) taken before the migration.
+1. If the registry uses object storage, delete `database-in-use` from the location described in
+   [Check lockfiles on disk](#check-lockfiles-on-disk).
+   Restoring the backup does not remove this lockfile from object storage.
+   While the lockfile exists, a registry with `'enabled' => false` does not start and logs
+   `registry metadata database in use, please enable the database`.
 1. Add the following configuration to your `/etc/gitlab/gitlab.rb` file:
 
    ```ruby

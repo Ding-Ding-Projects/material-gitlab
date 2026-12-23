@@ -10,7 +10,6 @@ module Namespaces
 
       def render?
         return false unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
-        return false unless ::Feature.enabled?(:bso_minimal_access_fallback, root_namespace)
         return false unless Ability.allowed?(current_user, :edit_billing, root_namespace)
         return false unless root_namespace.block_seat_overages?
 

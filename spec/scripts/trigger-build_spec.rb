@@ -373,6 +373,17 @@ RSpec.describe Trigger, feature_category: :tooling do
             expect(subject.variables['GITLAB_ASSETS_TAG']).to be_nil
           end
         end
+
+        context 'when GLCI_ASSETS_IMAGE_TAG is an unexpanded variable reference' do
+          before do
+            stub_env('GLCI_ASSETS_IMAGE_TAG', '$GLCI_ISTANBUL_ASSETS_IMAGE_TAG')
+          end
+
+          it 'sets COMPILE_ASSETS to true' do
+            expect(subject.variables['COMPILE_ASSETS']).to eq('true')
+            expect(subject.variables['GITLAB_ASSETS_TAG']).to be_nil
+          end
+        end
       end
 
       describe "GITLAB_TAG" do
@@ -498,12 +509,34 @@ RSpec.describe Trigger, feature_category: :tooling do
           expect(subject.variables).to include({
             "FULL_RUBY_VERSION" => RUBY_VERSION,
             "SKIP_JOB_REGEX" => "/^(final-images-listing)$/",
-            "DEBIAN_IMAGE" => "debian:bookworm-slim",
-            "ALPINE_IMAGE" => "alpine:3.20",
             "CONTAINER_VERSION_SUFFIX" => "project-path",
             "CACHE_BUSTER" => "false",
             "ARCH_LIST" => 'amd64,arm64'
           })
+        end
+
+        it 'does not set DEBIAN_IMAGE or ALPINE_IMAGE so CNG variables.yml stays authoritative' do
+          expect(subject.variables).not_to include("DEBIAN_IMAGE", "ALPINE_IMAGE")
+        end
+
+        context 'with CONTAINER_VERSION_SUFFIX set' do
+          before do
+            stub_env('CONTAINER_VERSION_SUFFIX', 'project-path-istanbul')
+          end
+
+          it 'prefers the explicit suffix over the project path slug' do
+            expect(subject.variables).to include("CONTAINER_VERSION_SUFFIX" => "project-path-istanbul")
+          end
+        end
+
+        context 'with CONTAINER_VERSION_SUFFIX set to an empty string' do
+          before do
+            stub_env('CONTAINER_VERSION_SUFFIX', '')
+          end
+
+          it 'falls back to the project path slug' do
+            expect(subject.variables).to include("CONTAINER_VERSION_SUFFIX" => "project-path")
+          end
         end
       end
 
@@ -609,6 +642,32 @@ RSpec.describe Trigger, feature_category: :tooling do
               "ALPINE_DIGEST" => image_digest,
               "ALPINE_BUILD_ARGS" => "--build-arg ALPINE_IMAGE=#{alpine_image}@#{image_digest}"
             })
+          end
+
+          context 'when the versions include a job that never runs in upstream triggers' do
+            let(:gitaly_ee_tag) { "4832cf9d4494ead66a857de0e88556dbd68d1bb6" }
+
+            before do
+              allow(Open3).to receive(:capture2e).and_return([
+                "gitlab-base=#{base_tag}\ngitlab-rails-ee=#{rails_tag}\ngitaly-ee=#{gitaly_ee_tag}\n",
+                double(success?: true)
+              ])
+              allow(downstream_gitlab_client).to receive(:registry_repository_tag).with(
+                downstream_project_path, nil, gitaly_ee_tag
+              ).and_raise(Gitlab::Error::NotFound.new(
+                Gitlab::ObjectifiedHash.new(
+                  code: 404,
+                  parsed_response: "Failure",
+                  request: { base_uri: "gitlab.com", path: "/repository_tag" }
+                )
+              ))
+            end
+
+            it 'ignores that job and does not skip gitlab-rails job' do
+              expect(subject.variables).to include({
+                "SKIP_JOB_REGEX" => "/^(final-images-listing|alpine-stable|debian-stable|gitlab-base)$/"
+              })
+            end
           end
         end
 
@@ -956,15 +1015,37 @@ RSpec.describe Trigger, feature_category: :tooling do
     end
 
     describe '#app_url' do
-      let(:review_slug) { 'ce-123' }
+      let(:external_url) { 'https://docs-upstream-ee-123.gitlab-marketing.workers.dev' }
+      let(:downstream_environments_response) { [double('downstream_environment', external_url: external_url)] }
 
       before do
-        allow(subject).to receive(:review_slug).and_return(review_slug)
+        allow(com_gitlab_client).to receive(:environments)
+          .with(downstream_project_path, name: subject.__send__(:downstream_environment))
+          .and_return(downstream_environments_response)
       end
 
-      it 'returns the correct app URL' do
-        expected_url = "https://docs.gitlab.com/upstream-review-mr-#{review_slug}/"
-        expect(subject.send(:app_url)).to eq(expected_url)
+      it 'returns the external URL of the downstream environment' do
+        expect(subject.send(:app_url)).to eq(external_url)
+      end
+
+      context 'when no environment is found' do
+        let(:downstream_environments_response) { [] }
+
+        it 'exits with an error' do
+          expect { subject.send(:app_url) }
+            .to raise_error(SystemExit)
+            .and output(/No review app URL found/).to_stderr
+        end
+      end
+
+      context 'when the environment has no external URL' do
+        let(:external_url) { nil }
+
+        it 'exits with an error' do
+          expect { subject.send(:app_url) }
+            .to raise_error(SystemExit)
+            .and output(/No review app URL found/).to_stderr
+        end
       end
     end
   end

@@ -3,9 +3,13 @@
 module Types
   module Ci
     module Catalog
-      # rubocop: disable Graphql/AuthorizeTypes
       class ResourceType < BaseObject
         graphql_name 'CiCatalogResource'
+        feature_category :pipeline_composition
+
+        authorize :read_catalog_resource
+
+        authorize_granular_token permissions: :read_catalog_resource, boundary: :project, boundary_type: :project
 
         connection_type_class Types::CountableConnectionType
 
@@ -19,7 +23,8 @@ module Types
           description: 'Description of the catalog resource.'
 
         field :topics, [GraphQL::Types::String], null: true,
-          description: 'Topics for the catalog resource.'
+          description: 'Topics for the catalog resource. Empty for unauthenticated users when the ' \
+            '`project_topics_require_authentication` application setting is enabled.'
 
         field :icon, GraphQL::Types::String, null: true,
           description: 'Icon for the catalog resource.',
@@ -34,8 +39,7 @@ module Types
           experiment: { milestone: '16.1' }
 
         field :versions, Types::Ci::Catalog::Resources::VersionType.connection_type, null: true,
-          description: 'Versions of the catalog resource. This field can only be ' \
-            'resolved for one catalog resource in any single request.',
+          description: 'Versions of the catalog resource.',
           resolver: Resolvers::Ci::Catalog::Resources::VersionsResolver
 
         field :visibility_level, Types::VisibilityLevelsEnum, null: true,
@@ -74,6 +78,8 @@ module Types
         # rubocop: disable GraphQL/ResolverMethodLength -- this will be refactored:
         # https://gitlab.com/gitlab-org/gitlab/-/issues/510648
         def topics
+          return [] unless Ability.allowed?(current_user, :read_topic)
+
           BatchLoader::GraphQL.for(object).batch do |resources, loader|
             # rubocop: disable CodeReuse/ActiveRecord -- this is necessary to batch
             project_ids = resources.pluck(:project_id)
@@ -93,7 +99,6 @@ module Types
         end
         # rubocop: enable GraphQL/ResolverMethodLength
       end
-      # rubocop: enable Graphql/AuthorizeTypes
     end
   end
 end

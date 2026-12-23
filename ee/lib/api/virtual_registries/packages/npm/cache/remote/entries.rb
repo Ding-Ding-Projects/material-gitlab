@@ -103,7 +103,7 @@ module API
                     permissions: :delete_npm_virtual_registry_upstream_cache_entry,
                     boundary: -> { cache_entry.upstream.group }, boundary_type: :group
                   delete '*id' do
-                    authorize! :destroy_virtual_registry, cache_entry.upstream
+                    authorize! :delete_virtual_registry, cache_entry.upstream
 
                     destroy_conditionally!(cache_entry) do |cache_entry|
                       render_validation_error!(cache_entry) unless cache_entry.pending_destruction!

@@ -15,8 +15,8 @@ RSpec.describe Users::RejectService, feature_category: :user_management do
         let(:current_user) { create(:user) }
 
         it 'returns error result' do
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to match(/You are not allowed to reject a user/)
+          expect(execute[:status]).to eq(:error)
+          expect(execute[:message]).to match(/You are not allowed to reject a user/)
         end
       end
 
@@ -25,8 +25,8 @@ RSpec.describe Users::RejectService, feature_category: :user_management do
           let(:user) { create(:user, state: 'active') }
 
           it 'returns error result' do
-            expect(subject[:status]).to eq(:error)
-            expect(subject[:message])
+            expect(execute[:status]).to eq(:error)
+            expect(execute[:message])
               .to match(/User does not have a pending request/)
           end
         end
@@ -36,9 +36,9 @@ RSpec.describe Users::RejectService, feature_category: :user_management do
     context 'success' do
       context 'when the executor user is an admin in admin mode', :enable_admin_mode do
         it 'initiates user removal', :sidekiq_inline do
-          subject
+          execute
 
-          expect(subject[:status]).to eq(:success)
+          expect(execute[:status]).to eq(:success)
           expect(
             Users::GhostUserMigration.where(user: user, initiator_user: current_user)
           ).to be_exists
@@ -49,13 +49,13 @@ RSpec.describe Users::RejectService, feature_category: :user_management do
             allow(notification).to receive(:user_admin_rejection).with(user.name, user.notification_email_or_default)
           end
 
-          subject
+          execute
         end
 
         it 'logs rejection in application logs' do
           allow(Gitlab::AppLogger).to receive(:info)
 
-          subject
+          execute
 
           expect(Gitlab::AppLogger).to have_received(:info).with(
             message: "User instance access request rejected",
@@ -76,7 +76,7 @@ RSpec.describe Users::RejectService, feature_category: :user_management do
         end
 
         it 'does not log any audit event' do
-          expect { subject }.not_to change { AuditEventReader.count }
+          expect { execute }.not_to change { AuditEventReader.count }
         end
       end
     end

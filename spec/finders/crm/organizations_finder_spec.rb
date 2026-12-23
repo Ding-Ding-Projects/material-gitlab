@@ -6,7 +6,7 @@ RSpec.describe Crm::OrganizationsFinder, feature_category: :team_planning do
   let_it_be(:user) { create(:user) }
 
   describe '#execute' do
-    subject { described_class.new(user, group: group).execute }
+    subject(:organizations) { described_class.new(user, group: group).execute }
 
     context 'when customer relations feature is enabled for the group' do
       let_it_be(:root_group) { create(:group) }
@@ -17,7 +17,7 @@ RSpec.describe Crm::OrganizationsFinder, feature_category: :team_planning do
 
       context 'when user does not have permissions to see organizations in the group' do
         it 'returns an empty array' do
-          expect(subject).to be_empty
+          expect(organizations).to be_empty
         end
       end
 
@@ -28,7 +28,7 @@ RSpec.describe Crm::OrganizationsFinder, feature_category: :team_planning do
 
         context 'when feature flag is enabled' do
           it 'returns all group organizations' do
-            expect(subject).to match_array([crm_organization_1, crm_organization_2])
+            expect(organizations).to match_array([crm_organization_1, crm_organization_2])
           end
         end
       end
@@ -39,7 +39,7 @@ RSpec.describe Crm::OrganizationsFinder, feature_category: :team_planning do
         end
 
         it 'returns an empty array' do
-          expect(subject).to be_empty
+          expect(organizations).to be_empty
         end
       end
     end
@@ -53,7 +53,7 @@ RSpec.describe Crm::OrganizationsFinder, feature_category: :team_planning do
       end
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(organizations).to be_empty
       end
     end
 
@@ -195,7 +195,7 @@ RSpec.describe Crm::OrganizationsFinder, feature_category: :team_planning do
       let_it_be(:crm_organization_2) { create(:crm_organization, group: group) }
 
       it 'pulls organizations from the correct group' do
-        expect(subject).to contain_exactly(crm_organization_2)
+        expect(organizations).to contain_exactly(crm_organization_2)
       end
     end
   end

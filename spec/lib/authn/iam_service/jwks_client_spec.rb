@@ -256,6 +256,44 @@ RSpec.describe Authn::IamService::JwksClient, :use_clean_rails_redis_caching, fe
         expect(Gitlab::HTTP).not_to have_received(:get)
       end
     end
+
+    context 'when IAM runs on a local address' do
+      let(:service_url) { 'https://127.0.0.1:8164' }
+      let(:jwks_url) { "#{service_url}/.well-known/jwks.json" }
+
+      before do
+        stub_application_setting(allow_local_requests_from_web_hooks_and_services: false)
+        stub_request(:get, jwks_url)
+          .to_return(status: 200, body: jwks_response.to_json, headers: { 'Content-Type' => 'application/json' })
+      end
+
+      it 'fetches the keyset while local requests are not allowed' do
+        expect(client.keyset.map(&:kid)).to contain_exactly(kid)
+      end
+
+      context 'when the instance denies every request that is not on its allowlist' do
+        before do
+          stub_application_setting(deny_all_requests_except_allowed: true)
+        end
+
+        it 'fetches the keyset' do
+          expect(client.keyset.map(&:kid)).to contain_exactly(kid)
+        end
+      end
+
+      context 'when IAM redirects to another local address' do
+        before do
+          stub_request(:get, jwks_url)
+            .to_return(status: 302, headers: { 'Location' => 'http://127.0.0.1:9200/keys' })
+        end
+
+        it 'blocks the redirect target #security', :aggregate_failures do
+          expect { client.keyset }
+            .to raise_error(described_class::JwksFetchFailedError, /Failed to connect to IAM service/)
+          expect(a_request(:get, jwks_url)).to have_been_made.once
+        end
+      end
+    end
   end
 
   def stub_jwks_error(scenario, **options)

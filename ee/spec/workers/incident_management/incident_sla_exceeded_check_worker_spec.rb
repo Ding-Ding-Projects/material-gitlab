@@ -18,5 +18,12 @@ RSpec.describe IncidentManagement::IncidentSlaExceededCheckWorker, feature_categ
 
       perform
     end
+
+    it 'schedules the job within the organization context of the incident project' do
+      Sidekiq::Testing.fake! { perform }
+
+      expect(IncidentManagement::ApplyIncidentSlaExceededLabelWorker.jobs.pluck('meta.organization_id'))
+        .to contain_exactly(exceeded_incident_sla.issue.project.organization_id)
+    end
   end
 end

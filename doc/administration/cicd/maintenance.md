@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD maintenance console commands
 ---
 
@@ -54,7 +54,9 @@ mr.project.try(:ci_integration)
 ```ruby
 project = Project.find_by_full_path('<project_path>')
 content = project.ci_config_for(project.repository.root_ref_sha)
-Gitlab::Ci::Lint.new(project: project, current_user: User.first).validate(content)
+Gitlab::Ci::Lint
+  .new(project: project, current_user: User.first, surface: :rails_console)
+  .validate(content, dry_run: false, ref: project.default_branch)
 ```
 
 ## Disable AutoDevOps on Existing Projects
@@ -96,7 +98,7 @@ ps = Ci::CreatePipelineService.new(schedule.project, user, ref: schedule.ref).ex
 
 Prerequisites:
 
-- Runner registration tokens must be [enabled](../settings/continuous_integration.md#control-runner-registration) in the **Admin** area.
+- Runner registration tokens must be [enabled](../settings/continuous_integration.md#control-runner-registration) in the {{< ui text="Navigation|Admin" >}} area.
 
 ```ruby
 Gitlab::CurrentSettings.current_application_settings.runners_registration_token

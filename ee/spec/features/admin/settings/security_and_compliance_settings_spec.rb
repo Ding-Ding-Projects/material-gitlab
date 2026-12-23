@@ -43,7 +43,7 @@ RSpec.describe 'Admin updates security and compliance settings', :with_current_o
       end
 
       it 'does not display the dependency scanning settings' do
-        expect(page).not_to have_selector('[data-testid="admin-dependency-scanning-settings"]')
+        expect(page).to have_no_css('[data-testid="admin-dependency-scanning-settings"]')
       end
     end
   end

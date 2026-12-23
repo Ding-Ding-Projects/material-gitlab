@@ -13,7 +13,6 @@ RSpec.describe Analytics::KnowledgeGraph::CodeIndexingWorker, feature_category: 
     subject(:perform) { worker.perform(project.id, ref, commit_sha) }
 
     before do
-      stub_feature_flags(knowledge_graph_infra: true)
       create(:knowledge_graph_enabled_namespace, namespace: project.root_ancestor)
     end
 
@@ -25,16 +24,6 @@ RSpec.describe Analytics::KnowledgeGraph::CodeIndexingWorker, feature_category: 
       expect(task.ref).to eq(ref)
       expect(task.commit_sha).to eq(commit_sha)
       expect(task.traversal_path).to eq(project.project_namespace.traversal_path(with_organization: true))
-    end
-
-    context 'when the knowledge_graph_infra feature flag is disabled' do
-      before do
-        stub_feature_flags(knowledge_graph_infra: false)
-      end
-
-      it 'does not create a CodeIndexingTask' do
-        expect { perform }.not_to change { Analytics::KnowledgeGraph::CodeIndexingTask.count }
-      end
     end
 
     context 'when the project does not exist' do

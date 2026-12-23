@@ -9,10 +9,10 @@ RSpec.describe Gitlab::Ci::Pipeline::Quota::Deployments do
 
   let(:pipeline) { build_stubbed(:ci_pipeline, project: project) }
 
-  let(:pipeline_seed) { double(:pipeline_seed, deployments_count: 2) }
+  let(:pipeline_seed) { instance_double(Gitlab::Ci::Pipeline::Seed::Pipeline, deployments_count: 2) }
 
   let(:command) do
-    double(:command,
+    Gitlab::Ci::Pipeline::Chain::Command.new(
       project: project,
       pipeline_seed: pipeline_seed,
       save_incompleted: true

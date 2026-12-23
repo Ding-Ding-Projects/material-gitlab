@@ -5,14 +5,14 @@ require 'spec_helper'
 RSpec.describe Resolvers::SecurityOrchestration::PipelineExecutionPolicyResolver, feature_category: :security_policy_management do
   include GraphqlHelpers
 
-  include_context 'orchestration policy context'
+  include_context 'with orchestration policy setup'
 
   let_it_be(:ref_project) { create(:project, :repository) }
   let(:content) { { project: ref_project.full_path, file: 'pipeline_execution_policy.yml' } }
   let(:project_full_path) { content[:project] }
   let(:policy) do
     build(:pipeline_execution_policy, :variables_override_disallowed,
-      name: 'Run custom pipeline', content: { include: [content] })
+      name: 'Run custom pipeline', content: { include: [content] }, enforce_on_child_pipelines: true)
   end
 
   let(:policy_yaml) { build(:orchestration_policy_yaml, pipeline_execution_policy: [policy]) }
@@ -56,7 +56,8 @@ RSpec.describe Resolvers::SecurityOrchestration::PipelineExecutionPolicyResolver
           suffix: policy[:suffix],
           skip_ci: policy[:skip_ci],
           variables_override: policy[:variables_override],
-          no_pipeline: policy[:no_pipeline]
+          no_pipeline: policy[:no_pipeline],
+          enforce_on_child_pipelines: policy[:enforce_on_child_pipelines]
         }.deep_stringify_keys),
         config: policy_configuration,
         type: "pipeline_execution_policy",
@@ -114,9 +115,27 @@ RSpec.describe Resolvers::SecurityOrchestration::PipelineExecutionPolicyResolver
         end
       end
 
+      context 'when referenced project belongs to a different organization' do
+        let_it_be(:ref_project) { create(:project, :repository, organization: create(:organization)) }
+
+        before do
+          # The outer stub would bypass the organization-scoped lookup this context exercises.
+          allow(Project).to receive(:find_by_full_path).with(project_full_path).and_call_original
+        end
+
+        it 'returns an empty string' do
+          expect(resolve_policies[0][:policy_blob_file_path]).to eq("")
+        end
+
+        it 'includes warning message' do
+          expect(resolve_policies[0][:warnings]).to include(
+            'The policy is associated with a non-existing pipeline configuration file.')
+        end
+      end
+
       context 'when filtering by inherited policies' do
         let(:project_full_path) { ref_project.full_path }
-        let(:args) { { relationship: :inherited } }
+        let(:args) { { relationship: :inherited, include_unscoped: true } }
 
         subject(:resolve_policies) do
           resolve(described_class, obj: project, ctx: { current_user: user }, args: args,

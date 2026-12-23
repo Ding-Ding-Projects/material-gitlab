@@ -84,7 +84,7 @@ describe('stage column component', () => {
     });
 
     it('should emit updateMeasurements event on mount', () => {
-      expect(wrapper.emitted()['update-measurements']).toHaveLength(1);
+      expect(wrapper.emitted('update-measurements')).toHaveLength(1);
     });
   });
 
@@ -107,7 +107,7 @@ describe('stage column component', () => {
     });
 
     it('emits refresh-pipeline-graph', () => {
-      expect(wrapper.emitted()['refresh-pipeline-graph']).toHaveLength(1);
+      expect(wrapper.emitted('refresh-pipeline-graph')).toHaveLength(1);
     });
   });
 
@@ -192,9 +192,9 @@ describe('stage column component', () => {
 
       it('emits job-hover event on mouseenter and mouseleave', async () => {
         await findStageColumnGroup().trigger('mouseenter');
-        expect(wrapper.emitted()['job-hover']).toEqual([[defaultProps.groups[0].name]]);
+        expect(wrapper.emitted('job-hover')).toEqual([[defaultProps.groups[0].name]]);
         await findStageColumnGroup().trigger('mouseleave');
-        expect(wrapper.emitted()['job-hover']).toEqual([[defaultProps.groups[0].name], ['']]);
+        expect(wrapper.emitted('job-hover')).toEqual([[defaultProps.groups[0].name], ['']]);
       });
     });
   });
@@ -214,7 +214,6 @@ describe('stage column component', () => {
         },
       ],
       title: 'test',
-      hasTriggeredBy: false,
       action: {
         icon: 'play',
         title: 'Play all',
@@ -249,20 +248,26 @@ describe('stage column component', () => {
     });
 
     describe('confirmation modal', () => {
-      it('not render modal when action is clicked and stage has no confirmation message', async () => {
-        const mock = new MockAdapter(axios);
-        createComponent({
-          method: mount,
-          props: {
-            ...defaults,
-          },
+      describe('when action is clicked and stage has no confirmation message', () => {
+        let mock;
+
+        beforeEach(async () => {
+          mock = new MockAdapter(axios);
+          createComponent({
+            method: mount,
+            props: {
+              ...defaults,
+            },
+          });
+
+          findActionComponent().trigger('click');
+          await waitForPromises();
         });
 
-        findActionComponent().trigger('click');
-        await waitForPromises();
-
-        expect(confirmAction).not.toHaveBeenCalled();
-        expect(mock.history.post[0].url).toBe('action.json');
+        it('does not render the modal', () => {
+          expect(confirmAction).not.toHaveBeenCalled();
+          expect(mock.history.post[0].url).toBe('action.json');
+        });
       });
 
       describe('stage has confirmation message', () => {
@@ -271,23 +276,39 @@ describe('stage column component', () => {
         stageWithConfirmationMessage.action.confirmationMessage = confirmationMessage;
         stageWithConfirmationMessage.name = 'Manual Stage';
 
-        it('render modal when action is clicked and stage has confirmation message', () => {
-          createComponent({
-            method: mount,
-            props: {
-              ...stageWithConfirmationMessage,
-            },
+        describe('when action is clicked', () => {
+          beforeEach(() => {
+            createComponent({
+              method: mount,
+              props: {
+                ...stageWithConfirmationMessage,
+              },
+            });
+            findActionComponent().trigger('click');
           });
-          findActionComponent().trigger('click');
 
-          expect(confirmAction).toHaveBeenCalledWith(
-            null,
-            expect.objectContaining({
-              primaryBtnText: `Yes, run all manual`,
-              title: `Are you sure you want to run ${stageWithConfirmationMessage.name}?`,
-              modalHtmlMessage: expect.stringContaining(confirmationMessage),
-            }),
-          );
+          it('renders the modal', () => {
+            expect(confirmAction).toHaveBeenCalledWith(
+              null,
+              expect.objectContaining({
+                primaryBtnText: `Yes, run all manual`,
+                title: `Are you sure you want to run ${stageWithConfirmationMessage.name}?`,
+                modalHtmlMessage: expect.stringContaining(confirmationMessage),
+              }),
+            );
+          });
+        });
+
+        describe('when the action requests confirmation', () => {
+          beforeEach(() => {
+            createComponent({ props: { ...stageWithConfirmationMessage } });
+
+            findActionComponent().vm.$emit('show-action-confirmation-modal');
+          });
+
+          it('renders modal', () => {
+            expect(confirmAction).toHaveBeenCalled();
+          });
         });
 
         it('escapes HTML in the confirmation message instead of rendering it', () => {
@@ -347,7 +368,6 @@ describe('stage column component', () => {
             },
           ],
           title: 'test',
-          hasTriggeredBy: false,
         },
       });
     });
@@ -426,7 +446,6 @@ describe('stage column component', () => {
             },
           ],
           title: 'test',
-          hasTriggeredBy: false,
         },
       });
     });

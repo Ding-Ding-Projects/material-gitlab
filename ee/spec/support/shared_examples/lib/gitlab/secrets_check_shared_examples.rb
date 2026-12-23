@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 RSpec.shared_examples 'calls SDS' do
-  include_context 'secrets check context'
   it 'calls SDS' do
     expect_next_instance_of(Gitlab::Checks::SecretPushProtection::SecretDetectionServiceClient) do |instance|
       expectation = expect(instance).to receive(:send_request_to_sds)
@@ -16,7 +15,6 @@ RSpec.shared_examples 'calls SDS' do
 end
 
 RSpec.shared_examples 'does not call SDS' do
-  include_context 'secrets check context'
   it 'does not call SDS' do
     expect(Gitlab::Checks::SecretPushProtection::SecretDetectionServiceClient).not_to receive(:new)
 
@@ -25,7 +23,6 @@ RSpec.shared_examples 'does not call SDS' do
 end
 
 RSpec.shared_examples 'skips the push check' do
-  include_context 'secrets check context'
   it "does not call format_response on the next instance" do
     expect(Gitlab::Checks::SecretPushProtection::ResponseHandler).not_to receive(:new)
 
@@ -34,8 +31,6 @@ RSpec.shared_examples 'skips the push check' do
 end
 
 RSpec.shared_examples 'skips sending requests to the SDS' do
-  include_context 'secrets check context'
-
   it 'does not create the SDS client' do
     expect(::Gitlab::SecretDetection::GRPC::Client).not_to receive(:new)
     msg = format(::Gitlab::Checks::SecretPushProtection::SecretDetectionServiceClient::LOG_MESSAGES[:sds_disabled],
@@ -61,8 +56,6 @@ RSpec.shared_examples 'skips sending requests to the SDS' do
 end
 
 RSpec.shared_examples 'sends requests to the SDS' do
-  include_context 'secrets check context'
-
   describe '#send_request_to_sds' do
     it 'without exclusions' do
       expect_next_instance_of(::Gitlab::SecretDetection::GRPC::Client) do |instance|
@@ -183,8 +176,6 @@ RSpec.shared_examples 'sends requests to the SDS' do
 end
 
 RSpec.shared_examples 'diff scan passed' do
-  include_context 'secrets check context'
-
   let(:passed_scan_response) do
     ::Gitlab::SecretDetection::Core::Response.new(
       status: ::Gitlab::SecretDetection::Core::Status::NOT_FOUND
@@ -457,8 +448,6 @@ RSpec.shared_examples 'processes hunk headers' do
 end
 
 RSpec.shared_examples 'scan detected secrets in diffs' do
-  include_context 'secrets check context'
-
   let(:new_payload) do
     ::Gitlab::SecretDetection::GRPC::ScanRequest::Payload.new(
       data: "SECRET=glpat-JUST20LETTERSANDNUMB", # gitleaks:allow
@@ -538,6 +527,20 @@ RSpec.shared_examples 'scan detected secrets in diffs' do
         "class" => "Gitlab::Checks::SecretPushProtection::ResponseHandler"
       )
     )
+  end
+
+  it 'creates an audit event for the blocked push', :aggregate_failures do
+    expect { subject.validate! }
+      .to change { AuditEventReader.count }.by(1)
+      .and raise_error(::Gitlab::GitAccess::ForbiddenError)
+
+    audit_event = AuditEventReader.order(:id).last
+    expect(audit_event.details[:event_name]).to eq('spp_push_blocked')
+    expect(audit_event.details[:refs]).to eq(['refs/heads/master'])
+    expect(audit_event.details[:findings]).to eq(
+      [{ commit_id: new_commit, file_path: '.env', secret_type: 'gitlab_personal_access_token' }]
+    )
+    expect(audit_event.details[:findings_truncated]).to be(false)
   end
 
   it 'scans diffs' do
@@ -782,9 +785,7 @@ RSpec.shared_examples 'scan detected secrets in diffs' do
   end
 end
 
-RSpec.shared_examples 'scan detected secrets but some errors occured' do
-  include_context 'secrets check context'
-
+RSpec.shared_examples 'scan detected secrets but some errors occurred' do
   let(:successful_scan_with_errors_response) do
     ::Gitlab::SecretDetection::Core::Response.new(
       status: ::Gitlab::SecretDetection::Core::Status::FOUND_WITH_ERRORS,
@@ -952,6 +953,25 @@ RSpec.shared_examples 'scan detected secrets but some errors occured' do
     )
   end
 
+  # The push is rejected, so this also proves the audit event outlives the raised error.
+  it 'creates one audit event listing every secret in the push', :aggregate_failures do
+    expect { subject.validate! }
+      .to change { AuditEventReader.count }.by(1)
+      .and raise_error(::Gitlab::GitAccess::ForbiddenError)
+
+    audit_event = AuditEventReader.order(:id).last
+    expect(audit_event.details[:event_name]).to eq('spp_push_blocked')
+    expect(audit_event.details[:refs]).to eq(['refs/heads/master'])
+    expect(audit_event.details[:findings]).to match_array(
+      [
+        { commit_id: new_commit, file_path: '.env', secret_type: 'gitlab_personal_access_token' },
+        { commit_id: timed_out_commit, file_path: '.test.env', secret_type: 'gitlab_personal_access_token' },
+        { commit_id: failed_to_scan_commit, file_path: '.dev.env', secret_type: 'gitlab_personal_access_token' }
+      ]
+    )
+    expect(audit_event.details[:findings_truncated]).to be(false)
+  end
+
   context 'when a blob has multiple secrets' do
     let_it_be(:new_commit, freeze: false) do
       create_commit('.env' => "SECRET=glpat-JUST20LETTERSANDNUMB\nTOKEN=glpat-JUST20LETTERSANDNUMB") # gitleaks:allow
@@ -1060,8 +1080,6 @@ RSpec.shared_examples 'scan detected secrets but some errors occured' do
 end
 
 RSpec.shared_examples 'scan timed out' do
-  include_context 'secrets check context'
-
   let(:scan_timed_out_scan_response) do
     ::Gitlab::SecretDetection::Core::Response.new(status: ::Gitlab::SecretDetection::Core::Status::SCAN_TIMEOUT)
   end
@@ -1086,8 +1104,6 @@ RSpec.shared_examples 'scan timed out' do
 end
 
 RSpec.shared_examples 'scan failed to initialize' do
-  include_context 'secrets check context'
-
   before do
     # Intentionally set `RULESET_FILE_PATH` to an incorrect path to cause error.
     stub_const('::Gitlab::SecretDetection::Core::Ruleset::RULESET_FILE_PATH', 'gitleaks.toml')
@@ -1145,8 +1161,6 @@ RSpec.shared_examples 'scan failed to initialize' do
 end
 
 RSpec.shared_examples 'scan failed with invalid input' do
-  include_context 'secrets check context'
-
   let(:failed_with_invalid_input_response) do
     ::Gitlab::SecretDetection::Core::Response.new(status: ::Gitlab::SecretDetection::Core::Status::INPUT_ERROR)
   end
@@ -1171,8 +1185,6 @@ RSpec.shared_examples 'scan failed with invalid input' do
 end
 
 RSpec.shared_examples 'scan skipped due to invalid status' do
-  include_context 'secrets check context'
-
   let(:invalid_scan_status_code) { -1 } # doesn't exist in ::Gitlab::SecretDetection::Core::Status
   let(:invalid_scan_status_code_response) do
     ::Gitlab::SecretDetection::Core::Response.new(
@@ -1200,8 +1212,6 @@ RSpec.shared_examples 'scan skipped due to invalid status' do
 end
 
 RSpec.shared_examples 'scan skipped when a commit has special bypass flag' do
-  include_context 'secrets check context'
-
   def generate_test_comparison_path(from_commit, to_commit)
     ::Gitlab::Utils.append_path(
       ::Gitlab::Routing.url_helpers.root_url,
@@ -1267,8 +1277,6 @@ RSpec.shared_examples 'scan skipped when a commit has special bypass flag' do
 end
 
 RSpec.shared_examples 'scan skipped when secret_push_protection.skip_all push option is passed' do
-  include_context 'secrets check context'
-
   def generate_test_comparison_path(from_commit, to_commit)
     ::Gitlab::Utils.append_path(
       ::Gitlab::Routing.url_helpers.root_url,
@@ -1347,8 +1355,6 @@ RSpec.shared_examples 'scan skipped when secret_push_protection.skip_all push op
 end
 
 RSpec.shared_examples 'scan discarded secrets because they match exclusions' do
-  include_context 'secrets check context'
-
   context 'when exclusion is based on matching a file path' do
     context 'with exactly maximum numer of path exclusions allowed' do
       let_it_be(:commit_with_excluded_file_paths, freeze: false) do
@@ -1561,7 +1567,6 @@ RSpec.shared_examples 'scan discarded secrets because they match exclusions' do
 end
 
 RSpec.shared_examples 'detects secrets with special characters in diffs' do
-  include_context 'secrets check context'
   include_context 'special characters table'
 
   with_them do

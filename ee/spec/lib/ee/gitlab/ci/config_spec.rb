@@ -500,4 +500,118 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
       expect(config.context.scan_profile_context).to eq(scan_profile_context)
     end
   end
+
+  describe 'with the Dependency Firewall job proxy' do
+    subject(:config) do
+      described_class.new(ci_yml, project: project, pipeline: pipeline, pipeline_policy_context: pipeline_policy_context)
+    end
+
+    let(:ci_yml) do
+      YAML.dump(
+        default: { before_script: ['project setup'] },
+        build: { script: ['make'] },
+        own: { before_script: ['job setup'], after_script: ['job teardown'], script: ['make'] }
+      )
+    end
+
+    let(:pipeline_policy_context) do
+      Gitlab::Ci::Pipeline::ExecutionPolicies::PipelineContext.new(project: project, source: source, lint_or_dry_run: false)
+    end
+
+    before do
+      allow_next_instance_of(::Gitlab::Security::Orchestration::ProjectDependencyFirewallJobProxy) do |proxy|
+        allow(proxy).to receive(:scripts)
+          .and_return(before_script: ['proxy start'], after_script: ['ci-summary'])
+      end
+    end
+
+    it 'wraps each job around its own or inherited scripts' do
+      expect(config.to_hash[:build]).to include(
+        before_script: ['proxy start', 'project setup'], after_script: ['ci-summary']
+      )
+      expect(config.to_hash[:own]).to include(
+        before_script: ['proxy start', 'job setup'], after_script: ['job teardown', 'ci-summary']
+      )
+    end
+
+    context 'when the context is readonly, as for CI Lint' do
+      let(:pipeline_policy_context) { Gitlab::Ci::Pipeline::ExecutionPolicies::PipelineContext.new(project: project) }
+
+      it 'leaves the jobs unchanged' do
+        expect(config.to_hash[:build]).to eq(script: ['make'])
+      end
+    end
+
+    context 'without a pipeline policy context' do
+      let(:pipeline_policy_context) { nil }
+
+      it 'leaves the jobs unchanged' do
+        expect(config.to_hash[:build]).to eq(script: ['make'])
+      end
+    end
+  end
+
+  describe 'with the Dependency Firewall cache check' do
+    subject(:config) do
+      described_class.new(ci_yml, project: project, pipeline: pipeline, pipeline_policy_context: pipeline_policy_context)
+    end
+
+    let(:ci_yml) do
+      YAML.dump(default: { before_script: ['project setup'] },
+        build: { script: ['make'], cache: { paths: ['node_modules/'] } })
+    end
+
+    let(:pipeline_policy_context) do
+      Gitlab::Ci::Pipeline::ExecutionPolicies::PipelineContext.new(project: project, source: source, lint_or_dry_run: false)
+    end
+
+    before do
+      allow_next_instance_of(::Gitlab::Security::Orchestration::ProjectDependencyFirewallJobProxy) do |proxy|
+        allow(proxy).to receive(:scripts).and_return(before_script: ['proxy start'], after_script: ['ci-summary'])
+      end
+      allow_next_instance_of(::Security::DependencyFirewall::CacheCheck::Builder) do |builder|
+        allow(builder).to receive(:scripts).and_return(before_script: ['cache check'])
+      end
+    end
+
+    it 'runs before the proxy bootstrap when both are on' do
+      stub_feature_flags(dependency_firewall_native_enablement_proxy: project,
+        dependency_firewall_cache_check_injection: project)
+
+      expect(config.to_hash[:build][:before_script])
+        .to eq(["_dfw_c_policy_vars=''", 'cache check', 'proxy start', 'project setup'])
+    end
+
+    it 'is injected without the job proxy' do
+      stub_feature_flags(dependency_firewall_native_enablement_proxy: false,
+        dependency_firewall_cache_check_injection: project)
+
+      expect(config.to_hash[:build][:before_script])
+        .to eq(["_dfw_c_policy_vars=''", 'cache check', 'project setup'])
+    end
+
+    it 'leaves the job proxy alone when it is off' do
+      stub_feature_flags(dependency_firewall_native_enablement_proxy: project,
+        dependency_firewall_cache_check_injection: false)
+
+      expect(config.to_hash[:build][:before_script]).to eq(['proxy start', 'project setup'])
+    end
+
+    it 'changes nothing when both are off' do
+      stub_feature_flags(dependency_firewall_native_enablement_proxy: false,
+        dependency_firewall_cache_check_injection: false)
+
+      expect(config.to_hash[:build]).not_to include(:before_script)
+    end
+
+    context 'without a pipeline policy context' do
+      let(:pipeline_policy_context) { nil }
+
+      it 'leaves the jobs unchanged' do
+        stub_feature_flags(dependency_firewall_cache_check_injection: project)
+
+        expect(config.to_hash[:build]).not_to include(:before_script)
+      end
+    end
+  end
 end

@@ -121,12 +121,16 @@ describe('TopicSelect', () => {
     expect(findListbox().props('toggle-aria-labelled-by')).toBe(undefined);
   });
 
-  it('emits `click` event when topic selected', async () => {
-    createComponent();
+  describe('when topic selected', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    await findAllListboxItems().at(0).trigger('click');
+      await findAllListboxItems().at(0).trigger('click');
+    });
 
-    expect(wrapper.emitted('click')).toEqual([[mockTopics[0]]]);
+    it('emits `click` event', () => {
+      expect(wrapper.emitted('click')).toEqual([[mockTopics[0]]]);
+    });
   });
 
   describe('when searching a topic', () => {

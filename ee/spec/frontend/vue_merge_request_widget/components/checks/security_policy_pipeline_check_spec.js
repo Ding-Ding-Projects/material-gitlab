@@ -31,7 +31,7 @@ describe('SecurityPolicyPipelineCheck merge checks component', () => {
   const findPopover = () => wrapper.findComponent(GlPopover);
 
   describe('action buttons', () => {
-    it.each`
+    describe.each`
       status        | path            | hasButtons | rendersText
       ${'SUCCESS'}  | ${policiesPath} | ${true}    | ${'renders'}
       ${'SUCCESS'}  | ${''}           | ${false}   | ${'does not render'}
@@ -46,11 +46,12 @@ describe('SecurityPolicyPipelineCheck merge checks component', () => {
       ${'INACTIVE'} | ${policiesPath} | ${false}   | ${'does not render'}
       ${'INACTIVE'} | ${''}           | ${false}   | ${'does not render'}
       ${'INACTIVE'} | ${null}         | ${false}   | ${'does not render'}
-    `(
-      '$rendersText link to security policies when status is $status and path is "$path"',
-      ({ status, path, hasButtons }) => {
+    `('when status is $status and path is "$path"', ({ status, path, hasButtons, rendersText }) => {
+      beforeEach(() => {
         createComponent({ status, securityPoliciesPath: path });
+      });
 
+      it(`${rendersText} link to security policies`, () => {
         const actionButtons = findActionButtons();
 
         if (hasButtons) {
@@ -66,16 +67,20 @@ describe('SecurityPolicyPipelineCheck merge checks component', () => {
         } else {
           expect(actionButtons.exists()).toBe(false);
         }
-      },
-    );
+      });
+    });
   });
 
   describe('help icon and popover', () => {
-    it('renders help icon and popover when securityPoliciesPath is provided', () => {
-      createComponent({ securityPoliciesPath: policiesPath });
+    describe('when securityPoliciesPath is provided', () => {
+      beforeEach(() => {
+        createComponent({ securityPoliciesPath: policiesPath });
+      });
 
-      expect(findHelpIcon().exists()).toBe(true);
-      expect(findPopover().exists()).toBe(true);
+      it('renders help icon and popover', () => {
+        expect(findHelpIcon().exists()).toBe(true);
+        expect(findPopover().exists()).toBe(true);
+      });
     });
 
     it('uses a unique ID to link the help icon and popover', () => {
@@ -88,17 +93,25 @@ describe('SecurityPolicyPipelineCheck merge checks component', () => {
       expect(popoverTarget).toBe(iconId);
     });
 
-    it('does not render help icon when securityPoliciesPath is not provided', () => {
-      createComponent({ securityPoliciesPath: '' });
+    describe('when securityPoliciesPath is not provided', () => {
+      beforeEach(() => {
+        createComponent({ securityPoliciesPath: '' });
+      });
 
-      expect(findHelpIcon().exists()).toBe(false);
-      expect(findPopover().exists()).toBe(false);
+      it('does not render help icon', () => {
+        expect(findHelpIcon().exists()).toBe(false);
+        expect(findPopover().exists()).toBe(false);
+      });
     });
 
-    it('does not render help icon when check is inactive', () => {
-      createComponent({ status: 'INACTIVE', securityPoliciesPath: policiesPath });
+    describe('when check is inactive', () => {
+      beforeEach(() => {
+        createComponent({ status: 'INACTIVE', securityPoliciesPath: policiesPath });
+      });
 
-      expect(findHelpIcon().exists()).toBe(false);
+      it('does not render help icon', () => {
+        expect(findHelpIcon().exists()).toBe(false);
+      });
     });
   });
 });

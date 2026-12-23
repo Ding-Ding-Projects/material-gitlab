@@ -9,10 +9,6 @@ export default {
     BaseSearchToken,
   },
   mixins: [glListenersMixin],
-  i18n: {
-    placeholderName: s__('Tracing|name'),
-    placeholderValue: s__('Tracing|value'),
-  },
   props: {
     active: {
       type: Boolean,
@@ -30,7 +26,7 @@ export default {
   computed: {
     inputAttributes() {
       return {
-        placeholder: `${this.$options.i18n.placeholderName}=${this.$options.i18n.placeholderValue}`,
+        placeholder: `${s__('Tracing|name')}=${s__('Tracing|value')}`,
       };
     },
   },

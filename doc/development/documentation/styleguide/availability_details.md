@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Writing styles, markup, formatting, and other standards for GitLab Documentation.
 title: Product availability details
 ---
@@ -32,7 +32,7 @@ title: 'Topic title'
 
 {{</* history */>}}
 
-- [Introduced](https://link-to-issue) in GitLab 16.3.
+- [Introduced](https://work-item-link) in GitLab 16.3.
 - Updated in GitLab 16.4.
 
 {{</* /history */>}}
@@ -53,9 +53,16 @@ For tier, choose one:
 > [!note]
 > GitLab Dedicated and GitLab Dedicated for Government always include an Ultimate subscription.
 
-For GitLab Agent Platform features available on the Free tier, link to the [GitLab Credits](../../../subscriptions/gitlab_credits.md#for-the-free-tier) page:
+When a tier does not include a feature, because the feature requires GitLab Credits
+or a separate purchase, link the tier to the section that explains how to get it:
 
-- `[Free](../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate`
+- For GitLab Duo Agent Platform features available on the Free tier, link to the
+  [GitLab Credits](../../../subscriptions/gitlab_credits.md#for-the-free-tier) page:
+  `[Free](../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate`
+- For GitLab Orbit, link to the
+  [GitLab Orbit credit usage](../../../subscriptions/gitlab_orbit_credit_usage.md#trials-and-purchases) page.
+  GitLab Orbit docs are in another project, so link `Premium, Ultimate` to the full URL:
+  `https://docs.gitlab.com/subscriptions/gitlab_orbit_credit_usage/#trials-and-purchases`
 
 ### Add-ons
 
@@ -148,8 +155,8 @@ for example:
 ```markdown
 {{</* history */>}}
 
-- [Introduced](https://issue-link) in GitLab 16.3.
-- [Changed](https://issue-link) in GitLab 16.4.
+- [Introduced](https://work-item-link) in GitLab 16.3.
+- [Changed](https://work-item-link) in GitLab 16.4.
 
 {{</* /history */>}}
 ```
@@ -161,9 +168,10 @@ In addition:
 - Ensure that the output generates properly.
 - Ensure the version history begins with `-`.
 - If possible, include a link to the related issue. If there is no related issue, link to a merge request, or epic.
-- Do not link to [confidential issues](_index.md#confidential-or-restricted-access-links).
+- Do not link to [confidential issues](links.md#confidential-or-restricted-access-links).
 - Do not link to the pricing page.
 - Do not include the subscription tier, unless it's changing from one tier to another.
+- Do not duplicate entries on multiple pages. Add the entry to the page that documents the feature that changed.
 
 #### Updated features
 
@@ -173,15 +181,30 @@ Start the sentence with the feature name or a gerund.
 For example:
 
 ```markdown
-- [Introduced](https://issue-link) in GitLab 13.1.
-- Creating an issue from an issue board [introduced](https://issue-link) in GitLab 14.1.
+- [Introduced](https://work-item-link) in GitLab 13.1.
+- Creating an issue from an issue board [introduced](https://work-item-link) in GitLab 14.1.
 ```
 
 Or:
 
 ```markdown
-- [Introduced](https://issue-link) in GitLab 13.1.
-- Notifications for expiring tokens [introduced](https://issue-link) in GitLab 14.3.
+- [Introduced](https://work-item-link) in GitLab 13.1.
+- Notifications for expiring tokens [introduced](https://work-item-link) in GitLab 14.3.
+```
+
+#### Backported features
+
+For features backported to earlier versions, list each version in one history item,
+from oldest to newest.
+Do not use `backported` or `and later`.
+
+Use the same history item on the default branch and on every stable branch that you
+[backport the documentation](../backporting.md) to.
+
+For example:
+
+```markdown
+- [Changed](https://work-item-link) in GitLab 19.5.9, 19.6.2, and 19.7.
 ```
 
 #### Moved subscription tiers
@@ -189,30 +212,52 @@ Or:
 For features that move to another subscription tier, use `moved`:
 
 ```markdown
-- [Moved](https://issue-link) from GitLab Ultimate to GitLab Premium in 11.8.
-- [Moved](https://issue-link) from GitLab Premium to GitLab Free in 12.0.
+- [Moved](https://work-item-link) from GitLab Ultimate to GitLab Premium in GitLab 18.8.
+- [Moved](https://work-item-link) from GitLab Premium to GitLab Free in GitLab 19.0.
 ```
 
+#### Changed billing method
+
+For features that change from seat-based billing to usage-based billing with
+[GitLab Credits](../../../subscriptions/gitlab_credits.md), use `changed to usage-based billing`:
+
+```markdown
+- [Changed](https://work-item-link) to usage-based billing in GitLab 19.0.
+```
+
+Add this entry only to the history for the feature.
+Do not add an entry to the GitLab Credits history, because the functionality of credits does not change when a feature starts to use them.
+
 #### Changed feature status
+
+For a feature introduced as an experiment or beta, add the status to the `Introduced` item:
+
+```markdown
+- [Introduced](https://work-item-link) as an [experiment](../../policy/development_stages_support.md#experiment) in GitLab 15.7.
+```
+
+```markdown
+- [Introduced](https://work-item-link) as a [beta](../../policy/development_stages_support.md#beta) in GitLab 15.7.
+```
 
 For a feature status change from experiment to beta, use `changed`:
 
 ```markdown
-- [Introduced](https://issue-link) as an [experiment](../../policy/development_stages_support.md) in GitLab 15.7.
-- [Changed](https://issue-link) from experiment to beta in GitLab 16.0.
+- [Introduced](https://work-item-link) as an [experiment](../../policy/development_stages_support.md#experiment) in GitLab 15.7.
+- [Changed](https://work-item-link) from experiment to beta in GitLab 16.0.
 ```
 
 For a feature status change from beta to limited availability, use `changed`:
 
 ```markdown
-- [Changed](https://issue-link) from experiment to beta in GitLab 16.0.
-- [Changed](https://issue-link) from beta to limited availability in GitLab 16.3.
+- [Changed](https://work-item-link) from experiment to beta in GitLab 16.0.
+- [Changed](https://work-item-link) from beta to limited availability in GitLab 16.3.
 ```
 
 For a change to generally available, use:
 
 ```markdown
-- [Generally available](https://issue-link) in GitLab 16.10.
+- [Generally available](https://work-item-link) in GitLab 16.10.
 ```
 
 #### Features made available as part of a program
@@ -220,8 +265,8 @@ For a change to generally available, use:
 For features made available to users as part of a program, add a new list item and link to the program.
 
 ```markdown
-- [Introduced](https://issue-link) in GitLab 15.1.
-- Merged results pipelines [added](https://issue-link) to the [Registration Features Program](https://page-link) in GitLab 16.7.
+- [Introduced](https://work-item-link) in GitLab 15.1.
+- Merged results pipelines [added](https://work-item-link) to the [Registration Features Program](https://page-link) in GitLab 16.7.
 ```
 
 #### Features behind feature flags
@@ -240,7 +285,7 @@ When a feature requires both a GitLab instance change and a tool update, nest th
 entries under the related instance history item:
 
 ```markdown
-- Access to user default namespaces for IDEs [introduced](https://issue-link) in GitLab 18.10.
+- Access to user default namespaces for IDEs [introduced](https://work-item-link) in GitLab 18.10.
   - [Introduced](https://release-page-link) in GitLab for VS Code 6.71.7.
   - [Introduced](https://release-page-link) in GitLab Duo CLI 8.76.0.
 ```
@@ -251,6 +296,19 @@ instance requirement:
 
 ```markdown
 - [Introduced](https://release-page-link) in GitLab for VS Code 6.14.0 during the GitLab 18.1 release.
+```
+
+#### Changed or updated models
+
+The models available for GitLab Duo features, including default models, are defined in the
+[AI Gateway](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist). In most
+cases, model changes reach all GitLab versions immediately and are not gated by GitLab releases.
+
+In the history item, use a date instead of a milestone. Link to the AI Gateway merge
+request that made the change.
+
+```markdown
+- Claude Sonnet 5 [added](https://ai-gateway-mr-link) as a supported model for Code Review Flow on August 3, 2026.
 ```
 
 #### Removing versions
@@ -316,7 +374,7 @@ In this case, do any or all of the following:
 
 - Use [metadata](../metadata.md#indicate-lack-of-product-availability-details)
   to indicate that the page has been reviewed and does not need availability details.
-- Use a [`type="note"`](_index.md#note) alert box to describe the availability details.
+- Use a [`type="note"`](shortcodes.md#note) alert box to describe the availability details.
 - Add availability details under other topic titles where this information makes more sense.
 - Do not add availability details under the H1.
 
@@ -375,6 +433,6 @@ inline with the existing text. If possible, include a link to the related issue,
 merge request, or epic. For example:
 
 ```markdown
-The voting strategy [in GitLab 13.4 and later](https://issue-link) requires the primary and secondary
+The voting strategy [in GitLab 13.4 and later](https://work-item-link) requires the primary and secondary
 voters to agree.
 ```

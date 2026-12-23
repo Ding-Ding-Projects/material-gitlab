@@ -7,8 +7,12 @@ RSpec.describe Gitlab::ImportExport::Project::MaxIidsSaver, feature_category: :i
     create(:project).tap do |p|
       create(:issue, project: p, iid: 3)
       create(:issue, project: p, iid: 7)
-      create(:merge_request, source_project: p, target_project: p, iid: 2, source_branch: 'feature-a')
-      create(:merge_request, source_project: p, target_project: p, iid: 5, source_branch: 'feature-b')
+      create(
+        :merge_request, :skip_diff_creation, source_project: p, target_project: p, iid: 2, source_branch: 'feature-a'
+      )
+      create(
+        :merge_request, :skip_diff_creation, source_project: p, target_project: p, iid: 5, source_branch: 'feature-b'
+      )
       create(:milestone, project: p, iid: 4)
       create(:ci_pipeline, project: p, iid: 11)
       create(:design, project: p, iid: 6)
@@ -73,6 +77,40 @@ RSpec.describe Gitlab::ImportExport::Project::MaxIidsSaver, feature_category: :i
 
       expect(content).not_to have_key('issues')
       expect(content).not_to have_key('merge_requests')
+    end
+
+    describe 'ci_pipelines max IID' do
+      shared_examples 'writes the highest pipeline IID' do |expected_iid|
+        it 'includes pipelines of every source' do
+          expect(described_class.new(project: pipelines_project, shared: shared).save).to be true
+
+          content = Gitlab::Json.safe_parse(File.read(File.join(export_path, 'max_iids.json')))
+
+          expect(content).to include('ci_pipelines' => expected_iid)
+        end
+      end
+
+      context 'when a dangling pipeline holds the highest IID' do
+        let_it_be(:pipelines_project) { create(:project) }
+
+        before_all do
+          create(:ci_pipeline, project: pipelines_project, iid: 4)
+          create(:ci_pipeline, project: pipelines_project, iid: 12, source: :webide)
+        end
+
+        it_behaves_like 'writes the highest pipeline IID', 12
+      end
+
+      context 'when builds are disabled' do
+        let_it_be(:pipelines_project) { create(:project, :builds_disabled) }
+
+        before_all do
+          create(:ci_pipeline, project: pipelines_project, iid: 2, source: :external)
+          create(:ci_pipeline, project: pipelines_project, iid: 8)
+        end
+
+        it_behaves_like 'writes the highest pipeline IID', 8
+      end
     end
 
     context 'when an error occurs' do

@@ -18,7 +18,7 @@ module IncidentManagement
 
       # Merge the new expected attributes over the existing
       # participant's attributes to apply any changes.
-      def participants_for(oncall_rotation)
+      def participants_for(_oncall_rotation)
         existing_participants_by_user.merge(expected_participants_by_user) do |_, existing_participant, expected_participant|
           existing_participant.assign_attributes(expected_participant.attributes.except('id'))
           existing_participant
@@ -73,7 +73,7 @@ module IncidentManagement
 
       def users_without_permissions?
         DeclarativePolicy.subject_scope do
-          participant_users.any? { |user| !user.can?(:read_project, project) }
+          participant_users.any? { |user| !Ability.allowed?(user, :read_project, project) }
         end
       end
 
@@ -103,7 +103,7 @@ module IncidentManagement
       end
 
       def error_too_many_participants
-        error('A maximum of %{count} participants can be added' % { count: MAXIMUM_PARTICIPANTS })
+        error(format('A maximum of %{count} participants can be added', count: MAXIMUM_PARTICIPANTS))
       end
 
       def error_duplicate_participants

@@ -92,7 +92,8 @@ RSpec.describe Support::AbilityCheck, feature_category: :system_access do # rubo
 
   describe 'checking ability' do
     context 'with valid direct ability' do
-      let(:subject) { parent }
+      subject { parent }
+
       let(:ability) { :drink_coffee }
 
       include_examples 'ability found'
@@ -113,7 +114,8 @@ RSpec.describe Support::AbilityCheck, feature_category: :system_access do # rubo
     end
 
     context 'with unreachable ability' do
-      let(:subject) { child }
+      subject { child }
+
       let(:ability) { :drink_coffee }
 
       include_examples 'ability not found', warning: 'Testing::ChildPolicy'
@@ -132,14 +134,16 @@ RSpec.describe Support::AbilityCheck, feature_category: :system_access do # rubo
     end
 
     context 'with unknown ability' do
-      let(:subject) { parent }
+      subject { parent }
+
       let(:ability) { :unknown }
 
       include_examples 'ability not found', warning: 'Testing::ParentPolicy'
     end
 
     context 'with delegated ability' do
-      let(:subject) { parent }
+      subject { parent }
+
       let(:ability) { :eat_ice }
 
       include_examples 'ability found'

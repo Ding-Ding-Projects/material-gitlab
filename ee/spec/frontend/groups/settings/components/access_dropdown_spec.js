@@ -90,18 +90,24 @@ describe('Access Level Dropdown', () => {
       });
     });
 
-    it('should make api calls when search query is updated', async () => {
-      createComponent({ showUsers: true, inherited: true });
+    describe('when search query is updated', () => {
       const search = 'root';
 
-      findSearchBox().vm.$emit('input', search);
-      await nextTick();
-      expect(getSubGroups).toHaveBeenCalledWith({
-        includeParentDescendants: true,
-        includeParentSharedGroups: true,
-        search,
+      beforeEach(async () => {
+        createComponent({ showUsers: true, inherited: true });
+
+        findSearchBox().vm.$emit('input', search);
+        await nextTick();
       });
-      expect(getUsers).toHaveBeenCalledWith(search, true);
+
+      it('should make api calls', () => {
+        expect(getSubGroups).toHaveBeenCalledWith({
+          includeParentDescendants: true,
+          includeParentSharedGroups: true,
+          search,
+        });
+        expect(getUsers).toHaveBeenCalledWith(search, true);
+      });
     });
   });
 
@@ -129,15 +135,26 @@ describe('Access Level Dropdown', () => {
   });
 
   describe('toggleLabel', () => {
-    it('when no items selected and custom label provided, displays it', () => {
+    describe('when no items selected and custom label provided', () => {
       const customLabel = 'Set the access level';
-      createComponent({ label: customLabel });
-      expect(findDropdownToggleLabel()).toBe(customLabel);
+
+      beforeEach(() => {
+        createComponent({ label: customLabel });
+      });
+
+      it('displays it', () => {
+        expect(findDropdownToggleLabel()).toBe(customLabel);
+      });
     });
 
-    it('when no items selected, displays a default fallback label', () => {
-      createComponent();
-      expect(findDropdownToggleLabel()).toBe('Select groups');
+    describe('when no items selected', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('displays a default fallback label', () => {
+        expect(findDropdownToggleLabel()).toBe('Select groups');
+      });
     });
 
     it('displays selected items for each group level', async () => {
@@ -145,7 +162,7 @@ describe('Access Level Dropdown', () => {
       await waitForPromises();
 
       findAllDropdownItems().wrappers.forEach((item) => {
-        item.trigger('click');
+        item.vm.$emit('click');
       });
       await nextTick();
       expect(findDropdownToggleLabel()).toBe('2 roles, 3 groups, 3 users');
@@ -155,7 +172,7 @@ describe('Access Level Dropdown', () => {
       createComponent({ accessLevelsData, showUsers: true });
       await waitForPromises();
 
-      await findDropdownItemWithText(findAllDropdownItems(), 'role1').trigger('click');
+      await findDropdownItemWithText(findAllDropdownItems(), 'role1').vm.$emit('click');
       expect(findDropdownToggleLabel()).toBe('role1');
     });
 
@@ -163,7 +180,7 @@ describe('Access Level Dropdown', () => {
       createComponent();
       await waitForPromises();
 
-      await findDropdownItemWithText(findAllDropdownItems(), 'group4').trigger('click');
+      await findDropdownItemWithText(findAllDropdownItems(), 'group4').vm.$emit('click');
       expect(findDropdownToggleLabel()).toBe('1 group');
     });
 
@@ -171,8 +188,8 @@ describe('Access Level Dropdown', () => {
       createComponent({ showUsers: true });
       await waitForPromises();
 
-      await findDropdownItemWithText(findAllDropdownItems(), 'user1').trigger('click');
-      await findDropdownItemWithText(findAllDropdownItems(), 'user2').trigger('click');
+      await findDropdownItemWithText(findAllDropdownItems(), 'user1').vm.$emit('click');
+      await findDropdownItemWithText(findAllDropdownItems(), 'user2').vm.$emit('click');
       expect(findDropdownToggleLabel()).toBe('2 users');
     });
 
@@ -180,8 +197,8 @@ describe('Access Level Dropdown', () => {
       createComponent({ showUsers: true });
       await waitForPromises();
 
-      await findDropdownItemWithText(findAllDropdownItems(), 'group4').trigger('click');
-      await findDropdownItemWithText(findAllDropdownItems(), 'user2').trigger('click');
+      await findDropdownItemWithText(findAllDropdownItems(), 'group4').vm.$emit('click');
+      await findDropdownItemWithText(findAllDropdownItems(), 'user2').vm.$emit('click');
       expect(findDropdownToggleLabel()).toBe('1 group, 1 user');
     });
   });
@@ -192,10 +209,10 @@ describe('Access Level Dropdown', () => {
       await waitForPromises();
 
       const item = findAllDropdownItems().at(1);
-      item.trigger('click');
+      item.vm.$emit('click');
       await nextTick();
       expect(item.props('isChecked')).toBe(true);
-      item.trigger('click');
+      item.vm.$emit('click');
       await nextTick();
       expect(item.props('isChecked')).toBe(false);
     });
@@ -205,15 +222,45 @@ describe('Access Level Dropdown', () => {
       await waitForPromises();
       const dropdownItems = findAllDropdownItems();
 
-      findDropdownItemWithText(dropdownItems, 'role1').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'group4').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'user3').trigger('click');
+      findDropdownItemWithText(dropdownItems, 'role1').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'group4').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'user3').vm.$emit('click');
 
       expect(last(wrapper.emitted('select'))[0]).toStrictEqual([
         { access_level: 7 },
         { group_id: 4 },
         { user_id: 3 },
       ]);
+    });
+  });
+
+  describe('on dropdown hide', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
+    });
+
+    it('keeps the dropdown open after an item click', () => {
+      const hideEvent = { preventDefault: jest.fn() };
+
+      findAllDropdownItems().at(1).vm.$emit('click');
+      findDropdown().vm.$emit('hide', hideEvent);
+
+      expect(hideEvent.preventDefault).toHaveBeenCalled();
+    });
+
+    describe('when the hide does not follow an item click', () => {
+      const hideEvent = { preventDefault: jest.fn() };
+
+      beforeEach(() => {
+        findAllDropdownItems().at(1).vm.$emit('click');
+        findDropdown().vm.$emit('hide', { preventDefault: jest.fn() });
+        findDropdown().vm.$emit('hide', hideEvent);
+      });
+
+      it('closes', () => {
+        expect(hideEvent.preventDefault).not.toHaveBeenCalled();
+      });
     });
   });
 });

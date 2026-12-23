@@ -6,7 +6,7 @@ RSpec.describe 'Setting assignees of a merge request', feature_category: :code_r
   include GraphqlHelpers
 
   let(:current_user) { create(:user) }
-  let(:merge_request) { create(:merge_request, reviewers: [user]) }
+  let(:merge_request) { create(:merge_request, :skip_diff_creation, reviewers: [user]) }
   let(:project) { merge_request.project }
   let(:user) { create(:user) }
   let(:input) { { user_id: global_id_of(user) } }
@@ -41,7 +41,7 @@ RSpec.describe 'Setting assignees of a merge request', feature_category: :code_r
 
   it_behaves_like 'authorizing granular token permissions for GraphQL', :update_merge_request do
     let(:reviewer) { create(:user) }
-    let(:merge_request) { create(:merge_request, reviewers: [reviewer]) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation, reviewers: [reviewer]) }
     let(:user) { create(:user, developer_of: project) }
     let(:boundary_object) { project }
 

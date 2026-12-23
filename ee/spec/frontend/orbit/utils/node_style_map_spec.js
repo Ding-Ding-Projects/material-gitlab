@@ -29,12 +29,18 @@ describe('node_style_map', () => {
       });
     });
 
-    it('falls back to ENTITY_TYPE_COLORS when style color is missing', () => {
-      const nodes = [{ name: 'User', domain: 'core' }];
-      const map = buildNodeStyleMap(nodes);
+    describe('when style color is missing', () => {
+      let map;
 
-      expect(map.user.color).toBe(ENTITY_TYPE_COLORS.user);
-      expect(map.user.size).toBe(30);
+      beforeEach(() => {
+        const nodes = [{ name: 'User', domain: 'core' }];
+        map = buildNodeStyleMap(nodes);
+      });
+
+      it('falls back to ENTITY_TYPE_COLORS', () => {
+        expect(map.user.color).toBe(ENTITY_TYPE_COLORS.user);
+        expect(map.user.size).toBe(30);
+      });
     });
 
     it('falls back to default color for unknown entity type without style', () => {

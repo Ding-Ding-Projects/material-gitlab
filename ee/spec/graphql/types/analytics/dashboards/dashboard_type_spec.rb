@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['CustomizableDashboard'], feature_category: :product_analytics do
+RSpec.describe GitlabSchema.types['CustomizableDashboard'], feature_category: :custom_dashboards_foundation do
   let(:expected_fields) do
     %i[title slug description status grid_height panels user_defined configuration_project category errors filters]
   end

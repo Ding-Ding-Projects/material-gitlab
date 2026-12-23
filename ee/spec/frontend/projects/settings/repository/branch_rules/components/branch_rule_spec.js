@@ -61,7 +61,7 @@ describe('Branch rule', () => {
       expect(findDisabledByPolicyPopover().exists()).toBe(false);
     });
 
-    it.each`
+    describe.each`
       protectionProp                             | isProtectedByPolicy | findMethod
       ${'protectedFromPushBySecurityPolicy'}     | ${true}             | ${findPolicyBadge}
       ${'warnProtectedFromPushBySecurityPolicy'} | ${false}            | ${findPolicyBadge}
@@ -71,9 +71,8 @@ describe('Branch rule', () => {
       ${'warnProtectedFromPushBySecurityPolicy'} | ${false}            | ${findDisabledByPolicyPopover}
       ${'modificationBlockedByPolicy'}           | ${true}             | ${findDisabledByPolicyPopover}
       ${'warnModificationBlockedByPolicy'}       | ${false}            | ${findDisabledByPolicyPopover}
-    `(
-      'renders policy indicator when $protectionProp is true',
-      async ({ protectionProp, isProtectedByPolicy, findMethod }) => {
+    `('when $protectionProp is true', ({ protectionProp, isProtectedByPolicy, findMethod }) => {
+      beforeEach(async () => {
         const branchRuleProps = {
           ...branchRulePropsMock,
           branchProtection: {
@@ -83,51 +82,60 @@ describe('Branch rule', () => {
         };
 
         await createComponent({ props: branchRuleProps });
+      });
 
+      it('renders policy indicator', () => {
         expect(findMethod().exists()).toBe(true);
         expect(findMethod().props('isProtectedByPolicy')).toBe(isProtectedByPolicy);
-      },
-    );
-
-    it('shows enforced badge when both push and modification policies are active', async () => {
-      const branchRuleProps = {
-        ...branchRulePropsMock,
-        branchProtection: {
-          ...branchRulePropsMock.branchProtection,
-          protectedFromPushBySecurityPolicy: true,
-          modificationBlockedByPolicy: true,
-        },
-      };
-
-      await createComponent({ props: branchRuleProps });
-
-      expect(findPolicyBadge().exists()).toBe(true);
-      expect(findPolicyBadge().props('isProtectedByPolicy')).toBe(true);
+      });
     });
 
-    it('shows enforced badge when warn modification policy and enforced push policy are both active', async () => {
-      const branchRuleProps = {
-        ...branchRulePropsMock,
-        branchProtection: {
-          ...branchRulePropsMock.branchProtection,
-          protectedFromPushBySecurityPolicy: true,
-          warnModificationBlockedByPolicy: true,
-        },
-      };
+    describe('when both push and modification policies are active', () => {
+      beforeEach(async () => {
+        const branchRuleProps = {
+          ...branchRulePropsMock,
+          branchProtection: {
+            ...branchRulePropsMock.branchProtection,
+            protectedFromPushBySecurityPolicy: true,
+            modificationBlockedByPolicy: true,
+          },
+        };
 
-      await createComponent({ props: branchRuleProps });
+        await createComponent({ props: branchRuleProps });
+      });
 
-      expect(findPolicyBadge().exists()).toBe(true);
-      expect(findPolicyBadge().props('isProtectedByPolicy')).toBe(true);
+      it('shows enforced badge', () => {
+        expect(findPolicyBadge().exists()).toBe(true);
+        expect(findPolicyBadge().props('isProtectedByPolicy')).toBe(true);
+      });
     });
 
-    it.each`
+    describe('when warn modification policy and enforced push policy are both active', () => {
+      beforeEach(async () => {
+        const branchRuleProps = {
+          ...branchRulePropsMock,
+          branchProtection: {
+            ...branchRulePropsMock.branchProtection,
+            protectedFromPushBySecurityPolicy: true,
+            warnModificationBlockedByPolicy: true,
+          },
+        };
+
+        await createComponent({ props: branchRuleProps });
+      });
+
+      it('shows enforced badge', () => {
+        expect(findPolicyBadge().exists()).toBe(true);
+        expect(findPolicyBadge().props('isProtectedByPolicy')).toBe(true);
+      });
+    });
+
+    describe.each`
       protectionProp
       ${'protectedFromPushBySecurityPolicy'}
       ${'modificationBlockedByPolicy'}
-    `(
-      'applies disabled text styling for push access levels when $protectionProp is true',
-      async ({ protectionProp }) => {
+    `('when $protectionProp is true', ({ protectionProp }) => {
+      beforeEach(async () => {
         const branchRuleProps = {
           ...branchRulePropsMock,
           branchProtection: {
@@ -137,12 +145,14 @@ describe('Branch rule', () => {
         };
 
         await createComponent({ props: branchRuleProps });
+      });
 
+      it('applies disabled text styling for push access levels', () => {
         const pushAccessItem = findProtectionDetailsListItems().at(1);
 
         expect(pushAccessItem.find('.gl-text-disabled').exists()).toBe(true);
-      },
-    );
+      });
+    });
 
     describe('when modificationBlockedByPolicy is true with merge access levels', () => {
       const mergeAccessLevelEdges = [
@@ -203,42 +213,50 @@ describe('Branch rule', () => {
       expect(findAllDisabledByPolicyPopovers()).toHaveLength(1);
     });
 
-    it('does not apply disabled text styling for merge access levels when only protectedFromPushBySecurityPolicy is true', async () => {
-      const branchRuleProps = {
-        ...branchRulePropsMock,
-        branchProtection: {
-          ...branchRulePropsMock.branchProtection,
-          protectedFromPushBySecurityPolicy: true,
-          mergeAccessLevels: { edges: accessLevelsMockResponse },
-        },
-      };
+    describe('when only protectedFromPushBySecurityPolicy is true', () => {
+      beforeEach(async () => {
+        const branchRuleProps = {
+          ...branchRulePropsMock,
+          branchProtection: {
+            ...branchRulePropsMock.branchProtection,
+            protectedFromPushBySecurityPolicy: true,
+            mergeAccessLevels: { edges: accessLevelsMockResponse },
+          },
+        };
 
-      await createComponent({ props: branchRuleProps });
+        await createComponent({ props: branchRuleProps });
+      });
 
-      const mergeAccessItem = findProtectionDetailsListItems().wrappers.find((w) =>
-        w.text().includes('Allowed to merge'),
-      );
+      it('does not apply disabled text styling for merge access levels', () => {
+        const mergeAccessItem = findProtectionDetailsListItems().wrappers.find((w) =>
+          w.text().includes('Allowed to merge'),
+        );
 
-      expect(mergeAccessItem.find('.gl-text-disabled').exists()).toBe(false);
+        expect(mergeAccessItem.find('.gl-text-disabled').exists()).toBe(false);
+      });
     });
   });
 
   describe('access levels rendering', () => {
-    it('does not render access levels text when both are empty', async () => {
-      await createComponent({
-        props: {
-          branchProtection: {
-            mergeAccessLevels: { edges: [] },
-            pushAccessLevels: { edges: [] },
+    describe('when both merge and push access levels are empty', () => {
+      beforeEach(async () => {
+        await createComponent({
+          props: {
+            branchProtection: {
+              mergeAccessLevels: { edges: [] },
+              pushAccessLevels: { edges: [] },
+            },
           },
-        },
+        });
       });
 
-      const detailsItems = findProtectionDetailsListItems();
-      const detailsText = detailsItems.wrappers.map((item) => item.text()).join(' ');
+      it('does not render access levels text', () => {
+        const detailsItems = findProtectionDetailsListItems();
+        const detailsText = detailsItems.wrappers.map((item) => item.text()).join(' ');
 
-      expect(detailsText).not.toContain('Allowed to merge:');
-      expect(detailsText).not.toContain('Allowed to push and merge:');
+        expect(detailsText).not.toContain('Allowed to merge:');
+        expect(detailsText).not.toContain('Allowed to push and merge:');
+      });
     });
 
     it('renders merge access levels text with roles, groups, users, and deploy keys', async () => {

@@ -12,13 +12,15 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   let_it_be(:project)  { create(:project, :repository, group: group) }
   let_it_be(:author)   { create(:user) }
 
-  let(:noteable) { create(:issue, project: project) }
+  let(:noteable) { build_stubbed(:issue, project: project) }
   let(:issue)    { noteable }
 
+  let(:persisted_noteable) { create(:issue, project: project) }
+
   describe '.add_commits' do
-    let(:new_commits) { double }
-    let(:old_commits) { double }
-    let(:oldrev)      { double }
+    let(:new_commits) { [instance_double(Commit)] }
+    let(:old_commits) { [] }
+    let(:oldrev)      { 'sha' }
 
     it 'calls CommitService' do
       expect_next_instance_of(::SystemNotes::CommitService) do |service|
@@ -30,7 +32,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.tag_commit' do
-    let(:tag_name) { double }
+    let(:tag_name) { 'v1.0.0' }
 
     it 'calls CommitService' do
       expect_next_instance_of(::SystemNotes::CommitService) do |service|
@@ -42,7 +44,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.change_assignee' do
-    let(:assignee) { double }
+    let(:assignee) { build_stubbed(:user) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -54,7 +56,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.change_issuable_assignees' do
-    let(:assignees) { [double, double] }
+    let(:assignees) { build_stubbed_list(:user, 2) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -66,7 +68,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.change_issuable_reviewers' do
-    let(:reviewers) { [double, double] }
+    let(:reviewers) { build_stubbed_list(:user, 2) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -78,7 +80,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.request_review' do
-    let(:reviewer) { double }
+    let(:reviewer) { build_stubbed(:user) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -113,12 +115,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.relate_issuable' do
-    let(:noteable_ref) { double }
-    let(:noteable) { double }
-
-    before do
-      allow(noteable).to receive(:project).and_return(double)
-    end
+    let(:noteable_ref) { build_stubbed(:issue, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -130,12 +127,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.unrelate_issuable' do
-    let(:noteable_ref) { double }
-    let(:noteable) { double }
-
-    before do
-      allow(noteable).to receive(:project).and_return(double)
-    end
+    let(:noteable_ref) { build_stubbed(:issue, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -147,7 +139,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.change_start_date_or_due_date' do
-    let(:changed_dates) { double }
+    let(:changed_dates) { { 'due_date' => [nil, Date.new(2026, 1, 1)] } }
 
     it 'calls TimeTrackingService' do
       expect_next_instance_of(::SystemNotes::TimeTrackingService) do |service|
@@ -159,8 +151,8 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.change_status' do
-    let(:status) { double }
-    let(:source) { double }
+    let(:status) { 'closed' }
+    let(:source) { instance_double(Commit) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -173,7 +165,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
 
   describe '.merge_when_checks_pass' do
     it 'calls MergeRequestsService' do
-      sha = double
+      sha = 'sha'
 
       expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
         expect(service).to receive(:merge_when_checks_pass).with(sha)
@@ -193,20 +185,52 @@ RSpec.describe SystemNoteService, feature_category: :shared do
     end
   end
 
-  describe '.abort_auto_merge' do
+  describe '.change_merge_schedule' do
     it 'calls MergeRequestsService' do
-      reason = double
+      merge_schedule = instance_double(MergeRequests::MergeSchedule)
 
       expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
-        expect(service).to receive(:abort_auto_merge).with(reason)
+        expect(service).to receive(:change_merge_schedule).with(merge_schedule)
+      end
+
+      described_class.change_merge_schedule(noteable, project, author, merge_schedule)
+    end
+  end
+
+  describe '.remove_stale_merge_schedule' do
+    it 'calls MergeRequestsService' do
+      expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
+        expect(service).to receive(:remove_stale_merge_schedule)
+      end
+
+      described_class.remove_stale_merge_schedule(noteable, project, author)
+    end
+  end
+
+  describe '.abort_auto_merge' do
+    it 'calls MergeRequestsService' do
+      reason = 'target branch was updated'
+
+      expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
+        expect(service).to receive(:abort_auto_merge).with(reason, action: nil)
       end
 
       described_class.abort_auto_merge(noteable, project, author, reason)
     end
+
+    it 'passes the note action to MergeRequestsService' do
+      reason = 'target branch was updated'
+
+      expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
+        expect(service).to receive(:abort_auto_merge).with(reason, action: 'auto_merge_aborted_target_branch_updated')
+      end
+
+      described_class.abort_auto_merge(noteable, project, author, reason, action: 'auto_merge_aborted_target_branch_updated')
+    end
   end
 
   describe '.change_title' do
-    let(:title) { double }
+    let(:title) { 'Previous title' }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -239,10 +263,10 @@ RSpec.describe SystemNoteService, feature_category: :shared do
 
   describe '.change_branch' do
     it 'calls MergeRequestsService' do
-      old_branch = double('old_branch')
-      new_branch = double('new_branch')
-      branch_type = double('branch_type')
-      event_type = double('event_type')
+      old_branch = 'old-branch'
+      new_branch = 'new-branch'
+      branch_type = :target
+      event_type = :update
 
       expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
         expect(service).to receive(:change_branch).with(branch_type, event_type, old_branch, new_branch)
@@ -254,9 +278,9 @@ RSpec.describe SystemNoteService, feature_category: :shared do
 
   describe '.change_branch_presence' do
     it 'calls MergeRequestsService' do
-      presence = double
-      branch = double
-      branch_type = double
+      presence = :add
+      branch = 'feature'
+      branch_type = :target
 
       expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
         expect(service).to receive(:change_branch_presence).with(branch_type, branch, presence)
@@ -268,8 +292,8 @@ RSpec.describe SystemNoteService, feature_category: :shared do
 
   describe '.new_issue_branch' do
     it 'calls MergeRequestsService' do
-      branch = double
-      branch_project = double
+      branch = 'feature'
+      branch_project = build_stubbed(:project)
 
       expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
         expect(service).to receive(:new_issue_branch).with(branch, branch_project: branch_project)
@@ -281,7 +305,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
 
   describe '.new_merge_request' do
     it 'calls MergeRequestsService' do
-      merge_request = double
+      merge_request = build_stubbed(:merge_request, source_project: project, target_project: project)
 
       expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
         expect(service).to receive(:new_merge_request).with(merge_request)
@@ -312,65 +336,75 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.cross_reference' do
-    let(:mentioned_in) { double }
+    let(:mentioned_in) { build_stubbed(:issue, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
-        expect(service).to receive(:cross_reference).with(mentioned_in)
+        expect(service).to receive(:cross_reference).with(mentioned_in, note_author: nil)
       end
 
-      described_class.cross_reference(double, mentioned_in, author)
+      described_class.cross_reference(noteable, mentioned_in, author)
+    end
+
+    it 'passes note_author to IssuableService' do
+      note_author = build_stubbed(:user)
+
+      expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
+        expect(service).to receive(:cross_reference).with(mentioned_in, note_author: note_author)
+      end
+
+      described_class.cross_reference(noteable, mentioned_in, author, note_author: note_author)
     end
   end
 
   describe '.cross_reference_disallowed?' do
-    let(:mentioned_in) { double }
+    let(:mentioned_in) { build_stubbed(:issue, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
         expect(service).to receive(:cross_reference_disallowed?).with(mentioned_in)
       end
 
-      described_class.cross_reference_disallowed?(double, mentioned_in)
+      described_class.cross_reference_disallowed?(noteable, mentioned_in)
     end
   end
 
   describe '.cross_reference_exists?' do
-    let(:mentioned_in) { double }
+    let(:mentioned_in) { build_stubbed(:issue, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
         expect(service).to receive(:cross_reference_exists?).with(mentioned_in)
       end
 
-      described_class.cross_reference_exists?(double, mentioned_in)
+      described_class.cross_reference_exists?(noteable, mentioned_in)
     end
   end
 
   describe '.noteable_moved' do
-    let(:noteable_ref) { double }
-    let(:direction) { double }
+    let(:noteable_ref) { build_stubbed(:issue, project: project) }
+    let(:direction) { :to }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
         expect(service).to receive(:noteable_moved).with(noteable_ref, direction)
       end
 
-      described_class.noteable_moved(double, double, noteable_ref, author, direction: direction)
+      described_class.noteable_moved(noteable, project, noteable_ref, author, direction: direction)
     end
   end
 
   describe '.noteable_cloned' do
-    let(:noteable_ref) { double }
-    let(:direction) { double }
-    let(:created_at) { double }
+    let(:noteable_ref) { build_stubbed(:issue, project: project) }
+    let(:direction) { :to }
+    let(:created_at) { Time.current }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
         expect(service).to receive(:noteable_cloned).with(noteable_ref, direction, created_at: created_at)
       end
 
-      described_class.noteable_cloned(double, double, noteable_ref, author, direction: direction, created_at: created_at)
+      described_class.noteable_cloned(noteable, project, noteable_ref, author, direction: direction, created_at: created_at)
     end
   end
 
@@ -421,8 +455,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.created_timelog' do
-    let(:issue) { create(:issue, project: project) }
-    let(:timelog) { create(:timelog, user: author, issue: issue, time_spent: 1800) }
+    let(:timelog) { build_stubbed(:timelog, user: author, issue: issue, time_spent: 1800) }
 
     it 'calls TimeTrackingService' do
       expect_next_instance_of(::SystemNotes::TimeTrackingService) do |service|
@@ -434,8 +467,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.remove_timelog' do
-    let(:issue) { create(:issue, project: project) }
-    let(:timelog) { create(:timelog, user: author, issue: issue, time_spent: 1800) }
+    let(:timelog) { build_stubbed(:timelog, user: author, issue: issue, time_spent: 1800) }
 
     it 'calls TimeTrackingService' do
       expect_next_instance_of(::SystemNotes::TimeTrackingService) do |service|
@@ -458,7 +490,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
 
   describe '.add_merge_request_draft_from_commit' do
     it 'calls MergeRequestsService' do
-      commit = double
+      commit = instance_double(Commit)
 
       expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
         expect(service).to receive(:add_merge_request_draft_from_commit).with(commit)
@@ -469,7 +501,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.change_task_status' do
-    let(:new_task) { double }
+    let(:new_task) { instance_double(Taskable::Item) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -492,8 +524,8 @@ RSpec.describe SystemNoteService, feature_category: :shared do
 
   describe '.diff_discussion_outdated' do
     it 'calls MergeRequestsService' do
-      discussion = double
-      change_position = double
+      discussion = instance_double(Discussion)
+      change_position = instance_double(Gitlab::Diff::Position)
 
       expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
         expect(service).to receive(:diff_discussion_outdated).with(discussion, change_position)
@@ -504,7 +536,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.mark_duplicate_issue' do
-    let(:canonical_issue) { double }
+    let(:canonical_issue) { build_stubbed(:issue, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -516,7 +548,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.mark_canonical_issue_of_duplicate' do
-    let(:duplicate_issue) { double }
+    let(:duplicate_issue) { build_stubbed(:issue, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -540,18 +572,12 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.discussion_lock' do
-    let(:issuable) { double }
-
-    before do
-      allow(issuable).to receive(:project).and_return(double)
-    end
-
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
         expect(service).to receive(:discussion_lock)
       end
 
-      described_class.discussion_lock(issuable, author)
+      described_class.discussion_lock(noteable, author)
     end
   end
 
@@ -566,7 +592,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.design_version_added' do
-    let(:version) { create(:design_version) }
+    let(:version) { build_stubbed(:design_version) }
 
     it 'calls DesignManagementService' do
       expect_next_instance_of(SystemNotes::DesignManagementService) do |service|
@@ -578,7 +604,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.design_discussion_added' do
-    let(:discussion_note) { create(:diff_note_on_design) }
+    let(:discussion_note) { build_stubbed(:diff_note_on_design) }
 
     it 'calls DesignManagementService' do
       expect_next_instance_of(SystemNotes::DesignManagementService) do |service|
@@ -599,7 +625,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
     end
 
     it 'creates system note' do
-      expect { described_class.approve_mr(noteable, author) }.to change { Note.count }.by(1)
+      expect { described_class.approve_mr(persisted_noteable, author) }.to change { Note.count }.by(1)
     end
   end
 
@@ -613,7 +639,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
     end
 
     it 'creates system note' do
-      expect { described_class.approve_mr(noteable, author) }.to change { Note.count }.by(1)
+      expect { described_class.unapprove_mr(persisted_noteable, author) }.to change { Note.count }.by(1)
     end
   end
 
@@ -681,7 +707,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.change_incident_status' do
-    let(:incident) { instance_double('Issue', project: project) }
+    let(:incident) { instance_double(Issue, project: project) }
 
     context 'with status change reason' do
       let(:reason) { 'reason for status change' }
@@ -732,7 +758,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.add_timeline_event' do
-    let(:timeline_event) { instance_double('IncidentManagement::TimelineEvent', incident: noteable, project: project) }
+    let(:timeline_event) { instance_double(IncidentManagement::TimelineEvent, incident: noteable, project: project) }
 
     it 'calls IncidentsService' do
       expect_next_instance_of(::SystemNotes::IncidentsService) do |service|
@@ -744,7 +770,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.edit_timeline_event' do
-    let(:timeline_event) { instance_double('IncidentManagement::TimelineEvent', incident: noteable, project: project) }
+    let(:timeline_event) { instance_double(IncidentManagement::TimelineEvent, incident: noteable, project: project) }
 
     it 'calls IncidentsService' do
       expect_next_instance_of(::SystemNotes::IncidentsService) do |service|
@@ -766,12 +792,8 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.relate_work_item' do
-    let(:work_item) { double('work_item', issue_type: :task) }
-    let(:noteable) { double }
-
-    before do
-      allow(noteable).to receive(:project).and_return(double)
-    end
+    let(:work_item) { build_stubbed(:work_item, :task, project: project) }
+    let(:noteable) { build_stubbed(:work_item, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -783,12 +805,8 @@ RSpec.describe SystemNoteService, feature_category: :shared do
   end
 
   describe '.unrelate_wotk_item' do
-    let(:work_item) { double('work_item', issue_type: :task) }
-    let(:noteable) { double }
-
-    before do
-      allow(noteable).to receive(:project).and_return(double)
-    end
+    let(:work_item) { build_stubbed(:work_item, :task, project: project) }
+    let(:noteable) { build_stubbed(:work_item, project: project) }
 
     it 'calls IssuableService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -809,7 +827,7 @@ RSpec.describe SystemNoteService, feature_category: :shared do
     end
 
     it 'creates system note' do
-      expect { described_class.approve_mr(noteable, author) }.to change { Note.count }.by(1)
+      expect { described_class.requested_changes(persisted_noteable, author) }.to change { Note.count }.by(1)
     end
   end
 
@@ -823,14 +841,14 @@ RSpec.describe SystemNoteService, feature_category: :shared do
     end
 
     it 'creates system note' do
-      expect { described_class.reviewed(noteable, author) }.to change { Note.count }.by(1)
+      expect { described_class.reviewed(persisted_noteable, author) }.to change { Note.count }.by(1)
     end
   end
 
   describe '.move_child_to_new_parent' do
-    let(:child) { double }
-    let(:new_parent) { double }
-    let(:prev_parent) { double('prev_parent', project: project) }
+    let(:child) { build_stubbed(:work_item, :task, project: project) }
+    let(:new_parent) { build_stubbed(:work_item, project: project) }
+    let(:prev_parent) { build_stubbed(:work_item, project: project) }
 
     it 'calls IssuablesService' do
       expect_next_instance_of(SystemNotes::IssuablesService) do |service|

@@ -8,7 +8,7 @@ module EE
         def records_for_nodes(nodes)
           @epics_for_nodes ||= grouped_objects_for_nodes(
             nodes,
-            ::Epic.includes(node_includes),
+            reference_resolver.records(::Epic).includes(node_includes),
             self.class.data_attribute
           )
         end

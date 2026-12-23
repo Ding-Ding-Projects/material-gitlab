@@ -14,6 +14,7 @@ Vue.use(VueApollo);
 jest.mock('~/alert');
 
 const DEFAULT_PROPS = {
+  isSignedIn: true,
   fullPath: 'gitlab-org/gitlab',
   workItemTypeId: 'gid://gitlab/WorkItems::Type/8',
 };
@@ -59,6 +60,23 @@ describe('WorkItemDisplaySettingsUserPreferences', () => {
     jest.clearAllMocks();
   });
 
+  describe('when it cannot save preferences', () => {
+    beforeEach(async () => {
+      createComponent({
+        props: { commonPreferences: { shouldOpenItemsInSidePanel: true }, isSignedIn: false },
+      });
+      findSidePanelToggleItem().vm.$emit('action');
+      await waitForPromises();
+    });
+
+    it('emits the toggled value instead of saving it', () => {
+      expect(wrapper.emitted('update-common-settings')).toEqual([
+        [{ shouldOpenItemsInSidePanel: false }],
+      ]);
+      expect(updateDisplaySettingsHandler).not.toHaveBeenCalled();
+    });
+  });
+
   it('renders the side panel toggle with the value from commonPreferences', () => {
     createComponent({
       props: { commonPreferences: { shouldOpenItemsInSidePanel: false } },
@@ -68,24 +86,31 @@ describe('WorkItemDisplaySettingsUserPreferences', () => {
     expect(findSidePanelToggle().props('value')).toBe(false);
   });
 
-  it('defaults the side panel toggle to true when commonPreferences is empty', () => {
-    createComponent({ mountFn: mountExtended });
-
-    expect(findSidePanelToggle().props('value')).toBe(true);
-  });
-
-  it('calls the mutation with the toggled value when the side panel item emits action', async () => {
-    createComponent({
-      props: { commonPreferences: { shouldOpenItemsInSidePanel: true } },
+  describe('when commonPreferences is empty', () => {
+    beforeEach(() => {
+      createComponent({ mountFn: mountExtended });
     });
 
-    findSidePanelToggleItem().vm.$emit('action');
-    await waitForPromises();
+    it('defaults the side panel toggle to true', () => {
+      expect(findSidePanelToggle().props('value')).toBe(true);
+    });
+  });
 
-    expect(updateDisplaySettingsHandler).toHaveBeenCalledWith({
-      input: {
-        workItemsDisplaySettings: { shouldOpenItemsInSidePanel: false },
-      },
+  describe('when the side panel item emits action', () => {
+    beforeEach(async () => {
+      createComponent({
+        props: { commonPreferences: { shouldOpenItemsInSidePanel: true } },
+      });
+      findSidePanelToggleItem().vm.$emit('action');
+      await waitForPromises();
+    });
+
+    it('calls the mutation with the toggled value', () => {
+      expect(updateDisplaySettingsHandler).toHaveBeenCalledWith({
+        input: {
+          workItemsDisplaySettings: { shouldOpenItemsInSidePanel: false },
+        },
+      });
     });
   });
 
@@ -107,52 +132,64 @@ describe('WorkItemDisplaySettingsUserPreferences', () => {
     expect(findSidePanelToggle().props('isLoading')).toBe(false);
   });
 
-  it('shows an alert when the mutation fails', async () => {
-    const error = new Error('Network error');
-    const errorHandler = jest.fn().mockRejectedValue(error);
+  describe('when the mutation fails', () => {
+    let error;
 
-    createComponent({
-      props: { commonPreferences: { shouldOpenItemsInSidePanel: true } },
-      mutationHandler: errorHandler,
+    beforeEach(async () => {
+      error = new Error('Network error');
+      const errorHandler = jest.fn().mockRejectedValue(error);
+      createComponent({
+        props: { commonPreferences: { shouldOpenItemsInSidePanel: true } },
+        mutationHandler: errorHandler,
+      });
+      findSidePanelToggleItem().vm.$emit('action');
+      await waitForPromises();
     });
 
-    findSidePanelToggleItem().vm.$emit('action');
-    await waitForPromises();
-
-    expect(createAlert).toHaveBeenCalledWith({
-      message: 'Something went wrong while saving the preference.',
-      captureError: true,
-      error,
+    it('shows an alert', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'Something went wrong while saving the preference.',
+        captureError: true,
+        error,
+      });
     });
   });
 
-  it('tracks work_item_drawer_disabled when the user disables the side panel', async () => {
-    createComponent({
-      props: { commonPreferences: { shouldOpenItemsInSidePanel: true } },
+  describe('when the user disables the side panel', () => {
+    let trackEventSpy;
+
+    beforeEach(async () => {
+      createComponent({
+        props: { commonPreferences: { shouldOpenItemsInSidePanel: true } },
+      });
+      ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+      findSidePanelToggleItem().vm.$emit('action');
+      await waitForPromises();
     });
 
-    const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-
-    findSidePanelToggleItem().vm.$emit('action');
-    await waitForPromises();
-
-    expect(trackEventSpy).toHaveBeenCalledWith('work_item_drawer_disabled', {}, undefined);
+    it('tracks work_item_drawer_disabled', () => {
+      expect(trackEventSpy).toHaveBeenCalledWith('work_item_drawer_disabled', {}, undefined);
+    });
   });
 
-  it('does not track work_item_drawer_disabled when the user enables the side panel', async () => {
-    createComponent({
-      props: { commonPreferences: { shouldOpenItemsInSidePanel: false } },
+  describe('when the user enables the side panel', () => {
+    let trackEventSpy;
+
+    beforeEach(async () => {
+      createComponent({
+        props: { commonPreferences: { shouldOpenItemsInSidePanel: false } },
+      });
+      ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+      findSidePanelToggleItem().vm.$emit('action');
+      await waitForPromises();
     });
 
-    const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-
-    findSidePanelToggleItem().vm.$emit('action');
-    await waitForPromises();
-
-    expect(trackEventSpy).not.toHaveBeenCalledWith(
-      'work_item_drawer_disabled',
-      expect.anything(),
-      undefined,
-    );
+    it('does not track work_item_drawer_disabled', () => {
+      expect(trackEventSpy).not.toHaveBeenCalledWith(
+        'work_item_drawer_disabled',
+        expect.anything(),
+        undefined,
+      );
+    });
   });
 });

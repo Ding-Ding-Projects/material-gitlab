@@ -56,115 +56,18 @@ module TimeboxesHelper
       when :closed
         issues.closed
       else
-        raise ArgumentError, _("invalid milestone state `%{state}`") % { state: state }
+        raise ArgumentError, Kernel.format(_("invalid milestone state `%{state}`"), state: state)
       end
 
     issues.size
   end
 
-  def milestone_progress_tooltip_text(milestone)
-    has_issues = milestone.total_issues_count > 0
-
-    if has_issues
-      [
-        _('Progress'),
-        _("%{percent}%% complete") % { percent: milestone.percent_complete }
-      ].join('<br />')
-    else
-      _('Progress')
-    end
-  end
-
   def milestone_progress_bar(milestone)
     render Pajamas::ProgressComponent.new(
       value: milestone.percent_complete,
-      variant: :primary
+      variant: :primary,
+      aria_label: _('Milestone progress')
     )
-  end
-
-  def milestone_time_for(date, date_type)
-    title = date_type == :start ? "Start date" : "End date"
-
-    if date
-      time_ago = time_ago_in_words(date).sub("about ", "")
-      state = if date.past?
-                "ago"
-              else
-                "remaining"
-              end
-
-      content = [
-        title,
-        "<br />",
-        date.to_fs(:medium),
-        "(#{time_ago} #{state})"
-      ].join(" ")
-
-      content.html_safe
-    else
-      title
-    end
-  end
-
-  def milestone_issues_tooltip_text(milestone)
-    total = milestone.total_issues_count
-    opened = milestone.opened_issues_count
-    closed = milestone.closed_issues_count
-
-    return _("Issues") if total == 0
-
-    content = []
-
-    content << (n_("1 open issue", "%{issues} open issues", opened) % { issues: opened }) if opened > 0
-
-    content << (n_("1 closed issue", "%{issues} closed issues", closed) % { issues: closed }) if closed > 0
-
-    content.join('<br />').html_safe
-  end
-
-  def milestone_merge_requests_tooltip_text(milestone)
-    merge_requests = milestone.merge_requests
-
-    return _("Merge requests") if merge_requests.empty?
-
-    content = []
-
-    if merge_requests.opened.any?
-      content << (
-        n_(
-          "1 open merge request", "%{merge_requests} open merge requests",
-          merge_requests.opened.count
-        ) % { merge_requests: merge_requests.opened.count }
-      )
-    end
-
-    if merge_requests.closed.any?
-      content << (
-        n_(
-          "1 closed merge request", "%{merge_requests} closed merge requests",
-          merge_requests.closed.count
-        ) % { merge_requests: merge_requests.closed.count }
-      )
-    end
-
-    if merge_requests.merged.any?
-      content << (
-        n_(
-          "1 merged merge request", "%{merge_requests} merged merge requests",
-          merge_requests.merged.count
-        ) % { merge_requests: merge_requests.merged.count }
-      )
-    end
-
-    content.join('<br />').html_safe
-  end
-
-  def milestone_releases_tooltip_text(milestone)
-    count = milestone.releases.count
-
-    return _("Releases") if count == 0
-
-    n_("%{releases} release", "%{releases} releases", count) % { releases: count }
   end
 
   def recent_releases_with_counts(milestone, user)
@@ -192,39 +95,29 @@ module TimeboxesHelper
 
   def timebox_date_range(timebox)
     if timebox.start_date && timebox.due_date
-      s_("DateRange|%{start_date}–%{end_date}") % {
-        start_date: l(timebox.start_date, format: Date::DATE_FORMATS[:medium]),
-        end_date: l(timebox.due_date, format: Date::DATE_FORMATS[:medium])
-      }
+      Kernel.format(s_("DateRange|%{start_date}–%{end_date}"),
+        start_date: l(timebox.start_date, format: Date::DATE_FORMATS[:medium]), end_date: l(timebox.due_date, format: Date::DATE_FORMATS[:medium]))
     elsif timebox.due_date
       if timebox.due_date.past?
-        _("expired on %{timebox_due_date}") % {
-          timebox_due_date: l(timebox.due_date,
-            format: Date::DATE_FORMATS[:medium])
-        }
+        Kernel.format(_("expired on %{timebox_due_date}"), timebox_due_date: l(timebox.due_date,
+          format: Date::DATE_FORMATS[:medium]))
       else
-        _("expires on %{timebox_due_date}") % {
-          timebox_due_date: l(timebox.due_date,
-            format: Date::DATE_FORMATS[:medium])
-        }
+        Kernel.format(_("expires on %{timebox_due_date}"), timebox_due_date: l(timebox.due_date,
+          format: Date::DATE_FORMATS[:medium]))
       end
     elsif timebox.start_date
       if timebox.start_date.past?
-        _("started on %{timebox_start_date}") % {
-          timebox_start_date: l(timebox.start_date,
-            format: Date::DATE_FORMATS[:medium])
-        }
+        Kernel.format(_("started on %{timebox_start_date}"), timebox_start_date: l(timebox.start_date,
+          format: Date::DATE_FORMATS[:medium]))
       else
-        _("starts on %{timebox_start_date}") % {
-          timebox_start_date: l(timebox.start_date,
-            format: Date::DATE_FORMATS[:medium])
-        }
+        Kernel.format(_("starts on %{timebox_start_date}"), timebox_start_date: l(timebox.start_date,
+          format: Date::DATE_FORMATS[:medium]))
       end
     end
   end
   alias_method :milestone_date_range, :timebox_date_range
 
-  def milestone_tab_path(milestone, tab, params = {})
+  def milestone_tab_path(_milestone, tab, params = {})
     url_for(params.merge(action: tab, format: :json))
   end
 
@@ -250,9 +143,9 @@ module TimeboxesHelper
     end
   end
 
-  def can_admin_group_milestones?
-    strong_memoize(:can_admin_group_milestones) do
-      can?(current_user, :admin_milestone, @project.group)
+  def can_promote_group_milestones?
+    strong_memoize(:can_promote_group_milestones) do
+      can?(current_user, :promote_milestone, @project.group)
     end
   end
 
@@ -261,20 +154,33 @@ module TimeboxesHelper
   end
 
   def milestone_issues_count_message(milestone)
-    total_count = milestone_visible_issues_count(milestone)
     limit = Milestone::DISPLAY_ISSUES_LIMIT
+    count = milestone_visible_issues_count(milestone)
+    total_count = count > limit ? "#{limit}+" : count.to_s
     link_options = { milestone_title: @milestone.title }
 
-    message = _('Showing %{limit} of %{total_count} items. ') % { limit: limit, total_count: total_count }
+    message = Kernel.format(_('Showing %{limit} of %{total_count} items. '), limit: limit, total_count: total_count)
     message += link_to(_('View all'), milestones_issues_path(link_options))
 
     message.html_safe
   end
 
+  def milestone_merge_requests_count_for_display(milestone)
+    count = milestone_visible_merge_requests_count(milestone)
+    limit = Milestone::DISPLAY_MERGE_REQUESTS_LIMIT
+
+    count > limit ? "#{limit}+" : count.to_s
+  end
+
   private
 
   def milestone_visible_issues_count(milestone)
-    @milestone_visible_issues_count ||= milestone.issues_visible_to_user(current_user).size
+    @milestone_visible_issues_count ||=
+      milestone.issues_visible_to_user(current_user).limit(Milestone::DISPLAY_ISSUES_LIMIT + 1).count
+  end
+
+  def milestone_visible_merge_requests_count(milestone)
+    @milestone_visible_merge_requests_count ||= milestone.merge_requests_count_for_display(current_user)
   end
 
   def milestones_path_for_type(type, opts)
@@ -295,7 +201,7 @@ module TimeboxesHelper
     end
   end
 
-  def use_work_items_for_issues?(type, resource_parent)
+  def use_work_items_for_issues?(type, _resource_parent)
     type == :issues
   end
 end

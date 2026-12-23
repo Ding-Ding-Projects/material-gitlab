@@ -12,14 +12,19 @@ RSpec.describe Projects::TargetBranchRulesController, feature_category: :code_re
 
   describe 'GET #index' do
     describe 'when the project does not have the correct license' do
+      let_it_be(:rule) do
+        create(:target_branch_rule, project: project, name: 'feature', target_branch: 'other-branch')
+      end
+
       before do
         stub_licensed_features(target_branch_rules: false)
       end
 
-      it 'returns 404' do
-        get project_target_branch_rules_path(project)
+      it 'renders JSON without a target branch' do
+        get project_target_branch_rules_path(project), params: { branch_name: 'feature' }
 
-        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include("target_branch" => nil)
       end
     end
 

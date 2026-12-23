@@ -2,6 +2,7 @@ import { shallowMount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import SidebarParticipants from '~/sidebar/components/participants/sidebar_participants.vue';
 import SidebarParticipantsWidget from '~/sidebar/components/participants/sidebar_participants_widget.vue';
@@ -19,10 +20,11 @@ describe('Sidebar Participants Widget', () => {
 
   const createComponent = ({
     participantsQueryHandler = jest.fn().mockResolvedValue(epicParticipantsResponse()),
+    mountFn = shallowMount,
   } = {}) => {
     fakeApollo = createMockApollo([[epicParticipantsQuery, participantsQueryHandler]]);
 
-    wrapper = shallowMount(SidebarParticipantsWidget, {
+    wrapper = mountFn(SidebarParticipantsWidget, {
       apolloProvider: fakeApollo,
       propsData: {
         fullPath: 'group',
@@ -36,18 +38,24 @@ describe('Sidebar Participants Widget', () => {
     fakeApollo = null;
   });
 
-  it('passes a `loading` prop as true to child component when query is loading', () => {
-    createComponent();
+  describe('when query is loading', () => {
+    it('passes a `loading` prop as true to child component', () => {
+      createComponent();
 
-    expect(findParticipants().props('loading')).toBe(true);
+      expect(findParticipants().props('loading')).toBe(true);
+    });
   });
 
-  it('emits toggle-sidebar event when participants child component emits toggle-sidebar', async () => {
-    createComponent();
-    findParticipants().vm.$emit('toggle-sidebar');
+  describe('when participants child component emits toggle-sidebar', () => {
+    beforeEach(async () => {
+      createComponent();
+      findParticipants().vm.$emit('toggle-sidebar');
+      await nextTick();
+    });
 
-    await nextTick();
-    expect(wrapper.emitted('toggle-sidebar')).toEqual([[]]);
+    it('emits toggle-sidebar event', () => {
+      expect(wrapper.emitted('toggle-sidebar')).toEqual([[]]);
+    });
   });
 
   describe('when participants are loaded', () => {
@@ -66,6 +74,13 @@ describe('Sidebar Participants Widget', () => {
       expect(findParticipants().props('participants')).toEqual(
         epicParticipantsResponse().data.namespace.issuable.participants.nodes,
       );
+    });
+
+    it('links each participant to the `webPath` from the query', async () => {
+      createComponent({ mountFn: mountExtended });
+      await waitForPromises();
+
+      expect(wrapper.findByRole('link', { name: 'Jacki Kub' }).attributes('href')).toBe('/franc');
     });
   });
 
@@ -87,7 +102,7 @@ describe('Sidebar Participants Widget', () => {
           },
         ],
       ] = wrapper.emitted('fetch-error');
-      expect(message).toBe(wrapper.vm.$options.i18n.fetchingError);
+      expect(message).toBe('An error occurred while fetching participants');
       expect(networkError).toEqual(mockError);
     });
   });

@@ -19,10 +19,11 @@
 # sending of the Link header entirely. This patch does this by turning
 # send_preload_links_header into a NOP.
 #
-# We can probably drop this patch for Rails 8.0 and up, but we might
-# want to wait for https://github.com/rails/rails/pull/51441 (still open
-# as of Rails 8.0) or some mechanism that can disable the `Link` header.
-if Gem::Version.new(ActionView.version) >= Gem::Version.new('8.1')
+# As of Rails 8.1, `preload_link_tag` still calls `send_preload_links_header`
+# unconditionally, so `preload_links_header = false` does not disable it and
+# this patch is still required. https://github.com/rails/rails/pull/51441 is
+# still open.
+if Gem::Version.new(ActionView.version) >= Gem::Version.new('8.2')
   raise 'New version of ActionView detected. This patch can likely be removed.'
 end
 

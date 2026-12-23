@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting file export project migrations
 description: "Troubleshooting file export project migrations. Covers common errors, performance issues, and solutions."
 ---
@@ -17,8 +17,8 @@ If you have problems with [migrating projects by using file exports](import_expo
 
 ## Troubleshooting commands
 
-Finds information about the status of the import and further logs using the JID,
-using the [Rails console](../../../administration/operations/rails_console.md):
+Use the [Rails console](../../../administration/operations/rails_console.md) to find
+information about the status of the import and further logs by using the JID:
 
 ```ruby
 Project.find_by_full_path('group/project').import_state.slice(:jid, :status, :last_error)
@@ -36,7 +36,7 @@ tail /var/log/gitlab/gitlab-rails/importer.log
 ## Project fails to import due to mismatch
 
 If the [instance runners enablement](../../../ci/runners/runners_scope.md#enable-instance-runners-for-a-project)
-does not match between the exported project, and the project import, the project fails to import.
+does not match between the exported project and the project import, the project fails to import.
 Review [issue 276930](https://gitlab.com/gitlab-org/gitlab/-/issues/276930), and either:
 
 - Ensure instance runners are enabled in both the source and destination projects.
@@ -119,7 +119,7 @@ reduce the repository size for another import attempt:
 1. Update the imported repository's
    [branch protection rules](../repository/branches/protected.md) and
    its [default branch](../repository/branches/default.md), and
-   delete the temporary, `smaller-tmp-main` branch, and
+   delete the temporary `smaller-tmp-main` branch, and
    the local, temporary data.
 
 ### Workaround option 2
@@ -129,7 +129,7 @@ reduce the repository size for another import attempt:
 
 Rather than attempting to push all changes at once, this workaround:
 
-- Separates the project import from the Git Repository import
+- Separates the project import from the Git repository import
 - Incrementally pushes the repository to GitLab
 
 1. Make a local clone of the repository to migrate. In a later step, you push this clone outside of
@@ -140,7 +140,7 @@ Rather than attempting to push all changes at once, this workaround:
    tar -czvf new_export.tar.gz --exclude='project.bundle' @old_export.tar.gz
    ```
 
-1. Import the export without a Git repository. It asks you to confirm to import without a
+1. Import the export without a Git repository. It asks you to confirm that you want to import without a
    repository.
 1. Save this bash script as a file and run it after adding the appropriate origin.
 
@@ -229,6 +229,29 @@ params = {}
 ProjectExportWorker.new.perform(current_user.id, project.id)
 ```
 
+## Error: `No space left on device` when exporting a project
+
+You might get errors similar to the following when you export a project:
+
+```plaintext
+No space left on device - sendfile
+No space left on device @ rb_sysopen
+Command exited with error code 2: tar: ... Wrote only 1024 of 10240 bytes
+```
+
+These errors occur when a Sidekiq node runs out of space in either `shared_path` or the
+operating system temporary directory (by default, `/tmp`).
+GitLab uses the temporary directory to merge the exported project relations.
+For more information, see [export a project and its data](import_export.md#export-a-project-and-its-data).
+
+To resolve these errors:
+
+1. On the Sidekiq nodes, check the free space in `shared_path` and in the temporary directory.
+1. For the directory that is full, either:
+   - Increase the free space.
+   - For the temporary directory, set the [`TMPDIR`](https://docs.gitlab.com/omnibus/settings/environment-variables/#tmpdir)
+     environment variable to a directory on a larger volume.
+
 ## Manually execute export steps
 
 You usually export a project through [the web interface](import_export.md#export-a-project-and-its-data)
@@ -279,22 +302,31 @@ Some migrations can time out with the error: `PG::QueryCanceled: ERROR: cancelin
 One way to avoid this problem is to have the migration batch size reduced. This makes a migration less likely to time
 out, but makes migrations slower.
 
-To have the batch sized reduced, you must have a feature flag enabled. For more information, see
+To have the batch size reduced, you must have a feature flag enabled. For more information, see
 [issue 456948](https://gitlab.com/gitlab-org/gitlab/-/issues/456948).
 
-## Error: `JSON exceeds 50 MB limit`
+## Error: `JSON exceeds <size> limit`
 
-You might get the following error when you import a project by using file exports:
+You might get an error similar to the following when you import a project by using file exports, direct transfer, or offline transfer:
 
 ```plaintext
-JSON exceeds 50 MB limit
+JSON exceeds 50 MiB limit on line 2 in merge_requests.ndjson
 ```
 
 This error occurs when a single record in the export, such as a merge request or issue with a large
-description or diff, is larger than the 50 MB limit that the import applies to each record.
+description or diff, is larger than the limit that the import applies to each record. The error shows the
+current limit, the file that contains the record, and the line number of the record in that file.
+The default limit is 50 MiB.
 
-To resolve this error, reduce the size of the affected record in the source project, then export and
-import the project again.
+With direct transfer and offline transfer, GitLab skips the record and imports the rest of the file.
+GitLab lists the error with the other import failures.
+With file exports, the import fails.
+
+To resolve this error, either:
+
+- Reduce the size of the affected record in the source project, then export and import the project again.
+- On GitLab Self-Managed and GitLab Dedicated, ask an administrator to raise the
+  [maximum size of a single record in import files](../../../administration/settings/import_and_export_settings.md#maximum-size-of-a-single-record-in-import-files).
 
 ## Error: `command exited with error code 15 and Unable to save [FILTERED] into [FILTERED]`
 
@@ -334,7 +366,7 @@ SIDEKIQ_MEMORY_KILLER_HARD_LIMIT_RSS = 3000000
 SIDEKIQ_MEMORY_KILLER_GRACE_TIME = 900
 ```
 
-An import status `started`, and the following Sidekiq logs signal a memory issue:
+An import status of `started`, and the following Sidekiq logs signal a memory issue:
 
 ```shell
 WARN: Work still in progress <struct with JID>
@@ -392,7 +424,7 @@ Marked stuck import jobs as failed. JIDs: xyz
 
 [Slow JSON](https://gitlab.com/gitlab-org/gitlab/-/issues/25251) loading/dumping models from the database:
 
-- [split the worker](https://gitlab.com/gitlab-org/gitlab/-/issues/25252)
+- [Split the worker](https://gitlab.com/gitlab-org/gitlab/-/issues/25252)
 - Batch export
 - Optimize SQL
 - Move away from `ActiveRecord` callbacks (difficult)
@@ -400,5 +432,5 @@ Marked stuck import jobs as failed. JIDs: xyz
 High memory usage (see also some [analysis](https://gitlab.com/gitlab-org/gitlab/-/issues/18857)):
 
 - DB Commit sweet spot that uses less memory
-- [Netflix Fast JSON API](https://github.com/Netflix/fast_jsonapi) may help
+- [Netflix Fast JSON API](https://github.com/Netflix/fast_jsonapi) might help
 - Batch reading/writing to disk and any SQL

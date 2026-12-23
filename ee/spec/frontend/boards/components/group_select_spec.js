@@ -95,10 +95,14 @@ describe('GroupSelect component', () => {
         ]);
       });
 
-      it('emits `select-group` with the chosen group when an item is selected', () => {
-        findGlDropdown().vm.$emit('select', mockGroup1.id);
+      describe('when an item is selected', () => {
+        beforeEach(() => {
+          findGlDropdown().vm.$emit('select', mockGroup1.id);
+        });
 
-        expect(wrapper.emitted('select-group').pop()).toEqual([mockGroup1]);
+        it('emits `select-group` with the chosen group', () => {
+          expect(wrapper.emitted('select-group').pop()).toEqual([mockGroup1]);
+        });
       });
     });
 

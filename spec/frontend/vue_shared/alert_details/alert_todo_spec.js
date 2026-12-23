@@ -112,7 +112,7 @@ describe('Alert Details To Do', () => {
         });
       });
 
-      it('renders a Mark To-Do Items Done button when todo is present', async () => {
+      it('renders a Mark To-Do Items Done button', async () => {
         await nextTick();
 
         expect(findToDoButton().attributes('title')).toBe('Mark to-do items done');

@@ -24,5 +24,21 @@ RSpec.describe Integrations::SlackInteractions::BlockActionService, feature_cate
 
       execute
     end
+
+    %w[duo_approval_approve duo_approval_deny].each do |action_id|
+      context "with a #{action_id} action" do
+        let(:action) { { action_id: action_id, value: '1:aaaabbbbccccdddd' } }
+
+        it 'routes to the DuoApprovalDecisionHandler' do
+          expect_next_instance_of(
+            Integrations::SlackInteractions::SlackBlockActions::DuoApprovalDecisionHandler, params, action
+          ) do |handler|
+            expect(handler).to receive(:execute)
+          end
+
+          execute
+        end
+      end
+    end
   end
 end

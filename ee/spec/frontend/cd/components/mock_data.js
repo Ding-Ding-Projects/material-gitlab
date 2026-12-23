@@ -17,16 +17,7 @@ export const makeArtifactSource = (overrides = {}) => ({
   ...overrides,
 });
 
-export const makeEnvironment = (overrides = {}) => ({
-  id: 'gid://gitlab/Cd::ServiceEnvironmentHealth/1',
-  name: 'prod-eu-west-1',
-  tier: 'PRODUCTION',
-  version: 'v1.2.3',
-  health: 'HEALTHY',
-  ...overrides,
-});
-
-export const makeCdRolloutEnvironment = (overrides = {}) => ({
+const makeCdRolloutEnvironment = (overrides = {}) => ({
   __typename: 'CdRolloutEnvironment',
   id: 'gid://gitlab/Cd::RolloutEnvironment/1',
   finishedAt: '2026-07-01T10:00:00Z',
@@ -66,10 +57,35 @@ export const makeCdEnvironmentDriverBinding = (overrides = {}) => ({
   ...overrides,
 });
 
-export const makeCdServiceEnvironmentHealth = (overrides = {}) => ({
-  __typename: 'CdServiceEnvironmentHealth',
-  id: 'gid://gitlab/Cd::ServiceEnvironmentHealth/1',
-  health: 'HEALTHY',
+export const makeCdEnvironmentApplication = (overrides = {}) => ({
+  __typename: 'CdEnvironmentApplication',
+  servicesCount: 2,
+  application: {
+    __typename: 'CdApplication',
+    id: 'gid://gitlab/Cd::Application/5',
+    name: 'payments-platform',
+    lastDeployedAt: '2026-08-01T10:00:00Z',
+  },
+  serviceEnvironmentHealths: {
+    __typename: 'CdServiceEnvironmentHealthConnection',
+    nodes: [
+      {
+        __typename: 'CdServiceEnvironmentHealth',
+        id: 'gid://gitlab/Cd::ServiceEnvironmentHealth/101',
+        deployedVersions: {
+          __typename: 'CdVersionConnection',
+          nodes: [
+            {
+              __typename: 'CdVersion',
+              id: 'gid://gitlab/Cd::Version/101',
+              name: 'v2.4.1',
+              createdAt: '2026-08-01T09:00:00Z',
+            },
+          ],
+        },
+      },
+    ],
+  },
   ...overrides,
 });
 
@@ -79,18 +95,15 @@ export const makeCdEnvironment = (overrides = {}) => ({
   name: 'prod-eu-west-1',
   tier: 'PRODUCTION',
   applicationsCount: 5,
-  serviceEnvironmentHealths: {
-    __typename: 'CdServiceEnvironmentHealthConnection',
-    nodes: [makeCdServiceEnvironmentHealth()],
+  applications: {
+    __typename: 'CdEnvironmentApplicationConnection',
+    nodes: [makeCdEnvironmentApplication()],
   },
   environmentDriverBindings: {
     __typename: 'CdEnvironmentDriverBindingConnection',
     nodes: [makeCdEnvironmentDriverBinding()],
   },
-  rolloutEnvironments: {
-    __typename: 'CdRolloutEnvironmentConnection',
-    nodes: [makeCdRolloutEnvironment()],
-  },
+  latestFinishedRolloutEnvironment: makeCdRolloutEnvironment(),
   ...overrides,
 });
 
@@ -134,25 +147,7 @@ export const buildApplicationLinksResponse = (
 export const makeService = (overrides = {}) => ({
   id: 'gid://gitlab/Cd::Service/1',
   name: 'api-server',
-  serviceEnvironmentHealths: {
-    nodes: [
-      {
-        id: 'gid://gitlab/Cd::ServiceEnvironmentHealth/1',
-        health: 'HEALTHY',
-        environment: {
-          id: 'gid://gitlab/Cd::Environment/1',
-          name: 'prod-eu-west-1',
-          tier: 'PRODUCTION',
-        },
-        deployedVersions: { nodes: [{ id: 'gid://gitlab/Cd::Version/1', name: 'v3.4.2' }] },
-      },
-    ],
-  },
-  sync: 'synced',
   lastDeployedAt: '2024-06-10T08:00:00Z',
-  deployedBy: 'admin',
-  serviceType: 'http-api',
-  updatedAt: '2024-06-10T08:00:00Z',
   artifactSources: {
     nodes: [makeArtifactSource()],
   },
@@ -164,7 +159,6 @@ export const makeApplication = (overrides = {}) => ({
   name: 'My Application',
   description: 'An application',
   updatedAt: '2024-06-01T00:00:00Z',
-  health: 'DEGRADED',
   lastDeployedAt: '2024-06-01T00:00:00Z',
   environments: { count: 2, nodes: [] },
   services: {
@@ -180,15 +174,9 @@ export const makeApplication = (overrides = {}) => ({
         id: 'gid://gitlab/Cd::VersionSet/1',
         name: 'v1_1_0',
         createdAt: '2024-06-01T00:00:00Z',
-        rollouts: { nodes: [{ id: 'gid://gitlab/Cd::Rollout/1', iid: 1 }] },
-        latestRollout: {
-          nodes: [
-            {
-              id: 'gid://gitlab/Cd::Rollout/1',
-              state: 'IN_PROGRESS',
-              rolloutEnvironments: { nodes: [] },
-            },
-          ],
+        status: 'DEPLOYING',
+        rollouts: {
+          nodes: [{ id: 'gid://gitlab/Cd::Rollout/1', iid: 1, state: 'IN_PROGRESS' }],
         },
         versionSetEntries: {
           count: 2,
@@ -208,15 +196,9 @@ export const makeApplication = (overrides = {}) => ({
         id: 'gid://gitlab/Cd::VersionSet/2',
         name: 'v1_0_0',
         createdAt: '2024-05-01T00:00:00Z',
-        rollouts: { nodes: [{ id: 'gid://gitlab/Cd::Rollout/2', iid: 2 }] },
-        latestRollout: {
-          nodes: [
-            {
-              id: 'gid://gitlab/Cd::Rollout/2',
-              state: 'COMPLETED',
-              rolloutEnvironments: { nodes: [] },
-            },
-          ],
+        status: 'SUPERSEDED',
+        rollouts: {
+          nodes: [{ id: 'gid://gitlab/Cd::Rollout/2', iid: 2, state: 'COMPLETED' }],
         },
         versionSetEntries: {
           count: 1,
@@ -337,7 +319,7 @@ export const buildQueryResponse = (cdEnvironmentTiers) => ({
   },
 });
 
-export const buildAvailableAgentsQueryResponse = (nodes) => ({
+const buildAvailableAgentsQueryResponse = (nodes) => ({
   data: {
     organization: {
       __typename: 'Organization',
@@ -375,13 +357,18 @@ export const mockCdEnvironmentsNextPage = [
   }),
 ];
 
-export const buildEnvironmentsQueryResponse = (nodes = [], pageInfo = {}) => ({
+export const buildEnvironmentsQueryResponse = (
+  nodes = [],
+  pageInfo = {},
+  count = nodes.length,
+) => ({
   data: {
     organization: {
       __typename: 'Organization',
       id: 'gid://gitlab/Organizations::Organization/1',
       cdEnvironments: {
         __typename: 'CdEnvironmentConnection',
+        count,
         nodes,
         pageInfo: {
           __typename: 'PageInfo',
@@ -396,25 +383,17 @@ export const buildEnvironmentsQueryResponse = (nodes = [], pageInfo = {}) => ({
   },
 });
 
-export const makeServiceHealthNode = ({ health, versionId = '1', versionName = 'v1-0-0' }) => ({
-  __typename: 'CdServiceEnvironmentHealth',
-  id: 'gid://gitlab/Cd::ServiceEnvironmentHealth/1',
-  health,
-  environment: {
-    __typename: 'CdEnvironment',
-    id: 'gid://gitlab/Cd::Environment/1',
-    name: 'prod-eu-west-1',
-    tier: 'PRODUCTION',
-  },
-  deployedVersions: {
-    __typename: 'CdVersionConnection',
-    nodes: [
-      { __typename: 'CdVersion', id: `gid://gitlab/Cd::Version/${versionId}`, name: versionName },
-    ],
+export const buildEnvironmentQueryResponse = (environment) => ({
+  data: {
+    organization: {
+      __typename: 'Organization',
+      id: 'gid://gitlab/Organization/1',
+      cdEnvironment: environment,
+    },
   },
 });
 
-export const buildServiceSubscriptionResponse = (health) => ({
+export const buildServiceSubscriptionResponse = (lastDeployedAt) => ({
   data: {
     organization: {
       __typename: 'Organization',
@@ -433,13 +412,7 @@ export const buildServiceSubscriptionResponse = (health) => ({
               __typename: 'CdService',
               id: 'gid://gitlab/Cd::Service/10',
               name: 'api-server',
-              sync: 'synced',
-              serviceType: 'http-api',
-              lastDeployedAt: '2024-06-10T08:00:00Z',
-              serviceEnvironmentHealths: {
-                __typename: 'CdServiceEnvironmentHealthConnection',
-                nodes: [makeServiceHealthNode({ health })],
-              },
+              lastDeployedAt,
             },
           ],
           pageInfo: {
@@ -455,14 +428,69 @@ export const buildServiceSubscriptionResponse = (health) => ({
   },
 });
 
-export const buildPushedService = (node) => ({
+export const buildReleasesSubscriptionResponse = (status, rolloutState = 'IN_PROGRESS') => ({
+  data: {
+    organization: {
+      __typename: 'Organization',
+      id: 'gid://gitlab/Organization/1',
+      cdApplication: {
+        __typename: 'CdApplication',
+        id: 'gid://gitlab/Cd::Application/5',
+        versionSets: {
+          __typename: 'CdVersionSetConnection',
+          nodes: [
+            {
+              __typename: 'CdVersionSet',
+              id: 'gid://gitlab/Cd::VersionSet/1',
+              name: 'v1_1_0',
+              createdAt: '2024-06-01T00:00:00Z',
+              status,
+              rollouts: {
+                __typename: 'CdRolloutConnection',
+                nodes: [
+                  {
+                    __typename: 'CdRollout',
+                    id: 'gid://gitlab/Cd::Rollout/1',
+                    iid: 1,
+                    state: rolloutState,
+                  },
+                ],
+              },
+              versionSetEntries: { __typename: 'CdVersionSetEntryConnection', count: 1 },
+            },
+          ],
+          pageInfo: {
+            __typename: 'PageInfo',
+            hasNextPage: false,
+            hasPreviousPage: false,
+            startCursor: null,
+            endCursor: null,
+          },
+        },
+      },
+    },
+  },
+});
+
+export const buildPushedVersionSet = (status, rolloutState = 'COMPLETED', rolloutIids = [1]) => ({
+  __typename: 'CdVersionSet',
+  id: 'gid://gitlab/Cd::VersionSet/1',
+  status,
+  rollouts: {
+    __typename: 'CdRolloutConnection',
+    nodes: rolloutIids.map((iid, index) => ({
+      __typename: 'CdRollout',
+      id: `gid://gitlab/Cd::Rollout/${iid}`,
+      iid,
+      state: index === 0 ? rolloutState : 'COMPLETED',
+    })),
+  },
+});
+
+export const buildPushedService = (lastDeployedAt) => ({
   __typename: 'CdService',
   id: 'gid://gitlab/Cd::Service/10',
-  lastDeployedAt: '2024-06-10T08:00:00Z',
-  serviceEnvironmentHealths: {
-    __typename: 'CdServiceEnvironmentHealthConnection',
-    nodes: [makeServiceHealthNode(node)],
-  },
+  lastDeployedAt,
 });
 
 const deploymentEnvironment = {
@@ -493,7 +521,6 @@ export const buildDeploymentSubscriptionResponse = (
         name: 'My Application',
         description: null,
         updatedAt: '2024-06-01T00:00:00Z',
-        health: 'HEALTHY',
         lastDeployedAt: '2024-06-01T00:00:00Z',
         services: { __typename: 'CdServiceConnection', count: 0, nodes: [] },
         environments: {
@@ -555,5 +582,106 @@ export const buildPushedDeployment = (rolloutState, rolloutEnvironmentState = ro
     id: 'gid://gitlab/Cd::RolloutEnvironment/8',
     state: rolloutEnvironmentState,
     rollout: { __typename: 'CdRollout', id: 'gid://gitlab/Cd::Rollout/23', state: rolloutState },
+  },
+});
+
+const makeCdDefinitionStep = ({ type, name = null, environment = null, steps = [] }) => ({
+  stepType: type,
+  name,
+  params: null,
+  environment: environment
+    ? { id: `gid://gitlab/Cd::Environment/${environment}`, name: environment }
+    : null,
+  steps,
+});
+
+export const mockCdDefinitionSteps = () => [
+  { ...makeCdDefinitionStep({ type: 'com.gitlab.cd.steps.stage', name: 'dev' }), path: '0' },
+  {
+    ...makeCdDefinitionStep({
+      type: 'com.gitlab.cd.steps.stage',
+      name: 'production',
+      steps: [
+        makeCdDefinitionStep({ type: 'com.gitlab.cd.argo.canary.deploy', environment: 'prod-eu' }),
+      ],
+    }),
+    path: '1',
+  },
+];
+export const makeCdRolloutGate = ({
+  id = 1,
+  state,
+  name = 'Prod sign-off',
+  environment = null,
+  reason = null,
+  resolutionReason = null,
+  username = 'alice',
+} = {}) => ({
+  __typename: 'CdRolloutGate',
+  id: `gid://gitlab/Cd::RolloutTransition/${id}`,
+  state,
+  name,
+  reason,
+  resolutionReason,
+  resolvedAt: state === 'PENDING' ? null : '2026-08-14T10:00:00Z',
+  resolvedBy:
+    state !== 'PENDING' && username
+      ? { __typename: 'UserCore', id: `gid://gitlab/User/${username}`, username }
+      : null,
+  step: name
+    ? {
+        __typename: 'CdRolloutStep',
+        id: `gid://gitlab/Cd::RolloutStep/${id}`,
+        environment: environment
+          ? { __typename: 'CdEnvironment', id: 'gid://gitlab/Cd::Environment/1', name: environment }
+          : null,
+      }
+    : null,
+});
+
+export const buildRolloutApprovalGateResponse = ({ rolloutId = 5, gates = [] } = {}) => ({
+  data: {
+    organization: {
+      __typename: 'Organization',
+      id: 'gid://gitlab/Organizations::Organization/1',
+      cdRollout: {
+        __typename: 'CdRollout',
+        id: `gid://gitlab/Cd::Rollout/${rolloutId}`,
+        gates,
+      },
+    },
+  },
+});
+
+export const buildRolloutGateResolveResponse = (errors = []) => ({
+  data: {
+    cdRolloutGateResolve: {
+      __typename: 'CdRolloutGateResolvePayload',
+      errors,
+    },
+  },
+});
+
+export const buildApplicationNameResponse = (name = 'My App') => ({
+  data: {
+    organization: {
+      __typename: 'Organization',
+      id: 'gid://gitlab/Organizations::Organization/1',
+      cdApplication: name
+        ? { __typename: 'CdApplication', id: 'gid://gitlab/Cd::Application/1', name }
+        : null,
+    },
+  },
+});
+
+export const buildEnvironmentNameResponse = (name = 'Staging') => ({
+  data: {
+    organization: {
+      __typename: 'Organization',
+      id: 'gid://gitlab/Organizations::Organization/1',
+      cdEnvironment: name
+        ? { __typename: 'CdEnvironment', id: 'gid://gitlab/Cd::Environment/1', name }
+        : null,
+    },
   },
 });

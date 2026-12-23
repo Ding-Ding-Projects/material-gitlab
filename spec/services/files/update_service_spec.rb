@@ -12,11 +12,13 @@ RSpec.describe Files::UpdateService, feature_category: :source_code_management d
   let(:branch_name) { project.default_branch }
   let(:start_branch) { project.default_branch }
   let(:last_commit_sha) { nil }
+  let(:previous_path) { nil }
   let(:commit) { project.repository.commit }
 
   let(:commit_params) do
     {
       file_path: file_path,
+      previous_path: previous_path,
       commit_message: "Update File",
       file_content: new_contents,
       file_content_encoding: "text",
@@ -79,6 +81,23 @@ RSpec.describe Files::UpdateService, feature_category: :source_code_management d
         end
       end
 
+      context 'when starting from a commit SHA before the file last changed' do
+        let(:last_change) { project.repository.last_commit_for_path(project.default_branch, file_path) }
+        let(:start_sha) { last_change.parent_id }
+        let(:start_branch) { nil }
+        let(:branch_name) { 'update-from-sha' }
+        let(:last_commit_sha) { project.repository.last_commit_for_path(start_sha, file_path).sha }
+        let(:commit_params) { super().merge(start_sha: start_sha) }
+
+        it 'checks for changes against the commit and commits on the new branch' do
+          result = update_service.execute
+
+          expect(result[:status]).to eq(:success)
+          expect(project.repository.commit(branch_name).parent_id).to eq(start_sha)
+          expect(project.repository.blob_at(branch_name, file_path).data).to eq(new_contents)
+        end
+      end
+
       context "when the last_commit_sha is not supplied" do
         it "returns a hash with the :success status" do
           results = update_service.execute
@@ -104,6 +123,21 @@ RSpec.describe Files::UpdateService, feature_category: :source_code_management d
 
           expect(result[:status]).to eq(:error)
           expect(result[:message]).to eq(_('Path is a directory, not a file'))
+        end
+
+        # Without this guard the move reaches Gitaly, which replaces the
+        # directory and its contents with the moved file rather than reporting
+        # a collision. See https://gitlab.com/gitlab-org/gitaly/-/merge_requests/9267
+        context "when the file is being moved onto the directory" do
+          let(:previous_path) { 'README.md' }
+
+          it "returns an error and leaves the directory untouched" do
+            result = update_service.execute
+
+            expect(result[:status]).to eq(:error)
+            expect(result[:message]).to eq(_('Path is a directory, not a file'))
+            expect(project.repository.commit(branch_name).tree_entry(file_path)[:type]).to eq(:tree)
+          end
         end
       end
     end

@@ -1,6 +1,5 @@
 <script>
 import { GlCollapsibleListbox, GlFormInput } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import {
   SCAN_EXECUTION_BRANCH_TYPE_OPTIONS,
   SPECIFIC_BRANCHES,
@@ -8,15 +7,16 @@ import {
 import { slugifyToArray } from '../../utils';
 
 export default {
-  i18n: {
-    selectedBranchesPlaceholder: s__('ScanExecutionPolicy|Select branches'),
-  },
   name: 'BranchTypeSelector',
   components: {
     GlCollapsibleListbox,
     GlFormInput,
   },
-  inject: ['namespaceType'],
+  inject: {
+    scanExecutionBranchTypes: {
+      default: () => SCAN_EXECUTION_BRANCH_TYPE_OPTIONS,
+    },
+  },
   props: {
     branchesToAdd: {
       type: String,
@@ -37,9 +37,7 @@ export default {
   emits: ['input', 'set-branch-type'],
   computed: {
     defaultBranchTypeItems() {
-      return this.branchTypes.length > 0
-        ? this.branchTypes
-        : SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ namespaceType: this.namespaceType });
+      return this.branchTypes.length > 0 ? this.branchTypes : this.scanExecutionBranchTypes({});
     },
     isBranchScope() {
       return this.selectedBranchType === SPECIFIC_BRANCHES.value;
@@ -71,7 +69,7 @@ export default {
       :value="branchesToAdd"
       class="gl-max-w-34"
       width="lg"
-      :placeholder="$options.i18n.selectedBranchesPlaceholder"
+      :placeholder="s__('ScanExecutionPolicy|Select branches')"
       data-testid="rule-branches"
       @input="handleInput"
     />

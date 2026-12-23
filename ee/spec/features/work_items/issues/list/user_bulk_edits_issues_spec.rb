@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Work items > Bulk edit issues', feature_category: :planning_views do
+RSpec.describe 'Work items > Bulk edit issues', :js, feature_category: :planning_views do
   include ListboxHelpers
   include Features::IterationHelpers
 
@@ -20,23 +20,12 @@ RSpec.describe 'Work items > Bulk edit issues', feature_category: :planning_view
   let!(:issue2) { create(:issue, project: project, title: "Issue 2") }
   let!(:issue3) { create(:issue, project: project_without_group, title: "Issue 3") }
 
-  shared_examples 'bulk edit option in sidebar' do |context|
-    it 'is present when bulk edit is enabled' do
-      enable_bulk_update(context)
-      expect(page).to have_button('Bulk edit', disabled: true)
-    end
-
-    it 'is not present when bulk edit is disabled' do
-      expect(page).not_to have_button('Bulk edit')
-    end
-  end
-
   shared_examples 'bulk edit health status' do |context|
     before do
       enable_bulk_update(context)
     end
 
-    context 'for health_status', :js do
+    context 'for health_status' do
       context 'in all work items' do
         before do
           check 'Select all'
@@ -66,7 +55,7 @@ RSpec.describe 'Work items > Bulk edit issues', feature_category: :planning_view
   end
 
   shared_examples 'bulk edit iteration' do |context|
-    context 'for iteration', :js do
+    context 'for iteration' do
       before do
         enable_bulk_update(context)
       end
@@ -88,7 +77,7 @@ RSpec.describe 'Work items > Bulk edit issues', feature_category: :planning_view
       end
     end
 
-    context 'when cannot find iteration when iterations is off', :js do
+    context 'when cannot find iteration when iterations is off' do
       before do
         stub_licensed_features(iterations: false)
 
@@ -96,13 +85,13 @@ RSpec.describe 'Work items > Bulk edit issues', feature_category: :planning_view
       end
 
       it 'cannot find iteration dropdown' do
-        expect(page).not_to have_button 'Select iteration'
+        expect(page).to have_no_button 'Select iteration'
       end
     end
   end
 
   shared_examples 'cannot find iterations when project does not have a group' do |context|
-    context 'when cannot find iteration when group does not belong to project', :js do
+    context 'when cannot find iteration when group does not belong to project' do
       before do
         project_without_group.add_maintainer(user)
 
@@ -110,26 +99,28 @@ RSpec.describe 'Work items > Bulk edit issues', feature_category: :planning_view
       end
 
       it 'cannot find iteration dropdown' do
-        expect(page).not_to have_button 'Select iteration'
+        expect(page).to have_no_button 'Select iteration'
       end
     end
   end
 
   shared_examples 'bulk edit health_status with insufficient permissions' do
     it 'cannot bulk assign health_status', :aggregate_failures do
-      expect(page).not_to have_button 'Bulk edit'
-      expect(page).not_to have_unchecked_field 'Select all'
-      expect(page).not_to have_unchecked_field issue1.title
+      expect(page).to have_no_button 'Bulk edit'
+      expect(page).to have_no_unchecked_field 'Select all'
+      expect(page).to have_no_unchecked_field issue1.title
     end
   end
 
-  context 'as an allowed user', :js do
+  context 'as an allowed user' do
+    before_all do
+      group.add_maintainer(user)
+    end
+
     before do
       allow(group).to receive(:feature_enabled?).and_return(true)
 
-      stub_licensed_features(epics: true, group_bulk_edit: true, issuable_health_status: true, iterations: true)
-
-      group.add_maintainer(user)
+      stub_licensed_features(epics: true, issuable_health_status: true, iterations: true)
 
       sign_in user
     end
@@ -140,24 +131,22 @@ RSpec.describe 'Work items > Bulk edit issues', feature_category: :planning_view
         allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(110)
       end
 
-      it_behaves_like 'bulk edit option in sidebar', :group
       it_behaves_like 'bulk edit health status', :group
       it_behaves_like 'bulk edit iteration', :group
     end
 
     context 'for project level' do
-      it_behaves_like 'bulk edit option in sidebar', :project
       it_behaves_like 'bulk edit health status', :project
       it_behaves_like 'bulk edit iteration', :project
       it_behaves_like 'cannot find iterations when project does not have a group', :project_without_group
     end
   end
 
-  context 'as a guest', :js do
+  context 'as a guest' do
     before do
       allow(group).to receive(:feature_enabled?).and_return(true)
 
-      stub_licensed_features(epics: true, group_bulk_edit: true, issuable_health_status: true, iterations: true)
+      stub_licensed_features(epics: true, issuable_health_status: true, iterations: true)
 
       sign_in user
     end

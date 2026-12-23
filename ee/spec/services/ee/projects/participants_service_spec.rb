@@ -8,7 +8,7 @@ RSpec.describe ::Projects::ParticipantsService, feature_category: :code_review_w
     let_it_be(:group) { create(:group, organization: organization) }
     let_it_be_with_reload(:project) { create(:project, :public, group: group, organization: organization) }
 
-    let_it_be_with_reload(:current_user) do
+    let_it_be_with_reload(:user) do
       create(:user, organization: organization, developer_of: project, username: 'current')
     end
 
@@ -30,12 +30,13 @@ RSpec.describe ::Projects::ParticipantsService, feature_category: :code_review_w
         :merge_request,
         source_project: project,
         target_project: project,
-        author: current_user,
+        author: user,
         assignees: [non_agent_service_account, agent_service_account]
       )
     end
 
     let(:usage_quota_result) { ServiceResponse.success }
+    let(:current_user) { user }
 
     before do
       allow_next_instance_of(
@@ -52,7 +53,8 @@ RSpec.describe ::Projects::ParticipantsService, feature_category: :code_review_w
 
     context 'when project does not have access to Duo Code review' do
       before do
-        allow(project).to receive(:ai_review_merge_request_allowed?).with(current_user).and_return(false)
+        allow(::Gitlab::Duo::CodeReview).to receive(:enabled?)
+          .with(user: current_user, container: project).and_return(false)
       end
 
       it { is_expected.not_to include(a_hash_including({ username: duo_code_review_bot.username })) }
@@ -60,10 +62,39 @@ RSpec.describe ::Projects::ParticipantsService, feature_category: :code_review_w
 
     context 'when project has access Duo Code review' do
       before do
-        allow(project).to receive(:ai_review_merge_request_allowed?).with(current_user).and_return(true)
+        allow(::Gitlab::Duo::CodeReview).to receive(:enabled?)
+          .with(user: current_user, container: project).and_return(true)
       end
 
       it { is_expected.to include(a_hash_including({ username: duo_code_review_bot.username })) }
+
+      context 'when the current user is in a different organization than the project' do
+        let_it_be(:other_organization) { create(:organization) }
+        let(:other_organization_bot) do
+          ::Users::Internal.in_organization(other_organization).duo_code_review_bot
+        end
+
+        let_it_be(:user2) { create(:user, organization: other_organization) }
+
+        let(:current_user) { user2 }
+
+        it 'includes the Duo Code Review bot of the organization of the project' do
+          is_expected.to include(a_hash_including({ username: duo_code_review_bot.username }))
+          is_expected.not_to include(a_hash_including({ username: other_organization_bot.username }))
+        end
+      end
+    end
+
+    context 'when the root group has a Code Review flow service account' do
+      let_it_be(:code_review_account) { create(:composite_identity_service_account_for_project, project: project) }
+
+      before_all do
+        code_review_item = create(:ai_catalog_item, :flow, :public, organization: group.organization,
+          foundational_flow_reference: ::Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference)
+        create(:ai_catalog_item_consumer, group: group, item: code_review_item, service_account: code_review_account)
+      end
+
+      it { is_expected.not_to include(a_hash_including(username: code_review_account.username)) }
     end
 
     describe 'disabled fields' do

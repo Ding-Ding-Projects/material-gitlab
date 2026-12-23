@@ -12,6 +12,8 @@ RSpec.describe 'UpdateDuoWorkflowAgentPrivileges', feature_category: :duo_agent_
   let(:agent_privileges) { [1, 2] }
   let(:service_instance) { instance_double(::Ai::DuoWorkflows::UpdateAgentPrivilegesService) }
 
+  let(:current_user) { user }
+
   let(:mutation) do
     graphql_mutation(
       :update_duo_workflow_agent_privileges,
@@ -171,6 +173,37 @@ RSpec.describe 'UpdateDuoWorkflowAgentPrivileges', feature_category: :duo_agent_
       request
 
       expect(graphql_errors).not_to be_blank
+    end
+  end
+
+  context 'when identity verification is required', :saas, :saas_gitlab_com_subscriptions do
+    let_it_be_with_reload(:trial_group) do
+      create(:group_with_plan, plan: :ultimate_trial_plan, trial: true,
+        trial_starts_on: Date.current, trial_ends_on: 30.days.from_now, developers: user)
+    end
+
+    let_it_be(:trial_project) { create(:project, group: trial_group) }
+    let_it_be(:trial_workflow) { create(:duo_workflows_workflow, project: trial_project, user: user) }
+
+    let(:workflow) { trial_workflow }
+
+    before do
+      stub_licensed_features(ai_features: true)
+      create(:gitlab_subscription_add_on_purchase, :active_trial, :duo_core, namespace: trial_group)
+      trial_group.namespace_settings.update!(duo_features_enabled: true, duo_core_features_enabled: true)
+      trial_group.ai_settings.update!(duo_agent_platform_enabled: true)
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+
+      allow_next_found_instance_of(User) do |found_user|
+        allow(found_user).to receive(:identity_verified?).and_return(false)
+      end
+    end
+
+    it 'raises identity verification error' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_errors.first['message'])
+        .to eq(s_('DuoAgentsPlatform|Identity verification is required to use GitLab Duo Agent Platform'))
     end
   end
 end

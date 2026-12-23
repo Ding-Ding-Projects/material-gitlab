@@ -15,7 +15,7 @@ title: 'チュートリアル: GitLab.comプロジェクトへの認証済みア
 
 ステップ2: Configure authenticationページのUpstream credentialsでは、GitLabコンテナレジストリの認証情報をAWS Secrets Managerシークレットに保存する必要があります。既存のシークレットを指定するか、Amazon ECRコンソールを使用して新しいシークレットを作成できます。
 
-既存のシークレットを使用するには、Use an existing AWS secretを選択します。Secret nameでは、ドロップダウンを使用して既存のシークレットを選択し、Nextを選択します。Secrets Managerコンソールを使用したSecrets Managerシークレットの作成方法の詳細については、アップストリームリポジトリの認証情報をAWS Secrets Managerに保存するを参照してください。
+既存のシークレットを使用するには、Use an existing AWS secretを選択します。Secret nameでは、ドロップダウンを使用して既存のシークレットを選択し、Nextを選択します。Secrets Managerコンソールを使用したSecrets Managerシークレットの作成の詳細については、Storing your upstream repository credentials in an AWS Secrets Manager secretを参照してください。
 
 > [!note]
 > AWS Management Consoleには、名前にecr-pullthroughcache/プレフィックスが付いたSecrets Managerシークレットのみが表示されます。そのシークレットは、プルスルーキャッシュルールを作成するアカウントおよびリージョンに存在している必要があります。

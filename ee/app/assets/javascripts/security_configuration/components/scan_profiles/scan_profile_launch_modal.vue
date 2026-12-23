@@ -3,7 +3,7 @@ import { GlModal, GlBadge } from '@gitlab/ui';
 import SecurityConfigurationImage from 'ee_images/promotions/profiles-promo-image_radius_2x.png';
 
 import { InternalEvents } from '~/tracking';
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 import { visitUrl } from '~/lib/utils/url_utility';
 import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
 import { helpPagePath } from '~/helpers/help_page_helper';
@@ -39,7 +39,7 @@ export default {
     },
     actionSecondaryProps() {
       return {
-        text: s__('SecurityProfiles|Learn more'),
+        text: __('Learn more'),
         attributes: {
           variant: 'default',
           href: this.scanProfilesDocPath,
@@ -57,14 +57,6 @@ export default {
       visitUrl(this.scanProfilesDocPath, true);
       this.trackEvent(EVENT_CLICK_SCAN_PROFILE_LEARN_MORE_LINK);
     },
-  },
-  i18n: {
-    badge: s__('SecurityProfiles|New feature'),
-    title: s__('SecurityProfiles|Introducing Security Configuration Profiles'),
-    body: s__(
-      'SecurityProfiles|Configure once. Apply everywhere. Profiles make it easier to configure and manage your security tools at scale. Secret push protection is the first type of scan supported by this new feature.',
-    ),
-    illustrationAlt: s__('SecurityProfiles|Security configuration illustration'),
   },
   FEATURE_NAME,
 };
@@ -87,14 +79,22 @@ export default {
         <div>
           <img
             :src="$options.SecurityConfigurationImage"
-            :alt="$options.i18n.illustrationAlt"
+            :alt="s__('SecurityProfiles|Security configuration illustration')"
             class="gl-mb-5 gl-w-full"
           />
           <div class="gl-mb-3">
-            <gl-badge variant="info" size="md">{{ $options.i18n.badge }}</gl-badge>
+            <gl-badge variant="info" size="md">{{ s__('SecurityProfiles|New feature') }}</gl-badge>
           </div>
-          <h2 class="gl-font-size-h1 gl-mb-4">{{ $options.i18n.title }}</h2>
-          <p class="gl-mb-0 gl-text-subtle">{{ $options.i18n.body }}</p>
+          <h2 class="gl-font-size-h1 gl-mb-4">
+            {{ s__('SecurityProfiles|Introducing Security Configuration Profiles') }}
+          </h2>
+          <p class="gl-mb-0 gl-text-subtle">
+            {{
+              s__(
+                'SecurityProfiles|Configure once. Apply everywhere. Profiles make it easier to configure and manage your security tools at scale. Secret push protection is the first type of scan supported by this new feature.',
+              )
+            }}
+          </p>
         </div>
       </gl-modal>
     </template>

@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Ai::ActiveContext::Embeddings::VersionedFieldName, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Embeddings::VersionedFieldName, feature_category: :semantic_code_search do
   describe '#next_field_name' do
     context 'when current_field_name is nil' do
       let(:calculator) { described_class.new }

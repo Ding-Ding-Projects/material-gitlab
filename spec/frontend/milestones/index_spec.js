@@ -4,14 +4,13 @@ import { renderGFM } from '~/behaviors/markdown/render_gfm';
 
 jest.mock('~/behaviors/markdown/render_gfm');
 jest.mock('~/milestones/milestone');
-jest.mock('~/right_sidebar');
 jest.mock('~/sidebar/mount_milestone_sidebar');
 jest.mock('~/lib/graphql');
 
 describe('#initShow', () => {
   beforeEach(() => {
     setHTMLFixture(`
-      <div class="detail-page-description milestone-detail">
+      <div class="milestone-detail">
         <div class="description">
           <div class="markdown-code-block">
             <pre class="js-render-mermaid">

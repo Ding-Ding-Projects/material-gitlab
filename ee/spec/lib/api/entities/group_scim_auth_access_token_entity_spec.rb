@@ -13,4 +13,8 @@ RSpec.describe API::Entities::GroupScimAuthAccessToken, feature_category: :syste
       group_id
     ])
   end
+
+  it 'exposes the token group id' do
+    expect(hash[:group_id]).to eq(group_scim_token.group_id)
+  end
 end

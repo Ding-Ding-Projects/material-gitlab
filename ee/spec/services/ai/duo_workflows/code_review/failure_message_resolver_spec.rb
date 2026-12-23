@@ -4,8 +4,9 @@ require 'spec_helper'
 
 RSpec.describe Ai::DuoWorkflows::CodeReview::FailureMessageResolver, feature_category: :duo_agent_platform do
   let_it_be(:user) { build_stubbed(:user) }
+  let_it_be(:project) { build_stubbed(:project) }
 
-  subject(:resolver) { described_class.new(user: user) }
+  subject(:resolver) { described_class.new(user: user, project: project) }
 
   describe '#resolve' do
     context 'with known failure reasons' do
@@ -13,6 +14,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::FailureMessageResolver, feature_cat
         [
           [:flow_not_enabled,           -> { ::Gitlab::Duo::CodeReview::Messages.foundational_flow_not_enabled_error }],
           [:invalid_service_account,    -> { ::Gitlab::Duo::CodeReview::Messages.missing_service_account_error }],
+          [:service_account_error,      -> { ::Gitlab::Duo::CodeReview::Messages.missing_service_account_error }],
           [:usage_quota_exceeded,       -> { ::Gitlab::Duo::CodeReview::Messages.usage_quota_exceeded_error }],
           [:usage_billing_forbidden,    -> { ::Gitlab::Duo::CodeReview::Messages.usage_billing_forbidden_error }],
           [:namespace_missing,          -> { ::Gitlab::Duo::CodeReview::Messages.namespace_missing_error(user) }],
@@ -25,7 +27,31 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::FailureMessageResolver, feature_cat
           [:feature_unavailable,        -> { ::Gitlab::Duo::CodeReview::Messages.feature_unavailable_error }],
           [:invalid_duo_workflow_token, -> { ::Gitlab::Duo::CodeReview::Messages.invalid_token_error }],
           [:invalid_oauth_token,        -> { ::Gitlab::Duo::CodeReview::Messages.invalid_token_error }],
-          [:source_ref_not_found,       -> { ::Gitlab::Duo::CodeReview::Messages.source_ref_not_found_error }]
+          [:source_ref_not_found,       -> { ::Gitlab::Duo::CodeReview::Messages.source_ref_not_found_error }],
+          [
+            :no_eligible_runner,
+            -> {
+              ::Gitlab::Duo::CodeReview::Messages.no_eligible_runner_error(
+                tag: ::Ai::DuoWorkflows::Workflow::SUSPENDABLE_WORKLOAD_TAG
+              )
+            }
+          ],
+          [
+            :namespace_ci_minutes_used_up,
+            -> { ::Gitlab::Duo::CodeReview::Messages.namespace_ci_minutes_used_up_error }
+          ],
+          [
+            :instance_concurrent_session_limit,
+            -> { ::Gitlab::Duo::CodeReview::Messages.instance_concurrent_session_limit_error }
+          ],
+          [:trigger_depth_exceeded,      -> { ::Gitlab::Duo::CodeReview::Messages.flow_chain_limit_error }],
+          [:trigger_breadth_exceeded,    -> { ::Gitlab::Duo::CodeReview::Messages.flow_chain_limit_error }],
+          [:trigger_chain_size_exceeded, -> { ::Gitlab::Duo::CodeReview::Messages.flow_chain_limit_error }],
+          [:chain_root_not_human,        -> { ::Gitlab::Duo::CodeReview::Messages.flow_chain_limit_error }],
+          [
+            :parent_workflow_namespace_mismatch,
+            -> { ::Gitlab::Duo::CodeReview::Messages.flow_chain_limit_error }
+          ]
         ]
       end
 
@@ -33,6 +59,16 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::FailureMessageResolver, feature_cat
         it "resolves :#{params[:reason]}" do
           expect(resolver.resolve(reason)).to eq(instance_exec(&expected_message))
         end
+      end
+    end
+
+    context 'with :no_eligible_runner when suspendable_workload_tag_for_dap is disabled' do
+      before do
+        stub_feature_flags(suspendable_workload_tag_for_dap: false)
+      end
+
+      it 'names the default workload tag' do
+        expect(resolver.resolve(:no_eligible_runner)).to include('`gitlab--duo`')
       end
     end
 

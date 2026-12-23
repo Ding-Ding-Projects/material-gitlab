@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Dependencies API에 접근하여 리포지토리 내 프로젝트 종속성 정보(패키지 세부 정보, 버전, 취약점, 라이선스 포함)를 검색합니다."
 title: Dependencies API
 ---

@@ -59,5 +59,38 @@ RSpec.describe 'Create a new cluster agent token', feature_category: :deployment
       expect(mutation_response.dig('token', 'description')).to eq(description)
       expect(mutation_response.dig('token', 'name')).to eq(name)
     end
+
+    context 'when a granular token creates the token' do
+      let(:permissions) { %w[create_cluster_agent_token read_cluster_agent_token] }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(cluster_agent.project),
+          permissions: permissions)
+      end
+
+      let(:mutation) do
+        graphql_mutation(:cluster_agent_token_create,
+          { cluster_agent_id: cluster_agent.to_global_id.to_s, name: name }, 'secret token { name } errors')
+      end
+
+      it 'returns the token', :aggregate_failures do
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(mutation_response['secret']).to be_present
+        expect(mutation_response['token']).to eq('name' => name)
+      end
+
+      context 'when the token cannot read agent tokens' do
+        let(:permissions) { %w[create_cluster_agent_token] }
+
+        it 'creates the token without returning it', :aggregate_failures do
+          expect { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+            .to change { Clusters::AgentToken.count }.by(1)
+          expect(mutation_response['errors']).to be_empty
+          expect(mutation_response['secret']).to be_present
+          expect(mutation_response['token']).to be_nil
+        end
+      end
+    end
   end
 end

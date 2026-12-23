@@ -6,6 +6,8 @@ require 'labkit/rspec/matchers'
 RSpec.describe RebaseWorker, '#perform', feature_category: :source_code_management do
   include ProjectForksHelper
 
+  subject(:worker) { described_class.new }
+
   describe 'ui_button_rebase UX SLI', :freeze_time do
     let_it_be(:project) { create(:project, :repository) }
     let_it_be(:merge_request) do
@@ -27,7 +29,7 @@ RSpec.describe RebaseWorker, '#perform', feature_category: :source_code_manageme
       end
 
       it 'resumes and completes the experience and logs the outcome on a successful rebase', :aggregate_failures do
-        expect { subject.perform(merge_request.id, user.id) }
+        expect { worker.perform(merge_request.id, user.id) }
           .to resume_user_experience(:ui_button_rebase)
           .and complete_user_experience(:ui_button_rebase)
 
@@ -56,7 +58,7 @@ RSpec.describe RebaseWorker, '#perform', feature_category: :source_code_manageme
               )
             end
 
-            expect { subject.perform(merge_request.id, user.id) }
+            expect { worker.perform(merge_request.id, user.id) }
               .to resume_user_experience(:ui_button_rebase)
               .and complete_user_experience(:ui_button_rebase, error: counts_as_sli_error)
 
@@ -67,7 +69,7 @@ RSpec.describe RebaseWorker, '#perform', feature_category: :source_code_manageme
 
       it 'completes with an error, logs the outcome, and re-raises when the record is missing', :aggregate_failures do
         expect do
-          expect { subject.perform(non_existing_record_id, user.id) }
+          expect { worker.perform(non_existing_record_id, user.id) }
             .to raise_error(ActiveRecord::RecordNotFound)
         end.to complete_user_experience(:ui_button_rebase, error: true)
 
@@ -77,7 +79,7 @@ RSpec.describe RebaseWorker, '#perform', feature_category: :source_code_manageme
 
     context 'when the experience was not started (REST API or /rebase quick action)' do
       it 'does not resume the experience' do
-        expect { subject.perform(merge_request.id, user.id) }
+        expect { worker.perform(merge_request.id, user.id) }
           .not_to resume_user_experience(:ui_button_rebase)
       end
     end
@@ -101,7 +103,7 @@ RSpec.describe RebaseWorker, '#perform', feature_category: :source_code_manageme
       expect(MergeRequests::RebaseService)
         .to receive(:new).with(project: forked_project, current_user: merge_request.author).and_call_original
 
-      subject.perform(merge_request.id, merge_request.author.id)
+      worker.perform(merge_request.id, merge_request.author.id)
     end
   end
 end

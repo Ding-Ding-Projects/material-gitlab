@@ -14,11 +14,9 @@ module Ci
 
       idempotent!
 
-      def perform(pipeline_id)
-        Ci::Pipeline.find_by_id(pipeline_id).try do |pipeline|
-          Ci::PipelineArtifacts::CreateCodeQualityMrDiffReportService.new(pipeline).execute
-        end
-      end
+      # @note No-op kept so already-enqueued jobs drain before the class is removed.
+      # @todo Remove the worker class: https://gitlab.com/gitlab-org/gitlab/-/issues/440633
+      def perform(pipeline_id); end
     end
   end
 end

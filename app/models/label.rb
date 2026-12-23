@@ -8,7 +8,6 @@ class Label < ApplicationRecord
   include Sortable
   include FromUnion
   include Presentable
-  include EachBatch
   include BatchNullifyDependentAssociations
 
   DESCRIPTION_LENGTH_MAX = 512.kilobytes
@@ -141,6 +140,10 @@ class Label < ApplicationRecord
     end
   end
 
+  def self.in_groups_of_projects(projects)
+    where(group_id: projects.joins(:namespace).where(namespaces: { type: Group.sti_name }).select(:namespace_id))
+  end
+
   alias_attribute :name, :title
 
   def self.reference_prefix
@@ -164,7 +167,7 @@ class Label < ApplicationRecord
         | # Integer-based label ID, or
           (?<label_name>
               # String-based single-word label title, or
-              #{Gitlab::Regex.sep_by_1(/:{1,2}/, /[A-Za-z0-9_\-\?\.&]+/)}
+              #{Gitlab::Regex.sep_by_1(/:{1,2}/, /[A-Za-z0-9_\-?.&]+/)}
               (?<!\.|\?)
             |
               # String-based multi-word label surrounded in quotes
@@ -261,8 +264,8 @@ class Label < ApplicationRecord
   end
 
   def as_json(options = {})
-    super(options).tap do |json|
-      json[:type] = self.try(:type)
+    super.tap do |json|
+      json[:type] = try(:type)
       json[:priority] = priority(options[:project]) if options.key?(:project)
       json[:textColor] = text_color
     end

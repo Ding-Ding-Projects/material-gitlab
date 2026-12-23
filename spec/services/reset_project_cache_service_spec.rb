@@ -6,7 +6,7 @@ RSpec.describe ResetProjectCacheService, feature_category: :continuous_integrati
   let(:project) { create(:project) }
   let(:user) { create(:user) }
 
-  subject { described_class.new(project, user).execute }
+  subject(:execute) { described_class.new(project, user).execute }
 
   context 'when project cache_index is nil' do
     before do
@@ -14,7 +14,7 @@ RSpec.describe ResetProjectCacheService, feature_category: :continuous_integrati
     end
 
     it 'sets project cache_index to one' do
-      expect { subject }.to change { project.reload.jobs_cache_index }.from(nil).to(1)
+      expect { execute }.to change { project.reload.jobs_cache_index }.from(nil).to(1)
     end
   end
 
@@ -24,7 +24,20 @@ RSpec.describe ResetProjectCacheService, feature_category: :continuous_integrati
     end
 
     it 'increments project cache index' do
-      expect { subject }.to change { project.reload.jobs_cache_index }.by(1)
+      expect { execute }.to change { project.reload.jobs_cache_index }.by(1)
     end
+  end
+
+  it 'logs an audit event' do
+    expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+      hash_including(
+        name: 'project_runner_cache_cleared',
+        author: user,
+        scope: project,
+        target: project
+      )
+    )
+
+    execute
   end
 end

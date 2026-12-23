@@ -9,6 +9,6 @@ description: Stores compliance violations detected in merge requests for audit a
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/74290
 milestone: '14.6'
 gitlab_schema: gitlab_main_org
-table_size: medium
+table_size: large
 sharding_key:
   target_project_id: projects

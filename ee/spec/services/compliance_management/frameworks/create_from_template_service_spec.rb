@@ -92,6 +92,38 @@ RSpec.describe ComplianceManagement::Frameworks::CreateFromTemplateService, feat
       end
     end
 
+    context 'with the eu_ai_act template' do
+      subject(:service) { described_class.new(user: user, group: group, template_id: 'eu_ai_act') }
+
+      it 'creates every requirement and control without errors', :aggregate_failures do
+        result = nil
+
+        expect { result = service.execute }
+          .to change { ComplianceManagement::ComplianceFramework::ComplianceRequirement.count }.by(12)
+          .and change { ComplianceManagement::ComplianceFramework::ComplianceRequirementsControl.count }.by(25)
+
+        expect(result.success?).to be true
+        expect(result.message).to be_blank
+        expect(result.payload[:framework].template_version).to eq(4)
+      end
+    end
+
+    context 'with the nist_ai_rmf template' do
+      subject(:service) { described_class.new(user: user, group: group, template_id: 'nist_ai_rmf') }
+
+      it 'creates every requirement and control without errors', :aggregate_failures do
+        result = nil
+
+        expect { result = service.execute }
+          .to change { ComplianceManagement::ComplianceFramework::ComplianceRequirement.count }.by(13)
+          .and change { ComplianceManagement::ComplianceFramework::ComplianceRequirementsControl.count }.by(34)
+
+        expect(result.success?).to be true
+        expect(result.message).to be_blank
+        expect(result.payload[:framework].template_version).to eq(4)
+      end
+    end
+
     context 'when user does not have permissions' do
       let(:stranger) { create(:user) }
 

@@ -4,7 +4,7 @@ import Api from '~/api';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import { updateHistory, setUrlParams, queryToObject } from '~/lib/utils/url_utility';
-import { __, sprintf } from '~/locale';
+import { __, s__, sprintf } from '~/locale';
 import Tracking from '~/tracking';
 
 import {
@@ -19,7 +19,10 @@ import {
 import EmptyResult from '~/vue_shared/components/empty_result.vue';
 import FilteredSearchBar from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
 import UserToken from '~/vue_shared/components/filtered_search_bar/tokens/user_token.vue';
-import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
+import { WORK_ITEM_TYPE_NAME_REQUIREMENTS } from '~/work_items/constants';
+import createWorkItemMutation from '~/work_items/graphql/create_work_item.mutation.graphql';
+import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 
 import {
   filterState,
@@ -27,7 +30,6 @@ import {
   STATE_PASSED,
   testReportStatusToValue,
 } from '../constants';
-import createRequirement from '../queries/create_requirement.mutation.graphql';
 import exportRequirement from '../queries/export_requirements.mutation.graphql';
 import projectRequirements from '../queries/project_requirements.query.graphql';
 import projectRequirementsCount from '../queries/project_requirements_count.query.graphql';
@@ -129,6 +131,27 @@ export default {
     },
   },
   apollo: {
+    workItemTypes: {
+      query: namespaceWorkItemTypesQuery,
+      variables() {
+        return { fullPath: this.projectPath };
+      },
+      skip() {
+        return !this.canCreateRequirement;
+      },
+      update(data) {
+        return data.namespace?.workItemTypes?.nodes || [];
+      },
+      error(error) {
+        createAlert({
+          message: s__(
+            'WorkItem|Something went wrong when fetching work item types. Please try again',
+          ),
+          captureError: true,
+          error,
+        });
+      },
+    },
     requirements: {
       query: projectRequirements,
       variables() {
@@ -228,6 +251,7 @@ export default {
       enableRequirementEdit: false,
       editedRequirement: null,
       createRequirementRequestActive: false,
+      workItemTypes: [],
       stateChangeRequestActiveFor: 0,
       currentPage: this.page,
       prevPageCursor: this.prev,
@@ -245,6 +269,9 @@ export default {
     };
   },
   computed: {
+    requirementTypeId() {
+      return this.workItemTypes.find(({ name }) => name === WORK_ITEM_TYPE_NAME_REQUIREMENTS)?.id;
+    },
     requirementsList() {
       return this.filterBy !== filterState.all
         ? this.requirements.list.filter(({ state }) => state === this.filterBy)
@@ -507,32 +534,40 @@ export default {
       this.editedRequirement = requirement;
     },
     handleNewRequirementSave({ title, description }) {
+      // The form's Cmd+Enter shortcut emits `save` even while the save button is disabled.
+      if (!this.requirementTypeId) {
+        return Promise.resolve();
+      }
+
       this.createRequirementRequestActive = true;
       return this.$apollo
         .mutate({
-          mutation: createRequirement,
+          mutation: createWorkItemMutation,
           variables: {
-            createRequirementInput: {
-              projectPath: this.projectPath,
+            input: {
+              namespacePath: this.projectPath,
+              workItemTypeId: this.requirementTypeId,
               title,
-              description,
+              descriptionWidget: { description },
             },
           },
         })
         .then((res) => {
-          const createReqMutation = res?.data?.createRequirement || {};
+          const createReqMutation = res?.data?.workItemCreate || {};
 
           if (createReqMutation.errors?.length === 0) {
             this.$apollo.queries.requirementsCount.refetch();
             this.$apollo.queries.requirements.refetch();
             this.$toast.show(
               sprintf(__('Requirement %{reference} has been added'), {
-                reference: `REQ-${createReqMutation.requirement.iid}`,
+                reference: `#${createReqMutation.workItem.iid}`,
               }),
             );
             this.showRequirementCreateDrawer = false;
           } else {
-            throw new Error(`Error creating a requirement ${res.message}`);
+            throw new Error(
+              `Error creating a requirement ${(createReqMutation.errors || []).join(', ')}`,
+            );
           }
         })
         .catch((e) => {
@@ -540,8 +575,8 @@ export default {
             message: __('Something went wrong while creating a requirement.'),
             parent: this.$el,
             captureError: true,
+            error: e,
           });
-          throw new Error(`Error creating a requirement ${e.message}`);
         })
         .finally(() => {
           this.createRequirementRequestActive = false;
@@ -718,12 +753,13 @@ export default {
       recent-searches-storage-key="requirements"
       terms-as-tokens
       class="row-content-block"
-      @onFilter="handleFilterRequirements"
-      @onSort="handleSortRequirements"
+      @on-filter="handleFilterRequirements"
+      @on-sort="handleSortRequirements"
     />
     <requirement-create-form
       :drawer-open="showRequirementCreateDrawer"
       :requirement-request-active="createRequirementRequestActive"
+      :save-disabled="!requirementTypeId"
       @save="handleNewRequirementSave"
       @drawer-close="handleNewRequirementCancel"
     />

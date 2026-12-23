@@ -28,11 +28,13 @@ describe('content_editor/services/serializer/alert_title', () => {
     });
   });
 
-  it('does not duplicate default title when custom title matches default', () => {
-    Object.values(ALERT_TYPES).forEach((type) => {
-      expect(serialize(alert({ type }, alertTitle(DEFAULT_ALERT_TITLES[type])))).toBe(
-        `> [!${type}]`,
-      );
+  describe('when custom title matches default', () => {
+    it('does not duplicate default title', () => {
+      Object.values(ALERT_TYPES).forEach((type) => {
+        expect(serialize(alert({ type }, alertTitle(DEFAULT_ALERT_TITLES[type])))).toBe(
+          `> [!${type}]`,
+        );
+      });
     });
   });
 });

@@ -1,6 +1,6 @@
 <script>
 import { GlCard, GlButton, GlIcon, GlTooltipDirective as GlTooltip } from '@gitlab/ui';
-import { __, s__, sprintf } from '~/locale';
+import { __, sprintf } from '~/locale';
 import { SCANNER_TYPE } from 'ee/on_demand_scans/constants';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
@@ -45,10 +45,6 @@ export default {
   emits: ['edit', 'select-profile'],
   i18n: {
     editTitle: __('Edit %{profileType} profile'),
-    selectTitle: __('Select Profile'),
-    selectBtnText: __('Select'),
-    selectedProfileLabel: __('In use'),
-    selectedProfileTooltip: s__('DastProfiles|Profile is being used by this on-demand scan'),
   },
   computed: {
     disableSelectButton() {
@@ -69,16 +65,16 @@ export default {
       <div class="gl-flex gl-items-center gl-justify-between">
         <div>
           <h3 class="gl-my-0 gl-inline gl-text-lg">
-            <slot name="title"></slot>
+            <slot name="title" />
           </h3>
           <span
             v-if="isProfileInUse"
-            v-gl-tooltip="$options.i18n.selectedProfileTooltip"
+            v-gl-tooltip="s__('DastProfiles|Profile is being used by this on-demand scan')"
             data-testid="in-use-label"
             class="gl-pl-2 gl-text-success"
           >
             <gl-icon name="check-circle-filled" :size="16" variant="success" />
-            {{ $options.i18n.selectedProfileLabel }}
+            {{ __('In use') }}
           </span>
         </div>
         <div v-if="allowSelection || isEditable" class="gl-flex gl-gap-x-3">
@@ -90,9 +86,9 @@ export default {
             size="small"
             category="secondary"
             :disabled="disableSelectButton"
-            :title="$options.i18n.selectTitle"
+            :title="__('Select Profile')"
             @click="$emit('select-profile')"
-            >{{ $options.i18n.selectBtnText }}</gl-button
+            >{{ __('Select') }}</gl-button
           >
           <gl-button
             v-if="isEditable"
@@ -108,6 +104,6 @@ export default {
         </div>
       </div>
     </template>
-    <template v-if="glSlots().summary" #default><slot name="summary"></slot></template>
+    <template v-if="glSlots().summary" #default><slot name="summary" /></template>
   </gl-card>
 </template>

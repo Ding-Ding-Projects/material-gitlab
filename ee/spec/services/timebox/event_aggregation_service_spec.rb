@@ -58,7 +58,7 @@ end
 RSpec.describe Timebox::EventAggregationService, :aggregate_failures, feature_category: :team_planning do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:timebox_start_date) { Date.today }
+  let_it_be(:timebox_start_date) { Date.current }
   let_it_be(:timebox_end_date) { timebox_start_date + 2.weeks }
 
   let(:scoped_projects) { group.projects }

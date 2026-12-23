@@ -97,6 +97,10 @@ module BulkImports
             pipeline: BulkImports::Projects::Pipelines::ServiceDeskSettingPipeline,
             stage: 4
           },
+          ci_cd_settings: {
+            pipeline: BulkImports::Projects::Pipelines::CiCdSettingsPipeline,
+            stage: 4
+          },
           releases: {
             pipeline: BulkImports::Projects::Pipelines::ReleasesPipeline,
             stage: 4

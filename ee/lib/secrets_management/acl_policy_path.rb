@@ -7,14 +7,6 @@ module SecretsManagement
     attr_accessor :path, :capabilities, :granted_by, :denied_parameters, :required_parameters, :allowed_parameters,
       :expired_at
 
-    # Individual capabilities
-    CAP_CREATE = "create"
-    CAP_READ = "read"
-    CAP_UPDATE = "update"
-    CAP_PATCH = "patch"
-    CAP_DELETE = "delete"
-    CAP_LIST = "list"
-
     def self.build_from_hash(path, object)
       capabilities = Set.new(object["capabilities"]) if object.key?("capabilities")
 

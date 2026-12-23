@@ -16,6 +16,7 @@ classes:
 - Packages::Pypi::Package
 - Packages::Rpm::Package
 - Packages::Rubygems::Package
+- Packages::Swift::Package
 - Packages::TerraformModule::Package
 feature_categories:
 - package_registry

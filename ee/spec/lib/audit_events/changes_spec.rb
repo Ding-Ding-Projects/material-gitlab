@@ -43,14 +43,14 @@ RSpec.describe AuditEvents::Changes, feature_category: :audit_events do
 
       context 'for a sensitive column' do
         it 'does not audit log the value of a sensitive column' do
-          user.update!(static_object_token: 'super secret')
+          user.update!(static_object_token_encrypted: 'super secret')
 
-          foo_instance.audit_changes(:static_object_token, options)
+          foo_instance.audit_changes(:static_object_token_encrypted, options)
 
           audit_event = AuditEventReader.last
           expect(audit_event.entity_id).to eq(user.id)
           expect(audit_event.entity_type).to eq(user.class.name)
-          expect(audit_event.details).to eq({ change: :static_object_token,
+          expect(audit_event.details).to eq({ change: :static_object_token_encrypted,
                                               author_name: current_user.name,
                                               author_class: current_user.class.name,
                                               event_name: "audit_operation",
@@ -59,19 +59,19 @@ RSpec.describe AuditEvents::Changes, feature_category: :audit_events do
                                               target_details: user.name,
                                               target_id: user.id,
                                               target_type: user.class.name,
-                                              custom_message: "Changed static_object_token" })
+                                              custom_message: "Changed static_object_token_encrypted" })
         end
 
         it 'logs a message in AppJsonLogger' do
-          user.update!(static_object_token: 'super secret')
+          user.update!(static_object_token_encrypted: 'super secret')
 
           expect(Gitlab::AppJsonLogger).to receive(:warn).with(
             class: 'User',
-            column: :static_object_token,
-            message: 'Sensitive column `static_object_token`, removing values from audit log'
+            column: :static_object_token_encrypted,
+            message: 'Sensitive column `static_object_token_encrypted`, removing values from audit log'
           )
 
-          foo_instance.audit_changes(:static_object_token, options)
+          foo_instance.audit_changes(:static_object_token_encrypted, options)
         end
       end
 

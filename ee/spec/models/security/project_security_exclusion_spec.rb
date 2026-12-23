@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::ProjectSecurityExclusion, feature_category: :secret_detection, type: :model do
+RSpec.describe Security::ProjectSecurityExclusion, feature_category: :secret_detection do
   describe 'associations' do
     it { is_expected.to belong_to(:project) }
   end

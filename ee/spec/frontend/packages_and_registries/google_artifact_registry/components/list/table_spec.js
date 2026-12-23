@@ -69,10 +69,14 @@ describe('ListTable', () => {
     expect(findLoadingIcon().exists()).toBe(true);
   });
 
-  it('renders alert when `errorMessage` exists', () => {
-    createComponent(shallowMountExtended, { errorMessage: 'Error', sort: {} });
+  describe('when `errorMessage` exists', () => {
+    beforeEach(() => {
+      createComponent(shallowMountExtended, { errorMessage: 'Error', sort: {} });
+    });
 
-    expect(findAlert().text()).toBe('Error');
+    it('renders alert', () => {
+      expect(findAlert().text()).toBe('Error');
+    });
   });
 
   it('renders a table with the correct header fields', () => {
@@ -163,23 +167,29 @@ describe('ListTable', () => {
         expect(findMoreTagsBadge().attributes('aria-hidden')).toEqual('true');
       });
 
-      it('renders "1 more tag" badge when there are three tags', () => {
-        expect(findMoreTagsBadge().text()).toEqual('+1');
-        expect(findMoreTagsBadge().attributes('title')).toEqual('1 more tag');
-        expect(findMoreTagsScreenReaderText().text()).toEqual('1 more tag');
+      describe('when there are three tags', () => {
+        it('renders "1 more tag" badge', () => {
+          expect(findMoreTagsBadge().text()).toEqual('+1');
+          expect(findMoreTagsBadge().attributes('title')).toEqual('1 more tag');
+          expect(findMoreTagsScreenReaderText().text()).toEqual('1 more tag');
+        });
       });
 
-      it('renders "2 more tags" badge when there are four tags', () => {
-        createComponent(
-          mountExtended,
-          getDefaultProps({
-            tags: ['latest', 'v1.0.0', 'v1.0.1', 'v1.0.2'],
-          }),
-        );
+      describe('when there are four tags', () => {
+        beforeEach(() => {
+          createComponent(
+            mountExtended,
+            getDefaultProps({
+              tags: ['latest', 'v1.0.0', 'v1.0.1', 'v1.0.2'],
+            }),
+          );
+        });
 
-        expect(findMoreTagsBadge().text()).toEqual('+2');
-        expect(findMoreTagsBadge().attributes('title')).toEqual('2 more tags');
-        expect(findMoreTagsScreenReaderText().text()).toEqual('2 more tags');
+        it('renders "2 more tags" badge', () => {
+          expect(findMoreTagsBadge().text()).toEqual('+2');
+          expect(findMoreTagsBadge().attributes('title')).toEqual('2 more tags');
+          expect(findMoreTagsScreenReaderText().text()).toEqual('2 more tags');
+        });
       });
 
       it('does not render more tags badge', () => {

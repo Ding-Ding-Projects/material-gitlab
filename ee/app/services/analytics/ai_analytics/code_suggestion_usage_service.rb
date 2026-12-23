@@ -4,6 +4,7 @@ module Analytics
   module AiAnalytics
     class CodeSuggestionUsageService
       include CommonUsageService
+      include Gitlab::Utils::StrongMemoize
 
       QUERY = <<~SQL
         SELECT %{fields}
@@ -12,12 +13,30 @@ module Analytics
       CODE_CONTRIBUTORS_COUNT_QUERY = <<~SQL
         SELECT COUNT(DISTINCT author_id)
         FROM "contributions"
-        WHERE startsWith(path, {traversal_path:String})
+        WHERE startsWith(path, {contributions_traversal_path:String})
         AND "contributions"."created_at" >= {from:Date}
         AND "contributions"."created_at" <= {to:Date}
         AND "contributions"."action" = 5
       SQL
       private_constant :CODE_CONTRIBUTORS_COUNT_QUERY
+
+      # contributions_new.created_at is a DateTime64, so `< to + 1` keeps the whole last day.
+      NEW_CODE_CONTRIBUTORS_COUNT_QUERY = <<~SQL
+        SELECT COUNT(DISTINCT author_id)
+        FROM (
+          SELECT
+            argMax(author_id, "contributions_new".version) AS author_id,
+            argMax(deleted, "contributions_new".version) AS deleted
+          FROM contributions_new
+          WHERE startsWith(path, {contributions_traversal_path:String})
+          AND "contributions_new"."action" = 5
+          AND "contributions_new"."created_at" >= {from:Date}
+          AND "contributions_new"."created_at" < {to:Date} + 1
+          GROUP BY id
+        ) contributions_new
+        WHERE deleted = false
+      SQL
+      private_constant :NEW_CODE_CONTRIBUTORS_COUNT_QUERY
 
       code_suggestion_usage_events = ::Ai::UsageEvent.events.values_at(
         'code_suggestions_requested',
@@ -25,47 +44,11 @@ module Analytics
         'code_suggestion_direct_access_token_refresh'
       ).join(', ')
 
-      # Can be removed with deprecated fields from GraphQL aiMetrics endpoint
-      # more information at https://gitlab.com/gitlab-org/gitlab/-/issues/536606
-      CODE_SUGGESTIONS_CONTRIBUTORS_COUNT_QUERY = <<~SQL.freeze
-        SELECT COUNT(DISTINCT user_id)
-          FROM code_suggestion_events_daily
-          WHERE startsWith(namespace_path, {traversal_path:String})
-          AND date >= {from:Date}
-          AND date <= {to:Date}
-          AND event IN (#{code_suggestion_usage_events})
-      SQL
-      private_constant :CODE_SUGGESTIONS_CONTRIBUTORS_COUNT_QUERY
-
-      # Can be removed with deprecated fields from GraphQL aiMetrics endpoint
-      # more information at https://gitlab.com/gitlab-org/gitlab/-/issues/536606
-      CODE_SUGGESTIONS_SHOWN_COUNT_QUERY = <<~SQL.freeze
-        SELECT SUM(occurrences)
-        FROM code_suggestion_events_daily
-        WHERE startsWith(namespace_path, {traversal_path:String})
-        AND date >= {from:Date}
-        AND date <= {to:Date}
-        AND event = #{::Ai::UsageEvent.events['code_suggestion_shown_in_ide']}
-      SQL
-      private_constant :CODE_SUGGESTIONS_SHOWN_COUNT_QUERY
-
-      # Can be removed with deprecated fields from GraphQL aiMetrics endpoint
-      # more information at https://gitlab.com/gitlab-org/gitlab/-/issues/536606
-      CODE_SUGGESTIONS_ACCEPTED_COUNT_QUERY = <<~SQL.freeze
-        SELECT SUM(occurrences)
-        FROM code_suggestion_events_daily
-        WHERE startsWith(namespace_path, {traversal_path:String})
-        AND date >= {from:Date}
-        AND date <= {to:Date}
-        AND event = #{::Ai::UsageEvent.events['code_suggestion_accepted_in_ide']}
-      SQL
-      private_constant :CODE_SUGGESTIONS_ACCEPTED_COUNT_QUERY
-
       private_class_method def self.build_query(field_select_sql:, event_types_filter:)
         <<~SQL.freeze
           SELECT #{field_select_sql}
           FROM code_suggestion_events_daily
-          WHERE startsWith(namespace_path, {traversal_path:String})
+          WHERE startsWith(traversal_path, {traversal_path:String})
           AND date >= {from:Date}
           AND date <= {to:Date}
           AND event IN (#{event_types_filter})
@@ -129,12 +112,7 @@ module Analytics
       private_constant :IDE_NAMES_QUERY
 
       FIELDS_SUBQUERIES = {
-        # Legacy queries, can be removed with deprecated fields from GraphQL aiMetrics endpoint
         code_contributors_count: CODE_CONTRIBUTORS_COUNT_QUERY,
-        code_suggestions_contributors_count: CODE_SUGGESTIONS_CONTRIBUTORS_COUNT_QUERY,
-        code_suggestions_shown_count: CODE_SUGGESTIONS_SHOWN_COUNT_QUERY,
-        code_suggestions_accepted_count: CODE_SUGGESTIONS_ACCEPTED_COUNT_QUERY,
-        # New queries
         contributors_count: CONTRIBUTORS_COUNT_QUERY,
         shown_count: SHOWN_COUNT_QUERY,
         accepted_count: ACCEPTED_COUNT_QUERY,
@@ -157,11 +135,26 @@ module Analytics
       private
 
       def placeholders
+        # Legacy contributions paths lack the organization prefix.
         super.merge(
           languages: languages,
-          ide_names: ide_names
+          ide_names: ide_names,
+          contributions_traversal_path: namespace.traversal_path(with_organization: fetch_contributions_from_new_table?)
         )
       end
+
+      def field_subquery(field)
+        if field == :code_contributors_count && fetch_contributions_from_new_table?
+          return NEW_CODE_CONTRIBUTORS_COUNT_QUERY
+        end
+
+        super
+      end
+
+      def fetch_contributions_from_new_table?
+        ::Gitlab::ClickHouse.siphon_enabled?('events')
+      end
+      strong_memoize_attr :fetch_contributions_from_new_table?
     end
   end
 end

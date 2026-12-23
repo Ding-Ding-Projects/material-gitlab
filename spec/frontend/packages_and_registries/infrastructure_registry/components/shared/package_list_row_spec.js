@@ -60,16 +60,24 @@ describe('packages_list_row', () => {
   });
 
   describe('tags', () => {
-    it('renders package tags when a package has tags', () => {
-      mountComponent({ isGroup: false, packageEntity: packageWithTags });
+    describe('when a package has tags', () => {
+      beforeEach(() => {
+        mountComponent({ isGroup: false, packageEntity: packageWithTags });
+      });
 
-      expect(findPackageTags().exists()).toBe(true);
+      it('renders package tags', () => {
+        expect(findPackageTags().exists()).toBe(true);
+      });
     });
 
-    it('does not render when there are no tags', () => {
-      mountComponent();
+    describe('when there are no tags', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      expect(findPackageTags().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findPackageTags().exists()).toBe(false);
+      });
     });
   });
 
@@ -83,42 +91,62 @@ describe('packages_list_row', () => {
   });
 
   describe('showPackageType', () => {
-    it('shows the type when set', () => {
-      mountComponent();
+    describe('when set', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      expect(findInfrastructureIconAndName().exists()).toBe(true);
+      it('shows the type', () => {
+        expect(findInfrastructureIconAndName().exists()).toBe(true);
+      });
     });
 
-    it('does not show the type when not set', () => {
-      mountComponent({ showPackageType: false });
+    describe('when not set', () => {
+      beforeEach(() => {
+        mountComponent({ showPackageType: false });
+      });
 
-      expect(findInfrastructureIconAndName().exists()).toBe(false);
+      it('does not show the type', () => {
+        expect(findInfrastructureIconAndName().exists()).toBe(false);
+      });
     });
   });
 
   describe('published by author', () => {
-    it('shows the text when user is set', () => {
-      mountComponent({
-        packageEntity: { ...npmPackage },
+    describe('when user is set', () => {
+      beforeEach(() => {
+        mountComponent({
+          packageEntity: { ...npmPackage },
+        });
       });
 
-      expect(wrapper.text()).toContain('published by foo');
+      it('shows the text', () => {
+        expect(wrapper.text()).toContain('published by foo');
+      });
     });
 
-    it('is hidden when user is null', () => {
-      mountComponent({
-        packageEntity: { ...npmPackage, pipeline: { ...npmPackage.pipeline, user: null } },
+    describe('when user is null', () => {
+      beforeEach(() => {
+        mountComponent({
+          packageEntity: { ...npmPackage, pipeline: { ...npmPackage.pipeline, user: null } },
+        });
       });
 
-      expect(wrapper.text()).not.toContain('published by');
+      it('is hidden', () => {
+        expect(wrapper.text()).not.toContain('published by');
+      });
     });
   });
 
   describe('deleteAvailable', () => {
-    it('does not show when not set', () => {
-      mountComponent({ disableDelete: true });
+    describe('when not set', () => {
+      beforeEach(() => {
+        mountComponent({ disableDelete: true });
+      });
 
-      expect(findDeleteButton().exists()).toBe(false);
+      it('does not show', () => {
+        expect(findDeleteButton().exists()).toBe(false);
+      });
     });
   });
 
@@ -135,14 +163,17 @@ describe('packages_list_row', () => {
       });
     });
 
-    it('emits the package-to-delete event when the delete button is clicked', async () => {
-      mountComponent({ packageEntity: packageWithoutTags });
+    describe('when the delete button is clicked', () => {
+      beforeEach(async () => {
+        mountComponent({ packageEntity: packageWithoutTags });
+        findDeleteButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      findDeleteButton().vm.$emit('click');
-
-      await nextTick();
-      expect(wrapper.emitted('package-to-delete')).toHaveLength(1);
-      expect(wrapper.emitted('package-to-delete')[0]).toEqual([packageWithoutTags]);
+      it('emits the package-to-delete event', () => {
+        expect(wrapper.emitted('package-to-delete')).toHaveLength(1);
+        expect(wrapper.emitted('package-to-delete')[0]).toEqual([packageWithoutTags]);
+      });
     });
   });
 

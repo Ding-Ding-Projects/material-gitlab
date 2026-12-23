@@ -18,7 +18,10 @@ export const gitLabResolvers = {
             __typename: COUNTRY_TYPE,
           })),
         )
-        .catch(() => createAlert({ message: ERROR_FETCHING_COUNTRIES }));
+        .catch(() => {
+          createAlert({ message: ERROR_FETCHING_COUNTRIES });
+          return [];
+        });
     },
     states: (_, { countryId }) => {
       return Api.fetchStates(countryId)
@@ -29,7 +32,10 @@ export const gitLabResolvers = {
             __typename: STATE_TYPE,
           }));
         })
-        .catch(() => createAlert({ message: ERROR_FETCHING_STATES }));
+        .catch(() => {
+          createAlert({ message: ERROR_FETCHING_STATES });
+          return [];
+        });
     },
   },
 };

@@ -8,16 +8,14 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
     create(:security_orchestration_policy_configuration, security_policy_management_project: policy_project)
   end
 
-  def persist!(policies)
+  def persist!(policies, **attrs)
     described_class
-      .new(policy_configuration: policy_configuration, policies: policies, policy_type: policy_type)
+      .new(policy_configuration: policy_configuration, policies: policies, policy_type: policy_type, **attrs)
       .execute
   end
 
   def persist_with_force_resync!
-    described_class
-      .new(policy_configuration: policy_configuration, policies: policies, policy_type: policy_type, force_resync: true)
-      .execute
+    persist!(policies, sync_reason: :force_resync)
   end
 
   shared_examples "persists attributes" do
@@ -101,11 +99,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
 
       it 'calls EventPublisher with created policies' do
         expect(Security::SecurityOrchestrationPolicies::EventPublisher).to receive(:new).with({
-          db_policies: contain_exactly(
-            have_attributes(name: scan_finding_policy[:name]),
-            have_attributes(name: license_finding_policy[:name]),
-            have_attributes(name: any_merge_request_policy[:name])
-          ),
           created_policies: contain_exactly(
             have_attributes(name: scan_finding_policy[:name]),
             have_attributes(name: license_finding_policy[:name]),
@@ -113,7 +106,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
           ),
           policies_changes: [],
           deleted_policies: [],
-          force_resync: false
+          sync_reason: :policy_change
         }).and_call_original
 
         persist
@@ -250,6 +243,36 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
         end
       end
 
+      context 'when reassigned to a management project with identical policies' do
+        let_it_be(:new_policy_project) { create(:project) }
+        let(:policies) { pre_existing_policies }
+
+        before do
+          policy_configuration.update!(security_policy_management_project: new_policy_project)
+        end
+
+        it 'updates the management project of the policies and their rules without recreating them' do
+          expect { persist_with_force_resync! }
+            .to change { Security::Policy.type_approval_policy.distinct.pluck(:security_policy_management_project_id) }
+            .from([policy_project.id]).to([new_policy_project.id])
+            .and change { Security::ApprovalPolicyRule.distinct.pluck(:security_policy_management_project_id) }
+            .from([policy_project.id]).to([new_policy_project.id])
+            .and not_change { Security::ApprovalPolicyRule.order(:id).pluck(:id) }
+        end
+
+        context 'when a policy also changes without changing its rules' do
+          let(:policies) { [scan_finding_policy.merge(description: 'Updated description'), license_finding_policy] }
+
+          it 'updates the management project of the unchanged rules of the updated policy' do
+            expect { persist_with_force_resync! }
+              .to change { Security::ApprovalPolicyRule.distinct.pluck(:security_policy_management_project_id) }
+              .from([policy_project.id]).to([new_policy_project.id])
+              .and change { Security::Policy.type_approval_policy.order(:policy_index).pluck(:description) }
+              .and not_change { Security::ApprovalPolicyRule.order(:id).pluck(:id) }
+          end
+        end
+      end
+
       context 'with added policies' do
         let(:policies) { pre_existing_policies << any_merge_request_policy }
 
@@ -339,13 +362,10 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
 
         it 'calls EventPublisher with deleted policies' do
           expect(Security::SecurityOrchestrationPolicies::EventPublisher).to receive(:new).with({
-            db_policies: contain_exactly(
-              have_attributes(name: license_finding_policy[:name])
-            ),
             created_policies: [],
             policies_changes: [],
             deleted_policies: [Security::Policy.first],
-            force_resync: false
+            sync_reason: :policy_change
           }).and_call_original
 
           persist
@@ -363,15 +383,12 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
             persist_with_force_resync!
           end
 
-          it 'calls EventPublisher with force_resync set to true' do
+          it 'calls EventPublisher with sync_reason force_resync' do
             expect(Security::SecurityOrchestrationPolicies::EventPublisher).to receive(:new).with({
-              db_policies: contain_exactly(
-                have_attributes(name: license_finding_policy[:name])
-              ),
               created_policies: [],
               policies_changes: [],
               deleted_policies: [Security::Policy.first],
-              force_resync: true
+              sync_reason: :force_resync
             }).and_call_original
 
             persist_with_force_resync!
@@ -474,7 +491,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
           expect { persist }.to change {
             policy_configuration
               .security_policies.order(policy_index: :asc).flat_map(&:approval_policy_rules).flat_map(&:rule_index)
-          }.from(contain_exactly(0, 1)).to(contain_exactly(0, -1))
+          }.from(contain_exactly(0, 1)).to(contain_exactly(0, -2))
         end
 
         it 'calls CollectPoliciesAuditService with updated policies' do
@@ -490,13 +507,10 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
 
         it 'calls EventPublisher with deleted policies' do
           expect(Security::SecurityOrchestrationPolicies::EventPublisher).to receive(:new).with({
-            db_policies: contain_exactly(
-              have_attributes(name: policy_before[:name])
-            ),
             created_policies: [],
             policies_changes: [an_instance_of(Security::SecurityOrchestrationPolicies::PolicyComparer)],
             deleted_policies: [],
-            force_resync: false
+            sync_reason: :policy_change
           }).and_call_original
 
           persist
@@ -514,15 +528,12 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
             persist_with_force_resync!
           end
 
-          it 'calls EventPublisher with force_resync set to true' do
+          it 'calls EventPublisher with sync_reason force_resync' do
             expect(Security::SecurityOrchestrationPolicies::EventPublisher).to receive(:new).with({
-              db_policies: contain_exactly(
-                have_attributes(name: policy_before[:name])
-              ),
               created_policies: [],
               policies_changes: [an_instance_of(Security::SecurityOrchestrationPolicies::PolicyComparer)],
               deleted_policies: [],
-              force_resync: true
+              sync_reason: :force_resync
             }).and_call_original
 
             persist_with_force_resync!
@@ -717,6 +728,24 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
         end
       end
     end
+
+    context 'when an updated policy has a stray rules key' do
+      let(:pipeline_execution_policy) do
+        build(:pipeline_execution_policy, :with_policy_scope).merge(rules: [{ type: 'pipeline', branches: ['main'] }])
+      end
+
+      let(:policies) { [pipeline_execution_policy.merge(description: 'Updated description')] }
+
+      before do
+        persist!([pipeline_execution_policy])
+      end
+
+      it 'updates the policy without raising' do
+        expect { persist }.to change {
+          policy_configuration.security_policies.reload.first.description
+        }.to('Updated description')
+      end
+    end
   end
 
   describe "pipeline execution schedule policies" do
@@ -769,6 +798,47 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
             end
           end
         end
+      end
+    end
+
+    context 'when reassigned to a management project with identical policies' do
+      let_it_be(:new_policy_project) { create(:project) }
+      let_it_be(:schedule_project) { create(:project) }
+
+      let(:persisted_policy) { policy_configuration.security_policies.type_pipeline_execution_schedule_policy.first }
+
+      before do
+        persist!(policies)
+        policy_configuration.update!(security_policy_management_project: new_policy_project)
+      end
+
+      it 'updates the management project of the existing policy without recreating it' do
+        expect { persist_with_force_resync! }
+          .to change { persisted_policy.reload.security_policy_management_project_id }
+          .from(policy_project.id).to(new_policy_project.id)
+          .and not_change { Security::Policy.order(:id).pluck(:id) }
+      end
+
+      it 'keeps existing schedules valid' do
+        create(:security_policy_project_link, security_policy: persisted_policy, project: schedule_project)
+        schedule = create(:security_pipeline_execution_project_schedule,
+          security_policy: persisted_policy, project: schedule_project)
+
+        expect { persist_with_force_resync! }
+          .to change { schedule.reload.policy_still_valid? }.from(false).to(true)
+      end
+
+      it 'does not update soft-deleted policies or policies of other types' do
+        soft_deleted_policy = create(:security_policy, :pipeline_execution_schedule_policy, :deleted,
+          security_orchestration_policy_configuration: policy_configuration,
+          security_policy_management_project: policy_project)
+        other_type_policy = create(:security_policy, :scan_execution_policy, policy_index: 0,
+          security_orchestration_policy_configuration: policy_configuration,
+          security_policy_management_project: policy_project)
+
+        expect { persist_with_force_resync! }
+          .to not_change { soft_deleted_policy.reload.security_policy_management_project_id }
+          .and not_change { other_type_policy.reload.security_policy_management_project_id }
       end
     end
   end
@@ -839,9 +909,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
   describe "dependency firewall policies" do
     let(:policy_type) { :dependency_firewall_policy }
 
-    let(:dependency_firewall_policy) do
-      build(:dependency_firewall_policy)
-    end
+    let(:dependency_firewall_policy) { build(:dependency_firewall_policy, :with_fallback_behavior) }
 
     let(:policies) do
       [dependency_firewall_policy]
@@ -880,7 +948,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
                 checksum: Security::Policy.checksum(dependency_firewall_policy),
                 enabled: true,
                 content: dependency_firewall_policy
-                            .slice(:bypass_settings, :enabled, :enforcement_type, :name, :rules)
+                            .slice(:bypass_settings, :enabled, :enforcement_type, :fallback_behavior, :name, :rules)
                             .deep_stringify_keys
               }
             ]
@@ -910,6 +978,20 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
 
     specify do
       expect { execute }.to change { policy_configuration.security_policies.count }.by(2)
+    end
+  end
+
+  describe 'triggered by a policy configuration assignment' do
+    let(:policy_type) { :approval_policy }
+    let(:policies) { [build(:approval_policy)] }
+
+    subject(:persist) { persist!(policies, sync_reason: :configuration_assigned) }
+
+    it 'publishes the events with sync_reason configuration_assigned' do
+      expect(Security::SecurityOrchestrationPolicies::EventPublisher)
+        .to receive(:new).with(hash_including(sync_reason: :configuration_assigned)).and_call_original
+
+      persist
     end
   end
 
@@ -1123,6 +1205,268 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PersistPolicyService, '#
       let(:policies) { [] }
 
       include_examples 'does not track any feature usage events'
+    end
+  end
+
+  describe 'tracking dependency firewall policy rule changes', :clean_gitlab_redis_shared_state do
+    let(:policy_type) { :dependency_firewall_policy }
+    let(:project) { policy_configuration.project }
+    let(:namespace) { policy_configuration.namespace }
+
+    let(:license_rule) do
+      { type: 'license', denied: [{ name: 'MIT' }] }
+    end
+
+    let(:risk_severity_rule) do
+      { type: 'risk_severity', denied: [{ severity: 'high', threshold: 0 }] }
+    end
+
+    let(:service) do
+      described_class.new(
+        policy_configuration: policy_configuration,
+        policies: policies,
+        policy_type: policy_type
+      )
+    end
+
+    subject(:execute) { service.execute }
+
+    context 'when creating a policy with two rules of different types (enforced)' do
+      let(:policies) do
+        [build(:dependency_firewall_policy,
+          rules: [license_rule, risk_severity_rule],
+          enforcement_type: 'enforced')]
+      end
+
+      it 'fires one create event per rule with correct property and value=1' do
+        expect { execute }
+          .to trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'create', property: 'license', value: 1 })
+          .and trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'create', property: 'risk_severity', value: 1 })
+      end
+    end
+
+    context 'when creating a policy with warn enforcement' do
+      let(:policies) do
+        [build(:dependency_firewall_policy,
+          rules: [license_rule],
+          enforcement_type: 'warn')]
+      end
+
+      it 'fires the create event with value=0' do
+        expect { execute }
+          .to trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'create', property: 'license', value: 0 })
+      end
+    end
+
+    context 'when the policy_type is not :dependency_firewall_policy' do
+      let(:policy_type) { :scan_execution_policy }
+      let(:policies) { [build(:scan_execution_policy)] }
+
+      it 'fires no dependency firewall events' do
+        expect { execute }
+          .not_to trigger_internal_events('dependency_firewall_policy_rule_changed')
+      end
+    end
+
+    context 'when adding a rule to an existing policy' do
+      let(:policy_name) { 'existing-df-policy' }
+      let(:policies) do
+        [build(:dependency_firewall_policy,
+          name: policy_name,
+          rules: [license_rule, risk_severity_rule],
+          enforcement_type: 'enforced')]
+      end
+
+      before do
+        policy = create(:security_policy, :dependency_firewall_policy,
+          name: policy_name,
+          security_orchestration_policy_configuration: policy_configuration,
+          content: {
+            name: policy_name,
+            enabled: true,
+            enforcement_type: 'enforced',
+            rules: [license_rule],
+            bypass_settings: {}
+          }.deep_stringify_keys)
+        create(:dependency_firewall_policy_rule,
+          security_policy: policy,
+          rule_index: 0,
+          type: Security::DependencyFirewallPolicyRule.types[:license],
+          content: license_rule.except(:type))
+      end
+
+      it 'fires a single create event for the newly added rule' do
+        expect { execute }
+          .to trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'create', property: 'risk_severity', value: 1 })
+          .exactly(1).time
+      end
+    end
+
+    context 'when updating an existing rule content' do
+      let(:policy_name) { 'existing-df-policy-update' }
+      let(:updated_license_rule) do
+        { type: 'license', denied: [{ name: 'GPL-3.0' }] }
+      end
+
+      let(:policies) do
+        [build(:dependency_firewall_policy,
+          name: policy_name,
+          rules: [updated_license_rule],
+          enforcement_type: 'enforced')]
+      end
+
+      before do
+        policy = create(:security_policy, :dependency_firewall_policy,
+          name: policy_name,
+          security_orchestration_policy_configuration: policy_configuration,
+          content: {
+            name: policy_name,
+            enabled: true,
+            enforcement_type: 'enforced',
+            rules: [license_rule],
+            bypass_settings: {}
+          }.deep_stringify_keys)
+        create(:dependency_firewall_policy_rule,
+          security_policy: policy,
+          rule_index: 0,
+          type: Security::DependencyFirewallPolicyRule.types[:license],
+          content: license_rule.except(:type))
+      end
+
+      it 'fires a single update event with property=license' do
+        expect { execute }
+          .to trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'update', property: 'license', value: 1 })
+          .exactly(1).time
+      end
+    end
+
+    context 'when removing a rule from an existing policy' do
+      let(:policy_name) { 'existing-df-policy-delete-rule' }
+      let(:policies) do
+        [build(:dependency_firewall_policy,
+          name: policy_name,
+          rules: [license_rule],
+          enforcement_type: 'enforced')]
+      end
+
+      before do
+        policy = create(:security_policy, :dependency_firewall_policy,
+          name: policy_name,
+          security_orchestration_policy_configuration: policy_configuration,
+          content: {
+            name: policy_name,
+            enabled: true,
+            enforcement_type: 'enforced',
+            rules: [license_rule, risk_severity_rule],
+            bypass_settings: {}
+          }.deep_stringify_keys)
+        create(:dependency_firewall_policy_rule,
+          security_policy: policy,
+          rule_index: 0,
+          type: Security::DependencyFirewallPolicyRule.types[:license],
+          content: license_rule.except(:type))
+        create(:dependency_firewall_policy_rule,
+          security_policy: policy,
+          rule_index: 1,
+          type: Security::DependencyFirewallPolicyRule.types[:risk_severity],
+          content: risk_severity_rule.except(:type))
+      end
+
+      it 'fires a single delete event for the removed rule' do
+        expect { execute }
+          .to trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'delete', property: 'risk_severity', value: 1 })
+          .exactly(1).time
+      end
+    end
+
+    context 'when enforcement flips from enforced to warn while a rule is updated' do
+      let(:policy_name) { 'flipped-df-policy' }
+      let(:updated_license_rule) do
+        { type: 'license', denied: [{ name: 'GPL-3.0' }] }
+      end
+
+      let(:policies) do
+        [build(:dependency_firewall_policy,
+          name: policy_name,
+          rules: [updated_license_rule],
+          enforcement_type: 'warn')]
+      end
+
+      before do
+        policy = create(:security_policy, :dependency_firewall_policy,
+          name: policy_name,
+          security_orchestration_policy_configuration: policy_configuration,
+          content: {
+            name: policy_name,
+            enabled: true,
+            enforcement_type: 'enforced',
+            rules: [license_rule],
+            bypass_settings: {}
+          }.deep_stringify_keys)
+        create(:dependency_firewall_policy_rule,
+          security_policy: policy,
+          rule_index: 0,
+          type: Security::DependencyFirewallPolicyRule.types[:license],
+          content: license_rule.except(:type))
+      end
+
+      it 'emits the update event with value=0 (post-change enforcement)' do
+        expect { execute }
+          .to trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'update', property: 'license', value: 0 })
+          .exactly(1).time
+      end
+    end
+
+    context 'when deleting a whole policy that had two rules' do
+      let(:policy_name) { 'to-be-deleted-df-policy' }
+      let(:policies) { [] }
+
+      before do
+        policy = create(:security_policy, :dependency_firewall_policy,
+          name: policy_name,
+          security_orchestration_policy_configuration: policy_configuration,
+          content: {
+            name: policy_name,
+            enabled: true,
+            enforcement_type: 'warn',
+            rules: [license_rule, risk_severity_rule],
+            bypass_settings: {}
+          }.deep_stringify_keys)
+        create(:dependency_firewall_policy_rule,
+          security_policy: policy,
+          rule_index: 0,
+          type: Security::DependencyFirewallPolicyRule.types[:license],
+          content: license_rule.except(:type))
+        create(:dependency_firewall_policy_rule,
+          security_policy: policy,
+          rule_index: 1,
+          type: Security::DependencyFirewallPolicyRule.types[:risk_severity],
+          content: risk_severity_rule.except(:type))
+      end
+
+      it 'fires one delete event per rule with value=0 (warn)' do
+        expect { execute }
+          .to trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'delete', property: 'license', value: 0 })
+          .and trigger_internal_events('dependency_firewall_policy_rule_changed')
+          .with(project: project, namespace: namespace,
+            additional_properties: { label: 'delete', property: 'risk_severity', value: 0 })
+      end
     end
   end
 

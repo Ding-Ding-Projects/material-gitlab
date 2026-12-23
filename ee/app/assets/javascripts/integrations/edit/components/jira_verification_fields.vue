@@ -76,11 +76,7 @@ export default {
     >
       {{ s__('JiraService|Enable Jira verification') }}
       <template #help>
-        {{
-          s__(
-            'JiraService|Verify Jira issues referenced in commit messages exist before allowing the push.',
-          )
-        }}
+        {{ s__('JiraService|Check commits against the selected rules before allowing the push.') }}
       </template>
     </gl-form-checkbox>
 
@@ -98,7 +94,9 @@ export default {
         {{ s__('JiraService|Check issue exists') }}
         <template #help>
           {{
-            s__('JiraService|Verify the Jira issues referenced in commit messages exist in Jira.')
+            s__(
+              'JiraService|Require every commit message to reference a Jira issue that exists in Jira.',
+            )
           }}
         </template>
       </gl-form-checkbox>
@@ -118,7 +116,7 @@ export default {
         <template #help>
           {{
             s__(
-              'JiraService|Verify the committer is the assignee of the Jira issues referenced in commit messages.',
+              'JiraService|Verify the commit author is the assignee of the referenced Jira issue. Commits without an existing Jira issue, and unassigned issues, pass this check.',
             )
           }}
         </template>
@@ -137,7 +135,11 @@ export default {
       >
         {{ s__('JiraService|Check issue status') }}
         <template #help>
-          {{ s__('JiraService|Verify the status of Jira issues referenced in commit messages.') }}
+          {{
+            s__(
+              'JiraService|Verify the referenced Jira issue has one of the allowed statuses. Commits without an existing Jira issue pass this check.',
+            )
+          }}
         </template>
       </gl-form-checkbox>
 
@@ -145,7 +147,11 @@ export default {
         v-if="jiraStatusCheckEnabled"
         :label="s__('JiraService|Allowed statuses')"
         label-for="service_jira_allowed_statuses_as_string"
-        :description="s__('JiraService|Comma-separated list of allowed Jira issue statuses.')"
+        :description="
+          s__(
+            'JiraService|Comma-separated list of allowed Jira issue statuses. Statuses are case-sensitive.',
+          )
+        "
         class="gl-mt-3 gl-pl-6"
         data-testid="jira-allowed-statuses"
       >

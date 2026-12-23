@@ -30,7 +30,7 @@ describe('IntegrationSectionConnection', () => {
     });
     wrapper = shallowMount(IntegrationSectionConnection, {
       propsData: { ...props },
-      pinia,
+      global: { plugins: [pinia] },
       stubs: {
         JiraAuthFields: JiraAuthFieldsStub,
       },
@@ -81,10 +81,14 @@ describe('IntegrationSectionConnection', () => {
         });
       });
 
-      it('does not render DynamicField when fields is empty', () => {
-        createComponent();
+      describe('when fields is empty', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findAllDynamicFields()).toHaveLength(0);
+        it('does not render DynamicField', () => {
+          expect(findAllDynamicFields()).toHaveLength(0);
+        });
       });
     });
 
@@ -118,14 +122,18 @@ describe('IntegrationSectionConnection', () => {
         expect(findAllDynamicFields().at(0).props('name')).toBe(mockField.name);
       });
 
-      it('updates auth type when JiraAuthFields emits change-auth-type', async () => {
+      describe('when JiraAuthFields emits change-auth-type', () => {
         const serviceAccountAuthType = jiraAuthTypes.SERVICE_ACCOUNT;
 
-        findJiraAuthFields().vm.$emit('change-auth-type', serviceAccountAuthType);
+        beforeEach(async () => {
+          findJiraAuthFields().vm.$emit('change-auth-type', serviceAccountAuthType);
 
-        await nextTick();
+          await nextTick();
+        });
 
-        expect(findJiraAuthFields().props('currentAuthType')).toBe(serviceAccountAuthType);
+        it('updates auth type', () => {
+          expect(findJiraAuthFields().props('currentAuthType')).toBe(serviceAccountAuthType);
+        });
       });
     });
   });

@@ -8,54 +8,25 @@ import {
   GlTooltipDirective,
 } from '@gitlab/ui';
 import { mapState } from 'pinia';
+import { escape } from 'lodash-es';
 import { __ } from '~/locale';
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { sanitize, titleInLinkSafeHtmlConfig } from '~/lib/dompurify';
-import { TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
-import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { isLoggedIn } from '~/lib/utils/common_utils';
 import StatusBadge from '~/issuable/components/status_badge.vue';
 import ImportedBadge from '~/vue_shared/components/imported_badge.vue';
 import { TYPE_MERGE_REQUEST } from '~/issues/constants';
 import DiscussionCounter from '~/notes/components/discussion_counter.vue';
-import TodoWidget from '~/sidebar/components/todo_toggle/sidebar_todo_widget.vue';
-import SubscriptionsWidget from '~/sidebar/components/subscriptions/sidebar_subscriptions_widget.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import SubmitReviewButton from '~/batch_comments/components/submit_review_button.vue';
-import RapidDiffsToggle from '~/rapid_diffs/app/rapid_diffs_toggle.vue';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { badgeState } from '~/merge_requests/badge_state';
 import { useMrNotes } from '~/mr_notes/store/legacy_mr_notes';
 import { useNotes } from '~/notes/store/legacy_notes';
-import titleSubscription from '../queries/title.subscription.graphql';
+import { EVENT_MR_TITLE_UPDATED } from '../constants';
 
 export default {
   name: 'StickyHeader',
   TYPE_MERGE_REQUEST,
-  apollo: {
-    $subscribe: {
-      // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
-      title: {
-        query() {
-          return titleSubscription;
-        },
-        variables() {
-          return {
-            issuableId: this.issuableId,
-          };
-        },
-        skip() {
-          return !this.issuableId;
-        },
-        result({ data: { mergeRequestMergeStatusUpdated } }) {
-          if (mergeRequestMergeStatusUpdated) {
-            this.titleHtml = mergeRequestMergeStatusUpdated.titleHtml;
-          }
-        },
-      },
-    },
-  },
   components: {
     SubmitReviewButton,
     GlIntersectionObserver,
@@ -66,16 +37,12 @@ export default {
     DiscussionCounter,
     StatusBadge,
     ImportedBadge,
-    TodoWidget,
-    SubscriptionsWidget,
     ClipboardButton,
-    RapidDiffsToggle,
   },
   directives: {
     SafeHtml,
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin()],
   inject: {
     defaultBranchName: { default: '' },
     projectPath: { default: null },
@@ -122,15 +89,6 @@ export default {
     badgeState() {
       return badgeState;
     },
-    issuableId() {
-      return convertToGraphQLId(TYPENAME_MERGE_REQUEST, this.getNoteableData.id);
-    },
-    issuableIid() {
-      return `${this.getNoteableData.iid}`;
-    },
-    isSignedIn() {
-      return isLoggedIn();
-    },
     isForked() {
       return this.projectPath !== this.sourceProjectPath;
     },
@@ -143,7 +101,7 @@ export default {
     },
     copySourceBranchTooltip() {
       const description = __('Copy branch name');
-      return shouldDisableShortcuts()
+      return keyboardShortcutsDisabled()
         ? description
         : sanitize(`${description} <kbd class="flat gl-ml-1" aria-hidden=true>b</kbd>`);
     },
@@ -158,12 +116,21 @@ export default {
       }
     },
   },
+  mounted() {
+    document.addEventListener(EVENT_MR_TITLE_UPDATED, this.handleTitleUpdated);
+  },
+  beforeUnmount() {
+    document.removeEventListener(EVENT_MR_TITLE_UPDATED, this.handleTitleUpdated);
+  },
   methods: {
     setStickyHeaderVisible(val) {
       this.isStickyHeaderVisible = val;
     },
     visitTab(e) {
       window.mrTabs?.clickTab(e);
+    },
+    handleTitleUpdated({ detail: { title, titleHtml } }) {
+      this.titleHtml = titleHtml ? sanitize(titleHtml) : escape(title);
     },
   },
   titleInLinkSafeHtmlConfig,
@@ -196,7 +163,8 @@ export default {
           <a
             v-safe-html:[$options.titleInLinkSafeHtmlConfig]="titleHtml"
             href="#top"
-            class="gl-my-0 gl-ml-1 gl-mr-2 gl-overflow-hidden gl-text-ellipsis gl-whitespace-nowrap gl-font-bold gl-text-default"
+            data-testid="sticky-header-title"
+            class="gl-my-0 gl-ml-1 gl-mr-2 gl-overflow-hidden gl-text-ellipsis gl-whitespace-nowrap gl-font-bold gl-text-heading"
           ></a>
           <div class="gl-flex gl-items-center">
             <gl-sprintf :message="__('%{source} %{copyButton} into %{target} %{targetCopyButton}')">
@@ -274,25 +242,11 @@ export default {
             </li>
           </ul>
           <div class="gl-flex gl-shrink-0 gl-flex-nowrap gl-items-center gl-gap-3">
-            <rapid-diffs-toggle v-if="glFeatures.rapidDiffsOnMrShow && activeTab === 'diffs'" />
             <discussion-counter
               :blocks-merge="blocksMerge"
               :can-resolve-discussion="canResolveDiscussion"
               compact
             />
-            <template v-if="isSignedIn">
-              <todo-widget
-                :issuable-id="issuableId"
-                :issuable-iid="issuableIid"
-                :full-path="projectPath"
-                issuable-type="merge_request"
-              />
-              <subscriptions-widget
-                :iid="issuableIid"
-                :full-path="projectPath"
-                issuable-type="merge_request"
-              />
-            </template>
             <submit-review-button />
           </div>
         </div>

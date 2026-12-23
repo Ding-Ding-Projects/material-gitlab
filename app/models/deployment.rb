@@ -8,16 +8,12 @@ class Deployment < ApplicationRecord
   include Importable
   include Gitlab::Utils::StrongMemoize
   include FastDestroyAll
-  include EachBatch
   include FromUnion # used in Environment's deployment associations
 
   StatusUpdateError = Class.new(StandardError)
   StatusSyncError = Class.new(StandardError)
 
   ARCHIVABLE_OFFSET = 50_000
-
-  ignore_column :id_convert_to_bigint, :project_id_convert_to_bigint, :environment_id_convert_to_bigint,
-    :user_id_convert_to_bigint, remove_with: '18.3', remove_after: '2025-09-01'
 
   belongs_to :project, optional: false
   belongs_to :environment, optional: false
@@ -223,10 +219,6 @@ class Deployment < ApplicationRecord
     end
   end
 
-  def self.find_successful_deployment!(iid)
-    success.find_by!(iid: iid)
-  end
-
   # It should be used with caution especially on chaining.
   # Fetching any unbounded or large intermediate dataset could lead to loading too many IDs into memory.
   # See: https://docs.gitlab.com/ee/development/database/multiple_databases.html#use-disable_joins-for-has_one-or-has_many-through-relations
@@ -329,14 +321,15 @@ class Deployment < ApplicationRecord
   def update_merge_request_metrics!
     return unless environment.production? && success?
 
+    # join_metrics scopes by merge_request_metrics.target_project_id so Postgres can seek the
+    # (target_project_id, merged_at) index instead of scanning every MR in the project.
+    # https://gitlab.com/gitlab-org/gitlab/-/issues/628635
     merge_requests = project.merge_requests
-                     .joins(:metrics)
-                     .where(target_branch: ref, merge_request_metrics: { first_deployed_to_production_at: nil })
+                     .join_metrics(project.id)
+                     .where(merge_request_metrics: { first_deployed_to_production_at: nil })
                      .where("merge_request_metrics.merged_at <= ?", finished_at)
 
-    if previous_deployment
-      merge_requests = merge_requests.where("merge_request_metrics.merged_at >= ?", previous_deployment.finished_at)
-    end
+    merge_requests = tag? ? tag_merge_requests(merge_requests) : branch_merge_requests(merge_requests)
 
     MergeRequest::Metrics
       .where(merge_request_id: merge_requests.select(:id), first_deployed_to_production_at: nil)
@@ -470,6 +463,18 @@ class Deployment < ApplicationRecord
   end
 
   private
+
+  def branch_merge_requests(merge_requests)
+    merge_requests = merge_requests.where(target_branch: ref)
+
+    return merge_requests unless previous_deployment
+
+    merge_requests.where("merge_request_metrics.merged_at >= ?", previous_deployment.finished_at)
+  end
+
+  def tag_merge_requests(merge_requests)
+    merge_requests.where(id: DeploymentMergeRequest.where(deployment_id: id).select(:merge_request_id))
+  end
 
   def update_status!(status)
     case status

@@ -7,7 +7,7 @@ module Mutations
         class Update < BaseMutation
           graphql_name 'AiCatalogAgentUpdate'
 
-          include ::Mutations::Ai::Catalog::ValidatesItemVisibility
+          include ::Mutations::Ai::Catalog::AiCatalogSaveRateLimitable
 
           field :item,
             ::Types::Ai::Catalog::AgentType,
@@ -64,8 +64,9 @@ module Mutations
 
           argument :mcp_servers, [::Types::GlobalIDType[::Ai::Catalog::McpServer]],
             required: false,
-            description: 'MCP servers to associate with the agent.',
+            description: "MCP servers to associate with the agent. At most #{::Ai::Catalog::ItemVersion::MCP_SERVERS_LIMIT}.",
             experiment: { milestone: '18.10' },
+            validates: { length: { maximum: ::Ai::Catalog::ItemVersion::MCP_SERVERS_LIMIT } },
             prepare: ->(global_ids, _ctx) do
               global_ids.map do |gid|
                 GitlabSchema.parse_gid(gid, expected_type: ::Ai::Catalog::McpServer).model_id.to_i
@@ -73,11 +74,16 @@ module Mutations
             end
 
           authorize :admin_ai_catalog_item
+          authorize_granular_token permissions: :update_ai_catalog_agent,
+            boundary_argument: :id, boundary: :project, boundary_type: :project
 
           validates mutually_exclusive: [:public, :visibility]
 
           def resolve(args)
             agent = authorized_find!(id: args.delete(:id))
+
+            return { item: nil, errors: [ai_catalog_save_rate_limited_message] } if ai_catalog_save_rate_limited?
+
             params = args.merge(item: agent)
 
             result = ::Ai::Catalog::Agents::UpdateService.new(

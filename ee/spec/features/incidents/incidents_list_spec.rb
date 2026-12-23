@@ -24,8 +24,8 @@ RSpec.describe 'Incident Management index', :js, feature_category: :incident_man
       expect(table).to have_content('Date created')
       expect(table).to have_content('Assignees')
 
-      expect(table).not_to have_content('Time to SLA')
-      expect(table).not_to have_content('Published')
+      expect(table).to have_no_content('Time to SLA')
+      expect(table).to have_no_content('Published')
     end
 
     shared_examples 'enabled SLA feature' do

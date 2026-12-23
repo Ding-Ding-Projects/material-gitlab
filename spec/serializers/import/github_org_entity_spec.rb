@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Import::GithubOrgEntity do
+RSpec.describe Import::GithubOrgEntity, feature_category: :importers do
   let(:org_data) do
     {
       'id' => 12345,
@@ -14,10 +14,10 @@ RSpec.describe Import::GithubOrgEntity do
     }
   end
 
-  subject { described_class.new(org_data).as_json }
+  subject(:json) { described_class.new(org_data).as_json }
 
   it 'exposes correct attributes' do
-    expect(subject.keys).to contain_exactly(
+    expect(json.keys).to contain_exactly(
       :description,
       :name
     )

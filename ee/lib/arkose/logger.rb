@@ -2,12 +2,13 @@
 
 module Arkose
   class Logger
-    attr_reader :session_token, :user, :response
+    attr_reader :session_token, :user, :response, :username
 
-    def initialize(session_token:, user: nil, verify_response: nil)
+    def initialize(session_token:, user: nil, verify_response: nil, username: nil)
       @session_token = session_token
       @user = user
       @response = verify_response
+      @username = user&.username || username
     end
 
     def log_successful_token_verification
@@ -26,6 +27,10 @@ module Arkose
       return unless response
 
       logger.info(build_message('Arkose challenge not solved'))
+    end
+
+    def log_challenge_skipped
+      logger.info(build_message('Arkose challenge skipped').merge(reason: 'Arkose is experiencing an outage'))
     end
 
     def log_failed_token_verification
@@ -51,7 +56,7 @@ module Arkose
 
     def build_message(message)
       attrs = Gitlab::ApplicationContext.current.merge(message: message, response: response.response)
-      attrs = attrs.merge(username: user.username, email_domain: user.email_domain) if user
+      attrs = attrs.merge(username: username, email_domain: user&.email_domain)
       attrs.merge(arkose_payload).compact
     end
 

@@ -4,12 +4,6 @@ import { sprintf, __, s__ } from '~/locale';
 
 export default {
   name: 'GeoSiteSyncSettings',
-  i18n: {
-    full: __('Full'),
-    groups: __('groups'),
-    syncLabel: s__('Geo|Selective (%{syncLabel})'),
-    pendingEvents: s__('Geo|%{timeAgoStr} (%{pendingEvents} events)'),
-  },
   props: {
     site: {
       type: Object,
@@ -20,16 +14,14 @@ export default {
   computed: {
     syncType() {
       if (this.site.selectiveSyncType === null || this.site.selectiveSyncType === '') {
-        return this.$options.i18n.full;
+        return __('Full');
       }
 
       // Renaming namespaces to groups in the UI for Geo Selective Sync
       const syncLabel =
-        this.site.selectiveSyncType === 'namespaces'
-          ? this.$options.i18n.groups
-          : this.site.selectiveSyncType;
+        this.site.selectiveSyncType === 'namespaces' ? __('groups') : this.site.selectiveSyncType;
 
-      return sprintf(this.$options.i18n.syncLabel, { syncLabel });
+      return sprintf(s__('Geo|Selective (%{syncLabel})'), { syncLabel });
     },
     eventTimestampEmpty() {
       return !this.site.lastEventTimestamp || !this.site.cursorLastEventTimestamp;
@@ -41,7 +33,7 @@ export default {
       const timeAgoStr = timeIntervalInWords(this.syncLagInSeconds);
       const pendingEvents = this.site.lastEventId - this.site.cursorLastEventId;
 
-      return sprintf(this.$options.i18n.pendingEvents, {
+      return sprintf(s__('Geo|%{timeAgoStr} (%{pendingEvents} events)'), {
         timeAgoStr,
         pendingEvents,
       });

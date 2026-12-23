@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::Anthropic::Templates::TanukiBot, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Anthropic::Templates::TanukiBot, feature_category: :chat_engine do
   let(:question) { 'How to do something?' }
   let(:documents) { [{ id: 1, content: 'foo' }, { id: 2, content: 'bar' }] }
 

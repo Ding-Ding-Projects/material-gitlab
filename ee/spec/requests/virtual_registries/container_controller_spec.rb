@@ -183,6 +183,43 @@ RSpec.describe VirtualRegistries::ContainerController, feature_category: :virtua
         expect(send_data['SSRFFilter']).to be(true)
         expect(send_data['RestrictForwardedResponseHeaders']).to include(expected_restrict_forwarded_response_headers)
       end
+
+      context 'without a Workhorse JWT', :verify_workhorse_jwt do
+        it 'returns 403 forbidden and does not emit the upstream credentials', :aggregate_failures do
+          expect(Gitlab::Workhorse).not_to receive(:send_dependency)
+
+          send_request
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(response.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to be_nil
+        end
+      end
+
+      context 'when the service asks to overwrite the cache entry' do
+        let(:service_response) do
+          ServiceResponse.success(
+            payload: {
+              action: :workhorse_upload_url,
+              action_params: {
+                url: 'https://registry-1.docker.io/v2/library/alpine/manifests/latest',
+                upstream: upstream,
+                overwrite: true
+              }
+            }
+          )
+        end
+
+        it 'authorizes a temp upload' do
+          expect(::VirtualRegistries::Cache::EntryUploader).to receive(:workhorse_authorize)
+            .with(has_length: true, maximum_size: described_class::MAX_FILE_SIZE)
+            .and_call_original
+
+          send_request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to start_with('send-dependency:')
+        end
+      end
     end
   end
 
@@ -364,8 +401,6 @@ RSpec.describe VirtualRegistries::ContainerController, feature_category: :virtua
     it_behaves_like 'rate limited endpoint',
       rate_limit_key: :virtual_registries_endpoints_api_limit,
       use_second_scope: false do
-      let(:current_user) { user }
-
       def request
         get path, headers: headers
       end
@@ -428,6 +463,132 @@ RSpec.describe VirtualRegistries::ContainerController, feature_category: :virtua
 
       it_behaves_like 'when file is in object storage'
     end
+
+    context 'for the group with enforced SAML SSO' do
+      let_it_be(:saml_provider) { create(:saml_provider, group: group, enforced_sso: true) }
+      let_it_be(:owner) { create(:user, owner_of: group) }
+
+      before do
+        stub_licensed_features(container_virtual_registry: true, group_saml: true)
+      end
+
+      shared_examples 'a successful response without signing in' do
+        it 'returns a successful response and does not sign in the user', :aggregate_failures do
+          send_request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(request.env['warden'].user(scope: :user, run_callbacks: false)).to be_nil
+        end
+      end
+
+      context 'with a user JWT for a non-Owner SAML member' do
+        it_behaves_like 'a successful response without signing in'
+      end
+
+      context 'with a user JWT for an Owner SAML member' do
+        let(:jwt) do
+          build_jwt(owner, service_type: ::Auth::ContainerProxyAuthenticationService::SERVICE_TYPE_VIRTUAL_REGISTRY)
+        end
+
+        it_behaves_like 'a successful response without signing in'
+      end
+
+      context 'with a personal access token JWT for a non-Owner SAML member' do
+        let(:jwt) do
+          build_jwt(
+            create(:personal_access_token, user: user, scopes: [:read_virtual_registry]),
+            service_type: ::Auth::ContainerProxyAuthenticationService::SERVICE_TYPE_VIRTUAL_REGISTRY
+          )
+        end
+
+        it_behaves_like 'a successful response without signing in'
+      end
+    end
+  end
+
+  describe 'HEAD show' do
+    let(:path) { "/v2/virtual_registries/container/#{registry.id}/#{image}/manifests/latest" }
+    let(:content_type) { 'application/vnd.docker.distribution.manifest.v2+json' }
+    let(:digest) { "sha256:#{'b' * 64}" }
+    let(:service_response) do
+      ServiceResponse.success(
+        payload: {
+          action: :download_file,
+          action_params: {
+            file: cache_entry.file,
+            content_type: content_type,
+            upstream_etag: upstream_etag,
+            digest: digest,
+            size: cache_entry.size
+          }
+        }
+      )
+    end
+
+    subject(:send_request) { head path, headers: headers }
+
+    it 'returns the cached manifest size and digest without sending the file', :aggregate_failures do
+      send_request
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.headers['Content-Length']).to eq(cache_entry.size.to_s)
+      expect(response.headers['Content-Type']).to eq(content_type)
+      expect(response.headers['Docker-Content-Digest']).to eq(digest)
+      expect(response.headers['Content-Disposition']).to be_nil
+      expect(response.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to be_nil
+    end
+
+    context 'when the cache entry has no digest' do
+      let(:digest) { nil }
+
+      it 'falls back to the upstream etag' do
+        send_request
+
+        expect(response.headers['Docker-Content-Digest']).to eq(upstream_etag)
+      end
+    end
+
+    context 'with a tagged manifest cached through a Workhorse upload' do
+      include_context 'workhorse headers'
+
+      let(:tag_path) { "#{image}/manifests/3.23" }
+      let(:path) { "/v2/virtual_registries/container/#{registry.id}/#{tag_path}" }
+      let(:content_sha256) { '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08' }
+      let(:upload_headers) do
+        headers.merge(workhorse_headers).merge(
+          described_class::UPSTREAM_GID_HEADER => upstream.to_global_id.to_s,
+          Gitlab::Workhorse::SEND_DEPENDENCY_CONTENT_TYPE_HEADER => content_type,
+          'Etag' => 'W/"not-a-digest"'
+        )
+      end
+
+      before do
+        allow(::VirtualRegistries::Container::HandleFileRequestService).to receive(:new).and_call_original
+
+        workhorse_finalize(
+          "/v2/virtual_registries/container/#{registry.id}/#{tag_path}/upload",
+          file_key: :file,
+          headers: upload_headers,
+          params: {
+            file: fixture_file_upload('spec/fixtures/dk.png'),
+            'file.sha1' => '4e1243bd22c66e76c2ba9eddc1f91394e57f9f83',
+            'file.sha256' => content_sha256
+          },
+          send_rewritten_field: true
+        )
+      end
+
+      it 'returns the stored size and the digest of the manifest content', :aggregate_failures do
+        cached = upstream.cache_remote_entries.find_by(relative_path: "/#{tag_path}")
+
+        send_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(cached.size).to be > 0
+        expect(response.headers['Content-Length']).to eq(cached.size.to_s)
+        expect(response.headers['Docker-Content-Digest']).to eq("sha256:#{content_sha256}")
+      end
+    end
   end
 
   # GET /v2/virtual_registries/container/:id/*path/referrers/:digest
@@ -467,8 +628,6 @@ RSpec.describe VirtualRegistries::ContainerController, feature_category: :virtua
     it_behaves_like 'rate limited endpoint',
       rate_limit_key: :virtual_registries_endpoints_api_limit,
       use_second_scope: false do
-      let(:current_user) { user }
-
       def request
         get path, headers: headers
       end
@@ -621,6 +780,34 @@ RSpec.describe VirtualRegistries::ContainerController, feature_category: :virtua
       end
     end
 
+    context 'with a non-existing registry' do
+      let(:path) do
+        "/v2/virtual_registries/container/#{non_existing_record_id}/#{image}/referrers/not-a-valid-digest"
+      end
+
+      it 'rate limits by IP and returns DIGEST_INVALID', :aggregate_failures, :clean_gitlab_redis_rate_limiting do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(
+          :virtual_registries_endpoints_api_limit,
+          scope: { ip: '127.0.0.1', group: nil }
+        ).and_call_original
+
+        send_request
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(response.parsed_body['errors']).to contain_exactly(
+          { 'code' => 'DIGEST_INVALID', 'message' => 'Invalid digest format' }
+        )
+      end
+
+      it_behaves_like 'rate limited endpoint',
+        rate_limit_key: :virtual_registries_endpoints_api_limit,
+        use_second_scope: false do
+        def request
+          get path, headers: headers
+        end
+      end
+    end
+
     context 'without a JWT token' do
       let(:headers) { {} }
 
@@ -665,8 +852,6 @@ RSpec.describe VirtualRegistries::ContainerController, feature_category: :virtua
     it_behaves_like 'rate limited endpoint',
       rate_limit_key: :virtual_registries_endpoints_api_limit,
       use_second_scope: false do
-      let(:current_user) { user }
-
       def request
         workhorse_finalize(
           path,
@@ -719,6 +904,93 @@ RSpec.describe VirtualRegistries::ContainerController, feature_category: :virtua
 
           cache_entry = upstream.cache_remote_entries.find_by(relative_path: "/#{image}/blobs/#{sha}")
           expect(cache_entry.upstream_etag).to eq('7901283c50d90d8a5a1fef11773b59d2')
+        end
+      end
+    end
+
+    context 'with a cached entry for the same digest', :clean_gitlab_redis_shared_state do
+      let(:directory) do
+        fog_connection.directories.new(key: ::Gitlab.config.dependency_proxy.object_store.remote_directory)
+      end
+
+      let!(:fog_connection) do
+        # The top-level stub_config replaces the whole dependency_proxy config, object_store included.
+        allow(::Gitlab.config).to receive(:dependency_proxy).and_call_original
+        stub_dependency_proxy_setting(enabled: true)
+
+        stub_object_storage_uploader(
+          config: ::Gitlab.config.dependency_proxy.object_store,
+          uploader: ::VirtualRegistries::Cache::EntryUploader,
+          direct_upload: true
+        )
+      end
+
+      let!(:existing_entry) do
+        create(
+          :virtual_registries_container_cache_remote_entry,
+          group: group,
+          upstream: upstream,
+          relative_path: "/other/blobs/#{sha}",
+          digest: sha,
+          upstream_checked_at: 1.year.ago
+        )
+      end
+
+      let(:service_response) do
+        ServiceResponse.success(
+          payload: {
+            action: :workhorse_upload_url,
+            action_params: { url: "https://registry-1.docker.io/v2/#{upload_path}", upstream: upstream }
+          }
+        )
+      end
+
+      # The pull authorizes the upload. Workhorse sends the ID back as file.remote_id on the callback.
+      let(:remote_id) do
+        get "/v2/virtual_registries/container/#{registry.id}/#{upload_path}", headers: headers
+
+        workhorse_send_data.last.dig('UploadConfig', 'AuthorizedUploadResponse', 'RemoteObject', 'ID')
+      end
+
+      let(:object_key) { ::VirtualRegistries::Cache::EntryUploader.with_bucket_prefix(remote_id) }
+      let(:file_upload) do
+        fog_to_uploaded_file(directory.files.create(key: object_key, body: 'blob content'), remote_id: remote_id)
+      end
+
+      before do
+        allow(upstream).to receive(:headers).and_return({})
+        remote_id
+      end
+
+      def pending_upload?
+        ::ObjectStorage::PendingDirectUpload.exists?(
+          ::VirtualRegistries::Cache::EntryUploader.storage_location_identifier, remote_id
+        )
+      end
+
+      it 'keeps the cached entry, marks it as checked, and deletes the upload and its pending direct upload',
+        :freeze_time do
+        expect(pending_upload?).to be(true)
+
+        expect { send_request }.not_to change { upstream.cache_remote_entries.count }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(existing_entry.reload.upstream_checked_at).to eq(Time.zone.now)
+        expect(pending_upload?).to be(false)
+        expect(directory.files.head(object_key)).to be_nil
+      end
+
+      context 'when container_virtual_registry_cache_revalidation_fixes is disabled' do
+        before do
+          stub_feature_flags(container_virtual_registry_cache_revalidation_fixes: false)
+        end
+
+        it 'leaves the upload and its pending direct upload behind' do
+          send_request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(pending_upload?).to be(true)
+          expect(directory.files.head(object_key)).to be_present
         end
       end
     end
@@ -776,6 +1048,21 @@ RSpec.describe VirtualRegistries::ContainerController, feature_category: :virtua
         send_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'when the cache entry was removed during the refetch' do
+      before do
+        allow_next_instance_of(VirtualRegistries::Container::Cache::Entries::CreateOrUpdateService) do |service|
+          allow(service).to receive(:execute)
+            .and_return(VirtualRegistries::Container::Cache::Entries::CreateOrUpdateService::ENTRY_REMOVED_ERROR)
+        end
+      end
+
+      it 'returns service unavailable' do
+        send_request
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
       end
     end
   end

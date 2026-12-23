@@ -36,6 +36,8 @@ RSpec.describe GitlabSchema.types['PackageSettings'], feature_category: :package
       pypi_package_requests_forwarding_locked
       rubygems_package_requests_forwarding_locked
       nuget_symbol_server_enabled
+      rubygems_duplicates_allowed
+      rubygems_duplicate_exception_regex
       terraform_module_duplicates_allowed
       terraform_module_duplicate_exception_regex
     ]

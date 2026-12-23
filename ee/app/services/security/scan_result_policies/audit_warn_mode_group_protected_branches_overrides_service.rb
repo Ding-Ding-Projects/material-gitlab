@@ -48,6 +48,7 @@ module Security
           .type_approval_policy
           .including_security_policy_management_project
       end
+      strong_memoize_attr :blocking_warn_mode_policies
 
       def initial_audit_context
         {

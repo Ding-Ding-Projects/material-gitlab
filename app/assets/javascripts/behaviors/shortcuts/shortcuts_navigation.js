@@ -1,5 +1,5 @@
 import { visitUrl, constructWebIDEPath, appendLineRangeHashToUrl } from '~/lib/utils/url_utility';
-import findAndFollowLink, { findAndFollowChildLink } from '~/lib/utils/navigation_utility';
+import { findAndFollowLink, findAndFollowChildLink } from '~/lib/utils/navigation_utility';
 import {
   GO_TO_PROJECT_OVERVIEW,
   GO_TO_PROJECT_ACTIVITY_FEED,

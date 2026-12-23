@@ -100,7 +100,7 @@ RSpec.describe Security::ScanProfiles::DetachWorker, feature_category: :security
         )
         allow(Gitlab::BackgroundOperations::RedisStore).to receive(:get_operation).with('op_id').and_return(operation)
         allow(Gitlab::BackgroundOperations::RedisStore).to receive(:increment_successful)
-        allow(Gitlab::BackgroundOperations::RedisStore).to receive(:delete_operation)
+        allow(Gitlab::BackgroundOperations::RedisStore).to receive(:claim_for_finalization).and_return([])
 
         perform_worker
 
@@ -122,7 +122,7 @@ RSpec.describe Security::ScanProfiles::DetachWorker, feature_category: :security
               failed_items: 0
             ))
           allow(Gitlab::BackgroundOperations::RedisStore).to receive(:increment_successful)
-          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:delete_operation)
+          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:claim_for_finalization).and_return([])
         end
 
         it 'increments successful counter' do
@@ -156,8 +156,7 @@ RSpec.describe Security::ScanProfiles::DetachWorker, feature_category: :security
           allow(Gitlab::BackgroundOperations::RedisStore).to receive(:get_operation)
             .with('op_id')
             .and_return(operation)
-          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:get_failed_items).and_return([])
-          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:delete_operation)
+          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:claim_for_finalization).and_return([])
 
           expect(Gitlab::BackgroundOperations::RedisStore).to receive(:add_failed_item)
             .with('op_id',
@@ -187,7 +186,7 @@ RSpec.describe Security::ScanProfiles::DetachWorker, feature_category: :security
               failed_items: 0
             ))
           allow(Gitlab::BackgroundOperations::RedisStore).to receive(:increment_successful)
-          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:delete_operation)
+          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:claim_for_finalization).and_return([])
         end
 
         it 'uses the existing operation_id' do

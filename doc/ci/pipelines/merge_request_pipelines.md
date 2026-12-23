@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to use merge request pipelines in GitLab CI/CD to test changes efficiently, run targeted jobs, and improve code quality before merging.
 title: Merge request pipelines
 ---
@@ -20,7 +20,7 @@ These pipelines run when you:
 
 - Create a new merge request from a source branch that has one or more commits.
 - Push a new commit to the source branch for a merge request.
-- Go to the **Pipelines** tab in a merge request and select **Run pipeline**.
+- Go to the {{< ui text="Pipelines" >}} tab in a merge request and select {{< ui text="Pipeline|Run pipeline" >}}.
 
 Merge request pipelines:
 
@@ -125,14 +125,14 @@ Prerequisites:
 
 To run a merge request pipeline with custom inputs:
 
-1. In the left sidebar, select **Search or go to** and find your project.
-1. Select **Code** > **Merge requests** and open your merge request.
-1. Select the **Pipelines** tab.
-1. Select the **Run pipeline** dropdown list ({{< icon name="chevron-down" >}}) and
-   choose **Run pipeline with modified values**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. Select {{< ui text="Navigation|Code" >}} > {{< ui text="Merge requests" >}} and open your merge request.
+1. Select the {{< ui text="Pipelines" >}} tab.
+1. Select the {{< ui text="Pipeline|Run pipeline" >}} dropdown list ({{< icon name="chevron-down" >}}) and
+   choose {{< ui text="Pipeline|Run pipeline with modified values" >}}.
 1. The new pipeline form opens and is pre-filled with the merge request's source branch.
    Modify the input values and set any CI/CD variables as needed.
-1. Select **Run pipeline**.
+1. Select {{< ui text="Pipeline|New pipeline" >}}.
 
 ## Use with forked projects
 
@@ -144,7 +144,9 @@ pipeline that:
 - Is created and runs in the fork (source) project, not the parent (target) project.
 - Uses the fork project's CI/CD configuration, resources, and project CI/CD variables.
 
-Pipelines for forks display with the **fork** badge in the parent project.
+Pipelines for forks display with the {{< ui text="fork" >}} badge in the parent project.
+
+If a user with the Owner role in the parent project [deletes the merge request](../../user/project/merge_requests/manage.md#delete-a-merge-request), GitLab also deletes its merge request pipelines in both the fork and the parent project.
 
 ### Run pipelines in the parent project
 
@@ -165,7 +167,7 @@ running the pipeline in the parent project uses the parent project's trusted run
 > when the pipeline runs, even before merge. As a reviewer, carefully check the changes
 > in the merge request before triggering the pipeline. Unless you trigger the pipeline
 > through the API or the [`/rebase` quick action](../../user/project/quick_actions.md#rebase),
-> GitLab shows a warning that you must accept before the pipeline runs. Otherwise, **no warning displays**.
+> GitLab shows a warning that you must accept before the pipeline runs. Otherwise, no warning displays.
 
 Prerequisites:
 
@@ -174,13 +176,13 @@ Prerequisites:
 - You must be a member of the parent project with [permissions to run CI/CD pipelines](../../user/permissions.md#project-cicd).
   You might need additional permissions if the branch is protected.
 - The fork project must be [visible](../../user/public_access.md) to the
-  user running the pipeline. Otherwise, the **Pipelines** tab does not display
+  user running the pipeline. Otherwise, the {{< ui text="Pipelines" >}} tab does not display
   in the merge request.
 
 To use the UI to run a pipeline in the parent project for a merge request from a fork project:
 
-1. In the merge request, go to the **Pipelines** tab.
-1. Select **Run pipeline**. You must read and accept the warning, or the pipeline does not run.
+1. In the merge request, go to the {{< ui text="Pipelines" >}} tab.
+1. Select {{< ui text="Pipeline|Run pipeline" >}}. You must read and accept the warning, or the pipeline does not run.
 
 ### Prevent pipelines from fork projects
 
@@ -201,6 +203,66 @@ When you use merge request pipelines, you can use:
   available in branch pipelines.
 - [Additional predefined variables](../variables/predefined_variables.md#predefined-variables-for-merge-request-pipelines)
   available only to jobs in merge request pipelines.
+
+### Compare the changes of a merge request
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Status: Experiment
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/637722) in GitLab 19.7 as an [experiment](../../policy/development_stages_support.md#experiment) [with a feature flag](../../administration/feature_flags/_index.md) named `ci_merge_request_pipeline_base_sha`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+> This feature is available for testing, but not ready for production use.
+
+To get the changes of the merge request in a job, compare the `CI_MERGE_REQUEST_PIPELINE_BASE_SHA`
+predefined variable with `CI_COMMIT_SHA`.
+The variable is similar in merge request pipelines, merged results pipelines, and merge train pipelines:
+
+- In merge request pipelines, the value is the base commit of the merge request diff.
+- In merged results and merge train pipelines, the value is the first parent of the merge commit.
+  This value matches `ORIG_HEAD` if you merge the source branch into the target branch locally.
+- If the merge request has no changes, the value is the same as `CI_COMMIT_SHA`.
+
+For example:
+
+```yaml
+check-changes:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 1
+  script:
+    - git fetch --depth=1 origin "$CI_MERGE_REQUEST_PIPELINE_BASE_SHA"
+    - git diff --name-only "$CI_MERGE_REQUEST_PIPELINE_BASE_SHA..$CI_COMMIT_SHA"
+```
+
+The example uses two dots (`..`) in the diff, not three. A three-dot diff needs the history
+between the two commits, which a shallow clone does not contain.
+
+#### Choose a commit SHA variable
+
+Several predefined variables contain a commit SHA. Each variable answers a different question.
+
+| Variable                             | Usage | Notes |
+|--------------------------------------|-------|-------|
+| `CI_MERGE_REQUEST_PIPELINE_BASE_SHA` | Use with `CI_COMMIT_SHA` to get the changes of the merge request. | Available only when the `ci_merge_request_pipeline_base_sha` feature flag is enabled. |
+| `CI_COMMIT_SHA`                      | Use with `CI_MERGE_REQUEST_PIPELINE_BASE_SHA` to get the changes of the merge request. Use to get the commit that the pipeline runs on. Use to get the latest commit of the source branch in merge request pipelines. | In merged results and merge train pipelines, this commit is the merge commit. |
+| `CI_MERGE_REQUEST_DIFF_BASE_SHA`     | Use to get the base of the diff that reviewers see in the merge request, for example to post comments on lines of the merge request diff. | Do not use to get the changes of the merge request, because in merged results pipelines it also includes changes from other merge requests. |
+| `CI_MERGE_REQUEST_SOURCE_BRANCH_SHA` | Use to get the latest commit of the source branch in merged results and merge train pipelines. | None |
+| `CI_MERGE_REQUEST_EVENT_TYPE`        | Use to get the type of merge request pipeline. | None |
+
+Do not use `CI_MERGE_REQUEST_TARGET_BRANCH_SHA` to get the changes of the merge request, because it is empty in merge request pipelines.
 
 ## Control access to protected variables and runners
 
@@ -228,11 +290,11 @@ Prerequisites:
 
 To control access to protected variables and runners:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. Under **Access protected resources in merge request pipelines**, select or clear
-   the **Allow merge request pipelines to access protected variables and runners** checkbox.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. Under {{< ui text="Access protected resources in merge request pipelines" >}}, select or clear
+   the {{< ui text="MergeRequest|Allow merge request pipelines to access protected variables and runners" >}} checkbox.
 
 ## Related topics
 

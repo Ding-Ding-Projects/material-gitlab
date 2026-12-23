@@ -13,9 +13,7 @@ module EE
           RequirementsManagement::ProcessRequirementsReportsWorker.perform_async(build.id)
         end
 
-        if ::Gitlab.com? && build.has_security_reports?
-          ::Security::TrackSecureScansWorker.perform_async(build.id)
-        end
+        ::Security::TrackSecureScansWorker.perform_async(build.id) if ::Gitlab.com? && build.has_security_reports?
 
         ::Ci::InstanceRunnerFailedJobs.track(build) if build.failed?
 

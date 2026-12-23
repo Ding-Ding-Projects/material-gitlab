@@ -39,7 +39,7 @@ RSpec.describe Ai::ModelSelection::ModelDefinitions, feature_category: :"self-ho
     end
 
     it 'builds a parser over the payload' do
-      expect(catalog.parser.model_with_ref('claude')).to include('ref' => 'claude', 'name' => 'Claude')
+      expect(catalog.parser.model_with_ref('claude')).to include(ref: 'claude', name: 'Claude')
     end
   end
 

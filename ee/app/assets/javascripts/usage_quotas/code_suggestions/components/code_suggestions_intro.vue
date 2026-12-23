@@ -12,8 +12,7 @@ import {
 import emptyStateSvgUrl from '@gitlab/svgs/dist/illustrations/tanuki-ai-sm.svg?url';
 import emptyGeoSvgUrl from '@gitlab/svgs/dist/illustrations/empty-state/empty-geo-md.svg?url';
 import { uniqueId } from 'lodash-es';
-import { __, s__ } from '~/locale';
-import SafeHtml from '~/vue_shared/directives/safe_html';
+import { s__ } from '~/locale';
 import {
   codeSuggestionsLearnMoreLink,
   VIEW_ADMIN_CODE_SUGGESTIONS_PAGELOAD,
@@ -32,28 +31,9 @@ export default {
   },
   i18n: {
     addActivationCode,
-    purchaseSeats: __('Purchase seats'),
-    buySubscription: __('Buy subscription'),
-    trial: __('Start a trial'),
-    description: s__(
-      'CodeSuggestions|Enhance your coding experience with intelligent recommendations. %{linkStart}GitLab Duo%{linkEnd} offers features that use generative AI to suggest code.',
-    ),
-    descriptionLegacySubscription: s__(
-      'CodeSuggestions|%{linkStart}GitLab Duo%{linkEnd} is only available to instances with a synchronized subscription. Add an activation code to synchronize your subscription.',
-    ),
-    postTrialForFreeNamespaceDescription: s__(
-      "CodeSuggestions|Before you can buy GitLab Duo seats, you'll need a Premium or Ultimate subscription.",
-    ),
-    postTrialAlertTitle: s__('CodeSuggestions|Your GitLab Duo Pro trial has expired'),
-    postTrialAlertBody: s__(
-      "CodeSuggestions|To buy GitLab Duo seats and regain access, you'll need a Premium or Ultimate subscription.",
-    ),
-    title: s__('CodeSuggestions|Introducing GitLab Duo'),
-    titleLegacySubscription: s__('CodeSuggestions|Subscription not synchronized'),
   },
   directives: {
     GlModalDirective,
-    SafeHtml,
   },
   components: {
     HandRaiseLeadButton,
@@ -68,7 +48,6 @@ export default {
   mixins: [Tracking.mixin(), InternalEvents.mixin(), glListenersMixin],
   inject: {
     isSaaS: { default: true },
-    duoProTrialHref: { default: null },
     addDuoProHref: { default: null },
     handRaiseLeadData: { default: {} },
     isFreeNamespace: { default: false },
@@ -91,9 +70,6 @@ export default {
     hasSubscription() {
       return Boolean(Object.keys(this.subscription).length);
     },
-    purchaseSeatsBtnCategory() {
-      return this.duoProTrialHref ? 'secondary' : 'primary';
-    },
     showPostTrialForFreeNamespace() {
       return (
         this.isFreeNamespace &&
@@ -112,15 +88,19 @@ export default {
       if (this.isSelfManagedLegacySubscription) {
         return {
           svgPath: emptyGeoSvgUrl,
-          title: this.$options.i18n.titleLegacySubscription,
-          description: this.$options.i18n.descriptionLegacySubscription,
+          title: s__('CodeSuggestions|Subscription not synchronized'),
+          description: s__(
+            'CodeSuggestions|%{linkStart}GitLab Duo%{linkEnd} is only available to instances with a synchronized subscription. Add an activation code to synchronize your subscription.',
+          ),
         };
       }
 
       return {
         svgPath: emptyStateSvgUrl,
-        title: this.$options.i18n.title,
-        description: this.$options.i18n.description,
+        title: s__('CodeSuggestions|Introducing GitLab Duo'),
+        description: s__(
+          'CodeSuggestions|Enhance your coding experience with intelligent recommendations. %{linkStart}GitLab Duo%{linkEnd} offers features that use generative AI to suggest code.',
+        ),
       };
     },
   },
@@ -129,14 +109,9 @@ export default {
   },
   methods: {
     trackPageView() {
-      if (this.duoProTrialHref) {
-        this.track('pageview', { label: 'duo_pro_add_on_tab_pre_trial' });
-      } else if (this.showPostTrialForFreeNamespace) {
+      if (this.showPostTrialForFreeNamespace) {
         this.track('pageview', { label: 'duo_pro_add_on_tab_expired_trial' });
       }
-    },
-    trackTrialClick() {
-      this.track('click_button', { label: 'duo_pro_start_trial' });
     },
     trackPurchaseSeatsClick() {
       this.track('click_button', { label: 'duo_pro_purchase_seats' });
@@ -167,11 +142,15 @@ export default {
       v-if="showPostTrialForFreeNamespace && !isAlertDismissed"
       class="gl-mb-9"
       variant="danger"
-      :title="$options.i18n.postTrialAlertTitle"
+      :title="s__('CodeSuggestions|Your GitLab Duo Pro trial has expired')"
       data-testid="duo-pro-post-trial-alert"
       @dismiss="isAlertDismissed = true"
     >
-      {{ $options.i18n.postTrialAlertBody }}
+      {{
+        s__(
+          "CodeSuggestions|To buy GitLab Duo seats and regain access, you'll need a Premium or Ultimate subscription.",
+        )
+      }}
     </gl-alert>
 
     <gl-empty-state :svg-path="emptyState.svgPath" :svg-height="72">
@@ -180,7 +159,11 @@ export default {
       </template>
       <template #description>
         <p v-if="showPostTrialForFreeNamespace" class="gl-max-w-48">
-          {{ $options.i18n.postTrialForFreeNamespaceDescription }}
+          {{
+            s__(
+              "CodeSuggestions|Before you can buy GitLab Duo seats, you'll need a Premium or Ultimate subscription.",
+            )
+          }}
         </p>
 
         <gl-sprintf v-else :message="emptyState.description">
@@ -197,18 +180,6 @@ export default {
         </gl-sprintf>
       </template>
       <template #actions>
-        <gl-button
-          v-if="duoProTrialHref"
-          :href="duoProTrialHref"
-          variant="confirm"
-          category="primary"
-          class="gl-w-full @sm/panel:gl-w-auto"
-          data-testid="duo-pro-start-trial-btn"
-          @click="trackTrialClick"
-        >
-          {{ $options.i18n.trial }}
-        </gl-button>
-
         <gl-button
           v-if="isSelfManagedLegacySubscription"
           v-gl-modal-directive="$options.activateSubscriptionModal.id"
@@ -228,20 +199,20 @@ export default {
           data-testid="duo-pro-buy-subscription-btn"
           @click="trackBuySubscription"
         >
-          {{ $options.i18n.buySubscription }}
+          {{ __('Buy subscription') }}
         </gl-button>
 
         <gl-button
           v-else
           :href="addDuoProHref"
           variant="confirm"
-          :category="purchaseSeatsBtnCategory"
-          class="gl-mt-3 gl-w-full @sm/panel:gl-ml-3 @sm/panel:gl-mt-0 @sm/panel:gl-w-auto"
+          category="primary"
+          class="gl-w-full @sm/panel:gl-w-auto"
           data-testid="duo-pro-purchase-seats-btn"
           referrerpolicy="no-referrer-when-downgrade"
           @click="trackPurchaseSeatsClick"
         >
-          {{ $options.i18n.purchaseSeats }}
+          {{ __('Purchase seats') }}
         </gl-button>
 
         <hand-raise-lead-button

@@ -49,22 +49,30 @@ describe('DuoExpandedLoggingForm', () => {
     });
   });
 
-  it('disables the checkbox when disabledCheckbox prop is true', () => {
-    createComponent({
-      injectedProps: { enabledExpandedLogging: true },
-      props: { disabledCheckbox: true },
+  describe('when disabledCheckbox prop is true', () => {
+    beforeEach(() => {
+      createComponent({
+        injectedProps: { enabledExpandedLogging: true },
+        props: { disabledCheckbox: true },
+      });
     });
 
-    expect(findCheckbox().props('disabled')).toBe(true);
+    it('disables the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(true);
+    });
   });
 
-  it('does not disable the checkbox when disabledCheckbox prop is false', () => {
-    createComponent({
-      injectedProps: { enabledExpandedLogging: true },
-      props: { disabledCheckbox: false },
+  describe('when disabledCheckbox prop is false', () => {
+    beforeEach(() => {
+      createComponent({
+        injectedProps: { enabledExpandedLogging: true },
+        props: { disabledCheckbox: false },
+      });
     });
 
-    expect(findCheckbox().props('disabled')).toBe(false);
+    it('does not disable the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(false);
+    });
   });
 
   describe('when expanded AI logs have not been enabled', () => {

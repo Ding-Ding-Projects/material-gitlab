@@ -54,21 +54,32 @@ describe('Approvals DrawerRuleCreate', () => {
   });
 
   describe('drawer title', () => {
-    it('renders the correct title when adding', () => {
-      store = { modules: { approvals: { state: null } } };
-      createComponent();
+    describe('when adding', () => {
+      beforeEach(() => {
+        store = { modules: { approvals: { state: null } } };
+        createComponent();
+      });
 
-      expect(findHeader().text()).toBe('Add approval rule');
+      it('renders the correct title', () => {
+        expect(findHeader().text()).toBe('Add approval rule');
+      });
     });
 
-    it('renders the correct title when editing', () => {
-      expect(findHeader().text()).toBe('Edit approval rule');
+    describe('when editing', () => {
+      it('renders the correct title', () => {
+        expect(findHeader().text()).toBe('Edit approval rule');
+      });
     });
   });
 
-  it('emits a close event when cancel button is clicked', () => {
-    findCancelButton().vm.$emit('click');
-    expect(wrapper.emitted('close')).toHaveLength(1);
+  describe('when cancel button is clicked', () => {
+    beforeEach(() => {
+      findCancelButton().vm.$emit('click');
+    });
+
+    it('emits a close event', () => {
+      expect(wrapper.emitted('close')).toHaveLength(1);
+    });
   });
 
   describe('without data', () => {
@@ -157,9 +168,11 @@ describe('Approvals DrawerRuleCreate', () => {
       expect(findForm().exists()).toBe(true);
     });
 
-    it('renders the form when passing in an existing rule', () => {
-      expect(findForm().exists()).toBe(true);
-      expect(findForm().props('initRule')).toEqual(store.modules.approvals.state.editRule);
+    describe('when passing in an existing rule', () => {
+      it('renders the form', () => {
+        expect(findForm().exists()).toBe(true);
+        expect(findForm().props('initRule')).toEqual(store.modules.approvals.state.editRule);
+      });
     });
   });
 });

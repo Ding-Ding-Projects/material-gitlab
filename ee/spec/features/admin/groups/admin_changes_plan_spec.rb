@@ -24,11 +24,11 @@ RSpec.describe 'Changes GL.com plan for group', :js, :saas, feature_category: :p
     end
 
     it 'changes the plan', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17069' do
-      find('#group_gitlab_subscription_attributes_hosted_plan_id').find(:xpath, 'option[2]').select_option
+      find('#group_gitlab_subscription_attributes_hosted_plan_name_uid').select('Premium')
 
       click_button('Save changes')
 
-      expect(page).to have_content('Plan: Premium')
+      expect(page).to have_text('Plan: Premium')
     end
   end
 
@@ -41,11 +41,11 @@ RSpec.describe 'Changes GL.com plan for group', :js, :saas, feature_category: :p
     end
 
     it 'changes the plan' do
-      find('#user_namespace_attributes_gitlab_subscription_attributes_hosted_plan_id').find(:xpath, 'option[2]').select_option
+      find('#user_namespace_attributes_gitlab_subscription_attributes_hosted_plan_name_uid').select('Premium')
 
       click_button('Save changes')
 
-      expect(page).to have_content('Plan: Premium')
+      expect(page).to have_text('Plan: Premium')
     end
   end
 end

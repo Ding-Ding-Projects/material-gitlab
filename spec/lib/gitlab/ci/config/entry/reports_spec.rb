@@ -5,6 +5,10 @@ require 'spec_helper'
 RSpec.describe Gitlab::Ci::Config::Entry::Reports, feature_category: :pipeline_composition do
   let(:entry) { described_class.new(config) }
 
+  around do |example|
+    Gitlab::Ci::Config::FeatureFlags.with_actor(nil) { example.run }
+  end
+
   describe 'validates ALLOWED_KEYS' do
     it "expects ALLOWED_KEYS to be an artifact file_type or coverage_report" do
       expect(Ci::JobArtifact.file_types.keys.map(&:to_sym) + [:coverage_report]).to include(*described_class::ALLOWED_KEYS)
@@ -109,12 +113,44 @@ RSpec.describe Gitlab::Ci::Config::Entry::Reports, feature_category: :pipeline_c
     context 'when entry value is not correct' do
       describe '#errors' do
         context 'when value of attribute is invalid' do
-          where(key: described_class::ALLOWED_KEYS) do
-            let(:config) { { "#{key}": 10 } }
+          where(key: described_class::ALLOWED_KEYS - [:coverage_report], value: [10, { path: 'x.json' }])
+
+          with_them do
+            let(:config) { { key => value } }
 
             it 'reports error' do
               expect(entry.errors)
-                .to include "reports #{key} should be an array of strings or a string"
+                .to include "reports #{key.to_s.humanize(capitalize: false)} should be an array of strings or a string"
+            end
+          end
+        end
+
+        context 'when codequality is a hash' do
+          let(:config) { { codequality: { path: 'gl-code-quality-report.json' } } }
+
+          it 'is not valid and reports error', :aggregate_failures do
+            expect(entry).not_to be_valid
+            expect(entry.errors)
+              .to include 'reports codequality should be an array of strings or a string'
+          end
+        end
+
+        context 'when the ci_validate_codequality_report_type feature flag is disabled' do
+          let(:config) { { codequality: { path: 'gl-code-quality-report.json' } } }
+
+          before do
+            stub_feature_flags(ci_validate_codequality_report_type: false)
+          end
+
+          it 'does not validate the codequality value type' do
+            expect(entry).to be_valid
+          end
+
+          context 'when another report has an invalid value' do
+            let(:config) { { codequality: { path: 'x.json' }, sast: 10 } }
+
+            it 'still validates the other reports' do
+              expect(entry.errors).to contain_exactly('reports sast should be an array of strings or a string')
             end
           end
         end
@@ -127,6 +163,29 @@ RSpec.describe Gitlab::Ci::Config::Entry::Reports, feature_category: :pipeline_c
               .to include 'reports config contains unknown keys: codeclimate'
           end
         end
+      end
+    end
+  end
+
+  describe '#warnings' do
+    before do
+      entry.compose!
+    end
+
+    context 'when lsif is specified' do
+      let(:config) { { lsif: 'lsif.json', junit: 'junit.xml' } }
+
+      it 'adds a non-blocking deprecation warning', :aggregate_failures do
+        expect(entry).to be_valid
+        expect(entry.warnings).to contain_exactly(a_string_including('uses `lsif`, which is deprecated in 19.7'))
+      end
+    end
+
+    context 'when lsif has no value' do
+      let(:config) { { junit: 'junit.xml', lsif: nil } }
+
+      it 'does not warn' do
+        expect(entry.warnings).to be_empty
       end
     end
   end

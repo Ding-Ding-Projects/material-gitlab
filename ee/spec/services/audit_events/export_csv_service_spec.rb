@@ -5,9 +5,8 @@ require 'spec_helper'
 RSpec.describe AuditEvents::ExportCsvService, feature_category: :audit_events do
   let_it_be(:author) { create(:user, name: "Ru'by McRüb\"Face") }
   let_it_be(:audit_event) do
-    create(:project_audit_event,
-      entity_id: 678,
-      entity_type: 'Project',
+    create(:audit_events_project_audit_event,
+      project_id: 678,
       entity_path: 'gitlab-org/awesome-rails',
       target_details: "special package ¯\\_(ツ)_/¯",
       user: author,
@@ -96,6 +95,59 @@ RSpec.describe AuditEvents::ExportCsvService, feature_category: :audit_events do
     end
   end
 
+  context 'when the events span more than one page' do
+    let(:params) { super().tap { |params| params.delete(:author_id) } }
+
+    let_it_be(:later_event) do
+      create(:audit_events_project_audit_event,
+        project_id: 678,
+        user: author,
+        created_at: Time.zone.parse('2020-02-21T12:00:00Z'))
+    end
+
+    let_it_be(:earlier_event) do
+      create(:audit_events_project_audit_event,
+        project_id: 678,
+        user: author,
+        created_at: Time.zone.parse('2020-02-19T12:00:00Z'))
+    end
+
+    before do
+      # Force the keyset cursor loop to make several round trips.
+      stub_const("#{described_class}::BATCH_SIZE", 1)
+    end
+
+    it 'exports every event exactly once, newest first' do
+      expect(csv.map { |row| row['ID'] })
+        .to eq([earlier_event, later_event, audit_event].sort_by(&:id).reverse.map { |event| event.id.to_s })
+    end
+  end
+
+  context 'when events belong to different scopes' do
+    let_it_be(:group_event) do
+      create(:audit_events_group_audit_event, user: author, created_at: Time.zone.parse('2020-02-20T12:00:00Z'))
+    end
+
+    # This factory keeps the author in a transient, because `user` is the audited
+    # user on AuditEvents::UserAuditEvent rather than the author.
+    let_it_be(:user_event) do
+      create(:audit_events_user_audit_event, author: author, created_at: Time.zone.parse('2020-02-20T12:00:00Z'))
+    end
+
+    let(:params) { { created_before: '2020-03-01', created_after: '2020-01-01' } }
+
+    it 'includes events from every scoped table' do
+      expect(csv.map { |row| row['ID'] })
+        .to include(audit_event.id.to_s, group_event.id.to_s, user_event.id.to_s)
+    end
+
+    it 'reports the scope of each event' do
+      entity_types = csv.filter_map { |row| row['Entity Type'] }
+
+      expect(entity_types).to include('Project', 'Group', 'User')
+    end
+  end
+
   context 'when the author user has been deleted' do
     subject(:csv) { CSV.parse(export_csv_service.csv_data.to_a.join, headers: true) }
 
@@ -103,9 +155,8 @@ RSpec.describe AuditEvents::ExportCsvService, feature_category: :audit_events do
 
     before do
       user = create(:user, name: "foo")
-      create(:project_audit_event,
-        entity_id: 678,
-        entity_type: 'Project',
+      create(:audit_events_project_audit_event,
+        project_id: 678,
         author_id: user.id,
         created_at: Time.zone.parse('2020-02-20T12:00:00Z'))
 
@@ -124,9 +175,8 @@ RSpec.describe AuditEvents::ExportCsvService, feature_category: :audit_events do
       described_class.new(params).csv_data.to_a # warm-up
       control = ActiveRecord::QueryRecorder.new { described_class.new(params).csv_data.to_a }
 
-      create(:project_audit_event,
-        entity_id: 678,
-        entity_type: 'Project',
+      create(:audit_events_project_audit_event,
+        project_id: 678,
         author_id: create(:user).id,
         created_at: Time.zone.parse('2020-02-20T12:00:00Z'))
 

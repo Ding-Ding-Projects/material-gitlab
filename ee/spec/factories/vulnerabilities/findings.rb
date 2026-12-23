@@ -29,8 +29,7 @@ FactoryBot.define do
               summary: evaluator.summary,
               diff: Base64.encode64(
                 File.read(
-                  File.join(
-                    Rails.root.join('ee/spec/fixtures/security_reports/remediations'), "remediation.patch")
+                  Rails.root.join('ee/spec/fixtures/security_reports/remediations/remediation.patch').to_s
                 ))
             }
           ]
@@ -296,6 +295,24 @@ FactoryBot.define do
         metadata = Gitlab::Json.parse(finding.raw_metadata)
         metadata['raw_source_code_extract'] = evaluator.token_value
         metadata['identifiers'].first['value'] = "gitlab_personal_access_token"
+        finding.raw_metadata = metadata.to_json
+      end
+    end
+
+    trait :with_gss_rule_identifier do
+      transient do
+        gss_rule_name { 'AWS' }
+        gss_rule_value { 'AWS' }
+      end
+
+      after(:build) do |finding, evaluator|
+        metadata = Gitlab::Json.parse(finding.raw_metadata || '{}')
+        metadata['identifiers'] ||= []
+        metadata['identifiers'] << {
+          'type' => Security::SecretDetection::RuleIdentifiers::GSS_TYPE,
+          'name' => evaluator.gss_rule_name,
+          'value' => evaluator.gss_rule_value
+        }
         finding.raw_metadata = metadata.to_json
       end
     end
@@ -705,15 +722,16 @@ FactoryBot.define do
         cve_value { "CVE-2021-44228" }
       end
 
-      after(:build) do |finding, evaluator|
-        identifier = build(
-          :vulnerabilities_identifier,
-          project: finding.project,
-          external_id: evaluator.cve_value,
-          name: evaluator.cve_value
-        )
-
-        finding.identifiers = [identifier]
+      identifiers do
+        [
+          association(
+            :vulnerabilities_identifier,
+            strategy: :build,
+            project: vulnerability_project,
+            external_id: cve_value,
+            name: cve_value
+          )
+        ]
       end
     end
 
@@ -794,14 +812,15 @@ FactoryBot.define do
     end
 
     trait :identifier do
-      after(:build) do |finding|
-        identifier = build(
-          :vulnerabilities_identifier,
-          fingerprint: SecureRandom.hex(20),
-          project: finding.project
-        )
-
-        finding.identifiers = [identifier]
+      identifiers do
+        [
+          association(
+            :vulnerabilities_identifier,
+            strategy: :build,
+            fingerprint: SecureRandom.hex(20),
+            project: vulnerability_project
+          )
+        ]
       end
     end
 
@@ -828,8 +847,8 @@ FactoryBot.define do
     end
 
     trait :with_finding_risk_score do
-      after(:create) do |finding|
-        create(:vulnerability_finding_risk_score, finding: finding)
+      finding_risk_score do
+        association(:vulnerability_finding_risk_score, finding: instance, strategy: :build)
       end
     end
 

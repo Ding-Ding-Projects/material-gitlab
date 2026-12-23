@@ -34,6 +34,8 @@ module ErrorTracking
     private
 
     def validate_size(response)
+      # `max_bytes` counts bytes as read. HTTParty decompresses some encodings
+      # (for example zstd) after the read, so check the final body too.
       bytesize = response.body.bytesize
 
       if bytesize > RESPONSE_SIZE_LIMIT
@@ -67,7 +69,8 @@ module ErrorTracking
           'Content-Type' => 'application/json',
           'Authorization' => "Bearer #{@token}"
         },
-        follow_redirects: false
+        follow_redirects: false,
+        max_bytes: RESPONSE_SIZE_LIMIT
       }
     end
 
@@ -108,6 +111,9 @@ module ErrorTracking
       raise_error 'Sentry returned invalid SSL data'
     rescue Errno::ECONNREFUSED
       raise_error 'Connection refused'
+    rescue Gitlab::HTTP::ResponseSizeTooLarge
+      limit = ActiveSupport::NumberHelper.number_to_human_size(RESPONSE_SIZE_LIMIT)
+      raise ResponseInvalidSizeError, "Sentry API response is too big. Limit is #{limit}."
     rescue StandardError => e
       Gitlab::ErrorTracking.track_exception(e)
       raise_error "Sentry request failed due to #{e.class}"

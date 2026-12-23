@@ -6,12 +6,7 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
   let_it_be(:workflow) { create(:duo_workflows_workflow, project: project, user: user) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:duo_config, freeze: false) { ::Gitlab::DuoAgentPlatform::Config.new(project) }
+  let(:duo_config) { ::Gitlab::DuoAgentPlatform::Config.new(project) }
 
   let(:duo_workflow_service_url) { 'https://duo-workflow.example.com:443' }
 
@@ -21,6 +16,34 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
     parts = Shellwords.shellsplit(config_line.strip)
     # parts: ["echo", "<json>", ">", "<path>"]
     ::Gitlab::Json.safe_parse(parts[1])
+  end
+
+  # Fake sandbox executables on PATH that exec the wrapped command, so the
+  # generated script can run under bash and its effect is observable.
+  shared_context 'with fake sandbox executables' do
+    let(:fake_bin) { Dir.mktmpdir('sandbox-fake-bin') }
+
+    after do
+      FileUtils.remove_entry(fake_bin)
+    end
+
+    def write_fake_executable(name, contents)
+      path = File.join(fake_bin, name)
+      File.write(path, contents)
+      FileUtils.chmod(0o755, path)
+    end
+
+    # Runs the script with only `env` set, and parses the `env` output of the
+    # wrapped command into a hash.
+    def run_generated_script(env, script_lines)
+      script = (["set -e"] + script_lines).join("\n")
+
+      IO.popen(env, ['bash', '-c', script], unsetenv_others: true, &:read)
+        .each_line.with_object({}) do |line, parsed|
+        key, value = line.chomp.split('=', 2)
+        parsed[key] = value
+      end
+    end
   end
 
   subject(:sandbox) do
@@ -34,6 +57,11 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
 
   describe '#wrap_command' do
     let(:command) { '/tmp/duo-workflow-executor' }
+    let(:configure_runners_docs_url) do
+      Rails.application.routes.url_helpers.help_page_url(
+        'user/duo_agent_platform/flows/execution/_index.md', anchor: 'configure-runners-to-execute-flows'
+      )
+    end
 
     it 'wraps the command with SRT sandbox', :aggregate_failures do
       result = sandbox.wrap_command(command)
@@ -61,15 +89,23 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
       expect(result[14]).to include(" srt --settings #{settings_path} #{command}")
       expect(result[15]).to eq('  else')
       expect(result[16]).to include("    echo \"Warning: SRT found but can't create sandbox")
-      expect(result[17]).to include('    echo "For more details visit: https://docs.gitlab.com')
+      expect(result[17]).to eq("    echo \"For more details visit: #{configure_runners_docs_url}\"")
       expect(result[18]).to eq("    #{command}")
       expect(result[19]).to eq('  fi')
       expect(result[20]).to eq('else')
       expect(result[21]).to include('  echo "Warning: srt is not installed or not in PATH')
-      expect(result[22]).to include('  echo "For more details visit: https://docs.gitlab.com')
+      expect(result[22]).to eq("  echo \"For more details visit: #{configure_runners_docs_url}\"")
       expect(result[23]).to eq("  #{command}")
       expect(result[24]).to eq('fi')
       expect(result[25]).to eq('echo "Command execution completed with exit code: $?"')
+    end
+
+    it 'captures the exit code immediately after the wrapper when requested' do
+      default_lines = sandbox.wrap_command(command)
+
+      expect(sandbox.wrap_command(command, capture_exit_code: true)).to eq(
+        [*default_lines.take(25), 'DUO_RC=$?', 'echo "Command execution completed with exit code: $DUO_RC"']
+      )
     end
 
     it 'uses the same $SANDBOX_UNSHARE prefix for both the precheck and the real run' do
@@ -98,6 +134,27 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
       expect(config_line).to include('filesystem')
     end
 
+    it 'allows the registry CDN host in the baseline allowlist on GitLab.com', :saas_gitlab_com_subscriptions do
+      allow(duo_config).to receive(:network_policy).and_return(nil)
+
+      result = sandbox.wrap_command(command)
+      parsed_config = parse_srt_config_from_line(result[2])
+
+      expect(parsed_config['network']['allowedDomains'])
+        .to include(Gitlab::DuoWorkflow::NetworkPolicyDomains::GITLAB_COM_REGISTRY_CDN_DOMAIN)
+    end
+
+    it 'does not add the registry CDN host to the baseline allowlist on self-managed' do
+      stub_saas_features(gitlab_com_subscriptions: false)
+      allow(duo_config).to receive(:network_policy).and_return(nil)
+
+      result = sandbox.wrap_command(command)
+      parsed_config = parse_srt_config_from_line(result[2])
+
+      expect(parsed_config['network']['allowedDomains'])
+        .not_to include(Gitlab::DuoWorkflow::NetworkPolicyDomains::GITLAB_COM_REGISTRY_CDN_DOMAIN)
+    end
+
     it 'shell-escapes the SRT config JSON to prevent injection via domain values' do
       # A domain containing a single quote would break naive single-quoting and allow
       # arbitrary shell command injection. Shellwords.escape must neutralise it.
@@ -114,6 +171,231 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
       parsed_config = parse_srt_config_from_line(config_line)
       expect(parsed_config['network']['allowedDomains']).to include("evil'.com; rm -rf /")
     end
+
+    describe 'forwarded TLS, proxy, and locale environment variables' do
+      let(:command) { 'duo run --existing-session-id 1' }
+      # Literal list on purpose (not the constant): a spec that reads the constant
+      # would not catch a variable being accidentally dropped from it.
+      let(:forwarded_variable_names) do
+        %w[NODE_EXTRA_CA_CERTS HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy LANG LC_ALL]
+      end
+
+      it 'forwards the TLS, proxy, and locale variables only when set, but not NODE_TLS_REJECT_UNAUTHORIZED',
+        :aggregate_failures do
+        run_line = sandbox.wrap_command(command).find { |line| line.include?('env -i') }
+
+        forwarded_variable_names.each do |name|
+          expect(run_line).to include(%(${#{name}+#{name}="$#{name}"}))
+        end
+
+        expect(run_line).not_to include('NODE_TLS_REJECT_UNAUTHORIZED')
+      end
+
+      # Regression coverage for https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243689#note_3531597138:
+      # a check that only string-matched (or echoed in the outer shell) could not
+      # observe the stripping, so these examples execute the generated script instead.
+      describe 'executing the generated script with bash', :aggregate_failures do
+        include_context 'with fake sandbox executables'
+
+        let(:injection_probe_file) { File.join(fake_bin, 'value_injected') }
+
+        let(:outer_env) do
+          {
+            'NODE_EXTRA_CA_CERTS' => '/etc/ssl/private-ca.pem',
+            'https_proxy' => 'http://proxy.example.com:3128',
+            'LANG' => 'C.UTF-8',
+            'HOME' => '/home/duo-runner',
+            'FOOBAR' => 'must-be-stripped',
+            # Contains $(...) to prove that re-injecting a value by reference does
+            # not re-evaluate a command substitution.
+            'NO_PROXY' => "$(touch #{injection_probe_file})",
+            'PATH' => "#{fake_bin}:#{ENV.fetch('PATH', nil)}"
+          }
+        end
+
+        before do
+          # Fake sandbox executables that succeed for the capability pre-check and
+          # then exec the wrapped command, so the real line's environment is observable.
+          write_fake_executable('unshare', <<~SH)
+            #!/usr/bin/env bash
+            if { [ "$1" = "-m" ] || [ "$1" = "-rm" ]; } && [ "$2" = "true" ]; then exit 0; fi
+            shift
+            exec "$@"
+          SH
+          write_fake_executable('srt', <<~SH)
+            #!/usr/bin/env bash
+            shift 2
+            exec "$@"
+          SH
+        end
+
+        def sandboxed_environment(script_lines)
+          run_generated_script(outer_env, script_lines)
+        end
+
+        it 'forwards set variables, leaves unset ones unset, and strips unrelated ones' do
+          env = sandboxed_environment(sandbox.setup_sandbox_commands + sandbox.wrap_command('env'))
+
+          expect(env['GITLAB_WORKFLOW_SANDBOX']).to eq('true')
+          expect(env['NODE_EXTRA_CA_CERTS']).to eq('/etc/ssl/private-ca.pem')
+          expect(env['https_proxy']).to eq('http://proxy.example.com:3128')
+          expect(env['LANG']).to eq('C.UTF-8')
+          # Tools inside the sandbox find their config under HOME; glab's config now comes from GLAB_CONFIG_DIR.
+          expect(env['HOME']).to eq('/home/duo-runner')
+          expect(env).not_to have_key('LC_ALL')
+          # An empty HTTPS_PROXY would shadow https_proxy in SRT's upstream proxy lookup.
+          expect(env).not_to have_key('HTTPS_PROXY')
+          expect(env).not_to have_key('HTTP_PROXY')
+          expect(env).not_to have_key('FOOBAR')
+        end
+
+        it 'does not re-evaluate command substitutions in forwarded values' do
+          env = sandboxed_environment(sandbox.setup_sandbox_commands + sandbox.wrap_command('env'))
+
+          expect(env['NO_PROXY']).to eq("$(touch #{injection_probe_file})")
+          expect(File.exist?(injection_probe_file)).to be(false)
+        end
+
+        [0, 42].each do |exit_code|
+          it "preserves exit code #{exit_code} in one runner script entry" do
+            stub_const('Gitlab::DuoWorkflow::Sandbox::SANDBOX_SYSTEM_DIR', fake_bin)
+            write_fake_executable('duo', "#!/bin/sh\nexit #{exit_code}\n")
+            wrapped_lines = sandbox.wrap_command('duo run', capture_exit_code: true)
+            entry = ['set +e', *wrapped_lines, 'set -e', 'exit "$DUO_RC"'].join("\n")
+            script = ['set -e', 'echo "runner logs the entry"', entry].join("\n")
+
+            output, status = Open3.capture2e(outer_env, 'bash', '-c', script, unsetenv_others: true)
+
+            expect(output).to include('SRT sandbox test successful',
+              "Command execution completed with exit code: #{exit_code}")
+            expect(status.exitstatus).to eq(exit_code)
+          end
+        end
+
+        it 'passes the sandbox job variables through to the command' do
+          # The job receives environment_variables as CI variables before the wrapper runs.
+          job_env = outer_env.merge(sandbox.environment_variables.transform_keys(&:to_s))
+          env = run_generated_script(job_env, sandbox.setup_sandbox_commands + sandbox.wrap_command('env'))
+
+          expect(env['GITLAB_BIN_DIR']).to eq('/tmp/gitlab-bin')
+          expect(env['GLAB_CONFIG_DIR']).to eq('/var/tmp/.gitlab-sandbox/glab-cli')
+        end
+      end
+    end
+
+    describe 'when the sandbox is unavailable', :aggregate_failures do
+      include_context 'with fake sandbox executables'
+
+      let(:require_sandbox) { false }
+      let(:command) { 'echo command-ran' }
+
+      before do
+        allow(::Ai::Setting).to receive(:for_organization_read_only)
+          .and_return(::Ai::Setting.new(require_sandbox: require_sandbox))
+
+        write_fake_executable('unshare', <<~SH)
+          #!/usr/bin/env bash
+          if { [ "$1" = "-m" ] || [ "$1" = "-rm" ]; } && [ "$2" = "true" ]; then exit 0; fi
+          shift
+          exec "$@"
+        SH
+      end
+
+      # Runs the script with only the fake executables and system tools on PATH,
+      # so a real srt on the host cannot affect the result. Returns the output
+      # lines, so a log line that merely mentions the command does not count as
+      # the command having run.
+      def run_script
+        script = (sandbox.setup_sandbox_commands + sandbox.wrap_command(command)).join("\n")
+        output, status = Open3.capture2e(
+          { 'PATH' => "#{fake_bin}:/usr/bin:/bin" }, 'bash', '-c', script, unsetenv_others: true
+        )
+
+        [output.lines.map(&:chomp), status]
+      end
+
+      shared_examples 'runs the command without the sandbox' do
+        it 'warns and runs the command unsandboxed' do
+          lines, status = run_script
+
+          expect(status).to be_success
+          expect(lines).to include('command-ran')
+          expect(lines).to include(a_string_starting_with('Warning: '))
+        end
+      end
+
+      shared_examples 'refuses to run the command' do
+        it 'fails the job without running the command' do
+          lines, status = run_script
+
+          expect(status.exitstatus).to eq(1)
+          expect(lines).not_to include('command-ran')
+          expect(lines).to include(a_string_ending_with('refusing to run because the sandbox is required'))
+        end
+      end
+
+      context 'when srt is not installed' do
+        it_behaves_like 'runs the command without the sandbox'
+
+        context 'when the sandbox is required' do
+          let(:require_sandbox) { true }
+
+          it_behaves_like 'refuses to run the command'
+
+          it 'cannot be switched off by the project agent-config.yml' do
+            allow(duo_config).to receive(:network_policy).and_return({ 'require_sandbox' => false })
+
+            _output, status = run_script
+
+            expect(status.exitstatus).to eq(1)
+          end
+        end
+      end
+
+      context 'when srt cannot create the sandbox' do
+        before do
+          write_fake_executable('srt', "#!/usr/bin/env bash\nexit 1\n")
+        end
+
+        it_behaves_like 'runs the command without the sandbox'
+
+        context 'when the sandbox is required' do
+          let(:require_sandbox) { true }
+
+          it_behaves_like 'refuses to run the command'
+        end
+      end
+
+      context 'when srt can create the sandbox and the sandbox is required' do
+        let(:require_sandbox) { true }
+
+        before do
+          write_fake_executable('srt', "#!/usr/bin/env bash\nshift 2\nexec \"$@\"\n")
+        end
+
+        it 'runs the command in the sandbox' do
+          lines, status = run_script
+
+          expect(status).to be_success
+          expect(lines).to include('command-ran')
+          expect(lines).not_to include(a_string_including('refusing to run'))
+        end
+      end
+
+      context 'on GitLab.com', :saas, :saas_gitlab_com_subscriptions do
+        let(:require_sandbox) { false }
+
+        before do
+          create(:namespace_ai_settings, namespace: project.root_namespace, require_sandbox: true)
+        end
+
+        it 'reads the setting from the top-level group' do
+          _output, status = run_script
+
+          expect(status.exitstatus).to eq(1)
+        end
+      end
+    end
   end
 
   describe '#environment_variables' do
@@ -121,16 +403,59 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
       expect(sandbox.environment_variables).to eq({
         NPM_CONFIG_CACHE: "/tmp/.npm-cache",
         GITLAB_LSP_STORAGE_DIR: "/tmp/gitlab-lsp",
-        TMPDIR: "/tmp"
+        GITLAB_BIN_DIR: "/tmp/gitlab-bin",
+        ORBIT_DATA_DIR: "/tmp/orbit",
+        ORBIT_TELEMETRY_ENABLED: "false",
+        GLAB_CONFIG_DIR: "/var/tmp/.gitlab-sandbox/glab-cli",
+        TMPDIR: "/tmp",
+        CLAUDE_CODE_TMPDIR: "/tmp"
       })
     end
   end
 
-  describe '#setup_sandbox_commands' do
-    it 'returns sandbox setup commands' do
-      expect(sandbox.setup_sandbox_commands).to eq([
-        "mkdir -p #{Gitlab::DuoWorkflow::Sandbox::SANDBOX_SYSTEM_DIR}"
-      ])
+  describe '#setup_sandbox_commands', :aggregate_failures do
+    let(:tmp_dir) { Dir.mktmpdir('gitlab-sandbox') }
+    let(:system_dir) { File.join(tmp_dir, '.gitlab-sandbox') }
+
+    before do
+      stub_const("#{described_class}::SANDBOX_SYSTEM_DIR", system_dir)
+    end
+
+    after do
+      FileUtils.rm_rf(tmp_dir)
+    end
+
+    def run_setup
+      Open3.capture2e('bash', '-c', sandbox.setup_sandbox_commands.join("\n"))
+    end
+
+    it 'creates the directory owner-only' do
+      _output, status = run_setup
+
+      expect(status).to be_success
+      expect(File.stat(system_dir).mode & 0o777).to eq(0o700)
+    end
+
+    it 'tightens an existing directory owned by the current user' do
+      Dir.mkdir(system_dir, 0o755)
+
+      _output, status = run_setup
+
+      expect(status).to be_success
+      expect(File.stat(system_dir).mode & 0o777).to eq(0o700)
+    end
+
+    it 'fails when the directory is a symlink' do
+      target = File.join(tmp_dir, 'elsewhere')
+      Dir.mkdir(target)
+      FileUtils.chmod(0o777, target)
+      File.symlink(target, system_dir)
+
+      output, status = run_setup
+
+      expect(status).not_to be_success
+      expect(output).to include("#{system_dir} is not a directory owned by the current user")
+      expect(File.stat(target).mode & 0o777).to eq(0o777)
     end
   end
 
@@ -159,9 +484,8 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
     end
   end
 
-  describe 'parent AI settings' do
+  describe 'parent AI settings', :saas_gitlab_com_subscriptions do
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       allow(Gitlab.config.gitlab).to receive(:url).and_return('https://gitlab.example.com')
     end
 
@@ -335,6 +659,238 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
       end
     end
 
+    describe 'project extension diagnostic in strict mode' do
+      let(:command) { '/tmp/executor' }
+      let(:parent_include_recommended) { false }
+      let(:docs_url) do
+        Rails.application.routes.url_helpers.help_page_url(
+          'user/duo_agent_platform/environment_sandbox.md',
+          anchor: 'configure-top-level-group-network-access-controls-gitlabcom'
+        )
+      end
+
+      let!(:namespace_ai_settings) do
+        create(:namespace_ai_settings,
+          namespace: project.namespace,
+          allow_project_extension: false,
+          include_recommended_allowed: parent_include_recommended,
+          allowed_domains: ['parent-allowed.com', '*.parent-wild.com']
+        )
+      end
+
+      def stub_project_policy(policy)
+        allow(duo_config).to receive(:network_policy).and_return(policy)
+      end
+
+      shared_examples 'does not print the diagnostic' do
+        it 'does not print the notice' do
+          result = sandbox.wrap_command(command)
+
+          expect(result.join("\n")).not_to include('requests network access')
+        end
+      end
+
+      shared_examples 'prints the diagnostic' do
+        it 'prints the notice between the success message and the sandbox export', :aggregate_failures do
+          result = sandbox.wrap_command(command)
+          success_index = result.index { |line| line.include?('SRT sandbox test successful') }
+          export_index = result.index { |line| line.include?('export GITLAB_WORKFLOW_SANDBOX=true') }
+
+          expect(result[success_index + 1])
+            .to include('requests network access that the inherited network policy does not permit')
+          expect(result[success_index + 1]).to include('not a report that a download failed')
+          expect(result[success_index + 2]).to include('an Owner of the top-level group')
+          expect(result[success_index + 2]).to include('Allow projects to extend network sandbox settings')
+          expect(result[success_index + 3]).to eq("    echo \"For more details visit: #{docs_url}\"")
+          expect(export_index).to eq(success_index + 4)
+        end
+
+        it 'does not include project config values in the output' do
+          expect(sandbox.wrap_command(command)[12..15].join("\n")).not_to include('project-only.com')
+        end
+      end
+
+      context 'when the project requests a domain the parent does not allow' do
+        before do
+          stub_project_policy({ 'allowed_domains' => ['project-only.com'] })
+        end
+
+        it_behaves_like 'prints the diagnostic'
+
+        it 'does not change the SRT config compared to a project without a network policy' do
+          with_request = parse_srt_config_from_line(sandbox.wrap_command(command)[2])
+          stub_project_policy(nil)
+          without_request = parse_srt_config_from_line(sandbox.wrap_command(command)[2])
+
+          expect(with_request).to eq(without_request)
+        end
+      end
+
+      context 'when the project mixes granted and ungranted domains' do
+        before do
+          stub_project_policy({ 'allowed_domains' => ['parent-allowed.com', 'project-only.com'] })
+        end
+
+        it_behaves_like 'prints the diagnostic'
+      end
+
+      context 'when the project requests the recommended domains and the parent does not include them' do
+        before do
+          stub_project_policy({ 'include_recommended_allowed' => true })
+        end
+
+        it_behaves_like 'prints the diagnostic'
+      end
+
+      context 'when the project allowed_domains is malformed' do
+        before do
+          stub_project_policy({ 'allowed_domains' => 'project-only.com' })
+        end
+
+        it_behaves_like 'prints the diagnostic'
+      end
+
+      context 'when the project requests a narrower wildcard than the parent wildcard' do
+        before do
+          stub_project_policy({ 'allowed_domains' => ['*.sub.parent-wild.com'] })
+        end
+
+        it_behaves_like 'does not print the diagnostic'
+      end
+
+      context 'when the project requests a wildcard the parent does not grant' do
+        before do
+          stub_project_policy({ 'allowed_domains' => ['*.project-only.com'] })
+        end
+
+        it_behaves_like 'prints the diagnostic'
+      end
+
+      context 'when the project domain is already in the parent allowlist' do
+        before do
+          stub_project_policy({ 'allowed_domains' => ['Parent-Allowed.com'] })
+        end
+
+        it_behaves_like 'does not print the diagnostic'
+      end
+
+      context 'when the parent wildcard covers the project domain' do
+        before do
+          stub_project_policy({ 'allowed_domains' => ['registry.parent-wild.com'] })
+        end
+
+        it_behaves_like 'does not print the diagnostic'
+      end
+
+      context 'when the project domain is always allowed' do
+        before do
+          stub_project_policy({ 'allowed_domains' => ['localhost', 'gitlab.example.com'] })
+        end
+
+        it_behaves_like 'does not print the diagnostic'
+      end
+
+      context 'when the project requests a recommended domain and the parent includes recommended domains' do
+        let(:parent_include_recommended) { true }
+
+        before do
+          stub_project_policy({
+            'include_recommended_allowed' => true,
+            'allowed_domains' => [Gitlab::DuoWorkflow::NetworkPolicyDomains::PYTHON_DOMAINS.first]
+          })
+        end
+
+        it_behaves_like 'does not print the diagnostic'
+      end
+
+      context 'when the project disables recommended domains but requests one explicitly' do
+        let(:parent_include_recommended) { true }
+        let(:recommended_domain) { Gitlab::DuoWorkflow::NetworkPolicyDomains::PYTHON_DOMAINS.first }
+
+        before do
+          stub_project_policy({
+            'include_recommended_allowed' => false,
+            'allowed_domains' => [recommended_domain]
+          })
+        end
+
+        it 'warns that the domain request is ignored', :aggregate_failures do
+          result = sandbox.wrap_command(command)
+          config = parse_srt_config_from_line(result[2])
+
+          expect(config.fetch('network').fetch('allowedDomains')).not_to include(recommended_domain)
+          expect(result.join("\n"))
+            .to include('requests network access that the inherited network policy does not permit')
+        end
+      end
+
+      context 'when the project requests nothing the diagnostic covers' do
+        [
+          nil,
+          {},
+          { 'denied_domains' => ['project-denied.com'] },
+          { 'include_recommended_allowed' => false },
+          { 'allow_all_unix_sockets' => true },
+          { 'allow_all_unix_sockets' => false }
+        ].each do |policy|
+          context "with network_policy #{policy.inspect}" do
+            before do
+              stub_project_policy(policy)
+            end
+
+            it_behaves_like 'does not print the diagnostic'
+          end
+        end
+      end
+
+      context 'with flexible mode and the same project config' do
+        let!(:namespace_ai_settings) do
+          create(:namespace_ai_settings,
+            namespace: project.namespace,
+            allow_project_extension: true,
+            allowed_domains: ['parent-allowed.com']
+          )
+        end
+
+        before do
+          stub_project_policy({ 'allowed_domains' => ['project-only.com'], 'include_recommended_allowed' => true })
+        end
+
+        it_behaves_like 'does not print the diagnostic'
+      end
+
+      context 'when running the generated script', :aggregate_failures do
+        include_context 'with fake sandbox executables'
+
+        let(:command) { 'echo command-ran' }
+
+        before do
+          stub_project_policy({ 'allowed_domains' => ['project-only.com'] })
+
+          write_fake_executable('unshare', <<~SH)
+            #!/usr/bin/env bash
+            if { [ "$1" = "-m" ] || [ "$1" = "-rm" ]; } && [ "$2" = "true" ]; then exit 0; fi
+            shift
+            exec "$@"
+          SH
+          write_fake_executable('srt', "#!/usr/bin/env bash\nshift 2\nexec \"$@\"\n")
+        end
+
+        it 'shows the notice in the job output and still runs the command' do
+          script = (sandbox.setup_sandbox_commands + sandbox.wrap_command(command)).join("\n")
+          output, status = Open3.capture2e(
+            { 'PATH' => "#{fake_bin}:/usr/bin:/bin" }, 'bash', '-c', script, unsetenv_others: true
+          )
+          lines = output.lines.map(&:chomp)
+
+          expect(status).to be_success
+          expect(lines).to include(a_string_including('requests network access that the inherited network policy'))
+          expect(lines).to include("For more details visit: #{docs_url}")
+          expect(lines).to include('command-ran')
+        end
+      end
+    end
+
     context 'with flexible mode and project-level allow_all_unix_sockets override' do
       let!(:namespace_ai_settings) do
         create(:namespace_ai_settings,
@@ -479,7 +1035,8 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
             allowed_domains: ['instance-allowed.com'],
             denied_domains: ['instance-denied.com'],
             include_recommended_allowed: false,
-            allow_all_unix_sockets: false
+            allow_all_unix_sockets: false,
+            require_sandbox: false
           )
         end
 
@@ -583,7 +1140,8 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
             allowed_domains: ['instance-allowed.com'],
             denied_domains: ['instance-denied.com'],
             include_recommended_allowed: false,
-            allow_all_unix_sockets: false
+            allow_all_unix_sockets: false,
+            require_sandbox: false
           )
         end
 
@@ -644,7 +1202,8 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
               allowed_domains: ['instance-allowed.com'],
               denied_domains: ['instance-denied.com'],
               include_recommended_allowed: false,
-              allow_all_unix_sockets: true
+              allow_all_unix_sockets: true,
+              require_sandbox: false
             )
           end
 
@@ -667,7 +1226,8 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
               allowed_domains: ['instance-allowed.com'],
               denied_domains: ['instance-denied.com'],
               include_recommended_allowed: true,
-              allow_all_unix_sockets: false
+              allow_all_unix_sockets: false,
+              require_sandbox: false
             )
           end
 
@@ -679,6 +1239,52 @@ RSpec.describe Gitlab::DuoWorkflow::Sandbox, feature_category: :duo_agent_platfo
             result = sandbox_no_project.wrap_command('/tmp/executor')
 
             expect(result[2]).not_to include(Gitlab::DuoWorkflow::NetworkPolicyDomains::PYTHON_DOMAINS.first)
+          end
+        end
+
+        context 'with the project extension diagnostic' do
+          let(:docs_url) do
+            Rails.application.routes.url_helpers.help_page_url(
+              'user/duo_agent_platform/environment_sandbox.md',
+              anchor: 'configure-instance-level-network-access-controls'
+            )
+          end
+
+          it 'prints the administrator notice when the project requests an ungranted domain', :aggregate_failures do
+            allow(duo_config_no_project).to receive(:network_policy).and_return({
+              'allowed_domains' => ['project-only.com']
+            })
+
+            result = sandbox_no_project.wrap_command('/tmp/executor')
+            success_index = result.index { |line| line.include?('SRT sandbox test successful') }
+            export_index = result.index { |line| line.include?('export GITLAB_WORKFLOW_SANDBOX=true') }
+
+            expect(result[success_index + 1]).to include('requests network access that the inherited network policy')
+            expect(result[success_index + 2]).to include('an instance administrator under Admin')
+            expect(result[success_index + 2]).not_to include('top-level group')
+            expect(result[success_index + 3]).to eq("    echo \"For more details visit: #{docs_url}\"")
+            expect(export_index).to eq(success_index + 4)
+          end
+
+          it 'prints the notice when the project requests recommended domains the instance does not include' do
+            allow(duo_config_no_project).to receive(:network_policy).and_return({
+              'include_recommended_allowed' => true
+            })
+
+            result = sandbox_no_project.wrap_command('/tmp/executor')
+
+            expect(result.join("\n")).to include('requests network access that the inherited network policy')
+          end
+
+          it 'prints nothing when the instance already allows the project domain', :aggregate_failures do
+            allow(duo_config_no_project).to receive(:network_policy).and_return({
+              'allowed_domains' => ['instance-allowed.com']
+            })
+
+            result = sandbox_no_project.wrap_command('/tmp/executor')
+
+            expect(result.length).to eq(26)
+            expect(result.join("\n")).not_to include('requests network access')
           end
         end
       end

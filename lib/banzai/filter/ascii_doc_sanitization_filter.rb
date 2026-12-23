@@ -83,7 +83,9 @@ module Banzai
 
             return if PREFIXED_ID_PATTERN.match?(node['id'])
 
-            if (pattern = FOOTNOTE_LINK_ID_PATTERNS[node.name.to_sym])
+            pattern = FOOTNOTE_LINK_ID_PATTERNS[node.name.to_sym]
+
+            if pattern
               return if node['id']&.match?(pattern)
             end
 
@@ -95,7 +97,8 @@ module Banzai
           ->(env) do
             node = env[:node]
 
-            return unless (classes_allowlist = ELEMENT_CLASSES_ALLOWLIST[node.name.to_sym])
+            classes_allowlist = ELEMENT_CLASSES_ALLOWLIST[node.name.to_sym]
+            return unless classes_allowlist
             return unless node.has_attribute?('class')
 
             classes = node['class'].strip.split(' ')

@@ -19,6 +19,7 @@ module Vulnerabilities
 
       def perform
         return no_active_execution_error unless execution
+        return already_started_error unless appendable?
 
         unless finding_uuids_belong_to_project?
           return ServiceResponse.error(
@@ -39,6 +40,15 @@ module Vulnerabilities
         end
 
         ServiceResponse.success(message: _('Items appended'), payload: { execution: execution })
+      end
+
+      # Findings run as the execution's initiator, so only they may add findings, and only before it
+      # starts. Otherwise another user's findings would run in, and be billed to, someone else's execution.
+      def appendable?
+        return false unless execution.status == ExecutionState::STATUS_CREATED
+
+        initiator_id = execution.initiator_id
+        initiator_id.nil? || initiator_id == current_user.id
       end
 
       def findings_relation

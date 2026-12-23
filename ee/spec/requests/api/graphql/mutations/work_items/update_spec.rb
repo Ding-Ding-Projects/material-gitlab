@@ -200,6 +200,58 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
           it_behaves_like "work item's iteration is updated"
         end
 
+        context 'when another widget creates a system note in the same update' do
+          shared_examples 'records the iteration event' do
+            it 'records the iteration event' do
+              expect { post_graphql_mutation(mutation, current_user: current_user) }
+                .to change { ResourceIterationEvent.where(issue: work_item).count }.by(1)
+
+              expect(mutation_response['errors']).to be_empty
+            end
+          end
+
+          before do
+            # Issue#touch is throttled; an older updated_at lets the system note touch the work item.
+            work_item.update_column(:updated_at, 2.minutes.ago)
+          end
+
+          context 'with a custom field' do
+            let_it_be(:text_field) do
+              create(:custom_field, namespace: group, field_type: 'text',
+                work_item_types: [build(:work_item_system_defined_type, :issue)])
+            end
+
+            before do
+              stub_licensed_features(epics: true, iterations: true, custom_fields: true)
+              input.merge!('customFieldsWidget' => [
+                { 'customFieldId' => global_id_of(text_field), 'textValue' => 'some text' }
+              ])
+            end
+
+            it_behaves_like 'records the iteration event'
+          end
+
+          context 'with a parent' do
+            let_it_be(:parent) { create(:work_item, :epic_with_legacy_epic, namespace: group) }
+
+            before do
+              stub_licensed_features(epics: true, iterations: true, subepics: true)
+              input.merge!('hierarchyWidget' => { 'parentId' => parent.to_global_id.to_s })
+            end
+
+            it_behaves_like 'records the iteration event'
+          end
+
+          context 'with an agent plan' do
+            before do
+              stub_licensed_features(epics: true, iterations: true, ai_workflows: true)
+              input.merge!('agentPlanWidget' => { 'content' => 'Do the thing.' })
+            end
+
+            it_behaves_like 'records the iteration event'
+          end
+        end
+
         context 'when the work item has synced epic' do
           let_it_be_with_reload(:work_item) { synced_epic.work_item }
 
@@ -780,6 +832,159 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
     end
   end
 
+  context 'with escalation policy widget input' do
+    let_it_be(:developer) { create(:user, developer_of: group) }
+    let_it_be(:policy) { create(:incident_management_escalation_policy, project: project) }
+    let_it_be_with_reload(:work_item) { create(:work_item, :incident, project: project) }
+    let_it_be_with_reload(:escalation_status) do
+      create(:incident_management_issuable_escalation_status, :acknowledged, issue: work_item)
+    end
+
+    let(:current_user) { developer }
+    let(:escalation_policy_id) { policy.to_global_id.to_s }
+    let(:input) { { 'escalationPolicyWidget' => { 'escalationPolicyId' => escalation_policy_id } } }
+    let(:fields) do
+      <<~FIELDS
+        workItem {
+          widgets {
+            type
+            ... on WorkItemWidgetEscalationPolicy {
+              escalationPolicy {
+                id
+              }
+            }
+          }
+        }
+        errors
+      FIELDS
+    end
+
+    context 'when escalation policies are unlicensed' do
+      before do
+        stub_licensed_features(oncall_schedules: true, escalation_policies: false)
+      end
+
+      it_behaves_like 'a mutation that returns top-level errors',
+        errors: ["Following widget keys are not supported by Incident type: [:escalation_policy_widget]"]
+    end
+
+    context 'when escalation policies are licensed' do
+      before do
+        stub_licensed_features(oncall_schedules: true, escalation_policies: true)
+      end
+
+      it 'sets the escalation policy, triggers the escalation status and starts escalations' do
+        expect(::IncidentManagement::PendingEscalations::IssueCreateWorker)
+          .to receive(:perform_async).with(work_item.id)
+
+        expect do
+          post_graphql_mutation(mutation, current_user: current_user)
+        end.to change { escalation_status.reload.policy }.from(nil).to(policy)
+          .and change { escalation_status.status_name }.from(:acknowledged).to(:triggered)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(mutation_response['workItem']['widgets']).to include(
+          { 'type' => 'ESCALATION_POLICY', 'escalationPolicy' => { 'id' => escalation_policy_id } }
+        )
+      end
+
+      context 'when the escalation policy is set to null' do
+        let(:escalation_policy_id) { nil }
+
+        before do
+          escalation_status.update!(policy: policy, escalations_started_at: Time.current)
+        end
+
+        it 'removes the escalation policy' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { escalation_status.reload.policy }.from(policy).to(nil)
+
+          expect(mutation_response['workItem']['widgets']).to include(
+            { 'type' => 'ESCALATION_POLICY', 'escalationPolicy' => nil }
+          )
+        end
+      end
+
+      context 'when the escalation status widget is also sent' do
+        let(:input) do
+          {
+            'escalationPolicyWidget' => { 'escalationPolicyId' => escalation_policy_id },
+            'escalationStatusWidget' => { 'escalationStatus' => 'RESOLVED' }
+          }
+        end
+
+        it 'triggers the escalation status and starts escalations, as the legacy path does' do
+          expect(::IncidentManagement::PendingEscalations::IssueCreateWorker)
+            .to receive(:perform_async).with(work_item.id)
+
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { escalation_status.reload.policy }.from(nil).to(policy)
+            .and change { escalation_status.status_name }.from(:acknowledged).to(:triggered)
+        end
+
+        context 'when the policy is cleared' do
+          let(:escalation_policy_id) { nil }
+
+          before do
+            escalation_status.update!(policy: policy, escalations_started_at: Time.current)
+          end
+
+          it 'keeps the requested status' do
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect(escalation_status.reload.status_name).to eq(:resolved)
+          end
+        end
+
+        context 'when the policy is unchanged' do
+          before do
+            escalation_status.update!(policy: policy, escalations_started_at: Time.current)
+          end
+
+          it 'keeps the requested status' do
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect(escalation_status.reload.status_name).to eq(:resolved)
+          end
+        end
+      end
+
+      context 'when the escalation policy belongs to another project' do
+        let_it_be(:other_policy) { create(:incident_management_escalation_policy) }
+
+        let(:escalation_policy_id) { other_policy.to_global_id.to_s }
+
+        it 'returns an error and does not set the escalation policy' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.not_to change { escalation_status.reload.policy }
+
+          expect(mutation_response['errors'])
+            .to contain_exactly("Escalation policy not found for given ID: #{escalation_policy_id}")
+        end
+      end
+
+      context 'when the user cannot update the escalation status' do
+        let(:current_user) { reporter }
+
+        it 'does not set the escalation policy' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.not_to change { escalation_status.reload.policy }
+        end
+      end
+
+      context 'when the work item type does not support the escalation policy widget' do
+        let(:work_item) { project_work_item }
+
+        it_behaves_like 'a mutation that returns top-level errors',
+          errors: ["Following widget keys are not supported by Issue type: [:escalation_policy_widget]"]
+      end
+    end
+  end
+
   context 'with health status widget input' do
     let(:new_status) { 'onTrack' }
     let(:input) { { 'healthStatusWidget' => { 'healthStatus' => new_status } } }
@@ -1265,6 +1470,48 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
         custom_field_select_option_id: select_option_1.id
       )
     end
+
+    context 'when the description contains a quick action that changes the work item type' do
+      let(:fields) { 'workItem { id } errors' }
+      let(:input) do
+        {
+          'descriptionWidget' => { 'description' => '/promote_to_incident' },
+          'customFieldsWidget' => custom_fields_input
+        }
+      end
+
+      shared_examples 'promotes to incident and clears the custom field values' do
+        it 'changes the type and removes existing custom field values', :aggregate_failures do
+          create(:work_item_text_field_value, work_item: work_item, custom_field: text_field, value: 'old text')
+          create(:work_item_date_field_value, work_item: work_item, custom_field: date_field, value: old_date)
+
+          expect do
+            post_graphql_mutation(mutation, current_user: reporter)
+          end.to change { WorkItems::TextFieldValue.count }.by(-1)
+            .and change { WorkItems::DateFieldValue.count }.by(-1)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(graphql_errors).to be_blank
+          expect(mutation_response['errors']).to be_empty
+
+          expect(work_item.reload.work_item_type).to be_incident
+        end
+      end
+
+      context 'with an empty custom fields array' do
+        let(:custom_fields_input) { [] }
+
+        it_behaves_like 'promotes to incident and clears the custom field values'
+      end
+
+      context 'with custom field values' do
+        let(:custom_fields_input) do
+          [{ 'customFieldId' => global_id_of(text_field), 'textValue' => 'some text' }]
+        end
+
+        it_behaves_like 'promotes to incident and clears the custom field values'
+      end
+    end
   end
 
   context 'with status widget input' do
@@ -1352,6 +1599,150 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
         end
       end
 
+      context 'when stateEvent is also provided' do
+        let(:fields) { 'workItem { id } errors' }
+
+        shared_examples 'rejects the state and status change' do
+          it 'returns an error and changes neither the state nor the status' do
+            expect { post_graphql_mutation(mutation, current_user: current_user) }
+              .to not_change { work_item.reload.state }
+              .and not_change { work_item.reload.current_status&.status }
+
+            expect(mutation_response['errors'])
+              .to contain_exactly('State event and status widget cannot be changed at the same time')
+          end
+        end
+
+        context 'with CLOSE and an open-category name' do
+          let(:input) { { 'stateEvent' => 'CLOSE', 'statusWidget' => { 'name' => status.name } } }
+
+          it_behaves_like 'rejects the state and status change'
+        end
+
+        context 'with REOPEN and a closed-category name' do
+          let(:status) { build(:work_item_system_defined_status, :done) }
+          let(:input) { { 'stateEvent' => 'REOPEN', 'statusWidget' => { 'name' => status.name } } }
+
+          before do
+            work_item.close!
+          end
+
+          it_behaves_like 'rejects the state and status change'
+        end
+
+        context 'with a null stateEvent and a name' do
+          let(:input) { { 'stateEvent' => nil, 'statusWidget' => { 'name' => status.name } } }
+
+          it_behaves_like 'rejects the state and status change'
+        end
+
+        context 'with CLOSE and a status global ID' do
+          let(:input) { { 'stateEvent' => 'CLOSE', 'statusWidget' => { 'status' => status_gid } } }
+
+          it_behaves_like 'rejects the state and status change'
+        end
+
+        context 'with CLOSE and a blank name' do
+          let(:input) { { 'stateEvent' => 'CLOSE', 'statusWidget' => { 'name' => '' } } }
+
+          it 'closes the work item' do
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect(mutation_response['errors']).to be_empty
+            expect(work_item.reload).to be_closed
+          end
+        end
+      end
+
+      context 'when the status changes the state along with other widgets' do
+        let_it_be(:cadence) { create(:iterations_cadence, group: group) }
+        let_it_be(:iteration) { create(:iteration, iterations_cadence: cadence) }
+        let_it_be_with_reload(:work_item) { create(:work_item, :issue, project: project) }
+
+        let(:input) do
+          {
+            'statusWidget' => { 'status' => status_gid },
+            'iterationWidget' => { 'iterationId' => iteration.to_global_id.to_s },
+            'weightWidget' => { 'weight' => 3 },
+            'healthStatusWidget' => { 'healthStatus' => 'atRisk' }
+          }
+        end
+
+        before do
+          stub_licensed_features(work_item_status: true, iterations: true, issue_weights: true,
+            issuable_health_status: true)
+        end
+
+        shared_examples 'records resource events for the other widgets' do
+          it 'records the iteration, weight and health status events' do
+            expect { post_graphql_mutation(mutation, current_user: current_user) }
+              .to change { ResourceIterationEvent.where(issue: work_item).count }.by(1)
+              .and change { ResourceWeightEvent.where(issue: work_item).count }.by(1)
+              .and change { work_item.notes.system.where("note LIKE 'changed health status%'").count }.by(1)
+
+            expect(work_item.reload.state).to eq(expected_state)
+          end
+        end
+
+        context 'when closing the work item' do
+          let(:status) { build(:work_item_system_defined_status, :done) }
+          let(:expected_state) { 'closed' }
+
+          it_behaves_like 'records resource events for the other widgets'
+        end
+
+        context 'when reopening the work item' do
+          let(:expected_state) { 'opened' }
+
+          before do
+            work_item.close!
+          end
+
+          it_behaves_like 'records resource events for the other widgets'
+        end
+
+        context 'when the status changes between open statuses' do
+          let(:expected_state) { 'opened' }
+
+          before do
+            # Issue#touch is throttled; an older updated_at lets the status system note touch the work item.
+            work_item.update_column(:updated_at, 2.minutes.ago)
+          end
+
+          context 'with system-defined statuses' do
+            let(:status) { build(:work_item_system_defined_status, :in_progress) }
+
+            it_behaves_like 'records resource events for the other widgets'
+          end
+
+          context 'with custom statuses' do
+            let!(:lifecycle) do
+              create(:work_item_custom_lifecycle, namespace: group, work_item_types: [work_item.work_item_type])
+            end
+
+            let(:status) { create(:work_item_custom_status, :in_progress, namespace: group, lifecycles: [lifecycle]) }
+
+            before do
+              create(:work_item_current_status, work_item: work_item, custom_status: lifecycle.default_open_status)
+            end
+
+            it_behaves_like 'records resource events for the other widgets'
+          end
+        end
+
+        context 'when the status changes between closed statuses' do
+          let(:status) { build(:work_item_system_defined_status, :wont_do) }
+          let(:expected_state) { 'closed' }
+
+          before do
+            work_item.close!
+            work_item.update_column(:updated_at, 2.minutes.ago)
+          end
+
+          it_behaves_like 'records resource events for the other widgets'
+        end
+      end
+
       it_behaves_like 'work item status widget mutation rejects invalid inputs'
     end
   end
@@ -1410,6 +1801,16 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
         expect(Nokogiri::HTML5.fragment(agent_plan_widget['contentHtml']).text).to include('Do the thing.')
       end
 
+      context 'when the user is a planner' do
+        let(:current_user) { create(:user, planner_of: group) }
+
+        it 'sets the agent plan content' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { work_item.reload.agent_plan&.content }.from(nil).to(new_content)
+        end
+      end
+
       context 'when updating existing agent plan' do
         let_it_be(:agent_plan) do
           create(:work_item_agent_plan, work_item: project_work_item, content: 'Old content')
@@ -1423,6 +1824,94 @@ RSpec.describe 'Update a work item', feature_category: :team_planning do
 
           expect(response).to have_gitlab_http_status(:success)
           expect(Nokogiri::HTML5.fragment(work_item.agent_plan.content_html).text).to include('Do the thing.')
+        end
+
+        it 'does not track an agent plan read for the mutation response' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .not_to trigger_internal_events('work_item_agent_plan_read')
+        end
+
+        context 'with versions' do
+          # The content is in object storage, which does not roll back between examples.
+          before do
+            WorkItems::AgentPlan.find(agent_plan.work_item_id).update!(content: 'Old content')
+          end
+
+          it 'records the earlier and the new content as versions', :aggregate_failures do
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            plan = work_item.agent_plan.reload
+            expect(plan.versions.order(:id).map(&:content)).to eq(['Old content', new_content])
+            expect(plan.current_version.content).to eq(new_content)
+          end
+
+          it 'keeps the earlier content when the version cannot be saved', :aggregate_failures do
+            allow_next_instance_of(WorkItems::AgentPlanVersion) do |version|
+              allow(version).to receive(:save!).and_raise(ActiveRecord::RecordNotSaved)
+            end
+
+            expect { post_graphql_mutation(mutation, current_user: current_user) }
+              .not_to change { work_item.agent_plan.reload.content }.from('Old content')
+            expect(work_item.agent_plan.versions).to be_empty
+          end
+        end
+      end
+
+      context 'with readiness score' do
+        let(:input) { { 'agentPlanWidget' => { 'content' => new_content, 'readinessScore' => 65 } } }
+        let(:fields) do
+          <<~FIELDS
+            workItem {
+              widgets {
+                type
+                ... on WorkItemWidgetAgentPlan {
+                  readinessScore
+                }
+              }
+            }
+            errors
+          FIELDS
+        end
+
+        it 'sets the readiness score' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { work_item.reload.agent_plan&.readiness_score }.from(nil).to(65)
+
+          agent_plan_widget = mutation_response['workItem']['widgets'].find { |w| w['type'] == 'AGENT_PLAN' }
+          expect(agent_plan_widget['readinessScore']).to eq(65)
+        end
+
+        context 'when the plan already has feedback and only a new score is sent' do
+          let(:input) { { 'agentPlanWidget' => { 'readinessScore' => 100 } } }
+
+          let!(:agent_plan) do
+            create(:work_item_agent_plan, work_item: project_work_item, content: 'Old content',
+              readiness_score: 40, readiness_score_feedback: 'Add acceptance criteria.')
+          end
+
+          it 'sets the score and clears the stale feedback', :aggregate_failures do
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            plan = work_item.reload.agent_plan
+            expect(plan.readiness_score).to eq(100)
+            expect(plan.readiness_score_feedback).to be_nil
+            expect(plan.content).to eq('Old content')
+          end
+        end
+
+        context 'when the workplan flag is disabled' do
+          before do
+            stub_feature_flags(workplan: false)
+          end
+
+          it 'returns an error and does not set the readiness score' do
+            expect do
+              post_graphql_mutation(mutation, current_user: current_user)
+            end.not_to change { work_item.reload.agent_plan&.readiness_score }
+
+            expect_graphql_errors_to_include(/widget keys are not supported by Issue type: \[:agent_plan_widget\]/)
+          end
         end
       end
 

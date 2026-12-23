@@ -39,12 +39,12 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
   end
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:result) { service.execute }
 
     shared_examples_for 'request failure' do
       it 'returns error' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to eq(message)
+        expect(result[:status]).to eq(:error)
+        expect(result[:message]).to eq(message)
       end
     end
 
@@ -67,8 +67,8 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
 
     context 'when there is no data for the target month' do
       it 'returns empty data' do
-        expect(subject[:status]).to eq(:success)
-        expect(subject.payload[:aggregations]).to match_array([
+        expect(result[:status]).to eq(:success)
+        expect(result.payload[:aggregations]).to match_array([
           counts_by_metric(:lead_time_for_changes, low: nil, med: nil, high: nil, no_data: 6),
           counts_by_metric(:deployment_frequency, low: nil, med: nil, high: nil, no_data: 6),
           counts_by_metric(:change_failure_rate, low: nil, med: nil, high: nil, no_data: 6),
@@ -77,7 +77,19 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
       end
 
       it 'returns the correct aggregated count' do
-        expect(subject.payload[:projects_without_dora_data_count]).to eq(6)
+        expect(result.payload[:projects_without_dora_data_count]).to eq(6)
+      end
+    end
+
+    it 'returns the authorized projects count' do
+      expect(result.payload[:authorized_projects_count]).to eq(6)
+    end
+
+    context 'with caching', :use_clean_rails_memory_store_caching do
+      it 'runs the aggregation once for repeated calls' do
+        expect(GroupProjectsFinder).to receive(:new).once.and_call_original
+
+        2.times { described_class.new(container: container, current_user: current_user, params: params).execute }
       end
     end
 
@@ -125,8 +137,8 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
       end
 
       it 'returns the aggregated data' do
-        expect(subject[:status]).to eq(:success)
-        expect(subject.payload[:aggregations]).to match_array([
+        expect(result[:status]).to eq(:success)
+        expect(result.payload[:aggregations]).to match_array([
           counts_by_metric(:deployment_frequency, low: 2, med: 0, high: 1, no_data: 1),
           counts_by_metric(:lead_time_for_changes, low: 0, med: 2, high: 1, no_data: 1),
           counts_by_metric(:time_to_restore_service, low: 0, med: 1, high: 3, no_data: 0),
@@ -135,7 +147,7 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
       end
 
       it 'returns the correct aggregated count' do
-        expect(subject.payload[:projects_without_dora_data_count]).to eq(2)
+        expect(result.payload[:projects_without_dora_data_count]).to eq(2)
       end
 
       context 'when filtering by topic' do
@@ -147,8 +159,8 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
           let(:params) { { topic: topic1.name } }
 
           it 'returns the aggregated data' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject.payload[:aggregations]).to match_array([
+            expect(result[:status]).to eq(:success)
+            expect(result.payload[:aggregations]).to match_array([
               counts_by_metric(:deployment_frequency, low: 1, med: 0, high: 1, no_data: 0),
               counts_by_metric(:lead_time_for_changes, low: 0, med: 1, high: 1, no_data: 0),
               counts_by_metric(:time_to_restore_service, low: 0, med: 1, high: 1, no_data: 0),
@@ -157,7 +169,7 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
           end
 
           it 'returns the correct aggregated count' do
-            expect(subject.payload[:projects_without_dora_data_count]).to eq(0)
+            expect(result.payload[:projects_without_dora_data_count]).to eq(0)
           end
         end
 
@@ -165,8 +177,8 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
           let(:params) { { topic: [topic1, topic2].map(&:name) } }
 
           it 'returns the aggregated data' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject.payload[:aggregations]).to match_array([
+            expect(result[:status]).to eq(:success)
+            expect(result.payload[:aggregations]).to match_array([
               counts_by_metric(:deployment_frequency, low: 1, med: 0, high: 0, no_data: 0),
               counts_by_metric(:lead_time_for_changes, low: 0, med: 1, high: 0, no_data: 0),
               counts_by_metric(:time_to_restore_service, low: 0, med: 0, high: 1, no_data: 0),
@@ -175,7 +187,7 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
           end
 
           it 'returns the correct aggregated count' do
-            expect(subject.payload[:projects_without_dora_data_count]).to eq(0)
+            expect(result.payload[:projects_without_dora_data_count]).to eq(0)
           end
         end
       end
@@ -187,9 +199,9 @@ RSpec.describe Dora::AggregateScoresService, feature_category: :value_stream_man
           expect(finder).to receive(:execute).and_return []
         end
 
-        expect(subject[:status]).to eq(:success)
-        expect(subject.payload[:projects_without_dora_data_count]).to eq(0)
-        expect(subject.payload[:aggregations]).to match_array([
+        expect(result[:status]).to eq(:success)
+        expect(result.payload[:projects_without_dora_data_count]).to eq(0)
+        expect(result.payload[:aggregations]).to match_array([
           counts_by_metric(:lead_time_for_changes, low: nil, med: nil, high: nil, no_data: 0),
           counts_by_metric(:deployment_frequency, low: nil, med: nil, high: nil, no_data: 0),
           counts_by_metric(:change_failure_rate, low: nil, med: nil, high: nil, no_data: 0),

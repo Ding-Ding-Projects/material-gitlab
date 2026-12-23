@@ -1,7 +1,7 @@
 import Markdown from '~/vue_shared/components/markdown/non_gfm_markdown.vue';
 
 export default {
-  title: 'vue_shared/non_gfm_markdown',
+  title: 'vue_shared/components/markdown/non_gfm_markdown',
   component: Markdown,
   parameters: {
     docs: {

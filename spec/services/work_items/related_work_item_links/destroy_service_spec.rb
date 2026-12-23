@@ -21,7 +21,7 @@ RSpec.describe WorkItems::RelatedWorkItemLinks::DestroyService, feature_category
 
     subject(:destroy_links) { described_class.new(source, user, { item_ids: ids_to_remove }).execute }
 
-    context 'when user can `admin_work_item_link` for the work item' do
+    context 'when user can `delete_work_item_link` for the work item' do
       before_all do
         project.add_guest(user)
       end
@@ -87,7 +87,33 @@ RSpec.describe WorkItems::RelatedWorkItemLinks::DestroyService, feature_category
       end
     end
 
-    context 'when user cannot `admin_work_item_link` for the work item' do
+    context 'when only `delete_work_item_link` is denied' do
+      before_all do
+        project.add_guest(user)
+      end
+
+      it 'does not unlink from the work item', :aggregate_failures do
+        stub_ability(user, source, delete_work_item_link: false)
+
+        result = described_class.new(source, user, { item_ids: [linked_item1.id] }).execute
+
+        expect(result).to include(status: :error, http_status: 403)
+        expect(WorkItems::RelatedWorkItemLink.exists?(link1.id)).to be(true)
+      end
+
+      it 'does not unlink that linked work item', :aggregate_failures do
+        stub_ability(user, linked_item1, delete_work_item_link: false)
+
+        result = described_class.new(source, user, { item_ids: [linked_item1.id, linked_item2.id] }).execute
+
+        expect(result).to include(
+          status: :success, items_removed: [linked_item2.id], items_with_errors: [linked_item1.id]
+        )
+        expect(WorkItems::RelatedWorkItemLink.exists?(link1.id)).to be(true)
+      end
+    end
+
+    context 'when user cannot `delete_work_item_link` for the work item' do
       it 'returns error response' do
         is_expected.to eq(message: 'No work item found.', status: :error, http_status: 403)
       end

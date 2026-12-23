@@ -9,6 +9,7 @@ import {
 import { nextTick } from 'vue';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import UsersList from 'ee/usage_quotas/wallet_agnostic_credits_dashboard/index/components/users_list.vue';
+import { THIS_MONTH } from 'ee/usage_quotas/wallet_agnostic_credits_dashboard/shared/components/constants';
 import { mockSubscriptionCreditsUsageData } from '../../mock_data';
 
 describe('UsersList', () => {
@@ -24,11 +25,12 @@ describe('UsersList', () => {
       userUsagePath = mockUserUsagePath,
       sortBy = 'totalCreditsUsed',
       sortAscending = false,
+      selectedDateRange = null,
     } = {},
     mountFn = shallowMountExtended,
   } = {}) => {
     wrapper = mountFn(UsersList, {
-      propsData: { users, userUsagePath, sortBy, sortAscending },
+      propsData: { users, userUsagePath, sortBy, sortAscending, selectedDateRange },
     });
   };
 
@@ -67,8 +69,15 @@ describe('UsersList', () => {
       expect(avatar.props('src')).toBe(mockUsers.nodes[0].avatarUrl);
     });
 
-    it('renders credits used in the second column', () => {
-      expect(findCell(0, 1).text()).toBe('1.2k');
+    it('renders billable plus non-billable credits in the second column', () => {
+      // 1240 billable + 20 non-billable, rounded to one decimal
+      expect(findCell(0, 1).text()).toBe('1.3k');
+    });
+
+    describe('when the non-billable figure is unavailable', () => {
+      it('renders billable credits only', () => {
+        expect(findCell(1, 1).text()).toBe('890');
+      });
     });
 
     it('links to the user detail page', () => {
@@ -77,6 +86,57 @@ describe('UsersList', () => {
       expect(link.attributes('href')).toBe(
         '/test-group/-/usage_quotas/usage_billing/users/ajohnson',
       );
+    });
+
+    describe('when selectedDateRange is provided', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            selectedDateRange: {
+              value: 'last_month',
+              startDate: '2026-10-01',
+              endDate: '2026-10-31',
+            },
+          },
+          mountFn: mountExtended,
+        });
+      });
+
+      it('appends start_date and end_date to the user detail link', () => {
+        expect(findAvatarLink(0).attributes('href')).toBe(
+          '/test-group/-/usage_quotas/usage_billing/users/ajohnson?start_date=2026-10-01&end_date=2026-10-31',
+        );
+      });
+    });
+
+    describe('when This month is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { selectedDateRange: THIS_MONTH },
+          mountFn: mountExtended,
+        });
+      });
+
+      it('does not append date params', () => {
+        expect(findAvatarLink(0).attributes('href')).toBe(
+          '/test-group/-/usage_quotas/usage_billing/users/ajohnson',
+        );
+      });
+    });
+
+    describe('when selectedDateRange has no dates', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { selectedDateRange: { value: 'custom' } },
+          mountFn: mountExtended,
+        });
+      });
+
+      it('does not append date params', () => {
+        expect(findAvatarLink(0).attributes('href')).toBe(
+          '/test-group/-/usage_quotas/usage_billing/users/ajohnson',
+        );
+      });
     });
 
     it('does not render automated flow badge for human users', () => {
@@ -159,20 +219,30 @@ describe('UsersList', () => {
       expect(findSorting().props('isAscending')).toBe(false);
     });
 
-    it('emits sort-change with sortBy and sortAscending when sort by changes', async () => {
-      findSorting().vm.$emit('sortByChange', 'name');
-      await nextTick();
+    describe('when sort by changes', () => {
+      beforeEach(async () => {
+        findSorting().vm.$emit('sort-by-change', 'name');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('sort-change')).toEqual([[{ sortBy: 'name', sortAscending: false }]]);
+      it('emits sort-change with sortBy and sortAscending', () => {
+        expect(wrapper.emitted('sort-change')).toEqual([
+          [{ sortBy: 'name', sortAscending: false }],
+        ]);
+      });
     });
 
-    it('emits sort-change with sortBy and sortAscending when sort direction changes', async () => {
-      findSorting().vm.$emit('sortDirectionChange');
-      await nextTick();
+    describe('when sort direction changes', () => {
+      beforeEach(async () => {
+        findSorting().vm.$emit('sort-direction-change');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('sort-change')).toEqual([
-        [{ sortBy: 'totalCreditsUsed', sortAscending: true }],
-      ]);
+      it('emits sort-change with sortBy and sortAscending', () => {
+        expect(wrapper.emitted('sort-change')).toEqual([
+          [{ sortBy: 'totalCreditsUsed', sortAscending: true }],
+        ]);
+      });
     });
   });
 

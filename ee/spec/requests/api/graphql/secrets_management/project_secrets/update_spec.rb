@@ -59,7 +59,17 @@ RSpec.describe 'Update project secret', :gitlab_secrets_manager, :freeze_time, f
 
   context 'when current user does not have write permissions in openbao' do
     before_all do
-      project.add_maintainer(current_user)
+      project.add_reporter(current_user)
+    end
+
+    it_behaves_like 'a mutation on an unauthorized resource'
+  end
+
+  # The default Developer grant is `create` without `update`, so a Developer can
+  # add a secret but cannot change one that already exists.
+  context 'when current user is a developer relying on the default role grant' do
+    before_all do
+      project.add_developer(current_user)
     end
 
     it_behaves_like 'a mutation on an unauthorized resource'
@@ -103,6 +113,55 @@ RSpec.describe 'Update project secret', :gitlab_secrets_manager, :freeze_time, f
       let(:namespace) { project.namespace }
       let(:category) { 'Mutations::SecretsManagement::ProjectSecrets::Update' }
     end
+  end
+
+  context 'when current user was granted create but not write permissions in openbao' do
+    before_all do
+      project.add_maintainer(current_user)
+    end
+
+    before do
+      update_project_secrets_permission(
+        user: current_user, project: project, actions: %w[create read], principal: {
+          id: Gitlab::Access.sym_options[:maintainer], type: 'Role'
+        }
+      )
+    end
+
+    # `create` withholds update on both paths, so OpenBao refuses the metadata
+    # write and the error surfaces as an access error. See #623435.
+    it 'denies the update and leaves the secret unchanged', :aggregate_failures do
+      post_mutation
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect_graphql_errors_to_include(
+        Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR
+      )
+
+      secret = SecretsManagement::ProjectSecrets::ReadMetadataService
+        .new(project, owner_user)
+        .execute(project_secret_attributes[:name])
+        .payload[:secret]
+
+      expect(secret.description).to eq(project_secret_attributes[:description])
+      expect(secret.environment).to eq(project_secret_attributes[:environment])
+    end
+  end
+
+  context 'when current user was granted update permissions in openbao' do
+    before_all do
+      project.add_maintainer(current_user)
+    end
+
+    before do
+      update_project_secrets_permission(
+        user: current_user, project: project, actions: %w[update read], principal: {
+          id: Gitlab::Access.sym_options[:maintainer], type: 'Role'
+        }
+      )
+    end
+
+    it_behaves_like 'a successful update request'
   end
 
   context 'when current user was granted write permissions in openbao' do
@@ -334,12 +393,16 @@ RSpec.describe 'Update project secret', :gitlab_secrets_manager, :freeze_time, f
       end
     end
 
-    context 'and secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(secrets_manager: false)
-      end
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
 
-      it_behaves_like 'a mutation on an unauthorized resource'
+    it_behaves_like 'a secret mutation payload read with read_secret', :update_secret, :project_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:secret_name) { project_secret_attributes[:name] }
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Graphql::Aggregations::Issuables::LazyLinksAggregate do
+RSpec.describe Gitlab::Graphql::Aggregations::Issuables::LazyLinksAggregate, feature_category: :portfolio_management do
   let(:fake_class_name) { 'Dummy::FakeLazyLinksAggregate' }
   let(:fake_class) do
     Class.new(described_class) do

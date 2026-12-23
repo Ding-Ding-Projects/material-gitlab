@@ -9,6 +9,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import StatusLifecycleModal from 'ee/groups/settings/work_items/custom_status/status_modal.vue';
 import RemoveStatusModal from 'ee/groups/settings/work_items/custom_status/remove_status_modal.vue';
 import StatusForm from 'ee/groups/settings/work_items/custom_status/status_form.vue';
+import { STATUS_CATEGORIES, STATUS_CATEGORIES_MAP } from 'ee/work_items/constants';
 import WorkItemStateBadge from '~/work_items/components/work_item_state_badge.vue';
 import lifecycleUpdateMutation from 'ee/groups/settings/work_items/custom_status/graphql/lifecycle_update.mutation.graphql';
 import namespaceMetadataQuery from 'ee/groups/settings/work_items/custom_status/graphql/namespace_metadata.query.graphql';
@@ -207,7 +208,7 @@ describe('StatusLifecycleModal', () => {
   });
 
   describe('initial rendering', () => {
-    it('displays modal when visible prop is true', () => {
+    it('displays the modal with the visible prop set to true', () => {
       createComponent();
 
       expect(findModal().props('visible')).toBe(true);
@@ -237,13 +238,13 @@ describe('StatusLifecycleModal', () => {
       ).toBe(true);
     });
 
-    it('shows state of category when `workItemState` is CLOSED', () => {
+    it('shows the state of a category with a CLOSED `workItemState`', () => {
       createComponent();
 
       expect(findCategorySection('done').findComponent(WorkItemStateBadge).exists()).toBe(true);
     });
 
-    it('does not show state of category when `workItemState` is OPEN', () => {
+    it('does not show the state of a category with an OPEN `workItemState`', () => {
       createComponent();
 
       expect(findCategorySection('to_do').findComponent(WorkItemStateBadge).exists()).toBe(false);
@@ -277,7 +278,7 @@ describe('StatusLifecycleModal', () => {
   });
 
   describe('modal visibility', () => {
-    it('emits close event when modal is hidden', () => {
+    it('emits close after the modal is hidden', () => {
       createComponent();
 
       findModal().vm.$emit('hide');
@@ -285,10 +286,14 @@ describe('StatusLifecycleModal', () => {
       expect(wrapper.emitted('close')).toHaveLength(1);
     });
 
-    it('hides modal when visible prop is false', () => {
-      createComponent({ props: { visible: false } });
+    describe('when the visible prop is false', () => {
+      beforeEach(() => {
+        createComponent({ props: { visible: false } });
+      });
 
-      expect(findModal().props('visible')).toBe(false);
+      it('hides the modal', () => {
+        expect(findModal().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -297,7 +302,7 @@ describe('StatusLifecycleModal', () => {
       createComponent();
     });
 
-    it('shows inline form when add status button is clicked', async () => {
+    it('shows inline form after the add status button is clicked', async () => {
       const addButton = findCategorySection('triage').findComponent(
         '[data-testid="add-status-button"]',
       );
@@ -329,7 +334,7 @@ describe('StatusLifecycleModal', () => {
       expect(overlappingStatusNames).toEqual([]);
     });
 
-    it('pre-fills color based on category when adding status', async () => {
+    it('pre-fills color based on category while adding a status', async () => {
       const addButton = findCategorySection('done').findComponent(
         '[data-testid="add-status-button"]',
       );
@@ -337,10 +342,12 @@ describe('StatusLifecycleModal', () => {
       addButton.vm.$emit('click');
       await nextTick();
 
-      expect(findStatusForm().props().formData.color).toBe('#108548'); // DONE category color
+      expect(findStatusForm().props().formData.color).toBe(
+        STATUS_CATEGORIES_MAP[STATUS_CATEGORIES.DONE].color,
+      );
     });
 
-    it('cancels add form when cancel event is emitted', async () => {
+    it('cancels the add form after a cancel event', async () => {
       const addButton = findCategorySection('triage').findComponent(
         '[data-testid="add-status-button"]',
       );
@@ -354,6 +361,46 @@ describe('StatusLifecycleModal', () => {
 
       expect(findStatusForm().exists()).toBe(false);
     });
+
+    it('adds an existing status using the target category, not its original category', async () => {
+      const blockedStatus = {
+        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/200',
+        name: 'Blocked',
+        color: '#108548',
+        iconName: 'status-success',
+        description: '',
+        __typename: 'WorkItemStatus',
+      };
+      createComponent({ statuses: [...mockLifecycle.statuses, blockedStatus] });
+
+      const addButton = findCategorySection('triage').findComponent(
+        '[data-testid="add-status-button"]',
+      );
+      addButton.vm.$emit('click');
+      await nextTick();
+
+      findStatusForm().vm.$emit('update', {
+        name: 'Blocked',
+        color: '#995715',
+        description: '',
+      });
+      await nextTick();
+
+      findStatusForm().vm.$emit('save');
+      await waitForPromises();
+
+      expect(updateLifecycleHandler).toHaveBeenCalledWith({
+        input: expect.objectContaining({
+          statuses: expect.arrayContaining([
+            expect.objectContaining({
+              id: blockedStatus.id,
+              name: 'Blocked',
+              category: 'TRIAGE',
+            }),
+          ]),
+        }),
+      });
+    });
   });
 
   describe('editing status', () => {
@@ -361,7 +408,7 @@ describe('StatusLifecycleModal', () => {
       createComponent();
     });
 
-    it('shows inline edit form when edit button is clicked', async () => {
+    it('shows inline edit form after the edit button is clicked', async () => {
       findEditStatusButton('status-1').vm.$emit('action');
       await nextTick();
 
@@ -369,7 +416,7 @@ describe('StatusLifecycleModal', () => {
       expect(findStatusForm().props('isEditing')).toBe(true);
     });
 
-    it('pre-fills form with existing status data when editing', async () => {
+    it('pre-fills form with existing status data while editing', async () => {
       findEditStatusButton('status-1').vm.$emit('action');
       await nextTick();
 
@@ -391,10 +438,37 @@ describe('StatusLifecycleModal', () => {
         description: 'New issues',
       });
     });
+
+    it('keeps the original category and does not duplicate the status after only its color changes', async () => {
+      createComponent({ statuses: [...mockLifecycle.statuses] });
+
+      findEditStatusButton('status-1').vm.$emit('action');
+      await nextTick();
+
+      findStatusForm().vm.$emit('update', {
+        name: 'Open',
+        color: '#00ff00',
+        description: 'New issues',
+      });
+      await nextTick();
+
+      findStatusForm().vm.$emit('save');
+      await waitForPromises();
+
+      const { statuses } = updateLifecycleHandler.mock.calls.at(-1)[0].input;
+      const editedStatuses = statuses.filter((status) => status.id === 'status-1');
+
+      expect(editedStatuses).toHaveLength(1);
+      expect(editedStatuses[0]).toMatchObject({
+        id: 'status-1',
+        color: '#00ff00',
+        category: 'TO_DO',
+      });
+    });
   });
 
   describe('form handling', () => {
-    it('updates form data when inline form emits update event', async () => {
+    it('updates form data after the inline form emits update', async () => {
       createComponent();
 
       await addStatus(false);
@@ -402,357 +476,372 @@ describe('StatusLifecycleModal', () => {
       expect(findStatusForm().props().formData).toEqual(newFormData);
     });
 
-    it('calls the update handler when adding status', async () => {
+    it('calls the update handler after adding a status', async () => {
       createComponent();
 
       await addStatus();
       expect(updateLifecycleHandler).toHaveBeenCalled();
     });
 
-    it('does not call the update handler when adding more than 30 statuses and shows error', async () => {
-      const limitStatuses = [];
+    describe('when the lifecycle has 30 statuses', () => {
+      let limitReachedHandler;
 
-      for (let i = 0; i < 30; i += 1) {
-        limitStatuses.push({
-          id: `status-${i + 1}`,
-          name: `Status-${i}`,
-          color: '#ff0000',
-          iconName: 'status-neutral',
-          description: '',
-          __typename: 'WorkItemStatus',
-        });
-      }
+      beforeEach(() => {
+        const limitStatuses = [];
 
-      const mockLimitLifecycle = {
-        ...mockLifecycle,
-        statuses: limitStatuses,
-      };
+        for (let i = 0; i < 30; i += 1) {
+          limitStatuses.push({
+            id: `status-${i + 1}`,
+            name: `Status-${i}`,
+            color: '#ff0000',
+            iconName: 'status-neutral',
+            description: '',
+            __typename: 'WorkItemStatus',
+          });
+        }
 
-      const mockLimitStatusResponse = {
-        data: {
-          lifecycleUpdate: {
-            lifecycle: {
-              ...mockLimitLifecycle,
-              __typename: 'WorkItemLifecycle',
+        const mockLimitLifecycle = {
+          ...mockLifecycle,
+          statuses: limitStatuses,
+        };
+
+        const mockLimitStatusResponse = {
+          data: {
+            lifecycleUpdate: {
+              lifecycle: {
+                ...mockLimitLifecycle,
+                __typename: 'WorkItemLifecycle',
+              },
+              __typename: 'LifecycleUpdatePayload',
+              errors: [],
             },
-            __typename: 'LifecycleUpdatePayload',
-            errors: [],
           },
-        },
-      };
+        };
 
-      const limitReachedHandler = jest.fn().mockResolvedValue(mockLimitStatusResponse);
+        limitReachedHandler = jest.fn().mockResolvedValue(mockLimitStatusResponse);
 
-      createComponent({ updateHandler: limitReachedHandler, lifecycle: mockLimitLifecycle });
+        createComponent({ updateHandler: limitReachedHandler, lifecycle: mockLimitLifecycle });
+      });
 
-      expect(findErrorMessage().exists()).toBe(false);
+      it('does not call the update handler and shows an error after adding a status', async () => {
+        expect(findErrorMessage().exists()).toBe(false);
 
-      await addStatus();
+        await addStatus();
 
-      expect(updateLifecycleHandler).not.toHaveBeenCalled();
-      expect(findErrorMessage().exists()).toBe(true);
+        expect(limitReachedHandler).not.toHaveBeenCalled();
+        expect(findErrorMessage().exists()).toBe(true);
+      });
     });
   });
 
   describe('Reordering status', () => {
-    it('can reorder within category when it has atleast 2 statuses', async () => {
-      const lifecycle = {
-        id: 'gid://gitlab/WorkItems::Statuses::Custom::Lifecycle/20',
-        name: 'Default',
-        defaultOpenStatus: {
-          id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
-          name: 'To do',
-          __typename: 'WorkItemStatus',
-        },
-        defaultClosedStatus: {
-          id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
-          name: 'Done',
-          __typename: 'WorkItemStatus',
-        },
-        defaultDuplicateStatus: {
-          id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
-          name: 'Duplicate',
-          __typename: 'WorkItemStatus',
-        },
-        workItemTypes: [
-          {
-            id: 'gid://gitlab/WorkItems::Type/1',
-            name: 'Issue',
-            iconName: 'work-item-issue',
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/5',
-            name: 'Task',
-            iconName: 'work-item-task',
-            __typename: 'WorkItemType',
-          },
-        ],
-        statuses: [
-          {
-            id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/171',
-            name: 'Triage 2',
-            iconName: 'status-neutral',
-            color: '#995715',
-            description: '',
-            __typename: 'WorkItemStatus',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/172',
-            name: 'Triage 3',
-            iconName: 'status-neutral',
-            color: '#995715',
-            description: '',
-            __typename: 'WorkItemStatus',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/170',
-            name: 'Triage',
-            iconName: 'status-neutral',
-            color: '#995715',
-            description: '',
-            __typename: 'WorkItemStatus',
-          },
-          {
+    let lifecycle;
+    let lifecycleUpdateHandler;
+
+    describe('when a category has at least 2 statuses', () => {
+      beforeEach(() => {
+        lifecycle = {
+          id: 'gid://gitlab/WorkItems::Statuses::Custom::Lifecycle/20',
+          name: 'Default',
+          defaultOpenStatus: {
             id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
             name: 'To do',
-            iconName: 'status-waiting',
-            color: '#737278',
-            description: null,
             __typename: 'WorkItemStatus',
           },
-          {
-            id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/166',
-            name: 'In progress',
-            iconName: 'status-running',
-            color: '#1f75cb',
-            description: null,
-            __typename: 'WorkItemStatus',
-          },
-          {
+          defaultClosedStatus: {
             id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
             name: 'Done',
-            iconName: 'status-success',
-            color: '#108548',
-            description: null,
             __typename: 'WorkItemStatus',
           },
-          {
-            id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/168',
-            name: "Won't do",
-            iconName: 'status-cancelled',
-            color: '#DD2B0E',
-            description: null,
-            __typename: 'WorkItemStatus',
-          },
-          {
+          defaultDuplicateStatus: {
             id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
             name: 'Duplicate',
-            iconName: 'status-cancelled',
-            color: '#DD2B0E',
-            description: null,
             __typename: 'WorkItemStatus',
           },
-        ],
-        __typename: 'WorkItemLifecycle',
-      };
+          workItemTypes: [
+            {
+              id: 'gid://gitlab/WorkItems::Type/1',
+              name: 'Issue',
+              iconName: 'work-item-issue',
+              __typename: 'WorkItemType',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Type/5',
+              name: 'Task',
+              iconName: 'work-item-task',
+              __typename: 'WorkItemType',
+            },
+          ],
+          statuses: [
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/171',
+              name: 'Triage 2',
+              iconName: 'status-neutral',
+              color: '#995715',
+              description: '',
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/172',
+              name: 'Triage 3',
+              iconName: 'status-neutral',
+              color: '#995715',
+              description: '',
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/170',
+              name: 'Triage',
+              iconName: 'status-neutral',
+              color: '#995715',
+              description: '',
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
+              name: 'To do',
+              iconName: 'status-waiting',
+              color: '#737278',
+              description: null,
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/166',
+              name: 'In progress',
+              iconName: 'status-running',
+              color: '#1f75cb',
+              description: null,
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
+              name: 'Done',
+              iconName: 'status-success',
+              color: '#108548',
+              description: null,
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/168',
+              name: "Won't do",
+              iconName: 'status-cancelled',
+              color: '#DD2B0E',
+              description: null,
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
+              name: 'Duplicate',
+              iconName: 'status-cancelled',
+              color: '#DD2B0E',
+              description: null,
+              __typename: 'WorkItemStatus',
+            },
+          ],
+          __typename: 'WorkItemLifecycle',
+        };
 
-      const response = {
-        data: {
-          namespace: {
-            id: 'gid://gitlab/Group/24',
-            lifecycles: {
-              nodes: [
-                {
-                  id: 'gid://gitlab/WorkItems::Statuses::Custom::Lifecycle/20',
-                  name: 'Default',
-                  defaultOpenStatus: {
-                    id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
-                    name: 'To do',
-                    __typename: 'WorkItemStatus',
-                  },
-                  defaultClosedStatus: {
-                    id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
-                    name: 'Done',
-                    __typename: 'WorkItemStatus',
-                  },
-                  defaultDuplicateStatus: {
-                    id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
-                    name: 'Duplicate',
-                    __typename: 'WorkItemStatus',
-                  },
-                  workItemTypes: [
-                    {
-                      id: 'gid://gitlab/WorkItems::Type/1',
-                      name: 'Issue',
-                      iconName: 'work-item-issue',
-                      __typename: 'WorkItemType',
-                    },
-                    {
-                      id: 'gid://gitlab/WorkItems::Type/5',
-                      name: 'Task',
-                      iconName: 'work-item-task',
-                      __typename: 'WorkItemType',
-                    },
-                  ],
-                  statuses: [
-                    {
-                      id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/172',
-                      name: 'Triage 3',
-                      iconName: 'status-neutral',
-                      color: '#995715',
-                      description: '',
-                      __typename: 'WorkItemStatus',
-                    },
-                    {
-                      id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/171',
-                      name: 'Triage 2',
-                      iconName: 'status-neutral',
-                      color: '#995715',
-                      description: '',
-                      __typename: 'WorkItemStatus',
-                    },
-                    {
-                      id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/170',
-                      name: 'Triage',
-                      iconName: 'status-neutral',
-                      color: '#995715',
-                      description: '',
-                      __typename: 'WorkItemStatus',
-                    },
-                    {
+        const response = {
+          data: {
+            namespace: {
+              id: 'gid://gitlab/Group/24',
+              lifecycles: {
+                nodes: [
+                  {
+                    id: 'gid://gitlab/WorkItems::Statuses::Custom::Lifecycle/20',
+                    name: 'Default',
+                    defaultOpenStatus: {
                       id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
                       name: 'To do',
-                      iconName: 'status-waiting',
-                      color: '#737278',
-                      description: null,
                       __typename: 'WorkItemStatus',
                     },
-                    {
-                      id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/166',
-                      name: 'In progress',
-                      iconName: 'status-running',
-                      color: '#1f75cb',
-                      description: null,
-                      __typename: 'WorkItemStatus',
-                    },
-                    {
+                    defaultClosedStatus: {
                       id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
                       name: 'Done',
-                      iconName: 'status-success',
-                      color: '#108548',
-                      description: null,
                       __typename: 'WorkItemStatus',
                     },
-                    {
-                      id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/168',
-                      name: "Won't do",
-                      iconName: 'status-cancelled',
-                      color: '#DD2B0E',
-                      description: null,
-                      __typename: 'WorkItemStatus',
-                    },
-                    {
+                    defaultDuplicateStatus: {
                       id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
                       name: 'Duplicate',
-                      iconName: 'status-cancelled',
-                      color: '#DD2B0E',
-                      description: null,
                       __typename: 'WorkItemStatus',
                     },
-                  ],
-                  __typename: 'WorkItemLifecycle',
-                },
-              ],
-              __typename: 'WorkItemLifecycleConnection',
+                    workItemTypes: [
+                      {
+                        id: 'gid://gitlab/WorkItems::Type/1',
+                        name: 'Issue',
+                        iconName: 'work-item-issue',
+                        __typename: 'WorkItemType',
+                      },
+                      {
+                        id: 'gid://gitlab/WorkItems::Type/5',
+                        name: 'Task',
+                        iconName: 'work-item-task',
+                        __typename: 'WorkItemType',
+                      },
+                    ],
+                    statuses: [
+                      {
+                        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/172',
+                        name: 'Triage 3',
+                        iconName: 'status-neutral',
+                        color: '#995715',
+                        description: '',
+                        __typename: 'WorkItemStatus',
+                      },
+                      {
+                        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/171',
+                        name: 'Triage 2',
+                        iconName: 'status-neutral',
+                        color: '#995715',
+                        description: '',
+                        __typename: 'WorkItemStatus',
+                      },
+                      {
+                        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/170',
+                        name: 'Triage',
+                        iconName: 'status-neutral',
+                        color: '#995715',
+                        description: '',
+                        __typename: 'WorkItemStatus',
+                      },
+                      {
+                        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
+                        name: 'To do',
+                        iconName: 'status-waiting',
+                        color: '#737278',
+                        description: null,
+                        __typename: 'WorkItemStatus',
+                      },
+                      {
+                        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/166',
+                        name: 'In progress',
+                        iconName: 'status-running',
+                        color: '#1f75cb',
+                        description: null,
+                        __typename: 'WorkItemStatus',
+                      },
+                      {
+                        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
+                        name: 'Done',
+                        iconName: 'status-success',
+                        color: '#108548',
+                        description: null,
+                        __typename: 'WorkItemStatus',
+                      },
+                      {
+                        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/168',
+                        name: "Won't do",
+                        iconName: 'status-cancelled',
+                        color: '#DD2B0E',
+                        description: null,
+                        __typename: 'WorkItemStatus',
+                      },
+                      {
+                        id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
+                        name: 'Duplicate',
+                        iconName: 'status-cancelled',
+                        color: '#DD2B0E',
+                        description: null,
+                        __typename: 'WorkItemStatus',
+                      },
+                    ],
+                    __typename: 'WorkItemLifecycle',
+                  },
+                ],
+                __typename: 'WorkItemLifecycleConnection',
+              },
+              __typename: 'Namespace',
             },
-            __typename: 'Namespace',
           },
-        },
-      };
+        };
 
-      const lifecycleUpdateHandler = jest.fn().mockResolvedValue(response);
+        lifecycleUpdateHandler = jest.fn().mockResolvedValue(response);
 
-      createComponent({ updateHandler: lifecycleUpdateHandler, lifecycle });
+        createComponent({ updateHandler: lifecycleUpdateHandler, lifecycle });
+      });
 
-      // Make sure the draggable is not disabled
-      expect(findDraggable().exists()).toBe(true);
-      expect(findDraggable().attributes('disabled')).toBeUndefined();
+      it('can reorder within the category', async () => {
+        expect(findDraggable().exists()).toBe(true);
+        expect(findDraggable().attributes('disabled')).toBeUndefined();
 
-      await emitDragEnd(0, 2);
+        await emitDragEnd(0, 2);
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(lifecycleUpdateHandler).toHaveBeenCalled();
+        expect(lifecycleUpdateHandler).toHaveBeenCalled();
+      });
     });
 
-    it('cannot reorder within category when it has 1 status', () => {
-      const lifecycle = {
-        id: 'gid://gitlab/WorkItems::Statuses::Custom::Lifecycle/20',
-        name: 'Default',
-        defaultOpenStatus: {
-          id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
-          name: 'To do',
-          __typename: 'WorkItemStatus',
-        },
-        defaultClosedStatus: {
-          id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
-          name: 'Done',
-          __typename: 'WorkItemStatus',
-        },
-        defaultDuplicateStatus: {
-          id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
-          name: 'Duplicate',
-          __typename: 'WorkItemStatus',
-        },
-        workItemTypes: [
-          {
-            id: 'gid://gitlab/WorkItems::Type/1',
-            name: 'Issue',
-            iconName: 'work-item-issue',
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/5',
-            name: 'Task',
-            iconName: 'work-item-task',
-            __typename: 'WorkItemType',
-          },
-        ],
-        statuses: [
-          {
+    describe('when a category has 1 status', () => {
+      beforeEach(() => {
+        lifecycle = {
+          id: 'gid://gitlab/WorkItems::Statuses::Custom::Lifecycle/20',
+          name: 'Default',
+          defaultOpenStatus: {
             id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
             name: 'To do',
-            iconName: 'status-waiting',
-            color: '#737278',
-            description: null,
             __typename: 'WorkItemStatus',
           },
-          {
+          defaultClosedStatus: {
             id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
             name: 'Done',
-            iconName: 'status-success',
-            color: '#108548',
-            description: null,
             __typename: 'WorkItemStatus',
           },
-          {
+          defaultDuplicateStatus: {
             id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
             name: 'Duplicate',
-            iconName: 'status-cancelled',
-            color: '#DD2B0E',
-            description: null,
             __typename: 'WorkItemStatus',
           },
-        ],
-        __typename: 'WorkItemLifecycle',
-      };
+          workItemTypes: [
+            {
+              id: 'gid://gitlab/WorkItems::Type/1',
+              name: 'Issue',
+              iconName: 'work-item-issue',
+              __typename: 'WorkItemType',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Type/5',
+              name: 'Task',
+              iconName: 'work-item-task',
+              __typename: 'WorkItemType',
+            },
+          ],
+          statuses: [
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/165',
+              name: 'To do',
+              iconName: 'status-waiting',
+              color: '#737278',
+              description: null,
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/167',
+              name: 'Done',
+              iconName: 'status-success',
+              color: '#108548',
+              description: null,
+              __typename: 'WorkItemStatus',
+            },
+            {
+              id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/169',
+              name: 'Duplicate',
+              iconName: 'status-cancelled',
+              color: '#DD2B0E',
+              description: null,
+              __typename: 'WorkItemStatus',
+            },
+          ],
+          __typename: 'WorkItemLifecycle',
+        };
 
-      createComponent({ lifecycle });
+        createComponent({ lifecycle });
+      });
 
-      // draggable exists but is disabled
-      expect(findDraggable().exists()).toBe(true);
-      expect(findDraggable().attributes('disabled')).toBeDefined();
+      it('cannot reorder within the category', () => {
+        expect(findDraggable().exists()).toBe(true);
+        expect(findDraggable().attributes('disabled')).toBeDefined();
+      });
     });
 
     it('network error handling', async () => {

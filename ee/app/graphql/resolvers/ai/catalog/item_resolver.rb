@@ -22,7 +22,6 @@ module Resolvers
         def resolve(id:, show_soft_deleted:)
           Gitlab::Graphql::Lazy.with_value(find_object(id: id)) do |item|
             next if item&.deleted? && show_soft_deleted == false
-            next unless item&.organization == current_organization
 
             item
           end

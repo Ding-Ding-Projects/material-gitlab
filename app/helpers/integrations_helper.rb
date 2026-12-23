@@ -35,11 +35,14 @@ module IntegrationsHelper
   # rubocop:enable Metrics/CyclomaticComplexity
 
   def integration_event_description(integration, event)
-    case integration
-    when Integrations::Jira
+    integration_class = integration.is_a?(Class) ? integration : integration.class
+
+    if integration_class <= Integrations::Jira
       jira_integration_event_description(event)
-    when Integrations::Teamcity
+    elsif integration_class <= Integrations::Teamcity
       teamcity_integration_event_description(event)
+    elsif integration_class <= Integrations::Base::ChatNotification
+      chat_integration_event_description(event)
     else
       default_integration_event_description(event)
     end
@@ -50,66 +53,85 @@ module IntegrationsHelper
     "#{event}_events"
   end
 
-  def scoped_integrations_path(project: nil, group: nil)
+  def scoped_integrations_path(project: nil, group: nil, organization: nil)
     if project.present?
       project_settings_integrations_path(project)
     elsif group.present?
       group_settings_integrations_path(group)
+    elsif organization.present?
+      # rubocop:disable Gitlab/AvoidOrganizationUrlRoutes -- We only want to generate org-scoped path here
+      organization_admin_settings_integrations_path(organization)
+      # rubocop:enable Gitlab/AvoidOrganizationUrlRoutes
     else
       integrations_admin_application_settings_path
     end
   end
 
-  def scoped_integration_path(integration, project: nil, group: nil)
+  def scoped_integration_path(integration, project: nil, group: nil, organization: nil)
     if project.present?
       project_settings_integration_path(project, integration)
     elsif group.present?
       group_settings_integration_path(group, integration)
+    elsif organization.present?
+      # rubocop:disable Gitlab/AvoidOrganizationUrlRoutes -- We only want to generate org-scoped path here
+      organization_admin_settings_integration_path(organization, integration)
+      # rubocop:enable Gitlab/AvoidOrganizationUrlRoutes
     else
       admin_application_settings_integration_path(integration)
     end
   end
 
-  def scoped_edit_integration_path(integration, project: nil, group: nil)
+  def scoped_edit_integration_path(integration, project: nil, group: nil, organization: nil)
     if project.present?
       edit_project_settings_integration_path(project, integration)
     elsif group.present?
       edit_group_settings_integration_path(group, integration)
+    elsif organization.present?
+      edit_organization_admin_settings_integration_path(organization, integration)
     else
       edit_admin_application_settings_integration_path(integration)
     end
   end
 
-  def scoped_overrides_integration_path(integration, options = {})
-    overrides_admin_application_settings_integration_path(integration, options)
+  def scoped_overrides_integration_path(integration, organization: nil, **options)
+    if organization.present?
+      overrides_organization_admin_settings_integration_path(organization, integration, **options)
+    else
+      overrides_admin_application_settings_integration_path(integration, **options)
+    end
   end
 
-  def scoped_test_integration_path(integration, project: nil, group: nil)
+  def scoped_test_integration_path(integration, project: nil, group: nil, organization: nil)
     if project.present?
       test_project_settings_integration_path(project, integration)
     elsif group.present?
       test_group_settings_integration_path(group, integration)
+    elsif organization.present?
+      test_organization_admin_settings_integration_path(organization, integration)
     else
       test_admin_application_settings_integration_path(integration)
     end
   end
 
-  def scoped_reset_integration_path(integration, group: nil)
+  def scoped_reset_integration_path(integration, group: nil, organization: nil)
     return '' unless integration.persisted?
 
     if group.present?
       reset_group_settings_integration_path(group, integration)
+    elsif organization.present?
+      reset_organization_admin_settings_integration_path(organization, integration)
     else
       reset_admin_application_settings_integration_path(integration)
     end
   end
 
-  def integration_form_data(integration, project: nil, group: nil)
+  def integration_form_data(integration, project: nil, group: nil, organization: nil)
     form_data = {
       id: integration.id,
       project_id: integration.project_id,
       group_id: integration.group_id,
       manual_activation: integration.manual_activation?.to_s,
+      propagatable: integration.propagatable?.to_s,
       activated: (integration.active || (integration.new_record? && integration.activate_disabled_reason.nil?)).to_s,
       activate_disabled: integration.activate_disabled_reason.present?.to_s,
       type: integration.to_param,
@@ -117,7 +139,8 @@ module IntegrationsHelper
       commit_events: integration.commit_events.to_s,
       enable_comments: integration.comment_on_event_enabled.to_s,
       comment_detail: integration.comment_detail,
-      learn_more_path: integrations_help_page_path,
+      learn_more_path: help_page_path('user/project/integrations/_index.md',
+        anchor: 'choose-default-or-custom-settings-for-an-integration'),
       about_pricing_url: promo_pricing_url,
       trigger_events: trigger_events_for_integration(integration),
       sections: integration.sections.to_json,
@@ -125,11 +148,11 @@ module IntegrationsHelper
       inherit_from_id: integration.inherit_from_id,
       integration_level: integration_level(integration),
       editable: integration.editable?.to_s,
-      cancel_path: scoped_integrations_path(project: project, group: group),
+      cancel_path: scoped_integrations_path(project: project, group: group, organization: organization),
       can_test: integration.testable?.to_s,
-      test_path: scoped_test_integration_path(integration, project: project, group: group),
-      reset_path: scoped_reset_integration_path(integration, group: group),
-      form_path: scoped_integration_path(integration, project: project, group: group),
+      test_path: scoped_test_integration_path(integration, project: project, group: group, organization: organization),
+      reset_path: scoped_reset_integration_path(integration, group: group, organization: organization),
+      form_path: scoped_integration_path(integration, project: project, group: group, organization: organization),
       redirect_to: request.referer
     }
 
@@ -139,17 +162,20 @@ module IntegrationsHelper
     form_data
   end
 
-  def integration_overrides_data(integration, project: nil, group: nil)
+  def integration_overrides_data(integration, project: nil, group: nil, organization: nil)
     {
-      edit_path: scoped_edit_integration_path(integration, project: project, group: group),
-      overrides_path: scoped_overrides_integration_path(integration, format: :json)
+      edit_path: scoped_edit_integration_path(
+        integration, project: project, group: group, organization: organization
+      ),
+      overrides_path: scoped_overrides_integration_path(integration, organization: organization, format: :json)
     }
   end
 
-  def integration_list_data(integrations, group: nil, project: nil)
+  def integration_list_data(integrations, group: nil, project: nil, organization: nil)
     {
-      integrations: integrations.map { |i| serialize_integration(i, group: group, project: project) }.to_json,
-      is_admin: current_user&.admin.to_s
+      integrations: integrations.map do |i|
+        serialize_integration(i, group: group, project: project, organization: organization)
+      end.to_json
     }
   end
 
@@ -167,11 +193,11 @@ module IntegrationsHelper
 
   def integration_webhook_event_human_name(event)
     event_i18n_map = {
-      confidential_issues_events: s_('Webhooks|Confidential issue events'),
+      confidential_issues_events: s_('Webhooks|Confidential work item events'),
       confidential_note_events: s_('Webhooks|Confidential comments'),
       deployment_events: s_('Webhooks|Deployment events'),
       feature_flag_events: s_('Webhooks|Feature flag events'),
-      issues_events: s_('Webhooks|Issue events'),
+      issues_events: s_('Webhooks|Work item events'),
       job_events: s_('Webhooks|Job events'),
       member_events: s_('Webhooks|Member events'),
       merge_requests_events: s_('Webhooks|Merge request events'),
@@ -194,7 +220,7 @@ module IntegrationsHelper
   end
 
   def add_to_slack_link(parent, slack_app_id)
-    duo_enabled = Feature.enabled?(:slack_duo_agent, current_user)
+    duo_enabled = slack_duo_agent_available?(current_user, parent)
 
     query = {
       scope: SlackIntegration.scopes_for(duo_enabled: duo_enabled).join(','),
@@ -220,9 +246,18 @@ module IntegrationsHelper
     end
   end
 
-  def gitlab_slack_application_data(projects)
+  # Overridden in EE to say what happens to GitLab Duo in Slack.
+  def slack_integration_destroy_confirm_message(_integration)
+    tag.p(s_('SlackIntegration|Are you sure you want to unlink this Slack Workspace from this integration? ' \
+      'All projects inheriting these settings will also be unlinked. ' \
+      'Groups and projects using custom settings will not be affected.'))
+  end
+
+  def gitlab_slack_application_data(projects, groups = nil)
     {
-      projects: (projects || []).to_json(only: [:id, :name], methods: [:avatar_url, :name_with_namespace]),
+      projects: slack_install_projects_data(projects || []).to_json,
+      groups: slack_install_groups_data(groups || []).to_json,
+      instance_workspace: slack_instance_workspace_data&.to_json,
       sign_in_path: new_session_path(:user, redirect_to_referer: 'yes'),
       is_signed_in: current_user.present?.to_s,
       slack_link_path: slack_link_profile_slack_path,
@@ -243,15 +278,86 @@ module IntegrationsHelper
   def slack_specific_form_data(integration)
     return {} unless integration.is_a?(::Integrations::GitlabSlackApplication)
 
+    duo_available = slack_duo_agent_available?(current_user, integration.parent)
+
     {
       upgrade_slack_url: add_to_slack_link(integration.parent, slack_app_id),
-      should_upgrade_slack: integration.upgrade_needed?.to_s
+      should_upgrade_slack: integration.upgrade_needed?.to_s,
+      # Must match the check in add_to_slack_link, or the reinstall won't request the Duo scopes.
+      should_upgrade_slack_for_duo: (duo_available && integration.duo_upgrade_needed?).to_s,
+      slack_app_update_help_path: slack_app_update_help_path
     }
+  end
+
+  def integration_emails_disabled_message(project)
+    return unless project.emails_disabled?
+
+    group = project.group&.namespace_settings&.highest_ancestor_with_emails_disabled
+
+    if group && can?(current_user, :set_emails_disabled, group)
+      safe_format(
+        s_('Integrations|Email notifications are turned off for the %{group_name} group. ' \
+          'Turn them on in the %{link_start}group settings%{link_end}.'),
+        tag_pair(
+          link_to('', edit_group_path(group, anchor: 'js-permissions-settings'), class: 'gl-link'),
+          :link_start, :link_end
+        ),
+        group_name: group.full_name
+      )
+    elsif group
+      safe_format(
+        s_('Integrations|Email notifications are turned off for the %{group_name} group. ' \
+          'Ask an owner of that group to turn them on.'),
+        group_name: group.full_name
+      )
+    elsif can?(current_user, :set_emails_disabled, project)
+      safe_format(
+        s_('Integrations|Email notifications are turned off for this project. ' \
+          'Turn them on in the %{link_start}project settings%{link_end}.'),
+        tag_pair(
+          link_to('', edit_project_path(project, anchor: 'js-shared-permissions'), class: 'gl-link'),
+          :link_start, :link_end
+        )
+      )
+    else
+      s_('Integrations|Email notifications are turned off for this project. Ask a project owner to turn them on.')
+    end
   end
 
   extend self
 
   private
+
+  # Overridden in EE. GitLab Duo in Slack is an EE-only feature.
+  def slack_duo_agent_available?(_user, _parent)
+    false
+  end
+
+  # Outside GitLab.com, admins run their own copy of the Slack app, which must be updated
+  # from the latest manifest before a reinstall can request new scopes.
+  def slack_app_update_help_path
+    return if Gitlab.com?
+
+    help_page_path('administration/settings/slack_app.md', anchor: 'update-the-gitlab-for-slack-app')
+  end
+
+  # Uploaded avatars only: `Project#avatar_url` falls back to a Gitaly lookup per project, which times out
+  # for users with thousands of projects.
+  def slack_install_projects_data(projects)
+    projects.map do |project|
+      { id: project.id, name: project.name, avatar_url: project.avatar_path,
+        name_with_namespace: project.name_with_namespace }
+    end
+  end
+
+  # The Slack workspace installed for the whole instance. Overridden in EE, which has GitLab Duo in Slack.
+  def slack_instance_workspace_data
+    nil
+  end
+
+  def slack_install_groups_data(groups)
+    groups.map { |group| { id: group.id, full_name: group.full_name, avatar_url: group.avatar_url } }
+  end
 
   def add_to_slack_link_redirect_url(parent)
     case parent
@@ -266,7 +372,7 @@ module IntegrationsHelper
 
   def jira_integration_event_description(event)
     case event
-    when "merge_request", "merge_request_events"
+    when "merge_request", "merge_request_events", "merge_requests_events"
       s_("JiraService|Jira comments are created when an issue is referenced in a merge request.")
     when "commit", "commit_events"
       s_("JiraService|Jira comments are created when an issue is referenced in a commit.")
@@ -277,8 +383,23 @@ module IntegrationsHelper
     case event
     when 'push', 'push_events'
       s_('TeamcityIntegration|Trigger TeamCity CI after every push to the repository, except branch delete')
-    when 'merge_request', 'merge_request_events'
+    when 'merge_request', 'merge_request_events', 'merge_requests_events'
       s_('TeamcityIntegration|Trigger TeamCity CI after a merge request has been created or updated')
+    end
+  end
+
+  def chat_integration_event_description(event)
+    case event
+    when "issue", "issue_events", "issues_events"
+      s_("ProjectService|Trigger event when a work item is created, closed, or reopened.")
+    when "confidential_issue", "confidential_issue_events", "confidential_issues_events"
+      s_("ProjectService|Trigger event when a confidential work item is created, closed, or reopened.")
+    when "merge_request", "merge_request_events", "merge_requests_events"
+      s_("ProjectService|Trigger event when a merge request is created, merged, approved, closed, or reopened.")
+    when "incident", "incident_events"
+      s_("ProjectService|Trigger event when an incident is created, closed, or reopened.")
+    else
+      default_integration_event_description(event)
     end
   end
 
@@ -329,7 +450,7 @@ module IntegrationsHelper
 
   def integration_level(integration)
     if integration.instance_level?
-      'instance'
+      custom_organization_integration?(integration) ? 'organization' : 'instance'
     elsif integration.group_level?
       'group'
     else
@@ -337,7 +458,13 @@ module IntegrationsHelper
     end
   end
 
-  def serialize_integration(integration, group: nil, project: nil)
+  # Organization defaults are stored as instance-level rows owned by a custom organization.
+  # `organization_level?` can't be used here because every instance-level row has an `organization_id`.
+  def custom_organization_integration?(integration)
+    !::Organizations::Organization.default?(integration.organization_id)
+  end
+
+  def serialize_integration(integration, group: nil, project: nil, organization: nil)
     {
       id: integration.id,
       active: integration.activated?,
@@ -345,7 +472,9 @@ module IntegrationsHelper
       title: integration.title,
       description: integration.description,
       updated_at: integration.updated_at,
-      edit_path: scoped_edit_integration_path(integration, group: group, project: project),
+      edit_path: scoped_edit_integration_path(
+        integration, group: group, project: project, organization: organization
+      ),
       name: integration.to_param,
       icon: integration.try(:avatar_url)
     }

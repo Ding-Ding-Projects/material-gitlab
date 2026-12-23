@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { watch } from 'vue';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import AccessorUtilities from '~/lib/utils/accessor';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { logError } from '~/lib/logger';
 import { useMainContainer } from '~/pinia/global_stores/main_container';
 import { FILE_TREE_BROWSER_VISIBILITY } from '../constants';
@@ -11,6 +11,7 @@ export const useFileTreeBrowserVisibility = defineStore('fileTreeVisibility', {
     fileTreeBrowserIsExpanded: false,
     fileTreeBrowserIsPeekOn: false,
     shouldRestoreFocusToToggle: false,
+    expandedBeforeBlame: null,
   }),
   getters: {
     fileTreeBrowserIsVisible: (state) =>
@@ -27,6 +28,7 @@ export const useFileTreeBrowserVisibility = defineStore('fileTreeVisibility', {
       }
     },
     toggleFileTreeBrowserIsExpanded() {
+      this.expandedBeforeBlame = null;
       this.setFileTreeBrowserIsExpanded(!this.fileTreeBrowserIsExpanded);
     },
     setFileTreeBrowserIsPeekOn(value) {
@@ -40,23 +42,39 @@ export const useFileTreeBrowserVisibility = defineStore('fileTreeVisibility', {
       this.fileTreeBrowserIsPeekOn = false;
     },
     collapseForBlame() {
-      this.setFileTreeBrowserIsExpanded(false);
+      if (this.expandedBeforeBlame === null) {
+        this.expandedBeforeBlame = this.fileTreeBrowserIsExpanded;
+      }
+      this.fileTreeBrowserIsExpanded = false;
       this.fileTreeBrowserIsPeekOn = false;
+    },
+    restoreAfterBlame() {
+      if (this.expandedBeforeBlame === null) return;
+      this.fileTreeBrowserIsExpanded = this.expandedBeforeBlame && !useMainContainer().isCompact;
+      this.expandedBeforeBlame = null;
+    },
+    applyStoredExpandedState(value) {
+      // Blame collapsed the tree before the preference loaded, so restore to it later
+      if (this.expandedBeforeBlame !== null) {
+        this.expandedBeforeBlame = value;
+        return;
+      }
+      this.setFileTreeBrowserIsExpanded(value);
     },
     loadFileTreeBrowserExpandedFromLocalStorage() {
       if (!AccessorUtilities.canUseLocalStorage()) {
         // Treat as first-time user when localStorage is unavailable
-        this.setFileTreeBrowserIsExpanded(true);
+        this.applyStoredExpandedState(true);
         return;
       }
       try {
         const storedValue = localStorage.getItem(FILE_TREE_BROWSER_VISIBILITY);
         if (storedValue !== null) {
           // User has interacted with the browser before, use their preference
-          this.setFileTreeBrowserIsExpanded(parseBoolean(storedValue));
+          this.applyStoredExpandedState(parseBoolean(storedValue));
         } else {
           // First-time user, show the file tree browser by default
-          this.setFileTreeBrowserIsExpanded(true);
+          this.applyStoredExpandedState(true);
         }
       } catch (error) {
         logError(error);

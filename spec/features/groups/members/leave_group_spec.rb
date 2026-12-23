@@ -7,7 +7,6 @@ RSpec.describe 'Groups > Members > Leave group', feature_category: :groups_and_p
   include Spec::Support::Helpers::ModalHelpers
 
   let(:user) { create(:user) }
-  let(:current_organization) { user.organization }
   let(:other_user) { create(:user) }
   let(:group) { create(:group) }
   let(:more_actions_dropdown) do
@@ -77,11 +76,11 @@ RSpec.describe 'Groups > Members > Leave group', feature_category: :groups_and_p
     visit group_path(group)
     more_actions_dropdown.click
 
-    expect(page).not_to have_content 'Leave group'
+    expect(page).to have_no_content 'Leave group'
 
     visit group_group_members_path(group)
 
-    expect(members_table).not_to have_selector 'button[title="Leave"]'
+    expect(members_table).to have_no_css 'button[title="Leave"]'
   end
 
   it 'owner can not leave the group by url param if they are the last owner', :js do

@@ -18,7 +18,7 @@ RSpec.describe Ci::HasRef do
       end
 
       context 'when it was triggered by merge request' do
-        let(:merge_request) { create(:merge_request, :with_detached_merge_request_pipeline) }
+        let(:merge_request) { create(:merge_request, :skip_diff_creation, :with_detached_merge_request_pipeline) }
         let(:pipeline) { merge_request.pipelines_for_merge_request.first }
         let(:build) { create(:ci_build, pipeline: pipeline) }
 
@@ -28,7 +28,7 @@ RSpec.describe Ci::HasRef do
       end
     end
 
-    context 'is not a tag' do
+    context 'is a tag' do
       before do
         build.tag = true
       end
@@ -67,7 +67,7 @@ RSpec.describe Ci::HasRef do
     end
 
     context 'when it is triggered by a merge request' do
-      let(:merge_request) { create(:merge_request, :with_detached_merge_request_pipeline) }
+      let(:merge_request) { create(:merge_request, :skip_diff_creation, :with_detached_merge_request_pipeline) }
       let(:pipeline) { merge_request.pipelines_for_merge_request.first }
       let(:build) { create(:ci_build, tag: false, pipeline: pipeline) }
 

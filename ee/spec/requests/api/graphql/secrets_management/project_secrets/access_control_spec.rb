@@ -64,8 +64,8 @@ RSpec.describe 'project secrets', :gitlab_secrets_manager, :freeze_time, feature
     it_behaves_like 'a query that returns a top-level access error'
   end
 
-  context 'when current user is maintainer but has no policies in OpenBao' do
-    let(:current_user) { create(:user, maintainer_of: project) }
+  context 'when current user is reporter but has no policies in OpenBao' do
+    let(:current_user) { create(:user, reporter_of: project) }
 
     before do
       post_graphql(list_query, current_user: current_user)
@@ -81,9 +81,9 @@ RSpec.describe 'project secrets', :gitlab_secrets_manager, :freeze_time, feature
     end
   end
 
-  context 'when current user maintainer, no policies in OpenBao attempts to fetch a secret' do
+  context 'when current user reporter, no policies in OpenBao attempts to fetch a secret' do
     before_all do
-      project.add_maintainer(current_user)
+      project.add_reporter(current_user)
     end
 
     before do
@@ -159,7 +159,6 @@ RSpec.describe 'project secrets', :gitlab_secrets_manager, :freeze_time, feature
 
     context 'and the secrets manager entitlement denies access' do
       before do
-        stub_feature_flags(secrets_manager_paid_experience: true)
         allow(SecretsManagement::Entitlement).to receive(:for)
           .and_return(SecretsManagement::Entitlement.new(state: :ineligible))
 
@@ -175,7 +174,6 @@ RSpec.describe 'project secrets', :gitlab_secrets_manager, :freeze_time, feature
 
     context 'and the secrets manager entitlement denies access and attempts to fetch a secret' do
       before do
-        stub_feature_flags(secrets_manager_paid_experience: true)
         allow(SecretsManagement::Entitlement).to receive(:for)
           .and_return(SecretsManagement::Entitlement.new(state: :ineligible))
 
@@ -270,6 +268,176 @@ RSpec.describe 'project secrets', :gitlab_secrets_manager, :freeze_time, feature
               )
             )
           )
+      end
+
+      context 'when paginating' do
+        def page_query(**args)
+          graphql_query_for(
+            'projectSecrets',
+            { project_path: project.full_path, **args },
+            'nodes { name } pageInfo { hasNextPage hasPreviousPage endCursor }'
+          )
+        end
+
+        it 'walks the pages forward with the returned cursor' do
+          post_graphql(page_query(first: 1), current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :nodes))
+            .to contain_exactly(a_graphql_entity_for(name: secret_1.name))
+          expect(graphql_data_at(:project_secrets, :page_info))
+            .to include('hasNextPage' => true, 'hasPreviousPage' => false)
+
+          end_cursor = graphql_data_at(:project_secrets, :page_info, :end_cursor)
+          post_graphql(page_query(first: 1, after: end_cursor), current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :nodes))
+            .to contain_exactly(a_graphql_entity_for(name: secret_2.name))
+          expect(graphql_data_at(:project_secrets, :page_info))
+            .to include('hasNextPage' => false, 'hasPreviousPage' => true)
+        end
+
+        it 'returns every secret on one page when first is not given' do
+          post_graphql(page_query, current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :nodes).pluck('name')).to eq([secret_1.name, secret_2.name])
+          expect(graphql_data_at(:project_secrets, :page_info)).to include('hasNextPage' => false)
+        end
+
+        it 'rejects an invalid cursor' do
+          post_graphql(page_query(first: 1, after: 'not a cursor'), current_user: current_user)
+
+          expect(graphql_errors).to contain_exactly(a_hash_including('message' => 'Invalid page token: not a cursor'))
+        end
+
+        it 'rejects a cursor that is not UTF-8' do
+          cursor = Base64.strict_encode64("\xFF".b)
+          post_graphql(page_query(first: 1, after: cursor), current_user: current_user)
+
+          expect(graphql_errors).to contain_exactly(a_hash_including('message' => "Invalid page token: #{cursor}"))
+        end
+
+        it 'pages forward from an edge cursor' do
+          edges_query = graphql_query_for(
+            'projectSecrets',
+            { project_path: project.full_path, first: 1 },
+            'edges { cursor }'
+          )
+          post_graphql(edges_query, current_user: current_user)
+
+          edge_cursor = graphql_data_at(:project_secrets, :edges, 0, :cursor)
+          post_graphql(page_query(first: 1, after: edge_cursor), current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :nodes))
+            .to contain_exactly(a_graphql_entity_for(name: secret_2.name))
+        end
+
+        it 'returns the first edge cursor as the start cursor' do
+          cursors_query = graphql_query_for(
+            'projectSecrets',
+            { project_path: project.full_path, first: 2 },
+            'edges { cursor } pageInfo { startCursor }'
+          )
+          post_graphql(cursors_query, current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :page_info, :start_cursor))
+            .to eq(graphql_data_at(:project_secrets, :edges, 0, :cursor))
+        end
+
+        where(:first) do
+          [nil, 101]
+        end
+
+        with_them do
+          it 'caps the page size at 100' do
+            expect_next_instance_of(::SecretsManagement::ProjectSecrets::ListService) do |service|
+              expect(service).to receive(:execute).with(hash_including(limit: 100)).and_call_original
+            end
+
+            post_graphql(page_query(first: first), current_user: current_user)
+          end
+        end
+
+        it 'returns an empty page for first: 0 without listing secrets' do
+          expect(::SecretsManagement::ProjectSecrets::ListService).not_to receive(:new)
+
+          post_graphql(page_query(first: 0), current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :nodes)).to be_empty
+          expect(graphql_data_at(:project_secrets, :page_info)).to include('hasNextPage' => false)
+        end
+
+        it 'returns the last secrets for last' do
+          post_graphql(page_query(last: 1), current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :nodes))
+            .to contain_exactly(a_graphql_entity_for(name: 'MY_SECRET_2'))
+          expect(graphql_data_at(:project_secrets, :page_info))
+            .to include('hasNextPage' => false, 'hasPreviousPage' => true)
+        end
+
+        it 'pages backward from a forward cursor' do
+          post_graphql(page_query(first: 2), current_user: current_user)
+
+          end_cursor = graphql_data_at(:project_secrets, :page_info, :end_cursor)
+          post_graphql(page_query(last: 1, before: end_cursor), current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :nodes))
+            .to contain_exactly(a_graphql_entity_for(name: 'MY_SECRET_1'))
+          expect(graphql_data_at(:project_secrets, :page_info))
+            .to include('hasNextPage' => true, 'hasPreviousPage' => false)
+        end
+
+        it 'reports the next page for a before cursor whose secret was deleted' do
+          deleted_cursor = Base64.strict_encode64('MY_SECRET_9')
+          post_graphql(page_query(first: 1, before: deleted_cursor), current_user: current_user)
+
+          expect(graphql_data_at(:project_secrets, :nodes))
+            .to contain_exactly(a_graphql_entity_for(name: 'MY_SECRET_1'))
+          expect(graphql_data_at(:project_secrets, :page_info))
+            .to include('hasNextPage' => true, 'hasPreviousPage' => false)
+        end
+
+        it 'returns an empty page for a negative last' do
+          post_graphql(page_query(last: -1), current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(:project_secrets, :nodes)).to be_empty
+        end
+
+        it 'lists every secret for backward pagination' do
+          expect_next_instance_of(::SecretsManagement::ProjectSecrets::ListService) do |service|
+            expect(service).to receive(:execute).with(hash_including(limit: nil, after: nil)).and_call_original
+          end
+
+          post_graphql(page_query(last: 1), current_user: current_user)
+        end
+      end
+
+      context 'when a secret has a value but no custom metadata' do
+        before do
+          # Simulates a create that died after writing the KV value but before writing metadata
+          secrets_manager_client
+            .with_namespace(project.secrets_manager.full_project_namespace_path)
+            .update_kv_secret(
+              project.secrets_manager.ci_secrets_mount_path,
+              project.secrets_manager.ci_data_path('MALFORMED_SECRET'),
+              'orphaned value'
+            )
+
+          travel_to(1.minute.from_now)
+        end
+
+        it 'returns the other secrets and the malformed one as stale' do
+          post_graphql(list_query, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(:project_secrets, :nodes))
+            .to contain_exactly(
+              a_graphql_entity_for(name: secret_1.name, branch: secret_1.branch, status: 'COMPLETED'),
+              a_graphql_entity_for(name: secret_2.name, branch: secret_2.branch, status: 'COMPLETED'),
+              a_graphql_entity_for(name: 'MALFORMED_SECRET', branch: nil, environment: nil, status: 'CREATE_STALE')
+            )
+        end
       end
 
       it 'returns created_at in ISO8601 format' do
@@ -416,6 +584,85 @@ RSpec.describe 'project secrets', :gitlab_secrets_manager, :freeze_time, feature
 
         it 'returns a top-level error' do
           expect(graphql_errors).to include(a_hash_including('message' => 'Project secret does not exist.'))
+        end
+      end
+
+      describe 'fine-grained token authorization' do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+
+        let(:secret_query) do
+          graphql_query_for('projectSecret', { project_path: project.full_path, name: secret_1.name },
+            'name rotationInfo { rotationIntervalDays }')
+        end
+
+        let(:secrets_query) do
+          graphql_query_for('projectSecrets', { project_path: project.full_path }, 'nodes { name }')
+        end
+
+        let(:manager_and_secret_query) do
+          <<~GRAPHQL
+            query {
+              projectSecretsManager(projectPath: "#{project.full_path}") { status }
+              projectSecret(projectPath: "#{project.full_path}", name: "#{secret_1.name}") { name }
+            }
+          GRAPHQL
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_secret do
+          let(:request) { post_graphql(secret_query, token: { personal_access_token: pat }) }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_secret do
+          let(:request) { post_graphql(secrets_query, token: { personal_access_token: pat }) }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_secret do
+          let(:request) { post_graphql(secret_query, token: { personal_access_token: pat }) }
+          let(:skipped_data_path) { [:project_secret, :rotation_info, :rotation_interval_days] }
+        end
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_secrets_manager do
+          let(:request) { post_graphql(manager_and_secret_query, token: { personal_access_token: pat }) }
+          let(:parent_data_path) { [:project_secrets_manager, :status] }
+          let(:field_data_path) { [:project_secret] }
+        end
+
+        context 'with a token that holds read_secret' do
+          let!(:pat) { create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: [:read_secret]) }
+
+          it 'returns the names of the secrets', :aggregate_failures do
+            post_graphql(secrets_query, token: { personal_access_token: pat })
+
+            expect_graphql_errors_to_be_empty
+            expect(graphql_data_at(:project_secrets, :nodes, :name)).to contain_exactly(secret_1.name, secret_2.name)
+          end
+
+          it 'avoids N+1 queries' do
+            query = graphql_query_for('projectSecrets', { project_path: project.full_path },
+              'nodes { name rotationInfo { rotationIntervalDays } }')
+
+            post_graphql(query, token: { personal_access_token: pat })
+
+            control = ActiveRecord::QueryRecorder.new do
+              post_graphql(query, token: { personal_access_token: pat })
+            end
+
+            create_project_secret(
+              user: current_user,
+              project: project,
+              name: 'MY_SECRET_3',
+              description: 'test description 3',
+              branch: 'master',
+              environment: 'production',
+              value: 'test value 3',
+              rotation_interval_days: 70
+            )
+
+            expect do
+              post_graphql(query, token: { personal_access_token: pat })
+            end.not_to exceed_query_limit(control)
+          end
         end
       end
     end

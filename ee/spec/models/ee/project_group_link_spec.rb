@@ -15,15 +15,6 @@ RSpec.describe ProjectGroupLink, feature_category: :system_access do
         expect(described_class.in_project(project)).to match_array([project_group_link])
       end
     end
-
-    describe '.not_in_group' do
-      it 'provides correct link records' do
-        not_shared_with_group = create(:group)
-        create(:project_group_link, project: project, group: not_shared_with_group)
-
-        expect(described_class.not_in_group(not_shared_with_group)).to match_array([project_group_link])
-      end
-    end
   end
 
   describe '#destroy' do
@@ -41,7 +32,7 @@ RSpec.describe ProjectGroupLink, feature_category: :system_access do
       end
     end
 
-    context 'protected tags' do
+    context 'for protected tags' do
       let_it_be(:protected_tag) do
         ProtectedTags::CreateService.new(
           project,
@@ -58,7 +49,7 @@ RSpec.describe ProjectGroupLink, feature_category: :system_access do
       it_behaves_like 'deleted related access levels', ProtectedTag::CreateAccessLevel
     end
 
-    context 'protected environments' do
+    context 'for protected environments' do
       let_it_be(:protected_environment) do
         ProtectedEnvironments::CreateService.new(
           container: project,
@@ -77,12 +68,25 @@ RSpec.describe ProjectGroupLink, feature_category: :system_access do
       context 'with approval rules' do
         let(:access_levels) { protected_environment.approval_rules }
 
-        before do
-          create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
-          create(:protected_environment_approval_rule, protected_environment: protected_environment, user: user)
+        context 'when other approvers remain on the protected environment' do
+          before do
+            create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+            create(:protected_environment_approval_rule, protected_environment: protected_environment, user: user)
+          end
+
+          it_behaves_like 'deleted related access levels', ::ProtectedEnvironments::ApprovalRule
         end
 
-        it_behaves_like 'deleted related access levels', ::ProtectedEnvironments::ApprovalRule
+        context 'when the group is the sole approver on the protected environment' do
+          before do
+            create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+          end
+
+          it 'preserves the approval rule so the environment gate stays enforced', :aggregate_failures do
+            expect { project_group_link.destroy! }.not_to change { ::ProtectedEnvironments::ApprovalRule.count }
+            expect(access_levels.find_by_group_id(group)).to be_persisted
+          end
+        end
       end
     end
   end
@@ -95,13 +99,13 @@ RSpec.describe ProjectGroupLink, feature_category: :system_access do
     end
 
     shared_examples 'restricted membership by email domain' do
-      context 'shared project group has membership restricted by allowed email domains' do
+      context 'when shared project group has membership restricted by allowed email domains' do
         before do
           create(:allowed_email_domain, group: shared_project_group.root_ancestor, domain: 'gitlab.com')
           create(:allowed_email_domain, group: shared_project_group.root_ancestor, domain: 'gitlab.cn')
         end
 
-        context 'shared with group with a subset of allowed email domains' do
+        context 'when shared with group with a subset of allowed email domains' do
           before do
             create(:allowed_email_domain, group: shared_with_group.root_ancestor, domain: 'gitlab.com')
           end
@@ -109,7 +113,7 @@ RSpec.describe ProjectGroupLink, feature_category: :system_access do
           it { is_expected.to be_valid }
         end
 
-        context 'shared with group containing domains outside the shared group allowed email domains' do
+        context 'when shared with group containing domains outside the shared group allowed email domains' do
           before do
             create(:allowed_email_domain, group: shared_with_group.root_ancestor, domain: 'example.com')
           end
@@ -117,13 +121,13 @@ RSpec.describe ProjectGroupLink, feature_category: :system_access do
           it { is_expected.to be_invalid }
         end
 
-        context 'shared with group does not have membership restricted by allowed domains' do
+        context 'when shared with group does not have membership restricted by allowed domains' do
           it { is_expected.to be_invalid }
         end
       end
 
-      context 'shared project group does not have membership restricted by allowed domains' do
-        context 'shared with group has membership restricted by allowed email domains' do
+      context 'when shared project group does not have membership restricted by allowed domains' do
+        context 'when shared with group has membership restricted by allowed email domains' do
           before do
             create(:allowed_email_domain, group: shared_with_group.root_ancestor, domain: 'example.com')
           end
@@ -131,34 +135,34 @@ RSpec.describe ProjectGroupLink, feature_category: :system_access do
           it { is_expected.to be_valid }
         end
 
-        context 'shared with group does not have membership restricted by allowed domains' do
+        context 'when shared with group does not have membership restricted by allowed domains' do
           it { is_expected.to be_valid }
         end
       end
     end
 
-    context 'shared project group is the root ancestor' do
+    context 'when shared project group is the root ancestor' do
       let_it_be(:shared_project_group) { create(:group) }
       let_it_be(:shared_with_group) { create(:group) }
 
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared project group is a subgroup' do
+    context 'when shared project group is a subgroup' do
       let_it_be(:shared_project_group) { create(:group, parent: create(:group)) }
       let_it_be(:shared_with_group) { create(:group) }
 
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared with group is a subgroup' do
+    context 'when shared with group is a subgroup' do
       let_it_be(:shared_project_group) { create(:group) }
       let_it_be(:shared_with_group) { create(:group, parent: create(:group)) }
 
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared project group and shared with group are subgroups' do
+    context 'when shared project group and shared with group are subgroups' do
       let_it_be(:shared_project_group) { create(:group, parent: create(:group)) }
       let_it_be(:shared_with_group) { create(:group, parent: create(:group)) }
 

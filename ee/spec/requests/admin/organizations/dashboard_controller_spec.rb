@@ -12,10 +12,10 @@ RSpec.describe Admin::Organizations::DashboardController, :enable_admin_mode, fe
     sign_in(user)
   end
 
-  describe 'GET /o/:organization_path/admin/organization', :without_current_organization do
+  describe 'GET /o/:organization_path/admin', :without_current_organization do
     context 'when user has a custom admin role' do
       it 'denies access' do
-        get organization_admin_organization_dashboard_path(organization)
+        get organization_admin_root_path(organization)
 
         expect(response).to have_gitlab_http_status(:not_found)
       end

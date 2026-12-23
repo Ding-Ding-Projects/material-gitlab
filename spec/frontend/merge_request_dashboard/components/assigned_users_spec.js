@@ -1,3 +1,4 @@
+import { GlDisclosureDropdown } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import AssignedUsers from '~/merge_request_dashboard/components/assigned_users.vue';
 
@@ -6,13 +7,13 @@ let wrapper;
 const createMockUsers = () => [
   {
     id: 'gid://gitlab/user/1',
-    webUrl: '/root',
+    webPath: '/admin',
     name: 'Admin',
     avatarUrl: '/root',
   },
   {
     id: 'gid://gitlab/user/2',
-    webUrl: '/root',
+    webPath: '/reviewer',
     name: 'Admin',
     avatarUrl: '/root',
     mergeRequestInteraction: {
@@ -41,19 +42,50 @@ describe('Merge request dashboard assigned users component', () => {
     expect(findAllUsers()).toHaveLength(2);
   });
 
-  it('shows all users when at the limit', () => {
-    createComponent({
-      users: [
-        ...createMockUsers(),
-        ...createMockUsers().map((user) => ({ ...user, id: `gid://gitlab/user/${user.id + 2}` })),
-      ],
-    });
+  it('links each avatar to the user `webPath`', () => {
+    createComponent();
 
-    expect(findAllUsers()).toHaveLength(4);
-    expect(findShowAllUsersButton().exists()).toBe(false);
+    expect(findAllUsers().wrappers.map((user) => user.attributes('href'))).toEqual([
+      '/reviewer',
+      '/admin',
+    ]);
   });
 
-  it('shows extra users in popover when over the limit', () => {
+  describe('when at the limit', () => {
+    beforeEach(() => {
+      createComponent({
+        users: [
+          ...createMockUsers(),
+          ...createMockUsers().map((user) => ({ ...user, id: `gid://gitlab/user/${user.id + 2}` })),
+        ],
+      });
+    });
+
+    it('shows all users', () => {
+      expect(findAllUsers()).toHaveLength(4);
+      expect(findShowAllUsersButton().exists()).toBe(false);
+    });
+  });
+
+  describe('when over the limit', () => {
+    beforeEach(() => {
+      createComponent({
+        users: [
+          ...createMockUsers(),
+          ...createMockUsers().map((user) => ({ ...user, id: `gid://gitlab/user/${user.id + 2}` })),
+          ...createMockUsers().map((user) => ({ ...user, id: `gid://gitlab/user/${user.id + 4}` })),
+        ],
+      });
+    });
+
+    it('shows extra users in popover', () => {
+      expect(findAllUsers()).toHaveLength(3);
+      expect(findShowAllUsersButton().exists()).toBe(true);
+      expect(findShowAllUsersButton().attributes('title')).toEqual('Show all assignees');
+    });
+  });
+
+  it('links the users in the popover to their `webPath`', () => {
     createComponent({
       users: [
         ...createMockUsers(),
@@ -62,9 +94,12 @@ describe('Merge request dashboard assigned users component', () => {
       ],
     });
 
-    expect(findAllUsers()).toHaveLength(3);
-    expect(findShowAllUsersButton().exists()).toBe(true);
-    expect(findShowAllUsersButton().attributes('title')).toEqual('Show all assignees');
+    expect(
+      wrapper
+        .findComponent(GlDisclosureDropdown)
+        .props('items')
+        .map(({ href }) => href),
+    ).toEqual(['/reviewer', '/reviewer', '/reviewer', '/admin', '/admin', '/admin']);
   });
 
   describe('as reviewer list', () => {

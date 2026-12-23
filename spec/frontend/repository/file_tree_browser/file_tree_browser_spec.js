@@ -46,7 +46,7 @@ describe('FileTreeBrowser', () => {
           name: routeName,
         },
       },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -66,95 +66,134 @@ describe('FileTreeBrowser', () => {
     });
 
     describe('file tree browser overlay', () => {
-      it('does not show the overlay when peek is not on', () => {
+      it('does not show the overlay if peek is not on', () => {
         expect(findOverlay().exists()).toBe(false);
       });
 
-      it('renders the overlay when peek is on', () => {
-        fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(true);
-        createComponent();
-        expect(findOverlay().exists()).toBe(true);
-        expect(findOverlay().isVisible()).toBe(true);
+      describe('when peek is on', () => {
+        beforeEach(() => {
+          fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(true);
+
+          createComponent();
+        });
+
+        it('renders the overlay', () => {
+          expect(findOverlay().exists()).toBe(true);
+
+          expect(findOverlay().isVisible()).toBe(true);
+        });
       });
 
-      it('closes the file tree browser when overlay is clicked', () => {
-        pinia = createTestingPinia({ stubActions: false });
-        fileTreeBrowserStore = useFileTreeBrowserVisibility(pinia);
-        fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(true);
-        createComponent();
+      describe('when overlay is clicked', () => {
+        beforeEach(() => {
+          pinia = createTestingPinia({ stubActions: false });
 
-        findOverlay().trigger('click');
+          fileTreeBrowserStore = useFileTreeBrowserVisibility(pinia);
 
-        expect(fileTreeBrowserStore.fileTreeBrowserIsPeekOn).toBe(false);
+          fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(true);
+
+          createComponent();
+
+          findOverlay().trigger('click');
+        });
+
+        it('closes the file tree browser', () => {
+          expect(fileTreeBrowserStore.fileTreeBrowserIsPeekOn).toBe(false);
+        });
       });
     });
 
     describe('FileBrowserHeight v-show visibility', () => {
-      it.each`
+      describe.each`
         isExpanded | isPeekOn | shouldBeVisible
         ${false}   | ${false} | ${false}
         ${true}    | ${false} | ${true}
         ${false}   | ${true}  | ${true}
       `(
-        'file tree browser visibility is $shouldBeVisible when expanded=$isExpanded and peekOn=$isPeekOn',
+        'with expanded=$isExpanded and peekOn=$isPeekOn',
         ({ isExpanded, isPeekOn, shouldBeVisible }) => {
-          fileTreeBrowserStore.setFileTreeBrowserIsExpanded(isExpanded);
-          fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(isPeekOn);
+          beforeEach(() => {
+            fileTreeBrowserStore.setFileTreeBrowserIsExpanded(isExpanded);
+            fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(isPeekOn);
 
-          createComponent();
+            createComponent();
+          });
 
-          expect(findFileBrowserHeight().isVisible()).toBe(shouldBeVisible);
+          it(`file tree browser visibility is ${shouldBeVisible}`, () => {
+            expect(findFileBrowserHeight().isVisible()).toBe(shouldBeVisible);
+          });
         },
       );
     });
 
     describe('visibilityClasses', () => {
-      it.each`
+      describe.each`
         isExpanded | isPeekOn | expectedClasses
         ${false}   | ${false} | ${''}
         ${true}    | ${false} | ${'file-tree-browser-expanded'}
         ${false}   | ${true}  | ${'file-tree-browser-peek'}
       `(
-        'returns correct classes when expanded=$isExpanded and peekOn=$isPeekOn',
+        'with expanded=$isExpanded and peekOn=$isPeekOn',
         ({ isExpanded, isPeekOn, expectedClasses }) => {
-          fileTreeBrowserStore.setFileTreeBrowserIsExpanded(isExpanded);
-          fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(isPeekOn);
+          beforeEach(() => {
+            fileTreeBrowserStore.setFileTreeBrowserIsExpanded(isExpanded);
+            fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(isPeekOn);
 
-          createComponent();
+            createComponent();
+          });
 
-          const hasClassName = Object.keys(wrapper.vm.visibilityClasses).some((key) =>
-            key.includes(expectedClasses),
-          );
+          it('returns correct classes', () => {
+            const hasClassName = Object.keys(wrapper.vm.visibilityClasses).some((key) =>
+              key.includes(expectedClasses),
+            );
 
-          expect(hasClassName).toBe(true);
+            expect(hasClassName).toBe(true);
+          });
         },
       );
     });
 
     describe('Escape keydown', () => {
-      it('closes the file tree browser when Escape key is pressed in peek mode', () => {
-        pinia = createTestingPinia({ stubActions: false });
-        fileTreeBrowserStore = useFileTreeBrowserVisibility(pinia);
-        fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(true);
-        createComponent();
+      describe('when Escape key is pressed in peek mode', () => {
+        beforeEach(() => {
+          pinia = createTestingPinia({ stubActions: false });
 
-        const event = new KeyboardEvent('keydown', { key: 'Escape' });
-        document.dispatchEvent(event);
+          fileTreeBrowserStore = useFileTreeBrowserVisibility(pinia);
 
-        expect(fileTreeBrowserStore.fileTreeBrowserIsPeekOn).toBe(false);
+          fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(true);
+
+          createComponent();
+
+          const event = new KeyboardEvent('keydown', { key: 'Escape' });
+
+          document.dispatchEvent(event);
+        });
+
+        it('closes the file tree browser', () => {
+          expect(fileTreeBrowserStore.fileTreeBrowserIsPeekOn).toBe(false);
+        });
       });
 
-      it('does not close the file tree browser when Escape key is pressed in expanded mode', () => {
-        pinia = createTestingPinia({ stubActions: false });
-        fileTreeBrowserStore = useFileTreeBrowserVisibility(pinia);
-        fileTreeBrowserStore.setFileTreeBrowserIsExpanded(true);
-        fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(false);
-        createComponent();
+      describe('when Escape key is pressed in expanded mode', () => {
+        beforeEach(() => {
+          pinia = createTestingPinia({ stubActions: false });
 
-        const event = new KeyboardEvent('keydown', { key: 'Escape' });
-        document.dispatchEvent(event);
+          fileTreeBrowserStore = useFileTreeBrowserVisibility(pinia);
 
-        expect(fileTreeBrowserStore.fileTreeBrowserIsExpanded).toBe(true);
+          fileTreeBrowserStore.setFileTreeBrowserIsExpanded(true);
+
+          fileTreeBrowserStore.setFileTreeBrowserIsPeekOn(false);
+
+          createComponent();
+
+          const event = new KeyboardEvent('keydown', { key: 'Escape' });
+
+          document.dispatchEvent(event);
+        });
+
+        it('does not close the file tree browser', () => {
+          expect(fileTreeBrowserStore.fileTreeBrowserIsExpanded).toBe(true);
+        });
       });
     });
 
@@ -163,21 +202,37 @@ describe('FileTreeBrowser', () => {
         expect(findPanelResizer().exists()).toBe(true);
       });
 
-      it('updates tree width when panel resizer emits update:size', async () => {
-        const newWidth = 400;
+      describe('when panel resizer emits update:size', () => {
+        let newWidth;
 
-        await findPanelResizer().vm.$emit('update:size', newWidth);
+        beforeEach(async () => {
+          newWidth = 400;
 
-        expect(findFileBrowserHeight().attributes('style')).toBe(`--tree-width: ${newWidth}px;`);
+          await findPanelResizer().vm.$emit('update:size', newWidth);
+        });
+
+        it('updates tree width', () => {
+          expect(findFileBrowserHeight().attributes('style')).toBe(`--tree-width: ${newWidth}px;`);
+        });
       });
 
-      it('saves tree width preference when panel resizer emits resize-end', async () => {
-        const newWidth = 400;
+      describe('when panel resizer emits resize-end', () => {
+        let newWidth;
 
-        await findPanelResizer().vm.$emit('resize-end', newWidth);
+        beforeEach(async () => {
+          newWidth = 400;
 
-        expect(localStorage.setItem).toHaveBeenCalledWith(FILE_TREE_BROWSER_STORAGE_KEY, newWidth);
-        expect(findFileBrowserHeight().attributes('style')).toBe(`--tree-width: ${newWidth}px;`);
+          await findPanelResizer().vm.$emit('resize-end', newWidth);
+        });
+
+        it('saves tree width preference', () => {
+          expect(localStorage.setItem).toHaveBeenCalledWith(
+            FILE_TREE_BROWSER_STORAGE_KEY,
+            newWidth,
+          );
+
+          expect(findFileBrowserHeight().attributes('style')).toBe(`--tree-width: ${newWidth}px;`);
+        });
       });
     });
 
@@ -192,10 +247,16 @@ describe('FileTreeBrowser', () => {
         expect(findFileBrowserHeight().attributes('style')).toBe(`--tree-width: ${storedWidth}px;`);
       });
 
-      it('uses default width when localStorage is empty', () => {
-        createComponent();
+      describe('when localStorage is empty', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findFileBrowserHeight().attributes('style')).toBe(`--tree-width: ${TREE_WIDTH}px;`);
+        it('uses default width', () => {
+          expect(findFileBrowserHeight().attributes('style')).toBe(
+            `--tree-width: ${TREE_WIDTH}px;`,
+          );
+        });
       });
 
       describe('when localStorage is unavailable', () => {
@@ -211,15 +272,22 @@ describe('FileTreeBrowser', () => {
           );
         });
 
-        it('does not write to localStorage when the panel is resized', async () => {
-          jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
-          createComponent();
-          localStorage.setItem.mockClear();
+        describe('when the panel is resized', () => {
+          beforeEach(async () => {
+            jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
 
-          await findPanelResizer().vm.$emit('resize-end', 400);
+            createComponent();
 
-          expect(localStorage.setItem).not.toHaveBeenCalled();
-          expect(findFileBrowserHeight().attributes('style')).toBe(`--tree-width: 400px;`);
+            localStorage.setItem.mockClear();
+
+            await findPanelResizer().vm.$emit('resize-end', 400);
+          });
+
+          it('does not write to localStorage', () => {
+            expect(localStorage.setItem).not.toHaveBeenCalled();
+
+            expect(findFileBrowserHeight().attributes('style')).toBe(`--tree-width: 400px;`);
+          });
         });
       });
     });

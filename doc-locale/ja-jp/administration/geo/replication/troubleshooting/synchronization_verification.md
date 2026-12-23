@@ -1,9 +1,9 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geoの同期と検証のエラーのトラブルシューティング
-description: "Geoの同期と検証の失敗のトラブルシューティングを行い、手動再試行手順、一括操作、エラー診断、データ整合性の復元について説明します。"
+description: "Geoの同期および検証エラーをトラブルシューティングし、エラー診断とデータの一貫性の復元について説明します。"
 ---
 
 {{< details >}}
@@ -16,7 +16,7 @@ description: "Geoの同期と検証の失敗のトラブルシューティング
 `Admin > Geo > Sites`または[同期ステータスのRakeタスク](common.md#sync-status-rake-task)でレプリケーションまたは検証の失敗に気付いた場合は、次の一般的な手順で失敗を解決できます:
 
 1. Geoは、失敗した処理を自動的に再試行します。もし失敗が新たに発生したもので数が少ない場合、または根本原因がすでに解決されたと考えられる場合は、そのまま様子を見て問題が収まるか確認することができます。
-1. 失敗が長期間発生していた場合、すでに多数の再試行が行われており、失敗の種類によっては自動再試行の間隔が最大で4時間まで延びている可能性があります。根本原因がすでに解決されたと考えられる場合は、待たずに[手動でレプリケーションまたは検証を再試行](#manually-retry-replication-or-verification)することもできます。
+1. 失敗が長期間発生していた場合、すでに多数の再試行が行われており、失敗の種類によっては自動再試行の間隔が最大で4時間まで延びている可能性があります。根本原因がすでに解決されたと考えられる場合は、待たずに[手動でレプリケーションまたは検証を再試行](../resync_reverify.md)することもできます。
 1. 失敗が解決しない場合は、以下のセクションを参照し、問題の解決を試みてください。
 
 ## トラブルシューティングの手順 {#diagnostic-procedures}
@@ -25,7 +25,7 @@ description: "Geoの同期と検証の失敗のトラブルシューティング
 
 ### モデルのステータスチェック {#model-status-check}
 
-本手順では、[Geoデータ型のすべてのモデルクラス](#geo-data-type-model-classes)について詳細なステータス情報を提供し、チェックサムの不整合を特定するのに役立ちます。これらの不整合は、レプリケーション対象オブジェクトのチェックサムを計算できなかった場合に発生します。また、これらは「プライマリ検証の失敗」と呼ばれることもあります。
+本手順では、[Geoデータ型のすべてのモデルクラス](../resync_reverify.md#geo-data-type-model-classes)について詳細なステータス情報を提供し、チェックサムの不整合を特定するのに役立ちます。これらの不整合は、レプリケーション対象オブジェクトのチェックサムを計算できなかった場合に発生します。また、これらは「プライマリ検証の失敗」と呼ばれることもあります。
 
 チェックサムのエラーは、UIまたはRailsコンソールから表示できます。
 
@@ -46,7 +46,7 @@ description: "Geoの同期と検証の失敗のトラブルシューティング
 - 調査用のサンプル失敗レコード
 
 > [!note]
-> `ModelMapper`クラスは[GitLab 18.3](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196293)で追加されました。以前のバージョンでは、[Geoデータ型モデルクラス](#geo-data-type-model-classes)のリストを手動で指定する必要があります。
+> `ModelMapper`クラスは[GitLab 18.3](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196293)で追加されました。以前のバージョンでは、[Geoデータ型モデルクラス](../resync_reverify.md#geo-data-type-model-classes)のリストを手動で指定する必要があります。
 
 1. プライマリサイトで、[Railsコンソールセッションを開始](../../../operations/rails_console.md#starting-a-rails-console-session)します。
 1. 包括的な概要を取得するには、次のスクリプトを実行します:
@@ -94,21 +94,11 @@ description: "Geoの同期と検証の失敗のトラブルシューティング
 
    ```ruby
    def output_geo_failures()
-     registry_classes = [
-       Geo::UploadRegistry,
-       Geo::JobArtifactRegistry,
-       Geo::PackageFileRegistry,
-       Geo::PagesDeploymentRegistry,
-       Geo::ProjectRepositoryRegistry,
-       Geo::TerraformStateVersionRegistry,
-       Geo::MergeRequestDiffRegistry,
-       Geo::LfsObjectRegistry,
-       Geo::PipelineArtifactRegistry,
-       Geo::CiSecureFileRegistry,
-       Geo::ContainerRepositoryRegistry
-     ]
+     registry_classes = Gitlab::Geo.replication_enabled_replicator_classes.map(&:registry_class)
 
      registry_classes.each do |klass|
+       next if klass.none?
+
        puts "\n=== #{klass.name} ==="
        puts "Total: #{klass.count}"
        puts "Failed: #{klass.failed.count}"
@@ -128,302 +118,14 @@ description: "Geoの同期と検証の失敗のトラブルシューティング
    output_geo_failures()
    ```
 
-1. このスクリプトは、各レジストリタイプに関する詳細情報を出力します。以下を含みます:
+1. このスクリプトは、レコードを持つ各レジストリタイプについて、次の内容を含む詳細情報を出力します:
    - レコードの総数
    - 失敗、同期、および保留中のレコードの数
    - 調査用のサンプル失敗レコード
 
 ## レプリケーションまたは検証を手動で再試行 {#manually-retry-replication-or-verification}
 
-[Railsコンソール](../../../operations/rails_console.md#starting-a-rails-console-session)でセカンダリGeoサイトにいる場合は、以下を実行できます:
-
-- [個々のコンポーネントを再度同期して再検証する](#resync-and-reverify-individual-components)
-- [複数のコンポーネントを再度同期して再検証する](#resync-and-reverify-multiple-components)
-
-### 個々のコンポーネントの再同期と再検証 {#resync-and-reverify-individual-components}
-
-セカンダリサイトで、**管理者** > **Geo** > **レプリケーション**にアクセスして、個々のアイテムの再同期または再検証を強制します。
-
-ただし、これでうまくいかない場合は、Railsコンソールを使用して同じアクションを実行できます。次のセクションでは、[Railsコンソール](../../../operations/rails_console.md#starting-a-rails-console-session)で内部アプリケーションコマンドを使用して、個々のレコードのレプリケーションまたは検証を同期的または非同期的に行う方法について説明します。
-
-#### Replicatorインスタンスの取得 {#obtaining-a-replicator-instance}
-
-> [!warning]
-> データを変更するコマンドは、正しく実行されない場合や適切な条件下で実行されない場合、損害を引き起こす可能性があります。最初にテスト環境でコマンドを実行し、復元できるバックアップインスタンスを準備してください。
-
-同期または検証操作を実行する前に、Replicatorインスタンスを取得する必要があります。
-
-まず、実行したい内容に応じて、プライマリまたはセカンダリサイトで[Railsコンソールセッションを開始](../../../operations/rails_console.md#starting-a-rails-console-session)します。
-
-プライマリサイト:
-
-- リソースをチェックサムできます
-
-セカンダリサイト:
-
-- リソースを同期できます
-- リソースをチェックサムし、そのチェックサムをプライマリサイトのチェックサムと照合して検証できます
-
-次に、次のスニペットのいずれかを実行して、Replicatorインスタンスを取得します。
-
-##### モデルレコードのIDを指定した場合 {#given-a-model-records-id}
-
-- `123`を実際のIDに置き換えます。
-- `Packages::PackageFile`を[Geoデータ型モデルクラス](#geo-data-type-model-classes)のいずれかに置き換えます。
-
-```ruby
-model_record = Packages::PackageFile.find_by(id: 123)
-replicator = model_record.replicator
-```
-
-##### レジストリレコードのIDを指定した場合 {#given-a-registry-records-id}
-
-- `432`を実際のIDに置き換えます。レジストリレコードは、追跡するModelレコードと同じID値を持つ場合と持たない場合があります。
-- `Geo::PackageFileRegistry`を[Geoレジストリクラス](#geo-registry-classes)のいずれかに置き換えます。
-
-セカンダリGeoサイトの場合:
-
-```ruby
-registry_record = Geo::PackageFileRegistry.find_by(id: 432)
-replicator = registry_record.replicator
-```
-
-##### レジストリレコードの`last_sync_failure`のエラーメッセージを指定した場合 {#given-an-error-message-in-a-registry-records-last_sync_failure}
-
-- `Geo::PackageFileRegistry`を[Geoレジストリクラス](#geo-registry-classes)のいずれかに置き換えます。
-- `error message here`を実際のエラーメッセージに置き換えます。
-
-```ruby
-registry = Geo::PackageFileRegistry.find_by("last_sync_failure LIKE '%error message here%'")
-replicator = registry.replicator
-```
-
-##### レジストリレコードの`verification_failure`のエラーメッセージを指定した場合 {#given-an-error-message-in-a-registry-records-verification_failure}
-
-- `Geo::PackageFileRegistry`を[Geoレジストリクラス](#geo-registry-classes)のいずれかに置き換えます。
-- `error message here`を実際のエラーメッセージに置き換えます。
-
-```ruby
-registry = Geo::PackageFileRegistry.find_by("verification_failure LIKE '%error message here%'")
-replicator = registry.replicator
-```
-
-#### Replicatorインスタンスを使用した操作の実行 {#performing-operations-with-a-replicator-instance}
-
-`replicator`変数に格納されているReplicatorインスタンスがある場合は、多くの操作を実行できます:
-
-##### コンソールでの同期 {#sync-in-the-console}
-
-このスニペットはセカンダリサイトでのみ機能します。
-
-このコマンドはコンソール上で同期コードを同期的に実行します。そのため、リソースの同期にかかる時間を確認したり、エラーの完全なバックトレースを表示したりすることができます。
-
-```ruby
-replicator.sync
-```
-
-必要に応じて、コンソールのログレベルを設定済みのレベルより詳細に変更し、その後で同期処理を実行してください:
-
-```ruby
-Rails.logger.level = :debug
-```
-
-##### コンソールでのチェックサムまたは検証 {#checksum-or-verify-in-the-console}
-
-このスニペットは、プライマリまたはセカンダリのいずれのサイトでも機能します。
-
-プライマリサイトでは、リソースのチェックサムを計算し、その結果をメインのGitLabデータベースに保存します。セカンダリサイトでは、リソースのチェックサムを計算し、メインのGitLabデータベース（プライマリサイトによって生成されたもの）のチェックサムと比較し、その結果をGeoトラッキングデータベースに保存します。
-
-これにより、コンソールでチェックサムと検証コードが同期的に実行されるため、かかる時間を確認したり、完全なエラーバックトレースを表示したりできます。
-
-```ruby
-replicator.verify
-```
-
-##### Sidekiqジョブでの同期 {#sync-in-a-sidekiq-job}
-
-このスニペットはセカンダリサイトでのみ機能します。
-
-このコマンドは、Sidekiqにジョブをキューイングし、リソースの[同期処理](#sync-in-the-console)を実行させます。
-
-```ruby
-replicator.enqueue_sync
-```
-
-##### Sidekiqジョブでの検証 {#verify-in-a-sidekiq-job}
-
-このスニペットは、プライマリまたはセカンダリのいずれのサイトでも機能します。
-
-Sidekiqがリソースの[チェックサムまたは検証](#checksum-or-verify-in-the-console)を実行するためのジョブをキューイングします。
-
-```ruby
-replicator.verify_async
-```
-
-##### モデルレコードの取得 {#get-a-model-record}
-
-このスニペットは、プライマリまたはセカンダリのいずれのサイトでも機能します。
-
-```ruby
-replicator.model_record
-```
-
-##### レジストリレコードの取得 {#get-a-registry-record}
-
-レジストリテーブルはGeoトラッキングDBに保存されているため、このスニペットはセカンダリサイトでのみ機能します。
-
-```ruby
-replicator.registry
-```
-
-#### Geoデータ型モデルクラス {#geo-data-type-model-classes}
-
-Geoデータ型は、関連データを格納するために1つ以上のGitLab機能に必要なデータの特定のクラスであり、Geoによってセカンダリサイトにレプリケートされます。
-
-- **Blob型**:
-  - `Ci::JobArtifact`
-  - `Ci::PipelineArtifact`
-  - `Ci::SecureFile`
-  - `LfsObject`
-  - `MergeRequestDiff`
-  - `Packages::PackageFile`
-  - `PagesDeployment`
-  - `Terraform::StateVersion`
-  - `Upload`
-  - `DependencyProxy::Manifest`
-  - `DependencyProxy::Blob`
-- **Gitリポジトリ型**:
-  - `DesignManagement::Repository`
-  - `ProjectRepository`
-  - `ProjectWikiRepository`
-  - `SnippetRepository`
-  - `GroupWikiRepository`
-- **その他の型**:
-  - `ContainerRepository`
-
-主なクラスの種類は、レジストリ、モデル、およびReplicatorです。これらのクラスのいずれかのインスタンスがある場合は、他のインスタンスを取得できます。レジストリとモデルは、主にPostgreSQL DBの状態を管理します。Replicatorは、PostgreSQL以外のデータ（ファイル/Gitリポジトリ/コンテナリポジトリ）をレプリケートまたは検証する方法を認識しています。
-
-#### Geoレジストリクラス {#geo-registry-classes}
-
-GitLab Geoのコンテキストでは、**レジストリレコード**とは、Geoトラッキングデータベース内のレジストリテーブルを指します。各レコードは、LFSファイルやプロジェクトのGitリポジトリなど、メインのGitLabデータベース内の単一のレプリケート可能なファイルを追跡します。クエリできるGeoレジストリテーブルに対応するRailsモデルは次のとおりです:
-
-- **Blob型**:
-  - `Geo::CiSecureFileRegistry`
-  - `Geo::DependencyProxyBlobRegistry`
-  - `Geo::DependencyProxyManifestRegistry`
-  - `Geo::JobArtifactRegistry`
-  - `Geo::LfsObjectRegistry`
-  - `Geo::MergeRequestDiffRegistry`
-  - `Geo::PackageFileRegistry`
-  - `Geo::PagesDeploymentRegistry`
-  - `Geo::PipelineArtifactRegistry`
-  - `Geo::ProjectWikiRepositoryRegistry`
-  - `Geo::SnippetRepositoryRegistry`
-  - `Geo::TerraformStateVersionRegistry`
-  - `Geo::UploadRegistry`
-- **Gitリポジトリ型**:
-  - `Geo::DesignManagementRepositoryRegistry`
-  - `Geo::ProjectRepositoryRegistry`
-  - `Geo::ProjectWikiRepositoryRegistry`
-  - `Geo::SnippetRepositoryRegistry`
-  - `Geo::GroupWikiRepositoryRegistry`
-- **その他の型**:
-  - `Geo::ContainerRepositoryRegistry`
-
-### 複数のコンポーネントを再度同期して再検証する {#resync-and-reverify-multiple-components}
-
-コンポーネントリソースの同期や検証に失敗した場合、一括アクションを実行してレプリケーションキューを再起動することができます。これらのアクションは再試行回数とスケジュール時間を0にリセットし、最大1時間待たずに失敗したリソースを優先的に処理させます。
-
-> [!note]
-> これらのアクションは、リソースをすぐに処理するわけではありません。代わりに、同期と検証を処理するバックグラウンドジョブを再キューに入れます。実際には、標準のGeoレプリケーションプロセスを通じて、非同期的にレプリケーション作業が行われます。
-
-#### 再同期と再検証の仕組み {#how-resync-and-reverification-works}
-
-再同期または再検証アクションをトリガーすると、システムは一致するレコードを`pending`としてマークします。Geoの再同期と再検証のバックグラウンドワーカーは、これらのレコードを取得し、通常のキューの優先度に従って処理します。このメカニズムを使用すると、操作ですぐにブロックせずに、失敗したリソースの処理を迅速化できます。
-
-> [!note]
-> 正常に同期されていないレコードを再検証することはできません。同期されたレコードのみを検証できます。
-
-UIまたはRailsコンソールから一括アクションをトリガーできます。
-
-#### UIから {#from-the-ui}
-
-UIから1つのコンポーネントのすべてのリソースの完全な再同期をスケジュールできます:
-
-1. 右上隅で、**管理者**を選択します。
-1. 左側のサイドバーで、**Geo** > **サイト**を選択します。
-1. **レプリケーションの詳細**で、目的のコンポーネントを選択します。
-
-##### 選択したコンポーネントのリソースを再同期する {#resync-resources-for-the-selected-component}
-
-1. **すべて再同期**を選択: これにより、選択したリソースのすべてのレコードの状態が、既に同期されているかどうかに関係なくリセットされます。
-1. **すべての再同期に失敗しました**を選択: これにより、同期に失敗したすべてのレコードがリセットされます。
-
-##### 選択したコンポーネントのリソースを再検証する {#reverify-resources-for-the-selected-component}
-
-1. **すべて再検証**を選択: これにより、選択したリソースのすべてのレコードの状態が、既に検証されているかどうかに関係なくリセットされます。
-1. **すべての失敗を再検証**を選択: これにより、検証に失敗したが、同期が成功したすべてのレコードがリセットされます。
-
-##### すべてのサイトで1つのコンポーネントを再検証する {#reverify-one-component-on-all-sites}
-
-プライマリサイトのチェックサムに疑問がある場合は、プライマリサイトでチェックサムを再計算させる必要があります。各チェックサムがプライマリサイトで再計算されると、イベントが生成され、すべてのセカンダリサイトに伝播し、それらのサイトでチェックサムを再計算して値を比較するため、「完全な再検証」が達成されます。不一致があると、レジストリが`sync failed`としてマークされ、同期の再試行がスケジュールされます。
-
-UIからプライマリサイトのチェックサムを再計算できます:
-
-1. 右上隅で、**管理者**を選択します。
-1. 左側のサイドバーで、**モニタリング** > **データ管理**を選択します。
-1. ドロップダウンリストで目的のコンポーネントを選択します。
-1. **すべてのチェックサム**を選択します。
-
-> [!warning]
-> **すべて再同期**、**すべて再検証**、**すべてのチェックサム**は、すでに同期または検証されているかどうかにかかわらず、すべてのリソースの更新をトリガーします。インスタンス内に何千ものオブジェクトタイプ（CIジョブアーティファクトなど）がある場合は、実行しないでください。
-
-#### Railsコンソールから {#from-the-rails-console}
-
-> [!warning]
-> データを変更するコマンドは、正しく実行されない場合や適切な条件下で実行されない場合、損害を引き起こす可能性があります。最初にテスト環境でコマンドを実行し、復元できるバックアップインスタンスを準備してください。
-
-次のセクションでは、[Railsコンソール](../../../operations/rails_console.md#starting-a-rails-console-session)で内部アプリケーションコマンドを使用して、一括レプリケーションまたは検証を行う方法について説明します。
-
-##### 同期に失敗した1つのコンポーネントのすべてのリソースを同期する {#sync-all-resources-of-one-component-that-failed-to-sync}
-
-次のスクリプトは、以下を行います:
-
-- 失敗したすべてのリポジトリをループ処理します。
-- 最後の失敗の理由を含む、Geoの同期と検証のメタデータを表示します。
-- リポジトリの再同期を試みます。
-- 失敗が発生した場合、およびその理由を報告します。
-- 完了するまでに時間がかかる場合があります。各リポジトリチェックは、結果を報告する前に完了する必要があります。セッションがタイムアウトした場合は、`screen`セッションを開始するか、[Railsランナー](../../../operations/rails_console.md#using-the-rails-runner)と`nohup`を使用して実行するなど、プロセスが実行され続けるように対策を講じてください。
-
-このスクリプトを**セカンダリGeoサイト**で実行します。
-
-```ruby
-Geo::ProjectRepositoryRegistry.failed.find_each do |registry|
-   begin
-     puts "ID: #{registry.id}, Project ID: #{registry.project_id}, Last Sync Failure: '#{registry.last_sync_failure}'"
-     registry.replicator.sync
-     puts "Sync initiated for registry ID: #{registry.id}"
-   rescue => e
-     puts "ID: #{registry.id}, Project ID: #{registry.project_id}, Failed: '#{e}'", e.backtrace.join("\n")
-   end
-end; nil
-```
-
-##### プライマリサイトでチェックサムの計算に失敗したすべてのリソースを再検証する {#reverify-all-resources-that-failed-to-checksum-on-the-primary-site}
-
-システムは、プライマリサイトでチェックサムの計算に失敗したすべてのリソースを自動的に再検証します。ただし、過剰な失敗発生を防ぐために段階的なバックオフ方式を採用しています。
-
-たとえば試行された介入を完了した場合は、オプションでより早く手動で再検証をトリガーできます:
-
-1. プライマリサイトのGitLab RailsノードにSSH接続します。
-1. [Railsコンソール](../../../operations/rails_console.md#starting-a-rails-console-session)を開きます。
-1. `Upload`を[Geoデータ型モデルクラス](#geo-data-type-model-classes)のいずれかに置き換えて、すべてのリソースを`pending verification`としてマークします:
-
-   ```ruby
-   Upload.verification_state_table_class.where(verification_state: 3).each_batch do |relation|
-     relation.update_all(verification_state: 0)
-   end
-   ```
+個々のコンポーネントまたは一括でのレプリケーションまたは検証の手動再試行の詳細については、[Geoデータの再同期と再検証](../resync_reverify.md)を参照してください。
 
 ## エラー {#errors}
 
@@ -453,11 +155,11 @@ GitLabの運用中に、システムエラーまたは人為的エラーが原�
    "model_record_id" : 55,
    "primary_missing_file" : true,
    "reason" : "Not Found",
-   "replicable_name" : "upload",
+   "replicable_name" : "project_upload",
    "severity" : "WARN",
    "status_code" : 404,
    "time" : "2025-05-01T16:02:44.836Z",
-   "url" : "http://gitlab.example.com/api/v4/geo/retrieve/upload/55"
+   "url" : "http://gitlab.example.com/api/v4/geo/retrieve/project_upload/55"
 }
 ```
 
@@ -470,34 +172,34 @@ GitLabの運用中に、システムエラーまたは人為的エラーが原�
 #### 不整合をクリーンアップする {#clean-up-inconsistencies}
 
 > [!warning]
-> 削除コマンドを発行する前に、最新で機能するバックアップを手元に用意してください。
+> 削除コマンドを発行する前に、最新で機能するバックアップを手元に用意してください。レコードを削除する前に、ファイルが実際に存在しないことを確認してください。[検証から除外されている](#message-error-during-verificationerrorfile-is-not-checksummable)レコードは、ファイルが存在していても同じ`File is not checksummable`エラーで失敗します。影響を受けるレコードのサンプルを抽出して確認してください。たとえば、アップロードの場合は`record.retrieve_uploader.exists?`、その他のblobタイプの場合は`record.file.exists?`を使用します。
 
-これらのエラーを削除するには、まず、どの特定のリソースが影響を受けているかを特定します。次に、適切な`destroy`コマンドを実行して、すべてのGeoサイトとそのデータベースに削除が確実に伝播されるようにします。前述のシナリオに基づくと、**アップロード**がこれらのエラーの原因となっています。以下では、そのアップロードを例として使用します。
+これらのエラーを削除するには、まず、どの特定のリソースが影響を受けているかを特定します。次に、適切な`destroy`コマンドを実行して、すべてのGeoサイトとそのデータベースに削除が確実に伝播されるようにします。前述のシナリオに基づき、以下では、それらのエラーの原因となっているアップロードを例として使用します。
 
-1. 特定された不整合を、それぞれの[Geoモデルクラス](#geo-data-type-model-classes)名にマップします。クラス名は、以下のステップで必要になります。このシナリオでは、アップロードの場合、`Upload`に対応します。
-1. **Geoプライマリサイト**で[Railsコンソール](../../../operations/rails_console.md#starting-a-rails-console-session)を開始します。
+1. 特定された不整合を、それぞれの[Geoモデルクラス](../resync_reverify.md#geo-data-type-model-classes)名にマップします。クラス名は、以下のステップで必要になります。このシナリオでは、`replicable_name`は`project_upload`であり、これは`Geo::ProjectUpload`に対応します。任意の`replicable_name`に対応するクラスを調べるには、Railsコンソールで`Gitlab::Geo::Replicator.for_replicable_name('project_upload').model`を実行します。
+1. Geoプライマリサイトで[Railsコンソール](../../../operations/rails_console.md#starting-a-rails-console-session)を起動します。
 1. 前の手順の*Geoモデルクラス*に基づいて、ファイルが見つからないために検証が失敗したすべてのリソースをクエリします。より多くの結果を表示するには、`limit(20)`を調整または削除します。リストされたリソースがUIに表示される失敗したリソースと一致することを確認してください:
 
    ```ruby
-   Upload.verification_failed.where("verification_failure like '%File is not checksummable%'").limit(20)
+   Geo::ProjectUpload.verification_failed.where("verification_failure like '%File is not checksummable%'").limit(20)
 
-   => #<Upload:0x00007b362bb6c4e8
+   => #<Geo::ProjectUpload:0x00007b362bb6c4e8
     id: 55,
     size: 13346,
-    path: "503d99159e2aa8a3ac23602058cfdf58/openbao.png",
-    checksum: "db29d233de49b25d2085dcd8610bac787070e721baa8dcedba528a292b6e816b",
     model_id: 1,
-    model_type: "Project",
-    uploader: "FileUploader",
-    created_at: Thu, 01 May 2025 15:54:10.549178000 UTC +00:00,
-    store: 1,
-    mount_point: nil,
-    secret: "[FILTERED]",
-    version: 2,
     uploaded_by_user_id: 1,
     organization_id: nil,
     namespace_id: nil,
     project_id: 1,
+    created_at: Thu, 01 May 2025 15:54:10.549178000 UTC +00:00,
+    store: 1,
+    version: 2,
+    path: "503d99159e2aa8a3ac23602058cfdf58/openbao.png",
+    checksum: "db29d233de49b25d2085dcd8610bac787070e721baa8dcedba528a292b6e816b",
+    model_type: "Project",
+    uploader: "FileUploader",
+    mount_point: nil,
+    secret: "[FILTERED]",
     verification_checksum: nil>
    ```
 
@@ -531,7 +233,7 @@ GitLabの運用中に、システムエラーまたは人為的エラーが原�
      - 古いバックアップを調べて、オブジェクトを手動でプライマリサイトにコピーして戻します。
      - いくつかをスポットチェックして、レコードを削除しても問題なさそうか判断します。たとえば、それらがすべて古いアーティファクトであれば、重要なデータではない可能性があります。
 
-1. 特定したリソースの`id`を使用して、`destroy`を使い、個別または一括で正しく削除します。適切な*Geoモデルクラス*名を使用してください。
+1. 特定したリソースの`id`を使用して、`destroy`を使い、個別または一括で正しく削除します。適切な*Geoモデルクラス*名を使用してください。アップロードの場合は、`Upload`クラスを通じてレコードを削除します。`Geo::ProjectUpload`などのアップロードデータ型クラスは、Geo用にアップロードテーブルの読み取りのみを行います。
    - 個々のリソースを削除します:
 
      ```ruby
@@ -542,7 +244,8 @@ GitLabの運用中に、システムエラーまたは人為的エラーが原�
 
      ```ruby
      def destroy_uploads_not_checksummable
-       uploads = Upload.verification_failed.where("verification_failure like '%File is not checksummable%'");1
+       ids = Geo::ProjectUpload.verification_failed.where("verification_failure like '%File is not checksummable%'").pluck(:id)
+       uploads = Upload.id_in(ids)
        puts "Found #{uploads.count} resources that failed verification with 'File is not checksummable'."
        puts "Enter 'y' to continue: "
        prompt = STDIN.gets.chomp
@@ -565,7 +268,15 @@ GitLabの運用中に、システムエラーまたは人為的エラーが原�
 エラー`"Error during verification","error":"File is not checksummable"`は、プライマリサイトの不整合が原因で発生します。GitLab 18.9以降、エラーメッセージには原因に関する追加の詳細が含まれます:
 
 - `File is not checksummable - file does not exist at: <path>`: ファイルがストレージにありません。表示されるパスは、見つからないファイルを特定するのに役立ちます。このエラーを修正するには、[Geo](#message-the-file-is-missing-on-the-geo-primary-site)プライマリサイトでファイルが見つからない場合の指示に従ってください。
-- `File is not checksummable - <ModelClass> <ID> is excluded from verification`: レコードはレプリケーションのスコープに属さなくなったため、Geoはそれを検証できません。プライマリサイトがレコードを削除せずにレプリケーションのスコープから削除した場合、この動作は予期されます。例えば、GitLabは、ストレージ最適化中に古い`MergeRequestDiff`レコードを`without_files`状態に移動します。レジストリ整合性ワーカーは、これらのレジストリエントリを時間の経過とともに自動的に削除します。
+- `File is not checksummable - <ModelClass> <ID> is excluded from verification`: レコードはレプリケーションのスコープに属さなくなったため、Geoはそれを検証できません。プライマリサイトがレコードを削除せずにレプリケーションのスコープから削除した場合、この動作は予期されます。例えば、GitLabは、ストレージ最適化中に古い`MergeRequestDiff`レコードを`without_files`状態に移動します。レジストリ整合性ワーカーは、これらのレジストリエントリを時間の経過とともに自動的に削除します。オブジェクトストレージに保存されているレコードは、`geo_object_storage_verification`機能フラグが無効になっている場合、ファイルが存在していても検証から除外されます。
+
+GitLab 18.8以前では、エラーメッセージに原因が含まれないため、検証から除外されたレコードとファイルが欠落しているレコードを区別できません。ファイルが欠落していると判断する前に、プライマリサイトで[Railsコンソールセッションを開始](../../../operations/rails_console.md#starting-a-rails-console-session)し、オブジェクトストレージの検証が有効になっているかどうかを確認してください:
+
+```ruby
+Feature.enabled?(:geo_object_storage_verification)
+```
+
+このコマンドが`false`を返す場合、オブジェクトストレージ内のレコードは検証から除外されており、そのファイルはおそらく無事です。これらのレコードを削除しないでください。
 
 影響を受ける`MergeRequestDiff`レジストリエントリを直ちに削除するには、セカンダリサイトで[Railsコンソール](../../../operations/rails_console.md)から次のコマンドを実行します:
 
@@ -575,7 +286,16 @@ Geo::MergeRequestDiffRegistry.where("verification_failure LIKE '%excluded from v
 
 ### プライマリGeoサイトでのアップロードの検証に失敗 {#failed-verification-of-uploads-on-the-primary-geo-site}
 
-いくつかのアップロードの検証が、`verification_checksum = nil`のあるプライマリGeoサイトで失敗した際に、`verification_failure`に``Error during verification: undefined method `underscore' for NilClass:Class``または``The model which owns this upload is missing.``が含まれている場合は、これは孤立したアップロードが原因です。アップロードを所有する親レコード（アップロードの「モデル」）が何らかの理由で削除されましたが、アップロードレコードはまだ存在します。この問題は通常、アプリケーションのバグが原因です。具体的には、「モデル」の一括削除を実装する際に、関連するアップロードレコードの一括削除を忘れたことによって発生します。したがって、これらの検証エラーは実際には検証の失敗ではなく、Postgres内の不正なデータが原因で発生しているものです。
+一部のアップロードの検証が、プライマリGeoサイトで次のように失敗することがあります:
+
+- `verification_checksum = nil`
+- `verification_failure`には、次のいずれかが含まれます:
+  - ``Error during verification: undefined method `underscore' for NilClass:Class``
+  - `The model which owns this project_upload is missing.`のようなメッセージ
+
+この問題は、孤立したアップロードが原因で発生します。アップロードを所有する親レコード（アップロードの「モデル」）が何らかの理由で削除されましたが、アップロードレコードはまだ存在します。これは通常、「モデル」の一括削除を実装する際に、関連付けられたアップロードレコードの一括削除を忘れたことで生じるアプリケーションのバグが原因で発生します。
+
+したがって、これらの検証失敗は、検証自体の失敗ではありません。むしろ、これらのエラーはデータベース内の不正なデータの結果です。
 
 これらのエラーは、プライマリGeoサイトの`geo.log`ファイルで確認できます。
 
@@ -595,8 +315,12 @@ def delete_orphaned_uploads(dry_run: true)
     p "This is NOT A DRY RUN! Upload rows will be deleted from the DB!"
   end
 
-  subquery = Geo::UploadState.where("(verification_failure LIKE 'Error during verification: The model which owns this upload is missing.%' OR verification_failure = 'Error during verification: undefined method `underscore'' for NilClass:Class') AND verification_checksum IS NULL")
-  uploads = Upload.where(upload_state: subquery)
+  failure = "(verification_failure LIKE 'Error during verification: The model which owns this % is missing.%' OR verification_failure = 'Error during verification: undefined method `underscore'' for NilClass:Class') AND verification_checksum IS NULL"
+  upload_models = Gitlab::Geo::REPLICATOR_CLASSES.map(&:model).select { |model| model < ::Upload }
+  ids = upload_models.flat_map do |model|
+    model.verification_state_table_class.where(failure).pluck(model.verification_state_model_key)
+  end
+  uploads = Upload.id_in(ids)
   p "Found #{uploads.count} uploads with a model that does not exist"
 
   uploads_deleted = 0
@@ -698,7 +422,7 @@ delete_orphaned_uploads(dry_run: false)
 
 まず、システムクロックが同期されていることを確認してください。[ヘルスチェックRakeタスク](common.md#health-check-rake-task)を実行するか、セカンダリサイトのすべてのSidekiqノードと、プライマリサイトのすべてのPumaノードで`date`が同じであることを手動で確認します。
 
-システムクロックが同期されている場合、Gitフェッチが2つの別個のHTTPリクエスト間で計算を実行している間に、JWTトークンが期限切れになる可能性があります。[イシュー464101](https://gitlab.com/gitlab-org/gitlab/-/issues/464101)を参照してください。この問題は、GitLab 17.1.0、17.0.5、および16.11.7で修正されるまで、すべてのGitLabバージョンに存在していました。
+システムクロックが同期されている場合、Gitフェッチが2つの別個のHTTPリクエスト間で計算を実行している間に、JWTトークンが期限切れになる可能性があります。[イシュー464101](https://gitlab.com/gitlab-org/gitlab/-/work_items/464101)を参照してください。この問題は、GitLab 17.1.0、17.0.5、および16.11.7で修正されるまで、すべてのGitLabバージョンに存在していました。
 
 この問題が発生しているかどうかを検証するには、以下を実行します:
 
@@ -727,7 +451,7 @@ delete_orphaned_uploads(dry_run: false)
    Project.find_by_full_path('<mygroup/mysubgroup/myproject>').replicator.registry
    ```
 
-1. `last_sync_failure`にエラー`fatal: could not read Username`がもう含まれていない場合、この問題の影響を受けています。現在の状態は`2`になっているはずで、これは同期が完了していることを意味します。その場合は、修正が含まれているGitLabのバージョンにアップグレードしてください。また、この問題の重大度を軽減する改善が提案されている[イシュー466681](https://gitlab.com/gitlab-org/gitlab/-/issues/466681)に、同意したりコメントを残したりすることもお勧めします。
+1. `last_sync_failure`にエラー`fatal: could not read Username`がもう含まれていない場合、この問題の影響を受けています。現在の状態は`2`になっているはずで、これは同期が完了していることを意味します。その場合は、修正が含まれているGitLabのバージョンにアップグレードしてください。また、この問題の重大度を軽減する改善が提案されている[イシュー466681](https://gitlab.com/gitlab-org/gitlab/-/work_items/466681)に、同意したりコメントを残したりすることもお勧めします。
 
 この問題を回避するには、JWTの有効期限を延長するために、セカンダリサイトのすべてのSidekiqノードにホットパッチを適用する必要があります:
 
@@ -766,7 +490,7 @@ fatal: expected 'packfile'
 
 このエラーは、ロードバランサーまたはプライマリサイトの手前にあるプロキシが、Gitクローンパックファイル転送中に接続を終了するときに発生します。これは、AWS Application Load Balancer（ALB）でよく発生します。デフォルトのアイドルタイムアウトは60秒です。Gitalyがデータ転送を開始する前にパックファイルを準備するのに時間がかかる大規模なリポジトリの場合、ALBはデータが送信される前に接続を切断し、エラーをトリガーする可能性があります。
 
-この問題を解決するには、次の手順に従います:
+この問題を解決するには:
 
 1. 大規模なリポジトリクローンに対応するために、プライマリサイトの手前にあるロードバランサーのアイドルタイムアウトを増やします。AWS ALBの場合は、AWS Management Consoleのロードバランサー属性でアイドルタイムアウト設定を更新します。
 1. 失敗したレジストリをリセットします:
@@ -791,35 +515,35 @@ fatal: expected 'packfile'
       puts "Reset #{project_ids.count} registries to pending"
       ```
 
-1. Geoが自動的に同期を再試行するのを待つか、[manually retry replication](#manually-retry-replication-or-verification)を実行します。
+1. Geoが自動的に同期を再試行するのを待つか、[レプリケーションを手動で再試行](../resync_reverify.md)してください。
 
 ### エラー: `gitmodulesUrl: disallowed submodule url` {#error-gitmodulesurl-disallowed-submodule-url}
 
 一部のプロジェクトリポジトリは、エラー`Error syncing repository: 13:creating repository: cloning repository: exit status 128`で一貫して同期に失敗します。ただし、一部のリポジトリでは、Gitalyログの特定のエラーメッセージが異なり、`gitmodulesUrl: disallowed submodule url`と表示されます。このエラーは、リポジトリに`.gitmodules`ファイル内の無効なサブモジュールURLが含まれている場合に発生します。
 
-**根本原因:** この問題は、Gitリポジトリ内の**過去のコミット**に含まれる、不正な形式のURLを持つ`.gitmodules`ファイルが原因で発生します。この問題は、Geoがプライマリからセカンダリにリポジトリをクローンしようとしたときに実行されるGitの整合性チェック（`git fsck`）中に発生します。
+**根本原因:** この問題は、不正な形式のURLを含む`.gitmodules`ファイルを含むGitリポジトリ内の過去のコミットが原因で発生します。この問題は、Geoがプライマリからセカンダリにリポジトリをクローンしようとしたときに実行されるGitの整合性チェック（`git fsck`）中に発生します。
 
-問題はリポジトリのコミット履歴にあります。`.gitmodules`ファイル内のサブモジュールURLには無効な形式が含まれており、パス内で`:`の代わりに`/`を使用しています:
+問題はリポジトリのコミット履歴にあります。`.gitmodules`ファイル内のサブモジュールURLには無効な形式が含まれており、パス内で`/`の代わりに`:`を使用しています:
 
-- 無効: `https://example.gitlab.com:group/project.git`
-- 有効: `https://example.gitlab.com/group/project.git`
+- 無効: `https://gitlab.example.com:group/project.git`
+- 有効: `https://gitlab.example.com/group/project.git`
 
 **Geoの同期が失敗する理由:**
 
 1. **Gitの厳格な検証**: GitLab 17.0以降および新しいGitバージョンでは、クローン処理中に、より厳格な`fsck`チェックが行われます。
 1. **履歴データの保持**: 現在の`.gitmodules`ファイルが正しい場合でも、Gitはすべての過去のバージョンをリポジトリ内の 「blob」 として保持します。
-1. **クローン時の失敗**: Geoがリポジトリをクローンしようとすると、Gitの`fsck`は**すべてのオブジェクト**（履歴を含む）を検証し、不正な形式のURLを検出した時点で失敗します。
+1. **クローン時の失敗**: Geoがリポジトリをクローンしようとすると、Gitの`fsck`がすべてのオブジェクト（過去のオブジェクトを含む）を調べ、不正な形式のURLが見つかると失敗します
 1. **完全な同期失敗**: クローン全体の処理が失敗し、リポジトリがセカンダリサイトに複製されなくなります。
 
-**重要**: 現在の`.gitmodules`ファイルを編集しても、問題のあるデータはリポジトリのGit履歴に存在し、ファイルの現在のバージョンのみに存在するわけではないため、この問題は解決することはできません。
+**重要:** 現在の`.gitmodules`ファイルを編集しても、問題のあるデータはリポジトリのGit履歴に存在し、ファイルの現在のバージョンのみに存在するわけではないため、この問題は解決することはできません。
 
-この問題はGitLab 17.0以降で確認されている既知の問題で、より厳格なリポジトリ整合性チェックの導入によって発生します。この新しい動作はGit自体の変更によるもので、このチェック機能が追加されたことが原因です。したがって、これはGitLab GeoやGitalyに特有の問題ではありません。詳細については、[イシュー468560](https://gitlab.com/gitlab-org/gitlab/-/issues/468560)を参照してください。
+この問題はGitLab 17.0以降で確認されている既知の問題で、より厳格なリポジトリ整合性チェックの導入によって発生します。この新しい動作はGit自体の変更によるもので、このチェック機能が追加されたことが原因です。したがって、これはGitLab GeoやGitalyに特有の問題ではありません。詳細については、[イシュー468560](https://gitlab.com/gitlab-org/gitlab/-/work_items/468560)を参照してください。
 
 #### 回避策 {#workaround}
 
 1. **プロジェクトをバックアップする**
 
-   作業を進める前に、[プロジェクトのエクスポート機能](../../../../user/project/settings/import_export.md)を使用して、事前にプロジェクトをバックアップしておくようにしてください。
+   作業を進める前に、[プロジェクトのエクスポートオプション](../../../../user/project/settings/import_export.md)を使用して、事前にプロジェクトをバックアップしてください。
 
 1. **問題のあるBlob IDを特定する**
 
@@ -828,7 +552,7 @@ fatal: expected 'packfile'
    - `git fsck`を使用します: リポジトリをクローンし、`git fsck`を実行して問題を確認します:
 
      ```shell
-     git clone https://example.gitlab.com/group/project.git
+     git clone https://gitlab.example.com/group/project.git
      cd project
      git fsck
      ```
@@ -837,7 +561,7 @@ fatal: expected 'packfile'
 
      ```plaintext
      Checking object directories: 100% (256/256), done.
-     error in blob <SHA>: gitmodulesUrl: disallowed submodule url: https://example.gitlab.com:group/project.git
+     error in blob <SHA>: gitmodulesUrl: disallowed submodule url: https://gitlab.example.com:group/project.git
      Checking objects: 100% (12/12), done.
      ```
 
@@ -847,13 +571,13 @@ fatal: expected 'packfile'
 
    影響を受ける各プロジェクトについて、前の手順で識別された[問題のあるblob IDを削除します](../../../../user/project/repository/repository_size.md#remove-blobs)。
 
-   **重要な制限事項**: これらのリポジトリのいずれかがフォークネットワークの一部である場合、Blobの削除方法は機能しない可能性があります（オブジェクトプール内に含まれるBlobは、この方法では削除できません）。
+   **重要な制限事項:** これらのリポジトリのいずれかがフォークネットワークの一部である場合、Blobの削除方法は機能しない可能性があります（オブジェクトプール内に含まれるBlobは、この方法では削除できません）。
 
 1. **必要に応じて.gitmodulesの不正なURLを修正する**
 
    影響を受ける各リポジトリで`.gitmodules`ファイルの状態を確認します。
 
-   `.gitmodules`に`https://example.gitlab.com:foo/bar.git`の代わりに`https://example.gitlab.com/foo/bar.git`のような無効なURLがまだ含まれている場合、顧客は次のことを行う必要があります:
+   `.gitmodules`に`https://gitlab.example.com/foo/bar.git`ではなく`https://gitlab.example.com:foo/bar.git`のような無効なURLがまだ含まれている場合、顧客は次のことを行う必要があります:
 
    - `.gitmodules`ファイル内のURLを修正する
    - 有効なURLでコミットをプッシュする
@@ -890,7 +614,7 @@ Failed to open TCP connection to localhost:5000 (Connection refused - connect(2)
 
 ### エラー: `Verification timed out after 28800` {#error-verification-timed-out-after-28800}
 
-**ありうる根本原因**: レジストリレコードの重複が、さまざまなレジストリタイプ間で検証の競合を引き起こしている。
+**ありうる根本原因:** レジストリレコードの重複が、さまざまなレジストリタイプ間で検証の競合を引き起こしている。
 
 **診断:**
 
@@ -1000,7 +724,7 @@ Failed to open TCP connection to localhost:5000 (Connection refused - connect(2)
 
 ### エラー: `Checksum does not match the primary checksum` {#error-checksum-does-not-match-the-primary-checksum}
 
-**ありうる根本原因**: チェックサムの不整合を引き起こすリポジトリまたはコンテナレジストリの検証間隔の変更。
+**ありうる根本原因:** チェックサムの不整合を引き起こすリポジトリまたはコンテナレジストリの検証間隔の変更。
 
 **診断:**
 
@@ -1066,32 +790,40 @@ Failed to open TCP connection to localhost:5000 (Connection refused - connect(2)
 
 Geoデータタイプが異なると、固有の特性と一般的な失敗パターンがあります。このセクションでは、特定のオブジェクトタイプを対象としたトラブルシューティングについて説明します。
 
+> [!warning]
+> 以下の`destroy`スクリプトを実行する前に、ファイルが実際に存在しないことを確認してください。[検証から除外されている](#message-error-during-verificationerrorfile-is-not-checksummable)レコードは、ファイルが存在していても同じエラーで失敗するため、以下のスクリプトはそれらのレコードも削除してしまいます。影響を受けるレコードのサンプルを抽出して確認してください。たとえば`record.file.exists?`（アップロードの場合は`record.retrieve_uploader.exists?`）を使用します。
+
 #### アップロード {#uploads}
 
 **診断:**
 
 1. プライマリサイトで[Railsコンソールセッションを開始](../../../operations/rails_console.md#starting-a-rails-console-session)します。
-1. ファイルが失敗しているアップロードを特定します。`limit(5)`を必要に応じて更新し、さらに多くの結果を表示します:
+1. アップロードデータ型ごとに、ファイルが欠落しているアップロードを特定します。`limit(5)`を必要に応じて更新し、さらに多くの結果を表示します:
 
    ```ruby
-   checksummable_failures = Upload.verification_failed
+   upload_models = Gitlab::Geo::REPLICATOR_CLASSES.map(&:model).select { |model| model < ::Upload }
+
+   upload_models.each do |model|
+     checksummable_failures = model.verification_failed
                                    .where("verification_failure LIKE '%File is not checksummable%'")
+     next if checksummable_failures.none?
 
-   puts "Found #{checksummable_failures.count} uploads with missing files"
+     puts "#{model.name}: found #{checksummable_failures.count} uploads with missing files"
 
-   checksummable_failures.limit(5).each_with_index do |record, index|
-     puts "Record #{index + 1}:"
-     puts "  ID: #{record.id}"
-     puts "  Path: #{record.path}"
-     puts "  Model: #{record.model_type} (ID: #{record.model_id})"
-     puts "  Created: #{record.created_at}"
-     puts "---"
+     checksummable_failures.limit(5).each_with_index do |record, index|
+       puts "Record #{index + 1}:"
+       puts "  ID: #{record.id}"
+       puts "  Path: #{record.path}"
+       puts "  Model: #{record.model_type} (ID: #{record.model_id})"
+       puts "  Created: #{record.created_at}"
+       puts "---"
+     end
    end
    ```
 
 **解決策:**
 
-これらの失敗を解決するには、[failed verification of uploads on the primary Geo site](#failed-verification-of-uploads-on-the-primary-geo-site)の手順に従ってください。
+これらの失敗を解決するには、[プライマリGeoサイトでのアップロードの検証の失敗](#failed-verification-of-uploads-on-the-primary-geo-site)の手順に従ってください。
 
 #### ページデプロイ {#pages-deployments}
 
@@ -1412,11 +1144,11 @@ curl --header "PRIVATE-TOKEN: <token>" \
   "https://gitlab.example.com/api/v4/geo_nodes/<secondary_id>"
 ```
 
-タイムアウトを増やした後、Geoが自動的に再試行するのを待つか、[manually retry replication](#manually-retry-replication-or-verification)を実行します。
+タイムアウトを増やした後、Geoが自動的に再試行するのを待つか、[レプリケーションを手動で再試行](../resync_reverify.md)してください。
 
 #### タイムアウトしたblobを特定して検証する {#identify-and-validate-timed-out-blobs}
 
-Blobがタイムアウトを延長した後も引き続き失敗する場合は、影響を受けるオブジェクトを特定し、プライマリサイトにファイルが存在することを確認します。次の例ではLFSオブジェクトを使用しています。他のblobタイプの場合は、一致する[Geo](#geo-registry-classes)レジストリクラスとモデルを使用してください。
+Blobがタイムアウトを延長した後も引き続き失敗する場合は、影響を受けるオブジェクトを特定し、プライマリサイトにファイルが存在することを確認します。以下の例ではLFSオブジェクトを使用していますが、他のblobタイプの場合は、対応する[Geoレジストリクラス](../resync_reverify.md#geo-registry-classes)とモデルを使用してください。
 
 1. セカンダリサイトで影響を受けるオブジェクトを特定します:
 
@@ -1455,7 +1187,7 @@ Blobがタイムアウトを延長した後も引き続き失敗する場合は�
 
 #### Blobを同期済みとしてマークする {#mark-blobs-as-synced}
 
-ファイルがセカンダリサイトに存在する場合、それらを同期済みとしてマークし、検証をトリガーする。次の例ではLFSオブジェクトを使用しています。他のblobタイプの場合は、一致する[Geo](#geo-registry-classes)レジストリクラスを使用してください:
+ファイルがセカンダリサイトに存在する場合、それらを同期済みとしてマークし、検証をトリガーします。以下の例ではLFSオブジェクトを使用していますが、他のblobタイプの場合は、対応する[Geoレジストリクラス](../resync_reverify.md#geo-registry-classes)を使用してください:
 
 ```ruby
 [lfs_object_id1, lfs_object_id2, lfs_object_id3].each do |lfs_object_id|
@@ -1486,9 +1218,9 @@ end
 
 #### Railsコンソールからタイムアウトしたblobを自動的に再同期する {#resync-timed-out-blobs-automatically-from-the-rails-console}
 
-この手順は、サポートされているオプション（[blob](#increase-the-blob-download-timeout)ダウンロードタイムアウトの増加、[API](../../../../api/geo_nodes.md)、および[Geo](#from-the-ui)レプリケーションの詳細が管理者エリアにない）で解決することができなかった場合の最後の手段としてのみ使用してください。これはGeoフレームワークの外部で同期を実行するため、可能な場合は常にサポートされているオプションを優先してください。
+このプロシージャは、サポートされているオプション（[blobダウンロードタイムアウトの増加](#increase-the-blob-download-timeout)、[API](../../../../api/geo_nodes.md)、および[管理エリアのGeoレプリケーション詳細](../resync_reverify.md#from-the-ui)）で失敗を解決できなかった場合にのみ、最後の手段として使用してください。これはGeoフレームワークの外部で同期を実行するため、可能な場合は常にサポートされているオプションを優先してください。
 
-次のヘルパーは、プライマリサイトからblobを長い読み取りタイムアウトで直接ストリームし（これにより同期ジョブの固定タイムアウトを回避します）、そのサイズとコンテンツのチェックサムをプライマリと照合して検証し、フレームワークのアップローダーを通じて保存し、レジストリを同期済みとしてマークし、検証を再トリガーする。
+次のヘルパーは、プライマリサイトからblobを長い読み取りタイムアウトで直接ストリームし（これにより同期ジョブの固定タイムアウトを回避します）、そのサイズとコンテンツのチェックサムをプライマリと照合して検証し、フレームワークのアップローダーを通じて保存し、レジストリを同期済みとしてマークし、検証を再トリガーします。
 
 このアプローチは、あらゆるblobタイプのレプリカブルに機能します: `Ci::JobArtifact`、`Ci::PipelineArtifact`、`Ci::SecureFile`、`LfsObject`、`Packages::PackageFile`、`PagesDeployment`、`Terraform::StateVersion`、および`Upload`。Gitリポジトリとコンテナリポジトリは異なる同期パスを使用しており、これには含まれません。
 
@@ -1597,7 +1329,7 @@ end
    end
    ```
 
-1. 影響を受けるレジストリレコードに対してヘルパーを実行します。レジストリクラスを、いずれかの[Geo](#geo-registry-classes)レジストリクラスに、`123`を実際のレジストリIDに置き換えます:
+1. 影響を受けるレジストリレコードに対してヘルパーを実行します。レジストリクラスを[Geoレジストリクラス](../resync_reverify.md#geo-registry-classes)のいずれかに置き換え、`123`を実際のレジストリIDに置き換えます:
 
    ```ruby
    manual_geo_blob_sync(Geo::LfsObjectRegistry, 123)
@@ -1612,7 +1344,7 @@ end
      .each { |id| puts manual_geo_blob_sync(Geo::LfsObjectRegistry, id) }; nil
    ```
 
-ヘルパーが引き続きタイムアウトするか失敗する場合、オブジェクトがプライマリサイトで欠落しているか、読み取り不能である可能性があります。詳細については、[Geo](#message-the-file-is-missing-on-the-geo-primary-site)プライマリサイトでファイルが見つからない場合を参照してください。
+ヘルパーが引き続きタイムアウトするか失敗する場合、オブジェクトがプライマリサイトで欠落しているか、読み取り不能である可能性があります。詳細については、[Geoプライマリサイトでファイルが見つからない場合](#message-the-file-is-missing-on-the-geo-primary-site)を参照してください。
 
 ### エラー: `Projects - Error during verification: Repository does not exist` {#error-projects---error-during-verification-repository-does-not-exist}
 
@@ -1644,7 +1376,7 @@ end
 
 - S3エンドポイントを使用したログの403エラー
 - S3バケットへのHEADリクエストの失敗
-- オブジェクトストレージをバックアップしたデータタイプの同期の失敗
+- オブジェクトストレージを使用するデータタイプの同期の失敗
 
 **解決策:**
 
@@ -1677,11 +1409,11 @@ Error syncing repository: 13:fetch remote: "error: object <SHA>: badEmail: inval
 Error syncing repository: 13:Received RST_STREAM with error code 2.
 ```
 
-これらのエラーは、[失敗したすべてのリポジトリをすぐに同期する](#sync-all-resources-of-one-component-that-failed-to-sync)ことで確認できます。
+これらのエラーは、[失敗したすべてのリポジトリをすぐに同期する](../resync_reverify.md#sync-all-resources-of-one-component-that-failed-to-sync)ことで確認できます。
 
 整合性エラーの原因となっている不正な形式のオブジェクトを削除するには、リポジトリの履歴を書き換える必要があります。ただし、この方法は通常推奨されません。
 
-これらの整合性チェックを無視するには、**セカンダリGeoサイト上**のGitalyを再設定し、`git fsck`に関する問題を無視するように構成してください。次の設定例では、以下のとおりとなっています:
+これらの一貫性チェックを無視するには、セカンダリGeoサイトでGitalyを再設定し、これらの`git fsck`の問題を無視するようにします。次の設定例では、以下のとおりとなっています:
 
 - [更新された設定構造を使用](../../../../update/versions/gitlab_16_changes.md#gitaly-configuration-structure-change)します。
 - 5つの一般的なチェックエラーを無視します。
@@ -1716,11 +1448,11 @@ gitaly['configuration'] = {
 
 GitLabには、これらの問題の一部を解決する可能性のある[機能強化](https://gitlab.com/gitlab-org/gitaly/-/merge_requests/5879)が含まれています。
 
-[Gitalyイシュー5625](https://gitlab.com/gitlab-org/gitaly/-/issues/5625)では、Geoが、ソースリポジトリに問題のあるコミットが含まれている場合でも、リポジトリをレプリケートすることを保証することを提案しています。
+[Gitalyイシュー5625](https://gitlab.com/gitlab-org/gitaly/-/work_items/5625)では、Geoが、ソースリポジトリに問題のあるコミットが含まれている場合でも、リポジトリをレプリケートすることを保証することを提案しています。
 
 ### 関連エラー`does not appear to be a git repository` {#related-error-does-not-appear-to-be-a-git-repository}
 
-次のログメッセージとともに、エラーメッセージ`Synchronization failed - Error syncing repository`が表示されることもあります。このエラーは、期待されるGeoリモートが`.git/config`ファイルシステム上のセカンダリGeoサイトのリポジトリのファイルに存在しないことを示しています:
+次のログメッセージとともに、エラーメッセージ`Synchronization failed - Error syncing repository`が表示されることもあります。このエラーは、セカンダリGeoサイトのファイルシステム上にあるリポジトリの`.git/config`ファイルに、期待されるGeoリモートが存在しないことを示しています:
 
 ```json
 {
@@ -1792,12 +1524,12 @@ unexpected disconnect while reading sideband packet
 
 GitLab Geoは複数回再試行を行いますが、通信がネットワークの一時的な障害によって継続的に中断される場合、`rsync`のような代替手段を使用して`git`を回避し、Geoによるレプリケーションに失敗したリポジトリの初期コピーを作成することができます。
 
-各失敗リポジトリを個別に転送し、各転送後に整合性をチェックすることをお勧めします。プライマリサイトから[影響を受ける各リポジトリを`rsync`を別のサーバーにプルする手順に従って、セカンダリサイトに転送します](../../../operations/moving_repositories.md#use-rsync-to-another-server)。
+各失敗リポジトリを個別に転送し、各転送後に整合性をチェックすることをお勧めします。[`rsync`を使用して別のサーバーに移動する](../../../operations/moving_repositories.md#use-rsync-to-another-server)手順に従って、影響を受ける各リポジトリをプライマリサイトからセカンダリサイトに転送します。
 
 ## Geoセカンダリサイトでリポジトリチェックの失敗を見つける {#find-repository-check-failures-in-a-geo-secondary-site}
 
 > [!note]
-> すべてのリポジトリデータタイプは、GitLab 16.3でGeoセルフサービスフレームワークに移行されました。[この機能をGitLab Geo Self-Service Frameworkに再実装するためのイシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/426659)が作成されています。
+> すべてのリポジトリデータタイプは、GitLab 16.3でGeoセルフサービスフレームワークに移行されました。[この機能をGitLab Geo Self-Service Frameworkに再実装するためのイシュー](https://gitlab.com/gitlab-org/gitlab/-/work_items/426659)が作成されています。
 
 GitLab 16.2以前の場合は次のとおりです:
 
@@ -1810,7 +1542,7 @@ Geoセカンダリサイトでのリポジトリチェックの失敗は、必�
 1. 影響を受けるリポジトリの一般的な機能をテストします。セカンダリからプルし、ファイルを表示します。
 1. プライマリサイト側のリポジトリコピーに、同じ`git fsck`エラーが発生していないか確認してください。フェイルオーバーを計画している場合は、セカンダリサイトがプライマリサイトと同じ情報を保持していることを優先して検討してください。また、プライマリのバックアップを取得したうえで、[計画的フェイルオーバーガイドライン](../../disaster_recovery/planned_failover.md)に従って作業を進めてください。
 1. プライマリにプッシュし、変更がセカンダリサイトにレプリケートされるかどうかを確認します。
-1. レプリケーションが自動的に機能しない場合は、リポジトリを同期を手動で試してください。
+1. レプリケーションが自動的に機能しない場合は、リポジトリの同期を手動で試してください。
 
 [Railsコンソールセッションを開始](../../../operations/rails_console.md#starting-a-rails-console-session)して、次の基本的なトラブルシューティングの手順を実行します。
 
@@ -1943,7 +1675,7 @@ Geoの検証処理の並行処理数が過剰になると、データベース�
 ```ruby
 def mark_upload_synced(upload_id)
   upload = Upload.find(upload_id)
-  registry = upload.replicator.registry
+  registry = upload.partition_record.replicator.registry
   registry.start
   registry.synced!
   puts "Marked upload #{upload_id} as synced"
@@ -1954,7 +1686,9 @@ upload_ids = [107221, 107320] # Replace with actual IDs
 upload_ids.each { |id| mark_upload_synced(id) }
 ```
 
-## GeoセカンダリGeoサイトのレプリケーションをリセットする {#resetting-geo-secondary-site-replication}
+GitLab 19.5以前では、`upload.partition_record.replicator.registry`の代わりに`upload.replicator.registry`を使用します。
+
+## Geoセカンダリサイトのレプリケーションをリセットする {#resetting-geo-secondary-site-replication}
 
 セカンダリGeoサイトが破損した状態になり、レプリケーションステータスをリセットして最初からやり直したい場合は、役立ついくつかの手順があります:
 
@@ -1962,7 +1696,7 @@ upload_ids.each { |id| mark_upload_synced(id) }
 
    Sidekiqを安全に停止させることが可能です。新しいジョブの受け付けを停止し、現在実行中のジョブが処理を完了するまで待機させることができます。
 
-   最初の段階では**SIGTSTP**シグナルを送信し、すべてのジョブが完了した後に**SIGTERM**シグナルを送信する必要があります。それ以外の場合は、`gitlab-ctl stop`コマンドを使用します。
+   最初のフェーズでは**SIGTSTP**キルシグナルを送信し、すべてのジョブが完了したら**SIGTERM**を送信する必要があります。それ以外の場合は、`gitlab-ctl stop`コマンドを使用します。
 
    ```shell
    gitlab-ctl status sidekiq

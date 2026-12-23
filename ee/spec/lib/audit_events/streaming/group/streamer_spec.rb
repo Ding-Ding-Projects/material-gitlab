@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe AuditEvents::Streaming::Group::Streamer, feature_category: :audit_events do
   context 'when group is not present' do
-    let_it_be(:audit_event) { create(:audit_event) }
+    let_it_be(:audit_event) { create(:audit_events_user_audit_event) }
     let(:event_type) { 'event_type' }
     let(:streamer) { described_class.new(event_type, audit_event) }
 

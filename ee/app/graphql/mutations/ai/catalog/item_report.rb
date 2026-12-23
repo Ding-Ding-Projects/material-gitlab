@@ -20,11 +20,13 @@ module Mutations
           validates: { length: { maximum: 1000 } }
 
         authorize :report_ai_catalog_item
+        authorize_granular_token permissions: :report_ai_catalog_item,
+          boundary_argument: :id, boundary: :project, boundary_type: :project
 
         def resolve(id:, reason:, body: nil)
           item = authorized_find!(id: id)
 
-          if Gitlab::ApplicationRateLimiter.throttled?(:ai_catalog_item_report, scope: current_user)
+          if Gitlab::ApplicationRateLimiter.throttled?(:ai_catalog_item_report, scope: { user: current_user })
             return {
               errors: ['You have reported this item too many times. Please try again later.']
             }

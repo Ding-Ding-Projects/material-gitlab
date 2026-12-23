@@ -41,6 +41,8 @@
 %pre
   - if hook_log.oversize?
     = _('Request data is too large')
+  - elsif hook_log.non_object_placeholder?
+    = _('Request data is not a JSON object, so it was not logged')
   - else
     :escaped
       #{Gitlab::Json.pretty_generate(hook_log.request_data)}

@@ -150,19 +150,19 @@ module Geo
           let_it_be(:group_1) { create(:group, organization: organization_1) }
           let_it_be(:group_2) { create(:group, organization: organization_2) }
 
-          let!(:first_replicable_and_in_selective_sync) do
+          let_it_be(:first_replicable_and_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, organization: organization_1))
           end
 
-          let!(:second_replicable_and_in_selective_sync) do
+          let_it_be(:second_replicable_and_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, organization: organization_1))
           end
 
-          let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+          let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
             create(:geo_#{@file_name}, :remote_store, parent_model: create(:#{@parent_model_factory_name}, organization: organization_1))
           end
 
-          let!(:last_replicable_and_not_in_selective_sync) do
+          let_it_be(:last_replicable_and_not_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, organization: organization_2))
           end
         RUBY
@@ -174,19 +174,19 @@ module Geo
           let_it_be(:group_2) { create(:group, organization: create(:organization)) }
           let_it_be(:nested_group_1) { create(:group, parent: group_1) }
 
-          let!(:first_replicable_and_in_selective_sync) do
+          let_it_be(:first_replicable_and_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, group: group_1))
           end
 
-          let!(:second_replicable_and_in_selective_sync) do
+          let_it_be(:second_replicable_and_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, group: nested_group_1))
           end
 
-          let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+          let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
             create(:geo_#{@file_name}, :remote_store, parent_model: create(:#{@parent_model_factory_name}, group: group_1))
           end
 
-          let!(:last_replicable_and_not_in_selective_sync) do
+          let_it_be(:last_replicable_and_not_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, group: group_2))
           end
         RUBY
@@ -201,19 +201,19 @@ module Geo
           let_it_be(:project_2) { create(:project, group: nested_group_1) }
           let_it_be(:project_3) { create(:project, group: group_2) }
 
-          let!(:first_replicable_and_in_selective_sync) do
+          let_it_be(:first_replicable_and_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, project: project_1))
           end
 
-          let!(:second_replicable_and_in_selective_sync) do
+          let_it_be(:second_replicable_and_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, project: project_2))
           end
 
-          let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+          let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
             create(:geo_#{@file_name}, :remote_store, parent_model: create(:#{@parent_model_factory_name}, project: project_1))
           end
 
-          let!(:last_replicable_and_not_in_selective_sync) do
+          let_it_be(:last_replicable_and_not_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, project: project_3))
           end
         RUBY
@@ -228,24 +228,24 @@ module Geo
           let_it_be(:user_1) { create(:user, organizations: [organization_1]) }
           let_it_be(:user_2) { create(:user, organizations: [organization_2]) }
 
-          before do
+          before_all do
             group_1.add_developer(user_1)
             group_2.add_developer(user_2)
           end
 
-          let!(:first_replicable_and_in_selective_sync) do
+          let_it_be(:first_replicable_and_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, user: user_1))
           end
 
-          let!(:second_replicable_and_in_selective_sync) do
+          let_it_be(:second_replicable_and_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, user: user_1))
           end
 
-          let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+          let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
             create(:geo_#{@file_name}, :remote_store, parent_model: create(:#{@parent_model_factory_name}, user: user_1))
           end
 
-          let!(:last_replicable_and_not_in_selective_sync) do
+          let_it_be(:last_replicable_and_not_in_selective_sync) do
             create(:geo_#{@file_name}, parent_model: create(:#{@parent_model_factory_name}, user: user_2))
           end
         RUBY

@@ -1,4 +1,5 @@
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import CommitListApp from './components/commit_list_app.vue';
 import apolloProvider from './graphql';
 import { createRouter } from './router';
@@ -19,6 +20,7 @@ export default function initCommitListApp() {
     browseFilesPath,
     commitsFeedPath,
     basePath,
+    pullMirror,
   } = commitListEl.dataset;
 
   initVueApp({
@@ -35,6 +37,8 @@ export default function initCommitListApp() {
       rootRef,
       browseFilesPath,
       commitsFeedPath,
+      pullMirror: pullMirror ? convertObjectPropsToCamelCase(JSON.parse(pullMirror)) : null,
+      includeAgentSessions: Boolean(gon.features?.commitAgentSessions),
     },
     apolloProvider,
     component: CommitListApp,

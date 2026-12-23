@@ -1,9 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlToast } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import CiAdminVariables from './components/ci_admin_variables.vue';
 import CiGroupVariables from './components/ci_group_variables.vue';
 import CiProjectVariables from './components/ci_project_variables.vue';
@@ -21,6 +21,7 @@ const mountCiVariableListApp = (containerEl) => {
     projectFullPath,
     projectId,
     protectedByDefault,
+    secretsManagerCtaInVariables,
   } = containerEl.dataset;
 
   const parsedIsProject = parseBoolean(isProject);
@@ -35,7 +36,10 @@ const mountCiVariableListApp = (containerEl) => {
     component = CiProjectVariables;
   }
 
-  Vue.use(GlToast);
+  const parsedSecretsManagerCtaInVariables = secretsManagerCtaInVariables
+    ? convertObjectPropsToCamelCase(JSON.parse(secretsManagerCtaInVariables))
+    : null;
+
   Vue.use(VueApollo);
 
   // If the feature flag `ci_variables_pages` is enabled,
@@ -60,6 +64,7 @@ const mountCiVariableListApp = (containerEl) => {
       maskableRegex,
       projectFullPath,
       projectId,
+      secretsManagerCtaInVariables: parsedSecretsManagerCtaInVariables,
     },
     component,
   });

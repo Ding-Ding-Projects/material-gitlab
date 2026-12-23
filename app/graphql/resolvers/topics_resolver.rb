@@ -17,6 +17,8 @@ module Resolvers
       description: 'Global ID of the organization.'
 
     def resolve(**args)
+      return ::Projects::Topic.none unless Ability.allowed?(current_user, :read_topic)
+
       organization = authorized_find!(id: args[:organization_id] || ::Current.organization.id)
 
       return organization_topics(organization.id) unless args[:search].present?

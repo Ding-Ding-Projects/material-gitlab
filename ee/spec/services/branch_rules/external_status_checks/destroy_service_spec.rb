@@ -43,8 +43,8 @@ RSpec.describe BranchRules::ExternalStatusChecks::DestroyService, feature_catego
 
   shared_examples 'with invalid branch rules' do |message|
     it 'responds with the expected errors' do
-      expect(execute.error?).to be true
       expect { execute }.not_to change { external_status_check }
+      expect(execute.error?).to be true
       expect(execute.message).to eq(message)
     end
   end
@@ -55,6 +55,21 @@ RSpec.describe BranchRules::ExternalStatusChecks::DestroyService, feature_catego
     let(:branch_rule) { ::Projects::AllBranchesRule.new(project) }
 
     it_behaves_like 'the service execution succeeds'
+  end
+
+  context 'when the external status check service raises an access denied error' do
+    before do
+      allow_next_instance_of(::ExternalStatusChecks::DestroyService) do |service|
+        allow(service).to receive(:execute).and_raise(Gitlab::Access::AccessDeniedError)
+      end
+    end
+
+    it 'returns an access denied error response', :aggregate_failures do
+      expect(execute).to be_error
+      expect(execute.reason).to eq(:access_denied)
+      expect(execute.message).to eq(s_('BranchRules|Failed to delete external status check.'))
+      expect(execute.payload[:errors]).to contain_exactly('Not allowed')
+    end
   end
 
   context 'when the service execution fails' do
@@ -103,7 +118,7 @@ RSpec.describe BranchRules::ExternalStatusChecks::DestroyService, feature_catego
     context 'with ::Projects::AllProtectedBranchesRule' do
       let(:branch_rule) { ::Projects::AllProtectedBranchesRule.new(project) }
 
-      it_behaves_like 'with invalid branch rules', 'All protected branch rules cannot configure external status checks'
+      it_behaves_like 'with invalid branch rules', "Cannot configure external status checks with this rule type."
     end
   end
 end

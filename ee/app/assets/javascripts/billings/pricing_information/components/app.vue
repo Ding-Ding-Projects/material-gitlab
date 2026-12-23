@@ -1,6 +1,5 @@
 <script>
 import { GlButton, GlEmptyState, GlLink, GlFormSelect, GlSprintf } from '@gitlab/ui';
-import { InternalEvents } from '~/tracking';
 import { s__ } from '~/locale';
 import { mergeUrlParams } from '~/lib/utils/url_utility';
 import FreePlanSection from './free_plan_section.vue';
@@ -22,7 +21,6 @@ export default {
     TrialUpgradeSection,
     GlSprintf,
   },
-  mixins: [InternalEvents.mixin()],
   props: {
     groups: {
       type: Array,
@@ -108,7 +106,7 @@ export default {
     </div>
 
     <div class="gl-mb-6">
-      <label for="group-select" class="gl-mb-2 gl-font-[700] gl-text-strong">
+      <label for="group-select" class="gl-mb-2 gl-font-bold gl-text-strong">
         {{ s__('Billings|Group') }}
       </label>
       <gl-form-select

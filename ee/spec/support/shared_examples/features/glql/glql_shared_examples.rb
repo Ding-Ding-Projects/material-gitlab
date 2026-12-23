@@ -22,7 +22,7 @@ RSpec.shared_examples 'embedded views (GLQL) EE' do
     expect(page).to have_css("[data-testid='glql-facade']")
   end
 
-  context 'with a CodeSuggestions analytics query', :click_house do
+  context 'with a CodeSuggestions analytics query', :click_house, feature_category: :glql do
     include ClickHouseHelpers
 
     let(:shown_event) { Ai::UsageEvent.events[:code_suggestion_shown_in_ide] }
@@ -32,28 +32,28 @@ RSpec.shared_examples 'embedded views (GLQL) EE' do
       stub_licensed_features(ai_analytics: true)
       allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
 
-      namespace_path = project.project_namespace.traversal_path(with_organization: false)
+      traversal_path = project.project_namespace.traversal_path(with_organization: true)
 
       events_data = [
         {
           user_id: user.id,
           event: shown_event,
           timestamp: 5.days.ago,
-          namespace_path: namespace_path,
+          traversal_path: traversal_path,
           extras: { unique_tracking_id: 'uid-1', language: 'ruby', ide_name: 'VSCode', suggestion_size: 10 }
         },
         {
           user_id: user.id,
           event: accepted_event,
           timestamp: 5.days.ago + 2.seconds,
-          namespace_path: namespace_path,
+          traversal_path: traversal_path,
           extras: { unique_tracking_id: 'uid-1', language: 'ruby', ide_name: 'VSCode', suggestion_size: 10 }
         },
         {
           user_id: user.id,
           event: shown_event,
           timestamp: 3.days.ago,
-          namespace_path: namespace_path,
+          traversal_path: traversal_path,
           extras: { unique_tracking_id: 'uid-2', language: 'python', ide_name: 'JetBrains', suggestion_size: 20 }
         }
       ]
@@ -77,8 +77,8 @@ RSpec.shared_examples 'embedded views (GLQL) EE' do
 
       it 'renders the code suggestions analytics query' do
         expect(page).to have_css("[data-testid='glql-facade'] table")
-        expect(page).to have_content('ruby')
-        expect(page).to have_content('python')
+        expect(page).to have_text('ruby')
+        expect(page).to have_text('python')
       end
     end
 
@@ -99,8 +99,8 @@ RSpec.shared_examples 'embedded views (GLQL) EE' do
       it 'renders a column chart' do
         within "[data-testid='glql-facade']" do
           expect(page).to have_css("svg")
-          expect(page).to have_content('ruby')
-          expect(page).to have_content('python')
+          expect(page).to have_text('ruby')
+          expect(page).to have_text('python')
         end
       end
     end
@@ -122,8 +122,8 @@ RSpec.shared_examples 'embedded views (GLQL) EE' do
       it 'renders a line chart' do
         within "[data-testid='glql-facade']" do
           expect(page).to have_css("svg")
-          expect(page).to have_content('ruby')
-          expect(page).to have_content('python')
+          expect(page).to have_text('ruby')
+          expect(page).to have_text('python')
         end
       end
     end
@@ -145,8 +145,8 @@ RSpec.shared_examples 'embedded views (GLQL) EE' do
       it 'renders a bar chart' do
         within "[data-testid='glql-facade']" do
           expect(page).to have_css("svg")
-          expect(page).to have_content('ruby')
-          expect(page).to have_content('python')
+          expect(page).to have_text('ruby')
+          expect(page).to have_text('python')
         end
       end
     end
@@ -168,8 +168,31 @@ RSpec.shared_examples 'embedded views (GLQL) EE' do
       it 'renders an area chart' do
         within "[data-testid='glql-facade']" do
           expect(page).to have_css("svg")
-          expect(page).to have_content('ruby')
-          expect(page).to have_content('python')
+          expect(page).to have_text('ruby')
+          expect(page).to have_text('python')
+        end
+      end
+    end
+
+    context 'when displayed as a heat map' do
+      before do
+        submit_glql_view(
+          title: 'GLQL code suggestions heat map test',
+          glql_lines: [
+            "mode: analytics",
+            "query: type = CodeSuggestion and timestamp >= -30d",
+            "dimensions: ideName, language",
+            "metrics: totalCount",
+            "display: heatMap"
+          ]
+        )
+      end
+
+      it 'renders a heat map' do
+        within "[data-testid='glql-facade']" do
+          expect(page).to have_css("[data-testid='heat-map-chart'] svg")
+          expect(page).to have_text('ruby')
+          expect(page).to have_text('python')
         end
       end
     end

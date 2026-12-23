@@ -9,7 +9,6 @@ class Event < ApplicationRecord
   include Gitlab::Utils::StrongMemoize
   include UsageStatistics
   include ShaAttribute
-  include EachBatch
   include Import::HasImportSource
 
   ACTIONS = HashWithIndifferentAccess.new(
@@ -60,8 +59,6 @@ class Event < ApplicationRecord
   delegate :name, :email, :public_email, :username, to: :author, prefix: true, allow_nil: true
   delegate :title, to: :issue, prefix: true, allow_nil: true
   delegate :title, to: :merge_request, prefix: true, allow_nil: true
-  delegate :title, to: :note, prefix: true, allow_nil: true
-  delegate :title, to: :design, prefix: true, allow_nil: true
 
   belongs_to :author, class_name: "User"
   belongs_to :project
@@ -83,7 +80,7 @@ class Event < ApplicationRecord
   has_one :push_event_payload
 
   # Callbacks
-  before_save :ensure_sharding_key
+  before_validation :ensure_sharding_key
   after_create :update_project, unless: :imported?
 
   # Scopes
@@ -146,6 +143,11 @@ class Event < ApplicationRecord
   # should ensure the ID points to a valid user.
   validates :author_id, presence: true
 
+  validates_with ExactlyOnePresentValidator,
+    fields: [:group_sharding_key_present?, :project_sharding_key_present?,
+      :personal_namespace_sharding_key_present?],
+    message: ->(_fields) { _('must have exactly one of group_id, project_id, or personal_namespace_id') }
+
   validates :action_enum_value,
     if: :design?,
     inclusion: {
@@ -170,6 +172,12 @@ class Event < ApplicationRecord
 
     def limit_recent(limit = 20, offset = nil)
       recent.limit(limit).offset(offset)
+    end
+
+    # Paginate newest-first with an id tiebreaker so pages stay deterministic
+    # when events share a created_at.
+    def paginate_by_created_at(limit, offset)
+      reorder(created_at: :desc, id: :desc).limit(limit).offset(offset)
     end
 
     def target_types
@@ -397,6 +405,21 @@ class Event < ApplicationRecord
     end
   end
 
+  # True when the key is set, either as an FK or as a record that is assigned but
+  # not saved yet and so has no ID. Reading the FK first keeps a create from
+  # loading the association.
+  def group_sharding_key_present?
+    group_id.present? || association(:group).target.present?
+  end
+
+  def project_sharding_key_present?
+    project_id.present? || association(:project).target.present?
+  end
+
+  def personal_namespace_sharding_key_present?
+    personal_namespace_id.present? || association(:personal_namespace).target.present?
+  end
+
   def body?
     if push_action?
       push_with_commits?
@@ -408,9 +431,10 @@ class Event < ApplicationRecord
   end
 
   def ensure_sharding_key
-    return unless group_id.nil? && project_id.nil? && personal_namespace_id.nil?
+    return if group_sharding_key_present? || project_sharding_key_present? ||
+      personal_namespace_sharding_key_present?
 
-    self.personal_namespace_id = author.namespace_id
+    self.personal_namespace_id = author&.namespace_id
   end
 
   def update_project

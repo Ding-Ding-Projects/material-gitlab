@@ -2,9 +2,9 @@
 
 FactoryBot.define do
   factory :scan_result_policy_violation, class: 'Security::ScanResultPolicyViolation' do
-    project
+    project { merge_request&.project || association(:project) }
     merge_request
-    scan_result_policy_read
+    scan_result_policy_read { association(:scan_result_policy_read, project: project) }
     violation_data { { "violations" => { "any_merge_request" => { "commits" => ["f89a4ed7"] } } } }
 
     trait :any_merge_request

@@ -35,6 +35,9 @@ RSpec.describe QA::Specs::ParallelRunner do
       "--type", "rspec",
       "-n", processes.to_s,
       "--runtime-log", runtime_log,
+      "--group-by", "runtime",
+      "--allowed-missing", "100",
+      "--unknown-runtime", "0.01",
       "--serialize-stdout",
       "--first-is-1",
       "--combine-stderr"

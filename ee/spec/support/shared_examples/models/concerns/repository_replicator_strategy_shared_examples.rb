@@ -281,9 +281,11 @@ RSpec.shared_examples 'a repository replicator' do
     with_them do
       before do
         allow(described_class).to receive(:verification_enabled?).and_return(verification_enabled)
-        allow(replicator).to receive(:immutable?).and_return(immutable)
-        allow(replicator).to receive(:primary_checksum).and_return(checksum)
-        allow(replicator).to receive(:checksummable?).and_return(checksummable)
+        allow(replicator).to receive_messages(
+          immutable?: immutable,
+          primary_checksum: checksum,
+          checksummable?: checksummable
+        )
       end
 
       it 'calls verify_async only if needed' do
@@ -312,9 +314,410 @@ RSpec.shared_examples 'a repository replicator' do
     end
   end
 
+  describe '#calculate_checksum' do
+    let(:repository) { replicator.repository }
+    let(:state) { model_record.verification_state_object }
+    let(:cooldown) { primary.checksum_mismatch_self_heal_cooldown_minutes.minutes }
+    let(:max_incomplete) { Geo::ReplicaComparisonState::MAX_INCOMPLETE_REPLICA_COMPARISONS }
+
+    def details(storage_name, checksum)
+      Gitaly::RepositoryReplicasResponse::RepositoryDetails.new(
+        repository: Gitaly::Repository.new(storage_name: storage_name),
+        checksum: checksum
+      )
+    end
+
+    def stub_metadata(copy_count)
+      storages = ['primary', *Array.new(copy_count - 1) { |i| "replica-#{i}" }]
+
+      Gitaly::GetRepositoryMetadataResponse.new(
+        generation: 1,
+        replicas: storages.map do |storage|
+          Gitaly::GetRepositoryMetadataResponse::Replica.new(storage: storage, generation: 1, assigned: true)
+        end
+      )
+    end
+
+    def stub_replicas(*checksums)
+      response = Gitaly::RepositoryReplicasResponse.new(
+        primary: details('primary', checksums.first),
+        replicas: checksums.drop(1).each_with_index.map { |checksum, i| details("replica-#{i}", checksum) }
+      )
+
+      allow_next_instance_of(Gitlab::GitalyClient::PraefectInfoService) do |service|
+        allow(service).to receive_messages(replicas: response, repository_metadata: stub_metadata(checksums.size))
+      end
+    end
+
+    def stub_replicas_error(error)
+      allow_next_instance_of(Gitlab::GitalyClient::PraefectInfoService) do |service|
+        allow(service).to receive(:replicas).and_raise(error)
+        allow(service).to receive(:repository_metadata).and_return(stub_metadata(2))
+      end
+    end
+
+    def mark(comparison_state, compared_at: nil)
+      state.update_columns(replica_comparison_state: comparison_state, replica_compared_at: compared_at)
+    end
+
+    before do
+      model_record.save!
+      allow(replicator).to receive(:repository).and_return(repository)
+      allow(repository).to receive(:checksum).and_return('single')
+    end
+
+    shared_examples 'a checksum calculated without a replica comparison' do
+      it 'returns the single checksum without calling Praefect', :aggregate_failures do
+        expect(Gitlab::GitalyClient::PraefectInfoService).not_to receive(:new)
+
+        expect(replicator.calculate_checksum).to eq('single')
+      end
+    end
+
+    context 'when the repository is not marked' do
+      it_behaves_like 'a checksum calculated without a replica comparison'
+
+      it 'runs no query once the state is loaded' do
+        replicator.model_record.verification_state_object
+
+        expect { replicator.calculate_checksum }.not_to make_queries
+      end
+    end
+
+    context 'when the flag is disabled' do
+      before do
+        stub_feature_flags(geo_replica_checksum_comparison: false)
+        mark(:disagreement)
+      end
+
+      it_behaves_like 'a checksum calculated without a replica comparison'
+    end
+
+    context 'on a Geo secondary' do
+      before do
+        mark(:suspected)
+        stub_current_geo_node(secondary)
+      end
+
+      it_behaves_like 'a checksum calculated without a replica comparison'
+    end
+
+    context 'when the repository is suspected' do
+      before do
+        mark(:suspected)
+      end
+
+      context 'when all replicas agree' do
+        before do
+          stub_replicas('agreed', 'agreed')
+        end
+
+        it 'returns the agreed checksum and clears the mark', :aggregate_failures do
+          expect(replicator.calculate_checksum).to eq('agreed')
+          expect(state.reload).to be_replica_comparison_none
+        end
+      end
+
+      context 'when the replicas disagree' do
+        before do
+          stub_replicas('one', 'two')
+        end
+
+        it 'raises and records the disagreement', :aggregate_failures do
+          expect { replicator.calculate_checksum }
+            .to raise_error(Geo::ReplicaChecksumComparisonService::DisagreementError, 'Replica checksums disagree')
+
+          expect(state.reload).to be_replica_comparison_disagreement
+        end
+      end
+
+      context 'when the comparison is inside the cooldown' do
+        before do
+          mark(:suspected, compared_at: Time.current)
+        end
+
+        it_behaves_like 'a checksum calculated without a replica comparison'
+
+        it 'keeps the mark' do
+          replicator.calculate_checksum
+
+          expect(state.reload).to be_replica_comparison_suspected
+        end
+      end
+
+      context 'when the comparison is incomplete' do
+        before do
+          stub_replicas('one', '')
+        end
+
+        it 'returns the single checksum and counts the attempt', :aggregate_failures do
+          expect(replicator.calculate_checksum).to eq('single')
+
+          expect(state.reload).to be_replica_comparison_suspected
+          expect(state.replica_comparison_incomplete_count).to eq(1)
+        end
+
+        it 'clears the mark on the last allowed attempt', :aggregate_failures do
+          state.update_column(:replica_comparison_incomplete_count, max_incomplete - 1)
+
+          expect(replicator.calculate_checksum).to eq('single')
+
+          expect(state.reload).to be_replica_comparison_none
+          expect(state.replica_comparison_incomplete_count).to eq(0)
+        end
+      end
+
+      context 'when the comparison times out' do
+        before do
+          stub_replicas_error(GRPC::DeadlineExceeded.new)
+        end
+
+        it 'returns the single checksum and counts the attempt', :aggregate_failures do
+          expect(replicator.calculate_checksum).to eq('single')
+
+          expect(state.reload.replica_comparison_incomplete_count).to eq(1)
+        end
+      end
+
+      context 'when Praefect is not in use' do
+        before do
+          stub_replicas_error(GRPC::Unimplemented.new)
+        end
+
+        it 'clears the mark and returns the single checksum', :aggregate_failures do
+          expect(replicator.calculate_checksum).to eq('single')
+
+          expect(state.reload).to be_replica_comparison_none
+        end
+      end
+
+      it 'counts the fallback when a single checksum is stored' do
+        stub_replicas('one', '')
+        counter = instance_double(Prometheus::Client::Counter, increment: nil)
+        allow(Gitlab::Metrics).to receive(:counter).and_call_original
+        allow(Gitlab::Metrics).to receive(:counter)
+          .with(:geo_replica_checksum_comparison_fallbacks_total, anything).and_return(counter)
+
+        replicator.calculate_checksum
+
+        expect(counter).to have_received(:increment).with(replicable_name: replicator.replicable_name)
+      end
+    end
+
+    context 'when the repository is in disagreement' do
+      context 'when the comparison is inside the cooldown' do
+        before do
+          mark(:disagreement, compared_at: Time.current)
+        end
+
+        it 'raises without calling Praefect', :aggregate_failures do
+          expect(Gitlab::GitalyClient::PraefectInfoService).not_to receive(:new)
+
+          expect { replicator.calculate_checksum }
+            .to raise_error(Geo::ReplicaChecksumComparisonService::DisagreementError)
+        end
+      end
+
+      context 'when the comparison is incomplete after the cooldown' do
+        before do
+          mark(:disagreement, compared_at: cooldown.ago - 1.minute)
+          state.update_column(:replica_comparison_incomplete_count, 1)
+          stub_replicas('one', '')
+        end
+
+        it 'raises and keeps the incomplete count', :aggregate_failures do
+          expect { replicator.calculate_checksum }
+            .to raise_error(Geo::ReplicaChecksumComparisonService::DisagreementError)
+
+          expect(state.reload).to be_replica_comparison_disagreement
+          expect(state.replica_comparison_incomplete_count).to eq(1)
+        end
+      end
+
+      context 'when the replicas agree after the cooldown' do
+        before do
+          mark(:disagreement, compared_at: cooldown.ago - 1.minute)
+          stub_replicas('agreed', 'agreed')
+        end
+
+        it 'returns the agreed checksum and clears the mark', :aggregate_failures do
+          expect(replicator.calculate_checksum).to eq('agreed')
+          expect(state.reload).to be_replica_comparison_none
+        end
+      end
+    end
+
+    context 'when the loaded state is stale' do
+      let(:state_class) { state.class }
+
+      def write_state(attributes)
+        state_class.where(state_class.primary_key => state.id).update_all(attributes)
+      end
+
+      def stub_fallback_counter
+        counter = instance_double(Prometheus::Client::Counter, increment: nil)
+        allow(Gitlab::Metrics).to receive(:counter).and_call_original
+        allow(Gitlab::Metrics).to receive(:counter)
+          .with(:geo_replica_checksum_comparison_fallbacks_total, anything).and_return(counter)
+        counter
+      end
+
+      context 'when another worker recorded a disagreement after it was loaded as suspected' do
+        before do
+          mark(:suspected)
+          write_state(replica_comparison_state: :disagreement, replica_compared_at: Time.current)
+        end
+
+        it 'raises without calling Praefect or counting a fallback', :aggregate_failures do
+          counter = stub_fallback_counter
+          expect(Gitlab::GitalyClient::PraefectInfoService).not_to receive(:new)
+
+          expect { replicator.calculate_checksum }
+            .to raise_error(Geo::ReplicaChecksumComparisonService::DisagreementError)
+          expect(counter).not_to have_received(:increment)
+        end
+      end
+
+      context 'when another worker recorded agreement after it was loaded as disagreement' do
+        before do
+          mark(:disagreement, compared_at: Time.current)
+          write_state(replica_comparison_state: :none)
+        end
+
+        it 'stores the single checksum without calling Praefect or counting a fallback', :aggregate_failures do
+          counter = stub_fallback_counter
+          expect(Gitlab::GitalyClient::PraefectInfoService).not_to receive(:new)
+
+          expect(replicator.calculate_checksum).to eq('single')
+          expect(counter).not_to have_received(:increment)
+          expect(state.reload).to be_replica_comparison_none
+        end
+      end
+
+      context 'when the row became a disagreement past the cooldown and the comparison times out' do
+        before do
+          mark(:suspected)
+          write_state(replica_comparison_state: :disagreement, replica_compared_at: cooldown.ago - 1.minute)
+          stub_replicas_error(GRPC::DeadlineExceeded.new)
+        end
+
+        it 'raises and keeps the disagreement and its count', :aggregate_failures do
+          expect { replicator.calculate_checksum }
+            .to raise_error(Geo::ReplicaChecksumComparisonService::DisagreementError)
+
+          expect(state.reload).to be_replica_comparison_disagreement
+          expect(state.replica_comparison_incomplete_count).to eq(0)
+        end
+      end
+
+      context 'when the incomplete count was raised after it was loaded' do
+        before do
+          mark(:suspected)
+          write_state(replica_comparison_incomplete_count: max_incomplete - 1)
+          stub_replicas('one', '')
+        end
+
+        it 'counts from the persisted value and clears the mark at the maximum', :aggregate_failures do
+          expect(state.replica_comparison_incomplete_count).to eq(0)
+
+          expect(replicator.calculate_checksum).to eq('single')
+
+          expect(state.reload).to be_replica_comparison_none
+          expect(state.replica_comparison_incomplete_count).to eq(0)
+        end
+      end
+    end
+
+    context 'when the storage is known to be plain Gitaly' do
+      let(:configured_storage) { 'plain_gitaly_storage' }
+
+      def move_record_column_to_configured_storage
+        stub_storage_settings(configured_storage => {})
+
+        if model_record.respond_to?(:shard_id)
+          model_record.update_columns(shard_id: Shard.by_name(configured_storage).id)
+          model_record.association(:shard).reset
+        else
+          (model_record.try(:project) || model_record).update_column(:repository_storage, configured_storage)
+        end
+      end
+
+      before do
+        move_record_column_to_configured_storage
+        mark(:suspected)
+      end
+
+      it 'skips the comparison of a suspected repository and clears the mark', :aggregate_failures do
+        Gitlab::Geo::PlainGitalyStorageCache.write(configured_storage)
+
+        expect(Gitlab::GitalyClient::PraefectInfoService).not_to receive(:new)
+
+        expect(replicator.calculate_checksum).to eq('single')
+        expect(state.reload).to be_replica_comparison_none
+      end
+
+      it 'does not skip the comparison when only another storage is cached', :aggregate_failures do
+        Gitlab::Geo::PlainGitalyStorageCache.write('default')
+        stub_replicas('agreed', 'agreed')
+
+        expect(replicator.calculate_checksum).to eq('agreed')
+      end
+    end
+
+    describe '#force_replica_comparison' do
+      it 'compares an unmarked repository', :aggregate_failures do
+        stub_replicas('agreed', 'agreed')
+
+        expect(replicator.force_replica_comparison).to eq(:agreed)
+        expect(state.reload).to be_replica_comparison_none
+      end
+    end
+
+    describe '#verify' do
+      it 'stores the agreed checksum and clears the mark', :aggregate_failures do
+        checksum = 'f' * 40
+        mark(:suspected)
+        stub_replicas(checksum, checksum)
+
+        replicator.verify
+
+        state.reload
+
+        expect(state).to be_verification_succeeded
+        expect(state.verification_checksum).to eq(checksum)
+        expect(state).to be_replica_comparison_none
+      end
+
+      it 'records a first disagreement and does not retry before the end of the cooldown', :aggregate_failures do
+        mark(:suspected)
+        stub_replicas('one', 'two')
+
+        replicator.verify
+
+        state.reload
+
+        expect(state).to be_verification_failed
+        expect(state).to be_replica_comparison_disagreement
+        expect(state.verification_retry_at).to be >= state.replica_compared_at + cooldown
+      end
+
+      it 'stays failed inside the cooldown and does not retry before its end', :aggregate_failures do
+        mark(:disagreement, compared_at: Time.current)
+
+        replicator.verify
+
+        state.reload
+
+        expect(state).to be_verification_failed
+        expect(state.verification_failure).to eq('Error during verification: Replica checksums disagree')
+        expect(state.verification_retry_at).to be >= state.replica_compared_at + cooldown
+      end
+    end
+  end
+
   describe '#mutable?' do
     it 'is true' do
-      expect(replicator.mutable?).to eq(true)
+      expect(replicator.mutable?).to be(true)
     end
   end
 end

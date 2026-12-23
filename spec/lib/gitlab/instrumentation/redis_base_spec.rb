@@ -41,10 +41,12 @@ RSpec.describe Gitlab::Instrumentation::RedisBase, :request_store, feature_categ
 
   describe '.payload' do
     it 'returns values that are higher than 0' do
-      allow(instrumentation_class_a).to receive(:get_request_count) { 1 }
-      allow(instrumentation_class_a).to receive(:query_time) { 0.1 }
-      allow(instrumentation_class_a).to receive(:read_bytes) { 0.0 }
-      allow(instrumentation_class_a).to receive(:write_bytes) { 123 }
+      allow(instrumentation_class_a).to receive_messages(
+        get_request_count: 1,
+        query_time: 0.1,
+        read_bytes: 0.0,
+        write_bytes: 123
+      )
 
       expected_payload = {
         redis_instance_a_calls: 1,
@@ -56,10 +58,12 @@ RSpec.describe Gitlab::Instrumentation::RedisBase, :request_store, feature_categ
     end
 
     it 'formats keys for classes with non-default shard_key' do
-      allow(instrumentation_class_c).to receive(:get_request_count) { 1 }
-      allow(instrumentation_class_c).to receive(:query_time) { 0.1 }
-      allow(instrumentation_class_c).to receive(:read_bytes) { 0.0 }
-      allow(instrumentation_class_c).to receive(:write_bytes) { 123 }
+      allow(instrumentation_class_c).to receive_messages(
+        get_request_count: 1,
+        query_time: 0.1,
+        read_bytes: 0.0,
+        write_bytes: 123
+      )
 
       expected_payload = {
         redis_instance_c_common_calls: 1,
@@ -68,6 +72,45 @@ RSpec.describe Gitlab::Instrumentation::RedisBase, :request_store, feature_categ
       }
 
       expect(instrumentation_class_c.payload).to eq(expected_payload)
+    end
+  end
+
+  describe 'request store key memoization' do
+    # The keys are per-class constants, so reading one must not allocate after the
+    # first call. The bounds are generous: before the fix every read allocated the
+    # name of the memoizing instance variable, 9 per payload and 12 per call.
+    def allocations
+      GC.start
+      GC.disable
+      before = GC.stat(:total_allocated_objects)
+      yield
+      GC.stat(:total_allocated_objects) - before
+    ensure
+      GC.enable
+    end
+
+    it 'does not allocate per key read when building the payload' do
+      instrumentation_class_a.payload
+
+      expect(allocations { 1_000.times { instrumentation_class_a.payload } }).to be < 4_000
+    end
+
+    it 'does not allocate per key read when instrumenting a call' do
+      instrumentation_class_a.increment_request_count
+      instrumentation_class_a.increment_read_bytes(1)
+      instrumentation_class_a.increment_write_bytes(1)
+      instrumentation_class_a.add_duration(0.1)
+
+      count = allocations do
+        1_000.times do
+          instrumentation_class_a.increment_request_count
+          instrumentation_class_a.increment_read_bytes(1)
+          instrumentation_class_a.increment_write_bytes(1)
+          instrumentation_class_a.add_duration(0.1)
+        end
+      end
+
+      expect(count).to be < 6_000
     end
   end
 
@@ -190,7 +233,7 @@ RSpec.describe Gitlab::Instrumentation::RedisBase, :request_store, feature_categ
 
   describe '.add_call_details' do
     before do
-      allow(Gitlab::PerformanceBar).to receive(:enabled_for_request?) { true }
+      allow(Gitlab::PerformanceBar).to receive(:enabled_for_request?).and_return(true)
     end
 
     context 'storage key overlapping' do
@@ -245,7 +288,7 @@ RSpec.describe Gitlab::Instrumentation::RedisBase, :request_store, feature_categ
       end
 
       with_them do
-        it do
+        it 'raises CrossSlotError only for disallowed cross-slot commands outside production and staging' do
           stub_rails_env(env)
 
           validation = -> { instrumentation_class_a.redis_cluster_validate!(args) }

@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 module DependencyProxy
-  class ImageTtlGroupPolicyWorker # rubocop:disable Scalability/IdempotentWorker
+  class ImageTtlGroupPolicyWorker # rubocop:disable Scalability/IdempotentWorker -- Existing worker, not marked idempotent
     include ApplicationWorker
-    include CronjobQueue # rubocop:disable Scalability/CronWorkerContext
+    include CronjobQueue # rubocop:disable Scalability/CronWorkerContext -- Worker has no context to set
     include DependencyProxy::Expireable
 
     data_consistency :sticky

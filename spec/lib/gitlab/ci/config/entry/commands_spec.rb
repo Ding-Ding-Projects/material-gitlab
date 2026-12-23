@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Commands do
+RSpec.describe Gitlab::Ci::Config::Entry::Commands, feature_category: :pipeline_composition do
   let(:entry) { described_class.new(config) }
 
   context 'when entry config value is an array of strings' do

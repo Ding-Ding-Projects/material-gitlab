@@ -10,6 +10,8 @@ module Types
 
         description 'Permissions the current user has on a project secrets manager.'
 
+        authorize_granular_token parent_authorizes: :read_secrets_manager
+
         permission_field :read_metadata,
           description: 'Indicates the user can read secret metadata in this project secrets manager.',
           null: false

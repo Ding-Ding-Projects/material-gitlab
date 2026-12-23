@@ -8,9 +8,9 @@ import {
   VERIFICATION_STATUS_STATES,
   REPLICATION_STATUS_LABELS,
   VERIFICATION_STATUS_LABELS,
-} from 'ee/geo_shared/constants';
+} from 'ee/geo_domain/constants';
 import GeoReplicableItem from 'ee/geo_replicable/components/geo_replicable_item.vue';
-import GeoListItem from 'ee/geo_shared/list/components/geo_list_item.vue';
+import GeoListItem from 'ee/geo_domain/list/components/geo_list_item.vue';
 import { ACTION_TYPES } from 'ee/geo_replicable/constants';
 import {
   MOCK_BASIC_GRAPHQL_DATA,
@@ -182,13 +182,17 @@ describe('GeoReplicableItem', () => {
         expect(findGeoListItem().props('actionsArray')).toStrictEqual([RESYNC_ACTION]);
       });
 
-      it('emits `action-clicked` to the parent when action is clicked', async () => {
-        findGeoListItem().vm.$emit('action-clicked', RESYNC_ACTION);
-        await nextTick();
+      describe('when action is clicked', () => {
+        beforeEach(async () => {
+          findGeoListItem().vm.$emit('action-clicked', RESYNC_ACTION);
+          await nextTick();
+        });
 
-        expect(wrapper.emitted('action-clicked')).toStrictEqual([
-          [{ action: ACTION_TYPES.RESYNC, name: MOCK_NAME, registryId: defaultProps.registryId }],
-        ]);
+        it('emits `action-clicked` to the parent', () => {
+          expect(wrapper.emitted('action-clicked')).toStrictEqual([
+            [{ action: ACTION_TYPES.RESYNC, name: MOCK_NAME, registryId: defaultProps.registryId }],
+          ]);
+        });
       });
     });
 
@@ -206,13 +210,23 @@ describe('GeoReplicableItem', () => {
         ]);
       });
 
-      it('handles reverify action when `action-clicked` is emitted', async () => {
-        findGeoListItem().vm.$emit('action-clicked', REVERIFY_ACTION);
-        await nextTick();
+      describe('when `action-clicked` is emitted', () => {
+        beforeEach(async () => {
+          findGeoListItem().vm.$emit('action-clicked', REVERIFY_ACTION);
+          await nextTick();
+        });
 
-        expect(wrapper.emitted('action-clicked')).toStrictEqual([
-          [{ action: ACTION_TYPES.REVERIFY, name: MOCK_NAME, registryId: defaultProps.registryId }],
-        ]);
+        it('handles reverify action', () => {
+          expect(wrapper.emitted('action-clicked')).toStrictEqual([
+            [
+              {
+                action: ACTION_TYPES.REVERIFY,
+                name: MOCK_NAME,
+                registryId: defaultProps.registryId,
+              },
+            ],
+          ]);
+        });
       });
     });
   });

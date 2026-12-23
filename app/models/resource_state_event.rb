@@ -6,7 +6,7 @@ class ResourceStateEvent < ResourceEvent
   include Import::HasImportSource
   include FromUnion
 
-  belongs_to :source_merge_request, class_name: 'MergeRequest', foreign_key: :source_merge_request_id
+  belongs_to :source_merge_request, class_name: 'MergeRequest'
   belongs_to :namespace
 
   validates_with ExactlyOnePresentValidator, fields: :issuable_id_attrs, unless: :importing?
@@ -17,8 +17,8 @@ class ResourceStateEvent < ResourceEvent
 
   before_validation :ensure_namespace_id
 
-  scope :merged_with_no_event_source, -> do
-    where(state: :merged, source_merge_request: nil, source_commit: nil)
+  scope :merged_with_event_source, -> do
+    where(state: :merged).and(where.not(source_merge_request: nil).or(where.not(source_commit: nil)))
   end
 
   def self.issuable_attrs

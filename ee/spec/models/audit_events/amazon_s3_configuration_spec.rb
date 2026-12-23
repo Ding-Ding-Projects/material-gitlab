@@ -21,6 +21,10 @@ RSpec.describe AuditEvents::AmazonS3Configuration, feature_category: :audit_even
     it { is_expected.not_to allow_value("<script>").for(:access_key_xid) }
     it { is_expected.to allow_value("RANDOM1234567890").for(:access_key_xid) }
 
+    it_behaves_like 'includes AwsExternallyDestinationable concern' do
+      let(:model_factory_name) { :amazon_s3_configuration }
+    end
+
     describe 'namespace_is_group' do
       let(:s3_configuration) { build(:amazon_s3_configuration, group: group) }
 

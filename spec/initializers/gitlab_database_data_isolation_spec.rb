@@ -6,8 +6,23 @@ RSpec.describe 'Gitlab Organization Data Isolation', feature_category: :organiza
   let_it_be(:isolated_organization) { create(:organization, :isolated) }
   let_it_be(:other_organization) { create(:organization) }
 
+  around do |example|
+    Gitlab::Organizations::Isolation.allow_query_scoping { example.run }
+  end
+
   before do
-    stub_current_organization(isolated_organization)
+    stub_current_data_context(organization: isolated_organization)
+  end
+
+  it 'resolves a value for every sharding root' do
+    roots = Gitlab::Database.all_gitlab_schemas.values.select(&:require_sharding_key).flat_map(&:sharding_root_tables)
+    unresolved = roots.uniq.reject do |root|
+      Gitlab::Database::DataIsolation.configuration.current_sharding_key_value.call(root.to_sym)
+    end
+
+    expect(unresolved).to be_empty,
+      "Sharding roots #{unresolved} have no case in config/initializers/gitlab_database_data_isolation.rb, " \
+        'so tables keyed by them are not isolated to the current organization.'
   end
 
   context 'when sharded by organization_id' do
@@ -59,6 +74,44 @@ RSpec.describe 'Gitlab Organization Data Isolation', feature_category: :organiza
 
     it 'returns only data from the isolated organization' do
       expect(Namespace::Detail.all.map(&:namespace_id)).to contain_exactly(namespace_isolated.id)
+    end
+  end
+
+  context 'when the table is on the CI database' do
+    # The CI database has no projects or namespaces tables, so tables sharded
+    # by project_id or namespace_id are scoped through the CI mirror tables.
+    # In the test environment all tables share one database, so scoping through
+    # projects would return the same rows: the SQL assertions prove the subquery
+    # uses the mirror tables.
+    context 'when sharded by project_id' do
+      # The factories simulate the mirror sync, see spec/factories/projects.rb
+      let_it_be(:project_isolated) { create(:project, organization: isolated_organization) }
+      let_it_be(:project_other) { create(:project, organization: other_organization) }
+      let_it_be(:runner_project_isolated) { create(:ci_runner_project, project: project_isolated) }
+      let_it_be(:runner_project_other) { create(:ci_runner_project, project: project_other) }
+
+      it 'scopes through ci_project_mirrors' do
+        sql = Ci::RunnerProject.all.to_sql
+
+        expect(sql).to include('FROM "ci_project_mirrors"')
+        expect(sql).not_to include('FROM "projects"')
+        expect(Ci::RunnerProject.all).to contain_exactly(runner_project_isolated)
+      end
+    end
+
+    context 'when sharded by namespace_id' do
+      let_it_be(:group_isolated) { create(:group, organization: isolated_organization) }
+      let_it_be(:group_other) { create(:group, organization: other_organization) }
+      let_it_be(:runner_namespace_isolated) { create(:ci_runner_namespace, group: group_isolated) }
+      let_it_be(:runner_namespace_other) { create(:ci_runner_namespace, group: group_other) }
+
+      it 'scopes through ci_namespace_mirrors' do
+        sql = Ci::RunnerNamespace.all.to_sql
+
+        expect(sql).to include('FROM "ci_namespace_mirrors"')
+        expect(sql).not_to include('FROM "namespaces"')
+        expect(Ci::RunnerNamespace.all).to contain_exactly(runner_namespace_isolated)
+      end
     end
   end
 end

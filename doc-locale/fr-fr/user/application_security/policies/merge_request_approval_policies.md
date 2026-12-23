@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Découvrez comment appliquer des règles de sécurité dans GitLab à l'aide de politiques d'approbation des merge requests pour automatiser les scans, les approbations et la conformité dans vos projets."
 title: "Politiques d'approbation des merge requests"
 ---
@@ -694,7 +694,7 @@ Les politiques d'exécution de pipeline créées avant GitLab 17.10 ne contienne
 
 Pour recréer une politique d'exécution de pipeline :
 
-<!-- markdownlint-disable MD044 -->
+<!-- vale gitlab_docs.Capitalization = NO -->
 
 1. Dans la barre supérieure, sélectionnez **Rechercher ou aller à** et trouvez votre groupe.
 1. Dans la barre latérale gauche, sélectionnez **Sécurisation** > **Politiques**.
@@ -707,7 +707,7 @@ Pour recréer une politique d'exécution de pipeline :
 1. Dans le **Mode .yaml**, collez le contenu de l'ancienne politique.
 1. Sélectionnez **Mettre à jour via une requête de fusion** et fusionnez la merge request générée.
 
-<!-- markdownlint-enable MD044 -->
+<!-- vale gitlab_docs.Capitalization = YES -->
 
 ### `security_report_time_window` {#security_report_time_window}
 

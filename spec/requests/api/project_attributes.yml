@@ -52,6 +52,7 @@ itself: # project
     visibility_level: visibility
   computed_attributes:
     - _links
+    - ai_governance_external_agents_enabled
     - can_create_merge_request_in
     - cicd_catalog_enabled
     - compliance_frameworks
@@ -109,7 +110,7 @@ ci_cd_settings:
     - delete_pipelines_in_seconds
     - allow_composite_identities_to_run_pipelines
     - max_pipelines_per_merge_train
-    - skip_branch_pipelines_for_mrs
+    - push_pipelines_for_job_token_allowed
   remapped_attributes:
     pipeline_variables_minimum_override_role: ci_pipeline_variables_minimum_override_role
     push_repository_for_job_token_allowed: ci_push_repository_for_job_token_allowed
@@ -122,6 +123,7 @@ ci_cd_settings:
     allow_fork_pipelines_to_run_in_parent_project: ci_allow_fork_pipelines_to_run_in_parent_project
     delete_pipelines_in_seconds: ci_delete_pipelines_in_seconds
     display_pipeline_variables: ci_display_pipeline_variables
+    skip_branch_pipelines_for_mrs: ci_skip_branch_pipelines_for_mrs
   computed_attributes:
     - restrict_user_defined_variables
 
@@ -161,7 +163,6 @@ project_feature:
 
 project_setting:
   unexposed_attributes:
-    - automatic_rebase_enabled
     - created_at
     - has_confluence
     - has_shimo
@@ -199,6 +200,11 @@ project_setting:
     - code_suggestions
     - duo_features_enabled
     - auto_duo_code_review_enabled
+    - auto_duo_code_review_on_push_enabled
+    - duo_code_review_decisions_enabled
+    - duo_code_review_approval_counts_enabled
+    - duo_code_review_depth_allowed
+    - duo_code_review_default_depth
     - require_reauthentication_to_approve
     - observability_alerts_enabled
     - spp_repository_pipeline_access
@@ -210,6 +216,8 @@ project_setting:
     - duo_context_exclusion_settings
     - duo_remote_flows_enabled
     - duo_foundational_flows_enabled
+    - duo_scheduled_triggers_enabled
+    - duo_code_suggestions_enabled
     - duo_sast_fp_detection_enabled
     - duo_sast_vr_workflow_enabled
     - duo_secret_detection_fp_enabled
@@ -222,9 +230,20 @@ project_setting:
     - pipeline_execution_policy_bot_access_file_patterns
     - pipeline_execution_policy_bot_access_group_id
     - ai_audit_events_storage_enabled
+    - ai_governance_dap_dashboard_enabled
+    - ai_governance_external_agents_dashboard_enabled
+    - ai_governance_mcp_auditing_enabled
     - dap_session_tracking_enabled
     - tool_approval_for_session_enabled
     - feature_flags_minimum_role
+    - duo_vulnerability_context_analysis_enabled
+    - duo_auto_mode_enabled
+    - ai_agent_governance_enforcement
+    - throttle_unauthenticated_git_http_requests_per_period
+    - throttle_authenticated_git_http_requests_per_period
+    - throttle_authenticated_git_lfs_requests_per_period
+    - ignore_negated_closing_keywords
+    - prevent_merge_without_work_item
 build_service_desk_setting: # service_desk_setting
   unexposed_attributes:
     - project_id

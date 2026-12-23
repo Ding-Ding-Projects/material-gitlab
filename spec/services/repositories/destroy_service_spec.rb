@@ -9,18 +9,18 @@ RSpec.describe Repositories::DestroyService, feature_category: :source_code_mana
   let(:repository) { project.repository }
   let(:path) { repository.disk_path }
 
-  subject { described_class.new(repository).execute }
+  subject(:destroy_repository) { described_class.new(repository).execute }
 
   it 'removes the repository' do
-    expect(project.gitlab_shell.repository_exists?(project.repository_storage, path + '.git')).to be_truthy
+    expect(project.gitlab_shell.repository_exists?(project.repository_storage, "#{path}.git")).to be_truthy
 
-    subject
+    destroy_repository
 
     # Because the removal happens inside a run_after_commit callback we need to
     # trigger the callback
     project.touch
 
-    expect(project.gitlab_shell.repository_exists?(project.repository_storage, path + '.git')).to be_falsey
+    expect(project.gitlab_shell.repository_exists?(project.repository_storage, "#{path}.git")).to be_falsey
   end
 
   context 'on a read-only instance' do
@@ -29,30 +29,30 @@ RSpec.describe Repositories::DestroyService, feature_category: :source_code_mana
     end
 
     it 'schedules the repository deletion' do
-      expect(project.gitlab_shell.repository_exists?(project.repository_storage, path + '.git')).to be_truthy
+      expect(project.gitlab_shell.repository_exists?(project.repository_storage, "#{path}.git")).to be_truthy
 
-      subject
+      destroy_repository
 
-      expect(project.gitlab_shell.repository_exists?(project.repository_storage, path + '.git')).to be_falsey
+      expect(project.gitlab_shell.repository_exists?(project.repository_storage, "#{path}.git")).to be_falsey
     end
   end
 
   it 'flushes the repository cache' do
     expect(repository).to receive(:before_delete)
 
-    subject
+    destroy_repository
   end
 
   it 'does not perform any action if repository path does not exist and returns success' do
     expect(repository).to receive(:disk_path).and_return('foo')
     expect(repository).not_to receive(:before_delete)
 
-    expect(subject[:status]).to eq :success
+    expect(destroy_repository[:status]).to eq :success
   end
 
   it 'gracefully handles exception if the repository does not exist on disk' do
     expect(repository).to receive(:before_delete).and_raise(Gitlab::Git::Repository::NoRepository)
-    expect(subject[:status]).to eq :success
+    expect(destroy_repository[:status]).to eq :success
   end
 
   describe 'project_repository cleanup' do
@@ -60,7 +60,7 @@ RSpec.describe Repositories::DestroyService, feature_category: :source_code_mana
       project_repository = project.project_repository
       expect(project_repository).not_to be_nil
 
-      subject
+      destroy_repository
       project.touch
 
       expect { project_repository.reload }.to raise_error(ActiveRecord::RecordNotFound)
@@ -72,8 +72,8 @@ RSpec.describe Repositories::DestroyService, feature_category: :source_code_mana
       end
 
       it 'does not raise an error' do
-        expect { subject }.not_to raise_error
-        expect(subject[:status]).to eq :success
+        expect { destroy_repository }.not_to raise_error
+        expect(destroy_repository[:status]).to eq :success
       end
     end
 
@@ -83,7 +83,7 @@ RSpec.describe Repositories::DestroyService, feature_category: :source_code_mana
       end
 
       it 'does not destroy the project_repository record' do
-        expect { subject }.not_to change { project.project_repository }
+        expect { destroy_repository }.not_to change { project.project_repository }
       end
     end
   end
@@ -93,15 +93,15 @@ RSpec.describe Repositories::DestroyService, feature_category: :source_code_mana
     let(:repository) { project.wiki.repository }
 
     it 'schedules the repository deletion' do
-      expect(project.gitlab_shell.repository_exists?(project.repository_storage, path + '.git')).to be_truthy
+      expect(project.gitlab_shell.repository_exists?(project.repository_storage, "#{path}.git")).to be_truthy
 
-      subject
+      destroy_repository
 
       # Because the removal happens inside a run_after_commit callback we need to
       # trigger the callback
       project.touch
 
-      expect(project.gitlab_shell.repository_exists?(project.repository_storage, path + '.git')).to be_falsey
+      expect(project.gitlab_shell.repository_exists?(project.repository_storage, "#{path}.git")).to be_falsey
     end
   end
 end

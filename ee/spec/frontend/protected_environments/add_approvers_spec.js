@@ -1,15 +1,16 @@
 import MockAdapter from 'axios-mock-adapter';
 import { nextTick } from 'vue';
 import { GlAvatar, GlFormInput, GlFormGroup, GlToggle } from '@gitlab/ui';
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { TEST_HOST } from 'helpers/test_constants';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import axios from '~/lib/utils/axios_utils';
 import AccessDropdown from '~/projects/settings/components/access_dropdown.vue';
 import GroupsAccessDropdown from 'ee/groups/settings/components/access_dropdown.vue';
 import { ACCESS_LEVELS } from 'ee/protected_environments/constants';
 import AddApprovers from 'ee/protected_environments/add_approvers.vue';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 const PROJECT_ID = '0';
 
@@ -150,24 +151,28 @@ describe('ee/protected_environments/add_approvers.vue', () => {
     expect(event).toBe('An error occurred while fetching information on the selected approvers.');
   });
 
-  it('emits an empty error value when fetching new details', async () => {
-    createComponent();
-    findApproverDropdown().vm.$emit('select', [{ group_id: 1 }]);
+  describe('when fetching new details', () => {
+    beforeEach(async () => {
+      createComponent();
+      findApproverDropdown().vm.$emit('select', [{ group_id: 1 }]);
 
-    await waitForPromises();
+      await waitForPromises();
 
-    mockAxios.onGet('/api/v4/users/1').replyOnce(HTTP_STATUS_OK, {
-      name: 'root',
-      web_url: `${TEST_HOST}/root`,
-      avatar_url: '/root.png',
-      id: 1,
+      mockAxios.onGet('/api/v4/users/1').replyOnce(HTTP_STATUS_OK, {
+        name: 'root',
+        username: 'root',
+        avatar_url: '/root.png',
+        id: 1,
+      });
+      findApproverDropdown().vm.$emit('select', [{ user_id: 1 }]);
+
+      await waitForPromises();
     });
-    findApproverDropdown().vm.$emit('select', [{ user_id: 1 }]);
 
-    await waitForPromises();
-
-    const [[event]] = wrapper.emitted('error').reverse();
-    expect(event).toBe('');
+    it('emits an empty error value', () => {
+      const [[event]] = wrapper.emitted('error').reverse();
+      expect(event).toBe('');
+    });
   });
 
   it('shows a remove button for approvers', async () => {
@@ -175,7 +180,7 @@ describe('ee/protected_environments/add_approvers.vue', () => {
     mockAxios.onGet('/api/v4/groups/1').reply(HTTP_STATUS_OK, {
       full_name: 'root / group',
       name: 'group',
-      web_url: `${TEST_HOST}/root/group`,
+      full_path: 'root/group',
       avatar_url: '/root/group.png',
       id: 1,
     });
@@ -196,8 +201,8 @@ describe('ee/protected_environments/add_approvers.vue', () => {
   it('shows an inheritance toggle for group approval rules', async () => {
     createComponent();
     mockAxios.onGet('/api/v4/groups/1').replyOnce(HTTP_STATUS_OK, {
-      avatarUrl: '/root/group.png',
-      href: `${TEST_HOST}/root/group`,
+      avatar_url: '/root/group.png',
+      full_path: 'root/group',
       full_name: 'root / group',
     });
 
@@ -212,27 +217,31 @@ describe('ee/protected_environments/add_approvers.vue', () => {
     expect(toggle.props('label')).toBe('Enable group inheritance');
   });
 
-  it('emits 1 when inheritance is toggled', async () => {
-    createComponent();
-    mockAxios.onGet('/api/v4/groups/1').replyOnce(HTTP_STATUS_OK, {
-      id: 1,
-      avatarUrl: '/root/group.png',
-      href: `${TEST_HOST}/root/group`,
-      full_name: 'root / group',
+  describe('when inheritance is toggled', () => {
+    beforeEach(async () => {
+      createComponent();
+      mockAxios.onGet('/api/v4/groups/1').replyOnce(HTTP_STATUS_OK, {
+        id: 1,
+        avatar_url: '/root/group.png',
+        full_path: 'root/group',
+        full_name: 'root / group',
+      });
+
+      findApproverDropdown().vm.$emit('select', [{ group_id: 1 }]);
+
+      await nextTick();
+      await waitForPromises();
+
+      const toggle = findInheritanceForApprover('root / group');
+      toggle.vm.$emit('change', true);
+
+      await nextTick();
     });
 
-    findApproverDropdown().vm.$emit('select', [{ group_id: 1 }]);
-
-    await nextTick();
-    await waitForPromises();
-
-    const toggle = findInheritanceForApprover('root / group');
-    toggle.vm.$emit('change', true);
-
-    await nextTick();
-
-    const [[[event]]] = wrapper.emitted('change').reverse();
-    expect(event).toEqual({ group_id: 1, required_approvals: 1, group_inheritance_type: 1 });
+    it('emits group_inheritance_type 1', () => {
+      const [[[event]]] = wrapper.emitted('change').reverse();
+      expect(event).toEqual({ group_id: 1, required_approvals: 1, group_inheritance_type: 1 });
+    });
   });
 
   it('removes approvers if remove is clicked', async () => {
@@ -241,7 +250,7 @@ describe('ee/protected_environments/add_approvers.vue', () => {
       .onGet('/api/v4/users/1')
       .reply(HTTP_STATUS_OK, {
         name: 'root',
-        web_url: `${TEST_HOST}/root`,
+        username: 'root',
         avatar_url: '/root.png',
         id: 1,
       })
@@ -249,7 +258,7 @@ describe('ee/protected_environments/add_approvers.vue', () => {
       .reply(HTTP_STATUS_OK, {
         full_name: 'root / group',
         name: 'group',
-        web_url: `${TEST_HOST}/root/group`,
+        full_path: 'root/group',
         avatar_url: '/root/group.png',
         id: 1,
       });
@@ -270,17 +279,19 @@ describe('ee/protected_environments/add_approvers.vue', () => {
   });
 
   describe('information for approvers', () => {
+    useConfigurePathHelpers('/gitlab');
+
     beforeEach(() => {
       mockAxios.onGet('/api/v4/users/1').replyOnce(HTTP_STATUS_OK, {
         name: 'root',
-        web_url: `${TEST_HOST}/root`,
+        username: 'root',
         avatar_url: '/root.png',
         id: 1,
       });
       mockAxios.onGet('/api/v4/groups/1').replyOnce(HTTP_STATUS_OK, {
         full_name: 'root / group',
         name: 'group',
-        web_url: `${TEST_HOST}/root/group`,
+        full_path: 'root/group',
         avatar_url: '/root/group.png',
         id: 1,
       });
@@ -289,8 +300,8 @@ describe('ee/protected_environments/add_approvers.vue', () => {
     describe.each`
       type              | access                  | details
       ${'access level'} | ${{ access_level: 30 }} | ${{ name: 'Developers + Maintainers' }}
-      ${'group'}        | ${{ group_id: 1 }}      | ${{ avatarUrl: '/root/group.png', href: `${TEST_HOST}/root/group`, name: 'root / group' }}
-      ${'user'}         | ${{ user_id: 1 }}       | ${{ avatarUrl: '/root.png', href: `${TEST_HOST}/root`, name: 'root', inputDisabled: true }}
+      ${'group'}        | ${{ group_id: 1 }}      | ${{ avatarUrl: '/root/group.png', href: '/gitlab/root/group', name: 'root / group' }}
+      ${'user'}         | ${{ user_id: 1 }}       | ${{ avatarUrl: '/root.png', href: '/gitlab/root', name: 'root', inputDisabled: true }}
     `('it displays correct information for $type', ({ access, details }) => {
       beforeEach(async () => {
         createComponent();

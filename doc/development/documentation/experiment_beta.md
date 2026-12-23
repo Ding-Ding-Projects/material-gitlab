@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>
 title: Documenting experimental and beta features
 ---
 
@@ -39,7 +39,7 @@ When implementing GitLab Duo features:
 
 - Check the appropriate setting based on the instance type.
 - On GitLab.com, check the namespace's `experiment_features_enabled` setting.
-- On Self-Managed and Dedicated instances, check the `instance_level_ai_beta_features_enabled` setting.
+- On GitLab Self-Managed and Dedicated instances, check the `instance_level_ai_beta_features_enabled` setting.
 - Do not mix these settings or check both - each instance type should only use its relevant setting.
 
 For implementation examples, see [`ee/lib/gitlab/llm/stage_check.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/llm/stage_check.rb).
@@ -64,13 +64,13 @@ For example:
 
 {{</* details */>}}
 
-Status: Experiment
+- Status: Experiment
 
 {{</* /details */>}}
 
 {{</* history */>}}
 
-- [Introduced](https://issue-link) in GitLab 15.10. This feature is an [experiment](<link_to>/policy/development_stages_support.md).
+- [Introduced](https://work-item-link) as an [experiment](<link_to>/policy/development_stages_support.md#experiment) in GitLab 18.10.
 
 {{</* /history */>}}
 

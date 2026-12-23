@@ -1,3 +1,4 @@
+# @feature_category: groups_and_projects
 # Since GraphQL doesn't support string comparison in @skip(if:)
 # we use the naming convention of skip${tabValue} in camelCase
 query getGroupCounts(

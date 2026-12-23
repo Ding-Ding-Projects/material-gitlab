@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 종속성 목록 내보내기 API를 사용하여 프로젝트 또는 그룹 종속성의 내보내기 파일을 생성하고 다운로드합니다.
 title: 종속성 목록 내보내기 API
 ---

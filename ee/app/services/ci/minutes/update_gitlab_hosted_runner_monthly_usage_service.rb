@@ -13,7 +13,7 @@ module Ci
       end
 
       def execute
-        return unless Gitlab::CurrentSettings.gitlab_dedicated_instance?
+        return unless Gitlab::Dedicated.feature_available?(:hosted_runners)
 
         track_monthly_usage
       end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::CommitReader::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::CommitReader::Executor, feature_category: :chat_engine do
   RSpec.shared_examples 'success response' do
     it 'returns success response' do
       ai_request = double
@@ -34,10 +34,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::CommitReader::Executor, feature_catego
   describe '#name' do
     it 'returns tool name' do
       expect(described_class::NAME).to eq('CommitReader')
-    end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('Commit Search')
     end
   end
 

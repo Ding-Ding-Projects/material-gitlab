@@ -2,7 +2,7 @@ import {
   mockAuthor,
   mockTestCaseIssuable,
   mockCurrentUserTodo,
-} from 'jest/vue_shared/issuable/list/mock_data';
+} from 'jest/issuable/list/mock_data';
 
 // Remove attributes that are not used for test cases
 const {
@@ -69,8 +69,9 @@ export const moveTestCaseResponse = {
       clientMutationId: '1',
       errors: [],
       issue: {
-        id: '2',
-        webUrl: mockTestCase.webUrl,
+        __typename: 'Issue',
+        id: 'gid://gitlab/Issue/2',
+        webPath: '/gitlab-org/gitlab-shell/-/issues/2',
       },
     },
   },

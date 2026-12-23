@@ -6,6 +6,9 @@ module Types
       module Authorizations
         class CiAccessType < BaseObject # rubocop:disable Graphql/AuthorizeTypes
           graphql_name 'ClusterAgentAuthorizationCiAccess'
+          feature_category :deployment_management
+
+          authorize_granular_token parent_authorizes: :read_cluster_agent
 
           field :agent, Types::Clusters::AgentType,
             description: 'Authorized cluster agent.',

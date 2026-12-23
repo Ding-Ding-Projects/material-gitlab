@@ -1,19 +1,21 @@
 <script>
 import { defineAsyncComponent } from 'vue';
+import { isEmpty } from 'lodash-es';
 import { GlLink, GlButton, GlTooltipDirective } from '@gitlab/ui';
 import { MountingPortal } from 'portal-vue';
 import { __ } from '~/locale';
 import deleteWorkItemMutation from '~/work_items/graphql/delete_work_item.mutation.graphql';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { TYPE_ISSUE } from '~/issues/constants';
 import {
   DETAIL_VIEW_QUERY_PARAM_NAME,
   DETAIL_VIEW_DESIGN_VERSION_PARAM_NAME,
+  ROUTES,
   WORK_ITEM_TYPE_ROUTE_WORK_ITEM,
 } from '~/work_items/constants';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import {
   visitUrl,
+  mergeUrlParams,
   setUrlParams,
   updateHistory,
   removeParams,
@@ -21,8 +23,15 @@ import {
   getBaseURL,
 } from '~/lib/utils/url_utility';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import DynamicPanel from '~/vue_shared/components/dynamic_panel.vue';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
-import { makeDetailPanelItemFullPath, makeDetailPanelUrlParam, canRouterNav } from '../utils';
+import { pendingNonDedupedOperations } from '~/lib/graphql_pending_requests';
+import {
+  makeDetailPanelItemFullPath,
+  makeDetailPanelUrlParam,
+  canRouterNav,
+  getRequestedPanel,
+} from '../utils';
 import WorkItemMetadataProvider from './work_item_metadata_provider.vue';
 
 export default {
@@ -31,6 +40,7 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   components: {
+    DynamicPanel,
     GlLink,
     GlButton,
     MountingPortal,
@@ -39,7 +49,7 @@ export default {
     ),
     WorkItemMetadataProvider,
   },
-  mixins: [glFeatureFlagMixin(), glListenersMixin],
+  mixins: [glListenersMixin],
   inject: {
     preventRouterNav: {
       default: false,
@@ -50,6 +60,8 @@ export default {
   provide() {
     return {
       viewContext: this.viewContext,
+      // Lets content in the panel open the item on its own page, for example the workplan.
+      openDetailPanelItemPage: (query) => this.openItemPage(query),
     };
   },
   inheritAttrs: false,
@@ -91,11 +103,11 @@ export default {
     },
     headerReference() {
       const path = this.activeItemFullPath.substring(this.activeItemFullPath.lastIndexOf('/') + 1);
-      return `${path}#${this.activeItem.iid}`;
+      return `${path}#${this.activeItem?.iid}`;
     },
     itemWebUrl() {
       // eslint-disable-next-line local-rules/no-web-url
-      return this.activeItem.webPath || this.activeItem.webUrl;
+      return this.activeItem?.webPath || this.activeItem?.webUrl;
     },
     itemAbsoluteUrl() {
       return relativePathToAbsolute(this.itemWebUrl, getBaseURL());
@@ -131,9 +143,11 @@ export default {
   },
   mounted() {
     document.addEventListener('keydown', this.handleKeydown);
+    window.addEventListener('popstate', this.handlePopState);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('keydown', this.handleKeydown);
+    window.removeEventListener('popstate', this.handlePopState);
   },
 
   methods: {
@@ -152,11 +166,15 @@ export default {
       }
     },
     redirectToWorkItem(e) {
-      const workItem = this.activeItem;
       if (e.metaKey || e.ctrlKey) {
         return;
       }
       e.preventDefault();
+      this.openItemPage();
+    },
+    openItemPage(query = {}) {
+      const workItem = this.activeItem;
+      const hasQuery = !isEmpty(query);
       const shouldRouterNav =
         !this.preventRouterNav &&
         !this.isBoard &&
@@ -170,35 +188,40 @@ export default {
 
       if (shouldRouterNav) {
         this.$router.push({
-          name: 'workItem',
+          name: ROUTES.workItem,
           params: {
             iid: workItem.iid,
             type: WORK_ITEM_TYPE_ROUTE_WORK_ITEM,
           },
+          ...(hasQuery && { query }),
         });
       } else {
-        visitUrl(this.itemWebUrl);
+        visitUrl(mergeUrlParams(query, this.itemWebUrl));
       }
     },
     handleCopyToClipboard() {
-      this.copyTooltipText = this.$options.i18n.copiedTooltipText;
+      this.copyTooltipText = __('Copied');
       setTimeout(() => {
         this.copyTooltipText = this.$options.i18n.copyTooltipText;
       }, 2000);
     },
+    handlePopState() {
+      if (this.open && !getRequestedPanel()) {
+        this.handleClose(true);
+      }
+    },
     setDetailPanelParams() {
       const params = makeDetailPanelUrlParam(this.activeItem, this.fullPath, this.issuableType);
+      if (getRequestedPanel() === params) return;
+
       updateHistory({
         // we're using `show` to match the modal view parameter
         url: setUrlParams({ [DETAIL_VIEW_QUERY_PARAM_NAME]: params }),
       });
     },
     handleClose(isClickedOutside, bypassPendingRequests = false) {
-      const { queryManager } = this.$apollo.provider.clients.defaultClient;
       // We only need this check when the user is on a board and the mutation is pending.
-      this.isWaitingForMutation =
-        this.isBoard &&
-        window.pendingApolloRequests - queryManager.inFlightLinkObservables.size > 0;
+      this.isWaitingForMutation = this.isBoard && pendingNonDedupedOperations() > 0;
 
       /* Do not close when a modal is open, or when the user is focused in an editor/input.
        */
@@ -212,14 +235,16 @@ export default {
         return;
       }
 
-      updateHistory({
-        url: removeParams([DETAIL_VIEW_QUERY_PARAM_NAME, DETAIL_VIEW_DESIGN_VERSION_PARAM_NAME]),
-      });
+      if (getRequestedPanel()) {
+        updateHistory({
+          url: removeParams([DETAIL_VIEW_QUERY_PARAM_NAME, DETAIL_VIEW_DESIGN_VERSION_PARAM_NAME]),
+        });
+      }
 
       if (!isClickedOutside) {
         document
           .getElementById(
-            `listItem-${this.activeItemFullPath}/${getIdFromGraphQLId(this.activeItem.id)}`,
+            `listItem-${this.activeItemFullPath}/${getIdFromGraphQLId(this.activeItem?.id)}`,
           )
           ?.focus();
       }
@@ -240,90 +265,69 @@ export default {
         }, 100);
       }
     },
-    handleKeydown({ key }) {
-      if (key === 'Escape' && this.open) {
+    handleKeydown({ key, target }) {
+      // A modal can be torn down before this listener runs, which defeats the
+      // `modal-open` check in handleClose, so check where the key came from instead.
+      if (key === 'Escape' && this.open && !target.closest?.('.modal')) {
         this.handleClose();
       }
     },
   },
   i18n: {
     copyTooltipText: __('Copy item URL'),
-    copiedTooltipText: __('Copied'),
-    openTooltipText: __('Open in full page'),
-    closePanelText: __('Close panel'),
   },
 };
 </script>
 
 <template>
   <mounting-portal v-if="open" mount-to="#contextual-panel-portal" append>
-    <div data-testid="work-item-detail-panel" class="work-item-detail-panel gl-leading-reset">
-      <div class="work-item-detail-panel-header">
-        <div class="gl-flex gl-min-w-0 gl-grow gl-items-center gl-gap-2">
-          <gl-link
-            ref="workItemUrl"
-            data-testid="work-item-detail-panel-ref-link"
-            :href="itemWebUrl"
-            class="gl-truncate gl-text-sm gl-font-bold gl-text-default"
-            @click="redirectToWorkItem"
-          >
-            {{ headerReference }}
-          </gl-link>
-          <gl-button
-            v-gl-tooltip.bottom
-            data-testid="work-item-detail-panel-copy-button"
-            :title="copyTooltipText"
-            category="tertiary"
-            icon="link"
-            size="small"
-            :aria-label="$options.i18n.copyTooltipText"
-            :data-clipboard-text="itemAbsoluteUrl"
-            @click="handleCopyToClipboard"
-          />
-        </div>
-        <div class="panel-header-controls">
-          <gl-button
-            v-gl-tooltip.bottom
-            data-testid="work-item-detail-panel-link-button"
-            :href="itemWebUrl"
-            :title="$options.i18n.openTooltipText"
-            category="tertiary"
-            icon="maximize"
-            size="small"
-            :aria-label="$options.i18n.openTooltipText"
-            @click="redirectToWorkItem"
-          />
-          <gl-button
-            v-gl-tooltip.bottom
-            class="gl-detail-panel-close-button"
-            category="tertiary"
-            icon="close"
-            size="small"
-            :aria-label="$options.i18n.closePanelText"
-            :title="$options.i18n.closePanelText"
-            @click="handleClose"
-          />
-        </div>
-      </div>
+    <!-- eslint-disable local-rules/vue-no-web-url -->
+    <dynamic-panel
+      data-testid="work-item-detail-panel"
+      :maximize-url="itemWebUrl"
+      @close="handleClose"
+      @maximize="redirectToWorkItem"
+    >
+      <template #header>
+        <gl-link
+          ref="workItemUrl"
+          data-testid="work-item-detail-panel-ref-link"
+          :href="itemWebUrl"
+          class="gl-truncate gl-text-sm gl-font-bold gl-text-default"
+          @click="redirectToWorkItem"
+        >
+          {{ headerReference }}
+        </gl-link>
+        <gl-button
+          v-gl-tooltip.bottom
+          data-testid="work-item-detail-panel-copy-button"
+          :title="copyTooltipText"
+          category="tertiary"
+          icon="link"
+          size="small"
+          :aria-label="$options.i18n.copyTooltipText"
+          :data-clipboard-text="itemAbsoluteUrl"
+          @click="handleCopyToClipboard"
+        />
+      </template>
+      <!-- eslint-enable local-rules/vue-no-web-url -->
+
       <work-item-metadata-provider
         :full-path="activeItemFullPath"
         :include-filterable-flags="false"
       >
-        <!-- eslint-disable vue/custom-event-name-casing, vue/v-on-event-hyphenation-->
         <work-item-detail
           :key="activeItem.iid"
           :work-item-iid="activeItem.iid"
           :work-item-full-path="activeItemFullPath"
           :is-board="isBoard"
           is-detail-panel
-          class="js-dynamic-panel-inner work-item-detail-panel-content !gl-pt-0"
-          @deleteWorkItem="deleteWorkItem"
+          @delete-work-item="deleteWorkItem"
           @work-item-updated="handleWorkItemUpdated"
           @work-item-type-changed="$emit('work-item-type-changed', $event)"
           v-on="glListeners()"
         />
-        <!-- eslint-enable vue/custom-event-name-casing, vue/v-on-event-hyphenation -->
       </work-item-metadata-provider>
-    </div>
+    </dynamic-panel>
   </mounting-portal>
 </template>

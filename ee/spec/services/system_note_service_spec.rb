@@ -45,6 +45,16 @@ RSpec.describe SystemNoteService, feature_category: :team_planning do
     end
   end
 
+  describe '.change_workplan_note' do
+    it 'calls IssuableService' do
+      expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
+        expect(service).to receive(:change_workplan_note).with(:added)
+      end
+
+      described_class.change_workplan_note(noteable, author, :added)
+    end
+  end
+
   describe '.change_epic_date_note' do
     let(:date_type) { double }
     let(:date) { double }
@@ -221,6 +231,16 @@ RSpec.describe SystemNoteService, feature_category: :team_planning do
     end
   end
 
+  describe '.override_removed_by_requested_changes' do
+    it 'calls MergeRequestsService' do
+      expect_next_instance_of(::SystemNotes::MergeRequestsService) do |service|
+        expect(service).to receive(:override_removed_by_requested_changes)
+      end
+
+      described_class.override_removed_by_requested_changes(noteable, author)
+    end
+  end
+
   describe '.change_color_note' do
     it 'calls IssuableResourceLinksService' do
       expect_next_instance_of(::SystemNotes::IssuablesService) do |service|
@@ -241,44 +261,68 @@ RSpec.describe SystemNoteService, feature_category: :team_planning do
     end
   end
 
+  describe '.decision_recorded' do
+    let(:decision) { build_stubbed(:work_item_decision, work_item: build_stubbed(:work_item, project: project)) }
+
+    it 'calls DecisionsService' do
+      expect_next_instance_of(::SystemNotes::DecisionsService) do |service|
+        expect(service).to receive(:decision_recorded).with(decision)
+      end
+
+      described_class.decision_recorded(decision, author)
+    end
+  end
+
   describe '.agent_session_started' do
-    let(:session_id) { '123' }
+    let(:workflow) { build_stubbed(:duo_workflows_workflow) }
     let(:trigger_source) { 'User' }
     let(:service_account_user) { instance_double(User) }
 
     it 'calls AgentsService' do
       expect_next_instance_of(::SystemNotes::AgentsService) do |service|
-        expect(service).to receive(:agent_session_started).with(session_id, trigger_source, service_account_user)
+        expect(service).to receive(:agent_session_started).with(workflow, trigger_source, service_account_user)
       end
 
-      described_class.agent_session_started(noteable, project, session_id, trigger_source, service_account_user)
+      described_class.agent_session_started(noteable, project, workflow, trigger_source, service_account_user)
     end
   end
 
   describe '.agent_session_completed' do
-    let(:session_id) { '123' }
+    let(:workflow) { build_stubbed(:duo_workflows_workflow) }
     let(:service_account_user) { instance_double(User) }
 
     it 'calls AgentsService' do
       expect_next_instance_of(::SystemNotes::AgentsService) do |service|
-        expect(service).to receive(:agent_session_completed).with(session_id, service_account_user)
+        expect(service).to receive(:agent_session_completed).with(workflow, service_account_user)
       end
 
-      described_class.agent_session_completed(noteable, project, session_id, service_account_user)
+      described_class.agent_session_completed(noteable, project, workflow, service_account_user)
     end
   end
 
   describe '.agent_session_failed' do
-    let(:session_id) { '123' }
-    let(:reason) { 'dropped' }
+    let(:workflow) { build_stubbed(:duo_workflows_workflow, :failed) }
     let(:service_account_user) { instance_double(User) }
 
     it 'calls AgentsService' do
       expect_next_instance_of(::SystemNotes::AgentsService) do |service|
-        expect(service).to receive(:agent_session_failed).with(session_id, service_account_user, reason)
+        expect(service).to receive(:agent_session_failed).with(workflow, service_account_user)
       end
 
-      described_class.agent_session_failed(noteable, project, session_id, service_account_user, reason)
+      described_class.agent_session_failed(noteable, project, workflow, service_account_user)
+    end
+  end
+
+  describe '.agent_session_stopped' do
+    let(:workflow) { build_stubbed(:duo_workflows_workflow, :stopped) }
+    let(:service_account_user) { instance_double(User) }
+
+    it 'calls AgentsService' do
+      expect_next_instance_of(::SystemNotes::AgentsService) do |service|
+        expect(service).to receive(:agent_session_stopped).with(workflow, service_account_user)
+      end
+
+      described_class.agent_session_stopped(noteable, project, workflow, service_account_user)
     end
   end
 end

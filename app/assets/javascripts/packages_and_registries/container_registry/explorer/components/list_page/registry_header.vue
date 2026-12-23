@@ -98,7 +98,7 @@ export default {
 <template>
   <title-area :title="$options.i18n.CONTAINER_REGISTRY_TITLE" :metadata-loading="metadataLoading">
     <template #right-actions>
-      <slot name="commands"></slot>
+      <slot name="commands" />
     </template>
     <template v-if="imagesCount" #metadata-count>
       <metadata-item

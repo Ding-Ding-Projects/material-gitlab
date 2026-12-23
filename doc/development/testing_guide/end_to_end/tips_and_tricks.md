@@ -16,7 +16,7 @@ tasks.
 While working on the [GitLab-QA codebase](https://gitlab.com/gitlab-org/gitlab-qa), it is sometimes helpful to run the GitLab-QA pipeline
 against a specific release of the [GitLab project](https://gitlab.com/gitlab-org/gitlab). This could be
 due to reasons such as that particular GitLab release containing specific code needed for validating the changes made
-in GitLab-QA. To run a [GitLab-QA pipeline](https://gitlab.com/gitlab-org/gitlab-qa/pipelines) against
+in GitLab-QA. To run a [GitLab-QA pipeline](https://gitlab.com/gitlab-org/gitlab-qa/-/pipelines) against
 a specific GitLab release, we need to know the GitLab release version created and tagged by the omnibus pipeline.
 This can be found by either observing the `RELEASE` variable in any of the `test-on-omnibus` test jobs or
 in the last output line of the `Trigger:gitlab-docker` job triggered by the `test-on-omnibus` job. Here is an example of what the `RELEASE` string
@@ -26,7 +26,7 @@ looks like:
 registry.gitlab.com/gitlab-org/omnibus-gitlab/gitlab-ee:41b42271ff37bf79066ef3089432ee28cfd81d8c
 ```
 
-Copy this string and create a new [GitLab-QA pipeline](https://gitlab.com/gitlab-org/gitlab-qa/pipelines)
+Copy this string and create a new [GitLab-QA pipeline](https://gitlab.com/gitlab-org/gitlab-qa/-/pipelines)
 with a `RELEASE` variable and use the copied string as its value. Create another variable called `QA_IMAGE` and set it to the value
 that can be found in the `test-on-omnibus` upstream job. Here is an example of what the `QA_IMAGE` string looks like:
 
@@ -142,9 +142,9 @@ To do so, follow these steps:
 1. Create a storage bucket for the shared cache in [the `gitlab-qa-resources` GCP project](https://console.cloud.google.com/storage/browser?project=gitlab-qa-resources).
 1. SSH into the VM instance (using GCP's Web interface).
 1. Follow [the installation steps for auto-scaled runners manager](https://docs.gitlab.com/runner/executors/docker_machine/#preparing-the-environment):
-   1. [Install `gitlab-runner`](https://docs.gitlab.com/runner/install/linux-repository/#installing-gitlab-runner).
+   1. [Install `gitlab-runner`](https://docs.gitlab.com/runner/install/linux-repository/#install-gitlab-runner).
    1. [Install Docker Machine](https://web.archive.org/web/20210619101324/https://docs.docker.com/machine/install-machine/).
-   1. [Register the runner](https://docs.gitlab.com/runner/register/#linux)
+   1. [Register the runner](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)
       1. Make sure to set a specific tag for the runner.
       1. Set `docker+machine` as the runner executor.
    1. Move the service account credentials JSON file to its final destination (using `sudo`): `sudo mv home/<your-username>/gitlab-qa-resources-abc123.json /etc/gitlab-runner/service-account.json`
@@ -167,9 +167,7 @@ To do so, follow these steps:
      request_concurrency = 500
      environment = [
        "DOCKER_TLS_CERTDIR=",
-       "DOCKER_DRIVER=overlay2",
-       "FF_USE_DIRECT_DOWNLOAD=true",
-       "FF_GITLAB_REGISTRY_HELPER_IMAGE=true"
+       "DOCKER_DRIVER=overlay2"
      ]
 
      [runners.custom_build_dir]

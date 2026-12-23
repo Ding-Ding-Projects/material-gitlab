@@ -28,16 +28,12 @@ RSpec.describe IssueLinks::CreateService, feature_category: :team_planning do
     context 'when the target is in a different organization' do
       let_it_be(:other_organization) { create(:organization) }
       let_it_be(:other_group) { create(:group, organization: other_organization) }
-      let_it_be(:other_project) { create(:project, :public, group: other_group) }
+      let_it_be(:other_project) { create(:project, :public, group: other_group, guests: user) }
       let_it_be(:cross_org_issuable) { create(:issue, project: other_project) }
 
       let(:params) { { issuable_references: [cross_org_issuable.to_reference(full: true)] } }
 
       subject(:result) { described_class.new(issuable, user, params).execute }
-
-      before do
-        other_project.add_guest(user)
-      end
 
       it 'does not create the link and returns an error' do
         expect { result }.not_to change { IssueLink.count }

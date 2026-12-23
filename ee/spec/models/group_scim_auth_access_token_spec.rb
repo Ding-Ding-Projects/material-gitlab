@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GroupScimAuthAccessToken, type: :model, feature_category: :system_access do
+RSpec.describe GroupScimAuthAccessToken, feature_category: :system_access do
   describe 'associations' do
     it { is_expected.to belong_to(:group) }
   end

@@ -6,6 +6,7 @@
 - no_issuable_templates = issuable_templates(ref_project, model.to_ability_name).empty?
 - preview_url = preview_markdown_path(project, target_type: model.class.name)
 - is_merge_request = model.is_a?(MergeRequest)
+- can_summarize = is_merge_request ? can?(current_user, :access_summarize_new_merge_request, @project) : nil
 
 .form-group
   .gl-flex
@@ -31,8 +32,8 @@
                                project_id: @project.id,
                                source_branch: is_merge_request ? @merge_request.source_branch : nil,
                                target_branch: is_merge_request ? @merge_request.target_branch : nil,
-                               can_summarize: is_merge_request ? can?(current_user, :access_summarize_new_merge_request, @project).to_s : nil,
-                               summarize_disabled_reason: is_merge_request ? summarize_new_merge_request_disabled_reason(@merge_request) : nil } }
+                               can_summarize: can_summarize&.to_s,
+                               summarize_disabled_reason: can_summarize ? summarize_new_merge_request_disabled_reason(@merge_request) : nil } }
     = form.hidden_field :description
 
   - if no_issuable_templates && can?(current_user, :push_code, model.project)

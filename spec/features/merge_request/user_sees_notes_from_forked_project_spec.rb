@@ -30,7 +30,7 @@ RSpec.describe 'Merge request > User sees notes from forked project', :js, featu
   it 'user can reply to the comment', :sidekiq_might_not_need_inline do
     visit project_merge_request_path(project, merge_request)
 
-    expect(page).to have_content('A commit comment')
+    expect(page).to have_text('A commit comment')
 
     page.within('.discussion-notes') do
       find_field('Reply…').click
@@ -39,6 +39,6 @@ RSpec.describe 'Merge request > User sees notes from forked project', :js, featu
       find('.js-comment-button').click
     end
 
-    expect(page).to have_content('A reply comment')
+    expect(page).to have_text('A reply comment')
   end
 end

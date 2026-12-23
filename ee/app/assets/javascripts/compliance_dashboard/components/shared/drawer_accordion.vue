@@ -3,6 +3,7 @@ import { GlAnimatedChevronLgRightDownIcon, GlCollapse } from '@gitlab/ui';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
 export default {
+  name: 'DrawerAccordion',
   components: {
     GlCollapse,
     GlAnimatedChevronLgRightDownIcon,
@@ -39,7 +40,7 @@ export default {
         @click="toggleDetails(item)"
       >
         <div>
-          <slot name="header" :item="item"></slot>
+          <slot name="header" :item="item" />
         </div>
         <gl-animated-chevron-lg-right-down-icon
           class="gl-ml-auto"
@@ -47,7 +48,7 @@ export default {
         />
       </div>
       <gl-collapse :visible="selectedItems.includes(item)" class="gl-p-3 gl-pl-5">
-        <template v-if="glSlots().default" #default><slot :item="item"></slot></template>
+        <template v-if="glSlots().default" #default><slot :item="item" /></template>
       </gl-collapse>
     </div>
   </div>

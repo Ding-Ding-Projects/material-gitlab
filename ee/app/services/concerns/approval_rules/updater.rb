@@ -29,15 +29,20 @@ module ApprovalRules
     end
 
     def action
-      filter_eligible_users!
-      filter_eligible_groups!
-      filter_eligible_protected_branches!
+      original_params = params.dup
+      filter_eligible_params!
 
       old_protected_branches_names = nil
 
       old_protected_branches_names = rule.protected_branches.map(&:name) if rule.is_a? ApprovalProjectRule
 
-      update_rule ? success_with_audit_logging(old_protected_branches_names) : error
+      update_rule_with_retry(original_params) ? success_with_audit_logging(old_protected_branches_names) : error
+    end
+
+    def filter_eligible_params!
+      filter_eligible_users!
+      filter_eligible_groups!
+      filter_eligible_protected_branches!
     end
 
     def filter_eligible_users!
@@ -52,7 +57,7 @@ module ApprovalRules
     end
 
     def filter_project_members(users)
-      params[:users] = rule.project.members_among(users)
+      params[:users] = rule.project.team.members_among(users)
     end
 
     def filter_group_members(users)
@@ -84,9 +89,29 @@ module ApprovalRules
 
       params[:protected_branches] = ProtectedBranch.id_in(protected_branch_ids).for_project(project)
 
-      return unless project.root_namespace.is_a?(Group)
+      return unless project.root_group&.licensed_feature_available?(:group_protected_branches)
 
-      params[:protected_branches] += ProtectedBranch.id_in(protected_branch_ids).for_group(project.root_namespace)
+      params[:protected_branches] += ProtectedBranch.id_in(protected_branch_ids).for_group(project.root_group)
+    end
+
+    # A concurrent writer can add a join row (RecordNotUnique) or delete an associated record
+    # (InvalidForeignKey) after params were resolved; re-resolve them and retry once.
+    def update_rule_with_retry(original_params)
+      # A rolled-back create can leave `new_record?` false with a stale id, so read it up front.
+      new_rule = rule.new_record?
+      had_protected_branches = params[:protected_branches].present?
+
+      update_rule
+    rescue ActiveRecord::RecordNotUnique, ActiveRecord::InvalidForeignKey => e
+      raise if new_rule && e.is_a?(ActiveRecord::RecordNotUnique)
+
+      reset_rule_for_retry(e, new_rule)
+      params.replace(original_params)
+      filter_eligible_params!
+      # No protected branches means all branches, so fail and let the caller re-run rather than widen the rule.
+      raise e if had_protected_branches && params[:protected_branches].blank?
+
+      update_rule
     end
 
     def update_rule
@@ -100,6 +125,21 @@ module ApprovalRules
       }
 
       ::Gitlab::Audit::Auditor.audit(audit_context) { rule.update(params) }
+    end
+
+    def reset_rule_for_retry(error, new_rule)
+      # The rolled-back attempt leaves its audit blocks queued, so the retry would replay them.
+      rule.discard_queued_audit_events
+
+      # Both drop the join records built by the failed attempt; a new rule cannot be reloaded.
+      if new_rule
+        self.rule = rule.dup
+      else
+        rule.reset
+      end
+    rescue ActiveRecord::RecordNotFound
+      # The rule was deleted concurrently; surface the original error instead.
+      raise error
     end
 
     def success_with_audit_logging(old_protected_branches_names)
@@ -143,7 +183,7 @@ module ApprovalRules
       # Currently group approval rules support only all protected branches.
       return false if group_container? || !project.multiple_approval_rules_available?
 
-      skip_authorization || can?(current_user, :admin_project, project)
+      skip_authorization || Ability.allowed?(current_user, :admin_project, project)
     end
 
     def protected_branch_change_audit_message(rule, old_protected_branches_names)

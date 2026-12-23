@@ -30,12 +30,16 @@ describe('content/components/wrappers/html_comment', () => {
     expect(classList).not.toContain('gl-border-solid gl-border-blue-400');
   });
 
-  it('shows a blue focus border when selected', () => {
-    createWrapper({ node, selected: true });
+  describe('when selected', () => {
+    beforeEach(() => {
+      createWrapper({ node, selected: true });
+    });
 
-    const classList = wrapper.findComponent(NodeViewWrapper).attributes('class');
+    it('shows a blue focus border', () => {
+      const classList = wrapper.findComponent(NodeViewWrapper).attributes('class');
 
-    expect(classList).toContain('gl-border-solid gl-border-blue-400');
-    expect(classList).not.toContain('gl-border-dashed gl-border-default');
+      expect(classList).toContain('gl-border-solid gl-border-blue-400');
+      expect(classList).not.toContain('gl-border-dashed gl-border-default');
+    });
   });
 });

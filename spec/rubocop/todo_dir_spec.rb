@@ -152,7 +152,7 @@ RSpec.describe RuboCop::TodoDir, feature_category: :tooling do
         todo_dir.inspect_all
       end
 
-      it do
+      it 'returns only the .inspect path of the todo file' do
         is_expected.to contain_exactly("#{yaml_path}.inspect")
       end
     end

@@ -10,13 +10,12 @@ RSpec.describe MergeRequests::RequestReviewService, feature_category: :code_revi
   let(:project) { merge_request.project }
   let(:service) { described_class.new(project: project, current_user: current_user) }
   let(:result) { service.execute(merge_request, user) }
-  let(:todo_service) { spy('todo service') }
-  let(:notification_service) { spy('notification service') }
+  let(:todo_service) { instance_double(TodoService).as_null_object }
+  let(:notification_service) { instance_double(NotificationService).as_null_object }
 
   before do
     allow(NotificationService).to receive(:new) { notification_service }
-    allow(service).to receive(:todo_service).and_return(todo_service)
-    allow(service).to receive(:notification_service).and_return(notification_service)
+    allow(service).to receive_messages(todo_service: todo_service, notification_service: notification_service)
 
     reviewer.update!(state: MergeRequestReviewer.states[:reviewed])
 
@@ -60,7 +59,9 @@ RSpec.describe MergeRequests::RequestReviewService, feature_category: :code_revi
       end
 
       it 'sends email to reviewer' do
-        expect(notification_service).to receive_message_chain(:async, :review_requested_of_merge_request).with(merge_request, current_user, user)
+        expect(notification_service).to receive_message_chain(
+          :async, :review_requested_of_merge_request
+        ).with(merge_request, current_user, user)
 
         service.execute(merge_request, user)
       end
@@ -88,7 +89,9 @@ RSpec.describe MergeRequests::RequestReviewService, feature_category: :code_revi
           MergeRequests::RemoveApprovalService,
           project: project, current_user: user
         ) do |service|
-          expect(service).to receive(:execute).with(merge_request, skip_system_note: true, skip_notification: true, skip_updating_state: true).and_return({ success: true })
+          expect(service).to receive(:execute).with(
+            merge_request, skip_system_note: true, skip_notification: true, skip_updating_state: true
+          ).and_return({ success: true })
         end
 
         service.execute(merge_request, user)

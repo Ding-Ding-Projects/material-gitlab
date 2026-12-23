@@ -20,7 +20,7 @@ GitLab Duo for local development purposes. These instructions describe how to fu
 
 ### Update an existing GDK
 
-If you already have a GDK installed, you **still** must refer to the [GitLab Development Kit instructions](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/ai/) to set up DAP with the right environment variables, NGINX, your Anthropic key and more.
+If you already have a GDK installed, you still must refer to the [GitLab Development Kit instructions](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/ai/) to set up GitLab Duo Agent Platform with the right environment variables, NGINX, Google Cloud credentials, and more.
 
 ### Run `gitlab:duo:setup` task
 
@@ -100,9 +100,16 @@ If you get error [A9999](../../user/gitlab_duo_chat/troubleshooting.md#error-a99
 [AI Gateway installation instructions](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/gitlab_ai_gateway/#set-up-the-ai-gateway).
 If not, make sure to check the tests are passing in the `gitlab-ai-gateway` repository with `make test` and that `gdk tail gitlab-ai-gateway` returns no error.
 
-[A1003](../../user/gitlab_duo_chat/troubleshooting.md#error-a1003) is more around permissions, either an invalid/missing Anthropic token or a misconfiguration of `gcloud`.
+[A1003](../../user/gitlab_duo_chat/troubleshooting.md#error-a1003) is more around permissions, either a misconfiguration of `gcloud` or an invalid or missing Anthropic API key.
 
-In Agentic Chat, authentication errors may happen and not result in an A1003 error. Use `gdk tail duo-workflow-service` to make sure the workflow service runs without issues. If you see an authentication error, you need to [get a new Anthropic key](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/ai/#set-up-anthropic-api-key) and [re-run the ai-setup script](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/gitlab_ai_gateway/#set-up-the-ai-gateway)
+In Agentic Chat, authentication errors might happen and not result in an A1003 error.
+To find and fix authentication errors:
+
+1. Run `gdk tail duo-workflow-service` and check the output for authentication errors.
+1. Check your Google Cloud credentials.
+   Agent Platform defaults to Anthropic models on Vertex AI, so [set up Google Cloud Platform](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/ai/#set-up-google-cloud-platform) again.
+1. If you use a direct Anthropic API key instead, [create a new one](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/ai/#optional-anthropic-api-key).
+1. [Re-run the ai-setup script](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/gitlab_ai_gateway/#set-up-the-ai-gateway).
 
 ### Tips for local development
 
@@ -114,8 +121,13 @@ In Agentic Chat, authentication errors may happen and not result in an A1003 err
    the network inspector instead of the Sidekiq logs. To do that, temporarily alter
    the `perform_for` method in `Llm::CompletionWorker` class by changing
    `perform_async` to `perform_inline`.
-1. When testing model selection, add `export FETCH_MODEL_SELECTION_DATA_FROM_LOCAL=1` to your `env.runit` file, so that
-   your GDK fetches model information from your local AI Gateway rather than cloud-connected AIGW.
+1. When testing model selection, add `FETCH_MODEL_SELECTION_DATA_FROM_LOCAL: "1"` to the `env` section of your
+   [`gdk.yml`](https://gitlab-org.gitlab.io/gitlab-development-kit/configuration/#environment-variables) file,
+   then run `gdk restart`.
+   Your GDK then fetches model information from your local AI Gateway
+   rather than the cloud-connected AI Gateway.
+1. `bin/rails runner` and `bin/rails console` do not load the `env` section of `gdk.yml`.
+   To run Rails code with the same environment variables as GDK, use `gdk rails runner` or `gdk rails console`.
 
 ## Feature development (Abstraction Layer)
 
@@ -150,10 +162,10 @@ else:
   # Build a prompt from the old prompt template
 ```
 
-**IMPORTANT**: At the [cleaning up](../feature_flags/controls.md#cleaning-up) step, remove the feature flag in AI Gateway repository before removing the flag in GitLab-Rails repository.
+At the [cleaning up](../feature_flags/controls.md#cleaning-up) step, remove the feature flag in AI Gateway repository before removing the flag in GitLab-Rails repository.
 If you clean up the flag in GitLab-Rails repository at first, the feature flag in AI Gateway will be disabled immediately as it's the default state, hence you might encounter a surprising behavior.
 
-**IMPORTANT**: Cleaning up the feature flag in AI Gateway will immediately distribute the change to all GitLab instances, including GitLab.com, GitLab Self-Managed, and GitLab Dedicated.
+Cleaning up the feature flag in AI Gateway will immediately distribute the change to all GitLab instances, including GitLab.com, GitLab Self-Managed, and GitLab Dedicated.
 
 **Technical details**:
 

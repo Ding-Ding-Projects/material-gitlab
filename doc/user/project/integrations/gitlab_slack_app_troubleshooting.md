@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting GitLab for Slack app
 description: "Troubleshooting guide for the GitLab for Slack app. Covers common issues like missing projects and notification problems."
 ---
@@ -17,7 +17,7 @@ When working with the GitLab for Slack app, you might encounter the following is
 
 ## App does not appear in the list of integrations
 
-The GitLab for Slack app might not appear in the list of integrations. To have the GitLab for Slack app on your GitLab Self-Managed instance, an administrator must [enable the integration](../../../administration/settings/slack_app.md). On GitLab.com, the GitLab for Slack app is available by default.
+The GitLab for Slack app might not appear in the list of integrations. To have the GitLab for Slack app on your GitLab Self-Managed instance, an administrator must [turn on the integration](../../../administration/settings/slack_app.md). On GitLab.com, the GitLab for Slack app is available by default.
 
 ## Error: `Project or alias not found`
 
@@ -32,7 +32,7 @@ To resolve this issue, ensure:
 
 - The project full path is correct.
 - If using a [project alias](gitlab_slack_application.md#create-a-project-alias), the alias is correct.
-- The GitLab for Slack app is [enabled for the project](gitlab_slack_application.md#from-the-project-or-group-settings).
+- The GitLab for Slack app is [turned on for the project](gitlab_slack_application.md#install-from-the-group-or-project-settings).
 
 ## Slash commands return `dispatch_failed` in Slack
 
@@ -61,9 +61,37 @@ You might encounter error `422: The change you requested was rejected` when tryi
 
 To resolve this issue:
 
-1. Search in your namespace for projects with similar names and have the GitLab for Slack app enabled.
+1. Search your namespace for projects with similar names that have the GitLab for Slack app turned on.
 1. Check among these projects for those with the same alias name as the failed project.
-1. Edit the alias, make it different, and retry enabling GitLab for Slack app for the failed project.
+1. Edit the alias, make it different, and try to turn on the GitLab for Slack app for the failed project again.
+
+## Error: `Slack access was not saved because...`
+
+When [GitLab Duo reads public Slack channels](gitlab_slack_application.md#use-gitlab-duo-in-slack),
+you might get one of these errors in GitLab:
+
+```plaintext
+Slack access was not saved because you allowed it for a different Slack workspace. Try again and choose the workspace you started from.
+```
+
+```plaintext
+Slack access was not saved because GitLab could not check which Slack workspace you allowed it for.
+```
+
+This issue occurs when:
+
+- You allow access for a Slack workspace other than the one you started from.
+  For example, you picked another workspace on the Slack page, or you're not signed in to the one you started from.
+- GitLab cannot check with Slack which Slack workspace you allowed access for. For example, Slack does not respond.
+
+GitLab does not save the new access. If you already connected Slack, GitLab keeps that connection.
+
+To resolve this issue:
+
+1. In the error message, select {{< ui text="Try again" >}}.
+1. On the Slack page, check the Slack workspace.
+   If it's not the one you started from, select it from the {{< external-ui text="Where do you want to use GitLab?" >}} dropdown list.
+1. Select {{< external-ui text="Allow" >}}.
 
 ## GitLab Duo `@mention` failures
 
@@ -71,16 +99,14 @@ When you `@mention` the GitLab app in Slack to trigger GitLab Duo, the app posts
 back to the thread if something goes wrong.
 Use the message text to identify the cause and apply the fix.
 
+GitLab Duo runs in the [GitLab Duo group](gitlab_slack_application.md#choose-where-gitlab-duo-runs)
+of the Slack workspace, so the message names the setting that stopped your request and who can change it.
+
 | Slack message | Cause | Fix |
 |---|---|---|
 | Lock emoji (🔒) and an authorization prompt | Your Slack account is not linked to a GitLab account. | Complete the authorization flow to link your Slack and GitLab accounts. |
-| `"You do not have access to this feature yet"` | The `slack_duo_agent` feature flag is not enabled for your account. | Ask an administrator to enable the feature flag for your user. |
-| `"This feature requires GitLab Duo Agent Platform"` | Your account does not have a GitLab Duo Agent Platform license. | Check your GitLab Duo entitlement with your administrator. |
-| `"Set your default Duo namespace in your preferences"` | Your GitLab account has no default Duo namespace configured. | Set a default Duo namespace in your GitLab preferences. On GitLab.com, you must have an active GitLab Duo add-on seat in the namespace. |
-| `"The Duo Developer flow is not enabled for your namespace"` | The foundational Duo flow is not enabled for your namespace. | Ask a group owner to enable the flow in GitLab Duo Agent Platform settings. |
-| `"Could not set up the service account…"` | The service account for your namespace could not be provisioned. | Check your namespace GitLab Duo configuration and service account provisioning. |
-| `"Could not set up the workspace project…"` | GitLab could not find or create the `duo-workspace` project in your namespace. | Verify that you can create projects in the namespace. Your role and the namespace `project_creation_level` setting must allow project creation. |
-| `"Failed to start the Duo Developer workflow"` or `"Something went wrong…"` | The Duo flow trigger or execution failed. | Check the CI job logs and GitLab integration logs for details. |
+| `"GitLab Duo in Slack can't run in a group that restricts access by IP address…"` | The top-level group [restricts access by IP address](../../group/access_and_permissions.md#restrict-group-access-by-ip-address). GitLab Duo in Slack runs your request from GitLab servers, not from your network, so the group refuses it. | Use GitLab Duo in GitLab instead. On GitLab Self-Managed and GitLab Dedicated, an administrator can add the addresses of the GitLab servers to the [globally-allowed IP address ranges](../../../administration/settings/visibility_and_access_controls.md#configure-globally-allowed-ip-address-ranges), which applies to every group on the instance. For more information, see [issue 639778](https://gitlab.com/gitlab-org/gitlab/-/work_items/639778). |
+| `"Failed to start the GitLab Duo session"` or `"Something went wrong…"` | The GitLab Duo flow failed to start or run. | Check the GitLab Duo session and the GitLab integration logs for details. |
 
 ### Debugging tips for GitLab Duo `@mention`
 
@@ -92,8 +118,6 @@ Use the message text to identify the cause and apply the fix.
   received and processed.
 - If the bot cannot react or reply at all, the issue is likely with the Slack integration
   configuration or bot token. Check `integrations_json.log` for entries with
-  `"message": "SlackInstallation record has no bot token"`. If the bot reacts but then
-  posts an error, the issue is with the user-side authorization gates or namespace resolution.
-- The `duo-workspace` project is created automatically the first time a flow runs and reused
-  afterward. If project creation fails, use a namespace where you have at least the Maintainer
-  role, or ask a group owner to adjust the `project_creation_level` setting.
+  `"message": "SlackInstallation record has no bot token"`. If the bot posts an error,
+  the workspace has no GitLab Duo group, or GitLab Duo refused to start the session.
+  The error names the setting to check.

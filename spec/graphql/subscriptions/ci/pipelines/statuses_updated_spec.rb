@@ -103,6 +103,14 @@ RSpec.describe Subscriptions::Ci::Pipelines::StatusesUpdated, feature_category: 
         end
       end
 
+      context 'when subscribed by a project path that is stale after a rename' do
+        subject(:subscription) { resolver.resolve_with_support(project_full_path: 'old/path') }
+
+        it 'returns the resolved pipeline, because the topic already matches the project' do
+          expect(subscription).to eq(pipeline)
+        end
+      end
+
       context 'when pipeline belongs to a different project' do
         let(:other_project) { create(:project, developers: [current_user]) }
         let(:project_id) { other_project.to_gid }
@@ -114,12 +122,7 @@ RSpec.describe Subscriptions::Ci::Pipelines::StatusesUpdated, feature_category: 
 
       context 'when user can not read the specific pipeline' do
         before do
-          # Let all checks pass by default
-          allow(Ability).to receive(:allowed?).and_call_original
-
-          allow(Ability).to receive(:allowed?)
-            .with(current_user, :read_pipeline, pipeline)
-            .and_return(false)
+          stub_ability(current_user, pipeline, read_pipeline: false)
         end
 
         it 'filters out the update' do

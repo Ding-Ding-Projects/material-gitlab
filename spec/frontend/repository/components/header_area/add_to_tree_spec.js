@@ -5,6 +5,7 @@ import { mount } from '@vue/test-utils';
 import AddToTree from '~/repository/components/header_area/add_to_tree.vue';
 import UploadBlobModal from '~/repository/components/upload_blob_modal.vue';
 import NewDirectoryModal from '~/repository/components/new_directory_modal.vue';
+import ForkSuggestionModal from '~/repository/components/header_area/fork_suggestion_modal.vue';
 import waitForPromises from 'helpers/wait_for_promises';
 
 import permissionsQuery from 'shared_queries/repository/permissions.query.graphql';
@@ -61,7 +62,7 @@ describe('Add to tree dropdown and modal components', () => {
     },
   });
 
-  const factory = ({ currentPath, extraProps = {}, mockRoute = {} } = {}) => {
+  const factory = ({ currentPath, extraProps = {} } = {}) => {
     const apolloProvider = createApolloProvider([[permissionsQuery, permissionsQuerySpy]]);
 
     apolloProvider.clients.defaultClient.cache.writeQuery({
@@ -86,7 +87,6 @@ describe('Add to tree dropdown and modal components', () => {
       mocks: {
         $route: {
           name: 'treePath',
-          ...mockRoute,
         },
       },
       mixins: [
@@ -103,6 +103,7 @@ describe('Add to tree dropdown and modal components', () => {
   const findDropdownGroup = () => wrapper.findComponent(GlDisclosureDropdownGroup);
   const findUploadBlobModal = () => wrapper.findComponent(UploadBlobModal);
   const findNewDirectoryModal = () => wrapper.findComponent(NewDirectoryModal);
+  const findForkSuggestionModal = () => wrapper.findComponent(ForkSuggestionModal);
 
   beforeEach(() => {
     permissionsQuerySpy = jest.fn().mockResolvedValue(createPermissionsQueryResponse());
@@ -111,7 +112,6 @@ describe('Add to tree dropdown and modal components', () => {
   });
 
   afterEach(() => {
-    wrapper?.destroy();
     jest.resetAllMocks();
   });
 
@@ -133,26 +133,32 @@ describe('Add to tree dropdown and modal components', () => {
       await waitForPromises();
     });
 
-    it('does not render add to tree dropdown when permissions are false', async () => {
-      factory({
-        currentPath: '/',
-        extraProps: {
-          canCollaborate: false,
-        },
-      });
-      await nextTick();
+    describe('when permissions are false', () => {
+      it('does not render add to tree dropdown before the permissions query settles', async () => {
+        factory({
+          currentPath: '/',
+          extraProps: {
+            canCollaborate: false,
+          },
+        });
+        await nextTick();
 
-      expect(findDropdown().exists()).toBe(false);
+        expect(findDropdown().exists()).toBe(false);
+      });
     });
 
-    it('renders add to tree dropdown when permissions are true', () => {
+    it('renders add to tree dropdown', () => {
       expect(findDropdown().exists()).toBe(true);
     });
 
-    it('tracks clicking event when dropdown is shown', async () => {
-      await findDropdown().vm.$emit('shown');
+    describe('when dropdown is shown', () => {
+      beforeEach(async () => {
+        await findDropdown().vm.$emit('shown');
+      });
 
-      expect(trackingSpy).toHaveBeenCalledWith(ADD_DROPDOWN_CLICK);
+      it('tracks clicking event', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(ADD_DROPDOWN_CLICK);
+      });
     });
 
     it('tracks new file click event', async () => {
@@ -197,13 +203,17 @@ describe('Add to tree dropdown and modal components', () => {
       });
     });
 
-    it('tracks clicking event when uploading a file', async () => {
-      await waitForPromises();
+    describe('when uploading a file', () => {
+      beforeEach(async () => {
+        await waitForPromises();
 
-      await findDropdown().vm.$emit('shown');
-      await wrapper.find('[data-testid="upload-file-menu-item"]').trigger('click');
+        await findDropdown().vm.$emit('shown');
+        await wrapper.find('[data-testid="upload-file-menu-item"]').trigger('click');
+      });
 
-      expect(trackingSpy).toHaveBeenCalledWith(UPLOAD_FILE_CLICK);
+      it('tracks clicking event', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(UPLOAD_FILE_CLICK);
+      });
     });
   });
 
@@ -230,51 +240,63 @@ describe('Add to tree dropdown and modal components', () => {
       expect(findNewDirectoryModal().props('path')).toBe('root/master/some_dir');
     });
 
-    it('tracks clicking event when creating a new directory', async () => {
-      await waitForPromises();
+    describe('when creating a new directory', () => {
+      beforeEach(async () => {
+        await waitForPromises();
 
-      await findDropdown().vm.$emit('shown');
-      await wrapper.find('[data-testid="new-directory-menu-item"]').trigger('click');
+        await findDropdown().vm.$emit('shown');
+        await wrapper.find('[data-testid="new-directory-menu-item"]').trigger('click');
+      });
 
-      expect(trackingSpy).toHaveBeenCalledWith(NEW_DIRECTORY_CLICK);
+      it('tracks clicking event', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(NEW_DIRECTORY_CLICK);
+      });
     });
   });
 
   describe('"this repository" dropdown group', () => {
-    it('renders when user has pushCode permissions', async () => {
-      permissionsQuerySpy.mockResolvedValue(
-        createPermissionsQueryResponse({
-          pushCode: true,
-        }),
-      );
+    describe('when user has pushCode permissions', () => {
+      beforeEach(async () => {
+        permissionsQuerySpy.mockResolvedValue(
+          createPermissionsQueryResponse({
+            pushCode: true,
+          }),
+        );
 
-      factory({
-        currentPath: '/',
-        extraProps: {
-          canCollaborate: true,
-        },
+        factory({
+          currentPath: '/',
+          extraProps: {
+            canCollaborate: true,
+          },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDropdownGroup().props('group').name).toBe('This repository');
+      it('renders', () => {
+        expect(findDropdownGroup().props('group').name).toBe('This repository');
+      });
     });
 
-    it('does not render when user does not have pushCode permissions', async () => {
-      permissionsQuerySpy.mockResolvedValue(
-        createPermissionsQueryResponse({
-          pushCode: false,
-        }),
-      );
+    describe('when user does not have pushCode permissions', () => {
+      beforeEach(async () => {
+        permissionsQuerySpy.mockResolvedValue(
+          createPermissionsQueryResponse({
+            pushCode: false,
+          }),
+        );
 
-      factory({
-        currentPath: '/',
-        extraProps: {
-          canCollaborate: true,
-        },
+        factory({
+          currentPath: '/',
+          extraProps: {
+            canCollaborate: true,
+          },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDropdownGroup().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findDropdownGroup().exists()).toBe(false);
+      });
     });
 
     describe('tracks repository actions', () => {
@@ -294,20 +316,102 @@ describe('Add to tree dropdown and modal components', () => {
         await waitForPromises();
       });
 
-      it('tracks clicking event when creating a new branch', async () => {
-        await findDropdown().vm.$emit('shown');
-        await wrapper.find('[data-testid="new-branch-menu-item"]').trigger('click');
+      describe('when creating a new branch', () => {
+        beforeEach(async () => {
+          await findDropdown().vm.$emit('shown');
+          await wrapper.find('[data-testid="new-branch-menu-item"]').trigger('click');
+        });
 
-        expect(trackingSpy).toHaveBeenCalledWith(NEW_BRANCH_CLICK);
-        expect(visitUrlSpy).toHaveBeenCalled();
+        it('tracks clicking event', () => {
+          expect(trackingSpy).toHaveBeenCalledWith(NEW_BRANCH_CLICK);
+          expect(visitUrlSpy).toHaveBeenCalled();
+        });
       });
 
-      it('tracks clicking event when creating a new tag', async () => {
-        await findDropdown().vm.$emit('shown');
-        await wrapper.find('[data-testid="new-tag-menu-item"]').trigger('click');
+      describe('when creating a new tag', () => {
+        beforeEach(async () => {
+          await findDropdown().vm.$emit('shown');
+          await wrapper.find('[data-testid="new-tag-menu-item"]').trigger('click');
+        });
 
-        expect(trackingSpy).toHaveBeenCalledWith(NEW_TAG_CLICK);
-        expect(visitUrlSpy).toHaveBeenCalled();
+        it('tracks clicking event', () => {
+          expect(trackingSpy).toHaveBeenCalledWith(NEW_TAG_CLICK);
+          expect(visitUrlSpy).toHaveBeenCalled();
+        });
+      });
+    });
+  });
+  describe('when the user cannot edit the tree but can fork', () => {
+    const forkPaths = {
+      forkNewBlobPath: '/fork/new/blob',
+      forkUploadBlobPath: '/fork/upload/blob',
+      forkNewDirectoryPath: '/fork/new/directory',
+    };
+
+    const createForkableComponent = async ({ pushCode }) => {
+      permissionsQuerySpy.mockResolvedValue(
+        createPermissionsQueryResponse({ pushCode, forkProject: true, createMergeRequestIn: true }),
+      );
+      factory({
+        currentPath: '/',
+        extraProps: { canCollaborate: false, canEditTree: false, ...forkPaths },
+      });
+      await waitForPromises();
+    };
+
+    describe('and cannot push code', () => {
+      beforeEach(() => createForkableComponent({ pushCode: false }));
+
+      it('renders the fork suggestion modal hidden', () => {
+        expect(findForkSuggestionModal().props('visible')).toBe(false);
+      });
+
+      it.each`
+        testId                       | forkPath
+        ${'new-file-menu-item'}      | ${forkPaths.forkNewBlobPath}
+        ${'upload-file-menu-item'}   | ${forkPaths.forkUploadBlobPath}
+        ${'new-directory-menu-item'} | ${forkPaths.forkNewDirectoryPath}
+      `('$testId opens the fork suggestion modal for $forkPath', async ({ testId, forkPath }) => {
+        const item = wrapper.find(`[data-testid="${testId}"]`);
+
+        expect(item.find('a').exists()).toBe(false);
+
+        await item.trigger('click');
+
+        expect(findForkSuggestionModal().props()).toMatchObject({ visible: true, forkPath });
+      });
+
+      describe('when it emits hide', () => {
+        beforeEach(async () => {
+          await wrapper.find('[data-testid="new-file-menu-item"]').trigger('click');
+          await findForkSuggestionModal().vm.$emit('hide');
+        });
+
+        it('hides the modal', () => {
+          expect(findForkSuggestionModal().props('visible')).toBe(false);
+        });
+      });
+
+      describe('when the modal is hidden', () => {
+        let focusToggle;
+
+        beforeEach(async () => {
+          focusToggle = jest.spyOn(findDropdown().vm, 'focusToggle');
+
+          await findForkSuggestionModal().vm.$emit('hidden');
+        });
+
+        it('focuses the add to tree toggle', () => {
+          expect(focusToggle).toHaveBeenCalled();
+        });
+      });
+    });
+
+    describe('and can push code', () => {
+      beforeEach(() => createForkableComponent({ pushCode: true }));
+
+      it('does not render the fork suggestion modal', () => {
+        expect(findForkSuggestionModal().exists()).toBe(false);
       });
     });
   });

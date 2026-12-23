@@ -15,7 +15,7 @@ RSpec.describe Gitlab::CodeOwners::UsersLoader, feature_category: :source_code_m
   end
 
   let(:extractor) { Gitlab::CodeOwners::ReferenceExtractor.new(text) }
-  let(:entry) { double('Entries') }
+  let(:entry) { instance_double(Gitlab::CodeOwners::Entry) }
 
   describe '#load_to' do
     subject(:load_users) do
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::CodeOwners::UsersLoader, feature_category: :source_code_m
       allow(entry).to receive(:add_matching_users_from)
     end
 
-    context 'input has no matching e-mail or usernames' do
+    context 'when input has no matching e-mail or usernames' do
       let(:text) { 'My test' }
 
       it 'returns an empty list of users' do
@@ -36,7 +36,7 @@ RSpec.describe Gitlab::CodeOwners::UsersLoader, feature_category: :source_code_m
       end
     end
 
-    context 'nil input' do
+    context 'when input is nil' do
       let(:text) { nil }
 
       it 'returns an empty relation when nil was passed' do
@@ -91,7 +91,7 @@ RSpec.describe Gitlab::CodeOwners::UsersLoader, feature_category: :source_code_m
       expect(entry).to have_received(:add_matching_users_from).with([])
     end
 
-    context 'input as array of strings' do
+    context 'when input is an array of strings' do
       let(:text) { super().lines }
 
       it 'is treated as one string' do
@@ -124,7 +124,6 @@ RSpec.describe Gitlab::CodeOwners::UsersLoader, feature_category: :source_code_m
     let_it_be(:non_member) { create(:user) }
 
     let(:valid_users) { [developer, maintainer] }
-    let(:invalid_users) { [blocked_developer, deactivated_developer, non_member] }
 
     let(:loader) do
       names = [

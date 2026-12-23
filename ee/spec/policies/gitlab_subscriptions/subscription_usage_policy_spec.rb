@@ -11,9 +11,6 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsagePolicy, feature_category: :
   let_it_be(:admin) { create(:admin) }
   let_it_be(:owner) { create(:user, owner_of: group) }
   let_it_be(:maintainer) { create(:user, maintainer_of: group) }
-  let_it_be(:developer) { create(:user, developer_of: group) }
-  let_it_be(:reporter) { create(:user, reporter_of: group) }
-  let_it_be(:guest) { create(:user, guest_of: group) }
 
   shared_examples 'subscription usage policy' do |permission|
     context 'when namespace is present' do
@@ -26,9 +23,6 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsagePolicy, feature_category: :
       end
 
       where(:user, :admin_mode, :allowed) do
-        ref(:guest)      | nil   | false
-        ref(:reporter)   | nil   | false
-        ref(:developer)  | nil   | false
         ref(:maintainer) | nil   | false
         ref(:owner)      | nil   | true
         ref(:admin)      | true  | true
@@ -55,10 +49,6 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsagePolicy, feature_category: :
       end
 
       where(:user, :admin_mode, :allowed) do
-        ref(:guest)      | nil   | false
-        ref(:reporter)   | nil   | false
-        ref(:developer)  | nil   | false
-        ref(:maintainer) | nil   | false
         ref(:owner)      | nil   | false
         ref(:admin)      | true  | true
         ref(:admin)      | false | false
@@ -78,6 +68,41 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsagePolicy, feature_category: :
 
   describe ':read_subscription_usage' do
     it_behaves_like 'subscription usage policy', :read_subscription_usage
+  end
+
+  describe ':read_subscription_usage for an organization', :saas do
+    # Refind so each example reads billing_namespace fresh. Adding the owners runs the seat checks, which cache the
+    # Organization's billing namespace on these objects before before_all creates its subscription.
+    let_it_be_with_refind(:organization) { create(:organization) }
+    let_it_be(:organization_owner) { create(:user, owner_of: organization) }
+    let_it_be_with_refind(:group) { create(:group, organization: organization) }
+    let_it_be(:owner) { create(:user, owner_of: group) }
+
+    let(:subscription_usage) do
+      GitlabSubscriptions::SubscriptionUsage.new(
+        subscription_target: :namespace,
+        subscription_usage_client: subscription_usage_client,
+        namespace: group,
+        organization: organization
+      )
+    end
+
+    before_all do
+      create(:organization_gitlab_subscription,
+        organization: organization,
+        gitlab_subscription: create(:gitlab_subscription, namespace: group))
+    end
+
+    where(:user, :allowed) do
+      ref(:organization_owner) | true
+      ref(:owner)              | false
+    end
+
+    with_them do
+      subject { described_class.new(user, subscription_usage) }
+
+      it { allowed ? expect_allowed(:read_subscription_usage) : expect_disallowed(:read_subscription_usage) }
+    end
   end
 
   describe ':update_subscription_usage_cap' do

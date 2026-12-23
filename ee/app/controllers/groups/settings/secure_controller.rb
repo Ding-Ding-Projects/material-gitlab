@@ -6,9 +6,12 @@ module Groups
       layout 'group_settings'
 
       before_action :check_feature_availability
-      before_action :authorize_admin_group!
+      before_action :authorize_admin_group!, except: [:update]
+      before_action :authorize_update_dependency_firewall_setting!, only: [:update]
+      before_action :check_ai_governance_availability!, only: [:ai_governance]
 
-      feature_category :dependency_firewall
+      feature_category :dependency_firewall, [:show, :update]
+      feature_category :ai_governance, [:ai_governance]
       urgency :low
 
       def show; end
@@ -23,14 +26,36 @@ module Groups
         redirect_to group_settings_secure_path(group, anchor: 'js-dependency-firewall-settings')
       end
 
+      def ai_governance
+        if Groups::UpdateService.new(group, current_user, ai_governance_params).execute
+          render json: {}, status: :ok
+        else
+          render json: { message: group.errors.full_messages.to_sentence }, status: :unprocessable_entity
+        end
+      end
+
       private
 
       def check_feature_availability
         render_404 unless group.secure_settings_available?
       end
 
+      def check_ai_governance_availability!
+        render_404 unless group.ai_governance_setting_available?
+      end
+
       def dependency_firewall_params
         params.require(:group).permit(:dependency_firewall_enabled)
+      end
+
+      def ai_governance_params
+        params.require(:group).permit(
+          :ai_governance_enabled,
+          :lock_ai_governance_enabled,
+          :ai_audit_events_storage_enabled,
+          :lock_ai_audit_events_storage_enabled,
+          *::Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS
+        )
       end
     end
   end

@@ -43,23 +43,32 @@ RSpec.describe ::Ci::Deployments::DestroyService, feature_category: :continuous_
 
   let(:user) { project.first_owner }
 
-  subject { described_class.new(project, user) }
+  subject(:service) { described_class.new(project, user) }
 
   context 'when deleting a deployment' do
     it 'delete is accepted for old deployment' do
-      expect(subject.execute(old_deploy)).to be_success
+      expect(service.execute(old_deploy)).to be_success
     end
 
     it 'does not delete a running deployment' do
-      response = subject.execute(running_deploy)
+      response = service.execute(running_deploy)
       expect(response).to be_an_error
       expect(response.message).to eq("Cannot destroy running deployment")
     end
 
     it 'does not delete the last deployment' do
-      response = subject.execute(deploy)
+      response = service.execute(deploy)
       expect(response).to be_an_error
       expect(response.message).to eq("Deployment currently deployed to environment")
+    end
+
+    context 'when the user cannot delete deployments' do
+      let(:user) { create(:user, developer_of: project) }
+
+      it 'raises an access denied error and keeps the deployment' do
+        expect { service.execute(old_deploy) }.to raise_error(Gitlab::Access::AccessDeniedError)
+        expect(Deployment.exists?(old_deploy.id)).to be(true)
+      end
     end
   end
 end

@@ -4,6 +4,7 @@ module Types
   module Cd
     class EnvironmentDriverBindingType < ::Types::BaseObject
       graphql_name 'CdEnvironmentDriverBinding'
+      feature_category :continuous_delivery
       description 'Continuous deployment environment driver binding.'
 
       connection_type_class Types::CountableConnectionType

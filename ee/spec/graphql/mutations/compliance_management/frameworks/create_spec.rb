@@ -14,7 +14,7 @@ RSpec.describe Mutations::ComplianceManagement::Frameworks::Create, feature_cate
   subject(:mutation_result) { mutation.resolve(**params) }
 
   describe '#resolve' do
-    context 'feature is unlicensed' do
+    context 'when feature is unlicensed' do
       before do
         stub_licensed_features(custom_compliance_frameworks: false)
       end
@@ -28,12 +28,12 @@ RSpec.describe Mutations::ComplianceManagement::Frameworks::Create, feature_cate
       end
     end
 
-    context 'feature is licensed' do
+    context 'when feature is licensed' do
       before do
         stub_licensed_features(custom_compliance_frameworks: true, evaluate_group_level_compliance_pipeline: true)
       end
 
-      context 'current_user is not group namespace owner' do
+      context 'when current_user is not group namespace owner' do
         it 'does not create a new compliance framework' do
           expect { mutation_result }.not_to change { namespace.compliance_management_frameworks.count }
         end
@@ -43,7 +43,7 @@ RSpec.describe Mutations::ComplianceManagement::Frameworks::Create, feature_cate
         end
       end
 
-      context 'current_user is group owner' do
+      context 'when current_user is group owner' do
         before_all do
           namespace.add_owner(current_user)
         end
@@ -53,18 +53,18 @@ RSpec.describe Mutations::ComplianceManagement::Frameworks::Create, feature_cate
         end
       end
 
-      context 'current_user is personal namespace owner' do
+      context 'when current_user is personal namespace owner' do
         let_it_be(:namespace) { create(:user_namespace) }
 
         let(:current_user) { namespace.owner }
 
-        context 'framework parameters are valid' do
+        context 'when framework parameters are valid' do
           it 'does not create a new compliance framework' do
             expect { mutation_result }.not_to change { namespace.compliance_management_frameworks.count }
           end
         end
 
-        context 'namespace does not exist' do
+        context 'when namespace does not exist' do
           let(:params) { valid_params.merge(namespace_path: 'not_a_path') }
 
           it 'raises an error' do
@@ -72,7 +72,7 @@ RSpec.describe Mutations::ComplianceManagement::Frameworks::Create, feature_cate
           end
         end
 
-        context 'framework parameters are invalid' do
+        context 'when framework parameters are invalid' do
           subject(:mutation_result) { mutation.resolve(**invalid_color_params) }
 
           it 'does not create a new compliance framework' do

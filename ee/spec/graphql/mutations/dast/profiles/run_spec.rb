@@ -6,7 +6,7 @@ RSpec.describe Mutations::Dast::Profiles::Run, :dynamic_analysis,
   feature_category: :dynamic_application_security_testing do
   include GraphqlHelpers
 
-  let_it_be_with_refind(:project) { create(:project, :repository) }
+  let_it_be_with_refind(:project) { create(:project, :small_repo) }
 
   let_it_be(:current_user) { create(:user) }
   let_it_be(:branch_name) { project.default_branch }
@@ -19,14 +19,14 @@ RSpec.describe Mutations::Dast::Profiles::Run, :dynamic_analysis,
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:resolve_mutation) do
       mutation.resolve(id: dast_profile_id)
     end
 
     context 'when on demand scan licensed feature is not available' do
       it 'raises an exception' do
         stub_licensed_features(security_on_demand_scans: false)
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -36,7 +36,7 @@ RSpec.describe Mutations::Dast::Profiles::Run, :dynamic_analysis,
       end
 
       context 'when the user can run a dast scan' do
-        before do
+        before_all do
           project.add_developer(current_user)
         end
 
@@ -50,12 +50,12 @@ RSpec.describe Mutations::Dast::Profiles::Run, :dynamic_analysis,
               )
             end
 
-            before do
+            before_all do
               project.add_maintainer(current_user)
             end
 
             it 'makes the variable available to the dast build' do
-              subject
+              resolve_mutation
 
               dast_build = pipeline.builds.find_by!(name: 'dast')
               variable = dast_build.variables.find { |var| var[:key] == dast_site_profile_secret_variable.key }
@@ -78,7 +78,7 @@ RSpec.describe Mutations::Dast::Profiles::Run, :dynamic_analysis,
           let(:dast_profile_id) { global_id_of(model_name: 'Dast::Profile', id: 'does_not_exist') }
 
           it 'raises an exception' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
 
@@ -91,7 +91,7 @@ RSpec.describe Mutations::Dast::Profiles::Run, :dynamic_analysis,
 
           context 'when target is not validated' do
             it 'communicates failure' do
-              expect(subject[:errors]).to include('Cannot run active scan against unvalidated target')
+              expect(resolve_mutation[:errors]).to include('Cannot run active scan against unvalidated target')
             end
           end
 
@@ -107,7 +107,7 @@ RSpec.describe Mutations::Dast::Profiles::Run, :dynamic_analysis,
                 )
               )
 
-              expect(subject[:errors]).to be_empty
+              expect(resolve_mutation[:errors]).to be_empty
             end
           end
         end

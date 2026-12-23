@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 
 RSpec.describe Sidebars::Concerns::ContainerWithHtmlOptions, feature_category: :navigation do
-  subject do
+  subject(:container) do
     Class.new do
       include Sidebars::Concerns::ContainerWithHtmlOptions
 
@@ -15,7 +15,7 @@ RSpec.describe Sidebars::Concerns::ContainerWithHtmlOptions, feature_category: :
 
   describe '#container_html_options' do
     it 'includes by default aria-label attribute' do
-      expect(subject.container_html_options).to eq(aria: { label: 'Foo' })
+      expect(container.container_html_options).to eq(aria: { label: 'Foo' })
     end
   end
 end

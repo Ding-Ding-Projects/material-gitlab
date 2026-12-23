@@ -27,10 +27,10 @@ export default {
 
 <template>
   <div v-if="isImmutable">
-    <gl-badge :id="tagRowId" boundary="viewport" class="gl-ml-4" data-testid="immutable-badge">
+    <gl-badge :id="tagRowId" boundary="viewport" class="gl-ml-4">
       {{ s__('ContainerRegistry|immutable') }}
     </gl-badge>
-    <gl-popover :target="tagRowId" data-testid="immutable-popover">
+    <gl-popover :target="tagRowId">
       {{ s__('ContainerRegistry|This container image tag cannot be overwritten or deleted.') }}
     </gl-popover>
   </div>

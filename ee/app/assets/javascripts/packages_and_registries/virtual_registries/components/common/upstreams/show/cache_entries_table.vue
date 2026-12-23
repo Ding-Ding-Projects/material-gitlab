@@ -51,7 +51,7 @@ export default {
   },
   computed: {
     canDelete() {
-      return this.glAbilities.destroyVirtualRegistry;
+      return this.glAbilities.deleteVirtualRegistry;
     },
     fields() {
       return [

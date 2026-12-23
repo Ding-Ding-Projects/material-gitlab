@@ -10,17 +10,17 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
   let_it_be(:project) { create(:project, :public, group: group, creator: user) }
   let(:link) { empty_html_link }
 
-  subject { described_class.new(Banzai::RenderContext.new(project, user)) }
+  subject(:parser) { described_class.new(Banzai::RenderContext.new(project, user)) }
 
   describe '#referenced_by' do
     context 'when the link has a data-group attribute' do
-      context 'using an existing group ID' do
+      context 'when using an existing group ID' do
         before do
           link['data-group'] = project.group.id.to_s
         end
 
         it 'returns an empty Array when the group has no users' do
-          expect(subject.referenced_by([link])).to eq([])
+          expect(parser.referenced_by([link])).to eq([])
         end
 
         context 'when group has members' do
@@ -33,22 +33,22 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
           let_it_be(:group_member4) { create(:group_member, :invited, group: group, user: user4) }
 
           it 'returns the relevant users of the group with enough access' do
-            expect(subject.referenced_by([link])).to eq([user])
+            expect(parser.referenced_by([link])).to eq([user])
           end
 
           it 'returns an empty Array when the group has mentions disabled' do
             group.update!(mentions_disabled: true)
 
-            expect(subject.referenced_by([link])).to eq([])
+            expect(parser.referenced_by([link])).to eq([])
           end
         end
       end
 
-      context 'using a non-existing group ID' do
+      context 'when using a non-existing group ID' do
         it 'returns an empty Array' do
           link['data-group'] = ''
 
-          expect(subject.referenced_by([link])).to eq([])
+          expect(parser.referenced_by([link])).to eq([])
         end
       end
     end
@@ -57,7 +57,7 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
       it 'returns an Array of users' do
         link['data-user'] = user.id.to_s
 
-        expect(subject.referenced_by([link])).to eq([user])
+        expect(parser.referenced_by([link])).to eq([user])
       end
 
       context 'when RequestStore is active', :request_store do
@@ -66,17 +66,17 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
         it 'does not return users from the first call in the second' do
           link['data-user'] = user.id.to_s
 
-          expect(subject.referenced_by([link])).to eq([user])
+          expect(parser.referenced_by([link])).to eq([user])
 
           link['data-user'] = other_user.id.to_s
 
-          expect(subject.referenced_by([link])).to eq([other_user])
+          expect(parser.referenced_by([link])).to eq([other_user])
         end
       end
     end
 
     context 'when the link has a data-project attribute' do
-      context 'using an existing project ID' do
+      context 'when using an existing project ID' do
         let_it_be(:contributor) { create(:user) }
 
         before_all do
@@ -89,17 +89,17 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
 
           # This uses an explicit sort to make sure this spec doesn't randomly
           # fail when objects are returned in a different order.
-          refs = subject.referenced_by([link]).sort_by(&:id)
+          refs = parser.referenced_by([link]).sort_by(&:id)
 
           expect(refs).to eq([user, contributor])
         end
       end
 
-      context 'using a non-existing project ID' do
+      context 'when using a non-existing project ID' do
         it 'returns an empty Array' do
           link['data-project'] = ''
 
-          expect(subject.referenced_by([link])).to eq([])
+          expect(parser.referenced_by([link])).to eq([])
         end
       end
     end
@@ -107,7 +107,7 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
 
   describe '#nodes_visible_to_user' do
     context 'when the link has a data-group attribute' do
-      context 'using an existing group ID' do
+      context 'when using an existing group ID' do
         before do
           link['data-group'] = group.id.to_s
         end
@@ -117,7 +117,7 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
             .with(user, :read_group, group)
             .and_return(true)
 
-          expect(subject.nodes_visible_to_user(user, [link])).to eq([link])
+          expect(parser.nodes_visible_to_user(user, [link])).to eq([link])
         end
 
         it 'returns an empty Array if the user can not read the group' do
@@ -125,7 +125,7 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
             .with(user, :read_group, group)
             .and_return(false)
 
-          expect(subject.nodes_visible_to_user(user, [link])).to eq([])
+          expect(parser.nodes_visible_to_user(user, [link])).to eq([])
         end
       end
 
@@ -140,7 +140,7 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
             # When project_id in the node is equal to current project ID
             expect(Ability).not_to receive(:allowed?)
 
-            expect(subject.nodes_visible_to_user(user, [link])).to eq([link])
+            expect(parser.nodes_visible_to_user(user, [link])).to eq([link])
           end
 
           it 'returns the nodes if the user can read the project' do
@@ -150,7 +150,7 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
               .with(user, :read_project, other_project)
               .and_return(true)
 
-            expect(subject.nodes_visible_to_user(user, [link])).to eq([link])
+            expect(parser.nodes_visible_to_user(user, [link])).to eq([link])
           end
 
           it 'returns an empty Array if the user can not read the project' do
@@ -160,14 +160,65 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
               .with(user, :read_project, other_project)
               .and_return(false)
 
-            expect(subject.nodes_visible_to_user(user, [link])).to eq([])
+            expect(parser.nodes_visible_to_user(user, [link])).to eq([])
           end
         end
 
         context 'without a data-project attribute' do
           it 'returns the nodes' do
-            expect(subject.nodes_visible_to_user(user, [link])).to eq([link])
+            expect(parser.nodes_visible_to_user(user, [link])).to eq([link])
           end
+        end
+      end
+    end
+
+    context 'when the link has a data-user attribute' do
+      let_it_be_with_reload(:current_organization) { create(:organization) }
+      let_it_be(:organization_project) do
+        create(:project, :public, group: create(:group, organization: current_organization),
+          organization: current_organization)
+      end
+
+      let_it_be(:organization_user) { create(:user, organization: current_organization) }
+      let_it_be(:other_user) { create(:user) }
+
+      let(:context) { Banzai::RenderContext.new(organization_project, user) }
+
+      subject(:parser) { described_class.new(context) }
+
+      def visible_nodes
+        context.reference_resolver.resolving { parser.nodes_visible_to_user(user, [link]) }
+      end
+
+      before do
+        link['data-project'] = organization_project.id.to_s
+      end
+
+      it 'returns the nodes for a user from another organization' do
+        link['data-user'] = other_user.id.to_s
+
+        expect(visible_nodes).to eq([link])
+      end
+
+      it 'returns an empty Array for a user that does not exist' do
+        link['data-user'] = non_existing_record_id.to_s
+
+        expect(visible_nodes).to eq([])
+      end
+
+      context 'when the current organization is isolated' do
+        include_context 'with an isolated current organization'
+
+        it 'returns the nodes for a user from the organization' do
+          link['data-user'] = organization_user.id.to_s
+
+          expect(visible_nodes).to eq([link])
+        end
+
+        it 'returns an empty Array for a user from another organization' do
+          link['data-user'] = other_user.id.to_s
+
+          expect(visible_nodes).to eq([])
         end
       end
     end
@@ -184,28 +235,28 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
         link['data-project'] = other_project.id.to_s
         link['data-author'] = user.id.to_s
 
-        expect(subject.nodes_user_can_reference(user, [link])).to eq([link])
+        expect(parser.nodes_user_can_reference(user, [link])).to eq([link])
       end
 
       it 'returns an empty Array when the project could not be found' do
         link['data-project'] = ''
         link['data-author'] = user.id.to_s
 
-        expect(subject.nodes_user_can_reference(user, [link])).to eq([])
+        expect(parser.nodes_user_can_reference(user, [link])).to eq([])
       end
 
       it 'returns an empty Array when the user could not be found' do
         link['data-project'] = other_project.id.to_s
         link['data-author'] = ''
 
-        expect(subject.nodes_user_can_reference(user, [link])).to eq([])
+        expect(parser.nodes_user_can_reference(user, [link])).to eq([])
       end
 
       it 'returns an empty Array when the user is not a team member' do
         link['data-project'] = other_project.id.to_s
         link['data-author'] = user.id.to_s
 
-        expect(subject.nodes_user_can_reference(user, [link])).to eq([])
+        expect(parser.nodes_user_can_reference(user, [link])).to eq([])
       end
 
       it 'returns the nodes if the project attribute value equals the current project ID' do
@@ -214,13 +265,13 @@ RSpec.describe Banzai::ReferenceParser::UserParser, feature_category: :markdown 
         link['data-project'] = project.id.to_s
         link['data-author'] = other_user.id.to_s
 
-        expect(subject.nodes_user_can_reference(user, [link])).to eq([link])
+        expect(parser.nodes_user_can_reference(user, [link])).to eq([link])
       end
     end
 
     context 'when the link does not have a data-author attribute' do
       it 'returns the nodes' do
-        expect(subject.nodes_user_can_reference(user, [link])).to eq([link])
+        expect(parser.nodes_user_can_reference(user, [link])).to eq([link])
       end
     end
   end

@@ -1,11 +1,28 @@
 <script>
 import { GlPopover, GlBadge } from '@gitlab/ui';
+import { __ } from '~/locale';
 
 export default {
   name: 'ResolutionBadge',
   components: {
     GlPopover,
     GlBadge,
+  },
+  props: {
+    isResolved: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+  },
+  computed: {
+    popoverContent() {
+      return this.isResolved
+        ? __('The vulnerability is no longer detected on the default branch.')
+        : __(
+            'The vulnerability is no longer detected. Verify the vulnerability has been fixed or removed before changing its status.',
+          );
+    },
   },
   methods: {
     /**
@@ -28,13 +45,9 @@ export default {
     <gl-badge ref="badge" variant="info" icon="check-circle-dashed" />
     <gl-popover
       ref="popover"
-      :content="
-        __(
-          'The vulnerability is no longer detected. Verify the vulnerability has been fixed or removed before changing its status.',
-        )
-      "
+      :content="popoverContent"
       :target="target"
-      :title="__('Vulnerability remediated. Review before resolving.')"
+      :title="__('Vulnerability no longer detected')"
       placement="top"
     />
   </div>

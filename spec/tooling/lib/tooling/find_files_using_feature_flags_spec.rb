@@ -13,7 +13,7 @@ RSpec.describe Tooling::FindFilesUsingFeatureFlags, feature_category: :tooling d
   end
 
   describe '#execute' do
-    subject { instance.execute }
+    subject(:execute) { instance.execute }
 
     let(:valid_ff_pathname_1) { 'config/feature_flags/development/my_feature_flag.yml' }
     let(:valid_ff_pathname_2) { 'config/feature_flags/development/my_other_feature_flag.yml' }
@@ -30,7 +30,7 @@ RSpec.describe Tooling::FindFilesUsingFeatureFlags, feature_category: :tooling d
       let(:ruby_files) { [] }
 
       it 'return empty file list' do
-        expect(subject).to be_empty
+        expect(execute).to be_empty
       end
     end
 
@@ -47,13 +47,13 @@ RSpec.describe Tooling::FindFilesUsingFeatureFlags, feature_category: :tooling d
       end
 
       it 'add the matching ruby files to the input file' do
-        expect(subject).to match_array([matching_ruby_file_1, matching_ruby_file_2])
+        expect(execute).to match_array([matching_ruby_file_1, matching_ruby_file_2])
       end
     end
   end
 
   describe '#filter_files' do
-    subject { instance.filter_files }
+    subject(:filter_files) { instance.filter_files }
 
     let(:changed_files) { [path_to_file] }
 
@@ -65,7 +65,7 @@ RSpec.describe Tooling::FindFilesUsingFeatureFlags, feature_category: :tooling d
       end
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(filter_files).to be_empty
       end
     end
 
@@ -78,7 +78,7 @@ RSpec.describe Tooling::FindFilesUsingFeatureFlags, feature_category: :tooling d
         let(:path_to_file) { "config/other_folder/development/feature.yml" }
 
         it 'returns an empty array' do
-          expect(subject).to be_empty
+          expect(filter_files).to be_empty
         end
       end
 
@@ -86,7 +86,7 @@ RSpec.describe Tooling::FindFilesUsingFeatureFlags, feature_category: :tooling d
         let(:path_to_file) { "config/feature_flags/development/feature.rb" }
 
         it 'returns an empty array' do
-          expect(subject).to be_empty
+          expect(filter_files).to be_empty
         end
       end
 
@@ -94,7 +94,7 @@ RSpec.describe Tooling::FindFilesUsingFeatureFlags, feature_category: :tooling d
         let(:path_to_file) { "config/feature_flags/development/feature.yml" }
 
         it 'returns the file' do
-          expect(subject).to match_array(path_to_file)
+          expect(filter_files).to match_array(path_to_file)
         end
       end
     end

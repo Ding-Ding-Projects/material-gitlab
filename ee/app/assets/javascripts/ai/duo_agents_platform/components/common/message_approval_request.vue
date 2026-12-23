@@ -5,6 +5,7 @@ import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { fetchPolicies } from '~/lib/graphql';
 import getWorkflowPermissions from 'ee/ai/duo_agents_platform/graphql/queries/get_workflow_permissions.query.graphql';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import { MESSAGE_SUB_TYPE_EXTERNAL } from '../../constants';
 import AgentFlowUserApproval from './agent_flow_user_approval.vue';
 
 export default {
@@ -50,7 +51,9 @@ export default {
       return Boolean(
         this.workflowPermissions.resumeDuoWorkflow &&
         this.workflowPermissions.updateDuoWorkflow &&
-        this.message.isLastMessage,
+        this.message.isLastMessage &&
+        !this.message.isReadOnly &&
+        this.message.message_sub_type !== MESSAGE_SUB_TYPE_EXTERNAL,
       );
     },
   },
@@ -60,5 +63,12 @@ export default {
   <div>
     <input-requested-message :message="message" v-on="glListeners()" />
     <agent-flow-user-approval v-if="showApproval" class="gl-mt-3" />
+    <p
+      v-else-if="message.isLastMessage && message.readOnlyApproveHint"
+      class="gl-mb-0 gl-mt-3 gl-text-subtle"
+      data-testid="read-only-approval-hint"
+    >
+      {{ message.readOnlyApproveHint }}
+    </p>
   </div>
 </template>

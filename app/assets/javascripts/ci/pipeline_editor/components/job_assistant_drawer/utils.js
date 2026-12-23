@@ -29,7 +29,7 @@ export const removeEmptyObj = (obj) => {
 
 export const trimFields = (data) => {
   if (isArray(data)) {
-    return data.map(trimFields);
+    return data.map((value) => trimFields(value));
   }
   if (isObject(data)) {
     return mapValues(data, trimFields);

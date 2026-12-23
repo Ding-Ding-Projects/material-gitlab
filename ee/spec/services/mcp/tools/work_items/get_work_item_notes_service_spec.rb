@@ -9,7 +9,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesService, feature_category:
   let_it_be(:note) { create(:note, noteable: group_work_item, author: user, note: 'Test comment on epic') }
 
   let(:service) { described_class.new(name: 'get_workitem_notes') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     group.add_developer(user)
@@ -45,7 +45,9 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesService, feature_category:
         expect(Mcp::Tools::WorkItems::GetWorkItemNotesTool).to receive(:new).with(
           current_user: user,
           params: params[:arguments],
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         service.execute(request: request, params: params)

@@ -11,6 +11,11 @@ module Types
 
         authorizes_object!
         authorize :read_dora4_analytics
+        authorize_granular_token permissions: :read_dora_metric,
+          boundaries: [
+            { boundary: :itself, boundary_type: :project },
+            { boundary: :itself, boundary_type: :group }
+          ]
 
         field :metrics, [DoraMetricType],
           null: true,

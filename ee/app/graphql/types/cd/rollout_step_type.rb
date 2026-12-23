@@ -4,6 +4,7 @@ module Types
   module Cd
     class RolloutStepType < ::Types::BaseObject
       graphql_name 'CdRolloutStep'
+      feature_category :continuous_delivery
       description 'Node in a continuous deployment rollout flow definition tree.'
 
       connection_type_class Types::CountableConnectionType

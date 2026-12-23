@@ -11,7 +11,6 @@ module CodeSuggestions
 
         # response time grows with prompt size, so we don't use upper limit size of prompt window
         MAX_INPUT_CHARS = 50000
-        GATEWAY_PROMPT_VERSION = 3
 
         def request_params
           {
@@ -144,7 +143,7 @@ module CodeSuggestions
         end
 
         # rubocop:disable Gitlab/NoCodeCoverageComment -- covered, read comment below
-        # :nocov: undercoverage spec keeps failing here but this method is covered with tests
+        # simplecov:disable undercoverage spec keeps failing here but this method is covered with tests
         # in ee/spec/lib/code_suggestions/prompts/code_generation/ai_gateway_messages_spec.rb
         # Through shared examples
         def use_model_metadata?
@@ -160,7 +159,7 @@ module CodeSuggestions
 
           true
         end
-        # :nocov:
+        # simplecov:enable
         # rubocop:enable Gitlab/NoCodeCoverageComment
       end
     end

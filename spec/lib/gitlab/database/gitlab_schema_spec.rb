@@ -76,6 +76,12 @@ RSpec.describe Gitlab::Database::GitlabSchema, feature_category: :database do
           %w[ci_builds_views_100 ci_builds_views_102]
         end
 
+        # Tables created by a migration that only runs on GitLab.com (guarded by
+        # `Gitlab.com_except_jh?`), so they're absent from structure.sql.
+        let(:gitlab_com_only_tables) do
+          %w[merge_request_diff_commits_archived]
+        end
+
         db_infos.to_h { |db_info| [db_info.name, db_info.connection_class] }
           .compact.each do |db_config_name, connection_class|
           context "validates '#{db_config_name}' using '#{connection_class}'" do
@@ -93,7 +99,8 @@ RSpec.describe Gitlab::Database::GitlabSchema, feature_category: :database do
             end
 
             it 'non-existing data sources are removed' do
-              extra_data_sources = tables_for_gitlab_schemas.keys.to_set - data_sources - dynamic_views
+              extra_data_sources = tables_for_gitlab_schemas.keys.to_set - data_sources - dynamic_views -
+                gitlab_com_only_tables
 
               expect(extra_data_sources).to be_empty, \
                 "Extra table/view(s) #{extra_data_sources.to_a} found in " \
@@ -173,6 +180,29 @@ RSpec.describe Gitlab::Database::GitlabSchema, feature_category: :database do
 
       it { is_expected.to be_nil }
     end
+
+    context 'with the memoized lookup' do
+      let(:name) { '_test_gitlab_main_memoized_lookup_1' }
+
+      before do
+        described_class.clear_memoization!
+      end
+
+      it 'computes the schema once per name' do
+        expect(described_class).to receive(:find_table_schema).with(name).once.and_call_original
+
+        2.times { expect(described_class.table_schema(name)).to eq(:gitlab_main) }
+      end
+
+      it 'computes the schema again after clear_memoization!' do
+        described_class.table_schema(name)
+        described_class.clear_memoization!
+
+        expect(described_class).to receive(:find_table_schema).with(name).once.and_call_original
+
+        2.times { expect(described_class.table_schema(name)).to eq(:gitlab_main) }
+      end
+    end
   end
 
   describe '.table_schema!' do
@@ -217,7 +247,7 @@ RSpec.describe Gitlab::Database::GitlabSchema, feature_category: :database do
 
       where(:schema_name, :result) do
         :gitlab_main_user | %w[organizations users]
-        :gitlab_main_org | %w[organizations projects namespaces]
+        :gitlab_main_org | %w[organizations projects namespaces abuse_reports]
         :gitlab_ci | %w[organizations projects namespaces]
         :gitlab_sec | %w[organizations projects namespaces]
       end

@@ -3,7 +3,7 @@
 module Gitlab
   module Email
     module FailureHandler
-      def self.handle(receiver, error)
+      def self.handle(receiver, error) # rubocop:disable Metrics/CyclomaticComplexity -- one branch per known error type
         can_retry = false
         reason =
           case error
@@ -31,16 +31,32 @@ module Gitlab
             error.message
           when Gitlab::Email::EmailTooLarge
             s_("EmailError|We couldn't process your email because it is too large. Please create your issue or comment through the web interface.")
+          when Gitlab::Email::RateLimitedError
+            s_("EmailError|We couldn't process your email because you've sent too many in a short time. Please wait a minute and try again.")
           end
 
         if reason
-          receiver.mail.body = nil
+          throttle_rate_limit_rejection(receiver, error) do
+            receiver.mail.body = nil
 
-          EmailRejectionMailer.rejection(reason, receiver.mail.encoded, can_retry).deliver_later
+            EmailRejectionMailer.rejection(reason, receiver.mail.encoded, can_retry).deliver_later
+          end
         end
 
         reason
       end
+
+      # A flood of throttled emails must not turn into a flood of rejections,
+      # so a sender gets at most one rate limit rejection per minute.
+      def self.throttle_rate_limit_rejection(receiver, error, &block)
+        sender = receiver.mail.from&.first
+        return yield unless error.is_a?(Gitlab::Email::RateLimitedError) && sender.present?
+
+        ::Gitlab::ExclusiveLease.throttle(
+          sender.downcase, group: :email_rate_limit_rejection, period: 1.minute, &block
+        )
+      end
+      private_class_method :throttle_rate_limit_rejection
     end
   end
 end

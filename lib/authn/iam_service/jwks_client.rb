@@ -45,7 +45,13 @@ module Authn
       end
 
       def fetch_keyset
-        response = Gitlab::HTTP.get(endpoint, timeout: HTTP_TIMEOUT_SECONDS)
+        # IAM's address comes from gitlab.yml, not from a user, and IAM often
+        # runs on the Rails node. Only that address skips the outbound checks.
+        response = Gitlab::HTTP.get(
+          endpoint,
+          timeout: HTTP_TIMEOUT_SECONDS,
+          extra_allowed_uris: [URI.parse(service_url)]
+        )
 
         unless response.success?
           raise JwksFetchFailedError, "Failed to fetch keyset from IAM service: HTTP #{response.code}"

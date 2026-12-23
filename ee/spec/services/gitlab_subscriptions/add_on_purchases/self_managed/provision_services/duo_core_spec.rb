@@ -9,6 +9,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
 
     let_it_be(:add_on_duo_core) { create(:gitlab_subscription_add_on, :duo_core) }
     let_it_be(:add_on_duo_enterprise) { create(:gitlab_subscription_add_on, :duo_enterprise) }
+    let(:duo_core_uid) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on_duo_core.name).id }
 
     describe 'delegations' do
       subject { provision_service }
@@ -33,7 +34,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
         end.to change { GitlabSubscriptions::AddOnPurchase.count }.from(0).to(1)
 
         expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-          subscription_add_on_id: add_on_duo_core.id,
+          subscription_add_on_uid: duo_core_uid,
           quantity: quantity,
           started_at: started_at,
           expires_on: started_at + 1.year,
@@ -60,7 +61,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
         expect { provision_service.execute }.not_to change { GitlabSubscriptions::AddOnPurchase.count }
 
         expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-          subscription_add_on_id: add_on_duo_core.id,
+          subscription_add_on_uid: duo_core_uid,
           quantity: quantity,
           started_at: started_at,
           expires_on: started_at + 1.year,
@@ -86,7 +87,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
         expect { provision_service.execute }.not_to change { GitlabSubscriptions::AddOnPurchase.count }
 
         expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-          subscription_add_on_id: add_on_duo_core.id,
+          subscription_add_on_uid: duo_core_uid,
           quantity: quantity,
           started_at: started_at,
           expires_on: started_at + 1.year,

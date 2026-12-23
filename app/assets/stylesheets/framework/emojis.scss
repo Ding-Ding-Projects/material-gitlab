@@ -41,6 +41,15 @@ gl-emoji {
   @apply -gl-mt-1;
 }
 
+.emoji-suggestions {
+  width: 354px;
+
+  .emoji-picker-emoji[aria-selected='true'] {
+    @include gl-focus;
+    background-color: var(--gl-dropdown-option-background-color-unselected-focus);
+  }
+}
+
 .emoji-picker-category-header {
   position: sticky;
   background: linear-gradient(to bottom, var(--gl-background-color-overlap) 50%, transparent 100%);

@@ -5,17 +5,19 @@ module Types
     module SubscriptionUsage
       class BlockedStatusType < BaseObject
         graphql_name 'GitlabSubscriptionUsageBlockedStatus'
-        description 'Describes the blocked status of a user under the subscription budget cap'
+        description 'Describes whether a user is blocked from using GitLab Credits'
+
+        authorize_granular_token parent_authorizes: :read_user
 
         authorize :read_user
 
         field :blocked, GraphQL::Types::Boolean,
           null: false,
-          description: 'Whether the user is blocked from using credits due to reaching their cap.'
+          description: 'Indicates whether the user is blocked from using GitLab Credits.'
 
         field :cap_type, BlockedCapTypeEnum,
           null: true,
-          description: 'Type of cap that caused the block. Null when not blocked.'
+          description: 'Reason the user is blocked from using GitLab Credits. Null when not blocked.'
       end
     end
   end

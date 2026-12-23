@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Initialize secrets manager on a group', :gitlab_secrets_manager, feature_category: :secrets_management do
+RSpec.describe 'Initialize secrets manager on a group', :gitlab_secrets_manager, :clean_gitlab_redis_rate_limiting, feature_category: :secrets_management do
   include GraphqlHelpers
 
   let_it_be_with_reload(:group) { create(:group) }
@@ -28,6 +28,14 @@ RSpec.describe 'Initialize secrets manager on a group', :gitlab_secrets_manager,
     end
 
     it_behaves_like 'a mutation on an unauthorized resource'
+
+    context 'when the entitlement denies writes' do
+      before do
+        stub_secrets_manager_entitlement(state: :blocked, blocked_reason: :trial_expired)
+      end
+
+      it_behaves_like 'a mutation on an unauthorized resource'
+    end
   end
 
   context 'when current user is the group owner' do
@@ -42,6 +50,23 @@ RSpec.describe 'Initialize secrets manager on a group', :gitlab_secrets_manager,
     it_behaves_like 'a secrets manager mutation blocked on entitlement' do
       let(:payload_key) { 'groupSecretsManager' }
       let(:service_class) { SecretsManagement::GroupSecretsManagers::InitializeService }
+    end
+
+    it_behaves_like 'a rate limited secrets manager initialize mutation' do
+      let(:resource) { group }
+      let(:service_class) { SecretsManagement::GroupSecretsManagers::InitializeService }
+      let(:create_existing_secrets_manager) { -> { create(:group_secrets_manager, group: group) } }
+    end
+
+    context 'when initializing a subgroup' do
+      let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
+      let(:mutation) { graphql_mutation(mutation_name, group_path: subgroup.full_path) }
+
+      it_behaves_like 'a rate limited secrets manager initialize mutation' do
+        let(:resource) { subgroup }
+        let(:service_class) { SecretsManagement::GroupSecretsManagers::InitializeService }
+        let(:create_existing_secrets_manager) { -> { create(:group_secrets_manager, group: subgroup) } }
+      end
     end
 
     context 'and group has not initialized a secrets manager' do
@@ -63,7 +88,13 @@ RSpec.describe 'Initialize secrets manager on a group', :gitlab_secrets_manager,
         let(:project) { nil }
         let(:namespace) { group }
         let(:user) { current_user }
-        let(:category) { 'Mutations::SecretsManagement::GroupSecretsManagers::Initialize' }
+        let(:category) { 'SecretsManagement::GroupSecretsManagers::InitializeService' }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :provision_secrets_manager do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
     end
 
@@ -86,14 +117,6 @@ RSpec.describe 'Initialize secrets manager on a group', :gitlab_secrets_manager,
       end
 
       it_behaves_like 'internal event not tracked'
-    end
-
-    context 'and group_secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(group_secrets_manager: false)
-      end
-
-      it_behaves_like 'a mutation on an unauthorized resource'
     end
   end
 end

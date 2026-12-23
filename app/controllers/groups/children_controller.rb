@@ -3,6 +3,7 @@
 module Groups
   class ChildrenController < Groups::ApplicationController
     include Gitlab::Utils::StrongMemoize
+    include RendersMemberAccess
     extend ::Gitlab::Utils::Override
 
     before_action :validate_per_page
@@ -39,19 +40,57 @@ module Groups
       true
     end
 
-    def parent
-      return @group unless params[:parent_id].present?
+    def parent_id_param
+      params.permit(:parent_id)[:parent_id]
+    end
 
-      GroupFinder.new(current_user).execute(id: params[:parent_id])
+    def per_page_params
+      params.permit(:per_page)
+    end
+    strong_memoize_attr :per_page_params
+
+    def parent
+      parent_id = parent_id_param
+      return @group unless parent_id.present?
+
+      GroupFinder.new(current_user).execute(id: parent_id)
     end
     strong_memoize_attr :parent
 
     def children
-      @children = GroupDescendantsFinder.new(
+      descendants = GroupDescendantsFinder.new(
         current_user: current_user,
         parent_group: parent,
         params: descendants_params
       ).execute
+
+      projects = descendants.select { |child| child.is_a?(Project) }
+      preload_max_member_access_for_collection(Project, projects)
+      preload_project_policy_data(projects)
+
+      descendants
+    end
+    strong_memoize_attr :children
+
+    def preload_project_policy_data(projects)
+      return if projects.empty?
+
+      Preloaders::ProjectPolicyPreloader.new(projects, current_user).execute
+      return unless current_user
+
+      # Only Project#member reads this association here, so it holds the current user's row alone.
+      ActiveRecord::Associations::Preloader.new(
+        records: projects,
+        associations: :project_members,
+        scope: ProjectMember.with_user(current_user)
+      ).call
+
+      # ProjectMemberPolicy reads both (ProjectMember#project is `source`), so reuse the loaded records.
+      ActiveRecord::Associations::Preloader.new(
+        records: projects.flat_map(&:project_members),
+        associations: [:source, :user],
+        available_records: [*projects, current_user]
+      ).call
     end
 
     def descendants_params
@@ -73,10 +112,10 @@ module Groups
     end
 
     def validate_per_page
-      return unless params.key?(:per_page)
+      return unless per_page_params.key?(:per_page)
 
       per_page = begin
-        Integer(params[:per_page])
+        Integer(per_page_params[:per_page])
       rescue ArgumentError, TypeError
         0
       end

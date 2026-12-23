@@ -4,7 +4,6 @@ import { s__, __ } from '~/locale';
 import { fetchPolicies } from '~/lib/graphql';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { DEFAULT_PER_PAGE } from '~/api';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import getAddOnEligibleUsers from 'ee/usage_quotas/add_on/graphql/saas_add_on_eligible_users.query.graphql';
 import { getSubscriptionPermissionsData } from 'ee/fulfillment/shared_queries/subscription_actions_reason.customer.query.graphql';
 import {
@@ -35,7 +34,6 @@ export default {
     ErrorAlert,
     SearchAndSortBar,
   },
-  mixins: [glFeatureFlagMixin()],
   inject: {
     fullPath: { default: null },
     groupId: { default: null },
@@ -245,7 +243,7 @@ export default {
     </template>
     <template #user-cell="{ item }">
       <div class="gl-flex">
-        <gl-avatar-link target="_blank" :href="item.webUrl" :alt="item.name">
+        <gl-avatar-link target="_blank" :href="item.webPath" :alt="item.name">
           <gl-avatar-labeled
             :src="item.avatarUrl"
             :size="$options.avatarSize"

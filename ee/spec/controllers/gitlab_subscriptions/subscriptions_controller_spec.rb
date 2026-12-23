@@ -42,7 +42,9 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
           get :new, params: { plan_id: 'premium-plan-id', namespace_id: owned_group.id }
 
           expect(response)
-            .to redirect_to %r{/subscriptions/new\?gl_namespace_id=#{owned_group.id}&plan_id=premium-plan-id}
+            .to redirect_to(
+              %r{/subscriptions/new\?auto_submit_sso=true&gl_namespace_id=#{owned_group.id}&plan_id=premium-plan-id}
+            )
         end
 
         context 'when promo_code is provided' do
@@ -50,7 +52,8 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
             get :new, params: { plan_id: 'premium-plan-id', namespace_id: owned_group.id, promo_code: 'TESTPROMO' }
 
             expect(response).to redirect_to(
-              %r{/subscriptions/new\?gl_namespace_id=#{owned_group.id}&plan_id=premium-plan-id&promo_code=TESTPROMO}
+              %r{/subscriptions/new\?auto_submit_sso=true&gl_namespace_id=#{owned_group.id}
+                &plan_id=premium-plan-id&promo_code=TESTPROMO}x
             )
           end
         end
@@ -207,7 +210,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
             get :upgrade_base_plan, params: { plan_name: ::Plan::ULTIMATE, namespace_id: owned_group.id }
 
             expect(response).to redirect_to(
-              %r{/subscriptions/new\?gl_namespace_id=#{owned_group.id}&plan_id=resolved-plan-id}
+              %r{/subscriptions/new\?auto_submit_sso=true&gl_namespace_id=#{owned_group.id}&plan_id=resolved-plan-id}
             )
           end
         end
@@ -217,7 +220,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
             get :upgrade_base_plan, params: { namespace_id: owned_group.id }
 
             expect(response).to redirect_to(
-              %r{/subscriptions/new\?gl_namespace_id=#{owned_group.id}&plan_id=resolved-plan-id}
+              %r{/subscriptions/new\?auto_submit_sso=true&gl_namespace_id=#{owned_group.id}&plan_id=resolved-plan-id}
             )
           end
         end
@@ -325,7 +328,9 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
           it 'redirects to the customers dot purchase flow' do
             get :buy_minutes, params: { selected_group: group.id }
 
-            expect(response).to redirect_to %r{/subscriptions/new\?gl_namespace_id=#{group.id}&plan_id=ci_minutes}
+            expect(response).to redirect_to(
+              %r{/subscriptions/new\?auto_submit_sso=true&gl_namespace_id=#{group.id}&plan_id=ci_minutes}
+            )
           end
 
           context 'when the group is upgradable' do
@@ -336,7 +341,9 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
             it 'redirects to the customers dot purchase flow' do
               get :buy_minutes, params: { selected_group: group.id }
 
-              expect(response).to redirect_to %r{/subscriptions/new\?gl_namespace_id=#{group.id}&plan_id=ci_minutes}
+              expect(response).to redirect_to(
+                %r{/subscriptions/new\?auto_submit_sso=true&gl_namespace_id=#{group.id}&plan_id=ci_minutes}
+              )
             end
           end
         end
@@ -419,7 +426,9 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
           it 'redirects to the customers dot purchase flow' do
             get :buy_storage, params: { selected_group: group.id }
 
-            expect(response).to redirect_to %r{/subscriptions/new\?gl_namespace_id=#{group.id}&plan_id=storage}
+            expect(response).to redirect_to(
+              %r{/subscriptions/new\?auto_submit_sso=true&gl_namespace_id=#{group.id}&plan_id=storage}
+            )
           end
 
           context 'when the group is upgradable' do
@@ -430,7 +439,9 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
             it 'redirects to the customers dot purchase flow' do
               get :buy_storage, params: { selected_group: group.id }
 
-              expect(response).to redirect_to %r{/subscriptions/new\?gl_namespace_id=#{group.id}&plan_id=storage}
+              expect(response).to redirect_to(
+                %r{/subscriptions/new\?auto_submit_sso=true&gl_namespace_id=#{group.id}&plan_id=storage}
+              )
             end
           end
         end
@@ -439,7 +450,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
   end
 
   describe 'GET #payment_form' do
-    subject { get :payment_form, params: { id: 'cc', user_id: 5 } }
+    subject(:get_payment_form) { get :payment_form, params: { id: 'cc', user_id: 5 } }
 
     context 'with unauthorized user' do
       it { is_expected.to have_gitlab_http_status(:redirect) }
@@ -453,14 +464,14 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
 
         allow(Gitlab::SubscriptionPortal::Client)
           .to receive(:payment_form_params)
-          .with('cc', user.id)
+          .with('cc', user.id, '0.0.0.0')
           .and_return(client_response)
       end
 
       it { is_expected.to have_gitlab_http_status(:ok) }
 
       it 'returns the data attribute of the client response in JSON format' do
-        subject
+        get_payment_form
         expect(response.body).to eq('{"signature":"x","token":"y"}')
       end
     end
@@ -481,7 +492,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionsController, feature_category: :
       before do
         sign_in(user)
 
-        expect(Gitlab::SubscriptionPortal::Client)
+        allow(Gitlab::SubscriptionPortal::Client)
           .to receive(:validate_payment_method)
           .with(params[:id], { gitlab_user_id: user.id })
           .and_return({ success: true })

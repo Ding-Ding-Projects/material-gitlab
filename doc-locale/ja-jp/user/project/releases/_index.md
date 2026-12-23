@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: リリース
 description: リリース、バージョニング、アセット、タグ、マイルストーン、エビデンス
 ---
@@ -226,7 +226,7 @@ android-release:
 
 - デベロッパー、メンテナー、またはオーナーロールが必要です。
 
-UIの場合:
+UIで、次の操作を行います:
 
 1. 左サイドバーで、**デプロイ** > **リリース**を選択します。
 1. 変更する**リリース**の右上隅のこのリリースを編集（鉛筆アイコン）をクリックします。
@@ -249,7 +249,7 @@ UIの場合:
 
 [リリース](../../../api/releases/_index.md#delete-a-release)を削除するには、リリースの削除APIか、UIを使用します。
 
-UIの場合:
+UIで、次の操作を行います:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. **デプロイ** > **リリース**を選択します。
@@ -276,7 +276,7 @@ UIの場合:
 
 ![関連付けられたマイルストーンが1つあるリリース](img/release_with_milestone_v12_9.png)
 
-リリースは、**Plan** > **マイルストーン**ページ、およびこのページでマイルストーンを選択した際にも表示されます。
+リリースは、**計画** > **マイルストーン**ページにも表示され、このページでマイルストーンを選択した際にも確認できます。
 
 リリースがないマイルストーン、1つのリリースがあるマイルストーン、2つのリリースがあるマイルストーンの例は以下のとおりです。
 
@@ -291,7 +291,7 @@ UIの場合:
 
 リリースの通知にサブスクライブするには:
 
-1. 左サイドバーで、**Project overview**を選択します。
+1. 左側のサイドバーで**プロジェクトの概要**を選択します。
 1. **通知設定**（ベルのアイコン）をクリックします。
 1. リストで、**カスタム**を選択します。
 1. **新しいリリース**チェックボックスをオンにします。

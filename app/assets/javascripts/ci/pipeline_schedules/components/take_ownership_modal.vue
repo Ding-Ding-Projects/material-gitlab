@@ -7,10 +7,6 @@ export default {
   modalId: 'pipeline-take-ownership-modal',
   i18n: {
     takeOwnership: s__('PipelineSchedules|Take ownership'),
-    ownershipMessage: s__(
-      'PipelineSchedules|Only the owner of a pipeline schedule can make changes to it. Do you want to take ownership of this schedule?',
-    ),
-    cancelLabel: __('Cancel'),
   },
   components: {
     GlModal,
@@ -24,7 +20,7 @@ export default {
   emits: ['hide-modal', 'take-ownership'],
   computed: {
     actionCancel() {
-      return { text: this.$options.i18n.cancelLabel };
+      return { text: __('Cancel') };
     },
     actionPrimary() {
       return {
@@ -49,6 +45,12 @@ export default {
     @primary="$emit('take-ownership')"
     @hide="$emit('hide-modal')"
   >
-    <p>{{ $options.i18n.ownershipMessage }}</p>
+    <p>
+      {{
+        s__(
+          'PipelineSchedules|Only the owner of a pipeline schedule can make changes to it. Do you want to take ownership of this schedule?',
+        )
+      }}
+    </p>
   </gl-modal>
 </template>

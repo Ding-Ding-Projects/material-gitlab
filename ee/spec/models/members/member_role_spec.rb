@@ -5,10 +5,6 @@ require 'spec_helper'
 RSpec.describe ::MemberRole, feature_category: :system_access do
   using RSpec::Parameterized::TableSyntax
 
-  it "includes the AdminRollable Concern" do
-    expect(described_class.included_modules).to include(Authz::AdminRollable)
-  end
-
   describe 'associations' do
     it { is_expected.to belong_to(:namespace) }
     it { is_expected.to belong_to(:organization) }
@@ -29,7 +25,7 @@ RSpec.describe ::MemberRole, feature_category: :system_access do
     it { is_expected.to validate_presence_of(:name) }
     it { is_expected.to validate_presence_of(:base_access_level) }
 
-    it do
+    it 'validates that base_access_level is one of the custom role access levels' do
       is_expected.to validate_inclusion_of(:base_access_level)
         .in_array(::Gitlab::Access.options_for_custom_roles.values.freeze)
     end
@@ -76,7 +72,7 @@ RSpec.describe ::MemberRole, feature_category: :system_access do
         end
 
         context 'with nil base_access_level' do
-          where(:admin_ability) { MemberRole.all_customizable_admin_permission_keys }
+          where(:admin_ability) { ::Gitlab::CustomRoles::Definition.admin.keys }
 
           with_them do
             context "when admin ability #{params[:admin_ability]} is enabled" do
@@ -381,6 +377,16 @@ RSpec.describe ::MemberRole, feature_category: :system_access do
           s_('MemberRole|Admin role is assigned to one or more users. Remove role from all users, then delete role.')
         ))
       end
+
+      it 'prevents deletion when the role is assigned only in user_admin_roles' do
+        user_admin_role = create(:user_admin_role, admin_role: Authz::AdminRole.find(member_role.id))
+
+        expect(destroy_admin_member_role).to be_falsey
+        expect(member_role.errors.messages[:base]).to(include(
+          s_('MemberRole|Admin role is assigned to one or more users. Remove role from all users, then delete role.')
+        ))
+        expect(Authz::UserAdminRole.exists?(user_admin_role.user_id)).to be(true)
+      end
     end
 
     context 'for preventing deletion when protected branch access level is associated' do
@@ -390,7 +396,6 @@ RSpec.describe ::MemberRole, feature_category: :system_access do
 
       before do
         stub_licensed_features(custom_roles: true)
-        stub_feature_flags(custom_roles_for_protected_branches: true)
       end
 
       it 'allows deletion without any access level associated' do
@@ -591,8 +596,8 @@ RSpec.describe ::MemberRole, feature_category: :system_access do
   describe '.levels_sentence' do
     it 'returns the list of access levels with names' do
       expect(described_class.levels_sentence).to eq(
-        "10 (Guest), 15 (Planner), 20 (Reporter), 25 (Security Manager), 30 (Developer), " \
-        "40 (Maintainer), and 50 (Owner)"
+        "5 (Minimal Access), 10 (Guest), 15 (Planner), 20 (Reporter), 25 (Security Manager), " \
+        "30 (Developer), and 40 (Maintainer)"
       )
     end
   end
@@ -664,6 +669,65 @@ RSpec.describe ::MemberRole, feature_category: :system_access do
     end
   end
 
+  describe '#namespace_scope_matches?' do
+    let(:root_namespace) { build_stubbed(:group) }
+    let(:other_namespace) { build_stubbed(:group) }
+
+    subject(:namespace_scope_matches) { member_role.namespace_scope_matches?(root_namespace) }
+
+    context 'when the role has no namespace' do
+      let(:member_role) { build(:member_role, :instance) }
+
+      context 'when not on GitLab.com' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+        end
+
+        it { is_expected.to be true }
+
+        context 'when no root namespace is given' do
+          subject(:namespace_scope_matches) { member_role.namespace_scope_matches?(nil) }
+
+          it { is_expected.to be true }
+        end
+      end
+
+      context 'when on GitLab.com' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: true)
+        end
+
+        it { is_expected.to be false }
+
+        context 'when the role is an admin role' do
+          let(:member_role) { build(:member_role, :admin) }
+
+          it { is_expected.to be true }
+        end
+      end
+    end
+
+    context 'when the role belongs to the root namespace' do
+      let(:member_role) { build(:member_role, namespace: root_namespace) }
+
+      it { is_expected.to be true }
+    end
+
+    context 'when the role belongs to a different namespace' do
+      let(:member_role) { build(:member_role, namespace: other_namespace) }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the role has a namespace and no root namespace is given' do
+      let(:member_role) { build(:member_role, namespace: root_namespace) }
+
+      subject(:namespace_scope_matches) { member_role.namespace_scope_matches?(nil) }
+
+      it { is_expected.to be false }
+    end
+  end
+
   describe '#enabled_permissions' do
     let_it_be(:member_role, freeze: false) do
       build(:member_role, read_code: true, read_vulnerability: true, read_dependency: false)
@@ -720,11 +784,22 @@ RSpec.describe ::MemberRole, feature_category: :system_access do
           is_expected.to be_empty
         end
       end
+
+      context 'when feature is not licensed but the dependency firewall is enforced' do
+        before do
+          stub_saas_features(dependency_firewall: true)
+          stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+          namespace.namespace_settings.update!(dependency_firewall_enabled: true)
+        end
+
+        it 'returns no policies' do
+          is_expected.to be_empty
+        end
+      end
     end
 
-    context 'when on GitLab.com' do
+    context 'when on GitLab.com', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         stub_licensed_features(security_orchestration_policies: true)
 
         allow_next_found_instances_of(Security::OrchestrationPolicyConfiguration, 2) do |configuration|
@@ -742,6 +817,22 @@ RSpec.describe ::MemberRole, feature_category: :system_access do
         end
 
         it 'returns no policies' do
+          is_expected.to be_empty
+        end
+      end
+
+      context 'when feature is not licensed but the dependency firewall is enforced' do
+        before do
+          stub_saas_features(dependency_firewall: true)
+          stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+          namespace.namespace_settings.update!(dependency_firewall_enabled: true)
+        end
+
+        it 'enforces the dependency firewall for the namespace' do
+          expect(::Security::PolicyAvailability.any_available?(namespace)).to be(true)
+        end
+
+        it 'returns no policies, because this gate only opens for security_orchestration_policies' do
           is_expected.to be_empty
         end
       end

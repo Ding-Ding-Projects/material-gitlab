@@ -35,14 +35,6 @@ export default {
     ObservabilityNoDataEmptyState,
   },
   mixins: [InternalEvents.mixin()],
-  i18n: {
-    tracesCountLegend: s__(`Tracing|Showing %{count} traces`),
-    pageTitle: s__(`Tracing|Tracing`),
-    description: s__(
-      `Tracing|Inspect application requests across services. Send trace data to this project using OpenTelemetry. %{docsLink}`,
-    ),
-    docsLinkText: s__(`Tracing|Learn more.`),
-  },
   docsLink: `${DOCS_URL}/development/tracing`,
   props: {
     observabilityClient: {
@@ -88,7 +80,7 @@ export default {
     }, 400);
     window.addEventListener('resize', this.resizeThrottled);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('resize', this.resizeThrottled, false);
   },
   methods: {
@@ -177,12 +169,18 @@ export default {
     <url-sync :query="query" />
 
     <header>
-      <page-heading :heading="$options.i18n.pageTitle">
+      <page-heading :heading="s__('Tracing|Tracing')">
         <template #description>
-          <gl-sprintf :message="$options.i18n.description">
+          <gl-sprintf
+            :message="
+              s__(
+                'Tracing|Inspect application requests across services. Send trace data to this project using OpenTelemetry. %{docsLink}',
+              )
+            "
+          >
             <template #docsLink>
               <gl-link target="_blank" :href="$options.docsLink">
-                <span>{{ $options.i18n.docsLinkText }}</span>
+                <span>{{ s__('Tracing|Learn more.') }}</span>
               </gl-link>
             </template>
           </gl-sprintf>
@@ -220,7 +218,7 @@ export default {
         <gl-loading-icon v-if="loadingTraces" size="md" />
         <template v-else>
           <span v-if="traces.length" data-testid="tracing-count-legend">
-            <gl-sprintf :message="$options.i18n.tracesCountLegend">
+            <gl-sprintf :message="s__('Tracing|Showing %{count} traces')">
               <template #count>{{ traces.length }}</template>
             </gl-sprintf>
           </span>

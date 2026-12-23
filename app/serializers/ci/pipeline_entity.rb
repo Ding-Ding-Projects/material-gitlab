@@ -51,14 +51,10 @@ class Ci::PipelineEntity < Grape::Entity
   end
 
   expose :ref do
-    expose :name do |pipeline|
-      pipeline.ref
-    end
+    expose :name, &:ref
 
     expose :path do |pipeline|
-      if pipeline.ref
-        project_ref_path(pipeline.project, pipeline.ref)
-      end
+      project_ref_path(pipeline.project, pipeline.ref) if pipeline.ref
     end
 
     expose :tag?, as: :tag
@@ -72,14 +68,6 @@ class Ci::PipelineEntity < Grape::Entity
   expose :target_sha, if: ->(pipeline, _) { pipeline.merged_result_pipeline? }
   expose :yaml_errors, if: ->(pipeline, _) { pipeline.has_yaml_errors? }
   expose :failure_reason, if: ->(pipeline, _) { pipeline.failure_reason? }
-
-  expose :retry_path, if: ->(*) { can_retry? } do |pipeline|
-    retry_project_pipeline_path(pipeline.project, pipeline)
-  end
-
-  expose :cancel_path, if: ->(*) { can_cancel? } do |pipeline|
-    cancel_project_pipeline_path(pipeline.project, pipeline)
-  end
 
   expose :delete_path, if: ->(*) { can_delete? } do |pipeline|
     project_pipeline_path(pipeline.project, pipeline)
@@ -95,7 +83,7 @@ class Ci::PipelineEntity < Grape::Entity
 
   expose :failed_builds_count do |pipeline|
     if options[:disable_failed_builds]
-      pipeline.limited_failed_builds.size
+      Ci::Pipelines::LimitedFailedBuildsCount.new(pipeline).value
     else
       pipeline.failed_builds.size
     end
@@ -108,22 +96,22 @@ class Ci::PipelineEntity < Grape::Entity
   alias_method :pipeline, :object
 
   def can_retry?
-    can?(request.current_user, :update_pipeline, pipeline) &&
+    Ability.allowed?(request.current_user, :update_pipeline, pipeline) &&
       pipeline.retryable?
   end
 
   def can_cancel?
-    can?(request.current_user, :cancel_pipeline, pipeline) &&
+    Ability.allowed?(request.current_user, :cancel_pipeline, pipeline) &&
       pipeline.cancelable?
   end
 
   def can_delete?
-    can?(request.current_user, :destroy_pipeline, pipeline)
+    Ability.allowed?(request.current_user, :delete_pipeline, pipeline)
   end
 
   def has_presentable_merge_request?
     pipeline.merge_request? &&
-      can?(request.current_user, :read_merge_request, pipeline.merge_request)
+      Ability.allowed?(request.current_user, :read_merge_request, pipeline.merge_request)
   end
 
   def detailed_status

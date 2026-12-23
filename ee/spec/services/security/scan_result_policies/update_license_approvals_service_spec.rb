@@ -194,6 +194,7 @@ RSpec.describe Security::ScanResultPolicies::UpdateLicenseApprovalsService, feat
     it_behaves_like 'triggers policy bot comment', true
 
     it 'logs the violated rules' do
+      allow(Gitlab::AppJsonLogger).to receive(:info)
       expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
         message: 'Evaluating license_scanning rules from approval policies'))
       expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(message: 'Updating MR approval rule'))
@@ -285,6 +286,7 @@ RSpec.describe Security::ScanResultPolicies::UpdateLicenseApprovalsService, feat
       it_behaves_like 'merge request without scan result violations'
 
       it 'only logs evaluation' do
+        allow(Gitlab::AppJsonLogger).to receive(:info)
         expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
           message: 'Evaluating license_scanning rules from approval policies'))
 
@@ -317,6 +319,7 @@ RSpec.describe Security::ScanResultPolicies::UpdateLicenseApprovalsService, feat
         end
 
         it 'continues evaluation and logs rule violation' do
+          allow(Gitlab::AppJsonLogger).to receive(:info)
           expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
             message: 'Evaluating license_scanning rules from approval policies'))
           expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
@@ -337,23 +340,6 @@ RSpec.describe Security::ScanResultPolicies::UpdateLicenseApprovalsService, feat
 
         it_behaves_like 'does not require approvals'
         it_behaves_like 'triggers policy bot comment', true
-
-        context 'when the deprecate_scan_result_policies flag is disabled' do
-          include_context 'with deprecate_scan_result_policies flag disabled'
-
-          it 'continues evaluation and logs rule violation' do
-            expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
-              message: 'Evaluating license_scanning rules from approval policies'))
-            expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
-              message: 'Updating MR approval rule', reason: 'license_finding rule violated'))
-
-            execute
-          end
-
-          it 'requires approval due to fail closed behavior' do
-            expect { execute }.not_to change { license_finding_rule.reload.approvals_required }
-          end
-        end
       end
 
       context 'when approval rule has no approval_policy_source' do
@@ -374,6 +360,14 @@ RSpec.describe Security::ScanResultPolicies::UpdateLicenseApprovalsService, feat
       allow_next_instance_of(Security::ScanResultPolicies::LicenseViolationChecker) do |checker|
         allow(checker).to receive(:execute).and_return({ 'GNU' => ['A'] })
       end
+    end
+
+    it 'saves the evaluation for the pipeline' do
+      expect_next_instance_of(Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationService) do |evaluation|
+        expect(evaluation).to receive(:save).with(pipeline: pipeline).and_call_original
+      end
+
+      execute
     end
 
     context 'when the pipeline has no license report' do
@@ -462,6 +456,7 @@ RSpec.describe Security::ScanResultPolicies::UpdateLicenseApprovalsService, feat
         end
 
         it 'continues evaluation and logs rule violation' do
+          allow(Gitlab::AppJsonLogger).to receive(:info)
           expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
             message: 'Evaluating license_scanning rules from approval policies'))
           expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
@@ -515,9 +510,172 @@ RSpec.describe Security::ScanResultPolicies::UpdateLicenseApprovalsService, feat
       allow(service).to receive(:target_branch_pipeline).and_return(target_pipeline)
 
       expect(Gitlab::LicenseScanning).to receive(:scanner_for_pipeline)
-        .with(project, target_pipeline).once.and_call_original
+        .with(project, target_pipeline, self_and_project_descendants: true).once.and_call_original
 
       2.times { service.send(:target_branch_report, instance_double(ApprovalMergeRequestRule)) }
+    end
+  end
+
+  describe 'source report' do
+    let_it_be(:child_pipeline) do
+      create(:ee_ci_pipeline, :success, child_of: pipeline)
+    end
+
+    let(:source_license_names) { service.send(:report).licenses.map(&:name) }
+
+    before_all do
+      create(:ee_ci_build, :success, :cyclonedx_with_license, pipeline: child_pipeline, project: project)
+    end
+
+    it 'includes the licenses of SBOM reports in child pipelines' do
+      expect(source_license_names).to include('Example, Inc. Commercial License')
+    end
+
+    context 'when evaluating for the child pipeline' do
+      let(:service) { described_class.new(merge_request, child_pipeline, preexisting_states) }
+
+      it 'reads the reports of the whole pipeline hierarchy', :aggregate_failures do
+        expect(service.send(:source_pipeline)).to eq(pipeline)
+        expect(source_license_names).to include('Example, Inc. Commercial License')
+      end
+
+      context 'when the parent pipeline is still running' do
+        before do
+          pipeline.update!(status: :running)
+        end
+
+        it 'waits for the parent pipeline' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
+            message: 'Waiting for the pipeline to complete before evaluating SBOM reports'))
+
+          expect { execute }.not_to change { license_finding_rule.reload.approvals_required }
+        end
+      end
+    end
+
+    context 'when the license_policy_child_pipeline_sboms feature flag is disabled' do
+      before do
+        stub_feature_flags(license_policy_child_pipeline_sboms: false)
+      end
+
+      it 'only reads the SBOM reports of the pipeline itself' do
+        expect(source_license_names).not_to include('Example, Inc. Commercial License')
+      end
+    end
+  end
+
+  context 'when the target branch SBOM report is only in a child pipeline' do
+    let_it_be_with_reload(:pipeline) do
+      create(:ee_ci_pipeline, :success, :with_cyclonedx_report_with_license,
+        project: project,
+        merge_requests_as_head_pipeline: [merge_request],
+        ref: merge_request.source_branch,
+        sha: merge_request.diff_head_sha)
+    end
+
+    let_it_be(:target_parent_pipeline) do
+      create(:ee_ci_pipeline, :success, project: project, ref: merge_request.target_branch,
+        sha: merge_request.diff_base_sha)
+    end
+
+    before_all do
+      target_child_pipeline = create(:ee_ci_pipeline, :success, child_of: target_parent_pipeline)
+      create(:ee_ci_build, :success, :cyclonedx_with_license, pipeline: target_child_pipeline, project: project)
+    end
+
+    before do
+      create(:software_license_policy, :denied,
+        project: project,
+        approval_policy_rule: scan_result_policy_read.approval_policy_rule,
+        software_license_spdx_identifier: nil,
+        custom_software_license: create(:custom_software_license, name: 'Example, Inc. Commercial License'))
+    end
+
+    it_behaves_like 'does not require approvals'
+
+    context 'when the license_policy_child_pipeline_sboms feature flag is disabled' do
+      before do
+        stub_feature_flags(license_policy_child_pipeline_sboms: false)
+      end
+
+      it_behaves_like 'requires approval'
+    end
+  end
+
+  context 'when the denied license is only in a child pipeline of the source pipeline' do
+    let_it_be(:child_pipeline) { create(:ee_ci_pipeline, :success, child_of: pipeline) }
+
+    before_all do
+      create(:ee_ci_build, :success, :cyclonedx_with_license, pipeline: child_pipeline, project: project)
+    end
+
+    before do
+      create(:software_license_policy, :denied,
+        project: project,
+        approval_policy_rule: scan_result_policy_read.approval_policy_rule,
+        software_license_spdx_identifier: nil,
+        custom_software_license: create(:custom_software_license, name: 'Example, Inc. Commercial License'))
+    end
+
+    it_behaves_like 'requires approval'
+
+    context 'when the license_policy_child_pipeline_sboms feature flag is disabled' do
+      before do
+        stub_feature_flags(license_policy_child_pipeline_sboms: false)
+      end
+
+      it_behaves_like 'does not require approvals'
+    end
+  end
+
+  context 'when a child pipeline of the source pipeline is still running' do
+    let_it_be_with_reload(:child_pipeline) { create(:ee_ci_pipeline, :running, child_of: pipeline) }
+
+    it_behaves_like 'requires approval'
+
+    it 'waits for the child pipeline' do
+      expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
+        message: 'Waiting for the pipeline hierarchy to complete before evaluating SBOM reports'))
+
+      execute
+    end
+
+    context 'when a completed sibling child pipeline triggers the evaluation' do
+      let_it_be(:sibling_pipeline) { create(:ee_ci_pipeline, :success, child_of: pipeline) }
+      let(:service) { described_class.new(merge_request, sibling_pipeline, preexisting_states) }
+
+      it_behaves_like 'requires approval'
+
+      it 'loads the root pipeline once' do
+        expect(sibling_pipeline).to receive(:root_ancestor).once.and_call_original
+
+        execute
+      end
+    end
+
+    context 'when the running child pipeline was replaced by retrying its trigger job' do
+      before do
+        child_pipeline.source_pipeline.source_bridge.update!(retried: true)
+        create(:ee_ci_pipeline, :success, child_of: pipeline)
+      end
+
+      it_behaves_like 'does not require approvals'
+    end
+
+    context 'when the child pipeline is blocked on a manual job' do
+      before do
+        child_pipeline.update!(status: :manual)
+      end
+
+      it_behaves_like 'does not require approvals'
+    end
+
+    context 'when the license_policy_child_pipeline_sboms feature flag is disabled' do
+      before do
+        stub_feature_flags(license_policy_child_pipeline_sboms: false)
+      end
+
+      it_behaves_like 'does not require approvals'
     end
   end
 

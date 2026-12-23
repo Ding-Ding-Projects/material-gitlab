@@ -5,6 +5,7 @@ module Mutations
     module Agents
       class Delete < BaseMutation
         graphql_name 'ClusterAgentDelete'
+        feature_category :deployment_management
 
         authorize :admin_cluster
         authorize_granular_token permissions: :delete_cluster_agent, boundary_argument: :id, boundary: :project,

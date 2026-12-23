@@ -8,7 +8,7 @@ module QA
         include Page::Component::GroupsFilter
         include QA::Page::Component::ConfirmModal
 
-        view 'app/views/groups/_home_panel.html.haml' do
+        view 'app/views/groups/_home_panel_actions.html.haml' do
           element 'new-project-button'
           element 'new-subgroup-button'
         end

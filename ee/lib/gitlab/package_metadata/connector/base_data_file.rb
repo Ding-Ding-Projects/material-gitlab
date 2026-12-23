@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'csv'
-
 module Gitlab
   module PackageMetadata
     module Connector
@@ -13,10 +11,16 @@ module Gitlab
 
         attr_reader :sequence, :chunk
 
-        def initialize(io, sequence, chunk)
+        # `snapshot` marks a full-dataset shard, which the sync service resumes by.
+        def initialize(io, sequence, chunk, snapshot: false)
           @io = io
           @sequence = sequence
           @chunk = chunk
+          @snapshot = snapshot
+        end
+
+        def snapshot?
+          @snapshot
         end
 
         def each

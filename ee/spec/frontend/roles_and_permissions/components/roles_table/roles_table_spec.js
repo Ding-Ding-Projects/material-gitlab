@@ -4,8 +4,6 @@ import RolesTable, {
   TABLE_FIELDS,
 } from 'ee/roles_and_permissions/components/roles_table/roles_table.vue';
 import RoleActions from 'ee/roles_and_permissions/components/roles_table/role_actions.vue';
-import SecurityManagerNewBadge from '~/access_level/components/security_manager_new_badge.vue';
-import { ACCESS_LEVEL_SECURITY_MANAGER_INTEGER } from '~/access_level/constants';
 import { stubComponent } from 'helpers/stub_component';
 import { standardRoles, memberRoles, adminRoles } from '../../mock_data';
 
@@ -25,8 +23,6 @@ describe('Roles table', () => {
   const findRowCell = ({ row, cell }) => wrapper.findAll('tbody tr').at(row).findAll('td').at(cell);
   const findRoleCell = (role, cell) => findRowCell({ row: roles.indexOf(role), cell });
   const findFirstBadge = (role) => findRoleCell(role, 0).findComponent(GlBadge);
-  const findSecurityManagerBadge = (role) =>
-    findRoleCell(role, 0).findComponent(SecurityManagerNewBadge);
   const findRoleActions = (role) => findRoleCell(role, 3).findComponent(RoleActions);
 
   describe('roles table', () => {
@@ -46,16 +42,24 @@ describe('Roles table', () => {
   });
 
   describe('table busy state', () => {
-    it('shows loading icon when table is busy', () => {
-      createComponent({ busy: true });
+    describe('when table is busy', () => {
+      beforeEach(() => {
+        createComponent({ busy: true });
+      });
 
-      expect(findTableLoadingIcon().props('size')).toBe('md');
+      it('shows loading icon', () => {
+        expect(findTableLoadingIcon().props('size')).toBe('md');
+      });
     });
 
-    it('does not show loading icon when table is not busy', () => {
-      createComponent({ busy: false });
+    describe('when table is not busy', () => {
+      beforeEach(() => {
+        createComponent({ busy: false });
+      });
 
-      expect(findTableLoadingIcon().exists()).toBe(false);
+      it('does not show loading icon', () => {
+        expect(findTableLoadingIcon().exists()).toBe(false);
+      });
     });
   });
 
@@ -77,19 +81,19 @@ describe('Roles table', () => {
       expect(findRoleActions(role).props('role')).toBe(role);
     });
 
-    it('emits delete-role event when role actions emits delete event', () => {
-      findRoleActions(role).vm.$emit('delete');
+    describe('when role actions emits delete event', () => {
+      beforeEach(() => {
+        findRoleActions(role).vm.$emit('delete');
+      });
 
-      expect(wrapper.emitted('delete-role')).toHaveLength(1);
-      expect(wrapper.emitted('delete-role')[0][0]).toBe(role);
+      it('emits delete-role event', () => {
+        expect(wrapper.emitted('delete-role')).toHaveLength(1);
+        expect(wrapper.emitted('delete-role')[0][0]).toBe(role);
+      });
     });
   });
 
-  const standardRolesWithoutSecurityManager = standardRoles.filter(
-    ({ accessLevel }) => accessLevel !== ACCESS_LEVEL_SECURITY_MANAGER_INTEGER,
-  );
-
-  describe.each(standardRolesWithoutSecurityManager)('for default role $name', (role) => {
+  describe.each(standardRoles)('for default role $name', (role) => {
     beforeEach(() => createComponent());
 
     it('does not show custom role badge', () => {
@@ -115,25 +119,6 @@ describe('Roles table', () => {
         icon: 'admin',
         variant: 'info',
       });
-    });
-  });
-
-  describe('Security Manager "New" badge', () => {
-    beforeEach(() => createComponent());
-
-    const securityManagerRole = standardRoles.find(
-      ({ accessLevel }) => accessLevel === ACCESS_LEVEL_SECURITY_MANAGER_INTEGER,
-    );
-    const otherRoles = roles.filter(
-      ({ accessLevel }) => accessLevel !== ACCESS_LEVEL_SECURITY_MANAGER_INTEGER,
-    );
-
-    it('renders the badge for the Security Manager role', () => {
-      expect(findSecurityManagerBadge(securityManagerRole).exists()).toBe(true);
-    });
-
-    it.each(otherRoles)('does not render the badge for $name role', (role) => {
-      expect(findSecurityManagerBadge(role).exists()).toBe(false);
     });
   });
 });

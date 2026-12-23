@@ -47,6 +47,46 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
       end
     end
 
+    context 'when an AI workflow updates the note to only quick actions' do
+      let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, ai_workflow_request?: true) }
+
+      it 'raises before interpreting any quick action and keeps the note', :aggregate_failures do
+        expect(QuickActions::InterpretService).not_to receive(:new)
+
+        expect { described_class.new(project, user, { note: '/todo', scope_validator: scope_validator }).execute(note) }
+          .to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError, /only quick actions/)
+
+        expect(note.reload.note).to eq("Old note #{user2.to_reference}")
+      end
+    end
+
+    context 'when an AI workflow resends a commands-only body unchanged' do
+      let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, ai_workflow_request?: true) }
+
+      before do
+        note.update_column(:note, '/todo')
+      end
+
+      it 'does not reject the update' do
+        expect { update_note({ note: '/todo', scope_validator: scope_validator }) }.not_to raise_error
+      end
+    end
+
+    context 'when an AI service account updates the note to only quick actions without a scope validator' do
+      before do
+        allow(user).to receive(:composite_ai_service_account?).and_return(true)
+      end
+
+      it 'raises before interpreting any quick action and keeps the note', :aggregate_failures do
+        expect(QuickActions::InterpretService).not_to receive(:new)
+
+        expect { update_note({ note: '/todo' }) }
+          .to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError, /only quick actions/)
+
+        expect(note.reload.note).to eq("Old note #{user2.to_reference}")
+      end
+    end
+
     context 'when the note is an invalid command' do
       let(:edit_note_text) { { note: '/spend asdf' } }
 
@@ -163,6 +203,15 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
           end
         end
 
+        context 'when the note is saved with the same text' do
+          let(:edit_note_text) { { note: "foo\n/close\nbar" } }
+
+          it 'removes the quick actions and does not execute them' do
+            expect(note.note).to eq "foo\nbar"
+            expect(note.noteable.open?).to be_truthy
+          end
+        end
+
         context 'when a new quick action is used in new note' do
           let(:edit_note_text) { { note: "bar\n/react :smile:\nfoo" } }
 
@@ -170,6 +219,31 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
             expect(note.note).to eq "bar\nfoo"
             expect(note.noteable.award_emoji.first.name).to eq 'smile'
             expect(note.noteable.open?).to be_truthy
+          end
+        end
+      end
+
+      context 'when the note is edited with the /internal_note quick action' do
+        let_it_be_with_reload(:note) { create(:note, project: project, noteable: issue, author: user) }
+
+        it 'does not change the note and surfaces a clear error', :aggregate_failures do
+          updated_note = described_class.new(project, user, note: "#{note.note}\n/internal_note").execute(note)
+
+          expect(updated_note.errors[:base])
+            .to include(_('Cannot convert existing comment to an internal note'))
+          expect(note.reload).not_to be_confidential
+        end
+
+        context 'when the note is already internal' do
+          let_it_be_with_reload(:note) do
+            create(:note, project: project, noteable: issue, author: user, confidential: true)
+          end
+
+          it 'does not add an error' do
+            updated_note = described_class.new(project, user, note: "#{note.note}\n/internal_note").execute(note)
+
+            expect(updated_note.errors[:base]).to be_empty
+            expect(note.reload).to be_confidential
           end
         end
       end
@@ -252,7 +326,7 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'suggestions' do
+    context 'with suggestions' do
       it 'refreshes note suggestions' do
         suggestion = create(:suggestion)
         note = suggestion.note
@@ -267,7 +341,7 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'webhooks for diff notes' do
+    context 'for webhooks for diff notes' do
       let_it_be(:project) { create(:project, :public, :repository, group: group) }
       let_it_be(:merge_request) { create(:merge_request, source_project: project) }
 
@@ -308,7 +382,25 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'todos' do
+    context 'when a diff note has a base_sha that does not resolve to a commit' do
+      let_it_be(:project) { create(:project, :public, :repository, group: group) }
+      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+
+      let(:diff_note) do
+        create(:diff_note_on_merge_request, project: project, noteable: merge_request, author: user).tap do |note|
+          broken_position = Gitlab::Diff::Position.new(note.position.to_h.merge(base_sha: 'origin/main'))
+          note.update_columns(original_position: broken_position, position: broken_position)
+        end
+      end
+
+      it 'updates the note' do
+        updated_note = described_class.new(project, user, note: 'updated text').execute(DiffNote.find(diff_note.id))
+
+        expect(updated_note.reload.note).to eq('updated text')
+      end
+    end
+
+    context 'for todos' do
       shared_examples 'does not update todos' do
         it 'keep todos' do
           expect(todo.reload).to be_pending
@@ -402,7 +494,7 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'notifications' do
+    context 'for notifications' do
       context 'when the note changes to include a new user mention' do
         it 'sends a notification for the new mention' do
           expect_next_instance_of(NotificationService::Async) do |async_service|
@@ -479,7 +571,7 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'wiki page note' do
+    context 'for wiki page note' do
       let_it_be_with_reload(:wiki_page_meta) { create(:wiki_page_meta, :for_wiki_page, container: project) }
       let_it_be_with_reload(:note) { create(:note, project: project, noteable: wiki_page_meta, author: user, note: "Old note #{user2.to_reference}") }
 
@@ -492,7 +584,7 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
       end
     end
 
-    context 'instrumentation service for work items' do
+    context 'for instrumentation service for work items' do
       def execute_update_service
         described_class.new(project, user, { note: 'new text' }).execute(note)
       end

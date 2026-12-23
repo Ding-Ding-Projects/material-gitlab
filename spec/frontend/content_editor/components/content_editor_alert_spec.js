@@ -29,23 +29,24 @@ describe('content_editor/components/content_editor_alert', () => {
     });
   };
 
-  it.each`
+  describe.each`
     variant      | message
     ${'danger'}  | ${'An error occurred'}
     ${'warning'} | ${'A warning'}
-  `(
-    'renders error when content editor emits an error event for variant: $variant',
-    async ({ message, variant }) => {
+  `('when content editor emits an error event for variant: $variant', ({ message, variant }) => {
+    beforeEach(async () => {
       createWrapper();
 
       eventHub.$emit(ALERT_EVENT, { message, variant });
 
       await nextTick();
+    });
 
+    it('renders error', () => {
       expect(findErrorAlert().text()).toBe(message);
       expect(findErrorAlert().attributes().variant).toBe(variant);
-    },
-  );
+    });
+  });
 
   it('does not show primary action by default', async () => {
     const message = 'error message';
@@ -77,7 +78,7 @@ describe('content_editor/components/content_editor_alert', () => {
     createWrapper();
     eventHub.$emit(ALERT_EVENT, { message, action, actionLabel });
     await nextTick();
-    findErrorAlert().vm.$emit('primaryAction');
+    findErrorAlert().vm.$emit('primary-action');
     await nextTick();
 
     expect(action).toHaveBeenCalled();

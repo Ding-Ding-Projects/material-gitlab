@@ -79,4 +79,68 @@ RSpec.describe 'getting project fork details', feature_category: :source_code_ma
       expect(graphql_data['project']['forkDetails']).to be_nil
     end
   end
+
+  context 'with a fine-grained personal access token' do
+    let_it_be(:group) { create(:group, :private) }
+    let_it_be(:upstream) { create(:project, :private, :repository, group: group) }
+    let_it_be(:user) { create(:user, maintainer_of: group) }
+    let_it_be(:fork_namespace) { create(:group, :private, parent: group) }
+    let_it_be(:downstream) { fork_project(upstream, user, namespace: fork_namespace, repository: true) }
+
+    let(:queried_project) { downstream }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    def token_for(fork_permissions, upstream_permissions)
+      additional_scopes = []
+      if upstream_permissions.any?
+        additional_scopes << { boundary: ::Authz::Boundary.for(upstream), permissions: upstream_permissions }
+      end
+
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(downstream), permissions: fork_permissions,
+        additional_scopes: additional_scopes)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_code]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project fork_details] }
+    end
+
+    context 'when the token reads the code of the fork and of its upstream' do
+      let(:pat) { token_for([:read_project, :read_code], [:read_code]) }
+
+      it 'returns fork details' do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project, :fork_details)).to eq('ahead' => 1, 'behind' => 29)
+      end
+    end
+
+    context 'when the token reads the code of the fork only' do
+      let(:pat) { token_for([:read_project, :read_code], []) }
+
+      it 'does not return fork details' do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project)).to be_present
+        expect(graphql_data_at(:project, :fork_details)).to be_nil
+      end
+    end
+
+    context 'when the token reads the code of the upstream only' do
+      let(:pat) { token_for([:read_project], [:read_code]) }
+
+      it 'does not return fork details' do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project)).to be_present
+        expect(graphql_data_at(:project, :fork_details)).to be_nil
+      end
+    end
+  end
 end

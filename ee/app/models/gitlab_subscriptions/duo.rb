@@ -3,7 +3,7 @@
 module GitlabSubscriptions
   module Duo
     def self.todo_message
-      s_('Todos|You now have access to AI-native features. Learn how to set up Code Suggestions and Chat in your IDE')
+      s_('Todos|You now have access to AI-native features. Learn how to set up Code Suggestions and Chat in your IDE.')
     end
 
     def self.enterprise_or_pro_for_namespace(namespace)
@@ -25,15 +25,6 @@ module GitlabSubscriptions
     def self.duo_settings_available?(namespace)
       GitlabSubscriptions::AddOnPurchase.for_active_add_ons(
         %i[duo_core code_suggestions duo_enterprise self_hosted_dap gitlab_credits], namespace).exists?
-    end
-
-    def self.no_add_on_purchase_for_namespace?(namespace)
-      GitlabSubscriptions::NamespaceAddOnPurchasesFinder
-        .new(namespace, add_on: :duo, only_active: false).execute.none?
-    end
-
-    def self.any_active_add_on_purchase_for_namespace?(namespace)
-      GitlabSubscriptions::NamespaceAddOnPurchasesFinder.new(namespace, add_on: :duo).execute.any?
     end
 
     def self.any_add_on_purchase_for_namespace(namespace)

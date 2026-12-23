@@ -3,11 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review_workflow do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
+  # `freeze: false`: these `let_it_be` subjects can't be deep-frozen, and
+  # `let_it_be_with_reload`/`refind` doesn't help (see gitlab-org/gitlab#602925).
   let_it_be(:merge_request, freeze: false) { create(:merge_request) }
   let_it_be(:project, freeze: false) { merge_request.target_project }
 
@@ -26,21 +23,10 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       expect(::MergeRequests::NotifyApproversWorker).to have_received(:perform_in).with(10.seconds, merge_request.id)
     end
 
-    it 'publishes created event' do
-      expect { execute }
-        .to publish_event(::MergeRequests::CreatedEvent).with(
-          merge_request_id: merge_request.id
-        )
-    end
-
     it 'does not temporarily block MRs without approval rules' do
       expect(merge_request.approval_state).not_to receive(:temporarily_unapprove!)
 
       execute
-    end
-
-    it_behaves_like 'records an onboarding progress action', :merge_request_created do
-      let(:namespace) { merge_request.target_project.namespace }
     end
 
     describe 'policy synchronization' do
@@ -51,6 +37,13 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       end
     end
 
+    it 'rechecks the automatic policy bypass' do
+      expect(Security::ScanResultPolicies::AutomaticMergeRequestBypass)
+        .to receive(:schedule_recheck).with(merge_request, actor: merge_request.author)
+
+      execute
+    end
+
     it_behaves_like 'audits security policy branch bypass'
 
     describe 'schedule_duo_code_review' do
@@ -59,8 +52,8 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       let(:ai_review_allowed) { true }
 
       before do
-        allow(merge_request).to receive(:ai_review_merge_request_allowed?)
-          .with(current_user)
+        allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+          .with(user: current_user, merge_request: merge_request)
           .and_return(ai_review_allowed)
       end
 
@@ -98,6 +91,86 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
             end
 
             execute
+          end
+        end
+
+        context 'when the params carry a Duo Code Review level' do
+          let(:service_object) do
+            described_class.new(
+              project: project, current_user: current_user, params: { duo_code_review_depth: 'lite' }
+            )
+          end
+
+          before do
+            allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
+          end
+
+          it 'enqueues the review with that level' do
+            expect(::Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+              .to receive(:perform_async).with(merge_request.id, current_user.id, nil, 'lite')
+
+            execute
+          end
+        end
+      end
+    end
+
+    describe 'schedule_auto_security_review' do
+      let(:worker) { ::Ai::FlowTriggers::AutomaticSecurityReviewWorker }
+      let(:worker_params) { { auto_security_review: true } }
+      let(:service_object) do
+        described_class.new(project: project, current_user: create(:user), params: worker_params)
+      end
+
+      it 'enqueues the review, which the worker re-checks' do
+        expect(worker).to receive(:perform_async).with(merge_request.id)
+
+        execute
+      end
+
+      context 'when the flow service account was added by hand' do
+        let(:worker_params) { {} }
+
+        it 'does not enqueue the review, as the flow trigger already ran it' do
+          expect(worker).not_to receive(:perform_async)
+
+          execute
+        end
+      end
+
+      describe 'IP address of the request that created the merge request', :clean_gitlab_redis_queues_metadata do
+        let(:ip_address) { '203.0.113.7' }
+        let(:job) { worker.jobs.last }
+
+        subject(:execute_with_ip) { Gitlab::IpAddressState.with(ip_address) { execute } }
+
+        it 'runs the review without it when another user created the merge request', :aggregate_failures do
+          execute_with_ip
+
+          expect(job).to include('args' => [merge_request.id])
+          expect(job).not_to have_key('ip_address_state')
+        end
+
+        context 'when the author created the merge request' do
+          let(:service_object) do
+            described_class.new(project: project, current_user: merge_request.author, params: worker_params)
+          end
+
+          it 'runs the review with it, so the server-side turns it starts sign it' do
+            execute_with_ip
+
+            expect(job).to include('args' => [merge_request.id], 'ip_address_state' => ip_address)
+          end
+
+          context 'when the job runs without an IP, as for a merge request created by a push with push options' do
+            let(:ip_address) { nil }
+
+            it 'runs the review without it', :aggregate_failures do
+              execute_with_ip
+
+              expect(job).to include('args' => [merge_request.id])
+              expect(job).not_to have_key('ip_address_state')
+            end
           end
         end
       end
@@ -153,7 +226,9 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       include_examples 'audit event logging' do
         let(:operation) { execute }
         let(:event_type) { 'merge_request_created_by_project_bot' }
-        let(:fail_condition!) { expect(project_bot).to receive(:project_bot?).and_return(false) }
+        def fail_condition!
+          allow(project_bot).to receive(:project_bot?).and_return(false)
+        end
         let(:attributes) do
           {
             author_id: project_bot.id,
@@ -174,6 +249,60 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
               custom_message: "Created merge request #{merge_request.title}"
             }
           }
+        end
+      end
+    end
+
+    describe 'cross-reference author', :request_store do
+      let_it_be(:human) { create(:user, developer_of: project) }
+      let_it_be(:service_account) { create(:user, :ai_service_account, developer_of: project) }
+      let_it_be(:mentioned_issue) { create(:issue, project: project) }
+      let_it_be(:workflow) do
+        create(:duo_workflows_workflow, project: project, user: human, service_account: service_account)
+      end
+
+      let_it_be(:merge_request, freeze: false) do
+        create(:merge_request, :without_diffs, source_project: project, target_project: project,
+          description: "Relates to #{mentioned_issue.to_reference}")
+      end
+
+      let(:service_object) { described_class.new(project: project, current_user: human) }
+      let(:cross_reference_note) { mentioned_issue.notes.system.last }
+
+      before do
+        ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, human, context: :authentication)
+      end
+
+      context 'when a session created the merge request' do
+        before do
+          ::Ai::DuoWorkflows::WorkflowMergeRequest.ensure_link(
+            workflow: workflow, artifact: merge_request, link_type: :created)
+        end
+
+        it 'authors the system note as the human' do
+          execute
+
+          expect(cross_reference_note.author).to eq(human)
+        end
+
+        context 'when agent_presence_note_author is disabled' do
+          before do
+            stub_feature_flags(agent_presence_note_author: false)
+          end
+
+          it 'authors the system note as the service account' do
+            execute
+
+            expect(cross_reference_note.author).to eq(service_account)
+          end
+        end
+      end
+
+      context 'when no session created the merge request' do
+        it 'authors the system note as the service account' do
+          execute
+
+          expect(cross_reference_note.author).to eq(service_account)
         end
       end
     end

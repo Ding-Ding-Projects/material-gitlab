@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Llm::ChatService, feature_category: :duo_chat do
+RSpec.describe Llm::ChatService, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be(:thread, freeze: false) { create(:ai_conversation_thread, user: user) }
 
@@ -36,20 +36,12 @@ RSpec.describe Llm::ChatService, feature_category: :duo_chat do
     end
   end
 
-  shared_examples 'returns a missing resource error' do
-    it 'returns a missing resource error' do
-      expect(Llm::CompletionWorker).not_to receive(:perform_for)
-      expect(subject.execute).to be_error
-      expect(subject.execute.message).to eq(described_class::MISSING_RESOURCE_ID_MESSAGE)
-    end
-  end
-
   context 'for self-managed', :with_cloud_connector do
     let_it_be_with_reload(:group) { create(:group) }
     let_it_be(:project) { create(:project, group: group) }
     let_it_be(:issue) { create(:issue, project: project) }
 
-    subject { described_class.new(user, resource, options) }
+    subject(:service) { described_class.new(user, resource, options) }
 
     context 'when ai features are enabled for instance' do
       include_context 'with duo features enabled and ai chat available for self-managed'
@@ -94,7 +86,7 @@ RSpec.describe Llm::ChatService, feature_category: :duo_chat do
           let(:options) { { content: content } }
 
           it 'raises an error' do
-            expect { subject.execute }.to raise_error("thread_absent")
+            expect { service.execute }.to raise_error("thread_absent")
           end
         end
       end
@@ -102,7 +94,7 @@ RSpec.describe Llm::ChatService, feature_category: :duo_chat do
       context 'when user is not part of the group' do
         it 'returns an error' do
           expect(Llm::CompletionWorker).not_to receive(:perform_for)
-          expect(subject.execute).to be_error
+          expect(service.execute).to be_error
         end
       end
     end
@@ -112,7 +104,7 @@ RSpec.describe Llm::ChatService, feature_category: :duo_chat do
 
       it 'returns an error' do
         expect(Llm::CompletionWorker).not_to receive(:perform_for)
-        expect(subject.execute).to be_error
+        expect(service.execute).to be_error
       end
     end
   end
@@ -122,7 +114,7 @@ RSpec.describe Llm::ChatService, feature_category: :duo_chat do
     let_it_be(:project) { create(:project, group: group) }
     let_it_be(:issue) { create(:issue, project: project) }
 
-    subject { described_class.new(user, resource, options) }
+    subject(:service) { described_class.new(user, resource, options) }
 
     describe '#perform' do
       context 'when ai features are enabled for the group' do
@@ -169,7 +161,7 @@ RSpec.describe Llm::ChatService, feature_category: :duo_chat do
         context 'when user is not part of the group' do
           it 'returns an error' do
             expect(Llm::CompletionWorker).not_to receive(:perform_for)
-            expect(subject.execute).to be_error
+            expect(service.execute).to be_error
           end
         end
       end

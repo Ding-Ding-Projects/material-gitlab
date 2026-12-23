@@ -8,26 +8,37 @@ module Mutations
         description "Creates a custom dashboard in an organization."
 
         include Gitlab::Graphql::Authorize::AuthorizeResource
+        include ::Analytics::CustomDashboards::ScopedToCurrentOrganization
+        include WriteRateLimitable
 
         authorize :create_custom_dashboard
-        authorize_granular_token permissions: :create_custom_dashboard, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :create_custom_dashboard,
+          boundaries: [
+            { boundary_argument: :namespace_id, boundary_type: :group },
+            { boundary: :instance, boundary_type: :instance }
+          ]
 
         argument :organization_id,
           ::Types::GlobalIDType[::Organizations::Organization],
           required: false,
-          description: "Organization the dashboard belongs to. Defaults to the current organization if not provided."
+          description: "Organization the dashboard belongs to. Must be the current organization, " \
+            "which is used when not provided."
 
         argument :name, GraphQL::Types::String,
-          required: true,
+          required: false,
+          deprecated: { reason: 'Use `config.title`', milestone: '19.6' },
           description: "Dashboard name."
 
         argument :description, GraphQL::Types::String,
           required: false,
+          deprecated: { reason: 'Use `config.description`', milestone: '19.6' },
           description: "Dashboard description."
 
-        argument :config, Types::Analytics::CustomDashboards::DashboardConfigInputType,
+        # rubocop:disable Graphql/JSONType -- config is validated against ee/app/validators/json_schemas/analytics_dashboard.json
+        argument :config, GraphQL::Types::JSON,
           required: true,
-          description: 'Dashboard layout/config.'
+          description: 'Dashboard config, validated against the analytics dashboard JSON schema.'
+        # rubocop:enable Graphql/JSONType
 
         argument :namespace_id, ::Types::GlobalIDType[::Namespace],
           required: false,
@@ -42,14 +53,13 @@ module Mutations
           description: "Errors encountered during creation."
 
         def resolve(organization_id: nil, namespace_id: nil, **attributes)
-          organization =
-            if organization_id
-              authorized_find!(id: organization_id)
-            else
-              resolve_current_organization
-            end
+          organization = find_current_organization(organization_id)
 
           raise_resource_not_available_error! 'Organization not found' unless organization
+
+          authorize!(organization)
+
+          return rate_limited_response if write_throttled?
 
           params = attributes.merge(namespace_id: parse_gid(namespace_id)).compact
 
@@ -65,14 +75,6 @@ module Mutations
         end
 
         private
-
-        def resolve_current_organization
-          context[:current_organization] || Current.organization
-        end
-
-        def find_object(id:)
-          GitlabSchema.object_from_id(id, expected_type: ::Organizations::Organization)
-        end
 
         def parse_gid(gid)
           return unless gid

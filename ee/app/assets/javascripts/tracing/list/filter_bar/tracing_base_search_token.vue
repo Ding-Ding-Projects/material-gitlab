@@ -1,6 +1,5 @@
 <script>
 import { GlDropdownText, GlFilteredSearchToken } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import { SERVICE_NAME_FILTER_TOKEN_TYPE, OPERATION_FILTER_TOKEN_TYPE } from './filters';
 
@@ -11,9 +10,6 @@ export default {
     GlDropdownText,
   },
   mixins: [glListenersMixin],
-  i18n: {
-    disabledText: s__('Tracing|You must select a Service and Operation first.'),
-  },
   props: {
     active: {
       type: Boolean,
@@ -62,7 +58,9 @@ export default {
     v-on="glListeners()"
   >
     <template #suggestions>
-      <gl-dropdown-text v-if="isViewOnly">{{ $options.i18n.disabledText }}</gl-dropdown-text>
+      <gl-dropdown-text v-if="isViewOnly">{{
+        s__('Tracing|You must select a Service and Operation first.')
+      }}</gl-dropdown-text>
     </template>
   </gl-filtered-search-token>
 </template>

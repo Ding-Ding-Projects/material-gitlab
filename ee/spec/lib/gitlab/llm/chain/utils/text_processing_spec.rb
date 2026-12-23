@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Utils::TextProcessing, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Utils::TextProcessing, feature_category: :chat_engine do
   describe '.cleanup_text' do
     context 'when stop word is present' do
       it 'returns test upto the default stop word' do

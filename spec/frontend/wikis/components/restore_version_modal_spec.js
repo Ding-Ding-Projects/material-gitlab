@@ -126,18 +126,26 @@ describe('wikis/components/restore_version_modal', () => {
   });
 
   describe('component state', () => {
-    it('sets commitMessage with version when version_number parameter exists', () => {
-      getParameterByName.mockReturnValue('3');
-      buildWrapper();
+    describe('when version_number parameter exists', () => {
+      beforeEach(() => {
+        getParameterByName.mockReturnValue('3');
+        buildWrapper();
+      });
 
-      expect(wrapper.vm.commitMessage).toBe('Restored from v3');
+      it('sets commitMessage with version', () => {
+        expect(wrapper.vm.commitMessage).toBe('Restored from v3');
+      });
     });
 
-    it('sets commitMessage with fallback when no version_number parameter is found', () => {
-      getParameterByName.mockReturnValue(null);
-      buildWrapper();
+    describe('when no version_number parameter is found', () => {
+      beforeEach(() => {
+        getParameterByName.mockReturnValue(null);
+        buildWrapper();
+      });
 
-      expect(wrapper.vm.commitMessage).toBe('Restored from old version');
+      it('sets commitMessage with fallback', () => {
+        expect(wrapper.vm.commitMessage).toBe('Restored from old version');
+      });
     });
   });
 });

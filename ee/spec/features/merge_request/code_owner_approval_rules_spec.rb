@@ -82,11 +82,11 @@ RSpec.describe 'Code owner approval rules', :js, :sidekiq_inline, feature_catego
       wait_for_all_requests
 
       page.within('.js-mr-approvals') do
-        expect(page).to have_content('Requires 1 approval from Code Owners.')
+        expect(page).to have_text('Requires 1 approval from Code Owners.')
 
         click_button 'Expand eligible approvers'
 
-        expect(page).to have_content('*.rb')
+        expect(page).to have_text('*.rb')
       end
     end
   end
@@ -140,11 +140,11 @@ RSpec.describe 'Code owner approval rules', :js, :sidekiq_inline, feature_catego
         wait_for_all_requests
 
         page.within('.js-mr-approvals') do
-          expect(page).to have_content('Approval is optional')
+          expect(page).to have_text('Approval is optional')
 
           click_button 'Expand eligible approvers'
 
-          expect(page).not_to have_content('*.rb')
+          expect(page).to have_no_text('*.rb')
         end
       end
     end

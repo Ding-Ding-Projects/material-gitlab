@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'admin/groups/_form' do
-  let_it_be(:admin) { create(:admin) }
+  let(:admin) { build_stubbed(:admin) }
 
   before do
     assign(:group, group)
@@ -13,7 +13,7 @@ RSpec.describe 'admin/groups/_form' do
   end
 
   context 'when sub group is used' do
-    let(:root_ancestor) { create(:group) }
+    let(:root_ancestor) { build_stubbed(:group) }
     let(:group) { build(:group, parent: root_ancestor) }
 
     it 'does not render shared_runners_minutes_setting' do

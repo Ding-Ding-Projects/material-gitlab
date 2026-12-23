@@ -1,7 +1,7 @@
 ---
 stage: Production Engineering
 group: Runners Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Linux上でホストされるRunner
 ---
 
@@ -12,7 +12,7 @@ title: Linux上でホストされるRunner
 
 {{< /details >}}
 
-GitLab.com向けのLinux上でホストされるRunnerは、Google Cloud Compute Engineで実行されます。各ジョブは、完全に分離された一時的な仮想マシン（VM）を取得します。デフォルトのリージョンは`us-east1`です。
+GitLab.com向けのLinux上のホストRunnerは、Google Cloud Compute Engineで実行されます。各ジョブは、完全に分離された一時的な仮想マシン（VM）を取得します。デフォルトのリージョンは`us-east1`です。
 
 VMは、Google Container-Optimized OS（COS）と、`docker+machine` [executor](https://docs.gitlab.com/runner/executors/#docker-machine-executor)を実行するDocker Engineの最新バージョンを使用します。マシンタイプと基盤となるプロセッサタイプが異なる可能性があります。また、ジョブが特定のプロセッサ設計に最適化されている場合、動作に一貫性がない可能性があります。
 
@@ -20,7 +20,7 @@ VMは、Google Container-Optimized OS（COS）と、`docker+machine` [executor](
 
 ## Linux - x86-64で使用可能なマシンタイプ {#machine-types-available-for-linux---x86-64}
 
-GitLabは、Linux x86-64上のホストされたRunnerに対して、次のマシンタイプを提供しています。
+GitLabは、Linux x86-64上のホストRunnerに対して、次のマシンタイプを提供しています。
 
 <table id="x86-runner-specs" aria-label="Linux x86-64で使用可能なマシンタイプ">
   <thead>
@@ -77,7 +77,7 @@ GitLabは、Linux x86-64上のホストされたRunnerに対して、次のマ�
 
 ## Linux - Arm64で使用可能なマシンタイプ {#machine-types-available-for-linux---arm64}
 
-GitLabは、Linux Arm64上のホストされたRunnerに対して、次のマシンタイプを提供しています。
+GitLabは、Linux Arm64上のホストRunnerに対して、次のマシンタイプを提供しています。
 
 <table id="arm64-runner-specs" aria-label="Linux Arm64で使用可能なマシンタイプ">
   <thead>

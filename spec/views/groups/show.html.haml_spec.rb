@@ -3,8 +3,64 @@
 require 'spec_helper'
 
 RSpec.describe 'groups/show', feature_category: :groups_and_projects do
+  describe 'group overview sidebar' do
+    let_it_be(:group) { create(:group, description: 'Our core products') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- real organization association is required here
+    let_it_be(:subgroup) { create(:group, parent: group, description: 'Subgroup products') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- real organization association is required here
+
+    it 'renders the group information sidebar for a top-level group' do
+      assign(:group, group)
+
+      render
+
+      expect(rendered).to have_css('[data-testid="detail-layout-sidebar"] [data-testid="group-page-sidebar"]',
+        text: 'Our core products')
+      expect(rendered).to have_css('[data-testid="detail-layout-content"] #js-groups-show-app')
+      expect(rendered).to have_css('h1', text: group.name)
+      expect(rendered).to have_no_css('.group-home-panel')
+    end
+
+    it 'renders the group information sidebar when the trial checklist is not shown' do
+      assign(:group, group)
+      allow(view).to receive(:show_trial_first_steps_checklist?).with(group).and_return(false)
+
+      render
+
+      expect(rendered).to have_css('[data-testid="detail-layout-sidebar"][aria-label="Group information"]')
+      expect(rendered).to have_css('[data-testid="group-page-sidebar"]', text: 'Our core products')
+      expect(rendered).to have_no_css('#js-trial-first-steps-checklist')
+    end
+
+    it 'renders the home panel for a subgroup' do
+      assign(:group, subgroup)
+      expect(view).not_to receive(:show_trial_first_steps_checklist?)
+
+      render
+
+      expect(rendered).to have_css('.group-home-panel .home-panel-description', text: 'Subgroup products')
+      expect(rendered).to have_no_css('[data-testid="group-page-sidebar"]')
+      expect(rendered).to have_no_css('#js-trial-first-steps-checklist')
+    end
+
+    context 'when group_overview_sidebar feature flag is disabled' do
+      before do
+        stub_feature_flags(group_overview_sidebar: false)
+      end
+
+      it 'renders the home panel for a top-level group' do
+        assign(:group, group)
+        expect(view).not_to receive(:show_trial_first_steps_checklist?)
+
+        render
+
+        expect(rendered).to have_css('.group-home-panel .home-panel-description', text: 'Our core products')
+        expect(rendered).to have_no_css('[data-testid="group-page-sidebar"]')
+        expect(rendered).to have_no_css('#js-trial-first-steps-checklist')
+      end
+    end
+  end
+
   describe 'group README' do
-    let_it_be(:group) { build_stubbed(:group) }
+    let_it_be(:group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- real organization association is required here
     let_it_be(:readme_project) { build_stubbed(:project, :public, :readme) }
 
     before do
@@ -13,14 +69,13 @@ RSpec.describe 'groups/show', feature_category: :groups_and_projects do
 
     context 'with readme project' do
       before do
-        allow(group).to receive(:group_readme).and_return(readme_project)
-        allow(group).to receive(:readme_project).and_return(readme_project)
+        allow(group).to receive_messages(group_readme: readme_project, readme_project: readme_project)
       end
 
       it 'renders #js-group-readme' do
         render
 
-        expect(rendered).to have_selector('#js-group-readme')
+        expect(rendered).to have_css('#js-group-readme')
       end
 
       context 'with private readme project' do
@@ -29,7 +84,7 @@ RSpec.describe 'groups/show', feature_category: :groups_and_projects do
         it 'does not render #js-group-readme' do
           render
 
-          expect(rendered).not_to have_selector('#js-group-readme')
+          expect(rendered).to have_no_css('#js-group-readme')
         end
       end
     end
@@ -42,7 +97,7 @@ RSpec.describe 'groups/show', feature_category: :groups_and_projects do
       it 'does not render #js-group-readme' do
         render
 
-        expect(rendered).not_to have_selector('#js-group-readme')
+        expect(rendered).to have_no_css('#js-group-readme')
       end
     end
   end

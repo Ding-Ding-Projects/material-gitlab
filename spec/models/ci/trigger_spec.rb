@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:project) { create(:project) }
 
   describe 'associations' do
@@ -19,14 +21,15 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
 
   describe 'before_validation' do
     it 'sets an random token if none provided' do
-      trigger = create(:ci_trigger_without_token, project: project)
+      trigger = build_stubbed(:ci_trigger_without_token, project: project)
+      trigger.validate
 
       expect(trigger.token).not_to be_nil
       expect(trigger.token).to start_with(Ci::Trigger::TRIGGER_TOKEN_PREFIX)
     end
 
     it 'does not set a random token if one provided' do
-      trigger = create(:ci_trigger, project: project, token: 'token')
+      trigger = build_stubbed(:ci_trigger, project: project, token: 'token')
 
       expect(trigger.token).to eq('token')
     end
@@ -39,7 +42,8 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
       end
 
       it 'sets an random token starting with instance prefix' do
-        trigger = create(:ci_trigger_without_token, project: project)
+        trigger = build_stubbed(:ci_trigger_without_token, project: project)
+        trigger.validate
 
         expect(trigger.token).not_to be_nil
         expect(trigger.token).to start_with(instance_prefix)
@@ -51,7 +55,8 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
         end
 
         it 'starts with TRIGGER_TOKEN_PREFIX' do
-          trigger = create(:ci_trigger_without_token, project: project)
+          trigger = build_stubbed(:ci_trigger_without_token, project: project)
+          trigger.validate
 
           expect(trigger.token).to start_with(Ci::Trigger::TRIGGER_TOKEN_PREFIX)
         end
@@ -131,6 +136,18 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
           expect(result).to be_empty
         end
       end
+
+      context 'with several db_key_base keys' do
+        include DbKeyBaseHelpers
+
+        let_it_be(:trigger) { create(:ci_trigger, project: project) }
+
+        it 'returns the trigger for a token encrypted with the previous key' do
+          stub_db_key_base_keys(Settings.db_key_base_keys.last, SecureRandom.hex(64))
+
+          expect(described_class.with_token(trigger.token)).to contain_exactly(trigger)
+        end
+      end
     end
   end
 
@@ -174,14 +191,14 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
     it { is_expected.to be_nil }
 
     context 'when there is one pipeline', :freeze_time do
-      let_it_be(:pipeline1) { create(:ci_empty_pipeline, trigger: trigger, project: project, created_at: '2025-02-13') }
+      let_it_be(:pipeline1) { create(:ci_pipeline, trigger: trigger, project: project, created_at: '2025-02-13') }
       let_it_be(:build1) { create(:ci_build, pipeline: pipeline1) }
 
       it { is_expected.to eq(pipeline1.created_at) }
 
       context 'when there are two pipelines' do
         let_it_be(:pipeline2) do
-          create(:ci_empty_pipeline, trigger: trigger, project: project, created_at: '2025-02-11')
+          create(:ci_pipeline, trigger: trigger, project: project, created_at: '2025-02-11')
         end
 
         let_it_be(:build2) { create(:ci_build, pipeline: pipeline2) }
@@ -192,12 +209,12 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
   end
 
   describe '#short_token' do
-    let(:trigger) { create(:ci_trigger, project: project) }
+    let(:trigger) { build_stubbed(:ci_trigger, project: project) }
 
     subject { trigger.short_token }
 
-    it 'returns shortened token without prefix' do
-      is_expected.not_to eq(Ci::Trigger::TRIGGER_TOKEN_PREFIX[0..4])
+    it 'returns the first characters of the token body' do
+      is_expected.to eq('toke')
     end
 
     context 'token does not have a prefix' do
@@ -217,22 +234,43 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
         stub_application_setting(instance_token_prefix: instance_prefix)
       end
 
-      it 'returns shortened token with neither custom, nor default prefix' do
-        trigger = create(:ci_trigger_without_token, project: project)
-        expect(trigger.token).to start_with(instance_prefix)
-        expect(trigger.short_token).not_to eq(instance_prefix[0...4])
-        expect(trigger.short_token).not_to eq(Ci::Trigger::TRIGGER_TOKEN_PREFIX[0...4])
+      it 'strips the generated prefix from a generated token' do
+        trigger = build_stubbed(:ci_trigger_without_token, project: project)
+        trigger.validate
+        generated_prefix = "#{instance_prefix}-#{Ci::Trigger::TRIGGER_TOKEN_PREFIX}"
+
+        expect(trigger.token).to start_with(generated_prefix)
+        expect(trigger.short_token).to eq(trigger.token.delete_prefix(generated_prefix)[0...4])
       end
 
-      context 'with feature flag custom_prefix_for_all_token_types disabled' do
-        before do
-          stub_feature_flags(custom_prefix_for_all_token_types: false)
+      context 'with a stored token' do
+        where(:case_name, :token_value) do
+          'the current instance prefix'      | "instanceprefix-#{Ci::Trigger::TRIGGER_TOKEN_PREFIX}abcd1234"
+          'no instance prefix'               | "#{Ci::Trigger::TRIGGER_TOKEN_PREFIX}abcd1234"
+          'a previously configured prefix'   | "previousprefix-#{Ci::Trigger::TRIGGER_TOKEN_PREFIX}abcd1234"
         end
 
-        it 'returns shortened token without prefix' do
-          expect(trigger.token).to start_with(Ci::Trigger::TRIGGER_TOKEN_PREFIX)
-          expect(trigger.short_token).not_to eq(Ci::Trigger::TRIGGER_TOKEN_PREFIX[0...4])
+        with_them do
+          let(:trigger) do
+            build(:ci_trigger_without_token, project: project).tap { |trigger| trigger.token = token_value }
+          end
+
+          it 'returns the first characters of the token body' do
+            expect(trigger.short_token).to eq('abcd')
+          end
         end
+      end
+
+      it 'still strips the prefix after the feature flag is disabled' do
+        trigger = build_stubbed(:ci_trigger_without_token, project: project)
+        trigger.validate
+        generated_prefix = "#{instance_prefix}-#{Ci::Trigger::TRIGGER_TOKEN_PREFIX}"
+        trigger_token = trigger.token
+
+        expect(trigger.token).to start_with(generated_prefix)
+        expect do
+          stub_feature_flags(custom_prefix_for_all_token_types: false)
+        end.not_to change { trigger.short_token }.from(trigger_token.delete_prefix(generated_prefix)[0...4])
       end
     end
   end
@@ -248,11 +286,11 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
         project.add_developer(owner)
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'and is not member of the project' do
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -265,9 +303,9 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
     let(:factory_attributes) { { project: project } }
   end
 
-  it_behaves_like 'loose foreign key with custom delete limit' do
+  it_behaves_like 'loose foreign key with custom update limit' do
     let(:from_table) { "p_ci_pipelines" }
-    let(:delete_limit) { 50 }
+    let(:update_limit) { 50 }
   end
 
   context 'loose foreign key on ci_triggers.owner_id' do
@@ -287,7 +325,8 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
   describe 'encrypted_token' do
     context 'when token is not provided' do
       it 'encrypts the generated token' do
-        trigger = create(:ci_trigger_without_token, project: project)
+        trigger = build_stubbed(:ci_trigger_without_token, project: project)
+        trigger.validate
 
         expect(trigger.token).not_to be_nil
         expect(trigger.token_encrypted).not_to be_nil
@@ -296,7 +335,7 @@ RSpec.describe Ci::Trigger, feature_category: :continuous_integration do
 
     context 'when token is provided' do
       it 'encrypts the given token' do
-        trigger = create(:ci_trigger, project: project)
+        trigger = build_stubbed(:ci_trigger, project: project)
 
         expect(trigger.token).not_to be_nil
         expect(trigger.token_encrypted).not_to be_nil

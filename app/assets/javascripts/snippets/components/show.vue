@@ -24,9 +24,17 @@ export default {
     SnippetBlob,
   },
   mixins: [getSnippetMixin],
+  data() {
+    return {
+      snippet: {},
+    };
+  },
   computed: {
     hasUnretrievableBlobs() {
       return this.snippet.hasUnretrievableBlobs;
+    },
+    hasLoadError() {
+      return this.snippetLoadError || (!this.isLoading && !this.snippet.id);
     },
   },
   beforeCreate() {
@@ -36,11 +44,19 @@ export default {
 </script>
 <template>
   <div class="js-snippet-view gl-pt-3">
+    <gl-alert
+      v-if="hasLoadError"
+      variant="danger"
+      :dismissible="false"
+      data-testid="snippet-load-error"
+    >
+      {{ s__('Snippets|Could not load the snippet. Refresh the page and try again.') }}
+    </gl-alert>
     <gl-loading-icon
-      v-if="isLoading"
+      v-else-if="isLoading"
       :label="__('Loading snippet')"
       size="lg"
-      class="loading-animation gl-mb-6 gl-mt-5"
+      class="gl-mb-6 gl-mt-5"
     />
     <template v-else>
       <snippet-header :snippet="snippet" />

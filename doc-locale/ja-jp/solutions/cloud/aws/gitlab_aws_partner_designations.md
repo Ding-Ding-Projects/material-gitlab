@@ -2,31 +2,31 @@
 stage: Solutions Architecture
 group: Solutions Architecture
 info: This page is owned by the Solutions Architecture team.
-description: GitLabとAWSからのパートナーシップ認定と指定。
-title: GitLabとAWSからのパートナーシップ認定と指定
+description: AWSから取得したGitLabのパートナーシップの認定および指定。
+title: AWSから取得したGitLabのパートナーシップの認定および指定
 ---
 
 ここに示されている認定と指定は、[GitLabのAWSパートナーページ](https://partners.amazonaws.com/partners/001E0000018YWFfIAO/GitLab,%20Inc.)で検証できます。
 
-すべてのAWSパートナー資格は、広範なチェックリストの提出と検証、およびAWSが資格を付与するかどうかを決定するために利用する裏付けとなる証拠の提出を必要とします。
+すべてのAWSパートナー資格には、詳細なチェックリストの提出と検証、およびAWSが資格認定の判断に使用する裏付けとなる資料の提出が必要です。
 
-## DevOpsソフトウェア/ISVコンピテンシー {#devops-software--isv-competency}
+## DevOps Software / ISV Competency {#devops-software--isv-competency}
 
-このコンピテンシーは、GitLabがAWSと連携してAWS上で動作するDevOpsソリューションを提供することを検証します。[AWSプログラム情報](https://aws.amazon.com/devops/partner-solutions/)
+このコンピテンシーは、GitLabがAWSと連携し、AWS上で動作するDevOpsソリューションを提供していることを検証します。[AWSプログラム情報](https://aws.amazon.com/devops/partner-solutions/)
 
-## DevSecOpsスペシャリティカテゴリ {#devsecops-specialty-category}
+## DevSecOps Specialty Category {#devsecops-specialty-category}
 
-DevSecOps資格は、DevOpsソフトウェアコンピテンシーのカテゴリであり、GitLabが組織のDevSecOps成熟度目標達成を支援する上で重要なソリューションであることを示しています。GitLabは、この指定が与えられる前に、これらの追加資格を満たしているか審査されました。[AWSプログラム情報](https://aws.amazon.com/blogs/apn/aws-devops-competency-expands-to-include-devsecops-category/) [GitLab発表](https://about.gitlab.com/blog/aws-devsecops-competency-partner/)
+このDevSecOps資格は、DevOps Software Competencyに含まれるカテゴリの1つであり、GitLabが組織のDevSecOps成熟度目標の達成を支援する有力なソリューションであることを示します。この指定が与えられる前に、GitLabはこれらの追加資格要件を満たしているか審査されました。[AWSプログラム情報](https://aws.amazon.com/blogs/apn/aws-devops-competency-expands-to-include-devsecops-category/) [GitLabのお知らせ](https://about.gitlab.com/blog/aws-devsecops-competency-partner/)
 
-## 公共機関パートナー {#public-sector-partner}
+## 公共部門パートナー {#public-sector-partner}
 
-この指定は、GitLabがAWS公共機関顧客と連携する資格があると認められたことを示しています。GitLabには、公共機関特有のニーズに対応する専門の組織があります。[AWSプログラム情報](https://aws.amazon.com/partners/programs/public-sector/)
+この指定は、GitLabがAWS公共部門の顧客と連携するための資格を有していると認められたことを示します。GitLabには、公共部門特有のニーズに対応する専門組織があります。[AWSプログラム情報](https://aws.amazon.com/partners/programs/public-sector/)
 
 ## AWS Graviton {#aws-graviton}
 
-GitLabインスタンスとRunnerは、AWS Gravitonでテストされ、動作することが確認されています。Amazon Linux向けに、ARMアーキテクチャ用のYUMパッケージをメンテナンスしています。[AWSプログラム情報](https://aws.amazon.com/ec2/graviton/partners/)
+GitLabインスタンスとRunnerは、AWS Graviton上でテストされ、動作することが確認されています。Amazon Linux向けには、ARMアーキテクチャ用のYUMパッケージを保守しています。[AWSプログラム情報](https://aws.amazon.com/ec2/graviton/partners/)
 
-## Amazon Linux対応 {#amazon-linux-ready}
+## Amazon Linux Ready {#amazon-linux-ready}
 
 GitLabインスタンスとRunnerは、Amazon Linux 2および2023で検証済みです。これには、両方に対応するYUMパッケージとパッケージリポジトリ、およびパッケージ化前の両方に対応する2300を超えるCIテストが含まれます。[AWSプログラム情報](https://aws.amazon.com/amazon-linux/partners/)
 

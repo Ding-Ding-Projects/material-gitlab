@@ -1,5 +1,4 @@
 <script>
-import { s__ } from '~/locale';
 import {
   OVERRIDE_MODE_OPTIONS,
   OVERRIDE_MODE_PATCH,
@@ -8,9 +7,6 @@ import {
 import AccordionTableList from './accordion_table_list.vue';
 
 export default {
-  i18n: {
-    header: s__('SecurityOrchestration|License override details'),
-  },
   fields: LICENSE_OVERRIDE_VIEW_FIELDS,
   name: 'LicenseOverridesViewList',
   components: { AccordionTableList },
@@ -26,7 +22,11 @@ export default {
 </script>
 
 <template>
-  <accordion-table-list :title="$options.i18n.header" :fields="$options.fields" :items="items">
+  <accordion-table-list
+    :title="s__('SecurityOrchestration|License override details')"
+    :fields="$options.fields"
+    :items="items"
+  >
     <template #cell(purl)="{ item = {} }">
       <code>{{ item.purl }}</code>
     </template>

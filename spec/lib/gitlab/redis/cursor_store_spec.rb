@@ -32,6 +32,18 @@ RSpec.describe Gitlab::Redis::CursorStore, :clean_gitlab_redis_shared_state, fea
     end
   end
 
+  describe '#delete' do
+    it 'removes the stored cursor' do
+      cursor_store.commit(payload)
+
+      expect { cursor_store.delete }.to change { data_on_redis }.from(payload.to_json).to(nil)
+    end
+
+    it 'does nothing when there is no cursor stored' do
+      expect { cursor_store.delete }.not_to raise_error
+    end
+  end
+
   def data_on_redis
     Gitlab::Redis::SharedState.with { |redis| redis.get(cache_key) }
   end

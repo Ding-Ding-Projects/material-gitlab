@@ -69,6 +69,27 @@ RSpec.describe CodeSuggestions::Prompts::CodeCompletion::AiGatewayCodeEditorComp
       end
     end
 
+    context 'with additional context' do
+      let(:params) do
+        super().merge(
+          context: [
+            { type: 'file', name: 'main.go', content: 'package main' },
+            { type: 'snippet', name: 'fullName', content: 'func fullName() {}' }
+          ]
+        )
+      end
+
+      it 'appends one code_context component per context item after the completion component' do
+        expect(builder.request_params).to eq(
+          prompt_components: [
+            expected_component,
+            { type: 'code_context', payload: { type: 'file', name: 'main.go', content: 'package main' } },
+            { type: 'code_context', payload: { type: 'snippet', name: 'fullName', content: 'func fullName() {}' } }
+          ]
+        )
+      end
+    end
+
     context 'with a self-hosted model' do
       let_it_be(:self_hosted_model) { create(:ai_self_hosted_model, model: :codellama) }
 

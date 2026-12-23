@@ -73,7 +73,10 @@ module Import
 
       # overridden in EE
       def run_validations
-        return error_invalid_permissions unless current_user.can?(:admin_import_source_user, import_source_user)
+        unless Ability.allowed?(current_user, :admin_import_source_user, import_source_user)
+          return error_invalid_permissions
+        end
+
         return error_namespace_type if root_namespace.user_namespace?
 
         error_invalid_assignee unless valid_assignee?

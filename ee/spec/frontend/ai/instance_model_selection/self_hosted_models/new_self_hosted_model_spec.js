@@ -1,8 +1,10 @@
+import { nextTick } from 'vue';
 import { shallowMount } from '@vue/test-utils';
 import SelfHostedModelForm from 'ee/ai/instance_model_selection/self_hosted_models/components/self_hosted_model_form.vue';
 import createSelfHostedModelMutation from 'ee/ai/instance_model_selection/self_hosted_models/graphql/mutations/create_self_hosted_model.mutation.graphql';
 import NewSelfHostedModel from 'ee/ai/instance_model_selection/self_hosted_models/components/new_self_hosted_model.vue';
 import { SELF_HOSTED_MODEL_MUTATIONS } from 'ee/ai/instance_model_selection/self_hosted_models/constants';
+import { INSTANCE_MODEL_SELECTION_ROUTE_NAMES } from 'ee/ai/instance_model_selection/constants';
 
 describe('NewSelfHostedModel', () => {
   let wrapper;
@@ -16,6 +18,11 @@ describe('NewSelfHostedModel', () => {
   });
 
   const findSelfHostedModelForm = () => wrapper.findComponent(SelfHostedModelForm);
+
+  const enterFrom = async (name) => {
+    NewSelfHostedModel.beforeRouteEnter({}, { name }, (callback) => callback(wrapper.vm));
+    await nextTick();
+  };
 
   it('has a title', () => {
     expect(wrapper.text()).toMatch('Add self-hosted model');
@@ -34,6 +41,32 @@ describe('NewSelfHostedModel', () => {
     expect(selfHostedModelForm.props('mutationData')).toEqual({
       name: SELF_HOSTED_MODEL_MUTATIONS.CREATE,
       mutation: createSelfHostedModelMutation,
+    });
+  });
+
+  describe('when opened from the self-hosted models tab', () => {
+    beforeEach(async () => {
+      await enterFrom(INSTANCE_MODEL_SELECTION_ROUTE_NAMES.MODELS);
+    });
+
+    it('sends Cancel back to the self-hosted models tab', () => {
+      expect(findSelfHostedModelForm().props('cancelRouteName')).toBe(
+        INSTANCE_MODEL_SELECTION_ROUTE_NAMES.MODELS,
+      );
+    });
+  });
+
+  describe.each([
+    INSTANCE_MODEL_SELECTION_ROUTE_NAMES.INDEX,
+    INSTANCE_MODEL_SELECTION_ROUTE_NAMES.FEATURES,
+    undefined,
+  ])('when opened from %s', (name) => {
+    beforeEach(async () => {
+      await enterFrom(name);
+    });
+
+    it('keeps the default Cancel route', () => {
+      expect(findSelfHostedModelForm().props('cancelRouteName')).toBe(null);
     });
   });
 });

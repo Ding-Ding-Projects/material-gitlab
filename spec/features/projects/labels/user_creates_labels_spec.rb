@@ -13,14 +13,17 @@ RSpec.describe "User creates labels", feature_category: :team_planning do
       create_label(title)
 
       page.within(".other-labels .manage-labels-list") do
-        expect(page).to have_content(title)
+        expect(page).to have_text(title)
       end
     end
   end
 
   context "in project" do
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
+
+    before do
       sign_in(user)
 
       visit(new_project_label_path(project))
@@ -36,7 +39,7 @@ RSpec.describe "User creates labels", feature_category: :team_planning do
           create_label("")
 
           page.within(".label-form") do
-            expect(page).to have_content("Title can't be blank")
+            expect(page).to have_text("Title can't be blank")
           end
         end
       end
@@ -46,7 +49,7 @@ RSpec.describe "User creates labels", feature_category: :team_planning do
           create_label("feature", "#12")
 
           page.within(".label-form") do
-            expect(page).to have_content("Color must be a valid color code")
+            expect(page).to have_text("Color must be a valid color code")
           end
         end
       end
@@ -59,7 +62,7 @@ RSpec.describe "User creates labels", feature_category: :team_planning do
         create_label(label.title)
 
         page.within(".label-form") do
-          expect(page).to have_content("Title has already been taken")
+          expect(page).to have_text("Title has already been taken")
         end
       end
     end
@@ -70,10 +73,13 @@ RSpec.describe "User creates labels", feature_category: :team_planning do
   context "in another project" do
     let_it_be(:another_project) { create(:project_empty_repo, :public) }
 
+    before_all do
+      another_project.add_maintainer(user)
+    end
+
     before do
       create(:label, project: project, title: "bug") # Create label for `project` (not `another_project`) project.
 
-      another_project.add_maintainer(user)
       sign_in(user)
 
       visit(new_project_label_path(another_project))

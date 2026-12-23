@@ -48,13 +48,13 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
       end
 
       aggregate_failures 'parses multiline blockquotes' do
-        expect(doc).to have_selector('blockquote:contains("A multiline blockquote")')
+        expect(doc).to have_css('blockquote:contains("A multiline blockquote")')
       end
 
       aggregate_failures 'parses table Markdown' do
-        expect(doc).to have_selector('th:contains("Header")')
-        expect(doc).to have_selector('th:contains("Row")')
-        expect(doc).to have_selector('th:contains("Example")')
+        expect(doc).to have_css('th:contains("Header")')
+        expect(doc).to have_css('th:contains("Row")')
+        expect(doc).to have_css('th:contains("Example")')
       end
 
       aggregate_failures 'allows Markdown in tables' do
@@ -63,72 +63,72 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
       end
 
       aggregate_failures 'parses fenced code blocks' do
-        expect(doc).to have_selector('pre.code.highlight.js-syntax-highlight.language-c')
-        expect(doc).to have_selector('pre.code.highlight.js-syntax-highlight.language-python')
+        expect(doc).to have_css('pre.code.highlight.js-syntax-highlight.language-c')
+        expect(doc).to have_css('pre.code.highlight.js-syntax-highlight.language-python')
       end
 
       aggregate_failures 'parses mermaid code block' do
-        expect(doc).to have_selector('pre[data-canonical-lang=mermaid] > code.js-render-mermaid')
+        expect(doc).to have_css('pre[data-canonical-lang=mermaid] > code.js-render-mermaid')
       end
 
       aggregate_failures 'parses strikethroughs' do
-        expect(doc).to have_selector(%{del:contains("and this text doesn't")})
+        expect(doc).to have_css(%{del:contains("and this text doesn't")})
       end
 
       aggregate_failures 'parses definition lists' do
-        expect(doc).to have_selector(%{dt:contains("Fruit")})
-        expect(doc).to have_selector(%{dd:contains("Apple")})
-        expect(doc).to have_selector(%{dd:contains("Orange")})
+        expect(doc).to have_css(%{dt:contains("Fruit")})
+        expect(doc).to have_css(%{dd:contains("Apple")})
+        expect(doc).to have_css(%{dd:contains("Orange")})
 
-        expect(doc).to have_selector(%{dt:contains("Vegetables")})
-        expect(doc).to have_selector(%{dd:contains("Tomato")})
-        expect(doc).to have_selector(%{dd:contains("Celery")})
+        expect(doc).to have_css(%{dt:contains("Vegetables")})
+        expect(doc).to have_css(%{dd:contains("Tomato")})
+        expect(doc).to have_css(%{dd:contains("Celery")})
       end
     end
 
     it 'includes SanitizationFilter' do
       aggregate_failures 'permits b elements' do
-        expect(doc).to have_selector('b:contains("b tag")')
+        expect(doc).to have_css('b:contains("b tag")')
       end
 
       aggregate_failures 'permits em elements' do
-        expect(doc).to have_selector('em:contains("em tag")')
+        expect(doc).to have_css('em:contains("em tag")')
       end
 
       aggregate_failures 'permits code elements' do
-        expect(doc).to have_selector('code:contains("code tag")')
+        expect(doc).to have_css('code:contains("code tag")')
       end
 
       aggregate_failures 'permits kbd elements' do
-        expect(doc).to have_selector('kbd:contains("s")')
+        expect(doc).to have_css('kbd:contains("s")')
       end
 
       aggregate_failures 'permits strike elements' do
-        expect(doc).to have_selector('strike:contains(Emoji)')
+        expect(doc).to have_css('strike:contains(Emoji)')
       end
 
       aggregate_failures 'permits img elements' do
-        expect(doc).to have_selector('img[data-src*="smile.png"]')
+        expect(doc).to have_css('img[data-src*="smile.png"]')
       end
 
       aggregate_failures 'permits br elements' do
-        expect(doc).to have_selector('br')
+        expect(doc).to have_css('br')
       end
 
       aggregate_failures 'permits hr elements' do
-        expect(doc).to have_selector('hr')
+        expect(doc).to have_css('hr')
       end
 
       aggregate_failures 'permits span elements' do
-        expect(doc).to have_selector('span:contains("span tag")')
+        expect(doc).to have_css('span:contains("span tag")')
       end
 
       aggregate_failures 'permits details elements' do
-        expect(doc).to have_selector('details:contains("Hiding the details")')
+        expect(doc).to have_css('details:contains("Hiding the details")')
       end
 
       aggregate_failures 'permits summary elements' do
-        expect(doc).to have_selector('details summary:contains("collapsible")')
+        expect(doc).to have_css('details summary:contains("collapsible")')
       end
 
       aggregate_failures 'permits align attribute in th elements' do
@@ -145,24 +145,24 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
 
       # note that 2 are from the hardcoded <sup>, and 2 from footnotes
       aggregate_failures 'permits superscript elements' do
-        expect(doc).to have_selector('sup', count: 4)
+        expect(doc).to have_css('sup', count: 4)
       end
 
       aggregate_failures 'permits subscript elements' do
-        expect(doc).to have_selector('sub', count: 3)
+        expect(doc).to have_css('sub', count: 3)
       end
 
       aggregate_failures 'removes `rel` attribute from links' do
-        expect(doc).not_to have_selector('a[rel="bookmark"]')
+        expect(doc).to have_no_css('a[rel="bookmark"]')
       end
 
       aggregate_failures "removes `href` from `a` elements if it's fishy" do
-        expect(doc).not_to have_selector('a[href*="javascript"]')
+        expect(doc).to have_no_css('a[href*="javascript"]')
       end
 
       aggregate_failures 'permits footnotes' do
-        expect(doc).to have_selector('section.footnotes ol li p:contains("Footnote 1")')
-        expect(doc).to have_selector('section.footnotes ol li p:contains("Footnote with w")')
+        expect(doc).to have_css('section.footnotes ol li p:contains("Footnote 1")')
+        expect(doc).to have_css('section.footnotes ol li p:contains("Footnote with w")')
       end
     end
 
@@ -225,13 +225,8 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
     { disable_banzai_timeout: true }
   end
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:feat, freeze: false) { MarkdownFeature.new }
-  let_it_be(:html, freeze: false) do
+  let_it_be(:html) do
     # `markdown` helper expects a `@project` and `@group` variable
     @project = feat.project
     @group = feat.group
@@ -240,9 +235,6 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
       stub_application_setting(plantuml_enabled: true, plantuml_url: 'http://localhost:8080')
       stub_application_setting(kroki_enabled: true, kroki_url: 'http://localhost:8000')
 
-      allow(Feature).to receive(:disabled?).and_call_original
-      allow(Feature).to receive(:disabled?).with(:use_css_language_classes, feat.project).and_return(true)
-
       markdown(feat.raw_markdown, context)
     end
   end
@@ -250,7 +242,7 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
   let(:doc) { Nokogiri::HTML::DocumentFragment.parse(html) }
   let(:project) { feat.project }
 
-  context 'default pipeline' do
+  context 'with default pipeline' do
     it_behaves_like 'all pipelines'
 
     it 'includes user reference filter excluding all' do
@@ -315,7 +307,7 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
       expect(doc).to parse_mermaid
     end
 
-    it 'includes AttributeFilter' do
+    it 'applies attribute lists' do
       img = doc.at_css('img[alt="Sized Image"]')
 
       expect(img.attr('width')).to eq('75%')
@@ -325,6 +317,9 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
 
       expect(vid.attr('width')).to eq('75%')
       expect(vid.attr('height')).to eq('100')
+
+      expect(doc.at_css('video[data-title="Video Without Download"]').attr('controlslist')).to eq('nodownload')
+      expect(doc.at_css('audio[data-title="Audio Without Download"]').attr('controlslist')).to eq('nodownload')
     end
 
     it 'includes PlantumlFilter' do
@@ -336,25 +331,20 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
     end
   end
 
-  context 'wiki pipeline' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
+  context 'with wiki pipeline' do
     let_it_be(:wiki, freeze: false) { feat.wiki }
     let_it_be(:wiki_page, freeze: false) { feat.wiki_page }
 
-    let_it_be(:html, freeze: false) do
+    let_it_be(:html) do
       RSpec::Mocks.with_temporary_scope do
         stub_application_setting(plantuml_enabled: true, plantuml_url: 'http://localhost:8080')
         stub_application_setting(kroki_enabled: true, kroki_url: 'http://localhost:8000')
 
         name = 'example.jpg'
         path = "images/#{name}"
-        blob = instance_double('Gitlab::Git::Blob', name: name, path: path, mime_type: 'image/jpeg', data: nil)
+        blob = instance_double(Gitlab::Git::Blob, name: name, path: path, mime_type: 'image/jpeg', data: nil)
         allow(wiki).to receive(:find_file).with(path, load_content: false).and_return(Gitlab::Git::WikiFile.new(blob))
-        allow(wiki).to receive(:wiki_base_path) { '/namespace1/gitlabhq/wikis' }
+        allow(wiki).to receive(:wiki_base_path).and_return('/namespace1/gitlabhq/wikis')
 
         markdown(feat.raw_markdown, context.merge({ pipeline: :wiki, wiki: wiki, page_slug: wiki_page.slug }))
       end

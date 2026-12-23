@@ -1,7 +1,6 @@
 <script>
 import { GlButton, GlLoadingIcon, GlPopover } from '@gitlab/ui';
-import { s__ } from '~/locale';
-import timeagoMixin from '~/vue_shared/mixins/timeago';
+import { s__, sprintf } from '~/locale';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
   SCAN_PROFILE_I18N,
@@ -19,7 +18,6 @@ export default {
     GlPopover,
     TroubleshootJobData,
   },
-  mixins: [timeagoMixin],
   props: {
     buildId: {
       type: String,
@@ -65,7 +63,9 @@ export default {
     configurationButtonTitle() {
       if (this.isFailedOrWarningStatus())
         return this.$options.SCAN_PROFILE_I18N.troubleshootFailure;
-      return `${s__('SecurityProfiles|View job #')}${getIdFromGraphQLId(this.buildId)}`;
+      return sprintf(s__('SecurityProfiles|View job #%{jobId}'), {
+        jobId: getIdFromGraphQLId(this.buildId),
+      });
     },
   },
   SCAN_PROFILE_I18N,

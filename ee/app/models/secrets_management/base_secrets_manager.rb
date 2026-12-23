@@ -72,8 +72,51 @@ module SecretsManagement
       "#{Gitlab.config.gitlab.protocol}://#{Gitlab.config.gitlab.host}:8200"
     end
 
+    # Load balancer sticking key for the activation; see #refreshed_after_activation.
+    def self.sticking_namespace
+      raise NotImplementedError
+    end
+
     def scope_name
       self.class.name.demodulize.delete_suffix('SecretsManager').underscore
+    end
+
+    def sticking_id
+      raise NotImplementedError
+    end
+
+    def stick_activation!
+      self.class.sticking.stick(self.class.sticking_namespace, sticking_id)
+    end
+
+    def active_after_refresh?
+      refreshed_after_activation&.active? || false
+    end
+
+    # @note The OpenBao path is built from the current root namespace, so after a transfer an active row
+    #   points at a path that was never provisioned. Lifecycle code keeps using `active?`.
+    def usable?
+      active? && root_namespace_id == current_root_namespace_id
+    end
+
+    def usable_after_refresh?
+      refreshed_after_activation&.usable? || false
+    end
+
+    # The provisioning worker activates the row from Sidekiq, so no web request
+    # is stuck to the primary for that write and a lagging replica keeps
+    # answering `provisioning` (https://gitlab.com/gitlab-org/gitlab/-/work_items/633014).
+    # While the row reads `provisioning`, ask the load balancer for a host that
+    # has the activation recorded by `stick_activation!` and reload from it.
+    # Returns nil when the row no longer exists there.
+    def refreshed_after_activation
+      return self unless provisioning? && persisted?
+      return self if self.class.load_balancer.primary_only?
+
+      self.class.sticking.find_caught_up_replica(self.class.sticking_namespace, sticking_id)
+      reload # rubocop:disable Cop/ActiveRecordAssociationReload -- the status column itself must be re-read; reset only drops association caches
+    rescue ActiveRecord::RecordNotFound
+      nil
     end
 
     # Prepares for the trigger-based design (gitlab-org/gitlab#600290)
@@ -87,6 +130,10 @@ module SecretsManagement
     end
 
     def pending_deprovision_task?
+      raise NotImplementedError
+    end
+
+    def current_root_namespace_id
       raise NotImplementedError
     end
 

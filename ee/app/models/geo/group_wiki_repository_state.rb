@@ -3,6 +3,7 @@
 module Geo
   class GroupWikiRepositoryState < ApplicationRecord
     include ::Geo::VerificationStateDefinition
+    include ::Geo::ReplicaComparisonState
 
     belongs_to :group_wiki_repository,
       inverse_of: :group_wiki_repository_state

@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 保護環境へのデプロイの前に承認を必須にする
 title: デプロイの承認
 ---
@@ -21,7 +21,7 @@ title: デプロイの承認
 
 プロジェクトの保護環境へのデプロイに対して承認を必須にすることができます。
 
-前提要件:
+前提条件:
 
 - 環境を更新するには、メンテナーロール以上が必要です。
 
@@ -94,7 +94,7 @@ GitLab管理者は、すべてのデプロイを承認または却下できま�
 - デプロイを承認して、続行を許可する。
 - デプロイを却下して、阻止する。
 
-前提要件:
+前提条件:
 
 - 保護環境にデプロイする権限が必要です。
 
@@ -115,7 +115,7 @@ GitLab管理者は、すべてのデプロイを承認または却下できま�
 
 ### デプロイの承認の詳細を表示する {#view-the-approval-details-of-a-deployment}
 
-前提要件:
+前提条件:
 
 - 保護環境にデプロイする権限が必要です。
 

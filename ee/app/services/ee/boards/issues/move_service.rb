@@ -8,9 +8,7 @@ module EE
 
         override :execute
         def execute(issue)
-          unless assignee_authorized_for?(issue)
-            return error(issue, 'Not authorized to assign issue to list user')
-          end
+          return error(issue, 'Not authorized to assign issue to list user') unless assignee_authorized_for?(issue)
 
           super
         end
@@ -22,9 +20,7 @@ module EE
 
           return args unless move_between_lists?
 
-          unless both_are_same_type? || !moving_to_list.movable?
-            args.delete(:remove_label_ids)
-          end
+          args.delete(:remove_label_ids) unless both_are_same_type? || !moving_to_list.movable?
 
           args.merge(list_movement_args(issue))
         end
@@ -54,9 +50,7 @@ module EE
             milestone_id: milestone_id
           }
 
-          if moving_to_list.status? || moving_from_list.status?
-            movement_args[:status] = status(issue)
-          end
+          movement_args[:status] = status(issue) if moving_to_list.status? || moving_from_list.status?
 
           movement_args[:sprint_id] = iteration_id(issue)
 

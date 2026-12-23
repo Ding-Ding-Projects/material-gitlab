@@ -3,7 +3,15 @@
 FactoryBot.define do
   factory :security_scan, class: 'Security::Scan' do
     scan_type { 'dast' }
-    build factory: [:ci_build, :success]
+    build do
+      # Do not pass the project when a pipeline is given.
+      # The build would create a second pipeline in that project.
+      if @overrides.key?(:pipeline)
+        association(:ci_build, :success)
+      else
+        association(:ci_build, :success, **@overrides.slice(:project).compact)
+      end
+    end
     pipeline { build.pipeline }
     project { build.project }
 

@@ -10,8 +10,6 @@ export const PER_PAGE = 20;
 export const DEBOUNCE_DELAY = 500;
 export const PROGRESS_BAR_HEIGHT = '8px';
 export const DATE_TIME_FORMAT = 'yyyy-mm-dd HH:MM';
-export const GROUP_DEVOPS_PATH = '/groups/%{fullPath}/-/analytics/devops_adoption';
-
 export const OVERVIEW_TABLE_NAME_KEY = 'name';
 
 export const TABLE_SORT_BY_STORAGE_KEY = 'devops_adoption_table_sort_by';
@@ -120,7 +118,7 @@ export const DEVOPS_ADOPTION_TABLE_CONFIGURATION = [
       },
       {
         key: 'issueOpened',
-        label: s__('DevopsAdoption|Issues'),
+        label: __('Issues'),
         tooltip: s__('DevopsAdoption|At least one issue created'),
         testId: 'issuesCol',
       },

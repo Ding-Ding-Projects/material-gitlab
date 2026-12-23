@@ -28,7 +28,7 @@ module Observability
       private
 
       def allowed?
-        current_user&.can?(:read_observability, project)
+        Ability.allowed?(current_user, :read_observability, project)
       end
 
       def all_keys_present?(params, keys)

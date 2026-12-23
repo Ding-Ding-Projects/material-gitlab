@@ -14,6 +14,12 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
   let_it_be(:organization_owner) { create(:organization_user, :owner, organization: organization).user }
   let_it_be(:organization_member) { create(:organization_user, organization: organization).user }
   let_it_be(:non_member) { create(:user) }
+  let_it_be(:environment) { create(:cd_environment, organization: organization) }
+  let_it_be(:personal_access_tokens) do
+    [organization_owner, organization_member, non_member].index_with do |user|
+      create(:personal_access_token, user: user)
+    end
+  end
 
   let(:current_user) { organization_owner }
 
@@ -46,27 +52,16 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
   end
 
   context 'when the user is an organization owner' do
-    it 'returns applications attached to the organization' do
+    it 'returns the organization applications with their organization and services', :aggregate_failures do
       post_query
 
       expect(applications_response).to contain_exactly(
         a_graphql_entity_for(org_application, :name)
       )
-    end
-
-    it 'exposes the parent organization for each application' do
-      post_query
 
       org_app_response = applications_response.find { |app| app['name'] == org_application.name }
 
       expect(org_app_response).to include('organization' => a_graphql_entity_for(organization))
-    end
-
-    it 'returns services belonging to the application' do
-      post_query
-
-      org_app_response = applications_response.find { |app| app['name'] == org_application.name }
-
       expect(org_app_response['services']['nodes']).to contain_exactly(
         a_graphql_entity_for(org_application_service_a, :name, :description),
         a_graphql_entity_for(org_application_service_b, :name, :description)
@@ -90,12 +85,7 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
     end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_cd_application, :read_organization] do
-      let_it_be(:granular_organization) { create(:organization) }
-      let_it_be(:granular_application) do
-        create(:cd_application, organization: granular_organization)
-      end
-
-      let(:user) { create(:organization_user, :owner, organization: granular_organization).user }
+      let(:user) { organization_owner }
       let(:boundary_object) { :instance }
       let(:query) do
         <<~QUERY
@@ -108,7 +98,7 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
       end
 
       let(:request) do
-        post_graphql(query, variables: { id: granular_organization.to_global_id.to_s },
+        post_graphql(query, variables: { id: organization.to_global_id.to_s },
           token: { personal_access_token: pat })
       end
     end
@@ -131,12 +121,10 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
     end
 
     it 'returns the worst health observed across the application services' do
-      environment = create(:cd_environment, organization: organization)
-      other_environment = create(:cd_environment, organization: organization)
       create(:cd_service_environment_health,
         service: org_application_service_a, environment: environment, health: :healthy)
       create(:cd_service_environment_health,
-        service: org_application_service_b, environment: other_environment, health: :degraded)
+        service: org_application_service_b, environment: environment, health: :degraded)
 
       post_query
 
@@ -186,7 +174,7 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
 
     it 'returns degraded when the worst service health is degraded' do
       create(:cd_service_environment_health, service: org_application_service_a,
-        environment: create(:cd_environment, organization: organization), health: :degraded)
+        environment: environment, health: :degraded)
 
       post_query
 
@@ -231,13 +219,12 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
     let_it_be(:healthy_app) { create(:cd_application, organization: organization) }
     let_it_be(:degraded_app) { create(:cd_application, organization: organization) }
     let_it_be(:deploying_app) { create(:cd_application, organization: organization) }
-    let_it_be(:environment) { create(:cd_environment, organization: organization) }
 
     let(:query) do
       <<~QUERY
-        query organizationCdApplications($id: OrganizationsOrganizationID!, $statuses: [CdApplicationStatus!]) {
+        query organizationCdApplications($id: OrganizationsOrganizationID!, $status: CdApplicationStatus) {
           organization(id: $id) {
-            cdApplications(statuses: $statuses) { nodes { name } }
+            cdApplications(status: $status) { nodes { name } }
           }
         }
       QUERY
@@ -256,7 +243,7 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
 
     subject(:post_query) do
       post_graphql(query, current_user: current_user,
-        variables: { id: organization.to_global_id.to_s, statuses: statuses })
+        variables: { id: organization.to_global_id.to_s, status: status })
     end
 
     def application_names
@@ -264,7 +251,7 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
     end
 
     context 'with HEALTHY' do
-      let(:statuses) { ['HEALTHY'] }
+      let(:status) { 'HEALTHY' }
 
       it 'returns only applications whose worst health is healthy' do
         post_query
@@ -274,7 +261,7 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
     end
 
     context 'with DEGRADED' do
-      let(:statuses) { ['DEGRADED'] }
+      let(:status) { 'DEGRADED' }
 
       it 'returns only applications whose worst health is degraded' do
         post_query
@@ -284,7 +271,7 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
     end
 
     context 'with DEPLOYING' do
-      let(:statuses) { ['DEPLOYING'] }
+      let(:status) { 'DEPLOYING' }
 
       it 'returns only applications with a rollout in progress' do
         post_query
@@ -294,7 +281,7 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
     end
 
     context 'with AWAITING_APPROVAL' do
-      let(:statuses) { ['AWAITING_APPROVAL'] }
+      let(:status) { 'AWAITING_APPROVAL' }
 
       it 'returns an empty collection, since it has no backend representation yet' do
         post_query
@@ -303,20 +290,10 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
       end
     end
 
-    context 'with multiple statuses' do
-      let(:statuses) { %w[DEGRADED DEPLOYING AWAITING_APPROVAL] }
-
-      it 'returns applications matching any backed status and ignores unbacked ones' do
-        post_query
-
-        expect(application_names).to contain_exactly(degraded_app.name, deploying_app.name)
-      end
-    end
-
     it 'does not add queries per matching application (no N+1)' do
       run_query = -> do
         post_graphql(query, current_user: current_user,
-          variables: { id: organization.to_global_id.to_s, statuses: ['DEGRADED'] })
+          variables: { id: organization.to_global_id.to_s, status: 'DEGRADED' })
       end
 
       run_query.call
@@ -416,8 +393,14 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
     end
 
     it 'returns the timestamp of the most recently finished deployment for each service' do
-      older = create(:cd_deployment, service: org_application_service_a, state: :healthy, finished_at: 2.hours.ago)
-      newer = create(:cd_deployment, service: org_application_service_a, state: :healthy, finished_at: 1.hour.ago)
+      rollout = create(:cd_rollout, version_set: create(:cd_version_set, application: org_application))
+      older_environment, newer_environment = create_list(:cd_environment, 2, organization: organization)
+      older_rollout_environment = create(:cd_rollout_environment, rollout: rollout, environment: older_environment)
+      newer_rollout_environment = create(:cd_rollout_environment, rollout: rollout, environment: newer_environment)
+      older = create(:cd_deployment, service: org_application_service_a, state: :healthy, finished_at: 2.hours.ago,
+        rollout_environment: older_rollout_environment)
+      newer = create(:cd_deployment, service: org_application_service_a, state: :healthy, finished_at: 1.hour.ago,
+        rollout_environment: newer_rollout_environment)
 
       post_query
 
@@ -480,6 +463,11 @@ RSpec.describe 'Organization cd_applications', feature_category: :continuous_del
 
       expect(applications_response).to be_nil
     end
+  end
+
+  def api(path, user = nil, **options)
+    options[:personal_access_token] ||= personal_access_tokens[user] if user
+    super
   end
 
   def applications_response

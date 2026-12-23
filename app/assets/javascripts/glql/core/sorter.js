@@ -1,3 +1,5 @@
+import { environmentLabel } from '../utils/common';
+
 const healthStatuses = {
   onTrack: 1,
   needsAttention: 2,
@@ -18,6 +20,8 @@ const statusCategories = {
   canceled: 5,
 };
 
+// The field to sort a typed object by, or a function of the object for a type
+// whose cell shows more than one field.
 const sortFieldsByType = {
   Issue: 'title',
   Epic: 'title',
@@ -27,14 +31,17 @@ const sortFieldsByType = {
   MergeRequestReviewer: 'username',
   MergeRequestAssignee: 'username',
   Project: 'nameWithNamespace',
+  Group: 'fullName',
   Pipeline: 'name',
   CiJob: 'name',
   CiStage: 'name',
+  DuoWorkflowsModelMetadata: 'name',
+  // Sort on the label the cell shows, so environments that share a name sort by project.
+  Environment: environmentLabel,
 };
 
-function valueByType(field, type) {
-  return field[sortFieldsByType[type]];
-}
+// Shared collator; 'base' sensitivity treats accented and cased variants as equal.
+const collator = new Intl.Collator(undefined, { sensitivity: 'base' });
 
 function valueByFieldName(fieldValue, fieldName) {
   switch (fieldName) {
@@ -42,8 +49,13 @@ function valueByFieldName(fieldValue, fieldName) {
       return healthStatuses[fieldValue];
     case 'state':
       return states[fieldValue];
-    case 'status':
-      return statusCategories[fieldValue.category];
+    case 'status': {
+      // Pipeline/CiJob statuses are plain strings; fall through to the string fallback
+      if (typeof fieldValue !== 'object') return null;
+      const categoryWeight = statusCategories[fieldValue.category] ?? 99;
+      // Zero-pad so string comparison matches numeric order, then tie-break by name
+      return `${String(categoryWeight).padStart(2, '0')}_${fieldValue.name ?? ''}`;
+    }
     case 'milestone':
     case 'iteration':
       return new Date(fieldValue.dueDate);
@@ -55,16 +67,21 @@ function valueByFieldName(fieldValue, fieldName) {
 function value(fieldValue, fieldName = null) {
   if (fieldValue === null || typeof fieldValue === 'undefined') return null;
 
-  const val =
-    // eslint-disable-next-line no-underscore-dangle
-    valueByType(fieldValue, fieldValue.__typename) || valueByFieldName(fieldValue, fieldName);
+  // eslint-disable-next-line no-underscore-dangle
+  const typeField = sortFieldsByType[fieldValue.__typename];
+  // An empty sort field (a model with no name) must sort as null: `undefined`
+  // compares equal to everything and leaves the list unsorted.
+  if (typeof typeField === 'function') return typeField(fieldValue) || null;
+  if (typeField) return fieldValue[typeField] || null;
+
+  const val = valueByFieldName(fieldValue, fieldName);
   if (val) return val;
 
   if (typeof fieldValue === 'boolean' || typeof fieldValue === 'number') return fieldValue;
   if (typeof fieldValue === 'string' && String(Number(fieldValue)) === fieldValue)
     return Number(fieldValue);
   if (typeof fieldValue === 'object' && Array.isArray(fieldValue.nodes))
-    return fieldValue.nodes.map(value).join(',') || null;
+    return fieldValue.nodes.map((node) => value(node)).join(',') || null;
 
   if (typeof fieldValue === 'object') return fieldValue.title;
   if (
@@ -85,6 +102,11 @@ export function sorterFor(fieldName, ascending = true) {
     // sort null values to the end regardless of order
     if (aValue === null) return 1;
     if (bValue === null) return -1;
+
+    // value() also yields numbers, Dates and booleans, which compare by value
+    if (typeof aValue === 'string' && typeof bValue === 'string') {
+      return collator.compare(aValue, bValue) * order;
+    }
     if (aValue < bValue) return -order;
     if (aValue > bValue) return order;
 

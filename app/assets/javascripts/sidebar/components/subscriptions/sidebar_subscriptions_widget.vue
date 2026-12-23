@@ -39,6 +39,9 @@ export default {
   },
   apollo: {
     subscribed: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return subscribedQueries[this.issuableType].query;
       },
@@ -85,7 +88,7 @@ export default {
       if (this.emailsDisabled) {
         return this.subscribeDisabledDescription;
       }
-      return this.subscribed ? this.$options.i18n.labelOn : this.$options.i18n.labelOff;
+      return this.subscribed ? __('Notifications are on') : __('Notifications are off');
     },
     parentIsGroup() {
       return this.issuableType === TYPE_EPIC;
@@ -97,6 +100,9 @@ export default {
     },
     isMergeRequest() {
       return this.issuableType === 'merge_request';
+    },
+    tooltipPlacement() {
+      return this.isMergeRequest ? 'bottom' : 'top';
     },
     subscribedStateText() {
       return this.subscribed ? 'true' : 'false';
@@ -155,8 +161,7 @@ export default {
     },
   },
   i18n: {
-    labelOn: __('Notifications are on'),
-    labelOff: __('Notifications are off'),
+    label: __('Notifications'),
   },
 };
 </script>
@@ -165,11 +170,13 @@ export default {
   <div :class="{ 'inline-block': !isMergeRequest }">
     <gl-button
       ref="tooltip"
-      v-gl-tooltip.hover.top
-      category="secondary"
+      v-gl-tooltip.hover="{ placement: tooltipPlacement }"
+      category="tertiary"
+      size="small"
       data-testid="subscribe-button"
       class="hide-collapsed btn-icon !gl-align-top"
       :title="notificationTooltip"
+      :aria-label="$options.i18n.label"
       :aria-pressed="subscribedStateText"
       :selected="subscribed"
       :disabled="isLoading"
@@ -181,10 +188,11 @@ export default {
     <gl-button
       v-if="!isMergeRequest"
       ref="tooltip"
-      v-gl-tooltip.left.viewport
+      v-gl-tooltip.left
       category="tertiary"
       data-testid="subscribe-button"
       :title="notificationTooltip"
+      :aria-label="$options.i18n.label"
       :aria-pressed="subscribedStateText"
       class="sidebar-collapsed-icon sidebar-collapsed-container !gl-rounded-none !gl-border-0"
       @click="toggleSubscribed"

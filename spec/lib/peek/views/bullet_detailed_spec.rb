@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Peek::Views::BulletDetailed do
-  subject { described_class.new }
+  subject(:view) { described_class.new }
 
   before do
     allow(Bullet).to receive(:enable?).and_return(bullet_enabled)
@@ -13,7 +13,7 @@ RSpec.describe Peek::Views::BulletDetailed do
     let(:bullet_enabled) { false }
 
     it 'returns empty results' do
-      expect(subject.results).to eq({})
+      expect(view.results).to eq({})
     end
   end
 
@@ -28,7 +28,7 @@ RSpec.describe Peek::Views::BulletDetailed do
       let(:notifications) { [] }
 
       it 'returns empty results' do
-        expect(subject.results).to eq({})
+        expect(view.results).to eq({})
       end
     end
 
@@ -41,10 +41,10 @@ RSpec.describe Peek::Views::BulletDetailed do
       end
 
       it 'returns empty results' do
-        expect(subject.key).to eq('bullet')
-        expect(subject.results[:calls]).to eq(2)
-        expect(subject.results[:warnings]).to eq([Peek::Views::BulletDetailed::WARNING_MESSAGE])
-        expect(subject.results[:details]).to eq(
+        expect(view.key).to eq('bullet')
+        expect(view.results[:calls]).to eq(2)
+        expect(view.results[:warnings]).to eq([Peek::Views::BulletDetailed::WARNING_MESSAGE])
+        expect(view.results[:details]).to eq(
           [
             { notification: 'Title 1: Body 1', backtrace: "first\nsecond\n" },
             { notification: 'Title 2: Body 2', backtrace: "first\nsecond\n" }

@@ -42,7 +42,7 @@ export default {
           {{ activeCarCount }}
         </gl-badge>
       </template>
-      <template v-if="glSlots().active" #default><slot name="active"></slot></template>
+      <template v-if="glSlots().active" #default><slot name="active" /></template>
     </gl-tab>
     <gl-tab query-param-value="merged" data-testid="merged-cars-tab">
       <template #title>
@@ -51,7 +51,7 @@ export default {
           {{ mergedCarCount }}
         </gl-badge>
       </template>
-      <template v-if="glSlots().merged" #default><slot name="merged"></slot></template>
+      <template v-if="glSlots().merged" #default><slot name="merged" /></template>
     </gl-tab>
   </gl-tabs>
 </template>

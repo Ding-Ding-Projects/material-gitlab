@@ -39,11 +39,15 @@ RSpec.describe 'Email OTP enrollment callout', :js, feature_category: :system_ac
           find('[data-feature-id="email_otp_enrollment_callout"] button[aria-label="Dismiss"]').click
         end
 
-        expect(page).not_to have_content(expected_title)
+        wait_for('callout dismissed', polling_interval: 0.5) do
+          Users::Callout.exists?(user: user, feature_name: :email_otp_enrollment_callout)
+        end
+
+        expect(page).to have_no_content(expected_title)
 
         # Verify it stays dismissed after page reload
         visit root_path
-        expect(page).not_to have_content(expected_title)
+        expect(page).to have_no_content(expected_title)
       end
 
       it 'allows dismissing the callout with the action button' do
@@ -53,11 +57,11 @@ RSpec.describe 'Email OTP enrollment callout', :js, feature_category: :system_ac
         end
 
         expect(page).to have_current_path(profile_emails_path)
-        expect(page).not_to have_content(expected_title)
+        expect(page).to have_no_content(expected_title)
 
         # Verify it stays dismissed after page reload
         visit root_path
-        expect(page).not_to have_content(expected_title)
+        expect(page).to have_no_content(expected_title)
       end
     end
   end
@@ -71,7 +75,7 @@ RSpec.describe 'Email OTP enrollment callout', :js, feature_category: :system_ac
       it 'does not show the callout' do
         visit root_path
 
-        expect(page).not_to have_content(expected_title)
+        expect(page).to have_no_content(expected_title)
       end
     end
   end

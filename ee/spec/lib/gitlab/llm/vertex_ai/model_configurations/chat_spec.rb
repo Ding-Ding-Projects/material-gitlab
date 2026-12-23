@@ -8,7 +8,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::Chat, feature_categor
   let_it_be(:host_url) { 'https://cloud.gitlab.com/ai' }
   let_it_be(:user) { create(:user) }
 
-  subject(:code_chat) { described_class.new(user: user) }
+  subject(:chat) { described_class.new(user: user) }
 
   before do
     allow(Gitlab::AiGateway).to receive(:url).and_return(host_url)
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::Chat, feature_categor
         { author: 'user', content: 'baz' }
       ]
 
-      expect(subject.payload(messages)).to eq(
+      expect(chat.payload(messages)).to eq(
         {
           instances: [
             {
@@ -39,7 +39,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::Chat, feature_categor
 
   describe '#url' do
     it 'returns correct url replacing default value' do
-      expect(subject.url).to eq(
+      expect(chat.url).to eq(
         "https://#{host}/ai/v1/proxy/vertex-ai/v1/projects/#{project}/locations/LOCATION/publishers/google/models/chat-bison:predict"
       )
     end
@@ -57,7 +57,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::Chat, feature_categor
         topP: Gitlab::Llm::VertexAi::Configuration::DEFAULT_TOP_P
       }
 
-      expect(subject.as_json).to eq(attrs)
+      expect(chat.as_json).to eq(attrs)
     end
   end
 end

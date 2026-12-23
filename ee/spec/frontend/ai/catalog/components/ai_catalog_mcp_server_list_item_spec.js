@@ -150,9 +150,14 @@ describe('AiCatalogMcpServerListItem', () => {
         expect(wrapper.findByTestId('mcp-server-agent-count').exists()).toBe(false);
       });
 
-      it('does not render the agent count element when agents is undefined', () => {
-        createComponent({ item: { ...mockMcpServerListItem } });
-        expect(wrapper.findByTestId('mcp-server-agent-count').exists()).toBe(false);
+      describe('when agents is undefined', () => {
+        beforeEach(() => {
+          createComponent({ item: { ...mockMcpServerListItem } });
+        });
+
+        it('does not render the agent count element', () => {
+          expect(wrapper.findByTestId('mcp-server-agent-count').exists()).toBe(false);
+        });
       });
     });
 
@@ -231,10 +236,15 @@ describe('AiCatalogMcpServerListItem', () => {
         expect(findConnectButton().props('icon')).toBe('external-link');
       });
 
-      it('emits connect event with item when connect button is clicked', async () => {
-        await findConnectButton().vm.$emit('click', { preventDefault: jest.fn() });
-        expect(wrapper.emitted('connect')).toHaveLength(1);
-        expect(wrapper.emitted('connect')[0]).toEqual([mockMcpServerListItem]);
+      describe('when connect button is clicked', () => {
+        beforeEach(async () => {
+          await findConnectButton().vm.$emit('click', { preventDefault: jest.fn() });
+        });
+
+        it('emits connect event with item', () => {
+          expect(wrapper.emitted('connect')).toHaveLength(1);
+          expect(wrapper.emitted('connect')[0]).toEqual([mockMcpServerListItem]);
+        });
       });
     });
 

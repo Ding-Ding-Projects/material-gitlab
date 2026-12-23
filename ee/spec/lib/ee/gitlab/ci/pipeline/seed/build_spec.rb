@@ -6,14 +6,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
   let_it_be_with_reload(:project) { create(:project, :small_repo) }
   let_it_be(:head_sha) { project.repository.head_commit.id }
 
-  let(:pipeline) { build(:ci_empty_pipeline, project: project, sha: head_sha) }
+  let(:pipeline) { build(:ci_pipeline, project: project, sha: head_sha) }
   let(:root_variables) { [] }
   let(:seed_context) { Gitlab::Ci::Pipeline::Seed::Context.new(pipeline, root_variables: root_variables) }
   let(:attributes) { { name: 'rspec', ref: 'master', scheduling_type: :stage, when: 'on_success' } }
-  let(:previous_stages) { [] }
-  let(:current_stage) { instance_double(Gitlab::Ci::Pipeline::Seed::Stage, seeds_names: [attributes[:name]]) }
+  let(:job_lookup) { Gitlab::Ci::Pipeline::Seed::JobLookup.new.tap { |lookup| lookup.stages = [] } }
 
-  let(:seed_build) { described_class.new(seed_context, attributes, previous_stages + [current_stage]) }
+  let(:seed_build) { described_class.new(seed_context, attributes, job_lookup, stage_position: 0) }
 
   describe '#attributes' do
     subject(:seed_attributes) { seed_build.attributes }

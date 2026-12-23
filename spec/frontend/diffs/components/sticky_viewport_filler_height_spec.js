@@ -3,11 +3,13 @@ import { nextTick } from 'vue';
 import { observeElementOnce } from '~/lib/utils/dom_utils';
 import StickyViewportFillerHeight from '~/diffs/components/sticky_viewport_filler_height.vue';
 import { getScrollingElement } from '~/lib/utils/panels';
+import { useMockResizeObserver } from 'helpers/mock_dom_observer';
 
 jest.mock('~/lib/utils/dom_utils');
 jest.mock('~/lib/utils/panels');
 
 describe('StickyViewportFillerHeight', () => {
+  const { trigger: triggerResize } = useMockResizeObserver();
   const initialViewportHeight = 800;
   const initialMinHeight = 300;
 
@@ -19,6 +21,7 @@ describe('StickyViewportFillerHeight', () => {
 
   const createComponent = ({ minHeight = initialMinHeight, ...propsData } = {}) => {
     wrapper = shallowMount(StickyViewportFillerHeight, {
+      attachTo: document.body,
       propsData: {
         minHeight,
         ...propsData,
@@ -98,23 +101,47 @@ describe('StickyViewportFillerHeight', () => {
     expect(getSlotContent().exists()).toBe(true);
   });
 
-  it('stops updates when hidden', async () => {
-    createComponent();
-    await show();
-    resolveRootTop(0);
-    resolveParentDimensions(
-      initialViewportHeight + initialViewportHeight / 2,
-      initialViewportHeight,
-    );
-    await nextTick();
-    expect(getHeight()).toBe(initialViewportHeight);
-    await hide();
-    setViewportHeight(0);
-    scroll();
-    await nextTick();
-    expect(getHeight()).toBe(initialViewportHeight);
-    // call for root, call for parent
-    expect(observeElementOnce).toHaveBeenCalledTimes(2);
+  describe('when hidden', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('stops updates', async () => {
+      await show();
+      resolveRootTop(0);
+      resolveParentDimensions(
+        initialViewportHeight + initialViewportHeight / 2,
+        initialViewportHeight,
+      );
+      await nextTick();
+      expect(getHeight()).toBe(initialViewportHeight);
+      await hide();
+      setViewportHeight(0);
+      scroll();
+      await nextTick();
+      expect(getHeight()).toBe(initialViewportHeight);
+      // call for root, call for parent
+      expect(observeElementOnce).toHaveBeenCalledTimes(2);
+    });
+
+    describe('with a pending parent resize', () => {
+      beforeEach(() => {
+        global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = 20;
+      });
+
+      afterEach(() => {
+        global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = undefined;
+      });
+
+      it('drops it', async () => {
+        await show();
+        triggerResize(wrapper.element.parentElement);
+        observeElementOnce.mockClear();
+        await hide();
+        jest.runAllTimers();
+        expect(observeElementOnce).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it('handles non sticky position', async () => {

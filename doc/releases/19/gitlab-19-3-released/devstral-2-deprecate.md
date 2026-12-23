@@ -3,7 +3,7 @@ title: Devstral 2 deprecated for GitLab Duo Agent Platform Self-Hosted
 offering: [ self_managed ]
 tier: [ Premium, Ultimate ]
 stage: ai-powered
-documentation_link: "../../../administration/self_hosted_models/supported_models_and_hardware_requirements/"
+documentation_link: "../../../administration/gitlab_duo_self_hosted/supported_models_and_hardware_requirements/"
 work_item: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248604
 level: secondary
 categories: [ AI Gateway Services ]

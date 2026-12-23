@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::Glql::LoggingService, feature_category: :custom_dashboards_foundation do
+RSpec.describe Analytics::Glql::LoggingService, feature_category: :glql do
   let_it_be(:user) { create(:user) }
 
   let(:glql_query) { 'type = issue and state = opened' }

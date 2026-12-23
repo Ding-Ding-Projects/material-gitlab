@@ -49,6 +49,11 @@ export default {
       required: false,
       default: __('Delete project'),
     },
+    buttonCategory: {
+      type: String,
+      required: false,
+      default: 'primary',
+    },
     markedForDeletion: {
       type: Boolean,
       required: true,
@@ -99,7 +104,7 @@ export default {
     />
 
     <gl-button
-      category="primary"
+      :category="buttonCategory"
       variant="danger"
       data-testid="delete-button"
       @click="onButtonClick"

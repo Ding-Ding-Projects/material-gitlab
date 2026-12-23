@@ -1,4 +1,4 @@
-# @feature_category: duo_agent_platform
+# @feature_category: dap_triggers
 
 mutation deleteAiFlowTrigger($id: AiFlowTriggerID!) {
   aiFlowTriggerDelete(input: { id: $id }) {

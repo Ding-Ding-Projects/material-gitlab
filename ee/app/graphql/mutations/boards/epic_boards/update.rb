@@ -5,6 +5,10 @@ module Mutations
     module EpicBoards
       class Update < Base
         graphql_name 'EpicBoardUpdate'
+        feature_category :planning_views
+
+        authorize_granular_token permissions: :update_epic_board, boundary_argument: :id,
+          boundary: :resource_parent, boundary_type: :group
 
         include Mutations::Boards::CommonMutationArguments
         prepend Mutations::Boards::ScopedBoardMutation

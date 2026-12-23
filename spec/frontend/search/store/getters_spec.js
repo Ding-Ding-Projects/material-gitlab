@@ -3,6 +3,7 @@ import {
   GROUPS_LOCAL_STORAGE_KEY,
   PROJECTS_LOCAL_STORAGE_KEY,
   LS_REGEX_HANDLE,
+  SIDEBAR_PARAMS,
 } from '~/search/store/constants';
 import { SCOPE_BLOB, SCOPE_PROJECTS } from '~/search/sidebar/constants';
 
@@ -75,9 +76,14 @@ describe('Global Search Store Getters', () => {
       expect(getters.queryLanguageFilters(state)).toStrictEqual(['Ruby']);
     });
 
-    it('returns an empty array when unset', () => {
-      state.query.language = undefined;
-      expect(getters.queryLanguageFilters(state)).toStrictEqual([]);
+    describe('when unset', () => {
+      beforeEach(() => {
+        state.query.language = undefined;
+      });
+
+      it('returns an empty array', () => {
+        expect(getters.queryLanguageFilters(state)).toStrictEqual([]);
+      });
     });
   });
 
@@ -96,19 +102,43 @@ describe('Global Search Store Getters', () => {
       expect(getters.navigationItems(state)).toStrictEqual(MOCK_NAVIGATION_ITEMS);
     });
 
-    it('returns "-" when count is unavailable', () => {
-      state.navigation = {
-        projects: {
-          label: 'Projects',
-          scope: 'projects',
-          link: '/search?scope=projects&search=et',
-          count: undefined,
-        },
-      };
+    describe('when count is unavailable', () => {
+      beforeEach(() => {
+        state.navigation = {
+          projects: {
+            label: 'Projects',
+            scope: 'projects',
+            link: '/search?scope=projects&search=et',
+            count: undefined,
+          },
+        };
+      });
 
-      const result = getters.navigationItems(state);
+      it('returns an empty pill count', () => {
+        const result = getters.navigationItems(state);
 
-      expect(result[0].pill_count).toBe('-');
+        expect(result[0].pill_count).toBe('');
+      });
+    });
+
+    describe('when count is available', () => {
+      beforeEach(() => {
+        state.navigation = {
+          projects: {
+            label: 'Projects',
+            scope: 'projects',
+            link: '/search?scope=projects&search=et',
+            active: true,
+            count: '2,430',
+          },
+        };
+      });
+
+      it('keeps the count', () => {
+        const result = getters.navigationItems(state);
+
+        expect(result[0].pill_count).toBe('2.4K');
+      });
     });
   });
 
@@ -128,9 +158,14 @@ describe('Global Search Store Getters', () => {
       );
     });
 
-    it('returns empty array when no work item type aggregation exists', () => {
-      state.aggregations = MOCK_LABEL_AGGREGATIONS;
-      expect(getters.workItemTypeAggregationBuckets(state)).toStrictEqual([]);
+    describe('when no work item type aggregation exists', () => {
+      beforeEach(() => {
+        state.aggregations = MOCK_LABEL_AGGREGATIONS;
+      });
+
+      it('returns empty array', () => {
+        expect(getters.workItemTypeAggregationBuckets(state)).toStrictEqual([]);
+      });
     });
   });
 
@@ -219,45 +254,346 @@ describe('Global Search Store Getters', () => {
     });
   });
 
+  describe('isZoektCodeSearch', () => {
+    it.each`
+      searchType    | currentScope | expected
+      ${'zoekt'}    | ${'blobs'}   | ${true}
+      ${'zoekt'}    | ${'issues'}  | ${false}
+      ${'advanced'} | ${'blobs'}   | ${false}
+      ${'basic'}    | ${'blobs'}   | ${false}
+    `(
+      'returns $expected with $searchType search in the $currentScope scope',
+      ({ searchType, currentScope, expected }) => {
+        state.searchType = searchType;
+
+        expect(getters.isZoektCodeSearch(state, { currentScope })).toBe(expected);
+      },
+    );
+  });
+
+  describe('hasAppliedFilters', () => {
+    const appliedFilters = [
+      ['type', ['issue']],
+      ['state', 'opened'],
+      ['confidential', 'yes'],
+      ['language', ['Ruby']],
+      ['label_name', ['bug']],
+      ['include_archived', 'true'],
+      ['exclude_forks', 'true'],
+      ['source_branch', 'main'],
+      ['not[source_branch]', 'main'],
+      ['target_branch', 'main'],
+      ['not[target_branch]', 'main'],
+      ['author_username', 'root'],
+      ['not[author_username]', 'root'],
+    ];
+    const clearedFilters = [
+      ['type', []],
+      ['state', null],
+      ['confidential', null],
+      ['language', []],
+      ['label_name', []],
+      ['include_archived', 'false'],
+      ['exclude_forks', 'false'],
+      ['source_branch', ''],
+      ['not[source_branch]', ''],
+      ['target_branch', ''],
+      ['not[target_branch]', ''],
+      ['author_username', ''],
+      ['not[author_username]', ''],
+    ];
+    const unfilteredQuery = { scope: 'issues', search: 'test', group_id: 1 };
+    const issuesScopeGetters = {
+      currentScope: 'issues',
+      isZoektCodeSearch: false,
+      sidebarFilterParams: SIDEBAR_PARAMS,
+    };
+    const withSidebarFilterParams = (scopeGetters) => ({
+      ...scopeGetters,
+      sidebarFilterParams: getters.sidebarFilterParams(state, scopeGetters),
+    });
+
+    it('checks every sidebar filter param', () => {
+      expect(appliedFilters.map(([param]) => param)).toEqual(SIDEBAR_PARAMS);
+    });
+
+    describe('when the applied query has no sidebar filters', () => {
+      beforeEach(() => {
+        state.query = unfilteredQuery;
+        state.urlQuery = unfilteredQuery;
+      });
+
+      it('returns false', () => {
+        expect(getters.hasAppliedFilters(state, issuesScopeGetters)).toBe(false);
+      });
+    });
+
+    describe.each(appliedFilters)('with the %s filter', (param, value) => {
+      describe('when the filter is applied', () => {
+        beforeEach(() => {
+          state.query = { ...unfilteredQuery, [param]: value };
+          state.urlQuery = { ...unfilteredQuery, [param]: value };
+        });
+
+        it('returns true', () => {
+          expect(getters.hasAppliedFilters(state, issuesScopeGetters)).toBe(true);
+        });
+      });
+
+      describe('when the filter is selected but not applied', () => {
+        beforeEach(() => {
+          state.query = { ...unfilteredQuery, [param]: value };
+          state.urlQuery = unfilteredQuery;
+        });
+
+        it('returns false', () => {
+          expect(getters.hasAppliedFilters(state, issuesScopeGetters)).toBe(false);
+        });
+      });
+
+      describe('when the applied filter is cleared but not applied', () => {
+        beforeEach(() => {
+          state.query = unfilteredQuery;
+          state.urlQuery = { ...unfilteredQuery, [param]: value };
+        });
+
+        it('returns true', () => {
+          expect(getters.hasAppliedFilters(state, issuesScopeGetters)).toBe(true);
+        });
+      });
+    });
+
+    describe.each(clearedFilters)('when %s is applied as %p', (param, value) => {
+      beforeEach(() => {
+        state.query = { ...unfilteredQuery, [param]: value };
+        state.urlQuery = { ...unfilteredQuery, [param]: value };
+      });
+
+      it('returns false', () => {
+        expect(getters.hasAppliedFilters(state, issuesScopeGetters)).toBe(false);
+      });
+    });
+
+    describe('with a filter the current scope does not show', () => {
+      const projectsScopeGetters = {
+        currentScope: 'projects',
+        isZoektCodeSearch: false,
+        hasMissingProjectContext: true,
+        workItemTypes: [],
+      };
+
+      describe('when only that filter is applied', () => {
+        beforeEach(() => {
+          state.query = { ...unfilteredQuery, scope: 'projects', state: 'opened' };
+          state.urlQuery = { ...unfilteredQuery, scope: 'projects', state: 'opened' };
+        });
+
+        it('returns false', () => {
+          expect(
+            getters.hasAppliedFilters(state, withSidebarFilterParams(projectsScopeGetters)),
+          ).toBe(false);
+        });
+      });
+
+      describe('when a filter the scope shows is applied as well', () => {
+        beforeEach(() => {
+          const query = { ...unfilteredQuery, scope: 'projects', state: 'opened' };
+          state.query = { ...query, include_archived: 'true' };
+          state.urlQuery = { ...query, include_archived: 'true' };
+        });
+
+        it('returns true', () => {
+          expect(
+            getters.hasAppliedFilters(state, withSidebarFilterParams(projectsScopeGetters)),
+          ).toBe(true);
+        });
+      });
+    });
+
+    describe('with Zoekt code search, which applies filters as they change', () => {
+      const blobsScopeGetters = {
+        currentScope: 'blobs',
+        isZoektCodeSearch: true,
+        hasMissingProjectContext: true,
+        workItemTypes: [],
+      };
+
+      beforeEach(() => {
+        state.searchType = 'zoekt';
+      });
+
+      it.each([
+        ['language', ['Ruby']],
+        ['include_archived', 'true'],
+        ['exclude_forks', 'true'],
+      ])('returns true as soon as %s is selected', (param, value) => {
+        state.query = { ...unfilteredQuery, scope: 'blobs', [param]: value };
+        state.urlQuery = { ...unfilteredQuery, scope: 'blobs' };
+
+        expect(getters.hasAppliedFilters(state, withSidebarFilterParams(blobsScopeGetters))).toBe(
+          true,
+        );
+      });
+
+      describe('when only a filter the scope does not show is selected', () => {
+        beforeEach(() => {
+          state.query = { ...unfilteredQuery, scope: 'blobs', state: 'opened' };
+          state.urlQuery = { ...unfilteredQuery, scope: 'blobs' };
+        });
+
+        it('returns false', () => {
+          expect(getters.hasAppliedFilters(state, withSidebarFilterParams(blobsScopeGetters))).toBe(
+            false,
+          );
+        });
+      });
+
+      it('returns false as soon as the filters are cleared', () => {
+        state.query = { ...unfilteredQuery, scope: 'blobs', language: [] };
+        state.urlQuery = { ...unfilteredQuery, scope: 'blobs', language: ['Ruby'] };
+
+        expect(getters.hasAppliedFilters(state, withSidebarFilterParams(blobsScopeGetters))).toBe(
+          false,
+        );
+      });
+
+      it('reads the applied filters from the URL in other scopes', () => {
+        state.query = { ...unfilteredQuery, state: 'opened' };
+        state.urlQuery = unfilteredQuery;
+
+        expect(getters.hasAppliedFilters(state, issuesScopeGetters)).toBe(false);
+      });
+    });
+  });
+
+  describe('sidebarFilterParams', () => {
+    const contexts = {
+      instance: { groupInitialJson: {}, hasMissingProjectContext: true },
+      group: { groupInitialJson: { id: 1 }, hasMissingProjectContext: true },
+      project: { groupInitialJson: { id: 1 }, hasMissingProjectContext: false },
+    };
+    const branchParams = [
+      'source_branch',
+      'not[source_branch]',
+      'target_branch',
+      'not[target_branch]',
+    ];
+    const advancedParams = ['author_username', 'not[author_username]', 'label_name'];
+
+    const getSidebarFilterParams = ({ scope, searchType, context, workItemTypes = [] }) => {
+      const { groupInitialJson, hasMissingProjectContext } = contexts[context];
+
+      return getters.sidebarFilterParams(
+        { searchType, groupInitialJson },
+        { currentScope: scope, hasMissingProjectContext, workItemTypes },
+      );
+    };
+
+    it.each`
+      scope               | searchType    | context       | expected
+      ${'projects'}       | ${'basic'}    | ${'instance'} | ${['include_archived']}
+      ${'groups'}         | ${'advanced'} | ${'instance'} | ${['include_archived']}
+      ${'issues'}         | ${'basic'}    | ${'project'}  | ${['state', 'confidential']}
+      ${'issues'}         | ${'advanced'} | ${'group'}    | ${['state', 'confidential', ...advancedParams, 'include_archived']}
+      ${'work_items'}     | ${'basic'}    | ${'project'}  | ${['state', 'confidential']}
+      ${'merge_requests'} | ${'basic'}    | ${'instance'} | ${['state', 'include_archived']}
+      ${'merge_requests'} | ${'basic'}    | ${'project'}  | ${['state', ...branchParams]}
+      ${'merge_requests'} | ${'advanced'} | ${'group'}    | ${['state', 'include_archived', ...branchParams, ...advancedParams]}
+      ${'blobs'}          | ${'basic'}    | ${'group'}    | ${[]}
+      ${'blobs'}          | ${'advanced'} | ${'group'}    | ${['language', 'include_archived']}
+      ${'blobs'}          | ${'zoekt'}    | ${'group'}    | ${['language', 'include_archived', 'exclude_forks']}
+      ${'blobs'}          | ${'zoekt'}    | ${'project'}  | ${['language']}
+      ${'notes'}          | ${'basic'}    | ${'group'}    | ${['include_archived']}
+      ${'commits'}        | ${'basic'}    | ${'group'}    | ${['include_archived']}
+      ${'milestones'}     | ${'basic'}    | ${'group'}    | ${['include_archived']}
+      ${'wiki_blobs'}     | ${'basic'}    | ${'group'}    | ${['include_archived']}
+      ${'wiki_blobs'}     | ${'basic'}    | ${'project'}  | ${[]}
+      ${'users'}          | ${'basic'}    | ${'group'}    | ${[]}
+    `(
+      'returns $expected in the $scope scope with $searchType search in a $context',
+      ({ scope, searchType, context, expected }) => {
+        expect(getSidebarFilterParams({ scope, searchType, context })).toEqual(expected);
+      },
+    );
+
+    it('places every sidebar filter param in at least one scope', () => {
+      const searchTypes = ['basic', 'advanced', 'zoekt'];
+      const scopes = ['issues', 'work_items', 'merge_requests', 'blobs', 'projects', 'notes'];
+      const workItemTypes = [{ name: 'issue', label: 'Issue' }];
+      const placedParams = new Set(
+        scopes.flatMap((scope) =>
+          searchTypes.flatMap((searchType) =>
+            Object.keys(contexts).flatMap((context) =>
+              getSidebarFilterParams({ scope, searchType, context, workItemTypes }),
+            ),
+          ),
+        ),
+      );
+
+      expect([...placedParams].sort()).toEqual([...SIDEBAR_PARAMS].sort());
+    });
+
+    describe('when work item types are available', () => {
+      it('includes the type filter for work items', () => {
+        expect(
+          getSidebarFilterParams({
+            scope: 'work_items',
+            searchType: 'basic',
+            context: 'project',
+            workItemTypes: [{ name: 'issue', label: 'Issue' }],
+          }),
+        ).toEqual(['type', 'state', 'confidential']);
+      });
+    });
+  });
+
   describe('searchNavigationLink', () => {
     const { searchNavigationLink } = getters;
 
-    it('adds default search term "*" when no search query exists', () => {
-      state.query.search = '';
-      const item = { link: '/search', scope: SCOPE_PROJECTS };
+    describe('when no search query exists', () => {
+      beforeEach(() => {
+        state.query.search = '';
+      });
 
-      const result = searchNavigationLink(item, state);
+      it('adds default search term "*"', () => {
+        const item = { link: '/search', scope: SCOPE_PROJECTS };
 
-      expect(result).toBe('/search?search=*');
+        const result = searchNavigationLink(item, state);
+
+        expect(result).toBe('/search?search=*');
+      });
+
+      it('adds default search term "*" for blob scope', () => {
+        localStorage.setItem(LS_REGEX_HANDLE, JSON.stringify(false));
+        const item = { link: '/search', scope: SCOPE_BLOB };
+
+        const result = searchNavigationLink(item, state);
+
+        expect(result).toBe('/search?search=*');
+      });
     });
 
-    it('adds default search term "*" for blob scope when no search query exists', () => {
-      state.query.search = '';
-      localStorage.setItem(LS_REGEX_HANDLE, JSON.stringify(false));
-      const item = { link: '/search', scope: SCOPE_BLOB };
+    describe('when search query exists', () => {
+      beforeEach(() => {
+        state.query.search = 'existing query';
+      });
 
-      const result = searchNavigationLink(item, state);
+      it('does not add default search term', () => {
+        const item = { link: '/search', scope: SCOPE_PROJECTS };
 
-      expect(result).toBe('/search?search=*');
-    });
+        const result = searchNavigationLink(item, state);
 
-    it('does not add default search term when search query exists', () => {
-      state.query.search = 'existing query';
-      const item = { link: '/search', scope: SCOPE_PROJECTS };
+        expect(result).toBe('/search?');
+      });
 
-      const result = searchNavigationLink(item, state);
+      it('uses injectRegexSearch for blob scope', () => {
+        localStorage.setItem(LS_REGEX_HANDLE, JSON.stringify(true));
+        const item = { link: '/search', scope: SCOPE_BLOB };
 
-      expect(result).toBe('/search?');
-    });
+        const result = searchNavigationLink(item, state);
 
-    it('uses injectRegexSearch for blob scope even when search query exists', () => {
-      state.query.search = 'existing query';
-      localStorage.setItem(LS_REGEX_HANDLE, JSON.stringify(true));
-      const item = { link: '/search', scope: SCOPE_BLOB };
-
-      const result = searchNavigationLink(item, state);
-
-      expect(result).toBe('/search?regex=true');
+        expect(result).toBe('/search?regex=true');
+      });
     });
 
     it('adds default search term "*" and uses injectRegexSearch', () => {

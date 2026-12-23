@@ -25,19 +25,19 @@ RSpec.describe Gitlab::SlashCommands::Run do
 
   describe '.available?' do
     it 'returns true when builds are enabled for the project' do
-      project = double(:project, builds_enabled?: true)
+      project = instance_double(Project, builds_enabled?: true)
 
       allow(Gitlab::Chat)
         .to receive(:available?)
         .and_return(true)
 
-      expect(described_class.available?(project)).to eq(true)
+      expect(described_class.available?(project)).to be(true)
     end
 
     it 'returns false when builds are disabled for the project' do
-      project = double(:project, builds_enabled?: false)
+      project = instance_double(Project, builds_enabled?: false)
 
-      expect(described_class.available?(project)).to eq(false)
+      expect(described_class.available?(project)).to be(false)
     end
   end
 
@@ -45,14 +45,14 @@ RSpec.describe Gitlab::SlashCommands::Run do
     it 'returns true when the user can create a pipeline' do
       project = create(:project)
 
-      expect(described_class.allowed?(project, project.creator)).to eq(true)
+      expect(described_class.allowed?(project, project.creator)).to be(true)
     end
 
     it 'returns false when the user can not create a pipeline' do
       project = create(:project)
       user = create(:user)
 
-      expect(described_class.allowed?(project, user)).to eq(false)
+      expect(described_class.allowed?(project, user)).to be(false)
     end
   end
 
@@ -80,10 +80,10 @@ RSpec.describe Gitlab::SlashCommands::Run do
 
     context 'when a pipeline could be created but the chat service was not supported' do
       it 'returns an error' do
-        build = double(:build)
-        pipeline = double(
-          :pipeline,
-          builds: double(:relation, take: build),
+        build = instance_double(Ci::Build)
+        pipeline = instance_double(
+          Ci::Pipeline,
+          builds: instance_double(ActiveRecord::Relation, take: build),
           persisted?: true
         )
 
@@ -106,11 +106,11 @@ RSpec.describe Gitlab::SlashCommands::Run do
 
     context 'using a valid pipeline' do
       it 'schedules the pipeline' do
-        responder = double(:responder, scheduled_output: 'hello')
-        build = double(:build)
-        pipeline = double(
-          :pipeline,
-          builds: double(:relation, take: build),
+        responder = instance_double(Gitlab::Chat::Responder::Slack, scheduled_output: 'hello')
+        build = instance_double(Ci::Build)
+        pipeline = instance_double(
+          Ci::Pipeline,
+          builds: instance_double(ActiveRecord::Relation, take: build),
           persisted?: true
         )
 

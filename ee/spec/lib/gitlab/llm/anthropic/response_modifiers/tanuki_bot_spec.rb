@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Anthropic::ResponseModifiers::TanukiBot, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Anthropic::ResponseModifiers::TanukiBot, feature_category: :chat_engine do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:current_user) { create(:user) }
@@ -20,8 +20,6 @@ RSpec.describe Gitlab::Llm::Anthropic::ResponseModifiers::TanukiBot, feature_cat
   end
 
   describe '#response_body' do
-    let(:expected_response) { text }
-
     subject { described_class.new(ai_response, current_user, search_documents: search_documents).response_body }
 
     it { is_expected.to eq(text) }
@@ -48,7 +46,7 @@ RSpec.describe Gitlab::Llm::Anthropic::ResponseModifiers::TanukiBot, feature_cat
       end
 
       it 'sets extras as empty' do
-        expect(subject).to eq(sources: [])
+        expect(result).to eq(sources: [])
       end
     end
 
@@ -56,7 +54,7 @@ RSpec.describe Gitlab::Llm::Anthropic::ResponseModifiers::TanukiBot, feature_cat
       let(:ai_response) { { completion: "#{text} ATTRS:" }.to_json }
 
       it 'sets extras as empty' do
-        expect(subject).to eq(sources: [])
+        expect(result).to eq(sources: [])
       end
     end
 
@@ -64,7 +62,7 @@ RSpec.describe Gitlab::Llm::Anthropic::ResponseModifiers::TanukiBot, feature_cat
       let(:ai_response) { { completion: "#{text} ATTRS: error" }.to_json }
 
       it 'sets extras as empty' do
-        expect(subject).to eq(sources: [])
+        expect(result).to eq(sources: [])
       end
     end
 
@@ -73,7 +71,7 @@ RSpec.describe Gitlab::Llm::Anthropic::ResponseModifiers::TanukiBot, feature_cat
       let(:record_id) { non_existing_record_id }
 
       it 'sets extras as empty' do
-        expect(subject).to eq(sources: [])
+        expect(result).to eq(sources: [])
       end
     end
   end

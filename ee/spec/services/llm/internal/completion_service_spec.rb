@@ -8,7 +8,10 @@ RSpec.describe Llm::Internal::CompletionService, :saas, feature_category: :ai_ab
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group_with_plan, plan: :ultimate_plan) }
   let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:resource) { create(:merge_request, source_project: project, target_project: project, author: user) }
+  let_it_be(:resource) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, author: user)
+  end
+
   let_it_be(:add_on_purchase) do
     create(:gitlab_subscription_add_on_purchase, :duo_enterprise, namespace: group)
   end
@@ -117,7 +120,7 @@ RSpec.describe Llm::Internal::CompletionService, :saas, feature_category: :ai_ab
           expect(Gitlab::Metrics::Sli::ErrorRate[:llm_completion])
             .to receive(:increment)
             .with(labels: {
-              feature_category: :duo_code_review,
+              feature_category: :dap_code_review,
               service_class: 'Gitlab::Llm::AiGateway::Completions::SummarizeReview'
             }, error: false)
 
@@ -137,7 +140,7 @@ RSpec.describe Llm::Internal::CompletionService, :saas, feature_category: :ai_ab
           expect(Gitlab::Metrics::Sli::ErrorRate[:llm_completion])
             .to receive(:increment)
             .with(labels: {
-              feature_category: :duo_code_review,
+              feature_category: :dap_code_review,
               service_class: 'Gitlab::Llm::AiGateway::Completions::SummarizeReview'
             }, error: true)
 
@@ -304,7 +307,7 @@ RSpec.describe Llm::Internal::CompletionService, :saas, feature_category: :ai_ab
         expect(Gitlab::Metrics::Sli::ErrorRate[:llm_completion])
           .to receive(:increment)
           .with(labels: {
-            feature_category: :duo_code_review,
+            feature_category: :dap_code_review,
             service_class: 'Gitlab::Llm::AiGateway::Completions::SummarizeReview'
           }, error: true)
 
@@ -320,7 +323,7 @@ RSpec.describe Llm::Internal::CompletionService, :saas, feature_category: :ai_ab
           expect(Gitlab::Metrics::Sli::ErrorRate[:llm_completion])
             .to receive(:increment)
               .with(labels: {
-                feature_category: :duo_code_review,
+                feature_category: :dap_code_review,
                 service_class: 'Gitlab::Llm::AiGateway::Completions::SummarizeReview'
               }, error: true)
 
@@ -353,7 +356,7 @@ RSpec.describe Llm::Internal::CompletionService, :saas, feature_category: :ai_ab
           completion
         end
 
-        expect(execute).to eq(nil)
+        expect(execute).to be_nil
       end
     end
   end

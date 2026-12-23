@@ -5,15 +5,48 @@ require 'spec_helper'
 RSpec.describe Gitlab::Email::Handler::CreateNoteOnIssuableHandler do
   include_context 'email shared context'
 
-  let_it_be(:user) { create(:user, email: 'jake@adventuretime.ooo', incoming_email_token: 'auth_token') }
+  let_it_be(:user) { create(:user, email: 'jake@example.com', incoming_email_token: 'auth_token') }
   let_it_be(:namespace) { create(:namespace, path: 'gitlabhq') }
   let_it_be_with_reload(:project) { create(:project, :public, namespace: namespace, path: 'gitlabhq') }
 
   let!(:noteable) { create(:issue, project: project) }
-  let(:email_raw) { email_fixture('emails/valid_note_on_issuable.eml') }
+  let(:to_address) do
+    "incoming+#{project.full_path_slug}-#{project.project_id}-#{user.incoming_email_token}-issue-#{noteable.iid}" \
+      "@incoming.example.com"
+  end
+
+  let(:email_raw) do
+    email_with_body(
+      <<~BODY
+        This should create a new comment on the issue.
+
+        - Jake out
+
+        > This quoted content will be included in the comment.
+      BODY
+    )
+  end
+
+  def email_with_body(body)
+    <<~EMAIL
+      From: Jake the Dog <#{user.email}>
+      To: #{to_address}
+      Subject: New Issue comment by email
+      Message-ID: <some-id@example.com>
+
+      #{body}
+    EMAIL
+  end
+
+  def quoted_tail
+    <<~BODY
+      On Sun, Jun 9, 2013 at 1:39 PM, Finn <finn@example.org> wrote:
+      > Adventure Time is the worst show ever.
+    BODY
+  end
 
   before do
-    stub_incoming_email_setting(enabled: true, address: "incoming+%{key}@appmail.adventuretime.ooo")
+    stub_incoming_email_setting(enabled: true, address: "incoming+%{key}@incoming.example.com")
     stub_config_setting(host: 'localhost')
   end
 
@@ -22,19 +55,26 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteOnIssuableHandler do
   it_behaves_like 'note handler shared examples', true do
     let_it_be(:recipient) { user }
 
-    let(:update_commands_only) { email_reply_fixture('emails/update_commands_only.eml') }
-    let(:no_content)           { email_reply_fixture('emails/no_content_reply.eml') }
-    let(:commands_in_reply)    { email_reply_fixture('emails/commands_in_reply.eml') }
-    let(:with_quick_actions)   { email_reply_fixture('emails/valid_reply_with_quick_actions.eml') }
+    let(:update_commands_only) { email_with_body('/close') }
+    let(:no_content) { email_with_body(quoted_tail) }
+    let(:commands_in_reply) { email_with_body("Cool!\n\n/close\n/todo\n\n#{quoted_tail}") }
+
+    let(:with_quick_actions) do
+      email_with_body("This is the greatest show ever created.\n\n- Jake out\n\n/close\n/title test\n\n#{quoted_tail}")
+    end
   end
 
   context 'when the recipient address does not include a mail key' do
-    let(:mail_key)  { 'gitlabhq-gitlabhq-project_id-auth_token-issue-issue_iid' }
-    let(:email_raw) { fixture_file('emails/valid_note_on_issuable.eml').gsub(mail_key, '') }
+    let(:to_address) { 'incoming+@incoming.example.com' }
 
     it 'raises an UnknownIncomingEmail' do
       expect { receiver.execute }.to raise_error(Gitlab::Email::UnknownIncomingEmail)
     end
+  end
+
+  it_behaves_like 'an incoming email handler that rate limits note creation' do
+    let(:rate_limited_author) { user }
+    let(:rate_limited_external_author) { nil }
   end
 
   context 'when issue is confidential' do
@@ -54,19 +94,5 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteOnIssuableHandler do
       let(:expected_log_namespace) { project.project_namespace }
       let(:expected_additional_log_data) { { Labkit::Fields::GL_PROJECT_ID => project.id } }
     end
-  end
-
-  def email_fixture(path)
-    fixture_file(path)
-      .gsub('project_id', project.project_id.to_s)
-      .gsub('issue_iid', noteable.iid.to_s)
-  end
-
-  def email_reply_fixture(path)
-    reply_address = 'reply+59d8df8370b7e95c5a49fbf86aeb2c93'
-    note_address  = "incoming+#{project.full_path_slug}-#{project.project_id}-#{user.incoming_email_token}-issue-#{noteable.iid}"
-
-    fixture_file(path)
-      .gsub(reply_address, note_address)
   end
 end

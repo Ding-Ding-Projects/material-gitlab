@@ -7,7 +7,7 @@ module QA
         module WorkItem
           module Epic
             class Index < QA::Page::Base
-              view 'app/assets/javascripts/vue_shared/issuable/list/components/issuable_item.vue' do
+              view 'app/assets/javascripts/issuable/list/components/issuable_item.vue' do
                 element 'issuable-title-link'
               end
 

@@ -348,7 +348,7 @@ module AuditEvents
     end
 
     def valid_entity_type?
-      AuditEventFinder::VALID_ENTITY_TYPES.include?(params[:entity_type])
+      VALID_ENTITY_TYPES.include?(params[:entity_type])
     end
 
     def valid_entity_id?

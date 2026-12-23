@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn about the new GitLab Runner creation workflow that uses the runner authentication tokens instead of legacy registration tokens to improve CI/CD runner security.
 title: Migrating to the new runner registration workflow
 ---
@@ -52,7 +52,7 @@ To continue using registration tokens after GitLab 17.0:
 - On GitLab.com, you can manually [enable the legacy runner registration process](runners_scope.md#enable-use-of-runner-registration-tokens-in-projects-and-groups)
   in the top-level group settings.
 - On GitLab Self-Managed, you can manually [enable the legacy runner registration process](../../administration/settings/continuous_integration.md#control-runner-registration)
-  in the **Admin** area settings.
+  in the {{< ui text="Navigation|Admin" >}} area settings.
 
 ## Impact on existing runners
 
@@ -64,7 +64,7 @@ For these runners, [enable legacy runner registration](#using-registration-token
 ## Changes to the `gitlab-runner register` command syntax
 
 The `gitlab-runner register` command accepts runner authentication tokens instead of registration tokens.
-You can generate tokens from the **Runners** page in the **Admin** area.
+You can generate tokens from the {{< ui text="Runners" >}} page in the {{< ui text="Navigation|Admin" >}} area.
 The runner authentication tokens are recognizable by their `glrt-` prefix.
 
 When you create a runner in the GitLab UI, you specify configuration values that were previously command-line options

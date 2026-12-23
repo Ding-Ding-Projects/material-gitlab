@@ -13,7 +13,7 @@ RSpec.describe BulkImports::Groups::Graphql::GetProjectsQuery, feature_category:
 
   context 'with invalid variables' do
     it 'raises an error' do
-      expect { GraphQL::Query.new(GitlabSchema, subject.to_s, variables: 'invalid') }.to raise_error(ArgumentError)
+      expect { GraphQL::Query.new(GitlabSchema, query.to_s, variables: 'invalid') }.to raise_error(ArgumentError)
     end
   end
 
@@ -21,7 +21,7 @@ RSpec.describe BulkImports::Groups::Graphql::GetProjectsQuery, feature_category:
     it 'returns data path' do
       expected = %w[data group projects nodes]
 
-      expect(subject.data_path).to eq(expected)
+      expect(query.data_path).to eq(expected)
     end
   end
 
@@ -29,7 +29,7 @@ RSpec.describe BulkImports::Groups::Graphql::GetProjectsQuery, feature_category:
     it 'returns pagination information path' do
       expected = %w[data group projects page_info]
 
-      expect(subject.page_info_path).to eq(expected)
+      expect(query.page_info_path).to eq(expected)
     end
   end
 
@@ -40,7 +40,7 @@ RSpec.describe BulkImports::Groups::Graphql::GetProjectsQuery, feature_category:
       end
 
       it 'includes notAimedForDeletion: true' do
-        expect(subject.to_s).to include('notAimedForDeletion: true')
+        expect(query.to_s).to include('notAimedForDeletion: true')
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe BulkImports::Groups::Graphql::GetProjectsQuery, feature_category:
       end
 
       it 'does not include notAimedForDeletion' do
-        expect(subject.to_s).not_to include('notAimedForDeletion')
+        expect(query.to_s).not_to include('notAimedForDeletion')
       end
     end
   end

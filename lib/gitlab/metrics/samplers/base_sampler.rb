@@ -45,7 +45,10 @@ module Gitlab
         #    potentially missing anything that happens in between samples).
         # 2. Don't sample data at the same interval two times in a row.
         def sleep_interval
-          while step = @interval_steps.sample
+          loop do
+            step = @interval_steps.sample
+            break unless step
+
             next if step == @last_step
 
             @last_step = step

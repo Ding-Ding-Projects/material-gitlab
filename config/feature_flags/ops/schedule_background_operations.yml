@@ -7,4 +7,4 @@ rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/580088
 milestone: '18.7'
 group: group::database frameworks
 type: ops
-default_enabled: false
+default_enabled: true

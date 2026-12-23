@@ -3,11 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigation do
-  let_it_be(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
   let_it_be(:project) { create(:project, developers: user) }
 
   before do
-    stub_feature_flags(feature_library_modal: false)
     sign_in(user)
   end
 
@@ -18,42 +17,40 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
 
     it 'does not show the Pinned section nor buttons to pin items' do
       within '#super-sidebar' do
-        expect(page).not_to have_content 'Pinned'
+        expect(page).to have_no_content 'Pinned'
       end
 
       within '#super-sidebar' do
-        expect(page).not_to have_css 'button svg[data-testid="thumbtack-icon"]'
+        expect(page).to have_no_css 'button svg[data-testid="thumbtack-icon"]'
+      end
+    end
+  end
+
+  describe 'default pins' do
+    let_it_be(:project_with_repo) { create(:project, :repository, developers: user) }
+
+    it 'adds sensible defaults' do
+      visit project_path(project_with_repo)
+
+      within_testid 'pinned-nav-items' do
+        expect(page).to have_link 'Members'
+        expect(page).to have_link 'Work items'
+        expect(page).to have_link 'Branches'
+        expect(page).to have_link 'Merge requests'
+        expect(page).to have_link 'Pipelines'
       end
     end
   end
 
   describe 'pinnable navigation menu' do
     before do
+      user.update!(pinned_nav_items: { 'project' => %w[project_issue_list] })
       visit project_path(project)
     end
 
-    it 'adds sensible defaults' do
+    it 'shows the pinned items' do
       within_testid 'pinned-nav-items' do
         expect(page).to have_link 'Work items'
-      end
-    end
-
-    context 'when feature_library_modal is enabled' do
-      let_it_be(:project_with_repo) { create(:project, :repository, developers: user) }
-
-      before do
-        stub_feature_flags(feature_library_modal: true)
-        visit project_path(project_with_repo)
-      end
-
-      it 'adds enriched defaults' do
-        within_testid 'pinned-nav-items' do
-          expect(page).to have_link 'Members'
-          expect(page).to have_link 'Work items'
-          expect(page).to have_link 'Branches'
-          expect(page).to have_link 'Merge requests'
-          expect(page).to have_link 'Pipelines'
-        end
       end
     end
 
@@ -84,7 +81,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
 
       it 'shows the Pinned section as expanded by default' do
         within '#super-sidebar' do
-          expect(page).to have_content 'Your pinned items appear here.'
+          expect(page).to have_content 'Pin frequently used features for quick access.'
         end
       end
 
@@ -92,11 +89,11 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
         within '#super-sidebar' do
           click_on 'Pinned'
           visit project_path(project)
-          expect(page).not_to have_content 'Your pinned items appear here.'
+          expect(page).to have_no_content 'Pin frequently used features for quick access.'
 
           click_on 'Pinned'
           visit project_path(project)
-          expect(page).to have_content 'Your pinned items appear here.'
+          expect(page).to have_content 'Pin frequently used features for quick access.'
         end
       end
     end
@@ -114,7 +111,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
       it 'can be unpinned from within the pinned section' do
         within_testid 'pinned-nav-items' do
           remove_pin('Terraform states')
-          expect(page).not_to have_content 'Terraform states'
+          expect(page).to have_no_content 'Terraform states'
         end
       end
 
@@ -126,7 +123,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
         end
 
         within_testid 'pinned-nav-items' do
-          expect(page).not_to have_content 'Terraform modules'
+          expect(page).to have_no_content 'Terraform modules'
         end
       end
 
@@ -147,10 +144,11 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
 
   describe 'keyboard behavior in pinnable navigation menu' do
     before do
+      user.update!(pinned_nav_items: { 'project' => %w[project_issue_list] })
       visit project_path(project)
     end
 
-    it 'adds sensible defaults' do
+    it 'shows the pinned items' do
       within_testid 'pinned-nav-items' do
         expect(page).to have_link 'Work items'
       end
@@ -192,7 +190,6 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
       end
 
       # --- Unpin Work items and Activity via keyboard ---
-      # Explicitly focus the Pinned section button.
       # Pinned section item order: Work items, Activity, Members.
       # Tab 1: Work items nav link, Tab 2: Work items unpin button.
       pinned_button = find(:button, id: 'menu-section-button-pinned')
@@ -201,17 +198,18 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
       pinned_button.base.send_keys(:tab, :tab)
       expect(page.find(':focus')['aria-label']).to eq('Unpin Work items')
       page.find(':focus').send_keys(:space)
-      wait_for_requests
 
-      # Tab 1: Activity nav link, Tab 2: Activity unpin button.
-      page.find(':focus').send_keys(:tab, :tab)
+      # Unpinning moves focus to "Browse all features", so tab back into the
+      # Pinned section to reach Activity's unpin button.
+      expect(page).to have_button('Browse all features', focused: true)
+
+      pinned_button.base.send_keys(:tab, :tab)
       expect(page.find(':focus')['aria-label']).to eq('Unpin Activity')
       page.find(':focus').send_keys(:space)
-      wait_for_requests
 
       within_testid 'pinned-nav-items' do
-        expect(page).not_to have_link 'Work items'
-        expect(page).not_to have_link 'Activity'
+        expect(page).to have_no_link 'Work items'
+        expect(page).to have_no_link 'Activity'
         expect(page).to have_link 'Members'
       end
     end
@@ -219,6 +217,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
 
   describe 'keyboard behavior with collapsed sidebar' do
     before do
+      user.update!(pinned_nav_items: { 'project' => %w[project_issue_list] })
       visit project_path(project)
       # Collapse the sidebar to icon-only mode
       find_by_testid('super-sidebar-collapse-button').click
@@ -231,7 +230,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
       expect(page).to have_css('#menu-section-button-manage-flyout', visible: :visible)
 
       send_keys(:escape)
-      expect(page).not_to have_css('#menu-section-button-manage-flyout', visible: :visible)
+      expect(page).to have_no_css('#menu-section-button-manage-flyout', visible: :visible)
     end
 
     it 'opens and closes flyout menu with Space key' do
@@ -240,7 +239,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
       expect(page).to have_css('#menu-section-button-manage-flyout', visible: :visible)
 
       send_keys(:escape)
-      expect(page).not_to have_css('#menu-section-button-manage-flyout', visible: :visible)
+      expect(page).to have_no_css('#menu-section-button-manage-flyout', visible: :visible)
     end
 
     it 'returns focus to section button after closing flyout with Escape' do
@@ -250,7 +249,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
 
       send_keys(:tab)
       send_keys(:escape)
-      expect(page).not_to have_css('#menu-section-button-manage-flyout', visible: :visible)
+      expect(page).to have_no_css('#menu-section-button-manage-flyout', visible: :visible)
       expect(page.find(':focus')).to eq(manage_button)
     end
 
@@ -287,7 +286,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
       wait_for_requests
 
       within '#menu-section-button-pinned-flyout' do
-        expect(page).not_to have_link 'Environments'
+        expect(page).to have_no_link 'Environments'
         expect(page).to have_link 'Work items'
       end
     end
@@ -295,6 +294,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
 
   describe 'mouse behavior with collapsed sidebar' do
     before do
+      user.update!(pinned_nav_items: { 'project' => %w[project_issue_list] })
       visit project_path(project)
       # Collapse the sidebar to icon-only mode
       find_by_testid('super-sidebar-collapse-button').click
@@ -331,7 +331,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
       open_flyout_via_hover('pinned')
 
       within '#menu-section-button-pinned-flyout' do
-        expect(page).not_to have_link 'Environments'
+        expect(page).to have_no_link 'Environments'
       end
     end
 
@@ -363,7 +363,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
       open_flyout_via_hover('pinned')
 
       within '#menu-section-button-pinned-flyout' do
-        expect(page).not_to have_link 'Environments'
+        expect(page).to have_no_link 'Environments'
       end
     end
   end
@@ -373,6 +373,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
     let_it_be(:project_without_repo) { create(:project, :repository_disabled, developers: user) }
 
     before do
+      user.update!(pinned_nav_items: { 'project' => %w[project_issue_list project_merge_request_list] })
       visit project_path(project_with_repo)
       within '#super-sidebar' do
         click_on 'Code'
@@ -418,10 +419,10 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
           expect(page).to have_link 'Work items'
         end
 
-        expect(page).to have_button 'Settings'
-        expect(page).not_to have_button 'Manage'
-        expect(page).not_to have_button 'Plan'
-        expect(page).not_to have_button 'Code'
+        expect(page).to have_button 'Project settings'
+        expect(page).to have_no_button 'Manage'
+        expect(page).to have_no_button 'Plan'
+        expect(page).to have_no_button 'Code'
       end
     end
   end
@@ -445,7 +446,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
         end
 
         within '#menu-section-button-plan' do
-          expect(page).not_to have_link 'Work items'
+          expect(page).to have_no_link 'Work items'
         end
       end
     end
@@ -462,7 +463,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
 
       it 'shows the Pinned section as collapsed and the original section as expanded' do
         within '#menu-section-button-plan' do
-          expect(page).not_to have_link 'Work items'
+          expect(page).to have_no_link 'Work items'
         end
         within '#super-sidebar #plan' do
           expect(page).to have_link 'Work items'
@@ -536,7 +537,7 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
   # the next interaction.
   def dismiss_flyout(section_id)
     move_mouse_to_neutral_element
-    expect(page).not_to have_css("#menu-section-button-#{section_id}-flyout", visible: :visible)
+    expect(page).to have_no_css("#menu-section-button-#{section_id}-flyout", visible: :visible)
   end
 
   # Opens a collapsed-sidebar flyout via native mouse hover. Moves to a neutral
@@ -600,6 +601,6 @@ RSpec.describe 'Navigation menu item pinning', :js, feature_category: :navigatio
 
     # Escape closes the flyout and returns focus to the section button.
     page.find(':focus').send_keys(:escape)
-    expect(page).not_to have_css("#menu-section-button-#{section_id}-flyout", visible: :visible)
+    expect(page).to have_no_css("#menu-section-button-#{section_id}-flyout", visible: :visible)
   end
 end

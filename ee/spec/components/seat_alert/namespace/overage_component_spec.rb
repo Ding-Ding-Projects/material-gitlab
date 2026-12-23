@@ -26,7 +26,7 @@ RSpec.describe SeatAlert::Namespace::OverageComponent, :aggregate_failures, :saa
   it_behaves_like 'seat alert namespace component'
 
   it 'renders the overage title' do
-    expect(component).to have_content('Your namespace has exceeded its seat limit')
+    expect(component).to have_text('Your namespace has exceeded its seat limit')
   end
 
   it 'renders warning variant alert' do
@@ -53,15 +53,15 @@ RSpec.describe SeatAlert::Namespace::OverageComponent, :aggregate_failures, :saa
     let(:seat_control) { :block_overages }
 
     it 'renders the used seats and total seats' do
-      expect(component).to have_content('105 of 100 seats')
+      expect(component).to have_text('105 of 100 seats')
     end
 
     it 'renders the overage count' do
-      expect(component).to have_content('5 over limit')
+      expect(component).to have_text('5 over limit')
     end
 
     it 'renders text about restricted access blocking new users' do
-      expect(component).to have_content('Restricted access is blocking new users')
+      expect(component).to have_text('Restricted access is blocking new users')
     end
   end
 
@@ -69,19 +69,19 @@ RSpec.describe SeatAlert::Namespace::OverageComponent, :aggregate_failures, :saa
     let(:seat_control) { :off }
 
     it 'renders the used seats and total seats' do
-      expect(component).to have_content('105 of 100 seats')
+      expect(component).to have_text('105 of 100 seats')
     end
 
     it 'renders the overage count' do
-      expect(component).to have_content('5 over limit')
+      expect(component).to have_text('5 over limit')
     end
 
     it 'renders text suggesting to turn on restricted access' do
-      expect(component).to have_content('turn on restricted access to prevent further overages')
+      expect(component).to have_text('turn on restricted access to prevent further overages')
     end
 
     it 'presents the actions as alternative suggestions' do
-      expect(component).to have_content('more seats or turn on restricted access')
+      expect(component).to have_text('more seats or turn on restricted access')
     end
   end
 end

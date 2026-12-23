@@ -26,7 +26,7 @@ RSpec.shared_examples 'assigns one or more reviewers to the merge request' do |e
     let(:note) { create(:note_on_merge_request, note: note_text, noteable: merge_request, project: project) }
 
     before do
-      allow(merge_request).to receive(:ai_review_merge_request_allowed?).and_return(has_duo_access)
+      allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?).and_return(has_duo_access)
       target.duo_code_review_attempted = nil
     end
 

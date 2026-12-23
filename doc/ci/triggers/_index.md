@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Trigger pipelines with the API
 ---
 
@@ -41,11 +41,11 @@ Prerequisites:
 
 To create a trigger token:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Pipeline trigger tokens**.
-1. Select **Add new token**
-1. Enter a description and select **Create pipeline trigger token**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Pipeline trigger tokens" >}}.
+1. Select {{< ui text="Add new token" >}}
+1. Enter a description and select {{< ui text="PipelineTriggerTokens|Create pipeline trigger token" >}}.
    - You can view and copy the full token for all triggers you have created.
    - You can only see the first 4 characters for tokens created by other project members.
 
@@ -143,6 +143,62 @@ the `TRIGGER_PAYLOAD` [predefined CI/CD variable](../variables/predefined_variab
 The payload is exposed as a [file-type variable](../variables/_index.md#use-file-type-cicd-variables),
 so you can access the data with `cat $TRIGGER_PAYLOAD` or a similar command.
 
+`TRIGGER_PAYLOAD` contains the whole request: the webhook body, and the `variables` and `inputs` of the API call.
+The [pipeline variable limits](../variables/_index.md#pipeline-variable-limits) apply to it like to
+any other file-type variable.
+If the payload is larger than the limit for file-type variables, the pipeline is not created.
+
+To stay under the limit:
+
+- Reduce the size of the webhook body, if the sender supports it.
+- Use the [pipelines API](../../api/pipelines.md#create-a-new-pipeline) instead.
+  It does not add `TRIGGER_PAYLOAD` and supports file-type variables,
+  but it requires an access token instead of a pipeline trigger token.
+
+#### Access only the request body
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/325318) in GitLab 19.7 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_trigger_request_body_variable`. Disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/643504) in GitLab 19.7.
+- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/643504) in GitLab 19.8.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+If the trigger API call has a JSON body, for example from a webhook, you can access only the body.
+Use the `TRIGGER_REQUEST_BODY` [predefined CI/CD variable](../variables/predefined_variables.md).
+Unlike `TRIGGER_PAYLOAD`, this variable does not include the parameters from the URL or the `token` key.
+Keys like `ref`, `id`, and `variables` keep the values from the body.
+
+For example, to get the `ref` of the request body:
+
+```shell
+jq --raw-output '.ref' "$TRIGGER_REQUEST_BODY"
+```
+
+You can also compare the body with a regular expression in [`rules:if`](../yaml/_index.md#rulesif).
+The JSON in the variable has no spaces between keys and values.
+For example, to run a job only when the body contains `"ref":"refs/tags/v6.1.`:
+
+```yaml
+build-v6.1:
+  script: echo "Build for a v6.1 tag"
+  rules:
+    - if: $TRIGGER_REQUEST_BODY =~ /"ref":"refs\/tags\/v6\.1\./
+```
+
+`TRIGGER_REQUEST_BODY` is a file-type variable.
+The variable is not available when the body is not a JSON object, for example when you send form data with `curl --form`.
+You cannot pass a variable named `TRIGGER_REQUEST_BODY` in the API call.
+
+The body is stored in both `TRIGGER_PAYLOAD` and `TRIGGER_REQUEST_BODY`.
+Both variables count toward the [pipeline variable limits](../variables/_index.md#pipeline-variable-limits).
+A large body can exceed the total size limit for pipeline variables, even if it fits in `TRIGGER_PAYLOAD` alone.
+
 ### Pass CI/CD variables in the API call
 
 You can pass any number of [CI/CD variables](../variables/_index.md) in the trigger API call,
@@ -151,6 +207,9 @@ offers improved security and flexibility over CI/CD variables.
 
 These variables have the [highest precedence](../variables/_index.md#cicd-variable-precedence),
 and override all variables with the same name.
+
+The variables are also included in [`TRIGGER_PAYLOAD`](#access-webhook-payload),
+so they count toward its size limit.
 
 The parameter is of the form `variables[key]=value`, for example:
 
@@ -201,10 +260,10 @@ spec:
 
 To revoke a pipeline trigger token:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Pipeline triggers**.
-1. To the left of the trigger token you want to revoke, select **Revoke** ({{< icon name="remove" >}}).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Pipeline trigger tokens" >}}.
+1. To the left of the trigger token you want to revoke, select {{< ui text="Pipelines|Revoke trigger" >}} ({{< icon name="remove" >}}).
 
 A revoked trigger token cannot be added back.
 
@@ -227,10 +286,10 @@ in pipelines triggered with a pipeline trigger token.
 ## See which pipeline trigger token was used
 
 You can see which pipeline trigger token caused a job to run by visiting the single job page.
-A part of the trigger token displays in the right sidebar, under **Job details**.
+A part of the trigger token displays in the right sidebar, in the {{< ui text="Trigger token:" >}} section.
 
 In pipelines triggered with a trigger token, jobs are labeled as `triggered` in
-**Build** > **Jobs**.
+{{< ui text="Navigation|Build" >}} > {{< ui text="Jobs" >}}.
 
 ## Troubleshooting
 

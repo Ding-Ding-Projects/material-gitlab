@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require "spec_helper"
+require 'fast_spec_helper'
+require 'json_schemer'
 
 RSpec.describe Gitlab::Ci::Parsers::Sbom::Validators::CyclonedxSchemaValidator,
   feature_category: :dependency_management do

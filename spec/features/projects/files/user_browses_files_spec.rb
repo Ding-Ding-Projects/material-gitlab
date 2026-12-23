@@ -6,11 +6,6 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
   include RepoHelpers
   include ListboxHelpers
 
-  let(:fork_message) do
-    "You're not allowed to make changes to this project directly. "\
-    "A fork of this project has been created that you can make changes in, so you can submit a merge request."
-  end
-
   let_it_be(:project) { create(:project, :repository) }
   let(:tree_path_root_ref) { project_tree_path(project, project.repository.root_ref) }
   let(:user) { project.first_owner }
@@ -27,7 +22,29 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
     last_commit = project.repository.last_commit_for_path(project.default_branch, "files")
 
     page.within(".commit-detail") do
-      expect(page).to have_content(last_commit.short_id).and have_content(last_commit.author_name)
+      expect(page).to have_text(last_commit.short_id).and have_text(last_commit.author_name)
+    end
+  end
+
+  describe 'last commit query' do
+    where(:path, :params) do
+      [
+        ['', {}],
+        ['', { ref_type: 'heads' }],
+        ['files/ruby', {}],
+        ['files/ruby', { ref_type: 'heads' }]
+      ]
+    end
+
+    with_them do
+      it 'renders from the startup call without sending its own' do
+        allow(GitlabSchema).to receive(:execute).and_call_original
+
+        visit(project_tree_path(project, File.join(project.repository.root_ref, path), **params))
+
+        expect(page).to have_css('.commit-detail')
+        expect(GitlabSchema).to have_received(:execute).with(a_string_including('query pathLastCommit('), any_args).once
+      end
     end
   end
 
@@ -37,9 +54,9 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
     end
 
     it "shows files from a repository" do
-      expect(page).to have_content("VERSION")
-                 .and have_content(".gitignore")
-                 .and have_content("LICENSE")
+      expect(page).to have_text("VERSION")
+                 .and have_text(".gitignore")
+                 .and have_text("LICENSE")
     end
 
     it "copies permalink URL" do
@@ -67,9 +84,9 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
 
       it "shows correct files and links" do
         expect(page).to have_current_path(project_tree_path(project, "markdown"), ignore_query: true)
-        expect(page).to have_content("README.md")
-          .and have_content("CHANGELOG")
-          .and have_content("Welcome to GitLab GitLab is a free project and repository management application")
+        expect(page).to have_text("README.md")
+          .and have_text("CHANGELOG")
+          .and have_text("Welcome to GitLab GitLab is a free project and repository management application")
           .and have_link("GitLab API doc")
           .and have_link("GitLab API website")
           .and have_link("Rake tasks")
@@ -84,67 +101,52 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
           .and have_link("d/README.md#id", href: project_blob_path(project, "markdown/db/README.md", anchor: "id"))
       end
 
-      it "shows correct content of file",
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/2483' do
-        click_link("GitLab API doc")
-
-        expect(page).to have_current_path(project_blob_path(project, "markdown/doc/api/README.md"), ignore_query: true)
-        expect(page).to have_content("All API requests require authentication")
-          .and have_content("Contents")
-          .and have_link("Users")
-          .and have_link("Rake tasks")
-          .and have_header_with_correct_id_and_link(1, "GitLab API", "gitlab-api")
-
-        click_link("Users")
-
-        expect(page).to have_current_path(project_blob_path(project, "markdown/doc/api/users.md"), ignore_query: true)
-        expect(page).to have_content("Get a list of users.")
-
-        page.go_back
-
-        click_link("Rake tasks")
-
-        expect(page).to have_current_path(project_tree_path(project, "markdown/doc/raketasks"), ignore_query: true)
-        expect(page).to have_content("maintenance.md")
-
-        click_link("maintenance.md")
-
-        expect(page).to have_current_path(project_blob_path(project, "markdown/doc/raketasks/maintenance.md"), ignore_query: true)
-        expect(page).to have_content("bundle exec rake gitlab:env:info RAILS_ENV=production")
-
-        page.within(".tree-ref-container") do
-          click_link(project.path)
-        end
-
-        page.within(".tree-table") do
-          click_link("README.md")
-        end
-
-        page.go_back
-
-        page.within(".tree-table") do
-          click_link("d")
-        end
-
-        expect(page).to have_link("..", href: project_tree_path(project, "markdown"))
-
-        page.within(".tree-table") do
-          click_link("README.md")
-        end
-
-        expect(page).to have_link("empty", href: "")
-      end
-
       it "shows correct content of directory" do
         click_link("GitLab API doc directory")
 
         expect(page).to have_current_path(project_tree_path(project, "markdown/doc/api"), ignore_query: true)
-        expect(page).to have_content("README.md").and have_content("users.md")
+        expect(page).to have_text("README.md").and have_text("users.md")
+
+        # The last-commit header, per-row commit data and the README edit button load
+        # separately and each moves the README links as it lands
+        expect(page).to have_css('.commit-detail')
+        within_testid('file-tree-table') { expect(page).to have_css('.tree-commit-link', count: 2) }
+        expect(page).to have_link('Edit file')
 
         click_link("Users")
 
         expect(page).to have_current_path(project_blob_path(project, "markdown/doc/api/users.md"), ignore_query: true)
-        expect(page).to have_content("List users").and have_content("Get a list of users.")
+        expect(page).to have_text("List users").and have_text("Get a list of users.")
+      end
+    end
+
+    context "when browsing a markdown file" do
+      it "follows a relative link to a file" do
+        visit(project_blob_path(project, "markdown/doc/api/README.md"))
+
+        expect(page).to have_text("All API requests require authentication")
+          .and have_header_with_correct_id_and_link(1, "GitLab API", "gitlab-api")
+
+        expect(page).to have_css('.commit-detail')
+        within('.md') { click_link("Users") }
+
+        expect(page).to have_current_path(project_blob_path(project, "markdown/doc/api/users.md"), ignore_query: true)
+        expect(page).to have_text("Get a list of users.")
+          .and have_header_with_correct_id_and_link(2, "List users", "list-users")
+      end
+
+      it "follows a relative link to a directory" do
+        visit(project_blob_path(project, "markdown/README.md"))
+
+        expect(page).to have_header_with_correct_id_and_link(2, "Application details", "application-details")
+
+        expect(page).to have_css('.commit-detail')
+        within('.md') { click_link("Rake tasks") }
+
+        expect(page).to have_current_path(project_tree_path(project, "markdown/doc/raketasks"), ignore_query: true)
+        within_testid('file-tree-table') do
+          expect(page).to have_text("backup_restore.md").and have_text("maintenance.md")
+        end
       end
     end
   end
@@ -157,7 +159,7 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
     end
 
     it 'renders emojis' do
-      expect(page).to have_selector('gl-emoji', count: 2)
+      expect(page).to have_css('gl-emoji', count: 2)
     end
   end
 
@@ -167,9 +169,9 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
     end
 
     it "shows files from a repository" do
-      expect(page).to have_content("VERSION")
-        .and have_content(".gitignore")
-        .and have_content("LICENSE")
+      expect(page).to have_text("VERSION")
+        .and have_text(".gitignore")
+        .and have_text("LICENSE")
 
       within_testid('file-tree-table') { click_link("files") }
 
@@ -194,9 +196,9 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
     end
 
     it "shows files from a repository" do
-      expect(page).to have_content("VERSION")
-        .and have_content(".gitignore")
-        .and have_content("LICENSE")
+      expect(page).to have_text("VERSION")
+        .and have_text(".gitignore")
+        .and have_text("LICENSE")
 
       within_testid('file-tree-table') { click_link("files") }
 
@@ -221,9 +223,9 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
     end
 
     it "shows files from a repository" do
-      expect(page).to have_content("VERSION")
-        .and have_content(".gitignore")
-        .and have_content("LICENSE")
+      expect(page).to have_text("VERSION")
+        .and have_text(".gitignore")
+        .and have_text("LICENSE")
 
       within_testid('file-tree-table') { click_link("files") }
 
@@ -252,7 +254,7 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
 
     it "shows files from a repository for `6d39438`" do
       expect(page).to have_current_path(ref, ignore_query: true)
-      expect(page).to have_content(".gitignore").and have_content("LICENSE")
+      expect(page).to have_text(".gitignore").and have_text("LICENSE")
     end
 
     it "shows files from a repository with apostrophe in its name" do
@@ -267,7 +269,7 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
 
       visit(project_tree_path(project, ref_name))
 
-      expect(page).not_to have_selector(".tree-commit .animation-container")
+      expect(page).to have_no_css(".tree-commit .animation-container")
     end
 
     it "shows the code with a leading dot in the directory" do
@@ -280,14 +282,12 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
 
       visit(project_tree_path(project, "fix/.testdir"))
 
-      expect(page).not_to have_selector(".tree-commit .animation-container")
+      expect(page).to have_no_css(".tree-commit .animation-container")
     end
   end
 
   context "when browsing a file content", :js do
     before do
-      # Disable inline_blame so the legacy blame page renders (not the blob redirect)
-      stub_feature_flags(inline_blame: false)
       visit(tree_path_root_ref)
       wait_for_requests
 
@@ -295,31 +295,29 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
     end
 
     it "shows a file content" do
-      expect(page).to have_content("*.rbc")
+      expect(page).to have_text("*.rbc")
     end
 
     it "is possible to blame" do
-      click_link("Blame")
+      click_button("Blame")
+      wait_for_requests
 
-      expect(page).to have_content("*.rb")
-                 .and have_content("Dmitriy Zaporozhets")
-                 .and have_content("Initial commit")
-                 .and have_content("Ignore DS files")
+      expect(page).to have_text("*.rb")
+                 .and have_text("Initial commit")
+                 .and have_text("Ignore DS files")
 
-      previous_commit_link = find('.tr', text: "Ignore DS files").find("[aria-label='View blame prior to this change']")
+      previous_commit_link = find_by_testid('blame-commit-info', text: "Ignore DS files")
+        .find("[aria-label='View blame prior to this change']")
       previous_commit_link.click
+      wait_for_requests
 
-      expect(page).to have_content("*.rb")
-                 .and have_content("Dmitriy Zaporozhets")
-                 .and have_content("Initial commit")
-
-      expect(page).not_to have_content("Ignore DS files")
+      expect(page).to have_text("*.rb").and have_text("Initial commit")
+      expect(page).to have_no_text("Ignore DS files")
     end
   end
 
   context "when browsing a file with pathspec characters" do
     let(:filename) { ':wq' }
-    let(:newrev) { project.repository.commit('master').sha }
 
     before do
       create_file_in_repo(project, 'master', 'master', filename, 'Test file')
@@ -333,7 +331,7 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
       new_tab = window_opened_by { click_link 'Open raw' }
 
       within_window new_tab do
-        expect(page).to have_content("Test file")
+        expect(page).to have_text("Test file")
       end
     end
   end
@@ -351,7 +349,7 @@ RSpec.describe "User browses files", :js, feature_category: :source_code_managem
       new_tab = window_opened_by { click_link 'Open raw' }
 
       within_window new_tab do
-        expect(page).to have_content("*.rbc")
+        expect(page).to have_text("*.rbc")
       end
     end
   end

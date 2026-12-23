@@ -5,7 +5,7 @@ require_relative '../../usage_data_helpers'
 module RuboCop
   module Cop
     module UsageData
-      # This cop checks that metric instrumentation classes subclass one of the allowed base classes.
+      # Checks that metric instrumentation classes subclass one of the allowed base classes.
       #
       # @example
       #

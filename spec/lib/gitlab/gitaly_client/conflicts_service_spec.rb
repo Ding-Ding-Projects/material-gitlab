@@ -68,7 +68,7 @@ RSpec.describe Gitlab::GitalyClient::ConflictsService do
       Gitlab::Git::Conflict::Resolution.new(user, files, commit_message)
     end
 
-    subject do
+    subject(:resolve) do
       client.resolve_conflicts(source_repository, resolution, source_branch, target_branch)
     end
 
@@ -78,7 +78,31 @@ RSpec.describe Gitlab::GitalyClient::ConflictsService do
         .and_return(instance_double(GRPC::ActiveCall::Operation,
           execute: double(resolution_error: ""), trailing_metadata: {}))
 
-      subject
+      resolve
+    end
+
+    describe 'sign' do
+      let(:sent_headers) { [] }
+
+      before do
+        allow(::Gitlab::GitalyClient).to receive(:call).with(anything, :conflicts_service, :resolve_conflicts, any_args) do |*args|
+          sent_headers << args[3].to_a.first.header
+
+          double(resolution_error: nil)
+        end
+      end
+
+      it 'requests a signed commit by default' do
+        resolve
+
+        expect(sent_headers.first.sign).to be(true)
+      end
+
+      it 'requests an unsigned commit when sign is false' do
+        client.resolve_conflicts(source_repository, resolution, source_branch, target_branch, sign: false)
+
+        expect(sent_headers.first.sign).to be(false)
+      end
     end
 
     context 'with branches with UTF-8 characters' do
@@ -96,7 +120,7 @@ RSpec.describe Gitlab::GitalyClient::ConflictsService do
           double(resolution_error: nil)
         end
 
-        subject
+        resolve
       end
     end
 
@@ -106,7 +130,7 @@ RSpec.describe Gitlab::GitalyClient::ConflictsService do
         .and_return(instance_double(GRPC::ActiveCall::Operation,
           execute: double(resolution_error: "something happened"), trailing_metadata: {}))
 
-      expect { subject }.to raise_error(Gitlab::Git::Conflict::Resolver::ResolutionError)
+      expect { resolve }.to raise_error(Gitlab::Git::Conflict::Resolver::ResolutionError)
     end
 
     context 'when a GRPC::BadStatus error is raised' do
@@ -119,7 +143,7 @@ RSpec.describe Gitlab::GitalyClient::ConflictsService do
             expect_any_instance_of(Gitaly::ConflictsService::Stub).to receive(:resolve_conflicts)
               .with(kind_of(Enumerator), kind_of(Hash)).and_raise(grpc_error)
 
-            expect { subject }.to raise_error(Gitlab::Git::PreReceiveError) do |error|
+            expect { resolve }.to raise_error(Gitlab::Git::PreReceiveError) do |error|
               expect(error.message).to eq('Prevented by server hooks')
             end
           end
@@ -132,7 +156,7 @@ RSpec.describe Gitlab::GitalyClient::ConflictsService do
             expect_any_instance_of(Gitaly::ConflictsService::Stub).to receive(:resolve_conflicts)
                                                                         .with(kind_of(Enumerator), kind_of(Hash)).and_raise(grpc_error)
 
-            expect { subject }.to raise_error(Gitlab::Git::PreReceiveError) do |error|
+            expect { resolve }.to raise_error(Gitlab::Git::PreReceiveError) do |error|
               expect(error.message).to eq('hook rejected the push')
             end
           end
@@ -147,7 +171,7 @@ RSpec.describe Gitlab::GitalyClient::ConflictsService do
           expect_any_instance_of(Gitaly::ConflictsService::Stub).to receive(:resolve_conflicts)
             .with(kind_of(Enumerator), kind_of(Hash)).and_raise(grpc_error)
 
-          expect { subject }.to raise_error(GRPC::BadStatus)
+          expect { resolve }.to raise_error(GRPC::BadStatus)
         end
       end
     end

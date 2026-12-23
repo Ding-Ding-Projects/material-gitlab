@@ -12,7 +12,7 @@ module EE
 
     override :project_work_item_epics_available?
     def project_work_item_epics_available?
-      (subject_container.project_epics_enabled? && epics_license_available?) || super
+      (::WorkItems::ProjectEpics.enabled_for?(subject_container) && epics_license_available?) || super
     end
 
     prepended do
@@ -26,14 +26,35 @@ module EE
           project.project_feature&.feature_available?(:requirements, @user)
       end
 
-      rule { can_be_promoted_to_epic }.policy do
-        enable :promote_to_epic
+      condition(:is_epic, scope: :subject) do
+        @subject.epic_work_item?
       end
+
+      condition(:legacy_epic_unreadable) do
+        !can?(:read_cross_project) && @subject.synced_epic.present?
+      end
+
+      # read_issue via GroupPolicy#read_group has no dependency on
+      # :read_cross_project/external authorization, unlike :read_epic.
+      rule { is_epic & external_authorization_enabled & legacy_epic_unreadable }.prevent :read_issue
 
       # summarize comments is enabled at namespace(project or group) level, however if issue is confidential
       # and user(e.g. guest cannot read issue) we do not allow summarize comments
       rule { ~can?(:read_issue) }.policy do
         prevent :summarize_comments
+      end
+
+      rule { ~is_incident }.policy do
+        prevent :read_issuable_metric_image
+        prevent :upload_issuable_metric_image
+        prevent :update_issuable_metric_image
+        prevent :delete_issuable_metric_image
+      end
+
+      rule { ~is_container_member }.policy do
+        prevent :upload_issuable_metric_image
+        prevent :update_issuable_metric_image
+        prevent :delete_issuable_metric_image
       end
 
       # Requirements are stored as work items, but their visibility is gated by the project's requirements_access_level.

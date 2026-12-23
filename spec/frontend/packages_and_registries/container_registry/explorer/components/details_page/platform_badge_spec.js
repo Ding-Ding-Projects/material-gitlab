@@ -91,11 +91,15 @@ describe('PlatformBadge', () => {
   describe('tooltip', () => {
     const findTooltip = () => wrapper.findComponent(GlTooltip);
 
-    it('does not show a tooltip when osVersion is null', () => {
-      createWrapper({ os: 'windows', architecture: 'amd64', variant: null, osVersion: null });
+    describe('when osVersion is null', () => {
+      beforeEach(() => {
+        createWrapper({ os: 'windows', architecture: 'amd64', variant: null, osVersion: null });
+      });
 
-      expect(findTooltip().exists()).toBe(false);
-      expect(findBadge().text()).toBe('windows/amd64');
+      it('does not show a tooltip', () => {
+        expect(findTooltip().exists()).toBe(false);
+        expect(findBadge().text()).toBe('windows/amd64');
+      });
     });
 
     it('does not show a tooltip for a known Windows build label', () => {

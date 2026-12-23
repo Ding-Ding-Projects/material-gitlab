@@ -20,7 +20,7 @@ RSpec.describe Issuable::Callbacks::TimeTracking, feature_category: :team_planni
       spend_time: {
         duration: 2.hours.to_i,
         user_id: current_user.id,
-        spent_at: Date.today
+        spent_at: Date.current
       }
     }
   end

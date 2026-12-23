@@ -9,15 +9,28 @@ module Search
       # iid field can be added here as lenient option will pardon format errors, like integer out of range.
       FIELDS = %w[iid^3 title^2 description].freeze
 
+      # ProjectPolicy grants read_merge_request to a Planner member wherever merge requests are ENABLED,
+      # but PRIVATE_FEATURES_MIN_ACCESS_LEVEL[:merge_requests] is REPORTER, which the membership filters
+      # would otherwise apply to the ENABLED and PRIVATE levels alike.
+      RELAXED_FEATURE_ACCESS = {
+        merge_requests: {
+          min_access_level: Gitlab::Access::PLANNER,
+          feature_access_levels: [::ProjectFeature::ENABLED]
+        }
+      }.freeze
+
       QUERY_COMPONENTS = {
         ::Search::Elastic::Filters => %i[
           by_search_level_and_membership
           by_state
           by_archived
           by_author
+          by_assignees
           by_label_ids
           by_source_branch
           by_target_branch
+          by_created_at
+          by_updated_at
           by_not_hidden
         ],
         ::Search::Elastic::Aggregations => %i[by_label_ids],
@@ -37,7 +50,9 @@ module Search
         {
           doc_type: DOC_TYPE,
           features: 'merge_requests',
-          project_id_field: :target_project_id
+          project_id_field: :target_project_id,
+          relaxed_feature_access: RELAXED_FEATURE_ACCESS,
+          assignee_id_field: :assignee_ids
         }
       end
 

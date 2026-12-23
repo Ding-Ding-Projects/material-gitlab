@@ -7,7 +7,7 @@ module Clusters
 
       belongs_to :build, class_name: 'Ci::Build'
       belongs_to :cluster_agent, class_name: 'Clusters::Agent'
-      belongs_to :project
+      belongs_to :project, class_name: '::Project'
       belongs_to :environment
 
       validates :template_name, length: { maximum: 1024 }

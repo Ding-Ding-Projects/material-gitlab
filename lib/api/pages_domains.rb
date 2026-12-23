@@ -29,9 +29,7 @@ module API
 
       def normalize_params_file_to_string
         params.each do |k, v|
-          if v.is_a?(Hash) && v.key?(:tempfile)
-            params[k] = v[:tempfile].to_a.join('')
-          end
+          params[k] = v[:tempfile].to_a.join('') if v.is_a?(Hash) && v.key?(:tempfile)
         end
       end
     end
@@ -46,10 +44,11 @@ module API
         detail 'Lists all Pages domains on the instance. You must have administrator access to the ' \
           'instance.'
         success Entities::PagesDomainBasic
+        is_array true
         tags %w[gitlab_pages]
       end
       params do
-        optional :domain, type: String, desc: 'The domain of the GitLab Pages site to filter on.'
+        optional :domain, type: String, desc: 'Domain of the GitLab Pages site to filter on.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_pages_domain, boundary_type: :instance
@@ -65,7 +64,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       before do
@@ -97,7 +96,7 @@ module API
         tags %w[gitlab_pages]
       end
       params do
-        requires :domain, type: String, desc: 'The domain'
+        requires :domain, type: String, desc: 'Custom domain.'
       end
       route_setting :authorization, permissions: :read_pages_domain, boundary_type: :project
       get ":id/pages/domains/:domain", requirements: PAGES_DOMAINS_ENDPOINT_REQUIREMENTS do
@@ -107,18 +106,22 @@ module API
       end
 
       desc 'Create Pages domain' do
-        detail 'Creates a Pages domain in a specified project. You must have permissions to create Pages domains.'
+        detail 'Creates a Pages domain in a specified project. You must have permissions to create Pages domains. ' \
+          'This endpoint has a rate limit of 50 requests per day for each user by default. Administrators can ' \
+          'change the limit with the `pages_domain_create_limit` application setting. Exceeding the limit returns ' \
+          '`429 Too Many Requests`. The rate limit is behind a feature flag named `pages_domain_rate_limits`, ' \
+          'disabled by default.'
         success Entities::PagesDomain
         tags %w[gitlab_pages]
       end
       params do
-        requires :domain, type: String, desc: 'The domain'
+        requires :domain, type: String, desc: 'Custom domain.'
         # rubocop:todo Scalability/FileUploads
         # TODO: remove rubocop disable - https://gitlab.com/gitlab-org/gitlab/issues/14960
-        optional :certificate, types: [File, String], desc: 'The certificate', as: :user_provided_certificate
-        optional :key, types: [File, String], desc: 'The key', as: :user_provided_key
+        optional :certificate, types: [File, String], desc: 'Certificate in PEM format with intermediates following in most specific to least specific order.', as: :user_provided_certificate
+        optional :key, types: [File, String], desc: 'Certificate key in PEM format.', as: :user_provided_key
         optional :auto_ssl_enabled, allow_blank: false, type: Boolean, default: false,
-          desc: "Enables automatic generation of SSL certificates issued by Let's Encrypt for custom domains."
+          desc: "If `true`, enables [automatic generation](https://docs.gitlab.com/user/project/pages/custom_domains_ssl_tls_certification/lets_encrypt_integration/) of SSL certificates issued by Let's Encrypt for custom domains."
         # rubocop:enable Scalability/FileUploads
         all_or_none_of :user_provided_certificate, :user_provided_key
       end
@@ -132,6 +135,10 @@ module API
 
         if pages_domain.persisted?
           present pages_domain, with: Entities::PagesDomain
+        elsif pages_domain.errors.of_kind?(:base, :rate_limited)
+          header['RateLimit-Name'] = 'pages_domain_create'
+          too_many_requests!({ error: pages_domain.errors.full_messages.to_sentence },
+            retry_after: ::Gitlab::ApplicationRateLimiter.period_for(:pages_domain_create))
         else
           render_validation_error!(pages_domain)
         end
@@ -140,16 +147,17 @@ module API
       desc 'Update Pages domain' do
         detail 'Updates a specified Pages domain in a project. You must have permissions to change an existing ' \
           'Pages domain.'
+        success Entities::PagesDomain
         tags %w[gitlab_pages]
       end
       params do
-        requires :domain, type: String, desc: 'The domain'
+        requires :domain, type: String, desc: 'Custom domain.'
         # rubocop:todo Scalability/FileUploads
         # TODO: remove rubocop disable - https://gitlab.com/gitlab-org/gitlab/issues/14960
-        optional :certificate, types: [File, String], desc: 'The certificate', as: :user_provided_certificate
-        optional :key, types: [File, String], desc: 'The key', as: :user_provided_key
+        optional :certificate, types: [File, String], desc: 'Certificate in PEM format with intermediates following in most specific to least specific order.', as: :user_provided_certificate
+        optional :key, types: [File, String], desc: 'Certificate key in PEM format.', as: :user_provided_key
         optional :auto_ssl_enabled, allow_blank: true, type: Boolean,
-          desc: "Enables automatic generation of SSL certificates issued by Let's Encrypt for custom domains."
+          desc: "If `true`, enables [automatic generation](https://docs.gitlab.com/user/project/pages/custom_domains_ssl_tls_certification/lets_encrypt_integration/) of SSL certificates issued by Let's Encrypt for custom domains."
         # rubocop:enable Scalability/FileUploads
       end
       route_setting :authorization, permissions: :update_pages_domain, boundary_type: :project
@@ -173,19 +181,25 @@ module API
       end
 
       desc 'Verify Pages domain' do
-        detail 'Verifies a specified Pages domain in a project. You must have permissions to update Pages domains.'
+        detail 'Verifies a specified Pages domain in a project. You must have permissions to update Pages domains. ' \
+          'This endpoint has a rate limit of 5 requests per minute for each user by default. Administrators can ' \
+          'change the limit with the `pages_domain_verify_limit` application setting. Exceeding the limit returns ' \
+          '`429 Too Many Requests`. The rate limit is behind a feature flag named `pages_domain_rate_limits`, ' \
+          'disabled by default. This feature was introduced in GitLab 17.7.'
         success Entities::PagesDomain
         tags %w[gitlab_pages]
       end
       params do
-        requires :domain, type: String, desc: 'The domain to verify'
+        requires :domain, type: String, desc: 'Custom domain to verify.'
       end
       route_setting :authorization, permissions: :verify_pages_domain, boundary_type: :project
       put ":id/pages/domains/:domain/verify", requirements: PAGES_DOMAINS_ENDPOINT_REQUIREMENTS do
         authorize! :update_pages, user_project
 
         pages_domain = find_pages_domain!
-        result = ::VerifyPagesDomainService.new(pages_domain).execute
+        check_rate_limit!(:pages_domain_verify, scope: { user: current_user })
+
+        result = ::VerifyPagesDomainService.new(pages_domain, current_user).execute
 
         if result[:status] == :success
           present pages_domain, with: Entities::PagesDomain
@@ -200,13 +214,15 @@ module API
         tags %w[gitlab_pages]
       end
       params do
-        requires :domain, type: String, desc: 'The domain'
+        requires :domain, type: String, desc: 'Custom domain.'
       end
       route_setting :authorization, permissions: :delete_pages_domain, boundary_type: :project
       delete ":id/pages/domains/:domain", requirements: PAGES_DOMAINS_ENDPOINT_REQUIREMENTS do
         authorize! :update_pages, user_project
 
-        ::Pages::Domains::DeleteService.new(user_project, current_user).execute(pages_domain)
+        domain = ::Pages::Domains::DeleteService.new(user_project, current_user).execute(pages_domain)
+
+        unprocessable_entity!('Failed to remove domain') unless domain&.destroyed?
 
         no_content!
       end

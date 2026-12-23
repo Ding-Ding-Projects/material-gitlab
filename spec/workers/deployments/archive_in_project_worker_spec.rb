@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Deployments::ArchiveInProjectWorker, feature_category: :continuous_delivery do
-  subject { described_class.new.perform(deployment&.project_id) }
+  subject(:perform_worker) { described_class.new.perform(deployment&.project_id) }
 
   describe '#perform' do
     let(:deployment) { create(:deployment, :success) }
@@ -12,7 +12,7 @@ RSpec.describe Deployments::ArchiveInProjectWorker, feature_category: :continuou
       expect(Deployments::ArchiveInProjectService)
           .to receive(:new).with(deployment.project, nil).and_call_original
 
-      subject
+      perform_worker
     end
   end
 end

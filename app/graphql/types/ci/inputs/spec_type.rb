@@ -9,8 +9,11 @@ module Types
     module Inputs
       class SpecType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- Authorization checked upstream
         graphql_name 'CiInputsSpec'
+        feature_category :pipeline_composition
 
         description 'Input for pipeline creation'
+
+        authorize_granular_token skip_reason: :parent_authorizes
 
         field :name, GraphQL::Types::String,
           null: false,

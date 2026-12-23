@@ -24,10 +24,8 @@ module EE
       delegate :identity_verification_panel_image, to: :registration_type
       delegate :identity_verification_panel_heading, to: :registration_type
       # predicate delegations
-      delegate :redirect_to_company_form?, :show_company_form_side_column?, to: :registration_type
       delegate :show_joining_project?, to: :registration_type
       delegate :read_from_stored_user_location?, :preserve_stored_location?, to: :registration_type
-      delegate :learn_gitlab_redesign?, :show_company_form_footer?, to: :registration_type
       delegate :unification_enabled?, :redirect_to_customers_portal?, to: :registration_type
       delegate :trigger_account_created_iterable?, to: :registration_type
 
@@ -80,6 +78,10 @@ module EE
 
       def joining_a_project?
         ::Gitlab::Utils.to_boolean(user.onboarding_status_joining_project, default: false)
+      end
+
+      def member_awaiting?
+        !!last_invited_member&.awaiting?
       end
 
       def email_opt_in?

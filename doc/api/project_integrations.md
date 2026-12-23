@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project integrations API
 description: "Set up and manage integrations for a project with the REST API."
 ---
@@ -87,6 +87,127 @@ Example response:
     "vulnerability_events": true
   }
 ]
+```
+
+## Event filters
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/epics/5238) in GitLab 19.7.
+
+{{< /history >}}
+
+Use the optional `filter` parameter on `PUT /projects/:id/integrations/:slug` to narrow which events
+trigger a notification.
+The parameter is accepted only for chat notification integrations (`discord`,
+`gitlab-slack-application`, `hangouts-chat`, `matrix`, `mattermost`, `microsoft-teams`, `pumble`,
+`slack`, `telegram`, `unify-circuit`, and `webex-teams`).
+Other integrations ignore the parameter.
+The filter applies in addition to the event attributes, such as `merge_requests_events` and
+`issues_events`.
+Without a filter, every event of an enabled type sends a notification.
+With a filter, the event payload must match your conditions before a notification is sent.
+
+The `filter` parameter is a JSON object. Each key is an event scope (like `merge_request` or `issue`), and each value is a rule group that defines the conditions. A rule group has a `match` property (`all` or `any`, defaults to `all`) and a `rules` array. Rules can be conditions with a `field`, `operator`, and `value`, or nested groups. A nested group must set `"type": "group"`, otherwise it is read as a condition and rejected. Groups can nest up to five levels deep, and a group must contain at least one rule.
+
+The entire `filter` object is limited to 8 KB. Each event scope can have at most 10 rules (counted across nested groups), and each rule can have at most 50 values.
+
+The `eq`, `ne`, `in`, and `not_in` operators compare values without type coercion.
+For these operators, a value must have the same type as the payload field.
+Use an integer for `user.id`, for example `42` rather than `"42"`.
+
+Send the request body as JSON with `Content-Type: application/json`.
+`GET /projects/:id/integrations/:slug` also returns the stored `filter`.
+
+```json
+{
+  "merge_request": {
+    "match": "all",
+    "rules": [
+      { "field": "user.username", "operator": "eq", "value": "alice" }
+    ]
+  }
+}
+```
+
+### Filter fields
+
+| Event scope | Fields |
+| ----------- | ------ |
+| `merge_request`, `issue` | `user.id`, `user.username`, `object_attributes.action` |
+| `merge_request` only | `object_attributes.target_branch`, `object_attributes.source_branch` |
+
+A filter keyed by any other scope is rejected, and the error message lists the scopes you can use.
+
+To set a filter on a project that inherits the integration, also send `"use_inherited_settings": false`. Otherwise the project keeps the inherited settings and ignores `filter`.
+
+The `issue` scope covers issues and other work item types. Issues and work items are toggled by `issues_events`, confidential ones by `confidential_issues_events`, and the same `issue` filter applies to both. The `incident` event type (`incident_events`) is separate and cannot be filtered.
+
+For `object_attributes.action`, use one of the following values for each scope:
+
+- `merge_request`: `open`, `close`, `reopen`, `update`, `approved`, `unapproved`, `approval`,
+  `unapproval`, or `merge`
+- `issue`: `open`, `close`, or `reopen`
+
+Merge request `update` events send a notification only when
+[reviewers change](../user/project/integrations/gitlab_slack_application.md#trigger-notifications-for-reviewer-changes).
+Excluding `update` on `merge_request` also excludes reviewer change notifications.
+
+Empty values (`null`, `""`, `[]`) are not allowed.
+Email fields and label fields are not filterable.
+To filter Slack, Mattermost, or GitLab for Slack app notifications by label,
+use `labels_to_be_notified` instead.
+
+Allowed operators: `eq`, `ne`, `gt`, `lt`, `contains`, `not_contains`, `in`, `not_in`.
+Use `in` and `not_in` with an array of strings, numbers, or booleans.
+Use `eq`, `ne`, `contains`, and `not_contains` with a single string, number, or boolean.
+Use `gt` and `lt` with a number or a decimal string.
+
+### Examples
+
+Send Slack merge request notifications only for events triggered by the user `alice`.
+
+```shell
+curl --request PUT \
+  --url "https://gitlab.example.com/api/v4/projects/1/integrations/slack" \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --header "Content-Type: application/json" \
+  --data '
+{
+  "webhook": "https://hooks.slack.com/services/...",
+  "merge_requests_events": true,
+  "filter": {
+    "merge_request": {
+      "match": "all",
+      "rules": [
+        { "field": "user.username", "operator": "eq", "value": "alice" }
+      ]
+    }
+  }
+}
+'
+```
+
+Send Slack merge request notifications only for the `approved` and `merge` actions.
+
+```shell
+curl --request PUT \
+  --url "https://gitlab.example.com/api/v4/projects/1/integrations/slack" \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --header "Content-Type: application/json" \
+  --data '
+{
+  "webhook": "https://hooks.slack.com/services/...",
+  "merge_requests_events": true,
+  "filter": {
+    "merge_request": {
+      "rules": [
+        { "field": "object_attributes.action", "operator": "in", "value": ["approved", "merge"] }
+      ]
+    }
+  }
+}
+'
 ```
 
 ## Apple App Store Connect
@@ -542,10 +663,11 @@ Parameters:
 | `api_key`              | string  | yes     | [API key](https://docs.datadoghq.com/account_management/api-app-keys/) used for authentication with Datadog. |
 | `datadog_ci_visibility`| boolean | yes     | Enables collection of pipeline and job events in Datadog to display pipeline execution traces. |
 | `api_url`              | string  | no    | Full URL of your Datadog site. |
-| `datadog_env`          | string  | no    | For self-managed deployments, `env%` tag for all the data sent to Datadog. |
-| `datadog_service`      | string  | no    | GitLab instance to tag all data from in Datadog. Can be used when managing several self-managed deployments. |
+| `datadog_env`          | string  | no    | For GitLab Self-Managed deployments, `env%` tag for all the data sent to Datadog. |
+| `datadog_service`      | string  | no    | GitLab instance to tag all data from in Datadog. Can be used when managing several GitLab Self-Managed deployments. |
 | `datadog_site`         | string  | no    | Datadog site to send data to. To send data to the EU site, use `datadoghq.eu`. |
 | `datadog_tags`         | string  | no    | Custom tags in Datadog. Specify one tag per line in the format `key:value\nkey2:value2`. |
+| `datadog_exclude_pipeline_variables` | boolean | no | When enabled, pipeline variables are not sent to Datadog. Defaults to `false`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/642199) in GitLab 19.7. |
 | `archive_trace_events` | boolean | no    | When enabled, job logs are collected by Datadog and displayed along with pipeline execution traces. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
 
@@ -657,6 +779,7 @@ Parameters:
 | `wiki_page_events` | boolean | no | Enable notifications for wiki page events. |
 | `wiki_page_channel` | string | no | The webhook override to receive notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Discord Notifications
 
@@ -1044,6 +1167,7 @@ Parameters:
 | `vulnerability_channel` | string | no | Name of the channel to receive notifications for vulnerability events. |
 | `alert_channel` | string | no | Name of the channel to receive notifications for alert events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable GitLab for Slack app
 
@@ -1097,6 +1221,7 @@ Parameters:
 | `pipeline_events` | boolean | no | Enable notifications for pipeline events. |
 | `wiki_page_events` | boolean | no | Enable notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Google Chat
 
@@ -1566,7 +1691,7 @@ Parameters:
 
 | Parameter | Type | Required | Description |
 | --------- | ---- | -------- | ----------- |
-| `hostname`   | string | no | Custom hostname of the Matrix server. The default value is `https://matrix.org`. |
+| `hostname`   | string | no | URL of the Matrix server, including `http://` or `https://`. The default value is `https://matrix-client.matrix.org`. |
 | `token`   | string | yes | The Matrix access token (for example, `syt-zyx57W2v1u123ew11`). |
 | `room` | string | yes | Unique identifier for the target room (in the format `!qPKKM111FFKKsfoCVy:matrix.org`). |
 | `notify_only_broken_pipelines` | boolean | no | Send notifications for broken pipelines. |
@@ -1582,6 +1707,7 @@ Parameters:
 | `pipeline_events` | boolean | no | Enable notifications for pipeline events. |
 | `wiki_page_events` | boolean | no | Enable notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Matrix notifications
 
@@ -1648,6 +1774,7 @@ Parameters:
 | `pipeline_channel` | string | no | The name of the channel to receive notifications for pipeline events. |
 | `wiki_page_channel` | string | no | The name of the channel to receive notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Mattermost notifications
 
@@ -1741,6 +1868,7 @@ Parameters:
 | `pipeline_events` | boolean | no | Enable notifications for pipeline events. |
 | `wiki_page_events` | boolean | no | Enable notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Microsoft Teams notifications
 
@@ -2007,6 +2135,7 @@ Parameters:
 | `tag_push_events` | boolean | no | Enable notifications for tag push events. |
 | `wiki_page_events` | boolean | no | Enable notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Pumble
 
@@ -2167,6 +2296,7 @@ Parameters:
 | `wiki_page_channel` | string | no | The name of the channel to receive notifications for wiki page events. |
 | `wiki_page_events` | boolean | no | Enable notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Slack notifications
 
@@ -2231,6 +2361,7 @@ GET /projects/:id/integrations/squash-tm
 
 - `use_inherited_settings` parameter [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/467089) in GitLab 17.2 [with a feature flag](../administration/feature_flags/_index.md) named `integration_api_inheritance`. Disabled by default.
 - `use_inherited_settings` parameter [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/467186) in GitLab 17.3. Feature flag `integration_api_inheritance` removed.
+- `disable_link_previews` parameter [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/638505) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -2246,13 +2377,14 @@ Parameters:
 
 | Parameter | Type | Required | Description |
 | --------- | ---- | -------- | ----------- |
-| `hostname`   | string | no | Custom hostname of the Telegram API ([introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461313) in GitLab 17.1). The default value is `https://api.telegram.org`. |
+| `hostname`   | string | no | URL of the Telegram API server, including `http://` or `https://` ([introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461313) in GitLab 17.1). The default value is `https://api.telegram.org`. |
 | `token`   | string | yes | The Telegram bot token (for example, `123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11`). |
 | `room` | string | yes | Unique identifier for the target chat or the username of the target channel (in the format `@channelusername`). |
 | `thread` | integer | no | Unique identifier for the target message thread (topic in a forum supergroup). |
 | `notify_only_broken_pipelines` | boolean | no | Send notifications for broken pipelines. |
 | `notify_only_when_pipeline_status_changes` | boolean | no | Send notifications only when the pipeline status for the ref changes. |
 | `branches_to_be_notified` | string | no | Branches to send notifications for. Valid options are `all`, `default`, `protected`, and `default_and_protected`. The default value is `default`. |
+| `disable_link_previews` | boolean | no | Send notifications without link previews. |
 | `push_events` | boolean | yes | Enable notifications for push events. |
 | `issues_events` | boolean | yes | Enable notifications for issue events. |
 | `confidential_issues_events` | boolean | yes | Enable notifications for confidential issue events. |
@@ -2263,6 +2395,7 @@ Parameters:
 | `pipeline_events` | boolean | yes | Enable notifications for pipeline events. |
 | `wiki_page_events` | boolean | yes | Enable notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Telegram
 
@@ -2315,6 +2448,7 @@ Parameters:
 | `pipeline_events` | boolean | no | Enable notifications for pipeline events. |
 | `wiki_page_events` | boolean | no | Enable notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Unify Circuit
 
@@ -2366,6 +2500,7 @@ Parameters:
 | `pipeline_events` | boolean | no | Enable notifications for pipeline events. |
 | `wiki_page_events` | boolean | no | Enable notifications for wiki page events. |
 | `use_inherited_settings` | boolean | no | Indicates whether to inherit the default settings. Defaults to `false`. |
+| `filter` | hash | no | Event filter rules keyed by event scope. For more information, see [Event filters](#event-filters). |
 
 ### Disable Webex Teams
 

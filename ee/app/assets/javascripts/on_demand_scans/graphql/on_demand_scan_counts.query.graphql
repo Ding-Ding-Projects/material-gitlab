@@ -1,3 +1,4 @@
+# @feature_category: dynamic_application_security_testing
 query onDemandScanCounts($fullPath: ID!) {
   project(fullPath: $fullPath) {
     id

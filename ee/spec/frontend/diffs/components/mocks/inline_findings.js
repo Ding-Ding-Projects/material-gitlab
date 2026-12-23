@@ -1,26 +1,3 @@
-export const codequalityData = {
-  files: {
-    'index.js': [
-      {
-        severity: 'minor',
-        description: 'Unexpected alert.',
-        line: 1,
-      },
-      {
-        severity: 'major',
-        description:
-          'Function `aVeryLongFunction` has 52 lines of code (exceeds 25 allowed). Consider refactoring.',
-        line: 3,
-      },
-      {
-        severity: 'minor',
-        description: 'Arrow function has too many statements (52). Maximum allowed is 30.',
-        line: 3,
-      },
-    ],
-  },
-};
-
 export const sastData = {
   added: [
     {

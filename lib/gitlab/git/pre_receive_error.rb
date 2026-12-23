@@ -38,9 +38,8 @@ module Gitlab
         return message if message.blank?
 
         safe_messages = message.split("\n").map do |msg|
-          if (match = msg.match(SAFE_MESSAGE_REGEX))
-            match[:safe_message].presence
-          end
+          match = msg.match(SAFE_MESSAGE_REGEX)
+          match[:safe_message].presence if match
         end
 
         safe_messages = safe_messages.compact.join("\n")

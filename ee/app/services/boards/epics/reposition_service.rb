@@ -12,7 +12,7 @@ module Boards
       end
 
       def execute
-        return unless current_user.can?(:update_epic, epic)
+        return unless Ability.allowed?(current_user, :update_epic, epic)
 
         @epic_board_id = params.delete(:board_id)
 

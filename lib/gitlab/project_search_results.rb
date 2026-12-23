@@ -21,7 +21,8 @@ module Gitlab
     def objects(scope, page: nil, per_page: DEFAULT_PER_PAGE, preload_method: nil)
       case scope
       when 'notes'
-        notes.page(page).per(per_page)
+        collection = preload_method.present? ? notes.public_send(preload_method) : notes # rubocop:disable GitlabSecurity/PublicSend -- Method calls are forwarded
+        collection.page(page).per(per_page)
       when 'blobs'
         paginated_blobs(blobs(limit: limit_up_to_page(page, per_page)), page, per_page)
       when 'wiki_blobs'

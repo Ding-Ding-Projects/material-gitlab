@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['GitlabSubscriptionMonthlyCommitment'], feature_category: :consumables_cost_management do
+RSpec.describe GitlabSchema.types['GitlabSubscriptionMonthlyCommitment'], feature_category: :usage_visibility do
   it { expect(described_class.graphql_name).to eq('GitlabSubscriptionMonthlyCommitment') }
   it { expect(described_class).to require_graphql_authorizations(:read_subscription_usage) }
 

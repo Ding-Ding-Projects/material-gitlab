@@ -5,11 +5,11 @@ module NotificationRecipients
     class Default < Base
       MENTION_TYPE_ACTIONS = [:new_issue, :new_merge_request, :new_work_item].freeze
 
-      attr_reader :target
-      attr_reader :current_user
-      attr_reader :action
-      attr_reader :previous_assignees
-      attr_reader :skip_current_user
+      attr_reader :target, :current_user, :action, :previous_assignees, :skip_current_user
+
+      def self.mention_type_actions
+        MENTION_TYPE_ACTIONS.dup
+      end
 
       def initialize(target, current_user, action:, custom_action: nil, previous_assignees: nil, skip_current_user: true)
         @target = target
@@ -44,20 +44,18 @@ module NotificationRecipients
 
         add_subscribed_users
 
-        if self.class.mention_type_actions.include?(custom_action)
-          # These will all be participants as well, but adding with the :mention
-          # type ensures that users with the mention notification level will
-          # receive them, too.
-          add_mentions(current_user, target: target)
+        return unless self.class.mention_type_actions.include?(custom_action)
 
-          # We use the `:participating` notification level in order to match existing legacy behavior as captured
-          # in existing specs (notification_service_spec.rb ~ line 507)
-          if target.is_a?(Issuable)
-            add_recipients(target.assignees, :participating, NotificationReason::ASSIGNED)
-          end
+        # These will all be participants as well, but adding with the :mention
+        # type ensures that users with the mention notification level will
+        # receive them, too.
+        add_mentions(current_user, target: target)
 
-          add_labels_subscribers
-        end
+        # We use the `:participating` notification level in order to match existing legacy behavior as captured
+        # in existing specs (notification_service_spec.rb ~ line 507)
+        add_recipients(target.assignees, :participating, NotificationReason::ASSIGNED) if target.is_a?(Issuable)
+
+        add_labels_subscribers
       end
 
       def acting_user
@@ -76,10 +74,6 @@ module NotificationRecipients
                       end
 
         @custom_action = :"#{action}_#{target_name}"
-      end
-
-      def self.mention_type_actions
-        MENTION_TYPE_ACTIONS.dup
       end
     end
   end

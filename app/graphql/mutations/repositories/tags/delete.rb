@@ -21,7 +21,7 @@ module Mutations
           null: true,
           description: 'Tag after mutation.'
 
-        authorize :admin_tag
+        authorize :delete_repository_tag
         authorize_granular_token permissions: :delete_repository_tag, boundary_argument: :project_path,
           boundary_type: :project
 

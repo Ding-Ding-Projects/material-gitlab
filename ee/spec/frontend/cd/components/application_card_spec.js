@@ -1,15 +1,9 @@
-import { GlBadge, GlSprintf } from '@gitlab/ui';
+import { GlDisclosureDropdown, GlSprintf } from '@gitlab/ui';
 import { RouterLinkStub } from '@vue/test-utils';
 import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import ApplicationCard from 'ee/cd/components/application_card.vue';
-import {
-  STATUS_AWAITING_APPROVAL,
-  STATUS_DEGRADED,
-  STATUS_DEPLOYING,
-  STATUS_HEALTHY,
-} from 'ee/cd/constants';
 import { makeApplication as makeSharedApplication } from './mock_data';
 
 describe('ApplicationCard', () => {
@@ -20,15 +14,14 @@ describe('ApplicationCard', () => {
       id: 'gid://gitlab/Cd::Application/1',
       name: 'My App',
       lastDeployedAt: '2024-01-15T10:00:00Z',
-      status: STATUS_HEALTHY,
       services: { count: 2 },
       ...config,
     });
 
-  const findBadge = () => wrapper.findComponent(GlBadge);
   const findCardLink = () => wrapper.findComponentByTestId('application-card-link');
   const findHeading = () => wrapper.find('h2');
   const findProjectAvatar = () => wrapper.findComponent(ProjectAvatar);
+  const findDisclosureDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
 
   const createComponent = (props = {}) => {
     wrapper = shallowMountExtended(ApplicationCard, {
@@ -75,77 +68,44 @@ describe('ApplicationCard', () => {
     });
   });
 
-  describe('services text', () => {
-    it('renders the singular form when there is one service', () => {
-      createComponent({ application: makeApplication({ services: { count: 1 } }) });
-
-      expect(wrapper.text()).toContain('1 service');
+  describe('manage access dropdown', () => {
+    beforeEach(() => {
+      createComponent({ application: makeApplication() });
     });
 
-    it('renders the plural form when there are multiple services', () => {
-      createComponent({ application: makeApplication({ services: { count: 4 } }) });
+    it('renders a "Manage access" dropdown item', () => {
+      expect(findDisclosureDropdown().props('items')).toMatchObject([{ text: 'Manage access' }]);
+    });
 
-      expect(wrapper.text()).toContain('4 services');
+    describe('when the item is clicked', () => {
+      beforeEach(() => {
+        findDisclosureDropdown().props('items')[0].action();
+      });
+
+      it('emits manage-access', () => {
+        expect(wrapper.emitted('manage-access')).toEqual([[]]);
+      });
     });
   });
 
-  describe('statuses', () => {
-    describe('with deploying status', () => {
+  describe('services text', () => {
+    describe('when there is one service', () => {
       beforeEach(() => {
-        createComponent({ application: makeApplication({ status: STATUS_DEPLOYING }) });
+        createComponent({ application: makeApplication({ services: { count: 1 } }) });
       });
 
-      it('renders the status badge', () => {
-        expect(findBadge().text()).toBe('Deploying');
-        expect(findBadge().props('variant')).toBe('info');
-      });
-
-      it('renders the status description', () => {
-        expect(wrapper.text()).toContain('Deployment in progress');
+      it('renders the singular form', () => {
+        expect(wrapper.text()).toContain('1 service');
       });
     });
 
-    describe('with degraded status', () => {
+    describe('when there are multiple services', () => {
       beforeEach(() => {
-        createComponent({ application: makeApplication({ status: STATUS_DEGRADED }) });
+        createComponent({ application: makeApplication({ services: { count: 4 } }) });
       });
 
-      it('renders the status badge', () => {
-        expect(findBadge().text()).toBe('Degraded');
-        expect(findBadge().props('variant')).toBe('warning');
-      });
-
-      it('renders the status description', () => {
-        expect(wrapper.text()).toContain('Degradation detected');
-      });
-    });
-    describe('with healthy status', () => {
-      beforeEach(() => {
-        createComponent({ application: makeApplication({ status: STATUS_HEALTHY }) });
-      });
-
-      it('renders the status badge', () => {
-        expect(findBadge().text()).toBe('Healthy');
-        expect(findBadge().props('variant')).toBe('success');
-      });
-
-      it('renders the status description', () => {
-        expect(wrapper.text()).toContain('All systems healthy');
-      });
-    });
-
-    describe('with pending status', () => {
-      beforeEach(() => {
-        createComponent({ application: makeApplication({ status: STATUS_AWAITING_APPROVAL }) });
-      });
-
-      it('renders the status badge', () => {
-        expect(findBadge().text()).toBe('Approval needed');
-        expect(findBadge().props('variant')).toBe('warning');
-      });
-
-      it('renders the status description', () => {
-        expect(wrapper.text()).toContain('Waiting for your approval');
+      it('renders the plural form', () => {
+        expect(wrapper.text()).toContain('4 services');
       });
     });
   });
@@ -155,7 +115,7 @@ describe('ApplicationCard', () => {
       createComponent({ application: makeApplication({ lastDeployedAt: null }) });
     });
 
-    it('does not render the last-deployed text when lastDeployedAt is null', () => {
+    it('does not render the last-deployed text', () => {
       expect(wrapper.text()).not.toContain('Last deployed');
     });
   });

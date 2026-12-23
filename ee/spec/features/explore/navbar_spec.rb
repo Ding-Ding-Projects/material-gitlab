@@ -24,7 +24,7 @@ RSpec.describe '"Explore" navbar (EE)', :js, feature_category: :navigation do
 
     it 'does not show AI Catalog menu item' do
       within_testid('non-static-items-section') do
-        expect(page).not_to have_text('AI Catalog')
+        expect(page).to have_no_text('AI Catalog')
       end
     end
   end

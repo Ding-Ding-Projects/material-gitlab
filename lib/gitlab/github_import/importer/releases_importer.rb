@@ -47,6 +47,10 @@ module Gitlab
           # when release author is nil (deleted on github) we assign the ghost user
           github_users.push(map_github_user_info(release))
 
+          release_attributes(release)
+        end
+
+        def release_attributes(release)
           {
             name: release[:name],
             tag: release[:tag_name],
@@ -108,3 +112,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::GithubImport::Importer::ReleasesImporter.prepend_mod

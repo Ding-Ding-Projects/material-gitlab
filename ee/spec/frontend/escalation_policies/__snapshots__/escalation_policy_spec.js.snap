@@ -12,6 +12,7 @@ exports[`EscalationPolicy renders a policy with rules 1`] = `
         class="gl-flex gl-items-center"
       >
         <gl-button-stub
+          accessibledisabled="true"
           aria-label="Collapse"
           buttontextclasses=""
           category="tertiary"
@@ -38,6 +39,7 @@ exports[`EscalationPolicy renders a policy with rules 1`] = `
           class="gl-ml-auto"
         >
           <gl-button-stub
+            accessibledisabled="true"
             aria-label="Edit escalation policy"
             buttontextclasses=""
             category="primary"
@@ -51,6 +53,7 @@ exports[`EscalationPolicy renders a policy with rules 1`] = `
             variant="default"
           />
           <gl-button-stub
+            accessibledisabled="true"
             aria-label="Delete escalation policy"
             buttontextclasses=""
             category="primary"

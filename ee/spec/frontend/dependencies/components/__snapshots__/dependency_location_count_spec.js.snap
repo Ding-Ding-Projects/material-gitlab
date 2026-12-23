@@ -2,6 +2,7 @@
 
 exports[`Dependency Location Count component renders toggle text 1`] = `
 <gl-button-stub
+  accessibledisabled="true"
   buttontextclasses=""
   category="tertiary"
   data-testid="toggle-text"

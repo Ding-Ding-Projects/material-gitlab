@@ -23,6 +23,14 @@ module EE
         work_items = by_work_item_type_ids(work_items)
         apply_sort(work_items, scope: 'work_items')
       end
+
+      private
+
+      # Minimal Access grants the group itself, not its descendants.
+      override :groups_visible_through_membership
+      def groups_visible_through_membership(groups)
+        super.or(groups.id_in(current_user.available_minimal_access_groups.select(:id)))
+      end
     end
   end
 end

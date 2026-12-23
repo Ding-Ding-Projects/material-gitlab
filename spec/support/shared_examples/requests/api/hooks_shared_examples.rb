@@ -7,7 +7,7 @@ RSpec.shared_examples 'web-hook API endpoints test hook' do |prefix|
         .to receive(:new).with(hook, anything, String, force: false)
         .and_return(instance_double(WebHookService, execute: nil))
 
-      post api(hook_uri, user, admin_mode: user.admin?)
+      post api(hook_uri, user)
 
       expect(response).to have_gitlab_http_status(:created)
     end
@@ -16,7 +16,7 @@ end
 
 RSpec.shared_examples 'POST webhook API endpoints with a branch filter' do |prefix|
   before do
-    post api(collection_uri, user, admin_mode: user.admin?), params: params.merge(url: "http://example.com")
+    post api(collection_uri, user), params: params.merge(url: "http://example.com")
   end
 
   describe "POST #{prefix}/hooks" do
@@ -56,7 +56,7 @@ end
 
 RSpec.shared_examples 'PUT webhook API endpoints with a branch filter' do |prefix|
   before do
-    put api(hook_uri, user, admin_mode: user.admin?), params: params.merge(url: "http://example.com")
+    put api(hook_uri, user), params: params.merge(url: "http://example.com")
   end
 
   describe "PUT #{prefix}/hooks" do
@@ -104,6 +104,19 @@ RSpec.shared_examples 'POST/PUT webhook API endpoints with a branch filter' do
   end
 end
 
+# Pins the permission an endpoint checks on `permission_subject`. Denying it on that
+# subject only, and not on the hook, makes sure the endpoint itself rejects the request.
+RSpec.shared_examples 'a webhook endpoint checking the permission' do |permission|
+  it "returns 403 when the user does not have #{permission}", :enable_admin_mode do
+    allow(Ability).to receive(:allowed?).and_call_original
+    expect(Ability).to receive(:allowed?).with(user, permission, permission_subject).and_return(false)
+
+    request
+
+    expect(response).to have_gitlab_http_status(:forbidden)
+  end
+end
+
 RSpec.shared_examples 'web-hook API endpoints' do |prefix|
   def hooks_count
     scope.count
@@ -146,7 +159,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
   describe "GET #{prefix}/hooks", :aggregate_failures do
     context "authorized user" do
       it "returns all hooks" do
-        get api(collection_uri, user, admin_mode: user.admin?)
+        get api(collection_uri, user)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to match_collection_schema
@@ -156,11 +169,15 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
         let(:boundary_object) { resource }
         let(:request) { get api(collection_uri, personal_access_token: pat) }
       end
+
+      it_behaves_like 'a webhook endpoint checking the permission', :read_webhook do
+        let(:request) { get api(collection_uri, user) }
+      end
     end
 
     context "when user is forbidden" do
       it "prevents access to hooks" do
-        get api(collection_uri, unauthorized_user, admin_mode: true)
+        get api(collection_uri, unauthorized_user)
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
@@ -180,7 +197,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
       end
 
       it 'returns the names of the url variables' do
-        get api(collection_uri, user, admin_mode: user.admin?)
+        get api(collection_uri, user)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to contain_exactly(
@@ -197,7 +214,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
       end
 
       it 'returns the names of the custom headers' do
-        get api(collection_uri, user, admin_mode: user.admin?)
+        get api(collection_uri, user)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to contain_exactly(
@@ -212,7 +229,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
   describe "GET #{prefix}/hooks/:hook_id", :aggregate_failures do
     context "authorized user" do
       it "returns a project hook" do
-        get api(hook_uri, user, admin_mode: user.admin?)
+        get api(hook_uri, user)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to match_hook_schema
@@ -225,8 +242,12 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
         let(:request) { get api(hook_uri, personal_access_token: pat) }
       end
 
+      it_behaves_like 'a webhook endpoint checking the permission', :read_webhook do
+        let(:request) { get api(hook_uri, user) }
+      end
+
       it "returns a 404 error if hook id is not available" do
-        get api(hook_uri(non_existing_record_id), user, admin_mode: user.admin?)
+        get api(hook_uri(non_existing_record_id), user)
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -237,7 +258,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
         end
 
         it "has the correct alert status", :aggregate_failures do
-          get api(hook_uri, user, admin_mode: user.admin?)
+          get api(hook_uri, user)
 
           expect(response).to have_gitlab_http_status(:ok)
 
@@ -252,7 +273,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
         end
 
         it "has the correct alert status", :aggregate_failures do
-          get api(hook_uri, user, admin_mode: user.admin?)
+          get api(hook_uri, user)
 
           expect(response).to have_gitlab_http_status(:ok)
 
@@ -268,7 +289,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
 
     context "when user is forbidden" do
       it "does not access an existing hook" do
-        get api(hook_uri, unauthorized_user, admin_mode: true)
+        get api(hook_uri, unauthorized_user)
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
@@ -288,7 +309,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
 
     it "adds hook", :aggregate_failures do
       expect do
-        post api(collection_uri, user, admin_mode: user.admin?), params: hook_creation_params
+        post api(collection_uri, user), params: hook_creation_params
       end.to change { hooks_count }.by(1)
 
       expect(response).to have_gitlab_http_status(:created)
@@ -317,11 +338,15 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
       let(:request) { post api(collection_uri, personal_access_token: pat), params: hook_creation_params }
     end
 
+    it_behaves_like 'a webhook endpoint checking the permission', :create_webhook do
+      let(:request) { post api(collection_uri, user), params: hook_creation_params }
+    end
+
     it "adds the token without including it in the response" do
       token = "secret token"
 
       expect do
-        post api(collection_uri, user, admin_mode: user.admin?), params: { url: "http://example.com", token: token }
+        post api(collection_uri, user), params: { url: "http://example.com", token: token }
       end.to change { hooks_count }.by(1)
 
       expect(response).to have_gitlab_http_status(:created)
@@ -340,7 +365,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
         signing_token = "whsec_#{Base64.strict_encode64('a' * 32)}"
 
         expect do
-          post api(collection_uri, user, admin_mode: user.admin?),
+          post api(collection_uri, user),
             params: { url: "http://example.com", signing_token: signing_token }
         end.to change { hooks_count }.by(1)
 
@@ -354,7 +379,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
       end
 
       it "returns signing_token_present: false when no signing_token is set" do
-        post api(collection_uri, user, admin_mode: user.admin?), params: { url: "http://example.com" }
+        post api(collection_uri, user), params: { url: "http://example.com" }
 
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response["signing_token_present"]).to be(false)
@@ -362,19 +387,19 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     end
 
     it "returns a 400 error if url not given" do
-      post api(collection_uri, user, admin_mode: user.admin?), params: { event_names.first => true }
+      post api(collection_uri, user), params: { event_names.first => true }
 
       expect(response).to have_gitlab_http_status(:bad_request)
     end
 
     it "returns a 400 error if no parameters are provided" do
-      post api(collection_uri, user, admin_mode: user.admin?)
+      post api(collection_uri, user)
 
       expect(response).to have_gitlab_http_status(:bad_request)
     end
 
     it 'sets default values for events', :aggregate_failures do
-      post api(collection_uri, user, admin_mode: user.admin?), params: { url: 'http://mep.mep' }
+      post api(collection_uri, user), params: { url: 'http://mep.mep' }
 
       expect(response).to have_gitlab_http_status(:created)
       expect(response).to match_hook_schema
@@ -385,20 +410,20 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     end
 
     it "returns a 422 error if token not valid" do
-      post api(collection_uri, user, admin_mode: user.admin?),
+      post api(collection_uri, user),
         params: { url: "http://example.com", token: "foo\nbar" }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error if url not valid" do
-      post api(collection_uri, user, admin_mode: user.admin?), params: { url: "ftp://example.com" }
+      post api(collection_uri, user), params: { url: "ftp://example.com" }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error if custom_headers validation fails" do
-      post api(collection_uri, user, admin_mode: user.admin?),
+      post api(collection_uri, user),
         params: { url: "http://example.com", custom_headers: [{ key: 'Content-Length', value: 'foo \n bar' }] }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
@@ -408,7 +433,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
 
   describe "PUT #{prefix}/hooks/:hook_id", :aggregate_failures do
     it "updates an existing hook" do
-      put api(hook_uri, user, admin_mode: user.admin?), params: update_params
+      put api(hook_uri, user), params: update_params
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to match_hook_schema
@@ -423,10 +448,14 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
       let(:request) { put api(hook_uri, personal_access_token: pat), params: update_params }
     end
 
+    it_behaves_like 'a webhook endpoint checking the permission', :update_webhook do
+      let(:request) { put api(hook_uri, user), params: update_params }
+    end
+
     it 'updates the URL variables' do
       hook.update!(url_variables: { 'abc' => 'some value' })
 
-      put api(hook_uri, user, admin_mode: user.admin?),
+      put api(hook_uri, user),
         params: { url_variables: [{ key: 'def', value: 'other value' }] }
 
       expect(response).to have_gitlab_http_status(:ok)
@@ -439,7 +468,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     it 'updates the custom headers' do
       hook.update!(custom_headers: { 'abc' => 'some value' })
 
-      put api(hook_uri, user, admin_mode: user.admin?),
+      put api(hook_uri, user),
         params: { custom_headers: [{ key: 'def', value: 'other value' }] }
 
       expect(response).to have_gitlab_http_status(:ok)
@@ -452,7 +481,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     it "adds the token without including it in the response" do
       token = "secret token"
 
-      put api(hook_uri, user, admin_mode: user.admin?), params: { url: "http://example.org", token: token }
+      put api(hook_uri, user), params: { url: "http://example.org", token: token }
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response["url"]).to eq("http://example.org")
@@ -466,7 +495,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     it "updates the signing_token without including it in the response" do
       signing_token = "whsec_#{Base64.strict_encode64('a' * 32)}"
 
-      put api(hook_uri, user, admin_mode: user.admin?),
+      put api(hook_uri, user),
         params: { url: "http://example.com", signing_token: signing_token }
 
       expect(response).to have_gitlab_http_status(:ok)
@@ -476,42 +505,130 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     end
 
     it "returns 404 error if hook id not found" do
-      put api(hook_uri(non_existing_record_id), user, admin_mode: user.admin?), params: { url: 'http://example.org' }
+      put api(hook_uri(non_existing_record_id), user), params: { url: 'http://example.org' }
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
     it "returns 400 error if no parameters are provided" do
-      put api(hook_uri, user, admin_mode: user.admin?)
+      put api(hook_uri, user)
 
       expect(response).to have_gitlab_http_status(:bad_request)
     end
 
     it "returns a 422 error if url is not valid" do
-      put api(hook_uri, user, admin_mode: user.admin?), params: { url: 'ftp://example.com' }
+      put api(hook_uri, user), params: { url: 'ftp://example.com' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error if token is not valid" do
-      put api(hook_uri, user, admin_mode: user.admin?), params: { token: %w[foo bar].join("\n") }
+      put api(hook_uri, user), params: { token: %w[foo bar].join("\n") }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error for invalid custom headers" do
-      put api(hook_uri, user, admin_mode: user.admin?),
+      put api(hook_uri, user),
         params: { custom_headers: [{ key: 'bar', value: 'foo \n foo' }] }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
       expect(json_response["error"]).to include("Custom headers validation failed")
+    end
+
+    it "returns a structured 422 error for other validation failures" do
+      put api(hook_uri, user), params: { name: 'a' * 256 }
+
+      expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      expect(json_response["message"]).to be_a(Hash)
+      expect(json_response["message"]["name"]).to be_present
+    end
+
+    it "returns forbidden if a user attempts to update hooks they do not own" do
+      put api(hook_uri, unauthorized_user), params: update_params
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+  end
+
+  describe "delivery logging settings of #{prefix} hooks", :aggregate_failures do
+    let(:logging_keys) { %w[log_successful_deliveries log_failed_deliveries] }
+    let(:logging_params) { { log_successful_deliveries: true, log_failed_deliveries: false } }
+
+    def stored_logging_values(record)
+      logging_keys.map { |key| record.read_attribute(key) }
+    end
+
+    it 'stores the values given on create' do
+      post api(collection_uri, user), params: hook_params.merge(logging_params)
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(response).to match_hook_schema
+      expect(json_response).to include('log_successful_deliveries' => true, 'log_failed_deliveries' => false)
+      expect(stored_logging_values(scope.find(json_response['id']))).to eq([true, false])
+    end
+
+    it 'applies the new-hook defaults when the params are omitted on create' do
+      post api(collection_uri, user), params: hook_params
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(json_response).to include('log_successful_deliveries' => false, 'log_failed_deliveries' => true)
+
+      created_hook = scope.find(json_response['id'])
+      expect(created_hook.read_attribute(:log_successful_deliveries)).to be(false)
+      expect(created_hook.read_attribute(:log_failed_deliveries)).to be_nil
+    end
+
+    it 'rejects null values on create' do
+      logging_keys.each do |key|
+        expect do
+          post api(collection_uri, user),
+            params: hook_params.merge(key => nil).to_json,
+            headers: { 'Content-Type' => 'application/json' }
+        end.not_to change { scope.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq("#{key} is empty")
+      end
+    end
+
+    it 'rejects null values on update' do
+      hook.update_columns(log_successful_deliveries: false, log_failed_deliveries: false)
+
+      logging_keys.each do |key|
+        put api(hook_uri, user), params: { key => nil }.to_json, headers: { 'Content-Type' => 'application/json' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq("#{key} is empty")
+        expect(hook.reload.read_attribute(key)).to be(false)
+      end
+    end
+
+    it 'changes each value on update' do
+      logging_keys.each do |key|
+        put api(hook_uri, user), params: { key => false }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response).to match_hook_schema
+        expect(json_response[key]).to be(false)
+        expect(hook.reload.read_attribute(key)).to be(false)
+      end
+    end
+
+    it 'returns the default for NULL columns when reading a hook' do
+      hook.update_columns(log_successful_deliveries: nil, log_failed_deliveries: nil)
+
+      get api(hook_uri, user)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response).to include('log_successful_deliveries' => true, 'log_failed_deliveries' => true)
     end
   end
 
   describe "DELETE #{prefix}/hooks/:hook_id", :aggregate_failures do
     it "deletes hook from project" do
       expect do
-        delete api(hook_uri, user, admin_mode: user.admin?)
+        delete api(hook_uri, user)
 
         expect(response).to have_gitlab_http_status(:no_content)
       end.to change { hooks_count }.by(-1)
@@ -522,44 +639,57 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
       let(:request) { delete api(hook_uri, personal_access_token: pat) }
     end
 
+    it_behaves_like 'a webhook endpoint checking the permission', :delete_webhook do
+      let(:request) { delete api(hook_uri, user) }
+    end
+
     it "returns a 404 error when deleting non existent hook" do
-      delete api(hook_uri(non_existing_record_id), user, admin_mode: user.admin?)
+      delete api(hook_uri(non_existing_record_id), user)
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
     it "returns a 404 error if hook id not given" do
-      delete api(collection_uri, user, admin_mode: user.admin?)
+      delete api(collection_uri, user)
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
     it "returns forbidden if a user attempts to delete hooks they do not own" do
-      delete api(hook_uri, unauthorized_user, admin_mode: true)
+      delete api(hook_uri, unauthorized_user)
 
       expect(response).to have_gitlab_http_status(:forbidden)
       expect(WebHook.exists?(hook.id)).to be_truthy
     end
 
     it_behaves_like '412 response' do
-      let(:request) { api(hook_uri, user, admin_mode: user.admin?) }
+      let(:request) { api(hook_uri, user) }
     end
   end
 
   describe "PUT #{prefix}/hooks/:hook_id/url_variables/:key", :aggregate_failures do
     it 'sets the variable' do
       expect do
-        put api("#{hook_uri}/url_variables/abc", user, admin_mode: user.admin?),
+        put api("#{hook_uri}/url_variables/abc", user),
           params: { value: 'some secret value' }
       end.to change { hook.reload.url_variables }.to(eq('abc' => 'some secret value'))
 
       expect(response).to have_gitlab_http_status(:no_content)
     end
 
+    it 'returns forbidden if a user attempts to set variables on hooks they do not own' do
+      expect do
+        put api("#{hook_uri}/url_variables/abc", unauthorized_user),
+          params: { value: 'some secret value' }
+      end.not_to change { hook.reload.url_variables }
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+
     it 'overwrites existing values' do
       hook.update!(url_variables: { 'abc' => 'xyz', 'def' => 'other value' })
 
-      put api("#{hook_uri}/url_variables/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/url_variables/abc", user),
         params: { value: 'some secret value' }
 
       expect(response).to have_gitlab_http_status(:no_content)
@@ -567,21 +697,21 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     end
 
     it "returns a 404 error when editing non existent hook" do
-      put api("#{hook_uri(non_existing_record_id)}/url_variables/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri(non_existing_record_id)}/url_variables/abc", user),
         params: { value: 'xyz' }
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
     it "returns a 422 error when the key is illegal" do
-      put api("#{hook_uri}/url_variables/abc%20def", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/url_variables/abc%20def", user),
         params: { value: 'xyz' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error when the value is illegal" do
-      put api("#{hook_uri}/url_variables/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/url_variables/abc", user),
         params: { value: '' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
@@ -593,6 +723,12 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
         put api("#{hook_uri}/url_variables/abc", personal_access_token: pat), params: { value: 'some secret value' }
       end
     end
+
+    it_behaves_like 'a webhook endpoint checking the permission', :update_webhook_url_variable do
+      let(:request) do
+        put api("#{hook_uri}/url_variables/abc", user), params: { value: 'some secret value' }
+      end
+    end
   end
 
   describe "DELETE #{prefix}/hooks/:hook_id/url_variables/:key", :aggregate_failures do
@@ -602,7 +738,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
 
     it 'unsets the variable' do
       expect do
-        delete api("#{hook_uri}/url_variables/abc", user, admin_mode: user.admin?)
+        delete api("#{hook_uri}/url_variables/abc", user)
       end.to change { hook.reload.url_variables }.to(eq({ 'def' => 'other value' }))
 
       expect(response).to have_gitlab_http_status(:no_content)
@@ -611,20 +747,37 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     it 'returns 404 for keys that do not exist' do
       hook.update!(url_variables: { 'def' => 'other value' })
 
-      delete api("#{hook_uri}/url_variables/abc", user, admin_mode: user.admin?)
+      delete api("#{hook_uri}/url_variables/abc", user)
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
     it "returns a 404 error when deleting a variable from a non existent hook" do
-      delete api(hook_uri(non_existing_record_id) + "/url_variables/abc", user, admin_mode: user.admin?)
+      delete api(hook_uri(non_existing_record_id) + "/url_variables/abc", user)
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 422 when the hook cannot be updated' do
+      allow_next_instance_of(::WebHooks::UpdateService) do |service|
+        allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'invalid'))
+      end
+
+      expect do
+        delete api("#{hook_uri}/url_variables/abc", user)
+      end.not_to change { hook.reload.url_variables }
+
+      expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      expect(json_response['error']).to eq('Could not unset variable')
     end
 
     it_behaves_like 'authorizing granular token permissions', :delete_webhook_url_variable do
       let(:boundary_object) { resource }
       let(:request) { delete api("#{hook_uri}/url_variables/abc", personal_access_token: pat) }
+    end
+
+    it_behaves_like 'a webhook endpoint checking the permission', :delete_webhook_url_variable do
+      let(:request) { delete api("#{hook_uri}/url_variables/abc", user) }
     end
   end
 
@@ -639,7 +792,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
 
     it 'sets the custom header' do
       expect do
-        put api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?),
+        put api("#{hook_uri}/custom_headers/abc", user),
           params: { value: 'some secret value' }
       end.to change { hook.reload.custom_headers }.to(eq('abc' => 'some secret value'))
 
@@ -649,7 +802,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     it 'overwrites existing values' do
       hook.update!(custom_headers: { 'abc' => 'xyz', 'def' => 'other value' })
 
-      put api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abc", user),
         params: { value: 'some secret value' }
 
       expect(response).to have_gitlab_http_status(:no_content)
@@ -657,14 +810,14 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     end
 
     it "returns a 404 error when editing non existent hook" do
-      put api("#{hook_uri(non_existing_record_id)}/custom_headers/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri(non_existing_record_id)}/custom_headers/abc", user),
         params: { value: 'xyz' }
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
     it "returns a 422 error when the key is illegal" do
-      put api("#{hook_uri}/custom_headers/abc%20def", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abc%20def", user),
         params: { value: 'xyz' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
@@ -673,7 +826,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     it "returns a 400 error when the header name exceeds 255 characters" do
       long_name = 'a' * 256
 
-      put api("#{hook_uri}/custom_headers/#{long_name}", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/#{long_name}", user),
         params: { value: 'xyz' }
 
       expect(response).to have_gitlab_http_status(:bad_request)
@@ -682,7 +835,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     it "accepts a header name at the maximum length of 255 characters" do
       max_name = 'a' * 255
 
-      put api("#{hook_uri}/custom_headers/#{max_name}", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/#{max_name}", user),
         params: { value: 'some secret value' }
 
       expect(response).to have_gitlab_http_status(:no_content)
@@ -690,56 +843,56 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     end
 
     it "returns a 422 error when the key has leading whitespace" do
-      put api("#{hook_uri}/custom_headers/%20abcdef", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/%20abcdef", user),
         params: { value: 'xyz' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error when the key has trailing whitespace" do
-      put api("#{hook_uri}/custom_headers/abcdef%20", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abcdef%20", user),
         params: { value: 'xyz' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error when the value is illegal" do
-      put api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abc", user),
         params: { value: '' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error when the value is more than one line" do
-      put api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abc", user),
         params: { value: multiple_line_string }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error when the value has leading whitespace" do
-      put api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abc", user),
         params: { value: ' foo' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error when the value has trailing whitespace" do
-      put api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abc", user),
         params: { value: 'foo ' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error when the value has url encoded invalid characters" do
-      put api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abc", user),
         params: { value: 'foo %0A foo' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
     end
 
     it "returns a 422 error when the value has backslash encoded invalid characters" do
-      put api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?),
+      put api("#{hook_uri}/custom_headers/abc", user),
         params: { value: 'foo \n foo' }
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
@@ -751,6 +904,12 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
         put api("#{hook_uri}/custom_headers/abc", personal_access_token: pat), params: { value: 'some secret value' }
       end
     end
+
+    it_behaves_like 'a webhook endpoint checking the permission', :update_webhook_custom_header do
+      let(:request) do
+        put api("#{hook_uri}/custom_headers/abc", user), params: { value: 'some secret value' }
+      end
+    end
   end
 
   describe "DELETE #{prefix}/hooks/:hook_id/custom_headers/:key", :aggregate_failures do
@@ -760,7 +919,7 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
 
     it 'unsets the custom header' do
       expect do
-        delete api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?)
+        delete api("#{hook_uri}/custom_headers/abc", user)
       end.to change { hook.reload.custom_headers }.to(eq({ 'def' => 'other value' }))
 
       expect(response).to have_gitlab_http_status(:no_content)
@@ -769,20 +928,37 @@ RSpec.shared_examples 'web-hook API endpoints' do |prefix|
     it 'returns 404 for keys that do not exist' do
       hook.update!(custom_headers: { 'def' => 'other value' })
 
-      delete api("#{hook_uri}/custom_headers/abc", user, admin_mode: user.admin?)
+      delete api("#{hook_uri}/custom_headers/abc", user)
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
     it "returns a 404 error when deleting a custom header from a non existent hook" do
-      delete api(hook_uri(non_existing_record_id) + "/custom_headers/abc", user, admin_mode: user.admin?)
+      delete api(hook_uri(non_existing_record_id) + "/custom_headers/abc", user)
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 422 when the hook cannot be updated' do
+      allow_next_instance_of(::WebHooks::UpdateService) do |service|
+        allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'invalid'))
+      end
+
+      expect do
+        delete api("#{hook_uri}/custom_headers/abc", user)
+      end.not_to change { hook.reload.custom_headers }
+
+      expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      expect(json_response['error']).to eq('Could not unset custom header')
     end
 
     it_behaves_like 'authorizing granular token permissions', :delete_webhook_custom_header do
       let(:boundary_object) { resource }
       let(:request) { delete api("#{hook_uri}/custom_headers/abc", personal_access_token: pat) }
+    end
+
+    it_behaves_like 'a webhook endpoint checking the permission', :delete_webhook_custom_header do
+      let(:request) { delete api("#{hook_uri}/custom_headers/abc", user) }
     end
   end
 end
@@ -826,7 +1002,7 @@ RSpec.shared_examples 'test web-hook endpoint' do
       end
       with_them do
         it 'returns error message that testing is not available' do
-          post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+          post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
           expect(response).to have_gitlab_http_status(:unprocessable_entity)
           expect(json_response['message']).to eq('Testing not available for this hook')
@@ -843,7 +1019,7 @@ RSpec.shared_examples 'test web-hook endpoint' do
       end
       with_them do
         it 'executes hook' do
-          post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+          post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
           expect(response).to have_gitlab_http_status(:created)
         end
@@ -858,13 +1034,13 @@ RSpec.shared_examples 'test web-hook endpoint' do
         it 'executes hook' do
           create(:issue, project: project)
 
-          post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+          post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
           expect(response).to have_gitlab_http_status(:created)
         end
 
         it 'returns error message if not enough data' do
-          post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+          post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
           expect(response).to have_gitlab_http_status(:unprocessable_entity)
           expect(json_response['message']).to eq('Ensure the project has issues.')
@@ -883,13 +1059,13 @@ RSpec.shared_examples 'test web-hook endpoint' do
         it 'executes hook' do
           create(:note, :on_issue, project: project)
 
-          post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+          post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
           expect(response).to have_gitlab_http_status(:created)
         end
 
         it 'returns error message if not enough data' do
-          post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+          post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
           expect(response).to have_gitlab_http_status(:unprocessable_entity)
           expect(json_response['message']).to eq('Ensure the project has notes.')
@@ -903,13 +1079,13 @@ RSpec.shared_examples 'test web-hook endpoint' do
       it 'executes hook' do
         create(:merge_request, source_project: project, target_project: project)
 
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:created)
       end
 
       it 'returns error message if not enough data' do
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response['message']).to eq('Ensure the project has merge requests.')
@@ -922,13 +1098,13 @@ RSpec.shared_examples 'test web-hook endpoint' do
       it 'executes hook' do
         create(:ci_build, project: project, name: 'build')
 
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:created)
       end
 
       it 'returns error message if not enough data' do
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response['message']).to eq('Ensure the project has CI jobs.')
@@ -941,13 +1117,13 @@ RSpec.shared_examples 'test web-hook endpoint' do
       it 'executes hook' do
         create(:ci_pipeline, project: project, user: user)
 
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:created)
       end
 
       it 'returns error message if not enough data' do
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response['message']).to eq('Ensure the project has CI pipelines.')
@@ -960,7 +1136,7 @@ RSpec.shared_examples 'test web-hook endpoint' do
       it 'executes hook' do
         create(:wiki_page, wiki: project.wiki)
 
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:created)
       end
@@ -968,7 +1144,7 @@ RSpec.shared_examples 'test web-hook endpoint' do
       it 'returns error message if wiki is not enabled' do
         project.project_feature.update!(wiki_access_level: ProjectFeature::DISABLED)
 
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response['message']).to eq('Ensure the wiki is enabled and has pages.')
@@ -981,13 +1157,13 @@ RSpec.shared_examples 'test web-hook endpoint' do
       it 'executes hook' do
         create(:release, project: project)
 
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:created)
       end
 
       it 'returns error message if not enough data' do
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response['message']).to eq('Ensure the project has releases.')
@@ -998,14 +1174,14 @@ RSpec.shared_examples 'test web-hook endpoint' do
       let(:trigger_name) { 'resource_access_token_events' }
 
       it 'executes hook' do
-        post api("#{hook_uri}/test/#{trigger_name}", user, admin_mode: user.admin?), params: {}
+        post api("#{hook_uri}/test/#{trigger_name}", user), params: {}
 
         expect(response).to have_gitlab_http_status(:created)
       end
     end
 
     it "returns a 400 error when trigger is invalid" do
-      post api("#{hook_uri}/test/xyz", user, admin_mode: user.admin?), params: {}
+      post api("#{hook_uri}/test/xyz", user), params: {}
 
       expect(response).to have_gitlab_http_status(:bad_request)
       expect(json_response['error']).to eq('trigger does not have a valid value')
@@ -1014,7 +1190,7 @@ RSpec.shared_examples 'test web-hook endpoint' do
     it "returns a 422 error when request trigger test is not successful" do
       stub_full_request(hook.url, method: :post).to_return(status: 400, body: 'Error response')
 
-      post api("#{hook_uri}/test/push_events", user, admin_mode: user.admin?), params: {}
+      post api("#{hook_uri}/test/push_events", user), params: {}
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
       expect(json_response['message']).to eq('Error response')
@@ -1023,6 +1199,10 @@ RSpec.shared_examples 'test web-hook endpoint' do
     it_behaves_like 'authorizing granular token permissions', :test_webhook do
       let(:boundary_object) { resource }
       let(:request) { post api("#{hook_uri}/test/push_events", personal_access_token: pat) }
+    end
+
+    it_behaves_like 'a webhook endpoint checking the permission', :test_webhook do
+      let(:request) { post api("#{hook_uri}/test/push_events", user) }
     end
   end
 end
@@ -1040,11 +1220,11 @@ RSpec.shared_examples 'resend web-hook event endpoint' do
     let(:current_user) { user }
 
     def request
-      post api("#{hook_uri}/events/#{log.id}/resend", current_user, admin_mode: current_user.admin?), params: {}
+      post api("#{hook_uri}/events/#{log.id}/resend", current_user), params: {}
     end
 
     def request_with_second_scope
-      post api("#{hook_uri}/events/#{log.id}/resend", user2, admin_mode: user2.admin?), params: {}
+      post api("#{hook_uri}/events/#{log.id}/resend", user2), params: {}
     end
 
     context 'when the rate limit is disabled in application settings' do
@@ -1061,20 +1241,28 @@ RSpec.shared_examples 'resend web-hook event endpoint' do
   end
 
   it 'successfully posts a hook' do
-    post api("#{hook_uri}/events/#{log.id}/resend", user, admin_mode: user.admin?), params: {}
+    post api("#{hook_uri}/events/#{log.id}/resend", user), params: {}
 
     expect(response).to have_gitlab_http_status(:created)
     expect(json_response['response_status']).to eq(200)
   end
 
   it "returns a 404 error when web hook log not found" do
-    post api("#{hook_uri}/events/#{non_existing_record_id}/resend", user, admin_mode: user.admin?), params: {}
+    post api("#{hook_uri}/events/#{non_existing_record_id}/resend", user), params: {}
+
+    expect(response).to have_gitlab_http_status(:not_found)
+  end
+
+  it "returns a 404 error when web hook log is older than the recent window" do
+    travel_to((WebHookLog::MAX_RECENT_DAYS + 1).days.from_now) do
+      post api("#{hook_uri}/events/#{log.id}/resend", user), params: {}
+    end
 
     expect(response).to have_gitlab_http_status(:not_found)
   end
 
   it "return 403 when current user is not authorized" do
-    post api("#{hook_uri}/events/#{log.id}/resend", unauthorized_user, admin_mode: false), params: {}
+    post api("#{hook_uri}/events/#{log.id}/resend", unauthorized_user), params: {}
 
     expect(response).to have_gitlab_http_status(:forbidden)
   end
@@ -1085,16 +1273,44 @@ RSpec.shared_examples 'resend web-hook event endpoint' do
     end
 
     it "returns 422" do
-      post api("#{hook_uri}/events/#{log.id}/resend", user, admin_mode: user.admin?), params: {}
+      post api("#{hook_uri}/events/#{log.id}/resend", user), params: {}
 
       expect(response).to have_gitlab_http_status(:unprocessable_entity)
       expect(json_response['message']).to eq('The hook URL has changed. This log entry cannot be retried.')
     end
   end
 
+  context 'when the request data is not a JSON object' do
+    let_it_be(:log, freeze: false) { create(:web_hook_log, web_hook: hook, request_data: [{ 'key' => 'value' }]) }
+
+    it 'resends the logged request body' do
+      post api("#{hook_uri}/events/#{log.id}/resend", user), params: {}
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(WebMock).to have_requested(:post, stubbed_hostname(hook.url)).with(body: '[{"key":"value"}]').once
+    end
+  end
+
+  context 'when the request data was not logged' do
+    let_it_be(:log, freeze: false) do
+      create(:web_hook_log, web_hook: hook, request_data: WebHookLog::NON_OBJECT_REQUEST_DATA)
+    end
+
+    it 'returns 422' do
+      post api("#{hook_uri}/events/#{log.id}/resend", user), params: {}
+
+      expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      expect(json_response['message']).to eq('The request data was not logged. This log entry cannot be retried.')
+    end
+  end
+
   it_behaves_like 'authorizing granular token permissions', :resend_webhook_event do
     let(:boundary_object) { resource }
     let(:request) { post api("#{hook_uri}/events/#{log.id}/resend", personal_access_token: pat) }
+  end
+
+  it_behaves_like 'a webhook endpoint checking the permission', :resend_webhook_event do
+    let(:request) { post api("#{hook_uri}/events/#{log.id}/resend", user) }
   end
 end
 
@@ -1119,7 +1335,16 @@ RSpec.shared_examples 'get web-hook event endpoint' do
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to include_pagination_headers
         expect(json_response).to be_an Array
-        expect(json_response.pluck('id')).to contain_exactly(*recent_logs.map(&:id))
+        expect(json_response.pluck('id')).to match_array(recent_logs.map(&:id))
+      end
+
+      it 'returns request data that is not a JSON object' do
+        log = create(:web_hook_log, web_hook: hook, request_data: [{ 'key' => 'value' }])
+
+        get api(path, user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.find { |event| event['id'] == log.id }['request_data']).to eq([{ 'key' => 'value' }])
       end
 
       it 'returns 404 when web hook not found' do
@@ -1160,30 +1385,38 @@ RSpec.shared_examples 'get web-hook event endpoint' do
           expect(json_response.pluck('id')).to contain_exactly(log_400.id)
         end
 
+        it 'accepts status codes that Rack 3 dropped' do
+          get api("#{path}?status=306,509,510", user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to be_empty
+        end
+
         describe 'filter by status string' do
           it 'can filter by status client_failure' do
             get api("#{path}?status=client_failure", user)
 
-            expect(json_response.pluck('id')).to contain_exactly(*[log_400, log_404].map(&:id))
+            expect(json_response.pluck('id')).to match_array([log_400, log_404].map(&:id))
           end
 
           it 'can filter by status server_failure' do
             get api("#{path}?status=server_failure", user)
 
-            expect(json_response.pluck('id')).to contain_exactly(*[log_500, log_502, log_internal_error].map(&:id))
+            expect(json_response.pluck('id')).to match_array([log_500, log_502, log_internal_error].map(&:id))
           end
 
           it 'can filter by status successful' do
             get api("#{path}?status=successful", user)
 
-            expect(json_response.pluck('id')).to contain_exactly(*[log_200].map(&:id))
+            expect(json_response.pluck('id')).to match_array([log_200].map(&:id))
           end
 
           it 'can filter by multiple status' do
             get api("#{path}?status=successful,server_failure", user)
 
-            expect(json_response.pluck('id')).to contain_exactly(*[log_200, log_500, log_502,
-              log_internal_error].map(&:id))
+            expect(json_response.pluck('id')).to match_array(
+              [log_200, log_500, log_502, log_internal_error].map(&:id)
+            )
           end
 
           it 'return 400 when invalid status' do
@@ -1199,11 +1432,15 @@ RSpec.shared_examples 'get web-hook event endpoint' do
         let(:boundary_object) { resource }
         let(:request) { get api(path, personal_access_token: pat) }
       end
+
+      it_behaves_like 'a webhook endpoint checking the permission', :read_webhook_event do
+        let(:request) { get api(path, user) }
+      end
     end
 
     describe "unauthorized user" do
       it 'returns 403' do
-        get api(path, unauthorized_user, admin_mode: false)
+        get api(path, unauthorized_user)
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end

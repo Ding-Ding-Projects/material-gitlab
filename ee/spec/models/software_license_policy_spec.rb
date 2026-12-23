@@ -40,7 +40,7 @@ RSpec.describe SoftwareLicensePolicy, feature_category: :software_composition_an
     context 'when associated with a custom_software_license' do
       let(:software_license_spdx_identifier) { nil }
       let_it_be(:project) { create(:project) }
-      let_it_be(:custom_software_license) { create(:custom_software_license) }
+      let_it_be(:custom_software_license) { create(:custom_software_license, project: project) }
 
       subject { build(:software_license_policy, project: project, custom_software_license: custom_software_license, software_license_spdx_identifier: software_license_spdx_identifier) }
 
@@ -49,7 +49,7 @@ RSpec.describe SoftwareLicensePolicy, feature_category: :software_composition_an
       context 'when uniqueness is enforced' do
         before do
           create(:software_license_policy, project: project, custom_software_license: custom_software_license,
-            software_license_spdx_identifier: software_license_spdx_identifier)
+            software_license_spdx_identifier: software_license_spdx_identifier, approval_policy_rule: nil)
         end
 
         context 'with same custom_license, project, and approval_policy' do
@@ -98,26 +98,39 @@ RSpec.describe SoftwareLicensePolicy, feature_category: :software_composition_an
     end
   end
 
-  describe ".by_spdx" do
-    let_it_be(:mit_license_spdx_identifier) { 'MIT' }
-    let_it_be(:mit_policy) { create(:software_license_policy, :with_mit_license) }
+  context 'with approval policy rule' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:security_orchestration_policy_configuration) do
+      create(:security_orchestration_policy_configuration, project: project, security_policy_management_project: project)
+    end
 
-    let_it_be(:apache_license_spdx_identifier) { 'Apache-2.0' }
-    let_it_be(:apache_policy) { create(:software_license_policy, :with_apache_license) }
+    let_it_be(:approval_policy_rule) do
+      create(:approval_policy_rule,
+        security_policy: create(:security_policy, security_orchestration_policy_configuration: security_orchestration_policy_configuration))
+    end
 
-    it { expect(described_class.by_spdx(mit_license_spdx_identifier)).to match_array([mit_policy]) }
-    it { expect(described_class.by_spdx([mit_license_spdx_identifier, apache_license_spdx_identifier])).to match_array([mit_policy, apache_policy]) }
-    it { expect(described_class.by_spdx(SecureRandom.uuid)).to be_empty }
-  end
+    let_it_be(:mit_policy) { create(:software_license_policy, :with_mit_license, project: project, approval_policy_rule: approval_policy_rule) }
 
-  describe '.exclusion_allowed' do
-    let_it_be(:scan_result_policy_read_with_inclusion) { create(:scan_result_policy_read, match_on_inclusion_license: true) }
-    let_it_be(:scan_result_policy_read_without_inclusion) { create(:scan_result_policy_read, match_on_inclusion_license: false) }
-    let!(:mit_policy) { create(:software_license_policy, :with_mit_license) }
-    let!(:mit_policy_with_inclusion) { create(:software_license_policy, :with_mit_license, scan_result_policy_read: scan_result_policy_read_with_inclusion) }
-    let!(:mit_policy_without_inclusion) { create(:software_license_policy, :with_mit_license, scan_result_policy_read: scan_result_policy_read_without_inclusion) }
+    describe ".by_spdx" do
+      let_it_be(:mit_license_spdx_identifier) { 'MIT' }
+      let_it_be(:apache_license_spdx_identifier) { 'Apache-2.0' }
+      let_it_be(:apache_policy) { create(:software_license_policy, :with_apache_license, project: project, approval_policy_rule: approval_policy_rule) }
 
-    it { expect(described_class.exclusion_allowed).to eq([mit_policy_without_inclusion]) }
+      it { expect(described_class.by_spdx(mit_license_spdx_identifier)).to match_array([mit_policy]) }
+      it { expect(described_class.by_spdx([mit_license_spdx_identifier, apache_license_spdx_identifier])).to match_array([mit_policy, apache_policy]) }
+      it { expect(described_class.by_spdx(SecureRandom.uuid)).to be_empty }
+    end
+
+    describe '.exclusion_allowed' do
+      let_it_be(:scan_result_policy_read_with_inclusion) { create(:scan_result_policy_read, project: project, security_orchestration_policy_configuration: security_orchestration_policy_configuration, match_on_inclusion_license: true) }
+      let_it_be(:scan_result_policy_read_without_inclusion) { create(:scan_result_policy_read, project: project, security_orchestration_policy_configuration: security_orchestration_policy_configuration, match_on_inclusion_license: false) }
+      let_it_be(:mit_policy_with_inclusion) { create(:software_license_policy, :with_mit_license, project: project, approval_policy_rule: approval_policy_rule, scan_result_policy_read: scan_result_policy_read_with_inclusion) }
+      let_it_be(:mit_policy_without_inclusion) { create(:software_license_policy, :with_mit_license, project: project, approval_policy_rule: approval_policy_rule, scan_result_policy_read: scan_result_policy_read_without_inclusion) }
+      let_it_be(:denied_policy_with_inclusion) { create(:software_license_policy, :denied, :with_apache_license, project: project, approval_policy_rule: approval_policy_rule, scan_result_policy_read: scan_result_policy_read_with_inclusion) }
+      let_it_be(:denied_policy_without_inclusion) { create(:software_license_policy, :denied, :with_apache_license, project: project, approval_policy_rule: approval_policy_rule, scan_result_policy_read: scan_result_policy_read_without_inclusion) }
+
+      it { expect(described_class.exclusion_allowed).to eq([mit_policy_without_inclusion]) }
+    end
   end
 
   describe "#name" do
@@ -127,8 +140,8 @@ RSpec.describe SoftwareLicensePolicy, feature_category: :software_composition_an
           software_license_spdx_identifier: nil)
       end
 
-      let_it_be(:project) { create(:project) }
-      let_it_be(:custom_software_license) { create(:custom_software_license) }
+      let(:project) { build_stubbed(:project) }
+      let(:custom_software_license) { build_stubbed(:custom_software_license) }
 
       specify { expect(software_license_policy.name).to eql(software_license_policy.custom_software_license.name) }
     end
@@ -151,9 +164,9 @@ RSpec.describe SoftwareLicensePolicy, feature_category: :software_composition_an
     end
 
     with_them do
-      subject { build(:software_license_policy, classification: classification) }
+      subject(:software_license_policy) { build(:software_license_policy, classification: classification) }
 
-      it { expect(subject.approval_status).to eql(approval_status) }
+      it { expect(software_license_policy.approval_status).to eql(approval_status) }
     end
   end
 
@@ -164,7 +177,7 @@ RSpec.describe SoftwareLicensePolicy, feature_category: :software_composition_an
 
     context 'when associated with a custom_software_license' do
       let(:software_license_spdx_identifier) { nil }
-      let_it_be(:custom_software_license) { create(:custom_software_license) }
+      let(:custom_software_license) { build_stubbed(:custom_software_license) }
 
       it { is_expected.to be_nil }
     end

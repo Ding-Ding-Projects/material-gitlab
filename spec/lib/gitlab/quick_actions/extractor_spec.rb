@@ -9,10 +9,10 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
     Class.new do
       include Gitlab::QuickActions::Dsl
 
-      command(:reopen, :open, :close) {}
-      command(:assign) {}
-      command(:label) {}
-      command(:power) {}
+      command(:reopen, :open, :close) { nil }
+      command(:assign) { nil }
+      command(:label) { nil }
+      command(:power) { nil }
       command(:noop_command)
       substitution(:substitution) { 'foo' }
       substitution :shrug do
@@ -53,7 +53,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
 
   describe '#extract_commands' do
     describe 'command with no argument' do
-      context 'at the start of content' do
+      context 'when at the start of content' do
         it_behaves_like 'command with no argument' do
           let(:original_msg) { "/reopen\nworld" }
           let(:final_msg) { "world" }
@@ -77,7 +77,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
         end
       end
 
-      context 'at the end of content' do
+      context 'when at the end of content' do
         it_behaves_like 'command with no argument' do
           let(:original_msg) { "hello\n/reopen" }
           let(:final_msg) { "hello" }
@@ -86,7 +86,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
     end
 
     describe 'command with a single argument' do
-      context 'at the start of content' do
+      context 'when at the start of content' do
         it_behaves_like 'command with a single argument' do
           let(:original_msg) { "/assign @joe\nworld" }
           let(:final_msg) { "world" }
@@ -118,7 +118,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
         end
       end
 
-      context 'at the end of content' do
+      context 'when at the end of content' do
         it_behaves_like 'command with a single argument' do
           let(:original_msg) { "hello\n/assign @joe" }
           let(:final_msg) { "hello" }
@@ -137,7 +137,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
     end
 
     describe 'command with multiple arguments' do
-      context 'at the start of content' do
+      context 'when at the start of content' do
         it_behaves_like 'command with multiple arguments' do
           let(:original_msg) { %(/label ~foo ~"bar baz" label\nworld) }
           let(:final_msg) { "world" }
@@ -161,7 +161,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
         end
       end
 
-      context 'at the end of content' do
+      context 'when at the end of content' do
         it_behaves_like 'command with multiple arguments' do
           let(:original_msg) { %(hello\n/label ~foo ~"bar baz" label) }
           let(:final_msg) { "hello" }
@@ -182,7 +182,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
     describe 'command with keep_actions' do
       let(:keep_actions) { true }
 
-      context 'at the start of content' do
+      context 'when at the start of content' do
         it_behaves_like 'command with a single argument' do
           let(:original_msg) { "/assign @joe\nworld" }
           let(:final_msg) { "<p>/assign @joe</p>\nworld" }
@@ -196,7 +196,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
         end
       end
 
-      context 'at the end of content' do
+      context 'when at the end of content' do
         it_behaves_like 'command with a single argument' do
           let(:original_msg) { "hello\n/assign @joe" }
           let(:final_msg) { "hello\n<p>/assign @joe</p>" }
@@ -333,7 +333,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
       expect(msg).to eq "```\nsome blockcode\n```\n```\nmore blockcode\n```"
     end
 
-    context 'does not extract commands inside' do
+    context 'with commands inside non-extractable blocks' do
       where(:description, :text) do
         'block HTML tags'               | "Hello\r\n<div>\r\nText\r\n/close\r\n/assign @user\r\n</div>\r\n\r\nWorld"
         'raw HTML with sourcepos'       | "<p data-sourcepos=\"0:1-2:10\">\r\n/close\r\n</p>"
@@ -376,7 +376,7 @@ RSpec.describe Gitlab::QuickActions::Extractor, feature_category: :team_planning
     end
 
     it 'fails fast for strings with many newlines' do
-      msg = '`' + ("\n" * 100_000)
+      msg = "`#{"\n" * 100_000}"
 
       expect do
         Timeout.timeout(3.seconds) { extractor.extract_commands(msg) }

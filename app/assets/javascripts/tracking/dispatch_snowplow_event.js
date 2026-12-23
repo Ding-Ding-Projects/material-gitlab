@@ -46,7 +46,7 @@ export function dispatchSnowplowEvent(
     return true;
   } catch (error) {
     // Override gon.feature_category as this code loads on all pages
-    Sentry.captureException(error, { tags: { feature_category: 'product_analytics' } });
+    Sentry.captureException(error, { tags: { feature_category: 'application_instrumentation' } });
     return false;
   }
 }

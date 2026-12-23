@@ -148,7 +148,7 @@ describe('ee/amazon_q_settings/components/app.vue', () => {
       expect(findDisconnectButton().exists()).toBe(false);
     });
 
-    it('does not render disconnect sucess', () => {
+    it('does not render disconnect success', () => {
       expect(findDisconnectSuccess().exists()).toBe(false);
     });
 
@@ -410,12 +410,14 @@ describe('ee/amazon_q_settings/components/app.vue', () => {
       expect(findSaveWarning().exists()).toBe(false);
     });
 
-    it('when disconnect button is pressed, shows warning', async () => {
-      expect(findDisconnectWarning().attributes('visible')).toBeUndefined();
+    describe('when disconnect button is pressed', () => {
+      it('shows warning', async () => {
+        expect(findDisconnectWarning().attributes('visible')).toBeUndefined();
 
-      await findDisconnectButton().vm.$emit('click');
+        await findDisconnectButton().vm.$emit('click');
 
-      expect(findDisconnectWarning().attributes('visible')).toBeDefined();
+        expect(findDisconnectWarning().attributes('visible')).toBeDefined();
+      });
     });
 
     describe('when submitting', () => {

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: JaCoCo XML 보고서를 사용하여 머지 리퀘스트 미분 뷰에 라인별 테스트 범위 주석을 표시합니다.
 title: JaCoCo 범위 시각화
 ---

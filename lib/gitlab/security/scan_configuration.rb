@@ -27,7 +27,7 @@ module Gitlab
 
         return false unless permission
 
-        user.can?(permission, project)
+        Ability.allowed?(user, permission, project)
       end
 
       def can_enable_by_merge_request?

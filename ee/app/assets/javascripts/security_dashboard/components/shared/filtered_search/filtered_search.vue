@@ -2,8 +2,11 @@
 import { nextTick } from 'vue';
 import { GlFilteredSearch } from '@gitlab/ui';
 import { isEqual } from 'lodash-es';
-import { OPERATOR_NOT } from '~/vue_shared/components/filtered_search_bar/constants';
-import { ALL_ID } from './constants';
+import {
+  FILTERED_SEARCH_TERM,
+  OPERATOR_NOT,
+} from '~/vue_shared/components/filtered_search_bar/constants';
+import { ALL_ID, TRACKED_REF_TYPE } from './constants';
 
 export default {
   name: 'FilteredSearch',
@@ -28,6 +31,9 @@ export default {
   data() {
     return {
       value: [],
+      // Temporary until https://gitlab.com/gitlab-org/gitlab/-/issues/612168
+      appliedTrackedRefs: [],
+      filteredSearchKey: 0,
     };
   },
   computed: {
@@ -40,9 +46,34 @@ export default {
         dashboardType: this.dashboardType,
       };
     },
+    selectedTrackedRefs() {
+      return this.filteredValue.find(({ type }) => type === TRACKED_REF_TYPE)?.value.data ?? [];
+    },
+    // Temporary until https://gitlab.com/gitlab-org/gitlab/-/issues/612168: default-branch-only
+    // tokens read the last applied refs from their config, because a sibling's live value is
+    // nulled while that sibling is being edited.
+    availableTokens() {
+      return this.tokens.map((token) =>
+        token.defaultBranchOnly ? { ...token, appliedTrackedRefs: this.appliedTrackedRefs } : token,
+      );
+    },
+  },
+  watch: {
+    // An attribute placeholder from the URL is removed when the loaded categories do not include its type.
+    tokens() {
+      const removedTypes = this.value
+        .filter(({ type }) => type !== FILTERED_SEARCH_TERM && !this.getTokenDefinition(type))
+        .map(({ type }) => type);
+      if (!removedTypes.length) return;
+
+      this.value = this.value.filter(({ type }) => !removedTypes.includes(type));
+      this.updateUrlParams(removedTypes);
+      this.emitFilters();
+    },
   },
   created() {
     this.value = this.tokens.map(this.buildInitialValue).filter(({ value }) => value.data?.length);
+    this.dropOutOfScopeValues();
 
     this.updateUrlParams();
     this.emitFilters();
@@ -92,22 +123,49 @@ export default {
     },
     transformFilters(type, { data, operator }, filters) {
       const token = this.getTokenComponent(type);
+      // GlFilteredSearch nulls a token's data while it is being edited; a sibling token's
+      // destroy can trigger an update in that state. Treat it as an empty selection.
+      const values = data ?? [];
       if (token?.transformFilters) {
-        return token.transformFilters(data, { filters, operator, ...this.context });
+        return token.transformFilters(values, { filters, operator, type, ...this.context });
       }
       return {
-        [type]: Array.isArray(data) ? data.filter((i) => i !== ALL_ID) : data,
+        [type]: Array.isArray(values) ? values.filter((i) => i !== ALL_ID) : values,
       };
     },
-    transformQueryParams(type, data = []) {
+    transformQueryParams(type, data) {
       const tokenDef = this.getTokenDefinition(type);
       const component = tokenDef?.token;
-      if (isEqual(data, this.getDefaultValues(tokenDef))) return undefined;
+      // Data is null while the token is being edited and undefined when it was destroyed.
+      const values = data ?? [];
+      if (isEqual(values, this.getDefaultValues(tokenDef))) return undefined;
 
       if (component?.transformQueryParams) {
-        return component.transformQueryParams(data, tokenDef);
+        return component.transformQueryParams(values, tokenDef);
       }
-      return Array.isArray(data) ? data.join(',') : data;
+      return Array.isArray(values) ? values.join(',') : values;
+    },
+    // Temporary until https://gitlab.com/gitlab-org/gitlab/-/issues/612168 (malware) and
+    // https://gitlab.com/gitlab-org/gitlab/-/issues/644820 (security context): a
+    // default-branch-only filter cannot be applied next to a ref it has no data for.
+    isOutOfScope(tokenType) {
+      if (!this.getTokenDefinition(tokenType)?.defaultBranchOnly) return false;
+
+      return !this.selectedTrackedRefs.every(
+        (ref) => ref !== ALL_ID && ref.id === this.defaultBranchContext?.id,
+      );
+    },
+    // Dropped here in one pass: tokens that destroy themselves in the same tick remove each
+    // other's neighbours, because GlFilteredSearch destroys by render-time index.
+    dropOutOfScopeValues() {
+      const outOfScopeTypes = this.value.map(({ type }) => type).filter(this.isOutOfScope);
+      if (!outOfScopeTypes.length) return;
+
+      this.value = this.value.filter(({ type }) => !outOfScopeTypes.includes(type));
+      // GlFilteredSearch keeps its active token index when the value shrinks from outside, which
+      // can leave it without its trailing input. A remount resets the index. Drop the `key` once
+      // https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/work_items/3803 is fixed.
+      this.filteredSearchKey += 1;
     },
     emitFilters() {
       const filters = {};
@@ -115,17 +173,27 @@ export default {
         Object.assign(filters, this.transformFilters(type, value, filters));
       }
 
+      this.appliedTrackedRefs = this.selectedTrackedRefs;
       this.$emit('filters-changed', filters);
     },
-    updateUrlParams() {
+    updateUrlParams(removedTypes = []) {
       const params = {};
+
+      const clearParamsFor = (type) => {
+        params[type] = undefined;
+        params[`not[${type}]`] = undefined;
+      };
+
+      // The removed types are no longer in `tokens`, so their params have to be cleared explicitly.
+      for (const removedType of removedTypes) {
+        clearParamsFor(removedType);
+      }
 
       for (const { type } of this.tokens) {
         const { data, operator } = this.getSelectedValue(type);
         const value = this.transformQueryParams(type, data);
 
-        params[type] = undefined;
-        params[`not[${type}]`] = undefined;
+        clearParamsFor(type);
 
         // "!=" uses the negation key (e.g. "not[severity]"), everything else
         // uses the standard key (e.g. "severity").
@@ -144,6 +212,7 @@ export default {
       // this.value to reflect the latest state after token-complete/token-destroy events.
       await nextTick();
       await nextTick();
+      this.dropOutOfScopeValues();
       this.updateUrlParams();
       this.emitFilters();
     },
@@ -152,9 +221,10 @@ export default {
 </script>
 <template>
   <gl-filtered-search
+    :key="filteredSearchKey"
     v-model="value"
     :placeholder="s__('SecurityReports|Filter results...')"
-    :available-tokens="tokens"
+    :available-tokens="availableTokens"
     @token-complete="update"
     @token-destroy="update"
     @clear="update"

@@ -9,7 +9,6 @@ import PersistedPagination from '~/packages_and_registries/shared/components/per
 import PersistedSearch from '~/packages_and_registries/shared/components/persisted_search.vue';
 import TagsLoader from '~/packages_and_registries/shared/components/tags_loader.vue';
 import { FILTERED_SEARCH_TERM } from '~/vue_shared/components/filtered_search_bar/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   getPageParams,
   getNextPageParams,
@@ -20,8 +19,7 @@ import {
   ALERT_DANGER_TAG,
   ALERT_SUCCESS_TAGS,
   ALERT_DANGER_TAGS,
-  REMOVE_TAGS_BUTTON_TITLE,
-  TAGS_LIST_TITLE,
+  REMOVE_TAG_DISABLED_FOR_ARCHIVED,
   GRAPHQL_PAGE_SIZE,
   GRAPHQL_PAGE_SIZE_METADATA_ENABLED,
   FETCH_IMAGES_LIST_ERROR_MESSAGE,
@@ -48,7 +46,7 @@ export default {
     PersistedPagination,
     PersistedSearch,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: ['config'],
   props: {
     id: {
@@ -65,11 +63,15 @@ export default {
       default: false,
       required: false,
     },
+    showArchivedHint: {
+      type: Boolean,
+      default: false,
+      required: false,
+    },
   },
   emits: ['delete'],
   i18n: {
-    REMOVE_TAGS_BUTTON_TITLE,
-    TAGS_LIST_TITLE,
+    REMOVE_TAG_DISABLED_FOR_ARCHIVED,
   },
   apollo: {
     containerRepository: {
@@ -109,6 +111,10 @@ export default {
     },
     hideBulkDelete() {
       return this.hasNoTags || this.tags.length === this.unSelectableItemIds.length;
+    },
+    // On archived projects, show the delete actions disabled with a hint instead of hiding them.
+    showDeleteActions() {
+      return !this.hideBulkDelete || this.showArchivedHint;
     },
     unSelectableItemIds() {
       return this.tags
@@ -161,6 +167,13 @@ export default {
     },
   },
   methods: {
+    archivedHintFor(tag) {
+      if (!this.showArchivedHint) return '';
+      const { immutable, minimumAccessLevelForDelete } = tag.protection ?? {};
+      return immutable || minimumAccessLevelForDelete === 'ADMIN'
+        ? ''
+        : this.$options.i18n.REMOVE_TAG_DISABLED_FOR_ARCHIVED;
+    },
     deleteTags(toBeDeleted) {
       this.itemsToBeDeleted = toBeDeleted;
       this.track('click_button');
@@ -251,7 +264,7 @@ export default {
       />
       <template v-else>
         <registry-list
-          :hidden-delete="hideBulkDelete"
+          :hidden-delete="!showDeleteActions"
           :items="tags"
           :un-selectable-item-ids="unSelectableItemIds"
           id-property="name"
@@ -264,7 +277,8 @@ export default {
               :disabled="disabled"
               :selected="isSelected(item)"
               :selectable="isSelectable(item)"
-              :can-delete="!hideBulkDelete"
+              :can-delete="showDeleteActions"
+              :disabled-tooltip="archivedHintFor(item)"
               @select="selectItem(item)"
               @delete="deleteTags([item])"
             />
@@ -283,7 +297,7 @@ export default {
     <div v-if="!isDeleteInProgress" class="gl-flex gl-justify-center">
       <persisted-pagination
         use-router
-        class="gl-mt-3"
+        pagination-class="gl-mt-3"
         :pagination="tagsPageInfo"
         @prev="fetchPreviousPage"
         @next="fetchNextPage"

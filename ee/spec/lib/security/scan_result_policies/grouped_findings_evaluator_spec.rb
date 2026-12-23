@@ -108,29 +108,6 @@ RSpec.describe Security::ScanResultPolicies::GroupedFindingsEvaluator, feature_c
         }
       end
 
-      context 'when the security_policies_malware_attribute flag is disabled' do
-        before do
-          stub_feature_flags(security_policies_malware_attribute: false)
-        end
-
-        it 'returns only the standard result', :aggregate_failures do
-          results = grouped_results
-
-          expect(results.length).to eq(1)
-          expect(results.first.vulnerabilities_allowed).to eq(1)
-          expect(results.first.vulnerability_states).to eq(%w[detected])
-        end
-
-        it 'never queries with malicious: true' do
-          allow(Security::ScanResultPolicies::FindingsFinder).to receive(:new).and_call_original
-
-          grouped_results
-
-          expect(Security::ScanResultPolicies::FindingsFinder).not_to have_received(:new)
-            .with(project, pipeline, hash_including(malicious: true))
-        end
-      end
-
       it 'returns an additional malicious GroupResult with vulnerabilities_allowed: 0', :aggregate_failures do
         results = grouped_results
 
@@ -174,6 +151,56 @@ RSpec.describe Security::ScanResultPolicies::GroupedFindingsEvaluator, feature_c
 
         expect(results.length).to eq(1)
         expect(results.first.vulnerabilities_allowed).to eq(2)
+      end
+    end
+
+    context 'with dependency settings' do
+      let(:dependency_filter) { instance_double(Security::ScanResultPolicies::DependencyFilter, filter: []) }
+      let(:params) do
+        {
+          severity_levels: %w[critical high],
+          scanner_configurations: [
+            { type: 'sast' },
+            { type: 'dependency_scanning', dependency_change: 'introduced' }
+          ],
+          dependency_filter: dependency_filter
+        }
+      end
+
+      it 'filters only the dependency scanning group', :aggregate_failures do
+        sast_result, ds_result = grouped_results
+
+        expect(sast_result).to have_attributes(uuids: [sast_finding_high.uuid], dependency_filtered: false)
+        expect(ds_result).to have_attributes(uuids: [], dependency_filtered: true)
+        expect(dependency_filter).to have_received(:filter)
+          .with([[ds_finding.uuid, anything]], dependency_change: 'introduced', dependency_type: nil)
+      end
+
+      context 'with dependency_type' do
+        let(:params) do
+          {
+            scanner_configurations: [{ type: 'dependency_scanning', dependency_type: 'direct' }],
+            dependency_filter: dependency_filter
+          }
+        end
+
+        before do
+          allow(dependency_filter).to receive(:filter).and_return([ds_finding.uuid])
+        end
+
+        it 'passes the type to the filter and keeps the surviving finding', :aggregate_failures do
+          expect(grouped_results.last).to have_attributes(uuids: [ds_finding.uuid], dependency_filtered: true)
+          expect(dependency_filter).to have_received(:filter)
+            .with([[ds_finding.uuid, anything]], dependency_change: nil, dependency_type: 'direct')
+        end
+      end
+
+      context 'without a dependency filter' do
+        let(:dependency_filter) { nil }
+
+        it 'returns the dependency scanning findings unfiltered' do
+          expect(grouped_results.last).to have_attributes(uuids: [ds_finding.uuid], dependency_filtered: false)
+        end
       end
     end
 

@@ -2,7 +2,7 @@
 
 module Gitlab
   class UserAccess
-    extend Gitlab::Cache::RequestCache
+    extend Gitlab::SafeRequestStore::RequestCache
 
     request_cache_key do
       [user&.id, container&.to_global_id]
@@ -23,7 +23,7 @@ module Gitlab
 
       permission_cache[action] =
         permission_cache.fetch(action) do
-          user.can?(action, container)
+          Ability.allowed?(user, action, container)
         end
     end
 
@@ -34,8 +34,8 @@ module Gitlab
     def allowed?
       return false unless can_access_git?
 
-      if user.requires_ldap_check? && user.try_obtain_ldap_lease
-        return false unless Gitlab::Auth::Ldap::Access.allowed?(user)
+      if user.requires_ldap_check? && user.try_obtain_ldap_lease && !Gitlab::Auth::Ldap::Access.allowed?(user)
+        return false
       end
 
       true
@@ -47,7 +47,7 @@ module Gitlab
       if protected?(ProtectedTag, ref)
         protected_tag_accessible_to?(ref, action: :create)
       else
-        user.can?(:admin_tag, container)
+        Ability.allowed?(user, :create_repository_tag, container)
       end
     end
 
@@ -55,7 +55,7 @@ module Gitlab
       return false unless can_access_git?
 
       if protected?(ProtectedBranch, ref)
-        user.can?(:destroy_protected_branch, container)
+        Ability.allowed?(user, :delete_protected_branch, container)
       else
         can_push?
       end
@@ -67,6 +67,19 @@ module Gitlab
 
     def can_run_pipeline_on_branch?(ref)
       can_update_branch?(ref)
+    end
+
+    # Used by the pipeline and job policies to decide whether an existing pipeline on a branch
+    # can be retried, canceled or played. Separate from #can_run_pipeline_on_branch? so that
+    # EE can relax it for pipelines only, without the bot pipeline fallback.
+    def can_manage_pipeline_on_branch?(ref)
+      can_update_branch?(ref)
+    end
+
+    # Separate from #can_create_tag? so that EE can relax it for pipelines only,
+    # without also allowing tags to be created.
+    def can_run_pipeline_on_tag?(ref)
+      can_create_tag?(ref)
     end
 
     request_cache def can_push_to_branch?(ref)
@@ -95,7 +108,7 @@ module Gitlab
     attr_reader :skip_collaboration_check
 
     def can_push?
-      user.can?(push_ability, container)
+      Ability.allowed?(user, push_ability, container)
     end
 
     def can_collaborate?(ref)
@@ -115,7 +128,7 @@ module Gitlab
     end
 
     request_cache def can_access_git?
-      user && user.can?(:access_git)
+      user && Ability.allowed?(user, :access_git)
     end
 
     def protected_branch_accessible_to?(ref, action:)

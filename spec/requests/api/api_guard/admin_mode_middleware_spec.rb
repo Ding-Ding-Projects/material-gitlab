@@ -3,13 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe API::APIGuard::AdminModeMiddleware, :request_store, feature_category: :shared do
-  let(:user) { create(:admin) }
-
   it 'is loaded' do
     expect(API::API.middleware).to include([:use, described_class])
   end
 
   context 'when there is an exception in the api call' do
+    let(:user) { build_stubbed(:admin) }
     let(:app) do
       Class.new(API::API) do
         get 'willfail' do

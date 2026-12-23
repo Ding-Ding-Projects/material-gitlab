@@ -41,13 +41,28 @@ module Resolvers
           "Full paths of subgroups to filter by. Only applies when querying pipeline " \
           "analytics for a group (maximum is #{MAX_SUBGROUP_PATHS})."
 
-      def resolve(lookahead:, source: nil, ref: nil, from_time: nil, to_time: nil, subgroup_full_paths: nil)
+      argument :name_search, GraphQL::Types::String,
+        required: false,
+        validates: { length: { maximum: ::Ci::PipelineMetadata::NAME_MAX_LENGTH } },
+        experiment: { milestone: '19.6' },
+        description: 'Search by pipeline name (partial match, maximum is ' \
+          "#{::Ci::PipelineMetadata::NAME_MAX_LENGTH} characters). Applies only to `aggregate` and `timeSeries`. " \
+          'Returns an error if the `pipeline_analytics_siphon` feature flag is disabled.'
+
+      def resolve(
+        lookahead:, source: nil, ref: nil, from_time: nil, to_time: nil,
+        subgroup_full_paths: nil, name_search: nil
+      )
+        validate_name_search!(name_search)
+
         period = lookahead.selection(:time_series)&.arguments&.fetch(:period)
+
         base_service_args = {
           current_user: context[:current_user], container: container,
           source: source, ref: ref,
           from_time: from_time, to_time: to_time,
-          subgroup_full_paths: subgroup_full_paths
+          subgroup_full_paths: subgroup_full_paths,
+          name_search: name_search
         }
 
         legacy_fields(lookahead).then do |result|
@@ -62,6 +77,15 @@ module Resolvers
       end
 
       private
+
+      # Checked before any field is resolved so a query that selects only the
+      # legacy fields cannot skip it.
+      def validate_name_search!(name_search)
+        return if name_search.blank? || Feature.enabled?(:pipeline_analytics_siphon, container)
+
+        raise Gitlab::Graphql::Errors::ArgumentError,
+          '`nameSearch` requires the `pipeline_analytics_siphon` feature flag to be enabled.'
+      end
 
       def call_service(base_service_args, lookahead, field, service)
         return {} unless any_field_selected?(lookahead, field)

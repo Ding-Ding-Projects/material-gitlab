@@ -13,6 +13,28 @@ RSpec.describe SecretsManagement::ProjectSecretsManager, feature_category: :secr
 
   it_behaves_like 'a secrets manager'
 
+  # Read back with `find`, as the request after a transfer would.
+  describe '#usable? after the project moves' do
+    let_it_be(:old_root) { create(:group) }
+    let_it_be(:other_root) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: old_root) }
+    let_it_be_with_reload(:moved_project) { create(:project, group: old_root) }
+
+    let!(:moved_secrets_manager) { create(:project_secrets_manager, :active, project: moved_project) }
+
+    it 'returns false after a move to another root namespace' do
+      moved_project.update!(namespace: other_root)
+
+      expect(described_class.find(moved_secrets_manager.id).usable?).to be(false)
+    end
+
+    it 'returns true after a move inside the same root namespace' do
+      moved_project.update!(namespace: subgroup)
+
+      expect(described_class.find(moved_secrets_manager.id).usable?).to be(true)
+    end
+  end
+
   describe '#pending_deprovision_task?' do
     it 'delegates to ProjectSecretsManagerMaintenanceTask.deprovision_pending_for?' do
       expect(SecretsManagement::ProjectSecretsManagerMaintenanceTask)
@@ -110,6 +132,29 @@ RSpec.describe SecretsManagement::ProjectSecretsManager, feature_category: :secr
   describe '#org_path' do
     it 'returns org_<organization_id>' do
       expect(secrets_manager.org_path).to eq("org_#{project.organization_id}")
+    end
+
+    context 'when the project moves to a different organization' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      it 'keeps the organization the secrets manager was created under' do
+        original_organization_id = secrets_manager.organization_id
+
+        project.update_column(:organization_id, other_organization.id)
+        secrets_manager.reload
+
+        expect(secrets_manager.org_path).to eq("org_#{original_organization_id}")
+        expect(secrets_manager.full_project_namespace_path)
+          .to start_with("org_#{original_organization_id}/")
+      end
+    end
+
+    context 'when the record is not saved yet' do
+      subject(:secrets_manager) { build(:project_secrets_manager, project: project) }
+
+      it 'uses the organization of the project' do
+        expect(secrets_manager.org_path).to eq("org_#{project.organization_id}")
+      end
     end
   end
 

@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe API::Admin::Security::CompliancePolicySettings, feature_category: :security_policy_management do
   let_it_be(:admin) { create(:admin) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:group) { create(:group) }
   let_it_be(:default_organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- API manages self-managed instance-wide setting. Support for organization-level settings will be added later.
+  let_it_be(:group) { create(:group, organization: default_organization) }
   let(:params) { { csp_namespace_id: nil } }
 
   shared_examples 'requires admin authentication' do |verb|
@@ -121,6 +121,89 @@ RSpec.describe API::Admin::Security::CompliancePolicySettings, feature_category:
         end
       end
 
+      describe 'audit events' do
+        let_it_be(:other_group) { create(:group, organization: default_organization) }
+
+        before do
+          stub_licensed_features(security_orchestration_policies: true, admin_audit_log: true)
+        end
+
+        def last_audit_event_details
+          AuditEvents::InstanceAuditEvent.last.details
+        end
+
+        context 'when the group is assigned for the first time' do
+          it 'records an instance audit event naming the new group', :aggregate_failures do
+            expect { put api(path, admin, admin_mode: true), params: { csp_namespace_id: group.id } }
+              .to change { AuditEvents::InstanceAuditEvent.count }.by(1)
+
+            expect(last_audit_event_details).to include(
+              event_name: 'compliance_and_security_policy_group_updated',
+              custom_message: "Assigned #{group.full_path} as the Compliance and Security Policy group",
+              from: nil,
+              to: group.full_path
+            )
+          end
+        end
+
+        context 'when the group is changed' do
+          before do
+            policy_setting.update_column(:csp_namespace_id, other_group.id)
+          end
+
+          it 'records an instance audit event naming both groups', :aggregate_failures do
+            expect { put api(path, admin, admin_mode: true), params: { csp_namespace_id: group.id } }
+              .to change { AuditEvents::InstanceAuditEvent.count }.by(1)
+
+            expect(last_audit_event_details).to include(
+              event_name: 'compliance_and_security_policy_group_updated',
+              custom_message: "Changed the Compliance and Security Policy group from #{other_group.full_path} " \
+                "to #{group.full_path}",
+              from: other_group.full_path,
+              to: group.full_path
+            )
+          end
+        end
+
+        context 'when the group is removed' do
+          before do
+            policy_setting.update_column(:csp_namespace_id, group.id)
+          end
+
+          it 'records an instance audit event naming the removed group', :aggregate_failures do
+            expect { put api(path, admin, admin_mode: true), params: { csp_namespace_id: nil } }
+              .to change { AuditEvents::InstanceAuditEvent.count }.by(1)
+
+            expect(last_audit_event_details).to include(
+              event_name: 'compliance_and_security_policy_group_updated',
+              custom_message: "Removed #{group.full_path} as the Compliance and Security Policy group",
+              from: group.full_path,
+              to: nil
+            )
+          end
+        end
+
+        context 'when the group is unchanged' do
+          before do
+            policy_setting.update_column(:csp_namespace_id, group.id)
+          end
+
+          it 'does not record an audit event' do
+            expect { put api(path, admin, admin_mode: true), params: { csp_namespace_id: group.id } }
+              .not_to change { AuditEvents::InstanceAuditEvent.count }
+          end
+        end
+
+        context 'when the update fails validation' do
+          let_it_be(:subgroup) { create(:group, parent: group) }
+
+          it 'does not record an audit event' do
+            expect { put api(path, admin, admin_mode: true), params: { csp_namespace_id: subgroup.id } }
+              .not_to change { AuditEvents::InstanceAuditEvent.count }
+          end
+        end
+      end
+
       context 'with nil csp_namespace_id' do
         before do
           policy_setting.update_column(:csp_namespace_id, group.id)
@@ -168,6 +251,17 @@ RSpec.describe API::Admin::Security::CompliancePolicySettings, feature_category:
 
             expect(response).to have_gitlab_http_status(:unprocessable_entity)
             expect(json_response['message']).to include('CSP namespace must be a top level Group')
+          end
+        end
+
+        context 'when group belongs to a different organization' do
+          let_it_be(:other_organization_group) { create(:group) }
+
+          it 'returns validation errors' do
+            put api(path, admin, admin_mode: true), params: { csp_namespace_id: other_organization_group.id }
+
+            expect(response).to have_gitlab_http_status(:unprocessable_entity)
+            expect(json_response['message']).to include('CSP namespace must belong to the same organization')
           end
         end
       end

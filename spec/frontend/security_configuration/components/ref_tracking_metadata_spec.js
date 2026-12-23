@@ -37,30 +37,46 @@ describe('RefTrackingMetadata component', () => {
       expect(findRefName().text()).toBe(createTrackedRef().name);
     });
 
-    it('shows default badge when isDefault is true', () => {
-      createComponent({ trackedRef: createTrackedRef({ isDefault: true }) });
+    describe('when isDefault is true', () => {
+      beforeEach(() => {
+        createComponent({ trackedRef: createTrackedRef({ isDefault: true }) });
+      });
 
-      expect(findDefaultBadge().props()).toMatchObject({
-        variant: 'info',
+      it('shows default badge', () => {
+        expect(findDefaultBadge().props()).toMatchObject({
+          variant: 'info',
+        });
       });
     });
 
-    it('hides default badge when isDefault is false', () => {
-      createComponent({ trackedRef: createTrackedRef({ isDefault: false }) });
+    describe('when isDefault is false', () => {
+      beforeEach(() => {
+        createComponent({ trackedRef: createTrackedRef({ isDefault: false }) });
+      });
 
-      expect(findDefaultBadge().exists()).toBe(false);
+      it('hides default badge', () => {
+        expect(findDefaultBadge().exists()).toBe(false);
+      });
     });
 
-    it('shows protected badge when isProtected is true', () => {
-      createComponent({ trackedRef: createTrackedRef({ isProtected: true }) });
+    describe('when isProtected is true', () => {
+      beforeEach(() => {
+        createComponent({ trackedRef: createTrackedRef({ isProtected: true }) });
+      });
 
-      expect(findProtectedBadge().exists()).toBe(true);
+      it('shows protected badge', () => {
+        expect(findProtectedBadge().exists()).toBe(true);
+      });
     });
 
-    it('hides protected badge when isProtected is false', () => {
-      createComponent({ trackedRef: createTrackedRef({ isProtected: false }) });
+    describe('when isProtected is false', () => {
+      beforeEach(() => {
+        createComponent({ trackedRef: createTrackedRef({ isProtected: false }) });
+      });
 
-      expect(findProtectedBadge().exists()).toBe(false);
+      it('hides protected badge', () => {
+        expect(findProtectedBadge().exists()).toBe(false);
+      });
     });
   });
 
@@ -125,20 +141,28 @@ describe('RefTrackingMetadata component', () => {
       expect(findTimeAgoTooltip().props('time')).toBe(createTrackedRef().commit.authoredDate);
     });
 
-    it('does not display TimeAgoTooltip when authoredDate is invalid', () => {
-      createComponent({
-        trackedRef: createTrackedRef({
-          commit: { ...createTrackedRef().commit, authoredDate: 'invalid' },
-        }),
+    describe('when authoredDate is invalid', () => {
+      beforeEach(() => {
+        createComponent({
+          trackedRef: createTrackedRef({
+            commit: { ...createTrackedRef().commit, authoredDate: 'invalid' },
+          }),
+        });
       });
 
-      expect(findTimeAgoTooltip().exists()).toBe(false);
+      it('does not display TimeAgoTooltip', () => {
+        expect(findTimeAgoTooltip().exists()).toBe(false);
+      });
     });
 
-    it('does not display TimeAgoTooltip when commit is null', () => {
-      createComponent({ trackedRef: createTrackedRef({ commit: null }) });
+    describe('when commit is null', () => {
+      beforeEach(() => {
+        createComponent({ trackedRef: createTrackedRef({ commit: null }) });
+      });
 
-      expect(findTimeAgoTooltip().exists()).toBe(false);
+      it('does not display TimeAgoTooltip', () => {
+        expect(findTimeAgoTooltip().exists()).toBe(false);
+      });
     });
   });
 
@@ -150,11 +174,15 @@ describe('RefTrackingMetadata component', () => {
       expect(findCommitLink().text()).toBe(createTrackedRef().commit.shortId);
     });
 
-    it('renders commit as plain text when disableCommitLink is true', () => {
-      createComponent({ disableCommitLink: true });
+    describe('when disableCommitLink is true', () => {
+      beforeEach(() => {
+        createComponent({ disableCommitLink: true });
+      });
 
-      expect(findCommitText().text()).toBe(createTrackedRef().commit.shortId);
-      expect(findCommitLink().exists()).toBe(false);
+      it('renders commit as plain text', () => {
+        expect(findCommitText().text()).toBe(createTrackedRef().commit.shortId);
+        expect(findCommitLink().exists()).toBe(false);
+      });
     });
   });
 });

@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { GlDisclosureDropdownGroup, GlDisclosureDropdownItem } from '@gitlab/ui';
+import { GlDisclosureDropdownGroup, GlDisclosureDropdownItem, GlIcon } from '@gitlab/ui';
 import DiffFileOptionsDropdown from '~/rapid_diffs/app/options_menu/diff_file_options_dropdown.vue';
 import * as copyToClipboard from '~/lib/utils/copy_to_clipboard';
 import toast from '~/vue_shared/plugins/global_toast';
@@ -25,6 +25,11 @@ describe('DiffFileOptionsDropdown', () => {
 
   const findDropdownGroups = () => wrapper.findAllComponents(GlDisclosureDropdownGroup);
   const findDropdownItems = () => wrapper.findAllComponents(GlDisclosureDropdownItem);
+  const findItemIcons = () =>
+    findDropdownItems().wrappers.map((item) => {
+      const icon = item.findComponent(GlIcon);
+      return icon.exists() ? icon.props('name') : null;
+    });
 
   describe('with flat items', () => {
     beforeEach(() => {
@@ -95,6 +100,23 @@ describe('DiffFileOptionsDropdown', () => {
         items: expect.any(Array),
       });
     });
+  });
+
+  it('renders item icons', () => {
+    createComponent({ items: [{ text: 'View file', icon: 'doc-text' }, { text: 'Download' }] });
+
+    expect(findItemIcons()).toEqual(['doc-text', null, 'link']);
+  });
+
+  it('renders group item icons', () => {
+    createComponent({
+      items: [
+        { items: [{ text: 'View file', icon: 'doc-text' }] },
+        { bordered: true, items: [{ text: 'Hide comments', icon: 'comments' }] },
+      ],
+    });
+
+    expect(findItemIcons()).toEqual(['doc-text', 'comments', 'link']);
   });
 
   it('renders code tags', () => {

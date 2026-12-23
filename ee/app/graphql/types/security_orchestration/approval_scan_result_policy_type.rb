@@ -7,6 +7,8 @@ module Types
       graphql_name 'ApprovalScanResultPolicy'
       description 'Represents the scan result policy'
 
+      authorize_granular_token parent_authorizes: :read_approval_rule
+
       field :name,
         type: GraphQL::Types::String,
         null: false,

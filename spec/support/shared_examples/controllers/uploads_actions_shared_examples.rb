@@ -66,6 +66,37 @@ RSpec.shared_examples 'handle uploads' do
           expect(response.body).to match "\"url\":\"/uploads"
         end
       end
+
+      context 'with a 1 MB markdown upload byte budget', :clean_gitlab_redis_rate_limiting do
+        include_context 'with a 1 MB markdown upload byte budget'
+
+        it 'accepts an upload that fits in the remaining budget' do
+          spend_markdown_upload_bytes(1.megabyte - jpg.size, scope: { user: user })
+
+          expect { post :create, params: params.merge(file: jpg), format: :json }.to change { Upload.count }.by(1)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'rejects an upload one byte over the remaining budget' do
+          spend_markdown_upload_bytes(1.megabyte - jpg.size + 1, scope: { user: user })
+
+          expect { post :create, params: params.merge(file: jpg), format: :json }.not_to change { Upload.count }
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        context 'when markdown_uploads_rate_limit_enforce is disabled' do
+          before do
+            stub_feature_flags(markdown_uploads_rate_limit_enforce: false)
+          end
+
+          it 'accepts an upload over the budget' do
+            spend_markdown_upload_bytes(1.megabyte, scope: { user: user })
+
+            expect { post :create, params: params.merge(file: jpg), format: :json }.to change { Upload.count }.by(1)
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
     end
   end
 
@@ -375,6 +406,48 @@ RSpec.shared_examples 'handle uploads authorize' do
       end
 
       context 'and request is sent by gitlab-workhorse to authorize the request' do
+        context 'with a 1 MB markdown upload byte budget', :clean_gitlab_redis_rate_limiting do
+          include_context 'with a 1 MB markdown upload byte budget'
+
+          context 'when the budget is exceeded' do
+            before do
+              spend_markdown_upload_bytes(1.megabyte + 1, scope: { user: user })
+            end
+
+            it 'responds with status 429' do
+              post_authorize
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+            end
+
+            context 'when markdown_uploads_rate_limit_enforce is disabled' do
+              before do
+                stub_feature_flags(markdown_uploads_rate_limit_enforce: false)
+              end
+
+              it 'responds with status 200' do
+                post_authorize
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+          end
+
+          context 'when the budget is exactly spent' do
+            before do
+              spend_markdown_upload_bytes(1.megabyte, scope: { user: user })
+            end
+
+            it 'does not charge the budget' do
+              2.times do
+                post_authorize
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+          end
+        end
+
         shared_examples 'a valid response' do
           before do
             post_authorize
@@ -411,6 +484,7 @@ RSpec.shared_examples 'handle uploads authorize' do
             it_behaves_like 'a valid response' do
               it 'responds with status 200, location of uploads remote store and object details' do
                 expect(json_response).not_to have_key('TempPath')
+                expect(json_response['LocalTempPath']).to eq(Dir.tmpdir)
                 expect(json_response['RemoteObject']).to have_key('ID')
                 expect(json_response['RemoteObject']).to have_key('GetURL')
                 expect(json_response['RemoteObject']).to have_key('StoreURL')

@@ -7,7 +7,7 @@ module IncidentManagement
     data_consistency :always
     worker_resource_boundary :cpu
 
-    include CronjobQueue # rubocop:disable Scalability/CronWorkerContext
+    include CronjobQueue
 
     idempotent!
     feature_category :incident_management
@@ -16,8 +16,10 @@ module IncidentManagement
       iterator = Gitlab::Pagination::Keyset::Iterator.new(scope: IssuableSla.exceeded)
 
       iterator.each_batch(of: 1000) do |records|
-        records.each do |incident_sla|
-          ApplyIncidentSlaExceededLabelWorker.perform_async(incident_sla.issue_id)
+        records.preload(issue: { project: :organization }).each do |incident_sla| # rubocop:disable CodeReuse/ActiveRecord, Rails/FindEach -- already batched; preload is specific to this worker
+          with_context(organization: incident_sla.issue.project.organization) do
+            ApplyIncidentSlaExceededLabelWorker.perform_async(incident_sla.issue_id)
+          end
         end
       end
     end

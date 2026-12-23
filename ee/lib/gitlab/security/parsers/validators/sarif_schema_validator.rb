@@ -9,6 +9,22 @@ module Gitlab
 
           SCHEMA_BASE_PATH = Rails.root.join("ee/app/validators/json_schemas/sarif").freeze
 
+          class << self
+            def schema_for(version)
+              schemas[version] ||= JSONSchemer.schema(schema_path_for(version))
+            end
+
+            private
+
+            def schemas
+              Thread.current[:sarif_schema_validators] ||= {}
+            end
+
+            def schema_path_for(version)
+              SCHEMA_BASE_PATH.join("sarif-schema-#{version}.json")
+            end
+          end
+
           def initialize(report_data)
             @report_data = report_data
           end
@@ -46,11 +62,7 @@ module Gitlab
           end
 
           def schema
-            @schema ||= JSONSchemer.schema(schema_path)
-          end
-
-          def schema_path
-            SCHEMA_BASE_PATH.join("sarif-schema-#{sarif_version}.json")
+            self.class.schema_for(sarif_version)
           end
 
           def sarif_version

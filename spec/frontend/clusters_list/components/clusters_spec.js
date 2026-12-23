@@ -1,24 +1,24 @@
 import { GlLoadingIcon, GlPagination, GlSkeletonLoader, GlTableLite } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
-import { nextTick } from 'vue';
+import Vue, { nextTick } from 'vue';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import Clusters from '~/clusters_list/components/clusters.vue';
 import ClustersEmptyState from '~/clusters_list/components/clusters_empty_state.vue';
-import ClusterStore from '~/clusters_list/store';
+import { useClustersList } from '~/clusters_list/store';
 import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
-import {
-  SET_LOADING_NODES,
-  SET_CLUSTERS_DATA,
-  SET_LOADING_CLUSTERS,
-} from '~/clusters_list/store/mutation_types';
 import { apiData } from '../mock_data';
+
+Vue.use(PiniaVuePlugin);
 
 jest.mock('~/sentry/sentry_browser_wrapper');
 
 describe('Clusters', () => {
   let mock;
+  let pinia;
   let store;
   let wrapper;
 
@@ -53,8 +53,15 @@ describe('Clusters', () => {
   };
 
   const createWrapper = ({ propsData = {} }) => {
-    store = ClusterStore(entryData);
-    wrapper = mount(Clusters, { propsData, provide: provideData, store, stubs: { GlTableLite } });
+    pinia = createTestingPinia({ stubActions: false });
+    store = useClustersList();
+    store.setInitialState(entryData);
+    wrapper = mount(Clusters, {
+      propsData,
+      provide: provideData,
+      global: { plugins: [pinia] },
+      stubs: { GlTableLite },
+    });
     return axios.waitForAll();
   };
 
@@ -80,7 +87,7 @@ describe('Clusters', () => {
   describe('clusters table', () => {
     describe('when data is loading', () => {
       beforeEach(() => {
-        store.commit(SET_LOADING_CLUSTERS, true);
+        store.loadingClusters = true;
       });
 
       it('displays a loader instead of the table while loading', () => {
@@ -97,12 +104,8 @@ describe('Clusters', () => {
 
     describe('when there are no clusters', () => {
       beforeEach(() => {
-        store.commit(SET_CLUSTERS_DATA, {
-          data: {},
-          paginationInformation: {
-            total: 0,
-          },
-        });
+        store.clusters = [];
+        store.totalClusters = 0;
       });
       it('should render empty state', () => {
         expect(findEmptyState().exists()).toBe(true);
@@ -136,7 +139,7 @@ describe('Clusters', () => {
   });
 
   describe('cluster status', () => {
-    it.each`
+    describe.each`
       statusName    | lineNumber | result
       ${'creating'} | ${0}       | ${true}
       ${null}       | ${1}       | ${false}
@@ -144,14 +147,13 @@ describe('Clusters', () => {
       ${'deleting'} | ${3}       | ${true}
       ${null}       | ${4}       | ${false}
       ${null}       | ${5}       | ${false}
-    `(
-      'renders $result when status=$statusName and lineNumber=$lineNumber',
-      ({ lineNumber, result }) => {
+    `('when status=$statusName and lineNumber=$lineNumber', ({ lineNumber, result }) => {
+      it(`${result ? 'renders' : 'does not render'} the loading icon`, () => {
         const statuses = findStatuses();
         const status = statuses.at(lineNumber);
         expect(status.findComponent(GlLoadingIcon).exists()).toBe(result);
-      },
-    );
+      });
+    });
   });
 
   describe('nodes present', () => {
@@ -178,7 +180,7 @@ describe('Clusters', () => {
 
     describe('nodes finish loading', () => {
       beforeEach(async () => {
-        store.commit(SET_LOADING_NODES, false);
+        store.loadingNodes = false;
         await nextTick();
       });
 
@@ -281,7 +283,7 @@ describe('Clusters', () => {
         return axios.waitForAll();
       });
 
-      it('should change pagination when currentPage changes', () => {
+      it('should change pagination', () => {
         const buttons = findPaginatedButtons();
 
         expect(buttons.props('perPage')).toBe(perPage);

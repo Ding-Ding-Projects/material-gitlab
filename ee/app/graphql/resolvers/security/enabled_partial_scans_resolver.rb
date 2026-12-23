@@ -4,7 +4,7 @@ module Resolvers
   module Security
     class EnabledPartialScansResolver < EnabledScansResolver # rubocop:disable Graphql/ResolverType -- Defined on parent
       def model
-        ::Vulnerabilities::PartialScan
+        ::Vulnerabilities::PartialScan.differential
       end
     end
   end

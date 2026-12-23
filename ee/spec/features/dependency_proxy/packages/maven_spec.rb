@@ -18,8 +18,7 @@ RSpec.describe 'Dependency Proxy for maven packages', :js, :aggregate_failures, 
 
   let_it_be(:remote_server) do
     handler = ->(env) do
-      # disabling rubocop warning as this is inside a lambda function
-      if env['REQUEST_PATH'] == remote_file_path # rubocop: disable RSpec/AvoidConditionalStatements
+      if env['REQUEST_PATH'] == remote_file_path # rubocop: disable RSpec/AvoidConditionalStatements -- Inside a lambda
         [200, {}, [remote_file_content]]
       else
         [400, {}, []]

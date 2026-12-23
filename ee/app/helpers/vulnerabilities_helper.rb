@@ -3,7 +3,7 @@
 module VulnerabilitiesHelper
   include ::API::Helpers::RelatedResourcesHelpers
 
-  FINDING_FIELDS = %i[metadata identifiers name issue_feedback merge_request_feedback project scanner uuid details dismissal_feedback false_positive state_transitions issue_links merge_request_links].freeze
+  FINDING_FIELDS = %i[metadata identifiers name issue_feedback merge_request_feedback project scanner uuid details dismissal_feedback state_transitions issue_links merge_request_links].freeze
 
   def vulnerability_details_app_data(vulnerability, pipeline, project, policy_dismissals)
     {
@@ -15,9 +15,19 @@ module VulnerabilitiesHelper
       customize_jira_issue_enabled: project.jira_integration&.customize_jira_issue_enabled.to_s,
       experiment_features_enabled: (!!project.root_ancestor&.experiment_features_enabled).to_s,
       duo_agent_platform_available: ::Ai::DuoWorkflow.duo_agent_platform_available?(project).to_s,
+      can_create_secret_from_leaked_token: can_create_secret_from_leaked_token?(project, vulnerability.report_type).to_s,
       duo_secret_detection_fp_enabled: project.duo_secret_detection_fp_enabled.to_s,
-      duo_sast_false_positive_detection_enabled: project.duo_sast_fp_detection_enabled.to_s
+      duo_sast_false_positive_detection_enabled: project.duo_sast_fp_detection_enabled.to_s,
+      duo_vulnerability_context_analysis_enabled: project.project_setting.duo_vulnerability_context_analysis_enabled.to_s,
+      secrets_manager_cta: secrets_manager_vulnerability_cta_data(project, vulnerability.report_type).to_json
     }
+  end
+
+  # Only secret detection pages can offer the rotation, so other report types skip the entitlement lookup.
+  def can_create_secret_from_leaked_token?(project, report_type)
+    return false unless report_type == 'secret_detection'
+
+    can?(current_user, :create_project_secrets, project)
   end
 
   def vulnerability_details_json(vulnerability, pipeline, policy_dismissals)
@@ -38,17 +48,29 @@ module VulnerabilitiesHelper
       notes_url: project_security_vulnerability_notes_path(vulnerability.project, vulnerability),
       related_issues_help_path: help_page_path('user/application_security/vulnerabilities/_index.md', anchor: 'linking-a-vulnerability-to-gitlab-and-jira-issues'),
       pipeline: vulnerability_pipeline_data(pipeline),
-      can_modify_related_issues: current_user.can?(:admin_vulnerability_issue_link, vulnerability),
-      can_admin: current_user.can?(:admin_vulnerability, vulnerability.project),
+      can_modify_related_issues: Ability.allowed?(current_user, :admin_vulnerability_issue_link, vulnerability),
+      can_admin: Ability.allowed?(current_user, :admin_vulnerability, vulnerability.project),
+      can_create_security_ai_flow_feedback: Ability.allowed?(current_user, :create_security_ai_flow_feedback, vulnerability.project),
+      can_update_vulnerability_severity: Ability.allowed?(current_user, :update_vulnerability_severity, vulnerability.project),
+      can_confirm_vulnerability: Ability.allowed?(current_user, :confirm_vulnerability, vulnerability.project),
+      can_resolve_vulnerability: Ability.allowed?(current_user, :resolve_vulnerability, vulnerability.project),
+      can_revert_vulnerability: Ability.allowed?(current_user, :revert_vulnerability, vulnerability.project),
+      can_dismiss_vulnerability: Ability.allowed?(current_user, :dismiss_vulnerability, vulnerability.project),
       dismissal_descriptions: dismissal_descriptions,
       representation_information: format_vulnerability_representation_information(vulnerability.representation_information),
       severity_override: severity_override_data(vulnerability),
       archival_information: archival_information(vulnerability),
       policy_dismissals: serialize_policy_dismissals(policy_dismissals),
-      ascp_component: ascp_component_data(vulnerability)
+      ascp_component: ascp_component_data(vulnerability),
+      tracked_ref: tracked_ref_data(vulnerability),
+      due_date: due_date_data(vulnerability)
     }
 
     result.merge(vulnerability_data(vulnerability), vulnerability_finding_data(vulnerability))
+  end
+
+  def due_date_data(vulnerability)
+    vulnerability.finding.finding_due_date&.due_date
   end
 
   def archival_information(vulnerability)
@@ -90,10 +112,10 @@ module VulnerabilitiesHelper
   # - Security::Finding
   #
   def create_jira_issue_url_for(vulnerability)
-    return unless vulnerability.project.configured_to_create_issues_from_vulnerabilities?
+    return unless vulnerability.project.jira_integration&.configured_to_create_issues_from_vulnerabilities?
 
     decorated_vulnerability = vulnerability.present
-    summary = _('Investigate vulnerability: %{title}') % { title: decorated_vulnerability.title }
+    summary = format(_('Investigate vulnerability: %{title}'), title: decorated_vulnerability.title)
     description = ApplicationController.render(
       template: 'vulnerabilities/jira_issue_description',
       formats: :md,
@@ -137,8 +159,10 @@ module VulnerabilitiesHelper
   def vulnerability_finding_data(vulnerability)
     finding = vulnerability.finding
 
-    data = Vulnerabilities::FindingSerializer.new(current_user: current_user).represent(finding, only: FINDING_FIELDS)
+    serializer = Vulnerabilities::FindingSerializer.new(current_user: current_user)
+    data = serializer.represent(finding, only: FINDING_FIELDS)
     data[:location].merge!('blob_path' => vulnerability.blob_path).compact!
+    data[:secret_redacted] = finding.secret_redacted?
     data[:description_html] = markdown(vulnerability.present.description)
     data[:solution_html] = markdown(vulnerability.present.solution)
     data[:ai_explanation_available] = finding.ai_explanation_available?
@@ -152,7 +176,12 @@ module VulnerabilitiesHelper
 
     data[:validity_checks_enabled] = finding.project&.security_setting&.validity_checks_enabled || false
 
-    latest_flag_record = finding.latest_flag
+    # Flags are read from the finding of the branch the vulnerability is on, like vulnerability_reads,
+    # not from `finding` (findings.first) that the rest of this page still uses.
+    flag_finding = vulnerability.vulnerability_finding
+    data.merge!(serializer.represent(flag_finding, only: %i[false_positive]))
+
+    latest_flag_record = flag_finding.latest_flag
     data[:latest_flag] = nil
     if latest_flag_record
       data[:latest_flag] = {
@@ -196,8 +225,7 @@ module VulnerabilitiesHelper
   end
 
   def ascp_component_data(vulnerability)
-    return unless Feature.enabled?(:vulnerability_ascp_security_context, vulnerability.project)
-    return unless current_user.can?(:read_ascp_security_context, vulnerability.project)
+    return unless Ability.allowed?(current_user, :read_ascp_security_context, vulnerability.project)
 
     component = vulnerability.finding.ascp_component
     return unless component
@@ -215,7 +243,22 @@ module VulnerabilitiesHelper
       id: security_context.id,
       authentication_model: security_context.authentication_model,
       authorization_model: security_context.authorization_model,
-      data_sensitivity: security_context.data_sensitivity
+      data_sensitivity: security_context.data_sensitivity,
+      security_boundary: security_context.security_boundary
+    }
+  end
+
+  def tracked_ref_data(vulnerability)
+    return unless ::Security::VAC.enabled?(vulnerability.project)
+    return unless Ability.allowed?(current_user, :read_vulnerability, vulnerability.project)
+
+    tracked_context = vulnerability.vulnerability_read&.tracked_context
+    return unless tracked_context
+
+    {
+      id: tracked_context.id,
+      name: tracked_context.context_name,
+      ref_type: tracked_context.context_type
     }
   end
 

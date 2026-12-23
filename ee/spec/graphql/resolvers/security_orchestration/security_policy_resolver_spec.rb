@@ -5,13 +5,16 @@ require 'spec_helper'
 RSpec.describe Resolvers::SecurityOrchestration::SecurityPolicyResolver, feature_category: :security_policy_management do
   include GraphqlHelpers
 
-  include_context 'orchestration policy context'
+  include_context 'with orchestration policy setup'
 
   let(:approval_policy) { build(:approval_policy, name: 'Approval policy') }
   let(:scan_execution_policy) { build(:scan_execution_policy, name: 'Scan execution policy') }
   let(:vulnerability_management_policy) { build(:vulnerability_management_policy, name: 'Vulnerability management') }
   let(:pipeline_execution_policy) { build(:pipeline_execution_policy, name: 'Pipeline execution policy') }
-  let(:dependency_firewall_policy) { build(:dependency_firewall_policy, name: 'Dependency firewall policy') }
+  let(:dependency_firewall_policy) do
+    build(:dependency_firewall_policy, :with_fallback_behavior, name: 'Dependency firewall policy')
+  end
+
   let(:args) { {} }
   let(:pipeline_execution_schedule_policy) do
     build(:pipeline_execution_schedule_policy, name: 'Pipeline schedule policy')
@@ -370,7 +373,8 @@ RSpec.describe Resolvers::SecurityOrchestration::SecurityPolicyResolver, feature
           policy_scope: dependency_firewall_policy[:policy_scope],
           rules: dependency_firewall_policy[:rules],
           enforcement_type: dependency_firewall_policy[:enforcement_type],
-          bypass_settings: dependency_firewall_policy[:bypass_settings]
+          bypass_settings: dependency_firewall_policy[:bypass_settings],
+          fallback_behavior: dependency_firewall_policy[:fallback_behavior]
         }.deep_stringify_keys)
       }]
     end
@@ -385,10 +389,10 @@ RSpec.describe Resolvers::SecurityOrchestration::SecurityPolicyResolver, feature
 
       it_behaves_like 'filterable by type', 'dependency_firewall_policy'
 
-      context 'when dependency_firewall_phase1 feature flag is disabled' do
+      context 'when dependency_firewall_access feature flag is disabled' do
         before do
           stub_licensed_features(security_orchestration_policies: true)
-          stub_feature_flags(dependency_firewall_phase1: false)
+          stub_feature_flags(dependency_firewall_access: false)
           project.add_developer(user)
         end
 
@@ -463,6 +467,46 @@ RSpec.describe Resolvers::SecurityOrchestration::SecurityPolicyResolver, feature
       end
 
       it_behaves_like 'filterable by type', 'vulnerability_management_policy'
+    end
+  end
+
+  context 'when resolved on a project namespace' do
+    let(:policy_yaml) { build(:orchestration_policy_yaml, scan_execution_policy: [scan_execution_policy]) }
+    let(:repository) { instance_double(Repository, root_ref: 'master', empty?: false) }
+
+    subject(:resolve_on_project_namespace) do
+      resolve(described_class, obj: project.project_namespace, args: args, ctx: { current_user: user })
+    end
+
+    before_all do
+      create(:security_orchestration_policy_configuration,
+        security_policy_management_project: policy_management_project, project: project)
+    end
+
+    before do
+      allow(policy_management_project).to receive(:repository).and_return(repository)
+      allow(repository).to receive_messages(last_commit_for_path: create(:commit), blob_data_at: policy_yaml)
+      stub_licensed_features(security_orchestration_policies: true)
+      project.add_developer(user)
+    end
+
+    it 'returns the policies of its project' do
+      project_policies = resolve(described_class, obj: project, args: args, ctx: { current_user: user })
+
+      expect(project_policies).not_to be_empty
+      expect(resolve_on_project_namespace).to eq(project_policies)
+    end
+
+    context 'when the project namespace has no project' do
+      before do
+        allow(project.project_namespace).to receive(:project).and_return(nil)
+      end
+
+      it 'returns an empty list without running the finder' do
+        expect(::Security::AllPoliciesFinder).not_to receive(:new)
+
+        expect(resolve_on_project_namespace).to be_empty
+      end
     end
   end
 end

@@ -2,11 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe Database::PreventCrossJoins, :suppress_gitlab_schemas_validate_connection do
+RSpec.describe Database::PreventCrossJoins, :suppress_gitlab_schemas_validate_connection, feature_category: :database do
   context 'when running in a default scope' do
     context 'when only non-CI tables are used' do
       it 'does not raise exception' do
         expect { main_only_query }.not_to raise_error
+      end
+
+      it 'parses the SQL statement once' do
+        allow(PgQuery).to receive(:parse).and_call_original
+
+        main_only_query
+
+        expect(PgQuery).to have_received(:parse).with(a_string_including('FROM "issues"')).once
       end
     end
 
@@ -34,7 +42,7 @@ RSpec.describe Database::PreventCrossJoins, :suppress_gitlab_schemas_validate_co
         end
       end
 
-      context 'when allow_cross_joins_across_databases is used' do
+      context 'when allow_cross_joins_across_databases is used with nested calls' do
         it 'does not raise exception' do
           expect { main_and_ci_query_allowlist_nested }.not_to raise_error
         end
@@ -60,6 +68,53 @@ RSpec.describe Database::PreventCrossJoins, :suppress_gitlab_schemas_validate_co
           expect do
             ApplicationRecord.connection.execute('ALTER INDEX index_on_projects SET ( fastupdate = false )')
           end.not_to raise_error
+        end
+      end
+    end
+  end
+
+  describe '.with_allowlist_for' do
+    let(:allowlisted_file) { './spec/allowlisted_spec.rb' }
+
+    before do
+      stub_const('ALLOW_LIST', Set[allowlisted_file])
+    end
+
+    # Puma threads in feature specs do not share the example thread's state
+    it 'allows cross-joins in other threads for allowlisted files' do
+      described_class.with_allowlist_for(allowlisted_file) do
+        expect { main_and_ci_query_in_other_thread }.not_to raise_error
+      end
+    end
+
+    it 'prevents cross-joins in other threads for other files' do
+      described_class.with_allowlist_for('./spec/other_spec.rb') do
+        expect { main_and_ci_query_in_other_thread }.to raise_error(
+          described_class::CrossJoinAcrossUnsupportedTablesError)
+      end
+    end
+
+    it 'restores the previous state after a nested call' do
+      described_class.with_allowlist_for(allowlisted_file) do
+        described_class.with_allowlist_for('./spec/other_spec.rb') { nil }
+
+        expect { main_and_ci_query_in_other_thread }.not_to raise_error
+      end
+    end
+
+    describe '#with_cross_joins_prevented' do
+      it 'raises for cross-joins inside the block' do
+        described_class.with_allowlist_for(allowlisted_file) do
+          expect { with_cross_joins_prevented { main_and_ci_query } }.to raise_error(
+            described_class::CrossJoinAcrossUnsupportedTablesError)
+        end
+      end
+
+      it 'allows cross-joins again after the block' do
+        described_class.with_allowlist_for(allowlisted_file) do
+          with_cross_joins_prevented { main_only_query }
+
+          expect { main_and_ci_query }.not_to raise_error
         end
       end
     end
@@ -93,6 +148,12 @@ RSpec.describe Database::PreventCrossJoins, :suppress_gitlab_schemas_validate_co
 
   def ci_only_query
     Ci::Build.joins(:pipeline).last
+  end
+
+  def main_and_ci_query_in_other_thread
+    Thread.new do
+      Gitlab::Database::QueryAnalyzer.instance.within([described_class::Analyzer]) { main_and_ci_query }
+    end.join
   end
 
   def main_and_ci_query

@@ -9,6 +9,8 @@ module Types
           graphql_name 'TerraformModuleMetadataInput'
           description 'Terraform module metadata input type'
 
+          authorize_granular_token parent_authorizes: :read_package
+
           field :default, GraphQL::Types::String, null: true, description: 'Default value of the input.'
           field :description, GraphQL::Types::String, null: true, description: 'Description of the input.'
           field :name, GraphQL::Types::String, null: false, description: 'Name of the input.'

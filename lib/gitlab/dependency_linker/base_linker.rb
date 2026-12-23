@@ -76,9 +76,9 @@ module Gitlab
       #   # Will link `user/repo` in `github: "user/repo"` or `:github => "user/repo"`
       def link_regex(regex, &url_proc)
         highlighted_lines.map!.with_index do |rich_line, i|
-          marker = StringRegexMarker.new((plain_lines[i].chomp! || plain_lines[i]), rich_line.html_safe)
+          marker = StringRegexMarker.new(plain_lines[i].chomp! || plain_lines[i], rich_line.html_safe)
 
-          marker.mark(regex, group: :name) do |text, left:, right:, mode:|
+          marker.mark(regex, group: :name) do |text, **|
             url = yield(text)
             url ? link_tag(text, url) : text
           end

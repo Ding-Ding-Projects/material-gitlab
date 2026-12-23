@@ -65,6 +65,10 @@ RSpec.describe ProjectsController, :with_license, feature_category: :groups_and_
         end
 
         it 'returns link to a new group and group name' do
+          # Default 100 -> 102: resolving project access looks up memberships and shares (!263759).
+          # 102 -> 104: the transfer reads duo_code_suggestions_enabled of the new group and writes it (!269985).
+          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(104)
+
           put project_transfer_personal_path(personal_project)
 
           expect(json_response['redirect_to']).to eq(group_billings_path(group))
@@ -90,6 +94,63 @@ RSpec.describe ProjectsController, :with_license, feature_category: :groups_and_
         put project_transfer_personal_path(personal_project)
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+  end
+
+  describe 'GET #edit' do
+    it_behaves_like 'pushes frontend feature flag', :policy_store_setting_enforcement do
+      let(:make_request) { get edit_project_path(project) }
+      let(:feature_args) { [project.root_ancestor] }
+    end
+  end
+
+  describe 'PUT #update with a warn-mode settings policy', feature_category: :security_policy_management do
+    include Govern::SettingsGateHelpers
+
+    let(:policy) do
+      build_stubbed(:govern_policy, :without_namespace, organization: project.organization,
+        trigger_type: 'project.before_settings_update', mode: :warn, name: 'Baseline',
+        rules: [{ 'type' => 'setting_validation', 'rego' => 'package governance',
+                  'value' => { 'setting' => 'request_access_enabled', 'value' => false } }],
+        actions: [{ 'type' => 'block', 'value' => { 'message' => 'Keep request access off.' } }])
+    end
+
+    def stub_evaluation
+      stub_settings_gate_evaluation(policy: policy, setting: 'request_access_enabled',
+        expected: false, actual: true, message: 'Keep request access off.')
+    end
+
+    before do
+      stub_policy_store_experiment(project.organization)
+      Project.find(project.id).update!(request_access_enabled: false)
+    end
+
+    it 'saves the change and warns, naming the policy before the authored message', :aggregate_failures do
+      stub_evaluation
+
+      put project_url(project), params: { project: { request_access_enabled: '1' } }
+
+      expect(response).to redirect_to(edit_project_path(project, anchor: 'js-general-project-settings'))
+      expect(flash[:warning]).to eq(
+        'The change to the setting request_access_enabled would be blocked by the policy ' \
+          '&#39;Baseline&#39; if the policy were in enforce mode. Keep request access off.')
+    end
+
+    context 'when the policy enforces' do
+      before do
+        policy.mode = :enforce
+      end
+
+      it 'refuses the change with an alert naming the policy', :aggregate_failures do
+        stub_evaluation
+
+        put project_url(project), params: { project: { request_access_enabled: '1' } }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(flash[:alert]).to eq(
+          'The setting request_access_enabled is locked by the policy &#39;Baseline&#39;. Keep request access off.')
+        expect(project.reload.request_access_enabled).to be(false)
       end
     end
   end

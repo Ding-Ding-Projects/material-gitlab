@@ -18,6 +18,8 @@ module ComplianceManagement
         commit_params = generate_commit_params
         branch_name = commit_params[:branch_name]
 
+        ::MergeRequests::CreateService.rate_limit!(project: project, current_user: user)
+
         create_branch_response = ::Branches::CreateService.new(project, user)
                                                           .execute(branch_name,
                                                             project.default_branch)
@@ -36,7 +38,7 @@ module ComplianceManagement
 
         merge_request = ::MergeRequests::CreateService.new(project: project,
           current_user: user,
-          params: mr_params(project, branch_name)).execute
+          params: mr_params(project, branch_name)).execute_without_rate_limiting
 
         return error(merge_request.errors.full_messages.to_sentence, 422) unless merge_request.valid?
 

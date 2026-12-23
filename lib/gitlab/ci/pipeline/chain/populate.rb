@@ -47,7 +47,10 @@ module Gitlab
             # We filter out `.pre/.post` stages, as they alone are not considered
             # a complete pipeline:
             # https://gitlab.com/gitlab-org/gitlab/issues/198518
-            pipeline.stages.map(&:name) - ::Gitlab::Ci::Config::Stages::EDGES
+            # A stage holding only jobs whose rules could not be evaluated would have been dropped.
+            pipeline.stages
+              .reject { |stage| stage.statuses.all?(&:rules_parse_failure?) }
+              .map(&:name) - ::Gitlab::Ci::Config::Stages::EDGES
           end
 
           # Overridden in EE

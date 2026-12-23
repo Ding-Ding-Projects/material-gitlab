@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Projects::Security::DependencyFirewallController, :saas_dependency_firewall,
   feature_category: :dependency_firewall do
+  include Security::PolicyAvailabilityHelpers
+
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:developer) { create(:user, developer_of: project) }
@@ -75,10 +77,125 @@ RSpec.describe Projects::Security::DependencyFirewallController, :saas_dependenc
     end
   end
 
-  describe 'availability' do
-    context 'when the dependency_firewall_phase1 feature flag is disabled' do
+  describe 'new policy button' do
+    before do
+      allow(Ability).to receive(:allowed?).and_call_original
+    end
+
+    it 'links to the dependency firewall policy editor with the dashboard return path' do
+      request_show
+
+      dashboard = Nokogiri::HTML.parse(response.body).at_css('#js-dependency-firewall-dashboard')
+
+      expect(dashboard['data-new-policy-path']).to eq(
+        new_project_security_policy_path(
+          project,
+          type: 'dependency_firewall_policy',
+          continue: { to: project_security_dependency_firewall_path(project) }
+        )
+      )
+    end
+
+    context 'when the user can create security policies' do
       before do
-        stub_feature_flags(dependency_firewall_phase1: false)
+        allow(Ability).to receive(:allowed?).with(current_user, :create_security_policy, project).and_return(true)
+      end
+
+      it 'enables the new policy button' do
+        request_show
+
+        expect(response.body).to include('data-disable-new-policy="false"')
+      end
+    end
+
+    context 'when the user cannot create security policies' do
+      before do
+        allow(Ability).to receive(:allowed?).with(current_user, :create_security_policy, project).and_return(false)
+      end
+
+      it 'disables the new policy button' do
+        request_show
+
+        expect(response.body).to include('data-disable-new-policy="true"')
+      end
+    end
+  end
+
+  describe 'package rules tab' do
+    context 'when the access and package version flags are enabled for the top-level group' do
+      before do
+        stub_feature_flags(dependency_firewall_access: group, dependency_firewall_package_version: group)
+      end
+
+      it 'enables the package rules tab' do
+        request_show
+
+        expect(response.body).to include('data-package-rules-enabled="true"')
+      end
+    end
+
+    context 'when the package version flag is enabled only for another group' do
+      before do
+        stub_feature_flags(dependency_firewall_access: group, dependency_firewall_package_version: create(:group))
+      end
+
+      it 'disables the package rules tab' do
+        request_show
+
+        expect(response.body).to include('data-package-rules-enabled="false"')
+      end
+    end
+
+    context 'when the package version flag is disabled' do
+      before do
+        stub_feature_flags(dependency_firewall_access: group, dependency_firewall_package_version: false)
+      end
+
+      it 'disables the package rules tab' do
+        request_show
+
+        expect(response.body).to include('data-package-rules-enabled="false"')
+      end
+    end
+  end
+
+  describe 'enforcement banner data' do
+    let_it_be(:owner) { create(:user, owner_of: group) }
+    let_it_be(:group_developer) { create(:user, developer_of: group) }
+    let_it_be(:subgroup_project) { create(:project, group: create(:group, parent: group)) }
+
+    subject(:request_show) { get project_security_dependency_firewall_path(subgroup_project) }
+
+    context 'with a root group owner' do
+      let(:current_user) { owner }
+
+      it 'links to the root group setting' do
+        request_show
+
+        dashboard = Nokogiri::HTML.parse(response.body).at_css('#js-dependency-firewall-dashboard')
+
+        expect(dashboard['data-enforcement-settings-path'])
+          .to eq("/groups/#{group.full_path}/-/settings/secure#js-dependency-firewall-settings")
+      end
+    end
+
+    context 'with a developer' do
+      let(:current_user) { group_developer }
+
+      it 'omits the enforcement settings path' do
+        request_show
+
+        dashboard = Nokogiri::HTML.parse(response.body).at_css('#js-dependency-firewall-dashboard')
+
+        expect(dashboard.attributes).not_to include('data-enforcement-settings-path')
+      end
+    end
+  end
+
+  describe 'availability' do
+    context 'when the dependency_firewall_access feature flag is disabled' do
+      before do
+        stub_feature_flags(dependency_firewall_access: false)
       end
 
       it_behaves_like 'hiding the dashboard'
@@ -98,6 +215,28 @@ RSpec.describe Projects::Security::DependencyFirewallController, :saas_dependenc
       end
 
       it_behaves_like 'hiding the dashboard'
+    end
+
+    context 'when the root namespace is monitoring the dependency firewall' do
+      before do
+        stub_dependency_firewall_monitoring(group, security_orchestration_policies: true)
+      end
+
+      it_behaves_like 'showing the dashboard'
+
+      context 'with a reporter' do
+        let(:current_user) { reporter }
+
+        it_behaves_like 'hiding the dashboard'
+      end
+
+      context 'when the dependency_firewall_monitor_mode feature flag is disabled' do
+        before do
+          stub_feature_flags(dependency_firewall_monitor_mode: false)
+        end
+
+        it_behaves_like 'hiding the dashboard'
+      end
     end
   end
 end

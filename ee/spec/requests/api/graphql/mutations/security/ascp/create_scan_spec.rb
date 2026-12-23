@@ -53,6 +53,26 @@ RSpec.describe 'AscpScanCreate', feature_category: :static_application_security_
 
   describe 'GraphQL mutation' do
     context 'when user has permissions' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:create_ascp_scan, :read_ascp_scan] do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'when a granular token can create and read ASCP data' do
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+            permissions: [:create_ascp, :read_ascp])
+        end
+
+        it 'returns the created scan', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect(mutation_result['errors']).to be_empty
+          expect(mutation_result['scan']).to include('commitSha' => commit_sha, 'scanType' => 'FULL')
+        end
+      end
+
       it 'creates a scan' do
         expect { post_graphql_mutation(mutation, current_user: current_user) }
           .to change { Security::Ascp::Scan.count }.by(1)

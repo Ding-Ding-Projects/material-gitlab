@@ -7,9 +7,9 @@
 # so as to ensure that mailer jobs are enqueued in a shard-aware manner.
 #
 # The upstream implementation is:
-# https://github.com/rails/rails/blob/v8.0.0/activejob/lib/active_job/queue_adapters/sidekiq_adapter.rb#L35
+# https://github.com/rails/rails/blob/v8.1.3.1/activejob/lib/active_job/queue_adapters/sidekiq_adapter.rb#L54
 
-if Gem::Version.new(Rails.gem_version) >= Gem::Version.new('8.1')
+if Gem::Version.new(Rails.gem_version) >= Gem::Version.new('8.2')
   raise 'New version of Rails detected, please remove or update this patch'
 end
 

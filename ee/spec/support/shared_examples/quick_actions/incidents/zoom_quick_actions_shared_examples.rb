@@ -34,7 +34,7 @@ RSpec.shared_examples 'zoom quick actions ee' do
       add_note("/zoom #{invalid_zoom_link}")
 
       expect(page).to have_content('Failed to add a Zoom meeting')
-      expect(page).not_to have_content(zoom_link)
+      expect(page).to have_no_content(zoom_link)
     end
   end
 end

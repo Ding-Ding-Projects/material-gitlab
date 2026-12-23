@@ -152,6 +152,62 @@ RSpec.describe Gitlab::Auth::OAuth::OauthResourceOwnerRedirectResolver, feature_
         expect(session[:user_sso_return_to]).to eq('/oauth/authorize?client_id=123')
       end
     end
+
+    context 'with the ChatGPT connector installation flow' do
+      let_it_be(:connector_redirect_uri) { 'https://chatgpt.com/connector_platform_oauth_redirect' }
+      let_it_be(:connector_application) do
+        create(:oauth_application, :without_owner, redirect_uri: connector_redirect_uri)
+      end
+
+      before do
+        allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).with('chatgpt').and_return(true)
+      end
+
+      context 'when the group enforces SSO' do
+        before do
+          allow(request).to receive(:query_parameters).and_return(
+            { 'root_namespace_id' => group.id.to_s, 'target_flow' => 'chatgpt_siwc',
+              'client_id' => connector_application.uid,
+              'redirect_uri' => connector_redirect_uri }
+          )
+          allow(resolver).to receive(:build_sso_redirect_url).with(group).and_return('/sso-url')
+        end
+
+        it 'redirects to SSO, taking precedence over the ChatGPT flow' do
+          expect(resolve_redirect_url).to eq('/sso-url')
+        end
+      end
+
+      context 'when the group does not enforce SSO' do
+        before do
+          allow(request).to receive(:query_parameters).and_return(
+            { 'root_namespace_id' => group.id.to_s, 'target_flow' => 'chatgpt_siwc',
+              'client_id' => connector_application.uid,
+              'redirect_uri' => connector_redirect_uri }
+          )
+          allow(resolver).to receive(:build_sso_redirect_url).with(group).and_return(nil)
+        end
+
+        it 'falls back to super and stores the ChatGPT provider in the session' do
+          expect(resolve_redirect_url).to eq('/login')
+          expect(session[::Authn::ProviderSignInRedirect::SESSION_KEY]).to eq('chatgpt')
+        end
+      end
+
+      context 'when there is no root_namespace_id' do
+        before do
+          allow(request).to receive(:query_parameters).and_return(
+            { 'target_flow' => 'chatgpt_siwc', 'client_id' => connector_application.uid,
+              'redirect_uri' => connector_redirect_uri }
+          )
+        end
+
+        it 'reaches super and stores the ChatGPT provider in the session' do
+          expect(resolve_redirect_url).to eq('/login')
+          expect(session[::Authn::ProviderSignInRedirect::SESSION_KEY]).to eq('chatgpt')
+        end
+      end
+    end
   end
 
   describe '#build_sso_redirect_url' do

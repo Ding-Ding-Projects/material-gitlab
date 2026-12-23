@@ -20,6 +20,7 @@ import {
 } from 'jest/analytics/cycle_analytics/mock_data';
 import ValueStreamMetrics from '~/analytics/shared/components/value_stream_metrics.vue';
 import { OVERVIEW_STAGE_ID } from '~/analytics/cycle_analytics/constants';
+import { DATE_RANGE_MIN_DATE } from '~/analytics/shared/constants';
 import { toYmd } from '~/analytics/shared/utils';
 import PathNavigation from '~/analytics/cycle_analytics/components/path_navigation.vue';
 import StageTable from '~/analytics/cycle_analytics/components/stage_table.vue';
@@ -55,7 +56,6 @@ describe('EE Value Stream Analytics component', () => {
     props = {},
     state = {},
     getters = {},
-    actions = {},
     glLicensedFeatures = {},
   } = {}) => {
     const store = new Vuex.Store({
@@ -66,7 +66,6 @@ describe('EE Value Stream Analytics component', () => {
         setDateRange,
         setPredefinedDateRange,
         updateStageTablePagination,
-        ...actions,
       },
       getters: {
         hasNoAccessError: () => false,
@@ -242,6 +241,10 @@ describe('EE Value Stream Analytics component', () => {
       expect(findFilterBar().props('hasProjectFilter')).toBe(true);
     });
 
+    it('limits the date range to the last 2 years', () => {
+      expect(findFilterBar().props('minDate')).toEqual(DATE_RANGE_MIN_DATE);
+    });
+
     it('sets the correct aggregation status', () => {
       expect(findAggregationStatus().props('data')).toEqual(aggregationData);
     });
@@ -346,40 +349,56 @@ describe('EE Value Stream Analytics component', () => {
   });
 
   describe('Path navigation', () => {
-    it('when a stage is selected', () => {
-      createWrapper({
-        state: {
-          pagination: initialPaginationQuery,
-        },
+    describe('when a stage is selected', () => {
+      beforeEach(() => {
+        createWrapper({
+          state: {
+            pagination: initialPaginationQuery,
+          },
+        });
+
+        findPathNavigation().vm.$emit('selected', issueStage);
       });
 
-      findPathNavigation().vm.$emit('selected', issueStage);
-
-      expect(setSelectedStage).toHaveBeenCalledWith(expect.anything(), issueStage);
-      expect(updateStageTablePagination).toHaveBeenCalledWith(expect.anything(), {
-        ...initialPaginationQuery,
-        page: 1,
+      it('selects the stage and resets the pagination', () => {
+        expect(setSelectedStage).toHaveBeenCalledWith(expect.anything(), issueStage);
+        expect(updateStageTablePagination).toHaveBeenCalledWith(expect.anything(), {
+          ...initialPaginationQuery,
+          page: 1,
+        });
       });
     });
 
-    it('when the overview is selected', () => {
-      createWrapper({ state: { issueStage } });
+    describe('when the overview is selected', () => {
+      beforeEach(() => {
+        createWrapper({ state: { issueStage } });
 
-      findPathNavigation().vm.$emit('selected', OVERVIEW_STAGE_CONFIG);
+        findPathNavigation().vm.$emit('selected', OVERVIEW_STAGE_CONFIG);
+      });
 
-      expect(setDefaultSelectedStage).toHaveBeenCalled();
+      it('selects the default stage', () => {
+        expect(setDefaultSelectedStage).toHaveBeenCalled();
+      });
     });
 
-    it('shows loading state when fetching value stream', () => {
-      createWrapper({ state: { isLoading: true } });
+    describe('when fetching value stream', () => {
+      beforeEach(() => {
+        createWrapper({ state: { isLoading: true } });
+      });
 
-      expect(findPathNavigation().props('loading')).toBe(true);
+      it('shows loading state', () => {
+        expect(findPathNavigation().props('loading')).toBe(true);
+      });
     });
 
-    it('shows loading state when fetching stages', () => {
-      createWrapper({ state: { isFetchingGroupStages: true } });
+    describe('when fetching stages', () => {
+      beforeEach(() => {
+        createWrapper({ state: { isFetchingGroupStages: true } });
+      });
 
-      expect(findPathNavigation().props('loading')).toBe(true);
+      it('shows loading state', () => {
+        expect(findPathNavigation().props('loading')).toBe(true);
+      });
     });
   });
 

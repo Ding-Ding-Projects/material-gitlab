@@ -56,14 +56,10 @@ RSpec.describe Mutations::UserPreferences::Update, feature_category: :user_profi
     end
   end
 
-  describe 'knowledge_graph_governing_namespace_id argument', :saas do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  describe 'knowledge_graph_governing_namespace_id argument', :saas, :saas_gitlab_com_subscriptions do
     context 'when user has a valid candidate namespace' do
       before do
-        create(:gitlab_subscription, :premium, namespace: namespace)
+        create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: namespace)
         create(:knowledge_graph_enabled_namespace, namespace: namespace)
       end
 

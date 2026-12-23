@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use the GitLab CI Lint tool to validate CI/CD configuration and simulate pipelines to find errors before jobs run.
 title: Validate GitLab CI/CD configuration
 ---
@@ -34,12 +34,12 @@ configuration added with the [`includes` keyword](_index.md#include).
 
 To check CI/CD configuration with the CI lint tool:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipeline editor**.
-1. Select the **Validate** tab.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline editor" >}}.
+1. Select the {{< ui text="Pipelines|Validate" >}} tab.
 1. Select **Lint CI/CD sample**.
 1. Paste a copy of the CI/CD configuration you want to check into the text box.
-1. Select **Validate**.
+1. Select {{< ui text="Validate" >}}.
 
 ## Simulate a pipeline
 
@@ -54,10 +54,10 @@ Prerequisites:
 
 To simulate a pipeline:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipeline editor**.
-1. Select the **Validate** tab.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline editor" >}}.
+1. Select the {{< ui text="Pipelines|Validate" >}} tab.
 1. Select **Lint CI/CD sample**.
 1. Paste a copy of the CI/CD configuration you want to check into the text box.
-1. Select **Simulate pipeline creation for the default branch**.
-1. Select **Validate**.
+1. Select {{< ui text="Simulate a pipeline created for the default branch" >}}.
+1. Select {{< ui text="Validate" >}}.

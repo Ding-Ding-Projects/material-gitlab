@@ -5,15 +5,10 @@ require 'spec_helper'
 RSpec.describe Banzai::Filter::References::AbstractReferenceFilter, feature_category: :markdown do
   include FilterSpecHelper
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project) }
-  let_it_be(:issue, freeze: false) { create(:issue, project: project) }
-  let_it_be(:doc, freeze: false) { Nokogiri::HTML.fragment('') }
-  let_it_be(:filter_instance, freeze: false) { described_class.new(doc, project: project) }
+  let_it_be(:project) { create(:project) }
+  let_it_be(:issue) { create(:issue, project: project) }
+  let(:doc) { Nokogiri::HTML.fragment('') }
+  let(:filter_instance) { described_class.new(doc, project: project) }
 
   describe '#data_attributes_for' do
     it 'is not an XSS vector' do
@@ -57,7 +52,7 @@ RSpec.describe Banzai::Filter::References::AbstractReferenceFilter, feature_cate
     filter_instance.references_in('text')
   end
 
-  context 'abstract methods' do
+  context 'for abstract methods' do
     describe '#find_object' do
       it 'raises NotImplementedError' do
         expect { filter_instance.find_object(nil, nil) }.to raise_error(NotImplementedError)
@@ -89,13 +84,13 @@ RSpec.describe Banzai::Filter::References::AbstractReferenceFilter, feature_cate
         reference_valid?: reference_valid?)
     end
 
-    context 'subclass determines the reference is valid' do
+    context 'when the subclass determines the reference is valid' do
       let(:reference_valid?) { true }
 
       it_behaves_like 'ReferenceFilter#references_in'
     end
 
-    context 'subclass determines the reference is invalid' do
+    context 'when the subclass determines the reference is invalid' do
       let(:reference_valid?) { false }
 
       it_behaves_like 'ReferenceFilter#references_in' do

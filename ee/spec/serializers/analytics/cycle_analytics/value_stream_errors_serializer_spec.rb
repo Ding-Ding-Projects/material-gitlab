@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Analytics::CycleAnalytics::ValueStreamErrorsSerializer, feature_category: :value_stream_management do
-  let_it_be(:group) { create(:group) }
-  let_it_be_with_reload(:value_stream) { create(:cycle_analytics_value_stream, name: 'name', namespace: group) }
+  let(:group) { build_stubbed(:group) }
+  let(:value_stream) { build(:cycle_analytics_value_stream, name: 'name', namespace: group) }
 
   subject(:serialized_value_stream) { described_class.new(value_stream).as_json }
 

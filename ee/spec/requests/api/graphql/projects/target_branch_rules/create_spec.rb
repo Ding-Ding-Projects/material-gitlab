@@ -46,6 +46,20 @@ RSpec.describe 'Create project target branch rule', feature_category: :code_revi
 
       it_behaves_like 'a mutation that returns errors in the response', errors: ["Name has already been taken"]
     end
+
+    context 'when a granular token creates the target branch rule' do
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: %w[create_target_branch_rule read_target_branch_rule])
+      end
+
+      it 'returns the target branch rule', :aggregate_failures do
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(mutation_response['targetBranchRule']).to include('name' => 'test', 'targetBranch' => 'branch-name')
+      end
+    end
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL', :create_target_branch_rule do

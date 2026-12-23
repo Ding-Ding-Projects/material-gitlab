@@ -203,6 +203,6 @@ RSpec.describe 'Namespace user cap reached alert', :feature, :js, :saas, :use_cl
   end
 
   def expect_banner_to_be_absent
-    expect(page).not_to have_text 'Your group has reached its billable member limit'
+    expect(page).to have_no_text 'Your group has reached its billable member limit'
   end
 end

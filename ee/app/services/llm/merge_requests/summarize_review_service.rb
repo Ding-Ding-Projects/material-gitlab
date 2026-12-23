@@ -22,7 +22,7 @@ module Llm
         super &&
           resource.to_ability_name == "merge_request" &&
           resource.draft_notes.authored_by(user).any? &&
-          user.can?(:access_summarize_review, resource)
+          Ability.allowed?(user, :access_summarize_review, resource)
       end
     end
   end

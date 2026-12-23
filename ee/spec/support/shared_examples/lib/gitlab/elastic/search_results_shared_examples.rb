@@ -48,35 +48,6 @@ RSpec.shared_examples 'calls Elasticsearch the expected number of times' do |sco
   end
 end
 
-RSpec.shared_examples 'does not load results for count only queries' do |scopes_and_indices|
-  scopes_and_indices.each do |scope, index_name|
-    context "for scope #{scope}", :elastic, :request_store, feature_category: :global_search do
-      before do
-        allow(::Gitlab::PerformanceBar).to receive(:enabled_for_request?).and_return(true)
-      end
-
-      it 'makes count query' do
-        # We want to warm the cache for checking migrations have run since we
-        # don't want to count these requests as searches
-        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
-        warm_elasticsearch_migrations_cache!
-        ::Gitlab::SafeRequestStore.clear!
-
-        results.public_send(:"#{scope}_count")
-
-        # Some requests make calls to find related data in other indices
-        # Make sure to inspect the call to the index for the scope
-        request = ::Gitlab::Instrumentation::ElasticsearchTransport.detail_store.find do |store|
-          store[:path].include?(index_name)
-        end
-        expect(request.dig(:body, :size)).to eq(0)
-        expect(request[:highlight]).to be_blank
-        expect(request.dig(:params, :timeout)).to eq('1s')
-      end
-    end
-  end
-end
-
 RSpec.shared_examples 'loads expected aggregations' do
   let(:query) { 'hello world' }
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BoardAssignee do
+RSpec.describe BoardAssignee, feature_category: :planning_views do
   describe 'relationships' do
     it { is_expected.to belong_to(:board) }
     it { is_expected.to belong_to(:assignee).class_name('User') }

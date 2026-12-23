@@ -17,7 +17,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::InstrumentationLogger do
     end
   end
 
-  subject { described_class.new }
+  subject(:middleware) { described_class.new }
 
   before do
     stub_const('TestWorker', worker)
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::InstrumentationLogger do
     end
 
     it 'merges all instrumentation data in the job' do
-      expect { |b| subject.call(worker, job, queue, &b) }.to yield_control
+      expect { |b| middleware.call(worker, job, queue, &b) }.to yield_control
 
       expect(job[:instrumentation]).to include(instrumentation_values)
     end
@@ -51,7 +51,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::InstrumentationLogger do
       expect(GVLTools::LocalTimer).to receive(:enable)
       expect(GVLTools::GlobalTimer).to receive(:enable)
 
-      subject.call(worker, job, queue) { nil }
+      middleware.call(worker, job, queue) { nil }
     end
 
     context 'when enable_sidekiq_gvl_metrics FF is disabled' do
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::InstrumentationLogger do
         expect(GVLTools::LocalTimer).to receive(:disable)
         expect(GVLTools::GlobalTimer).to receive(:disable)
 
-        subject.call(worker, job, queue) { nil }
+        middleware.call(worker, job, queue) { nil }
       end
     end
   end

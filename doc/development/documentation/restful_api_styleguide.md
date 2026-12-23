@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Writing styles, markup, formatting, and other standards for the GitLab RESTful APIs.
 title: Documenting REST API resources
 ---
@@ -50,7 +50,7 @@ For example:
 ---
 stage: Example Stage
 group: Example Group
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to create, update, and delete issues.
 title: Example page title
 ---
@@ -93,20 +93,20 @@ METHOD /api/v4/endpoint
 
 Supported attributes:
 
-| Attribute                | Type     | Required | Description           |
-|--------------------------|----------|----------|-----------------------|
-| `attribute`              | datatype | Yes      | Detailed description. |
-| `attribute`              | datatype | No       | Detailed description. |
-| `attribute`              | datatype | No       | Detailed description. |
-| `attribute`              | datatype | No       | Detailed description. |
+| Attribute   | Type     | Required | Description |
+|:------------|:---------|:---------|:------------|
+| `attribute` | datatype | Yes      | Detailed description. |
+| `attribute` | datatype | No       | Detailed description. |
+| `attribute` | datatype | No       | Detailed description. |
+| `attribute` | datatype | No       | Detailed description. |
 
 If successful, returns [`<status_code>`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
 
-| Attribute                | Type     | Description           |
-|--------------------------|----------|-----------------------|
-| `attribute`              | datatype | Detailed description. |
-| `attribute`              | datatype | Detailed description. |
+| Attribute   | Type     | Description |
+|:------------|:---------|:------------|
+| `attribute` | datatype | Detailed description. |
+| `attribute` | datatype | Detailed description. |
 
 Example request:
 
@@ -130,18 +130,20 @@ Example response:
 Add [history](styleguide/availability_details.md#history)
 to describe new or updated API calls.
 
-To add history for an individual attribute, include it in the history
-for the section. For example:
+To add history for an individual attribute,
+add it to the end of the attribute's description.
+For example:
 
 ```markdown
-### Edit a widget
-
-{{</* history */>}}
-
- - `widget_message` [introduced](https://link-to-issue) in GitLab 14.3.
-
-{{</* /history */>}}
+| Attribute        | Type   | Required | Description |
+|:-----------------|:-------|:---------|:------------|
+| `widget_message` | string | No       | Message to display on the widget. [Introduced](https://work-item-link) in GitLab 14.3. |
 ```
+
+Use the same pattern for other history items.
+
+To deprecate an attribute, add both a history note and inline history text.
+For more information, see [deprecations](#deprecations).
 
 If the API or attribute is deployed behind a feature flag,
 [include the feature flag information](feature_flags.md) in the history.
@@ -158,17 +160,17 @@ To deprecate an attribute:
    ```markdown
    {{</* history */>}}
 
-   - `widget_name` [deprecated](https://link-to-issue) in GitLab 14.7.
+   - `widget_name` [deprecated](https://work-item-link) in GitLab 14.7.
 
    {{</* /history */>}}
    ```
 
-1. Add inline deprecation text to the description.
+1. Add inline history text to the description.
 
    ```markdown
    | Attribute     | Type   | Required | Description |
-   |---------------|--------|----------|-------------|
-   | `widget_name` | string | No       | [Deprecated](https://link-to-issue) in GitLab 14.7. Use `widget_id` instead. The name of the widget. |
+   |:--------------|:-------|:---------|:------------|
+   | `widget_name` | string | No       | [Deprecated](https://work-item-link) in GitLab 14.7. Use `widget_id` instead. The name of the widget. |
    ```
 
 To widely announce a deprecation, [update the REST API deprecations page](../../api/rest/deprecations.md).
@@ -226,20 +228,20 @@ You must document the request attributes in an operation. When creating the tabl
   - Combine this tier and offering information when possible. For example: `GitLab Self-Managed, Premium and Ultimate only.`
 
 ```markdown
-| Attribute                    | Type          | Required | Description                                         |
-|------------------------------|---------------|----------|-----------------------------------------------------|
-| `title`                      | string        | Yes      | Title of the issue. GitLab Self-Managed only.       |
-| `assignee_ids`               | integer array | No       | IDs of the users to assign the issue to. Ultimate only. |
-| `confidential`               | boolean       | No       | Sets the issue to confidential. Default is `false`. |
+| Attribute      | Type          | Required | Description |
+|:---------------|:--------------|:---------|:------------|
+| `title`        | string        | Yes      | Title of the issue. GitLab Self-Managed only. |
+| `assignee_ids` | integer array | No       | IDs of the users to assign the issue to. Ultimate only. |
+| `confidential` | boolean       | No       | Sets the issue to confidential. Default is `false`. |
 ```
 
 Rendered example:
 
-| Attribute                    | Type          | Required | Description                                         |
-|------------------------------|---------------|----------|-----------------------------------------------------|
-| `title`                      | string        | Yes      | Title of the issue. GitLab Self-Managed only.       |
-| `assignee_ids`               | integer array | No       | IDs of the users to assign the issue to. Ultimate only. |
-| `confidential`               | boolean       | No       | Sets the issue to confidential. Default is `false`. |
+| Attribute      | Type          | Required | Description |
+|:---------------|:--------------|:---------|:------------|
+| `title`        | string        | Yes      | Title of the issue. GitLab Self-Managed only. |
+| `assignee_ids` | integer array | No       | IDs of the users to assign the issue to. Ultimate only. |
+| `confidential` | boolean       | No       | Sets the issue to confidential. Default is `false`. |
 
 For information about writing attribute descriptions, see the [GraphQL API description style guide](../api_graphql_styleguide.md#description-style-guide).
 
@@ -262,6 +264,24 @@ For example:
 | `include_saml_users`       | boolean | Conditional | If `true`, returns users with a SAML identity. Required if `include_service_accounts` is `false`. |
 | `include_service_accounts` | boolean | Conditional | If `true`, returns service account users. Required if `include_saml_users` is `false`. |
 | `a_related_setting`        | boolean | Conditional | If `true`, does something else. Required if `include_saml_users` is `true`. |
+
+Some attributes depend on a set of other attributes rather than on a single attribute's value.
+Use this pattern when the API requires at least one attribute from a group, but does not require any particular one.
+
+Use this format:
+
+  ```markdown
+  Required if none of `attribute1`, `attribute2`, or `attribute3` are provided.
+  ```
+
+For example:
+
+| Attribute     | Type   | Required    | Description |
+| ------------- | ------ | ----------- | ----------- |
+| `target_id`   | string | Conditional | ID of the target. Required if none of `target_name`, `target_path`, or `target_url` are provided. |
+| `target_name` | string | Conditional | Name of the target. Required if none of `target_id`, `target_path`, or `target_url` are provided. |
+| `target_path` | string | Conditional | Path of the target. Required if none of `target_id`, `target_name`, or `target_url` are provided. |
+| `target_url`  | string | Conditional | URL of the target. Required if none of `target_id`, `target_name`, or `target_path` are provided. |
 
 ## Response attributes
 
@@ -330,8 +350,8 @@ you can use in the API documentation.
 
 > [!warning]
 > Do not use information for real users, URLs, or tokens. For documentation, refer to our
-> relevant style guide sections on [fake user information](styleguide/_index.md#fake-user-information),
-> [fake URLs](styleguide/_index.md#fake-urls), and [fake tokens](styleguide/_index.md#fake-tokens).
+> relevant style guide sections on [fake user information](styleguide/language.md#fake-user-information),
+> [fake URLs](styleguide/language.md#fake-urls), and [fake tokens](styleguide/language.md#fake-tokens).
 
 ### Simple cURL command
 
@@ -382,7 +402,7 @@ For an attribute with special characters:
 ```shell
 curl --request POST \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  --data-urlencode "description=Fix issue with 'quotes' & ampersands" \
+  --data-urlencode "title=Fix issue with 'quotes' & ampersands" \
   --url "https://gitlab.example.com/api/v4/projects/1/issues"
 ```
 

@@ -39,10 +39,14 @@ describe('SyncMethodFormGroup component', () => {
       });
     });
 
-    it('emits input event when radio option is selected', () => {
-      findRadioGroup().vm.$emit('input', 'group_cn');
+    describe('when radio option is selected', () => {
+      beforeEach(() => {
+        findRadioGroup().vm.$emit('input', 'group_cn');
+      });
 
-      expect(wrapper.emitted('input')[0][0]).toBe('group_cn');
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')[0][0]).toBe('group_cn');
+      });
     });
 
     it.each([null, 'group_cn', 'user_filter'])('passes %s value to radio group', async (value) => {

@@ -222,22 +222,10 @@ RSpec.describe Security::ScanResultPolicies::LicenseViolationChecker, feature_ca
           software_license_spdx_identifier: 'GPL v3')
       end
 
-      it 'queries by approval_policy_rule_id when flag is enabled' do
+      it 'queries by approval_policy_rule_id' do
         result = service.execute(approval_policy_source)
 
         expect(result).to eq({ 'GNU 3' => ['A'] })
-      end
-
-      context 'when flag is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
-
-        it 'falls back to for_scan_result_policy_read' do
-          result = service.execute(approval_policy_source)
-
-          expect(result).to eq({ 'GNU 3' => ['A'] })
-        end
       end
     end
 
@@ -284,22 +272,10 @@ RSpec.describe Security::ScanResultPolicies::LicenseViolationChecker, feature_ca
           software_license_spdx_identifier: nil)
       end
 
-      it 'queries by approval_policy_rule_id when flag is enabled' do
+      it 'queries by approval_policy_rule_id' do
         result = service.execute(approval_policy_source)
 
         expect(result).to eq({ 'Custom License' => ['A'] })
-      end
-
-      context 'when flag is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
-
-        it 'falls back to for_scan_result_policy_read' do
-          result = service.execute(approval_policy_source)
-
-          expect(result).to eq({ 'Custom License' => ['A'] })
-        end
       end
     end
 
@@ -353,23 +329,323 @@ RSpec.describe Security::ScanResultPolicies::LicenseViolationChecker, feature_ca
           software_license_spdx_identifier: nil)
       end
 
-      it 'queries by approval_policy_rule_id when flag is enabled' do
+      it 'queries by approval_policy_rule_id' do
         result = service.execute(approval_policy_source)
 
         expect(result).to eq({ 'GNU 3' => ['A'], 'Custom License' => ['B'] })
       end
+    end
+  end
 
-      context 'when flag is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
+  describe '::MULTI_LICENSE_NODE_TYPES' do
+    it 'excludes :plus, since it is a single license, not a genuine multi-license expression' do
+      expect(described_class::MULTI_LICENSE_NODE_TYPES).to eq(%i[and or with])
+    end
+  end
 
-        it 'falls back to for_scan_result_policy_read' do
-          result = service.execute(approval_policy_source)
+  describe 'compound SPDX expressions under license_types' do
+    let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
+    let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
 
-          expect(result).to eq({ 'GNU 3' => ['A'], 'Custom License' => ['B'] })
+    let(:match_on_inclusion_license) { false }
+
+    let(:scan_result_policy_read) do
+      create(:scan_result_policy_read, project: project, license_states: %w[detected],
+        match_on_inclusion_license: match_on_inclusion_license)
+    end
+
+    let(:approval_policy_source) do
+      Security::ApprovalPolicySource.new(
+        project: project, action_idx: 0, scan_result_policy_read: scan_result_policy_read
+      )
+    end
+
+    subject(:service) { described_class.new(project, pipeline_report, target_branch_report) }
+
+    before do
+      target_branch_report.add_license(id: nil, name: 'MIT AND Apache-2.0').add_dependency(name: 'A')
+    end
+
+    context 'when the policy allows unknown licenses' do
+      before do
+        create(:software_license_policy, :allowed,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'unknown'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'does not flag the expression as a violation' do
+        expect(service.execute(approval_policy_source)).to be_nil
+      end
+    end
+
+    context 'when the policy does not mention unknown licenses' do
+      before do
+        create(:software_license_policy, :allowed,
+          project: project,
+          software_license_spdx_identifier: 'MIT',
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'denies the license, attributed by unknown rather than the raw expression' do
+        result = service.execute(approval_policy_source)
+
+        expect(result).to eq({ 'unknown' => ['A'] })
+      end
+    end
+
+    context 'when the policy explicitly denies unknown licenses' do
+      let(:match_on_inclusion_license) { true }
+
+      before do
+        create(:software_license_policy, :denied,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'unknown'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'denies the license via the deny-list path, attributed by unknown' do
+        result = service.execute(approval_policy_source)
+
+        expect(result).to eq({ 'unknown' => ['A'] })
+      end
+    end
+
+    context 'when the report also has a literal unknown license' do
+      let(:match_on_inclusion_license) { true }
+
+      before do
+        target_branch_report.add_license(id: 'unknown', name: 'unknown').add_dependency(name: 'B')
+
+        create(:software_license_policy, :denied,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'unknown'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'merges both dependencies under the same unknown entry' do
+        result = service.execute(approval_policy_source)
+
+        expect(result).to eq({ 'unknown' => %w[A B] })
+      end
+    end
+
+    context 'when the policy denies an unrelated license and never mentions unknown' do
+      let(:match_on_inclusion_license) { true }
+
+      before do
+        target_branch_report.add_license(id: 'GPL-2.0', name: 'GPL-2.0').add_dependency(name: 'C')
+
+        create(:software_license_policy, :denied,
+          project: project,
+          software_license_spdx_identifier: 'GPL-2.0',
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'does not attribute the unrelated expression license' do
+        result = service.execute(approval_policy_source)
+
+        expect(result).to eq({ 'GPL-2.0' => ['C'] })
+      end
+    end
+
+    context 'when the policy allows a custom license name equal to the raw expression text' do
+      before do
+        create(:software_license_policy, :allowed,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'MIT AND Apache-2.0'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'does not match, so it is denied like any other unattended compound expression' do
+        result = service.execute(approval_policy_source)
+
+        expect(result).to eq({ 'unknown' => ['A'] })
+      end
+    end
+
+    context 'when the policy denies a custom license name equal to the raw expression text' do
+      let(:match_on_inclusion_license) { true }
+
+      before do
+        create(:software_license_policy, :denied,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'MIT AND Apache-2.0'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'does not match, so the dependency is not denied by this rule' do
+        expect(service.execute(approval_policy_source)).to be_nil
+      end
+    end
+
+    context 'when the report has two distinct compound expressions and the policy names one by raw text' do
+      let(:match_on_inclusion_license) { true }
+
+      before do
+        target_branch_report.add_license(id: nil, name: 'BSD-3-Clause AND ISC').add_dependency(name: 'E')
+
+        create(:software_license_policy, :denied,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'MIT AND Apache-2.0'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'denies neither, since a raw-text match on one never leaks tolerance to the other' do
+        expect(service.execute(approval_policy_source)).to be_nil
+      end
+    end
+
+    context 'when the report has two distinct compound expressions and the policy denies unknown' do
+      let(:match_on_inclusion_license) { true }
+
+      before do
+        target_branch_report.add_license(id: nil, name: 'BSD-3-Clause AND ISC').add_dependency(name: 'E')
+
+        create(:software_license_policy, :denied,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'unknown'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'denies both, merged under the same unknown entry' do
+        result = service.execute(approval_policy_source)
+
+        expect(result).to eq({ 'unknown' => %w[E A] })
+      end
+    end
+
+    context 'when two distinct compound expressions share a dependency name' do
+      let(:match_on_inclusion_license) { true }
+
+      before do
+        target_branch_report.add_license(id: nil, name: 'BSD-3-Clause AND ISC').add_dependency(name: 'A')
+
+        create(:software_license_policy, :denied,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'unknown'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'does not duplicate the dependency name in the merged unknown entry' do
+        result = service.execute(approval_policy_source)
+
+        expect(result).to eq({ 'unknown' => ['A'] })
+      end
+    end
+
+    context 'when the expression uses OR or WITH instead of AND' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:expression) do
+        ['MIT OR Apache-2.0', 'GPL-2.0 WITH Classpath-exception-2.0']
+      end
+
+      before do
+        target_branch_report.add_license(id: nil, name: expression).add_dependency(name: 'D')
+
+        create(:software_license_policy, :allowed,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'unknown'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      with_them do
+        it 'falls back to unknown the same way AND does' do
+          expect(service.execute(approval_policy_source)).to be_nil
         end
       end
+    end
+
+    context 'when the fallback flag is disabled' do
+      before do
+        stub_feature_flags(license_types_unknown_expression_fallback: false)
+
+        create(:software_license_policy, :allowed,
+          project: project,
+          custom_software_license: create(:custom_software_license, name: 'unknown'),
+          software_license_spdx_identifier: nil,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'compares the raw expression literally, so allowing unknown does not help' do
+        result = service.execute(approval_policy_source)
+
+        expect(result).to eq({ 'MIT AND Apache-2.0' => ['A'] })
+      end
+    end
+  end
+
+  describe 'single plus-suffixed licenses under license_types' do
+    let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
+    let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
+
+    let(:scan_result_policy_read) do
+      create(:scan_result_policy_read, project: project, license_states: %w[detected],
+        match_on_inclusion_license: false)
+    end
+
+    let(:approval_policy_source) do
+      Security::ApprovalPolicySource.new(
+        project: project, action_idx: 0, scan_result_policy_read: scan_result_policy_read
+      )
+    end
+
+    subject(:service) { described_class.new(project, pipeline_report, target_branch_report) }
+
+    before do
+      target_branch_report.add_license(id: 'LGPL-2.0+', name: 'LGPL-2.0+').add_dependency(name: 'A')
+
+      create(:software_license_policy, :allowed,
+        project: project,
+        custom_software_license: create(:custom_software_license, name: 'LGPL-2.0+'),
+        software_license_spdx_identifier: nil,
+        scan_result_policy_read: scan_result_policy_read)
+    end
+
+    it 'matches the license by its own identifier instead of falling back to unknown' do
+      expect(service.execute(approval_policy_source)).to be_nil
+    end
+  end
+
+  describe 'license_states newly_detected only, under license_types' do
+    let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
+    let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
+
+    let(:scan_result_policy_read) do
+      create(:scan_result_policy_read, project: project, license_states: ['newly_detected'],
+        match_on_inclusion_license: false)
+    end
+
+    let(:approval_policy_source) do
+      Security::ApprovalPolicySource.new(
+        project: project, action_idx: 0, scan_result_policy_read: scan_result_policy_read
+      )
+    end
+
+    subject(:service) { described_class.new(project, pipeline_report, target_branch_report) }
+
+    before do
+      pipeline_report.add_license(id: nil, name: 'MIT AND Apache-2.0').add_dependency(name: 'A')
+
+      create(:software_license_policy, :allowed,
+        project: project,
+        custom_software_license: create(:custom_software_license, name: 'unknown'),
+        software_license_spdx_identifier: nil,
+        scan_result_policy_read: scan_result_policy_read)
+    end
+
+    it 'still falls back to unknown for the diff-based newly-detected branch' do
+      expect(service.execute(approval_policy_source)).to be_nil
     end
   end
 end

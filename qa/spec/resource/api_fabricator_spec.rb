@@ -107,16 +107,16 @@ RSpec.describe QA::Resource::ApiFabricator do
 
     context 'when resource supports fabrication via the API' do
       let(:resource) { resource_with_api_support }
-      let(:api_request) { spy('Runtime::API::Request') }
+      let(:api_request) { class_spy(QA::Runtime::API::Request) }
       let(:resource_web_url) { 'http://example.org/api/v4/foo' }
       let(:response) { { id: 1, name: 'John Doe', web_url: resource_web_url } }
-      let(:raw_post) { double('Raw POST response', code: 201, body: response.to_json) }
+      let(:raw_post) { instance_double(RestClient::Response, code: 201, body: response.to_json) }
 
       before do
         stub_const('QA::Runtime::API::Request', api_request)
 
-        allow(api_request).to receive(:new).and_return(double(url: resource_web_url))
-        allow(subject).to receive(:get).and_return(double("Raw GET response", code: 200, body: {}.to_json))
+        allow(api_request).to receive(:new).and_return(instance_double(QA::Runtime::API::Request, url: resource_web_url))
+        allow(subject).to receive(:get).and_return(instance_double(RestClient::Response, code: 200, body: {}.to_json))
       end
 
       context 'when creating a resource' do
@@ -126,10 +126,107 @@ RSpec.describe QA::Resource::ApiFabricator do
 
         it 'returns the resource URL' do
           expect(api_request).to receive(:new).with(api_client_instance,
-            subject.api_post_path).and_return(double(url: resource_web_url))
+            subject.api_post_path).and_return(instance_double(QA::Runtime::API::Request, url: resource_web_url))
           expect(subject).to receive(:post).with(resource_web_url, subject.api_post_body, {}).and_return(raw_post)
 
           expect(subject.fabricate_via_api!).to eq(resource_web_url)
+        end
+
+        context 'when checking availability' do
+          let(:api_url) { 'http://example.org/api/v4/foo?private_token=foo' }
+
+          it 'requests the authenticated API url' do
+            expect(api_request).to receive(:new).with(api_client_instance, subject.api_get_path)
+              .and_return(instance_double(QA::Runtime::API::Request, url: api_url))
+            expect(subject).to receive(:get).with(api_url)
+              .and_return(instance_double(RestClient::Response, code: 200, body: {}.to_json))
+
+            subject.fabricate_via_api!
+          end
+
+          it 'keeps the resource query parameters' do
+            allow(subject).to receive(:query_parameters).and_return({ with_projects: false })
+
+            expect(api_request).to receive(:new).with(api_client_instance, "#{subject.api_get_path}?with_projects=false")
+              .and_return(instance_double(QA::Runtime::API::Request, url: api_url))
+
+            subject.fabricate_via_api!
+          end
+        end
+
+        context 'when the resource is not available yet' do
+          let(:not_found) { instance_double(RestClient::Response, code: 404, headers: {}) }
+          let(:found) { instance_double(RestClient::Response, code: 200, body: {}.to_json) }
+
+          before do
+            allow(QA::Support::Retrier).to receive(:sleep)
+          end
+
+          context 'when running against a Cell' do
+            before do
+              allow(QA::Runtime::Env).to receive(:running_against_cell?).and_return(true)
+            end
+
+            it 'retries the check' do
+              expect(subject).to receive(:get).twice.and_return(not_found, found)
+
+              subject.fabricate_via_api!
+            end
+
+            it 'raises after the last attempt' do
+              expect(subject).to receive(:get).exactly(5).times.and_return(not_found)
+
+              expect { subject.fabricate_via_api! }.to raise_error(
+                QA::Resource::Errors::ResourceNotFoundError, /FooBarResource at #{resource_web_url} is not available \(404\)/
+              )
+            end
+
+            it 'includes the correlation ID of the last response in the error' do
+              not_found_with_id = instance_double(RestClient::Response, code: 404, headers: { x_request_id: 'abc123' })
+              allow(subject).to receive(:get).and_return(not_found_with_id)
+
+              expect { subject.fabricate_via_api! }.to raise_error(
+                QA::Resource::Errors::ResourceNotFoundError, /is not available \(404\)\.\nCorrelation Id: abc123/
+              )
+            end
+          end
+
+          context 'when not running against a Cell' do
+            before do
+              allow(QA::Runtime::Env).to receive(:running_against_cell?).and_return(false)
+            end
+
+            it 'does not raise after the last attempt' do
+              expect(subject).to receive(:get).exactly(5).times.and_return(not_found)
+
+              expect(subject.fabricate_via_api!).to eq(resource_web_url)
+            end
+          end
+        end
+
+        context 'when the resource defines no GET path' do
+          let(:resource) do
+            Class.new do
+              def self.name
+                'FooBarResource'
+              end
+
+              def api_post_path
+                '/bar'
+              end
+
+              def api_post_body
+                { name: 'John Doe' }
+              end
+            end
+          end
+
+          it 'checks the web url' do
+            expect(subject).to receive(:get).with(resource_web_url)
+              .and_return(instance_double(RestClient::Response, code: 200, body: {}.to_json))
+
+            subject.send(:wait_for_resource_availability, resource_web_url)
+          end
         end
 
         it 'populates api_resource with the resource' do
@@ -140,11 +237,11 @@ RSpec.describe QA::Resource::ApiFabricator do
 
         context 'when the POST fails' do
           let(:post_response) { { error: "Name already taken." } }
-          let(:raw_post) { double('Raw POST response', code: 400, body: post_response.to_json, headers: {}) }
+          let(:raw_post) { instance_double(RestClient::Response, code: 400, body: post_response.to_json, headers: {}) }
 
           it 'raises a ResourceFabricationFailedError exception' do
             expect(api_request).to receive(:new).with(api_client_instance,
-              subject.api_post_path).and_return(double(url: resource_web_url))
+              subject.api_post_path).and_return(instance_double(QA::Runtime::API::Request, url: resource_web_url))
             expect(subject).to receive(:post).with(resource_web_url, subject.api_post_body, {}).and_return(raw_post)
 
             expect { subject.fabricate_via_api! }.to raise_error do |error|
@@ -157,12 +254,12 @@ RSpec.describe QA::Resource::ApiFabricator do
           end
 
           it 'logs a correlation id' do
-            response = double('Raw POST response', code: 400, body: post_response.to_json,
+            response = instance_double(RestClient::Response, code: 400, body: post_response.to_json,
               headers: { x_request_id: 'foobar' })
             allow(QA::Support::Loglinking).to receive(:logging_environment).and_return(nil)
 
             expect(api_request).to receive(:new).with(api_client_instance,
-              subject.api_post_path).and_return(double(url: resource_web_url))
+              subject.api_post_path).and_return(instance_double(QA::Runtime::API::Request, url: resource_web_url))
             expect(subject).to receive(:post).with(resource_web_url, subject.api_post_body, {}).and_return(response)
 
             expect { subject.fabricate_via_api! }.to raise_error do |error|
@@ -175,7 +272,7 @@ RSpec.describe QA::Resource::ApiFabricator do
           end
 
           it 'logs Sentry and Kibana URLs from staging' do
-            response = double('Raw POST response', code: 400, body: post_response.to_json,
+            response = instance_double(RestClient::Response, code: 400, body: post_response.to_json,
               headers: { x_request_id: 'foobar' })
             cookies = [{ name: 'Foo', value: 'Bar' }, { name: 'gitlab_canary', value: 'true' }]
             time = Time.new(2022, 11, 14, 0, 0, 0, '+00:00')
@@ -186,7 +283,7 @@ RSpec.describe QA::Resource::ApiFabricator do
             allow(Time).to receive(:now).and_return(time)
 
             expect(api_request).to receive(:new).with(api_client_instance,
-              subject.api_post_path).and_return(double(url: resource_web_url))
+              subject.api_post_path).and_return(instance_double(QA::Runtime::API::Request, url: resource_web_url))
             expect(subject).to receive(:post).with(resource_web_url, subject.api_post_body, {}).and_return(response)
 
             expect { subject.fabricate_via_api! }.to raise_error do |error|
@@ -243,7 +340,7 @@ RSpec.describe QA::Resource::ApiFabricator do
 
     context 'when graphql resource supports fabrication via the API' do
       let(:resource) { graphql_resource }
-      let(:api_request) { spy('Runtime::API::Request') }
+      let(:api_request) { class_spy(QA::Runtime::API::Request) }
       let(:resource_web_url) { 'http://example.org/api/v4/foo' }
       let(:response) do
         {
@@ -270,13 +367,13 @@ RSpec.describe QA::Resource::ApiFabricator do
         }
       end
 
-      let(:raw_post) { double('Raw POST response', code: 200, body: response.to_json) }
+      let(:raw_post) { instance_double(RestClient::Response, code: 200, body: response.to_json) }
 
       before do
         stub_const('QA::Runtime::API::Request', api_request)
 
-        allow(api_request).to receive(:new).and_return(double(url: resource_web_url))
-        allow(subject).to receive(:get).and_return(double("Raw GET response", code: 200, body: {}.to_json))
+        allow(api_request).to receive(:new).and_return(instance_double(QA::Runtime::API::Request, url: resource_web_url))
+        allow(subject).to receive(:get).and_return(instance_double(RestClient::Response, code: 200, body: {}.to_json))
       end
 
       context 'when creating a resource' do
@@ -287,7 +384,7 @@ RSpec.describe QA::Resource::ApiFabricator do
 
         it 'returns the resource URL' do
           expect(api_request).to receive(:new).with(api_client_instance, subject.api_post_path)
-            .and_return(double(url: resource_web_url))
+            .and_return(instance_double(QA::Runtime::API::Request, url: resource_web_url))
           expect(subject).to receive(:post).with(resource_web_url, { query: subject.api_post_body }, {})
             .and_return(raw_post)
 
@@ -299,13 +396,19 @@ RSpec.describe QA::Resource::ApiFabricator do
 
           expect(subject.api_resource).to eq(parsed_resource)
         end
+
+        it 'skips the availability check' do
+          expect(subject).not_to receive(:get)
+
+          subject.fabricate_via_api!
+        end
       end
     end
   end
 
   describe '#exists?' do
     let(:resource) { resource_with_api_support }
-    let(:request) { double('GET request', url: 'new-url') }
+    let(:request) { instance_double(QA::Runtime::API::Request, url: 'new-url') }
     let(:args) { { max_redirects: 0 } }
 
     before do
@@ -313,22 +416,35 @@ RSpec.describe QA::Resource::ApiFabricator do
     end
 
     context 'when request is successful' do
-      let(:response) { double('GET response', code: 200) }
+      let(:response) { instance_double(RestClient::Response, code: 200) }
 
       it 'returns true' do
         expect(subject).to receive(:get).with(request.url, args).and_return(response)
 
-        expect(subject.exists?(**args)).to eq(true)
+        expect(subject.exists?(**args)).to be(true)
       end
     end
 
     context 'when request is unsuccessful' do
-      let(:response) { double('GET response', code: 404) }
+      let(:response) { instance_double(RestClient::Response, code: 404) }
 
       it 'returns false' do
         expect(subject).to receive(:get).with(request.url, args).and_return(response)
 
-        expect(subject.exists?(**args)).to eq(false)
+        expect(subject.exists?(**args)).to be(false)
+      end
+    end
+
+    context 'when the resource has query parameters' do
+      let(:response) { instance_double(RestClient::Response, code: 200) }
+
+      it 'sends them with the request' do
+        allow(subject).to receive_messages(query_parameters: { ref: 'main' }, get: response)
+
+        subject.exists?
+
+        expect(QA::Runtime::API::Request).to have_received(:new)
+          .with(api_client_instance, "#{subject.api_get_path}?ref=main")
       end
     end
   end

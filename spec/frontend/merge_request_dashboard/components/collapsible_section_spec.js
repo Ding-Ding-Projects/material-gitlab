@@ -43,16 +43,24 @@ describe('Merge request dashboard collapsible section', () => {
     expect(wrapper.html().replace(/ison=/g, 'is-on=')).toMatchSnapshot();
   });
 
-  it('show empty state when count is 0', () => {
-    createComponent({ count: 0 });
+  describe('when count is 0', () => {
+    beforeEach(() => {
+      createComponent({ count: 0 });
+    });
 
-    expect(emptyState().exists()).toBe(true);
+    it('shows the empty state', () => {
+      expect(emptyState().exists()).toBe(true);
+    });
   });
 
-  it('displays badge as `-` when count is `null`', () => {
-    createComponent({ count: null });
+  describe('when count is `null`', () => {
+    beforeEach(() => {
+      createComponent({ count: null });
+    });
 
-    expect(wrapper.findByTestId('merge-request-list-count').text()).toBe('-');
+    it('displays badge as `-`', () => {
+      expect(wrapper.findByTestId('merge-request-list-count').text()).toBe('-');
+    });
   });
 
   it('expands collapsed content', async () => {
@@ -72,33 +80,49 @@ describe('Merge request dashboard collapsible section', () => {
     expect(sectionContent().text()).toContain('content');
   });
 
-  it('displays content when count is hidden', () => {
-    createComponent({ hasMergeRequests: true, count: null });
+  describe('when count is hidden', () => {
+    beforeEach(() => {
+      createComponent({ hasMergeRequests: true, count: null });
+    });
 
-    expect(sectionContent().isVisible()).toBe(true);
+    it('displays content', () => {
+      expect(sectionContent().isVisible()).toBe(true);
+    });
   });
 
-  it('displays content when loading', () => {
-    createComponent({ hasMergeRequests: false, loading: true, count: null });
+  describe('when loading', () => {
+    beforeEach(() => {
+      createComponent({ hasMergeRequests: false, loading: true, count: null });
+    });
 
-    expect(sectionContent().isVisible()).toBe(true);
+    it('displays content', () => {
+      expect(sectionContent().isVisible()).toBe(true);
+    });
   });
 
-  it('hides empty state when there are no merge requests, not loading and an error', () => {
-    createComponent({ count: 0, loading: false, error: true });
+  describe('when there are no merge requests, it is not loading and there is an error', () => {
+    beforeEach(() => {
+      createComponent({ count: 0, loading: false, error: true });
+    });
 
-    expect(emptyState().exists()).toBe(false);
+    it('hides empty state', () => {
+      expect(emptyState().exists()).toBe(false);
+    });
   });
 
   describe('collapsed state sync', () => {
-    it('collapses content when local storage value is set to false', async () => {
-      createComponent({ count: 1 });
+    describe('when local storage value is set to false', () => {
+      beforeEach(async () => {
+        createComponent({ count: 1 });
 
-      findLocalStorageSync().vm.$emit('input', false);
+        findLocalStorageSync().vm.$emit('input', false);
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(sectionContent().isVisible()).toBe(false);
+      it('collapses content', () => {
+        expect(sectionContent().isVisible()).toBe(false);
+      });
     });
   });
 });

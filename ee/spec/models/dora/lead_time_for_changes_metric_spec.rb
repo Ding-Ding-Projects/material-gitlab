@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Dora::LeadTimeForChangesMetric do
+RSpec.describe Dora::LeadTimeForChangesMetric, feature_category: :dora_metrics do
   describe '#data_queries' do
     subject(:data_queries) { described_class.new(environment, date.to_date).data_queries }
 

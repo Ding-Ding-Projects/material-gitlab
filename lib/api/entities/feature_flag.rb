@@ -12,7 +12,7 @@ module API
       expose :scopes, documentation: { type: 'Array' } do |_ff|
         []
       end
-      expose :strategies, using: ::API::Entities::FeatureFlag::Strategy
+      expose :strategies, using: ::API::Entities::FeatureFlag::Strategy, documentation: { is_array: true }
     end
   end
 end

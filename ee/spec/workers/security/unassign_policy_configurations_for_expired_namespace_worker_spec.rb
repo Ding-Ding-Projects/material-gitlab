@@ -50,6 +50,16 @@ RSpec.describe Security::UnassignPolicyConfigurationsForExpiredNamespaceWorker, 
       end
     end
 
+    context 'when namespace is not a group' do
+      let_it_be(:user_namespace) { create(:namespace) }
+
+      it 'does not raise and does not call UnassignService' do
+        expect { worker.perform(user_namespace.id) }.not_to raise_error
+
+        expect(Security::Orchestration::UnassignService).not_to have_received(:new)
+      end
+    end
+
     context 'when namespace exists' do
       it 'calls UnassignService for each policy configuration in the namespace hierarchy' do
         [group, subgroup, project, subproject].each do |container|

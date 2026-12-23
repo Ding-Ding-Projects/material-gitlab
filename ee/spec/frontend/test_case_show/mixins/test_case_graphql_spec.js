@@ -9,7 +9,7 @@ import moveTestCase from 'ee/test_case_show/queries/move_test_case.mutation.grap
 import updateTestCase from 'ee/test_case_show/queries/update_test_case.mutation.graphql';
 import projectTestCase from 'ee/test_case_show/queries/project_test_case.query.graphql';
 import projectTestCaseTaskList from 'ee/test_case_show/queries/test_case_tasklist.query.graphql';
-import { mockCurrentUserTodo } from 'jest/vue_shared/issuable/list/mock_data';
+import { mockCurrentUserTodo } from 'jest/issuable/list/mock_data';
 import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
 
@@ -100,19 +100,25 @@ describe('TestCaseGraphQL Mixin', () => {
       });
     });
 
-    it('creates an alert when updating a test case fails', async () => {
-      const errorUpdateTestCaseSpy = jest
-        .fn()
-        .mockRejectedValue({ data: { updateIssue: { errors: ['Foo'], issue: {} } } });
-      createComponent({ handlers: { updateTestCase: errorUpdateTestCaseSpy } });
-      const errorMessage = 'Something went wrong';
-      wrapper.vm.updateTestCase({ variables: { title: 'Foo' }, errorMessage });
-      await waitForPromises();
+    describe('when updating a test case fails', () => {
+      let errorMessage;
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: errorMessage,
-        captureError: true,
-        error: expect.any(Object),
+      beforeEach(async () => {
+        const errorUpdateTestCaseSpy = jest
+          .fn()
+          .mockRejectedValue({ data: { updateIssue: { errors: ['Foo'], issue: {} } } });
+        createComponent({ handlers: { updateTestCase: errorUpdateTestCaseSpy } });
+        errorMessage = 'Something went wrong';
+        wrapper.vm.updateTestCase({ variables: { title: 'Foo' }, errorMessage });
+        await waitForPromises();
+      });
+
+      it('creates an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: errorMessage,
+          captureError: true,
+          error: expect.any(Object),
+        });
       });
     });
   });
@@ -140,31 +146,37 @@ describe('TestCaseGraphQL Mixin', () => {
       );
     });
 
-    it('refetches project test case data when a new test case is added', async () => {
-      jest.spyOn(Api, 'addProjectIssueAsTodo').mockResolvedValue({});
-      expect(projectTestCaseSpy).toHaveBeenCalledTimes(1);
-      wrapper.vm.addTestCaseAsTodo();
-      await waitForPromises();
+    describe('when a new test case is added', () => {
+      it('refetches project test case data', async () => {
+        jest.spyOn(Api, 'addProjectIssueAsTodo').mockResolvedValue({});
+        expect(projectTestCaseSpy).toHaveBeenCalledTimes(1);
+        wrapper.vm.addTestCaseAsTodo();
+        await waitForPromises();
 
-      expect(projectTestCaseSpy).toHaveBeenCalledTimes(2);
-      expect(projectTestCaseSpy).toHaveBeenLastCalledWith({
-        projectPath: mockProvide.projectFullPath,
-        testCaseId: mockProvide.testCaseId,
+        expect(projectTestCaseSpy).toHaveBeenCalledTimes(2);
+        expect(projectTestCaseSpy).toHaveBeenLastCalledWith({
+          projectPath: mockProvide.projectFullPath,
+          testCaseId: mockProvide.testCaseId,
+        });
+        expect(wrapper.vm.testCaseTodoUpdateInProgress).toBe(false);
       });
-      expect(wrapper.vm.testCaseTodoUpdateInProgress).toBe(false);
     });
 
-    it('creates an alert when adding a new test case fails', async () => {
-      jest.spyOn(Api, 'addProjectIssueAsTodo').mockRejectedValue({});
-      wrapper.vm.addTestCaseAsTodo();
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Something went wrong while adding test case to a to-do item.',
-        captureError: true,
-        error: expect.any(Object),
+    describe('when adding a new test case fails', () => {
+      beforeEach(async () => {
+        jest.spyOn(Api, 'addProjectIssueAsTodo').mockRejectedValue({});
+        wrapper.vm.addTestCaseAsTodo();
+        await waitForPromises();
       });
-      expect(wrapper.vm.testCaseTodoUpdateInProgress).toBe(false);
+
+      it('creates an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong while adding test case to a to-do item.',
+          captureError: true,
+          error: expect.any(Object),
+        });
+        expect(wrapper.vm.testCaseTodoUpdateInProgress).toBe(false);
+      });
     });
   });
 
@@ -186,32 +198,38 @@ describe('TestCaseGraphQL Mixin', () => {
       });
     });
 
-    it('refetches project test cases when a test case is updated', async () => {
-      createComponent();
-      expect(projectTestCaseSpy).toHaveBeenCalledTimes(1);
-      wrapper.vm.markTestCaseTodoDone();
-      await waitForPromises();
+    describe('when a test case is updated', () => {
+      it('refetches project test cases', async () => {
+        createComponent();
+        expect(projectTestCaseSpy).toHaveBeenCalledTimes(1);
+        wrapper.vm.markTestCaseTodoDone();
+        await waitForPromises();
 
-      expect(projectTestCaseSpy).toHaveBeenCalledTimes(2);
-      expect(projectTestCaseSpy).toHaveBeenLastCalledWith({
-        projectPath: mockProvide.projectFullPath,
-        testCaseId: mockProvide.testCaseId,
+        expect(projectTestCaseSpy).toHaveBeenCalledTimes(2);
+        expect(projectTestCaseSpy).toHaveBeenLastCalledWith({
+          projectPath: mockProvide.projectFullPath,
+          testCaseId: mockProvide.testCaseId,
+        });
+        expect(wrapper.vm.testCaseTodoUpdateInProgress).toBe(false);
       });
-      expect(wrapper.vm.testCaseTodoUpdateInProgress).toBe(false);
     });
 
-    it('creates an alert when updating a test case fails', async () => {
-      const errorMarkTestCaseTodoDoneSpy = jest.fn().mockRejectedValue({});
-      createComponent({ handlers: { markTestCaseTodoDone: errorMarkTestCaseTodoDoneSpy } });
-      wrapper.vm.markTestCaseTodoDone();
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Something went wrong while marking test case to-do item as done.',
-        captureError: true,
-        error: expect.any(Object),
+    describe('when updating a test case fails', () => {
+      beforeEach(async () => {
+        const errorMarkTestCaseTodoDoneSpy = jest.fn().mockRejectedValue({});
+        createComponent({ handlers: { markTestCaseTodoDone: errorMarkTestCaseTodoDoneSpy } });
+        wrapper.vm.markTestCaseTodoDone();
+        await waitForPromises();
       });
-      expect(wrapper.vm.testCaseTodoUpdateInProgress).toBe(false);
+
+      it('creates an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong while marking test case to-do item as done.',
+          captureError: true,
+          error: expect.any(Object),
+        });
+        expect(wrapper.vm.testCaseTodoUpdateInProgress).toBe(false);
+      });
     });
   });
 
@@ -243,27 +261,33 @@ describe('TestCaseGraphQL Mixin', () => {
       });
     });
 
-    it('navigates the user to a new page when a test case is moved successfully', async () => {
-      createComponent();
-      expect(visitUrl).not.toHaveBeenCalled();
-      wrapper.vm.moveTestCase(mockTargetProject);
-      await waitForPromises();
+    describe('when a test case is moved successfully', () => {
+      it('navigates to the moved test case `webPath`', async () => {
+        createComponent();
+        expect(visitUrl).not.toHaveBeenCalled();
+        wrapper.vm.moveTestCase(mockTargetProject);
+        await waitForPromises();
 
-      expect(visitUrl).toHaveBeenCalledWith(moveTestCaseResponse.data.issueMove.issue.webUrl);
+        expect(visitUrl).toHaveBeenCalledWith('/gitlab-org/gitlab-shell/-/issues/2');
+      });
     });
 
-    it('creates an alert when moving a test case fails', async () => {
-      const errorMoveTestCaseSpy = jest.fn().mockRejectedValue({});
-      createComponent({ handlers: { moveTestCase: errorMoveTestCaseSpy } });
-      wrapper.vm.moveTestCase(mockTargetProject);
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Something went wrong while moving test case.',
-        captureError: true,
-        error: expect.any(Object),
+    describe('when moving a test case fails', () => {
+      beforeEach(async () => {
+        const errorMoveTestCaseSpy = jest.fn().mockRejectedValue({});
+        createComponent({ handlers: { moveTestCase: errorMoveTestCaseSpy } });
+        wrapper.vm.moveTestCase(mockTargetProject);
+        await waitForPromises();
       });
-      expect(wrapper.vm.testCaseMoveInProgress).toBe(false);
+
+      it('creates an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong while moving test case.',
+          captureError: true,
+          error: expect.any(Object),
+        });
+        expect(wrapper.vm.testCaseMoveInProgress).toBe(false);
+      });
     });
   });
 });

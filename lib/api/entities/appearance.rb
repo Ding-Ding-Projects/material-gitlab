@@ -11,25 +11,25 @@ module API
 
       expose :logo,
         documentation: { type: 'String',
-                         example: '/uploads/-/system/appearance/logo/1/logo.png' } do |appearance, options|
+                         example: '/uploads/-/system/appearance/logo/1/logo.png' } do |appearance, _options|
         appearance.logo.url
       end
 
       expose :pwa_icon,
         documentation: { type: 'String',
-                         example: '/uploads/-/system/appearance/pwa_icon/1/icon.png' } do |appearance, options|
+                         example: '/uploads/-/system/appearance/pwa_icon/1/icon.png' } do |appearance, _options|
         appearance.pwa_icon.url
       end
 
       expose :header_logo,
         documentation: { type: 'String',
-                         example: '/uploads/-/system/appearance/header_logo/1/header.png' } do |appearance, options|
+                         example: '/uploads/-/system/appearance/header_logo/1/header.png' } do |appearance, _options|
         appearance.header_logo.url
       end
 
       expose :favicon,
         documentation: { type: 'String',
-                         example: '/uploads/-/system/appearance/favicon/1/favicon.png' } do |appearance, options|
+                         example: '/uploads/-/system/appearance/favicon/1/favicon.png' } do |appearance, _options|
         appearance.favicon.url
       end
 

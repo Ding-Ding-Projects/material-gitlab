@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Resolvers::Ci::PipelineStagesResolver, feature_category: :continuous_integration do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
 
   def resolve_stages(pipeline)
@@ -21,7 +21,7 @@ RSpec.describe Resolvers::Ci::PipelineStagesResolver, feature_category: :continu
   end
 
   describe 'N+1 prevention' do
-    it 'does not issue additional queries per stage when accessing detailed_status' do
+    it 'does not issue additional queries per stage when accessing detailed_status', :request_store do
       pipeline_1 = create(:ci_pipeline, project: project)
       create(:ci_stage, pipeline: pipeline_1, name: 'build')
 

@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Utils::UsernameAndEmailGenerator, feature_category: :syst
   let(:username_prefix) { 'username_prefix' }
   let(:email_domain) { 'example.com' }
 
-  subject { described_class.new(username_prefix: username_prefix, email_domain: email_domain) }
+  subject(:generator) { described_class.new(username_prefix: username_prefix, email_domain: email_domain) }
 
   describe 'email domain' do
     it 'defaults to `Gitlab.config.gitlab.host`' do
@@ -15,7 +15,7 @@ RSpec.describe Gitlab::Utils::UsernameAndEmailGenerator, feature_category: :syst
 
     context 'when specified' do
       it 'uses the specified email domain' do
-        expect(subject.email).to end_with("@#{email_domain}")
+        expect(generator.email).to end_with("@#{email_domain}")
       end
     end
   end

@@ -269,18 +269,90 @@ describe('mergeRequestDraftNotes store', () => {
       expect(result[0].position).toMatchObject(sourceStraightRefs);
     });
 
-    it('excludes drafts when the rendered refs match no known position', () => {
-      useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
+    // After the target advances both stored positions are stale; the retraced merge-head position is served as
+    // `positions`, the same field DiscussionEntity exposes for published notes.
+    describe('retraced merge-head positions', () => {
+      const rebuiltRefs = {
+        base_sha: 'new_target',
+        start_sha: 'new_target',
+        head_sha: 'rebuilt_merge_head',
+      };
+      const retracedPosition = {
+        position_type: 'text',
+        old_path: 'a.js',
+        new_path: 'a.js',
+        old_line: 90,
+        new_line: 91,
+        ...rebuiltRefs,
+      };
+      const shiftedLine = { oldPath: 'a.js', newPath: 'a.js', oldLine: 90, newLine: 91 };
 
-      expect(
-        store.findDraftsForPosition({
-          oldPath: 'a.js',
-          newPath: 'a.js',
-          oldLine: 88,
-          newLine: 88,
-          diffRefs: unknownRefs,
-        }),
-      ).toHaveLength(0);
+      it('attaches on the rebuilt merge-head view via positions', () => {
+        useBatchComments().$patch({
+          drafts: [makeDraft(1, { ...draftOnMergeHead(), positions: [retracedPosition] })],
+        });
+
+        const result = store.findDraftsForPosition({ ...shiftedLine, diffRefs: rebuiltRefs });
+
+        expect(result).toHaveLength(1);
+        expect(result[0].position).toMatchObject(rebuiltRefs);
+      });
+
+      describe('when no retraced position is served', () => {
+        beforeEach(() => {
+          useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
+        });
+
+        it('excludes the draft', () => {
+          expect(
+            store.findDraftsForPosition({ ...shiftedLine, diffRefs: rebuiltRefs }),
+          ).toHaveLength(0);
+        });
+      });
+    });
+
+    describe('when the rendered refs match no known position', () => {
+      beforeEach(() => {
+        useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
+      });
+
+      it('excludes drafts', () => {
+        expect(
+          store.findDraftsForPosition({
+            oldPath: 'a.js',
+            newPath: 'a.js',
+            oldLine: 88,
+            newLine: 88,
+            diffRefs: unknownRefs,
+          }),
+        ).toHaveLength(0);
+      });
+
+      it('shows the draft on the latest version', () => {
+        expect(
+          store.findDraftsForPosition({
+            oldPath: 'a.js',
+            newPath: 'a.js',
+            oldLine: 88,
+            newLine: 88,
+            diffRefs: unknownRefs,
+            isLatestVersion: true,
+          }),
+        ).toHaveLength(1);
+      });
+
+      it('hides the draft on a non-latest version', () => {
+        expect(
+          store.findDraftsForPosition({
+            oldPath: 'a.js',
+            newPath: 'a.js',
+            oldLine: 88,
+            newLine: 88,
+            diffRefs: unknownRefs,
+            isLatestVersion: false,
+          }),
+        ).toHaveLength(0);
+      });
     });
 
     it('matches the line of the applicable position, not the repositioned one', () => {
@@ -297,12 +369,21 @@ describe('mergeRequestDraftNotes store', () => {
       ).toHaveLength(0);
     });
 
-    it('falls back to position when the file has no refs', () => {
-      useBatchComments().$patch({ drafts: [makeDraft(1, { position: sourceStraightPosition })] });
+    describe('when the file has no refs', () => {
+      beforeEach(() => {
+        useBatchComments().$patch({ drafts: [makeDraft(1, { position: sourceStraightPosition })] });
+      });
 
-      expect(
-        store.findDraftsForPosition({ oldPath: 'a.js', newPath: 'a.js', oldLine: 78, newLine: 78 }),
-      ).toHaveLength(1);
+      it('falls back to position', () => {
+        expect(
+          store.findDraftsForPosition({
+            oldPath: 'a.js',
+            newPath: 'a.js',
+            oldLine: 78,
+            newLine: 78,
+          }),
+        ).toHaveLength(1);
+      });
     });
 
     it('findDraftsAsLineDiscussionsForFile returns the applicable position for the rendered refs', () => {
@@ -317,47 +398,21 @@ describe('mergeRequestDraftNotes store', () => {
       expect(result.position).toMatchObject(mergeHeadRefs);
     });
 
-    it('findDraftsAsLineDiscussionsForFile excludes drafts when refs match no position', () => {
-      useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
+    describe('when findDraftsAsLineDiscussionsForFile refs match no position', () => {
+      beforeEach(() => {
+        useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
+      });
 
-      expect(
-        store.findDraftsAsLineDiscussionsForFile({
-          oldPath: 'a.js',
-          newPath: 'a.js',
-          diffRefs: unknownRefs,
-          isLatestVersion: false,
-        }),
-      ).toHaveLength(0);
-    });
-
-    it('shows the draft on the latest version even when no position matches the refs', () => {
-      useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
-
-      expect(
-        store.findDraftsForPosition({
-          oldPath: 'a.js',
-          newPath: 'a.js',
-          oldLine: 88,
-          newLine: 88,
-          diffRefs: unknownRefs,
-          isLatestVersion: true,
-        }),
-      ).toHaveLength(1);
-    });
-
-    it('hides the draft on a non-latest version when no position matches the refs', () => {
-      useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
-
-      expect(
-        store.findDraftsForPosition({
-          oldPath: 'a.js',
-          newPath: 'a.js',
-          oldLine: 88,
-          newLine: 88,
-          diffRefs: unknownRefs,
-          isLatestVersion: false,
-        }),
-      ).toHaveLength(0);
+      it('excludes drafts', () => {
+        expect(
+          store.findDraftsAsLineDiscussionsForFile({
+            oldPath: 'a.js',
+            newPath: 'a.js',
+            diffRefs: unknownRefs,
+            isLatestVersion: false,
+          }),
+        ).toHaveLength(0);
+      });
     });
 
     it('findDraftsAsLineDiscussionsForFile shows the draft on the latest with no matching refs', () => {
@@ -385,17 +440,21 @@ describe('mergeRequestDraftNotes store', () => {
       expect(result.position).toMatchObject(mergeHeadRefs);
     });
 
-    it('findDraftsAsDiscussionsForFile excludes drafts on a non-latest version when refs match no position', () => {
-      useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
+    describe('when findDraftsAsDiscussionsForFile refs match no position on a non-latest version', () => {
+      beforeEach(() => {
+        useBatchComments().$patch({ drafts: [draftOnMergeHead()] });
+      });
 
-      expect(
-        store.findDraftsAsDiscussionsForFile({
-          oldPath: 'a.js',
-          newPath: 'a.js',
-          diffRefs: unknownRefs,
-          isLatestVersion: false,
-        }),
-      ).toHaveLength(0);
+      it('excludes drafts', () => {
+        expect(
+          store.findDraftsAsDiscussionsForFile({
+            oldPath: 'a.js',
+            newPath: 'a.js',
+            diffRefs: unknownRefs,
+            isLatestVersion: false,
+          }),
+        ).toHaveLength(0);
+      });
     });
 
     it('findDraftsAsFileDiscussionsForFile attaches file drafts matching the rendered refs', () => {
@@ -452,27 +511,33 @@ describe('mergeRequestDraftNotes store', () => {
       expect(store.findDraftsForDiscussion('disc-1')).toMatchObject([{ id: 1 }]);
     });
 
-    it('returns undefined when no draft matches', () => {
+    it('returns an empty array if no draft matches', () => {
       expect(store.findDraftsForDiscussion('disc-1')).toHaveLength(0);
     });
   });
 
   describe('fetchDrafts', () => {
-    it.each([
+    describe.each([
       [true, { current_user_id: 1 }, true],
       [false, {}, false],
-    ])('calls fetchDrafts: %s when gon.current_user_id is set: %s', async (_, gon, shouldCall) => {
-      window.gon = gon;
-      const fetchDrafts = jest.fn().mockResolvedValue();
-      useBatchComments().fetchDrafts = fetchDrafts;
+    ])('when gon.current_user_id is set: %s', (_, gon, shouldCall) => {
+      let fetchDrafts;
 
-      await store.fetchDrafts();
+      beforeEach(async () => {
+        window.gon = gon;
+        fetchDrafts = jest.fn().mockResolvedValue();
+        useBatchComments().fetchDrafts = fetchDrafts;
 
-      if (shouldCall) {
-        expect(fetchDrafts).toHaveBeenCalled();
-      } else {
-        expect(fetchDrafts).not.toHaveBeenCalled();
-      }
+        await store.fetchDrafts();
+      });
+
+      it(`calls fetchDrafts: ${shouldCall}`, () => {
+        if (shouldCall) {
+          expect(fetchDrafts).toHaveBeenCalled();
+        } else {
+          expect(fetchDrafts).not.toHaveBeenCalled();
+        }
+      });
     });
   });
 

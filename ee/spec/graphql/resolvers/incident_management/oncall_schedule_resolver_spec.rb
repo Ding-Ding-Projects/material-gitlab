@@ -24,7 +24,7 @@ RSpec.describe Resolvers::IncidentManagement::OncallScheduleResolver, feature_ca
     is_expected.to contain_exactly(oncall_schedule, oncall_schedule_2)
   end
 
-  context 'finding by iid' do
+  context 'when finding by iid' do
     it 'by single iid' do
       expect(resolve_oncall_schedules(iids: [oncall_schedule.iid])).to contain_exactly(oncall_schedule)
     end

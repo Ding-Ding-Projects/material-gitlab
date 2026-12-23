@@ -20,7 +20,7 @@ RSpec.describe 'projects/commits/_mirror_status.html.haml', feature_category: :s
 
     render 'projects/commits/mirror_status'
 
-    expect(rendered).to have_content('Successfully updated')
+    expect(rendered).to have_text('Successfully updated')
   end
 
   it 'renders no notification if the last update did not succeed' do
@@ -28,7 +28,7 @@ RSpec.describe 'projects/commits/_mirror_status.html.haml', feature_category: :s
 
     render 'projects/commits/mirror_status'
 
-    expect(rendered).not_to have_content('Successfully updated')
+    expect(rendered).to have_no_text('Successfully updated')
   end
 
   it "renders mirror info if the user can push code" do
@@ -36,7 +36,7 @@ RSpec.describe 'projects/commits/_mirror_status.html.haml', feature_category: :s
 
     render 'projects/commits/mirror_status'
 
-    expect(rendered).to have_content('This project is mirrored from')
+    expect(rendered).to have_text('This project is mirrored from')
     expect(rendered).not_to eq('')
   end
 
@@ -45,6 +45,6 @@ RSpec.describe 'projects/commits/_mirror_status.html.haml', feature_category: :s
 
     render 'projects/commits/mirror_status'
 
-    expect(rendered).not_to have_content('This project is mirrored from')
+    expect(rendered).to have_no_text('This project is mirrored from')
   end
 end

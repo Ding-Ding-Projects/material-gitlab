@@ -252,7 +252,7 @@ describe('ee/dependencies/components/filtered_search/tokens/version_token.vue', 
         expect(findFirstSearchSuggestionIcon().classes()).toContain('gl-invisible');
       });
 
-      it('shows a comma seperated list of selected versions', async () => {
+      it('shows a comma separated list of selected versions', async () => {
         await selectVersion(TEST_VERSIONS[0].version);
         await selectVersion(TEST_VERSIONS[1].version);
 
@@ -290,16 +290,18 @@ describe('ee/dependencies/components/filtered_search/tokens/version_token.vue', 
       await waitForPromises();
     });
 
-    it('fetches more versions when scrolled to the bottom', () => {
-      expect(requestHandlers.projectHandler).toHaveBeenCalledTimes(1);
+    describe('when scrolled to the bottom', () => {
+      beforeEach(() => {
+        wrapper.findComponent(GlIntersectionObserver).vm.$emit('appear');
+      });
 
-      wrapper.findComponent(GlIntersectionObserver).vm.$emit('appear');
-
-      expect(requestHandlers.projectHandler).toHaveBeenCalledTimes(2);
-      expect(requestHandlers.projectHandler).toHaveBeenNthCalledWith(2, {
-        after: END_CURSOR,
-        fullPath: FULL_PATH,
-        componentName: componentNames[0],
+      it('fetches more versions', () => {
+        expect(requestHandlers.projectHandler).toHaveBeenCalledTimes(2);
+        expect(requestHandlers.projectHandler).toHaveBeenNthCalledWith(2, {
+          after: END_CURSOR,
+          fullPath: FULL_PATH,
+          componentName: componentNames[0],
+        });
       });
     });
   });

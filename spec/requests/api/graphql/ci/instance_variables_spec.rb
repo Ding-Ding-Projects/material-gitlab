@@ -25,6 +25,28 @@ RSpec.describe 'Query.ciVariables', feature_category: :pipeline_composition do
     )
   end
 
+  describe 'granular token authorization' do
+    let_it_be(:user) { create(:admin) }
+    let_it_be(:variable) { create(:ci_instance_variable) }
+
+    let(:boundary_object) { :instance }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_variable
+
+    context 'when the token has read_variable on the instance' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:instance), permissions: :read_variable)
+      end
+
+      it 'returns the instance variables' do
+        request
+
+        expect(graphql_data_at(:ci_variables, :nodes)).to contain_exactly(a_hash_including('key' => variable.key))
+      end
+    end
+  end
+
   context 'when the user is an admin' do
     let_it_be(:user) { create(:admin) }
 

@@ -122,7 +122,7 @@ class Gitlab::Seeder::Pipelines # rubocop:disable Style/ClassAndModuleChildren
   private
 
   def create_new_project
-    admin = User.admins.first
+    admin = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
 
     namespace = FactoryBot.create(
       :group,
@@ -190,7 +190,7 @@ class Gitlab::Seeder::Pipelines # rubocop:disable Style/ClassAndModuleChildren
   end
 
   def create_pipeline!(project, ref, commit)
-    project.ci_pipelines.create!(sha: commit.id, ref: ref, source: :push)
+    ::Ci::Pipeline.create!(project: project, sha: commit.id, ref: ref, source: :push)
   end
 
   def build_create!(pipeline, stage, opts = {})

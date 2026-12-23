@@ -4,9 +4,35 @@ require 'spec_helper'
 
 RSpec.describe MergeRequestPresenter do
   let_it_be(:project) { create(:project, :repository) }
-  let(:resource) { create(:merge_request, source_project: project) }
-
   let_it_be(:user) { create(:user) }
+
+  let(:resource) { build_stubbed(:merge_request, source_project: project) }
+
+  describe 'fork paths' do
+    let(:presenter) { described_class.new(resource, current_user: current_user) }
+
+    before do
+      allow(resource).to receive_messages(can_be_reverted?: true, can_be_cherry_picked?: true)
+    end
+
+    context 'when the user can fork the project' do
+      let_it_be(:current_user) { create(:user, reporter_of: project) }
+
+      it 'returns the revert and cherry-pick fork paths', :aggregate_failures do
+        expect(presenter.revert_in_fork_path).to start_with(Gitlab::Routing.url_helpers.project_forks_path(project))
+        expect(presenter.cherry_pick_in_fork_path).to start_with(Gitlab::Routing.url_helpers.project_forks_path(project))
+      end
+    end
+
+    context 'when the user is not a member of the private project' do
+      let(:current_user) { user }
+
+      it 'returns no fork paths', :aggregate_failures do
+        expect(presenter.revert_in_fork_path).to be_nil
+        expect(presenter.cherry_pick_in_fork_path).to be_nil
+      end
+    end
+  end
 
   describe '#mergeable_discussions_state' do
     subject { described_class.new(resource).mergeable_discussions_state }
@@ -53,8 +79,7 @@ RSpec.describe MergeRequestPresenter do
 
       context 'success with warnings' do
         before do
-          allow(pipeline).to receive(:success?) { true }
-          allow(pipeline).to receive(:has_warnings?) { true }
+          allow(pipeline).to receive_messages(success?: true, has_warnings?: true)
         end
 
         it 'returns "success-with-warnings"' do
@@ -64,8 +89,7 @@ RSpec.describe MergeRequestPresenter do
 
       context 'pipeline HAS status AND its not success with warnings' do
         before do
-          allow(pipeline).to receive(:success?) { false }
-          allow(pipeline).to receive(:has_warnings?) { false }
+          allow(pipeline).to receive_messages(success?: false, has_warnings?: false)
         end
 
         it 'returns pipeline status' do
@@ -75,14 +99,89 @@ RSpec.describe MergeRequestPresenter do
 
       context 'pipeline has NO status AND its not success with warnings' do
         before do
-          allow(pipeline).to receive(:status) { nil }
-          allow(pipeline).to receive(:success?) { false }
-          allow(pipeline).to receive(:has_warnings?) { false }
+          allow(pipeline).to receive_messages(status: nil, success?: false, has_warnings?: false)
         end
 
         it 'returns "preparing"' do
           is_expected.to eq('preparing')
         end
+      end
+    end
+  end
+
+  describe '#pipeline_unavailable_reason' do
+    subject { described_class.new(resource, current_user: user).pipeline_unavailable_reason }
+
+    let(:pipeline) { build_stubbed(:ci_pipeline, project: project) }
+    let(:has_ci) { true }
+    let(:diff_head_pipeline) { nil }
+    let(:pipeline_creating) { false }
+    let(:ci_integration) { nil }
+    let(:pipeline_must_succeed) { false }
+    let(:has_no_commits) { false }
+
+    before do
+      allow(resource).to receive_messages(
+        has_ci?: has_ci,
+        diff_head_pipeline: diff_head_pipeline,
+        pipeline_creating?: pipeline_creating,
+        only_allow_merge_if_pipeline_succeeds?: pipeline_must_succeed,
+        has_no_commits?: has_no_commits
+      )
+      allow(project).to receive(:ci_integration).and_return(ci_integration)
+    end
+
+    context 'when the merge request has no CI' do
+      let(:has_ci) { false }
+
+      it { is_expected.to be_nil }
+
+      context 'when pipelines must succeed' do
+        let(:pipeline_must_succeed) { true }
+
+        it { is_expected.to eq('missing') }
+
+        context 'when a pipeline is being created' do
+          let(:pipeline_creating) { true }
+
+          it { is_expected.to be_nil }
+        end
+
+        context 'when the merge request has no commits' do
+          let(:has_no_commits) { true }
+
+          it { is_expected.to be_nil }
+        end
+      end
+    end
+
+    context 'when there is a pipeline for the diff head' do
+      let(:diff_head_pipeline) { pipeline }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when there is no pipeline for the diff head' do
+      it { is_expected.to eq('missing') }
+
+      context 'when a pipeline is being created' do
+        let(:pipeline_creating) { true }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the project has an active CI integration' do
+        let(:ci_integration) { build_stubbed(:jenkins_integration, project: project) }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the source project is deleted' do
+        before do
+          allow(resource).to receive(:source_project).and_return(nil)
+        end
+
+        it { is_expected.to eq('missing') }
       end
     end
   end
@@ -120,7 +219,10 @@ RSpec.describe MergeRequestPresenter do
   end
 
   context 'issues links' do
-    let_it_be(:project) { create(:project, :private, :repository, creator: user, namespace: user.namespace) }
+    let_it_be(:project) do
+      create(:project, :private, :repository, creator: user, namespace: user.namespace, developers: user)
+    end
+
     let_it_be_with_reload(:issue_a) { create(:issue, project: project, iid: 1) }
     let_it_be_with_reload(:issue_b) { create(:issue, project: project, iid: 3) }
 
@@ -133,10 +235,6 @@ RSpec.describe MergeRequestPresenter do
       )
     end
 
-    before_all do
-      project.add_developer(user)
-    end
-
     before do
       allow(resource.project).to receive(:default_branch)
         .and_return(resource.target_branch)
@@ -144,7 +242,7 @@ RSpec.describe MergeRequestPresenter do
     end
 
     describe '#issues_sentence' do
-      let(:issue_c) { create(:issue, project: project, iid: 10) }
+      let(:issue_c) { build_stubbed(:issue, project: project, iid: 10) }
       let(:issues) { [issue_b, issue_c, issue_a] }
 
       subject { described_class.new(resource, current_user: user).send(:issues_sentence, project, issues) }
@@ -213,7 +311,7 @@ RSpec.describe MergeRequestPresenter do
       end
 
       context 'single closing issue' do
-        let(:issue) { create(:issue) }
+        let(:issue) { build_stubbed(:issue) }
         let(:assignable_issues) { [issue] }
 
         it 'returns correct count' do
@@ -305,7 +403,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when can create issue and issues enabled' do
       it 'returns path' do
-        allow(project).to receive(:issues_enabled?) { true }
+        allow(project).to receive(:issues_enabled?).and_return(true)
         project.add_maintainer(user)
 
         is_expected
@@ -315,7 +413,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when cannot create issue' do
       it 'returns nil' do
-        allow(project).to receive(:issues_enabled?) { true }
+        allow(project).to receive(:issues_enabled?).and_return(true)
 
         is_expected.to be_nil
       end
@@ -323,7 +421,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when issues disabled' do
       it 'returns nil' do
-        allow(project).to receive(:issues_enabled?) { false }
+        allow(project).to receive(:issues_enabled?).and_return(false)
         project.add_maintainer(user)
 
         is_expected.to be_nil
@@ -342,7 +440,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when merge request enabled and has permission' do
       it 'has remove_wip_path' do
-        allow(project).to receive(:merge_requests_enabled?) { true }
+        allow(project).to receive(:merge_requests_enabled?).and_return(true)
         project.add_maintainer(user)
 
         is_expected
@@ -365,7 +463,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when target branch exists' do
       it 'returns path' do
-        allow(resource).to receive(:target_branch_exists?) { true }
+        allow(resource).to receive(:target_branch_exists?).and_return(true)
 
         is_expected
           .to eq("/#{resource.target_project.full_path}/-/commits/#{resource.target_branch}")
@@ -374,9 +472,101 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when target branch does not exist' do
       it 'returns nil' do
-        allow(resource).to receive(:target_branch_exists?) { false }
+        allow(resource).to receive(:target_branch_exists?).and_return(false)
 
         is_expected.to be_nil
+      end
+    end
+  end
+
+  describe '#diverged_commits_compare_path' do
+    subject do
+      described_class.new(resource, current_user: user).diverged_commits_compare_path
+    end
+
+    let(:compare_path) do
+      "/#{project.full_path}/-/compare/#{resource.source_branch}...#{resource.target_branch}"
+    end
+
+    context 'when both branches exist' do
+      before do
+        allow(resource).to receive_messages(source_branch_exists?: true, target_branch_exists?: true)
+      end
+
+      it 'links to the comparison of source into target' do
+        is_expected.to eq(compare_path)
+      end
+
+      context 'when the merge request comes from a fork of the target project' do
+        before do
+          allow(resource).to receive(:source_project).and_return(fork_project)
+        end
+
+        context 'when the viewer can read the fork' do
+          let_it_be(:fork_project) { create(:project, :public) }
+
+          it 'names the source project' do
+            is_expected.to eq("#{compare_path}?from_project_id=#{fork_project.id}")
+          end
+        end
+
+        context 'when the viewer cannot read the fork' do
+          let_it_be(:fork_project) { create(:project, :private) }
+
+          it 'falls back to the commit log link' do
+            is_expected.to be_nil
+          end
+        end
+
+        context 'when the fork is archived' do
+          let_it_be(:fork_project) { create(:project, :public, :archived) }
+
+          it 'falls back to the commit log link' do
+            is_expected.to be_nil
+          end
+        end
+
+        context 'when the fork is in an archived group' do
+          let_it_be(:fork_project) { create(:project, :public, group: create(:group, :public, :archived)) }
+
+          it 'falls back to the commit log link' do
+            is_expected.to be_nil
+          end
+        end
+      end
+
+      context 'when the merge request stays inside a fork that defaults to its upstream project' do
+        let_it_be(:upstream_project) { create(:project, :public) }
+
+        before_all do
+          project.add_developer(user)
+        end
+
+        before do
+          allow(project).to receive(:default_merge_request_target).and_return(upstream_project)
+        end
+
+        it 'names the source project, which is also the URL project' do
+          is_expected.to eq("#{compare_path}?from_project_id=#{project.id}")
+        end
+      end
+    end
+
+    context 'when a branch does not exist' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:source_exists, :target_exists) do
+        true  | false
+        false | true
+        false | false
+      end
+
+      with_them do
+        it 'returns nil' do
+          allow(resource).to receive_messages(source_branch_exists?: source_exists, target_branch_exists?: target_exists)
+
+          is_expected.to be_nil
+        end
       end
     end
   end
@@ -389,7 +579,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when source branch exists' do
       it 'returns path' do
-        allow(resource).to receive(:source_branch_exists?) { true }
+        allow(resource).to receive(:source_branch_exists?).and_return(true)
 
         is_expected
           .to eq("/#{resource.source_project.full_path}/-/commits/#{resource.source_branch}")
@@ -398,7 +588,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when source branch does not exist' do
       it 'returns nil' do
-        allow(resource).to receive(:source_branch_exists?) { false }
+        allow(resource).to receive(:source_branch_exists?).and_return(false)
 
         is_expected.to be_nil
       end
@@ -413,7 +603,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when target branch exists' do
       it 'returns path' do
-        allow(resource).to receive(:target_branch_exists?) { true }
+        allow(resource).to receive(:target_branch_exists?).and_return(true)
 
         is_expected
           .to eq("/#{resource.target_project.full_path}/-/tree/#{resource.target_branch}")
@@ -422,7 +612,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when target branch does not exist' do
       it 'returns nil' do
-        allow(resource).to receive(:target_branch_exists?) { false }
+        allow(resource).to receive(:target_branch_exists?).and_return(false)
 
         is_expected.to be_nil
       end
@@ -436,7 +626,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when source branch exists' do
       it 'returns path' do
-        allow(resource).to receive(:source_branch_exists?) { true }
+        allow(resource).to receive(:source_branch_exists?).and_return(true)
 
         is_expected
           .to eq("/#{resource.source_project.full_path}/-/branches/#{resource.source_branch}")
@@ -445,7 +635,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when source branch does not exist' do
       it 'returns nil' do
-        allow(resource).to receive(:source_branch_exists?) { false }
+        allow(resource).to receive(:source_branch_exists?).and_return(false)
 
         is_expected.to be_nil
       end
@@ -459,7 +649,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when target branch exists' do
       it 'returns path' do
-        allow(resource).to receive(:target_branch_exists?) { true }
+        allow(resource).to receive(:target_branch_exists?).and_return(true)
 
         is_expected
           .to eq("/#{resource.source_project.full_path}/-/branches/#{resource.target_branch}")
@@ -468,7 +658,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when target branch does not exist' do
       it 'returns nil' do
-        allow(resource).to receive(:target_branch_exists?) { false }
+        allow(resource).to receive(:target_branch_exists?).and_return(false)
 
         is_expected.to be_nil
       end
@@ -482,7 +672,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when source branch exists' do
       it 'returns link' do
-        allow(resource).to receive(:source_branch_exists?) { true }
+        allow(resource).to receive(:source_branch_exists?).and_return(true)
 
         is_expected
           .to eq("<a class=\"ref-container gl-link\" href=\"#{presenter.source_branch_commits_path}\">#{presenter.source_branch}</a>")
@@ -491,7 +681,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when source branch does not exist' do
       it 'returns text' do
-        allow(resource).to receive(:source_branch_exists?) { false }
+        allow(resource).to receive(:source_branch_exists?).and_return(false)
 
         is_expected.to eq("<span class=\"ref-name\">#{presenter.source_branch}</span>")
       end
@@ -505,7 +695,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when target branch exists' do
       it 'returns link' do
-        allow(resource).to receive(:target_branch_exists?) { true }
+        allow(resource).to receive(:target_branch_exists?).and_return(true)
 
         is_expected
           .to eq("<a class=\"ref-container gl-link\" href=\"#{presenter.target_branch_commits_path}\">#{presenter.target_branch}</a>")
@@ -514,7 +704,7 @@ RSpec.describe MergeRequestPresenter do
 
     context 'when target branch does not exist' do
       it 'returns text' do
-        allow(resource).to receive(:target_branch_exists?) { false }
+        allow(resource).to receive(:target_branch_exists?).and_return(false)
 
         is_expected.to eq("<span class=\"ref-name\">#{presenter.target_branch}</span>")
       end
@@ -527,7 +717,7 @@ RSpec.describe MergeRequestPresenter do
     end
 
     it 'returns link' do
-      allow(resource).to receive(:source_branch_exists?) { true }
+      allow(resource).to receive(:source_branch_exists?).and_return(true)
 
       is_expected
         .to eq("<a href=\"/#{resource.source_project.full_path}/-/tree/#{resource.source_branch}\">#{resource.source_branch}</a>")
@@ -537,7 +727,7 @@ RSpec.describe MergeRequestPresenter do
       xss_attempt = "<img src='x' onerror=alert('bad stuff') />"
 
       allow(resource).to receive(:source_branch) { xss_attempt }
-      allow(resource).to receive(:source_branch_exists?) { false }
+      allow(resource).to receive(:source_branch_exists?).and_return(false)
 
       is_expected.to eq(ERB::Util.html_escape(xss_attempt))
     end
@@ -564,7 +754,7 @@ RSpec.describe MergeRequestPresenter do
       let(:should_be_rebased) { true }
 
       before do
-        allow(resource).to receive(:source_branch_exists?) { true }
+        allow(resource).to receive(:source_branch_exists?).and_return(true)
       end
 
       it 'returns path' do
@@ -677,6 +867,12 @@ RSpec.describe MergeRequestPresenter do
       it 'formats coverage into 2 decimal points' do
         expect(subject).to eq('35.00')
       end
+
+      it 'computes the coverage delta once' do
+        subject
+
+        expect(resource).to have_received(:pipeline_coverage_delta).once
+      end
     end
 
     context 'when merge request does not have pipeline coverage delta' do
@@ -690,26 +886,49 @@ RSpec.describe MergeRequestPresenter do
     end
   end
 
-  describe '#jenkins_integration_active' do
-    subject do
-      described_class.new(resource, current_user: user)
-        .jenkins_integration_active
+  describe '#time_to_merge' do
+    subject { described_class.new(merge_request).time_to_merge }
+
+    let(:created_at) { Time.zone.parse('2026-01-01 00:00:00') }
+    let(:state_trait) { :merged }
+    let(:metrics) { MergeRequest::Metrics.new(merged_at: merged_at) }
+    let(:merge_request) do
+      build_stubbed(:merge_request, state_trait, source_project: project, created_at: created_at, metrics: metrics)
     end
 
-    context 'when Jenkins integration is active' do
-      it 'returns true' do
-        allow(resource.source_project).to receive(:jenkins_integration_active?).and_return(true)
+    context 'when metrics has merged_at' do
+      let(:merged_at) { created_at + 1.hour + 0.1.seconds }
 
-        is_expected.to be(true)
+      it 'returns the seconds from creation to merge, rounded up' do
+        is_expected.to eq(3601)
       end
     end
 
-    context 'when Jenkins integration is not active' do
-      it 'returns false' do
-        allow(resource.source_project).to receive(:jenkins_integration_active?).and_return(false)
+    context 'when metrics merged_at is before created_at' do
+      let(:merged_at) { created_at - 1.minute }
 
-        is_expected.to be(false)
+      it 'returns a negative value' do
+        is_expected.to eq(-60)
       end
+    end
+
+    context 'when metrics has no merged_at' do
+      let(:merged_at) { nil }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when there is no metrics row' do
+      let(:metrics) { nil }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the merge request is not merged' do
+      let(:state_trait) { :opened }
+      let(:merged_at) { created_at + 1.hour }
+
+      it { is_expected.to be_nil }
     end
   end
 end

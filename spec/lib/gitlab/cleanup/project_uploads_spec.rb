@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::Cleanup::ProjectUploads do
   subject { described_class.new(logger: logger) }
 
-  let(:logger) { double(:logger) }
+  let(:logger) { instance_double(Gitlab::AppLogger) }
 
   before do
     allow(logger).to receive(:info).at_least(:once)

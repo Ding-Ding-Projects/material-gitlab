@@ -3,9 +3,9 @@
 module Ci
   module PipelineTriggers
     class DestroyService
-      include Gitlab::Allowable
+      include Ci::PipelineTriggerRateLimitable
 
-      attr_reader :project, :current_user, :description, :trigger
+      attr_reader :current_user, :trigger
 
       def initialize(user:, trigger:)
         @current_user = user
@@ -13,12 +13,16 @@ module Ci
       end
 
       def execute
-        unless can?(current_user, :manage_trigger, trigger)
+        throttled = rate_limited_response(trigger.project, trigger: trigger)
+
+        unless Ability.allowed?(current_user, :delete_trigger, trigger)
           return ServiceResponse.error(
             message: _('The current user is not authorized to manage the pipeline trigger token'),
             reason: :forbidden
           )
         end
+
+        return throttled if throttled
 
         trigger.destroy
 

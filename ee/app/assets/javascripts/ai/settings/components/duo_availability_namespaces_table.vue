@@ -138,8 +138,8 @@ export default {
         {
           key: 'actions',
           label: this.$options.i18n.columnActions,
-          thAlignRight: true,
-          thClass: 'gl-w-20',
+          // GlTableLite ignores thAlignRight, so the header alignment is set directly.
+          thClass: 'gl-w-20 gl-text-right',
           tdClass: 'gl-text-right',
         },
       ];
@@ -243,7 +243,10 @@ export default {
     },
     lockedTooltipText(group) {
       if (this.isAdminLocked(group)) {
-        return s__('AiPowered|This group has an admin lock. Click Reset to remove it.');
+        return sprintf(
+          s__("AiPowered|This group has an admin lock. Click '%{action}' to change this value."),
+          { action: this.$options.i18n.resetActionLabel },
+        );
       }
       return sprintf(
         s__(
@@ -367,8 +370,8 @@ export default {
     onPrevPage() {
       this.cursor = { last: PAGE_SIZE, before: this.pageInfo.startCursor };
     },
-    resetOverrideAriaLabel(group) {
-      return sprintf(this.$options.i18n.resetOverrideAriaLabel, { groupName: group.name });
+    resetOverrideLabel(group) {
+      return sprintf(this.$options.i18n.resetOverrideLabel, { groupName: group.name });
     },
     statusWord(value) {
       return this.$options.i18n[AVAILABILITY_META[value]?.statusWordKey];
@@ -408,7 +411,7 @@ export default {
     lockingStatusWord: s__('AiPowered|Locking'),
     cascadingStatusWord: s__('AiPowered|Cascading'),
     inheritingStatusWord: s__('AiPowered|Inheriting'),
-    resetOverrideAriaLabel: s__('AiPowered|Reset %{groupName} to inherited value'),
+    resetOverrideLabel: s__('AiPowered|Reset override for %{groupName}'),
     overridesValue: s__('AiPowered|Overrides "%{value}"'),
     loadGroupsError: s__('AiPowered|An error occurred while loading the group list.'),
     setError: s__('AiPowered|An error occurred while updating the availability.'),
@@ -427,7 +430,7 @@ export default {
       'AiPowered|This will clear admin locks on the following groups. Each cleared lock is recorded in the audit log.',
     ),
     cascadeModalExtra: s__('AiPowered|…and %{count} more'),
-    resetActionLabel: s__('AiPowered|Reset'),
+    resetActionLabel: s__('AiPowered|Reset override'),
   },
   resetModalActionPrimary: {
     text: s__('AiPowered|Reset'),
@@ -477,7 +480,7 @@ export default {
         <span
           v-if="isLocked(item)"
           v-gl-tooltip="lockedTooltipText(item)"
-          class="gl-inline-flex gl-h-7 gl-items-center gl-px-3 gl-text-subtle"
+          class="gl-inline-flex gl-h-7 gl-items-center gl-text-subtle"
           data-testid="duo-availability-namespaces-table-row-locked-value"
         >
           {{ availabilityToggleText(item) }}
@@ -541,11 +544,11 @@ export default {
       <template #cell(actions)="{ item }">
         <gl-button
           v-if="isOverride(item) && !isLockedByAncestor(item)"
-          v-gl-tooltip="s__('AiPowered|Reset to inherited value')"
+          v-gl-tooltip="resetOverrideLabel(item)"
           variant="danger"
           category="secondary"
           size="small"
-          :aria-label="resetOverrideAriaLabel(item)"
+          :aria-label="resetOverrideLabel(item)"
           :loading="isRowMutating(item) && pendingValueFor(item) === null"
           :disabled="isRowMutating(item)"
           data-testid="duo-availability-namespaces-table-row-remove-override"

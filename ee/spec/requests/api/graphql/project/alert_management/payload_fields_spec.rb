@@ -92,4 +92,20 @@ RSpec.describe 'parse alert payload fields', feature_category: :incident_managem
 
     it_behaves_like 'query with error', 'Failed to parse payload'
   end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:user) { maintainer }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_http_integration] do
+      let(:skipped_data_path) { [:project, :alert_management_payload_fields, 0, :label] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { [:project, :alert_management_payload_fields, 0] }
+    end
+  end
 end

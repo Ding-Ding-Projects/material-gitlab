@@ -1,14 +1,27 @@
-import { GlLink } from '@gitlab/ui';
+import { GlLink, hideGlTooltip, showGlTooltip } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import AgentFlowListItem from 'ee/ai/duo_agents_platform/components/common/agent_flow_list_item.vue';
 import AgentStatusIcon from 'ee/ai/shared/widgets/agent_status_icon.vue';
 import { AGENTS_PLATFORM_SHOW_ROUTE } from 'ee/ai/duo_agents_platform/router/constants';
 import { getTimeago } from '~/lib/utils/datetime/timeago_utility';
-import { formatAgentStatus, formatAgentFlowTitle } from 'ee/ai/duo_agents_platform/utils';
+import {
+  formatAgentFlowTitle,
+  formatAgentStatus,
+  formatAgentStatusDescription,
+  getFailureCause,
+} from 'ee/ai/duo_agents_platform/utils';
 
 jest.mock('~/lib/utils/datetime/timeago_utility');
-jest.mock('ee/ai/duo_agents_platform/utils');
+jest.mock('ee/ai/duo_agents_platform/utils', () => ({
+  formatAgentFlowTitle: jest.fn(),
+  formatAgentFlowTitleTooltip: jest.requireActual('ee/ai/duo_agents_platform/utils')
+    .formatAgentFlowTitleTooltip,
+  formatAgentStatus: jest.fn(),
+  formatAgentStatusDescription: jest.fn(),
+  getFailureCause: jest.fn(),
+}));
 
 describe('AgentFlowListItem', () => {
   let wrapper;
@@ -20,10 +33,12 @@ describe('AgentFlowListItem', () => {
 
   const mockItem = {
     id: 'gid://gitlab/DuoWorkflow::Workflow/1',
+    title: 'Custom generated title',
     status: 'FINISHED',
     humanStatus: 'finished',
     updatedAt: '2024-01-01T00:00:00Z',
     workflowDefinition: 'software_development',
+    webPath: '/group/project/-/automate/agent-sessions/1',
     project: {
       id: 'gid://gitlab/Project/1',
       name: 'Test Project',
@@ -33,7 +48,9 @@ describe('AgentFlowListItem', () => {
 
   beforeEach(() => {
     formatAgentStatus.mockReturnValue('Finished');
+    formatAgentStatusDescription.mockReturnValue('The session finished its work.');
     formatAgentFlowTitle.mockReturnValue('Custom generated title');
+    getFailureCause.mockReturnValue(null);
     getTimeago.mockReturnValue(mockTimeago);
     mockTimeago.format.mockReturnValue('2 days ago');
     mockRouterPush.mockClear();
@@ -45,13 +62,17 @@ describe('AgentFlowListItem', () => {
   const findItemStatus = () => wrapper.findByTestId('item-status');
   const findUpdatedAt = () => wrapper.findByTestId('item-updated-date');
   const findItemProject = () => wrapper.findByTestId('item-project');
-  const findItemTitleText = () => wrapper.findByTestId('item-title').find('strong');
+  const findFailureCause = () => wrapper.findByTestId('item-failure-cause');
 
-  const createWrapper = (props = {}) => {
+  const createWrapper = (props = {}, { glFeatures = {} } = {}) => {
     wrapper = shallowMountExtended(AgentFlowListItem, {
       propsData: {
         item: mockItem,
         ...props,
+      },
+      provide: { glFeatures },
+      directives: {
+        GlTooltip: createMockDirective('gl-tooltip'),
       },
       mocks: {
         $router: { push: mockRouterPush },
@@ -63,57 +84,91 @@ describe('AgentFlowListItem', () => {
     createWrapper();
   });
 
-  it('renders as a list item', () => {
-    expect(wrapper.find('li').exists()).toBe(true);
-  });
-
   it('renders the link with a real href to the session page', () => {
     expect(findLink().exists()).toBe(true);
-    expect(findLink().attributes('href')).toContain('/group/project/-/automate/agent-sessions/1');
+    expect(findLink().attributes('href')).toBe('/group/project/-/automate/agent-sessions/1');
+  });
+
+  describe('when the session belongs to a group', () => {
+    const groupSessionUrl = '/groups/gitlab-duo/-/automate/agent-sessions/1';
+    const groupItem = { ...mockItem, project: null, webPath: groupSessionUrl };
+
+    describe('when dapGroupSessionLinks is enabled', () => {
+      beforeEach(() => {
+        createWrapper({ item: groupItem }, { glFeatures: { dapGroupSessionLinks: true } });
+      });
+
+      it('renders the link with the group session URL', () => {
+        expect(findLink().attributes('href')).toBe(groupSessionUrl);
+      });
+    });
+
+    describe('when dapGroupSessionLinks is disabled', () => {
+      beforeEach(() => {
+        createWrapper({ item: groupItem });
+      });
+
+      it('renders the link without an href', () => {
+        expect(findLink().attributes('href')).toBeUndefined();
+      });
+    });
   });
 
   describe('click behavior', () => {
-    it('calls $router.push with the session route on a normal click', () => {
-      const event = { metaKey: false, ctrlKey: false, preventDefault: jest.fn() };
-      findLink().vm.$emit('click', event);
+    let event;
 
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(mockRouterPush).toHaveBeenCalledWith({
-        name: AGENTS_PLATFORM_SHOW_ROUTE,
-        params: { id: 1 },
+    const clickLink = (modifiers = {}) => {
+      event = {
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        preventDefault: jest.fn(),
+        ...modifiers,
+      };
+      findLink().vm.$emit('click', event);
+    };
+
+    describe('when the link is clicked without a modifier key', () => {
+      beforeEach(() => {
+        clickLink();
+      });
+
+      it('prevents the default navigation', () => {
+        expect(event.preventDefault).toHaveBeenCalled();
+      });
+
+      it('pushes the session route', () => {
+        expect(mockRouterPush).toHaveBeenCalledWith({
+          name: AGENTS_PLATFORM_SHOW_ROUTE,
+          params: { id: 1 },
+        });
       });
     });
 
-    it('does not call $router.push when metaKey is held (Cmd+click opens new tab)', () => {
-      const event = { metaKey: true, ctrlKey: false, preventDefault: jest.fn() };
-      findLink().vm.$emit('click', event);
+    describe.each`
+      modifier      | description
+      ${'metaKey'}  | ${'Cmd+click opens a new tab'}
+      ${'ctrlKey'}  | ${'Ctrl+click opens a new tab'}
+      ${'shiftKey'} | ${'Shift+click opens a new window'}
+      ${'altKey'}   | ${'Alt+click is left to the browser'}
+    `('when the link is clicked with $modifier held ($description)', ({ modifier }) => {
+      beforeEach(() => {
+        clickLink({ [modifier]: true });
+      });
 
-      expect(event.preventDefault).not.toHaveBeenCalled();
-      expect(mockRouterPush).not.toHaveBeenCalled();
-    });
+      it('does not prevent the default navigation', () => {
+        expect(event.preventDefault).not.toHaveBeenCalled();
+      });
 
-    it('does not call $router.push when ctrlKey is held (Ctrl+click opens new tab)', () => {
-      const event = { metaKey: false, ctrlKey: true, shiftKey: false, preventDefault: jest.fn() };
-      findLink().vm.$emit('click', event);
-
-      expect(event.preventDefault).not.toHaveBeenCalled();
-      expect(mockRouterPush).not.toHaveBeenCalled();
-    });
-
-    it('does not call $router.push when shiftKey is held (Shift+click opens new window)', () => {
-      const event = { metaKey: false, ctrlKey: false, shiftKey: true, preventDefault: jest.fn() };
-      findLink().vm.$emit('click', event);
-
-      expect(event.preventDefault).not.toHaveBeenCalled();
-      expect(mockRouterPush).not.toHaveBeenCalled();
+      it('does not push a route', () => {
+        expect(mockRouterPush).not.toHaveBeenCalled();
+      });
     });
   });
 
-  describe('when project fullPath is absent', () => {
+  describe('when the session has no URL', () => {
     beforeEach(() => {
-      createWrapper({
-        item: { ...mockItem, project: { id: 'gid://gitlab/Project/1', name: 'Test Project' } },
-      });
+      createWrapper({ item: { ...mockItem, webPath: null } });
     });
 
     it('renders the link without an href', () => {
@@ -121,29 +176,77 @@ describe('AgentFlowListItem', () => {
     });
   });
 
-  it('renders the status icon with formatted human status', () => {
-    expect(findStatusIcon().exists()).toBe(true);
-    expect(findStatusIcon().props('humanStatus')).toBe('Finished');
+  it('labels the status icon with the status description', () => {
+    expect(formatAgentStatusDescription).toHaveBeenCalledWith('FINISHED', { failureCause: null });
+    expect(findStatusIcon().props('label')).toBe('The session finished its work.');
+  });
+
+  describe('when the session is not failed', () => {
+    beforeEach(() => createWrapper());
+
+    it('renders no cause', () => {
+      expect(findFailureCause().exists()).toBe(false);
+    });
+  });
+
+  describe('when the session is failed', () => {
+    const failedItem = { ...mockItem, status: 'FAILED', humanStatus: 'failed' };
+
+    describe('with a failure cause', () => {
+      beforeEach(() => {
+        getFailureCause.mockReturnValue('The model was unavailable');
+        createWrapper({ item: { ...failedItem, failureCause: 'The model was unavailable' } });
+      });
+
+      it('renders the cause', () => {
+        expect(findFailureCause().text()).toBe('The model was unavailable');
+      });
+
+      it('passes the cause to the status description', () => {
+        expect(formatAgentStatusDescription).toHaveBeenCalledWith('FAILED', {
+          failureCause: 'The model was unavailable',
+        });
+      });
+    });
+
+    describe('without a failure cause', () => {
+      beforeEach(() => createWrapper({ item: failedItem }));
+
+      it('renders no cause', () => {
+        expect(findFailureCause().exists()).toBe(false);
+      });
+    });
   });
 
   describe('item title', () => {
-    it('displays the formatted title', () => {
+    it('displays the title', () => {
       expect(findItemTitle().text()).toContain('Custom generated title');
     });
 
-    it('sets the tooltip to title with numeric id', () => {
-      expect(findItemTitleText().attributes('title')).toBe('Custom generated title #1');
+    it('sets the tooltip on the title text to title with numeric id, so it sits over the title', () => {
+      expect(getBinding(findItemTitle().element, 'gl-tooltip')).toBeDefined();
+      expect(findItemTitle().attributes('title')).toBe('Custom generated title 1');
+      expect(findItemTitle().attributes('id')).toMatch(/^agent-session-title-\d+$/);
+      expect(findLink().attributes('title')).toBeUndefined();
     });
 
-    describe('when item has no title', () => {
-      beforeEach(() => {
-        formatAgentFlowTitle.mockReturnValue('Software development');
-        createWrapper({ item: { ...mockItem, title: null } });
-      });
+    it('shows the title tooltip on link focus', async () => {
+      await findLink().vm.$emit('focus');
 
-      it('falls back to workflow definition', () => {
-        expect(findItemTitle().text()).toContain('Software development');
-      });
+      expect(showGlTooltip).toHaveBeenCalledWith(findItemTitle().attributes('id'));
+    });
+
+    it('hides the title tooltip on link blur', async () => {
+      await findLink().vm.$emit('blur');
+
+      expect(hideGlTooltip).toHaveBeenCalledWith(findItemTitle().attributes('id'));
+    });
+
+    it('derives the title from the item title and workflow definition', () => {
+      expect(formatAgentFlowTitle).toHaveBeenCalledWith(
+        'Custom generated title',
+        'software_development',
+      );
     });
   });
 
@@ -165,6 +268,10 @@ describe('AgentFlowListItem', () => {
 
   it('displays the formatted status', () => {
     expect(findItemStatus().text()).toBe('Finished');
+  });
+
+  it('hides the visible status from screen readers, since the icon label describes it', () => {
+    expect(findItemStatus().attributes('aria-hidden')).toBe('true');
   });
 
   it('displays the formatted updated time', () => {

@@ -31,9 +31,14 @@ describe('ObservabilityFeedback', () => {
     );
   });
 
-  it('closes the popover when the feedback link is clicked', async () => {
-    await findLink().trigger('click');
-    await nextTick();
-    expect(findPopover().emitted('close')).toHaveLength(1);
+  describe('when the feedback link is clicked', () => {
+    beforeEach(async () => {
+      await findLink().trigger('click');
+      await nextTick();
+    });
+
+    it('closes the popover', () => {
+      expect(findPopover().emitted('close')).toHaveLength(1);
+    });
   });
 });

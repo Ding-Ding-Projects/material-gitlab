@@ -3,6 +3,9 @@
   "description": "Application settings for importers and exporters",
   "type": "object",
   "properties": {
+    "import_jobs_concurrency_limit": {
+      "type": "integer"
+    },
     "silent_admin_exports_enabled": {
       "type": "boolean"
     },
@@ -13,6 +16,9 @@
       "type": "boolean"
     },
     "relation_export_batch_size": {
+      "type": "integer"
+    },
+    "concurrent_relation_export_limit": {
       "type": "integer"
     },
     "allow_s3_compatible_storage_for_offline_transfer": {
@@ -26,6 +32,9 @@
     },
     "offline_transfer_imports_enabled": {
       "type": "boolean"
+    },
+    "max_import_record_size": {
+      "type": "integer"
     }
   },
   "additionalProperties": false

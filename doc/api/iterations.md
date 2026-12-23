@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: REST API to retrieve iterations from a project's ancestor groups.
 title: Project iterations API
 ---
 
@@ -16,7 +17,7 @@ Use this API to access [project iterations](../user/group/iterations/_index.md).
 
 For group iterations, use the [group iterations API](group_iterations.md).
 
-We no longer have project-level iterations, but you can use this endpoint to fetch the iterations of the project's ancestor groups.
+Projects do not have their own iterations. Use this endpoint to list the iterations of a project's ancestor groups.
 
 ## List all project iterations
 
@@ -46,6 +47,7 @@ GET /projects/:id/iterations?updated_after=2013-10-02T09%3A24%3A18Z
 | `include_descendants` | boolean  | no       | Include iterations for parent group and its descendants. Defaults to `false`. |
 | `updated_before`      | datetime | no       | Return only iterations updated before the given datetime. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 | `updated_after`       | datetime | no       | Return only iterations updated after the given datetime. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
+{.sortable}
 
 Example request:
 
@@ -62,6 +64,7 @@ Example response:
   {
     "id": 53,
     "iid": 13,
+    "sequence": 1,
     "group_id": 5,
     "title": "Iteration II",
     "description": "Ipsum Lorem ipsum",

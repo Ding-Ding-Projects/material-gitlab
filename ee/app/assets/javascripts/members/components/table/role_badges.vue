@@ -42,7 +42,7 @@ export default {
   <div v-if="hasBadges" class="gl-flex gl-flex-wrap gl-gap-2">
     <gl-badge
       v-if="isLdapRoleOverridden"
-      v-gl-tooltip.bottom.viewport.d0="$options.ldapOverrideTooltip"
+      v-gl-tooltip.bottom.d0="$options.ldapOverrideTooltip"
       variant="warning"
       data-testid="overridden-badge"
     >

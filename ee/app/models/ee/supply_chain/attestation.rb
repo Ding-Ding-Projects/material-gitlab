@@ -18,11 +18,6 @@ module EE
 
         scope :project_id_in, ->(ids) { where(project_id: ids) }
 
-        scope :with_verification_state, ->(state) {
-          joins(:supply_chain_attestation_state)
-            .where(supply_chain_attestation_states: { verification_state: verification_state_value(state) })
-        }
-
         def verification_state_object
           supply_chain_attestation_state
         end

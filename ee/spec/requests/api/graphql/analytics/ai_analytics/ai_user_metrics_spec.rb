@@ -33,7 +33,7 @@ RSpec.describe 'aiUserMetrics', :click_house, :freeze_time, feature_category: :v
   end
 
   shared_examples 'ai user metrics query' do
-    # expects: query, ai_user_metrics, namespace_path
+    # expects: query, ai_user_metrics, traversal_path
 
     context 'with no event data' do
       before do
@@ -50,13 +50,13 @@ RSpec.describe 'aiUserMetrics', :click_house, :freeze_time, feature_category: :v
         usage_events_daily_fixture([
           {
             user_id: current_user.id,
-            namespace_path: namespace_path,
+            traversal_path: traversal_path,
             event: :code_suggestion_accepted_in_ide,
             occurrences: 8
           },
           {
             user_id: current_user.id,
-            namespace_path: namespace_path,
+            traversal_path: traversal_path,
             event: :request_duo_chat_response,
             occurrences: 3
           }
@@ -150,6 +150,73 @@ RSpec.describe 'aiUserMetrics', :click_house, :freeze_time, feature_category: :v
       end
     end
 
+    context 'with Duo Chat token usage and completion events' do
+      let(:fields) do
+        [
+          'user { id }',
+          'chat { reportDuoChatTokenUsageEventCount completeDuoChatResponseEventCount }'
+        ]
+      end
+
+      before do
+        usage_events_daily_fixture([
+          {
+            user_id: current_user.id,
+            traversal_path: traversal_path,
+            event: :report_duo_chat_token_usage,
+            occurrences: 5
+          },
+          {
+            user_id: current_user.id,
+            traversal_path: traversal_path,
+            event: :complete_duo_chat_response,
+            occurrences: 2
+          }
+        ])
+
+        post_graphql(query, current_user: current_user)
+      end
+
+      it 'returns the token usage and completion event counts' do
+        node = ai_user_metrics['nodes'].first
+
+        expect(node['chat']).to include(
+          'reportDuoChatTokenUsageEventCount' => 5,
+          'completeDuoChatResponseEventCount' => 2
+        )
+      end
+    end
+
+    context 'with events that are not user actions' do
+      let(:fields) { ['user { id }', 'totalEventCount', 'agentPlatform { totalEventCount }'] }
+
+      before do
+        usage_events_daily_fixture([
+          {
+            user_id: current_user.id,
+            traversal_path: traversal_path,
+            event: :agent_platform_session_created,
+            occurrences: 2
+          },
+          {
+            user_id: current_user.id,
+            traversal_path: traversal_path,
+            event: :report_agent_platform_token_usage,
+            occurrences: 9
+          }
+        ])
+
+        post_graphql(query, current_user: current_user)
+      end
+
+      it 'does not count them as user activity' do
+        node = ai_user_metrics['nodes'].first
+
+        expect(node['totalEventCount']).to eq(2)
+        expect(node['agentPlatform']).to include('totalEventCount' => 2)
+      end
+    end
+
     context 'with date filtering' do
       context 'when filter range exceeds maximum' do
         let(:filter_params) { { startDate: 5.years.ago } }
@@ -175,11 +242,33 @@ RSpec.describe 'aiUserMetrics', :click_house, :freeze_time, feature_category: :v
         expect(ai_user_metrics['nodes']).to be_empty
       end
     end
+
+    context 'with ClickHouse query attribution' do
+      let(:captured_log_comments) { [] }
+
+      before do
+        # Wrap log_comment rather than a Connection instance: execute_query builds a
+        # new Connection per call, so this sees every query.
+        allow(::ClickHouse::HttpClient).to receive(:log_comment).and_wrap_original do |original|
+          comment = original.call
+          captured_log_comments << ::Gitlab::Json::SafeParser.parse(comment)
+          comment
+        end
+      end
+
+      it 'attributes the aiUserMetrics connection query to the root namespace', :aggregate_failures do
+        post_graphql(query, current_user: current_user)
+
+        expect_graphql_errors_to_be_empty
+        expect(captured_log_comments).to be_present
+        expect(captured_log_comments).to all(include('root_namespace_id' => group.id))
+      end
+    end
   end
 
   context 'for group' do
     it_behaves_like 'ai user metrics query' do
-      let(:namespace_path) { group.traversal_path(with_organization: false) }
+      let(:traversal_path) { group.traversal_path(with_organization: true) }
       let(:query) { graphql_query_for(:group, { fullPath: group.full_path }, ai_user_metrics_fields) }
       let(:ai_user_metrics) { graphql_data['group']['aiUserMetrics'] }
     end
@@ -187,7 +276,7 @@ RSpec.describe 'aiUserMetrics', :click_house, :freeze_time, feature_category: :v
 
   context 'for project' do
     it_behaves_like 'ai user metrics query' do
-      let(:namespace_path) { project.project_namespace.reload.traversal_path(with_organization: false) }
+      let(:traversal_path) { project.project_namespace.reload.traversal_path(with_organization: true) }
       let(:query) { graphql_query_for(:project, { fullPath: project.full_path }, ai_user_metrics_fields) }
       let(:ai_user_metrics) { graphql_data['project']['aiUserMetrics'] }
     end
@@ -220,6 +309,24 @@ RSpec.describe 'aiUserMetrics', :click_house, :freeze_time, feature_category: :v
           expect(graphql_data_at(:group, :ai_user_metrics)).to be_nil
         end
       end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_enterprise_ai_analytics, :read_group] do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:fields) { ['user { id }', 'totalEventCount'] }
+        let(:skipped_data_path) { %i[group ai_user_metrics nodes total_event_count] }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        before do
+          usage_events_daily_fixture([{
+            user_id: current_user.id,
+            traversal_path: group.traversal_path(with_organization: true),
+            event: :code_suggestion_accepted_in_ide,
+            occurrences: 1
+          }])
+        end
+      end
     end
 
     context 'for project' do
@@ -245,6 +352,24 @@ RSpec.describe 'aiUserMetrics', :click_house, :freeze_time, feature_category: :v
           expect(graphql_data_at(:project, :ai_user_metrics)).to be_nil
         end
       end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_enterprise_ai_analytics, :read_project] do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:fields) { ['user { id }', 'totalEventCount'] }
+        let(:skipped_data_path) { %i[project ai_user_metrics nodes total_event_count] }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        before do
+          usage_events_daily_fixture([{
+            user_id: current_user.id,
+            traversal_path: project.project_namespace.reload.traversal_path(with_organization: true),
+            event: :code_suggestion_accepted_in_ide,
+            occurrences: 1
+          }])
+        end
+      end
     end
   end
 
@@ -266,40 +391,40 @@ RSpec.describe 'aiUserMetrics', :click_house, :freeze_time, feature_category: :v
       # user4: 20 shown, 10 accepted, 5 rejected | 80 chat requests
       usage_events_daily_fixture([
         # Code suggestions - shown
-        { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_shown_in_ide, date: date, occurrences: 100 },
-        { user_id: user2.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user2.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_shown_in_ide, date: date, occurrences: 60 },
-        { user_id: user3.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user3.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_shown_in_ide, date: date, occurrences: 40 },
-        { user_id: user4.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user4.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_shown_in_ide, date: date, occurrences: 20 },
         # Code suggestions - accepted
-        { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_accepted_in_ide, date: date, occurrences: 50 },
-        { user_id: user2.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user2.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_accepted_in_ide, date: date, occurrences: 80 },
-        { user_id: user3.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user3.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_accepted_in_ide, date: date, occurrences: 30 },
-        { user_id: user4.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user4.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_accepted_in_ide, date: date, occurrences: 10 },
         # Code suggestions - rejected
-        { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_rejected_in_ide, date: date, occurrences: 25 },
-        { user_id: user2.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user2.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_rejected_in_ide, date: date, occurrences: 40 },
-        { user_id: user3.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user3.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_rejected_in_ide, date: date, occurrences: 60 },
-        { user_id: user4.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user4.id, traversal_path: group.traversal_path(with_organization: true),
           event: :code_suggestion_rejected_in_ide, date: date, occurrences: 5 },
         # Chat events
-        { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true),
           event: :request_duo_chat_response, date: date, occurrences: 30 },
-        { user_id: user2.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user2.id, traversal_path: group.traversal_path(with_organization: true),
           event: :request_duo_chat_response, date: date, occurrences: 100 },
-        { user_id: user3.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user3.id, traversal_path: group.traversal_path(with_organization: true),
           event: :request_duo_chat_response, date: date, occurrences: 50 },
-        { user_id: user4.id, namespace_path: group.traversal_path(with_organization: false),
+        { user_id: user4.id, traversal_path: group.traversal_path(with_organization: true),
           event: :request_duo_chat_response, date: date, occurrences: 80 }
       ])
     end

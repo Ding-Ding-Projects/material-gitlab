@@ -77,44 +77,48 @@ describe('GeoSiteFormCore', () => {
     });
 
     describe('errors', () => {
-      describe.each`
-        data               | showError | errorMessage
-        ${null}            | ${true}   | ${"Site name can't be blank"}
-        ${''}              | ${true}   | ${"Site name can't be blank"}
-        ${STRING_OVER_255} | ${true}   | ${'Site name should be between 1 and 255 characters'}
-        ${'Test'}          | ${false}  | ${null}
-      `(`Name Field`, ({ data, showError, errorMessage }) => {
-        beforeEach(() => {
-          createComponent();
-          findGeoSiteFormNameField().setValue(data);
-        });
+      describe('Name Field', () => {
+        describe.each`
+          data               | showError | errorMessage
+          ${null}            | ${true}   | ${"Site name can't be blank"}
+          ${''}              | ${true}   | ${"Site name can't be blank"}
+          ${STRING_OVER_255} | ${true}   | ${'Site name should be between 1 and 255 characters'}
+          ${'Test'}          | ${false}  | ${null}
+        `('when data is $data', ({ data, showError, errorMessage }) => {
+          beforeEach(() => {
+            createComponent();
+            findGeoSiteFormNameField().setValue(data);
+          });
 
-        it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-          expect(findGeoSiteFormNameField().classes('is-invalid')).toBe(showError);
-          if (showError) {
-            expect(findErrorMessage().text()).toBe(errorMessage);
-          }
+          it(`${showError ? 'shows' : 'hides'} error`, () => {
+            expect(findGeoSiteFormNameField().classes('is-invalid')).toBe(showError);
+            if (showError) {
+              expect(findErrorMessage().text()).toBe(errorMessage);
+            }
+          });
         });
       });
     });
 
-    describe.each`
-      data                    | showError | errorMessage
-      ${null}                 | ${true}   | ${"URL can't be blank"}
-      ${''}                   | ${true}   | ${"URL can't be blank"}
-      ${'abcd'}               | ${true}   | ${'URL must be a valid url (ex: https://gitlab.com)'}
-      ${'https://gitlab.com'} | ${false}  | ${null}
-    `(`URL Field`, ({ data, showError, errorMessage }) => {
-      beforeEach(() => {
-        createComponent();
-        findGeoSiteFormUrlField().setValue(data);
-      });
+    describe('URL Field', () => {
+      describe.each`
+        data                    | showError | errorMessage
+        ${null}                 | ${true}   | ${"URL can't be blank"}
+        ${''}                   | ${true}   | ${"URL can't be blank"}
+        ${'abcd'}               | ${true}   | ${'URL must be a valid url (ex: https://gitlab.com)'}
+        ${'https://gitlab.com'} | ${false}  | ${null}
+      `('when data is $data', ({ data, showError, errorMessage }) => {
+        beforeEach(() => {
+          createComponent();
+          findGeoSiteFormUrlField().setValue(data);
+        });
 
-      it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-        expect(findGeoSiteFormUrlField().classes('is-invalid')).toBe(showError);
-        if (showError) {
-          expect(findErrorMessage().text()).toBe(errorMessage);
-        }
+        it(`${showError ? 'shows' : 'hides'} error`, () => {
+          expect(findGeoSiteFormUrlField().classes('is-invalid')).toBe(showError);
+          if (showError) {
+            expect(findErrorMessage().text()).toBe(errorMessage);
+          }
+        });
       });
     });
   });

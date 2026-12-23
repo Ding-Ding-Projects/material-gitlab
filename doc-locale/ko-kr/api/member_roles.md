@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 멤버 역할 API
 description: "사용자 지정 역할을 사용하여 GitLab.com 그룹 또는 GitLab Self-Managed 인스턴스의 멤버 역할을 관리합니다. 사용자 지정 멤버 역할을 프로그래밍 방식으로 나열, 생성 및 삭제합니다."
 ---

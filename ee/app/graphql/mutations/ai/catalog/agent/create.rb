@@ -7,7 +7,7 @@ module Mutations
         class Create < BaseMutation
           graphql_name 'AiCatalogAgentCreate'
 
-          include ::Mutations::Ai::Catalog::ValidatesItemVisibility
+          include ::Mutations::Ai::Catalog::AiCatalogSaveRateLimitable
 
           field :item,
             ::Types::Ai::Catalog::AgentType,
@@ -60,8 +60,9 @@ module Mutations
 
           argument :mcp_servers, [::Types::GlobalIDType[::Ai::Catalog::McpServer]],
             required: false,
-            description: 'MCP servers to associate with the agent.',
+            description: "MCP servers to associate with the agent. At most #{::Ai::Catalog::ItemVersion::MCP_SERVERS_LIMIT}.",
             experiment: { milestone: '18.10' },
+            validates: { length: { maximum: ::Ai::Catalog::ItemVersion::MCP_SERVERS_LIMIT } },
             prepare: ->(global_ids, _ctx) do
               global_ids.map do |gid|
                 GitlabSchema.parse_gid(gid, expected_type: ::Ai::Catalog::McpServer).model_id.to_i
@@ -69,11 +70,15 @@ module Mutations
             end
 
           authorize :create_ai_catalog_agent
+          authorize_granular_token permissions: :create_ai_catalog_agent,
+            boundary_argument: :project_id, boundary_type: :project
 
           validates exactly_one_of: [:public, :visibility]
 
           def resolve(args)
             project = authorized_find!(id: args[:project_id])
+
+            return { item: nil, errors: [ai_catalog_save_rate_limited_message] } if ai_catalog_save_rate_limited?
 
             service_args = args.except(:project_id)
 

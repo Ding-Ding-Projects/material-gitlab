@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Data Seeder test data harness created by the Test Data Working Group <https://handbook.gitlab.com/handbook/company/working-groups/demo-test-data/>
 title: Data Seeder
 ---
@@ -58,11 +58,11 @@ Requires Git v2.26.0 or later.
 
 1. Import the test resources
 
-   ```ruby
+   ```shell
    docker exec gitlab bash -c "wget -O - https://gitlab.com/gitlab-org/gitlab/-/raw/master/scripts/data_seeder/test_resources.sh | bash"
    ```
 
-   ```ruby
+   ```shell
    # OR check out a specific branch, commit, or tag
    docker exec gitlab bash -c "wget -O - https://gitlab.com/gitlab-org/gitlab/-/raw/master/scripts/data_seeder/test_resources.sh | REF=v16.7.0-ee bash"
    ```
@@ -82,7 +82,7 @@ You can then sign in to `http://localhost:8080/users/sign_in` using the credenti
 
 ### Seed the data
 
-**IMPORTANT**: This step should not be executed until the container has started completely and you are able to see the login page at `http://localhost:8080`.
+Do not run this step until the container has started completely and you can see the sign-in page at `http://localhost:8080`.
 
 ```shell
 docker exec -it gitlab gitlab-rake "ee:gitlab:seed:data_seeder[beautiful_data.rb]"
@@ -118,7 +118,7 @@ Where `:file` is the file path. (This path reflects relative `.rb`, `.yml`, or `
 ## Linux package Setup
 
 > [!warning]
-> While it is possible to use the Data Seeder with an Linux package installation, **use caution** if you do this when the instance is being used in a production setting.
+> While it is possible to use the Data Seeder with an Linux package installation, use caution if you do this when the instance is being used in a production setting.
 
 Requires Git v2.26.0 or later.
 

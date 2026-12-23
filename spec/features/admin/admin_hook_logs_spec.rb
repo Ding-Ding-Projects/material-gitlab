@@ -48,7 +48,7 @@ RSpec.describe 'Admin::HookLogs', :with_current_organization, feature_category: 
       visit(admin_hook_hook_log_path(system_hook, hook_log))
 
       expect(page).to have_content('Request data is too large')
-      expect(page).not_to have_button(
+      expect(page).to have_no_button(
         _('Resent request'),
         disabled: true, class: 'has-tooltip', title: _("Request data is too large")
       )

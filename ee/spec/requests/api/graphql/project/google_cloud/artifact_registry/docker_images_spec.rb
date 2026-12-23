@@ -25,7 +25,7 @@ RSpec.describe 'getting the google cloud docker images linked to a project', :fr
   let(:user) { project.first_owner }
   let(:image) { 'ruby' }
   let(:digest) { 'sha256:4ca5c21b' }
-  let(:client_double) { instance_double('::GoogleCloud::ArtifactRegistry::Client') }
+  let(:client_double) { instance_double(::GoogleCloud::ArtifactRegistry::Client) }
   let(:page_token) { nil }
   let(:order_by) { nil }
   let(:page_size) { nil }
@@ -35,11 +35,11 @@ RSpec.describe 'getting the google cloud docker images linked to a project', :fr
   let(:docker_image) do
     Google::Cloud::ArtifactRegistry::V1::DockerImage.new(
       name: "projects/#{artifact_registry_integration.artifact_registry_project_id}/" \
-            "locations/#{artifact_registry_integration.artifact_registry_location}/" \
-            "repositories/#{artifact_registry_integration.artifact_registry_repository}/" \
-            "dockerImages/#{image}@#{digest}",
+        "locations/#{artifact_registry_integration.artifact_registry_location}/" \
+        "repositories/#{artifact_registry_integration.artifact_registry_repository}/" \
+        "dockerImages/#{image}@#{digest}",
       uri: "us-east1-docker.pkg.dev/#{artifact_registry_integration.artifact_registry_project_id}/" \
-           "demo/#{image}@#{digest}",
+        "demo/#{image}@#{digest}",
       tags: ['97c58898'],
       image_size_bytes: 304_121_628,
       media_type: 'application/vnd.docker.distribution.manifest.v2+json',
@@ -130,7 +130,7 @@ RSpec.describe 'getting the google cloud docker images linked to a project', :fr
   end
 
   shared_examples 'returns the error' do |message|
-    it do
+    it 'returns a GraphQL error with the given message' do
       request
 
       expect_graphql_errors_to_include(message)
@@ -172,7 +172,7 @@ RSpec.describe 'getting the google cloud docker images linked to a project', :fr
 
         expect_graphql_errors_to_include(
           "Argument 'sort' on Field 'artifacts' " \
-          "has an invalid value (INVALID). Expected type 'GoogleCloudArtifactRegistryArtifactsSort'."
+            "has an invalid value (INVALID). Expected type 'GoogleCloudArtifactRegistryArtifactsSort'."
         )
       end
     end
@@ -239,6 +239,49 @@ RSpec.describe 'getting the google cloud docker images linked to a project', :fr
 
       it_behaves_like 'returns the error',
         "#{Integrations::GoogleCloudPlatform::ArtifactRegistry.title} integration does not exist or inactive"
+    end
+  end
+
+  context 'with a fine-grained personal access token' do
+    let(:fields) do
+      <<~QUERY
+        projectId
+        artifacts {
+          nodes {
+            ... on GoogleCloudArtifactRegistryDockerImage {
+              name
+            }
+          }
+        }
+      QUERY
+    end
+
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:read_project, :read_google_cloud_artifact_registry]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project googleCloudArtifactRegistryRepository] }
+    end
+
+    context 'when the token can read the Google Artifact Registry' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: %w[read_project read_google_cloud_artifact_registry])
+      end
+
+      it 'returns the repository and its images', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :googleCloudArtifactRegistryRepository, :projectId))
+          .to eq(artifact_registry_integration.artifact_registry_project_id)
+        expect(graphql_data_at(:project, :googleCloudArtifactRegistryRepository, :artifacts, :nodes, :name))
+          .to eq([docker_image.name])
+      end
     end
   end
 

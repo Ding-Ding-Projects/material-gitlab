@@ -7,6 +7,8 @@ module Types
       graphql_name 'ResourceQuotas'
       description 'Resource quotas of a workspace.'
 
+      authorize_granular_token parent_authorizes: :read_workspaces_agent_config
+
       field :cpu, GraphQL::Types::String,
         null: false, description: 'Number of cpu cores.'
       field :memory, GraphQL::Types::String,

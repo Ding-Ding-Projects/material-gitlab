@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabのアラートの理解と管理。 アラートリストの表示、ステータスの変更、アラートの割り当て、アクションのトリガー、オンコールの通知への対応などを行います。
 title: アラート
 ---
@@ -108,7 +108,7 @@ GitLabには、トリアージを支援し、アラートに対応するため�
 - 確認済み
 - 解決済み
 
-前提要件:
+前提条件:
 
 - デベロッパーロール以上が必要です。
 
@@ -128,7 +128,7 @@ GitLabには、トリアージを支援し、アラートに対応するため�
 
 #### リンクされたインシデントを閉じてアラートを解決する {#resolve-an-alert-by-closing-the-linked-incident}
 
-前提要件:
+前提条件:
 
 - レポーターロール以上が必要です。
 
@@ -191,7 +191,7 @@ To-Doアイテムを追加するには、右側のサイドバーで**To-Doア�
 
 アラートがトリガーされるたびに、自動的に[インシデント](incidents.md)を作成することを有効にします。
 
-前提要件:
+前提条件:
 
 - プロジェクトのメンテナー以上のロールを持っている必要があります。
 

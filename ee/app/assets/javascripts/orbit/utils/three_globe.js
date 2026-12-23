@@ -32,10 +32,9 @@ const WARMTH_GREEN_FACTOR = 0.85;
 const WARMTH_BLUE_FACTOR = 0.5;
 
 // Light mode globe gradient
-const LIGHT_DOT_COUNT = 800;
 const LIGHT_DOT_OFFSET = 1.002;
-const LIGHT_DOT_MIN_SIZE = 0.008;
-const LIGHT_DOT_MAX_SIZE = 0.02;
+const LIGHT_DOT_MIN_SIZE = 0.035;
+const LIGHT_DOT_MAX_SIZE = 0.07;
 
 function randomSpherePoint(radius) {
   const u = Math.random();
@@ -125,12 +124,12 @@ export function createCityLights(globeGroup, renderer, darkMode) {
     const colors = [];
     const sizes = [];
 
-    for (let i = 0; i < LIGHT_DOT_COUNT; i += 1) {
+    for (let i = 0; i < CITY_LIGHT_COUNT; i += 1) {
       const pos = randomSpherePoint(GLOBE_RADIUS * LIGHT_DOT_OFFSET);
       positions.push(pos.x, pos.y, pos.z);
       // Soft purple/blue/teal dots
       const hue = 0.55 + Math.random() * 0.15;
-      const c = new THREE.Color().setHSL(hue, 0.3, 0.75);
+      const c = new THREE.Color().setHSL(hue, 0.5, 0.35);
       colors.push(c.r, c.g, c.b);
       sizes.push(LIGHT_DOT_MIN_SIZE + Math.random() * (LIGHT_DOT_MAX_SIZE - LIGHT_DOT_MIN_SIZE));
     }

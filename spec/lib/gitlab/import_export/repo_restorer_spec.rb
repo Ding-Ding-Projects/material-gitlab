@@ -53,7 +53,7 @@ RSpec.describe Gitlab::ImportExport::RepoRestorer, :clean_gitlab_redis_shared_st
     let(:bundler) { Gitlab::ImportExport::RepoSaver.new(exportable: project_with_repo, shared: shared) }
     let(:bundle_path) { File.join(shared.export_path, Gitlab::ImportExport.project_bundle_filename) }
 
-    subject { described_class.new(path_to_bundle: bundle_path, shared: shared, importable: project) }
+    subject(:restorer) { described_class.new(path_to_bundle: bundle_path, shared: shared, importable: project) }
 
     after do
       project.repository.remove
@@ -61,15 +61,14 @@ RSpec.describe Gitlab::ImportExport::RepoRestorer, :clean_gitlab_redis_shared_st
 
     it 'restores the repo successfully', :aggregate_failures do
       expect(project.repository.exists?).to be false
-      expect(subject.restore).to be_truthy
+      expect(restorer.restore).to be_truthy
 
       expect(project.repository.empty?).to be false
     end
 
     context 'when the repository already exists' do
       it 'deletes the existing repository before importing', :aggregate_failures do
-        allow(project.repository).to receive(:exists?).and_return(true)
-        allow(project.repository).to receive(:disk_path).and_return('repository_path')
+        allow(project.repository).to receive_messages(exists?: true, disk_path: 'repository_path')
 
         expect_next_instance_of(::Repositories::DestroyService) do |instance|
           expect(instance).to receive(:execute).and_call_original
@@ -79,7 +78,7 @@ RSpec.describe Gitlab::ImportExport::RepoRestorer, :clean_gitlab_redis_shared_st
           message: 'Deleting existing "repository_path" to re-import it.'
         )
 
-        expect(subject.restore).to be_truthy
+        expect(restorer.restore).to be_truthy
       end
     end
 
@@ -90,7 +89,9 @@ RSpec.describe Gitlab::ImportExport::RepoRestorer, :clean_gitlab_redis_shared_st
     let(:bundler) { Gitlab::ImportExport::WikiRepoSaver.new(exportable: project_with_repo, shared: shared) }
     let(:bundle_path) { File.join(shared.export_path, Gitlab::ImportExport.wiki_repo_bundle_filename) }
 
-    subject { described_class.new(path_to_bundle: bundle_path, shared: shared, importable: ProjectWiki.new(project)) }
+    subject(:restorer) do
+      described_class.new(path_to_bundle: bundle_path, shared: shared, importable: ProjectWiki.new(project))
+    end
 
     after do
       project.wiki.repository.remove
@@ -99,7 +100,7 @@ RSpec.describe Gitlab::ImportExport::RepoRestorer, :clean_gitlab_redis_shared_st
     it 'restores the wiki repo successfully', :aggregate_failures do
       expect(project.wiki_repository_exists?).to be false
 
-      subject.restore
+      restorer.restore
       project.wiki.repository.expire_status_cache
 
       expect(project.wiki_repository_exists?).to be true
@@ -111,18 +112,18 @@ RSpec.describe Gitlab::ImportExport::RepoRestorer, :clean_gitlab_redis_shared_st
       let(:bundler) { Gitlab::ImportExport::WikiRepoSaver.new(exportable: project_without_wiki, shared: shared) }
 
       it 'does not creates an empty wiki', :aggregate_failures do
-        expect(subject.restore).to be true
+        expect(restorer.restore).to be true
         expect(project.wiki_repository_exists?).to be false
       end
     end
 
     context 'when wiki already exists' do
-      subject do
+      subject(:restorer) do
         described_class.new(path_to_bundle: bundle_path, shared: shared, importable: ProjectWiki.new(project_with_repo))
       end
 
       it 'does not cause an error when restoring', :aggregate_failures do
-        expect(subject.restore).to be true
+        expect(restorer.restore).to be true
         expect(shared.errors).to be_empty
       end
     end

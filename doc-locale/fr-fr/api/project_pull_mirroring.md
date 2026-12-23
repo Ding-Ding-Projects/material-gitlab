@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: API de mise en miroir pull
 description: "Gérez la mise en miroir pull pour les projets. Affichez les détails du miroir, configurez les paramètres de mise en miroir et démarrez les mises à jour du miroir."
 ---

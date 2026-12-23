@@ -57,10 +57,10 @@ module Gitlab
           SQL
         end
 
-        def to_detach_sql
+        def to_detach_sql(concurrently: false)
           <<~SQL
             ALTER TABLE #{quote_table_name(table)}
-            DETACH PARTITION #{fully_qualified_partition}
+            DETACH PARTITION #{fully_qualified_partition}#{' CONCURRENTLY' if concurrently}
           SQL
         end
 
@@ -94,7 +94,7 @@ module Gitlab
         delegate :execute, :quote, :quote_table_name, to: :conn, private: true
 
         def full_partition_name
-          "%s.%s" % [Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA, partition_name]
+          format("%s.%s", Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA, partition_name)
         end
 
         def fully_qualified_partition

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 説明テンプレート
 description: イシューテンプレート、マージリクエストテンプレート、インスタンステンプレート、グループテンプレート。
 ---
@@ -156,7 +156,7 @@ description: イシューテンプレート、マージリクエストテンプ�
 
 **group-level**（グループレベル）の説明テンプレートを使用すると、グループ内のプロジェクトを選択してテンプレートを保存できます。次に、グループ内の他のプロジェクトでこれらのテンプレートにアクセスできます。これにより、グループのすべてのプロジェクトのイシューとマージリクエストで同じテンプレートを使用することができます。
 
-前提要件:
+前提条件:
 
 - グループのオーナーの役割を持っている。
 - プロジェクトは、グループの直接の子である。
@@ -177,7 +177,7 @@ description: イシューテンプレート、マージリクエストテンプ�
 
 プロジェクトで、新しいイシューとマージリクエストのデフォルトの説明テンプレートを選択することができます。これにより、新しいマージリクエストまたはイシューが作成されるたびに、テンプレートに入力したテキストが事前に入力されます。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトの左側のサイドバーで、**設定** > **一般**を選択し、**可視性、プロジェクトの機能、権限**を展開します。イシューまたはマージリクエストが、**Everyone with access**（アクセスできる人すべて）または**プロジェクトメンバーのみ**に設定されていることを確認します。
 

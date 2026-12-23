@@ -1,4 +1,4 @@
-import { GlCollapsibleListbox, GlDropdownItem } from '@gitlab/ui';
+import { GlCollapsibleListbox } from '@gitlab/ui';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import CiVariableSelector from 'ee/security_orchestration/components/policy_editor/scan_execution/action/scan_filters/ci_variable_selector.vue';
@@ -32,7 +32,7 @@ describe('CiVariableSelector', () => {
   const findValueInput = () => wrapper.findComponentByTestId('value-input');
   const findCustomVariableInput = () => wrapper.findComponentByTestId('custom-variable-input');
   const findSectionLayout = () => wrapper.findComponent(SectionLayout);
-  const findCreateCustomVariableOption = () => wrapper.findComponent(GlDropdownItem);
+  const findCreateCustomVariableOption = () => wrapper.findComponentByTestId('custom-key-button');
 
   describe('empty variable', () => {
     describe('dropdown', () => {
@@ -51,11 +51,16 @@ describe('CiVariableSelector', () => {
         });
       });
 
-      it('updates the list items when searching', async () => {
-        await findDropdown().vm.$emit('search', VARIABLE_EXAMPLE);
-        expect(findDropdown().props('items')).toEqual([
-          { text: VARIABLE_EXAMPLE, value: VARIABLE_EXAMPLE },
-        ]);
+      describe('when searching', () => {
+        beforeEach(async () => {
+          await findDropdown().vm.$emit('search', VARIABLE_EXAMPLE);
+        });
+
+        it('updates the list items', () => {
+          expect(findDropdown().props('items')).toEqual([
+            { text: VARIABLE_EXAMPLE, value: VARIABLE_EXAMPLE },
+          ]);
+        });
       });
 
       it('does not display previously selected variables as options', () => {
@@ -65,9 +70,14 @@ describe('CiVariableSelector', () => {
         });
       });
 
-      it('emits "input" when an item is selected', () => {
-        findDropdown().vm.$emit('select', VARIABLE_EXAMPLE);
-        expect(wrapper.emitted('input')).toEqual([[[VARIABLE_EXAMPLE, '']]]);
+      describe('when an item is selected', () => {
+        beforeEach(() => {
+          findDropdown().vm.$emit('select', VARIABLE_EXAMPLE);
+        });
+
+        it('emits "input"', () => {
+          expect(wrapper.emitted('input')).toEqual([[[VARIABLE_EXAMPLE, '']]]);
+        });
       });
 
       it('allows for user to create a custom variable', async () => {
@@ -92,9 +102,14 @@ describe('CiVariableSelector', () => {
         expect(findValueInput().attributes('value')).toBe('');
       });
 
-      it('updates the value when the input is changed', () => {
-        findValueInput().vm.$emit('input', VALUE);
-        expect(wrapper.emitted('input')).toEqual([[['', VALUE]]]);
+      describe('when the input is changed', () => {
+        beforeEach(() => {
+          findValueInput().vm.$emit('input', VALUE);
+        });
+
+        it('updates the value', () => {
+          expect(wrapper.emitted('input')).toEqual([[['', VALUE]]]);
+        });
       });
 
       it('does not display the custom variable input', () => {
@@ -103,12 +118,17 @@ describe('CiVariableSelector', () => {
     });
 
     describe('removal', () => {
-      it('emits "remove" event when a user removes the variable', () => {
-        createComponent({
-          propsData: { selected: { [PREVIOUSLY_SELECTED_VARIABLE_EXAMPLE]: '' } },
+      describe('when a user removes the variable', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: { selected: { [PREVIOUSLY_SELECTED_VARIABLE_EXAMPLE]: '' } },
+          });
+          findSectionLayout().vm.$emit('remove');
         });
-        findSectionLayout().vm.$emit('remove');
-        expect(wrapper.emitted('remove')).toEqual([['']]);
+
+        it('emits "remove" event', () => {
+          expect(wrapper.emitted('remove')).toEqual([['']]);
+        });
       });
     });
 
@@ -160,10 +180,16 @@ describe('CiVariableSelector', () => {
       expect(findDropdown().exists()).toBe(false);
     });
 
-    it('emits "input" when the user types in a variable', () => {
+    describe('when the user types in a variable', () => {
       const NEW_CUSTOM_VARIABLE = 'test';
-      findCustomVariableInput().vm.$emit('input', NEW_CUSTOM_VARIABLE);
-      expect(wrapper.emitted('input')).toEqual([[[NEW_CUSTOM_VARIABLE, VALUE]]]);
+
+      beforeEach(() => {
+        findCustomVariableInput().vm.$emit('input', NEW_CUSTOM_VARIABLE);
+      });
+
+      it('emits "input"', () => {
+        expect(wrapper.emitted('input')).toEqual([[[NEW_CUSTOM_VARIABLE, VALUE]]]);
+      });
     });
   });
 

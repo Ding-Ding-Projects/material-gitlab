@@ -8,9 +8,24 @@ import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { TYPENAME_AI_FLOW_TRIGGER } from 'ee/graphql_shared/constants';
 import { getPreviousRoute } from 'ee/ai/duo_agents_platform/router/utils';
 import { FLOW_TRIGGERS_INDEX_ROUTE } from 'ee/ai/duo_agents_platform/router/constants';
+import { AI_CATALOG_FLOWS_SHOW_ROUTE } from 'ee/ai/catalog/router/constants';
+import { AI_CATALOG_TYPE_THIRD_PARTY_FLOW } from 'ee/ai/catalog/constants';
+import aiCatalogFlowQuery from 'ee/ai/catalog/graphql/queries/ai_catalog_flow.query.graphql';
 import updateAiFlowTriggerMutation from 'ee/ai/duo_agents_platform/graphql/mutations/update_ai_flow_trigger.mutation.graphql';
 import getAiFlowTriggersQuery from 'ee/ai/duo_agents_platform/graphql/queries/get_ai_flow_triggers.query.graphql';
 import FlowTriggerForm from './components/flow_trigger_form.vue';
+
+const toInitialValues = (flowTrigger, aiCatalogItemConsumer) => ({
+  description: flowTrigger.description,
+  eventTypes: flowTrigger.eventTypes,
+  user: flowTrigger.user,
+  configPath: flowTrigger.configPath,
+  filter: flowTrigger.filter || {},
+  goals: flowTrigger.goals || {},
+  statusOnFinish: flowTrigger.statusOnFinish ?? null,
+  readyMergeRequestsOnFinish: Boolean(flowTrigger.readyMergeRequestsOnFinish),
+  aiCatalogItemConsumer,
+});
 
 export default {
   name: 'FlowTriggersEdit',
@@ -21,7 +36,19 @@ export default {
     PageHeading,
   },
   mixins: [GlToastMixin],
-  inject: ['projectPath', 'projectId'],
+  inject: {
+    projectPath: { default: null },
+    projectId: { default: null },
+    isGroupNamespace: { default: false },
+  },
+  props: {
+    // Provided by the parent flow route in a group, where triggers can't be queried by ID.
+    aiCatalogItem: {
+      type: Object,
+      required: false,
+      default: null,
+    },
+  },
   data() {
     return {
       flowTrigger: {},
@@ -38,20 +65,16 @@ export default {
           ids: [this.flowTriggerGraphQlId],
         };
       },
+      skip() {
+        return this.isGroupNamespace;
+      },
       update(data) {
         const flowTrigger = data.project?.aiFlowTriggers?.nodes[0];
         return flowTrigger
-          ? {
-              description: flowTrigger.description,
-              eventTypes: flowTrigger.eventTypes,
-              user: flowTrigger.user,
-              configPath: flowTrigger.configPath,
-              filter: flowTrigger.filter || {},
-              aiCatalogItemConsumer: {
-                id: flowTrigger?.aiCatalogItemConsumer?.id,
-                name: flowTrigger?.aiCatalogItemConsumer?.item.name,
-              },
-            }
+          ? toInitialValues(flowTrigger, {
+              id: flowTrigger?.aiCatalogItemConsumer?.id,
+              name: flowTrigger?.aiCatalogItemConsumer?.item.name,
+            })
           : {};
       },
       error(error) {
@@ -67,10 +90,37 @@ export default {
       return this.$apollo.queries.flowTrigger.loading;
     },
     flowTriggerGraphQlId() {
-      return convertToGraphQLId(TYPENAME_AI_FLOW_TRIGGER, this.$route.params.id);
+      const id = this.isGroupNamespace ? this.$route.params.triggerId : this.$route.params.id;
+      return convertToGraphQLId(TYPENAME_AI_FLOW_TRIGGER, id);
+    },
+    groupFlowTrigger() {
+      const configuration = this.aiCatalogItem?.configurationForGroup;
+      const flowTrigger = configuration?.flowTriggers?.find(
+        ({ id }) => id === this.flowTriggerGraphQlId,
+      );
+      return flowTrigger
+        ? toInitialValues(flowTrigger, { id: configuration.id, name: this.aiCatalogItem.name })
+        : {};
+    },
+    groupCatalogItem() {
+      if (!this.isGroupNamespace || !this.aiCatalogItem) return null;
+
+      const configuration = this.aiCatalogItem.configurationForGroup;
+      return {
+        id: configuration?.id,
+        name: this.aiCatalogItem.name,
+        isExternalAgent: this.aiCatalogItem.itemType === AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+        acceptsTriggerGoal: Boolean(this.aiCatalogItem.acceptsTriggerGoal),
+        foundational: Boolean(this.aiCatalogItem.foundationalFlowReference),
+        foundationalFlowReference: this.aiCatalogItem.foundationalFlowReference ?? null,
+        serviceAccountId: configuration?.serviceAccount?.id ?? null,
+      };
+    },
+    currentFlowTrigger() {
+      return this.isGroupNamespace ? this.groupFlowTrigger : this.flowTrigger;
     },
     isNotFound() {
-      return this.flowTrigger && Object.keys(this.flowTrigger).length === 0;
+      return this.currentFlowTrigger && Object.keys(this.currentFlowTrigger).length === 0;
     },
   },
   methods: {
@@ -78,6 +128,11 @@ export default {
       const previousRoute = getPreviousRoute();
       if (previousRoute) {
         this.$router.push(previousRoute);
+      } else if (this.isGroupNamespace) {
+        this.$router.push({
+          name: AI_CATALOG_FLOWS_SHOW_ROUTE,
+          params: { id: this.$route.params.id },
+        });
       } else {
         this.$router.push({ name: FLOW_TRIGGERS_INDEX_ROUTE });
       }
@@ -99,6 +154,8 @@ export default {
               id: this.flowTriggerGraphQlId,
             },
           },
+          refetchQueries: this.isGroupNamespace ? [aiCatalogFlowQuery] : [],
+          awaitRefetchQueries: this.isGroupNamespace,
         });
 
         if (errors.length > 0) {
@@ -106,11 +163,11 @@ export default {
           return;
         }
 
-        this.$toast.show(s__('DuoAgentsPlatform|Trigger updated successfully.'));
+        this.$toast.show(s__('DuoAgentsPlatform|Automation updated successfully.'));
         this.goToPreviousRoute();
       } catch (error) {
         this.errorMessages = [
-          error.message || s__('DuoAgentsPlatform|The trigger could not be updated. Try again.'),
+          error.message || s__('DuoAgentsPlatform|The automation could not be updated. Try again.'),
         ];
       } finally {
         this.isLoadingMutation = false;
@@ -126,15 +183,15 @@ export default {
 
 <template>
   <div class="gl-mx-auto @lg/panel:gl-w-2/3">
-    <page-heading :heading="s__('DuoAgentsPlatform|Edit trigger')">
+    <page-heading :heading="s__('DuoAgentsPlatform|Edit automation')">
       <template #description>
-        {{ s__('DuoAgentsPlatform|Change the target or events for this trigger.') }}
+        {{ s__('DuoAgentsPlatform|Change the target or events for this automation.') }}
       </template>
     </page-heading>
     <gl-loading-icon v-if="isQueryLoading" size="lg" class="gl-my-5" />
     <gl-empty-state
       v-else-if="isNotFound"
-      :title="s__('DuoAgentsPlatform|Trigger not found.')"
+      :title="s__('DuoAgentsPlatform|Automation not found.')"
       :svg-path="$options.emptySearchSvg"
     />
     <flow-trigger-form
@@ -143,7 +200,8 @@ export default {
       :project-path="projectPath"
       :project-id="projectId"
       :is-loading="isLoadingMutation"
-      :initial-values="flowTrigger"
+      :initial-values="currentFlowTrigger"
+      :group-catalog-item="groupCatalogItem"
       mode="edit"
       @cancel="goToPreviousRoute"
       @dismiss-errors="resetErrorMessages"

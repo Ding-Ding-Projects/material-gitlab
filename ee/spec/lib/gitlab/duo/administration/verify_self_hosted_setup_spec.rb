@@ -36,9 +36,12 @@ RSpec.describe Gitlab::Duo::Administration::VerifySelfHostedSetup, :gitlab_duo, 
 
   subject(:verify_setup) { task.execute }
 
+  before_all do
+    create_current_license_without_expiration(plan: License::ULTIMATE_PLAN)
+  end
+
   before do
     allow(Rake::Task).to receive(:[]).with(any_args).and_return(rake_task)
-    create_current_license_without_expiration(plan: License::ULTIMATE_PLAN)
     stub_application_setting(ai_gateway_url: ai_gateway_url)
     stub_env('CLOUD_CONNECTOR_SELF_SIGN_TOKENS', use_self_signed_token)
     stub_licensed_features(code_suggestions: license_provides_code_suggestions)
@@ -224,6 +227,10 @@ RSpec.describe Gitlab::Duo::Administration::VerifySelfHostedSetup, :gitlab_duo, 
   end
 
   describe '#verify_feature_settings!' do
+    def stub_allowed_features(*features)
+      allow(::Ai::FeatureSetting).to receive(:allowed_features).and_return(features.index_with { true }.stringify_keys)
+    end
+
     context 'when no feature settings are configured' do
       let_it_be(:model) { create(:ai_self_hosted_model) }
 
@@ -238,15 +245,22 @@ RSpec.describe Gitlab::Duo::Administration::VerifySelfHostedSetup, :gitlab_duo, 
     end
 
     context 'when feature settings are configured' do
-      let!(:model1) { create(:ai_self_hosted_model, name: 'Code Model') }
-      let!(:model2) { create(:ai_self_hosted_model, name: 'Chat Model') }
-      let!(:feature_setting1) { create(:ai_feature_setting, feature: :code_generations, self_hosted_model: model1) }
-      let!(:feature_setting2) do
+      let_it_be(:model1) { create(:ai_self_hosted_model, name: 'Code Model') }
+      let_it_be(:model2) { create(:ai_self_hosted_model, name: 'Chat Model') }
+      let_it_be(:feature_setting1) do
+        create(:ai_feature_setting, feature: :code_generations, self_hosted_model: model1)
+      end
+
+      let_it_be(:feature_setting2) do
         create(:ai_feature_setting, feature: :duo_chat_troubleshoot_job, self_hosted_model: model1)
       end
 
-      let!(:feature_setting3) do
+      let_it_be(:feature_setting3) do
         create(:ai_feature_setting, feature: :generate_commit_message, self_hosted_model: model2)
+      end
+
+      before do
+        stub_allowed_features(:code_generations, :duo_chat_troubleshoot_job, :generate_commit_message)
       end
 
       it 'records feature settings in diagnostics' do
@@ -276,6 +290,285 @@ RSpec.describe Gitlab::Duo::Administration::VerifySelfHostedSetup, :gitlab_duo, 
         expect { task.send(:verify_feature_settings!) }.to output(
           /3 feature settings configured/
         ).to_stdout
+      end
+
+      it 'reports no unserved features' do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:unserved_features]).to be_empty
+      end
+    end
+
+    context 'when a feature has no self-hosted model assigned' do
+      let_it_be(:model) { create(:ai_self_hosted_model, name: 'Code Model') }
+      let_it_be(:self_hosted_setting) do
+        create(:ai_feature_setting, feature: :code_generations, self_hosted_model: model)
+      end
+
+      let_it_be(:vendored_setting) { create(:ai_feature_setting, feature: :duo_chat, provider: :vendored) }
+      let_it_be(:unassigned_setting) do
+        create(:ai_feature_setting, feature: :duo_developer, provider: :unassigned)
+      end
+
+      before do
+        stub_allowed_features(:code_generations, :duo_chat, :duo_developer)
+      end
+
+      it 'keeps the section status and records the warning under its own key', :aggregate_failures do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:status]).to eq('OK')
+        expect(task.diagnostics[:feature_settings]).not_to have_key(:warning)
+        expect(task.diagnostics[:feature_settings][:unserved_features_warning]).to eq(
+          '2 feature(s) not served by a self-hosted model'
+        )
+      end
+
+      it 'records the features and their providers' do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:unserved_features]).to contain_exactly(
+          { feature_type: 'duo_chat', provider: 'vendored' },
+          { feature_type: 'duo_developer', provider: 'unassigned' }
+        )
+      end
+
+      it 'still counts the self-hosted feature' do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:total_features]).to eq(1)
+      end
+
+      it 'names them in the output' do
+        expect { task.send(:verify_feature_settings!) }.to output(
+          /2 feature\(s\) not served by a self-hosted model ⚠/
+        ).to_stdout
+      end
+
+      it 'lists each feature with its provider' do
+        expect { task.send(:verify_feature_settings!) }.to output(
+          a_string_including('duo_chat: vendored', 'duo_developer: unassigned')
+        ).to_stdout
+      end
+
+      it 'tells the administrator where to assign a model' do
+        expect { task.send(:verify_feature_settings!) }.to output(
+          /Configure models for GitLab Duo, on the AI-native features tab/
+        ).to_stdout
+      end
+    end
+
+    context 'when no feature has a self-hosted model assigned' do
+      let_it_be(:vendored_setting) { create(:ai_feature_setting, feature: :duo_chat, provider: :vendored) }
+
+      before do
+        stub_allowed_features(:duo_chat)
+      end
+
+      it 'keeps the two warnings under their own keys', :aggregate_failures do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:status]).to eq('WARNING')
+        expect(task.diagnostics[:feature_settings][:warning]).to eq('No feature settings configured for any models')
+        expect(task.diagnostics[:feature_settings][:unserved_features_warning]).to eq(
+          '1 feature(s) not served by a self-hosted model'
+        )
+      end
+    end
+
+    context 'when an allowed feature has no saved setting' do
+      let_it_be(:model) { create(:ai_self_hosted_model, name: 'Code Model') }
+      let_it_be(:self_hosted_setting) do
+        create(:ai_feature_setting, feature: :code_generations, self_hosted_model: model)
+      end
+
+      before do
+        stub_allowed_features(:code_generations, :duo_chat)
+      end
+
+      it 'reports it as served by its default provider', :aggregate_failures do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:status]).to eq('OK')
+        expect(task.diagnostics[:feature_settings][:unserved_features]).to contain_exactly(
+          { feature_type: 'duo_chat', provider: 'unassigned' }
+        )
+      end
+
+      it 'names it in the output' do
+        expect { task.send(:verify_feature_settings!) }.to output(
+          /1 feature\(s\) not served by a self-hosted model ⚠.*duo_chat: unassigned/m
+        ).to_stdout
+      end
+    end
+
+    context 'on a fresh install with no saved feature settings' do
+      let(:allowed_feature_names) { ::Ai::FeatureSetting.allowed_features.keys - %w[embeddings_code] }
+
+      it 'reports every allowed feature on its default provider', :aggregate_failures do
+        expect(::Ai::FeatureSetting.count).to eq(0)
+
+        task.send(:verify_feature_settings!)
+
+        unserved = task.diagnostics[:feature_settings][:unserved_features]
+        expect(unserved.pluck(:feature_type)).to match_array(allowed_feature_names)
+        expect(unserved.pluck(:provider).uniq).to eq(['unassigned'])
+      end
+
+      it 'warns that no feature settings are configured and that features are unserved', :aggregate_failures do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings]).to include(
+          status: 'WARNING',
+          total_features: 0,
+          warning: 'No feature settings configured for any models',
+          unserved_features_warning: "#{allowed_feature_names.count} feature(s) not served by a self-hosted model"
+        )
+      end
+
+      it 'lists them in the output' do
+        expect { task.send(:verify_feature_settings!) }.to output(/duo_chat: unassigned/).to_stdout
+      end
+    end
+
+    context 'when the Agent Platform features are hidden from the Admin page' do
+      let(:dap_features) { ::Ai::FeatureSettings::FeatureSettingFinder.new.execute[:dap].map(&:feature) }
+      let(:classic_features) { ::Ai::FeatureSettings::FeatureSettingFinder.new.execute[:classic].map(&:feature) }
+      let(:agent_platform_features) do
+        ::Ai::FeatureSettings::FeatureSettingFinder.new.execute.values_at(:dap, :classic).flatten
+          .select { |setting| setting.main_feature == 'GitLab Duo Agent Platform' }.map(&:feature)
+      end
+
+      let(:listed) { task.diagnostics[:feature_settings][:unserved_features].pluck(:feature_type) }
+
+      context 'on an offline cloud license without the self-hosted Agent Platform add-on' do
+        before do
+          license = ::License.current
+          allow(license).to receive(:offline_cloud_license?).and_return(true)
+          allow(::License).to receive(:current).and_return(license)
+        end
+
+        it 'lists only the features the page shows', :aggregate_failures do
+          task.send(:verify_feature_settings!)
+
+          expect(dap_features).not_to be_empty
+          expect(listed).to match_array(classic_features - agent_platform_features)
+          expect(listed).not_to include(*agent_platform_features)
+        end
+
+        it 'does not list the Agent Platform features the finder groups as classic' do
+          task.send(:verify_feature_settings!)
+
+          expect(listed).not_to include('review_merge_request_dap', 'secret_vulnerability_fp_detection')
+        end
+
+        context 'with the self-hosted Agent Platform add-on purchased' do
+          before do
+            create(:gitlab_subscription_add_on_purchase, :self_hosted_dap, :self_managed)
+          end
+
+          it 'lists the Agent Platform features too' do
+            task.send(:verify_feature_settings!)
+
+            expect(listed).to include(*agent_platform_features)
+          end
+        end
+      end
+
+      context 'when the instance has no license' do
+        before do
+          allow(::License).to receive(:current).and_return(nil)
+        end
+
+        it 'shows the Agent Platform features' do
+          expect(task.send(:agent_platform_settings_shown?)).to be(true)
+        end
+      end
+
+      context 'when a non-admin user runs the task' do
+        let(:username) { create(:user, id: 3).username }
+
+        it 'lists the Agent Platform features' do
+          task.send(:verify_feature_settings!)
+
+          expect(listed).to include(*dap_features)
+        end
+      end
+    end
+
+    context 'when a vendored feature is not allowed on the instance' do
+      let_it_be(:model) { create(:ai_self_hosted_model, name: 'Code Model') }
+      let_it_be(:self_hosted_setting) do
+        create(:ai_feature_setting, feature: :code_generations, self_hosted_model: model)
+      end
+
+      let_it_be(:beta_setting) do
+        create(:ai_feature_setting, feature: :generate_commit_message, provider: :vendored)
+      end
+
+      before do
+        allow(::Ai::TestingTermsAcceptance).to receive(:has_accepted?).and_return(false)
+        stub_application_setting(instance_level_ai_beta_features_enabled: false)
+      end
+
+      it 'does not report it as unserved', :aggregate_failures do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:status]).to eq('OK')
+        expect(task.diagnostics[:feature_settings][:unserved_features].pluck(:feature_type))
+          .not_to include('generate_commit_message')
+      end
+    end
+
+    context 'when a saved self-hosted feature is not listed by the Admin page' do
+      let_it_be(:model) { create(:ai_self_hosted_model, name: 'Code Model') }
+      let_it_be(:beta_setting) do
+        create(:ai_feature_setting, feature: :generate_commit_message, self_hosted_model: model)
+      end
+
+      let_it_be(:embedding_model) { create(:ai_self_hosted_model, :embedding, name: 'Embedding Model') }
+      let_it_be(:embeddings_setting) do
+        create(:ai_feature_setting, feature: :embeddings_code, self_hosted_model: embedding_model)
+      end
+
+      let_it_be(:agent_setting) do
+        create(:ai_feature_setting, feature: :duo_agent_platform, self_hosted_model: model)
+      end
+
+      before do
+        allow(::Ai::TestingTermsAcceptance).to receive(:has_accepted?).and_return(false)
+        stub_application_setting(instance_level_ai_beta_features_enabled: false)
+        license = ::License.current
+        allow(license).to receive(:offline_cloud_license?).and_return(true)
+        allow(::License).to receive(:current).and_return(license)
+      end
+
+      it 'still counts and lists them under their model', :aggregate_failures do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:total_features]).to eq(3)
+        expect(task.diagnostics[:feature_settings][:features].pluck(:feature_type))
+          .to match_array(%w[generate_commit_message embeddings_code duo_agent_platform])
+      end
+    end
+
+    context 'when a feature is disabled' do
+      let_it_be(:model) { create(:ai_self_hosted_model, name: 'Code Model') }
+      let_it_be(:self_hosted_setting) do
+        create(:ai_feature_setting, feature: :code_generations, self_hosted_model: model)
+      end
+
+      let_it_be(:disabled_setting) { create(:ai_feature_setting, feature: :duo_chat, provider: :disabled) }
+
+      before do
+        stub_allowed_features(:code_generations, :duo_chat)
+      end
+
+      it 'does not report it as unserved' do
+        task.send(:verify_feature_settings!)
+
+        expect(task.diagnostics[:feature_settings][:status]).to eq('OK')
+        expect(task.diagnostics[:feature_settings][:unserved_features]).to be_empty
       end
     end
 
@@ -459,6 +752,28 @@ RSpec.describe Gitlab::Duo::Administration::VerifySelfHostedSetup, :gitlab_duo, 
 
         result = task.send(:test_model_endpoint, model)
         expect(result[:has_auth]).to be false
+      end
+    end
+
+    context 'when the endpoint already ends in /v1' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:configured_endpoint) do
+        ['http://test.local:8000/v1', 'http://test.local:8000/v1/']
+      end
+
+      with_them do
+        let(:model) { create(:ai_self_hosted_model, name: 'Suffixed Model', endpoint: configured_endpoint) }
+
+        it 'does not append a second /v1 segment' do
+          expect(Gitlab::HTTP).to receive(:get)
+            .with("http://test.local:8000/v1/models", anything)
+            .and_return(model_response)
+
+          result = task.send(:test_model_endpoint, model)
+          expect(result[:endpoint]).to eq("http://test.local:8000/v1/models")
+          expect(result[:status]).to eq('OK')
+        end
       end
     end
   end

@@ -9,8 +9,6 @@ module Mutations
           null: true,
           description: 'Escalation policy.'
 
-        authorize :admin_incident_management_escalation_policy
-
         private
 
         def response(result)

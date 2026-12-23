@@ -3,6 +3,11 @@
 module WorkItems
   module DataSync
     class MoveService < ::WorkItems::DataSync::BaseService
+      prepend RateLimitedService
+
+      # Shared with CloneService: both copy the whole history of a work item inside one request.
+      rate_limit key: :work_item_move, opts: { scope: { user: :current_user } }
+
       # `skip_work_item_type_check` is an explicit keyword (not a params key) so
       # user-supplied params can never enable the bypass. Used by internal
       # hierarchy moves to skip the `supports_move_and_clone?` gate.
@@ -70,6 +75,18 @@ module WorkItems
 
       def verify_work_item_action_permission
         verify_can_move_work_item(work_item, target_namespace)
+      end
+
+      def verify_target_work_item_type
+        response = super
+        return response if response.error?
+
+        hierarchy_errors = work_item.hierarchy_errors_for_move_to(
+          target_namespace: target_namespace, target_type: resolved_target_work_item_type
+        )
+        return response if hierarchy_errors.empty?
+
+        error(hierarchy_errors.to_sentence, :unprocessable_entity)
       end
 
       def data_sync_action

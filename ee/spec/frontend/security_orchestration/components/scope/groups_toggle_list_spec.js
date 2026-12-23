@@ -102,15 +102,19 @@ describe('GroupsToggleList', () => {
       expect(findGroupListInlineHeader().text()).toBe('All projects in linked groups (2 groups)');
     });
 
-    it('renders only default inline header when group list is empty', () => {
-      createComponent({
-        propsData: {
-          inlineList: true,
-          groups: [],
-        },
+    describe('when group list is empty', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            inlineList: true,
+            groups: [],
+          },
+        });
       });
 
-      expect(findGroupListInlineHeader().text()).toBe('All projects in linked groups');
+      it('renders only default inline header', () => {
+        expect(findGroupListInlineHeader().text()).toBe('All projects in linked groups');
+      });
     });
   });
 

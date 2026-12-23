@@ -30,7 +30,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementAtLimitAlertComponent, :with_
       it 'has content for the alert' do
         render_inline(component)
 
-        expect(page).to have_content(title)
+        expect(page).to have_text(title)
         expect(page).to have_css('.gl-alert-actions')
         expect(page).to have_link('Manage members', href: group_usage_quotas_path(namespace))
 
@@ -56,8 +56,8 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementAtLimitAlertComponent, :with_
         it 'displays singular form in title and body' do
           render_inline(component)
 
-          expect(page).to have_content("has reached the 1 user limit")
-          expect(page).to have_content("reduce the number of users in your top-level group to 1 user or less")
+          expect(page).to have_text("has reached the 1 user limit")
+          expect(page).to have_text("reduce the number of users in your top-level group to 1 user or less")
         end
       end
 
@@ -69,8 +69,8 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementAtLimitAlertComponent, :with_
         it 'displays plural form' do
           render_inline(component)
 
-          expect(page).to have_content("has reached the 5 user limit")
-          expect(page).to have_content("reduce the number of users in your top-level group to 5 users or less")
+          expect(page).to have_text("has reached the 5 user limit")
+          expect(page).to have_text("reduce the number of users in your top-level group to 5 users or less")
         end
       end
 
@@ -96,7 +96,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementAtLimitAlertComponent, :with_
         it 'does not render the alert' do
           render_inline(component)
 
-          expect(page).not_to have_content(title)
+          expect(page).to have_no_text(title)
         end
       end
     end
@@ -107,7 +107,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementAtLimitAlertComponent, :with_
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(title)
+        expect(page).to have_no_text(title)
       end
     end
   end
@@ -118,7 +118,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementAtLimitAlertComponent, :with_
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 
@@ -128,7 +128,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementAtLimitAlertComponent, :with_
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 end

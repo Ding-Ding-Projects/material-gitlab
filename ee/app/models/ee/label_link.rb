@@ -37,7 +37,7 @@ module EE
       object = target
       return if LABEL_INDEXED_MODELS.exclude?(object.class.name)
 
-      Elastic::ProcessBookkeepingService.track!(object)
+      self.class.current_transaction.after_commit { Elastic::ProcessBookkeepingService.track!(object) }
     end
   end
 end

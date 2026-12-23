@@ -27,13 +27,13 @@ RSpec.describe BulkImports::Groups::Stage, feature_category: :importers do
       end
 
       it 'includes EE pipelines' do
-        expect(subject.pipelines).to include(*expected_pipelines)
+        expect(stage.pipelines).to include(*expected_pipelines)
       end
     end
 
     context 'when source is not enterprise' do
       it 'does not include EE pipelines' do
-        expect(subject.pipelines).not_to include(*expected_pipelines)
+        expect(stage.pipelines).not_to include(*expected_pipelines)
       end
     end
   end

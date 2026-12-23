@@ -6,7 +6,7 @@ RSpec.describe GitlabSchema.types['UserAddOnAssignment'], feature_category: :sub
   include GraphqlHelpers
 
   it { expect(described_class.graphql_name).to eq('UserAddOnAssignment') }
-  it { expect(described_class).to require_graphql_authorizations(:admin_add_on_purchase) }
+  it { expect(described_class).to require_graphql_authorizations(:read_add_on_purchase) }
 
   it 'has expected fields' do
     expect(described_class).to include_graphql_fields('addOnPurchase')

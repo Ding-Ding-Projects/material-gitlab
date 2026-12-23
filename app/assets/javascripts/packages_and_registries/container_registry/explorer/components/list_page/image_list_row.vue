@@ -2,7 +2,7 @@
 import { GlButton, GlTooltipDirective, GlSprintf, GlSkeletonLoader } from '@gitlab/ui';
 import ProtectedBadge from '~/vue_shared/components/badges/protected_badge.vue';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import { n__, s__ } from '~/locale';
+import { n__ } from '~/locale';
 import Tracking from '~/tracking';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import ListItem from '~/vue_shared/components/registry/list_item.vue';
@@ -10,11 +10,10 @@ import { joinPaths } from '~/lib/utils/url_utility';
 import PublishMessage from '~/packages_and_registries/shared/components/publish_message.vue';
 import {
   LIST_DELETE_BUTTON_DISABLED,
-  LIST_DELETE_BUTTON_DISABLED_FOR_MIGRATION,
+  LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED,
   REMOVE_REPOSITORY_LABEL,
   ROW_SCHEDULED_FOR_DELETION,
   IMAGE_DELETE_SCHEDULED_STATUS,
-  IMAGE_MIGRATING_STATE,
   COPY_IMAGE_PATH_TITLE,
   IMAGE_FULL_PATH_LABEL,
   TRACKING_ACTION_CLICK_SHOW_FULL_PATH,
@@ -64,9 +63,6 @@ export default {
     ROW_SCHEDULED_FOR_DELETION,
     COPY_IMAGE_PATH_TITLE,
     IMAGE_FULL_PATH_LABEL,
-    badgeProtectedTooltipText: s__(
-      'ContainerRegistry|A protection rule exists for this container repository.',
-    ),
   },
   data() {
     return {
@@ -75,18 +71,13 @@ export default {
   },
   computed: {
     disabledDelete() {
-      return (
-        !this.item.userPermissions.destroyContainerRepository || this.deleting || this.migrating
-      );
+      return !this.item.userPermissions.destroyContainerRepository || this.deleting;
     },
     id() {
       return getIdFromGraphQLId(this.item.id);
     },
     deleting() {
       return this.item.status === IMAGE_DELETE_SCHEDULED_STATUS;
-    },
-    migrating() {
-      return this.item.migrationState === IMAGE_MIGRATING_STATE;
     },
     tagsCountText() {
       return n__(
@@ -105,16 +96,23 @@ export default {
       }
       return projectPath;
     },
+    // Only users who can unarchive the project get the hint. A project in an archived
+    // group cannot be unarchived on its own, so it does not get the hint.
+    showArchivedHint() {
+      return Boolean(
+        this.item.project?.isSelfArchived && this.item.project?.userPermissions?.archiveProject,
+      );
+    },
     deleteButtonTooltipTitle() {
-      return this.migrating
-        ? LIST_DELETE_BUTTON_DISABLED_FOR_MIGRATION
+      return this.showArchivedHint
+        ? LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED
         : LIST_DELETE_BUTTON_DISABLED;
     },
     projectName() {
       return this.config.isGroupPage ? this.item.project?.name : '';
     },
-    projectUrl() {
-      return this.config.isGroupPage ? this.item.project?.webUrl : '';
+    projectPath() {
+      return this.config.isGroupPage ? this.item.project?.webPath : '';
     },
     showBadgeProtected() {
       return Boolean(this.item.protectionRuleExists);
@@ -187,7 +185,9 @@ export default {
 
           <protected-badge
             v-if="showBadgeProtected"
-            :tooltip-text="$options.i18n.badgeProtectedTooltipText"
+            :tooltip-text="
+              s__('ContainerRegistry|A protection rule exists for this container repository.')
+            "
           />
         </template>
       </template>
@@ -202,7 +202,7 @@ export default {
     <template #right-secondary>
       <publish-message
         :project-name="projectName"
-        :project-url="projectUrl"
+        :project-path="projectPath"
         :publish-date="item.createdAt"
       />
     </template>
@@ -212,7 +212,6 @@ export default {
         :title="$options.i18n.REMOVE_REPOSITORY_LABEL"
         :disabled="disabledDelete"
         :tooltip-disabled="!disabledDelete"
-        :tooltip-link="config.containerRegistryImportingHelpPagePath"
         :tooltip-title="deleteButtonTooltipTitle"
         @delete="$emit('delete', item)"
       />

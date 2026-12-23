@@ -78,13 +78,18 @@ describe('Codequality report app', () => {
       expect(findReportSection().props().unresolvedIssues).toHaveLength(expectedIssueTotal);
     });
 
-    it('loads the next page when the end of the list is reached', async () => {
-      const expectedIssueTotal = codeQualityViolations.count * 2;
-      findInfiniteScroll().vm.$emit('bottomReached');
+    describe('when the end of the list is reached', () => {
+      let expectedIssueTotal;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        expectedIssueTotal = codeQualityViolations.count * 2;
+        findInfiniteScroll().vm.$emit('bottom-reached');
+        await waitForPromises();
+      });
 
-      expect(findReportSection().props().unresolvedIssues).toHaveLength(expectedIssueTotal);
+      it('loads the next page', () => {
+        expect(findReportSection().props().unresolvedIssues).toHaveLength(expectedIssueTotal);
+      });
     });
   });
 
@@ -119,7 +124,7 @@ describe('Codequality report app', () => {
       expect(findReportSection().props().unresolvedIssues).toHaveLength(
         codeQualityViolations.count,
       );
-      findInfiniteScroll().vm.$emit('bottomReached');
+      findInfiniteScroll().vm.$emit('bottom-reached');
       await waitForPromises();
       expect(findReportSection().props().unresolvedIssues).toHaveLength(
         codeQualityViolations.count,
@@ -153,6 +158,29 @@ describe('Codequality report app', () => {
       expect(findReportSection().props().status).toBe(SUCCESS);
       expect(findReportSection().props().successText).toBe('No code quality issues found');
       expect(findReportSection().props().unresolvedIssues).toHaveLength(0);
+    });
+  });
+
+  describe('when the pipeline has no codequality reports', () => {
+    beforeEach(async () => {
+      const nullReportsResponse = {
+        data: {
+          project: {
+            id: '1',
+            pipeline: {
+              id: 'pipeline-1',
+              codeQualityReports: null,
+            },
+          },
+        },
+      };
+
+      createComponent(jest.fn().mockResolvedValue(nullReportsResponse));
+      await waitForPromises();
+    });
+
+    it('emits a badge count of zero', () => {
+      expect(wrapper.emitted('update-badge-count')).toEqual([[0]]);
     });
   });
 });

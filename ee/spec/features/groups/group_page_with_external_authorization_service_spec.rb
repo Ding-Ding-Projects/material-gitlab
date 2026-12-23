@@ -19,7 +19,7 @@ RSpec.describe 'The group page', :js, feature_category: :groups_and_projects do
         visit group_path(group)
 
         within_testid('super-sidebar') do
-          expect(page).not_to have_button 'Analyze'
+          expect(page).to have_no_button 'Analyze'
         end
       end
     end
@@ -54,7 +54,7 @@ RSpec.describe 'The group page', :js, feature_category: :groups_and_projects do
         visit group_path(group)
 
         within_testid('super-sidebar') do
-          expect(page).not_to have_link('Work items')
+          expect(page).to have_no_link('Work items')
         end
       end
     end

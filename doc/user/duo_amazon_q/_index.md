@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Duo with Amazon Q
 ---
 
@@ -31,9 +31,6 @@ GitLab Duo with Amazon Q:
 
 - Can perform a variety of tasks in issues and merge requests.
 - [Includes many other GitLab Duo features](../gitlab_duo/feature_summary.md).
-
-For a click-through demo, see [the GitLab Duo with Amazon Q Product Tour](https://gitlab.navattic.com/duo-with-q).
-<!-- Demo published on 2025-04-23 -->
 
 To get a subscription for GitLab Duo with Amazon Q, contact your Account Executive.
 
@@ -70,8 +67,6 @@ with code to address the issue.
 ### Upgrade Java
 
 Amazon Q can analyze Java 8 or 11 code and determine the necessary Java changes to update the code to Java 17.
-
-[View a walkthrough](https://gitlab.navattic.com/duo-q-transform).
 
 Prerequisites:
 

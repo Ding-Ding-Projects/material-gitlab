@@ -11,7 +11,7 @@ module EE
         override :group_member_data
         def group_member_data
           super.tap do |data|
-            data[:group_plan] = group_member.group.gitlab_subscription&.plan_name
+            data[:group_plan] = group_member.group.actual_gitlab_subscription&.plan_name
           end
         end
       end

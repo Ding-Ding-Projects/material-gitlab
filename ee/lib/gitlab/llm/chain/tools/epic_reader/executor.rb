@@ -10,7 +10,6 @@ module Gitlab
 
             RESOURCE_NAME = 'epic'
             NAME = 'EpicReader'
-            HUMAN_NAME = 'Epic Search'
             DESCRIPTION = <<~PROMPT
             This tool retrieves the content of a specific epic
             ONLY if the user question fulfills the strict usage conditions below.
@@ -122,10 +121,6 @@ module Gitlab
               Utils::Prompt.as_assistant("%<suggestions>s"),
               Utils::Prompt.as_user("Question: %<input>s")
             ].freeze
-
-            def use_ai_gateway_agent_prompt?
-              true
-            end
 
             def unit_primitive
               'epic_reader'

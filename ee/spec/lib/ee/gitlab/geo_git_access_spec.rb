@@ -47,7 +47,6 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
       allow(Gitlab::Geo).to receive(:current_node).and_return(create(:geo_node))
       allow(instance).to receive_messages(
         primary_http_repo_internal_url: 'http://primary.gitlab.com/repo.git',
-        custom_action_api_endpoints_for: ['/api/endpoint1', '/api/endpoint2'],
         primary_ssh_url_to_repo: 'git@primary.gitlab.com:group/project.git'
       )
     end
@@ -59,7 +58,6 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
       expect(result.payload).to include(
         'action' => 'geo_proxy_to_primary',
         'data' => hash_including(
-          'api_endpoints' => ['/api/endpoint1', '/api/endpoint2'],
           'primary_repo' => 'http://primary.gitlab.com/repo.git'
         )
       )
@@ -186,6 +184,32 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
         end
       end
 
+      context 'when logical replication is in use' do
+        before do
+          allow_next_instance_of(Gitlab::Geo::HealthCheck) do |instance|
+            allow(instance).to receive(:logical_replication_mode?).and_return(true)
+          end
+          allow(Gitlab::Geo::LogicalReplication::SubscriberStatus).to receive(:new).and_return(
+            instance_double(Gitlab::Geo::LogicalReplication::SubscriberStatus, lag_seconds: current_replication_lag)
+          )
+        end
+
+        context 'with a lag of 900 seconds' do
+          let(:current_replication_lag) { 900 }
+
+          it 'includes the lag in the message' do
+            expect(instance.send(:current_replication_lag_message)).to eq('Current replication lag: 900 seconds')
+          end
+        end
+
+        context 'with an unknown lag' do
+          it 'returns no message from the subscriber status', :aggregate_failures do
+            expect(instance.send(:current_replication_lag_message)).to be_nil
+            expect(Gitlab::Geo::LogicalReplication::SubscriberStatus).to have_received(:new)
+          end
+        end
+      end
+
       context 'for a repository that has yet to be replicated' do
         let(:project_no_repo) { create(:project) }
         let(:instance) { test_class.new(user, project_no_repo, 'ssh', cmd) }
@@ -193,10 +217,6 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
 
         before do
           allow(instance).to receive_messages(
-            custom_action_api_endpoints_for: [
-              '/api/v4/geo/proxy_git_ssh/info_refs_upload_pack',
-              '/api/v4/geo/proxy_git_ssh/upload_pack'
-            ],
             primary_http_repo_internal_url: "http://primary.gitlab.com/#{project_no_repo.full_path}.git",
             primary_ssh_url_to_repo: "git@primary.gitlab.com:#{project_no_repo.full_path}.git",
             proxy_direct_to_primary_headers: { 'Authorization' => 'Bearer token' }
@@ -211,10 +231,6 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
           expected_payload = {
             "action" => "geo_proxy_to_primary",
             "data" => {
-              "api_endpoints" => [
-                "/api/v4/geo/proxy_git_ssh/info_refs_upload_pack",
-                "/api/v4/geo/proxy_git_ssh/upload_pack"
-              ],
               "primary_repo" => "http://primary.gitlab.com/#{project_no_repo.full_path}.git",
               "geo_proxy_fetch_ssh_direct_to_primary" => true,
               "geo_proxy_push_ssh_direct_to_primary" => true,
@@ -291,10 +307,6 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
           deploy_key.deploy_keys_projects.create!(project: project, can_push: true)
 
           allow(instance).to receive_messages(
-            custom_action_api_endpoints_for: [
-              '/api/v4/geo/proxy_git_ssh/info_refs_receive_pack',
-              '/api/v4/geo/proxy_git_ssh/receive_pack'
-            ],
             primary_http_repo_internal_url: "http://primary.gitlab.com/#{project.full_path}.git",
             primary_ssh_url_to_repo: "git@primary.gitlab.com:#{project.full_path}.git",
             proxy_direct_to_primary_headers: { 'Authorization' => 'Bearer token' }
@@ -305,10 +317,6 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
           expected_payload = {
             "action" => "geo_proxy_to_primary",
             "data" => {
-              "api_endpoints" => [
-                "/api/v4/geo/proxy_git_ssh/info_refs_receive_pack",
-                "/api/v4/geo/proxy_git_ssh/receive_pack"
-              ],
               "primary_repo" => "http://primary.gitlab.com/#{project.full_path}.git",
               "geo_proxy_fetch_ssh_direct_to_primary" => true,
               "geo_proxy_push_ssh_direct_to_primary" => true,
@@ -335,10 +343,6 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
 
         before do
           allow(instance).to receive_messages(
-            custom_action_api_endpoints_for: [
-              '/api/v4/geo/proxy_git_ssh/info_refs_receive_pack',
-              '/api/v4/geo/proxy_git_ssh/receive_pack'
-            ],
             primary_http_repo_internal_url: "http://primary.gitlab.com/#{project.full_path}.git",
             primary_ssh_url_to_repo: "git@primary.gitlab.com:#{project.full_path}.git",
             proxy_direct_to_primary_headers: { 'Authorization' => 'Bearer token' }
@@ -349,10 +353,6 @@ RSpec.describe EE::Gitlab::GeoGitAccess, feature_category: :geo_replication do
           expected_payload = {
             "action" => "geo_proxy_to_primary",
             "data" => {
-              "api_endpoints" => [
-                "/api/v4/geo/proxy_git_ssh/info_refs_receive_pack",
-                "/api/v4/geo/proxy_git_ssh/receive_pack"
-              ],
               "primary_repo" => "http://primary.gitlab.com/#{project.full_path}.git",
               "geo_proxy_fetch_ssh_direct_to_primary" => true,
               "geo_proxy_push_ssh_direct_to_primary" => true,

@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Import::MergeRequestCreator, feature_category: :importers
   let_it_be(:project) { create(:project) }
   let_it_be(:reviewer_user) { create(:user) }
 
-  subject { described_class.new(project) }
+  subject(:creator) { described_class.new(project) }
 
   describe '#execute' do
     let(:attributes) do
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::Import::MergeRequestCreator, feature_category: :importers
 
         expect(merge_request.merge_request_diffs.count).to eq(0)
 
-        subject.execute(attributes)
+        creator.execute(attributes)
 
         merge_request.reload
 
@@ -43,7 +43,7 @@ RSpec.describe Gitlab::Import::MergeRequestCreator, feature_category: :importers
       it 'creates a new merge request' do
         attributes.delete(:id)
 
-        expect { subject.execute(attributes) }.to change { MergeRequest.count }.by(1)
+        expect { creator.execute(attributes) }.to change { MergeRequest.count }.by(1)
 
         new_mr = MergeRequest.last
         expect(new_mr.merge_request_diffs.count).to eq(1)

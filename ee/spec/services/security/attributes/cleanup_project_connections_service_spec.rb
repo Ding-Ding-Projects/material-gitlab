@@ -102,10 +102,10 @@ RSpec.describe Security::Attributes::CleanupProjectConnectionsService, feature_c
       it 'deletes only connections with mismatched root namespace for specified projects' do
         expect { execute }.to change { Security::ProjectToSecurityAttribute.count }.by(-2)
 
-        expect(Security::ProjectToSecurityAttribute.exists?(connection_to_delete1.id)).to be_falsey
-        expect(Security::ProjectToSecurityAttribute.exists?(connection_to_delete2.id)).to be_falsey
-        expect(Security::ProjectToSecurityAttribute.exists?(connection_to_keep1.id)).to be_truthy
-        expect(Security::ProjectToSecurityAttribute.exists?(connection_to_keep_outside_scope.id)).to be_truthy
+        expect(connection_to_delete1).not_to exist_in_database
+        expect(connection_to_delete2).not_to exist_in_database
+        expect(connection_to_keep1).to exist_in_database
+        expect(connection_to_keep_outside_scope).to exist_in_database
       end
 
       it 'returns the count of deleted records' do

@@ -209,5 +209,66 @@ RSpec.describe Bitbucket::ExponentialBackoff do
     it 'returns nil for an unrecognized exception type' do
       expect(service.send(:http_status_from, StandardError.new('oops'))).to be_nil
     end
+
+    it 'returns the http_status from a Bitbucket::Error::InvalidResponse' do
+      error = Bitbucket::Error::InvalidResponse.new('HTTP 500', http_status: 500)
+
+      expect(service.send(:http_status_from, error)).to eq(500)
+    end
+
+    it 'returns nil when InvalidResponse has no http_status' do
+      error = Bitbucket::Error::InvalidResponse.new('Expected Hash response')
+
+      expect(service.send(:http_status_from, error)).to be_nil
+    end
+  end
+
+  context 'when a Bitbucket::Error::InvalidResponse has a specific HTTP status' do
+    let(:max_retries) { described_class::MAX_RETRIES }
+
+    before do
+      stub_const("#{described_class.name}::INITIAL_DELAY", 0.0)
+      allow(Random).to receive(:rand).and_return(0.001)
+    end
+
+    using RSpec::Parameterized::TableSyntax
+
+    context 'when the status code is retryable' do
+      where(:status_code) { [408, 429, 500, 502, 503] }
+
+      with_them do
+        it 'retries and raises a RateLimitError' do
+          error = Bitbucket::Error::InvalidResponse.new("HTTP #{status_code}", http_status: status_code)
+          allow(response_caller).to receive(:call).and_raise(error)
+
+          expect { service.dummy_method(response_caller) }.to raise_error(described_class::RateLimitError)
+          expect(response_caller).to have_received(:call).exactly(max_retries).times
+        end
+      end
+    end
+
+    context 'when the status code is non-retryable' do
+      where(:status_code) { [400, 401, 403, 404, 410, 422] }
+
+      with_them do
+        it 'raises InvalidResponse immediately without retrying' do
+          error = Bitbucket::Error::InvalidResponse.new("HTTP #{status_code}", http_status: status_code)
+          allow(response_caller).to receive(:call).and_raise(error)
+
+          expect { service.dummy_method(response_caller) }.to raise_error(Bitbucket::Error::InvalidResponse)
+          expect(response_caller).to have_received(:call).once
+        end
+      end
+    end
+
+    context 'when the InvalidResponse has no http_status' do
+      it 'treats the error as non-retryable and raises immediately' do
+        error = Bitbucket::Error::InvalidResponse.new('Expected Hash response, got String')
+        allow(response_caller).to receive(:call).and_raise(error)
+
+        expect { service.dummy_method(response_caller) }.to raise_error(Bitbucket::Error::InvalidResponse)
+        expect(response_caller).to have_received(:call).once
+      end
+    end
   end
 end

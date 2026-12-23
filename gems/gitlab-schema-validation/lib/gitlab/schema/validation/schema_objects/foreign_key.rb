@@ -9,9 +9,10 @@ module Gitlab
             @adapter = adapter
           end
 
-          # Foreign key name should include the schema, as the same name could be used across different schemas
+          # Foreign key name should include the schema and the table, as the same name could be used across
+          # different schemas and across tables of one schema
           #
-          # @example public.foreign_key_name
+          # @example public.table_name.foreign_key_name
           def name
             @name ||= adapter.name
           end

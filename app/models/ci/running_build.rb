@@ -5,13 +5,16 @@ module Ci
   class RunningBuild < Ci::ApplicationRecord
     include Ci::Partitionable
 
-    partitionable scope: :build
+    partitionable
 
     belongs_to :project
-    belongs_to :build, # rubocop: disable Rails/InverseOf -- this relation is not present on build
-      ->(running_build) { in_partition(running_build) },
+    # An inverse would make `Ci::Build#save!` autosave the unsaved entry that
+    # `upsert_build!` builds, and raise on the unique `build_id` index.
+    belongs_to :build,
       class_name: 'Ci::Build',
-      partition_foreign_key: :partition_id
+      foreign_key: [:build_id, :partition_id],
+      primary_key: [:id, :partition_id],
+      inverse_of: false
     belongs_to :runner, class_name: 'Ci::Runner'
 
     has_one :runner_manager_build, # rubocop: disable Rails/InverseOf -- Relation not present on Ci::RunnerManagerBuild
@@ -28,7 +31,7 @@ module Ci
       # Owner namespace of the runner that executed the build
       runner_owner_namespace_id = build.runner.owner_runner_namespace.namespace_id if build.runner.group_type?
 
-      entry = self.new(
+      entry = new(
         build: build,
         project: build.project,
         runner: build.runner,
@@ -38,7 +41,17 @@ module Ci
 
       entry.validate!
 
-      self.upsert(entry.attributes.compact, returning: %w[build_id], unique_by: :build_id)
+      upsert(entry.attributes.compact, returning: %w[build_id], unique_by: :build_id)
+    end
+
+    # @note One statement per partition, so the partition of `p_ci_builds` is pruned when the query is planned.
+    def self.delete_stale
+      distinct.pluck(:partition_id).sum do |partition_id| # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- one value per partition
+        running_build = Ci::Build.in_partition(partition_id).running
+          .where(Ci::Build.arel_table[:id].eq(arel_table[:build_id]))
+
+        in_partition(partition_id).where_not_exists(running_build).delete_all
+      end
     end
   end
 end

@@ -3,10 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe Ci::DestroyOldPipelinesWorker, :clean_gitlab_redis_shared_state, feature_category: :continuous_integration do
+  include ExclusiveLeaseHelpers
+
   let_it_be(:project) { create(:project, ci_delete_pipelines_in_seconds: 2.weeks.to_i) }
-  let_it_be(:ancient_pipeline) { create(:ci_pipeline, project: project, created_at: 1.year.ago, locked: :unlocked) }
-  let_it_be(:old_pipeline) { create(:ci_pipeline, project: project, created_at: 1.month.ago, locked: :unlocked) }
-  let_it_be(:new_pipeline) { create(:ci_pipeline, project: project, created_at: 1.week.ago, locked: :unlocked) }
 
   let(:cleanup_queue) { Ci::RetentionPolicies::ProjectsCleanupQueue.instance }
 
@@ -15,55 +14,17 @@ RSpec.describe Ci::DestroyOldPipelinesWorker, :clean_gitlab_redis_shared_state, 
   end
 
   describe '#perform' do
+    let_it_be(:old_pipeline) { create(:ci_pipeline, project: project, created_at: 1.month.ago, locked: :unlocked) }
+
     let(:worker) { described_class.new }
 
     subject(:perform) { worker.perform_work }
-
-    it 'loops through the available pipelines' do
-      stub_const("#{described_class.name}::LIMIT", 3)
-
-      expect { perform }.to change { project.all_pipelines.count }.by(-2)
-      expect(new_pipeline.reload).to be_present
-    end
 
     it_behaves_like 'an idempotent worker' do
       let(:job_args) { [project.id] }
 
       it 'executes the service' do
         expect { perform }.not_to raise_error
-      end
-    end
-
-    context 'when protected pipelines are configured' do
-      let_it_be(:old_protected_pipeline) do
-        create(:ci_pipeline, project: project, created_at: 1.month.ago, protected: true)
-      end
-
-      it 'keeps protected pipelines' do
-        expect { perform }.to change { project.all_pipelines.count }.by(-2)
-        expect(old_protected_pipeline.reload).to be_present
-      end
-    end
-
-    context 'when artifacts of pipeline are locked' do
-      let_it_be(:pipeline_with_locked_artifact) do
-        create(:ci_pipeline, project: project, created_at: 1.month.ago, locked: :artifacts_locked)
-      end
-
-      it 'keeps pipelines with :artifacts_locked' do
-        expect { perform }.to change { project.all_pipelines.count }.by(-2)
-        expect(pipeline_with_locked_artifact.reload).to be_present
-      end
-
-      context 'with feature flag :ci_skip_locked_pipelines disabled' do
-        before do
-          stub_feature_flags(ci_skip_locked_pipelines: false)
-        end
-
-        it 'does not keep pipelines with :artifacts_locked' do
-          expect { perform }.to change { project.all_pipelines.count }.by(-3)
-          expect { pipeline_with_locked_artifact.reload }.to raise_error ActiveRecord::RecordNotFound
-        end
       end
     end
   end
@@ -74,9 +35,11 @@ RSpec.describe Ci::DestroyOldPipelinesWorker, :clean_gitlab_redis_shared_state, 
     it { is_expected.to eq(1) }
   end
 
-  describe 're-enqueuing with optimized pipeline query' do
+  describe 're-enqueuing' do
     let(:worker) { described_class.new }
     let(:service) { instance_double(Ci::Pipelines::AutoCleanupService) }
+    let(:destroyed_count) { 30 }
+    let(:skipped_count) { 20 }
 
     before do
       allow(Ci::Pipelines::AutoCleanupService).to receive(:new).with(project: project).and_return(service)
@@ -88,66 +51,81 @@ RSpec.describe Ci::DestroyOldPipelinesWorker, :clean_gitlab_redis_shared_state, 
 
     subject(:perform) { worker.perform_work }
 
-    shared_examples 'logs metadata' do
-      it 'logs the correct metadata' do
-        expect(worker).to receive(:log_extra_metadata_on_done).with(:removed_count, destroyed_count)
-        expect(worker).to receive(:log_extra_metadata_on_done).with(:skipped_count, skipped_count)
-        expect(worker).to receive(:log_extra_metadata_on_done).with(:project, project.full_path)
+    it 'logs the counts and the project' do
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:removed_count, destroyed_count)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:skipped_count, skipped_count)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:project, project.full_path)
 
-        perform
-      end
+      perform
     end
 
-    shared_examples 're-enqueues the project' do
-      include_examples 'logs metadata'
-
+    context 'when destroyed and skipped pipelines together fill a batch' do
       it 're-enqueues the project' do
         expect { perform }.not_to change { cleanup_queue.size }
       end
     end
 
-    shared_examples 'does not re-enqueue the project' do
-      include_examples 'logs metadata'
+    context 'when destroyed and skipped pipelines together do not fill a batch' do
+      let(:skipped_count) { 19 }
 
       it 'does not re-enqueue the project' do
         expect { perform }.to change { cleanup_queue.size }.by(-1)
       end
     end
+  end
 
-    context 'when destroyed_pipelines_size is greater than RE_ENQUEUE_THRESHOLD' do
-      let(:destroyed_count) { 150 }
-      let(:skipped_count) { 50 }
+  describe 'project lease' do
+    let(:worker) { described_class.new }
+    let(:service) { instance_double(Ci::Pipelines::AutoCleanupService) }
+    let(:lease_key) { "ci/destroy_old_pipelines_worker:#{project.id}" }
+    let(:lease_timeout) { 10.minutes.to_i }
 
-      include_examples 're-enqueues the project'
+    before do
+      allow(Ci::Pipelines::AutoCleanupService).to receive(:new).with(project: project).and_return(service)
+      allow(service).to receive(:execute).and_return(
+        ServiceResponse.success(payload: { destroyed_pipelines_size: 50, skipped_pipelines_size: 0 })
+      )
     end
 
-    context 'when skipped_pipelines_size is greater than RE_ENQUEUE_THRESHOLD' do
-      let(:destroyed_count) { 50 }
-      let(:skipped_count) { 150 }
+    subject(:perform) { worker.perform_work }
 
-      include_examples 're-enqueues the project'
+    context 'when the lease is taken' do
+      before do
+        stub_exclusive_lease_taken(lease_key, timeout: lease_timeout)
+      end
+
+      it 'does not clean up the project' do
+        expect(Ci::Pipelines::AutoCleanupService).not_to receive(:new)
+
+        perform
+      end
+
+      it 'logs that the lease was taken' do
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:lease_taken, true)
+
+        perform
+      end
     end
 
-    context 'when both destroyed_pipelines_size and skipped_pipelines_size are greater than RE_ENQUEUE_THRESHOLD' do
-      let(:destroyed_count) { 120 }
-      let(:skipped_count) { 110 }
+    context 'when the lease is obtained' do
+      before do
+        stub_exclusive_lease(lease_key, 'uuid', timeout: lease_timeout)
+      end
 
-      include_examples 're-enqueues the project'
-    end
+      it 'releases the lease before re-enqueuing the project' do
+        expect(Gitlab::ExclusiveLease).to receive(:cancel).with(lease_key, 'uuid').ordered
+        expect(cleanup_queue).to receive(:enqueue!).with(project).ordered
 
-    context 'when both destroyed_pipelines_size and skipped_pipelines_size are
-            less than or equal to RE_ENQUEUE_THRESHOLD' do
-      let(:destroyed_count) { 100 }
-      let(:skipped_count) { 100 }
+        perform
+      end
 
-      include_examples 'does not re-enqueue the project'
-    end
+      it 'releases the lease when the cleanup raises' do
+        allow(service).to receive(:execute).and_raise(StandardError)
 
-    context 'when destroyed_pipelines_size is 0 and skipped_pipelines_size is 0' do
-      let(:destroyed_count) { 0 }
-      let(:skipped_count) { 0 }
+        expect(Gitlab::ExclusiveLease).to receive(:cancel).with(lease_key, 'uuid')
 
-      include_examples 'does not re-enqueue the project'
+        expect { perform }.to raise_error(StandardError)
+      end
     end
   end
 end

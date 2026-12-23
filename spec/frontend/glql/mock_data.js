@@ -131,6 +131,7 @@ export const MOCK_STATUS = {
 };
 
 export const MOCK_ISSUES = {
+  pageInfo: { endCursor: 'cursor-1', hasNextPage: true },
   nodes: [
     {
       __typename: 'Issue',
@@ -160,6 +161,7 @@ export const MOCK_ISSUES = {
 };
 
 export const MOCK_ISSUES_PAGE_2 = {
+  pageInfo: { endCursor: 'cursor-2', hasNextPage: false },
   nodes: [
     {
       __typename: 'Issue',
@@ -258,7 +260,48 @@ export const MOCK_CI_STAGE = {
   name: 'test',
 };
 
+export const MOCK_ENVIRONMENT = {
+  __typename: 'Environment',
+  id: 'gid://gitlab/Environment/1',
+  name: 'production',
+  tier: 'PRODUCTION',
+  path: '/gitlab-org/gitlab-test/-/environments/1',
+};
+
+export const MOCK_DUO_MODEL = {
+  __typename: 'DuoWorkflowsModelMetadata',
+  name: 'Claude Sonnet 4.6',
+  provider: null,
+  hosting: 'GITLAB',
+  isDefault: true,
+};
+
 export const MOCK_LINK = { title: 'title', webUrl: 'url' };
+
+// Aggregated rows split across pages; `count` is the total auto-pagination walks towards.
+export const MOCK_AGGREGATED_PAGES = [
+  {
+    count: 5,
+    pageInfo: { endCursor: 'cursor-1', hasNextPage: true },
+    nodes: [
+      { language: 'ruby', totalCount: 10 },
+      { language: 'js', totalCount: 9 },
+    ],
+  },
+  {
+    count: 5,
+    pageInfo: { endCursor: 'cursor-2', hasNextPage: true },
+    nodes: [
+      { language: 'go', totalCount: 8 },
+      { language: 'rust', totalCount: 7 },
+    ],
+  },
+  {
+    count: 5,
+    pageInfo: { endCursor: 'cursor-3', hasNextPage: false },
+    nodes: [{ language: 'python', totalCount: 6 }],
+  },
+];
 
 export const MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC = [
   { key: 'language', label: 'Language', name: 'language', type: 'dimension' },
@@ -298,5 +341,32 @@ export const MOCK_AGGREGATED_DATA_TWO_DIMS = {
     { user: 'user-0', language: 'python', totalCount: 6, acceptanceRate: 0.5 },
     { user: 'user-2', language: 'ruby', totalCount: 6, acceptanceRate: 1 },
     { user: 'user-2', language: 'python', totalCount: 5, acceptanceRate: 0 },
+  ],
+};
+
+export const MOCK_AGGREGATED_COMPARISON_DATA_ONE_DIM = {
+  nodes: [
+    { language: 'ruby', totalCount: 20, acceptanceRate: 0.5 },
+    { language: 'python', totalCount: 14, acceptanceRate: 0.4 },
+  ],
+};
+
+export const MOCK_AGGREGATED_FIELDS_OBJECT_DIM = [
+  { key: 'group', label: 'Group', name: 'group', type: 'dimension' },
+  { key: 'totalCount', label: 'Total count', name: 'totalCount', type: 'metric' },
+];
+
+// `Namespace` values carry no `id` here, so neither row can be identified and neither
+// pairs across periods.
+export const MOCK_AGGREGATED_DATA_OBJECT_DIM = {
+  nodes: [
+    {
+      group: { __typename: 'Namespace', fullName: 'Group A', webUrl: '/groups/group-a' },
+      totalCount: 10,
+    },
+    {
+      group: { __typename: 'Namespace', fullName: 'Group B', webUrl: '/groups/group-b' },
+      totalCount: 5,
+    },
   ],
 };

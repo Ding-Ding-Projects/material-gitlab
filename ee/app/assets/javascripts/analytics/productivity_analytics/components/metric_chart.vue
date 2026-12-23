@@ -1,7 +1,7 @@
 <script>
 import { GlCollapsibleListbox, GlLoadingIcon, GlAlert } from '@gitlab/ui';
 import { isEmpty } from 'lodash-es';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 
 export default {
@@ -106,7 +106,7 @@ export default {
 
         <p v-if="description" class="gl-text-subtle">{{ description }}</p>
         <div ref="chart">
-          <slot v-if="hasChartData"></slot>
+          <slot v-if="hasChartData" />
         </div>
       </template>
     </template>

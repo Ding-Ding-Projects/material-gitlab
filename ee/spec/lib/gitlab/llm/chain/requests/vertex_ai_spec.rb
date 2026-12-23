@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Requests::VertexAi, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Requests::VertexAi, feature_category: :chat_engine do
   describe 'initializer' do
     it 'initializes the vertex client' do
       request = described_class.new(double, unit_primitive: 'duo_chat')

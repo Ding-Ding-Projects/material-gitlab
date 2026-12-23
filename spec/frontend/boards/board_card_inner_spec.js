@@ -118,6 +118,13 @@ describe('Board card component', () => {
     expect(wrapper.find('.board-card-title a').attributes('title')).toBe(issue.title);
   });
 
+  it('removes the hidden title link from the tab order', () => {
+    const link = wrapper.findByTestId('board-card-title-link');
+
+    expect(link.attributes('aria-hidden')).toBe('true');
+    expect(link.attributes('tabindex')).toBe('-1');
+  });
+
   it('does not render confidential icon', () => {
     expect(findConfidentialIcon().exists()).toBe(false);
   });
@@ -130,21 +137,31 @@ describe('Board card component', () => {
     expect(findWorkItemIcon().exists()).toBe(false);
   });
 
-  it('renders the work type icon when props is passed', () => {
-    createWrapper({ props: { item: issue, list, showWorkItemTypeIcon: true } });
-    expect(findWorkItemIcon().exists()).toBe(true);
-    expect(findWorkItemIcon().props('workItemType')).toBe(issue.workItemType.name);
+  describe('when props is passed', () => {
+    beforeEach(() => {
+      createWrapper({ props: { item: issue, list, showWorkItemTypeIcon: true } });
+    });
+
+    it('renders the work type icon', () => {
+      expect(findWorkItemIcon().exists()).toBe(true);
+      expect(findWorkItemIcon().props('workItemType')).toBe(issue.workItemType.name);
+    });
   });
 
-  it('renders issue ID with # when work item icon is present', () => {
-    createWrapper({ props: { showWorkItemTypeIcon: true } });
-    expect(findWorkItemIcon().exists()).toBe(true);
-    expect(wrapper.find('[data-testid="work-item-id-text"]').text()).toBe(`#${issue.iid}`);
+  describe('when work item icon is present', () => {
+    beforeEach(() => {
+      createWrapper({ props: { showWorkItemTypeIcon: true } });
+    });
+
+    it('renders issue ID with #', () => {
+      expect(findWorkItemIcon().exists()).toBe(true);
+      expect(wrapper.findByTestId('work-item-id-text').text()).toBe(`#${issue.iid}`);
+    });
   });
 
   it('renders issue ID with #', () => {
     expect(findWorkItemIcon().exists()).toBe(false);
-    expect(wrapper.find('[data-testid="work-item-id-text"]').text()).toBe(`#${issue.iid}`);
+    expect(wrapper.findByTestId('work-item-id-text').text()).toBe(`#${issue.iid}`);
   });
 
   it('does not render assignee', () => {
@@ -444,7 +461,6 @@ describe('Board card component', () => {
             ...issue,
             labels: [label1],
           },
-          updateFilters: true,
         },
       });
     });

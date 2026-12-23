@@ -1,4 +1,6 @@
 # @feature_category: source_code_management
+#import "ee_else_ce/projects/commits/graphql/fragments/commit_agent_sessions.fragment.graphql"
+
 query getCommitList(
   $projectPath: ID!
   $ref: String!
@@ -10,6 +12,7 @@ query getCommitList(
   $committedAfter: Time
   $committedBefore: Time
   $path: String
+  $includeAgentSessions: Boolean = false
 ) {
   project(fullPath: $projectPath) {
     id
@@ -37,12 +40,12 @@ query getCommitList(
           title
           titleHtml
           description
-          hasAgentSession @gl_introduced(version: "19.1.0")
           webPath
           webUrl
           tags
           authoredDate
           authorName
+          authorEmail
           authorGravatar
           author {
             id
@@ -50,8 +53,12 @@ query getCommitList(
             username
             avatarUrl
             webPath
+            bot
           }
+          committerName
+          committerEmail
           committedDate
+          ...CommitAgentSessions @include(if: $includeAgentSessions)
           signature {
             ... on GpgSignature {
               gpgKeyPrimaryKeyid
@@ -59,22 +66,29 @@ query getCommitList(
             }
             ... on X509Signature {
               verificationStatus
+              x509Certificate {
+                id
+                subject
+                subjectKeyIdentifier
+                x509Issuer {
+                  id
+                  subject
+                  subjectKeyIdentifier
+                }
+              }
             }
             ... on SshSignature {
               verificationStatus
+              keyFingerprintSha256
             }
           }
-          pipelines(first: 1, ref: $pipelineRef) {
-            edges {
-              node {
-                id
-                detailedStatus {
-                  id
-                  detailsPath
-                  icon
-                  text
-                }
-              }
+          latestPipeline(ref: $pipelineRef) {
+            id
+            detailedStatus {
+              id
+              detailsPath
+              icon
+              text
             }
           }
         }

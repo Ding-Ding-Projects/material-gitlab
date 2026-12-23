@@ -28,17 +28,6 @@ export default {
       default: false,
     },
   },
-  translations: {
-    title: s__('CanaryIngress|Change the ratio of canary deployments?'),
-    ratioChange: s__(
-      'CanaryIngress|You are changing the ratio of the canary rollout for %{environment} compared to the stable deployment to:',
-    ),
-    stableWeight: s__('CanaryIngress|%{boldStart}Stable:%{boldEnd} %{stable}'),
-    canaryWeight: s__('CanaryIngress|%{boldStart}Canary:%{boldEnd} %{canary}'),
-    deploymentWarning: s__(
-      'CanaryIngress|Doing so will set a deployment change in progress. This temporarily blocks any further configuration until the deployment is finished.',
-    ),
-  },
   modal: {
     modalId: CANARY_UPDATE_MODAL,
     actionPrimary: {
@@ -102,16 +91,24 @@ export default {
   <div>
     <gl-alert v-if="hasError" variant="danger" @dismiss="dismiss">{{ error }}</gl-alert>
     <gl-modal v-bind="$options.modal" :visible="visible" @primary="submitCanaryChange">
-      <template #modal-title>{{ $options.translations.title }}</template>
+      <template #modal-title>{{
+        s__('CanaryIngress|Change the ratio of canary deployments?')
+      }}</template>
       <template #default>
         <p>
-          <gl-sprintf :message="$options.translations.ratioChange">
+          <gl-sprintf
+            :message="
+              s__(
+                'CanaryIngress|You are changing the ratio of the canary rollout for %{environment} compared to the stable deployment to:',
+              )
+            "
+          >
             <template #environment>{{ environmentName }}</template>
           </gl-sprintf>
         </p>
         <ul class="gl-list-none gl-p-0">
           <li>
-            <gl-sprintf :message="$options.translations.stableWeight">
+            <gl-sprintf :message="s__('CanaryIngress|%{boldStart}Stable:%{boldEnd} %{stable}')">
               <template #bold="{ content }">
                 <span class="gl-font-bold">{{ content }}</span>
               </template>
@@ -119,7 +116,7 @@ export default {
             </gl-sprintf>
           </li>
           <li>
-            <gl-sprintf :message="$options.translations.canaryWeight">
+            <gl-sprintf :message="s__('CanaryIngress|%{boldStart}Canary:%{boldEnd} %{canary}')">
               <template #bold="{ content }">
                 <span class="gl-font-bold">{{ content }}</span>
               </template>
@@ -127,7 +124,13 @@ export default {
             </gl-sprintf>
           </li>
         </ul>
-        <p>{{ $options.translations.deploymentWarning }}</p>
+        <p>
+          {{
+            s__(
+              'CanaryIngress|Doing so will set a deployment change in progress. This temporarily blocks any further configuration until the deployment is finished.',
+            )
+          }}
+        </p>
       </template>
     </gl-modal>
   </div>

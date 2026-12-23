@@ -123,7 +123,7 @@ RSpec.describe Integrations::Github, feature_category: :continuous_integration d
       end
     end
 
-    context 'when initialized with static_context as false' do
+    context 'when initialized with static_context as false in properties' do
       let(:integration_params) do
         {
           active: false,
@@ -146,7 +146,7 @@ RSpec.describe Integrations::Github, feature_category: :continuous_integration d
     let(:notifier) { instance_double(Integrations::Github::StatusNotifier) }
     let(:api_response) { instance_double(Sawyer::Response) }
 
-    context 'the integration is invalid' do
+    context 'when the integration is invalid' do
       it 'does not notify GitHub of a status change' do
         allow(github_integration).to receive(:invalid?).and_return(true)
 

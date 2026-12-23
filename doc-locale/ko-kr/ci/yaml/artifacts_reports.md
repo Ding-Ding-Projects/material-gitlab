@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "테스트 결과, 보안 스캔, 코드 품질 검사 및 성능 메트릭스에 대한 아티팩트 보고서 유형."
 title: CI/CD 아티팩트 보고서 유형
 ---

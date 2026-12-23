@@ -7,7 +7,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::SecurityOrchestrationPolic
   let_it_be(:project) { create(:project) }
   let_it_be(:security_orchestration_policy_configuration) { build(:security_orchestration_policy_configuration, project: project) }
 
-  let(:pipeline) { build(:ci_empty_pipeline, user: user, project: project) }
+  let(:pipeline) { build(:ci_pipeline, user: user, project: project) }
 
   let(:ci_yaml) do
     <<-CI_YAML

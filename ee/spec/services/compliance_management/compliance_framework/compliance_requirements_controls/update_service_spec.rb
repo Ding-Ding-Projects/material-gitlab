@@ -49,7 +49,12 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
       result = service.execute
 
       expect(result.success?).to be false
-      expect(result.message).to eq _(error_message)
+
+      if error_message.is_a?(Regexp)
+        expect(result.message).to match(error_message)
+      else
+        expect(result.message).to eq _(error_message)
+      end
     end
 
     it 'does not audit the changes' do
@@ -131,7 +136,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
         let(:params) { { name: 'invalid_name', expression: 'invalid_json' } }
 
         it_behaves_like 'unsuccessful update',
-          "Failed to update compliance requirement control. Error: 'invalid_name' is not a valid name"
+          /\AFailed to update compliance requirement control\. Error: 'invalid_name' is not a valid name\b/
       end
     end
 
@@ -154,7 +159,10 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
           hash_including(message: "Changed compliance requirement control's secret token")
         )
 
-        described_class::SENSITIVE_ATTRIBUTES.each do |attribute|
+        # Attributes whose values must never appear in an audit message.
+        sensitive_attributes = %w[secret_token encrypted_secret_token encrypted_secret_token_iv]
+
+        sensitive_attributes.each do |attribute|
           sensitive_value = control.public_send(attribute)
           next if sensitive_value.nil?
 

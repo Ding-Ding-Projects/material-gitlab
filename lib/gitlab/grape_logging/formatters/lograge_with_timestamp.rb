@@ -38,7 +38,7 @@ module Gitlab
         def utf8_encode_values(data)
           case data
           when Hash
-            data.merge!(data) { |k, v| utf8_encode_values(v) }
+            data.merge!(data) { |_k, v| utf8_encode_values(v) }
           when Array
             data.map! { |v| utf8_encode_values(v) }
           when String

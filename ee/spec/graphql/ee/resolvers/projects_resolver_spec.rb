@@ -26,7 +26,7 @@ RSpec.describe Resolvers::ProjectsResolver, feature_category: :groups_and_projec
     context 'when includeHidden filter is true' do
       let(:filters) { { include_hidden: true } }
 
-      it do
+      it 'includes hidden projects' do
         is_expected.to contain_exactly(project, hidden_project, project_marked_for_deletion)
       end
     end

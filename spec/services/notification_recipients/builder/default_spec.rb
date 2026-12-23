@@ -3,6 +3,93 @@
 require 'spec_helper'
 
 RSpec.describe NotificationRecipients::Builder::Default, feature_category: :team_planning do
+  describe '#notification_recipients' do
+    let_it_be(:group) { create(:group, :public) }
+    let_it_be(:project) { create(:project, :public, group: group) }
+    let_it_be(:target) { create(:issue, project: project) }
+    let_it_be(:current_user) { create(:user) }
+    let_it_be(:watcher) { create(:user) }
+    let_it_be(:subscriber) { create(:user) }
+
+    let(:builder) { described_class.new(target, current_user, action: :new) }
+
+    before_all do
+      create(:notification_setting, source: project, user: watcher, level: :watch)
+      create(:subscription, project: project, user: subscriber, subscribable: target, subscribed: true)
+    end
+
+    # The first build saves a global setting for recipients that have none.
+    before do
+      build_recipients
+    end
+
+    def build_recipients
+      described_class.new(target, current_user, action: :new).notification_recipients
+    end
+
+    def instantiated_notification_settings
+      count = 0
+      callback = ->(*, payload) { count += payload[:record_count] if payload[:class_name] == 'NotificationSetting' }
+
+      ActiveSupport::Notifications.subscribed(callback, 'instantiation.active_record') { build_recipients }
+
+      count
+    end
+
+    def create_unrelated_settings
+      [watcher, subscriber].each do |user|
+        create(:notification_setting, source: create(:group), user: user, level: :watch)
+      end
+    end
+
+    it 'loads only the settings for the project, its groups and the global level', :aggregate_failures do
+      control = instantiated_notification_settings
+
+      create_unrelated_settings
+
+      expect(instantiated_notification_settings).to eq(control)
+      expect(builder.notification_recipients.map(&:user)).to include(watcher, subscriber)
+    end
+
+    it 'does not run a notification settings query per recipient', :request_store, :use_sql_query_cache do
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { build_recipients }
+
+      create(:notification_setting, source: project, user: create(:user), level: :watch)
+
+      expect { build_recipients }.to issue_same_number_of_queries_as(control)
+    end
+
+    it 'leaves the notification settings of every candidate unloaded, including filtered-out ones' do
+      # The acting user is filtered out as their own activity.
+      create(:notification_setting, source: project, user: current_user, level: :watch)
+      candidates = []
+      allow(builder).to receive(:make_recipient).and_wrap_original do |method, user, *args|
+        candidates << user
+        method.call(user, *args)
+      end
+
+      builder.notification_recipients
+
+      expect(candidates.map(&:id)).to include(current_user.id, watcher.id, subscriber.id)
+      expect(candidates).to all(satisfy { |user| !user.association(:notification_settings).loaded? })
+    end
+
+    context 'when notification_recipients_scoped_settings_preload is disabled' do
+      before do
+        stub_feature_flags(notification_recipients_scoped_settings_preload: false)
+      end
+
+      it 'loads every setting of each recipient', :aggregate_failures do
+        control = instantiated_notification_settings
+
+        create_unrelated_settings
+
+        expect(instantiated_notification_settings).to eq(control + 2)
+        expect(builder.notification_recipients.map(&:user)).to include(watcher, subscriber)
+      end
+    end
+  end
+
   describe '#build!' do
     let_it_be(:group)   { create(:group, :public) }
     let_it_be(:project) { create(:project, :public, group: group, developers: project_watcher) }

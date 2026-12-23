@@ -30,6 +30,23 @@ RSpec.describe Ai::FeatureSettings::UpdateService, feature_category: :"self-host
       expect(service_result.payload).to eq(feature_setting)
     end
 
+    context 'when the feature setting is unchanged' do
+      let_it_be_with_reload(:feature_setting) do
+        create(:ai_feature_setting, feature: :duo_chat, provider: :vendored, self_hosted_model: nil)
+      end
+
+      let(:params) { { provider: :vendored, ai_self_hosted_model_id: nil } }
+
+      it 'returns the feature setting without saving or auditing it', :aggregate_failures do
+        expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+        expect { service_result }.not_to change { feature_setting.reload.updated_at }
+
+        expect(service_result).to be_success
+        expect(service_result.payload).to eq(feature_setting)
+      end
+    end
+
     context 'for internal events' do
       context 'when transitioning from self_hosted to vendored' do
         let_it_be_with_reload(:feature_setting) do

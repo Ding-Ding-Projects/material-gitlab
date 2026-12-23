@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe IssuesHelper, feature_category: :team_planning do
   include Features::MergeRequestHelpers
 
-  let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be_with_reload(:project) { create(:project, namespace: group) }
   let_it_be_with_reload(:issue) { create(:issue, project: project) }
@@ -89,7 +88,7 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
 
   describe '#link_to_discussions_to_resolve' do
     describe 'passing only a merge request' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { build_stubbed(:merge_request) }
 
       it 'links just the merge request' do
         expected_path = project_merge_request_path(merge_request.project, merge_request)
@@ -103,7 +102,8 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
     end
 
     describe 'when passing a discussion' do
-      let(:diff_note) { create(:diff_note_on_merge_request) }
+      let_it_be_with_reload(:diff_note) { create(:diff_note_on_merge_request) }
+
       let(:merge_request) { diff_note.noteable }
       let(:discussion) { diff_note.to_discussion }
 
@@ -153,40 +153,18 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
     end
   end
 
-  describe '#show_moved_service_desk_issue_warning?' do
-    let_it_be_with_reload(:project1) { create(:project, service_desk_enabled: true) }
-    let_it_be_with_reload(:project2) { create(:project, service_desk_enabled: true) }
-    let_it_be(:support_bot) { create(:support_bot) }
-    let_it_be_with_reload(:old_issue) { create(:issue, :ticket, author: support_bot, project: project1) }
-    let_it_be_with_reload(:new_issue) { create(:issue, :ticket, author: support_bot, project: project2) }
-
-    before do
-      allow(Gitlab::Email::IncomingEmail).to receive(:enabled?) { true }
-      allow(Gitlab::Email::IncomingEmail).to receive(:supports_wildcard?) { true }
-
-      old_issue.update!(moved_to: new_issue)
-    end
-
-    it 'is true when moved issue project has service desk disabled' do
-      project2.update!(service_desk_enabled: false)
-
-      expect(helper.show_moved_service_desk_issue_warning?(new_issue)).to be(true)
-    end
-
-    it 'is false when moved issue project has service desk enabled' do
-      expect(helper.show_moved_service_desk_issue_warning?(new_issue)).to be(false)
-    end
-  end
-
   describe '#issue_header_actions_data' do
     let(:current_user) { create(:user) }
     let(:merge_request) { create(:merge_request, :opened, source_project: project, author: current_user) }
     let(:issuable_sidebar_issue) { serialize_issuable_sidebar(current_user, project, merge_request) }
 
     before do
-      allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper).to receive(:can?).and_return(true)
-      allow(helper).to receive(:issuable_sidebar).and_return(issuable_sidebar_issue)
+      allow(helper).to receive_messages(
+        current_user: current_user,
+        can?: true,
+        issuable_sidebar: issuable_sidebar_issue
+      )
+      stub_ability(current_user, project, create_incident: true)
     end
 
     it 'returns expected result' do
@@ -194,6 +172,7 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
         can_create_issue: 'true',
         can_create_incident: 'true',
         can_destroy_issue: 'true',
+        can_move_issue: 'false',
         can_reopen_issue: 'true',
         can_report_spam: 'false',
         can_update_issue: 'true',
@@ -210,16 +189,24 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
 
       expect(helper.issue_header_actions_data(project, issue, current_user, issuable_sidebar_issue)).to include(expected)
     end
+
+    context 'when the user can move the issue' do
+      before do
+        project.add_planner(current_user)
+      end
+
+      it 'returns can_move_issue as true' do
+        expect(helper.issue_header_actions_data(project, issue, current_user, issuable_sidebar_issue))
+          .to include(can_move_issue: 'true')
+      end
+    end
   end
 
   describe '#dashboard_issues_list_data' do
     let(:current_user) { double.as_null_object }
 
     it 'returns expected result' do
-      allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper).to receive(:image_path).and_return('#')
-      allow(helper).to receive(:url_for).and_return('#')
-      stub_feature_flags(issue_date_filter: false)
+      allow(helper).to receive_messages(current_user: current_user, image_path: '#', url_for: '#')
 
       expected = {
         autocomplete_award_emojis_path: autocomplete_award_emojis_path,
@@ -228,7 +215,6 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
         dashboard_milestones_path: dashboard_milestones_path(format: :json),
         empty_state_with_filter_svg_path: '#',
         empty_state_without_filter_svg_path: '#',
-        has_issue_date_filter_feature: 'false',
         initial_sort: current_user&.user_preference&.issues_sort,
         is_public_visibility_restricted: Gitlab::CurrentSettings.restricted_visibility_levels ? 'false' : '',
         is_signed_in: current_user.present?.to_s,
@@ -240,9 +226,6 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
   end
 
   describe '#issue_repositioning_disabled?' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, group: group) }
-
     subject { helper.issue_repositioning_disabled? }
 
     context 'for project' do
@@ -250,14 +233,14 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
         assign(:project, project)
       end
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
 
       context 'when block_issue_repositioning feature flag is enabled' do
         before do
           stub_feature_flags(block_issue_repositioning: group)
         end
 
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
     end
 
@@ -266,123 +249,31 @@ RSpec.describe IssuesHelper, feature_category: :team_planning do
         assign(:group, group)
       end
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
 
       context 'when block_issue_repositioning feature flag is enabled' do
         before do
           stub_feature_flags(block_issue_repositioning: group)
         end
 
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
     end
   end
 
   describe '#issue_hidden?' do
     context 'when issue is hidden' do
-      let_it_be(:banned_user) { build(:user, :banned) }
-      let_it_be(:hidden_issue) { build(:issue, author: banned_user) }
+      let(:banned_user) { build_stubbed(:user, state: 'banned') }
+      let(:hidden_issue) { build_stubbed(:issue, author: banned_user) }
 
       it 'returns `true`' do
-        expect(helper.issue_hidden?(hidden_issue)).to eq(true)
+        expect(helper.issue_hidden?(hidden_issue)).to be(true)
       end
     end
 
     context 'when issue is not hidden' do
       it 'returns `false`' do
-        expect(helper.issue_hidden?(issue)).to eq(false)
-      end
-    end
-  end
-
-  describe '#has_issue_date_filter_feature?' do
-    subject(:has_issue_date_filter_feature) { helper.has_issue_date_filter_feature?(namespace, namespace.owner) }
-
-    context 'when namespace is a group project' do
-      let_it_be(:namespace) { create(:project, namespace: group) }
-
-      it { is_expected.to be_truthy }
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(issue_date_filter: false)
-        end
-
-        it { is_expected.to be_falsey }
-      end
-
-      context 'when feature flag enabled for group' do
-        before do
-          stub_feature_flags(issue_date_filter: [group])
-        end
-
-        it { is_expected.to be_truthy }
-      end
-
-      context 'when feature flag enabled for user' do
-        before do
-          stub_feature_flags(issue_date_filter: [namespace.owner])
-        end
-
-        it { is_expected.to be_truthy }
-      end
-    end
-
-    context 'when namespace is a group' do
-      let_it_be(:namespace) { group }
-
-      subject(:has_issue_date_filter_feature) { helper.has_issue_date_filter_feature?(namespace, user) }
-
-      before_all do
-        namespace.add_reporter(user)
-      end
-
-      it { is_expected.to be_truthy }
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(issue_date_filter: false)
-        end
-
-        it { is_expected.to be_falsey }
-      end
-
-      context 'when feature flag enabled for group' do
-        before do
-          stub_feature_flags(issue_date_filter: [group])
-        end
-
-        it { is_expected.to be_truthy }
-      end
-
-      context 'when feature flag enabled for user' do
-        before do
-          stub_feature_flags(issue_date_filter: [user])
-        end
-
-        it { is_expected.to be_truthy }
-      end
-    end
-
-    context 'when namespace is a user project' do
-      let_it_be(:namespace) { project }
-
-      it { is_expected.to be_truthy }
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(issue_date_filter: false)
-        end
-
-        it { is_expected.to be_falsey }
-      end
-
-      context 'when feature flag enabled for user' do
-        before do
-          stub_feature_flags(issue_date_filter: [project.owner])
-        end
-
-        it { is_expected.to be_truthy }
+        expect(helper.issue_hidden?(issue)).to be(false)
       end
     end
   end

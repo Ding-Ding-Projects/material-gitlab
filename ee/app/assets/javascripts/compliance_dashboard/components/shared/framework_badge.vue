@@ -4,6 +4,7 @@ import { s__ } from '~/locale';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { ROUTE_EDIT_FRAMEWORK, ROUTE_FRAMEWORKS } from '../../constants';
+import { isInheritedFramework } from '../../utils';
 
 export default {
   name: 'ComplianceFrameworkBadge',
@@ -35,7 +36,6 @@ export default {
     popoverMode: {
       type: String,
       required: true,
-      default: 'details',
       validator: (value) => ['details', 'hidden', 'edit', 'disabled'].includes(value),
     },
     viewDetailsUrl: {
@@ -59,13 +59,7 @@ export default {
       return this.popoverMode !== 'hidden';
     },
     isCSPFramework() {
-      if (!this.framework.namespaceId || !this.namespaceId) {
-        return false;
-      }
-
-      return (
-        getIdFromGraphQLId(this.framework.namespaceId) !== getIdFromGraphQLId(this.namespaceId)
-      );
+      return isInheritedFramework(this.framework, this.namespaceId);
     },
     frameworkName() {
       const maxLength = 30;
@@ -73,7 +67,7 @@ export default {
         this.framework?.name?.length > maxLength
           ? `${this.framework.name.substring(0, maxLength)}...`
           : this.framework.name;
-      return this.showDefaultBadge ? `${name} (${this.$options.i18n.default})` : name;
+      return this.showDefaultBadge ? `${name} (${s__('ComplianceFrameworks|default')})` : name;
     },
     frameworkTestId() {
       return this.showDefaultBadge
@@ -102,15 +96,6 @@ export default {
       }
     },
   },
-  i18n: {
-    default: s__('ComplianceFrameworks|default'),
-    edit: s__('ComplianceReport|Edit the framework'),
-    viewDetails: s__('ComplianceReport|View the framework details'),
-    disabledText: s__(
-      'ComplianceReport|Only group owners and maintainers can view the framework details',
-    ),
-    CSPFramework: s__('ComplianceFramework|Instance level compliance framework'),
-  },
 };
 </script>
 
@@ -127,7 +112,7 @@ export default {
       </div>
 
       <div v-if="isCSPFramework" class="gl-border-t gl-mb-2 gl-pt-2 gl-text-sm gl-text-subtle">
-        {{ $options.i18n.CSPFramework }}
+        {{ s__('ComplianceFramework|Instance level compliance framework') }}
       </div>
 
       <div class="gl-text-left">
@@ -139,10 +124,16 @@ export default {
           class="gl-text-sm"
           @click="editFromPopover"
         >
-          {{ $options.i18n.edit }}
+          {{ s__('ComplianceReport|Edit the framework') }}
         </gl-button>
         <template v-else>
-          <div v-if="isDisabled" class="gl-mb-3">{{ $options.i18n.disabledText }}</div>
+          <div v-if="isDisabled" class="gl-mb-3">
+            {{
+              s__(
+                'ComplianceReport|Only group owners and maintainers can view the framework details',
+              )
+            }}
+          </div>
           <gl-button
             category="secondary"
             size="small"
@@ -151,7 +142,7 @@ export default {
             :disabled="isDisabled"
             @click="viewFrameworkDetails"
           >
-            {{ $options.i18n.viewDetails }}
+            {{ s__('ComplianceReport|View the framework details') }}
           </gl-button>
         </template>
       </div>

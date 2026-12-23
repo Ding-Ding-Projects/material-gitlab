@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Gitバージョン管理システムを操作します。
 title: Gitをはじめよう
 ---
@@ -61,7 +61,7 @@ Gitでは、ブランチを使用して、互いの作業を妨げることな�
 
 コードを管理し、他のユーザーとコラボレーションし、Gitワークフローでプロジェクトを整理できます。標準的なGitワークフローには、次の手順が含まれます:
 
-1. リポジトリのクローン: リポジトリをローカルマシンにクローンして、リポジトリのローカルコピーを作成します。元のリポジトリに影響を与えることなく、プロジェクトに取り組むことができます。
+1. リポジトリをクローンする: リポジトリをローカルマシンにクローンして、リポジトリのローカルコピーを作成します。元のリポジトリに影響を与えることなく、プロジェクトに取り組むことができます。
 1. 新しいブランチを作成: 変更を加える前に、新しいブランチを作成することをお勧めします。これにより、変更が分離され、デフォルトブランチでの他のユーザーの作業が妨げられることはありません。
 1. 変更を加える: 作業ディレクトリ内のファイルに変更を加えます。新しい機能を追加したり、バグを修正したり、その他の変更を加えたりすることができます。
 1. 変更のステージ: ファイルを変更した後、コミットする変更をステージします。ステージングは、次のコミットに含める必要がある変更をGitに指示します。

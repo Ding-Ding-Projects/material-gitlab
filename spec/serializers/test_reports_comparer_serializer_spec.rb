@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe TestReportsComparerSerializer do
   include TestReportsHelper
 
-  let(:project) { double(:project) }
+  let(:project) { instance_double(Project) }
   let(:serializer) { described_class.new(project: project).represent(comparer) }
   let(:comparer) { Gitlab::Ci::Reports::TestReportsComparer.new(base_reports, head_reports) }
   let(:base_reports) { Gitlab::Ci::Reports::TestReport.new }

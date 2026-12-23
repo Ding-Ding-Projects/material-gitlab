@@ -21,7 +21,7 @@ RSpec.describe Resolvers::PathLocksResolver, feature_category: :source_code_mana
       )
     end
 
-    context 'feature is not licensed' do
+    context 'when feature is not licensed' do
       before do
         stub_licensed_features(file_locks: false)
       end
@@ -29,7 +29,7 @@ RSpec.describe Resolvers::PathLocksResolver, feature_category: :source_code_mana
       it { is_expected.to be_empty }
     end
 
-    context 'feature is licensed' do
+    context 'when feature is licensed' do
       before do
         stub_licensed_features(file_locks: true)
       end
@@ -42,7 +42,7 @@ RSpec.describe Resolvers::PathLocksResolver, feature_category: :source_code_mana
         expect(path_lock.association_cached?(:user)).to be_truthy
       end
 
-      context 'user is unauthorized' do
+      context 'when user is unauthorized' do
         let(:user) { create(:user) }
 
         it 'generates an error' do

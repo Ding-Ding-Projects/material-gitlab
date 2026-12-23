@@ -12,7 +12,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
       it 'does not call find_changed_paths' do
         expect(project.repository).not_to receive(:find_changed_paths)
 
-        subject.validate!
+        change_check.validate!
       end
     end
 
@@ -20,24 +20,24 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
       it 'does not call find_changed_paths' do
         expect(project.repository).not_to receive(:find_changed_paths)
 
-        subject.validate!
+        change_check.validate!
       end
     end
 
     context 'when commits include merge commit' do
       before do
         allow(project.repository).to receive(:new_commits).and_return([project.repository.commit(merge_commit)])
-        allow(subject).to receive(:should_run_validations?).and_return(true)
-        allow(subject).to receive(:validate_path)
-        allow(subject).to receive(:validate_file_paths)
-        subject.validate!
+        allow(change_check).to receive(:should_run_validations?).and_return(true)
+        allow(change_check).to receive(:validate_path)
+        allow(change_check).to receive(:validate_file_paths)
+        change_check.validate!
       end
 
       context 'when merge commit does not include additional changes' do
         let(:merge_commit) { '2b298117a741cdb06eb48df2c33f1390cf89f7e8' }
 
         it 'checks the additional changes' do
-          expect(subject).to have_received(:validate_file_paths).with([])
+          expect(change_check).to have_received(:validate_file_paths).with([])
         end
       end
 
@@ -46,7 +46,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
         let(:file_paths) { ['files/locked/baz.lfs'] }
 
         it 'checks the additional changes' do
-          expect(subject).to have_received(:validate_file_paths).with(file_paths)
+          expect(change_check).to have_received(:validate_file_paths).with(file_paths)
         end
       end
     end
@@ -68,7 +68,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
         it 'does not call find_changed_paths' do
           expect(project.repository).not_to receive(:find_changed_paths)
 
-          subject.validate!
+          change_check.validate!
         end
       end
 
@@ -78,9 +78,9 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
         end
 
         it 'does not invoke :lfs_file_locks_validation' do
-          expect(subject).not_to receive(:lfs_file_locks_validation)
+          expect(change_check).not_to receive(:lfs_file_locks_validation)
 
-          subject.validate!
+          change_check.validate!
         end
       end
 
@@ -94,7 +94,10 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
 
         context 'when change is sent by a different user' do
           it 'raises an error if the user is not allowed to update the file' do
-            expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "'README' is locked in Git LFS by @#{lock.user.username}")
+            expect { change_check.validate! }.to raise_error(
+              Gitlab::GitAccess::ForbiddenError,
+              "'README' is locked in Git LFS by @#{lock.user.username}"
+            )
           end
         end
 
@@ -102,7 +105,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
           let(:user) { owner }
 
           it "doesn't raise any error" do
-            expect { subject.validate! }.not_to raise_error
+            expect { change_check.validate! }.not_to raise_error
           end
         end
 
@@ -120,18 +123,13 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
           end
 
           it "doesn't raise any error" do
-            expect { subject.validate! }.not_to raise_error
+            expect { change_check.validate! }.not_to raise_error
           end
         end
 
         context 'when a merge commit includes additional file locked by another user' do
-          # e.g. when merging the user added an additional change.
-          # This merge commit: https://gitlab.com/gitlab-org/gitlab-test/-/commit/1ada92f
-          # merges `files/locked/bar.lfs` and also adds a new file
-          # `files/locked/baz.lfs`. In this case we ignore `files/locked/bar.lfs`
-          # as it is already detected in the commit c41e12c, however, we do
-          # detect the new `files/locked/baz.lfs` file.
-          #
+          # Merge commit https://gitlab.com/gitlab-org/gitlab-test/-/commit/1ada92f re-merges bar.lfs
+          # (already a changed path of c41e12c) and adds baz.lfs, so the merge commit only contributes baz.lfs.
           let(:new_commits) do
             project.repository.commits_by(oids: %w[
               760c58db5a6f3b64ad7e3ff6b3c4a009da7d9b33
@@ -148,7 +146,10 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
           end
 
           it "does raise an error" do
-            expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "'files/locked/baz.lfs' is locked in Git LFS by @#{owner.username}")
+            expect { change_check.validate! }.to raise_error(
+              Gitlab::GitAccess::ForbiddenError,
+              "'files/locked/baz.lfs' is locked in Git LFS by @#{owner.username}"
+            )
           end
         end
       end

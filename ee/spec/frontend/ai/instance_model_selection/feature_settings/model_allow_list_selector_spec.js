@@ -1,17 +1,15 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlToast } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import ModelAllowListSelector from 'ee/ai/instance_model_selection/feature_settings/components/model_allow_list_selector.vue';
-import AvailableModelsModal from 'ee/ai/shared/feature_settings/available_models_modal.vue';
+import ModelAllowListModal from 'ee/ai/shared/feature_settings/model_allow_list_modal.vue';
 import updateModelAllowlist from 'ee/ai/instance_model_selection/feature_settings/graphql/mutations/update_model_allowlist.mutation.graphql';
 import getAiFeatureSettingsQuery from 'ee/ai/instance_model_selection/feature_settings/graphql/queries/get_ai_feature_settings.query.graphql';
 import { mockAgenticChatFeatureSetting } from './mock_data';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 describe('ModelAllowListSelector', () => {
   let wrapper;
@@ -46,14 +44,14 @@ describe('ModelAllowListSelector', () => {
     });
   };
 
-  const findModal = () => wrapper.findComponent(AvailableModelsModal);
+  const findModal = () => wrapper.findComponent(ModelAllowListModal);
   const save = (payload = mockSavePayload) => findModal().vm.$emit('save', payload);
 
   beforeEach(() => {
     createComponent();
   });
 
-  it('renders AvailableModelsModal with the allow-list as its source of truth', () => {
+  it('renders ModelAllowListModal with the allow-list as its source of truth', () => {
     expect(findModal().props()).toEqual({
       availableModels: mockAgenticChatFeatureSetting.allowList.models.nodes,
       featureTitle: mockAgenticChatFeatureSetting.title,
@@ -82,14 +80,18 @@ describe('ModelAllowListSelector', () => {
     });
   });
 
-  it('forwards the `visible` prop to AvailableModelsModal', () => {
+  it('forwards the `visible` prop to ModelAllowListModal', () => {
     expect(findModal().props('visible')).toBe(true);
   });
 
-  it('does not render AvailableModelsModal when not visible', () => {
-    createComponent({ props: { visible: false } });
+  describe('when not visible', () => {
+    beforeEach(() => {
+      createComponent({ props: { visible: false } });
+    });
 
-    expect(findModal().exists()).toBe(false);
+    it('does not render ModelAllowListModal', () => {
+      expect(findModal().exists()).toBe(false);
+    });
   });
 
   it('forwards `update:visible` event to parent', () => {
@@ -98,7 +100,7 @@ describe('ModelAllowListSelector', () => {
     expect(wrapper.emitted('update:visible')).toEqual([[false]]);
   });
 
-  it('clears the error when the modal emits `update:error-message`', async () => {
+  it('clears the error on the modal `update:error-message` event', async () => {
     findModal().vm.$emit('update:error-message', '');
     await nextTick();
 
@@ -134,7 +136,7 @@ describe('ModelAllowListSelector', () => {
 
       it('shows a success toast', () => {
         expect(mockToastShow).toHaveBeenCalledWith(
-          'Successfully updated available models for GitLab Duo Agentic Chat',
+          'Updated available models for GitLab Duo Agentic Chat',
         );
       });
 

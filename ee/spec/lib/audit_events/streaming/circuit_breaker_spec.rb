@@ -173,10 +173,12 @@ RSpec.describe AuditEvents::Streaming::CircuitBreaker,
       create(:audit_events_group_external_streaming_destination, group: group)
     end
 
+    let(:per_event) { { delivery_mode: :per_event, event_count: 1 } }
+
     it 'filters out destinations whose breaker is open' do
       described_class::FAILURE_THRESHOLD.times { described_class.record_failure(open_destination) }
 
-      result = described_class.reject_open([open_destination, closed_destination])
+      result = described_class.reject_open([open_destination, closed_destination], **per_event)
 
       expect(result).to contain_exactly(closed_destination)
     end
@@ -184,13 +186,52 @@ RSpec.describe AuditEvents::Streaming::CircuitBreaker,
     it 'returns the input unchanged when no destinations are open' do
       other = create(:audit_events_group_external_streaming_destination, group: group)
 
-      result = described_class.reject_open([closed_destination, other])
+      result = described_class.reject_open([closed_destination, other], **per_event)
 
       expect(result).to contain_exactly(closed_destination, other)
     end
 
     it 'returns the empty array when given an empty array' do
-      expect(described_class.reject_open([])).to eq([])
+      expect(described_class.reject_open([], **per_event)).to eq([])
+    end
+
+    it 'records one skipped event per open destination and none for closed ones' do
+      described_class::FAILURE_THRESHOLD.times { described_class.record_failure(open_destination) }
+
+      expect(Gitlab::Metrics::AuditEventStreamingSlis).to receive(:record_deliveries_skipped)
+        .once.with(scope: 'group', category: open_destination.category.to_s, delivery_mode: 'per_event', count: 1)
+
+      described_class.reject_open([open_destination, closed_destination], **per_event)
+    end
+
+    it 'labels a skipped instance destination with the instance scope' do
+      described_class::FAILURE_THRESHOLD.times { described_class.record_failure(instance_destination) }
+
+      expect(Gitlab::Metrics::AuditEventStreamingSlis).to receive(:record_deliveries_skipped)
+        .with(scope: 'instance', category: instance_destination.category.to_s, delivery_mode: 'per_event', count: 1)
+
+      described_class.reject_open([instance_destination], **per_event)
+    end
+
+    it 'records the batch size under the batched delivery mode' do
+      described_class::FAILURE_THRESHOLD.times { described_class.record_failure(open_destination) }
+
+      expect(Gitlab::Metrics::AuditEventStreamingSlis).to receive(:record_deliveries_skipped)
+        .with(scope: 'group', category: open_destination.category.to_s, delivery_mode: 'batched', count: 40)
+
+      described_class.reject_open([open_destination], delivery_mode: :batched, event_count: 40)
+    end
+
+    it 'still filters the open destination when recording the skip fails' do
+      described_class::FAILURE_THRESHOLD.times { described_class.record_failure(open_destination) }
+      allow(Gitlab::Metrics::AuditEventStreamingSlis).to receive(:record_deliveries_skipped)
+        .and_raise(StandardError, 'metrics down')
+
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(instance_of(StandardError))
+
+      result = described_class.reject_open([open_destination, closed_destination], **per_event)
+
+      expect(result).to contain_exactly(closed_destination)
     end
 
     context 'when Redis raises an error during the MGET' do
@@ -201,8 +242,9 @@ RSpec.describe AuditEvents::Streaming::CircuitBreaker,
         allow(Gitlab::Redis::SharedState).to receive(:with).once.and_raise(::Redis::BaseError)
 
         expect(Gitlab::ErrorTracking).to receive(:log_exception).with(instance_of(::Redis::BaseError))
+        expect(Gitlab::Metrics::AuditEventStreamingSlis).not_to receive(:record_deliveries_skipped)
 
-        result = described_class.reject_open([open_destination, closed_destination])
+        result = described_class.reject_open([open_destination, closed_destination], **per_event)
 
         expect(result).to contain_exactly(open_destination, closed_destination)
       end

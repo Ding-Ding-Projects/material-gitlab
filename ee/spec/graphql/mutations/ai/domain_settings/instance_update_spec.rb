@@ -53,6 +53,79 @@ RSpec.describe Mutations::Ai::DomainSettings::InstanceUpdate, :enable_admin_mode
         end
       end
 
+      context 'when updating web search denied domains' do
+        before do
+          ai_settings.update!(web_search_denied_domains: ['blocked.com'])
+        end
+
+        context 'when the user can update GitLab Duo Core settings' do
+          before do
+            stub_licensed_features(code_suggestions: true)
+          end
+
+          it 'normalizes and adds the domains' do
+            result = mutation.resolve(action: 'add', domain_setting_type: 'web_search_denied',
+              domains: ['*.Example.com'])
+
+            expect(result[:errors]).to be_empty
+            expect(result[:added_domains]).to contain_exactly('example.com')
+            expect(ai_settings.reload.web_search_denied_domains).to contain_exactly('blocked.com', 'example.com')
+          end
+
+          it 'accepts a domain with a trailing dot' do
+            result = mutation.resolve(action: 'add', domain_setting_type: 'web_search_denied',
+              domains: ['example.com.'])
+
+            expect(result[:errors]).to be_empty
+            expect(result[:added_domains]).to contain_exactly('example.com')
+          end
+
+          it 'removes a domain given in a form that normalizes to it' do
+            result = mutation.resolve(action: 'remove', domain_setting_type: 'web_search_denied',
+              domains: ['*.Blocked.com.'])
+
+            expect(result[:removed_domains]).to contain_exactly('blocked.com')
+            expect(ai_settings.reload.web_search_denied_domains).to be_empty
+          end
+
+          it 'returns an error for an entry that is not a domain and keeps the list' do
+            result = mutation.resolve(action: 'add', domain_setting_type: 'web_search_denied',
+              domains: ['example.com/blog'])
+
+            expect(result[:errors]).to contain_exactly('example.com/blog is not a valid domain')
+            expect(ai_settings.reload.web_search_denied_domains).to contain_exactly('blocked.com')
+          end
+
+          it 'returns an error when the list would grow past 100 domains and keeps the list' do
+            domains = Array.new(100) { |i| "domain-#{i}.com" }
+
+            result = mutation.resolve(action: 'add', domain_setting_type: 'web_search_denied', domains: domains)
+
+            expect(result[:errors]).to include('Each domain list can contain at most 100 domains.')
+            expect(ai_settings.reload.web_search_denied_domains).to contain_exactly('blocked.com')
+          end
+
+          it 'audits the change' do
+            expect(::Gitlab::Audit::Auditor).to receive(:audit)
+              .with(hash_including(name: 'ai_setting_updated')).and_call_original
+
+            mutation.resolve(action: 'add', domain_setting_type: 'web_search_denied', domains: ['example.com'])
+          end
+        end
+
+        context 'when the user cannot update GitLab Duo Core settings' do
+          before do
+            stub_licensed_features(code_suggestions: false, ai_chat: false)
+          end
+
+          it 'raises a resource not available error' do
+            expect do
+              mutation.resolve(action: 'add', domain_setting_type: 'web_search_denied', domains: ['example.com'])
+            end.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          end
+        end
+      end
+
       context 'when adding to denied domains' do
         it 'appends the new domains and returns the full updated list' do
           result = mutation.resolve(action: 'add', domain_setting_type: 'denied', domains: ['blocked.com'])
@@ -114,6 +187,24 @@ RSpec.describe Mutations::Ai::DomainSettings::InstanceUpdate, :enable_admin_mode
           expect(result[:errors]).to include('bad domain is not a valid domain')
           expect(result[:added_domains]).to be_nil
         end
+      end
+
+      context 'when another request changes the list after this one read the AI settings' do
+        before do
+          ::Ai::Setting.find(ai_settings.id).update!(allowed_domains: ['example.com', 'other.com'])
+        end
+
+        it 'changes the list that the other request saved', :aggregate_failures do
+          result = mutation.resolve(action: 'add', domain_setting_type: 'allowed', domains: ['newdomain.com'])
+
+          expect(result).to include(errors: [], added_domains: ['newdomain.com'])
+          expect(ai_settings.reload.allowed_domains).to contain_exactly('example.com', 'other.com', 'newdomain.com')
+        end
+      end
+
+      it 'locks the row while the list changes' do
+        expect { mutation.resolve(action: 'add', domain_setting_type: 'allowed', domains: ['newdomain.com']) }
+          .to make_queries_matching(/FROM "ai_settings".*FOR UPDATE/, 1)
       end
 
       context 'when the update fails' do

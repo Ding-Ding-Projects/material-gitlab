@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Ai::DuoWorkflows::FoundationalFlowStartParamsResolver, feature_category: :duo_agent_platform do
   describe '.call' do
-    let_it_be(:project) { create(:project, :in_group) }
+    let_it_be_with_reload(:project) { create(:project, :in_group) }
 
     context 'when reference is not a known foundational flow' do
       it 'returns an empty hash' do
@@ -15,74 +15,33 @@ RSpec.describe Ai::DuoWorkflows::FoundationalFlowStartParamsResolver, feature_ca
     context 'with developer/v1' do
       let(:reference) { 'developer/v1' }
 
-      it 'returns versioning params with version ^2.0.0' do
+      before do
+        stub_feature_flags(duo_developer_continuable_sessions: false, duo_developer_4_ci: false)
+      end
+
+      it 'returns versioning params with version ^3.0.0' do
         expect(described_class.call(reference, project)).to eq(
           flow_config_id: 'developer',
           flow_config_schema_version: 'v1',
-          flow_version: '^2.0.0'
+          flow_version: '^3.0.0'
         )
       end
 
-      context 'with Orbit user preference' do
+      # Orbit no longer forks the flow config: it is delivered as a skill by
+      # Gitlab::DuoWorkflow::OrbitSetup, so the version must not change.
+      context 'when orbit master toggle is on' do
         let_it_be(:user) { create(:user) }
 
         before do
-          stub_feature_flags(duo_developer_orbit: false)
+          user.user_preference.update!(orbit_settings: { 'enabled' => true })
         end
 
-        context 'when duo_developer_orbit is enabled and orbit master toggle is on' do
-          before do
-            stub_feature_flags(duo_developer_orbit: user)
-            user.user_preference.update!(orbit_settings: { 'enabled' => true })
-          end
-
-          it 'returns developer/v1 with orbit flow version' do
-            expect(described_class.call(reference, project, user: user)).to eq(
-              flow_config_id: 'developer',
-              flow_config_schema_version: 'v1',
-              flow_version: '2.0.0-orbit'
-            )
-          end
-        end
-
-        context 'when duo_developer_orbit feature flag is disabled' do
-          before do
-            stub_feature_flags(duo_developer_orbit: false)
-            user.user_preference.update!(orbit_settings: { 'enabled' => true })
-          end
-
-          it 'returns developer/v1 with default flow version' do
-            expect(described_class.call(reference, project, user: user)).to eq(
-              flow_config_id: 'developer',
-              flow_config_schema_version: 'v1',
-              flow_version: '^2.0.0'
-            )
-          end
-        end
-
-        context 'when orbit master toggle is off' do
-          before do
-            stub_feature_flags(duo_developer_orbit: user)
-            user.user_preference.update!(orbit_settings: { 'enabled' => false })
-          end
-
-          it 'returns developer/v1 with default flow version' do
-            expect(described_class.call(reference, project, user: user)).to eq(
-              flow_config_id: 'developer',
-              flow_config_schema_version: 'v1',
-              flow_version: '^2.0.0'
-            )
-          end
-        end
-
-        context 'when no user is provided' do
-          it 'returns developer/v1 with default flow version' do
-            expect(described_class.call(reference, project)).to eq(
-              flow_config_id: 'developer',
-              flow_config_schema_version: 'v1',
-              flow_version: '^2.0.0'
-            )
-          end
+        it 'returns developer/v1 with the default flow version' do
+          expect(described_class.call(reference, project, user: user)).to eq(
+            flow_config_id: 'developer',
+            flow_config_schema_version: 'v1',
+            flow_version: '^3.0.0'
+          )
         end
       end
     end
@@ -94,11 +53,11 @@ RSpec.describe Ai::DuoWorkflows::FoundationalFlowStartParamsResolver, feature_ca
         stub_feature_flags(fix_pipeline_experimental: false)
       end
 
-      it 'returns versioning params with version 1.0.0' do
+      it 'returns versioning params with version 1.0.4' do
         expect(described_class.call(reference, project)).to eq(
           flow_config_id: 'fix_pipeline',
           flow_config_schema_version: 'v1',
-          flow_version: '1.0.0'
+          flow_version: '1.0.4'
         )
       end
 
@@ -131,24 +90,136 @@ RSpec.describe Ai::DuoWorkflows::FoundationalFlowStartParamsResolver, feature_ca
       end
     end
 
+    context 'with bl_security/experimental' do
+      let(:reference) { 'bl_security/experimental' }
+
+      it 'returns versioning params with the default flow version' do
+        expect(described_class.call(reference, project)).to eq(
+          flow_config_id: 'bl_security',
+          flow_config_schema_version: 'experimental',
+          flow_version: ::Ai::Catalog::FoundationalFlow::DEFAULT_FLOW_VERSION
+        )
+      end
+    end
+
     context 'with code_review/v1' do
-      it 'returns the flow params unchanged' do
+      before do
+        stub_feature_flags(duo_code_review_standard_flow: false)
+      end
+
+      it 'returns the flow version that returns structured findings' do
         expect(described_class.call('code_review/v1', project)).to eq(
           flow_config_id: 'code_review',
           flow_config_schema_version: 'v1',
-          flow_version: '1.0.0'
+          flow_version: '^4.0.0'
         )
+      end
+
+      context 'when duo_code_review_standard_flow is enabled for the root group' do
+        let_it_be(:review_requester) { create(:user) }
+        let_it_be(:other_project) { create(:project) }
+
+        before do
+          stub_feature_flags(duo_code_review_standard_flow: project.root_ancestor)
+          stub_application_setting(instance_level_ai_beta_features_enabled: true)
+        end
+
+        it 'routes to the lite code review flow by default' do
+          expect(described_class.call('code_review/v1', project, user: review_requester)).to include(
+            flow_config_id: 'code_review',
+            flow_version: '^4.0.0'
+          )
+        end
+
+        it 'routes to the standard code review flow when the project default level is standard' do
+          project.project_setting.update!(duo_code_review_default_depth: 'standard')
+
+          expect(described_class.call('code_review/v1', project, user: review_requester)).to eq(
+            flow_config_id: 'standard_code_review',
+            flow_config_schema_version: 'v1',
+            flow_version: '3.0.0-dev'
+          )
+        end
+
+        context 'when duo_code_review_standard_fetch_diffs is disabled' do
+          before do
+            stub_feature_flags(duo_code_review_standard_fetch_diffs: false)
+            project.project_setting.update!(duo_code_review_default_depth: 'standard')
+          end
+
+          it 'routes to the standard code review flow version that preloads the diffs' do
+            expect(described_class.call('code_review/v1', project, user: review_requester)).to eq(
+              flow_config_id: 'standard_code_review',
+              flow_config_schema_version: 'v1',
+              flow_version: '1.0.0'
+            )
+          end
+        end
+
+        context 'when duo_code_review_standard_fetch_diffs is enabled for another user' do
+          before do
+            stub_feature_flags(duo_code_review_standard_fetch_diffs: create(:user))
+            project.project_setting.update!(duo_code_review_default_depth: 'standard')
+          end
+
+          it 'keeps the requesting user on the version that preloads the diffs' do
+            expect(described_class.call('code_review/v1', project, user: review_requester)).to include(
+              flow_config_id: 'standard_code_review',
+              flow_version: '1.0.0'
+            )
+          end
+        end
+
+        it 'does not route projects under other root groups' do
+          other_project.project_setting.update!(duo_code_review_default_depth: 'standard')
+
+          expect(described_class.call('code_review/v1', other_project, user: review_requester)).to include(
+            flow_config_id: 'code_review',
+            flow_version: '^4.0.0'
+          )
+        end
+
+        context 'when code_review_context requests a level' do
+          def level_context(level)
+            [{ 'Category' => 'code_review_context', 'Content' => Gitlab::Json.dump(depth: level) }]
+          end
+
+          it 'does not route a standard request for a project under another root group' do
+            expect(
+              described_class.call('code_review/v1', other_project, user: review_requester,
+                additional_context: level_context('standard'))
+            ).to include(flow_config_id: 'code_review', flow_version: '^4.0.0')
+          end
+
+          it 'routes a standard request to the standard code review flow' do
+            expect(
+              described_class.call('code_review/v1', project, user: review_requester,
+                additional_context: level_context('standard'))
+            ).to include(flow_config_id: 'standard_code_review', flow_version: '3.0.0-dev')
+          end
+
+          it 'routes a lite request to the lite code review flow' do
+            expect(
+              described_class.call('code_review/v1', project, user: review_requester,
+                additional_context: level_context('lite'))
+            ).to include(flow_config_id: 'code_review', flow_version: '^4.0.0')
+          end
+        end
       end
     end
 
     context 'when container is a namespace' do
       let_it_be(:namespace) { create(:group) }
 
+      before do
+        stub_feature_flags(duo_code_review_standard_flow: false)
+      end
+
       it 'works with a namespace container' do
         expect(described_class.call('code_review/v1', namespace)).to eq(
           flow_config_id: 'code_review',
           flow_config_schema_version: 'v1',
-          flow_version: '1.0.0'
+          flow_version: '^4.0.0'
         )
       end
     end
@@ -189,6 +260,28 @@ RSpec.describe Ai::DuoWorkflows::FoundationalFlowStartParamsResolver, feature_ca
           expect(described_class.call('agent_2/experimental', project)).to eq({})
         end
       end
+    end
+  end
+
+  describe '.started_flow' do
+    let_it_be(:project) { create(:project, :in_group) }
+    let_it_be(:user) { create(:user) }
+
+    it 'adds how the session reads a turn to the start params', :aggregate_failures do
+      stub_feature_flags(duo_developer_4_ci: user, duo_developer_continuable_sessions: false)
+
+      expect(described_class.started_flow('developer/v1', project, user: user)).to eq(
+        flow_config_id: 'developer', flow_config_schema_version: 'v1', flow_version: '^4.0.0', reads_inbox: true
+      )
+
+      stub_feature_flags(duo_developer_4_ci: false, duo_developer_continuable_sessions: false)
+
+      expect(described_class.started_flow('developer/v1', project, user: user))
+        .to include(flow_version: '^3.0.0', reads_inbox: false)
+    end
+
+    it 'adds nothing for a reference that is not a foundational flow' do
+      expect(described_class.started_flow('unknown/v1', project)).to eq({})
     end
   end
 end

@@ -53,8 +53,8 @@ module SecretsManagement
         # `projects_relation`. Each row deletion fires the AFTER DELETE
         # trigger, which inserts a deprovision maintenance task using
         # the SM's denormalized snapshot ids. No `perform_async`: the
-        # caller is the group transfer hook, which runs inside the
-        # transfer transaction; the cron picks up the tasks within ~1
+        # caller is the group transfer hook, which runs after the
+        # transfer commits; the cron picks up the tasks within ~1
         # minute via the `:unprocessed` scope (`last_processed_at IS
         # NULL`). See gitlab-org/gitlab#600290.
         # rubocop:disable CodeReuse/ActiveRecord -- bulk SM destroy scoped to subtree

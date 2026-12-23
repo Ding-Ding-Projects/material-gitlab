@@ -21,9 +21,7 @@ module QA
         merge_request.project.visit!
 
         Page::Project::Menu.perform(&:go_to_merge_request_settings)
-        Page::Project::Settings::MergeRequest.perform do |settings|
-          settings.enable_ff_only
-        end
+        Page::Project::Settings::MergeRequest.perform(&:enable_ff_only)
 
         merge_request.visit!
 

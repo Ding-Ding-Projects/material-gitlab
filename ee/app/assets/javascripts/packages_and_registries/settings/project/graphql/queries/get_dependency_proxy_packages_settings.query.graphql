@@ -1,3 +1,4 @@
+# @feature_category: package_registry
 #import "../fragments/dependency_proxy_packages_settings.fragment.graphql"
 
 query getDependencyProxyPackagesSettings($projectPath: ID!) {

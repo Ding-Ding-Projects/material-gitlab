@@ -28,7 +28,7 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
       target_project.add_member(user, :developer)
     end
 
-    context "code_owner_approval_required" do
+    context "for code_owner_approval_required" do
       context "when unavailable" do
         before do
           stub_licensed_features(code_owner_approval_required: false)
@@ -55,12 +55,6 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
             expect { service.execute }.to change { ProtectedBranch.count }.by(1)
             expect(ProtectedBranch.last.code_owner_approval_required).to be_truthy
           end
-
-          it_behaves_like 'records an onboarding progress action', :code_owners_enabled do
-            let(:namespace) { target_project.namespace }
-
-            subject { service.execute }
-          end
         end
 
         context "when code_owner_approval_required param is false" do
@@ -70,8 +64,6 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
             expect { service.execute }.to change { ProtectedBranch.count }.by(1)
             expect(ProtectedBranch.last.code_owner_approval_required).to be_falsy
           end
-
-          it_behaves_like 'does not record an onboarding progress action'
         end
       end
     end
@@ -106,8 +98,43 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
       end
     end
 
+    context "when there are closed merge requests targeting the branch" do
+      let!(:closed_merge_request) do
+        create(:merge_request, :closed,
+          source_project: source_project,
+          target_project: target_project,
+          source_branch: 'closed-merge-request-source'
+        )
+      end
+
+      it "does not sync their code owner approval rules" do
+        expect(::MergeRequests::SyncCodeOwnerApprovalRules).not_to receive(:new)
+
+        expect { service.execute }.to change { ProtectedBranch.count }.by(1)
+      end
+    end
+
     it 'adds a security audit event entry' do
       expect { service.execute }.to change { AuditEventReader.count }.by(1)
+    end
+
+    context 'when the protected branch write rate limit is exceeded' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:protected_branch_write, scope: { user: user, namespace: target_project.root_ancestor })
+          .and_return(true)
+      end
+
+      it 'raises through the EE override' do
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+      end
+
+      it 'forwards skip_rate_limit through the EE override', :aggregate_failures do
+        expect { service.execute(skip_rate_limit: true) }
+          .to change { ProtectedBranch.count }.by(1)
+          .and change { AuditEventReader.count }.by(1)
+      end
     end
 
     context 'with invalid params' do
@@ -128,13 +155,6 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
     it 'return early in `sync_code_owner_approval_rules`' do
       expect(service).to receive(:sync_code_owner_approval_rules)
       expect(entity).not_to receive(:merge_requests)
-
-      service.execute
-    end
-
-    it 'return early in `track_onboarding_progress`' do
-      expect(service).to receive(:track_onboarding_progress)
-      expect(::Onboarding::ProgressService).not_to receive(:new)
 
       service.execute
     end

@@ -56,7 +56,7 @@ RSpec.describe Gitlab::Audit::Type::Definition do
         params[param] = value
       end
 
-      it do
+      it 'raises a validation error for the invalid attribute' do
         expect do
           described_class.new(
             params[:path], params.except(:path)

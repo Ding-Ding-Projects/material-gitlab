@@ -26,7 +26,6 @@ export default {
     'verificationStatePath',
     'phoneExemptionPath',
     'successfulVerificationPath',
-    'emailVerificationMessage',
     'unifiedRegistration',
   ],
   data() {
@@ -46,6 +45,9 @@ export default {
       return [...this.steps].sort(
         (a, b) => this.stepsVerifiedState[b] - this.stepsVerifiedState[a],
       );
+    },
+    singleStep() {
+      return this.steps.length === 1;
     },
     allStepsCompleted() {
       return !Object.entries(this.stepsVerifiedState).filter(([, completed]) => !completed).length;
@@ -106,12 +108,6 @@ export default {
       };
       return templates[step];
     },
-    stepSubhead(step) {
-      if (step === 'email') {
-        return this.emailVerificationMessage;
-      }
-      return null;
-    },
     exemptionRequested() {
       axios
         .patch(this.phoneExemptionPath)
@@ -128,13 +124,10 @@ export default {
     },
   },
   i18n: {
-    pageTitle: s__('IdentityVerification|Help us keep GitLab secure'),
-    pageDescription: s__(
-      "IdentityVerification|For added security, you'll need to verify your identity.",
-    ),
-    ccStep: s__('IdentityVerification|Credit card Verification'),
-    phoneStep: s__('IdentityVerification|Phone Number Verification'),
-    emailStep: s__('IdentityVerification|Email Verification'),
+    pageTitle: s__('IdentityVerification|Help keep GitLab secure'),
+    ccStep: s__('IdentityVerification|Credit card verification'),
+    phoneStep: s__('IdentityVerification|Phone number verification'),
+    emailStep: s__('IdentityVerification|Email verification'),
   },
   gitlabLogo: GITLAB_LOGO_SVG_URL,
   gitlabLogoAlt: __('GitLab logo'),
@@ -154,9 +147,6 @@ export default {
           class="gl-h-9"
         />
         <h1>{{ $options.i18n.pageTitle }}</h1>
-        <p class="gl-mb-0">
-          {{ $options.i18n.pageDescription }}
-        </p>
       </header>
 
       <gl-loading-icon v-if="loading" class="gl-mt-6" />
@@ -164,11 +154,11 @@ export default {
         <verification-step
           :key="step"
           :title="stepTitle(step)"
-          :subhead="stepSubhead(step)"
           :completed="stepsVerifiedState[step]"
           :is-active="step === activeStep"
           :total-steps="orderedSteps.length"
           :step-index="index"
+          :framed="!singleStep"
         >
           <component
             :is="methodComponent(step)"

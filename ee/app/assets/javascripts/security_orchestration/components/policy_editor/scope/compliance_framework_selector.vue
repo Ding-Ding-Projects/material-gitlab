@@ -2,9 +2,10 @@
 import { debounce, uniqBy, get } from 'lodash-es';
 import { GlButton, GlCollapsibleListbox, GlLabel, GlFormGroup, GlPopover } from '@gitlab/ui';
 import produce from 'immer';
-import { s__, __, n__ } from '~/locale';
+import { s__, n__ } from '~/locale';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { TYPE_COMPLIANCE_FRAMEWORK } from '~/graphql_shared/constants';
+import { isInheritedFramework } from 'ee/compliance_dashboard/utils';
 import { renderMultiSelectText } from 'ee/security_orchestration/components/policy_editor/utils';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import ComplianceFrameworkFormModal from 'ee/groups/settings/compliance_frameworks/components/form_modal.vue';
@@ -14,17 +15,7 @@ import getComplianceFrameworksForDropdownQuery from './graphql/get_compliance_fr
 
 export default {
   i18n: {
-    complianceFrameworkCreateButton: s__('SecurityOrchestration|Create new framework label'),
-    complianceFrameworkHeader: s__('SecurityOrchestration|Select frameworks'),
-    complianceFrameworkTypeName: s__('SecurityOrchestration|compliance frameworks'),
-    complianceFrameworkPopoverPlaceholder: s__(
-      'SecurityOrchestration|Compliance framework has no projects',
-    ),
     errorMessage: s__('SecurityOrchestration|At least one framework label should be selected'),
-    noFrameworksText: s__('SecurityOrchestration|No compliance frameworks'),
-    selectAllLabel: __('Select all'),
-    clearAllLabel: __('Clear all'),
-    CSPFramework: s__('ComplianceFramework|Instance level compliance framework'),
   },
   name: 'ComplianceFrameworkDropdown',
   components: {
@@ -74,7 +65,6 @@ export default {
       groupPath: this.fullPath,
       pipelineConfigurationFullPathEnabled: true,
       pipelineConfigurationEnabled: true,
-      namespaceId: this.namespaceId,
     };
   },
   props: {
@@ -169,7 +159,7 @@ export default {
       return renderMultiSelectText({
         selected: this.formattedSelectedFrameworkIds,
         items: this.complianceFrameworkItems,
-        itemTypeName: this.$options.i18n.complianceFrameworkTypeName,
+        itemTypeName: s__('SecurityOrchestration|compliance frameworks'),
         useAllSelected: false,
       });
     },
@@ -208,7 +198,7 @@ export default {
   created() {
     this.debouncedSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
@@ -279,11 +269,7 @@ export default {
       return uniqBy([...this.complianceFrameworks, ...items], 'id');
     },
     isCSPFramework(framework) {
-      if (!framework.namespaceId || !this.namespaceId) {
-        return false;
-      }
-
-      return getIdFromGraphQLId(framework.namespaceId) !== getIdFromGraphQLId(this.namespaceId);
+      return isInheritedFramework(framework, this.namespaceId);
     },
   },
 };
@@ -307,13 +293,13 @@ export default {
         :category="listBoxCategory"
         :variant="listBoxVariant"
         :disabled="disabled"
-        :header-text="$options.i18n.complianceFrameworkHeader"
+        :header-text="s__('SecurityOrchestration|Select frameworks')"
         :loading="loading"
-        :no-results-text="$options.i18n.noFrameworksText"
+        :no-results-text="s__('SecurityOrchestration|No compliance frameworks')"
         :items="filteredListBoxItems"
         :infinite-scroll="hasNextPage"
-        :reset-button-label="$options.i18n.clearAllLabel"
-        :show-select-all-button-label="$options.i18n.selectAllLabel"
+        :reset-button-label="__('Clear all')"
+        :show-select-all-button-label="__('Select all')"
         :toggle-text="dropdownPlaceholder"
         :title="dropdownPlaceholder"
         :selected="existingFormattedSelectedFrameworkIds"
@@ -343,7 +329,7 @@ export default {
                 <span
                   v-if="isCSPFramework(item)"
                   class="gl-border-t gl-mb-2 gl-block gl-pt-2 gl-text-sm gl-text-subtle"
-                  >{{ $options.i18n.CSPFramework }}</span
+                  >{{ s__('ComplianceFramework|Instance level compliance framework') }}</span
                 >
               </div>
             </gl-popover>
@@ -366,7 +352,7 @@ export default {
               target="_blank"
               @click="showCreateFrameworkForm"
             >
-              {{ $options.i18n.complianceFrameworkCreateButton }}
+              {{ s__('SecurityOrchestration|Create new framework label') }}
             </gl-button>
           </div>
         </template>

@@ -71,23 +71,30 @@ describe('DiffLineDiscussions', () => {
       ]);
     });
 
-    it('emits highlight with line_range when present', () => {
-      const lineRange = {
-        start: { old_line: 1, new_line: null },
-        end: { old_line: 5, new_line: null },
-      };
-      const discussion = createDiscussion({
-        position: {
-          old_path: 'old',
-          new_path: 'old',
-          new_line: null,
-          old_line: 1,
-          line_range: lineRange,
-        },
+    describe('when line_range is present', () => {
+      let lineRange;
+
+      beforeEach(() => {
+        lineRange = {
+          start: { old_line: 1, new_line: null },
+          end: { old_line: 5, new_line: null },
+        };
+        const discussion = createDiscussion({
+          position: {
+            old_path: 'old',
+            new_path: 'old',
+            new_line: null,
+            old_line: 1,
+            line_range: lineRange,
+          },
+        });
+        createComponent([discussion]);
+        getDiscussionWrapper().dispatchEvent(new MouseEvent('mouseenter'));
       });
-      createComponent([discussion]);
-      getDiscussionWrapper().dispatchEvent(new MouseEvent('mouseenter'));
-      expect(wrapper.emitted('highlight')[0]).toEqual([lineRange]);
+
+      it('emits highlight with line_range', () => {
+        expect(wrapper.emitted('highlight')[0]).toEqual([lineRange]);
+      });
     });
 
     it('emits highlight on mouseenter for form discussions', () => {
@@ -109,6 +116,37 @@ describe('DiffLineDiscussions', () => {
       getDiscussionWrapper().dispatchEvent(new MouseEvent('mouseleave'));
       expect(wrapper.emitted('clear-highlight')).toHaveLength(1);
     });
+
+    describe.each`
+      type            | discussion                                                                    | component
+      ${'form'}       | ${{ id: 'form-1', isForm: true, position: { old_line: '1', new_line: '1' } }} | ${NewLineDiscussionForm}
+      ${'discussion'} | ${createDiscussion({ position: { old_line: '1', new_line: '1' } })}           | ${DiffDiscussions}
+      ${'draft'}      | ${createDraft({ position: { old_line: '1', new_line: '1' } })}                | ${DraftNote}
+    `('focus within a $type', ({ discussion, component }) => {
+      const range = {
+        start: { old_line: '1', new_line: '1' },
+        end: { old_line: '1', new_line: '1' },
+      };
+      const getWrapper = () => wrapper.findComponent(component).element.parentElement;
+
+      beforeEach(() => {
+        createComponent([discussion]);
+      });
+
+      it('exposes the line range as a focus highlight', () => {
+        expect(JSON.parse(getWrapper().dataset.focusHighlight)).toEqual(range);
+      });
+
+      it('emits highlight on focusin', () => {
+        getWrapper().dispatchEvent(new FocusEvent('focusin'));
+        expect(wrapper.emitted('highlight')).toEqual([[range]]);
+      });
+
+      it('emits clear-highlight on focusout', () => {
+        getWrapper().dispatchEvent(new FocusEvent('focusout'));
+        expect(wrapper.emitted('clear-highlight')).toHaveLength(1);
+      });
+    });
   });
 
   describe('start another thread', () => {
@@ -119,10 +157,15 @@ describe('DiffLineDiscussions', () => {
       expect(wrapper.emitted('start-thread')).toHaveLength(1);
     });
 
-    it('hides button when a form is present', () => {
-      isLoggedIn.mockReturnValue(true);
-      createComponent([createDiscussion(), { id: 'form-1', isForm: true }]);
-      expect(wrapper.findComponent(GlButton).exists()).toBe(false);
+    describe('when a form is present', () => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(true);
+        createComponent([createDiscussion(), { id: 'form-1', isForm: true }]);
+      });
+
+      it('hides button', () => {
+        expect(wrapper.findComponent(GlButton).exists()).toBe(false);
+      });
     });
 
     it('shows placeholder for guests', () => {
@@ -132,10 +175,15 @@ describe('DiffLineDiscussions', () => {
       expect(wrapper.findComponent(GlButton).exists()).toBe(false);
     });
 
-    it('hides button when collapsed', () => {
-      isLoggedIn.mockReturnValue(true);
-      createComponent([createDiscussion()], undefined, { collapsed: true });
-      expect(wrapper.findComponent(GlButton).exists()).toBe(false);
+    describe('when collapsed', () => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(true);
+        createComponent([createDiscussion()], undefined, { collapsed: true });
+      });
+
+      it('hides button', () => {
+        expect(wrapper.findComponent(GlButton).exists()).toBe(false);
+      });
     });
   });
 
@@ -156,18 +204,21 @@ describe('DiffLineDiscussions', () => {
       expect(diffDiscussions.props('discussions')[0].isDraft).toBeUndefined();
     });
 
-    it('shows drafts when collapsed', () => {
-      const draft = createDraft();
-      createComponent([draft], undefined, { collapsed: true });
-      expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
-    });
+    describe('when collapsed with only drafts', () => {
+      beforeEach(() => {
+        const draft = createDraft();
+        createComponent([draft], undefined, { collapsed: true });
+      });
 
-    it('only passes draft discussions when collapsed with only drafts', () => {
-      const draft = createDraft();
-      createComponent([draft], undefined, { collapsed: true });
-      expect(wrapper.findComponent(DiffDiscussions).exists()).toBe(false);
-      expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
-      expect(wrapper.findComponent(GlButton).exists()).toBe(false);
+      it('shows drafts', () => {
+        expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
+      });
+
+      it('only passes draft discussions', () => {
+        expect(wrapper.findComponent(DiffDiscussions).exists()).toBe(false);
+        expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
+        expect(wrapper.findComponent(GlButton).exists()).toBe(false);
+      });
     });
   });
 });

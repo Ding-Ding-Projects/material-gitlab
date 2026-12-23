@@ -80,14 +80,20 @@ describe('MultiSelectCheckbox', () => {
       expect(findCheckboxGroup().attributes('id')).toBe('test-multi-select');
     });
 
-    it('does not apply the error border when isValid is true', () => {
-      expect(findCheckboxGroup().classes()).not.toContain('gl-border-control-error');
+    describe('when isValid is true', () => {
+      it('does not apply the error border', () => {
+        expect(findCheckboxGroup().classes()).not.toContain('gl-border-control-error');
+      });
     });
 
-    it('applies the error border when isValid is false', () => {
-      createComponent({ props: { isValid: false } });
+    describe('when isValid is false', () => {
+      beforeEach(() => {
+        createComponent({ props: { isValid: false } });
+      });
 
-      expect(findCheckboxGroup().classes()).toContain('gl-border-control-error');
+      it('applies the error border', () => {
+        expect(findCheckboxGroup().classes()).toContain('gl-border-control-error');
+      });
     });
   });
 
@@ -200,55 +206,60 @@ describe('MultiSelectCheckbox', () => {
       await waitForPromises();
     });
 
-    it('re-runs the query when the search term reaches the minimum length', async () => {
-      mockQueryHandler.mockClear();
+    describe('when the search term reaches the minimum length', () => {
+      beforeEach(async () => {
+        mockQueryHandler.mockClear();
+        await searchAndWait('test query');
+      });
 
-      await searchAndWait('test query');
-
-      expect(mockQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          search: 'test query',
-        }),
-      );
+      it('re-runs the query', () => {
+        expect(mockQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            search: 'test query',
+          }),
+        );
+      });
     });
 
-    it('shows the short-query hint when the search term is too short', async () => {
-      await searchAndWait('te');
+    describe('when the search term is too short', () => {
+      beforeEach(async () => {
+        mockQueryHandler.mockClear();
+        await searchAndWait('te');
+      });
 
-      expect(wrapper.text()).toContain('Enter at least three characters to search');
+      it('shows the short-query hint', () => {
+        expect(wrapper.text()).toContain('Enter at least three characters to search');
+      });
+
+      it('skips the query', () => {
+        expect(mockQueryHandler).not.toHaveBeenCalled();
+      });
+
+      it('renders no item checkboxes', () => {
+        expect(findItemCheckboxes()).toHaveLength(0);
+      });
     });
 
-    it('skips the query when the search term is too short', async () => {
-      mockQueryHandler.mockClear();
+    describe('when the user performs a search', () => {
+      beforeEach(async () => {
+        mockQueryHandler.mockResolvedValueOnce(mockNextPageProjectsResponse);
+        findKeysetPagination().vm.$emit('next');
+        await waitForPromises();
+        mockQueryHandler.mockClear();
+        await searchAndWait('test query');
+      });
 
-      await searchAndWait('te');
-
-      expect(mockQueryHandler).not.toHaveBeenCalled();
-    });
-
-    it('renders no item checkboxes when the search term is too short', async () => {
-      await searchAndWait('te');
-
-      expect(findItemCheckboxes()).toHaveLength(0);
-    });
-
-    it('resets the cursor when the user performs a search', async () => {
-      mockQueryHandler.mockResolvedValueOnce(mockNextPageProjectsResponse);
-      findKeysetPagination().vm.$emit('next');
-      await waitForPromises();
-
-      mockQueryHandler.mockClear();
-      await searchAndWait('test query');
-
-      expect(mockQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          search: 'test query',
-          first: PAGE_SIZE,
-          after: null,
-          last: null,
-          before: null,
-        }),
-      );
+      it('resets the cursor', () => {
+        expect(mockQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            search: 'test query',
+            first: PAGE_SIZE,
+            after: null,
+            last: null,
+            before: null,
+          }),
+        );
+      });
     });
   });
 
@@ -258,10 +269,14 @@ describe('MultiSelectCheckbox', () => {
       await waitForPromises();
     });
 
-    it('emits input with multiple items when several are selected', () => {
-      findItemCheckboxes().at(0).vm.$emit('input', [mockProjects[0], mockProjects[1]]);
+    describe('when several are selected', () => {
+      beforeEach(() => {
+        findItemCheckboxes().at(0).vm.$emit('input', [mockProjects[0], mockProjects[1]]);
+      });
 
-      expect(wrapper.emitted('input').at(-1)[0]).toEqual([mockProjects[0], mockProjects[1]]);
+      it('emits input with multiple items', () => {
+        expect(wrapper.emitted('input').at(-1)[0]).toEqual([mockProjects[0], mockProjects[1]]);
+      });
     });
   });
 
@@ -319,38 +334,44 @@ describe('MultiSelectCheckbox', () => {
       });
     });
 
-    it('fetches the next page when the pagination emits "next"', async () => {
-      mockQueryHandler.mockClear();
-      mockQueryHandler.mockResolvedValueOnce(mockNextPageProjectsResponse);
+    describe('when the pagination emits "next"', () => {
+      beforeEach(async () => {
+        mockQueryHandler.mockClear();
+        mockQueryHandler.mockResolvedValueOnce(mockNextPageProjectsResponse);
+        findKeysetPagination().vm.$emit('next');
+        await waitForPromises();
+      });
 
-      findKeysetPagination().vm.$emit('next');
-      await waitForPromises();
-
-      expect(mockQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          first: PAGE_SIZE,
-          after: mockPageInfo.endCursor,
-          last: null,
-          before: null,
-        }),
-      );
+      it('fetches the next page', () => {
+        expect(mockQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            first: PAGE_SIZE,
+            after: mockPageInfo.endCursor,
+            last: null,
+            before: null,
+          }),
+        );
+      });
     });
 
-    it('fetches the previous page when the pagination emits "prev"', async () => {
-      mockQueryHandler.mockClear();
-      mockQueryHandler.mockResolvedValueOnce(mockProjectsResponse);
+    describe('when the pagination emits "prev"', () => {
+      beforeEach(async () => {
+        mockQueryHandler.mockClear();
+        mockQueryHandler.mockResolvedValueOnce(mockProjectsResponse);
+        findKeysetPagination().vm.$emit('prev');
+        await waitForPromises();
+      });
 
-      findKeysetPagination().vm.$emit('prev');
-      await waitForPromises();
-
-      expect(mockQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          first: null,
-          after: null,
-          last: PAGE_SIZE,
-          before: mockPageInfo.startCursor,
-        }),
-      );
+      it('fetches the previous page', () => {
+        expect(mockQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            first: null,
+            after: null,
+            last: PAGE_SIZE,
+            before: mockPageInfo.startCursor,
+          }),
+        );
+      });
     });
   });
 });

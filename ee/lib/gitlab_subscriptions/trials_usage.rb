@@ -10,17 +10,19 @@ module GitlabSubscriptions
       def initialize(
         subscription_target:,
         subscription_usage_client:,
-        namespace: nil
+        namespace: nil,
+        organization: nil
       )
         @subscription_target = subscription_target
         @namespace = namespace
+        @organization = organization
         @subscription_usage_client = subscription_usage_client
       end
 
-      attr_reader :namespace, :subscription_usage_client, :subscription_target
+      attr_reader :namespace, :organization, :subscription_usage_client, :subscription_target
 
       def declarative_policy_subject
-        namespace || :global
+        organization || namespace || :global
       end
 
       def active_trial

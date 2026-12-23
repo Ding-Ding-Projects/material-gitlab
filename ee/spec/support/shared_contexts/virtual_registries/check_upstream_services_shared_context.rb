@@ -38,9 +38,6 @@ RSpec.shared_context 'for check upstream service for maven packages' do
     stub_cross_host_redirect_follow(redirect_chain.last, upstream: upstream, status: final_status, body: 'test')
   end
 
-  # Stubs a cross-host redirect follow-up, asserting the credential headers
-  # (Authorization, Cookie, ...) are NOT forwarded. Any remaining non-credential
-  # headers must still be present.
   def stub_cross_host_redirect_follow(url, upstream:, **to_return_options)
     credential_headers = VirtualRegistries::Upstreams::Remote::CrossHostCredentialFilter::CREDENTIAL_HEADERS
     forwarded_headers = upstream.headers.reject { |name, _| credential_headers.include?(name.to_s.downcase) }
@@ -62,8 +59,7 @@ RSpec.shared_context 'for check upstream service for maven packages' do
     stub_same_host_redirect_follow(redirect_to, upstream: upstream, status: final_status, body: 'test')
   end
 
-  # Stubs a same-host redirect follow-up, asserting the credential headers ARE
-  # still forwarded (Go net/http keeps credentials on same-host / subdomain hops).
+  # @note Retaining credentials on same-host redirects matches Go's net/http behavior.
   def stub_same_host_redirect_follow(url, upstream:, **to_return_options)
     stub_request(:head, url)
       .with(headers: upstream.headers)

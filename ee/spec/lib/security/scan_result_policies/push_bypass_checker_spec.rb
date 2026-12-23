@@ -150,6 +150,24 @@ RSpec.describe Security::ScanResultPolicies::PushBypassChecker, feature_category
         end
       end
 
+      context 'when a dependency_firewall policy has bypass_settings' do
+        let_it_be(:personal_access_token) { create(:personal_access_token, user: user) }
+        let_it_be_with_reload(:dependency_firewall_policy) do
+          create(:security_policy, :dependency_firewall_policy, linked_projects: [project],
+            bypass_access_token_ids: [personal_access_token.id])
+        end
+
+        it 'ignores the dependency_firewall policy and returns false' do
+          expect(checker.check_bypass!).to be false
+        end
+
+        it 'does not pass the dependency_firewall policy to PolicyBypassChecker' do
+          expect(Security::ScanResultPolicies::PolicyBypassChecker).not_to receive(:new)
+
+          checker.check_bypass!
+        end
+      end
+
       context 'with protected branch bypass context' do
         let(:bypass_context) { Security::ScanResultPolicies::BypassContexts::ProtectedBranchContext.new }
         let(:checker) do

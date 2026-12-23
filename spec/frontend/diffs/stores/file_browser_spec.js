@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { useFileBrowser } from '~/diffs/stores/file_browser';
-import { getCookie, setCookie } from '~/lib/utils/common_utils';
+import { blobPathsKey, useFileBrowser } from '~/diffs/stores/file_browser';
+import { getCookie, setCookie, removeCookie } from '~/lib/utils/common_utils';
 import {
   FILE_BROWSER_VISIBLE,
   TRACKING_CLICK_FILE_BROWSER_SETTING,
@@ -11,10 +11,14 @@ import {
 import { queueRedisHllEvents } from '~/diffs/utils/queue_events';
 import { linkTreeNodes, sortTree } from '~/ide/stores/utils';
 import { generateTreeList } from '~/diffs/utils/tree_worker_utils';
+import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 
 jest.mock('~/diffs/utils/queue_events');
 jest.mock('~/diffs/utils/tree_worker_utils');
 jest.mock('~/ide/stores/utils');
+jest.mock('~/panel_breakpoint_instance', () => ({
+  PanelBreakpointInstance: { isDesktop: jest.fn(() => true) },
+}));
 
 describe('FileBrowser store', () => {
   beforeEach(() => {
@@ -79,10 +83,14 @@ describe('FileBrowser store', () => {
         expect(useFileBrowser().isLoadingFileBrowser).toBe(false);
       });
 
-      it('links tree nodes when shouldSort is false', () => {
-        useFileBrowser().setTreeData(mockFiles, false);
+      describe('when shouldSort is false', () => {
+        beforeEach(() => {
+          useFileBrowser().setTreeData(mockFiles, false);
+        });
 
-        expect(useFileBrowser().tree).toEqual(mockTree);
+        it('links tree nodes', () => {
+          expect(useFileBrowser().tree).toEqual(mockTree);
+        });
       });
     });
 
@@ -143,11 +151,16 @@ describe('FileBrowser store', () => {
         expect(useFileBrowser().treeEntries['app/assets/file1.js'].diffLoading).toBe(true);
       });
 
-      it('sets diffLoading to false when specified', () => {
-        useFileBrowser().setTreeData(mockFiles);
-        useFileBrowser().treeEntries['app/assets/file1.js'].diffLoading = true;
-        useFileBrowser().setTreeEntryDiffLoading('app/assets/file1.js', false);
-        expect(useFileBrowser().treeEntries['app/assets/file1.js'].diffLoading).toBe(false);
+      describe('when false is passed', () => {
+        beforeEach(() => {
+          useFileBrowser().setTreeData(mockFiles);
+          useFileBrowser().treeEntries['app/assets/file1.js'].diffLoading = true;
+          useFileBrowser().setTreeEntryDiffLoading('app/assets/file1.js', false);
+        });
+
+        it('sets diffLoading to false', () => {
+          expect(useFileBrowser().treeEntries['app/assets/file1.js'].diffLoading).toBe(false);
+        });
       });
     });
 
@@ -167,24 +180,32 @@ describe('FileBrowser store', () => {
         expect(localStorage.getItem(TREE_LIST_STORAGE_KEY)).toBe('false');
       });
 
-      it('tracks the tree view event when value is true', () => {
-        useFileBrowser().setRenderTreeList(true);
+      describe('when value is true', () => {
+        beforeEach(() => {
+          useFileBrowser().setRenderTreeList(true);
+        });
 
-        expect(useFileBrowser().renderTreeList).toBe(true);
-        expect(queueRedisHllEvents).toHaveBeenCalledWith([
-          TRACKING_CLICK_FILE_BROWSER_SETTING,
-          TRACKING_FILE_BROWSER_TREE,
-        ]);
+        it('tracks the tree view event', () => {
+          expect(useFileBrowser().renderTreeList).toBe(true);
+          expect(queueRedisHllEvents).toHaveBeenCalledWith([
+            TRACKING_CLICK_FILE_BROWSER_SETTING,
+            TRACKING_FILE_BROWSER_TREE,
+          ]);
+        });
       });
 
-      it('tracks the list view event when value is false', () => {
-        useFileBrowser().setRenderTreeList(false);
+      describe('when value is false', () => {
+        beforeEach(() => {
+          useFileBrowser().setRenderTreeList(false);
+        });
 
-        expect(useFileBrowser().renderTreeList).toBe(false);
-        expect(queueRedisHllEvents).toHaveBeenCalledWith([
-          TRACKING_CLICK_FILE_BROWSER_SETTING,
-          TRACKING_FILE_BROWSER_LIST,
-        ]);
+        it('tracks the list view event', () => {
+          expect(useFileBrowser().renderTreeList).toBe(false);
+          expect(queueRedisHllEvents).toHaveBeenCalledWith([
+            TRACKING_CLICK_FILE_BROWSER_SETTING,
+            TRACKING_FILE_BROWSER_LIST,
+          ]);
+        });
       });
     });
 
@@ -194,9 +215,14 @@ describe('FileBrowser store', () => {
       });
 
       describe('flatBlobsList', () => {
-        it('returns an empty array when the tree is empty', () => {
-          useFileBrowser().tree = [];
-          expect(useFileBrowser().flatBlobsList).toEqual([]);
+        describe('when the tree is empty', () => {
+          beforeEach(() => {
+            useFileBrowser().tree = [];
+          });
+
+          it('returns an empty array', () => {
+            expect(useFileBrowser().flatBlobsList).toEqual([]);
+          });
         });
 
         it('returns blobs in tree-walk order', () => {
@@ -209,14 +235,45 @@ describe('FileBrowser store', () => {
           ]);
         });
 
-        it('returns blobs in original tree order when shouldSort is false', () => {
-          useFileBrowser().setTreeData(mockFiles, false);
-          expect(useFileBrowser().flatBlobsList).toEqual([
-            mockFiles[0],
-            mockFiles[1],
-            mockFiles[2],
-            mockFiles[3],
-          ]);
+        describe('when shouldSort is false', () => {
+          beforeEach(() => {
+            useFileBrowser().setTreeData(mockFiles, false);
+          });
+
+          it('returns blobs in original tree order', () => {
+            expect(useFileBrowser().flatBlobsList).toEqual([
+              mockFiles[0],
+              mockFiles[1],
+              mockFiles[2],
+              mockFiles[3],
+            ]);
+          });
+        });
+      });
+
+      describe('blobIndexByPaths', () => {
+        it('maps both paths of every blob to its position in flatBlobsList', () => {
+          const blob = (oldPath, newPath) => ({
+            type: 'blob',
+            filePaths: { old: oldPath, new: newPath },
+          });
+          useFileBrowser().tree = [
+            blob('a.js', 'a.js'),
+            blob('old.js', 'b.js'),
+            blob('b.js', 'b.js'),
+          ];
+          const { blobIndexByPaths } = useFileBrowser();
+
+          expect(blobIndexByPaths.get(blobPathsKey('a.js', 'a.js'))).toBe(0);
+          expect(blobIndexByPaths.get(blobPathsKey('old.js', 'b.js'))).toBe(1);
+          expect(blobIndexByPaths.get(blobPathsKey('b.js', 'b.js'))).toBe(2);
+          expect(blobIndexByPaths.get(blobPathsKey('x.js', 'x.js'))).toBeUndefined();
+        });
+      });
+
+      describe('blobPathsKey', () => {
+        it('tells apart pairs that would collide if joined with a separator', () => {
+          expect(blobPathsKey('a/b', 'c')).not.toBe(blobPathsKey('a', 'b/c'));
         });
       });
 
@@ -240,9 +297,14 @@ describe('FileBrowser store', () => {
           expect(rootGroup.tree).toEqual([mockFiles[3]]);
         });
 
-        it('returns an empty array when the tree is empty', () => {
-          useFileBrowser().tree = [];
-          expect(useFileBrowser().allBlobs).toEqual([]);
+        describe('when the tree is empty', () => {
+          beforeEach(() => {
+            useFileBrowser().tree = [];
+          });
+
+          it('returns an empty array', () => {
+            expect(useFileBrowser().allBlobs).toEqual([]);
+          });
         });
       });
     });
@@ -273,6 +335,48 @@ describe('FileBrowser store', () => {
       useFileBrowser().initFileBrowserVisibility();
       expect(useFileBrowser().fileBrowserVisible).toBe(false);
     });
+
+    describe('auto-hide with no stored preference', () => {
+      beforeEach(() => {
+        removeCookie(FILE_BROWSER_VISIBLE);
+      });
+
+      describe.each`
+        isDesktop | fileCount | expected
+        ${true}   | ${3}      | ${true}
+        ${true}   | ${1}      | ${false}
+        ${false}  | ${3}      | ${false}
+      `(
+        'when isDesktop=$isDesktop and fileCount=$fileCount',
+        ({ isDesktop, fileCount, expected }) => {
+          beforeEach(() => {
+            PanelBreakpointInstance.isDesktop.mockReturnValue(isDesktop);
+            useFileBrowser().tree = Array.from({ length: fileCount }, (_, i) => ({
+              type: 'blob',
+              path: `file${i}.js`,
+            }));
+          });
+
+          it(`sets visibility to ${expected}`, () => {
+            useFileBrowser().initFileBrowserVisibility({ autoHide: true });
+
+            expect(useFileBrowser().fileBrowserVisible).toBe(expected);
+          });
+        },
+      );
+
+      describe('when autoHide is not requested', () => {
+        beforeEach(() => {
+          PanelBreakpointInstance.isDesktop.mockReturnValue(false);
+
+          useFileBrowser().initFileBrowserVisibility();
+        });
+
+        it('ignores the heuristic', () => {
+          expect(useFileBrowser().fileBrowserVisible).toBe(true);
+        });
+      });
+    });
   });
 
   describe('browser drawer visibility', () => {
@@ -288,6 +392,16 @@ describe('FileBrowser store', () => {
     it('#toggleFileBrowserDrawerVisibility', () => {
       useFileBrowser().toggleFileBrowserDrawerVisibility();
       expect(useFileBrowser().fileBrowserDrawerVisible).toBe(true);
+    });
+  });
+
+  describe('search focus', () => {
+    it('#requestSearchFocus increments the request counter', () => {
+      expect(useFileBrowser().focusSearchRequest).toBe(0);
+      useFileBrowser().requestSearchFocus();
+      expect(useFileBrowser().focusSearchRequest).toBe(1);
+      useFileBrowser().requestSearchFocus();
+      expect(useFileBrowser().focusSearchRequest).toBe(2);
     });
   });
 });

@@ -27,7 +27,7 @@ RSpec.describe 'Pipelines', :js, feature_category: :continuous_integration do
         visit project_pipelines_path(project)
         wait_for_requests
         expect(page).to have_content('Show Pipeline ID')
-        expect(page).not_to have_link('New pipeline')
+        expect(page).to have_no_link('New pipeline')
       end
     end
   end
@@ -53,7 +53,7 @@ RSpec.describe 'Pipelines', :js, feature_category: :continuous_integration do
 
       before do
         stub_saas_features(identity_verification: true)
-        allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(true)
+        allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?).and_return(true)
 
         stub_ci_pipeline_to_return_yaml_file
 
@@ -85,7 +85,7 @@ RSpec.describe 'Pipelines', :js, feature_category: :continuous_integration do
 
         run_pipeline
 
-        expect(page).not_to have_content('Before you can run pipelines, we need to verify your account.')
+        expect(page).to have_no_content('Before you can run pipelines, we need to verify your account.')
       end
 
       context 'when user is a member of a paid namespace' do
@@ -96,7 +96,7 @@ RSpec.describe 'Pipelines', :js, feature_category: :continuous_integration do
         it 'does not prompt the user to verify their account' do
           expect { run_pipeline }.to change { Ci::Pipeline.count }.by(1)
 
-          expect(page).not_to have_content('Before you can run pipelines, we need to verify your account.')
+          expect(page).to have_no_content('Before you can run pipelines, we need to verify your account.')
         end
       end
     end

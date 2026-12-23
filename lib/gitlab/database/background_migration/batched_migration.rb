@@ -7,10 +7,11 @@ module Gitlab
         include Gitlab::Utils::StrongMemoize
 
         JOB_CLASS_MODULE = 'Gitlab::BackgroundMigration'
-        BATCH_CLASS_MODULE = "#{JOB_CLASS_MODULE}::BatchingStrategies"
+        BATCH_CLASS_MODULE = "#{JOB_CLASS_MODULE}::BatchingStrategies".freeze
         MAXIMUM_FAILED_RATIO = 0.5
         MINIMUM_JOBS = 50
         FINISHED_PROGRESS_VALUE = 100
+        MAX_ESTIMATED_PROGRESS_VALUE = 99
         MINIMUM_PAUSE_MS = 100
         DEFAULT_NUMBER_OF_JOBS = 20
         DEFAULT_EMA_ALPHA = 0.4
@@ -205,11 +206,11 @@ module Gitlab
                 is_cursor ? job.reset_attempts! : job.split_and_retry!
               end
 
-              self.execute!
+              execute!
             end
           end
 
-          self.execute!
+          execute!
         end
 
         def should_stop?
@@ -258,7 +259,7 @@ module Gitlab
         def prometheus_labels
           @prometheus_labels ||= {
             migration_id: id,
-            migration_identifier: "%s/%s.%s" % [job_class_name, table_name, column_name]
+            migration_identifier: format("%s/%s.%s", job_class_name, table_name, column_name)
           }
         end
 
@@ -327,18 +328,15 @@ module Gitlab
           "BatchedMigration[id: #{id}]"
         end
 
-        # Computes an estimation of the progress of the migration in percents.
-        #
-        # Because `total_tuple_count` is an estimation of the tuples based on DB statistics
-        # when the migration is complete there can actually be more or less tuples that initially
-        # estimated as `total_tuple_count` so the progress may not show 100%. For that reason when
-        # we know migration completed successfully, we just return the 100 value
+        # The sum of successful batch sizes can exceed `total_tuple_count`,
+        # which is estimated from database statistics. Cap progress at 99%
+        # until the migration is finished or finalized.
         def progress
           return FINISHED_PROGRESS_VALUE if finished? || finalized?
 
           return unless total_tuple_count.to_i > 0
 
-          100.0 * migrated_tuple_count / total_tuple_count
+          [100.0 * migrated_tuple_count / total_tuple_count, MAX_ESTIMATED_PROGRESS_VALUE].min
         end
 
         def compute_estimated_seconds_remaining

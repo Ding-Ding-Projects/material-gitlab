@@ -20,8 +20,8 @@ RSpec.describe IncidentManagement::IssuableEscalationStatuses::CreateService, fe
 
     status = incident.incident_management_issuable_escalation_status
 
-    expect(status.policy).to eq(nil)
-    expect(status.escalations_started_at).to eq(nil)
+    expect(status.policy).to be_nil
+    expect(status.escalations_started_at).to be_nil
     expect(status.status_name).to eq(alert_status_name)
   end
 end

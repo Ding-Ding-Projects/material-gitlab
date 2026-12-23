@@ -9,10 +9,10 @@ import {
   GlTableLite,
   GlTooltipDirective,
 } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import { __, sprintf } from '~/locale';
 import { CLUSTER_TYPES, STATUSES } from '../constants';
+import { useClustersList } from '../store';
 import AncestorNotice from './ancestor_notice.vue';
 import NodeErrorHelpText from './node_error_help_text.vue';
 import ClustersEmptyState from './clusters_empty_state.vue';
@@ -49,7 +49,7 @@ export default {
     },
   },
   computed: {
-    ...mapState([
+    ...mapState(useClustersList, [
       'clusters',
       'clustersPerPage',
       'loadingClusters',
@@ -122,7 +122,12 @@ export default {
     this.fetchClusters();
   },
   methods: {
-    ...mapActions(['fetchClusters', 'reportSentryError', 'setPage', 'setClustersPerPage']),
+    ...mapActions(useClustersList, [
+      'fetchClusters',
+      'reportSentryError',
+      'setPage',
+      'setClustersPerPage',
+    ]),
     k8sQuantityToGb(quantity) {
       if (!quantity) {
         return 0;

@@ -17,7 +17,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::Code, feature_categor
 
   describe '#payload' do
     it 'returns default payload' do
-      expect(subject.payload('foo')).to eq(
+      expect(code.payload('foo')).to eq(
         {
           instances: [
             {
@@ -34,7 +34,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::Code, feature_categor
 
   describe '#url' do
     it 'returns correct url replacing default value' do
-      expect(subject.url).to eq(
+      expect(code.url).to eq(
         'https://cloud.gitlab.com/ai/v1/proxy/vertex-ai/v1/projects/PROJECT/locations/LOCATION/publishers/google/models/code-bison:predict'
       )
     end
@@ -53,7 +53,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::Code, feature_categor
         topP: Gitlab::Llm::VertexAi::Configuration::DEFAULT_TOP_P
       }
 
-      expect(subject.as_json).to eq(attrs)
+      expect(code.as_json).to eq(attrs)
     end
   end
 end

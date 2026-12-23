@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure Grafana
 ---
 
@@ -21,6 +21,8 @@ and Grafana allows you to query the data to display graphs.
 Prerequisites:
 
 - Administrator access.
+- Your own Grafana instance with
+  [Prometheus configured as a data source](../prometheus/_index.md#prometheus-as-a-grafana-data-source).
 
 After setting up Grafana, you can enable a link to access it from the
 GitLab sidebar:
@@ -36,7 +38,7 @@ GitLab displays your link in the **Admin** area under **Monitoring** > **Metrics
 
 ## Required Scopes
 
-When setting up Grafana through the previous process, no scope shows in the screen in
+When setting up Grafana through the previous process, no scope shows on the screen in
 the **Admin** area under **Applications** > **GitLab Grafana**. However, the `read_user` scope is
 required and is provided to the application automatically. Setting any scope other than
 `read_user` without also including `read_user` leads to this error when you try to sign in using

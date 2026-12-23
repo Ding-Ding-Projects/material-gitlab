@@ -19,6 +19,24 @@ RSpec.describe WorkItems::CreatedEvent, feature_category: :code_suggestions do
     it 'sets event_type to :created' do
       expect(event.event_type).to eq(:created)
     end
+
+    describe 'work_item_type' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:type_trait, :type_name, :type_id) do
+        :issue | 'Issue' | 1
+        :task  | 'Task'  | 5
+      end
+
+      with_them do
+        let(:work_item) { create(:work_item, type_trait) }
+
+        it 'publishes the name of the system-defined type', :aggregate_failures do
+          expect(event.event_data[:work_item_type]).to eq(type_name)
+          expect(event.event_data[:work_item_type_id]).to eq(type_id)
+        end
+      end
+    end
   end
 
   it_behaves_like 'a cloud event with schema',
@@ -27,7 +45,8 @@ RSpec.describe WorkItems::CreatedEvent, feature_category: :code_suggestions do
       work_item_iid: 10,
       namespace_id: 100,
       project_id: 200,
-      work_item_type: 'issue',
+      work_item_type: 'Issue',
+      work_item_type_id: 1,
       confidential: false
     },
     missing_required: %i[work_item_id work_item_iid namespace_id work_item_type confidential],
@@ -37,6 +56,7 @@ RSpec.describe WorkItems::CreatedEvent, feature_category: :code_suggestions do
       namespace_id: 'not_an_integer',
       project_id: 'not_an_integer',
       work_item_type: 123,
+      work_item_type_id: 'not_an_integer',
       confidential: 'not_a_boolean'
     }
 end

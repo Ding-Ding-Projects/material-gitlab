@@ -52,15 +52,22 @@ describe('settledScrollIntoView', () => {
     expect(element.scrollIntoView).not.toHaveBeenCalled();
   });
 
-  it('aborts previous call when called again', () => {
-    const element2 = document.createElement('div');
-    root.appendChild(element2);
-    element2.scrollIntoView = jest.fn();
-    settledScrollIntoView(element, root);
-    settledScrollIntoView(element2, root);
-    element.scrollIntoView.mockClear();
-    root.dispatchEvent(new Event('contentvisibilityautostatechange', { bubbles: true }));
-    expect(element.scrollIntoView).not.toHaveBeenCalled();
-    expect(element2.scrollIntoView).toHaveBeenCalled();
+  describe('when called again', () => {
+    let element2;
+
+    beforeEach(() => {
+      element2 = document.createElement('div');
+      root.appendChild(element2);
+      element2.scrollIntoView = jest.fn();
+      settledScrollIntoView(element, root);
+      settledScrollIntoView(element2, root);
+    });
+
+    it('aborts previous call', () => {
+      element.scrollIntoView.mockClear();
+      root.dispatchEvent(new Event('contentvisibilityautostatechange', { bubbles: true }));
+      expect(element.scrollIntoView).not.toHaveBeenCalled();
+      expect(element2.scrollIntoView).toHaveBeenCalled();
+    });
   });
 });

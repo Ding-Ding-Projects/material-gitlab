@@ -94,16 +94,6 @@ RSpec.describe Security::ScanExecutionPolicies::ScanExecutionPolicy, feature_cat
         })
     end
 
-    let(:expected_rule_content) do
-      {
-        type: 'pipeline',
-        branches: %w[main],
-        pipeline_sources: {
-          including: %w[push web]
-        }
-      }
-    end
-
     it 'returns a Rules instance with correct values' do
       expect(rules).to be_a(Security::ScanExecutionPolicies::Rules)
 

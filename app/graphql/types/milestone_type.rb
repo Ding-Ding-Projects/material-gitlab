@@ -83,6 +83,7 @@ module Types
       description: 'Milestone statistics.'
 
     field :releases, ::Types::ReleaseType.connection_type,
+      feature_category: :release_orchestration,
       null: true,
       description: 'Releases associated with the milestone.'
 

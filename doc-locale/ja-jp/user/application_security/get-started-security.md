@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: アプリケーションをテストし、脆弱性を解決します。
 title: アプリケーションの保護を始める
 ---
@@ -36,7 +36,7 @@ title: アプリケーションの保護を始める
 GitLabセキュリティスキャンを初めて設定する場合は、まず1つのプロジェクトから始めることをおすすめします。プロジェクトは次の条件を満たしている必要があります。
 
 - 組織で一般的に使用しているプログラミング言語とテクノロジーを採用していること。一部のスキャン機能は言語によって動作が異なるためです。
-- チームの日常業務を妨げることなく、必須の承認など、新しい設定を試せること。トラフィックの多いプロジェクトをコピーするか、アクティビティーが少ないプロジェクトを選択するとよいでしょう。
+- チームの日常業務を妨げることなく、必須の承認など、新しい設定を試せること。トラフィックの多いプロジェクトをコピーするか、アクティビティが少ないプロジェクトを選択するとよいでしょう。
 
 ## ステップ3: スキャンを有効にする {#step-3-enable-scanning}
 
@@ -77,7 +77,7 @@ GitLabセキュリティスキャンを初めて設定する場合は、まず1�
 
 スキャン実行ポリシーを使用して、スケジュールされたセキュリティスキャンジョブを適用します。これらのスケジュールされたジョブは、コンプライアンスフレームワークパイプラインや、プロジェクトの`.gitlab-ci.yml`ファイルで定義されている場合がある他のセキュリティスキャンとは独立して実行されます。
 
-スケジュールされたスキャンは、開発アクティビティーが少なく、パイプラインスキャンの頻度が低いプロジェクトや重要なブランチで特に有用です。
+スケジュールされたスキャンは、開発アクティビティが少なく、パイプラインスキャンの頻度が低いプロジェクトや重要なブランチで特に有用です。
 
 詳細については、以下を参照してください。
 

@@ -191,11 +191,6 @@ export default {
       this.$emit('delete-pod', pod);
     },
   },
-  i18n: {
-    podsTitle: s__('Environment|Pods'),
-    searchPlaceholder: s__('Environment|Search pod name'),
-    filteredText: s__('Environment|Showing search results with the status %{status}.'),
-  },
   PAGE_SIZE: 10,
   PODS_TABLE_FIELDS,
 };
@@ -203,7 +198,7 @@ export default {
 <template>
   <gl-tab>
     <template #title>
-      {{ $options.i18n.podsTitle }}
+      {{ s__('Environment|Pods') }}
       <gl-badge class="gl-tab-counter-badge">{{ podsCount }}</gl-badge>
     </template>
 
@@ -212,7 +207,7 @@ export default {
     <template v-else-if="!error">
       <gl-search-box-by-type
         v-model.trim="podsSearch"
-        :placeholder="$options.i18n.searchPlaceholder"
+        :placeholder="s__('Environment|Search pod name')"
         class="gl-mt-5"
       />
 
@@ -221,7 +216,7 @@ export default {
         class="gl-mt-5 gl-rounded-base gl-bg-strong gl-p-5"
         data-testid="pods-filtered-message"
       >
-        <gl-sprintf :message="$options.i18n.filteredText">
+        <gl-sprintf :message="s__('Environment|Showing search results with the status %{status}.')">
           <template #status>{{ statusFilter }}</template>
         </gl-sprintf>
       </div>

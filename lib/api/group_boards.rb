@@ -19,13 +19,14 @@ module API
     end
 
     params do
-      requires :id, type: String, desc: 'The ID of a group'
+      requires :id, type: String, desc: 'ID or URL-encoded path of the group.'
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       segment ':id/boards' do
         desc 'List all group issue boards in a group' do
           detail 'Lists all group issue boards for a specified group.'
           success Entities::Board
+          is_array true
           tags ['boards']
         end
         params do
@@ -43,7 +44,7 @@ module API
           tags ['boards']
         end
         params do
-          requires :board_id, type: Integer, desc: 'The ID of a board'
+          requires :board_id, type: Integer, desc: 'ID of the board.'
         end
         route_setting :authorization, permissions: :read_issue_board, boundary_type: :group
         get '/:board_id' do
@@ -57,7 +58,7 @@ module API
           tags ['boards']
         end
         params do
-          requires :board_id, type: Integer, desc: 'The ID of a board'
+          requires :board_id, type: Integer, desc: 'ID of the board.'
           use :update_params
         end
         route_setting :authorization, permissions: :update_issue_board, boundary_type: :group
@@ -69,12 +70,13 @@ module API
       end
 
       params do
-        requires :board_id, type: Integer, desc: 'The ID of a board'
+        requires :board_id, type: Integer, desc: 'ID of the board.'
       end
       segment ':id/boards/:board_id' do
         desc 'List all group issue board lists' do
           detail 'Lists all group issue board lists for a specified board. Does not include `open` and `closed` lists.'
           success Entities::List
+          is_array true
           tags ['boards']
         end
         params do
@@ -92,7 +94,7 @@ module API
           tags ['boards']
         end
         params do
-          requires :list_id, type: Integer, desc: 'The ID of a list'
+          requires :list_id, type: Integer, desc: "ID of the board's list."
         end
         route_setting :authorization, permissions: :read_issue_board_list, boundary_type: :group
         get '/lists/:list_id' do
@@ -101,7 +103,8 @@ module API
         end
 
         desc 'Create a group issue board list' do
-          detail 'Creates a group issue board list for a specified board.'
+          detail 'Creates a group issue board list for a specified board. For status lists, the response includes a ' \
+            '`status` object.'
           success Entities::List
           tags ['boards']
         end
@@ -121,8 +124,8 @@ module API
           tags ['boards']
         end
         params do
-          requires :list_id,  type: Integer, desc: 'The ID of a list'
-          requires :position, type: Integer, desc: 'The position of the list'
+          requires :list_id,  type: Integer, desc: "ID of the board's list."
+          requires :position, type: Integer, desc: 'Position of the list.'
         end
         route_setting :authorization, permissions: :update_issue_board_list, boundary_type: :group
         put '/lists/:list_id' do
@@ -136,11 +139,11 @@ module API
         desc 'Delete a group issue board list' do
           detail 'Deletes a specified group issue board list. Only for administrators and users with the Owner ' \
             'role for the group.'
-          success Entities::List
+          success code: 204, message: 'List was deleted'
           tags ['boards']
         end
         params do
-          requires :list_id, type: Integer, desc: 'The ID of a board list'
+          requires :list_id, type: Integer, desc: "ID of the board's list."
         end
         route_setting :authorization, permissions: :delete_issue_board_list, boundary_type: :group
         delete "/lists/:list_id" do

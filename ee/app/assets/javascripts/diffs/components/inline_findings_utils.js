@@ -1,11 +1,5 @@
 import { groupBy } from 'lodash-es';
 
-export const fileLineCodequality = (file, line, codequalityData) => {
-  const fileDiff = codequalityData?.files?.[file] || [];
-  const lineDiff = fileDiff.filter((violation) => violation.line === line);
-  return lineDiff;
-};
-
 const mapSastFinding = (finding) => ({
   line: parseInt(finding.location.startLine, 10),
   description: finding.description,
@@ -18,17 +12,9 @@ const mapSastFinding = (finding) => ({
   title: finding.title,
 });
 
-export const fileLineSast = (file, line, sastData) =>
-  (sastData?.added || [])
-    .filter(
-      (finding) =>
-        finding.location.file === file && parseInt(finding.location.startLine, 10) === line,
-    )
-    .map(mapSastFinding);
-
 export const groupSastFindingsByLine = (file, sastData) => {
   const findings = (sastData?.added || [])
     .filter((finding) => finding.location.file === file)
-    .map(mapSastFinding);
+    .map((finding) => mapSastFinding(finding));
   return groupBy(findings, 'line');
 };

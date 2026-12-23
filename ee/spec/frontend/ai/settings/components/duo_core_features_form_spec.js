@@ -11,7 +11,7 @@ const duoCorePrerequisitesPath = `${DOCS_URL}/user/duo_agent_platform/#prerequis
 describe('DuoCoreFeaturesForm', () => {
   let wrapper;
 
-  const createComponent = ({ props = {}, provide = {}, glFeatures = {} } = {}) => {
+  const createComponent = ({ props = {}, provide = {} } = {}) => {
     return shallowMountExtended(DuoCoreFeaturesForm, {
       propsData: {
         disabledCheckbox: false,
@@ -20,10 +20,6 @@ describe('DuoCoreFeaturesForm', () => {
       },
       provide: {
         isSaaS: true,
-        glFeatures: {
-          noDuoClassicForDuoCoreUsers: true,
-          ...glFeatures,
-        },
         ...provide,
       },
       stubs: {
@@ -55,13 +51,17 @@ describe('DuoCoreFeaturesForm', () => {
     expect(findFormCheckbox().text()).toContain('Turn on GitLab Duo Agent Platform access');
   });
 
-  it('sets initial checkbox state based on duoCoreFeaturesEnabled prop when unselected', () => {
-    expect(findFormCheckbox().attributes('checked')).toBe(undefined);
+  describe('when unselected', () => {
+    it('sets initial checkbox state based on duoCoreFeaturesEnabled prop', () => {
+      expect(findFormCheckbox().attributes('checked')).toBe(undefined);
+    });
   });
 
-  it('emits change event when checkbox is clicked', () => {
-    findFormCheckbox().vm.$emit('change');
-    expect(wrapper.emitted('change')).toEqual([[false]]);
+  describe('when checkbox is clicked', () => {
+    it('emits change event', () => {
+      findFormCheckbox().vm.$emit('change');
+      expect(wrapper.emitted('change')).toEqual([[false]]);
+    });
   });
 
   it('renders correct links', () => {
@@ -127,40 +127,5 @@ describe('DuoCoreFeaturesForm', () => {
     await wrapper.setProps({ disabledCheckbox: true });
 
     expect(findFormCheckbox().props('disabled')).toBeDefined();
-  });
-
-  describe('when no_duo_classic_for_duo_core_users feature flag is disabled', () => {
-    beforeEach(() => {
-      wrapper = createComponent({ glFeatures: { noDuoClassicForDuoCoreUsers: false } });
-    });
-
-    it('renders the legacy subtitle', () => {
-      expect(wrapper.text()).toMatch(
-        'When this setting is turned on, users can access features included in the GitLab Duo Core add-on',
-      );
-    });
-
-    it('renders the legacy checkbox label', () => {
-      expect(findFormCheckbox().text()).toContain('Turn on features for GitLab Duo Core');
-    });
-
-    it('does not render the prerequisites link', () => {
-      const glLinks = wrapper.findAllComponents(GlLink);
-      const linkHrefs = glLinks.wrappers.map((link) => link.props('href'));
-
-      expect(linkHrefs).not.toContain(duoCorePrerequisitesPath);
-    });
-
-    it('does not render prerequisites link text in help text', () => {
-      expect(wrapper.text()).not.toContain(
-        'What are the prerequisites for the GitLab Duo Agent Platform',
-      );
-    });
-
-    it('renders the legacy help text without prerequisites', () => {
-      expect(wrapper.text()).toMatch(
-        'This setting applies to the top-level group. By turning on these features, you accept the GitLab Duo AI Terms unless your organization has a separate agreement with GitLab that governs AI usage.',
-      );
-    });
   });
 });

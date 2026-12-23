@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe AsyncDeviseEmail, feature_category: :system_access do
+  before do
+    allow(Ability).to receive(:allowed?).and_call_original
+  end
+
   let_it_be(:user) { create(:user) }
 
   describe '#send_devise_notification' do
@@ -43,8 +47,7 @@ RSpec.describe AsyncDeviseEmail, feature_category: :system_access do
 
     context 'when the user cannot receive notifications' do
       before do
-        allow(user).to receive(:can?).with(:receive_notifications).and_return(false)
-        allow(user).to receive(:can?).with(:receive_confirmation_instructions).and_return(false)
+        stub_ability(user, :global, receive_notifications: false, receive_confirmation_instructions: false)
       end
 
       it 'does not send the notification' do
@@ -57,7 +60,7 @@ RSpec.describe AsyncDeviseEmail, feature_category: :system_access do
 
       context 'when the user can only receive confirmation instructions' do
         before do
-          allow(user).to receive(:can?).with(:receive_confirmation_instructions).and_return(true)
+          stub_ability(user, :global, receive_confirmation_instructions: true)
         end
 
         it 'sends confirmation instructions' do
@@ -79,8 +82,7 @@ RSpec.describe AsyncDeviseEmail, feature_category: :system_access do
 
       context 'when the user can receive notifications but not confirmation instructions' do
         before do
-          allow(user).to receive(:can?).with(:receive_notifications).and_return(true)
-          allow(user).to receive(:can?).with(:receive_confirmation_instructions).and_return(false)
+          stub_ability(user, :global, receive_notifications: true, receive_confirmation_instructions: false)
         end
 
         it 'sends confirmation instructions' do
@@ -90,6 +92,22 @@ RSpec.describe AsyncDeviseEmail, feature_category: :system_access do
           result = user.send(:send_devise_notification, notification, *args)
           expect(result).to be true
         end
+      end
+    end
+
+    context 'when sent for an Email' do
+      let_it_be(:email) { create(:email, user: user) }
+
+      before do
+        allow(email).to receive(:devise_mailer).and_return(mailer_double)
+      end
+
+      it 'checks the permissions of the email user' do
+        expect(Ability).to receive(:allowed?).with(user, :receive_confirmation_instructions).and_return(false)
+        expect(Ability).to receive(:allowed?).with(user, :receive_notifications).and_return(false)
+        expect(mailer_double).not_to receive(notification)
+
+        expect(email.send(:send_devise_notification, notification, *args)).to be true
       end
     end
   end

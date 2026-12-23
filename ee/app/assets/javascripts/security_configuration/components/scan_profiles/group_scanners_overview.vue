@@ -17,11 +17,31 @@ import groupAnalyzerStatusesQuery from 'ee/security_configuration/graphql/scan_p
 import groupSecurityPostureCountersQuery from 'ee/security_configuration/graphql/scan_profiles/group_security_posture_counters.query.graphql';
 import {
   SCAN_PROFILE_SCANNER_HEALTH_PENDING,
-  SCAN_PROFILE_CATEGORIES,
+  SCAN_PROFILE_TYPE_DEPENDENCY_SCANNING,
+  SCAN_PROFILE_TYPE_SAST,
+  SCAN_PROFILE_TYPE_SECRET_DETECTION,
 } from '~/security_configuration/constants';
+import {
+  STATUS_FILTER_TO_VARIABLES,
+  STATUS_NEEDS_ATTENTION,
+  STATUS_STALE_SCANS,
+  STATUS_UNPROTECTED,
+} from 'ee/security_inventory/constants';
 import { ROUTE_ENABLE_SCANNERS } from '../enable_scanners_wizard/constants';
+import { getAvailableScanProfiles } from '../utils';
 import StatisticsCardRow from './statistics_card_row.vue';
 import ProjectsListModal from './projects_list_modal.vue';
+import ScanProfileDrawer from './scan_profile_drawer.vue';
+
+const TH_CLASS = '!gl-bg-strong !gl-border-0 gl-w-1/3 [.gl-table_&:hover]:!gl-bg-strong';
+const TD_CLASS = '!gl-border-t-0';
+
+// The drawer can manage scanners with a typed configuration in the GraphQL union.
+const MANAGEABLE_SCAN_TYPES = [
+  SCAN_PROFILE_TYPE_SAST,
+  SCAN_PROFILE_TYPE_SECRET_DETECTION,
+  SCAN_PROFILE_TYPE_DEPENDENCY_SCANNING,
+];
 
 export default {
   name: 'GroupScannersOverview',
@@ -36,6 +56,7 @@ export default {
     SegmentedBar,
     StatisticsCardRow,
     ProjectsListModal,
+    ScanProfileDrawer,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -50,9 +71,9 @@ export default {
       update: (data) => {
         // Sort recommended profiles last so they win the Map dedupe below,
         // regardless of API response order.
-        const prioritized = (data?.group?.availableSecurityScanProfiles ?? [])
-          .filter((profile) => Boolean(SCAN_PROFILE_CATEGORIES[profile.scanType]))
-          .sort((a, b) => Number(a.gitlabRecommended) - Number(b.gitlabRecommended));
+        const prioritized = getAvailableScanProfiles(data).sort(
+          (a, b) => Number(a.gitlabRecommended) - Number(b.gitlabRecommended),
+        );
         return Array.from(
           new Map(prioritized.map((profile) => [profile.scanType, profile])).values(),
         );
@@ -89,6 +110,8 @@ export default {
       hasCardError: false,
       selectedFilters: {},
       selectedTitle: '',
+      selectedScanType: '',
+      isProfileDrawerOpen: false,
     };
   },
   computed: {
@@ -107,7 +130,7 @@ export default {
       );
     },
     totalProjectsCount() {
-      return this.groupAnalyzerStatuses[0]?.totalProjectsCount ?? 0;
+      return this.securityPostureCounters.total ?? 0;
     },
     unprotectedProjectsCount() {
       return Math.max(
@@ -163,7 +186,7 @@ export default {
               totalCount: this.totalProjectsCount,
             },
           ),
-          filters: { hasScanners: false },
+          filters: STATUS_FILTER_TO_VARIABLES[STATUS_UNPROTECTED],
         },
         {
           title: s__('SecurityConfiguration|Scanners enabled'),
@@ -187,22 +210,33 @@ export default {
             'SecurityConfiguration|Projects with scan failures',
             this.securityPostureCounters.withFailures ?? 0,
           ),
-          filters: { hasFailedOrWarning: true },
+          filters: STATUS_FILTER_TO_VARIABLES[STATUS_NEEDS_ATTENTION],
         },
         {
           title: s__('SecurityConfiguration|Stale scans'),
           value: this.securityPostureCounters.withStale ?? 0,
           description: n__(
-            'SecurityConfiguration|Project not scanned in 90+ days',
-            'SecurityConfiguration|Projects not scanned in 90+ days',
+            'SecurityConfiguration|Project with a scanner missing from three consecutive default branch pipelines',
+            'SecurityConfiguration|Projects with a scanner missing from three consecutive default branch pipelines',
             this.securityPostureCounters.withStale ?? 0,
           ),
-          filters: { hasStale: true },
+          filters: STATUS_FILTER_TO_VARIABLES[STATUS_STALE_SCANS],
         },
       ];
     },
   },
   methods: {
+    canManageProfilesFor(scanType) {
+      return MANAGEABLE_SCAN_TYPES.includes(scanType);
+    },
+    openProfileDrawer(scanType) {
+      this.selectedScanType = scanType;
+      this.isProfileDrawerOpen = true;
+    },
+    closeProfileDrawer() {
+      // Keep the scan type so the title holds steady while the drawer animates shut.
+      this.isProfileDrawerOpen = false;
+    },
     handleProjectsModalOpen(card) {
       this.selectedFilters = card.filters ?? {};
       this.selectedTitle = card.title;
@@ -266,20 +300,20 @@ export default {
     {
       key: 'scanType',
       label: s__('SecurityConfiguration|Scanner'),
-      tdClass: '!gl-bg-default !gl-border-none',
-      thClass: 'gl-w-3/8',
+      tdClass: TD_CLASS,
+      thClass: `${TH_CLASS} gl-rounded-l-xl`,
     },
     {
       key: 'coverage',
       label: s__('SecurityConfiguration|Project coverage'),
-      tdClass: '!gl-bg-default !gl-border-none !gl-align-middle',
-      thClass: 'gl-w-1/2',
+      tdClass: `${TD_CLASS} !gl-align-middle`,
+      thClass: TH_CLASS,
     },
     {
       key: 'actions',
       label: '',
-      tdClass: '!gl-bg-default !gl-border-none gl-text-right',
-      thClass: 'gl-w-1/8',
+      tdClass: `${TD_CLASS} gl-text-right`,
+      thClass: `${TH_CLASS} gl-rounded-r-xl`,
     },
   ],
   SCAN_PROFILE_SCANNER_HEALTH_PENDING,
@@ -339,8 +373,8 @@ export default {
       :items="availableScanners"
       :busy="isScannerListLoading"
       show-empty
-      table-class="!gl-bg-strong gl-rounded-xl"
-      borderless
+      table-class="gl-border-separate gl-border-spacing-0"
+      tbody-tr-class="[&:last-child>td]:!gl-border-b-0"
     >
       <template #empty>
         <div class="gl-py-6 gl-text-center">
@@ -398,11 +432,25 @@ export default {
       </template>
       <template #cell(actions)="{ item }">
         <gl-button
+          v-if="canManageProfilesFor(item.scanType)"
+          category="tertiary"
+          class="gl-mr-2"
+          data-testid="manage-profiles-button"
+          @click="openProfileDrawer(item.scanType)"
+          >{{ s__('SecurityConfiguration|Manage profiles') }}</gl-button
+        >
+        <gl-button
           :to="{ name: 'scanner_details', params: { scanner_key: item.scanType } }"
           data-testid="view-details-button"
           >{{ __('View details') }}</gl-button
         >
       </template>
     </gl-table>
+
+    <scan-profile-drawer
+      :open="isProfileDrawerOpen"
+      :scan-type="selectedScanType"
+      @close="closeProfileDrawer"
+    />
   </div>
 </template>

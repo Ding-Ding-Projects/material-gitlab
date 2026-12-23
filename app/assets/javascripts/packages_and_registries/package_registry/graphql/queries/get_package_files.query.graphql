@@ -10,7 +10,8 @@ query getPackageFiles(
 ) {
   package(id: $id) {
     id
-    packageFiles(after: $after, before: $before, first: $first, last: $last) {
+    packageFiles(after: $after, before: $before, first: $first, last: $last)
+      @connection(key: "packageFiles") {
       pageInfo {
         ...PageInfo
       }

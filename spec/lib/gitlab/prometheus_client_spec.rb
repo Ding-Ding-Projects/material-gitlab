@@ -20,13 +20,13 @@ RSpec.describe Gitlab::PrometheusClient do
     it 'returns true when status code is 200 and healthy response body' do
       stub_request(:get, subject.health_url).to_return(status: 200, body: described_class::HEALTHY_RESPONSE)
 
-      expect(subject.healthy?).to eq(true)
+      expect(subject.healthy?).to be(true)
     end
 
     it 'returns false when status code is 200 and unhealthy response body' do
       stub_request(:get, subject.health_url).to_return(status: 200, body: '')
 
-      expect(subject.healthy?).to eq(false)
+      expect(subject.healthy?).to be(false)
     end
 
     it 'raises error when status code not 200' do
@@ -40,14 +40,14 @@ RSpec.describe Gitlab::PrometheusClient do
     it 'returns true when status code is 200' do
       stub_request(:get, subject.ready_url).to_return(status: 200, body: 'Prometheus is Ready.\n')
 
-      expect(subject.ready?).to eq(true)
+      expect(subject.ready?).to be(true)
     end
 
     it 'returns false when status code is not 200' do
       [503, 500].each do |code|
         stub_request(:get, subject.ready_url).to_return(status: code, body: 'Service Unavailable')
 
-        expect(subject.ready?).to eq(false)
+        expect(subject.ready?).to be(false)
       end
     end
 
@@ -287,6 +287,17 @@ RSpec.describe Gitlab::PrometheusClient do
       end
     end
 
+    context 'when a step is passed' do
+      let(:query_url) { prometheus_query_range_url(prometheus_query, step: 120) }
+
+      it 'passes it in the requested URL instead of computing one' do
+        req_stub = stub_prometheus_request(query_url, body: prometheus_values_body('vector'))
+
+        subject.query_range(prometheus_query, step: 120)
+        expect(req_stub).to have_been_requested
+      end
+    end
+
     context 'when request returns vector results' do
       it 'returns nil' do
         req_stub = stub_prometheus_request(query_url, body: prometheus_values_body('vector'))
@@ -412,7 +423,7 @@ RSpec.describe Gitlab::PrometheusClient do
         context "with response code" do
           let(:response_error) do
             response = Net::HTTPResponse.new(1.1, 400, '{}sumpthin')
-            allow(response).to receive(:body) { '{}' }
+            allow(response).to receive(:body).and_return('{}')
             Gitlab::HTTP::ResponseError.new(response)
           end
 

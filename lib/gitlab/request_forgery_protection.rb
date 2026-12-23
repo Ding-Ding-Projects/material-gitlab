@@ -6,6 +6,8 @@
 
 module Gitlab
   module RequestForgeryProtection
+    SAFE_REQUEST_METHODS = %w[GET HEAD].freeze
+
     class Controller < BaseActionController
       protect_from_forgery with: :exception, prepend: true
 
@@ -30,13 +32,20 @@ module Gitlab
       app.call(env)
     end
 
-    def self.verified?(env)
-      minimal_env = env.slice('REQUEST_METHOD', 'rack.session', 'HTTP_X_CSRF_TOKEN')
-                      .merge('rack.input' => StringIO.new(''))
+    # @note Pass the request's own env, not a copy. Rack 3 reads the body only once and
+    #   caches the parsed form in env, so parsing a copy leaves the body empty for later readers.
+    #   To verify as another method, such as POST, pass request_method instead of changing env.
+    def self.verified?(env, request_method: env['REQUEST_METHOD'])
+      # ActionController's verified_request? is unconditionally true for GET and HEAD, so
+      # returning early skips a controller dispatch on every request without a token.
+      return true if SAFE_REQUEST_METHODS.include?(request_method)
+
+      minimal_env = env.slice('rack.session', 'HTTP_X_CSRF_TOKEN')
+                      .merge('REQUEST_METHOD' => request_method, 'rack.input' => StringIO.new(''))
 
       # The CSRF token for some requests is in the form instead of headers.
       # This line of code is used to accommodate this situation. See: https://gitlab.com/gitlab-org/gitlab/-/issues/443398
-      minimal_env['HTTP_X_CSRF_TOKEN'] ||= Rack::Request.new(env.dup).params['authenticity_token']
+      minimal_env['HTTP_X_CSRF_TOKEN'] ||= authenticity_token_from_form(env)
 
       call(minimal_env)
 
@@ -44,5 +53,14 @@ module Gitlab
     rescue ActionController::InvalidAuthenticityToken
       false
     end
+
+    # @note Rack 3 leaves the input at EOF, so rewind it for apps that read the raw body.
+    def self.authenticity_token_from_form(env)
+      Rack::Request.new(env).params['authenticity_token']
+    ensure
+      input = env[Rack::RACK_INPUT]
+      input.rewind if input.respond_to?(:rewind)
+    end
+    private_class_method :authenticity_token_from_form
   end
 end

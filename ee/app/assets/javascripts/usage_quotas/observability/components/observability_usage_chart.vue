@@ -1,7 +1,6 @@
 <script>
 import { GlColumnChart } from '@gitlab/ui/src/charts';
 import { formatDate } from '~/lib/utils/datetime/date_format_utility';
-import { __ } from '~/locale';
 import { numberToHumanSize, numberToMetricPrefix } from '~/lib/utils/number_utils';
 import { convertNanoToMs } from '~/lib/utils/datetime_utility';
 
@@ -19,9 +18,6 @@ export default {
       type: String,
       required: true,
     },
-  },
-  i18n: {
-    xAxisTitle: __('Date'),
   },
   computed: {
     chartData() {
@@ -50,7 +46,7 @@ export default {
   <gl-column-chart
     :bars="chartData"
     :y-axis-title="title"
-    :x-axis-title="$options.i18n.xAxisTitle"
+    :x-axis-title="__('Date')"
     x-axis-type="category"
   >
     <template #tooltip-value="params">{{ tooltipValue(params) }}</template>

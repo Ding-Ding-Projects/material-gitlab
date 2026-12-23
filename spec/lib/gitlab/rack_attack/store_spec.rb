@@ -42,22 +42,22 @@ RSpec.describe Gitlab::RackAttack::Store, :clean_gitlab_redis_rate_limiting, fea
   end
 
   describe '#read' do
-    subject { store.read(key) }
+    subject(:read) { store.read(key) }
 
     it 'reads the namespaced key' do
       with_redis { |r| r.set(namespaced_key, '123') }
 
-      expect(subject).to eq('123')
+      expect(read).to eq('123')
     end
   end
 
   describe '#write' do
-    subject { store.write(key, '123', options) }
+    subject(:write) { store.write(key, '123', options) }
 
     let(:options) { {} }
 
     it 'sets the key' do
-      subject
+      write
 
       with_redis do |redis|
         expect(redis.get(namespaced_key)).to eq('123')
@@ -69,7 +69,7 @@ RSpec.describe Gitlab::RackAttack::Store, :clean_gitlab_redis_rate_limiting, fea
       let(:options) { { expires_in: 456 } }
 
       it 'sets the key with expiry' do
-        subject
+        write
 
         with_redis do |redis|
           expect(redis.get(namespaced_key)).to eq('123')
@@ -80,23 +80,23 @@ RSpec.describe Gitlab::RackAttack::Store, :clean_gitlab_redis_rate_limiting, fea
   end
 
   describe '#delete' do
-    subject { store.delete(key) }
+    subject(:delete) { store.delete(key) }
 
-    it { expect(subject).to eq(0) }
+    it { expect(delete).to eq(0) }
 
     context 'when the key exists' do
       before do
         with_redis { |r| r.set(namespaced_key, '123') }
       end
 
-      it { expect(subject).to eq(1) }
+      it { expect(delete).to eq(1) }
     end
   end
 
   describe '#with' do
-    subject { store.send(:with, &:ping) }
+    subject(:with_ping) { store.send(:with, &:ping) }
 
-    it { expect(subject).to eq('PONG') }
+    it { expect(with_ping).to eq('PONG') }
 
     context 'when redis is unavailable' do
       before do
@@ -108,7 +108,7 @@ RSpec.describe Gitlab::RackAttack::Store, :clean_gitlab_redis_rate_limiting, fea
         allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
       end
 
-      it { expect(subject).to eq(nil) }
+      it { expect(with_ping).to be_nil }
     end
   end
 end

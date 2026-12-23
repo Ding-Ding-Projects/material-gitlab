@@ -34,18 +34,19 @@ describe('JiraIssuesNote', () => {
       expect(wrapper.html()).toMatchSnapshot();
     });
 
-    it.each`
+    describe.each`
       id           | expectedTimeAgoHref
       ${undefined} | ${'#'}
       ${'1234'}    | ${'#1234'}
-    `(
-      'sets "time ago" link to $expectedTimeAgoHref when id is $id',
-      ({ id, expectedTimeAgoHref }) => {
+    `('when id is $id', ({ id, expectedTimeAgoHref }) => {
+      beforeEach(() => {
         createComponent({ props: { id } });
+      });
 
+      it(`sets "time ago" link to ${expectedTimeAgoHref}`, () => {
         expect(findTimeAgoLink().attributes('href')).toBe(expectedTimeAgoHref);
-      },
-    );
+      });
+    });
 
     describe('with badge slot', () => {
       it('renders slot content', () => {

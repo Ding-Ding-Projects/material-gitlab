@@ -8,6 +8,7 @@ module Types
         description 'Nuget metadata'
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :icon_url, GraphQL::Types::String, null: true, description: 'Icon URL of the Nuget package.'
         field :id, ::Types::GlobalIDType[::Packages::Nuget::Metadatum], null: false, description: 'ID of the metadatum.'

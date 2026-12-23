@@ -20,7 +20,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWebSearchService, feature_category: :du
 
     context 'when user does not have permission to update workflow' do
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(false)
       end
 
       it 'returns unauthorized error', :aggregate_failures do
@@ -32,7 +33,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWebSearchService, feature_category: :du
 
     context 'when user has permission to update workflow' do
       before do
-        allow(user).to receive(:can?).with(:update_duo_workflow, workflow).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, workflow).and_return(true)
       end
 
       context 'when enabling web search' do

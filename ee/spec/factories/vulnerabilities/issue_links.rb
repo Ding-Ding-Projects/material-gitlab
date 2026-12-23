@@ -2,8 +2,8 @@
 
 FactoryBot.define do
   factory :vulnerabilities_issue_link, class: 'Vulnerabilities::IssueLink' do
-    vulnerability
-    issue
+    vulnerability { association(:vulnerability, **{ project: project }.compact) }
+    issue { association(:issue, project: vulnerability.project) }
 
     trait :created do
       link_type { :created }
@@ -15,13 +15,6 @@ FactoryBot.define do
 
     transient do
       project { nil }
-    end
-
-    after(:build) do |link, evaluator|
-      if evaluator.project
-        link.vulnerability = create(:vulnerability, project: evaluator.project)
-        link.issue = create(:issue, project: evaluator.project)
-      end
     end
   end
 end

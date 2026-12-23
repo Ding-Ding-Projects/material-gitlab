@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Kerberos::Authentication do
+RSpec.describe Gitlab::Kerberos::Authentication, feature_category: :system_access do
   before do
     described_class.krb5_class # eager load Krb5Auth::Krb5
   end

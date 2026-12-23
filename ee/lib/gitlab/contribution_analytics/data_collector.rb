@@ -5,6 +5,8 @@ module Gitlab
     class DataCollector
       include Gitlab::Utils::StrongMemoize
 
+      MAX_RANGE_DAYS = 93
+
       EVENT_TYPES = %i[push issues_created issues_closed merge_requests_closed merge_requests_created merge_requests_merged merge_requests_approved total_events].freeze
 
       attr_reader :group, :from, :to
@@ -21,9 +23,7 @@ module Gitlab
 
       def events
         @events ||= raw_counts.transform_keys do |author_id, target_type, action|
-          Event.new(author_id: author_id, target_type: target_type, action: action).tap do |event|
-            event.readonly!
-          end
+          Event.new(author_id: author_id, target_type: target_type, action: action).tap(&:readonly!)
         end
       end
 

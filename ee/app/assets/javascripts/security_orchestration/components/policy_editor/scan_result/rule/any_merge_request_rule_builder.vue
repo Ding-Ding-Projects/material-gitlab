@@ -26,11 +26,6 @@ const COMMIT_LISTBOX_ITEMS = [
 
 export default {
   COMMIT_LISTBOX_ITEMS,
-  i18n: {
-    anyMergeRequestRuleCopy: s__(
-      'ScanResultPolicy|On %{scanType} when %{commitType} that targets %{branches} %{branchExceptions}',
-    ),
-  },
   name: 'AnyMergeRequestRuleBuilder',
   components: {
     BranchExceptionSelector,
@@ -90,7 +85,13 @@ export default {
     <template #content>
       <section-layout class="!gl-bg-default" :type="initRule.type" :show-remove-button="false">
         <template #content>
-          <gl-sprintf :message="$options.i18n.anyMergeRequestRuleCopy">
+          <gl-sprintf
+            :message="
+              s__(
+                'ScanResultPolicy|On %{scanType} when %{commitType} that targets %{branches} %{branchExceptions}',
+              )
+            "
+          >
             <template #scanType>
               <scan-type-select :scan-type="initRule.type" @select="setScanType" />
             </template>

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Dora::Configuration do
+RSpec.describe Dora::Configuration, feature_category: :dora_metrics do
   subject { build :dora_configuration }
 
   describe 'associations' do

@@ -11,6 +11,33 @@ RSpec.describe DraftNotes::CreateService, feature_category: :code_review_workflo
     described_class.new(merge_request, user, params).execute
   end
 
+  describe 'rate limiting', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_application_setting(draft_notes_create_limit: 1)
+    end
+
+    it 'raises an error and creates no draft note once the user is over the limit, without limiting other users' do
+      create_draft(note: 'First')
+
+      expect { create_draft(note: 'Second') }
+        .to raise_error(RateLimitedService::RateLimitedError)
+        .and not_change { DraftNote.count }
+
+      other_user = create(:user, developer_of: project)
+
+      expect { described_class.new(merge_request, other_user, { note: 'Other' }).execute }
+        .to change { DraftNote.count }.by(1)
+    end
+
+    it 'does not limit users in the notes create allowlist' do
+      stub_application_setting(notes_create_limit_allowlist: [user.username])
+
+      create_draft(note: 'First')
+
+      expect { create_draft(note: 'Second') }.to change { DraftNote.count }.by(1)
+    end
+  end
+
   it 'creates a simple draft note' do
     draft = create_draft(note: 'This is a test')
 
@@ -19,6 +46,15 @@ RSpec.describe DraftNotes::CreateService, feature_category: :code_review_workflo
     expect(draft.author).to eq(user)
     expect(draft.project).to eq(merge_request.target_project)
     expect(draft.discussion_id).to be_nil
+  end
+
+  it "notifies the author's open pages" do
+    allow(Noteable::NotesChannel).to receive(:broadcast_to)
+
+    draft = create_draft(note: 'This is a test')
+
+    expect(Noteable::NotesChannel).to have_received(:broadcast_to)
+      .with([merge_request, user], event: 'drafts_updated', action: 'created', draft_ids: [draft.id])
   end
 
   it 'creates keep-around refs' do
@@ -172,6 +208,13 @@ RSpec.describe DraftNotes::CreateService, feature_category: :code_review_workflo
       draft_note = create_draft(note: 'invalid note')
 
       expect(draft_note).not_to be_persisted
+    end
+
+    it 'does not notify the author' do
+      allow(Noteable::NotesChannel).to receive(:broadcast_to)
+      expect(Noteable::NotesChannel).not_to receive(:broadcast_to).with([merge_request, user], anything)
+
+      create_draft(note: 'invalid note')
     end
   end
 end

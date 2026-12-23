@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Using GitLab CI/CD with a Kubernetes cluster
 ---
 
@@ -437,11 +437,6 @@ In this example:
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
-> This feature is available for testing, but not ready for production use.
-
 To restrict access to the agent to only jobs run on [protected branches](../../project/repository/branches/protected.md):
 
 - Add `protected_branches_only: true` to `ci_access.projects` or `ci_access.groups`.
@@ -523,7 +518,7 @@ To resolve the issue, [configure `kubectl` to trust the CA](#environments-with-k
 
 ### Validation errors
 
-If you use `kubectl` versions v1.27.0 or v.1.27.1, you might get the following error:
+If you use `kubectl` versions v1.27.0 or v1.27.1, you might get the following error:
 
 ```plaintext
 error: error validating "file.yml": error validating data: the server responded with the status code 426 but did not return more information; if you choose to ignore these errors, turn validation off with --validate=false

@@ -27,21 +27,21 @@ RSpec.describe Gitlab::SidekiqMiddleware::Monitor do
     end
 
     context 'when cancel happens' do
-      subject do
+      subject(:cancelled_call) do
         monitor.call(worker, job, queue) do
           raise Gitlab::SidekiqDaemon::Monitor::CancelledError
         end
       end
 
       it 'skips the job' do
-        expect { subject }.to raise_error(Sidekiq::JobRetry::Skip)
+        expect { cancelled_call }.to raise_error(Sidekiq::JobRetry::Skip)
       end
 
       it 'puts job in DeadSet' do
         Gitlab::SidekiqSharding::Validator.allow_unrouted_sidekiq_calls { ::Sidekiq::DeadSet.new.clear }
 
         expect do
-          subject
+          cancelled_call
         rescue Sidekiq::JobRetry::Skip
           nil
         end.to change {

@@ -3,7 +3,9 @@
 require "spec_helper"
 
 RSpec.describe Projects::DisableLegacyInactiveProjectsService, feature_category: :groups_and_projects do
-  describe '#perform' do
+  describe '#execute' do
+    subject(:disable_service) { described_class.new }
+
     using RSpec::Parameterized::TableSyntax
 
     let_it_be(:inactive_timestamp) { described_class::INACTIVE_PERIOD.ago - 1.day }
@@ -28,7 +30,7 @@ RSpec.describe Projects::DisableLegacyInactiveProjectsService, feature_category:
       end
 
       it 'disables legacy open-source license for all the public projects' do
-        subject.execute
+        disable_service.execute
 
         expect(inactive_public_projects.map { |project| updated_license(project) }).to all(be false)
         expect(updated_license(active_public_project)).to be(true)
@@ -43,7 +45,7 @@ RSpec.describe Projects::DisableLegacyInactiveProjectsService, feature_category:
       end
 
       it 'terminates the worker before completing all the projects' do
-        subject.execute
+        disable_service.execute
 
         migrated_projects_count = described_class::LOOP_LIMIT
         unmigrated_projects_count = inactive_public_projects.size - described_class::LOOP_LIMIT

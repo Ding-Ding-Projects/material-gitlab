@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Projects::Security::ApiFuzzingConfigurationHelper do
-  let_it_be(:project) { create(:project) }
-  let_it_be(:user) { create(:user) }
+  let(:project) { build_stubbed(:project) }
+  let(:user) { build_stubbed(:user) }
 
   let(:security_configuration_path) { project_security_configuration_path(project) }
   let(:full_path) { project.full_path }
@@ -21,12 +21,12 @@ RSpec.describe Projects::Security::ApiFuzzingConfigurationHelper do
   end
 
   describe '#api_fuzzing_configuration_data' do
-    context 'user with admin_pipeline permissions' do
+    context 'when user has admin_pipeline permissions' do
       before do
-        allow(helper).to receive(:can?).with(user, :admin_pipeline, project).and_return(true)
+        stub_ability(user, project, admin_pipeline: true)
       end
 
-      it do
+      it 'returns the configuration data with can_set_project_ci_variables set to true' do
         is_expected.to eq(
           security_configuration_path: security_configuration_path,
           full_path: full_path,
@@ -40,12 +40,12 @@ RSpec.describe Projects::Security::ApiFuzzingConfigurationHelper do
       end
     end
 
-    context 'user without admin_pipeline permissions' do
+    context 'when user does not have admin_pipeline permissions' do
       before do
-        allow(helper).to receive(:can?).with(user, :admin_pipeline, project).and_return(false)
+        stub_ability(user, project, admin_pipeline: false)
       end
 
-      it do
+      it 'returns the configuration data with can_set_project_ci_variables set to false' do
         is_expected.to eq(
           security_configuration_path: security_configuration_path,
           full_path: full_path,

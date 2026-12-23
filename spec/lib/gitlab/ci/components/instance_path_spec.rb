@@ -13,6 +13,10 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
     allow(Gitlab.config.gitlab).to receive(:server_fqdn).and_return(server_fqdn)
   end
 
+  around do |example|
+    ::Gitlab::Ci::Config::FeatureFlags.with_actor(nil) { example.run }
+  end
+
   shared_context 'with catalog resource project with components' do
     let_it_be(:project, freeze: false) do
       create(
@@ -31,8 +35,6 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
     let_it_be(:project_path) { project.full_path }
 
     before_all do
-      project.add_maintainer(user)
-
       create(
         :release, :with_catalog_resource_version,
         project: project, tag: '0.1.0', author: user, sha: commit.id
@@ -54,6 +56,7 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
       let_it_be(:project, freeze: false) do
         create(
           :project, :custom_repo,
+          developers: user,
           files: {
             'templates/secret-detection.yml' => 'image: alpine_1',
             'templates/dast/template.yml' => 'image: alpine_2',
@@ -61,10 +64,6 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
             'templates/dast/another-folder/template.yml' => 'image: alpine_4'
           }
         )
-      end
-
-      before do
-        project.add_developer(user)
       end
 
       context 'when user does not have permissions' do
@@ -95,7 +94,7 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
         it_behaves_like 'fetches the component content'
 
         context 'when the there is a redirect set for the project' do
-          let!(:redirect_route) { project.redirect_routes.create!(path: 'another-group/new-project') }
+          let_it_be(:redirect_route) { project.redirect_routes.create!(path: 'another-group/new-project') }
           let(:project_path) { redirect_route.path }
 
           it_behaves_like 'fetches the component content'
@@ -144,7 +143,7 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
         end
 
         context 'when the project is not a catalog resource' do
-          let_it_be(:project, freeze: false) { create(:project, :repository) }
+          let_it_be(:project, freeze: false) { create(:project, :small_repo) }
 
           it_behaves_like 'does not find the component'
         end
@@ -153,6 +152,7 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
           let_it_be(:project, freeze: false) do
             create(
               :project, :custom_repo,
+              developers: user,
               files: {
                 'templates/secret-detection.yml' => 'image: alpine_1'
               }
@@ -163,7 +163,9 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
 
           let_it_be(:v2_6_0, freeze: false) do
             sha = project.repository.commit('master').id
-            release = create(:release, project: project, tag: '2.6.0', sha: sha, released_at: Date.yesterday)
+            release = create(
+              :release, project: project, tag: '2.6.0', sha: sha, author: user, released_at: Date.yesterday
+            )
 
             create(:ci_catalog_resource_version, catalog_resource: resource, release: release, semver: '2.6.0')
           end
@@ -173,7 +175,9 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
               user, 'templates/secret-detection.yml', 'image: alpine_2',
               message: 'Updates image', branch_name: project.default_branch
             )
-            release = create(:release, project: project, tag: '1.1.2', sha: sha, released_at: Date.today)
+            release = create(
+              :release, project: project, tag: '1.1.2', sha: sha, author: user, released_at: Date.current
+            )
 
             create(:ci_catalog_resource_version, catalog_resource: resource, release: release, semver: '1.1.2')
           end
@@ -183,7 +187,9 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
               user, 'templates/secret-detection.yml', 'image: alpine_6',
               message: 'Updates release', branch_name: project.default_branch
             )
-            release = create(:release, project: project, tag: '6.0.0-pre', sha: sha, released_at: Date.today)
+            release = create(
+              :release, project: project, tag: '6.0.0-pre', sha: sha, author: user, released_at: Date.current
+            )
 
             create(:ci_catalog_resource_version, catalog_resource: resource, release: release, semver: '6.0.0-pre')
           end
@@ -256,9 +262,9 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
 
         context 'when fetching the latest release' do
           let(:version) { '~latest' }
-          let!(:resource) { create(:ci_catalog_resource, project: project) }
+          let_it_be_with_reload(:resource) { create(:ci_catalog_resource, project: project) }
 
-          let!(:catalog_version) do
+          let_it_be(:catalog_version) do
             sha = project.repository.commit.id
             release = create(:release, project: project, tag: '1.0.0', sha: sha, author: user)
             create(:ci_catalog_resource_version, catalog_resource: resource, release: release, semver: '1.0.0')
@@ -274,9 +280,9 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
 
         context 'when using shorthand semver' do
           let(:version) { '1' }
-          let!(:resource) { create(:ci_catalog_resource, project: project) }
+          let_it_be_with_reload(:resource) { create(:ci_catalog_resource, project: project) }
 
-          let!(:catalog_version) do
+          let_it_be(:catalog_version) do
             sha = project.repository.commit.id
             release = create(:release, project: project, tag: '1.2.0', sha: sha, author: user)
             create(:ci_catalog_resource_version, catalog_resource: resource, release: release, semver: '1.2.0')
@@ -293,7 +299,7 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
         context 'when using a released tag' do
           let(:version) { '2.0.0' }
 
-          let!(:release) do
+          let_it_be(:release) do
             create(:release, project: project, tag: '2.0.0', author: user, sha: project.repository.commit.id)
           end
 
@@ -338,8 +344,6 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
 
         before_all do
           project.add_maintainer(user)
-          project.repository.rm_tag(user, version)
-          project.repository.add_tag(user, version, commit.id)
         end
 
         context 'when there is a release' do
@@ -401,6 +405,197 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
             expect(path.sha).to be_nil
           end
         end
+      end
+    end
+  end
+
+  describe '#fetch_content! from a bundle' do
+    let_it_be(:bundled_resource) do
+      create(:ci_catalog_bundled_resource, server_fqdn: 'acme.com', full_path: 'components/sast')
+    end
+
+    let_it_be(:source_project) { create(:project, path: 'sast', namespace: create(:group, path: 'components')) }
+
+    let(:address) { "acme.com/components/sast/scan@#{version}" }
+    let(:resolutions_counter) { Gitlab::Ci::Pipeline::Metrics.component_bundle_resolutions_counter }
+    let(:ref_kind) { 'semver' }
+
+    before do
+      stub_object_storage_uploader(
+        config: Gitlab.config.ci_catalog_bundles.object_store,
+        uploader: ::Ci::Catalog::BundledResources::ComponentUploader
+      )
+
+      %w[1.0.0 1.2.0 1.2.5 2.0.0-rc1].each { |semver| bundle_version(semver) }
+    end
+
+    def bundle_version(semver)
+      bundled_version = create(:ci_catalog_bundled_resource_version, bundled_resource: bundled_resource,
+        semver: semver)
+
+      create(:ci_catalog_bundled_resource_component, :remote_store, version: bundled_version, name: 'scan',
+        file: ::CarrierWaveStringFile.new_file(
+          file_content: Gitlab::Ci::Catalog::Bundle::Format.dump(
+            name: 'scan', version: semver, sha: "sha-#{semver}", entry_path: 'templates/scan.yml',
+            files: { 'templates/scan.yml' => "image: scan-#{semver}" }
+          ),
+          filename: 'scan', content_type: 'application/json'
+        ))
+    end
+
+    shared_examples 'counted as a bundle miss' do
+      context 'when the source project is a GitLab-maintained catalog resource' do
+        before do
+          create(:ci_catalog_resource, project: source_project, verification_level: :gitlab_maintained)
+        end
+
+        it 'counts a fallback' do
+          expect { path.fetch_content!(current_user: user) }
+            .to change { resolutions_counter.get(result: 'fallback', ref_kind: ref_kind) }.by(1)
+        end
+      end
+
+      context 'when the source project is not GitLab-maintained' do
+        before do
+          create(:ci_catalog_resource, project: source_project)
+        end
+
+        it 'does not count a fallback' do
+          expect { path.fetch_content!(current_user: user) }
+            .not_to change { resolutions_counter.get(result: 'fallback', ref_kind: ref_kind) }
+        end
+      end
+
+      context 'when the source project does not exist on this instance' do
+        before do
+          allow(Project).to receive(:find_by_full_path).and_return(nil)
+        end
+
+        it 'counts a missing source' do
+          expect { path.fetch_content!(current_user: user) }
+            .to change { resolutions_counter.get(result: 'missing_source', ref_kind: ref_kind) }.by(1)
+            .and not_change { resolutions_counter.get(result: 'fallback', ref_kind: ref_kind) }
+        end
+      end
+    end
+
+    shared_examples 'resolved from the bundle' do |semver|
+      it 'returns the bundled entry file without looking up the source project' do
+        expect(Project).not_to receive(:find_by_full_path)
+
+        result = path.fetch_content!(current_user: user)
+
+        expect(result.content).to eq("image: scan-#{semver}")
+        expect(result.path).to eq('templates/scan.yml')
+        expect(path.bundle).to have_attributes(version: semver, sha: "sha-#{semver}")
+      end
+
+      it 'counts a bundle hit' do
+        expect { path.fetch_content!(current_user: user) }
+          .to change { resolutions_counter.get(result: 'hit', ref_kind: ref_kind) }.by(1)
+      end
+    end
+
+    context 'with an exact version' do
+      let(:version) { '1.2.0' }
+
+      it_behaves_like 'resolved from the bundle', '1.2.0'
+    end
+
+    context 'with ~latest' do
+      let(:version) { '~latest' }
+      let(:ref_kind) { 'latest' }
+
+      it_behaves_like 'resolved from the bundle', '1.2.5'
+    end
+
+    context 'with a major version' do
+      let(:version) { '1' }
+
+      it_behaves_like 'resolved from the bundle', '1.2.5'
+    end
+
+    context 'with a major and minor version' do
+      let(:version) { '1.0' }
+
+      it_behaves_like 'resolved from the bundle', '1.0.0'
+    end
+
+    context 'when the bundle is fetched twice in one request', :request_store do
+      let(:version) { '1.2.0' }
+
+      it 'reads the bundle once' do
+        described_class.new(address: address).fetch_content!(current_user: user)
+
+        expect(::Gitlab::Ci::Catalog::Bundle::Reader).not_to receive(:new)
+
+        expect(described_class.new(address: address).fetch_content!(current_user: user).content)
+          .to eq('image: scan-1.2.0')
+      end
+    end
+
+    context 'when no bundled version matches' do
+      let(:version) { '3.0.0' }
+
+      it 'falls back to the source project' do
+        expect(Project).to receive(:find_by_full_path).with('components/sast', follow_redirects: true)
+
+        expect(path.fetch_content!(current_user: user)).to be_nil
+        expect(path.bundle).to be_nil
+      end
+
+      it_behaves_like 'counted as a bundle miss'
+    end
+
+    where(:version, :ref_kind) do
+      [
+        ['v3.0.0', 'semver'],
+        ['a' * 40, 'sha'],
+        ['b' * 64, 'sha'],
+        ['abc1234', 'other'],
+        ['main', 'other']
+      ]
+    end
+
+    with_them do
+      it_behaves_like 'counted as a bundle miss'
+    end
+
+    context 'when the path has no bundled resource and no source project' do
+      let(:address) { 'acme.com/other-group/other-project/scan@1.0.0' }
+
+      it 'does not count a resolution' do
+        expect { path.fetch_content!(current_user: user) }
+          .to not_change { resolutions_counter.get(result: 'fallback', ref_kind: ref_kind) }
+          .and not_change { resolutions_counter.get(result: 'missing_source', ref_kind: ref_kind) }
+      end
+    end
+
+    context 'when the stored bundle cannot be loaded' do
+      let(:version) { '1.2.0' }
+
+      where(:error) do
+        [
+          Gitlab::Ci::Catalog::Bundle::Format::UnsupportedVersionError,
+          JSON::ParserError
+        ]
+      end
+
+      with_them do
+        before do
+          allow(Gitlab::Ci::Catalog::Bundle::Format).to receive(:load).and_raise(error)
+        end
+
+        it 'tracks the error and falls back to the source project' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(an_instance_of(error), full_path: 'components/sast', component_name: 'scan', semver: '1.2.0')
+          expect(Project).to receive(:find_by_full_path).with('components/sast', follow_redirects: true)
+
+          expect(path.fetch_content!(current_user: user)).to be_nil
+          expect(path.bundle).to be_nil
+        end
+
+        it_behaves_like 'counted as a bundle miss'
       end
     end
   end
@@ -514,7 +709,7 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
 
     context 'when the project is a catalog resource' do
       let(:version) { '~latest' }
-      let!(:catalog_resource) { create(:ci_catalog_resource, project: project) }
+      let_it_be(:catalog_resource) { create(:ci_catalog_resource, project: project) }
 
       it 'returns false' do
         expect(path.invalid_usage_for_latest?).to be_falsey
@@ -528,7 +723,7 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
     let(:address) { "acme.com/#{project_path}/secret-detection@#{version}" }
 
     context 'when the project is a catalog resource' do
-      let!(:catalog_resource) { create(:ci_catalog_resource, project: project) }
+      let_it_be(:catalog_resource) { create(:ci_catalog_resource, project: project) }
 
       context 'when selected by a partial semantic version' do
         let(:version) { '1.0' }
@@ -563,6 +758,70 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
           expect(path.invalid_usage_for_partial_semver?).to be_falsey
         end
       end
+    end
+  end
+
+  describe '#invalid_usage_for_unreleased_bundled_ref?' do
+    let_it_be(:bundled_resource) do
+      create(:ci_catalog_bundled_resource, server_fqdn: 'acme.com', full_path: 'components/sast')
+    end
+
+    let(:address) { "acme.com/components/sast/scan@#{version}" }
+
+    context 'when the source project does not exist on this instance' do
+      where(:version, :expected) do
+        [
+          ['a' * 40, true],
+          ['main', true],
+          ['release-1', true],
+          ['3.0.0', false],
+          ['v3.0.0', false],
+          ['1.2', false],
+          ['~latest', false]
+        ]
+      end
+
+      with_them do
+        it { expect(path.invalid_usage_for_unreleased_bundled_ref?).to eq(expected) }
+      end
+
+      context 'when the path has no bundled resource' do
+        let(:address) { "acme.com/other-group/other-project/scan@main" }
+
+        it { expect(path.invalid_usage_for_unreleased_bundled_ref?).to be(false) }
+      end
+
+      context 'when the bundle miss already looked up the bundled resource' do
+        let(:version) { 'main' }
+
+        it 'does not look it up again' do
+          expect(::Ci::Catalog::BundledResource).to receive(:by_natural_key).once.and_call_original
+
+          path.fetch_content!(current_user: user)
+
+          expect(path.invalid_usage_for_unreleased_bundled_ref?).to be(true)
+        end
+      end
+    end
+
+    context 'when the source project exists' do
+      let_it_be(:source_project) { create(:project, path: 'sast', namespace: create(:group, path: 'components')) }
+      let(:version) { 'main' }
+
+      it { expect(path.invalid_usage_for_unreleased_bundled_ref?).to be(false) }
+    end
+  end
+
+  describe '#template_file_paths' do
+    let_it_be(:project, freeze: false) { create(:project) }
+    let(:project_path) { project.full_path }
+    let(:address) { "acme.com/#{project_path}/my-component@1.0.0" }
+
+    it 'returns both simple and complex template paths' do
+      expect(path.template_file_paths).to eq([
+        'templates/my-component.yml',
+        'templates/my-component/template.yml'
+      ])
     end
   end
 
@@ -635,6 +894,7 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
     let_it_be(:project, freeze: false) do
       create(
         :project, :custom_repo,
+        developers: user,
         files: {
           'templates/component-a.yml' => 'job_a: { script: echo a }',
           'templates/component-b.yml' => 'job_b: { script: echo b }'
@@ -644,10 +904,6 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
 
     let(:version) { 'master' }
     let(:project_path) { project.full_path }
-
-    before_all do
-      project.add_developer(user)
-    end
 
     context 'when ci_cache_component_includes is disabled' do
       before do
@@ -681,6 +937,46 @@ RSpec.describe Gitlab::Ci::Components::InstancePath, feature_category: :pipeline
 
         expect(result.content).to eq('job_a: { script: echo a }')
         expect(result.content).not_to eq('cached: value')
+      end
+    end
+
+    context 'when the component file is blank' do
+      let_it_be(:blank_project) do
+        create(
+          :project, :custom_repo,
+          developers: user,
+          files: {
+            'templates/empty.yml' => '',
+            'templates/shadowed.yml' => '',
+            'templates/shadowed/template.yml' => 'job: { script: echo }'
+          }
+        )
+      end
+
+      let(:project_path) { blank_project.full_path }
+
+      def fetch_twice(component_name)
+        address = "acme.com/#{project_path}/#{component_name}@#{version}"
+
+        Array.new(2) { described_class.new(address: address).fetch_content!(current_user: user).to_h }
+      end
+
+      where(:cache_enabled) { [true, false] }
+
+      with_them do
+        before do
+          stub_feature_flags(ci_cache_component_includes: cache_enabled)
+        end
+
+        it 'returns no content' do
+          expect(fetch_twice('empty')).to all(eq(content: nil, path: nil))
+        end
+
+        it 'returns the template directory content over an empty file' do
+          expect(fetch_twice('shadowed')).to all(
+            eq(content: 'job: { script: echo }', path: 'templates/shadowed/template.yml')
+          )
+        end
       end
     end
 

@@ -1,7 +1,8 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlEmptyState, GlFormRadioGroup, GlToggle } from '@gitlab/ui';
+import { GlEmptyState, GlFormRadioGroup, GlLink, GlSprintf, GlToggle } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import EditorComponent from 'ee/security_orchestration/components/policy_editor/scan_execution/editor_component.vue';
 import RuleSection from 'ee/security_orchestration/components/policy_editor/scan_execution/rule/rule_section.vue';
 import ActionBuilder from 'ee/security_orchestration/components/policy_editor/scan_execution/action/scan_action.vue';
@@ -9,17 +10,23 @@ import OverloadWarningModal from 'ee/security_orchestration/components/overload_
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import EditorLayout from 'ee/security_orchestration/components/policy_editor/editor_layout.vue';
 import SkipCiSelector from 'ee/security_orchestration/components/policy_editor/skip_ci_selector.vue';
 import getGroupProjectsCount from 'ee/security_orchestration/graphql/queries/get_group_project_count.query.graphql';
+import securityPolicyLimitsQuery from 'ee/security_orchestration/graphql/queries/security_policy_limits.query.graphql';
 import {
   SCAN_EXECUTION_DEFAULT_POLICY_WITH_SCOPE,
   SCAN_EXECUTION_DEFAULT_POLICY,
   ASSIGNED_POLICY_PROJECT,
+  actionId,
+  ruleId,
 } from 'ee_jest/security_orchestration/mocks/mock_data';
 import {
   buildScannerAction,
+  buildDefaultPipeLineRule,
   buildDefaultScheduleRule,
+  STRATEGIES_RULE_MAP,
 } from 'ee/security_orchestration/components/policy_editor/scan_execution/lib';
 
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
@@ -28,7 +35,9 @@ import {
   mockDastScanExecutionObject,
   mockInvalidActionScanExecutionObject,
   mockInvalidRuleScanExecutionObject,
+  mockUnsupportedCadenceScanExecutionObject,
   mockScheduledTemplateScanExecutionObject,
+  mockScheduleScanExecutionObject,
   mockScanExecutionWithDefaultVariablesManifest,
   mockCustomScanExecutionWithDefaultVariablesManifest,
   mockCustomScanExecutionObject,
@@ -37,7 +46,13 @@ import {
 import {
   ACTION_SECTION_DISABLE_ERROR,
   CONDITION_SECTION_DISABLE_ERROR,
+  EDITOR_MODE_RULE,
+  SCAN_EXECUTION_BRANCH_TYPE_OPTIONS,
   SECURITY_POLICY_ACTIONS,
+  UNSUPPORTED_BUSINESS_LOGIC_SCAN_DISABLE_ERROR,
+  UNSUPPORTED_BUSINESS_LOGIC_SCAN_TITLE,
+  UNSUPPORTED_CADENCE_DISABLE_ERROR,
+  UNSUPPORTED_CADENCE_TITLE,
 } from 'ee/security_orchestration/components/policy_editor/constants';
 import {
   DEFAULT_CONDITION_STRATEGY,
@@ -60,7 +75,14 @@ import OptimizedScanSelector from 'ee/security_orchestration/components/policy_e
 import RuleStrategySelector from 'ee/security_orchestration/components/policy_editor/scan_execution/rule/strategy_selector.vue';
 import { goToYamlMode } from '../policy_editor_helper';
 
-jest.mock('lodash-es', () => ({ ...jest.requireActual('lodash-es'), uniqueId: jest.fn() }));
+jest.mock('lodash-es', () => ({
+  ...jest.requireActual('lodash-es'),
+  debounce: (fn) => {
+    const sharedMock = jest.requireActual('jest/__mocks__/lodash-es/debounce').default;
+    return sharedMock(fn);
+  },
+  uniqueId: jest.fn(),
+}));
 
 describe('EditorComponent', () => {
   let wrapper;
@@ -80,15 +102,62 @@ describe('EditorComponent', () => {
       },
     });
 
-  const createMockApolloProvider = (handler) => {
+  const mockLimitsResponse = (maxActions = 10) =>
+    jest.fn().mockResolvedValue({
+      data: {
+        namespace: {
+          __typename: 'Namespace',
+          id: 'gid://gitlab/Namespaces::ProjectNamespace/1',
+          securityPolicyLimits: {
+            __typename: 'SecurityPolicyLimits',
+            scanExecution: {
+              __typename: 'ScanExecutionPolicyLimits',
+              maxAllowed: 5,
+              maxActiveReached: false,
+              maxActions,
+              maxSchedules: 5,
+            },
+            approval: {
+              __typename: 'SecurityPolicyTypeLimits',
+              maxAllowed: 5,
+              maxActiveReached: false,
+            },
+            pipelineExecution: {
+              __typename: 'SecurityPolicyTypeLimits',
+              maxAllowed: 5,
+              maxActiveReached: false,
+            },
+            vulnerabilityManagement: {
+              __typename: 'SecurityPolicyTypeLimits',
+              maxAllowed: 5,
+              maxActiveReached: false,
+            },
+          },
+        },
+      },
+    });
+
+  let limitsHandler;
+
+  const createMockApolloProvider = (handler, limitsQueryHandler) => {
     Vue.use(VueApollo);
 
-    return createMockApollo([[getGroupProjectsCount, handler]]);
+    return createMockApollo([
+      [getGroupProjectsCount, handler],
+      [securityPolicyLimitsQuery, limitsQueryHandler],
+    ]);
   };
 
-  const factory = ({ propsData = {}, provide = {}, handler = mockCountResponse() } = {}) => {
+  const factory = ({
+    propsData = {},
+    provide = {},
+    handler = mockCountResponse(),
+    limitsQueryHandler = mockLimitsResponse(),
+    stubs = {},
+  } = {}) => {
+    limitsHandler = limitsQueryHandler;
     wrapper = shallowMountExtended(EditorComponent, {
-      apolloProvider: createMockApolloProvider(handler),
+      apolloProvider: createMockApolloProvider(handler, limitsHandler),
       propsData: {
         selectedPolicyType: SCAN_EXECUTION_POLICY_TYPE,
         errorSources: [],
@@ -98,8 +167,6 @@ describe('EditorComponent', () => {
         ...propsData,
       },
       provide: {
-        maxScanExecutionPolicyActions: 10,
-        disableScanPolicyUpdate: false,
         policyEditorEmptyStateSvgPath,
         namespacePath: defaultProjectPath,
         namespaceType: NAMESPACE_TYPES.GROUP,
@@ -108,11 +175,12 @@ describe('EditorComponent', () => {
       },
       stubs: {
         SkipCiSelector,
+        ...stubs,
       },
     });
   };
 
-  const factoryWithExistingPolicy = ({ policy = {}, provide = {} } = {}) => {
+  const factoryWithExistingPolicy = ({ policy = {}, provide = {}, stubs = {} } = {}) => {
     return factory({
       propsData: {
         assignedPolicyProject: ASSIGNED_POLICY_PROJECT,
@@ -120,6 +188,7 @@ describe('EditorComponent', () => {
         isEditing: true,
       },
       provide,
+      stubs,
     });
   };
 
@@ -191,39 +260,51 @@ describe('EditorComponent', () => {
         expect(findActionBuilderCustomConfig().exists()).toBe(false);
       });
 
-      it('disables default configuration when the policy is incompatible', async () => {
-        factory();
-        await navigateToCustomMode();
+      describe('when the policy is incompatible', () => {
+        beforeEach(async () => {
+          factory();
+          await navigateToCustomMode();
 
-        // Add a DAST scan action, but there are many reasons the policy may be invalid for
-        // optimized scans. See the getConfiguration method in
-        // ee/app/assets/javascripts/security_orchestration/components/policy_editor/scan_execution/lib/index.js
-        // for more info
-        const dastAction = { scan: 'dast' };
-        await findActionBuilder().vm.$emit('changed', dastAction);
+          // Add a DAST scan action, but there are many reasons the policy may be invalid for
+          // optimized scans. See the getConfiguration method in
+          // ee/app/assets/javascripts/security_orchestration/components/policy_editor/scan_execution/lib/index.js
+          // for more info
+          const dastAction = { scan: 'dast' };
+          await findActionBuilder().vm.$emit('changed', dastAction);
+        });
 
-        expect(findRadioFormGroup().props('options')[0].disabled).toBe(true);
+        it('disables default configuration', () => {
+          expect(findRadioFormGroup().props('options')[0].disabled).toBe(true);
+        });
       });
     });
   });
 
   describe('modifying a policy', () => {
-    it.each`
+    describe.each`
       status                           | action                            | event              | factoryFn                    | yamlEditorValue
       ${'creating a new policy'}       | ${undefined}                      | ${'save-policy'}   | ${factory}                   | ${policyBodyToYaml(fromYaml({ manifest: mockScanExecutionWithDefaultVariablesManifest, type: SCAN_EXECUTION_POLICY_TYPE }))}
       ${'updating an existing policy'} | ${undefined}                      | ${'save-policy'}   | ${factoryWithExistingPolicy} | ${mockDastScanExecutionManifest}
       ${'deleting an existing policy'} | ${SECURITY_POLICY_ACTIONS.REMOVE} | ${'remove-policy'} | ${factoryWithExistingPolicy} | ${mockDastScanExecutionManifest}
-    `('emits "save" when $status', async ({ action, event, factoryFn, yamlEditorValue }) => {
-      factoryFn();
-      findPolicyEditorLayout().vm.$emit(event);
-      await waitForPromises();
-      expect(wrapper.emitted('save')).toEqual([[{ action, policy: yamlEditorValue }]]);
+    `('when $status', ({ action, event, factoryFn, yamlEditorValue }) => {
+      beforeEach(async () => {
+        factoryFn();
+        findPolicyEditorLayout().vm.$emit(event);
+        await waitForPromises();
+      });
+
+      it('emits "save"', () => {
+        expect(wrapper.emitted('save')).toEqual([[{ action, policy: yamlEditorValue }]]);
+      });
     });
   });
 
   describe('when a user is not an owner of the project', () => {
+    beforeEach(() => {
+      factory({ propsData: { disableScanPolicyUpdate: true } });
+    });
+
     it('displays the empty state with the appropriate properties', () => {
-      factory({ provide: { disableScanPolicyUpdate: true } });
       const emptyState = findEmptyState();
 
       expect(emptyState.props('primaryButtonLink')).toMatch(scanPolicyDocumentationPath);
@@ -242,15 +323,250 @@ describe('EditorComponent', () => {
       });
     });
 
-    it('updates the yaml and policy object when "update-yaml" is emitted', async () => {
+    describe('when "update-yaml" is emitted', () => {
       const newManifest = `name: test
 enabled: true`;
-      await findPolicyEditorLayout().vm.$emit('update-yaml', newManifest);
 
-      expect(findPolicyEditorLayout().props()).toMatchObject({
-        parsingError: '',
-        policy: expect.objectContaining({ enabled: true }),
-        yamlEditorValue: newManifest,
+      beforeEach(async () => {
+        await findPolicyEditorLayout().vm.$emit('update-yaml', newManifest);
+      });
+
+      it('updates the yaml and policy object', () => {
+        expect(findPolicyEditorLayout().props()).toMatchObject({
+          parsingError: '',
+          policy: expect.objectContaining({ enabled: true }),
+          yamlEditorValue: newManifest,
+        });
+      });
+    });
+
+    const flushRender = async () => {
+      await Vue.nextTick();
+      await waitForPromises();
+    };
+
+    const flushDebouncedSwitch = async () => {
+      await flushRender();
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await Vue.nextTick();
+      await waitForPromises();
+    };
+
+    describe('when "update-yaml" stops the policy fitting the template view', () => {
+      beforeEach(() => {
+        global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = DEFAULT_DEBOUNCE_AND_THROTTLE_MS;
+      });
+
+      afterEach(() => {
+        global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = undefined;
+      });
+
+      const templateShaped = (actions) =>
+        policyBodyToYaml(
+          fromYaml({
+            manifest: policyBodyToYaml({
+              ...mockScheduleScanExecutionObject,
+              actions,
+              rules: STRATEGIES_RULE_MAP.scheduled,
+            }),
+            type: SCAN_EXECUTION_POLICY_TYPE,
+          }),
+        );
+
+      it.each`
+        action                                            | label
+        ${{ scan: 'business_logic', template: 'latest' }} | ${'a business logic action'}
+        ${{ scan: 'dast' }}                               | ${'a DAST action'}
+      `('leaves the template view for $label', async ({ action }) => {
+        factory();
+        await findPolicyEditorLayout().vm.$emit('update-yaml', templateShaped([action]));
+        await flushDebouncedSwitch();
+
+        expect(findRuleStrategySelector().exists()).toBe(false);
+        expect(findDisabledAction().exists()).toBe(true);
+      });
+
+      describe('when the YAML changes the rules but still fits', () => {
+        beforeEach(async () => {
+          factory();
+          await findPolicyEditorLayout().vm.$emit(
+            'update-yaml',
+            templateShaped([{ scan: 'sast', template: 'latest' }]),
+          );
+          await flushDebouncedSwitch();
+        });
+
+        it('shows the strategy the policy now has', () => {
+          expect(findRuleStrategySelector().props('strategy')).toBe('scheduled');
+        });
+      });
+
+      describe('while the YAML is being typed', () => {
+        let templatePane;
+
+        beforeEach(() => {
+          factory();
+          templatePane = findOptimizedScanSelector().vm;
+        });
+
+        describe('with a half-typed template value', () => {
+          beforeEach(async () => {
+            await findPolicyEditorLayout().vm.$emit(
+              'update-yaml',
+              templateShaped([{ scan: 'business_logic', template: 'lates' }]),
+            );
+            await flushRender();
+            jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS - 1);
+            await Vue.nextTick();
+          });
+
+          it('keeps the template view until the typing stops', () => {
+            expect(findRuleStrategySelector().exists()).toBe(true);
+          });
+        });
+
+        describe('after the value is finished', () => {
+          beforeEach(async () => {
+            await findPolicyEditorLayout().vm.$emit(
+              'update-yaml',
+              templateShaped([{ scan: 'business_logic', template: 'lates' }]),
+            );
+            await findPolicyEditorLayout().vm.$emit(
+              'update-yaml',
+              templateShaped([{ scan: 'sast', template: 'latest' }]),
+            );
+            await flushDebouncedSwitch();
+          });
+
+          it('keeps the same template view mounted', () => {
+            expect(findOptimizedScanSelector().vm).toBe(templatePane);
+          });
+        });
+
+        describe('with YAML that never fits the template view', () => {
+          beforeEach(async () => {
+            await findPolicyEditorLayout().vm.$emit(
+              'update-yaml',
+              templateShaped([{ scan: 'business_logic', template: 'lates' }]),
+            );
+            await findPolicyEditorLayout().vm.$emit(
+              'update-yaml',
+              templateShaped([{ scan: 'business_logic', template: 'latest' }]),
+            );
+            await flushRender();
+            jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS - 1);
+            await Vue.nextTick();
+          });
+
+          it('waits for the delay before leaving it', () => {
+            expect(findRuleStrategySelector().exists()).toBe(true);
+          });
+
+          describe('and once the delay passes', () => {
+            beforeEach(async () => {
+              jest.advanceTimersByTime(1);
+              await Vue.nextTick();
+              await waitForPromises();
+            });
+
+            it('leaves it', () => {
+              expect(findRuleStrategySelector().exists()).toBe(false);
+            });
+          });
+        });
+      });
+
+      describe('when the YAML does not parse', () => {
+        beforeEach(async () => {
+          factory();
+          await findPolicyEditorLayout().vm.$emit(
+            'update-yaml',
+            'scan_execution_policy:\n  - actions: []\n   bad: indent',
+          );
+          await flushDebouncedSwitch();
+        });
+
+        it('stays in the template view', () => {
+          expect(findRuleStrategySelector().exists()).toBe(true);
+        });
+      });
+
+      describe('after a business logic action', () => {
+        beforeEach(async () => {
+          factory();
+          await findPolicyEditorLayout().vm.$emit(
+            'update-yaml',
+            templateShaped([{ scan: 'business_logic', template: 'latest' }]),
+          );
+          await flushDebouncedSwitch();
+        });
+
+        describe('and then YAML that does not parse', () => {
+          beforeEach(async () => {
+            await findPolicyEditorLayout().vm.$emit(
+              'update-yaml',
+              'scan_execution_policy:\n  - actions: []\n   bad: indent',
+            );
+            await flushDebouncedSwitch();
+          });
+
+          it('stays away from the template view', () => {
+            expect(findRuleStrategySelector().exists()).toBe(false);
+          });
+
+          describe('and then YAML that fits the template view again', () => {
+            beforeEach(async () => {
+              await findPolicyEditorLayout().vm.$emit(
+                'update-yaml',
+                templateShaped([{ scan: 'sast', template: 'latest' }]),
+              );
+              await flushDebouncedSwitch();
+            });
+
+            it('returns to the template view', () => {
+              expect(findRuleStrategySelector().exists()).toBe(true);
+            });
+          });
+        });
+
+        describe('and then YAML that fits the template view again', () => {
+          beforeEach(async () => {
+            await findPolicyEditorLayout().vm.$emit(
+              'update-yaml',
+              templateShaped([{ scan: 'sast', template: 'latest' }]),
+            );
+            await flushDebouncedSwitch();
+          });
+
+          it('returns to the template view', () => {
+            expect(findRuleStrategySelector().exists()).toBe(true);
+          });
+
+          it('shows the strategy the policy now has', () => {
+            expect(findRuleStrategySelector().props('strategy')).toBe('scheduled');
+          });
+        });
+      });
+
+      describe('after the user picked the custom view', () => {
+        beforeEach(async () => {
+          factory();
+          await navigateToCustomMode();
+          await findPolicyEditorLayout().vm.$emit(
+            'update-yaml',
+            templateShaped([{ scan: 'business_logic', template: 'latest' }]),
+          );
+          await flushDebouncedSwitch();
+          await findPolicyEditorLayout().vm.$emit(
+            'update-yaml',
+            templateShaped([{ scan: 'sast', template: 'latest' }]),
+          );
+          await flushDebouncedSwitch();
+        });
+
+        it('stays in the custom view', () => {
+          expect(findRuleStrategySelector().exists()).toBe(false);
+        });
       });
     });
 
@@ -300,16 +616,22 @@ enabled: true`;
 
     describe('default configuration', () => {
       describe('rule strategy selector', () => {
-        it('updates the rules when a change is emitted', async () => {
+        describe('when a change is emitted', () => {
           const rules = [{ branch_type: 'all' }];
-          factory();
-          expect(findRuleStrategySelector().props('strategy')).toBe(DEFAULT_CONDITION_STRATEGY);
-          await findRuleStrategySelector().vm.$emit('changed', {
-            strategy: 'any',
-            rules,
+
+          beforeEach(() => {
+            factory();
           });
-          expect(findRuleStrategySelector().props('strategy')).toBe('any');
-          expect(findPolicyEditorLayout().props('policy').rules).toStrictEqual(rules);
+
+          it('updates the rules', async () => {
+            expect(findRuleStrategySelector().props('strategy')).toBe(DEFAULT_CONDITION_STRATEGY);
+            await findRuleStrategySelector().vm.$emit('changed', {
+              strategy: 'any',
+              rules,
+            });
+            expect(findRuleStrategySelector().props('strategy')).toBe('any');
+            expect(findPolicyEditorLayout().props('policy').rules).toStrictEqual(rules);
+          });
         });
 
         it('selects the pre-defined strategy for an existing policy', () => {
@@ -409,42 +731,58 @@ enabled: true`;
           });
         });
 
-        it('adds new action when selected', async () => {
-          factory();
-          await findOptimizedScanSelector().vm.$emit('change', {
-            scanner: 'sast',
-            enabled: true,
+        describe('when selected', () => {
+          beforeEach(async () => {
+            factory();
+            await findOptimizedScanSelector().vm.$emit('change', {
+              scanner: 'sast',
+              enabled: true,
+            });
           });
-          const finalValue = [
-            buildScannerAction({
-              scanner: DEFAULT_SCANNER,
-              isOptimized: true,
-              withDefaultVariables: true,
-            }),
-            buildScannerAction({ scanner: 'sast', isOptimized: true, withDefaultVariables: true }),
-          ];
-          expect(findPolicyEditorLayout().props('policy').actions).toStrictEqual(finalValue);
-          expect(
-            fromYaml({
-              manifest: findPolicyEditorLayout().props('yamlEditorValue'),
-              type: SCAN_EXECUTION_POLICY_TYPE,
-            }).actions,
-          ).toStrictEqual(finalValue);
+
+          it('adds new action', () => {
+            const finalValue = [
+              buildScannerAction({
+                scanner: DEFAULT_SCANNER,
+                isOptimized: true,
+                withDefaultVariables: true,
+                applySecureDefaults: true,
+              }),
+              buildScannerAction({
+                scanner: 'sast',
+                isOptimized: true,
+                withDefaultVariables: true,
+                applySecureDefaults: true,
+              }),
+            ];
+            expect(findPolicyEditorLayout().props('policy').actions).toStrictEqual(finalValue);
+            expect(
+              fromYaml({
+                manifest: findPolicyEditorLayout().props('yamlEditorValue'),
+                type: SCAN_EXECUTION_POLICY_TYPE,
+              }).actions,
+            ).toStrictEqual(finalValue);
+          });
         });
 
-        it('removes action when deselected', async () => {
-          factory();
-          await findOptimizedScanSelector().vm.$emit('change', {
-            scanner: 'secret_detection',
-            enabled: false,
+        describe('when deselected', () => {
+          beforeEach(async () => {
+            factory();
+            await findOptimizedScanSelector().vm.$emit('change', {
+              scanner: 'secret_detection',
+              enabled: false,
+            });
           });
-          expect(findPolicyEditorLayout().props('policy').actions).toStrictEqual([]);
-          expect(
-            fromYaml({
-              manifest: findPolicyEditorLayout().props('yamlEditorValue'),
-              type: SCAN_EXECUTION_POLICY_TYPE,
-            }).actions,
-          ).toStrictEqual([]);
+
+          it('removes action', () => {
+            expect(findPolicyEditorLayout().props('policy').actions).toStrictEqual([]);
+            expect(
+              fromYaml({
+                manifest: findPolicyEditorLayout().props('yamlEditorValue'),
+                type: SCAN_EXECUTION_POLICY_TYPE,
+              }).actions,
+            ).toStrictEqual([]);
+          });
         });
       });
     });
@@ -454,7 +792,10 @@ enabled: true`;
         {
           scan: 'secret_detection',
           template: 'latest',
-          variables: { SECURE_ENABLE_LOCAL_CONFIGURATION: 'false' },
+          scan_settings: { ignore_default_before_after_script: true },
+          variables: {
+            SECURE_ENABLE_LOCAL_CONFIGURATION: 'false',
+          },
         },
       ];
       it('does not show default configuration section', async () => {
@@ -485,8 +826,13 @@ enabled: true`;
             scanner: DEFAULT_SCANNER,
             isOptimized: true,
             withDefaultVariables: true,
+            applySecureDefaults: true,
           }),
-          buildScannerAction({ scanner: DEFAULT_SCANNER, withDefaultVariables: true }),
+          buildScannerAction({
+            scanner: DEFAULT_SCANNER,
+            withDefaultVariables: true,
+            applySecureDefaults: true,
+          }),
         ];
 
         expect(findPolicyEditorLayout().props('policy').actions).toEqual(finalValue);
@@ -512,6 +858,55 @@ enabled: true`;
         expect(findAllActionBuilders()).toHaveLength(1);
       });
 
+      describe('when adding a new action to an existing policy', () => {
+        beforeEach(async () => {
+          factory({
+            propsData: { existingPolicy: { name: 'test' }, isEditing: true },
+          });
+          await navigateToCustomMode();
+
+          await findAddActionButton().vm.$emit('click');
+        });
+
+        it('applies secure defaults', () => {
+          expect(findPolicyEditorLayout().props('policy').actions).toEqual([
+            buildScannerAction({
+              scanner: DEFAULT_SCANNER,
+              withDefaultVariables: true,
+              applySecureDefaults: true,
+            }),
+          ]);
+        });
+      });
+
+      describe('when editing an existing policy', () => {
+        it('passes isEditing true to a newly-added action', async () => {
+          factory({
+            propsData: { existingPolicy: { name: 'test' }, isEditing: true },
+          });
+          await navigateToCustomMode();
+
+          await findAddActionButton().vm.$emit('click');
+
+          expect(findActionBuilder().props('isEditing')).toBe(true);
+        });
+
+        it('passes isEditing true to a pre-existing action', async () => {
+          factory({
+            propsData: {
+              existingPolicy: {
+                name: 'test',
+                actions: [{ scan: 'secret_detection', id: 'action_0' }],
+              },
+              isEditing: true,
+            },
+          });
+          await navigateToCustomMode();
+
+          expect(findActionBuilder().props('isEditing')).toBe(true);
+        });
+      });
+
       it('updates action', async () => {
         factory();
         await navigateToCustomMode();
@@ -521,6 +916,7 @@ enabled: true`;
             scanner: DEFAULT_SCANNER,
             withDefaultVariables: true,
             isOptimized: true,
+            applySecureDefaults: true,
           }),
         ];
 
@@ -575,8 +971,11 @@ enabled: true`;
 
       it('limits number of actions', async () => {
         const MAX_ACTIONS = 3;
-        factory({ provide: { maxScanExecutionPolicyActions: MAX_ACTIONS } });
+        factory({ limitsQueryHandler: mockLimitsResponse(MAX_ACTIONS) });
+        await waitForPromises();
         await navigateToCustomMode();
+
+        expect(limitsHandler).toHaveBeenCalledWith({ fullPath: defaultProjectPath });
 
         expect(findAddActionButton().attributes().disabled).toBeUndefined();
         expect(findAllActionBuilders()).toHaveLength(1);
@@ -591,22 +990,139 @@ enabled: true`;
         );
         expect(findAllActionBuilders()).toHaveLength(3);
       });
+
+      it('renders only as many actions as the queried limit allows', async () => {
+        factory({
+          propsData: {
+            assignedPolicyProject: ASSIGNED_POLICY_PROJECT,
+            existingPolicy: {
+              ...mockDastScanExecutionObject,
+              actions: [{ scan: 'sast' }, { scan: 'secret_detection' }],
+            },
+            isEditing: true,
+          },
+          limitsQueryHandler: mockLimitsResponse(1),
+        });
+        await waitForPromises();
+        await navigateToCustomMode();
+
+        expect(findAllActionBuilders()).toHaveLength(1);
+      });
+
+      describe.each`
+        description                       | limitsQueryHandler
+        ${'securityPolicyLimits is null'} | ${() => jest.fn().mockResolvedValue({ data: { namespace: { __typename: 'Namespace', id: 'gid://gitlab/Namespaces::ProjectNamespace/1', securityPolicyLimits: null } } })}
+        ${'namespace is null'}            | ${() => jest.fn().mockResolvedValue({ data: { namespace: null } })}
+        ${'the query returns an error'}   | ${() => jest.fn().mockResolvedValue({ errors: [{ message: 'Something failed' }] })}
+        ${'maxActions is 0'}              | ${() => mockLimitsResponse(0)}
+      `('when $description', ({ limitsQueryHandler }) => {
+        const ELEVEN_ACTIONS = Array.from({ length: 11 }, () => ({ scan: 'sast' }));
+
+        beforeEach(async () => {
+          factory({
+            propsData: {
+              assignedPolicyProject: ASSIGNED_POLICY_PROJECT,
+              existingPolicy: { ...mockDastScanExecutionObject, actions: ELEVEN_ACTIONS },
+              isEditing: true,
+            },
+            limitsQueryHandler: limitsQueryHandler(),
+          });
+          await waitForPromises();
+          await navigateToCustomMode();
+        });
+
+        it('applies no action limit', () => {
+          expect(limitsHandler).toHaveBeenCalledWith({ fullPath: defaultProjectPath });
+          expect(findAllActionBuilders()).toHaveLength(11);
+          expect(findAddActionButton().attributes().disabled).toBeUndefined();
+          expect(findAddActionButtonWrapper().attributes('title')).toBe('');
+        });
+      });
+
+      describe('loading state of the add action button', () => {
+        const serverError = () =>
+          Object.assign(new Error('Internal Server Error'), { statusCode: 500 });
+
+        const mountInCustomMode = async (limitsQueryHandler) => {
+          factory({ limitsQueryHandler });
+          await navigateToCustomMode();
+        };
+
+        it('is loading until the limits load', async () => {
+          await mountInCustomMode(mockLimitsResponse());
+
+          expect(findAddActionButton().props('loading')).toBe(true);
+
+          await waitForPromises();
+
+          expect(findAddActionButton().props('loading')).toBe(false);
+        });
+
+        it('stays loading while a failed request is retried', async () => {
+          await mountInCustomMode(jest.fn().mockRejectedValue(serverError()));
+          await waitForPromises();
+
+          expect(findAddActionButton().props('loading')).toBe(true);
+
+          jest.advanceTimersByTime(1000);
+          await waitForPromises();
+          jest.advanceTimersByTime(3000);
+          await waitForPromises();
+
+          expect(limitsHandler).toHaveBeenCalledTimes(3);
+          expect(findAddActionButton().props('loading')).toBe(false);
+          expect(findAddActionButton().attributes().disabled).toBeUndefined();
+        });
+
+        it('applies the limit once a retry succeeds', async () => {
+          await mountInCustomMode(
+            jest
+              .fn()
+              .mockRejectedValueOnce(serverError())
+              .mockImplementation(mockLimitsResponse(1)),
+          );
+          await waitForPromises();
+          jest.advanceTimersByTime(1000);
+          await waitForPromises();
+
+          expect(limitsHandler).toHaveBeenCalledTimes(2);
+          expect(findAddActionButton().props('loading')).toBe(false);
+          expect(findAddActionButton().attributes().disabled).toBe('true');
+        });
+
+        it('stops loading without a retry after a GraphQL error', async () => {
+          await mountInCustomMode(
+            jest.fn().mockResolvedValue({ errors: [{ message: 'Something failed' }] }),
+          );
+          await waitForPromises();
+
+          expect(limitsHandler).toHaveBeenCalledTimes(1);
+          expect(findAddActionButton().props('loading')).toBe(false);
+          expect(findAddActionButton().attributes().disabled).toBeUndefined();
+        });
+      });
     });
   });
 
   describe('parsing errors', () => {
-    it.each`
+    describe.each`
       name               | errorKey                                         | error
       ${'tags'}          | ${POLICY_ACTION_BUILDER_TAGS_ERROR_KEY}          | ${RUNNER_TAGS_PARSING_ERROR}
       ${'DAST profiles'} | ${POLICY_ACTION_BUILDER_DAST_PROFILES_ERROR_KEY} | ${DAST_SCANNERS_PARSING_ERROR}
-    `('disables action section when parsing of $name fails', async ({ errorKey, error }) => {
-      factory();
-      await navigateToCustomMode();
-      await findActionBuilder().vm.$emit('parsing-error', errorKey);
-      expect(findDisabledAction().props()).toEqual({ disabled: true, error });
-      expect(findDisabledRule().props()).toEqual({
-        disabled: false,
-        error: CONDITION_SECTION_DISABLE_ERROR,
+    `('when parsing of $name fails', ({ errorKey, error }) => {
+      beforeEach(async () => {
+        factory();
+        await navigateToCustomMode();
+        await findActionBuilder().vm.$emit('parsing-error', errorKey);
+      });
+
+      it('disables action section', () => {
+        expect(findDisabledAction().props()).toEqual({ disabled: true, error, alertTitle: '' });
+        expect(findDisabledRule().props()).toEqual({
+          disabled: false,
+          error: CONDITION_SECTION_DISABLE_ERROR,
+          alertTitle: '',
+        });
       });
     });
 
@@ -617,10 +1133,205 @@ enabled: true`;
       expect(findDisabledAction().props()).toEqual({
         disabled: true,
         error: ACTION_SECTION_DISABLE_ERROR,
+        alertTitle: '',
       });
       expect(findDisabledRule().props()).toEqual({
         disabled: false,
         error: CONDITION_SECTION_DISABLE_ERROR,
+        alertTitle: '',
+      });
+    });
+
+    it('explains that rule mode cannot display the schedule for an unsupported cadence', () => {
+      factory({
+        propsData: { existingPolicy: mockUnsupportedCadenceScanExecutionObject, isEditing: true },
+      });
+      expect(findDisabledRule().props()).toEqual({
+        disabled: true,
+        error: UNSUPPORTED_CADENCE_DISABLE_ERROR,
+        alertTitle: UNSUPPORTED_CADENCE_TITLE,
+      });
+    });
+
+    describe('business logic scanning', () => {
+      const scheduleRule = {
+        id: ruleId,
+        type: 'schedule',
+        cadence: '0 9 * * *',
+        branch_type: 'protected',
+      };
+      const businessLogicPolicy = {
+        ...mockDastScanExecutionObject,
+        actions: [{ id: actionId, scan: 'business_logic' }],
+        rules: [scheduleRule],
+      };
+
+      const createComponent = (policy = {}) => {
+        factory({
+          propsData: { existingPolicy: { ...businessLogicPolicy, ...policy }, isEditing: true },
+        });
+      };
+
+      describe('with only business logic actions and schedule rules', () => {
+        beforeEach(() => {
+          createComponent();
+        });
+
+        it('explains the policy is edited in YAML mode instead of calling it invalid', () => {
+          expect(findDisabledAction().props()).toEqual({
+            disabled: true,
+            error: UNSUPPORTED_BUSINESS_LOGIC_SCAN_DISABLE_ERROR,
+            alertTitle: UNSUPPORTED_BUSINESS_LOGIC_SCAN_TITLE,
+          });
+        });
+
+        it('keeps the conditions editable', () => {
+          expect(findDisabledRule().props('disabled')).toBe(false);
+        });
+
+        describe('when a condition is added', () => {
+          beforeEach(async () => {
+            await findAddRuleButton().vm.$emit('click');
+          });
+
+          it('switches to the generic message', () => {
+            expect(findDisabledAction().props('error')).toBe(ACTION_SECTION_DISABLE_ERROR);
+            expect(findDisabledAction().props('alertTitle')).toBe('');
+          });
+        });
+
+        describe('when a condition becomes a pipeline rule', () => {
+          beforeEach(async () => {
+            await findRuleSection().vm.$emit('changed', buildDefaultPipeLineRule());
+          });
+
+          it('switches to the generic message', () => {
+            expect(findDisabledAction().props('error')).toBe(ACTION_SECTION_DISABLE_ERROR);
+            expect(findDisabledAction().props('alertTitle')).toBe('');
+          });
+        });
+
+        describe('when the policy round trips through YAML mode', () => {
+          let expectedManifest;
+
+          beforeEach(async () => {
+            expectedManifest = policyBodyToYaml(
+              fromYaml({
+                manifest: policyBodyToYaml(businessLogicPolicy),
+                type: SCAN_EXECUTION_POLICY_TYPE,
+              }),
+            );
+
+            goToYamlMode(findPolicyEditorLayout);
+            findPolicyEditorLayout().vm.$emit('update-editor-mode', EDITOR_MODE_RULE);
+            findPolicyEditorLayout().vm.$emit('save-policy');
+            await waitForPromises();
+          });
+
+          it('saves the policy without loss', () => {
+            expect(wrapper.emitted('save')[0][0].policy).toBe(expectedManifest);
+          });
+        });
+      });
+
+      describe('with a rule that has conflicting branches and branch_type', () => {
+        beforeEach(() => {
+          createComponent({
+            actions: [{ id: actionId, scan: 'business_logic', template: 'latest' }],
+            rules: [{ ...scheduleRule, branches: ['main'] }],
+          });
+        });
+
+        it('shows the generic message', () => {
+          expect(findDisabledAction().props('error')).toBe(ACTION_SECTION_DISABLE_ERROR);
+          expect(findDisabledAction().props('alertTitle')).toBe('');
+        });
+      });
+
+      describe('with a CI scan next to it', () => {
+        beforeEach(() => {
+          createComponent({
+            actions: [
+              { id: actionId, scan: 'business_logic' },
+              { id: `${actionId}2`, scan: 'sast', template: 'latest' },
+            ],
+          });
+        });
+
+        it('shows the generic message', () => {
+          expect(findDisabledAction().props('error')).toBe(ACTION_SECTION_DISABLE_ERROR);
+          expect(findDisabledAction().props('alertTitle')).toBe('');
+        });
+
+        describe('when the CI scan is removed', () => {
+          beforeEach(async () => {
+            await findAllActionBuilders().at(1).vm.$emit('remove');
+          });
+
+          it('restores the business logic message', () => {
+            expect(findDisabledAction().props('alertTitle')).toBe(
+              UNSUPPORTED_BUSINESS_LOGIC_SCAN_TITLE,
+            );
+          });
+        });
+      });
+
+      describe('with an extra pipeline rule', () => {
+        beforeEach(() => {
+          createComponent({
+            rules: [scheduleRule, { id: `${ruleId}2`, type: 'pipeline', branches: ['*'] }],
+          });
+        });
+
+        it('shows the generic message', () => {
+          expect(findDisabledAction().props('alertTitle')).toBe('');
+        });
+
+        describe('when the pipeline rule is removed', () => {
+          beforeEach(async () => {
+            await findAllRuleSections().at(1).vm.$emit('remove');
+          });
+
+          it('restores the business logic message', () => {
+            expect(findDisabledAction().props('alertTitle')).toBe(
+              UNSUPPORTED_BUSINESS_LOGIC_SCAN_TITLE,
+            );
+          });
+        });
+      });
+
+      describe('with a runner tags parsing error', () => {
+        beforeEach(async () => {
+          createComponent({ actions: [{ id: actionId, scan: 'sast', template: 'latest' }] });
+          await findActionBuilder().vm.$emit('parsing-error', POLICY_ACTION_BUILDER_TAGS_ERROR_KEY);
+        });
+
+        describe('when a rule is edited', () => {
+          beforeEach(async () => {
+            await selectScheduleRule();
+          });
+
+          it('keeps the runner tags parsing error', () => {
+            expect(findDisabledAction().props('disabled')).toBe(true);
+            expect(findDisabledAction().props('error')).toBe(RUNNER_TAGS_PARSING_ERROR);
+          });
+        });
+      });
+
+      describe('when a business logic policy would have opened in the template view', () => {
+        beforeEach(() => {
+          createComponent({
+            actions: [{ id: actionId, scan: 'business_logic', template: 'latest' }],
+            rules: STRATEGIES_RULE_MAP.scheduled,
+          });
+        });
+
+        it('opens in custom mode instead', () => {
+          expect(findRuleStrategySelector().exists()).toBe(false);
+          expect(findDisabledAction().props('error')).toBe(
+            UNSUPPORTED_BUSINESS_LOGIC_SCAN_DISABLE_ERROR,
+          );
+        });
       });
     });
 
@@ -631,11 +1342,13 @@ enabled: true`;
       expect(findDisabledRule().props()).toEqual({
         disabled: true,
         error: CONDITION_SECTION_DISABLE_ERROR,
+        alertTitle: '',
       });
       await findActionBuilder().vm.$emit('parsing-error', POLICY_ACTION_BUILDER_TAGS_ERROR_KEY);
       expect(findDisabledRule().props()).toEqual({
         disabled: true,
         error: CONDITION_SECTION_DISABLE_ERROR,
+        alertTitle: '',
       });
     });
   });
@@ -648,36 +1361,48 @@ enabled: true`;
           await navigateToCustomMode();
         });
 
-        it('saves policy when performance threshold is not reached', async () => {
-          findPolicyEditorLayout().vm.$emit('save-policy');
-          await waitForPromises();
+        describe('when performance threshold is not reached', () => {
+          beforeEach(async () => {
+            findPolicyEditorLayout().vm.$emit('save-policy');
+            await waitForPromises();
+          });
 
-          expect(findOverloadWarningModal().props('visible')).toBe(false);
-          expect(wrapper.emitted('save')[0]).toHaveLength(1);
+          it('saves policy', () => {
+            expect(findOverloadWarningModal().props('visible')).toBe(false);
+            expect(wrapper.emitted('save')[0]).toHaveLength(1);
+          });
         });
 
-        it('saves policy when performance threshold is not reached and schedule rule is selected', async () => {
-          await selectScheduleRule();
+        describe('when performance threshold is not reached and schedule rule is selected', () => {
+          beforeEach(async () => {
+            await selectScheduleRule();
 
-          findPolicyEditorLayout().vm.$emit('save-policy');
-          await waitForPromises();
+            findPolicyEditorLayout().vm.$emit('save-policy');
+            await waitForPromises();
+          });
 
-          expect(findOverloadWarningModal().props('visible')).toBe(false);
-          expect(wrapper.emitted('save')[0]).toHaveLength(1);
+          it('saves policy', () => {
+            expect(findOverloadWarningModal().props('visible')).toBe(false);
+            expect(wrapper.emitted('save')[0]).toHaveLength(1);
+          });
         });
       });
 
-      it('does not show the warning when performance threshold is reached but no schedule rules were selected', async () => {
-        factory({
-          handler: mockCountResponse(1001),
+      describe('when performance threshold is reached but no schedule rules were selected', () => {
+        beforeEach(async () => {
+          factory({
+            handler: mockCountResponse(1001),
+          });
+          await waitForPromises();
+
+          findPolicyEditorLayout().vm.$emit('save-policy');
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        findPolicyEditorLayout().vm.$emit('save-policy');
-        await waitForPromises();
-
-        expect(findOverloadWarningModal().props('visible')).toBe(false);
-        expect(wrapper.emitted('save')[0]).toHaveLength(1);
+        it('does not show the warning', () => {
+          expect(findOverloadWarningModal().props('visible')).toBe(false);
+          expect(wrapper.emitted('save')[0]).toHaveLength(1);
+        });
       });
 
       describe('performance threshold reached', () => {
@@ -690,15 +1415,19 @@ enabled: true`;
           await navigateToCustomMode();
         });
 
-        it('shows the warning when performance threshold is reached but schedule rules were selected', async () => {
-          await selectScheduleRule();
-          await waitForPromises();
+        describe('when performance threshold is reached but schedule rules were selected', () => {
+          beforeEach(async () => {
+            await selectScheduleRule();
+            await waitForPromises();
 
-          findPolicyEditorLayout().vm.$emit('save-policy');
-          await waitForPromises();
+            findPolicyEditorLayout().vm.$emit('save-policy');
+            await waitForPromises();
+          });
 
-          expect(findOverloadWarningModal().props('visible')).toBe(true);
-          expect(wrapper.emitted('save')).toBeUndefined();
+          it('shows the warning', () => {
+            expect(findOverloadWarningModal().props('visible')).toBe(true);
+            expect(wrapper.emitted('save')).toBeUndefined();
+          });
         });
 
         it('dismisses the warning without saving the policy', async () => {
@@ -785,27 +1514,38 @@ enabled: true`;
     });
 
     describe('project', () => {
+      let countHandler;
+
       beforeEach(async () => {
+        countHandler = mockCountResponse(1001);
         factory({
           provide: {
             namespaceType: NAMESPACE_TYPES.PROJECT,
           },
-          handler: mockCountResponse(1001),
+          handler: countHandler,
         });
 
         await waitForPromises();
         await navigateToCustomMode();
       });
 
-      it('does not show the warning when performance threshold is reached but schedule rules were selected for a project', async () => {
-        await selectScheduleRule();
-        await waitForPromises();
+      describe('when performance threshold is reached but schedule rules were selected for a project', () => {
+        beforeEach(async () => {
+          await selectScheduleRule();
+          await waitForPromises();
 
-        findPolicyEditorLayout().vm.$emit('save-policy');
-        await waitForPromises();
+          findPolicyEditorLayout().vm.$emit('save-policy');
+          await waitForPromises();
+        });
 
-        expect(findOverloadWarningModal().props('visible')).toBe(false);
-        expect(wrapper.emitted('save')[0]).toHaveLength(1);
+        it('does not show the warning', () => {
+          expect(findOverloadWarningModal().props('visible')).toBe(false);
+          expect(wrapper.emitted('save')[0]).toHaveLength(1);
+        });
+
+        it('does not request the projects count', () => {
+          expect(countHandler).not.toHaveBeenCalled();
+        });
       });
     });
   });
@@ -837,12 +1577,16 @@ enabled: true`;
       expect(findSkipCiSelector().props('skipCiConfiguration')).toEqual(skipCi);
     });
 
-    it('renders existing default skip ci configuration when it is removed from yaml', async () => {
-      factoryWithExistingPolicy({ policy: { skip_ci: skipCi } });
+    describe('when it is removed from yaml', () => {
+      beforeEach(() => {
+        factoryWithExistingPolicy({ policy: { skip_ci: skipCi } });
+      });
 
-      expect(findSkipCiSelector().props('skipCiConfiguration')).toEqual(skipCi);
-      await findPolicyEditorLayout().vm.$emit('update-yaml', mockDastScanExecutionManifest);
-      expect(findSkipCiSelector().props('skipCiConfiguration')).toBe(undefined);
+      it('renders existing default skip ci configuration', async () => {
+        expect(findSkipCiSelector().props('skipCiConfiguration')).toEqual(skipCi);
+        await findPolicyEditorLayout().vm.$emit('update-yaml', mockDastScanExecutionManifest);
+        expect(findSkipCiSelector().props('skipCiConfiguration')).toBe(undefined);
+      });
     });
   });
 
@@ -854,16 +1598,19 @@ enabled: true`;
       );
     });
 
-    it('converts new policy format to old policy format when saved', async () => {
-      factory();
-      findPolicyEditorLayout().vm.$emit('save-policy');
-      await waitForPromises();
+    describe('when saved', () => {
+      beforeEach(async () => {
+        factory();
+        findPolicyEditorLayout().vm.$emit('save-policy');
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('save')).toEqual([
-        [
-          {
-            action: undefined,
-            policy: `name: ''
+      it('converts new policy format to old policy format', () => {
+        expect(wrapper.emitted('save')).toEqual([
+          [
+            {
+              action: undefined,
+              policy: `name: ''
 description: ''
 enabled: true
 policy_scope:
@@ -880,15 +1627,55 @@ rules:
 actions:
   - scan: secret_detection
     template: latest
+    scan_settings:
+      ignore_default_before_after_script: true
     variables:
       SECURE_ENABLE_LOCAL_CONFIGURATION: 'false'
 skip_ci:
   allowed: true
 type: scan_execution_policy
 `,
-          },
-        ],
-      ]);
+            },
+          ],
+        ]);
+      });
+    });
+  });
+
+  describe('scan execution branch types', () => {
+    const RuleSectionStub = stubComponent(RuleSection, {
+      inject: { scanExecutionBranchTypes: { default: null } },
+    });
+
+    it.each([NAMESPACE_TYPES.GROUP, NAMESPACE_TYPES.PROJECT])(
+      'provides the %s branch type options to the rules',
+      (namespaceType) => {
+        factoryWithExistingPolicy({
+          provide: { namespaceType },
+          stubs: { RuleSection: RuleSectionStub },
+        });
+
+        const { scanExecutionBranchTypes } = findRuleSection().vm;
+
+        expect(scanExecutionBranchTypes({ includeTargetTypes: true })).toEqual(
+          SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ namespaceType, includeTargetTypes: true }),
+        );
+        expect(scanExecutionBranchTypes({ includeTargetTypes: false })).toEqual(
+          SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ namespaceType, includeTargetTypes: false }),
+        );
+      },
+    );
+  });
+
+  describe('help link', () => {
+    beforeEach(() => {
+      factory({ stubs: { GlSprintf } });
+    });
+
+    it('links "Help me choose" to the scan execution policy editor documentation', () => {
+      expect(wrapper.findComponent(GlLink).attributes('href')).toBe(
+        '/help/user/application_security/policies/scan_execution_policies#scan-execution-policy-editor',
+      );
     });
   });
 });

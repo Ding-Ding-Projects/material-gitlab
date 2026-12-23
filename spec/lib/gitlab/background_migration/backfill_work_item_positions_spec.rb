@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::BackgroundMigration::BackfillWorkItemPositions, feature_category: :team_planning do
+RSpec.describe Gitlab::BackgroundMigration::BackfillWorkItemPositions, feature_category: :planning_views do
   let(:organizations_table) { table(:organizations) }
   let(:issues_table) { table(:issues) }
   let(:namespaces_table) { table(:namespaces) }

@@ -26,18 +26,30 @@ describe('ReviewTabContainer', () => {
     createWrapper();
   });
 
-  it('shows loading icon when commits are being loaded', () => {
-    createWrapper({ isLoading: true });
-    expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+  describe('when commits are being loaded', () => {
+    beforeEach(() => {
+      createWrapper({ isLoading: true });
+    });
+
+    it('shows loading icon', () => {
+      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+    });
   });
 
-  it('shows loading error text when API call fails', () => {
-    createWrapper({ loadingError: true });
-    expect(wrapper.text()).toContain('Failed to load commits');
+  describe('when API call fails', () => {
+    beforeEach(() => {
+      createWrapper({ loadingError: true });
+    });
+
+    it('shows loading error text', () => {
+      expect(wrapper.text()).toContain('Failed to load commits');
+    });
   });
 
-  it('shows "No commits present here" when commits are not present', () => {
-    expect(wrapper.text()).toContain('No commits present here');
+  describe('when commits are not present', () => {
+    it('shows "No commits present here"', () => {
+      expect(wrapper.text()).toContain('No commits present here');
+    });
   });
 
   it('renders all passed commits as list', () => {
@@ -45,13 +57,16 @@ describe('ReviewTabContainer', () => {
     expect(wrapper.findAllComponents(CommitItem)).toHaveLength(1);
   });
 
-  it('emits handle-commit-select event when commit checkbox is changed', () => {
-    createWrapper({ commits: [commit] });
-    const commitItem = wrapper.findComponent(CommitItem);
+  describe('when commit checkbox is changed', () => {
+    beforeEach(() => {
+      createWrapper({ commits: [commit] });
+      const commitItem = wrapper.findComponent(CommitItem);
+      commitItem.vm.$emit('handle-checkbox-change', true);
+    });
 
-    commitItem.vm.$emit('handle-checkbox-change', true);
-
-    expect(wrapper.emitted('handle-commit-select')).toHaveLength(1);
-    expect(wrapper.emitted('handle-commit-select')[0]).toEqual([[0, true]]);
+    it('emits handle-commit-select event', () => {
+      expect(wrapper.emitted('handle-commit-select')).toHaveLength(1);
+      expect(wrapper.emitted('handle-commit-select')[0]).toEqual([[0, true]]);
+    });
   });
 });

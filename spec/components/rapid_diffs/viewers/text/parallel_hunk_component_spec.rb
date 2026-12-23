@@ -25,8 +25,8 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
     hunk.parallel_lines.each do |pair|
       line = pair[:left] || pair[:right]
       id = line.id(diff_file.short_file_hash)
-      expect(page).to have_selector("a[href='##{id}']")
-      expect(page).to have_selector("##{id}")
+      expect(page).to have_css("a[href='##{id}']")
+      expect(page).to have_css("##{id}")
     end
   end
 
@@ -37,7 +37,7 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
       lines: lines.drop(1)
     )
     render_component(diff_hunk)
-    expect(page).to have_selector('button.has-tooltip[title="Show lines before"] svg use[href$="#expand-up"]')
+    expect(page).to have_css('button.has-tooltip[title="Show lines before"] svg use[href$="#expand-up"]')
   end
 
   it "renders expand down with tooltip" do
@@ -47,7 +47,7 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
       lines: []
     )
     render_component(diff_hunk)
-    expect(page).to have_selector('button.has-tooltip[title="Show lines after"] svg use[href$="#expand-down"]')
+    expect(page).to have_css('button.has-tooltip[title="Show lines after"] svg use[href$="#expand-down"]')
   end
 
   it "renders both expand up and down" do
@@ -57,8 +57,8 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
       lines: lines.drop(1)
     )
     render_component(diff_hunk)
-    expect(page).to have_selector('button svg use[href$="#expand-up"]')
-    expect(page).to have_selector('button svg use[href$="#expand-down"]')
+    expect(page).to have_css('button svg use[href$="#expand-up"]')
+    expect(page).to have_css('button svg use[href$="#expand-down"]')
   end
 
   it "renders expand both" do
@@ -68,28 +68,28 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
       lines: lines.drop(1)
     )
     render_component(diff_hunk)
-    expect(page).to have_selector('button svg use[href$="#expand"]')
+    expect(page).to have_css('button svg use[href$="#expand"]')
   end
 
   it "renders testid" do
     render_component
-    expect(page).to have_selector("[data-testid='hunk-lines-parallel']")
+    expect(page).to have_css("[data-testid='hunk-lines-parallel']")
   end
 
   it "renders data-hunk-lines" do
     render_component
-    expect(page).to have_selector("[data-hunk-lines]")
+    expect(page).to have_css("[data-hunk-lines]")
   end
 
   it "renders data-hunk-header on header row" do
     render_component
-    expect(page).to have_selector("tr[data-hunk-header]")
+    expect(page).to have_css("tr[data-hunk-header]")
   end
 
   it "renders no header row when hunk has no header" do
     diff_hunk = Gitlab::Diff::ViewerHunk.new(lines: hunk.lines)
     render_component(diff_hunk)
-    expect(page).not_to have_selector("tr[data-hunk-header]")
+    expect(page).to have_no_css("tr[data-hunk-header]")
   end
 
   it "renders only the header when lines is nil" do
@@ -99,8 +99,8 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
       lines: nil
     )
     render_component(diff_hunk)
-    expect(page).to have_selector("tr[data-hunk-header]")
-    expect(page).not_to have_selector("[data-hunk-lines]")
+    expect(page).to have_css("tr[data-hunk-header]")
+    expect(page).to have_no_css("[data-hunk-lines]")
   end
 
   it "renders loading spinner inside expand buttons" do
@@ -110,7 +110,7 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
       lines: []
     )
     render_component(diff_hunk)
-    expect(page).to have_selector('button span[data-visible-when="loading"]')
+    expect(page).to have_css('button span[data-visible-when="loading"]')
   end
 
   it "renders data-expanded when only the right side is expanded" do
@@ -118,49 +118,49 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
     right_line = hunk.parallel_lines.first[:right]
     right_line.expanded = true if right_line
     render_component
-    expect(page).to have_selector("[data-expanded]")
+    expect(page).to have_css("[data-expanded]")
   end
 
   it "renders data-expanded" do
     lines.each { |line| line.expanded = true }
     render_component
-    expect(page).to have_selector("[data-expanded]")
+    expect(page).to have_css("[data-expanded]")
   end
 
   it "renders no line number link or content on old side for added line" do
     added_line = Gitlab::Diff::Line.new("added", 'new', 1, nil, 5)
     diff_hunk = Gitlab::Diff::ViewerHunk.new(lines: [added_line])
     render_component(diff_hunk)
-    expect(page).not_to have_selector("td[data-position='old'] a")
-    expect(page).not_to have_selector("td[data-position='old'] pre")
-    expect(page).to have_selector("td[data-position='new'] a")
-    expect(page).to have_selector("td[data-position='new'] pre")
+    expect(page).to have_no_css("td[data-position='old'] a")
+    expect(page).to have_no_css("td[data-position='old'] pre")
+    expect(page).to have_css("td[data-position='new'] a")
+    expect(page).to have_css("td[data-position='new'] pre")
   end
 
   it "renders no line number link or content on new side for removed line" do
     removed_line = Gitlab::Diff::Line.new("removed", 'old', 1, 5, nil)
     diff_hunk = Gitlab::Diff::ViewerHunk.new(lines: [removed_line])
     render_component(diff_hunk)
-    expect(page).to have_selector("td[data-position='old'] a")
-    expect(page).to have_selector("td[data-position='old'] pre")
-    expect(page).not_to have_selector("td[data-position='new'] a")
-    expect(page).not_to have_selector("td[data-position='new'] pre")
+    expect(page).to have_css("td[data-position='old'] a")
+    expect(page).to have_css("td[data-position='old'] pre")
+    expect(page).to have_no_css("td[data-position='new'] a")
+    expect(page).to have_no_css("td[data-position='new'] pre")
   end
 
   it "renders no line number links for meta lines on both sides" do
     meta_line = Gitlab::Diff::Line.new("@@ -1,3 +1,3 @@", 'match', 1, 0, 0)
     diff_hunk = Gitlab::Diff::ViewerHunk.new(lines: [meta_line])
     render_component(diff_hunk)
-    expect(page).not_to have_selector("td[data-position='old'] a")
-    expect(page).not_to have_selector("td[data-position='new'] a")
+    expect(page).to have_no_css("td[data-position='old'] a")
+    expect(page).to have_no_css("td[data-position='new'] a")
   end
 
   it "renders span instead of link for zero line number" do
     line = Gitlab::Diff::Line.new("content", nil, 1, 0, 0)
     diff_hunk = Gitlab::Diff::ViewerHunk.new(lines: [line])
     render_component(diff_hunk)
-    expect(page).to have_selector("td[data-position] span")
-    expect(page).not_to have_selector("td[data-position] a")
+    expect(page).to have_css("td[data-position] span")
+    expect(page).to have_no_css("td[data-position] a")
   end
 
   describe 'line coverage slot' do
@@ -168,15 +168,15 @@ RSpec.describe RapidDiffs::Viewers::Text::ParallelHunkComponent, feature_categor
       added_line = Gitlab::Diff::Line.new("added", 'new', 1, nil, 5)
       diff_hunk = Gitlab::Diff::ViewerHunk.new(lines: [added_line])
       render_component(diff_hunk)
-      expect(page).to have_selector('td[data-position="new"] [data-line-coverage="5"]')
-      expect(page).not_to have_selector('td[data-position="old"] [data-line-coverage]')
+      expect(page).to have_css('td[data-position="new"] [data-line-coverage="5"]')
+      expect(page).to have_no_css('td[data-position="old"] [data-line-coverage]')
     end
 
     it 'does not render a slot for a removed line' do
       removed_line = Gitlab::Diff::Line.new("removed", 'old', 1, 5, nil)
       diff_hunk = Gitlab::Diff::ViewerHunk.new(lines: [removed_line])
       render_component(diff_hunk)
-      expect(page).not_to have_selector('[data-line-coverage]')
+      expect(page).to have_no_css('[data-line-coverage]')
     end
   end
 

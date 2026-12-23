@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe FutureDateValidator do
-  subject do
+  subject(:record) do
     Class.new do
       include ActiveModel::Model
       include ActiveModel::Validations
@@ -14,7 +14,7 @@ RSpec.describe FutureDateValidator do
   end
 
   before do
-    subject.expires_at = date
+    record.expires_at = date
   end
 
   context 'with a past date' do
@@ -24,7 +24,7 @@ RSpec.describe FutureDateValidator do
   end
 
   context 'with the current date' do
-    let(:date) { Date.today }
+    let(:date) { Date.current }
 
     it { is_expected.to be_valid }
   end

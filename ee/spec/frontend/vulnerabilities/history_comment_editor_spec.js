@@ -16,31 +16,84 @@ describe('History Comment Editor', () => {
   const saveButton = () => wrapper.findComponent({ ref: 'saveButton' });
   const cancelButton = () => wrapper.findComponent({ ref: 'cancelButton' });
 
-  it('shows the placeholder text when there is no comment', () => {
-    createWrapper();
-    expect(textarea().props('value')).toBe('');
+  describe.each`
+    placeholder  | expected
+    ${undefined} | ${'Add a comment'}
+    ${'Reply…'}  | ${'Reply…'}
+  `('when given the placeholder $placeholder', ({ placeholder, expected }) => {
+    beforeEach(() => {
+      createWrapper({ placeholder });
+    });
+
+    it('shows the expected placeholder', () => {
+      expect(textarea().attributes('placeholder')).toBe(expected);
+    });
   });
 
-  it('shows the comment when one is passed in', () => {
-    const initialComment = 'some comment';
-    createWrapper({ initialComment });
-    expect(textarea().props('value')).toBe(initialComment);
+  describe.each`
+    saveButtonText | expected
+    ${undefined}   | ${'Save comment'}
+    ${'Reply'}     | ${'Reply'}
+  `('when given the save button text $saveButtonText', ({ saveButtonText, expected }) => {
+    beforeEach(() => {
+      createWrapper({ saveButtonText });
+    });
+
+    it('shows the expected text on the save button', () => {
+      expect(saveButton().text()).toBe(expected);
+    });
   });
 
-  it('trims the comment when there are extra spaces', () => {
-    const initialComment = '    some comment    ';
-    createWrapper({ initialComment });
-    expect(textarea().props('value')).toBe(initialComment.trim());
+  describe('when there is no comment', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
+
+    it('shows the placeholder text', () => {
+      expect(textarea().props('value')).toBe('');
+    });
   });
 
-  it('emits the save event with the new comment when the save button is clicked', () => {
-    createWrapper();
-    const comment = 'new comment';
-    textarea().vm.$emit('input', comment);
-    saveButton().vm.$emit('click');
+  describe('when an initial comment is passed in', () => {
+    let initialComment;
 
-    expect(wrapper.emitted().save).toHaveLength(1);
-    expect(wrapper.emitted().save[0][0]).toBe(comment);
+    beforeEach(() => {
+      initialComment = 'some comment';
+      createWrapper({ initialComment });
+    });
+
+    it('shows the comment', () => {
+      expect(textarea().props('value')).toBe(initialComment);
+    });
+  });
+
+  describe('when there are extra spaces', () => {
+    let initialComment;
+
+    beforeEach(() => {
+      initialComment = '    some comment    ';
+      createWrapper({ initialComment });
+    });
+
+    it('trims the comment', () => {
+      expect(textarea().props('value')).toBe(initialComment.trim());
+    });
+  });
+
+  describe('when the save button is clicked', () => {
+    let comment;
+
+    beforeEach(() => {
+      createWrapper();
+      comment = 'new comment';
+      textarea().vm.$emit('input', comment);
+      saveButton().vm.$emit('click');
+    });
+
+    it('emits the save event with the new comment', () => {
+      expect(wrapper.emitted().save).toHaveLength(1);
+      expect(wrapper.emitted().save[0][0]).toBe(comment);
+    });
   });
 
   it('sanitizes a new comment to protect against an XSS attack', () => {
@@ -65,26 +118,38 @@ describe('History Comment Editor', () => {
     expect(wrapper.emitted().save[0][0]).toBe(sanitizedComment);
   });
 
-  it('emits the cancel event when the cancel button is clicked', () => {
-    createWrapper();
-    cancelButton().vm.$emit('click');
+  describe('when the cancel button is clicked', () => {
+    beforeEach(() => {
+      createWrapper();
+      cancelButton().vm.$emit('click');
+    });
 
-    expect(wrapper.emitted().cancel).toHaveLength(1);
+    it('emits the cancel event', () => {
+      expect(wrapper.emitted().cancel).toHaveLength(1);
+    });
   });
 
-  it('disables the save button when there is no text or only whitespace in the textarea', async () => {
-    createWrapper({ initialComment: 'some comment' });
-    textarea().vm.$emit('input', '    ');
-    await nextTick();
+  describe('when there is no text or only whitespace in the textarea', () => {
+    beforeEach(async () => {
+      createWrapper({ initialComment: 'some comment' });
+      textarea().vm.$emit('input', '    ');
+      await nextTick();
+    });
 
-    expect(saveButton().props('disabled')).toBe(true);
+    it('disables the save button', () => {
+      expect(saveButton().props('disabled')).toBe(true);
+    });
   });
 
-  it('disables all elements when the comment is being saved', () => {
-    createWrapper({ isSaving: true });
+  describe('when the comment is being saved', () => {
+    beforeEach(() => {
+      createWrapper({ isSaving: true });
+    });
 
-    expect(textarea().attributes('disabled')).toBeDefined();
-    expect(saveButton().props('loading')).toBe(true);
-    expect(cancelButton().props('disabled')).toBe(true);
+    it('disables all elements', () => {
+      expect(textarea().attributes('disabled')).toBeDefined();
+      expect(saveButton().props('loading')).toBe(true);
+      expect(cancelButton().props('disabled')).toBe(true);
+    });
   });
 });

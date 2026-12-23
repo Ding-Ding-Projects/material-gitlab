@@ -95,7 +95,7 @@ RSpec.describe Gitlab::GithubGistsImport::Representation::Gist, feature_category
   end
 
   describe '#first_file' do
-    let(:http_response) { instance_double('HTTParty::Response', body: 'File content') }
+    let(:http_response) { instance_double(HTTParty::Response, body: 'File content') }
 
     before do
       allow(Gitlab::HTTP).to receive(:try_get).and_return(http_response)

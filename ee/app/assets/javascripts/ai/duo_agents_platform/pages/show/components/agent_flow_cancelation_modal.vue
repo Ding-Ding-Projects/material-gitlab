@@ -1,11 +1,17 @@
 <script>
-import { GlButton, GlModal } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { GlModal } from '@gitlab/ui';
+import { __, s__ } from '~/locale';
+
+const actionCancel = {
+  text: __('Dismiss'),
+  attributes: {
+    'data-testid': 'cancel-session-modal-dismiss',
+  },
+};
 
 export default {
   name: 'AgentFlowCancelationModal',
   components: {
-    GlButton,
     GlModal,
   },
   props: {
@@ -18,11 +24,27 @@ export default {
       required: false,
       default: false,
     },
+    canReply: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['hide', 'confirm'],
+  actionCancel,
   computed: {
     modalTitle() {
       return s__('DuoAgentsPlatform|Cancel session?');
+    },
+    actionPrimary() {
+      return {
+        text: s__('DuoAgentsPlatform|Cancel session'),
+        attributes: {
+          variant: 'danger',
+          loading: this.loading,
+          'data-testid': 'cancel-session-modal-confirm',
+        },
+      };
     },
   },
   methods: {
@@ -42,28 +64,24 @@ export default {
     :visible="visible"
     size="sm"
     data-testid="cancel-session-confirmation-modal"
+    :action-primary="actionPrimary"
+    :action-cancel="$options.actionCancel"
     @hide="handleHide"
+    @primary="handleConfirm"
   >
-    <p class="gl-mb-0">
+    <p v-if="canReply" class="gl-mb-0">
+      {{
+        s__(
+          "DuoAgentPlatform|Are you sure you want to cancel this session? You won't be able to reply to this session again.",
+        )
+      }}
+    </p>
+    <p v-else class="gl-mb-0">
       {{
         s__(
           'DuoAgentsPlatform|Are you sure you want to cancel this session? This action cannot be undone.',
         )
       }}
     </p>
-
-    <template #modal-footer>
-      <gl-button data-testid="cancel-session-modal-cancel" @click="handleHide">
-        {{ __('Cancel') }}
-      </gl-button>
-      <gl-button
-        variant="danger"
-        :loading="loading"
-        data-testid="cancel-session-modal-confirm"
-        @click="handleConfirm"
-      >
-        {{ s__('DuoAgentsPlatform|Cancel session') }}
-      </gl-button>
-    </template>
   </gl-modal>
 </template>

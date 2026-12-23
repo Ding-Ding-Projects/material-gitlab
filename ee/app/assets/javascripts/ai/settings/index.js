@@ -1,7 +1,8 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean, convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import createDefaultClient from '~/lib/graphql';
 import { ACCESS_LEVEL_EVERYONE_INTEGER, AVAILABILITY_OPTIONS } from './constants';
 
@@ -32,17 +33,21 @@ export const initAiSettings = (id, component, options = {}) => {
 
   const {
     exposeDuoAgentPlatformServiceUrl,
-    canManageSelfHostedModels,
+    canUpdateSelfHostedModelSettings,
     canManageAigwTimeout,
     canConfigureAiLogging,
     duoAvailabilityCascadingSettings,
     duoRemoteFlowsCascadingSettings,
     duoFoundationalFlowsCascadingSettings,
+    duoCodeSuggestionsCascadingSettings,
+    duoScheduledTriggersCascadingSettings,
     duoCustomAgentsCascadingSettings,
     duoCustomFlowsCascadingSettings,
     duoExternalAgentsCascadingSettings,
     toolApprovalForSessionCascadingSettings,
     toolApprovalForSessionAvailability,
+    duoAutoModeCascadingSettings,
+    duoAutoModeAvailability,
     duoAvailability,
     areDuoSettingsLocked,
     duoAvailabilityAdminLocked,
@@ -50,6 +55,8 @@ export const initAiSettings = (id, component, options = {}) => {
     duoCoreFeaturesEnabled,
     duoRemoteFlowsAvailability,
     duoFoundationalFlowsAvailability,
+    duoCodeSuggestionsAvailability,
+    duoScheduledTriggersAvailability,
     duoCustomAgentsAvailability,
     duoCustomFlowsAvailability,
     duoExternalAgentsAvailability,
@@ -59,6 +66,7 @@ export const initAiSettings = (id, component, options = {}) => {
     updateId,
     duoProVisible,
     disabledDirectConnectionMethod,
+    codeCompletionsSelfHosted,
     showEarlyAccessBanner,
     earlyAccessPath,
     betaSelfHostedModelsEnabled,
@@ -70,6 +78,8 @@ export const initAiSettings = (id, component, options = {}) => {
     arePromptCacheSettingsAllowed,
     enabledExpandedLogging,
     aiAuditEventsStreamingEnabled,
+    showAiAuditEventsStreamingSetting,
+    duoTokenUsageTrackingEnabled,
     duoChatExpirationDays,
     duoChatExpirationColumn,
     duoWorkflowMcpEnabled,
@@ -83,7 +93,14 @@ export const initAiSettings = (id, component, options = {}) => {
     duoWorkflowAvailable,
     promptInjectionProtectionLevel,
     promptInjectionProtectionAvailable,
+    duoProjectMemoryEnabled,
+    duoProjectMemoryAvailable,
+    webSearchEnabled,
+    webSearchAvailable,
+    duoWorkflowFileAttachmentsEnabled,
+    duoWorkflowFileAttachmentsAvailable,
     isSaas,
+    canReadNamespaceDuoAvailability,
     foundationalAgentsDefaultEnabled,
     showFoundationalAgentsAvailability,
     showFoundationalAgentsPerAgentAvailability,
@@ -100,13 +117,27 @@ export const initAiSettings = (id, component, options = {}) => {
     aiMinimumAccessLevelToExecuteAsync,
     duoTemplateProject,
     showDuoTemplateProject,
-    rootNamespaceId,
+    templateProjectGroupId,
     groupFullPath,
     includeRecommendedAllowed,
     allowAllUnixSockets,
     allowProjectExtension,
+    requireSandbox,
+    requireSandboxAvailable,
     duoInstanceModelSelectionPath,
     showGitlabManagedModelAlert,
+    duoAgentPlatformOwnerEnabled,
+    foundationalAgentsOwnerEnabled,
+    rootAncestorName,
+    rootAncestorCascadingSettings,
+    groupMcpServersPath,
+    duoWorkflowMcpRootEnabled,
+    mcpServersAvailable,
+    groupIsRoot,
+    duoOrbit,
+    readinessCardEnabled,
+    autoModelRoutingEnabled,
+    autoModeClassifierEnabled,
   } = el.dataset;
 
   const namespaceAccessRulesParsed = parseOptionalJson(namespaceAccessRules);
@@ -116,6 +147,12 @@ export const initAiSettings = (id, component, options = {}) => {
   const duoRemoteFlowsCascadingSettingsParsed = parseOptionalJson(duoRemoteFlowsCascadingSettings);
   const duoFoundationalFlowsCascadingSettingsParsed = parseOptionalJson(
     duoFoundationalFlowsCascadingSettings,
+  );
+  const duoCodeSuggestionsCascadingSettingsParsed = parseOptionalJson(
+    duoCodeSuggestionsCascadingSettings,
+  );
+  const duoScheduledTriggersCascadingSettingsParsed = parseOptionalJson(
+    duoScheduledTriggersCascadingSettings,
   );
   const duoCustomAgentsCascadingSettingsParsed = parseOptionalJson(
     duoCustomAgentsCascadingSettings,
@@ -127,6 +164,7 @@ export const initAiSettings = (id, component, options = {}) => {
   const toolApprovalForSessionCascadingSettingsParsed = parseOptionalJson(
     toolApprovalForSessionCascadingSettings,
   );
+  const duoAutoModeCascadingSettingsParsed = parseOptionalJson(duoAutoModeCascadingSettings);
   const aiAuditEventsStorageCascadingSettingsParsed = parseOptionalJson(
     aiAuditEventsStorageCascadingSettings,
   );
@@ -145,17 +183,20 @@ export const initAiSettings = (id, component, options = {}) => {
     apolloProvider,
     provide: {
       exposeDuoAgentPlatformServiceUrl: parseBoolean(exposeDuoAgentPlatformServiceUrl),
-      canManageSelfHostedModels: parseBoolean(canManageSelfHostedModels),
+      canUpdateSelfHostedModelSettings: parseBoolean(canUpdateSelfHostedModelSettings),
       canManageAigwTimeout: parseBoolean(canManageAigwTimeout),
       canConfigureAiLogging: parseBoolean(canConfigureAiLogging),
       duoAvailabilityCascadingSettings: duoAvailabilityCascadingSettingsParsed,
       duoRemoteFlowsCascadingSettings: duoRemoteFlowsCascadingSettingsParsed,
       duoFoundationalFlowsCascadingSettings: duoFoundationalFlowsCascadingSettingsParsed,
+      duoCodeSuggestionsCascadingSettings: duoCodeSuggestionsCascadingSettingsParsed,
+      duoScheduledTriggersCascadingSettings: duoScheduledTriggersCascadingSettingsParsed,
       duoCustomAgentsCascadingSettings: duoCustomAgentsCascadingSettingsParsed,
       duoCustomFlowsCascadingSettings: duoCustomFlowsCascadingSettingsParsed,
       duoExternalAgentsCascadingSettings: duoExternalAgentsCascadingSettingsParsed,
       toolApprovalForSessionCascadingSettings:
         toolApprovalForSessionCascadingSettingsParsed || null,
+      duoAutoModeCascadingSettings: duoAutoModeCascadingSettingsParsed || null,
       areDuoSettingsLocked: parseBoolean(areDuoSettingsLocked),
       duoAvailabilityAdminLocked: parseBoolean(duoAvailabilityAdminLocked),
       duoAvailability,
@@ -163,12 +204,19 @@ export const initAiSettings = (id, component, options = {}) => {
       duoCoreFeaturesEnabled: parseBoolean(duoCoreFeaturesEnabled),
       promptCacheEnabled: parseBoolean(promptCacheEnabled),
       disabledDirectConnectionMethod: parseBoolean(disabledDirectConnectionMethod),
+      codeCompletionsSelfHosted: parseBoolean(codeCompletionsSelfHosted),
       showEarlyAccessBanner: parseBoolean(showEarlyAccessBanner),
       duoWorkflowMcpEnabled: parseBoolean(duoWorkflowMcpEnabled),
       duoWorkflowMcpAvailable: parseBoolean(duoWorkflowMcpAvailable),
       duoWorkflowAvailable: parseBoolean(duoWorkflowAvailable),
       promptInjectionProtectionLevel,
       promptInjectionProtectionAvailable: parseBoolean(promptInjectionProtectionAvailable),
+      initialDuoProjectMemoryEnabled: parseBoolean(duoProjectMemoryEnabled),
+      duoProjectMemoryAvailable: parseBoolean(duoProjectMemoryAvailable),
+      initialWebSearchEnabled: parseBoolean(webSearchEnabled),
+      webSearchAvailable: parseBoolean(webSearchAvailable),
+      initialDuoWorkflowFileAttachmentsEnabled: parseBoolean(duoWorkflowFileAttachmentsEnabled),
+      duoWorkflowFileAttachmentsAvailable: parseBoolean(duoWorkflowFileAttachmentsAvailable),
       betaSelfHostedModelsEnabled: parseBoolean(betaSelfHostedModelsEnabled),
       foundationalAgentsDefaultEnabled: parseBoolean(foundationalAgentsDefaultEnabled),
       showFoundationalAgentsAvailability: parseBoolean(showFoundationalAgentsAvailability),
@@ -182,6 +230,8 @@ export const initAiSettings = (id, component, options = {}) => {
       toggleBetaModelsPath,
       enabledExpandedLogging: parseBoolean(enabledExpandedLogging),
       aiAuditEventsStreamingEnabled: parseBoolean(aiAuditEventsStreamingEnabled),
+      showAiAuditEventsStreamingSetting: parseBoolean(showAiAuditEventsStreamingSetting),
+      duoTokenUsageTrackingEnabled: parseBoolean(duoTokenUsageTrackingEnabled),
       earlyAccessPath,
       amazonQAvailable: parseBoolean(amazonQAvailable),
       amazonQAutoReviewEnabled: parseBoolean(amazonQAutoReviewEnabled),
@@ -200,15 +250,19 @@ export const initAiSettings = (id, component, options = {}) => {
       aiAuditEventsStorageCascadingSettings: aiAuditEventsStorageCascadingSettingsParsed,
       initialDuoRemoteFlowsAvailability: parseBoolean(duoRemoteFlowsAvailability),
       initialDuoFoundationalFlowsAvailability: parseBoolean(duoFoundationalFlowsAvailability),
+      initialDuoCodeSuggestionsAvailability: parseBoolean(duoCodeSuggestionsAvailability),
+      initialDuoScheduledTriggersAvailability: parseBoolean(duoScheduledTriggersAvailability),
       initialDuoCustomAgentsAvailability: parseBoolean(duoCustomAgentsAvailability),
       initialDuoCustomFlowsAvailability: parseBoolean(duoCustomFlowsAvailability),
       initialDuoExternalAgentsAvailability: parseBoolean(duoExternalAgentsAvailability),
       initialToolApprovalForSessionAvailability:
         toolApprovalForSessionAvailability || AVAILABILITY_OPTIONS.DEFAULT_OFF,
+      initialDuoAutoModeAvailability: duoAutoModeAvailability || AVAILABILITY_OPTIONS.DEFAULT_OFF,
       initialDuoWorkflowsDefaultImageRegistry: duoWorkflowsDefaultImageRegistry || '',
       isSaaS: parseBoolean(isSaas),
+      canReadNamespaceDuoAvailability: parseBoolean(canReadNamespaceDuoAvailability),
       isGroupSettings: options?.isGroupSettings || false,
-      rootNamespaceId,
+      templateProjectGroupId,
       showDuoTemplateProject: parseBoolean(showDuoTemplateProject),
       duoEnterpriseActive: parseBoolean(duoEnterpriseActive),
       initialCodeReviewFlowConsentGiven: parseBoolean(codeReviewFlowConsentGiven),
@@ -232,8 +286,27 @@ export const initAiSettings = (id, component, options = {}) => {
       includeRecommendedAllowedDomains: parseBoolean(includeRecommendedAllowed),
       allowAllUnixSockets: parseBoolean(allowAllUnixSockets),
       allowProjectExtension: parseBoolean(allowProjectExtension),
+      requireSandbox: parseBoolean(requireSandbox),
+      requireSandboxAvailable: parseBoolean(requireSandboxAvailable),
       duoInstanceModelSelectionPath,
       showGitlabManagedModelAlert: parseBoolean(showGitlabManagedModelAlert),
+      duoAgentPlatformOwnerEnabled: parseBoolean(duoAgentPlatformOwnerEnabled),
+      foundationalAgentsOwnerEnabled: parseBoolean(foundationalAgentsOwnerEnabled),
+      rootAncestorName: rootAncestorName || '',
+      rootAncestorCascadingSettings: parseOptionalJson(rootAncestorCascadingSettings),
+      groupMcpServersPath: groupMcpServersPath || null,
+      duoWorkflowMcpRootEnabled: parseBoolean(duoWorkflowMcpRootEnabled),
+      mcpServersAvailable: parseBoolean(mcpServersAvailable),
+      groupIsRoot: parseBoolean(groupIsRoot),
+      duoOrbit: parseOptionalJson(duoOrbit) || {},
+      readinessCardEnabled: parseBoolean(readinessCardEnabled),
+      // Missing or empty (the backend renders nil as '') means never set, which differs from false.
+      initialAutoModelRoutingEnabled: autoModelRoutingEnabled
+        ? parseBoolean(autoModelRoutingEnabled)
+        : null,
+      initialAutoModeClassifierEnabled: autoModeClassifierEnabled
+        ? parseBoolean(autoModeClassifierEnabled)
+        : null,
     },
     component,
     props: {

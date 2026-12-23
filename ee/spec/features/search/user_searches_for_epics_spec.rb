@@ -27,7 +27,7 @@ RSpec.describe 'User searches for epics', :js, :disable_rate_limiter, feature_ca
       page.within('.results') do
         expect(page).to have_link(epic1.title)
         expect(page).to have_text('updated 6 days ago')
-        expect(page).not_to have_link(epic2.title)
+        expect(page).to have_no_link(epic2.title)
       end
     end
 
@@ -36,7 +36,7 @@ RSpec.describe 'User searches for epics', :js, :disable_rate_limiter, feature_ca
       select_search_scope('Work items')
 
       page.within('.results') do
-        expect(page).not_to have_css('[data-testid="eye-slash-icon"]')
+        expect(page).to have_no_css('[data-testid="eye-slash-icon"]')
       end
     end
 
@@ -55,7 +55,7 @@ RSpec.describe 'User searches for epics', :js, :disable_rate_limiter, feature_ca
 
       page.within('.results') do
         expect(page).to have_css('.badge-success')
-        expect(page).not_to have_css('.badge-info')
+        expect(page).to have_no_css('.badge-info')
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe 'User searches for epics', :js, :disable_rate_limiter, feature_ca
       select_search_scope('Work items')
 
       page.within('.results') do
-        expect(page).not_to have_css('.badge-success')
+        expect(page).to have_no_css('.badge-success')
         expect(page).to have_css('.badge-info')
       end
     end
@@ -97,7 +97,7 @@ RSpec.describe 'User searches for epics', :js, :disable_rate_limiter, feature_ca
         page.within('.results') do
           expect(page).to have_link(epic1.title)
           expect(page).to have_text('updated 6 days ago')
-          expect(page).not_to have_link(epic2.title)
+          expect(page).to have_no_link(epic2.title)
         end
       end
     end

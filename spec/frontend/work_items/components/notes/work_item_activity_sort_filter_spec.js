@@ -83,21 +83,27 @@ describe('Work Item Activity/Discussions Filtering', () => {
         expect(findLocalStorageSync().props('storageKey')).toBe(storageKey);
       });
 
-      it(`emits "select" event when local storage input is emitted`, () => {
-        findLocalStorageSync().vm.$emit('input', newInputOption);
+      describe('when local storage input is emitted', () => {
+        beforeEach(() => {
+          findLocalStorageSync().vm.$emit('input', newInputOption);
+        });
 
-        expect(wrapper.emitted('select')).toEqual([[newInputOption]]);
+        it('emits "select" event', () => {
+          expect(wrapper.emitted('select')).toEqual([[newInputOption]]);
+        });
       });
 
-      it('emits tracking event when the a non default dropdown item is clicked', () => {
-        const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
-        findListbox().vm.$emit('select', nonDefaultValue);
+      describe('when a non default dropdown item is clicked', () => {
+        it('emits tracking event', () => {
+          const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+          findListbox().vm.$emit('select', nonDefaultValue);
 
-        expect(trackingSpy).toHaveBeenCalledWith(TRACKING_CATEGORY_SHOW, trackingAction, {
-          category: TRACKING_CATEGORY_SHOW,
-          label: trackingLabel,
-          property: 'type_Task',
-          extra: { viewContext: 'full_screen' },
+          expect(trackingSpy).toHaveBeenCalledWith(TRACKING_CATEGORY_SHOW, trackingAction, {
+            category: TRACKING_CATEGORY_SHOW,
+            label: trackingLabel,
+            property: 'type_Task',
+            extra: { viewContext: 'full_screen' },
+          });
         });
       });
     },

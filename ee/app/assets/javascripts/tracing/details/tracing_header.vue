@@ -1,7 +1,8 @@
 <script>
 import { GlCard, GlBadge, GlButton } from '@gitlab/ui';
 import { formatDate } from '~/lib/utils/datetime/date_format_utility';
-import { s__, __ } from '~/locale';
+import { localeDateFormat, newDate } from '~/lib/utils/datetime_utility';
+import { s__ } from '~/locale';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import RelatedIssuesBadge from '~/observability/components/related_issues_badge.vue';
 import { formatTraceDuration } from '../trace_utils';
@@ -12,7 +13,8 @@ const HEADER_CLASS = 'gl-p-2 gl-font-bold gl-flex gl-justify-center gl-items-cen
 const BODY_CLASS =
   'gl-flex gl-justify-center gl-items-center gl-flex-col gl-my-0 gl-p-4 gl-font-bold gl-text-center gl-grow gl-text-lg';
 
-const DATE_FORMAT = 'mmm d, yyyy';
+// The locale-aware time formatters do not support milliseconds, which are
+// relevant when inspecting traces, so the time keeps using a custom format.
 const TIME_FORMAT = 'H:MM:ss.l Z';
 
 export default {
@@ -28,10 +30,8 @@ export default {
     RelatedIssuesBadge,
   },
   i18n: {
-    inProgress: s__('Tracing|In progress'),
     logsButtonTitle: s__('Tracing|View logs'),
     metricsButtonTitle: s__('Tracing|View metrics'),
-    createIssueTitle: __('Create issue'),
   },
   props: {
     trace: {
@@ -81,7 +81,7 @@ export default {
       return `${this.trace.service_name} : ${this.trace.operation}`;
     },
     traceDate() {
-      return formatDate(this.trace.timestamp, DATE_FORMAT);
+      return localeDateFormat.asDate.format(newDate(this.trace.timestamp));
     },
     traceTime() {
       return formatDate(this.trace.timestamp, TIME_FORMAT);
@@ -107,7 +107,7 @@ export default {
         <template #heading>
           {{ title }}
           <gl-badge v-if="incomplete" variant="warning" class="gl-ml-3 gl-align-middle">{{
-            $options.i18n.inProgress
+            s__('Tracing|In progress')
           }}</gl-badge>
         </template>
         <template #actions>
@@ -124,7 +124,7 @@ export default {
             $options.i18n.metricsButtonTitle
           }}</gl-button>
           <gl-button category="primary" variant="confirm" :href="createIssueUrlWithQuery">
-            {{ $options.i18n.createIssueTitle }}
+            {{ __('Create issue') }}
           </gl-button>
         </template>
       </page-heading>

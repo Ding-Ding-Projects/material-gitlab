@@ -117,6 +117,17 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
     end
   end
 
+  shared_examples_for 'pipeline cache' do
+    it 'expires the cache of the deployment job pipeline' do
+      allow(::Ci::ExpirePipelineCacheWorker).to receive(:perform_async)
+
+      subject
+
+      expect(::Ci::ExpirePipelineCacheWorker).to have_received(:perform_async)
+        .with(job.pipeline.id, { 'partition_id' => job.pipeline.partition_id })
+    end
+  end
+
   shared_examples_for 'webhook event' do
     # A rejection drops the build, which fires the pre-existing deployment
     # lifecycle webhook (status: 'failed') in addition to the approval webhook.
@@ -154,7 +165,7 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
   end
 
   describe '#execute' do
-    subject { service.execute(deployment, status) }
+    subject(:result) { service.execute(deployment, status) }
 
     context 'when status is approved' do
       include_examples 'approve'
@@ -162,6 +173,7 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
       include_examples 'set approval rule'
       include_examples 'audit event'
       include_examples 'webhook event'
+      include_examples 'pipeline cache'
     end
 
     context 'when status is rejected' do
@@ -172,6 +184,7 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
       include_examples 'set approval rule'
       include_examples 'audit event'
       include_examples 'webhook event'
+      include_examples 'pipeline cache'
     end
 
     context 'when user approves for different groups' do
@@ -235,10 +248,11 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
         it 'is a no-op that does not fire the side effects again', :aggregate_failures do
           expect(deployment).not_to receive(:invalidate_cache)
           expect(::Deployments::HooksWorker).not_to receive(:perform_async)
+          expect(::Ci::ExpirePipelineCacheWorker).not_to receive(:perform_async)
           expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
 
-          expect(subject[:status]).to eq(:success)
-          expect(subject[:approval].status).to eq('approved')
+          expect(result[:status]).to eq(:success)
+          expect(result[:approval].status).to eq('approved')
           expect(deployment.approvals.approved.count).to eq(1)
         end
 
@@ -273,7 +287,13 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
         end
 
         it 'does not raise an error' do
-          expect { subject }.not_to raise_error
+          expect { result }.not_to raise_error
+        end
+
+        it 'does not expire a pipeline cache' do
+          expect(::Ci::ExpirePipelineCacheWorker).not_to receive(:perform_async)
+
+          result
         end
       end
 
@@ -281,7 +301,7 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
         let(:status) { 'rejected' }
 
         it 'drops the build' do
-          subject
+          result
 
           expect(deployment.deployable.status).to eq('failed')
           expect(deployment.deployable.failure_reason).to eq('deployment_rejected')
@@ -293,13 +313,13 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
         let(:approval_rules) { [build(:protected_environment_approval_rule, :maintainer_access, required_approvals: 1)] }
 
         it 'keeps the build manual' do
-          expect { subject }.not_to change { deployment.deployable.status }
+          expect { result }.not_to change { deployment.deployable.status }
 
           expect(deployment.deployable).to be_manual
         end
 
         it 'keeps the deployment blocked' do
-          expect { subject }.not_to change { deployment.status }
+          expect { result }.not_to change { deployment.status }
         end
       end
 
@@ -308,7 +328,7 @@ RSpec.describe Deployments::ApprovalService, feature_category: :continuous_deliv
         let(:approval_rules) { [build(:protected_environment_approval_rule, :maintainer_access, required_approvals: 2)] }
 
         it 'does not change the build' do
-          expect { subject }.not_to change { deployment.deployable.reload.status }
+          expect { result }.not_to change { deployment.deployable.reload.status }
         end
       end
     end

@@ -27,7 +27,13 @@ RSpec.describe NumbersHelper do
     end
 
     with_them do
-      let(:page) { double('page', total_count_with_limit: [count, options.fetch(:limit, 1000) + 1].min) }
+      let(:page) do
+        instance_double(
+          Kaminari::ActiveRecordRelationMethods,
+          total_count_with_limit: [count, options.fetch(:limit, 1000) + 1].min
+        )
+      end
+
       let(:resource) { class_double(Ci::Runner, page: page) }
 
       it { is_expected.to eq(expected_result) }

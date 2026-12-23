@@ -533,8 +533,10 @@ RSpec.describe Gitlab::LicenseScanning::PackageLicenses, feature_category: :soft
 
           it "returns 'unknown' as the license" do
             expect(fetch).to eq([
-              "name" => name, "path" => "", "purl_type" => purl_type, "version" => version,
-              "licenses" => [{ "name" => "unknown", "spdx_identifier" => "unknown", "url" => nil }]
+              {
+                "name" => name, "path" => "", "purl_type" => purl_type, "version" => version,
+                "licenses" => [{ "name" => "unknown", "spdx_identifier" => "unknown", "url" => nil }]
+              }
             ])
           end
 
@@ -561,12 +563,14 @@ RSpec.describe Gitlab::LicenseScanning::PackageLicenses, feature_category: :soft
 
         it "returns the default licenses" do
           expect(fetch).to eq([
-            "name" => "beego", "purl_type" => "golang", "version" => "v00000005", "path" => "",
-            "licenses" => [{
-              "name" => "Open LDAP Public License v1.1",
-              "spdx_identifier" => "OLDAP-1.1",
-              "url" => "https://spdx.org/licenses/OLDAP-1.1.html"
-            }]
+            {
+              "name" => "beego", "purl_type" => "golang", "version" => "v00000005", "path" => "",
+              "licenses" => [{
+                "name" => "Open LDAP Public License v1.1",
+                "spdx_identifier" => "OLDAP-1.1",
+                "url" => "https://spdx.org/licenses/OLDAP-1.1.html"
+              }]
+            }
           ])
         end
       end
@@ -591,6 +595,113 @@ RSpec.describe Gitlab::LicenseScanning::PackageLicenses, feature_category: :soft
               "spdx_identifier" => "CUSTOM-0.1",
               "url" => "https://spdx.org/licenses/CUSTOM-0.1.html"
             }])
+          )
+        end
+      end
+
+      context 'when package licenses resolve to expression rows' do
+        let_it_be(:expression_license) do
+          create(:pm_license, :with_expression, spdx_expression: 'MIT OR Apache-2.0')
+        end
+
+        let_it_be(:license_ref_expression) do
+          create(:pm_license, :with_expression, spdx_expression: 'LicenseRef-custom')
+        end
+
+        let_it_be(:components_to_fetch) do
+          [
+            Hashie::Mash.new({ name: 'expr-only', purl_type: 'npm', version: '1.0.0', path: nil }),
+            Hashie::Mash.new({ name: 'license-ref-only', purl_type: 'npm', version: '1.0.0', path: nil })
+          ]
+        end
+
+        before_all do
+          create(:pm_package, name: 'expr-only', purl_type: 'npm',
+            licenses: [[expression_license.id], '00000001', '99999999', []])
+          create(:pm_package, name: 'license-ref-only', purl_type: 'npm',
+            licenses: [[license_ref_expression.id], '00000001', '99999999', []])
+        end
+
+        it 'returns each raw expression with a nil spdx_identifier and no synthesized url' do
+          expect(fetch).to contain_exactly(
+            have_attributes(name: 'expr-only', purl_type: 'npm', version: '1.0.0', path: '',
+              licenses: contain_exactly(
+                { spdx_identifier: nil, name: 'MIT OR Apache-2.0', url: nil,
+                  expression: 'MIT OR Apache-2.0' })),
+            have_attributes(name: 'license-ref-only', purl_type: 'npm', version: '1.0.0', path: '',
+              licenses: contain_exactly(
+                { spdx_identifier: nil, name: 'LicenseRef-custom', url: nil,
+                  expression: 'LicenseRef-custom' }))
+          )
+        end
+      end
+
+      context 'when a license set holds both identifier and expression rows' do
+        let_it_be(:identifier_license) { create(:pm_license, spdx_identifier: 'OLDAP-2.1') }
+
+        let_it_be(:first_expression) do
+          create(:pm_license, :with_expression, spdx_expression: 'MIT OR Apache-2.0')
+        end
+
+        let_it_be(:second_expression) do
+          create(:pm_license, :with_expression, spdx_expression: 'BSD-3-Clause AND curl')
+        end
+
+        let_it_be(:components_to_fetch) do
+          [Hashie::Mash.new({ name: 'mixed-set', purl_type: 'npm', version: '1.0.0', path: nil })]
+        end
+
+        before_all do
+          create(:pm_package, name: 'mixed-set', purl_type: 'npm',
+            licenses: [[identifier_license.id, first_expression.id, second_expression.id],
+              '00000001', '99999999', []])
+        end
+
+        it 'returns every expression in the set and suppresses the bare identifier' do
+          expect(fetch).to contain_exactly(
+            have_attributes(name: 'mixed-set', purl_type: 'npm', version: '1.0.0', path: '',
+              licenses: contain_exactly(
+                { spdx_identifier: nil, name: 'MIT OR Apache-2.0', url: nil,
+                  expression: 'MIT OR Apache-2.0' },
+                { spdx_identifier: nil, name: 'BSD-3-Clause AND curl', url: nil,
+                  expression: 'BSD-3-Clause AND curl' }))
+          )
+        end
+      end
+
+      context 'when other_licenses sets hold expression rows' do
+        let_it_be(:default_identifier) { create(:pm_license, spdx_identifier: 'OLDAP-2.2') }
+        let_it_be(:ranged_set_identifier) { create(:pm_license, spdx_identifier: 'OLDAP-2.3') }
+
+        let_it_be(:ranged_set_expression) do
+          create(:pm_license, :with_expression, spdx_expression: 'MIT OR Apache-2.0')
+        end
+
+        let_it_be(:components_to_fetch) do
+          [
+            Hashie::Mash.new({ name: 'ranged', purl_type: 'npm', version: '2.5.0', path: nil }),
+            Hashie::Mash.new({ name: 'ranged', purl_type: 'npm', version: '3.0.0', path: nil })
+          ]
+        end
+
+        before_all do
+          create(:pm_package, name: 'ranged', purl_type: 'npm',
+            licenses: [
+              [default_identifier.id], '1.0.0', '9.0.0',
+              [[[ranged_set_identifier.id, ranged_set_expression.id], ['2.5.0']]]
+            ])
+        end
+
+        it 'applies the expression preference only within the version-matched set' do
+          expect(fetch).to contain_exactly(
+            have_attributes(name: 'ranged', purl_type: 'npm', version: '2.5.0', path: '',
+              licenses: contain_exactly(
+                { spdx_identifier: nil, name: 'MIT OR Apache-2.0', url: nil,
+                  expression: 'MIT OR Apache-2.0' })),
+            have_attributes(name: 'ranged', purl_type: 'npm', version: '3.0.0', path: '',
+              licenses: contain_exactly(
+                { spdx_identifier: 'OLDAP-2.2', name: 'Open LDAP Public License v2.2',
+                  url: 'https://spdx.org/licenses/OLDAP-2.2.html' }))
           )
         end
       end
@@ -715,26 +826,22 @@ RSpec.describe Gitlab::LicenseScanning::PackageLicenses, feature_category: :soft
               :sbom_license_configuration_source?).and_return(false)
           end
 
-          shared_examples 'resolves the component via package metadata' do
-            it 'ignores the expression and resolves the component via package metadata' do
-              expect(fetch).to contain_exactly(
-                have_attributes(name: 'beego', purl_type: 'golang', version: 'v1.10.0', licenses: contain_exactly(
-                  {
-                    name: "Open LDAP Public License v2.1",
-                    spdx_identifier: "OLDAP-2.1",
-                    url: "https://spdx.org/licenses/OLDAP-2.1.html"
-                  },
-                  {
-                    name: "Open LDAP Public License v2.2",
-                    spdx_identifier: "OLDAP-2.2",
-                    url: "https://spdx.org/licenses/OLDAP-2.2.html"
-                  }
-                ))
-              )
-            end
+          it 'ignores the expression and resolves the component via package metadata' do
+            expect(fetch).to contain_exactly(
+              have_attributes(name: 'beego', purl_type: 'golang', version: 'v1.10.0', licenses: contain_exactly(
+                {
+                  name: "Open LDAP Public License v2.1",
+                  spdx_identifier: "OLDAP-2.1",
+                  url: "https://spdx.org/licenses/OLDAP-2.1.html"
+                },
+                {
+                  name: "Open LDAP Public License v2.2",
+                  spdx_identifier: "OLDAP-2.2",
+                  url: "https://spdx.org/licenses/OLDAP-2.2.html"
+                }
+              ))
+            )
           end
-
-          it_behaves_like 'resolves the component via package metadata'
         end
       end
 
@@ -824,38 +931,56 @@ RSpec.describe Gitlab::LicenseScanning::PackageLicenses, feature_category: :soft
       end
 
       let(:package1) do
-        instance_double(PackageMetadata::Package, name: "beego", purl_type: "golang",
-          license_ids_for: [1])
+        instance_double(PackageMetadata::API::Package, name: "beego", purl_type: "golang",
+          licenses_for: license_set)
       end
 
       let(:package2) do
-        instance_double(PackageMetadata::Package, name: "camelcase", purl_type: "npm",
-          license_ids_for: [1])
+        instance_double(PackageMetadata::API::Package, name: "camelcase", purl_type: "npm",
+          licenses_for: license_set)
       end
 
       let(:package3) do
-        instance_double(PackageMetadata::Package, name: "cliui", purl_type: "npm",
-          license_ids_for: [1])
+        instance_double(PackageMetadata::API::Package, name: "cliui", purl_type: "npm",
+          licenses_for: license_set)
       end
 
       let(:package4) do
-        instance_double(PackageMetadata::Package, name: "cliui", purl_type: "golang",
-          license_ids_for: [1])
+        instance_double(PackageMetadata::API::Package, name: "cliui", purl_type: "golang",
+          licenses_for: license_set)
       end
 
-      it 'only calls the model once to get licenses for a package' do
-        expect(PackageMetadata::Package)
-          .to receive(:packages_for)
-          .with(components: components_to_fetch)
-          .and_return([package1, package2, package3, package4])
+      let(:license_set) do
+        PackageMetadata::API::LicenseSet.new(spdx_identifiers: ['MIT'], spdx_expressions: [])
+      end
+
+      it 'only calls the API once to get licenses for a package version' do
+        expect_next_instance_of(PackageMetadata::API::LicenseReader) do |reader|
+          expect(reader).to receive(:packages_for).with(components_to_fetch)
+            .and_return([package1, package2, package3, package4])
+        end
 
         fetch
 
-        expect(package1).to have_received(:license_ids_for).exactly(1).times
-        expect(package2).to have_received(:license_ids_for).exactly(2).times
-        expect(package3).to have_received(:license_ids_for).exactly(1).times
-        expect(package4).to have_received(:license_ids_for).exactly(2).times
+        expect(package1).to have_received(:licenses_for).exactly(1).times
+        expect(package2).to have_received(:licenses_for).exactly(2).times
+        expect(package3).to have_received(:licenses_for).exactly(1).times
+        expect(package4).to have_received(:licenses_for).exactly(2).times
       end
+    end
+  end
+
+  describe '.url_for' do
+    it 'returns the spdx.org URL for a plain identifier' do
+      expect(described_class.url_for("MIT")).to eq("https://spdx.org/licenses/MIT.html")
+    end
+
+    it 'returns nil for a blank value' do
+      expect(described_class.url_for(nil)).to be_nil
+    end
+
+    it 'returns nil for the unknown placeholder' do
+      expect(described_class.url_for("unknown")).to be_nil
     end
   end
 end

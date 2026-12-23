@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Projects::BadgesController do
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, :small_repo, maintainers: user) }
-  let_it_be_with_reload(:pipeline) { create(:ci_empty_pipeline, project: project) }
+  let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
 
   shared_context 'renders badge irrespective of project access levels' do |badge_type|
     context 'when project is public' do
@@ -102,13 +102,11 @@ RSpec.describe Projects::BadgesController do
       end
     end
 
-    if badge_type == :release
-      context 'when value_width param is used' do
-        it 'sets custom value width' do
-          get_badge(badge_type, value_width: '123')
+    context 'when value_width param is used', if: badge_type == :release do
+      it 'sets custom value width' do
+        get_badge(badge_type, value_width: '123')
 
-          expect(response.body).to include('123')
-        end
+        expect(response.body).to include('123')
       end
     end
   end
@@ -201,6 +199,50 @@ RSpec.describe Projects::BadgesController do
 
     it_behaves_like 'a badge resource', action
     it_behaves_like 'renders badge irrespective of project access levels', action
+  end
+
+  describe 'badge options taken from the request' do
+    before_all { project.add_maintainer(user) }
+
+    before do
+      sign_in(user)
+    end
+
+    it 'passes the coverage thresholds to the coverage badge' do
+      expect(Gitlab::Ci::Badge::Coverage::Report)
+        .to receive(:new).with(project, pipeline.ref, opts: hash_including(min_good: '90'))
+        .and_call_original
+
+      get :coverage, params: {
+        namespace_id: project.namespace.to_param, project_id: project, ref: pipeline.ref, min_good: 90
+      }, format: :svg
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'passes order_by to the release badge' do
+      expect(Gitlab::Ci::Badge::Release::LatestRelease)
+        .to receive(:new).with(project, user, opts: hash_including(order_by: 'released_at'))
+        .and_call_original
+
+      get :release, params: {
+        namespace_id: project.namespace.to_param, project_id: project, order_by: 'released_at'
+      }, format: :svg
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'passes the colours to the custom badge' do
+      expect(Gitlab::Ci::Badge::Custom::CustomBadge)
+        .to receive(:new).with(project, opts: hash_including(value_color: 'blue'))
+        .and_call_original
+
+      get :custom, params: {
+        namespace_id: project.namespace.to_param, project_id: project, value_color: 'blue'
+      }, format: :svg
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
   end
 
   def get_badge(badge, args = {})

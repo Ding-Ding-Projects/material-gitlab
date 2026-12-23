@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -17,7 +18,10 @@ import (
 )
 
 //go:embed embed/gdk-lg.svg
-var gitlabLogo []byte
+var gdkLogo []byte
+
+//go:embed embed/caproni.svg
+var caproniLogo []byte
 
 // Error is a custom error for pretty Sentry 'issues'
 type sentryError struct{ error }
@@ -79,11 +83,21 @@ func (t *roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func developmentModeResponse(err error) (body string, contentType string) {
+	logo := gdkLogo
+	altText := "GDK logo"
+
+	// WORKHORSE_DEV_KIT is set in caproni-project.yaml.
+	if workhorseDevKit := os.Getenv("WORKHORSE_DEV_KIT"); workhorseDevKit == "caproni" {
+		logo = caproniLogo
+		altText = "Caproni logo"
+	}
+
 	data := TemplateData{
-		Time:                    time.Now().Format("15:04:05"),
-		Error:                   err.Error(),
-		ReloadSeconds:           5,
-		Base64EncodedGitLabLogo: base64.StdEncoding.EncodeToString(gitlabLogo),
+		Time:              time.Now().Format("15:04:05"),
+		Error:             err.Error(),
+		ReloadSeconds:     5,
+		Base64EncodedLogo: base64.StdEncoding.EncodeToString(logo),
+		LogoAltText:       altText,
 	}
 
 	buf := &bytes.Buffer{}
@@ -96,10 +110,11 @@ func developmentModeResponse(err error) (body string, contentType string) {
 
 // TemplateData holds data for rendering templates.
 type TemplateData struct {
-	Time                    string
-	Error                   string
-	ReloadSeconds           int
-	Base64EncodedGitLabLogo string
+	Time              string
+	Error             string
+	ReloadSeconds     int
+	Base64EncodedLogo string
+	LogoAltText       string
 }
 
 var developmentErrorTemplate = template.Must(template.New("error502").Parse(`
@@ -164,7 +179,7 @@ var developmentErrorTemplate = template.Must(template.New("error502").Parse(`
 
 <body>
 	<div class="error-container">
- 		<img src="data:image/svg+xml;base64,{{.Base64EncodedGitLabLogo}}" alt="GitLab" />
+ 		<img src="data:image/svg+xml;base64,{{.Base64EncodedLogo}}" alt="{{.LogoAltText}}" />
 
 		<h1>Waiting for GitLab to boot</h1>
 

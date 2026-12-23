@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Offline environments
 description: Offline security scanning and resolving vulnerabilities.
 ---
@@ -49,7 +49,7 @@ to configure the tools to function properly by using resources available on your
 
 ### Container registries and package repositories
 
-At a high-level, the security analyzers are delivered as Docker images and
+At a high level, the security analyzers are delivered as Docker images and
 may leverage various package repositories. When you run a job on
 an internet-connected GitLab installation, GitLab checks the GitLab.com-hosted
 container registry to check that you have the latest versions of these Docker images
@@ -103,6 +103,17 @@ You can find more information at each of the pages below:
 - [Dependency scanning offline directions](../dependency_scanning/dependency_scanning_sbom/_index.md#offline-environment)
 - [IaC scanning offline directions](../iac_scanning/_index.md#offline-configuration)
 
+### Package Metadata Database
+
+[Dependency scanning](../dependency_scanning/_index.md) and
+[continuous vulnerability scanning](../continuous_vulnerability_scanning/_index.md) read the Package
+Metadata Database for license, advisory, and vulnerability risk assessment data.
+This database is a data artifact, not an analyzer image, so loading the analyzer images does not provide it.
+An offline instance has none of it until you copy the exports across.
+
+For information on what the database contains and which data format version each GitLab
+version supports, see [Package Metadata Database](../../../topics/offline/package-metadata-database.md).
+
 ## Loading Docker images onto your offline host
 
 To use many GitLab features, including security scans
@@ -113,7 +124,7 @@ The process for making these images available without direct access to the publi
 involves downloading the images then packaging and transferring them to the offline host. Here's an
 example of such a transfer:
 
-1. Download Docker images from public internet.
+1. Download Docker images from the public internet.
 1. Package Docker images as tar archives.
 1. Transfer images to offline environment.
 1. Load transferred images into offline Docker registry.
@@ -171,7 +182,7 @@ template:
 
 | CI/CD variable                            | Description                                   | Default value                     |
 |-------------------------------------------|-----------------------------------------------|-----------------------------------|
-| `SECURE_BINARIES_ANALYZERS`               | Comma-separated list of analyzers to download | `"bandit, brakeman, gosec, ..."` |
+| `SECURE_BINARIES_ANALYZERS`               | Comma-separated list of analyzers to download | `"gitlab-advanced-sast, gitlab-advanced-sast-cpp, gitlab-advanced-sast-ext, ..."` |
 | `SECURE_BINARIES_DOWNLOAD_IMAGES`         | Used to disable jobs                          | `"true"`                          |
 | `SECURE_BINARIES_PUSH_IMAGES`             | Push files to the project registry            | `"true"`                          |
 | `SECURE_BINARIES_SAVE_ARTIFACTS`          | Also save image archives as artifacts         | `"false"`                         |
@@ -187,15 +198,17 @@ If it's not possible to follow the previous method, the images can be transferre
 #!/bin/bash
 set -ux
 
-# Specify needed analyzer images
-analyzers=${SAST_ANALYZERS:-"bandit eslint gosec"}
+# Specify needed analyzer images, as name:version
+analyzers=${SAST_ANALYZERS:-"semgrep:6 spotbugs:5"}
 gitlab=registry.gitlab.com/security-products/
 
-for i in "${analyzers[@]}"
+for i in $analyzers
 do
-  tarname="${i}_2.tar"
-  docker pull $gitlab$i:2
-  docker save $gitlab$i:2 -o ./analyzers/${tarname}
+  name=${i%%:*}
+  version=${i##*:}
+  tarname="${name}_${version}.tar"
+  docker pull $gitlab$name:$version
+  docker save $gitlab$name:$version -o ./analyzers/${tarname}
   chmod +r ./analyzers/${tarname}
 done
 ```
@@ -209,17 +222,20 @@ physical media may be needed for such a transfer:
 #!/bin/bash
 set -ux
 
-# Specify needed analyzer images
-analyzers=${SAST_ANALYZERS:-"bandit eslint gosec"}
+# Specify needed analyzer images, as name:version
+analyzers=${SAST_ANALYZERS:-"semgrep:6 spotbugs:5"}
+gitlab=registry.gitlab.com/security-products/
 registry=$GITLAB_HOST:4567
 
-for i in "${analyzers[@]}"
+for i in $analyzers
 do
-  tarname="${i}_2.tar"
+  name=${i%%:*}
+  version=${i##*:}
+  tarname="${name}_${version}.tar"
   scp ./analyzers/${tarname} ${GITLAB_HOST}:~/${tarname}
   ssh $GITLAB_HOST "sudo docker load -i ${tarname}"
-  ssh $GITLAB_HOST "sudo docker tag $(sudo docker images | grep $i | awk '{print $3}') ${registry}/analyzers/${i}:2"
-  ssh $GITLAB_HOST "sudo docker push ${registry}/analyzers/${i}:2"
+  ssh $GITLAB_HOST "sudo docker tag ${gitlab}${name}:${version} ${registry}/analyzers/${name}:${version}"
+  ssh $GITLAB_HOST "sudo docker push ${registry}/analyzers/${name}:${version}"
 done
 ```
 
@@ -241,7 +257,7 @@ these steps:
    the `.gitlab-ci.yml` file directly.
 
 Once these steps are complete, GitLab has local copies of the Secure analyzers and is set up to use
-them instead of an Internet-hosted container image. This allows you to run Secure in AutoDevOps in
+them instead of an internet-hosted container image. This allows you to run Secure in AutoDevOps in
 an offline environment.
 
 These steps are specific to GitLab Secure with AutoDevOps. Using other stages with

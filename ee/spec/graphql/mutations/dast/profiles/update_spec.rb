@@ -6,7 +6,7 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
   feature_category: :dynamic_application_security_testing do
   include GraphqlHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo) }
   let_it_be(:current_user) { create(:user) }
   let_it_be(:old_tags) do
     [create(:ci_tag, name: 'ruby'), create(:ci_tag, name: 'postgres')]
@@ -47,11 +47,11 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject { mutation.resolve(**params) }
+    subject(:resolve_mutation) { mutation.resolve(**params) }
 
-    shared_examples 'an unrecoverable failure' do |parameter|
+    shared_examples 'an unrecoverable failure' do
       it 'raises an exception' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -76,11 +76,11 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
         end
 
         it 'returns the profile' do
-          expect(subject[:dast_profile]).to be_a(Dast::Profile)
+          expect(resolve_mutation[:dast_profile]).to be_a(Dast::Profile)
         end
 
         it 'updates the profile' do
-          subject
+          resolve_mutation
 
           updated_dast_profile = dast_profile.reload
 
@@ -100,14 +100,14 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
           end
 
           context 'when dast_profile_schedule param is present' do
-            let(:new_dast_profile_schedule) { attributes_for(:dast_profile_schedule) }
+            let(:new_dast_profile_schedule) { attributes_for(:dast_profile_schedule).except(:dast_profile) }
 
-            subject do
+            subject(:resolve_mutation) do
               mutation.resolve(**params.merge(dast_profile_schedule: new_dast_profile_schedule))
             end
 
             it 'updates the profile schedule' do
-              subject
+              resolve_mutation
 
               updated_schedule = dast_profile.reload.dast_profile_schedule
 
@@ -123,7 +123,7 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
             it 'does not updates the profile schedule' do
               schedule_before_update = dast_profile.dast_profile_schedule
 
-              subject
+              resolve_mutation
 
               expect(schedule_before_update).to eq(dast_profile.dast_profile_schedule.reload)
             end
@@ -135,12 +135,12 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
             let(:new_dast_profile_schedule) { create(:dast_profile_schedule_input_type) }
             let(:new_dast_profile_schedule_h) { new_dast_profile_schedule.to_h }
 
-            subject do
+            subject(:resolve_mutation) do
               mutation.resolve(**params.merge(dast_profile_schedule: new_dast_profile_schedule))
             end
 
             it 'creates the profile schedule' do
-              subject
+              resolve_mutation
 
               new_schedule = dast_profile.reload.dast_profile_schedule
 
@@ -182,7 +182,7 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
               )
             end
 
-            expect(subject[:errors]).to include('Profile failed to update')
+            expect(resolve_mutation[:errors]).to include('Profile failed to update')
           end
         end
 
@@ -190,7 +190,7 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
           let(:new_tag_list) { [] }
 
           it 'deletes the tag_list' do
-            subject
+            resolve_mutation
 
             updated_dast_profile = dast_profile.reload
 
@@ -204,7 +204,7 @@ RSpec.describe Mutations::Dast::Profiles::Update, :dynamic_analysis,
           end
 
           it 'does not update the tag_list' do
-            subject
+            resolve_mutation
 
             updated_dast_profile = dast_profile.reload
 

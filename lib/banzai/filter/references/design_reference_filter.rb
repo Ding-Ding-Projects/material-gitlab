@@ -42,7 +42,7 @@ module Banzai
 
         def parent_records(parent, identifiers)
           return DesignManagement::Design.none unless parent.is_a?(Project)
-          return DesignManagement::Design.none unless parent.design_management_enabled?
+          return DesignManagement::Design.none unless ::DesignManagement.enabled_for?(parent)
 
           iids        = identifiers.map(&:issue_iid).to_set
           issues      = parent.issues.iid_in(iids).includes(:project, :namespace)
@@ -74,7 +74,7 @@ module Banzai
           :design
         end
 
-        def parse_symbol(raw, match_data)
+        def parse_symbol(_raw, match_data)
           filename = match_data[:url_filename]
           iid = match_data[:issue].to_i
           Identifier.new(filename: CGI.unescape(filename), issue_iid: iid)
@@ -91,7 +91,7 @@ module Banzai
             .map { |identifier| identifier.as_composite_id(id_for_iid) }
             .compact
             .in_groups_of(100, false) # limitation of by_issue_id_and_filename, so we batch
-            .flat_map { |ids| DesignManagement::Design.by_issue_id_and_filename(ids) }
+            .flat_map { |ids| reference_resolver.records(DesignManagement::Design).by_issue_id_and_filename(ids) }
         end
       end
     end

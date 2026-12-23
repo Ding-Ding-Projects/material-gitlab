@@ -9,6 +9,8 @@ module Security
 
     self.table_name = 'security_orchestration_policy_rule_schedules'
 
+    DEFAULT_SAAS_TIME_WINDOW = 1.hour.to_i
+
     self.limit_name = 'security_policy_scan_execution_schedules'
     self.limit_scope = :security_orchestration_policy_configuration
 
@@ -16,8 +18,7 @@ module Security
 
     belongs_to :owner, class_name: 'User', foreign_key: 'user_id', optional: true
     belongs_to :security_orchestration_policy_configuration,
-      class_name: 'Security::OrchestrationPolicyConfiguration',
-      foreign_key: 'security_orchestration_policy_configuration_id'
+      class_name: 'Security::OrchestrationPolicyConfiguration'
     has_many :project_schedules, class_name: 'Security::ScanExecutionProjectSchedule',
       foreign_key: 'policy_rule_schedule_id',
       inverse_of: :policy_rule_schedule
@@ -28,16 +29,20 @@ module Security
     validates :rule_index, presence: true
     validates :policy_type, presence: true
 
-    delegate :namespace?, :project?, to: :security_orchestration_policy_configuration, prefix: :from
+    delegate :namespace?, to: :security_orchestration_policy_configuration, prefix: :from
 
     scope :for_scan_execution_policy, ->(policy) {
+      index = policy.rule_schedule_index
+      return none if index.nil?
+
       where(
         security_orchestration_policy_configuration_id: policy.security_orchestration_policy_configuration_id,
-        policy_index: policy.policy_index,
+        policy_index: index,
         policy_type: :scan_execution_policy)
     }
-    scope :runnable_schedules, -> { where("next_run_at < ?", Time.zone.now) }
+    scope :runnable_schedules, -> { where(next_run_at: ...Time.zone.now) }
     scope :with_owner, -> { includes(:owner) }
+    scope :with_configuration, -> { preload(:security_orchestration_policy_configuration) }
     scope :with_security_policy_bots, -> do
       includes(security_orchestration_policy_configuration: { project: :security_policy_bots })
     end
@@ -53,10 +58,9 @@ module Security
     }
 
     def policy
-      strong_memoize(:policy) do
-        security_orchestration_policy_configuration.active_scan_execution_policies.at(policy_index)
-      end
+      security_orchestration_policy_configuration.active_scan_execution_policies.at(policy_index)
     end
+    strong_memoize_attr :policy
 
     def applicable_branches(project = security_orchestration_policy_configuration.project)
       configured_branches = policy&.dig(:rules, rule_index, :branches)
@@ -67,14 +71,6 @@ module Security
       configured_branches
         .flat_map { |pattern| RefMatcher.new(pattern).matching(branch_names).map(&:name) }
         .uniq
-    end
-
-    def applicable_agents
-      policy&.dig(:rules, rule_index, :agents)
-    end
-
-    def for_agent?
-      applicable_agents.present?
     end
 
     def policy_source
@@ -99,6 +95,18 @@ module Security
       value.to_i
     end
 
-    alias_method :time_window_seconds, :time_window
+    # Spreads rules without a time_window so they do not all start in the same cron run.
+    def time_window_seconds
+      time_window || default_time_window
+    end
+
+    private
+
+    def default_time_window
+      return unless ::Gitlab::Saas.feature_available?(:scheduled_scan_default_time_window)
+
+      DEFAULT_SAAS_TIME_WINDOW
+    end
+    strong_memoize_attr :default_time_window
   end
 end

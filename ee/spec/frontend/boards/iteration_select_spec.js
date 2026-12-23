@@ -109,32 +109,50 @@ describe('Iteration select component', () => {
       expect(findEditButton().exists()).toBe(true);
     });
 
-    it('toggles edit state when edit button is clicked', async () => {
-      findEditButton().vm.$emit('click');
-      await nextTick();
-      expect(findDropdown().isVisible()).toBe(true);
+    describe('when edit button is clicked', () => {
+      beforeEach(async () => {
+        findEditButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      findEditButton().vm.$emit('click');
-      await nextTick();
-      expect(findDropdown().isVisible()).toBe(false);
+      it('shows the dropdown', () => {
+        expect(findDropdown().isVisible()).toBe(true);
+      });
+
+      describe('when edit button is clicked again', () => {
+        beforeEach(async () => {
+          findEditButton().vm.$emit('click');
+          await nextTick();
+        });
+
+        it('hides the dropdown', () => {
+          expect(findDropdown().isVisible()).toBe(false);
+        });
+      });
     });
 
-    it('renders cadence when Any in cadence is selected', async () => {
-      findEditButton().vm.$emit('click');
+    describe('when Any in cadence is selected', () => {
+      beforeEach(async () => {
+        findEditButton().vm.$emit('click');
+        findDropdown().vm.$emit('set-option', mockAnyIterationInCadence);
+        await nextTick();
+      });
 
-      findDropdown().vm.$emit('set-option', mockAnyIterationInCadence);
-      await nextTick();
-
-      expect(selectedText()).toBe(`Any iteration in ${mockIterationCadence.title}`);
+      it('renders cadence', () => {
+        expect(selectedText()).toBe(`Any iteration in ${mockIterationCadence.title}`);
+      });
     });
 
-    it('renders cadence when Current in cadence is selected', async () => {
-      findEditButton().vm.$emit('click');
+    describe('when Current in cadence is selected', () => {
+      beforeEach(async () => {
+        findEditButton().vm.$emit('click');
+        findDropdown().vm.$emit('set-option', mockCurrentIterationInCadence);
+        await nextTick();
+      });
 
-      findDropdown().vm.$emit('set-option', mockCurrentIterationInCadence);
-      await nextTick();
-
-      expect(selectedText()).toBe(`Current iteration in ${mockIterationCadence.title}`);
+      it('renders cadence', () => {
+        expect(selectedText()).toBe(`Current iteration in ${mockIterationCadence.title}`);
+      });
     });
   });
 
@@ -151,12 +169,17 @@ describe('Iteration select component', () => {
       expect(findDropdown().isVisible()).toBe(true);
     });
 
-    it('sets error when fetching iterations fails', async () => {
-      createComponent({ iterationsQueryHandler: iterationsQueryHandlerFailure });
-      await nextTick();
-      findEditButton().vm.$emit('click');
-      await waitForPromises();
-      expect(cacheUpdates.setError).toHaveBeenCalled();
+    describe('when fetching iterations fails', () => {
+      beforeEach(async () => {
+        createComponent({ iterationsQueryHandler: iterationsQueryHandlerFailure });
+        await nextTick();
+        findEditButton().vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('sets error', () => {
+        expect(cacheUpdates.setError).toHaveBeenCalled();
+      });
     });
   });
 

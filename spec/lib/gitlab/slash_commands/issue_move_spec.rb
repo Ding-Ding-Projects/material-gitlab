@@ -79,6 +79,24 @@ RSpec.describe Gitlab::SlashCommands::IssueMove, :service, feature_category: :te
         end
       end
 
+      context 'when the user is rate limited', :clean_gitlab_redis_rate_limiting do
+        let(:message) { "issue move #{issue.iid} #{other_project.full_path}" }
+
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:work_item_move, scope: { user: user }, users_allowlist: [])
+            .and_return(true)
+        end
+
+        it 'returns the throttle as a move error and does not move the issue' do
+          expect { process_message(message) }.not_to change { Issue.count }
+
+          expect(process_message(message)[:text])
+            .to include('This endpoint has been requested too many times. Try again later.')
+        end
+      end
+
       context 'when the issue does not exist' do
         it 'returns not found' do
           message = "issue move #{issue.iid.succ} #{other_project.full_path}"

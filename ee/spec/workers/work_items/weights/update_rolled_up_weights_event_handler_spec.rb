@@ -119,6 +119,32 @@ RSpec.describe WorkItems::Weights::UpdateRolledUpWeightsEventHandler, feature_ca
         it 'returns false' do
           expect(described_class.can_handle?(event)).to be false
         end
+
+        context 'when work item has a weights source' do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:event_class, :rolled_up_weight, :expected) do
+            WorkItems::WorkItemClosedEvent   | 5   | true
+            WorkItems::WorkItemClosedEvent   | 0   | false
+            WorkItems::WorkItemClosedEvent   | nil | false
+            WorkItems::WorkItemReopenedEvent | 5   | true
+            WorkItems::WorkItemCreatedEvent  | 5   | false
+          end
+
+          with_them do
+            let(:event) do
+              event_class.new(data: { id: unweighted_work_item.id, namespace_id: unweighted_work_item.namespace_id })
+            end
+
+            before do
+              create(:work_item_weights_source, work_item: unweighted_work_item, rolled_up_weight: rolled_up_weight)
+            end
+
+            it 'returns whether a state change moves weight from its children' do
+              expect(described_class.can_handle?(event)).to be expected
+            end
+          end
+        end
       end
 
       context 'when work item does not exist' do

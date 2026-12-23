@@ -1,15 +1,15 @@
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import MockAdapter from 'axios-mock-adapter';
-import waitForPromises from 'helpers/wait_for_promises';
-import { createAlert } from '~/alert';
-import { useTestCoverage } from '~/rapid_diffs/stores/test_coverage';
-import axios from '~/lib/utils/axios_utils';
 import {
   HTTP_STATUS_OK,
   HTTP_STATUS_NO_CONTENT,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import waitForPromises from 'helpers/wait_for_promises';
+import { createAlert } from '~/alert';
+import { useTestCoverage } from '~/rapid_diffs/stores/test_coverage';
+import axios from '~/lib/utils/axios_utils';
 
 jest.mock('~/alert');
 
@@ -44,43 +44,61 @@ describe('Test coverage store', () => {
       expect(store.loaded).toBe(true);
     });
 
-    it('does not mark the store as loaded when the response is not OK', async () => {
-      mockAxios.onGet(endpoint).reply(HTTP_STATUS_NO_CONTENT, undefined, {});
+    describe('when the response is not OK', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(endpoint).reply(HTTP_STATUS_NO_CONTENT, undefined, {});
 
-      store.fetchCoverage();
-      await waitForPromises();
+        store.fetchCoverage();
+        await waitForPromises();
+      });
 
-      expect(store.loaded).toBe(false);
+      it('does not mark the store as loaded', () => {
+        expect(store.loaded).toBe(false);
+      });
     });
 
-    it('does nothing when there is no endpoint', async () => {
-      store.endpoint = null;
-      store.fetchCoverage();
-      await waitForPromises();
-      expect(mockAxios.history.get).toHaveLength(0);
+    describe('when there is no endpoint', () => {
+      beforeEach(async () => {
+        store.endpoint = null;
+        store.fetchCoverage();
+        await waitForPromises();
+      });
+
+      it('does nothing', () => {
+        expect(mockAxios.history.get).toHaveLength(0);
+      });
     });
 
-    it('does nothing when already loaded', async () => {
-      store.loaded = true;
-      store.fetchCoverage();
-      await waitForPromises();
-      expect(mockAxios.history.get).toHaveLength(0);
+    describe('when already loaded', () => {
+      beforeEach(async () => {
+        store.loaded = true;
+        store.fetchCoverage();
+        await waitForPromises();
+      });
+
+      it('does nothing', () => {
+        expect(mockAxios.history.get).toHaveLength(0);
+      });
     });
 
-    it('stops polling and shows an alert when the request fails', async () => {
-      mockAxios.onGet(endpoint).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR, {}, {});
+    describe('when the request fails', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(endpoint).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR, {}, {});
 
-      store.fetchCoverage();
-      await waitForPromises();
+        store.fetchCoverage();
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledTimes(1);
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Failed to load test coverage. Try reloading the page.',
-          captureError: true,
-        }),
-      );
-      expect(store.loaded).toBe(false);
+      it('stops polling and shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledTimes(1);
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'Failed to load test coverage. Try reloading the page.',
+            captureError: true,
+          }),
+        );
+        expect(store.loaded).toBe(false);
+      });
     });
   });
 

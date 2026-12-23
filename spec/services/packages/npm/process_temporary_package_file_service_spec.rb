@@ -10,7 +10,8 @@ RSpec.describe Packages::Npm::ProcessTemporaryPackageFileService, feature_catego
   let_it_be(:package_name) { FFaker::Lorem.word }
 
   let_it_be(:package) do
-    create(:npm_package, name: package_name, version: '1.0.1', project: project).tap do |package|
+    create(:npm_package, name: package_name, version: '1.0.1', project: project,
+      without_package_files: true).tap do |package|
       create(:npm_metadatum, package: package)
     end
   end
@@ -21,17 +22,13 @@ RSpec.describe Packages::Npm::ProcessTemporaryPackageFileService, feature_catego
   end
 
   let(:json_doc) do
-    Gitlab::Json.parse(fixture_file('packages/npm/deprecate_payload.json')
+    Gitlab::Json::SafeParser.parse(fixture_file('packages/npm/deprecate_payload.json')
       .gsub('@root/npm-test', package_name))
   end
 
   let(:content) { json_doc.to_json }
   let!(:file) { temp_file('payload', content:) }
   let!(:package_file) { create(:package_file, :processing, file: file, package: temp_package, file_fixture: nil) }
-
-  let(:json_doc_filtered) do
-    json_doc.deep_dup.tap { |p| p['versions'].slice!('1.0.1') }
-  end
 
   let(:deprecate) { true }
   let(:params) { { deprecate: } }
@@ -64,6 +61,21 @@ RSpec.describe Packages::Npm::ProcessTemporaryPackageFileService, feature_catego
         end
       end
 
+      context 'when versions is not an object' do
+        where(versions: [nil, 'invalid', 1, ['1.0.1'], false, []])
+
+        with_them do
+          let(:json_doc) { super().merge('versions' => versions) }
+
+          it 'returns a missing versions error' do
+            expect(execute).to be_error.and have_attributes(
+              message: 'Missing versions',
+              reason: :missing_versions
+            )
+          end
+        end
+      end
+
       context 'when user does not have permissions to create a package' do
         let_it_be(:user) { create(:user, reporter_of: project) }
 
@@ -73,12 +85,34 @@ RSpec.describe Packages::Npm::ProcessTemporaryPackageFileService, feature_catego
             reason: :unauthorized
           )
         end
+
+        context 'when versions is null' do
+          let(:json_doc) { super().merge('versions' => nil) }
+
+          it 'preserves the unauthorized error' do
+            expect(execute).to be_error.and have_attributes(
+              message: 'Unauthorized',
+              reason: :unauthorized
+            )
+          end
+        end
       end
 
       context 'when missing deprecated versions' do
         let(:json_doc) { super().tap { |h| h['versions'].slice!('1.0.2') } }
 
         it 'returns error' do
+          expect(execute).to be_error.and have_attributes(
+            message: 'Missing deprecated versions',
+            reason: :missing_deprecated_versions
+          )
+        end
+      end
+
+      context 'when versions is an empty object' do
+        let(:json_doc) { super().merge('versions' => {}) }
+
+        it 'returns a missing deprecated versions error' do
           expect(execute).to be_error.and have_attributes(
             message: 'Missing deprecated versions',
             reason: :missing_deprecated_versions
@@ -119,7 +153,7 @@ RSpec.describe Packages::Npm::ProcessTemporaryPackageFileService, feature_catego
       let(:version) { '1.0.0' }
 
       let(:json_doc) do
-        Gitlab::Json.parse(fixture_file('packages/npm/payload.json')
+        Gitlab::Json::SafeParser.parse(fixture_file('packages/npm/payload.json')
           .gsub('@root/npm-test', package_name).gsub('1.0.1', version))
       end
 
@@ -149,16 +183,61 @@ RSpec.describe Packages::Npm::ProcessTemporaryPackageFileService, feature_catego
       end
     end
 
-    context 'when JSON parser error' do
+    context 'when JSON is malformed' do
       let(:content) { '{ name": "package-name"}' }
 
       it 'returns error' do
-        result = execute
-        expect(result).to be_error.and have_attributes(reason: :json_parser_error)
-        expect(result.message).to match(/not a number or other value/)
-        expect(result.message).to match(/line 1/)
-        expect(result.message).to match(/column 2/)
-        expect(result.message).to match(/\{ name"/)
+        expect(execute).to be_error.and have_attributes(
+          message: a_string_matching(/unexpected/i),
+          reason: :json_parser_error
+        )
+      end
+    end
+
+    context 'when JSON contains oversized array' do
+      let(:content) { %({"a":[#{'1,' * 100000}1]}) }
+
+      it 'returns error' do
+        expect(execute).to be_error.and have_attributes(
+          message: 'Array parameter too large',
+          reason: :json_parser_error
+        )
+      end
+    end
+
+    context 'when JSON contains deep nesting' do
+      let(:content) { %(#{'{"a":' * 200}1#{'}' * 200}) }
+
+      it 'returns error' do
+        expect(execute).to be_error.and have_attributes(
+          message: 'Parameters nested too deeply',
+          reason: :json_parser_error
+        )
+      end
+    end
+
+    context 'when npm_max_file_size is set' do
+      before do
+        project.actual_limits.update!(npm_max_file_size: limit)
+      end
+
+      context 'when the limit is 0 (no limit)' do
+        let(:limit) { 0 }
+
+        it 'processes the package' do
+          expect(execute).to be_success
+        end
+      end
+
+      context 'when the limit is smaller than the payload' do
+        let(:limit) { 10 }
+
+        it 'returns error' do
+          expect(execute).to be_error.and have_attributes(
+            message: 'JSON body too large',
+            reason: :json_parser_error
+          )
+        end
       end
     end
   end

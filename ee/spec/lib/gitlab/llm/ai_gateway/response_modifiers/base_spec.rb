@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Llm::AiGateway::ResponseModifiers::Base, feature_category: :ai_abstraction_layer do
   let(:ai_response) { %("I'm GitLab Duo") }
@@ -36,6 +36,32 @@ RSpec.describe Gitlab::Llm::AiGateway::ResponseModifiers::Base, feature_category
         it 'returns an array with the error message' do
           expect(base_modifier.errors).to eq([error])
         end
+      end
+    end
+  end
+
+  describe '#rate_limited?' do
+    context 'when response contains rate_limited error_code' do
+      let(:ai_response) { { 'detail' => 'Rate limited', 'error_code' => 'rate_limited' } }
+
+      it 'returns true' do
+        expect(base_modifier.rate_limited?).to be(true)
+      end
+    end
+
+    context 'when response does not contain rate_limited error_code' do
+      let(:ai_response) { { 'detail' => 'Some other error' } }
+
+      it 'returns false' do
+        expect(base_modifier.rate_limited?).to be(false)
+      end
+    end
+
+    context 'when response is a string' do
+      let(:ai_response) { "Success" }
+
+      it 'returns false' do
+        expect(base_modifier.rate_limited?).to be(false)
       end
     end
   end

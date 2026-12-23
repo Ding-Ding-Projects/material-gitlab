@@ -3,7 +3,7 @@
 module Gitlab
   module SidekiqMiddleware
     class ExtraDoneLogMetadata
-      def call(worker, job, queue)
+      def call(worker, job, _queue)
         yield
       ensure
         # We needed a way to pass state from a worker in to the
@@ -16,9 +16,7 @@ module Gitlab
         # done statement. As such the only way to do this is to pass the data
         # up in the `job` object. Since `job` is just a Hash we can add this
         # extra metadata there.
-        if worker.respond_to?(:logging_extras)
-          job.merge!(worker.logging_extras)
-        end
+        job.merge!(worker.logging_extras) if worker.respond_to?(:logging_extras)
       end
     end
   end

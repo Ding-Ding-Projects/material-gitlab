@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Duo Code Review (non-agentic)
 ---
 
@@ -16,6 +16,7 @@ title: GitLab Duo Code Review (non-agentic)
 {{< collapsible title="Model information" >}}
 
 - [Default LLM](model_selection.md#default-models)
+- [Select a different model](model_selection.md#select-a-model-for-a-feature) using the **Non-Agentic Code Review** setting.
 - Available on [GitLab Duo with self-hosted models](../../administration/gitlab_duo_self_hosted/_index.md)
 
 {{< /collapsible >}}
@@ -87,16 +88,18 @@ The retry without file contents reduces prompt size, but also reduces the contex
 reviewing your changes. Comments might be less specific than a review that includes the original
 file contents.
 
-The AI Gateway request timeout for GitLab Duo Code Review is 120 seconds. Reviews that do not complete
-in this window also surface as generic errors.
+GitLab Duo Code Review uses the instance
+[AI Gateway request timeout](../../administration/gitlab_duo_self_hosted/configure_duo_features.md#configure-timeout-for-the-ai-gateway).
+Reviews that do not complete in this window also surface as generic errors.
 
 To reduce the risk of failed reviews on large merge requests:
 
 - Split large merge requests into smaller ones.
 - [Exclude context](context.md#exclude-context-from-code-review) for files that are not relevant to
   the review.
-- Ask a Maintainer or Owner to [select a different model](model_selection.md#select-a-model-for-a-feature)
-  for Code Review.
+- Ask a group Owner or instance administrator to select a different model using the **Non-Agentic Code Review** setting.
+  See [GitLab.com](model_selection.md#select-a-model-for-a-feature) or
+  [GitLab Self-Managed and GitLab Dedicated](../../administration/gitlab_duo/model_selection.md#select-a-model-for-the-instance).
 
 ## Interact with GitLab Duo in reviews
 
@@ -254,35 +257,69 @@ GitLab Duo does not apply rules on other branches.
 
 ### Exclude merge requests for a group
 
-To define exclusion rules for all projects in a group and its subgroups, specify a project to use
-as a template.
-The template project must contain a `.gitlab/duo/mr-review-automated-rules.yaml` file.
+{{< history >}}
 
-GitLab Duo combines the exclusion rules from the group template project with the rules defined
-in the individual project.
-If the same category is defined at both levels, the project's rules take
-precedence.
-When a group and its subgroups each set a template project, GitLab Duo combines the rules from
-every level.
+- Support for subgroups [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/277055) in GitLab 19.7.
+
+{{< /history >}}
+
+To define exclusion rules for all projects in a group and its subgroups, select a source project.
+The source project must contain a `.gitlab/duo/mr-review-automated-rules.yaml` file.
+
+GitLab Duo combines exclusion rules from the group, all parent groups, and the project.
+If a group and the project define the same category, the project's rules take precedence.
 
 > [!note]
-> If you already configured a project to store [custom review instructions](customize_duo/review_instructions.md#configure-custom-review-instructions-for-a-group) for your group, store your `mr-review-automated-rules.yaml`
-> in the same project.
-> You can only specify a single project to customize code review for a group, so GitLab automatically
-> checks that project for exclusion rules as well. You do not need to follow the steps below again.
+> If your group already has a source project in the {{< ui text="Duo|Customize code review" >}}
+> settings, add your `mr-review-automated-rules.yaml` file to that project.
+> A group can have only one source project, so you can skip the following steps.
 
 Prerequisites:
 
 - The Owner role for the group.
-- A project in the group contains the exclusion rules that you want to set.
+- A project in the group or one of its subgroups contains the exclusion rules that you want to set.
 
 To configure exclusion rules for a group:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **General** > **GitLab Duo features**.
-1. Under **Customize code review**, select the project that contains the
-   `.gitlab/duo/mr-review-automated-rules.yaml` file.
+{{< tabs >}}
+
+{{< tab title="GitLab.com" >}}
+
+For a top-level group:
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **Settings** > **GitLab Duo**.
+1. Select **Change configuration**.
+1. Under {{< ui text="DuoAgentPlatform|Other GitLab Duo settings" >}} > {{< ui text="Duo|Customize code review" >}},
+   from the {{< ui text="Duo|Source project" >}} dropdown list, select the project that contains
+   the `.gitlab/duo/mr-review-automated-rules.yaml` file.
 1. Select **Save changes**.
+
+For a subgroup:
+
+1. In the top bar, select **Search or go to** and find your subgroup.
+1. In the left sidebar, select **Settings** > **General**.
+1. Expand **GitLab Duo features**.
+1. Under {{< ui text="Duo|Customize code review" >}}, from the {{< ui text="Duo|Source project" >}}
+   dropdown list, select the project that contains the `.gitlab/duo/mr-review-automated-rules.yaml`
+   file.
+1. Select **Save changes**.
+
+{{< /tab >}}
+
+{{< tab title="GitLab Self-Managed and GitLab Dedicated" >}}
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group or subgroup.
+1. In the left sidebar, select **Settings** > **General**.
+1. Expand **GitLab Duo features**.
+1. Under {{< ui text="Duo|Customize code review" >}}, from the {{< ui text="Duo|Source project" >}}
+   dropdown list, select the project that contains the `.gitlab/duo/mr-review-automated-rules.yaml`
+   file.
+1. Select **Save changes**.
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 ## Troubleshooting
 
@@ -302,6 +339,9 @@ To work around the failure:
 - Split the merge request into smaller merge requests.
 - [Exclude context](context.md#exclude-context-from-code-review) for files that are not relevant to
   the review.
+- Ask a group Owner or instance administrator to select a different model using the **Non-Agentic Code Review** setting.
+  See [GitLab.com](model_selection.md#select-a-model-for-a-feature) or
+  [GitLab Self-Managed and GitLab Dedicated](../../administration/gitlab_duo/model_selection.md#select-a-model-for-the-instance).
 
 For more information, see [issue 596794](https://gitlab.com/gitlab-org/gitlab/-/work_items/596794).
 

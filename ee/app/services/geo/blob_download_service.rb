@@ -61,6 +61,7 @@ module Geo
 
     def process_download_result(download_result)
       if download_result.success
+        record_blob_location
         registry.synced!
         return true
       end
@@ -73,6 +74,17 @@ module Geo
       registry.failed!(message: message, error: error, missing_on_primary: download_result.primary_missing_file)
 
       false
+    end
+
+    # This never fails a sync. On any problem it stores nil rather than keeping a value
+    # from an earlier sync, which could point at a different file.
+    def record_blob_location
+      return unless registry.has_attribute?(:blob_path)
+
+      location = @replicator.registry_blob_location
+
+      registry.blob_path = location[:blob_path]
+      registry.uploader_class = location[:uploader_class] if registry.has_attribute?(:uploader_class)
     end
 
     def log_download(mark_as_synced, download_result, start_time)

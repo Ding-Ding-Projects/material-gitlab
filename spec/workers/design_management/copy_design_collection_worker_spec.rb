@@ -8,12 +8,12 @@ RSpec.describe DesignManagement::CopyDesignCollectionWorker, :clean_gitlab_redis
     let_it_be(:issue) { create(:issue) }
     let_it_be(:target_issue) { create(:issue) }
 
-    subject { described_class.new.perform(user.id, issue.id, target_issue.id) }
+    subject(:perform_worker) { described_class.new.perform(user.id, issue.id, target_issue.id) }
 
     it_behaves_like 'an idempotent worker' do
       let(:job_args) { [user.id, issue.id, target_issue.id] }
 
-      specify { subject }
+      specify { perform_idempotent_work }
     end
 
     it 'calls DesignManagement::CopyDesignCollection::CopyService' do
@@ -21,7 +21,7 @@ RSpec.describe DesignManagement::CopyDesignCollectionWorker, :clean_gitlab_redis
         expect(service).to receive(:execute).and_return(ServiceResponse.success)
       end
 
-      subject
+      perform_worker
     end
 
     it 'logs if there was an error calling the service' do
@@ -33,7 +33,7 @@ RSpec.describe DesignManagement::CopyDesignCollectionWorker, :clean_gitlab_redis
 
       expect(Gitlab::AppLogger).to receive(:warn).with(message)
 
-      subject
+      perform_worker
     end
   end
 end

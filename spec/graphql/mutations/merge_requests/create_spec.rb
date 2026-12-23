@@ -8,12 +8,13 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
 
   subject(:mutation) { described_class.new(object: nil, context: context, field: nil) }
 
-  let(:user) { create(:user) }
+  let_it_be(:user) { create(:user) }
+
   let(:query) { GraphQL::Query.new(empty_schema, document: nil, context: {}, variables: {}) }
   let(:context) { GraphQL::Query::Context.new(query: query, values: { current_user: user }) }
 
   describe '#resolve' do
-    subject do
+    subject(:resolve) do
       mutation.resolve(project_path: project.full_path, **params)
     end
 
@@ -34,11 +35,11 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
       }
     end
 
-    let(:mutated_merge_request) { subject[:merge_request] }
+    let(:mutated_merge_request) { resolve[:merge_request] }
 
     shared_examples 'resource not available' do
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -52,7 +53,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
       let_it_be(:project) { create(:project, :public, :repository) }
 
       context 'and user is a guest' do
-        before do
+        before_all do
           project.add_guest(user)
         end
 
@@ -60,7 +61,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
       end
 
       context 'and user is a developer' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -70,7 +71,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
 
         it 'returns a new merge request' do
           expect(mutated_merge_request.title).to eq(title)
-          expect(subject[:errors]).to be_empty
+          expect(resolve[:errors]).to be_empty
         end
 
         context 'when optional description field is set' do
@@ -78,7 +79,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
 
           it 'returns a new merge request with a description' do
             expect(mutated_merge_request.description).to eq(description)
-            expect(subject[:errors]).to be_empty
+            expect(resolve[:errors]).to be_empty
           end
         end
 
@@ -87,7 +88,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
 
           it 'returns a new merge request with labels' do
             expect(mutated_merge_request.labels.map(&:title)).to eq(labels)
-            expect(subject[:errors]).to be_empty
+            expect(resolve[:errors]).to be_empty
           end
         end
 
@@ -96,7 +97,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
 
           it 'returns a new merge request with merge_after' do
             expect(mutated_merge_request.merge_schedule.merge_after).to eq('2025-01-09T19:47:00.000Z')
-            expect(subject[:errors]).to be_empty
+            expect(resolve[:errors]).to be_empty
           end
         end
 
@@ -116,7 +117,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
 
           it 'returns a new merge request with remove_source_branch' do
             expect(mutated_merge_request.force_remove_source_branch?).to be(true)
-            expect(subject[:errors]).to be_empty
+            expect(resolve[:errors]).to be_empty
           end
         end
 
@@ -129,12 +130,12 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
 
           it 'returns errors' do
             expect(mutated_merge_request).to be_nil
-            expect(subject[:errors]).to match_array(['Title can\'t be blank'])
+            expect(resolve[:errors]).to match_array(['Title can\'t be blank'])
           end
         end
 
         it 'starts covered experience for create_merge_request' do
-          expect { subject }.to start_user_experience(:create_merge_request)
+          expect { resolve }.to start_user_experience(:create_merge_request)
         end
       end
     end
@@ -154,7 +155,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
         end
 
         context 'and user is a guest' do
-          before do
+          before_all do
             group.add_guest(user)
           end
 
@@ -166,7 +167,7 @@ RSpec.describe Mutations::MergeRequests::Create, feature_category: :api do
         let_it_be(:project) { create(:project, :private, :repository, group: group) }
 
         context 'and user is a guest' do
-          before do
+          before_all do
             group.add_guest(user)
           end
 

@@ -11,6 +11,8 @@ FactoryBot.define do
       file_fixture { 'spec/fixtures/packages/maven/maven-metadata.xml' }
     end
 
+    file_name { ::File.basename(file_fixture) if file_fixture }
+
     after(:build) do |file, evaluator|
       file.file = fixture_file_upload(evaluator.file_fixture) if evaluator.file_fixture
     end

@@ -24,6 +24,9 @@ module Gitlab
       LFS_POINTER_MIN_SIZE = 120.bytes
       LFS_POINTER_MAX_SIZE = 200.bytes
 
+      BINARY_SCAN_LENGTH = CharlockHolmes::EncodingDetector::DEFAULT_BINARY_SCAN_LEN
+      UTF8_MAX_PENDING_BYTES = 3
+
       attr_accessor :size, :mode, :id, :commit_id, :loaded_size, :binary
       attr_writer :name, :path, :data
       attr_reader :raw
@@ -122,7 +125,7 @@ module Gitlab
 
       def initialize(options)
         %w[id name path size data mode commit_id binary].each do |key|
-          self.__send__("#{key}=", options[key.to_sym]) # rubocop:disable GitlabSecurity/PublicSend
+          __send__("#{key}=", options[key.to_sym]) # rubocop:disable GitlabSecurity/PublicSend -- keys are a fixed literal list of writers
         end
 
         # Retain the actual size before it is encoded
@@ -161,6 +164,37 @@ module Gitlab
         @data = repository.gitaly_blob_client.get_blob(oid: id, limit: -1).data
         @loaded_all_data = true
         @loaded_size = @data.bytesize
+      end
+
+      # Computes the SHA256 of the full blob while streaming it from Gitaly, so
+      # the blob is never held in memory as a single string.
+      #
+      # @param repository [Gitlab::Git::Repository]
+      # @return [String, nil] hex digest of the raw bytes, or nil when the blob
+      #   is text that is not valid UTF-8, because {#data} converts such text
+      #   and its hash would differ from the hash of the raw bytes, or when the
+      #   streamed bytes do not add up to {#size}
+      def streamed_sha256(repository)
+        digest = Digest::SHA256.new
+        streamed_bytes = 0
+        head = ''.b
+        pending = ''.b
+        valid_utf8 = true
+
+        repository.gitaly_blob_client.each_blob_chunk(oid: id) do |chunk|
+          digest.update(chunk)
+          streamed_bytes += chunk.bytesize
+          head << chunk.byteslice(0, BINARY_SCAN_LENGTH - head.bytesize) if head.bytesize < BINARY_SCAN_LENGTH
+          valid_utf8, pending = utf8_chunk(pending, chunk) if valid_utf8
+        end
+
+        # Gitaly sends an empty response when it cannot find the blob.
+        return if streamed_bytes != size
+        return digest.hexdigest if valid_utf8 && pending.empty?
+
+        # Binary detection only looks at the first BINARY_SCAN_LENGTH bytes,
+        # and #data keeps binary content unchanged.
+        digest.hexdigest if detect_binary?(head)
       end
 
       def name
@@ -230,6 +264,41 @@ module Gitlab
 
       def has_lfs_version_key?
         !empty? && text_in_repo? && data.start_with?("version https://git-lfs.github.com/spec")
+      end
+
+      # Validates UTF-8 across chunk boundaries. A character split between two
+      # chunks leaves up to 3 bytes pending until the next chunk arrives.
+      #
+      # @param pending [String] bytes left over from the previous chunk
+      # @param chunk [String] next chunk of the blob
+      # @return [Array(Boolean, String)] whether the bytes so far are valid
+      #   UTF-8, and the bytes to carry over to the next chunk
+      def utf8_chunk(pending, chunk)
+        text = (pending.empty? ? chunk.dup : pending + chunk).force_encoding(Encoding::UTF_8)
+        return [true, ''.b] if text.valid_encoding?
+
+        split = incomplete_utf8_tail_length(text)
+        return [false, ''.b] if split == 0
+
+        [text.byteslice(0, text.bytesize - split).valid_encoding?, text.byteslice(-split, split).b]
+      end
+
+      # @param text [String]
+      # @return [Integer] number of trailing bytes that start a multibyte
+      #   character without completing it, or 0
+      def incomplete_utf8_tail_length(text)
+        lead = (1..[UTF8_MAX_PENDING_BYTES, text.bytesize].min).find { |n| text.getbyte(-n) & 0xC0 != 0x80 }
+        return 0 unless lead
+
+        expected_length =
+          case text.getbyte(-lead)
+          when 0xC0..0xDF then 2
+          when 0xE0..0xEF then 3
+          when 0xF0..0xF7 then 4
+          else 1
+          end
+
+        expected_length > lead ? lead : 0
       end
     end
   end

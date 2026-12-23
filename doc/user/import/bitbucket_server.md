@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate from Bitbucket Server
 description: "Migrate from Bitbucket Server to GitLab."
 ---
@@ -16,7 +16,7 @@ description: "Migrate from Bitbucket Server to GitLab."
 {{< history >}}
 
 - [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/153041) to map users only by email address in GitLab 17.1.
-- An **Imported** badge on some imported items [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461211) in GitLab 17.2.
+- An {{< ui text="Imported" >}} badge on some imported items [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461211) in GitLab 17.2.
 - [Changed on GitLab.com](https://gitlab.com/groups/gitlab-org/-/work_items/14667) to [post-migration user contribution and membership mapping](mapping/post_migration_mapping.md) in GitLab 17.8.
 - Post-migration user and contribution membership mapping [enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/176675) in GitLab 17.8.
 
@@ -31,22 +31,33 @@ The Bitbucket Server importer imports a subset of items from Bitbucket Server.
 | Repository description                                                        | {{< yes >}} |
 | Git repository data                                                           | {{< yes >}} |
 | Pull requests, including comments, user mentions, reviewers, and merge events | {{< yes >}} |
+| Pull request approvals[^approvals-from-activity]                              | {{< yes >}} |
 | LFS objects                                                                   | {{< yes >}} |
-| Comments on code<sup>1</sup>                                                  | {{< yes >}} |
-| Threads<sup>2</sup>                                                           | {{< yes >}} |
-| Project filters<sup>3</sup>                                                   | {{< yes >}} |
+| Comments on code[^doesn-allow-comments]                                                  | {{< yes >}} |
+| Threads[^multiple-threading-levels]                                                           | {{< yes >}} |
+| Project filters[^project-filtering-doesn]                                                   | {{< yes >}} |
 | Attachments in Markdown                                                       | {{< no >}} |
 | Task lists                                                                    | {{< no >}} |
 | Emoji reactions                                                               | {{< no >}} |
-| Pull request approvals                                                        | {{< no >}} |
 | Approval rules for pull requests                                              | {{< no >}} |
 
-Footnotes:
+[^approvals-from-activity]: Approvals are imported with an `approved this merge request` system note,
+    and the approver is added as a reviewer.
+    Approvals that were later removed in Bitbucket Server are still imported.
+    The {{< external-ui text="Needs work" >}} status isn't imported.
+[^doesn-allow-comments]: GitLab doesn't allow comments on arbitrary lines of code. Any out-of-bounds Bitbucket comments are inserted as
+    comments in the merge request.
+[^multiple-threading-levels]: Multiple threading levels are collapsed into one thread and quotes are added as part of the original comment.
+    Imported threads are unresolved, because the resolved state is not imported from Bitbucket Server.
+[^project-filtering-doesn]: Project filtering doesn't support fuzzy search. Only starts with or full match strings are supported.
 
-1. GitLab doesn't allow comments on arbitrary lines of code. Any out-of-bounds Bitbucket comments are inserted as
-   comments in the merge request.
-1. Multiple threading levels are collapsed into one thread and quotes are added as part of the original comment.
-1. Project filtering doesn't support fuzzy search. Only **starts with** or **full match** strings are supported.
+## Known issues
+
+- Images and file attachments embedded in pull request descriptions and comments are not copied to GitLab.
+  They remain as external links pointing to the original Bitbucket-hosted URLs.
+  If the source Bitbucket Server instance is decommissioned or the repository is deleted, all embedded images and attachment links break permanently.
+  Before decommissioning the source Bitbucket Server instance, verify that all embedded images and attachments are accessible or preserve them separately.
+  Support for importing images and attachments is proposed in [work item 623235](https://gitlab.com/gitlab-org/gitlab/-/work_items/623235).
 
 ## Importer workflow
 
@@ -56,7 +67,7 @@ GitLab Self-Managed. The importer also supports an [alternative method](#alterna
 When Bitbucket Server items are imported:
 
 - Repository public access is retained. If a repository is private in Bitbucket, it's created as private in GitLab.
-- Imported merge requests and comments have an **Imported** badge in GitLab.
+- Imported merge requests and comments have an {{< ui text="Imported" >}} badge in GitLab.
 
 When closed or merged pull requests are imported, commit SHAs that do not exist in the repository are fetched from
 Bitbucket Server to make sure pull requests have commits tied to them:
@@ -81,24 +92,24 @@ However, to help estimate the duration of your import, a project comprised of th
   publicly resolvable or accessible on the network where GitLab is running.
 - You must enable the [Bitbucket Server import source](../../administration/settings/import_and_export_settings.md#configure-allowed-import-sources)
   or ask your GitLab administrator to enable it. Enabled by default on GitLab.com.
-- the Maintainer or Owner role on the destination group to import to.
-- Bitbucket Server authentication token with administrator access. Without administrator access, some data is
-  [not imported](https://gitlab.com/gitlab-org/gitlab/-/issues/446218).
+- The Maintainer or Owner role on the destination group to import to.
+- Bitbucket Server authentication token with administrator access.
 
 ## Import your Bitbucket Server repositories
 
 To import your Bitbucket Server repositories:
 
 1. Sign in to GitLab.
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
-1. Select **Import project**.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Import project" >}}.
 1. Select **Bitbucket Server**.
 1. Sign in to Bitbucket and grant GitLab access to your Bitbucket account.
 1. Select the projects to import, or import all projects. You can filter projects by name and select
    the namespace for which to import each project.
 1. To import a project:
-   - For the first time, select **Import**.
-   - Subsequent times, select **Re-import**. Specify a new name and select **Re-import** again. Re-importing creates a
+   - For the first time, select {{< ui text="Import" >}}.
+   - Subsequent times, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) > {{< ui text="Re-import" >}}.
+     Specify a new name and select {{< ui text="Re-import" >}} again. Re-importing creates a
      new copy of the source project.
 
 ## Alternative method of mapping

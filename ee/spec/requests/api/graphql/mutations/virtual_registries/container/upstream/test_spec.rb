@@ -8,6 +8,8 @@ RSpec.describe 'Tests a container upstream registry', feature_category: :virtual
 
   let_it_be(:owner) { create(:user) }
   let_it_be(:group) { create(:group) }
+  let_it_be(:registry) { create(:virtual_registries_container_registry, group: group) }
+  let_it_be(:upstream) { create(:virtual_registries_container_upstream, registries: [registry]) }
 
   let(:current_user) { owner }
 
@@ -33,6 +35,77 @@ RSpec.describe 'Tests a container upstream registry', feature_category: :virtual
     stub_licensed_features(container_virtual_registry: true)
     allow_next_instance_of(::VirtualRegistries::Container::Upstream) do |upstream_instance|
       allow(upstream_instance).to receive(:test).and_return({ success: true })
+    end
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :test_container_virtual_registry_upstream do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { graphql_mutation(:containerUpstreamTest, mutation_params, 'errors') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
+  context 'when identifying the upstream by ID' do
+    before do
+      allow(Gitlab::HTTP).to receive(:head)
+        .and_return(instance_double(HTTParty::Response, code: 200, success?: true, unauthorized?: false))
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      :test_container_virtual_registry_upstream do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:mutation_params) { { id: global_id_of(upstream) } }
+      let(:mutation) { graphql_mutation(:containerUpstreamTest, mutation_params, 'errors') }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when the granular token is scoped to a group other than the upstream group' do
+      let_it_be(:other_group) { create(:group) }
+
+      let(:assignables) do
+        ::Authz::PermissionGroups::Assignable
+          .for_permission(:test_container_virtual_registry_upstream).map(&:name).uniq
+      end
+
+      let(:pat) do
+        create(:granular_pat, user: owner, boundary: ::Authz::Boundary.for(other_group), permissions: assignables)
+      end
+
+      let(:mutation) do
+        graphql_mutation(:containerUpstreamTest, { id: global_id_of(upstream) }, 'errors')
+      end
+
+      before_all do
+        other_group.add_owner(owner)
+      end
+
+      it 'denies access even though the user is a member of both groups' do
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to include(
+          a_hash_including('message' => include('requires a fine-grained personal access token'))
+        )
+      end
+
+      context 'when the groupPath of the token group is passed alongside id' do
+        let(:mutation) do
+          graphql_mutation(
+            :containerUpstreamTest,
+            { id: global_id_of(upstream), group_path: other_group.full_path, url: 'http://example.com' },
+            'errors'
+          )
+        end
+
+        it 'still derives the boundary from id and denies access' do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect(graphql_errors).to include(
+            a_hash_including('message' => include('requires a fine-grained personal access token'))
+          )
+        end
+      end
     end
   end
 
@@ -130,8 +203,6 @@ RSpec.describe 'Tests a container upstream registry', feature_category: :virtual
   end
 
   context 'with an existing upstream ID' do
-    let_it_be(:registry) { create(:virtual_registries_container_registry, group: group) }
-    let_it_be(:upstream) { create(:virtual_registries_container_upstream, registries: [registry]) }
     let(:mutation_params) { { id: global_id_of(upstream) } }
 
     before do

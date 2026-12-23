@@ -5,10 +5,25 @@ module Types
     module ScanProfiles
       class ConfigurationType < BaseUnion
         graphql_name 'ScanProfileConfiguration'
-        description 'Effective configuration for a scan profile trigger, resolved by scan type.'
+        description 'Effective configuration for a scan profile trigger, resolved by scan type, ' \
+          'and by trigger type for triage and remediation profiles.'
+
+        # A triage and remediation profile has one configuration schema per trigger type, so unlike the
+        # other scan types its concrete type is selected by the trigger rather than the scan type.
+        TRIAGE_AND_REMEDIATION_TYPES = {
+          sast_false_positive: ::Types::Security::ScanProfiles::SastFalsePositiveConfigurationType,
+          sast_vulnerability_resolution: ::Types::Security::ScanProfiles::SastVulnerabilityResolutionConfigurationType,
+          secret_detection_false_positive:
+            ::Types::Security::ScanProfiles::SecretDetectionFalsePositiveConfigurationType,
+          vulnerability_enrichment: ::Types::Security::ScanProfiles::VulnerabilityEnrichmentConfigurationType
+        }.freeze
 
         possible_types ::Types::Security::ScanProfiles::AutoRemediationConfigurationType,
-          ::Types::Security::ScanProfiles::SecretDetectionConfigurationType
+          ::Types::Security::ScanProfiles::BusinessLogicConfigurationType,
+          ::Types::Security::ScanProfiles::DependencyScanningConfigurationType,
+          ::Types::Security::ScanProfiles::SastConfigurationType,
+          ::Types::Security::ScanProfiles::SecretDetectionConfigurationType,
+          *TRIAGE_AND_REMEDIATION_TYPES.values
 
         # Authorization happens at the parent level (ScanProfileType); each possible type skips
         # granular-token auth for the same reason, so the union authorizes unconditionally.
@@ -32,11 +47,27 @@ module Types
           )
 
           case object.scan_profile.scan_type&.to_sym
+          when :business_logic
+            [BusinessLogicConfigurationType, effective]
+          when :dependency_scanning
+            [DependencyScanningConfigurationType, effective]
           when :dependency_scanning_post_processing
             [AutoRemediationConfigurationType, effective[:auto_remediation]]
+          when :sast
+            [SastConfigurationType, effective]
           when :secret_detection
             [SecretDetectionConfigurationType, effective]
+          when :triage_and_remediation
+            resolve_triage_and_remediation_type(object, effective)
           end
+        end
+
+        private_class_method def self.resolve_triage_and_remediation_type(trigger, effective)
+          return [AutoRemediationConfigurationType, effective[:auto_remediation]] if trigger.sbom_ingested?
+
+          type = TRIAGE_AND_REMEDIATION_TYPES[trigger.trigger_type&.to_sym]
+
+          [type, effective] if type
         end
       end
     end

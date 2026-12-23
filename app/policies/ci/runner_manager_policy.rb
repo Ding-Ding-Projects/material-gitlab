@@ -9,7 +9,7 @@ module Ci
     rule { anonymous }.prevent_all
 
     rule { can_read_runner }.policy do
-      enable :read_builds
+      enable :read_runner_job
       enable :read_runner_manager
     end
   end

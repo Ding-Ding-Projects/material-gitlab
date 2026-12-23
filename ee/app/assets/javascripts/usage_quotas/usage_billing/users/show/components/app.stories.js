@@ -5,7 +5,6 @@ import { usageBillingCacheConfig } from 'ee/usage_quotas/usage_billing/apollo_ca
 import {
   mockDataWithPool,
   mockDataEvents,
-  mockDataWithoutPool,
   mockEmptyData,
   mockEmptyDataEvents,
   mockNullData,
@@ -17,7 +16,7 @@ import getUserSubscriptionUsageEventsQuery from '../graphql/get_user_subscriptio
 import UsageBillingUserDashboardApp from './app.vue';
 
 const meta = {
-  title: 'ee/usage_quotas/usage_billing/users/show/app',
+  title: 'ee/usage_quotas/usage_billing/users/show/components/app',
   component: UsageBillingUserDashboardApp,
 };
 
@@ -65,8 +64,6 @@ const createTemplate = (config = {}) => {
     defaultClient,
   });
 
-  const { glFeatures = {} } = config;
-
   return (args, { argTypes }) => ({
     components: {
       UsageBillingUserDashboardApp,
@@ -75,7 +72,6 @@ const createTemplate = (config = {}) => {
     provide: {
       username: 'john_doe',
       namespacePath: 'gitlab',
-      glFeatures,
     },
     props: Object.keys(argTypes),
     template: `<usage-billing-user-dashboard-app />`,
@@ -84,18 +80,6 @@ const createTemplate = (config = {}) => {
 
 export const Default = {
   render: createTemplate(),
-};
-
-export const NoCommitment = {
-  render: (...args) => {
-    const getUserSubscriptionUsageQueryHandler = () => Promise.resolve(mockDataWithoutPool);
-    const getUserSubscriptionUsageEventsQueryHandler = () => Promise.resolve(mockDataEvents);
-
-    return createTemplate({
-      getUserSubscriptionUsageQueryHandler,
-      getUserSubscriptionUsageEventsQueryHandler,
-    })(...args);
-  },
 };
 
 export const EmptyState = {
@@ -173,14 +157,6 @@ export const ErrorState = {
 
     return createTemplate({
       getUserSubscriptionUsageQueryHandler,
-    })(...args);
-  },
-};
-
-export const WalletAgnosticUI = {
-  render: (...args) => {
-    return createTemplate({
-      glFeatures: { walletAgnosticCreditsDashboard: true },
     })(...args);
   },
 };

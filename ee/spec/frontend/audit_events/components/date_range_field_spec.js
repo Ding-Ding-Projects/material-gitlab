@@ -79,11 +79,14 @@ describe('DateRangeField component', () => {
   });
 
   describe('when a only a endDate is picked', () => {
-    it('emits the "selected" event with the picked endDate and startDate set to the day before', async () => {
+    beforeEach(async () => {
       createComponent();
       findDatePicker().vm.$emit('input', { endDate });
 
       await nextTick();
+    });
+
+    it('emits the "selected" event with the picked endDate and startDate set to the day before', () => {
       expect(wrapper.emitted().selected[0]).toEqual([
         {
           startDate: getDateInPast(endDate, 1),
@@ -94,11 +97,14 @@ describe('DateRangeField component', () => {
   });
 
   describe('when a new date range is picked', () => {
-    it('emits the "selected" event with the picked startDate and endDate', async () => {
+    beforeEach(async () => {
       createComponent();
       findDatePicker().vm.$emit('input', { startDate, endDate });
 
       await nextTick();
+    });
+
+    it('emits the "selected" event with the picked startDate and endDate', () => {
       expect(wrapper.emitted().selected[0]).toEqual([
         {
           startDate,
@@ -109,11 +115,14 @@ describe('DateRangeField component', () => {
   });
 
   describe('when a date range button is pressed', () => {
-    it('emits the "selected" event with the picked startDate and endDate', async () => {
+    beforeEach(async () => {
       createComponent();
       findDateRangeButtons().vm.$emit('input', { startDate, endDate });
 
       await nextTick();
+    });
+
+    it('emits the "selected" event with the picked startDate and endDate', () => {
       expect(wrapper.emitted().selected[0]).toEqual([
         {
           startDate,
@@ -124,16 +133,24 @@ describe('DateRangeField component', () => {
   });
 
   describe('number of days selected', () => {
-    it('renders the number of days selected when there is a date range', () => {
-      createComponent({ startDate, endDate }, { GlDaterangePicker });
+    describe('when there is a date range', () => {
+      beforeEach(() => {
+        createComponent({ startDate, endDate }, { GlDaterangePicker });
+      });
 
-      expect(findDatePicker().text()).toContain('2 days selected');
+      it('renders the number of days selected', () => {
+        expect(findDatePicker().text()).toContain('2 days selected');
+      });
     });
 
-    it('does not render the number of days selected when the date range is less than one', () => {
-      createComponent({ startDate, endDate: startDate }, { GlDaterangePicker });
+    describe('when the date range is less than one', () => {
+      beforeEach(() => {
+        createComponent({ startDate, endDate: startDate }, { GlDaterangePicker });
+      });
 
-      expect(findDatePicker().text()).not.toContain('days selected');
+      it('does not render the number of days selected', () => {
+        expect(findDatePicker().text()).not.toContain('days selected');
+      });
     });
   });
 });

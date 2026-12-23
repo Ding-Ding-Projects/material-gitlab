@@ -52,7 +52,8 @@ RSpec.describe Sidebars::Groups::Menus::WikiMenu, feature_category: :navigation 
         super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
         item_id: :group_wiki,
         description: 'Create and manage documentation',
-        library_icon: 'book'
+        library_icon: 'book',
+        tier: :premium
       }
     end
   end

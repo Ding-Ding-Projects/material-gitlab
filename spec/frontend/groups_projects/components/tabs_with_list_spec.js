@@ -24,7 +24,11 @@ import {
   ROOT_ROUTE_NAME,
   STARRED_TAB,
 } from '~/projects/your_work/constants';
-import { GROUPS_SHOW_TABS, SUBGROUPS_AND_PROJECTS_TAB } from '~/groups/show/constants';
+import {
+  GROUPS_SHOW_TABS,
+  SHARED_PROJECTS_TAB,
+  SUBGROUPS_AND_PROJECTS_TAB,
+} from '~/groups/show/constants';
 import {
   FILTERED_SEARCH_TOKEN_LANGUAGE,
   FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL,
@@ -304,6 +308,17 @@ describe('TabsWithList', () => {
             skipInactive: true,
           });
         });
+
+        it('passes token arrays and a numeric access level to TabView for tracking', () => {
+          expect(findTabView().props('filters')).toEqual({
+            [defaultPropsData.filteredSearchTermKey]: searchTerm,
+            [FILTERED_SEARCH_TOKEN_LANGUAGE]: ['CSS'],
+            [FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL]: ACCESS_LEVEL_OWNER_INTEGER,
+            [FILTERED_SEARCH_TOKEN_VISIBILITY_LEVEL]: [VISIBILITY_LEVEL_PRIVATE_STRING],
+            [FILTERED_SEARCH_TOKEN_NAMESPACE]: ['namespace'],
+            [FILTERED_SEARCH_TOKEN_REPOSITORY_CHECK_FAILED]: ['true'],
+          });
+        });
       });
 
       describe(`when "${FILTERED_SEARCH_TOKEN_REPOSITORY_CHECK_FAILED}" value is 1`, () => {
@@ -446,31 +461,37 @@ describe('TabsWithList', () => {
         });
       });
 
-      it('tracks all filter events when multiple filters are applied', async () => {
-        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+      describe('when multiple filters are applied', () => {
+        let trackEventSpy;
 
-        findFilteredSearchAndSort().vm.$emit('filter', {
-          [defaultPropsData.filteredSearchTermKey]: searchTerm,
-          [FILTERED_SEARCH_TOKEN_LANGUAGE]: ['CSS'],
-          [FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL]: ['50'],
+        beforeEach(async () => {
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+          findFilteredSearchAndSort().vm.$emit('filter', {
+            [defaultPropsData.filteredSearchTermKey]: searchTerm,
+            [FILTERED_SEARCH_TOKEN_LANGUAGE]: ['CSS'],
+            [FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL]: ['50'],
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(trackEventSpy).toHaveBeenCalledWith(
-          'search_on_your_work_projects',
-          { label: CONTRIBUTED_TAB.value },
-          undefined,
-        );
-        expect(trackEventSpy).toHaveBeenCalledWith(
-          'filter_by_language_on_your_work_projects',
-          { label: CONTRIBUTED_TAB.value, property: 'CSS' },
-          undefined,
-        );
-        expect(trackEventSpy).toHaveBeenCalledWith(
-          'filter_by_role_on_your_work_projects',
-          { label: CONTRIBUTED_TAB.value, property: '50' },
-          undefined,
-        );
+        it('tracks all filter events', () => {
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'search_on_your_work_projects',
+            { label: CONTRIBUTED_TAB.value },
+            undefined,
+          );
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'filter_by_language_on_your_work_projects',
+            { label: CONTRIBUTED_TAB.value, property: 'CSS' },
+            undefined,
+          );
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'filter_by_role_on_your_work_projects',
+            { label: CONTRIBUTED_TAB.value, property: '50' },
+            undefined,
+          );
+        });
       });
     });
 
@@ -696,6 +717,9 @@ describe('TabsWithList', () => {
         filtersAsQueryVariables: {
           programmingLanguageName: 'CoffeeScript',
           minAccessLevel: 'OWNER',
+          visibilityLevel: VISIBILITY_LEVEL_PRIVATE_STRING,
+          namespacePath: 'namespace',
+          lastRepositoryCheckFailed: true,
         },
         search: 'foo',
         filteredSearchTermKey: defaultPropsData.filteredSearchTermKey,
@@ -703,6 +727,64 @@ describe('TabsWithList', () => {
         startCursor: mockStartCursor,
         eventTracking: defaultPropsData.eventTracking,
       });
+    });
+  });
+
+  describe('when filter query parameters contain arrays', () => {
+    it('uses the first value for list and count queries', async () => {
+      await createComponent({
+        route: {
+          ...defaultRoute,
+          query: {
+            [defaultPropsData.filteredSearchTermKey]: searchTerm,
+            [FILTERED_SEARCH_TOKEN_LANGUAGE]: ['CSS', 'CoffeeScript'],
+            [FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL]: ['50', '30'],
+            [FILTERED_SEARCH_TOKEN_VISIBILITY_LEVEL]: [VISIBILITY_LEVEL_PRIVATE_STRING, 'public'],
+            [FILTERED_SEARCH_TOKEN_NAMESPACE]: ['namespace', 'other'],
+            [FILTERED_SEARCH_TOKEN_REPOSITORY_CHECK_FAILED]: ['1', 'false'],
+          },
+        },
+      });
+      await waitForPromises();
+
+      const expectedFilters = {
+        programmingLanguageName: 'CSS',
+        minAccessLevel: 'OWNER',
+        visibilityLevel: VISIBILITY_LEVEL_PRIVATE_STRING,
+        namespacePath: 'namespace',
+        lastRepositoryCheckFailed: true,
+      };
+
+      expect(findTabView().props('filtersAsQueryVariables')).toEqual(expectedFilters);
+      expect(findTabView().props('search')).toBe(searchTerm);
+      expect(successHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ ...expectedFilters, search: searchTerm }),
+      );
+    });
+
+    it('handles empty arrays and omitted filters', async () => {
+      await createComponent({
+        route: {
+          ...defaultRoute,
+          query: {
+            [FILTERED_SEARCH_TOKEN_LANGUAGE]: [],
+            [FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL]: [],
+            [FILTERED_SEARCH_TOKEN_REPOSITORY_CHECK_FAILED]: [],
+          },
+        },
+      });
+      await waitForPromises();
+
+      const expectedFilters = {
+        programmingLanguageName: undefined,
+        minAccessLevel: NaN,
+        visibilityLevel: undefined,
+        namespacePath: undefined,
+        lastRepositoryCheckFailed: false,
+      };
+
+      expect(findTabView().props('filtersAsQueryVariables')).toEqual(expectedFilters);
+      expect(successHandler).toHaveBeenCalledWith(expect.objectContaining(expectedFilters));
     });
   });
 
@@ -741,6 +823,32 @@ describe('TabsWithList', () => {
     it('falls back to defaultSortOption prop descending order', () => {
       expect(findTabView().props()).toMatchObject({
         sort: `${SORT_OPTION_CREATED.value}_${SORT_DIRECTION_DESC}`,
+      });
+    });
+  });
+
+  describe('tab links', () => {
+    it('links each tab to its route so it can be opened in a new browser tab', async () => {
+      await createComponent();
+
+      expect(findTabByName(PERSONAL_TAB.text).attributes('href')).toBe(
+        '/dashboard/projects/personal',
+      );
+    });
+
+    describe('when gon.relative_url_root is set and a route param has `/` in it', () => {
+      useConfigurePathHelpers('/gitlab');
+
+      it('includes the relative url and decodes the param', async () => {
+        await createComponent({
+          propsData: { tabs: GROUPS_SHOW_TABS },
+          createRouter: groupsShowCreateRouter,
+          route: { name: SUBGROUPS_AND_PROJECTS_TAB.value, params: { group: 'foo/bar/baz' } },
+        });
+
+        expect(findTabByName(SHARED_PROJECTS_TAB.text).attributes('href')).toBe(
+          '/gitlab/groups/foo/bar/baz/-/shared',
+        );
       });
     });
   });
@@ -822,13 +930,7 @@ describe('TabsWithList', () => {
 
         await nextTick();
 
-        if (router.options.base) {
-          // Vue router 3
-          expect(router.options.base).toBe('/gitlab/');
-        } else {
-          // Vue router 4
-          expect(router.currentRoute.href).toMatch(/^\/gitlab\//);
-        }
+        expect(router.currentRoute.href).toMatch(/^\/gitlab\//);
 
         expect(router.push).toHaveBeenCalledWith('/groups/foo/bar/baz/-/shared');
       });
@@ -862,7 +964,10 @@ describe('TabsWithList', () => {
     describe('when going to next page', () => {
       beforeEach(async () => {
         await createComponent({
-          route: defaultRoute,
+          route: {
+            ...defaultRoute,
+            query: { [FILTERED_SEARCH_TOKEN_LANGUAGE]: ['CSS', 'CoffeeScript'] },
+          },
         });
 
         await nextTick();
@@ -878,9 +983,10 @@ describe('TabsWithList', () => {
         await waitForPromises();
       });
 
-      it('sets `end_cursor` query string', () => {
+      it('sets `end_cursor` and preserves the filter in the query string', () => {
         expect(router.currentRoute.query).toMatchObject({
           end_cursor: mockEndCursor,
+          [FILTERED_SEARCH_TOKEN_LANGUAGE]: ['CSS', 'CoffeeScript'],
         });
       });
 

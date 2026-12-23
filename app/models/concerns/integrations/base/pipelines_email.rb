@@ -34,8 +34,13 @@ module Integrations
       end
 
       included do
+        before_validation :normalize_branches_to_be_notified
+
         validates :recipients, presence: true, if: :validate_recipients?
         validate :number_of_recipients_within_limit, if: :validate_recipients?
+        validates :branches_to_be_notified,
+          inclusion: { in: ->(integration) { integration.class.branch_choices.map(&:last) } },
+          if: -> { activated? && !importing? && (new_record? || branches_to_be_notified_changed?) }
 
         field :recipients,
           type: :textarea,
@@ -95,10 +100,20 @@ module Integrations
             self.branches_to_be_notified ||= notify_only_default_branch? ? "default" : "all"
           end
 
+          self.branches_to_be_notified = 'default' unless properties.key?('branches_to_be_notified')
+
           # Always set default for notify_child_pipelines if not already present
           # This handles existing integrations after upgrade, to ensure existing
           # functionality doesn't change, but users can opt out
           self.notify_child_pipelines = true if notify_child_pipelines.nil?
+        end
+
+        def should_enqueue?(data)
+          return true unless data[:object_kind] == 'pipeline'
+
+          # Only the status is checked. The source and branch checks may need
+          # the repository, which must not be queried at enqueue time.
+          notify_for_pipeline?(data)
         end
 
         def execute(data, force: false)
@@ -109,12 +124,20 @@ module Integrations
 
           return unless all_recipients.any?
 
+          return if project&.emails_disabled?
+
+          # Throttle here rather than in NotificationService#pipeline_finished
+          # so only this external-recipient path is capped, never member
+          # pipeline notifications.
+          #
+          return if !force && rate_limited?(all_recipients.count)
+
           pipeline_id = data[:object_attributes][:id]
           PipelineNotificationWorker.new.perform(pipeline_id, 'recipients' => all_recipients)
         end
 
         def testable?
-          project&.ci_pipelines&.any?
+          project && ::Ci::ProjectPipelines.new(project).any_ci_pipelines?
         end
 
         def test(data)
@@ -126,7 +149,26 @@ module Integrations
         end
 
         def should_pipeline_be_notified?(data)
-          notify_for_branch?(data) && notify_for_pipeline?(data) && notify_for_pipeline_source?(data)
+          notify_for_pipeline?(data) && notify_for_pipeline_source?(data) && notify_for_branch?(data)
+        end
+
+        def notify_for_branch?(data)
+          return super unless data.dig(:object_attributes, :tag)
+
+          sha = data.dig(:object_attributes, :sha)
+
+          case branches_to_be_notified
+          when 'all'
+            true
+          when 'default'
+            tag_commit_on_default_branch?(sha)
+          when 'protected'
+            tag_commit_on_protected_branch?(sha)
+          when 'default_and_protected'
+            tag_commit_on_default_branch?(sha) || tag_commit_on_protected_branch?(sha)
+          else
+            false
+          end
         end
 
         def retrieve_recipients
@@ -134,6 +176,40 @@ module Integrations
         end
 
         private
+
+        def normalize_branches_to_be_notified
+          return unless new_record? || branches_to_be_notified_changed?
+
+          self.branches_to_be_notified = branches_to_be_notified.strip if branches_to_be_notified.is_a?(String)
+        end
+
+        def tag_commit_on_default_branch?(sha)
+          return false if sha.blank?
+
+          default_branch_sha = project.repository.commit(project.default_branch)&.sha
+          project.repository.ancestor?(sha, default_branch_sha)
+        end
+
+        def tag_commit_on_protected_branch?(sha)
+          return false if sha.blank?
+
+          branch_names = project.repository.branch_names_contains(sha)
+          return false if branch_names.empty?
+
+          ProtectedBranch.any_protected?(project, branch_names)
+        end
+
+        def rate_limited?(recipient_count)
+          ::Gitlab::Email::NamespaceRateLimiter.rate_limit_batch_for_project!(
+            project: project,
+            class_name: self.class.name,
+            hourly_bucket: :pipelines_email_outbound_emails_per_hour,
+            daily_bucket: :pipelines_email_outbound_emails_per_day,
+            log_message: 'Pipelines Email outbound email rate limit exceeded',
+            count: recipient_count,
+            overshoot: :soft_cap
+          )
+        end
 
         def number_of_recipients_within_limit
           return if recipients.blank?

@@ -51,6 +51,10 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
     response
   end
 
+  def rendered_count
+    Gitlab::Json.parse(response.body)['experiments'].size
+  end
+
   describe 'GET /projects/:id/ml/mlflow/api/2.0/mlflow/experiments/get' do
     it_behaves_like 'authorizing granular token permissions', :read_ml_experiment do
       let(:boundary_object) { project }
@@ -101,11 +105,23 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
 
     let(:route) { "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow/experiments/list" }
 
+    def perform_request
+      get api(route), headers: headers
+    end
+
+    def add_records
+      create_list(:ml_experiments, 3, :with_metadata, project: project)
+    end
+
+    it_behaves_like 'MLflow|tracks the internal event', 'search_mlflow_experiments', { label: 'list' }
+
     it 'returns the experiments', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
       is_expected.to match_response_schema('ml/list_experiments')
-      expect(json_response).to include({ 'experiments' => [presented_experiment] })
+      expect(json_response).to include({ 'experiments' => [presented_experiment], 'next_page_token' => nil })
     end
+
+    it_behaves_like 'MLflow|a request with constant queries'
 
     context 'when there are no experiments' do
       let(:project_id) { another_project.id }
@@ -113,6 +129,55 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
       it 'returns an empty list' do
         expect(json_response).to include({ 'experiments' => [] })
       end
+    end
+
+    context 'when there are more experiments than max_results' do
+      let_it_be(:newer_experiment) { create(:ml_experiments, project: project) }
+
+      let(:params) { { max_results: 1 } }
+
+      it 'returns one page and a token for the next one', :aggregate_failures do
+        expect(json_response['experiments'].pluck('experiment_id')).to eq([newer_experiment.iid.to_s])
+
+        get api(route), params: params.merge(page_token: json_response['next_page_token']), headers: headers
+
+        expect(response).to have_gitlab_http_status(:ok)
+        second_page = Gitlab::Json.parse(response.body)
+        expect(second_page['experiments'].pluck('experiment_id')).to eq([experiment.iid.to_s])
+        expect(second_page['next_page_token']).to be_nil
+      end
+
+      context 'when max_results is above 1000' do
+        let(:params) { { max_results: 5000 } }
+
+        it 'returns the experiments' do
+          is_expected.to have_gitlab_http_status(:ok)
+          expect(json_response['experiments'].size).to eq(2)
+        end
+      end
+
+      it_behaves_like 'MLflow|an endpoint that validates pagination parameters'
+
+      context 'when mlflow_bounded_list_responses is disabled' do
+        before do
+          stub_feature_flags(mlflow_bounded_list_responses: false)
+        end
+
+        it 'returns every experiment' do
+          expect(json_response).to match(
+            'experiments' => contain_exactly(hash_including('experiment_id' => newer_experiment.iid.to_s),
+              presented_experiment)
+          )
+        end
+      end
+    end
+
+    context 'when mlflow_bounded_list_responses is disabled' do
+      before do
+        stub_feature_flags(mlflow_bounded_list_responses: false)
+      end
+
+      it_behaves_like 'MLflow|a request with constant queries'
     end
 
     describe 'Error States' do
@@ -177,9 +242,56 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
     let(:params) { { name: 'new_experiment' } }
     let(:request) { post api(route), params: params, headers: headers }
 
+    it_behaves_like 'MLflow|tracks the internal event', 'create_mlflow_experiment'
+
     it 'creates the experiment', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
       expect(json_response).to include('experiment_id')
+    end
+
+    it_behaves_like 'MLflow|an endpoint that validates tags' do
+      let(:created_tags) do
+        Ml::Experiment.find_by(project: project, name: 'new_experiment').metadata.pluck(:name, :value)
+      end
+    end
+
+    describe 'tags limit' do
+      let(:params) { { name: 'new_experiment', tags: Array.new(tags_count) { |i| { key: "tag#{i}", value: 'v' } } } }
+      let(:request) { post api(route), params: params, headers: headers, as: :json }
+      let(:created_experiment) { Ml::Experiment.find_by(project: project, name: 'new_experiment') }
+
+      context 'when tags are at the limit' do
+        let(:tags_count) { 1000 }
+
+        it 'creates the experiment with every tag', :aggregate_failures do
+          is_expected.to have_gitlab_http_status(:ok)
+          expect(created_experiment.metadata.count).to eq(1000)
+        end
+      end
+
+      context 'when tags are over the limit' do
+        let(:tags_count) { 1001 }
+
+        it 'rejects the request without creating the experiment', :aggregate_failures do
+          is_expected.to have_gitlab_http_status(:bad_request)
+          expect(json_response).to eq(
+            'error_code' => 'INVALID_PARAMETER_VALUE',
+            'message' => 'A request can contain at most 1000 tags. Got 1001 tags.'
+          )
+          expect(created_experiment).to be_nil
+        end
+
+        context 'when mlflow_enforce_request_limits is disabled' do
+          before do
+            stub_feature_flags(mlflow_enforce_request_limits: false)
+          end
+
+          it 'creates the experiment with every tag', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:ok)
+            expect(created_experiment.metadata.count).to eq(1001)
+          end
+        end
+      end
     end
 
     describe 'Error States' do
@@ -200,6 +312,10 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
           is_expected.to have_gitlab_http_status(:bad_request)
 
           expect(json_response).to include({ 'error_code' => 'RESOURCE_ALREADY_EXISTS' })
+        end
+
+        it 'does not track the event' do
+          expect { api_response }.not_to trigger_internal_events('create_mlflow_experiment')
         end
       end
 
@@ -233,6 +349,8 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
     let(:default_params) { { experiment_id: experiment.iid.to_s, key: 'some_key', value: 'value' } }
     let(:params) { default_params }
     let(:request) { post api(route), params: params, headers: headers }
+
+    it_behaves_like 'MLflow|tracks the internal event', 'set_mlflow_experiment_tag'
 
     it 'logs the tag', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
@@ -282,11 +400,25 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
     let(:route) { "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow/experiments/search" }
     let(:request) { post api(route), params: default_params.merge(**params), headers: headers }
 
+    it_behaves_like 'MLflow|tracks the internal event', 'search_mlflow_experiments', { label: 'search' }
+
     it 'returns all the models', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
       is_expected.to match_response_schema('ml/search_experiments')
       expect(json_response["experiments"].count).to be(2)
     end
+
+    it_behaves_like 'MLflow|a request with constant queries' do
+      def perform_request
+        post api(route), params: { max_results: 1000 }, headers: headers
+      end
+
+      def add_records
+        create_list(:ml_experiments, 3, :with_metadata, project: project)
+      end
+    end
+
+    it_behaves_like 'MLflow|an endpoint that validates pagination parameters'
 
     describe 'pagination and ordering' do
       RSpec.shared_examples 'a paginated search experiments request with order' do
@@ -319,7 +451,7 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
       end
 
       context 'when order by column is provided', 'and column exists' do
-        let(:order_by) { 'name ASC'  }
+        let(:order_by) { 'name ASC' }
         let(:expected_order) { [experiment, experiment_c, experiment_b] }
 
         it_behaves_like 'a paginated search experiments request with order'
@@ -330,6 +462,71 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
         let(:expected_order) { default_order }
 
         it_behaves_like 'a paginated search experiments request with order'
+      end
+
+      context 'when order_by is an empty string' do
+        let(:order_by) { '' }
+        let(:expected_order) { [experiment, experiment_c, experiment_b] }
+
+        it_behaves_like 'a paginated search experiments request with order'
+      end
+
+      context 'when order_by is a list' do
+        shared_examples 'an invalid order_by list' do |message|
+          it 'is Bad Request', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:bad_request)
+            expect(json_response).to include('error_code' => 'INVALID_PARAMETER_VALUE', 'message' => message)
+          end
+        end
+
+        context 'with a column' do
+          let(:order_by) { ['name ASC'] }
+          let(:expected_order) { [experiment, experiment_c, experiment_b] }
+
+          it_behaves_like 'a paginated search experiments request with order'
+        end
+
+        context 'with a mixed-case column' do
+          let(:order_by) { ['Name ASC'] }
+          let(:expected_order) { [experiment, experiment_c, experiment_b] }
+
+          it_behaves_like 'a paginated search experiments request with order'
+        end
+
+        context 'with a JSON body as sent by the MLflow client' do
+          let(:order_by) { ['name DESC', 'created_at ASC'] }
+          let(:request) { post api(route), params: default_params, headers: headers, as: :json }
+
+          it 'orders by the first entry', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:ok)
+            expect(json_response['experiments'].map { |e| e['experiment_id'].to_i })
+              .to eq([experiment_b.iid, experiment_c.iid])
+          end
+        end
+
+        context 'when the list is empty' do
+          let(:order_by) { [] }
+          let(:request) { post api(route), params: default_params, headers: headers, as: :json }
+
+          it 'uses the default order', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:ok)
+            expect(json_response['experiments'].map { |e| e['experiment_id'].to_i })
+              .to eq([experiment_c.iid, experiment_b.iid])
+          end
+        end
+
+        context 'with an empty entry' do
+          let(:order_by) { [''] }
+          let(:request) { post api(route), params: default_params, headers: headers, as: :json }
+
+          it_behaves_like 'an invalid order_by list', 'order_by entries must not be empty'
+        end
+
+        context 'with an unsupported column' do
+          let(:order_by) { ['something DESC'] }
+
+          it_behaves_like 'an invalid order_by list', 'Unsupported order_by column: something'
+        end
       end
     end
 
@@ -355,9 +552,54 @@ RSpec.describe API::Ml::Mlflow::Experiments, feature_category: :mlops do
     let(:params) { default_params }
     let(:request) { post api(route), params: params, headers: headers }
 
-    it 'deletes the experiment', :aggregate_failures do
+    it 'hides the experiment without enqueuing a job', :aggregate_failures do
+      expect(Ml::DestroyExperimentWorker).not_to receive(:perform_async)
+
       is_expected.to have_gitlab_http_status(:ok)
+      expect(Ml::Experiment.find(experiment.id).deleted_on).to be_present
+    end
+
+    it 'stops returning the experiment' do
+      request
+      get api("/projects/#{project_id}/ml/mlflow/api/2.0/mlflow/experiments/get"), params: params, headers: headers
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'stops returning and updating the runs of the experiment' do
+      candidate = create(:ml_candidates, experiment: experiment, project: project)
+      runs_route = "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow/runs"
+
+      request
+      get api("#{runs_route}/get"), params: { run_id: candidate.eid }, headers: headers
+
+      expect(response).to have_gitlab_http_status(:not_found)
+
+      post api("#{runs_route}/log-metric"), params: { run_id: candidate.eid, key: 'k', value: 1, timestamp: 0 },
+        headers: headers
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'deletes the experiment in the background' do
+      is_expected.to have_gitlab_http_status(:ok)
+
+      Ml::DestroyExperimentWorker.new.perform_work
+
       expect { experiment.reload }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+
+    context 'when ml_delete_experiments_in_batches is disabled' do
+      before do
+        stub_feature_flags(ml_delete_experiments_in_batches: false)
+      end
+
+      it 'deletes the experiment in the request', :aggregate_failures do
+        expect(Ml::DestroyExperimentWorker).not_to receive(:perform_async)
+
+        is_expected.to have_gitlab_http_status(:ok)
+        expect { experiment.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
     end
 
     describe 'Error States' do

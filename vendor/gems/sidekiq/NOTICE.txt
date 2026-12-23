@@ -15,3 +15,10 @@ Modifications to the following files were made on 2024-08-22 by GitLab:
 Modifications to the following files were made on 2026-04-03 by GitLab:
 - lib/sidekiq/launcher.rb
 - test/launcher_test.rb
+
+Modifications to the following files were made on 2026-12-15 by GitLab:
+- test/launcher_test.rb
+- test/metrics_test.rb
+
+Modifications to the following files were made on 2026-12-19 by GitLab:
+- test/metrics_test.rb

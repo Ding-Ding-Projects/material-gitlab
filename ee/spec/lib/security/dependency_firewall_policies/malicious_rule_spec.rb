@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fast_spec_helper'
+require_relative 'fallback_rule_shared_examples'
 
 RSpec.describe Security::DependencyFirewallPolicies::MaliciousRule, feature_category: :dependency_firewall do
   let(:malicious_rule) do
@@ -25,6 +26,19 @@ RSpec.describe Security::DependencyFirewallPolicies::MaliciousRule, feature_cate
     let(:malicious_packages) { [] }
 
     subject { described_class.new(rule).evaluate(package, metadata: { malicious_packages: malicious_packages }) }
+
+    it_behaves_like 'a rule that applies fallback_behavior',
+      needed_cases: %i[package_unknown version_unknown], ignored_case: :license_unknown do
+      let(:fallback_rule) { malicious_rule }
+      let(:denying_metadata) { { malicious_packages: [{ name: 'express' }] } }
+    end
+
+    it 'says when a version_unknown fallback comes from an unparseable version' do
+      metadata = { fallbacks: { version_unknown: 'block' }, version_unparseable: true }
+
+      expect(described_class.new(malicious_rule).evaluate(package, metadata: metadata))
+        .to eq(action: :denied, reason: :version_unknown, details: { reason: 'version could not be parsed' })
+    end
 
     context 'when rule is not a malicious rule' do
       let(:rule) { license_rule }

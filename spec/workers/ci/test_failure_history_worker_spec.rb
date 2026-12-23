@@ -38,7 +38,7 @@ RSpec.describe ::Ci::TestFailureHistoryWorker, feature_category: :static_applica
       # The test report has 2 test case failures
       create(:ci_build, :failed, :test_reports, pipeline: pipeline, project: pipeline.project)
 
-      subject
+      perform_idempotent_work
 
       expect(Ci::UnitTest.count).to eq(2)
       expect(Ci::UnitTestFailure.count).to eq(2)

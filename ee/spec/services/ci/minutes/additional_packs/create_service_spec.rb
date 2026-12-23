@@ -15,8 +15,8 @@ RSpec.describe Ci::Minutes::AdditionalPacks::CreateService, feature_category: :h
 
       let(:params) do
         [
-          { purchase_xid: existing_pack.purchase_xid, expires_at: Date.today + 1.year, number_of_minutes: 10_000 },
-          { purchase_xid: SecureRandom.hex(16), expires_at: Date.today + 1.year, number_of_minutes: 1_000 }
+          { purchase_xid: existing_pack.purchase_xid, expires_at: Date.current + 1.year, number_of_minutes: 10_000 },
+          { purchase_xid: SecureRandom.hex(16), expires_at: Date.current + 1.year, number_of_minutes: 1_000 }
         ]
       end
 
@@ -34,9 +34,9 @@ RSpec.describe Ci::Minutes::AdditionalPacks::CreateService, feature_category: :h
     context 'when no record exists' do
       let(:params) do
         [
-          { purchase_xid: SecureRandom.hex(16), expires_at: Date.today + 1.year, number_of_minutes: 1_000 },
-          { purchase_xid: SecureRandom.hex(16), expires_at: Date.today + 1.year, number_of_minutes: 2_000 },
-          { purchase_xid: SecureRandom.hex(16), expires_at: Date.today + 1.year, number_of_minutes: 3_000 }
+          { purchase_xid: SecureRandom.hex(16), expires_at: Date.current + 1.year, number_of_minutes: 1_000 },
+          { purchase_xid: SecureRandom.hex(16), expires_at: Date.current + 1.year, number_of_minutes: 2_000 },
+          { purchase_xid: SecureRandom.hex(16), expires_at: Date.current + 1.year, number_of_minutes: 3_000 }
         ]
       end
 

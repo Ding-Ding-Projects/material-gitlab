@@ -16,8 +16,9 @@ module SecretsManagement
       delegate :secrets_manager, to: :resource
 
       def execute_delete_permission(principal_id:, principal_type:)
-        return secrets_manager_inactive_response unless secrets_manager&.active?
+        return secrets_manager_inactive_response unless secrets_manager&.usable_after_refresh?
         return invalid_principal_response unless valid_principal?(principal_id, principal_type)
+        return owner_role_response if owner_role?(principal_id, principal_type)
 
         policy_name = secrets_manager.policy_name_for_principal(
           principal_type: principal_type,
@@ -28,6 +29,9 @@ module SecretsManagement
           principal_id: principal_id)
 
         delete_permission(policy_name, api_policy_name)
+        expire_user_capabilities(principal_type, principal_id)
+
+        ServiceResponse.success(payload: { secrets_permission: nil })
       end
 
       def delete_permission(policy_name, api_policy_name)
@@ -37,8 +41,15 @@ module SecretsManagement
         # so a failed call is cleaned up on retry.
         client.delete_policy(api_policy_name) if api_policy_name
         client.delete_policy(policy_name)
+      end
 
-        ServiceResponse.success(payload: { secrets_permission: nil })
+      # Only a user grant maps to one cached capabilities entry; see `EffectiveCapabilitiesService.expire_for_user`.
+      def expire_user_capabilities(principal_type, principal_id)
+        return unless principal_type == SecretsManagement::BaseSecretsPermission::PRINCIPAL_TYPES[:user]
+
+        UserPermissions::EffectiveCapabilitiesService.expire_for_user(
+          secrets_manager: secrets_manager, user_id: principal_id.to_i
+        )
       end
 
       def valid_principal?(principal_id, principal_type)
@@ -49,8 +60,17 @@ module SecretsManagement
         valid_type && valid_id
       end
 
+      def owner_role?(principal_id, principal_type)
+        principal_type == SecretsManagement::BaseSecretsPermission::PRINCIPAL_TYPES[:role] &&
+          principal_id.to_i == Gitlab::Access::OWNER
+      end
+
       def invalid_principal_response
         ServiceResponse.error(message: 'Invalid principal')
+      end
+
+      def owner_role_response
+        ServiceResponse.error(message: 'The permissions of the Owner role cannot be deleted')
       end
     end
   end

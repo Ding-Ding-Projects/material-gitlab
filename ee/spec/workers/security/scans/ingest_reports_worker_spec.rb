@@ -15,6 +15,16 @@ RSpec.describe Security::Scans::IngestReportsWorker, feature_category: :vulnerab
 
   it_behaves_like 'subscribes to event'
 
+  describe 'deferring on database health' do
+    it 'watches the vulnerability_occurrences table on the sec database' do
+      expect(described_class.database_health_check_attrs).to include(
+        gitlab_schema: :gitlab_sec,
+        tables: ['vulnerability_occurrences'],
+        delay_by: 1.minute
+      )
+    end
+  end
+
   describe '.handle_event' do
     it 'handle_event calls service' do
       handle_event

@@ -13,7 +13,13 @@ module Ci
   #       partitionable scope: :pipeline
   #       # Or
   #       partitionable scope: ->(record) { record.partition_value }
+  #       # Or, without `scope:`, when ActiveRecord sets `partition_id` through
+  #       # a composite foreign key on the parent `belongs_to`
+  #       partitionable partitioned: true
   #
+  #       partitioned: true
+  #       # Or, with hash config
+  #       partitioned: { detach_archived: true }
   #
   module Partitionable
     extend ActiveSupport::Concern
@@ -22,7 +28,6 @@ module Ci
     included do
       Partitionable::Testing.check_inclusion(self)
 
-      before_validation :set_partition_id, on: :create
       validates :partition_id, presence: true
 
       scope :in_partition, ->(id, partition_foreign_key: :partition_id) do
@@ -54,9 +59,9 @@ module Ci
     end
 
     class_methods do
-      def partitionable(scope:, through: nil, partitioned: false)
+      def partitionable(scope: nil, through: nil, partitioned: false)
         handle_partitionable_through(through)
-        handle_partitionable_scope(scope)
+        handle_partitionable_scope(scope) if scope
         handle_partitionable_ddl(partitioned)
       end
 
@@ -73,6 +78,8 @@ module Ci
       end
 
       def handle_partitionable_scope(scope)
+        before_validation :set_partition_id, on: :create
+
         define_method(:partition_scope_value) do
           strong_memoize(:partition_scope_value) do
             next Ci::Pipeline.current_partition_value if respond_to?(:importing?) && importing?
@@ -86,6 +93,10 @@ module Ci
       def handle_partitionable_ddl(partitioned)
         return unless partitioned
 
+        options = partitioned.is_a?(Hash) ? partitioned : {}
+        options.assert_valid_keys(:detach_archived)
+        detach_archived = options.fetch(:detach_archived, false)
+
         include ::PartitionedTable
 
         partitioned_by :partition_id,
@@ -93,14 +104,19 @@ module Ci
           next_partition_if: ->(latest_partition) do
             latest_partition.blank? || create_database_partition?(latest_partition)
           end,
-          detach_partition_if: proc { false },
+          detach_partition_if: ->(partition) { detach_archived && detach_database_partition?(partition) },
+          detach_concurrently: true,
           analyze_interval: 3.days
       end
 
       def create_database_partition?(database_partition)
         return true if database_partition.before?(Ci::Partition::LAST_STATIC_PARTITION_VALUE)
 
-        Ci::Partition.provisioning(database_partition.values.max).present?
+        Ci::Partition.exists_after?(database_partition.values.max)
+      end
+
+      def detach_database_partition?(database_partition)
+        Ci::Partition.all_archived?(database_partition.values)
       end
     end
   end

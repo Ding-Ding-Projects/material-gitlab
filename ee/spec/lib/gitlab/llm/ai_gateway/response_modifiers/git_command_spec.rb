@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Llm::AiGateway::ResponseModifiers::GitCommand, feature_category: :code_review_workflow do
   subject(:response_modifier) { described_class.new(ai_response) }
@@ -10,11 +10,13 @@ RSpec.describe Gitlab::Llm::AiGateway::ResponseModifiers::GitCommand, feature_ca
   it 'extracts text and format it to expected format of glab' do
     expect(response_modifier.response_body).to eq({
       predictions: [
-        candidates: [
-          {
-            content: ai_response
-          }
-        ]
+        {
+          candidates: [
+            {
+              content: ai_response
+            }
+          ]
+        }
       ]
     })
   end

@@ -13,7 +13,7 @@ RSpec.describe Resolvers::GroupMembers::NotificationEmailResolver do
       expect(described_class).to have_nullable_graphql_type(GraphQL::Types::String)
     end
 
-    subject { batch_sync { resolve_notification_email(developer.group_members.first, current_user) } }
+    subject(:resolved) { batch_sync { resolve_notification_email(developer.group_members.first, current_user) } }
 
     context 'when current_user is admin' do
       let(:current_user) { create(:user, :admin) }
@@ -23,7 +23,7 @@ RSpec.describe Resolvers::GroupMembers::NotificationEmailResolver do
       end
 
       it 'returns email' do
-        expect(subject).to eq(developer.email)
+        expect(resolved).to eq(developer.email)
       end
     end
 
@@ -32,7 +32,7 @@ RSpec.describe Resolvers::GroupMembers::NotificationEmailResolver do
 
       it 'raises ResourceNotAvailable error' do
         expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-          subject
+          resolved
         end
       end
     end

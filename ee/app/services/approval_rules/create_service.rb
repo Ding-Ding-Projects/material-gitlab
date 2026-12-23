@@ -21,10 +21,6 @@ module ApprovalRules
     end
 
     def success
-      # WIP, enable track_onboarding_progress for groups in further iteration,
-      # See https://gitlab.com/gitlab-org/gitlab/-/issues/432799.
-      track_onboarding_progress unless group_container?
-
       merge_request_activity_counter
         .track_approval_rule_added_action(user: current_user)
 
@@ -36,7 +32,7 @@ module ApprovalRules
     attr_reader :target
 
     def authorized?
-      can?(current_user, :create_approval_rule, target)
+      Ability.allowed?(current_user, :create_approval_rule, target)
     end
 
     def copy_approval_project_rule_properties(params)
@@ -72,10 +68,6 @@ module ApprovalRules
 
     def approvers_present?
       %i[user_ids group_ids users groups usernames].any? { |key| @params[key].present? }
-    end
-
-    def track_onboarding_progress
-      ::Onboarding::ProgressService.new(rule.project.namespace).execute(action: :required_mr_approvals_enabled)
     end
   end
 end

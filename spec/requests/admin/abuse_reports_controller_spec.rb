@@ -193,17 +193,17 @@ RSpec.describe Admin::AbuseReportsController, :with_current_organization,
     let!(:report) { create(:abuse_report) }
     let(:params) { {} }
 
-    subject { delete admin_abuse_report_path(report, params) }
+    subject(:request) { delete admin_abuse_report_path(report, params) }
 
     it 'destroys the report' do
-      expect { subject }.to change { AbuseReport.count }.by(-1)
+      expect { request }.to change { AbuseReport.count }.by(-1)
     end
 
     context 'when the report belongs to another organization' do
       let!(:report) { create(:abuse_report, reporter: other_org_reporter, organization: other_organization) }
 
       it 'returns 404 and does not destroy the report', :aggregate_failures do
-        expect { subject }.not_to change { AbuseReport.count }
+        expect { request }.not_to change { AbuseReport.count }
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -217,7 +217,7 @@ RSpec.describe Admin::AbuseReportsController, :with_current_organization,
           expect(report).to receive(:remove_user).with(deleted_by: admin)
         end
 
-        subject
+        request
       end
     end
   end

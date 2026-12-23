@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_total_user_viewed_dashboard
 description: Count of all analytics dashboard views.
-product_group: platform_insights
+product_group: optimize
 product_categories:
 - custom_dashboards_foundation
 performance_indicator_type: []

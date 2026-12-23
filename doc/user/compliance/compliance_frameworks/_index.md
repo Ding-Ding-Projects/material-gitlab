@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Compliance frameworks
 ---
 
@@ -24,7 +24,7 @@ its frameworks are removed.
 
 You can apply up to 20 compliance frameworks to each project.
 
-For a click-through demo, see [Custom Compliance frameworks](https://gitlab.navattic.com/custom-compliance).
+For a click-through demo, see [Custom Compliance frameworks](https://click-through-demo-generator-v-2-d63870.gitlab.io/demos/custom-compliance-frameworks/).
 <!-- Demo published on 2025-10-09 -->
 
 ## Prerequisites
@@ -64,6 +64,7 @@ The following templates are available:
 | CSA CCM v4 | Cloud Security Alliance Cloud Controls Matrix v4 framework for cloud security assurance. |
 | Cyber Essentials | UK government-backed Cyber Essentials scheme covering five key technical controls. |
 | DORA | Digital Operational Resilience Act framework for financial sector ICT risk management. |
+| EU AI Act | EU Artificial Intelligence Act framework covering data governance, record-keeping, human oversight, and robustness requirements for AI systems. |
 | FedRAMP High | Federal Risk and Authorization Management Program High baseline for US federal cloud services. |
 | FedRAMP Low | Federal Risk and Authorization Management Program Low baseline for US federal cloud services. |
 | FedRAMP Moderate | Federal Risk and Authorization Management Program Moderate baseline for US federal cloud services. |
@@ -77,6 +78,8 @@ The following templates are available:
 | NIST 800-171 Rev. 3 CMMC | NIST SP 800-171 Revision 3 Cybersecurity Maturity Model Certification framework. |
 | NIST SP 800-218 | NIST Secure Software Development Framework (SSDF) v1.1. |
 | NIST 800-53 Revision 5 | NIST SP 800-53 Rev. 5 security and privacy controls for information systems. |
+| NIST AI RMF | NIST AI Risk Management Framework covering governance, mapping, measurement, and management of AI risk. |
+| PCI DSS v4.0.1 | Payment Card Industry Data Security Standard v4.0.1 for organizations that store, process, or transmit cardholder data. |
 | SOC 2 | System and Organization Controls 2 framework with requirements mapped to COSO principles, covering vulnerability scanning, access controls, and change management. |
 | TISAX | Trusted Information Security Assessment Exchange framework for automotive industry information security requirements. |
 
@@ -175,7 +178,7 @@ You can apply multiple compliance frameworks to a project but cannot apply compl
 To apply a compliance framework to a project, apply the compliance framework through the
 [compliance projects report](../compliance_center/compliance_projects_report.md#apply-a-compliance-framework-to-projects-in-a-group).
 
-You can use the [GraphQL API](../../../api/graphql/reference/_index.md#mutationprojectupdatecomplianceframeworks) to apply one or many
+You can use the [GraphQL API](../../../api/graphql/reference/mutations.md#projectupdatecomplianceframeworks) to apply one or many
 compliance frameworks to a project.
 
 If you create compliance frameworks on subgroups with GraphQL, the framework is created on the root ancestor if the user
@@ -221,7 +224,7 @@ To set as default (or remove the default) from [compliance framework report](../
 
 ## Remove a compliance framework from a project
 
-To remove a compliance framework from one or multiple project in a group, remove the compliance framework through the
+To remove a compliance framework from one or multiple projects in a group, remove the compliance framework through the
 [compliance projects report](../compliance_center/compliance_projects_report.md#remove-a-compliance-framework-from-projects-in-a-group).
 
 ## Export a compliance framework as a JSON file
@@ -357,6 +360,9 @@ You can use GitLab compliance controls or external controls for framework requir
 {{< history >}}
 
 - In GitLab 18.7 and later, [security scanner controls no longer require a successful pipeline](https://gitlab.com/gitlab-org/gitlab/-/work_items/579849).
+- `default_branch_name_matches` control [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271306) in GitLab 19.7.
+- `agent_branch_restrictions_enforced` control [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278135) in GitLab 19.8.
+- `agent_identity_composite_enforced` control [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278120) in GitLab 19.8.
 
 {{< /history >}}
 
@@ -377,24 +383,32 @@ Combine GitLab compliance controls to help you meet
 
 | Control name                                             | Control ID                                                 | Description |
 |:---------------------------------------------------------|:-----------------------------------------------------------|:------------|
+| Agent branch restrictions enforced                       | `agent_branch_restrictions_enforced`                       | Ensures that the default branch is [protected](../../project/repository/branches/protected.md) against pushes by [GitLab Duo Agent Platform](../../duo_agent_platform/_index.md) agents, that a protected branch rule for `duo/` branches exists, such as `duo/*` or `duo/fix/*`, and that no other protected branch allows agents to push, except `duo-developer-backup/` branches. Agents are service accounts with access to the project that have a [composite identity](../../duo_agent_platform/composite_identity.md) or that an active flow trigger runs as, such as the account of a [scheduled automation](../../duo_agent_platform/automations/_index.md#scheduled-automations). If the repository is empty, the group's [default branch protection](../../group/manage.md#change-the-default-branch-protection-of-a-group) decides whether agents can create the default branch. The control does not check unprotected branches. Not applicable for projects in a personal namespace, when the Agent Platform is unavailable for the project, or when no agent has access to the project. |
+| Agent identity composite enforced                        | `agent_identity_composite_enforced`                        | Ensures that agent actions are attributed to both a service account and the user who started them. Fails when the project has an active [scheduled automation](../../duo_agent_platform/automations/_index.md#scheduled-automations), because scheduled automations run as a service account without a user. A scheduled automation is active only while [experiment and beta features](../../duo_agent_platform/turn_on_off.md#turn-on-beta-and-experimental-features), flow execution, and [scheduled automations are turned on](../../duo_agent_platform/automations/_index.md#turn-scheduled-automations-on-or-off). Scheduled [business logic scans](../../application_security/policies/scan_execution_policies.md#scanner-behavior) from security policies and GitLab Duo Agentic Chat in the UI and IDE are not checked. Not applicable for projects in a personal namespace, when the Agent Platform is unavailable for the group, or when no service account with [composite identity](../../duo_agent_platform/composite_identity.md) is a member of the project and no scheduled automation is active. |
+| Agent instructions documented                            | `agent_instructions_documented`                            | Ensures that an [`AGENTS.md` file](../../duo_agent_platform/customize/agents_md.md) with more than 100 bytes of content exists at the root of the default branch, and that the `.gitlab/duo` directory contains at least one file. Not applicable for projects in a personal namespace, or when the Agent Platform is unavailable for the project. |
+| Any protected branch requires code owner approval        | `merge_requests_require_code_owner_approval`               | Ensures that at least one project-level protected branch rule requires approval from [code owners](../../project/codeowners/_index.md). Does not check the default branch specifically. |
 | API security running                                     | `scanner_api_security_running`                             | Ensures that [API security scanning](../../application_security/api_security/_index.md) is configured and running in the project's default branch pipeline. |
 | At least one approval                                    | `minimum_approvals_required_1`                             | Ensures that merge requests [require at least one approvals](../../project/merge_requests/approvals/_index.md) before merging. |
 | At least two approvals                                   | `minimum_approvals_required_2`                             | Ensures that merge requests [require at least two approvals](../../project/merge_requests/approvals/_index.md) before merging. |
-| Auth SSO enabled                                         | `auth_sso_enabled`                                         | Ensures that [Single Sign-On (SSO) authentication](../../group/saml_sso/_index.md) is enabled for the project. |
+| Auth SSO enabled                                         | `auth_sso_enabled`                                         | Ensures that [group SAML SSO](../../group/saml_sso/_index.md) or [instance SAML SSO](../../../integration/saml.md) is enabled for the project. |
 | Author approved merge request is forbidden               | `merge_request_prevent_author_approval`                    | Ensures that the author of a merge request [cannot approve their own changes](../../project/merge_requests/approvals/_index.md). |
 | Branch deletion disabled                                 | `branch_deletion_disabled`                                 | Ensures that [branches can't be deleted](../../project/repository/branches/protected.md). |
 | CI/CD job token scope enabled                            | `cicd_job_token_scope_enabled`                             | Ensures that [CI/CD job token](../../../ci/jobs/ci_job_token.md) scope restrictions are enabled. |
-| Code changes require code owners                         | `code_changes_requires_code_owners`                        | Ensures that code changes require approval from [code owners](../../project/codeowners/_index.md). |
-| Code owner approval required                             | `code_owner_approval_required`                             | Ensures that [code owners file](../../project/codeowners/_index.md) is configured. |
 | Code quality running                                     | `scanner_code_quality_running`                             | Ensures that [code quality scanning](../../../ci/testing/code_quality.md) is configured and running in the project's default branch pipeline. |
+| CODEOWNERS file exists                                   | `code_owner_approval_required`                             | Ensures that a [`CODEOWNERS` file](../../project/codeowners/_index.md) exists in the default branch. Does not check file contents or approval settings. |
 | Committers approved merge request is forbidden           | `merge_request_prevent_committers_approval`                | Ensures that users who have [committed to a merge request cannot approve it](../../project/merge_requests/approvals/_index.md). |
 | Container scanning running                               | `scanner_container_scanning_running`                       | Ensures that [container scanning](../../application_security/container_scanning/_index.md) is configured and running in the project's default branch pipeline. |
 | DAST running                                             | `scanner_dast_running`                                     | Ensures that [dynamic application security testing (DAST)](../../application_security/dast/_index.md) is configured and running in the project's default branch pipeline. |
+| Default branch name matches                              | `default_branch_name_matches`                              | Ensures that the project's [default branch](../../project/repository/branches/default.md) name matches the name in the requirement. |
 | Default branch protected                                 | `default_branch_protected`                                 | Ensures that the default branch has [protection rules](../../project/repository/branches/protected.md) enabled. |
 | Default branch protected from direct push                | `default_branch_protected_from_direct_push`                | [Prevents direct pushes to the default branch](../../project/repository/branches/protected.md). |
+| Default branch requires code owner approval              | `code_changes_requires_code_owners`                        | Ensures that the default branch matches a protected branch rule that requires approval from [code owners](../../project/codeowners/_index.md). |
 | Default branch users can merge                           | `default_branch_users_can_merge`                           | Controls [whether users can merge changes to the default branch](../../project/repository/branches/protected.md). |
 | Default branch users can push                            | `default_branch_users_can_push`                            | Controls [whether users can push directly to the default branch](../../project/repository/branches/protected.md). |
+| Delete tools require approval                            | `delete_tools_require_approval`                            | Ensures that no Delete-category tool in the [tool governance matrix](../../ai-governance/tool-governance.md) is set to Allow at any level. Delete actions are irreversible, so they must be set to Ask or Deny. Not applicable for projects in a personal namespace, when the Agent Platform is unavailable for the group, or when no Delete-category tools are governed. |
 | Dependency scanning running                              | `scanner_dep_scanning_running`                             | Ensures that [dependency scanning](../../application_security/dependency_scanning/_index.md) is configured and running in the project's default branch pipeline. **Note**: On GitLab Self-Managed instances (from 18.4), this control may fail when using [SBOM-based dependency scanning](../../application_security/dependency_scanning/dependency_scanning_sbom/_index.md) due to artifact differences. See [compatibility considerations](../../application_security/dependency_scanning/dependency_scanning_sbom/troubleshooting_ds_sbom_analyzer.md#compliance-framework-compatibility). |
+| Duo Agentic Flow audit events streaming                  | `duo_agentic_flow_audit_events_streaming`                  | Ensures that an active [audit event streaming destination](../audit_event_streaming.md) at the group level captures GitLab Duo Agent Platform events. Not applicable for projects in a personal namespace, or when the Agent Platform is unavailable for the project. |
+| Duo agentic flow governance oversight configured         | `duo_agentic_flow_governance_oversight_configured`         | Ensures that [Duo Agent Platform](../../duo_agent_platform/_index.md) flows have human oversight controls: at least one active flow trigger applies to the project, the MCP enabled setting is explicitly set at the group level, and an approval policy gates any scheduled automation or any pipeline trigger that runs on all branches. The policy must require at least one approval on every merge request to all protected branches, with no branch exceptions, no branch bypass, and no bypass for the flow's service account. Bypass settings for roles, groups, and custom roles are not evaluated. Not applicable for projects in a personal namespace, or when the Agent Platform is unavailable for the project. |
 | Ensure two administrators per repository                 | `ensure_2_admins_per_repo`                                 | Ensures that [at least two Owners](../../project/members/_index.md) are assigned to each project. |
 | Error tracking enabled                                   | `error_tracking_enabled`                                   | Ensures that [error tracking](../../../operations/error_tracking.md) is enabled for the project. |
 | Force push disabled                                      | `force_push_disabled`                                      | Prevents [force pushing](../../project/repository/branches/protected.md) to repositories. |
@@ -405,9 +419,11 @@ Combine GitLab compliance controls to help you meet
 | Internal visibility is forbidden                         | `project_visibility_not_internal`                          | Ensures that projects are not set to [internal visibility](../../public_access.md). |
 | Issue tracking enabled                                   | `issue_tracking_enabled`                                   | Ensures that [issue tracking](../../project/issues/_index.md) is enabled for the project. |
 | License compliance running                               | `scanner_license_compliance_running`                       | Ensures that [license compliance scanning](../license_approval_policies.md) is configured and running in the project's default branch pipeline. |
+| MCP server catalog approved                              | `mcp_server_catalog_approved`                              | Ensures that every MCP server used by custom agents enabled in the project, and every MCP server URL in the project's `.gitlab/duo/mcp.json` file on the default branch, has an [AI Catalog entry](../../gitlab_duo/model_context_protocol/ai_catalog_mcp_servers.md) that is not blocked for the project. Servers without a `url`, such as `stdio` servers, are not checked. The control fails if `.gitlab/duo/mcp.json` is not valid JSON or is larger than 1 MB. The control status is not applicable for projects in a personal namespace or when the Agent Platform is disabled for the group. |
 | Merge request commit resets approvals                    | `merge_request_commit_reset_approvals`                     | Ensures that [new commits to merge requests reset approvals](../../project/merge_requests/approvals/settings.md). |
 | Merge requests approval rules prevent editing            | `merge_requests_approval_rules_prevent_editing`            | Ensures that [merge request approval rules](../../project/merge_requests/approvals/settings.md) can't be edited. |
-| Merge requests require code owner approval               | `merge_requests_require_code_owner_approval`               | Ensures that merge requests require approval from [code owners](../../project/codeowners/_index.md). |
+| Model experiments access level configured                | `model_experiments_access_level_configured`                | Ensures the [ML model experiments](../../project/ml/experiment_tracking/_index.md) are restricted to project members only. |
+| Model registry access level configured                   | `model_registry_access_level_configured`                   | Ensures the [ML model registry](../../project/ml/model_registry/_index.md) is restricted to project members only. Not applicable when the project has no registered model versions. |
 | More members than admins                                 | `more_members_than_admins`                                 | Ensures fewer Administrators [(Owners or Maintainers)](../../project/members/_index.md) are assigned to the project than total members. |
 | Package Hunter no findings untriaged                     | `package_hunter_no_findings_untriaged`                     | Ensures that all [Package Hunter](../../application_security/triage/_index.md) findings are triaged. |
 | Project not archived                                     | `project_archived`                                         | Checks whether the [project is archived](../../project/settings/_index.md). Typically `false` is compliant. |
@@ -415,6 +431,7 @@ Combine GitLab compliance controls to help you meet
 | Project pipelines not public                             | `project_pipelines_not_public`                             | Ensures that [project pipelines are not publicly visible](../../../ci/pipelines/settings.md). Does not consider the [project visibility](../../public_access.md). |
 | Project repository exists                                | `project_repo_exists`                                      | Ensures that a [Git repository](../../../topics/git/_index.md) exists for the project. |
 | Project visibility not public                            | `project_visibility_not_public`                            | Ensures that projects are not set to [public visibility](../../public_access.md). |
+| Prompt injection detection enabled                       | `prompt_injection_detection_enabled`                       | Ensures that [prompt injection protection](../../duo_agent_platform/security_threats.md#detect-prompt-injection-attempts) for the top-level group is set to **Interrupt**, so that detected prompt injection attempts are blocked. **Log only** scans without blocking and does not pass. This control does not cover [external agents](../../duo_agent_platform/agents/external.md#security-considerations), which are not scanned. Not applicable for projects in a personal namespace, when the Agent Platform is unavailable for the project, or when prompt injection scanning is not available on the instance. |
 | Protected branches exist                                 | `protected_branches_set`                                   | Ensures that project contains [protected branches](../../project/repository/branches/protected.md). |
 | Push protection enabled                                  | `push_protection_enabled`                                  | Ensures that [secret push protection](../../application_security/secret_detection/secret_push_protection/_index.md) is enabled for the project. |
 | Require branch up to date                                | `require_branch_up_to_date`                                | Ensures that the [source branch is up to date with the target branch before merging](../../project/merge_requests/methods/_index.md). |
@@ -439,17 +456,30 @@ Combine GitLab compliance controls to help you meet
 | User-defined CI/CD variables restricted to maintainers   | `project_user_defined_variables_restricted_to_maintainers` | Ensures that only users with the maintainer role or higher can pass [user-defined variables when triggering pipelines](../../../ci/variables/_index.md). |
 | Vulnerabilities SLO days over threshold                  | `vulnerabilities_slo_days_over_threshold`                  | Ensures that [vulnerabilities are addressed](../../application_security/vulnerabilities/_index.md) inside SLO thresholds (180 days). |
 
+#### Check code owner approval on the default branch
+
+To check that changes to the default branch require code owner approval, add both of these controls to a requirement:
+
+- **CODEOWNERS file exists**
+- **Default branch requires code owner approval**
+
+The **Default branch requires code owner approval** control passes even when the project has no `CODEOWNERS` file.
+Without a `CODEOWNERS` file, the protected branch rule has no code owners to request approval from.
+
+Neither control validates the syntax of the `CODEOWNERS` file.
+
 ### External controls
 
 {{< history >}}
 
 - External control name [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/192177) in GitLab 18.1.
+- `not_applicable` status [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259352) in GitLab 19.5.
 
 {{< /history >}}
 
 External controls are API calls to external systems that request the status of an external control or requirement.
 
-You can create a external control that sends data to third-party tools.
+You can create an external control that sends data to third-party tools.
 
 When the [compliance scans](../compliance_center/compliance_status_report.md#scan-timing-and-triggers) are run, GitLab sends a notification. The users or automated workflows can then update the status of control from outside of GitLab.
 
@@ -471,7 +501,8 @@ To add an external control when creating or editing a framework:
 1. Select **Add an external control**.
 1. In the fields edit **External Control Name**, **External URL** and **`HMAC` shared secret**.
 1. Optional. Turn off the **Ping enabled** toggle to control whether GitLab sends notifications to the external service during compliance scans.
-1. Select **Save changes to the framework** to save the requirement.
+1. Select **Create requirement**.
+1. To save the requirement, select **Create framework** or **Update framework**.
 
 #### Ping enabled setting
 
@@ -483,13 +514,13 @@ To add an external control when creating or editing a framework:
 
 The **Ping enabled** setting controls whether GitLab requests external control status updates from external systems every 12 hours.
 
-- Enabled (default): GitLab automatically sends HTTP requests to the external service URL every 12 hours and updates the external control status based on the response.
+- Enabled (default): GitLab sends an HTTP request to the external service URL every 12 hours to request a status update.
 - Disabled: GitLab does not send notifications to the external service and the external control displays a **Disabled** badge in the compliance framework UI. To request
   the status of an external control, you must manually use the [External Controls API](../../../api/external_controls.md).
 
 #### External control lifecycle
 
-External controls have an **asynchronous** workflow. [Compliance scans](../compliance_center/compliance_status_report.md#scan-timing-and-triggers) emit a payload to an external service whenever.
+External controls have an asynchronous workflow. [Compliance scans](../compliance_center/compliance_status_report.md#scan-timing-and-triggers) send a payload to an external service when they run.
 
 ```mermaid
 %%{init: { "fontFamily": "GitLab Sans" }}%%
@@ -502,18 +533,20 @@ sequenceDiagram
     Note over External service,GitLab: Response includes SHA at HEAD
 ```
 
-After the payload is received, the external service can run any required processes. The external service can then post
-its response back to the merge request by using the REST API.
+After the external service receives the payload, it can run any required processes and set the control status through the REST API.
 
-External controls can have one of three statuses.
+External controls can have one of four statuses.
 
-| Status    | Description |
-|:----------|:------------|
-| `pending` | Default status. No response received from the external service. |
-| `pass`  | Response received from the external service and the external control was approved by the external service. |
-| `fail`  | Response received from the external service and the external control was denied by the external service. |
+| Status           | Description |
+|:-----------------|:------------|
+| `pending`        | Default status. No response received from the external service. |
+| `pass`           | Response received from the external service and the external control was approved by the external service. |
+| `fail`           | Response received from the external service and the external control was denied by the external service. |
+| `not_applicable` | The external service reports that the control does not apply to the project. This status is not counted as passed or failed. |
 
-If something changes outside of GitLab, you can set the [status of an external control by using the API](../../../api/external_controls.md). You don't need to wait for a payload to be sent first.
+The external service can set `pass`, `fail`, or `not_applicable` through the [External Controls API](../../../api/external_controls.md).
+A ping requests a status update but does not set `not_applicable` itself.
+You can set a status through the API without waiting for a ping.
 
 #### External control payload example
 
@@ -676,7 +709,9 @@ To add a requirement when creating or editing a framework:
 1. In the dialog add **Name** and **Description**.
 1. Select **Add a GitLab control** to add more controls.
 1. In the control dropdown list search and select a control.
-1. Select **Save changes to the framework** to save the requirement.
+1. Optional. If you select **Default branch name matches**, in {{< ui text="ComplianceFrameworks|Expected branch name" >}}, enter one branch name. Wildcards aren't supported. The default is `main`.
+1. Select **Create requirement**.
+1. To save the requirement, select **Create framework** or **Update framework**.
 
 ### Edit requirements
 
@@ -691,7 +726,8 @@ To edit a requirement when creating or editing a framework:
 1. Select **Add a GitLab control** to add more controls.
 1. In the control dropdown list search and select a control.
 1. Select {{< icon name="remove" >}} to remove a control.
-1. Select **Save changes to the framework** to save the requirement.
+1. Select **Edit requirement**.
+1. To save your changes, select **Create framework** or **Update framework**.
 
 ## Troubleshooting
 

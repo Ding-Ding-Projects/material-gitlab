@@ -23,7 +23,8 @@ module Resolvers
     def preloads
       {
         request_headers: [:secret_variables],
-        auth: [:secret_variables]
+        auth: [:secret_variables],
+        user_permissions: [:secret_variables]
       }
     end
 

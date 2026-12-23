@@ -34,14 +34,14 @@ RSpec.describe 'Alert details', :js, feature_category: :incident_management do
       page.within('.layout-page') do
         sidebar = find_by_testid('alert-sidebar')
 
-        expect(sidebar).to have_selector('[data-testid="status"]')
-        expect(sidebar).to have_selector('[data-testid="unassigned-users"]')
+        expect(sidebar).to have_css('[data-testid="status"]')
+        expect(sidebar).to have_css('[data-testid="unassigned-users"]')
         expect(sidebar).to have_content('Triggered')
       end
     end
 
     it 'updates the alert todo button from the right sidebar' do
-      expect(page).to have_selector('[data-testid="alert-todo-button"]')
+      expect(page).to have_css('[data-testid="alert-todo-button"]')
       todo_button = find_by_testid('alert-todo-button')
 
       expect(todo_button['aria-label']).to eq('Add a to-do item')

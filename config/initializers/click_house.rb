@@ -29,6 +29,14 @@ ClickHouse::Client.configure do |config|
   config.http_post_proc = ClickHouse::HttpClient.build_post_proc
 end
 
+ClickHouse::Client.singleton_class.prepend(ClickHouse::ReadOnlyMarker)
+
+# Load the log subscriber at boot so it is attached before the first query;
+# nothing else references it where classes are not eager loaded.
+Rails.application.config.after_initialize do
+  Gitlab::Metrics::Subscribers::ClickHouse
+end
+
 def structured_log(query_string)
   { query: query_string, correlation_id: Labkit::Correlation::CorrelationId.current_id.to_s }
 end

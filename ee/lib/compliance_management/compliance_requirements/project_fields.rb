@@ -26,6 +26,25 @@ module ComplianceManagement
         maintainer: Gitlab::Access::MAINTAINER
       }.freeze
 
+      DUO_AGENTIC_FLOW_CORE_EVENT_TYPES = %w[
+        duo_session_started
+        duo_session_stopped
+        duo_tool_call_approved
+        flow_trigger_created
+        flow_trigger_deleted
+        duo_workflow_mcp_enabled_updated
+      ].freeze
+
+      DUO_AGENTIC_FLOW_MINIMUM_CORE_EVENT_TYPES = 3
+
+      MCP_WORKSPACE_CONFIG_PATH = '.gitlab/duo/mcp.json'
+      MCP_WORKSPACE_CONFIG_MAX_BYTES = 1.megabyte
+
+      AGENTS_MD_PATH = 'AGENTS.md'
+      AGENTS_MD_MINIMUM_BYTES = 100
+      AGENTS_MD_READ_LIMIT = 4.kilobytes
+      DUO_INSTRUCTIONS_DIRECTORY = '.gitlab/duo'
+
       class << self
         def map_field(project, field, context = {})
           method_name = FIELD_MAPPINGS[field]
@@ -60,6 +79,10 @@ module ComplianceManagement
           ProtectedBranch.protected?(project, project.default_branch)
         end
 
+        def default_branch_name(project, _context = {})
+          project.default_branch
+        end
+
         def merge_request_prevent_author_approval?(project, context = {})
           settings_prevent_approval?("prevent_approval_by_author", context) ||
             !project.merge_requests_author_approval?
@@ -75,9 +98,11 @@ module ComplianceManagement
         end
 
         def auth_sso_enabled?(project, _context = {})
+          return true if ::Gitlab::Auth::Saml::Config.sign_in_enabled?
           return false unless project.group
 
-          ::Groups::SsoHelper.saml_provider_enabled?(project.group)
+          ::Groups::SsoHelper.saml_provider_enabled?(project.group) &&
+            ::Gitlab::Auth::GroupSaml::Config.sign_in_enabled?
         end
 
         def scanner_sast_running?(project, context = {})
@@ -114,7 +139,7 @@ module ComplianceManagement
         end
 
         def scanner_iac_running?(project, _context = {})
-          pipeline = project.ci_pipelines.newest_first(ref: project.default_branch).first
+          pipeline = ::Ci::ProjectPipelines.new(project).latest_in_default_branch
 
           return false if pipeline.nil?
 
@@ -383,7 +408,7 @@ module ComplianceManagement
 
           oldest_vulnerability = project.vulnerabilities
             .with_states(Vulnerability::ACTIVE_STATES)
-            .order_created_at_desc
+            .order_created_at_asc
             .with_limit(1)
             .first
 
@@ -412,6 +437,368 @@ module ComplianceManagement
 
         def project_marked_for_deletion?(project, _context = {})
           project.self_deletion_scheduled?
+        end
+
+        def model_registry_access_level_configured?(project, _context = {})
+          return :not_applicable unless Ml::ModelVersion.by_project(project).exists?
+
+          project.project_feature.access_level(:model_registry) <= ProjectFeature::PRIVATE
+        end
+
+        def model_experiments_access_level_configured?(project, _context = {})
+          return true unless Ml::Experiment.by_project(project).exists?
+
+          project.project_feature.access_level(:model_experiments) <= ProjectFeature::PRIVATE
+        end
+
+        def duo_agentic_flow_audit_events_streaming?(project, _context = {})
+          group = project.group
+          return :not_applicable unless group
+          return :not_applicable unless ::Ai::DuoWorkflow.duo_agent_platform_available?(group)
+
+          # Streaming destinations can only be configured on top-level groups.
+          active_destinations = group.root_ancestor.external_audit_event_streaming_destinations.active.preload_filters
+
+          group_and_ancestor_ids = group.self_and_ancestor_ids
+
+          active_destinations.any? do |destination|
+            next false if streaming_destination_excludes_group?(destination, group_and_ancestor_ids)
+
+            streaming_destination_covers_duo_event_types?(destination)
+          end
+        end
+
+        def streaming_destination_excludes_group?(destination, group_and_ancestor_ids)
+          namespace_filters = destination.namespace_filters
+          return false if namespace_filters.empty?
+
+          namespace_filters.none? { |filter| group_and_ancestor_ids.include?(filter.namespace_id) }
+        end
+
+        def streaming_destination_covers_duo_event_types?(destination)
+          # The streamer consults the denylist first, so denylisted core types
+          # never reach the destination, even with an empty allowlist.
+          streamable_core_types = DUO_AGENTIC_FLOW_CORE_EVENT_TYPES -
+            destination.event_type_denylist_filters.map(&:audit_event_type)
+
+          allowlist_filters = destination.event_type_filters
+          return streamable_core_types.size >= DUO_AGENTIC_FLOW_MINIMUM_CORE_EVENT_TYPES if allowlist_filters.empty?
+
+          covered_count = allowlist_filters.count do |filter|
+            streamable_core_types.include?(filter.audit_event_type)
+          end
+
+          covered_count >= DUO_AGENTIC_FLOW_MINIMUM_CORE_EVENT_TYPES
+        end
+
+        def duo_agentic_flow_governance_oversight_configured?(project, _context = {})
+          return :not_applicable unless project.group
+          return :not_applicable unless ::Ai::DuoWorkflow.duo_agent_platform_available?(project)
+
+          # Same scope the firing path uses: active project triggers plus inherited group triggers.
+          flow_triggers = ::Ai::FlowTrigger.applicable_to_project(project).to_a
+
+          flow_triggers.any? &&
+            mcp_explicitly_configured?(project) &&
+            no_ungated_broad_scope_trigger?(project, flow_triggers)
+        end
+
+        ##
+        ## Helpers for duo_agentic_flow_governance_oversight_configured?
+        ##
+
+        def mcp_explicitly_configured?(project)
+          # The provenance key is written only on explicit submission, even of the default value;
+          # record presence is not a signal. Unsaved built records default `configured_at` to {}.
+          project.root_ancestor.ai_settings.configured_at.key?('duo_workflow_mcp_enabled')
+        end
+
+        def no_ungated_broad_scope_trigger?(project, flow_triggers)
+          broad_scope_triggers = flow_triggers.select { |t| broad_scope_trigger?(t) }
+          return true if broad_scope_triggers.empty?
+
+          gated_by_approval_policy?(project, broad_scope_triggers)
+        end
+
+        # Approval policies gate MRs by target branch while a broad-scope trigger fires on any push,
+        # so "gated" means an enforced (non-warn) policy requires at least one approval on every MR
+        # to every protected branch, and the flow cannot bypass it.
+        def gated_by_approval_policy?(project, broad_scope_triggers)
+          project.approval_policies
+            .without_warn_mode
+            .preload_approval_policy_rules
+            .any? do |policy|
+              requires_approval?(policy) &&
+                policy.undeleted_approval_policy_rules.any? { |rule| gates_every_protected_branch_mr?(rule) } &&
+                !bypassable_by_flow?(policy, broad_scope_triggers)
+            end
+        end
+
+        def requires_approval?(policy)
+          policy.approval_policy.actions.require_approval_actions.any? { |action| action.approvals_required.to_i >= 1 }
+        end
+
+        # Role, group, and custom role bypasses are not evaluated.
+        def bypassable_by_flow?(policy, broad_scope_triggers)
+          bypass_settings = policy.bypass_settings
+          return true if bypass_settings.branches.any?
+          return false if bypass_settings.service_account_ids.empty?
+
+          broad_scope_triggers.any? { |t| bypass_settings.service_account_ids.include?(t.service_account_id) }
+        end
+
+        # Rules for scan or license findings, or unsigned commits, only require approval on some MRs.
+        def gates_every_protected_branch_mr?(rule)
+          rule.type_any_merge_request? &&
+            rule.commits_any? &&
+            rule.rule.branch_exceptions.empty? &&
+            protected_branches_rule?(rule)
+        end
+
+        # Policies only apply to protected branches, so a `*` pattern resolves to all of them, like `[]`.
+        def protected_branches_rule?(rule)
+          branches = rule.content['branches']
+
+          branches == [] || branches&.include?('*') || rule.content['branch_type'] == 'protected'
+        end
+
+        # Autonomous (scheduled) triggers run with no human initiator and are not branch-scoped.
+        def broad_scope_trigger?(trigger)
+          trigger.autonomous_only? || broad_scope_pipeline_trigger?(trigger)
+        end
+
+        # A pipeline_hooks trigger with no ref filter runs on every branch push
+        # (the functional equivalent of a wildcard (*) branch pattern).
+        def broad_scope_pipeline_trigger?(trigger)
+          pipeline_hooks_id = ::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]
+          return false unless trigger.event_types.include?(pipeline_hooks_id)
+
+          filter = trigger.filter
+          return true if filter.blank?
+
+          pipeline_filter = filter['pipeline_hooks']
+          return true if pipeline_filter.blank?
+
+          !ref_restricted?(pipeline_filter)
+        end
+
+        # Mirrors Gitlab::FilterEvaluator group semantics: an `all` group (the default) restricts the ref
+        # if any child does, any other match type only if every child does.
+        def ref_restricted?(group, depth = 1)
+          return false unless group.is_a?(Hash)
+          return false if depth > Gitlab::FilterEvaluator::MAX_DEPTH
+
+          results = Array(group['rules']).map do |rule|
+            next false unless rule.is_a?(Hash)
+
+            rule['type'] == 'group' ? ref_restricted?(rule, depth + 1) : ref_restricting_rule?(rule)
+          end
+
+          (group['match'] || 'all') == 'all' ? results.any? : results.present? && results.all?
+        end
+
+        # Only eq/in narrow the ref. Negative operators and `contains` can match arbitrary branches,
+        # so they do not count. `default_branch == true` is equivalent to `ref == <default branch>`.
+        def ref_restricting_rule?(rule)
+          return false unless %w[eq in].include?(rule['operator'])
+
+          case rule['field']
+          when 'object_attributes.ref' then true
+          when 'object_attributes.default_branch' then Array(rule['value']) == [true]
+          else false
+          end
+        end
+
+        def mcp_server_catalog_approved?(project, _context = {})
+          group = project.group
+          return :not_applicable unless group
+          return :not_applicable unless ::Ai::DuoWorkflow.duo_agent_platform_available?(group)
+
+          workspace_urls = mcp_workspace_config_server_urls(project)
+          return false if workspace_urls.nil?
+
+          agent_server_ids = enabled_agent_mcp_server_ids(project)
+          return true if workspace_urls.empty? && agent_server_ids.empty?
+
+          catalog_servers = ::Ai::Catalog::McpServer.in_organization(project.organization)
+          agent_catalog_ids = catalog_servers.id_in(agent_server_ids).pluck_primary_key
+          return false unless agent_catalog_ids.size == agent_server_ids.size
+
+          url_catalog_servers = catalog_servers.by_urls(workspace_urls).to_a
+          return false unless (workspace_urls - url_catalog_servers.map(&:url)).empty?
+
+          matched_ids = (agent_catalog_ids + url_catalog_servers.map(&:id)).uniq
+
+          !::Ai::Catalog::McpServerBlock.blocked_server_ids_for(project.project_namespace, matched_ids).exists?
+        end
+
+        def prompt_injection_detection_enabled?(project, _context = {})
+          group = project.group
+          return :not_applicable unless group
+          return :not_applicable unless ::Ai::DuoWorkflow.duo_agent_platform_available?(group)
+
+          # The setting lives on the top-level group. The gateway evaluates this flag per user and only
+          # scans when it is on; with no user here, the top-level group is the actor.
+          root_group = group.root_ancestor
+          return :not_applicable unless ::Feature.enabled?(:ai_prompt_scanning, root_group)
+
+          # log_only scans but still lets the tool call through, so only interrupt enforces.
+          root_group.ai_settings.interrupt?
+        end
+
+        # Returns nil when the file cannot be parsed, so a config we cannot inspect fails the control.
+        # Entries without a `url` (stdio servers) are not URL-addressable and cannot have a catalog entry.
+        # The blob is read with a size limit so an oversized file is never fully loaded into memory.
+        def mcp_workspace_config_server_urls(project)
+          return [] if project.default_branch.blank?
+
+          blob = project.repository.blob_at(
+            project.default_branch, MCP_WORKSPACE_CONFIG_PATH, limit: MCP_WORKSPACE_CONFIG_MAX_BYTES
+          )
+          return [] if blob.nil?
+          return if blob.size > MCP_WORKSPACE_CONFIG_MAX_BYTES
+          return [] if blob.data.blank?
+
+          config = Gitlab::Json::SafeParser.parse(blob.data, max_json_size_bytes: MCP_WORKSPACE_CONFIG_MAX_BYTES)
+          return unless config.is_a?(Hash)
+
+          servers = config.fetch('mcpServers', {})
+          return unless servers.is_a?(Hash)
+
+          servers.values.filter_map { |server| server['url'].presence if server.is_a?(Hash) }.map(&:to_s).uniq
+        rescue JSON::ParserError
+          nil
+        end
+
+        def enabled_agent_mcp_server_ids(project)
+          consumers = ::Ai::Catalog::ItemConsumer.for_projects(project).by_enabled(true)
+            .with_item_type(::Ai::Catalog::Item::AGENT_TYPE).with_items_and_latest_versions.to_a
+          pinned, latest = consumers.partition(&:pinned_version_prefix)
+
+          (pinned_agent_versions(pinned) + latest.filter_map { |consumer| consumer.item.latest_version })
+            .flat_map { |version| Array(version.def_mcp_servers) }
+            .uniq
+        end
+
+        # One query resolves all pins; a pin that no longer resolves contributes nothing.
+        def pinned_agent_versions(consumers)
+          return [] if consumers.empty?
+
+          pairs = consumers.map { |consumer| [consumer.ai_catalog_item_id, consumer.pinned_version_prefix] }
+          ::Ai::Catalog::ItemVersion.for_item_version_pairs(pairs).to_a
+        end
+
+        def delete_tools_require_approval?(project, _context = {})
+          group = project.group
+          return :not_applicable unless group
+          return :not_applicable unless ::Ai::DuoWorkflow.duo_agent_platform_available?(group)
+
+          root_namespace = project.root_ancestor
+          mcp_tools = ::Ai::ToolRules::GovernedMcpTools.for(root_namespace)
+          delete_tools = delete_category_tool_names(mcp_tools)
+          return :not_applicable if delete_tools.empty?
+
+          # Each surface is resolved on its own: the winning rule is picked per surface, so a rule
+          # that wins on web must not hide a namespace rule that allows the tool on local or background.
+          # The rules are loaded once and shared, so the surfaces do not each run their own queries.
+          rules = ::Ai::ToolRule.for_namespace(root_namespace.id).to_a + ::Ai::ToolRule.for_project(project.id).to_a
+          services_by_surface = delete_tool_surfaces(root_namespace).index_with do |surface|
+            ::Ai::ToolRules::ResolutionService.new(
+              namespace: root_namespace, surface: surface, project: project, rules: rules
+            )
+          end
+          fail_closed = ::Ai::ToolRules::GovernanceSurface.background_fail_closed?(root_namespace)
+
+          delete_tools.none? do |tool_name|
+            delete_tool_allowed?(tool_name, services_by_surface, fail_closed: fail_closed)
+          end
+        end
+
+        # Web is always checked. Local, background and messaging are checked only when their governance is on,
+        # so the control never fails on a rule that is not enforced: local sessions run ungoverned while the
+        # local flag is off, and background flows and Slack sessions use the web rules, already checked.
+        def delete_tool_surfaces(root_namespace)
+          surfaces = [::Ai::ToolRules::GovernanceSurface::WEB]
+
+          if ::Feature.enabled?(:duo_workflow_local_tool_governance, root_namespace)
+            surfaces << ::Ai::ToolRules::GovernanceSurface::LOCAL
+          end
+
+          if ::Feature.enabled?(:duo_workflow_background_tool_governance, root_namespace)
+            surfaces << ::Ai::ToolRules::GovernanceSurface::BACKGROUND
+          end
+
+          if ::Ai::ToolRules::GovernanceSurface.messaging_surface_enabled?(root_namespace)
+            surfaces << ::Ai::ToolRules::GovernanceSurface::MESSAGING
+          end
+
+          surfaces
+        end
+
+        # The destroy action type backs the governance matrix's Delete category.
+        # Covers catalog tools (commands, git, MCP groups) and any MCP server tool
+        # whose annotations classify it as destructive.
+        def delete_category_tool_names(mcp_tools)
+          delete_groups = ::Ai::ToolRules::Registry::ACTION_TYPE_GROUPS.fetch(:destroy, [])
+
+          catalog_tools = delete_groups.flat_map do |group|
+            ::Ai::ToolRules::Registry.governed_tool_names_for(group_name: group)
+          end
+
+          mcp_only_tools = mcp_tools.rulable_names.select do |tool_name|
+            mcp_tools.action_type_for(tool_name) == :destroy
+          end
+
+          catalog_tools + mcp_only_tools
+        end
+
+        # `permission_for` falls back to the matrix default (`ask` for delete tools) when no rule is set.
+        # A background flow has no user to answer a prompt, so `ask` becomes `allow`, or `deny` when
+        # background fail-closed is on, as in enforcement.
+        def delete_tool_allowed?(tool_name, services_by_surface, fail_closed:)
+          services_by_surface.any? do |surface, service|
+            permission = service.permission_for(tool_name)
+
+            if surface == ::Ai::ToolRules::GovernanceSurface::BACKGROUND
+              permission = ::Ai::ToolRules::Permissions.background_effective(permission, fail_closed: fail_closed)
+            end
+
+            permission == ::Ai::ToolRules::Permissions::ALLOW
+          end
+        end
+
+        def agent_instructions_documented?(project, _context = {})
+          # Agents cannot run in personal namespaces (Gitlab::Llm::StageCheck.available?).
+          return :not_applicable unless project.group
+          return :not_applicable unless ::Ai::DuoWorkflow.duo_agent_platform_available?(project)
+
+          repository = project.repository
+          return false if repository.empty?
+
+          sha = repository.root_ref_sha
+
+          agents_md_documented?(repository, sha) && duo_instructions_present?(repository, sha)
+        end
+
+        # @note Content beyond the read limit is not needed to decide whether the file exceeds the minimum.
+        def agents_md_documented?(repository, sha)
+          blob = repository.blob_at(sha, AGENTS_MD_PATH, limit: AGENTS_MD_READ_LIMIT)
+          return false unless blob
+
+          blob.data.strip.bytesize > AGENTS_MD_MINIMUM_BYTES
+        end
+
+        def duo_instructions_present?(repository, sha)
+          tree = repository.tree(sha, DUO_INSTRUCTIONS_DIRECTORY)
+          tree.blobs.any? || tree.trees.any?
+        end
+
+        def agent_branch_restrictions_enforced?(project, _context = {})
+          Fields::AgentBranchRestrictionsEnforced.new(project).value
+        end
+
+        def agent_identity_composite_enforced?(project, _context = {})
+          Fields::AgentIdentityCompositeEnforced.new(project).value
         end
       end
     end

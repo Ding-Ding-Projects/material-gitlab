@@ -5,7 +5,7 @@ module Vulnerabilities
     include ::Gitlab::Utils::StrongMemoize
     include RequestAwareEntity
 
-    expose :external_issue_details
+    expose :external_issue_details, documentation: { type: 'Hash' }
     expose :author, using: UserEntity
     expose :created_at
     expose :updated_at
@@ -22,7 +22,7 @@ module Vulnerabilities
     end
 
     def can_read_issue?
-      can?(current_user, :read_issue, project)
+      Ability.allowed?(current_user, :read_issue, project)
     end
 
     def current_user

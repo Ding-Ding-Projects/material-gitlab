@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'logger'
+require 'openssl'
 require 'gitlab/housekeeper/shell'
 require 'gitlab/housekeeper/push_options'
 
@@ -9,6 +10,22 @@ module Gitlab
     class Git
       HOUSEKEEPER_REMOTE = 'housekeeper'
       FALLBACK_REMOTE = 'origin'
+
+      def self.branch_name(identifiers)
+        # Hyphen-case each identifier then join together with hyphens.
+        branch_name = identifiers
+          .map { |i| i.gsub(/[^\w]+/, '-') }
+          .map { |i| i.gsub(/[[:upper:]]/) { |w| "-#{w.downcase}" } }
+          .join('-')
+          .delete_prefix("-")
+
+        # Truncate if it's too long and add a digest
+        if branch_name.length > 240
+          branch_name = branch_name[0...200] + OpenSSL::Digest::SHA256.hexdigest(branch_name)[0...15]
+        end
+
+        branch_name
+      end
 
       def initialize(logger:, branch_from: 'master')
         @logger = logger
@@ -50,6 +67,14 @@ module Gitlab
         Shell.execute(*push_command)
       end
 
+      def head_sha(branch_name)
+        Shell.execute('git', 'rev-parse', branch_name).chomp
+      end
+
+      def diff(branch_name, files)
+        Shell.execute('git', '--no-pager', 'diff', '--color=always', @branch_from, branch_name, '--', *files)
+      end
+
       def remote_branch_changed_files(branch_name, path = nil)
         remote = housekeeper_remote
         Shell.execute('git', 'fetch', remote, branch_name)
@@ -65,27 +90,13 @@ module Gitlab
         Shell.execute(*diff_command).each_line.map(&:chomp)
       end
 
-      def self.branch_name(identifiers)
-        # Hyphen-case each identifier then join together with hyphens.
-        branch_name = identifiers
-          .map { |i| i.gsub(/[^\w]+/, '-') }
-          .map { |i| i.gsub(/[[:upper:]]/) { |w| "-#{w.downcase}" } }
-          .join('-')
-          .delete_prefix("-")
-
-        # Truncate if it's too long and add a digest
-        if branch_name.length > 240
-          branch_name = branch_name[0...200] + OpenSSL::Digest::SHA256.hexdigest(branch_name)[0...15]
-        end
-
-        branch_name
-      end
-
-      private
-
+      # Public so callers that run their own git commands (fetch, reset, delete) can target the same
+      # remote this class pushes to.
       def housekeeper_remote
         housekeeper_remote_exists? ? HOUSEKEEPER_REMOTE : FALLBACK_REMOTE
       end
+
+      private
 
       def housekeeper_remote_exists?
         Shell.execute("git", "config", "remote.#{HOUSEKEEPER_REMOTE}.url")
@@ -108,13 +119,13 @@ module Gitlab
       end
 
       def with_return_to_current_branch(stashed: false)
-        current_branch = Shell.execute('git', 'branch', '--show-current').chomp
+        # CI checks out a detached HEAD, which has no branch name, so return to the commit instead.
+        current_ref = Shell.execute('git', 'branch', '--show-current').chomp.presence ||
+          Shell.execute('git', 'rev-parse', 'HEAD').chomp
 
         yield
       ensure
-        # The `current_branch` won't be set in CI due to how the repo is cloned. Therefore we should only checkout
-        # `current_branch` if we actually have one.
-        checkout_branch(current_branch) if current_branch.present?
+        checkout_branch(current_ref) if current_ref.present?
         Shell.execute('git', 'stash', 'pop') if stashed
       end
     end

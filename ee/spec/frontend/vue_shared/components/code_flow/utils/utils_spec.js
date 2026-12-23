@@ -11,11 +11,6 @@ import {
   markdownStepNumber,
 } from 'ee/vue_shared/components/code_flow/utils/utils';
 
-jest.mock('~/vue_shared/components/source_viewer/workers/highlight_utils', () => ({
-  ...jest.requireActual('~/vue_shared/components/source_viewer/workers/highlight_utils'),
-  splitByLineBreaks: jest.fn((text) => text.split('\n')),
-}));
-
 const mockQuerySelector = jest.fn();
 const mockGetElementById = jest.fn();
 const mockScrollTo = jest.fn();
@@ -23,7 +18,7 @@ document.querySelector = mockQuerySelector;
 document.getElementById = mockGetElementById;
 
 describe('updateCodeBlocks', () => {
-  it('should return an empty array when input is empty', () => {
+  it('should return an empty array for empty input', () => {
     expect(updateCodeBlocks([])).toEqual([]);
   });
 
@@ -365,7 +360,7 @@ describe('scrollToSpecificCodeFlow', () => {
     jest.resetAllMocks();
   });
 
-  it('should scroll to the specific code flow when element is found', () => {
+  it('should scroll to the specific code flow for a found element', () => {
     scrollToSpecificCodeFlow(5);
     expect(mockQuerySelector).toHaveBeenCalledWith('[id^=TEXT-MARKER-5]');
     expect(mockGetElementById).toHaveBeenCalledWith('code-flows-container');
@@ -375,23 +370,28 @@ describe('scrollToSpecificCodeFlow', () => {
     });
   });
 
-  it('should not scroll when the specific element is not found', () => {
-    mockQuerySelector.mockImplementation((selector) => {
-      if (selector === '[id=code-flows-container]') {
-        return {
-          getBoundingClientRect: jest.fn(() => ({
-            top: 100,
-          })),
-          scrollTo: mockScrollTo,
-          scrollTop: 50,
-          clientHeight: 500,
-        };
-      }
-      return null; // Simulating element not found
+  describe('when the specific element is not found', () => {
+    beforeEach(() => {
+      mockQuerySelector.mockImplementation((selector) => {
+        if (selector === '[id=code-flows-container]') {
+          return {
+            getBoundingClientRect: jest.fn(() => ({
+              top: 100,
+            })),
+            scrollTo: mockScrollTo,
+            scrollTop: 50,
+            clientHeight: 500,
+          };
+        }
+        return null;
+      });
     });
-    scrollToSpecificCodeFlow(10);
-    expect(mockQuerySelector).toHaveBeenCalledWith('[id^=TEXT-MARKER-10]');
-    expect(mockScrollTo).not.toHaveBeenCalled();
+
+    it('should not scroll', () => {
+      scrollToSpecificCodeFlow(10);
+      expect(mockQuerySelector).toHaveBeenCalledWith('[id^=TEXT-MARKER-10]');
+      expect(mockScrollTo).not.toHaveBeenCalled();
+    });
   });
 
   it('should handle different step numbers', () => {
@@ -438,7 +438,7 @@ describe('markdownRowContent', () => {
     expect(mockEl3.classList.contains('selected-inline-section-marker')).toBe(true);
   });
 
-  it('should do nothing if no element matches the selectedStepNumber', () => {
+  it('should leave the elements unchanged if no element matches the selectedStepNumber', () => {
     const mockEl1 = createMockElement('TEXT-MARKER-2-L7');
     markdownRowContent(3);
     expect(mockEl1.classList.contains('selected-inline-section-marker')).toBe(false);
@@ -484,7 +484,7 @@ describe('markdownStepNumber', () => {
     expect(matchingEl.classList.contains('gs')).toBe(true);
   });
 
-  it('should do nothing if no element matches the selectedStepNumber', () => {
+  it('should leave the elements unchanged if no element matches the selectedStepNumber', () => {
     const nonMatchingEl = createMockElement(`TEXT-SPAN-MARKER-2`);
     markdownStepNumber(1);
     expect(nonMatchingEl.classList.contains('selected-inline-item-mark')).toBe(false);
@@ -522,7 +522,7 @@ describe('markdownRowNumber', () => {
     expect(matchingEl.classList.contains('unselected-inline-number-mark')).toBe(false);
   });
 
-  it('should do nothing if no element matches the selectedStepNumber', () => {
+  it('should leave the elements unchanged if no element matches the selectedStepNumber', () => {
     const nonMatchingEl = createMockElement('NUM-MARKER-2-L8', 'unselected-inline-number-mark');
     markdownRowNumber(1);
     expect(nonMatchingEl.classList.contains('selected-inline-number-mark')).toBe(false);

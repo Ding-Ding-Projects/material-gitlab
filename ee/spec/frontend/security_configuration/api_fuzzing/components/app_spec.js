@@ -1,4 +1,4 @@
-import { GlLink, GlLoadingIcon, GlSprintf } from '@gitlab/ui';
+import { GlAlert, GlLink, GlLoadingIcon, GlSprintf } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import { merge } from 'lodash-es';
 import Vue from 'vue';
@@ -8,6 +8,7 @@ import ConfigurationForm from 'ee/security_configuration/api_fuzzing/components/
 import apiFuzzingCiConfigurationQuery from 'ee/security_configuration/api_fuzzing/graphql/api_fuzzing_ci_configuration.query.graphql';
 import ConfigurationPageLayout from 'ee/security_configuration/components/configuration_page_layout.vue';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import { apiFuzzingConfigurationQueryResponse } from '../mock_data';
 
 Vue.use(VueApollo);
@@ -22,6 +23,7 @@ describe('EE - ApiFuzzingConfigurationApp', () => {
 
   const findLoadingSpinner = () => wrapper.findComponent(GlLoadingIcon);
   const findConfigurationForm = () => wrapper.findComponent(ConfigurationForm);
+  const findAlert = () => wrapper.findComponent(GlAlert);
 
   const createWrapper = (options) => {
     wrapper = shallowMount(
@@ -78,6 +80,23 @@ describe('EE - ApiFuzzingConfigurationApp', () => {
       const link = wrapper.findComponent(GlLink);
       expect(link.exists()).toBe(true);
       expect(link.attributes('href')).toBe('/api_fuzzing/documentation/path');
+    });
+  });
+
+  describe('configuration fetch fails', () => {
+    beforeEach(async () => {
+      createWrapper({
+        apolloProvider: createMockApolloProvider(jest.fn().mockRejectedValue(new Error('500'))),
+      });
+      await waitForPromises();
+    });
+
+    it('shows an error instead of the form', () => {
+      expect(findAlert().text()).toBe(
+        'Something went wrong while loading the API fuzzing configuration.',
+      );
+      expect(findConfigurationForm().exists()).toBe(false);
+      expect(findLoadingSpinner().exists()).toBe(false);
     });
   });
 });

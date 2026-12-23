@@ -79,7 +79,7 @@ export default {
     <template #value-collapsed="{ currentAttribute }">
       <div
         v-if="currentAttribute"
-        v-gl-tooltip.left.viewport
+        v-gl-tooltip.left
         :title="__('Iteration')"
         class="sidebar-collapsed-icon"
       >
@@ -93,7 +93,7 @@ export default {
       <span data-testid="cadence-title">{{ group.text }}</span>
     </template>
     <template #list-item="{ item }">
-      <span :data-testid="`${$options.issuableAttribute}-items`">
+      <span data-testid="iteration-items">
         {{ item.text }}
         <iteration-title v-if="item.title" :title="item.title" />
       </span>

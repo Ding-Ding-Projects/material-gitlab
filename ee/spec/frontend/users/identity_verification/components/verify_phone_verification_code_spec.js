@@ -16,6 +16,7 @@ import VerifyPhoneVerificationCode from 'ee/users/identity_verification/componen
 import {
   I18N_VERIFICATION_CODE_NAN_ERROR,
   I18N_VERIFICATION_CODE_BLANK_ERROR,
+  I18N_GENERIC_ERROR,
   CONTACT_SUPPORT_URL,
 } from 'ee/users/identity_verification/constants';
 
@@ -34,7 +35,8 @@ describe('Verify phone verification code input component', () => {
 
   const findForm = () => wrapper.findComponent(GlForm);
 
-  const findVerificationCodeFormGroup = () => wrapper.findByTestId('verification-code-form-group');
+  const findVerificationCodeFormGroup = () =>
+    wrapper.findComponentByTestId('verification-code-form-group');
   const findVerificationCodeInput = () =>
     wrapper.findComponentByTestId('verification-code-form-input');
 
@@ -119,29 +121,30 @@ describe('Verify phone verification code input component', () => {
       expect(findVerificationCodeInput().attributes('data-lpignore')).toBe('true');
     });
 
-    it.each`
+    describe.each`
       value       | valid    | errorMessage
       ${'123456'} | ${true}  | ${''}
       ${'abc'}    | ${false} | ${I18N_VERIFICATION_CODE_NAN_ERROR}
       ${''}       | ${false} | ${I18N_VERIFICATION_CODE_BLANK_ERROR}
-    `(
-      'when the input has a value of $value, then its validity should be $valid',
-      async ({ value, valid, errorMessage }) => {
+    `('when the input has a value of $value', ({ value, valid, errorMessage }) => {
+      beforeEach(async () => {
         enterCode(value);
 
         await nextTick();
+      });
 
+      it('has the expected validity', () => {
         const expectedState = valid ? 'true' : undefined;
         const expectedButtonState = valid ? undefined : 'true';
 
-        expect(findVerificationCodeFormGroup().attributes('invalid-feedback')).toBe(errorMessage);
+        expect(findVerificationCodeFormGroup().props('invalidFeedback')).toBe(errorMessage);
         expect(findVerificationCodeFormGroup().attributes('state')).toBe(expectedState);
 
         expect(findVerificationCodeInput().attributes('state')).toBe(expectedState);
 
         expect(findVerifyCodeButton().attributes().disabled).toBe(expectedButtonState);
-      },
-    );
+      });
+    });
   });
 
   describe('Go back to enter another phone number link', () => {
@@ -155,7 +158,7 @@ describe('Verify phone verification code input component', () => {
     });
 
     it('resets form', () => {
-      expect(findVerificationCodeFormGroup().attributes('invalid-feedback')).toBe('');
+      expect(findVerificationCodeFormGroup().props('invalidFeedback')).toBe('');
       expect(findVerificationCodeFormGroup().attributes('state')).toBe(undefined);
 
       expect(findVerificationCodeInput().attributes('value')).toBe('');
@@ -325,6 +328,24 @@ describe('Verify phone verification code input component', () => {
       it('renders error message', () => {
         expect(createAlert).toHaveBeenCalledWith({
           message: 'Enter a valid code',
+          captureError: true,
+          error: expect.any(Error),
+        });
+      });
+    });
+
+    describe('when request fails without a message', () => {
+      beforeEach(() => {
+        axiosMock.onPost(VERIFY_CODE_PATH).reply(HTTP_STATUS_BAD_REQUEST, {});
+
+        enterCode('000');
+        submitForm();
+        return waitForPromises();
+      });
+
+      it('renders the generic error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: I18N_GENERIC_ERROR,
           captureError: true,
           error: expect.any(Error),
         });

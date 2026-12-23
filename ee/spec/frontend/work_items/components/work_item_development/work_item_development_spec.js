@@ -3,6 +3,7 @@ import VueApollo from 'vue-apollo';
 import { map } from 'lodash-es';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { config as issuableClientConfig } from '~/graphql_shared/issuable_client';
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
 import workItemDevelopmentQuery from '~/work_items/graphql/work_item_development.query.graphql';
 import workItemDevelopmentUpdatedSubscription from '~/work_items/graphql/work_item_development.subscription.graphql';
@@ -33,13 +34,14 @@ describe('WorkItemDevelopment EE', () => {
 
   const workItemSuccessQueryHandler = jest.fn().mockResolvedValue(workItemResponse);
 
-  const createWorkItemDevelopmentResponse = (config) =>
-    workItemDevelopmentResponse({
-      widgets: [
-        ...workItemResponse.data.namespace.workItem.widgets,
-        workItemDevelopmentFragmentResponse(config),
-      ],
-    });
+  const createWorkItemDevelopmentResponse = (config) => {
+    const response = workItemDevelopmentResponse();
+    response.data.workItem.features = {
+      __typename: 'WorkItemFeatures',
+      development: workItemDevelopmentFragmentResponse(config),
+    };
+    return response;
+  };
 
   const devWidgetWithMRListOnly = createWorkItemDevelopmentResponse({
     mrNodes: workItemDevelopmentMRNodes,
@@ -112,11 +114,15 @@ describe('WorkItemDevelopment EE', () => {
     workItemDevelopmentQueryHandler = devWidgetSuccessQueryHandler,
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemDevelopment, {
-      apolloProvider: createMockApollo([
-        [workItemByIidQuery, workItemQueryHandler],
-        [workItemDevelopmentQuery, workItemDevelopmentQueryHandler],
-        [workItemDevelopmentUpdatedSubscription, workItemDevelopmentUpdatedSubscriptionHandler],
-      ]),
+      apolloProvider: createMockApollo(
+        [
+          [workItemByIidQuery, workItemQueryHandler],
+          [workItemDevelopmentQuery, workItemDevelopmentQueryHandler],
+          [workItemDevelopmentUpdatedSubscription, workItemDevelopmentUpdatedSubscriptionHandler],
+        ],
+        {},
+        issuableClientConfig.cacheConfig,
+      ),
       propsData: {
         workItemId: 'gid://gitlab/WorkItem/1',
         workItemIid: '1',
@@ -127,26 +133,33 @@ describe('WorkItemDevelopment EE', () => {
 
   const findRelationshipList = () => wrapper.findComponent(WorkItemDevelopmentRelationshipList);
 
-  it.each`
+  describe.each`
     description        | successQueryResolveHandler
     ${'feature flags'} | ${devWidgetSuccessQueryHandlerWithFlagListOnly}
     ${'MRs'}           | ${devWidgetSuccessQueryHandlerWithOnlyMRList}
     ${'branches'}      | ${devWidgetSuccessQueryHandlerWithOnlyBranchList}
     ${'related MRs'}   | ${devWidgetSuccessQueryHandlerWithOnlyRelatedMRList}
-  `(
-    'should show the relationship list when there is only a list of $description',
-    async ({ successQueryResolveHandler }) => {
+  `('with only a list of $description', ({ successQueryResolveHandler }) => {
+    beforeEach(async () => {
       createComponent({ workItemDevelopmentQueryHandler: successQueryResolveHandler });
       await waitForPromises();
+    });
 
+    it('should show the relationship list', () => {
       expect(findRelationshipList().exists()).toBe(true);
-    },
-  );
+    });
+  });
 
-  it('should not show the widget when any of the dev item is not available', async () => {
-    createComponent({ workItemDevelopmentQueryHandler: devWidgetSuccessQueryHandlerWithNoDevItem });
-    await waitForPromises();
+  describe('when any of the dev item is not available', () => {
+    beforeEach(async () => {
+      createComponent({
+        workItemDevelopmentQueryHandler: devWidgetSuccessQueryHandlerWithNoDevItem,
+      });
+      await waitForPromises();
+    });
 
-    expect(findRelationshipList().exists()).toBe(false);
+    it('should not show the widget', () => {
+      expect(findRelationshipList().exists()).toBe(false);
+    });
   });
 });

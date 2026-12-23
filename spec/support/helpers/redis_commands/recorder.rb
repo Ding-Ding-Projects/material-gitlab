@@ -25,7 +25,7 @@ module RedisCommands
 
     private
 
-    def callback(name, start, finish, message_id, values)
+    def callback(_name, _start, _finish, _message_id, values)
       commands = values[:commands]
 
       @log << commands.flatten if @pattern.nil? || commands.to_s.include?(@pattern)

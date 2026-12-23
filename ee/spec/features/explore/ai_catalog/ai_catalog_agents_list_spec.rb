@@ -2,16 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
-  let_it_be(:foundational_agents_count) { Ai::FoundationalChatAgent.where(public: true).count }
+  let_it_be(:foundational_agents_count) { Ai::FoundationalChatAgent.where(visibility: 'public').count }
 
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :public, :in_group) }
 
+  let(:unified_views_enabled) { false }
+
   before do
     enable_ai_catalog
+    stub_feature_flags(ai_catalog_unified_views: unified_views_enabled)
   end
 
   describe 'Agents' do
@@ -27,8 +30,25 @@ RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: 
       end
     end
 
-    it('displays new agent button as link') do
-      expect(page).to have_link('New agent')
+    context 'when ai_catalog_unified_views is disabled' do
+      let(:unified_views_enabled) { false }
+
+      it('displays new agent button as link') do
+        expect(page).to have_link('New agent')
+      end
+    end
+
+    context 'when ai_catalog_unified_views is enabled' do
+      let(:unified_views_enabled) { true }
+
+      it('displays new agent and new flow links in a dropdown') do
+        within_testid('new-item-dropdown') do
+          click_button 'Add'
+
+          expect(page).to have_link('Create agent')
+          expect(page).to have_link('Create flow')
+        end
+      end
     end
 
     context 'when ai_catalog_synthetic_foundational_items is disabled' do
@@ -38,8 +58,8 @@ RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: 
       end
 
       it 'displays an empty list of agents' do
-        expect(page).to have_content('Get started with the AI Catalog')
-        expect(page).to have_content('Build agents and flows to automate tasks and solve complex problems.')
+        expect(page).to have_text('Get started with the AI Catalog')
+        expect(page).to have_text('Build agents and flows to automate tasks and solve complex problems.')
 
         agents = page.all('[data-testid="ai-catalog-item"]')
         expect(agents.length).to be(0)
@@ -85,13 +105,13 @@ RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: 
 
     context 'when on Gitlab.com', :saas do
       it 'shows legal disclaimer on GitLab.com' do
-        expect(page).to have_content('This catalog contains third-party content')
+        expect(page).to have_text('This catalog contains third-party content')
       end
     end
 
     context 'when not on Gitlab.com' do
       it 'does not show legal disclaimer' do
-        expect(page).not_to have_content('This catalog contains third-party content')
+        expect(page).to have_no_text('This catalog contains third-party content')
       end
     end
   end

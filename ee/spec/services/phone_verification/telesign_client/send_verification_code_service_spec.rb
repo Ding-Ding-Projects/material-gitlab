@@ -3,15 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe PhoneVerification::TelesignClient::SendVerificationCodeService, feature_category: :system_access do
-  let(:telesign_customer_xid) { 'foo' }
-  let(:telesign_api_key) { 'bar' }
-
   let(:user) { build(:user) }
   let(:phone_number) { '555' }
-  let(:sms_template) { described_class::SMS_TEMPLATE }
+  let(:international_dial_code) { 1 }
   let(:telesign_reference_xid) { '360F69274E0813049191FB5A94308801' }
 
-  subject(:service) { described_class.new(phone_number: phone_number, user: user) }
+  subject(:service) do
+    described_class.new(phone_number: phone_number, international_dial_code: international_dial_code, user: user)
+  end
 
   before do
     allow_next_instance_of(TelesignEnterprise::VerifyClient) do |instance|
@@ -50,7 +49,8 @@ RSpec.describe PhoneVerification::TelesignClient::SendVerificationCodeService, f
             telesign_reference_id: telesign_reference_xid,
             telesign_response: telesign_response.json['status']['description'],
             telesign_status_code: telesign_response.status_code,
-            username: user.username
+            username: user.username,
+            international_dial_code: international_dial_code
           )
           .and_call_original
 

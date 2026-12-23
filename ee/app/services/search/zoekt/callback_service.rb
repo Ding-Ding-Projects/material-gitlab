@@ -66,13 +66,34 @@ module Search
           task.done!
         end
         increment_apdex_metric
+        publish_index_marked_as_ready_event(repo) if repo
+      end
+
+      def publish_index_marked_as_ready_event(repo)
+        return unless Feature.enabled?(:zoekt_chain_replica_ready_events, :instance)
+
+        index = task.delete_repo? ? Index.find_by_id(repo.zoekt_index_id) : repo.zoekt_index
+        return unless index
+        # The state was loaded before commit: InitialIndexingEventWorker may have moved a pending index to initializing.
+        return unless index.pending? || index.initializing?
+        return unless index.initializing_with_all_finished_repositories?
+
+        Gitlab::EventStore.publish(IndexMarkedAsReadyEvent.new(data: {}))
       end
 
       def process_failure
-        return if task.failed?
+        # A late or duplicate failure callback must not resurrect a task that
+        # has already reached a terminal state (done, skipped, failed, orphaned).
+        return unless task.pending? || task.processing?
 
-        # Add a delay in retry to increase the probability of processing task successfully
-        return task.update!(retries_left: task.retries_left.pred, perform_at: retry_at(task)) if task.retries_left > 1
+        # Add a delay in retry to increase the probability of processing task successfully.
+        # Reset to :pending and clear the claim exactly like reset_expired_claims! does, so
+        # the next hand-out renews claimed_until instead of reaping mid-retry on the old claim.
+        if task.retries_left > 1
+          return task.update!(
+            state: :pending, claimed_until: nil, retries_left: task.retries_left.pred, perform_at: retry_at(task)
+          )
+        end
 
         task.update!(state: :failed, retries_left: 0)
         publish_task_failed_event_for(task)
@@ -87,11 +108,40 @@ module Search
       end
 
       def increment_apdex_metric
-        duration = Time.current - task.perform_at
+        # One clock for all three values, so the split reconciles with the
+        # Apdex duration rather than drifting by two reads of Time.current.
+        now = Time.current
+        duration = now - task.perform_at
+        started_at = task.plausible_claimed_at(now)
+        queue_wait = started_at && (started_at - task.perform_at)
+        processing = started_at && (now - started_at)
+
         Gitlab::Metrics::ZoektTasksSlis.increment_apdex(
           zoekt_node_id: task.zoekt_node_id,
           task_type: task.task_type,
-          duration: duration
+          duration: duration,
+          queue_wait: queue_wait,
+          processing: processing
+        )
+
+        observe_split_durations(queue_wait, processing)
+      end
+
+      # The completing write above has already overwritten `updated_at`, so the
+      # start instant comes from the claim. When it is not derivable the Apdex
+      # sample is still recorded and the split is skipped, never proxied.
+      def observe_split_durations(queue_wait, processing)
+        return unless queue_wait && processing
+
+        Gitlab::Metrics::ZoektTasksSlis.observe_queue_duration(
+          zoekt_node_id: task.zoekt_node_id,
+          task_type: task.task_type,
+          duration: queue_wait
+        )
+        Gitlab::Metrics::ZoektTasksSlis.observe_processing_duration(
+          zoekt_node_id: task.zoekt_node_id,
+          task_type: task.task_type,
+          duration: processing
         )
       end
 

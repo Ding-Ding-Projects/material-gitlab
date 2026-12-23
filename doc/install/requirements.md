@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Prerequisites for installation.
 title: GitLab installation requirements
 ---
@@ -70,7 +70,7 @@ platforms and high availability requirements.
 
 ### Supported infrastructure
 
-GitLab runs on cloud providers and self-managed infrastructure, provided the underlying
+GitLab runs on cloud providers and on your own infrastructure, provided the underlying
 environment meets the hardware and component requirements described in this guide.
 Commonly used cloud providers include AWS, GCP, and Azure.
 [GitLab Support](https://support.gitlab.com/hc/en-us/articles/11625911285404-Statement-of-Support) covers GitLab itself; issues with the underlying infrastructure or platform are outside its scope.
@@ -84,14 +84,36 @@ Kubernetes platform-specific behavior such as networking, storage classes, and a
 HA deployments have specific network requirements:
 
 - Latency between nodes must be lower than 5 ms to support synchronous replication.
-- Deploying across availability zones is recommended for resilience. Use an odd number of zones to satisfy quorum requirements.
-- Deploying across multiple self-managed data centers requires synchronous-capable latency, redundant network links, and an odd number of centers in the same geographic region.
+- Deploy all nodes in a single data center, or across availability zones in a single cloud provider region.
+  Use an odd number of zones, as Consul and Redis Sentinel use an odd number of nodes for quorum voting.
 
-> [!warning]
-> A single GitLab instance must not span multiple geographic regions. For multi-region
-> deployments, use [GitLab Geo](../administration/geo/_index.md), which is designed for
-> geographically distributed installations.
-> Infrastructure-related issues in multi-data-center deployments might be outside the scope of GitLab Support.
+#### Multiple data centers
+
+GitLab strongly recommends against deploying a single instance across multiple data centers. These setups are not tested
+or validated, and the Linux package does not provide the HA needed for an instance to survive the loss of a data center.
+
+At a minimum, data centers must meet the following requirements, which mirror how availability zones work in a cloud provider region:
+
+- All data centers are in the same geographic region.
+- Latency between data centers is lower than 5 ms.
+- Network links between data centers are redundant.
+- Nodes are spread across an odd number of data centers, at least three. With two, losing the site that holds
+  the majority of Consul or Redis Sentinel nodes stops failover and can take the database offline for the whole instance.
+
+Even when these requirements are met:
+
+- A failure or degraded link between sites can cause split-brain, failed failovers, or data loss.
+- Components without their own HA, such as the Praefect PostgreSQL database, load balancers, and object storage,
+  tie the instance to the data center they run in.
+- Asynchronous replication can lose recent writes on failover.
+- No multi-data center layout has been tested, including layouts with a third site that runs only quorum nodes.
+
+GitLab Support assistance with issues related to these setups is best effort.
+
+#### Multiple regions
+
+Deploying a single instance across multiple regions is not supported. For multiple data centers or regions,
+use [GitLab Geo](../administration/geo/_index.md).
 
 ## Component requirements
 
@@ -103,7 +125,13 @@ HA deployments have specific network requirements:
 - As an external service, such as:
   - A [managed cloud provider service](cloud-services.md#use-managed-cloud-postgresql).
   - The [CloudNativePG operator](https://cloudnative-pg.io/).
-  - A [self-managed instance](https://docs.gitlab.com/omnibus/settings/database/#using-a-non-packaged-postgresql-database-management-server).
+  - A [non-packaged PostgreSQL server](https://docs.gitlab.com/omnibus/settings/database/#using-a-non-packaged-postgresql-database-management-server).
+
+PostgreSQL variants that change the behavior of the database engine are incompatible, even when they run as a full database server.
+For example, [EDB Postgres Advanced Server](https://www.enterprisedb.com/docs/epas/latest/) reserves `partition` as a keyword, while community PostgreSQL allows it as a column name.
+GitLab uses `partition` as a column name, so database migrations fail on EDB Postgres Advanced Server.
+Use community PostgreSQL instead.
+For more information, see [issue 356226](https://gitlab.com/gitlab-org/gitlab/-/issues/356226).
 
 For external instances, see:
 
@@ -117,7 +145,7 @@ For the following versions of GitLab, use these PostgreSQL versions:
 
 | GitLab version | Helm chart version | Minimum PostgreSQL version | Maximum PostgreSQL version |
 | -------------- | ------------------ | -------------------------- | -------------------------- |
-| 19.x           | 10.x               | 17.x                       | 17.x                       |
+| 19.x           | 10.x               | 17.x                       | 18.x ([tested against GitLab 18.7 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209519)) |
 | 18.x           | 9.x                | [16.5](https://gitlab.com/gitlab-org/gitlab/-/issues/508672) | 17.x ([tested against GitLab 17.10 and later](https://gitlab.com/gitlab-org/gitlab/-/issues/521159)) |
 | 17.x           | 8.x                | [14.14](https://gitlab.com/gitlab-org/gitlab/-/issues/508672) | 16.x ([tested against GitLab 16.10 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/145298)) |
 | 16.x           | 7.x                | 13.6                       | 15.x ([tested against GitLab 16.1 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119344)) |
@@ -156,6 +184,8 @@ To install extensions, PostgreSQL requires superuser privileges. For instruction
 [Gitaly Cluster](../administration/gitaly/praefect/_index.md) requires a dedicated PostgreSQL instance separate from the main GitLab database.
 For full HA, use a third-party PostgreSQL solution.
 A non-HA PostgreSQL instance using the Linux package is sufficient for environments that don't require database-level redundancy for Gitaly.
+For more details, see [`omnibus-gitlab#7292`](https://gitlab.com/gitlab-org/omnibus-gitlab/-/issues/7292) and
+[`gitaly#3398`](https://gitlab.com/gitlab-org/gitaly/-/issues/3398).
 
 ### Redis or Valkey
 
@@ -167,10 +197,10 @@ The supported versions of Redis or Valkey are:
 
 | Datastore | Recommended version | Minimum version |
 | --------- | ------------------- | --------------- |
-| Redis     | 7.2                 | 7.0<sup>1</sup> |
+| Redis     | 7.2                 | 7.0[^reached-end-life] |
 | Valkey    | 7.2                 | 7.2             |
 
-<sup>1</sup> Redis 7.0 has reached end-of-life (EOL) upstream, but in some cases is actively
+[^reached-end-life]: Redis 7.0 has reached end-of-life (EOL) upstream, but in some cases is actively
 maintained by vendors. For example, Amazon ElastiCache for Redis 7.1 uses its own version number
 but is built on Redis 7.0.
 
@@ -257,7 +287,7 @@ It runs as a separate database service. For resource requirements, see
 
 ### AI Gateway
 
-[AI Gateway](install_ai_gateway.md) provides the backend service for GitLab Duo AI features.
+A [self-hosted AI Gateway](install_ai_gateway.md) provides the backend service for GitLab Duo AI features.
 It runs as a standalone service deployable on Docker or Kubernetes. For resource requirements,
 see the installation guide.
 

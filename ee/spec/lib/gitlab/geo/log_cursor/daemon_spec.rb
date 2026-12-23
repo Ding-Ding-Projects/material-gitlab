@@ -50,8 +50,7 @@ RSpec.describe Gitlab::Geo::LogCursor::Daemon, :clean_gitlab_redis_shared_state,
     it 'skips execution if cannot achieve a lease' do
       lease = stub_exclusive_lease_taken('geo_log_cursor_processed')
 
-      allow(lease).to receive(:try_obtain_with_ttl).and_return({ ttl: 1, uuid: false })
-      allow(lease).to receive(:same_uuid?).and_return(false)
+      allow(lease).to receive_messages(try_obtain_with_ttl: { ttl: 1, uuid: false }, same_uuid?: false)
       allow(Gitlab::Geo::LogCursor::Lease).to receive(:exclusive_lease).and_return(lease)
 
       is_expected.not_to receive(:find_and_handle_events!)
@@ -92,8 +91,8 @@ RSpec.describe Gitlab::Geo::LogCursor::Daemon, :clean_gitlab_redis_shared_state,
 
     context 'when the lease block rescues an error' do
       context 'when this error is the final straw' do
-        it 'calls `#exit!`' do
-          is_expected.to receive(:exit!)
+        it 'calls `#shutdown!`' do
+          is_expected.to receive(:shutdown!)
 
           is_expected.to receive(:find_and_handle_events!).and_raise('any error').twice
 
@@ -106,8 +105,8 @@ RSpec.describe Gitlab::Geo::LogCursor::Daemon, :clean_gitlab_redis_shared_state,
       end
 
       context 'when this error is not the final straw' do
-        it 'does not call `#exit!`' do
-          is_expected.not_to receive(:exit!)
+        it 'does not call `#shutdown!`' do
+          is_expected.not_to receive(:shutdown!)
 
           is_expected.to receive(:find_and_handle_events!).and_raise('any error')
           daemon.run_once!

@@ -22,6 +22,10 @@ module Gitlab
             @errors ||= ai_response.is_a?(String) ? [] : error_from_response
           end
 
+          def rate_limited?
+            ai_response.is_a?(Hash) && ai_response['error_code'] == 'rate_limited'
+          end
+
           private
 
           def error_from_response

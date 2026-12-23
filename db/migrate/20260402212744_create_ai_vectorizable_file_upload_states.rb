@@ -14,6 +14,7 @@ class CreateAiVectorizableFileUploadStates < Gitlab::Database::Migration[2.3]
   VERIFICATION_STARTED_INDEX_NAME = "idx_ai_vec_file_upload_states_on_verification_started"
 
   def up
+    # rubocop:disable Migration/EnsureFactoryForTable -- factory removed with the model; table dropped in https://gitlab.com/gitlab-org/gitlab/-/work_items/636682
     create_table :ai_vectorizable_file_upload_states, if_not_exists: true do |t|
       t.datetime_with_timezone :verification_started_at
       t.datetime_with_timezone :verification_retry_at
@@ -44,6 +45,7 @@ class CreateAiVectorizableFileUploadStates < Gitlab::Database::Migration[2.3]
         name: NEEDS_VERIFICATION_INDEX_NAME
       t.index :project_id
     end
+    # rubocop:enable Migration/EnsureFactoryForTable
 
     add_concurrent_index PARTITION_TABLE, :id,
       unique: true, name: PARTITION_UNIQUE_INDEX_NAME, allow_partition: true

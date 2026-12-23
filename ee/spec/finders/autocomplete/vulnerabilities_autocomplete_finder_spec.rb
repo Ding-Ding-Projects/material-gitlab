@@ -6,7 +6,10 @@ RSpec.describe Autocomplete::VulnerabilitiesAutocompleteFinder, feature_category
   describe '#execute' do
     let_it_be(:user) { create(:user) }
     let_it_be_with_refind(:group) { create(:group) }
-    let_it_be_with_refind(:project) { create(:project, group: group).tap(&:mark_as_vulnerable!) }
+    let_it_be_with_refind(:project) do
+      create(:project, group: group).tap { |project| project.project_setting.mark_as_vulnerable! }
+    end
+
     let_it_be(:vulnerabilities) do
       max_plus_one = described_class::DEFAULT_AUTOCOMPLETE_LIMIT + 1
       create_list(:vulnerability, max_plus_one, :with_read, project: project, group: group) do |vulnerability, i|
@@ -25,7 +28,7 @@ RSpec.describe Autocomplete::VulnerabilitiesAutocompleteFinder, feature_category
     let(:params) { {} }
     let(:vulnerability) { vulnerabilities.first }
 
-    subject { described_class.new(user, vulnerable, params).execute }
+    subject(:find_vulnerabilities) { described_class.new(user, vulnerable, params).execute }
 
     shared_examples 'feature enabled autocomplete vulnerabilities finder' do
       before do
@@ -95,6 +98,56 @@ RSpec.describe Autocomplete::VulnerabilitiesAutocompleteFinder, feature_category
 
         it_behaves_like 'handles nil or unauthorized user'
         it_behaves_like 'feature enabled autocomplete vulnerabilities finder'
+      end
+
+      context 'when the group projects span more than one batch' do
+        let_it_be(:vulnerable) { create(:group) }
+        let_it_be(:project_1, freeze: false) { create(:project, group: vulnerable) }
+        let_it_be(:project_2, freeze: false) { create(:project, group: vulnerable) }
+
+        let(:params) { { search: 'title' } }
+
+        before_all do
+          vulnerable.add_developer(user)
+
+          [project_1, project_2].each do |project|
+            project.project_setting.mark_as_vulnerable!
+
+            create_list(:vulnerability,
+              described_class::DEFAULT_AUTOCOMPLETE_LIMIT,
+              :with_read,
+              project: project,
+              group: vulnerable,
+              title: 'title')
+          end
+        end
+
+        before do
+          stub_const("#{described_class}::PROJECT_BATCH_SIZE", 1)
+
+          allow(::Security::VulnerabilityReadsFinder).to receive(:new).and_call_original
+        end
+
+        it 'returns no more than the autocomplete limit' do
+          expect(find_vulnerabilities.size).to eq(described_class::DEFAULT_AUTOCOMPLETE_LIMIT)
+        end
+
+        it 'does not iterate over projects unnecessarily' do
+          find_vulnerabilities
+
+          expect(::Security::VulnerabilityReadsFinder).to have_received(:new).once
+        end
+
+        context 'when the batching returns more vulnerabilities than the limit' do
+          before do
+            stub_const("#{described_class}::DEFAULT_AUTOCOMPLETE_LIMIT",
+              described_class::DEFAULT_AUTOCOMPLETE_LIMIT + 1)
+          end
+
+          it 'returns no more than the autocomplete limit' do
+            expect(find_vulnerabilities.size).to eq(described_class::DEFAULT_AUTOCOMPLETE_LIMIT)
+          end
+        end
       end
     end
 

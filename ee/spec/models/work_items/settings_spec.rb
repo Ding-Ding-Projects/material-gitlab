@@ -31,20 +31,22 @@ RSpec.describe WorkItems::Settings, feature_category: :team_planning do
 
       context 'when both organization and namespace are set' do
         subject(:settings) do
-          build(:work_item_settings, organization: create(:organization), namespace: create(:group))
+          build(:work_item_settings, organization: build_stubbed(:organization), namespace: build_stubbed(:group))
         end
 
         it_behaves_like 'an invalid settings record'
       end
 
       context 'when only organization is set' do
-        subject(:settings) { build(:work_item_settings, organization: create(:organization), namespace: nil) }
+        subject(:settings) do
+          build(:work_item_settings, organization: build_stubbed(:organization), namespace: nil)
+        end
 
         it { is_expected.to be_valid }
       end
 
       context 'when only namespace is set' do
-        subject(:settings) { build(:work_item_settings, namespace: create(:group), organization: nil) }
+        subject(:settings) { build(:work_item_settings, namespace: build_stubbed(:group), organization: nil) }
 
         it { is_expected.to be_valid }
       end
@@ -103,7 +105,7 @@ RSpec.describe WorkItems::Settings, feature_category: :team_planning do
       end
 
       context 'when a record already exists' do
-        let!(:existing) { create(:work_item_settings, organization: organization, namespace: nil) }
+        let_it_be(:existing) { create(:work_item_settings, organization: organization, namespace: nil) }
 
         it 'returns the existing record' do
           result = described_class.for_namespace(organization)
@@ -152,7 +154,7 @@ RSpec.describe WorkItems::Settings, feature_category: :team_planning do
       end
 
       context 'when a record already exists for the root namespace' do
-        let!(:existing) { create(:work_item_settings, namespace: group) }
+        let_it_be(:existing) { create(:work_item_settings, namespace: group) }
 
         it 'returns the existing record' do
           expect(described_class.for_namespace(group)).to eq(existing)
@@ -206,7 +208,7 @@ RSpec.describe WorkItems::Settings, feature_category: :team_planning do
       end
 
       context 'when a record already exists for the organization' do
-        let!(:existing) { create(:work_item_settings, organization: organization, namespace: nil) }
+        let_it_be(:existing) { create(:work_item_settings, organization: organization, namespace: nil) }
 
         it 'returns the existing record' do
           expect(described_class.for_namespace(group)).to eq(existing)

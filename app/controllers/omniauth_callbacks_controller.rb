@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class OmniauthCallbacksController < Devise::OmniauthCallbacksController
+  extend ::Gitlab::Utils::Override
+
   include ActionView::Helpers::TextHelper
   include AuthenticatesWithTwoFactorForAdminMode
   include Devise::Controllers::Rememberable
@@ -12,8 +14,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
   include InternalRedirect
   include SafeFormatHelper
   include SynchronizeBroadcastMessageDismissals
-
-  ACTIVE_SINCE_KEY = 'active_since'
+  include AcceptsIamLoginChallenge
 
   # Following https://www.rfc-editor.org/rfc/rfc3986.txt
   # to check for the present of reserved characters
@@ -28,16 +29,24 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
 
   feature_category :system_access
 
-  # OAuth callbacks are authentication flows and must stay available while an
-  # organization is read-only, so the blanket write-blocking before_action from
-  # EnforcesReadOnlyOrganization must not intercept them. New-user creation is
-  # instead blocked precisely in Gitlab::Auth::OAuth::User#save, which raises
-  # NewUserOrganizationReadOnlyError (rescued in sign_in_user_flow), while
-  # existing-user sign-ins remain permitted.
-  skip_before_action :enforce_read_only_organization
-
   # To be used in ee version for raising error on user signup if user is from restricted country
   SignUpFromRestrictedCountyError = Class.new(StandardError)
+
+  # @param provider [Symbol, String] the provider name, such as :github or :iam_salesforce
+  # @return [void]
+  # @note An iam_ strategy runs its canonical provider's action, so checks such as the
+  #   Salesforce email verification apply to it too. The action is looked up when the
+  #   callback runs, so one defined later or only in EE is still found.
+  def self.alias_provider_action(provider)
+    return if method_defined?(provider, false)
+
+    canonical = provider.to_s.delete_prefix(AuthHelper::IAM_PROVIDER_PREFIX)
+    return alias_method(provider, :handle_omniauth) if canonical == provider.to_s
+
+    define_method(provider) do
+      respond_to?(canonical) ? method(canonical).call : handle_omniauth
+    end
+  end
 
   def handle_omniauth
     if ::AuthHelper.saml_providers.include?(oauth['provider'].to_sym)
@@ -47,10 +56,6 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     else
       omniauth_flow(Gitlab::Auth::OAuth)
     end
-  end
-
-  AuthHelper.providers_for_base_controller.each do |provider|
-    alias_method provider, :handle_omniauth
   end
 
   # overridden in EE
@@ -69,6 +74,8 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
   # the number of failed sign in attempts
   def failure
     update_login_counter_metric(failed_strategy.name, 'failed')
+    return handle_disabled_provider(failed_strategy.name) if signin_disabled_failure?
+
     log_saml_response if params.permit(:SAMLResponse)[:SAMLResponse]
 
     username = params.permit(:username)[:username].to_s
@@ -76,7 +83,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
       user = User.find_by_login(username)
 
       user&.increment_failed_attempts!
-      log_failed_login(username, failed_strategy.name)
+      log_failed_login(user || username, failed_strategy.name)
     end
 
     super
@@ -109,7 +116,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
   end
 
   def salesforce
-    if oauth.dig('extra', 'email_verified')
+    if email_verified?
       handle_omniauth
     else
       fail_salesforce_login
@@ -117,7 +124,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
   end
 
   def chatgpt
-    if oauth.dig('extra', 'raw_info', 'email_verified') == true
+    if email_verified?
       handle_omniauth
     else
       fail_chatgpt_login
@@ -128,7 +135,18 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     omniauth_flow(Gitlab::Auth::Atlassian)
   end
 
+  AuthHelper.providers_for_base_controller.each { |provider| alias_provider_action(provider) }
+
   private
+
+  # @return [Boolean] true only when the email_verified claim is exactly true
+  # @note Salesforce puts the claim in extra; ChatGPT and the IAM ID token put it in extra.raw_info.
+  def email_verified?
+    extra = oauth['extra'].to_h
+    raw_info = extra['raw_info']
+
+    extra['email_verified'] == true || (raw_info.is_a?(Hash) && raw_info['email_verified'] == true)
+  end
 
   def verify_redirect_fragment(fragment)
     if URI.decode_uri_component(fragment).match(INVALID_FRAGMENT_EXP)
@@ -151,16 +169,21 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     Gitlab::Auth::OAuth::BeforeRequestPhaseOauthLoginCounterIncrement.counter
   end
 
-  def log_failed_login(user, provider)
+  def log_failed_login(user_or_login, provider)
     # overridden in EE
   end
 
   def after_omniauth_failure_path_for(scope)
-    if Gitlab::CurrentSettings.admin_mode
-      return new_admin_session_path if current_user_mode.admin_mode_requested?
-    end
+    return new_admin_session_path if Gitlab::CurrentSettings.admin_mode && current_user_mode.admin_mode_requested?
+
+    challenge_params = pending_login_challenge_params
+    return new_user_session_path(challenge_params) if challenge_params.present?
 
     super
+  end
+
+  def after_sign_in_path_for(resource)
+    iam_login_challenge_redirect_path(resource) || super
   end
 
   def store_redirect_to
@@ -225,12 +248,12 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
   end
 
   def redirect_identity_link_failed(error_message)
-    redirect_to profile_account_path,
+    redirect_to profile_two_factor_auth_path,
       notice: safe_format(_("Authentication failed: %{error_message}"), error_message: error_message)
   end
 
   def redirect_identity_linked
-    redirect_to profile_account_path, notice: _('Authentication method updated')
+    redirect_to profile_two_factor_auth_path, notice: _('Authentication method updated')
   end
 
   def redirect_authorize_identity_link(identity_linker)
@@ -248,6 +271,8 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     session[:identity_link_provider] = oauth['provider']
     session[:identity_link_extern_uid] = oauth['uid']
     session[:identity_link_user_id] = existing_user_for_email_link.id
+    # A sign-in time held by an earlier, abandoned link flow would stop this flow from holding the challenge.
+    session.delete(:login_challenge_signed_in_at)
 
     store_location_for(:user, new_user_settings_identities_path(state: state))
 
@@ -258,7 +283,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
       label: label
     )
 
-    redirect_to new_user_session_path
+    redirect_to new_user_session_path_with_login_challenge
   end
 
   def build_auth_user(auth_user_class)
@@ -269,7 +294,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
 
   # Overridden in EE
   def build_auth_user_params
-    { organization_id: Current.organization.id }
+    { organization_id: Current.organization.id, sign_in_provider: sign_in_provider }
   end
 
   # Overridden in EE
@@ -325,8 +350,8 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     handle_disabled_provider
   rescue Gitlab::Auth::OAuth::User::SignupDisabledError
     handle_signup_error
-  rescue Gitlab::Auth::OAuth::User::NewUserOrganizationReadOnlyError
-    handle_new_user_organization_read_only
+  rescue Gitlab::Auth::OAuth::User::UsernameTooLongError
+    handle_username_too_long_error
   rescue SignUpFromRestrictedCountyError
     handle_signup_from_restricted_country_error
   end
@@ -339,11 +364,11 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
 
     flash[:alert] = sanitize(message)
 
-    redirect_to new_user_session_path
+    redirect_to new_user_session_path_with_login_challenge
   end
 
   def handle_signup_error
-    redirect_path = new_user_session_path
+    redirect_path = new_user_session_path_with_login_challenge
     label = Gitlab::Auth::OAuth::Provider.label_for(oauth['provider'])
     simple_url = Settings.gitlab.url.sub(%r{^https?://(www\.)?}i, '')
     message = [
@@ -381,10 +406,17 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     end
   end
 
+  # The strategy name before normalization, which disabled_oauth_sign_in_sources lists.
+  def sign_in_provider
+    oauth
+    @sign_in_provider.to_s
+  end
+
   def normalize_iam_provider!(auth)
     return unless auth
 
     iam_provider = auth['provider'].to_s
+    @sign_in_provider = iam_provider
     canonical = normalize_provider(iam_provider)
     return if canonical == iam_provider
 
@@ -398,20 +430,15 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
   end
 
   def fail_login(user)
-    log_failed_login(user.username, oauth['provider'])
+    log_failed_login(user, oauth['provider'])
 
-    return prompt_login_to_link_identity if prompt_login_to_link_identity?
+    return prompt_login_to_link_identity if existing_user_for_email_link
 
     @provider = Gitlab::Auth::OAuth::Provider.label_for(action_name)
     @error = user.errors.full_messages.to_sentence
+    @sign_in_path = new_user_session_path_with_login_challenge
 
     render 'errors/omniauth_error', layout: "oauth_error", status: :unprocessable_entity
-  end
-
-  def prompt_login_to_link_identity?
-    return false unless existing_user_for_email_link
-
-    Feature.enabled?(:link_omniauth_to_existing_user_on_login, existing_user_for_email_link)
   end
 
   def existing_user_for_email_link
@@ -434,11 +461,11 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
   def fail_login_with_message(message)
     flash[:alert] = message
 
-    redirect_to new_user_session_path
+    redirect_to new_user_session_path_with_login_challenge
   end
 
   def redirect_unverified_saml_initiation
-    redirect_to profile_account_path, notice: _('Request to link SAML account must be authorized')
+    redirect_to profile_two_factor_auth_path, notice: _('Request to link SAML account must be authorized')
   end
 
   def handle_identity_with_untrusted_extern_uid
@@ -451,21 +478,35 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
       label: label
     )
 
-    redirect_to new_user_session_path
+    redirect_to new_user_session_path_with_login_challenge
   end
 
-  def handle_new_user_organization_read_only
-    flash[:alert] = _('This organization is currently in read-only mode. ' \
-      'New account creation via SSO is currently unavailable.')
-
-    redirect_to new_user_session_path
+  def signin_disabled_failure?
+    request.env['omniauth.error.type'] == OmniAuth::Strategies::CellsAwareOpenidConnect::SIGNIN_DISABLED_ERROR
   end
 
-  def handle_disabled_provider
-    label = Gitlab::Auth::OAuth::Provider.label_for(oauth['provider'])
+  def handle_disabled_provider(provider = oauth['provider'])
+    label = Gitlab::Auth::OAuth::Provider.label_for(provider)
     flash[:alert] = safe_format(_("Signing in using %{label} has been disabled"), label: label)
 
-    redirect_to new_user_session_path
+    redirect_to disabled_provider_redirect_path
+  end
+
+  def disabled_provider_redirect_path
+    return new_user_session_path_with_login_challenge unless current_user
+    return new_admin_session_path if admin_mode_request?
+
+    profile_two_factor_auth_path
+  end
+
+  def handle_username_too_long_error
+    flash[:alert] = format(
+      _('The username provided by your identity provider is too long (maximum %{max_length} characters). ' \
+        'Contact your administrator.'),
+      max_length: ::User::MAX_USERNAME_LENGTH
+    )
+
+    redirect_to new_user_session_path_with_login_challenge
   end
 
   def log_audit_event(user, options = {}, name = 'authenticated_with_oauth')
@@ -541,6 +582,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     auth_user = build_auth_user(auth_user_class)
 
     return fail_admin_mode_invalid_credentials unless omniauth_identity_matches_current_user?
+    return fail_admin_mode_invalid_credentials unless admin_access_after_sync?(auth_user)
 
     if current_user.two_factor_enabled? && !auth_user.bypass_two_factor?
       admin_mode_prompt_for_two_factor(current_user)
@@ -558,8 +600,17 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     current_user.matches_identity?(oauth['provider'], oauth['uid'])
   end
 
+  # Overridden in EE
+  def admin_access_after_sync?(_auth_user)
+    true
+  end
+
   def fail_admin_mode_invalid_credentials
-    redirect_to new_admin_session_path, alert: _('Invalid login or password')
+    # Re-entry can revoke admin access, and the admin-only Admin Mode page would then 404. Load a fresh
+    # record because `current_user` holds the admin flag (and memoized access) from before the sync.
+    path = User.find(current_user.id).can_access_admin_area? ? new_admin_session_path : root_path
+
+    redirect_to path, alert: _('Invalid login or password')
   end
 
   def persist_accepted_terms_if_required(user)
@@ -605,6 +656,66 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
 
   def log_saml_response
     ParameterFilters::SamlResponse.log(params.permit(:SAMLResponse)[:SAMLResponse].dup)
+  end
+
+  # @note When nobody is signed in, an IAM sign-in takes the organization from the user who
+  #   owns the external account, never from the organization_id parameter.
+  override :set_current_organization
+  def set_current_organization
+    return super unless federated_login_enabled?
+
+    user = current_user || iam_identity_user
+
+    ::Current.organization_resolver ||= Gitlab::Current::Organization.new(
+      params: organization_params,
+      user: user,
+      rack_env: request.env
+    )
+
+    ::Current.organization = ::Current.organization_resolver.organization unless ::Current.organization_assigned
+
+    set_data_context(user: user)
+
+    log_organization_id_mismatch
+  end
+
+  # @note Gives no user for an identity that is not trusted. The sign-in refuses that identity afterwards.
+  def iam_identity_user
+    return unless iam_provider?(sign_in_provider)
+
+    Gitlab::Auth::OAuth::User.find_by_uid_and_provider(oauth['uid'], oauth['provider'])
+  rescue Gitlab::Auth::OAuth::User::IdentityWithUntrustedExternUidError
+    nil
+  end
+  strong_memoize_attr :iam_identity_user
+
+  # @note IAM adds organization_id so that the HTTP Router can choose the cell. A value that
+  #   differs from the organization of the user is only logged.
+  def log_organization_id_mismatch
+    return if current_user
+    return unless iam_identity_user
+    return unless organization_id_param
+    return unless organization_id_mismatch?
+
+    Gitlab::AppJsonLogger.info(
+      Labkit::Fields::CLASS_NAME => self.class.name,
+      message: 'organization_id of the IAM callback differs from the organization of the user',
+      Labkit::Fields::GL_USER_ID => iam_identity_user.id,
+      Labkit::Fields::GL_ORGANIZATION_ID => iam_identity_user.organization_id,
+      received_organization_id: received_organization_id
+    )
+  end
+
+  def organization_id_mismatch?
+    received_organization_id != iam_identity_user.organization_id
+  end
+
+  def received_organization_id
+    Integer(organization_id_param, 10, exception: false)
+  end
+
+  def organization_id_param
+    params.permit(:organization_id)[:organization_id].presence
   end
 end
 

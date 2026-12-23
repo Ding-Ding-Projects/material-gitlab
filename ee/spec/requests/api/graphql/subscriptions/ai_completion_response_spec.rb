@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe 'Subscriptions::AiCompletionResponse', feature_category: :duo_chat do
+RSpec.describe 'Subscriptions::AiCompletionResponse', feature_category: :chat_engine do
   include GraphqlHelpers
   include Graphql::Subscriptions::Notes::Helper
 
@@ -15,6 +15,7 @@ RSpec.describe 'Subscriptions::AiCompletionResponse', feature_category: :duo_cha
   let_it_be(:thread) { create(:ai_conversation_thread) }
 
   let(:current_user) { nil }
+  let(:access_token) { nil }
   let(:requested_user) { current_user }
   let(:ai_completion_response) { graphql_dig_at(graphql_data(response[:result]), :ai_completion_response) }
   let(:request_id) { 'uuid' }
@@ -55,7 +56,8 @@ RSpec.describe 'Subscriptions::AiCompletionResponse', feature_category: :duo_cha
   let(:subscribe) do
     mock_channel = Graphql::Subscriptions::ActionCable::MockActionCable.get_mock_channel
 
-    GitlabSchema.execute(subscription_query, context: { current_user: current_user, channel: mock_channel })
+    GitlabSchema.execute(subscription_query,
+      context: { current_user: current_user, channel: mock_channel, access_token: access_token }.compact)
 
     mock_channel
   end
@@ -163,6 +165,31 @@ RSpec.describe 'Subscriptions::AiCompletionResponse', feature_category: :duo_cha
       let(:subscription_arguments) { "userId: \"#{current_user.to_gid}\", aiAction: CHAT" }
 
       it_behaves_like 'on success'
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:access_token) do
+        create(:granular_pat, user: guest, boundary: ::Authz::Boundary.for(:user),
+          permissions: ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name)
+      end
+
+      context 'with read_duo_conversation' do
+        let(:permission) { :read_duo_conversation }
+
+        it 'receives the message and its extras', :aggregate_failures do
+          expect(ai_completion_response['content']).to eq(content)
+          expect(ai_completion_response['threadId']).to eq(thread.to_global_id.to_s)
+          expect(ai_completion_response['extras']).to eq(extras)
+        end
+      end
+
+      context 'with only delete_duo_conversation' do
+        let(:permission) { :delete_duo_conversation }
+
+        it 'does not receive the message' do
+          expect(ai_completion_response).to be_nil
+        end
+      end
     end
   end
 

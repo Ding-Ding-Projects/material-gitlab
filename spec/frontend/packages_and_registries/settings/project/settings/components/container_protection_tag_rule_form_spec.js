@@ -106,10 +106,14 @@ describe('Container Protection Rule Form', () => {
           expect(wrapper.findByText(errorMessage).exists()).toBe(true);
         });
 
-        it('when submitted does not make graphql request', async () => {
-          await findForm().trigger('submit');
+        describe('when submitted', () => {
+          beforeEach(async () => {
+            await findForm().trigger('submit');
+          });
 
-          expect(createMutationResolver).not.toHaveBeenCalled();
+          it('does not make graphql request', () => {
+            expect(createMutationResolver).not.toHaveBeenCalled();
+          });
         });
       });
     });
@@ -243,18 +247,21 @@ describe('Container Protection Rule Form', () => {
         expect(updateMutationResolver).not.toHaveBeenCalled();
       });
 
-      it('emits event "submit" when apollo mutation successful', async () => {
-        mountComponentWithApollo();
+      describe('when apollo mutation successful', () => {
+        beforeEach(async () => {
+          mountComponentWithApollo();
+          await submitForm();
+        });
 
-        await submitForm();
+        it('emits event "submit"', () => {
+          expect(wrapper.emitted('submit')).toBeDefined();
+          const expectedEventSubmitPayload =
+            createContainerProtectionTagRuleMutationPayload.data.createContainerProtectionTagRule
+              .containerProtectionTagRule;
+          expect(wrapper.emitted('submit')[0]).toEqual([expectedEventSubmitPayload]);
 
-        expect(wrapper.emitted('submit')).toBeDefined();
-        const expectedEventSubmitPayload =
-          createContainerProtectionTagRuleMutationPayload.data.createContainerProtectionTagRule
-            .containerProtectionTagRule;
-        expect(wrapper.emitted('submit')[0]).toEqual([expectedEventSubmitPayload]);
-
-        expect(wrapper.emitted()).not.toHaveProperty('cancel');
+          expect(wrapper.emitted()).not.toHaveProperty('cancel');
+        });
       });
 
       describe.each`
@@ -313,20 +320,23 @@ describe('Container Protection Rule Form', () => {
         });
       });
 
-      it('emits event "submit" when apollo mutation successful', async () => {
-        mountComponentWithApollo({
-          props: { rule },
+      describe('when apollo mutation successful', () => {
+        beforeEach(async () => {
+          mountComponentWithApollo({
+            props: { rule },
+          });
+          await submitForm();
         });
 
-        await submitForm();
+        it('emits event "submit"', () => {
+          expect(wrapper.emitted('submit')).toBeDefined();
+          const expectedEventSubmitPayload =
+            updateContainerProtectionTagRuleMutationPayload.data.updateContainerProtectionTagRule
+              .containerProtectionTagRule;
+          expect(wrapper.emitted('submit')[0]).toEqual([expectedEventSubmitPayload]);
 
-        expect(wrapper.emitted('submit')).toBeDefined();
-        const expectedEventSubmitPayload =
-          updateContainerProtectionTagRuleMutationPayload.data.updateContainerProtectionTagRule
-            .containerProtectionTagRule;
-        expect(wrapper.emitted('submit')[0]).toEqual([expectedEventSubmitPayload]);
-
-        expect(wrapper.emitted()).not.toHaveProperty('cancel');
+          expect(wrapper.emitted()).not.toHaveProperty('cancel');
+        });
       });
 
       describe.each`

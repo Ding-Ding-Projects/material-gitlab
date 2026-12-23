@@ -3,16 +3,17 @@
 class GroupGroupLink < ApplicationRecord
   include Expirable
 
-  belongs_to :shared_group, class_name: 'Group', foreign_key: :shared_group_id
-  belongs_to :shared_with_group, class_name: 'Group', foreign_key: :shared_with_group_id
+  belongs_to :shared_group, class_name: 'Group'
+  belongs_to :shared_with_group, class_name: 'Group'
 
   validates :shared_group, presence: true
   validates :shared_group_id, uniqueness: { scope: [:shared_with_group_id],
                                             message: N_('The group has already been shared with this group') }
   validates :shared_with_group, presence: true
-  validates :group_access, inclusion: { in: Gitlab::Access.all_values }, presence: true
+  validates :group_access, inclusion: { in: Gitlab::Access.values_with_minimal_access }, presence: true
 
   scope :guests, -> { where(group_access: Gitlab::Access::GUEST) }
+  scope :minimal_access, -> { where(group_access: Gitlab::Access::MINIMAL_ACCESS) }
   scope :non_guests, -> { where('group_group_links.group_access > ?', Gitlab::Access::GUEST) }
   scope :for_shared_groups, ->(group_ids) { where(shared_group_id: group_ids) }
   scope :for_shared_with_groups, ->(group_ids) { where(shared_with_group_id: group_ids) }
@@ -73,7 +74,7 @@ class GroupGroupLink < ApplicationRecord
   end
 
   def human_access
-    Gitlab::Access.human_access(self.group_access)
+    Gitlab::Access.human_access(group_access)
   end
 end
 

@@ -4,6 +4,24 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/; // yyyy-mm-dd format
 
 /**
+ * The {@link Intl.Locale.hourCycle} the user prefers, from their time format preference.
+ * Use it when you build your own `Intl.DateTimeFormat`, for example one that formats in UTC.
+ *
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Locale/hourCycle
+ * @returns {undefined|'h12'|'h23'}
+ */
+export const getPreferredHourCycle = () => {
+  switch (window.gon?.time_display_format) {
+    case 1:
+      return 'h12';
+    case 2:
+      return 'h23';
+    default:
+      return undefined;
+  }
+};
+
+/**
  * Format a Date with the help of {@link DateTimeFormat.asDateTime}
  *
  * Note: In case you can use localeDateFormat.asDateTime directly, please do that.
@@ -44,6 +62,16 @@ export const DATE_TIME_FULL_FORMAT = 'asDateTimeFull';
  * localeDateFormat[DATE_TIME_FULL_WITH_WEEKDAY_FORMAT].format(date) // returns 'Sunday, July 6, 2020 at 2:43:12 PM GMT'
  */
 export const DATE_TIME_FULL_WITH_WEEKDAY_FORMAT = 'asDateTimeFullWithWeekday';
+
+/**
+ * Format a Date with the help of {@link DateTimeFormat.asDateFullWithWeekday}
+ *
+ * Note: In case you can use localeDateFormat.asDateFullWithWeekday directly, please do that.
+ *
+ * @example
+ * localeDateFormat[DATE_FULL_WITH_WEEKDAY_FORMAT].format(date) // returns 'Sunday, July 6, 2020'
+ */
+export const DATE_FULL_WITH_WEEKDAY_FORMAT = 'asDateFullWithWeekday';
 
 /**
  * Format a Date with the help of {@link DateTimeFormat.asDate}
@@ -95,6 +123,7 @@ export const DATE_TIME_FORMATS = [
   DATE_WITH_TIME_AND_TIMEZONE_FORMAT,
   DATE_TIME_FULL_FORMAT,
   DATE_TIME_FULL_WITH_WEEKDAY_FORMAT,
+  DATE_FULL_WITH_WEEKDAY_FORMAT,
   DATE_ONLY_FORMAT,
   DATE_WITHOUT_YEAR_FORMAT,
   TIME_ONLY_FORMAT,
@@ -227,6 +256,31 @@ class DateTimeFormat {
         second: 'numeric',
         timeZoneName: 'short',
         hourCycle: DateTimeFormat.#hourCycle,
+      })
+    );
+  }
+
+  /**
+   * Locale aware formatter to a complete date time, including the day of the week.
+   *
+   * Use this formatter for tooltips where the day of week adds useful context.
+   * Use {@link DateTimeFormat.asDateTimeFull} if you don't need to show the day of the week.
+   *
+   * @example
+   * // en-US: returns something like Friday, July 6, 2020
+   * // en-GB: returns something like Friday, 6 July 2020
+   * localeDateFormat.asDateFullWithWeekday.format(date)
+   *
+   * @returns {DateTimeFormatter}
+   */
+  get asDateFullWithWeekday() {
+    return (
+      this.#formatters[DATE_FULL_WITH_WEEKDAY_FORMAT] ||
+      this.#createFormatter(DATE_FULL_WITH_WEEKDAY_FORMAT, {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
       })
     );
   }
@@ -406,21 +460,8 @@ class DateTimeFormat {
     return date;
   }
 
-  /**
-   * Internal method to determine the {@link Intl.Locale.hourCycle} a user prefers.
-   *
-   * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Locale/hourCycle
-   * @returns {undefined|'h12'|'h23'}
-   */
   static get #hourCycle() {
-    switch (window.gon?.time_display_format) {
-      case 1:
-        return 'h12';
-      case 2:
-        return 'h23';
-      default:
-        return undefined;
-    }
+    return getPreferredHourCycle();
   }
 }
 

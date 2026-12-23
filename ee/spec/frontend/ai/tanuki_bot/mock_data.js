@@ -1,7 +1,6 @@
 import { MESSAGE_MODEL_ROLES } from '@gitlab/duo-ui';
 import {
   MESSAGE_TYPES,
-  SOURCE_TYPES,
   CHAT_RESET_MESSAGE,
   CHAT_CLEAR_MESSAGE,
   CHAT_INCLUDE_MESSAGE,
@@ -25,27 +24,27 @@ export const MOCK_SLASH_COMMANDS = {
   },
 };
 
-export const MOCK_SOURCE_TYPES = {
+const MOCK_SOURCE_TYPES = {
   HANDBOOK: {
     title: 'GitLab Handbook',
-    source_type: SOURCE_TYPES.HANDBOOK.value,
+    source_type: 'handbook',
     source_url: `${PROMO_URL}/handbook/`,
   },
   DOC: {
     stage: 'Mock Stage',
     group: 'Mock Group',
-    source_type: SOURCE_TYPES.DOC.value,
+    source_type: 'doc',
     source_url: `${PROMO_URL}/company/team/`,
   },
   BLOG: {
     date: '2023-04-21',
     author: 'Test User',
-    source_type: SOURCE_TYPES.BLOG.value,
+    source_type: 'blog',
     source_url: `${PROMO_URL}/blog/`,
   },
 };
 
-export const MOCK_SOURCES = Object.values(MOCK_SOURCE_TYPES);
+const MOCK_SOURCES = Object.values(MOCK_SOURCE_TYPES);
 
 export const MOCK_TANUKI_MESSAGE = {
   id: '123',
@@ -163,7 +162,7 @@ export const MOCK_THREADS_RESPONSE = {
   },
 };
 
-export const MOCK_AI_RESOURCE_DATA = JSON.stringify({
+const MOCK_AI_RESOURCE_DATA = JSON.stringify({
   type: 'issue',
   id: 789,
   title: 'Test Issue',
@@ -176,6 +175,20 @@ export const MOCK_CONTEXT_PRESETS_RESPONSE = {
         'What changes were requested by reviewers?',
         'What concerns remain unresolved in this MR?',
         'What changed in this diff?',
+      ],
+      questionCategories: [
+        {
+          key: 'merge_request',
+          title: '!42',
+          contextual: true,
+          questions: ['What changed in this diff?'],
+        },
+        {
+          key: 'development',
+          title: 'Development',
+          contextual: false,
+          questions: ['Show me automated testing strategies'],
+        },
       ],
       aiResourceData: MOCK_AI_RESOURCE_DATA,
     },
@@ -274,24 +287,5 @@ export const THREADLIST = [
     createdAt: '2025-01-24T14:28:50Z',
     conversationType: 'DUO_CHAT',
     title: 'The Curious Incident of the Bug in the Runtime',
-  },
-];
-
-export const AGENTIC_THREADLIST = [
-  {
-    __typename: 'DuoWorkflow',
-    id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/1801035',
-    lastUpdatedAt: '2025-01-31T13:45:20Z',
-    title: 'Help me refactor this authentication module',
-    aiCatalogItemVersionId: null,
-    agentName: 'GitLab Duo',
-  },
-  {
-    __typename: 'DuoWorkflow',
-    id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/1796032',
-    lastUpdatedAt: '2025-01-31T17:40:02Z',
-    title: 'Analyze repository activity for the past week',
-    aiCatalogItemVersionId: null,
-    agentName: 'Data Analyst',
   },
 ];

@@ -1,4 +1,4 @@
-import { safeDump, safeLoad } from 'js-yaml';
+import { parsePolicyYaml, stringifyPolicyYaml } from 'ee/security_orchestration/policy_yaml';
 import { PIPELINE_EXECUTION_POLICY_TYPE } from 'ee/security_orchestration/components/constants';
 import { fromYaml } from 'ee/security_orchestration/components/utils';
 import { hasInvalidKey } from '../utils';
@@ -31,7 +31,12 @@ export const updatePolicyStrategy = ({ policy, strategy }) => {
   // `variables_override` is not supported by schedule type at the moment and needs to be handled differently.
   // Addressed by https://gitlab.com/gitlab-org/gitlab/-/issues/543105.
   if (strategy === SCHEDULE) {
-    const { pipeline_config_strategy, variables_override, ...oldPolicy } = policy;
+    const {
+      pipeline_config_strategy,
+      variables_override,
+      enforce_on_child_pipelines,
+      ...oldPolicy
+    } = policy;
     newPolicy = {
       ...oldPolicy,
       schedules: [DEFAULT_SCHEDULE],
@@ -93,7 +98,7 @@ const getPolicyType = (manifest) => {
   const pipelineExecutionPolicyType = PIPELINE_EXECUTION_POLICY_TYPE;
 
   try {
-    const parsedYaml = safeLoad(manifest, { json: true });
+    const parsedYaml = parsePolicyYaml(manifest);
 
     if (parsedYaml.type) {
       return parsedYaml.type;
@@ -149,5 +154,5 @@ export const getInitialPolicy = (defaultPolicy, params = {}) => {
     },
   );
 
-  return safeDump(newPolicy);
+  return stringifyPolicyYaml(newPolicy);
 };

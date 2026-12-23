@@ -208,7 +208,48 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
     allow(diff_file).to receive(:old_blob) { old_blob }
   end
 
-  subject { described_class.new(diff_file, position) }
+  subject(:unfolder) { described_class.new(diff_file, position) }
+
+  context 'when the old blob no longer resolves at the recorded base_sha' do
+    let(:position) { build(:text_diff_position, old_line: 43, new_line: 40) }
+
+    before do
+      allow(diff_file).to receive(:old_blob).and_return(nil)
+    end
+
+    it 'bails instead of raising', :aggregate_failures do
+      expect { unfolder }.not_to raise_error
+      expect(unfolder.unfold_required?).to be(false)
+      expect(unfolder.unfolded_diff_lines).to be_nil
+    end
+
+    context 'when the unfold_diff_note_large_blob feature flag is enabled' do
+      before do
+        stub_feature_flags(unfold_diff_note_large_blob: true)
+      end
+
+      it 'bails instead of raising', :aggregate_failures do
+        expect { unfolder }.not_to raise_error
+        expect(unfolder.unfold_required?).to be(false)
+        expect(unfolder.unfolded_diff_lines).to be_nil
+      end
+    end
+
+    # The flag is stubbed explicitly so this keeps exercising the
+    # BlobHelper#lines fallback, which is the branch that used to raise,
+    # even once the flag defaults to enabled.
+    context 'when the unfold_diff_note_large_blob feature flag is disabled' do
+      before do
+        stub_feature_flags(unfold_diff_note_large_blob: false)
+      end
+
+      it 'treats the missing blob as empty instead of raising', :aggregate_failures do
+        expect { unfolder }.not_to raise_error
+        expect(unfolder.unfold_required?).to be(false)
+        expect(unfolder.unfolded_diff_lines).to be_nil
+      end
+    end
+  end
 
   context 'when the old blob is larger than 1 MB (BlobHelper#lines is empty)' do
     let(:old_blob) { Blob.decorate(Gitlab::Git::Blob.new(data: raw_old_blob, size: 2.megabytes)) }
@@ -216,8 +257,8 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
 
     it 'unfolds from the raw blob data instead of bailing', :aggregate_failures do
       expect(old_blob.lines).to be_empty
-      expect(subject.unfold_required?).to be(true)
-      expect(subject.unfolded_diff_lines).to be_present
+      expect(unfolder.unfold_required?).to be(true)
+      expect(unfolder.unfolded_diff_lines).to be_present
     end
 
     context 'when the unfold_diff_note_large_blob feature flag is disabled' do
@@ -227,8 +268,8 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
 
       it 'bails because BlobHelper#lines is empty', :aggregate_failures do
         expect(old_blob.lines).to be_empty
-        expect(subject.unfold_required?).to be(false)
-        expect(subject.unfolded_diff_lines).to be_nil
+        expect(unfolder.unfold_required?).to be(false)
+        expect(unfolder.unfolded_diff_lines).to be_nil
       end
     end
   end
@@ -251,7 +292,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
 
     it 'does not raise when counting lines in the capped blob data', :aggregate_failures do
       expect(old_blob.data.byteslice(0, Gitlab::BlobHelper::MEGABYTE)).not_to be_valid_encoding
-      expect { subject.unfold_required? }.not_to raise_error
+      expect { unfolder.unfold_required? }.not_to raise_error
     end
   end
 
@@ -270,7 +311,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
 
     it 'counts lines by \n like the diff, so the out-of-range old_line bails', :aggregate_failures do
       expect(old_blob.lines.size).to eq(4) # BlobHelper#lines over-counts via \r
-      expect(subject.unfold_required?).to be(false)
+      expect(unfolder.unfold_required?).to be(false)
     end
 
     context 'when the unfold_diff_note_large_blob feature flag is disabled' do
@@ -279,27 +320,77 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'falls back to BlobHelper#lines, whose \r over-count keeps old_line 3 in range' do
-        expect(subject.unfold_required?).to be(true)
+        expect(unfolder.unfold_required?).to be(true)
       end
     end
   end
 
-  context 'position requires a middle expansion and new match lines' do
+  describe 'extend_to' do
+    subject(:unfolder) { described_class.new(diff_file, position, extend_to: extend_to) }
+
+    let(:unfolded_old_lines) { unfolder.blob_lines.map(&:old_line) }
+
+    context 'when it is below the position inside the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 30, new_line: 27) }
+      let(:extend_to) { 40 }
+
+      it 'unfolds from the position down to it, with context' do
+        expect(unfolded_old_lines).to eq((27..43).to_a)
+      end
+    end
+
+    context 'when it is past the end of the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 50, new_line: 47) }
+      let(:extend_to) { 63 }
+
+      it 'unfolds to the end of the gap and drops the bottom match line', :aggregate_failures do
+        expect(unfolded_old_lines).to eq((47..61).to_a)
+
+        lines = unfolder.unfolded_diff_lines
+        line_62 = lines.index { |line| line.type != 'match' && line.old_pos == 62 }
+        expect(lines[line_62 - 1]).to have_attributes(old_pos: 61, new_pos: 58, type: nil)
+      end
+    end
+
+    context 'when it is not a valid line number below the last hunk' do
+      let(:position) { build(:text_diff_position, old_line: 107, new_line: 99) }
+      let(:unfolded_without_extend_to) { described_class.new(diff_file, position).blob_lines.map(&:old_line) }
+
+      where(:extend_to) { [2**64, 0, '120'] }
+
+      with_them do
+        it 'unfolds around the position only' do
+          expect(unfolded_old_lines).to eq(unfolded_without_extend_to)
+        end
+      end
+    end
+
+    context 'when it is before the start of the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 20, new_line: 17) }
+      let(:extend_to) { 5 }
+
+      it 'unfolds from the start of the gap' do
+        expect(unfolded_old_lines).to eq((16..23).to_a)
+      end
+    end
+  end
+
+  context 'when position requires a middle expansion and new match lines' do
     let(:position) do
       build(:text_diff_position, old_line: 43, new_line: 40)
     end
 
-    context 'old_line is an invalid number' do
+    context 'when old_line is an invalid number' do
       let(:position) do
         build(:text_diff_position, old_line: "foo", new_line: 40)
       end
 
       it 'fails gracefully' do
-        expect(subject.unfolded_diff_lines).to be_nil
+        expect(unfolder.unfolded_diff_lines).to be_nil
       end
     end
 
-    context 'blob lines' do
+    context 'for blob lines' do
       let(:expected_blob_lines) do
         [[40, 40, "             \"config-opts\": [ \"--disable-introspection\" ],"],
           [41, 41, "             \"sources\": ["],
@@ -311,7 +402,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'returns the extracted blob lines correctly' do
-        extracted_lines = subject.blob_lines
+        extracted_lines = unfolder.blob_lines
 
         expect(extracted_lines.size).to eq(7)
 
@@ -321,7 +412,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
     end
 
-    context 'diff lines' do
+    context 'for diff lines' do
       let(:expected_diff_lines) do
         [[7, 7, "@@ -7,9 +7,6 @@"],
           [7, 7, "     \"tags\": [\"devel\", \"development\", \"nightly\"],"],
@@ -373,7 +464,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'return merge of blob lines with diff lines correctly' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         expected_diff_lines.each_with_index do |expected_line, i|
           line = new_diff_lines[i]
@@ -383,7 +474,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'merged lines have correct line codes' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         new_diff_lines.each_with_index do |line, i|
           old_pos = expected_diff_lines[i][0]
@@ -397,12 +488,12 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
     end
   end
 
-  context 'position requires a middle expansion and no top match line' do
+  context 'when position requires a middle expansion and no top match line' do
     let(:position) do
       build(:text_diff_position, old_line: 16, new_line: 17)
     end
 
-    context 'blob lines' do
+    context 'for blob lines' do
       let(:expected_blob_lines) do
         [[16, 16, "         \"--filesystem=xdg-run/dconf\", \"--filesystem=~/.config/dconf:ro\","],
           [17, 17, "         \"--talk-name=ca.desrt.dconf\", \"--env=DCONF_USER_CONFIG_DIR=.config/dconf\""],
@@ -411,7 +502,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'returns the extracted blob lines correctly' do
-        extracted_lines = subject.blob_lines
+        extracted_lines = unfolder.blob_lines
 
         expect(extracted_lines.size).to eq(4)
 
@@ -421,7 +512,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
     end
 
-    context 'diff lines' do
+    context 'for diff lines' do
       let(:expected_diff_lines) do
         [[7, 7, "@@ -7,9 +7,6 @@"],
           [7, 7, "     \"tags\": [\"devel\", \"development\", \"nightly\"],"],
@@ -468,7 +559,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'return merge of blob lines with diff lines correctly' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         expected_diff_lines.each_with_index do |expected_line, i|
           line = new_diff_lines[i]
@@ -478,7 +569,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'merged lines have correct line codes' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         new_diff_lines.each_with_index do |line, i|
           old_pos = expected_diff_lines[i][0]
@@ -492,12 +583,12 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
     end
   end
 
-  context 'position requires a middle expansion and no bottom match line' do
+  context 'when position requires a middle expansion and no bottom match line' do
     let(:position) do
       build(:text_diff_position, old_line: 82, new_line: 79)
     end
 
-    context 'blob lines' do
+    context 'for blob lines' do
       let(:expected_blob_lines) do
         [[79, 79, "                 }"],
           [80, 80, "             ]"],
@@ -506,7 +597,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'returns the extracted blob lines correctly' do
-        extracted_lines = subject.blob_lines
+        extracted_lines = unfolder.blob_lines
 
         expect(extracted_lines.size).to eq(4)
 
@@ -516,7 +607,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
     end
 
-    context 'diff lines' do
+    context 'for diff lines' do
       let(:expected_diff_lines) do
         [[7, 7, "@@ -7,9 +7,6 @@"],
           [7, 7, "     \"tags\": [\"devel\", \"development\", \"nightly\"],"],
@@ -563,7 +654,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'return merge of blob lines with diff lines correctly' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         expected_diff_lines.each_with_index do |expected_line, i|
           line = new_diff_lines[i]
@@ -573,7 +664,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'merged lines have correct line codes' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         new_diff_lines.each_with_index do |line, i|
           old_pos = expected_diff_lines[i][0]
@@ -587,12 +678,12 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
     end
   end
 
-  context 'position requires a short top expansion' do
+  context 'when position requires a short top expansion' do
     let(:position) do
       build(:text_diff_position, old_line: 6, new_line: 6)
     end
 
-    context 'blob lines' do
+    context 'for blob lines' do
       let(:expected_blob_lines) do
         [[3, 3, "     \"runtime\": \"org.gnome.Platform\","],
           [4, 4, "     \"runtime-version\": \"master\","],
@@ -601,7 +692,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'returns the extracted blob lines correctly' do
-        extracted_lines = subject.blob_lines
+        extracted_lines = unfolder.blob_lines
 
         expect(extracted_lines.size).to eq(4)
 
@@ -611,7 +702,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
     end
 
-    context 'diff lines' do
+    context 'for diff lines' do
       let(:expected_diff_lines) do
         # New match line
         [[3, 3, "@@ -3,4+3,4 @@"],
@@ -655,7 +746,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'return merge of blob lines with diff lines correctly' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         expected_diff_lines.each_with_index do |expected_line, i|
           line = new_diff_lines[i]
@@ -665,7 +756,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'merged lines have correct line codes' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         new_diff_lines.each_with_index do |line, i|
           old_pos = expected_diff_lines[i][0]
@@ -679,24 +770,24 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
     end
   end
 
-  context 'position sits between two match lines (no expasion needed)' do
+  context 'when position sits between two match lines (no expansion needed)' do
     let(:position) do
       build(:text_diff_position, old_line: 64, new_line: 61)
     end
 
-    context 'diff lines' do
+    context 'for diff lines' do
       it 'returns nil' do
-        expect(subject.unfolded_diff_lines).to be_nil
+        expect(unfolder.unfolded_diff_lines).to be_nil
       end
     end
   end
 
-  context 'position requires bottom expansion and new match lines' do
+  context 'when position requires bottom expansion and new match lines' do
     let(:position) do
       build(:text_diff_position, old_line: 107, new_line: 99)
     end
 
-    context 'blob lines' do
+    context 'for blob lines' do
       let(:expected_blob_lines) do
         [[104, 104, "     \"sdk\": \"foo\","],
           [105, 105, "     \"command\": \"foo\","],
@@ -708,7 +799,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'returns the extracted blob lines correctly' do
-        extracted_lines = subject.blob_lines
+        extracted_lines = unfolder.blob_lines
 
         expect(extracted_lines.size).to eq(7)
 
@@ -718,7 +809,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
     end
 
-    context 'diff lines' do
+    context 'for diff lines' do
       let(:expected_diff_lines) do
         [[7, 7, "@@ -7,9 +7,6 @@"],
           [7, 7, "     \"tags\": [\"devel\", \"development\", \"nightly\"],"],
@@ -766,7 +857,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'return merge of blob lines with diff lines correctly' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         expected_diff_lines.each_with_index do |expected_line, i|
           line = new_diff_lines[i]
@@ -776,7 +867,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
 
       it 'merged lines have correct line codes' do
-        new_diff_lines = subject.unfolded_diff_lines
+        new_diff_lines = unfolder.unfolded_diff_lines
 
         new_diff_lines.each_with_index do |line, i|
           old_pos = expected_diff_lines[i][0]
@@ -789,12 +880,12 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
       end
     end
 
-    context 'position requires bottom expansion and no new match line' do
+    context 'when position requires bottom expansion and no new match line' do
       let(:position) do
         build(:text_diff_position, old_line: 95, new_line: 87)
       end
 
-      context 'blob lines' do
+      context 'for blob lines' do
         let(:expected_blob_lines) do
           [[94, 94, "                     \"url\": \"https://gitlab.gnome.org/GNOME/nautilus.git\""],
             [95, 95, "                 }"],
@@ -804,7 +895,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
         end
 
         it 'returns the extracted blob lines correctly' do
-          extracted_lines = subject.blob_lines
+          extracted_lines = unfolder.blob_lines
 
           expect(extracted_lines.size).to eq(5)
 
@@ -814,7 +905,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
         end
       end
 
-      context 'diff lines' do
+      context 'for diff lines' do
         let(:expected_diff_lines) do
           [[7, 7, "@@ -7,9 +7,6 @@"],
             [7, 7, "     \"tags\": [\"devel\", \"development\", \"nightly\"],"],
@@ -859,7 +950,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
         end
 
         it 'return merge of blob lines with diff lines correctly' do
-          new_diff_lines = subject.unfolded_diff_lines
+          new_diff_lines = unfolder.unfolded_diff_lines
 
           expected_diff_lines.each_with_index do |expected_line, i|
             line = new_diff_lines[i]
@@ -869,7 +960,7 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
         end
 
         it 'merged lines have correct line codes' do
-          new_diff_lines = subject.unfolded_diff_lines
+          new_diff_lines = unfolder.unfolded_diff_lines
 
           new_diff_lines.each_with_index do |line, i|
             old_pos = expected_diff_lines[i][0]
@@ -884,26 +975,26 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
     end
   end
 
-  context 'positioned on an image' do
+  context 'when positioned on an image' do
     let(:position) { build(:image_diff_position) }
 
     before do
       allow(old_blob).to receive(:binary?).and_return(binary?)
     end
 
-    context 'diff file is not text' do
+    context 'when diff file is not text' do
       let(:binary?) { true }
 
       it 'returns nil' do
-        expect(subject.unfolded_diff_lines).to be_nil
+        expect(unfolder.unfolded_diff_lines).to be_nil
       end
     end
 
-    context 'diff file is text' do
+    context 'when diff file is text' do
       let(:binary?) { false }
 
       it 'returns nil' do
-        expect(subject.unfolded_diff_lines).to be_nil
+        expect(unfolder.unfolded_diff_lines).to be_nil
       end
     end
   end

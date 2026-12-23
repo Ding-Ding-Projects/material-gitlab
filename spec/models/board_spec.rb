@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Board do
+RSpec.describe Board, feature_category: :planning_views do
   let_it_be(:project) { create(:project) }
   let_it_be(:other_project) { create(:project) }
 
   describe 'relationships' do
     it { is_expected.to belong_to(:project) }
 
-    it do
+    it 'has many lists ordered by type and position, deleted with the board' do
       is_expected.to have_many(:lists).order(list_type: :asc, position: :asc).dependent(:delete_all)
         .inverse_of(:board)
     end
@@ -38,7 +38,7 @@ RSpec.describe Board do
       context 'when project is present' do
         subject { described_class.new(project: project) }
 
-        it do
+        it 'validates that group is absent' do
           is_expected.to validate_absence_of(:group)
             .with_message(_("can't be specified if a project was already provided"))
         end
@@ -94,7 +94,7 @@ RSpec.describe Board do
 
     shared_examples 'board disabled_for?' do
       context 'when current user cannot create non backlog issues' do
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
 
       context 'when user can create backlog issues' do
@@ -102,14 +102,14 @@ RSpec.describe Board do
           board.resource_parent.add_reporter(user)
         end
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
 
         context 'when block_issue_repositioning is enabled' do
           before do
             stub_feature_flags(block_issue_repositioning: group)
           end
 
-          it { is_expected.to eq(true) }
+          it { is_expected.to be(true) }
         end
       end
     end

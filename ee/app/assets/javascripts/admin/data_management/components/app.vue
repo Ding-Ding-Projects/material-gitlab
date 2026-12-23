@@ -1,8 +1,8 @@
 <script>
 import { computed } from 'vue';
 import { GlKeysetPagination } from '@gitlab/ui';
-import GeoListTopBar from 'ee/geo_shared/list/components/geo_list_top_bar.vue';
-import GeoList from 'ee/geo_shared/list/components/geo_list.vue';
+import GeoListTopBar from 'ee/geo_domain/list/components/geo_list_top_bar.vue';
+import GeoList from 'ee/geo_domain/list/components/geo_list.vue';
 import { sprintf, s__ } from '~/locale';
 import {
   BULK_ACTIONS,

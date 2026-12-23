@@ -21,7 +21,7 @@ RSpec.describe 'Query.single_member_role', feature_category: :system_access do
   let_it_be(:member_role) { create(:member_role) }
   let_it_be(:user) { create(:user) }
 
-  subject do
+  subject(:member_role_data) do
     graphql_data['memberRole']
   end
 
@@ -47,7 +47,7 @@ RSpec.describe 'Query.single_member_role', feature_category: :system_access do
     it_behaves_like 'a working graphql query'
 
     it 'returns the requested member role' do
-      expect(subject).to eq({
+      expect(member_role_data).to eq({
         'id' => member_role.to_global_id.to_s,
         'name' => member_role.name,
         'membersCount' => group_members.count,
@@ -64,7 +64,7 @@ RSpec.describe 'Query.single_member_role', feature_category: :system_access do
     end
 
     it 'does not return a member role' do
-      expect(subject).to be_nil
+      expect(member_role_data).to be_nil
     end
   end
 end

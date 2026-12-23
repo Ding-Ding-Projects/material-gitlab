@@ -22,16 +22,16 @@ RSpec.describe GoogleCloud::ArtifactRegistry::Client, feature_category: :contain
 
   shared_context 'with a client double' do
     let(:config_double) do
-      instance_double('Google::Cloud::ArtifactRegistry::V1::ArtifactRegistry::Client::Configuration')
+      instance_double(Google::Cloud::ArtifactRegistry::V1::ArtifactRegistry::Client::Configuration)
     end
 
     let(:rpcs_double) do
-      instance_double('Google::Cloud::ArtifactRegistry::V1::ArtifactRegistry::Client::Configuration::Rpcs')
+      instance_double(Google::Cloud::ArtifactRegistry::V1::ArtifactRegistry::Client::Configuration::Rpcs)
     end
 
-    let(:rpc_list_docker_images_double) { instance_double('Gapic::Config::Method') }
-    let(:rpc_get_docker_image_double) { instance_double('Gapic::Config::Method') }
-    let(:client_double) { instance_double('::Google::Cloud::ArtifactRegistry::V1::ArtifactRegistry::Client') }
+    let(:rpc_list_docker_images_double) { instance_double(Gapic::Config::Method) }
+    let(:rpc_get_docker_image_double) { instance_double(Gapic::Config::Method) }
+    let(:client_double) { instance_double(::Google::Cloud::ArtifactRegistry::V1::ArtifactRegistry::Client) }
     let(:dummy_response) { Object.new }
 
     before do
@@ -42,8 +42,10 @@ RSpec.describe GoogleCloud::ArtifactRegistry::Client, feature_category: :contain
       allow(config_double).to receive(:credentials=)
         .with(instance_of(::Google::Cloud::ArtifactRegistry::V1::ArtifactRegistry::Credentials))
       allow(config_double).to receive(:rpcs).and_return(rpcs_double)
-      allow(rpcs_double).to receive(:list_docker_images).and_return(rpc_list_docker_images_double)
-      allow(rpcs_double).to receive(:get_docker_image).and_return(rpc_get_docker_image_double)
+      allow(rpcs_double).to receive_messages(
+        list_docker_images: rpc_list_docker_images_double,
+        get_docker_image: rpc_get_docker_image_double
+      )
       allow(rpc_list_docker_images_double).to receive(:metadata=)
       allow(rpc_get_docker_image_double).to receive(:metadata=)
       allow(::Google::Cloud::ArtifactRegistry::V1::ArtifactRegistry::Client).to receive(:new) do |_, &block|
@@ -99,7 +101,7 @@ RSpec.describe GoogleCloud::ArtifactRegistry::Client, feature_category: :contain
     let(:order_by) { nil }
     let(:list_response) do
       instance_double(
-        'Gapic::PagedEnumerable',
+        Gapic::PagedEnumerable,
         response: { docker_images: dummy_response, next_page_token: 'token' }
       )
     end

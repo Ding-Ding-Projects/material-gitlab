@@ -11,7 +11,6 @@ import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 
 import countriesQuery from 'ee/subscriptions/graphql/queries/countries.query.graphql';
-import countriesResolver from 'ee/subscriptions/graphql/resolvers';
 
 import InternationalPhoneInput from 'ee/users/identity_verification/components/international_phone_input.vue';
 import GlCountdown from '~/vue_shared/components/gl_countdown.vue';
@@ -41,7 +40,7 @@ describe('International Phone input component', () => {
   const findCountryFormGroup = () => wrapper.findByTestId('country-form-group');
   const findCountrySelect = () => wrapper.findComponentByTestId('country-form-select');
 
-  const findPhoneNumberFormGroup = () => wrapper.findByTestId('phone-number-form-group');
+  const findPhoneNumberFormGroup = () => wrapper.findComponentByTestId('phone-number-form-group');
   const findPhoneNumberInput = () => wrapper.findComponent(GlFormInput);
   const findInternationalDialCode = () => wrapper.findComponent(GlInputGroupText);
   const findCountdown = () => wrapper.findComponent(GlCountdown);
@@ -55,8 +54,7 @@ describe('International Phone input component', () => {
   const findSubmitButton = () => wrapper.findByTestId('submit-btn');
 
   const createMockApolloProvider = () => {
-    const mockResolvers = { countriesResolver };
-    const mockApollo = createMockApollo([], mockResolvers);
+    const mockApollo = createMockApollo();
 
     mockApollo.clients.defaultClient.cache.writeQuery({
       query: countriesQuery,
@@ -184,7 +182,7 @@ describe('International Phone input component', () => {
       expect(findPhoneNumberInput().attributes('type')).toBe('tel');
     });
 
-    it.each`
+    describe.each`
       value              | valid    | errorMessage
       ${'1800134678'}    | ${true}  | ${''}
       ${'123456789012'}  | ${true}  | ${''}
@@ -192,24 +190,25 @@ describe('International Phone input component', () => {
       ${'1300-123-123'}  | ${false} | ${I18N_PHONE_NUMBER_NAN_ERROR}
       ${'abc'}           | ${false} | ${I18N_PHONE_NUMBER_NAN_ERROR}
       ${''}              | ${false} | ${I18N_PHONE_NUMBER_BLANK_ERROR}
-    `(
-      'when the input has a value of $value, then its validity should be $valid',
-      async ({ value, valid, errorMessage }) => {
+    `('when the input has a value of $value', ({ valid, errorMessage, value }) => {
+      beforeEach(async () => {
         enterPhoneNumber(value);
 
         await nextTick();
+      });
 
+      it('has the expected validity', () => {
         const expectedState = valid ? 'true' : undefined;
 
-        expect(findPhoneNumberFormGroup().attributes('invalid-feedback')).toBe(errorMessage);
+        expect(findPhoneNumberFormGroup().props('invalidFeedback')).toBe(errorMessage);
         expect(findPhoneNumberFormGroup().attributes('state')).toBe(expectedState);
 
         expect(findPhoneNumberInput().attributes('state')).toBe(expectedState);
 
         const expectedButtonState = valid ? undefined : 'true';
         expect(findSubmitButton().attributes().disabled).toBe(expectedButtonState);
-      },
-    );
+      });
+    });
 
     it('should render injected value', () => {
       const number = '555';
@@ -249,7 +248,7 @@ describe('International Phone input component', () => {
         enterPhoneNumber('1800134678');
         await nextTick();
 
-        expect(findSubmitButton().attributes('disabled')).not.toBeUndefined();
+        expect(findSubmitButton().attributes('aria-disabled')).toBe('true');
       });
 
       describe('when GlCountdown emits a "timer-expired" event', () => {
@@ -397,6 +396,28 @@ describe('International Phone input component', () => {
 
       it('reloads the window', () => {
         expect(window.location.reload).toHaveBeenCalled();
+      });
+    });
+
+    describe('when the dial code requires credit card verification first', () => {
+      const errorMessage = 'Verify a payment method to continue.';
+      const reason = 'card_verification_required';
+
+      beforeEach(() => {
+        axiosMock
+          .onPost(SEND_CODE_PATH)
+          .reply(HTTP_STATUS_BAD_REQUEST, { message: errorMessage, reason });
+
+        submitForm();
+        return waitForPromises();
+      });
+
+      it('reloads the window so the wizard rebuilds with credit card first', () => {
+        expect(window.location.reload).toHaveBeenCalled();
+      });
+
+      it('does not render an error message', () => {
+        expect(createAlert).not.toHaveBeenCalled();
       });
     });
 

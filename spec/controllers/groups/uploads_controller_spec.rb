@@ -5,7 +5,9 @@ require 'spec_helper'
 RSpec.describe Groups::UploadsController, feature_category: :portfolio_management do
   include WorkhorseHelpers
 
-  let(:model) { create(:group, :public) }
+  let_it_be_with_reload(:model) { create(:group, :public) }
+  let_it_be(:user) { create(:user) }
+
   let(:params) do
     { group_id: model }
   end
@@ -16,7 +18,6 @@ RSpec.describe Groups::UploadsController, feature_category: :portfolio_managemen
   end
 
   let(:legacy_version) { UploadsActions::ID_BASED_UPLOAD_PATH_VERSION - 1 }
-  let(:user) { create(:user) }
 
   it_behaves_like 'handle uploads' do
     let(:uploader_class) { NamespaceFileUploader }
@@ -25,7 +26,7 @@ RSpec.describe Groups::UploadsController, feature_category: :portfolio_managemen
   context 'with a moved group' do
     let!(:upload) { create(:upload, :issuable_upload, :with_file, model: model) }
     let(:group) { model }
-    let(:old_path) { group.to_param + 'old' }
+    let(:old_path) { "#{group.to_param}old" }
     let!(:redirect_route) { model.redirect_routes.create!(path: old_path) }
     let(:upload_path) { File.basename(upload.path) }
 
@@ -76,6 +77,31 @@ RSpec.describe Groups::UploadsController, feature_category: :portfolio_managemen
 
           expect(response).not_to have_gitlab_http_status(:not_found)
         end
+      end
+    end
+
+    context 'when signed out on a public group with a public project', :clean_gitlab_redis_rate_limiting do
+      include_context 'with a 1 MB markdown upload byte budget'
+
+      let_it_be(:public_group) { create(:group, :public) }
+      let_it_be(:public_project) { create(:project, :public, group: public_group) }
+
+      let(:params) { { group_id: public_group } }
+
+      it 'budgets each IP address separately' do
+        spend_markdown_upload_bytes(1.megabyte, scope: { ip: '10.0.0.1' })
+        request.remote_addr = '10.0.0.2'
+
+        expect { create_upload }.to change { Upload.count }.by(1)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'rejects an upload over the budget from the same IP address' do
+        spend_markdown_upload_bytes(1.megabyte - file.size + 1, scope: { ip: '10.0.0.1' })
+        request.remote_addr = '10.0.0.1'
+
+        expect { create_upload }.not_to change { Upload.count }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
       end
     end
   end

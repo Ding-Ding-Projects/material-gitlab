@@ -9,10 +9,11 @@ module Ci
         ::Gitlab::Ci::Components::InstancePath
       ].freeze
 
-      def initialize(address:, current_user:, logger: nil)
+      def initialize(address:, current_user:, logger: nil, pipeline_policy_context: nil)
         @address = address
         @current_user = current_user
         @logger = logger
+        @pipeline_policy_context = pipeline_policy_context
       end
 
       def execute
@@ -22,11 +23,20 @@ module Ci
             reason: :unsupported_path)
         end
 
-        component_path = component_path_class.new(address: address, logger: logger)
+        component_path = component_path_class.new(
+          address: address, logger: logger, pipeline_policy_context: pipeline_policy_context)
 
         result = component_path.fetch_content!(current_user: current_user)
 
-        if result&.content
+        if result&.content && component_path.bundle
+          ServiceResponse.success(payload: {
+            content: result.content,
+            path: result.path,
+            bundle: component_path.bundle,
+            full_path: component_path.project_full_path,
+            reference: component_path.reference
+          })
+        elsif result&.content
           ServiceResponse.success(payload: {
             content: result.content,
             path: result.path,
@@ -39,12 +49,17 @@ module Ci
         elsif component_path.invalid_usage_for_latest?
           ServiceResponse.error(
             message: "#{error_prefix} The ~latest version reference is not supported for non-catalog resources. " \
-                     'Use a tag, branch, or commit SHA instead.',
+              'Use a tag, branch, or commit SHA instead.',
             reason: :invalid_usage)
         elsif component_path.invalid_usage_for_partial_semver?
           ServiceResponse.error(
             message: "#{error_prefix} The partial semantic version reference is not supported for " \
-                     'non-catalog resources. Use a tag, branch, or commit SHA instead.',
+              'non-catalog resources. Use a tag, branch, or commit SHA instead.',
+            reason: :invalid_usage)
+        elsif component_path.invalid_usage_for_unreleased_bundled_ref?
+          ServiceResponse.error(
+            message: "#{error_prefix} Only released versions of GitLab-maintained components can be used on " \
+              'this instance. Use a version such as `1.2.3`, `1.2`, or `~latest` instead.',
             reason: :invalid_usage)
         else
           ServiceResponse.error(message: "#{error_prefix} content not found", reason: :content_not_found)
@@ -63,7 +78,7 @@ module Ci
 
       private
 
-      attr_reader :current_user, :address, :logger
+      attr_reader :current_user, :address, :logger, :pipeline_policy_context
 
       def component_path_class
         COMPONENT_PATHS.find { |klass| klass.match?(address) }

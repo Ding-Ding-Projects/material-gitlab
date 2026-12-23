@@ -5,8 +5,8 @@ module Mutations
     class ProjectSettingsUpdate < BaseMutation
       graphql_name 'ProjectSettingsUpdate'
 
+      include Mutations::RateLimitable
       include FindsProject
-      include Gitlab::Utils::StrongMemoize
 
       authorize :admin_project
       authorize_granular_token permissions: :update_project, boundary_argument: :full_path, boundary_type: :project
@@ -26,6 +26,11 @@ module Mutations
         required: false,
         description: 'Indicates whether tool approval for Duo Workflow sessions is enabled for the project.'
 
+      argument :duo_auto_mode_enabled,
+        GraphQL::Types::Boolean,
+        required: false,
+        description: 'Indicates whether Duo Agent Platform auto mode is enabled for the project.'
+
       argument :duo_context_exclusion_settings,
         Types::Projects::Input::DuoContextExclusionSettingsInputType,
         required: false,
@@ -42,6 +47,26 @@ module Mutations
         required: false,
         description: 'Indicates whether AI audit events are stored for the project.',
         experiment: { milestone: '19.2' }
+
+      argument :ai_governance_dap_dashboard_enabled,
+        GraphQL::Types::Boolean,
+        required: false,
+        description: copy_field_description(Types::Projects::SettingType, :ai_governance_dap_dashboard_enabled),
+        experiment: { milestone: '19.7' }
+
+      argument :ai_governance_external_agents_dashboard_enabled,
+        GraphQL::Types::Boolean,
+        required: false,
+        description: copy_field_description(
+          Types::Projects::SettingType, :ai_governance_external_agents_dashboard_enabled
+        ),
+        experiment: { milestone: '19.7' }
+
+      argument :ai_governance_mcp_auditing_enabled,
+        GraphQL::Types::Boolean,
+        required: false,
+        description: copy_field_description(Types::Projects::SettingType, :ai_governance_mcp_auditing_enabled),
+        experiment: { milestone: '19.7' }
 
       field :project_settings,
         Types::Projects::SettingType,
@@ -69,9 +94,14 @@ module Mutations
         project = find_object(full_path)
         raise_resource_not_available_error! unless can_access?(project, args)
 
-        if args.key?(:ai_audit_events_storage_enabled) &&
-            !current_user.can?(:update_storage_ai_audit_events, project)
+        if ai_audit_events_storage_args(args).any? &&
+            !Ability.allowed?(current_user, :update_storage_ai_audit_events, project)
           raise_resource_not_available_error!
+        end
+
+        if args.keys.intersect?(::Ai::Governance::SubSettings::SETTINGS) &&
+            ::Feature.disabled?(:ai_governance_settings_page, project.root_ancestor, type: :wip)
+          raise Gitlab::Graphql::Errors::ArgumentError, 'AI Governance sub-settings are not available.'
         end
 
         # Process duo_context_exclusion_settings to convert it to a hash if present
@@ -83,6 +113,8 @@ module Mutations
 
         raise Gitlab::Graphql::Errors::ArgumentError, 'Must provide at least one argument' if args.empty?
 
+        verify_rate_limit!
+
         ::Projects::UpdateService.new(project, current_user, { project_setting_attributes: args }).execute
 
         {
@@ -92,6 +124,12 @@ module Mutations
       end
 
       private
+
+      def verify_rate_limit!
+        return unless Feature.enabled?(:namespace_update_rate_limit, current_user)
+
+        raise_if_rate_limited!(:namespace_update, scope: { user: current_user })
+      end
 
       def allowed?
         return true if ::Gitlab::Saas.feature_available?(:duo_chat_on_saas)
@@ -104,25 +142,28 @@ module Mutations
       def can_access?(project, args)
         return false unless project
 
-        return true if current_user.can?(:admin_project, project)
+        return true if Ability.allowed?(current_user, :admin_project, project)
 
-        return true if args.keys == [:ai_audit_events_storage_enabled] &&
-          current_user.can?(:update_storage_ai_audit_events, project)
+        return true if only_ai_audit_events_storage_settings?(args) &&
+          Ability.allowed?(current_user, :update_storage_ai_audit_events, project)
 
-        only_sec_ai_settings?(args, project) &&
-          current_user.can?(:update_sec_ai_workflow_settings, project)
+        only_sec_ai_settings?(args) &&
+          Ability.allowed?(current_user, :update_sec_ai_workflow_settings, project)
       end
 
-      def only_sec_ai_settings?(args, project)
-        setting_flags = ::EE::Projects::UpdateService::AI_WORKFLOW_SETTING_FEATURE_FLAGS
-        setting_keys = args.keys & setting_flags.keys
+      def ai_audit_events_storage_args(args)
+        args.keys & ::EE::Projects::UpdateService::AI_AUDIT_EVENTS_STORAGE_SETTINGS
+      end
+
+      def only_ai_audit_events_storage_settings?(args)
+        args.keys.any? && (args.keys - ::EE::Projects::UpdateService::AI_AUDIT_EVENTS_STORAGE_SETTINGS).empty?
+      end
+
+      def only_sec_ai_settings?(args)
+        allowed_settings = ::EE::Projects::UpdateService::AI_WORKFLOW_SETTINGS_ALWAYS_ALLOWED
 
         # Ensure the request contains only recognised AI workflow settings (no other arguments)
-        # rubocop:disable Gitlab/FeatureFlagKeyDynamic -- iterating over a fixed constant of setting-to-flag mappings
-        setting_keys.any? &&
-          setting_keys.size == args.keys.size &&
-          setting_keys.all? { |key| Feature.enabled?(setting_flags[key], project) }
-        # rubocop:enable Gitlab/FeatureFlagKeyDynamic
+        args.keys.any? && (args.keys - allowed_settings).empty?
       end
     end
   end

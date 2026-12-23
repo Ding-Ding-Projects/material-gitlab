@@ -6,28 +6,38 @@ module API
       module ListParams
         extend Grape::API::Helpers
 
+        # Same caps as the GraphQL work items list (MAX_FIELD_LIMIT and TIMEFRAME_LIMIT_YEARS).
+        ARRAY_FILTER_LIMIT = 100
+        TIMEFRAME_LIMIT_YEARS = 3.5
+
         params :work_items_filter_params do
           optional :ids, type: Array[Integer],
-            desc: 'Filter by work item IDs.',
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by work item IDs. Maximum of #{ARRAY_FILTER_LIMIT} values.",
             coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce
           optional :iids, type: Array[String],
-            desc: 'Filter by work item IIDs.',
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by work item IIDs. Maximum of #{ARRAY_FILTER_LIMIT} values.",
             coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
           optional :state, type: String,
             values: %w[opened closed all],
             desc: 'Filter by state. Values: opened, closed, or all.'
           optional :work_item_type_ids, type: Array[Integer],
-            desc: 'Filter by work item type IDs.',
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by work item type IDs. Maximum of #{ARRAY_FILTER_LIMIT} values.",
             coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce
           optional :work_item_type_names, type: Array[String],
-            desc: 'Filter by work item type names (case-insensitive). Supports custom types.',
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by work item type names (case-insensitive). Supports custom types. " \
+              "Maximum of #{ARRAY_FILTER_LIMIT} values.",
             coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
           mutually_exclusive :work_item_type_ids, :work_item_type_names
 
           optional :author_username, type: String,
             desc: 'Filter work items authored by one of the given usernames.'
           optional :assignee_usernames, type: Array[String],
-            desc: 'Filter by assignee usernames.',
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by assignee usernames. Maximum of #{ARRAY_FILTER_LIMIT} values.",
             coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
           optional :assignee_wildcard_id, type: String,
             values: %w[None Any Me],
@@ -35,11 +45,13 @@ module API
           mutually_exclusive :assignee_usernames, :assignee_wildcard_id
 
           optional :label_name, type: Array[String],
-            desc: 'Filter by label names.',
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by label names. Maximum of #{ARRAY_FILTER_LIMIT} values.",
             coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
           optional :milestone_title, type: Array[String],
-            desc: 'Filter by milestone titles.',
-            coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by milestone titles. Maximum of #{ARRAY_FILTER_LIMIT} values.",
+            coerce_with: ->(value) { Array.wrap(value).map { |v| v.to_s.strip }.compact_blank }
           optional :milestone_wildcard_id, type: String,
             values: %w[None Any Upcoming Started],
             desc: 'Filter by milestone wildcard. Values: None, Any, Upcoming, or Started.'
@@ -64,6 +76,22 @@ module API
             desc: 'Filter by due date before the given date/time.'
           optional :due_after, type: DateTime,
             desc: 'Filter by due date after the given date/time.'
+          optional :relative_date_filters, type: Hash,
+            desc: 'Date filters relative to today, in the instance time zone. Each key matches the absolute ' \
+              'date filter of the same name, and cannot be combined with it.' do
+            ::Gitlab::WorkItems::RelativeDateFilters::KEYS.each do |key|
+              optional key, type: Hash, desc: "Relative value of `#{key}`." do
+                requires :amount, type: Integer, allow_blank: false,
+                  values: -::Gitlab::RelativeDate::MAX_AMOUNT..::Gitlab::RelativeDate::MAX_AMOUNT,
+                  desc: 'Number of units. Negative values are in the past, positive values are in the future, ' \
+                    'and `0` is today.'
+                requires :unit, type: String,
+                  values: ::Gitlab::RelativeDate::UNITS.keys,
+                  coerce_with: ->(value) { value.to_s.upcase },
+                  desc: 'Unit of `amount`.'
+              end
+            end
+          end
 
           optional :search, type: String,
             desc: 'Search query for title or description.'
@@ -73,7 +101,8 @@ module API
             coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
 
           optional :timeframe, type: Hash,
-            desc: 'List items overlapping the given timeframe.' do
+            desc: "List items overlapping the given timeframe. For groups, the timeframe cannot exceed " \
+              "#{TIMEFRAME_LIMIT_YEARS} years." do
             optional :start, type: Date,
               desc: 'Start of the timeframe.'
             optional :end, type: Date,
@@ -88,7 +117,8 @@ module API
             desc: 'Filter by subscription status. Values: EXPLICITLY_SUBSCRIBED or EXPLICITLY_UNSUBSCRIBED.'
 
           optional :parent_ids, type: Array[Integer],
-            desc: 'Filter by parent work item IDs.',
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by parent work item IDs. Maximum of #{ARRAY_FILTER_LIMIT} values.",
             coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce
           optional :parent_wildcard_id, type: String,
             values: %w[None Any],
@@ -98,7 +128,8 @@ module API
             desc: 'Include work items of descendant parents when filtering by parent_ids.'
 
           optional :release_tag, type: Array[String],
-            desc: 'Filter by release tags. Ignored for groups.',
+            limit: ARRAY_FILTER_LIMIT,
+            desc: "Filter by release tags. Ignored for groups. Maximum of #{ARRAY_FILTER_LIMIT} values.",
             coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
           optional :release_tag_wildcard_id, type: String,
             values: %w[None Any],
@@ -113,17 +144,23 @@ module API
           optional :not, type: Hash,
             desc: 'Negated work item filters.' do
             optional :assignee_usernames, type: Array[String],
-              desc: 'Exclude work items assigned to these usernames.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Exclude work items assigned to these usernames. Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
+            # Grape's length validator instead of limit:, so gitlab-grape-openapi does not document the cap as
+            # maxLength on the top-level author_username string. See gitlab-org/ruby/gems/gitlab-grape-openapi#35.
             optional :author_username, type: Array[String],
-              desc: 'Exclude work items authored by these usernames.',
+              length: { max: ARRAY_FILTER_LIMIT },
+              desc: "Exclude work items authored by these usernames. Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
             optional :label_name, type: Array[String],
-              desc: 'Exclude work items with these labels.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Exclude work items with these labels. Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
             optional :milestone_title, type: Array[String],
-              desc: 'Exclude work items with these milestones.',
-              coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Exclude work items with these milestones. Maximum of #{ARRAY_FILTER_LIMIT} values.",
+              coerce_with: ->(value) { Array.wrap(value).map { |v| v.to_s.strip }.compact_blank }
             optional :milestone_wildcard_id, type: String,
               values: %w[Started Upcoming],
               desc: 'Exclude by milestone wildcard. Values: Started or Upcoming.'
@@ -131,16 +168,21 @@ module API
             optional :my_reaction_emoji, type: String,
               desc: 'Exclude work items with this reaction emoji.'
             optional :parent_ids, type: Array[Integer],
-              desc: 'Exclude work items with these parent IDs.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Exclude work items with these parent IDs. Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce
             optional :release_tag, type: Array[String],
-              desc: 'Exclude work items with these release tags.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Exclude work items with these release tags. Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
             optional :work_item_type_ids, type: Array[Integer],
-              desc: 'Exclude work items with these work item type IDs.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Exclude work items with these work item type IDs. Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce
             optional :work_item_type_names, type: Array[String],
-              desc: 'Exclude work items of these type names (case-insensitive). Supports custom types.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Exclude work items of these type names (case-insensitive). Supports custom types. " \
+                "Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
             mutually_exclusive :work_item_type_ids, :work_item_type_names
 
@@ -150,13 +192,18 @@ module API
           optional :or, type: Hash,
             desc: 'List of arguments with inclusive OR.' do
             optional :assignee_usernames, type: Array[String],
-              desc: 'Filter work items assigned to at least one of these usernames.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Filter work items assigned to at least one of these usernames. " \
+                "Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
             optional :author_usernames, type: Array[String],
-              desc: 'Filter work items authored by at least one of these usernames.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Filter work items authored by at least one of these usernames. " \
+                "Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
             optional :label_names, type: Array[String],
-              desc: 'Filter work items with at least one of these labels.',
+              limit: ARRAY_FILTER_LIMIT,
+              desc: "Filter work items with at least one of these labels. Maximum of #{ARRAY_FILTER_LIMIT} values.",
               coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce
 
             use :work_items_or_filter_params_ee
@@ -176,28 +223,31 @@ module API
 
         params :work_items_group_filter_params do
           optional :include_ancestors, type: Boolean,
-            desc: 'Include work items from ancestor groups.'
+            desc: 'Include work items from ancestor groups. Ignored for project namespaces.'
           optional :include_descendants, type: Boolean,
-            desc: 'Include work items from descendant groups and projects.'
+            desc: 'Include work items from descendant groups and projects. Ignored for project namespaces.'
           optional :include_archived, type: Boolean, default: false,
-            desc: 'Return work items from archived projects.'
+            desc: 'Return work items from archived projects. To list work items in an archived project ' \
+              'namespace, set to true.'
         end
 
         params :work_items_list_params do
-          use :pagination
+          # Defined in API::Helpers::WorkItems::CursorPagination, which the endpoint class must also mount.
+          use :work_items_cursor_pagination_params
           use :work_items_filter_params
-          optional :cursor, type: String, desc: 'Cursor for obtaining the next set of records'
           optional :order_by, type: String,
             values: ::WorkItems::SortingKeys.order_by_values,
             default: 'created_at',
-            desc: 'Column to sort work items by. Default: created_at.'
+            desc: 'Column to sort work items by. Default: created_at. ' \
+              'Sorting by blocking_issues, status, or weight is useful only in Premium and Ultimate, ' \
+              'the tiers that can set those values. Sorting by health_status is useful only in Ultimate.'
           optional :sort, type: String,
             values: %w[asc desc],
             default: 'desc',
             desc: 'Sort direction. Default: desc.'
           optional :fields, type: String,
             desc: ["Comma-separated list of base fields to include.",
-              "Defaults to #{::API::WorkItems::DEFAULT_FIELDS.join(', ')}."].join(', ')
+              "Defaults to #{::API::WorkItems::DEFAULT_FIELDS.join(', ')}."].join(' ')
           optional :features, type: String,
             desc: [
               'Comma-separated list of feature payloads to include.',

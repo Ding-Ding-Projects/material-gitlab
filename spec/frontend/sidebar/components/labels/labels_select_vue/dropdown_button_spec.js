@@ -36,23 +36,26 @@ describe('DropdownButton', () => {
 
   describe('methods', () => {
     describe('handleButtonClick', () => {
-      it.each`
+      describe.each`
         variant         | expectPropagationStopped
         ${'standalone'} | ${true}
         ${'embedded'}   | ${false}
-      `(
-        'toggles dropdown content and handles event propagation when `state.variant` is "$variant"',
-        ({ variant, expectPropagationStopped }) => {
-          const event = { stopPropagation: jest.fn() };
+      `('when `state.variant` is "$variant"', ({ variant, expectPropagationStopped }) => {
+        let event;
+
+        beforeEach(() => {
+          event = { stopPropagation: jest.fn() };
 
           wrapper = createComponent({ ...mockConfig, variant });
 
           findDropdownButton().vm.$emit('click', event);
+        });
 
+        it('toggles dropdown content and handles event propagation', () => {
           expect(store.state.showDropdownContents).toBe(true);
           expect(event.stopPropagation).toHaveBeenCalledTimes(expectPropagationStopped ? 1 : 0);
-        },
-      );
+        });
+      });
     });
   });
 

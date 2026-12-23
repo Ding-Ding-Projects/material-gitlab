@@ -67,8 +67,7 @@ RSpec.describe DiffViewer::Base do
   describe '#collapsed?' do
     context 'when diff is not expanded' do
       before do
-        allow(diff_file).to receive(:collapsed?).and_return(true)
-        allow(diff_file).to receive(:raw_size).and_return(1025.kilobytes)
+        allow(diff_file).to receive_messages(collapsed?: true, raw_size: 1025.kilobytes)
       end
 
       it 'returns true for large files' do
@@ -78,8 +77,7 @@ RSpec.describe DiffViewer::Base do
 
     context 'when diff is expanded' do
       before do
-        allow(diff_file).to receive(:collapsed?).and_return(false)
-        allow(diff_file).to receive(:raw_size).and_return(1025.kilobytes)
+        allow(diff_file).to receive_messages(collapsed?: false, expanded?: true, raw_size: 1025.kilobytes)
       end
 
       it 'returns false even when large' do
@@ -123,8 +121,7 @@ RSpec.describe DiffViewer::Base do
     let(:text) { true }
 
     before do
-      allow(viewer).to receive(:too_large?).and_return(too_large)
-      allow(viewer).to receive(:text?).and_return(text)
+      allow(viewer).to receive_messages(too_large?: too_large, text?: text)
     end
 
     it 'is expandable' do
@@ -144,6 +141,26 @@ RSpec.describe DiffViewer::Base do
 
       it 'is not expandable' do
         expect(expandable).to be_falsey
+      end
+    end
+
+    context 'when the external diff is missing' do
+      before do
+        allow(diff_file).to receive(:external_diff_missing_without_preview?).and_return(true)
+      end
+
+      it 'is not expandable' do
+        expect(expandable).to be_falsey
+      end
+
+      context 'when it is collapsed' do
+        before do
+          allow(viewer).to receive(:collapsed?).and_return(true)
+        end
+
+        it 'is expandable' do
+          expect(expandable).to be_truthy
+        end
       end
     end
   end
@@ -186,6 +203,26 @@ RSpec.describe DiffViewer::Base do
         expect(viewer.render_error).to be_nil
       end
     end
+
+    context 'when the external diff is missing' do
+      before do
+        allow(diff_file).to receive(:external_diff_missing?).and_return(true)
+      end
+
+      it 'returns :external_diff_missing with its reason', :aggregate_failures do
+        expect(viewer.render_error).to eq(:external_diff_missing)
+        expect(viewer.render_error_message).to include('its stored diff could not be read')
+      end
+
+      context 'when the file is an image diff' do
+        let(:commit) { project.commit('2f63565e7aac07bcdadb654e253078b727143ec4') }
+        let(:diff_file) { commit.diffs.diff_file_with_new_path('files/images/6049019_460s.jpg') }
+
+        it 'returns nil, because the image renders from its blobs' do
+          expect(viewer.render_error).to be_nil
+        end
+      end
+    end
   end
 
   describe '#render_error_message' do
@@ -205,6 +242,16 @@ RSpec.describe DiffViewer::Base do
 
       it 'includes a "view the blob" link' do
         expect(viewer.render_error_message).to include('view the blob')
+      end
+    end
+
+    context 'when render_error has no reason of its own' do
+      before do
+        allow(viewer).to receive(:render_error).and_return(:unknown)
+      end
+
+      it 'does not say the file is too large' do
+        expect(viewer.render_error_message).not_to include('it is too large')
       end
     end
   end

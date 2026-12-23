@@ -5,32 +5,32 @@ require 'spec_helper'
 RSpec.describe Gitlab::QueryLimiting, :request_store, feature_category: :database do
   describe '.enabled_for_env?' do
     it 'returns true in a test environment' do
-      expect(described_class.enabled_for_env?).to eq(true)
+      expect(described_class.enabled_for_env?).to be(true)
     end
 
     it 'returns true in a development environment' do
       stub_rails_env('development')
       stub_rails_env('development')
 
-      expect(described_class.enabled_for_env?).to eq(true)
+      expect(described_class.enabled_for_env?).to be(true)
     end
 
     it 'returns false on GitLab.com' do
       stub_rails_env('production')
       allow(Gitlab).to receive(:com?).and_return(true)
 
-      expect(described_class.enabled_for_env?).to eq(false)
+      expect(described_class.enabled_for_env?).to be(false)
     end
 
     it 'returns false in a non GitLab.com' do
       allow(Gitlab).to receive(:com?).and_return(false)
       stub_rails_env('production')
 
-      expect(described_class.enabled_for_env?).to eq(false)
+      expect(described_class.enabled_for_env?).to be(false)
     end
   end
 
-  shared_context 'disable and enable' do |result|
+  shared_context 'disable and enable' do |_result|
     let(:transaction) { Gitlab::QueryLimiting::Transaction.new }
     let(:code) do
       proc do
@@ -95,13 +95,35 @@ RSpec.describe Gitlab::QueryLimiting, :request_store, feature_category: :databas
     end
   end
 
-  describe '.with_suppressed' do
+  describe '.with_suppressed_globally' do
     it 'disables query limiting within the block' do
       expect(described_class).to be_enabled
 
-      described_class.with_suppressed do
+      described_class.with_suppressed_globally do
         expect(described_class).not_to be_enabled
       end
+    end
+  end
+
+  describe '.without_counting' do
+    it 'skips counting only inside the block' do
+      expect(described_class.counting_skipped?).to be(false)
+
+      described_class.without_counting do
+        expect(described_class.counting_skipped?).to be(true)
+      end
+
+      expect(described_class.counting_skipped?).to be(false)
+    end
+
+    it 'restores the previous state when the block raises' do
+      expect { described_class.without_counting { raise 'boom' } }.to raise_error('boom')
+
+      expect(described_class.counting_skipped?).to be(false)
+    end
+
+    it 'returns the block value' do
+      expect(described_class.without_counting { :value }).to eq(:value)
     end
   end
 end

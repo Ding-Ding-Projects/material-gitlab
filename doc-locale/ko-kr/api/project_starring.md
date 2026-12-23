@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "스타 표시된 프로젝트를 관리하기 위한 API 엔드포인트입니다. 스타 표시된 프로젝트를 나열하고, 프로젝트에 스타를 표시한 사용자를 나열하고, 프로젝트에 스타를 표시하거나 스타 표시를 제거합니다."
 title: 프로젝트 스타 표시 API
 ---

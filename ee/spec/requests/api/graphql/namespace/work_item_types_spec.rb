@@ -97,7 +97,7 @@ RSpec.describe 'getting a list of work item types for a group EE', feature_categ
       type_names_with_custom_fields = types_with_custom_fields.pluck('name')
 
       expect(type_names_with_custom_fields).not_to be_empty
-      expect(type_names_with_custom_fields).not_to include('Incident', 'Ticket', 'Test Case', 'Requirement')
+      expect(type_names_with_custom_fields).not_to include('Incident', 'Test Case', 'Requirement')
     end
 
     context 'when loading associated fields' do

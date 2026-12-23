@@ -23,6 +23,10 @@ RSpec.describe Search::Zoekt::InitialIndexingEventWorker, :zoekt_settings_enable
 
   it_behaves_like 'subscribes to event'
 
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_indices, :zoekt_repositories]
+
+  it_behaves_like 'a Zoekt worker skipping the WAL health indicator', :zoekt_rollout_skip_wal_health_check
+
   context 'when Zoekt is not licensed or indexing is disabled' do
     before do
       allow(::Search::Zoekt).to receive(:licensed_and_indexing_enabled?).and_return(false)
@@ -276,6 +280,42 @@ RSpec.describe Search::Zoekt::InitialIndexingEventWorker, :zoekt_settings_enable
       end
 
       worker.send(:reemit_event, index_id: zoekt_index.id)
+    end
+  end
+
+  describe 'chaining the next rollout event' do
+    it 'publishes RepoToIndexEvent when the index has repositories to index' do
+      expect { consume_event(subscriber: described_class, event: event) }
+        .to publish_event(Search::Zoekt::RepoToIndexEvent).with({})
+        .and not_publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+    end
+
+    context 'when the namespace has no projects' do
+      let_it_be(:empty_namespace) { create(:group) }
+      let_it_be(:empty_index) do
+        create(:zoekt_index, namespace_id: empty_namespace.id,
+          zoekt_enabled_namespace: create(:zoekt_enabled_namespace, namespace: empty_namespace))
+      end
+
+      let(:data) { { index_id: empty_index.id } }
+
+      it 'publishes IndexMarkedAsReadyEvent' do
+        expect { consume_event(subscriber: described_class, event: event) }
+          .to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent).with({})
+          .and not_publish_event(Search::Zoekt::RepoToIndexEvent)
+      end
+    end
+
+    context 'when zoekt_chain_replica_ready_events is disabled' do
+      before do
+        stub_feature_flags(zoekt_chain_replica_ready_events: false)
+      end
+
+      it 'does not publish the next event' do
+        expect { consume_event(subscriber: described_class, event: event) }
+          .to not_publish_event(Search::Zoekt::RepoToIndexEvent)
+          .and not_publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+      end
     end
   end
 

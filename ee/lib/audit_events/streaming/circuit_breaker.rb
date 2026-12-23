@@ -32,14 +32,17 @@ module AuditEvents
           false
         end
 
-        def reject_open(destinations)
+        def reject_open(destinations, delivery_mode:, event_count:)
           return destinations if destinations.empty?
 
           trackable, untrackable = destinations.partition { |d| trackable?(d) }
           return destinations if trackable.empty?
 
           open_flags = with_redis { |r| r.mget(*trackable.map { |d| open_key(d) }) }
-          untrackable + trackable.zip(open_flags).reject { |_, flag| flag.present? }.map(&:first)
+          open, closed = trackable.zip(open_flags).partition { |_, flag| flag.present? }
+          open.map(&:first).each { |destination| record_skipped(destination, delivery_mode, event_count) }
+
+          untrackable + closed.map(&:first)
         rescue ::Redis::BaseError, ::RedisClient::Error => e
           ::Gitlab::ErrorTracking.log_exception(e)
           destinations
@@ -95,6 +98,17 @@ module AuditEvents
           )
         rescue StandardError => e
           ::Gitlab::ErrorTracking.log_exception(e)
+        end
+
+        def record_skipped(destination, delivery_mode, event_count)
+          ::Gitlab::Metrics::AuditEventStreamingSlis.record_deliveries_skipped(
+            scope: scope_for(destination),
+            category: destination.category.to_s,
+            delivery_mode: delivery_mode.to_s,
+            count: event_count
+          )
+        rescue StandardError => e
+          ::Gitlab::ErrorTracking.track_exception(e)
         end
 
         def trackable?(destination)

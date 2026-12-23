@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::OncallSchedule do
+RSpec.describe IncidentManagement::OncallSchedule, feature_category: :incident_management do
   let_it_be_with_reload(:project) { create(:project) }
 
   describe '.associations' do
@@ -12,16 +12,29 @@ RSpec.describe IncidentManagement::OncallSchedule do
   end
 
   describe '.validations' do
-    let(:timezones) { ActiveSupport::TimeZone.all.map { |tz| tz.tzinfo.identifier } }
     let(:name) { 'Default on-call schedule' }
 
-    subject { build(:incident_management_oncall_schedule, project: project, name: name) }
+    subject(:oncall_schedule) { build(:incident_management_oncall_schedule, project: project, name: name) }
 
     it { is_expected.to validate_presence_of(:name) }
     it { is_expected.to validate_length_of(:name).is_at_most(200) }
     it { is_expected.to validate_length_of(:description).is_at_most(1000) }
     it { is_expected.to validate_presence_of(:timezone) }
-    it { is_expected.to validate_inclusion_of(:timezone).in_array(timezones) }
+
+    describe 'timezone' do
+      # Rails 8.1 renamed Europe/Kiev, Asia/Rangoon and America/Godthab in ActiveSupport::TimeZone.all,
+      # so both the old and the new identifiers have to stay valid.
+      it 'accepts IANA timezone identifiers, including renamed ones' do
+        is_expected.to allow_values(
+          'UTC', 'Europe/Kiev', 'Europe/Kyiv', 'Asia/Rangoon', 'Asia/Yangon', 'America/Godthab', 'America/Nuuk'
+        ).for(:timezone)
+      end
+
+      it 'rejects values that are not IANA timezone identifiers' do
+        is_expected.not_to allow_values('Invalid/Zone', 'Eastern Time (US & Canada)', 'Kyiv')
+          .for(:timezone).with_message('is not included in the list')
+      end
+    end
 
     context 'when the oncall schedule with the same name exists' do
       before do
@@ -29,8 +42,8 @@ RSpec.describe IncidentManagement::OncallSchedule do
       end
 
       it 'has validation errors' do
-        expect(subject).to be_invalid
-        expect(subject.errors.full_messages.to_sentence).to eq('Name has already been taken')
+        expect(oncall_schedule).to be_invalid
+        expect(oncall_schedule.errors.full_messages.to_sentence).to eq('Name has already been taken')
       end
     end
   end

@@ -1,12 +1,19 @@
 <script>
-import { GlSprintf, GlAvatarLink, GlAvatar } from '@gitlab/ui';
+import { GlSprintf, GlAvatarLink, GlAvatar, GlToastMixin } from '@gitlab/ui';
+import { defineAsyncComponent } from 'vue';
 import { escape } from 'lodash-es';
+import { produce } from 'immer';
 import { mapState, mapActions } from 'pinia';
-import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { HTTP_STATUS_GONE } from '@gitlab/frontend-utils';
+import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { TYPENAME_NOTE } from '~/graphql_shared/constants';
+import { TYPE_ISSUE } from '~/issues/constants';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import todoCreateMutation from '~/sidebar/queries/todo_create.mutation.graphql';
+import todoMarkDoneMutation from '~/sidebar/queries/todo_mark_done.mutation.graphql';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { createAlert } from '~/alert';
-import { HTTP_STATUS_GONE } from '~/lib/utils/http_status';
 import { ignoreWhilePending } from '~/lib/utils/ignore_while_pending';
 import { truncateSha } from '~/lib/utils/text_utility';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
@@ -15,8 +22,12 @@ import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import { detectAndConfirmSensitiveTokens } from '~/lib/utils/secret_detection';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import { parseAgentPresence } from '~/ai/agents_utils';
 import eventHub from '../event_hub';
+import issueCommentTodosQuery from '../graphql/issue_comment_todos.query.graphql';
+import mergeRequestCommentTodosQuery from '../graphql/merge_request_comment_todos.query.graphql';
 import noteable from '../mixins/noteable';
 import resolvable from '../mixins/resolvable';
 import { renderMarkdown, updateNoteErrorMessage } from '../utils';
@@ -32,6 +43,18 @@ export default {
     NoteHeader,
     NoteActions,
     NoteBody,
+    DuoCodeReviewFindingRow: defineAsyncComponent(
+      () => import('ee_component/notes/components/duo_code_review_finding_row.vue'),
+    ),
+    DuoCodeReviewSummaryCard: defineAsyncComponent(
+      () => import('ee_component/notes/components/duo_code_review_summary_card.vue'),
+    ),
+    NoteSessionBar: defineAsyncComponent(
+      () => import('ee_component/ai/shared/widgets/note_session_bar.vue'),
+    ),
+    NoteAgentActorLine: defineAsyncComponent(
+      () => import('ee_component/ai/shared/widgets/note_agent_actor_line.vue'),
+    ),
     TimelineEntryItem,
     GlAvatarLink,
     GlAvatar,
@@ -39,7 +62,7 @@ export default {
   directives: {
     SafeHtml,
   },
-  mixins: [noteable, resolvable, glSlotsMixin],
+  mixins: [noteable, resolvable, glSlotsMixin, glFeatureFlagsMixin(), GlToastMixin],
   inject: {
     reportAbusePath: {
       default: '',
@@ -117,23 +140,66 @@ export default {
     'handle-delete-note',
     'handle-edit',
     'handle-update-note',
+    'mouseenter',
+    'mouseleave',
     'start-replying',
     'update-success',
   ],
   data() {
     return {
+      actorLineOverflows: false,
       isEditingLocal: false,
       isDeleting: false,
       isRequesting: false,
       isResolving: false,
       commentLineStart: {},
+      commentTodoId: null,
+      commentTodoLoading: false,
+      commentTodoMenuShown: false,
+      commentTodoQueryLoading: false,
       // eslint-disable-next-line vue/no-unused-properties -- `resolveAsThread` is used by the `resolvable` mixin
       resolveAsThread: true,
     };
   },
+  apollo: {
+    commentTodoId: {
+      query() {
+        return this.commentTodosQuery;
+      },
+      variables() {
+        return this.commentTodosVariables;
+      },
+      skip() {
+        return !this.glFeatures.todoForComment || !this.commentTodoMenuShown;
+      },
+      update(data) {
+        return data.issuable?.currentUserTodos?.nodes?.[0]?.id || null;
+      },
+      watchLoading(isLoading) {
+        this.commentTodoQueryLoading = isLoading;
+      },
+      error(error) {
+        Sentry.captureException(error);
+      },
+    },
+  },
   computed: {
     ...mapState(useLegacyDiffs, ['getDiffFileByHash']),
     ...mapState(useNotes, ['targetNoteHash', 'getNoteableData', 'getUserData']),
+    isCommentTodoLoading() {
+      return this.commentTodoLoading || this.commentTodoQueryLoading;
+    },
+    commentTodosQuery() {
+      return this.getNoteableData.targetType === TYPE_ISSUE
+        ? issueCommentTodosQuery
+        : mergeRequestCommentTodosQuery;
+    },
+    commentTodosVariables() {
+      return {
+        id: convertToGraphQLId(this.getNoteableData.noteableType, this.getNoteableData.id),
+        noteId: convertToGraphQLId(TYPENAME_NOTE, this.note.id),
+      };
+    },
     isEditing: {
       get() {
         return this.note.isEditing ?? this.isEditingLocal;
@@ -254,6 +320,23 @@ export default {
     isAmazonQCodeReview() {
       return this.author.username === 'amazon-q';
     },
+    hasSession() {
+      return Boolean(this.note.duo_session_id_triggered && this.note.duo_session_agent_name);
+    },
+    agentPresence() {
+      return parseAgentPresence(this.note.agent_presence);
+    },
+    duoSessionId() {
+      if (this.agentPresence) return null;
+
+      return this.note.duo_session_id;
+    },
+    // The summary card shows the level itself, so the header badge is only for reviews without one.
+    duoCodeReviewHeaderLevel() {
+      if (this.note.duo_code_review_finding_note_ids) return null;
+
+      return this.note.duo_code_review_level;
+    },
   },
   created() {
     const line = this.note.position?.line_range?.start || this.line;
@@ -267,7 +350,7 @@ export default {
         }
       : {};
 
-    eventHub.$on('enterEditMode', ({ noteId }) => {
+    eventHub.$on('enter-edit-mode', ({ noteId }) => {
       if (noteId === this.note.id) {
         this.isEditing = true;
         this.setSelectedCommentPositionHover();
@@ -287,6 +370,58 @@ export default {
       'setSelectedCommentPositionHover',
     ]),
     ...mapActions(useLegacyDiffs, ['getLinesForDiscussion']),
+    async onCreateCommentTodo() {
+      const { id: targetId, noteId } = this.commentTodosVariables;
+      const success = await this.runCommentTodoMutation(todoCreateMutation, { targetId, noteId });
+      if (success) this.$toast.show(s__('Todos|To-do item added.'));
+    },
+    async onMarkCommentTodoDone() {
+      const success = await this.runCommentTodoMutation(todoMarkDoneMutation, {
+        id: this.commentTodoId,
+      });
+      if (success) this.$toast.show(s__('Todos|To-do item marked as done.'));
+    },
+    async runCommentTodoMutation(mutation, input) {
+      if (this.isCommentTodoLoading) return false;
+
+      this.commentTodoLoading = true;
+
+      try {
+        const { data } = await this.$apollo.mutate({
+          mutation,
+          variables: { input },
+          update: (store, { data: { todoMutation } }) =>
+            this.writeCommentTodoToCache(store, todoMutation, mutation === todoCreateMutation),
+        });
+        if (data.todoMutation.errors.length) throw new Error(data.todoMutation.errors[0]);
+        // The server deduplicates pending to-dos, so create can return no to-do item.
+        if (!data.todoMutation.todo) {
+          await this.$apollo.queries.commentTodoId.refetch().catch(Sentry.captureException);
+        }
+        return true;
+      } catch (error) {
+        createAlert({
+          message: s__('Todos|Something went wrong while managing the to-do item.'),
+          captureError: true,
+          error,
+        });
+        return false;
+      } finally {
+        this.commentTodoLoading = false;
+      }
+    },
+    writeCommentTodoToCache(store, { todo, errors }, isCreate) {
+      if (errors.length || !todo) return;
+
+      const queryProps = { query: this.commentTodosQuery, variables: this.commentTodosVariables };
+      const cached = store.readQuery(queryProps);
+      if (!cached) return;
+
+      const data = produce(cached, (draft) => {
+        draft.issuable.currentUserTodos.nodes = isCreate ? [todo] : [];
+      });
+      store.writeQuery({ ...queryProps, data });
+    },
     editHandler() {
       this.isEditing = true;
       this.setSelectedCommentPositionHover();
@@ -437,7 +572,14 @@ export default {
     :data-note-id="note.id"
     class="note note-wrapper note-comment"
     data-testid="noteable-note-container"
+    @mouseenter="$emit('mouseenter', $event)"
+    @mouseleave="$emit('mouseleave', $event)"
   >
+    <duo-code-review-finding-row
+      v-if="note.duo_code_review_finding"
+      :finding="note.duo_code_review_finding"
+      class="gl-px-5"
+    />
     <div
       v-if="showMultiLineComment"
       data-testid="multiline-comment"
@@ -467,7 +609,7 @@ export default {
           :size="24"
         />
 
-        <slot name="avatar-badge"></slot>
+        <slot name="avatar-badge" />
       </gl-avatar-link>
     </div>
 
@@ -485,11 +627,19 @@ export default {
           :size="32"
         />
 
-        <slot name="avatar-badge"></slot>
+        <slot name="avatar-badge" />
       </gl-avatar-link>
     </div>
 
     <div class="timeline-content">
+      <!-- Negative margins cancel the .timeline-content padding so the card spans the comment box. -->
+      <duo-code-review-summary-card
+        v-if="note.duo_code_review_finding_note_ids"
+        :note-id="note.id"
+        :finding-note-ids="note.duo_code_review_finding_note_ids"
+        :level="note.duo_code_review_level"
+        class="-gl-mx-3 -gl-mt-2"
+      />
       <div class="note-header">
         <note-header
           :author="author"
@@ -498,18 +648,27 @@ export default {
           :is-internal-note="note.internal"
           :is-imported="note.imported"
           :email-participant="note.external_author"
+          :hide-username="Boolean(agentPresence)"
+          :single-line="Boolean(agentPresence) && !actorLineOverflows"
         >
           <template v-if="glSlots()['note-header-info']" #note-header-info>
-            <slot name="note-header-info"></slot>
+            <slot name="note-header-info" />
           </template>
           <span v-if="commit" v-safe-html="actionText"></span>
+          <template v-if="agentPresence">
+            <note-agent-actor-line
+              :presence="agentPresence"
+              @overflow="actorLineOverflows = $event"
+            />
+          </template>
         </note-header>
         <note-actions
           :author="author"
           :author-id="authorId"
+          :reported-user-id="note.posting_user_id"
           :note-id="note.id"
           :note-url="note.noteable_note_url"
-          :note-preview="note.body_first_line_html"
+          :note-preview="note.note_html"
           :access-level="note.human_access"
           :is-contributor="note.is_contributor"
           :is-author="note.is_noteable_author"
@@ -530,15 +689,22 @@ export default {
           :resolve-discussion="note.isDraft && note.resolve_discussion"
           :discussion-id="discussionId"
           :award-path="note.toggle_award_path"
+          :duo-session-id="duoSessionId"
+          :duo-code-review-level="duoCodeReviewHeaderLevel"
+          :has-comment-todo="Boolean(commentTodoId)"
+          :is-comment-todo-loading="isCommentTodoLoading"
           @handle-edit="editHandler"
           @handle-delete="deleteHandler"
           @handle-resolve="resolveHandler"
           @start-replying="$emit('start-replying')"
           @update-assignees="assigneesUpdate"
+          @create-comment-todo="onCreateCommentTodo"
+          @mark-comment-todo-done="onMarkCommentTodoDone"
+          @more-actions-shown="commentTodoMenuShown = true"
         />
       </div>
       <div class="timeline-discussion-body">
-        <slot name="discussion-resolved-text"></slot>
+        <slot name="discussion-resolved-text" />
         <slot name="note-body">
           <note-body
             ref="noteBody"
@@ -551,13 +717,20 @@ export default {
             :autosave-key="autosaveKey"
             :restore-from-autosave="restoreFromAutosave"
             :help-page-path="helpPagePath"
-            @handleFormUpdate="formUpdateHandler"
+            @handle-form-update="formUpdateHandler"
             @cancel-form="formCancelHandler"
           />
         </slot>
         <div class="timeline-discussion-body-footer">
-          <slot name="after-note-body"></slot>
+          <slot name="after-note-body" />
         </div>
+        <note-session-bar
+          v-if="hasSession"
+          :class="discussionRoot ? 'gl-mb-1 gl-ml-3 gl-mt-1' : 'gl-mx-3 gl-mb-1 gl-mt-2'"
+          :session-id="note.duo_session_id_triggered"
+          :status="note.duo_session_status"
+          :failure-cause="note.duo_session_failure_cause"
+        />
       </div>
     </div>
   </timeline-entry-item>

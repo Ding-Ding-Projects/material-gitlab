@@ -22,6 +22,8 @@ RSpec.describe SecretsManagement::ProjectSecret, feature_category: :secrets_mana
     it { is_expected.to validate_presence_of(:project) }
     it { is_expected.to validate_presence_of(:branch) }
     it { is_expected.to validate_presence_of(:environment) }
+
+    it_behaves_like 'a secret custom metadata value', :branch
   end
 
   describe 'attributes' do

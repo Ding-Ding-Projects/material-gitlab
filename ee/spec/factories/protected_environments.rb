@@ -12,13 +12,13 @@ FactoryBot.define do
     end
 
     after(:build) do |protected_environment, evaluator|
-      if deploy_user = evaluator.authorize_user_to_deploy
-        protected_environment.deploy_access_levels.new(user: deploy_user)
-      end
+      deploy_user = evaluator.authorize_user_to_deploy
 
-      if deploy_group = evaluator.authorize_group_to_deploy
-        protected_environment.deploy_access_levels.new(group: deploy_group)
-      end
+      protected_environment.deploy_access_levels.new(user: deploy_user) if deploy_user
+
+      deploy_group = evaluator.authorize_group_to_deploy
+
+      protected_environment.deploy_access_levels.new(group: deploy_group) if deploy_group
 
       if (approve_users = evaluator.require_users_to_approve).present?
         approve_users.each do |approve_user|
@@ -27,7 +27,7 @@ FactoryBot.define do
       end
     end
 
-    before(:create) do |protected_environment, evaluator|
+    before(:create) do |protected_environment, _evaluator|
       if protected_environment.deploy_access_levels.empty?
         protected_environment.deploy_access_levels.new(user: create(:user))
       end

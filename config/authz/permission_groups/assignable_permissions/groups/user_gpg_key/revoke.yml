@@ -2,6 +2,8 @@
 name: revoke_user_gpg_key
 description: Grants the ability to revoke user GPG keys
 deprecated: true
+replaced_by:
+  - revoke_gpg_key
 boundaries:
   - user
 available_for:

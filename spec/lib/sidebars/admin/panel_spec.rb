@@ -47,4 +47,13 @@ RSpec.describe Sidebars::Admin::Panel, feature_category: :navigation do
       end
     end
   end
+
+  describe 'Access menu' do
+    it 'renders directly below the instance overview' do
+      menu_classes = panel.instance_variable_get(:@menus).map(&:class)
+      overview_index = menu_classes.index(Sidebars::Admin::Menus::AdminOverviewMenu)
+
+      expect(menu_classes[overview_index + 1]).to eq(Sidebars::Admin::Menus::AccessMenu)
+    end
+  end
 end

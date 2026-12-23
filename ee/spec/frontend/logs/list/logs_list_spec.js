@@ -1,4 +1,4 @@
-import { GlLoadingIcon, GlInfiniteScroll, GlSprintf } from '@gitlab/ui';
+import { GlLoadingIcon, GlSprintf } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import LogsTable from 'ee/logs/list/logs_table.vue';
 import LogsVolume from 'ee/logs/list/logs_volume.vue';
@@ -27,13 +27,12 @@ describe('LogsList', () => {
 
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findLogsTable = () => wrapper.findComponent(LogsTable);
-  const findInfiniteScrolling = () => wrapper.findComponent(GlInfiniteScroll);
-  const findInfiniteScrollingLegend = () =>
-    findInfiniteScrolling().find('[data-testid="logs-infinite-scrolling-legend"]');
+  const findLogsCountLegend = () => wrapper.findByTestId('logs-count-legend');
+  const findLoadMoreButton = () => wrapper.findComponentByTestId('load-more-button');
   const findNoDataEmptyState = () => wrapper.findComponent(ObservabilityNoDataEmptyState);
 
-  const bottomReached = async () => {
-    findInfiniteScrolling().vm.$emit('bottomReached');
+  const loadMore = async () => {
+    findLoadMoreButton().vm.$emit('click');
     await waitForPromises();
   };
 
@@ -99,13 +98,17 @@ describe('LogsList', () => {
     expect(observabilityClientMock.fetchLogsSearchMetadata).toHaveBeenCalled();
   });
 
-  it('renders the LogsTable when fetching logs is done', async () => {
-    await mountComponent();
+  describe('when fetching logs is done', () => {
+    beforeEach(async () => {
+      await mountComponent();
+    });
 
-    expect(findLoadingIcon().exists()).toBe(false);
-    expect(findLogsTable().exists()).toBe(true);
-    expect(findNoDataEmptyState().exists()).toBe(false);
-    expect(findLogsTable().props('logs')).toEqual(mockLogs);
+    it('renders the LogsTable', () => {
+      expect(findLoadingIcon().exists()).toBe(false);
+      expect(findLogsTable().exists()).toBe(true);
+      expect(findNoDataEmptyState().exists()).toBe(false);
+      expect(findLogsTable().props('logs')).toEqual(mockLogs);
+    });
   });
 
   it('renders the empty state if no data is found', async () => {
@@ -136,12 +139,16 @@ describe('LogsList', () => {
     expect(findNoDataEmptyState().exists()).toBe(true);
   });
 
-  it('renders an alert when fetchLogsSearchMetadata fails', async () => {
-    observabilityClientMock.fetchLogsSearchMetadata.mockRejectedValue('error');
+  describe('when fetchLogsSearchMetadata fails', () => {
+    beforeEach(async () => {
+      observabilityClientMock.fetchLogsSearchMetadata.mockRejectedValue('error');
 
-    await mountComponent();
+      await mountComponent();
+    });
 
-    expect(createAlert).toHaveBeenLastCalledWith({ message: 'Failed to load metadata.' });
+    it('renders an alert', () => {
+      expect(createAlert).toHaveBeenLastCalledWith({ message: 'Failed to load metadata.' });
+    });
   });
 
   describe('details drawer', () => {
@@ -296,27 +303,26 @@ describe('LogsList', () => {
     });
   });
 
-  describe('infinite scrolling / pagination', () => {
+  describe('load more / pagination', () => {
     describe('when data is returned', () => {
       beforeEach(async () => {
         await mountComponent();
       });
 
-      it('renders the list with infinite scrolling', () => {
-        const infiniteScrolling = findInfiniteScrolling();
-        expect(infiniteScrolling.exists()).toBe(true);
-        expect(infiniteScrolling.props('fetchedItems')).toBe(mockLogs.length);
-        expect(infiniteScrolling.getComponent(LogsTable).exists()).toBe(true);
+      it('renders the list with a load more button', () => {
+        expect(findLogsTable().exists()).toBe(true);
+        expect(findLogsTable().props('logs')).toEqual(mockLogs);
+        expect(findLoadMoreButton().exists()).toBe(true);
       });
 
-      it('fetches the next page when bottom reached', async () => {
+      it('fetches the next page after the load more button is clicked', async () => {
         const nextPageResponse = {
           logs: [{ fingerprint: 'log-1' }],
           next_page_token: 'page-3',
         };
         observabilityClientMock.fetchLogs.mockReturnValueOnce(nextPageResponse);
 
-        await bottomReached();
+        await loadMore();
 
         expect(observabilityClientMock.fetchLogs).toHaveBeenLastCalledWith({
           pageSize: 100,
@@ -325,63 +331,43 @@ describe('LogsList', () => {
           abortController: expect.any(AbortController),
         });
 
-        expect(findInfiniteScrolling().props('fetchedItems')).toBe(
-          mockLogs.length + nextPageResponse.logs.length,
-        );
         expect(findLogsTable().props('logs')).toEqual([...mockLogs, ...nextPageResponse.logs]);
       });
 
-      it('after reaching the last page, on bottom reached, it keeps fetching logs from the last available page', async () => {
-        // Initial call from mounting
-        expect(observabilityClientMock.fetchLogs).toHaveBeenCalledTimes(1);
-        expect(observabilityClientMock.fetchLogs).toHaveBeenLastCalledWith({
-          pageSize: 100,
-          pageToken: null,
-          abortController: expect.any(AbortController),
-          filters: { dateRange: { value: '1h' }, attributes: {} },
-        });
-
+      it('hides the load more button after reaching the last page', async () => {
         // hit last page (no logs, no page token)
         observabilityClientMock.fetchLogs.mockReturnValue({
           logs: [],
         });
-        await bottomReached();
+
+        await loadMore();
 
         expect(observabilityClientMock.fetchLogs).toHaveBeenCalledTimes(2);
-        expect(observabilityClientMock.fetchLogs).toHaveBeenLastCalledWith({
-          pageSize: 100,
-          pageToken: 'page-2',
-          filters: { dateRange: { value: '1h' }, attributes: {} },
-          abortController: expect.any(AbortController),
-        });
-
-        await bottomReached();
-
-        expect(observabilityClientMock.fetchLogs).toHaveBeenCalledTimes(3);
-        expect(observabilityClientMock.fetchLogs).toHaveBeenLastCalledWith({
-          pageSize: 100,
-          pageToken: 'page-2',
-          filters: { dateRange: { value: '1h' }, attributes: {} },
-          abortController: expect.any(AbortController),
-        });
+        expect(findLoadMoreButton().exists()).toBe(false);
       });
 
       it('shows the number of fetched items as the legend', () => {
-        expect(findInfiniteScrollingLegend().text()).toBe(`Showing ${mockLogs.length} logs`);
+        expect(findLogsCountLegend().text()).toBe(`Showing ${mockLogs.length} logs`);
       });
 
-      it('shows the spinner when fetching the next page', async () => {
-        bottomReached();
-        await nextTick();
+      describe('when fetching the next page', () => {
+        beforeEach(async () => {
+          observabilityClientMock.fetchLogs.mockReturnValueOnce(new Promise(() => {}));
 
-        expect(findInfiniteScrolling().findComponent(GlLoadingIcon).exists()).toBe(true);
-        expect(findInfiniteScrollingLegend().exists()).toBe(false);
+          findLoadMoreButton().vm.$emit('click');
+          await nextTick();
+        });
+
+        it('sets the button to loading', () => {
+          expect(findLoadMoreButton().props('loading')).toBe(true);
+          expect(findLogsCountLegend().exists()).toBe(true);
+        });
       });
 
       it('does not reload metadata', async () => {
         expect(observabilityClientMock.fetchLogsSearchMetadata).toHaveBeenCalledTimes(1);
 
-        await bottomReached();
+        await loadMore();
 
         expect(observabilityClientMock.fetchLogsSearchMetadata).toHaveBeenCalledTimes(1);
       });
@@ -395,9 +381,24 @@ describe('LogsList', () => {
         await mountComponent();
       });
 
-      // an empty legend is needed to override the default legend
-      it('shows an empty legend when there are 0 items', () => {
-        expect(findInfiniteScrollingLegend().text()).toBe('');
+      it('does not show the legend or the load more button', () => {
+        expect(findLogsCountLegend().exists()).toBe(false);
+        expect(findLoadMoreButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when an empty page is returned with a next page token', () => {
+      beforeEach(async () => {
+        observabilityClientMock.fetchLogs.mockReturnValue({
+          logs: [],
+          nextPageToken: 'page-2',
+        });
+        await mountComponent();
+      });
+
+      it('shows the load more button and hides the empty state', () => {
+        expect(findNoDataEmptyState().exists()).toBe(false);
+        expect(findLoadMoreButton().exists()).toBe(true);
       });
     });
   });
@@ -708,7 +709,6 @@ describe('LogsList', () => {
           await mountWithSize(200, 1000);
 
           expect(findLogsVolumeChart().props('height')).toBe(160);
-          expect(findInfiniteScrolling().props('maxListHeight')).toBe(550);
         });
 
         it('sets the min height to 100px', async () => {

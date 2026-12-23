@@ -15,7 +15,7 @@ module Ci
       {
         status: :parsed,
         key: key(base_pipeline, head_pipeline),
-        data: code_coverage_artifact.present.for_files(merge_request.new_paths)
+        data: coverage_data(code_coverage_artifact.present, merge_request)
       }
     rescue StandardError => e
       track_exception(e, base_pipeline, head_pipeline)
@@ -27,6 +27,13 @@ module Ci
     end
 
     private
+
+    def coverage_data(report, merge_request)
+      data = report.for_files(merge_request.new_paths)
+      return { files: {} } unless report.readable_by?(current_user)
+
+      data
+    end
 
     def error_response(base_pipeline, head_pipeline)
       {

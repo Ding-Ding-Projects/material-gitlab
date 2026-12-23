@@ -20,10 +20,18 @@ CrystalballEnv.start!
 
 ENV["RAILS_ENV"] = 'test'
 ENV["IN_MEMORY_APPLICATION_SETTINGS"] = 'true'
-ENV["GITLAB_SECURITY_MANAGER_ROLE"] = 'true'
 ENV["GITLAB_LOAD_WIP_CUSTOM_ABILITIES"] = 'true'
 
+# A CI/CD job can export proxy variables, as the Dependency Firewall job proxy does. Under a proxy,
+# Gitlab::HTTP skips DNS rebinding protection and stub_full_request stubs stop matching. Remove the
+# names in Gitlab::HTTP_PROXY_ENV_VARS before boot; specs of proxy behavior set them with stub_env.
+%w[http_proxy https_proxy HTTP_PROXY HTTPS_PROXY].each { |name| ENV.delete(name) }
+
 require_relative '../config/environment'
+
+# Rails draws routes lazily, so API::API may not be loaded when grape-path-helpers
+# memoizes its api_v4_*_path helpers. Draw them at boot instead.
+Rails.application.reload_routes_unless_loaded
 
 require 'rspec/mocks'
 require 'rspec/rails'
@@ -36,6 +44,8 @@ require 'parslet/rig/rspec'
 require 'axe-rspec'
 
 require 'gitlab/rspec_flaky'
+require 'gitlab/utils/eq_html_matcher'
+require 'gitlab/utils/malicious_regexp_shared_examples'
 
 branch_can_be_profiled = ENV['CI_COMMIT_REF_NAME'] == 'master' || ENV['CI_COMMIT_REF_NAME']&.include?('rspec-profile')
 
@@ -61,6 +71,10 @@ Dir[Rails.root.join("spec/support/helpers/*.rb")].each { |f| require f }
 Dir[Rails.root.join("spec/support/shared_contexts/*.rb")].each { |f| require f }
 Dir[Rails.root.join("spec/support/shared_examples/*.rb")].each { |f| require f }
 Dir[Rails.root.join("spec/support/**/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/spec/support/helpers/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/spec/support/shared_contexts/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/spec/support/shared_examples/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/spec/support/**/*.rb")].each { |f| require f }
 
 require_relative '../tooling/quality/test_level'
 
@@ -74,7 +88,7 @@ RSpec.configure do |config|
   config.infer_spec_type_from_file_location!
 
   # Add :full_backtrace tag to an example if full_backtrace output is desired
-  config.before(:each, :full_backtrace) do |example|
+  config.before(:each, :full_backtrace) do |_example|
     config.full_backtrace = true
   end
 
@@ -94,8 +108,8 @@ RSpec.configure do |config|
     metadata[:api] = true if location.include?('/spec/requests/api/')
 
     # Do not overwrite migration if it's already set
-    unless metadata.key?(:migration)
-      metadata[:migration] = true if metadata[:level] == :migration || metadata[:level] == :background_migration
+    if !metadata.key?(:migration) && (metadata[:level] == :migration || metadata[:level] == :background_migration)
+      metadata[:migration] = true
     end
 
     # Admin controller specs get auto admin mode enabled since they are
@@ -117,7 +131,6 @@ RSpec.configure do |config|
   # Auto-include organization URL helpers for spec types that need organization-scoped paths.
   # Feature specs are excluded: they drive the app through Capybara rather than the get/post helpers
   # this context relies on, so the request-capture stub can never resolve an organization there.
-  # Instead they use 'with unscoped Organization paths for feature specs' (see current_organization_context).
   [:request, :controller].each do |spec_type|
     config.define_derived_metadata(type: spec_type) do |metadata|
       metadata[:with_organization_url_helpers] = true
@@ -132,9 +145,11 @@ RSpec.configure do |config|
   config.include NonExistingRecordsHelpers
   config.include GitlabRoutingHelper
   config.include StubGitlabCalls
+  config.include StubIframeProviders
   config.include NextFoundInstanceOf
   config.include NextInstanceOf
   config.include FileReadHelpers
+  config.include AtomFeedHelpers
   config.include Database::MultipleDatabasesHelpers
   config.include Database::WithoutCheckConstraint
   config.include Devise::Test::ControllerHelpers, type: :controller
@@ -167,6 +182,7 @@ RSpec.configure do |config|
   config.include Rails.application.routes.url_helpers, type: :component
   config.include Rails.application.routes.url_helpers, type: :presenter
   config.include PolicyHelpers, type: :policy
+  config.include StubAbility
   config.include ExpectRequestWithStatus, type: :request
   config.include IdempotentWorkerHelper, type: :worker
   config.include RailsHelpers
@@ -291,6 +307,10 @@ RSpec.configure do |config|
       stub_feature_flags(disable_anonymous_project_search: false)
       stub_feature_flags(disable_cancel_redundant_pipelines_service: false)
 
+      # Charges every request to a Redis budget, which breaks specs that count Redis
+      # or rate-limiter calls. Its own specs enable it.
+      stub_feature_flags(system_load_limit_per_client: false)
+
       # Keep-around refs should only be turned off for specific projects/repositories.
       stub_feature_flags(disable_keep_around_refs: false)
 
@@ -304,12 +324,13 @@ RSpec.configure do |config|
       # Default false while we make them compatible
       stub_feature_flags(v2_approval_rules: false)
 
-      # New personal homepage is still a WIP and not functional.
-      stub_feature_flags(personal_homepage: false)
-
       # Hiding unpinned sidebar items is WIP; disable globally to avoid
       # breaking feature specs that interact with sidebar sections.
       stub_feature_flags(hide_unpinned_sidebar_items: false)
+
+      # The settings side navigation is WIP; disable globally to avoid
+      # breaking feature specs that interact with the sidebar Settings section.
+      stub_feature_flags(settings_side_navigation: false)
 
       # Handle dynamic partitions creation
       stub_feature_flags(disallow_database_ddl_feature_flags: false)
@@ -320,47 +341,21 @@ RSpec.configure do |config|
       # FF is temporary until we add a proper UI setting to enable/disable pipeline running for composite identities.
       stub_feature_flags(forbid_composite_identities_to_run_pipelines: false)
 
-      # Using the new indexes causes many specs to fail on the group issues list when joining on project in the finder
-      # Default to false, since switching the finders over is still a WIP
-      stub_feature_flags(use_namespace_id_for_issue_and_work_item_finders: false)
-
       stub_feature_flags(merge_widget_stop_polling: false)
-
-      # This feature has global impact and most tests aren't ready for it yet
-      stub_feature_flags(cells_unique_claims: false)
 
       # Org migration target cell mode is only enabled in Cells on GitLab.com
       stub_feature_flags(org_migration_target_cell: false)
-
-      # This feature flag will be removed in %19.0
-      stub_feature_flags(work_item_legacy_url: false)
 
       # Feature specs for when two_step_sign_in is enabled will be added in
       # https://gitlab.com/gitlab-org/gitlab/-/work_items/584318
       stub_feature_flags(two_step_sign_in: false)
 
-      # Disable work_item_features_field while we work on it. Enabled in 18.10.
-      # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/220909
-      stub_feature_flags(work_item_features_field: false)
-
       # This feature is wip and should not be enabled in tests by default
-      stub_feature_flags(iam_svc_login: false)
-
-      # accessible_disabled_button switches GlButton from the native `disabled` attribute
-      # to `aria-disabled`, which breaks Capybara `disabled:` button matchers suite-wide.
-      # Default off in tests during rollout; see
-      # https://gitlab.com/gitlab-org/gitlab/-/work_items/600158
-      stub_feature_flags(accessible_disabled_button: false)
+      stub_feature_flags(iam_svc_login: false, iam_federated_login: false)
 
       # This middleware fires use_pat for every PAT-authenticated request
       # enabling it by default breaks existing specs that use strict receive(:track_event) expectations
       stub_feature_flags(track_api_request_from_personal_access_token: false)
-
-      # Rapid Diffs is not yet the default on the merge request Changes tab. Leaving this on makes
-      # MergeRequestsController#rapid_diffs_page_enabled? resolve the whole suite to Rapid Diffs, so keep
-      # it off until the merge request specs are migrated; see
-      # https://gitlab.com/gitlab-org/gitlab/-/issues/602723
-      stub_feature_flags(rapid_diffs_default_on_mr_show: false)
 
     else
       unstub_all_feature_flags
@@ -401,12 +396,6 @@ RSpec.configure do |config|
       allow_any_instance_of(Gitlab::Auth::CurrentUserMode).to receive(:admin_mode?) do |current_user_mode|
         current_user_mode.send(:user)&.can_access_admin_area?
       end
-    end
-
-    # Security manager is enabled by default via ENV var
-    # Tests can opt out with :disable_security_manager tag
-    if example.metadata[:disable_security_manager]
-      stub_env('GITLAB_SECURITY_MANAGER_ROLE', 'false')
     end
 
     # Make sure specs test by default admin mode setting on, unless forced to the opposite
@@ -462,15 +451,25 @@ RSpec.configure do |config|
   # previous test runs may have left some resources throttled
   config.before do
     ::Gitlab::ExclusiveLease.reset_all!("el:throttle:*")
-    # data_isolation is checked on every organizations query, causing it to appear in exception
-    # payloads via feature_flag_states. Suppress it to avoid polluting exception log assertions.
-    # See: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226037
     RequestStore.delete(:feature_flag_events)
-    allow(Feature).to receive(:log_feature_flag_states?).and_call_original
-    allow(Feature).to receive(:log_feature_flag_states?).with(:data_isolation).and_return(false)
   end
 
-  config.before(:example, :assume_throttled) do |example|
+  # A spec that sets this flag and does not restore it would skip the transaction
+  # check in the examples that run after it in the same process.
+  # Set the variable directly: set_skip_transaction_check_flag calls Rails.env.test?,
+  # and some specs stub Rails.env with a double that does not answer it.
+  config.append_after do
+    ::Gitlab::ExclusiveLease.instance_variable_set(:@skip_transaction_check_for_exclusive_lease, nil)
+  end
+
+  config.around(:example, :log_feature_flag_states) do |example|
+    Feature.log_feature_flag_states = true
+    example.run
+  ensure
+    Feature.log_feature_flag_states = false
+  end
+
+  config.before(:example, :assume_throttled) do |_example|
     allow(::Gitlab::ExclusiveLease).to receive(:throttle).and_return(nil)
   end
 
@@ -482,7 +481,7 @@ RSpec.configure do |config|
   end
 
   config.around do |example|
-    # Wrap each example in it's own context to make sure the contexts don't
+    # Wrap each example in its own context to make sure the contexts don't
     # leak
     Gitlab::ApplicationContext.with_raw_context { example.run }
   end
@@ -497,6 +496,7 @@ RSpec.configure do |config|
 
       chain.insert_after ::Gitlab::SidekiqMiddleware::RequestStoreMiddleware, IsolatedRequestStore
       chain.insert_after ::Gitlab::SidekiqMiddleware::RequestStoreMiddleware, IsolatedCurrent
+      chain.insert_after ::Gitlab::SidekiqMiddleware::RequestStoreMiddleware, SuppressWritesOnGetAnalyzer
 
       example.run
     end
@@ -510,16 +510,20 @@ RSpec.configure do |config|
 
   config.after do
     Fog.unmock! if Fog.mock?
+    # Reset the process-level Fog connection cache so a connection warmed by one
+    # example (e.g. via the :fog_with_data factory trait) cannot leak into another.
+    Ci::BuildTraceChunks::Fog.connections.clear
     Gitlab::ApplicationSettingFetcher.clear_in_memory_application_settings!
 
     # Reset all feature flag stubs to default for testing
     stub_all_feature_flags
+    reset_stubbed_abilities
 
     # Re-enable query limiting in case it was disabled
     Gitlab::QueryLimiting.enable!
 
     # Reset ActiveSupport::CurrentAttributes models
-    ActiveSupport::CurrentAttributes.reset_all
+    ActiveSupport::CurrentAttributes.clear_all
   end
 
   config.before(:example, :mailer) do
@@ -531,6 +535,11 @@ RSpec.configure do |config|
     Dir[matching_files].map { |filename| File.delete(filename) if File.file?(filename) }
 
     Gitlab::Metrics.reset_registry!
+  end
+
+  config.after do
+    # Memoized EventStore metrics would otherwise outlive the registry reset above and leak test doubles.
+    Gitlab::EventStore::Metrics.reset!
   end
 
   config.before(:example, :eager_load) do
@@ -568,9 +577,7 @@ RSpec.configure do |config|
 
       self.class.use_transactional_tests = false
 
-      if DbCleaner.all_connection_classes.any? { |klass| klass.connection.transaction_open? }
-        raise message
-      end
+      raise message if DbCleaner.all_connection_classes.any? { |klass| klass.connection.transaction_open? }
 
       example.run
 
@@ -614,8 +621,10 @@ RSpec.configure do |config|
 
     example.run
 
+    # The configuration is deliberately kept: resetting it restores a $stdout logger, and a
+    # checkpoint logged after teardown (feature specs keep serving requests) then reaches the
+    # LabKit field validator and fails the job on an offense no example is responsible for.
     Labkit::UserExperienceSli::Current.reset
-    Labkit::UserExperienceSli.reset_configuration
   end
 
   config.backtrace_exclusion_patterns << %r{lib/gitlab/database}
@@ -636,6 +645,9 @@ ActiveRecord::Migration.maintain_test_schema!
 # errors for models using explicit column selection (those with
 # ignored_columns).
 ApplicationSetting.reset_column_information
+# Records built before the reset above, such as the cached current settings, no longer get
+# their attribute methods back lazily on Rails 8.2, so define them again right away.
+ApplicationSetting.define_attribute_methods
 
 Shoulda::Matchers.configure do |config|
   config.integrate do |with|
@@ -705,3 +717,15 @@ module UsersInternalAllowExclusiveLease
 end
 
 Users::Internal.prepend(UsersInternalAllowExclusiveLease)
+
+module ProjectRecalculateAllowBeforeAll
+  # let_it_be and before_all set-up runs inside a transaction that exists only because of the spec, so let the
+  # refresh's shared write path run there. Refreshes within examples are still checked.
+  def execute
+    return super unless ::RSpec.respond_to?(:current_scope) && ::RSpec.current_scope == :before_all
+
+    Gitlab::ExclusiveLease.skipping_transaction_check { super }
+  end
+end
+
+AuthorizedProjectUpdate::ProjectRecalculateService.prepend(ProjectRecalculateAllowBeforeAll)

@@ -6,13 +6,15 @@ import {
   getTypeFromGraphQLId,
   convertToGraphQLId,
   convertToGraphQLIds,
-  convertFromGraphQLIds,
   convertNodeIdsFromGraphQLIds,
   getNodesOrDefault,
   setupQueryPollingByVisibility,
   etagQueryHeaders,
   calculateGraphQLPaginationQueryParams,
+  getRateLimitedErrorMessage,
+  isOnlySearchTooBroadError,
 } from '~/graphql_shared/utils';
+import { RATE_LIMITED_ERROR_TYPE, SEARCH_TOO_BROAD_ERROR_CODE } from '~/graphql_shared/constants';
 
 const mockType = 'Group';
 const mockId = 12;
@@ -89,22 +91,6 @@ describe('convertToGraphQLIds', () => {
   });
 });
 
-describe('convertFromGraphQLIds', () => {
-  it.each`
-    ids                        | expected
-    ${[mockGid]}               | ${[mockId]}
-    ${[mockGid, 'invalid id']} | ${[mockId, null]}
-  `('converts $ids from GraphQL Ids', ({ ids, expected }) => {
-    expect(convertFromGraphQLIds(ids)).toEqual(expected);
-  });
-
-  it("throws TypeError if `ids` parameter isn't an array", () => {
-    expect(() => convertFromGraphQLIds('invalid')).toThrow(
-      new TypeError('ids must be an array; got string'),
-    );
-  });
-});
-
 describe('convertNodeIdsFromGraphQLIds', () => {
   it.each`
     nodes                                                               | expected
@@ -173,10 +159,15 @@ describe('setupQueryPollingByVisibility', () => {
     expect(query.startPolling).toHaveBeenCalledWith(interval);
   });
 
-  it('stops polling when hidden', () => {
-    setupQueryPollingByVisibility(query, interval);
-    changeFn();
-    expect(query.stopPolling).toHaveBeenCalled();
+  describe('when hidden', () => {
+    beforeEach(() => {
+      setupQueryPollingByVisibility(query, interval);
+      changeFn();
+    });
+
+    it('stops polling', () => {
+      expect(query.stopPolling).toHaveBeenCalled();
+    });
   });
 
   it('returns a cleanup function that unbinds the visibility listener', () => {
@@ -187,17 +178,14 @@ describe('setupQueryPollingByVisibility', () => {
 });
 
 describe('etagQueryHeaders', () => {
+  const headers = {
+    'X-GITLAB-GRAPHQL-FEATURE-CORRELATION': 'myFeature',
+    'X-GITLAB-GRAPHQL-RESOURCE-ETAG': 'myResource',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+
   it('returns headers necessary for etag caching', () => {
-    expect(etagQueryHeaders('myFeature', 'myResource')).toEqual({
-      fetchOptions: {
-        method: 'GET',
-      },
-      headers: {
-        'X-GITLAB-GRAPHQL-FEATURE-CORRELATION': 'myFeature',
-        'X-GITLAB-GRAPHQL-RESOURCE-ETAG': 'myResource',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-    });
+    expect(etagQueryHeaders('myFeature', 'myResource')).toEqual({ headers });
   });
 });
 
@@ -224,5 +212,50 @@ describe('calculateGraphQLPaginationQueryParams', () => {
         }),
       ).toEqual({ end_cursor: 'newMockEndCursor' });
     });
+  });
+});
+
+describe('getRateLimitedErrorMessage', () => {
+  const rateLimitedError = {
+    message: 'Too many requests',
+    extensions: { error_type: RATE_LIMITED_ERROR_TYPE },
+  };
+  const otherError = { message: 'Something else', extensions: { error_type: 'other' } };
+
+  it.each`
+    error                                                | expected
+    ${{ graphQLErrors: [rateLimitedError] }}             | ${'Too many requests'}
+    ${{ graphQLErrors: [otherError, rateLimitedError] }} | ${'Too many requests'}
+    ${undefined}                                         | ${null}
+    ${null}                                              | ${null}
+    ${new Error('GraphQL error')}                        | ${null}
+    ${{ graphQLErrors: [] }}                             | ${null}
+    ${{ graphQLErrors: [otherError] }}                   | ${null}
+    ${{ graphQLErrors: [{ message: 'no extensions' }] }} | ${null}
+  `('returns $expected for the error $error', ({ error, expected }) => {
+    expect(getRateLimitedErrorMessage(error)).toBe(expected);
+  });
+});
+
+describe('isOnlySearchTooBroadError', () => {
+  const tooBroadError = {
+    message: 'The user search took too long.',
+    extensions: { code: SEARCH_TOO_BROAD_ERROR_CODE },
+  };
+  const otherError = { message: 'Something else', extensions: { code: 'other' } };
+
+  it.each`
+    error                                                                     | expected
+    ${{ graphQLErrors: [tooBroadError] }}                                     | ${true}
+    ${{ graphQLErrors: [otherError, tooBroadError] }}                         | ${false}
+    ${{ graphQLErrors: [tooBroadError], networkError: new Error('network') }} | ${false}
+    ${undefined}                                                              | ${false}
+    ${null}                                                                   | ${false}
+    ${new Error('GraphQL error')}                                             | ${false}
+    ${{ graphQLErrors: [] }}                                                  | ${false}
+    ${{ graphQLErrors: [otherError] }}                                        | ${false}
+    ${{ graphQLErrors: [{ message: 'no extensions' }] }}                      | ${false}
+  `('returns $expected for the error $error', ({ error, expected }) => {
+    expect(isOnlySearchTooBroadError(error)).toBe(expected);
   });
 });

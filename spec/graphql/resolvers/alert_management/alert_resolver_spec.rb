@@ -25,7 +25,7 @@ RSpec.describe Resolvers::AlertManagement::AlertResolver do
     end
 
     context 'user has permission' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -90,7 +90,7 @@ RSpec.describe Resolvers::AlertManagement::AlertResolver do
     end
 
     context 'when user has permission' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -133,7 +133,7 @@ RSpec.describe Resolvers::AlertManagement::AlertResolver do
   end
 
   context 'when hide_incident_management_features is enabled' do
-    before do
+    before_all do
       project.add_developer(current_user)
     end
 

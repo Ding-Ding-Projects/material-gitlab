@@ -33,8 +33,8 @@ export default {
     };
   },
   computed: {
-    parentWebUrl() {
-      return this.parent?.webUrl;
+    parentWebPath() {
+      return this.parent?.webPath;
     },
     parentTitle() {
       return this.parent?.title;
@@ -61,7 +61,7 @@ export default {
     <gl-link
       data-testid="work-item-parent-metadata-link"
       class="gl-inline-block gl-max-w-18 gl-truncate gl-align-top !gl-text-subtle gl-no-underline hover:!gl-text-subtle hover:gl-no-underline"
-      :href="parentWebUrl"
+      :href="parentWebPath"
       @click.stop
     >
       <span v-safe-html:[$options.titleInLinkSafeHtmlConfig]="parentTitleHtml"></span>

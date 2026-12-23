@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループエンタープライズユーザーAPI
 ---
 
@@ -36,7 +36,7 @@ title: グループエンタープライズユーザーAPI
 GET /groups/:id/enterprise_users
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型           | 必須 | 説明 |
 |:-----------------|:---------------|:---------|:------------|
@@ -132,7 +132,7 @@ curl --request GET \
 GET /groups/:id/enterprise_users/:user_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型           | 必須 | 説明 |
 |:-----------------|:---------------|:---------|:------------|
@@ -219,7 +219,7 @@ curl --request GET \
 PATCH /groups/:id/enterprise_users/:user_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型           | 必須 | 説明 |
 |:-----------------|:---------------|:---------|:------------|
@@ -318,7 +318,7 @@ curl --request PATCH \
 DELETE /groups/:id/enterprise_users/:user_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性     | 型           | 必須 | 説明                                                                                                                                                                                                                                                                              |
 |:--------------|:---------------|:---------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -356,7 +356,7 @@ curl --request DELETE \
 PATCH /groups/:id/enterprise_users/:user_id/disable_two_factor
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型           | 必須 | 説明 |
 |:-----------------|:---------------|:---------|:------------|

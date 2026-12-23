@@ -52,44 +52,10 @@ RSpec.describe Namespaces::NamespaceSettingChangesAuditor, feature_category: :gr
       end
     end
 
-    context 'for experiment_features_enabled' do
-      # When experiment_features_enabled changes with duo_features_enabled true (the default),
-      # mcp_server_enabled also changes via sync_mcp_server_enabled, producing two audit events.
-      before do
-        group.namespace_settings.update!(experiment_features_enabled: false)
-      end
-
-      it 'creates audit events for experiment_features_enabled and mcp_server_enabled' do
-        group.namespace_settings.update!(experiment_features_enabled: true)
-
-        expect { auditor.execute }.to change { AuditEventReader.count }.by(2)
-        expect(AuditEventReader.last(2).map { |e| e.details[:change] })
-          .to contain_exactly(:experiment_features_enabled, :mcp_server_enabled)
-      end
-
-      it 'streams audit events for experiment_features_enabled and mcp_server_enabled' do
-        group.namespace_settings.update!(experiment_features_enabled: true)
-
-        expect(AuditEvents::AuditEventStreamingWorker).to receive(:perform_async).with(
-          described_class::EVENT_NAME_PER_COLUMN[:experiment_features_enabled], anything, anything)
-        expect(AuditEvents::AuditEventStreamingWorker).to receive(:perform_async).with(
-          described_class::EVENT_NAME_PER_COLUMN[:mcp_server_enabled], anything, anything)
-
-        auditor.execute
-      end
-
-      context 'when attribute is not changed' do
-        it 'does not create an audit event' do
-          group.namespace_settings.update!(experiment_features_enabled: false)
-
-          expect { auditor.execute }.not_to change { AuditEventReader.count }
-        end
-      end
-    end
-
     context 'for all columns' do
       where(:column_name, :prev_value, :new_value) do
         :duo_features_enabled | true | false
+        :experiment_features_enabled | false | true
         :prevent_forking_outside_group | false | true
         :allow_mfa_for_subgroups | false | true
         :default_branch_name | "branch1" | "branch2"
@@ -108,12 +74,28 @@ RSpec.describe Namespaces::NamespaceSettingChangesAuditor, feature_category: :gr
         :prevent_sharing_groups_outside_hierarchy | false | true
         :duo_remote_flows_enabled | false | true
         :auto_duo_code_review_enabled | false | true
+        :auto_duo_code_review_on_push_enabled | false | true
+        :duo_code_review_decisions_enabled | false | true
+        :duo_code_review_approval_counts_enabled | false | true
+        :duo_code_review_depth_allowed | false | true
+        :duo_code_review_default_depth | 'lite' | 'standard'
         :force_pages_access_control | false | true
         :duo_foundational_flows_enabled | false | true
+        :duo_scheduled_triggers_enabled | false | true
+        :duo_code_suggestions_enabled | true | false
         :lock_duo_features_enabled | false | true
+        :duo_auto_mode_enabled | false | true
+        :lock_duo_auto_mode_enabled | false | true
+        :mcp_server_enabled | false | true
         :hide_email_on_profile | false | true
         :enterprise_users_extensions_marketplace_opt_in_status | "disabled" | "enabled"
         :allow_personal_snippets | false | true
+        :seat_assignment_model_enabled | false | true
+        :ai_custom_instructions | "old instructions" | "new instructions"
+        :ai_governance_enabled | false | true
+        :ai_governance_dap_dashboard_enabled | false | true
+        :ai_governance_external_agents_dashboard_enabled | false | true
+        :ai_governance_mcp_auditing_enabled | false | true
       end
 
       with_them do
@@ -158,6 +140,7 @@ RSpec.describe Namespaces::NamespaceSettingChangesAuditor, feature_category: :gr
     it 'audits all the columns except the ones denylisted' do
       columns_not_to_audit = %w[
         admin_locked_duo_features_enabled
+        ai_agent_governance_enforcement
         allow_enterprise_bypass_placeholder_confirmation
         allow_merge_on_skipped_pipeline
         allow_merge_without_pipeline
@@ -175,14 +158,26 @@ RSpec.describe Namespaces::NamespaceSettingChangesAuditor, feature_category: :gr
         jwt_ci_cd_job_token_enabled
         jwt_ci_cd_job_token_opted_out
         last_dormant_member_review_at
+        lock_ai_agent_governance_enforcement
         lock_ai_audit_events_storage_enabled
+        lock_ai_governance_dap_dashboard_enabled
+        lock_ai_governance_enabled
+        lock_ai_governance_external_agents_dashboard_enabled
+        lock_ai_governance_mcp_auditing_enabled
         lock_auto_duo_code_review_enabled
+        lock_auto_duo_code_review_on_push_enabled
         lock_built_in_project_templates_enabled
+        lock_duo_code_review_approval_counts_enabled
+        lock_duo_code_review_decisions_enabled
+        lock_duo_code_review_default_depth
+        lock_duo_code_review_depth_allowed
+        lock_duo_code_suggestions_enabled
         lock_duo_custom_agents_enabled
         lock_duo_custom_flows_enabled
         lock_duo_external_agents_enabled
         lock_duo_foundational_flows_enabled
         lock_duo_remote_flows_enabled
+        lock_duo_scheduled_triggers_enabled
         lock_math_rendering_limits_enabled
         lock_model_prompt_cache_enabled
         lock_require_sha_for_merge
@@ -202,6 +197,7 @@ RSpec.describe Namespaces::NamespaceSettingChangesAuditor, feature_category: :gr
         repository_read_only
         require_dpop_for_manage_api_endpoints
         resource_access_token_notify_inherited
+        restrict_oauth_applications
         runner_token_expiration_interval
         security_policies
         setup_for_company

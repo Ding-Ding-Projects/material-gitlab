@@ -11,12 +11,14 @@ RSpec.describe AuditEventSerializer do
     end
 
     it 'includes audit event attributes' do
-      audit_event = create(:audit_event)
+      audit_event = create(:audit_events_user_audit_event)
       audit_events = [audit_event]
 
       result = described_class.new.represent(audit_events)
 
-      expect(result.first.keys.sort).to eq([:action, :author, :date, :id, :ip_address, :object, :target])
+      expect(result.first.keys).to match_array(
+        [:action, :author, :date, :details, :id, :ip_address, :object, :target]
+      )
     end
   end
 end

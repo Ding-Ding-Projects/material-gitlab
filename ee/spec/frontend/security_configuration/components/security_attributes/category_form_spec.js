@@ -218,7 +218,7 @@ describe('Category form', () => {
       wrapper.findComponentByTestId('save-button').vm.$emit('click');
       await nextTick();
 
-      expect(wrapper.findByTestId('category-name-group').attributes('state')).toBe('true');
+      expect(wrapper.findComponentByTestId('category-name-group').props('state')).toBe(true);
     });
 
     it('requires a selection type', async () => {
@@ -231,7 +231,7 @@ describe('Category form', () => {
       wrapper.findComponentByTestId('save-button').vm.$emit('click');
       await nextTick();
 
-      expect(wrapper.findByTestId('selection-type-group').attributes('state')).toBe('true');
+      expect(wrapper.findComponentByTestId('selection-type-group').props('state')).toBe(true);
     });
 
     it('requires at least one attribute', async () => {
@@ -243,34 +243,42 @@ describe('Category form', () => {
       await addAnAttribute();
       wrapper.findComponentByTestId('save-button').vm.$emit('click');
 
-      expect(wrapper.findByTestId('attributes-group').attributes('state')).toBe('true');
+      expect(wrapper.findComponentByTestId('attributes-group').props('state')).toBe(true);
     });
 
-    it('resets validation state when the selected category changes', async () => {
-      wrapper.findComponentByTestId('save-button').vm.$emit('click');
-      await nextTick();
+    describe('after saving an empty form', () => {
+      beforeEach(async () => {
+        wrapper.findComponentByTestId('save-button').vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(wrapper.findByTestId('category-name-group').attributes('state')).toBe(undefined);
-      expect(wrapper.findByTestId('selection-type-group').attributes('state')).toBe(undefined);
-      expect(wrapper.findByTestId('attributes-group').attributes('state')).toBe(undefined);
+      it('resets validation state on changing the selected category', async () => {
+        expect(wrapper.findByTestId('category-name-group').attributes('state')).toBe(undefined);
+        expect(wrapper.findByTestId('selection-type-group').attributes('state')).toBe(undefined);
+        expect(wrapper.findByTestId('attributes-group').attributes('state')).toBe(undefined);
 
-      wrapper.setProps({ selectedCategory: category });
-      await nextTick();
+        wrapper.setProps({ selectedCategory: category });
+        await nextTick();
 
-      expect(wrapper.findByTestId('category-name-group').attributes('state')).toBe('true');
-      expect(wrapper.findByTestId('selection-type-group').attributes('state')).toBe('true');
-      expect(wrapper.findByTestId('attributes-group').attributes('state')).toBe('true');
+        expect(wrapper.findComponentByTestId('category-name-group').props('state')).toBe(true);
+        expect(wrapper.findComponentByTestId('selection-type-group').props('state')).toBe(true);
+        expect(wrapper.findComponentByTestId('attributes-group').props('state')).toBe(true);
+      });
     });
 
-    it('emits save-category on save when valid', async () => {
-      await addAnAttribute();
-      wrapper.findComponentByTestId('category-name-input').vm.$emit('input', 'Category name');
-      wrapper.findComponentByTestId('selection-type-input').vm.$emit('input', false);
-      wrapper.findComponentByTestId('save-button').vm.$emit('click');
+    describe('when valid', () => {
+      beforeEach(async () => {
+        await addAnAttribute();
+        wrapper.findComponentByTestId('category-name-input').vm.$emit('input', 'Category name');
+        wrapper.findComponentByTestId('selection-type-input').vm.$emit('input', false);
+        wrapper.findComponentByTestId('save-button').vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('save-category')[0][0]).toMatchObject({
-        name: 'Category name',
-        multipleSelection: false,
+      it('emits save-category on save', () => {
+        expect(wrapper.emitted('save-category')[0][0]).toMatchObject({
+          name: 'Category name',
+          multipleSelection: false,
+        });
       });
     });
   });

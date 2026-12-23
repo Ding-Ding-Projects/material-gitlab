@@ -21,7 +21,8 @@ RSpec.describe ::Autocomplete::UsersFinder, feature_category: :code_review_workf
 
       context 'when project does not have access to Duo Code review' do
         before do
-          allow(project).to receive(:ai_review_merge_request_allowed?).with(current_user).and_return(false)
+          allow(::Gitlab::Duo::CodeReview).to receive(:enabled?)
+            .with(user: current_user, container: project).and_return(false)
         end
 
         it { is_expected.not_to include(duo_code_review_bot) }
@@ -29,46 +30,41 @@ RSpec.describe ::Autocomplete::UsersFinder, feature_category: :code_review_workf
 
       context 'when project has access Duo Code review' do
         before do
-          allow(project).to receive(:ai_review_merge_request_allowed?).with(current_user).and_return(true)
+          allow(::Gitlab::Duo::CodeReview).to receive(:enabled?)
+            .with(user: current_user, container: project).and_return(true)
         end
 
         it { is_expected.to include(duo_code_review_bot) }
+
+        context 'when the project is in a different organization than the current user' do
+          let_it_be(:other_organization) { create(:organization) }
+          let_it_be(:project) { create(:project, group: create(:group, organization: other_organization)) }
+
+          it 'includes the Duo Code Review bot of the organization of the project' do
+            expect(users).to include(::Users::Internal.in_organization(other_organization).duo_code_review_bot)
+            expect(users).not_to include(duo_code_review_bot)
+          end
+        end
       end
     end
 
-    describe '#associations_to_preload' do
-      subject(:associations) do
-        users.flat_map do |user|
-          [user.association(:ai_flow_triggers), user.association(:child_item_consumers_flow_triggers)]
-        end
+    describe 'Code Review flow service account' do
+      let_it_be(:code_review_account) { create(:composite_identity_service_account_for_project, project: project) }
+
+      before_all do
+        code_review_item = create(:ai_catalog_item, :flow, :public, organization: group.organization,
+          foundational_flow_reference: ::Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference)
+        create(:ai_catalog_item_consumer, group: group, item: code_review_item, service_account: code_review_account)
       end
 
-      before do
-        create(:user, developer_of: project)
-      end
+      it { is_expected.not_to include(code_review_account) }
 
-      context 'when preload_flow_triggers is true' do
-        let(:params) do
-          {
-            preload_flow_triggers: true
-          }
+      context 'when searching from the group' do
+        subject(:users) do
+          described_class.new(params: params, current_user: current_user, project: nil, group: group).execute.to_a
         end
 
-        it 'preloads ai_flow_triggers' do
-          expect(associations).to all(be_loaded)
-        end
-      end
-
-      context 'when preload_flow_triggers is false' do
-        let(:params) do
-          {
-            preload_flow_triggers: false
-          }
-        end
-
-        it 'does not preload ai_flow_triggers' do
-          expect(associations).to all(satisfy { |association| !association.loaded? })
-        end
+        it { is_expected.not_to include(code_review_account) }
       end
     end
   end

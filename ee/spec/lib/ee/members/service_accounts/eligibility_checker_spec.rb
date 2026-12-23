@@ -17,7 +17,7 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
 
       context 'when SA is from origin group' do
         let(:sa) do
-          create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: root_group)
+          build_stubbed(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: root_group)
         end
 
         it { is_expected.to be true }
@@ -25,7 +25,7 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
 
       context 'when SA is from subgroup of origin' do
         let(:sa) do
-          create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: root_group)
+          build_stubbed(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: root_group)
         end
 
         let(:target_group) { subgroup }
@@ -35,7 +35,7 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
 
       context 'when SA is from unrelated group' do
         let(:sa) do
-          create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_group)
+          build_stubbed(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_group)
         end
 
         it { is_expected.to be false }
@@ -44,7 +44,8 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
       context 'when SA is from unrelated subgroup' do
         let_it_be(:other_subgroup) { create(:group, parent: other_group) }
         let(:sa) do
-          create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_subgroup)
+          build_stubbed(:user, :service_account, composite_identity_enforced: true,
+            provisioned_by_group: other_subgroup)
         end
 
         it { is_expected.to be false }
@@ -54,7 +55,8 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
         let_it_be(:parent_group) { create(:group) }
         let_it_be(:child_origin_group) { create(:group, parent: parent_group) }
         let(:sa) do
-          create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: child_origin_group)
+          build_stubbed(:user, :service_account, composite_identity_enforced: true,
+            provisioned_by_group: child_origin_group)
         end
 
         let(:target_group) { parent_group }
@@ -64,14 +66,16 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
 
       context 'when SA does not have composite_identity_enforced' do
         let(:sa) do
-          create(:user, :service_account, composite_identity_enforced: false, provisioned_by_group: other_group)
+          build_stubbed(:user, :service_account, composite_identity_enforced: false, provisioned_by_group: other_group)
         end
 
         it { is_expected.to be true }
       end
 
       context 'when SA is instance-level (no provisioned_by_group)' do
-        let(:sa) { create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: nil) }
+        let(:sa) do
+          build_stubbed(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: nil)
+        end
 
         it { is_expected.to be true }
       end
@@ -195,7 +199,9 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
         stub_saas_features(service_accounts_invite_restrictions: false)
       end
 
-      let(:sa) { create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_group) }
+      let(:sa) do
+        build_stubbed(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_group)
+      end
 
       it { is_expected.to be true }
     end
@@ -205,7 +211,10 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
         stub_saas_features(service_accounts_invite_restrictions: false)
       end
 
-      let(:sa) { create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_group) }
+      let(:sa) do
+        build_stubbed(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_group)
+      end
+
       let(:target_group) { subgroup }
 
       it { is_expected.to be true }
@@ -219,25 +228,34 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
     subject(:eligible) { checker.eligible?(sa) }
 
     context 'when both composite identity and subgroup restrictions apply' do
-      let(:sa) { create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: subgroup) }
+      let(:sa) do
+        build_stubbed(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: subgroup)
+      end
 
       it { is_expected.to be false }
     end
 
     context 'when only composite identity restriction applies' do
-      let(:sa) { create(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_group) }
+      let(:sa) do
+        build_stubbed(:user, :service_account, composite_identity_enforced: true, provisioned_by_group: other_group)
+      end
 
       it { is_expected.to be false }
     end
 
     context 'when only subgroup hierarchy restriction applies' do
-      let(:sa) { create(:user, :service_account, composite_identity_enforced: false, provisioned_by_group: subgroup) }
+      let(:sa) do
+        build_stubbed(:user, :service_account, composite_identity_enforced: false, provisioned_by_group: subgroup)
+      end
 
       it { is_expected.to be false }
     end
 
     context 'when neither restriction applies' do
-      let(:sa) { create(:user, :service_account, composite_identity_enforced: false, provisioned_by_group: root_group) }
+      let(:sa) do
+        build_stubbed(:user, :service_account, composite_identity_enforced: false, provisioned_by_group: root_group)
+      end
+
       let(:target_group) { subgroup }
 
       it { is_expected.to be true }
@@ -246,9 +264,8 @@ RSpec.describe Members::ServiceAccounts::EligibilityChecker, feature_category: :
     context 'when project provisioning and composite identity restrictions apply' do
       let_it_be(:project_in_root) { create(:project, namespace: root_group) }
       let(:sa) do
-        create(:user, :service_account, composite_identity_enforced: true).tap do |user|
-          user.user_detail.update!(provisioned_by_project_id: project_in_root.id)
-        end
+        build_stubbed(:user, :service_account, composite_identity_enforced: true,
+          provisioned_by_project: project_in_root)
       end
 
       context 'when inviting to origin project' do

@@ -2,13 +2,12 @@ const SETTLE_TIMEOUT = 150;
 let activeController;
 
 /**
- * scrollIntoView that re-scrolls on contentvisibilityautostatechange until layout settles.
+ * Runs a scroll that is repeated on contentvisibilityautostatechange until layout settles.
  * Aborts if the user scrolls manually or another call is made.
- * @param {HTMLElement} element
  * @param {HTMLElement|Document} root - ancestor where contentvisibilityautostatechange bubbles
- * @param {ScrollIntoViewOptions} options
+ * @param {Function} scroll
  */
-export function settledScrollIntoView(element, root, options = { block: 'start' }) {
+export function settledScroll(root, scroll) {
   activeController?.abort();
   const controller = new AbortController();
   const { signal } = controller;
@@ -16,7 +15,7 @@ export function settledScrollIntoView(element, root, options = { block: 'start' 
   let programmaticScroll = false;
   const scrollTo = () => {
     programmaticScroll = true;
-    element.scrollIntoView(options);
+    scroll();
   };
   root.addEventListener('contentvisibilityautostatechange', scrollTo, { capture: true, signal });
   window.addEventListener(
@@ -39,4 +38,14 @@ export function settledScrollIntoView(element, root, options = { block: 'start' 
       resolve();
     }, SETTLE_TIMEOUT);
   });
+}
+
+/**
+ * scrollIntoView that re-scrolls on contentvisibilityautostatechange until layout settles.
+ * @param {HTMLElement} element
+ * @param {HTMLElement|Document} root - ancestor where contentvisibilityautostatechange bubbles
+ * @param {ScrollIntoViewOptions} options
+ */
+export function settledScrollIntoView(element, root, options = { block: 'start' }) {
+  return settledScroll(root, () => element.scrollIntoView(options));
 }

@@ -35,14 +35,14 @@ module EE
                 # On-demand DAST scans are not subject to branch protection.
                 # This permission is prevented when the command is not a DAST scan.
                 # See ee/app/policies/ee/gitlab/ci/pipeline/chain/command_policy.rb.
-                return true if can?(current_user, :create_on_demand_dast_scan, command)
+                return true if Ability.allowed?(current_user, :create_on_demand_dast_scan, command)
 
                 super || allowed_via_protected_branch_bypass?
               end
 
               override :allowed_to_create_pipeline?
               def allowed_to_create_pipeline?
-                super || can?(current_user, :create_on_demand_dast_scan, command)
+                super || Ability.allowed?(current_user, :create_on_demand_dast_scan, command)
               end
 
               # Mirror the approval policy bypass that let the push reach a protected

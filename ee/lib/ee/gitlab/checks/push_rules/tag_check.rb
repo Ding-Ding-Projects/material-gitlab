@@ -9,9 +9,7 @@ module EE
             return unless push_rule
 
             logger.log_timed("Checking if you are allowed to delete a tag...") do
-              if tag_deletion_denied_by_push_rule?
-                raise ::Gitlab::GitAccess::ForbiddenError, 'You cannot delete a tag'
-              end
+              raise ::Gitlab::GitAccess::ForbiddenError, 'You cannot delete a tag' if tag_deletion_denied_by_push_rule?
             end
           end
 

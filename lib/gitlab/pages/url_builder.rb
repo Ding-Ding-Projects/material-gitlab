@@ -10,7 +10,10 @@ module Gitlab
 
       def initialize(project, options = nil)
         @project = project
-        namespace, _, @project_path = project.full_path.partition('/')
+        # A root group created in an organization with scoped paths has the route
+        # `o/<organization>/<group>`. The Pages namespace is the group, not `o`.
+        route_path = ::Gitlab::Routing::OrganizationsHelper.unprefixed_route_path(project.full_path)
+        namespace, _, @project_path = route_path.partition('/')
         @project_namespace = namespace.downcase
         @options = options || {}
       end

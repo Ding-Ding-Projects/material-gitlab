@@ -5,7 +5,8 @@ FactoryBot.define do
     for_agent
     enabled { true }
     locked { true }
-    project { association :project, :in_group if group.nil? && organization.nil? }
+    kind { :direct }
+    project { association :project, :in_group if group.nil? }
     service_account do
       if project.nil? && group&.root? && (item.flow? || item.third_party_flow?)
         association(:service_account, provisioned_by_group: group)
@@ -13,15 +14,21 @@ FactoryBot.define do
     end
 
     trait :for_agent do
-      item { association(:ai_catalog_agent, organization:) }
+      item { association(:ai_catalog_agent) }
     end
 
     trait :for_flow do
-      item { association(:ai_catalog_flow, organization:) }
+      item { association(:ai_catalog_flow) }
     end
 
     trait :for_third_party_flow do
-      item { association(:ai_catalog_third_party_flow, organization:) }
+      item { association(:ai_catalog_third_party_flow) }
+    end
+
+    trait :for_software_factory do
+      item do
+        association(:ai_catalog_software_factory, :restricted, project: project || association(:project, group: group))
+      end
     end
 
     trait :child_item_consumer do
@@ -40,23 +47,26 @@ FactoryBot.define do
       service_account { association(:service_account, provisioned_by_group: group) }
     end
 
+    trait :inheritance do
+      parent_item_consumer
+
+      kind { :inheritance }
+      # Inheritance records can't be private.
+      item { association(:ai_catalog_flow, :public) }
+    end
+
     trait :with_triggers do
       transient do
         event_types { [] }
       end
 
-      after(:create) do |item_consumer, evaluator|
-        # rubocop:disable RSpec/FactoryBot/StrategyInCallback -- requires parent record
-        if item_consumer.parent_item_consumer && evaluator.event_types.any?
-          create(
-            :ai_flow_trigger,
-            :for_catalog_consumer,
-            ai_catalog_item_consumer: item_consumer,
-            project: item_consumer.project,
-            event_types: evaluator.event_types
-          )
+      flow_triggers do
+        if parent_item_consumer && event_types.any?
+          [association(:ai_flow_trigger, :for_catalog_consumer,
+            strategy: :build, ai_catalog_item_consumer: instance, project: project, event_types: event_types)]
+        else
+          []
         end
-        # rubocop:enable RSpec/FactoryBot/StrategyInCallback
       end
     end
   end

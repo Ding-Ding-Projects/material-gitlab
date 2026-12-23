@@ -2,20 +2,22 @@
 
 require 'spec_helper'
 
-RSpec.describe LabelsHelper do
+RSpec.describe LabelsHelper, feature_category: :team_planning do
+  using RSpec::Parameterized::TableSyntax
+
   describe '#show_label_issuables_link?' do
     shared_examples 'a valid response to show_label_issuables_link?' do |issuables_type, when_enabled = true, when_disabled = false|
       context "when asking for a #{issuables_type} link" do
         subject { show_label_issuables_link?(label.present(issuable_subject: nil), issuables_type) }
 
         context "when #{issuables_type} are enabled for the project" do
-          let(:project) { create(:project, "#{issuables_type}_access_level": ProjectFeature::ENABLED) }
+          let(:project) { build(:project, "#{issuables_type}_access_level": ProjectFeature::ENABLED) }
 
           it { is_expected.to be(when_enabled) }
         end
 
         context "when #{issuables_type} are disabled for the project" do
-          let(:project) { create(:project, :public, "#{issuables_type}_access_level": ProjectFeature::DISABLED) }
+          let(:project) { build(:project, :public, "#{issuables_type}_access_level": ProjectFeature::DISABLED) }
 
           it { is_expected.to be(when_disabled) }
         end
@@ -23,7 +25,7 @@ RSpec.describe LabelsHelper do
     end
 
     context 'with a project label' do
-      let(:label) { create(:label, project: project, title: 'bug') }
+      let(:label) { build_stubbed(:label, project: project, title: 'bug') }
 
       context 'when asking for an issue link' do
         it_behaves_like 'a valid response to show_label_issuables_link?', :issues
@@ -35,9 +37,8 @@ RSpec.describe LabelsHelper do
     end
 
     context 'with a group label' do
-      let_it_be(:group) { create(:group) }
-
-      let(:label) { create(:group_label, group: group, title: 'bug') }
+      let(:group) { build_stubbed(:group) }
+      let(:label) { build_stubbed(:group_label, group: group, title: 'bug') }
 
       context 'when asking for an issue link' do
         it_behaves_like 'a valid response to show_label_issuables_link?', :issues, true, true
@@ -50,10 +51,10 @@ RSpec.describe LabelsHelper do
   end
 
   describe 'link_to_label' do
-    let(:project) { create(:project) }
-    let(:label) { create(:label, project: project) }
-    let(:subject) { nil }
-    let(:label_presenter) { label.present(issuable_subject: subject) }
+    let(:project) { build_stubbed(:project) }
+    let(:label_presenter) { label.present(issuable_subject: issuable_subject) }
+    let(:label) { build_stubbed(:label, project: project) }
+    let(:issuable_subject) { nil }
 
     context 'without subject' do
       it "uses the label's project" do
@@ -63,24 +64,28 @@ RSpec.describe LabelsHelper do
 
     context 'with a project as subject' do
       let(:namespace) { build(:namespace) }
-      let(:subject) { build(:project, namespace: namespace) }
+      let(:issuable_subject) { build(:project, namespace: namespace) }
 
       it 'links to project issues page' do
-        expect(link_to_label(label_presenter)).to match %r{<a.*href="/#{subject.full_path}/-/issues\?label_name%5B%5D=#{label.name}".*>.*</a>}m
+        expect(link_to_label(label_presenter)).to match(
+          %r{<a.*href="/#{issuable_subject.full_path}/-/issues\?label_name%5B%5D=#{label.name}".*>.*</a>}m
+        )
       end
     end
 
     context 'with a group as subject' do
-      let(:subject) { build(:group) }
+      let(:issuable_subject) { build(:group) }
 
       it 'links to group issues page' do
-        expect(link_to_label(label_presenter)).to match %r{<a.*href="/groups/#{subject.path}/-/issues\?label_name%5B%5D=#{label.name}".*>.*</a>}m
+        expect(link_to_label(label_presenter)).to match(
+          %r{<a.*href="/groups/#{issuable_subject.path}/-/issues\?label_name%5B%5D=#{label.name}".*>.*</a>}m
+        )
       end
     end
 
     context 'with a type argument' do
       ['issue', :issue, 'merge_request', :merge_request].each do |type|
-        context "set to #{type}" do
+        context "when set to #{type}" do
           it 'links to correct page' do
             expect(link_to_label(label_presenter, type: type)).to match %r{<a.*href="/#{label.project.full_path}/-/#{type.to_s.pluralize}\?label_name%5B%5D=#{label.name}".*>.*</a>}m
           end
@@ -89,7 +94,7 @@ RSpec.describe LabelsHelper do
     end
 
     context 'with a tooltip argument' do
-      context 'set to false' do
+      context 'when set to false' do
         it 'does not include the has-tooltip class' do
           expect(link_to_label(label_presenter, tooltip: false)).not_to match(/has-tooltip/)
         end
@@ -128,6 +133,11 @@ RSpec.describe LabelsHelper do
       label_link_html = render_label_link('<b>content</b>'.html_safe, link: 'https://target', title: 'tooltip', dataset: {})
       expect(label_link_html).to eq_html('<a class="gl-link gl-label-link has-tooltip" data-title="tooltip" href="https://target"><b>content</b></a>')
     end
+
+    it 'describes the data-title as HTML when html is true' do
+      label_link_html = render_label_link('<b>content</b>'.html_safe, link: 'https://target', title: 'tooltip', dataset: {}, html: true)
+      expect(label_link_html).to eq_html('<a class="gl-link gl-label-link has-tooltip" data-title="tooltip" data-html="true" href="https://target"><b>content</b></a>')
+    end
   end
 
   describe 'render_label_text' do
@@ -139,7 +149,7 @@ RSpec.describe LabelsHelper do
   end
 
   describe 'create_label_title' do
-    let_it_be(:group) { create(:group) }
+    let(:group) { build_stubbed(:group) }
 
     context 'with a group as subject' do
       it 'returns "Create group label"' do
@@ -148,7 +158,7 @@ RSpec.describe LabelsHelper do
     end
 
     context 'with a project as subject' do
-      let_it_be(:project) { create(:project, namespace: group) }
+      let(:project) { build_stubbed(:project, namespace: group) }
 
       it 'returns "Create project label"' do
         expect(create_label_title(project)).to eq _('Create project label')
@@ -163,7 +173,7 @@ RSpec.describe LabelsHelper do
   end
 
   describe 'view_labels_title' do
-    let_it_be(:group) { create(:group) }
+    let(:group) { build_stubbed(:group) }
 
     context 'with a group as subject' do
       it 'returns "View group labels"' do
@@ -172,7 +182,7 @@ RSpec.describe LabelsHelper do
     end
 
     context 'with a project as subject' do
-      let_it_be(:project) { create(:project, namespace: group) }
+      let(:project) { build_stubbed(:project, namespace: group) }
 
       it 'returns "View project labels"' do
         expect(view_labels_title(project)).to eq _('View project labels')
@@ -187,8 +197,8 @@ RSpec.describe LabelsHelper do
   end
 
   describe 'labels_filter_path' do
-    let(:group) { create(:group) }
-    let(:project) { create(:project) }
+    let(:group) { build_stubbed(:group) }
+    let(:project) { build_stubbed(:project) }
 
     it 'links to the dashboard labels page' do
       expect(labels_filter_path).to eq(dashboard_labels_path)
@@ -238,13 +248,13 @@ RSpec.describe LabelsHelper do
     subject { label_status_tooltip(label.present(issuable_subject: nil), status) }
 
     context 'with a project label' do
-      let(:label) { create(:label, title: 'bug') }
+      let(:label) { build_stubbed(:label, title: 'bug') }
 
       it { is_expected.to eq('Subscribe at project level') }
     end
 
     context 'with a group label' do
-      let(:label) { create(:group_label, title: 'bug') }
+      let(:label) { build_stubbed(:group_label, title: 'bug') }
 
       it { is_expected.to eq('Subscribe at group level') }
     end
@@ -252,16 +262,16 @@ RSpec.describe LabelsHelper do
 
   describe '#label_tooltip_title' do
     let(:html) { '<img src="example.png">This is an image</img>' }
-    let(:label_with_html_content) { create(:label, title: 'test', description: html) }
+    let(:label_with_html_content) { build_stubbed(:label, title: 'test', description: html) }
 
-    context 'tooltip shows description' do
+    context 'when tooltip shows description' do
       it 'leaves HTML untouched' do
         tooltip = label_tooltip_title(label_with_html_content)
         expect(tooltip).to eq(html)
       end
     end
 
-    context 'tooltip shows title' do
+    context 'when tooltip shows title' do
       it 'returns title' do
         tooltip = label_tooltip_title(label_with_html_content, tooltip_shows_title: true)
         expect(tooltip).to eq('test')
@@ -269,30 +279,72 @@ RSpec.describe LabelsHelper do
     end
   end
 
-  describe '#show_labels_full_path?' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:subgroup) { create(:group, parent: group) }
-    let_it_be(:project) { create(:project, group: group) }
+  describe '#label_tooltip_title_html' do
+    let(:label) { build_stubbed(:label, title: 'A title', description: description, archived: archived) }
 
-    context 'within a project' do
+    subject { label_tooltip_title_html(label, tooltip_shows_title: tooltip_shows_title) }
+
+    where(:case_name, :tooltip_shows_title, :description, :archived, :expected) do
+      'escapes HTML'          | false | '<i>x</i>' | false | '&lt;i&gt;x&lt;/i&gt;'
+      'appends archived line' | false | 'Desc'     | true  | 'Desc<br><span class="gl-label-tooltip-footer">Archived</span>'
+      'archived, no desc'     | false | nil        | true  | '<span class="gl-label-tooltip-footer">Archived</span>'
+      'active label'          | false | 'Desc'     | false | 'Desc'
+      'title mode'            | true  | 'Desc'     | true  | 'A title<br><span class="gl-label-tooltip-footer">Archived</span>'
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
+  end
+
+  describe '#render_label' do
+    let(:project) { build_stubbed(:project) }
+
+    subject(:link) { Nokogiri::HTML.fragment(render_label(label, link: '#')).at_css('a.gl-label-link') }
+
+    context 'when the label is archived' do
+      let(:label) { build_stubbed(:label, project: project, description: 'A description', archived: true).present(issuable_subject: nil) }
+
+      it 'renders an HTML tooltip with the archived line' do
+        expect(link['data-html']).to eq('true')
+        expect(link['data-title']).to eq('A description<br><span class="gl-label-tooltip-footer">Archived</span>')
+      end
+    end
+
+    context 'when the label is not archived' do
+      let(:label) { build_stubbed(:label, project: project, description: 'A description').present(issuable_subject: nil) }
+
+      it 'renders the description tooltip without the archived line' do
+        expect(link['data-html']).to eq('true')
+        expect(link['data-title']).to eq('A description')
+      end
+    end
+  end
+
+  describe '#show_labels_full_path?' do
+    let(:group) { build_stubbed(:group) }
+    let(:subgroup) { build_stubbed(:group, parent: group) }
+    let(:project) { build_stubbed(:project, group: group) }
+
+    context 'when within a project' do
       it 'returns truthy' do
         expect(show_labels_full_path?(project, nil)).to be_truthy
       end
     end
 
-    context 'within a subgroup' do
+    context 'when within a subgroup' do
       it 'returns truthy' do
         expect(show_labels_full_path?(nil, subgroup)).to be_truthy
       end
     end
 
-    context 'within a group' do
+    context 'when within a group' do
       it 'returns falsey' do
         expect(show_labels_full_path?(nil, group)).to be_falsey
       end
     end
 
-    context 'within the admin area' do
+    context 'when within the admin area' do
       it 'returns falsey' do
         expect(show_labels_full_path?(nil, nil)).to be_falsey
       end

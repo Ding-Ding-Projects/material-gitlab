@@ -125,7 +125,10 @@ RSpec.describe MergeRequests::CreateRefService, feature_category: :merge_trains 
 
           it 'rescues and logs PG::Error' do
             expect(Gitlab::AppLogger).to receive(:error).with(
-              a_string_including("Failed to store generated ref commits")
+              hash_including(
+                message: "Failed to store generated ref commits for MR",
+                merge_request_id: merge_request.id
+              )
             )
 
             result

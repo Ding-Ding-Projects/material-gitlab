@@ -20,20 +20,25 @@ module Gitlab
           # skip paths that are too deep
           return false if path.count('/') > MAX_PATH_EXCLUSIONS_DEPTH
 
-          # check only the maximum path exclusions allowed
-          active_exclusions[:path]
-            &.first(::Security::ProjectSecurityExclusion::MAX_PATH_EXCLUSIONS_PER_PROJECT)
-            &.any? do |exclusion|
-              matches = File.fnmatch?(
-                exclusion.value,
-                path,
-                File::FNM_DOTMATCH | File::FNM_EXTGLOB | File::FNM_PATHNAME
-              )
+          path_exclusions.any? do |exclusion|
+            matches = File.fnmatch?(
+              exclusion.value,
+              path,
+              File::FNM_DOTMATCH | File::FNM_EXTGLOB | File::FNM_PATHNAME
+            )
 
-              audit_logger.log_exclusion_audit_event(exclusion) if matches
-              matches
-            end || false
+            audit_logger.log_exclusion_audit_event(exclusion) if matches
+            matches
+          end
         end
+
+        private
+
+        # Truncated once rather than per changed path, since this is called for every one of them.
+        def path_exclusions
+          active_exclusions[:path]&.first(::Security::ProjectSecurityExclusion::MAX_PATH_EXCLUSIONS_PER_PROJECT) || []
+        end
+        strong_memoize_attr :path_exclusions
       end
     end
   end

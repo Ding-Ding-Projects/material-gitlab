@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: イシューを作成する
 ---
 
@@ -26,7 +26,7 @@ GitLabでは、次の複数の方法でイシューを作成できます:
 
 ## プロジェクトから {#from-a-project}
 
-前提要件:
+前提条件:
 
 - プロジェクトのゲストロール以上が必要です。
 
@@ -47,7 +47,7 @@ GitLabでは、次の複数の方法でイシューを作成できます:
 
 イシューはプロジェクトに属していますが、グループに所属している場合、グループ内のプロジェクトに属するイシューにアクセスしたり、作成したりできます。
 
-前提要件:
+前提条件:
 
 - グループ内のプロジェクトに対するゲストロール以上が必要です。
 
@@ -69,7 +69,7 @@ GitLabでは、次の複数の方法でイシューを作成できます:
 
 既存のイシューから新しいイシューを作成できます。2つのイシューを関連付けることができます。
 
-前提要件:
+前提条件:
 
 - プロジェクトのゲストロール以上が必要です。
 
@@ -86,7 +86,7 @@ GitLabでは、次の複数の方法でイシューを作成できます:
 
 [イシューボード](../issue_board.md)から新しいイシューを作成できます。
 
-前提要件:
+前提条件:
 
 - プロジェクトのゲストロール以上が必要です。
 
@@ -113,7 +113,7 @@ GitLabでは、次の複数の方法でイシューを作成できます:
 
 プロジェクトの**イシュー**ページで、プロジェクト内にイシューを作成するメールを送信できます。
 
-前提要件:
+前提条件:
 
 - ご利用のGitLabインスタンスで、[すべてをキャッチするメールボックス](../../../administration/incoming_email.md#requirements)を使用して、[受信メール](../../../administration/incoming_email.md)を設定する必要があります。
 - イシューリストに、少なくとも1つのイシューが必要です。

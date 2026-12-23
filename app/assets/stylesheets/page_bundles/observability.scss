@@ -1,7 +1,22 @@
 @import 'mixins_and_variables_and_functions';
 
+// Fill the panel's remaining height (below any alerts) instead of sizing to
+// the window, so the bottom of the embedded UI isn't clipped.
+.observability-panel .panel-content-inner {
+  display: flex;
+  flex-direction: column;
+}
+
+.observability-panel-body,
+.observability-panel-body > #content-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .observability-container {
-  height: $calc-application-viewport-height;
+  flex: 1 1 auto;
   min-height: 600px;
   padding: $gl-spacing-scale-4;
 }

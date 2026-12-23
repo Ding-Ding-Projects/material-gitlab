@@ -145,7 +145,7 @@ export default {
     @close="closeDrawer"
   >
     <template #title>
-      <h4 class="gl-my-0 gl-mr-3 gl-text-size-h2">
+      <h2 class="gl-heading-scale-500 gl-my-0 gl-mr-3">
         <gl-sprintf
           :message="
             n__(
@@ -157,10 +157,10 @@ export default {
         >
           <template #itemCount>{{ itemIds.length }}</template>
         </gl-sprintf>
-      </h4>
+      </h2>
     </template>
 
-    <h5 class="gl-mb-0 gl-text-size-h2">{{ __('Update method') }}</h5>
+    <h3 class="gl-heading-scale-500 gl-mb-0 gl-mt-3">{{ __('Update method') }}</h3>
     <gl-form-group>
       <template #label>
         {{ __('Bulk update behavior') }}
@@ -188,9 +188,10 @@ export default {
       </gl-form-radio-group>
     </gl-form-group>
 
-    <h5 class="gl-mb-0 !gl-py-0 gl-text-size-h2">{{ __('Attributes') }}</h5>
+    <h3 class="gl-heading-scale-500 gl-mb-0 gl-mt-3 !gl-py-0">{{ __('Attributes') }}</h3>
     <project-attributes-update-form
       v-if="!$apollo.queries.group.loading"
+      heading-tag="h4"
       :categories="group.securityCategories"
       :filtered-categories="filteredCategories"
       :selected-attributes="$options.EMPTY_ARRAY"

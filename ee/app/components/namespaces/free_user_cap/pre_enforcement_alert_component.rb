@@ -63,6 +63,7 @@ module Namespaces
 
       def namespace_primary_cta
         render Pajamas::ButtonComponent.new(
+          size: :small,
           variant: :confirm,
           href: group_billings_path(namespace, source: 'user-limit-alert-notification'),
           button_options: {
@@ -89,6 +90,7 @@ module Namespaces
           button_text: _('Contact sales'),
           button_attributes: {
             category: 'secondary',
+            size: 'small',
             class: 'gl-alert-action',
             'data-testid': 'pre-enforcement-user-limit-secondary-cta'
           }.to_json,

@@ -43,13 +43,14 @@ module EE
         return unless push_rule
 
         commit_message = params[:commit_message] || merge_request.default_merge_commit_message
+        author_email = ::Gitlab::Git::User.verified_commit_email_or_primary_email(current_user)
 
         if !push_rule.commit_message_allowed?(commit_message)
           "Commit message does not follow the pattern '#{push_rule.commit_message_regex}'"
         elsif push_rule.commit_message_blocked?(commit_message)
           "Commit message contains the forbidden pattern '#{push_rule.commit_message_negative_regex}'"
-        elsif !push_rule.author_email_allowed?(current_user.commit_email_or_default)
-          "Author's commit email '#{current_user.commit_email_or_default}' does not follow the pattern '#{push_rule.author_email_regex}'"
+        elsif !push_rule.author_email_allowed?(author_email)
+          "Author's commit email '#{author_email}' does not follow the pattern '#{push_rule.author_email_regex}'"
         elsif validate_squash_message
           squash_message_validation_error
         elsif !push_rule.non_dco_commit_allowed?(commit_message)

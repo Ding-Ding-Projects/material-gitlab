@@ -31,7 +31,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
         expect(group.visibility_level).to eq(Gitlab::VisibilityLevel::PUBLIC)
         expect(page).to have_current_path(group_path(group), ignore_query: true)
-        expect(page).to have_selector '.visibility-icon [data-testid="earth-icon"]'
+        expect(page).to have_css '.visibility-icon [data-testid="earth-icon"]'
       end
     end
 
@@ -40,7 +40,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
         expect(page).to have_field('name')
         expect(page).to have_field('group_path')
         expect(page).to have_field('group_visibility_level_0')
-        expect(page).not_to have_field('description')
+        expect(page).to have_no_field('description')
       end
     end
 
@@ -111,13 +111,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
         it 'automatically populates the `Group URL` field' do
           fill_in 'Group name', with: 'Foo bar'
-          # Wait for debounce in app/assets/javascripts/group.js#18
-          sleep(1)
           fill_in 'Group name', with: 'Bar baz'
-          # Wait for debounce in app/assets/javascripts/group.js#18
-          sleep(1)
-
-          wait_for_requests
 
           expect(page).to have_field('Group URL', with: 'bar-baz1')
         end
@@ -136,7 +130,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
         let(:mattermost_enabled) { true }
 
         it 'displays a team creation checkbox' do
-          expect(page).to have_selector('#group_create_chat_team')
+          expect(page).to have_css('#group_create_chat_team')
         end
 
         it 'unchecks the checkbox by default' do
@@ -159,7 +153,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
         let(:mattermost_enabled) { false }
 
         it 'doesnt show a team creation checkbox if Mattermost not enabled' do
-          expect(page).not_to have_selector('#group_create_chat_team')
+          expect(page).to have_no_css('#group_create_chat_team')
         end
       end
     end
@@ -185,7 +179,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
       end
 
       it 'does not render personalization questions' do
-        expect(page).not_to have_content('Now, personalize your GitLab experience')
+        expect(page).to have_no_content('Now, personalize your GitLab experience')
       end
     end
 
@@ -235,13 +229,13 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
           click_button 'Create subgroup'
 
           expect(page).to have_current_path(group_path('foo/bar'), ignore_query: true)
-          expect(page).to have_selector 'h1', text: 'bar'
+          expect(page).to have_css 'h1', text: 'bar'
         end
       end
 
       context 'when admin mode is disabled' do
         it 'is not allowed' do
-          expect(page).not_to have_button('Create subgroup')
+          expect(page).to have_no_button('Create subgroup')
         end
       end
     end
@@ -260,7 +254,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
         click_button 'Create subgroup'
 
         expect(page).to have_current_path(group_path('foo/bar'), ignore_query: true)
-        expect(page).to have_selector 'h1', text: 'bar'
+        expect(page).to have_css 'h1', text: 'bar'
       end
     end
 
@@ -284,7 +278,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
         wait_for_requests
 
-        expect(page).not_to have_selector('li[role="option"]', text: 'foo3')
+        expect(page).to have_no_css('li[role="option"]', text: 'foo3')
 
         # Selecting a parent group re-validates the subgroup path asynchronously
         # (a debounced availability check). Submitting before it settles leaves the
@@ -295,8 +289,8 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
         click_button 'Create subgroup'
 
         expect(page).to have_current_path(group_path('foo2/bar'), ignore_query: true)
-        expect(page).to have_selector('h1', text: 'bar')
-        expect(page).to have_selector('.visibility-icon [data-testid="lock-icon"]')
+        expect(page).to have_css('h1', text: 'bar')
+        expect(page).to have_css('.visibility-icon [data-testid="lock-icon"]')
       end
     end
 
@@ -345,6 +339,8 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
     let(:new_name) { 'new-name' }
 
     before do
+      stub_feature_flags(group_general_settings_vue: false)
+
       visit path
     end
 
@@ -391,7 +387,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
       visit path
 
-      expect(page).to have_css('.home-panel-description-markdown > p > strong')
+      expect(page).to have_css('.home-panel-description-markdown p > strong')
     end
 
     it 'passes through html-pipeline' do
@@ -399,7 +395,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
       visit path
 
-      expect(page).to have_css('.home-panel-description-markdown > p > gl-emoji')
+      expect(page).to have_css('.home-panel-description-markdown p > gl-emoji')
     end
 
     it 'sanitizes unwanted tags' do
@@ -407,7 +403,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
       visit path
 
-      expect(page).not_to have_css('.home-panel-description-markdown h1')
+      expect(page).to have_no_css('.home-panel-description-markdown h1')
     end
 
     it 'permits `rel` attribute on links' do
@@ -473,7 +469,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
         within_testid 'group-buttons' do
           expect(page).to have_link(_('Create subgroup'))
-          expect(page).not_to have_link(_('Create project'))
+          expect(page).to have_no_link(_('Create project'))
         end
       end
     end
@@ -490,7 +486,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
         visit group_path(group)
         within_testid 'group-buttons' do
           expect(page).to have_link(_('Create project'))
-          expect(page).not_to have_link(_('Create subgroup'))
+          expect(page).to have_no_link(_('Create subgroup'))
         end
       end
     end
@@ -529,7 +525,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
           visit group_path(group)
 
           within_testid 'group-buttons' do
-            expect(page).not_to have_link(_('Create project'))
+            expect(page).to have_no_link(_('Create project'))
           end
         end
 
@@ -537,7 +533,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
           visit group_path(group)
 
           within_testid 'group-buttons' do
-            expect(page).not_to have_link(_('Create subgroup'))
+            expect(page).to have_no_link(_('Create subgroup'))
           end
         end
       end

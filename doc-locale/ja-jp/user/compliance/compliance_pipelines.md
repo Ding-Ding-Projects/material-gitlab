@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: コンプライアンスパイプライン（非推奨）
 description: コンプライアンスパイプライン（17.3で非推奨、19.0で削除予定）を使用すると、ラベル付きプロジェクトのCI/CD制御を一元化できます。パイプライン実行ポリシーに置き換えられました。
 ---

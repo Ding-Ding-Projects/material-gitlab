@@ -81,25 +81,34 @@ describe('IssuableBody', () => {
   });
 
   describe('mounted', () => {
-    it('initializes TaskList instance when enabledEdit and enableTaskList props are true', () => {
-      createComponent();
-      expect(TaskList).toHaveBeenCalledWith({
-        dataType: 'issue',
-        fieldName: 'description',
-        lockVersion: issuableBodyProps.taskListLockVersion,
-        selector: '.js-detail-page-description',
-        onSuccess: expect.any(Function),
-        onError: expect.any(Function),
+    describe('when enabledEdit and enableTaskList props are true', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('initializes TaskList instance', () => {
+        expect(TaskList).toHaveBeenCalledWith({
+          dataType: 'issue',
+          fieldName: 'description',
+          lockVersion: issuableBodyProps.taskListLockVersion,
+          selector: '.js-detail-page-description',
+          onSuccess: expect.any(Function),
+          onError: expect.any(Function),
+        });
       });
     });
 
-    it('does not initialize TaskList instance when either enabledEdit or enableTaskList prop is false', () => {
-      createComponent({
-        ...issuableBodyProps,
-        enableTaskList: false,
+    describe('when either enabledEdit or enableTaskList prop is false', () => {
+      beforeEach(() => {
+        createComponent({
+          ...issuableBodyProps,
+          enableTaskList: false,
+        });
       });
 
-      expect(TaskList).toHaveBeenCalledTimes(0);
+      it('does not initialize TaskList instance', () => {
+        expect(TaskList).toHaveBeenCalledTimes(0);
+      });
     });
   });
 
@@ -150,20 +159,24 @@ describe('IssuableBody', () => {
       );
     });
 
-    it('renders issuable-edit-form when `editFormVisible` prop is true', () => {
-      createComponent({
-        editFormVisible: true,
+    describe('when `editFormVisible` prop is true', () => {
+      beforeEach(() => {
+        createComponent({
+          editFormVisible: true,
+        });
       });
 
-      expect(findIssuableEditForm().exists()).toBe(true);
-      expect(findIssuableEditForm().props()).toMatchObject({
-        issuable: issuableBodyProps.issuable,
-        enableAutocomplete: issuableBodyProps.enableAutocomplete,
-        descriptionPreviewPath: issuableBodyProps.descriptionPreviewPath,
-        descriptionHelpPath: issuableBodyProps.descriptionHelpPath,
+      it('renders issuable-edit-form', () => {
+        expect(findIssuableEditForm().exists()).toBe(true);
+        expect(findIssuableEditForm().props()).toMatchObject({
+          issuable: issuableBodyProps.issuable,
+          enableAutocomplete: issuableBodyProps.enableAutocomplete,
+          descriptionPreviewPath: issuableBodyProps.descriptionPreviewPath,
+          descriptionHelpPath: issuableBodyProps.descriptionHelpPath,
+        });
+        expect(findIssuableEditFormButton('save').exists()).toBe(true);
+        expect(findIssuableEditFormButton('cancel').exists()).toBe(true);
       });
-      expect(findIssuableEditFormButton('save').exists()).toBe(true);
-      expect(findIssuableEditFormButton('cancel').exists()).toBe(true);
     });
 
     describe('events', () => {

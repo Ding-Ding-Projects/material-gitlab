@@ -38,19 +38,7 @@ module Namespaces
       def alert_attributes
         {
           title: alert_title,
-          body: safe_format(
-            _("Your private namespace is over %{link_start}the %{free_limit} user limit%{link_end}. To remove " \
-              "the read-only state, an Owner can reduce the number of users in the namespace to %{free_limit} or " \
-              "fewer, make the namespace public, or upgrade to a paid tier. If you need more time, you can start " \
-              "a free %{duration}-day Ultimate trial or re-trial (available %{retrial_window} days after your " \
-              "last trial started) to get unlimited users. %{seat_usage_link_start}View your seat " \
-              "usage%{seat_usage_link_end} to see who counts toward the limit across your namespace."),
-            tag_pair(free_user_limit_link, :link_start, :link_end),
-            tag_pair(seat_usage_link, :seat_usage_link_start, :seat_usage_link_end),
-            free_limit: free_user_limit,
-            retrial_window: retrial_window_days,
-            duration: trial_duration
-          ),
+          body: alert_body,
           primary_cta: namespace_primary_cta,
           secondary_cta: namespace_secondary_cta
         }
@@ -64,10 +52,47 @@ module Namespaces
         )
       end
 
+      def alert_body
+        return promo_alert_body if show_promo_cta?
+
+        safe_format(
+          _("Your private namespace is over %{link_start}the %{free_limit} user limit%{link_end}. To remove " \
+            "the read-only state, an Owner can reduce the number of users in the namespace to %{free_limit} or " \
+            "fewer, make the namespace public, or upgrade to a paid tier. If you need more time, you can start " \
+            "a free %{duration}-day Ultimate trial or re-trial (available %{retrial_window} days after your " \
+            "last trial started) to get unlimited users. %{seat_usage_link_start}View your seat " \
+            "usage%{seat_usage_link_end} to see who counts toward the limit across your namespace."),
+          tag_pair(free_user_limit_link, :link_start, :link_end),
+          tag_pair(seat_usage_link, :seat_usage_link_start, :seat_usage_link_end),
+          free_limit: free_user_limit,
+          retrial_window: retrial_window_days,
+          duration: trial_duration
+        )
+      end
+
+      def promo_alert_body
+        safe_format(
+          _("Your private namespace is over %{link_start}the %{free_limit} user limit%{link_end}. To remove " \
+            "the read-only state, an Owner can upgrade to a paid tier. For a limited time, you can start " \
+            "a Premium subscription for %{promo_price} per user per month instead of %{regular_price}. " \
+            "Alternatively, reduce the number of users in the namespace to %{free_limit} or fewer, make " \
+            "the namespace public, or start a free %{duration}-day Ultimate trial to give yourself more time. " \
+            "%{seat_usage_link_start}View your seat usage%{seat_usage_link_end} to see who counts toward " \
+            "the limit across your namespace."),
+          tag_pair(free_user_limit_link, :link_start, :link_end),
+          tag_pair(seat_usage_link, :seat_usage_link_start, :seat_usage_link_end),
+          free_limit: free_user_limit,
+          promo_price: formatted_promo_price,
+          regular_price: formatted_regular_price,
+          duration: trial_duration
+        )
+      end
+
       def namespace_primary_cta
         return promo_primary_cta if show_promo_cta?
 
         render Pajamas::ButtonComponent.new(
+          size: :small,
           variant: :confirm,
           href: group_billings_path(namespace, source: 'user-limit-alert-enforcement'),
           button_options: {
@@ -94,6 +119,7 @@ module Namespaces
 
       def promo_primary_cta
         render Pajamas::ButtonComponent.new(
+          size: :small,
           variant: :confirm,
           href: promo_checkout_url,
           button_options: {
@@ -114,6 +140,10 @@ module Namespaces
         helpers.number_to_plan_currency(PROMO_PRICE)
       end
 
+      def formatted_regular_price
+        helpers.number_to_plan_currency(premium_plan.price_per_month)
+      end
+
       def promo_checkout_url
         ::GitlabSubscriptions::PurchaseUrlBuilder
           .new(plan_id: premium_plan.id, namespace: namespace)
@@ -121,7 +151,7 @@ module Namespaces
       end
 
       def premium_plan
-        plans_data&.find { |plan| plan.code == ::Plan::PREMIUM }
+        plans_data&.find { |plan| plan.code == ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM }
       end
 
       def plans_data
@@ -142,6 +172,7 @@ module Namespaces
           button_text: _('Contact sales'),
           button_attributes: {
             category: 'secondary',
+            size: 'small',
             class: 'gl-alert-action',
             'data-testid': 'enforcement-without-storage-user-limit-secondary-cta'
           }.to_json,

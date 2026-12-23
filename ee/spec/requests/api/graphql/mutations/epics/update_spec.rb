@@ -8,10 +8,11 @@ RSpec.describe Mutations::Epics::Update, feature_category: :portfolio_management
   let_it_be(:current_user) { create(:user) }
   let_it_be(:group) { create(:group) }
 
-  let(:label_1) { create(:group_label, title: "a", group: group) }
-  let(:label_2) { create(:group_label, title: "b", group: group) }
-  let(:label_3) { create(:group_label, title: "c", group: group) }
-  let(:epic) { create(:epic, group: group, title: 'original title', labels: [label_2]) }
+  let_it_be(:label_1) { create(:group_label, title: "a", group: group) }
+  let_it_be(:label_2) { create(:group_label, title: "b", group: group) }
+  let_it_be(:label_3) { create(:group_label, title: "c", group: group) }
+  let_it_be(:work_item_label) { create(:group_label, title: "d", group: group) }
+  let_it_be_with_reload(:epic) { create(:epic, group: group, title: 'original title', labels: [label_2]) }
 
   let(:attributes) do
     {
@@ -49,8 +50,8 @@ RSpec.describe Mutations::Epics::Update, feature_category: :portfolio_management
   end
 
   context 'when the user has permission' do
-    before do
-      epic.group.add_developer(current_user)
+    before_all do
+      group.add_developer(current_user)
     end
 
     context 'when epics are disabled' do
@@ -59,8 +60,8 @@ RSpec.describe Mutations::Epics::Update, feature_category: :portfolio_management
       end
 
       it_behaves_like 'a mutation that returns top-level errors',
-        errors: ['The resource that you are attempting to access does not '\
-                 'exist or you don\'t have permission to perform this action']
+        errors: ['The resource that you are attempting to access does not ' \
+          'exist or you don\'t have permission to perform this action']
     end
 
     context 'when epics are enabled' do
@@ -79,6 +80,30 @@ RSpec.describe Mutations::Epics::Update, feature_category: :portfolio_management
         expect(epic_hash['dueDateFixed']).to eq('2019-09-18')
         expect(epic_hash['dueDateIsFixed']).to be(true)
         expect(epic_hash['confidential']).to be(true)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_update, graphql: true do
+        let_it_be(:other_user) { create(:user, developer_of: group) }
+
+        def request
+          post_graphql_mutation(mutation, current_user: current_user)
+        end
+
+        def request_with_second_scope
+          post_graphql_mutation(mutation, current_user: other_user)
+        end
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_epic do
+        before do
+          # Default 100 -> 103: resolving project access looks up memberships and shares (!263762).
+          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(103)
+        end
+
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:mutation) { graphql_mutation(:update_epic, params, 'errors') }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
 
       context 'when closing the epic' do
@@ -120,7 +145,7 @@ RSpec.describe Mutations::Epics::Update, feature_category: :portfolio_management
           end
         end
 
-        context 'by ID' do
+        context 'when using label IDs' do
           let(:attributes) { { add_label_ids: [label_1.id, label_3.id], remove_label_ids: label_2.id } }
 
           it 'adds and removes labels correctly' do
@@ -143,7 +168,7 @@ RSpec.describe Mutations::Epics::Update, feature_category: :portfolio_management
           end
         end
 
-        context 'by title' do
+        context 'when using label titles' do
           let(:attributes) { { add_labels: [label_1.title, label_3.title], remove_labels: label_2.title } }
 
           it 'adds and removes labels correctly' do
@@ -166,7 +191,6 @@ RSpec.describe Mutations::Epics::Update, feature_category: :portfolio_management
           end
 
           context 'when epic has synced work item with labels' do
-            let(:work_item_label) { create(:group_label, title: "d", group: group) }
             let(:attributes) { { add_label_ids: [label_1.id] } }
 
             before do

@@ -3,8 +3,8 @@
 module Vulnerabilities
   module Flags
     class UpdateAiDetectionService
-      include Gitlab::Allowable
       include Gitlab::InternalEventsTracking
+      include Gitlab::Utils::StrongMemoize
 
       AI_SAST_FP_DETECTION_ORIGIN = 'ai_sast_fp_detection'
       DESCRIPTION_MAX_LENGTH = 100_000
@@ -24,7 +24,6 @@ module Vulnerabilities
       def execute
         return ServiceResponse.error(message: 'Vulnerability not found') unless vulnerability
         return ServiceResponse.error(message: 'Unauthorized') unless authorized?
-        return ServiceResponse.error(message: 'No current finding available') unless current_finding
 
         update_flag
       end
@@ -34,12 +33,11 @@ module Vulnerabilities
       attr_reader :user, :vulnerability, :params, :project
 
       def authorized?
-        project && can?(user, :update_vulnerability_flag, project)
+        project && Ability.allowed?(user, :update_vulnerability_flag, project)
       end
 
       def current_finding
-        # currently vulnerabilities only have a single finding but this is poised to change in the future
-        @current_finding ||= vulnerability&.last_finding
+        @current_finding ||= vulnerability.vulnerability_finding
       end
 
       def find_or_initialize_flag
@@ -67,8 +65,12 @@ module Vulnerabilities
           description: truncate_description(params[:description]) || flag.description,
           confidence_score: confidence_score || 0.0,
           project_id: project.id,
-          status: status
+          status: status,
+          workflow: parent_workflow
         )
+        flag.parent_workflow_unresolved = flow_originated? && parent_workflow.nil?
+        log_unresolved_parent_workflow if flag.parent_workflow_unresolved
+        flag.updated_at = Time.current unless flag.changed?
 
         if flag.save
           ::Vulnerabilities::EsHelper.sync_elasticsearch([vulnerability.id])
@@ -79,6 +81,33 @@ module Vulnerabilities
         else
           ServiceResponse.error(message: flag.errors.full_messages.join(', '))
         end
+      end
+
+      # With a composite identity token, `user` is the scoped human, so the flow is only
+      # visible through the authentication link.
+      def flow_originated?
+        return false unless ::Feature.enabled?(:ai_flow_trigger_chaining, project.root_ancestor)
+
+        ::Gitlab::Auth::Identity.resolve_composite_identity_actor(user) != user
+      end
+      strong_memoize_attr :flow_originated?
+
+      # The resolution flow this flag can start joins the writing flow's chain, so it must not
+      # act for anyone other than the human who started that chain.
+      def parent_workflow
+        return unless flow_originated?
+
+        ::Ai::FlowTriggers::CallerContext.authorized_parent_workflow_for_request(user)
+      end
+      strong_memoize_attr :parent_workflow
+
+      def log_unresolved_parent_workflow
+        Gitlab::AppLogger.info(
+          message: 'Flow-originated vulnerability flag without an authorized parent workflow, ' \
+            'skipping the resolution workflow',
+          vulnerability_id: vulnerability.id,
+          Labkit::Fields::GL_PROJECT_ID => project.id
+        )
       end
 
       def normalize_confidence_score(score)

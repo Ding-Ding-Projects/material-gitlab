@@ -25,9 +25,33 @@ module EE
             instance.project_security_compliance_violation_url(object.project, object, **options)
           when ::Ai::Catalog::Item
             ai_catalog_item_url(object, **options)
+          when ::Ai::DuoWorkflows::Workflow
+            duo_workflow_url(object, **options)
+          when ::WorkItems::Decision
+            decision_url(object, **options)
           else
             super
           end
+        end
+
+        def duo_workflow_url(workflow, **options)
+          return unless workflow.id
+
+          if workflow.project_level?
+            instance.project_automate_agent_session_url(workflow.project, workflow.id, **options)
+          elsif workflow.namespace.is_a?(::Group)
+            root = workflow.namespace.root_ancestor
+            return unless root
+
+            # The group agent platform page is only served on top-level groups.
+            instance.group_automate_agent_session_url(root, workflow.id, **options)
+          end
+        end
+
+        # Must match the URL the frontend "Copy link" action builds: `show` opens
+        # the decision log panel, the anchor scrolls to the card
+        def decision_url(decision, **options)
+          build(decision.work_item, show: 'decision-log', anchor: "decision_#{decision.id}", **options)
         end
 
         def ai_catalog_item_url(item, **options)
@@ -38,7 +62,11 @@ module EE
                              'agents'
                            when ::Ai::Catalog::Item::FLOW_TYPE
                              'flows'
+                           when ::Ai::Catalog::Item::SKILL_TYPE
+                             'skills'
                            end
+
+          return unless item_type_path
 
           base_path = instance.explore_ai_catalog_path
           path = "#{base_path}/#{item_type_path}/#{item.id}"

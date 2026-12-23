@@ -40,8 +40,12 @@ module Gitlab
             return response if response.present?
 
             { 'detail' => DEFAULT_ERROR }
-          rescue ArgumentError => e
+          rescue ArgumentError, ::Gitlab::AiGateway::NoCloudConnectorTokenError => e
             { 'detail' => e.message }
+          rescue Gitlab::Llm::Concerns::ExponentialBackoff::GatewayRateLimitError => e
+            Gitlab::ErrorTracking.track_exception(e, ai_action: prompt_message.ai_action)
+
+            { 'detail' => DEFAULT_ERROR, 'error_code' => 'rate_limited' }
           rescue StandardError => e
             Gitlab::ErrorTracking.track_exception(e, ai_action: prompt_message.ai_action)
 

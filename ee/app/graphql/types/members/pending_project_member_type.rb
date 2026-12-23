@@ -6,7 +6,8 @@ module Types
       graphql_name 'PendingProjectMember'
       description 'Represents a Pending Project Membership'
 
-      authorize :admin_project_member
+      authorize :read_project_member_invite
+      authorize_granular_token permissions: :read_pending_member, boundary: :project, boundary_type: :project
 
       implements PendingMemberInterface
     end

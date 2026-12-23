@@ -33,6 +33,17 @@ RSpec.shared_context 'project navbar structure' do
         ]
       },
 
+      if Gitlab.ee?
+        {
+          nav_item: s_('DuoAgentsPlatform|AI'),
+          nav_sub_items: [
+            s_('AICatalog|Agents'),
+            s_('AICatalog|Skills'),
+            s_('DuoAgentsPlatform|Sessions')
+          ]
+        }
+      end,
+
       {
         nav_item: _('Code'),
         nav_sub_items: [
@@ -90,7 +101,7 @@ RSpec.shared_context 'project navbar structure' do
       {
         nav_item: _('Observe'),
         nav_sub_items: [
-          s_('Observability|Setup')
+          s_('Observability|Enable Observability')
         ]
       },
       {
@@ -104,6 +115,7 @@ RSpec.shared_context 'project navbar structure' do
           _('Repository'),
           _('Merge requests'),
           _('CI/CD'),
+          (s_('ProjectSettings|Secure') if Gitlab.ee?),
           _('Packages and registries'),
           _('Monitor'),
           s_('UsageQuota|Usage quotas')
@@ -124,10 +136,20 @@ RSpec.shared_context 'project navbar structure' do
       _('Repository'),
       _('Merge requests'),
       _('CI/CD'),
+      (s_('ProjectSettings|Secure') if Gitlab.ee?),
       _('Packages and registries'),
       _('Monitor'),
       s_('UsageQuota|Usage quotas')
     ].compact
+
+    if Gitlab.ee?
+      insert_after_sub_nav_item(
+        s_('DuoAgentsPlatform|Sessions'),
+        within: s_('DuoAgentsPlatform|AI'),
+        new_sub_nav_item_name: _('Governance')
+      )
+    end
+
     structure
   end
 end
@@ -146,6 +168,7 @@ RSpec.shared_context 'group navbar structure' do
         _('Applications'),
         _('Packages and registries'),
         s_('UsageQuota|Usage quotas'),
+        s_('Orbit|GitLab Orbit'),
         _('Domain Verification')
       ]
     }
@@ -182,7 +205,14 @@ RSpec.shared_context 'group navbar structure' do
   let(:observability_nav_item) do
     {
       nav_item: _("Observe"),
-      nav_sub_items: [s_("Observability|O11y service settings"), s_('Observability|Setup')]
+      nav_sub_items: [s_('Observability|Enable Observability')]
+    }
+  end
+
+  let(:duo_agents_nav_item) do
+    {
+      nav_item: s_('DuoAgentsPlatform|AI'),
+      nav_sub_items: [s_('AICatalog|Agents'), _('Governance')]
     }
   end
 
@@ -196,6 +226,8 @@ RSpec.shared_context 'group navbar structure' do
         nav_item: _("Plan"),
         nav_sub_items: plan_nav_items
       },
+      # The Duo Agents menu renders only for root groups
+      (duo_agents_nav_item if Gitlab.ee? && group.parent.nil?),
       {
         nav_item: _("Code"),
         nav_sub_items: [_("Merge requests")]
@@ -217,6 +249,10 @@ end
 RSpec.shared_context 'dashboard navbar structure' do
   let(:structure) do
     [
+      {
+        nav_item: _("Home"),
+        nav_sub_items: []
+      },
       {
         nav_item: _("Projects"),
         nav_sub_items: []
@@ -284,10 +320,13 @@ RSpec.shared_context '"Explore" navbar structure' do
         }
       end,
 
-      {
-        nav_item: _("Analytics dashboards"),
-        nav_sub_items: []
-      },
+      if Gitlab.ee?
+        {
+          nav_item: s_("Analytics|GitLab Intelligence"),
+          nav_sub_items: []
+        }
+      end,
+
       {
         nav_item: _("Topics"),
         nav_sub_items: []

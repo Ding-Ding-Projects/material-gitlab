@@ -8,8 +8,8 @@ module Security
 
       MR_TARGET_BRANCH_TYPES = %w[target_default target_protected].freeze
 
-      def scan_execution_branches(rules, source_branch = nil)
-        track_branch_type_for_scan_execution_policies(rules)
+      def scan_execution_branches(rules, source_branch = nil, track_event: true)
+        track_branch_type_for_scan_execution_policies(rules) if track_event
         execute(:scan_execution, rules, source_branch)
       end
 
@@ -19,6 +19,24 @@ module Security
 
       def skip_validation?(rule)
         rule[:branch_type].in?(MR_TARGET_BRANCH_TYPES)
+      end
+
+      # Protected branches in this project that `rule_content` (a single scan-result rule's
+      # symbolized content) currently resolves to. Shared by rule creation
+      # (Security::ScanResultPolicies::ApprovalRules::BaseService#protected_branch_ids) and
+      # sync-time detection of policies that don't resolve to any protected branch.
+      def protected_branches_for(rule_content)
+        applicable_branches = scan_result_branches([rule_content])
+        policy_matchers = if Feature.enabled?(:wildcard_pattern_overlap_for_mrap, project)
+                            Array(rule_content[:branches]).map { |pattern| RefMatcher.new(pattern) }
+                          else
+                            []
+                          end
+
+        all_protected_branches.select do |protected_branch|
+          applicable_branches.any? { |branch| protected_branch.matches?(branch) } ||
+            policy_matchers.any? { |matcher| matcher.overlaps?(protected_branch.name) }
+        end
       end
 
       private
@@ -114,6 +132,7 @@ module Security
       def matched_protected_branches
         all_branches_matched_by(all_protected_branch_names)
       end
+      strong_memoize_attr :matched_protected_branches
 
       def all_branches_matched_by(patterns)
         patterns.flat_map do |pattern|
@@ -148,6 +167,11 @@ module Security
         project.all_protected_branches.pluck(:name) # rubocop: disable CodeReuse/ActiveRecord
       end
       strong_memoize_attr :all_protected_branch_names
+
+      def all_protected_branches
+        project.all_protected_branches.to_a
+      end
+      strong_memoize_attr :all_protected_branches
     end
   end
 end

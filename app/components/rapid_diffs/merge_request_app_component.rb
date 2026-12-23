@@ -7,7 +7,8 @@ module RapidDiffs
     delegate :mr_path, :project_path, :project_name, :code_review_enabled, :discussions_endpoint, :user_permissions,
       :noteable_type, :preview_markdown_endpoint, :markdown_docs_path, :register_path, :sign_in_path,
       :report_abuse_path, :versions, :linked_file, :suggestions_help_path,
-      :default_suggestion_commit_message, :new_comment_template_paths, :coverage_endpoint, :codequality_endpoint,
+      :default_suggestion_commit_message, :suggestion_commit_message_values, :new_comment_template_paths,
+      :coverage_endpoint, :codequality_endpoint,
       :sast_report_available, :initial_preparation?, :empty_state_type,
       to: :presenter
 
@@ -35,6 +36,7 @@ module RapidDiffs
         markdown_docs_path: markdown_docs_path,
         suggestions_help_path: suggestions_help_path,
         default_suggestion_commit_message: default_suggestion_commit_message,
+        suggestion_commit_message_values: suggestion_commit_message_values,
         new_comment_template_paths: new_comment_template_paths,
         versions: versions,
         coverage_endpoint: coverage_endpoint,
@@ -46,7 +48,8 @@ module RapidDiffs
 
     def check_out_branch_data
       helpers.how_merge_modal_data(presenter.resource).slice(
-        :is_fork, :source_project_path, :source_project_default_url, :reviewing_docs_path
+        :is_fork, :source_project_path, :source_project_default_url,
+        :source_project_http_url, :source_project_ssh_url, :reviewing_docs_path
       )
     end
   end

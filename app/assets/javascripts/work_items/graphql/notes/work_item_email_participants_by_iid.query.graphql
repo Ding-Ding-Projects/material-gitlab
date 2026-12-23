@@ -5,8 +5,9 @@ query workItemEmailParticipantsByIid($fullPath: ID!, $iid: String!) {
     workItem(iid: $iid) {
       id
       iid
-      widgets {
-        ... on WorkItemWidgetEmailParticipants {
+
+      features {
+        emailParticipants {
           type
           emailParticipants {
             nodes {

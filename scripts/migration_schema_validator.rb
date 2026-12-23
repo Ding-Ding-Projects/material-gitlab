@@ -19,6 +19,10 @@ class MigrationSchemaValidator
 
   VERSION_DIGITS = 14
 
+  TABLE_DEFINITION_REGEX = /^CREATE TABLE [^\n]+ \(\n.*?^\)(?:;|\nPARTITION BY [^\n]+;)/m
+  COLUMN_DEFINITION_REGEX = /\A    (?:"(?:[^"]|"")*"|[a-z_][a-z_0-9]*) .+\n\z/
+  TABLE_CONSTRAINT_REGEX = /\A    (?:CONSTRAINT |PRIMARY KEY |UNIQUE |EXCLUDE |FOREIGN KEY |CHECK ).+\n\z/
+
   SKIP_VALIDATION_LABELS = %w[pipeline:skip-check-migrations pipeline::skip-check-migrations].freeze
 
   MIGRATION_METHODS = %w[
@@ -31,6 +35,7 @@ class MigrationSchemaValidator
   MIGRATION_METHODS_REGEX = /(#{MIGRATION_METHODS.join('|')})[(\s]/
   TABLE_AND_COLUMN_NAME_REGEX = /(?:#{MIGRATION_METHODS.join('|')})\s+:(\w+),\s+:(\w+)/
   UP_OR_CHANGE_METHOD_REGEX = /def (?:up|change)(.*?)end/m
+  IGNORE_DIRECTIVE_REGEX = /^[ \t]*ignore_columns?[ \t(]+(?:%i)?(\[[^\]]*\]|:\w+(?:\s*,\s*:\w+)*)/
 
   PERMITTED_YAML_CLASSES = [String, Array, Hash].freeze
 
@@ -110,10 +115,14 @@ class MigrationSchemaValidator
       next unless File.exist?(model_file_path)
 
       model_content = File.read(model_file_path)
-      next if model_content.match?(/\s(ignore_column|ignore_columns)\s(:|%i\[).*?#{column}\b/m)
+      next if ignored_columns(model_content).include?(column)
 
       @models_missing_ignore[model_name.to_s] << column
     end
+  end
+
+  def ignored_columns(model_content)
+    model_content.scan(IGNORE_DIRECTIVE_REGEX).flatten.flat_map { |names| names.scan(/\w+/) }
   end
 
   def model(table_name)
@@ -175,7 +184,49 @@ class MigrationSchemaValidator
       "If you are unsure why this job is failing for your MR, then please refer to this page: " \
       "https://docs.gitlab.com/ee/development/database/dbcheck-migrations-job.html#false-positives"
 
-    validate_clean_output!(git_command, base_message)
+    rollback_diff = run(git_command)
+    return if rollback_diff.empty?
+
+    original_schema, error, status = Open3.capture3('git', 'show', "#{diff_target}:#{FILENAME}")
+    die "could not read #{FILENAME} from #{diff_target}: #{error}" unless status.success?
+    rolled_back_schema = File.read(FILENAME)
+    return if normalize_table_item_order(original_schema) == normalize_table_item_order(rolled_back_schema)
+
+    die "#{base_message}:\n#{rollback_diff}"
+  end
+
+  def normalize_table_item_order(schema)
+    schema.gsub(TABLE_DEFINITION_REGEX) do |table|
+      header, body_and_suffix = table.split("\n", 2)
+      body, suffix = body_and_suffix.split(/^\)/, 2)
+      lines = body.lines
+      first_constraint = lines.index { |line| line.match?(TABLE_CONSTRAINT_REGEX) } || lines.length
+      columns = lines[0...first_constraint]
+      constraints = lines.drop(first_constraint)
+
+      valid_items = lines.each_with_index.all? do |line, index|
+        valid_definition = if index < first_constraint
+                             line.match?(COLUMN_DEFINITION_REGEX)
+                           else
+                             line.match?(TABLE_CONSTRAINT_REGEX)
+                           end
+
+        valid_definition && line.end_with?(",\n") == (index < lines.length - 1)
+      end
+
+      # Leave unsupported pg_dump shapes unchanged so the rollback check stays strict
+      # rather than potentially overlooking changes to multiline definitions.
+      if columns.empty? || !valid_items
+        table
+      else
+        sorted_items = (columns.sort + constraints.sort).map { |line| line.chomp.delete_suffix(',') }
+        sorted_items = sorted_items.each_with_index.map do |line, index|
+          "#{line}#{',' if index < sorted_items.length - 1}\n"
+        end
+
+        "#{header}\n#{sorted_items.join})#{suffix}"
+      end
+    end
   end
 
   def validate_schema_on_migrate!
@@ -210,7 +261,9 @@ class MigrationSchemaValidator
   end
 
   def diff_target
-    @diff_target ||= pipeline_for_merged_results? ? target_branch : merge_base
+    # In MR pipelines, set_migrations_diff_base points the target branch at the diff base, so a
+    # merge base is not needed. It would need history that the shallow CI clone may not have.
+    @diff_target ||= ENV['CI_MERGE_REQUEST_TARGET_BRANCH_NAME'] ? target_branch : merge_base
   end
 
   def merge_base
@@ -223,10 +276,6 @@ class MigrationSchemaValidator
 
   def source_ref
     ENV['CI_COMMIT_SHA'] || 'HEAD'
-  end
-
-  def pipeline_for_merged_results?
-    ENV.key?('CI_MERGE_REQUEST_SOURCE_BRANCH_SHA')
   end
 
   def find_migration_version(filename)

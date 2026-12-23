@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::Subscriptions::Project do
+RSpec.describe Ci::Subscriptions::Project, feature_category: :continuous_integration do
   let_it_be_with_reload(:upstream_project) { create(:project, :public) }
   let_it_be_with_reload(:downstream_project) { create(:project) }
 
@@ -26,7 +26,9 @@ RSpec.describe Ci::Subscriptions::Project do
   end
 
   describe 'Validations' do
-    let!(:subscription) { create(:ci_subscriptions_project, upstream_project: upstream_project) }
+    let_it_be_with_reload(:subscription) do
+      create(:ci_subscriptions_project, upstream_project: upstream_project, downstream_project: downstream_project)
+    end
 
     it { is_expected.to validate_uniqueness_of(:upstream_project_id).scoped_to(:downstream_project_id) }
 
@@ -37,7 +39,7 @@ RSpec.describe Ci::Subscriptions::Project do
     end
   end
 
-  context 'loose foreign key on ci_subscriptions_projects.downstream_project_id' do
+  context 'with loose foreign key on ci_subscriptions_projects.downstream_project_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let(:lfk_column) { :downstream_project_id }
       let!(:parent) { create(:project) }
@@ -45,7 +47,7 @@ RSpec.describe Ci::Subscriptions::Project do
     end
   end
 
-  context 'loose foreign key on ci_subscriptions_projects.upstream_project_id' do
+  context 'with loose foreign key on ci_subscriptions_projects.upstream_project_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let(:lfk_column) { :upstream_project_id }
       let!(:parent) { create(:project, :public) }
@@ -53,7 +55,7 @@ RSpec.describe Ci::Subscriptions::Project do
     end
   end
 
-  context 'loose foreign key on ci_subscriptions_projects.author_id' do
+  context 'with loose foreign key on ci_subscriptions_projects.author_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let!(:parent) { create(:user) }
       let!(:model) { create(:ci_subscriptions_project, author: parent) }

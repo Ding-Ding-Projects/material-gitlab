@@ -6,7 +6,11 @@ module Repositories
       def execute
         return ServiceResponse.error(message: _('Access Denied')) unless allowed?
 
+        # Built before the update, so it can compare the configuration before and after.
+        auditor = ::Repositories::PullMirrorAuditor.new(current_user, project)
+
         if update_mirror
+          auditor.execute
           project.import_state.force_import_job! if project.mirror?
 
           ServiceResponse.success(payload: { project: project })

@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe Gitlab::GithubImport::Stage::ImportPullRequestsWorker, feature_category: :importers do
   let_it_be(:project) { create(:project) }
 
-  let(:importer) { double(:importer) }
-  let(:client) { double(:client) }
+  let(:importer) { instance_double(Gitlab::GithubImport::Importer::PullRequestsImporter) }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
 
   subject(:worker) { described_class.new }
 

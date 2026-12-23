@@ -1,3 +1,4 @@
+# @feature_category: container_scanning
 #import "ee/security_dashboard/graphql/fragments/vulnerability_severities_count.fragment.graphql"
 
 query getProjectContainerScanning(

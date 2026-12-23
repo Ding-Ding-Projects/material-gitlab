@@ -19,7 +19,8 @@ module Vulnerabilities
 
         ServiceResponse.success(payload: {
           vulnerability_finding: vulnerability_finding,
-          security_finding: security_finding
+          security_finding: security_finding,
+          merge_target_findings: merge_target_findings
         })
       end
 
@@ -31,19 +32,71 @@ module Vulnerabilities
       end
 
       def vulnerability_finding
-        vulnerability_finding = Vulnerabilities::Finding.by_uuid(params[:security_finding_uuid])&.first
-        return vulnerability_finding if vulnerability_finding.present?
+        existing_finding = Vulnerabilities::Finding.by_uuid(params[:security_finding_uuid])&.first
+        return existing_finding if existing_finding.present?
 
-        vulnerability_finding = build_vulnerability_finding(security_finding)
-        vulnerability_finding.security_project_tracked_context_id = tracked_context.id if tracked_contexts_enabled?
+        create_finding(security_finding.uuid, tracked_contexts_enabled? ? tracked_context : nil)
+      end
+      strong_memoize_attr :vulnerability_finding
+
+      # A finding triaged from a merge request is keyed by the UUID of the context it was
+      # reported on, which the target branch never computes. Mirroring the record into the
+      # target branch's context lets post-merge ingestion match it by UUID and promote the
+      # existing vulnerability rather than opening a second one in the detected state.
+      # Not gated on VAC: the UUID version comes from the target context, which can be v2 with VAC off.
+      def merge_target_findings
+        merge_target_contexts.filter_map { |context| mirror_finding_into(context) }
+      end
+      strong_memoize_attr :merge_target_findings
+
+      def merge_target_contexts
+        return [] unless pipeline
+
+        target_branches = pipeline.all_merge_requests.map(&:target_branch).uniq
+        return [] if target_branches.empty?
+
+        ::Security::ProjectTrackedContext
+          .for_project(project.id)
+          .for_context_name(target_branches)
+          .for_context_type(:branch)
+          .tracked
+          .to_a
+      end
+
+      def mirror_finding_into(tracked_context)
+        uuid = uuid_for(tracked_context)
+        return if uuid.blank? || uuid == vulnerability_finding.uuid
+
+        existing_finding = Vulnerabilities::Finding.by_uuid(uuid).first
+        return create_finding(uuid, tracked_context) unless existing_finding
+
+        # An already ingested finding belongs to the target branch in its own right, so
+        # leave it be: relinking it would move it onto the wrong vulnerability.
+        existing_finding if existing_finding.vulnerability_id.nil?
+      end
+
+      def uuid_for(tracked_context)
+        ::Security::VulnerabilityUUID.generate(
+          report_type: report_finding.report_type,
+          primary_identifier_fingerprint: report_finding.primary_identifier_fingerprint,
+          location_fingerprint: report_finding.location_fingerprint,
+          project_id: project.id,
+          tracked_context: tracked_context
+        )
+      end
+
+      def create_finding(uuid, tracked_context)
+        finding = build_vulnerability_finding(security_finding)
+        finding.uuid = uuid
+        finding.security_project_tracked_context_id = tracked_context&.id
 
         Vulnerabilities::Finding.feature_flagged_transaction_for(@project) do
-          save_identifiers(vulnerability_finding.identifiers)
+          save_identifiers(finding.identifiers)
 
-          raise ActiveRecord::Rollback unless vulnerability_finding.save
+          raise ActiveRecord::Rollback unless finding.save
         end
 
-        vulnerability_finding
+        finding
       end
 
       def save_identifiers(identifiers)
@@ -80,7 +133,7 @@ module Vulnerabilities
       end
 
       def report_finding_for(security_finding)
-        reports = security_finding.build.job_artifacts.map(&:security_report).compact
+        reports = security_finding.build.job_artifacts.filter_map(&:security_report)
         return unless reports.present?
 
         lookup_uuid = security_finding.overridden_uuid || security_finding.uuid

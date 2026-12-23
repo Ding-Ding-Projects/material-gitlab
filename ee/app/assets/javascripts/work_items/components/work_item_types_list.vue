@@ -1,6 +1,7 @@
 <script>
 import {
   GlDisclosureDropdown,
+  GlDisclosureDropdownGroup,
   GlButton,
   GlLoadingIcon,
   GlDisclosureDropdownItem,
@@ -8,8 +9,6 @@ import {
   GlTooltipDirective,
   GlButtonGroup,
   GlAlert,
-  GlIcon,
-  GlDropdownDivider,
   GlToastMixin,
 } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -32,6 +31,7 @@ export default {
   components: {
     CrudComponent,
     GlDisclosureDropdown,
+    GlDisclosureDropdownGroup,
     GlButton,
     WorkItemTypeIcon,
     GlLoadingIcon,
@@ -40,9 +40,7 @@ export default {
     GlBadge,
     GlButtonGroup,
     GlAlert,
-    GlIcon,
     ArchiveWorkItemTypeModal,
-    GlDropdownDivider,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -175,8 +173,8 @@ export default {
 
       return '';
     },
-    archiveButtonText() {
-      return this.showArchived ? s__('WorkItem|Unarchive') : s__('WorkItem|Archive');
+    archiveItem() {
+      return { text: this.showArchived ? s__('WorkItem|Unarchive') : s__('WorkItem|Archive') };
     },
     activeTypesCount() {
       return (this.workItemTypes || []).filter((type) => !type.archived).length;
@@ -386,6 +384,7 @@ export default {
     },
   },
   ACTIVE_TYPES_LIMIT,
+  editItem: { text: s__('WorkItem|Edit name and icon'), icon: 'pencil' },
 };
 </script>
 
@@ -500,55 +499,47 @@ export default {
           >
             <gl-disclosure-dropdown-item
               v-if="showEditAction(item)"
+              :item="$options.editItem"
               @action="editWorkItemType(item)"
-            >
-              <template #list-item>
-                <div class="gl-align-items-center gl-flex gl-gap-3">
-                  <gl-icon name="pencil" />
-                  <span>{{ s__('WorkItem|Edit name and icon') }}</span>
-                </div>
-              </template>
-            </gl-disclosure-dropdown-item>
-
-            <gl-dropdown-divider
-              v-if="showEditAction(item) && showEnableForAllProjectsAction(item)"
             />
 
-            <gl-disclosure-dropdown-item
-              v-if="showEnableForAllProjectsAction(item)"
-              :data-testid="`enable-for-all-projects-action-${item.id}`"
-              @action="toggleWorkItemTypeAvailability(item, true)"
+            <gl-disclosure-dropdown-group
+              v-if="showEnableForAllProjectsAction(item) || showDisableForAllProjectsAction(item)"
+              :bordered="showEditAction(item) && showEnableForAllProjectsAction(item)"
             >
-              <template #list-item>
-                {{ s__('WorkItem|Enable for all projects') }}
-              </template>
-            </gl-disclosure-dropdown-item>
+              <gl-disclosure-dropdown-item
+                v-if="showEnableForAllProjectsAction(item)"
+                :data-testid="`enable-for-all-projects-action-${item.id}`"
+                @action="toggleWorkItemTypeAvailability(item, true)"
+              >
+                <template #list-item>
+                  {{ s__('WorkItem|Enable for all projects') }}
+                </template>
+              </gl-disclosure-dropdown-item>
 
-            <gl-disclosure-dropdown-item
-              v-if="showDisableForAllProjectsAction(item)"
-              :data-testid="`disable-for-all-projects-action-${item.id}`"
-              @action="toggleWorkItemTypeAvailability(item, false)"
-            >
-              <template #list-item>
-                {{ s__('WorkItem|Disable for all projects') }}
-              </template>
-            </gl-disclosure-dropdown-item>
+              <gl-disclosure-dropdown-item
+                v-if="showDisableForAllProjectsAction(item)"
+                :data-testid="`disable-for-all-projects-action-${item.id}`"
+                @action="toggleWorkItemTypeAvailability(item, false)"
+              >
+                <template #list-item>
+                  {{ s__('WorkItem|Disable for all projects') }}
+                </template>
+              </gl-disclosure-dropdown-item>
+            </gl-disclosure-dropdown-group>
 
-            <gl-dropdown-divider v-if="showDisableForAllProjectsAction(item) && canArchive" />
-
-            <gl-disclosure-dropdown-item
+            <gl-disclosure-dropdown-group
               v-if="canArchive"
-              variant="default"
-              :data-testid="`archive-action-${item.id}`"
-              @action="handleArchiveAction(item)"
+              :bordered="showDisableForAllProjectsAction(item)"
             >
-              <template #list-item>
-                <div class="gl-align-items-center gl-flex gl-gap-3">
-                  <gl-icon name="archive" />
-                  <span>{{ archiveButtonText }}</span>
-                </div>
-              </template>
-            </gl-disclosure-dropdown-item>
+              <gl-disclosure-dropdown-item
+                :item="archiveItem"
+                icon="archive"
+                variant="default"
+                :data-testid="`archive-action-${item.id}`"
+                @action="handleArchiveAction(item)"
+              />
+            </gl-disclosure-dropdown-group>
           </gl-disclosure-dropdown>
         </div>
       </div>

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe RapidDiffs::StreamingResource, type: :controller, feature_category: :source_code_management do
+RSpec.describe RapidDiffs::StreamingResource, feature_category: :source_code_management do
   subject(:controller) do
     Class.new(ApplicationController) do
       include RapidDiffs::StreamingResource
@@ -38,6 +38,100 @@ RSpec.describe RapidDiffs::StreamingResource, type: :controller, feature_categor
   describe '#request' do
     it 'forces format as HTML' do
       expect(controller.new.request.format.to_s).to eq('text/html')
+    end
+  end
+
+  # ActionController::TestCase makes the streaming thread run its block inline
+  describe '#new_controller_thread' do
+    let(:controller_instance) { controller.new }
+    let(:events) { [] }
+
+    before do
+      allow(controller_instance).to receive(:release_database_connections) { events << :released }
+    end
+
+    it 'releases the database connections once the streaming thread finishes' do
+      controller_instance.send(:new_controller_thread) { events << :streamed }
+
+      expect(events).to eq([:streamed, :released])
+    end
+
+    it 'releases the database connections when the streaming thread raises' do
+      expect { controller_instance.send(:new_controller_thread) { raise ArgumentError } }.to raise_error(ArgumentError)
+
+      expect(events).to eq([:released])
+    end
+  end
+
+  describe '#release_database_connections' do
+    it 'releases the connections of the current thread to every host and the primary', :aggregate_failures do
+      expect(Gitlab::Database::LoadBalancing).to receive(:release_all_connections).with(no_args)
+      expect(ApplicationRecord.connection_handler).to receive(:clear_active_connections!).with(no_args)
+
+      controller.new.send(:release_database_connections)
+    end
+
+    it 'tracks an error raised while releasing the connections instead of raising it' do
+      error = StandardError.new('release failed')
+      allow(Gitlab::Database::LoadBalancing).to receive(:release_all_connections).and_raise(error)
+
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error)
+
+      expect { controller.new.send(:release_database_connections) }.not_to raise_error
+    end
+  end
+
+  describe '#current_user' do
+    let(:controller_instance) { controller.new }
+    let(:user) { nil }
+    let(:warden) { instance_double(Warden::Proxy, authenticate: user) }
+
+    before do
+      allow(controller_instance).to receive_messages(warden: warden, session: {})
+    end
+
+    it 'resolves the user through Warden while nothing is memoized' do
+      expect(controller_instance.current_user).to be_nil
+      expect(warden).to have_received(:authenticate)
+    end
+
+    context 'when the user was resolved before streaming started' do
+      before do
+        controller_instance.current_user
+        allow(controller_instance).to receive(:warden).and_raise(Devise::MissingWarden)
+      end
+
+      it 'reuses the anonymous user' do
+        expect(controller_instance.current_user).to be_nil
+      end
+
+      context 'with a signed in user' do
+        let(:user) { build_stubbed(:user) }
+
+        it 'reuses the signed in user' do
+          expect(controller_instance.current_user).to eq(user)
+        end
+      end
+    end
+  end
+
+  describe '#url_options' do
+    let(:controller_instance) { controller.new }
+    let(:mounted_request) do
+      ActionDispatch::TestRequest.create('SCRIPT_NAME' => '/gitlab').tap do |request|
+        request.routes = Rails.application.routes
+      end
+    end
+
+    before do
+      controller_instance.request = mounted_request
+    end
+
+    it 'keeps the relative URL root once the request no longer carries it' do
+      controller_instance.url_options
+      mounted_request.script_name = ''
+
+      expect(controller_instance.url_options).to include(script_name: '/gitlab')
     end
   end
 
@@ -196,9 +290,11 @@ RSpec.describe RapidDiffs::StreamingResource, type: :controller, feature_categor
     let(:diff_html) { '<diff-file></diff-file>' }
 
     before do
+      stub_feature_flags(rapid_diffs_diff_blobs: false)
       controller_instance.rapid_diffs_presenter = mock_presenter
       allow(controller_instance).to receive_messages(
         response: response,
+        current_user: nil,
         rapid_diffs_enabled?: true,
         view_context: nil,
         stream_headers: nil,
@@ -332,27 +428,62 @@ RSpec.describe RapidDiffs::StreamingResource, type: :controller, feature_categor
       end
     end
 
-    context 'with diff_blobs flag enabled' do
+    context 'with rapid_diffs_diff_blobs flag enabled' do
       let(:user) { create(:user) }
 
       before do
-        stub_feature_flags(rapid_diffs_debug: true)
-        allow(controller_instance).to receive_messages(
-          current_user: user,
-          params: ActionController::Parameters.new(diff_blobs: 'true')
-        )
+        stub_feature_flags(rapid_diffs_diff_blobs: user)
+        allow(controller_instance).to receive(:current_user).and_return(user)
+        allow(mock_presenter).to receive(:diff_files_for_streaming_by_changed_paths).and_yield(diff_files)
       end
 
       context 'when diff files are present' do
-        before do
-          allow(mock_presenter).to receive(:diff_files_for_streaming_by_changed_paths).and_yield(diff_files)
-        end
+        let(:diff_files) { build_list(:diff_file, 2) }
 
         it 'streams diff files using diff_blobs path' do
           controller_instance.send(:diffs_stream)
 
           expect(mock_presenter).to have_received(:diff_files_for_streaming_by_changed_paths)
-          expect(response.stream).to have_received(:write).with(diff_html)
+          expect(response.stream).to have_received(:write).with(diff_html).twice
+        end
+
+        it 'does not build the highlighted collection' do
+          controller_instance.send(:diffs_stream)
+
+          expect(mock_presenter).not_to have_received(:diff_files_for_streaming)
+        end
+
+        it 'times loading the blobs as rpc, not highlighting', :aggregate_failures do
+          timings = Gitlab::RapidDiffs::ServerTimings.new
+          allow(controller_instance).to receive(:server_timings).and_return(timings)
+          allow(timings).to receive(:measure).and_call_original
+          diff_files.each do |file|
+            allow(file).to receive(:no_preview?) do
+              expect(timings).to have_received(:measure).with(:rpc).at_least(:once)
+              true
+            end
+          end
+
+          controller_instance.send(:diffs_stream)
+
+          expect(timings).not_to have_received(:measure).with(:highlighting)
+        end
+
+        it 'highlights each file right before writing it', :aggregate_failures do
+          events = []
+          diff_files.each_with_index do |file, index|
+            # Stubbed so only the explicit highlighted_diff_lines call records an event.
+            allow(file).to receive_messages(no_preview?: false, diffable_text?: true)
+            allow(file).to receive(:highlighted_diff_lines) do
+              events << "highlight #{index}"
+              []
+            end
+          end
+          allow(stream).to receive(:write) { |html| events << 'write' if html == diff_html }
+
+          controller_instance.send(:diffs_stream)
+
+          expect(events).to eq(['highlight 0', 'write', 'highlight 1', 'write'])
         end
       end
 
@@ -368,6 +499,14 @@ RSpec.describe RapidDiffs::StreamingResource, type: :controller, feature_categor
           controller_instance.send(:diffs_stream)
 
           expect(response.stream).to have_received(:write).with(empty_state_html)
+        end
+
+        it 'does not render empty state when continuing the stream' do
+          allow(controller_instance).to receive(:params).and_return(ActionController::Parameters.new(offset: '1'))
+
+          controller_instance.send(:diffs_stream)
+
+          expect(response.stream).not_to have_received(:write).with(empty_state_html)
         end
       end
     end

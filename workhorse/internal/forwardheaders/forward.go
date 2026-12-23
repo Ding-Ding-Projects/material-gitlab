@@ -15,6 +15,10 @@ const (
 	octetStreamMimeType = "application/octet-stream"
 )
 
+// routerCacheHeader makes the HTTP Router fetch a redirect through its cache. Only the GitLab
+// Rails backend may set it, never an upstream that Workhorse proxies.
+const routerCacheHeader = "X-Gitlab-Http-Router-Cache"
+
 // Params represents the configuration used by this package.
 type Params struct {
 	Enabled   bool
@@ -46,6 +50,10 @@ func (p *Params) ForwardResponseHeaders(w http.ResponseWriter, upstreamResponse 
 
 	// forward headers according to the protected and allowed keys
 	for key, value := range upstreamResponse.Header {
+		if key == routerCacheHeader {
+			continue
+		}
+
 		if !slices.Contains(canonicalProtectedKeys, key) {
 			if p.Enabled {
 				if slices.Contains(canonicalAllowedKeys, key) {

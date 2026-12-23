@@ -11,8 +11,10 @@ const participantsWithTokenStyles = utils.getParticipantsWithTokenStyles(rulesMo
 
 describe('Escalation policies utility functions', () => {
   describe('isNameFieldValid', () => {
-    it('should return `true` when name is valid', () => {
-      expect(utils.isNameFieldValid('policy name')).toBe(true);
+    describe('when name is valid', () => {
+      it('should return `true`', () => {
+        expect(utils.isNameFieldValid('policy name')).toBe(true);
+      });
     });
 
     it('should return `false` otherwise', () => {

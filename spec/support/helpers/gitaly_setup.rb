@@ -79,7 +79,9 @@ module GitalySetup
     {
       # Git hooks can't run during tests as the internal API is not running.
       'GITALY_TESTING_NO_GIT_HOOKS' => "1",
-      'GITALY_TESTING_ENABLE_ALL_FEATURE_FLAGS' => "true"
+      # This must be set to false if the MVCC feature flag should be used, because
+      # of a conditional hardcoded in Gitaly. We should make this cleaner in the future.
+      'GITALY_TESTING_ENABLE_ALL_FEATURE_FLAGS' => mvcc_repositories? ? "false" : "true"
     }
   end
 
@@ -114,7 +116,12 @@ module GitalySetup
   end
 
   def build_gitaly
-    run_command(%w[make all WITH_BUNDLED_GIT=YesPlease], env: env.merge('GIT_VERSION' => nil))
+    # Gitaly embeds the bundled Git binaries in its own binary, where `strip`
+    # can't reach them, so build them without debug info instead.
+    run_command(
+      %w[make all WITH_BUNDLED_GIT=YesPlease GIT_APPEND_MESON_BUILD_OPTIONS=-Ddebug=false],
+      env: env.merge('GIT_VERSION' => nil)
+    )
   end
 
   def start_gitaly(service, toml = nil)
@@ -123,17 +130,6 @@ module GitalySetup
       FileUtils.mkdir_p(GitalySetup.storage_path)
     when :gitaly2
       FileUtils.mkdir_p(GitalySetup.second_storage_path)
-    end
-
-    if gitaly_with_transactions? && !toml
-      # The configuration file with transactions is pre-generated. Here we check
-      # whether this job should actually run with transactions and choose the pre-generated
-      # configuration with transactions enabled if so.
-      #
-      # Workhorse provides its own configuration through 'toml'. If a configuration is
-      # explicitly provided, we don't override it. Workhorse test setup has its own logic
-      # to choose the configuration with transactions enabled.
-      toml = "#{config_path(service)}.transactions"
     end
 
     start(service, toml)
@@ -252,8 +248,10 @@ module GitalySetup
     raise "could not connect to #{service}"
   end
 
+  # The Gitaly node itself, never the gitway hop that a configured gitway_address can put in front of it: this
+  # locates the install directory and socket the test env starts Gitaly from.
   def gitaly_socket_path
-    Gitlab::GitalyClient.address(REPOS_STORAGE).delete_prefix('unix:')
+    Gitlab::GitalyClient.gitaly_address(REPOS_STORAGE).delete_prefix('unix:')
   end
 
   # Extracts the gitaly install directory based on the gitaly socket configured
@@ -280,9 +278,8 @@ module GitalySetup
         storages: { 'default' => storage_path },
         options: {
           runtime_dir: runtime_dir,
-          prometheus_listen_addr: 'localhost:9236',
-          config_filename: config_name(:gitaly),
-          transactions_enabled: false
+          prometheus_listen_addr: ENV.fetch('GITALY_PROMETHEUS_LISTEN_ADDR', 'localhost:9236'),
+          config_filename: config_name(:gitaly)
         }
       },
       {
@@ -290,31 +287,11 @@ module GitalySetup
         options: {
           runtime_dir: runtime_dir,
           gitaly_socket: "gitaly2.socket",
-          config_filename: config_name(:gitaly2),
-          transactions_enabled: false
+          config_filename: config_name(:gitaly2)
         }
       }
     ].each do |params|
       params[:options][:logging_level] = gitaly_logging_level
-      Gitlab::SetupHelper::Gitaly.create_configuration(
-        gitaly_dir,
-        params[:storages],
-        force: true,
-        options: params[:options]
-      )
-
-      # CI generates all of the configuration files in the setup-test-env job. When we eventually get
-      # to run the rspec jobs with transactions enabled, the configuration has already been created
-      # without transactions enabled.
-      #
-      # Similarly to the Praefect configuration, generate variant of the configuration file with
-      # transactions enabled. Later when the rspec job runs, we decide whether to run Gitaly
-      # using the configuration with transactions enabled or not.
-      #
-      # These configuration files are only used in the CI.
-      params[:options][:config_filename] = "#{params[:options][:config_filename]}.transactions"
-      params[:options][:transactions_enabled] = true
-
       Gitlab::SetupHelper::Gitaly.create_configuration(
         gitaly_dir,
         params[:storages],
@@ -369,7 +346,7 @@ module GitalySetup
   end
 
   def praefect_socket_path
-    "unix:" + socket_path(:praefect)
+    "unix:#{socket_path(:praefect)}"
   end
 
   def stop(pid)
@@ -414,7 +391,6 @@ module GitalySetup
 
     message += "- The `gitaly` binary does not exist: #{gitaly_binary}\n" unless File.exist?(gitaly_binary)
     message += "- The `praefect` binary does not exist: #{praefect_binary}\n" unless File.exist?(praefect_binary)
-    message += "- No `git` binaries exist\n" if git_binaries.empty?
 
     message += read_log_file('log/gitaly-test.log')
     message += read_log_file('log/gitaly2-test.log')
@@ -437,10 +413,6 @@ module GitalySetup
     LOGS
   end
 
-  def git_binaries
-    Dir.glob(File.join(tmp_tests_gitaly_dir, "_build", "bin", "gitaly-git-v*"))
-  end
-
   def gitaly_binary
     File.join(tmp_tests_gitaly_dir, "_build", "bin", "gitaly")
   end
@@ -453,8 +425,8 @@ module GitalySetup
     Gitlab::Utils.to_boolean(ENV['GITALY_PRAEFECT_WITH_DB'], default: false)
   end
 
-  def gitaly_with_transactions?
-    Gitlab::Utils.to_boolean(ENV['GITALY_TRANSACTIONS_ENABLED'], default: false)
+  def mvcc_repositories?
+    Gitlab::Utils.to_boolean(ENV['GITALY_NEW_REPO_MVCC_BACKEND'], default: false)
   end
 
   private

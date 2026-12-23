@@ -30,6 +30,9 @@ module Gitlab
           validate_permission!(:create_note)
 
           raise NoteableNotFoundError unless noteable
+
+          validate_note_rate_limit!
+
           raise EmptyEmailError if message_including_reply.blank?
 
           verify_record!(

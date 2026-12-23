@@ -1,4 +1,4 @@
-import { nextTick } from 'vue';
+import { GlFormSelect } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import PricingInformationApp from 'ee/billings/pricing_information/components/app.vue';
 
@@ -42,7 +42,8 @@ describe('PricingInformationApp', () => {
     });
   };
 
-  const findGroupSelect = () => wrapper.findComponentByTestId('group-select');
+  const findGroupSelect = () => wrapper.findComponent(GlFormSelect);
+  const findGroupSelectElement = () => wrapper.findByTestId('group-select');
   const findPlanSectionsContainer = () => wrapper.findByTestId('plan-sections-container');
   const findFreePlanSection = () => wrapper.findByTestId('free-plan-section');
   const findTrialPlanSection = () => wrapper.findByTestId('trial-plan-section');
@@ -52,9 +53,7 @@ describe('PricingInformationApp', () => {
   const findUpgradeToPremiumButton = () => wrapper.findByTestId('upgrade-to-premium-button');
 
   const selectGroup = async (groupId) => {
-    const groupSelect = findGroupSelect();
-    await groupSelect.vm.$emit('input', groupId);
-    await nextTick();
+    await findGroupSelect().find('select').setValue(groupId);
   };
 
   describe('group selection behavior', () => {
@@ -131,12 +130,15 @@ describe('PricingInformationApp', () => {
       });
     });
 
-    it('renders premium plan section when group is selected', async () => {
-      createComponent();
+    describe('when group is selected', () => {
+      beforeEach(async () => {
+        createComponent();
+        await selectGroup(1);
+      });
 
-      await selectGroup(1);
-
-      expect(findPremiumPlanSection().exists()).toBe(true);
+      it('renders premium plan section', () => {
+        expect(findPremiumPlanSection().exists()).toBe(true);
+      });
     });
   });
 
@@ -183,40 +185,38 @@ describe('PricingInformationApp', () => {
       createComponent();
     });
 
-    it('updates button hrefs when group is selected', async () => {
-      await selectGroup(1);
+    describe('when group is selected', () => {
+      beforeEach(async () => {
+        await selectGroup(1);
+      });
 
-      expect(findManageBillingButton().attributes('href')).toBe(
-        '/groups/group-1/-/billings?ref_source=group_billing_page',
-      );
-      expect(findUpgradeToPremiumButton().attributes('href')).toBe(
-        '/groups/group-1/-/billings/purchase?ref_source=group_billing_page',
-      );
+      it('updates button hrefs', async () => {
+        expect(findManageBillingButton().attributes('href')).toBe(
+          '/groups/group-1/-/billings?ref_source=group_billing_page',
+        );
+        expect(findUpgradeToPremiumButton().attributes('href')).toBe(
+          '/groups/group-1/-/billings/purchase?ref_source=group_billing_page',
+        );
+        await selectGroup(2);
+        expect(findManageBillingButton().attributes('href')).toBe(
+          '/groups/group-2/-/billings?ref_source=group_billing_page',
+        );
+        expect(findUpgradeToPremiumButton().attributes('href')).toBe(
+          '/groups/group-2/-/billings/purchase?ref_source=group_billing_page',
+        );
+      });
 
-      await selectGroup(2);
-
-      expect(findManageBillingButton().attributes('href')).toBe(
-        '/groups/group-2/-/billings?ref_source=group_billing_page',
-      );
-      expect(findUpgradeToPremiumButton().attributes('href')).toBe(
-        '/groups/group-2/-/billings/purchase?ref_source=group_billing_page',
-      );
-    });
-
-    it('updates button tracking properties when group is selected', async () => {
-      await selectGroup(1);
-
-      expect(findManageBillingButton().attributes('data-event-property')).toBe('1');
-      expect(findUpgradeToPremiumButton().attributes('data-event-property')).toBe('1');
-
-      await selectGroup(2);
-
-      expect(findManageBillingButton().attributes('data-event-property')).toBe('2');
-      expect(findUpgradeToPremiumButton().attributes('data-event-property')).toBe('2');
+      it('updates button tracking properties', async () => {
+        expect(findManageBillingButton().attributes('data-event-property')).toBe('1');
+        expect(findUpgradeToPremiumButton().attributes('data-event-property')).toBe('1');
+        await selectGroup(2);
+        expect(findManageBillingButton().attributes('data-event-property')).toBe('2');
+        expect(findUpgradeToPremiumButton().attributes('data-event-property')).toBe('2');
+      });
     });
 
     it('renders group IDs in tracking attributes', () => {
-      const groupSelect = findGroupSelect();
+      const groupSelect = findGroupSelectElement();
       expect(groupSelect.attributes('data-event-property')).toBe('[1,2]');
     });
   });
@@ -227,7 +227,7 @@ describe('PricingInformationApp', () => {
     });
 
     it('group select has correct tracking attributes', () => {
-      const groupSelect = findGroupSelect();
+      const groupSelect = findGroupSelectElement();
 
       expect(groupSelect.attributes('data-event-tracking')).toBe('click_dropdown_group_selection');
       expect(groupSelect.attributes('data-event-property')).toBe('[1,2]');

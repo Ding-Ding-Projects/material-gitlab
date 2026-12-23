@@ -7,6 +7,11 @@ module Security
 
     self.table_name = 'security_scans'
 
+    # Directory and historic scans cover every secret in the code; the other secrets analyzer
+    # strategies only scan some commits, so a secret missing from their report may still exist.
+    # Keep in sync with the strategies in the secrets analyzer's git/package.go.
+    FULL_SECRET_DETECTION_GIT_STRATEGIES = %w[FetchNone FetchAll].freeze
+
     validates :build_id, presence: true
     validates :scan_type, presence: true
     validates :info, json_schema: { filename: 'security_scan_info' }
@@ -36,6 +41,11 @@ module Security
     scope :by_scan_types, ->(scan_types) { where(scan_type: sanitize_scan_types(scan_types)) }
     scope :by_project, ->(project) { where(project: project) }
     scope :by_pipeline_ids, ->(pipeline_ids) { where(pipeline_id: pipeline_ids) }
+    scope :by_scanner_external_ids, ->(external_ids) { where(scanner_external_id: external_ids) }
+    scope :not_by_scanner_external_ids, ->(external_ids) {
+      where(scanner_external_id: nil).or(where.not(scanner_external_id: external_ids))
+    }
+    scope :id_before, ->(id) { where(arel_table[:id].lt(id)) }
     scope :without_statuses, ->(statuses) { where.not(status: statuses) }
     scope :including_build, -> { includes(:build) }
     scope :latest, -> { where(latest: true) }
@@ -47,8 +57,25 @@ module Security
     scope :with_warnings, -> { where("jsonb_array_length(COALESCE(info->'warnings', '[]'::jsonb)) > 0") }
     scope :with_errors, -> { where("jsonb_array_length(COALESCE(info->'errors', '[]'::jsonb)) > 0") }
     scope :processing, -> { where(status: %i[created preparing]) }
+    scope :empty_sarif_runs, -> { where("security_scans.info->>'empty_sarif_run' = 'true'") }
+    scope :without_empty_sarif_runs, -> { where("security_scans.info->>'empty_sarif_run' IS DISTINCT FROM 'true'") }
+    # scanner_external_id is only populated for SARIF multi-run artifacts
+    # (see Security::StoreScanService), so this scopes to SARIF-derived scans.
+    scope :sarif_derived, -> { where.not(scanner_external_id: nil) }
     scope :partial, -> do
       joins(:partial_scan)
+    end
+    scope :without_partial_scan, -> { where.missing(:partial_scan) }
+    scope :including_partial_scan, -> { includes(:partial_scan) }
+    # The MR security widget shows only differential partial scans as diff-based. Other partial scans, such as
+    # incomplete dependency graphs, only change ingestion, so the widget treats them as full scans.
+    scope :differential, -> { joins(:partial_scan).merge(Vulnerabilities::PartialScan.differential) }
+    scope :without_differential_scan, -> do
+      where.not(
+        Vulnerabilities::PartialScan.differential
+          .where(Vulnerabilities::PartialScan.arel_table[:scan_id].eq(arel_table[:id]))
+          .arel.exists
+      )
     end
 
     delegate :name, to: :build
@@ -65,8 +92,12 @@ module Security
       scan_types.keys & Array(given_types).map(&:to_s)
     end
 
-    def self.pipeline_ids(project, scan_type)
-      by_scan_types(scan_type).by_project(project).succeeded.pluck(:pipeline_id)
+    def self.oldest_pipeline_id
+      order(:pipeline_id).pick(:pipeline_id)
+    end
+
+    def self.newest_pipeline_id
+      order(pipeline_id: :desc).pick(:pipeline_id)
     end
 
     def self.projects_with_scans(project_ids)
@@ -77,12 +108,27 @@ module Security
       !processing?(pipeline, scan_types) && pipeline.all_security_jobs_complete?
     end
 
-    def self.processing?(pipeline, scan_types)
-      by_pipeline_ids(pipeline.self_and_project_descendants.pluck_primary_key)
-        .by_scan_types(scan_types)
-        .latest
-        .processing
-        .exists?
+    def self.processing?(pipeline, scan_types, build_ids = nil)
+      scans = by_pipeline_ids(pipeline.self_and_project_descendants.pluck_primary_key)
+                .by_scan_types(scan_types)
+                .latest
+                .processing
+
+      scans = scans.by_build_ids(build_ids) if build_ids
+
+      scans.exists?
+    end
+
+    # Scans are only created by StoreScansWorker, so a pipeline with security report
+    # artifacts but no scans yet has not been ingested, although `results_ready?` is true.
+    def self.ingestion_pending?(pipeline, scans = latest_in_hierarchy(pipeline))
+      return scans.processing.exists? if scans.exists?
+
+      pipeline.has_self_or_descendant_reports?(::Ci::JobArtifact.security_reports)
+    end
+
+    def self.latest_in_hierarchy(pipeline)
+      by_pipeline_ids(pipeline.self_and_project_descendants.pluck_primary_key).latest
     end
 
     def self.stale_after
@@ -127,6 +173,10 @@ module Security
       save!
     end
 
+    def empty_sarif_run?
+      info['empty_sarif_run'] == true
+    end
+
     # Returns the findings from the source report
     def report_findings
       @report_findings ||= security_report&.findings.to_a
@@ -136,12 +186,26 @@ module Security
       @report_primary_identifiers ||= security_report&.primary_identifiers
     end
 
+    def full_secret_detection_scan?
+      FULL_SECRET_DETECTION_GIT_STRATEGIES.include?(security_report&.scan&.git_strategy)
+    end
+
+    # @note Set only by capped scanners (e.g. BLSA) that review a subset of the repository's files.
+    def reviewed_files
+      security_report&.scan&.reviewed_files
+    end
+
     def remediations_proxy
       @remediations_proxy ||= RemediationsProxy.new(job_artifact&.file)
     end
 
     def scanner
-      project.vulnerability_scanners.find_by_external_id(security_report&.scanner&.external_id)
+      project.vulnerability_scanners.find_by_external_id(report_scanner_external_id)
+    end
+
+    # Parses the report artifact; the scanner_external_id column is only set for SARIF multi-run scans.
+    def report_scanner_external_id
+      security_report&.scanner&.external_id
     end
 
     private

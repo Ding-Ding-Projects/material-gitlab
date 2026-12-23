@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Job inputs
 ---
 
@@ -171,9 +171,9 @@ When you run a manual job that has inputs defined, you can specify the input val
 To run a manual job with specific inputs:
 
 1. Go to the pipeline, job, or [environment](../environments/deployments.md#configure-manual-deployments) view.
-1. Select the name of the manual job, not **Run** ({{< icon name="play" >}}).
+1. Select the name of the manual job, not {{< ui text="Run" >}} ({{< icon name="play" >}}).
 1. In the form, specify the input values.
-1. Select **Run job**.
+1. Select {{< ui text="CiVariables|Run job" >}}.
 
 ### Retry a job with different input values
 
@@ -182,12 +182,12 @@ When you retry a job that has inputs defined, you can update the input values.
 To retry a job with different inputs:
 
 1. Go to the job details page.
-1. Select **Retry job with modified values** ({{< icon name="chevron-down" >}}).
+1. Select {{< ui text="Job|Retry job with modified values" >}} ({{< icon name="chevron-down" >}}).
 1. In the form, the inputs are prefilled with the values from the previous run.
    Modify the input values as needed.
-1. Select **Run job again**.
+1. Select {{< ui text="CiVariables|Run job again" >}}.
 
-To retry with the same input values, select **Retry** ({{< icon name="retry" >}}) instead.
+To retry with the same input values, select {{< ui text="Job|Retry" >}} ({{< icon name="retry" >}}) instead.
 
 ## Job input examples
 
@@ -313,8 +313,8 @@ curl --request POST \
 
 ### Use GraphQL
 
-You can use the [`jobPlay` mutation](../../api/graphql/reference/_index.md#mutationjobplay)
-or [`jobRetry` mutation](../../api/graphql/reference/_index.md#mutationjobretry)
+You can use the [`jobPlay` mutation](../../api/graphql/reference/mutations.md#jobplay)
+or [`jobRetry` mutation](../../api/graphql/reference/mutations.md#jobretry)
 with an `inputs` argument:
 
 ```graphql

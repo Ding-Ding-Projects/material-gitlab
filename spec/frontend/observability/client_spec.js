@@ -1,10 +1,10 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { buildClient } from '~/observability/client';
 import axios from '~/lib/utils/axios_utils';
 import { logError } from '~/lib/logger';
 import { DEFAULT_SORTING_OPTION, SORTING_OPTIONS } from '~/observability/constants';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 jest.mock('~/lib/utils/axios_utils');
 jest.mock('~/sentry/sentry_browser_wrapper');
@@ -776,15 +776,19 @@ describe('buildClient', () => {
       });
     });
 
-    it('sets the visual param when specified', async () => {
-      axiosMock.onGet(metricsSearchUrl).reply(HTTP_STATUS_OK, { results: [] });
+    describe('when the visual option is specified', () => {
+      beforeEach(async () => {
+        axiosMock.onGet(metricsSearchUrl).reply(HTTP_STATUS_OK, { results: [] });
 
-      await client.fetchMetric('name', 'type', { visual: 'heatmap' });
+        await client.fetchMetric('name', 'type', { visual: 'heatmap' });
+      });
 
-      expect(axios.get).toHaveBeenCalledTimes(1);
-      expect(axios.get).toHaveBeenCalledWith(metricsSearchUrl, {
-        withCredentials: true,
-        params: new URLSearchParams({ mname: 'name', mtype: 'type', mvisual: 'heatmap' }),
+      it('sets the visual param', () => {
+        expect(axios.get).toHaveBeenCalledTimes(1);
+        expect(axios.get).toHaveBeenCalledWith(metricsSearchUrl, {
+          withCredentials: true,
+          params: new URLSearchParams({ mname: 'name', mtype: 'type', mvisual: 'heatmap' }),
+        });
       });
     });
 

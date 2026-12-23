@@ -11,6 +11,7 @@ RSpec.describe Gitlab::Metrics, feature_category: :error_budgets do
       [
         Gitlab::Metrics::RequestsRackMiddleware,
         Gitlab::Metrics::GlobalSearchSlis,
+        Gitlab::Metrics::SemanticCodeSearchSlis,
         Gitlab::Metrics::Middleware::PathTraversalCheck
       ]
     end
@@ -21,7 +22,8 @@ RSpec.describe Gitlab::Metrics, feature_category: :error_budgets do
         Gitlab::Metrics::LooseForeignKeysSlis,
         Gitlab::Metrics::GlobalSearchIndexingSlis,
         Gitlab::Metrics::Llm,
-        Gitlab::Metrics::SecurityScanSlis
+        Gitlab::Metrics::SecurityScanSlis,
+        Gitlab::Metrics::DuoWorkflowSessionCreditsSyncSlis
       ]
     end
 
@@ -47,6 +49,20 @@ RSpec.describe Gitlab::Metrics, feature_category: :error_budgets do
 
         described_class.initialize_slis!
       end
+    end
+  end
+
+  describe '.preload_sli_modules!', feature_category: :error_budgets do
+    it 'loads SLI modules from the lib and ee directories' do
+      loaded_files = []
+      allow(described_class).to receive(:require) { |file| loaded_files << file }
+
+      described_class.preload_sli_modules!
+
+      expect(loaded_files).to include(
+        Rails.root.join('lib/gitlab/metrics/loose_foreign_keys_slis.rb').to_s,
+        Rails.root.join('ee/lib/gitlab/metrics/global_search_indexing_slis.rb').to_s
+      )
     end
   end
 end

@@ -14,7 +14,7 @@ RSpec.describe 'Issue Sidebar on Mobile', feature_category: :team_planning do
     sign_in(user)
   end
 
-  context 'mobile sidebar on merge requests', :js do
+  context 'with mobile sidebar on merge requests', :js do
     before do
       visit project_merge_request_path(merge_request.project, merge_request)
     end
@@ -22,7 +22,7 @@ RSpec.describe 'Issue Sidebar on Mobile', feature_category: :team_planning do
     it_behaves_like "issue sidebar stays collapsed on mobile"
   end
 
-  context 'mobile sidebar on issues', :js do
+  context 'with mobile sidebar on issues', :js do
     before do
       visit project_issue_path(project, issue)
     end

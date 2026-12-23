@@ -1,24 +1,27 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'permission is allowed/disallowed with feature flags toggled' do
+RSpec.shared_examples 'permission allowed for admins with the license' do
+  let(:current_user) { build(:user) }
+  let(:admin) { build(:admin) }
+
   with_them do
     context 'when feature is enabled' do
       before do
         stub_licensed_features(license => true)
       end
 
-      it { is_expected.to be_disallowed(permission) }
+      it { expect_disallowed(permission) }
 
       context 'when admin mode enabled', :enable_admin_mode do
         let(:current_user) { admin }
 
-        it { is_expected.to be_allowed(permission) }
+        it { expect_allowed(permission) }
       end
 
       context 'when admin mode disabled' do
         let(:current_user) { admin }
 
-        it { is_expected.to be_disallowed(permission) }
+        it { expect_disallowed(permission) }
       end
     end
 
@@ -30,7 +33,7 @@ RSpec.shared_examples 'permission is allowed/disallowed with feature flags toggl
       end
 
       context 'when admin mode enabled', :enable_admin_mode do
-        it { is_expected.to be_disallowed(permission) }
+        it { expect_disallowed(permission) }
       end
     end
   end

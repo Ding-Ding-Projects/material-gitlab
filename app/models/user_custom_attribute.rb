@@ -24,6 +24,7 @@ class UserCustomAttribute < ApplicationRecord
   IDENTITY_VERIFICATION_EXEMPT = 'identity_verification_exempt'
   DELETED_OWN_ACCOUNT_AT = 'deleted_own_account_at'
   SKIPPED_ACCOUNT_DELETION_AT = 'skipped_account_deletion_at'
+  DELETION_STARTED_AT = 'deletion_started_at'
   DEEP_CLEAN_CI_USAGE_WHEN_BANNED = 'deep_clean_ci_usage_when_banned'
   TOP_LEVEL_GROUP_LIMIT_EXEMPT = 'top_level_group_limit_exempt'
 
@@ -90,6 +91,12 @@ class UserCustomAttribute < ApplicationRecord
       return unless user
 
       upsert_custom_attribute(user_id: user.id, key: SKIPPED_ACCOUNT_DELETION_AT, value: Time.zone.now.to_s)
+    end
+
+    def set_deletion_started_at(user)
+      return unless user
+
+      upsert_custom_attribute(user_id: user.id, key: DELETION_STARTED_AT, value: Time.zone.now.to_s)
     end
 
     def upsert_custom_attribute(user_id:, key:, value:)

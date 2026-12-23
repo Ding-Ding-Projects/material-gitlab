@@ -13,4 +13,11 @@ RSpec.describe Types::Blame::BlameType, feature_category: :source_code_managemen
       :groups
     ).at_least
   end
+
+  it 'skips granular token authorization because the parent authorizes' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_repository_blob])
+  end
 end

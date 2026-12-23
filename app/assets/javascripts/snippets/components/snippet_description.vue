@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlSprintf } from '@gitlab/ui';
+import { GlSprintf } from '@gitlab/ui';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import SnippetDescription from './snippet_description_view.vue';
 
@@ -9,9 +9,6 @@ export default {
     TimeAgoTooltip,
     GlSprintf,
     SnippetDescription,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     snippet: {

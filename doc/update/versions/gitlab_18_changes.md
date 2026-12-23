@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab 18 upgrade notes
 ---
 
@@ -41,6 +41,10 @@ apply only to that method. All other items apply to all installation methods.
 
 ### Upgrade to 18.11
 
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
+
 Before upgrading to GitLab 18.11, review the following:
 
 - [18.11.0 - 18.11.2] - [Geo blob sync failures with `log_error` NoMethodError on file storage](#geo-blob-sync-failures-with-log_error-nomethoderror-on-file-storage) (Geo)
@@ -48,7 +52,10 @@ Before upgrading to GitLab 18.11, review the following:
 - [18.11.0 - 18.11.1] - [CI job token regression pulling container images from internal and public projects](#ci-job-token-regression-pulling-container-images-from-internal-and-public-projects)
 - [18.11.0] - [Upgrading to 18.11 triggers a PostgreSQL 17.7 version upgrade](#postgresql-version-177-upgrade-on-gitlab-1811) (Linux package, Docker, Geo)
 - [18.11.0] - [Mattermost and Spamcheck removed from SLES 12.5 packages](#mattermost-and-spamcheck-removed-from-sles-125-packages) (Linux package)
+- [18.11.0] - [Gitaly cgroup metrics changed and some were removed](#gitaly-cgroup-metrics-changed-and-some-were-removed)
 - [18.11.0] - [Compiled per-job config is subject to a 1 MiB size limit](#compiled-per-job-config-is-subject-to-a-1-mib-size-limit)
+
+Also review the [GitLab 18.11 release notes](../../releases/18/gitlab-18-11-released.md).
 
 ### Upgrade to 18.10
 
@@ -65,6 +72,8 @@ Before upgrading to GitLab 18.10, review the following:
 - [18.10.0] - [Custom webhook template with unquoted placeholders cannot be saved](#custom-webhook-template-with-unquoted-placeholders-cannot-be-saved)
 - [18.10.0] - [Dotenv variables in pipeline execution policies respect `variables_override`](#dotenv-variables-in-pipeline-execution-policies-respect-variables_override)
 
+Also review the [GitLab 18.10 release notes](../../releases/18/gitlab-18-10-released.md).
+
 ### Upgrade to 18.9
 
 Before upgrading to GitLab 18.9, review the following:
@@ -76,23 +85,35 @@ Before upgrading to GitLab 18.9, review the following:
 - [18.9.0] - [Upgrade to 18.9 fails with PostgreSQL CheckViolation](#upgrade-to-189-fails-with-postgresql-checkviolation)
 - [18.9.0] - [Custom webhook template with unquoted placeholders cannot be saved](#custom-webhook-template-with-unquoted-placeholders-cannot-be-saved)
 
+Also review the [GitLab 18.9 release notes](../../releases/18/gitlab-18-9-released.md).
+
 ### Upgrade to 18.8
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 18.8, review the following:
 
 - [18.8.2] - [Deploy keys and personal access tokens for blocked users invalidated](#deploy-keys-and-personal-access-tokens-for-blocked-users-invalidated)
+- [18.8.0 - 18.8.3] - [Git LFS requests counted against the authenticated Git HTTP rate limit](#git-lfs-requests-counted-against-the-authenticated-git-http-rate-limit)
 - [18.8.0] - [Batched background migration for merge request merge data](#batched-background-migration-for-merge-request-merge-data)
 - [18.8.0] - [ClickHouse dictionary creation error](#clickhouse-dictionary-creation-error)
 - [18.8.0] - [Batched background migration for CI data reintroduced](#batched-background-migration-for-ci-data-reintroduced)
 - [18.8.0] - [Custom webhook template with unquoted placeholders cannot be saved](#custom-webhook-template-with-unquoted-placeholders-cannot-be-saved)
+
+Also review the [GitLab 18.8 release notes](../../releases/18/gitlab-18-8-released.md).
 
 ### Upgrade to 18.7
 
 Before upgrading to GitLab 18.7, review the following:
 
 - [18.7.2] - [Deploy keys and personal access tokens for blocked users invalidated](#deploy-keys-and-personal-access-tokens-for-blocked-users-invalidated)
+- [18.7.0 - 18.7.1] - [Git LFS requests counted against the authenticated Git HTTP rate limit](#git-lfs-requests-counted-against-the-authenticated-git-http-rate-limit)
 - [18.7.0] - [CI builds metadata migration](#ci-builds-metadata-migration)
 - [18.7.0] - [Geo ActionCable allowed origins setting](#geo-actioncable-allowed-origins-setting) (Geo)
+
+Also review the [GitLab 18.7 release notes](../../releases/18/gitlab-18-7-released.md).
 
 ### Upgrade to 18.6
 
@@ -103,7 +124,14 @@ Before upgrading to GitLab 18.6, review the following:
 - [18.6.2] - [Commits and Files API size and rate limits](#commits-and-files-api-size-and-rate-limits)
 - [18.6.2] - [Duo Agent Platform runner restrictions](#duo-agent-platform-runner-restrictions)
 
+Also review the [GitLab 18.6 release notes](../../releases/18/gitlab-18-6-released.md)
+and the [deprecations and removals for GitLab 18.6](../deprecations.md#gitlab-186).
+
 ### Upgrade to 18.5
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 18.5, review the following:
 
@@ -111,6 +139,9 @@ Before upgrading to GitLab 18.5, review the following:
 - [18.5.0 - 18.5.1] - [Geo log cursor migration fix](#geo-log-cursor-migration-fix) (Geo)
 - [18.5.0] - [Finalize design management designs backfill](#finalize-design-management-designs-backfill)
 - [18.5.0] - [NGINX routing changes cause 404 errors](#nginx-routing-changes-cause-404-errors) (Linux package)
+
+Also review the [GitLab 18.5 release notes](../../releases/18/gitlab-18-5-released.md)
+and the [deprecations and removals for GitLab 18.5](../deprecations.md#gitlab-185).
 
 ### Upgrade to 18.4
 
@@ -122,6 +153,9 @@ Before upgrading to GitLab 18.4, review the following:
 - [18.4.0 - 18.4.3] - [Geo log cursor migration fix](#geo-log-cursor-migration-fix) (Geo)
 - [18.4.0 - 18.4.1] - [Geo replication TypeError](#geo-replication-typeerror) (Geo)
 
+Also review the [GitLab 18.4 release notes](../../releases/18/gitlab-18-4-released.md)
+and the [deprecations and removals for GitLab 18.4](../deprecations.md#gitlab-184).
+
 ### Upgrade to 18.3
 
 Before upgrading to GitLab 18.3, review the following:
@@ -131,7 +165,14 @@ Before upgrading to GitLab 18.3, review the following:
 - [18.3.0] - [Geo Rake check fix](#geo-rake-check-fix) (Geo)
 - [18.3.0 - 18.3.2] - [Geo Pages filename fix](#geo-pages-filename-fix) (Geo)
 
+Also review the [GitLab 18.3 release notes](../../releases/18/gitlab-18-3-released.md)
+and the [deprecations and removals for GitLab 18.3](../deprecations.md#gitlab-183).
+
 ### Upgrade to 18.2
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 18.2, review the following:
 
@@ -139,6 +180,8 @@ Before upgrading to GitLab 18.2, review the following:
 - [18.2.0] - [Zero-downtime upgrade push errors between 18.1 and 18.2](#zero-downtime-upgrade-push-errors-between-181-and-182)
 - [18.2.0 - 18.2.1] - [Geo VerificationStateBackfillService `ci_job_artifact_states`](#geo-verificationstatebackfillservice-ci_job_artifact_states) (Geo)
 - [18.2.0 - 18.2.6] - [Geo Pages filename fix](#geo-pages-filename-fix) (Geo)
+
+Also review the [GitLab 18.2 release notes](../../releases/18/gitlab-18-2-released.md).
 
 ### Upgrade to 18.1
 
@@ -150,6 +193,9 @@ Before upgrading to GitLab 18.1, review the following:
 - [18.1.0] - [Geo HTTP 500 proxy errors](#geo-http-500-proxy-errors) (Geo)
 - [18.1.0 - 18.1.3] - [Geo VerificationStateBackfillService `ci_job_artifact_states`](#geo-verificationstatebackfillservice-ci_job_artifact_states) (Geo)
 - [18.1.0] - [Geo Pages filename fix](#geo-pages-filename-fix) (Geo)
+
+Also review the [GitLab 18.1 release notes](../../releases/18/gitlab-18-1-released.md)
+and the [deprecations and removals for GitLab 18.1](../deprecations.md#gitlab-181).
 
 ### Upgrade to 18.0
 
@@ -164,6 +210,9 @@ Before upgrading to GitLab 18.0, review the following:
 - [18.0.0 - 18.0.5] - [Geo VerificationStateBackfillService `ci_job_artifact_states`](#geo-verificationstatebackfillservice-ci_job_artifact_states) (Geo)
 - [18.0.0] - [PRNG is not seeded error on Docker installations](#prng-is-not-seeded-error-on-docker-installations) (Docker)
 - [17.11.0] - [Bitnami PostgreSQL and Redis image deprecation](#bitnami-postgresql-and-redis-image-deprecation) (Helm chart)
+
+Also review the [GitLab 18.0 release notes](../../releases/18/gitlab-18-0-released.md)
+and the [deprecations and removals for GitLab 18.0](../deprecations.md#gitlab-180).
 
 ## Upgrade notes
 
@@ -323,8 +372,10 @@ in the Linux package
 However, subsequent patch releases may regress if the file count grows again.
 To install GitLab on SLES 12.5, use only the installable patch levels listed above.
 
-SUSE distributions are
-[deprecated in GitLab 18.9 and scheduled for removal in GitLab 19.0](../deprecations.md#linux-package-support-for-suse-distributions).
+Linux package support for SLES 12.5 ended earlier; the last version with
+Linux packages for SLES 12.5 remains GitLab EE 18.11.
+Linux package support for openSUSE Leap 15.6 and SUSE Linux Enterprise Server 15.6 is
+[scheduled for removal in GitLab 19.7](../deprecations.md#linux-package-support-for-suse-distributions).
 Consider migrating to a supported operating system.
 
 For more information, see [issue 9647](https://gitlab.com/gitlab-org/omnibus-gitlab/-/issues/9647).
@@ -337,9 +388,11 @@ For more information, see [issue 9647](https://gitlab.com/gitlab-org/omnibus-git
 Due to [RPM package size constraints](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/9716),
 Mattermost and Spamcheck have been removed from SLES 12.5 Linux packages.
 
-SUSE distributions are
-[deprecated in GitLab 18.9 and scheduled for removal in GitLab 19.0](../deprecations.md#linux-package-support-for-suse-distributions),
-and both [Mattermost](../deprecations.md#mattermost-bundled-with-linux-package) and
+Linux package support for SLES 12.5 ended earlier; the last version with
+Linux packages for SLES 12.5 remains GitLab EE 18.11.
+Linux package support for openSUSE Leap 15.6 and SUSE Linux Enterprise Server 15.6 is
+[scheduled for removal in GitLab 19.7](../deprecations.md#linux-package-support-for-suse-distributions).
+Both [Mattermost](../deprecations.md#mattermost-bundled-with-linux-package) and
 [Spamcheck](../deprecations.md#spamcheck-support-in-the-linux-package-and-gitlab-helm-chart)
 are scheduled for removal from all distributions in GitLab 19.0.
 
@@ -347,6 +400,34 @@ If you rely on Mattermost on SLES 12.5, you can
 [migrate Mattermost to a standalone deployment](https://docs.mattermost.com/administration-guide/onboard/migrate-gitlab-omnibus.html).
 If you use Spamcheck on SLES 12.5, you can
 [deploy it using Docker](../../administration/reporting/spamcheck.md).
+
+### Gitaly cgroup metrics changed and some were removed
+
+- Affects: All installation methods
+- Affected versions:
+
+  | Release      | Affected patch releases | Fixed patch level |
+  | ------------ | ------------------------ | ------------------ |
+  | 18.11 - 19.2 | All patch releases       | 19.3.0             |
+
+In GitLab 18.11, Gitaly's cgroup metrics moved to a new `LoadMonitor` component
+(see [Gitaly!8639](https://gitlab.com/gitlab-org/gitaly/-/merge_requests/8639)). As a result:
+
+- Metrics are now reported for the parent Gitaly cgroup only, instead of per repository cgroup.
+- The `metrics_enabled` setting under `[cgroups]` no longer has any effect.
+- The following metrics were removed: `gitaly_cgroup_cpu_usage_total`, `gitaly_cgroup_procs_total`,
+  `gitaly_cgroup_cpu_cfs_periods_total`, `gitaly_cgroup_cpu_cfs_throttled_periods_total`,
+  `gitaly_cgroup_cpu_cfs_throttled_seconds_total`, `gitaly_cgroup_memory_reclaim_attempts_total`,
+  `gitaly_cgroup_memory_events_oom_total`, `gitaly_cgroup_memory_pgfault_total`, and
+  `gitaly_cgroup_memory_pgmajfault_total`.
+
+Additionally, due to [Gitaly issue 7280](https://gitlab.com/gitlab-org/gitaly/-/work_items/7280), no
+Gitaly cgroup metrics of any kind were exported in GitLab 18.11 through 19.2. This was fixed in GitLab 19.3.
+
+If you rely on the removed metrics, use a cgroup-aware exporter such as
+[cAdvisor](https://github.com/google/cadvisor). For the current list of metrics and a mapping of
+removed metrics to their cAdvisor equivalents, see
+[Monitor Gitaly cgroups](../../administration/gitaly/monitoring.md#monitor-gitaly-cgroups).
 
 ### Geo secondary throttled jobs not draining
 
@@ -481,7 +562,7 @@ For more information, see [issue 595139](https://gitlab.com/gitlab-org/gitlab/-/
 - Affects: All installation methods
 - Affected versions: 18.9.0, 18.9.1
 
-When upgrading a self-managed GitLab instance to GitLab 18.9.0 or 18.9.1, the upgrade fails during database migrations with:
+When upgrading a GitLab Self-Managed instance to GitLab 18.9.0 or 18.9.1, the upgrade fails during database migrations with:
 
 ```plaintext
 PG::CheckViolation: ERROR: check constraint "check_xxxxxxxx" of relation "tablename" is violated by some row
@@ -489,7 +570,7 @@ PG::CheckViolation: ERROR: check constraint "check_xxxxxxxx" of relation "tablen
 
 This issue was caused by a bug fixed in GitLab 18.10 (see [merge request 224446](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224446)). The fix was also backported and should be included in the next GitLab 18.9 patch release (see [merge request 225026](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225026)).
 
-However, the bug can cause batched background migrations to be skipped silently due to the single-record bug. When upgrading to v18.8,batched background migrations targeting tables with a single record were incorrectly marked as `finished` without ever executing. This left data unbackfilled, causing upgrade failures on self-managed instances.
+However, the bug can cause batched background migrations to be skipped silently due to the single-record bug. When upgrading to v18.8, batched background migrations targeting tables with a single record were incorrectly marked as `finished` without ever executing. This left data not backfilled, causing upgrade failures on GitLab Self-Managed instances.
 
 A proposed fix (see [merge request 225461](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225461)) resets affected batched background migrations from `finished`/`finalized` back to `paused` so the scheduler re-executes them. It scopes to migrations with `queued_migration_version` between 18.5 and 18.8 where `min_value = max_value` or `min_cursor = max_cursor`.
 
@@ -505,6 +586,30 @@ The following Knowledge Base articles describe workarounds for five known sympto
 - [`PG::CheckViolation: ERROR: check constraint "check_17a3a18e31" of relation "user_agent_details" is violated by some row`](https://support.gitlab.com/hc/en-us/articles/25994671144348-Upgrade-to-18-9-0-fails-with-PG-CheckViolation-on-user-agent-details)
 - [`PG::CheckViolation: ERROR: check constraint "check_ddd6f289f4" of relation "commit_user_mentions" is violated by some row`](https://support.gitlab.com/hc/en-us/articles/25992549646364-Upgrade-to-18-9-0-fails-with-PG-CheckViolation-on-commit-user-mentions)
 - [`PG::CheckViolation: ERROR: check constraint "check_e69372e45f" of relation "suggestions" is violated by some row`](https://support.gitlab.com/hc/en-us/articles/25771198648732-Upgrade-to-18-9-0-fails-with-PG-CheckViolation-on-suggestions)
+
+### Git LFS requests counted against the authenticated Git HTTP rate limit
+
+- Affects: All installation methods
+- Affected versions:
+
+  | Release | Affected patch releases | Fixed patch level |
+  | ------- | ----------------------- | ----------------- |
+  | 18.8    | 18.8.0 - 18.8.3         | 18.8.4            |
+  | 18.7    | 18.7.0 - 18.7.1         | 18.7.2            |
+
+An upgrade from GitLab 18.6 or earlier to 18.7 or later enables the authenticated Git HTTP rate limit if:
+
+- The authenticated web rate limit is enabled.
+- The authenticated Git HTTP rate limit is disabled.
+
+The Git HTTP limit then uses the web limit settings.
+In the affected versions, the authenticated Git HTTP rate limit also counts Git LFS requests.
+Repositories with many LFS objects can reach the limit, and LFS requests then receive `429` responses
+with `RateLimit-Name: throttle_authenticated_git_http`.
+
+To avoid this problem, upgrade to GitLab 18.7.2, 18.8.4, or later instead of an affected version.
+If you already upgraded to an affected version, see
+[Git LFS requests blocked by an unexpected rate limit](../../rate_limits/precedence.md#git-lfs-requests-blocked-by-an-unexpected-rate-limit).
 
 ### Deploy keys and personal access tokens for blocked users invalidated
 
@@ -937,6 +1042,8 @@ In GitLab 18.0 and later, you can no longer use the `git_data_dirs` setting to c
 If you are still using `git_data_dirs`, you must
 [migrate your Gitaly configuration](https://docs.gitlab.com/omnibus/settings/configuration/#migrating-from-git_data_dirs) before upgrading to GitLab 18.0.
 
+For more information, see the [deprecation notice](../deprecations.md#git_data_dirs-for-configuring-gitaly-storages).
+
 ### Geo CE to EE revert migration errors
 
 {{< details >}}
@@ -1158,14 +1265,17 @@ The migration copies the following columns from `merge_requests` to `merge_reque
 The migration processes the `merge_requests` table, copying data only for merge requests that don't
 already have corresponding entries in `merge_requests_merge_data`.
 
-Since GitLab 18.7, new merge requests write data to both tables through dual-write
+In GitLab 18.8, new merge requests wrote data to both tables through dual-write
 mechanisms at the application level (see [issue](https://gitlab.com/gitlab-org/gitlab/-/issues/560933)).
+GitLab 18.9 turned off the dual-write by default.
 This migration only copies existing data that has not been created or touched after the dual-write was implemented.
 
 No data is deleted from the `merge_requests` table during this migration.
 
-The migration is planned to be finalized in GitLab 18.9. For more information, see
-[issue](https://gitlab.com/gitlab-org/gitlab/-/issues/584459).
+The migration is not finalized and is no longer needed.
+GitLab plans to remove the migration and the `merge_requests_merge_data` table in a later version.
+The `merge_requests` table remains the source of truth, so no data is lost.
+For more information, see [issue 639524](https://gitlab.com/gitlab-org/gitlab/-/work_items/639524).
 
 #### Estimating migration duration
 
@@ -1181,18 +1291,6 @@ SELECT COUNT(*) FROM merge_requests;
 
 -- Estimate table size
 SELECT pg_size_pretty(pg_total_relation_size('merge_requests')) AS table_size;
-```
-
-**Rails console:**
-
-```ruby
-# Count total merge requests
-MergeRequest.count
-
-# Count remaining merge requests to migrate
-MergeRequest.left_joins(:merge_data)
-  .where(merge_requests_merge_data: { merge_request_id: nil })
-  .count
 ```
 
 The migration processes merge requests in batches and should complete within hours to days for most instances.
@@ -1236,7 +1334,7 @@ This can result in:
 
 If you are affected, you can use one of the following temporary mitigations until you upgrade to a fixed version:
 
-- **Disable the concurrency limiter for a specific worker** by enabling a feature flag.
+- Disable the concurrency limiter for a specific worker by enabling a feature flag.
   Open a Rails console by running `exec` on a Sidekiq pod:
 
   ```shell
@@ -1251,7 +1349,7 @@ If you are affected, you can use one of the following temporary mitigations unti
 
   Replace `<WorkerClass>` with the affected worker name (for example, `WebHookWorker`).
 
-- **Disable all default concurrency limits** by setting `GITLAB_SIDEKIQ_MAX_REPLICAS=0`
+- Disable all default concurrency limits by setting `GITLAB_SIDEKIQ_MAX_REPLICAS=0`
   in your Sidekiq pod environment configuration. This disables the default concurrency limit
   calculation entirely.
 
@@ -1287,8 +1385,15 @@ secret false positive detection for the group.
 ### Compiled per-job config is subject to a 1 MiB size limit
 
 - Affects: All installation methods
-- Affected versions: 18.11.x
+- Affected versions:
+
+  | Release | Affected patch releases | Fixed patch level |
+  | ------- | ----------------------- | ----------------- |
+  | 18.11   | 18.11.x                 | Not fixed         |
+  | 19.0    | 19.0.0 to 19.0.5         | 19.0.6            |
+  | 19.1    | 19.1.0 to 19.1.3         | 19.1.4            |
+  | 19.2    | 19.2.0 to 19.2.1         | 19.2.2            |
 
 A [change to enforce JSON schema validation also now enforces a 1 MiB size limit of the compiled per-job config](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218219). When a job's compiled config (its options, YAML variables, tokens, secrets, etc.) exceeds this limit, pipeline creation fails with: `Failed to persist the pipeline: Validation failed: Config is too large. Maximum size allowed is 1 MiB`. The workaround is to reduce the size of the job's config to be less than 1 MiB.
 
-In GitLab 19, [the size limit is configurable](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241962) using the `ci_max_total_yaml_size_bytes` application setting.
+After upgrading to a fixed version, [the size limit is configurable](../../administration/cicd/limits.md#maximum-size-of-the-entire-cicd-configuration) using the `ci_max_total_yaml_size_bytes` application setting.

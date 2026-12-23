@@ -25,7 +25,7 @@ const mockDestinationProject = {
   full_path: 'gitlab-org/GitLabTest',
 };
 
-const mockWebUrl = `${mockDestinationProject.full_path}/issues/${issueIid}`;
+const mockWebPath = `/${mockDestinationProject.full_path}/-/issues/${issueIid}`;
 
 const mockMutationErrorMessage = 'Example error message';
 
@@ -34,7 +34,7 @@ const resolvedMutationWithoutErrorsMock = jest.fn().mockResolvedValue({
     issueMove: {
       issue: {
         id: issueIid,
-        webUrl: mockWebUrl,
+        webPath: mockWebPath,
       },
       errors: [],
     },
@@ -79,7 +79,7 @@ describe('MoveIssueButton', () => {
 
     expect(findProjectSelect().props()).toMatchObject({
       projectsFetchPath: projectsAutocompleteEndpoint,
-      dropdownButtonTitle: MoveIssueButton.i18n.title,
+      dropdownButtonTitle: 'Move issue',
       moveInProgress: false,
     });
   });
@@ -97,47 +97,66 @@ describe('MoveIssueButton', () => {
   });
 
   describe('when the project is selected', () => {
-    it('sets loading state and dropdown button text when issue is moving', async () => {
-      createComponent();
-      expect(findProjectSelect().props()).toMatchObject({
-        dropdownButtonTitle: MoveIssueButton.i18n.title,
-        moveInProgress: false,
+    describe('before the issue is moving', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      emitProjectSelectEvent();
-      await nextTick();
-
-      expect(findProjectSelect().props()).toMatchObject({
-        dropdownButtonTitle: MoveIssueButton.i18n.titleInProgress,
-        moveInProgress: true,
+      it('does not set loading state and keeps the dropdown button text', () => {
+        expect(findProjectSelect().props()).toMatchObject({
+          dropdownButtonTitle: 'Move issue',
+          moveInProgress: false,
+        });
       });
     });
 
-    it.each`
+    describe('when issue is moving', () => {
+      beforeEach(async () => {
+        createComponent({ mutationResolverMock: jest.fn().mockReturnValue(new Promise(() => {})) });
+        emitProjectSelectEvent();
+        await nextTick();
+      });
+
+      it('sets loading state and dropdown button text', () => {
+        expect(findProjectSelect().props()).toMatchObject({
+          dropdownButtonTitle: 'Moving issue',
+          moveInProgress: true,
+        });
+      });
+    });
+
+    describe.each`
       condition                      | mutationResolverMock
       ${'a mutation returns errors'} | ${resolvedMutationWithErrorsMock}
       ${'a mutation is rejected'}    | ${rejectedMutationMock}
-    `('sets loading state to false when $condition', async ({ mutationResolverMock }) => {
-      createComponent({ mutationResolverMock });
-      emitProjectSelectEvent();
+    `('when $condition', ({ mutationResolverMock }) => {
+      beforeEach(() => {
+        createComponent({ mutationResolverMock });
+        emitProjectSelectEvent();
+      });
 
-      await nextTick();
-      expect(findProjectSelect().props('moveInProgress')).toBe(true);
+      it('sets loading state to false', async () => {
+        await nextTick();
+        expect(findProjectSelect().props('moveInProgress')).toBe(true);
 
-      await waitForPromises();
-      expect(findProjectSelect().props('moveInProgress')).toBe(false);
+        await waitForPromises();
+        expect(findProjectSelect().props('moveInProgress')).toBe(false);
+      });
     });
 
-    it('creates an alert and logs errors when a mutation returns errors', async () => {
-      createComponent({ mutationResolverMock: resolvedMutationWithErrorsMock });
-      emitProjectSelectEvent();
+    describe('when a mutation returns errors and the response is handled', () => {
+      beforeEach(async () => {
+        createComponent({ mutationResolverMock: resolvedMutationWithErrorsMock });
+        emitProjectSelectEvent();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: MoveIssueButton.i18n.moveErrorMessage,
-        captureError: true,
-        error: expect.any(Object),
+      it('creates an alert and logs errors', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while moving the issue.',
+          captureError: true,
+          error: expect.any(Object),
+        });
       });
     });
 
@@ -156,12 +175,16 @@ describe('MoveIssueButton', () => {
       });
     });
 
-    it('redirects to the correct page when the mutation succeeds', async () => {
-      createComponent({ mutationResolverMock: resolvedMutationWithoutErrorsMock });
-      emitProjectSelectEvent();
-      await waitForPromises();
+    describe('when the mutation succeeds', () => {
+      beforeEach(async () => {
+        createComponent({ mutationResolverMock: resolvedMutationWithoutErrorsMock });
+        emitProjectSelectEvent();
+        await waitForPromises();
+      });
 
-      expect(visitUrl).toHaveBeenCalledWith(mockWebUrl);
+      it('redirects to the correct page', () => {
+        expect(visitUrl).toHaveBeenCalledWith(mockWebPath);
+      });
     });
   });
 });

@@ -350,6 +350,24 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
         expect(json_response).to match("uuid" => Vulnerability.last.finding.uuid)
       end
 
+      context 'when another transaction is creating the tracked context' do
+        before do
+          allow_next_instance_of(Security::ProjectTrackedContexts::FindOrCreateService) do |service|
+            allow(service).to receive(:execute).and_return(
+              ServiceResponse.error(message: 'Please retry', reason: :tracked_context_busy)
+            )
+          end
+        end
+
+        it 'returns conflict so the agent retries' do
+          send_request(params: payload)
+
+          expect(response).to have_gitlab_http_status(:conflict)
+          expect(json_response['message']).to eq('Please retry')
+          expect(Vulnerability.count).to eq(0)
+        end
+      end
+
       context 'when payload is invalid' do
         let(:payload) { { vulnerability: 'invalid' } }
 
@@ -597,6 +615,100 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
         hash_including('id' => receptive_agent1.id),
         hash_including('id' => receptive_agent2.id)
       )
+    end
+
+    # A row stored before the URL validation existed is still handed to KAS, which is why KAS has
+    # to apply the settings itself.
+    context 'with a url configuration that points at the local network' do
+      let_it_be(:legacy_agent) do
+        agent = create(:cluster_agent, project: project, is_receptive: true)
+        config = build(:cluster_agent_url_configuration, :certificate_auth, agent: agent, project: project)
+        config.url = 'grpc://127.0.0.1:9999'
+        config.save!(validate: false)
+
+        agent
+      end
+
+      it 'still lists it' do
+        send_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['agents']).to include(hash_including('id' => legacy_agent.id))
+      end
+    end
+
+    describe 'outbound_requests' do
+      it 'returns the local network settings so that KAS can enforce them' do
+        send_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['outbound_requests']).to eq(
+          'allow_local_requests' => false,
+          'deny_all_requests_except_allowed' => false,
+          'allowlist' => []
+        )
+      end
+
+      # Grape's #present treats a trailing Hash as its options, so presenting the settings without
+      # an explicit presenter would replace the whole response body.
+      it 'does not replace the agent list' do
+        send_request
+
+        expect(json_response).to be_a(Hash)
+        expect(json_response.keys).to contain_exactly('agents', 'outbound_requests')
+        expect(json_response['agents'].count).to eq(2)
+      end
+
+      context 'when all requests except the allowlist are denied' do
+        before do
+          stub_application_setting(deny_all_requests_except_allowed: true)
+        end
+
+        it 'says so' do
+          send_request
+
+          expect(json_response.dig('outbound_requests', 'deny_all_requests_except_allowed')).to be(true)
+        end
+      end
+
+      context 'when local requests are allowed' do
+        before do
+          stub_application_setting(allow_local_requests_from_web_hooks_and_services: true)
+        end
+
+        it 'says so' do
+          send_request
+
+          expect(json_response.dig('outbound_requests', 'allow_local_requests')).to be(true)
+        end
+      end
+
+      context 'when the allowlist is nil' do
+        before do
+          stub_application_setting(outbound_local_requests_whitelist: nil)
+        end
+
+        it 'returns an empty allowlist rather than null' do
+          send_request
+
+          expect(json_response.dig('outbound_requests', 'allowlist')).to eq([])
+        end
+      end
+
+      context 'when the allowlist is not empty' do
+        before do
+          stub_application_setting(
+            outbound_local_requests_whitelist: ['agent.example.com', '10.0.0.0/8:8080']
+          )
+        end
+
+        it 'returns the allowlist' do
+          send_request
+
+          expect(json_response.dig('outbound_requests', 'allowlist'))
+            .to match_array(['agent.example.com', '10.0.0.0/8:8080'])
+        end
+      end
     end
 
     context 'when receptive agents feature is disabled because of the tier' do

@@ -73,6 +73,7 @@ RSpec.describe 'Query.namespace.complianceFrameworks.nodes.securityPolicies',
                 nodes {
                   name
                   type
+                  hasActiveProjects
                   source {
                     __typename
                     ... on GroupSecurityPolicySource {
@@ -124,11 +125,41 @@ RSpec.describe 'Query.namespace.complianceFrameworks.nodes.securityPolicies',
     it 'resolves source to the group namespace' do
       post_graphql(query, current_user: current_user, variables: variables)
 
-      sources = security_policies.map { |p| p['source'] }
+      sources = security_policies.pluck('source')
       expect(sources).to all(
         include('__typename' => 'GroupSecurityPolicySource',
           'namespace' => { 'fullPath' => group.full_path })
       )
+    end
+
+    context 'with persisted policies assigned to projects' do
+      let_it_be(:active_project) { create(:project) }
+      let_it_be(:archived_project) { create(:project, :archived) }
+
+      let_it_be(:approval_policy_record) do
+        create(:security_policy,
+          security_orchestration_policy_configuration: policy_configuration,
+          type: Security::Policy.types[:approval_policy],
+          policy_index: 0,
+          linked_projects: [active_project])
+      end
+
+      let_it_be(:scan_execution_policy_record) do
+        create(:security_policy, :scan_execution_policy,
+          security_orchestration_policy_configuration: policy_configuration,
+          policy_index: 0,
+          linked_projects: [archived_project])
+      end
+
+      it 'returns hasActiveProjects based on the archived status of assigned projects' do
+        post_graphql(query, current_user: current_user, variables: variables)
+
+        expect(security_policies).to include(
+          a_hash_including('name' => 'Approval policy', 'hasActiveProjects' => true),
+          a_hash_including('name' => 'SEP policy', 'hasActiveProjects' => false),
+          a_hash_including('name' => 'PEP policy', 'hasActiveProjects' => false)
+        )
+      end
     end
 
     context 'when a policy is not scoped to the framework' do

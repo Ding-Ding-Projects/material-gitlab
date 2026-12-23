@@ -76,6 +76,13 @@ RSpec.describe GitlabSubscriptions::Trials, feature_category: :subscription_mana
 
     subject { described_class.namespace_eligible?(namespace) }
 
+    it 'passes fail_fast to the finder' do
+      expect(Namespaces::TrialEligibleFinder)
+        .to receive(:new).with(namespace: namespace, fail_fast: true).and_call_original
+
+      described_class.namespace_eligible?(namespace, fail_fast: true)
+    end
+
     context 'with a plan that is eligible for a trial' do
       where(plan: ::Plan::PLANS_ELIGIBLE_FOR_TRIAL)
 
@@ -155,6 +162,13 @@ RSpec.describe GitlabSubscriptions::Trials, feature_category: :subscription_mana
 
     it { is_expected.to be(true) }
 
+    it 'passes fail_fast to the finder' do
+      expect(Namespaces::TrialEligibleFinder)
+        .to receive(:new).with(namespace: namespace, fail_fast: true).and_call_original
+
+      described_class.namespace_add_on_eligible?(namespace, fail_fast: true)
+    end
+
     context 'when ineligible' do
       let(:trial_types) { ['gitlab_duo_pro'] }
 
@@ -175,6 +189,12 @@ RSpec.describe GitlabSubscriptions::Trials, feature_category: :subscription_mana
 
     it { is_expected.to eq([namespace]) }
 
+    it 'passes fail_fast to the finder' do
+      expect(Namespaces::TrialEligibleFinder).to receive(:new).with(user: user, fail_fast: true).and_call_original
+
+      described_class.eligible_namespaces_for_user(user, fail_fast: true)
+    end
+
     context 'when ineligible' do
       let(:trial_types) { ['gitlab_duo_pro'] }
 
@@ -194,6 +214,12 @@ RSpec.describe GitlabSubscriptions::Trials, feature_category: :subscription_mana
     end
 
     it { is_expected.to be(false) }
+
+    it 'passes fail_fast to the finder' do
+      expect(Namespaces::TrialEligibleFinder).to receive(:new).with(user: user, fail_fast: true).and_call_original
+
+      described_class.no_eligible_namespaces_for_user?(user, fail_fast: true)
+    end
 
     context 'when no eligible namespaces exist' do
       let(:trial_types) { ['gitlab_duo_pro'] }
@@ -297,6 +323,22 @@ RSpec.describe GitlabSubscriptions::Trials, feature_category: :subscription_mana
         let(:trial_ends_on) { 10.days.ago }
 
         it { is_expected.to be(false) }
+      end
+
+      context 'with a custom time frame' do
+        subject { described_class.recently_expired?(group, time_frame: 45.days) }
+
+        context 'when on 45th day of expiration' do
+          let(:trial_ends_on) { 44.days.ago }
+
+          it { is_expected.to be(true) }
+        end
+
+        context 'when on 46th day of expiration' do
+          let(:trial_ends_on) { 45.days.ago }
+
+          it { is_expected.to be(false) }
+        end
       end
 
       context 'when without trial' do

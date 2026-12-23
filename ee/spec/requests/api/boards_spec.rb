@@ -23,9 +23,11 @@ RSpec.describe API::Boards, feature_category: :planning_views do
     it_behaves_like 'iteration board list' do
       let_it_be(:iteration) { create(:iteration, iterations_cadence: create(:iterations_cadence, group: group)) }
     end
+
+    it_behaves_like 'status board list'
   end
 
-  context 'GET /projects/:id/boards/:board_id with special milestones' do
+  context 'for GET /projects/:id/boards/:board_id with special milestones' do
     let(:url) { "/projects/#{board_parent.id}/boards/#{board.id}" }
 
     it 'returns board with Upcoming milestone' do

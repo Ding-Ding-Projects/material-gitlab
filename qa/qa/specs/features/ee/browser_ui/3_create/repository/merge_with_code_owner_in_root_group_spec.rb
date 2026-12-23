@@ -21,20 +21,14 @@ module QA
           let(:codeowner) { root_group.path }
           let(:group_or_project) { root_group }
 
-          context 'with quarantine test 1',
-            quarantine: { issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/21583', type: :investigating } do
-            it_behaves_like 'code owner merge request'
-          end
+          it_behaves_like 'code owner merge request'
         end
 
         context 'and the code owner is a user' do
           let(:codeowner) { approver.username }
           let(:group_or_project) { project }
 
-          context 'with quarantine test 2',
-            quarantine: { issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/21583', type: :investigating } do
-            it_behaves_like 'code owner merge request'
-          end
+          it_behaves_like 'code owner merge request'
         end
       end
     end

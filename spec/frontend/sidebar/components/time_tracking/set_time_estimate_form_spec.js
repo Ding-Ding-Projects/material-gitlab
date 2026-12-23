@@ -121,19 +121,27 @@ describe('Set Time Estimate Form', () => {
   };
 
   describe('modal title', () => {
-    it('is `Set time estimate` when the current estimate is 0', async () => {
-      await mountComponent({
-        timeTracking: { timeEstimate: 0, humanTimeEstimate: '0h' },
-        mutationResolverMock: resolvedMutationWithoutErrorsMock,
+    describe('when the current estimate is 0', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          timeTracking: { timeEstimate: 0, humanTimeEstimate: '0h' },
+          mutationResolverMock: resolvedMutationWithoutErrorsMock,
+        });
       });
 
-      expect(findModalTitle()).toBe('Set time estimate');
+      it('is `Set time estimate`', () => {
+        expect(findModalTitle()).toBe('Set time estimate');
+      });
     });
 
-    it('is `Edit time estimate` when the current estimate is not 0', async () => {
-      await mountComponent();
+    describe('when the current estimate is not 0', () => {
+      beforeEach(async () => {
+        await mountComponent();
+      });
 
-      expect(findModalTitle()).toBe('Edit time estimate');
+      it('is `Edit time estimate`', () => {
+        expect(findModalTitle()).toBe('Edit time estimate');
+      });
     });
   });
 
@@ -154,88 +162,108 @@ describe('Set Time Estimate Form', () => {
       expect(findSaveButtonLoadingState()).toBe(false);
     });
 
-    it('is disabled and not loading when time estimate is empty', async () => {
-      await mountComponent({ data: { timeEstimate: '' } });
+    describe('when time estimate is empty', () => {
+      beforeEach(async () => {
+        await mountComponent({ data: { timeEstimate: '' } });
+      });
 
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(true);
+      it('is disabled and not loading', () => {
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(true);
+      });
     });
 
-    it('is enabled and not loading when time estimate is not empty', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+    describe('when time estimate is not empty', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+        });
       });
 
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(false);
+      it('is enabled and not loading', () => {
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(false);
+      });
     });
 
-    it('is disabled and loading when the the save button is clicked', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+    describe('when the save button is clicked', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+        });
+        triggerSave();
+        await nextTick();
       });
 
-      triggerSave();
-
-      await nextTick();
-
-      expect(findSaveButtonLoadingState()).toBe(true);
-      expect(findSaveButtonDisabledState()).toBe(true);
+      it('is disabled and loading', () => {
+        expect(findSaveButtonLoadingState()).toBe(true);
+        expect(findSaveButtonDisabledState()).toBe(true);
+      });
     });
 
-    it('is disabled and loading when the the reset button is clicked', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+    describe('when the reset button is clicked', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+        });
+        triggerReset();
+        await nextTick();
       });
 
-      triggerReset();
-
-      await nextTick();
-
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(true);
+      it('is disabled and not loading', () => {
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(true);
+      });
     });
 
-    it('is enabled and not loading the when the save button is clicked and the mutation had errors', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
-        mutationResolverMock: rejectedMutationMock,
+    describe('when the save button is clicked and the mutation had errors', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+          mutationResolverMock: rejectedMutationMock,
+        });
+
+        triggerSave();
+
+        await waitForPromises();
       });
 
-      triggerSave();
-
-      await waitForPromises();
-
-      expect(rejectedMutationMock).toHaveBeenCalledWith({
-        input: {
-          projectPath: mockProjectFullPath,
-          iid: mockIssuableIid,
-          timeEstimate: mockMutationTimeEstimateInHumanReadableFormat,
-        },
+      it('is enabled and not loading', () => {
+        expect(rejectedMutationMock).toHaveBeenCalledWith({
+          input: {
+            projectPath: mockProjectFullPath,
+            iid: mockIssuableIid,
+            timeEstimate: mockMutationTimeEstimateInHumanReadableFormat,
+          },
+        });
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(false);
       });
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(false);
     });
 
-    it('is enabled and not loading the when save button is clicked and the mutation returns errors', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
-        mutationResolverMock: resolvedMutationWithErrorsMock,
+    describe('when save button is clicked and the mutation returns errors', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+          mutationResolverMock: resolvedMutationWithErrorsMock,
+        });
+
+        triggerSave();
+
+        await waitForPromises();
       });
 
-      triggerSave();
-
-      await waitForPromises();
-
-      expect(resolvedMutationWithErrorsMock).toHaveBeenCalledWith({
-        input: {
-          projectPath: mockProjectFullPath,
-          iid: mockIssuableIid,
-          timeEstimate: mockMutationTimeEstimateInHumanReadableFormat,
-        },
+      it('is enabled and not loading', () => {
+        expect(resolvedMutationWithErrorsMock).toHaveBeenCalledWith({
+          input: {
+            projectPath: mockProjectFullPath,
+            iid: mockIssuableIid,
+            timeEstimate: mockMutationTimeEstimateInHumanReadableFormat,
+          },
+        });
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(false);
       });
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(false);
     });
 
     it('closes the modal after submission and the mutation did not return any error', async () => {
@@ -260,13 +288,17 @@ describe('Set Time Estimate Form', () => {
   });
 
   describe('reset button', () => {
-    it('is not visible when the current estimate is 0', async () => {
-      await mountComponent({
-        timeTracking: { timeEstimate: 0, humanTimeEstimate: '0h' },
-        mutationResolverMock: resolvedMutationWithoutErrorsMock,
+    describe('when the current estimate is 0', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          timeTracking: { timeEstimate: 0, humanTimeEstimate: '0h' },
+          mutationResolverMock: resolvedMutationWithoutErrorsMock,
+        });
       });
 
-      expect(findResetButton()).toBe(null);
+      it('is not visible', () => {
+        expect(findResetButton()).toBe(null);
+      });
     });
 
     it('is enabled and not loading even if time estimate is empty', async () => {
@@ -276,81 +308,97 @@ describe('Set Time Estimate Form', () => {
       expect(findResetButtonDisabledState()).toBe(false);
     });
 
-    it('is enabled and not loading when time estimate is not empty', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+    describe('when time estimate is not empty', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+        });
       });
 
-      expect(findResetButtonLoadingState()).toBe(false);
-      expect(findResetButtonDisabledState()).toBe(false);
+      it('is enabled and not loading', () => {
+        expect(findResetButtonLoadingState()).toBe(false);
+        expect(findResetButtonDisabledState()).toBe(false);
+      });
     });
 
-    it('is disabled and loading when the the reset button is clicked', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+    describe('when the reset button is clicked', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+        });
+        triggerReset();
+        await nextTick();
       });
 
-      triggerReset();
-
-      await nextTick();
-
-      expect(findResetButtonLoadingState()).toBe(true);
-      expect(findResetButtonDisabledState()).toBe(true);
+      it('is disabled and loading', () => {
+        expect(findResetButtonLoadingState()).toBe(true);
+        expect(findResetButtonDisabledState()).toBe(true);
+      });
     });
 
-    it('is disabled and loading when the the save button is clicked', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+    describe('when the save button is clicked', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+        });
+        triggerSave();
+        await nextTick();
       });
 
-      triggerSave();
-
-      await nextTick();
-
-      expect(findResetButtonLoadingState()).toBe(false);
-      expect(findResetButtonDisabledState()).toBe(true);
+      it('is disabled and not loading', () => {
+        expect(findResetButtonLoadingState()).toBe(false);
+        expect(findResetButtonDisabledState()).toBe(true);
+      });
     });
 
-    it('is enabled and not loading the when the reset button is clicked and the mutation had errors', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
-        mutationResolverMock: rejectedMutationMock,
+    describe('when the reset button is clicked and the mutation had errors', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+          mutationResolverMock: rejectedMutationMock,
+        });
+
+        triggerReset();
+
+        await waitForPromises();
       });
 
-      triggerReset();
-
-      await waitForPromises();
-
-      expect(rejectedMutationMock).toHaveBeenCalledWith({
-        input: {
-          projectPath: mockProjectFullPath,
-          iid: mockIssuableIid,
-          timeEstimate: '0',
-        },
+      it('is enabled and not loading', () => {
+        expect(rejectedMutationMock).toHaveBeenCalledWith({
+          input: {
+            projectPath: mockProjectFullPath,
+            iid: mockIssuableIid,
+            timeEstimate: '0',
+          },
+        });
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(false);
       });
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(false);
     });
 
-    it('is enabled and not loading the when reset button is clicked and the mutation returns errors', async () => {
-      await mountComponent({
-        data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
-        mutationResolverMock: resolvedMutationWithErrorsMock,
+    describe('when reset button is clicked and the mutation returns errors', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          data: { timeEstimate: mockMutationTimeEstimateInHumanReadableFormat },
+          mutationResolverMock: resolvedMutationWithErrorsMock,
+        });
+
+        triggerReset();
+
+        await waitForPromises();
       });
 
-      triggerReset();
-
-      await waitForPromises();
-
-      expect(resolvedMutationWithErrorsMock).toHaveBeenCalledWith({
-        input: {
-          projectPath: mockProjectFullPath,
-          iid: mockIssuableIid,
-          timeEstimate: '0',
-        },
+      it('is enabled and not loading', () => {
+        expect(resolvedMutationWithErrorsMock).toHaveBeenCalledWith({
+          input: {
+            projectPath: mockProjectFullPath,
+            iid: mockIssuableIid,
+            timeEstimate: '0',
+          },
+        });
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(false);
       });
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(false);
     });
 
     it('closes the modal after submission and the mutation did not return any error', async () => {
@@ -505,40 +553,22 @@ describe('Set Time Estimate Form', () => {
       });
     });
 
-    it('calls mutation to update work item when setting estimate', async () => {
-      findGlFormInput().vm.$emit('input', '2d');
-      triggerSave();
-      await waitForPromises();
-
-      expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          timeTrackingWidget: {
-            timeEstimate: '2d',
-          },
-        },
-        useWorkItemFeatures: false,
-      });
-    });
-
-    it('passes useWorkItemFeatures as true to mutation when workItemFeaturesField feature flag is enabled', async () => {
-      mountComponent({
-        props: { workItemId: 'gid://gitlab/WorkItem/1', workItemType: 'Task' },
-        providedProps: { issuableType: null, glFeatures: { workItemFeaturesField: true } },
+    describe('when setting estimate', () => {
+      beforeEach(async () => {
+        findGlFormInput().vm.$emit('input', '2d');
+        triggerSave();
+        await waitForPromises();
       });
 
-      findGlFormInput().vm.$emit('input', '2d');
-      triggerSave();
-      await waitForPromises();
-
-      expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          timeTrackingWidget: {
-            timeEstimate: '2d',
+      it('calls mutation to update work item', () => {
+        expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: 'gid://gitlab/WorkItem/1',
+            timeTrackingWidget: {
+              timeEstimate: '2d',
+            },
           },
-        },
-        useWorkItemFeatures: true,
+        });
       });
     });
   });

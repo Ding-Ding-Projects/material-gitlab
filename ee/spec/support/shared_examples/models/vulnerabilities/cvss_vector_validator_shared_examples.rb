@@ -131,7 +131,9 @@ RSpec.shared_examples 'model with cvss v3 vector validation' do |attribute|
 
         # The CVSS specification says that this vector string should be valid,
         # but cvss-suite does not consider it to be so.
-        xit { is_expected.to be_valid }
+        it 'is valid', skip: 'cvss-suite does not accept this valid vector' do
+          is_expected.to be_valid
+        end
       end
 
       %i[CVSS AV AC PR UI S C I A].each do |parameter|

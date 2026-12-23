@@ -60,31 +60,47 @@ describe('DashboardItemsList', () => {
       expect(findDisclosureDropdownGroup().exists()).toBe(true);
     });
 
-    it('renders loading skeleton when loading is true', () => {
-      createComponent({ props: { loading: true } });
+    describe('when loading is true', () => {
+      beforeEach(() => {
+        createComponent({ props: { loading: true } });
+      });
 
-      expect(findFrequentItemSkeleton().exists()).toBe(true);
-      expect(findFrequentItems()).toHaveLength(0);
+      it('renders loading skeleton', () => {
+        expect(findFrequentItemSkeleton().exists()).toBe(true);
+        expect(findFrequentItems()).toHaveLength(0);
+      });
     });
 
-    it('renders empty state when not loading and items are empty', () => {
-      createComponent({ props: { items: [] } });
+    describe('when not loading and items are empty', () => {
+      beforeEach(() => {
+        createComponent({ props: { items: [] } });
+      });
 
-      expect(findEmptyState().exists()).toBe(true);
-      expect(findFrequentItems()).toHaveLength(0);
+      it('renders empty state', () => {
+        expect(findEmptyState().exists()).toBe(true);
+        expect(findFrequentItems()).toHaveLength(0);
+      });
     });
 
-    it('does not render empty state when loading', () => {
-      createComponent({ props: { loading: true, items: [] } });
+    describe('when loading and items are empty', () => {
+      beforeEach(() => {
+        createComponent({ props: { loading: true, items: [] } });
+      });
 
-      expect(findEmptyState().exists()).toBe(false);
+      it('does not render empty state', () => {
+        expect(findEmptyState().exists()).toBe(false);
+      });
     });
 
-    it('renders items when not loading and items exist', () => {
-      createComponent();
+    describe('when not loading and items exist', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findDisclosureDropdownItems()).toHaveLength(2);
-      expect(findFrequentItems()).toHaveLength(2);
+      it('renders items', () => {
+        expect(findDisclosureDropdownItems()).toHaveLength(2);
+        expect(findFrequentItems()).toHaveLength(2);
+      });
     });
   });
 

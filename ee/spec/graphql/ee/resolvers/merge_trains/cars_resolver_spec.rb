@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe Resolvers::MergeTrains::CarsResolver, feature_category: :merge_trains do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user, maintainer_of: project) }
   let_it_be(:merge_request) do
-    create(:merge_request, :on_train, source_project: project, target_project: project)
+    create(:merge_request, :skip_diff_creation, :on_train, source_project: project, target_project: project)
   end
 
   let(:train) { MergeTrains::Train.new(project.id, merge_request.target_branch) }

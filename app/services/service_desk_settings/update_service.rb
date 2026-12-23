@@ -14,11 +14,18 @@ module ServiceDeskSettings
 
       if settings.update(params)
         log_info if write_log_message
+        audit_changes(settings)
 
         ServiceResponse.success
       else
         ServiceResponse.error(message: settings.errors.full_messages.to_sentence)
       end
     end
+
+    private
+
+    def audit_changes(_settings); end
   end
 end
+
+ServiceDeskSettings::UpdateService.prepend_mod

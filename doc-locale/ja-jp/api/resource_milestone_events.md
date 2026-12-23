@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: リソースマイルストーンイベントAPI
 ---
 
@@ -108,7 +108,7 @@ curl --request GET \
 GET /projects/:id/issues/:issue_iid/resource_milestone_events/:resource_milestone_event_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                     | 型           | 必須 | 説明                                                                     |
 | ----------------------------- | -------------- | -------- | ------------------------------------------------------------------------------- |
@@ -218,7 +218,7 @@ curl --request GET \
 GET /projects/:id/merge_requests/:merge_request_iid/resource_milestone_events/:resource_milestone_event_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                     | 型           | 必須 | 説明                                                                     |
 | ----------------------------- | -------------- | -------- | ------------------------------------------------------------------------------- |

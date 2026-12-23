@@ -136,6 +136,7 @@ RSpec.describe Elastic::Latest::GitClassProxy, :elastic, :sidekiq_inline, featur
             where(:role, :expected_count) do
               [
                 [:guest, 0],
+                [:planner, 1],
                 [:reporter, 1],
                 [:developer, 1],
                 [:maintainer, 1],
@@ -367,6 +368,31 @@ RSpec.describe Elastic::Latest::GitClassProxy, :elastic, :sidekiq_inline, featur
       expect(result.first.name).to eq('language')
       expect(result.first.buckets.first[:key]).to eq('Markdown')
       expect(result.first.buckets.first[:count]).to eq(2)
+    end
+
+    context 'when the project is private' do
+      before do
+        project.update!(visibility_level: ::Gitlab::VisibilityLevel::PRIVATE)
+        ensure_elasticsearch_index!
+      end
+
+      where(:role, :has_aggregations) do
+        [
+          [:guest, false],
+          [:planner, true]
+        ]
+      end
+
+      with_them do
+        it 'returns language aggregations only for members who can read code' do
+          member = create(:user, "#{role}_of": project)
+
+          result = proxy.blob_aggregations('This guide details how contribute to GitLab',
+            options.merge(current_user: member))
+
+          expect(result.first.buckets.any?).to eq(has_aggregations)
+        end
+      end
     end
 
     it 'assert names queries for global blob search when migration is complete' do

@@ -6,8 +6,11 @@ RSpec.describe 'User searches for comments', :js, :disable_rate_limiter, feature
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:user) { create(:user) }
 
-  before do
+  before_all do
     project.add_reporter(user)
+  end
+
+  before do
     sign_in(user)
 
     visit(project_path(project))
@@ -37,7 +40,7 @@ RSpec.describe 'User searches for comments', :js, :disable_rate_limiter, feature
     submit_dashboard_search('')
 
     within_testid('search-filter') do
-      expect(page).to have_selector('[data-testid="nav-item"]', minimum: 5)
+      expect(page).to have_css('[data-testid="nav-item"]', minimum: 5)
     end
   end
 
@@ -49,7 +52,7 @@ RSpec.describe 'User searches for comments', :js, :disable_rate_limiter, feature
       submit_search(comment.note)
       select_search_scope('Comments')
 
-      expect(page).to have_selector('.results', text: snippet.title)
+      expect(page).to have_css('.results', text: snippet.title)
     end
   end
 end

@@ -2,36 +2,47 @@ import { GlPopover, GlBadge } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import ResolutionBadge from 'ee/vulnerabilities/components/resolution_badge.vue';
 
-const POPOVER_TITLE = 'Vulnerability remediated. Review before resolving.';
+const POPOVER_TITLE = 'Vulnerability no longer detected';
 const POPOVER_CONTENT =
   'The vulnerability is no longer detected. Verify the vulnerability has been fixed or removed before changing its status.';
+const POPOVER_CONTENT_RESOLVED = 'The vulnerability is no longer detected on the default branch.';
 
 describe('Resolution badge component', () => {
   let wrapper;
 
   const findBadge = () => wrapper.findComponent(GlBadge);
+  const findPopover = () => wrapper.findComponent(GlPopover);
 
-  const createWrapper = () => {
-    return shallowMount(ResolutionBadge);
+  const createWrapper = (props = {}) => {
+    wrapper = shallowMount(ResolutionBadge, { propsData: props });
   };
 
-  beforeEach(() => {
-    wrapper = createWrapper();
-  });
-
   it('should display the correct icon', () => {
+    createWrapper();
+
     expect(findBadge().props('icon')).toBe('check-circle-dashed');
   });
 
   it('should link the badge and the popover', () => {
-    const popover = wrapper.findComponent({ ref: 'popover' });
-    expect(popover.props('target')()).toEqual(findBadge().element);
+    createWrapper();
+
+    expect(findPopover().props('target')()).toEqual(findBadge().element);
   });
 
-  it('should pass down the data to the popover', () => {
-    const popoverAttributes = wrapper.findComponent(GlPopover).attributes();
+  describe.each`
+    isResolved | content
+    ${false}   | ${POPOVER_CONTENT}
+    ${true}    | ${POPOVER_CONTENT_RESOLVED}
+  `('when isResolved is $isResolved', ({ isResolved, content }) => {
+    beforeEach(() => {
+      createWrapper({ isResolved });
+    });
 
-    expect(popoverAttributes.title).toEqual(POPOVER_TITLE);
-    expect(popoverAttributes.content).toEqual(POPOVER_CONTENT);
+    it('shows the correct popover text', () => {
+      const popoverAttributes = findPopover().attributes();
+
+      expect(popoverAttributes.title).toBe(POPOVER_TITLE);
+      expect(popoverAttributes.content).toBe(content);
+    });
   });
 });

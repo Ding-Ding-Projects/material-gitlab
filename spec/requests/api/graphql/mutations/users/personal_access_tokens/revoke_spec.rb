@@ -42,18 +42,6 @@ RSpec.describe 'Revoke a personal access token', feature_category: :permissions 
     end
   end
 
-  context 'when the granular_personal_access_tokens feature flag is disabled' do
-    before do
-      stub_feature_flags(granular_personal_access_tokens: false)
-    end
-
-    it 'returns a resource not available error' do
-      expect { mutation_request }.not_to change { token.reload.revoked? }
-
-      expect_graphql_errors_to_include("`granular_personal_access_tokens` feature flag is disabled.")
-    end
-  end
-
   describe 'granular PAT authorization' do
     it_behaves_like 'authorizing granular token permissions for GraphQL', :revoke_personal_access_token do
       let(:user) { current_user }

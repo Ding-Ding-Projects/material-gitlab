@@ -30,8 +30,6 @@ import MilestoneToken from '~/vue_shared/components/filtered_search_bar/tokens/m
 import { TOKEN_TITLE_EPIC } from 'ee/vue_shared/components/filtered_search_bar/constants';
 import EpicToken from 'ee/vue_shared/components/filtered_search_bar/tokens/epic_token.vue';
 
-export const mockScrollBarSize = 15;
-
 export const mockGroupId = 1;
 
 const mockGroup1 = {
@@ -50,15 +48,7 @@ const mockGroup2 = {
   __typename: 'Group',
 };
 
-export const mockShellWidth = 2000;
-
-export const mockItemWidth = 180;
-
 export const mockSortedBy = 'START_DATE_ASC';
-
-export const basePath = '/groups/gitlab-org/-/epics.json';
-
-export const mockNewEpicEndpoint = '/groups/gitlab-org/-/epics';
 
 export const mockSvgPath = '/foo/bar.svg';
 
@@ -68,77 +58,6 @@ const defaultDescendantCounts = {
   openedEpics: 0,
   closedEpics: 0,
 };
-
-export const mockTimeframeQuartersPrepend = [
-  {
-    year: 2016,
-    quarterSequence: 4,
-    range: [new Date(2016, 9, 1), new Date(2016, 10, 1), new Date(2016, 11, 31)],
-  },
-  {
-    year: 2017,
-    quarterSequence: 1,
-    range: [new Date(2017, 0, 1), new Date(2017, 1, 1), new Date(2017, 2, 31)],
-  },
-  {
-    year: 2017,
-    quarterSequence: 2,
-    range: [new Date(2017, 3, 1), new Date(2017, 4, 1), new Date(2017, 5, 30)],
-  },
-];
-export const mockTimeframeQuartersAppend = [
-  {
-    year: 2019,
-    quarterSequence: 2,
-    range: [new Date(2019, 3, 1), new Date(2019, 4, 1), new Date(2019, 5, 30)],
-  },
-  {
-    year: 2019,
-    quarterSequence: 3,
-    range: [new Date(2019, 6, 1), new Date(2019, 7, 1), new Date(2019, 8, 30)],
-  },
-  {
-    year: 2019,
-    quarterSequence: 4,
-    range: [new Date(2019, 9, 1), new Date(2019, 10, 1), new Date(2019, 11, 31)],
-  },
-];
-
-export const mockTimeframeMonthsPrepend = [
-  new Date(2017, 2, 1),
-  new Date(2017, 3, 1),
-  new Date(2017, 4, 1),
-  new Date(2017, 5, 1),
-  new Date(2017, 6, 1),
-  new Date(2017, 7, 1),
-  new Date(2017, 8, 1),
-  new Date(2017, 9, 1),
-];
-export const mockTimeframeMonthsAppend = [
-  new Date(2018, 6, 1),
-  new Date(2018, 7, 1),
-  new Date(2018, 8, 1),
-  new Date(2018, 9, 1),
-  new Date(2018, 10, 1),
-  new Date(2018, 11, 31),
-];
-
-export const mockTimeframeWeeksPrepend = [
-  new Date(2017, 10, 5),
-  new Date(2017, 10, 12),
-  new Date(2017, 10, 19),
-  new Date(2017, 10, 26),
-  new Date(2017, 11, 3),
-  new Date(2017, 11, 10),
-];
-export const mockTimeframeWeeksAppend = [
-  new Date(2018, 0, 28),
-  new Date(2018, 1, 4),
-  new Date(2018, 1, 11),
-  new Date(2018, 1, 18),
-  new Date(2018, 1, 25),
-  new Date(2018, 2, 4),
-];
 
 const mockTimeframeWeeks = getTimeframeForRangeType({
   timeframeRangeType: DATE_RANGES.CURRENT_QUARTER,
@@ -215,7 +134,7 @@ export const mockEpic = {
   startDate: new Date('2017-11-10'),
   originalStartDate: new Date('2017-11-10'),
   endDate: new Date('2018-06-02'),
-  webUrl: '/groups/gitlab-org/-/epics/1',
+  webPath: '/groups/gitlab-org/-/epics/1',
   descendantCounts: {
     openedEpics: 3,
     closedEpics: 2,
@@ -232,7 +151,7 @@ export const mockRawEpic = {
   state: 'opened',
   startDate: '2017-06-26',
   dueDate: '2018-03-10',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/marketing/-/epics/1',
+  webPath: '/groups/gitlab-org/marketing/-/epics/1',
   hasChildren: false,
   hasChildrenWithinTimeframe: false,
   hasParent: false,
@@ -273,12 +192,6 @@ export const mockRawEpic = {
   },
 };
 
-export const mockRawEpic2 = {
-  ...mockRawEpic,
-  startDate: '2017-12-31',
-  dueDate: '2018-02-15',
-};
-
 export const mockFormattedChildEpic1 = {
   id: 50,
   iid: 52,
@@ -291,7 +204,7 @@ export const mockFormattedChildEpic1 = {
   originalEndDate: new Date(2018, 2, 10),
   startDateOutOfRange: true,
   endDateOutOfRange: false,
-  webUrl: '/groups/gitlab-org/marketing/-/epics/5',
+  webPath: '/groups/gitlab-org/marketing/-/epics/5',
   newEpic: undefined,
   descendantWeightSum: {
     closedIssues: 3,
@@ -313,7 +226,7 @@ export const mockFormattedChildEpic2 = {
   originalEndDate: new Date(2018, 2, 10),
   startDateOutOfRange: true,
   endDateOutOfRange: false,
-  webUrl: '/groups/gitlab-org/marketing/-/epics/6',
+  webPath: '/groups/gitlab-org/marketing/-/epics/6',
   newEpic: undefined,
   descendantWeightSum: {
     closedIssues: 3,
@@ -335,18 +248,6 @@ export const mockFormattedEpic = {
   blockingCount: 1,
 };
 
-export const mockFormattedEpic2 = {
-  ...mockRawEpic2,
-  isChildEpic: false,
-  newEpic: undefined,
-  startDateOutOfRange: true,
-  endDateOutOfRange: false,
-  startDate: new Date(2018, 0, 1),
-  originalStartDate: new Date(2017, 11, 31),
-  endDate: new Date(2018, 1, 15),
-  originalEndDate: new Date(2018, 1, 15),
-};
-
 export const rawEpics = [
   {
     id: 'gid://gitlab/Epic/41',
@@ -355,7 +256,7 @@ export const rawEpics = [
     title: 'Another marketing',
     startDate: '2017-12-26',
     endDate: '2018-03-10',
-    webUrl: '/groups/gitlab-org/marketing/-/epics/2',
+    webPath: '/groups/gitlab-org/marketing/-/epics/2',
     descendantCounts: defaultDescendantCounts,
     hasParent: true,
     color: '#ff0000',
@@ -381,7 +282,7 @@ export const rawEpics = [
     title: 'Epic with inaccessible parent',
     startDate: '2017-12-26',
     endDate: '2018-03-10',
-    webUrl: '/groups/gitlab-org/marketing/-/epics/18',
+    webPath: '/groups/gitlab-org/marketing/-/epics/18',
     descendantCounts: defaultDescendantCounts,
     hasParent: true,
     color: '#ff0000',
@@ -403,7 +304,7 @@ export const rawEpics = [
     title: 'Marketing epic',
     startDate: '2017-12-25',
     endDate: '2018-03-09',
-    webUrl: '/groups/gitlab-org/marketing/-/epics/1',
+    webPath: '/groups/gitlab-org/marketing/-/epics/1',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -421,7 +322,7 @@ export const rawEpics = [
     group: mockGroup1,
     startDate: '2017-04-02',
     endDate: '2017-11-30',
-    webUrl: '/groups/gitlab-org/-/epics/12',
+    webPath: '/groups/gitlab-org/-/epics/12',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -438,7 +339,7 @@ export const rawEpics = [
     group: mockGroup2,
     startDate: '2018-01-15',
     endDate: '2020-01-03',
-    webUrl: '/groups/gitlab-org/-/epics/11',
+    webPath: '/groups/gitlab-org/-/epics/11',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -455,7 +356,7 @@ export const rawEpics = [
     group: mockGroup2,
     startDate: '2018-01-01',
     endDate: '2018-01-31',
-    webUrl: '/groups/gitlab-org/-/epics/10',
+    webPath: '/groups/gitlab-org/-/epics/10',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -472,7 +373,7 @@ export const rawEpics = [
     group: mockGroup1,
     startDate: '2017-09-04',
     endDate: null,
-    webUrl: '/groups/gitlab-org/-/epics/8',
+    webPath: '/groups/gitlab-org/-/epics/8',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -489,7 +390,7 @@ export const rawEpics = [
     group: mockGroup1,
     startDate: '2017-11-27',
     endDate: null,
-    webUrl: '/groups/gitlab-org/-/epics/6',
+    webPath: '/groups/gitlab-org/-/epics/6',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -507,7 +408,7 @@ export const rawEpics = [
     group: mockGroup1,
     startDate: '2018-01-01',
     endDate: '2018-02-02',
-    webUrl: '/groups/gitlab-org/-/epics/4',
+    webPath: '/groups/gitlab-org/-/epics/4',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -525,7 +426,7 @@ export const rawEpics = [
     group: mockGroup1,
     startDate: '2017-12-01',
     endDate: '2018-03-26',
-    webUrl: '/groups/gitlab-org/-/epics/3',
+    webPath: '/groups/gitlab-org/-/epics/3',
     descendantCounts: defaultDescendantCounts,
     hasParent: true,
     color: '#ff0000',
@@ -552,7 +453,7 @@ export const rawEpics = [
     group: mockGroup1,
     startDate: '2017-11-26',
     endDate: '2018-03-22',
-    webUrl: '/groups/gitlab-org/-/epics/2',
+    webPath: '/groups/gitlab-org/-/epics/2',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -571,7 +472,7 @@ export const rawEpics = [
     group: mockGroup1,
     startDate: '2017-07-10',
     endDate: '2018-06-02',
-    webUrl: '/groups/gitlab-org/-/epics/1',
+    webPath: '/groups/gitlab-org/-/epics/1',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -588,7 +489,7 @@ export const rawEpics = [
     group: mockGroup2,
     startDate: '2018-12-26',
     endDate: '2018-03-10',
-    webUrl: '/groups/gitlab-org/marketing/-/epics/22',
+    webPath: '/groups/gitlab-org/marketing/-/epics/22',
     descendantCounts: defaultDescendantCounts,
     hasParent: false,
     color: '#ff0000',
@@ -646,7 +547,7 @@ export const mockUnsortedEpics = [
   },
 ];
 
-export const mockAncestorEpicNode = {
+const mockAncestorEpicNode = {
   __typename: 'Epic',
   parent: null,
   id: 'gid://gitlab/Epic/1',
@@ -656,7 +557,7 @@ export const mockAncestorEpicNode = {
   state: 'opened',
   startDate: '2017-12-25',
   dueDate: '2018-02-15',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/marketing/-/epics/3',
+  webPath: '/groups/gitlab-org/marketing/-/epics/3',
   hasChildren: true,
   hasParent: false,
   hasChildrenWithinTimeframe: true,
@@ -690,7 +591,7 @@ export const mockEpicNode1 = {
   state: 'opened',
   startDate: '2017-12-25',
   dueDate: '2018-02-15',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/marketing/-/epics/1',
+  webPath: '/groups/gitlab-org/marketing/-/epics/1',
   hasChildren: false,
   hasChildrenWithinTimeframe: false,
   hasParent: false,
@@ -744,7 +645,7 @@ export const mockEpicNode2 = {
   hasChildrenWithinTimeframe: false,
   hasParent: false,
   confidential: false,
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/marketing/-/epics/2',
+  webPath: '/groups/gitlab-org/marketing/-/epics/2',
   description: '',
   color: '#ff0000',
   textColor: '#ffffff',
@@ -779,8 +680,6 @@ export const mockEpicNode2 = {
   },
   reference: 'group&1',
 };
-
-export const mockGroupEpics = [mockEpicNode1, mockEpicNode2];
 
 export const mockPageInfo = {
   endCursor: 'eyJzdGFydF9kYXRlIjoiMjAyMC0wOS0wMSIsImlkIjoiMzExIn0',
@@ -824,14 +723,14 @@ export const mockGroupEpicsQueryResponseEmpty = {
   },
 };
 
-export const mockChildEpicNode1 = {
+const mockChildEpicNode1 = {
   __typename: 'Epic',
   id: 'gid://gitlab/Epic/70',
   iid: '10',
   title: 'child epic title',
   description: null,
   state: 'opened',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/-/epics/10',
+  webPath: '/groups/gitlab-org/-/epics/10',
   startDate: null,
   dueDate: null,
   hasChildren: false,
@@ -898,48 +797,6 @@ export const mockEpicChildEpicsQueryResponse = {
   },
 };
 
-export const mockEpicChildEpicsWithColorQueryResponse = {
-  data: {
-    group: {
-      id: 'gid://gitlab/Group/2',
-      name: 'Gitlab Org',
-      epic: {
-        id: 'gid://gitlab/Epic/1',
-        title: 'Error omnis quos consequatur',
-        hasChildren: true,
-        hasChildrenWithinTimeframe: true,
-        children: {
-          nodes: [
-            {
-              ...mockChildEpicNode1,
-              color: '#1068bf',
-              textColor: '#ffffff',
-            },
-          ],
-          __typename: 'EpicConnection',
-        },
-        __typename: 'Epic',
-      },
-      __typename: 'Group',
-    },
-  },
-};
-
-export const mockMilestone = {
-  id: 1,
-  state: 'active',
-  description:
-    'Explicabo et soluta minus praesentium minima ab et voluptatem. Quas architecto vero corrupti voluptatibus labore accusantium consectetur. Aliquam aut impedit voluptates illum molestias aut harum. Aut non odio praesentium aut.\n\nQuo asperiores aliquid sed nobis. Omnis sint iste provident numquam. Qui voluptatem tempore aut aut voluptas dolorem qui.\n\nEst est nemo quod est. Odit modi eos natus cum illo aut. Expedita nostrum ea est omnis magnam ut eveniet maxime. Itaque ipsam provident minima et occaecati ut. Dicta est perferendis sequi perspiciatis rerum voluptatum deserunt.',
-  title:
-    'Cupiditate exercitationem unde harum reprehenderit maxime eius velit recusandae incidunt quia.',
-  groupId: 2,
-  groupName: 'Gitlab Org',
-  groupFullName: 'Gitlab Org',
-  startDate: new Date('2017-07-10'),
-  endDate: new Date('2018-06-02'),
-  webPath: '/groups/gitlab-org/-/milestones/1',
-};
-
 export const mockMilestone2 = {
   id: 2,
   state: 'active',
@@ -954,27 +811,7 @@ export const mockMilestone2 = {
   webPath: '/groups/gitlab-org/-/milestones/1',
 };
 
-export const mockFormattedMilestone = {
-  id: 1,
-  state: 'active',
-  title:
-    'Cupiditate exercitationem unde harum reprehenderit maxime eius velit recusandae incidunt quia.',
-  description:
-    'Explicabo et soluta minus praesentium minima ab et voluptatem. Quas architecto vero corrupti voluptatibus labore accusantium consectetur. Aliquam aut impedit voluptates illum molestias aut harum. Aut non odio praesentium aut.\n\nQuo asperiores aliquid sed nobis. Omnis sint iste provident numquam. Qui voluptatem tempore aut aut voluptas dolorem qui.\n\nEst est nemo quod est. Odit modi eos natus cum illo aut. Expedita nostrum ea est omnis magnam ut eveniet maxime. Itaque ipsam provident minima et occaecati ut. Dicta est perferendis sequi perspiciatis rerum voluptatum deserunt.',
-  groupId: 2,
-  groupName: 'Gitlab Org',
-  groupFullName: 'Gitlab Org',
-  startDate: new Date(2017, 10, 1),
-  originalStartDate: new Date(2017, 5, 26),
-  endDate: new Date(2018, 2, 10),
-  originalEndDate: new Date(2018, 2, 10),
-  startDateOutOfRange: true,
-  endDateOutOfRange: false,
-  webPath: '/groups/gitlab-org/-/milestones/1',
-  newMilestone: undefined,
-};
-
-export const mockGroupMilestoneNode1 = {
+const mockGroupMilestoneNode1 = {
   id: 'gid://gitlab/Milestone/40',
   title: 'Sprint - Tempore voluptatibus et aut consequatur similique animi dolores veritatis.',
   description: '',
@@ -988,7 +825,7 @@ export const mockGroupMilestoneNode1 = {
   __typename: 'Milestone',
 };
 
-export const mockGroupMilestoneNode2 = {
+const mockGroupMilestoneNode2 = {
   id: 'gid://gitlab/Milestone/41',
   description: 'Maiores dolor vel nihil non nam commodi.',
   title: 'Milestone 2',
@@ -1002,35 +839,65 @@ export const mockGroupMilestoneNode2 = {
   __typename: 'Milestone',
 };
 
+export const mockSubgroupMilestoneNode = {
+  id: 'gid://gitlab/Milestone/42',
+  description: '',
+  title: 'Subgroup milestone',
+  state: 'active',
+  startDate: '2018-12-01',
+  dueDate: '2018-12-20',
+  webPath: '/groups/gitlab-org/subgroup/-/milestones/1',
+  projectMilestone: false,
+  groupMilestone: true,
+  subgroupMilestone: true,
+  __typename: 'Milestone',
+};
+
 export const mockGroupMilestones = [mockGroupMilestoneNode1, mockGroupMilestoneNode2];
 
-export const mockGroupMilestonesQueryResponse = {
-  data: {
-    group: {
-      id: 'gid://gitlab/Group/2',
-      name: 'Gitlab Org',
-      milestones: {
-        nodes: [mockGroupMilestoneNode1, mockGroupMilestoneNode2],
-        __typename: 'MilestoneConnection',
-      },
-      __typename: 'Group',
-    },
-  },
+export const mockMilestonesPageInfo = {
+  hasNextPage: false,
+  hasPreviousPage: false,
+  startCursor: null,
+  endCursor: null,
+  __typename: 'PageInfo',
 };
 
-export const mockGroupMilestonesQueryResponseWithInvalidDates = {
+export const createMockGroupMilestonesQueryResponse = (nodes, pageInfo = {}) => ({
   data: {
     group: {
       id: 'gid://gitlab/Group/2',
       name: 'Gitlab Org',
       milestones: {
-        nodes: [mockGroupMilestoneNode1, { ...mockGroupMilestoneNode2, startDate: '2018-12-26' }],
+        nodes,
+        pageInfo: { ...mockMilestonesPageInfo, ...pageInfo },
         __typename: 'MilestoneConnection',
       },
       __typename: 'Group',
     },
   },
-};
+});
+
+export const mockGroupMilestonesQueryResponse = createMockGroupMilestonesQueryResponse([
+  mockGroupMilestoneNode1,
+  mockGroupMilestoneNode2,
+]);
+
+export const mockGroupMilestonesQueryResponseWithInvalidDates =
+  createMockGroupMilestonesQueryResponse([
+    mockGroupMilestoneNode1,
+    { ...mockGroupMilestoneNode2, startDate: '2018-12-26' },
+  ]);
+
+export const mockGroupMilestonesQueryResponsePage1 = createMockGroupMilestonesQueryResponse(
+  [mockGroupMilestoneNode1, mockGroupMilestoneNode2],
+  { hasNextPage: true, endCursor: 'milestones-page-1-end' },
+);
+
+export const mockGroupMilestonesQueryResponsePage2 = createMockGroupMilestonesQueryResponse(
+  [mockSubgroupMilestoneNode],
+  { hasPreviousPage: true, startCursor: 'milestones-page-2-start' },
+);
 
 export const mockEpicsWithParents = [
   {
@@ -1194,7 +1061,7 @@ export const mockConfidentialTokenConfig = {
 
 export const mockEpicTokenConfig = {
   type: TOKEN_TYPE_EPIC,
-  icon: 'epic',
+  icon: 'work-item-epic',
   title: TOKEN_TITLE_EPIC,
   unique: true,
   symbol: '&',

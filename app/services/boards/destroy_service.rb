@@ -7,11 +7,5 @@ module Boards
 
       ServiceResponse.success
     end
-
-    private
-
-    def boards
-      parent.boards
-    end
   end
 end

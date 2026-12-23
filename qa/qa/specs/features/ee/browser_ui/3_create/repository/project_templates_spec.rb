@@ -5,14 +5,13 @@ module QA
     describe 'Project templates' do
       let!(:group) { create(:group) }
 
-      let(:sandbox) { group.sandbox }
       let(:template_container_group_name) { "instance-template-container-group-#{SecureRandom.hex(8)}" }
       let(:template_container_group) do
         create(
           :group,
           path: template_container_group_name,
           description: 'Instance template container group',
-          sandbox: sandbox
+          sandbox: group
         )
       end
 
@@ -65,7 +64,7 @@ module QA
           Page::Project::Show.perform do |project|
             project.wait_for_import_success
 
-            expect(project).to have_content("Initialized from '#{built_in}' project template")
+            expect(project).to have_text("Initialized from '#{built_in}' project template")
             expect(project).to have_file(".ruby-version")
           end
         end
@@ -133,20 +132,18 @@ module QA
       context 'when group level' do
         before do
           Flow::Login.sign_in
+        end
 
-          Page::Main::Menu.perform(&:go_to_groups)
-          Page::Dashboard::Groups.perform { |groups| groups.click_group(sandbox.name) }
-
+        it 'successfully imports the project using template' do
+          group.visit!
           Page::Group::Menu.perform(&:go_to_general_settings)
 
           Page::Group::Settings::General.perform do |settings|
             settings.choose_custom_project_template(template_container_group_name)
-          end
 
-          Page::Group::Settings::General.perform do |settings|
-            Support::Waiter.wait_until(max_duration: 10, reload_page: settings) do
-              settings.current_custom_project_template.include? template_container_group_name
-            end
+            expect(settings).to have_text('was successfully updated')
+            expect { settings.current_custom_project_template }
+              .to eventually_include(template_container_group_name).within(max_duration: 30)
           end
 
           group.visit!
@@ -155,14 +152,13 @@ module QA
 
           QA::Flow::Project.go_to_create_project_from_template
 
-          Page::Project::New.perform(&:go_to_create_from_template_group_tab)
-        end
-
-        it 'successfully imports the project using template' do
           Page::Project::New.perform do |new_page|
-            expect(new_page.group_template_tab_badge_text).to eq "1"
-            expect(new_page).to have_text(template_container_group_name)
-            expect(new_page).to have_text(template_project.name)
+            new_page.go_to_create_from_template_group_tab
+
+            aggregate_failures do
+              expect(new_page).to have_text(template_container_group_name)
+              expect(new_page).to have_text(template_project.name)
+            end
           end
 
           create_project_using_template(

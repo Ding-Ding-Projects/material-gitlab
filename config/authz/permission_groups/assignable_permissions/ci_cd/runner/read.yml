@@ -10,3 +10,4 @@ available_for:
   - granular_access_token
 permissions:
   - read_runner
+  - read_runner_job

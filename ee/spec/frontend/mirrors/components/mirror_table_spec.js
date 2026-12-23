@@ -46,24 +46,36 @@ describe('EE MirrorTable', () => {
   const findTableRows = () => findTable().findAll('tbody tr');
 
   describe('pull mirror rendering', () => {
-    it('renders pull mirror row when initialPullMirror is provided', () => {
-      createComponent({ pullMirror: createPullMirror() });
+    describe('when initialPullMirror is provided', () => {
+      beforeEach(() => {
+        createComponent({ pullMirror: createPullMirror() });
+      });
 
-      expect(findTableRows()).toHaveLength(3);
+      it('renders pull mirror row', () => {
+        expect(findTableRows()).toHaveLength(3);
+      });
     });
 
-    it('shows table when only pull mirror exists', () => {
-      createComponent({ mirrors: [], pullMirror: createPullMirror() });
+    describe('when only pull mirror exists', () => {
+      beforeEach(() => {
+        createComponent({ mirrors: [], pullMirror: createPullMirror() });
+      });
 
-      expect(findEmptyState().exists()).toBe(false);
-      expect(findTable().exists()).toBe(true);
-      expect(findTableRows()).toHaveLength(1);
+      it('shows table', () => {
+        expect(findEmptyState().exists()).toBe(false);
+        expect(findTable().exists()).toBe(true);
+        expect(findTableRows()).toHaveLength(1);
+      });
     });
 
-    it('does not render pull mirror when initialPullMirror is null', () => {
-      createComponent({ pullMirror: null });
+    describe('when initialPullMirror is null', () => {
+      beforeEach(() => {
+        createComponent({ pullMirror: null });
+      });
 
-      expect(findTableRows()).toHaveLength(2);
+      it('does not render pull mirror', () => {
+        expect(findTableRows()).toHaveLength(2);
+      });
     });
 
     it('renders "Pull" direction for pull mirrors', () => {

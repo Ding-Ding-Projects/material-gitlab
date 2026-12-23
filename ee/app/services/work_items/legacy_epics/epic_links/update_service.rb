@@ -13,7 +13,7 @@ module WorkItems
         def execute
           return not_found unless epic&.work_item
           # ReorderService doesn't check subepics license, so we need to check it here
-          return not_found unless can?(current_user, :admin_epic_tree_relation, epic)
+          return not_found unless Ability.allowed?(current_user, :update_epic_link, epic)
           return success unless move_params_present?
 
           parent_work_item = epic.work_item.work_item_parent

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: ユーザーをモデレートする
 ---
 
@@ -42,7 +42,7 @@ BANされたユーザー:
 
 <i class="fa fa-youtube-play youtube" aria-hidden="true"></i>グループレベルでのユーザーのBANに関するデモについては、[ネームスペースレベルBAN - ユーザーのBAN](https://youtu.be/1rbi1uEJmOI)を参照してください。
 
-前提要件: 
+前提条件: 
 
 - 最上位トップレベルグループでオーナーロールを持っている必要があります。
 - トップレベルグループで、BANするユーザーにオーナーロールがある場合は、[ユーザーを降格させる](manage.md#change-the-owner-of-a-group)必要があります。
@@ -60,7 +60,7 @@ GraphQL APIでユーザーのBANの解除を行うには、[`Mutation.namespaceB
 
 <i class="fa fa-youtube-play youtube" aria-hidden="true"></i>グループレベルでのユーザーのBANの解除に関するデモについては、[ネームスペースレベルBAN - ユーザーのBANの解除](https://www.youtube.com/watch?v=mTQVbP3MQrs)を参照してください。
 
-前提要件: 
+前提条件: 
 
 - 最上位トップレベルグループでオーナーロールを持っている必要があります。
 
@@ -88,7 +88,7 @@ GraphQL APIでユーザーのBANの解除を行うには、[`Mutation.namespaceB
 
 {{< /history >}}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 

@@ -17,6 +17,57 @@ RSpec.describe MergeRequests::MergeService, feature_category: :source_code_manag
   end
 
   describe '#execute' do
+    context 'with directory locks #security', :aggregate_failures do
+      let_it_be(:lock_owner) { create(:user) }
+      let(:project) do
+        create(:project, :custom_repo, lfs_enabled: false, files: { 'docs/file.md' => 'original' })
+      end
+
+      let(:merge_request) do
+        project.repository.create_branch('directory-change', project.default_branch)
+        project.repository.commit_files(user, branch_name: 'directory-change',
+          message: 'Change directory contents',
+          actions: [{ action: :update, file_path: 'docs/file.md', content: 'changed' }])
+
+        create(:merge_request, source_project: project, author: user,
+          source_branch: 'directory-change', target_branch: project.default_branch)
+      end
+
+      before do
+        stub_licensed_features(file_locks: true)
+      end
+
+      it 'rejects a non-owner merge without changing the target or removing the lock' do
+        merge_request
+        lock = create(:path_lock, project: project, user: lock_owner, path: 'docs')
+        target_sha = project.repository.commit(merge_request.target_branch).sha
+
+        service.execute(merge_request)
+
+        expect(merge_request.reload).not_to be_merged
+        expect(merge_request.merge_error).to eq('Merge request is not mergeable')
+        expect(project.repository.commit(merge_request.target_branch).sha).to eq(target_sha)
+        expect(project.repository.blob_at_branch(merge_request.target_branch, 'docs/file.md').data).to eq('original')
+        expect(project.path_locks.find(lock.id).user_id).to eq(lock_owner.id)
+      end
+    end
+
+    context 'when continuous GitHub sync is on' do
+      before do
+        project.update!(import_type: 'github')
+        create(:import_sync_repository, project: project,
+          authority_state: :provider_canonical)
+        project.association(:import_sync_repository).reset
+      end
+
+      it 'does not allow a Maintainer to merge' do
+        service.execute(merge_request)
+
+        expect(merge_request).not_to be_merged
+        expect(merge_request.merge_error).to eq('You are not allowed to merge this merge request')
+      end
+    end
+
     context 'project has exceeded size limit' do
       before do
         project.update_attribute(:repository_size_limit, 5)
@@ -28,7 +79,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :source_code_manag
 
         expect(merge_request.merge_error).to eq(
           'This merge request cannot be merged, ' \
-          'because this repository has exceeded the allocated storage for your project'
+            'because this repository has exceeded the allocated storage for your project'
         )
       end
     end
@@ -132,7 +183,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :source_code_manag
         merge_request.reload
         rule = merge_request.approval_rules.first
 
-        expect(merge_request.merged?).to eq(true)
+        expect(merge_request.merged?).to be(true)
         expect(rule.approved_approvers).to contain_exactly(approver)
       end
     end
@@ -157,8 +208,10 @@ RSpec.describe MergeRequests::MergeService, feature_category: :source_code_manag
 
       with_them do
         before do
-          allow(project).to receive(:jira_integration).and_return(jira_integration)
-          allow(project).to receive(:prevent_merge_without_jira_issue?).and_return(prevent_merge)
+          allow(project).to receive_messages(
+            jira_integration: jira_integration,
+            prevent_merge_without_jira_issue?: prevent_merge
+          )
           allow(Atlassian::JiraIssueKeyExtractor).to receive(:has_keys?)
             .with(merge_request.title, merge_request.description, custom_regex: merge_request.project.jira_integration.reference_pattern)
                                                        .and_return(issue_specified)
@@ -168,7 +221,10 @@ RSpec.describe MergeRequests::MergeService, feature_category: :source_code_manag
           subject
 
           expect(merge_request.reload.merged?).to eq(merged)
-          expect(merge_request.merge_error).to include('To merge, either the title or description must reference a Jira issue.') unless merged
+
+          unless merged
+            expect(merge_request.merge_error).to include('To merge, either the title or description must reference a Jira issue.')
+          end
         end
       end
     end
@@ -228,6 +284,29 @@ RSpec.describe MergeRequests::MergeService, feature_category: :source_code_manag
 
           expect(train.sha_exists_in_history?(merge_request.merge_commit_sha)).to be_truthy
         end
+
+        # Regression: the car must exist before the push so train history covers the
+        # window before merged_commit_sha is persisted.
+        # https://gitlab.com/gitlab-org/gitlab/-/issues/741014
+        it 'adds the revision to train history before the git push completes' do
+          sha_in_history_during_race_window = nil
+
+          allow_next_instance_of(MergeRequests::MergeStrategies::FromSourceBranch) do |strategy|
+            original = strategy.method(:execute_git_merge!)
+
+            allow(strategy).to receive(:execute_git_merge!) do
+              result = original.call
+              # Simulates UpdateMergeRequestsWorker firing right after the push,
+              # before MergeService persists merged_commit_sha.
+              sha_in_history_during_race_window = train.sha_exists_in_history?(result[:commit_sha])
+              result
+            end
+          end
+
+          subject
+
+          expect(sha_in_history_during_race_window).to be(true)
+        end
       end
 
       context 'with merge_trains_skip_merge_train_allowed ProjectCiCdSetting disabled' do
@@ -251,6 +330,53 @@ RSpec.describe MergeRequests::MergeService, feature_category: :source_code_manag
           expect { subject }.not_to change { MergeTrains::Car.count }
           expect(merge_request).to be_merged
           expect(train.sha_exists_in_history?(merge_request.merge_commit_sha)).to be_falsy
+        end
+      end
+
+      # Regression: if the git merge (super) raises after the skip_merged car was
+      # created, the car must be destroyed so a failed merge does not leave a stale
+      # car in completed history.
+      # See: https://gitlab.com/gitlab-org/gitlab/-/issues/741014
+      context 'when the git merge raises after the skip_merged car is created' do
+        before do
+          stub_licensed_features(merge_pipelines: true, merge_trains: true)
+
+          project.update!(approvals_before_merge: 0)
+          project.ci_cd_settings.update!(
+            merge_pipelines_enabled: true,
+            merge_trains_enabled: true,
+            merge_trains_skip_train_allowed: true
+          )
+        end
+
+        # try_merge converts generic failures to MergeError but re-raises
+        # StrategyError unchanged; the EE rescue must roll back the car for both.
+        context 'with an error try_merge converts to MergeError' do
+          before do
+            allow_next_instance_of(MergeRequests::MergeStrategies::FromSourceBranch) do |strategy|
+              allow(strategy).to receive(:execute_git_merge!).and_raise(StandardError, 'git merge failed')
+            end
+          end
+
+          it 'destroys the skip_merged car and leaves no stale car', :aggregate_failures do
+            expect { service.execute(merge_request) }.not_to change { MergeTrains::Car.count }
+            expect(MergeTrains::Car.where(merge_request: merge_request)).to be_empty
+          end
+        end
+
+        context 'with a StrategyError' do
+          before do
+            allow_next_instance_of(MergeRequests::MergeStrategies::FromSourceBranch) do |strategy|
+              allow(strategy).to receive(:execute_git_merge!)
+                .and_raise(MergeRequests::MergeStrategies::StrategyError,
+                  'Fast-forward merge did not advance the target branch')
+            end
+          end
+
+          it 'destroys the skip_merged car and leaves no stale car', :aggregate_failures do
+            expect { service.execute(merge_request) }.not_to change { MergeTrains::Car.count }
+            expect(MergeTrains::Car.where(merge_request: merge_request)).to be_empty
+          end
         end
       end
     end
@@ -304,21 +430,6 @@ RSpec.describe MergeRequests::MergeService, feature_category: :source_code_manag
       end
 
       it 'skips the approval re-check and completes the merge', :aggregate_failures do
-        expect(merge_request).not_to receive(:reset_approval_cache!)
-
-        service.execute(merge_request)
-
-        expect(merge_request.reload).to be_merged
-      end
-    end
-
-    context 'when the prevent_approval_removal_during_merge feature flag is disabled' do
-      before do
-        stub_feature_flags(prevent_approval_removal_during_merge: false)
-        allow(merge_request).to receive(:approval_feature_available?).and_return(true)
-      end
-
-      it 'does not re-check approval and completes the merge', :aggregate_failures do
         expect(merge_request).not_to receive(:reset_approval_cache!)
 
         service.execute(merge_request)

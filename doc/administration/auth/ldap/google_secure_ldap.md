@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Google Secure LDAP
 ---
 
@@ -12,7 +12,7 @@ title: Google Secure LDAP
 
 {{< /details >}}
 
-[Google Cloud Identity](https://cloud.google.com/identity/) provides a Secure
+[Google Cloud Identity](https://docs.cloud.google.com/identity/docs) provides a Secure
 LDAP service that can be configured with GitLab for authentication and group sync.
 
 Secure LDAP requires a slightly different configuration than standard LDAP servers.

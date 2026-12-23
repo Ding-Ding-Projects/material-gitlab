@@ -160,7 +160,7 @@ RSpec.describe MemberRoles::CreateService, feature_category: :system_access do
           it_behaves_like 'custom role creation' do
             let(:expected_organization) { user.organization }
             let(:fail_condition!) do
-              allow(Ability).to receive(:allowed?).and_return(false)
+              stub_ability(user, :global, admin_member_role: false)
             end
 
             let(:audit_event_message) { 'Custom admin role was created' }

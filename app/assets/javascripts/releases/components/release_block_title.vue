@@ -1,16 +1,9 @@
 <script>
 import { GlTooltipDirective, GlLink, GlBadge, GlIcon } from '@gitlab/ui';
-import { __ } from '~/locale';
 import CiCdCatalogWrapper from './ci_cd_catalog_wrapper.vue';
 
 export default {
   name: 'ReleaseBlockTitle',
-  i18n: {
-    historical: __('Historical release'),
-    historicalTooltip: __(
-      'This release was created with a date in the past. Evidence collection at the moment of the release is unavailable.',
-    ),
-  },
   components: {
     GlLink,
     GlBadge,
@@ -71,9 +64,13 @@ export default {
     <gl-badge
       v-else-if="release.historicalRelease"
       v-gl-tooltip
-      :title="$options.i18n.historicalTooltip"
+      :title="
+        __(
+          'This release was created with a date in the past. Evidence collection at the moment of the release is unavailable.',
+        )
+      "
     >
-      {{ $options.i18n.historical }}
+      {{ __('Historical release') }}
     </gl-badge>
   </div>
 </template>

@@ -1,11 +1,14 @@
 <script>
-import CeBlobOverflowMenu from '~/repository/components/header_area/blob_overflow_menu.vue';
+import CeBlobOverflowMenu, {
+  i18n,
+} from '~/repository/components/header_area/blob_overflow_menu.vue';
 import projectInfoQuery from 'ee_else_ce/repository/queries/project_info.query.graphql';
 import { DEFAULT_BLOB_INFO } from '~/repository/constants';
 import { createAlert } from '~/alert';
 
 export default {
   name: 'BlobOverflowMenuEE',
+  i18n,
   components: { CeBlobOverflowMenu },
   inject: ['blobInfo', 'currentRef', 'rootRef'],
   props: {
@@ -34,7 +37,7 @@ export default {
       default: false,
     },
   },
-  emits: ['locked-file', 'copy', 'show-fork-suggestion'],
+  emits: ['copy', 'show-fork-suggestion'],
   apollo: {
     // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     projectInfo: {
@@ -42,17 +45,12 @@ export default {
       variables() {
         return {
           projectPath: this.projectPath,
+          path: this.blobInfo.path,
         };
       },
-      update({ project }) {
+      update({ project } = {}) {
         this.pathLocks = project?.pathLocks || DEFAULT_BLOB_INFO.pathLocks;
         this.userPermissions = project?.userPermissions || DEFAULT_BLOB_INFO.userPermissions;
-      },
-      result() {
-        this.$emit('locked-file', {
-          isLocked: this.isLocked,
-          lockAuthor: this.pathLockedByUser?.name,
-        });
       },
       error() {
         createAlert({ message: this.$options.i18n.fetchError });
@@ -77,9 +75,6 @@ export default {
     isLocked() {
       return Boolean(this.pathLock);
     },
-    canCreatePathLock() {
-      return Boolean(this.userPermissions.createPathLock);
-    },
     canDestroyPathLock() {
       return Boolean(this.pathLock?.userPermissions.destroyPathLock);
     },
@@ -94,9 +89,6 @@ export default {
     onShowForkSuggestion() {
       this.$emit('show-fork-suggestion');
     },
-    onLockedFile(isLocked) {
-      this.$emit('locked-file', { isLocked, lockAuthor: this.pathLockedByUser?.name });
-    },
   },
 };
 </script>
@@ -109,10 +101,7 @@ export default {
     :is-using-lfs="isUsingLfs"
     :ee-can-modify-file="canModifyFile"
     :ee-is-locked="isLocked"
-    :ee-can-create-lock="canCreatePathLock"
-    :ee-can-destroy-lock="canDestroyPathLock"
     @copy="onCopy"
     @show-fork-suggestion="onShowForkSuggestion"
-    @locked-file="onLockedFile"
   />
 </template>

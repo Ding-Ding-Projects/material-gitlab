@@ -18,6 +18,14 @@ module Gitlab
         Gitlab::Json.safe_parse(value_on_redis).to_h
       end
 
+      def delete
+        Gitlab::Redis::SharedState.with do |redis|
+          redis.del(cache_key)
+        end
+
+        nil
+      end
+
       private
 
       attr_reader :namespace, :ttl

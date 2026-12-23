@@ -2,9 +2,6 @@
 
 module Vulnerabilities
   class CreateService
-    include Gitlab::Allowable
-    include Gitlab::Utils::StrongMemoize
-
     def initialize(
       project,
       author,
@@ -23,7 +20,7 @@ module Vulnerabilities
     end
 
     def execute
-      if !@skip_permission_check && !can?(@author, :read_security_resource, @project)
+      if !@skip_permission_check && !Ability.allowed?(@author, :read_security_resource, @project)
         raise Gitlab::Access::AccessDeniedError
       end
 
@@ -52,9 +49,12 @@ module Vulnerabilities
 
         if @present_on_default_branch
           Vulnerabilities::Reads::UpsertService.new(
-            vulnerability, attributes, projects: @project, update_all_vulnerabilities: true
+            vulnerability, attributes, projects: @project, update_all_vulnerabilities: true,
+            findings: [finding]
           ).execute
         end
+
+        mark_project_as_vulnerable(vulnerability)
       end
 
       vulnerability
@@ -74,8 +74,12 @@ module Vulnerabilities
         severity: finding.severity,
         severity_overridden: false,
         report_type: finding.report_type,
-        dismissed_at: determine_dismissed_at,
-        dismissed_by_id: determine_dismissed_by_id,
+        dismissed_at: state_timestamp_for(:dismissed),
+        dismissed_by_id: state_author_id_for(:dismissed),
+        confirmed_at: state_timestamp_for(:confirmed),
+        confirmed_by_id: state_author_id_for(:confirmed),
+        resolved_at: state_timestamp_for(:resolved),
+        resolved_by_id: state_author_id_for(:resolved),
         present_on_default_branch: @present_on_default_branch,
         finding_id: finding.id
       )
@@ -84,12 +88,12 @@ module Vulnerabilities
       create_state_transition_if_needed(vulnerability, from_state) if @state
     end
 
-    def determine_dismissed_at
-      @state&.to_sym == :dismissed ? Time.current : nil
+    def state_timestamp_for(state)
+      @state&.to_sym == state ? Time.current : nil
     end
 
-    def determine_dismissed_by_id
-      @state&.to_sym == :dismissed ? @author.id : nil
+    def state_author_id_for(state)
+      @state&.to_sym == state ? @author.id : nil
     end
 
     def create_state_transition_if_needed(vulnerability, from_state)
@@ -116,9 +120,18 @@ module Vulnerabilities
       end
     end
 
+    # Some callers run this service inside a Sec database transaction, but project_settings is in the main
+    # database, and GitLab does not allow one transaction to write to both. Waiting for the commit also
+    # means a vulnerability that gets rolled back never sets the flag.
+    def mark_project_as_vulnerable(vulnerability)
+      vulnerability.run_after_commit_or_now do
+        project.project_setting.mark_as_vulnerable!
+      end
+    end
+
     def finding
       # we're using `lock` instead of `with_lock` to avoid extra call to `find` under the hood
-      @finding ||= @project.vulnerability_findings.lock_for_confirmation!(@finding_id)
+      @finding ||= Vulnerabilities::Finding.lock_for_confirmation!(project: @project, id: @finding_id)
     end
   end
 end

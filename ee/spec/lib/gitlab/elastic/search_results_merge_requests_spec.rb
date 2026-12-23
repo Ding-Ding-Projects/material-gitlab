@@ -165,6 +165,163 @@ RSpec.describe Gitlab::Elastic::SearchResults, 'merge_requests', feature_categor
       include_examples 'search results filtered by archived'
     end
 
+    describe 'filtering by assignees and dates' do
+      # freeze: false - the merge request factory mutates the assignee records
+      let_it_be(:assignee, freeze: false) { create(:user) }
+      let_it_be(:other_assignee, freeze: false) { create(:user) }
+
+      let_it_be(:assigned_result) do
+        create(:merge_request, source_project: project_1, target_project: project_1,
+          source_branch: 'assigned-1', title: 'bar assigned', assignees: [assignee],
+          created_at: 3.days.ago, updated_at: 3.days.ago)
+      end
+
+      let_it_be(:other_assigned_result) do
+        create(:merge_request, source_project: project_1, target_project: project_1,
+          source_branch: 'assigned-2', title: 'bar other assigned', assignees: [other_assignee],
+          created_at: 10.days.ago, updated_at: 1.day.ago)
+      end
+
+      let_it_be(:unassigned_result) do
+        create(:merge_request, source_project: project_1, target_project: project_1,
+          source_branch: 'unassigned-1', title: 'bar unassigned',
+          created_at: 10.days.ago, updated_at: 10.days.ago)
+      end
+
+      let(:scope) { 'merge_requests' }
+      let(:filters) { {} }
+      let(:results) { described_class.new(user, 'bar', filters: filters) }
+
+      subject(:found) { results.objects(scope) }
+
+      before do
+        ::Elastic::ProcessInitialBookkeepingService.track!(
+          assigned_result, other_assigned_result, unassigned_result
+        )
+        ensure_elasticsearch_index!
+      end
+
+      it 'returns every match when no filter is applied' do
+        expect(found).to contain_exactly(assigned_result, other_assigned_result, unassigned_result)
+      end
+
+      context 'when filtering by assignee_ids' do
+        let(:filters) { { assignee_ids: [assignee.id] } }
+
+        it 'returns only merge requests assigned to that user' do
+          expect(found).to contain_exactly(assigned_result)
+        end
+      end
+
+      context 'when filtering by multiple assignee_ids' do
+        let(:filters) { { assignee_ids: [assignee.id, other_assignee.id] } }
+
+        it 'requires all of the assignees to be present' do
+          expect(found).to be_empty
+        end
+      end
+
+      context 'when filtering by not_assignee_ids' do
+        let(:filters) { { not_assignee_ids: [assignee.id] } }
+
+        it 'excludes merge requests assigned to that user' do
+          expect(found).to contain_exactly(other_assigned_result, unassigned_result)
+        end
+      end
+
+      context 'when filtering by created_after' do
+        let(:filters) { { created_after: 5.days.ago } }
+
+        it 'returns merge requests created after the given time' do
+          expect(found).to contain_exactly(assigned_result)
+        end
+      end
+
+      context 'when filtering by created_before' do
+        let(:filters) { { created_before: 5.days.ago } }
+
+        it 'returns merge requests created before the given time' do
+          expect(found).to contain_exactly(other_assigned_result, unassigned_result)
+        end
+      end
+
+      context 'when filtering by a created_at range' do
+        let(:filters) { { created_after: 5.days.ago, created_before: 1.day.ago } }
+
+        it 'returns merge requests created inside the range' do
+          expect(found).to contain_exactly(assigned_result)
+        end
+      end
+
+      context 'when filtering by updated_after' do
+        let(:filters) { { updated_after: 5.days.ago } }
+
+        it 'returns merge requests updated after the given time' do
+          expect(found).to contain_exactly(assigned_result, other_assigned_result)
+        end
+      end
+
+      context 'when filtering by updated_before' do
+        let(:filters) { { updated_before: 5.days.ago } }
+
+        it 'returns merge requests updated before the given time' do
+          expect(found).to contain_exactly(unassigned_result)
+        end
+      end
+
+      context 'when filtering by an updated_at range' do
+        let(:filters) { { updated_after: 5.days.ago, updated_before: 2.days.ago } }
+
+        it 'returns merge requests updated inside the range' do
+          expect(found).to contain_exactly(assigned_result)
+        end
+      end
+
+      describe 'the PostgreSQL search path' do
+        let(:basic_results) do
+          ::Gitlab::SearchResults.new(user, 'bar', Project.id_in([project_1.id]), filters: filters)
+        end
+
+        shared_examples 'identical results from both search paths' do
+          it 'returns the same merge requests from Advanced Search and PostgreSQL' do
+            expect(found).to match_array(basic_results.objects(scope))
+          end
+        end
+
+        shared_examples 'a filter Advanced Search applies and PostgreSQL ignores' do
+          it 'returns every match on the PostgreSQL path' do
+            expect(basic_results.objects(scope))
+              .to match_array([assigned_result, other_assigned_result, unassigned_result])
+            expect(found).not_to match_array(basic_results.objects(scope))
+          end
+        end
+
+        context 'when filtering by a created_at range' do
+          let(:filters) { { created_after: 5.days.ago, created_before: 1.day.ago } }
+
+          it_behaves_like 'identical results from both search paths'
+        end
+
+        context 'when filtering by assignee_ids' do
+          let(:filters) { { assignee_ids: [assignee.id] } }
+
+          it_behaves_like 'a filter Advanced Search applies and PostgreSQL ignores'
+        end
+
+        context 'when filtering by not_assignee_ids' do
+          let(:filters) { { not_assignee_ids: [assignee.id] } }
+
+          it_behaves_like 'a filter Advanced Search applies and PostgreSQL ignores'
+        end
+
+        context 'when filtering by an updated_at range' do
+          let(:filters) { { updated_after: 5.days.ago, updated_before: 2.days.ago } }
+
+          it_behaves_like 'a filter Advanced Search applies and PostgreSQL ignores'
+        end
+      end
+    end
+
     describe 'ordering' do
       let_it_be(:old_result) do
         create(:merge_request, :opened, source_project: project_1, source_branch: 'old-1', title: 'sorted old',

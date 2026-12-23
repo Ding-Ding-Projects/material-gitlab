@@ -58,6 +58,25 @@ RSpec.describe 'Create a namespace filter for instance level external audit even
               .to eq(destination.name)
           end
 
+          it 'locks the destination so that concurrent creates cannot exceed the limit', :lock_recorder do
+            expect { subject }.to lock_rows(destination => 'FOR UPDATE')
+          end
+
+          context 'when the destination already has the maximum number of namespace filters' do
+            before do
+              create_list(:audit_events_streaming_instance_namespace_filters, 5,
+                external_streaming_destination: destination)
+            end
+
+            it 'returns error' do
+              expect { subject }.not_to change { AuditEvents::Instance::NamespaceFilter.count }
+
+              expect(mutation_response['errors'])
+                .to match_array(['Namespace filters are limited to 5 per destination'])
+              expect(mutation_response['namespaceFilter']).to be_nil
+            end
+          end
+
           context 'when namespace filter for the given namespace already exists' do
             before do
               create(:audit_events_streaming_instance_namespace_filters,

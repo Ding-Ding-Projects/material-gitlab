@@ -13,7 +13,7 @@ import {
 import { __, s__ } from '~/locale';
 import { createAlert } from '~/alert';
 import { InternalEvents } from '~/tracking';
-import { visitUrl, queryToObject } from '~/lib/utils/url_utility';
+import { visitUrl } from '~/lib/utils/url_utility';
 import { REF_TYPE_BRANCHES, REF_TYPE_TAGS } from '~/vue_shared/components/ref/constants';
 import RefSelector from '~/vue_shared/components/ref/components/ref_selector.vue';
 import TimezoneDropdown from '~/vue_shared/components/timezone_dropdown/timezone_dropdown.vue';
@@ -23,8 +23,6 @@ import createPipelineScheduleMutation from '../graphql/mutations/create_pipeline
 import updatePipelineScheduleMutation from '../graphql/mutations/update_pipeline_schedule.mutation.graphql';
 import getPipelineSchedulesQuery from '../graphql/queries/get_pipeline_schedules.query.graphql';
 import VariablesForm from '../../common/variables_form.vue';
-
-const scheduleId = queryToObject(window.location.search).id;
 
 const trackingMixin = InternalEvents.mixin();
 const EVENT_NAME = 'modify_inputs_on_pipeline_schedule_page';
@@ -72,6 +70,11 @@ export default {
       type: Boolean,
       required: true,
     },
+    scheduleId: {
+      type: String,
+      required: false,
+      default: null,
+    },
   },
   apollo: {
     schedule: {
@@ -79,7 +82,7 @@ export default {
       variables() {
         return {
           projectPath: this.projectPath,
-          ids: scheduleId,
+          ids: [this.scheduleId],
         };
       },
       update(data) {
@@ -87,13 +90,13 @@ export default {
       },
       result({ data }) {
         if (data) {
-          const {
-            project: {
-              pipelineSchedules: { nodes },
-            },
-          } = data;
+          const schedule = data.project?.pipelineSchedules?.nodes[0];
 
-          const schedule = nodes[0];
+          if (!schedule) {
+            createAlert({ message: this.$options.i18n.scheduleFetchError });
+            return;
+          }
+
           const variables = schedule.variables?.nodes || [];
 
           this.description = schedule.description;
@@ -114,7 +117,7 @@ export default {
         }
       },
       skip() {
-        return !this.editing;
+        return !this.editing || !this.scheduleId;
       },
       error() {
         createAlert({ message: this.$options.i18n.scheduleFetchError });
@@ -142,29 +145,9 @@ export default {
     };
   },
   i18n: {
-    activated: __('Activated'),
-    cronTimezoneText: s__('PipelineSchedules|Cron timezone'),
-    description: s__('PipelineSchedules|Description'),
-    shortDescriptionPipeline: s__(
-      'PipelineSchedules|Provide a short description for this pipeline',
-    ),
-    saveScheduleBtnText: s__('PipelineSchedules|Save changes'),
-    createScheduleBtnText: s__('PipelineSchedules|Create pipeline schedule'),
-    cancel: __('Cancel'),
     targetBranchTag: __('Select target branch or tag'),
-    intervalPattern: s__('PipelineSchedules|Interval Pattern'),
-
-    scheduleCreateError: s__(
-      'PipelineSchedules|An error occurred while creating the pipeline schedule.',
-    ),
-    scheduleUpdateError: s__(
-      'PipelineSchedules|An error occurred while updating the pipeline schedule.',
-    ),
     scheduleFetchError: s__(
       'PipelineSchedules|An error occurred while trying to fetch the pipeline schedule.',
-    ),
-    readOnlyVariablesNotice: s__(
-      'PipelineSchedules|Pipeline variables are restricted by the project %{linkStart}CI/CD settings%{linkEnd}. Existing schedule variables are still injected into scheduled pipelines and are shown here as read-only.',
     ),
   },
   computed: {
@@ -208,8 +191,8 @@ export default {
     },
     buttonText() {
       return this.editing
-        ? this.$options.i18n.saveScheduleBtnText
-        : this.$options.i18n.createScheduleBtnText;
+        ? s__('PipelineSchedules|Save changes')
+        : s__('PipelineSchedules|Create pipeline schedule');
     },
     showVariablesForm() {
       return this.canSetPipelineVariables || (this.editing && this.variables.length > 0);
@@ -248,7 +231,9 @@ export default {
           visitUrl(this.schedulesPath);
         }
       } catch {
-        createAlert({ message: this.$options.i18n.scheduleCreateError });
+        createAlert({
+          message: s__('PipelineSchedules|An error occurred while creating the pipeline schedule.'),
+        });
       }
     },
     async updatePipelineSchedule() {
@@ -280,7 +265,9 @@ export default {
           visitUrl(this.schedulesPath);
         }
       } catch {
-        createAlert({ message: this.$options.i18n.scheduleUpdateError });
+        createAlert({
+          message: s__('PipelineSchedules|An error occurred while updating the pipeline schedule.'),
+        });
       }
     },
     scheduleHandler() {
@@ -321,7 +308,7 @@ export default {
   <gl-form v-else @submit.prevent="scheduleHandler">
     <!--Description-->
     <gl-form-group
-      :label="$options.i18n.description"
+      :label="s__('PipelineSchedules|Description')"
       label-for="schedule-description"
       class="@lg/panel:gl-w-2/3"
     >
@@ -329,14 +316,14 @@ export default {
         id="schedule-description"
         v-model="description"
         type="text"
-        :placeholder="$options.i18n.shortDescriptionPipeline"
+        :placeholder="s__('PipelineSchedules|Provide a short description for this pipeline')"
         data-testid="schedule-description"
         required
       />
     </gl-form-group>
     <!--Timezone-->
     <gl-form-group
-      :label="$options.i18n.cronTimezoneText"
+      :label="s__('PipelineSchedules|Cron timezone')"
       label-for="user_timezone"
       class="@lg/panel:gl-w-2/3"
     >
@@ -352,7 +339,7 @@ export default {
     </gl-form-group>
     <!--Interval Pattern-->
     <gl-form-group
-      :label="$options.i18n.intervalPattern"
+      :label="s__('PipelineSchedules|Interval Pattern')"
       label-for="schedule-interval"
       class="@lg/panel:gl-w-2/3"
     >
@@ -378,7 +365,7 @@ export default {
         :value="scheduleRef"
         :use-symbolic-ref-names="true"
         :translations="dropdownTranslations"
-        class="gl-w-full"
+        wrapper-class="gl-w-full"
       />
     </gl-form-group>
     <!--Pipeline inputs-->
@@ -395,7 +382,13 @@ export default {
     <!--Variable List-->
     <template v-if="showVariablesForm">
       <gl-alert v-if="!canSetPipelineVariables" variant="info" :dismissible="false" class="gl-mb-5">
-        <gl-sprintf :message="$options.i18n.readOnlyVariablesNotice">
+        <gl-sprintf
+          :message="
+            s__(
+              'PipelineSchedules|Pipeline variables are restricted by the project %{linkStart}CI/CD settings%{linkEnd}. Existing schedule variables are still injected into scheduled pipelines and are shown here as read-only.',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="settingsLink">{{ content }}</gl-link>
           </template>
@@ -412,7 +405,7 @@ export default {
 
     <!--Activated-->
     <gl-form-checkbox id="schedule-active" v-model="activated" class="gl-mb-3">
-      {{ $options.i18n.activated }}
+      {{ __('Activated') }}
     </gl-form-checkbox>
     <div class="gl-flex gl-flex-wrap gl-gap-3">
       <gl-button
@@ -429,7 +422,7 @@ export default {
         data-testid="schedule-cancel-button"
         class="gl-w-full @sm/panel:gl-w-auto"
       >
-        {{ $options.i18n.cancel }}
+        {{ __('Cancel') }}
       </gl-button>
     </div>
   </gl-form>

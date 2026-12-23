@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_policy_management do
+  let_it_be(:shared_config) { create(:security_orchestration_policy_configuration) }
+
   describe 'associations' do
     it { is_expected.to belong_to(:security_orchestration_policy_configuration) }
   end
@@ -23,7 +25,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
     it { is_expected.to allow_value({}).for(:vulnerability_attributes) }
     it { is_expected.to allow_value(nil).for(:vulnerability_attributes) }
 
-    it do
+    it "allows vulnerability_attributes with false_positive and fix_available flags" do
       is_expected.to allow_value({ false_positive: true, fix_available: false }).for(:vulnerability_attributes)
     end
 
@@ -42,7 +44,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
     it { is_expected.to allow_value({ unblock_rules_using_execution_policies: false }).for(:policy_tuning) }
     it { is_expected.not_to allow_value({ unblock_rules_using_execution_policies: "foo" }).for(:policy_tuning) }
 
-    it do
+    it "allows boolean approval settings in project_approval_settings" do
       is_expected.to allow_value(
         { prevent_approval_by_author: true, prevent_approval_by_commit_author: false,
           remove_approvals_with_new_commit: true, require_password_to_approve: false,
@@ -50,7 +52,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
       ).for(:project_approval_settings)
     end
 
-    it do
+    it "allows block_group_branch_modification with exceptions in project_approval_settings" do
       is_expected.to allow_value(
         { block_group_branch_modification: { enabled: true, exceptions: [{ id: 1231 }] } }
       ).for(:project_approval_settings)
@@ -62,7 +64,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
     it { is_expected.to allow_value({ enabled: false }).for(:send_bot_message) }
     it { is_expected.not_to allow_value({ enabled: 'foo' }).for(:send_bot_message) }
 
-    it do
+    it "validates uniqueness of rule_idx per policy configuration, project, policy and action" do
       is_expected.to(
         validate_uniqueness_of(:rule_idx)
           .scoped_to(%i[security_orchestration_policy_configuration_id project_id orchestration_policy_idx action_idx]))
@@ -79,7 +81,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
         it { is_expected.not_to allow_value({ license_list_type => [] }).for(:licenses) }
         it { is_expected.to allow_value({ license_list_type => [{ name: "MIT License" }] }).for(:licenses) }
 
-        it do
+        it "rejects #{license_list_type} licenses whose packages lack an excluding key" do
           is_expected.not_to allow_value(
             { license_list_type => [
               {
@@ -90,7 +92,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
           ).for(:licenses)
         end
 
-        it do
+        it "rejects #{license_list_type} licenses whose packages excluding is not an object" do
           is_expected.not_to allow_value(
             { license_list_type => [
               {
@@ -101,7 +103,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
           ).for(:licenses)
         end
 
-        it do
+        it "allows #{license_list_type} licenses with packages excluding purls" do
           is_expected.to allow_value(
             { license_list_type => [
               {
@@ -187,17 +189,9 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
       end
     end
 
-    describe '.for_rule_index' do
-      let_it_be(:approval_policy) do
-        create(:scan_result_policy_read, rule_idx: 1)
-      end
-
-      it 'returns policies with matching rule index' do
-        expect(described_class.for_rule_index(1)).to contain_exactly(approval_policy)
-      end
-
-      it 'returns empty when no matching rule index exists' do
-        expect(described_class.for_rule_index(99)).to be_empty
+    describe '.locked_for_realign' do
+      it 'locks only the scan result policy rows' do
+        expect(described_class.locked_for_realign.to_sql).to end_with('FOR NO KEY UPDATE OF scan_result_policies')
       end
     end
 
@@ -232,33 +226,6 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
         ).to be_empty
       end
     end
-
-    describe '.without_warn_mode_policy' do
-      let_it_be(:read_without_approval_policy_rule) do
-        create(:scan_result_policy_read)
-      end
-
-      let_it_be(:read_default) do
-        create(:scan_result_policy_read,
-          approval_policy_rule: create(:approval_policy_rule, security_policy: create(:security_policy)))
-      end
-
-      let_it_be(:read_warn_mode) do
-        create(:scan_result_policy_read,
-          approval_policy_rule: create(:approval_policy_rule,
-            security_policy: create(:security_policy, :enforcement_type_warn)))
-      end
-
-      let_it_be(:read_default_mode) do
-        create(:scan_result_policy_read,
-          approval_policy_rule: create(:approval_policy_rule,
-            security_policy: create(:security_policy, :enforcement_type_enforce)))
-      end
-
-      subject(:without_warn_mode_policy) { described_class.without_warn_mode_policy }
-
-      it { is_expected.to contain_exactly(read_without_approval_policy_rule, read_default, read_default_mode) }
-    end
   end
 
   describe '#newly_detected?' do
@@ -266,7 +233,8 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
 
     context 'when license_states contains newly_detected' do
       let_it_be(:scan_result_policy_read, freeze: false) do
-        create(:scan_result_policy_read, license_states: ['newly_detected'])
+        create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config,
+          license_states: ['newly_detected'])
       end
 
       it { is_expected.to be_truthy }
@@ -274,7 +242,8 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
 
     context 'when license_states does not contain newly_detected' do
       let_it_be(:scan_result_policy_read, freeze: false) do
-        create(:scan_result_policy_read, license_states: ['detected'])
+        create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config,
+          license_states: ['detected'])
       end
 
       it { is_expected.to be_falsey }
@@ -286,7 +255,8 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
 
     context 'when license_states contains newly_detected' do
       let_it_be(:scan_result_policy_read, freeze: false) do
-        create(:scan_result_policy_read, license_states: ['newly_detected'])
+        create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config,
+          license_states: ['newly_detected'])
       end
 
       it { is_expected.to be_truthy }
@@ -294,7 +264,8 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
 
     context 'when license_states contains both newly_detected and detected' do
       let_it_be(:scan_result_policy_read, freeze: false) do
-        create(:scan_result_policy_read, license_states: %w[newly_detected detected])
+        create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config,
+          license_states: %w[newly_detected detected])
       end
 
       it { is_expected.to be_falsey }
@@ -302,7 +273,8 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
 
     context 'when license_states does not contain newly_detected' do
       let_it_be(:scan_result_policy_read, freeze: false) do
-        create(:scan_result_policy_read, license_states: ['detected'])
+        create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config,
+          license_states: ['detected'])
       end
 
       it { is_expected.to be_falsey }
@@ -340,8 +312,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
       let(:approval_policy_rule) { instance_double(Security::ApprovalPolicyRule) }
 
       before do
-        allow(approval_policy).to receive(:real_policy_index).and_return(real_policy_index)
-        allow(approval_policy).to receive(:rule_idx).and_return(rule_idx)
+        allow(approval_policy).to receive_messages(real_policy_index: real_policy_index, rule_idx: rule_idx)
         allow(Security::ApprovalPolicyRule).to receive(:by_policy_rule_index).and_return(approval_policy_rule)
       end
 
@@ -446,7 +417,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
       let_it_be(:role_without_permission) { create(:member_role, :guest, namespace: group) }
       let_it_be(:base_role_with_permission) { create(:member_role, :developer, namespace: group) }
       let_it_be(:scan_result_policy_read, freeze: false) do
-        create(:scan_result_policy_read, project: project,
+        create(:scan_result_policy_read, project: project, security_orchestration_policy_configuration: shared_config,
           custom_roles: [role_with_permission.id, role_without_permission.id, base_role_with_permission.id])
       end
 
@@ -463,7 +434,7 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
       let_it_be(:role_without_permission) { create(:member_role, :guest, :instance) }
       let_it_be(:base_role_with_permission) { create(:member_role, :developer, :instance) }
       let_it_be(:scan_result_policy_read, freeze: false) do
-        create(:scan_result_policy_read, project: project,
+        create(:scan_result_policy_read, project: project, security_orchestration_policy_configuration: shared_config,
           custom_roles: [role_with_permission.id, role_without_permission.id, base_role_with_permission.id])
       end
 
@@ -477,9 +448,17 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
 
   describe '.for_project' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:scan_result_policy_read_1) { create(:scan_result_policy_read, project: project) }
-    let_it_be(:scan_result_policy_read_2) { create(:scan_result_policy_read, project: project) }
-    let_it_be(:scan_result_policy_read_3) { create(:scan_result_policy_read) }
+    let_it_be(:scan_result_policy_read_1) do
+      create(:scan_result_policy_read, project: project, security_orchestration_policy_configuration: shared_config)
+    end
+
+    let_it_be(:scan_result_policy_read_2) do
+      create(:scan_result_policy_read, project: project, security_orchestration_policy_configuration: shared_config)
+    end
+
+    let_it_be(:scan_result_policy_read_3) do
+      create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config)
+    end
 
     subject { described_class.for_project(project) }
 
@@ -511,24 +490,54 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
   describe '#bot_message_disabled?' do
     subject { scan_result_policy_read.bot_message_disabled? }
 
-    let_it_be(:project) { create(:project) }
-    let_it_be(:configuration) { create(:security_orchestration_policy_configuration, project: project) }
     let(:scan_result_policy_read) do
-      create(:scan_result_policy_read, :with_send_bot_message, project: project, bot_message_enabled: false)
+      create(:scan_result_policy_read, :with_send_bot_message, bot_message_enabled: false,
+        security_orchestration_policy_configuration: shared_config)
     end
 
     it { is_expected.to be true }
 
     context 'when send_bot_message data is present and enabled is true' do
       let(:scan_result_policy_read) do
-        create(:scan_result_policy_read, :with_send_bot_message, project: project, bot_message_enabled: true)
+        create(:scan_result_policy_read, :with_send_bot_message, bot_message_enabled: true,
+          security_orchestration_policy_configuration: shared_config)
       end
 
       it { is_expected.to be false }
     end
 
     context 'when send_bot_message data is not present' do
-      let(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
+      let(:scan_result_policy_read) do
+        create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config)
+      end
+
+      it { is_expected.to be false }
+    end
+  end
+
+  describe '#bot_message_internal?' do
+    subject { scan_result_policy_read.bot_message_internal? }
+
+    let(:scan_result_policy_read) do
+      create(:scan_result_policy_read, :with_send_bot_message, bot_message_visibility: 'internal',
+        security_orchestration_policy_configuration: shared_config)
+    end
+
+    it { is_expected.to be true }
+
+    context 'when visibility is public' do
+      let(:scan_result_policy_read) do
+        create(:scan_result_policy_read, :with_send_bot_message, bot_message_visibility: 'public',
+          security_orchestration_policy_configuration: shared_config)
+      end
+
+      it { is_expected.to be false }
+    end
+
+    context 'when send_bot_message data is not present' do
+      let(:scan_result_policy_read) do
+        create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config)
+      end
 
       it { is_expected.to be false }
     end
@@ -538,32 +547,31 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
     subject(:fail_open) { read.fail_open? }
 
     context "when failing open" do
-      let(:read) { create(:scan_result_policy_read, :fail_open) }
+      let(:read) do
+        create(:scan_result_policy_read, :fail_open, security_orchestration_policy_configuration: shared_config)
+      end
 
       it { is_expected.to be(true) }
     end
 
     context "when failing closed" do
-      let(:read) { create(:scan_result_policy_read, :fail_closed) }
+      let(:read) do
+        create(:scan_result_policy_read, :fail_closed, security_orchestration_policy_configuration: shared_config)
+      end
 
       it { is_expected.to be(false) }
     end
 
     context "without fallback_behavior" do
-      let(:read) { create(:scan_result_policy_read) }
+      let(:read) { create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config) }
 
       it { is_expected.to be(false) }
     end
   end
 
   describe "#unblock_rules_using_execution_policies?" do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:security_orchestration_policy_configuration) { create(:security_orchestration_policy_configuration) }
     let(:read) do
-      create(:scan_result_policy_read,
-        project: project,
-        security_orchestration_policy_configuration: security_orchestration_policy_configuration,
-        **read_attributes)
+      create(:scan_result_policy_read, security_orchestration_policy_configuration: shared_config, **read_attributes)
     end
 
     subject { read.unblock_rules_using_execution_policies? }
@@ -636,6 +644,28 @@ RSpec.describe Security::ScanResultPolicyRead, feature_category: :security_polic
           namespace_id: nil)
 
         expect(record.reload.namespace_id).to be_nil
+      end
+
+      it 'clears an explicitly set namespace_id on insert' do
+        record = create(:scan_result_policy_read,
+          security_orchestration_policy_configuration: policy_configuration,
+          project: create(:project),
+          namespace_id: policy_configuration.namespace_id)
+
+        expect(record.reload.namespace_id).to be_nil
+      end
+
+      it 'clears namespace_id when project_id is set on an existing namespace_id-only row' do
+        record = create(:scan_result_policy_read,
+          security_orchestration_policy_configuration: policy_configuration,
+          project: nil,
+          namespace_id: nil)
+
+        expect(record.reload.namespace_id).to eq(policy_configuration.namespace_id)
+
+        record.update!(project: create(:project))
+
+        expect(record.reload).to have_attributes(namespace_id: nil, project_id: be_present)
       end
     end
 

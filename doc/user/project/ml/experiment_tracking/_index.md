@@ -1,7 +1,7 @@
 ---
 stage: ModelOps
 group: MLOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Machine learning model experiments
 ---
 
@@ -36,7 +36,7 @@ by the same metrics.
 
 ## Model run
 
-A model run is a variation of the training of a machine learning model, that can be eventually promoted to a version
+A model run is a variation of the training of a machine learning model that can be eventually promoted to a version
 of the model.
 
 ![Experiment run list table with run ID, creation timestamps, creator name, and status.](img/runs_v17_9.png)
@@ -54,8 +54,8 @@ Some example parameters:
 
 ## Track new experiments and runs
 
-Experiment and trials can only be tracked through the
-[MLflow](https://www.mlflow.org/docs/latest/tracking.html) client compatibility.
+Experiments and trials can only be tracked through the
+[MLflow](https://www.mlflow.org/docs/latest/tracking/) client compatibility.
 See [MLflow client compatibility](mlflow_client.md) for more information
 on how to use GitLab as a backend for the MLflow Client.
 
@@ -80,6 +80,16 @@ You can associate runs to the CI job that created them, allowing quick links to 
 
 ## View logged metrics
 
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272230) to show every metric of a run, page by page, in GitLab 19.7 [with a feature flag](../../../../administration/feature_flags/_index.md) named `ml_candidate_metrics_pagination`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
 When you run an experiment, GitLab logs certain related data, including its metrics, parameters, and metadata. You can view the metrics in a chart for analysis.
 
 To view logged metrics:
@@ -90,3 +100,9 @@ To view logged metrics:
 1. Select the **Performance** tab.
 
 ![A graph of an experiment's performance](img/metrics_v17_10.png)
+
+When the `ml_candidate_metrics_pagination` feature flag is enabled, the **Performance** tab shows every metric of a run,
+50 metrics per page, with the 100 most recently logged values of each metric.
+
+When the flag is disabled, the **Performance** tab shows only the 1,000 most recently logged metric values of a run, and an alert appears when a run has more.
+A metric with no values in this range does not appear in the table, but the run list of the experiment still shows its latest value.

@@ -9,7 +9,8 @@ module MergeRequests
           merge_request_id
         ],
         'properties' => {
-          'merge_request_id' => { 'type' => 'integer' }
+          'merge_request_id' => { 'type' => 'integer' },
+          'project_id' => { 'type' => 'integer' }
         }
       }
     end

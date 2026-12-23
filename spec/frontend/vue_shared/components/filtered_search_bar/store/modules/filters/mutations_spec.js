@@ -1,7 +1,7 @@
 import { get } from 'lodash-es';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { mockBranches } from 'jest/vue_shared/components/filtered_search_bar/mock_data';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 import * as types from '~/vue_shared/components/filtered_search_bar/store/modules/filters/mutation_types';
 import mutations from '~/vue_shared/components/filtered_search_bar/store/modules/filters/mutations';
 import initialState from '~/vue_shared/components/filtered_search_bar/store/modules/filters/state';

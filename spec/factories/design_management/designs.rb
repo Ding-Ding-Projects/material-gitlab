@@ -24,7 +24,7 @@ FactoryBot.define do
       unless evaluator.versions_count == 0
         project = design.project
         issue = design.issue
-        repository = project.design_repository
+        repository = DesignManagement.repository_for(project)
         repository.create_if_not_exists
         dv_table_name = DesignManagement::Action.table_name
         updates = [0, evaluator.versions_count - (evaluator.deleted ? 2 : 1)].max
@@ -63,8 +63,10 @@ FactoryBot.define do
       end
 
       after :create do |design, evaluator|
-        lfs_object = create(:lfs_object, file: evaluator.raw_file, oid: evaluator.lfs_pointer.sha256, size: evaluator.lfs_pointer.size)
-        create(:lfs_objects_project, project: design.project, lfs_object: lfs_object, repository_type: :design)
+        lfs_object = evaluator.association(:lfs_object,
+          strategy: :create, file: evaluator.raw_file, oid: evaluator.lfs_pointer.sha256, size: evaluator.lfs_pointer.size)
+        evaluator.association(:lfs_objects_project,
+          strategy: :create, project: design.project, lfs_object: lfs_object, repository_type: :design)
       end
     end
 
@@ -94,14 +96,14 @@ FactoryBot.define do
     trait :with_file do
       transient do
         deleted { false }
-        file { File.join(Rails.root, 'spec/fixtures/dk.png') }
+        file { Rails.root.join("spec/fixtures/dk.png").to_s }
         versions_count { 1 }
         versions_sha { nil }
       end
 
       after :create do |design, evaluator|
         project = design.project
-        repository = project.design_repository
+        repository = DesignManagement.repository_for(project)
 
         commit_version = ->(action) do
           return evaluator.versions_sha if evaluator.versions_sha

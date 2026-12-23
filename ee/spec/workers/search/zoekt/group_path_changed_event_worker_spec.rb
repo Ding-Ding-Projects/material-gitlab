@@ -19,6 +19,9 @@ RSpec.describe Search::Zoekt::GroupPathChangedEventWorker, :zoekt_settings_enabl
   end
 
   it_behaves_like 'subscribes to event'
+
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_repositories, :zoekt_tasks]
+
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :delayed
 
   context 'when the group does not exist' do

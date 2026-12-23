@@ -42,9 +42,7 @@ export default {
   },
   mixins: [TestCaseGraphQL],
   inject: [
-    'projectFullPath',
     'testCaseNewPath',
-    'testCaseId',
     'updatePath',
     'lockVersion',
     'canEditTestCase',
@@ -138,7 +136,7 @@ export default {
         .then((updatedTestCase) => {
           this.testCase = updatedTestCase;
           this.editTestCaseFormVisible = false;
-          IssuableEventHub.$emit('update.issuable');
+          IssuableEventHub.$emit('update-issuable');
         })
         .finally(() => {
           this.testCaseSaveInProgress = false;
@@ -146,7 +144,7 @@ export default {
     },
     handleCancelClick() {
       this.editTestCaseFormVisible = false;
-      IssuableEventHub.$emit('close.form');
+      IssuableEventHub.$emit('close-form');
     },
     handleTestCaseUpdated(updatedTestCase) {
       this.testCase = updatedTestCase;
@@ -190,7 +188,7 @@ export default {
           :message="__('Archived (%{movedToStart}moved%{movedToEnd})')"
         >
           <template #movedTo="{ content }">
-            <gl-link :href="testCase.movedTo.webUrl" class="text-underline !gl-text-white">{{
+            <gl-link :href="testCase.movedTo.webPath" class="text-underline !gl-text-white">{{
               content
             }}</gl-link>
           </template>

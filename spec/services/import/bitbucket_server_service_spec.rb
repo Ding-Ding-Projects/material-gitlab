@@ -11,16 +11,17 @@ RSpec.describe Import::BitbucketServerService, feature_category: :importers do
   let(:project_key) { 'TES' }
   let(:repo_slug) { 'vim' }
   let(:repo) do
-    {
+    instance_double(
+      BitbucketServer::Representation::Repo,
       name: 'vim',
       description: 'test',
       public?: true,
       browse_url: 'http://repo.com/repo/repo',
       clone_url: 'http://repo.com/repo/repo.git'
-    }
+    )
   end
 
-  let(:client) { double(BitbucketServer::Client) }
+  let(:client) { instance_double(BitbucketServer::Client) }
 
   let(:credentials) { { base_uri: base_uri, user: user, password: token } }
   let(:params) { { bitbucket_server_url: base_uri, bitbucket_server_username: user, personal_access_token: token, bitbucket_server_project: project_key, bitbucket_server_repo: repo_slug } }
@@ -34,7 +35,7 @@ RSpec.describe Import::BitbucketServerService, feature_category: :importers do
   context 'execute' do
     before do
       allow(subject).to receive(:authorized?).and_return(true)
-      allow(client).to receive(:repo).with(project_key, repo_slug).and_return(double(repo))
+      allow(client).to receive(:repo).with(project_key, repo_slug).and_return(repo)
     end
 
     it 'tracks an access level event' do
@@ -71,7 +72,7 @@ RSpec.describe Import::BitbucketServerService, feature_category: :importers do
     before do
       stub_application_setting(import_sources: nil)
       allow(subject).to receive(:authorized?).and_return(true)
-      allow(client).to receive(:repo).with(project_key, repo_slug).and_return(double(repo))
+      allow(client).to receive(:repo).with(project_key, repo_slug).and_return(repo)
     end
 
     it 'returns forbidden' do
@@ -131,7 +132,7 @@ RSpec.describe Import::BitbucketServerService, feature_category: :importers do
   context 'verify url' do
     shared_examples 'denies local request' do
       before do
-        allow(client).to receive(:repo).with(project_key, repo_slug).and_return(double(repo))
+        allow(client).to receive(:repo).with(project_key, repo_slug).and_return(repo)
       end
 
       it 'does not allow requests' do

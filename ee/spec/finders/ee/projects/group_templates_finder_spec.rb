@@ -38,9 +38,10 @@ RSpec.describe Projects::GroupTemplatesFinder, feature_category: :source_code_ma
   subject(:execute) { described_class.new(user, group_id).execute }
 
   before_all do
-    group.update!(custom_project_templates_group_id: template_group_root.id)
-    subgroup.update!(custom_project_templates_group_id: template_group_sub.id)
-    other_group.update!(custom_project_templates_group_id: template_group_other.id)
+    create(:namespace_template_setting, namespace: group, custom_project_templates_group_id: template_group_root.id)
+    create(:namespace_template_setting, namespace: subgroup, custom_project_templates_group_id: template_group_sub.id)
+    create(:namespace_template_setting, namespace: other_group,
+      custom_project_templates_group_id: template_group_other.id)
   end
 
   before do
@@ -143,16 +144,19 @@ RSpec.describe Projects::GroupTemplatesFinder, feature_category: :source_code_ma
         context 'when only some ancestors have templates configured' do
           let_it_be(:template_project_subsub) do
             template_group_subsub = create(:group, parent: subsubgroup, name: 'template-group-subsub')
-            subsubgroup.update!(custom_project_templates_group_id: template_group_subsub.id)
+            create(:namespace_template_setting, namespace: subsubgroup,
+              custom_project_templates_group_id: template_group_subsub.id)
             create(:project, namespace: template_group_subsub, name: 'template-project-subsub')
           end
 
           before_all do
-            subgroup.update!(custom_project_templates_group_id: nil)
+            subgroup.namespace_template_setting&.destroy!
+            subgroup.reset
           end
 
           after(:all) do
-            subgroup.update!(custom_project_templates_group_id: template_group_sub.id)
+            create(:namespace_template_setting, namespace: subgroup,
+              custom_project_templates_group_id: template_group_sub.id)
           end
 
           it 'returns only template projects from ancestors with templates configured' do
@@ -165,13 +169,18 @@ RSpec.describe Projects::GroupTemplatesFinder, feature_category: :source_code_ma
         let(:group_id) { subsubgroup.id }
 
         before_all do
-          group.update!(custom_project_templates_group_id: nil)
-          subgroup.update!(custom_project_templates_group_id: nil)
+          group.namespace_template_setting&.destroy!
+          group.reset
+
+          subgroup.namespace_template_setting&.destroy!
+          subgroup.reset
         end
 
         after(:all) do
-          group.update!(custom_project_templates_group_id: template_group_root.id)
-          subgroup.update!(custom_project_templates_group_id: template_group_sub.id)
+          create(:namespace_template_setting, namespace: group,
+            custom_project_templates_group_id: template_group_root.id)
+          create(:namespace_template_setting, namespace: subgroup,
+            custom_project_templates_group_id: template_group_sub.id)
         end
 
         it { is_expected.to be_empty }
@@ -217,12 +226,8 @@ RSpec.describe Projects::GroupTemplatesFinder, feature_category: :source_code_ma
     describe 'template visibility' do
       let_it_be(:visibility_user) { create(:user) }
 
-      # Each row exercises one valid (root group visibility, subgroup visibility)
-      # combination. For each group, `templates` lists the visibilities of the
-      # projects created in its template group, and the expected sets list which
-      # of those projects a given member should see, keyed by location (root/sub).
-      #
-      # A namespace cannot contain a project more visible than itself, so e.g. a
+      # Each row is one valid (root group, subgroup) visibility combination.
+      # A namespace cannot hold a project more visible than itself, so e.g. a
       # private subgroup only ever holds a private project.
       visibility_matrix = [
         {
@@ -403,8 +408,10 @@ RSpec.describe Projects::GroupTemplatesFinder, feature_category: :source_code_ma
           end
 
           before_all do
-            visibility_root_group.update!(custom_project_templates_group_id: root_template_group.id)
-            visibility_subgroup.update!(custom_project_templates_group_id: sub_template_group.id)
+            create(:namespace_template_setting, namespace: visibility_root_group,
+              custom_project_templates_group_id: root_template_group.id)
+            create(:namespace_template_setting, namespace: visibility_subgroup,
+              custom_project_templates_group_id: sub_template_group.id)
           end
 
           context 'when group_id targets the root group' do

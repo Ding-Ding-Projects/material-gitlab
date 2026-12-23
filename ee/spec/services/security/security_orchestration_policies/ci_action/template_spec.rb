@@ -24,7 +24,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiAction::Template,
 
     shared_examples 'with template name for scan type' do
       it 'fetches template content from cache' do
-        expect(template_cache).to receive(:fetch).with(action[:scan], template: 'default').and_call_original
+        expect(template_cache).to receive(:fetch)
+          .with(action[:scan], template: 'default', inputs: {}).and_call_original
 
         config
       end
@@ -35,7 +36,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiAction::Template,
         end
 
         it 'fetches template content from cache' do
-          expect(template_cache).to receive(:fetch).with(action[:scan], template: 'latest').and_call_original
+          expect(template_cache).to receive(:fetch)
+            .with(action[:scan], template: 'latest', inputs: {}).and_call_original
 
           config
         end
@@ -47,7 +49,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiAction::Template,
         end
 
         it 'fetches template content from cache' do
-          expect(template_cache).to receive(:fetch).with(action[:scan], template: 'default').and_call_original
+          expect(template_cache).to receive(:fetch)
+            .with(action[:scan], template: 'default', inputs: {}).and_call_original
 
           config
         end
@@ -99,6 +102,45 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiAction::Template,
       it 'adds _security_metadata_context section to each job' do
         metadata_key = Security::SecurityOrchestrationPolicies::CiConfigurationMetadata::METADATA_KEY
         expect(config.values).to all(include(metadata_key => action_metadata))
+      end
+    end
+
+    describe 'inputs' do
+      let(:action) { { scan: 'sast' } }
+      let(:ci_variables) { {} }
+      let(:template_with_inputs) do
+        <<~YAML
+          ---
+          spec:
+            inputs:
+              analyzer_image:
+                default: default-image
+          ---
+          my-job:
+            script: ['echo']
+            image: $[[ inputs.analyzer_image ]]
+        YAML
+      end
+
+      before do
+        finder = instance_double(::TemplateFinder, execute: instance_double(
+          ::Gitlab::Template::GitlabCiYmlTemplate, content: template_with_inputs
+        ))
+        allow(::TemplateFinder).to receive(:build).and_return(finder)
+      end
+
+      context 'when opts contains inputs' do
+        let(:opts) { { template_cache: template_cache, inputs: { analyzer_image: 'custom-image' } } }
+
+        it 'applies them to the resulting job' do
+          expect(config.dig(:'my-job-0', :image)).to eq('custom-image')
+        end
+      end
+
+      context 'when opts does not contain inputs' do
+        it 'uses the template defaults' do
+          expect(config.dig(:'my-job-0', :image)).to eq('default-image')
+        end
       end
     end
 
@@ -162,6 +204,11 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiAction::Template,
           { 'SECRET_DETECTION_HISTORIC_SCAN' => 'false', 'SECRET_DETECTION_IMAGE_SUFFIX' => 'suffix' }
         end
 
+        let(:gss_enabled_condition) do
+          "($SECRET_DETECTION_ENABLE_GSS == 'true' || $SECRET_DETECTION_ENABLE_GSS == '1') && " \
+            '$GITLAB_FEATURES =~ /\bsecret_scanning_for_source_code\b/'
+        end
+
         it_behaves_like 'with template name for scan type'
         it_behaves_like 'removes rules which disable jobs'
         it_behaves_like 'with scan_settings.ignore_default_before_after_script set to true'
@@ -179,19 +226,29 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiAction::Template,
         it 'returns prepared CI configuration with Secret Detection scans' do
           expected_configuration = {
             rules: [
+              {
+                if: '$AST_ENABLE_MR_PIPELINES == "true" && $CI_PIPELINE_SOURCE == "merge_request_event" && ' \
+                  "#{gss_enabled_condition}",
+                variables: { SECRETS_ANALYZER_IMAGE: '$GSS_ANALYZER_IMAGE' }
+              },
               { if: '$AST_ENABLE_MR_PIPELINES == "true" && $CI_PIPELINE_SOURCE == "merge_request_event"' },
               { if: '$AST_ENABLE_MR_PIPELINES == "true" && $CI_OPEN_MERGE_REQUESTS', when: 'never' },
+              {
+                if: "$CI_COMMIT_BRANCH && #{gss_enabled_condition}",
+                variables: { SECRETS_ANALYZER_IMAGE: '$GSS_ANALYZER_IMAGE' }
+              },
               { if: '$CI_COMMIT_BRANCH' }
             ],
             script: ["/analyzer run"],
             tags: ['runner-tag'],
             stage: 'test',
-            image: '$SECURE_ANALYZERS_PREFIX/secrets:$SECRETS_ANALYZER_VERSION$SECRET_DETECTION_IMAGE_SUFFIX',
+            image: '$SECRETS_ANALYZER_IMAGE',
             services: [],
             allow_failure: true,
+            dependencies: [],
             artifacts: {
               access: 'developer',
-              paths: ["gl-secret-detection-report.json"],
+              paths: ['gl-secret-detection-report*.json'],
               reports: {
                 secret_detection: 'gl-secret-detection-report.json'
               }
@@ -202,6 +259,12 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiAction::Template,
               SECRETS_ANALYZER_VERSION: '7',
               SECRET_DETECTION_IMAGE_SUFFIX: 'suffix',
               SECRET_DETECTION_EXCLUDED_PATHS: '',
+              SECRETS_ANALYZER_IMAGE:
+                '$SECURE_ANALYZERS_PREFIX/secrets:$SECRETS_ANALYZER_VERSION$SECRET_DETECTION_IMAGE_SUFFIX',
+              GSS_ANALYZER_VERSION: '1',
+              GSS_ANALYZER_IMAGE:
+                '$SECURE_ANALYZERS_PREFIX/gitlab-secret-scanning:$GSS_ANALYZER_VERSION$SECRET_DETECTION_IMAGE_SUFFIX',
+              SECRET_DETECTION_GSS_ENABLE_GENERIC_SECRETS: 'true',
               SECRET_DETECTION_HISTORIC_SCAN: 'false'
             }
           }
@@ -256,14 +319,14 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiAction::Template,
             rules: [
               {
                 if: '$AST_ENABLE_MR_PIPELINES == "true" && $CI_PIPELINE_SOURCE == "merge_request_event" && ' \
-                    '$CI_GITLAB_FIPS_MODE == "true" && $CS_ANALYZER_IMAGE !~ /-(fips|ubi)\z/',
+                  '$CI_GITLAB_FIPS_MODE == "true" && $CS_ANALYZER_IMAGE !~ /-(fips|ubi)\z/',
                 variables: { CS_IMAGE_SUFFIX: '-fips' }
               },
               { if: '$AST_ENABLE_MR_PIPELINES == "true" && $CI_PIPELINE_SOURCE == "merge_request_event"' },
               { if: '$AST_ENABLE_MR_PIPELINES == "true" && $CI_OPEN_MERGE_REQUESTS', when: 'never' },
               {
                 if: '$CI_COMMIT_BRANCH && ' \
-                    '$CI_GITLAB_FIPS_MODE == "true" && $CS_ANALYZER_IMAGE !~ /-(fips|ubi)\z/',
+                  '$CI_GITLAB_FIPS_MODE == "true" && $CS_ANALYZER_IMAGE !~ /-(fips|ubi)\z/',
                 variables: { CS_IMAGE_SUFFIX: '-fips' }
               },
               { if: '$CI_COMMIT_BRANCH' }

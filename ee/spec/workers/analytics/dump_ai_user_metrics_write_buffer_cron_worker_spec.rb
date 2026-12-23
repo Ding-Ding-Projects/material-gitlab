@@ -64,6 +64,33 @@ RSpec.describe Analytics::DumpAiUserMetricsWriteBufferCronWorker, :clean_gitlab_
         end
       end
 
+      it 'reports the pending rows before draining' do
+        expect(job).to receive(:log_extra_metadata_on_done).with(:pending_rows, 3)
+        expect(job).to receive(:log_extra_metadata_on_done).with(:result, anything)
+
+        perform
+      end
+
+      context 'when the upsert fails' do
+        let(:error) { ActiveRecord::StatementInvalid.new('boom') }
+
+        before do
+          allow(Ai::UserMetrics).to receive(:upsert_all).and_raise(error)
+        end
+
+        it 'puts the batch back and raises the original error' do
+          expect(Ai::UserMetrics.write_buffer).to receive(:requeue).once.and_call_original
+          expect(Ai::UserMetrics.write_buffer).not_to receive(:add)
+
+          expect { perform }.to raise_error(error)
+
+          expect(Ai::UserMetrics.write_buffer.pending).to eq(3)
+          expect(Ai::UserMetrics.write_buffer.pop(3).map { |row| row['user_id'] })
+            .to contain_exactly(user.id, user2.id, user3.id)
+          expect(inserted_records).to be_empty
+        end
+      end
+
       context 'when time limit is up' do
         it 'returns over_time status' do
           stub_const("#{described_class.name}::BATCH_SIZE", 1)

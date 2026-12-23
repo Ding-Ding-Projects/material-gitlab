@@ -13,15 +13,45 @@ RSpec.describe 'Query.instanceSecurityDashboard.projects', feature_category: :vu
     graphql_query_for(:instance_security_dashboard, dashboard_fields)
   end
 
-  before do
+  before_all do
     project.add_developer(user)
     other_project.add_developer(user)
+  end
 
+  before do
     stub_licensed_features(security_dashboard: true)
   end
 
   context 'with logged in user' do
     let(:current_user) { user }
+
+    context 'with detected date filters' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:detected_date_filters) { { detected_after: '2026-11-01', detected_before: '2026-11-30' } }
+      let(:vulnerability_list_query) { graphql_query_for(:vulnerabilities, detected_date_filters, 'nodes { id }') }
+      let(:severity_counts_query) do
+        graphql_query_for(:instance_security_dashboard, {},
+          query_graphql_field(:vulnerability_severities_count, detected_date_filters, 'critical'))
+      end
+
+      before do
+        stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
+      end
+
+      where(:query, :expected_error) do
+        ref(:vulnerability_list_query) | 'Require advanced vulnerability management to be enabled!'
+        ref(:severity_counts_query)    | 'Feature is not supported for InstanceSecurityDashboard'
+      end
+
+      with_them do
+        it 'rejects detected date filters on the instance security dashboard' do
+          post_graphql(query, current_user: current_user)
+
+          expect_graphql_errors_to_include(expected_error)
+        end
+      end
+    end
 
     context 'requesting projects in the dashboard' do
       let(:dashboard_fields) { query_graphql_path(%i[projects nodes], 'id') }
@@ -214,6 +244,36 @@ RSpec.describe 'Query.instanceSecurityDashboard.projects', feature_category: :vu
         it 'finds only projects that were added to instance security dashboard' do
           expect(cluster_agents).to contain_exactly(a_graphql_entity_for(cluster_agent))
         end
+      end
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let_it_be(:vulnerability) { create(:vulnerability, :high, :with_read, project: project) }
+    let_it_be(:vulnerability_statistic) { create(:vulnerability_statistic, :grade_c, project: project) }
+
+    let(:boundary_object) { :user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    context 'when requesting the vulnerability severities count' do
+      let(:dashboard_fields) { query_graphql_field(:vulnerability_severities_count, {}, 'high') }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_security_dashboard
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        :read_security_dashboard do
+        let(:skipped_data_path) { %i[instance_security_dashboard vulnerability_severities_count high] }
+      end
+    end
+
+    context 'when requesting the vulnerability grades' do
+      let(:dashboard_fields) { query_graphql_field(:vulnerability_grades, {}, 'grade count') }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_security_dashboard
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        :read_security_dashboard do
+        let(:skipped_data_path) { %i[instance_security_dashboard vulnerability_grades count] }
       end
     end
   end

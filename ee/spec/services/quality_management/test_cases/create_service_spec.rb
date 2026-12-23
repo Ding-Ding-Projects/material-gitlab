@@ -29,13 +29,13 @@ RSpec.describe QualityManagement::TestCases::CreateService, feature_category: :q
   end
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:result) { service.execute }
 
     shared_examples 'creates a test case issue' do
       specify :aggregate_failures do
-        expect { subject }.to change { Issue.count }.by(1)
+        expect { result }.to change { Issue.count }.by(1)
 
-        expect(subject).to be_success
+        expect(result).to be_success
 
         expect(new_issue.title).to eq(expected_title)
         expect(new_issue.description).to eq(expected_description)
@@ -77,9 +77,9 @@ RSpec.describe QualityManagement::TestCases::CreateService, feature_category: :q
       let(:params) { super().merge(assignee_ids: [user.id]) }
 
       it 'creates a test case issue ignoring forbidden params' do
-        expect { subject }.to change { Issue.count }.by(1)
+        expect { result }.to change { Issue.count }.by(1)
 
-        expect(subject).to be_success
+        expect(result).to be_success
 
         expect(new_issue.assignees).to be_empty
       end
@@ -89,12 +89,12 @@ RSpec.describe QualityManagement::TestCases::CreateService, feature_category: :q
       let(:title) { '' }
 
       it 'does not create an issue', :aggregate_failures do
-        expect { subject }.not_to change { Issue.count }
+        expect { result }.not_to change { Issue.count }
 
-        expect(subject).to be_error
-        expect(subject.errors).to contain_exactly("Title can't be blank")
+        expect(result).to be_error
+        expect(result.errors).to contain_exactly("Title can't be blank")
 
-        expect(subject.payload[:issue]).to be_kind_of(Issue)
+        expect(result.payload[:issue]).to be_kind_of(Issue)
       end
     end
   end

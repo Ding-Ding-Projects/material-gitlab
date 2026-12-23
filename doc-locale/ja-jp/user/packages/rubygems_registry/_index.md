@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージレジストリのRuby gem
 ---
 
@@ -96,12 +96,12 @@ CI/CDジョブトークンで認証するには:
 
 ## Ruby gemをプッシュ {#push-a-ruby-gem}
 
-前提要件: 
+前提条件: 
 
 - [パッケージレジストリで認証](#authenticate-to-the-package-registry)する必要があります。
 - Ruby gemは3GB以下である必要があります。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 - 次のようなコマンドを実行します:
 

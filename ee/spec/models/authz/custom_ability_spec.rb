@@ -4,16 +4,16 @@ require 'spec_helper'
 
 RSpec.describe Authz::CustomAbility, feature_category: :permissions do
   describe '.allowed?', :request_store, :enable_admin_mode do
-    using RSpec::Parameterized::TableSyntax
-
     subject(:custom_ability) { described_class }
 
     let_it_be_with_reload(:user) { create(:user) }
 
-    context 'with admin abilities' do
+    context 'with admin abilities', factory_default: :keep do
       before do
         stub_licensed_features(custom_roles: true)
       end
+
+      let_it_be(:organization) { create_default(:organization) }
 
       admin_abilities = Gitlab::CustomRoles::Definition.admin
 
@@ -34,45 +34,50 @@ RSpec.describe Authz::CustomAbility, feature_category: :permissions do
       let_it_be(:project) { create(:project, group: group) }
       let_it_be(:child_project) { create(:project, group: child_group) }
 
-      standard_abilities = Gitlab::CustomRoles::Definition.standard
+      it { is_expected.not_to be_allowed(user, nil) }
 
-      where(:source, :ability, :resource, :expected) do
-        standard_abilities.each do |(name, attrs)|
-          ref(:root_group) | name | ref(:root_group) | attrs[:group_ability]
-          ref(:root_group) | name | ref(:group) | attrs[:group_ability]
-          ref(:root_group) | name | ref(:child_group) | attrs[:group_ability]
-          ref(:root_group) | name | ref(:project) | attrs[:project_ability]
-          ref(:root_group) | name | ref(:child_project) | attrs[:project_ability]
+      context 'with a role that enables every standard ability' do
+        standard_abilities = Gitlab::CustomRoles::Definition.standard
+        project_resources = %i[project child_project]
 
-          ref(:group) | name | ref(:group) | attrs[:group_ability]
-          ref(:group) | name | ref(:child_group) | attrs[:group_ability]
-          ref(:group) | name | ref(:project) | attrs[:project_ability]
-          ref(:group) | name | ref(:child_project) | attrs[:project_ability]
+        resources_by_source = {
+          root_group: %i[root_group group child_group project child_project],
+          group: %i[group child_group project child_project],
+          child_group: %i[child_group child_project],
+          project: %i[project],
+          child_project: %i[child_project]
+        }
 
-          ref(:child_group) | name | ref(:child_group) | attrs[:group_ability]
-          ref(:child_group) | name | ref(:child_project) | attrs[:project_ability]
-
-          ref(:project) | name | ref(:project) | attrs[:project_ability]
-
-          ref(:child_project) | name | ref(:child_project) | attrs[:project_ability]
-        end
-
-        nil | nil | nil | false
-      end
-
-      with_them do
-        let!(:role) { create(:member_role, :guest, ability, namespace: root_group) if ability }
-        let!(:membership_type) { source.is_a?(Project) ? :project_member : :group_member }
-        let!(:membership) { create(membership_type, :guest, member_role: role, user: user, source: source) if source }
+        let_it_be(:role) { create(:member_role, :guest, *standard_abilities.keys, namespace: root_group) }
 
         before do
           stub_licensed_features(custom_roles: true)
         end
 
-        if params[:expected]
-          it { is_expected.to be_allowed(user, ability, resource) }
-        else
-          it { is_expected.not_to be_allowed(user, ability, resource) }
+        resources_by_source.each do |source_name, resource_names|
+          context "with a membership on `#{source_name}`" do
+            let_it_be(:membership) do
+              source = public_send(source_name)
+              membership_type = project_resources.include?(source_name) ? :project_member : :group_member
+
+              create(membership_type, :guest, member_role: role, user: user, source: source)
+            end
+
+            resource_names.each do |resource_name|
+              enabled_key = project_resources.include?(resource_name) ? :project_ability : :group_ability
+
+              it "allows only the abilities enabled for `#{resource_name}`", :aggregate_failures do
+                resource = public_send(resource_name)
+
+                standard_abilities.each do |name, attrs|
+                  expected = !!attrs[enabled_key]
+
+                  expect(custom_ability.allowed?(user, name, resource))
+                    .to be(expected), "expected allowed?(:#{name}) to be #{expected}"
+                end
+              end
+            end
+          end
         end
       end
 
@@ -124,6 +129,16 @@ RSpec.describe Authz::CustomAbility, feature_category: :permissions do
           let_it_be(:role) { create(:admin_member_role, :read_admin_users, user: user) }
 
           it { is_expected.to be_allowed(user, :read_admin_users) }
+
+          context 'when their personal agent acts' do
+            let_it_be(:agent) { create(:user, :personal_agent, provisioned_by_user: user) }
+
+            before do
+              ::Gitlab::Auth::Identity.new(agent).link!(user, context: :authentication)
+            end
+
+            it { is_expected.not_to be_allowed(user, :read_admin_users) }
+          end
         end
 
         context 'with a nil user' do

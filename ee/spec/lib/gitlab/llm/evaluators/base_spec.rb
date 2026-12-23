@@ -76,5 +76,21 @@ RSpec.describe Gitlab::Llm::Evaluators::Base, feature_category: :ai_evaluation d
     it 'executes the AI gateway request' do
       expect(evaluation_response).to eq(evaluation_raw_response_body)
     end
+
+    context 'when the instance is on an offline cloud license with no AI Gateway URL' do
+      before do
+        create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        stub_application_setting(ai_gateway_url: nil)
+      end
+
+      it 'raises naming the setting to change and does not request the AI Gateway', :aggregate_failures do
+        expect(Gitlab::Llm::AiGateway::Client).not_to receive(:new)
+
+        expect { evaluation_response }.to raise_error(
+          Gitlab::AiGateway::NoCloudConnectorTokenError,
+          /Set the "Local AI Gateway URL" in your GitLab Duo settings/
+        )
+      end
+    end
   end
 end

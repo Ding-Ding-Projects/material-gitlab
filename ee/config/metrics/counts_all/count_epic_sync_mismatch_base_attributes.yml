@@ -1,7 +1,7 @@
 ---
 key_path: counts.epic_sync_mismatch.base_attributes
 description: Count of out of sync events for base attributes
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - portfolio_management
 performance_indicator_type: []

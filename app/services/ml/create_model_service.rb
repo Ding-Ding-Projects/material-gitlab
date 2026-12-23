@@ -54,17 +54,11 @@ module Ml
     def add_metadata(model, metadata_key_value)
       return unless model.present? && metadata_key_value.present?
 
-      entities = metadata_key_value.map do |d|
-        {
-          model_id: model.id,
-          name: d[:key],
-          value: d[:value]
-        }
+      records = metadata_key_value.map do |d|
+        ::Ml::ModelMetadata.new(model: model, project_id: model.project_id, name: d[:key], value: d[:value])
       end
 
-      entities.each do |entry|
-        ::Ml::ModelMetadata.create!(entry)
-      end
+      ::Ml::ModelMetadata.bulk_create!(records, existing: model.metadata)
     end
 
     def experiment_name

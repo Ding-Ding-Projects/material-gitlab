@@ -3,7 +3,7 @@
 module SecretsManagement
   module EnrollmentHelpers
     # Satisfies the instance-enrollment leg of `Availability.enabled_for_*?`
-    # (`license AND FF AND enrollment`). Use in specs that exercise SM-gated
+    # (`license AND enrollment`). Use in specs that exercise SM-gated
     # code paths without going through the `provision_*_secrets_manager`
     # helpers (which auto-enroll). For the SaaS namespace branch, set
     # `Gitlab.com?` and create a `:secrets_manager_namespace_enrollment`
@@ -14,9 +14,8 @@ module SecretsManagement
     end
 
     # The entitlement-aware policy denies all SM abilities unless the namespace is
-    # entitled, and the flag that activates it is on by default in tests. Specs that
-    # set up SM availability without modelling a subscription should call this so the
-    # SM-gated paths stay reachable; specs exercising specific entitlement states
+    # entitled. Specs that set up SM availability without modelling a subscription
+    # should call this so the SM-gated paths stay reachable; specs exercising specific entitlement states
     # re-stub `Entitlement.for` afterwards.
     def stub_secrets_manager_entitlement(state: :paid, blocked_reason: :grace)
       allow(::SecretsManagement::Entitlement)

@@ -57,7 +57,7 @@ RSpec.describe PersonalAccessTokens::RevokeInvalidTokens, feature_category: :sys
 
         context 'user optout for notifications' do
           before do
-            allow(user).to receive(:can?).and_return(false)
+            stub_ability(user, :global, receive_notifications: false)
           end
 
           it_behaves_like 'user does not receive revoke notification email'

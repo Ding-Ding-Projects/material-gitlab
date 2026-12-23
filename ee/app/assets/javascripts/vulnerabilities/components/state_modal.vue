@@ -9,7 +9,6 @@ const STATES = Object.keys(VULNERABILITY_STATE_OBJECTS_WITHOUT_DISMISSED).map((s
   text: VULNERABILITY_STATE_OBJECTS[state].dropdownText,
   dropdownDescription: VULNERABILITY_STATE_OBJECTS[state].dropdownDescription,
 }));
-const STATES_GROUP = { text: s__('VulnerabilityStatusTypes|Mark as...'), options: STATES };
 
 export default {
   name: 'StateModal',
@@ -26,6 +25,7 @@ export default {
     state: { type: String, required: true },
     dismissalReason: { type: String, required: false, default: null },
     comment: { type: String, required: false, default: null },
+    allowedActions: { type: Array, required: true },
   },
   emits: ['change'],
   data() {
@@ -52,6 +52,14 @@ export default {
         this.form.status.value === VULNERABILITY_STATE_OBJECTS.dismissed.state
       );
     },
+    isStatusAllowed() {
+      return this.allowedActions.includes(this.stateItem?.action);
+    },
+    statusInvalidFeedback() {
+      return this.isStatusAllowed
+        ? s__('SecurityReports|New status must be different than current status.')
+        : s__("SecurityReports|You don't have permission to set this status.");
+    },
     stateItem() {
       return VULNERABILITY_STATE_OBJECTS[this.form.status.value];
     },
@@ -75,15 +83,25 @@ export default {
       };
     },
     statusItems() {
-      return [STATES_GROUP, this.dismissalReasonGroup];
+      const states = STATES.filter(({ value }) =>
+        this.allowedActions.includes(VULNERABILITY_STATE_OBJECTS[value].action),
+      );
+      const items = [];
+
+      if (states.length) {
+        items.push({ text: s__('VulnerabilityStatusTypes|Mark as...'), options: states });
+      }
+      if (this.allowedActions.includes(VULNERABILITY_STATE_OBJECTS.dismissed.action)) {
+        items.push(this.dismissalReasonGroup);
+      }
+
+      return items;
     },
     selectedStatus() {
       return this.isDismissedState ? this.form.dismissalReason.value : this.form.status.value;
     },
     commentLabel() {
-      return this.isDismissedState
-        ? this.$options.i18n.commentRequired
-        : this.$options.i18n.comment;
+      return this.isDismissedState ? s__('SecurityReports|Comment (required)') : __('Comment');
     },
   },
   methods: {
@@ -110,26 +128,45 @@ export default {
       }
     },
     validate() {
+      // The current status can be one the user may not set, such as dismissed for a user who cannot dismiss.
+      if (!this.isStatusAllowed) {
+        this.form.status.state = false;
+        return;
+      }
+
       if (this.isDismissedState) {
         this.form.status.state = true;
         this.form.comment.state = Boolean(this.form.comment.value);
       } else {
+        this.form.comment.state = null;
         this.form.status.state = this.state !== this.form.status.value;
       }
     },
-    submit(event) {
+    isValid() {
       this.validate();
 
-      if (this.form.comment.state === false || this.form.status.state === false) {
-        event.preventDefault();
-        return;
-      }
-
+      return this.form.comment.state !== false && this.form.status.state !== false;
+    },
+    emitChange() {
       this.$emit('change', {
         action: this.stateItem.action,
         dismissalReason: this.form.dismissalReason.value?.toUpperCase(),
         comment: this.form.comment.value,
       });
+    },
+    submit(event) {
+      if (!this.isValid()) {
+        event.preventDefault();
+        return;
+      }
+
+      this.emitChange();
+    },
+    onFormSubmit() {
+      if (!this.isValid()) return;
+
+      this.emitChange();
+      this.$refs.modal.hide();
     },
   },
   actionPrimary: {
@@ -142,35 +179,26 @@ export default {
   actionCancel: {
     text: __('Cancel'),
   },
-  i18n: {
-    changeStatus: s__('SecurityReports|Change status'),
-    status: s__('SecurityReports|Status'),
-    comment: __('Comment'),
-    commentRequired: s__('SecurityReports|Comment (required)'),
-    requiredComment: s__('SecurityReports|A comment is required when dismissing.'),
-    differentStatusRequired: s__(
-      'SecurityReports|New status must be different than current status.',
-    ),
-  },
 };
 </script>
 
 <template>
   <gl-modal
+    ref="modal"
     size="sm"
     :modal-id="modalId"
-    :title="$options.i18n.changeStatus"
+    :title="s__('SecurityReports|Change status')"
     :action-primary="$options.actionPrimary"
     :action-cancel="$options.actionCancel"
     @primary="submit"
     @show="init"
   >
-    <gl-form @submit="submit">
+    <gl-form @submit.prevent="onFormSubmit">
       <gl-form-group
         label-for="vulnerability-status"
-        :label="$options.i18n.status"
+        :label="s__('SecurityReports|Status')"
         :state="form.status.state"
-        :invalid-feedback="$options.i18n.differentStatusRequired"
+        :invalid-feedback="statusInvalidFeedback"
         data-testid="vulnerability-status-form-group"
       >
         <gl-collapsible-listbox
@@ -196,7 +224,7 @@ export default {
         label-for="vulnerability-comment"
         :label="commentLabel"
         :state="form.comment.state"
-        :invalid-feedback="$options.i18n.requiredComment"
+        :invalid-feedback="s__('SecurityReports|A comment is required when dismissing.')"
         data-testid="vulnerability-comment-form-group"
       >
         <gl-form-input

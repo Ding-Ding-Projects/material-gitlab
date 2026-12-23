@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GitLab <gitlab@gitlab.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Relax timing assertions in heartbeat and metrics tests
+
+The heartbeat test expected the Redis round trip to be at most 2,000
+microseconds, and the metrics test expected jobs that sleep for 1ms to
+average at most 2ms. Both hold on a quiet machine, but shared CI runners
+measured round trips of 2,713 to 10,203 microseconds and averages of 2.5
+to 12ms, failing the vendored Sidekiq test job at random.
+
+The heartbeat test now checks that a positive round trip below
+RTT_WARNING_LEVEL, the level at which Sidekiq warns about Redis latency,
+was stored. The metrics test checks that the averages are at least the
+1ms the jobs sleep for, and under one second to catch a wrong unit. It
+no longer expects jobs of 1ms and 20ms to end in under 20ms and 30ms,
+the first two buckets of the histogram: it checks that the three jobs
+are counted, and that the 20ms one is not in the first bucket.
+---
+ test/launcher_test.rb |  5 ++++-
+ test/metrics_test.rb  | 14 +++++++++-----
+ 2 files changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/test/launcher_test.rb b/test/launcher_test.rb
+--- a/test/launcher_test.rb
++++ b/test/launcher_test.rb
+@@ -47,7 +47,10 @@
+
+       assert_equal "1", workers
+       refute_nil rtt
+-      assert_in_delta 1000, rtt.to_i, 1000
++      # The round trip to Redis depends on the machine: a busy CI runner takes several
++      # milliseconds, so only check that a reading below the warning level was stored.
++      assert_operator rtt.to_i, :>, 0
++      assert_operator rtt.to_i, :<, Sidekiq::Launcher::RTT_WARNING_LEVEL
+
+       expires = @config.redis { |c| c.pttl(@id) }
+       assert_in_delta 120000, expires, 500
+diff --git a/test/metrics_test.rb b/test/metrics_test.rb
+--- a/test/metrics_test.rb
++++ b/test/metrics_test.rb
+@@ -162,9 +162,11 @@ def create_known_metrics(time = fixed_time)
+       assert_equal %w[p f ms s].sort, job_result.totals.keys.sort
+       assert_equal 2, job_result.series.dig("p", "22:03")
+       assert_equal 3, job_result.totals["p"]
+-      # Execution time is not consistent, so these assertions are not exact
+-      assert job_result.total_avg("ms").between?(0.5, 2), job_result.total_avg("ms")
+-      assert job_result.series_avg("s")["22:03"].between?(0.0005, 0.002), job_result.series_avg("s")
++      # Execution time is not consistent, so these assertions are not exact: each job sleeps
++      # for 1ms, but a busy CI runner can take many times longer to wake it up. The upper
++      # bounds only catch a value in the wrong unit.
++      assert job_result.total_avg("ms").between?(1, 999), job_result.total_avg("ms")
++      assert job_result.series_avg("s")["22:03"].between?(0.001, 0.999), job_result.series_avg("s")
+     end
+
+     it "fetches job-specific data" do
+@@ -192,8 +194,10 @@ def create_known_metrics(time = fixed_time)
+       assert_equal %w[p ms s].sort, job_result.totals.keys.sort
+       assert_equal 1, job_result.series.dig("p", "22:03")
+       assert_equal 4, job_result.totals["p"]
+-      assert_equal 2, job_result.hist.dig("22:02", -1)
+-      assert_equal 1, job_result.hist.dig("22:02", -2)
++      # On a busy CI runner any of these jobs can end in a slower bucket, so only their number
++      # is exact. The job that sleeps for 20ms never ends in the fastest one, below 20ms.
++      assert_equal 3, job_result.hist["22:02"].sum
++      assert_operator job_result.hist.dig("22:02", -1), :<=, 2
+     end
+   end
+ end

@@ -7,11 +7,13 @@ module GitlabSubscriptions
     end
 
     def show_tier_badge_for_new_trial?(namespace, user)
-      ::Gitlab::Saas.feature_available?(:subscriptions_trials) &&
-        !namespace.paid? &&
+      return false unless ::Gitlab::Saas.feature_available?(:subscriptions_trials)
+      return false if pending_trial_marker_active?(namespace)
+
+      !namespace.paid? &&
         namespace.private? &&
         namespace.eligible_for_trial? &&
-        can?(user, :read_billing, namespace)
+        can?(user, :read_gitlab_subscription, namespace)
     end
 
     def trial_duration
@@ -19,6 +21,20 @@ module GitlabSubscriptions
     end
 
     private
+
+    def pending_trial_marker_active?(namespace)
+      active = GitlabSubscriptions::Trials::PendingTrialMarker.active?(namespace.id)
+
+      if active
+        Gitlab::AppJsonLogger.info(
+          class_name: self.class.name,
+          message: 'Free tier badge suppressed from pending trial marker',
+          namespace_id: namespace.id
+        )
+      end
+
+      active
+    end
 
     def support_link
       link_to('', Gitlab::Saas.customer_support_url, target: '_blank', rel: 'noopener noreferrer')

@@ -14,6 +14,7 @@ import wikiPageQuery from '~/wikis/graphql/wiki_page.query.graphql';
 import wikiNoteToggleAwardEmojiMutation from '~/wikis/wiki_notes/graphql/wiki_note_toggle_award_emoji.mutation.graphql';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
+import { isOtherToneOfSameEmoji } from '~/emoji/skin_tone';
 import { getIdFromGid, getAutosaveKey } from '../utils';
 import NoteHeader from './note_header.vue';
 import NoteBody from './note_body.vue';
@@ -171,7 +172,7 @@ export default {
     this.updatedNote = { ...this.note };
     window.addEventListener('hashchange', this.updateHash);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('hashchange', this.updateHash);
   },
   methods: {
@@ -234,8 +235,14 @@ export default {
           return this.note.awardEmoji.nodes;
         }
 
-        // else make a copy of unmutable list and return the list after adding the new emoji
-        const awardEmojiNodes = [...this.note.awardEmoji.nodes];
+        // The server keeps one tone per user and emoji, so the other tones leave with the add.
+        const awardEmojiNodes = this.note.awardEmoji.nodes.filter(
+          (emoji) =>
+            !(
+              parseInt(getIdFromGid(emoji.user.id), 10) === this.currentUserData.id &&
+              isOtherToneOfSameEmoji(name, emoji.name)
+            ),
+        );
         awardEmojiNodes.push({
           name,
           __typename: 'AwardEmoji',
@@ -324,7 +331,7 @@ export default {
           :size="32"
         />
 
-        <slot name="avatar-badge"></slot>
+        <slot name="avatar-badge" />
       </gl-avatar-link>
     </div>
     <div :class="dynamicClasses.noteParent" data-testid="wiki-note-parent">
@@ -387,7 +394,7 @@ export default {
         />
       </div>
 
-      <slot name="note-footer"></slot>
+      <slot name="note-footer" />
     </div>
   </timeline-entry-item>
 </template>

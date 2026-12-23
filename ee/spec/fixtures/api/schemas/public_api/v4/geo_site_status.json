@@ -44,6 +44,12 @@
     "ci_secure_files_verified_in_percentage",
     "ci_secure_files_oldest_unsynced_time",
     "db_replication_lag_seconds",
+    "logical_replication_enabled",
+    "logical_replication_subscriptions_count",
+    "logical_replication_subscriptions_down_count",
+    "logical_replication_subscriptions_disabled_count",
+    "logical_replication_subscription_errors_count",
+    "logical_replication_relations_not_ready_count",
     "container_repositories_replication_enabled",
     "container_repositories_count",
     "container_repositories_synced_count",
@@ -587,6 +593,19 @@
     "appearance_uploads_synced_in_percentage",
     "appearance_uploads_verified_in_percentage",
     "appearance_uploads_oldest_unsynced_time",
+    "duo_workflows_session_files_count",
+    "duo_workflows_session_files_checksum_total_count",
+    "duo_workflows_session_files_checksummed_count",
+    "duo_workflows_session_files_checksum_failed_count",
+    "duo_workflows_session_files_synced_count",
+    "duo_workflows_session_files_failed_count",
+    "duo_workflows_session_files_registry_count",
+    "duo_workflows_session_files_verification_total_count",
+    "duo_workflows_session_files_verified_count",
+    "duo_workflows_session_files_verification_failed_count",
+    "duo_workflows_session_files_synced_in_percentage",
+    "duo_workflows_session_files_verified_in_percentage",
+    "duo_workflows_session_files_oldest_unsynced_time",
     "git_fetch_event_count_weekly",
     "git_push_event_count_weekly",
     "proxy_remote_requests_event_count_weekly",
@@ -622,6 +641,42 @@
       "type": "boolean"
     },
     "db_replication_lag_seconds": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "logical_replication_enabled": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "logical_replication_subscriptions_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "logical_replication_subscriptions_down_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "logical_replication_subscriptions_disabled_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "logical_replication_subscription_errors_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "logical_replication_relations_not_ready_count": {
       "type": [
         "integer",
         "null"
@@ -1108,7 +1163,10 @@
       "type": "integer"
     },
     "repositories_count": {
-      "type": "integer"
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "merge_request_diffs_count": {
       "type": [
@@ -2587,7 +2645,10 @@
       "type": "string"
     },
     "ai_vectorizable_file_uploads_oldest_unsynced_time": {
-      "type": "integer"
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "bulk_import_export_upload_uploads_count": {
       "type": [
@@ -3693,6 +3754,75 @@
     "appearance_uploads_oldest_unsynced_time": {
       "type": "integer"
     },
+    "duo_workflows_session_files_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_checksum_total_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_checksummed_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_checksum_failed_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_synced_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_failed_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_registry_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_verification_total_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_verified_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_verification_failed_count": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "duo_workflows_session_files_synced_in_percentage": {
+      "type": "string"
+    },
+    "duo_workflows_session_files_verified_in_percentage": {
+      "type": "string"
+    },
+    "duo_workflows_session_files_oldest_unsynced_time": {
+      "type": "integer"
+    },
     "git_fetch_event_count_weekly": {
       "type": [
         "integer",
@@ -3724,10 +3854,7 @@
       ]
     },
     "last_event_timestamp": {
-      "type": [
-        "integer",
-        "null"
-      ]
+      "type": "integer"
     },
     "cursor_last_event_id": {
       "type": [
@@ -3736,16 +3863,10 @@
       ]
     },
     "cursor_last_event_timestamp": {
-      "type": [
-        "integer",
-        "null"
-      ]
+      "type": "integer"
     },
     "last_successful_status_check_timestamp": {
-      "type": [
-        "integer",
-        "null"
-      ]
+      "type": "integer"
     },
     "selective_sync_type": {
       "type": [

@@ -5,6 +5,9 @@
   "description": "The schema validates the content of the Security::Scan#info attribute",
   "additionalProperties": false,
   "properties": {
+    "empty_sarif_run": {
+      "type": "boolean"
+    },
     "errors": {
       "type": "array",
       "items": {

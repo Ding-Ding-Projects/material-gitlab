@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Board do
+RSpec.describe Board, feature_category: :planning_views do
   let_it_be(:project) { create(:project) }
   let_it_be_with_refind(:board) { create(:board, project: project) }
 
@@ -15,11 +15,10 @@ RSpec.describe Board do
     it { is_expected.to have_one(:assignee).through(:board_assignee) }
     it { is_expected.to have_many(:board_labels) }
     it { is_expected.to have_many(:labels).through(:board_labels) }
-    it { is_expected.to have_many(:user_preferences) }
     it { is_expected.to have_many(:boards_epic_user_preferences).class_name('Boards::EpicUserPreference') }
   end
 
-  context 'validations' do
+  context 'for validations' do
     context 'when group is present' do
       let_it_be(:group) { create(:group) }
 

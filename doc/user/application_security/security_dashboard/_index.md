@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Security dashboards
 description: Security dashboards, vulnerability trends, project ratings, and metrics.
 ---
@@ -46,25 +46,38 @@ you with a collection of metrics, ratings, and charts for the vulnerabilities de
 
 ### Prerequisites
 
-To view the security dashboard for a project or a group you must have:
+To view the security dashboard for a project, a group, or an organization, you must have:
 
-- The Developer role or higher for the group or project.
+- The Security Manager, Developer, Maintainer, or Owner role for the group or project.
+- The Owner role for the organization.
 - At least one [security scanner](../detect/_index.md) configured in your project.
 - A successful security scan performed on the [default branch](../../project/repository/branches/default.md) of your project.
 - At least one detected vulnerability in the project.
 - [Advanced vulnerability management](../vulnerability_report/_index.md#advanced-vulnerability-management) with [Advanced search](../../search/advanced_search.md) enabled.
 
 > [!note]
-> The security dashboards show results of scans from the most recently completed pipeline on the
-> [default branch](../../project/repository/branches/default.md). Dashboards are updated with the results of completed pipelines run on the default branch. They do not include vulnerabilities discovered in pipelines from other un-merged branches.
+> The security dashboards show data from the vulnerability records of the
+> [default branch](../../project/repository/branches/default.md). These records are updated when a
+> pipeline on the default branch completes. The dashboards do not include findings from pipelines
+> on other branches.
 
 ### Viewing the security dashboard
 
-The security dashboard shows filterable charts and panels built with data from vulnerabilities detected in the default branch. Charts and panels include only open (needs triage or confirmed status) vulnerabilities and exclude those that are no longer detected.
+{{< history >}}
 
-You can view a security dashboard for a project or a group. Each dashboard provides a unique viewpoint into your security posture.
+- Organization security dashboard [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245508) in GitLab 19.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `organization_security_dashboard`. Disabled by default.
+- Organization security dashboard [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/605923) in GitLab 19.6.
 
-Both dashboards include:
+{{< /history >}}
+
+The security dashboard shows filterable charts and panels built with data from vulnerabilities detected in the default branch.
+Most charts and panels include only open (needs triage or confirmed status) vulnerabilities and exclude those that are no longer detected.
+The [MTTR over time](#mttr-over-time), [Resolution breakdown](#resolution-breakdown), and
+[Triage and remediation funnel](#triage-and-remediation-funnel) charts include vulnerabilities that are no longer open.
+
+You can view a security dashboard for a project, a group, or an organization. Each dashboard provides a unique viewpoint into your security posture.
+
+All three dashboards include:
 
 - [Charts](#charts)
   - [Vulnerabilities over time](#vulnerabilities-over-time)
@@ -72,14 +85,38 @@ Both dashboards include:
   - [Risk score](#risk-score-panel)
   - [Vulnerabilities by age](#vulnerabilities-by-age)
   - [Top 10 CWEs](#top-10-cwes)
-  - [SAST triage and remediation funnel](#sast-triage-and-remediation-funnel)
+  - [MTTR over time](#mttr-over-time)
+  - [Resolution breakdown](#resolution-breakdown)
 - [Filter the entire dashboard](#filter-the-entire-dashboard)
-- [Export as PDF](#export-as-pdf)
 
-To view a security dashboard:
+The [Triage and remediation funnel](#triage-and-remediation-funnel) chart and the [Export as PDF](#export-as-pdf) option are available only on project and group dashboards.
 
-1. In the top bar, select **Search or go to** and find your project.
+To view the project or group security dashboard:
+
+1. In the top bar, select **Search or go to** and find your project or group.
 1. In the left sidebar, select **Secure** > **Security dashboard**.
+
+To view the organization security dashboard:
+
+1. In the top bar, select **Search or go to** and find your organization.
+1. In the left sidebar, select **Secure** > **Security dashboard**.
+
+### Security dashboard and vulnerability report
+
+The security dashboard and the [vulnerability report](../vulnerability_report/_index.md) use the
+same vulnerability records from the default branch:
+
+- The security dashboard shows aggregated data, like counts and trends.
+- The vulnerability report lists each vulnerability record.
+
+A vulnerability record stays until it is [archived](../vulnerability_archival/_index.md),
+even when the latest scan no longer detects it. Most dashboard charts, and the vulnerability report by default, show only vulnerabilities
+that are still detected. To find records that are no longer detected, in the vulnerability report,
+use the {{< ui text="SecurityReports|Activity" >}} filter.
+
+A vulnerability you fixed in a branch still appears until you merge the fix and a pipeline on the
+default branch completes. To see the results of a single pipeline, use the
+[pipeline security report](../detect/security_scanning_results.md#pipeline-security-report).
 
 ### Project security dashboard
 
@@ -90,9 +127,15 @@ The project security dashboard shows vulnerabilities detected in the project's d
 - The [**Risk score**](#risk-score-panel) panel, which shows the overall security risk of the project.
 - The [**Vulnerabilities by age**](#vulnerabilities-by-age) chart, which groups open vulnerabilities by age buckets.
 - The [**Top 10 CWEs**](#top-10-cwes) chart, which shows the 10 most common CWEs.
-- The [**SAST triage and remediation funnel**](#sast-triage-and-remediation-funnel) chart, which shows how critical and high SAST vulnerabilities progress from detection to fix, including the stages handled by GitLab Duo.
+- The [**MTTR over time**](#mttr-over-time) chart, which shows the weekly mean time to remediation.
+- The [**Triage and remediation funnel**](#triage-and-remediation-funnel) chart, which shows how critical and high vulnerabilities progress from detection to fix, including the stages handled by GitLab Duo.
+- The [{{< ui text="SecurityReports|Resolution breakdown" >}}](#resolution-breakdown) chart, which shows resolved vulnerabilities by source.
 
-Open vulnerabilities are those with Needs triage or Confirmed status. Closed vulnerabilities with Dismissed or Resolved status are not included in these charts.
+Open vulnerabilities are those with Needs triage or Confirmed status.
+These charts show only open vulnerabilities, except for the following:
+
+- MTTR over time and Resolution breakdown, which show only resolved vulnerabilities and exclude dismissed ones.
+- Triage and remediation funnel, which counts vulnerabilities detected in the time period, whatever their status.
 
 ![Project security dashboard](img/project_security_dashboard_v18_5.png)
 
@@ -107,7 +150,48 @@ supplies the following:
 - The [**Risk score**](#risk-score-panel) panel, which shows total risk and risk for each project.
 - The [**Vulnerabilities by age**](#vulnerabilities-by-age) chart, which groups open vulnerabilities by age buckets.
 - The [**Top 10 CWEs**](#top-10-cwes) chart, which shows the 10 most common CWEs.
-- The [**SAST triage and remediation funnel**](#sast-triage-and-remediation-funnel) chart, which shows how critical and high SAST vulnerabilities progress from detection to fix, including the stages handled by GitLab Duo.
+- The [**MTTR over time**](#mttr-over-time) chart, which shows the weekly mean time to remediation.
+- The [**Triage and remediation funnel**](#triage-and-remediation-funnel) chart, which shows how critical and high vulnerabilities progress from detection to fix, including the stages handled by GitLab Duo.
+- The [{{< ui text="SecurityReports|Resolution breakdown" >}}](#resolution-breakdown) chart, which shows resolved vulnerabilities by source.
+
+### Organization security dashboard
+
+{{< details >}}
+
+- Tier: Ultimate
+- Offering: GitLab.com, GitLab Self-Managed
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245508) in GitLab 19.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `organization_security_dashboard`. Disabled by default.
+- [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/605923) in GitLab 19.6.
+
+{{< /history >}}
+
+The organization security dashboard provides an overview of vulnerabilities found in the default
+branches of all projects in the organization. The dashboard includes:
+
+- [Vulnerabilities over time](#vulnerabilities-over-time): A chart with up to 90 days of history.
+- [Severity panels](#vulnerability-severity-panel): Panels that show open vulnerabilities by severity.
+- [Risk score](#risk-score-panel): A panel that shows total risk and the risk for each project.
+- [Vulnerabilities by age](#vulnerabilities-by-age): A chart that groups open vulnerabilities by age.
+- [Top 10 CWEs](#top-10-cwes): A chart that shows the 10 most common CWEs.
+- [MTTR over time](#mttr-over-time): A chart that shows the weekly mean time to remediation.
+- [Resolution breakdown](#resolution-breakdown): A chart that shows resolved vulnerabilities by source.
+
+> [!note]
+> The [Triage and remediation funnel](#triage-and-remediation-funnel) chart and the
+> [Export as PDF](#export-as-pdf) option are not available on the organization security
+> dashboard.
+
+The organization security dashboard requires the [organizations](../../organization/_index.md) feature:
+
+- On GitLab.com, the organizations feature is in closed beta and available by invitation only.
+- On GitLab Self-Managed, you can enable the organizations feature with a feature flag.
+- On GitLab Dedicated, the organizations feature is not yet available.
 
 ### Charts
 
@@ -115,7 +199,7 @@ Security dashboards include several charts that help you understand and act on v
 
 #### Vulnerabilities over time
 
-The **Vulnerabilities over time** chart is available on both project and group dashboards. It shows the open vulnerabilities trends over 30, 60, or 90-day periods. The default range is 30 days. GitLab retains vulnerability data for 365 days.
+The **Vulnerabilities over time** chart is available on project, group, and organization dashboards. It shows the open vulnerabilities trends over 30-day, 60-day, or 90-day periods. The default range is 30 days. GitLab retains vulnerability data for 365 days.
 
 Use the chart to identify when vulnerabilities were introduced and how they change over time.
 
@@ -128,7 +212,7 @@ To view details:
 1. Use the buttons to group the data by either of the following options:
    - **Severity**: Critical, high, medium, low, info, and unknown.
    - **Report type**: SAST, DAST, and dependency scanning and others.
-1. To explore data beyond 90 days, but within the last 365 days, use the [`SecurityMetrics.vulnerabilitiesOverTime` GraphQL API](../../../api/graphql/reference/_index.md#securitymetricsvulnerabilitiesovertime)
+1. To explore data beyond 90 days, but within the last 365 days, use the [`SecurityMetrics.vulnerabilitiesOverTime` GraphQL API](../../../api/graphql/reference/objects.md#securitymetrics)
 
 ![vulnerabilities over time](img/vulnerabilities_over_time_chart_v18_5.png)
 
@@ -192,7 +276,7 @@ Risk scores are calculated from multiple factors, including:
 
 {{< /history >}}
 
-The **Vulnerabilities by age** chart is available on group and project dashboards. It shows the distribution of unresolved vulnerabilities based on the amount of time since they were first detected. You can group vulnerabilities by severity or by report type, helping you identify where remediation activities may be needed.
+The **Vulnerabilities by age** chart is available on project, group, and organization dashboards. It shows the distribution of unresolved vulnerabilities based on the amount of time after they were first detected. You can group vulnerabilities by severity or by report type, helping you identify where remediation activities may be needed.
 
 To view details:
 
@@ -213,7 +297,7 @@ To view details:
 
 {{< /history >}}
 
-The **Top 10 CWEs** chart is available on group and project dashboards. It shows the 10 most common CWE identifiers associated with the open vulnerabilities in the group or project.
+The **Top 10 CWEs** chart is available on project, group, and organization dashboards. It shows the 10 most common CWE identifiers associated with the open vulnerabilities in the project, group, or organization.
 
 To view details:
 
@@ -222,40 +306,179 @@ To view details:
 
 ![top 10 CWEs](img/group_security_dashboard_top_10_cwes_v18_11.png)
 
-#### SAST triage and remediation funnel
+#### MTTR over time
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259541) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_dashboard_mttr_chart`. Disabled by default.
+- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263600) in GitLab 19.6.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/626731) in GitLab 19.7. Feature flag `security_dashboard_mttr_chart` removed.
+
+{{< /history >}}
+
+The **MTTR over time** chart is available on project, group, and organization dashboards.
+It shows the mean time to remediation (MTTR) for vulnerabilities as a weekly trend over the last 12 weeks.
+Each week runs from Monday to Sunday.
+
+The chart has two parts:
+
+- A line that shows the MTTR in days for vulnerabilities remediated that week.
+- A bar that shows the number of vulnerabilities remediated that week.
+
+A vulnerability is remediated when it is resolved or no longer detected.
+The chart excludes dismissed vulnerabilities.
+
+Each week counts only vulnerabilities detected in the 90 days before the Monday of that week.
+As a result, the MTTR describes recently detected vulnerabilities, and the MTTR for a week is at most 97 days.
+Older vulnerabilities are not counted, so consider this limit when you compare the MTTR against a remediation SLA.
+
+The current week runs from Monday to today, so it includes only the vulnerabilities remediated so far this week.
+
+To view details:
+
+1. Hover over a week to see the MTTR and the number of vulnerabilities remediated that week.
+1. Use the dropdown list to filter by **Severity** (for example, **Critical**, **High**, or **Medium**).
+1. Use the buttons to group the data by one of the following options:
+   - **All**: A single MTTR line for all vulnerabilities.
+   - **Severity**: One line for each severity: **Critical**, **High**, **Medium**, **Low**, **Info**, and **Unknown**.
+   - **Report type**: One line for each report type, like SAST, DAST, dependency scanning, and others.
+
+![MTTR over time chart with a weekly MTTR line and a bar for the number of remediated vulnerabilities](img/mttr_over_time_chart_v19_6.png)
+
+#### Resolution breakdown
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268526) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_dashboard_resolved_by_source_chart`. Disabled by default.
+- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278558) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag. For more information, see the history.
+
+The {{< ui text="SecurityReports|Resolution breakdown" >}} chart is available on project, group, and organization dashboards.
+It shows how many vulnerabilities were resolved over a 30, 60, or 90-day period, grouped by source.
+The default range is 30 days.
+
+![Resolution breakdown chart showing the proportions of vulnerabilities resolved by AI and non-AI sources.](img/resolution_breakdown_chart_v19_7.png)
+
+A vulnerability is resolved when its status is set to {{< ui text="VulnerabilityStatusTypes|Resolved" >}} or it is no longer detected.
+The chart excludes dismissed vulnerabilities.
+
+The sources are:
+
+- {{< ui text="SecurityReports|AI" >}}: A merged GitLab Duo Agent Platform merge request, such as one from
+  [Agentic SAST Vulnerability Resolution](../vulnerabilities/agentic_vulnerability_resolution.md),
+  is linked to the vulnerability.
+- {{< ui text="SecurityReports|Non-AI" >}}: No merged GitLab Duo Agent Platform merge request is linked
+  to the vulnerability. Manual fixes, automatic dependency updates, and policy-driven resolutions are in this group.
+
+> [!note]
+> On GitLab Self-Managed and GitLab Dedicated, chart data might be unavailable after you upgrade to GitLab 19.7.
+> Until the `BackfillMergeRequestStatusesInVulnerabilities` [advanced search migration](../../../integration/advanced_search/elasticsearch.md#advanced-search-migrations) finishes,
+> the chart displays the message: {{< ui text="SecurityReports|Data isn't available yet. Check back later." >}}
+
+#### Triage and remediation funnel
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239423) in GitLab 19.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_dashboard_agentic_adoption`. Enabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253438) in GitLab 19.4. Feature flag `security_dashboard_agentic_adoption` removed.
+- Dependency scanning and secret detection [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/23692) in GitLab 19.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `security_dashboard_funnel_report_types`. Enabled by default.
 
 {{< /history >}}
 
-The **SAST triage and remediation funnel** chart is available on group and project dashboards.
-It shows how critical and high SAST vulnerabilities progress through triage and remediation over a
+> [!flag]
+> The availability of dependency scanning and secret detection in this chart is controlled by a feature flag.
+> For more information, see the history.
+
+The {{< ui text="SecurityReports|Triage and remediation funnel" >}} chart is available on group and project dashboards.
+It shows how critical and high vulnerabilities progress through triage and remediation over a
 30, 60, or 90-day period. The default range is 30 days.
 
-The funnel has up to four stages. Each stage shows the number of vulnerabilities that reach it:
+Each stage shows the number of vulnerabilities that reach it, and each stage is a subset of the
+previous stage.
+
+To change what the funnel shows:
+
+- Select {{< ui text="ciReport|SAST" >}}, {{< ui text="ciReport|Dependency Scanning" >}}, or {{< ui text="ciReport|Secret Detection" >}} to switch the report type.
+  The default is {{< ui text="ciReport|SAST" >}}.
+  If you [filter the dashboard](#filter-the-entire-dashboard) by report type, the funnel shows only
+  the report types that you selected in the filter.
+- Use the time frame selector to switch the funnel to 30, 60, or 90 days.
+
+If no critical or high vulnerabilities were detected in the selected time frame, the funnel shows a
+message instead of the counts.
+
+![Triage and remediation funnel for SAST, with counts for all four stages.](img/triage_and_remediation_funnel_v19_7.png)
+
+##### SAST stages
+
+The SAST funnel has up to four stages:
 
 - **Critical & High SAST vulnerabilities**: Vulnerabilities detected by SAST.
 - **True positive**: Vulnerabilities confirmed as true positives by [SAST false positive detection](../vulnerabilities/false_positive_detection.md).
 - **Vulnerabilities with AI-created MRs**: Vulnerabilities with a merge request created by [Agentic SAST Vulnerability Resolution](../vulnerabilities/agentic_vulnerability_resolution.md).
 - **Vulnerabilities fixed**: Vulnerabilities fixed by a merged AI-created merge request.
 
-Use the time frame selector to switch the funnel between 30, 60, or 90 days.
-
-![SAST triage and remediation funnel](img/sast_triage_and_remediation_funnel_v19_3.png)
-
 The last three stages use GitLab Duo. To populate these stages:
 
 - Turn on GitLab Duo for the group and its projects.
-- Configure [SAST false positive detection](../vulnerabilities/false_positive_detection.md).
-- Configure [Agentic SAST Vulnerability Resolution](../vulnerabilities/agentic_vulnerability_resolution.md).
+- Turn on [SAST false positive detection](../vulnerabilities/false_positive_detection.md).
+- Turn on [Agentic SAST Vulnerability Resolution](../vulnerabilities/agentic_vulnerability_resolution.md).
 
-When one of these features is turned off, the funnel replaces the affected stages with a message that
-explains which feature to turn on. The message differs for project and group dashboards, and by which
-feature is unavailable.
+##### Dependency scanning stages
 
-![SAST triage and remediation funnel with features turned off](img/sast_triage_and_remediation_funnel_empty_state_v19_3.png)
+The dependency scanning funnel has up to three stages:
+
+- {{< ui text="SecurityReports|Critical & High dependency vulnerabilities" >}}: Vulnerabilities detected by dependency scanning.
+- {{< ui text="SecurityReports|Vulnerabilities with auto-remediation MRs" >}}: Vulnerabilities with a merge request created by
+  [dependency scanning auto-remediation](../remediate/dependency_scanning_auto_remediation.md).
+- {{< ui text="SecurityReports|Vulnerabilities fixed" >}}: Vulnerabilities fixed by a merged auto-remediation merge request.
+
+To populate the last two stages, [turn on dependency scanning auto-remediation](../remediate/dependency_scanning_auto_remediation.md#turn-on-dependency-scanning-auto-remediation).
+
+On group dashboards, the dependency scanning stages always show counts because GitLab does not
+check each project for auto-remediation.
+
+Each auto-remediation merge request upgrades one package, but is linked only to the most severe
+vulnerability it fixes. If the upgrade fixes more than one vulnerability, the counts in these stages
+are lower than the number of vulnerabilities fixed.
+
+When [agentic breaking change resolution](../dependency_scanning/agentic-breaking-change-resolution.md)
+is turned on, the {{< ui text="SecurityReports|Vulnerabilities with auto-remediation MRs" >}} stage shows
+{{< ui text="SecurityReports|Includes MRs fixed by GitLab Duo" >}}.
+The flow fixes breaking changes in auto-remediation merge
+requests, and the funnel counts these merge requests with the other auto-remediation merge requests.
+
+![Triage and remediation funnel for dependency scanning, with auto-remediation stages.](img/triage_and_remediation_funnel_dependency_scanning_v19_7.png)
+
+##### Secret detection stages
+
+The secret detection funnel has up to three stages:
+
+- {{< ui text="SecurityReports|Critical & High secrets" >}}: Secrets detected by secret detection.
+- {{< ui text="SecurityReports|True positive" >}}: Secrets confirmed as true positives by
+  [secret false positive detection](../vulnerabilities/secret_false_positive_detection.md).
+- {{< ui text="SecurityReports|Secrets resolved" >}}: True positive secrets with the {{< ui text="VulnerabilityStatusTypes|Resolved" >}} status.
+
+The last two stages use GitLab Duo. To populate these stages:
+
+- Turn on GitLab Duo for the group and its projects.
+- [Turn on secret false positive detection](../vulnerabilities/secret_false_positive_detection.md#enable-false-positive-detection).
+
+##### Turned-off features
+
+When a stage needs a feature that is turned off, the funnel shows a message instead of that stage
+and the stages after it. The message explains which feature to turn on, and differs for project and
+group dashboards.
+On project dashboards, if you can turn on the feature, select {{< ui text="SecurityReports|Enable" >}}.
+
+For dependency scanning, a message about agentic breaking change resolution can also appear next to
+the chart. It appears when auto-remediation is on but the flow is not available.
+
+![Triage and remediation funnel for SAST, with messages for the turned-off features.](img/triage_and_remediation_funnel_empty_state_v19_7.png)
 
 ### Filter the entire dashboard
 
@@ -267,17 +490,18 @@ You can filter results at two levels:
 Available dashboard filters include:
 
 - **Report type**: Filter by scanner, including SAST, DAST, dependency scanning, and others.
-- **Project**: Limit results to specific projects. Available only for group security dashboards.
+- **Project**: Limit results to specific projects. Available on group and organization security dashboards.
 
 On the group security dashboard, you can also filter by:
 
-- **Security attributes**: Filter by the security attributes applied to your projects, which include categories for business impact, application, business unit, internet exposure, and location. These filters can be inclusive (using the **is one of** operator) or exclusive (using the **is not one of** operator). To configure your security attributes and apply them to projects, see [security attributes](../attributes/_index.md).
+- **Security attributes**: Filter by the security attributes applied to your projects. Each security category that has at least one attribute appears as its own filter. These filters can be inclusive (using the **is one of** operator) or exclusive (using the **is not one of** operator). To configure your security attributes and apply them to projects, see [security attributes](../attributes/_index.md).
 
 Dashboard filter behavior:
 
 - Filters apply immediately across all dashboard charts and panels.
 - Filters that you apply continue to apply throughout your session unless you remove them.
 - When you open a vulnerability report from the dashboard, active filters are automatically applied to the vulnerability report.
+  Security attribute filters carry over only when the [security attribute filter](../vulnerability_report/_index.md#security-attribute-filter) is available.
 
 To apply a filter to the whole dashboard:
 
@@ -339,7 +563,7 @@ To view the security dashboards, the following is required:
 
 > [!note]
 > The security dashboards show results of scans from the most recent completed pipeline on the
-> [default branch](../../project/repository/branches/default.md). Dashboards are updated with the result of completed pipelines run on the default branch; they do not include vulnerabilities discovered in pipelines from other un-merged branches.
+> [default branch](../../project/repository/branches/default.md). Dashboards are updated with the results of completed pipelines run on the default branch; they do not include vulnerabilities discovered in pipelines from other un-merged branches.
 
 ## Viewing the legacy security dashboard
 
@@ -393,13 +617,13 @@ supplies the following:
 | **B** | One or more `low` vulnerabilities               |
 | **A** | Zero vulnerabilities                            |
 
-To view group security dashboard:
+To view the group security dashboard:
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Security** > **Security dashboard**.
 1. Hover over the **Vulnerabilities over time** chart to get more details about vulnerabilities.
    - You can display the vulnerability trends over a 30, 60, or 90-day time frame (the default is 90 days).
-   - To view aggregated data beyond a 90-day time frame, use the [`VulnerabilitiesCountByDay` GraphQL API](../../../api/graphql/reference/_index.md#vulnerabilitiescountbyday). GitLab retains the data for 365 days.
+   - To view aggregated data beyond a 90-day time frame, use the [`VulnerabilitiesCountByDay` GraphQL API](../../../api/graphql/reference/objects.md#vulnerabilitiescountbyday). GitLab retains the data for 365 days.
 
 1. Select the arrows under the **Project security status** section to see which projects fall under a particular letter-grade rating:
    - You can see how many vulnerabilities of a particular severity are found in a project
@@ -407,9 +631,9 @@ To view group security dashboard:
 
 ![Group security dashboard](img/group_security_dashboard_v16_6.png)
 
-## Vulnerability metrics in the value streams dashboard
+## Vulnerability metrics in the value stream dashboard
 
-There are additional vulnerability metrics available in the [value streams dashboard](../../analytics/value_streams_dashboard.md) comparison panel, which helps you understand security exposure in the context of your organization's software delivery workflows.
+There are additional vulnerability metrics available in the [value stream dashboard](../../analytics/value_streams_dashboard.md) comparison panel, which helps you understand security exposure in the context of your organization's software delivery workflows.
 
 ## Related topics
 

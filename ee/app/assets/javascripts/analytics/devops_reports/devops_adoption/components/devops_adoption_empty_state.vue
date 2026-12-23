@@ -1,5 +1,5 @@
 <script>
-import { GlEmptyState, GlModalDirective } from '@gitlab/ui';
+import { GlEmptyState } from '@gitlab/ui';
 import EMPTY_STATE_SVG from '@gitlab/svgs/dist/illustrations/empty-state/empty-groups-md.svg?url';
 import { I18N_EMPTY_STATE_TITLE, I18N_EMPTY_STATE_DESCRIPTION } from '../constants';
 
@@ -7,9 +7,6 @@ export default {
   name: 'DevopsAdoptionEmptyState',
   components: {
     GlEmptyState,
-  },
-  directives: {
-    GlModal: GlModalDirective,
   },
   i18n: {
     title: I18N_EMPTY_STATE_TITLE,

@@ -5,18 +5,22 @@ module Gitlab
     module Representation
       class AiFeatureSetting < SimpleDelegator
         class << self
-          include Gitlab::Utils::StrongMemoize
-
           def decorate(
             feature_settings, with_self_hosted_models: false, with_gitlab_models: false,
             model_definitions: nil)
             return [] unless feature_settings.present?
 
+            # Hoisted out of the per-model path: CreditGate only memoizes per instance, and the
+            # instance surface has no namespace to vary on.
+            credit_gate = ::Ai::ModelSelection::CreditGate.new(nil) if model_definitions
+
             feature_settings.map do |feature_setting|
               new(
                 feature_setting,
                 **valid_model_params(feature_setting, with_self_hosted_models),
-                **gitlab_managed_models_params(feature_setting, model_definitions, with_gitlab_models)
+                **gitlab_managed_models_params(
+                  feature_setting, model_definitions, with_gitlab_models, credit_gate
+                )
               )
             end
           end
@@ -41,7 +45,7 @@ module Gitlab
             }
           end
 
-          def gitlab_managed_models_params(feature_setting, model_definitions, with_valid_models)
+          def gitlab_managed_models_params(feature_setting, model_definitions, with_valid_models, credit_gate)
             return {} unless model_definitions
 
             feature_name = feature_setting.feature
@@ -62,25 +66,46 @@ module Gitlab
             valid_models = []
 
             if with_valid_models
-              valid_models = model_definitions.selectable_model_refs_for_feature(feature_name)
-                                             .map { |ref| model_definitions.model_with_ref(ref) }
+              valid_models = instance_selectable_model_refs(model_definitions, feature_name).map do |ref|
+                gitlab_model_with_credit_gate(model_definitions, ref, credit_gate)
+              end
             end
 
             {
-              gitlab_model: model_definitions.model_with_ref(model_ref),
-              default_gitlab_model: model_definitions.model_with_ref(
-                model_definitions.default_model_ref_for_feature(feature_name)
+              gitlab_model: gitlab_model_with_credit_gate(model_definitions, model_ref, credit_gate),
+              pinned_gitlab_model: pinned_gitlab_model(instance_model_selection_setting),
+              default_gitlab_model: gitlab_model_with_credit_gate(
+                model_definitions, model_definitions.default_model_ref_for_feature(feature_name), credit_gate
               ),
               valid_gitlab_models: valid_models,
-              allow_list: build_allow_list(instance_model_selection_setting, model_definitions, feature_name)
+              allow_list: build_allow_list(
+                instance_model_selection_setting, model_definitions, feature_name, credit_gate
+              )
             }
           end
 
-          def build_allow_list(instance_model_selection_setting, model_definitions, feature_name)
+          def pinned_gitlab_model(instance_model_selection_setting)
+            return unless instance_model_selection_setting&.offered_model_ref.present?
+
+            {
+              ref: instance_model_selection_setting.offered_model_ref,
+              name: instance_model_selection_setting.offered_model_name
+            }
+          end
+
+          def gitlab_model_with_credit_gate(model_definitions, model_ref, credit_gate)
+            model = model_definitions.model_with_ref(model_ref)
+            return model unless model
+
+            model.merge(requires_paid_credits: credit_gate.gated?(model_ref) { model_definitions })
+          end
+
+          def build_allow_list(instance_model_selection_setting, model_definitions, feature_name, credit_gate)
             return unless instance_model_selection_setting&.model_allowlist_supported?
 
-            offered_models = model_definitions.selectable_model_refs_for_feature(feature_name)
-                                              .map { |ref| model_definitions.model_with_ref(ref) }
+            offered_models = instance_selectable_model_refs(model_definitions, feature_name).map do |ref|
+              gitlab_model_with_credit_gate(model_definitions, ref, credit_gate)
+            end
 
             ::Gitlab::Graphql::Representation::ModelSelection::AllowListPayload.build(
               feature_setting: instance_model_selection_setting,
@@ -89,22 +114,29 @@ module Gitlab
             )
           end
 
+          def instance_selectable_model_refs(model_definitions, feature_name)
+            model_definitions.selectable_model_refs_for_feature(feature_name).select do |ref|
+              ::Gitlab::Ai::ModelSelection::RestrictedNamespaceModels.instance_eligible?(ref)
+            end
+          end
+
           def beta_models_enabled?
             ::Ai::TestingTermsAcceptance.has_accepted?
           end
         end
 
-        attr_accessor :feature_setting, :valid_models, :valid_gitlab_models, :gitlab_model, :default_gitlab_model,
-          :allow_list
+        attr_accessor :feature_setting, :valid_models, :valid_gitlab_models, :gitlab_model, :pinned_gitlab_model,
+          :default_gitlab_model, :allow_list
 
         def initialize(
           feature_setting, valid_models: [], valid_gitlab_models: [], gitlab_model: nil,
-          default_gitlab_model: nil, allow_list: nil)
+          pinned_gitlab_model: nil, default_gitlab_model: nil, allow_list: nil)
           @feature_setting = feature_setting
           @valid_models = valid_models
           @valid_gitlab_models = valid_gitlab_models
           @default_gitlab_model = default_gitlab_model
           @gitlab_model = gitlab_model
+          @pinned_gitlab_model = pinned_gitlab_model
           @allow_list = allow_list
 
           super(feature_setting)

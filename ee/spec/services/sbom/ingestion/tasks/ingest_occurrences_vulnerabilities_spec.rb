@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrencesVulnerabilities, feature_category: :dependency_management do
   describe '#execute' do
-    let_it_be(:pipeline) { build(:ci_pipeline) }
+    let_it_be(:pipeline) { build(:ci_pipeline, project: create(:project)) }
 
     let!(:finding_1) do
       create(
@@ -48,7 +48,9 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrencesVulnerabilities, feature
 
     before do
       occurrence_map_1.vulnerability_ids = [finding_1.vulnerability_id]
+      occurrence_map_1.vulnerability_finding_ids_map = { finding_1.vulnerability_id => finding_1.id }
       occurrence_map_2.vulnerability_ids = [finding_2.vulnerability_id]
+      occurrence_map_2.vulnerability_finding_ids_map = { finding_2.vulnerability_id => finding_2.id }
     end
 
     it_behaves_like 'bulk insertable task'
@@ -66,9 +68,11 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrencesVulnerabilities, feature
 
         expect(Sbom::OccurrencesVulnerability.all).to match_array([
           an_object_having_attributes('sbom_occurrence_id' => occurrence_map_2.occurrence_id,
-            'vulnerability_id' => finding_2.vulnerability_id),
+            'vulnerability_id' => finding_2.vulnerability_id,
+            'vulnerability_occurrence_id' => finding_2.id),
           an_object_having_attributes('sbom_occurrence_id' => occurrence_map_1.occurrence_id,
-            'vulnerability_id' => finding_1.vulnerability_id)
+            'vulnerability_id' => finding_1.vulnerability_id,
+            'vulnerability_occurrence_id' => finding_1.id)
         ])
       end
     end
@@ -115,6 +119,36 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrencesVulnerabilities, feature
       end
     end
 
+    context 'when a finding id cannot be resolved for a vulnerability' do
+      before do
+        occurrence_map_1.vulnerability_finding_ids_map = {}
+      end
+
+      it 'still creates the link with a nil vulnerability_occurrence_id' do
+        ingest_occurrences_vulnerabilities
+
+        link = Sbom::OccurrencesVulnerability.find_by(
+          sbom_occurrence_id: occurrence_map_1.occurrence_id,
+          vulnerability_id: finding_1.vulnerability_id
+        )
+
+        expect(link).to be_present
+        expect(link.vulnerability_occurrence_id).to be_nil
+      end
+
+      it 'logs that the link was created without a resolved vulnerability_occurrence_id' do
+        expect(Gitlab::AppJsonLogger).to receive(:warn).with(
+          hash_including(
+            message: 'Sbom occurrence vulnerability link created without a resolved vulnerability_occurrence_id',
+            sbom_occurrence_id: occurrence_map_1.occurrence_id,
+            vulnerability_id: finding_1.vulnerability_id
+          )
+        )
+
+        ingest_occurrences_vulnerabilities
+      end
+    end
+
     context 'when there is more than one vulnerability per occurrence' do
       before do
         finding = create(
@@ -128,10 +162,30 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrencesVulnerabilities, feature
           pipeline: pipeline
         )
         occurrence_map_1.vulnerability_ids << finding.vulnerability_id
+        occurrence_map_1.vulnerability_finding_ids_map[finding.vulnerability_id] = finding.id
       end
 
       it 'creates all related occurrences_vulnerabilities' do
         expect { ingest_occurrences_vulnerabilities }.to change { Sbom::OccurrencesVulnerability.count }.by(3)
+      end
+    end
+
+    context 'when a link already exists with a nil vulnerability_occurrence_id' do
+      let!(:existing_link) do
+        create(:sbom_occurrences_vulnerability,
+          sbom_occurrence_id: occurrence_map_1.occurrence_id,
+          vulnerability_id: finding_1.vulnerability_id,
+          project_id: pipeline.project.id,
+          vulnerability_occurrence_id: nil)
+      end
+
+      # Existing rows are not re-processed by ingestion (they are excluded via
+      # `new_links = ingested_links - existing_links`); backfilling their
+      # vulnerability_occurrence_id is handled separately
+      # by https://gitlab.com/gitlab-org/gitlab/-/work_items/602158, not here.
+      it 'does not backfill the existing link during re-ingestion' do
+        expect { ingest_occurrences_vulnerabilities }
+          .not_to change { existing_link.reload.vulnerability_occurrence_id }.from(nil)
       end
     end
 

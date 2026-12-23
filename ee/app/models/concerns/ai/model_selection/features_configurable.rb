@@ -33,15 +33,25 @@ module Ai
         review_merge_request_dap: 21,
         security_review: 22,
         embeddings_code: 23,
-        feature_discovery_search: 24,
-        resolve_dependency_bump: 25
+        # feature_discovery_search: 24, removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272229
+        resolve_dependency_bump: 25,
+        duo_developer: 26,
+        bl_security: 27,
+        recommend_reviewers_assign: 28,
+        # risk_classification: 29, removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274160
+        review_merge_request_dap_standard: 30,
+        vulnerability_context_flow: 31,
+        risk_assessment: 32
       }.freeze
       # See full feature list at ee/app/models/ai/feature_setting.rb
 
       FEATURES_UNDER_FLAGS = {
         summarize_review: :summarize_my_code_review,
         summarize_new_merge_request: :add_ai_summary_for_new_mr,
-        feature_discovery_search: :feature_discovery_gemini_search
+        bl_security: :bl_security_analyzer,
+        review_merge_request_dap_standard: :duo_code_review_standard_flow,
+        vulnerability_context_flow: :sdlc_context_agent_trigger,
+        risk_assessment: :duo_mr_risk_assessment
       }.freeze
       # Keys are :feature enum values
       # Values are the names of the Feature Flags used to enable the features
@@ -96,7 +106,7 @@ module Ai
 
         delegate :title, :main_feature, to: :metadata, allow_nil: true
 
-        attribute :model_definitions, default: {}
+        attribute :model_definitions, default: -> { {} }
 
         after_validation :set_model_name, if: -> { offered_model_ref_changed? }
 
@@ -179,9 +189,19 @@ module Ai
             return
           end
 
-          return unless model_definition_parser.selectable_model_refs_for_feature(feature).exclude?(offered_model_ref)
+          if model_definition_parser.selectable_model_refs_for_feature(feature).exclude?(offered_model_ref)
+            add_model_not_compatible_error
+            return
+          end
 
-          add_model_not_compatible_error
+          add_model_requires_credits_error if newly_selected_credit_gated_model?
+        end
+
+        def newly_selected_credit_gated_model?
+          return false unless will_save_change_to_offered_model_ref?
+
+          ::Ai::ModelSelection::CreditGate.new(try(:namespace)).applies? &&
+            model_definition_parser.model_requires_paid_credits?(offered_model_ref)
         end
 
         def set_model_name
@@ -199,7 +219,7 @@ module Ai
             return
           end
 
-          model_name = model_data['name']
+          model_name = model_data[:name]
 
           if model_name.blank?
             errors.add(:offered_model_ref, 'No model name found in model data')
@@ -223,6 +243,11 @@ module Ai
         def add_model_not_compatible_error
           errors.add(:offered_model_ref,
             "Selected model '#{offered_model_ref}' is not compatible with the feature '#{feature}'")
+        end
+
+        def add_model_requires_credits_error
+          errors.add(:offered_model_ref, :model_requires_credits,
+            message: "Selected model '#{offered_model_ref}' requires purchased GitLab Credits")
         end
       end
     end

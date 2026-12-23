@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Creating a new on-call schedule', feature_category: :incident_management do
   include GraphqlHelpers
+  using RSpec::Parameterized::TableSyntax
 
   let_it_be(:current_user) { create(:user) }
   let_it_be(:project) { create(:project, maintainers: current_user) }
@@ -68,6 +69,39 @@ RSpec.describe 'Creating a new on-call schedule', feature_category: :incident_ma
     let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
   end
 
+  context 'when authenticated with a granular personal access token' do
+    let(:mutation) { graphql_mutation(:oncall_rotation_create, args, 'errors oncallRotation { id name }') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    let(:pat) do
+      create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+        permissions: permissions.map do |permission|
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+        end)
+    end
+
+    context 'with create_oncall_rotation and read_incident_management_oncall_schedule' do
+      let(:permissions) { [:create_oncall_rotation, :read_incident_management_oncall_schedule] }
+
+      it 'returns the created rotation', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response.dig('oncallRotation', 'name')).to eq(args[:name])
+      end
+    end
+
+    context 'with only create_oncall_rotation' do
+      let(:permissions) { [:create_oncall_rotation] }
+
+      it 'creates the rotation without returning it', :aggregate_failures do
+        expect { request }.to change { schedule.rotations.count }.by(1)
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response['oncallRotation']).to be_nil
+      end
+    end
+  end
+
   it 'creates a new on-call rotation', :aggregate_failures do
     post_graphql_mutation(mutation, current_user: current_user)
 
@@ -101,7 +135,29 @@ RSpec.describe 'Creating a new on-call schedule', feature_category: :incident_ma
     end
   end
 
-  context 'time is invalid' do
+  context 'when the rotation length is out of bounds' do
+    where(:length, :unit, :message) do
+      -1 | 'HOURS' | 'Length must be greater than 0'
+      0  | 'DAYS'  | 'Length must be greater than 0'
+      53 | 'WEEKS' | 'Rotation length must be at most 52 weeks'
+    end
+
+    with_them do
+      before do
+        args[:rotation_length] = { length: length, unit: unit }
+      end
+
+      it 'returns a validation error and does not create the rotation' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to change { IncidentManagement::OncallRotation.count }
+
+        expect(mutation_response['errors']).to contain_exactly(message)
+        expect(mutation_response['oncallRotation']).to be_nil
+      end
+    end
+  end
+
+  context 'when time is invalid' do
     before do
       args[:starts_at][:time] = '999:999'
     end
@@ -113,7 +169,7 @@ RSpec.describe 'Creating a new on-call schedule', feature_category: :incident_ma
     end
   end
 
-  context 'date is invalid' do
+  context 'when date is invalid' do
     before do
       args[:starts_at][:date] = 'incorrect date'
     end

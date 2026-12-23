@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting the container registry metadata database
 description: Troubleshoot problems with the container registry metadata database.
 ---
@@ -138,7 +138,7 @@ You must truncate the table manually on your PostgreSQL instance:
 
 If you try to [import existing registry metadata](container_registry_metadata_database.md#enable-the-database-for-existing-registries) and encounter the following error:
 
-```shell
+```plaintext
 |  [0s] step two: import tags failed to import metadata: importing all repositories: 1 error occurred:
     * could not restore lockfiles: database-in-use lockfile exists
 ```
@@ -290,4 +290,4 @@ For GitLab 18.8 and 18.9, you can disable the lockfile checks by setting
 the `REGISTRY_FF_ENFORCE_LOCKFILES` container registry feature flag to `false`.
 While this disables the checks, this error is meant to ensure the integrity of
 your registry data and it is preferable to confirm which metadata storage you
-are using. `REGISTRY_FF_ENFORCE_LOCKFILES` feature flag removed in GitLab 18.10. For more information, see [Container registry feature flags](container_registry.md#container-registry-feature-flags).
+are using. The `REGISTRY_FF_ENFORCE_LOCKFILES` feature flag was removed in GitLab 18.10. For more information, see [Container registry feature flags](container_registry.md#container-registry-feature-flags).

@@ -18,8 +18,10 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
     describe '#execute' do
       it 'creates a new protected branch' do
         expect { service.execute }.to change { ProtectedBranch.count }.by(1)
-        expect(entity.protected_branches.last.push_access_levels.map(&:access_level)).to match_array([Gitlab::Access::MAINTAINER])
-        expect(entity.protected_branches.last.merge_access_levels.map(&:access_level)).to match_array([Gitlab::Access::MAINTAINER])
+        expect(entity.protected_branches.last.push_access_levels.map(&:access_level))
+          .to match_array([Gitlab::Access::MAINTAINER])
+        expect(entity.protected_branches.last.merge_access_levels.map(&:access_level))
+          .to match_array([Gitlab::Access::MAINTAINER])
       end
 
       it 'publishes ProtectedBranchCreatedEvent event' do
@@ -61,6 +63,12 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
           expect { service.execute(skip_authorization: true) }.to change { ProtectedBranch.count }.by(1)
         end
       end
+
+      it_behaves_like 'a rate limited protected branch write' do
+        let(:perform_write) { -> { service.execute } }
+        let(:perform_skipped) { -> { service.execute(skip_rate_limit: true) } }
+        let(:write_delta) { 1 }
+      end
     end
   end
 
@@ -82,7 +90,9 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
     let_it_be_with_reload(:user) { create(:user) }
 
     before do
-      allow(Ability).to receive(:allowed?).with(user, :create_protected_branch, instance_of(ProtectedBranch)).and_return(true)
+      allow(Ability).to receive(:allowed?)
+        .with(user, :create_protected_branch, instance_of(ProtectedBranch))
+        .and_return(true)
     end
 
     it_behaves_like 'execute with entity'

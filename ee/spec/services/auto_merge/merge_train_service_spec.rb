@@ -5,8 +5,10 @@ require 'spec_helper'
 RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
   include ExclusiveLeaseHelpers
 
-  let_it_be(:project) { create(:project, :repository, merge_pipelines_enabled: true, merge_trains_enabled: true) }
   let_it_be(:user) { create(:user) }
+  let_it_be(:project) do
+    create(:project, :repository, merge_pipelines_enabled: true, merge_trains_enabled: true, maintainers: user)
+  end
 
   let(:service) { described_class.new(project, user, params) }
   let(:params) { {} }
@@ -16,14 +18,36 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
       source_project: project, target_project: project)
   end
 
-  before_all do
-    project.add_maintainer(user)
-  end
-
   before do
     allow(AutoMergeProcessWorker).to receive(:perform_async).and_return(nil)
 
     stub_licensed_features(merge_trains: true, merge_pipelines: true)
+  end
+
+  # Train: merge_request -> merge_request_2 -> merge_request_3. merge_request_2 is
+  # removed after the removal of merge_request starts, and merge_request_3 is
+  # rebuilt on merge_request's train ref in the meantime.
+  shared_examples 'outdating the car behind a concurrently removed successor' do
+    let!(:merge_request_3) do
+      create(:merge_request, :on_train,
+        source_project: project, source_branch: 'csv',
+        target_project: project, target_branch: 'master',
+        status: MergeTrains::Car.state_machines[:status].states[:fresh].value)
+    end
+
+    it 'outdates the car that is now behind the removed merge request' do
+      car = merge_request.merge_train_car
+      successor = merge_request_2.merge_train_car
+
+      allow(car).to receive(:destroy).and_wrap_original do |method|
+        MergeTrains::Car.delete(successor.id)
+        method.call
+      end
+
+      remove
+
+      expect(merge_request_3.reset.merge_train_car).to be_stale
+    end
   end
 
   describe '#execute' do
@@ -57,6 +81,44 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
       is_expected.to eq(:merge_train)
     end
 
+    it 'schedules an auto-merge notification' do
+      expect(MailScheduler::NotificationServiceWorker).to receive(:perform_async)
+        .with('merge_when_pipeline_succeeds', merge_request, user).once
+
+      service_execute
+    end
+
+    context 'when the merge request was last updated more than a minute ago' do
+      before do
+        merge_request.update_columns(updated_at: 1.hour.ago)
+        merge_request.reload
+      end
+
+      it 'schedules an auto-merge notification' do
+        expect(MailScheduler::NotificationServiceWorker).to receive(:perform_async)
+          .with('merge_when_pipeline_succeeds', merge_request, user).once
+
+        service_execute
+      end
+    end
+
+    context 'when auto-merge is already enabled by another strategy' do
+      before do
+        merge_request.update!(
+          auto_merge_enabled: true,
+          merge_user: user,
+          auto_merge_strategy: AutoMergeService::STRATEGY_ADD_TO_MERGE_TRAIN_WHEN_CHECKS_PASS
+        )
+      end
+
+      it 'does not schedule an auto-merge notification' do
+        expect(MailScheduler::NotificationServiceWorker).not_to receive(:perform_async)
+          .with('merge_when_pipeline_succeeds', any_args)
+
+        expect(service_execute).to eq(:merge_train)
+      end
+    end
+
     context 'when merge request is already on the train' do
       before do
         service.execute(merge_request)
@@ -82,25 +144,18 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
         allow(SystemNoteService).to receive(:merge_train) { raise PG::QueryCanceled }
       end
 
-      it 'returns failed status' do
-        is_expected.to eq(:failed)
-      end
-
-      it 'rollback the transaction' do
-        expect { service_execute }.not_to change { Note.count }
-
-        merge_request.reload
-        expect(merge_request).not_to be_auto_merge_enabled
-        expect(merge_request.merge_train_car).not_to be_present
-      end
-
-      it 'tracks the exception' do
+      it 'returns failed status, rolls back the transaction, and tracks the exception', :aggregate_failures do
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
           kind_of(PG::QueryCanceled),
           merge_request_id: merge_request.id
         )
 
-        service_execute
+        expect { service_execute }.not_to change { Note.count }
+
+        expect(service_execute).to eq(:failed)
+        merge_request.reload
+        expect(merge_request).not_to be_auto_merge_enabled
+        expect(merge_request.merge_train_car).not_to be_present
       end
     end
   end
@@ -109,9 +164,11 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
     subject(:service_process) { service.process(merge_request) }
 
     let(:merge_request) do
-      create(:merge_request, :on_train,
-        source_project: project, source_branch: 'feature',
-        target_project: project, target_branch: 'master')
+      build_stubbed(:merge_train_car, :idle,
+        merge_request: build_stubbed(:merge_request,
+          source_project: project, source_branch: 'feature',
+          target_project: project, target_branch: 'master')
+      ).merge_request
     end
 
     it 'calls RefreshWorker' do
@@ -124,7 +181,7 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
     end
 
     context 'when merge request is not on a merge train' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
       it 'does not call RefreshWorker' do
         expect(MergeTrains::RefreshWorker).not_to receive(:perform_async)
@@ -139,7 +196,7 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
 
     let(:params) { {} }
 
-    let!(:merge_request) do
+    let_it_be_with_reload(:merge_request) do
       create(:merge_request, :on_train,
         source_project: project, source_branch: 'feature',
         target_project: project, target_branch: 'master',
@@ -187,13 +244,13 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
       expect { service_cancel }.not_to change { user.reload.todos.count }
     end
 
-    context 'when pipeline exists' do
+    context 'when pipeline exists', :sidekiq_inline do
       before do
         merge_request.merge_train_car.update!(pipeline: pipeline)
       end
 
-      let(:pipeline) { create(:ci_pipeline) }
-      let(:job) { create(:ci_build, :running, pipeline: pipeline) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+      let_it_be_with_reload(:job) { create(:ci_build, :running, pipeline: pipeline) }
 
       it 'sets the job to a canceled status' do
         expect { service_cancel }.to change { job.reload.status }.from('running').to('canceled')
@@ -256,6 +313,10 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
           expect(merge_request_2.reset.merge_train_car).to be_stale
         end
       end
+
+      it_behaves_like 'outdating the car behind a concurrently removed successor' do
+        subject(:remove) { service_cancel }
+      end
     end
 
     context 'when statement timeout happened on system note creation' do
@@ -263,26 +324,64 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
         allow(SystemNoteService).to receive(:cancel_merge_train) { raise PG::QueryCanceled }
       end
 
-      it 'returns error' do
-        expect(service_cancel[:status]).to eq(:error)
-        expect(service_cancel[:message]).to eq("Can't cancel the automatic merge")
-      end
-
-      it 'rollback the transaction' do
-        expect { service_cancel }.not_to change { Note.count }
-
-        merge_request.reload
-        expect(merge_request).to be_auto_merge_enabled
-        expect(merge_request.merge_train_car).to be_present
-      end
-
-      it 'tracks the exception' do
+      it 'returns error, rolls back the transaction, and tracks the exception', :aggregate_failures do
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
           kind_of(PG::QueryCanceled),
           merge_request_id: merge_request.id
         )
 
-        service_cancel
+        expect { service_cancel }.not_to change { Note.count }
+
+        expect(service_cancel[:status]).to eq(:error)
+        expect(service_cancel[:message]).to eq("Can't cancel the automatic merge")
+        merge_request.reload
+        expect(merge_request).to be_auto_merge_enabled
+        expect(merge_request.merge_train_car).to be_present
+      end
+    end
+
+    context 'when the user is over the merge train removal rate limit', :clean_gitlab_redis_rate_limiting do
+      let!(:merge_request_2) do
+        create(:merge_request, :on_train,
+          source_project: project, source_branch: 'signed-commits',
+          target_project: project, target_branch: 'master',
+          status: MergeTrains::Car.state_machines[:status].states[:fresh].value)
+      end
+
+      before do
+        stub_application_setting(merge_train_removal_limit_per_user: 1)
+        Gitlab::ApplicationRateLimiter.throttled?(:merge_train_removal, scope: { user: user })
+      end
+
+      it 'returns a rate limit error and leaves the train unchanged', :aggregate_failures do
+        expect(MergeTrains::RefreshWorker).not_to receive(:perform_async)
+
+        expect(service_cancel).to eq(
+          status: :error,
+          message: Gitlab::ApplicationRateLimiter.throttled_error_message,
+          http_status: 429
+        )
+        merge_request.reload
+        expect(merge_request).to be_auto_merge_enabled
+        expect(merge_request.merge_train_car).to be_present
+        expect(merge_request_2.reset.merge_train_car).to be_fresh
+      end
+
+      it 'counts removals for each user separately' do
+        other_user = create(:user, maintainer_of: project)
+
+        expect(described_class.new(project, other_user).cancel(merge_request)[:status]).to eq(:success)
+      end
+
+      context 'when the rate_limit_merge_train_removal feature flag is disabled' do
+        before do
+          stub_feature_flags(rate_limit_merge_train_removal: false)
+        end
+
+        it 'removes the merge request from the train' do
+          expect(service_cancel[:status]).to eq(:success)
+          expect(merge_request.reload.merge_train_car).to be_nil
+        end
       end
     end
   end
@@ -290,7 +389,7 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
   describe '#abort' do
     subject(:service_abort) { service.abort(merge_request, 'an error', **args) }
 
-    let!(:merge_request) do
+    let_it_be_with_reload(:merge_request) do
       create(:merge_request, :on_train,
         source_project: project, source_branch: 'feature',
         target_project: project, target_branch: 'master',
@@ -358,6 +457,15 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
       service_abort
     end
 
+    it 'does not update the merge request train position indicator when the removal is rolled back' do
+      expect(GraphqlTriggers).not_to receive(:merge_request_merge_status_updated)
+
+      ApplicationRecord.transaction do
+        service_abort
+        raise ActiveRecord::Rollback
+      end
+    end
+
     it 'generates new todos', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/324122' do
       todos = merge_request.author.reload.todos
       expect { service_abort }.to change { todos.count }
@@ -367,7 +475,7 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
     end
 
     context 'when the other merge request is following the merge request' do
-      let!(:merge_request_2) do
+      let_it_be_with_reload(:merge_request_2) do
         create(:merge_request, :on_train,
           source_project: project, source_branch: 'signed-commits',
           target_project: project, target_branch: 'master',
@@ -392,6 +500,29 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
           service_abort
         end
       end
+
+      it_behaves_like 'outdating the car behind a concurrently removed successor' do
+        subject(:remove) { service_abort }
+      end
+
+      context 'when the merge status update fails' do
+        let(:error) { StandardError.new('broadcast failed') }
+
+        before do
+          merge_request.project.repository.create_ref(merge_request.target_branch, merge_request.train_ref_path)
+          allow(GraphqlTriggers).to receive(:merge_request_merge_status_updated).and_raise(error)
+        end
+
+        it 'still cleans up the removed car and refreshes the train', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error, merge_request_id: merge_request.id)
+          expect(MergeTrains::RefreshWorker).to receive(:perform_async)
+            .with(merge_request_2.target_project_id, merge_request_2.target_branch)
+
+          expect(service_abort[:status]).to eq(:success)
+          expect(merge_request.project.repository.ref_exists?(merge_request.train_ref_path)).to be(false)
+          expect(merge_request_2.reset.merge_train_car).to be_stale
+        end
+      end
     end
 
     context 'when statement timeout happened on system note creation' do
@@ -399,26 +530,19 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
         allow(SystemNoteService).to receive(:abort_merge_train) { raise PG::QueryCanceled }
       end
 
-      it 'returns error' do
-        expect(service_abort[:status]).to eq(:error)
-        expect(service_abort[:message]).to eq("Can't abort the automatic merge")
-      end
-
-      it 'rollback the transaction' do
-        expect { service_abort }.not_to change { Note.count }
-
-        merge_request.reload
-        expect(merge_request).to be_auto_merge_enabled
-        expect(merge_request.merge_train_car).to be_present
-      end
-
-      it 'tracks the exception' do
+      it 'returns error, rolls back the transaction, and tracks the exception', :aggregate_failures do
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
           kind_of(PG::QueryCanceled),
           merge_request_id: merge_request.id
         )
 
-        service_abort
+        expect { service_abort }.not_to change { Note.count }
+
+        expect(service_abort[:status]).to eq(:error)
+        expect(service_abort[:message]).to eq("Can't abort the automatic merge")
+        merge_request.reload
+        expect(merge_request).to be_auto_merge_enabled
+        expect(merge_request.merge_train_car).to be_present
       end
     end
   end
@@ -428,7 +552,7 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
 
     let(:pipeline) do
       instance_double(Ci::Pipeline, complete?: true, active?: false, created?: false, success?: true,
-        merge_train_pipeline?: true)
+        merge_train_pipeline?: true, completed_merge_train_pipeline?: false)
     end
 
     before do
@@ -484,6 +608,8 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
     end
 
     context 'when the user does not have permission to merge' do
+      let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
+
       before do
         allow(merge_request).to receive(:can_be_merged_by?).and_return(false)
       end
@@ -566,6 +692,47 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
         expect(skippable_checks).to include(skip_conflict_check: true)
       end
     end
+
+    # A merge request dropped from the train keeps that train's finished pipeline as its
+    # head pipeline. The conflict check reports `checking` for as long as merge_status is
+    # unchecked, which hides this strategy and offers the weaker
+    # add_to_merge_train_when_checks_pass in its place.
+    # See https://gitlab.com/gitlab-org/gitlab/-/issues/627635.
+    context 'when the head pipeline is a completed merge train pipeline' do
+      let(:pipeline) { merge_request.reload.all_pipelines.first }
+
+      before do
+        pipeline.update!(ref: merge_request.train_ref_path)
+        pipeline.drop!
+        merge_request.update_head_pipeline
+      end
+
+      it 'skips the conflict check' do
+        expect(skippable_checks).to include(skip_conflict_check: true)
+      end
+
+      context 'when the merge request is already on the train' do
+        before do
+          create(:merge_train_car, merge_request: merge_request, target_project: project,
+            target_branch: merge_request.target_branch, user: user, pipeline: pipeline)
+        end
+
+        it 'does not skip the conflict check' do
+          expect(skippable_checks).to include(skip_conflict_check: false)
+        end
+      end
+
+      context 'when the merge train pipeline has not finished yet' do
+        before do
+          pipeline.update!(status: 'running')
+          merge_request.reload
+        end
+
+        it 'does not skip the conflict check' do
+          expect(skippable_checks).to include(skip_conflict_check: false)
+        end
+      end
+    end
   end
 
   describe '#availability_details' do
@@ -573,7 +740,7 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
 
     let(:pipeline) do
       instance_double(Ci::Pipeline, complete?: true, active?: false, created?: false, success?: true,
-        merge_train_pipeline?: true)
+        merge_train_pipeline?: true, completed_merge_train_pipeline?: false)
     end
 
     before do
@@ -624,7 +791,9 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
     context 'when mergeability checks fail' do
       let(:identifier) { 'failed_check' }
       let(:failed_result) do
-        Gitlab::MergeRequests::Mergeability::CheckResult.failed(payload: { identifier: identifier })
+        Gitlab::MergeRequests::Mergeability::CheckResult.failed(
+          payload: { identifier: identifier, failure_explanation: 'The merge request must be open.' }
+        )
       end
 
       before do
@@ -638,11 +807,16 @@ RSpec.describe AutoMerge::MergeTrainService, feature_category: :merge_trains do
           expect(availability_check.available?).to be false
           expect(availability_check.unavailable_reason).to eq :mergeability_checks_failed
           expect(availability_check.unsuccessful_check).to eq identifier.to_sym
+          expect(availability_check.abort_message).to eq(
+            'the merge request cannot be merged. The merge request must be open.'
+          )
         end
       end
     end
 
     context 'when the user does not have permission to merge' do
+      let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
+
       before do
         allow(merge_request).to receive(:can_be_merged_by?).and_return(false)
       end

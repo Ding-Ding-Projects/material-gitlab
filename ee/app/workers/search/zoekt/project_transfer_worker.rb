@@ -21,13 +21,13 @@ module Search
 
         return false unless project && old_namespace
 
-        if old_namespace.use_zoekt?
-          Search::Zoekt.delete_async(project_id, root_namespace_id: old_namespace.root_ancestor.id)
+        ::Search::Zoekt.with_project_context(project) do
+          if old_namespace.use_zoekt? && old_namespace.root_ancestor.id != project.root_namespace.id
+            Search::Zoekt.delete_async(project_id, root_namespace_id: old_namespace.root_ancestor.id)
+          end
+
+          ::Search::Zoekt.index_async(project_id) if project.use_zoekt?
         end
-
-        return unless project.use_zoekt?
-
-        ::Search::Zoekt.index_async(project_id)
       end
     end
   end

@@ -32,7 +32,7 @@
 # Usage:
 #   include_examples 'Geo Framework selective sync behavior'
 RSpec.shared_examples 'Geo Framework selective sync behavior' do
-  let_it_be_with_refind(:secondary) { create(:geo_node, :secondary) }
+  let_it_be_with_refind(:secondary) { create(:geo_node, :secondary, sync_object_storage: false) }
 
   let(:primary_key) { described_class.primary_key }
   let(:start_id) { described_class.minimum(primary_key) }
@@ -40,7 +40,6 @@ RSpec.shared_examples 'Geo Framework selective sync behavior' do
 
   before do
     stub_current_geo_node(secondary)
-    secondary.update!(sync_object_storage: false)
   end
 
   shared_examples 'selective sync scope tests' do |sync_type, setup_block|
@@ -71,7 +70,7 @@ RSpec.shared_examples 'Geo Framework selective sync behavior' do
     context 'with object storage sync enabled' do
       before do
         skip_unless_object_storable
-        secondary.update!(sync_object_storage: true)
+        secondary.update_column(:sync_object_storage, true)
       end
 
       it "returns replicables stored in object storage that belong to the #{sync_type}" do
@@ -86,15 +85,11 @@ RSpec.shared_examples 'Geo Framework selective sync behavior' do
     let(:method_name) { method_name }
 
     context 'with selective sync by namespace' do
-      include_examples 'selective sync scope tests', :namespaces, -> {
-        secondary.update!(selective_sync_type: 'namespaces', namespaces: [group_1])
-      }
+      include_examples 'selective sync scope tests', :namespaces, -> { enable_selective_sync_by_namespaces }
     end
 
     context 'with selective sync by organizations' do
-      include_examples 'selective sync scope tests', :organizations, -> {
-        secondary.update!(selective_sync_type: 'organizations', organizations: [group_1.organization])
-      }
+      include_examples 'selective sync scope tests', :organizations, -> { enable_selective_sync_by_organizations }
     end
 
     context 'with selective sync by shard' do
@@ -102,9 +97,7 @@ RSpec.shared_examples 'Geo Framework selective sync behavior' do
         skip_if_blob_replicator
       end
 
-      include_examples 'selective sync scope tests', :shards, -> {
-        secondary.update!(selective_sync_type: 'shards', selective_sync_shards: ['default'])
-      }
+      include_examples 'selective sync scope tests', :shards, -> { enable_selective_sync_by_shards }
     end
 
     context 'with selective sync disabled' do
@@ -125,7 +118,7 @@ RSpec.shared_examples 'Geo Framework selective sync behavior' do
       context 'with object storage sync enabled' do
         before do
           skip_unless_object_storable
-          secondary.update!(sync_object_storage: true)
+          secondary.update_column(:sync_object_storage, true)
         end
 
         it 'returns all replicables including those stored in object storage' do
@@ -175,7 +168,7 @@ RSpec.shared_examples 'Geo Framework selective sync behavior' do
         end
 
         it 'applies selective sync scope' do
-          secondary.update!(selective_sync_type: 'organizations', organizations: [group_1.organization])
+          enable_selective_sync_by_organizations
 
           verifiables = described_class.verifiables
 
@@ -190,7 +183,7 @@ RSpec.shared_examples 'Geo Framework selective sync behavior' do
         end
 
         it 'does not apply selective sync scope' do
-          secondary.update!(selective_sync_type: 'organizations', organizations: [group_1.organization])
+          enable_selective_sync_by_organizations
 
           verifiables = described_class.verifiables
 
@@ -221,6 +214,22 @@ RSpec.shared_examples 'Geo Framework selective sync behavior' do
   end
 
   private
+
+  # @note update_column skips GeoNode validations and callbacks. The validations load
+  #   application settings several times per save and dominated the per-example cost.
+  def enable_selective_sync_by_namespaces
+    secondary.update_column(:selective_sync_type, 'namespaces')
+    secondary.namespaces << group_1
+  end
+
+  def enable_selective_sync_by_organizations
+    secondary.update_column(:selective_sync_type, 'organizations')
+    secondary.organizations << group_1.organization
+  end
+
+  def enable_selective_sync_by_shards
+    secondary.update_columns(selective_sync_type: 'shards', selective_sync_shards: ['default'])
+  end
 
   def skip_unless_object_storable
     return if object_storable?

@@ -71,7 +71,7 @@ module MergeRequests
       def assign_users
         return if params[:user_ids].blank?
 
-        users = project.members_among(User.id_in(params[:user_ids]))
+        users = project.team.members_among(User.id_in(params[:user_ids]))
         rule.approver_users = users if users.any?
       end
 

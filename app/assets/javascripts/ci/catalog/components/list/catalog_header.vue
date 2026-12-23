@@ -20,9 +20,6 @@ export default {
     },
     legalDisclaimer: { default: '' },
   },
-  i18n: {
-    learnMore: __('Learn more'),
-  },
   learnMorePath: helpPagePath('ci/components/_index'),
 };
 </script>
@@ -31,9 +28,7 @@ export default {
     <h1 class="page-title gl-text-size-h-display">{{ pageTitle }}</h1>
     <p class="gl-mb-3">
       <span data-testid="page-description">{{ pageDescription }}</span>
-      <gl-link :href="$options.learnMorePath" target="_blank">{{
-        $options.i18n.learnMore
-      }}</gl-link>
+      <gl-link :href="$options.learnMorePath" target="_blank">{{ __('Learn more') }}</gl-link>
     </p>
     <p v-if="legalDisclaimer" data-testid="legal-disclaimer" class="gl-text-sm gl-text-subtle">
       {{ legalDisclaimer }}

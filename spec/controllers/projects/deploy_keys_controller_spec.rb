@@ -321,6 +321,18 @@ RSpec.describe Projects::DeployKeysController, feature_category: :continuous_del
     end
   end
 
+  describe 'GET edit' do
+    let(:deploy_key) { create(:deploy_key, user: user) }
+
+    before do
+      create(:deploy_keys_project, project: project, deploy_key: deploy_key)
+    end
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get :edit, params: { id: deploy_key.id, namespace_id: project.namespace, project_id: project } }
+    end
+  end
+
   describe 'PUT update' do
     let(:extra_params) { {} }
     let(:project) { create(:project) }
@@ -386,7 +398,6 @@ RSpec.describe Projects::DeployKeysController, feature_category: :continuous_del
           subject { put :update, params: hacked_params }
 
           context 'and that deploy key id exists' do
-            let(:other_project) { create(:project) }
             let(:other_deploy_key) do
               key = create(:deploy_key)
               project.deploy_keys << key

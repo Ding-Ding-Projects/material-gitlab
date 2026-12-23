@@ -1,5 +1,6 @@
 import { GlButton, GlIcon, GlBadge, GlProgressBar, GlLink } from '@gitlab/ui';
 import { nextTick } from 'vue';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import DevopsAdoptionDeleteModal from 'ee/analytics/devops_reports/devops_adoption/components/devops_adoption_delete_modal.vue';
 import DevopsAdoptionOverviewTable from 'ee/analytics/devops_reports/devops_adoption/components/devops_adoption_overview_table.vue';
 import { DEVOPS_ADOPTION_TABLE_CONFIGURATION } from 'ee/analytics/devops_reports/devops_adoption/constants';
@@ -22,11 +23,12 @@ describe('DevopsAdoptionOverviewTable', () => {
   let wrapper;
 
   const createComponent = (options = {}) => {
-    const { provide = {} } = options;
+    const { provide = {}, props = {} } = options;
 
     wrapper = mountExtended(DevopsAdoptionOverviewTable, {
       propsData: {
         data: devopsAdoptionNamespaceData,
+        ...props,
       },
       provide,
       directives: {
@@ -44,6 +46,7 @@ describe('DevopsAdoptionOverviewTable', () => {
 
   const findColRow = (col, row) => wrapper.findAllByTestId(col).at(row);
 
+  // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
   const findColRowChild = (col, row, child) => findColRow(col, row).find(child);
 
   const findColRowChildComponent = (col, row, child) => findColRow(col, row).findComponent(child);
@@ -55,6 +58,13 @@ describe('DevopsAdoptionOverviewTable', () => {
 
   const findSortByLocalStorageSync = () => wrapper.findAllComponents(LocalStorageSync).at(0);
   const findSortDescLocalStorageSync = () => wrapper.findAllComponents(LocalStorageSync).at(1);
+
+  describe('when the parent has not loaded any data yet', () => {
+    it('renders no rows and does not throw', () => {
+      expect(() => createComponent({ props: { data: {} } })).not.toThrow();
+      expect(wrapper.findAllByTestId(TABLE_TEST_IDS_NAMESPACE)).toHaveLength(0);
+    });
+  });
 
   describe('table headings', () => {
     beforeEach(() => {
@@ -98,9 +108,7 @@ describe('DevopsAdoptionOverviewTable', () => {
       });
 
       describe('with a relative URL', () => {
-        beforeEach(() => {
-          gon.relative_url_root = '/fake';
-        });
+        useConfigurePathHelpers('/fake');
 
         it('includes a link to the group DevOps page', () => {
           createComponent();
@@ -256,7 +264,7 @@ describe('DevopsAdoptionOverviewTable', () => {
       );
     });
 
-    it('should update local storage when the sort column changes', async () => {
+    it('updates local storage on sort column change', async () => {
       expect(findSortByLocalStorageSync().props('value')).toBe('name');
 
       await headers.at(1).trigger('click');
@@ -264,7 +272,7 @@ describe('DevopsAdoptionOverviewTable', () => {
       expect(findSortByLocalStorageSync().props('value')).toBe('dev');
     });
 
-    it('should update local storage when the sort direction changes', async () => {
+    it('updates local storage on sort direction change', async () => {
       expect(findSortDescLocalStorageSync().props('value')).toBe(false);
 
       await headers.at(0).trigger('click');

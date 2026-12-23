@@ -48,19 +48,25 @@ describe('GroupedPart', () => {
   });
 
   describe('toggle functionality', () => {
-    it('toggles to closed state when clicked', async () => {
-      await findToggleButton().trigger('click');
-      expect(findCollapse().props('visible')).toBe(false);
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        await findToggleButton().trigger('click');
+      });
+
+      it('toggles to closed state', () => {
+        expect(findCollapse().props('visible')).toBe(false);
+      });
     });
 
-    it('toggles back to open state when clicked again', async () => {
-      // First click to close
-      await findToggleButton().trigger('click');
-      expect(findCollapse().props('visible')).toBe(false);
+    describe('when clicked again', () => {
+      beforeEach(async () => {
+        await findToggleButton().trigger('click');
+        await findToggleButton().trigger('click');
+      });
 
-      // Second click to open
-      await findToggleButton().trigger('click');
-      expect(findCollapse().props('visible')).toBe(true);
+      it('toggles back to open state', () => {
+        expect(findCollapse().props('visible')).toBe(true);
+      });
     });
   });
 

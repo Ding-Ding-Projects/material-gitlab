@@ -31,7 +31,7 @@ module EE
 
       override :finder_params
       def finder_params(args)
-        super(args).merge(
+        super.merge(
           args.slice(:has_vulnerabilities, :has_code_coverage, :compliance_framework_filters, :sbom_component_id)
         )
       end

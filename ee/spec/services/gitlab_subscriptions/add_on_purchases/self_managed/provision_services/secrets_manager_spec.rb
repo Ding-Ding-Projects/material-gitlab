@@ -10,6 +10,14 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
     let_it_be(:add_on_secrets_manager) { create(:gitlab_subscription_add_on, :secrets_manager) }
     let_it_be(:add_on_self_hosted_dap) { create(:gitlab_subscription_add_on, :self_hosted_dap) }
 
+    let(:secrets_manager_uid) do
+      GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on_secrets_manager.name).id
+    end
+
+    let(:self_hosted_dap_uid) do
+      GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on_self_hosted_dap.name).id
+    end
+
     describe 'delegations' do
       subject { provision_service }
 
@@ -33,7 +41,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
         end.to change { GitlabSubscriptions::AddOnPurchase.count }.from(0).to(1)
 
         expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-          subscription_add_on_id: add_on_secrets_manager.id,
+          subscription_add_on_uid: secrets_manager_uid,
           quantity: quantity,
           started_at: started_at,
           expires_on: started_at + 1.year,
@@ -84,7 +92,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
           expect { provision_service.execute }.not_to change { GitlabSubscriptions::AddOnPurchase.count }
 
           expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-            subscription_add_on_id: add_on_secrets_manager.id,
+            subscription_add_on_uid: secrets_manager_uid,
             quantity: quantity,
             started_at: started_at,
             expires_on: started_at + 1.year,
@@ -126,7 +134,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
           existing_self_hosted_dap.reload
 
           expect(existing_self_hosted_dap).to have_attributes(
-            existing_add_on_attrs.merge(subscription_add_on_id: add_on_self_hosted_dap.id, purchase_xid: '987654321')
+            existing_add_on_attrs.merge(subscription_add_on_uid: self_hosted_dap_uid, purchase_xid: '987654321')
           )
         end
       end

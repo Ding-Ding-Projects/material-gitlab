@@ -47,7 +47,7 @@ RSpec.describe 'Merge Request > Selecting projects with different visibility', f
       it 'shows a warning message' do
         visit project_new_merge_request_path(source_project,
           merge_request: { source_branch: 'master', target_project_id: target_project.id })
-        expect(page).to have_content(warning_message)
+        expect(page).to have_text(warning_message)
       end
     end
 
@@ -77,7 +77,7 @@ RSpec.describe 'Merge Request > Selecting projects with different visibility', f
         it 'shows a warning' do
           visit project_new_merge_request_path(source_project,
             merge_request: { source_branch: 'master', target_project_id: target_project.id })
-          expect(page).to have_content(warning_message)
+          expect(page).to have_text(warning_message)
         end
 
         context 'when target project is private' do
@@ -91,7 +91,7 @@ RSpec.describe 'Merge Request > Selecting projects with different visibility', f
             visit project_new_merge_request_path(source_project,
               merge_request: { source_branch: 'master', target_project_id: target_project.id })
 
-            expect(page).not_to have_content(warning_message)
+            expect(page).to have_no_text(warning_message)
           end
         end
       end

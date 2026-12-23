@@ -40,7 +40,6 @@ export default {
     listQueryVariables: {
       type: Object,
       required: true,
-      default: () => ({}),
     },
     lists: {
       type: Object,
@@ -51,6 +50,11 @@ export default {
       type: Boolean,
       required: false,
       default: false,
+    },
+    listDragDisabled: {
+      type: Boolean,
+      default: false,
+      required: false,
     },
     columnIndex: {
       type: Number,
@@ -74,6 +78,7 @@ export default {
     'focus-adjacent',
     'highlight-list',
     'set-active-list',
+    'set-add-column-form-visibility',
     'set-filters',
   ],
   data() {
@@ -105,12 +110,18 @@ export default {
       };
     },
   },
+  beforeUnmount() {
+    if (this.showNewListForm) {
+      this.$emit('set-add-column-form-visibility', false);
+    }
+  },
   methods: {
     toggleNewForm() {
       this.showNewForm = !this.showNewForm;
     },
     setShowNewListAfter(value) {
       this.showNewListForm = value;
+      this.$emit('set-add-column-form-visibility', value);
     },
   },
 };
@@ -122,7 +133,7 @@ export default {
       'is-draggable': isListDraggable,
       '-gl-mr-3': !canAdminList && last,
     }"
-    class="board-column gl-relative gl-inline-flex gl-h-full gl-px-1 gl-align-top"
+    class="board-column gl-relative gl-inline-flex gl-h-full gl-px-2 gl-align-top"
     :data-list-id="list.id"
     data-testid="board-list"
   >
@@ -141,6 +152,7 @@ export default {
           :list="list"
           :filter-params="filters"
           :board-id="boardId"
+          :list-drag-disabled="listDragDisabled"
           @toggle-new-form="toggleNewForm"
           @set-active-list="$emit('set-active-list', $event)"
         />
@@ -164,11 +176,11 @@ export default {
     </div>
     <div
       v-if="showAddNewListBetween"
-      class="gl-absolute gl-bottom-0 gl-right-0 gl-top-0 gl-z-1 gl-translate-x-4"
+      class="gl-absolute gl-bottom-0 gl-right-0 gl-top-0 gl-z-1 gl-translate-x-3"
     >
       <board-add-new-column-between @set-add-column-form-visibility="setShowNewListAfter" />
     </div>
-    <div v-if="showNewListForm" class="gl-pl-2 gl-pr-3">
+    <div v-if="showNewListForm" class="gl-pl-2">
       <board-add-new-column
         :board-id="boardId"
         :list-query-variables="listQueryVariablesWithCreateNewPosition"

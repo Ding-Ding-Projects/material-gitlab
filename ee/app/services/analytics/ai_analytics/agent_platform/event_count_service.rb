@@ -48,7 +48,7 @@ module Analytics
         #       anyIfMerge(resumed_event_at) AS resumed_event_at_value
         #     FROM agent_platform_sessions
         #     WHERE flow_type NOT IN ('chat')
-        #     AND startsWith(namespace_path, '9970/')
+        #     AND startsWith(traversal_path, '1/9970/')
         #     GROUP BY flow_type, user_id, session_id
         #     HAVING toDate(anyIfMerge(created_event_at)) >= '2024-11-27'
         #     AND toDate(anyIfMerge(created_event_at)) <= '2025-11-27'
@@ -94,17 +94,12 @@ module Analytics
               Arel::Nodes::NamedFunction.new('anyIfMerge', [inner_table[event]]).as(event.to_s)
             end
 
-          namespace_filter =
-            Arel::Nodes::NamedFunction.new('startsWith',
-              [Arel.sql('namespace_path'),
-                Arel::Nodes.build_quoted(namespace.traversal_path(with_organization: false))])
-
           flow_types = optional_params[:flow_types]
           negated_flow_types = optional_params.dig(:not, :flow_types)
 
           builder = builder
             .select(*select_fields)
-            .where(namespace_filter)
+            .where(traversal_path_filter)
             .group(:flow_type, :user_id, :session_id)
 
           builder = builder.where(inner_table[:flow_type].in(flow_types)) if flow_types

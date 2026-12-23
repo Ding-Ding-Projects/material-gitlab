@@ -38,16 +38,16 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
     shared_examples 'performs the right instance model selection authorization' do
       it 'performs the right authorization check' do
         allow(Ability).to receive(:allowed?).and_call_original
-        expect(Ability).to receive(:allowed?).with(current_user, :manage_instance_model_selection)
+        expect(Ability).to receive(:allowed?).with(current_user, :update_model_selection)
 
         request
       end
     end
 
-    context 'when the user does not have write access (cannot manage self-hosted or instance model selection)' do
+    context 'when the user does not have write access (cannot update self-hosted models or model selection)' do
       let(:current_user) { create(:user) }
 
-      it_behaves_like 'performs the right instance model selection authorization'
+      it_behaves_like 'performs the right authorization', :update_ai_feature_setting
 
       it 'returns an error about missing permission' do
         request
@@ -60,10 +60,10 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
       end
     end
 
-    context 'when the user can only manage instance model selection' do
+    context 'when the user can only update model selection' do
       before do
         allow(Ability).to receive(:allowed?).and_call_original
-        allow(Ability).to receive(:allowed?).with(current_user, :manage_self_hosted_models_settings).and_return(false)
+        allow(Ability).to receive(:allowed?).with(current_user, :read_ai_self_hosted_model).and_return(false)
       end
 
       context 'when attempting to update gitlab managed model feature settings' do
@@ -96,7 +96,7 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
           }
         end
 
-        it_behaves_like 'performs the right authorization'
+        it_behaves_like 'performs the right authorization', :update_ai_feature_setting
 
         it 'returns an error about missing permission' do
           request
@@ -147,7 +147,7 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
 
         before do
           allow(Ability).to receive(:allowed?).and_call_original
-          allow(Ability).to receive(:allowed?).with(current_user, :manage_instance_model_selection)
+          allow(Ability).to receive(:allowed?).with(current_user, :update_model_selection)
           request
         end
 
@@ -162,9 +162,70 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
       end
     end
 
-    context 'when the user has write access (can manage both self-hosted or instance model selection)' do
-      it_behaves_like 'performs the right instance model selection authorization'
-      it_behaves_like 'performs the right authorization'
+    context 'when the user can read but not update model selection' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(current_user, :update_model_selection).and_return(false)
+      end
+
+      context 'when attempting to update gitlab managed model feature settings' do
+        let(:mutation_params) do
+          {
+            features: ['DUO_CHAT'],
+            provider: 'VENDORED',
+            offered_model_ref: 'claude-sonnet'
+          }
+        end
+
+        it 'returns an error about the missing permission' do
+          request
+
+          expect(graphql_errors.pluck('message')).to contain_exactly(
+            "You don't have permission to update the setting offered_model_ref."
+          )
+        end
+      end
+
+      context 'when updating self-hosted model feature settings' do
+        let(:mutation_params) do
+          {
+            features: ['DUO_CHAT'],
+            provider: 'SELF_HOSTED',
+            ai_self_hosted_model_id: self_hosted_model.to_global_id.to_s
+          }
+        end
+
+        let(:mutation) do
+          graphql_mutation(
+            mutation_name, mutation_params, 'aiFeatureSettings { validGitlabModels { nodes { ref } } } errors'
+          )
+        end
+
+        it 'returns the valid GitLab-managed models' do
+          request
+
+          result = json_response['data']['aiFeatureSettingUpdate']
+
+          expect(result['errors']).to eq([])
+          expect(result['aiFeatureSettings'].first['validGitlabModels']['nodes']).not_to be_empty
+        end
+      end
+    end
+
+    context 'when the user has write access (can update both self-hosted models and model selection)' do
+      context 'when updating a GitLab-managed model' do
+        let(:mutation_params) do
+          {
+            features: ['DUO_CHAT'],
+            provider: 'VENDORED',
+            offered_model_ref: 'claude-sonnet'
+          }
+        end
+
+        it_behaves_like 'performs the right instance model selection authorization'
+      end
+
+      it_behaves_like 'performs the right authorization', :update_ai_feature_setting
 
       context 'when there are ActiveRecord validation errors' do
         let(:mutation_params) do
@@ -179,11 +240,90 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
           result = json_response['data']['aiFeatureSettingUpdate']
           expect(result['aiFeatureSettings']).to eq([])
           expect(result['errors']).to eq(["Self hosted model can't be blank"])
+          expect(result['errorCodes']).to eq([])
         end
 
         it 'does not update the AI feature setting' do
           request
           expect(feature_setting.reload.provider).to eq("vendored")
+        end
+      end
+
+      context 'when the selected GitLab-managed model requires purchased credits' do
+        let(:mutation_params) do
+          {
+            features: ['DUO_CHAT'],
+            provider: 'VENDORED',
+            offered_model_ref: 'claude-sonnet'
+          }
+        end
+
+        let(:model_definitions_service_response) do
+          definitions = fetch_model_definitions_example.deep_dup
+          definitions['models'].find { |model| model['identifier'] == 'claude-sonnet' }['requires_paid_credits'] = true
+
+          ServiceResponse.success(payload: definitions)
+        end
+
+        before do
+          allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+            allow(gate).to receive(:applies?).and_return(true)
+          end
+        end
+
+        it 'returns the error code alongside the unchanged error message', :aggregate_failures do
+          request
+
+          result = json_response['data']['aiFeatureSettingUpdate']
+
+          expect(result['errorCodes']).to eq(['MODEL_REQUIRES_CREDITS'])
+          expect(result['errors']).to contain_exactly(
+            "Offered model ref Selected model 'claude-sonnet' requires purchased GitLab Credits"
+          )
+        end
+
+        context 'when only one of the batched features fails on credits' do
+          let(:mutation_params) do
+            {
+              features: %w[DUO_CHAT CODE_COMPLETIONS],
+              provider: 'VENDORED',
+              offered_model_ref: 'claude-sonnet'
+            }
+          end
+
+          it 'returns the error code once', :aggregate_failures do
+            request
+
+            result = json_response['data']['aiFeatureSettingUpdate']
+
+            expect(result['errors'].length).to eq(2)
+            expect(result['errorCodes']).to eq(['MODEL_REQUIRES_CREDITS'])
+          end
+        end
+      end
+
+      context 'when the service returns a reason that is not an error code' do
+        let(:mutation_params) do
+          {
+            features: ['DUO_CHAT'],
+            provider: 'VENDORED',
+            offered_model_ref: 'claude-sonnet'
+          }
+        end
+
+        before do
+          allow_next_instance_of(::Ai::ModelSelection::UpdateSelfManagedModelSelectionService) do |service|
+            allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'boom', reason: :unknown))
+          end
+        end
+
+        it 'returns the error without an error code', :aggregate_failures do
+          request
+
+          result = json_response['data']['aiFeatureSettingUpdate']
+
+          expect(result['errors']).to eq(['boom'])
+          expect(result['errorCodes']).to eq([])
         end
       end
 
@@ -201,6 +341,138 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
 
           expect(result['aiFeatureSettings']).to eq([])
           expect(result['errors']).to eq(['At least one feature is required'])
+        end
+      end
+
+      context 'when the features array contains duplicates' do
+        let(:mutation_params) do
+          {
+            features: %w[DUO_CHAT DUO_CHAT CODE_GENERATIONS],
+            provider: 'VENDORED',
+            offered_model_ref: 'claude-sonnet'
+          }
+        end
+
+        it 'rejects the request without updating or creating any feature settings', :aggregate_failures do
+          expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          expect { request }
+            .to not_change { ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting.count }
+            .and not_change { ::Ai::FeatureSetting.count }
+
+          result = json_response['data']['aiFeatureSettingUpdate']
+
+          expect(result['aiFeatureSettings']).to eq([])
+          expect(result['errors']).to eq(['Features must not contain duplicates'])
+        end
+      end
+
+      context 'when the model catalog cannot be fetched' do
+        let(:model_definitions_service_response) { error_model_definitions_service_response }
+
+        context 'for GitLab-managed models' do
+          let(:mutation_params) do
+            {
+              features: %w[DUO_CHAT CODE_GENERATIONS],
+              provider: 'VENDORED',
+              offered_model_ref: 'claude-sonnet'
+            }
+          end
+
+          it 'returns the error once without updating or creating any feature settings', :aggregate_failures do
+            expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+            expect { request }
+              .to not_change { ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting.count }
+              .and not_change { ::Ai::FeatureSetting.count }
+
+            result = json_response['data']['aiFeatureSettingUpdate']
+
+            expect(result['aiFeatureSettings']).to eq([])
+            expect(result['errors']).to eq(['Something went wrong'])
+          end
+        end
+
+        context 'for self-hosted models' do
+          let(:mutation_params) do
+            {
+              features: ['CODE_GENERATIONS'],
+              provider: 'SELF_HOSTED',
+              ai_self_hosted_model_id: self_hosted_model.to_global_id.to_s
+            }
+          end
+
+          it 'still updates the feature settings', :aggregate_failures do
+            request
+
+            result = json_response['data']['aiFeatureSettingUpdate']
+
+            expect(result['errors']).to eq([])
+            expect(feature_setting.reload.provider).to eq('self_hosted')
+          end
+        end
+      end
+
+      context 'when updating more than one GitLab-managed model feature setting' do
+        let(:mutation_params) do
+          {
+            features: %w[DUO_CHAT CODE_COMPLETIONS],
+            provider: 'VENDORED',
+            offered_model_ref: 'gpt-4'
+          }
+        end
+
+        it 'fetches the model catalog once', :aggregate_failures do
+          expect(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch).once.and_call_original
+
+          request
+
+          result = json_response['data']['aiFeatureSettingUpdate']
+
+          expect(result['errors']).to eq([])
+          expect(result['aiFeatureSettings'].length).to eq(2)
+        end
+      end
+
+      context 'when the GitLab-managed model selection is unchanged' do
+        let(:mutation_params) do
+          {
+            features: ['DUO_CHAT'],
+            provider: 'VENDORED',
+            offered_model_ref: 'claude-sonnet'
+          }
+        end
+
+        let!(:existing_setting) do
+          create(:instance_model_selection_feature_setting, feature: :duo_chat, offered_model_ref: 'claude-sonnet',
+            model_definitions: fetch_model_definitions_example)
+        end
+
+        let!(:existing_feature_setting) do
+          create(:ai_feature_setting, feature: :duo_chat, provider: :vendored, self_hosted_model: nil)
+        end
+
+        it 'does not save or audit the feature settings again', :aggregate_failures do
+          expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          expect { request }
+            .to not_change { existing_setting.reload.updated_at }
+            .and not_change { existing_feature_setting.reload.updated_at }
+        end
+
+        it 'returns the unchanged feature setting with its selected model', :aggregate_failures do
+          request
+
+          result = json_response['data']['aiFeatureSettingUpdate']
+
+          expect(result['errors']).to eq([])
+          expect(result['aiFeatureSettings']).to contain_exactly(
+            a_hash_including(
+              'feature' => 'duo_chat',
+              'provider' => 'vendored',
+              'gitlabModel' => a_hash_including('ref' => 'claude-sonnet')
+            )
+          )
         end
       end
 
@@ -259,7 +531,9 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
                   'ref' => 'claude-sonnet',
                   'modelProvider' => 'Anthropic',
                   'modelDescription' => 'Fast, cost-effective responses.',
-                  'costIndicator' => '$$$'
+                  'costIndicator' => '$$$',
+                  'requiresPaidCredits' => false,
+                  'effortLevels' => %w[low medium high]
                 }
               )
             end
@@ -281,6 +555,41 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
             result = json_response['data']['aiFeatureSettingUpdate']
             expect(result['errors']).to eq([])
             expect(result['aiFeatureSettings']).not_to be_empty
+          end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL', :update_ai_feature_setting do
+            let(:user) { current_user }
+            let(:boundary_object) { :instance }
+            let(:authz_mutation) { graphql_mutation(mutation_name, mutation_params, 'errors') }
+            let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+          end
+
+          context 'with a granular token' do
+            let(:settings_mutation) do
+              graphql_mutation(mutation_name, mutation_params, 'errors aiFeatureSettings { feature }')
+            end
+
+            let(:settings_response) { graphql_mutation_response(mutation_name) }
+
+            it 'returns the feature settings to a token that can also read them', :aggregate_failures do
+              pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+                permissions: %i[update_duo_setting read_duo_setting])
+
+              post_graphql_mutation(settings_mutation, token: { personal_access_token: pat })
+
+              expect_graphql_errors_to_be_empty
+              expect(settings_response['aiFeatureSettings'].pluck('feature')).to eq(['duo_chat'])
+            end
+
+            it 'does not return the feature settings to a token that can only update them', :aggregate_failures do
+              pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+                permissions: :update_duo_setting)
+
+              post_graphql_mutation(settings_mutation, token: { personal_access_token: pat })
+
+              expect(graphql_errors).to be_present
+              expect(settings_response).to be_nil
+            end
           end
         end
 

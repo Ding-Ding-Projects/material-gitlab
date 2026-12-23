@@ -14,7 +14,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch, que
   end
 
   shared_examples 'parses SQL' do
-    it do
+    it 'parses the select statement types' do
       expect_next_instance_of(described_class::SelectStmt) do |select_stmt|
         expect(select_stmt).to receive(:types).and_return(Set.new)
       end

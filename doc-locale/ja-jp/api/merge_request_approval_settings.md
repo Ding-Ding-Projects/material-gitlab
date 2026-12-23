@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabにおけるマージリクエスト承認設定のREST APIに関するドキュメント。
 title: マージリクエスト承認設定API
 ---
@@ -29,7 +29,7 @@ title: マージリクエスト承認設定API
 GET /groups/:id/merge_request_approval_setting
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性        | 型           | 必須 | 説明 |
 |:-----------------|:---------------|:---------|:------------|
@@ -92,7 +92,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 PUT /groups/:id/merge_request_approval_setting
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                                            | 型              | 必須 | 説明 |
 |------------------------------------------------------|-------------------|----------|-------------|
@@ -167,7 +167,7 @@ curl --request PUT \
 GET /projects/:id/merge_request_approval_setting
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性        | 型           | 必須 | 説明 |
 |:-----------------|:---------------|:---------|:------------|
@@ -230,7 +230,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 PUT /projects/:id/merge_request_approval_setting
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                                            | 型              | 必須 | 説明 |
 |------------------------------------------------------|-------------------|----------|-------------|

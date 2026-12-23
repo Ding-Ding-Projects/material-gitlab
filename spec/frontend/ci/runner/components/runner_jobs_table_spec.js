@@ -77,7 +77,7 @@ describe('RunnerJobsTable', () => {
       );
 
       expect(findCell({ field: 'project' }).text()).toBe(project.name);
-      expect(findCell({ field: 'project' }).find('a').attributes('href')).toBe(project.webUrl);
+      expect(findCell({ field: 'project' }).find('a').attributes('href')).toBe(project.webPath);
 
       expect(findCell({ field: 'commit' }).text()).toBe(shortSha);
       expect(findCell({ field: 'commit' }).find('a').attributes('href')).toBe(commitPath);

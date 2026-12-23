@@ -29,12 +29,12 @@ RSpec.describe AppSec::Dast::ScannerProfiles::CreateService, :dynamic_analysis,
   end
 
   describe '#execute' do
-    subject { described_class.new(project: project, current_user: user, params: params).execute }
+    subject(:result) { described_class.new(project: project, current_user: user, params: params).execute }
 
-    let(:status) { subject.status }
-    let(:message) { subject.message }
-    let(:errors) { subject.errors }
-    let(:payload) { subject.payload }
+    let(:status) { result.status }
+    let(:message) { result.message }
+    let(:errors) { result.errors }
+    let(:payload) { result.payload }
 
     context 'when a user does not have access to a project' do
       let(:project) { create(:project) }
@@ -72,7 +72,7 @@ RSpec.describe AppSec::Dast::ScannerProfiles::CreateService, :dynamic_analysis,
       end
 
       it 'creates a dast_scanner_profile' do
-        expect { subject }.to change { DastScannerProfile.count }.by(1)
+        expect { result }.to change { DastScannerProfile.count }.by(1)
       end
 
       it 'creates a dast_scanner_profile with the given params' do
@@ -120,7 +120,7 @@ RSpec.describe AppSec::Dast::ScannerProfiles::CreateService, :dynamic_analysis,
         end
 
         it 'does not create a new dast_scanner_profile' do
-          expect { subject }.not_to change { DastScannerProfile.count }
+          expect { result }.not_to change { DastScannerProfile.count }
         end
 
         it 'returns an error status' do

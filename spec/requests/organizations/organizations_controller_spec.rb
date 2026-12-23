@@ -15,7 +15,7 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
         let_it_be(:user) { create(:admin) }
 
         it_behaves_like 'organization - successful response'
-        it_behaves_like 'organization - action disabled by ui_for_organizations_enabled?'
+        it_behaves_like 'organization - action disabled by org_pages release flag'
       end
 
       context 'as an organization owner' do
@@ -26,7 +26,7 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
         end
 
         it_behaves_like 'organization - successful response'
-        it_behaves_like 'organization - action disabled by ui_for_organizations_enabled?'
+        it_behaves_like 'organization - action disabled by org_pages release flag'
       end
     end
   end
@@ -35,9 +35,9 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
     context 'when the user is not signed in' do
       it_behaves_like 'organization - redirects to sign in page'
 
-      context 'when `ui_for_organizations` feature flag is disabled' do
+      context 'when the org_pages release flag is disabled' do
         before do
-          stub_feature_flags(ui_for_organizations: false)
+          stub_organization_release(org_pages: false)
         end
 
         it_behaves_like 'organization - redirects to sign in page'
@@ -59,7 +59,7 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
         let_it_be(:user) { create(:user) }
 
         it_behaves_like 'organization - not found response'
-        it_behaves_like 'organization - action disabled by ui_for_organizations_enabled?'
+        it_behaves_like 'organization - action disabled by org_pages release flag'
       end
     end
   end
@@ -76,7 +76,7 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
         let_it_be(:user) { create(:user) }
 
         it_behaves_like 'organization - successful response'
-        it_behaves_like 'organization - action disabled by ui_for_organizations_enabled?'
+        it_behaves_like 'organization - action disabled by org_pages release flag'
       end
     end
   end
@@ -84,7 +84,7 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
   shared_examples 'controller action that does not require authentication' do
     context 'when the user is not logged in' do
       it_behaves_like 'organization - not found response'
-      it_behaves_like 'organization - action disabled by ui_for_organizations_enabled?'
+      it_behaves_like 'organization - action disabled by org_pages release flag'
     end
 
     it_behaves_like 'when the user is signed in'
@@ -237,7 +237,7 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
 
         let_it_be(:group) { create(:group, :private, organization: organization) }
         let_it_be(:events) do
-          create_list(:event, limit, :created, target: create(:milestone, group: group), group: group)
+          create_list(:event, limit, :created, target: create(:milestone, group: group), group: group, project: nil)
         end
 
         let_it_be(:private_group) { create(:group, :private, organization: organization) }
@@ -247,6 +247,7 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
             limit,
             :created,
             group: private_group,
+            project: nil,
             target: create(:milestone, group: private_group)
           )
         end
@@ -265,6 +266,37 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
           expect(json_response['events'].size).to eq(limit)
         end
       end
+
+      context 'when user has access to a group in another organization' do
+        let_it_be(:group) { create(:group, :private, organization: organization) }
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:other_group) { create(:group, organization: other_organization) }
+
+        let_it_be(:event) do
+          create(:event, :created, group: group, project: nil, target: create(:milestone, group: group))
+        end
+
+        let_it_be(:other_event) do
+          create(:event, :created, group: other_group, project: nil, target: create(:milestone, group: other_group))
+        end
+
+        before_all do
+          group.add_developer(user)
+          other_group.add_developer(user)
+        end
+
+        before do
+          sign_in(user)
+        end
+
+        it 'only returns events from groups in the requested organization', :aggregate_failures do
+          get activity_organization_path(organization, format: :json)
+
+          expect(response.media_type).to eq('application/json')
+          expect(json_response['events'].size).to eq(1)
+          expect(json_response['events'].first['resource_parent']['full_path']).to eq(group.full_path)
+        end
+      end
     end
   end
 
@@ -272,25 +304,110 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
     subject(:gitlab_request) { get groups_and_projects_organization_path(organization) }
 
     it_behaves_like 'controller action that does not require authentication'
+
+    context 'when signed in as an organization owner' do
+      let_it_be(:user) { create(:user) }
+
+      before_all do
+        create(:organization_owner, organization: organization, user: user)
+      end
+
+      before do
+        sign_in(user)
+      end
+
+      it 'pushes the org_linked_group release as enabled' do
+        gitlab_request
+
+        expect(response.body).to have_pushed_frontend_feature_flags(orgLinkedGroup: true)
+      end
+
+      context 'when the org_linked_group release is disabled' do
+        before do
+          stub_organization_release(org_linked_group: false)
+        end
+
+        it 'pushes the release as disabled' do
+          gitlab_request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(orgLinkedGroup: false)
+        end
+      end
+    end
   end
 
   describe 'GET #users' do
     subject(:gitlab_request) { get users_organization_path(organization) }
 
     it_behaves_like 'controller action that requires authentication by an organization user'
+
+    context 'when the user is a member but not an owner' do
+      let_it_be(:user) { create(:user) }
+
+      before_all do
+        create(:organization_user, organization: organization, user: user)
+      end
+
+      before do
+        sign_in(user)
+      end
+
+      it_behaves_like 'organization - not found response'
+    end
+
+    context 'when the user is an auditor who is not a member', if: Gitlab.ee? do
+      let(:user) { create(:user, :auditor) }
+
+      before do
+        stub_licensed_features(auditor_user: true)
+        sign_in(user)
+      end
+
+      it_behaves_like 'organization - not found response'
+    end
   end
 
   describe 'GET #new' do
     subject(:gitlab_request) { get new_organization_path }
 
     context 'when on GitLab.com', :saas do
-      it_behaves_like 'controller action that requires authentication by any user'
+      context 'when the user is not signed in' do
+        it_behaves_like 'organization - redirects to sign in page'
+      end
 
-      context 'when user is signed in and `organization_switching` feature flag is disabled' do
+      context 'when the user is signed in' do
+        before do
+          sign_in(user)
+        end
+
+        context 'as as admin', :enable_admin_mode do
+          let_it_be(:user) { create(:admin) }
+
+          it_behaves_like 'organization - successful response'
+        end
+
+        context 'as an organization owner' do
+          let_it_be(:user) { create(:user) }
+
+          before do
+            create(:organization_owner, organization: organization, user: user)
+          end
+
+          it_behaves_like 'organization - successful response'
+        end
+
+        context 'with no association to an organization' do
+          let_it_be(:user) { create(:user) }
+
+          it_behaves_like 'organization - successful response'
+        end
+      end
+
+      context 'when user is signed in and `org_creation` release flag is disabled' do
         let_it_be(:user) { create(:user) }
 
         before do
-          stub_feature_flags(organization_switching: false)
+          stub_organization_release(org_creation: false)
           sign_in(user)
         end
 
@@ -302,9 +419,9 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
       context 'when the user is not signed in' do
         it_behaves_like 'organization - redirects to sign in page'
 
-        context 'when `ui_for_organizations` feature flag is disabled' do
+        context 'when the org_pages release flag is disabled' do
           before do
-            stub_feature_flags(ui_for_organizations: false)
+            stub_organization_release(org_pages: false)
           end
 
           it_behaves_like 'organization - redirects to sign in page'
@@ -326,7 +443,48 @@ RSpec.describe Organizations::OrganizationsController, feature_category: :organi
   describe 'GET #index' do
     subject(:gitlab_request) { get organizations_path }
 
-    it_behaves_like 'controller action that requires authentication by any user'
+    context 'when the user is not signed in' do
+      it_behaves_like 'organization - redirects to sign in page'
+    end
+
+    context 'when the user is signed in' do
+      let_it_be(:user) { create(:user) }
+
+      before do
+        sign_in(user)
+      end
+
+      context 'when on self-managed' do
+        it_behaves_like 'organization - successful response'
+
+        context 'when the your_work_sidebar_org_menu_item release flag is disabled' do
+          before do
+            stub_organization_release(your_work_sidebar_org_menu_item: false)
+          end
+
+          it_behaves_like 'organization - not found response'
+        end
+      end
+
+      context 'when on GitLab.com', :saas do
+        it_behaves_like 'organization - not found response'
+
+        context 'when the user has an active non-default organization' do
+          let_it_be(:organization) { create(:organization) }
+          let_it_be(:user) { create(:user, organizations: [organization]) }
+
+          it_behaves_like 'organization - successful response'
+        end
+
+        context 'when the your_work_sidebar_org_menu_item release flag is also disabled' do
+          before do
+            stub_organization_release(your_work_sidebar_org_menu_item: false)
+          end
+
+          it_behaves_like 'organization - not found response'
+        end
+      end
+    end
   end
 
   describe 'POST #preview_markdown' do

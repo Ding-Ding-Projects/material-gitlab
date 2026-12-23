@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ::EE::API::Entities::DeploymentExtended do
-  subject { ::API::Entities::DeploymentExtended.new(deployment).as_json }
+  subject(:json) { ::API::Entities::DeploymentExtended.new(deployment).as_json }
 
   describe '#as_json' do
     let(:deployment) { create(:deployment, :blocked) }
@@ -32,16 +32,16 @@ RSpec.describe ::EE::API::Entities::DeploymentExtended do
     end
 
     it 'includes pending_approval_count' do
-      expect(subject[:pending_approval_count]).to eq(1)
+      expect(json[:pending_approval_count]).to eq(1)
     end
 
     it 'includes approvals', :aggregate_failures do
-      expect(subject[:approvals].length).to eq(1)
-      expect(subject.dig(:approvals, 0, :status)).to eq("approved")
+      expect(json[:approvals].length).to eq(1)
+      expect(json.dig(:approvals, 0, :status)).to eq("approved")
     end
 
     it 'includes approval summary' do
-      expect(subject[:approval_summary][:rules].first[:required_approvals]).to eq(2)
+      expect(json[:approval_summary][:rules].first[:required_approvals]).to eq(2)
     end
   end
 end

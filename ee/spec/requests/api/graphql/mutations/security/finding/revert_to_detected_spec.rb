@@ -73,6 +73,17 @@ RSpec.describe Mutations::Security::Finding::RevertToDetected, feature_category:
           security_finding.project.add_maintainer(current_user)
         end
 
+        context 'when the comment exceeds the maximum length' do
+          let(:comment) { 'a' * (::Vulnerabilities::StateTransition::COMMENT_MAX_LENGTH + 1) }
+          let(:mutation_input) { { uuid: security_finding.uuid.to_s, comment: comment } }
+
+          it 'returns a validation error and does not write a state transition' do
+            expect { run_mutation }.not_to change { Vulnerabilities::StateTransition.count }
+
+            expect(graphql_errors).to include(a_hash_including('message' => include('too long')))
+          end
+        end
+
         shared_examples 'properly sets the security finding state' do
           it 'sets the security finding state to detected' do
             run_mutation
@@ -177,5 +188,37 @@ RSpec.describe Mutations::Security::Finding::RevertToDetected, feature_category:
 
       it_behaves_like 'a mutation that returns a top-level access error'
     end
+  end
+
+  describe 'fine-grained token authorization' do
+    let_it_be(:security_finding) { create(:security_finding, :with_finding_data) }
+    let_it_be(:user) { create(:user, maintainer_of: security_finding.project) }
+    let_it_be_with_reload(:vulnerability) { create(:vulnerability, project: security_finding.project) }
+    let_it_be(:vulnerability_finding) do
+      create(:vulnerabilities_finding, vulnerability: vulnerability, uuid: security_finding.uuid)
+    end
+
+    let(:boundary_object) { security_finding.project }
+    let(:mutation_name) { :security_finding_revert_to_detected }
+    let(:input_without_path) { { uuid: security_finding.uuid.to_s } }
+
+    before do
+      stub_licensed_features(security_dashboard: true)
+      vulnerability.update_columns(state: :dismissed, finding_id: vulnerability_finding.id)
+    end
+
+    def observed_state
+      vulnerability.reload.state
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :revert_vulnerability do
+      let(:authz_mutation) do
+        graphql_mutation(mutation_name, input_without_path.merge(project_path: boundary_object.full_path), 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'a security finding mutation with an optional project path', :revert_vulnerability
   end
 end

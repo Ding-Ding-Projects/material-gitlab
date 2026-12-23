@@ -7,6 +7,10 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   include AvatarsHelper
   include NumbersHelper
 
+  let(:current_user) { build_stubbed(:user) }
+  let(:group) { build_stubbed(:group) }
+  let(:user) { build_stubbed(:user) }
+
   describe '#group_icon_url' do
     it 'returns an url for the avatar' do
       group = create(:group, :with_avatar)
@@ -22,8 +26,9 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#group_lfs_status' do
+    let_it_be(:creator) { create(:user) }
     let_it_be_with_reload(:group) { create(:group) }
-    let_it_be_with_reload(:project) { create(:project, namespace_id: group.id) }
+    let_it_be_with_reload(:project) { create(:project, namespace: group, creator: creator) }
 
     before do
       allow(Gitlab.config.lfs).to receive(:enabled).and_return(true)
@@ -46,7 +51,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     end
 
     context 'more than one project in group' do
-      let_it_be_with_reload(:another_project) { create(:project, namespace_id: group.id) }
+      let_it_be(:another_project) { create(:project, namespace: group, creator: creator) }
 
       context 'LFS enabled in group' do
         before do
@@ -83,7 +88,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#push_group_breadcrumbs' do
-    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be(:group) { create(:group) }
     let_it_be(:nested_group) { create(:group, parent: group) }
     let_it_be(:deep_nested_group) { create(:group, parent: nested_group) }
     let_it_be(:very_deep_nested_group) { create(:group, parent: deep_nested_group) }
@@ -108,20 +113,29 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
         helper.push_group_breadcrumbs(very_deep_nested_group)
       end.not_to exceed_query_limit(control)
     end
+
+    it 'does not escape special characters such as ampersands in the name' do
+      group_with_special_chars = build_stubbed(:group, name: 'Digital & Clients')
+
+      expect(helper).to receive(:push_to_schema_breadcrumb)
+        .with('Digital & Clients', group_path(group_with_special_chars), nil)
+
+      helper.push_group_breadcrumbs(group_with_special_chars)
+    end
   end
 
   describe '#share_with_group_lock_help_text' do
     context 'traversal queries' do
-      let_it_be_with_reload(:root_group) { create(:group) }
-      let_it_be_with_reload(:subgroup) { create(:group, parent: root_group) }
-      let_it_be_with_reload(:sub_subgroup) { create(:group, parent: subgroup) }
       let_it_be(:root_owner) { create(:user) }
       let_it_be(:sub_owner) { create(:user) }
       let_it_be(:sub_sub_owner) { create(:user) }
+      let_it_be_with_reload(:root_group) { create(:group, owners: root_owner) }
+      let_it_be_with_reload(:subgroup) { create(:group, parent: root_group, owners: sub_owner) }
+      let_it_be_with_reload(:sub_subgroup) { create(:group, parent: subgroup, owners: sub_sub_owner) }
 
       let(:possible_help_texts) do
         {
-          default_help: "Applied to all subgroups unless overridden by a group owner.",
+          default_help: s_("GroupSettings|Applies to all subgroups. If you clear this checkbox later, subgroups keep the setting on. Groups already added to projects lose access while the setting is on, and get it back when it's off."),
           ancestor_locked_but_you_can_override: %r{This setting is applied on <a .+>.+</a>\. You can override the setting or .+},
           ancestor_locked_so_ask_the_owner: /This setting is applied on .+\. To share projects in this group with another group, ask the owner to override the setting or remove the share with group lock from .+/,
           ancestor_locked_and_has_been_overridden: /This setting is applied on .+ and has been overridden on this subgroup/
@@ -144,12 +158,6 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
       end
 
       subject { helper.share_with_group_lock_help_text(sub_subgroup) }
-
-      before_all do
-        root_group.add_owner(root_owner)
-        subgroup.add_owner(sub_owner)
-        sub_subgroup.add_owner(sub_sub_owner)
-      end
 
       shared_examples 'correct ancestor order' do
         # rubocop:disable Layout/SpaceBeforeComma
@@ -217,29 +225,28 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#can_disable_group_emails?' do
-    let_it_be(:current_user) { create(:user) }
-    let_it_be(:group, freeze: false) { create(:group, name: 'group') }
-    let_it_be(:subgroup) { create(:group, name: 'subgroup', parent: group) }
+    let(:group) { build_stubbed(:group, name: 'group') }
+    let(:subgroup) { build_stubbed(:group, name: 'subgroup', parent: group) }
 
     before do
       allow(helper).to receive(:current_user) { current_user }
     end
 
     it 'returns true for the group owner' do
-      allow(helper).to receive(:can?).with(current_user, :set_emails_disabled, group) { true }
+      allow(helper).to receive(:can?).with(current_user, :set_emails_disabled, group).and_return(true)
 
       expect(helper.can_disable_group_emails?(group)).to be_truthy
     end
 
     it 'returns false for anyone else' do
-      allow(helper).to receive(:can?).with(current_user, :set_emails_disabled, group) { false }
+      allow(helper).to receive(:can?).with(current_user, :set_emails_disabled, group).and_return(false)
 
       expect(helper.can_disable_group_emails?(group)).to be_falsey
     end
 
     context 'when subgroups' do
       before do
-        allow(helper).to receive(:can?).with(current_user, :set_emails_disabled, subgroup) { true }
+        allow(helper).to receive(:can?).with(current_user, :set_emails_disabled, subgroup).and_return(true)
       end
 
       it 'returns false if parent group is disabling emails' do
@@ -257,16 +264,14 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#can_set_group_diff_preview_in_email?' do
-    let_it_be(:group, freeze: false) { create(:group, name: 'group') }
-    let_it_be(:subgroup) { create(:group, name: 'subgroup', parent: group) }
+    let_it_be(:group_owner) { create(:user) }
+    let_it_be(:group_maintainer) { create(:user) }
 
-    let_it_be(:current_user) { create(:user) }
-    let_it_be(:group_owner)  { create(:group_member, :owner, group: group, user: create(:user)).user }
-    let_it_be(:group_maintainer) { create(:group_member, :maintainer, group: group, user: create(:user)).user }
-
-    before do
-      group.update_attribute(:show_diff_preview_in_email, true)
+    let_it_be_with_reload(:group) do
+      create(:group, name: 'group', owners: group_owner, maintainers: group_maintainer)
     end
+
+    let(:subgroup) { create(:group, name: 'subgroup', parent: group) }
 
     it 'returns true for an owner of the group' do
       allow(helper).to receive(:current_user) { group_owner }
@@ -289,7 +294,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     context 'respects the settings of a parent group' do
       context 'when a parent group has disabled diff previews' do
         before do
-          group.update_attribute(:show_diff_preview_in_email, false)
+          allow(group).to receive(:show_diff_preview_in_email?).and_return(false)
         end
 
         it 'returns false for all users' do
@@ -307,9 +312,6 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#can_update_default_branch_protection?' do
-    let_it_be(:current_user) { create(:user) }
-    let_it_be(:group, freeze: false) { create(:group) }
-
     subject { helper.can_update_default_branch_protection?(group) }
 
     before do
@@ -318,7 +320,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
     context 'for users who can update default branch protection of the group' do
       before do
-        allow(helper).to receive(:can?).with(current_user, :update_default_branch_protection, group) { true }
+        allow(helper).to receive(:can?).with(current_user, :update_default_branch_protection, group).and_return(true)
       end
 
       it { is_expected.to be_truthy }
@@ -326,7 +328,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
     context 'for users who cannot update default branch protection of the group' do
       before do
-        allow(helper).to receive(:can?).with(current_user, :update_default_branch_protection, group) { false }
+        allow(helper).to receive(:can?).with(current_user, :update_default_branch_protection, group).and_return(false)
       end
 
       it { is_expected.to be_falsey }
@@ -363,13 +365,11 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
   describe '#render_setting_to_allow_project_access_token_creation?' do
     let_it_be(:current_user) { create(:user) }
-    let_it_be(:parent) { create(:group) }
-    let_it_be(:group, freeze: false) { create(:group, parent: parent) }
+    let_it_be(:parent) { create(:group, owners: current_user) }
+    let_it_be(:group) { create(:group, parent: parent) }
 
     before do
       allow(helper).to receive(:current_user) { current_user }
-      parent.add_owner(current_user)
-      group.add_owner(current_user)
     end
 
     it 'returns true if group is root' do
@@ -381,41 +381,38 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#can_admin_group_member?' do
-    let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:group, freeze: false) { create(:group) }
+  describe 'group member permission helpers' do
+    let_it_be(:owner) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, owners: owner) }
+
+    let(:current_user) { user }
 
     before do
-      allow(helper).to receive(:current_user) { user }
+      allow(helper).to receive(:current_user) { current_user }
     end
 
-    it 'returns true when current_user can admin members' do
-      group.add_owner(user)
+    describe '#can_admin_group_member?' do
+      subject { helper.can_admin_group_member?(group) }
 
-      expect(helper.can_admin_group_member?(group)).to be(true)
+      it { is_expected.to be(false) }
+
+      context 'when current_user can admin members' do
+        let(:current_user) { owner }
+
+        it { is_expected.to be(true) }
+      end
     end
 
-    it 'returns false when current_user can not admin members' do
-      expect(helper.can_admin_group_member?(group)).to be(false)
-    end
-  end
+    describe '#can_invite_group_member?' do
+      subject { helper.can_invite_group_member?(group) }
 
-  describe '#can_invite_group_member?' do
-    let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:group, freeze: false) { create(:group) }
+      it { is_expected.to be(false) }
 
-    before do
-      allow(helper).to receive(:current_user) { user }
-    end
+      context 'when current_user can invite members' do
+        let(:current_user) { owner }
 
-    it 'returns true when current_user can invite members' do
-      group.add_owner(user)
-
-      expect(helper.can_invite_group_member?(group)).to be(true)
-    end
-
-    it 'returns false when current_user can not invite members' do
-      expect(helper.can_invite_group_member?(group)).to be(false)
+        it { is_expected.to be(true) }
+      end
     end
   end
 
@@ -426,11 +423,12 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#subgroup_creation_data' do
-    let_it_be(:name) { 'parent group' }
-    let_it_be(:user) { build(:user) }
-    let_it_be(:group) { build(:group, name: name) }
-    let_it_be(:subgroup) { build(:group, parent: group) }
+    let(:name) { 'parent group' }
+    let(:user) { build(:user) }
+    let(:group) { build(:group, name: name) }
+    let(:subgroup) { build(:group, parent: group) }
 
+    # `current_user` is required by the EE override of `subgroup_creation_data`.
     before do
       allow(helper).to receive(:current_user) { user }
     end
@@ -457,7 +455,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#group_name_and_path_app_data' do
-    let_it_be(:root_url) { 'https://gitlab.com/' }
+    let(:root_url) { 'https://gitlab.com/' }
 
     before do
       allow(Gitlab.config.mattermost).to receive(:enabled).and_return(true)
@@ -475,35 +473,51 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#groups_show_app_data' do
-    let_it_be(:group, freeze: false) { create(:group) }
-    let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:initial_sort) { 'created_asc' }
+    let(:initial_sort) { 'created_asc' }
+    let(:group) { build_stubbed(:group, organization: organization) }
+
+    subject(:app_data) { Gitlab::Json.parse(helper.groups_show_app_data(group)) }
 
     before do
-      allow(helper).to receive(:current_user).and_return(user)
-      allow(helper).to receive(:can?).with(user, :create_subgroup, group) { true }
-      allow(helper).to receive(:can?).with(user, :create_projects, group) { true }
-      allow(helper).to receive(:group_project_list_sort_by).and_return(initial_sort)
+      allow(helper).to receive(:can?).with(user, :create_subgroup, group).and_return(true)
+      allow(helper).to receive(:can?).with(user, :create_projects, group).and_return(true)
+      allow(helper).to receive_messages(current_user: user, group_project_list_sort_by: initial_sort)
     end
 
-    it 'returns expected json' do
-      expect(Gitlab::Json.parse(helper.groups_show_app_data(group))).to match(
-        {
-          'subgroups_and_projects_endpoint' => group_children_path(group, format: :json),
-          'initial_sort' => initial_sort,
-          'full_path' => group.full_path,
-          'new_subgroup_path' => "/groups/new?parent_id=#{group.id}#create-group-pane",
-          'new_project_path' => "/projects/new?namespace_id=#{group.id}",
-          'empty_projects_illustration' => including('illustrations/empty-state/empty-projects-md'),
-          'can_create_subgroups' => true,
-          'can_create_projects' => true
-        }
-      )
+    context 'when group is in the default organization' do
+      let(:organization) { build_stubbed(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- the paths branch on the default organization so we need to test this
+
+      it 'returns expected json' do
+        expect(app_data).to match(
+          {
+            'subgroups_and_projects_endpoint' => group_children_path(group, format: :json),
+            'initial_sort' => initial_sort,
+            'full_path' => group.full_path,
+            'new_subgroup_path' => "/groups/new?parent_id=#{group.id}#create-group-pane",
+            'new_project_path' => "/projects/new?namespace_id=#{group.id}",
+            'empty_projects_illustration' => including('illustrations/empty-state/empty-projects-md'),
+            'can_create_subgroups' => true,
+            'can_create_projects' => true
+          }
+        )
+      end
+    end
+
+    context 'when group is in a non-default organization' do
+      let(:organization) { build_stubbed(:organization) }
+
+      it 'returns organization-scoped new subgroup and project paths' do
+        expect(app_data).to include(
+          'new_subgroup_path' => "/o/#{organization.path}/groups/new?parent_id=#{group.id}#create-group-pane",
+          'new_project_path' => "/o/#{organization.path}/projects/new?namespace_id=#{group.id}"
+        )
+      end
     end
   end
 
   describe '#show_group_readme?' do
     let_it_be_with_refind(:group) { create(:group, :public) }
+    let_it_be(:readme_author) { create(:user) }
     let_it_be(:current_user) { nil }
 
     before do
@@ -511,20 +525,20 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     end
 
     context 'when project is public' do
-      let_it_be(:project) { create(:project, :public, :readme, group: group, path: 'gitlab-profile') }
+      let_it_be(:project) do
+        create(:project, :public, :readme, group: group, path: 'gitlab-profile', creator: readme_author)
+      end
 
       it { expect(helper.show_group_readme?(group)).to be(true) }
     end
 
     context 'when project is private' do
-      let_it_be(:project) { create(:project, :private, :readme, group: group, path: 'gitlab-profile') }
+      let_it_be(:project) do
+        create(:project, :private, :readme, group: group, path: 'gitlab-profile', creator: readme_author)
+      end
 
       context 'when user can see the project' do
-        let_it_be(:current_user) { create(:user) }
-
-        before do
-          project.add_developer(current_user)
-        end
+        let_it_be(:current_user) { create(:user, developer_of: project) }
 
         it { expect(helper.show_group_readme?(group)).to be(true) }
       end
@@ -535,8 +549,39 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     end
   end
 
+  describe '#show_group_overview_sidebar?' do
+    let_it_be(:group) { build_stubbed(:group) }
+    let_it_be(:subgroup) { build_stubbed(:group, parent: group) }
+
+    it 'returns true for a top-level group' do
+      expect(helper.show_group_overview_sidebar?(group)).to be(true)
+    end
+
+    it 'returns false for a subgroup' do
+      expect(helper.show_group_overview_sidebar?(subgroup)).to be(false)
+    end
+
+    context 'when group_overview_sidebar feature flag is disabled' do
+      before do
+        stub_feature_flags(group_overview_sidebar: false)
+      end
+
+      it 'returns false for a top-level group' do
+        expect(helper.show_group_overview_sidebar?(group)).to be(false)
+      end
+    end
+  end
+
+  describe '#show_trial_first_steps_checklist?' do
+    it 'returns false' do
+      allow(helper).to receive(:current_user).and_return(nil)
+
+      expect(helper.show_trial_first_steps_checklist?(build_stubbed(:group))).to be(false)
+    end
+  end
+
   describe '#group_archive_settings_app_data' do
-    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be_with_reload(:group) { create(:group) }
 
     subject { helper.group_archive_settings_app_data(group) }
 
@@ -550,7 +595,13 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     end
 
     context 'when group is marked for deletion' do
-      let_it_be(:group, freeze: false) { create(:group, :deletion_scheduled) }
+      let_it_be_with_reload(:group) { create(:group, :deletion_scheduled) }
+
+      it { is_expected.to match(hash_including(marked_for_deletion: 'true')) }
+    end
+
+    context 'when group deletion is in progress' do
+      let_it_be_with_reload(:group) { create(:group, state: :deletion_in_progress) }
 
       it { is_expected.to match(hash_including(marked_for_deletion: 'true')) }
     end
@@ -558,7 +609,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
   describe '#group_unarchive_settings_app_data' do
     let_it_be_with_reload(:ancestor) { create(:group) }
-    let_it_be(:group, freeze: false) { create(:group, parent: ancestor) }
+    let_it_be_with_reload(:group) { create(:group, parent: ancestor) }
 
     subject { helper.group_unarchive_settings_app_data(group) }
 
@@ -603,7 +654,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     end
 
     context "instance setting is blank" do
-      let(:instance_setting) { nil }
+      let(:instance_setting) { '' }
 
       it { is_expected.to contain_exactly([_("Both SSH and HTTP(S)"), "all"], [_("Only SSH"), "ssh"], [_("Only HTTP(S)"), "http"]) }
     end
@@ -624,27 +675,27 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   describe '#new_custom_emoji_path' do
     subject { helper.new_custom_emoji_path(group) }
 
-    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be_with_reload(:group) { create(:group) }
 
     context 'with nil group' do
       let(:group) { nil }
 
-      it { is_expected.to eq(nil) }
+      it { is_expected.to be_nil }
     end
 
     context 'with current_user who has no permissions' do
       before do
-        allow(helper).to receive(:current_user).and_return(create(:user))
+        allow(helper).to receive(:current_user).and_return(build_stubbed(:user))
       end
 
-      it { is_expected.to eq(nil) }
+      it { is_expected.to be_nil }
     end
 
     context 'with current_user who has permissions' do
+      let_it_be(:owner) { create(:user, owner_of: group) }
+
       before do
-        user = create(:user)
-        group.add_owner(user)
-        allow(helper).to receive(:current_user).and_return(user)
+        allow(helper).to receive(:current_user).and_return(owner)
       end
 
       it { is_expected.to eq(new_group_custom_emoji_path(group)) }
@@ -652,26 +703,24 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#show_prevent_inviting_groups_outside_hierarchy_setting?' do
-    let_it_be(:group, freeze: false) { create(:group) }
-
     it 'returns true for a root group' do
-      expect(helper.show_prevent_inviting_groups_outside_hierarchy_setting?(group)).to eq(true)
+      expect(helper.show_prevent_inviting_groups_outside_hierarchy_setting?(group)).to be(true)
     end
 
     it 'returns false for a subgroup' do
-      subgroup = create(:group, parent: group)
+      subgroup = build_stubbed(:group, parent: group)
 
-      expect(helper.show_prevent_inviting_groups_outside_hierarchy_setting?(subgroup)).to eq(false)
+      expect(helper.show_prevent_inviting_groups_outside_hierarchy_setting?(subgroup)).to be(false)
     end
   end
 
   describe '#groups_list_with_filtered_search_app_data' do
-    let_it_be(:endpoint) { '/groups' }
-    let_it_be(:user, freeze: false) { create(:user) }
+    let(:endpoint) { '/groups' }
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
-      allow(user).to receive(:can_create_group?).and_return(true)
+      allow(helper).to receive(:can?).and_call_original
+      allow(helper).to receive(:can?).with(user, :create_group).and_return(true)
     end
 
     it 'returns expected json' do
@@ -687,14 +736,12 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#group_merge_requests' do
-    let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:group, freeze: false) { create(:group) }
-    let_it_be(:project) { create(:project, namespace: group) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group, owners: user) }
+    let_it_be(:project) { create(:project, namespace: group, creator: user) }
     let_it_be(:merge_request) { create(:merge_request, :simple, source_project: project, target_project: project) }
 
     before do
-      group.add_owner(user)
-
       allow(helper).to receive(:current_user).and_return(user)
     end
 
@@ -705,9 +752,6 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
   describe '#step_up_auth_provider_options_for_select' do
     using RSpec::Parameterized::TableSyntax
-
-    let_it_be(:group, freeze: false) { create(:group) }
-    let_it_be(:current_user) { create(:user, owner_of: group) }
 
     let(:omniauth_provider_oidc) do
       build(:omniauth_provider_config, :with_namespace_scope)
@@ -740,7 +784,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
   end
 
   describe '#group_more_action_data' do
-    let_it_be(:user, freeze: false) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
     let_it_be_with_reload(:group) { create(:group, :public) }
 
     before do
@@ -749,23 +793,20 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
 
     subject(:result) { helper.group_more_action_data(group) }
 
-    it 'returns expected values' do
-      serialized_group = GroupChildSerializer.new(current_user: user).represent(group).to_json
-
-      expect(result).to include({
-        group: serialized_group,
-        dashboard_path: '/dashboard/groups'
-      })
-    end
-
     context 'when user has no access request' do
-      context 'when user can request access' do
-        specify { expect(result[:can_request_access]).to eq('true') }
+      it 'returns expected values and allows requesting access', :aggregate_failures do
+        serialized_group = GroupChildSerializer.new(current_user: user).represent(group).to_json
+
+        expect(result).to include({
+          group: serialized_group,
+          dashboard_path: '/dashboard/groups'
+        })
+        expect(result[:can_request_access]).to eq('true')
       end
 
       context 'when user cannot request access' do
         before do
-          group.update!(request_access_enabled: false)
+          allow(group).to receive(:request_access_enabled).and_return(false)
         end
 
         specify { expect(result[:can_request_access]).to eq('false') }
@@ -773,12 +814,13 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     end
 
     context 'when user has existing access request' do
-      let_it_be(:access_request, freeze: false) { create(:group_member, :guest, :access_request, group: group, user: user) }
+      let_it_be_with_reload(:access_request) do
+        create(:group_member, :guest, :access_request, source: group, user: user)
+      end
 
-      specify { expect(result[:can_request_access]).to eq('false') }
-
-      context 'when user can withdraw access request' do
-        specify { expect(result[:can_withdraw_access_request]).to eq('true') }
+      it 'does not allow requesting access and allows withdrawing the request', :aggregate_failures do
+        expect(result[:can_request_access]).to eq('false')
+        expect(result[:can_withdraw_access_request]).to eq('true')
       end
 
       context 'when user cannot withdraw access request' do
@@ -831,7 +873,7 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
     end
 
     context 'when the group is a subgroup' do
-      let_it_be(:subgroup) { create(:group, parent: group, organization: unconfirmed_organization) }
+      let(:subgroup) { create(:group, parent: group, organization: unconfirmed_organization) }
 
       subject(:can_create_organization) { helper.can_create_organization_from_group_settings?(subgroup) }
 
@@ -872,6 +914,199 @@ RSpec.describe GroupsHelper, feature_category: :groups_and_projects do
         end
 
         it { is_expected.to be(false) }
+      end
+
+      context 'when only the org_linked_group release flag is enabled', :saas do
+        before do
+          stub_organization_release(org_linked_group: true, create_org_from_group_settings: false)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when both release flags are disabled', :saas do
+        before do
+          stub_organization_release(org_linked_group: false, create_org_from_group_settings: false)
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
+  end
+
+  describe '#link_group_to_new_organization?' do
+    # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- groups are only linked from the default organization
+    let_it_be(:default_organization) { create(:organization, :default) }
+    # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+    let_it_be(:group) { create(:group, organization: default_organization) }
+
+    subject { helper.link_group_to_new_organization?(group) }
+
+    it { is_expected.to be(true) }
+
+    context 'when the org_linked_group release flag is disabled' do
+      before do
+        stub_organization_release(org_linked_group: false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the create_linked_org_from_group_settings release flag is disabled' do
+      before do
+        stub_organization_release(create_linked_org_from_group_settings: false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the group is not in the default organization' do
+      let_it_be(:group) { create(:group, organization: create(:organization)) }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
+  describe '#linked_organization_for_group' do
+    let_it_be(:group) { create(:group) }
+
+    subject { helper.linked_organization_for_group(group) }
+
+    it { is_expected.to be_nil }
+
+    context 'when the group is linked' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- groups are only linked from the default organization
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be(:group) { create(:group, organization: default_organization) }
+      let_it_be(:link) { create(:organization_linked_group, group: group) }
+
+      it { is_expected.to eq(link.organization) }
+    end
+  end
+
+  describe '#group_general_settings_data' do
+    let_it_be(:settings_group) { create(:group) }
+
+    subject(:data) { helper.group_general_settings_data(settings_group) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(current_user)
+    end
+
+    it 'returns the general settings data' do
+      expect(data).to include(
+        group_id: settings_group.id,
+        group_name: settings_group.name,
+        group_description: settings_group.description,
+        group_avatar_removable: 'false',
+        max_description_length: GroupsHelper::GROUP_DESCRIPTION_MAX_LENGTH,
+        form_action: group_path(settings_group),
+        group_path: settings_group.full_path,
+        service_ping_settings_path: ''
+      )
+    end
+
+    it 'includes the README data' do
+      expect(data).to include(helper.group_settings_readme_app_data(settings_group))
+    end
+
+    it 'includes the visibility level data' do
+      expect(data).to include(
+        visibility_level: settings_group.visibility_level,
+        public_visibility_billing_path: nil
+      )
+    end
+
+    context 'when the user can change the visibility level' do
+      before do
+        allow(helper).to receive(:can_change_group_visibility_level?).with(settings_group).and_return(true)
+      end
+
+      it 'allows changing the visibility level' do
+        expect(data).to include(can_change_visibility_level: 'true')
+      end
+    end
+
+    context 'when a visibility level is restricted by the administrator' do
+      before do
+        stub_application_setting(restricted_visibility_levels: [Gitlab::VisibilityLevel::PUBLIC])
+      end
+
+      it 'disables that level with the restricted reason' do
+        expect(Gitlab::Json.parse(data[:disabled_visibility_levels])).to include(
+          Gitlab::VisibilityLevel::PUBLIC.to_s => 'restricted'
+        )
+      end
+    end
+
+    context 'when the parent group has a more restrictive visibility level' do
+      let_it_be(:private_parent) { create(:group, :private) }
+      let_it_be(:subgroup) { create(:group, :private, parent: private_parent) }
+
+      subject(:data) { helper.group_general_settings_data(subgroup) }
+
+      it 'disables the less restrictive levels with the parent reason' do
+        expect(Gitlab::Json.parse(data[:disabled_visibility_levels])).to eq(
+          Gitlab::VisibilityLevel::INTERNAL.to_s => 'parent',
+          Gitlab::VisibilityLevel::PUBLIC.to_s => 'parent'
+        )
+      end
+    end
+
+    context 'when the organization has a more restrictive visibility level' do
+      let_it_be(:private_organization) { create(:organization, :private) }
+      let_it_be(:organization_group) { create(:group, :private, organization: private_organization) }
+
+      subject(:data) { helper.group_general_settings_data(organization_group) }
+
+      it 'disables the less restrictive levels with the organization reason' do
+        expect(Gitlab::Json.parse(data[:disabled_visibility_levels])).to eq(
+          Gitlab::VisibilityLevel::INTERNAL.to_s => 'organization',
+          Gitlab::VisibilityLevel::PUBLIC.to_s => 'organization'
+        )
+      end
+    end
+
+    context 'when a child has a less restrictive visibility level' do
+      let_it_be(:parent_group) { create(:group, :public) }
+      let_it_be(:public_project) { create(:project, :public, group: parent_group) }
+
+      subject(:data) { helper.group_general_settings_data(parent_group) }
+
+      it 'disables the more restrictive levels with the child reason' do
+        expect(Gitlab::Json.parse(data[:disabled_visibility_levels])).to eq(
+          Gitlab::VisibilityLevel::PRIVATE.to_s => 'child',
+          Gitlab::VisibilityLevel::INTERNAL.to_s => 'child'
+        )
+      end
+    end
+
+    context 'when the group has an uploaded avatar' do
+      let_it_be(:avatar_group) { create(:group, :with_avatar) }
+
+      subject(:data) { helper.group_general_settings_data(avatar_group) }
+
+      it 'marks the avatar as removable' do
+        expect(data).to include(group_avatar_removable: 'true')
+      end
+    end
+
+    context 'when registration features can be prompted' do
+      before do
+        allow(helper).to receive(:registration_features_can_be_prompted?).and_return(true)
+      end
+
+      it 'shows the repository size limit CTA' do
+        expect(data).to include(show_repository_size_limit_cta: 'true')
+      end
+    end
+
+    context 'when the user is an admin', :enable_admin_mode do
+      let(:current_user) { build_stubbed(:admin) }
+
+      it 'includes the service ping settings path' do
+        expect(data[:service_ping_settings_path]).to be_present
       end
     end
   end

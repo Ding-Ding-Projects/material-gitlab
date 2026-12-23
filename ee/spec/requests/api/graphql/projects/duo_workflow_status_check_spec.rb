@@ -33,8 +33,51 @@ RSpec.describe 'querying duoWorkflowStatusCheck', feature_category: :duo_agent_p
         hash_including('name' => 'feature_flag', 'value' => true),
         hash_including('name' => 'duo_features_enabled', 'value' => true),
         hash_including('name' => 'developer_access', 'value' => false),
+        hash_including('name' => 'identity_verification', 'value' => true),
         hash_including('name' => 'feature_available', 'value' => false)
       ])
+    end
+
+    it 'skips the entitlement checks when checks is not selected' do
+      # StageCheck and allowed_to_use? also run in the policy behind
+      # createDuoWorkflowForCiAllowed, so assert on a check only `checks` runs.
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        expect(authorizer).not_to receive(:dap_identity_verification_required?)
+      end
+
+      query = graphql_query_for(
+        :project, { full_path: project.full_path },
+        query_graphql_field(:duo_workflow_status_check, {}, <<~FIELDS)
+          enabled
+          remoteFlowsEnabled
+          foundationalFlowsEnabled
+          createDuoWorkflowForCiAllowed
+        FIELDS
+      )
+
+      post_graphql(query, current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('project', 'duoWorkflowStatusCheck', 'enabled')).to be(true)
+    end
+
+    context 'with a granular personal access token' do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:query) do
+        graphql_query_for(:project, { full_path: project.full_path },
+          query_graphql_field(:duo_workflow_status_check, {}, 'enabled checks { name value }'))
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+        let(:skipped_data_path) { %i[project duo_workflow_status_check] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+        let(:skipped_data_path) { %i[project duo_workflow_status_check checks] }
+      end
     end
 
     context 'with an ai_workflows-scoped OAuth token' do
@@ -58,7 +101,7 @@ RSpec.describe 'querying duoWorkflowStatusCheck', feature_category: :duo_agent_p
         expect(graphql_errors).to be_nil
         expect(status_data).to include(
           'foundationalFlowsEnabled' => project.duo_foundational_flows_enabled,
-          'enabledFoundationalFlows' => project.enabled_foundational_flow_references
+          'enabledFoundationalFlows' => ::Ai::Catalog::FoundationalFlows::ContainerFlows.new(project).references
         )
       end
 

@@ -8,6 +8,8 @@ module Types
 
       include SecretsPermissionInterface
 
+      authorize_granular_token permissions: :read_secrets_permission, boundary: :resource, boundary_type: :group
+
       authorize :read_secrets_manager
 
       field :group, Types::GroupType,

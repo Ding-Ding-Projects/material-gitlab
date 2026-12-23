@@ -1,6 +1,6 @@
 <script>
 import { GlCollapsibleListbox, GlFormInput } from '@gitlab/ui';
-import { n__, s__ } from '~/locale';
+import { n__ } from '~/locale';
 import { isProject } from 'ee/security_orchestration/components/utils';
 import { slugifyToArray } from 'ee/security_orchestration/components/policy_editor/utils';
 import ProtectedBranchesDropdown from 'ee/security_orchestration/components/policy_editor/protected_branches_dropdown.vue';
@@ -13,6 +13,7 @@ import {
 } from './constants';
 
 export default {
+  name: 'BranchSelection',
   components: {
     GlCollapsibleListbox,
     GlFormInput,
@@ -31,10 +32,6 @@ export default {
     },
   },
   emits: ['changed', 'error', 'set-branch-type'],
-  i18n: {
-    groupLevelBranchInput: s__('SecurityOrchestration|group level branch input'),
-    groupLevelBranchSelector: s__('SecurityOrchestration|group level branch selector'),
-  },
   data() {
     let selectedBranchType = ALL_PROTECTED_BRANCHES.value;
     const isEmptyRule = !this.initRule.type || this.initRule.type === '';
@@ -136,7 +133,7 @@ export default {
 <template>
   <div class="gl-flex gl-items-center gl-gap-3">
     <label for="group-level-branch-selector" class="gl-sr-only">
-      {{ $options.i18n.groupLevelBranchSelector }}
+      {{ s__('SecurityOrchestration|group level branch selector') }}
     </label>
     <gl-collapsible-listbox
       id="group-level-branch-selector"
@@ -160,7 +157,7 @@ export default {
     <template v-else>
       <span v-if="showInput" class="gl-flex">
         <label for="group-level-branch-input" class="gl-sr-only">
-          {{ $options.i18n.groupLevelBranchInput }}
+          {{ s__('SecurityOrchestration|group level branch input') }}
         </label>
         <gl-form-input
           id="group-level-branch-input"

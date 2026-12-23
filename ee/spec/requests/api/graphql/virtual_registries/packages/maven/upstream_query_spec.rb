@@ -135,6 +135,37 @@ RSpec.describe 'Querying a maven upstream registry', feature_category: :virtual_
           })
         end
 
+        context 'with a fine-grained personal access token' do
+          let(:user) { current_user }
+          let(:boundary_object) { group }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL',
+            [:read_maven_virtual_registry_upstream, :read_maven_virtual_registry_upstream_cache_entry]
+
+          context 'when the token can read virtual registries' do
+            let(:pat) do
+              create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+                permissions: %w[read_virtual_registry])
+            end
+
+            it 'returns the upstream with its registries, cache entries and rules', :aggregate_failures do
+              request
+
+              upstream_data = graphql_data['virtualRegistriesPackagesMavenUpstream']
+
+              expect_graphql_errors_to_be_empty
+              expect(upstream_data['registryUpstreams'].map { |row| row.dig('registry', 'name') })
+                .to contain_exactly('test registry')
+              expect(upstream_data['cacheEntries']['count']).to eq(5)
+              expect(upstream_data['cacheEntries']['nodes'].pluck('id'))
+                .to match_array(cache_entries.map(&:generate_id))
+              expect(upstream_data['allowRules'].length).to eq(1)
+              expect(upstream_data['denyRules'].length).to eq(1)
+            end
+          end
+        end
+
         context 'when multiple registries exist' do
           let_it_be(:first_user) { create(:user) }
           let_it_be(:second_user) { create(:user) }

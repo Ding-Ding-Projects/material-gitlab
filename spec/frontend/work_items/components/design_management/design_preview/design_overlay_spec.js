@@ -79,20 +79,26 @@ describe('Design overlay component', () => {
     expect(wrapper.attributes().style).toBe('width: 100px; height: 100px; top: 0px; left: 0px;');
   });
 
-  it('should emit `open-comment-form` when clicking on overlay', () => {
-    createComponent();
-    const newCoordinates = {
-      x: 10,
-      y: 10,
-    };
+  describe('when clicking on overlay', () => {
+    let newCoordinates;
 
-    wrapper
-      .find('[data-testid="design-image-button"]')
-      .trigger('mouseup', { offsetX: newCoordinates.x, offsetY: newCoordinates.y });
+    beforeEach(() => {
+      createComponent();
+      newCoordinates = {
+        x: 10,
+        y: 10,
+      };
 
-    expect(wrapper.emitted('open-comment-form')).toEqual([
-      [{ x: newCoordinates.x, y: newCoordinates.y }],
-    ]);
+      wrapper
+        .find('[data-testid="design-image-button"]')
+        .trigger('mouseup', { offsetX: newCoordinates.x, offsetY: newCoordinates.y });
+    });
+
+    it('should emit `open-comment-form`', () => {
+      expect(wrapper.emitted('open-comment-form')).toEqual([
+        [{ x: newCoordinates.x, y: newCoordinates.y }],
+      ]);
+    });
   });
 
   describe('with notes', () => {
@@ -226,24 +232,31 @@ describe('Design overlay component', () => {
   });
 
   describe('when moving notes', () => {
-    it('should emit `move-note` event when note-moving action ends', async () => {
-      createComponent({ notes });
-      const note = notes[0];
-      const { position } = note;
-      const newCoordinates = { x: 20, y: 20 };
+    describe('when note-moving action ends', () => {
+      let note;
+      let newCoordinates;
 
-      const badge = findFirstBadge();
-      await clickAndDragBadge(badge, { x: position.x, y: position.y }, newCoordinates);
+      beforeEach(async () => {
+        createComponent({ notes });
+        [note] = notes;
+        const { position } = note;
+        newCoordinates = { x: 20, y: 20 };
 
-      expect(wrapper.emitted('move-note')).toEqual([
-        [
-          {
-            noteId: notes[0].id,
-            discussionId: notes[0].discussion.id,
-            coordinates: newCoordinates,
-          },
-        ],
-      ]);
+        const badge = findFirstBadge();
+        await clickAndDragBadge(badge, { x: position.x, y: position.y }, newCoordinates);
+      });
+
+      it('should emit `move-note` event', () => {
+        expect(wrapper.emitted('move-note')).toEqual([
+          [
+            {
+              noteId: notes[0].id,
+              discussionId: notes[0].discussion.id,
+              coordinates: newCoordinates,
+            },
+          ],
+        ]);
+      });
     });
 
     describe('without [repositionNote] permission', () => {
@@ -289,7 +302,7 @@ describe('Design overlay component', () => {
     });
 
     describe('when moving the comment badge', () => {
-      it('should update badge style when note-moving action ends', () => {
+      it('should update badge style after note-moving action ends', () => {
         const { position } = notes[0];
         createComponent({
           currentCommentForm: {
@@ -308,45 +321,58 @@ describe('Design overlay component', () => {
         expect(findCommentBadge().props('position')).toEqual({ left: '20px', top: '20px' });
       });
 
-      it('should emit `open-comment-form` event when mouseleave fired on overlay element', async () => {
-        const { position } = notes[0];
-        createComponent({
-          notes,
-          currentCommentForm: {
-            ...position,
-          },
+      describe('when mouseleave fired on overlay element', () => {
+        let newCoordinates;
+
+        beforeEach(async () => {
+          const { position } = notes[0];
+          createComponent({
+            notes,
+            currentCommentForm: {
+              ...position,
+            },
+          });
+
+          newCoordinates = { x: 20, y: 20 };
+
+          await clickAndDragBadge(
+            findCommentBadge(),
+            { x: position.x, y: position.y },
+            newCoordinates,
+          );
+
+          await findOverlay().trigger('mouseleave');
         });
 
-        const newCoordinates = { x: 20, y: 20 };
-
-        await clickAndDragBadge(
-          findCommentBadge(),
-          { x: position.x, y: position.y },
-          newCoordinates,
-        );
-
-        await findOverlay().trigger('mouseleave');
-        expect(wrapper.emitted('open-comment-form')).toEqual([[newCoordinates]]);
+        it('should emit `open-comment-form` event', () => {
+          expect(wrapper.emitted('open-comment-form')).toEqual([[newCoordinates]]);
+        });
       });
 
-      it('should emit `open-comment-form` event when mouseup fired on comment badge element', async () => {
-        const { position } = notes[0];
-        createComponent({
-          notes,
-          currentCommentForm: {
-            ...position,
-          },
+      describe('when mouseup fired on comment badge element', () => {
+        let newCoordinates;
+
+        beforeEach(async () => {
+          const { position } = notes[0];
+          createComponent({
+            notes,
+            currentCommentForm: {
+              ...position,
+            },
+          });
+
+          newCoordinates = { x: 20, y: 20 };
+
+          await clickAndDragBadge(
+            findCommentBadge(),
+            { x: position.x, y: position.y },
+            newCoordinates,
+          );
         });
 
-        const newCoordinates = { x: 20, y: 20 };
-
-        await clickAndDragBadge(
-          findCommentBadge(),
-          { x: position.x, y: position.y },
-          newCoordinates,
-        );
-
-        expect(wrapper.emitted('open-comment-form')).toEqual([[newCoordinates]]);
+        it('should emit `open-comment-form` event', () => {
+          expect(wrapper.emitted('open-comment-form')).toEqual([[newCoordinates]]);
+        });
       });
     });
   });

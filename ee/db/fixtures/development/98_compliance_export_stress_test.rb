@@ -25,7 +25,7 @@ class Gitlab::Seeder::ComplianceExportStressTest # rubocop:disable Style/ClassAn
   attr_reader :group, :status_count
 
   def initialize(group: nil, status_count: 20_000)
-    @admin = User.admins.first
+    @admin = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
     @status_count = status_count
     @group = group || create_group
   end

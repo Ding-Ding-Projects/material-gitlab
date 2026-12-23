@@ -25,15 +25,15 @@ RSpec.describe Featurable do
     end
   end
 
-  subject { klass.new }
+  subject(:record) { klass.new }
 
   describe '.set_available_features' do
     it { expect(klass.available_features).to match_array [:feature1, :feature2, :feature3] }
   end
 
   describe '#*_enabled?' do
-    it { expect(subject.feature1_enabled?).to be_falsey }
-    it { expect(subject.feature2_enabled?).to be_truthy }
+    it { expect(record.feature1_enabled?).to be_falsey }
+    it { expect(record.feature2_enabled?).to be_truthy }
   end
 
   describe '.quoted_access_level_column' do
@@ -53,14 +53,14 @@ RSpec.describe Featurable do
 
   describe '#access_level' do
     it 'returns access level' do
-      expect(subject.access_level(:feature1)).to eq(subject.feature1_access_level)
+      expect(record.access_level(:feature1)).to eq(record.feature1_access_level)
     end
   end
 
   describe '#feature_available?' do
     context 'when features are disabled' do
       it 'returns false' do
-        expect(subject.feature_available?(:feature1)).to be(false)
+        expect(record.feature_available?(:feature1)).to be(false)
       end
     end
 
@@ -68,12 +68,12 @@ RSpec.describe Featurable do
       let_it_be(:user) { create(:user) }
 
       before do
-        expect(subject).to receive(:member?).and_call_original
+        expect(record).to receive(:member?).and_call_original
       end
 
       context 'when user is not present' do
         it 'returns false' do
-          expect(subject.feature_available?(:feature3)).to be(false)
+          expect(record.feature_available?(:feature3)).to be(false)
         end
       end
 
@@ -81,22 +81,22 @@ RSpec.describe Featurable do
         it 'returns true' do
           allow(user).to receive(:can_read_all_resources?).and_return(true)
 
-          expect(subject.feature_available?(:feature3, user)).to be(true)
+          expect(record.feature_available?(:feature3, user)).to be(true)
         end
       end
 
       context 'when user cannot read all resources' do
         it 'raises NotImplementedError exception' do
-          expect(subject).to receive(:resource_member?).and_call_original
+          expect(record).to receive(:resource_member?).and_call_original
 
-          expect { subject.feature_available?(:feature3, user) }.to raise_error(NotImplementedError)
+          expect { record.feature_available?(:feature3, user) }.to raise_error(NotImplementedError)
         end
       end
     end
 
     context 'when feature is enabled for everyone' do
       it 'returns true' do
-        expect(subject.feature_available?(:feature2)).to be(true)
+        expect(record.feature_available?(:feature2)).to be(true)
       end
     end
   end

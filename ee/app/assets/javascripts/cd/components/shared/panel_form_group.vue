@@ -36,10 +36,10 @@ export default {
         <div class="gl-font-bold" data-testid="title">{{ title }}</div>
         <div class="gl-text-sm gl-text-subtle" data-testid="description">{{ description }}</div>
       </div>
-      <slot name="actions"></slot>
+      <slot name="actions" />
     </div>
     <div class="gl-p-4">
-      <slot></slot>
+      <slot />
     </div>
   </div>
 </template>

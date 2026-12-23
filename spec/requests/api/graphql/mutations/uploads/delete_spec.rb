@@ -57,12 +57,29 @@ RSpec.describe 'Delete an upload', feature_category: :navigation do
     end
   end
 
+  shared_examples 'returning the deleted upload to a granular token' do
+    it 'returns the upload in the payload to a token with delete_markdown_upload' do
+      pat = create(:granular_pat, user: maintainer, boundary: ::Authz::Boundary.for(boundary_object),
+        permissions: :delete_markdown_upload)
+
+      post_graphql_mutation(graphql_mutation(:uploadDelete, params) { 'upload { id } errors' },
+        token: { personal_access_token: pat })
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_response).to eq('upload' => { 'id' => upload.to_global_id.to_s }, 'errors' => [])
+    end
+  end
+
   context 'when deleting project upload' do
     let_it_be_with_reload(:upload) { create(:upload, :issuable_upload, model: project) }
 
     let(:extra_params) { { project_path: project.full_path } }
 
     it_behaves_like 'upload deletion'
+
+    it_behaves_like 'returning the deleted upload to a granular token' do
+      let(:boundary_object) { project }
+    end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_markdown_upload do
       let(:user) { maintainer }
@@ -78,6 +95,10 @@ RSpec.describe 'Delete an upload', feature_category: :navigation do
     let(:extra_params) { { group_path: group.full_path } }
 
     it_behaves_like 'upload deletion'
+
+    it_behaves_like 'returning the deleted upload to a granular token' do
+      let(:boundary_object) { group }
+    end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_markdown_upload do
       let(:user) { maintainer }

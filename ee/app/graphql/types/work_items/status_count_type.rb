@@ -7,6 +7,8 @@ module Types
       graphql_name 'WorkItemStatusCount'
       description 'Represents a status with its work item count'
 
+      authorize_granular_token parent_authorizes: :read_work_item
+
       field :status, Types::WorkItems::StatusType,
         null: false,
         experiment: { milestone: '18.4' },

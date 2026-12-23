@@ -3,8 +3,6 @@
 module Gitlab
   module Observability
     class OtelExporter
-      include Gitlab::Utils::StrongMemoize
-
       ExportError = Class.new(StandardError)
       AuthenticationError = Class.new(ExportError)
       NetworkError = Class.new(ExportError)

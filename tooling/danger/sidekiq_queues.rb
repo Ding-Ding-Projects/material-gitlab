@@ -4,7 +4,7 @@ module Tooling
   module Danger
     module SidekiqQueues
       def changed_queue_files
-        @changed_queue_files ||= git.modified_files.grep(%r{\A(ee/)?app/workers/all_queues\.yml})
+        @changed_queue_files ||= helper.modified_files.grep(%r{\A(ee/)?app/workers/all_queues\.yml})
       end
 
       def added_queue_names

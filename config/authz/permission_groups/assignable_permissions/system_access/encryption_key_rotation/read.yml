@@ -1,0 +1,11 @@
+---
+name: read_encryption_key_rotation
+description: Grants the ability to read the status of encryption key rotations
+boundaries:
+  - instance
+available_for:
+  - granular_access_token
+permissions:
+  - read_encryption_key_rotation
+assignable_when:
+  - condition: admin

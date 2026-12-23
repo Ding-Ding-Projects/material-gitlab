@@ -10,8 +10,10 @@ RSpec.describe Analytics::CodeReviewHelper, feature_category: :code_review_workf
 
     before do
       allow(helper).to receive(:project_path).with(project).and_return('/mock/project')
-      allow(helper).to receive(:namespace_project_new_merge_request_path).with(project.namespace).and_return('/mock/project/-/merge_requests/new')
-      allow(helper).to receive(:image_path).with('illustrations/empty-state/empty-merge-requests-md.svg').and_return('/assets/illustrations/mock.svg')
+      allow(helper).to receive(:namespace_project_new_merge_request_path).with(project.namespace)
+        .and_return('/mock/project/-/merge_requests/new')
+      allow(helper).to receive(:image_path).with('illustrations/empty-state/empty-merge-requests-md.svg')
+        .and_return('/assets/illustrations/mock.svg')
       allow(helper).to receive(:project_milestones_path).with(project).and_return('/mock/project/-/milestones')
       allow(helper).to receive(:project_labels_path).with(project).and_return('/mock/project/-/labels')
     end
@@ -22,9 +24,11 @@ RSpec.describe Analytics::CodeReviewHelper, feature_category: :code_review_workf
     end
 
     with_them do
-      context "when `merge_request_source_project_for_project` is #{params[:merge_request_source_project_for_project_return_value]}" do
+      context "when `merge_request_source_project_for_project` is " \
+        "#{params[:merge_request_source_project_for_project_return_value]}" do
         before do
-          allow(helper).to receive(:merge_request_source_project_for_project).with(project).and_return(merge_request_source_project_for_project_return_value)
+          allow(helper).to receive(:merge_request_source_project_for_project).with(project)
+            .and_return(merge_request_source_project_for_project_return_value)
         end
 
         it "returns expected hash with `new_merge_request_url` set to #{params[:new_merge_request_url_expected]}" do

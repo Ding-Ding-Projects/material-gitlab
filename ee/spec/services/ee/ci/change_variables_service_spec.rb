@@ -36,6 +36,80 @@ RSpec.describe Ci::ChangeVariablesService, feature_category: :pipeline_compositi
     end
   end
 
+  context 'when creating a variable whose key exists in another environment scope' do
+    let!(:existing_variable) do
+      create(:ci_group_variable, group: group, key: 'SHARED_KEY', environment_scope: '*', protected: false)
+    end
+
+    let(:variable_params) do
+      {
+        variables_attributes: [
+          { key: 'SHARED_KEY', value: 'new_value', environment_scope: 'production', protected: 'true' }
+        ]
+      }
+    end
+
+    it 'calls AuditVariableChangeService with the new variable' do
+      execute
+
+      expect(audit_service_spy).to have_received(:new).with(
+        hash_including(
+          params: hash_including(
+            action: :create,
+            variable: have_attributes(key: 'SHARED_KEY', environment_scope: 'production', protected: true)
+          )
+        )
+      )
+      expect(audit_service_spy).not_to have_received(:new).with(
+        hash_including(params: hash_including(variable: existing_variable))
+      )
+    end
+
+    context 'when the key and environment scope have surrounding whitespace' do
+      let(:variable_params) do
+        {
+          variables_attributes: [
+            { key: ' SHARED_KEY ', value: 'new_value', environment_scope: ' production ', protected: 'true' }
+          ]
+        }
+      end
+
+      it 'calls AuditVariableChangeService with the new variable' do
+        execute
+
+        expect(audit_service_spy).to have_received(:new).with(
+          hash_including(
+            params: hash_including(
+              action: :create,
+              variable: have_attributes(key: 'SHARED_KEY', environment_scope: 'production', protected: true)
+            )
+          )
+        )
+      end
+    end
+
+    context 'when the new variable has no environment scope' do
+      let!(:existing_variable) do
+        create(:ci_group_variable, group: group, key: 'SHARED_KEY', environment_scope: 'production')
+      end
+
+      let(:variable_params) { { variables_attributes: [{ key: 'SHARED_KEY', value: 'new_value' }] } }
+
+      it 'calls AuditVariableChangeService with the new variable in the default scope' do
+        execute
+
+        expect(audit_service_spy).to have_received(:new).with(
+          hash_including(
+            params: hash_including(
+              action: :create,
+              variable: have_attributes(key: 'SHARED_KEY', environment_scope: '*')
+            )
+          )
+        )
+      end
+    end
+  end
+
   context 'when updating a variable' do
     let(:variable) { create(:ci_group_variable) }
     let(:variable_params) { { variables_attributes: [{ id: variable.id }.merge(variable_changes)] } }

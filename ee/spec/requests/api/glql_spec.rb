@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
+RSpec.describe API::Glql, feature_category: :glql do
   let_it_be(:user) { create(:user) }
   let_it_be(:non_member) { create(:user) }
   let_it_be(:group) { create(:group, name: 'test-group-ee', developers: user) }
@@ -17,6 +17,7 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
   subject(:glql_request) { post api(endpoint, user), params: params }
 
   before do
+    allow(Gitlab::ClickHouse).to receive_messages(configured?: true, siphon_enabled?: true)
     stub_licensed_features(ai_workflows: true)
   end
 
@@ -129,7 +130,7 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
           {
             'dimensions' => { 'state' => 'merged', 'targetBranch' => 'main' },
             'totalCount' => 12,
-            'timeToMergeQuantile' => 3600
+            'timeToMerge' => { 'timeToMergeQuantile' => 3600 }
           }
         ]
       end
@@ -629,6 +630,21 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
 
           it_behaves_like 'denies access to group pipeline analytics'
         end
+      end
+    end
+
+    context 'when an Elasticsearch query times out', :clean_gitlab_redis_rate_limiting do
+      let(:params) { { glql_yaml: "query: group = \"#{group.full_path}\" AND state = opened" } }
+
+      it 'returns 503' do
+        allow(GitlabSchema).to receive(:execute).and_raise(Elastic::TimeoutError)
+
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        glql_request
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+        expect(json_response['error']).to eq('Query timed out')
       end
     end
   end

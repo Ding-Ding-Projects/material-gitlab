@@ -7,7 +7,7 @@ RSpec.describe GitlabSchema.types['GroupHook'], feature_category: :webhooks do
 
   specify { expect(described_class.graphql_name).to eq('GroupHook') }
 
-  specify { expect(described_class).to require_graphql_authorizations(:read_web_hook) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_webhook) }
 
   it 'exposes the expected fields' do
     expected_fields = %i[

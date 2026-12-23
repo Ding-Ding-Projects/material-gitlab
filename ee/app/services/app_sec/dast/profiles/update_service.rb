@@ -4,8 +4,6 @@ module AppSec
   module Dast
     module Profiles
       class UpdateService < BaseService
-        include Gitlab::Utils::StrongMemoize
-
         def execute
           return unauthorized unless allowed?
           return error(_('Profile parameter missing')) unless dast_profile
@@ -59,11 +57,11 @@ module AppSec
 
         def allowed?
           project.licensed_feature_available?(:security_on_demand_scans) &&
-            can?(current_user, :create_on_demand_dast_scan, project)
+            Ability.allowed?(current_user, :create_on_demand_dast_scan, project)
         end
 
         def authorized?
-          current_user.can?(:update_on_demand_dast_scan, dast_profile)
+          Ability.allowed?(current_user, :update_on_demand_dast_scan, dast_profile)
         end
 
         def update_or_create_schedule!

@@ -15,12 +15,15 @@ class WikiPage
     self.table_name = 'wiki_page_meta'
 
     WikiPageInvalid = Class.new(ArgumentError)
+    FIND_FOR_PAGES_BATCH_SIZE = 1000
 
     belongs_to :project, optional: true
     belongs_to :namespace, optional: true
 
     has_many :events, as: :target, dependent: :delete_all # rubocop:disable Cop/ActiveRecordDependent -- Technical debt
     has_many :slugs, class_name: 'WikiPage::Slug', foreign_key: 'wiki_page_meta_id', inverse_of: :wiki_page_meta
+    has_one :canonical_slug_record, -> { canonical }, class_name: 'WikiPage::Slug', foreign_key: 'wiki_page_meta_id',
+      inverse_of: :wiki_page_meta
     has_many :notes, as: :noteable
     has_many :todos, as: :target
     has_many :user_mentions, class_name: 'Wikis::UserMention', foreign_key: 'wiki_page_meta_id',
@@ -73,19 +76,57 @@ class WikiPage
         known_slugs = [last_known_slug, wiki_page.slug].compact.uniq
         raise 'No slugs found! This should not be possible.' if known_slugs.empty?
 
-        transaction do
-          updates = wiki_page_updates(wiki_page)
-          found = find_by_canonical_slug(known_slugs, container)
-          meta = found || create!(updates.merge(container_attrs(container)))
+        ::Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+          url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+          transaction do
+            updates = wiki_page_updates(wiki_page)
+            found = find_by_canonical_slug(known_slugs, container)
+            meta = found || create!(updates.merge(container_attrs(container)))
 
-          meta.update_state(found.nil?, known_slugs, wiki_page, updates)
+            meta.update_state(found.nil?, known_slugs, wiki_page, updates)
 
-          # We don't need to run validations here, since find_by_canonical_slug
-          # guarantees that there is no conflict in canonical_slug, and DB
-          # constraints on title and project_id/group_id enforce our other invariants
-          # This saves us a query.
-          meta
+            # We don't need to run validations here, since find_by_canonical_slug
+            # guarantees that there is no conflict in canonical_slug, and DB
+            # constraints on title and project_id/group_id enforce our other invariants
+            # This saves us a query.
+            meta
+          end
         end
+      end
+
+      # @param [Wiki] wiki
+      # @param [Array<WikiPage>] wiki_pages
+      # @return [Array<WikiPage::Meta>] in the same order as wiki_pages
+      # @note Unlike find_or_create, existing records are not updated from the wiki page.
+      def find_or_create_for_pages(wiki, wiki_pages)
+        found_by_slug = find_for_pages(wiki_pages, wiki.container)
+
+        wiki.preload_last_versions(wiki_pages.reject { |wiki_page| found_by_slug.key?(wiki_page.slug) })
+
+        wiki_pages.map { |wiki_page| found_by_slug[wiki_page.slug] || wiki_page.find_or_create_meta }
+      end
+
+      # @param [Array<WikiPage>] wiki_pages
+      # @param [Project, Namespace] container
+      # @return [Hash{String => WikiPage::Meta}] by slug, only for slugs with exactly one record
+      def find_for_pages(wiki_pages, container)
+        attrs = container_attrs(container)
+
+        # The REST list passes every page of the wiki, so keep each IN list bounded.
+        found = wiki_pages.map(&:slug).each_slice(FIND_FOR_PAGES_BATCH_SIZE).flat_map do |slugs|
+          # Scoping the slugs by their own sharding key stops common slugs, e.g. `home`,
+          # from reading every project's matching rows in the slug index.
+          where(attrs)
+            .eager_load(:canonical_slug_record)
+            .where(wiki_page_slugs: { slug: slugs, **attrs })
+            .to_a
+        end
+
+        preload_container(found, container)
+
+        found.group_by(&:canonical_slug).filter_map do |slug, metas|
+          [slug, metas.first] if metas.one?
+        end.to_h
       end
 
       def find_by_canonical_slug(canonical_slug, container)
@@ -131,6 +172,14 @@ class WikiPage
         }
       end
 
+      def preload_container(metas, container)
+        association = container.is_a?(Project) ? :project : :namespace
+
+        ActiveRecord::Associations::Preloader.new(
+          records: metas, associations: association, available_records: [container]
+        ).call
+      end
+
       def container_attrs(container)
         return { project_id: container.id } if container.is_a?(Project)
 
@@ -138,9 +187,16 @@ class WikiPage
       end
     end
 
+    attr_writer :listed_page
+
     def wiki_page
       wiki.find_page(canonical_slug, load_content: true)
     end
+
+    def last_version
+      (@listed_page || wiki.find_page(canonical_slug, load_content: false))&.last_version
+    end
+    strong_memoize_attr :last_version
 
     def container
       project || namespace
@@ -164,7 +220,7 @@ class WikiPage
     end
 
     def canonical_slug
-      slugs.canonical.take&.slug
+      canonical_slug_record&.slug
     end
     strong_memoize_attr :canonical_slug
 

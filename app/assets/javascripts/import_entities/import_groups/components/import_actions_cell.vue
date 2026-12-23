@@ -5,7 +5,6 @@ import {
   GlButtonGroup,
   GlButton,
   GlLink,
-  GlTooltipDirective,
   GlSprintf,
 } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
@@ -22,9 +21,6 @@ export default {
     GlButton,
     GlLink,
     GlSprintf,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   projectCreationHelp: helpPagePath('user/group/import/direct_transfer_migrations', {
     anchor: 'configuration',

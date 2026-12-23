@@ -72,7 +72,7 @@ export default {
       return Boolean(this.deployment?.job);
     },
     refTitle() {
-      return this.deployment?.tag ? this.$options.i18n.tag : this.$options.i18n.branch;
+      return this.deployment?.tag ? s__('Deployment|Tag') : s__('Deployment|Branch');
     },
     hasUrl() {
       return Boolean(this.environment.externalUrl);
@@ -84,7 +84,7 @@ export default {
   mounted() {
     PanelBreakpointInstance.addResizeListener(this.handleWindowResize);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     PanelBreakpointInstance.removeResizeListener(this.handleWindowResize);
   },
   methods: {
@@ -98,15 +98,6 @@ export default {
     trackPipelineLinkClick() {
       this.trackEvent(CLICK_PIPELINE_LINK_ON_DEPLOYMENT_PAGE);
     },
-  },
-  i18n: {
-    openUrl: s__('Deployment|Open URL'),
-    triggerer: s__('Deployment|Triggerer'),
-    relatedTags: s__('Deployment|Related Tags'),
-    pipeline: s__('Deployment|Pipeline'),
-    job: s__('Deployment|Job'),
-    branch: s__('Deployment|Branch'),
-    tag: s__('Deployment|Tag'),
   },
 };
 </script>
@@ -154,7 +145,7 @@ export default {
           target="_blank"
           rel="noopener noreferrer nofollow"
         >
-          {{ $options.i18n.openUrl }}
+          {{ s__('Deployment|Open URL') }}
         </gl-button>
       </div>
 
@@ -164,7 +155,7 @@ export default {
         class="gl-border-b gl-pb-5"
       >
         <template #header>
-          {{ $options.i18n.triggerer }}
+          {{ s__('Deployment|Triggerer') }}
         </template>
 
         <assignee-avatar-link :user="triggerer" data-testid="deployment-triggerer">
@@ -174,7 +165,7 @@ export default {
 
       <div class="gl-mt-5">
         <aside-item v-if="hasTags" class="gl-mb-3">
-          <template #header>{{ $options.i18n.relatedTags }}</template>
+          <template #header>{{ s__('Deployment|Related Tags') }}</template>
           <show-more :items="deployment.tags" :limit="5">
             <template #default="{ item, isLast }">
               <span class="gl-mr-2">
@@ -186,7 +177,7 @@ export default {
         </aside-item>
 
         <aside-item v-if="hasJob" class="gl-mb-3" data-testid="deployment-pipeline">
-          <template #header>{{ $options.i18n.pipeline }}</template>
+          <template #header>{{ s__('Deployment|Pipeline') }}</template>
           <gl-link
             :href="deployment.job.pipeline.path"
             data-testid="deployment-pipeline-link"
@@ -197,7 +188,7 @@ export default {
         </aside-item>
 
         <aside-item v-if="hasJob" class="gl-mb-3">
-          <template #header>{{ $options.i18n.job }}</template>
+          <template #header>{{ s__('Deployment|Job') }}</template>
           <component
             :is="deployment.job.webPath ? 'gl-link' : 'span'"
             :href="deployment.job.webPath"

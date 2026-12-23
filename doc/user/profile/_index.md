@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: User account
 description: Profile settings, preferences, authentication, and notifications.
 ---
@@ -30,8 +30,8 @@ To access your profile:
 1. In the upper-right corner, select your avatar.
 1. Select your name or username.
 
-You can also access a users' profile page by using the ID instead of the username at `https://gitlab.example.com/-/u/<id>`.
-For example, if your username is `gitlab-user` has an ID `12345`, you can access the profile page either at
+You can also access a user's profile page by using the ID instead of the username at `https://gitlab.example.com/-/u/<id>`.
+For example, if your username is `gitlab-user` and your ID is `12345`, you can access the profile page either at
 `https://gitlab.example.com/gitlab-user` or `https://gitlab.example.com/-/u/12345`.
 
 ## Find the user ID
@@ -40,7 +40,7 @@ You might need the user ID if you want to interact with it using the [GitLab API
 
 To find the user ID:
 
-1. Go to the users' profile page.
+1. Go to the user's profile page.
 1. On the profile page, in the upper-right corner, select **Actions** ({{< icon name="ellipsis_v" >}}).
 1. Select **Copy user ID**.
 
@@ -139,10 +139,6 @@ sent to the primary email address instead.
 
 Unverified secondary email addresses are automatically deleted after three days.
 
-> [!note]
-> Because of [issue 438600](https://gitlab.com/gitlab-org/gitlab/-/issues/438600), group notifications are still sent to
-> the deleted email address.
-
 To delete an email address from your account:
 
 1. In the upper-right corner, select your avatar.
@@ -210,7 +206,7 @@ To create a new project and add its README to your profile:
 1. Create a README file inside this project. The file can be any valid [README or index file](../project/repository/files/_index.md#readme-and-index-files).
 1. Populate the README file with [Markdown](../markdown.md), or another [supported markup language](../project/repository/files/_index.md#supported-markup-languages).
 
-GitLab displays the contents of your README below your contribution graph.
+GitLab displays the contents of your README above your contribution graph.
 
 ### From an existing project
 
@@ -228,9 +224,9 @@ To add links to other accounts:
 1. In the upper-right corner, select your avatar.
 1. Select **Edit profile**.
 1. In the **Main settings** section, add your:
-   - Discord [user ID](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID-).
+   - Discord [user ID](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID).
    - BlueSky [`did:plc` identifier](https://atproto.com/specs/did). To find your identifier, [resolve your user handle](https://bsky.social/xrpc/com.atproto.identity.resolveHandle?handle=USER_HANDLE).
-   - Discord [user ID](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID-).
+   - Discord [user ID](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID).
    - GitHub username.
    - LinkedIn profile name.
    - [Mastodon handle](#add-a-mastodon-handle).
@@ -345,6 +341,7 @@ A commit email is an email address displayed in every Git-related action carried
 
 Any of your own verified email addresses can be used as the commit email.
 Your primary email is used by default.
+If your commit email is no longer verified, commits made in the GitLab UI use your primary email instead.
 
 To change your commit email:
 
@@ -448,6 +445,12 @@ To view your activity:
    - **Wiki**: Wiki pages you created and updated in your projects.
    - **Designs**: Designs you added, updated, and removed in your projects.
    - **Team**: Projects you joined and left.
+1. Optional. To subscribe to an RSS feed of this activity, in the upper-right corner,
+   select the feed symbol ({{< icon name="rss" >}}).
+
+The feed always contains all activity from projects you are a member of, regardless
+of the tab or filter you selected. The feed URL contains a
+[feed token](../../security/tokens/_index.md#feed-token) that authenticates you.
 
 ## Sign-in services
 
@@ -486,12 +489,21 @@ window, whichever comes first.
 GitLab administrators can
 [change this default](../../administration/settings/account_and_limit_settings.md#customize-the-default-session-duration).
 
-### Stay signed in indefinitely
+On GitLab Self-Managed and GitLab Dedicated, you might be prompted to sign in again after your
+session expires. For more information, see
+[session duration](../../administration/settings/account_and_limit_settings.md#session-duration).
 
-To remain signed in indefinitely, select the **Remember me** checkbox on the GitLab sign-in page.
+### Stay signed in with Remember me
 
-You remain signed in because, although the server sets a session time of one week, your browser stores a secure token
-that enables automatic reauthentication.
+To stay signed in on a browser, select the **Remember me** checkbox on the GitLab sign-in page.
+
+When your session ends, GitLab signs you in again automatically if you return within two weeks
+of your last sign-in.
+Each automatic sign-in starts a new two-week period.
+While your session is active, the period does not restart.
+
+The **Remember me** checkbox is not available when sessions
+[expire from the creation date](../../administration/settings/account_and_limit_settings.md#set-sessions-to-expire-from-creation-date).
 
 GitLab administrators can [turn off the **Remember me** setting](../../administration/settings/account_and_limit_settings.md#session-duration) for environments
 that require sessions to expire periodically for security or compliance purposes.

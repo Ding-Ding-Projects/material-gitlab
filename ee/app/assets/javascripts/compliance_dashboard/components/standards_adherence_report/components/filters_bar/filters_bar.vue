@@ -23,6 +23,7 @@ const dropdownItems = [
 ];
 
 export default {
+  name: 'StandardsAdherenceReportFiltersBar',
   components: {
     GlDisclosureDropdown,
     GlFilteredSearch,
@@ -48,7 +49,7 @@ export default {
       default: false,
     },
   },
-  emits: ['load', 'update:filters', 'update:groupBy'],
+  emits: ['load', 'update:filters', 'update:group-by'],
   data() {
     return {
       frameworks: [],
@@ -131,7 +132,7 @@ export default {
         (token) => token.type !== FILTERS[grouping.value] && token.type !== 'filtered-search-term',
       );
       this.$emit('update:filters', this.convertTokensToObject(this.selectedTokens));
-      this.$emit('update:groupBy', grouping.value);
+      this.$emit('update:group-by', grouping.value);
     },
 
     convertTokensToObject(tokens) {
@@ -148,24 +149,13 @@ export default {
       this.$emit('update:filters', {});
     },
   },
-
-  i18n: {
-    rawFiltersNotSupported: s__(
-      'ComplianceStandardsAdherence|Raw text search is not currently supported. Please use the available filters.',
-    ),
-    invalidFilterValue: s__(
-      'ComplianceStandardsAdherence|Raw filter values is not currently supported. Please use available values.',
-    ),
-    groupByText: s__('ComplianceStandardsAdherence|Group by'),
-    filterByText: s__('ComplianceStandardsAdherence|Filter by'),
-  },
 };
 </script>
 <template>
   <div v-if="frameworks.length" class="row-content-block gl-flex gl-border-0 @md/panel:gl-flex-row">
     <div v-if="withGroupBy" class="gl-flex gl-flex-col">
       <label data-testid="dropdown-label" class="gl-leading-normal">
-        {{ $options.i18n.groupByText }}
+        {{ s__('ComplianceStandardsAdherence|Group by') }}
       </label>
       <gl-disclosure-dropdown
         class="gl-mr-6 @lg/panel:gl-mb-0"
@@ -176,7 +166,7 @@ export default {
     </div>
     <div class="gl-flex gl-grow-2 gl-flex-col">
       <label for="target-branch-input" class="gl-leading-normal">
-        {{ $options.i18n.filterByText }}
+        {{ s__('ComplianceStandardsAdherence|Filter by') }}
       </label>
       <gl-filtered-search
         v-model="selectedTokens"

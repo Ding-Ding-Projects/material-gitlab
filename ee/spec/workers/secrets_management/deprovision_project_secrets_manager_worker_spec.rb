@@ -5,6 +5,10 @@ require 'spec_helper'
 RSpec.describe SecretsManagement::DeprovisionProjectSecretsManagerWorker, :gitlab_secrets_manager, feature_category: :secrets_management do
   let(:worker) { described_class.new }
 
+  it 'disables Sidekiq retries' do
+    expect(described_class.get_sidekiq_options['retry']).to be(false)
+  end
+
   describe '#perform' do
     let_it_be(:group) { create(:group) }
     let_it_be_with_reload(:project) { create(:project, group: group) }

@@ -58,7 +58,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
         group.add_reporter(user)
       end
 
-      context 'but the crm setting is disabled' do
+      context 'when the crm setting is disabled' do
         let(:params) { { replace_ids: [contacts[1].id, contacts[2].id] } }
         let(:subgroup_with_crm_disabled) { create(:group, :crm_disabled, parent: group) }
         let(:project_with_crm_disabled) { create(:project, group: subgroup_with_crm_disabled) }
@@ -100,7 +100,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
         end
       end
 
-      context 'replace' do
+      context 'when replacing contacts' do
         let(:params) { { replace_ids: [contacts[1].id, contacts[2].id] } }
         let(:expected_contacts) { [contacts[1], contacts[2]] }
 
@@ -116,7 +116,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
         end
       end
 
-      context 'add' do
+      context 'when adding contacts' do
         let(:added_contact) { contacts[3] }
         let(:params) { { add_ids: [added_contact.id] } }
         let(:expected_contacts) { [issue_contact_1, issue_contact_2, added_contact] }
@@ -125,7 +125,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
         it_behaves_like 'adds system note', 1, 0
       end
 
-      context 'add by email' do
+      context 'when adding by email' do
         let(:added_contact) { contacts[3] }
         let(:expected_contacts) { [issue_contact_1, issue_contact_2, added_contact] }
 
@@ -144,7 +144,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
         end
       end
 
-      context 'remove' do
+      context 'when removing contacts' do
         let(:params) { { remove_ids: [contacts[0].id] } }
         let(:expected_contacts) { [contacts[1]] }
 
@@ -152,7 +152,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
         it_behaves_like 'adds system note', 0, 1
       end
 
-      context 'remove by email' do
+      context 'when removing by email' do
         let(:expected_contacts) { [contacts[1]] }
 
         context 'with pure email in params' do
@@ -197,7 +197,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
         let(:error_invalid_params) { 'You cannot combine replace_ids with add_ids or remove_ids' }
         let(:expected_contacts) { [contacts[0], contacts[3]] }
 
-        context 'add and remove' do
+        context 'when adding and removing contacts' do
           context 'with contact ids' do
             let(:params) { { remove_ids: [contacts[1].id], add_ids: [contacts[3].id] } }
 
@@ -211,7 +211,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
           end
         end
 
-        context 'replace and remove' do
+        context 'when replacing and removing contacts' do
           let(:params) { { replace_ids: [contacts[3].id], remove_ids: [contacts[0].id] } }
 
           it 'returns expected error response' do
@@ -222,7 +222,7 @@ RSpec.describe Issues::SetCrmContactsService, feature_category: :team_planning d
           end
         end
 
-        context 'replace and add' do
+        context 'when replacing and adding contacts' do
           let(:params) { { replace_ids: [contacts[3].id], add_ids: [contacts[1].id] } }
 
           it 'returns expected error response' do

@@ -8,14 +8,12 @@ RSpec.describe ReportableChanges, feature_category: :code_review_workflow do
       include ActiveModel::Model
       include ActiveModel::Dirty
 
-      # Stub ActiveRecord::Persistence behavior
       def save!
         # noop
         changes_applied
         true
       end
 
-      # Stub both ActiveModel::Dirty and ActiveRecord::Persistence behavior
       def reload
         # noop
         clear_changes_information
@@ -28,7 +26,7 @@ RSpec.describe ReportableChanges, feature_category: :code_review_workflow do
     Class.new(base_klass) do
       include ReportableChanges
 
-      attr_accessor :name
+      attr_reader :name
 
       define_attribute_methods :name
 
@@ -36,7 +34,6 @@ RSpec.describe ReportableChanges, feature_category: :code_review_workflow do
         ActiveModel::Name.new(self, nil, 'User')
       end
 
-      # Stub ActiveModel::Dirty behavior
       def name=(val)
         name_will_change! unless val == @name
         @name = val

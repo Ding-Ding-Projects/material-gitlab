@@ -40,6 +40,10 @@ describe('Work Item type component', () => {
         expect(findIcon().props('name')).toBe(typeIconName || 'work-item-issue');
       });
 
+      it('renders icon with "Type" aria label to add context for screen readers', () => {
+        expect(findIcon().props('ariaLabel')).toBe('Type');
+      });
+
       it(`renders correct text`, () => {
         expect(wrapper.text()).toBe(text);
       });
@@ -48,7 +52,7 @@ describe('Work Item type component', () => {
         expect(findIcon().props().variant).toEqual(iconVariant);
       });
 
-      it('shows tooltip on hover when props passed', () => {
+      it('shows tooltip on hover', () => {
         const tooltip = getBinding(findButton().element, 'gl-tooltip');
 
         expect(tooltip.value).toBe(showTooltipOnHover);

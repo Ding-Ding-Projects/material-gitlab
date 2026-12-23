@@ -12,7 +12,7 @@ RSpec.describe 'Group Repository settings', :js, feature_category: :source_code_
     sign_in(user)
   end
 
-  context 'Deploy tokens' do
+  context 'for Deploy tokens' do
     let!(:deploy_token) { create(:deploy_token, :group, groups: [group]) }
 
     before do
@@ -25,7 +25,7 @@ RSpec.describe 'Group Repository settings', :js, feature_category: :source_code_
     end
   end
 
-  context 'Default branch' do
+  context 'for Default branch' do
     before do
       visit group_settings_repository_path(group)
     end
@@ -36,8 +36,8 @@ RSpec.describe 'Group Repository settings', :js, feature_category: :source_code_
 
     it 'renders the correct setting section content' do
       within("#js-default-branch-name") do
-        expect(page).to have_content("Default branch")
-        expect(page).to have_content("Set the initial name and protections for the default branch of new repositories created in the group.")
+        expect(page).to have_text("Default branch")
+        expect(page).to have_text("Set the initial name and protections for the default branch of new repositories created in the group.")
       end
     end
   end

@@ -11,14 +11,16 @@ class ApplicationSetting
     validates :terms, presence: true
 
     def self.latest
-      order(:id).last
+      order(:uuid).last
     end
 
     def accepted_by_user?(user)
       return true if user.project_bot?
 
-      user.accepted_term_id == id ||
-        term_agreements.accepted.where(user: user).exists?
+      accepted = term_agreements.accepted.where(user: user)
+      return accepted.exists? if Feature.enabled?(:read_terms_acceptance_from_term_agreements, user)
+
+      user.accepted_term_id == id || accepted.exists?
     end
   end
 end

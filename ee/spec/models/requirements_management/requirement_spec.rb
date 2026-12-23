@@ -41,22 +41,21 @@ RSpec.describe RequirementsManagement::Requirement do
   end
 
   describe 'validations' do
-    subject { create(:work_item, :requirement).requirement }
+    subject(:requirement) { create(:work_item, :requirement).requirement }
 
     it { is_expected.to validate_uniqueness_of(:issue_id) }
     it { is_expected.to validate_presence_of(:project) }
     it { is_expected.to validate_presence_of(:requirement_issue) }
 
     it 'is limited to a unique requirement_issue' do
-      requirement = create(:work_item, :requirement)
+      requirement_issue = create(:work_item, :requirement)
 
-      subject.requirement_issue = requirement
+      requirement.requirement_issue = requirement_issue
 
-      expect(subject).not_to be_valid
+      expect(requirement).not_to be_valid
     end
 
     it 'must belong to same project of the work item' do
-      requirement = create(:work_item, :requirement).requirement
       requirement.project = create(:project)
 
       expect(requirement).not_to be_valid

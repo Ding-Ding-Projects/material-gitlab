@@ -7,6 +7,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ContentTransition from '~/invite_members/components/content_transition.vue';
 import CEInviteModalBase from '~/invite_members/components/invite_modal_base.vue';
 import EEInviteModalBase from 'ee/invite_members/components/invite_modal_base.vue';
+import SeatAssignmentHint from 'ee/invite_members/components/seat_assignment_hint.vue';
 import {
   OVERAGE_MODAL_TITLE,
   OVERAGE_MODAL_CONTINUE_BUTTON,
@@ -18,9 +19,13 @@ import getBillableUserCountChanges from 'ee/invite_members/graphql/queries/billa
 import getGroupMemberRoles from 'ee/invite_members/graphql/queries/group_member_roles.query.graphql';
 import getProjectMemberRoles from 'ee/graphql_shared/queries/project_member_roles.query.graphql';
 import { createMockClient } from 'helpers/mock_apollo_helper';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { RATE_LIMITED_ERROR_TYPE } from '~/graphql_shared/constants';
 import { mockGroupMemberRoles, mockProjectMemberRoles } from '../mock_data';
 
 Vue.use(VueApollo);
+
+jest.mock('~/sentry/sentry_browser_wrapper');
 
 const generateReconciliationResponse = (isEligible) => {
   return jest
@@ -55,6 +60,7 @@ describe('EEInviteModalBase', () => {
     props = {},
     overageMembersModalAvailable = true,
     inviteWithCustomRoleEnabled = false,
+    seatAssignmentModelEnabled = false,
     queryHandler = defaultReconciliationMock,
     getBillableUserCountChangesQueryHandler = defaultBillableMock,
     showModal = true,
@@ -81,6 +87,7 @@ describe('EEInviteModalBase', () => {
       provide: {
         overageMembersModalAvailable,
         inviteWithCustomRoleEnabled,
+        seatAssignmentModelEnabled,
         rootGroupPath: 'root-group',
       },
       stubs: {
@@ -109,6 +116,7 @@ describe('EEInviteModalBase', () => {
   });
 
   const findCEBase = () => wrapper.findComponent(CEInviteModalBase);
+  const findSeatAssignmentHint = () => wrapper.findComponent(SeatAssignmentHint);
   const findModal = () => wrapper.findComponent(GlModal);
   const findInitialModalContent = () => wrapper.findByTestId('invite-modal-initial-content');
   const findOverageModalContent = () => wrapper.findByTestId('invite-modal-overage-content');
@@ -191,36 +199,40 @@ describe('EEInviteModalBase', () => {
 
     describe('when `isGroupInvite` is true', () => {
       describe('when inviteWithCustomRoleEnabled is true', () => {
-        it('fetches custom roles when modal is shown', async () => {
-          createComponent({
-            props: { isGroupInvite: true },
-            inviteWithCustomRoleEnabled: true,
+        describe('when modal is shown', () => {
+          it('fetches custom roles', async () => {
+            createComponent({
+              props: { isGroupInvite: true },
+              inviteWithCustomRoleEnabled: true,
+            });
+
+            expect(groupMemberRolesResponse).toHaveBeenCalledTimes(0);
+            expect(projectMemberRolesResponse).toHaveBeenCalledTimes(0);
+
+            await waitForPromises();
+
+            expect(groupMemberRolesResponse).toHaveBeenCalledTimes(1);
+            expect(projectMemberRolesResponse).toHaveBeenCalledTimes(0);
           });
-
-          expect(groupMemberRolesResponse).toHaveBeenCalledTimes(0);
-          expect(projectMemberRolesResponse).toHaveBeenCalledTimes(0);
-
-          await waitForPromises();
-
-          expect(groupMemberRolesResponse).toHaveBeenCalledTimes(1);
-          expect(projectMemberRolesResponse).toHaveBeenCalledTimes(0);
         });
       });
 
       describe('when inviteWithCustomRoleEnabled is false', () => {
-        it('does not fetch custom roles even when modal is shown', async () => {
-          createComponent({
-            props: { isGroupInvite: true },
-            inviteWithCustomRoleEnabled: false,
+        describe('when modal is shown', () => {
+          it('does not fetch custom roles', async () => {
+            createComponent({
+              props: { isGroupInvite: true },
+              inviteWithCustomRoleEnabled: false,
+            });
+
+            expect(groupMemberRolesResponse).toHaveBeenCalledTimes(0);
+            expect(projectMemberRolesResponse).toHaveBeenCalledTimes(0);
+
+            await waitForPromises();
+
+            expect(groupMemberRolesResponse).toHaveBeenCalledTimes(0);
+            expect(projectMemberRolesResponse).toHaveBeenCalledTimes(0);
           });
-
-          expect(groupMemberRolesResponse).toHaveBeenCalledTimes(0);
-          expect(projectMemberRolesResponse).toHaveBeenCalledTimes(0);
-
-          await waitForPromises();
-
-          expect(groupMemberRolesResponse).toHaveBeenCalledTimes(0);
-          expect(projectMemberRolesResponse).toHaveBeenCalledTimes(0);
         });
       });
     });
@@ -246,7 +258,7 @@ describe('EEInviteModalBase', () => {
       expect(findOverageModalContent().isVisible()).toBe(false);
     });
 
-    it('when reset is emitted on base, emits reset', () => {
+    it('re-emits reset from the base', () => {
       expect(wrapper.emitted('reset')).toBeUndefined();
 
       findCEBase().vm.$emit('reset');
@@ -366,6 +378,79 @@ describe('EEInviteModalBase', () => {
 
       it('emits submit one time', () => {
         expect(wrapper.emitted('submit')).toHaveLength(1);
+      });
+    });
+
+    describe('when getBillableUserCountChanges query is rate limited', () => {
+      const rateLimitedMessage =
+        'This endpoint has been requested too many times. Try again later.';
+
+      beforeEach(async () => {
+        createComponent({
+          props: { newGroupToInvite: 123, rootGroupId: '54321' },
+          overageMembersModalAvailable: true,
+          getBillableUserCountChangesQueryHandler: jest.fn().mockResolvedValue({
+            errors: [
+              { message: rateLimitedMessage, extensions: { error_type: RATE_LIMITED_ERROR_TYPE } },
+            ],
+          }),
+        });
+        clickInviteButton();
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('does not emit submit', () => {
+        expect(wrapper.emitted('submit')).toBeUndefined();
+      });
+
+      it('shows the error message', () => {
+        expect(findCEBase().props('invalidFeedbackMessage')).toBe(rateLimitedMessage);
+      });
+
+      it('does not show the overage modal', () => {
+        expect(findModal().props('title')).toBe(propsDataCE.modalTitle);
+      });
+
+      it('captures the error', () => {
+        expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+      });
+
+      describe.each`
+        prop                  | value
+        ${'newUsersToInvite'} | ${[456]}
+        ${'newGroupToInvite'} | ${456}
+      `('when $prop changes', ({ prop, value }) => {
+        beforeEach(async () => {
+          await wrapper.setProps({ [prop]: value });
+        });
+
+        it('clears the error message', () => {
+          expect(findCEBase().props('invalidFeedbackMessage')).toBe('');
+        });
+      });
+    });
+
+    describe('when getBillableUserCountChanges returns another GraphQL error', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { newGroupToInvite: 123, rootGroupId: '54321' },
+          overageMembersModalAvailable: true,
+          getBillableUserCountChangesQueryHandler: jest.fn().mockResolvedValue({
+            errors: [{ message: 'boom', extensions: { error_type: 'other' } }],
+          }),
+        });
+        clickInviteButton();
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('emits submit one time', () => {
+        expect(wrapper.emitted('submit')).toHaveLength(1);
+      });
+
+      it('does not show a feedback message', () => {
+        expect(findCEBase().props('invalidFeedbackMessage')).toBe('');
       });
     });
 
@@ -560,6 +645,50 @@ describe('EEInviteModalBase', () => {
 
       expect(findModal().props('title')).toBe(propsDataCE.modalTitle);
       expect(findCEBase().props('invalidFeedbackMessage')).toBe('invalid message');
+    });
+
+    describe('when the invitees change', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { newUsersToInvite: [123, 456], invalidFeedbackMessage: 'invalid message' },
+          overageMembersModalAvailable: true,
+        });
+        await wrapper.setProps({ newUsersToInvite: [123] });
+      });
+
+      it('keeps the parent validation message', () => {
+        expect(findCEBase().props('invalidFeedbackMessage')).toBe('invalid message');
+      });
+    });
+  });
+
+  describe('seat assignment model hint', () => {
+    describe('when seatAssignmentModelEnabled is false', () => {
+      beforeEach(() => {
+        createComponent({ seatAssignmentModelEnabled: false });
+      });
+
+      it('does not render', () => {
+        expect(findSeatAssignmentHint().exists()).toBe(false);
+      });
+    });
+
+    describe('when seatAssignmentModelEnabled is true', () => {
+      beforeEach(() => {
+        createComponent({ seatAssignmentModelEnabled: true });
+      });
+
+      it('renders', () => {
+        expect(findSeatAssignmentHint().props('rootGroupPath')).toBe('root-group');
+      });
+    });
+
+    it('gives the hint the id that describes the search input', () => {
+      createComponent({ seatAssignmentModelEnabled: true });
+
+      expect(findSeatAssignmentHint().attributes('id')).toBe(
+        `${propsDataCE.modalId}_intro_text_suffix`,
+      );
     });
   });
 });

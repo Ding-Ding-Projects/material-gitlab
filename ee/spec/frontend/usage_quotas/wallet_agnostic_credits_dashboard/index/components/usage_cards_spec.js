@@ -1,12 +1,16 @@
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import UsageCards from 'ee/usage_quotas/wallet_agnostic_credits_dashboard/index/components/usage_cards.vue';
 
+const GlCardStub = {
+  template: '<div><slot name="header" /> <slot /></div>',
+};
+
 describe('UsageCards', () => {
   /** @type {import('@vue/test-utils').Wrapper<Vue>} */
   let wrapper;
 
   const defaultProps = {
-    totalUsedCredits: 1234567,
+    totalCredits: 1234567,
     activeUsersCount: 1542,
     dailyAverage: 50012,
     peakDayUsage: 15000,
@@ -19,6 +23,7 @@ describe('UsageCards', () => {
         ...defaultProps,
         ...props,
       },
+      stubs: { GlCard: GlCardStub },
     });
   };
 
@@ -45,7 +50,7 @@ describe('UsageCards', () => {
 
   it('renders daily average card', () => {
     expect(findDailyAverageCard().text()).toMatchInterpolatedText(
-      'Daily average 50k Credits per day',
+      'Daily average usage 50k Credits per day',
     );
   });
 
@@ -55,14 +60,24 @@ describe('UsageCards', () => {
       expect(findPeakDayUsageCard().text()).toMatchInterpolatedText('Peak day usage 15k Mar 26');
     });
 
-    it('renders 0 for usage value when peakDayUsage is missing', () => {
-      createComponent({ peakDayUsage: undefined });
-      expect(findPeakDayUsageCard().text()).toMatchInterpolatedText('Peak day usage 0 Mar 26');
+    describe('when peakDayUsage is missing', () => {
+      beforeEach(() => {
+        createComponent({ peakDayUsage: undefined });
+      });
+
+      it('renders 0 for usage value', () => {
+        expect(findPeakDayUsageCard().text()).toMatchInterpolatedText('Peak day usage 0 Mar 26');
+      });
     });
 
-    it('renders the usage without the date when peak day date is missing', () => {
-      createComponent({ peakDayDate: null });
-      expect(findPeakDayUsageCard().text()).toMatchInterpolatedText('Peak day usage 15k');
+    describe('when peak day date is missing', () => {
+      beforeEach(() => {
+        createComponent({ peakDayDate: null });
+      });
+
+      it('renders the usage without the date', () => {
+        expect(findPeakDayUsageCard().text()).toMatchInterpolatedText('Peak day usage 15k');
+      });
     });
   });
 });

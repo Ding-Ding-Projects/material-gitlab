@@ -7,6 +7,7 @@ query getUserAgentFlows(
   $first: Int
   $last: Int
   $excludeTypes: [String!]
+  $projectId: ProjectID
   $search: String
   $sort: DuoWorkflowsWorkflowSort
   $statusGroup: DuoWorkflowStatusGroup
@@ -19,11 +20,13 @@ query getUserAgentFlows(
     last: $last
     before: $before
     excludeTypes: $excludeTypes
+    projectId: $projectId
     search: $search
     sort: $sort
     statusGroup: $statusGroup
     type: $type
     updatedAfter: $updatedAfter
+    excludeCreatedInteractiveCliSessions: true
   ) {
     pageInfo {
       startCursor

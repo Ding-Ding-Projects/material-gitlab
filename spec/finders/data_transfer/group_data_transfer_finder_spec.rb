@@ -11,7 +11,7 @@ RSpec.describe DataTransfer::GroupDataTransferFinder, feature_category: :source_
   let(:to_date) { Date.new(2023, 1, 1) }
 
   describe '#execute' do
-    let(:subject) { described_class.new(group: namespace_1, from: from_date, to: to_date, user: user) }
+    subject(:finder) { described_class.new(group: namespace_1, from: from_date, to: to_date, user: user) }
 
     before do
       create(:project_data_transfer, project: project_1, date: '2022-01-01')
@@ -20,11 +20,11 @@ RSpec.describe DataTransfer::GroupDataTransferFinder, feature_category: :source_
     end
 
     it 'returns the correct number of egress' do
-      expect(subject.execute.to_a.size).to eq(1)
+      expect(finder.execute.to_a.size).to eq(1)
     end
 
     it 'returns the correct values grouped by date' do
-      first_result = subject.execute.first
+      first_result = finder.execute.first
       expect(first_result.attributes).to include(
         {
           'namespace_id' => namespace_1.id,
@@ -40,10 +40,11 @@ RSpec.describe DataTransfer::GroupDataTransferFinder, feature_category: :source_
 
     context 'when there are no results for specified namespace' do
       let_it_be(:namespace_2) { create(:group) }
-      let(:subject) { described_class.new(group: namespace_2, from: from_date, to: to_date, user: user) }
+
+      subject(:finder) { described_class.new(group: namespace_2, from: from_date, to: to_date, user: user) }
 
       it 'returns nothing' do
-        expect(subject.execute).to be_empty
+        expect(finder.execute).to be_empty
       end
     end
 
@@ -52,7 +53,7 @@ RSpec.describe DataTransfer::GroupDataTransferFinder, feature_category: :source_
       let(:to_date) { Date.new(2021, 1, 1) }
 
       it 'returns nothing' do
-        expect(subject.execute).to be_empty
+        expect(finder.execute).to be_empty
       end
     end
 
@@ -61,7 +62,7 @@ RSpec.describe DataTransfer::GroupDataTransferFinder, feature_category: :source_
       let(:to_date) { nil }
 
       it 'return all values for a namespace', :aggregate_failures do
-        results = subject.execute
+        results = finder.execute
         expect(results.to_a.size).to eq(2)
         results.each do |result|
           expect(result.namespace).to eq(namespace_1)
@@ -73,7 +74,7 @@ RSpec.describe DataTransfer::GroupDataTransferFinder, feature_category: :source_
       let(:user) { build(:user) }
 
       it 'returns nothing' do
-        expect(subject.execute).to be_empty
+        expect(finder.execute).to be_empty
       end
     end
   end

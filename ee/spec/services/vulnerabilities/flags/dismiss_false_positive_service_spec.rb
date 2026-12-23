@@ -5,8 +5,10 @@ require 'spec_helper'
 RSpec.describe Vulnerabilities::Flags::DismissFalsePositiveService, feature_category: :vulnerability_management do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:vulnerability) { create(:vulnerability, :with_finding, project: project) }
-  let_it_be(:finding) { vulnerability.findings.first }
+  let_it_be_with_refind(:finding) { create(:vulnerabilities_finding, :identifier, project: project) }
+  let_it_be_with_refind(:vulnerability) do
+    create(:vulnerability, project: project, vulnerability_finding: finding, findings: [finding])
+  end
 
   before do
     stub_licensed_features(security_dashboard: true)
@@ -64,7 +66,7 @@ RSpec.describe Vulnerabilities::Flags::DismissFalsePositiveService, feature_cate
             create(:vulnerability, :with_finding, report_type: :secret_detection, project: project)
           end
 
-          let_it_be(:sd_finding) { sd_vulnerability.findings.first }
+          let_it_be(:sd_finding) { sd_vulnerability.vulnerability_finding }
 
           let!(:existing_sd_flag) do
             create(
@@ -202,17 +204,6 @@ RSpec.describe Vulnerabilities::Flags::DismissFalsePositiveService, feature_cate
           end
         end
 
-        context 'when vulnerability has no findings' do
-          let(:vulnerability_without_findings) { create(:vulnerability, project: project) }
-
-          subject(:service) { described_class.new(user, vulnerability_without_findings) }
-
-          it 'does not call sync_elasticsearch' do
-            expect(::Vulnerabilities::EsHelper).not_to receive(:sync_elasticsearch)
-            service.execute
-          end
-        end
-
         context 'when flag fails to save' do
           before do
             allow_next_instance_of(Vulnerabilities::Flag) do |flag|
@@ -273,6 +264,23 @@ RSpec.describe Vulnerabilities::Flags::DismissFalsePositiveService, feature_cate
         end
       end
 
+      context 'when the finding has reached the flag limit' do
+        before do
+          stub_const('Vulnerabilities::Flag::MAX_FLAGS_PER_FINDING', 2)
+          create(:vulnerabilities_flag, :false_positive, finding: finding, origin: 'origin 1')
+          create(:vulnerabilities_flag, :false_positive, finding: finding, origin: 'origin 2')
+          create(:vulnerabilities_flag, :false_positive, finding: finding,
+            origin: Vulnerabilities::Flag::AI_SAST_FP_DETECTION_ORIGIN, status: :detected_as_fp)
+        end
+
+        it 'creates the dismissed flag', :aggregate_failures do
+          result = service.execute
+
+          expect(result).to be_success
+          expect(result.payload[:flag]).to be_dismissed
+        end
+      end
+
       context 'when flag has validation errors' do
         let!(:existing_ai_flag) do
           create(
@@ -319,23 +327,6 @@ RSpec.describe Vulnerabilities::Flags::DismissFalsePositiveService, feature_cate
 
         expect(result).to be_error
         expect(result.message).to eq('Vulnerability not found')
-      end
-    end
-
-    context 'when vulnerability has no finding' do
-      let(:vulnerability_without_finding) { create(:vulnerability, project: project) }
-
-      subject(:service) { described_class.new(user, vulnerability_without_finding) }
-
-      before_all do
-        project.add_maintainer(user)
-      end
-
-      it 'returns an error response' do
-        result = service.execute
-
-        expect(result).to be_error
-        expect(result.message).to eq('No current finding available')
       end
     end
 
@@ -405,6 +396,58 @@ RSpec.describe Vulnerabilities::Flags::DismissFalsePositiveService, feature_cate
         expect(flag.confidence_score).to eq(0.0)
         expect(flag.origin).to start_with('manual_')
         expect(flag.status).to eq('dismissed')
+      end
+    end
+
+    context 'when a vulnerability created from a merge request finding is not merged yet' do
+      let_it_be_with_refind(:merge_request_finding) do
+        create(:vulnerabilities_finding, project: project,
+          project_tracked_context: create(:security_project_tracked_context, :untracked, project: project))
+      end
+
+      # The copy in the target branch's context, which ingestion moves the vulnerability onto after merge.
+      let_it_be_with_refind(:target_branch_finding) do
+        create(:vulnerabilities_finding, project: project,
+          project_tracked_context: create(:security_project_tracked_context, :default, project: project),
+          scanner: merge_request_finding.scanner, primary_identifier: merge_request_finding.primary_identifier,
+          location_fingerprint: merge_request_finding.location_fingerprint)
+      end
+
+      let_it_be_with_refind(:vulnerability) do
+        create(:vulnerability, project: project, vulnerability_finding: merge_request_finding,
+          findings: [merge_request_finding, target_branch_finding])
+      end
+
+      before_all do
+        project.add_maintainer(user)
+      end
+
+      context 'when the merge request finding has a dismissable flag' do
+        before_all do
+          create(:vulnerabilities_flag, finding: merge_request_finding, origin: 'ai_sast_fp_detection',
+            confidence_score: 0.8, status: :detected_as_fp)
+        end
+
+        it 'dismisses it on the merge request finding' do
+          result = service.execute
+
+          expect(result).to be_success
+          expect(result.payload[:flag].finding).to eq(merge_request_finding)
+        end
+      end
+
+      context 'when only the target branch copy has a dismissable flag' do
+        before_all do
+          create(:vulnerabilities_flag, finding: target_branch_finding, origin: 'ai_sast_fp_detection',
+            confidence_score: 0.8, status: :detected_as_fp)
+        end
+
+        it 'does not dismiss a verdict about another branch' do
+          result = service.execute
+
+          expect(result).to be_error
+          expect(result.message).to eq('No vulnerability flag available to dismiss')
+        end
       end
     end
 
@@ -554,12 +597,6 @@ RSpec.describe Vulnerabilities::Flags::DismissFalsePositiveService, feature_cate
         it 'returns false' do
           expect(service.send(:authorized?)).to be false
         end
-      end
-    end
-
-    describe '#current_finding' do
-      it 'returns the last finding of the vulnerability' do
-        expect(service.send(:current_finding)).to eq(finding)
       end
     end
   end

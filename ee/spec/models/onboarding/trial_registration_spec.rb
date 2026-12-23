@@ -86,24 +86,6 @@ RSpec.describe Onboarding::TrialRegistration, type: :undefined, feature_category
     end
   end
 
-  describe '.show_company_form_footer?' do
-    subject { described_class.show_company_form_footer? }
-
-    it { is_expected.to be(false) }
-  end
-
-  describe '.learn_gitlab_redesign?' do
-    it { is_expected.to be_learn_gitlab_redesign }
-  end
-
-  describe '.show_company_form_side_column?' do
-    it { is_expected.not_to be_show_company_form_side_column }
-  end
-
-  describe '.redirect_to_company_form?' do
-    it { is_expected.to be_redirect_to_company_form }
-  end
-
   describe '.eligible_for_iterable_trigger?' do
     it { is_expected.not_to be_eligible_for_iterable_trigger }
   end

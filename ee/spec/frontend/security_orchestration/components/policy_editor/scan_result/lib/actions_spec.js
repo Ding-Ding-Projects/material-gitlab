@@ -30,7 +30,7 @@ describe('actionHasType', () => {
     ${{ [APPROVER_TYPE_DICT[USER_TYPE][1]]: 'value' }}  | ${USER_TYPE}  | ${true}
     ${{ [APPROVER_TYPE_DICT[GROUP_TYPE][0]]: 'value' }} | ${GROUP_TYPE} | ${true}
     ${{ [APPROVER_TYPE_DICT[GROUP_TYPE][1]]: 'value' }} | ${GROUP_TYPE} | ${true}
-  `('returns $output when action is $action and type is $type', ({ action, type, output }) => {
+  `('returns $output for action $action and type $type', ({ action, type, output }) => {
     expect(actionHasType(action, type)).toBe(output);
   });
 });
@@ -93,7 +93,7 @@ describe('getDefaultHumanizedTemplate', () => {
     ${0}                   | ${false}   | ${'%{requireStart}Require%{requireEnd} %{approvalsRequired} %{approvalStart}approvals%{approvalEnd} from:'}
     ${0}                   | ${true}    | ${'Developers may dismiss findings to proceed or%{requireStart}receive%{requireEnd} %{approvalsRequired} %{approvalStart}approvals%{approvalEnd} from:'}
   `(
-    'creates the correct template when the number of approvers is $numOfApproversRequired and isWarnType is $isWarnType',
+    'creates the correct template for $numOfApproversRequired approvers required and isWarnType $isWarnType',
     ({ expected, isWarnType, numOfApproversRequired }) => {
       expect(getDefaultHumanizedTemplate(numOfApproversRequired, isWarnType)).toBe(expected);
     },
@@ -117,7 +117,7 @@ describe('isRoleApprover', () => {
     ${{ stringValue: 'GUEST' }}      | ${{ edges: [{ node: { value: 'ADMIN_PROTECTED_BRANCHES' } }] }} | ${false}
     ${{ stringValue: 'REPORTER' }}   | ${{ edges: [{ node: { value: 'ADMIN_PROTECTED_BRANCHES' } }] }} | ${false}
   `(
-    'returns $expected when baseAccessLevel is $baseAccessLevel and enabledPermissions is $enabledPermissions',
+    'returns $expected for baseAccessLevel $baseAccessLevel and enabledPermissions $enabledPermissions',
     ({ baseAccessLevel, enabledPermissions, expected }) => {
       expect(isRoleApprover({ baseAccessLevel, enabledPermissions })).toBe(expected);
     },

@@ -27,10 +27,10 @@ RSpec.describe Projects::GroupLinks::UpdateService, feature_category: :groups_an
         message: "Changed project group link profile group_access from Developer to Guest \
 profile expires_at from nil to #{expiry_date}",
         additional_details: {
-          change: {
-            access_level: { from: 'Developer', to: 'Guest' },
-            invite_expiry: { from: 'nil', to: expiry_date }
-          }
+          changes: [
+            { change: :access_level, from: 'Developer', to: 'Guest' },
+            { change: :invite_expiry, from: 'nil', to: expiry_date }
+          ]
         }
       }
       expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context)
@@ -51,9 +51,9 @@ profile expires_at from nil to #{expiry_date}",
           target: group,
           message: "Changed project group link profile expires_at from nil to #{expiry_date}",
           additional_details: {
-            change: {
-              invite_expiry: { from: 'nil', to: expiry_date }
-            }
+            changes: [
+              { change: :invite_expiry, from: 'nil', to: expiry_date }
+            ]
           }
         }
         expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context)
@@ -91,9 +91,9 @@ profile expires_at from nil to #{expiry_date}",
           target: group,
           message: "Changed project group link profile group_access from Developer to Guest",
           additional_details: {
-            change: {
-              access_level: { from: 'Developer', to: 'Guest' }
-            }
+            changes: [
+              { change: :access_level, from: 'Developer', to: 'Guest' }
+            ]
           }
         }
         expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context)
@@ -146,51 +146,6 @@ profile expires_at from nil to #{expiry_date}",
       expect { execute_update_service }.to change {
         link.reload.member_role_id
       }.from(current_member_role.id).to(new_member_role.id)
-    end
-
-    describe "Authz::UserProjectMemberRole records of the invited group's members" do
-      shared_examples 'enqueues UpdateForSharedProjectWorker job' do
-        it 'enqueues an ::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker job' do
-          expect(::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker)
-            .to receive(:perform_async).with(link.id)
-
-          execute_update_service
-        end
-      end
-
-      shared_examples 'does not enqueue an ::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker job' do
-        it 'does not enqueue an ::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker job' do
-          expect(::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker).not_to receive(:perform_async)
-
-          execute_update_service
-        end
-      end
-
-      it_behaves_like 'enqueues UpdateForSharedProjectWorker job'
-
-      context 'when only access level was updated' do
-        let(:group_link_params) { { group_access: Gitlab::Access::GUEST } }
-
-        before do
-          link.update!(member_role: nil)
-        end
-
-        it_behaves_like 'enqueues UpdateForSharedProjectWorker job'
-      end
-
-      context 'when neither member role nor access level was updated' do
-        let(:group_link_params) { { expires_at: expiry_date } }
-
-        it_behaves_like 'does not enqueue an ::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker job'
-      end
-
-      context 'when cache_user_project_member_roles feature flag is disabled' do
-        before do
-          stub_feature_flags(cache_user_project_member_roles: false)
-        end
-
-        it_behaves_like 'does not enqueue an ::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker job'
-      end
     end
 
     context 'when assign_custom_roles_to_project_links_saas feature flag is disabled' do

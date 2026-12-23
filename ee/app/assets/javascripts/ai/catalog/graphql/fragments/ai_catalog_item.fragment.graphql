@@ -3,19 +3,22 @@ fragment BaseAiCatalogItem on AiCatalogItem {
   createdAt
   itemType
   description
-  descriptionHtml @gl_introduced(version: "19.1.0")
+  descriptionHtml
   foundationalFlowReference
-  foundational @gl_introduced(version: "18.10.0")
+  foundational
   verificationLevel
   ... on AiCatalogAgent {
-    foundational @gl_introduced(version: "18.7.0")
-    foundationalAgentReference @gl_introduced(version: "19.2.0")
+    foundational
+    foundationalAgentReference
   }
   ... on AiCatalogFlow {
-    foundational @gl_introduced(version: "18.7.0")
+    foundational
+    acceptsTriggerGoal
+  }
+  ... on AiCatalogThirdPartyFlow {
+    acceptsTriggerGoal
   }
   name
-  public
   updatedAt
   softDeleted
   latestVersion {
@@ -27,7 +30,10 @@ fragment BaseAiCatalogItem on AiCatalogItem {
       id
       name
       username
-      webUrl
+      webPath
+    }
+    ... on AiCatalogSkillVersion {
+      authorName
     }
   }
   userPermissions {

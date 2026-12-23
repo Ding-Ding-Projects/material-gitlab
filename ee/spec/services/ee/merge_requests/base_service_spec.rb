@@ -20,16 +20,20 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
     }
   end
 
-  subject { MergeRequests::CreateService.new(project: project, current_user: user, params: params) }
+  subject(:merge_request_service) do
+    MergeRequests::CreateService.new(project: project, current_user: user, params: params)
+  end
 
   it 'does not fire compliance hooks' do
     expect(project).not_to receive(:execute_external_compliance_hooks)
 
-    subject.execute
+    merge_request_service.execute
   end
 
   context 'for UpdateService' do
-    subject { MergeRequests::UpdateService.new(project: project, current_user: user, params: params) }
+    subject(:merge_request_service) do
+      MergeRequests::UpdateService.new(project: project, current_user: user, params: params)
+    end
 
     let(:merge_request) do
       create(:merge_request, :simple, title: 'Old title',
@@ -41,7 +45,7 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
     it 'fires the correct number of compliance hooks' do
       expect(project).to receive(:execute_external_compliance_hooks).once.and_call_original
 
-      subject.execute(merge_request)
+      merge_request_service.execute(merge_request)
     end
   end
 
@@ -81,7 +85,7 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
 
     context 'filter users and groups' do
       before do
-        allow(subject).to receive(:execute_hooks)
+        allow(merge_request_service).to receive(:execute_hooks)
       end
 
       it 'calls ParamsFilteringService' do
@@ -92,7 +96,7 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
         ).and_return(params_filtering_service)
         expect(params_filtering_service).to receive(:execute).and_return(params)
 
-        subject.execute
+        merge_request_service.execute
       end
     end
   end

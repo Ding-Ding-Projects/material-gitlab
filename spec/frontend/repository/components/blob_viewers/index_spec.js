@@ -8,17 +8,24 @@ describe('Blob Viewers index', () => {
       expect(result).toBe(viewers[OPENAPI_FILE_TYPE]);
     });
 
-    it.each`
+    describe.each`
       type         | isUsingLfs | isTooLarge | expectedViewer
       ${'text'}    | ${false}   | ${true}    | ${viewers.too_large}
       ${'text'}    | ${true}    | ${true}    | ${viewers.too_large}
       ${'unknown'} | ${true}    | ${false}   | ${viewers.lfs}
       ${'unknown'} | ${false}   | ${false}   | ${undefined}
     `(
-      'returns $expectedViewer when type=$type, isUsingLfs=$isUsingLfs, isTooLarge=$isTooLarge',
+      'when type=$type, isUsingLfs=$isUsingLfs, isTooLarge=$isTooLarge',
       ({ type, isUsingLfs, isTooLarge, expectedViewer }) => {
-        const result = loadViewer(type, isUsingLfs, isTooLarge);
-        expect(result).toBe(expectedViewer);
+        let result;
+
+        beforeEach(() => {
+          result = loadViewer(type, isUsingLfs, isTooLarge);
+        });
+
+        it('returns the expected viewer', () => {
+          expect(result).toBe(expectedViewer);
+        });
       },
     );
 

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-Rails.application.configure do |config|
+Rails.application.configure do |_config|
   Warden::Manager.after_set_user(scope: :user) do |user, auth, opts|
     Gitlab::Auth::UniqueIpsLimiter.limit_user!(user)
     Gitlab::Auth::SessionExpireFromInitEnforcer.new(auth, opts).enforce!
@@ -29,11 +29,11 @@ Rails.application.configure do |config|
     Gitlab::AnonymousSession.new(auth.request.remote_ip).cleanup_session_per_ip_count
   end
 
-  Warden::Manager.after_set_user(scope: :user, only: :fetch) do |user, auth, opts|
+  Warden::Manager.after_set_user(scope: :user, only: :fetch) do |user, auth, _opts|
     ActiveSession.set(user, auth.request)
   end
 
-  Warden::Manager.before_failure(scope: :user) do |env, opts|
+  Warden::Manager.before_failure(scope: :user) do |_env, opts|
     Gitlab::Auth::Activity.new(opts).user_authentication_failed!
   end
 
@@ -48,7 +48,13 @@ Rails.application.configure do |config|
     activity = Gitlab::Auth::Activity.new(opts)
     tracker = Gitlab::Auth::BlockedUserTracker.new(user, auth)
 
-    ActiveSession.destroy_session(user, auth.request.session.id.private_id) if auth.request.session.id
+    if auth.request.session.id
+      ActiveSession.destroy_session(user, auth.request.session.id.private_id)
+      # Gitlab::Sessions::CacheStore does not write back a session that was destroyed,
+      # so what this request still stores, like the flash, needs a new session ID.
+      auth.request.session_options[:renew] = true
+    end
+
     activity.user_session_destroyed!
 
     ##

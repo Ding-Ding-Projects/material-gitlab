@@ -31,24 +31,35 @@ describe('ApprovalSettingsCheckbox', () => {
   });
 
   describe('checked', () => {
-    it('defaults to false when no checked value is given', () => {
-      createWrapper();
+    describe('when no checked value is given', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(findCheckbox().attributes('checked')).toBeUndefined();
+      it('defaults to false', () => {
+        expect(findCheckbox().attributes('checked')).toBeUndefined();
+      });
     });
 
-    it('sets the checkbox to truthy value when checked is `true`', () => {
-      createWrapper({ props: { checked: true } });
+    describe('when checked is `true`', () => {
+      beforeEach(() => {
+        createWrapper({ props: { checked: true } });
+      });
 
-      expect(findCheckbox().attributes('checked')).toBeDefined();
+      it('sets the checkbox to truthy value', () => {
+        expect(findCheckbox().attributes('checked')).toBeDefined();
+      });
     });
 
-    it('emits an input event when the checkbox is changed', async () => {
-      createWrapper();
+    describe('when the checkbox is changed', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await findCheckbox().vm.$emit('input', true);
+      });
 
-      await findCheckbox().vm.$emit('input', true);
-
-      expect(wrapper.emitted('input')[0]).toStrictEqual([true]);
+      it('emits an input event', () => {
+        expect(wrapper.emitted('input')[0]).toStrictEqual([true]);
+      });
     });
   });
 

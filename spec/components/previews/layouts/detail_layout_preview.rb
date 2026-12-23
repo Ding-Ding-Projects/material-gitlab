@@ -15,8 +15,9 @@ module Layouts
       end
     end
 
-    def with_slots
-      render(::Layouts::DetailLayout.new) do |c|
+    # @param loading toggle
+    def with_slots(loading: false)
+      render(::Layouts::DetailLayout.new(loading: loading)) do |c|
         c.with_heading do
           'Custom <i>Heading</i> with Markup'.html_safe
         end

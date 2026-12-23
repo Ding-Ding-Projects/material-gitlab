@@ -43,9 +43,11 @@ RSpec.describe Keeps::DeleteOldFeatureFlags, feature_category: :tooling do
     Singleton.__init__(Keeps::Helpers::Groups)
     Singleton.__init__(Keeps::Helpers::ReviewerRoulette)
 
-    allow(keep).to receive(:all_feature_flag_files).and_return([feature_flag_file])
-    allow(keep).to receive(:milestones_helper).and_return(milestones_helper)
-    allow(keep).to receive(:can_remove_ff?).and_return(true)
+    allow(keep).to receive_messages(
+      all_feature_flag_files: [feature_flag_file],
+      milestones_helper: milestones_helper,
+      can_remove_ff?: true
+    )
 
     reviewer_roulette = instance_double(Keeps::Helpers::ReviewerRoulette, reviewer_available?: true)
     allow(Keeps::Helpers::ReviewerRoulette).to receive(:instance).and_return(reviewer_roulette)
@@ -83,10 +85,12 @@ RSpec.describe Keeps::DeleteOldFeatureFlags, feature_category: :tooling do
 
     before do
       allow(keep).to receive(:can_remove_ff?).and_call_original
-      allow(keep).to receive(:logger).and_return(double.as_null_object)
-      allow(keep).to receive(:matches_filter_identifiers?).and_return(true)
-      allow(keep).to receive(:feature_flag_rollout_issue_url).and_return(feature_flag.rollout_issue_url)
-      allow(keep).to receive(:get_latest_feature_flag_status).and_return(:enabled)
+      allow(keep).to receive_messages(
+        logger: double.as_null_object,
+        matches_filter_identifiers?: true,
+        feature_flag_rollout_issue_url: feature_flag.rollout_issue_url,
+        get_latest_feature_flag_status: :enabled
+      )
     end
 
     context 'when milestone is nil' do
@@ -353,6 +357,61 @@ RSpec.describe Keeps::DeleteOldFeatureFlags, feature_category: :tooling do
     end
   end
 
+  describe '#get_rollout_issue' do
+    let(:rollout_issue_url) { 'https://gitlab.com/gitlab-org/gitlab/-/issues/123' }
+    let(:api_url) { format(described_class::API_ISSUE_URL, project_path: 'gitlab-org%2Fgitlab', issue_iid: '123') }
+    let(:issue_body) { { labels: ['feature flag state::enabled'] }.to_json }
+
+    before do
+      stub_env('FEATURE_FLAG_REMOVAL_API_TOKEN', nil)
+      stub_env('HOUSEKEEPER_GITLAB_API_TOKEN', nil)
+    end
+
+    context 'when FEATURE_FLAG_REMOVAL_API_TOKEN is set' do
+      before do
+        stub_env('FEATURE_FLAG_REMOVAL_API_TOKEN', 'removal-token')
+        stub_env('HOUSEKEEPER_GITLAB_API_TOKEN', 'housekeeper-token')
+      end
+
+      it 'sends it with the request' do
+        request = stub_request(:get, api_url)
+          .with(headers: { 'PRIVATE-TOKEN' => 'removal-token' })
+          .to_return(status: 200, body: issue_body)
+
+        expect(keep.send(:get_rollout_issue, rollout_issue_url)).to eq(labels: ['feature flag state::enabled'])
+        expect(request).to have_been_requested
+      end
+    end
+
+    context 'when only HOUSEKEEPER_GITLAB_API_TOKEN is set' do
+      before do
+        stub_env('HOUSEKEEPER_GITLAB_API_TOKEN', 'housekeeper-token')
+      end
+
+      it 'falls back to the housekeeper token' do
+        request = stub_request(:get, api_url)
+          .with(headers: { 'PRIVATE-TOKEN' => 'housekeeper-token' })
+          .to_return(status: 200, body: issue_body)
+
+        keep.send(:get_rollout_issue, rollout_issue_url)
+
+        expect(request).to have_been_requested
+      end
+    end
+
+    context 'when no token is set' do
+      it 'sends the request without a token' do
+        request = stub_request(:get, api_url)
+          .with { |req| !req.headers.key?('Private-Token') }
+          .to_return(status: 200, body: issue_body)
+
+        keep.send(:get_rollout_issue, rollout_issue_url)
+
+        expect(request).to have_been_requested
+      end
+    end
+  end
+
   describe '#each_identified_change' do
     before do
       allow(keep).to receive(:can_remove_ff?).and_return(true)
@@ -366,10 +425,10 @@ RSpec.describe Keeps::DeleteOldFeatureFlags, feature_category: :tooling do
         api_url = format(described_class::API_ISSUE_URL, project_path: 'gitlab-org%2Fgitlab', issue_iid: '123')
         stub_request(:get, api_url)
           .to_return(status: 200, body: { labels: ['type::feature', 'feature flag state::enabled'] }.to_json)
-        allow(keep).to receive(:ai_helper).and_return(ai_helper)
-        allow(keep).to receive(:files_mentioning_feature_flag).and_return(['app/controllers/feature_controller.rb'])
-        allow(keep).to receive(:remove_feature_flag_prompts).and_return(
-          instance_double(Keeps::Prompts::RemoveFeatureFlags, fetch: 'user message')
+        allow(keep).to receive_messages(
+          ai_helper: ai_helper,
+          files_mentioning_feature_flag: ['app/controllers/feature_controller.rb'],
+          remove_feature_flag_prompts: instance_double(Keeps::Prompts::RemoveFeatureFlags, fetch: 'user message')
         )
         allow(ai_helper).to receive(:ask_for_and_apply_patch).and_return(true)
         allow(Gitlab::Housekeeper::Shell).to receive(:rubocop_autocorrect).and_return(true)
@@ -421,10 +480,12 @@ RSpec.describe Keeps::DeleteOldFeatureFlags, feature_category: :tooling do
         api_url = format(described_class::API_ISSUE_URL, project_path: 'gitlab-org%2Fgitlab', issue_iid: '123')
         stub_request(:get, api_url)
           .to_return(status: 200, body: { labels: ['type::maintenance', 'feature flag state::disabled'] }.to_json)
-        allow(keep).to receive(:all_feature_flag_files).and_return([disabled_feature_flag_file])
-        allow(keep).to receive(:ai_helper).and_return(ai_helper)
-        allow(keep).to receive(:files_mentioning_feature_flag).and_return([])
-        allow(keep).to receive(:can_remove_ff?).and_return(true)
+        allow(keep).to receive_messages(
+          all_feature_flag_files: [disabled_feature_flag_file],
+          ai_helper: ai_helper,
+          files_mentioning_feature_flag: [],
+          can_remove_ff?: true
+        )
       end
 
       it 'sets changelog_type to "other" and title reflects removal for disabled non-default flags' do
@@ -462,10 +523,12 @@ RSpec.describe Keeps::DeleteOldFeatureFlags, feature_category: :tooling do
         api_url = format(described_class::API_ISSUE_URL, project_path: 'gitlab-org%2Fgitlab', issue_iid: '124')
         stub_request(:get, api_url)
           .to_return(status: 200, body: { labels: ['type::feature', 'feature flag state::disabled'] }.to_json)
-        allow(keep).to receive(:all_feature_flag_files).and_return([default_enabled_flag_file])
-        allow(keep).to receive(:ai_helper).and_return(ai_helper)
-        allow(keep).to receive(:files_mentioning_feature_flag).and_return([])
-        allow(keep).to receive(:can_remove_ff?).and_return(true)
+        allow(keep).to receive_messages(
+          all_feature_flag_files: [default_enabled_flag_file],
+          ai_helper: ai_helper,
+          files_mentioning_feature_flag: [],
+          can_remove_ff?: true
+        )
       end
 
       it 'sets changelog_type to "removed" for disabled default_enabled flags' do
@@ -798,10 +861,10 @@ RSpec.describe Keeps::DeleteOldFeatureFlags, feature_category: :tooling do
     before do
       keep.instance_variable_set(:@logger, logger)
       allow(logger).to receive(:puts)
-      allow(keep).to receive(:ai_helper).and_return(ai_helper)
-      allow(keep).to receive(:get_latest_feature_flag_status).and_return(:enabled)
-      allow(keep).to receive(:remove_feature_flag_prompts).and_return(
-        instance_double(Keeps::Prompts::RemoveFeatureFlags, fetch: 'user message')
+      allow(keep).to receive_messages(
+        ai_helper: ai_helper,
+        get_latest_feature_flag_status: :enabled,
+        remove_feature_flag_prompts: instance_double(Keeps::Prompts::RemoveFeatureFlags, fetch: 'user message')
       )
     end
 
@@ -1215,6 +1278,283 @@ RSpec.describe Keeps::DeleteOldFeatureFlags, feature_category: :tooling do
       ].each do |url|
         expect(described_class::ROLLOUT_ISSUE_URL_REGEX.match(url)).to be_nil
       end
+    end
+  end
+
+  describe '#apply_patch_or_ask_ai' do
+    let(:feature_flag) { instance_double(Feature::Definition, name: feature_flag_name, path: 'a/path.yml') }
+    let(:change) { instance_double(Gitlab::Housekeeper::Change) }
+
+    before do
+      allow(keep).to receive_messages(patch_exists?: false, duo_patch: :duo, ai_patch: :ai)
+    end
+
+    it 'uses the per-file AI editor by default' do
+      expect(keep.send(:apply_patch_or_ask_ai, feature_flag, change)).to eq(:ai)
+    end
+
+    it 'uses the Duo Workflow session when FF_REMOVAL_USE_DUO is set' do
+      stub_env('FF_REMOVAL_USE_DUO', 'true')
+
+      expect(keep.send(:apply_patch_or_ask_ai, feature_flag, change)).to eq(:duo)
+    end
+  end
+
+  describe '#duo_patch' do
+    let(:feature_flag) do
+      instance_double(Feature::Definition, name: feature_flag_name, rollout_issue_url: 'https://example.com')
+    end
+
+    let(:change) do
+      Gitlab::Housekeeper::Change.new.tap do |change|
+        change.identifiers = ['DeleteOldFeatureFlags', feature_flag_name]
+        change.title = 'Remove the flag'
+        change.changed_files = ['config/feature_flags/development/a_flag.yml']
+        change.context = { latest_feature_flag_status: :enabled }
+      end
+    end
+
+    let(:branch_name) { Gitlab::Housekeeper::Git.branch_name(change.identifiers) }
+    let(:duo_helper) { instance_double(Keeps::Helpers::DuoWorkflowEditor) }
+    let(:git_helper) { instance_double(Gitlab::Housekeeper::Git) }
+    let(:logger) { instance_double(Gitlab::Housekeeper::Logger, puts: nil) }
+
+    before do
+      keep.instance_variable_set(:@logger, logger)
+      allow(keep).to receive_messages(
+        duo_workflow_helper: duo_helper,
+        git_helper: git_helper,
+        files_mentioning_feature_flag: ['app/models/a_model.rb']
+      )
+      allow(keep).to receive(:remove_feature_flag_prompts).and_return(
+        instance_double(Keeps::Prompts::RemoveFeatureFlags, goal: 'the goal')
+      )
+      allow(git_helper).to receive(:in_branch).and_yield
+      allow(git_helper).to receive(:push)
+      allow(git_helper).to receive(:housekeeper_remote).and_return('housekeeper')
+      allow(Gitlab::Housekeeper::Shell).to receive(:execute)
+    end
+
+    it 'pushes the branch, runs a session on it, and collects the files the session changed' do
+      expect(duo_helper).to receive(:run).with(goal: 'the goal', source_branch: branch_name).and_return(true)
+      expect(git_helper).to receive(:remote_branch_changed_files).with(branch_name).and_return(['app/views/a.haml'])
+
+      expect(keep.send(:duo_patch, feature_flag, change)).to be(true)
+      expect(change.changed_files).to include('app/views/a.haml')
+    end
+
+    it 'autocorrects the Ruby files the session left behind' do
+      allow(duo_helper).to receive(:run).and_return(true)
+      allow(git_helper).to receive(:remote_branch_changed_files)
+        .and_return(['app/models/a_model.rb', 'app/models/deleted.rb', 'app/views/a.haml'])
+      allow(File).to receive(:exist?).and_call_original
+      allow(File).to receive(:exist?).with('app/models/a_model.rb').and_return(true)
+      allow(File).to receive(:exist?).with('app/models/deleted.rb').and_return(false)
+      expect(Gitlab::Housekeeper::Shell).to receive(:rubocop_autocorrect)
+        .with(['app/models/a_model.rb'], logger: logger)
+
+      keep.send(:duo_patch, feature_flag, change)
+    end
+
+    it 'resets to the remote-tracking ref rather than FETCH_HEAD when collecting session changes' do
+      allow(duo_helper).to receive(:run).and_return(true)
+      allow(git_helper).to receive(:remote_branch_changed_files).and_return([])
+
+      keep.send(:duo_patch, feature_flag, change)
+
+      expect(Gitlab::Housekeeper::Shell).to have_received(:execute)
+        .with('git', 'reset', '--hard', "housekeeper/#{branch_name}")
+      expect(Gitlab::Housekeeper::Shell).not_to have_received(:execute)
+        .with('git', 'reset', '--hard', 'FETCH_HEAD')
+    end
+
+    it 'resets the index with --mixed so deleted files stay unstaged for the runner commit' do
+      allow(duo_helper).to receive(:run).and_return(true)
+      allow(git_helper).to receive(:remote_branch_changed_files).and_return([])
+      target = keep.send(:target_branch)
+
+      keep.send(:duo_patch, feature_flag, change)
+
+      # --soft leaves the flag-file deletion staged and gone, so the runner's `git add <file>` fails.
+      expect(Gitlab::Housekeeper::Shell).to have_received(:execute)
+        .with('git', 'reset', '--mixed', target)
+      expect(Gitlab::Housekeeper::Shell).not_to have_received(:execute)
+        .with('git', 'reset', '--soft', target)
+    end
+
+    it 'returns false when the session does not finish successfully' do
+      allow(duo_helper).to receive(:run).and_return(false)
+
+      expect(keep.send(:duo_patch, feature_flag, change)).to be(false)
+    end
+
+    it 'deletes the pushed branch when the session does not finish successfully' do
+      allow(duo_helper).to receive(:run).and_return(false)
+
+      keep.send(:duo_patch, feature_flag, change)
+
+      expect(Gitlab::Housekeeper::Shell).to have_received(:execute)
+        .with('git', 'push', 'housekeeper', '--delete', branch_name)
+    end
+
+    it 'unwinds the local commit when the session does not finish successfully' do
+      allow(duo_helper).to receive(:run).and_return(false)
+
+      keep.send(:duo_patch, feature_flag, change)
+
+      # Otherwise the runner's abort commit runs `git add` on an already-committed deletion.
+      expect(Gitlab::Housekeeper::Shell).to have_received(:execute)
+        .with('git', 'reset', '--mixed', keep.send(:target_branch))
+    end
+
+    it 'unwinds the local commit when the session raises after the push' do
+      allow(duo_helper).to receive(:run).and_raise(SocketError, 'no route to host')
+
+      keep.send(:duo_patch, feature_flag, change)
+
+      expect(Gitlab::Housekeeper::Shell).to have_received(:execute)
+        .with('git', 'reset', '--mixed', keep.send(:target_branch))
+    end
+
+    it 'unwinds the local commit when the push fails after committing' do
+      allow(git_helper).to receive(:push).and_raise(Gitlab::Housekeeper::Shell::Error, 'rejected')
+
+      keep.send(:duo_patch, feature_flag, change)
+
+      expect(Gitlab::Housekeeper::Shell).to have_received(:execute)
+        .with('git', 'reset', '--mixed', keep.send(:target_branch))
+    end
+
+    it 'does not touch the local branch when the editor cannot be built' do
+      allow(keep).to receive(:duo_workflow_helper).and_raise(ArgumentError, 'token is required')
+
+      keep.send(:duo_patch, feature_flag, change)
+
+      expect(Gitlab::Housekeeper::Shell).not_to have_received(:execute)
+        .with('git', 'reset', '--mixed', keep.send(:target_branch))
+    end
+
+    it 'returns false when a git command fails' do
+      allow(duo_helper).to receive(:run).and_return(true)
+      allow(git_helper).to receive(:remote_branch_changed_files).and_raise(Gitlab::Housekeeper::Shell::Error, 'boom')
+
+      expect(keep.send(:duo_patch, feature_flag, change)).to be(false)
+    end
+
+    it 'returns false rather than aborting the batch when the session raises' do
+      allow(duo_helper).to receive(:run).and_raise(SocketError, 'no route to host')
+
+      expect(keep.send(:duo_patch, feature_flag, change)).to be(false)
+    end
+
+    it 'deletes the pushed branch when the session raises after the push' do
+      allow(duo_helper).to receive(:run).and_raise(SocketError, 'no route to host')
+
+      keep.send(:duo_patch, feature_flag, change)
+
+      expect(Gitlab::Housekeeper::Shell).to have_received(:execute)
+        .with('git', 'push', 'housekeeper', '--delete', branch_name)
+    end
+
+    it 'does not push or delete a branch when the editor cannot be built' do
+      allow(keep).to receive(:duo_workflow_helper).and_raise(ArgumentError, 'token is required')
+
+      expect(git_helper).not_to receive(:push)
+      expect(keep.send(:duo_patch, feature_flag, change)).to be(false)
+      # A re-run with a broken token must not delete the source branch of an MR it never touched.
+      expect(Gitlab::Housekeeper::Shell).not_to have_received(:execute)
+        .with('git', 'push', 'housekeeper', '--delete', branch_name)
+    end
+
+    it 'does not delete a branch when the failure happens before anything is pushed' do
+      allow(keep).to receive(:files_mentioning_feature_flag).and_raise(StandardError, 'grep failed')
+
+      expect(keep.send(:duo_patch, feature_flag, change)).to be(false)
+      expect(Gitlab::Housekeeper::Shell).not_to have_received(:execute)
+        .with('git', 'push', 'housekeeper', '--delete', branch_name)
+    end
+
+    context 'when more files mention the flag than the Duo ceiling' do
+      let(:seed_files) { (1..(described_class::MAX_FILES_LIMIT_FOR_DUO + 1)).map { |i| "file#{i}.rb" } }
+
+      before do
+        allow(keep).to receive(:files_mentioning_feature_flag).and_return(seed_files)
+      end
+
+      it 'skips the flag without pushing a branch or starting a session' do
+        expect(git_helper).not_to receive(:push)
+        expect(duo_helper).not_to receive(:run)
+        expect(logger).to receive(:puts).with(
+          "More than #{described_class::MAX_FILES_LIMIT_FOR_DUO} files mention " \
+            "feature flag #{feature_flag_name}, skipping."
+        )
+
+        expect(keep.send(:duo_patch, feature_flag, change)).to be(false)
+      end
+    end
+  end
+
+  describe '#unwind_local_commit' do
+    let(:logger) { instance_double(Gitlab::Housekeeper::Logger, puts: nil) }
+
+    before do
+      keep.instance_variable_set(:@logger, logger)
+    end
+
+    it 'logs and carries on when the reset fails' do
+      target = keep.send(:target_branch)
+      allow(Gitlab::Housekeeper::Shell).to receive(:execute)
+        .with('git', 'reset', '--mixed', target)
+        .and_raise(Gitlab::Housekeeper::Shell::Error, 'index.lock exists')
+
+      expect { keep.send(:unwind_local_commit) }.not_to raise_error
+      expect(logger).to have_received(:puts)
+        .with("Could not reset the local branch to #{target}: index.lock exists")
+    end
+  end
+
+  describe '#delete_remote_branch' do
+    let(:logger) { instance_double(Gitlab::Housekeeper::Logger, puts: nil) }
+    let(:git_helper) { instance_double(Gitlab::Housekeeper::Git, housekeeper_remote: 'housekeeper') }
+
+    before do
+      keep.instance_variable_set(:@logger, logger)
+      allow(keep).to receive(:git_helper).and_return(git_helper)
+    end
+
+    it 'logs and carries on when the delete fails' do
+      allow(Gitlab::Housekeeper::Shell).to receive(:execute)
+        .with('git', 'push', 'housekeeper', '--delete', 'a-branch')
+        .and_raise(Gitlab::Housekeeper::Shell::Error, 'remote ref does not exist')
+
+      expect { keep.send(:delete_remote_branch, 'a-branch') }.not_to raise_error
+      expect(logger).to have_received(:puts)
+        .with('Could not delete remote branch a-branch: remote ref does not exist')
+    end
+  end
+
+  describe '#duo_workflow_helper' do
+    it 'builds one editor with the keep logger and reuses it' do
+      logger = instance_double(Gitlab::Housekeeper::Logger)
+      editor = instance_double(Keeps::Helpers::DuoWorkflowEditor)
+      keep.instance_variable_set(:@logger, logger)
+      expect(Keeps::Helpers::DuoWorkflowEditor).to receive(:new).once.with(logger: logger).and_return(editor)
+
+      expect(keep.send(:duo_workflow_helper)).to be(editor)
+      expect(keep.send(:duo_workflow_helper)).to be(editor)
+    end
+  end
+
+  describe '#git_helper' do
+    it 'builds one git helper from the target branch and reuses it' do
+      logger = instance_double(Gitlab::Housekeeper::Logger)
+      git = instance_double(Gitlab::Housekeeper::Git)
+      keep.instance_variable_set(:@logger, logger)
+      expect(Gitlab::Housekeeper::Git).to receive(:new).once
+        .with(logger: logger, branch_from: keep.send(:target_branch)).and_return(git)
+
+      expect(keep.send(:git_helper)).to be(git)
+      expect(keep.send(:git_helper)).to be(git)
     end
   end
 

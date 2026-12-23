@@ -14,6 +14,13 @@ module EE
       @project.licensed_feature_available?(:repository_mirrors)
     end
 
+    override :mirror_settings_unavailable_message
+    def mirror_settings_unavailable_message
+      return super unless ::Import::Sync::Projects::WritePolicy.read_only?(@project)
+
+      s_("GithubUpdatesReadOnly|Mirroring isn't available while GitHub updates are on.")
+    end
+
     def mirror_update_state(project)
       return :read_only if project.repository_read_only?
 

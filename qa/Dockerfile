@@ -5,7 +5,7 @@ ARG GCLOUD_VERSION=413
 ARG GIT_VERSION=2.51
 ARG HELM_VERSION=3.14
 ARG KUBECTL_VERSION=1.28
-ARG LFS_VERSION=2.9
+ARG LFS_VERSION=3.7
 ARG OS_VERSION=bookworm
 ARG QA_BUILD_TARGET=ee
 ARG RUBY_VERSION=3.3.7
@@ -22,7 +22,7 @@ ENV BUNDLE_APP_CONFIG=/home/gitlab/.bundle
 # Install system libs
 #
 RUN apt-get update \
-    && apt-get install -y xvfb unzip google-cloud-sdk-gke-gcloud-auth-plugin \
+    && apt-get install -y xvfb unzip google-cloud-cli-gke-gcloud-auth-plugin \
     && apt-get -yq autoremove \
     && apt-get clean -yqq \
     && rm -rf /var/lib/apt/lists/*
@@ -50,7 +50,6 @@ WORKDIR /home/gitlab/qa
 COPY qa/Gemfile* /home/gitlab/qa/
 COPY vendor/gems/ /home/gitlab/vendor/gems/
 COPY gems/gitlab-utils /home/gitlab/gems/gitlab-utils
-COPY qa/gems /home/gitlab/qa/gems
 RUN bundle config set --local without development && bundle install --retry=3
 
 COPY ./config/initializers/0_inject_enterprise_edition_module.rb /home/gitlab/config/initializers/

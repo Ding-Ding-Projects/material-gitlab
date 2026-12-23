@@ -3,7 +3,7 @@
 module Ci
   module Runners
     class StaleGroupRunnersPruneCronWorker
-      # rubocop:disable Scalability/CronWorkerContext
+      # rubocop:disable Scalability/CronWorkerContext -- skips context for performance, see below
       # This worker does not provide context as a performance optimization: it joins the stale runners from
       # batches of groups that opted in for the pruning
 
@@ -23,6 +23,7 @@ module Ci
         log_extra_metadata_on_done(:status, result.status)
         log_hash_metadata_on_done(result.payload)
       end
+      # rubocop:enable Scalability/CronWorkerContext
     end
   end
 end

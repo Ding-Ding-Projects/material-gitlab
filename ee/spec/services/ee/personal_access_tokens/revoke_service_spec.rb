@@ -27,7 +27,7 @@ RSpec.describe PersonalAccessTokens::RevokeService, feature_category: :system_ac
       it { expect(revoke_token.success?).to be true }
       it { expect(service.token.revoked?).to be true }
 
-      it do
+      it 'records a personal_access_token_revoked audit event' do
         expect(::Gitlab::Audit::Auditor).to have_received(:audit)
           .with(hash_including(
             name: 'personal_access_token_revoked',
@@ -41,7 +41,7 @@ RSpec.describe PersonalAccessTokens::RevokeService, feature_category: :system_ac
       it { expect(revoke_token.success?).to be false }
       it { expect(service.token.revoked?).to be false }
 
-      it do
+      it 'records an audit event for the revocation attempt' do
         revoke_token
         expect(::Gitlab::Audit::Auditor).to have_received(:audit)
           .with(hash_including(
@@ -100,6 +100,47 @@ RSpec.describe PersonalAccessTokens::RevokeService, feature_category: :system_ac
         end
 
         it_behaves_like 'an unsuccessfully revoked token'
+      end
+    end
+
+    context 'when revoking a group-managed account token' do
+      let_it_be(:managing_group) { create(:group_with_managed_accounts) }
+      let_it_be(:managed_user) { create(:user, :group_managed, managing_group: managing_group) }
+
+      let(:token) { create(:personal_access_token, user: managed_user) }
+
+      before do
+        stub_licensed_features(credentials_inventory: true)
+        stub_saas_features(group_credentials_inventory: true)
+      end
+
+      context 'when current user is an owner of the managing group' do
+        let_it_be(:current_user) { create(:user, owner_of: managing_group) }
+
+        let(:group) { managing_group }
+
+        it_behaves_like 'a successfully revoked token'
+      end
+
+      context 'when current user is a maintainer of the managing group' do
+        let_it_be(:current_user) { create(:user, maintainer_of: managing_group) }
+
+        let(:group) { managing_group }
+
+        it_behaves_like 'an unsuccessfully revoked token'
+
+        it { expect(revoke_token.message).to eq('Not permitted to revoke') }
+      end
+
+      context 'when current user is an owner of a different group' do
+        let_it_be(:other_group) { create(:group) }
+        let_it_be(:current_user) { create(:user, owner_of: other_group) }
+
+        let(:group) { other_group }
+
+        it_behaves_like 'an unsuccessfully revoked token'
+
+        it { expect(revoke_token.message).to eq('Not permitted to revoke') }
       end
     end
 

@@ -14,6 +14,8 @@ RSpec.describe Gitlab::Tracking::Destinations::SnowplowMicro, feature_category: 
 
   let(:address) { "gdk.test:9091" }
 
+  subject(:snowplow_micro) { described_class.new }
+
   before do
     allow(Rails.env).to receive(:development?).and_return(true)
   end
@@ -28,7 +30,7 @@ RSpec.describe Gitlab::Tracking::Destinations::SnowplowMicro, feature_category: 
     it 'adds Snowplow micro specific options to the parent Snowplow options' do
       base_options = {
         namespace: 'gl',
-        hostname: subject.hostname,
+        hostname: snowplow_micro.hostname,
         cookieDomain: '.gitlab.com',
         appId: "",
         formTracking: true,
@@ -39,10 +41,10 @@ RSpec.describe Gitlab::Tracking::Destinations::SnowplowMicro, feature_category: 
         allow(snowplow_instance).to receive(:snowplow_options).and_return(base_options)
       end
 
-      options = subject.snowplow_options
+      options = snowplow_micro.snowplow_options
 
       expect(options).to include(
-        hostname: subject.hostname,
+        hostname: snowplow_micro.hostname,
         protocol: 'http',
         forceSecureTracker: false
       )
@@ -50,7 +52,7 @@ RSpec.describe Gitlab::Tracking::Destinations::SnowplowMicro, feature_category: 
     end
 
     it 'does not pass a separate port option to avoid double-port URLs in the JS tracker' do
-      options = subject.snowplow_options
+      options = snowplow_micro.snowplow_options
 
       expect(options).not_to have_key(:port)
     end

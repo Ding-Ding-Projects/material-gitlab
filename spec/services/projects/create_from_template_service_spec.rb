@@ -14,7 +14,7 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :groups_an
     }
   end
 
-  subject { described_class.new(user, project_params) }
+  subject(:service) { described_class.new(user, project_params) }
 
   it 'calls the importer service' do
     import_service_double = double
@@ -22,11 +22,11 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :groups_an
     allow(Projects::GitlabProjectsImportService).to receive(:new).and_return(import_service_double)
     expect(import_service_double).to receive(:execute)
 
-    subject.execute
+    service.execute
   end
 
   it 'returns the project that is created' do
-    project = subject.execute
+    project = service.execute
 
     expect(project).to be_saved
     expect(project.import_scheduled?).to be(true)
@@ -34,7 +34,7 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :groups_an
 
   context 'when template is not present' do
     let(:template_name) { 'non_existent' }
-    let(:project) { subject.execute }
+    let(:project) { service.execute }
 
     before do
       expect(project).not_to be_saved
@@ -58,7 +58,7 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :groups_an
   end
 
   context 'the result project' do
-    let(:project) { subject.execute }
+    let(:project) { service.execute }
 
     before do
       perform_enqueued_jobs do

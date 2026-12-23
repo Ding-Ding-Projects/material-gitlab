@@ -25,7 +25,7 @@ RSpec.describe PagesDeployment, feature_category: :pages do
     it { is_expected.to validate_inclusion_of(:file_store).in_array(ObjectStorage::SUPPORTED_STORES) }
 
     it 'is valid when created from the factory' do
-      expect(create(:pages_deployment)).to be_valid
+      expect(build(:pages_deployment)).to be_valid
     end
   end
 
@@ -92,6 +92,31 @@ RSpec.describe PagesDeployment, feature_category: :pages do
         .and change { empty_path_prefix_deployment.reload.deleted_at }.from(nil).to(Time.zone.now)
         .and not_change { other_project_deployment.reload.deleted_at }
         .and not_change { deactivated_deployment.reload.deleted_at }
+    end
+  end
+
+  describe '.destroy_incomplete_for_build' do
+    let_it_be(:ci_build) { create(:ci_build, project: project) }
+
+    let!(:incomplete_deployment) do
+      create(:pages_deployment, project: project, ci_build: ci_build).tap do |deployment|
+        deployment.update_column(:upload_ready, false)
+      end
+    end
+
+    let!(:ready_deployment) { create(:pages_deployment, project: project, ci_build: ci_build) }
+    let!(:other_build_deployment) do
+      create(:pages_deployment, project: project).tap do |deployment|
+        deployment.update_column(:upload_ready, false)
+      end
+    end
+
+    it 'destroys only the build deployments that never finished uploading' do
+      described_class.destroy_incomplete_for_build(ci_build.id)
+
+      expect(described_class.exists?(incomplete_deployment.id)).to be(false)
+      expect(described_class.exists?(ready_deployment.id)).to be(true)
+      expect(described_class.exists?(other_build_deployment.id)).to be(true)
     end
   end
 
@@ -278,7 +303,7 @@ RSpec.describe PagesDeployment, feature_category: :pages do
   end
 
   it 'saves size along with the file' do
-    deployment = create(:pages_deployment)
+    deployment = create(:pages_deployment, project: project)
     expect(deployment.size).to eq(deployment.file.size)
   end
 
@@ -292,6 +317,62 @@ RSpec.describe PagesDeployment, feature_category: :pages do
       create(:pages_deployment)
 
       expect(described_class.older_than(deployment.id)).to eq(old_deployments)
+    end
+  end
+
+  describe '#active?' do
+    it 'returns true when upload_ready is true and deleted_at is nil' do
+      deployment = build_stubbed(:pages_deployment, upload_ready: true, deleted_at: nil)
+      expect(deployment).to be_active
+    end
+
+    it 'returns false when deleted_at is set' do
+      deployment = build_stubbed(:pages_deployment, upload_ready: true, deleted_at: Time.zone.now)
+      expect(deployment).not_to be_active
+    end
+
+    it 'returns false when upload_ready is false' do
+      deployment = build_stubbed(:pages_deployment, upload_ready: false, deleted_at: nil)
+      expect(deployment).not_to be_active
+    end
+
+    it 'returns false when both upload_ready is false and deleted_at is set' do
+      deployment = build_stubbed(:pages_deployment, upload_ready: false, deleted_at: Time.zone.now)
+      expect(deployment).not_to be_active
+    end
+  end
+
+  describe '.inactive' do
+    it 'returns deployments with deleted_at set' do
+      deployment = create(:pages_deployment, project: project, deleted_at: Time.zone.now)
+      expect(described_class.inactive).to include(deployment)
+    end
+
+    it 'returns deployments with future deleted_at' do
+      deployment = create(:pages_deployment, project: project, deleted_at: 30.minutes.from_now)
+      expect(described_class.inactive).to include(deployment)
+    end
+
+    it 'returns deployments that are not upload ready' do
+      deployment = create(:pages_deployment, project: project)
+      deployment.update_column(:upload_ready, false)
+
+      expect(described_class.inactive).to include(deployment)
+      expect(described_class.active).not_to include(deployment)
+    end
+
+    it 'does not return active deployments' do
+      deployment = create(:pages_deployment, project: project)
+      expect(described_class.inactive).not_to include(deployment)
+    end
+
+    it 'is the complement of the active scope' do
+      active = create(:pages_deployment, project: project)
+      inactive_deleted = create(:pages_deployment, project: project, deleted_at: Time.zone.now)
+      inactive_future = create(:pages_deployment, project: project, deleted_at: 30.minutes.from_now)
+
+      expect(described_class.active).to contain_exactly(active)
+      expect(described_class.inactive).to contain_exactly(inactive_deleted, inactive_future)
     end
   end
 

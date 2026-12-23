@@ -7,6 +7,9 @@ module Ai
 
       DEFAULT_VERSION = '1.0.0'
 
+      # Untranslated on purpose: MCP tools match this against the serialized REST body, which is localized per request.
+      INSUFFICIENT_PERMISSIONS_MESSAGE = 'You have insufficient permissions'
+
       def initialize(project:, current_user:, params: {})
         super(container: project, current_user: current_user, params: translate_public_to_visibility(params))
       end
@@ -28,7 +31,7 @@ module Ai
       end
 
       def error_no_permissions(payload: {})
-        ServiceResponse.error(message: ['You have insufficient permissions'], payload: payload)
+        ServiceResponse.error(message: [INSUFFICIENT_PERMISSIONS_MESSAGE], payload: payload)
       end
 
       def track_ai_item_events(event_type, additional_properties = {})

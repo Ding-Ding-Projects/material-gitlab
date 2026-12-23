@@ -114,6 +114,17 @@ RSpec.describe Gitlab::Ci::Config::External::File::Base, feature_category: :pipe
       end
     end
 
+    context 'when the file contains only comments' do
+      let(:location) { 'some/file/config.yml' }
+      let(:content) { "# only a comment\n" }
+
+      it 'is not a valid file' do
+        expect(valid?).to be_falsy
+        expect(file.errors)
+          .to include('Included file `some/file/config.yml` contains no configuration!')
+      end
+    end
+
     context 'when the class has no validate_context!' do
       let(:test_class) do
         Class.new(described_class) do
@@ -211,7 +222,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Base, feature_category: :pipe
 
     subject(:metadata) { file.metadata }
 
-    it do
+    it 'returns the file type, context project path and context sha' do
       is_expected.to eq(
         type: :test,
         context_project: project.full_path,
@@ -256,13 +267,13 @@ RSpec.describe Gitlab::Ci::Config::External::File::Base, feature_category: :pipe
     context 'when the other file has the same params' do
       let(:other_file) { test_class.new({ location: location, content: content }, ctx) }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when the other file has not the same params' do
       let(:other_file) { test_class.new({ location: 'some/other/file', content: content }, ctx) }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -281,6 +292,21 @@ RSpec.describe Gitlab::Ci::Config::External::File::Base, feature_category: :pipe
       let(:context_params) { { sha: 'HEAD', variables: variables } }
 
       it { is_expected.to eq([{ location: location, content: content }, nil, 'HEAD'].hash) }
+    end
+
+    context 'with a bundle' do
+      let(:bundle) do
+        Gitlab::Ci::Catalog::Bundle::Contents.new(
+          name: 'my_component', version: '1.0.0', sha: 'bundle_sha', entry_path: 'templates/my_component.yml', files: {}
+        )
+      end
+
+      let(:context_params) { { variables: variables, bundle: bundle } }
+
+      it 'is built from the bundle identity' do
+        expect(filehash)
+          .to eq([{ location: location, content: content }, %w[bundle_sha templates/my_component.yml]].hash)
+      end
     end
   end
 
@@ -349,6 +375,19 @@ RSpec.describe Gitlab::Ci::Config::External::File::Base, feature_category: :pipe
     it 'returns true after calling inputs_only!' do
       file.inputs_only!
       expect(file.inputs_only?).to be_truthy
+    end
+  end
+
+  describe '#expand_context_attrs' do
+    let(:location) { 'some/file/config.yml' }
+
+    subject { file.send(:expand_context_attrs) }
+
+    it 'includes parent_file and pipeline_policy_context' do
+      is_expected.to include(
+        parent_file: file,
+        pipeline_policy_context: nil
+      )
     end
   end
 

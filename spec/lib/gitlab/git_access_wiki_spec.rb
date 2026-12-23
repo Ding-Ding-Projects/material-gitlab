@@ -18,6 +18,12 @@ RSpec.describe Gitlab::GitAccessWiki do
       redirected_path: redirected_path)
   end
 
+  describe '#pending_repository_creation?' do
+    it 'defaults to false' do
+      expect(access.pending_repository_creation?).to be(false)
+    end
+  end
+
   RSpec.shared_examples 'download wiki access by level' do
     where(:project_visibility, :project_member?, :wiki_access_level, :wiki_repo?, :expected_behavior) do
       [
@@ -61,31 +67,33 @@ RSpec.describe Gitlab::GitAccessWiki do
       end
 
       it 'provides access by level' do
+        subject_call = expect { subject }
+
         case expected_behavior
         when :no_error
-          expect { subject }.not_to raise_error
+          subject_call.not_to raise_error
         when :forbidden_wiki
-          expect { subject }.to raise_wiki_forbidden
+          subject_call.to raise_wiki_forbidden
         when :not_found_wiki
-          expect { subject }.to raise_wiki_not_found
+          subject_call.to raise_wiki_not_found
         end
       end
     end
   end
 
   describe '#push_access_check' do
-    subject { access.check('git-receive-pack', changes) }
+    subject(:check_result) { access.check('git-receive-pack', changes) }
 
     context 'when user can :create_wiki' do
       before_all do
         project.add_developer(user)
       end
 
-      it { expect { subject }.not_to raise_error }
+      it { expect { check_result }.not_to raise_error }
 
       context 'when in a read-only GitLab instance' do
         before do
-          allow(Gitlab::Database).to receive(:read_only?) { true }
+          allow(Gitlab::Database).to receive(:read_only?).and_return(true)
         end
 
         it_behaves_like 'forbidden git access' do
@@ -94,12 +102,12 @@ RSpec.describe Gitlab::GitAccessWiki do
       end
     end
 
-    context 'the user cannot :create_wiki' do
-      it { expect { subject }.to raise_wiki_not_found }
+    context 'when the user cannot :create_wiki' do
+      it { expect { check_result }.to raise_wiki_not_found }
     end
   end
 
-  describe '#check_granular_pat_permissions!', feature_category: :source_code_management do
+  describe '#check_granular_token_permissions!', feature_category: :source_code_management do
     let(:access) do
       described_class.new(user, wiki, 'web',
         authentication_abilities: authentication_abilities,
@@ -161,6 +169,23 @@ RSpec.describe Gitlab::GitAccessWiki do
             'with the following project permissions: [Wiki: Create].')
       end
     end
+
+    context 'when the project is public and the token has no wiki permissions' do
+      let_it_be(:public_project) { create(:project, :public, :wiki_repo, developers: user) }
+
+      let(:wiki) { create(:project_wiki, project: public_project) }
+      let(:permissions) { [] }
+
+      it 'allows git pull, as anonymous users can' do
+        expect { pull_access_check }.not_to raise_error
+      end
+
+      it 'denies git push' do
+        expect { push_access_check }.to raise_error(Gitlab::GitAccess::ForbiddenError,
+          'Access denied: This operation requires a fine-grained personal access token ' \
+            'with the following project permissions: [Wiki: Create].')
+      end
+    end
   end
 
   describe '#check_download_access!' do
@@ -178,24 +203,24 @@ RSpec.describe Gitlab::GitAccessWiki do
         project.project_feature.update_attribute(:wiki_access_level, wiki_access_level)
       end
 
-      subject { access.check('git-upload-pack', changes) }
+      subject(:check_result) { access.check('git-upload-pack', changes) }
 
       context 'when the wiki feature is enabled' do
         let(:wiki_access_level) { ProjectFeature::ENABLED }
 
-        it { expect { subject }.not_to raise_error }
+        it { expect { check_result }.not_to raise_error }
       end
 
       context 'when the wiki feature is disabled' do
         let(:wiki_access_level) { ProjectFeature::DISABLED }
 
-        it { expect { subject }.to raise_wiki_forbidden }
+        it { expect { check_result }.to raise_wiki_forbidden }
       end
 
       context 'when the wiki feature is private' do
         let(:wiki_access_level) { ProjectFeature::PRIVATE }
 
-        it { expect { subject }.to raise_wiki_forbidden }
+        it { expect { check_result }.to raise_wiki_forbidden }
       end
     end
 
@@ -211,18 +236,18 @@ RSpec.describe Gitlab::GitAccessWiki do
         project.project_feature.update_attribute(:wiki_access_level, wiki_access_level)
       end
 
-      subject { access.check('git-upload-pack', changes) }
+      subject(:check_result) { access.check('git-upload-pack', changes) }
 
       context 'when the wiki is enabled' do
         let(:wiki_access_level) { ProjectFeature::ENABLED }
 
-        it { expect { subject }.not_to raise_error }
+        it { expect { check_result }.not_to raise_error }
       end
 
       context 'when the wiki is disabled' do
         let(:wiki_access_level) { ProjectFeature::DISABLED }
 
-        it { expect { subject }.to raise_wiki_forbidden }
+        it { expect { check_result }.to raise_wiki_forbidden }
       end
     end
 
@@ -235,9 +260,33 @@ RSpec.describe Gitlab::GitAccessWiki do
         project.project_feature.update_attribute(:wiki_access_level, wiki_access_level)
       end
 
-      subject { access.check('git-upload-pack', changes) }
+      subject(:check_result) { access.check('git-upload-pack', changes) }
 
       it_behaves_like 'download wiki access by level'
+    end
+  end
+
+  describe '#check_organization_maintenance!' do
+    let_it_be_with_reload(:organization) { create(:organization) }
+    let_it_be_with_reload(:org_project) { create(:project, :wiki_repo, organization: organization) }
+
+    let(:wiki) { create(:project_wiki, project: org_project) }
+    let(:changes) { Gitlab::GitAccess::ANY }
+
+    before_all do
+      org_project.add_maintainer(user)
+    end
+
+    before do
+      organization.start_maintenance(maintenance_reason: 'migration')
+      organization.confirm_maintenance
+    end
+
+    it 'blocks both push and pull access' do
+      expect { access.check('git-receive-pack', changes) }
+        .to raise_error(Gitlab::GitAccess::ForbiddenError, organization.reload.maintenance_message)
+      expect { access.check('git-upload-pack', changes) }
+        .to raise_error(Gitlab::GitAccess::ForbiddenError, organization.reload.maintenance_message)
     end
   end
 
@@ -251,7 +300,7 @@ RSpec.describe Gitlab::GitAccessWiki do
   end
 
   RSpec::Matchers.define :raise_wiki_forbidden do
-    match do |actual|
+    match do |_actual|
       expect { subject }.to raise_error(Gitlab::GitAccess::ForbiddenError, include('wiki'))
     end
     def supports_block_expectations?

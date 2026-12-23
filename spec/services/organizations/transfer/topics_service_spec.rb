@@ -5,11 +5,11 @@ require 'spec_helper'
 RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feature_category: :organization do
   let_it_be(:old_organization) { create(:organization) }
   let_it_be(:new_organization) { create(:organization) }
-  let_it_be_with_refind(:group) { create(:group, organization: old_organization) }
+  let_it_be(:group) { create(:group, organization: old_organization) }
 
-  let!(:topic_project) { create(:project, namespace: group) }
-  let!(:topic_subgroup) { create(:group, parent: group) }
-  let!(:topic_subgroup_project) do
+  let_it_be(:topic_project) { create(:project, namespace: group) }
+  let_it_be(:topic_subgroup) { create(:group, parent: group) }
+  let_it_be(:topic_subgroup_project) do
     create(:project, namespace: topic_subgroup)
   end
 
@@ -87,15 +87,15 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
     end
 
     context 'when counter caches need updating' do
-      let!(:old_topic) do
+      let_it_be_with_reload(:old_topic) do
         create(:topic, name: 'go', organization: old_organization)
       end
 
-      let!(:public_project) do
+      let_it_be(:public_project) do
         create(:project, :public, namespace: group, organization: old_organization)
       end
 
-      before do
+      before_all do
         create(:project_topic, project: topic_project, topic: old_topic)
         create(:project_topic, project: public_project, topic: old_topic)
         old_topic.update_columns(total_projects_count: 2, non_private_projects_count: 1)
@@ -107,8 +107,10 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
         new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: 'go')
         expect(new_topic.total_projects_count).to eq(2)
         expect(new_topic.non_private_projects_count).to eq(1)
-        expect(old_topic.reload.total_projects_count).to eq(0)
-        expect(old_topic.reload.non_private_projects_count).to eq(0)
+
+        old_topic.reload
+        expect(old_topic.total_projects_count).to eq(0)
+        expect(old_topic.non_private_projects_count).to eq(0)
       end
 
       context 'with multiple topics across mixed visibility projects' do
@@ -136,13 +138,15 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
           new_go = Projects::Topic.find_by(organization_id: new_organization.id, name: 'go')
           new_rust = Projects::Topic.find_by(organization_id: new_organization.id, name: 'rust')
 
-          expect(old_topic.reload.total_projects_count).to eq(0)
-          expect(old_topic.reload.non_private_projects_count).to eq(0)
+          old_topic.reload
+          expect(old_topic.total_projects_count).to eq(0)
+          expect(old_topic.non_private_projects_count).to eq(0)
           expect(new_go.total_projects_count).to eq(3)
           expect(new_go.non_private_projects_count).to eq(2)
 
-          expect(second_topic.reload.total_projects_count).to eq(0)
-          expect(second_topic.reload.non_private_projects_count).to eq(0)
+          second_topic.reload
+          expect(second_topic.total_projects_count).to eq(0)
+          expect(second_topic.non_private_projects_count).to eq(0)
           expect(new_rust.total_projects_count).to eq(3)
           expect(new_rust.non_private_projects_count).to eq(2)
         end
@@ -168,10 +172,13 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
         it 'accounts for deleted duplicates in old topic counters and moves non-duplicates to new topic' do
           service.execute
 
-          expect(second_topic.reload.total_projects_count).to eq(0)
-          expect(second_topic.reload.non_private_projects_count).to eq(0)
-          expect(existing_swift.reload.total_projects_count).to eq(2)
-          expect(existing_swift.reload.non_private_projects_count).to eq(1)
+          second_topic.reload
+          expect(second_topic.total_projects_count).to eq(0)
+          expect(second_topic.non_private_projects_count).to eq(0)
+
+          existing_swift.reload
+          expect(existing_swift.total_projects_count).to eq(2)
+          expect(existing_swift.non_private_projects_count).to eq(1)
         end
       end
 
@@ -192,8 +199,10 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
           new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: 'private-only')
           expect(new_topic.total_projects_count).to eq(2)
           expect(new_topic.non_private_projects_count).to eq(0)
-          expect(private_topic.reload.total_projects_count).to eq(0)
-          expect(private_topic.reload.non_private_projects_count).to eq(0)
+
+          private_topic.reload
+          expect(private_topic.total_projects_count).to eq(0)
+          expect(private_topic.non_private_projects_count).to eq(0)
         end
       end
 
@@ -212,10 +221,12 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
           service.execute
 
           new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: 'go')
-          expect(old_topic.reload.total_projects_count).to eq(1)
-          expect(old_topic.reload.non_private_projects_count).to eq(1)
           expect(new_topic.total_projects_count).to eq(2)
           expect(new_topic.non_private_projects_count).to eq(1)
+
+          old_topic.reload
+          expect(old_topic.total_projects_count).to eq(1)
+          expect(old_topic.non_private_projects_count).to eq(1)
         end
       end
     end
@@ -233,7 +244,7 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
       it 'repoints both project_topics and creates only one new topic' do
         service.execute
 
-        new_topics = Projects::Topic.where(organization_id: new_organization.id, name: 'docker')
+        new_topics = Projects::Topic.where(organization_id: new_organization.id, name: 'docker').to_a
         expect(new_topics.count).to eq(1)
 
         new_topic = new_topics.first
@@ -291,9 +302,152 @@ RSpec.describe Organizations::Transfer::TopicsService, :aggregate_failures, feat
       end
     end
 
+    context 'when the old and new organization are the same' do
+      let(:service) do
+        described_class.new(group: group, old_organization: old_organization, new_organization: old_organization)
+      end
+
+      let!(:old_topic) { create(:topic, name: 'same-org', organization: old_organization, slug: 'same-org') }
+      let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+
+      it 'leaves the topic and its project assignments unchanged' do
+        expect { service.execute }.not_to change { Projects::Topic.count }
+
+        expect(project_topic.reload.topic_id).to eq(old_topic.id)
+      end
+    end
+
+    context 'when the topic has an avatar' do
+      let!(:old_topic) { create(:topic, :with_avatar, name: 'with-avatar', organization: old_organization) }
+      let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+
+      it 'schedules the avatar transfer to the copy' do
+        expect { service.execute }.to change { Organizations::TransferTopicAvatarWorker.jobs.size }.by(1)
+
+        new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: 'with-avatar')
+        expect(Organizations::TransferTopicAvatarWorker.jobs.last['args']).to eq([old_topic.id, new_topic.id])
+      end
+    end
+
     context 'when projects have no topics' do
       it 'completes without error' do
         expect { service.execute }.not_to raise_error
+      end
+    end
+
+    context 'when the group is deeply nested (multi-element traversal_ids)' do
+      # traversal_ids is a bigint[] column. The old_topics query compares it with
+      # a literal array via @>; guards against an integer[] vs bigint[] type
+      # mismatch (PG::UndefinedFunction) on the traversal_ids containment check.
+      let!(:deep_subgroup) { create(:group, parent: topic_subgroup) }
+      let!(:deep_project) { create(:project, namespace: deep_subgroup) }
+      let!(:deep_topic) { create(:topic, name: 'nested', organization: old_organization) }
+      let!(:deep_project_topic) do
+        create(:project_topic, project: deep_project, topic: deep_topic)
+      end
+
+      it 'executes the traversal_ids query and repoints the topic without a type error' do
+        expect { service.execute }.not_to raise_error
+
+        new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: 'nested')
+        expect(new_topic).to be_present
+        expect(deep_project_topic.reload.topic_id).to eq(new_topic.id)
+      end
+    end
+
+    context 'with source topics that fail current validations' do
+      def create_unvalidated_topic(name, **attributes)
+        build(:topic, name: name, organization: old_organization, **attributes).tap do |topic|
+          topic.save!(validate: false)
+        end
+      end
+
+      context 'when the topic name is not ASCII' do
+        let!(:old_topic) { create_unvalidated_topic('⚠️DEPRECATED⚠️', title: nil, slug: 'deprecated') }
+        let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+
+        it 'copies the topic as-is and repoints the project_topic' do
+          service.execute
+
+          new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: '⚠️DEPRECATED⚠️')
+          expect(new_topic).to have_attributes(title: nil, slug: 'deprecated')
+          expect(project_topic.reload.topic_id).to eq(new_topic.id)
+        end
+      end
+
+      context 'when source topic names differ only in case' do
+        let!(:upper_topic) { create_unvalidated_topic('Docker') }
+        let!(:lower_topic) { create_unvalidated_topic('docker') }
+        let!(:upper_project_topic) { create(:project_topic, project: topic_project, topic: upper_topic) }
+        let!(:lower_project_topic) { create(:project_topic, project: topic_subgroup_project, topic: lower_topic) }
+
+        it 'copies both topics and repoints each project_topic' do
+          service.execute
+
+          new_upper = Projects::Topic.find_by(organization_id: new_organization.id, name: 'Docker')
+          new_lower = Projects::Topic.find_by(organization_id: new_organization.id, name: 'docker')
+          expect(upper_project_topic.reload.topic_id).to eq(new_upper.id)
+          expect(lower_project_topic.reload.topic_id).to eq(new_lower.id)
+        end
+      end
+    end
+
+    context 'with topics that are inserted, reused and slug-conflicting' do
+      let!(:inserted_topic) { create(:topic, name: 'alpha', organization: old_organization, slug: 'alpha') }
+      let!(:reused_topic) { create(:topic, name: 'beta', organization: old_organization, slug: 'beta') }
+      let!(:slug_conflict_topic) { create(:topic, name: 'gamma', organization: old_organization, slug: 'g') }
+      let!(:delta_topic) { create(:topic, name: 'delta', organization: old_organization, slug: 'delta') }
+
+      let!(:existing_beta) { create(:topic, name: 'beta', organization: new_organization, slug: 'beta') }
+      let!(:slug_owner) { create(:topic, name: 'other', organization: new_organization, slug: 'g') }
+
+      before do
+        [inserted_topic, reused_topic, slug_conflict_topic, delta_topic].each do |topic|
+          create(:project_topic, project: topic_project, topic: topic)
+        end
+      end
+
+      it 'maps each source topic to the right copy' do
+        service.execute
+
+        copies = Projects::Topic.where(organization_id: new_organization.id).index_by(&:name)
+        expect(copies['alpha']).to have_attributes(slug: 'alpha')
+        expect(copies['beta']).to eq(existing_beta)
+        expect(copies['gamma']).to have_attributes(slug: nil)
+        expect(copies['delta']).to have_attributes(slug: 'delta')
+        expect(slug_owner.reload.slug).to eq('g')
+
+        expect(topic_project.reload.topics).to contain_exactly(
+          copies['alpha'], copies['beta'], copies['gamma'], copies['delta']
+        )
+      end
+    end
+
+    context 'when a previous run copied the topic but did not repoint the project_topic' do
+      let!(:old_topic) { create(:topic, name: 'kotlin', organization: old_organization, slug: 'kotlin') }
+      let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+      let!(:copied_topic) { create(:topic, name: 'kotlin', organization: new_organization, slug: 'kotlin') }
+
+      it 'reuses the copy and does not create another on re-runs' do
+        expect { 2.times { service.execute } }.not_to change { Projects::Topic.count }
+
+        expect(project_topic.reload.topic_id).to eq(copied_topic.id)
+        expect(copied_topic.reload.total_projects_count).to eq(1)
+      end
+    end
+
+    context 'when the slug is taken by another topic in the target org' do
+      let!(:old_topic) { create(:topic, name: 'rails', organization: old_organization, slug: 'rails') }
+      let!(:slug_owner) { create(:topic, name: 'ruby-on-rails', organization: new_organization, slug: 'rails') }
+      let!(:project_topic) { create(:project_topic, project: topic_project, topic: old_topic) }
+
+      it 'copies the topic without a slug' do
+        service.execute
+
+        new_topic = Projects::Topic.find_by(organization_id: new_organization.id, name: 'rails')
+        expect(new_topic.slug).to be_nil
+        expect(project_topic.reload.topic_id).to eq(new_topic.id)
+        expect(slug_owner.reload.slug).to eq('rails')
       end
     end
 

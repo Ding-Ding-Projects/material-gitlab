@@ -7,8 +7,10 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
   let(:import_state) { create(:import_state, status: :scheduled) }
   let(:jid) { '12345678' }
 
+  subject(:worker) { described_class.new }
+
   before do
-    allow(subject).to receive(:jid).and_return(jid)
+    allow(worker).to receive(:jid).and_return(jid)
     allow(Project).to receive(:find_by_id).with(project.id).and_return(project)
     allow(project).to receive(:after_import)
     allow(import_state).to receive(:start).and_return(true)
@@ -23,7 +25,7 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
       it 'does not raise any exception' do
         expect(Projects::ImportService).not_to receive(:new)
 
-        expect { subject.perform(project.id) }.not_to raise_error
+        expect { worker.perform(project.id) }.not_to raise_error
       end
     end
 
@@ -33,7 +35,7 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
           expect(instance).to receive(:execute).and_return({ status: :ok })
         end
 
-        subject.perform(project.id)
+        worker.perform(project.id)
 
         expect(project).to have_received(:after_import)
         expect(import_state).to have_received(:start)
@@ -53,7 +55,7 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
           )
           expect(Projects::ImportService).not_to receive(:new)
 
-          subject.perform(project.id)
+          worker.perform(project.id)
         end
       end
     end
@@ -66,7 +68,7 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
           expect(instance).to receive(:execute).and_return({ status: :ok })
         end
 
-        subject.perform(project.id)
+        worker.perform(project.id)
 
         expect(project).to have_received(:after_import)
         expect(import_state).not_to have_received(:start)
@@ -80,9 +82,51 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
           expect(instance).to receive(:async?).and_return(true)
         end
 
-        subject.perform(project.id)
+        worker.perform(project.id)
 
         expect(project).not_to have_received(:after_import)
+      end
+
+      context 'with an asynchronous GitHub import' do
+        let(:project) do
+          create(:project, :import_scheduled, import_type: 'github', import_url: 'https://github.com/vim/vim.git')
+        end
+
+        let(:import_state) { project.import_state }
+
+        before do
+          allow(import_state).to receive(:start).and_call_original
+        end
+
+        context 'when the import source is disabled #security' do
+          before do
+            stub_application_setting(import_sources: ['git'])
+          end
+
+          it 'marks the import as failed without starting the importer' do
+            worker.perform(project.id)
+
+            expect(Gitlab::GithubImport::Stage::ImportRepositoryWorker.jobs).to be_empty
+            expect(import_state.reload).to be_failed
+            expect(import_state.last_error).to include('github import source is disabled')
+          end
+        end
+
+        context 'when the import raises after handing off to its stage workers' do
+          before do
+            stub_application_setting(import_sources: ['github'])
+            allow_next_instance_of(Projects::ImportService) do |service|
+              allow(service).to receive(:after_execute_hook).and_raise(StandardError, 'audit event failed')
+            end
+          end
+
+          it 'does not fail the import' do
+            worker.perform(project.id)
+
+            expect(Gitlab::GithubImport::Stage::ImportRepositoryWorker.jobs.size).to eq(1)
+            expect(import_state.reload).to be_started
+          end
+        end
       end
     end
 
@@ -99,7 +143,7 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
           expect(instance).to receive(:execute).and_return({ status: :error, message: error })
         end
 
-        subject.perform(project.id)
+        worker.perform(project.id)
 
         expect(import_state).to have_received(:mark_as_failed).with(error)
         expect(project).not_to have_received(:after_import)

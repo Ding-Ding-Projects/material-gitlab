@@ -19,16 +19,7 @@ module Resolvers
           description: 'Whether to exclude deprecated versions from the results. Defaults to true.'
 
         def resolve(**args)
-          ::Ai::Catalog::ItemVersionsFinder.new(
-            current_user,
-            params: finder_params(args)
-          ).execute
-        end
-
-        private
-
-        def finder_params(args)
-          args.merge(organization: current_organization)
+          ::Ai::Catalog::ItemVersionsFinder.new(current_user, params: args).execute
         end
       end
     end

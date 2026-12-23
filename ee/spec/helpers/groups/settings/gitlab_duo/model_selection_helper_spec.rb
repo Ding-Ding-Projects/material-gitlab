@@ -6,8 +6,12 @@ RSpec.describe Groups::Settings::GitlabDuo::ModelSelectionHelper, feature_catego
   let(:group) { build_stubbed(:group) }
   let(:user) { build_stubbed(:user) }
 
+  let(:auto_routing_enabled) { true }
+
   before do
     allow(helper).to receive(:current_user).and_return(user)
+    allow(::Ai::ModelSelection::AutoRouting).to receive(:enabled?)
+      .with(user, namespace: group).and_return(auto_routing_enabled)
   end
 
   describe 'group_model_selection_view_model' do
@@ -23,7 +27,9 @@ RSpec.describe Groups::Settings::GitlabDuo::ModelSelectionHelper, feature_catego
       it 'returns the view model with the allowlist available' do
         expect(view_model).to eq(
           groupId: group.to_gid,
-          modelSelectionAllowlistAvailable: true
+          modelSelectionAllowlistAvailable: true,
+          autoRoutingEnabled: true,
+          purchaseCreditsPath: subscription_portal_gitlab_com_purchase_credits_url(group.id)
         )
       end
     end
@@ -49,6 +55,14 @@ RSpec.describe Groups::Settings::GitlabDuo::ModelSelectionHelper, feature_catego
 
       it 'returns the view model with the allowlist unavailable' do
         expect(view_model).to include(modelSelectionAllowlistAvailable: false)
+      end
+    end
+
+    context 'when auto routing is not enabled for the group' do
+      let(:auto_routing_enabled) { false }
+
+      it 'returns the view model with auto routing disabled' do
+        expect(view_model).to include(autoRoutingEnabled: false)
       end
     end
   end

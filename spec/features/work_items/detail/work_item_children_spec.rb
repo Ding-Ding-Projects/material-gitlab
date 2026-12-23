@@ -3,8 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe 'Work item children', :js, feature_category: :team_planning do
-  include DragTo
-
   let_it_be(:group) { create(:group) }
   let_it_be_with_reload(:project) { create(:project, :public, namespace: group) }
   let_it_be_with_reload(:user) { create(:user) }
@@ -15,8 +13,6 @@ RSpec.describe 'Work item children', :js, feature_category: :team_planning do
   end
 
   context 'for signed in user' do
-    let(:child_item) { create(:work_item, :task, project: project) }
-
     before do
       sign_in(user)
 
@@ -25,25 +21,8 @@ RSpec.describe 'Work item children', :js, feature_category: :team_planning do
       wait_for_requests
     end
 
-    context 'with quarantine', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/2197' do
-      it_behaves_like 'work items hierarchy', 'work-item-tree', :task
-    end
-
-    it 'toggles form', :aggregate_failures do
-      within_testid('work-item-tree') do
-        expect(page).not_to have_selector('[data-testid="add-tree-form"]')
-
-        find_by_testid('add-tree-child-button').click
-        click_button 'New Task'
-
-        expect(page).to have_selector('[data-testid="add-tree-form"]')
-
-        click_button 'Cancel'
-
-        expect(page).not_to have_selector('[data-testid="add-tree-form"]')
-      end
-    end
-
+    # Reorder stays in Capybara (epic_work_item_detail_spec.rb): drag-and-drop
+    # does not run in jsdom, so children_spec.js in the integration suite cannot cover it.
     context 'with existing task' do
       context 'with confidential issue' do
         let_it_be_with_reload(:issue) { create(:issue, :confidential, project: project) }
@@ -52,22 +31,22 @@ RSpec.describe 'Work item children', :js, feature_category: :team_planning do
         it 'adds an existing child task', :aggregate_failures do
           within_testid('work-item-tree') do
             find_by_testid('add-tree-child-button').click
-            click_button 'Existing Task'
+            click_button 'Existing task'
 
-            expect(page).to have_button('Add Task', disabled: true)
+            expect(page).to have_button('Add task', disabled: true)
             find_by_testid('work-item-token-select-input').set(task.title)
             wait_for_all_requests
             click_button task.title
 
-            expect(page).to have_button('Add Task', disabled: false)
+            expect(page).to have_button('Add task', disabled: false)
 
             send_keys :escape
 
-            click_button('Add Task')
+            click_button('Add task')
 
             wait_for_all_requests
 
-            expect(find_by_testid('links-child')).to have_content(task.title)
+            expect(find_by_testid('links-child')).to have_text(task.title)
           end
         end
       end
@@ -96,7 +75,7 @@ RSpec.describe 'Work item children', :js, feature_category: :team_planning do
       it 'displays labels, milestone and assignee for work item children', :aggregate_failures do
         within_testid('work-item-tree') do
           find_by_testid('add-tree-child-button').click
-          click_button 'Existing Task'
+          click_button 'Existing task'
 
           find_by_testid('work-item-token-select-input').set(task.title)
           wait_for_all_requests
@@ -104,16 +83,16 @@ RSpec.describe 'Work item children', :js, feature_category: :team_planning do
 
           send_keys :escape
 
-          click_button('Add Task')
+          click_button('Add task')
 
           wait_for_all_requests
         end
 
         within_testid('links-child') do
-          expect(page).to have_content(task.title)
-          expect(page).to have_content(label.title)
+          expect(page).to have_text(task.title)
+          expect(page).to have_text(label.title)
           expect(page).to have_link(user.name)
-          expect(page).to have_content(milestone.title)
+          expect(page).to have_text(milestone.title)
         end
       end
     end
@@ -121,8 +100,6 @@ RSpec.describe 'Work item children', :js, feature_category: :team_planning do
 
   context 'when creating more than one child in a row' do
     before do
-      stub_feature_flags(accessible_disabled_button: true)
-
       sign_in(user)
 
       visit project_issue_path(project, issue)
@@ -133,15 +110,15 @@ RSpec.describe 'Work item children', :js, feature_category: :team_planning do
     it 'keeps the create button usable after the first child is created', :aggregate_failures do
       within_testid('work-item-tree') do
         find_by_testid('add-tree-child-button').click
-        click_button 'New Task'
+        click_button 'New task'
 
         fill_in 'Add a title', with: 'First task'
-        click_button 'Create Task'
+        click_button 'Create task'
 
         expect(page).to have_link 'First task'
 
         fill_in 'Add a title', with: 'Second task'
-        click_button 'Create Task'
+        click_button 'Create task'
 
         expect(page).to have_link 'Second task'
       end

@@ -103,10 +103,10 @@ RSpec.describe Feature::Gitaly do
       )
     end
 
-    subject { described_class.server_feature_flags }
+    subject(:flags) { described_class.server_feature_flags }
 
     it 'returns a hash of flags starting with the prefix, with dashes instead of underscores' do
-      expect(subject).to eq(
+      expect(flags).to eq(
         'gitaly-feature-global-flag' => 'true',
         'gitaly-feature-project-flag' => 'false',
         'gitaly-feature-repository-flag' => 'false',
@@ -233,7 +233,7 @@ RSpec.describe Feature::Gitaly do
       end
 
       it 'returns an empty Hash' do
-        expect(subject).to eq({})
+        expect(flags).to eq({})
       end
     end
   end

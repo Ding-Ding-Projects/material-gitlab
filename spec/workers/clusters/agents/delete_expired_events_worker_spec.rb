@@ -9,21 +9,21 @@ RSpec.describe Clusters::Agents::DeleteExpiredEventsWorker, feature_category: :d
     let(:agent_id) { agent.id }
     let(:deletion_service) { double(execute: true) }
 
-    subject { described_class.new.perform(agent_id) }
+    subject(:perform_worker) { described_class.new.perform(agent_id) }
 
     it 'calls the deletion service' do
       expect(deletion_service).to receive(:execute).once
       expect(Clusters::Agents::DeleteExpiredEventsService).to receive(:new)
         .with(agent).and_return(deletion_service)
 
-      subject
+      perform_worker
     end
 
     context 'when agent no longer exists' do
       let(:agent_id) { -1 }
 
       it 'completes without raising an error' do
-        expect { subject }.not_to raise_error
+        expect { perform_worker }.not_to raise_error
       end
     end
   end

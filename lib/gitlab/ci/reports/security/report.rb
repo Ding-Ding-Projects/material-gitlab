@@ -5,8 +5,6 @@ module Gitlab
     module Reports
       module Security
         class Report
-          include Gitlab::Utils::StrongMemoize
-
           attr_reader :created_at, :type, :findings, :identifiers, :scanners
           attr_accessor :pipeline, :scanned_resources, :errors,
             :analyzer, :version, :schema_validation_status, :warnings,

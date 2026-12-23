@@ -66,19 +66,23 @@ describe('LineChartPresenter', () => {
   });
 
   describe('validation wiring', () => {
-    it('emits the single-dimension error when there are more than 1 dimension', () => {
-      createComponent({
-        fields: [
-          { key: 'a', label: 'A', name: 'a', type: 'dimension' },
-          { key: 'b', label: 'B', name: 'b', type: 'dimension' },
-          { key: 'm', label: 'M', name: 'm', type: 'metric' },
-        ],
+    describe('when there are more than 1 dimension', () => {
+      beforeEach(() => {
+        createComponent({
+          fields: [
+            { key: 'a', label: 'A', name: 'a', type: 'dimension' },
+            { key: 'b', label: 'B', name: 'b', type: 'dimension' },
+            { key: 'm', label: 'M', name: 'm', type: 'metric' },
+          ],
+        });
       });
 
-      expect(wrapper.emitted('error')?.[0]?.[0]?.message).toBe(
-        'lineChart supports exactly one dimension',
-      );
-      expect(findSeriesChart().exists()).toBe(false);
+      it('emits the single-dimension error', () => {
+        expect(wrapper.emitted('error')?.[0]?.[0]?.message).toBe(
+          'lineChart supports exactly one dimension',
+        );
+        expect(findSeriesChart().exists()).toBe(false);
+      });
     });
   });
 });

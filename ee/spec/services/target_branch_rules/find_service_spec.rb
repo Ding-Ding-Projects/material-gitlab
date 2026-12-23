@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe TargetBranchRules::FindService, feature_category: :code_review_workflow do
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :small_repo) }
   let_it_be(:user) { create(:user) }
 
   subject(:finder) { described_class.new(project, user) }

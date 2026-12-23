@@ -28,21 +28,25 @@ describe('ToggleList', () => {
       createComponent();
     });
 
-    it('should hide extra exceptions when length is over 5', () => {
-      expect(findToggleButton().exists()).toBe(true);
-      expect(findToggleButton().text()).toBe('+ 5 more');
-      expect(findAllListItems()).toHaveLength(5);
-      expect(findItemsList().classes()).toContain('gl-list-none');
+    describe('when length is over 5', () => {
+      it('should hide extra exceptions', () => {
+        expect(findToggleButton().exists()).toBe(true);
+        expect(findToggleButton().text()).toBe('+ 5 more');
+        expect(findAllListItems()).toHaveLength(5);
+        expect(findItemsList().classes()).toContain('gl-list-none');
+      });
     });
 
-    it('should show all branches when show all is clicked', async () => {
-      expect(findAllListItems()).toHaveLength(5);
+    describe('when show all is clicked', () => {
+      it('should show all branches', async () => {
+        expect(findAllListItems()).toHaveLength(5);
 
-      findToggleButton().vm.$emit('click');
-      await nextTick();
+        findToggleButton().vm.$emit('click');
+        await nextTick();
 
-      expect(findAllListItems()).toHaveLength(10);
-      expect(findToggleButton().text()).toBe('Hide extra items');
+        expect(findAllListItems()).toHaveLength(10);
+        expect(findToggleButton().text()).toBe('Hide extra items');
+      });
     });
   });
 
@@ -72,15 +76,19 @@ describe('ToggleList', () => {
   });
 
   describe('without pagination', () => {
-    it('should not render toggle button when there are less than 5 exceptions', () => {
-      createComponent({
-        propsData: {
-          items: MOCK_BRANCH_EXCEPTIONS(3),
-        },
+    describe('when there are less than 5 exceptions', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            items: MOCK_BRANCH_EXCEPTIONS(3),
+          },
+        });
       });
 
-      expect(findAllListItems()).toHaveLength(3);
-      expect(findToggleButton().exists()).toBe(false);
+      it('should not render toggle button', () => {
+        expect(findAllListItems()).toHaveLength(3);
+        expect(findToggleButton().exists()).toBe(false);
+      });
     });
 
     it('should render bullet style lists', () => {
@@ -111,21 +119,25 @@ describe('ToggleList', () => {
       expect(wrapper.emitted('load-next-page')).toHaveLength(1);
     });
 
-    it('should render hide button when last page is reached', () => {
-      createComponent({
-        propsData: {
-          hasNextPage: false,
-          items: MOCK_BRANCH_EXCEPTIONS(20),
-          page: 4,
-        },
+    describe('when last page is reached', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            hasNextPage: false,
+            items: MOCK_BRANCH_EXCEPTIONS(20),
+            page: 4,
+          },
+        });
       });
 
-      expect(findAllListItems()).toHaveLength(20);
-      expect(findToggleButton().text()).toBe('Hide extra items');
+      it('should render hide button', () => {
+        expect(findAllListItems()).toHaveLength(20);
+        expect(findToggleButton().text()).toBe('Hide extra items');
 
-      findToggleButton().vm.$emit('click');
+        findToggleButton().vm.$emit('click');
 
-      expect(wrapper.emitted('load-next-page')).toBeUndefined();
+        expect(wrapper.emitted('load-next-page')).toBeUndefined();
+      });
     });
   });
 

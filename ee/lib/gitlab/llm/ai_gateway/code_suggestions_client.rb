@@ -10,6 +10,15 @@ module Gitlab
         COMPLETION_CHECK_TIMEOUT = 3.seconds
         DEFAULT_TIMEOUT = 30.seconds
         TOKEN_TIMEOUT = 3.seconds
+        TOKEN_CACHE_EXPIRY_MARGIN = 5.minutes
+        TOKEN_CIRCUIT_NAME = 'ai_gateway_direct_access_token'
+        TOKEN_CIRCUIT_OPTIONS = {
+          exceptions: [Gitlab::CircuitBreaker::InternalServerError, *Gitlab::HTTP::HTTP_TIMEOUT_ERRORS],
+          volume_threshold: 10,
+          error_threshold: 50,
+          time_window: 60,
+          sleep_window: 60
+        }.freeze
 
         AiGatewayError = Class.new(StandardError)
 
@@ -41,6 +50,17 @@ module Gitlab
         end
 
         def direct_access_token
+          cached = read_cached_direct_access_token
+          return cached if cached
+
+          mint_direct_access_token.tap { |result| cache_direct_access_token(result) }
+        end
+
+        private
+
+        attr_reader :user, :project
+
+        def mint_direct_access_token
           log_info(message: 'Creating user access token',
             event_name: 'user_token_created',
             ai_component: 'code_suggestion'
@@ -57,25 +77,18 @@ module Gitlab
               })
           end
 
-          if cloud_connected_direct_access_disabled?
-            return error('Code Completion direct access is not yet available',
-              {
-                error: 'Direct connections are not enabled for this instance yet. ' \
-                  'Code completion uses the standard connection instead.',
-                response_code: 400
-              })
+          response = with_token_circuit do
+            Gitlab::HTTP.post(
+              Gitlab::AiGateway.access_token_url(code_completions_feature_setting),
+              headers: ai_gateway_headers(feature_setting: code_completions_feature_setting),
+              body: nil,
+              timeout: token_timeout,
+              allow_local_requests: true,
+              stream_body: false
+            )
           end
 
-          response = Gitlab::HTTP.post(
-            Gitlab::AiGateway.access_token_url(code_completions_feature_setting),
-            headers: ai_gateway_headers(feature_setting: code_completions_feature_setting),
-            body: nil,
-            timeout: token_timeout,
-            allow_local_requests: true,
-            stream_body: false
-          )
-
-          raise AiGatewayError, 'Token creation failed' unless response.success?
+          raise AiGatewayError, 'Token creation failed' unless response&.success?
           raise AiGatewayError, 'Token is missing in response' unless response['token'].present?
 
           success(token: response['token'], expires_at: response['expires_at'])
@@ -95,9 +108,55 @@ module Gitlab
           error(err.message, error_context)
         end
 
-        private
+        def with_token_circuit
+          response = nil
 
-        attr_reader :user, :project
+          Gitlab::CircuitBreaker.run_with_circuit(TOKEN_CIRCUIT_NAME, TOKEN_CIRCUIT_OPTIONS, exception: true) do
+            response = yield
+            raise Gitlab::CircuitBreaker::InternalServerError if response.server_error?
+          end
+
+          response
+        rescue Circuitbox::ServiceFailureError
+          response
+        rescue Circuitbox::OpenCircuitError
+          raise AiGatewayError, 'Token requests are paused'
+        end
+
+        def read_cached_direct_access_token
+          cached = Rails.cache.read(direct_access_token_cache_key)
+          return unless cached
+
+          cached.merge(token: Authn::TokenField::EncryptionHelper.decrypt_token(cached[:token]))
+        rescue OpenSSL::Cipher::CipherError
+          nil
+        end
+
+        def cache_direct_access_token(result)
+          return unless result[:status] == :success
+
+          ttl = result[:expires_at].to_i - Time.current.to_i - TOKEN_CACHE_EXPIRY_MARGIN.to_i
+          return unless ttl > 0
+
+          encrypted = result.merge(token: Authn::TokenField::EncryptionHelper.encrypt_token(result[:token]))
+          Rails.cache.write(direct_access_token_cache_key, encrypted, expires_in: ttl.seconds)
+        end
+
+        def direct_access_token_cache_key
+          [
+            'code_suggestions_direct_access_token',
+            {
+              user: user.id,
+              # Peppered with db_key_base; the token's `sub` must match the header sent on each request.
+              global_user_id: Gitlab::GlobalAnonymousId.user_id(user),
+              project: project&.id,
+              governing_namespace: governing_namespace&.id,
+              feature_setting: code_completions_feature_setting&.cache_key_with_version,
+              url: Gitlab::AiGateway.access_token_url(code_completions_feature_setting)
+            }
+          ]
+        end
+        strong_memoize_attr :direct_access_token_cache_key
 
         # The AI Gateway needs the root namespace for the usage billing
         # check on GitLab.com. If the namespace is missing, the check
@@ -117,7 +176,7 @@ module Gitlab
         end
 
         def governing_namespace
-          user.governing_namespace(project)
+          ::Ai::UserAuthorizer.for(user).governing_namespace(project)
         end
         strong_memoize_attr :governing_namespace
 
@@ -135,20 +194,6 @@ module Gitlab
           return false if code_completions_feature_setting&.vendored?
 
           Gitlab::AiGateway.has_self_hosted_ai_gateway? && !code_completions_feature_setting&.self_hosted?
-        end
-
-        # The feature flag controls the gradual rollout of the cloud
-        # connector fallback. When the flag is off, cloud-connected
-        # instances keep the previous behavior: no direct access, and
-        # code completion uses the indirect route through the monolith.
-        # Self-hosted and vendored settings issued tokens before the
-        # flag, so the flag does not apply to them.
-        def cloud_connected_direct_access_disabled?
-          return false if code_completions_feature_setting&.self_hosted?
-          return false if code_completions_feature_setting&.vendored?
-          return false if Gitlab::AiGateway.has_self_hosted_ai_gateway?
-
-          Feature.disabled?(:code_suggestions_direct_access_cloud_connected, user)
         end
 
         def error(message, context)

@@ -20,7 +20,7 @@ RSpec.describe 'Issues Feed', feature_category: :planning_views do
 
     let_it_be(:group) { create(:group) }
     let_it_be(:project, freeze: false)  { create(:project) }
-    let_it_be(:issue, freeze: false)    { create(:issue, author: user, assignees: [assignee], project: project, due_date: Date.today) }
+    let_it_be(:issue, freeze: false)    { create(:issue, author: user, assignees: [assignee], project: project, due_date: Date.current) }
     let_it_be(:issuable) { issue } # "alias" for shared examples
 
     before_all do
@@ -30,8 +30,8 @@ RSpec.describe 'Issues Feed', feature_category: :planning_views do
 
     RSpec.shared_examples 'an authenticated issue atom feed' do
       it 'renders atom feed with additional issue information' do
-        expect(body).to have_selector('title', text: "#{project.name} issues")
-        expect(body).to have_selector('due_date', text: issue.due_date)
+        expect(body).to have_css('title', text: "#{project.name} issues")
+        expect(body).to have_css('due_date', text: issue.due_date)
       end
     end
 
@@ -86,7 +86,7 @@ RSpec.describe 'Issues Feed', feature_category: :planning_views do
 
       context 'and the project is public' do
         let_it_be(:project, freeze: false) { create(:project, :public) }
-        let_it_be(:issue, freeze: false) { create(:issue, author: user, assignees: [assignee], project: project, due_date: Date.today) }
+        let_it_be(:issue, freeze: false) { create(:issue, author: user, assignees: [assignee], project: project, due_date: Date.current) }
         let_it_be(:issuable) { issue } # "alias" for shared examples
 
         it_behaves_like 'an authenticated issuable atom feed'
@@ -104,7 +104,7 @@ RSpec.describe 'Issues Feed', feature_category: :planning_views do
           project: project,
           title: "#{payload} Fix #{issue.to_reference} in `parser`",
           description: "#{payload}\n\n**Legitimate text**",
-          due_date: Date.today
+          due_date: Date.current
         )
       end
 
@@ -115,6 +115,18 @@ RSpec.describe 'Issues Feed', feature_category: :planning_views do
       end
 
       it_behaves_like 'a sanitized issuable atom feed'
+    end
+
+    context 'with a reference in the description' do
+      let_it_be(:issue_with_reference) do
+        create(:issue, author: user, project: project, description: "See #{issue.to_reference}")
+      end
+
+      before do
+        visit project_issues_path(project, :atom, feed_token: user.feed_token)
+      end
+
+      it_behaves_like 'an atom feed with absolute reference URLs'
     end
 
     it "renders atom feed with url parameters for project issues" do

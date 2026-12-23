@@ -5,7 +5,7 @@ module Security
     POLICY_TYPE_NAME = 'Dependency firewall policy'
 
     def active_dependency_firewall_policies
-      return unless ::Security::DependencyFirewall::Availability.feature_flag_enabled?(source)
+      return unless ::Security::DependencyFirewall::Availability.access_enabled?(source)
 
       policy_limit = limit_service.dependency_firewall_policies_per_configuration_limit
       dependency_firewall_policy.select { |config| config[:enabled] }.first(policy_limit)

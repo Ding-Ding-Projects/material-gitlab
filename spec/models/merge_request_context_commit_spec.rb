@@ -25,8 +25,15 @@ RSpec.describe MergeRequestContextCommit, feature_category: :code_review_workflo
   end
 
   describe '.delete_bulk' do
-    let(:context_commit1) { create(:merge_request_context_commit, merge_request: merge_request, sha: '5937ac0a7beb003549fc5fd26fc247adbce4a52e') }
-    let(:context_commit2) { create(:merge_request_context_commit, merge_request: merge_request, sha: '570e7b2abdd848b95f2f578043fc23bd6f6fd24d') }
+    let(:context_commit1) do
+      create(:merge_request_context_commit, merge_request: merge_request,
+        sha: '5937ac0a7beb003549fc5fd26fc247adbce4a52e')
+    end
+
+    let(:context_commit2) do
+      create(:merge_request_context_commit, merge_request: merge_request,
+        sha: '570e7b2abdd848b95f2f578043fc23bd6f6fd24d')
+    end
 
     it 'deletes context commits for given commit sha\'s and returns the commit' do
       expect(described_class.delete_bulk(merge_request, [context_commit1, context_commit2])).to eq(2)

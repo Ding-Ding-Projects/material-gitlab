@@ -225,26 +225,30 @@ module Search
             public_internal_traversal_ids = filter_context.auth.get_formatted_traversal_ids_for_groups(
               public_internal_groups, options.merge(min_access_level: level_for_not_private))
 
+            private_project_ids = private_projects.pluck_primary_key
+            excluded_project_ids = []
+
             # Remove duplicates only if levels are different
             if level_for_private != level_for_not_private
               public_internal_traversal_ids -= private_traversal_ids
-              public_internal_projects = public_internal_projects.id_not_in(private_projects.select(:id))
+              excluded_project_ids = private_project_ids
             end
 
             {
               private_traversal_ids: private_traversal_ids,
-              private_projects: private_projects,
+              private_project_ids: private_project_ids,
               public_internal_traversal_ids: public_internal_traversal_ids,
-              public_internal_projects: public_internal_projects
+              public_internal_projects: public_internal_projects,
+              excluded_project_ids: excluded_project_ids
             }
           end
 
           def add_private_filters(confidential_filter, filter_context, auth_data)
-            return if auth_data[:private_projects].blank? && auth_data[:private_traversal_ids].blank?
+            return if auth_data[:private_project_ids].blank? && auth_data[:private_traversal_ids].blank?
 
             context.name(:private) do
               add_filter(confidential_filter, :should) do
-                build_project_authorization_filter(auth_data[:private_projects], filter_context)
+                build_project_authorization_filter(auth_data[:private_project_ids], filter_context)
               end
 
               add_filter(confidential_filter, :should) do
@@ -353,7 +357,7 @@ module Search
               end
 
               add_filter(auth_expr, :should) do
-                build_project_authorization_filter(auth_data[:public_internal_projects], filter_context)
+                build_project_authorization_filter(public_internal_project_ids(auth_data), filter_context)
               end
 
               add_filter(auth_expr, :should) do
@@ -402,13 +406,20 @@ module Search
             auth_expr.to_bool_query
           end
 
-          def build_project_authorization_filter(projects, filter_context)
-            return if projects.blank?
+          # @note auth_data[:public_internal_projects] keeps the private projects; this subtracts
+          #   auth_data[:excluded_project_ids], which is empty when both access levels match.
+          def public_internal_project_ids(auth_data)
+            ids = auth_data[:public_internal_projects]&.pluck_primary_key
+            ids && (ids - auth_data[:excluded_project_ids])
+          end
+
+          def build_project_authorization_filter(project_ids, filter_context)
+            return if project_ids.blank?
 
             {
               terms: {
                 _name: context.name(:project, :member),
-                "#{filter_context.project_id_field}": projects.pluck_primary_key
+                "#{filter_context.project_id_field}": project_ids
               }
             }
           end
@@ -490,7 +501,7 @@ module Search
           end
 
           def build_confidential_note_filter(auth_data, filter_context)
-            return if auth_data[:private_projects].blank? && auth_data[:private_traversal_ids].blank?
+            return if auth_data[:private_project_ids].blank? && auth_data[:private_traversal_ids].blank?
 
             confidential_filter = Search::Elastic::BoolExpr.new
 

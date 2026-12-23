@@ -2,11 +2,10 @@
   = form_errors(@application_setting)
 
   %fieldset
-    - if ::Feature.enabled?(:security_policies_v2, :instance)
-      .form-group.gl-mb-0
-        = f.gitlab_ui_checkbox_component :policy_store_experiment_enabled, _('Allow Policy Store experiment for groups') do |c|
-          - c.with_help_text do
-            = _('When enabled, group owners can opt in to the experimental Policy Store, provided their group has no existing security policies.')
+    .form-group.gl-mb-0
+      = f.gitlab_ui_checkbox_component :policy_store_experiment_enabled, s_('PolicyStore|Enable the Policy Store experiment') do |c|
+        - c.with_help_text do
+          = s_('PolicyStore|When enabled, the experimental Policy Store becomes available at the organization level.')
     .form-group.gl-mb-0
       = f.label :scan_execution_policies_schedule_limit, _('Maximum number of schedule rules per scan execution policy'), class: 'label-bold'
       = f.number_field :scan_execution_policies_schedule_limit, class: 'form-control gl-form-input', min: 0, max: 20

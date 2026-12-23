@@ -278,6 +278,19 @@ RSpec.describe WorkItems::Statuses::Custom::Lifecycle, feature_category: :team_p
         expect(custom_lifecycle.in_use?(namespace.id)).to be false
       end
     end
+
+    context 'when a type resolves to the lifecycle only via masking' do
+      before do
+        allow_next_instance_of(WorkItems::Statuses::Lifecycles::Provider) do |provider|
+          allow(provider).to receive(:masked_types_for).with(custom_lifecycle)
+            .and_return([build(:work_item_system_defined_type, :epic)])
+        end
+      end
+
+      it 'returns true' do
+        expect(custom_lifecycle.in_use?(namespace.id)).to be true
+      end
+    end
   end
 
   describe '#role_for_status' do
@@ -326,24 +339,65 @@ RSpec.describe WorkItems::Statuses::Custom::Lifecycle, feature_category: :team_p
   describe '#work_item_types' do
     let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
     let_it_be(:task_type) { build(:work_item_system_defined_type, :task) }
+    let_it_be(:epic_type) { build(:work_item_system_defined_type, :epic) }
+    let_it_be(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+    let_it_be(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
 
     before do
-      stub_licensed_features(work_item_status: true)
+      stub_licensed_features(work_item_status: true, epics: true)
     end
 
-    it 'returns work item types from type_custom_lifecycles association' do
-      create(:work_item_type_custom_lifecycle,
-        lifecycle: custom_lifecycle,
-        work_item_type: issue_type,
-        namespace: namespace
-      )
-      create(:work_item_type_custom_lifecycle,
-        lifecycle: custom_lifecycle,
-        work_item_type: task_type,
-        namespace: namespace
-      )
+    context 'when work item types are attached to the lifecycle' do
+      before do
+        create(:work_item_type_custom_lifecycle,
+          lifecycle: custom_lifecycle,
+          work_item_type: issue_type,
+          namespace: namespace
+        )
+        create(:work_item_type_custom_lifecycle,
+          lifecycle: custom_lifecycle,
+          work_item_type: task_type,
+          namespace: namespace
+        )
+      end
 
-      expect(custom_lifecycle.work_item_types).to match_array([issue_type, task_type])
+      it 'returns the attached types and the types masked to the lifecycle' do
+        expect(custom_lifecycle.work_item_types)
+          .to match_array([issue_type, task_type, epic_type, test_case_type, ticket_type])
+      end
+
+      context 'when the epic status flag is disabled' do
+        before do
+          stub_feature_flags(work_item_status_for_epics: false)
+        end
+
+        it 'returns the attached types and the types still masked to the lifecycle' do
+          expect(custom_lifecycle.work_item_types).to match_array([issue_type, task_type, test_case_type, ticket_type])
+        end
+      end
+
+      context 'when the test case status flag is disabled' do
+        before do
+          stub_feature_flags(work_item_test_case_migration: false)
+        end
+
+        it 'returns the attached types and the types still masked to the lifecycle' do
+          expect(custom_lifecycle.work_item_types).to match_array([issue_type, task_type, epic_type, ticket_type])
+        end
+      end
+
+      context 'when the epic and test case status flags are disabled' do
+        before do
+          stub_feature_flags(
+            work_item_status_for_epics: false,
+            work_item_test_case_migration: false
+          )
+        end
+
+        it 'returns only the attached types' do
+          expect(custom_lifecycle.work_item_types).to match_array([issue_type, task_type, ticket_type])
+        end
+      end
     end
 
     it 'returns empty array when no type_custom_lifecycles exist' do
@@ -512,8 +566,7 @@ RSpec.describe WorkItems::Statuses::Custom::Lifecycle, feature_category: :team_p
 
           custom_lifecycle.reload
 
-          expect(custom_lifecycle.work_item_types.map(&:id))
-            .to match_array([issue_type.id])
+          expect(custom_lifecycle.work_item_type_ids).to match_array([issue_type.id])
         end
 
         it 'deletes marked associations after save and reload' do

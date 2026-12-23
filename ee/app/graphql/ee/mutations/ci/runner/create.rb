@@ -17,7 +17,7 @@ module EE
             argument :token_expires_at, ::Types::TimeType,
               required: false,
               description: 'Token expiration time (ISO 8601 format). ' \
-                'Must be between 5 minutes and 15 days in the future, ' \
+                'Must be between 5 minutes and 21 days in the future, ' \
                 'and cannot exceed instance/group/project limits.'
             argument :token_rotation_deadline, ::Types::TimeType,
               required: false,

@@ -23,7 +23,7 @@ RSpec.describe 'projects/pages/_pages_settings', feature_category: :pages do
       it 'does not render the redirect domains section' do
         render
 
-        expect(rendered).not_to have_selector('.form-group', text: 'Primary domain')
+        expect(rendered).to have_no_css('.form-group', text: 'Primary domain')
       end
     end
 

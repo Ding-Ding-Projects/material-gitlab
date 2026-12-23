@@ -4,6 +4,7 @@ module AuditEvents
   class AmazonS3Configuration < ApplicationRecord
     include Limitable
     include ExternallyCommonDestinationable
+    include AwsExternallyDestinationable
     include GroupStreamDestinationMappable
     include Gitlab::EncryptedAttribute
     include Activatable
@@ -26,7 +27,6 @@ module AuditEvents
       format: { with: AWS_BUCKET_NAME_REGEXP },
       length: { maximum: 63 },
       uniqueness: { scope: :namespace_id }
-    validates :aws_region, presence: true, length: { maximum: 50 }
 
     attr_encrypted :secret_access_key,
       mode: :per_attribute_iv,

@@ -27,7 +27,7 @@ RSpec.describe EE::EmailsHelper, feature_category: :shared do
   describe '#service_desk_email_additional_text' do
     let(:custom_text) { 'this is some additional custom text' }
 
-    subject { helper.service_desk_email_additional_text }
+    subject(:additional_text) { helper.service_desk_email_additional_text }
 
     context 'when additional email text is enabled through license' do
       before do
@@ -35,7 +35,7 @@ RSpec.describe EE::EmailsHelper, feature_category: :shared do
         stub_ee_application_setting(email_additional_text: custom_text)
       end
 
-      it { expect(subject).to eq(custom_text) }
+      it { expect(additional_text).to eq(custom_text) }
     end
 
     context 'when additional email text is disabled' do
@@ -44,7 +44,7 @@ RSpec.describe EE::EmailsHelper, feature_category: :shared do
         stub_usage_ping_features(false)
       end
 
-      it { expect(subject).to be_nil }
+      it { expect(additional_text).to be_nil }
     end
 
     context 'when additional email text is enabled through usage ping features' do
@@ -58,7 +58,7 @@ RSpec.describe EE::EmailsHelper, feature_category: :shared do
   end
 
   describe '#show_email_additional_text?' do
-    subject { helper.show_email_additional_text? }
+    subject(:show_text) { helper.show_email_additional_text? }
 
     context 'when email_additional_text is available' do
       before do
@@ -68,13 +68,13 @@ RSpec.describe EE::EmailsHelper, feature_category: :shared do
       it 'returns true when setting is present' do
         stub_ee_application_setting(email_additional_text: 'custom text')
 
-        expect(subject).to be(true)
+        expect(show_text).to be(true)
       end
 
       it 'returns false when setting is blank' do
         stub_ee_application_setting(email_additional_text: '')
 
-        expect(subject).to be(false)
+        expect(show_text).to be(false)
       end
     end
 
@@ -85,7 +85,7 @@ RSpec.describe EE::EmailsHelper, feature_category: :shared do
       end
 
       it 'returns false' do
-        expect(subject).to be(false)
+        expect(show_text).to be(false)
       end
     end
   end
@@ -109,6 +109,24 @@ RSpec.describe EE::EmailsHelper, feature_category: :shared do
 
         it { is_expected.to include('Epic was closed by Gitlab User') }
       end
+    end
+  end
+
+  describe '#note_email_body' do
+    let(:note) { build_stubbed(:note, note: 'A comment.') }
+
+    it 'renders the note through the Duo question rewriter, which decides what qualifies' do
+      expect(::Gitlab::WorkItems::DuoQuestionEmailBody)
+        .to receive(:rewrite).with(note, format: :html).and_return('rewritten')
+
+      expect(helper.note_email_body(note)).to eq('rewritten')
+    end
+
+    it 'passes the requested format through, so only the rendered part is escaped' do
+      expect(::Gitlab::WorkItems::DuoQuestionEmailBody)
+        .to receive(:rewrite).with(note, format: :text).and_return('plain')
+
+      expect(helper.note_email_body(note, format: :text)).to eq('plain')
     end
   end
 end

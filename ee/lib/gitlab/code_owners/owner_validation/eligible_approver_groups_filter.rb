@@ -87,13 +87,14 @@ module Gitlab
 
         # Legacy implementation for when feature flag is disabled
         def preload_associations
-          ActiveRecord::Associations::Preloader.new(records: input_groups, associations: [users: :namespace_bans]).call
+          ActiveRecord::Associations::Preloader.new(records: input_groups,
+            associations: [{ users: :namespace_bans }]).call
           user_ids = input_groups.flat_map(&:user_ids).uniq
           project.team.max_member_access_for_user_ids(user_ids)
         end
 
         def any_approvers?(group)
-          group.users.any? { |user| user.can?(:update_merge_request, project) }
+          group.users.any? { |user| Ability.allowed?(user, :update_merge_request, project) }
         end
       end
     end

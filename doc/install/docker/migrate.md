@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate a Linux package GitLab instance to Docker
 ---
 
@@ -105,7 +105,7 @@ docker run --rm \
   -v <logs_path>:/var/log/gitlab \
   -v <data_path>:/var/opt/gitlab \
   --entrypoint /bin/bash \
-  gitlab/gitlab-ee:<version> \
+  gitlab/gitlab-ee:<version>-ee.0 \
   -c "update-permissions"
 ```
 

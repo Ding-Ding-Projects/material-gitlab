@@ -7,6 +7,7 @@ module Ai
         include Ai::ActiveContext::Concerns::Loggable
         include Ai::ActiveContext::Concerns::CodeEligibility
         include Ai::ActiveContext::Concerns::RateLimiting
+        include Ai::ActiveContext::Concerns::AdHocIndexingAuthorization
 
         # Default candidate-pool size and result count for `#filter`. These values were
         # validated against the 160-example MCP tool evaluation -- smaller pools cause
@@ -17,12 +18,45 @@ module Ai
 
         LAST_QUERIED_UPDATE_INTERVAL = 1.hour
 
-        MESSAGE_INITIAL_INDEXING_STARTED = 'initial indexing has been started, try again in a few minutes'
-        MESSAGE_INITIAL_INDEXING_ONGOING = 'initial indexing is still ongoing, try again in a few minutes'
-        MESSAGE_ADHOC_INDEXING_TRIGGER_FAILED = 'initial indexing was attempted but could not be started'
-        MESSAGE_INDEXING_RATE_LIMITED = 'too many indexing requests for this namespace, please try again later'
-        MESSAGE_INDEXING_FAILED = 'indexing failed'
-        MESSAGE_NOT_ELIGIBLE = 'the project is not eligible for indexing, please use another tool or context source'
+        ADHOC_INDEXING_RESULTS = {
+          initial_indexing_started: {
+            success: true,
+            status_code: :accepted,
+            message: 'initial indexing has been started, try again in a few minutes'
+          },
+          initial_indexing_ongoing: {
+            success: true,
+            status_code: :accepted,
+            message: 'initial indexing is still ongoing, try again in a few minutes'
+          },
+          indexing_rate_limited: {
+            success: false,
+            status_code: :too_many_requests,
+            message: 'initial indexing was attempted but could not be started, ' \
+              'too many indexing requests for this namespace, please try again later',
+            extra_details: { rate_limit_name: :semantic_code_search_ad_hoc_indexing }
+          },
+          previous_indexing_failed: {
+            success: false,
+            status_code: :unprocessable_entity,
+            message: 'a previous indexing for the project failed, please use another tool or context source'
+          },
+          not_eligible: {
+            success: false,
+            status_code: :unprocessable_entity,
+            message: 'the project is not eligible for indexing, please use another tool or context source'
+          },
+          adhoc_indexing_not_authorized: {
+            success: false,
+            status_code: :unprocessable_entity,
+            message: 'the project is not indexed, please use another tool or context source'
+          },
+          adhoc_indexing_trigger_failed: {
+            success: false,
+            status_code: :internal_server_error,
+            message: 'initial indexing was attempted but could not be started'
+          }
+        }.freeze
 
         NotAvailable = Class.new(StandardError)
         ProjectNotFound = Class.new(StandardError)
@@ -59,7 +93,7 @@ module Ai
           return handle_no_ready_active_context_repository(project, ac_repository) unless ac_repository&.ready?
 
           # Update the last queried timestamp so that we can potentially prune inactive data later
-          update_last_queried_timestamp(ac_repository)
+          update_last_queried_timestamp(project, ac_repository)
 
           query = if path.nil?
                     repository_query(project.id, knn_count, limit)
@@ -96,7 +130,7 @@ module Ai
                       )
                     end
 
-          if project.nil?
+          if project.nil? || !Ability.allowed?(user, :read_code, project)
             raise(
               ProjectNotFound,
               "Could not find project: #{project_or_id.inspect}."
@@ -107,58 +141,74 @@ module Ai
         end
 
         def handle_no_ready_active_context_repository(project, ac_repository)
-          error_detail = nil
+          result_key = if ac_repository.nil? || ac_repository.deleted?
+                         try_trigger_ad_hoc_indexing(project)
+                       elsif ac_repository.failed?
+                         :previous_indexing_failed
+                       else
+                         :initial_indexing_ongoing
+                       end
 
-          if ac_repository.nil? || ac_repository.deleted?
-            if project_eligible_for_indexing?(project)
-              ad_hoc_indexing = try_trigger_ad_hoc_indexing(project)
-              error_detail = case ad_hoc_indexing
-                             when :rate_limited
-                               [MESSAGE_ADHOC_INDEXING_TRIGGER_FAILED, MESSAGE_INDEXING_RATE_LIMITED].join(', ')
-                             when false, nil
-                               MESSAGE_ADHOC_INDEXING_TRIGGER_FAILED
-                             else
-                               MESSAGE_INITIAL_INDEXING_STARTED
-                             end
-            else
-              error_detail = MESSAGE_NOT_ELIGIBLE
-            end
-          elsif ac_repository.failed?
-            error_detail = MESSAGE_INDEXING_FAILED
-          else
-            error_detail = MESSAGE_INITIAL_INDEXING_ONGOING
-          end
-
-          Result.no_embeddings_error(error_detail: error_detail)
+          result = no_embeddings_result(project, result_key)
+          log_no_embeddings_result(project, ac_repository, result_key, result)
+          result
         end
 
         def try_trigger_ad_hoc_indexing(project)
-          if ad_hoc_indexing_rate_limited?(project)
-            logger.warn(
-              build_structured_payload(
-                message: "Ad-hoc indexing rate limited for namespace",
-                project_id: project.id,
-                namespace_id: project.root_namespace.id
-              )
-            )
-            return :rate_limited
-          end
+          return :adhoc_indexing_not_authorized unless user_authorized_for_ad_hoc_indexing?(user, project)
+          return :not_eligible unless project_eligible_for_indexing?(project)
+          return :indexing_rate_limited if ad_hoc_indexing_rate_limited?(project)
 
-          Ai::ActiveContext::Code::AdHocIndexingWorker.perform_async(project.id)
+          return :initial_indexing_started if Ai::ActiveContext::Code::AdHocIndexingWorker.perform_async(project.id)
+
+          # A falsy enqueue means deduplication dropped it because a job for this project is already queued.
+          falsy_worker_enqueue_result
         rescue StandardError => e
           logger.warn(
             build_structured_payload(
               message: "Failed to trigger ad-hoc indexing",
               exception_class: e.class.name,
               exception_message: e.message,
-              project_id: project.id
+              project_id: project.id,
+              ::Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id
             )
           )
 
-          false
+          :adhoc_indexing_trigger_failed
         end
 
-        def update_last_queried_timestamp(ac_repository)
+        def falsy_worker_enqueue_result
+          :initial_indexing_ongoing
+        end
+
+        def no_embeddings_result(project, result_key)
+          result = ADHOC_INDEXING_RESULTS[result_key]
+
+          Result.adhoc_indexing_result(
+            success: result[:success],
+            status_code: result[:status_code],
+            target_class: 'Project',
+            target_id: project.id,
+            message: result[:message],
+            extra_details: result.fetch(:extra_details, {})
+          )
+        end
+
+        def log_no_embeddings_result(project, ac_repository, result_key, result)
+          logger.info(
+            build_structured_payload(
+              message: result_key.to_s,
+              ::Labkit::Fields::HTTP_STATUS_CODE => Rack::Utils.status_code(result.status_code),
+              ::Labkit::Fields::GL_PROJECT_ID => project.id,
+              ::Labkit::Fields::GL_ROOT_NAMESPACE_ID => project.root_namespace.id,
+              ::Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
+              ai_active_context_code_repository_id: ac_repository&.id,
+              ai_active_context_code_repository_state: ac_repository&.state
+            )
+          )
+        end
+
+        def update_last_queried_timestamp(project, ac_repository)
           # Do not update if `last_queried_at` is nil, or it was updated within the set interval
           return if ac_repository.last_queried_at.present? &&
             ac_repository.last_queried_at > LAST_QUERIED_UPDATE_INTERVAL.ago
@@ -171,7 +221,8 @@ module Ai
               exception_class: e.class.name,
               exception_message: e.message,
               ai_active_context_code_repository_id: ac_repository.id,
-              project_id: ac_repository.project_id
+              project_id: ac_repository.project_id,
+              ::Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id
             )
           )
         end

@@ -67,6 +67,20 @@ RSpec.describe ::Search::Zoekt::Task, feature_category: :global_search do
       end
     end
 
+    describe '.with_expired_claim' do
+      let_it_be(:live_claim) { create(:zoekt_task, :processing, claimed_until: 1.hour.from_now) }
+      let_it_be(:expired_claim) { create(:zoekt_task, :processing, claimed_until: 1.minute.ago) }
+      let_it_be(:null_claim) { create(:zoekt_task, :processing, claimed_until: nil) }
+      let_it_be(:pending_task) { create(:zoekt_task, :pending, claimed_until: 1.minute.ago) }
+
+      it 'returns processing tasks whose claim has lapsed or was never recorded' do
+        results = described_class.with_expired_claim
+
+        expect(results).to include expired_claim, null_claim
+        expect(results).not_to include live_claim, pending_task
+      end
+    end
+
     describe '.processing_queue' do
       let_it_be(:task) { create(:zoekt_task, perform_at: 1.day.ago) }
       let_it_be(:task2) { create(:zoekt_task, perform_at: 1.day.from_now) }
@@ -77,6 +91,31 @@ RSpec.describe ::Search::Zoekt::Task, feature_category: :global_search do
         results = described_class.processing_queue
         expect(results).to include task, task4
         expect(results).not_to include task2, task3
+      end
+    end
+  end
+
+  describe '.oldest_perform_at' do
+    let_it_be(:now) { Time.zone.parse('2026-09-09 12:00:00 UTC') }
+
+    it 'returns the earliest perform_at in the scope' do
+      create(:zoekt_task, :pending, perform_at: now - 30.seconds)
+      oldest = create(:zoekt_task, :pending, perform_at: now - 90.seconds)
+
+      expect(described_class.pending.oldest_perform_at).to eq(oldest.perform_at)
+    end
+
+    it 'returns nil when the scope is empty' do
+      expect(described_class.none.oldest_perform_at).to be_nil
+    end
+
+    it 'honours the processing_queue scope, ignoring finished and not-yet-due tasks' do
+      travel_to(now) do
+        create(:zoekt_task, :done, perform_at: now - 1.day)
+        create(:zoekt_task, :pending, perform_at: now + 1.day)
+        due = create(:zoekt_task, :pending, perform_at: now - 5.minutes)
+
+        expect(described_class.processing_queue.oldest_perform_at).to eq(due.perform_at)
       end
     end
   end
@@ -124,6 +163,21 @@ RSpec.describe ::Search::Zoekt::Task, feature_category: :global_search do
       expect(tasks.all? { |task| task.reload.processing? }).to be true
       expect(tasks).not_to include(task_2, task_in_future)
       expect(tasks).to contain_exactly(task_with_same_project, task_1)
+    end
+
+    it 'skips tasks for projects in the given processed_identifiers and adds the ones it returns' do
+      task_1 = create(:zoekt_task, project: project_with_repo_1)
+      task_already_presented = create(:zoekt_task, project: project_with_repo_2)
+      processed_identifiers = Set[project_with_repo_2.id]
+
+      tasks = []
+      described_class.each_task_for_processing(limit: 10, processed_identifiers: processed_identifiers) do |task|
+        tasks << task
+      end
+
+      expect(tasks).to contain_exactly(task_1)
+      expect(task_already_presented.reload).to be_pending
+      expect(processed_identifiers).to contain_exactly(project_with_repo_1.id, project_with_repo_2.id)
     end
 
     context 'with orphaned task' do
@@ -241,6 +295,26 @@ RSpec.describe ::Search::Zoekt::Task, feature_category: :global_search do
     end
   end
 
+  describe '.node_ids_with_open_delete_tasks' do
+    let_it_be(:node) { create(:zoekt_node) }
+    let_it_be(:other_node) { create(:zoekt_node) }
+
+    before do
+      create(:zoekt_task, :pending, :delete_repo, node: node)
+      create(:zoekt_task, :processing, :delete_repo, node: node)
+      create(:zoekt_task, :pending, :delete_repo, node: other_node)
+      create(:zoekt_task, :done, :delete_repo, node: other_node)
+      create(:zoekt_task, :pending, :index_repo, node: other_node)
+    end
+
+    it 'returns the nodes with at least the given number of pending or processing delete tasks' do
+      expect(described_class.node_ids_with_open_delete_tasks(count: 2).pluck(:zoekt_node_id))
+        .to contain_exactly(node.id)
+      expect(described_class.node_ids_with_open_delete_tasks(count: 1).pluck(:zoekt_node_id))
+        .to contain_exactly(node.id, other_node.id)
+    end
+  end
+
   describe '.update_task_states' do
     let_it_be(:skipped_tasks) { create_list(:zoekt_task, 3, :pending) }
     let_it_be(:orphaned_tasks) { create_list(:zoekt_task, 2, :pending) }
@@ -254,6 +328,18 @@ RSpec.describe ::Search::Zoekt::Task, feature_category: :global_search do
         valid: valid_tasks.map(&:id),
         done: done_tasks.map(&:id)
       }
+    end
+
+    it 'records a claim expiry on the tasks it moves to processing' do
+      allow(Search::Zoekt::Settings).to receive(:indexing_timeout).and_return(2.hours)
+
+      freeze_time do
+        described_class.update_task_states(states: states)
+
+        expected = 2.hours.from_now + described_class::CLAIM_GRACE_PERIOD
+        valid_tasks.each { |t| expect(t.reload.claimed_until).to eq(expected) }
+        done_tasks.each { |t| expect(t.reload.claimed_until).to be_nil }
+      end
     end
 
     it 'updates tasks to their appropriate states' do
@@ -274,6 +360,237 @@ RSpec.describe ::Search::Zoekt::Task, feature_category: :global_search do
         # Only done tasks should cause their repositories to be marked as ready
         done_repo_ids = done_tasks.map { |t| t.zoekt_repository.id }
         expect(Search::Zoekt::Repository.id_in(done_repo_ids).all?(&:ready?)).to be true
+      end
+    end
+
+    context 'when a valid task is already processing' do
+      let_it_be_with_reload(:already_processing) do
+        create(:zoekt_task, :processing, claimed_until: 10.minutes.from_now)
+      end
+
+      it 'does not renew its claim' do
+        original_claimed_until = already_processing.claimed_until
+
+        travel_to(1.minute.from_now) do
+          described_class.update_task_states(
+            states: { valid: [already_processing.id], orphaned: [], skipped: [], done: [] }
+          )
+        end
+
+        expect(already_processing.reload.claimed_until).to eq(original_claimed_until)
+      end
+    end
+  end
+
+  describe '.claim_expires_at' do
+    it 'bounds the claim by the indexing timeout plus the grace period' do
+      allow(Search::Zoekt::Settings).to receive(:indexing_timeout).and_return(2.hours)
+
+      freeze_time do
+        expect(described_class.claim_expires_at).to eq(2.hours.from_now + described_class::CLAIM_GRACE_PERIOD)
+      end
+    end
+
+    it 'falls back to a fixed timeout when the setting is blank' do
+      allow(Search::Zoekt::Settings).to receive(:indexing_timeout).and_return(nil)
+
+      freeze_time do
+        expect(described_class.claim_expires_at)
+          .to eq(described_class::FALLBACK_INDEXING_TIMEOUT.from_now + described_class::CLAIM_GRACE_PERIOD)
+      end
+    end
+  end
+
+  describe '.claim_offset' do
+    it 'is the indexing timeout plus the grace period' do
+      allow(Search::Zoekt::Settings).to receive(:indexing_timeout).and_return(2.hours)
+
+      expect(described_class.claim_offset).to eq(2.hours + described_class::CLAIM_GRACE_PERIOD)
+    end
+  end
+
+  describe '#claimed_at' do
+    it 'recovers the claim instant by subtracting the offset from claimed_until' do
+      freeze_time do
+        task = build(:zoekt_task, :processing, claimed_until: (described_class.claim_offset - 90.seconds).from_now)
+
+        expect(task.claimed_at).to eq(90.seconds.ago)
+      end
+    end
+
+    it 'is nil when the row holds no claim' do
+      expect(build(:zoekt_task, claimed_until: nil).claimed_at).to be_nil
+    end
+  end
+
+  describe '#plausible_claimed_at' do
+    it 'returns the derived instant when it lies between perform_at and now' do
+      freeze_time do
+        task = build(:zoekt_task, :processing, perform_at: 5.minutes.ago,
+          claimed_until: (described_class.claim_offset - 60.seconds).from_now)
+
+        expect(task.plausible_claimed_at).to eq(60.seconds.ago)
+      end
+    end
+
+    it 'is nil when the derived instant precedes perform_at' do
+      task = build(:zoekt_task, :processing, perform_at: 10.seconds.ago,
+        claimed_until: (described_class.claim_offset - 1.hour).from_now)
+
+      expect(task.plausible_claimed_at).to be_nil
+    end
+
+    it 'is nil when the derived instant postdates now' do
+      task = build(:zoekt_task, :processing, perform_at: 1.hour.ago,
+        claimed_until: (described_class.claim_offset + 1.hour).from_now)
+
+      expect(task.plausible_claimed_at).to be_nil
+    end
+
+    it 'is nil when the row holds no claim' do
+      expect(build(:zoekt_task, claimed_until: nil).plausible_claimed_at).to be_nil
+    end
+
+    it 'accepts a caller-supplied now so a later Time.current cannot reject a valid instant' do
+      task = build(:zoekt_task, :processing, perform_at: 5.minutes.ago,
+        claimed_until: (described_class.claim_offset - 60.seconds).from_now)
+      derived = task.claimed_at
+
+      expect(task.plausible_claimed_at(derived)).to eq(derived)
+    end
+  end
+
+  describe '.reset_expired_claims!' do
+    let_it_be_with_reload(:live_claim) { create(:zoekt_task, :processing, claimed_until: 1.hour.from_now) }
+    let_it_be_with_reload(:expired_claim) { create(:zoekt_task, :processing, claimed_until: 1.minute.ago) }
+
+    it 'leaves a live claim alone and returns the number of rows it touched' do
+      expect(described_class.reset_expired_claims!).to eq(selected: 1, reaped: 1)
+      expect(live_claim.reload).to be_processing
+      expect(live_claim.claimed_until).to be_present
+    end
+
+    it 'returns a retryable task to pending with its claim released and one retry spent' do
+      expect { described_class.reset_expired_claims! }
+        .to change { expired_claim.reload.state }.from('processing').to('pending')
+        .and change { expired_claim.reload.retries_left }.from(3).to(2)
+
+      expect(expired_claim.claimed_until).to be_nil
+      expect(expired_claim.perform_at).to be_future
+    end
+
+    context 'when the task has no retries left' do
+      before do
+        expired_claim.update!(retries_left: 1)
+      end
+
+      it 'fails the task and publishes TaskFailedEvent so the repository is reconciled' do
+        expect { described_class.reset_expired_claims! }
+          .to change { expired_claim.reload.state }.from('processing').to('failed')
+          .and publish_event(Search::Zoekt::TaskFailedEvent).with(
+            zoekt_repository_id: expired_claim.zoekt_repository_id, task_id: expired_claim.id
+          )
+
+        expect(expired_claim.retries_left).to eq(0)
+        expect(expired_claim.claimed_until).to be_nil
+      end
+    end
+
+    context 'when nothing has an expired claim' do
+      before do
+        expired_claim.update!(claimed_until: 1.hour.from_now)
+      end
+
+      it 'does no work' do
+        expect(described_class.reset_expired_claims!).to eq(selected: 0, reaped: 0)
+      end
+    end
+
+    context 'when a node callback settles the task after its id was selected' do
+      # Simulates a real callback landing in the window between the select and
+      # the writes, which is the only ordering that can lose a terminal state.
+      def settle_after_select(state:, retries_left: nil)
+        relation = described_class.with_expired_claim
+        allow(relation).to receive_messages(order: relation, limit: relation)
+        allow(relation).to receive(:pluck_primary_key).and_wrap_original do |original|
+          original.call.tap do
+            attrs = { state: state }
+            attrs[:retries_left] = retries_left if retries_left
+            expired_claim.update!(attrs)
+          end
+        end
+        allow(described_class).to receive(:with_expired_claim).and_return(relation)
+      end
+
+      before do
+        settle_after_select(state: :done)
+      end
+
+      it 'leaves the reported outcome intact and does not count it as reaped' do
+        expect(described_class.reset_expired_claims!).to eq(selected: 1, reaped: 0)
+
+        expect(expired_claim.reload).to be_done
+        expect(expired_claim.retries_left).to eq(3)
+      end
+
+      context 'and the task has no retries left' do
+        before do
+          expired_claim.update!(retries_left: 1)
+        end
+
+        it 'neither fails the task nor publishes TaskFailedEvent' do
+          expect { expect(described_class.reset_expired_claims!).to eq(selected: 1, reaped: 0) }
+            .to not_publish_event(Search::Zoekt::TaskFailedEvent)
+
+          expect(expired_claim.reload).to be_done
+          expect(expired_claim.retries_left).to eq(1)
+        end
+      end
+
+      context 'and the callback reported a failure rather than a success' do
+        # `CallbackService#process_failure` (callback_service.rb:77) also spends
+        # the last retry, so the sweep must not undo it back to pending.
+        before do
+          settle_after_select(state: :failed, retries_left: 0)
+        end
+
+        it 'leaves the task failed' do
+          expect(described_class.reset_expired_claims!).to eq(selected: 1, reaped: 0)
+
+          expect(expired_claim.reload).to be_failed
+          expect(expired_claim.retries_left).to eq(0)
+        end
+      end
+
+      context 'and another expired task in the same batch was not settled' do
+        let_it_be_with_reload(:second_expired_claim) do
+          create(:zoekt_task, :processing, claimed_until: 1.minute.ago)
+        end
+
+        it 'still reaps the unsettled task and counts only the rows it mutated' do
+          expect(described_class.reset_expired_claims!).to eq(selected: 2, reaped: 1)
+
+          expect(expired_claim.reload).to be_done
+          expect(second_expired_claim.reload).to be_pending
+        end
+
+        context 'and both tasks have their retries spent' do
+          before do
+            expired_claim.update!(retries_left: 1)
+            second_expired_claim.update!(retries_left: 1)
+          end
+
+          it 'publishes TaskFailedEvent only for the task it failed' do
+            published = []
+            allow(Gitlab::EventStore).to receive(:publish) { |event| published << event }
+
+            described_class.reset_expired_claims!
+
+            expect(published.map { |event| event.data[:task_id] }).to contain_exactly(second_expired_claim.id)
+            expect(expired_claim.reload).to be_done
+            expect(second_expired_claim.reload).to be_failed
+          end
+        end
       end
     end
   end
@@ -347,8 +664,6 @@ RSpec.describe ::Search::Zoekt::Task, feature_category: :global_search do
   end
 
   describe 'sliding_list partitioning' do
-    let(:partition_manager) { Gitlab::Database::Partitioning::PartitionManager.new(described_class) }
-
     describe 'next_partition_if callback' do
       let(:active_partition) { described_class.partitioning_strategy.active_partition }
 
@@ -421,6 +736,35 @@ RSpec.describe ::Search::Zoekt::Task, feature_category: :global_search do
           end
 
           it { is_expected.to be(true) }
+        end
+
+        context 'when a task is stuck in processing because its node never reported back' do
+          let_it_be_with_reload(:stuck_task) do
+            create(:zoekt_task, state: :processing, created_at: created_at, claimed_until: 1.day.ago)
+          end
+
+          it { is_expected.to be(false) }
+
+          # `value` is a memoized subject, so re-evaluate the predicate directly here.
+          def detachable?
+            described_class.partitioning_strategy.detach_partition_if.call(active_partition)
+          end
+
+          context 'when the stuck task has no retries left' do
+            before do
+              stuck_task.update!(retries_left: 1)
+            end
+
+            it 'becomes detachable once the expired claim is reaped' do
+              expect { described_class.reset_expired_claims! }.to change { detachable? }.from(false).to(true)
+              expect(stuck_task.reload).to be_failed
+            end
+          end
+
+          it 'stays undetachable across a reap that only returns the task to pending' do
+            expect { described_class.reset_expired_claims! }.not_to change { detachable? }
+            expect(stuck_task.reload).to be_pending
+          end
         end
       end
     end

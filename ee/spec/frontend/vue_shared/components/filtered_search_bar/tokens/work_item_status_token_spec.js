@@ -32,7 +32,6 @@ describe('WorkItemStatusToken', () => {
     value = { data: '' },
     active = false,
     stubs = {},
-    provide = {},
     queryHandler = namespaceQueryHandler,
   } = {}) => {
     wrapper = mount(WorkItemStatusToken, {
@@ -51,7 +50,6 @@ describe('WorkItemStatusToken', () => {
         alignSuggestions: function fakeAlignSuggestions() {},
         suggestionsListClass: () => 'custom-class',
         termsAsTokens: () => false,
-        ...provide,
       },
       stubs,
     });
@@ -81,13 +79,17 @@ describe('WorkItemStatusToken', () => {
     expect(getAllStatusesQueryHandler).not.toHaveBeenCalled();
   });
 
-  it('fetches all statuses when "fetchAllStatuses: true" for config', () => {
-    createComponent({ config: { ...mockStatusToken, fetchAllStatuses: true } });
+  describe('when "fetchAllStatuses: true" for config', () => {
+    beforeEach(() => {
+      createComponent({ config: { ...mockStatusToken, fetchAllStatuses: true } });
 
-    wrapper.findComponent(GlFilteredSearchToken).vm.$emit('input', { data: 'search' });
+      wrapper.findComponent(GlFilteredSearchToken).vm.$emit('input', { data: 'search' });
+    });
 
-    expect(getAllStatusesQueryHandler).toHaveBeenCalledWith({ name: 'search' });
-    expect(namespaceQueryHandler).not.toHaveBeenCalledWith();
+    it('fetches all statuses', () => {
+      expect(getAllStatusesQueryHandler).toHaveBeenCalledWith({ name: 'search' });
+      expect(namespaceQueryHandler).not.toHaveBeenCalled();
+    });
   });
 
   describe('when request fails', () => {
@@ -107,21 +109,25 @@ describe('WorkItemStatusToken', () => {
       });
     });
 
-    it('sets `loading` to false when request completes', () => {
+    it('sets `loading` to false', () => {
       expect(findBaseToken().props('suggestionsLoading')).toBe(false);
     });
   });
 
-  it('renders token item when value is selected', async () => {
-    createComponent({
-      value: { data: '1' },
+  describe('when value is selected', () => {
+    beforeEach(async () => {
+      createComponent({
+        value: { data: '1' },
+      });
+
+      findBaseToken().vm.$emit('fetch-suggestions');
+      await waitForPromises();
     });
 
-    findBaseToken().vm.$emit('fetch-suggestions');
-    await waitForPromises();
-
-    const tokenSegments = wrapper.findAllComponents(GlFilteredSearchTokenSegment);
-    expect(tokenSegments).toHaveLength(3);
+    it('renders token item', () => {
+      const tokenSegments = wrapper.findAllComponents(GlFilteredSearchTokenSegment);
+      expect(tokenSegments).toHaveLength(3);
+    });
   });
 
   it('passes correct props to BaseToken', async () => {

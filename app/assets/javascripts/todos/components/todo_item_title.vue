@@ -15,6 +15,7 @@ import {
   TODO_TARGET_TYPE_PROJECT,
   TODO_TARGET_TYPE_SSH_KEY,
   TODO_ACTION_TYPE_TRANSFER_FAILED,
+  TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED,
   DUO_ACCESS_GRANTED_ACTIONS,
 } from '../constants';
 import { getTransferFailedTarget } from '../utils/transfer_failed_todo';
@@ -30,6 +31,17 @@ export default {
     todo: {
       type: Object,
       required: true,
+    },
+    // Grouped view: the card header shows the target name, so items show only the reference
+    hideTargetName: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    targetNameOnly: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   computed: {
@@ -59,6 +71,9 @@ export default {
     },
     isDuoActionType() {
       return DUO_ACCESS_GRANTED_ACTIONS.includes(this.todo.action);
+    },
+    isOrbitActionType() {
+      return this.todo.action === TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED;
     },
     isTransferFailedAction() {
       return this.todo.action === TODO_ACTION_TYPE_TRANSFER_FAILED;
@@ -94,6 +109,8 @@ export default {
       throw new Error(`Unknown target type: ${this.todo.targetType}`);
     },
     showStatusBadge() {
+      if ((this.hideTargetName || this.targetNameOnly) && this.targetName) return false;
+
       return (
         (this.isMergeRequest || this.isIssue || this.isAlert) && this.issuableState !== STATUS_OPEN
       );
@@ -102,7 +119,12 @@ export default {
      * Full title line of the todo title + full reference, joined by a middot
      */
     todoTitle() {
+      if (this.isOrbitActionType) return s__('Todos|Set up GitLab Orbit');
       if (this.isDuoActionType) return s__('Todos|Getting started with GitLab Duo');
+      if (this.targetNameOnly && this.targetName) return this.targetName;
+      if (this.hideTargetName && this.targetName) {
+        return this.isTransferFailedAction ? this.transferFailedTarget : this.targetFullReference;
+      }
       if (this.isTransferFailedAction) {
         return [this.targetName, this.transferFailedTarget].filter(Boolean).join(' · ');
       }
@@ -161,7 +183,7 @@ export default {
       return '';
     },
     icon() {
-      if (this.isDuoActionType) return 'book';
+      if (this.isDuoActionType || this.isOrbitActionType) return 'book';
       if (this.isTransferFailedAction) {
         if (this.todo.targetType === TODO_TARGET_TYPE_NAMESPACE) {
           return 'group';

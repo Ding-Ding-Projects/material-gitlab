@@ -12,7 +12,7 @@ module Banzai
       end
 
       def references_relation
-        Group
+        reference_resolver.groups
       end
 
       def nodes_visible_to_user(user, nodes)

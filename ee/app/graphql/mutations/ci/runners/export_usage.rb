@@ -7,6 +7,12 @@ module Mutations
         graphql_name 'RunnersExportUsage'
 
         authorize :read_runner_usage
+        authorize_granular_token permissions: :read_runner_usage,
+          boundaries: [
+            { boundary_argument: :full_path, boundary_type: :project },
+            { boundary_argument: :full_path, boundary_type: :group },
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+          ]
 
         DEFAULT_PROJECT_COUNT = 1_000
 

@@ -81,7 +81,7 @@ RSpec.describe ::Ml::ExperimentTracking::CandidateRepository, feature_category: 
 
     it { is_expected.to be_truthy }
 
-    context 'when end_time is missing ' do
+    context 'when end_time is missing' do
       let(:end_time) { nil }
 
       it { is_expected.to be_truthy }
@@ -113,7 +113,14 @@ RSpec.describe ::Ml::ExperimentTracking::CandidateRepository, feature_category: 
     subject { repository.add_metric!(candidate, props[:name], props[:value], props[:tracked], props[:step]) }
 
     it 'adds a new metric' do
-      expect { subject }.to change { candidate.metrics.size }.by(1)
+      expect { subject }.to change { candidate.metrics.count }.by(1)
+    end
+
+    it 'stores the metric as the latest of its name' do
+      subject
+
+      expect(Ml::CandidateLatestMetric.find_by(candidate: candidate, name: 'abc'))
+        .to have_attributes(value: 1234, step: 0, tracked_at: 12345678)
     end
 
     context 'when name missing' do
@@ -243,10 +250,18 @@ RSpec.describe ::Ml::ExperimentTracking::CandidateRepository, feature_category: 
       ]
     end
 
+    let(:latest_values) { Ml::CandidateLatestMetric.where(candidate: candidate).pluck(:name, :value) }
+
     subject { repository.add_metrics(candidate, metrics) }
 
     it 'adds the metrics' do
       expect { subject }.to change { candidate.reload.metrics.size }.by(2)
+    end
+
+    it 'stores the latest metric of each name' do
+      subject
+
+      expect(latest_values).to contain_exactly(['mae', 2.5], ['rmse', 2.7])
     end
 
     context 'when metrics have repeated keys' do
@@ -254,12 +269,26 @@ RSpec.describe ::Ml::ExperimentTracking::CandidateRepository, feature_category: 
         [
           { key: 'mae', value: 2.5, timestamp: 1552550804 },
           { key: 'rmse', value: 2.7, timestamp: 1552550804 },
-          { key: 'mae', value: 2.7, timestamp: 1552550805 }
+          { key: 'mae', value: 2.8, timestamp: 1552550805 }
         ]
       end
 
       it 'adds all of them' do
         expect { subject }.to change { candidate.reload.metrics.size }.by(3)
+      end
+
+      it 'stores the last metric of each key' do
+        subject
+
+        expect(latest_values).to contain_exactly(['mae', 2.8], ['rmse', 2.7])
+      end
+    end
+
+    context 'when there are no metrics' do
+      let(:metrics) { [] }
+
+      it 'adds nothing' do
+        expect { subject }.not_to change { candidate.reload.metrics.size }
       end
     end
   end

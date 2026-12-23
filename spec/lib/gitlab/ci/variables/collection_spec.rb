@@ -167,7 +167,7 @@ RSpec.describe Gitlab::Ci::Variables::Collection, feature_category: :pipeline_co
     end
 
     it 'returns self' do
-      expect(subject.concat([key: 'VAR', value: 'test']))
+      expect(subject.concat([{ key: 'VAR', value: 'test' }]))
         .to eq subject
     end
 
@@ -642,6 +642,126 @@ RSpec.describe Gitlab::Ci::Variables::Collection, feature_category: :pipeline_co
           expect(subject.pluck(:key, :raw).to_h).to eq(collection.pluck(:key, :raw).to_h)
         end
       end
+    end
+
+    context 'with the expanded size limit' do
+      let(:collection) { described_class.new(variables) }
+      let(:options) { {} }
+
+      subject(:expanded_result) { collection.sort_and_expand_all(**options) }
+
+      before do
+        stub_const("#{described_class}::MAX_EXPANDED_SIZE", 10)
+      end
+
+      shared_examples 'exceeds the limit' do |key|
+        it 'returns the original collection with an error', :aggregate_failures do
+          expect(expanded_result.errors)
+            .to eq("expanded variables exceed the limit of 10 B at variable `#{key}`")
+          expect(expanded_result.to_hash).to eq(collection.to_hash)
+        end
+      end
+
+      context 'when one value references a variable many times' do
+        let(:variables) do
+          [
+            { key: 'big', value: 'abcde' },
+            { key: 'many', value: '$big$big$big' }
+          ]
+        end
+
+        it_behaves_like 'exceeds the limit', 'many'
+      end
+
+      context 'when nested references grow the value' do
+        let(:variables) do
+          [
+            { key: 'a', value: '$b$b' },
+            { key: 'b', value: '$c$c' },
+            { key: 'c', value: 'abc' }
+          ]
+        end
+
+        it_behaves_like 'exceeds the limit', 'a'
+      end
+
+      context 'when several values together exceed the limit' do
+        let(:variables) do
+          [
+            { key: 'base', value: 'abcd' },
+            { key: 'one', value: '$base' },
+            { key: 'two', value: '$base' },
+            { key: 'three', value: '$base' }
+          ]
+        end
+
+        it 'returns an error' do
+          expect(expanded_result.errors).to match(/expanded variables exceed the limit of 10 B at variable/)
+        end
+      end
+
+      context 'when the expanded size is within the limit' do
+        let(:variables) do
+          [
+            { key: 'a', value: 'abcde' },
+            { key: 'b', value: '$a$a' }
+          ]
+        end
+
+        it 'expands the variables', :aggregate_failures do
+          expect(expanded_result.errors).to be_nil
+          expect(expanded_result['b'].value).to eq('abcdeabcde')
+        end
+      end
+
+      context 'when references are not expanded' do
+        let(:variables) do
+          [
+            { key: 'file', value: 'abcdefghijk', file: true },
+            { key: 'b', value: '$file$file' }
+          ]
+        end
+
+        let(:options) { { expand_file_refs: false } }
+
+        it 'does not count them as expanded' do
+          expect(expanded_result.errors).to be_nil
+        end
+      end
+
+      context 'when the limit is exceeded' do
+        let(:variables) do
+          [
+            { key: 'big', value: 'abcde' },
+            { key: 'many', value: '$big$big$big' }
+          ]
+        end
+
+        it 'logs the expanded size and the variable key' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            message: 'CI variable expansion size limit exceeded',
+            expanded_size_limit: 10,
+            expanded_size: 15,
+            variable_key: 'many'
+          )
+
+          expanded_result
+        end
+      end
+    end
+  end
+
+  describe '.check_expanded_size!' do
+    before do
+      stub_const("#{described_class}::MAX_EXPANDED_SIZE", 10)
+    end
+
+    it 'raises above the limit' do
+      expect { described_class.check_expanded_size!(11) }.to raise_error(described_class::ExpandedSizeLimitError)
+    end
+
+    it 'does not raise at the limit' do
+      expect { described_class.check_expanded_size!(10) }.not_to raise_error
     end
   end
 

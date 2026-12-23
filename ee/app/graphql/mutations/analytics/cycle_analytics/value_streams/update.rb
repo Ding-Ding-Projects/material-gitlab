@@ -10,7 +10,7 @@ module Mutations
 
           include SharedValueStreamArguments
 
-          authorize :admin_value_stream
+          authorize :update_value_stream
           authorize_granular_token permissions: :update_value_stream,
             boundaries: [
               { boundary_argument: :id, boundary: :namespace, boundary_type: :group },

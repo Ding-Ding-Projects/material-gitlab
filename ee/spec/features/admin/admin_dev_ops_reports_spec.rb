@@ -103,7 +103,7 @@ RSpec.describe 'DevOps adoption page', :js, feature_category: :devops_reports do
       end
     end
 
-    context 'the devops score tab' do
+    context 'on the devops score tab' do
       context 'when usage ping is disabled' do
         before do
           stub_application_setting(usage_ping_enabled: false)
@@ -122,7 +122,7 @@ RSpec.describe 'DevOps adoption page', :js, feature_category: :devops_reports do
 
           visit admin_dev_ops_reports_path(tab: 'devops-score')
 
-          expect(page).to have_content('Data is still calculating')
+          expect(page).to have_text('Data is still calculating')
         end
       end
 
@@ -133,7 +133,7 @@ RSpec.describe 'DevOps adoption page', :js, feature_category: :devops_reports do
 
           visit admin_dev_ops_reports_path(tab: 'devops-score')
 
-          expect(page).to have_selector('[data-testid="devops-score-app"]')
+          expect(page).to have_css('[data-testid="devops-score-app"]')
         end
       end
     end
@@ -162,7 +162,7 @@ RSpec.describe 'DevOps adoption page', :js, feature_category: :devops_reports do
     it 'does not show the tabbed layout' do
       visit admin_dev_ops_reports_path
 
-      expect(page).not_to have_selector tabs_selector
+      expect(page).to have_no_selector tabs_selector
     end
   end
 end

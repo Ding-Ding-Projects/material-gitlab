@@ -8,10 +8,6 @@ import { HEALTH_STATUS_UI, STATUS_FILTER_QUERY_PARAM } from 'ee/geo_sites/consta
 
 export default {
   name: 'GeoSitesFilters',
-  i18n: {
-    allTab: s__('Geo|All'),
-    searchPlaceholder: s__('Geo|Filter Geo sites'),
-  },
   components: {
     GlTabs,
     GlTab,
@@ -37,7 +33,7 @@ export default {
       },
     },
     tabs() {
-      const ALL_TAB = { text: this.$options.i18n.allTab, count: this.totalSites, status: null };
+      const ALL_TAB = { text: s__('Geo|All'), count: this.totalSites, status: null };
       const tabs = [ALL_TAB];
 
       Object.entries(HEALTH_STATUS_UI).forEach(([status, tab]) => {
@@ -81,7 +77,7 @@ export default {
       </template>
     </gl-tab>
     <div class="gl-border-b-1 gl-border-default gl-pb-3 gl-border-b-solid">
-      <gl-search-box-by-type v-model="search" :placeholder="$options.i18n.searchPlaceholder" />
+      <gl-search-box-by-type v-model="search" :placeholder="s__('Geo|Filter Geo sites')" />
     </div>
   </gl-tabs>
 </template>

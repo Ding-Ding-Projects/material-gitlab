@@ -1,7 +1,6 @@
 <script>
 import { GlButton, GlTruncate, GlIcon } from '@gitlab/ui';
 import { clamp } from 'lodash-es';
-import { s__ } from '~/locale';
 import { formatDurationMs } from '../trace_utils';
 
 export default {
@@ -10,9 +9,6 @@ export default {
     GlButton,
     GlTruncate,
     GlIcon,
-  },
-  i18n: {
-    toggleChildrenSpans: s__('Tracing|Toggle child spans'),
   },
   props: {
     customClass: {
@@ -147,7 +143,7 @@ export default {
         >
           <div>
             <gl-button
-              :aria-label="$options.i18n.toggleChildrenSpans"
+              :aria-label="s__('Tracing|Toggle child spans')"
               class="gl-mr-1"
               :class="{ 'gl-invisible': !hasChildrenSpans(index) }"
               :icon="`chevron-${isExpanded(index) ? 'down' : 'right'}`"

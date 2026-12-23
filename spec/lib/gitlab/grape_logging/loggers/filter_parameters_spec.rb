@@ -6,8 +6,8 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::FilterParameters, feature_category
   subject { described_class.new }
 
   describe ".parameters" do
-    let(:route) { instance_double('Grape::Router::Route', settings: settings) }
-    let(:endpoint) { instance_double('Grape::Endpoint', route: route) }
+    let(:route) { instance_double(Grape::Router::Route, settings: settings) }
+    let(:endpoint) { instance_double(Grape::Endpoint, route: route) }
 
     let(:env) do
       { 'rack.input' => '', Grape::Env::API_ENDPOINT => endpoint }

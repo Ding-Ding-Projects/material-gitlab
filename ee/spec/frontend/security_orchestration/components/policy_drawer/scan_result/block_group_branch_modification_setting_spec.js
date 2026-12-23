@@ -54,8 +54,13 @@ describe('BlockGroupBranchModificationSetting', () => {
     expect(findExceptions().at(1).text()).toBe(groups[1].fullName);
   });
 
-  it('does not execute query when there are no exceptions', () => {
-    createComponent();
-    expect(requestHandler).toHaveBeenCalledTimes(0);
+  describe('when there are no exceptions', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('does not execute query', () => {
+      expect(requestHandler).toHaveBeenCalledTimes(0);
+    });
   });
 });

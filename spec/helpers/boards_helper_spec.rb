@@ -2,12 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe BoardsHelper do
+RSpec.describe BoardsHelper, feature_category: :planning_views do
   let_it_be(:user) { create(:user) }
-  let_it_be(:base_group) { create(:group, path: 'base') }
-  let_it_be(:project) { create(:project, group: base_group) }
-  let_it_be(:project_board) { create(:board, project: project) }
-  let_it_be(:group_board) { create(:board, group: base_group) }
+
+  let(:base_group) { build_stubbed(:group, path: 'base') }
+  let(:project) { build_stubbed(:project, group: base_group) }
+  let(:project_board) { build_stubbed(:board, project: project) }
+  let(:group_board) { build_stubbed(:board, group: base_group) }
 
   describe '#board_base_url' do
     context 'when group board' do
@@ -39,7 +40,7 @@ RSpec.describe BoardsHelper do
       end
     end
 
-    context 'project under group' do
+    context 'with project under group' do
       context 'when project board' do
         it 'returns the correct namespace' do
           assign(:project, project)
@@ -50,11 +51,11 @@ RSpec.describe BoardsHelper do
       end
     end
 
-    context 'project under user namespace' do
-      let_it_be(:project_under_user) { create(:project, namespace: user.namespace) }
+    context 'with project under user namespace' do
+      let(:project_under_user) { build_stubbed(:project, namespace: user.namespace) }
 
       context 'when project board' do
-        let_it_be(:project_board) { create(:board, project: project_under_user) }
+        let(:project_board) { build_stubbed(:board, project: project_under_user) }
 
         it 'returns the correct namespace' do
           assign(:project, project_under_user)
@@ -67,7 +68,7 @@ RSpec.describe BoardsHelper do
   end
 
   describe '#board_data' do
-    context 'project_board' do
+    context 'with project_board' do
       before do
         assign(:project, project)
         assign(:board, project_board)
@@ -77,17 +78,7 @@ RSpec.describe BoardsHelper do
         allow(helper).to receive(:can?).with(user, :admin_issue, project_board).and_return(true)
         allow(helper).to receive(:can?).with(user, :admin_issue_board_list, project).and_return(false)
         allow(helper).to receive(:can?).with(user, :admin_issue_board, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_label, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_saved_replies, project.group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_saved_replies, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_work_item, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :bulk_admin_epic, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_issue, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_projects, project.group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :read_crm_organization, project.crm_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :read_crm_contact, project.crm_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :import_work_items, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_project, project).and_return(false)
+        allow(helper).to receive(:can?).with(user, :create_label, project).and_return(false)
       end
 
       it 'returns board type as parent' do
@@ -102,7 +93,24 @@ RSpec.describe BoardsHelper do
         expect(helper.board_data[:labels_manage_path]).to eq("/#{project.full_path}/-/labels")
       end
 
-      context 'can_admin_list' do
+      it 'returns the work item data the board reads' do
+        expect(helper.board_data[:wi]).to eq(
+          group_path: base_group.full_path,
+          can_create_label: 'false',
+          report_abuse_path: add_category_abuse_reports_path,
+          issues_list_path: project_issues_path(project)
+        )
+      end
+
+      context 'when the project is in a personal namespace' do
+        let(:project) { build_stubbed(:project, namespace: user.namespace) }
+
+        it 'returns no group path' do
+          expect(helper.board_data[:wi][:group_path]).to be_nil
+        end
+      end
+
+      context 'with can_admin_list' do
         it 'returns can_admin_list as false by default' do
           expect(helper.board_data[:can_admin_list]).to eq('false')
         end
@@ -114,7 +122,7 @@ RSpec.describe BoardsHelper do
         end
       end
 
-      context 'can_admin_board' do
+      context 'with can_admin_board' do
         it 'returns can_admin_board as false by default' do
           expect(helper.board_data[:can_admin_board]).to eq('false')
         end
@@ -127,7 +135,7 @@ RSpec.describe BoardsHelper do
       end
     end
 
-    context 'group board' do
+    context 'with group board' do
       before do
         assign(:group, base_group)
         assign(:board, group_board)
@@ -137,22 +145,23 @@ RSpec.describe BoardsHelper do
         allow(helper).to receive(:can?).with(user, :admin_issue, group_board).and_return(true)
         allow(helper).to receive(:can?).with(user, :admin_issue_board_list, base_group).and_return(false)
         allow(helper).to receive(:can?).with(user, :admin_issue_board, base_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_label, base_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_saved_replies, base_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_work_item, base_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :bulk_admin_epic, base_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_issue, base_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_projects, base_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :read_crm_organization, project.crm_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :read_crm_contact, base_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_project, base_group).and_return(false)
+        allow(helper).to receive(:can?).with(user, :create_label, base_group).and_return(false)
       end
 
       it 'returns required label endpoints' do
         expect(helper.board_data[:labels_manage_path]).to eq("/groups/#{base_group.full_path}/-/labels")
       end
 
-      context 'can_admin_list' do
+      it 'returns the work item data the board reads' do
+        expect(helper.board_data[:wi]).to eq(
+          group_path: base_group.full_path,
+          can_create_label: 'false',
+          report_abuse_path: add_category_abuse_reports_path,
+          issues_list_path: issues_group_path(base_group)
+        )
+      end
+
+      context 'with can_admin_list' do
         it 'returns can_admin_list as false by default' do
           expect(helper.board_data[:can_admin_list]).to eq('false')
         end

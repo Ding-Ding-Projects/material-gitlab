@@ -54,9 +54,7 @@ module Sidebars
         private
 
         def ci_cd_analytics_menu_item
-          unless show_ci_cd_analytics?
-            return ::Sidebars::NilMenuItem.new(item_id: :ci_cd_analytics)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :ci_cd_analytics) unless show_ci_cd_analytics?
 
           ::Sidebars::MenuItem.new(
             title: context.is_super_sidebar ? _('CI/CD analytics') : _('CI/CD'),
@@ -64,13 +62,15 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::AnalyzeMenu,
             active_routes: { path: 'groups/analytics/ci_cd_analytics#show' },
             item_id: :ci_cd_analytics,
-            description: _('Analyze CI/CD pipeline metrics and performance'),
-            library_icon: 'cicd-analytics'
+            description: _('Analyze CI/CD pipeline performance'),
+            library_icon: 'cicd-analytics',
+            # Ultimate until Premium pipeline analytics ships (group_ci_cd_analytics_pipelines_ff).
+            tier: tier_for(:group_ci_cd_analytics_releases)
           )
         end
 
         def show_ci_cd_analytics?
-          can?(context.current_user, :view_group_ci_cd_analytics, context.group)
+          Ability.allowed?(context.current_user, :view_group_ci_cd_analytics, context.group)
         end
 
         def contribution_analytics_menu_item
@@ -85,20 +85,20 @@ module Sidebars
             active_routes: { path: 'groups/contribution_analytics#show' },
             container_html_options: { data: { placement: 'right' } },
             item_id: :contribution_analytics,
-            description: _('Track and view member contributions and activity'),
+            description: _('View member contributions and activity'),
             library_icon: 'contributor-analytics',
-            tier: :premium
+            tier: tier_for(:contribution_analytics)
           )
         end
 
         def show_legacy_contribution_analytics?
           return false if Feature.enabled?(:contributions_analytics_dashboard, context.group)
 
-          can?(context.current_user, :read_group_contribution_analytics, context.group)
+          Ability.allowed?(context.current_user, :read_group_contribution_analytics, context.group)
         end
 
         def devops_adoption_menu_item
-          unless can?(context.current_user, :view_group_devops_adoption, context.group)
+          unless Ability.allowed?(context.current_user, :read_devops_adoption, context.group)
             return ::Sidebars::NilMenuItem.new(item_id: :devops_adoption)
           end
 
@@ -110,14 +110,12 @@ module Sidebars
             item_id: :devops_adoption,
             description: _('Measure DevOps adoption across the group'),
             library_icon: 'devops-adoption',
-            tier: :ultimate
+            tier: tier_for(:group_level_devops_adoption)
           )
         end
 
         def insights_analytics_menu_item
-          unless context.group.insights_available?
-            return ::Sidebars::NilMenuItem.new(item_id: :insights)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :insights) unless context.group.insights_available?
 
           ::Sidebars::MenuItem.new(
             title: _('Insights'),
@@ -126,9 +124,9 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::AnalyzeMenu,
             container_html_options: { class: 'shortcuts-group-insights' },
             item_id: :insights,
-            description: _('View insights and build custom charts and reports'),
+            description: _('Build custom charts and reports'),
             library_icon: 'bulb',
-            tier: :ultimate
+            tier: tier_for(:insights)
           )
         end
 
@@ -145,14 +143,12 @@ module Sidebars
             item_id: :issues_analytics,
             description: _('Track issue metrics, trends, and throughput'),
             library_icon: 'work-item-issue-analytics',
-            tier: :premium
+            tier: tier_for(:issues_analytics)
           )
         end
 
         def productivity_analytics_menu_item
-          unless show_productivity_analytics?
-            return ::Sidebars::NilMenuItem.new(item_id: :productivity_analytics)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :productivity_analytics) unless show_productivity_analytics?
 
           ::Sidebars::MenuItem.new(
             title: context.is_super_sidebar ? _('Productivity analytics') : _('Productivity'),
@@ -162,19 +158,17 @@ module Sidebars
             item_id: :productivity_analytics,
             description: _('Measure team productivity metrics'),
             library_icon: 'productivity-analytics',
-            tier: :premium
+            tier: tier_for(:productivity_analytics)
           )
         end
 
         def show_productivity_analytics?
           context.group.licensed_feature_available?(:productivity_analytics) &&
-            can?(context.current_user, :view_productivity_analytics, context.group)
+            Ability.allowed?(context.current_user, :read_productivity_analytics, context.group)
         end
 
         def repository_analytics_menu_item
-          unless show_repository_analytics?
-            return ::Sidebars::NilMenuItem.new(item_id: :repository_analytics)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :repository_analytics) unless show_repository_analytics?
 
           ::Sidebars::MenuItem.new(
             title: context.is_super_sidebar ? _('Repository analytics') : _('Repository'),
@@ -182,20 +176,20 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::AnalyzeMenu,
             active_routes: { path: 'groups/analytics/repository_analytics#show' },
             item_id: :repository_analytics,
-            description: _('Analyze repository coverage, statistics, and metrics'),
+            description: _('Analyze repository coverage and statistics'),
             library_icon: 'repository-analytics',
-            tier: :premium
+            tier: tier_for(:group_coverage_reports)
           )
         end
 
         def show_repository_analytics?
           context.group.licensed_feature_available?(:group_coverage_reports) &&
-            can?(context.current_user, :read_group_repository_analytics, context.group)
+            Ability.allowed?(context.current_user, :read_group_repository_analytics, context.group)
         end
 
         def cycle_analytics_menu_item
           strong_memoize(:cycle_analytics_menu_item) do
-            unless can?(context.current_user, :read_cycle_analytics, context.group)
+            unless Ability.allowed?(context.current_user, :read_cycle_analytics, context.group)
               next ::Sidebars::NilMenuItem.new(item_id: :cycle_analytics)
             end
 
@@ -206,7 +200,8 @@ module Sidebars
               active_routes: { path: 'groups/analytics/cycle_analytics#show' },
               item_id: :cycle_analytics,
               description: _('Analyze value stream and cycle time'),
-              library_icon: 'value-stream-analytics'
+              library_icon: 'value-stream-analytics',
+              tier: tier_for(:cycle_analytics_for_groups)
             )
           end
         end
@@ -227,9 +222,9 @@ module Sidebars
               groups/analytics/dashboards#index
             ] },
             item_id: menu_item_id,
-            description: _('Create, manage, and measure custom analytics dashboards'),
+            description: _('Create and manage custom analytics dashboards'),
             library_icon: 'chart',
-            tier: :premium
+            tier: tier_for(:group_level_analytics_dashboard)
           )
         end
         strong_memoize_attr :dashboards_analytics_menu_item

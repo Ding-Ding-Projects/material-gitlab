@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe AuditEvents::ExternalDestinationStreamer, feature_category: :audit_events do
   let_it_be(:group) { create(:group) }
-  let_it_be(:event) { create(:audit_event, :group_event, entity_id: group.id) }
+  let_it_be(:event) { create(:audit_events_group_audit_event, target_group: group) }
 
   let(:streamer) { described_class.new('audit_operation', event) }
   let(:request_body) { { id: event.id, event_type: 'audit_operation' }.to_json }
@@ -69,7 +69,7 @@ RSpec.describe AuditEvents::ExternalDestinationStreamer, feature_category: :audi
       end
 
       it 'makes correct number of external calls' do
-        destination_classes = AuditEvents::Streaming::BaseStreamer::STREAMER_DESTINATIONS.values
+        destination_classes = AuditEvents::Streaming::Destinations::BY_CATEGORY.values
         destination_classes.each do |dest_class|
           expect_next_instance_of(dest_class) do |instance|
             expect(instance).to receive(:stream).once

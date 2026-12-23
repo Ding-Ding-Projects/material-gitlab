@@ -16,10 +16,9 @@ RSpec.describe Projects::GroupLinks::DestroyService, feature_category: :groups_a
 
   context 'audit events' do
     include_examples 'audit event logging' do
-      let(:operation) { subject.execute(group_link) }
-      let(:fail_condition!) do
-        expect_any_instance_of(ProjectGroupLink)
-          .to receive(:destroy).and_return(group_link)
+      let(:operation) { service.execute(group_link) }
+      def fail_condition!
+        expect(group_link).to receive(:destroy).and_return(group_link)
       end
 
       let(:attributes) do
@@ -55,7 +54,7 @@ RSpec.describe Projects::GroupLinks::DestroyService, feature_category: :groups_a
       }
       expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context)
 
-      subject.execute(group_link)
+      service.execute(group_link)
     end
   end
 
@@ -63,7 +62,7 @@ RSpec.describe Projects::GroupLinks::DestroyService, feature_category: :groups_a
     subject(:service) { described_class.new(project, nil, {}) }
 
     it 'creates an audit event with a system author' do
-      subject.execute(group_link, skip_authorization: true)
+      service.execute(group_link, skip_authorization: true)
 
       event = AuditEventReader.last
       expect(AuditEventReader.count).to eq(1)
@@ -79,35 +78,13 @@ RSpec.describe Projects::GroupLinks::DestroyService, feature_category: :groups_a
       it 'does not enqueue CleanupUserAddOnAssignmentWorker' do
         expect(worker).not_to receive(:perform_async)
 
-        subject.execute(group_link)
+        service.execute(group_link)
       end
     end
 
     context 'when on SaaS', :saas do
       it 'enqueues RefreshUserAssignmentsWorker with correct arguments' do
         expect(worker).to receive(:perform_async).with(project.root_ancestor.id)
-
-        subject.execute(group_link)
-      end
-    end
-  end
-
-  describe "link.group members' ::Authz::UserProjectMemberRole records" do
-    it 'enqueues a ::Authz::UserProjectMemberRoles::DestroyForSharedProjectWorker job' do
-      expect(::Authz::UserProjectMemberRoles::DestroyForSharedProjectWorker)
-        .to receive(:perform_async).with(group_link.project_id, group_link.group_id)
-
-      service.execute(group_link)
-    end
-
-    context 'when cache_user_project_member_roles feature flag is disabled' do
-      before do
-        stub_feature_flags(cache_user_project_member_roles: false)
-      end
-
-      it 'does not enqueue an ::Authz::UserProjectMemberRoles::DestroyForSharedProjectWorker job' do
-        expect(::Authz::UserProjectMemberRoles::DestroyForSharedProjectWorker)
-          .not_to receive(:perform_async)
 
         service.execute(group_link)
       end

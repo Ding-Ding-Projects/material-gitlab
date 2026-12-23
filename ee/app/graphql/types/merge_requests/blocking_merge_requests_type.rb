@@ -8,6 +8,10 @@ module Types
 
       authorize :read_merge_request
 
+      # The permission the REST merge request dependency routes ask for. Blockers can sit
+      # in other projects: MergeRequest checks the token on each one.
+      authorize_granular_token permissions: :read_merge_request_dependency, boundary: :project, boundary_type: :project
+
       field :hidden_count, GraphQL::Types::Int,
         null: false,
         description: "Blocking merge requests not visible to the user."

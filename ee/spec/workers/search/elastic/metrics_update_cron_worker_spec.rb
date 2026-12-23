@@ -50,4 +50,31 @@ RSpec.describe Search::Elastic::MetricsUpdateCronWorker, feature_category: :glob
       end
     end
   end
+
+  context 'when an encrypted setting cannot be decrypted' do
+    let(:setting_gauge_double) { instance_double(Prometheus::Client::Gauge) }
+    let(:unknown_key_provider) { ActiveRecord::Encryption::DerivedSecretKeyProvider.new(SecureRandom.base64(32)) }
+
+    before do
+      stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+      setting = ApplicationSetting.create_from_defaults
+      ActiveRecord::Encryption.with_encryption_context(key_provider: unknown_key_provider) do
+        setting.update_column(:o11y_provisioner_api_key, SecureRandom.hex)
+      end
+      Gitlab::CurrentSettings.expire_current_application_settings
+
+      # Caching the record decrypts its attributes, so in production ApplicationSetting.current
+      # falls back to the uncached record. The test environment re-raises instead.
+      allow(ApplicationSetting).to receive(:current) { ApplicationSetting.current_without_cache }
+      allow(Gitlab::Metrics).to receive(:gauge)
+        .with(:search_advanced_boolean_settings, anything, {}, :max)
+        .and_return(setting_gauge_double)
+    end
+
+    it 'reports prometheus metrics' do
+      expect(setting_gauge_double).to receive(:set).exactly(described_class::BOOLEAN_SETTINGS.size).times
+
+      described_class.new.perform
+    end
+  end
 end

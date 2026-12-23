@@ -6,6 +6,7 @@ module Gitlab
       class SearchSubscriptions < BaseSubscriptions # rubocop:disable Search/NamespacedClass -- Following EventStore pattern
         def register
           register_zoekt_events
+          register_zoekt_internal_events
           register_elastic_events
           register_finder_cache_events
         end
@@ -13,29 +14,17 @@ module Gitlab
         private
 
         def register_finder_cache_events
-          search_infra_enabled = ->(_) do
-            ::Gitlab::CurrentSettings.elasticsearch_indexing? ||
-              ::Gitlab::CurrentSettings.zoekt_indexing_enabled? ||
-              knowledge_graph_infra_enabled?
-          end
-
           [
             ::ProjectAuthorizations::AuthorizationsAddedEvent,
             ::ProjectAuthorizations::AuthorizationsRemovedEvent,
-            ::Members::MembersAddedEvent,
-            ::Members::DestroyedEvent,
-            ::Members::UpdatedEvent,
-            ::Members::AcceptedInviteEvent,
-            ::Members::MembershipModifiedByAdminEvent
+            ::Members::AddedCloudEvent,
+            ::Members::DestroyedCloudEvent,
+            ::Members::UpdatedCloudEvent,
+            ::Members::AcceptedInviteCloudEvent,
+            ::Members::MembershipModifiedByAdminCloudEvent
           ].each do |event_class|
-            store.subscribe ::Search::ExpireFinderCacheWorker, to: event_class, if: search_infra_enabled
+            store.subscribe ::Search::ExpireFinderCacheWorker, to: event_class
           end
-        end
-
-        # Backend event-store subscriptions: gated on the infra flag OR the config directly.
-        def knowledge_graph_infra_enabled?
-          ::Feature.enabled?(:knowledge_graph_infra, :instance) ||
-            ::Gitlab.config.knowledge_graph['enabled']
         end
 
         def register_zoekt_events
@@ -109,7 +98,9 @@ module Gitlab
           store.subscribe ::Search::Zoekt::SaasRolloutEventWorker,
             to: ::Search::Zoekt::SaasRolloutEvent,
             if: zoekt_enabled
+        end
 
+        def register_zoekt_internal_events
           # Subscriptions without a guard:
           # These workers react to Zoekt-internal events published by SchedulingService
           # (already gated upstream by `licensed_and_indexing_enabled?`) or by task
@@ -121,6 +112,9 @@ module Gitlab
 
           store.subscribe ::Search::Zoekt::TaskFailedEventWorker,
             to: ::Search::Zoekt::TaskFailedEvent
+
+          store.subscribe ::Search::Zoekt::TaskClaimExpiredEventWorker,
+            to: ::Search::Zoekt::TaskClaimExpiredEvent
 
           store.subscribe ::Search::Zoekt::IndexMarkAsPendingEvictionEventWorker,
             to: ::Search::Zoekt::IndexMarkPendingEvictionEvent
@@ -136,6 +130,9 @@ module Gitlab
 
           store.subscribe ::Search::Zoekt::RepoMarkedAsToDeleteEventWorker,
             to: ::Search::Zoekt::RepoMarkedAsToDeleteEvent
+
+          store.subscribe ::Search::Zoekt::RetryFailedReposEventWorker,
+            to: ::Search::Zoekt::RetryFailedReposEvent
 
           store.subscribe ::Search::Zoekt::LostNodeEventWorker,
             to: ::Search::Zoekt::LostNodeEvent
@@ -156,6 +153,17 @@ module Gitlab
           store.subscribe ::Search::Elastic::GroupArchivedEventWorker, to: ::Namespaces::Groups::GroupArchivedEvent,
             if: ->(_) { ::Gitlab::CurrentSettings.elasticsearch_indexing? }
           store.subscribe ::Search::Elastic::ProjectArchivedEventWorker, to: ::Projects::ProjectArchivedEvent,
+            if: ->(_) { ::Gitlab::CurrentSettings.elasticsearch_indexing? }
+          # Each event costs a full group-tree traversal, so keep one per job. The default
+          # group size of 10 would put ten traversals in a single low-urgency job.
+          [::Organizations::GroupTransferredEvent, ::Organizations::GroupTransferredCloudEvent].each do |event_class|
+            store.subscribe ::Search::Elastic::OrganizationTransferredEventWorker,
+              to: event_class,
+              group_size: 1,
+              if: ->(_) { ::Gitlab::CurrentSettings.elasticsearch_indexing? }
+          end
+          store.subscribe ::Search::Elastic::UserTransferredEventWorker,
+            to: ::Organizations::UserTransferredEvent,
             if: ->(_) { ::Gitlab::CurrentSettings.elasticsearch_indexing? }
         end
       end

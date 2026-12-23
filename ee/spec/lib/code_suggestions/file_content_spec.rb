@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe CodeSuggestions::FileContent, feature_category: :code_suggestions do
   describe '#small?' do

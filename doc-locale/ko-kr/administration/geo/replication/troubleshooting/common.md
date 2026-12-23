@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 일반적인 Geo 오류 문제 해결
 description: "일반적인 Geo 문제를 진단하고 해결합니다. 상태 확인, 데이터베이스 복제 문제, 사이트 연결 및 오류 해결 절차를 다룹니다."
 ---

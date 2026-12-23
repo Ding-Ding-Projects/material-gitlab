@@ -13,7 +13,7 @@ module QA
             element 'ci-variable-confirm-button'
           end
 
-          def fill_variable(key, value, masked = false)
+          def fill_variable(key, value, _masked = false)
             within_element('ci-variable-key') { find('input').set key }
             fill_element 'ci-variable-value', value
             click_ci_variable_save_button

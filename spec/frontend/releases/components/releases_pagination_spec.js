@@ -86,11 +86,15 @@ describe('releases_pagination.vue', () => {
       });
 
       it(`renders the "Prev" button as ${prevEnabled ? 'enabled' : 'disabled'}`, () => {
-        expect(findPrevButton().attributes().disabled).toBe(prevEnabled ? undefined : 'disabled');
+        expect(findPrevButton().attributes()['aria-disabled']).toBe(
+          prevEnabled ? undefined : 'true',
+        );
       });
 
       it(`renders the "Next" button as ${nextEnabled ? 'enabled' : 'disabled'}`, () => {
-        expect(findNextButton().attributes().disabled).toBe(nextEnabled ? undefined : 'disabled');
+        expect(findNextButton().attributes()['aria-disabled']).toBe(
+          nextEnabled ? undefined : 'true',
+        );
       });
     });
   });
@@ -114,6 +118,12 @@ describe('releases_pagination.vue', () => {
           [expect.stringContaining(`?after=${endCursor}`)],
         ]);
       });
+
+      it('updates the URL before it emits the "next" event', () => {
+        expect(historyPushState.mock.invocationCallOrder[0]).toBeLessThan(
+          onNext.mock.invocationCallOrder[0],
+        );
+      });
     });
 
     describe('prev button behavior', () => {
@@ -129,6 +139,12 @@ describe('releases_pagination.vue', () => {
         expect(historyPushState.mock.calls).toEqual([
           [expect.stringContaining(`?before=${startCursor}`)],
         ]);
+      });
+
+      it('updates the URL before it emits the "prev" event', () => {
+        expect(historyPushState.mock.invocationCallOrder[0]).toBeLessThan(
+          onPrev.mock.invocationCallOrder[0],
+        );
       });
     });
   });

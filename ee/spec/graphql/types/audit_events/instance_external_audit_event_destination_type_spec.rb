@@ -9,5 +9,5 @@ RSpec.describe GitlabSchema.types['InstanceExternalAuditEventDestination'], feat
 
   specify { expect(described_class.graphql_name).to eq('InstanceExternalAuditEventDestination') }
   specify { expect(described_class).to have_graphql_fields(fields) }
-  specify { expect(described_class).to require_graphql_authorizations(:admin_instance_external_audit_events) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_audit_event_streaming_destination) }
 end

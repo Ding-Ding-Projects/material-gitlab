@@ -11,9 +11,8 @@ module Geo
       #
       # uploads is PARTITION BY LIST (model_type) with 20+ partitions, and id is not the
       # partition key, so batching the parent table by id fans out across every partition
-      # and would time out as the table grows. Instead we iterate each physical partition
-      # (see #each_partition) and batch within it, so each each_batch stays inside one
-      # partition.
+      # and would time out as the table grows. Instead we iterate one scope per physical
+      # partition (see #each_partition_scope), so every each_batch stays inside one partition.
       #
       # The verification-failure match is a substring (ILIKE) filter, so it is not
       # index-backed. Rather than filter then batch (which makes each_batch scan to the Nth
@@ -25,7 +24,7 @@ module Geo
           return 0 if pattern.blank?
 
           count = 0
-          each_partition do |scope|
+          each_partition_scope do |scope|
             scope.each_batch(of: BATCH_SIZE) { |batch| count += matching(batch).count }
           end
           count
@@ -35,12 +34,14 @@ module Geo
           return [] if pattern.blank?
 
           samples = []
-          each_partition do |scope|
-            break if samples.size >= limit
-
-            matching(scope).limit(limit - samples.size).each do |upload|
-              samples << "Upload ##{upload.id} (#{upload.path})"
+          each_partition_scope do |scope|
+            scope.each_batch(of: BATCH_SIZE) do |batch|
+              matching(batch).limit(limit - samples.size).each do |upload|
+                samples << "Upload ##{upload.id} (#{upload.path})"
+              end
+              break if samples.size >= limit
             end
+            break if samples.size >= limit
           end
           samples
         end
@@ -51,7 +52,7 @@ module Geo
           deleted = 0
           remaining = limit
 
-          each_partition do |scope|
+          each_partition_scope do |scope|
             break if remaining && remaining <= 0
 
             scope.each_batch(of: BATCH_SIZE) do |batch|
@@ -93,14 +94,20 @@ module Geo
           relation.with_verification_failure_matching(pattern)
         end
 
-        # Iterate each physical partition of uploads (PARTITION BY LIST (model_type),
-        # 20+ partitions) so each_batch stays inside one partition. Batching the parent by
-        # id fans out across every partition because id is not the partition key.
-        #
-        # We read from the partition but keep the Upload model, so the match still joins the
-        # complete upload_states table. The per-partition *_upload_states tables are only
-        # dual-written and may not be backfilled, so they are not a safe source for cleanup.
-        def each_partition
+        # The legacy path reads upload_states because nothing copies legacy failures into the
+        # partition state tables. ai_vectorizable_file_uploads has no partition replicator, so
+        # only the legacy path reads it, and nothing verifies it while the legacy replicator is off.
+        def each_partition_scope(&)
+          if ::Geo::UploadReplicator.verification_enabled?
+            each_physical_partition(&)
+          else
+            Gitlab::Geo.upload_partition_replicator_classes.each do |replicator|
+              yield replicator.model.all
+            end
+          end
+        end
+
+        def each_physical_partition
           Gitlab::Database::SharedModel.using_connection(Upload.connection) do
             Gitlab::Database::PostgresPartitionedTable.each_partition(Upload.table_name) do |partition|
               yield Upload.from("#{partition.identifier} AS #{Upload.table_name}")

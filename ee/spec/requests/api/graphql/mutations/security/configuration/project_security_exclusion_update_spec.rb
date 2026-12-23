@@ -35,6 +35,22 @@ RSpec.describe 'Updating a ProjectSecurityExclusion', feature_category: :secret_
 
       subject(:request) { post_graphql_mutation(mutation, current_user: current_user) }
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_exclusion do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'when only update_security_exclusion is denied' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(current_user, :update_security_exclusion, anything).and_return(false)
+        end
+
+        it_behaves_like 'a mutation that returns a top-level access error'
+      end
+
       it 'updates the project security exclusion' do
         request
 

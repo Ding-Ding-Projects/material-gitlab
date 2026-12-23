@@ -7,12 +7,20 @@ module EE
         module Preloads
           extend ::Gitlab::Utils::Override
 
+          # Covers both serializing the sourcing records and their read_work_item / read_milestone checks
+          SOURCING_WORK_ITEM_PRELOADS = ::API::Helpers::WorkItems::Preloads::WORK_ITEM_POLICY_AND_NAMESPACE_PRELOADS
+          SOURCING_MILESTONE_PRELOADS = [
+            { group: :route },
+            { project: [:project_feature, { namespace: :route }] }
+          ].freeze
+
           EE_FEATURE_PRELOADS = {
-            agent_plan: [:agent_plan],
+            agent_plan: [:agent_plan, :assignees],
             health_status: [],
             color: [:color],
             progress: [:progress],
             iteration: [{ iteration: :group }],
+            status: [{ current_status: :custom_status }],
             weight: [:weights_source],
             custom_fields: [
               :namespace,
@@ -24,10 +32,10 @@ module EE
             start_and_due_date: [
               {
                 dates_source: {
-                  start_date_sourcing_work_item: [{ namespace: :route }],
-                  due_date_sourcing_work_item: [{ namespace: :route }],
-                  start_date_sourcing_milestone: [:group],
-                  due_date_sourcing_milestone: [:group]
+                  start_date_sourcing_work_item: SOURCING_WORK_ITEM_PRELOADS,
+                  due_date_sourcing_work_item: SOURCING_WORK_ITEM_PRELOADS,
+                  start_date_sourcing_milestone: SOURCING_MILESTONE_PRELOADS,
+                  due_date_sourcing_milestone: SOURCING_MILESTONE_PRELOADS
                 }
               }
             ]
@@ -44,14 +52,65 @@ module EE
             (preloads + ee_preloads).uniq
           end
 
+          override :preload_read_authorization
+          def preload_read_authorization(work_items, field_keys, feature_keys, related_only: false)
+            preload_dates_sourcing_projects(work_items, feature_keys)
+            super
+          end
+
+          override :read_authorization_subjects
+          def read_authorization_subjects(work_items, field_keys, feature_keys)
+            super + dates_sourcing_work_items(work_items, feature_keys) +
+              dates_sourcing_milestones(work_items, feature_keys)
+          end
+
           override :count_preloads_for
           def count_preloads_for(work_items, field_keys, feature_keys)
             preloads = super
             preloads[:blocked_by_counts] = preload_blocked_by_counts(work_items) if feature_keys.include?(:linked_items)
+
+            if feature_keys.include?(:agent_presence)
+              preloads[:agent_presence_sessions] = preload_agent_presence_sessions(work_items)
+            end
+
             preloads
           end
 
           private
+
+          # @note The work item type lookup in the policy resolves the project from the namespace, not the work item.
+          def preload_dates_sourcing_projects(work_items, feature_keys)
+            return unless current_user
+
+            project_namespaces = dates_sourcing_work_items(work_items, feature_keys)
+              .map(&:namespace).grep(::Namespaces::ProjectNamespace)
+            ::ActiveRecord::Associations::Preloader.new(records: project_namespaces, associations: :project).call
+            nil
+          end
+
+          def dates_sourcing_work_items(work_items, feature_keys)
+            return [] unless feature_keys.include?(:start_and_due_date)
+
+            work_items.filter_map(&:dates_source).flat_map do |source|
+              [source.start_date_sourcing_work_item, source.due_date_sourcing_work_item]
+            end.compact
+          end
+
+          def dates_sourcing_milestones(work_items, feature_keys)
+            return [] unless feature_keys.include?(:start_and_due_date)
+
+            work_items.filter_map(&:dates_source).flat_map do |source|
+              [source.start_date_sourcing_milestone, source.due_date_sourcing_milestone]
+            end.compact
+          end
+
+          def preload_agent_presence_sessions(work_items)
+            return {} if work_items.empty?
+
+            ::Ai::DuoWorkflows::WorkItemAgentPresenceFinder.new(current_user, work_items.map(&:id)).execute
+              .index_by(&:presence_work_item_id)
+              .transform_values { |workflow| ::Ai::DuoWorkflows::AgentPresencePresenter.new(workflow) }
+          end
 
           def preload_blocked_by_counts(work_items)
             return {} if work_items.empty?

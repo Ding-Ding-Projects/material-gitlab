@@ -28,31 +28,6 @@ export function getCssVariable(variable) {
 }
 
 /**
- * Return the measured width and height of a temporary element with the given
- * CSS classes.
- *
- * Multiple classes can be given by separating them with spaces.
- *
- * Since this forces a layout calculation, do not call this frequently or in
- * loops.
- *
- * Finally, this assumes the styles for the given classes are loaded.
- *
- * @param {string} className CSS class(es) to apply to a temporary element and
- *     measure.
- * @returns {{ width: number, height: number }} Measured width and height in
- *     CSS pixels.
- */
-export function getCssClassDimensions(className) {
-  const el = document.createElement('div');
-  el.className = className;
-  document.body.appendChild(el);
-  const { width, height } = el.getBoundingClientRect();
-  el.remove();
-  return { width, height };
-}
-
-/**
  * Returns string name of current color scheme based on user preferences.
  * In the case user preference is automatic (gl-system), it will return scheme based on media query.
  *
@@ -67,6 +42,10 @@ export function getSystemColorScheme() {
   }
   return gon.user_color_mode;
 }
+
+// `removeEventListener` needs the exact listener and `MediaQueryList` that were registered,
+// and one callback can have several subscribers (for example, Source Editor instances).
+const colorSchemeListeners = new Map();
 
 /**
  * Handles media query change event and triggers the provided callback.
@@ -86,9 +65,16 @@ function handleColorSchemeChange(onEvent, event) {
  * @returns {void}
  */
 export function listenSystemColorSchemeChange(onEvent) {
-  window
-    .matchMedia(PREFERS_DARK)
-    .addEventListener('change', (event) => handleColorSchemeChange(onEvent, event));
+  const subscription = colorSchemeListeners.get(onEvent);
+  if (subscription) {
+    subscription.count += 1;
+    return;
+  }
+
+  const mediaQueryList = window.matchMedia(PREFERS_DARK);
+  const listener = (event) => handleColorSchemeChange(onEvent, event);
+  colorSchemeListeners.set(onEvent, { mediaQueryList, listener, count: 1 });
+  mediaQueryList.addEventListener('change', listener);
 }
 
 /**
@@ -98,9 +84,14 @@ export function listenSystemColorSchemeChange(onEvent) {
  * @returns {void}
  */
 export function removeListenerSystemColorSchemeChange(onEvent) {
-  window
-    .matchMedia(PREFERS_DARK)
-    .removeEventListener('change', (event) => handleColorSchemeChange(onEvent, event));
+  const subscription = colorSchemeListeners.get(onEvent);
+  if (!subscription) return;
+
+  subscription.count -= 1;
+  if (subscription.count > 0) return;
+
+  colorSchemeListeners.delete(onEvent);
+  subscription.mediaQueryList.removeEventListener('change', subscription.listener);
 }
 
 let cachedBreakpoints = null;

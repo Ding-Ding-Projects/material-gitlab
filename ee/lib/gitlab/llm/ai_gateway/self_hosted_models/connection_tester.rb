@@ -10,6 +10,14 @@ module Gitlab
           AI_FEATURE_NAME = :code_suggestions
           TIMEOUT = 15.seconds
 
+          # AI Gateway provider name for each `Ai::SelfHostedModel` provider. Models served through an
+          # OpenAI-compatible API are sent as `openai`; AI Gateway routes the others by the model identifier.
+          PROVIDER_NAMES = {
+            'api' => 'openai',
+            'bedrock' => 'bedrock',
+            'vertex_ai' => 'vertex_ai'
+          }.freeze
+
           MockFeatureSetting = Struct.new(:self_hosted_model, :feature, :provider, :self_hosted?)
 
           def initialize(user, self_hosted_model)
@@ -77,7 +85,7 @@ module Gitlab
               user: user,
               unit_primitive_name: UNIT_PRIMITIVE,
               ai_feature_name: AI_FEATURE_NAME,
-              organization_id: user.governing_namespace&.organization_id,
+              organization_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.organization_id,
               feature_setting: MockFeatureSetting.new(self_hosted_model, 'code_completions', 'self_hosted', true)
             )
           end
@@ -90,9 +98,9 @@ module Gitlab
                 name: self_hosted_model.model,
                 endpoint: self_hosted_model.endpoint,
                 api_key: self_hosted_model.api_token,
-                provider: 'openai',
+                provider: PROVIDER_NAMES.fetch(self_hosted_model.provider),
                 identifier: self_hosted_model.identifier
-              }
+              }.merge(self_hosted_model.iam_role_metadata)
             )
           end
 

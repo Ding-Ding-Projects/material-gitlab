@@ -52,7 +52,8 @@ RSpec.describe Security::LicenseOverrideApplicator, feature_category: :security_
     end
 
     context 'when approval policy rules with license_overrides exist' do
-      let(:policy) { create(:security_policy) }
+      let(:policy) { policy_with_configuration(project) }
+
       let!(:approval_policy_rule) do
         create(:approval_policy_rule, :license_finding_with_allowed_licenses,
           security_policy: policy,
@@ -79,7 +80,8 @@ RSpec.describe Security::LicenseOverrideApplicator, feature_category: :security_
     end
 
     context 'when approval policy rules without license_overrides exist' do
-      let(:policy) { create(:security_policy) }
+      let(:policy) { policy_with_configuration(project) }
+
       let!(:approval_policy_rule) do
         create(:approval_policy_rule, :license_finding_with_allowed_licenses,
           security_policy: policy,
@@ -307,7 +309,8 @@ RSpec.describe Security::LicenseOverrideApplicator, feature_category: :security_
     end
 
     context 'when group has projects with overrides' do
-      let(:policy) { create(:security_policy) }
+      let(:policy) { policy_with_configuration(group_project) }
+
       let!(:rule) do
         create(:approval_policy_rule, :license_finding_with_allowed_licenses,
           security_policy: policy,
@@ -448,5 +451,11 @@ RSpec.describe Security::LicenseOverrideApplicator, feature_category: :security_
         expect(applicator.apply(nil, purl: 'pkg:pypi/urllib3@2.0.0')).to be_nil
       end
     end
+  end
+
+  def policy_with_configuration(target_project)
+    create(:security_policy,
+      security_orchestration_policy_configuration: create(:security_orchestration_policy_configuration,
+        project: target_project, security_policy_management_project: target_project))
   end
 end

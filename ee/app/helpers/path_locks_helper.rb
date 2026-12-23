@@ -2,7 +2,7 @@
 
 module PathLocksHelper
   def can_unlock?(path_lock, current_user = @current_user)
-    can?(current_user, :destroy_path_lock, path_lock)
+    can?(current_user, :delete_path_lock, path_lock)
   end
 
   def text_label_for_lock(file_lock, path)

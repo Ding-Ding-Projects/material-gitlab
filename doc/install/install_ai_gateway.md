@@ -1,16 +1,33 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: Gateway between GitLab and large language models.
-title: Install the GitLab AI Gateway
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Your own AI Gateway between GitLab and language models.
+title: Self-hosted AI Gateway
 ---
 
-The [AI Gateway](../administration/gitlab_duo/gateway.md)
-is a combination of two services that give access to AI-native GitLab Duo features:
+The AI Gateway is a combination of two services that give access to AI-native GitLab Duo features:
 
 - AI Gateway service
 - [GitLab Duo Agent Platform service](../user/duo_agent_platform/_index.md)
+
+## Prerequisites
+
+- An AI Gateway image tag that matches your GitLab major and minor version.
+  For more information, see [standard images](#standard-images).
+- A Docker host for the [Docker installation](#install-by-using-docker) or
+  a Kubernetes cluster for the [AI Gateway Helm chart installation](#install-by-using-helm-chart).
+- A signing key pair for each service.
+  For more information, see [authentication and JSON Web Tokens](#authentication-and-json-web-tokens-jwt).
+- Network access from the AI Gateway to the following:
+  - Your GitLab instance.
+  - Your model provider endpoints.
+  - `customers.gitlab.com` unless you use an offline license.
+    For more information, see [restrict network access](#restrict-network-access).
+- For an offline license, `AIGW_CUSTOMER_PORTAL_URL` and `DUO_WORKFLOW_AUTH__OIDC_CUSTOMER_PORTAL_URL`,
+  both set to your GitLab instance URL:
+  - For a Docker installation, see [start a container from the image](#start-a-container-from-the-image).
+  - For an AI Gateway Helm chart installation, see [install the AI Gateway](#install-the-ai-gateway).
 
 ## Authentication and JSON Web Tokens (JWT)
 
@@ -36,17 +53,23 @@ Each pair provides the following roles:
 Both keys in a pair must be RSA 2048-bit private keys in PEM format.
 If these keys are missing, the service cannot sign tokens and requests fail with a token creation error.
 
+The AI Gateway also verifies the tokens that your GitLab instance signs with its Cloud Connector key
+and caches the public keys of your instance.
+To rotate the Cloud Connector key without authentication failures, see
+[rotate the Cloud Connector key](../administration/gitlab_duo_self_hosted/offline_deployment.md#rotate-the-cloud-connector-key).
+
 ## Install by using Docker
 
-The GitLab AI Gateway Docker image contains all necessary code and dependencies
+The AI Gateway Docker image contains all necessary code and dependencies
 in a single container.
 
 Prerequisites:
 
-- Install a Docker container engine, like [Docker](https://docs.docker.com/engine/install/#server).
+- Install a Docker container engine, like [Docker](https://docs.docker.com/engine/install/).
 - Use a valid hostname that is accessible in your network. Do not use `localhost`.
-- Ensure you have approximately 340 MB (compressed) for the `linux/amd64` architecture and
-  a minimum of 512 MB of RAM.
+- Ensure you have approximately 650 MB (compressed) for the image and a minimum of 512 MB of RAM.
+  Images for GitLab 19.6 and later are available for `linux/amd64` and `linux/arm64`.
+  Images for GitLab 19.5 and earlier are available for `linux/amd64` only.
 - Ensure the container has access to at least two CPUs for
   the `ai_gateway` and `duo-workflow-service` services.
 - Generate JWT signing keys:
@@ -71,7 +94,7 @@ To ensure better performance, especially under heavy usage, consider allocating
 more disk space, memory, and resources than the minimum requirements.
 Higher RAM and disk capacity can enhance the AI Gateway's efficiency during peak loads.
 
-A GPU is not needed for the GitLab AI Gateway.
+A GPU is not needed for the AI Gateway.
 
 ### AI Gateway images
 
@@ -82,6 +105,9 @@ Standard AI Gateway images are available in the following locations:
 - The container registry: [Stable](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/container_registry/3809284?orderBy=PUBLISHED_AT&search%5B%5D=self-hosted)
 - DockerHub: [Stable](https://hub.docker.com/r/gitlab/model-gateway/tags)
 
+DockerHub mirrors the container registry. Pull from the container registry instead,
+because a restricted network might not have access to DockerHub.
+
 If your GitLab version is `vX.Y.*-ee`, use the AI Gateway image with the latest `self-hosted-vX.Y.*-ee` tag.
 For example:
 
@@ -89,6 +115,23 @@ For example:
   versions `self-hosted-v18.2.0-ee`, `self-hosted-v18.2.1-ee`, and `self-hosted-v18.2.2-ee`, use `self-hosted-v18.2.2-ee`.
 - If GitLab is on `v18.2.1-ee` and the AI Gateway image has
   version `self-hosted-v18.2.0-ee` only, use `self-hosted-v18.2.0-ee`.
+
+Every `self-hosted-vX.Y.Z-ee` tag is a stable release. For the full list of releases, see the
+[tags](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/tags?search=self-hosted)
+of the AI Gateway project, or the container registry. The project also has `v1.x.y` tags and releases.
+These tags are created automatically from the `main` branch and are not tied to a GitLab version. Do not use them for a self-hosted installation.
+
+AI Gateway patch versions are released independently of GitLab patch versions, so the patch numbers of
+the two components are not related. Some AI Gateway releases that contain a security fix are announced
+in a GitLab patch release post. Most AI Gateway releases are not announced, so the container registry
+contains more versions than the release posts mention.
+
+No changelog exists for an individual `self-hosted-vX.Y.Z-ee` tag. To see what a release contains, compare
+the tag with the previous tag of the same `X.Y` version.
+
+To get notified about new releases, add the
+[tag feed](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/tags?format=atom&search=self-hosted)
+to your feed reader.
 
 For more information, see the [release process for self-hosted AI Gateway](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/docs/delivery/release.md).
 
@@ -116,6 +159,38 @@ To start the FIPS-validated container, replace the image reference in the
 ```shell
 registry.gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/model-gateway/self-hosted-fips:<ai-gateway-tag>
 ```
+
+#### Verify image signatures
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6439) in GitLab 19.3.
+
+{{< /history >}}
+
+Tagged `self-hosted-fips` images in the container registry are signed with
+[Cosign](https://docs.sigstore.dev/quickstart/quickstart-cosign/) by using
+[keyless signing](../ci/yaml/signing_examples.md).
+The signing identity is the CI/CD configuration that produced the image,
+so GitLab does not publish a signing key.
+
+To verify an image, run the following command:
+
+```shell
+cosign verify \
+  --certificate-oidc-issuer https://gitlab.com \
+  --certificate-identity "https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist//.gitlab-ci.yml@refs/tags/<ai-gateway-tag>" \
+  registry.gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/model-gateway/self-hosted-fips:<ai-gateway-tag>
+```
+
+The double slash before `.gitlab-ci.yml` is required.
+
+Signatures are stored next to the image as a `sha256-<digest>.sig` tag.
+A mirror that copies only the release tag does not copy the signature.
+To copy an image and its signature, use `cosign copy`.
+
+> [!note]
+> The DockerHub mirror and the standard images are not signed.
 
 ### Start a container from the image
 
@@ -149,6 +224,10 @@ registry.gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/mo
    - Forces the GitLab Duo Workflow Service to authenticate
      exclusively against the local GitLab instance.
    - Eliminates the 20-second delay caused by unreachable CustomersDot calls.
+
+   To record GitLab Duo usage on the instance, also
+   [send billing events to your GitLab instance](#send-billing-events-to-an-offline-gitlab-instance).
+
 1. Configure the [AI gateway URL](../administration/gitlab_duo_self_hosted/configure_duo_features.md#configure-access-to-the-local-ai-gateway) and the [GitLab Duo Agent Platform service URL](../administration/gitlab_duo_self_hosted/configure_duo_features.md#configure-access-to-the-gitlab-duo-agent-platform).
 1. Optional. If your local GitLab Duo Agent Platform endpoint uses TLS:
    1. In the upper-right corner, select **Admin**.
@@ -361,7 +440,7 @@ services:
     depends_on:
       - gitlab-ai-gateway
 
-grpc-proxy:
+  grpc-proxy:
     image: nginx:alpine
     ports:
       - "8443:8443"
@@ -439,17 +518,33 @@ https://gitlab.com/api/v4/projects/gitlab-org%2fcharts%2fai-gateway-helm-chart/p
    kubectl create namespace ai-gateway
    ```
 
-1. Generate the certificate for the domain where you plan to expose the AI Gateway.
+1. Generate the certificate for the domains where you plan to expose the AI Gateway
+   and the GitLab Duo Agent Platform service.
 1. Create the TLS secret in the previously created namespace:
 
    ```shell
    kubectl -n ai-gateway create secret tls ai-gateway-tls --cert="<path_to_cert>" --key="<path_to_cert_key>"
    ```
 
+1. Generate the JWT signing keys and store them in a secret in the same namespace:
+
+   ```shell
+   openssl genrsa -out aigw_signing.key 2048
+   openssl genrsa -out aigw_validation.key 2048
+   openssl genrsa -out duo_workflow_jwt.key 2048
+   openssl genrsa -out duo_workflow_validation.key 2048
+
+   kubectl -n ai-gateway create secret generic ai-gateway-jwt \
+     --from-file=aigw_signing.key \
+     --from-file=aigw_validation.key \
+     --from-file=duo_workflow_jwt.key \
+     --from-file=duo_workflow_validation.key
+   ```
+
 1. Get the version number of the latest package in the [chart's Package Registry](https://gitlab.com/gitlab-org/charts/ai-gateway-helm-chart/-/packages).
 1. For the AI Gateway to access the API, it must know where the GitLab instance
-   is located. To do this, set the `gitlab.url` and `gitlab.apiUrl` together with
-   the `ingress.hosts` and `ingress.tls` values as follows:
+   is located. Set `gitlab.url` and `gitlab.apiUrl` together with
+   the Ingress, gRPC Ingress, and JWT key values as follows:
 
    ```shell
    helm repo add ai-gateway \
@@ -470,25 +565,59 @@ https://gitlab.com/api/v4/projects/gitlab-org%2fcharts%2fai-gateway-helm-chart/p
      --set "ingress.tls[0].secretName=ai-gateway-tls" \
      --set "ingress.tls[0].hosts[0]=<your_gateway_domain>" \
      --set="ingress.className=nginx" \
-     --set "extraEnvironmentVariables[0].name=AIGW_SELF_SIGNED_JWT__SIGNING_KEY" \
-     --set "extraEnvironmentVariables[0].value=$(cat aigw_signing.key)" \
-     --set "extraEnvironmentVariables[1].name=AIGW_SELF_SIGNED_JWT__VALIDATION_KEY" \
-     --set "extraEnvironmentVariables[1].value=$(cat aigw_validation.key)" \
-     --set "extraEnvironmentVariables[2].name=DUO_WORKFLOW_SELF_SIGNED_JWT__SIGNING_KEY" \
-     --set "extraEnvironmentVariables[2].value=$(cat duo_workflow_jwt.key)" \
-     --set "extraEnvironmentVariables[3].name=DUO_WORKFLOW_SELF_SIGNED_JWT__VALIDATION_KEY" \
-     --set "extraEnvironmentVariables[3].value=$(cat duo_workflow_validation.key)" \
-     --set "extraEnvironmentVariables[4].name=DUO_WORKFLOW_AUTH__ENABLED" \
-     --set "extraEnvironmentVariables[4].value={{ true | quote }}" \
+     --set "ingress.gitlabIngressEnabled=false" \
+     --set "grpcIngress.hosts[0].host=<your_gateway_grpc_domain>" \
+     --set "grpcIngress.hosts[0].paths[0].path=/" \
+     --set "grpcIngress.hosts[0].paths[0].pathType=Prefix" \
+     --set "grpcIngress.tls[0].secretName=ai-gateway-tls" \
+     --set "grpcIngress.tls[0].hosts[0]=<your_gateway_grpc_domain>" \
+     --set "grpc-tls-proxy.enabled=true" \
+     --set "grpc-tls-proxy.tlsSecretName=ai-gateway-tls" \
+     --set "grpc-tls-proxy.upstream.host=ai-gateway" \
+     --set "aigwSigningKey.secret=ai-gateway-jwt" \
+     --set "aigwSigningKey.key=aigw_signing.key" \
+     --set "aigwValidationKey.secret=ai-gateway-jwt" \
+     --set "aigwValidationKey.key=aigw_validation.key" \
+     --set "duoWorkflowSigningKey.secret=ai-gateway-jwt" \
+     --set "duoWorkflowSigningKey.key=duo_workflow_jwt.key" \
+     --set "duoWorkflowValidationKey.secret=ai-gateway-jwt" \
+     --set "duoWorkflowValidationKey.key=duo_workflow_validation.key" \
      --timeout=300s --wait --wait-for-jobs
    ```
+
+   The chart renders an Ingress only when `ingress.gitlabIngressEnabled` is `false`.
+   The gRPC Ingress serves the GitLab Duo Agent Platform service through the chart's TLS proxy.
+   `grpc-tls-proxy.upstream.host` must be the name of the AI Gateway service,
+   which is `ai-gateway` for the release name in this command.
+
+   For an offline environment with an offline license and no internet access,
+   before `--timeout=300s`, also add the following values to the command:
+
+   ```shell
+     --set "extraEnvironmentVariables[0].name=AIGW_CUSTOMER_PORTAL_URL" \
+     --set "extraEnvironmentVariables[0].value=https://<your_gitlab_domain>" \
+     --set "extraEnvironmentVariables[1].name=LITELLM_LOCAL_MODEL_COST_MAP" \
+     --set-string "extraEnvironmentVariables[1].value=True" \
+     --set "grpc-tls-proxy.image.repository=<your_internal_registry>/nginx" \
+   ```
+
+   The chart already sets `DUO_WORKFLOW_AUTH__OIDC_CUSTOMER_PORTAL_URL` to `gitlab.url`.
+   Without internet access, `LITELLM_LOCAL_MODEL_COST_MAP` must be `True`.
+   Otherwise, LiteLLM retries a download from `raw.githubusercontent.com` at startup,
+   and the liveness probe restarts the pod before the AI Gateway accepts connections.
+
+   Before you run the command, mirror the TLS proxy's `nginx:alpine` image
+   to `<your_internal_registry>/nginx`.
+
+   To record GitLab Duo usage on the instance, also
+   [send billing events to your GitLab instance](#send-billing-events-to-an-offline-gitlab-instance).
 
 You can find the list of AI Gateway versions that can be used as `image.tag` in the [container registry](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/container_registry/3809284?orderBy=PUBLISHED_AT&search%5B%5D=self-hosted).
 
 This step can take a few seconds in order for all resources to be allocated
 and the AI Gateway to start.
 
-You might need to set up your own **Ingress Controller** for the AI Gateway if your existing `nginx` Ingress controller does not serve services in a different namespace. Make sure Ingress is set up correctly for multi-namespace deployments.
+You might need to set up your own Ingress controller for the AI Gateway if your existing `nginx` Ingress controller does not serve services in a different namespace. Make sure Ingress is set up correctly for multi-namespace deployments.
 
 For versions of the `ai-gateway` Helm chart, use `helm search repo ai-gateway --versions` to find the appropriate chart version.
 
@@ -504,6 +633,57 @@ kubectl wait pod \
 
 When your pods are up and running, you can set up your IP ingresses and DNS records.
 
+## Send billing events to an offline GitLab instance
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259290) in GitLab 19.5 [with a feature flag](../administration/feature_flags/_index.md) named `local_billing_persistence`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+In an offline environment, the AI Gateway cannot reach the GitLab billing collector on the internet.
+Instead, configure the AI Gateway to send GitLab Duo billing events to your GitLab instance,
+which records the usage locally.
+
+The AI Gateway authenticates to your GitLab instance with a personal access token
+that belongs to a service account. Tokens that belong to regular users are rejected.
+
+Prerequisites:
+
+- Administrator access.
+- A GitLab instance that uses an offline license.
+
+To send billing events to your GitLab instance:
+
+1. [Create an instance service account](../user/profile/service_accounts.md#create-a-service-account).
+1. [Create a personal access token for the service account](../user/profile/service_accounts.md#create-a-personal-access-token-for-a-service-account)
+   with the [`ai_features` scope](../security/tokens/access_token_scopes.md).
+   To use a [fine-grained token](../auth/tokens/fine_grained_access_tokens.md) instead,
+   [create the token with the API](../api/user_tokens.md#create-a-personal-access-token-for-a-user)
+   with one granular scope that has `instance` access and the `create_ai_billable_usage_event` permission.
+1. On the AI Gateway, set the following environment variables:
+
+   - `AIGW_BILLING_EVENT__ENABLED`: `true`.
+   - `AIGW_BILLING_EVENT__ENDPOINT`: `https://<your_gitlab_domain>/api/v4/ai/billable_usage/events`.
+   - `AIGW_BILLING_EVENT__API_KEY`: The personal access token of the service account.
+
+   For a Docker deployment, pass the variables with `-e`:
+
+   ```shell
+   -e AIGW_BILLING_EVENT__ENABLED=true \
+   -e AIGW_BILLING_EVENT__ENDPOINT=https://<your_gitlab_domain>/api/v4/ai/billable_usage/events \
+   -e AIGW_BILLING_EVENT__API_KEY=<service_account_token> \
+   ```
+
+   For a GitLab Helm chart deployment, add the variables to `extraEnvironmentVariables`.
+   Store the token in a Kubernetes secret rather than in plain text in your `values.yaml` file.
+
+1. Restart the AI Gateway.
+
 ## Connect to a GitLab instance or model endpoint with a self-signed SSL certificate
 
 If your GitLab instance or model endpoint is configured with a self-signed certificate, you must add your root certificate authority (CA) certificate to the AI Gateway's certificate bundle.
@@ -515,7 +695,8 @@ To do this, you can either:
 
 ### Pass the root CA certificate to the AI Gateway
 
-To pass the root CA certificate to the AI Gateway and make sure that authentication succeeds, set the `REQUESTS_CA_BUNDLE` environment variable. Because GitLab uses [Certifi](https://pypi.org/project/certifi/) for the base trusted CA list, you configure a custom CA bundle as follows:
+To pass the root CA certificate to the AI Gateway and make sure that authentication succeeds, set the `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` environment variables.
+Because GitLab uses [Certifi](https://pypi.org/project/certifi/) for the base trusted CA list, configure a custom CA bundle as follows:
 
 1. Download the Certifi `cacert.pem` file:
 
@@ -529,70 +710,149 @@ To pass the root CA certificate to the AI Gateway and make sure that authenticat
    cat "$(mkcert -CAROOT)/rootCA.pem" >> path/to/your/cacert.pem
    ```
 
-1. Set `REQUESTS_CA_BUNDLE` to the path of your `cacert.pem` file. For example, in GDK, add the following to your `$GDK_ROOT/env.runit`:
+1. Set `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` to the path of your `cacert.pem` file.
+   For example, in GDK, add the following to the `env` section of your `$GDK_ROOT/gdk.yml`,
+   then run `gdk restart`:
 
-   ```shell
-   export REQUESTS_CA_BUNDLE=/path/to/your/cacert.pem
+   ```yaml
+   env:
+     REQUESTS_CA_BUNDLE: "/path/to/your/cacert.pem"
+     SSL_CERT_FILE: "/path/to/your/cacert.pem"
    ```
 
 ### Add the root CA certificate to the AI Gateway container's CA bundle
 
 To allow the AI Gateway to trust a GitLab Self-Managed instance's certificate that is signed by a custom CA, add the root CA certificate to the AI Gateway container's CA bundle.
+The steps depend on how you deployed the AI Gateway.
 
-This method does not allow for changes made to the root CA bundle in later versions of the chart.
+#### For a GitLab Helm chart deployment
 
-To do this for a Helm chart deployment of the AI Gateway:
+Prerequisites:
 
-1. Append the custom root CA certificate to a local file:
+- GitLab chart 10.1 or later.
+
+If you deployed the AI Gateway with the GitLab Helm chart, use the chart's [custom certificate authorities](https://docs.gitlab.com/charts/charts/globals/#custom-certificate-authorities).
+The chart adds your root CA certificate to the system CA bundle of the AI Gateway container.
+The AI Gateway uses Certifi by default, so you must also point the AI Gateway to the system CA bundle.
+
+To add the root CA certificate:
+
+1. Create a secret from the root CA certificate.
+   Keep the `.crt` extension in the key name:
 
    ```shell
-   cat customCA-root.crt >> ca-certificates.crt
+   kubectl create secret generic custom-ca --namespace=<gitlab_namespace> \
+     --from-file=custom-ca.crt=<path_to_root_ca_certificate>
    ```
 
-1. Copy the `/etc/ssl/certs/ca-certificates.crt` bundle file from the AI Gateway container to the local file:
+1. In your `values.yaml` file, add the secret to `global.certificates.customCAs`.
+   Point `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` for the AI Gateway to the system CA bundle:
 
-   ```shell
-   kubectl cp -n gitlab ai-gateway-55d697ff9d-j9pc6:/etc/ssl/certs/ca-certificates.crt ca-certificates.crt.
+   ```yaml
+   global:
+     certificates:
+       customCAs:
+         - secret: custom-ca
+
+   ai-gateway:
+     extraEnvironmentVariables:
+       - name: REQUESTS_CA_BUNDLE
+         value: /etc/ssl/certs/ca-certificates.crt
+       - name: SSL_CERT_FILE
+         value: /etc/ssl/certs/ca-certificates.crt
    ```
 
-1. Create a new secret from the local file:
+1. Redeploy the GitLab Helm chart.
+
+#### For a standalone AI Gateway Helm chart deployment
+
+When you deploy the AI Gateway Helm chart on its own, `global.certificates.customCAs` has no effect.
+Instead, mount a CA bundle that contains your root CA certificate:
+
+1. Copy the `/etc/ssl/certs/ca-certificates.crt` bundle from the AI Gateway pod to a local file.
+   To find the pod name, run `kubectl get pods --namespace=ai-gateway`.
 
    ```shell
-   kubectl create secret generic ca-certificates -n gitlab --from-file=cacertificates.crt=ca-certificates.crt
+   kubectl exec --namespace=ai-gateway <ai_gateway_pod_name> -- cat /etc/ssl/certs/ca-certificates.crt > ca-certificates.crt
    ```
 
-1. Use the secret in the chart `values.yml` to define a `volume` and `volumeMount`. This creates the `/tmp/ca-certificates.crt` file in the container:
+   If you use the FIPS-validated image, copy `/etc/pki/tls/certs/ca-bundle.crt` instead.
+
+1. Append the root CA certificate to the local file:
 
    ```shell
+   cat <path_to_root_ca_certificate> >> ca-certificates.crt
+   ```
+
+1. Create a secret from the local file:
+
+   ```shell
+   kubectl create secret generic ai-gateway-ca-bundle --namespace=ai-gateway \
+     --from-file=ca-certificates.crt=ca-certificates.crt
+   ```
+
+1. In your `values.yaml` file, mount the secret.
+   Point `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` to the mounted file:
+
+   ```yaml
    volumes:
-     - name: cacerts
+     - name: ca-bundle
        secret:
-         secretName: ca-certificates
+         secretName: ai-gateway-ca-bundle
          optional: false
 
    volumeMounts:
-     - name: cacerts
-       mountPath: "/tmp"
+     - name: ca-bundle
+       mountPath: /etc/ai-gateway/certs
        readOnly: true
-   ```
 
-1. Set the `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` environment variables to point to the mounted file:
-
-   ```shell
    extraEnvironmentVariables:
      - name: REQUESTS_CA_BUNDLE
-       value: /tmp/ca-certificates.crt
+       value: /etc/ai-gateway/certs/ca-certificates.crt
      - name: SSL_CERT_FILE
-       value: /tmp/ca-certificates.crt
+       value: /etc/ai-gateway/certs/ca-certificates.crt
    ```
 
 1. Redeploy the chart.
+   For example, add `--values values.yaml` to your `helm upgrade --install` command.
+   If you also set `extraEnvironmentVariables` with `--set`, as in the offline example,
+   move those entries into the `extraEnvironmentVariables` list in `values.yaml`.
+   `--set` overwrites list entries by index, so it would remove `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE`.
 
-[Issue 3](https://gitlab.com/gitlab-org/charts/ai-gateway-helm-chart/-/issues/3) exists to support this natively in the Helm chart.
+The local bundle does not receive CA updates from later AI Gateway images.
+After you upgrade the AI Gateway image, repeat these steps.
 
 #### For a Docker deployment
 
-For a Docker deployment, use the same method. The only difference is that, to mount the local file in the container, use `--volume /root/ca-certificates.crt:/tmp/ca-certificates.crt`.
+To add the root CA certificate to a Docker deployment:
+
+1. Copy the CA bundle from the AI Gateway image to a local file:
+
+   ```shell
+   docker run --rm <ai_gateway_image> cat /etc/ssl/certs/ca-certificates.crt > ca-certificates.crt
+   ```
+
+   Replace `<ai_gateway_image>` with the AI Gateway image and tag that you run.
+   If you use the FIPS-validated image, copy `/etc/pki/tls/certs/ca-bundle.crt` instead.
+
+1. Append the root CA certificate to the local file:
+
+   ```shell
+   cat <path_to_root_ca_certificate> >> ca-certificates.crt
+   ```
+
+1. Add the following options to the `docker run` command that starts the AI Gateway container:
+
+   ```shell
+   --volume <path_to_ca_bundle>:/etc/ai-gateway/certs/ca-certificates.crt:ro \
+   -e REQUESTS_CA_BUNDLE=/etc/ai-gateway/certs/ca-certificates.crt \
+   -e SSL_CERT_FILE=/etc/ai-gateway/certs/ca-certificates.crt
+   ```
+
+   Replace `<path_to_ca_bundle>` with the absolute path to the local `ca-certificates.crt` file.
+
+The local bundle does not receive CA updates from later AI Gateway images.
+After you upgrade the AI Gateway image, repeat these steps.
 
 ## Connect to a model endpoint that requires mutual TLS (mTLS)
 
@@ -621,22 +881,23 @@ set the following environment variables on the AI Gateway:
 For a GitLab Helm chart deployment, mount the client certificate and set the variables:
 
 ```yaml
-volumes:
-  - name: mtls-client-cert
-    secret:
-      secretName: aigw-mtls-client-cert
-      optional: false
+ai-gateway:
+  volumes:
+    - name: mtls-client-cert
+      secret:
+        secretName: aigw-mtls-client-cert
+        optional: false
 
-volumeMounts:
-  - name: mtls-client-cert
-    mountPath: /certs
-    readOnly: true
+  volumeMounts:
+    - name: mtls-client-cert
+      mountPath: /certs
+      readOnly: true
 
-extraEnvironmentVariables:
-  - name: AIGW_MTLS__ENABLED
-    value: "true"
-  - name: AIGW_MTLS__CERT_FILE
-    value: /certs/client.pem
+  extraEnvironmentVariables:
+    - name: AIGW_MTLS__ENABLED
+      value: "true"
+    - name: AIGW_MTLS__CERT_FILE
+      value: /certs/client.pem
 ```
 
 For a Docker deployment, use the same environment variables and mount the certificate with `--volume /path/to/client.pem:/certs/client.pem`.
@@ -647,7 +908,10 @@ This configuration does not affect model endpoints that do not require a client 
 
 ## Upgrade the AI Gateway Docker image
 
-To upgrade the AI Gateway, download the newest Docker image tag.
+To upgrade the AI Gateway, pull the Docker image with the tag that matches your GitLab version.
+For how to choose the tag, see [standard images](#standard-images).
+If your AI Gateway is newer than your GitLab version, flows might fail.
+For more information, see [error: `Forbidden by auth provider` when a flow starts](ai_gateway_troubleshooting.md#error-forbidden-by-auth-provider-when-a-flow-starts).
 
 1. Stop the running container:
 
@@ -663,6 +927,24 @@ To upgrade the AI Gateway, download the newest Docker image tag.
 
 1. Pull and [run the new image](#start-a-container-from-the-image).
 1. Ensure that the environment variables are all set correctly.
+
+## Back up the AI Gateway
+
+The GitLab Duo Agent Platform service saves workflow checkpoints on your GitLab instance,
+not in the AI Gateway container.
+
+To back up and rebuild the AI Gateway, keep a copy of the following:
+
+- The AI Gateway image tag and, for a FIPS image, its repository.
+- The environment variables, including signing and validation keys.
+- Any files the environment variables point to,
+  such as a custom CA bundle or mTLS certificate and key files.
+- For a Docker deployment with NGINX and SSL,
+  your NGINX configuration, certificates, environment file, and Compose file.
+- For an AI Gateway Helm chart deployment:
+  - The chart version and the values you pass to `helm upgrade --install`.
+  - The Kubernetes secrets for the TLS certificate, JWT keys,
+    CA bundle, mTLS client certificate, and billing token.
 
 ## Security updates and image verification
 
@@ -933,145 +1215,3 @@ The AI Gateway is available in multiple regions globally to ensure optimal perfo
 - Data sovereignty requirements compliance.
 
 You should locate your AI Gateway in the same geographic region as your GitLab instance to help provide a frictionless developer experience, particularly for latency-sensitive features like Code Suggestions.
-
-## Troubleshooting
-
-When working with the AI Gateway, you might encounter the following issues.
-
-### OpenShift permission issues
-
-When deploying the AI Gateway on OpenShift, you might encounter permission errors due to the OpenShift security model.
-
-#### Read-only filesystem at `/tmp`
-
-The AI Gateway needs to write to `/tmp`. However, based on the OpenShift environment, which is security-restricted,
-`/tmp` might be read-only.
-
-To resolve this issue, create a new `EmptyDir` volume and mount it at `/tmp`.
-You can do this in either of the following ways:
-
-- From the command line:
-
-  ```shell
-  oc set volume <object_type>/<name> --add --name=tmpVol --type=emptyDir --mountPoint=/tmp
-  ```
-
-- Added to your `values.yaml`:
-
-  ```yaml
-  volumes:
-  - name: tmp-volume
-    emptyDir: {}
-
-  volumeMounts:
-  - name: tmp-volume
-    mountPath: "/tmp"
-  ```
-
-#### HuggingFace models
-
-By default, the AI Gateway uses `/home/aigateway/.hf` for caching HuggingFace models, which may not be writable in OpenShift's
-security-restricted environment. This can result in permission errors like:
-
-```shell
-[Errno 13] Permission denied: '/home/aigateway/.hf/...'
-```
-
-To resolve this, set the `HF_HOME` environment variable to a writable location. You can use `/var/tmp/huggingface` or any other directory that is writable by the container.
-
-You can configure this in either of the following ways:
-
-- Add to your `values.yaml`:
-
-  ```yaml
-  extraEnvironmentVariables:
-    - name: HF_HOME
-      value: /var/tmp/huggingface  # Use any writable directory
-  ```
-
-- Or include in your Helm upgrade command:
-
-  ```shell
-  --set "extraEnvironmentVariables[0].name=HF_HOME" \
-  --set "extraEnvironmentVariables[0].value=/var/tmp/huggingface"  # Use any writable directory
-  ```
-
-This configuration ensures the AI Gateway can properly cache HuggingFace models while respecting the OpenShift security constraints. The exact directory you choose may depend on your specific OpenShift configuration and security policies.
-
-### Tokenizer cache shadowed by a volume mount
-
-The precached tokenizer files in the AI Gateway image
-might be shadowed by a volume mount if:
-
-- Code completion requests return a `500` error.
-- AI Gateway logs show an `OSError` from `transformers/utils/hub.py`
-  attempting to download `Salesforce/codegen2-16B` from `huggingface.co`.
-
-The self-hosted AI Gateway image (`self-hosted-vX.Y.Z-ee`) sets
-`HF_HUB_OFFLINE=true` and precaches the tokenizer at build time,
-so no network access to `huggingface.co` should occur at runtime.
-If network access occurs, an empty directory in your Helm values
-might be mounted over `/home/aigateway/.hf`, overwriting the cached files.
-
-Do not try to resolve this issue by granting egress access to `huggingface.co`.
-Instead, to diagnose the issue, run the following in the AI Gateway pod:
-
-```shell
-ls -la /home/aigateway/.hf/hub/ 2>/dev/null || echo "NO_CACHE_DIR"
-env | grep -E '^(HF_|TRANSFORMERS_)'
-```
-
-If the cache directory is missing or empty, do the following:
-
-1. Check your `values.yaml` for any `volumeMounts` that target
-   `/home/aigateway/.hf` or the path set by `HF_HOME`.
-1. Remove or remap the mount to a directory that does not overlap
-   with the image's built-in cache.
-
-### Self-signed certificate error
-
-An `[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain` error is logged by the AI Gateway
-when the AI Gateway tries to connect to a GitLab instance or model endpoint using either a certificate signed by a custom certificate authority (CA), or a self-signed certificate.
-
-To resolve this, see [Connect to a GitLab instance or model endpoint with a self-signed SSL certificate](#connect-to-a-gitlab-instance-or-model-endpoint-with-a-self-signed-ssl-certificate).
-
-### Token creation failed
-
-If you encounter a `Token creation failed` error when you use features like Duo Chat,
-the `AIGW_SELF_SIGNED_JWT__SIGNING_KEY` and `AIGW_SELF_SIGNED_JWT__VALIDATION_KEY`
-environment variables might not be set on the AI Gateway.
-
-These keys are required for the AI Gateway to issue short-lived user JWTs.
-Without these keys, the AI Gateway cannot sign tokens, which causes a JWK
-deserialization failure.
-
-To resolve this issue:
-
-1. Generate the required keys:
-
-   ```shell
-   openssl genrsa -out aigw_signing.key 2048
-   openssl genrsa -out aigw_validation.key 2048
-   ```
-
-1. Add the keys to your AI Gateway container by passing them as environment variables:
-
-   ```shell
-   -e AIGW_SELF_SIGNED_JWT__SIGNING_KEY="$(cat aigw_signing.key)" \
-   -e AIGW_SELF_SIGNED_JWT__VALIDATION_KEY="$(cat aigw_validation.key)"
-   ```
-
-1. Restart the AI Gateway container.
-
-### SSL certificate errors when loading PEM files
-
-If you get an error that says `JWKError` while loading the PEM file into the Docker container,
-you might need to resolve an SSL certificate error.
-
-To fix this issue, use the following environment variables to set the appropriate
-certificate bundle path in the Docker container:
-
-- `SSL_CERT_FILE=/path/to/ca-bundle.pem`
-- `REQUESTS_CA_BUNDLE=/path/to/ca-bundle.pem`
-
-Replace `/path/to/ca-bundle.pem` with the path to your certificate bundle.

@@ -1,5 +1,6 @@
 mutation updateAiFeatureSetting($input: AiFeatureSettingUpdateInput!) {
   aiFeatureSettingUpdate(input: $input) {
     errors
+    errorCodes @gl_introduced(version: "19.8.0")
   }
 }

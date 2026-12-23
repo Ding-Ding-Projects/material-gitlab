@@ -41,6 +41,8 @@ describe('List Header Component', () => {
   const findInvalidPolicyYamlBanner = () => wrapper.findComponent(InvalidPolicyYamlBanner);
   const findMalwareRolloutBanner = () => wrapper.findComponent(MalwareRolloutBanner);
   const findMissingPolicyYamlBanner = () => wrapper.findComponent(MissingPolicyYamlBanner);
+  const findUnreadablePolicyProjectAlert = () =>
+    wrapper.findByTestId('unreadable-policy-project-alert');
 
   const linkSecurityPoliciesProject = async () => {
     findScanNewPolicyModal().vm.$emit('project-updated', {
@@ -57,14 +59,14 @@ describe('List Header Component', () => {
         hasExceedingActionLimitPolicies: false,
         hasDeprecatedCustomScanPolicies: false,
         hasInvalidPolicies: false,
+        disableScanPolicyUpdate: false,
+        disableSecurityPolicyProject: false,
         ...props,
       },
       provide: {
         documentationPath,
         newPolicyPath,
         assignedPolicyProject: null,
-        disableScanPolicyUpdate: false,
-        disableSecurityPolicyProject: false,
         namespaceType: NAMESPACE_TYPES.PROJECT,
         designatedAsCsp: false,
         ...provide,
@@ -98,7 +100,7 @@ describe('List Header Component', () => {
       ${'does not'} | ${'invalid policies banner'}    | ${findInvalidPoliciesBanner}   | ${false}
       ${'does not'} | ${'invalid policy yaml banner'} | ${findInvalidPolicyYamlBanner} | ${false}
       ${'does not'} | ${'missing policy yaml banner'} | ${findMissingPolicyYamlBanner} | ${false}
-      ${'does not'} | ${'malware rollout banner'}     | ${findMalwareRolloutBanner}    | ${false}
+      ${'does'}     | ${'malware rollout banner'}     | ${findMalwareRolloutBanner}    | ${true}
       ${'does not'} | ${'csp banner'}                 | ${findCspBanner}               | ${false}
       ${'does not'} | ${'csp badge'}                  | ${findCspBadge}                | ${false}
     `('$status display the $component', ({ findFn, exists }) => {
@@ -109,10 +111,14 @@ describe('List Header Component', () => {
       expect(findScanNewPolicyModal().exists()).toBe(true);
     });
 
-    it('displays scan new policy modal when the action button is clicked', async () => {
-      await findEditPolicyProjectButton().vm.$emit('click');
+    describe('when the action button is clicked', () => {
+      beforeEach(async () => {
+        await findEditPolicyProjectButton().vm.$emit('click');
+      });
 
-      expect(findScanNewPolicyModal().props().visible).toBe(true);
+      it('displays scan new policy modal', () => {
+        expect(findScanNewPolicyModal().props().visible).toBe(true);
+      });
     });
 
     describe('linking security policies project', () => {
@@ -120,22 +126,30 @@ describe('List Header Component', () => {
         await linkSecurityPoliciesProject();
       });
 
-      it('displays the alert component when scan new modal policy emits event', () => {
-        expect(findErrorAlert().text()).toBe(projectLinkSuccessText);
-        expect(wrapper.emitted('update-policy-list')).toStrictEqual([
-          [
-            {
-              hasPolicyProject: undefined,
-              shouldUpdatePolicyList: true,
-            },
-          ],
-        ]);
+      describe('when scan new modal policy emits event', () => {
+        it('displays the alert component', () => {
+          expect(findErrorAlert().text()).toBe(projectLinkSuccessText);
+          expect(wrapper.emitted('update-policy-list')).toStrictEqual([
+            [
+              {
+                hasPolicyProject: undefined,
+                shouldUpdatePolicyList: true,
+              },
+            ],
+          ]);
+        });
       });
 
-      it('hides the previous alert when scan new modal policy is processing a new link', async () => {
-        findScanNewPolicyModal().vm.$emit('updating-project');
-        await nextTick();
-        expect(findErrorAlert().exists()).toBe(false);
+      describe('when scan new modal policy is processing a new link', () => {
+        beforeEach(async () => {
+          findScanNewPolicyModal().vm.$emit('updating-project');
+
+          await nextTick();
+        });
+
+        it('hides the previous alert', () => {
+          expect(findErrorAlert().exists()).toBe(false);
+        });
       });
     });
   });
@@ -157,18 +171,28 @@ describe('List Header Component', () => {
   });
 
   describe('alerts', () => {
-    it('displays the "deprecated-custom-scan-banner" when there are deprecated scans', () => {
-      createWrapper({ props: { hasDeprecatedCustomScanPolicies: true } });
-      expect(findDeprecatedCustomScanBanner().exists()).toBe(true);
+    describe('when there are deprecated scans', () => {
+      beforeEach(() => {
+        createWrapper({ props: { hasDeprecatedCustomScanPolicies: true } });
+      });
+
+      it('displays the "deprecated-custom-scan-banner"', () => {
+        expect(findDeprecatedCustomScanBanner().exists()).toBe(true);
+      });
     });
 
-    it('displays the invalid policies banner when there are invalid policies', () => {
-      createWrapper({ props: { hasInvalidPolicies: true } });
-      expect(findInvalidPoliciesBanner().exists()).toBe(true);
+    describe('when there are invalid policies', () => {
+      beforeEach(() => {
+        createWrapper({ props: { hasInvalidPolicies: true } });
+      });
+
+      it('displays the invalid policies banner', () => {
+        expect(findInvalidPoliciesBanner().exists()).toBe(true);
+      });
     });
 
-    it('displays the malware rollout banner when showMalwareRolloutBanner is true', () => {
-      createWrapper({ props: { showMalwareRolloutBanner: true } });
+    it('always displays the malware rollout banner', () => {
+      createWrapper();
       expect(findMalwareRolloutBanner().exists()).toBe(true);
     });
   });
@@ -176,93 +200,181 @@ describe('List Header Component', () => {
   describe('invalid policy yaml banner', () => {
     const policyYamlPath = '/path/to/policy.yml';
 
-    it('does not display the banner when assignedPolicyProject is null', () => {
-      createWrapper({ provide: { assignedPolicyProject: null } });
-      expect(findInvalidPolicyYamlBanner().exists()).toBe(false);
+    describe('when assignedPolicyProject is null', () => {
+      beforeEach(() => {
+        createWrapper({ provide: { assignedPolicyProject: null } });
+      });
+
+      it('does not display the banner', () => {
+        expect(findInvalidPolicyYamlBanner().exists()).toBe(false);
+      });
     });
 
-    it('does not display the banner when policyYamlHasSyntaxErrors is false', () => {
-      createWrapper({
-        provide: {
-          assignedPolicyProject: {
-            id: '1',
-            policyYamlHasSyntaxErrors: false,
-            policyYamlPath,
+    describe('when policyYamlHasSyntaxErrors is false', () => {
+      beforeEach(() => {
+        createWrapper({
+          provide: {
+            assignedPolicyProject: {
+              id: '1',
+              policyYamlHasSyntaxErrors: false,
+              policyYamlPath,
+            },
           },
-        },
+        });
       });
-      expect(findInvalidPolicyYamlBanner().exists()).toBe(false);
+
+      it('does not display the banner', () => {
+        expect(findInvalidPolicyYamlBanner().exists()).toBe(false);
+      });
     });
 
-    it('does not display the banner when policyYamlHasSyntaxErrors is undefined', () => {
-      createWrapper({
-        provide: {
-          assignedPolicyProject: {
-            id: '1',
-            policyYamlPath,
+    describe('when policyYamlHasSyntaxErrors is undefined', () => {
+      beforeEach(() => {
+        createWrapper({
+          provide: {
+            assignedPolicyProject: {
+              id: '1',
+              policyYamlPath,
+            },
           },
-        },
+        });
       });
-      expect(findInvalidPolicyYamlBanner().exists()).toBe(false);
+
+      it('does not display the banner', () => {
+        expect(findInvalidPolicyYamlBanner().exists()).toBe(false);
+      });
     });
 
-    it('displays the banner when policyYamlHasSyntaxErrors is true', () => {
-      createWrapper({
-        provide: {
-          assignedPolicyProject: {
-            id: '1',
-            policyYamlHasSyntaxErrors: true,
-            policyYamlPath,
+    describe('when policyYamlHasSyntaxErrors is true', () => {
+      beforeEach(() => {
+        createWrapper({
+          provide: {
+            assignedPolicyProject: {
+              id: '1',
+              policyYamlHasSyntaxErrors: true,
+              policyYamlPath,
+            },
           },
-        },
+        });
       });
-      expect(findInvalidPolicyYamlBanner().exists()).toBe(true);
+
+      it('displays the banner', () => {
+        expect(findInvalidPolicyYamlBanner().exists()).toBe(true);
+      });
     });
   });
 
   describe('missing policy yaml banner', () => {
     const policyYamlPath = '/path/to/policy.yml';
 
-    it('does not display the banner when assignedPolicyProject is null', () => {
-      createWrapper({ provide: { assignedPolicyProject: null } });
-      expect(findMissingPolicyYamlBanner().exists()).toBe(false);
+    describe('when assignedPolicyProject is null', () => {
+      beforeEach(() => {
+        createWrapper({ provide: { assignedPolicyProject: null } });
+      });
+
+      it('does not display the banner', () => {
+        expect(findMissingPolicyYamlBanner().exists()).toBe(false);
+      });
     });
 
-    it('does not display the banner when policyYamlMissing is false', () => {
-      createWrapper({
-        provide: {
-          assignedPolicyProject: {
-            id: '1',
-            policyYamlMissing: false,
-            policyYamlPath,
+    describe('when policyYamlMissing is false', () => {
+      beforeEach(() => {
+        createWrapper({
+          provide: {
+            assignedPolicyProject: {
+              id: '1',
+              policyYamlMissing: false,
+              policyYamlPath,
+            },
           },
-        },
+        });
       });
-      expect(findMissingPolicyYamlBanner().exists()).toBe(false);
+
+      it('does not display the banner', () => {
+        expect(findMissingPolicyYamlBanner().exists()).toBe(false);
+      });
     });
 
-    it('displays the banner when policyYamlMissing is true', () => {
-      createWrapper({
-        provide: {
-          assignedPolicyProject: {
-            id: '1',
-            policyYamlMissing: true,
-            policyYamlPath,
+    describe('when policyYamlMissing is true', () => {
+      beforeEach(() => {
+        createWrapper({
+          provide: {
+            assignedPolicyProject: {
+              id: '1',
+              policyYamlMissing: true,
+              policyYamlPath,
+            },
           },
-        },
+        });
       });
-      expect(findMissingPolicyYamlBanner().exists()).toBe(true);
+
+      it('displays the banner', () => {
+        expect(findMissingPolicyYamlBanner().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('linked policy project the user cannot read', () => {
+    it('explains the link instead of offering the policy project', () => {
+      createWrapper({
+        props: { disableSecurityPolicyProject: true },
+        provide: { assignedPolicyProject: { linkedButUnreadable: true } },
+      });
+
+      expect(findUnreadablePolicyProjectAlert().text()).toBe(
+        'This project is linked to a security policy project that you do not have access to. Its policies are still enforced.',
+      );
+      expect(findViewPolicyProjectButton().exists()).toBe(false);
+    });
+
+    it('is not shown for a readable linked project', () => {
+      createWrapper({ provide: { assignedPolicyProject: { id: '1' } } });
+
+      expect(findUnreadablePolicyProjectAlert().exists()).toBe(false);
+    });
+
+    describe('after the policy project changes in this session', () => {
+      beforeEach(() => {
+        createWrapper({ provide: { assignedPolicyProject: { linkedButUnreadable: true } } });
+      });
+
+      describe('a link or unlink succeeds', () => {
+        beforeEach(async () => {
+          findScanNewPolicyModal().vm.$emit('project-updated', {
+            text: 'Unlinked',
+            variant: 'success',
+            hasPolicyProject: false,
+          });
+          await nextTick();
+        });
+
+        it('hides the explanation', () => {
+          expect(findUnreadablePolicyProjectAlert().exists()).toBe(false);
+        });
+      });
+
+      describe('a link or unlink fails', () => {
+        beforeEach(async () => {
+          findScanNewPolicyModal().vm.$emit('project-updated', {
+            text: 'Failed',
+            variant: 'danger',
+            hasPolicyProject: true,
+          });
+          await nextTick();
+        });
+
+        it('keeps the explanation', () => {
+          expect(findUnreadablePolicyProjectAlert().exists()).toBe(true);
+        });
+      });
     });
   });
 
   describe('project user', () => {
     it('does not display "New policy" button', () => {
       createWrapper({
-        provide: {
-          assignedPolicyProject: { id: '1' },
-          disableSecurityPolicyProject: true,
-          disableScanPolicyUpdate: true,
-        },
+        props: { disableSecurityPolicyProject: true, disableScanPolicyUpdate: true },
+        provide: { assignedPolicyProject: { id: '1' } },
       });
 
       expect(findNewPolicyButton().exists()).toBe(false);
@@ -271,7 +383,8 @@ describe('List Header Component', () => {
     describe('with a security policy project', () => {
       beforeEach(() => {
         createWrapper({
-          provide: { assignedPolicyProject: { id: '1' }, disableSecurityPolicyProject: true },
+          props: { disableSecurityPolicyProject: true },
+          provide: { assignedPolicyProject: { id: '1' } },
         });
       });
 
@@ -282,12 +395,20 @@ describe('List Header Component', () => {
       `('$status display the $component', ({ findFn, exists }) => {
         expect(findFn().exists()).toBe(exists);
       });
+
+      it('announces that the view policy project link opens in a new tab', () => {
+        const button = findViewPolicyProjectButton();
+
+        expect(button.attributes('target')).toBe('_blank');
+        expect(button.text()).toContain('View policy project');
+        expect(button.text()).toContain('(opens in a new tab)');
+      });
     });
 
     describe('without a security policy project', () => {
       beforeEach(() => {
         createWrapper({
-          provide: { disableSecurityPolicyProject: true },
+          props: { disableSecurityPolicyProject: true },
         });
       });
 
@@ -301,15 +422,41 @@ describe('List Header Component', () => {
     });
   });
 
+  describe('permission props', () => {
+    it.each([true, false])(
+      'passes disableSecurityPolicyProject %s to the project modal',
+      (value) => {
+        createWrapper({ props: { disableSecurityPolicyProject: value } });
+
+        expect(findScanNewPolicyModal().props('disableSecurityPolicyProject')).toBe(value);
+      },
+    );
+
+    describe('when the permission props are not passed', () => {
+      it('hides the write actions', () => {
+        createWrapper({
+          props: { disableScanPolicyUpdate: undefined, disableSecurityPolicyProject: undefined },
+        });
+
+        expect(findNewPolicyButton().exists()).toBe(false);
+        expect(findEditPolicyProjectButton().exists()).toBe(false);
+      });
+    });
+  });
+
   describe('exceeding action count', () => {
-    it('renders banner when scan execution policies has exceeding number of actions', () => {
-      createWrapper({
-        props: {
-          hasExceedingActionLimitPolicies: true,
-        },
+    describe('when scan execution policies has exceeding number of actions', () => {
+      beforeEach(() => {
+        createWrapper({
+          props: {
+            hasExceedingActionLimitPolicies: true,
+          },
+        });
       });
 
-      expect(findExceedingActionsBanner().exists()).toBe(true);
+      it('renders banner', () => {
+        expect(findExceedingActionsBanner().exists()).toBe(true);
+      });
     });
   });
 

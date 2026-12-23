@@ -6,6 +6,10 @@ module Mutations
       class Create < ::Mutations::SavedReplies::Create
         graphql_name 'ProjectSavedReplyCreate'
 
+        authorize_granular_token permissions: :create_saved_reply,
+          boundary_argument: :project_id,
+          boundary_type: :project
+
         field :saved_reply, ::Types::Projects::SavedReplyType,
           null: true,
           description: 'Saved reply after mutation.'

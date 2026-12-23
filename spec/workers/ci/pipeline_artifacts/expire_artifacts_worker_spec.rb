@@ -19,7 +19,7 @@ RSpec.describe Ci::PipelineArtifacts::ExpireArtifactsWorker, feature_category: :
     end
 
     include_examples 'an idempotent worker' do
-      subject do
+      subject(:perform_idempotent_work) do
         perform_multiple(worker: worker)
       end
 
@@ -27,7 +27,7 @@ RSpec.describe Ci::PipelineArtifacts::ExpireArtifactsWorker, feature_category: :
         expect(worker).to receive(:log_extra_metadata_on_done).with(:destroyed_pipeline_artifacts_count, 1)
         expect(worker).to receive(:log_extra_metadata_on_done).with(:destroyed_pipeline_artifacts_count, 0)
 
-        subject
+        perform_idempotent_work
 
         expect { pipeline_artifact.reload }.to raise_error(ActiveRecord::RecordNotFound)
       end

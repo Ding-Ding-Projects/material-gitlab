@@ -15,9 +15,9 @@
   - [Documentation guidelines](https://docs.gitlab.com/development/documentation/).
   - [Style Guide](https://docs.gitlab.com/development/documentation/styleguide/).
 - [ ] If you're adding a new page, add the [product availability details](https://docs.gitlab.com/development/documentation/styleguide/availability_details/) under the H1 topic title.
-- [ ] If you are a GitLab team member, [request a review](https://docs.gitlab.com/development/code_review/#dogfooding-the-reviewers-feature) based on:
+- [ ] If you are a GitLab team member, [request a review](https://docs.gitlab.com/development/code_review/#getting-your-merge-request-reviewed-approved-and-merged) based on:
     - The documentation page's [metadata](https://docs.gitlab.com/development/documentation/metadata/).
-    - The [associated Technical Writer](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments).
+    - The [associated Technical Writer](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments).
 
 If you are a GitLab team member and only adding documentation, do not add any of the following labels:
 

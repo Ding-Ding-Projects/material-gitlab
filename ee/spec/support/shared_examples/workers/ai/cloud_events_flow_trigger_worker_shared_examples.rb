@@ -11,10 +11,21 @@
 #   - `wrong_event`: an event of the wrong type (to test early return)
 #   - `doomed_resource`: a persisted resource that will be destroyed by the shared example
 #   - `doomed_resource_event`: a cloud event built from `doomed_resource`
+#
+# Optional `let` definitions:
+#   - `additional_run_params`: extra params the worker merges into RunService#execute
+#   - `filter_data`: the data handed to FilterEvaluator; override it when the worker
+#     overrides `filter_data_extras`
+#   - `current_user`: the user RunService runs as; defaults to `user` (the event's
+#     acting user). Override it when the worker overrides `resolve_trigger_user`.
 
 RSpec.shared_examples 'a cloud events flow trigger worker' do
-  let(:filter_evaluator) { instance_double(Ai::FlowTriggers::FilterEvaluator, allowed?: true) }
+  let(:filter_evaluator) do
+    instance_double(Ai::FlowTriggers::FilterEvaluator, rejection_reason: nil)
+  end
+
   let(:run_service) { instance_double(Ai::FlowTriggers::RunService) }
+  let(:current_user) { user }
 
   let(:hook_scope) { described_class.event_type }
   let(:filter_data) do
@@ -25,10 +36,11 @@ RSpec.shared_examples 'a cloud events flow trigger worker' do
     end
   end
 
+  let(:additional_run_params) { {} }
   let(:run_params) do
     params = { input: resource.iid.to_s, event: described_class.event_type }
     params[:action] = described_class.action if described_class.respond_to?(:action)
-    params
+    params.merge(additional_run_params)
   end
 
   before do
@@ -77,7 +89,7 @@ RSpec.shared_examples 'a cloud events flow trigger worker' do
     end
 
     context 'when the filter does not match' do
-      let(:filter_evaluator) { instance_double(Ai::FlowTriggers::FilterEvaluator, allowed?: false) }
+      let(:filter_evaluator) { instance_double(Ai::FlowTriggers::FilterEvaluator, rejection_reason: :filter_not_matched) }
 
       it 'does not start a flow' do
         expect(run_service).not_to receive(:execute)
@@ -96,9 +108,10 @@ RSpec.shared_examples 'a cloud events flow trigger worker' do
 
         expect(Ai::FlowTriggers::RunService).to receive(:new).with(
           project: project,
-          current_user: user,
+          current_user: current_user,
           flow_trigger: flow_trigger,
-          resource: resource
+          resource: resource,
+          parent_workflow: nil
         ).and_return(run_service)
 
         expect(run_service).to receive(:execute).with(run_params)

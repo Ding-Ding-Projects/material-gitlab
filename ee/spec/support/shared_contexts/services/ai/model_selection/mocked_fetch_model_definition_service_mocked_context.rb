@@ -9,7 +9,8 @@ RSpec.shared_context 'with fetch_model_definitions_example' do
           'identifier' => 'claude-sonnet',
           'provider' => 'Anthropic',
           'description' => 'Fast, cost-effective responses.',
-          'cost_indicator' => '$$$'
+          'cost_indicator' => '$$$',
+          'effort_levels' => %w[low medium high]
         },
         {
           'name' => 'GPT-4',

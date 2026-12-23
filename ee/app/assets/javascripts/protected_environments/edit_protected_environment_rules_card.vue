@@ -2,6 +2,7 @@
 import { GlButton } from '@gitlab/ui';
 
 export default {
+  name: 'EditProtectedEnvironmentRulesCard',
   components: {
     GlButton,
   },
@@ -38,10 +39,10 @@ export default {
 </script>
 <template>
   <div>
-    <slot name="table"></slot>
+    <slot name="table" />
 
     <div v-if="!rules.length" data-testid="empty-state" class="gl-bg-default gl-p-5">
-      <slot name="empty-state"></slot>
+      <slot name="empty-state" />
     </div>
 
     <div class="gl-border-t gl-flex gl-items-center gl-p-5">

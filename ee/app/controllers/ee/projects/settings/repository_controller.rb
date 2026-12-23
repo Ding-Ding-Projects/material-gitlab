@@ -8,9 +8,8 @@ module EE
         extend ::Gitlab::Utils::Override
 
         prepended do
-          skip_before_action :authorize_admin_project!, only: [:show, :create_deploy_token]
+          skip_before_action :authorize_admin_project!, only: :show
           before_action :authorize_view_repository_settings!, only: :show
-          before_action :authorize_create_deploy_token!, only: :create_deploy_token
           before_action :push_rule, only: :show
         end
 
@@ -54,7 +53,7 @@ module EE
         end
 
         def fetch_branches_protected_from_push(project)
-          return [] unless project.licensed_feature_available?(:security_orchestration_policies)
+          return [] unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
 
           ::Security::SecurityOrchestrationPolicies::ProtectedBranchesUnprotectService
             .new(project: project)
@@ -87,12 +86,12 @@ module EE
         end
 
         def authorize_view_repository_settings!
-          return if can_any?(current_user, [
-            :admin_push_rules,
-            :manage_deploy_tokens,
-            :admin_protected_branch,
-            :manage_merge_request_settings,
-            :manage_protected_tags
+          return if Ability.any_allowed?(current_user, [
+            :read_deploy_token,
+            :read_push_rule,
+            :update_protected_branch,
+            :update_merge_request_setting,
+            :update_protected_tag
           ], project)
 
           authorize_admin_project!

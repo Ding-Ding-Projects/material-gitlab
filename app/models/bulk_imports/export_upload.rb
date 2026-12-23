@@ -9,6 +9,9 @@ module BulkImports
     belongs_to :export, class_name: 'BulkImports::Export'
     belongs_to :batch, class_name: 'BulkImports::ExportBatch', optional: true
 
+    scope :for_batches, ->(batches) { where(batch_id: batches.select(:id)) }
+    scope :without_batch, -> { where(batch_id: nil) }
+
     mount_uploader :export_file, ExportUploader
 
     # This causes CarrierWave v1 and v3 (but not v2) to upload the file to

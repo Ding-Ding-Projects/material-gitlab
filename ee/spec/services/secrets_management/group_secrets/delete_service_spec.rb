@@ -67,6 +67,67 @@ RSpec.describe SecretsManagement::GroupSecrets::DeleteService, :gitlab_secrets_m
           policy_name
         )
       end
+
+      it_behaves_like 'a service deleting secret rotation information rows' do
+        let_it_be(:other_parent) { create(:group) }
+
+        let(:rotation_info_factory) { :group_secret_rotation_info }
+        let(:parent_association) { :group }
+        let(:parent) { group }
+      end
+    end
+
+    context 'when the secret has a value but no custom metadata' do
+      let(:execute_params) { 'MALFORMED_SECRET' }
+
+      before do
+        secrets_manager_client
+          .with_namespace(full_namespace_path)
+          .update_kv_secret(secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(execute_params), 'x')
+      end
+
+      it 'deletes the secret and leaves other policies alone' do
+        expect(result).to be_success
+        expect(result.payload[:secret].environment).to be_nil
+
+        expect_kv_secret_not_to_exist(
+          full_namespace_path,
+          secrets_manager.ci_secrets_mount_path,
+          secrets_manager.ci_data_path(execute_params)
+        )
+        expect_policy_to_exist(
+          full_namespace_path,
+          secrets_manager.ci_policy_name_for_environment(environment, protected: protected)
+        )
+      end
+    end
+
+    context 'when the user can delete secrets but not read their metadata' do
+      let_it_be(:reporter) { create(:user, reporter_of: group) }
+
+      let(:service) { described_class.new(group, reporter) }
+      let(:actions) { %w[delete read_value] }
+
+      before do
+        update_group_secrets_permission(
+          user: user, group: group, actions: actions, principal: { id: reporter.id, type: 'User' }
+        )
+      end
+
+      it 'deletes the secret' do
+        expect(result).to be_success
+        expect_kv_secret_not_to_exist(
+          full_namespace_path, secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(name)
+        )
+      end
+
+      context 'when the grant has no delete' do
+        let(:actions) { %w[read_value] }
+
+        it 'raises the permission error' do
+          expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+        end
+      end
     end
 
     context 'when multiple secrets share the same policy' do

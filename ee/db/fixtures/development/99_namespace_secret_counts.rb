@@ -14,13 +14,15 @@ Gitlab::Seeder.quiet do
     {
       namespace_id: namespace.id,
       root_namespace_id: root.id,
-      count: rand(0..50),
       created_at: Time.current,
       updated_at: Time.current
     }
   end
 
   next if rows.empty?
+
+  # Position rather than rand, so a zero count is always among the seeded rows.
+  rows.each_with_index { |row, index| row[:count] = index }
 
   SecretsManagement::NamespaceSecretCount.upsert_all(rows, unique_by: :namespace_id)
 

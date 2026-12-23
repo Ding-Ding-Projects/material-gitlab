@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Operations routing', 'routing' do
+RSpec.describe 'Operations routing', 'routing', feature_category: :release_orchestration do
   describe '/-/operations' do
     it 'routes to the operations index action' do
       expect(get("#{operations_path}.html")).to route_to(

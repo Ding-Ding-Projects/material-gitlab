@@ -32,6 +32,24 @@ RSpec.describe GitlabSchema.types['CiDedicatedHostedRunnerFilters'], feature_cat
 
   it { expect(described_class).to have_graphql_fields(fields) }
 
+  it 'requires read_dedicated_hosted_runner_usage on the instance from a granular token', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:permissions]).to eq(%w[read_dedicated_hosted_runner_usage])
+    expect(directive.arguments[:boundary_type]).to eq('instance')
+    expect(directive.arguments[:assignable_when]).to eq(%w[admin])
+  end
+
+  describe 'CiDeletedRunner' do
+    it 'skips granular token authorization because the parent authorizes', :aggregate_failures do
+      type = GitlabSchema.types['CiDeletedRunner']
+      directive = type.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+      expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+      expect(directive.arguments[:parent_authorizes]).to eq(%w[read_dedicated_hosted_runner_usage])
+    end
+  end
+
   describe 'fields' do
     let(:type_fields) { described_class.fields }
 

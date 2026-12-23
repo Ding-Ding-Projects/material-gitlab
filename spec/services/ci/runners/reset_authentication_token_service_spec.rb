@@ -51,9 +51,7 @@ RSpec.describe ::Ci::Runners::ResetAuthenticationTokenService, '#execute', :aggr
     context 'with source lacking permissions' do
       let(:source) { :other }
 
-      it 'raises an error' do
-        expect { execute }.to raise_error NoMethodError
-      end
+      it_behaves_like 'is not permitted to reset token'
     end
   end
 

@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import { API_VERSION, findMrIid, findProject, setupContext } from './lib/setup_helpers.mjs';
 
 export const TTFB_THRESHOLD = 25;
 export const RPS_THRESHOLD = 2;
@@ -12,53 +13,10 @@ export const WARMUP_TEST_DURATION = '10s';
 let API_URL;
 
 export function setup() {
-  const baseUrl = __ENV.GITLAB_URL || `http://gitlab.${__ENV.AI_GATEWAY_IP}.nip.io`;
-  const token = __ENV.GITLAB_QA_ADMIN_ACCESS_TOKEN || '';
-  const projectName = 'Test Seed Project';
-  const apiVersion = 'v4';
-
-  const params = {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-  };
-
-  const searchUrl = `${baseUrl}/api/${apiVersion}/projects?search=${encodeURIComponent(projectName)}`;
-  const searchRes = http.get(searchUrl, params);
-
-  let projectId = 1; // Fallback to default
-  if (searchRes.status === 200) {
-    const projects = JSON.parse(searchRes.body);
-    const targetProject = projects.find((project) => project.name === projectName);
-    if (targetProject) {
-      console.log(`Found project '${projectName}' with ID: ${targetProject.id}`);
-      projectId = targetProject.id;
-    } else {
-      console.warn(
-        `Project '${projectName}' not found in search results; falling back to project ID ${projectId}`,
-      );
-    }
-  } else {
-    console.error(`Failed to search for projects: ${searchRes.status}`);
-  }
-
-  let mrIid = 1; // Fallback to default
-  const mrListRes = http.get(
-    `${baseUrl}/api/${apiVersion}/projects/${projectId}/merge_requests`,
-    params,
-  );
-  if (mrListRes.status === 200) {
-    const mergeRequests = JSON.parse(mrListRes.body);
-    if (mergeRequests.length > 0) {
-      mrIid = mergeRequests[0].iid;
-      console.log(`Found merge request with IID: ${mrIid}`);
-    }
-  } else {
-    console.error(`Failed to list merge requests: ${mrListRes.status}`);
-  }
-
-  const apiUrl = `${apiVersion}/projects/${projectId}/merge_requests/${mrIid}/discussions`;
+  const ctx = setupContext();
+  const projectId = findProject(ctx);
+  const mrIid = findMrIid(ctx, projectId);
+  const apiUrl = `${API_VERSION}/projects/${projectId}/merge_requests/${mrIid}/discussions`;
   return { apiUrl };
 }
 
@@ -92,7 +50,7 @@ export const options = {
 // returns an empty array - the test still measures real endpoint TTFB/RPS.
 export default function projectMergeRequestDiscussionsTest(data) {
   const baseUrl = __ENV.GITLAB_URL || `http://gitlab.${__ENV.AI_GATEWAY_IP}.nip.io`;
-  const token = __ENV.GITLAB_QA_ADMIN_ACCESS_TOKEN || '';
+  const token = __ENV.CAPRONI_ADMIN_ACCESS_TOKEN || '';
 
   API_URL = data.apiUrl;
 

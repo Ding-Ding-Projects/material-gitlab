@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Manage access control and security for files uploaded to issues, merge requests, and epics.
 title: User file uploads
 ---
@@ -27,40 +27,46 @@ Files uploaded by users to GitLab issues, merge requests, and epics contain `/up
 
 ## Access control for uploaded files
 
-Access to non-image files uploaded to:
+Access to an uploaded file through its direct URL depends on where the file was uploaded and the file type.
+Media files are images, videos, and audio files that GitLab can display inline, like PNG, MP4, and MP3 files.
+SVG files are not media files.
 
-- Issues or merge requests is determined by the project visibility.
-- Group epics is determined by the group visibility.
+| Uploaded to | Media files | Other files, like PDFs |
+|-------------|-------------|------------------------|
+| Public project | Anyone with the URL | Anyone with the URL |
+| Private or internal project, with [authorization checks for media files](#turn-off-authorization-checks-for-media-files) turned on (default) | Users who can view the project | Users who can view the project |
+| Private or internal project, with authorization checks for media files turned off | Anyone with the URL | Users who can view the project |
+| Group, including a private group | Anyone with the URL | Users who can view the group |
 
-For public projects or groups, anyone can access these files through the direct attachment URL, even if the issue, merge request, or epic is confidential.
-For private and internal projects, GitLab ensures only authenticated project members can access non-image file uploads, such as PDFs.
-By default, image files do not have the same restriction, and anyone can view them using the URL. To protect image files, [enable authorization checks for all media files](#enable-authorization-checks-for-all-media-files), making them viewable only by authenticated users.
+Access does not depend on the issue, merge request, or epic the file is attached to.
+For example, in a public project, anyone with the URL can access a file attached to a confidential issue.
 
 Authentication checks for images can cause display issues in the body of notification emails.
 Emails are frequently read from clients (such as Outlook, Apple Mail, or your mobile device)
 not authenticated with GitLab. Images in emails appear broken and unavailable if
 the client is not authenticated with GitLab.
 
-## Enable authorization checks for all media files
+Direct attachment URLs do not accept access tokens.
+To download an uploaded file with an access token, use the REST API for
+[projects](../api/project_markdown_uploads.md#download-a-file-linked-from-a-description-or-comment) or
+[groups](../api/group_markdown_uploads.md#download-a-file-linked-from-a-description-or-comment).
 
-Only authenticated project members can view non-image attachments (including PDFs) in private and internal projects.
+## Turn off authorization checks for media files
 
-To apply authentication requirements to image files in private or internal projects:
+In private and internal projects, authorization checks for media files are turned on by default.
+When this setting is turned off, anyone with the URL can view media files uploaded to the project.
 
 Prerequisites:
 
 - You must have the Maintainer or Owner role for the project.
 - Your project visibility settings must be **Private** or **Internal**.
 
-To configure authentication settings for all media files:
+To turn off authorization checks for media files:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Visibility, project features, permissions**.
-1. Scroll to **Project visibility** and select **Require authentication to view media files**.
-
-> [!note]
-> You cannot select this option for public projects.
+1. Scroll to **Project visibility** and clear the **Require authentication to view media files** checkbox.
 
 ## Delete uploaded files
 
@@ -72,7 +78,7 @@ To configure authentication settings for all media files:
 
 You should delete an uploaded file when that file contains sensitive or confidential information. When you have deleted that file, users cannot access the file and the direct URL returns a 404 error.
 
-Project Owners and Maintainers can use the [interactive GraphQL explorer](../api/graphql/_index.md#interactive-graphql-explorer) to access a [GraphQL endpoint](../api/graphql/reference/_index.md#mutationuploaddelete) and delete an uploaded file.
+Project Owners and Maintainers can use the [interactive GraphQL explorer](../api/graphql/_index.md#interactive-graphql-explorer) to access a [GraphQL endpoint](../api/graphql/reference/mutations.md#uploaddelete) and delete an uploaded file.
 
 For example:
 

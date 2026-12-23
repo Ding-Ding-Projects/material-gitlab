@@ -94,7 +94,8 @@ When creating a partition, remember:
 
 ## Cascade the partition value
 
-To cascade the partition value, the module should use the `Ci::Partitionable` module:
+To cascade the partition value, include `Ci::Partitionable` and define a composite foreign key
+on the parent `belongs_to` association so ActiveRecord sets `partition_id` automatically:
 
 ```ruby
 class Ci::Example < Ci::ApplicationRecord
@@ -103,17 +104,61 @@ class Ci::Example < Ci::ApplicationRecord
   self.table_name = :p_ci_examples
   self.primary_key = :id
 
-  belongs_to :build, class_name: 'Ci::Build'
-  partitionable scope: :build, partitioned: true
+  belongs_to :build,
+    class_name: 'Ci::Build',
+    foreign_key: [:build_id, :partition_id],
+    primary_key: [:id, :partition_id],
+    inverse_of: :examples
+
+  partitionable partitioned: true
+end
+```
+
+Define the matching composite foreign key association on the parent model:
+
+```ruby
+class Ci::Build < Ci::Processable
+  has_many :examples,
+    class_name: 'Ci::Example',
+    foreign_key: [:build_id, :partition_id],
+    primary_key: [:id, :partition_id],
+    inverse_of: :build
 end
 ```
 
 ## Manage partitions
 
-The model must be included in the [`PARTITIONABLE_MODELS`](https://gitlab.com/gitlab-org/gitlab/-/blob/920147293ae304639915f66b260dc14e4f629850/app/models/concerns/ci/partitionable.rb#L25-44)
-list because it is used to test that the `partition_id` is
-propagated correctly.
+You must add the model to the [`PARTITIONABLE_MODELS`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/models/concerns/ci/partitionable/testing.rb)
+list.
+`Ci::Partitionable` raises an error in development and test when a model is not in that list.
+`spec/db/schema_spec.rb` also uses the list to verify that composite primary keys put `partition_id` last.
 
-If it's missing, specifying `partitioned: true` creates the first partition. The model also needs to be registered in the
+With `partitioned: true`, the partition manager creates the table's partitions, including the first one if it's missing.
+You must also register the model in the
 [`postgres_partitioning.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/920147293ae304639915f66b260dc14e4f629850/config/initializers/postgres_partitioning.rb)
 initializer.
+
+### Detach archived partitions
+
+Use `partitioned: { detach_archived: true }` only for disposable data that is safe to delete
+after the pipelines that use it are archived.
+Data that must persist belongs on `Ci::Build` for jobs, or on `Ci::PipelineMetadata` for pipelines.
+
+> [!warning]
+> After the [post-detach retention](../database/partitioning/date_range.md#post-detach-retention) period,
+> the partition manager permanently deletes the rows of a detached partition.
+> Archived pipelines remain visible in the UI, but their rows in this table are gone.
+
+With this option, the partition manager also detaches the table's oldest partitions
+after all the CI partitions they hold are archived:
+
+```ruby
+partitionable partitioned: { detach_archived: true }
+```
+
+The partition manager never detaches the latest partition.
+The partition manager stops at the first partition that holds a CI partition that is not archived.
+
+If another table has a foreign key to this table, the partition manager detaches a partition only after
+that table drops its partition for the same CI partitions.
+If that table never detaches its partitions, the partition manager never detaches this table's partitions either.

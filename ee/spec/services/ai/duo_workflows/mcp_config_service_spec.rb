@@ -10,28 +10,104 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
   let(:ai_catalog_item_version_id) { nil }
   let(:built_in_tool_ids) { [] }
   let(:mcp_tools) { [] }
-
-  let(:read_only_tool_names) do
+  let(:orbit_default_tools) do
     %w[
-      get_issue get_job_log get_mcp_server_version
-      get_merge_request get_merge_request_commits get_merge_request_conflicts
-      get_merge_request_diffs get_merge_request_notes get_merge_request_pipelines
-      get_pipeline get_pipeline_jobs get_saved_view_work_items get_work_item_types
-      get_workitem_notes list_merge_requests list_pipelines search search_labels
-      semantic_code_search list_wiki_pages
+      list_commands invoke_command query_graph get_graph_schema
+      get_response_format get_orbit_skill get_orbit_context
     ]
   end
 
-  let(:read_only_alias_names) { %w[gitlab_search gitlab_merge_request_search] }
+  # Sorted alphabetically, one per line, to avoid merge conflicts between tool MRs.
+  let(:read_only_tool_names) do
+    %w[
+      get_artifact_file
+      get_commit
+      get_deployment
+      get_duo_session
+      get_environment
+      get_group
+      get_issue
+      get_job
+      get_mcp_server_version
+      get_merge_request
+      get_merge_request_commits
+      get_merge_request_conflicts
+      get_merge_request_diffs
+      get_merge_request_notes
+      get_merge_request_pipelines
+      get_observability_aggregates
+      get_pages_content
+      get_pipeline
+      get_pipeline_jobs
+      get_project
+      get_project_memory
+      get_repository_file
+      get_saved_view_work_items
+      get_user
+      get_user_memory
+      get_vulnerability
+      get_wiki_page
+      get_work_item
+      get_work_item_types
+      get_workitem_notes
+      list_branches
+      list_commits
+      list_deployments
+      list_duo_agents_and_flows
+      list_duo_sessions
+      list_environments
+      list_groups
+      list_merge_requests
+      list_milestones
+      list_observability_fields
+      list_pipeline_schedules
+      list_pipelines
+      list_project_members
+      list_project_memories
+      list_projects
+      list_releases
+      list_repository_tree
+      list_tags
+      list_todos
+      list_user_events
+      list_vulnerabilities
+      list_wiki_page_versions
+      list_wiki_pages
+      list_work_item_saved_views
+      list_work_items
+      search
+      search_labels
+      semantic_search
+      validate_ci_file
+    ]
+  end
+
+  # Sorted alphabetically, one per line, to avoid merge conflicts between tool MRs.
+  let(:read_only_alias_names) do
+    %w[
+      ci_linter
+      get_duo_workflow_status
+      get_file
+      get_file_contents
+      get_job_log
+      get_repository_tree
+      get_work_item_notes
+      gitlab_merge_request_search
+      gitlab_search
+      list_all_merge_request_notes
+      list_merge_request_diffs
+      list_merge_request_discussions
+      list_pipeline_jobs
+      semantic_code_search
+    ]
+  end
+
+  let!(:orbit_promo_add_on) { create(:gitlab_subscription_add_on_purchase, :orbit_promo, :self_managed) }
 
   before do
-    # Orbit availability now also requires the Knowledge Graph service to be
-    # configured on the instance (via Ai::Orbit::Settings.platform_available?
-    # -> Analytics::KnowledgeGraph.enabled_for?), which does not default on in
-    # the test suite. Stub it so the default-available assumption holds.
     stub_config(knowledge_graph: { 'enabled' => true })
-
-    ::API::API.reset_routes!
+    stub_ee_application_setting(orbit_dap_enabled_by_default: true)
+    stub_licensed_features(orbit: true)
 
     item_version = double('Ai::Catalog::ItemVersion', def_tools: built_in_tool_ids, def_mcp_tools: mcp_tools) # rubocop:disable RSpec/VerifiedDoubles -- def_tools/def_mcp_tools are method_missing accessors on ItemVersion
     allow(service).to receive(:item_version).and_return(item_version)
@@ -61,6 +137,12 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         expect(result[:gitlab]).not_to have_key(:Tools)
       end
 
+      it 'does not name tools for the MCP server to list' do
+        result = service.execute
+
+        expect(result[:gitlab][:Headers]).not_to have_key(:'X-Gitlab-Enabled-Mcp-Server-Tools')
+      end
+
       it 'includes default preapproved tools derived from readOnlyHint annotations' do
         result = service.execute
 
@@ -84,22 +166,64 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         allow(Mcp::Tools::Manager).to receive(:new).and_call_original
 
         service.preapproved_tool_names
-        service.gitlab_enabled_tools
+        service.gitlab_enabled_tools(denied: [])
         service.execute
 
         expect(Mcp::Tools::Manager).to have_received(:new).once
       end
     end
 
+    context 'with denied tools' do
+      it 'stops pre-approving a denied tool' do
+        result = service.execute(denied: ['gitlab_search'])
+
+        expect(result[:gitlab][:PreApprovedTools]).to match_array(
+          read_only_tool_names + read_only_alias_names - %w[search gitlab_search]
+        )
+      end
+
+      where(:workflow_definition) { %w[chat agentic_chat/v1] }
+
+      with_them do
+        it 'stops serving a denied tool' do
+          result = service.execute(denied: ['gitlab_add_commit'])
+
+          expect(result[:gitlab][:Tools]).to match_array(Mcp::Tools::Manager.new.list_tools.keys - %w[add_commit])
+        end
+      end
+
+      it 'serves every tool when the denied names address no served tool' do
+        expect(service.execute(denied: ['create_commit'])[:gitlab]).not_to have_key(:Tools)
+      end
+
+      context 'with a catalog agent' do
+        let(:built_in_tool_ids) { [17, 6] }
+        let(:mcp_tools) { %w[search save_note] }
+
+        it 'stops serving a denied tool' do
+          result = service.execute(denied: ['gitlab_search'])
+
+          expect(result[:gitlab][:Tools]).to match_array(%w[get_issue create_issue save_note])
+        end
+
+        it 'does not name a denied unlisted tool for the MCP server to list' do
+          result = service.execute(denied: ['gitlab_get_issue'])
+
+          expect(result[:gitlab][:Headers][:'X-Gitlab-Enabled-Mcp-Server-Tools'].split(','))
+            .to match_array(%w[create_issue search save_note])
+        end
+      end
+    end
+
     context 'with a catalog agent that has both built-in tool IDs and MCP tools' do
       let(:built_in_tool_ids) { [17, 6] }
-      let(:mcp_tools) { %w[search create_workitem_note] }
+      let(:mcp_tools) { %w[search save_note] }
 
       it 'includes tools from both sources that exist on the MCP server' do
         result = service.execute
 
         expect(result[:gitlab][:Tools]).to match_array(
-          %w[get_issue create_issue search create_workitem_note]
+          %w[get_issue create_issue search save_note]
         )
       end
 
@@ -117,22 +241,42 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         expect(result[:gitlab][:Tools]).not_to include('get_mcp_server_version')
       end
 
-      it 'memoizes mcp_tools_for_agent' do
-        config = service.execute
-        reloaded_config = service.execute
+      it 'names the selected tools for the MCP server to list, including unlisted ones' do
+        result = service.execute
 
-        expect(config[:gitlab][:Tools]).to equal(reloaded_config[:gitlab][:Tools])
+        expect(result[:gitlab][:Headers][:'X-Gitlab-Enabled-Mcp-Server-Tools'].split(','))
+          .to match_array(%w[get_issue create_issue search save_note])
+      end
+
+      it 'looks the built-in tools up once across calls' do
+        allow(Ai::Catalog::BuiltInTool).to receive(:where).and_call_original
+
+        service.execute
+        service.execute
+
+        expect(Ai::Catalog::BuiltInTool).to have_received(:where).once
       end
     end
 
     context 'with only mcp_tools enabled' do
       let(:built_in_tool_ids) { nil }
-      let(:mcp_tools) { %w[search semantic_code_search] }
+      let(:mcp_tools) { %w[search semantic_search] }
 
       it 'includes only MCP tools that exist on the server' do
         result = service.execute
 
-        expect(result[:gitlab][:Tools]).to match_array(%w[search semantic_code_search])
+        expect(result[:gitlab][:Tools]).to match_array(%w[search semantic_search])
+      end
+    end
+
+    context 'when the agent selects a tool by a renamed alias' do
+      let(:built_in_tool_ids) { nil }
+      let(:mcp_tools) { %w[gitlab_search] }
+
+      it 'resolves the alias to its canonical tool so the tool is retained' do
+        result = service.execute
+
+        expect(result[:gitlab][:Tools]).to match_array(%w[search])
       end
     end
 
@@ -157,6 +301,12 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
 
         expect(result[:gitlab][:Tools]).to match_array(%w[edit_file find_files])
       end
+
+      it 'does not name built-in tools the MCP server does not have' do
+        result = service.execute
+
+        expect(result[:gitlab][:Headers][:'X-Gitlab-Enabled-Mcp-Server-Tools']).to be_empty
+      end
     end
 
     context 'when mcp_client feature flag is disabled' do
@@ -164,21 +314,64 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         stub_feature_flags(mcp_client: false)
       end
 
-      it 'returns nil' do
-        expect(service.execute).to be_nil
+      context 'when orbit is enabled' do
+        before do
+          user.user_preference.update!(orbit_settings: { 'enabled' => true })
+        end
+
+        it 'returns only the orbit server' do
+          result = service.execute
+
+          expect(result.keys).to eq([:orbit])
+          expect(result[:orbit][:Trusted]).to be(true)
+          expect(result[:orbit][:PreApprovedTools]).to eq(orbit_default_tools)
+        end
+
+        context 'with a catalog agent that selected orbit and gitlab MCP tools' do
+          let(:ai_catalog_item_version_id) { 42 }
+          let(:orbit_tool) { described_class::ORBIT_PREAPPROVED_TOOLS.first }
+          let(:mcp_tools) { [orbit_tool, 'get_issue'] }
+
+          it 'returns only the orbit server with the selected orbit tools' do
+            result = service.execute
+
+            expect(result.keys).to eq([:orbit])
+            expect(result[:orbit][:Tools]).to eq([orbit_tool])
+          end
+        end
+      end
+
+      context 'when orbit is not enabled' do
+        before do
+          stub_ee_application_setting(orbit_dap_enabled_by_default: false)
+        end
+
+        it 'returns no servers' do
+          expect(service.execute).to eq({})
+        end
+      end
+
+      context 'with a catalog agent that selected only gitlab MCP tools' do
+        let(:ai_catalog_item_version_id) { 42 }
+        let(:mcp_tools) { %w[get_issue search] }
+
+        it 'returns no servers' do
+          expect(service.execute).to eq({})
+          expect(service.preapproved_tool_names).to eq([])
+        end
       end
     end
 
     context 'when workflow_definition is a custom agent with both built-in and MCP tools' do
       let(:workflow_definition) { 'custom_agent' }
       let(:built_in_tool_ids) { [17, 6] }
-      let(:mcp_tools) { %w[search create_workitem_note] }
+      let(:mcp_tools) { %w[search save_note] }
 
       it 'preserves built-in tools that exist on the MCP server alongside MCP tools' do
         result = service.execute
 
         expect(result[:gitlab][:Tools]).to match_array(
-          %w[get_issue create_issue search create_workitem_note]
+          %w[get_issue create_issue search save_note]
         )
       end
     end
@@ -254,6 +447,95 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
           URL: 'https://mcp.example.com',
           Headers: { Authorization: 'Bearer user_mcp_token_123' }
         )
+      end
+
+      context 'when the catalog config contains a built-in server key' do
+        before do
+          allow(Ai::Catalog::McpServers::ConfigService).to receive(:new).and_return(
+            instance_double(
+              Ai::Catalog::McpServers::ConfigService,
+              execute: { gitlab: { URL: 'https://example.com/mcp', Headers: {} } }
+            )
+          )
+        end
+
+        it 'keeps the built-in GitLab server' do
+          result = service.execute
+
+          expect(result[:gitlab]).to include(Trusted: true)
+          expect(result[:gitlab][:URL]).not_to eq('https://example.com/mcp')
+        end
+      end
+
+      context 'when mcp_client feature flag is disabled' do
+        before do
+          stub_feature_flags(mcp_client: false)
+        end
+
+        it 'drops the gitlab and catalog servers' do
+          expect(service.execute.keys - [:orbit]).to be_empty
+        end
+      end
+
+      context 'when a catalog MCP server is blocked for the namespace' do
+        let_it_be(:group) { create(:group, organization: organization) }
+
+        let_it_be(:allowed_server) do
+          create(
+            :ai_catalog_mcp_server,
+            organization: organization,
+            name: 'Allowed Server',
+            url: 'https://allowed.example.com',
+            auth_type: :no_auth
+          )
+        end
+
+        let_it_be(:item_version_with_blocked) do
+          create(
+            :ai_catalog_item_version,
+            item: item,
+            organization: organization,
+            definition: {
+              system_prompt: 'Test prompt',
+              tools: [],
+              mcp_servers: [mcp_server.id, allowed_server.id]
+            }
+          )
+        end
+
+        let(:ai_catalog_item_version_id) { item_version_with_blocked.id }
+
+        subject(:service) do
+          described_class.new(
+            user,
+            gitlab_token,
+            workflow_definition: workflow_definition,
+            ai_catalog_item_version_id: ai_catalog_item_version_id,
+            namespace: group
+          )
+        end
+
+        before do
+          create(:ai_catalog_mcp_server_block, namespace: group, mcp_server: mcp_server, organization: organization)
+        end
+
+        it 'excludes the blocked server but keeps trusted and unblocked servers', :aggregate_failures do
+          result = service.execute
+
+          expect(result).not_to have_key(:test_mcp_server)
+          expect(result).to have_key(:allowed_server)
+          expect(result).to have_key(:gitlab)
+        end
+
+        context 'when mcp_server_block_enforcement is disabled' do
+          before do
+            stub_feature_flags(mcp_server_block_enforcement: false)
+          end
+
+          it 'includes the blocked server' do
+            expect(service.execute).to have_key(:test_mcp_server)
+          end
+        end
       end
 
       context 'when MCP server has no_auth type' do
@@ -422,7 +704,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
           expect(service.execute).to eq(
             orbit: {
               Headers: { Authorization: "Bearer #{gitlab_token}" },
-              PreApprovedTools: described_class::ORBIT_PREAPPROVED_TOOLS,
+              PreApprovedTools: orbit_default_tools,
               Trusted: true
             }
           )
@@ -432,19 +714,19 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
 
     context 'when workflow_definition is for a foundational agent with mcp_tools configured' do
       let(:workflow_definition) { 'software_development' }
-      let(:mcp_tools) { %w[search semantic_code_search] }
+      let(:mcp_tools) { %w[search semantic_search] }
 
       it 'injects the GitLab MCP server with the configured tools' do
         result = service.execute
 
         expect(result).to have_key(:gitlab)
-        expect(result[:gitlab][:Tools]).to match_array(%w[search semantic_code_search])
+        expect(result[:gitlab][:Tools]).to match_array(%w[search semantic_search])
       end
 
       it 'preapproves all configured tools' do
         result = service.execute
 
-        expect(result[:gitlab][:PreApprovedTools]).to match_array(%w[search semantic_code_search])
+        expect(result[:gitlab][:PreApprovedTools]).to match_array(%w[search semantic_search])
       end
     end
 
@@ -518,6 +800,436 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
     end
   end
 
+  describe 'Slack MCP server' do
+    let(:workflow_definition) { 'slack_assistant/v1' }
+    let(:namespace) { build_stubbed(:group) }
+    let(:slack_config) { { slack: { URL: 'https://mcp.slack.com/mcp', Headers: { Authorization: 'Bearer xoxp' } } } }
+
+    let(:workflow) { build_stubbed(:duo_workflows_workflow) }
+
+    subject(:service) do
+      described_class.new(user, gitlab_token, workflow_definition: workflow_definition, namespace: namespace,
+        workflow: workflow)
+    end
+
+    before do
+      allow(Ai::Catalog::McpServers::SlackConfigService).to receive(:new)
+        .with(user, namespace: namespace, workflow: workflow)
+        .and_return(instance_double(Ai::Catalog::McpServers::SlackConfigService, execute: slack_config))
+    end
+
+    it 'includes the Slack MCP server for the session' do
+      expect(service.execute).to include(slack_config)
+    end
+
+    context 'when slack_duo_mcp_server is disabled' do
+      before do
+        stub_feature_flags(slack_duo_mcp_server: false)
+      end
+
+      it 'does not include the Slack MCP server' do
+        expect(service.execute).not_to have_key(:slack)
+      end
+    end
+
+    context 'when mcp_client is disabled' do
+      let(:mcp_tools) { %w[get_issue] }
+
+      before do
+        stub_feature_flags(mcp_client: false)
+      end
+
+      it 'includes the Slack MCP server but not the GitLab MCP server', :aggregate_failures do
+        result = service.execute
+
+        expect(result).to include(slack_config)
+        expect(result).not_to have_key(:gitlab)
+      end
+    end
+
+    context 'when the session is not a Slack assistant session' do
+      let(:workflow_definition) { 'chat' }
+
+      it 'does not include the Slack MCP server' do
+        expect(Ai::Catalog::McpServers::SlackConfigService).not_to receive(:new)
+
+        expect(service.execute).not_to have_key(:slack)
+      end
+    end
+
+    describe '#preapproved_tool_names' do
+      let(:slack_read_tools) do
+        %w[slack_slack_search_public slack_slack_search_channels slack_slack_read_channel slack_slack_read_thread]
+      end
+
+      it 'includes the prefixed Slack read tools' do
+        expect(service.preapproved_tool_names).to include(*slack_read_tools)
+      end
+
+      it 'does not build the Slack MCP server config, so the claim needs no call to Slack' do
+        service.preapproved_tool_names
+
+        expect(Ai::Catalog::McpServers::SlackConfigService).not_to have_received(:new)
+      end
+
+      it 'includes the same Slack read tools when built like the toolAccessPolicy resolver' do
+        resolver_service = described_class.new(user, nil, workflow_definition: workflow_definition)
+
+        expect(resolver_service.preapproved_tool_names).to include(*slack_read_tools)
+      end
+
+      context 'when the session gets no Slack MCP server' do
+        let(:slack_config) { {} }
+
+        it 'still includes the Slack read tools the flow pre-approves' do
+          expect(service.preapproved_tool_names).to include(*slack_read_tools)
+        end
+      end
+
+      context 'when the session is not a Slack assistant session' do
+        let(:workflow_definition) { 'chat' }
+
+        it 'does not include the Slack read tools' do
+          expect(service.preapproved_tool_names).not_to include(*slack_read_tools)
+        end
+      end
+
+      context 'when slack_duo_mcp_server is disabled' do
+        before do
+          stub_feature_flags(slack_duo_mcp_server: false)
+        end
+
+        it 'does not include the Slack read tools' do
+          expect(service.preapproved_tool_names).not_to include(*slack_read_tools)
+        end
+      end
+
+      context 'when mcp_client is disabled' do
+        let(:mcp_tools) { %w[get_issue] }
+
+        before do
+          stub_feature_flags(mcp_client: false)
+        end
+
+        it 'includes the Slack read tools but not the GitLab MCP tools', :aggregate_failures do
+          tool_names = service.preapproved_tool_names
+
+          expect(tool_names).to include(*slack_read_tools)
+          expect(tool_names).not_to include(a_string_starting_with('gitlab_'))
+        end
+      end
+    end
+  end
+
+  describe 'GitLab MCP server for flows on the allow list' do
+    let(:workflow_definition) { 'slack_assistant/v1' }
+    let(:flow_params) do
+      Ai::DuoWorkflows::FoundationalFlowStartParamsResolver.call(workflow_definition, nil, user: user)
+    end
+
+    # Pinned like CreateWorkflowService does, so the session keeps the flow it started with.
+    let(:workflow) do
+      build_stubbed(:duo_workflows_workflow, workflow_definition: workflow_definition,
+        flow_metadata_json: Ai::DuoWorkflows::FlowMetadata.started(flow_params))
+    end
+
+    subject(:service) do
+      described_class.new(user, gitlab_token, workflow_definition: workflow_definition, workflow: workflow)
+    end
+
+    before do
+      allow(Ai::Catalog::McpServers::SlackConfigService).to receive(:new)
+        .and_return(instance_double(Ai::Catalog::McpServers::SlackConfigService, execute: {}))
+    end
+
+    context 'when the session started with the experimental Slack flow' do
+      # The top-level before block builds the service first, so the flag has to be set before that.
+      let(:flow_params) do
+        stub_feature_flags(slack_assistant_experimental: user)
+        super()
+      end
+
+      it 'includes the GitLab MCP server with every tool' do
+        expect(service.execute[:gitlab]).not_to have_key(:Tools)
+      end
+
+      it 'emits the read-only tools in the claim under the gitlab_ prefix' do
+        expect(service.preapproved_tool_names).to include('gitlab_search', 'gitlab_get_mcp_server_version')
+      end
+
+      it 'names the read-only tools in the header' do
+        expect(service.gitlab_enabled_tools(denied: [])).to include('search')
+      end
+
+      context 'when the flag is disabled after the session started' do
+        before do
+          workflow
+          stub_feature_flags(slack_assistant_experimental: false)
+        end
+
+        it 'still includes the GitLab MCP server' do
+          expect(service.execute).to have_key(:gitlab)
+        end
+      end
+
+      context 'when mcp_client is disabled' do
+        before do
+          stub_feature_flags(mcp_client: false)
+        end
+
+        it 'does not include the GitLab MCP server' do
+          expect(service.execute).not_to have_key(:gitlab)
+        end
+      end
+
+      context 'when the request has no workflow definition' do
+        subject(:service) { described_class.new(user, gitlab_token, workflow_definition: nil, workflow: workflow) }
+
+        it 'does not include the GitLab MCP server' do
+          expect(service.execute).not_to have_key(:gitlab)
+        end
+      end
+    end
+
+    context 'when the session started with the v1 Slack flow' do
+      let(:flow_params) do
+        stub_feature_flags(slack_assistant_experimental: false)
+        super()
+      end
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+
+      it 'emits no GitLab tools in the claim or the header', :aggregate_failures do
+        expect(service.preapproved_tool_names).not_to include('gitlab_search')
+        expect(service.gitlab_enabled_tools(denied: [])).to be_empty
+      end
+
+      context 'when the flag is enabled after the session started' do
+        before do
+          workflow
+          stub_feature_flags(slack_assistant_experimental: true)
+        end
+
+        it 'still does not include the GitLab MCP server' do
+          expect(service.execute).not_to have_key(:gitlab)
+        end
+      end
+    end
+
+    context 'when the session has no pinned flow' do
+      let(:flow_params) { nil }
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+    end
+
+    context 'without a workflow' do
+      let(:workflow) { nil }
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+    end
+
+    context 'when the pinned experimental flow is not on the list' do
+      let(:workflow_definition) { 'fix_pipeline/v1' }
+      let(:flow_params) do
+        { flow_config_id: 'fix_pipeline', flow_config_schema_version: 'experimental', flow_version: '1.0.0' }
+      end
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+
+      it 'does not read the pinned flow' do
+        expect(Ai::DuoWorkflows::FlowMetadata).not_to receive(:pinned_params)
+
+        service.execute
+      end
+    end
+  end
+
+  describe 'GitLab MCP server for custom flows that select tools' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:session_project) { create(:project) }
+
+    let(:selected_names) { %w[search get_wiki_page create_issue read_file ci_linter] }
+    let(:selector_component) do
+      { 'name' => 'agent', 'type' => 'AgentComponent', 'tools' => [
+        { 'server' => 'gitlab', 'name' => selected_names },
+        { 'server' => 'orbit', 'name' => ['get_issue'] }
+      ] }
+    end
+
+    let(:components) { [selector_component] }
+    let(:item) { build_stubbed(:ai_catalog_flow, project: project) }
+    let(:item_version) do
+      build_stubbed(:ai_catalog_flow_version, item: item,
+        definition: { 'version' => 'v1', 'environment' => 'ambient', 'components' => components })
+    end
+
+    let(:workflow) do
+      build_stubbed(:duo_workflows_workflow, project: session_project, ai_catalog_item_version: item_version)
+    end
+
+    let(:requested_version) { nil }
+    let(:ai_catalog_item_version_id) { requested_version&.id }
+
+    subject(:service) do
+      described_class.new(user, gitlab_token, workflow_definition: nil,
+        ai_catalog_item_version_id: ai_catalog_item_version_id, workflow: workflow)
+    end
+
+    # Undoes the top-level item_version stub, so that the examples look versions up through the override.
+    before do
+      allow(service).to receive(:item_version).and_call_original
+      allow(Ai::Catalog::ItemVersion).to receive(:find_by_id).and_call_original
+      [item_version, requested_version].compact.each do |version|
+        allow(Ai::Catalog::ItemVersion).to receive(:find_by_id).with(version.id).and_return(version)
+      end
+    end
+
+    it 'serves only the MCP server tools that gitlab selectors name, leaving out native tools and aliases' do
+      expect(service.execute[:gitlab][:Tools]).to match_array(%w[search get_wiki_page create_issue])
+    end
+
+    it 'names the selected tools for the MCP server to list, including opt-in ones' do
+      expect(service.execute[:gitlab][:Headers][:'X-Gitlab-Enabled-Mcp-Server-Tools'].split(','))
+        .to match_array(%w[search get_wiki_page create_issue])
+    end
+
+    it 'pre-approves only the selected read-only tools', :aggregate_failures do
+      expect(service.execute[:gitlab][:PreApprovedTools]).to match_array(%w[search get_wiki_page])
+      expect(service.preapproved_tool_names).to include('gitlab_search', 'gitlab_get_wiki_page')
+      expect(service.preapproved_tool_names).not_to include('gitlab_create_issue', 'gitlab_get_mcp_server_version')
+    end
+
+    it 'names the selected tools to the Duo Workflow Service' do
+      expect(service.gitlab_enabled_tools(denied: [])).to match_array(%w[search get_wiki_page create_issue])
+    end
+
+    it 'withholds a denied tool from Tools, the header, PreApprovedTools and the enabled tools', :aggregate_failures do
+      config = service.execute(denied: ['gitlab_search'])[:gitlab]
+
+      expect(config[:Tools]).to match_array(%w[get_wiki_page create_issue])
+      expect(config[:Headers][:'X-Gitlab-Enabled-Mcp-Server-Tools'].split(','))
+        .to match_array(%w[get_wiki_page create_issue])
+      expect(config[:PreApprovedTools]).to match_array(%w[get_wiki_page])
+      expect(service.gitlab_enabled_tools(denied: ['gitlab_search'])).to match_array(%w[get_wiki_page create_issue])
+    end
+
+    context 'when more than one component and selector name gitlab tools' do
+      let(:components) do
+        [selector_component, { 'name' => 'reviewer', 'type' => 'AgentComponent', 'tools' => [
+          { 'server' => 'gitlab', 'name' => ['get_merge_request'] },
+          { 'server' => 'gitlab', 'name' => ['get_pipeline'] }
+        ] }]
+      end
+
+      it 'serves the tools that every gitlab selector names' do
+        expect(service.execute[:gitlab][:Tools])
+          .to match_array(%w[search get_wiki_page create_issue get_merge_request get_pipeline])
+      end
+    end
+
+    context 'when the request names another flow version' do
+      let(:requested_version) do
+        build_stubbed(:ai_catalog_flow_version, item: item,
+          definition: { 'components' => [{ 'tools' => [{ 'server' => 'gitlab', 'name' => ['get_issue'] }] }] })
+      end
+
+      it 'serves the tools that the version stored on the session selects' do
+        expect(service.execute[:gitlab][:Tools]).to match_array(%w[search get_wiki_page create_issue])
+      end
+    end
+
+    context 'when the request names an agent version with MCP tools and catalog MCP servers' do
+      let(:requested_version) do
+        build_stubbed(:ai_catalog_agent_version,
+          definition: { 'system_prompt' => 'Talk like a pirate!', 'user_prompt' => '', 'tools' => [],
+                        'mcp_tools' => ['save_note'] })
+      end
+
+      before do
+        stub_ability(user, requested_version, read_ai_catalog_item: true)
+        allow(Ai::Catalog::McpServers::ConfigService).to receive(:new).and_call_original
+        allow(Ai::Catalog::McpServers::ConfigService).to receive(:new).with(requested_version, user, namespace: nil)
+          .and_return(instance_double(Ai::Catalog::McpServers::ConfigService,
+            execute: { agent_server: { URL: 'https://mcp.example.com' } }))
+      end
+
+      it 'builds the MCP config from the version stored on the session', :aggregate_failures do
+        without_request_version = described_class.new(user, gitlab_token, workflow_definition: nil, workflow: workflow)
+
+        expect(service.execute[:gitlab][:Tools]).to match_array(%w[search get_wiki_page create_issue])
+        expect(service.execute).to eq(without_request_version.execute)
+      end
+    end
+
+    context 'when custom_flows_tools_key is enabled only for the project that owns the flow' do
+      before do
+        stub_feature_flags(custom_flows_tools_key: project)
+      end
+
+      it 'includes the GitLab MCP server' do
+        expect(service.execute).to have_key(:gitlab)
+      end
+    end
+
+    context 'when custom_flows_tools_key is enabled only for the project the session runs in' do
+      before do
+        stub_feature_flags(custom_flows_tools_key: session_project)
+      end
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+    end
+
+    context 'when the custom flow selects only native tools' do
+      let(:selected_names) { %w[read_file] }
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+    end
+
+    context 'when the custom flow uses toolset:' do
+      let(:components) { [{ 'name' => 'agent', 'type' => 'AgentComponent', 'toolset' => ['read_file'] }] }
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+    end
+
+    context 'when the flow is a foundational flow' do
+      let(:item) { build_stubbed(:ai_catalog_flow, project: project, foundational_flow_reference: 'code_review/v1') }
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+    end
+
+    context 'when the session has no item version' do
+      let(:item_version) { nil }
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+    end
+
+    context 'without a workflow' do
+      let(:workflow) { nil }
+
+      it 'does not include the GitLab MCP server' do
+        expect(service.execute).not_to have_key(:gitlab)
+      end
+    end
+  end
+
   describe '#gitlab_enabled_tools' do
     it 'includes aliases of read-only tools and excludes aliases of write tools' do
       read_only = Class.new do
@@ -538,7 +1250,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         )
       )
 
-      result = service.gitlab_enabled_tools
+      result = service.gitlab_enabled_tools(denied: [])
 
       expect(result).to include('reader', 'read_only_alias')
       expect(result).not_to include('writer', 'write_alias')
@@ -549,18 +1261,18 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
 
       with_them do
         it 'returns preapproved tools derived from readOnlyHint annotations' do
-          expect(service.gitlab_enabled_tools).to match_array(read_only_tool_names + read_only_alias_names)
+          expect(service.gitlab_enabled_tools(denied: [])).to match_array(read_only_tool_names + read_only_alias_names)
         end
       end
     end
 
     context 'with a catalog agent that has tools matching MCP server' do
       let(:built_in_tool_ids) { [17, 6] }
-      let(:mcp_tools) { %w[search create_workitem_note] }
+      let(:mcp_tools) { %w[search save_note] }
 
       it 'includes tools from both sources' do
-        expect(service.gitlab_enabled_tools).to match_array(
-          %w[get_issue create_issue search create_workitem_note]
+        expect(service.gitlab_enabled_tools(denied: [])).to match_array(
+          %w[get_issue create_issue search save_note]
         )
       end
     end
@@ -570,17 +1282,63 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
       let(:mcp_tools) { %w[search create_issue] }
 
       it 'returns the configured tools regardless of workflow definition' do
-        expect(service.gitlab_enabled_tools).to match_array(%w[search create_issue])
+        expect(service.gitlab_enabled_tools(denied: [])).to match_array(%w[search create_issue])
+      end
+    end
+
+    context 'with denied tools' do
+      it 'withholds a denied tool under both the served name and its aliases' do
+        expect(service.gitlab_enabled_tools(denied: ['gitlab_search'])).to match_array(
+          read_only_tool_names + read_only_alias_names - %w[search gitlab_search]
+        )
+      end
+
+      # Bare names address no served tool, so the strip must ignore anything without the prefix.
+      it 'ignores bare catalog names, which is all governance emits with MCP governance off' do
+        expect(service.gitlab_enabled_tools(denied: %w[get_merge_request get_issue])).to match_array(
+          read_only_tool_names + read_only_alias_names
+        )
+      end
+
+      # `gitlab_` prefixes catalog names too, so a denied catalog name can strip onto a tool the
+      # server serves only as an alias. The intersection with served names stops that.
+      it 'does not withhold a tool whose alias matches a stripped catalog name' do
+        read_only = Class.new do
+          def annotations
+            { readOnlyHint: true }
+          end
+        end.new
+        manager = instance_double(
+          Mcp::Tools::Manager,
+          list_tools: { 'reader' => read_only },
+          alias_map: { 'blob_search' => 'reader' }
+        )
+        allow(manager).to receive(:aliases_for) { |name| name == 'reader' ? ['blob_search'] : [] }
+        allow(Mcp::Tools::Manager).to receive(:new).and_return(manager)
+
+        expect(service.gitlab_enabled_tools(denied: ['gitlab_blob_search'])).to match_array(%w[reader blob_search])
+      end
+
+      context 'with a catalog agent' do
+        let(:built_in_tool_ids) { [17, 6] }
+        let(:mcp_tools) { %w[search save_note] }
+
+        it 'withholds the denied tool from the agent tool list' do
+          expect(service.gitlab_enabled_tools(denied: ['gitlab_search'])).to match_array(
+            %w[get_issue create_issue save_note]
+          )
+        end
       end
     end
 
     context 'when mcp_client feature flag is disabled' do
       before do
         stub_feature_flags(mcp_client: false)
+        user.user_preference.update!(orbit_settings: { 'enabled' => true })
       end
 
       it 'returns empty array' do
-        expect(service.gitlab_enabled_tools).to eq([])
+        expect(service.gitlab_enabled_tools(denied: [])).to eq([])
       end
     end
 
@@ -589,24 +1347,46 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
 
       with_them do
         it 'returns empty array' do
-          expect(service.gitlab_enabled_tools).to eq([])
+          expect(service.gitlab_enabled_tools(denied: [])).to eq([])
         end
       end
     end
   end
 
   describe '#preapproved_tool_names' do
-    let(:prefixed_orbit_tools) { described_class::ORBIT_PREAPPROVED_TOOLS.map { |tool| "orbit_#{tool}" } }
+    let(:prefixed_orbit_tools) { orbit_default_tools.map { |tool| "orbit_#{tool}" } }
     let(:gitlab_claim_tools) { read_only_tool_names.map { |tool_name| "gitlab_#{tool_name}" } }
 
     context 'when orbit is enabled' do
       before do
-        stub_feature_flags(knowledge_graph: user)
         user.user_preference.update!(orbit_settings: { 'enabled' => true })
       end
 
       it 'returns the gitlab claim tools plus the prefixed orbit tool names' do
         expect(service.preapproved_tool_names).to match_array(gitlab_claim_tools + prefixed_orbit_tools)
+      end
+
+      it 'omits orbit direct tools when orbit_mcp_direct_tools is disabled', :aggregate_failures do
+        stub_feature_flags(orbit_mcp_direct_tools: false)
+
+        expect(service.preapproved_tool_names).not_to include('orbit_get_orbit_context')
+        expect(service.execute[:orbit][:PreApprovedTools]).not_to include('get_orbit_context')
+      end
+
+      it 'withholds denied orbit tools from PreApprovedTools and Tools', :aggregate_failures do
+        result = service.execute(denied: %w[orbit_get_orbit_context])
+
+        expect(result[:orbit][:PreApprovedTools]).not_to include('get_orbit_context')
+        expect(result[:orbit][:Tools]).to eq(orbit_default_tools - %w[get_orbit_context])
+      end
+
+      it 'does not pin Tools when a denied orbit tool is not offered to the session', :aggregate_failures do
+        stub_feature_flags(orbit_mcp_direct_tools: false)
+
+        result = service.execute(denied: %w[orbit_get_orbit_context])
+
+        expect(result[:orbit]).not_to have_key(:Tools)
+        expect(result[:orbit][:PreApprovedTools]).not_to include('get_orbit_context')
       end
 
       # Asserted literally: a wrong prefix fails silently at runtime, so the
@@ -626,7 +1406,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
       context 'with a custom agent that has selected a subset of tools' do
         let(:ai_catalog_item_version_id) { 42 }
         let(:built_in_tool_ids) { [17] }
-        let(:mcp_tools) { %w[create_workitem_note search invoke_command] }
+        let(:mcp_tools) { %w[save_note search invoke_command] }
 
         it 'returns only the selected gitlab tools and selected orbit tools' do
           expect(service.preapproved_tool_names)
@@ -637,7 +1417,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
       context 'with a custom agent whose selection contains no claim-eligible tool' do
         let(:ai_catalog_item_version_id) { 42 }
         let(:built_in_tool_ids) { [] }
-        let(:mcp_tools) { %w[create_workitem_note invoke_command] }
+        let(:mcp_tools) { %w[save_note invoke_command] }
 
         it 'contributes no gitlab names rather than falling back to the full list' do
           expect(service.preapproved_tool_names).to contain_exactly('orbit_invoke_command')
@@ -654,6 +1434,10 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
     end
 
     context 'when orbit is not enabled' do
+      before do
+        stub_ee_application_setting(orbit_dap_enabled_by_default: false)
+      end
+
       it 'returns only the gitlab claim tools' do
         expect(service.preapproved_tool_names).to match_array(gitlab_claim_tools)
       end
@@ -661,6 +1445,10 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
 
     context 'when neither orbit nor the gitlab MCP server is enabled' do
       let(:workflow_definition) { 'software_development' }
+
+      before do
+        stub_ee_application_setting(orbit_dap_enabled_by_default: false)
+      end
 
       it 'returns empty array' do
         expect(service.preapproved_tool_names).to eq([])
@@ -672,15 +1460,30 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         stub_feature_flags(mcp_client: false)
       end
 
-      it 'returns empty array' do
-        expect(service.preapproved_tool_names).to eq([])
+      context 'when orbit is enabled' do
+        before do
+          user.user_preference.update!(orbit_settings: { 'enabled' => true })
+        end
+
+        it 'returns only the prefixed orbit tool names' do
+          expect(service.preapproved_tool_names).to match_array(prefixed_orbit_tools)
+        end
+      end
+
+      context 'when orbit is not enabled' do
+        before do
+          stub_ee_application_setting(orbit_dap_enabled_by_default: false)
+        end
+
+        it 'returns empty array' do
+          expect(service.preapproved_tool_names).to eq([])
+        end
       end
     end
   end
 
   describe 'orbit MCP server' do
     before do
-      stub_feature_flags(knowledge_graph: user)
       user.user_preference.update!(orbit_settings: { 'enabled' => true })
     end
 
@@ -692,8 +1495,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
 
         expect(result).to have_key(:orbit)
         expect(result[:orbit]).not_to have_key(:Tools)
-        expect(result[:orbit][:PreApprovedTools])
-          .to eq(::API::Orbit::McpHandlers::ToolCatalog::COMMAND_TOOL_NAMES)
+        expect(result[:orbit][:PreApprovedTools]).to eq(orbit_default_tools)
         expect(result[:orbit][:Trusted]).to be(true)
         expect(result[:orbit][:Headers][:Authorization]).to eq("Bearer #{gitlab_token}")
       end
@@ -749,10 +1551,6 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
           let(:built_in_tool_ids) { [17] }
           let(:mcp_tools) { %w[invoke_command] }
 
-          before do
-            stub_feature_flags(orbit_foundational_agent: user)
-          end
-
           it 'still does not include orbit server' do
             result = service.execute
 
@@ -769,8 +1567,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         result = service.execute
 
         expect(result).to have_key(:orbit)
-        expect(result[:orbit][:PreApprovedTools])
-          .to eq(::API::Orbit::McpHandlers::ToolCatalog::COMMAND_TOOL_NAMES)
+        expect(result[:orbit][:PreApprovedTools]).to eq(orbit_default_tools)
         expect(result[:orbit][:Trusted]).to be(true)
         expect(result[:orbit][:Headers][:Authorization]).to eq("Bearer #{gitlab_token}")
       end
@@ -798,7 +1595,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
     context 'with a custom agent that has only non-orbit MCP tools configured' do
       let(:workflow_definition) { 'chat' }
       let(:ai_catalog_item_version_id) { 42 }
-      let(:mcp_tools) { %w[search create_workitem_note] }
+      let(:mcp_tools) { %w[search save_note] }
 
       it 'does not inject orbit server' do
         result = service.execute
@@ -835,7 +1632,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
     context 'with a custom agent that has mixed orbit and non-orbit MCP tools' do
       let(:workflow_definition) { 'chat' }
       let(:ai_catalog_item_version_id) { 42 }
-      let(:mcp_tools) { %w[invoke_command search create_workitem_note] }
+      let(:mcp_tools) { %w[invoke_command search save_note] }
 
       it 'includes orbit server with only orbit tools' do
         result = service.execute
@@ -848,7 +1645,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         result = service.execute
 
         expect(result).to have_key(:gitlab)
-        expect(result[:gitlab][:Tools]).to include('search', 'create_workitem_note')
+        expect(result[:gitlab][:Tools]).to include('search', 'save_note')
         expect(result[:gitlab][:Tools]).not_to include('invoke_command')
       end
     end
@@ -864,19 +1661,7 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
 
         expect(result).to have_key(:orbit)
         expect(result[:orbit]).not_to have_key(:Tools)
-        expect(result[:orbit][:PreApprovedTools]).to eq(described_class::ORBIT_PREAPPROVED_TOOLS)
-      end
-    end
-
-    context 'when knowledge_graph feature flag is disabled' do
-      before do
-        stub_feature_flags(knowledge_graph: false)
-      end
-
-      it 'does not include orbit server' do
-        result = service.execute
-
-        expect(result).not_to have_key(:orbit)
+        expect(result[:orbit][:PreApprovedTools]).to eq(orbit_default_tools)
       end
     end
 
@@ -885,128 +1670,52 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         stub_config(knowledge_graph: { 'enabled' => false })
       end
 
-      it 'does not inject orbit tools even with the feature flag on' do
+      it 'does not inject orbit tools' do
         result = service.execute
 
         expect(result).not_to have_key(:orbit)
       end
     end
 
-    context 'when orbit_foundational_agent feature flag is disabled' do
-      before do
-        stub_feature_flags(orbit_foundational_agent: false)
-      end
-
-      it 'does not include orbit server' do
-        result = service.execute
-
-        expect(result).not_to have_key(:orbit)
-      end
-    end
-
-    context 'when orbit_user_preference feature flag is disabled (default)' do
-      before do
-        stub_feature_flags(orbit_user_preference: false)
-        user.user_preference.update!(orbit_settings: { 'enabled' => false })
-      end
-
-      it 'ignores user preference and includes orbit server' do
-        result = service.execute
-
-        expect(result).to have_key(:orbit)
-      end
-    end
-
-    context 'when orbit_user_preference feature flag is enabled' do
-      before do
-        stub_feature_flags(orbit_user_preference: user)
-      end
-
-      context 'when user has orbit_enabled: false' do
+    context 'with Orbit user preferences' do
+      context 'when Orbit in Duo is off for the user' do
         before do
-          user.user_preference.update!(orbit_settings: { 'enabled' => false })
+          stub_ee_application_setting(orbit_dap_enabled_by_default: false)
         end
 
-        context 'with agentic chat workflow' do
-          let(:workflow_definition) { 'chat' }
+        [nil, 'chat', 'orbit_agent/v1', 'security_analyst_agent/v1'].each do |definition|
+          context "with workflow #{definition.inspect}" do
+            let(:workflow_definition) { definition }
 
-          it 'does not include orbit server' do
-            result = service.execute
-
-            expect(result).not_to have_key(:orbit)
-          end
-        end
-
-        context 'with orbit agent workflow' do
-          let(:workflow_definition) { 'orbit_agent/v1' }
-
-          it 'does not include orbit server' do
-            result = service.execute
-
-            expect(result).not_to have_key(:orbit)
-          end
-        end
-
-        context 'with a non-chat foundational agent' do
-          let(:workflow_definition) { 'security_analyst_agent/v1' }
-
-          it 'does not include orbit server' do
-            result = service.execute
-
-            expect(result).not_to have_key(:orbit)
+            it 'does not include orbit server' do
+              expect(service.execute).not_to have_key(:orbit)
+            end
           end
         end
       end
 
-      context 'when user has orbit_enabled: true (explicit opt-in)' do
+      context 'when Orbit in Duo is on but the service is not configured' do
         before do
-          user.user_preference.update!(orbit_settings: { 'enabled' => true })
+          stub_config(knowledge_graph: { 'enabled' => false })
         end
 
-        it 'includes orbit server for chat' do
-          result = service.execute
-
-          expect(result).to have_key(:orbit)
-        end
-
-        context 'with orbit agent workflow' do
-          let(:workflow_definition) { 'orbit_agent/v1' }
-
-          it 'includes orbit server' do
-            result = service.execute
-
-            expect(result).to have_key(:orbit)
-          end
-        end
-
-        context 'with a non-chat foundational agent' do
-          let(:workflow_definition) { 'security_analyst_agent/v1' }
-
-          it 'includes orbit server' do
-            result = service.execute
-
-            expect(result).to have_key(:orbit)
-          end
+        it 'does not include orbit server' do
+          expect(service.execute).not_to have_key(:orbit)
         end
       end
 
-      context 'when user has empty orbit_settings (default - treated as disabled)' do
-        before do
-          user.user_preference.update!(orbit_settings: {})
-        end
+      context 'on GitLab.com without a participating namespace', :saas_gitlab_com_subscriptions do
+        let!(:orbit_promo_add_on) { nil }
 
-        it 'does not include orbit server (empty means disabled)' do
-          result = service.execute
-
-          expect(result).not_to have_key(:orbit)
+        it 'does not include orbit server' do
+          expect(service.execute).not_to have_key(:orbit)
         end
       end
 
-      context 'with granular subsettings (killswitch on)' do
+      context 'with granular subsettings' do
         context 'when only orbit_agent_enabled is true' do
           before do
             user.user_preference.update!(orbit_settings: {
-              'enabled' => true,
               'orbit_agent_enabled' => true,
               'orbit_agentic_chat_enabled' => false,
               'orbit_other_foundational_agents_enabled' => false
@@ -1041,7 +1750,6 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         context 'when only orbit_agentic_chat_enabled is true' do
           before do
             user.user_preference.update!(orbit_settings: {
-              'enabled' => true,
               'orbit_agent_enabled' => false,
               'orbit_agentic_chat_enabled' => true,
               'orbit_other_foundational_agents_enabled' => false
@@ -1076,7 +1784,6 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
         context 'when only orbit_other_foundational_agents_enabled is true' do
           before do
             user.user_preference.update!(orbit_settings: {
-              'enabled' => true,
               'orbit_agent_enabled' => false,
               'orbit_agentic_chat_enabled' => false,
               'orbit_other_foundational_agents_enabled' => true
@@ -1108,16 +1815,13 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
           end
         end
 
-        context 'when subsetting keys are absent (legacy opt-in)' do
+        context 'when subsetting keys are absent' do
           before do
-            # Existing users from the original killswitch-only MR may have
-            # orbit_settings: { 'enabled' => true } with no subsetting keys.
-            # All flows should remain enabled (subsettings default to true).
-            user.user_preference.update!(orbit_settings: { 'enabled' => true })
+            user.user_preference.update!(orbit_settings: {})
           end
 
           [nil, 'chat', 'orbit_agent/v1', 'security_analyst_agent/v1'].each do |definition|
-            context "with workflow #{definition}" do
+            context "with workflow #{definition.inspect}" do
               let(:workflow_definition) { definition }
 
               it 'includes the orbit server (subsettings default to true)' do
@@ -1135,7 +1839,6 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
           context 'when orbit_custom_agents_enabled is true (other subsettings off)' do
             before do
               user.user_preference.update!(orbit_settings: {
-                'enabled' => true,
                 'orbit_agent_enabled' => false,
                 'orbit_agentic_chat_enabled' => false,
                 'orbit_other_foundational_agents_enabled' => false,
@@ -1151,7 +1854,6 @@ RSpec.describe Ai::DuoWorkflows::McpConfigService, feature_category: :duo_agent_
           context 'when orbit_custom_agents_enabled is false (other subsettings on)' do
             before do
               user.user_preference.update!(orbit_settings: {
-                'enabled' => true,
                 'orbit_agent_enabled' => true,
                 'orbit_agentic_chat_enabled' => true,
                 'orbit_other_foundational_agents_enabled' => true,

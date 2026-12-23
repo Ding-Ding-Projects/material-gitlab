@@ -1,12 +1,13 @@
 #import "./base_work_item_popover.fragment.graphql"
 #import "./base_work_item_popover_features.fragment.graphql"
 
-query workItemPopover($fullPath: ID!, $iid: String!, $useWorkItemFeatures: Boolean = false) {
+# @feature_category: team_planning
+query workItemPopover($fullPath: ID!, $iid: String!) {
   namespace(fullPath: $fullPath) {
     id
     workItem(iid: $iid) {
       ...BaseWorkItemPopover
-      features @include(if: $useWorkItemFeatures) {
+      features {
         ...BaseWorkItemPopoverFeatures
       }
     }

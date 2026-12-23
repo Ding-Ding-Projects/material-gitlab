@@ -241,6 +241,8 @@ RSpec.describe Sidebars::Groups::Menus::AnalyticsMenu, feature_category: :naviga
       specify { expect(menu_item.link).to eq('/groups/group_one/-/analytics/dashboards') }
 
       context 'with different user access levels' do
+        let_it_be_with_refind(:user) { create(:user) }
+
         where(:access_level, :has_menu_item) do
           nil         | false
           :reporter   | true
@@ -249,8 +251,6 @@ RSpec.describe Sidebars::Groups::Menus::AnalyticsMenu, feature_category: :naviga
         end
 
         with_them do
-          let(:user) { create(:user) }
-
           before do
             group.add_member(user, access_level)
           end
@@ -303,6 +303,8 @@ RSpec.describe Sidebars::Groups::Menus::AnalyticsMenu, feature_category: :naviga
       tiers = serialized.index_by { |item| item[:id] }.transform_values { |item| item[:tier] }
 
       expect(tiers).to include(
+        cycle_analytics: :premium,
+        ci_cd_analytics: :ultimate,
         contribution_analytics: :premium,
         devops_adoption: :ultimate,
         insights: :ultimate,

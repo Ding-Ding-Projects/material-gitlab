@@ -8,13 +8,12 @@ module VirtualRegistries
 
         INVALID_RAW_FILE_TYPE_ERROR = 'Input needs to be an instance of ::Packages::PackageFile'
 
-        attr_accessor :global_id, :raw_file_id, :file, :sha1, :md5
+        attr_accessor :global_id, :raw_file_id, :file, :file_name, :sha1, :md5
 
-        delegate :content_type, to: :file, allow_nil: true
-
-        validates :global_id, :file, :sha1, :md5, presence: true
+        validates :global_id, :file, :file_name, :sha1, presence: true
+        validates :md5, presence: true, unless: -> { Gitlab::FIPS.enabled? }
         validates :sha1, format: { with: /\A[0-9a-f]{40}\z/i }
-        validates :md5, format: { with: /\A[0-9a-f]{32}\z/i }
+        validates :md5, format: { with: /\A[0-9a-f]{32}\z/i }, allow_nil: true
 
         def self.from_raw_local_file(local_file)
           raise ArgumentError, INVALID_RAW_FILE_TYPE_ERROR unless local_file.is_a?(::Packages::PackageFile)
@@ -23,6 +22,7 @@ module VirtualRegistries
             global_id: local_file.to_global_id.to_s,
             raw_file_id: local_file.id,
             file: local_file.file,
+            file_name: local_file.file_name,
             sha1: local_file.file_sha1,
             md5: local_file.file_md5
           )
@@ -49,6 +49,11 @@ module VirtualRegistries
 
         def digests
           { sha1:, md5: }
+        end
+
+        # Derive from the name: the uploader's content_type sends a HEAD request to object storage.
+        def content_type
+          ::Gitlab::Utils::MimeType.from_filename(file_name)
         end
       end
     end

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: プロジェクトのリポジトリ分析
 ---
 
@@ -27,7 +27,7 @@ title: プロジェクトのリポジトリ分析
 
 ## リポジトリ分析を表示 {#view-repository-analytics}
 
-前提要件:
+前提条件:
 
 - 初期化されたGitリポジトリが必要です。
 - デフォルトブランチ（`main`がデフォルト）に少なくとも1つのコミットが存在する必要があります。プロジェクトの[Wiki](../project/wiki/_index.md#track-wiki-events)のコミットは除外され、分析には含まれません。

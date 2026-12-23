@@ -19,16 +19,19 @@ RSpec.describe SecretsManagement::GroupSecretsPermission, :gitlab_secrets_manage
     )
   end
 
+  # @note The move changes the root namespace, which leaves the row unusable. Store the new root,
+  #   as if the secrets manager had been provisioned there.
+  def move_group_under(parent)
+    group.update!(parent: parent)
+    secrets_manager.update_column(:root_namespace_id, parent.root_ancestor.id)
+  end
+
   before_all do
     group.add_maintainer(user)
   end
 
   before do
     provision_group_secrets_manager(secrets_manager, user)
-  end
-
-  def link_group_to_resource(resource, group, access_level)
-    create(:group_group_link, shared_group: resource, shared_with_group: group, group_access: access_level)
   end
 
   it_behaves_like 'a secrets permission'
@@ -56,7 +59,7 @@ RSpec.describe SecretsManagement::GroupSecretsPermission, :gitlab_secrets_manage
         let(:principal_id) { parent_group_user.id }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
           parent_group.add_reporter(parent_group_user)
         end
 
@@ -72,7 +75,7 @@ RSpec.describe SecretsManagement::GroupSecretsPermission, :gitlab_secrets_manage
         let(:principal_id) { ancestor_user.id }
 
         before do
-          group.update!(parent: intermediate_group)
+          move_group_under(intermediate_group)
           root_group.add_developer(ancestor_user)
         end
 
@@ -87,7 +90,7 @@ RSpec.describe SecretsManagement::GroupSecretsPermission, :gitlab_secrets_manage
         let(:principal_id) { guest_user.id }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
           parent_group.add_guest(guest_user)
         end
 
@@ -103,7 +106,7 @@ RSpec.describe SecretsManagement::GroupSecretsPermission, :gitlab_secrets_manage
         let(:principal_id) { reporter_user.id }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
           parent_group.add_reporter(reporter_user)
         end
 
@@ -129,7 +132,7 @@ RSpec.describe SecretsManagement::GroupSecretsPermission, :gitlab_secrets_manage
         let(:principal_id) { sibling_user.id }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
           sibling_group.add_reporter(sibling_user)
         end
 
@@ -137,34 +140,6 @@ RSpec.describe SecretsManagement::GroupSecretsPermission, :gitlab_secrets_manage
           expect(permission).not_to be_valid
           expect(permission.errors[:principal_id].first).to include('user is not a member of the group')
         end
-      end
-    end
-
-    context 'when principal_type is Group' do
-      let(:principal_type) { 'Group' }
-
-      context 'when principal is the same group' do
-        let(:principal_id) { group.id }
-
-        it { is_expected.to be_valid }
-      end
-
-      context 'when principal is a parent group' do
-        let(:parent_group) { create(:group) }
-        let(:principal_id) { parent_group.id }
-
-        before do
-          group.update!(parent: parent_group)
-        end
-
-        it { is_expected.to be_valid }
-      end
-
-      context 'when principal is a child group' do
-        let!(:child_group) { create(:group, parent: group) }
-        let(:principal_id) { child_group.id }
-
-        it { is_expected.to be_valid }
       end
     end
 
@@ -183,7 +158,7 @@ RSpec.describe SecretsManagement::GroupSecretsPermission, :gitlab_secrets_manage
         let(:member_role) { create(:member_role, namespace: parent_group) }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
         end
 
         it { is_expected.to be_valid }

@@ -12,6 +12,22 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Context, feature_category: :pi
   let(:variables) { [] }
 
   describe '.fabricate' do
+    context 'when given a Hash' do
+      it 'builds a new context with the given variables' do
+        context = described_class.fabricate(ctx, variables: [{ key: 'VAR1', value: 'value1' }])
+
+        expect(context).to be_a(described_class)
+        expect(context.to_h).to eq(ctx)
+        expect(context.variables.to_hash).to include('VAR1' => 'value1')
+      end
+    end
+
+    context 'when given a context' do
+      it 'returns the same context' do
+        expect(described_class.fabricate(subject)).to equal(subject)
+      end
+    end
+
     context 'when given an unexpected object' do
       it 'raises an ArgumentError' do
         expect { described_class.fabricate([]) }.to raise_error(ArgumentError, 'unknown interpolation context')

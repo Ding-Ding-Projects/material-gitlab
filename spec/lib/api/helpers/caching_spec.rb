@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
+RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching, feature_category: :api do
   subject(:instance) { Class.new.include(described_class, Grape::DSL::Headers).new }
 
   let_it_be(:project) { create(:project) }
@@ -41,7 +41,7 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
       }
     end
 
-    subject do
+    subject(:result) do
       instance.public_send(method, presentable, **kwargs)
     end
 
@@ -67,7 +67,7 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
       end
     end
 
-    subject { perform }
+    subject(:result) { perform }
 
     let(:expensive_thing) { double(do_very_expensive_action: return_value) }
     let(:cache_key) do
@@ -77,7 +77,7 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
     it { is_expected.to be_a(Gitlab::Json::Precompiled) }
 
     it "represents the correct data" do
-      expect(subject.to_s).to eq(Gitlab::Json.dump(return_value).to_s)
+      expect(result.to_s).to eq(Gitlab::Json.dump(return_value).to_s)
     end
 
     it "only calls the expensive action once" do
@@ -96,7 +96,7 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
         end
       end
 
-      expect(nested_call.to_s).to eq(subject.to_s)
+      expect(nested_call.to_s).to eq(result.to_s)
     end
 
     context 'Cache versioning' do
@@ -137,7 +137,7 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
   end
 
   describe "#cache_action_if" do
-    subject do
+    subject(:result) do
       instance.cache_action_if(conditional, cache_key, **kwargs) do
         return_value
       end
@@ -155,7 +155,7 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
       it "caches the block" do
         expect(instance).to receive(:cache_action).with(cache_key, **kwargs)
 
-        subject
+        result
       end
     end
 
@@ -167,13 +167,13 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
       it "doesn't cache the block" do
         expect(instance).not_to receive(:cache_action).with(cache_key, **kwargs)
 
-        subject
+        result
       end
     end
   end
 
   describe "#cache_action_unless" do
-    subject do
+    subject(:result) do
       instance.cache_action_unless(conditional, cache_key, **kwargs) do
         return_value
       end
@@ -191,7 +191,7 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
       it "doesn't cache the block" do
         expect(instance).not_to receive(:cache_action).with(cache_key, **kwargs)
 
-        subject
+        result
       end
     end
 
@@ -203,7 +203,7 @@ RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
       it "caches the block" do
         expect(instance).to receive(:cache_action).with(cache_key, **kwargs)
 
-        subject
+        result
       end
     end
   end

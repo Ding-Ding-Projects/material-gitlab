@@ -140,7 +140,7 @@ describe('AiCatalogMcpServers', () => {
       expect(findAiCatalogMcpServerList().props('pageInfo')).toMatchObject(mockPageInfo);
     });
 
-    it('refetches query with correct variables when paging forward', () => {
+    it('refetches query with correct variables on paging forward', () => {
       findAiCatalogMcpServerList().vm.$emit('next-page');
       expect(mockMcpServersQueryHandler).toHaveBeenCalledWith({
         after: mockPageInfo.endCursor,
@@ -150,7 +150,7 @@ describe('AiCatalogMcpServers', () => {
       });
     });
 
-    it('refetches query with correct variables when paging backward', () => {
+    it('refetches query with correct variables on paging backward', () => {
       findAiCatalogMcpServerList().vm.$emit('prev-page');
       expect(mockMcpServersQueryHandler).toHaveBeenCalledWith({
         after: null,
@@ -161,14 +161,14 @@ describe('AiCatalogMcpServers', () => {
     });
   });
 
-  describe('empty state', () => {
+  describe('when no MCP servers exist', () => {
     beforeEach(async () => {
       mockMcpServersQueryHandler.mockResolvedValue(mockEmptyMcpServersResponse);
       createComponent();
       await waitForPromises();
     });
 
-    it('displays empty state when no MCP servers exist', () => {
+    it('displays empty state', () => {
       expect(findAiCatalogMcpServerList().props('items')).toEqual([]);
     });
   });

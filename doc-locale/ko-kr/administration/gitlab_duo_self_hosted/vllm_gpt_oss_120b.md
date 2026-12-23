@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Custom Models
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "vLLM을 사용하여 GPT OSS 120B 모델을 배포하는 예시로, GPU 선택부터 프로덕션 모니터링까지 다룹니다."
 title: vLLM을 사용한 예시 모델 배포
 ---

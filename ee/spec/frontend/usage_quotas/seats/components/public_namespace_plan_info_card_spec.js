@@ -42,14 +42,13 @@ describe('PublicNamespacePlanInfoCard', () => {
     return mockApollo;
   };
 
-  const createWrapper = ({ subscriptionData = defaultSubscriptionPlanData, provide = {} } = {}) => {
+  const createWrapper = ({ subscriptionData = defaultSubscriptionPlanData } = {}) => {
     const apolloProvider = createMockApolloProvider({ subscriptionData });
     wrapper = shallowMountExtended(SubscriptionUsageStatisticsCard, {
       apolloProvider,
       provide: {
         explorePlansPath,
         namespaceId,
-        ...provide,
       },
       stubs: {
         GlSprintf,

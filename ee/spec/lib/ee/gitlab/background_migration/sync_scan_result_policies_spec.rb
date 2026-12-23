@@ -26,11 +26,9 @@ RSpec.describe Gitlab::BackgroundMigration::SyncScanResultPolicies, feature_cate
     # rubocop:disable Layout/LineLength -- easier to read in single line
     let(:project_namespace_1) { namespaces.create!(name: '1', path: '1', type: 'Project', parent_id: group_namespace, organization_id: organization.id) }
     let(:project_namespace_2) { namespaces.create!(name: '2', path: '2', type: 'Project', parent_id: group_namespace, organization_id: organization.id) }
-    let(:project_namespace_3) { namespaces.create!(name: '3', path: '3', type: 'Project', parent_id: group_namespace, organization_id: organization.id) }
 
     let(:project_1) { projects.create!(namespace_id: group_namespace.id, project_namespace_id: project_namespace_1.id, organization_id: organization.id) }
     let(:project_2) { projects.create!(namespace_id: group_namespace.id, project_namespace_id: project_namespace_2.id, organization_id: organization.id) }
-    let(:project_3) { projects.create!(namespace_id: group_namespace.id, project_namespace_id: project_namespace_3.id, organization_id: organization.id) }
     # rubocop:enable Layout/LineLength
 
     let(:policy_project_namespace) do

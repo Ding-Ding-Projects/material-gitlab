@@ -96,6 +96,12 @@ RSpec.describe Cd::Applications::CreateService, feature_category: :continuous_de
         expect(web_service.artifact_sources.first.organization).to eq(organization)
       end
 
+      it 'enqueues a backfill job for each nested artifact source' do
+        expect(::Cd::Versions::BackfillFromArtifactSourceWorker).to receive(:perform_async).twice
+
+        result
+      end
+
       context 'when an artifact source is invalid' do
         let(:params) do
           super().tap do |p|
@@ -111,6 +117,12 @@ RSpec.describe Cd::Applications::CreateService, feature_category: :continuous_de
 
           expect(result).to be_error
           expect(result.message).to include("Name can't be blank")
+        end
+
+        it 'does not enqueue a backfill job' do
+          expect(::Cd::Versions::BackfillFromArtifactSourceWorker).not_to receive(:perform_async)
+
+          result
         end
       end
     end

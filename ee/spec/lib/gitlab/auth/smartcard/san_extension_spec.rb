@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Auth::Smartcard::SANExtension do
+RSpec.describe Gitlab::Auth::Smartcard::SANExtension, feature_category: :system_access do
   let(:fqdn) { 'gitlab.example.com' }
   let(:extension_factory) { OpenSSL::X509::ExtensionFactory.new(nil, cert) }
   let(:san_extension) { described_class.new(cert, fqdn) }
@@ -51,7 +51,7 @@ RSpec.describe Gitlab::Auth::Smartcard::SANExtension do
           add_san_entry "email:#{email},URI:#{uri}"
         end
 
-        it do
+        it 'returns the email and URI entries' do
           is_expected.to match([{
             described_class::EMAIL_TAG => email,
             described_class::URI_TAG => uri
@@ -80,7 +80,7 @@ RSpec.describe Gitlab::Auth::Smartcard::SANExtension do
 
     it { is_expected.to eq san_single_email }
 
-    context 'multiple email identity SAN entries' do
+    context 'when there are multiple email identity SAN entries' do
       let(:san_email) { 'newemail@some.domain' }
       let(:san_uri) { 'not.yourdomain.com' }
 
@@ -93,14 +93,14 @@ RSpec.describe Gitlab::Auth::Smartcard::SANExtension do
 
         it { is_expected.to eq san_email }
 
-        context 'inappropriate URI format' do
+        context 'with inappropriate URI format' do
           let(:san_uri) { 'an invalid uri' }
 
           it { is_expected.to be_nil }
         end
       end
 
-      context 'no alternate name defined to use with GitLab' do
+      context 'when no alternate name is defined to use with GitLab' do
         it { is_expected.to be_nil }
       end
 

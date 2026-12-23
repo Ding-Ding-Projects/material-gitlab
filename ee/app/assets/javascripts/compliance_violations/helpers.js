@@ -13,7 +13,7 @@ export const getFormattedIssue = (issue, violationProjectPath) => {
     ...issue,
     id: getIdFromGraphQLId(issue.id), // Convert GraphQL ID to numeric ID
     iid: parseInt(issue.iid, 10), // Convert iid to number
-    path: issue.webUrl,
+    path: issue.webPath,
     projectPath,
     reference: projectPath === violationProjectPath ? issue.reference : issue.referencePath,
   };

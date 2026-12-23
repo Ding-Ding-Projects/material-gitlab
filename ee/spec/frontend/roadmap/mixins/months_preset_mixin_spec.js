@@ -47,22 +47,30 @@ describe('MonthsPresetMixin', () => {
 
   describe('methods', () => {
     describe('hasStartDateForMonth', () => {
-      it('returns true when Epic.startDate falls within timeframeItem', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: mockTimeframeMonths[1] },
-          timeframeItem: mockTimeframeMonths[1],
+      describe('when Epic.startDate falls within timeframeItem', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: mockTimeframeMonths[1] },
+            timeframeItem: mockTimeframeMonths[1],
+          });
         });
 
-        expect(wrapper.vm.hasStartDateForMonth(mockTimeframeMonths[1])).toBe(true);
+        it('returns true', () => {
+          expect(wrapper.vm.hasStartDateForMonth(mockTimeframeMonths[1])).toBe(true);
+        });
       });
 
-      it('returns false when Epic.startDate does not fall within timeframeItem', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: mockTimeframeMonths[0] },
-          timeframeItem: mockTimeframeMonths[1],
+      describe('when Epic.startDate does not fall within timeframeItem', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: mockTimeframeMonths[0] },
+            timeframeItem: mockTimeframeMonths[1],
+          });
         });
 
-        expect(wrapper.vm.hasStartDateForMonth(mockTimeframeMonths[1])).toBe(false);
+        it('returns false', () => {
+          expect(wrapper.vm.hasStartDateForMonth(mockTimeframeMonths[1])).toBe(false);
+        });
       });
     });
 
@@ -101,28 +109,40 @@ describe('MonthsPresetMixin', () => {
     });
 
     describe('getTimelineBarStartOffsetForMonths', () => {
-      it('returns empty string when Epic startDate is out of range', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDateOutOfRange: true },
+      describe('when Epic startDate is out of range', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDateOutOfRange: true },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForMonths(wrapper.vm.epic)).toBe('');
+        it('returns empty string', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForMonths(wrapper.vm.epic)).toBe('');
+        });
       });
 
-      it('returns empty string when Epic startDate is undefined and endDate is out of range', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDateUndefined: true, endDateOutOfRange: true },
+      describe('when Epic startDate is undefined and endDate is out of range', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDateUndefined: true, endDateOutOfRange: true },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForMonths(wrapper.vm.epic)).toBe('');
+        it('returns empty string', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForMonths(wrapper.vm.epic)).toBe('');
+        });
       });
 
-      it('return `left: 0;` when Epic startDate is first day of the month', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: new Date(2018, 0, 1) },
+      describe('when Epic startDate is first day of the month', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: new Date(2018, 0, 1) },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForMonths(wrapper.vm.epic)).toBe('left: 0;');
+        it('return `left: 0;`', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForMonths(wrapper.vm.epic)).toBe('left: 0;');
+        });
       });
 
       it('returns proportional `left` value based on Epic startDate and days in the month', () => {

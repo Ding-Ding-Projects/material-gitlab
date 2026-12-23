@@ -18,6 +18,11 @@ module Geo
       s_('Geo|Project Wiki Repositories')
     end
 
+    override :replica_comparison_storage_associations
+    def self.replica_comparison_storage_associations
+      [:project]
+    end
+
     override :housekeeping_model_record
     def housekeeping_model_record
       # The ::Repositories::HousekeepingService and Wikis::GitGarbageCollectWorker

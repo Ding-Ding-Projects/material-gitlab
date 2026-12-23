@@ -38,6 +38,15 @@ RSpec.describe Gitlab::SidekiqConfig::CronJobInitializer, feature_category: :bui
       end
     end
 
+    context 'for ai_duo_workflows_sync_session_credits_cron_worker cron job' do
+      it 'runs every 6 hours at an instance-specific minute and hour offset' do
+        execute
+
+        jobs = Gitlab::SidekiqConfig.cron_jobs
+        expect(jobs['ai_duo_workflows_sync_session_credits_cron_worker']['cron']).to eq('24 0-23/6 * * * UTC')
+      end
+    end
+
     it 'configures mirror and geo cron jobs' do
       expect(Gitlab::Mirror).to receive(:configure_cron_job!)
       expect(Gitlab::Geo).to receive(:configure_cron_jobs!)

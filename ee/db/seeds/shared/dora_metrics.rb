@@ -33,15 +33,17 @@ class Gitlab::Seeder::DoraMetrics # rubocop:disable Style/ClassAndModuleChildren
     )
   end
 
+  # Derived from the day index rather than rand, so every run seeds the same values. With rand the
+  # zero each column needs turned up in only some runs, and the coverage check flipped with it.
   def create_dora_metrics
     100.times do |i|
       Dora::DailyMetrics.create(
         environment_id: @environment.id,
         date: (i + 1).days.ago,
-        deployment_frequency: rand(50),
-        incidents_count: rand(5),
-        lead_time_for_changes_in_seconds: rand(50000),
-        time_to_restore_service_in_seconds: rand(100000))
+        deployment_frequency: i % 50,
+        incidents_count: i % 5,
+        lead_time_for_changes_in_seconds: (i % 50) * 1_000,
+        time_to_restore_service_in_seconds: (i % 25) * 4_000)
     end
   end
 

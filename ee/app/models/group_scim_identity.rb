@@ -4,7 +4,6 @@ class GroupScimIdentity < ApplicationRecord # rubocop:disable Gitlab/NamespacedC
   include Sortable
   include CaseSensitivity
   include ScimPaginatable
-  include IgnorableColumns
 
   ignore_column :temp_source_id, remove_with: '18.8', remove_after: '2025-12-22'
 

@@ -5,11 +5,11 @@ require 'spec_helper'
 RSpec.describe ::Packages::Pypi::SimplePackageVersionsPresenter, :aggregate_failures, feature_category: :package_registry do
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, group: group) }
+  let_it_be(:group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries package files from the database
+  let_it_be(:project) { create(:project, group: group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries package files from the database
   let_it_be(:package_name) { 'sample-project' }
-  let_it_be(:package1, freeze: false) { create(:pypi_package, project: project, name: package_name, version: '1.0.0') }
-  let_it_be(:package2, freeze: false) { create(:pypi_package, project: project, name: package_name, version: '2.0.0') }
+  let_it_be_with_reload(:package1) { create(:pypi_package, project: project, name: package_name, version: '1.0.0') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries package files from the database
+  let_it_be_with_reload(:package2) { create(:pypi_package, project: project, name: package_name, version: '2.0.0') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries package files from the database
 
   let(:file) { package.package_files.first }
   let(:filename) { file.file_name }
@@ -40,7 +40,7 @@ RSpec.describe ::Packages::Pypi::SimplePackageVersionsPresenter, :aggregate_fail
       it 'avoids N+1 database queries' do
         control = ActiveRecord::QueryRecorder.new { described_class.new(packages, project_or_group).body }
 
-        create(:pypi_package, project: project, name: package_name)
+        create(:pypi_package, project: project, name: package_name) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries package files from the database
 
         expect { described_class.new(Packages::Pypi::Package.for_projects(project), project_or_group).body }
           .not_to exceed_query_limit(control)
@@ -63,7 +63,7 @@ RSpec.describe ::Packages::Pypi::SimplePackageVersionsPresenter, :aggregate_fail
 
     context 'with package files pending destruction' do
       let_it_be(:package_file_pending_destruction) do
-        create(:package_file, :pending_destruction, package: package1, file_name: "package_file_pending_destruction")
+        create(:package_file, :pending_destruction, package: package1, file_name: "package_file_pending_destruction") # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries package files from the database
       end
 
       let(:project_or_group) { project }
@@ -80,7 +80,7 @@ RSpec.describe ::Packages::Pypi::SimplePackageVersionsPresenter, :aggregate_fail
       before do
         package.pypi_metadatum.update_column(:required_python, package_required_python)
         package2.pypi_metadatum.update_column(:required_python, '>=3.0')
-        create(:pypi_file_metadatum, package_file: file, required_python: file_required_python)
+        create(:pypi_file_metadatum, package_file: file, required_python: file_required_python) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries package files from the database
       end
 
       it 'uses required_python from pypi_file_metadatum when available' do

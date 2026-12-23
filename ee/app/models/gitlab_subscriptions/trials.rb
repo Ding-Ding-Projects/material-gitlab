@@ -6,7 +6,6 @@ module GitlabSubscriptions
     FREE_TRIAL_TYPE_V2 = 'ultimate_with_dap'
     PREMIUM_TRIAL_TYPE = 'ultimate_on_premium_with_gitlab_duo_enterprise'
     PREMIUM_TRIAL_TYPE_V2 = 'ultimate_on_premium_with_dap'
-    DUO_ENTERPRISE_TRIAL_TYPE = 'gitlab_duo_enterprise'
     TRIAL_TYPES = [FREE_TRIAL_TYPE, FREE_TRIAL_TYPE_V2, PREMIUM_TRIAL_TYPE, PREMIUM_TRIAL_TYPE_V2].freeze
 
     TIME_FRAME_AFTER_EXPIRATION = 10.days
@@ -29,37 +28,37 @@ module GitlabSubscriptions
       namespace_id.to_i.in?(eligible_namespaces.pluck_primary_key)
     end
 
-    def self.namespace_eligible?(namespace)
-      namespace_plan_eligible?(namespace) && namespace_add_on_eligible?(namespace)
+    def self.namespace_eligible?(namespace, fail_fast: false)
+      namespace_plan_eligible?(namespace) && namespace_add_on_eligible?(namespace, fail_fast:)
     end
 
     def self.namespace_plan_eligible?(namespace)
-      namespace.actual_plan_name.in?(::Plan::PLANS_ELIGIBLE_FOR_TRIAL)
+      namespace.actual_plan_name.in?(::GitlabSubscriptions::SystemDefined::Plan::PLANS_ELIGIBLE_FOR_TRIAL)
     end
 
     def self.namespace_plan_eligible_for_active?(namespace)
-      namespace.actual_plan_name.in?(::Plan::ULTIMATE_TRIAL_PLANS)
+      namespace.actual_plan_name.in?(::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE_TRIAL_PLANS)
     end
 
     def self.trial_type_for_namespace(namespace)
       namespace.premium_plan? ? PREMIUM_TRIAL_TYPE_V2 : FREE_TRIAL_TYPE_V2
     end
 
-    def self.eligible_namespaces_for_user(user)
-      Namespaces::TrialEligibleFinder.new(user:).execute
+    def self.eligible_namespaces_for_user(user, fail_fast: false)
+      Namespaces::TrialEligibleFinder.new(user:, fail_fast:).execute
     end
 
-    def self.no_eligible_namespaces_for_user?(user)
-      eligible_namespaces_for_user(user).none?
+    def self.no_eligible_namespaces_for_user?(user, fail_fast: false)
+      eligible_namespaces_for_user(user, fail_fast:).none?
     end
 
-    def self.namespace_add_on_eligible?(namespace)
-      Namespaces::TrialEligibleFinder.new(namespace:).execute.any?
+    def self.namespace_add_on_eligible?(namespace, fail_fast: false)
+      Namespaces::TrialEligibleFinder.new(namespace:, fail_fast:).execute.any?
     end
 
-    def self.recently_expired?(namespace)
+    def self.recently_expired?(namespace, time_frame: TIME_FRAME_AFTER_EXPIRATION)
       free_plan_expired?(namespace) &&
-        namespace.trial_ends_on > TIME_FRAME_AFTER_EXPIRATION.ago
+        namespace.trial_ends_on > time_frame.ago
     end
 
     def self.free_plan_expired?(namespace)

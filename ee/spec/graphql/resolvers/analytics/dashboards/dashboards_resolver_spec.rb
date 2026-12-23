@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Analytics::Dashboards::DashboardsResolver, feature_category: :product_analytics do
+RSpec.describe Resolvers::Analytics::Dashboards::DashboardsResolver, feature_category: :custom_dashboards_foundation do
   include GraphqlHelpers
 
   describe '#resolve' do
@@ -73,6 +73,8 @@ RSpec.describe Resolvers::Analytics::Dashboards::DashboardsResolver, feature_cat
 
         context 'when namespace is licensed to ai_analytics' do
           before do
+            # Explore hides the legacy copy, and this expectation is about the legacy list.
+            stub_feature_flags(explore_analytics_dashboards: false)
             stub_licensed_features(ai_analytics: true)
           end
 
@@ -88,6 +90,13 @@ RSpec.describe Resolvers::Analytics::Dashboards::DashboardsResolver, feature_cat
 
           it 'contains only one dashboard and it is the one with the matching slug' do
             expect(result.size).to eq(1)
+            expect(result.first.slug).to eq(slug)
+          end
+
+          it 'does not list every dashboard in the configuration project' do
+            expect(project.repository).not_to receive(:tree)
+            expect(project.repository).to receive(:blob_data_at).once.and_call_original
+
             expect(result.first.slug).to eq(slug)
           end
 

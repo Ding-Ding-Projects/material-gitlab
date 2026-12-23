@@ -25,22 +25,30 @@ describe('BranchPatternItem', () => {
   const findErrorMessage = () => wrapper.findByTestId('error-message');
 
   describe('rendering', () => {
-    it('renders the component with empty inputs when no pattern is provided', () => {
-      createComponent();
+    describe('when no pattern is provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findSourceInput().exists()).toBe(true);
-      expect(findSourceInput().props('value')).toBe('');
-      expect(findTargetInput().exists()).toBe(true);
-      expect(findTargetInput().props('value')).toBe('');
-      expect(findRemoveButton().exists()).toBe(true);
-      expect(findRemoveButton().props('icon')).toBe('remove');
+      it('renders the component with empty inputs', () => {
+        expect(findSourceInput().exists()).toBe(true);
+        expect(findSourceInput().props('value')).toBe('');
+        expect(findTargetInput().exists()).toBe(true);
+        expect(findTargetInput().props('value')).toBe('');
+        expect(findRemoveButton().exists()).toBe(true);
+        expect(findRemoveButton().props('icon')).toBe('remove');
+      });
     });
 
-    it('renders the component with pattern values when provided', () => {
-      createComponent({ props: { branch: defaultBranchPattern } });
+    describe('when a branch pattern is provided', () => {
+      beforeEach(() => {
+        createComponent({ props: { branch: defaultBranchPattern } });
+      });
 
-      expect(findSourceInput().props('value')).toBe('feature/*');
-      expect(findTargetInput().props('value')).toBe('main');
+      it('renders the component with pattern values', () => {
+        expect(findSourceInput().props('value')).toBe('feature/*');
+        expect(findTargetInput().props('value')).toBe('main');
+      });
     });
 
     it('renders the component with correct placeholders', () => {
@@ -52,12 +60,16 @@ describe('BranchPatternItem', () => {
   });
 
   describe('behavior', () => {
-    it('emits remove event when remove button is clicked', () => {
-      createComponent();
+    describe('when remove button is clicked', () => {
+      beforeEach(() => {
+        createComponent();
 
-      findRemoveButton().vm.$emit('click');
+        findRemoveButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+      it('emits remove event', () => {
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
 
     it('handles branch pattern with missing source or target properties', () => {
@@ -116,63 +128,83 @@ describe('BranchPatternItem', () => {
   });
 
   describe('validation error handling', () => {
-    it('shows error message when hasValidationError is true', () => {
-      createComponent({
-        props: {
-          hasValidationError: true,
-          errorMessage: 'Custom error message',
-        },
+    describe('when hasValidationError is true', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            hasValidationError: true,
+            errorMessage: 'Custom error message',
+          },
+        });
       });
 
-      const errorMessage = wrapper.findByTestId('error-message');
-      expect(errorMessage.exists()).toBe(true);
-      expect(errorMessage.text()).toBe('Custom error message');
-      expect(errorMessage.classes()).toContain('gl-text-danger');
+      it('shows error message', () => {
+        const errorMessage = wrapper.findByTestId('error-message');
+        expect(errorMessage.exists()).toBe(true);
+        expect(errorMessage.text()).toBe('Custom error message');
+        expect(errorMessage.classes()).toContain('gl-text-danger');
+      });
     });
 
-    it('hides error message when hasValidationError is false', () => {
-      createComponent({
-        props: {
-          hasValidationError: false,
-          errorMessage: 'Some error message',
-        },
+    describe('when hasValidationError is false', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            hasValidationError: false,
+            errorMessage: 'Some error message',
+          },
+        });
       });
 
-      expect(findErrorMessage().exists()).toBe(false);
+      it('hides error message', () => {
+        expect(findErrorMessage().exists()).toBe(false);
+      });
     });
 
-    it('uses default error message when none provided', () => {
-      createComponent({
-        props: {
-          hasValidationError: true,
-        },
+    describe('when no error message is provided', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            hasValidationError: true,
+          },
+        });
       });
 
-      const errorMessage = findErrorMessage();
-      expect(errorMessage.exists()).toBe(true);
-      expect(errorMessage.text()).toBe('Please remove duplicates.');
+      it('uses default error message', () => {
+        const errorMessage = findErrorMessage();
+        expect(errorMessage.exists()).toBe(true);
+        expect(errorMessage.text()).toBe('Please remove duplicates.');
+      });
     });
 
-    it('sets input state to invalid when hasValidationError is true', () => {
-      createComponent({
-        props: {
-          hasValidationError: true,
-        },
+    describe('when hasValidationError is true without an error message', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            hasValidationError: true,
+          },
+        });
       });
 
-      expect(findSourceInput().props('state')).toBe(false);
-      expect(findTargetInput().props('state')).toBe(false);
+      it('sets input state to invalid', () => {
+        expect(findSourceInput().props('state')).toBe(false);
+        expect(findTargetInput().props('state')).toBe(false);
+      });
     });
 
-    it('sets input state to valid when hasValidationError is false', () => {
-      createComponent({
-        props: {
-          hasValidationError: false,
-        },
+    describe('when hasValidationError is false without an error message', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            hasValidationError: false,
+          },
+        });
       });
 
-      expect(findSourceInput().props('state')).toBe(true);
-      expect(findTargetInput().props('state')).toBe(true);
+      it('sets input state to valid', () => {
+        expect(findSourceInput().props('state')).toBe(true);
+        expect(findTargetInput().props('state')).toBe(true);
+      });
     });
   });
 });

@@ -7,10 +7,11 @@ module Ai
       prepend ::Geo::SkipSecondary
 
       idempotent!
+      deduplicate :until_executing
       worker_resource_boundary :cpu
       urgency :low
       data_consistency :sticky
-      feature_category :global_search
+      feature_category :semantic_code_search
       defer_on_database_health_signal :gitlab_main, [:ai_active_context_connections], 10.minutes
 
       def perform(connection_id)
@@ -29,8 +30,12 @@ module Ai
         adapter = connection.adapter
         return unless adapter
 
-        connection.collections.each do |collection|
-          adapter.executor.drop_collection(collection.name_without_prefix)
+        begin
+          connection.collections.each do |collection|
+            adapter.executor.drop_collection(collection.name_without_prefix)
+          end
+        ensure
+          adapter.client.close
         end
       end
     end

@@ -44,6 +44,10 @@
 #     users = issue.participants
 module Participable
   extend ActiveSupport::Concern
+
+  USER_REFERENCE_HTML_PATTERN = /data-reference-type=["']user["']/
+  private_constant :USER_REFERENCE_HTML_PATTERN
+
   class_methods do
     # Adds a list of participant attributes. Attributes can either be symbols or
     # Procs.
@@ -85,11 +89,19 @@ module Participable
   #
   # Returns a Boolean.
   def participant?(user)
-    can_read_participable?(user) &&
-      all_participants_hash[user].include?(user)
+    return false unless can_read_participable?(user)
+
+    direct_participant?(user) || all_participants_hash[user].include?(user)
   end
 
   private
+
+  # Cheap check for users that `raw_participants` always includes, so that
+  # `participant?` can skip reference extraction. Must never return true for a
+  # user that `raw_participants` would leave out.
+  def direct_participant?(_user)
+    false
+  end
 
   def all_participants_hash
     @all_participants_hash ||= Hash.new do |hash, user|
@@ -103,13 +115,24 @@ module Participable
     end
   end
 
+  # @param current_user [User, nil]
+  # @return [Set<User>]
   def raw_participants(current_user = nil)
+    ::Gitlab::RateLimit::ParticipantWalkBudget.measure { walk_participants(current_user) }
+  end
+
+  # @param current_user [User, nil]
+  # @return [Set<User>]
+  def walk_participants(current_user)
     extractor = Gitlab::ReferenceExtractor.new(project, current_user)
 
     # Used to extract references from confidential notes.
     # Referenced users that cannot read confidential notes are
     # later removed from participants array.
     internal_notes_extractor = Gitlab::ReferenceExtractor.new(project, current_user)
+
+    parse_only_notes_with_user_references =
+      Feature.enabled?(:participants_parse_only_notes_with_user_references, extractor.project)
 
     participants = Set.new
     process = [self]
@@ -125,6 +148,8 @@ module Participable
 
         source.class.participant_attrs.each do |attr|
           if attr.respond_to?(:call)
+            next if parse_only_notes_with_user_references && note_without_user_references?(source)
+
             ext = use_internal_notes_extractor_for?(source) ? internal_notes_extractor : extractor
 
             source.instance_exec(current_user, ext, &attr)
@@ -152,21 +177,32 @@ module Participable
       !source.note.match?(User.reference_pattern)
   end
 
+  # @note Only the users a note references are read from the extractors, and every user reference in a note's
+  #   rendered HTML carries `data-reference-type="user"`, so a note without one can skip the HTML parse.
+  # @param source [Participable] the object whose participant attributes are about to be processed
+  # @return [Boolean] true when the source is a Note whose cached HTML has no user reference
+  def note_without_user_references?(source)
+    return false unless source.is_a?(Note)
+
+    html = source.updated_cached_html_for(:note)
+    html.present? && !html.match?(USER_REFERENCE_HTML_PATTERN)
+  end
+
   def use_internal_notes_extractor_for?(source)
     source.is_a?(Note) && source.confidential?
   end
 
   def users_that_can_read_internal_notes(extractor)
-    return [] unless self.is_a?(Noteable) && self.try(:resource_parent)
+    return [] unless is_a?(Noteable) && try(:resource_parent)
 
-    Ability.users_that_can_read_internal_notes(extractor.users, self.resource_parent)
+    Ability.users_that_can_read_internal_notes(extractor.users, resource_parent)
   end
 
   def filter_by_ability(participants)
-    if self.is_a?(PersonalSnippet)
+    if is_a?(PersonalSnippet)
       Ability.users_that_can_read_personal_snippet(participants.to_a, self)
-    elsif self.is_a?(Issue) && self.confidential?
-      Ability.users_that_can_read_confidential_issues(participants.to_a, self.resource_parent)
+    elsif is_a?(Issue) && confidential?
+      Ability.users_that_can_read_confidential_issues(participants.to_a, resource_parent)
     else
       return Ability.users_that_can_read_project(participants.to_a, project) if project
 
@@ -183,15 +219,15 @@ module Participable
   def can_read_participable?(participant)
     case self
     when PersonalSnippet
-      participant.can?(:read_snippet, self)
+      Ability.allowed?(participant, :read_snippet, self)
     else
-      return participant.can?(:read_project, project) if project
+      return Ability.allowed?(participant, :read_project, project) if project
 
       # handling group level work items(issues) that would have a namespace,
       # We need to make sure that scenarios where some models that do not have a project set and also do not have
       # a namespace are also handled and exceptions are avoided.
       namespace_level_participable = respond_to?(:namespace) && namespace.present?
-      return participant.can?(:read_group, namespace) if namespace_level_participable
+      return Ability.allowed?(participant, :read_group, namespace) if namespace_level_participable
 
       false
     end

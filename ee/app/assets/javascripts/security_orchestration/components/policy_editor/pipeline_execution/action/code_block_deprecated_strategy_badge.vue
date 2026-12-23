@@ -1,15 +1,8 @@
 <script>
 import { GlBadge, GlLink, GlPopover, GlSprintf } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { __, s__ } from '~/locale';
 
 export default {
-  i18n: {
-    text: __('Deprecated'),
-    tooltip: s__(
-      'ScanExecutionPolicy|%{boldStart}inject_ci%{boldEnd} strategy was deprecated. It was replaced by %{boldStart}inject_policy%{boldEnd} which enforces custom stages. %{linkStart}Learn more%{linkEnd}.',
-    ),
-  },
   name: 'CodeBlockDeprecatedStrategyBadge',
   components: {
     GlBadge,
@@ -36,7 +29,13 @@ export default {
       target="strategy-deprecated-badge"
       placement="right"
     >
-      <gl-sprintf :message="$options.i18n.tooltip">
+      <gl-sprintf
+        :message="
+          s__(
+            'ScanExecutionPolicy|%{boldStart}inject_ci%{boldEnd} strategy was deprecated. It was replaced by %{boldStart}inject_policy%{boldEnd} which enforces custom stages. %{linkStart}Learn more%{linkEnd}.',
+          )
+        "
+      >
         <template #bold="{ content }">
           <b>{{ content }}</b>
         </template>

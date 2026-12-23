@@ -23,7 +23,7 @@ RSpec.describe 'User confirmation', feature_category: :system_access do
       end
 
       it 'does not render recaptcha' do
-        expect(page).not_to have_css('.g-recaptcha')
+        expect(page).to have_no_css('.g-recaptcha')
       end
     end
   end

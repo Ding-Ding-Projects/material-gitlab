@@ -5,7 +5,7 @@ module StatusPage
   class MarkForPublicationService
     def self.publishable?(project, user, issue)
       project.status_page_setting&.enabled? &&
-        user&.can?(:mark_issue_for_publication, project) &&
+        Ability.allowed?(user, :mark_issue_for_publication, project) &&
         !issue.confidential? &&
         !issue.status_page_published_incident
     end

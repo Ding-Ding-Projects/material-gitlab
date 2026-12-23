@@ -66,16 +66,6 @@ RSpec.describe Gitlab::Auth::GroupSaml::IdentityLinker, feature_category: :syste
       end
     end
 
-    context 'when identity has untrusted extern_uid' do
-      before do
-        identity.update_column(:trusted_extern_uid, false)
-      end
-
-      it 're-trusts the identity after linking' do
-        expect { identity_linker.link }.to change { identity.reload.trusted_extern_uid }.from(false).to(true)
-      end
-    end
-
     context 'with user onboarding' do
       before do
         stub_saas_features(onboarding: true)
@@ -155,40 +145,6 @@ RSpec.describe Gitlab::Auth::GroupSaml::IdentityLinker, feature_category: :syste
         expect(audit_event).to eq("Failed to update extern_uid from #{extern_uid} to #{uid}")
       end
 
-      context 'when identity is untrusted (re-link flow after admin remap)' do
-        before do
-          identity.update_column(:trusted_extern_uid, false)
-        end
-
-        it 'restores trust when the link succeeds', :aggregate_failures do
-          identity_linker.link
-
-          expect(identity_linker.failed?).to be(false)
-          expect(identity.reload.extern_uid).to eq(uid)
-          expect(identity.reload.trusted_extern_uid).to be(true)
-        end
-
-        it 'keeps identity untrusted when the email does not match', :aggregate_failures do
-          oauth.info.email = generate(:email)
-
-          identity_linker.link
-
-          expect(identity_linker.failed?).to be(true)
-          expect(identity.reload.extern_uid).to eq(extern_uid)
-          expect(identity.reload.trusted_extern_uid).to be(false)
-        end
-
-        it 'keeps identity untrusted when the new extern_uid is already taken', :aggregate_failures do
-          saml_provider.identities.create!(provider: provider, extern_uid: uid, user: create(:user))
-
-          identity_linker.link
-
-          expect(identity_linker.failed?).to be(true)
-          expect(identity.reload.extern_uid).to eq(extern_uid)
-          expect(identity.reload.trusted_extern_uid).to be(false)
-        end
-      end
-
       context 'when the extern_uid is already taken' do
         before do
           saml_provider.identities.create!(provider: provider, extern_uid: uid, user: create(:user))
@@ -207,7 +163,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::IdentityLinker, feature_category: :syste
     end
   end
 
-  context 'identity needs to be created' do
+  context 'when identity needs to be created' do
     context 'with identity provider initiated request' do
       it 'attempting to link accounts raises an exception' do
         expect { identity_linker.link }.to raise_error(Gitlab::Auth::Saml::IdentityLinker::UnverifiedRequest)

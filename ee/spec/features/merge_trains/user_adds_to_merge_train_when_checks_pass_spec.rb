@@ -12,8 +12,6 @@ RSpec.describe 'User adds to merge train when all merge checks pass', :js, featu
       target_project: project, target_branch: 'master')
   end
 
-  let(:pipeline) { merge_request.all_pipelines.first }
-
   before do
     stub_licensed_features(merge_pipelines: true, merge_trains: true)
     project.add_maintainer(user)
@@ -28,10 +26,17 @@ RSpec.describe 'User adds to merge train when all merge checks pass', :js, featu
     visit project_merge_request_path(project, merge_request)
 
     expect(page).to have_button('Set to auto-merge')
-    expect(page).to have_selector('[data-testid="auto-merge-helper-text"]')
+    expect(page).to have_css('[data-testid="auto-merge-helper-text"]')
 
-    within_testid('ready_to_merge_state') do
-      find_by_testid('auto-merge-helper-text-icon').hover
+    # A widget poll can re-render the helper block after the hover, which drops the popover bound to
+    # the replaced icon. Move the pointer off and back onto the icon until the popover shows.
+    wait_for('merge train popover') do
+      within_testid('ready_to_merge_state') do
+        find_by_testid('auto-merge-helper-text').hover
+        find_by_testid('auto-merge-helper-text-icon').hover
+      end
+
+      page.has_link?('merge train', wait: 1)
     end
 
     expect(page).to have_link('merge train')
@@ -75,7 +80,7 @@ RSpec.describe 'User adds to merge train when all merge checks pass', :js, featu
 
       it 'cancels automatic merge' do
         page.within('.mr-state-widget') do
-          expect(page).not_to have_content("Set by #{user.name} to start a merge train when all merge checks pass")
+          expect(page).to have_no_content("Set by #{user.name} to start a merge train when all merge checks pass")
           expect(page).to have_button('Set to auto-merge')
           expect(page).to have_content('Add to merge train when all merge checks pass')
         end

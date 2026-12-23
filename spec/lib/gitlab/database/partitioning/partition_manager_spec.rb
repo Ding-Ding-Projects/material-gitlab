@@ -6,11 +6,10 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
   include ActiveSupport::Testing::TimeHelpers
   include Database::PartitioningHelpers
   include ExclusiveLeaseHelpers
-  include Gitlab::Database::MigrationHelpers::LooseForeignKeyHelpers
-  using RSpec::Parameterized::TableSyntax
 
   let(:partitioned_table_name) { :_test_gitlab_main_my_model_example_table }
 
+  # What the Creator does is covered in partition_manager/creator_spec.rb
   context 'creating partitions (mocked)' do
     subject(:sync_partitions) { manager.sync_partitions }
 
@@ -19,7 +18,8 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
     let(:connection) { ActiveRecord::Base.connection }
     let(:table) { partitioned_table_name }
     let(:partitioning_strategy) do
-      double(missing_partitions: partitions, extra_partitions: [], after_adding_partitions: nil, analyze_interval: nil)
+      double(missing_partitions: partitions, extra_partitions: [], after_adding_partitions: nil, analyze_interval: nil,
+        default_analyze_interval?: false)
     end
 
     let(:partitions) do
@@ -49,12 +49,23 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
         stub_exclusive_lease(described_class::MANAGEMENT_LEASE_KEY % table, timeout: described_class::LEASE_TIMEOUT)
       end
 
-      it 'creates and attaches the partition in 2 steps', :aggregate_failures do
+      it 'hands the missing partitions to the Creator', :aggregate_failures do
         expect(connection).not_to receive(:execute).with("LOCK TABLE \"#{table}\" IN ACCESS EXCLUSIVE MODE")
-        expect(manager).to receive(:create_partition_tables).with(partitions)
-        expect(manager).to receive(:attach_partition_tables).with(partitions)
+        expect_next_instance_of(described_class::Creator) do |creator|
+          expect(creator).to receive(:create_partitions).with(partitions)
+        end
 
         sync_partitions
+      end
+
+      describe '#create_and_detach_partitions' do
+        it 'returns the created partitions' do
+          allow_next_instance_of(described_class::Creator) do |creator|
+            allow(creator).to receive(:create_partitions)
+          end
+
+          expect(manager.create_and_detach_partitions).to eq(partitions)
+        end
       end
 
       context 'with explicitly provided connection' do
@@ -64,8 +75,10 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
         it 'uses the explicitly provided connection when any', :aggregate_failures do
           skip_if_multiple_databases_not_setup(:ci)
 
-          expect(manager).to receive(:create_partition_tables).with(partitions)
-          expect(manager).to receive(:attach_partition_tables).with(partitions)
+          expect(described_class::Creator).to receive(:new)
+            .with(having_attributes(model: model, connection: connection), anything).and_wrap_original do |original, *args, **kwargs|
+              original.call(*args, **kwargs).tap { |creator| expect(creator).to receive(:create_partitions).with(partitions) }
+            end
 
           sync_partitions
         end
@@ -77,6 +90,13 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
 
           expect { sync_partitions }.to raise_error(ArgumentError)
         end
+
+        it 'returns no created partitions from #create_and_detach_partitions when the error is not raised' do
+          expect(partitioning_strategy).to receive(:missing_partitions).and_raise(ArgumentError)
+          allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+
+          expect(manager.create_and_detach_partitions).to be_nil
+        end
       end
 
       context 'when an error occurs during partition management' do
@@ -85,146 +105,148 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
 
           expect { sync_partitions }.not_to raise_error
         end
+
+        it 'returns no created partitions from #create_and_detach_partitions' do
+          expect(partitioning_strategy).to receive(:missing_partitions).and_raise('this should never happen (tm)')
+
+          expect(manager.create_and_detach_partitions).to be_nil
+        end
+      end
+
+      context 'when the failure comes after the run has decided what to change' do
+        let(:partitioning_strategy) do
+          double(
+            missing_partitions: partitions,
+            extra_partitions: [
+              instance_double(Gitlab::Database::Partitioning::TimePartition, partition_name: 'foo0')
+            ],
+            after_adding_partitions: nil,
+            analyze_interval: nil,
+            default_analyze_interval?: false
+          )
+        end
+
+        it 'names the partitions it had planned to create and detach' do
+          allow(connection).to receive(:execute).with('CREATE TABLE _partition_1')
+            .and_raise(ActiveRecord::StatementInvalid, 'statement timeout')
+
+          expect(Gitlab::AppLogger).to receive(:error).with(
+            hash_including(
+              'class_name' => described_class.name,
+              'message' => 'Failed to create / detach partition(s)',
+              'partitions_to_create' => %w[foo foo2],
+              'partitions_to_detach' => %w[foo0]
+            )
+          )
+
+          sync_partitions
+        end
       end
     end
 
-    context 'when the table is not partitioned' do
-      let(:table) { 'this_does_not_need_to_be_real_table' }
+    context 'when the database is not reachable' do
+      # sync_partitions_ignore_db_error only rescues PG::Error, so anything else raised from here
+      # escapes it and aborts a boot that runs before the database exists
+      it 'logs empty partition lists rather than raising' do
+        stub_exclusive_lease(described_class::MANAGEMENT_LEASE_KEY % table, timeout: described_class::LEASE_TIMEOUT)
+        allow(partitioning_strategy).to receive(:validate_and_fix).and_raise(PG::ConnectionBad, 'database does not exist')
 
-      it 'does not try creating the partitions' do
-        expect(connection).not_to receive(:execute).with("LOCK TABLE \"#{table}\" IN ACCESS EXCLUSIVE MODE")
-        expect(Gitlab::AppLogger).to receive(:warn).with(
-          {
-            message: 'Skipping syncing partitions',
-            table_name: table,
-            connection_name: 'main'
-          }
+        expect(Gitlab::AppLogger).to receive(:error).with(
+          hash_including(
+            'message' => 'Failed to create / detach partition(s)',
+            'partitions_to_create' => [],
+            'partitions_to_detach' => []
+          )
         )
 
-        sync_partitions
+        expect { sync_partitions }.not_to raise_error
+      end
+    end
+
+    context 'when another process holds the lease of the table' do
+      before do
+        create_partitioned_table(connection, table)
+
+        allow(connection).to receive(:table_exists?).and_call_original
+        allow(connection).to receive(:table_exists?).with(table).and_return(true)
+
+        stub_exclusive_lease_taken(
+          described_class::MANAGEMENT_LEASE_KEY % table, timeout: described_class::LEASE_TIMEOUT)
+      end
+
+      it 'creates nothing and returns no created partitions', :aggregate_failures do
+        created_partitions = nil
+
+        control = ActiveRecord::QueryRecorder.new { created_partitions = manager.create_and_detach_partitions }
+
+        expect(created_partitions).to be_nil
+        expect(control.occurrences).not_to include(/CREATE TABLE _partition/)
       end
     end
   end
 
-  context 'creating partitions' do
-    subject(:sync_partitions) { described_class.new(my_model).sync_partitions }
+  context 'when the database is a logical replication subscriber (mocked)' do
+    subject(:sync_partitions) { manager.sync_partitions }
 
+    let(:manager) { described_class.new(model) }
+    let(:model) { double(partitioning_strategy: partitioning_strategy, table_name: table, connection: connection) }
     let(:connection) { ActiveRecord::Base.connection }
-    let(:my_model) do
-      Class.new(ApplicationRecord) do
-        include PartitionedTable
-
-        partitioned_by :created_at, strategy: :monthly, retain_for: :ever
-      end
+    let(:table) { partitioned_table_name }
+    let(:partitioning_strategy) do
+      double(missing_partitions: [], missing_partitions_for_replica: partitions, extra_partitions: [],
+        after_adding_partitions: nil, validate_and_fix: nil, analyze_interval: nil,
+        default_analyze_interval?: false)
     end
 
-    context 'when single database is configured' do
-      before do
-        skip_if_database_exists(:ci)
-
-        my_model.table_name = partitioned_table_name
-
-        create_partitioned_table(connection, partitioned_table_name)
-      end
-
-      it 'creates partitions' do
-        expect { sync_partitions }.to change { find_partitions(my_model.table_name, schema: Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA).size }.from(0)
-      end
+    let(:partitions) do
+      [
+        instance_double(Gitlab::Database::Partitioning::TimePartition,
+          table: 'bar',
+          partition_name: 'foo',
+          to_create_sql: "CREATE TABLE _partition_1",
+          to_attach_sql: "ALTER TABLE foo ATTACH PARTITION _partition_1")
+      ]
     end
 
-    context 'when partitioned table has a loose foreign key trigger' do
-      before do
-        my_model.table_name = partitioned_table_name
-        create_partitioned_table(connection, partitioned_table_name)
+    before do
+      create_partitioned_table(connection, table)
 
-        track_record_deletions(my_model.table_name)
-      end
+      allow(connection).to receive(:table_exists?).and_call_original
+      allow(connection).to receive(:table_exists?).with(table).and_return(true)
+      allow(manager).to receive(:logical_replication_subscriber?).and_return(true)
 
-      it 'attaches LFK trigger on the newly created partitions' do
-        expect(trigger_exists?(my_model.table_name, record_deletion_trigger_name(my_model.table_name))).to eq(true)
-
-        expect { sync_partitions }.to change {
-          find_partitions(my_model.table_name, schema: Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA).size
-        }.from(0)
-
-        partitions = find_partitions(my_model.table_name, schema: Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA)
-        partitions.each do |partition|
-          partition_name = partition.first
-          expect(trigger_exists?(partition_name, record_deletion_trigger_name(partition_name), Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA)).to eq(true)
-        end
-      end
+      stub_exclusive_lease(described_class::MANAGEMENT_LEASE_KEY % table, timeout: described_class::LEASE_TIMEOUT)
     end
 
-    context 'when multiple databases are configured' do
-      before do
-        skip_if_shared_database(:ci)
+    it 'tells the Creator it runs on a replica and leaves the parent table and its existing partitions alone', :aggregate_failures do
+      expect(described_class::Creator).to receive(:new)
+        .with(an_instance_of(described_class::Context), logical_replication_subscriber: true)
+        .and_wrap_original do |original, *args, **kwargs|
+          original.call(*args, **kwargs).tap { |creator| expect(creator).to receive(:create_partitions).with(partitions) }
+        end
 
-        my_model.table_name = partitioned_table_name
+      sync_partitions
 
-        create_partitioned_table(connection, partitioned_table_name)
+      expect(partitioning_strategy).not_to have_received(:validate_and_fix)
+      expect(partitioning_strategy).not_to have_received(:extra_partitions)
+    end
 
-        stub_feature_flags(automatic_lock_writes_on_table: ff_enabled)
+    it 'logs that it runs in replica mode' do
+      allow_next_instance_of(described_class::Creator) do |creator|
+        allow(creator).to receive(:create_partitions)
       end
+      allow(Gitlab::AppLogger).to receive(:info)
 
-      where(:gitlab_schema, :database, :expectation) do
-        :gitlab_main | :main | false
-        :gitlab_main | :ci   | true
-        :gitlab_ci   | :main | true
-        :gitlab_ci   | :ci   | false
-      end
-      with_them do
-        subject(:sync_partitions) { described_class.new(my_model, connection: connection).sync_partitions }
+      sync_partitions
 
-        let(:partitioned_table_name) { "_test_gitlab_#{database}_my_model_example_#{gitlab_schema}" }
-        let(:base_model) { Gitlab::Database.schemas_to_base_models[gitlab_schema].first }
-        let(:connection) { Gitlab::Database.database_base_models[database.to_s].connection }
-
-        let(:my_model) do
-          Class.new(base_model) do
-            include PartitionedTable
-
-            partitioned_by :created_at, strategy: :monthly, retain_for: :ever
-          end
-        end
-
-        let(:partitions) do
-          Gitlab::Database::PostgresPartition.using_connection(connection) { Gitlab::Database::PostgresPartition.for_parent_table(partitioned_table_name).to_a }
-        end
-
-        let(:partitions_locked_for_writes?) do
-          partitions.map do |partition|
-            Gitlab::Database::LockWritesManager.new(
-              table_name: "#{partition.schema}.#{partition.name}",
-              connection: connection,
-              database_name: gitlab_schema
-            ).table_locked_for_writes?
-          end.all?(true)
-        end
-
-        context 'when feature flag is enabled' do
-          let(:ff_enabled) { true }
-
-          it "matches expectation" do
-            sync_partitions
-
-            expect(partitions_locked_for_writes?).to eq(expectation)
-          end
-        end
-
-        context 'when feature flag is disabled' do
-          let(:ff_enabled) { false }
-
-          it "does not lock created partition" do
-            sync_partitions
-
-            expect(partitions_locked_for_writes?).to eq(false)
-          end
-        end
-      end
+      expect(Gitlab::AppLogger).to have_received(:info).with(
+        hash_including('message' => 'Checking state of dynamic postgres partitions', 'replica_mode' => true)
+      )
     end
   end
 
-  context 'detaching partitions (mocked)' do
+  # What the Detacher does is covered in partition_manager/detacher_spec.rb
+  context 'detaching partitions' do
     subject(:sync_partitions) { manager.sync_partitions }
 
     let(:manager) { described_class.new(model) }
@@ -232,7 +254,8 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
     let(:connection) { ActiveRecord::Base.connection }
     let(:table) { :_test_foo }
     let(:partitioning_strategy) do
-      double(extra_partitions: extra_partitions, missing_partitions: [], after_adding_partitions: nil, analyze_interval: nil)
+      double(extra_partitions: extra_partitions, missing_partitions: [], after_adding_partitions: nil,
+        analyze_interval: nil, default_analyze_interval?: false, detach_concurrently?: false, detachable_since: nil)
     end
 
     let(:extra_partitions) do
@@ -243,7 +266,7 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
     end
 
     before do
-      create_partitioned_table(connection, table)
+      create_parent_table
 
       allow(connection).to receive(:table_exists?).and_call_original
       allow(connection).to receive(:table_exists?).with(table).and_return(true)
@@ -252,26 +275,55 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
       stub_exclusive_lease(described_class::MANAGEMENT_LEASE_KEY % table, timeout: described_class::LEASE_TIMEOUT)
     end
 
-    it 'detaches each extra partition' do
-      extra_partitions.each { |p| expect(manager).to receive(:detach_one_partition).with(p) }
+    def create_parent_table
+      create_partitioned_table(connection, table)
+    end
+
+    it 'hands the extra partitions to the Detacher' do
+      expect_next_instance_of(described_class::Detacher) do |detacher|
+        expect(detacher).to receive(:detach).with(extra_partitions)
+      end
 
       sync_partitions
     end
 
-    it 'logs an error if the partitions are not detachable' do
-      allow(Gitlab::Database::PostgresForeignKey).to receive(:by_referenced_table_identifier).with("public._test_foo")
-        .and_return([double(name: "fk_1", constrained_table_identifier: "public.constrainted_table_1")])
+    it 'logs a failed detach instead of raising' do
+      allow_next_instance_of(described_class::Detacher) do |detacher|
+        allow(detacher).to receive(:detach).and_raise(ActiveRecord::StatementInvalid, 'boom')
+      end
 
       expect(Gitlab::AppLogger).to receive(:error).with(
-        {
-          message: "Failed to create / detach partition(s)",
-          connection_name: "main",
-          exception_class: Gitlab::Database::Partitioning::PartitionManager::UnsafeToDetachPartitionError,
-          exception_message:
-            "Cannot detach foo1, it would block while checking foreign key fk_1 on public.constrainted_table_1",
-          table_name: :_test_foo
-        }
+        hash_including(
+          'message' => 'Failed to create / detach partition(s)',
+          'partitions_to_detach' => %w[foo1 foo2]
+        )
       )
+
+      expect { sync_partitions }.not_to raise_error
+    end
+
+    it 'logs what the Detacher reports with the manager payload' do
+      blocker = Gitlab::Database::Partitioning::DetachEligibility::Blocker.new(
+        reason: :referencing_table_cannot_prune, level: :warn,
+        details: { referencing_table: 'public._test_bar', foreign_key_name: 'fk_test_referencing' }
+      )
+      allow_next_instances_of(Gitlab::Database::Partitioning::DetachEligibility, extra_partitions.size) do |check|
+        allow(check).to receive_messages(detachable?: false, blocker: blocker)
+      end
+      allow(Gitlab::AppLogger).to receive(:warn)
+
+      extra_partitions.each do |partition|
+        expect(Gitlab::AppLogger).to receive(:warn).with({
+          'class_name' => described_class.name,
+          'message' => 'Deferred detaching partition',
+          'blocker_reason' => :referencing_table_cannot_prune,
+          'partition_name' => partition.partition_name,
+          'table_name' => table,
+          'connection_name' => 'main',
+          'referencing_table' => 'public._test_bar',
+          'foreign_key_name' => 'fk_test_referencing'
+        })
+      end
 
       sync_partitions
     end
@@ -339,78 +391,130 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
       expect { subject }.not_to change { num_tables }
     end
 
-    it 'creates the appropriate PendingPartitionDrop entry' do
-      subject
-
-      pending_drop = Postgresql::DetachedPartition.find_by!(table_name: "#{partitioned_table_name}_202104")
-      expect(pending_drop.drop_after).to eq(Time.current + described_class::RETAIN_DETACHED_PARTITIONS_FOR)
-    end
-
-    context 'when the model overrides the detached partition retention period' do
-      let(:my_model) do
-        Class.new(ApplicationRecord) do
-          include PartitionedTable
-
-          partitioned_by :created_at, strategy: :monthly, retain_for: 1.month,
-            retain_detached_partitions_for: 3.days
+    context 'when the database is a logical replication subscriber' do
+      before do
+        allow_next_instance_of(described_class) do |manager|
+          allow(manager).to receive(:logical_replication_subscriber?).and_return(true)
         end
       end
 
-      it 'uses the model-specific retention period for the drop_after timestamp' do
-        subject
+      it 'detaches nothing and schedules no drop', :aggregate_failures do
+        expect(Gitlab::AppLogger).not_to receive(:error)
 
-        pending_drop = Postgresql::DetachedPartition.find_by!(table_name: "#{partitioned_table_name}_202104")
-        expect(pending_drop.drop_after).to eq(Time.current + 3.days)
-      end
-    end
-
-    context 'when the model is the target of a foreign key' do
-      before do
-        connection.execute(<<~SQL)
-        create unique index idx_for_fk ON #{partitioned_table_name}(created_at);
-
-        create table _test_gitlab_main_referencing_table (
-          id bigserial primary key not null,
-          referencing_created_at timestamptz references #{partitioned_table_name}(created_at)
-        );
-        SQL
-      end
-
-      it 'does not detach partitions with a referenced foreign key' do
         expect { subject }.not_to change { find_partitions(my_model.table_name).size }
+
+        expect(Postgresql::DetachedPartition.count).to eq(0)
       end
     end
 
-    context 'when scheduling partition drops for large partitions' do
-      before do
-        stub_const("#{described_class}::MAX_PARTITION_SIZE", 1.byte)
+    context 'when retain_for is raised before the detached partitions are dropped' do
+      let(:dynamic_schema) { Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA }
+      let(:catch_all) { "#{partitioned_table_name}_000000" }
+      let(:dropper) { Gitlab::Database::Partitioning::DetachedPartitionDropper.new }
+      let(:raised_model) do
+        Class.new(ApplicationRecord) do
+          include PartitionedTable
 
-        connection.execute(<<~SQL)
-          INSERT INTO #{partitioned_table_name} (created_at) VALUES ('2021-04-15');
-        SQL
+          partitioned_by :created_at, strategy: :monthly, retain_for: :ever
+        end
       end
 
-      it 'schedules large partitions for weekend drops' do
-        next_saturday = Date.parse('2021-07-03')
+      before do
+        connection.execute(<<~SQL)
+          CREATE TABLE #{dynamic_schema}.#{catch_all}
+          PARTITION OF #{partitioned_table_name}
+          FOR VALUES FROM (MINVALUE) TO ('2021-04-01');
 
-        expect(Postgresql::DetachedPartition).to receive(:create!)
-          .with(table_name: "#{partitioned_table_name}_202104", drop_after: next_saturday)
+          INSERT INTO #{partitioned_table_name} (created_at) VALUES ('2021-03-15'), ('2021-04-15');
+        SQL
+
+        raised_model.table_name = partitioned_table_name
+        allow(dropper).to receive(:sleep)
 
         subject
+      end
+
+      def raised_sync
+        described_class.new(raised_model).sync_partitions
+      end
+
+      def old_rows
+        connection.select_value("SELECT COUNT(*) FROM #{partitioned_table_name} WHERE created_at < '2021-05-01'")
+      end
+
+      def catch_all_bounds
+        find_partition_definition(catch_all, schema: dynamic_schema)&.fetch('condition')
+      end
+
+      it 'leaves the catch-all to the dropper and creates the other missing partitions', :aggregate_failures do
+        connection.execute("DROP TABLE #{dynamic_schema}.#{partitioned_table_name}_202112")
+        allow(Gitlab::AppLogger).to receive(:warn).and_call_original
+
+        raised_sync
+
+        expect(find_partition_definition(catch_all, schema: dynamic_schema)).to be_nil
+        expect(old_rows).to eq(0)
+        expect(find_partition_definition("#{partitioned_table_name}_202112", schema: dynamic_schema)).to be_present
+        expect(Gitlab::AppLogger).to have_received(:warn).with(hash_including(
+          'message' => 'Deferred creating partition until its detached table is dropped',
+          'partition_name' => catch_all
+        ))
+      end
+
+      it 'creates the catch-all empty once the dropper has dropped the detached tables', :aggregate_failures do
+        allow(Gitlab::AppLogger).to receive(:error).and_call_original
+
+        raised_sync
+        travel 8.days
+        dropper.perform
+        raised_sync
+
+        expect(catch_all_bounds).to start_with("FOR VALUES FROM (MINVALUE) TO ('2021-05-01")
+        expect(old_rows).to eq(0)
+        expect(Postgresql::DetachedPartition.count).to eq(0)
+        expect(connection.table_exists?("#{dynamic_schema}.#{partitioned_table_name}_202104")).to be(false)
+        expect(Gitlab::AppLogger).not_to have_received(:error)
+          .with(hash_including('message' => 'Prevented an attempt to drop an attached database partition'))
+      end
+
+      it 'keeps every row when the detached tables are re-attached by hand before the drop', :aggregate_failures do
+        raised_sync
+
+        connection.execute(<<~SQL)
+          ALTER TABLE #{partitioned_table_name}
+          ATTACH PARTITION #{dynamic_schema}.#{partitioned_table_name}_202104
+          FOR VALUES FROM ('2021-04-01') TO ('2021-05-01');
+
+          ALTER TABLE #{partitioned_table_name}
+          ATTACH PARTITION #{dynamic_schema}.#{catch_all}
+          FOR VALUES FROM (MINVALUE) TO ('2021-04-01');
+        SQL
+
+        raised_sync
+        travel 8.days
+        dropper.perform
+
+        expect(old_rows).to eq(2)
+        expect(Postgresql::DetachedPartition.count).to eq(0)
+      end
+
+      it 'creates the catch-all empty when its detached table is already gone', :aggregate_failures do
+        connection.execute("DROP TABLE #{dynamic_schema}.#{catch_all}")
+
+        raised_sync
+
+        expect(catch_all_bounds).to start_with("FOR VALUES FROM (MINVALUE) TO ('2021-05-01")
+        expect(old_rows).to eq(0)
       end
     end
   end
 
-  describe 'analyze partitioned table' do
-    let(:analyze) { true }
-    let(:analyze_table) { partitioned_table_name }
-    let(:analyze_partition) { "#{partitioned_table_name}_1" }
-    let(:analyze_regex) { /ANALYZE \(SKIP_LOCKED\) "#{analyze_table}"/ }
-    let(:analyze_interval) { 1.week }
+  # What the Analyzer does is covered in partition_manager/analyzer_spec.rb
+  describe 'analyzing after the sync' do
     let(:connection) { my_model.connection }
-    let(:create_partition) { true }
+    let(:manager) { described_class.new(my_model, connection: connection) }
+    let(:analyze_regex) { /ANALYZE \(SKIP_LOCKED\) "#{partitioned_table_name}"/ }
     let(:my_model) do
-      interval = analyze_interval
       Class.new(ApplicationRecord) do
         include PartitionedTable
 
@@ -418,99 +522,90 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
           strategy: :ci_sliding_list,
           next_partition_if: proc { false },
           detach_partition_if: proc { false },
-          analyze_interval: interval
-      end
-    end
-
-    shared_examples_for 'run only once analyze within interval' do
-      before do
-        allow_next_instance_of(described_class) do |instance|
-          # Checking of LFK trigger affects the analyze tests
-          allow(instance).to receive(:parent_table_has_loose_foreign_key?).and_return(false)
-        end
-      end
-
-      specify do
-        control = ActiveRecord::QueryRecorder.new { described_class.new(my_model, connection: connection).sync_partitions(analyze: analyze) }
-        expect(control.occurrences).to include(analyze_regex)
-
-        control = ActiveRecord::QueryRecorder.new { described_class.new(my_model, connection: connection).sync_partitions(analyze: analyze) }
-        expect(control.occurrences).not_to include(analyze_regex)
-
-        travel_to((analyze_interval * 2).since) do
-          control = ActiveRecord::QueryRecorder.new { described_class.new(my_model, connection: connection).sync_partitions(analyze: analyze) }
-          expect(control.occurrences).to include(analyze_regex)
-        end
-      end
-    end
-
-    shared_examples_for 'not to run the analyze at all' do
-      specify do
-        control = ActiveRecord::QueryRecorder.new { described_class.new(my_model, connection: connection).sync_partitions(analyze: analyze) }
-        expect(control.occurrences).not_to include(analyze_regex)
-
-        control = ActiveRecord::QueryRecorder.new { described_class.new(my_model, connection: connection).sync_partitions(analyze: analyze) }
-        expect(control.occurrences).not_to include(analyze_regex)
-
-        travel_to((analyze_interval * 2).since) do
-          control = ActiveRecord::QueryRecorder.new { described_class.new(my_model, connection: connection).sync_partitions(analyze: analyze) }
-          expect(control.occurrences).not_to include(analyze_regex)
-        end
+          analyze_interval: 1.week
       end
     end
 
     before do
       my_model.table_name = partitioned_table_name
 
-      connection.execute(<<~SQL)
-        CREATE TABLE #{analyze_table}(id serial) PARTITION BY LIST (id);
-      SQL
-
-      connection.execute(<<~SQL) if create_partition
-        CREATE TABLE IF NOT EXISTS #{analyze_partition} PARTITION OF #{analyze_table} FOR VALUES IN (1);
-      SQL
-
-      allow(connection).to receive(:select_value).and_return(nil, Time.current, Time.current)
+      connection.execute("CREATE TABLE #{partitioned_table_name} (id serial) PARTITION BY LIST (id)")
     end
 
-    it_behaves_like 'run only once analyze within interval'
+    it 'analyzes the table once the sync has created its first partition' do
+      control = ActiveRecord::QueryRecorder.new { manager.sync_partitions }
 
-    context 'when analyze is false' do
-      let(:analyze) { false }
-
-      it_behaves_like 'not to run the analyze at all'
+      expect(control.occurrences).to include(analyze_regex)
     end
 
-    context 'when model does not set analyze_interval' do
-      let(:my_model) do
-        Class.new(ApplicationRecord) do
-          include PartitionedTable
-
-          partitioned_by :partition_id,
-            strategy: :ci_sliding_list,
-            next_partition_if: proc { false },
-            detach_partition_if: proc { false }
-        end
+    it 'passes the created partitions and the worker flag to the Analyzer' do
+      expect_next_instance_of(described_class::Analyzer) do |analyzer|
+        expect(analyzer).to receive(:run).with(
+          contain_exactly(have_attributes(partition_name: start_with(partitioned_table_name.to_s))),
+          analyze_tables_with_default_interval: true
+        )
       end
 
-      it_behaves_like 'not to run the analyze at all'
+      manager.sync_partitions(analyze_tables_with_default_interval: true)
     end
 
-    context 'when no partition is created' do
-      let(:create_partition) { false }
+    context 'when analyze is false' do
+      it 'does not analyze' do
+        expect(described_class::Analyzer).not_to receive(:new)
 
-      it_behaves_like 'run only once analyze within interval'
+        manager.sync_partitions(analyze: false)
+      end
     end
-  end
 
-  describe 'strategies that support analyze_interval' do
-    [
-      ::Gitlab::Database::Partitioning::Time::MonthlyStrategy,
-      ::Gitlab::Database::Partitioning::SlidingListStrategy,
-      ::Gitlab::Database::Partitioning::CiSlidingListStrategy
-    ].each do |klass|
-      specify "#{klass} supports analyze_interval" do
-        expect(klass).to be_method_defined(:analyze_interval)
+    context 'when the ANALYZE fails' do
+      before do
+        allow(connection).to receive(:execute).and_call_original
+        allow(connection).to receive(:execute).with(analyze_regex)
+          .and_raise(ActiveRecord::StatementInvalid, 'analyze failed')
+      end
+
+      it 'keeps the created partitions and does not report a create / detach failure', :aggregate_failures do
+        expect(Gitlab::AppLogger).to receive(:error).with(
+          hash_including('message' => 'Failed to run ANALYZE on partitioned table')
+        )
+        expect(Gitlab::AppLogger).not_to receive(:error).with(
+          hash_including('message' => 'Failed to create / detach partition(s)')
+        )
+
+        expect { manager.sync_partitions }.to change {
+          Gitlab::Database::PostgresPartition.for_parent_table(partitioned_table_name).count
+        }.from(0)
+      end
+    end
+
+    describe 'running the analyze apart from the partition changes' do
+      it 'analyzes in #analyze_partitions, after #create_and_detach_partitions', :aggregate_failures do
+        created_partitions = nil
+
+        control = ActiveRecord::QueryRecorder.new { created_partitions = manager.create_and_detach_partitions }
+        expect(control.occurrences).not_to include(analyze_regex)
+
+        control = ActiveRecord::QueryRecorder.new { manager.analyze_partitions(created_partitions) }
+        expect(control.occurrences).to include(analyze_regex)
+      end
+
+      context 'when another process holds the lease of the table' do
+        before do
+          stub_exclusive_lease_taken(
+            described_class::MANAGEMENT_LEASE_KEY % partitioned_table_name, timeout: described_class::LEASE_TIMEOUT)
+        end
+
+        it 'does not analyze in #analyze_partitions' do
+          control = ActiveRecord::QueryRecorder.new { manager.analyze_partitions([]) }
+
+          expect(control.occurrences).not_to include(analyze_regex)
+        end
+
+        it 'does not analyze in #sync_partitions' do
+          control = ActiveRecord::QueryRecorder.new { manager.sync_partitions(analyze: true) }
+
+          expect(control.occurrences).not_to include(analyze_regex)
+        end
       end
     end
   end
@@ -566,10 +661,5 @@ RSpec.describe Gitlab::Database::Partitioning::PartitionManager, feature_categor
       (id serial not null, created_at timestamptz not null, primary key (id, created_at))
       PARTITION BY RANGE (created_at);
     SQL
-  end
-
-  # Needed by track_record_deletions
-  def execute(sql)
-    connection.execute(sql)
   end
 end

@@ -15,18 +15,19 @@ RSpec.describe Ci::UnlockArtifactsService, feature_category: :continuous_integra
   with_them do
     let(:ref) { 'master' }
     let(:ref_path) { tag ? "#{::Gitlab::Git::TAG_REF_PREFIX}#{ref}" : "#{::Gitlab::Git::BRANCH_REF_PREFIX}#{ref}" }
-    let(:ci_ref) { create(:ci_ref, ref_path: ref_path) }
+    let(:ci_ref) { build_stubbed(:ci_ref, ref_path: ref_path) }
     let(:project) { ci_ref.project }
-    let(:source_job) { create(:ci_build, pipeline: pipeline) }
-    let(:pipeline) { create(:ci_pipeline, :with_persisted_artifacts, ref: ref, tag: tag, project: project, locked: :artifacts_locked) }
-    let(:older_pipeline) { create(:ci_pipeline, :with_persisted_artifacts, ref: ref, tag: tag, project: project, locked: :artifacts_locked) }
-    let(:newer_pipeline) { create(:ci_pipeline, :with_persisted_artifacts, ref: ref, tag: tag, project: project, locked: :artifacts_locked) }
+    let(:pipeline) { build_stubbed(:ci_pipeline, project: project) }
+    let(:older_pipeline) { build_stubbed(:ci_pipeline, project: project) }
+    let(:newer_pipeline) { build_stubbed(:ci_pipeline, project: project) }
 
     before do
       stub_const("#{described_class}::BATCH_SIZE", 1)
     end
 
     describe '#execute' do
+      let(:ci_ref) { create(:ci_ref, ref_path: ref_path) }
+      let(:source_job) { create(:ci_build, pipeline: pipeline) }
       let!(:old_unlocked_pipeline) { create(:ci_pipeline, :with_persisted_artifacts, ref: ref, tag: tag, project: project, locked: :unlocked) }
       let!(:older_pipeline) { create(:ci_pipeline, :with_persisted_artifacts, ref: ref, tag: tag, project: project, locked: :artifacts_locked) }
       let!(:older_ambiguous_pipeline) { create(:ci_pipeline, :with_persisted_artifacts, ref: ref, tag: !tag, project: project, locked: :artifacts_locked) }
@@ -76,13 +77,13 @@ RSpec.describe Ci::UnlockArtifactsService, feature_category: :continuous_integra
     end
 
     describe '#unlock_pipelines_query' do
-      subject { described_class.new(pipeline.project, pipeline.user).unlock_pipelines_query(ci_ref, before_pipeline) }
+      subject(:query) { described_class.new(pipeline.project, pipeline.user).unlock_pipelines_query(ci_ref, before_pipeline) }
 
       context 'when running on a ref before a pipeline' do
         let(:before_pipeline) { pipeline }
 
         it 'produces the expected SQL string' do
-          expect(subject.squish).to eq <<~SQL.squish
+          expect(query.squish).to eq <<~SQL.squish
             UPDATE
                 "p_ci_pipelines"
             SET
@@ -138,7 +139,7 @@ RSpec.describe Ci::UnlockArtifactsService, feature_category: :continuous_integra
         let(:before_pipeline) { nil }
 
         it 'produces the expected SQL string' do
-          expect(subject.squish).to eq <<~SQL.squish
+          expect(query.squish).to eq <<~SQL.squish
             UPDATE
                 "p_ci_pipelines"
             SET
@@ -163,7 +164,7 @@ RSpec.describe Ci::UnlockArtifactsService, feature_category: :continuous_integra
     end
 
     describe '#unlock_job_artifacts_query' do
-      subject { described_class.new(pipeline.project, pipeline.user).unlock_job_artifacts_query(pipeline_ids) }
+      subject(:query) { described_class.new(pipeline.project, pipeline.user).unlock_job_artifacts_query(pipeline_ids) }
 
       let(:builds_table) { Ci::Build.quoted_table_name }
       let(:job_artifacts_table) { Ci::JobArtifact.quoted_table_name }
@@ -172,7 +173,7 @@ RSpec.describe Ci::UnlockArtifactsService, feature_category: :continuous_integra
         let(:pipeline_ids) { [older_pipeline.id] }
 
         it 'produces the expected SQL string' do
-          expect(subject.squish).to eq <<~SQL.squish
+          expect(query.squish).to eq <<~SQL.squish
             UPDATE
                 #{job_artifacts_table}
             SET
@@ -196,7 +197,7 @@ RSpec.describe Ci::UnlockArtifactsService, feature_category: :continuous_integra
         let(:pipeline_ids) { [older_pipeline.id, newer_pipeline.id, pipeline.id] }
 
         it 'produces the expected SQL string' do
-          expect(subject.squish).to eq <<~SQL.squish
+          expect(query.squish).to eq <<~SQL.squish
             UPDATE
                 #{job_artifacts_table}
             SET

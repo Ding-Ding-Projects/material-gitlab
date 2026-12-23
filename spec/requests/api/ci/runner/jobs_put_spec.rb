@@ -18,7 +18,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
     let_it_be(:project) { create(:project, namespace: group, shared_runners_enabled: false) }
     let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: 'master') }
     let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
-    let_it_be_with_reload(:runner_manager) { create(:ci_runner_machine, runner: runner) }
+    let_it_be_with_reload(:runner_manager) { create(:ci_runner_manager, runner: runner) }
     let_it_be(:user) { create(:user) }
 
     describe 'PUT /api/v4/jobs/:id' do
@@ -54,10 +54,74 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
       end
 
+      it 'logs the token type' do
+        allow(API::API::LOGGER).to receive(:info).and_call_original
+
+        update_job(state: 'success')
+
+        expect(API::API::LOGGER).to have_received(:info).with(hash_including(token_type: 'CiJobToken'))
+      end
+
       it 'updates runner info' do
         expect { update_job(state: 'success') }
           .to change { runner.reload.contacted_at }
           .and change { runner_manager.reload.contacted_at }
+      end
+
+      context 'when runtime_environment_key is given' do
+        let(:env_key) { '22/s_system-xid-abc/acquisition-key="test-key"' }
+        let_it_be_with_reload(:job_runtime_environment) do
+          create(:ci_job_runtime_environment, build: job, runtime_environment: nil, suspend_on_success: true)
+        end
+
+        it 'creates a Ci::RuntimeEnvironment and links it to the build', :aggregate_failures do
+          update_job(state: 'success', runtime_environment_key: env_key)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(job_runtime_environment.reload.runtime_environment.environment_key).to eq(env_key)
+        end
+
+        context 'when persisting the key fails' do
+          before do
+            allow_next_found_instance_of(Ci::JobRuntimeEnvironment) do |jre|
+              allow(jre).to receive(:update!).and_raise(ActiveRecord::StatementInvalid)
+            end
+          end
+
+          it 'still completes the job successfully and tracks the error' do
+            expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(kind_of(ActiveRecord::StatementInvalid), build_id: job.id)
+
+            update_job(state: 'success', runtime_environment_key: env_key)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(job.reload).to be_success
+          end
+        end
+
+        context 'when ci_suspendable_environment_runner_routing is disabled' do
+          before do
+            stub_feature_flags(ci_suspendable_environment_runner_routing: false)
+          end
+
+          it 'does not store the runtime environment key' do
+            update_job(state: 'success', runtime_environment_key: env_key)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(job_runtime_environment.reload.runtime_environment_id).to be_nil
+          end
+        end
+
+        context 'when runtime_environment_key exceeds the size limit' do
+          let(:env_key) { 'a' * (Ci::RuntimeEnvironment::ENVIRONMENT_KEY_MAX_LENGTH + 1) }
+
+          it 'returns bad request and does not create a Ci::RuntimeEnvironment' do
+            expect { update_job(state: 'success', runtime_environment_key: env_key) }
+              .not_to change { Ci::RuntimeEnvironment.count }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+          end
+        end
       end
 
       context 'when status is given' do
@@ -167,6 +231,14 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
 
           it { expect(job.reload).to be_unmet_prerequisites }
+        end
+
+        context 'when failure_reason is runtime_environment_unavailable' do
+          before do
+            update_job(state: 'failed', failure_reason: 'runtime_environment_unavailable')
+          end
+
+          it { expect(job.reload).to be_runtime_environment_unavailable }
         end
 
         context 'when failure_reason is job_router_failure' do
@@ -290,7 +362,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
       context 'when job is canceling' do
         before do
-          attributes = attributes_for(:ci_runner_machine, :cancel_gracefully_feature).slice(:runtime_features)
+          attributes = attributes_for(:ci_runner_manager, :cancel_gracefully_feature).slice(:runtime_features)
           runner_manager.update!(attributes)
 
           job.cancel!
@@ -314,11 +386,68 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
       end
 
-      context 'when job token JWT has expired' do
-        let!(:jwt_token) { ::Ci::JobToken::Jwt.encode(job) }
+      context 'when the instance token prefix changes after the job token JWT is created' do
+        let(:jwt_token) { ::Ci::JobToken::Jwt.encode(job) }
 
-        it 'returns 403 Forbidden' do
-          travel_to(3.hours.from_now) do
+        before do
+          stub_application_setting(instance_token_prefix: 'acme')
+          jwt_token
+          stub_application_setting(instance_token_prefix: 'beta')
+        end
+
+        it 'updates the job' do
+          expect(jwt_token).to start_with("acme-#{::Ci::Build::TOKEN_PREFIX}")
+
+          update_job(job.id, jwt_token, state: 'success')
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(job.reload).to be_success
+        end
+      end
+
+      context 'when the job token JWT has expired' do
+        let!(:jwt_token) { ::Ci::JobToken::Jwt.encode(job) }
+        let(:expires_at) { ::Ci::JobToken::Jwt.expire_time(job) }
+
+        it 'returns 403 without dropping the job after the lookup grace period', :aggregate_failures do
+          allow(Gitlab::AppLogger).to receive(:info)
+
+          travel_to(expires_at + 1.day) do
+            update_job(job.id, jwt_token, state: 'success')
+          end
+
+          expect(Gitlab::AppLogger).to have_received(:info).with(a_hash_including(
+            job_id: job.id,
+            job_user_id: job.user_id,
+            job_project_id: job.project_id,
+            job_status: nil,
+            auth_fail_reason: 'job_token_expired',
+            message: 'Job auth error'
+          ))
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to eq('403 Forbidden - Job token has expired')
+          expect(response.header).not_to have_key('Job-Status')
+          expect(job.reload).to be_running
+        end
+
+        it 'logs the token subject even if the request names a different job', :aggregate_failures do
+          other_job = build_stubbed(:ci_build, id: non_existing_record_id, project: project, user: user)
+          token = ::Ci::JobToken::Jwt.encode(other_job)
+          allow(Gitlab::AppLogger).to receive(:info)
+
+          travel_to(::Ci::JobToken::Jwt.expire_time(other_job) + 1.day) do
+            update_job(job.id, token, state: 'success')
+          end
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(Gitlab::AppLogger).to have_received(:info).with(a_hash_including(
+            job_id: other_job.id,
+            auth_fail_reason: 'job_token_expired'
+          ))
+        end
+
+        it 'returns 403 Forbidden within the lookup grace period' do
+          travel_to(expires_at + 1.minute) do
             update_job(job.id, jwt_token, state: 'success')
           end
 
@@ -326,7 +455,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
 
         it 'fails the job with job_token_expired reason' do
-          travel_to(3.hours.from_now) do
+          travel_to(expires_at + 1.minute) do
             expect { update_job(job.id, jwt_token, state: 'success') }
               .to change { job.reload.status }.from('running').to('failed')
 
@@ -344,7 +473,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           ))
           allow(Gitlab::AppLogger).to receive(:info)
 
-          travel_to(3.hours.from_now) do
+          travel_to(expires_at + 1.minute) do
             update_job(job.id, jwt_token, state: 'success')
           end
         end
@@ -358,12 +487,28 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
             ))
             allow(Gitlab::AppLogger).to receive(:info)
 
-            travel_to(3.hours.from_now) do
+            travel_to(expires_at + 1.minute) do
               expect { update_job(job.id, jwt_token, state: 'success') }
                 .not_to raise_error
             end
 
             expect(response).to have_gitlab_http_status(:forbidden)
+          end
+        end
+
+        context 'when ci_job_token_skip_long_expired_lookup is disabled' do
+          before do
+            stub_feature_flags(ci_job_token_skip_long_expired_lookup: false)
+          end
+
+          it 'fails the job and returns its status even after the lookup grace period', :aggregate_failures do
+            travel_to(expires_at + 1.day) do
+              update_job(job.id, jwt_token, state: 'success')
+            end
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(response.header['Job-Status']).to eq('failed')
+            expect(job.reload.failure_reason).to eq('job_token_expired')
           end
         end
 
@@ -386,8 +531,172 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
       end
 
+      context 'with a job-scoped runner token' do
+        let(:job_scoped_runner_token) { ::Ci::JobScopedRunnerToken.encode(job) }
+
+        it 'updates the job', :aggregate_failures do
+          update_job_with_job_scoped_runner_token(state: 'success')
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(job.reload).to be_success
+        end
+
+        it 'logs the token type' do
+          allow(API::API::LOGGER).to receive(:info).and_call_original
+
+          update_job_with_job_scoped_runner_token(state: 'success')
+
+          expect(API::API::LOGGER).to have_received(:info).with(hash_including(token_type: 'JobScopedRunnerToken'))
+        end
+
+        it 'rate limits by the job-scoped runner token' do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+            .with(anything, nil, :runner_jobs_api,
+              scope: { job_token_sha: Gitlab::CryptoHelper.sha256(job_scoped_runner_token) })
+            .and_call_original
+
+          update_job_with_job_scoped_runner_token(state: 'success')
+        end
+
+        context 'when the token belongs to another job' do
+          let(:other_job) do
+            create(:ci_build, :running, pipeline: pipeline, project: project, runner: runner,
+              runner_manager: runner_manager)
+          end
+
+          let(:job_scoped_runner_token) { ::Ci::JobScopedRunnerToken.encode(other_job) }
+
+          it 'returns 403 Forbidden and leaves the job running', :aggregate_failures do
+            update_job_with_job_scoped_runner_token(state: 'success')
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(job.reload).to be_running
+          end
+        end
+
+        context 'when the token is not a valid job-scoped runner token' do
+          let(:job_scoped_runner_token) { job.token }
+
+          it 'returns 403 Forbidden' do
+            update_job_with_job_scoped_runner_token(state: 'success')
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+          end
+        end
+
+        context 'when the token has expired' do
+          it 'fails the job with job_token_expired reason', :aggregate_failures do
+            token = job_scoped_runner_token
+
+            travel_to(3.hours.from_now) do
+              update_job_with_job_scoped_runner_token(token: token, state: 'success')
+            end
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(job.reload).to be_failed
+            expect(job.failure_reason).to eq('job_token_expired')
+          end
+        end
+      end
+
+      context 'when the job was issued a job-scoped runner token' do
+        before do
+          ::Ci::JobScopedRunnerToken.mark_required(job)
+        end
+
+        it 'returns 403 Forbidden, logs the auth failure and leaves the job running', :aggregate_failures do
+          allow(Gitlab::AppLogger).to receive(:info)
+
+          update_job(state: 'success')
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to eq('403 Forbidden - Job-scoped runner token is required')
+          expect(job.reload).to be_running
+          expect(Gitlab::AppLogger).to have_received(:info).with(a_hash_including(
+            job_id: job.id,
+            auth_fail_reason: 'job_scoped_runner_token_required',
+            message: 'Job auth error'
+          ))
+        end
+
+        context 'with a job-scoped runner token' do
+          let(:job_scoped_runner_token) { ::Ci::JobScopedRunnerToken.encode(job) }
+
+          it 'updates the job' do
+            update_job_with_job_scoped_runner_token(state: 'success')
+
+            expect(job.reload).to be_success
+          end
+        end
+
+        context 'with an invalid job-scoped runner token and a valid CI_JOB_TOKEN' do
+          it 'returns 403 Forbidden and leaves the job running', :aggregate_failures do
+            put api("/jobs/#{job.id}"), params: { token: job.token, state: 'success' },
+              headers: { 'Job-Scoped-Runner-Token' => 'gljsrt-invalid' }
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(job.reload).to be_running
+          end
+        end
+
+        context 'when ci_job_scoped_runner_token_enforcement is disabled' do
+          before do
+            stub_feature_flags(ci_job_scoped_runner_token_enforcement: false)
+          end
+
+          it 'updates the job' do
+            update_job(state: 'success')
+
+            expect(job.reload).to be_success
+          end
+        end
+
+        context 'when Redis fails to read the mark' do
+          before do
+            allow(::Ci::JobScopedRunnerToken).to receive(:required?).and_raise(::Redis::CannotConnectError)
+            allow(Gitlab::ErrorTracking).to receive(:log_exception)
+          end
+
+          it 'updates the job and logs the error', :aggregate_failures do
+            update_job(state: 'success')
+
+            expect(job.reload).to be_success
+            expect(Gitlab::ErrorTracking).to have_received(:log_exception)
+              .with(an_instance_of(::Redis::CannotConnectError), job_id: job.id)
+          end
+        end
+      end
+
+      context 'when neither the job token nor a job-scoped runner token is given' do
+        it 'returns 400 Bad Request', :aggregate_failures do
+          put api("/jobs/#{job.id}"), params: { state: 'success' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']).to eq('token is missing')
+        end
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode' do
+        let_it_be_with_reload(:organization) { create(:organization) }
+        let_it_be(:group) { create(:group, organization: organization) }
+        let_it_be(:project) { create(:project, namespace: group, shared_runners_enabled: false) }
+        let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: 'master') }
+        let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
+        let_it_be_with_reload(:job) do
+          create(:ci_build, :pending, :trace_live, pipeline: pipeline, project: project, runner_id: runner.id)
+        end
+
+        def request
+          update_job(state: 'success')
+        end
+      end
+
       def update_job(job_id = job.id, token = job.token, **params)
         put api("/jobs/#{job_id}"), params: params.merge(token: token)
+      end
+
+      def update_job_with_job_scoped_runner_token(token: job_scoped_runner_token, **params)
+        put api("/jobs/#{job.id}"), params: params, headers: { 'Job-Scoped-Runner-Token' => token }
       end
 
       def update_job_after_time(update_interval = 20.minutes, state = 'running')

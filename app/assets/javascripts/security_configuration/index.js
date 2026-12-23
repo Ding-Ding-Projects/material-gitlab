@@ -1,11 +1,10 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlToast } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import createDefaultClient from '~/lib/graphql';
 import { parseBooleanDataAttributes } from '~/lib/utils/dom_utils';
-import SecurityConfigurationApp from './components/app.vue';
+import SecurityConfigurationApp from 'ee_else_ce/security_configuration/components/app.vue';
 import SecurityConfigurationProvider from './components/security_configuration_provider.vue';
 import { augmentFeatures } from './utils';
 
@@ -15,7 +14,6 @@ export const initSecurityConfiguration = (el) => {
   }
 
   Vue.use(VueApollo);
-  Vue.use(GlToast);
 
   const apolloProvider = new VueApollo({
     defaultClient: createDefaultClient(),
@@ -47,6 +45,10 @@ export const initSecurityConfiguration = (el) => {
     canManageAttributes,
     securityScanProfilesLicensed,
     groupManageAttributesPath,
+    rootGroupName,
+    canAdminRootGroup,
+    duoSettingsPath,
+    groupOwnersPath,
     features,
     latestPipelinePath,
     gitlabCiHistoryPath,
@@ -57,6 +59,8 @@ export const initSecurityConfiguration = (el) => {
     vulnerabilityArchiveExportPath,
     licenseConfigurationSource,
     maxTrackedRefs,
+    showNewLabels,
+    canImproveScanCoverageWithAgent,
   } = el.dataset;
 
   const { augmentedSecurityFeatures } = augmentFeatures(features ? JSON.parse(features) : []);
@@ -72,7 +76,13 @@ export const initSecurityConfiguration = (el) => {
       canReadAttributes: parseBoolean(canReadAttributes),
       canManageAttributes: parseBoolean(canManageAttributes),
       securityScanProfilesLicensed: parseBoolean(securityScanProfilesLicensed),
+      showNewLabels: parseBoolean(showNewLabels),
+      canImproveScanCoverageWithAgent: parseBoolean(canImproveScanCoverageWithAgent),
       groupManageAttributesPath,
+      rootGroupName,
+      canAdminRootGroup: parseBoolean(canAdminRootGroup),
+      duoSettingsPath,
+      groupOwnersPath,
       autoDevopsHelpPagePath,
       autoDevopsPath,
       vulnerabilityTrainingDocsPath,

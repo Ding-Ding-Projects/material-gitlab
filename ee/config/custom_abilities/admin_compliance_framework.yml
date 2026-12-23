@@ -19,7 +19,6 @@ project_permissions:
   - read_compliance_violations_report
 group_permissions:
   - admin_compliance_framework
-  - admin_compliance_pipeline_configuration
   - read_compliance_adherence_report
   - read_compliance_dashboard
   - read_compliance_violations_report

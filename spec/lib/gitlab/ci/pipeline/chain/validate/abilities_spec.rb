@@ -56,7 +56,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
     end
 
     it 'breaks the pipeline builder chain' do
-      expect(step.break?).to eq true
+      expect(step.break?).to be true
     end
   end
 
@@ -72,7 +72,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
     end
 
     it 'does not break the chain' do
-      expect(step.break?).to eq false
+      expect(step.break?).to be false
     end
 
     context 'when project is deleted' do
@@ -96,7 +96,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
       end
 
       it 'breaks the pipeline builder chain' do
-        expect(step.break?).to eq true
+        expect(step.break?).to be true
       end
     end
 
@@ -112,7 +112,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
       end
 
       it 'does not break the chain' do
-        expect(step.break?).to eq false
+        expect(step.break?).to be false
       end
     end
 
@@ -137,7 +137,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
       end
 
       it 'breaks the pipeline builder chain' do
-        expect(step.break?).to eq true
+        expect(step.break?).to be true
       end
     end
   end
@@ -245,8 +245,148 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
       end
     end
 
+    context 'with a composite identity', :request_store do
+      let_it_be(:service_account) { create(:user, :service_account, composite_identity_enforced: true) }
+      let(:human) { create(:user) }
+      let(:current_user) { human }
+      let(:human_access) { :maintainer }
+      let(:service_account_access) { :developer }
+      let(:link_identity) { true }
+      let(:request_override) { true }
+
+      let(:command) do
+        Gitlab::Ci::Pipeline::Chain::Command.new(
+          project: project, current_user: current_user, origin_ref: origin_ref, merge_request: merge_request)
+      end
+
+      before do
+        project.add_member(human, human_access)
+        project.add_member(service_account, service_account_access)
+        ::Gitlab::Auth::Identity.new(service_account).link!(human) if link_identity
+        # Mirrors Gitlab::Auth::AuthFinders, which hands the scoped human to the request as current_user.
+        human.composite_identity_enforced! if current_user == human && request_override
+      end
+
+      it { is_expected.to be_truthy }
+
+      context 'when the branch is protected' do
+        let!(:protected_branch) { create(:protected_branch, project: project, name: ref) }
+
+        it 'denies when only the scoped user is allowed' do
+          is_expected.to be_falsey
+        end
+
+        context 'when pipeline is a detached merge request pipeline' do
+          include_context 'detached merge request pipeline'
+
+          it { is_expected.to be_falsey }
+        end
+
+        context 'when the service account is also allowed' do
+          let(:service_account_access) { :maintainer }
+
+          it { is_expected.to be_truthy }
+        end
+
+        context 'when the scoped user has no request override, as in Sidekiq' do
+          let(:request_override) { false }
+
+          it 'denies when only the scoped user is allowed' do
+            is_expected.to be_falsey
+          end
+
+          context 'when the service account is also allowed' do
+            let(:service_account_access) { :maintainer }
+
+            it { is_expected.to be_truthy }
+          end
+        end
+
+        context 'when the identity is not linked' do
+          let(:service_account_access) { :maintainer }
+          let(:link_identity) { false }
+
+          it { is_expected.to be_falsey }
+        end
+
+        context 'when the current user is the service account' do
+          let(:current_user) { service_account }
+          let(:service_account_access) { :maintainer }
+          let(:human_access) { :developer }
+
+          it 'denies when only the service account is allowed' do
+            is_expected.to be_falsey
+          end
+
+          context 'when the scoped user is also allowed' do
+            let(:human_access) { :maintainer }
+
+            it { is_expected.to be_truthy }
+          end
+        end
+      end
+
+      context 'when the tag is protected' do
+        let(:ref) { 'v1.0.0' }
+        let!(:protected_tag) { create(:protected_tag, project: project, name: ref) }
+
+        it 'denies when only the scoped user is allowed' do
+          is_expected.to be_falsey
+        end
+
+        context 'when the service account is also allowed' do
+          let(:service_account_access) { :maintainer }
+
+          it { is_expected.to be_truthy }
+        end
+      end
+    end
+
     context 'when owner cannot create pipeline' do
       it { is_expected.to be_falsey }
+    end
+
+    context 'without a current user' do
+      let(:user) { nil }
+
+      it { is_expected.to be_falsey }
+    end
+
+    context 'when origin_ref is a workload ref' do
+      let(:origin_ref) { 'refs/workloads/abc123def/head' }
+
+      before do
+        project.add_developer(user)
+        project.repository.create_ref(project.commit.sha, origin_ref)
+      end
+
+      context 'when source is a non-workload source (e.g. push)' do
+        let(:command) do
+          Gitlab::Ci::Pipeline::Chain::Command.new(
+            project: project,
+            current_user: user,
+            origin_ref: origin_ref,
+            merge_request: merge_request,
+            source: :push
+          )
+        end
+
+        it { is_expected.to be_falsey }
+      end
+
+      context 'when source is a workload source (e.g. duo_workflow)' do
+        let(:command) do
+          Gitlab::Ci::Pipeline::Chain::Command.new(
+            project: project,
+            current_user: user,
+            origin_ref: origin_ref,
+            merge_request: merge_request,
+            source: :duo_workflow
+          )
+        end
+
+        it { is_expected.to be_truthy }
+      end
     end
 
     context 'when origin_ref refers to a MR but its object is absent' do
@@ -259,6 +399,34 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Abilities, feature_categor
       end
 
       it { is_expected.to be_falsey }
+    end
+
+    context 'when creating a child pipeline for a deleted merge request ref' do
+      let(:bridge) { instance_double(Ci::Bridge, triggers_child_pipeline?: true) }
+      let(:origin_ref) { merge_request.train_ref_path }
+
+      let(:merge_request) do
+        create(:merge_request, source_project: project, source_branch: 'feature', target_branch: 'master')
+      end
+
+      let(:command) do
+        Gitlab::Ci::Pipeline::Chain::Command.new(
+          project: project, current_user: user, origin_ref: origin_ref, merge_request: merge_request, bridge: bridge)
+      end
+
+      before do
+        project.add_developer(user)
+      end
+
+      it { is_expected.to be_truthy }
+
+      context 'when the source branch is protected' do
+        before do
+          create(:protected_branch, project: project, name: 'feature')
+        end
+
+        it { is_expected.to be_falsey }
+      end
     end
 
     context 'when a merge request comes from a fork' do

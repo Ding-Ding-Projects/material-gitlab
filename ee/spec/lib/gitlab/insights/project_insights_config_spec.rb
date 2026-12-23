@@ -29,86 +29,86 @@ RSpec.describe Gitlab::Insights::ProjectInsightsConfig, feature_category: :value
     }
   end
 
-  subject { described_class.new(project: project, insights_config: config) }
+  subject(:insights_config) { described_class.new(project: project, insights_config: config) }
 
   context 'when insights_config is nil' do
-    subject { described_class.new(project: project, insights_config: nil) }
+    subject(:insights_config) { described_class.new(project: project, insights_config: nil) }
 
     it 'returns an empty filtered config' do
-      expect(subject.filtered_config).to eq({})
-      expect(subject.notice_text).to be_nil
+      expect(insights_config.filtered_config).to eq({})
+      expect(insights_config.notice_text).to be_nil
     end
   end
 
   context 'when no projects.only filter present' do
     it 'does not change the config' do
-      expect(subject.filtered_config).to eq(config)
+      expect(insights_config.filtered_config).to eq(config)
     end
 
     it 'clones the original config' do
-      expect(subject.filtered_config.object_id).not_to eq(config.object_id)
+      expect(insights_config.filtered_config.object_id).not_to eq(config.object_id)
     end
   end
 
   context 'when not included in the projects.only filter' do
-    context 'by project id' do
+    context 'with filter by project id' do
       before do
         chart = config[:item1][:charts].last
         chart[:projects] = { only: [-1] }
       end
 
       it 'filters out the chart' do
-        expect(subject.filtered_config[:item1][:charts]).to eq([chart1])
+        expect(insights_config.filtered_config[:item1][:charts]).to eq([chart1])
       end
 
-      it 'does not have a notice text' do
-        expect(subject.notice_text).not_to be_nil
+      it 'has a notice text' do
+        expect(insights_config.notice_text).not_to be_nil
       end
     end
 
-    context 'by project full path' do
+    context 'with filter by project full path' do
       before do
         chart = config[:item1][:charts].last
         chart[:projects] = { only: ['some/full/path'] }
       end
 
       it 'filters out the chart' do
-        expect(subject.filtered_config[:item1][:charts]).to eq([chart1])
+        expect(insights_config.filtered_config[:item1][:charts]).to eq([chart1])
       end
     end
   end
 
   context 'when included in projects.only filter' do
-    context 'by project id' do
+    context 'with filter by project id' do
       before do
         chart = config[:item1][:charts].last
         chart[:projects] = { only: [project.id] }
       end
 
       it 'includes the chart' do
-        expect(subject.filtered_config[:item1][:charts]).to eq([chart1, chart2])
+        expect(insights_config.filtered_config[:item1][:charts]).to eq([chart1, chart2])
       end
 
       it 'does not have notice text' do
-        expect(subject.notice_text).to be_nil
+        expect(insights_config.notice_text).to be_nil
       end
     end
 
-    context 'by project full path' do
+    context 'with filter by project full path' do
       before do
         chart = config[:item1][:charts].last
         chart[:projects] = { only: [project.full_path] }
       end
 
-      it 'filters out the chart' do
-        expect(subject.filtered_config[:item1][:charts]).to eq([chart1, chart2])
+      it 'includes the chart' do
+        expect(insights_config.filtered_config[:item1][:charts]).to eq([chart1, chart2])
       end
     end
   end
 
   context 'when all charts are excluded' do
     before do
-      config.each do |key, item|
+      config.each_value do |item|
         item[:charts].each do |chart|
           chart[:projects] = { only: [-1] }
         end
@@ -116,7 +116,7 @@ RSpec.describe Gitlab::Insights::ProjectInsightsConfig, feature_category: :value
     end
 
     it 'returns an empty hash' do
-      expect(subject.filtered_config).to eq({})
+      expect(insights_config.filtered_config).to eq({})
     end
   end
 
@@ -125,16 +125,16 @@ RSpec.describe Gitlab::Insights::ProjectInsightsConfig, feature_category: :value
 
     context 'when the default configuration is given' do
       it 'contains issues and merge requests dashboards' do
-        expect(subject.filtered_config).to have_key(:issues)
-        expect(subject.filtered_config).to have_key(:mergeRequests)
+        expect(insights_config.filtered_config).to have_key(:issues)
+        expect(insights_config.filtered_config).to have_key(:mergeRequests)
       end
 
       context 'when issues are disabled' do
         it 'filters out the issues dashboard' do
           project.project_feature.update!(issues_access_level: 0)
 
-          expect(subject.filtered_config).not_to have_key(:issues)
-          expect(subject.filtered_config).to have_key(:mergeRequests)
+          expect(insights_config.filtered_config).not_to have_key(:issues)
+          expect(insights_config.filtered_config).to have_key(:mergeRequests)
         end
       end
 
@@ -142,8 +142,8 @@ RSpec.describe Gitlab::Insights::ProjectInsightsConfig, feature_category: :value
         it 'filters out the merge requests dashboard' do
           project.project_feature.update!(merge_requests_access_level: 0)
 
-          expect(subject.filtered_config).not_to have_key(:mergeRequests)
-          expect(subject.filtered_config).to have_key(:issues)
+          expect(insights_config.filtered_config).not_to have_key(:mergeRequests)
+          expect(insights_config.filtered_config).to have_key(:issues)
         end
       end
     end
@@ -191,7 +191,7 @@ RSpec.describe Gitlab::Insights::ProjectInsightsConfig, feature_category: :value
         it 'filters out the issues chart' do
           project.project_feature.update!(issues_access_level: 0)
 
-          expect(subject.filtered_config).to eq({ item1: { title: 'item 1', charts: [mr_chart] } })
+          expect(insights_config.filtered_config).to eq({ item1: { title: 'item 1', charts: [mr_chart] } })
         end
       end
 
@@ -199,7 +199,7 @@ RSpec.describe Gitlab::Insights::ProjectInsightsConfig, feature_category: :value
         it 'filters out the merge requests chart' do
           project.project_feature.update!(merge_requests_access_level: 0)
 
-          expect(subject.filtered_config).to eq({ item1: { title: 'item 1', charts: [issue_chart] } })
+          expect(insights_config.filtered_config).to eq({ item1: { title: 'item 1', charts: [issue_chart] } })
         end
       end
 
@@ -207,7 +207,7 @@ RSpec.describe Gitlab::Insights::ProjectInsightsConfig, feature_category: :value
         it 'returns an empty config' do
           project.project_feature.update!(issues_access_level: 0, merge_requests_access_level: 0)
 
-          expect(subject.filtered_config).to eq({})
+          expect(insights_config.filtered_config).to eq({})
         end
       end
     end

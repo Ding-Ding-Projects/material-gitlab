@@ -20,15 +20,18 @@ RSpec.describe Gitlab::BitbucketImport::Importers::PullRequestsImporter, :clean_
 
     before do
       allow_next_instance_of(Bitbucket::Client) do |client|
-        page = instance_double('Bitbucket::Page', attrs: [], items: [
-          Bitbucket::Representation::PullRequest.new({ 'id' => 1, 'state' => 'OPENED' }),
-          Bitbucket::Representation::PullRequest.new({ 'id' => 2, 'state' => 'DECLINED' }),
-          Bitbucket::Representation::PullRequest.new({ 'id' => 3, 'state' => 'MERGED' })
-        ])
+        page = instance_double(
+          Bitbucket::Page,
+          attrs: [],
+          items: [
+            Bitbucket::Representation::PullRequest.new({ 'id' => 1, 'state' => 'OPENED' }),
+            Bitbucket::Representation::PullRequest.new({ 'id' => 2, 'state' => 'DECLINED' }),
+            Bitbucket::Representation::PullRequest.new({ 'id' => 3, 'state' => 'MERGED' })
+          ]
+        )
 
         allow(client).to receive(:each_page).and_yield(page)
-        allow(page).to receive(:next?).and_return(true)
-        allow(page).to receive(:next).and_return('https://example.com/next')
+        allow(page).to receive_messages(next?: true, next: 'https://example.com/next')
       end
     end
 
@@ -68,6 +71,20 @@ RSpec.describe Gitlab::BitbucketImport::Importers::PullRequestsImporter, :clean_
       it 'raises the error' do
         expect { importer.execute }.to raise_error(StandardError, 'error fetching PRs')
       end
+    end
+  end
+
+  describe '#concurrent_import_jobs_limit' do
+    let_it_be(:project) { create(:project) }
+
+    it 'reads the pull-request-specific application setting' do
+      stub_application_setting(concurrent_pull_request_import_jobs_limit: 25)
+
+      expect(importer.send(:concurrent_import_jobs_limit)).to eq(25)
+    end
+
+    it 'defaults to 200 when the setting has not been overridden' do
+      expect(importer.send(:concurrent_import_jobs_limit)).to eq(200)
     end
   end
 end

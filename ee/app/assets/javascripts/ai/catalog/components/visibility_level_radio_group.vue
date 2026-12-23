@@ -1,17 +1,15 @@
 <script>
 import { GlAlert, GlFormRadioGroup, GlFormRadio, GlIcon, GlModal, GlSprintf } from '@gitlab/ui';
 import { __, s__, sprintf } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
 import {
-  AI_CATALOG_ITEM_LABELS,
-  AI_CATALOG_ITEM_PLURAL_LABELS,
   VISIBILITY_LEVEL_PRIVATE,
   VISIBILITY_LEVEL_RESTRICTED,
   VISIBILITY_LEVEL_PUBLIC,
   VISIBILITY_LEVEL_LABELS,
   VISIBILITY_TYPE_ICON,
 } from 'ee/ai/catalog/constants';
+import { MESSAGES_BY_TYPE } from '../messages';
 
 export default {
   name: 'VisibilityLevelRadioGroup',
@@ -24,7 +22,6 @@ export default {
     GlSprintf,
     HelpPopover,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
     isGlobalNamespace: {},
   },
@@ -63,14 +60,17 @@ export default {
     };
   },
   computed: {
+    itemMessages() {
+      return MESSAGES_BY_TYPE[this.itemType]?.common ?? {};
+    },
     isRestrictedOptionAvailable() {
-      return this.glFeatures.aiCatalogInternalVisibility && !this.isGlobalNamespace;
+      return !this.isGlobalNamespace;
     },
     itemTypeLabel() {
-      return AI_CATALOG_ITEM_LABELS[this.itemType];
+      return this.itemMessages.label;
     },
     itemTypePluralLabel() {
-      return AI_CATALOG_ITEM_PLURAL_LABELS[this.itemType];
+      return this.itemMessages.pluralLabel;
     },
     modalTitle() {
       return sprintf(s__('AICatalog|Make %{itemType} public?'), { itemType: this.itemTypeLabel });

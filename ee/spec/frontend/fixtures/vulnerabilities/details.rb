@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 # Generates the fixtures consumed by the `fromHaml` adapter specs in
-# ee/spec/frontend/vulnerabilities/components/vulnerability_details_enrichment/adapters.
+# ee/spec/frontend/vulnerabilities/components/vulnerability_details/adapters.
 #
 # The fixture is the output of `VulnerabilitiesHelper#vulnerability_details_app_data`
 # - i.e. the `data-*` payload mounted on the vulnerability details page - so the
@@ -38,11 +38,13 @@ RSpec.describe VulnerabilitiesHelper, '(JavaScript fixtures)', type: :helper,
     end
 
     let(:ascp_component) { create(:security_ascp_component, :with_security_context, project: project) }
+    let(:tracked_branch) { create(:security_project_tracked_context, :tracked, project: project) }
 
     let(:response) { helper.vulnerability_details_app_data(vulnerability, pipeline, project, []).to_json }
 
     before do
-      allow(user).to receive(:can?).and_return(true)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, any_args).and_return(true)
 
       create(:vulnerability_state_transition, vulnerability: vulnerability,
         from_state: :detected, to_state: :dismissed, dismissal_reason: :acceptable_risk,
@@ -53,10 +55,19 @@ RSpec.describe VulnerabilitiesHelper, '(JavaScript fixtures)', type: :helper,
         issue: create(:issue, project: project))
       create(:vulnerability_finding_ascp_component_link, project: project,
         vulnerability_finding: finding, ascp_component: ascp_component)
+      vulnerability.vulnerability_read.update!(tracked_context: tracked_branch)
+      create(:vulnerability_finding_due_date, finding: finding, due_date: Date.new(2026, 11, 20))
     end
 
     it 'vulnerabilities/details_with_related_records.json', :aggregate_failures do
-      expect(vulnerability_payload).to include('can_admin' => true)
+      expect(vulnerability_payload).to include(
+        'can_admin' => true,
+        'can_update_vulnerability_severity' => true,
+        'can_confirm_vulnerability' => true,
+        'can_resolve_vulnerability' => true,
+        'can_revert_vulnerability' => true,
+        'can_dismiss_vulnerability' => true
+      )
       expect(vulnerability_payload).to include(
         'id', 'title', 'state', 'severity', 'detected_at',
         'scanner', 'pipeline', 'state_transitions', 'merge_request_links', 'issue_links',
@@ -71,6 +82,8 @@ RSpec.describe VulnerabilitiesHelper, '(JavaScript fixtures)', type: :helper,
       expect(vulnerability_payload['links']).to be_present
       expect(vulnerability_payload['ascp_component']).to be_present
       expect(vulnerability_payload.dig('ascp_component', 'security_context')).to be_present
+      expect(vulnerability_payload['tracked_ref']).to be_present
+      expect(vulnerability_payload['due_date']).to eq('2026-11-20')
     end
   end
 
@@ -88,6 +101,7 @@ RSpec.describe VulnerabilitiesHelper, '(JavaScript fixtures)', type: :helper,
       # No pipeline is passed and no transitions/MR links are created, so the
       # related-record data is absent.
       expect(vulnerability_payload['pipeline']).to be_nil
+      expect(vulnerability_payload['due_date']).to be_nil
       # Absent because this block leaves `can?` unstubbed, so the payload's
       # permission gate closes before the component is looked up. The gate and
       # the no-component branch are covered in

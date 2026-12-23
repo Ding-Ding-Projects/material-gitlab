@@ -26,7 +26,7 @@ module Keys
     private
 
     def allowed?
-      user.can?(:receive_notifications)
+      Ability.allowed?(user, :receive_notifications)
     end
 
     def trigger_expiring_soon_notification

@@ -144,7 +144,7 @@ RSpec.describe Gitlab::Ci::Minutes::CostFactor, feature_category: :hosted_runner
           let(:visibility_level) { Gitlab::VisibilityLevel::PRIVATE }
 
           it 'returns the runner private cost factor' do
-            expect(subject).to eq(private_cost_factor)
+            expect(for_project).to eq(private_cost_factor)
           end
         end
 
@@ -152,13 +152,13 @@ RSpec.describe Gitlab::Ci::Minutes::CostFactor, feature_category: :hosted_runner
           let(:visibility_level) { Gitlab::VisibilityLevel::PUBLIC }
 
           context 'when the public open source cost factor is lower' do
-            specify { expect(subject).to eq(described_class::PUBLIC_OPEN_SOURCE_PLAN) }
+            specify { expect(for_project).to eq(described_class::PUBLIC_OPEN_SOURCE_PLAN) }
           end
 
           context 'when the runner cost factor is lower' do
             let(:public_cost_factor) { described_class::PUBLIC_OPEN_SOURCE_PLAN - 0.001 }
 
-            specify { expect(subject).to eq(public_cost_factor) }
+            specify { expect(for_project).to eq(public_cost_factor) }
           end
         end
       end
@@ -170,7 +170,7 @@ RSpec.describe Gitlab::Ci::Minutes::CostFactor, feature_category: :hosted_runner
           let(:visibility_level) { Gitlab::VisibilityLevel::PRIVATE }
 
           it 'returns the private cost factor' do
-            expect(subject).to eq(private_cost_factor)
+            expect(for_project).to eq(private_cost_factor)
           end
         end
 
@@ -178,7 +178,7 @@ RSpec.describe Gitlab::Ci::Minutes::CostFactor, feature_category: :hosted_runner
           let(:visibility_level) { Gitlab::VisibilityLevel::PUBLIC }
 
           it 'returns the runner public cost factor' do
-            expect(subject).to eq(public_cost_factor)
+            expect(for_project).to eq(public_cost_factor)
           end
         end
       end
@@ -192,7 +192,9 @@ RSpec.describe Gitlab::Ci::Minutes::CostFactor, feature_category: :hosted_runner
       let(:fork_source_project) { create(:project, visibility_level: source_visibility_level) }
 
       before do
-        allow(project).to receive(:fork_source).and_return(fork_source_project)
+        allow_next_instance_of(Projects::Forks::Lineage, project) do |lineage|
+          allow(lineage).to receive(:fork_source).and_return(fork_source_project)
+        end
         allow(Gitlab::CurrentSettings).to receive(:shared_runners_minutes).and_return(100)
       end
 
@@ -203,7 +205,7 @@ RSpec.describe Gitlab::Ci::Minutes::CostFactor, feature_category: :hosted_runner
           let(:source_visibility_level) { Gitlab::VisibilityLevel::PRIVATE }
 
           it 'returns the runner public cost factor' do
-            expect(subject).to eq(public_cost_factor)
+            expect(for_project).to eq(public_cost_factor)
           end
         end
 
@@ -213,21 +215,21 @@ RSpec.describe Gitlab::Ci::Minutes::CostFactor, feature_category: :hosted_runner
           context 'when the forked source cost factor is lower' do
             context 'when the plan is open source' do
               before do
-                create(:gitlab_subscription, namespace: project.fork_source.namespace, hosted_plan: create(:opensource_plan))
+                create(:gitlab_subscription, namespace: fork_source_project.namespace, hosted_plan: create(:opensource_plan))
               end
 
-              specify { expect(subject).to eq(described_class::OPEN_SOURCE_CONTRIBUTION) }
+              specify { expect(for_project).to eq(described_class::OPEN_SOURCE_CONTRIBUTION) }
             end
 
             context 'when the plan is not open source' do
-              specify { expect(subject).to eq(public_cost_factor) }
+              specify { expect(for_project).to eq(public_cost_factor) }
             end
           end
 
           context 'when the runner cost factor is lower' do
             let(:public_cost_factor) { described_class::OPEN_SOURCE_CONTRIBUTION - 0.001 }
 
-            specify { expect(subject).to eq(public_cost_factor) }
+            specify { expect(for_project).to eq(public_cost_factor) }
           end
         end
       end
@@ -236,8 +238,16 @@ RSpec.describe Gitlab::Ci::Minutes::CostFactor, feature_category: :hosted_runner
         let(:visibility_level) { Gitlab::VisibilityLevel::PRIVATE }
         let(:source_visibility_level) { Gitlab::VisibilityLevel::PUBLIC }
 
-        specify { expect(subject).to eq(private_cost_factor) }
+        specify { expect(for_project).to eq(private_cost_factor) }
       end
+    end
+  end
+
+  describe '#open_source_project?' do
+    let(:runner_type) { :instance }
+
+    it 'returns false when there is no project' do
+      expect(cost_factor.send(:open_source_project?, nil)).to be(false)
     end
   end
 end

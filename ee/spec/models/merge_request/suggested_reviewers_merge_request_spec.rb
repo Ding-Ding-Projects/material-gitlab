@@ -3,11 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequest, feature_category: :code_review_workflow do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
+  # `freeze: false`: these `let_it_be` subjects can't be deep-frozen, and
+  # `let_it_be_with_reload`/`refind` doesn't help (see gitlab-org/gitlab#602925).
   let_it_be(:project, freeze: false) { build(:project) }
 
   subject(:merge_request) { build(:merge_request, project: project) }
@@ -91,11 +88,8 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
       context 'when suggests users who are members' do
         let_it_be(:first_member) { create(:user) }
-        # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-        # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-        # subject, or an in-memory mutation that survives reload/refind). Do not
-        # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-        # (see gitlab-org/gitlab#602925).
+        # `freeze: false`: these `let_it_be` subjects can't be deep-frozen, and
+        # `let_it_be_with_reload`/`refind` doesn't help (see gitlab-org/gitlab#602925).
         let_it_be(:second_member, freeze: false) { create(:user) }
         let_it_be(:bot_member) { create(:user, :project_bot) }
         let_it_be(:service_member) { create(:user, :service_user) }

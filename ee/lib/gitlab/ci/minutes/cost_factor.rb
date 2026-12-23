@@ -55,7 +55,9 @@ module Gitlab
         end
 
         def open_source_project?(project)
-          fork_source = project&.fork_source
+          return false unless project
+
+          fork_source = ::Projects::Forks::Lineage.new(project).fork_source
 
           fork_source&.public? && open_source_plan?(fork_source)
         end
@@ -65,9 +67,9 @@ module Gitlab
         end
 
         def ensure_runner_matcher_instance(runner_matcher)
-          unless runner_matcher.is_a?(Matching::RunnerMatcher)
-            raise ArgumentError, 'only Matching::RunnerMatcher objects allowed'
-          end
+          return if runner_matcher.is_a?(Matching::RunnerMatcher)
+
+          raise ArgumentError, 'only Matching::RunnerMatcher objects allowed'
         end
       end
     end

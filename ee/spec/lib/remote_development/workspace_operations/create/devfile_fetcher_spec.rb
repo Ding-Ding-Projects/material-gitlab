@@ -15,7 +15,6 @@ RSpec.describe ::RemoteDevelopment::WorkspaceOperations::Create::DevfileFetcher,
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :in_group, :repository) }
   let_it_be(:agent) { create(:ee_cluster_agent, :with_existing_workspaces_agent_config) }
-  let(:random_string) { 'abcdef' }
   let(:project_ref) { 'main' }
   let(:params) do
     {

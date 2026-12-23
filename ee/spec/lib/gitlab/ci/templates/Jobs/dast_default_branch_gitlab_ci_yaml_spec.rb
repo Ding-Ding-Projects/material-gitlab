@@ -114,7 +114,7 @@ RSpec.describe 'Jobs/DAST-Default-Branch-Deploy.gitlab-ci.yml' do
           allow(License).to receive(:current).and_return(license)
         end
 
-        context 'default branch' do
+        context 'on default branch' do
           it 'includes the DAST environment jobs by default', :aggregate_failures do
             expect(build_names).to contain_exactly(*other_jobs, 'dast_environment_deploy', 'stop_dast_environment')
             expect(pipeline.builds.find_by(name: 'stop_dast_environment').when).to eq('always')
@@ -166,7 +166,7 @@ RSpec.describe 'Jobs/DAST-Default-Branch-Deploy.gitlab-ci.yml' do
           allow(License).to receive(:current).and_return(license)
         end
 
-        context 'default branch' do
+        context 'on default branch' do
           it 'includes the DAST environment jobs by default', :aggregate_failures do
             expect(build_names).to contain_exactly(
               *other_jobs,
@@ -201,7 +201,7 @@ RSpec.describe 'Jobs/DAST-Default-Branch-Deploy.gitlab-ci.yml' do
           allow(License).to receive(:current).and_return(license)
         end
 
-        context 'default branch' do
+        context 'on default branch' do
           include_examples 'no DAST environment jobs'
         end
       end

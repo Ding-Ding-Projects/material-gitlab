@@ -10,12 +10,12 @@ RSpec.shared_examples 'page with the alert' do |usage_quotas_link_hidden = false
 
     expect(banner).to match_selector('.js-minute-limit-banner')
     within(banner) do
-      expect(page).to have_content(message)
+      expect(page).to have_text(message)
       expect(page).to have_link 'Buy more compute minutes', href: buy_minutes_subscriptions_link(namespace)
 
       # rubocop: disable RSpec/AvoidConditionalStatements -- this is a minor difference in the UI that is not worth a separate test
       if usage_quotas_link_hidden
-        expect(page).not_to have_link 'See usage statistics',
+        expect(page).to have_no_link 'See usage statistics',
           href: usage_quotas_path(namespace, anchor: 'pipelines-quota-tab')
       else
         expect(page).to have_link 'See usage statistics',

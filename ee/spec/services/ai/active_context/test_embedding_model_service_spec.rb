@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::TestEmbeddingModelService, :aggregate_failures, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::TestEmbeddingModelService, :aggregate_failures, feature_category: :semantic_code_search do
   shared_examples 'tests gitlab-managed model' do
     context 'when model_ref is a valid gitlab-managed model' do
       let(:model_ref) { 'text_embedding_005_vertex' }
@@ -15,7 +15,7 @@ RSpec.describe Ai::ActiveContext::TestEmbeddingModelService, :aggregate_failures
             dimensions: dimensions
           )
         )
-        expect(mock_ac_embedding_model).to receive(:generate_embeddings)
+        expect(mock_ac_embedding_model).to receive(:generate_embeddings).with("test input", user: user)
 
         response = service.execute
 
@@ -42,17 +42,22 @@ RSpec.describe Ai::ActiveContext::TestEmbeddingModelService, :aggregate_failures
     end
   end
 
+  let_it_be(:user) { create(:user) }
+
   let(:collection_class) { Ai::ActiveContext::Collections::Code }
   let(:model_ref) { 'text_embedding_005_vertex' }
   let(:dimensions) { 4 }
   let(:model_type) { nil }
+  let(:search) { false }
 
   subject(:service) do
     described_class.new(
       collection_class: collection_class,
       model_ref: model_ref,
       dimensions: dimensions,
-      model_type: model_type
+      model_type: model_type,
+      user: user,
+      search: search
     )
   end
 
@@ -69,6 +74,28 @@ RSpec.describe Ai::ActiveContext::TestEmbeddingModelService, :aggregate_failures
     let(:mock_ac_embedding_model) { instance_double(::ActiveContext::EmbeddingModel) }
 
     it_behaves_like 'tests gitlab-managed model'
+
+    context 'when search is false' do
+      it 'builds an embedding model for indexing' do
+        expect(::ActiveContext::EmbeddingModel).to receive(:new).with(
+          hash_including(llm_params: hash_including(search: false))
+        )
+
+        service.execute
+      end
+    end
+
+    context 'when search is true' do
+      let(:search) { true }
+
+      it 'builds an embedding model for search' do
+        expect(::ActiveContext::EmbeddingModel).to receive(:new).with(
+          hash_including(llm_params: hash_including(search: true))
+        )
+
+        service.execute
+      end
+    end
 
     context 'for user-selected models' do
       before do
@@ -103,7 +130,7 @@ RSpec.describe Ai::ActiveContext::TestEmbeddingModelService, :aggregate_failures
                 dimensions: dimensions
               )
             )
-            expect(mock_ac_embedding_model).to receive(:generate_embeddings)
+            expect(mock_ac_embedding_model).to receive(:generate_embeddings).with("test input", user: user)
 
             response = service.execute
 

@@ -73,6 +73,68 @@ RSpec.describe Projects::Security::VulnerabilitiesController, feature_category: 
         expect(response.body).to have_css("#js-vulnerability-main")
       end
 
+      context 'with the secrets_manager_pat_rotation feature flag' do
+        it 'pushes the flag as enabled when it is enabled for the top-level group' do
+          stub_feature_flags(secrets_manager_pat_rotation: group)
+
+          show_vulnerability
+
+          expect(response.body).to have_pushed_frontend_feature_flags(secretsManagerPatRotation: true)
+        end
+
+        it 'pushes the flag as disabled when it is enabled only for the project' do
+          stub_feature_flags(secrets_manager_pat_rotation: project)
+
+          show_vulnerability
+
+          expect(response.body).to have_pushed_frontend_feature_flags(secretsManagerPatRotation: false)
+        end
+      end
+
+      context 'with the sast_fp_detection_one_session_per_vulnerability feature flag' do
+        it 'pushes the flag as enabled when it is enabled for the project' do
+          stub_feature_flags(sast_fp_detection_one_session_per_vulnerability: project)
+
+          show_vulnerability
+
+          expect(response.body).to have_pushed_frontend_feature_flags(sastFpDetectionOneSessionPerVulnerability: true)
+        end
+
+        it 'pushes the flag as enabled when it is enabled for the top-level group' do
+          stub_feature_flags(sast_fp_detection_one_session_per_vulnerability: group)
+
+          show_vulnerability
+
+          expect(response.body).to have_pushed_frontend_feature_flags(sastFpDetectionOneSessionPerVulnerability: true)
+        end
+
+        it 'pushes the flag as disabled when it is disabled' do
+          stub_feature_flags(sast_fp_detection_one_session_per_vulnerability: false)
+
+          show_vulnerability
+
+          expect(response.body).to have_pushed_frontend_feature_flags(sastFpDetectionOneSessionPerVulnerability: false)
+        end
+      end
+
+      context 'with the security_ai_flow_feedback feature flag' do
+        it 'pushes the flag as enabled when it is enabled for the project' do
+          stub_feature_flags(security_ai_flow_feedback: project)
+
+          show_vulnerability
+
+          expect(response.body).to have_pushed_frontend_feature_flags(securityAiFlowFeedback: true)
+        end
+
+        it 'pushes the flag as disabled when it is disabled' do
+          stub_feature_flags(security_ai_flow_feedback: false)
+
+          show_vulnerability
+
+          expect(response.body).to have_pushed_frontend_feature_flags(securityAiFlowFeedback: false)
+        end
+      end
+
       it_behaves_like 'tracks govern usage event', 'security_vulnerabilities' do
         let(:request) { show_vulnerability }
       end
@@ -121,22 +183,6 @@ RSpec.describe Projects::Security::VulnerabilitiesController, feature_category: 
             expect(assigns(:policy_dismissals)).to contain_exactly(preserved_policy_dismissal)
             expect(assigns(:policy_dismissals)).not_to include(open_policy_dismissal)
           end
-        end
-      end
-
-      context 'when finding_uuid is nil' do
-        let_it_be(:finding) { create(:vulnerabilities_finding, vulnerability: vulnerability, project: vulnerability.project) }
-
-        before do
-          allow_next_found_instance_of(Vulnerability) do |vuln|
-            allow(vuln).to receive(:vulnerability_finding).and_return(nil)
-          end
-        end
-
-        it 'returns an empty array for policy dismissals' do
-          show_vulnerability
-
-          expect(assigns(:policy_dismissals)).to eq([])
         end
       end
     end

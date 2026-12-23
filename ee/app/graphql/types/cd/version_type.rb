@@ -4,6 +4,7 @@ module Types
   module Cd
     class VersionType < ::Types::BaseObject
       graphql_name 'CdVersion'
+      feature_category :continuous_delivery
       description 'Continuous deployment artifact version.'
 
       connection_type_class Types::CountableConnectionType
@@ -29,6 +30,11 @@ module Types
       field :reference, GraphQL::Types::String,
         null: true,
         description: 'Reference of the version.'
+
+      field :verified, GraphQL::Types::Boolean,
+        null: false,
+        description: 'Indicates the version was observed being pushed to the artifact source, ' \
+          'rather than entered as a free-text name.'
 
       field :artifact_source, ::Types::Cd::ArtifactSourceType,
         null: true,

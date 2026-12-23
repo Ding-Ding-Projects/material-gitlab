@@ -6,7 +6,7 @@ title: Frontend testing standards and style guidelines
 ---
 
 There are two types of test suites encountered while developing frontend code
-at GitLab. We use Jest for JavaScript unit and [integration testing](#msw-integration-tests),
+at GitLab. We use Jest for JavaScript unit and [integration testing](#frontend-integration-tests),
 and Capybara feature tests for e2e (end-to-end) integration testing.
 
 Unit and feature tests need to be written for all new features.
@@ -114,6 +114,7 @@ Let's take a short look into Vue land. Vue is a critical part of the GitLab Java
     hasMetricTypes() {
       return this.metricTypes.length;
     },
+  },
 }
 ```
 
@@ -201,6 +202,86 @@ The line between unit and integration tests can be quite blurry in a component h
 - Otherwise, try to write your specs as close to the user's flow as possible
 
 For example, it's better to use the generated markup to trigger a button click and validate the markup changed accordingly than to call a method manually and verify data structures or computed properties. There's always the chance of accidentally breaking the user flow, while the tests pass and provide a false sense of security.
+
+## Test structure
+
+Follow BDD (Behavior-Driven Development) conventions:
+
+- Use `describe` blocks to define the context or state the system is in.
+- Use `it` blocks to declare the specific behavior being verified.
+- Use `beforeEach` to set up the state shared by a `describe` block.
+
+Group related tests together under a shared `describe` block.
+
+### Set up the context in `beforeEach`
+
+The `beforeEach` of a `describe` block must perform the setup that the block's name promises,
+including mounting the component, so that every `it` inside it starts from that state.
+If the block is named `when the user is signed in`, the sign-in mock belongs in that `beforeEach`,
+not in each `it`.
+
+**Bad**:
+
+```javascript
+describe('when the user is signed in', () => {
+  it('shows the edit button', () => {
+    window.gon.current_user_id = 1;
+    createComponent();
+
+    expect(findEditButton().exists()).toBe(true);
+  });
+});
+```
+
+**Good**:
+
+```javascript
+describe('when the user is signed in', () => {
+  beforeEach(() => {
+    window.gon.current_user_id = 1;
+    createComponent();
+  });
+
+  it('shows the edit button', () => {
+    expect(findEditButton().exists()).toBe(true);
+  });
+});
+```
+
+### Extract conditions into `describe` blocks
+
+When "when X" appears inside an `it` block description, extract the condition into
+its own `describe` block with a `beforeEach` that performs the setup.
+Context-driven specs group related tests together, and help both humans and AI agents
+see which scenarios are already covered and update specs in the right place.
+
+**Bad**:
+
+```javascript
+it('displays an alert when the request fails', () => {
+  createComponent({ props: { hasError: true } });
+
+  expect(findAlert().exists()).toBe(true);
+});
+```
+
+**Good**:
+
+```javascript
+describe('when the request fails', () => {
+  beforeEach(() => {
+    createComponent({ props: { hasError: true } });
+  });
+
+  it('displays an alert', () => {
+    expect(findAlert().exists()).toBe(true);
+  });
+});
+```
+
+For the same reason, avoid `it` blocks that re-create the component when an outer
+`beforeEach` already did.
+Move them into their own `describe` block with dedicated setup instead.
 
 ## Common practices
 
@@ -848,6 +929,14 @@ Unexpected console warnings and errors are indicative of problems in our product
 We want our test environment to be strict, so your tests should fail when unexpected
 `console.error` or `console.warn` calls are made.
 
+In the frontend integration lane (`yarn jest:integration`), the console watcher records each call
+instead of throwing where the call is made.
+The `afterEach` hook in `ee/spec/frontend/integration/test_setup.js` then fails the test and lists the calls.
+A test fails even when application or Apollo code catches the error.
+To allow an expected message in the integration lane, add the spec file to a category in
+`ee/spec/frontend/integration/console_ignores.js`.
+If no category fits, add a new one with a pattern and a reason.
+
 ### Ignoring console messages from watcher
 
 Since there's a lot of code outside of our control, there are some console messages that
@@ -915,7 +1004,7 @@ unit testing by mocking out modules that cannot be easily consumed in our test e
 #### Where should you put manual mocks?
 
 Jest supports [manual module mocks](https://jestjs.io/docs/manual-mocks) by placing a mock in a `__mocks__/` directory next to the source module
-(for example, `app/assets/javascripts/ide/__mocks__`). **Don't do this.** We want to keep all of our test-related code in one place (the `spec/` folder).
+(for example, `app/assets/javascripts/ide/__mocks__`). Don't do this. We want to keep all of our test-related code in one place (the `spec/` folder).
 
 If a manual mock is needed for a `node_modules` package, use the `spec/frontend/__mocks__` folder. Here's an example of
 a [Jest mock for the package `monaco-editor`](https://gitlab.com/gitlab-org/gitlab/-/blob/b7f914cddec9fc5971238cdf12766e79fa1629d7/spec/frontend/__mocks__/monaco-editor/index.js#L1).
@@ -935,10 +1024,10 @@ jest.mock('~/lib/utils/axios_utils', () => jest.requireActual('helpers/mocks/axi
 - [`__helpers__/mocks/axios_utils`](https://gitlab.com/gitlab-org/gitlab/-/blob/a50edd12b3b1531389624086b6381a042c8143ef/spec/frontend/__helpers__/mocks/axios_utils.js#L1) -
   This mock is helpful because we don't want any unmocked requests to pass any tests. Also, we are able to inject some test helpers such as `axios.waitForAll`.
 - [`__mocks__/mousetrap/index.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/cd4c086d894226445be9d18294a060ba46572435/spec/frontend/__mocks__/mousetrap/index.js#L1) -
-  This mock is helpful because the module itself uses AMD format which webpack understands, but is incompatible with the jest environment. This mock doesn't remove
+  This mock is helpful because the module itself uses AMD format which Rspack understands, but is incompatible with the jest environment. This mock doesn't remove
   any behavior, only provides a nice es6 compatible wrapper.
 - [`__mocks__/monaco-editor/index.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/b7f914cddec9fc5971238cdf12766e79fa1629d7/spec/frontend/__mocks__/monaco-editor/index.js) -
-  This mock is helpful because the Monaco package is completely incompatible in a Jest environment. In fact, webpack requires a special loader to make it work. This mock
+  This mock is helpful because the Monaco package is completely incompatible in a Jest environment. In fact, Rspack requires a special plugin to make it work. This mock
   makes this package consumable by Jest.
 
 ### Keep mocks light
@@ -1030,20 +1119,22 @@ You can find generated fixtures in `tmp/tests/frontend/fixtures-ee`.
 To generate a single fixture for a _spec.js file identify the import from `test_fixtures/` directory:
 
 ```javascript
-// spec/frontend/authentication/webauthn/authenticate_spec.js
+// spec/frontend/new_branch_spec.js
 
-import htmlWebauthnAuthenticate from 'test_fixtures/webauthn/authenticate.html';
+import htmlBranchesNewBranch from 'test_fixtures/branches/new_branch.html';
 ```
 
-The corresponding fixture file is `spec/frontend/fixtures/webauthn.rb`
+The corresponding fixture file is `spec/frontend/fixtures/branches.rb`
 
-To generate the single fixture from the command line run `bin/rspec spec/frontend/fixtures/webauthn.rb`
+To generate the single fixture from the command line run `bin/rspec spec/frontend/fixtures/branches.rb`
 
 ### Download fixtures
 
 We generate fixtures in GitLab CI, and store them in the package registry.
 
-The `scripts/frontend/download_fixtures.sh` script is meant to download and extract those fixtures for local use:
+The `scripts/frontend/download_fixtures.sh` script is meant to download and extract those fixtures for local use.
+It wraps `frontend-tests fixtures download` from [`@gitlab/frontend-tests`](https://gitlab.com/gitlab-org/frontend/toolkit/tests),
+which micro-frontends use to download the same fixtures:
 
 ```shell
 # Checks if a frontend fixture package exists in the gitlab-org/gitlab
@@ -1057,6 +1148,19 @@ scripts/frontend/download_fixtures.sh --max-commits=10
 
 # Looks at the commits on the local master branch instead of the currently checked-out branch
 scripts/frontend/download_fixtures.sh --branch master
+```
+
+To download fixtures published by an unmerged branch, first run the manual
+`upload-frontend-fixtures-on-demand` job on that branch's pipeline. Then fetch the branch and
+pass it to `--branch`, or resolve the fixtures through the GitLab API with the pipeline ID:
+
+```shell
+# Fetch the branch, then walk its commits
+git fetch origin my-feature-branch
+scripts/frontend/download_fixtures.sh --branch origin/my-feature-branch
+
+# Or download fixtures published by a specific pipeline ID
+scripts/frontend/download_fixtures.sh --pipeline 123456789
 ```
 
 #### Creating new fixtures
@@ -1239,7 +1343,7 @@ import _Thing from '~/feature/path/to/thing.vue';
 
 > [!note]
 > Do not disregard test timeouts. This could be a sign that there's
-> actually a production problem. Use this opportunity to analyze the production webpack bundles and
+> actually a production problem. Use this opportunity to analyze the production Rspack bundles and
 > chunks and confirm that there is not a production issue with the asynchronous imports.
 
 ## Overview of Frontend Testing Levels
@@ -1248,131 +1352,179 @@ Main information on frontend testing levels can be found in the [Testing Levels 
 
 Tests relevant for frontend development can be found at the following places:
 
-- `spec/frontend/`, for Jest unit, component, and integration tests
-- `ee/spec/frontend/msw_integration/`, for MSW integration tests (EE-only)
+- `spec/frontend/`, for Jest unit and component tests
+- `ee/spec/frontend/integration/`, for frontend integration tests (EE-only)
 - `spec/features/`, for Capybara feature tests
 
-`spec/frontend/` contains [frontend unit tests](testing_levels.md#frontend-unit-tests), [frontend component tests](testing_levels.md#frontend-component-tests), and [frontend integration tests](testing_levels.md#frontend-integration-tests). Capybara runs [frontend feature tests](testing_levels.md#frontend-feature-tests) in `spec/features/`.
+`spec/frontend/` contains [frontend unit tests](testing_levels.md#frontend-unit-tests) and [frontend component tests](testing_levels.md#frontend-component-tests). `ee/spec/frontend/integration/` contains [frontend integration tests](testing_levels.md#frontend-integration-tests). Capybara runs [frontend feature tests](testing_levels.md#frontend-feature-tests) in `spec/features/`.
 
 Before May 2018, `features/` also contained feature tests run by Spinach. These tests were removed from the codebase in May 2018 ([#23036](https://gitlab.com/gitlab-org/gitlab-foss/-/issues/23036)).
 
 See also [Notes on testing Vue components](../fe_guide/vue.md#testing-vue-components).
 
-## MSW integration tests
+## Frontend integration tests
 
-MSW integration tests bridge the gap between unit tests and Capybara
+Frontend integration tests bridge the gap between unit tests and Capybara
 feature tests. They mount full Vue applications in jsdom (no browser
 needed) and use [MSW (Mock Service Worker)](https://github.com/mswjs/msw)
 to intercept API requests and respond with fixture data. This provides
 realistic UI interaction testing at a fraction of the cost of Capybara.
 
+### Getting started
+
+A frontend integration test is a Jest spec, like the unit tests in `spec/frontend/`.
+Three things change:
+
+- MSW answers every network request with a fixture.
+  A request with no handler fails the test file, so no request goes unmocked by accident.
+- You mount the root application that the page mounts, with real child components.
+  The full mount catches errors in how components connect, which unit tests often stub away.
+- You assert on what the user sees.
+  Specs query the DOM with Testing Library instead of `@vue/test-utils` wrappers.
+
+Use a frontend integration test when:
+
+- A user scenario takes the user across the entire Vue tree that unit tests cannot cover fully.
+- The UI changes with permissions, licenses, or feature flags.
+- A Capybara feature test for frontend-only behavior is slow or flaky.
+  With no browser, the test has no browser-caused flakiness.
+
+Fixtures are real GraphQL and REST responses [generated by RSpec](#generate-msw-fixtures),
+so the UI renders the same data the backend returns.
+
+Frontend integration tests do not replace every Capybara feature test.
+For UI behavior that fixtures can represent, prefer a frontend integration test over a Capybara feature test.
+To choose between the two, see [when to use integration tests](testing_levels.md#when-to-use-integration-tests).
+
+To write your first spec, see [write a test file](#write-a-test-file).
+
 ### Directory structure
 
-MSW integration tests are EE-only. All specs and the shared harness live under
-`ee/spec/frontend/msw_integration/`.
+Frontend integration tests are EE-only. All specs and the shared harness live under
+`ee/spec/frontend/integration/`.
 
 ```plaintext
-ee/spec/frontend/msw_integration/
-├── constants.js          # Shared constants for the harness
-├── fixture_utils.js      # Provides loadFixturesMap, the single fixtures loader
+ee/spec/frontend/integration/
 ├── handlers.js           # Aggregates the per-feature GraphQL handlers
-├── operation_helpers.js  # Helpers for GraphQL operations
-├── polyfills.js          # Environment polyfills
 ├── server.js             # MSW server setup
-├── setup_utils.js        # Setup utilities for the harness
-├── test_helpers.js       # Helper utilities exported for global use
-├── test_setup.js         # Wires helpers into the global scope
-└── work_items/
-    ├── agent_plan_spec.js # Per-feature integration spec
-    └── handlers.js        # Per-feature GraphQL handlers
+├── test_setup.js         # Global Jest setup and teardown; wires helpers into scope
+├── core/                 # Re-exports of the shared harness from @gitlab/frontend-tests
+│   ├── constants.js
+│   ├── fixture_utils.js
+│   ├── fixture_variant_schema.js
+│   └── operation_helpers.js
+├── helpers/              # Test lifecycle and mount helpers
+│   ├── setup_utils.js
+│   └── test_helpers.js
+└── <feature>/            # One directory per feature area
+    ├── handlers.js        # Per-feature GraphQL handler
+    ├── test_setup.js      # Feature-specific mount helpers and provide config
+    ├── fixture_variants/  # Named fixture variants for the feature
+    └── *_spec.js          # Per-feature integration specs
 ```
 
 The shared files are configured automatically through
-`jest.config.msw_integration.js`.
+`jest.config.integration.js`.
 
-All helper utilities exported from `test_helpers.js` are auto-imported globally
-through `Object.assign(global, testHelpers)` in `test_setup.js`. To add a new
-helper, export it from `test_helpers.js` and it becomes available globally in
-all MSW integration tests.
+The shared harness (fixture loading, variants, request assertions) and the
+polyfills MSW needs, and the wait budgets (`setupBeforeEach`), come from the
+`@gitlab/frontend-tests` package.
+`jest.config.integration.js` wraps the config with
+`createFrontendIntegrationConfig`, which adds the polyfills as Jest `setupFiles`
+so they load before `msw/node` evaluates. The `core/` files re-export the
+package so existing import paths keep working.
 
-### Why MSW integration tests are EE-only
+Shared helper utilities live in `helpers/test_helpers.js`. Specs import the
+helpers they use, for example
+`import { waitForElement } from 'ee_jest/integration/helpers/test_helpers';`.
 
-MSW mocks the network layer, including authentication headers and session
-state, which means it also implicitly mocks licensing. As a result, these tests
-cannot assert differences between CE (FOSS) and EE behavior. When you must
-verify FOSS-versus-licensed behavior, use Capybara feature specs instead.
+### Why frontend integration tests are EE-only
+
+MSW intercepts the network layer, including authentication headers and session state, so the backend's license check never runs. These tests therefore cannot prove that the backend gates a feature on a license.
+As such, having these specs in FOSS would only catch instances where the FOSS component
+errors out because of using EE-only data in the CE version of the component. There are
+other ways to catch such errors and so we, for now, keep the integration spec simpler
+by living in the superset domain of EE.
+
+Even while being in the EE directory, you can assert the unlicensed frontend behavior
+in an integration test. See [Test unlicensed feature states](#test-unlicensed-feature-states).
 
 ### CE path lint guard
 
-Adding any file under `spec/frontend/msw_integration/` fails ESLint with the
-message: "MSW integration tests are EE-only; use Capybara for FOSS/licensed
+Adding any file under `spec/frontend/integration/` fails ESLint with the
+message: "Frontend integration tests are EE-only; use Capybara for FOSS/licensed
 behavior." This is intentional. Place the file under
-`ee/spec/frontend/msw_integration/` instead.
+`ee/spec/frontend/integration/` instead.
 
 ### Community contributors
 
-MSW integration specs require EE fixture-generation infrastructure. If you
+Frontend integration specs require EE fixture-generation infrastructure. If you
 cannot run EE locally, open an issue or ask a GitLab team member to add the
 spec.
 
 ### Handler architecture
 
-Because MSW v1 matches the first `rest.post` handler that applies,
-a single GraphQL endpoint cannot be split across multiple MSW handlers.
-Instead, `handlers.js` acts as a thin GraphQL router. It registers one
-`rest.post` handler for `http://test.host/api/graphql` and delegates to
-feature-specific resolver functions in order:
+`handlers.js` lists the feature resolvers and the REST endpoints.
+`server.js` passes them to `setupIntegrationTests` from `@gitlab/frontend-tests`, which turns them into MSW handlers:
 
 ```javascript
-import { rest } from 'msw';
-import { handleWorkItemOperation } from './handlers/work_items';
+import { handleWorkItemOperation, workItemRestEndpoints } from './work_items/handlers';
 
-// Thin router: Import feature handlers here
-const graphqlFeatureHandlers = [handleWorkItemOperation];
-
-// Collect all REST endpoints from feature handlers
-const restEndpoints = [...workItemRestEndpoints];
-
-const restEndpointsHandlers = restEndpoints.map((endpoint) =>
-  rest[endpoint.method](endpoint.path, (req, res, ctx) => {
-    return res(ctx.json(endpoint.response));
-  }),
-);
-
-export const handlers = [
-  // Single GraphQL endpoint that routes to feature handlers
-  rest.post('http://test.host/api/graphql', (req, res, ctx) => {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    const { operationName, variables } = body;
-
-    // Try each feature handler until one returns a result
-    for (const handler of graphqlFeatureHandlers) {
-      const result = handler({ operationName, variables, res, ctx });
-      if (result) return result;
-    }
-
-    console.log(`No handler for operationName: ${operationName}`);
-    return res(ctx.status(400));
-  }),
-  ...restEndpointsHandlers,
-];
+export const featureHandlers = [handleWorkItemOperation];
+export const restEndpoints = [...workItemRestEndpoints];
 ```
 
-Each resolver receives `{ operationName, variables, res, ctx }` and
-returns an MSW response if it handles the operation, or `null` to pass
-to the next resolver. Unhandled operations fall through to a catch-all
-that returns a 400 status. This intentional failure surfaces missing
-handlers early. Every GraphQL operation that fires during a test must
-have a corresponding handler. If a test fails with
-`ServerParseError: Unexpected end of JSON input`, add the missing
-operation to the relevant feature handler file.
+For GraphQL, the package registers a single `graphql.operation` handler that delegates
+to the feature resolvers in `featureHandlers`, in order.
+The first resolver that returns a result wins, so one operation handler keeps request capture and
+missing-operation reporting in one place.
+A batched request, which posts an array of operations, goes through the same resolvers
+and gets one response with every result in order.
+
+Each feature resolver receives `{ operationName, variables, query }`.
+It returns the response data if it handles the operation, or `null` to pass to the next resolver.
+The data is served as a 200 with that JSON body.
+The resolver does not build an MSW response itself.
+To answer with another status, see [Responses with an HTTP status](#responses-with-an-http-status).
+
+Unhandled operations are recorded by `captureMissingOperation` and answered with a 400 status.
+Every GraphQL operation that fires during a test must have a corresponding handler.
+After each test, an error lists every operation the test requested that is missing a handler, and fails that test.
+Use that list to add the missing operation to the relevant feature handler file.
+
+REST endpoints are declared as plain descriptor objects
+(`{ method, path, response }`) and turned into `http[method]`
+handlers. `path` can be a string or a regular expression. Set
+`name` to control the key requests are captured under (it
+defaults to `REST:<method>:<path>`), and `headers` to add extra
+response headers. An endpoint can set `variants` instead of
+`response` to serve a different body per test. See
+[Fixture variants](#fixture-variants).
+An endpoint can also set `resolve` to build the answer from the request. See
+[Responses with an HTTP status](#responses-with-an-http-status).
+
+A trailing `http.get('*')` handler catches any unmocked `GET` request.
+The handler records the request as `GET <path>` with `captureMissingOperation` and returns a 400 status.
+The request then appears in the same list as a missing GraphQL operation,
+even when the application ignores the 400 response.
+A request with another HTTP method that matches no endpoint goes to
+MSW's `onUnhandledRequest`, which `setupIntegrationTests` sets to `error`, so the test fails.
+
+`server.js` registers the MSW node server, its lifecycle and the resets between tests:
+
+```javascript
+import { setupIntegrationTests } from '@gitlab/frontend-tests/integration/setup';
+import { featureHandlers, restEndpoints } from './handlers';
+
+export const server = setupIntegrationTests({ featureHandlers, restEndpoints });
+```
 
 ### Add a new feature domain
 
 To add MSW handlers for a new feature area (for example, merge
 requests):
 
-1. Create a resolver file in `handlers/` that uses `loadFixturesMap`
+1. Create a `<feature>/handlers.js` file that uses `loadFixturesMap`
    to auto-load fixtures and build the handler. For details on
    auto-loading and building handlers, see
    [Write feature handlers](#write-feature-handlers).
@@ -1380,20 +1532,23 @@ requests):
 1. Register the resolver in `handlers.js`:
 
    ```javascript
-   import { handleMergeRequestOperation } from './handlers/merge_requests';
+   import { handleMergeRequestOperation, mergeRequestRestEndpoints } from './merge_requests/handlers';
 
-   // Thin router: Import feature handlers here
-   const graphqlFeatureHandlers = [
+   export const featureHandlers = [
      handleWorkItemOperation,
      handleMergeRequestOperation,
+   ];
+   export const restEndpoints = [
+     ...workItemRestEndpoints,
+     ...mergeRequestRestEndpoints,
    ];
    ```
 
 1. Generate the fixtures by adding an RSpec spec in
    `ee/spec/frontend/fixtures/` and running it. For more information,
-   see [Generate fixtures](#generate-fixtures).
+   see [Generate MSW fixtures](#generate-msw-fixtures).
 
-### Generate fixtures
+### Generate MSW fixtures
 
 Fixtures are generated from real GraphQL queries run against the test
 database. Each fixture generator is an RSpec spec in
@@ -1426,7 +1581,7 @@ follow the naming convention described in
 
 ### Write feature handlers
 
-Each feature handler file in `handlers/` owns the operation-to-fixture
+Each `<feature>/handlers.js` file owns the operation-to-fixture
 map and mutation logic for its feature area.
 
 #### Auto-load fixtures with `loadFixturesMap`
@@ -1438,8 +1593,8 @@ The function reads every `.json` file in the given path, strips the
 the remaining filename to `camelCase`, and uses the result as the
 operation name key.
 
-For example, a file named `get_work_items_full.query.graphql.json`
-maps to the key `getWorkItemsFull`.
+For example, a file named `get_work_items_count_only.query.graphql.json`
+maps to the key `getWorkItemsCountOnly`.
 
 The fixture filename must match the GraphQL operation name after
 this `camelCase` conversion. For example, if your GraphQL operation
@@ -1449,18 +1604,18 @@ this to `getWorkItemStateCounts`, which matches the operation name
 sent by the Apollo client.
 
 If an operation name does not match the derived filename (for example,
-EE-suffixed operations like `getWorkItemsFullEE`), add an entry to
+EE-suffixed operations like `getWorkItemsCountOnlyEE`), add an entry to
 `OPERATION_NAME_OVERRIDES` in the handler file:
 
 ```javascript
 const OPERATION_NAME_OVERRIDES = {
-  getWorkItemsFullEE: fixtures.getWorkItemsFull,
+  getWorkItemsCountOnlyEE: fixtures.getWorkItemsCountOnly,
 };
 ```
 
 ```javascript
 import { join } from 'node:path';
-import { loadFixturesMap } from '../fixture_utils';
+import { loadFixturesMap } from 'ee_jest/integration/core/fixture_utils';
 
 const FIXTURES_PATH = join('tmp/tests/frontend/fixtures-ee/graphql/my_feature/integration/');
 const fixtures = loadFixturesMap(FIXTURES_PATH);
@@ -1509,12 +1664,458 @@ const OPERATION_HANDLERS = {
   ...MUTATION_OPERATION_HANDLERS,
 };
 
-export function handleMyFeatureOperation({ operationName, variables, res, ctx }) {
+export function handleMyFeatureOperation({ operationName, variables }) {
   const handler = OPERATION_HANDLERS[operationName];
   if (!handler) return null;
-  return res(ctx.json(handler({ operationName, variables })));
+  return handler({ operationName, variables });
 }
 ```
+
+The resolver returns the data as is.
+Do not pass it to `HttpResponse.json` from `msw`: see [Responses with an HTTP status](#responses-with-an-http-status).
+
+### Fixture variants
+
+Recorded fixtures provide the base response for a GraphQL query or a REST endpoint.
+To test a different response shape such as an error, an empty list, or a flipped flag, you declare named variants instead of editing handlers.
+
+Place a variant file at `ee/spec/frontend/integration/<feature>/fixture_variants/<query>.js`.
+It calls `defineFixtureVariants({ query, variants })` as its default export.
+`query` is the camelCase GraphQL operation name.
+`variants` maps UPPER_SNAKE_CASE keys to fixtures.
+`BASE` is required and is served by default.
+
+Build variants with three transform helpers from `fixture_utils.js`.
+Each helper deep-clones its input and returns a new fixture, so you never clone or mutate the import.
+`setFixtureData(fixture, lookupKey, value)` sets the first matching key found in a depth-first walk of `data`.
+`setFixtureErrors(fixture, ['message'])` sets `errors` and clears `data`.
+`setFixtureItemsCount({ fixture, lookupKey, itemCount })` resizes a connection's `nodes` or `edges` array under `lookupKey`, which is the connection key rather than `nodes` or `edges`.
+When the connection has a `pageInfo`, the helper also sets `hasNextPage` and `hasPreviousPage` to `false`, so the resized list does not offer another page.
+When `itemCount` is `0`, it also sets `startCursor` and `endCursor` to `null`.
+It only changes keys the fixture already has.
+
+```javascript
+import base from 'test_fixtures/graphql/work_items/integration/get_work_items_count_only.query.graphql.json';
+import { defineFixtureVariants } from 'ee_jest/integration/core/fixture_variant_schema';
+import { setFixtureItemsCount } from 'ee_jest/integration/core/fixture_utils';
+
+export default defineFixtureVariants({
+  query: 'getWorkItemsCountOnlyEE',
+  variants: {
+    BASE: base,
+    EMPTY: setFixtureItemsCount({
+      fixture: base,
+      lookupKey: 'workItems',
+      countKey: 'timeLimitedCount',
+      itemCount: 0,
+    }),
+  },
+});
+```
+
+In a test, activate a variant with `setQueryVariant` imported from `ee_jest/integration/helpers/setup_utils`.
+Pass the query constant, which is the variant file's default export, and call the method named after the variant key.
+`EMPTY` becomes `empty()`, `WITH_ERROR` becomes `withError()`, so an unknown key cannot be spelled and editor autocomplete lists the variants for that query.
+The active variant resets to `BASE` automatically in `afterEach`.
+
+```javascript
+import { setQueryVariant } from 'ee_jest/integration/helpers/setup_utils';
+import getWorkItemsCountOnly from 'ee_jest/integration/work_items/fixture_variants/get_work_items_count_only_ee';
+
+it('renders the empty state', async () => {
+  setQueryVariant(getWorkItemsCountOnly).empty();
+  // mount and assert
+});
+```
+
+When the variant key is a runtime value, such as a shared helper that receives the key, use the low-level `activateVariant('operationName', variantKey)` instead.
+
+The feature handler serves the active variant by calling `getActiveVariant('operationName')` and falls back to its default fixture when none is active.
+
+#### REST endpoint variants
+
+A REST endpoint can have variants too.
+Use `defineRestFixtureVariants({ query, variants })` from `ee_jest/integration/core/fixture_variant_schema`.
+The same rules as `defineFixtureVariants` apply: `BASE` is required, keys are UPPER_SNAKE_CASE, each `query` is registered once, you activate a variant with `setQueryVariant`, and the active variant resets to `BASE` after each test.
+
+The differences are in the fixture shape and the wiring.
+Each variant is the raw JSON body, an array or an object, served as is.
+There is no `data` or `errors` shape, and no `errors: []` is added.
+`query` is only a registry key. By convention, use the fixture's camelCase name, such as `restWorkItemsList`.
+Set the variant file's default export as the endpoint descriptor's `variants` property instead of `response`.
+The handler serves the active variant, or `BASE` when none is active.
+Importing the variant file in the handler, to set `variants`, also registers it, so no separate side-effect import is needed.
+
+```javascript
+import restWorkItemsList from 'test_fixtures/graphql/work_items/integration/rest_work_items_list.json';
+import restWorkItemsListStatusUnlicensed from 'test_fixtures/graphql/work_items/integration/rest_work_items_list_status_unlicensed.json';
+import { defineRestFixtureVariants } from 'ee_jest/integration/core/fixture_variant_schema';
+
+export default defineRestFixtureVariants({
+  query: 'restWorkItemsList',
+  variants: {
+    BASE: restWorkItemsList,
+    STATUS_UNLICENSED: restWorkItemsListStatusUnlicensed,
+  },
+});
+```
+
+```javascript
+import restWorkItemsListVariants from './fixture_variants/rest_work_items_list';
+
+export const GET_WORK_ITEMS_REST_ENDPOINT = {
+  name: 'getWorkItemsRest',
+  method: 'get',
+  path: /\/api\/v4\/namespaces\/.*\/-\/work_items/,
+  variants: restWorkItemsListVariants,
+  headers: { 'x-next-cursor': '', 'x-prev-cursor': '' },
+};
+```
+
+Activate the variant in the spec the same way as a GraphQL variant:
+
+```javascript
+setQueryVariant(restWorkItemsListVariants).statusUnlicensed();
+```
+
+Keep REST variants separate from GraphQL variants.
+Do not derive a REST response from which GraphQL variant is active. Activate each one in the spec.
+
+#### Responses with an HTTP status
+
+You do not need `respond()` for a successful response.
+Plain data from a fixture, variant, or handler is served as a 200 with that JSON body, without any wrapping.
+
+Use `respond({ status, body, headers })` from `ee_jest/integration/core/fixture_variant_schema` only to answer with another status, or to add headers to one response:
+
+- `status` is required, because `respond()` replaces the default 200.
+- `body` is served as JSON.
+  Leave it out for an empty response.
+- `headers` is an object of header names and values.
+  On a REST endpoint, they are laid over the endpoint's own `headers`.
+
+Use it wherever a REST endpoint takes a response body: a variant, the endpoint's `response`, or its `resolve` function.
+`resolve` receives `{ body, searchParams, params }` from the request and wins over `variants` and `response`:
+
+```javascript
+export default defineRestFixtureVariants({
+  query: 'restJobLog',
+  variants: {
+    BASE: trace,
+    // Rails answers 204 for a job with no log.
+    NO_TRACE: respond({ status: 204 }),
+    FORBIDDEN: respond({ status: 403, body: { message: '403 Forbidden' } }),
+    RATE_LIMITED: respond({ status: 429, headers: { 'retry-after': '60' } }),
+  },
+});
+```
+
+```javascript
+export const myFeatureRestEndpoints = [
+  // The endpoint always fails.
+  { method: 'get', path: /\/-\/metrics/, response: respond({ status: 404 }) },
+  // The answer depends on the request.
+  {
+    method: 'get',
+    path: /\/-\/search/,
+    resolve: ({ searchParams }) =>
+      searchParams.get('q') ? searchResults : respond({ status: 422, body: { message: 'q is missing' } }),
+  },
+];
+```
+
+GraphQL accepts `respond()` in two places: the feature resolver and a variant.
+
+In the resolver, return the `respond()` value for the operation that fails:
+
+```javascript
+export function handleMyFeatureOperation({ operationName, variables }) {
+  if (operationName === 'getIssues') return respond({ status: 500 });
+
+  const handler = OPERATION_HANDLERS[operationName];
+  if (!handler) return null;
+  return handler({ operationName, variables });
+}
+```
+
+In a variant, declare it next to the other variants and activate it with `setQueryVariant`, like any variant:
+
+```javascript
+export default defineFixtureVariants({
+  query: 'getIssues',
+  variants: {
+    BASE: getIssues,
+    SERVER_ERROR: respond({ status: 500 }),
+  },
+});
+```
+
+A variant like `SERVER_ERROR` only works when the resolver returns the handler's result as is.
+Many existing resolvers do not, so check the resolver before you add such a variant.
+Here is why.
+
+`respond({ status: 500 })` does not send anything.
+It returns a plain object, `{ status: 500 }`, that describes the response you want.
+The test framework sends the 500 only when the resolver returns that object itself.
+
+Many existing resolvers pass the handler's result to `HttpResponse.json` from `msw` first:
+
+```javascript
+const OPERATION_HANDLERS = {
+  getIssues: () => getActiveVariant('getIssues') ?? fixtures.getIssues,
+};
+
+export function handleMyFeatureOperation({ operationName }) {
+  const handler = OPERATION_HANDLERS[operationName];
+  if (!handler) return null;
+  return HttpResponse.json(handler());
+}
+```
+
+`HttpResponse.json(value)` always builds a successful response: status 200, with `value` as the JSON body.
+It treats a `respond()` value as plain data.
+When `SERVER_ERROR` is active, `handler()` returns the object `{ status: 500 }`, and `HttpResponse.json` sends it as data:
+
+| | Status the application receives | Body the application receives |
+| --- | --- | --- |
+| What you wanted | 500 | Empty |
+| What `HttpResponse.json` sends | 200 | `{ "status": 500 }` |
+
+The test does not fail with a clear error.
+The application gets a successful response with a body it does not expect.
+
+To fix it, remove `HttpResponse.json` and return the handler's result:
+
+```javascript
+export function handleMyFeatureOperation({ operationName }) {
+  const handler = OPERATION_HANDLERS[operationName];
+  if (!handler) return null;
+  return handler();
+}
+```
+
+The other variants keep working.
+Plain data, such as `BASE`, is served as a 200 without `HttpResponse.json`.
+
+A batched GraphQL request is one HTTP response.
+The first operation that answers outside the 2xx range sets the status and body of the whole batch.
+
+Use `setFixtureErrors` when the GraphQL API ran the operation and rejected it: the response is still a 200, with an `errors` array.
+Use `respond()` when the request itself fails.
+To send a GraphQL error body with a failing status, combine them: `respond({ status: 500, body: setFixtureErrors(fixture, ['Boom']) })`.
+
+Do not register a `server.use` handler only to change the status of a response.
+
+#### Paginated responses
+
+To test pagination without recording each page, declare the total with `setFixtureItemsCount` in a variant, for example `MANY_PAGES` with `itemCount: 51`.
+Then let the handler serve one page per request.
+
+`createFixturePaginator({ lookupKey, variableNames, pageSize, countKey })` from `fixture_utils.js` returns a function `(fixture, variables) => fixture` that serves one page of the connection.
+It treats every node or edge in the fixture as the full result set, and works with both `nodes` and `edges` connections.
+Create it once per connection, at module level in the handler.
+It holds no state, so operations that share variable names can share one paginator.
+Call it on every request with the served fixture and the request variables.
+
+`variableNames` maps `after`, `before`, `first`, and `last` to the operation's variable names.
+It defaults to those same names.
+`pageSize` (default `20`) is used when the request sends no `first` or `last`.
+`countKey` (default `count`) is kept at the total.
+
+The paginator synthesizes its own cursors and sets `pageInfo` (`hasNextPage`, `hasPreviousPage`, `startCursor`, `endCursor`) for the served page.
+A cursor it did not issue, such as one recorded by Rails, is reported as a missing operation and throws.
+Every page of a paginated connection must go through the paginator.
+
+Prefer recorded page fixtures when the test depends on what Rails returns for a specific page.
+The `cd` and `commits` specs do this.
+Use the paginator when only the shape of pagination matters.
+
+If the UI reads the total from a separate count query, add a matching variant for that query too.
+
+```javascript
+import { createFixturePaginator } from 'ee_jest/integration/core/fixture_utils';
+
+const paginateRepositories = createFixturePaginator({ lookupKey: 'containerRepositories' });
+
+const OPERATION_HANDLERS = {
+  getProjectContainerRepositories: ({ variables }) =>
+    paginateRepositories(
+      getActiveVariant('getProjectContainerRepositories') ?? fixtures.projectRepositories,
+      variables,
+    ),
+};
+```
+
+Declare the total in a variant the same way as any other item count:
+
+```javascript
+MANY_PAGES: setFixtureItemsCount({ fixture: base, lookupKey: 'containerRepositories', itemCount: 51 }),
+```
+
+See `ee/spec/frontend/integration/ci/pipelines/security_tab_spec.js` for an example spec.
+
+The paginator only works on GraphQL connections.
+A REST endpoint fixture serves one fixed response with fixed headers, so the fixture cannot serve more than one page.
+To page a REST list, register a `server.use` handler in the spec.
+The handler slices the rows and sets the cursor headers that the client reads.
+See `ee/spec/frontend/integration/work_items/list/pagination_spec.js` for an example spec.
+
+#### How the variant registry works
+
+`defineFixtureVariants` self-registers at module load time by adding the query to a module-level registry inside `fixture_variant_schema.js`. There are three consequences you must understand before using it:
+
+**The variant file must be imported in the feature handler.**
+`setQueryVariant` throws `"expected a query constant"` if you pass something other than a variant file's default export.
+The low-level `activateVariant(query, key)` throws `"no variants registered for query"` if the query name it is given was never registered.
+Either way, the variant file has not been imported. Import it (as a side-effect import) in the feature handler, not in the spec:
+
+```javascript
+// <feature>/handlers.js
+import './fixture_variants/my_query'; // registers myQuery on load
+```
+
+**`getActiveVariant` returns `null` for `BASE`, not the `BASE` fixture.**
+The handler must use the null-coalescing fallback pattern so the handler's own default fixture is served when no variant is active (or when the active variant is `BASE`):
+
+```javascript
+myQuery: () => getActiveVariant('myQuery') ?? myQueryFixture,
+```
+
+Prefer `??` over `||` here. `getActiveVariant` only ever returns a validated fixture object or `null`, so the two operators behave identically in practice, but `??` states the intent (fall back only when no variant is active) and keeps every handler consistent.
+
+**Each query can only be registered once.**
+`defineFixtureVariants` throws `"variants for query X are already registered"` if it runs twice for the same query name. Importing one variant file from several places is safe. The module body executes only once, so the registration runs once. The error means two different variant files declare the same `query` name, usually a copy-paste. Keep one variant file per query and import it in the feature handler.
+
+Generate a manifest of every registered query and its variant keys with `yarn integration:variants`.
+It writes a keys-only JSON file to `tmp/tests/frontend/integration_variants.manifest.json`.
+The manifest is not committed.
+It is regenerated on demand and has no maintenance cost.
+Read it to discover which variants exist for which queries.
+
+#### Test unlicensed feature states
+
+The frontend has no notion of a license.
+It renders based on what the payload contains.
+
+A license-gated feature is normally hidden by conditional rendering, either an EE component
+injection or an explicit conditional on data coming from the API.
+
+So a response where a part is missing because the namespace is not licensed for it is just another
+response shape.
+A fixture variant is what lets you produce that shape in a test.
+
+The examples in this section use the work item status widget.
+A work item page renders sidebar sections, such as assignees, labels, and status, and each section
+is called a widget.
+A widget renders when the GraphQL payload for the work item includes its data.
+The status widget is only an example.
+The same steps apply to any license-gated feature, with your own query and element substituted in.
+
+To test a feature's unlicensed state in a frontend integration test, follow these steps:
+
+1. **Record the unlicensed payload.**
+
+   A feature's Rails fixture generator stubs the whole licensed feature set once, in a global
+   `before` block, with `stub_licensed_features(licensed_features)`.
+   For example, `ee/spec/frontend/fixtures/work_items_integration.rb` does this for work item
+   fixtures.
+   To record one feature as unlicensed, call `stub_licensed_features` again inside the individual
+   `it` block, merging that one feature off onto the same set.
+
+   ```ruby
+   it "#{base_output_path}namespace_work_item_status_unlicensed.query.graphql.json" do
+     stub_licensed_features(licensed_features.merge(work_item_status: false))
+
+     query = get_graphql_query_as_string(
+       'work_items/graphql/work_item_by_iid.query.graphql'
+     )
+     post_graphql(query, current_user: user, variables: {
+       fullPath: project.full_path,
+       iid: work_item.iid.to_s
+     })
+     expect_graphql_errors_to_be_empty
+   end
+   ```
+
+   Merge onto `licensed_features` rather than passing the single feature on its own.
+   A bare hash turns every other licensed feature off too, and strips unrelated data from the
+   payload.
+
+1. **Regenerate the fixtures.**
+
+   See [Generate MSW fixtures](#generate-msw-fixtures).
+
+1. **Register the recorded fixture as a named variant, in the query's variant file.**
+
+   ```javascript
+   import namespaceWorkItemBase from 'test_fixtures/graphql/work_items/integration/namespace_work_item.query.graphql.json';
+   import namespaceWorkItemStatusUnlicensed from 'test_fixtures/graphql/work_items/integration/namespace_work_item_status_unlicensed.query.graphql.json';
+   import { defineFixtureVariants } from 'ee_jest/integration/core/fixture_variant_schema';
+
+   export default defineFixtureVariants({
+     query: 'namespaceWorkItem',
+     variants: {
+       BASE: namespaceWorkItemBase,
+       STATUS_UNLICENSED: namespaceWorkItemStatusUnlicensed,
+     },
+   });
+   ```
+
+   Record a fixture for every license state, rather than mutating or stripping down the base
+   fixture with a transform helper.
+   A recording keeps proving what Rails actually returns for an unlicensed namespace, instead of a
+   hand-made shape.
+   If `BASE` itself does not carry the feature's data, `BASE` already doubles as the "feature
+   absent" case, and no new fixture is needed.
+
+1. **Activate the variant in the spec, and assert the feature is absent.**
+
+   ```javascript
+   import { setQueryVariant } from 'ee_jest/integration/helpers/setup_utils';
+   import { namespaceWorkItem as namespaceWorkItemVariants } from 'ee_jest/integration/work_items/fixture_variants';
+
+   beforeEach(() => {
+     setQueryVariant(namespaceWorkItemVariants).statusUnlicensed();
+   });
+
+   it('shows no status on the work item', async () => {
+     // Wait on a sibling widget so the sidebar has rendered before the assertion.
+     await testHelpers.waitForElement(workItemsHelpers.findAssigneesWidget);
+
+     expect(findStatusWidget()).toBe(null);
+   });
+   ```
+
+   Pair a negative assertion with a positive one that confirms the state you expect was actually
+   reached.
+   Otherwise a false positive can pass.
+   In the example, waiting on a sibling element proves the sidebar rendered at all, so an empty
+   drawer alone cannot satisfy the negative assertion.
+
+**One variant is active per operation.**
+The registry keys variants by GraphQL operation name, and holds a single active variant per
+operation.
+Two unlicensed variants of the same query cannot be active at the same time.
+When a scenario needs several features unlicensed at once, record that combination as one
+fixture, and register it as a single variant.
+Queries that are separate operations can each have their own active variant.
+
+**A handler can read variants under a different operation key.**
+For example, in `ee/spec/frontend/integration/work_items/handlers.js` the `namespaceWorkItem`
+handler serves variants registered under the `namespaceWorkItemFeatures` operation key.
+Confirm which key the handler for your query reads, and register the variant under that key:
+
+```javascript
+setQueryVariant(namespaceWorkItemFeaturesVariants).statusUnlicensed();
+```
+
+**Another response can put the data back.**
+Responses that write onto the same cached entity can reintroduce data you expect to be missing.
+For example, the work item list rows and the work item detail query merge their widgets onto the
+same cached work item.
+The REST list payload therefore has to carry the same unlicensed shape, so the spec activates the
+`restWorkItemsList` variant too, alongside the `namespaceWorkItem` variant.
+Check that every response feeding the component under test carries the unlicensed shape.
 
 ### Assert Apollo cache integrity
 
@@ -1523,7 +2124,7 @@ mutation updates the Apollo cache does not trigger unwanted network calls becaus
 of cache mismatch.
 
 Every intercepted GraphQL operation and REST endpoint is recorded in
-`capturedRequests`. The global `test_setup.js` resets this record in `afterEach`,
+`capturedRequests`. `setupIntegrationTests` in `server.js` resets this record in `afterEach`,
 so each test starts with a clean count. You may need to manually call it in your
 own test suite if stray operations are fired after the initial reset has been called.
 
@@ -1532,13 +2133,14 @@ own test suite if stray operations are fired after the initial reset has been ca
 | `snapshotRequests()` | Returns a map of `operationName -> count` at the current point in time. |
 | `getSnapshotRequestsDiff(baseline, current)` | Returns the operations that fired between two snapshots. |
 | `expectGraphQLCalls(baseline, { expect, forbid })` | Asserts that `expect` operations fired and `forbid` operations did not. |
+| `lastRequestVariables(operationName)` | Returns the variables of the last captured call to `operationName`. Throws if the operation was never called. Useful for asserting that the correct filter variables were sent. |
 
 Take a snapshot before the action, perform the action, then assert inside
 `waitFor`. Entries in `forbid` can be strings or regular expressions to match
 operation families:
 
 ```javascript
-import { snapshotRequests, expectGraphQLCalls } from 'ee_jest/msw_integration/operation_helpers';
+import { snapshotRequests, expectGraphQLCalls } from 'ee_jest/integration/core/operation_helpers';
 
 it('updates the comment count without refetching the list', async () => {
   const baseline = snapshotRequests();
@@ -1551,7 +2153,7 @@ it('updates the comment count without refetching the list', async () => {
 
     expectGraphQLCalls(baseline, {
       expect: ['createWorkItemNote'],
-      forbid: ['getWorkItemsFullEE', 'getWorkItemsFull'],
+      forbid: ['getWorkItemsRestEE', 'getWorkItemsRest'],
     });
   });
 });
@@ -1562,9 +2164,54 @@ example, see the cache integrity regression in
 [merge request 236298](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/236298#note_3404031805),
 where creating a comment triggered an unnecessary list refetch.
 
+### Test GraphQL subscriptions
+
+The harness replaces `~/actioncable_consumer` with a mock that records each GraphQL subscription the app opens.
+To test what the app does when the server broadcasts an update, push the payload yourself:
+
+1. In `setupBeforeEach`, call `waitForAppToSubscribe(operationName)` after the mount.
+   Many apps subscribe only after their page query loads, so wait before you push.
+1. In a nested `beforeEach`, call `pushSubscriptionData(operationName, data)` with the subscription result's `data`.
+1. In the test, wait for the result in the DOM.
+
+Both helpers are exported from `test_helpers.js`.
+The harness removes every recorded subscription in `afterEach`.
+
+```javascript
+import {
+  pushSubscriptionData,
+  waitForAppToSubscribe,
+} from 'ee_jest/integration/helpers/test_helpers';
+
+setupBeforeEach(async () => {
+  mountPipelinesList();
+
+  await waitForAppToSubscribe('pipelineStatusesUpdated');
+});
+
+describe('when a new pipeline is created', () => {
+  beforeEach(() => {
+    pushSubscriptionData('pipelineStatusesUpdated', {
+      ciPipelineStatusesUpdated: { id: newPipeline.id },
+    });
+  });
+
+  it('shows the new pipeline first', async () => {
+    await waitForAssertion(() => {
+      expect(findPipelineRows()[0]).toBe(findPipelineRow(newPipeline));
+    });
+  });
+});
+```
+
+If the app fetches data in response to the payload, record that response like any other query.
+In this example, the pipelines list fetches the new pipeline from a recorded fixture.
+
+The mock does not call the subscription's `connected` callback, so the `onSubscriptionConfirmed` context option never runs.
+
 ### Write a test file
 
-Test files live under `ee/spec/frontend/msw_integration/` in a subdirectory that
+Test files live under `ee/spec/frontend/integration/` in a subdirectory that
 mirrors the feature area. Each file should:
 
 1. Create a router with `assignRouter` from `test_helpers.js` instead of
@@ -1574,10 +2221,90 @@ mirrors the feature area. Each file should:
    real `apolloProvider`. `fullMount` wraps `mount` from `@vue/test-utils`
    and automatically attaches to `document.body`.
 1. Use `waitFor` from `@testing-library/dom` after actions that trigger
-   API calls.
-1. Interact with the UI through native DOM APIs (`.click()`,
-   `.dispatchEvent()`, `.querySelector()`).
+   API calls. Boot the app in `setupBeforeEach`: every wait inside it,
+   including waits inside helpers it calls, gets a longer timeout than the
+   rest of the spec. Any other wait that takes more than two seconds is logged
+   as `[integration] slow wait`, because it is close to the three second
+   timeout (six seconds on CI). A setup wait close to its own ceiling is logged as
+   `[integration] slow setup wait`. Slow waits and tests
+   that time out are listed at the end of a local `yarn jest:integration` run,
+   and in the test result summary comment on the merge request. A slow wait or
+   slow setup wait in a spec your merge request changes fails the
+   `jest-integration` jobs, unless the spec is listed in
+   `ee/spec/frontend/integration/helpers/slow_wait_allowlist.txt`.
+   When you fix a listed spec, remove it from that file. Do not add specs to it.
+   A local run fails the test on a wait that would be slow on CI, with
+   `ProjectedSlowWaitError`, unless the spec is in that file.
+1. Locate elements with Testing Library `screen` queries
+   (`screen.queryByTestId()`, `screen.queryByRole()`) and interact with
+   them through native DOM APIs (`.click()`, `.dispatchEvent()`).
 1. Assert on the DOM, not on Vue component state.
+
+#### Mount the root app, not a child component
+
+Mount the same Vue component that the page entrypoint mounts.
+If a test mounts a child component or a router page component instead, the test still passes.
+But it skips the router, the app shell, and the Apollo setup at the root, so it is a component test, not an integration test.
+
+To find the root app, open the entrypoint for the page.
+The root app is the component that the entrypoint passes to `initVueApp`, `initSimpleApp`, or `new Vue`.
+For example, `app/assets/javascripts/work_items/index.js` mounts `~/work_items/components/app.vue` with `initVueApp`:
+
+```javascript
+// Do: mount the root app, and navigate to the page under test
+import WorkItemsRoot from '~/work_items/components/app.vue';
+
+// Don't: mount one widget of the page
+import WorkItemLabels from '~/work_items/components/work_item_labels.vue';
+```
+
+If the page has a bootstrap function that mounts the app, you can call it instead.
+For more information, see [Register apps booted by their page bootstrap](#register-apps-booted-by-their-page-bootstrap).
+
+During review, check which component a new spec mounts, including mounts inside shared helpers such as `test_setup.js`.
+
+#### Enable feature flags
+
+The integration test harness installs the same Vue plugins as a real GitLab page.
+Components read feature flags through the `glFeatures` inject.
+The inject comes from `window.gon.features`.
+
+Use `setFeatureFlags` before you mount a component:
+
+```javascript
+import { setFeatureFlags } from 'ee_jest/integration/helpers/setup_utils';
+
+setFeatureFlags({ myFeatureFlag: true });
+
+fullMount(...);
+```
+
+Do not pass `glFeatures` through `provide`. Nested components do not receive it.
+
+The harness resets `window.gon` before each test. You do not need to remove the flags after the test.
+
+#### Enable licensed features
+
+Components read licensed features through the `glLicensedFeatures` inject.
+The inject comes from `window.gon.licensed_features`.
+
+Use `setLicensedFeatures` before you mount a component:
+
+```javascript
+import { setLicensedFeatures } from 'ee_jest/integration/helpers/setup_utils';
+
+setLicensedFeatures({ fileLocks: true });
+
+fullMount(...);
+```
+
+Do not pass `glLicensedFeatures` through `provide`, and do not assign
+`window.gon.licensed_features` directly. The harness resets `window.gon`
+before each test, so you do not need to remove the features after the test.
+
+This helper only controls what the frontend reads from `gon`. A GraphQL or REST
+response that drops a field for an unlicensed namespace is a different concern.
+For that, see [Test unlicensed feature states](#test-unlicensed-feature-states).
 
 #### Prefer DOM assertions over Vue Test Utils wrappers
 
@@ -1597,6 +2324,7 @@ Use native DOM equivalents instead:
 
 | Vue Test Utils | DOM equivalent |
 |---|---|
+| `.find('[data-testid="foo"]')` | `screen.queryByTestId('foo')` |
 | `.find(selector)` | `.querySelector(selector)` |
 | `.trigger('click')` | `.click()` |
 | `.trigger('submit')` | `.dispatchEvent(new Event('submit', { bubbles: true }))` |
@@ -1604,6 +2332,207 @@ Use native DOM equivalents instead:
 | `.attributes('name')` | `.getAttribute('name')` or `.dataset` |
 | `.exists()` | `!== null` |
 | `.setValue(val)` | `el.value = val; el.dispatchEvent(new Event('input', { bubbles: true }))` |
+
+#### Prefer `screen` queries over `document.querySelector` for test IDs
+
+When locating elements by `data-testid` attribute, use `screen.queryByTestId`
+or `screen.queryAllByTestId` (both exported from `@testing-library/vue` and
+re-exported by the suite's `test_helpers.js`) instead of raw
+`document.querySelector` or `document.querySelectorAll` calls. Unlike
+`querySelector`, `queryByTestId` returns `null` when nothing matches and
+throws when more than one element matches, so ambiguous selectors are caught
+immediately rather than silently resolved to the first result.
+
+```javascript
+// Bad
+const findResult = () => document.querySelector('[data-testid="result"]');
+
+// Good
+const findResult = () => screen.queryByTestId('result');
+```
+
+Higher-priority queries in the
+[Testing Library query priority](https://testing-library.com/docs/queries/about/#priority),
+such as `screen.queryByRole` or `screen.queryByLabelText`, locate elements the
+way users and assistive technology do. A role query only matches when the
+element exposes the right role and accessible name, so it doubles as an
+accessibility check. Prefer them for one-shot assertions, but prefer test IDs
+for finders you poll on: role queries are expensive to re-run on a fully
+mounted page (see the next section). Raw `querySelector` remains acceptable
+for scoping a search inside an already-found element, and for selectors
+Testing Library cannot express (for example, class or ID selectors).
+
+#### Scope the queries you poll on
+
+Scoping a query with `within` to the region under test is good practice for
+any query type in a full mount: the entire page is rendered, so an unscoped
+query can match an unrelated sidebar, drawer, or breadcrumb, and a narrower
+scope means less work per call.
+
+For role queries inside a poll, scoping is essential. `ByRole` runs a
+visibility check and computes an accessible name for every candidate element
+in scope, and `waitFor` re-runs its callback on every poll tick and DOM
+mutation. In a `fullMount` the default scope is the entire application tree,
+so an unscoped polled role query re-walks the whole page every tick. One
+real-world wait took 5470 ms by role and 78 ms by test ID. This is a
+[known open issue in Testing Library](https://github.com/testing-library/dom-testing-library/issues/820).
+Address the container by test ID and use the role query inside it:
+
+```javascript
+// Bad - re-walks the whole mounted app on every poll tick
+const findSubmit = () => screen.queryByRole('button', { name: /submit/i });
+await waitForElement(findSubmit);
+
+// Good - test ID addresses the container, role selects inside it
+const findSubmit = () => {
+  const form = screen.queryByTestId('merge-request-form');
+  return form ? within(form).queryByRole('button', { name: /submit/i }) : null;
+};
+await waitForElement(findSubmit);
+```
+
+The null guard is not optional: `within(null)` throws when the container is
+absent on the first tick. Both `screen` and `within` are re-exported from the
+suite's `test_helpers.js`.
+
+Role queries work best in one-shot assertions, where the accessible name is
+the thing under test and the query runs only once:
+
+```javascript
+// Good - one-shot assertion, and the accessible name is the thing under test
+expect(
+  within(findToolbar()).queryByRole('button', { name: 'Mark to-do items done' }),
+).not.toBe(null);
+
+// Bad - same query, but now it runs on every tick of the wait
+await waitForElement(() =>
+  within(findToolbar()).queryByRole('button', { name: /mark to-do/i }),
+);
+```
+
+One caveat: content rendered in portals (`GlModal`, dropdowns, tooltips)
+escapes its parent container in the DOM, so don't scope past a portal
+boundary. Query portaled content from `screen`.
+
+#### Don't let the accessible name double as state
+
+A toggle that relabels itself is one element, not two. Keying finders off the
+label silently returns `null` when the copy changes, which reads as "element
+missing" rather than "label changed", the wrong signal when developing.
+Address the element once and read its state from ARIA:
+
+```javascript
+// Bad - two finders for one button, and both break on a copy change
+const findMarkDone = () => screen.queryByRole('button', { name: /mark to-do items done/i });
+const findAddTodo = () => screen.queryByRole('button', { name: /add a to-do item/i });
+
+// Good - address the element once, read its state from ARIA
+const findTodoToggle = () => screen.queryByTestId('todos-toggle');
+const todoIsPending = () => findTodoToggle()?.getAttribute('aria-pressed') === 'true';
+```
+
+#### Separate setup waits from assertion waits
+
+A wait covers either an operation or a UI change.
+When the app boots, opens a view, or loads a page of data, it compiles and
+fetches everything the page needs.
+That work is an operation.
+It belongs in `setupBeforeEach`, a global in integration specs that works like
+`beforeEach`.
+Every wait that runs inside it gets the setup budget, including the waits
+inside helpers it calls, so helpers keep their regular signatures.
+The UI change you assert on belongs in the test body, in `waitFor` or one of
+the helpers below.
+
+Each test boots on the setup budget once.
+`setupBeforeEach` can sit at any depth, so a `when X` block that needs its own
+mount can boot there.
+ESLint flags a `setupBeforeEach` below another one, or two in the same block.
+Hooks below the boot use `beforeEach` and get the regular budget, like test
+bodies.
+
+A test body wait that also covers the boot hides the cost of the boot inside
+the assertion.
+Such a wait passes locally and fails on a starved CI runner, and the failure
+reads as a broken assertion rather than a slow boot.
+A CI runner is several times slower than your machine, so a wait that is slow
+on CI usually passes quickly in a local run.
+A local run projects each wait outside `setupBeforeEach` onto CI: the CPU time
+the wait uses is multiplied by nine, and its idle time, such as a debounce, is
+added as is.
+A wait projected over two seconds throws `ProjectedSlowWaitError`, so the test
+fails on the line of the slow wait.
+The projection is tuned for one spec file at a time. A full local run loads
+your machine and fails more waits.
+To log projected slow waits instead of failing them, for one run, set
+`JEST_INTEGRATION_FAIL_ON_SLOW=0`.
+
+When a wait is logged as `[integration] slow wait` or fails with
+`ProjectedSlowWaitError`, find out why it is slow first. Most slow waits are
+avoidable.
+If it covers the boot, move the boot into `setupBeforeEach`.
+Do not move the action under test into `setupBeforeEach` to escape the
+regular budget: `setupBeforeEach` reaches the state, and the test body
+performs the action under test.
+
+```javascript
+// Bad - the first wait covers the boot, on the assertion budget
+it('opens an image', async () => {
+  mountProjectRegistry();
+
+  (await waitForElement(() => findImageLinks()[0])).click();
+
+  await waitFor(() => {
+    expect(findImageTitle()).not.toBe(null);
+  });
+});
+
+// Good - the boot on the setup budget, the view and the assertion on the regular one
+setupBeforeEach(async () => {
+  mountProjectRegistry();
+
+  await waitFor(() => {
+    expect(findImageLinkTexts()).toEqual(['alpine', 'nginx']);
+  });
+});
+
+describe('when an image is opened', () => {
+  beforeEach(async () => {
+    findImageLinks()[0].click();
+
+    await waitForElement(findImageTitle);
+  });
+
+  it('shows the image title', () => {
+    expect(getText(findImageTitle())).toBe('alpine');
+  });
+});
+```
+
+When a wait outside `setupBeforeEach` cannot be made faster, pass an explicit
+`timeout` and disable the ESLint rule on that line with the reason.
+The wait is still logged.
+
+```javascript
+// eslint-disable-next-line no-restricted-syntax -- <why this cannot be faster>
+await waitFor(() => expect(findRow()).not.toBe(null), { timeout: 6000 });
+```
+
+The following helpers from `ee_jest/integration/helpers/test_helpers` cover common async interaction patterns:
+
+| Helper | Description |
+|---|---|
+| `waitForElement(finder)` | Polls until `finder()` returns a non-null element, then returns it. |
+| `waitForElementToBeNull(finder)` | Polls until `finder()` returns `null`. Use to assert an element disappears. |
+| `waitAndClick(finder)` | Waits for an element to appear, then clicks it. |
+| `waitAndSetValue(finder, value[, eventType])` | Waits for an input to appear, then sets its value and dispatches an event. |
+| `findButtonByLabel(label, container)` | Returns the button with the matching `aria-label`, or `null`. Computes no styles, so it is fast. |
+| `findButtonContainingText(text, container)` | Returns the button that contains the matching visible text, or `null`. Computes no styles, so it is fast. |
+| `findButtonByText(text[, container])` | Returns the first button matching `text` by visible label or aria-label. Slow, because it computes styles for every candidate button and its child nodes. Prefer `findButtonByLabel` or `findButtonContainingText`. |
+| `setInputValue(input, value[, eventType])` | Sets a value on an input and dispatches the event synchronously. |
+| `waitForAssertion(fn)` | Wraps a plain assertion function in `waitFor`. Use when you only need to wait, not find an element. |
+| `getText(el)` | Returns normalized whitespace text content of `el`. Equivalent to VTU `.text()`. |
+| `findByGraphQLId(graphqlId, getIdFromGraphQLId[, prefix])` | Finds a DOM element whose `id` is derived from a GraphQL ID. |
 
 Here is a minimal example:
 
@@ -1614,7 +2543,7 @@ import { waitFor } from '@testing-library/dom';
 import { apolloProvider } from '~/graphql_shared/issuable_client';
 import { createRouter } from '~/my_feature/router';
 import MyApp from '~/my_feature/components/app.vue';
-import { assignRouter, fullMount, waitForElement, getText } from '../test_helpers';
+import { assignRouter, fullMount, screen, waitForElement, getText } from 'ee_jest/integration/helpers/test_helpers';
 
 Vue.use(VueApollo);
 
@@ -1624,8 +2553,7 @@ describe('My feature test', () => {
     routerPath: 'my_feature',
   });
 
-  const findResult = () =>
-    document.querySelector('[data-testid="result"]');
+  const findResult = () => screen.queryByTestId('result');
 
   const createComponent = () => {
     fullMount(MyApp, {
@@ -1644,12 +2572,10 @@ describe('My feature test', () => {
   it('renders the page and responds to user interaction', async () => {
     createComponent();
 
-    const el = await waitForElement(
-      () => document.querySelector('[data-testid="my-element"]'),
-    );
+    const el = await waitForElement(() => screen.queryByTestId('my-element'));
     expect(el).not.toBe(null);
 
-    document.querySelector('[data-testid="my-button"]').click();
+    screen.getByTestId('my-button').click();
 
     await waitFor(() => {
       expect(getText(findResult())).toContain('Updated');
@@ -1675,30 +2601,139 @@ Key differences from unit tests:
   compatibility.
 - Do not mock child components. The goal is to test how they work
   together.
-- Reset the Apollo cache in `beforeEach` to prevent state from
-  leaking between tests.
+- Reset the Apollo cache in `beforeEach` to prevent state leaking
+  between tests. The test harness also cancels in-flight Apollo
+  operations, as MSW 2 streams response bodies across event-loop
+  ticks and tests can finish mid-read.
 - Do not add `afterEach` cleanup for wrapper destruction or Apollo
   client teardown. The global `test_setup.js` handles router resets,
   wrapper destroy and metadata cleanup.
 - Server lifecycle (`server.listen`, `server.resetHandlers`,
-  `server.close`) is handled globally by `test_setup.js`. Do not add
-  these calls in individual test files.
+  `server.close`) is handled globally by `setupIntegrationTests` in
+  `server.js`. Do not add these calls in individual test files.
 
-### Run MSW integration tests
+### Test polling in unit tests
 
-Run all MSW integration tests:
+Polling is internal to the frontend.
+It is how the app keeps its state in sync with the backend, not something the user does.
+Like in a Capybara feature test, do not test polling in a frontend integration test.
+Test the poll interval, and the logic that starts, pauses, and stops polling, in a unit or component test with fake timers.
+For more information, see [Do not choose a frontend integration test when](testing_levels.md#do-not-choose-a-frontend-integration-test-when).
+
+Frontend integration tests run on real timers, because `createFrontendIntegrationConfig` sets `fakeTimers: { enableGlobally: false }`.
+Every poll a test waits for costs the full interval in real time.
+The test timeout is 7 seconds locally and 20 seconds in CI.
+
+The page under test can still poll in the background.
+When it does:
+
+- Do not wait for a poll.
+  For example, do not switch the fixture variant with `setQueryVariant` in the middle of a test and wait for the next poll to pick it up.
+  Instead, choose a fixture that is already in the state you assert on.
+- When a query polls only in some states, the fixture decides whether the page polls at all.
+  For example, the job details page stops polling the job log after the job is complete, so a fixture of a finished job does not poll.
+  Choose the fixture state on purpose.
+- Assert the result of a mutation right after the action, well inside one poll interval.
+  Each poll returns the recorded fixture again, which overwrites what the mutation wrote to the Apollo cache.
+  After one interval, the UI goes back to the state of the fixture.
+- If the new state must last longer than one interval, make the handler stateful.
+  The mutation handler sets a variable, the polled query returns a recorded "after" fixture while the variable is set, and the domain mount helper resets the variable.
+  For an example, see the path lock state in `ee/spec/frontend/integration/repository/handlers.js`.
+  Record the "after" state as a fixture.
+  Do not edit a fixture by hand.
+- Do not list a polled query in the `forbid` option of `expectGraphQLCalls`.
+  A poll can fire inside the assertion window and make the test flaky.
+  Forbid only queries that do not poll.
+
+You do not need to stop Apollo polling at teardown.
+The harness destroys `fullMount` wrappers and tears down apps passed to `registerBootstrappedApp` after each test, which stops their Apollo queries.
+A poll that runs on its own timer, such as `setTimeout` or `~/lib/utils/poll`, stops only if the component clears it when it is destroyed.
+
+### Register apps booted by their page bootstrap
+
+Most specs mount a component with `fullMount`.
+Some feature areas instead call the real page bootstrap function, for example the default export of `ee/security_orchestration/init_security_policies_list`.
+That function is what parses the HAML `data` attributes into the app's `provide` values, and covering that wiring is the point of the spec.
+
+An app created this way is not a Vue Test Utils wrapper, so `enableAutoDestroy` does not tear it down.
+Pass the app the bootstrap returns to `registerBootstrappedApp`.
+The harness then unmounts it and removes its root element in `afterEach`, and clears its Apollo cache in the next `beforeEach`.
+The app replaces its mount element, so specs do not remove it themselves.
+
+```javascript
+import { registerBootstrappedApp } from 'ee_jest/integration/helpers/test_helpers';
+
+export function mountMyApp() {
+  const el = document.createElement('div');
+  Object.assign(el.dataset, MY_APP_DATASET);
+  document.body.appendChild(el);
+
+  return registerBootstrappedApp(initMyApp(el));
+}
+```
+
+If the app renders [panel actions](../fe_guide/page_layouts.md#panel-actions) with `PanelActionsPortal`, create the mount element with `createPaneledPage`.
+The helper adds the `.js-paneled-view` wrapper and the portal target that the actions render into, and removes the previous page with the same test ID:
+
+```javascript
+import { createPaneledPage, registerBootstrappedApp } from 'ee_jest/integration/helpers/test_helpers';
+
+export function mountMyApp() {
+  const page = createPaneledPage('my-page', '<div id="js-my-app"></div>');
+  const el = page.querySelector('#js-my-app');
+  Object.assign(el.dataset, MY_APP_DATASET);
+
+  return registerBootstrappedApp(initMyApp(el));
+}
+```
+
+Registration fails when the bootstrap returns no app, which usually means its mount element was missing.
+It also fails when the app exposes no Apollo client, because a cache the harness never sees is never cleared, which surfaces as an unrelated test failing later.
+
+Some domains still need their own `afterEach` for state the harness cannot reach, such as websocket, workflow stream, and panel storage teardown: the `ai_duo_panel` specs register a `teardownDuoChatTest` helper, exported from `ee/spec/frontend/integration/ai_duo_panel/test_support/test_setup.js`, in their own `afterEach`.
+
+### Test isolation for Apollo requests
+
+MSW 2 streams response bodies across multiple event-loop ticks. When a test
+finishes while Apollo is still reading a response, that read can complete
+after the next test has already started, because `cache.reset()` does not
+cancel in-flight requests. Apollo's query deduplication then reuses that
+stale response for the next test's identical query. To prevent this,
+`test_setup.js` calls `clearMountedApolloStores()` in `beforeEach`, which
+cancels in-flight fetches before each test runs. Spec files do not need to
+do anything extra beyond the usual `cache.reset()`.
+
+### Run frontend integration tests
+
+Run all frontend integration tests:
 
 ```shell
-yarn jest:msw-integration
+yarn jest:integration
 ```
 
 Run a single file:
 
 ```shell
-yarn jest:msw-integration ee/spec/frontend/msw_integration/work_items/agent_plan_spec.js
+yarn jest:integration ee/spec/frontend/integration/work_items/agent_plan_spec.js
 ```
 
-In CI, these tests run in the `jest-msw-integration` job (tier-2+ pipelines).
+In CI, tier-1 and tier-2 merge request pipelines run only the specs related to the changed files.
+Tier-3 pipelines and `master` run the full suite. See
+[Frontend integration tests](../pipelines/_index.md#frontend-integration-tests) in the pipelines guide.
+
+### Track adoption
+
+Two dashboards track the move from Capybara feature tests to frontend integration tests.
+To view them, you must have access to each dashboard's project on GitLab.com (GitLab team members only).
+
+- [MSW adoption tracker](https://msw-adoption-tracker-12a0c0.gitlab.io): a weekly snapshot of the
+  suite by feature category, with test counts, coverage, and slow waits.
+- [Plan frontend test architecture dashboard](https://plan-fe-test-dashboard-dd97db.gitlab.io):
+  its **Stage-wide integration tests** view lists every merge request labeled `msw::migration`
+  or `msw::tooling`, with the CI test result summary for each.
+
+Label your merge request `msw::migration` when it moves or adds specs, or `msw::tooling` when it
+changes the harness, its CI, or these docs.
 
 ## Test helpers
 
@@ -1790,6 +2825,10 @@ describe('FooComponent', () => {
 
 Check an example in [`spec/frontend/alert_management/components/alert_details_spec.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/ac1c9fa4c5b3b45f9566147b1c88fd1339cd7c25/spec/frontend/alert_management/components/alert_details_spec.js#L32).
 
+The single-result finders (`findByTestId`, `findComponentByTestId`, and every `find<Query>` such as `findByRole` or `findByText`) return an extended wrapper, so lookups chain: for example, `wrapper.findByTestId('item-icon').findComponentByTestId('item-cli-icon')`.
+A not-found result is passed through unchanged (`exists()` is `false`, with no further extension).
+The `findAll*` variants still return a plain `WrapperArray`.
+
 ## Testing with older browsers
 
 Some regressions only affect a specific browser version. We can install and test in particular browsers with either Firefox or BrowserStack using the following steps:
@@ -1818,7 +2857,7 @@ You can download any older version of Firefox from the releases FTP server, <htt
 
 ## Snapshots
 
-[Jest snapshot tests](https://jestjs.io/docs/snapshot-testing) are a useful way to prevent unexpected changes to the HTML output of a given component. They should **only** be used when other testing methods (such as asserting elements with `vue-tests-utils`) do not cover the required use case. To use them within GitLab, there are a few guidelines that should be highlighted:
+[Jest snapshot tests](https://jestjs.io/docs/snapshot-testing) are a useful way to prevent unexpected changes to the HTML output of a given component. They should only be used when other testing methods (such as asserting elements with `vue-tests-utils`) do not cover the required use case. To use them within GitLab, there are a few guidelines that should be highlighted:
 
 - Treat snapshots as code
 - Don't think of a snapshot file as a black box
@@ -1915,7 +2954,7 @@ it('shows the component', () => {
 })
 ```
 
-Not only that, but imagine having passed the wrong prop to your component and having the wrong visibility: the snapshot test would still pass because you would have captured the HTML **with the issue** and so unless you double-checked the output of the snapshot, you would never know that your test is broken.
+Not only that, but imagine having passed the wrong prop to your component and having the wrong visibility: the snapshot test would still pass because you would have captured the HTML with the issue and so unless you double-checked the output of the snapshot, you would never know that your test is broken.
 
 #### Example #2 - Presence of text
 
@@ -1956,7 +2995,7 @@ it('renders the paragraph text', () => {
 
 #### Example #3 - Complex HTML
 
-When we have very complex HTML, we should focus on asserting specific sensitive and meaningful points rather than capturing it as a whole. The value in a snapshot test is to **warn developers** that they might have accidentally change an HTML structure that they did not intend to change. If the output of the change is hard to read, which is often the case with complex HTML output, then **is the signal itself that something changed** sufficient? And if it is, can it be accomplished without snapshots?
+When we have very complex HTML, we should focus on asserting specific sensitive and meaningful points rather than capturing it as a whole. The value in a snapshot test is to warn developers that they might have accidentally change an HTML structure that they did not intend to change. If the output of the change is hard to read, which is often the case with complex HTML output, then is the signal itself that something changed sufficient? And if it is, can it be accomplished without snapshots?
 
 A good example of a complex HTML output is `GlTable`. Snapshot testing might feel like a good option since you can capture rows and columns structure, but we should instead try to assert text we expect or count the number of rows and columns manually.
 
@@ -2056,15 +3095,15 @@ Use a unit test if:
 ### Choose the right feature test type
 
 Once you decide a feature test is appropriate, there are two types at
-GitLab. Default to MSW integration tests because they are
-**significantly** faster.
+GitLab. Default to frontend integration tests because they are
+significantly faster.
 
-Use an **MSW integration test** (`ee/spec/frontend/msw_integration/`, EE-only) when:
+Use a **frontend integration test** (`ee/spec/frontend/integration/`, EE-only) when:
 
 - The test covers multi-component interaction on a single page (for example, list + drawer).
 - The backend responses can be represented with auto-generated fixtures.
 - You do not need to verify database state, authorization, server-side validations, or real-time updates.
-- The behavior does not differ between FOSS and EE. MSW mocks licensing, so it cannot assert FOSS-versus-licensed differences; use Capybara for those.
+- You do not need to prove that the backend gates the feature on a license, because MSW mocks that check away. Frontend behavior for an unlicensed payload is still in scope: record that payload as a fixture variant. See [Test unlicensed feature states](#test-unlicensed-feature-states).
 
 Use a **Capybara feature test** (`spec/features/`) when:
 
@@ -2072,6 +3111,51 @@ Use a **Capybara feature test** (`spec/features/`) when:
 - The test requires navigation across multiple server-rendered pages.
 - You need to verify behavior that depends on backend state not representable with fixtures.
 - You need to test a behavior that depends on multiple Vue applications on the same page
+
+#### When a test checks the database
+
+Capybara feature tests often check the database after a UI action, for example
+with `.reload` or `Model.count`. Before you move such a test to a frontend
+integration test, decide what the test is for:
+
+- If the database change is the point of the test, keep the test in Capybara.
+  For example, `allows deleting the link to the forked project` in
+  `spec/features/projects/settings/forked_project_settings_spec.rb` must prove
+  that the fork relationship is removed.
+- If the database check only stands in for what the user sees, assert the UI
+  result instead. Then you can move the test to a frontend integration test.
+
+The Capybara criteria in the previous section always come first. If the test
+checks authorization, backend state that fixtures cannot represent, or navigation
+across server-rendered pages, keep it in Capybara, even if it could assert the
+UI instead.
+
+#### Find tests to move
+
+To find Capybara feature tests that might move to frontend integration tests,
+run `fe_test_janitor` on a spec file or a directory:
+
+```shell
+tooling/bin/fe_test_janitor spec/features/work_items/
+```
+
+The tool reads the spec files as text and labels each example:
+
+- `migrate`: the example only checks Vue or GraphQL UI. It is a candidate for a
+  frontend integration test.
+- `reframe`: the example checks the database after a UI action. The tool cannot
+  tell if the database change is the point of the test. Check the example by
+  hand with the rules in [When a test checks the database](#when-a-test-checks-the-database).
+- `keep`: the example needs background jobs, third-party HTTP stubs, session or
+  cookie checks, drag and drop, file upload, or accessibility checks.
+- `partial`: the example has both `keep` and `migrate` signals.
+
+`sign_in` and factory records (`create`, `create_list`) do not make an example
+`keep`, because fixtures supply the authenticated user and the records. When no
+signal matches, the tool labels the example `keep`.
+
+The labels are suggestions, not decisions. Check each one by hand before you
+move a test.
 
 ### Capybara feature tests
 
@@ -2082,7 +3166,7 @@ A [Capybara feature test](testing_levels.md#white-box-tests-at-the-system-level-
 - Call the API.
 
 Capybara feature tests are expensive to run. Make sure you cannot achieve
-the same coverage with an [MSW integration test](#msw-integration-tests)
+the same coverage with a [frontend integration test](#frontend-integration-tests)
 before writing one.
 
 All Capybara feature tests are written in `Ruby` but often end up being written by `JavaScript` engineers, as they implement the user-facing feature. The following section assumes no prior knowledge of `Ruby` or `Capybara`, and provides a clear guideline on when and how to use these tests.
@@ -2207,7 +3291,7 @@ end
 
 Each test is in its own environment and so you must use a factory to seed the required data. For example, to create a test that takes you to the main pipeline page at the route `/namespace/project/-/pipelines/:id/`.
 
-Most feature tests at least require you to create a user, because you want to be signed in. You can skip this step if you don't have to be signed in, but as a general rule, you should **always create a user unless you are specifically testing a feature looked at by an anonymous user**. This makes sure that you explicitly set a level of permission that you can edit in the test as needed to change or test a new level of permission as the section changes. To create a user:
+Most feature tests at least require you to create a user, because you want to be signed in. You can skip this step if you don't have to be signed in, but as a general rule, you should always create a user unless you are specifically testing a feature looked at by an anonymous user. This makes sure that you explicitly set a level of permission that you can edit in the test as needed to change or test a new level of permission as the section changes. To create a user:
 
 ```ruby
   let(:user) { create(:user) }
@@ -2348,7 +3432,7 @@ confirm the operation has completed. Do not use `wait_for_requests` or
 
 #### Feature flags
 
-By default, every feature flag is enabled **regardless of the YAML definition or the flags you've set manually in your GDK**. To test when a feature flag is disabled, you must manually stub the flag, ideally in a `before do` block.
+By default, every feature flag is enabled regardless of the YAML definition or the flags you've set manually in your GDK. To test when a feature flag is disabled, you must manually stub the flag, ideally in a `before do` block.
 
 ```ruby
   stub_feature_flags(my_feature_flag: false)
@@ -2360,12 +3444,50 @@ If you are stubbing an `ee` feature flag, then use:
   stub_licensed_features(my_feature_flag: false)
 ```
 
+#### Browser console errors in feature specs
+
+A `:js` feature spec fails with `BrowserConsoleError` when the browser console logs an error during the example.
+The check runs after every example, also when the spec's own assertions pass.
+
+An error in the console often points to a real bug, even when the rest of the page still works.
+
+When a spec fails with `BrowserConsoleError`:
+
+1. Read the console messages in the failure output.
+1. Fix the error in the application code.
+1. If you cannot fix it in the same merge request, add an entry to `spec/support/browser_console_allowlist.yml`.
+   Open an issue for the fix and add its URL to the entry.
+
+An entry looks like this:
+
+```yaml
+- message: "TypeError: Cannot read properties of null (reading 'text')"
+  issue: https://gitlab.com/gitlab-org/gitlab/-/work_items/628981
+  specs:
+  - spec/features/milestones/user_creates_milestone_spec.rb
+```
+
+- `message`: the error text. The entry matches when this text occurs in the console message.
+  The comparison ignores the URL and line prefix, quotes and backslashes.
+  To match several console messages logged in a row, use `messages` with a list instead. For example,
+  vue-apollo logs a GraphQL error as a `GraphQL execution errors for ...` message followed by `Object`.
+- `specs`: the spec files or globs where the error is allowed. The entry does not hide the same error in other specs.
+- `issue`: optional. The URL of the issue that tracks the fix.
+
+When an example fails for another reason, the failure output lists all console errors, also the allowed ones.
+
+Remove the entry when you fix the error.
+`spec/support_specs/browser_console_allowlist_spec.rb` validates the file.
+
+Errors that come from the test environment and not from the application, such as blocked third-party scripts,
+are ignored for all specs by `BROWSER_CONSOLE_ERROR_FILTER` in `spec/support/helpers/browser_console_helpers.rb`.
+
+> [!note]
+> Logs are only captured when using the Chrome driver. The check does not run on `WEBDRIVER=firefox`.
+
 #### Asserting browser console errors
 
-By default, feature specs won't fail if a browser console error is found. Sometimes we want to cover that there are not
-unexpected console errors which could indicate an integration problem.
-
-To set a feature spec to fail if it encounters browser console errors, use `expect_page_to_have_no_console_errors` from
+To check the console at a specific point in an example, use `expect_page_to_have_no_console_errors` from
 the `BrowserConsoleHelpers` support module:
 
 ```ruby
@@ -2383,7 +3505,7 @@ end
 > using the Chrome driver.
 
 Sometimes, there are known console errors that we want to ignore. To ignore a set of messages, such that the test
-**will not** fail if the message is observed, you can pass an `allow:` parameter to
+will not fail if the message is observed, you can pass an `allow:` parameter to
 `expect_page_to_have_no_console_errors`:
 
 ```ruby
@@ -2401,8 +3523,8 @@ end
 
 Update the `BROWSER_CONSOLE_ERROR_FILTER` constant in `spec/support/helpers/browser_console_helpers.rb` to change
 the list of console errors that should be globally ignored. This filter is shared with the automatic check that
-runs after any failed `:js` example, so updating it changes both what `expect_page_to_have_no_console_errors`
-allows and what can raise a `BrowserConsoleError` alongside an unrelated failure.
+runs after every `:js` example, so updating it changes both what `expect_page_to_have_no_console_errors`
+allows and what can raise a `BrowserConsoleError`.
 
 ### Debugging
 

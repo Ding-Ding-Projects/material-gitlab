@@ -6,11 +6,9 @@ import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import RunnerTagsList from './runner_tags_list.vue';
 
 export default {
+  name: 'RunnerTagsFilter',
   i18n: {
     label: s__('ScanExecutionPolicy|Runner tags:'),
-    selectedTagsInformation: s__(
-      'ScanExecutionPolicy|A runner will be selected automatically from those available.',
-    ),
   },
   components: {
     SectionLayout,
@@ -58,7 +56,13 @@ export default {
           @error="$emit('error')"
           @input="handleSelection"
         />
-        <help-icon v-gl-tooltip :title="$options.i18n.selectedTagsInformation" class="gl-ml-2" />
+        <help-icon
+          v-gl-tooltip
+          :title="
+            s__('ScanExecutionPolicy|A runner will be selected automatically from those available.')
+          "
+          class="gl-ml-2"
+        />
       </div>
     </template>
   </section-layout>

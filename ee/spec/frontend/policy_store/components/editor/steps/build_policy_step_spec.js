@@ -2,20 +2,41 @@ import { GlSearchBoxByType } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import BuildPolicyStep from 'ee/policy_store/components/editor/steps/build_policy_step.vue';
+import CatalogGroup from 'ee/policy_store/components/editor/catalog_group.vue';
 import CatalogSkeleton from 'ee/policy_store/components/editor/catalog_skeleton.vue';
-import GenericConfig from 'ee/policy_store/components/editor/generic_config.vue';
+import ConfigWrapper from 'ee/policy_store/components/editor/config_wrapper.vue';
 import { emptyPolicyData } from 'ee/policy_store/components/editor/serializer';
 import { ACTIONS } from 'ee/policy_store/catalog/actions';
+import { hiddenCatalogIds } from 'ee/policy_store/catalog/hidden';
 import { RULES } from 'ee/policy_store/catalog/rules';
 import { TRIGGERS } from 'ee/policy_store/catalog/triggers';
 
+// Spelled out rather than derived from hiddenCatalogIds: an expectation computed by
+// re-running the filter under test adapts to a wrong id instead of failing on it.
+const OFFERED_TRIGGERS = [
+  'AI agent tool call requested',
+  'Project settings change requested',
+  'Project created',
+  'Project transferred',
+];
+const OFFERED_RULES = ['AI tool call control', 'Setting validation'];
+const OFFERED_ACTIONS = ['Block', 'Ask user', 'Log audit trail', 'Set project setting'];
+const hiddenRules = () =>
+  RULES.filter(({ id }) => hiddenCatalogIds({ toolCallPolicies: true }).rules.includes(id));
+
 describe('BuildPolicyStep', () => {
   let wrapper;
+  let features;
+
+  beforeEach(() => {
+    features = { ai_agent_tool_call_policies: true };
+  });
 
   // GlTabs (bootstrap-vue) registers its tabs asynchronously, so the nav links only
   // exist a tick after mount.
   const createComponent = async (policyData = {}, props = {}) => {
     wrapper = mountExtended(BuildPolicyStep, {
+      provide: { features },
       propsData: {
         policyData: { ...emptyPolicyData(), ...policyData },
         catalogs: { triggers: TRIGGERS, rules: RULES, actions: ACTIONS },
@@ -32,8 +53,12 @@ describe('BuildPolicyStep', () => {
 
   const findTabs = () => wrapper.findAll('[role="tab"]');
   const findOptions = (tab) => wrapper.findAllByTestId(`${tab}-option`);
+  // Exact match: with sibling labels like "Deployment requested" and
+  // "Deployment promoted", a substring lookup would silently depend on
+  // catalog ordering.
   const findOption = (tab, label) =>
-    findOptions(tab).wrappers.find((option) => option.text().includes(label));
+    findOptions(tab).wrappers.find((option) => option.text().trim() === label);
+  const labelsOf = (tab) => findOptions(tab).wrappers.map((option) => option.text().trim());
   const findSelected = (section) => wrapper.findAllByTestId(`${section}-selected`);
   const findAddButton = (section) => wrapper.findByTestId(`${section}-add`);
   const lastUpdate = () => {
@@ -57,7 +82,7 @@ describe('BuildPolicyStep', () => {
     it('shows only the open tab’s catalog', async () => {
       await createComponent();
 
-      expect(findOptions('triggers')).toHaveLength(1);
+      expect(labelsOf('triggers')).toEqual(OFFERED_TRIGGERS);
       expect(findOptions('rules')).toHaveLength(0);
     });
 
@@ -66,7 +91,7 @@ describe('BuildPolicyStep', () => {
 
       await openTab('rules');
 
-      expect(findOptions('rules')).toHaveLength(3);
+      expect(labelsOf('rules')).toEqual(OFFERED_RULES);
     });
 
     it('lists the actions once its tab is open', async () => {
@@ -74,25 +99,38 @@ describe('BuildPolicyStep', () => {
 
       await openTab('actions');
 
-      expect(findOptions('actions')).toHaveLength(2);
+      expect(labelsOf('actions')).toEqual(OFFERED_ACTIONS);
     });
 
-    it('groups entries by category', async () => {
-      await createComponent();
+    it('groups entries by category, in catalog order', async () => {
+      await createComponent(
+        {},
+        {
+          catalogs: {
+            triggers: [
+              { id: 'c1', label: 'Compliance one', category: 'compliance', fields: [] },
+              { id: 'e1', label: 'Enforcement one', category: 'enforcement', fields: [] },
+            ],
+            rules: [],
+            actions: [],
+          },
+        },
+      );
 
-      await openTab('rules');
-
-      expect(wrapper.text()).toContain('Advanced');
-      expect(wrapper.text()).toContain('Deployment');
+      expect(
+        wrapper.findAllComponents(CatalogGroup).wrappers.map((group) => group.props('group').label),
+      ).toEqual(['Enforcement', 'Compliance']);
     });
 
     it('marks a selected entry as pressed', async () => {
-      await createComponent({ rules: ['custom'] });
+      await createComponent({ trigger: 'project.after_create' });
 
-      await openTab('rules');
+      await openTab('triggers');
 
-      expect(findOption('rules', 'Custom Rule').attributes('aria-pressed')).toBe('true');
-      expect(findOption('rules', 'Freeze Window').attributes('aria-pressed')).toBe('false');
+      expect(findOption('triggers', 'Project created').attributes('aria-pressed')).toBe('true');
+      expect(findOption('triggers', 'Project transferred').attributes('aria-pressed')).toBe(
+        'false',
+      );
     });
 
     it('lists the catalog it receives rather than the local one', async () => {
@@ -130,7 +168,7 @@ describe('BuildPolicyStep', () => {
       await createComponent();
 
       expect(wrapper.findComponent(CatalogSkeleton).exists()).toBe(false);
-      expect(findOptions('triggers')).toHaveLength(1);
+      expect(findOptions('triggers')).toHaveLength(OFFERED_TRIGGERS.length);
     });
   });
 
@@ -142,27 +180,35 @@ describe('BuildPolicyStep', () => {
         'The available triggers could not be fetched from the Policy Store API.',
       );
       expect(findOptions('triggers')).toHaveLength(0);
-      expect(wrapper.findByTestId('triggers-no-results').exists()).toBe(false);
+      expect(wrapper.findByTestId('triggers-empty').exists()).toBe(false);
     });
 
-    it('keeps the successful tabs intact when another catalog failed', async () => {
-      await createComponent({}, { failedCatalogs: ['triggers'] });
+    describe('when another catalog failed', () => {
+      beforeEach(async () => {
+        await createComponent({}, { failedCatalogs: ['triggers'] });
 
-      await openTab('rules');
+        await openTab('rules');
+      });
 
-      expect(wrapper.findByTestId('catalogs-error').exists()).toBe(false);
-      expect(findOptions('rules')).toHaveLength(3);
+      it('keeps the successful tabs intact', () => {
+        expect(wrapper.findByTestId('catalogs-error').exists()).toBe(false);
+        expect(labelsOf('rules')).toEqual(OFFERED_RULES);
+      });
     });
 
-    it('names the open tab’s catalog when several catalogs failed', async () => {
-      await createComponent({}, { failedCatalogs: ['triggers', 'actions'] });
+    describe('when several catalogs failed', () => {
+      beforeEach(async () => {
+        await createComponent({}, { failedCatalogs: ['triggers', 'actions'] });
 
-      await openTab('actions');
+        await openTab('actions');
+      });
 
-      expect(wrapper.findByTestId('catalogs-error').text()).toContain(
-        'The available actions could not be fetched from the Policy Store API.',
-      );
-      expect(findOptions('actions')).toHaveLength(0);
+      it('names the open tab’s catalog', () => {
+        expect(wrapper.findByTestId('catalogs-error').text()).toContain(
+          'The available actions could not be fetched from the Policy Store API.',
+        );
+        expect(findOptions('actions')).toHaveLength(0);
+      });
     });
 
     it('shows no error alert by default', async () => {
@@ -176,38 +222,54 @@ describe('BuildPolicyStep', () => {
     it('selects a trigger', async () => {
       await createComponent();
 
-      findOption('triggers', 'Deployment').trigger('click');
+      findOption('triggers', 'Project created').trigger('click');
 
-      expect(lastUpdate().trigger).toBe('deployment_requested');
+      expect(lastUpdate().trigger).toBe('project.after_create');
     });
 
-    it('replaces the trigger rather than adding, since a policy stores one', async () => {
-      await createComponent({ trigger: 'deployment_requested' });
+    describe('when the selected trigger option is clicked again', () => {
+      beforeEach(async () => {
+        await createComponent({ trigger: 'project.after_create' });
 
-      await openTab('triggers');
-      findOption('triggers', 'Deployment').trigger('click');
+        await openTab('triggers');
+        findOption('triggers', 'Project created').trigger('click');
+      });
 
-      // The only trigger in scope, so re-clicking clears it rather than replacing.
-      expect(lastUpdate().trigger).toBeNull();
+      it('clears the trigger', () => {
+        expect(lastUpdate().trigger).toBeNull();
+      });
     });
 
-    it('clears the trigger config together with the selection', async () => {
+    it('replaces the selected trigger and clears its config, since a policy stores one', async () => {
       await createComponent({
-        trigger: 'deployment_requested',
+        trigger: 'project.after_create',
         triggerConfig: { environment: 'production' },
       });
 
       await openTab('triggers');
-      findOption('triggers', 'Deployment').trigger('click');
+      findOption('triggers', 'Project transferred').trigger('click');
+
+      expect(lastUpdate().trigger).toBe('project.after_transfer');
+      expect(lastUpdate().triggerConfig).toEqual({});
+    });
+
+    it('clears the trigger config together with the selection', async () => {
+      await createComponent({
+        trigger: 'project.after_create',
+        triggerConfig: { environment: 'production' },
+      });
+
+      await openTab('triggers');
+      findOption('triggers', 'Project created').trigger('click');
 
       expect(lastUpdate().triggerConfig).toEqual({});
     });
 
     it('shows the selected trigger in the right panel', async () => {
-      await createComponent({ trigger: 'deployment_requested' });
+      await createComponent({ trigger: 'project.after_create' });
 
       expect(findSelected('triggers')).toHaveLength(1);
-      expect(findSelected('triggers').at(0).text()).toContain('Deployment');
+      expect(findSelected('triggers').at(0).text()).toContain('Project created');
     });
   });
 
@@ -216,18 +278,22 @@ describe('BuildPolicyStep', () => {
       await createComponent({ rules: ['custom'] });
 
       await openTab('rules');
-      findOption('rules', 'Freeze Window').trigger('click');
+      findOption('rules', 'Setting validation').trigger('click');
 
-      expect(lastUpdate().rules).toEqual(['custom', 'calendar']);
+      expect(lastUpdate().rules).toEqual(['custom', 'setting_validation']);
     });
 
-    it('removes a rule when its catalog entry is clicked again', async () => {
-      await createComponent({ rules: ['custom', 'calendar'] });
+    describe('when the selected rule catalog entry is clicked again', () => {
+      beforeEach(async () => {
+        await createComponent({ rules: ['setting_validation', 'calendar'] });
 
-      await openTab('rules');
-      findOption('rules', 'Custom Rule').trigger('click');
+        await openTab('rules');
+        findOption('rules', 'Setting validation').trigger('click');
+      });
 
-      expect(lastUpdate().rules).toEqual(['calendar']);
+      it('removes a rule', () => {
+        expect(lastUpdate().rules).toEqual(['calendar']);
+      });
     });
 
     it('shows each selected rule in the right panel', async () => {
@@ -256,36 +322,40 @@ describe('BuildPolicyStep', () => {
     it('renders the config form for a selected rule with fields', async () => {
       await createComponent({ rules: ['environment'] });
 
-      expect(wrapper.findComponent(GenericConfig).props('fields')).toHaveLength(1);
+      expect(wrapper.findComponent(ConfigWrapper).props('fields')).toHaveLength(2);
     });
 
     it('renders no config form for the trigger, which declares no fields', async () => {
-      await createComponent({ trigger: 'deployment_requested' });
+      await createComponent({ trigger: 'project.after_create' });
 
-      expect(wrapper.findComponent(GenericConfig).exists()).toBe(false);
+      expect(wrapper.findComponent(ConfigWrapper).exists()).toBe(false);
     });
 
     it('records a rule config against that rule only', async () => {
       await createComponent({ rules: ['environment'] });
 
-      wrapper.findComponent(GenericConfig).vm.$emit('input', { environment: 'production' });
+      wrapper.findComponent(ConfigWrapper).vm.$emit('input', { environment: 'production' });
 
       expect(lastUpdate().ruleConfigs).toEqual({
         environment: { environment: 'production' },
       });
     });
 
-    it('keeps other rules’ configs when one changes', async () => {
-      await createComponent({
-        rules: ['environment', 'calendar'],
-        ruleConfigs: { calendar: { timezone: 'UTC' } },
+    describe('when a rule config changes', () => {
+      beforeEach(async () => {
+        await createComponent({
+          rules: ['environment', 'calendar'],
+          ruleConfigs: { calendar: { timezone: 'UTC' } },
+        });
+
+        wrapper.findComponent(ConfigWrapper).vm.$emit('input', { environment: 'prod' });
       });
 
-      wrapper.findComponent(GenericConfig).vm.$emit('input', { environment: 'prod' });
-
-      expect(lastUpdate().ruleConfigs).toEqual({
-        calendar: { timezone: 'UTC' },
-        environment: { environment: 'prod' },
+      it('keeps other rules’ configs', () => {
+        expect(lastUpdate().ruleConfigs).toEqual({
+          calendar: { timezone: 'UTC' },
+          environment: { environment: 'prod' },
+        });
       });
     });
   });
@@ -299,41 +369,213 @@ describe('BuildPolicyStep', () => {
       expect(lastUpdate().rules).toEqual(['calendar']);
     });
 
-    it('keeps the configs of the remaining rules when one is removed', async () => {
-      await createComponent({
-        rules: ['custom', 'calendar'],
-        ruleConfigs: { custom: { policy: 'package x' }, calendar: { timezone: 'UTC' } },
+    describe('when a rule is removed', () => {
+      beforeEach(async () => {
+        await createComponent({
+          rules: ['custom', 'calendar'],
+          ruleConfigs: { custom: { policy: 'package x' }, calendar: { timezone: 'UTC' } },
+        });
+
+        wrapper.findAllByTestId('rules-selected-remove').at(0).trigger('click');
       });
 
-      wrapper.findAllByTestId('rules-selected-remove').at(0).trigger('click');
-
-      expect(lastUpdate().ruleConfigs).toEqual({
-        custom: { policy: 'package x' },
-        calendar: { timezone: 'UTC' },
+      it('keeps the configs of the remaining rules', () => {
+        expect(lastUpdate().ruleConfigs).toEqual({
+          custom: { policy: 'package x' },
+          calendar: { timezone: 'UTC' },
+        });
       });
     });
 
-    it('clears the trigger config when the trigger is removed', async () => {
-      await createComponent({
-        trigger: 'deployment_requested',
-        triggerConfig: { environment: 'production' },
+    describe('when the trigger is removed', () => {
+      beforeEach(async () => {
+        await createComponent({
+          trigger: 'project.after_create',
+          triggerConfig: { environment: 'production' },
+        });
+
+        wrapper.findByTestId('triggers-selected-remove').trigger('click');
       });
 
-      wrapper.findByTestId('triggers-selected-remove').trigger('click');
-
-      expect(lastUpdate().trigger).toBeNull();
-      expect(lastUpdate().triggerConfig).toEqual({});
+      it('clears the trigger config', () => {
+        expect(lastUpdate().trigger).toBeNull();
+        expect(lastUpdate().triggerConfig).toEqual({});
+      });
     });
   });
 
   describe('action selection', () => {
     it('adds an action', async () => {
-      await createComponent({ actions: ['block'] });
+      await createComponent({ actions: ['log_audit_trail'] });
 
       await openTab('actions');
-      findOption('actions', 'Require approval').trigger('click');
+      findOption('actions', 'Set project setting').trigger('click');
 
-      expect(lastUpdate().actions).toEqual(['block', 'require_approval']);
+      expect(lastUpdate().actions).toEqual(['log_audit_trail', 'set_setting']);
+    });
+  });
+
+  // An event trigger disables every offered blocking action and leaves the non-blocking ones
+  // selectable. The rule runs one way only: a gate trigger disables nothing, blocking or not.
+  // The reason sentences themselves are covered by
+  // ee/spec/frontend/policy_store/catalog/compatibility_spec.js.
+  describe('action compatibility with the selected trigger', () => {
+    const findDisabledActions = () =>
+      findOptions('actions')
+        .wrappers.filter((option) => option.attributes('aria-disabled') === 'true')
+        .map((option) => option.text().trim());
+
+    describe('when the trigger runs after the change', () => {
+      beforeEach(async () => {
+        await createComponent({ trigger: 'project.after_create' });
+
+        await openTab('actions');
+      });
+
+      it('disables a blocking action', () => {
+        expect(findDisabledActions()).toEqual(['Block', 'Ask user']);
+      });
+    });
+
+    describe('when the trigger is asked before the change', () => {
+      beforeEach(async () => {
+        await createComponent({ trigger: 'project.before_settings_update' });
+
+        await openTab('actions');
+      });
+
+      it('disables only the tool call action', () => {
+        expect(findDisabledActions()).toEqual(['Ask user']);
+      });
+    });
+
+    describe('when no trigger is selected', () => {
+      beforeEach(async () => {
+        await createComponent();
+
+        await openTab('actions');
+      });
+
+      it('disables no action', () => {
+        expect(findDisabledActions()).toEqual([]);
+      });
+    });
+
+    it('deselects the rules and actions the AI agent tool call trigger cannot use', async () => {
+      await createComponent({
+        trigger: 'project.before_settings_update',
+        rules: ['setting_validation'],
+        actions: ['block', 'set_setting'],
+      });
+
+      await openTab('triggers');
+      findOption('triggers', 'AI agent tool call requested').trigger('click');
+
+      expect(lastUpdate()).toMatchObject({
+        trigger: 'ai_agent.before_tool_call',
+        rules: [],
+        actions: ['block'],
+      });
+    });
+
+    it('offers only the tool call rule for the AI agent tool call trigger', async () => {
+      await createComponent({ trigger: 'ai_agent.before_tool_call' });
+
+      await openTab('rules');
+
+      expect(
+        findOptions('rules')
+          .wrappers.filter((option) => option.attributes('aria-disabled') !== 'true')
+          .map((option) => option.text().trim()),
+      ).toEqual(['AI tool call control']);
+    });
+
+    it('offers only Block and Ask user for the AI agent tool call trigger', async () => {
+      await createComponent({ trigger: 'ai_agent.before_tool_call' });
+
+      await openTab('actions');
+
+      expect(findDisabledActions()).toEqual(['Log audit trail', 'Set project setting']);
+    });
+
+    // The config survives the deselection: only selected actions are serialized, so keeping
+    // it makes switching triggers to compare, and switching back, non-destructive.
+    it('deselects the actions a newly selected trigger disallows, keeping their config', async () => {
+      await createComponent({
+        trigger: 'project.before_settings_update',
+        actions: ['block', 'require_approval'],
+        actionConfigs: {
+          block: { message: 'Not allowed' },
+          require_approval: { roles: ['owner'] },
+        },
+      });
+
+      await openTab('triggers');
+      findOption('triggers', 'Project created').trigger('click');
+
+      expect(lastUpdate().trigger).toBe('project.after_create');
+      expect(lastUpdate().actions).toEqual([]);
+      expect(lastUpdate().actionConfigs).toEqual({
+        block: { message: 'Not allowed' },
+        require_approval: { roles: ['owner'] },
+      });
+    });
+
+    describe('when the new trigger disallows only the blocking actions', () => {
+      beforeEach(async () => {
+        await createComponent({
+          trigger: 'project.before_settings_update',
+          actions: ['block', 'require_approval', 'log_audit_trail'],
+        });
+
+        await openTab('triggers');
+        findOption('triggers', 'Project created').trigger('click');
+      });
+
+      it('keeps a non-blocking action', () => {
+        expect(lastUpdate().actions).toEqual(['log_audit_trail']);
+      });
+    });
+
+    it('keeps the config of an action the author merely deselected', async () => {
+      await createComponent({
+        trigger: 'project.before_settings_update',
+        actions: [],
+        actionConfigs: { block: { message: 'Not allowed' } },
+      });
+
+      await openTab('triggers');
+      findOption('triggers', 'Project settings change requested').trigger('click');
+
+      expect(lastUpdate().actionConfigs).toEqual({ block: { message: 'Not allowed' } });
+    });
+
+    it('ignores a click on an action the trigger disallows', async () => {
+      await createComponent({ trigger: 'project.after_create' });
+
+      await openTab('actions');
+      findOption('actions', 'Block').trigger('click');
+
+      expect(wrapper.emitted('update')).toBeUndefined();
+    });
+
+    describe('when the new trigger still allows the selected actions', () => {
+      beforeEach(async () => {
+        await createComponent({
+          trigger: 'deployment_requested',
+          actions: ['block'],
+          actionConfigs: { block: { message: 'Not allowed' } },
+        });
+
+        await openTab('triggers');
+        findOption('triggers', 'Project settings change requested').trigger('click');
+      });
+
+      it('keeps the selected actions', () => {
+        expect(lastUpdate().trigger).toBe('project.before_settings_update');
+        expect(lastUpdate().actions).toEqual(['block']);
+        expect(lastUpdate().actionConfigs).toEqual({ block: { message: 'Not allowed' } });
+      });
     });
   });
 
@@ -342,32 +584,185 @@ describe('BuildPolicyStep', () => {
       await createComponent();
 
       await openTab('rules');
-      wrapper.findComponent(GlSearchBoxByType).vm.$emit('input', 'state');
+      wrapper.findComponent(GlSearchBoxByType).vm.$emit('input', 'validation');
       await nextTick();
 
       expect(findOptions('rules')).toHaveLength(1);
-      expect(findOptions('rules').at(0).text()).toContain('Environment State');
+      expect(findOptions('rules').at(0).text()).toContain('Setting validation');
     });
 
     it('filters by description', async () => {
       await createComponent();
 
       await openTab('rules');
-      wrapper.findComponent(GlSearchBoxByType).vm.$emit('input', 'freeze periods');
+      wrapper.findComponent(GlSearchBoxByType).vm.$emit('input', 'does not match the required');
       await nextTick();
 
       expect(findOptions('rules')).toHaveLength(1);
-      expect(findOptions('rules').at(0).text()).toContain('Freeze Window');
+      expect(findOptions('rules').at(0).text()).toContain('Setting validation');
     });
 
-    it('shows a no-results message when nothing matches', async () => {
+    describe('when nothing matches', () => {
+      beforeEach(async () => {
+        await createComponent();
+
+        await openTab('rules');
+        wrapper.findComponent(GlSearchBoxByType).vm.$emit('input', 'nothing matches this');
+        await nextTick();
+      });
+
+      it('shows a no-results message', () => {
+        expect(wrapper.findByTestId('rules-empty').text()).toBe(
+          'No building blocks match your search.',
+        );
+      });
+    });
+  });
+
+  describe('entries that are not ready to be authored', () => {
+    it.each([
+      ['triggers', OFFERED_TRIGGERS],
+      ['rules', OFFERED_RULES],
+      ['actions', OFFERED_ACTIONS],
+    ])('offers exactly these %s', async (tab, labels) => {
       await createComponent();
 
+      await openTab(tab);
+
+      expect(labelsOf(tab)).toEqual(labels);
+    });
+
+    describe('when ai_agent_tool_call_policies is off', () => {
+      beforeEach(() => {
+        features = { ai_agent_tool_call_policies: false };
+        // The injected flag is the only source: a stale gon value must not reveal the entries.
+        window.gon = { features: { aiAgentToolCallPolicies: true } };
+      });
+
+      it.each([
+        ['triggers', 'AI agent tool call requested'],
+        ['rules', 'AI tool call control'],
+        ['actions', 'Ask user'],
+      ])('does not offer the tool call entry in %s', async (tab, label) => {
+        await createComponent();
+
+        await openTab(tab);
+
+        expect(labelsOf(tab)).not.toContain(label);
+      });
+    });
+
+    // The policy is still stored with that rule, so hiding it from the picker must not
+    // reduce it to a raw id in the panel the author is editing.
+    it('still names a hidden entry a policy already uses', async () => {
+      await createComponent({ rules: ['custom'] });
+
+      expect(findSelected('rules').at(0).text()).toContain('Custom Rule (Rego)');
+    });
+
+    // The hidden action is the only hidden entry carrying configuration, so a policy holding
+    // it must still offer its fields rather than stranding the stored value.
+    it('still configures a hidden action a policy already uses', async () => {
+      await createComponent({
+        actions: ['require_approval'],
+        actionConfigs: { require_approval: { roles: ['owner'] } },
+      });
+
+      expect(findSelected('actions').at(0).text()).toContain('Require approval');
+      expect(wrapper.findComponent(ConfigWrapper).props('value')).toEqual({
+        roles: ['owner'],
+      });
+    });
+
+    it('tells the author a tab offers nothing yet', async () => {
+      await createComponent(
+        {},
+        { catalogs: { triggers: TRIGGERS, rules: hiddenRules(), actions: ACTIONS } },
+      );
+
       await openTab('rules');
-      wrapper.findComponent(GlSearchBoxByType).vm.$emit('input', 'nothing matches this');
+
+      expect(wrapper.findByTestId('rules-empty').text()).toBe(
+        'No building blocks are available yet.',
+      );
+    });
+
+    // The author is likeliest to search for what used to be offered, and the search is not
+    // why it is gone.
+    it('still says so once the author searches a tab that offers nothing', async () => {
+      await createComponent(
+        {},
+        { catalogs: { triggers: TRIGGERS, rules: hiddenRules(), actions: ACTIONS } },
+      );
+
+      await openTab('rules');
+      wrapper.findComponent(GlSearchBoxByType).vm.$emit('input', 'freeze');
       await nextTick();
 
-      expect(wrapper.findByTestId('rules-no-results').exists()).toBe(true);
+      expect(wrapper.findByTestId('rules-empty').text()).toBe(
+        'No building blocks are available yet.',
+      );
+    });
+  });
+
+  describe('field errors', () => {
+    const findRuleConfig = () => wrapper.findComponent(ConfigWrapper);
+
+    it('hands a rule the blockers its own config produced', async () => {
+      await createComponent({ rules: ['custom'], ruleConfigs: {} });
+
+      expect(findRuleConfig().props('fieldErrors')).toEqual({
+        policy: 'Custom Rule (Rego) is missing Rego policy definition.',
+      });
+    });
+
+    // Only the rules the wizard names: one the author added after stepping forward is not
+    // a gap they skipped over, so it sits beside a revealed rule and stays neutral.
+    it('reveals only the rules the wizard names', async () => {
+      await createComponent(
+        { rules: ['custom', 'environment'], ruleConfigs: {} },
+        { revealedEntryIds: ['custom'] },
+      );
+
+      const forms = wrapper.findAllComponents(ConfigWrapper);
+
+      expect(forms.at(0).props('showFieldErrors')).toBe(true);
+      expect(forms.at(1).props('showFieldErrors')).toBe(false);
+    });
+
+    it('reveals nothing until the wizard names something', async () => {
+      await createComponent({ rules: ['custom'], ruleConfigs: {} });
+
+      expect(findRuleConfig().props('showFieldErrors')).toBe(false);
+    });
+
+    // Save only field-validates rules, so producing an inline message for an action would
+    // send the author after a gap the save button never reports. Asserted beside a rule
+    // that does produce one: an actions-only mount passes with the guard deleted. No action
+    // declares a validatable field today, so the guard itself stays structurally untested.
+    it('produces field errors for rules and none for actions', async () => {
+      await createComponent({
+        rules: ['custom'],
+        ruleConfigs: {},
+        actions: ['block'],
+        actionConfigs: {},
+      });
+
+      const forms = wrapper.findAllComponents(ConfigWrapper);
+
+      expect(forms.at(0).props('fieldErrors')).toEqual({
+        policy: 'Custom Rule (Rego) is missing Rego policy definition.',
+      });
+      expect(forms.at(1).props('fieldErrors')).toEqual({});
+    });
+
+    it('hands a satisfied rule nothing', async () => {
+      await createComponent({
+        rules: ['custom'],
+        ruleConfigs: { custom: { policy: 'package governance' } },
+      });
+
+      expect(findRuleConfig().props('fieldErrors')).toEqual({});
     });
   });
 
@@ -382,17 +777,21 @@ describe('BuildPolicyStep', () => {
       expect(findAddButton(section).text()).toBe(label);
     });
 
-    it('opens the matching tab when the add button is clicked', async () => {
-      await createComponent();
+    describe('when the add button is clicked', () => {
+      beforeEach(async () => {
+        await createComponent();
 
-      await findAddButton('actions').trigger('click');
+        await findAddButton('actions').trigger('click');
+      });
 
-      expect(wrapper.findByTestId('actions-tab').attributes('aria-selected')).toBe('true');
-      expect(findOptions('actions')).toHaveLength(2);
+      it('opens the matching tab', () => {
+        expect(wrapper.findByTestId('actions-tab').attributes('aria-selected')).toBe('true');
+        expect(findOptions('actions')).toHaveLength(OFFERED_ACTIONS.length);
+      });
     });
 
     it('hides the add button once the section has an entry', async () => {
-      await createComponent({ rules: ['custom'] });
+      await createComponent({ rules: ['setting_validation'] });
 
       expect(findAddButton('rules').exists()).toBe(false);
     });

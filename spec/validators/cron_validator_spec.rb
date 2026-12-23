@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe CronValidator do
-  subject do
+  subject(:validatable) do
     Class.new do
       include ActiveModel::Model
       include ActiveModel::Validations
@@ -18,19 +18,19 @@ RSpec.describe CronValidator do
   end
 
   it 'validates valid crontab' do
-    subject.cron = '0 23 * * 5'
+    validatable.cron = '0 23 * * 5'
 
-    expect(subject.valid?).to be_truthy
+    expect(validatable.valid?).to be_truthy
   end
 
   it 'validates invalid crontab' do
-    subject.cron = 'not a cron'
+    validatable.cron = 'not a cron'
 
-    expect(subject.valid?).to be_falsy
+    expect(validatable.valid?).to be_falsy
   end
 
   context 'when cron field is not allowlisted' do
-    subject do
+    subject(:validatable) do
       Class.new do
         include ActiveModel::Model
         include ActiveModel::Validations
@@ -41,9 +41,9 @@ RSpec.describe CronValidator do
     end
 
     it 'raises an error' do
-      subject.cron_partytime = '0 23 * * 5'
+      validatable.cron_partytime = '0 23 * * 5'
 
-      expect { subject.valid? }.to raise_error(StandardError, "Non-allowlisted attribute")
+      expect { validatable.valid? }.to raise_error(StandardError, "Non-allowlisted attribute")
     end
   end
 end

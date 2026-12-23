@@ -3,7 +3,6 @@
 module Vulnerabilities
   class ArchivedRecord < ::SecApplicationRecord
     include BulkInsertSafe
-    include EachBatch
     include PartitionedTable
 
     self.table_name = 'vulnerability_archived_records'

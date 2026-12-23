@@ -6,7 +6,7 @@ product_categories:
 - ai_abstraction_layer
 performance_indicator_type: []
 value_type: number
-status: active
+status: removed
 milestone: '17.8'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/177415
 time_frame:
@@ -18,3 +18,5 @@ tiers:
 - ultimate
 events:
 - name: requested_comment_temperature
+removed_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260432
+milestone_removed: '19.6'

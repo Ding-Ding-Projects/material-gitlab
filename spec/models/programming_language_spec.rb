@@ -40,14 +40,22 @@ RSpec.describe ProgrammingLanguage, feature_category: :source_code_management do
 
   describe '.most_popular' do
     before do
-      create_list(:repository_language, 3, programming_language_id: ruby.id)
-      create(:repository_language, programming_language_id: python.id)
-      create_list(:repository_language, 2, programming_language_id: swift.id)
+      create_list(:repository_language, 3, programming_language: ruby)
+      create(:repository_language, programming_language: python)
+      create_list(:repository_language, 2, programming_language: swift)
       ApplicationRecord.connection.execute('analyze repository_languages')
     end
 
     it 'returns the most popular programming languages' do
       expect(described_class.most_popular(2)).to(contain_exactly(ruby, swift))
+    end
+
+    it 'supports programming language IDs outside the integer range' do
+      language = create(:programming_language, id: 2**31, name: 'Overflow')
+      create_list(:repository_language, 2, programming_language: language)
+      ApplicationRecord.connection.execute('analyze repository_languages')
+
+      expect(described_class.most_popular).to include(language)
     end
   end
 end

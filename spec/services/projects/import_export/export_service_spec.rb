@@ -123,14 +123,26 @@ RSpec.describe Projects::ImportExport::ExportService, feature_category: :importe
       end
 
       it 'saves the project in the file system' do
-        expect(Gitlab::ImportExport::Saver).to receive(:save).with(exportable: project, shared: shared, user: user).and_return(true)
+        expect(Gitlab::ImportExport::Saver).to receive(:save).with(exportable: project, shared: shared, user: user, upload: nil).and_return(true)
 
         service.execute
       end
 
+      it "passes the after-export strategy's upload target to the saver" do
+        target = ImportExportUpload.new
+        allow(after_export_strategy).to receive(:export_upload_target).with(user).and_return(target)
+        allow(after_export_strategy).to receive(:execute).and_return(true)
+
+        expect(Gitlab::ImportExport::Saver).to receive(:save)
+          .with(hash_including(upload: target))
+          .and_return(true)
+
+        service.execute(after_export_strategy)
+      end
+
       context 'when the upload fails' do
         before do
-          expect(Gitlab::ImportExport::Saver).to receive(:save).with(exportable: project, shared: shared, user: user).and_return(false)
+          expect(Gitlab::ImportExport::Saver).to receive(:save).with(exportable: project, shared: shared, user: user, upload: nil).and_return(false)
         end
 
         it 'notifies the user of an error' do
@@ -231,8 +243,7 @@ RSpec.describe Projects::ImportExport::ExportService, feature_category: :importe
 
       it 'fails' do
         expected_message =
-          "User with ID: %s does not have required permissions for Project: %s with ID: %s" %
-          [another_user.id, project.name, project.id]
+          format("User with ID: %s does not have required permissions for Project: %s with ID: %s", another_user.id, project.name, project.id)
         expect { service.execute }.to raise_error(Gitlab::ImportExport::Error).with_message(expected_message)
       end
     end

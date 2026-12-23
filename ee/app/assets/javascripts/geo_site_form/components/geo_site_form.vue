@@ -2,19 +2,15 @@
 import { GlButton } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapActions, mapGetters, mapState } from 'vuex';
-import { __ } from '~/locale';
 import { visitUrl } from '~/lib/utils/url_utility';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { BLOB_DOWNLOAD_TIMEOUT } from '../constants';
 import GeoSiteFormCapacities from './geo_site_form_capacities.vue';
 import GeoSiteFormCore from './geo_site_form_core.vue';
 import GeoSiteFormSelectiveSync from './geo_site_form_selective_sync.vue';
 
 export default {
   name: 'GeoSiteForm',
-  i18n: {
-    saveChanges: __('Save changes'),
-    cancel: __('Cancel'),
-  },
   components: {
     GlButton,
     GeoSiteFormCore,
@@ -50,6 +46,7 @@ export default {
         selectiveSyncOrganizationIds: [],
         reposMaxCapacity: 25,
         filesMaxCapacity: 10,
+        blobDownloadTimeout: BLOB_DOWNLOAD_TIMEOUT.default,
         verificationMaxCapacity: 100,
         containerRepositoriesMaxCapacity: 10,
         minimumReverificationInterval: 7,
@@ -109,9 +106,9 @@ export default {
         variant="confirm"
         :disabled="formHasError"
         @click="saveGeoSite(siteData)"
-        >{{ $options.i18n.saveChanges }}</gl-button
+        >{{ __('Save changes') }}</gl-button
       >
-      <gl-button id="site-cancel-button" @click="redirect">{{ $options.i18n.cancel }}</gl-button>
+      <gl-button id="site-cancel-button" @click="redirect">{{ __('Cancel') }}</gl-button>
     </section>
   </form>
 </template>

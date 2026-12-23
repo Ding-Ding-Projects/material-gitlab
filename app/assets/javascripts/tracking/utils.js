@@ -206,7 +206,7 @@ export const validateEvent = (event) => {
   if (event && /\s/.test(event)) {
     // Override gon.feature_category as this code loads on all pages
     Sentry.captureException(new Error(`Event name should not contain whitespace: ${event}`), {
-      tags: { feature_category: 'product_analytics' },
+      tags: { feature_category: 'application_instrumentation' },
     });
   }
 };

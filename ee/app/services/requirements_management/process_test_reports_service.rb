@@ -5,7 +5,6 @@
 
 module RequirementsManagement
   class ProcessTestReportsService < BaseService
-    include Gitlab::Allowable
     include Gitlab::Utils::StrongMemoize
 
     def initialize(build)
@@ -17,7 +16,8 @@ module RequirementsManagement
       return if @build.project.issues.with_issue_type(:requirement).empty?
       return if test_report_already_generated?
 
-      raise Gitlab::Access::AccessDeniedError unless can?(@build.user, :create_requirement_test_report, @build.project)
+      raise Gitlab::Access::AccessDeniedError unless Ability.allowed?(@build.user, :create_requirement_test_report,
+        @build.project)
 
       # Until old requirement iids are deprecated in favor of work items
       # we keep parsing two kinds of reports to toggle requirements status:

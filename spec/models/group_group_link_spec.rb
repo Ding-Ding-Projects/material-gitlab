@@ -14,7 +14,7 @@ RSpec.describe GroupGroupLink, feature_category: :groups_and_projects do
 
     it { is_expected.to validate_presence_of(:shared_group) }
 
-    it do
+    it 'validates shared_group_id is unique per shared_with_group' do
       is_expected.to(
         validate_uniqueness_of(:shared_group_id)
           .scoped_to(:shared_with_group_id)
@@ -24,9 +24,9 @@ RSpec.describe GroupGroupLink, feature_category: :groups_and_projects do
     it { is_expected.to validate_presence_of(:shared_with_group) }
     it { is_expected.to validate_presence_of(:group_access) }
 
-    it do
+    it 'validates group_access is a valid access level, including minimal access' do
       is_expected.to(
-        validate_inclusion_of(:group_access).in_array(Gitlab::Access.values))
+        validate_inclusion_of(:group_access).in_array(Gitlab::Access.values_with_minimal_access))
     end
   end
 
@@ -226,5 +226,111 @@ RSpec.describe GroupGroupLink, feature_category: :groups_and_projects do
 
     it { expect(described_class.search(group.name, include_parents: true)).to eq([group_group_link]) }
     it { expect(described_class.search('not-a-group-name')).to be_empty }
+  end
+
+  describe 'database triggers on group_group_links', feature_category: :permissions do
+    let_it_be(:shared_group) { create(:group) }
+    let_it_be(:invited_group) { create(:group) }
+    let_it_be(:user) { create(:user) }
+
+    def share_changes
+      Authz::ProjectAuthorizations::RefreshEvent.group_group_link
+        .where(target_id: invited_group.id, scope_id: shared_group.id)
+    end
+
+    def captured
+      Authz::ProjectAuthorizations::RefreshEvent.user_in_group.where(scope_id: shared_group.id)
+    end
+
+    def captured_for(user)
+      captured.where(target_id: user.id)
+    end
+
+    def subtree_refreshes(group)
+      Authz::ProjectAuthorizations::RefreshEvent.namespace_subtree.where(target_id: group.id)
+    end
+
+    it 'queues a share change when a group is shared' do
+      expect { create(:group_group_link, shared_group: shared_group, shared_with_group: invited_group) }
+        .to change { share_changes.count }.by(1)
+    end
+
+    # delete and update_all skip callbacks, so only the trigger can queue these.
+    it "captures the invited group's members when a share is removed" do
+      link = create(:group_group_link, shared_group: shared_group, shared_with_group: invited_group)
+      invited_group.add_developer(user)
+
+      expect { link.delete }
+        .to change { captured_for(user).count }.by(1)
+        .and change { share_changes.count }.by(1)
+    end
+
+    it 'captures a user whose membership event for the invited group is still pending' do
+      link = create(:group_group_link, shared_group: shared_group, shared_with_group: invited_group)
+      Authz::ProjectAuthorizations::RefreshEvent.enqueue(:user_in_group, [[user.id, invited_group.id]])
+
+      expect { link.delete }.to change { captured_for(user).count }.by(1)
+    end
+
+    it 'queues the shared group for all its users instead, above the capture limit' do
+      link = create(:group_group_link, shared_group: shared_group, shared_with_group: invited_group)
+      # Pending events count towards the limit like members do, and are much cheaper to create.
+      Authz::ProjectAuthorizations::RefreshEvent.enqueue(:user_in_group,
+        (1..10_001).map { |user_id| [user_id, invited_group.id] })
+
+      expect { link.delete }
+        .to change { subtree_refreshes(shared_group).count }.by(1)
+        .and not_change { captured.count }
+    end
+
+    it "captures the old pair's members and queues both pairs when a share is repointed" do
+      other_group = create(:group)
+      link = create(:group_group_link, shared_group: shared_group, shared_with_group: invited_group)
+      invited_group.add_developer(user)
+
+      expect { described_class.where(id: link.id).update_all(shared_group_id: other_group.id) }
+        .to change { captured_for(user).count }.by(1)
+        .and change { share_changes.count }.by(1)
+        .and change {
+          Authz::ProjectAuthorizations::RefreshEvent.group_group_link
+            .where(target_id: invited_group.id, scope_id: other_group.id).count
+        }.by(1)
+    end
+
+    context 'when a group in the share is deleted' do
+      let(:deleted_group) { create(:group) }
+
+      # The share goes with the group through the foreign key cascade.
+      it 'queues the shared group for all its users when the invited group is deleted' do
+        create(:group_group_link, shared_group: shared_group, shared_with_group: deleted_group)
+        deleted_group.add_developer(user)
+
+        expect { Namespace.where(id: deleted_group.id).delete_all }
+          .to change { described_class.where(shared_group: shared_group).count }.to(0)
+          .and change { subtree_refreshes(shared_group).count }.by(1)
+      end
+
+      it 'queues nothing for the share when the shared group is deleted' do
+        create(:group_group_link, shared_group: deleted_group, shared_with_group: invited_group)
+        invited_group.add_developer(user)
+
+        expect { Namespace.where(id: deleted_group.id).delete_all }
+          .to change { described_class.where(shared_with_group: invited_group).count }.to(0)
+          .and not_change { Authz::ProjectAuthorizations::RefreshEvent.where(scope_id: deleted_group.id).count }
+      end
+    end
+
+    it 'queues a share change when the access of a share changes' do
+      link = create(:group_group_link, shared_group: shared_group, shared_with_group: invited_group)
+
+      expect { described_class.where(id: link.id).update_all(group_access: Gitlab::Access::MAINTAINER) }
+        .to change { share_changes.count }.by(1)
+    end
+
+    it 'queues nothing when a column that does not affect access changes' do
+      link = create(:group_group_link, shared_group: shared_group, shared_with_group: invited_group)
+
+      expect { link.update!(expires_at: 1.week.from_now.to_date) }.not_to change { share_changes.count }
+    end
   end
 end

@@ -86,7 +86,8 @@ RSpec.describe Security::DependencyFirewall::FlushActivityStatsWriteBufferCronWo
     stat_model.increment!(project_id: project.id, outcome: :allowed)
 
     expect(worker).to receive(:log_extra_metadata_on_done).with(:result, {
-      status: :processed, flushed_buckets: 2, discarded_buckets: 0, remaining_buckets: 0
+      status: :processed, flushed_buckets: 2, discarded_buckets: 0, remaining_buckets: 0,
+      buffered_buckets: 0
     })
 
     worker.perform
@@ -98,7 +99,24 @@ RSpec.describe Security::DependencyFirewall::FlushActivityStatsWriteBufferCronWo
     stat_model.increment!(project_id: project.id, outcome: :allowed)
 
     expect(worker).to receive(:log_extra_metadata_on_done).with(:result, {
-      status: :processed, flushed_buckets: 2, discarded_buckets: 0, remaining_buckets: 0
+      status: :processed, flushed_buckets: 2, discarded_buckets: 0, remaining_buckets: 0,
+      buffered_buckets: 0
+    })
+
+    worker.perform
+  end
+
+  it 'reports counts that arrived after staging as buffered, the backlog signal for alerting' do
+    record_blocked(2)
+
+    allow(stat_model).to receive(:bulk_increment!).and_wrap_original do |original, rows|
+      stat_model.increment!(project_id: project.id, outcome: :allowed)
+      original.call(rows)
+    end
+
+    expect(worker).to receive(:log_extra_metadata_on_done).with(:result, {
+      status: :processed, flushed_buckets: 1, discarded_buckets: 0, remaining_buckets: 0,
+      buffered_buckets: 1
     })
 
     worker.perform
@@ -202,10 +220,29 @@ RSpec.describe Security::DependencyFirewall::FlushActivityStatsWriteBufferCronWo
 
     it 'reports the discarded buckets, which is the signal that counts are being dropped' do
       expect(worker).to receive(:log_extra_metadata_on_done).with(:result, {
-        status: :processed, flushed_buckets: 1, discarded_buckets: 2, remaining_buckets: 0
+        status: :processed, flushed_buckets: 1, discarded_buckets: 2, remaining_buckets: 0,
+        buffered_buckets: 0
       })
 
       worker.perform
+    end
+
+    it 'logs each discarded bucket with its identity and count, so a reported mismatch can be traced' do
+      warned = []
+      allow(worker.logger).to receive(:warn) { |payload| warned << payload }
+
+      worker.perform
+
+      expect(warned).to contain_exactly(
+        hash_including(
+          'message' => 'Discarded activity stats bucket with dead references',
+          'project_id' => non_existing_record_id,
+          'stat_time' => be_like_time(hour),
+          'outcome' => 2,
+          'count' => 1
+        ),
+        hash_including('dependency_firewall_policy_rule_id' => doomed_rule.id, 'outcome' => 0, 'count' => 2)
+      )
     end
   end
 
@@ -259,9 +296,12 @@ RSpec.describe Security::DependencyFirewall::FlushActivityStatsWriteBufferCronWo
       record_blocked(2)
       stat_model.write_buffer.stage! # as if the lease holder staged and has not finished
 
+      stat_model.increment!(project_id: project.id, outcome: :allowed) # left live, not staged
+
       allow(worker).to receive(:in_lock).and_raise(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
       expect(worker).to receive(:log_extra_metadata_on_done).with(:result, {
-        status: :lease_taken, flushed_buckets: 0, discarded_buckets: 0, remaining_buckets: 1
+        status: :lease_taken, flushed_buckets: 0, discarded_buckets: 0, remaining_buckets: 1,
+        buffered_buckets: 1
       })
 
       expect { worker.perform }.not_to raise_error

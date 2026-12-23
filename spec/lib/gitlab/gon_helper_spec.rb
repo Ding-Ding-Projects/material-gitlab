@@ -10,21 +10,22 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     end.new
   end
 
-  describe '#add_gon_variables' do
-    let(:gon) { double('gon').as_null_object }
+  describe '#add_gon_variables', :request_store do
+    let(:gon) { Gon }
+    let(:gon_variables) { Gon.all_variables }
     let(:https) { true }
 
     before do
-      allow(helper).to receive(:current_user).and_return(nil)
-      allow(helper).to receive(:gon).and_return(gon)
+      RequestStore.store[:gon] = Gon::Request.new({})
+      allow(helper).to receive_messages(current_user: nil, gon: gon)
       stub_config_setting(https: https)
     end
 
     context 'when HTTPS is enabled' do
       it 'sets the secure flag to true' do
-        expect(gon).to receive(:secure=).with(true)
-
         helper.add_gon_variables
+
+        expect(gon_variables).to include('secure' => true)
       end
     end
 
@@ -32,16 +33,26 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
       let(:https) { false }
 
       it 'sets the secure flag to false' do
-        expect(gon).to receive(:secure=).with(false)
-
         helper.add_gon_variables
+
+        expect(gon_variables).to include('secure' => false)
       end
     end
 
-    it 'sets no GitLab version' do
-      expect(gon).not_to receive(:version=)
+    it 'does not set variables through Gon.method_missing' do
+      allow(helper).to receive(:current_user).and_return(build_stubbed(:user))
+
+      expect(Gon).not_to receive(:method_missing)
 
       helper.add_gon_variables
+
+      expect(gon_variables.keys).to all(be_a(String))
+    end
+
+    it 'sets no GitLab version' do
+      helper.add_gon_variables
+
+      expect(gon_variables).not_to have_key('version')
     end
 
     context 'when user is logged in' do
@@ -50,9 +61,9 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
       end
 
       it 'sets GitLab version' do
-        expect(gon).to receive(:version=).with(Gitlab::VERSION)
-
         helper.add_gon_variables
+
+        expect(gon_variables).to include('version' => Gitlab::VERSION)
       end
     end
 
@@ -70,11 +81,117 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
         end
 
         it 'sets sentry dsn and environment from config' do
-          expect(gon).to receive(:sentry_dsn=).with(clientside_dsn)
-          expect(gon).to receive(:sentry_environment=).with(environment)
-          expect(gon).to receive(:sentry_clientside_traces_sample_rate=).with(sentry_clientside_traces_sample_rate)
-
           helper.add_gon_variables
+
+          expect(gon_variables).to include('sentry_dsn' => clientside_dsn)
+          expect(gon_variables).to include('sentry_environment' => environment)
+          expect(gon_variables)
+            .to include('sentry_clientside_traces_sample_rate' => sentry_clientside_traces_sample_rate)
+        end
+      end
+    end
+
+    context 'when iframe rendering is enabled' do
+      before do
+        stub_iframe_providers(
+          'example' => {
+            'name' => 'Example',
+            'matches' => [{ 'host' => 'example.com', 'path' => '/{id}' }],
+            'src' => 'https://embed.example.com/{id}',
+            'view' => 'https://example.com/{id}',
+            'sandbox' => %w[allow-scripts allow-popups]
+          },
+          'other' => {
+            'name' => 'Other',
+            'matches' => [{ 'host' => 'other.example.com', 'path' => '/{id}' }],
+            'src' => 'https://other.example.com/embed/{id}',
+            'view' => 'https://other.example.com/{id}',
+            'sandbox' => []
+          })
+        stub_application_setting(iframe_rendering_enabled: true, iframe_rendering_allowlist: %w[example])
+      end
+
+      it 'exposes the enabled providers' do
+        helper.add_gon_variables
+
+        expect(gon_variables).to include('iframe_rendering_providers' => {
+          'example' => {
+            name: 'Example',
+            match_hosts: %w[example.com],
+            src_origin: 'https://embed.example.com',
+            src_template: 'https://embed.example.com/{id}',
+            view_template: 'https://example.com/{id}',
+            sandbox: 'allow-scripts allow-popups',
+            require_activation: true
+          }
+        })
+      end
+    end
+
+    context 'when iframe rendering is disabled' do
+      before do
+        stub_application_setting(iframe_rendering_enabled: false, iframe_rendering_allowlist: %w[youtube])
+      end
+
+      it 'does not expose any providers' do
+        helper.add_gon_variables
+
+        expect(gon_variables).not_to have_key('iframe_rendering_providers')
+      end
+    end
+
+    describe 'diagramsnet_url' do
+      context 'when diagrams.net is enabled' do
+        before do
+          stub_application_setting(diagramsnet_enabled: true, diagramsnet_url: 'https://diagrams.example.com')
+        end
+
+        it 'exposes the URL' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('diagramsnet_url' => 'https://diagrams.example.com')
+        end
+      end
+
+      context 'when diagrams.net is disabled' do
+        before do
+          stub_application_setting(diagramsnet_enabled: false, diagramsnet_url: 'https://diagrams.example.com')
+        end
+
+        it 'does not expose the URL' do
+          helper.add_gon_variables
+
+          expect(gon_variables).not_to have_key('diagramsnet_url')
+        end
+      end
+    end
+
+    describe 'kroki_mermaid_enabled' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:kroki_enabled, :kroki_formats_mermaid, :exposed) do
+        true  | true  | true
+        true  | false | false
+        false | true  | false
+      end
+
+      with_them do
+        before do
+          stub_application_setting(
+            kroki_enabled: kroki_enabled,
+            kroki_url: 'http://kroki.example.com',
+            kroki_formats_mermaid: kroki_formats_mermaid
+          )
+        end
+
+        it 'exposes it only when Kroki renders Mermaid' do
+          helper.add_gon_variables
+
+          if exposed
+            expect(gon_variables).to include('kroki_mermaid_enabled' => true)
+          else
+            expect(gon_variables).not_to have_key('kroki_mermaid_enabled')
+          end
         end
       end
     end
@@ -87,12 +204,11 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
       end
 
       it 'exposes current_organization' do
-        expect(gon).to receive(:current_organization=).with(
-          current_organization.slice(:id, :name, :path, :full_path, :web_url, :avatar_url)
-            .merge({ has_scoped_paths: true })
-        )
-
         add_gon_variables
+
+        expect(gon_variables).to include(
+          'current_organization' => current_organization.slice(:id, :name, :path, :full_path, :web_url, :avatar_url)
+        )
       end
 
       it_behaves_like 'internal event not tracked'
@@ -100,34 +216,120 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
 
     context 'when current_organization is not set' do
       it 'does not expose current_organization' do
-        expect(gon).not_to receive(:current_organization=)
-
         helper.add_gon_variables
+
+        expect(gon_variables).not_to have_key('current_organization')
       end
     end
 
     context 'when ui_for_organizations_enabled? is true' do
       it 'does expose current_organization' do
-        expect(gon).not_to receive(:current_organization=)
-
         helper.add_gon_variables
+
+        expect(gon_variables).not_to have_key('current_organization')
       end
     end
 
     context 'when ui_for_organizations_enabled? is false', :ui_for_organizations_disabled do
       it 'does not expose current_organization' do
-        expect(gon).not_to receive(:current_organization=)
-
         helper.add_gon_variables
+
+        expect(gon_variables).not_to have_key('current_organization')
+      end
+    end
+
+    describe 'organization scoped path helpers' do
+      context 'when the request has an organization_path param' do
+        before do
+          organization = build_stubbed(:organization, path: 'acme')
+          allow(Current).to receive(:organization_resolver)
+            .and_return(instance_double(Gitlab::Current::Organization, from_organization_params: organization))
+        end
+
+        it 'exposes organization_path' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('organization_path' => 'acme')
+        end
+      end
+
+      context 'when the request has no organization_path param' do
+        before do
+          allow(Current).to receive(:organization_resolver)
+            .and_return(instance_double(Gitlab::Current::Organization, from_organization_params: nil))
+        end
+
+        it 'exposes a nil organization_path' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('organization_path' => nil)
+        end
+      end
+
+      context 'when the data context is an organization' do
+        before do
+          allow(Current).to receive(:data_context).and_return(
+            Gitlab::Current::DataContext.new(organization: build_stubbed(:organization, :isolated, path: 'acme'))
+          )
+        end
+
+        it 'exposes data_context_organization_path' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('data_context_organization_path' => 'acme')
+        end
+      end
+
+      context 'when the data context is not an organization' do
+        before do
+          allow(Current).to receive(:data_context).and_return(Gitlab::Current::DataContext.new)
+        end
+
+        it 'exposes a nil data_context_organization_path' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('data_context_organization_path' => nil)
+        end
+      end
+
+      context 'when there is no data context' do
+        it 'exposes a nil data_context_organization_path' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('data_context_organization_path' => nil)
+        end
+      end
+
+      context 'when ui_for_organizations_enabled? is false', :ui_for_organizations_disabled do
+        before do
+          organization = build_stubbed(:organization, path: 'acme')
+
+          allow(Current).to receive_messages(
+            organization_resolver: instance_double(
+              Gitlab::Current::Organization,
+              from_organization_params: organization
+            ),
+            data_context: Gitlab::Current::DataContext.new(
+              organization: build_stubbed(:organization, :isolated, path: 'acme')
+            )
+          )
+        end
+
+        it 'does not expose organization_path or data_context_organization_path' do
+          helper.add_gon_variables
+
+          expect(gon_variables).not_to have_key('organization_path')
+          expect(gon_variables).not_to have_key('data_context_organization_path')
+        end
       end
     end
 
     describe 'fluid_layout' do
       context 'when there is no current_user' do
         it 'sets gon.fluid_layout to false' do
-          expect(gon).to receive(:fluid_layout=).with(false)
-
           helper.add_gon_variables
+
+          expect(gon_variables).to include('fluid_layout' => false)
         end
       end
 
@@ -137,9 +339,9 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
         end
 
         it 'sets gon.fluid_layout to true' do
-          expect(gon).to receive(:fluid_layout=).with(true).ordered
-
           helper.add_gon_variables
+
+          expect(gon_variables).to include('fluid_layout' => true)
         end
       end
 
@@ -149,9 +351,126 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
         end
 
         it 'sets gon.fluid_layout to false' do
-          expect(gon).to receive(:fluid_layout=).with(false).twice
-
           helper.add_gon_variables
+
+          expect(gon_variables).to include('fluid_layout' => false)
+        end
+      end
+    end
+
+    describe 'emoji_autocomplete_enabled' do
+      context 'when there is no current_user' do
+        it 'defaults gon.emoji_autocomplete_enabled to true' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('emoji_autocomplete_enabled' => true)
+        end
+      end
+
+      context 'when the current_user has the preference enabled' do
+        before do
+          allow(helper).to receive(:current_user).and_return(build_stubbed(:user, emoji_autocomplete_enabled: true))
+        end
+
+        it 'sets gon.emoji_autocomplete_enabled to true' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('emoji_autocomplete_enabled' => true)
+        end
+      end
+
+      context 'when the current_user has the preference disabled' do
+        before do
+          allow(helper).to receive(:current_user).and_return(build_stubbed(:user, emoji_autocomplete_enabled: false))
+        end
+
+        it 'sets gon.emoji_autocomplete_enabled to false' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('emoji_autocomplete_enabled' => false)
+        end
+      end
+    end
+
+    describe 'emoji_skin_tone' do
+      context 'when there is no current_user' do
+        it 'does not expose gon.emoji_skin_tone' do
+          helper.add_gon_variables
+
+          expect(gon_variables).not_to have_key('emoji_skin_tone')
+        end
+      end
+
+      context 'when there is a current_user' do
+        before do
+          allow(helper).to receive(:current_user).and_return(build_stubbed(:user, emoji_skin_tone: 'medium'))
+        end
+
+        it 'exposes the preferred tone' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('emoji_skin_tone' => 'medium')
+        end
+      end
+    end
+
+    describe 'color schemes' do
+      let(:light_scheme) { Gitlab::ColorSchemes.by_id(3) }
+      let(:dark_scheme) { Gitlab::ColorSchemes.by_id(5) }
+
+      context 'when the current_user uses the system color mode' do
+        before do
+          allow(helper).to receive(:current_user).and_return(
+            build_stubbed(
+              :user,
+              color_mode_id: Gitlab::ColorModes::APPLICATION_SYSTEM,
+              color_scheme_id: light_scheme.id,
+              dark_color_scheme_id: dark_scheme.id
+            )
+          )
+        end
+
+        it 'exposes both the light and the dark scheme' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('user_color_scheme' => light_scheme.css_class)
+          expect(gon_variables).to include('user_dark_color_scheme' => dark_scheme.css_class)
+        end
+      end
+    end
+
+    describe 'markdown_shift_enter_line_break' do
+      context 'when there is no current_user' do
+        it 'sets gon.markdown_shift_enter_line_break to nil' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('markdown_shift_enter_line_break' => nil)
+        end
+      end
+
+      context 'when the current_user has the preference enabled' do
+        before do
+          allow(helper).to receive(:current_user)
+            .and_return(build_stubbed(:user, markdown_shift_enter_line_break: true))
+        end
+
+        it 'sets gon.markdown_shift_enter_line_break to true' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('markdown_shift_enter_line_break' => true)
+        end
+      end
+
+      context 'when the current_user has the preference disabled' do
+        before do
+          allow(helper).to receive(:current_user)
+            .and_return(build_stubbed(:user, markdown_shift_enter_line_break: false))
+        end
+
+        it 'sets gon.markdown_shift_enter_line_break to false' do
+          helper.add_gon_variables
+
+          expect(gon_variables).to include('markdown_shift_enter_line_break' => false)
         end
       end
     end
@@ -160,17 +479,17 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
       it 'exposes instance_token_prefix' do
         stub_application_setting(instance_token_prefix: 'instanceprefix')
 
-        expect(gon).to receive(:instance_token_prefix=).with('instanceprefix')
-
         helper.add_gon_variables
+
+        expect(gon_variables).to include('instance_token_prefix' => 'instanceprefix')
       end
 
       it 'exposes empty instance_token_prefix when not set' do
         stub_application_setting(instance_token_prefix: '')
 
-        expect(gon).to receive(:instance_token_prefix=).with('')
-
         helper.add_gon_variables
+
+        expect(gon_variables).to include('instance_token_prefix' => '')
       end
 
       context 'with feature flag custom_prefix_for_all_token_types disabled' do
@@ -181,10 +500,19 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
         it 'does not expose instance_token_prefix' do
           stub_application_setting(instance_token_prefix: 'instanceprefix')
 
-          expect(gon).not_to receive(:instance_token_prefix=).with('instanceprefix')
-
           helper.add_gon_variables
+
+          expect(gon_variables).not_to have_key('instance_token_prefix')
         end
+      end
+    end
+
+    describe 'aggregation_max_page_size' do
+      it 'exposes the ClickHouse aggregation page size cap' do
+        helper.add_gon_variables
+
+        expect(gon_variables)
+          .to include('aggregation_max_page_size' => Gitlab::Analytics::Aggregation::ClickHouse::Engine.max_page_size)
       end
     end
   end
@@ -192,7 +520,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
   describe '#push_frontend_ability' do
     it 'pushes an ability to the frontend' do
       user = create(:user)
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)
@@ -211,7 +539,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     end
 
     it 'pushes a feature flag to the frontend' do
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       thing = stub_feature_flag_gate('thing')
 
       stub_feature_flags(my_feature_flag: thing)
@@ -230,7 +558,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
   end
 
   describe '#push_force_frontend_feature_flag' do
-    let(:gon) { class_double('Gon') }
+    let(:gon) { class_double(Gon) }
 
     before do
       allow(helper)
@@ -260,7 +588,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
   end
 
   describe '#push_frontend_organization_release' do
-    let(:gon) { class_double('Gon') }
+    let(:gon) { class_double(Gon) }
     let(:actor) { stub_feature_flag_gate('actor') }
 
     before do
@@ -303,7 +631,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
       namespace_settings = create(:namespace_settings, math_rendering_limits_enabled: false)
       group = create(:group, namespace_settings: namespace_settings)
 
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)
@@ -318,7 +646,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     it 'does not push if missing namespace setting entry' do
       group = create(:group)
 
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)
@@ -335,7 +663,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     it 'pushes an application setting to the frontend' do
       stub_application_setting(signup_enabled: true)
 
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)
@@ -348,7 +676,7 @@ RSpec.describe Gitlab::GonHelper, feature_category: :navigation do
     end
 
     it 'does not push if missing application setting entry' do
-      gon = class_double('Gon')
+      gon = class_double(Gon)
       allow(helper)
         .to receive(:gon)
         .and_return(gon)

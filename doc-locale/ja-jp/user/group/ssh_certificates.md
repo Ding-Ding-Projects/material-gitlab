@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 個々のグループではなく、CA証明書をトップレベルグループに追加して、プロジェクトへのGitアクセスを管理します。
 title: グループSSH証明書を管理する
 ---
@@ -71,7 +71,7 @@ sequenceDiagram
 
 {{< /history >}}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 - グループはトップレベルグループである必要があり、サブグループであってはなりません。
@@ -88,7 +88,7 @@ CA証明書をグループに追加するには:
 
 ## ユーザーにCA証明書を発行する {#issue-ca-certificates-for-users}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 - ユーザーの証明書は、トップレベルグループとそのサブグループ内のプロジェクトへのアクセスにのみ使用できます。
@@ -131,7 +131,7 @@ SSH証明書を適用すると、通常のユーザーのHTTPSアクセスが無
 
 {{< /alert >}}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 

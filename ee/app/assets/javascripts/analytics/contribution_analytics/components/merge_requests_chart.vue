@@ -1,7 +1,7 @@
 <script>
 import { sortBy } from 'lodash-es';
 import { GlSprintf } from '@gitlab/ui';
-import { __, s__, formatNumber } from '~/locale';
+import { s__, formatNumber } from '~/locale';
 import ColumnChart from './column_chart.vue';
 
 export default {
@@ -9,14 +9,6 @@ export default {
   components: {
     ColumnChart,
     GlSprintf,
-  },
-  i18n: {
-    xAxisTitle: __('User'),
-    yAxisTitle: __('Merge Requests created'),
-    emptyDescription: s__('ContributionAnalytics|No merge requests for the selected time period.'),
-    description: s__(
-      'ContributionAnalytics|%{createdCount} created, %{mergedCount} merged, %{closedCount} closed.',
-    ),
   },
   props: {
     mergeRequests: {
@@ -42,9 +34,11 @@ export default {
     },
     description() {
       if (!this.mergeRequests.length) {
-        return this.$options.i18n.emptyDescription;
+        return s__('ContributionAnalytics|No merge requests for the selected time period.');
       }
-      return this.$options.i18n.description;
+      return s__(
+        'ContributionAnalytics|%{createdCount} created, %{mergedCount} merged, %{closedCount} closed.',
+      );
     },
   },
   methods: {
@@ -73,8 +67,8 @@ export default {
     <column-chart
       class="gl-w-full"
       :chart-data="chartData"
-      :x-axis-title="$options.i18n.xAxisTitle"
-      :y-axis-title="$options.i18n.yAxisTitle"
+      :x-axis-title="__('User')"
+      :y-axis-title="__('Merge Requests created')"
     />
   </div>
 </template>

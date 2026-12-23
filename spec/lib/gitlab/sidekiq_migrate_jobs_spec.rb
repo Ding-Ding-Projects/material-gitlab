@@ -75,6 +75,27 @@ RSpec.describe Gitlab::SidekiqMigrateJobs, :clean_gitlab_redis_queues,
         end
       end
 
+      context 'when a job has a float argument with 17 significant digits' do
+        let(:mappings) { { 'TestWorker' => 'new_queue' } }
+        let(:raw_job) do
+          '{"class":"TestWorker","queue":"default","args":[1700000000.1234567],"jid":"abc123"}'
+        end
+
+        it 'keeps the argument as a float' do
+          Sidekiq.redis { |c| c.call('ZADD', set_name, 1_700_000_000, raw_job) }
+
+          expect(migrator.migrate_set(set_name)).to eq(scanned: 1, migrated: 1)
+
+          member = Sidekiq.redis { |c| c.call('ZRANGE', set_name, 0, -1) }.first
+          expect(member).to include('1700000000.1234567')
+          expect(member).not_to include('"1700000000.1234567"')
+
+          job = Gitlab::Json.load(member, bigdecimal_load: :float)
+          expect(job['args'].first).to be_a(Float).and eq(1700000000.1234567)
+          expect(job['queue']).to eq('new_queue')
+        end
+      end
+
       context 'when there are matching jobs' do
         it 'migrates only the workers matching the given worker from the set' do
           migrator = described_class.new({ 'TestWorker' => 'new_queue' })
@@ -161,9 +182,7 @@ RSpec.describe Gitlab::SidekiqMigrateJobs, :clean_gitlab_redis_queues,
           calls = 0
 
           allow(migrator).to receive(:migrate_job_in_set).and_wrap_original do |meth, *args|
-            if calls == 0
-              travel_to(5.hours.from_now) { create_jobs(include_post_receive: false) }
-            end
+            travel_to(5.hours.from_now) { create_jobs(include_post_receive: false) } if calls == 0
 
             calls += 1
 
@@ -353,6 +372,28 @@ RSpec.describe Gitlab::SidekiqMigrateJobs, :clean_gitlab_redis_queues,
       end
 
       it_behaves_like 'migrating queues'
+    end
+
+    context 'when a job has a float argument with 17 significant digits' do
+      let(:mappings) { { 'EmailReceiverWorker' => 'new_email' } }
+      let(:raw_job) do
+        '{"class":"EmailReceiverWorker","queue":"email_receiver","args":[1700000000.1234567],"jid":"abc123"}'
+      end
+
+      it 'keeps the argument as a float' do
+        Sidekiq.redis { |conn| conn.lpush('queue:email_receiver', raw_job) }
+
+        migrator.migrate_queues
+
+        members = Sidekiq.redis { |conn| conn.lrange('queue:new_email', 0, -1) }
+        member = members.find { |item| item.include?('abc123') }
+        expect(member).to include('1700000000.1234567')
+        expect(member).not_to include('"1700000000.1234567"')
+
+        job = Gitlab::Json.load(member, bigdecimal_load: :float)
+        expect(job['args'].first).to be_a(Float).and eq(1700000000.1234567)
+        expect(job['queue']).to eq('new_email')
+      end
     end
 
     context 'with illegal JSON payload' do

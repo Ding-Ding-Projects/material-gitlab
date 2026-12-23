@@ -1,4 +1,4 @@
-import Vue from 'vue';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import initGroupLinkRoleSelector from 'ee/group_links/group_link_role_selector';
 import GroupSelect from './components/group_select.vue';
 
@@ -10,14 +10,11 @@ export default () => {
     return null;
   }
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'GroupSelectRoot',
-    render(createElement) {
-      return createElement(GroupSelect, {
-        props: { providerElement },
-      });
-    },
+    component: GroupSelect,
+    props: { providerElement },
   });
 };
 

@@ -1,29 +1,11 @@
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import {
   CREATION_CONTEXT_LIST_ROUTE,
   STATE_CLOSED,
   STATE_OPEN,
-  WIDGET_TYPE_DESCRIPTION,
-  WIDGET_TYPE_ASSIGNEES,
-  WIDGET_TYPE_AWARD_EMOJI,
-  WIDGET_TYPE_NOTIFICATIONS,
-  WIDGET_TYPE_NOTES,
-  WIDGET_TYPE_ERROR_TRACKING,
-  WIDGET_TYPE_CRM_CONTACTS,
-  WIDGET_TYPE_CURRENT_USER_TODOS,
-  WIDGET_TYPE_CUSTOM_FIELDS,
-  WIDGET_TYPE_DEVELOPMENT,
-  WIDGET_TYPE_DESIGNS,
   WIDGET_TYPE_LABELS,
-  WIDGET_TYPE_LINKED_RESOURCES,
   WIDGET_TYPE_HIERARCHY,
-  WIDGET_TYPE_LINKED_ITEMS,
-  WIDGET_TYPE_HEALTH_STATUS,
   WIDGET_TYPE_WEIGHT,
-  WIDGET_TYPE_ITERATION,
-  WIDGET_TYPE_COLOR,
-  WIDGET_TYPE_PARTICIPANTS,
-  WIDGET_TYPE_PROGRESS,
-  WIDGET_TYPE_STATUS,
   WORK_ITEM_TYPE_ENUM_EPIC,
   WORK_ITEM_TYPE_ENUM_INCIDENT,
   WORK_ITEM_TYPE_ENUM_ISSUE,
@@ -42,13 +24,10 @@ import {
   WORK_ITEM_TYPE_NAME_TASK,
   WORK_ITEM_TYPE_NAME_TEST_CASE,
   WORK_ITEM_TYPE_NAME_TICKET,
-  WIDGET_TYPE_MILESTONE,
-  WIDGET_TYPE_START_AND_DUE_DATE,
-  WIDGET_TYPE_TIME_TRACKING,
-  WIDGET_TYPE_VULNERABILITIES,
 } from '~/work_items/constants';
 import {
   autocompleteDataSources,
+  canCompareDescriptionVersion,
   convertTypeEnumToName,
   findAssigneesWidget,
   findAwardEmojiWidget,
@@ -56,6 +35,7 @@ import {
   findDesignsWidget,
   findDevelopmentWidget,
   findErrorTrackingWidget,
+  formatAncestors,
   findHierarchyWidget,
   findMilestoneWidget,
   findNotificationsWidget,
@@ -65,12 +45,16 @@ import {
   findCurrentUserTodosWidget,
   findCustomFieldsWidget,
   findColorWidget,
+  findDescriptionWidget,
+  findEmailParticipantsWidget,
   findHealthStatusWidget,
   findIterationWidget,
   findLabelsWidget,
   findParticipantsWidget,
   findProgressWidget,
+  findRequesterWidget,
   findWeightWidget,
+  findWidgetByType,
   findStatusWidget,
   findLinkedItemsWidget,
   findLinkedResourcesWidget,
@@ -80,6 +64,7 @@ import {
   getMetadataWidgetsFromWorkItem,
   formatLabelForListbox,
   formatUserForListbox,
+  lowercaseWorkItemType,
   newWorkItemPath,
   getDisplayReference,
   isReference,
@@ -97,15 +82,16 @@ import {
   createBranchMRApiPathHelper,
   getNewWorkItemAutoSaveKey,
   getNewWorkItemWidgetsAutoSaveKey,
-  getWorkItemWidgets,
   updateDraftWorkItemType,
   getDraftWorkItemType,
   setLastUsedWorkItemTypeIdForNamespace,
   getLastUsedWorkItemTypeIdForNamespace,
-  combineWorkItemLists,
   isCurrentViewWorkItem,
   getSortValue,
+  getSortedWorkItems,
+  getRequestedPanel,
 } from '~/work_items/utils';
+import setWindowLocation from 'helpers/set_window_location_helper';
 import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import { TYPE_EPIC } from '~/issues/constants';
 import {
@@ -126,7 +112,6 @@ import {
   UPDATED_ASC,
   UPDATED_DESC,
 } from '~/work_items/list/constants';
-import { workItemQueryResponse } from './mock_data';
 
 describe('formatLabelForListbox', () => {
   const label = {
@@ -232,9 +217,7 @@ describe('autocompleteDataSources', () => {
 });
 
 describe('newWorkItemPath', () => {
-  beforeEach(() => {
-    gon.relative_url_root = '/foobar';
-  });
+  useConfigurePathHelpers('/foobar');
 
   it('returns correct path', () => {
     expect(newWorkItemPath({ fullPath: 'group/project' })).toBe(
@@ -256,7 +239,7 @@ describe('newWorkItemPath', () => {
 });
 
 describe('convertTypeEnumToName', () => {
-  it.each`
+  describe.each`
     name                                | enumValue
     ${WORK_ITEM_TYPE_NAME_EPIC}         | ${WORK_ITEM_TYPE_ENUM_EPIC}
     ${WORK_ITEM_TYPE_NAME_INCIDENT}     | ${WORK_ITEM_TYPE_ENUM_INCIDENT}
@@ -267,8 +250,24 @@ describe('convertTypeEnumToName', () => {
     ${WORK_ITEM_TYPE_NAME_TASK}         | ${WORK_ITEM_TYPE_ENUM_TASK}
     ${WORK_ITEM_TYPE_NAME_TEST_CASE}    | ${WORK_ITEM_TYPE_ENUM_TEST_CASE}
     ${WORK_ITEM_TYPE_NAME_TICKET}       | ${WORK_ITEM_TYPE_ENUM_TICKET}
-  `('returns %name when given the enum %enumValue', ({ name, enumValue }) => {
-    expect(convertTypeEnumToName(enumValue)).toBe(name);
+  `('when given the enum $enumValue', ({ name, enumValue }) => {
+    it('returns the type name', () => {
+      expect(convertTypeEnumToName(enumValue)).toBe(name);
+    });
+  });
+});
+
+describe('lowercaseWorkItemType', () => {
+  describe.each`
+    workItemType    | result
+    ${'Key Result'} | ${'key result'}
+    ${'Epic'}       | ${'epic'}
+    ${undefined}    | ${''}
+    ${null}         | ${''}
+  `('when given $workItemType', ({ workItemType, result }) => {
+    it('returns the lowercased type', () => {
+      expect(lowercaseWorkItemType(workItemType)).toBe(result);
+    });
   });
 });
 
@@ -309,11 +308,8 @@ describe('isReference', () => {
 });
 
 describe('workItemRoadmapPath', () => {
-  it('constructs a path to the roadmap page', () => {
-    const path = workItemRoadmapPath('project/group', '2');
-    expect(path).toBe(
-      '/groups/project/group/-/roadmap?epic_iid=2&layout=MONTHS&timeframe_range_type=CURRENT_YEAR',
-    );
+  it('returns null', () => {
+    expect(workItemRoadmapPath('project/group', '2')).toBeNull();
   });
 });
 
@@ -326,7 +322,7 @@ describe('utils for remembering hidden metadata keys', () => {
 
   describe('saveHiddenMetadataKeysToLocalStorage', () => {
     it('saves the array value to localStorage as JSON', () => {
-      const TEST_KEY = `test-key-${new Date().getTime}`;
+      const TEST_KEY = `test-key-${new Date().getTime()}`;
 
       expect(localStorage.getItem(TEST_KEY)).toBe(null);
 
@@ -337,28 +333,40 @@ describe('utils for remembering hidden metadata keys', () => {
   });
 
   describe('getHiddenMetadataKeysFromLocalStorage', () => {
-    it('returns default empty array when there is no value from localStorage and no default value is passed', () => {
-      const TEST_KEY = `test-key-${new Date().getTime}`;
+    describe('when there is no value from localStorage and no default value is passed', () => {
+      let TEST_KEY;
 
-      expect(localStorage.getItem(TEST_KEY)).toBe(null);
+      beforeEach(() => {
+        TEST_KEY = `test-key-${new Date().getTime()}`;
+      });
 
-      const result = getHiddenMetadataKeysFromLocalStorage(TEST_KEY);
-      expect(localStorage.getItem).toHaveBeenCalled();
-      expect(result).toEqual([]);
+      it('returns default empty array', () => {
+        expect(localStorage.getItem(TEST_KEY)).toBe(null);
+
+        const result = getHiddenMetadataKeysFromLocalStorage(TEST_KEY);
+        expect(localStorage.getItem).toHaveBeenCalled();
+        expect(result).toEqual([]);
+      });
     });
 
-    it('returns an empty array when there is no value from localStorage', () => {
-      const TEST_KEY = `test-key-${new Date().getTime}`;
+    describe('when there is no value from localStorage', () => {
+      let TEST_KEY;
 
-      expect(localStorage.getItem(TEST_KEY)).toBe(null);
+      beforeEach(() => {
+        TEST_KEY = `test-key-${new Date().getTime()}`;
+      });
 
-      const result = getHiddenMetadataKeysFromLocalStorage(TEST_KEY);
-      expect(localStorage.getItem).toHaveBeenCalled();
-      expect(result).toEqual([]);
+      it('returns an empty array', () => {
+        expect(localStorage.getItem(TEST_KEY)).toBe(null);
+
+        const result = getHiddenMetadataKeysFromLocalStorage(TEST_KEY);
+        expect(localStorage.getItem).toHaveBeenCalled();
+        expect(result).toEqual([]);
+      });
     });
 
     it('returns the parsed array value from localStorage if it exists', () => {
-      const TEST_KEY = `test-key-${new Date().getTime}`;
+      const TEST_KEY = `test-key-${new Date().getTime()}`;
       const TEST_ARRAY = ['labels', 'weight', 'milestone'];
 
       localStorage.setItem(TEST_KEY, JSON.stringify(TEST_ARRAY));
@@ -368,14 +376,21 @@ describe('utils for remembering hidden metadata keys', () => {
       expect(result).toEqual(TEST_ARRAY);
     });
 
-    it('returns an empty array when stored value is invalid JSON', () => {
-      const TEST_KEY = `test-key-${new Date().getTime}`;
+    describe('when stored value is invalid JSON', () => {
+      let result;
 
-      localStorage.setItem(TEST_KEY, 'invalid-json');
+      beforeEach(() => {
+        const TEST_KEY = `test-key-${new Date().getTime()}`;
 
-      const result = getHiddenMetadataKeysFromLocalStorage(TEST_KEY);
-      expect(localStorage.getItem).toHaveBeenCalled();
-      expect(result).toEqual([]);
+        localStorage.setItem(TEST_KEY, 'invalid-json');
+
+        result = getHiddenMetadataKeysFromLocalStorage(TEST_KEY);
+      });
+
+      it('returns an empty array', () => {
+        expect(localStorage.getItem).toHaveBeenCalled();
+        expect(result).toEqual([]);
+      });
     });
   });
 });
@@ -437,26 +452,45 @@ describe('`findDetailPanelWorkItem`', () => {
     });
   });
 
-  it('flags notFound when the referenced item is not in the list', () => {
-    expect(findDetailPanelWorkItem(showParam(999), items, null)).toEqual({
-      item: null,
-      notFound: true,
+  describe('when the referenced item is not in the list', () => {
+    it('flags notFound', () => {
+      expect(findDetailPanelWorkItem(showParam(999), items, null)).toEqual({
+        item: null,
+        notFound: true,
+      });
     });
   });
 
-  it('returns no item and does not flag notFound when the item is already active', () => {
-    expect(findDetailPanelWorkItem(showParam(1), items, items[0])).toEqual({
-      item: null,
-      notFound: false,
+  describe('when the item is already active', () => {
+    it('returns no item and does not flag notFound', () => {
+      expect(findDetailPanelWorkItem(showParam(1), items, items[0])).toEqual({
+        item: null,
+        notFound: false,
+      });
     });
   });
 
-  it('returns no item and does not flag notFound when the param has no id', () => {
-    const param = btoa(JSON.stringify({ iid: '1', full_path: 'group/project' }));
+  describe('when the param has no id', () => {
+    let param;
 
-    expect(findDetailPanelWorkItem(param, items, null)).toEqual({
-      item: null,
-      notFound: false,
+    beforeEach(() => {
+      param = btoa(JSON.stringify({ iid: '1', full_path: 'group/project' }));
+    });
+
+    it('returns no item and does not flag notFound', () => {
+      expect(findDetailPanelWorkItem(param, items, null)).toEqual({
+        item: null,
+        notFound: false,
+      });
+    });
+  });
+
+  describe('when the param is not a base64-encoded work item', () => {
+    it('returns no item and does not flag notFound', () => {
+      expect(findDetailPanelWorkItem('workplan', items, null)).toEqual({
+        item: null,
+        notFound: false,
+      });
     });
   });
 });
@@ -536,25 +570,6 @@ describe('getNewWorkItemWidgetsAutoSaveKey', () => {
   });
 });
 
-describe('getWorkItemWidgets', () => {
-  it('returns the correct widgets for a work item', () => {
-    const result = getWorkItemWidgets({
-      namespace: {
-        workItem: workItemQueryResponse.data.workItem,
-      },
-    });
-
-    const { widgets } = workItemQueryResponse.data.workItem;
-    expect(result).toEqual({
-      TITLE: workItemQueryResponse.data.workItem.title,
-      TYPE: workItemQueryResponse.data.workItem.workItemType,
-      [WIDGET_TYPE_DESCRIPTION]: widgets.find((widget) => widget.type === WIDGET_TYPE_DESCRIPTION),
-      [WIDGET_TYPE_ASSIGNEES]: widgets.find((widget) => widget.type === WIDGET_TYPE_ASSIGNEES),
-      [WIDGET_TYPE_HIERARCHY]: widgets.find((widget) => widget.type === WIDGET_TYPE_HIERARCHY),
-    });
-  });
-});
-
 describe('updateDraftWorkItemType', () => {
   useLocalStorageSpy();
 
@@ -569,50 +584,68 @@ describe('updateDraftWorkItemType', () => {
     localStorage.clear();
   });
 
-  it('sets `TYPE` with workItemType to localStorage widgets drafts key when it does not exist', () => {
-    updateDraftWorkItemType({
-      fullPath: 'gitlab-org/gitlab',
-      context: CREATION_CONTEXT_LIST_ROUTE,
-      workItemType,
+  describe('when no widgets draft is stored', () => {
+    beforeEach(() => {
+      updateDraftWorkItemType({
+        fullPath: 'gitlab-org/gitlab',
+        context: CREATION_CONTEXT_LIST_ROUTE,
+        workItemType,
+      });
     });
 
-    expect(localStorage.setItem).toHaveBeenCalledWith(
-      workItemWidgetsAutosaveKey,
-      JSON.stringify({ TYPE: workItemType }),
-    );
+    it('sets `TYPE` with workItemType to localStorage widgets drafts key', () => {
+      expect(localStorage.setItem).toHaveBeenCalledWith(
+        workItemWidgetsAutosaveKey,
+        JSON.stringify({ TYPE: workItemType }),
+      );
+    });
   });
 
-  it('updates `TYPE` with workItemType to localStorage widgets drafts key when it already exists', () => {
-    localStorage.setItem(workItemWidgetsAutosaveKey, JSON.stringify({ TITLE: 'Some work item' }));
+  describe('when a widgets draft is already stored', () => {
+    describe('without a related item', () => {
+      beforeEach(() => {
+        localStorage.setItem(
+          workItemWidgetsAutosaveKey,
+          JSON.stringify({ TITLE: 'Some work item' }),
+        );
 
-    updateDraftWorkItemType({
-      fullPath: 'gitlab-org/gitlab',
-      context: CREATION_CONTEXT_LIST_ROUTE,
-      workItemType,
+        updateDraftWorkItemType({
+          fullPath: 'gitlab-org/gitlab',
+          context: CREATION_CONTEXT_LIST_ROUTE,
+          workItemType,
+        });
+      });
+
+      it('updates `TYPE` with workItemType to localStorage widgets drafts key', () => {
+        expect(localStorage.setItem).toHaveBeenCalledWith(
+          workItemWidgetsAutosaveKey,
+          JSON.stringify({ TITLE: 'Some work item', TYPE: workItemType }),
+        );
+      });
     });
 
-    expect(localStorage.setItem).toHaveBeenCalledWith(
-      workItemWidgetsAutosaveKey,
-      JSON.stringify({ TITLE: 'Some work item', TYPE: workItemType }),
-    );
-  });
+    describe('with a related item', () => {
+      const workItemWidgetsKey =
+        'autosave/new-gitlab-org/gitlab-list-route-related-id-22-widgets-draft';
 
-  it('updates `TYPE` with workItemType to localStorage widgets for related item drafts key when it already exists', () => {
-    const workItemWidgetsKey =
-      'autosave/new-gitlab-org/gitlab-list-route-related-id-22-widgets-draft';
-    localStorage.setItem(workItemWidgetsKey, JSON.stringify({ TITLE: 'Some work item' }));
+      beforeEach(() => {
+        localStorage.setItem(workItemWidgetsKey, JSON.stringify({ TITLE: 'Some work item' }));
 
-    updateDraftWorkItemType({
-      fullPath: 'gitlab-org/gitlab',
-      context: CREATION_CONTEXT_LIST_ROUTE,
-      relatedItemId: 'gid://gitlab/WorkItem/22',
-      workItemType,
+        updateDraftWorkItemType({
+          fullPath: 'gitlab-org/gitlab',
+          context: CREATION_CONTEXT_LIST_ROUTE,
+          relatedItemId: 'gid://gitlab/WorkItem/22',
+          workItemType,
+        });
+      });
+
+      it('updates `TYPE` with workItemType to localStorage widgets for related item drafts key', () => {
+        expect(localStorage.setItem).toHaveBeenCalledWith(
+          workItemWidgetsKey,
+          JSON.stringify({ TITLE: 'Some work item', TYPE: workItemType }),
+        );
+      });
     });
-
-    expect(localStorage.setItem).toHaveBeenCalledWith(
-      workItemWidgetsKey,
-      JSON.stringify({ TITLE: 'Some work item', TYPE: workItemType }),
-    );
   });
 });
 
@@ -621,53 +654,83 @@ describe('getDraftWorkItemType', () => {
     localStorage.clear();
   });
 
-  it('gets `TYPE` from localStorage widgets draft when it exists', () => {
-    localStorage.setItem(
-      'autosave/new-gitlab-org/gitlab-list-route-widgets-draft',
-      JSON.stringify({ TYPE: 'Issue' }),
-    );
-    const workItemType = getDraftWorkItemType({
-      fullPath: 'gitlab-org/gitlab',
-      context: CREATION_CONTEXT_LIST_ROUTE,
+  describe('when a widgets draft is stored', () => {
+    describe('without a related item', () => {
+      let workItemType;
+
+      beforeEach(() => {
+        localStorage.setItem(
+          'autosave/new-gitlab-org/gitlab-list-route-widgets-draft',
+          JSON.stringify({ TYPE: 'Issue' }),
+        );
+        workItemType = getDraftWorkItemType({
+          fullPath: 'gitlab-org/gitlab',
+          context: CREATION_CONTEXT_LIST_ROUTE,
+        });
+      });
+
+      it('gets `TYPE` from localStorage widgets draft', () => {
+        expect(workItemType).toBe('Issue');
+      });
     });
 
-    expect(workItemType).toBe('Issue');
-  });
+    describe('with a related item', () => {
+      let workItemType;
 
-  it('gets `TYPE` from localStorage widgets for related item draft when it exists', () => {
-    localStorage.setItem(
-      'autosave/new-gitlab-org/gitlab-list-route-related-id-22-widgets-draft',
-      JSON.stringify({ TYPE: 'Issue' }),
-    );
-    const workItemType = getDraftWorkItemType({
-      fullPath: 'gitlab-org/gitlab',
-      context: CREATION_CONTEXT_LIST_ROUTE,
-      relatedItemId: 'gid://gitlab/WorkItem/22',
+      beforeEach(() => {
+        localStorage.setItem(
+          'autosave/new-gitlab-org/gitlab-list-route-related-id-22-widgets-draft',
+          JSON.stringify({ TYPE: 'Issue' }),
+        );
+        workItemType = getDraftWorkItemType({
+          fullPath: 'gitlab-org/gitlab',
+          context: CREATION_CONTEXT_LIST_ROUTE,
+          relatedItemId: 'gid://gitlab/WorkItem/22',
+        });
+      });
+
+      it('gets `TYPE` from localStorage widgets for related item draft', () => {
+        expect(workItemType).toBe('Issue');
+      });
     });
-
-    expect(workItemType).toBe('Issue');
   });
 });
 
 describe('`getItems`', () => {
-  it('returns all children when showClosed flag is on', () => {
-    const children = [
-      { id: 1, state: STATE_OPEN },
-      { id: 2, state: STATE_CLOSED },
-    ];
-    const result = getItems(true)(children);
-    expect(result).toEqual(children);
+  describe('when showClosed flag is on', () => {
+    let children;
+    let result;
+
+    beforeEach(() => {
+      children = [
+        { id: 1, state: STATE_OPEN },
+        { id: 2, state: STATE_CLOSED },
+      ];
+      result = getItems(true)(children);
+    });
+
+    it('returns all children', () => {
+      expect(result).toEqual(children);
+    });
   });
 
-  it('returns only open children when showClosed flag is off', () => {
-    const openChildren = [
-      { id: 1, state: STATE_OPEN },
-      { id: 2, state: STATE_OPEN },
-    ];
-    const closedChildren = [{ id: 3, state: STATE_CLOSED }];
-    const children = openChildren.concat(closedChildren);
-    const result = getItems(false)(children);
-    expect(result).toEqual(openChildren);
+  describe('when showClosed flag is off', () => {
+    let openChildren;
+    let result;
+
+    beforeEach(() => {
+      openChildren = [
+        { id: 1, state: STATE_OPEN },
+        { id: 2, state: STATE_OPEN },
+      ];
+      const closedChildren = [{ id: 3, state: STATE_CLOSED }];
+      const children = openChildren.concat(closedChildren);
+      result = getItems(false)(children);
+    });
+
+    it('returns only open children', () => {
+      expect(result).toEqual(openChildren);
+    });
   });
 });
 
@@ -676,7 +739,7 @@ describe('canRouterNav', () => {
   const groupFullPath = 'gitlab-org';
   const projectWebUrl = (fullPath = projectFullPath) => `/${fullPath}/-/issues/1`;
   const groupWebUrl = (fullPath = groupFullPath) => `/groups/${fullPath}/-/epics/1`;
-  it.each`
+  describe.each`
     contextFullPath    | targetWebUrl                                | contextIsGroup | issueAsWorkItem | shouldRouterNav
     ${projectFullPath} | ${projectWebUrl()}                          | ${false}       | ${false}        | ${false}
     ${projectFullPath} | ${projectWebUrl()}                          | ${false}       | ${true}         | ${true}
@@ -687,16 +750,18 @@ describe('canRouterNav', () => {
     ${groupFullPath}   | ${groupWebUrl('gitlab-other')}              | ${true}        | ${false}        | ${false}
     ${groupFullPath}   | ${groupWebUrl('gitlab-other')}              | ${true}        | ${true}         | ${false}
   `(
-    `returns $shouldRouterNav when fullPath is $contextFullPath, webUrl is $targetWebUrl, isGroup is $contextIsGroup, and issueAsWorkItem is $issueAsWorkItem`,
+    'when fullPath is $contextFullPath, webUrl is $targetWebUrl, isGroup is $contextIsGroup, and issueAsWorkItem is $issueAsWorkItem',
     ({ contextFullPath, targetWebUrl, contextIsGroup, issueAsWorkItem, shouldRouterNav }) => {
-      expect(
-        canRouterNav({
-          fullPath: contextFullPath,
-          webUrl: targetWebUrl,
-          isGroup: contextIsGroup,
-          issueAsWorkItem,
-        }),
-      ).toBe(shouldRouterNav);
+      it('returns the expected result', () => {
+        expect(
+          canRouterNav({
+            fullPath: contextFullPath,
+            webUrl: targetWebUrl,
+            isGroup: contextIsGroup,
+            issueAsWorkItem,
+          }),
+        ).toBe(shouldRouterNav);
+      });
     },
   );
 });
@@ -716,6 +781,34 @@ describe('formatSelectOptionForCustomField', () => {
   });
 });
 
+describe('formatAncestors', () => {
+  it('uses the ancestor `webPath` as `href` and the type icon as `icon`', () => {
+    const workItem = {
+      features: {
+        hierarchy: {
+          ancestors: {
+            nodes: [
+              {
+                id: '1',
+                webPath: '/group/project/-/work_items/1',
+                workItemType: { iconName: 'work-item-epic' },
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    expect(formatAncestors(workItem)).toEqual([
+      expect.objectContaining({
+        id: '1',
+        href: '/group/project/-/work_items/1',
+        icon: 'work-item-epic',
+      }),
+    ]);
+  });
+});
+
 describe('getParentGroupName', () => {
   it('returns parent group name from namespace', () => {
     const namespaceFullName = 'Flightjs / Flight';
@@ -731,18 +824,28 @@ describe('preserveDetailsState', () => {
     element = document.createElement('div');
   });
 
-  it('returns null when there are no open details elements', () => {
-    element.innerHTML = '<details><summary>Test</summary><p>Content</p></details>';
+  describe('when there are no open details elements', () => {
+    beforeEach(() => {
+      element.innerHTML = '<details><summary>Test</summary><p>Content</p></details>';
+    });
 
-    expect(preserveDetailsState(element, descriptionHtml)).toBe(null);
+    it('returns null', () => {
+      expect(preserveDetailsState(element, descriptionHtml)).toBe(null);
+    });
   });
 
-  it('returns null when number of details elements does not match', () => {
-    element.innerHTML = '<details open><summary>Test</summary><p>Content</p></details>';
-    const newDescriptionHtml =
-      '<details><summary>Test</summary><p>Content</p></details><details><summary>Test 2</summary><p>Content 2</p></details>';
+  describe('when number of details elements does not match', () => {
+    let newDescriptionHtml;
 
-    expect(preserveDetailsState(element, newDescriptionHtml)).toBe(null);
+    beforeEach(() => {
+      element.innerHTML = '<details open><summary>Test</summary><p>Content</p></details>';
+      newDescriptionHtml =
+        '<details><summary>Test</summary><p>Content</p></details><details><summary>Test 2</summary><p>Content 2</p></details>';
+    });
+
+    it('returns null', () => {
+      expect(preserveDetailsState(element, newDescriptionHtml)).toBe(null);
+    });
   });
 
   it('preserves open state of details elements', () => {
@@ -771,10 +874,12 @@ describe('preserveDetailsState', () => {
 });
 
 describe('createBranch', () => {
-  it('returns a "create branch" path when given fullPath', () => {
-    expect(createBranchMRApiPathHelper.createBranch('myGroup/myProject')).toBe(
-      '/myGroup/myProject/-/branches',
-    );
+  describe('when given fullPath', () => {
+    it('returns a "create branch" path', () => {
+      expect(createBranchMRApiPathHelper.createBranch('myGroup/myProject')).toBe(
+        '/myGroup/myProject/-/branches',
+      );
+    });
   });
 });
 
@@ -807,17 +912,19 @@ describe('createMR', () => {
     );
   });
 
-  it('returns MR url with relative url', () => {
-    gon.relative_url_root = '/foobar';
+  describe('with relative url', () => {
+    useConfigurePathHelpers('/foobar');
 
-    const path = createBranchMRApiPathHelper.createMR({
-      fullPath,
-      workItemIid: workItemIID,
-      sourceBranch,
+    it('returns MR url with relative url', () => {
+      const path = createBranchMRApiPathHelper.createMR({
+        fullPath,
+        workItemIid: workItemIID,
+        sourceBranch,
+      });
+      expect(path).toBe(
+        '/foobar/gitlab-org/gitlab/-/merge_requests/new?merge_request%5Bissue_iid%5D=12&merge_request%5Bsource_branch%5D=12-fix',
+      );
     });
-    expect(path).toBe(
-      '/foobar/gitlab-org/gitlab/-/merge_requests/new?merge_request%5Bissue_iid%5D=12&merge_request%5Bsource_branch%5D=12-fix',
-    );
   });
 
   it('returns url with encoded branch names', () => {
@@ -860,153 +967,6 @@ describe('setLastUsedWorkItemTypeIdForNamespace', () => {
       'freq-wi-type:gitlab-org/gitlab',
       'gid://gitlab/WorkItems::Type/1',
     );
-  });
-});
-
-describe('combineWorkItemLists', () => {
-  describe('with the features data', () => {
-    const baseSlimList = [
-      { id: 1, features: { description: { description: 'This work item description' } } },
-      { id: 2, features: { assignees: { assignees: { nodes: [{ name: 'John' }] } } } },
-    ];
-    const baseFullList = [
-      {
-        id: 1,
-        features: { description: { description: 'This work item description full version' } },
-      },
-      { id: 2, features: { assignees: { assignees: [{ name: 'John Jack' }] } } },
-      { id: 3, features: { labels: { labels: { title: 'workflow' } } } },
-    ];
-
-    describe('when slim list is empty', () => {
-      describe('and full list is empty', () => {
-        it('returns empty array', () => {
-          expect(combineWorkItemLists([], [], true)).toEqual([]);
-        });
-      });
-
-      describe('and full list has items', () => {
-        it('returns the full list', () => {
-          expect(combineWorkItemLists([], baseFullList, true)).toEqual(baseFullList);
-        });
-      });
-
-      describe('when both lists have items', () => {
-        describe('and slim list features have fewer keys than full list features', () => {
-          it('prioritizes full list features', () => {
-            const fullList = [
-              { ...baseFullList[0], features: { ...baseFullList[0].features, otherProp: true } },
-              baseFullList[1],
-              baseFullList[2],
-            ];
-            const result = combineWorkItemLists(baseSlimList, fullList, true);
-            expect(result).toEqual(fullList);
-          });
-        });
-
-        describe('and slim list has items not in full list', () => {
-          it('includes items from both lists', () => {
-            const slimList = [
-              ...baseSlimList,
-              { id: 4, features: { labels: { labels: { title: 'slim workflow' } } } },
-            ];
-            const fullList = [
-              baseFullList[0],
-              baseFullList[1],
-              { id: 3, features: { milestone: { title: 'full milestone' } } },
-            ];
-            const result = combineWorkItemLists(slimList, fullList, true);
-            expect(result).toEqual(fullList);
-          });
-        });
-      });
-    });
-  });
-
-  describe('with the widget data', () => {
-    const baseSlimList = [
-      { id: 1, widgets: [{ type: 'DESCRIPTION', value: 'slim desc' }] },
-      { id: 2, widgets: [{ type: 'ASSIGNEES', value: 'slim assignee' }] },
-    ];
-    const baseFullList = [
-      { id: 1, widgets: [{ type: 'DESCRIPTION', value: 'full desc' }] },
-      { id: 2, widgets: [{ type: 'ASSIGNEES', value: 'full assignee' }] },
-      { id: 3, widgets: [{ type: 'LABELS', value: 'full label' }] },
-    ];
-
-    describe('when slim list is empty', () => {
-      describe('and full list is empty', () => {
-        it('returns empty array', () => {
-          expect(combineWorkItemLists([], [])).toEqual([]);
-        });
-      });
-
-      describe('and full list has items', () => {
-        it('returns the full list', () => {
-          expect(combineWorkItemLists([], baseFullList)).toEqual(baseFullList);
-        });
-      });
-    });
-
-    describe('when both lists have items', () => {
-      describe('and slim list widgets have fewer keys than full list widgets', () => {
-        it('prioritizes full list widgets', () => {
-          const fullList = [
-            { ...baseFullList[0], widgets: [{ ...baseFullList[0].widgets[0], otherProp: true }] },
-            baseFullList[1],
-            baseFullList[2],
-          ];
-
-          const result = combineWorkItemLists(baseSlimList, fullList);
-
-          expect(result).toEqual([
-            { ...fullList[0], widgets: [fullList[0].widgets[0]] },
-            { ...fullList[1], widgets: [fullList[1].widgets[0]] },
-            fullList[2],
-          ]);
-        });
-      });
-
-      describe('and full list widgets have more keys than slim list widgets', () => {
-        it('prioritizes full list widgets', () => {
-          const fullList = [
-            { ...baseFullList[0], widgets: [{ ...baseFullList[0].widgets[0], otherProp: true }] },
-            { ...baseFullList[1], widgets: [{ ...baseFullList[1].widgets[0], otherProp: true }] },
-            baseFullList[2],
-          ];
-
-          const result = combineWorkItemLists(baseSlimList, fullList);
-
-          expect(result).toEqual([
-            { ...fullList[0], widgets: [fullList[0].widgets[0]] },
-            { ...fullList[1], widgets: [fullList[1].widgets[0]] },
-            fullList[2],
-          ]);
-        });
-      });
-
-      describe('and slim list has items not in full list', () => {
-        it('includes items from both lists', () => {
-          const slimList = [
-            ...baseSlimList,
-            { id: 4, widgets: [{ type: 'LABELS', value: 'slim label' }] },
-          ];
-          const fullList = [
-            baseFullList[0],
-            baseFullList[1],
-            { id: 3, widgets: [{ type: 'MILESTONE', value: 'full milestone' }] },
-          ];
-
-          const result = combineWorkItemLists(slimList, fullList);
-
-          expect(result).toEqual([
-            { ...fullList[0], widgets: [fullList[0].widgets[0]] },
-            { ...fullList[1], widgets: [fullList[1].widgets[0]] },
-            fullList[2],
-          ]);
-        });
-      });
-    });
   });
 });
 
@@ -1070,76 +1030,57 @@ describe('isCurrentViewWorkItem', () => {
 });
 
 describe('findAssigneesWidget', () => {
-  const assigneesWidget = { type: WIDGET_TYPE_ASSIGNEES, assignees: { nodes: [] } };
   const featuresAssignees = { allowsMultipleAssignees: true, assignees: { nodes: [] } };
 
-  it('returns features.assignees when present', () => {
-    const workItem = {
-      features: { assignees: featuresAssignees },
-      widgets: [assigneesWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findAssigneesWidget(workItem)).toBe(featuresAssignees);
+    beforeEach(() => {
+      workItem = {
+        features: { assignees: featuresAssignees },
+      };
+    });
+
+    it('returns features.assignees', () => {
+      expect(findAssigneesWidget(workItem)).toBe(featuresAssignees);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [assigneesWidget] };
-
-    expect(findAssigneesWidget(workItem)).toBe(assigneesWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findAssigneesWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findAssigneesWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('getMetadataWidgetsFromWorkItem', () => {
-  const labelsWidget = { type: WIDGET_TYPE_LABELS, labels: { nodes: [{ id: 'widgets-label' }] } };
-  const weightWidget = { type: WIDGET_TYPE_WEIGHT, weight: 1 };
-  const milestoneWidget = { type: WIDGET_TYPE_MILESTONE, milestone: { id: 'milestone-1' } };
+  it('builds the map from `features`', () => {
+    const featuresLabels = { labels: { nodes: [{ id: 'features-label' }] } };
+    const featuresWeight = { weight: 5 };
+    const workItem = { features: { labels: featuresLabels, weight: featuresWeight } };
 
-  describe('when a widget is only available on `widgets`', () => {
-    it('builds the map from `widgets`', () => {
-      const workItem = { widgets: [labelsWidget, milestoneWidget] };
-
-      expect(getMetadataWidgetsFromWorkItem(workItem)).toEqual({
-        [WIDGET_TYPE_LABELS]: labelsWidget,
-        [WIDGET_TYPE_MILESTONE]: milestoneWidget,
-      });
+    expect(getMetadataWidgetsFromWorkItem(workItem)).toEqual({
+      [WIDGET_TYPE_LABELS]: { type: WIDGET_TYPE_LABELS, ...featuresLabels },
+      [WIDGET_TYPE_WEIGHT]: { type: WIDGET_TYPE_WEIGHT, ...featuresWeight },
     });
   });
 
-  describe('when a widget is available on `features`', () => {
-    it('reads the widget from `features` instead of `widgets`', () => {
-      const featuresLabels = { labels: { nodes: [{ id: 'features-label' }] } };
-      const featuresWeight = { weight: 5 };
-      const workItem = {
-        widgets: [labelsWidget, weightWidget, milestoneWidget],
-        features: { labels: featuresLabels, weight: featuresWeight },
-      };
+  it('reads the hierarchy widget from `features`', () => {
+    const featuresHierarchy = { parent: { id: 'parent-1' }, rolledUpCountsByType: [] };
+    const workItem = { features: { hierarchy: featuresHierarchy } };
 
-      expect(getMetadataWidgetsFromWorkItem(workItem)).toEqual({
-        [WIDGET_TYPE_LABELS]: { type: WIDGET_TYPE_LABELS, ...featuresLabels },
-        [WIDGET_TYPE_WEIGHT]: { type: WIDGET_TYPE_WEIGHT, ...featuresWeight },
-        [WIDGET_TYPE_MILESTONE]: milestoneWidget,
-      });
-    });
-
-    it('ignores feature values that are absent or empty', () => {
-      const workItem = {
-        widgets: [weightWidget, labelsWidget],
-        features: { weight: null, healthStatus: undefined, labels: {} },
-      };
-
-      expect(getMetadataWidgetsFromWorkItem(workItem)).toEqual({
-        [WIDGET_TYPE_WEIGHT]: weightWidget,
-        // an empty `features.labels` must not clobber the widgets value
-        [WIDGET_TYPE_LABELS]: labelsWidget,
-      });
+    expect(getMetadataWidgetsFromWorkItem(workItem)).toEqual({
+      [WIDGET_TYPE_HIERARCHY]: { type: WIDGET_TYPE_HIERARCHY, ...featuresHierarchy },
     });
   });
 
-  describe('when the work item has no widgets or features', () => {
+  it('ignores feature values that are absent or empty', () => {
+    const workItem = { features: { weight: null, healthStatus: undefined, labels: {} } };
+
+    expect(getMetadataWidgetsFromWorkItem(workItem)).toEqual({});
+  });
+
+  describe('when the work item has no features', () => {
     it('returns an empty map', () => {
       expect(getMetadataWidgetsFromWorkItem(undefined)).toEqual({});
       expect(getMetadataWidgetsFromWorkItem({})).toEqual({});
@@ -1149,29 +1090,20 @@ describe('getMetadataWidgetsFromWorkItem', () => {
 
 describe('getSortValue', () => {
   const mockItem = {
-    createdAt: '2024-01-15T10:00:00Z',
-    updatedAt: '2024-02-20T14:30:00Z',
-    closedAt: '2024-03-10T16:45:00Z',
+    createdAt: '2024-01-15T10:00:00.123Z',
+    updatedAt: '2024-02-20T14:30:00.456Z',
+    closedAt: '2024-03-10T16:45:00.789Z',
     title: 'Test Work Item',
-    widgets: [
-      {
-        type: WIDGET_TYPE_AWARD_EMOJI,
-        upvotes: 5,
-      },
-      {
-        type: WIDGET_TYPE_START_AND_DUE_DATE,
-        dueDate: '2024-05-15',
-        startDate: '2024-05-01',
-      },
-      {
-        type: WIDGET_TYPE_MILESTONE,
-        milestone: {
-          dueDate: '2024-04-30',
-          startDate: '2024-04-01',
-        },
-      },
-    ],
+    features: {
+      awardEmoji: { upvotes: 5 },
+      startAndDueDate: { dueDate: '2024-05-15', startDate: '2024-05-01' },
+      milestone: { milestone: { dueDate: '2024-04-30', startDate: '2024-04-01' } },
+    },
   };
+  const withFeature = (key, value) => (item) => ({
+    ...item,
+    features: { ...item.features, [key]: value },
+  });
 
   it.each`
     sortKey               | itemModifier                                          | expectedResult
@@ -1199,22 +1131,22 @@ describe('getSortValue', () => {
   });
 
   it.each`
-    sortKey               | itemModifier                                                                                                                              | expectedResult
-    ${CLOSED_AT_ASC}      | ${(item) => ({ ...item, closedAt: null })}                                                                                                | ${null}
-    ${CLOSED_AT_DESC}     | ${(item) => ({ ...item, closedAt: null })}                                                                                                | ${null}
-    ${TITLE_ASC}          | ${(item) => ({ ...item, title: null })}                                                                                                   | ${''}
-    ${TITLE_DESC}         | ${(item) => ({ ...item, title: null })}                                                                                                   | ${''}
-    ${POPULARITY_DESC}    | ${(item) => ({ ...item, widgets: item.widgets.map((w) => (w.type === WIDGET_TYPE_AWARD_EMOJI ? { ...w, upvotes: undefined } : w)) })}     | ${null}
-    ${MILESTONE_DUE_ASC}  | ${(item) => ({ ...item, widgets: item.widgets.filter((w) => w.type !== WIDGET_TYPE_MILESTONE) })}                                         | ${null}
-    ${MILESTONE_DUE_DESC} | ${(item) => ({ ...item, widgets: item.widgets.filter((w) => w.type !== WIDGET_TYPE_MILESTONE) })}                                         | ${null}
-    ${MILESTONE_DUE_ASC}  | ${(item) => ({ ...item, widgets: item.widgets.map((w) => (w.type === WIDGET_TYPE_MILESTONE ? { ...w, milestone: {} } : w)) })}            | ${null}
-    ${MILESTONE_DUE_DESC} | ${(item) => ({ ...item, widgets: item.widgets.map((w) => (w.type === WIDGET_TYPE_MILESTONE ? { ...w, milestone: {} } : w)) })}            | ${null}
-    ${DUE_DATE_ASC}       | ${(item) => ({ ...item, widgets: item.widgets.filter((w) => w.type !== WIDGET_TYPE_START_AND_DUE_DATE) })}                                | ${null}
-    ${DUE_DATE_DESC}      | ${(item) => ({ ...item, widgets: item.widgets.map((w) => (w.type === WIDGET_TYPE_START_AND_DUE_DATE ? { ...w, dueDate: null } : w)) })}   | ${null}
-    ${START_DATE_ASC}     | ${(item) => ({ ...item, widgets: item.widgets.filter((w) => w.type !== WIDGET_TYPE_START_AND_DUE_DATE) })}                                | ${null}
-    ${START_DATE_DESC}    | ${(item) => ({ ...item, widgets: item.widgets.map((w) => (w.type === WIDGET_TYPE_START_AND_DUE_DATE ? { ...w, startDate: null } : w)) })} | ${null}
-    ${'UNKNOWN_SORT_KEY'} | ${(item) => item}                                                                                                                         | ${null}
-    ${''}                 | ${(item) => item}                                                                                                                         | ${null}
+    sortKey               | itemModifier                                           | expectedResult
+    ${CLOSED_AT_ASC}      | ${(item) => ({ ...item, closedAt: null })}             | ${null}
+    ${CLOSED_AT_DESC}     | ${(item) => ({ ...item, closedAt: null })}             | ${null}
+    ${TITLE_ASC}          | ${(item) => ({ ...item, title: null })}                | ${''}
+    ${TITLE_DESC}         | ${(item) => ({ ...item, title: null })}                | ${''}
+    ${POPULARITY_DESC}    | ${withFeature('awardEmoji', { upvotes: undefined })}   | ${null}
+    ${MILESTONE_DUE_ASC}  | ${withFeature('milestone', null)}                      | ${null}
+    ${MILESTONE_DUE_DESC} | ${withFeature('milestone', null)}                      | ${null}
+    ${MILESTONE_DUE_ASC}  | ${withFeature('milestone', { milestone: {} })}         | ${null}
+    ${MILESTONE_DUE_DESC} | ${withFeature('milestone', { milestone: {} })}         | ${null}
+    ${DUE_DATE_ASC}       | ${withFeature('startAndDueDate', null)}                | ${null}
+    ${DUE_DATE_DESC}      | ${withFeature('startAndDueDate', { dueDate: null })}   | ${null}
+    ${START_DATE_ASC}     | ${withFeature('startAndDueDate', null)}                | ${null}
+    ${START_DATE_DESC}    | ${withFeature('startAndDueDate', { startDate: null })} | ${null}
+    ${'UNKNOWN_SORT_KEY'} | ${(item) => item}                                      | ${null}
+    ${''}                 | ${(item) => item}                                      | ${null}
   `('returns null for $sortKey', ({ sortKey, itemModifier, expectedResult }) => {
     const item = itemModifier(mockItem);
     const result = getSortValue(item, sortKey);
@@ -1222,112 +1154,130 @@ describe('getSortValue', () => {
   });
 });
 
+describe('getSortedWorkItems', () => {
+  describe('when items created in the same second mix millisecond and second precision', () => {
+    const items = [
+      { id: '4', createdAt: '2026-12-03T21:56:41.900Z' },
+      { id: '1', createdAt: '2026-12-03T21:56:42Z' },
+      { id: '2', createdAt: '2026-12-03T21:56:42.659Z' },
+      { id: '3', createdAt: '2026-12-03T21:56:42.630Z' },
+    ];
+
+    it('keeps the server order', () => {
+      expect(getSortedWorkItems(items, CREATED_DESC).map(({ id }) => id)).toEqual([
+        '1',
+        '2',
+        '3',
+        '4',
+      ]);
+    });
+  });
+});
+
 describe('findMilestoneWidget', () => {
-  const milestoneWidget = { type: WIDGET_TYPE_MILESTONE, milestone: { id: 'gid://m/1' } };
   const featuresMilestone = { milestone: { id: 'gid://m/2' } };
 
-  it('returns features.milestone when present', () => {
-    const workItem = {
-      features: { milestone: featuresMilestone },
-      widgets: [milestoneWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findMilestoneWidget(workItem)).toBe(featuresMilestone);
+    beforeEach(() => {
+      workItem = {
+        features: { milestone: featuresMilestone },
+      };
+    });
+
+    it('returns features.milestone', () => {
+      expect(findMilestoneWidget(workItem)).toBe(featuresMilestone);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [milestoneWidget] };
-
-    expect(findMilestoneWidget(workItem)).toBe(milestoneWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findMilestoneWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findMilestoneWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findHierarchyWidget', () => {
-  const hierarchyWidget = { type: WIDGET_TYPE_HIERARCHY, hasChildren: true };
   const featuresHierarchy = { hasChildren: false };
 
-  it('returns features.hierarchy when present', () => {
-    const workItem = {
-      features: { hierarchy: featuresHierarchy },
-      widgets: [hierarchyWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findHierarchyWidget(workItem)).toBe(featuresHierarchy);
+    beforeEach(() => {
+      workItem = {
+        features: { hierarchy: featuresHierarchy },
+      };
+    });
+
+    it('returns features.hierarchy', () => {
+      expect(findHierarchyWidget(workItem)).toBe(featuresHierarchy);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [hierarchyWidget] };
-
-    expect(findHierarchyWidget(workItem)).toBe(hierarchyWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findHierarchyWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findHierarchyWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findAwardEmojiWidget', () => {
-  const awardEmojiWidget = { type: WIDGET_TYPE_AWARD_EMOJI, awardEmoji: { nodes: [] } };
   const featuresAwardEmoji = { upvotes: 0, downvotes: 0, awardEmoji: { nodes: [] } };
 
-  it('returns features.awardEmoji when present', () => {
-    const workItem = {
-      features: { awardEmoji: featuresAwardEmoji },
-      widgets: [awardEmojiWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findAwardEmojiWidget(workItem)).toBe(featuresAwardEmoji);
+    beforeEach(() => {
+      workItem = {
+        features: { awardEmoji: featuresAwardEmoji },
+      };
+    });
+
+    it('returns features.awardEmoji', () => {
+      expect(findAwardEmojiWidget(workItem)).toBe(featuresAwardEmoji);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [awardEmojiWidget] };
-
-    expect(findAwardEmojiWidget(workItem)).toBe(awardEmojiWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findAwardEmojiWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findAwardEmojiWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findNotificationsWidget', () => {
-  const notificationsWidget = { type: WIDGET_TYPE_NOTIFICATIONS, subscribed: true };
   const featuresNotifications = { subscribed: true };
 
-  it('returns features.notifications when present', () => {
-    const workItem = {
-      features: { notifications: featuresNotifications },
-      widgets: [notificationsWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findNotificationsWidget(workItem)).toBe(featuresNotifications);
+    beforeEach(() => {
+      workItem = {
+        features: { notifications: featuresNotifications },
+      };
+    });
+
+    it('returns features.notifications', () => {
+      expect(findNotificationsWidget(workItem)).toBe(featuresNotifications);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [notificationsWidget] };
-
-    expect(findNotificationsWidget(workItem)).toBe(notificationsWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findNotificationsWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findNotificationsWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findNotesWidget', () => {
   describe('when features.notes is present', () => {
     const featuresNotes = { discussionLocked: true };
-    const notesWidget = { type: WIDGET_TYPE_NOTES, discussionLocked: false };
     let workItem;
 
     beforeEach(() => {
       workItem = {
         features: { notes: featuresNotes },
-        widgets: [notesWidget],
       };
     });
 
@@ -1336,31 +1286,14 @@ describe('findNotesWidget', () => {
     });
   });
 
-  describe('when features.notes is not present', () => {
-    const notesWidget = { type: WIDGET_TYPE_NOTES, discussionLocked: false };
-    let workItem;
-
-    beforeEach(() => {
-      workItem = { widgets: [notesWidget] };
-    });
-
-    it('falls back to widgets', () => {
-      expect(findNotesWidget(workItem)).toBe(notesWidget);
-    });
-  });
-
   describe('when neither exists', () => {
     it('returns undefined', () => {
-      expect(findNotesWidget({ widgets: [] })).toBeUndefined();
+      expect(findNotesWidget({})).toBeUndefined();
     });
   });
 });
 
 describe('findParticipantsWidget', () => {
-  const participantsWidget = {
-    type: WIDGET_TYPE_PARTICIPANTS,
-    participants: { count: 1, nodes: [{ id: 'gid://gitlab/User/1' }] },
-  };
   const featuresParticipants = {
     participants: { count: 2, nodes: [{ id: 'gid://gitlab/User/2' }] },
   };
@@ -1371,7 +1304,6 @@ describe('findParticipantsWidget', () => {
     beforeEach(() => {
       workItem = {
         features: { participants: featuresParticipants },
-        widgets: [participantsWidget],
       };
     });
 
@@ -1380,83 +1312,62 @@ describe('findParticipantsWidget', () => {
     });
   });
 
-  describe('when features is not present', () => {
-    let workItem;
-
-    beforeEach(() => {
-      workItem = { widgets: [participantsWidget] };
-    });
-
-    it('falls back to the widgets array', () => {
-      expect(findParticipantsWidget(workItem)).toBe(participantsWidget);
-    });
-  });
-
   describe('when neither features nor widget is present', () => {
     it('returns undefined', () => {
-      expect(findParticipantsWidget({ widgets: [] })).toBeUndefined();
+      expect(findParticipantsWidget({})).toBeUndefined();
     });
   });
 });
 
 describe('findErrorTrackingWidget', () => {
-  const errorTrackingWidget = {
-    type: WIDGET_TYPE_ERROR_TRACKING,
-    identifier: '1',
-    stackTrace: { nodes: [] },
-    status: 'SUCCESS',
-  };
   const featuresErrorTracking = { identifier: '1', stackTrace: { nodes: [] }, status: 'SUCCESS' };
 
-  it('returns features.errorTracking when present', () => {
-    const workItem = {
-      features: { errorTracking: featuresErrorTracking },
-      widgets: [errorTrackingWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findErrorTrackingWidget(workItem)).toBe(featuresErrorTracking);
+    beforeEach(() => {
+      workItem = {
+        features: { errorTracking: featuresErrorTracking },
+      };
+    });
+
+    it('returns features.errorTracking', () => {
+      expect(findErrorTrackingWidget(workItem)).toBe(featuresErrorTracking);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [errorTrackingWidget] };
-
-    expect(findErrorTrackingWidget(workItem)).toBe(errorTrackingWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findErrorTrackingWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findErrorTrackingWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findCrmContactsWidget', () => {
-  const crmContactsWidget = { type: WIDGET_TYPE_CRM_CONTACTS, contacts: { nodes: [] } };
   const featuresCrmContacts = { contactsAvailable: true, contacts: { nodes: [] } };
 
-  it('returns features.crmContacts when present', () => {
-    const workItem = {
-      features: { crmContacts: featuresCrmContacts },
-      widgets: [crmContactsWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findCrmContactsWidget(workItem)).toBe(featuresCrmContacts);
+    beforeEach(() => {
+      workItem = {
+        features: { crmContacts: featuresCrmContacts },
+      };
+    });
+
+    it('returns features.crmContacts', () => {
+      expect(findCrmContactsWidget(workItem)).toBe(featuresCrmContacts);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [crmContactsWidget] };
-
-    expect(findCrmContactsWidget(workItem)).toBe(crmContactsWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findCrmContactsWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findCrmContactsWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findCurrentUserTodosWidget', () => {
-  const currentUserTodosWidget = {
-    type: WIDGET_TYPE_CURRENT_USER_TODOS,
-    currentUserTodos: { nodes: [{ id: 'gid://gitlab/Todo/1', state: 'pending' }] },
-  };
   const featuresCurrentUserTodos = {
     currentUserTodos: { nodes: [{ id: 'gid://gitlab/Todo/2', state: 'pending' }] },
   };
@@ -1467,7 +1378,6 @@ describe('findCurrentUserTodosWidget', () => {
     beforeEach(() => {
       workItem = {
         features: { currentUserTodos: featuresCurrentUserTodos },
-        widgets: [currentUserTodosWidget],
       };
     });
 
@@ -1476,209 +1386,244 @@ describe('findCurrentUserTodosWidget', () => {
     });
   });
 
-  describe('when features is not present', () => {
-    let workItem;
-
-    beforeEach(() => {
-      workItem = { widgets: [currentUserTodosWidget] };
-    });
-
-    it('falls back to the widgets array', () => {
-      expect(findCurrentUserTodosWidget(workItem)).toBe(currentUserTodosWidget);
-    });
-  });
-
   describe('when neither features nor widget is present', () => {
     it('returns undefined', () => {
-      expect(findCurrentUserTodosWidget({ widgets: [] })).toBeUndefined();
+      expect(findCurrentUserTodosWidget({})).toBeUndefined();
     });
   });
 });
 
 describe('findLinkedResourcesWidget', () => {
-  const linkedResourcesWidget = {
-    type: WIDGET_TYPE_LINKED_RESOURCES,
-    linkedResources: { nodes: [] },
-  };
   const featuresLinkedResources = { linkedResources: { nodes: [] } };
 
-  it('returns features.linkedResources when present', () => {
-    const workItem = {
-      features: { linkedResources: featuresLinkedResources },
-      widgets: [linkedResourcesWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findLinkedResourcesWidget(workItem)).toBe(featuresLinkedResources);
+    beforeEach(() => {
+      workItem = {
+        features: { linkedResources: featuresLinkedResources },
+      };
+    });
+
+    it('returns features.linkedResources', () => {
+      expect(findLinkedResourcesWidget(workItem)).toBe(featuresLinkedResources);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [linkedResourcesWidget] };
-
-    expect(findLinkedResourcesWidget(workItem)).toBe(linkedResourcesWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findLinkedResourcesWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findLinkedResourcesWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findLinkedItemsWidget', () => {
-  const linkedItemsWidget = {
-    type: WIDGET_TYPE_LINKED_ITEMS,
-    linkedItems: { nodes: [{ linkId: 'gid://gitlab/IssueLink/1', linkType: 'relates_to' }] },
-  };
   const featuresLinkedItems = {
     linkedItems: { nodes: [{ linkId: 'gid://gitlab/IssueLink/2', linkType: 'relates_to' }] },
   };
 
-  it('returns features.linkedItems when present', () => {
-    const workItem = {
-      features: { linkedItems: featuresLinkedItems },
-      widgets: [linkedItemsWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findLinkedItemsWidget(workItem)).toBe(featuresLinkedItems);
+    beforeEach(() => {
+      workItem = {
+        features: { linkedItems: featuresLinkedItems },
+      };
+    });
+
+    it('returns features.linkedItems', () => {
+      expect(findLinkedItemsWidget(workItem)).toBe(featuresLinkedItems);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [linkedItemsWidget] };
-
-    expect(findLinkedItemsWidget(workItem)).toBe(linkedItemsWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findLinkedItemsWidget({ widgets: [] })).toBeUndefined();
+  describe('when the work item has no linked items', () => {
+    it('returns undefined', () => {
+      expect(findLinkedItemsWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findStartAndDueDateWidget', () => {
-  const startAndDueDateWidget = {
-    type: WIDGET_TYPE_START_AND_DUE_DATE,
-    startDate: '2024-01-01',
-    dueDate: '2024-01-31',
-  };
   const featuresStartAndDueDate = { startDate: '2024-02-01', dueDate: '2024-02-28' };
 
-  it('returns features.startAndDueDate when present', () => {
-    const workItem = {
-      features: { startAndDueDate: featuresStartAndDueDate },
-      widgets: [startAndDueDateWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findStartAndDueDateWidget(workItem)).toBe(featuresStartAndDueDate);
+    beforeEach(() => {
+      workItem = {
+        features: { startAndDueDate: featuresStartAndDueDate },
+      };
+    });
+
+    it('returns features.startAndDueDate', () => {
+      expect(findStartAndDueDateWidget(workItem)).toBe(featuresStartAndDueDate);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [startAndDueDateWidget] };
-
-    expect(findStartAndDueDateWidget(workItem)).toBe(startAndDueDateWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findStartAndDueDateWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findStartAndDueDateWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findLabelsWidget', () => {
-  const labelsWidget = {
-    type: WIDGET_TYPE_LABELS,
-    allowsScopedLabels: false,
-    labels: { nodes: [{ id: 'gid://gitlab/Label/1', title: 'bug' }] },
-  };
   const featuresLabels = {
     allowsScopedLabels: true,
     labels: { nodes: [{ id: 'gid://gitlab/Label/2', title: 'feature' }] },
   };
 
-  it('returns features.labels when present', () => {
-    const workItem = {
-      features: { labels: featuresLabels },
-      widgets: [labelsWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findLabelsWidget(workItem)).toBe(featuresLabels);
+    beforeEach(() => {
+      workItem = {
+        features: { labels: featuresLabels },
+      };
+    });
+
+    it('returns features.labels', () => {
+      expect(findLabelsWidget(workItem)).toBe(featuresLabels);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [labelsWidget] };
-
-    expect(findLabelsWidget(workItem)).toBe(labelsWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findLabelsWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findLabelsWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findHealthStatusWidget', () => {
-  const healthStatusWidget = {
-    type: WIDGET_TYPE_HEALTH_STATUS,
-    healthStatus: 'onTrack',
-    rolledUpHealthStatus: [],
-  };
   const featuresHealthStatus = {
     healthStatus: 'atRisk',
     rolledUpHealthStatus: [],
   };
 
-  it('returns features.healthStatus when present', () => {
-    const workItem = {
-      features: { healthStatus: featuresHealthStatus },
-      widgets: [healthStatusWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findHealthStatusWidget(workItem)).toBe(featuresHealthStatus);
+    beforeEach(() => {
+      workItem = {
+        features: { healthStatus: featuresHealthStatus },
+      };
+    });
+
+    it('returns features.healthStatus', () => {
+      expect(findHealthStatusWidget(workItem)).toBe(featuresHealthStatus);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [healthStatusWidget] };
-
-    expect(findHealthStatusWidget(workItem)).toBe(healthStatusWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findHealthStatusWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findHealthStatusWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findWeightWidget', () => {
-  const weightWidget = {
-    type: WIDGET_TYPE_WEIGHT,
-    weight: 3,
-    rolledUpWeight: 5,
-    rolledUpCompletedWeight: 2,
-  };
   const featuresWeight = {
     weight: 8,
     rolledUpWeight: 10,
     rolledUpCompletedWeight: 4,
   };
 
-  it('returns features.weight when present', () => {
-    const workItem = {
-      features: { weight: featuresWeight },
-      widgets: [weightWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findWeightWidget(workItem)).toBe(featuresWeight);
+    beforeEach(() => {
+      workItem = {
+        features: { weight: featuresWeight },
+      };
+    });
+
+    it('returns features.weight', () => {
+      expect(findWeightWidget(workItem)).toBe(featuresWeight);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [weightWidget] };
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findWeightWidget({})).toBeUndefined();
+    });
+  });
+});
 
-    expect(findWeightWidget(workItem)).toBe(weightWidget);
+describe('findEmailParticipantsWidget', () => {
+  const featuresEmailParticipants = {
+    type: 'EMAIL_PARTICIPANTS',
+    emailParticipants: { nodes: [{ email: 'feature@example.com' }] },
+  };
+
+  describe('when `features` has the widget', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = {
+        features: { emailParticipants: featuresEmailParticipants },
+      };
+    });
+
+    it('returns features.emailParticipants', () => {
+      expect(findEmailParticipantsWidget(workItem)).toBe(featuresEmailParticipants);
+    });
   });
 
-  it('returns undefined when neither exists', () => {
-    expect(findWeightWidget({ widgets: [] })).toBeUndefined();
+  describe('when `features` does not have the widget', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = { features: {} };
+    });
+
+    it('returns undefined', () => {
+      expect(findEmailParticipantsWidget(workItem)).toBeUndefined();
+    });
+  });
+});
+
+describe('findWidgetByType', () => {
+  const featuresDates = { dueDate: '2026-11-01', startDate: null };
+
+  it.each`
+    type                    | featureKey
+    ${'MILESTONE'}          | ${'milestone'}
+    ${'START_AND_DUE_DATE'} | ${'startAndDueDate'}
+    ${'AGENT_PLAN'}         | ${'agentPlan'}
+  `('reads $type from features.$featureKey', ({ type, featureKey }) => {
+    const feature = { __typename: 'WorkItemWidget' };
+
+    expect(findWidgetByType({ features: { [featureKey]: feature } }, type)).toBe(feature);
+  });
+
+  describe('when `features` has the widget', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = {
+        features: { startAndDueDate: featuresDates },
+      };
+    });
+
+    it('returns the widget from features', () => {
+      expect(findWidgetByType(workItem, 'START_AND_DUE_DATE')).toBe(featuresDates);
+    });
+  });
+
+  describe('when `features` does not have the widget', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = { features: {} };
+    });
+
+    it('returns undefined', () => {
+      expect(findWidgetByType(workItem, 'MILESTONE')).toBeUndefined();
+    });
   });
 });
 
 describe('findStatusWidget', () => {
-  const statusWidget = {
-    type: WIDGET_TYPE_STATUS,
-    status: { id: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/1', name: 'To do' },
-  };
   const featuresStatus = {
     status: {
       id: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/2',
@@ -1692,7 +1637,6 @@ describe('findStatusWidget', () => {
     beforeEach(() => {
       workItem = {
         features: { status: featuresStatus },
-        widgets: [statusWidget],
       };
     });
 
@@ -1701,30 +1645,14 @@ describe('findStatusWidget', () => {
     });
   });
 
-  describe('when features is not present', () => {
-    let workItem;
-
-    beforeEach(() => {
-      workItem = { widgets: [statusWidget] };
-    });
-
-    it('falls back to the widgets array', () => {
-      expect(findStatusWidget(workItem)).toBe(statusWidget);
-    });
-  });
-
   describe('when neither features nor widget is present', () => {
     it('returns undefined', () => {
-      expect(findStatusWidget({ widgets: [] })).toBeUndefined();
+      expect(findStatusWidget({})).toBeUndefined();
     });
   });
 });
 
 describe('findCustomFieldsWidget', () => {
-  const customFieldsWidget = {
-    type: WIDGET_TYPE_CUSTOM_FIELDS,
-    customFieldValues: [{ customField: { id: '1-text' }, value: 'Sample text' }],
-  };
   const featuresCustomFields = {
     customFieldValues: [{ customField: { id: '1-number' }, value: 5 }],
   };
@@ -1735,7 +1663,6 @@ describe('findCustomFieldsWidget', () => {
     beforeEach(() => {
       workItem = {
         features: { customFields: featuresCustomFields },
-        widgets: [customFieldsWidget],
       };
     });
 
@@ -1744,184 +1671,203 @@ describe('findCustomFieldsWidget', () => {
     });
   });
 
-  describe('when features is not present', () => {
-    let workItem;
-
-    beforeEach(() => {
-      workItem = { widgets: [customFieldsWidget] };
-    });
-
-    it('falls back to the widgets array', () => {
-      expect(findCustomFieldsWidget(workItem)).toBe(customFieldsWidget);
-    });
-  });
-
   describe('when neither features nor widget is present', () => {
     it('returns undefined', () => {
-      expect(findCustomFieldsWidget({ widgets: [] })).toBeUndefined();
+      expect(findCustomFieldsWidget({})).toBeUndefined();
     });
   });
 });
 
 describe('findIterationWidget', () => {
-  const iterationWidget = {
-    type: WIDGET_TYPE_ITERATION,
-    iteration: { id: 'gid://gitlab/Iteration/1' },
-  };
   const featuresIteration = {
     iteration: { id: 'gid://gitlab/Iteration/2' },
   };
 
-  it('returns features.iteration when present', () => {
-    const workItem = {
-      features: { iteration: featuresIteration },
-      widgets: [iterationWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findIterationWidget(workItem)).toBe(featuresIteration);
+    beforeEach(() => {
+      workItem = {
+        features: { iteration: featuresIteration },
+      };
+    });
+
+    it('returns features.iteration', () => {
+      expect(findIterationWidget(workItem)).toBe(featuresIteration);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [iterationWidget] };
-
-    expect(findIterationWidget(workItem)).toBe(iterationWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findIterationWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findIterationWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findColorWidget', () => {
-  const colorWidget = {
-    type: WIDGET_TYPE_COLOR,
-    color: '#1068bf',
-    textColor: '#FFFFFF',
-  };
   const featuresColor = {
     color: '#e24329',
     textColor: '#FFFFFF',
   };
 
-  it('returns features.color when present', () => {
-    const workItem = {
-      features: { color: featuresColor },
-      widgets: [colorWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findColorWidget(workItem)).toBe(featuresColor);
+    beforeEach(() => {
+      workItem = {
+        features: { color: featuresColor },
+      };
+    });
+
+    it('returns features.color', () => {
+      expect(findColorWidget(workItem)).toBe(featuresColor);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [colorWidget] };
-
-    expect(findColorWidget(workItem)).toBe(colorWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findColorWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findColorWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findProgressWidget', () => {
-  const progressWidget = {
-    type: WIDGET_TYPE_PROGRESS,
-    progress: 30,
-    updatedAt: '2024-01-01T00:00:00Z',
-  };
   const featuresProgress = {
     progress: 70,
     updatedAt: '2024-02-01T00:00:00Z',
   };
 
-  it('returns features.progress when present', () => {
-    const workItem = {
-      features: { progress: featuresProgress },
-      widgets: [progressWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findProgressWidget(workItem)).toBe(featuresProgress);
+    beforeEach(() => {
+      workItem = {
+        features: { progress: featuresProgress },
+      };
+    });
+
+    it('returns features.progress', () => {
+      expect(findProgressWidget(workItem)).toBe(featuresProgress);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [progressWidget] };
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findProgressWidget({})).toBeUndefined();
+    });
+  });
+});
 
-    expect(findProgressWidget(workItem)).toBe(progressWidget);
+describe('findRequesterWidget', () => {
+  const featuresRequester = {
+    email: 'features-requester@example.com',
+  };
+
+  describe('when present', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = { features: { requester: featuresRequester } };
+    });
+
+    it('returns features.requester', () => {
+      expect(findRequesterWidget(workItem)).toBe(featuresRequester);
+    });
   });
 
-  it('returns undefined when neither exists', () => {
-    expect(findProgressWidget({ widgets: [] })).toBeUndefined();
+  describe('when it does not exist', () => {
+    it('returns undefined', () => {
+      expect(findRequesterWidget({})).toBeUndefined();
+    });
+  });
+});
+
+describe('findDescriptionWidget', () => {
+  const featuresDescription = {
+    description: 'From features',
+  };
+
+  describe('when `features` has the widget', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = {
+        features: { description: featuresDescription },
+      };
+    });
+
+    it('returns features.description', () => {
+      expect(findDescriptionWidget(workItem)).toBe(featuresDescription);
+    });
+  });
+
+  describe('when `features` does not have the widget', () => {
+    let workItem;
+
+    beforeEach(() => {
+      workItem = { features: {} };
+    });
+
+    it('returns undefined', () => {
+      expect(findDescriptionWidget(workItem)).toBeUndefined();
+    });
   });
 });
 
 describe('findDesignsWidget', () => {
-  const designsWidget = {
-    type: WIDGET_TYPE_DESIGNS,
-    designCollection: { copyState: 'READY' },
-  };
   const featuresDesigns = {
     designCollection: { copyState: 'IN_PROGRESS' },
   };
 
-  it('returns features.designs when present', () => {
-    const workItem = {
-      features: { designs: featuresDesigns },
-      widgets: [designsWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findDesignsWidget(workItem)).toBe(featuresDesigns);
+    beforeEach(() => {
+      workItem = {
+        features: { designs: featuresDesigns },
+      };
+    });
+
+    it('returns features.designs', () => {
+      expect(findDesignsWidget(workItem)).toBe(featuresDesigns);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [designsWidget] };
-
-    expect(findDesignsWidget(workItem)).toBe(designsWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findDesignsWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findDesignsWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findDevelopmentWidget', () => {
-  const developmentWidget = {
-    type: WIDGET_TYPE_DEVELOPMENT,
-    willAutoCloseByMergeRequest: false,
-    closingMergeRequests: { count: 0, nodes: [] },
-  };
   const featuresDevelopment = {
     willAutoCloseByMergeRequest: true,
     closingMergeRequests: { count: 1, nodes: [] },
   };
 
-  it('returns features.development when present', () => {
-    const workItem = {
-      features: { development: featuresDevelopment },
-      widgets: [developmentWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findDevelopmentWidget(workItem)).toBe(featuresDevelopment);
+    beforeEach(() => {
+      workItem = {
+        features: { development: featuresDevelopment },
+      };
+    });
+
+    it('returns features.development', () => {
+      expect(findDevelopmentWidget(workItem)).toBe(featuresDevelopment);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [developmentWidget] };
-
-    expect(findDevelopmentWidget(workItem)).toBe(developmentWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findDevelopmentWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findDevelopmentWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findTimeTrackingWidget', () => {
-  const timeTrackingWidget = {
-    type: WIDGET_TYPE_TIME_TRACKING,
-    timeEstimate: 0,
-    humanReadableAttributes: { timeEstimate: '' },
-    timelogs: { nodes: [] },
-    totalTimeSpent: 0,
-  };
   const featuresTimeTracking = {
     timeEstimate: 3600,
     humanReadableAttributes: { timeEstimate: '1h' },
@@ -1929,111 +1875,130 @@ describe('findTimeTrackingWidget', () => {
     totalTimeSpent: 1800,
   };
 
-  it('returns features.timeTracking when present', () => {
-    const workItem = {
-      features: { timeTracking: featuresTimeTracking },
-      widgets: [timeTrackingWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findTimeTrackingWidget(workItem)).toBe(featuresTimeTracking);
+    beforeEach(() => {
+      workItem = {
+        features: { timeTracking: featuresTimeTracking },
+      };
+    });
+
+    it('returns features.timeTracking', () => {
+      expect(findTimeTrackingWidget(workItem)).toBe(featuresTimeTracking);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [timeTrackingWidget] };
-
-    expect(findTimeTrackingWidget(workItem)).toBe(timeTrackingWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findTimeTrackingWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findTimeTrackingWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findVulnerabilitiesWidget', () => {
-  const vulnerabilitiesWidget = {
-    type: WIDGET_TYPE_VULNERABILITIES,
-    relatedVulnerabilities: { nodes: [], count: 0 },
-  };
   const featuresVulnerabilities = {
     relatedVulnerabilities: { nodes: [], count: 3 },
   };
 
-  it('returns features.vulnerabilities when present', () => {
-    const workItem = {
-      features: { vulnerabilities: featuresVulnerabilities },
-      widgets: [vulnerabilitiesWidget],
-    };
+  describe('when present', () => {
+    let workItem;
 
-    expect(findVulnerabilitiesWidget(workItem)).toBe(featuresVulnerabilities);
+    beforeEach(() => {
+      workItem = {
+        features: { vulnerabilities: featuresVulnerabilities },
+      };
+    });
+
+    it('returns features.vulnerabilities', () => {
+      expect(findVulnerabilitiesWidget(workItem)).toBe(featuresVulnerabilities);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [vulnerabilitiesWidget] };
-
-    expect(findVulnerabilitiesWidget(workItem)).toBe(vulnerabilitiesWidget);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findVulnerabilitiesWidget({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findVulnerabilitiesWidget({})).toBeUndefined();
+    });
   });
 });
 
 describe('findBlockerLinkedItems', () => {
-  const widgetNodes = [{ linkId: 'gid://gitlab/IssueLink/1', linkType: 'is_blocked_by' }];
   const featuresNodes = [{ linkId: 'gid://gitlab/IssueLink/2', linkType: 'is_blocked_by' }];
-  const linkedItemsWidget = {
-    type: WIDGET_TYPE_LINKED_ITEMS,
-    linkedItems: { nodes: widgetNodes },
-  };
+  describe('when present', () => {
+    let workItem;
 
-  it('returns features.linkedItems.linkedItems.nodes when present', () => {
-    const workItem = {
-      features: { linkedItems: { linkedItems: { nodes: featuresNodes } } },
-      widgets: [linkedItemsWidget],
-    };
+    beforeEach(() => {
+      workItem = {
+        features: { linkedItems: { linkedItems: { nodes: featuresNodes } } },
+      };
+    });
 
-    expect(findBlockerLinkedItems(workItem)).toBe(featuresNodes);
+    it('returns features.linkedItems.linkedItems.nodes', () => {
+      expect(findBlockerLinkedItems(workItem)).toBe(featuresNodes);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [linkedItemsWidget] };
-
-    expect(findBlockerLinkedItems(workItem)).toBe(widgetNodes);
-  });
-
-  it('returns undefined when neither exists', () => {
-    expect(findBlockerLinkedItems({ widgets: [] })).toBeUndefined();
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findBlockerLinkedItems({})).toBeUndefined();
+    });
   });
 });
 
 describe('findOpenChildItemsCountsByType', () => {
-  const widgetCounts = [
-    { countsByState: { opened: 1, all: 1, closed: 0 }, workItemType: { name: 'Task' } },
-  ];
   const featuresCounts = [
     { countsByState: { opened: 2, all: 2, closed: 0 }, workItemType: { name: 'Issue' } },
   ];
-  const hierarchyWidget = {
-    type: WIDGET_TYPE_HIERARCHY,
-    rolledUpCountsByType: widgetCounts,
-  };
+  describe('when present', () => {
+    let workItem;
 
-  it('returns features.hierarchy.rolledUpCountsByType when present', () => {
-    const workItem = {
-      features: { hierarchy: { rolledUpCountsByType: featuresCounts } },
-      widgets: [hierarchyWidget],
-    };
+    beforeEach(() => {
+      workItem = {
+        features: { hierarchy: { rolledUpCountsByType: featuresCounts } },
+      };
+    });
 
-    expect(findOpenChildItemsCountsByType(workItem)).toBe(featuresCounts);
+    it('returns features.hierarchy.rolledUpCountsByType', () => {
+      expect(findOpenChildItemsCountsByType(workItem)).toBe(featuresCounts);
+    });
   });
 
-  it('falls back to widgets when features not present', () => {
-    const workItem = { widgets: [hierarchyWidget] };
+  describe('when neither exists', () => {
+    it('returns undefined', () => {
+      expect(findOpenChildItemsCountsByType({})).toBeUndefined();
+    });
+  });
+});
 
-    expect(findOpenChildItemsCountsByType(workItem)).toBe(widgetCounts);
+describe('getRequestedPanel', () => {
+  describe('when the show param names a panel', () => {
+    it('returns the panel key', () => {
+      setWindowLocation('?show=decision-log');
+
+      expect(getRequestedPanel()).toBe('decision-log');
+    });
   });
 
-  it('returns undefined when neither exists', () => {
-    expect(findOpenChildItemsCountsByType({ widgets: [] })).toBeUndefined();
+  describe('when the show param is absent', () => {
+    it('returns undefined', () => {
+      setWindowLocation('/');
+
+      expect(getRequestedPanel()).toBeUndefined();
+    });
+  });
+});
+
+describe('canCompareDescriptionVersion', () => {
+  const descriptionVersion = { id: 'gid://gitlab/DescriptionVersion/1', deleted: false };
+
+  it.each`
+    systemNoteMetadata                                                                                  | expected
+    ${undefined}                                                                                        | ${false}
+    ${{ descriptionDiffAvailable: false, descriptionVersion }}                                          | ${false}
+    ${{ descriptionDiffAvailable: true, descriptionVersion: null }}                                     | ${false}
+    ${{ descriptionDiffAvailable: true, descriptionVersion: { ...descriptionVersion, deleted: true } }} | ${false}
+    ${{ descriptionDiffAvailable: true, descriptionVersion }}                                           | ${true}
+  `('returns $expected for $systemNoteMetadata', ({ systemNoteMetadata, expected }) => {
+    expect(canCompareDescriptionVersion(systemNoteMetadata)).toBe(expected);
   });
 });

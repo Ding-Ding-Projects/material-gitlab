@@ -7,7 +7,7 @@ module Mutations
 
       AUTOMATIC_CADENCE_ERROR = 'Deleting iterations from automatic iteration cadences is not allowed.'
 
-      authorize :admin_iteration
+      authorize :delete_iteration
       authorize_granular_token permissions: :delete_iteration, boundary_argument: :id, boundary: :group,
         boundary_type: :group
 

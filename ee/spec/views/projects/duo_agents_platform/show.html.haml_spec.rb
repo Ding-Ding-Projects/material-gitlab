@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'projects/duo_agents_platform/show', type: :view, feature_category: :duo_agent_platform do
+RSpec.describe 'projects/duo_agents_platform/show', feature_category: :duo_agent_platform do
   let_it_be(:project) { build_stubbed(:project) }
 
   before do
@@ -20,12 +20,26 @@ RSpec.describe 'projects/duo_agents_platform/show', type: :view, feature_categor
       render
 
       expect(rendered).to have_css('#js-duo-agents-platform-page')
-      expect(rendered).not_to have_css('.js-duo-agents-platform-verification-alert')
+      expect(rendered).to have_no_css('.js-duo-agents-platform-verification-alert')
     end
 
     it 'calls the duo agents platform helper' do
       expect(view).to receive(:duo_agents_platform_data).with(project).and_call_original
       render
+    end
+  end
+
+  describe 'panel header' do
+    let_it_be(:user) { build_stubbed(:user) }
+
+    before do
+      allow(view).to receive_messages(current_user: user, duo_agents_platform_data: {})
+    end
+
+    it 'is forced' do
+      render
+
+      expect(view.instance_variable_get(:@force_show_panel_header)).to be(true)
     end
   end
 
@@ -39,7 +53,7 @@ RSpec.describe 'projects/duo_agents_platform/show', type: :view, feature_categor
       render
 
       expect(rendered).to have_css('.js-duo-agents-platform-verification-alert')
-      expect(rendered).not_to have_css('#js-duo-agents-platform-page')
+      expect(rendered).to have_no_css('#js-duo-agents-platform-page')
     end
 
     it 'passes the identity verification data to the alert' do

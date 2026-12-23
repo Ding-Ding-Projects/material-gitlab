@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: スニペットを使用して、ブラウザからコード、テキスト、ファイルを保存および共有します。スニペットは、バージョン管理、コメント、埋め込みをサポートしています。
 title: スニペット
 ---
@@ -40,7 +40,7 @@ GitLab.comでは、グループオーナーは[個人スニペットの作成を
 1. 作成するスニペットの種類を選択します。
    - パーソナルスニペットを作成するには、次のいずれかを実行します。
      - [スニペットダッシュボード](https://gitlab.com/dashboard/snippets)で、**新しいスニペット**を選択します。
-     - プロジェクトから作成する場合: 左側のサイドバーで、**新規作成**（{{< icon name="plus" >}}）を選択します。**GitLab全体で**から、**新しいスニペット**を選択します。
+     - プロジェクトから: 左側のサイドバーで、**新規作成**（{{< icon name="plus" >}}）を選択します。**GitLab全体で**から、**新しいスニペット**を選択します。
      - その他のページから作成する場合: 右上隅で、**新規作成**（{{< icon name="plus" >}}）を選択し、次に**新しいスニペット**を選択します。
      - `glab` CLIから[`glab snippet create`](https://gitlab.com/gitlab-org/cli/-/blob/main/docs/source/snippet/create.md)コマンドを使用します。詳細な手順については、コマンドのドキュメントを参照してください。
      - [GitLab for VS Code拡張機能](../editor_extensions/visual_studio_code/_index.md)をインストールしている場合は、[`Gitlab: Create snippet`コマンド](https://marketplace.visualstudio.com/items?itemName=GitLab.gitlab-workflow#create-snippet)を使用します。

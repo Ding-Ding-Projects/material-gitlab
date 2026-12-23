@@ -5,22 +5,9 @@ require 'spec_helper'
 RSpec.describe Gitlab::Redis::MultiStore, feature_category: :redis do
   include RedisHelpers
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:redis_store_class, freeze: false) { define_helper_redis_store_class }
-  # `freeze: false` is kept here because this `let_it_be` subject is not an
-  # ActiveRecord record, so freezing gives no cross-example isolation benefit
-  # and `let_it_be_with_reload`/`refind` are no-ops on it. Keep as-is (see
-  # gitlab-org/gitlab#602925).
-  let_it_be(:primary_db, freeze: false) { 1 }
-  # `freeze: false` is kept here because this `let_it_be` subject is not an
-  # ActiveRecord record, so freezing gives no cross-example isolation benefit
-  # and `let_it_be_with_reload`/`refind` are no-ops on it. Keep as-is (see
-  # gitlab-org/gitlab#602925).
-  let_it_be(:secondary_db, freeze: false) { 2 }
+  let_it_be(:primary_db) { 1 }
+  let_it_be(:secondary_db) { 2 }
   let_it_be(:primary_store, freeze: false) do
     create_redis_store(redis_store_class.params, db: primary_db, serializer: nil)
   end
@@ -31,11 +18,7 @@ RSpec.describe Gitlab::Redis::MultiStore, feature_category: :redis do
 
   let_it_be(:primary_pool, freeze: false) { ConnectionPool.new { primary_store } }
   let_it_be(:secondary_pool, freeze: false) { ConnectionPool.new { secondary_store } }
-  # `freeze: false` is kept here because this `let_it_be` subject is not an
-  # ActiveRecord record, so freezing gives no cross-example isolation benefit
-  # and `let_it_be_with_reload`/`refind` are no-ops on it. Keep as-is (see
-  # gitlab-org/gitlab#602925).
-  let_it_be(:instance_name, freeze: false) { 'TestStore' }
+  let_it_be(:instance_name) { 'TestStore' }
   let_it_be(:multi_store, freeze: false) do
     described_class.create_using_pool(primary_pool, secondary_pool, instance_name)
   end
@@ -507,29 +490,12 @@ RSpec.describe Gitlab::Redis::MultiStore, feature_category: :redis do
   end
 
   RSpec.shared_examples_for 'pipelined command' do |name|
-    # `freeze: false` is kept here because this `let_it_be` subject is not an
-    # ActiveRecord record, so freezing gives no cross-example isolation benefit
-    # and `let_it_be_with_reload`/`refind` are no-ops on it. Keep as-is (see
-    # gitlab-org/gitlab#602925).
-    let_it_be(:key1, freeze: false) { "redis:{1}:key_a" }
-    # `freeze: false` is kept here because this `let_it_be` subject is not an
-    # ActiveRecord record, so freezing gives no cross-example isolation benefit
-    # and `let_it_be_with_reload`/`refind` are no-ops on it. Keep as-is (see
-    # gitlab-org/gitlab#602925).
-    let_it_be(:value1, freeze: false) { "redis_value1" }
-    # `freeze: false` is kept here because this `let_it_be` subject is not an
-    # ActiveRecord record, so freezing gives no cross-example isolation benefit
-    # and `let_it_be_with_reload`/`refind` are no-ops on it. Keep as-is (see
-    # gitlab-org/gitlab#602925).
-    let_it_be(:value2, freeze: false) { "redis_value2" }
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:expected_value, freeze: false) { value1 }
-    let_it_be(:verification_name, freeze: false) { :get }
-    let_it_be(:verification_args, freeze: false) { key1 }
+    let(:key1) { "redis:{1}:key_a" }
+    let(:value1) { "redis_value1" }
+    let(:value2) { "redis_value2" }
+    let(:expected_value) { value1 }
+    let(:verification_name) { :get }
+    let(:verification_args) { key1 }
 
     before do
       primary_store.flushdb
@@ -729,10 +695,10 @@ RSpec.describe Gitlab::Redis::MultiStore, feature_category: :redis do
           end
 
           it 'raises error' do
-            expect { nested_subject }.to raise_error(Gitlab::Redis::MultiStore::NestedReadonlyPipelineError)
-            expect { nested_subject }.to raise_error { |e|
-                                           expect(e.message).to eq('Nested use of with_readonly_pipeline is detected.')
-                                         }
+            expect { nested_subject }.to raise_error(
+              Gitlab::Redis::MultiStore::NestedReadonlyPipelineError,
+              'Nested use of with_readonly_pipeline is detected.'
+            )
           end
         end
       end
@@ -879,11 +845,7 @@ RSpec.describe Gitlab::Redis::MultiStore, feature_category: :redis do
   end
 
   describe '#blpop' do
-    # `freeze: false` is kept here because this `let_it_be` subject is not an
-    # ActiveRecord record, so freezing gives no cross-example isolation benefit
-    # and `let_it_be_with_reload`/`refind` are no-ops on it. Keep as-is (see
-    # gitlab-org/gitlab#602925).
-    let_it_be(:key, freeze: false) { "mylist" }
+    let(:key) { "mylist" }
 
     subject { multi_store.with_borrowed_connection { multi_store.blpop(key, timeout: 0.1) } }
 
@@ -1243,7 +1205,7 @@ RSpec.describe Gitlab::Redis::MultiStore, feature_category: :redis do
         described_class::WRITE_COMMANDS,
         described_class::PIPELINED_COMMANDS
       ].inject([], :concat)
-      duplicated_commands = commands.group_by { |c| c }.select { |k, v| v.size > 1 }.map(&:first)
+      duplicated_commands = commands.group_by { |c| c }.select { |_k, v| v.size > 1 }.map(&:first)
 
       expect(duplicated_commands).to be_empty, "commands #{duplicated_commands} defined more than once"
     end
@@ -1261,8 +1223,8 @@ RSpec.describe Gitlab::Redis::MultiStore, feature_category: :redis do
           multi_store.with_borrowed_connection do
             multi_store.ping
 
-            expect(multi_store.primary_store).not_to eq(nil)
-            expect(multi_store.secondary_store).not_to eq(nil)
+            expect(multi_store.primary_store).not_to be_nil
+            expect(multi_store.secondary_store).not_to be_nil
             expect(multi_store.primary_store).to be_instance_of(Redis::Store)
             expect(multi_store.secondary_store).to be_instance_of(Redis::Store)
           end

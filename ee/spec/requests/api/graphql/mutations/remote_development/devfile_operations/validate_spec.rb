@@ -57,6 +57,42 @@ RSpec.describe "Validating a devfile", feature_category: :workspaces do
       expect_graphql_errors_to_be_empty
       expect(mutation_response["valid"]).to be true
     end
+
+    context "with a fine-grained personal access token" do
+      let(:boundary_object) { :user }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:token_assignables) do
+        token_permissions.map { |p| ::Authz::PermissionGroups::Assignable.preferred_for_permission(p).name }
+      end
+
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user), permissions: token_assignables)
+      end
+
+      it_behaves_like "authorizing granular token permissions for GraphQL", :validate_devfile
+
+      context "when the token can validate devfiles" do
+        let(:token_permissions) { %i[validate_devfile] }
+
+        it "returns the valid status", :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response["valid"]).to be true
+        end
+      end
+
+      context "when the token can only read the user" do
+        let(:token_permissions) { %i[read_user] }
+
+        it "does not validate the devfile", :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_include(/Access denied/)
+          expect(mutation_response).to be_nil
+        end
+      end
+    end
   end
 
   context "when a devfile is invalid" do

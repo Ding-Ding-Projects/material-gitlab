@@ -10,19 +10,19 @@ RSpec.describe RequirementsManagement::ExportCsvService, feature_category: :requ
 
   let(:fields) { [] }
 
-  subject { described_class.new(WorkItem.all, project, fields) }
+  subject(:export_service) { described_class.new(WorkItem.all, project, fields) }
 
   before do
     stub_licensed_features(requirements: true)
   end
 
   it 'renders csv to string' do
-    expect(subject.csv_data).to be_a String
+    expect(export_service.csv_data).to be_a String
   end
 
   describe '#email' do
     it 'emails csv' do
-      expect { subject.email(user) }.to change { ActionMailer::Base.deliveries.count }.from(0).to(1)
+      expect { export_service.email(user) }.to change { ActionMailer::Base.deliveries.count }.from(0).to(1)
     end
 
     it 'renders with a target filesize' do
@@ -30,15 +30,15 @@ RSpec.describe RequirementsManagement::ExportCsvService, feature_category: :requ
         expect(csv_builder).to receive(:render).with(described_class::TARGET_FILESIZE).once
       end
 
-      subject.email(user)
+      export_service.email(user)
     end
   end
 
   def csv
-    CSV.parse(subject.csv_data, headers: true)
+    CSV.parse(export_service.csv_data, headers: true)
   end
 
-  context 'includes' do
+  context 'with a test report' do
     let_it_be_with_reload(:report) { create(:test_report, requirement_issue: requirement.requirement_issue, state: :passed, build: nil, author: user) }
 
     let(:time_format) { '%Y-%m-%d %H:%M:%S %Z' }

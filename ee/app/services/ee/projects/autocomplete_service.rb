@@ -27,7 +27,7 @@ module EE
       def iterations
         finder_params = { parent: project.group, include_ancestors: true, state: 'opened' }
 
-        IterationsFinder.new(current_user, finder_params).execute
+        IterationsFinder.new(current_user, finder_params).execute.with_cadence
       end
 
       def vulnerabilities

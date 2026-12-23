@@ -29,18 +29,18 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
 
         expect(project.issues.order_by_relative_position)
           .to eq([issue_e, issue_b, issue_a, issue, issue_c, issue_f, issue_d])
-        expect(project.issues.where(relative_position: nil)).not_to exist
+        expect(project.issues.with_null_relative_position).not_to exist
       end
 
       it 'schedules rebalancing if needed' do
-        issue_a.update!(relative_position: RelativePositioning::MAX_POSITION)
+        issue_a.update!(relative_position: Issue.relative_positioning_max_position)
 
         expect(Issues::RebalancingWorker).to receive(:perform_async).with(nil, nil, project.group.id)
 
         run_worker
       end
 
-      context 'there are more than QUERY_LIMIT unplaced issues' do
+      context 'when there are more than QUERY_LIMIT unplaced issues' do
         before_all do
           # Ensure there are more than N issues in this set
           n = described_class::QUERY_LIMIT
@@ -56,25 +56,25 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
 
           run_worker
 
-          expect(project.issues.where(relative_position: nil)).to exist
+          expect(project.issues.with_null_relative_position).to exist
         end
 
         it 'is eventually correct' do
-          prefix = project.issues.where.not(relative_position: nil).order(:relative_position).to_a
+          prefix = project.issues.where.not(id: project.issues.with_null_relative_position.select(:id)).order_by_relative_position.to_a
           moved = project.issues.where.not(id: prefix.map(&:id))
 
           run_worker
 
-          expect(project.issues.where(relative_position: nil)).to exist
+          expect(project.issues.with_null_relative_position).to exist
 
           run_worker
 
-          expect(project.issues.where(relative_position: nil)).not_to exist
-          expect(project.issues.order(:relative_position)).to eq(prefix + moved.order(:created_at, :id))
+          expect(project.issues.with_null_relative_position).not_to exist
+          expect(project.issues.order_by_relative_position).to eq(prefix + moved.order(:created_at, :id))
         end
       end
 
-      context 'we are passed bad IDs' do
+      context 'when we are passed bad IDs' do
         let(:namespace_id) { non_existing_record_id }
         let(:project_id) { non_existing_record_id }
 
@@ -89,7 +89,7 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
           expect { run_worker }.not_to change { max_positions_by_project }
         end
 
-        context 'the project_id refers to an empty project' do
+        context 'when the project_id refers to an empty project' do
           let!(:project_id) { create(:project).id }
 
           it 'does move any issues to the end' do
@@ -110,7 +110,7 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
       end
     end
 
-    context 'passing a namespace ID' do
+    context 'when passing a namespace ID' do
       def run_worker
         described_class.new.perform({ 'namespace_id' => namespace_id })
       end
@@ -130,7 +130,7 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
       end
     end
 
-    context 'passing a project ID' do
+    context 'when passing a project ID' do
       def run_worker
         described_class.new.perform(nil, project_id)
       end
@@ -149,7 +149,7 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
         it 'places issues in the personal namespace project' do
           run_worker
 
-          expect(personal_project.issues.where(relative_position: nil)).not_to exist
+          expect(personal_project.issues.with_null_relative_position).not_to exist
           expect(personal_project.issues.order_by_relative_position)
             .to eq([personal_issue_a, personal_issue, personal_issue_b])
         end
@@ -159,7 +159,7 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
         end
 
         it 'schedules rebalancing if needed' do
-          personal_issue_a.update!(relative_position: RelativePositioning::MAX_POSITION)
+          personal_issue_a.update!(relative_position: Issue.relative_positioning_max_position)
 
           expect(Issues::RebalancingWorker).to receive(:perform_async)
             .with(nil, nil, personal_project.project_namespace.id)
@@ -168,7 +168,7 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
         end
       end
 
-      context 'passing a namespace ID' do
+      context 'when passing a namespace ID' do
         def run_worker
           described_class.new.perform({ 'namespace_id' => personal_project.project_namespace.id })
         end
@@ -176,7 +176,7 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
         it_behaves_like 'running the issue placement worker for a personal namespace'
       end
 
-      context 'passing a project ID' do
+      context 'when passing a project ID' do
         def run_worker
           described_class.new.perform(nil, personal_project.id)
         end
@@ -196,7 +196,7 @@ RSpec.describe Issues::PlacementWorker, feature_category: :team_planning do
       end
 
       it 'schedules rebalancing with namespace root_ancestor when issue.project is nil' do
-        group_epic.update!(relative_position: RelativePositioning::MAX_POSITION)
+        group_epic.update!(relative_position: Issue.relative_positioning_max_position)
         allow(Issue).to receive(:move_nulls_to_end) { raise RelativePositioning::NoSpaceLeft }
 
         expect(Issues::RebalancingWorker).to receive(:perform_async).with(nil, nil, group.root_ancestor.id)

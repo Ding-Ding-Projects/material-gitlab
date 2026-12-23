@@ -146,6 +146,16 @@ RSpec.describe ::Ml::CreateModelVersionService, feature_category: :mlops do
         )
         expect(Gitlab::Audit::Auditor).to have_received(:audit).with(audit_context)
       end
+
+      it 'moves the latest metrics of the run to the default experiment of the model' do
+        latest_metric = create(:ml_candidate_latest_metrics,
+          metric: create(:ml_candidate_metrics, candidate: candidate))
+
+        service
+        Ml::Experiment.find(experiment.id).destroy!
+
+        expect(latest_metric.reload.experiment_id).to eq(model.default_experiment.id)
+      end
     end
 
     context 'when a version exist and no value is passed for version' do
@@ -182,12 +192,30 @@ RSpec.describe ::Ml::CreateModelVersionService, feature_category: :mlops do
       end
     end
 
+    context 'when a model with the same name is marked for deletion' do
+      let!(:marked_version) { create(:ml_model_versions, :with_package, version: '2.0.0') }
+      let!(:model) do
+        name = marked_version.model.name
+        marked_version.model.mark_for_deletion
+
+        create(:ml_models, name: name, project: marked_version.project)
+      end
+
+      let(:params) { { user: user, version: '2.0.0' } }
+
+      it 'creates a new package and marks the package of the marked model' do
+        expect(service).to be_success
+        expect(model_version.package).to have_attributes(name: model.name, version: '2.0.0')
+        expect(model_version.package).not_to eq(marked_version.package)
+        expect(marked_version.package.reload).to be_pending_destruction
+      end
+    end
+
     context 'when creation of a model_version fails' do
       it 'returns error' do
         allow_next_instance_of(::Ml::ModelVersion) do |model_version|
-          allow(model_version).to receive(:save).and_return(false)
           errors = ActiveModel::Errors.new(model_version).tap { |e| e.add(:id, 'some error') }
-          allow(model_version).to receive(:errors).and_return(errors)
+          allow(model_version).to receive_messages(save: false, errors: errors)
         end
 
         expect { service }.to not_change { Ml::ModelVersion.count }.and not_change { Packages::MlModel::Package.count }
@@ -295,9 +323,9 @@ RSpec.describe ::Ml::CreateModelVersionService, feature_category: :mlops do
         end
       end
 
-      it 'returns an error response with the exception message' do
+      it 'returns an error response without the database message' do
         expect(service).to be_error
-        expect(service.message).to include(pg_error)
+        expect(service.message).to eq(['Model version already exists'])
         expect(service.payload[:model_version]).to be_nil
       end
 

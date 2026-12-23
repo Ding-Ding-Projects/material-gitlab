@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 여러 노드에 대한 Geo 설정
 description: "다중 노드 환경에서 Geo를 구성합니다. 프라이머리 및 세컨더리 사이트 설정, 데이터베이스 복제, 추적 데이터베이스 구성, 로드 밸런서 통합을 다룹니다."
 ---

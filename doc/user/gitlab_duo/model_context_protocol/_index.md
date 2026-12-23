@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Describes Model Context Protocol and how to use it
 title: Model Context Protocol
 ---
@@ -10,7 +10,7 @@ title: Model Context Protocol
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
-- Status: Beta
+- Status: Generally available
 
 {{< /details >}}
 
@@ -35,4 +35,4 @@ GitLab supports MCP in two ways:
 
 ## Related topics
 
-- [Get started with the MCP](https://modelcontextprotocol.io/introduction)
+- [Get started with the MCP](https://modelcontextprotocol.io/docs/getting-started/intro)

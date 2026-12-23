@@ -12,7 +12,7 @@ RSpec.describe 'Group merge requests page', :js, feature_category: :code_review_
 
   include_examples 'project features apply to issuables', MergeRequest
 
-  context 'archived issuable' do
+  context 'for archived issuable' do
     let(:project_archived) { create(:project, :archived, :merge_requests_enabled, :repository, group: group) }
     let(:issuable_archived) { create(:merge_request, source_project: project_archived, target_project: project_archived, title: 'issuable of an archived project') }
 
@@ -22,8 +22,8 @@ RSpec.describe 'Group merge requests page', :js, feature_category: :code_review_
     end
 
     it 'hides archived merge requests' do
-      expect(page).to have_content(issuable.title)
-      expect(page).not_to have_content(issuable_archived.title)
+      expect(page).to have_text(issuable.title)
+      expect(page).to have_no_text(issuable_archived.title)
     end
 
     it 'ignores archived merge request count badges in navbar', :js do
@@ -50,10 +50,10 @@ RSpec.describe 'Group merge requests page', :js, feature_category: :code_review_
       visit path
     end
 
-    it { expect(page).to have_content issuable.title[0..80] }
+    it { expect(page).to have_text issuable.title[0..80] }
   end
 
-  context 'group filtered search', :js do
+  context 'for group filtered search', :js do
     let(:user2) { user_outside_group }
 
     before do
@@ -72,7 +72,7 @@ RSpec.describe 'Group merge requests page', :js, feature_category: :code_review_
 
       submit_search_term search_term
 
-      expect(page).to have_content('No results found')
+      expect(page).to have_text('No results found')
     end
   end
 
@@ -87,13 +87,13 @@ RSpec.describe 'Group merge requests page', :js, feature_category: :code_review_
       click_button 'Select project to create merge request'
 
       within_testid('new-resource-dropdown') do
-        expect(page).to have_content(project.name_with_namespace)
-        expect(page).not_to have_content(project_with_merge_requests_disabled.name_with_namespace)
+        expect(page).to have_text(project.name_with_namespace)
+        expect(page).to have_no_text(project_with_merge_requests_disabled.name_with_namespace)
       end
     end
   end
 
-  context 'empty state with no merge requests' do
+  context 'for empty state with no merge requests' do
     before do
       MergeRequest.delete_all
     end
@@ -101,7 +101,7 @@ RSpec.describe 'Group merge requests page', :js, feature_category: :code_review_
     it 'shows an empty state, button to create merge request and no filters bar', :aggregate_failures, :js do
       visit path
 
-      expect(page).to have_selector('.gl-empty-state')
+      expect(page).to have_css('.gl-empty-state')
     end
 
     context 'with no open merge requests' do
@@ -109,7 +109,7 @@ RSpec.describe 'Group merge requests page', :js, feature_category: :code_review_
         create(:merge_request, :closed, source_project: project, target_project: project)
         visit path
 
-        expect(page).to have_selector('.gl-empty-state')
+        expect(page).to have_css('.gl-empty-state')
       end
     end
   end

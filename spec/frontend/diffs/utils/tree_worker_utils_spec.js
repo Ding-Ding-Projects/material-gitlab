@@ -246,25 +246,46 @@ describe('~/diffs/utils/tree_worker_utils', () => {
     });
   });
 
-  describe('href attribute', () => {
-    it('includes href in blob entries when provided', () => {
-      const filesWithHref = [
-        {
-          new_path: 'app/index.js',
-          old_path: 'app/old_index.js',
-          file_hash: 'abc123',
-          href: 'http://example.com/diffs?old_path=app/old_index.js&new_path=app/index.js#abc123',
-          deleted_file: false,
-          new_file: false,
-          removed_lines: 5,
-          added_lines: 10,
-        },
-      ];
-      const { tree } = generateTreeList(filesWithHref);
+  describe('conflictType attribute', () => {
+    it('maps conflict_type onto blob entries', () => {
+      const { tree } = generateTreeList([
+        { new_path: 'conflicted.rb', file_hash: 'a', conflict_type: 'both_modified' },
+        { new_path: 'clean.rb', file_hash: 'b' },
+      ]);
 
-      expect(tree[0].tree[0].href).toBe(
-        'http://example.com/diffs?old_path=app/old_index.js&new_path=app/index.js#abc123',
-      );
+      expect(tree.map(({ name, conflictType }) => ({ name, conflictType }))).toEqual([
+        { name: 'conflicted.rb', conflictType: 'both_modified' },
+        { name: 'clean.rb', conflictType: undefined },
+      ]);
+    });
+  });
+
+  describe('href attribute', () => {
+    describe('when provided', () => {
+      let filesWithHref;
+
+      beforeEach(() => {
+        filesWithHref = [
+          {
+            new_path: 'app/index.js',
+            old_path: 'app/old_index.js',
+            file_hash: 'abc123',
+            href: 'http://example.com/diffs?old_path=app/old_index.js&new_path=app/index.js#abc123',
+            deleted_file: false,
+            new_file: false,
+            removed_lines: 5,
+            added_lines: 10,
+          },
+        ];
+      });
+
+      it('includes href in blob entries', () => {
+        const { tree } = generateTreeList(filesWithHref);
+
+        expect(tree[0].tree[0].href).toBe(
+          'http://example.com/diffs?old_path=app/old_index.js&new_path=app/index.js#abc123',
+        );
+      });
     });
   });
 
@@ -297,22 +318,29 @@ describe('~/diffs/utils/tree_worker_utils', () => {
       ]);
     });
 
-    it('returns passed in folders path & tree when more than tree exists', () => {
-      const folder = {
-        name: 'app',
-        type: 'tree',
-        tree: [
-          {
-            name: 'spec',
-            type: 'blob',
-            tree: [],
-          },
-        ],
-      };
-      const { path, treeAcc } = getLowestSingleFolder(folder);
+    describe('when more than tree exists', () => {
+      let folder;
 
-      expect(path).toEqual('app');
-      expect(treeAcc).toBeNull();
+      beforeEach(() => {
+        folder = {
+          name: 'app',
+          type: 'tree',
+          tree: [
+            {
+              name: 'spec',
+              type: 'blob',
+              tree: [],
+            },
+          ],
+        };
+      });
+
+      it('returns passed in folders path & tree', () => {
+        const { path, treeAcc } = getLowestSingleFolder(folder);
+
+        expect(path).toEqual('app');
+        expect(treeAcc).toBeNull();
+      });
     });
   });
 

@@ -8,6 +8,8 @@ module Types
         class SeriesType < BaseObject
           graphql_name 'ValueStreamStageSeries'
 
+          authorize_granular_token parent_authorizes: :read_cycle_analytics
+
           field :average_durations,
             [Types::Analytics::CycleAnalytics::ValueStreams::DateMetricType],
             null: true,

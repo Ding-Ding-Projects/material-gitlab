@@ -82,6 +82,41 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
 
       expect(described_class.project_id_in([project, other_project])).to contain_exactly(diff, other_diff)
     end
+
+    it 'matches on the diff project_id rather than the merge request target project', :aggregate_failures do
+      merge_request = create(:merge_request, source_project: project)
+      diff = create(:merge_request_diff, merge_request: merge_request, project_id: other_project.id)
+
+      expect(described_class.project_id_in([other_project.id])).to contain_exactly(diff)
+      expect(described_class.project_id_in([project.id])).not_to include(diff)
+    end
+
+    it 'does not reference merge_requests in the same statement as the diff table', :aggregate_failures do
+      create(:merge_request, source_project: project)
+
+      recorder = ActiveRecord::QueryRecorder.new do
+        described_class.project_id_in([project.id]).load
+      end
+
+      diff_table_statements = recorder.log.grep(/\bmerge_request_diffs\b/)
+
+      expect(diff_table_statements).not_to be_empty
+      expect(diff_table_statements.grep(/\bmerge_requests\b/)).to be_empty
+    end
+
+    context 'when merge_request_diff_selective_sync_by_project_id is disabled' do
+      before do
+        stub_feature_flags(merge_request_diff_selective_sync_by_project_id: false)
+      end
+
+      it 'only includes diffs for the provided projects' do
+        diff = create(:merge_request, source_project: project).merge_request_diff
+        other_diff = create(:merge_request, source_project: other_project).merge_request_diff
+        create(:merge_request)
+
+        expect(described_class.project_id_in([project, other_project])).to contain_exactly(diff, other_diff)
+      end
+    end
   end
 
   describe 'Geo replication', feature_category: :geo_replication do
@@ -132,20 +167,32 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
             allow_next_instance_of(MergeRequestDiff) do |mr_diff|
               allow(mr_diff).to receive(:update_external_diff_store).and_return(true)
             end
-          end
 
-          it 'does not create verification details' do
             mr_diff[:state] = :collected
             mr_diff[:external_diff_store] = ::ObjectStorage::Store::REMOTE
+          end
 
-            expect { mr_diff.save! }.not_to change { MergeRequestDiffDetail.count }
+          it 'creates verification details' do
+            expect { mr_diff.save! }.to change { MergeRequestDiffDetail.count }.by(1)
+          end
+
+          context 'when geo_object_storage_verification is disabled' do
+            before do
+              stub_feature_flags(geo_object_storage_verification: false)
+            end
+
+            it 'does not create verification details' do
+              expect { mr_diff.save! }.not_to change { MergeRequestDiffDetail.count }
+            end
           end
         end
       end
 
       context 'when diff is not stored externally' do
         it 'does not create verification details' do
-          expect { create(:merge_request_diff, stored_externally: false) }.not_to change { MergeRequestDiffDetail.count }
+          expect { create(:merge_request_diff, stored_externally: false) }.not_to change {
+            MergeRequestDiffDetail.count
+          }
         end
       end
     end
@@ -168,6 +215,13 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
         merge_request_diff
 
         expect { merge_request_diff.clean! }.to change { deleted_events.count }.by(1)
+      end
+
+      it 'publishes a deleted event when the diff is cleaned with clean_files!', :aggregate_failures do
+        merge_request_diff
+
+        expect { merge_request_diff.clean_files! }.to change { deleted_events.count }.by(1)
+        expect(merge_request_diff.reload).not_to be_stored_externally
       end
 
       it 'does not publish for a diff that is not stored externally' do
@@ -206,7 +260,10 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
 
       let_it_be(:merge_request_1) { create(:merge_request, :skip_diff_creation, source_project: project_1) }
       let_it_be(:merge_request_2) { create(:merge_request, :skip_diff_creation, source_project: project_2) }
-      let_it_be(:merge_request_3) { create(:merge_request, :skip_diff_creation, source_project: project_1, source_branch: 'improve/awesome') }
+      let_it_be(:merge_request_3) do
+        create(:merge_request, :skip_diff_creation, source_project: project_1, source_branch: 'improve/awesome')
+      end
+
       let_it_be(:merge_request_4) { create(:merge_request, :skip_diff_creation, source_project: project_3) }
 
       # Merge request diff for the root group
@@ -220,9 +277,11 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
       end
 
       # Merge request diff for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
-        stub_external_diffs_object_storage(ExternalDiffUploader, direct_upload: true)
-        create(:external_merge_request_diff, merge_request: merge_request_3, external_diff_store: ::ObjectStorage::Store::REMOTE)
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
+        RSpec::Mocks.with_temporary_scope do
+          stub_external_diffs_object_storage(ExternalDiffUploader, direct_upload: true)
+          create(:external_merge_request_diff, merge_request: merge_request_3, external_diff_store: ::ObjectStorage::Store::REMOTE)
+        end
       end
 
       # Merge request diff for a group not in selective sync
@@ -231,6 +290,43 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
       end
 
       include_examples 'Geo Framework selective sync behavior'
+
+      describe '.selective_sync_scope' do
+        let_it_be_with_refind(:secondary) { create(:geo_node, :secondary) }
+
+        before do
+          stub_current_geo_node(secondary)
+          secondary.update!(selective_sync_type: 'namespaces', namespaces: [group_1])
+        end
+
+        it 'does not reference main database tables in the diff-table statements', :aggregate_failures do
+          recorder = ActiveRecord::QueryRecorder.new do
+            described_class.selective_sync_scope(secondary).load
+          end
+
+          diff_table_statements = recorder.log.grep(/\bmerge_request_diffs\b/)
+
+          expect(diff_table_statements).not_to be_empty
+          expect(diff_table_statements.grep(/\bmerge_requests\b|\bprojects\b/)).to be_empty
+        end
+
+        context 'when merge_request_diff_selective_sync_by_project_id is disabled' do
+          before do
+            stub_feature_flags(merge_request_diff_selective_sync_by_project_id: false)
+          end
+
+          it 'returns replicables for the selectively synced namespaces' do
+            replicables = described_class.selective_sync_scope(secondary)
+
+            expect(replicables).to include(
+              first_replicable_and_in_selective_sync,
+              second_replicable_and_in_selective_sync,
+              third_replicable_on_object_storage_and_in_selective_sync
+            )
+            expect(replicables).not_to include(last_replicable_and_not_in_selective_sync)
+          end
+        end
+      end
     end
   end
 end

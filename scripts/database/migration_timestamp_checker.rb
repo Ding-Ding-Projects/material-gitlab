@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'open3'
 require 'time'
 
 # Checks for migration timestamps
@@ -10,6 +11,9 @@ class MigrationTimestampChecker
   # Migrations should be merged within three weeks of their timestamp.
   # See https://docs.gitlab.com/development/migration_style_guide/#migration-timestamp-age
   MAX_TIMESTAMP_AGE_IN_SECONDS = 3 * 7 * 24 * 60 * 60
+  # Backports keep the timestamp from the default branch. A new timestamp makes upgraded
+  # instances run the migration again, so the age limit does not apply to stable branches.
+  STABLE_BRANCH_REGEX = /\A\d+-\d+-stable(-ee|-jh)?\z/
   ERROR_CODE = 1
   Result = Struct.new(:error_code, :error_message)
 
@@ -49,7 +53,7 @@ class MigrationTimestampChecker
 
         if future_timestamp?(migration_timestamp)
           invalid_migrations[filename] = "has a future timestamp"
-        elsif new_migration?(filename) && old_timestamp?(migration_timestamp)
+        elsif !stable_branch_target? && new_migration?(filename) && old_timestamp?(migration_timestamp)
           invalid_migrations[filename] = "has a timestamp older than three weeks, " \
             "see https://docs.gitlab.com/development/migration_style_guide/#migration-timestamp-age"
         end
@@ -65,6 +69,10 @@ class MigrationTimestampChecker
     migration_timestamp < minimum_timestamp
   end
 
+  def stable_branch_target?
+    STABLE_BRANCH_REGEX.match?(ENV['CI_MERGE_REQUEST_TARGET_BRANCH_NAME'].to_s)
+  end
+
   # The three-week age limit only applies to migrations added in the current
   # branch. Pre-existing migrations are expected to have older timestamps.
   def new_migration?(filename)
@@ -73,16 +81,21 @@ class MigrationTimestampChecker
 
   def new_migrations
     @new_migrations ||= begin
-      git_command = "git diff --name-only --diff-filter=A #{diff_target}...HEAD -- #{MIGRATION_DIRS.join(' ')}"
+      # Two dots, because CI provides the diff base commit but not the history between it and HEAD.
+      git_command = ['git', 'diff', '--name-only', '--diff-filter=A', diff_target, 'HEAD', '--', *MIGRATION_DIRS]
+      stdout, stderr, status = Open3.capture3(*git_command)
 
-      `#{git_command}`.split("\n").map(&:strip)
-    rescue StandardError
-      []
+      unless status.success?
+        raise "Cannot list the new migrations, set TARGET to the branch or commit to compare against. " \
+          "`#{git_command.join(' ')}` failed: #{stderr}"
+      end
+
+      stdout.split("\n").map(&:strip)
     end
   end
 
   def diff_target
-    ENV['CI_MERGE_REQUEST_TARGET_BRANCH_NAME'] || ENV['TARGET'] || ENV['CI_DEFAULT_BRANCH'] || 'master'
+    ENV['CI_MERGE_REQUEST_TARGET_BRANCH_NAME'] || ENV['TARGET'] || ENV['CI_DEFAULT_BRANCH'] || 'origin/master'
   end
 
   def message

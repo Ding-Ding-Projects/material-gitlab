@@ -6,6 +6,8 @@ module Types
     class UrlVariableType < BaseObject
       graphql_name 'WebhookUrlVariable'
 
+      authorize_granular_token parent_authorizes: :read_webhook
+
       field :key, GraphQL::Types::String,
         null: false,
         description: 'URL variable mask that will appear in a masked webhook url in place of its sensitive portion.'

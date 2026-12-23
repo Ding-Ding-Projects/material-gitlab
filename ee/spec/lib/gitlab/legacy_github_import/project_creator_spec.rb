@@ -32,7 +32,7 @@ RSpec.describe Gitlab::LegacyGithubImport::ProjectCreator, feature_category: :im
   end
 
   describe '#execute' do
-    context 'creating a CI/CD only project' do
+    context 'when creating a CI/CD only project' do
       let(:params) { { ci_cd_only: true } }
 
       it 'creates a project' do
@@ -46,7 +46,7 @@ RSpec.describe Gitlab::LegacyGithubImport::ProjectCreator, feature_category: :im
       end
     end
 
-    context 'creating a regular project' do
+    context 'when creating a regular project' do
       let(:params) { {} }
 
       it 'creates a project' do

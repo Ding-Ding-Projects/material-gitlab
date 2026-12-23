@@ -7,7 +7,8 @@ RSpec.describe 'projects/pipelines/show', feature_category: :pipeline_compositio
 
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:user) { create(:user) }
-  let(:pipeline) { create(:ci_pipeline, project: project) }
+  let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
+
   let(:presented_pipeline) { pipeline.present(current_user: user) }
 
   before do
@@ -18,10 +19,13 @@ RSpec.describe 'projects/pipelines/show', feature_category: :pipeline_compositio
 
   context 'when pipeline has errors' do
     context 'with composite_identity_forbidden error' do
+      before_all do
+        create(:ci_pipeline_message, pipeline: pipeline, content: 'some errors', severity: :error)
+      end
+
       before do
         allow(pipeline).to receive_messages(composite_identity_forbidden?: true,
           failure_reason: 'Composite identity is forbidden')
-        create(:ci_pipeline_message, pipeline: pipeline, content: 'some errors', severity: :error)
       end
 
       it 'shows warning alert with correct message' do
@@ -35,7 +39,7 @@ RSpec.describe 'projects/pipelines/show', feature_category: :pipeline_compositio
       end
 
       context 'with merge request' do
-        let(:merge_request) { create(:merge_request, source_project: project) }
+        let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
 
         before do
           allow(pipeline).to receive_messages(merge_request: merge_request, commit: project.repository.commit)
@@ -67,14 +71,17 @@ RSpec.describe 'projects/pipelines/show', feature_category: :pipeline_compositio
 
         render
 
-        expect(rendered).not_to have_link('Go to the pipeline editor')
+        expect(rendered).to have_no_link('Go to the pipeline editor')
       end
     end
 
     context 'with other errors' do
+      before_all do
+        create(:ci_pipeline_message, pipeline: pipeline, content: 'some errors', severity: :error)
+      end
+
       before do
         allow(pipeline).to receive(:read_attribute).with(:failure_reason).and_return('some_other_reason')
-        create(:ci_pipeline_message, pipeline: pipeline, content: 'some errors', severity: :error)
       end
 
       it 'shows danger alert with error messages' do
@@ -87,7 +94,7 @@ RSpec.describe 'projects/pipelines/show', feature_category: :pipeline_compositio
       it 'does not render the pipeline tabs' do
         render
 
-        expect(rendered).not_to have_selector('#js-pipeline-tabs')
+        expect(rendered).to have_no_css('#js-pipeline-tabs')
       end
 
       it 'renders the pipeline editor button with correct link for users who can view' do
@@ -102,18 +109,88 @@ RSpec.describe 'projects/pipelines/show', feature_category: :pipeline_compositio
       it 'does not render the pipeline editor button for users who cannot view' do
         render
 
-        expect(rendered).not_to have_link('Go to the pipeline editor')
+        expect(rendered).to have_no_link('Go to the pipeline editor')
       end
 
-      context 'when the failure reason is user_not_verified' do
+      context 'when the pipeline was created by a schedule' do
         before do
-          allow(pipeline).to receive_messages(user_not_verified?: true)
+          allow(pipeline).to receive(:pipeline_schedule).and_return(schedule)
+        end
+
+        context 'when the user can update the schedule' do
+          let(:schedule) { create(:ci_pipeline_schedule, project: project, owner: user) }
+
+          before_all do
+            project.add_developer(user)
+          end
+
+          it 'renders a link to the schedule' do
+            render
+
+            expect(rendered).to have_link(schedule.description,
+              href: edit_project_pipeline_schedule_path(project, schedule))
+          end
+
+          it 'renders the edit schedule button' do
+            render
+
+            expect(rendered).to have_link('Edit pipeline schedule',
+              href: edit_project_pipeline_schedule_path(project, schedule))
+          end
+        end
+
+        context 'when the user cannot update the schedule' do
+          let(:schedule) { create(:ci_pipeline_schedule, project: project) }
+
+          it 'does not render the schedule description' do
+            render
+
+            expect(rendered).to have_no_content('was created by the pipeline schedule')
+          end
+
+          it 'does not render the edit schedule button' do
+            render
+
+            expect(rendered).to have_no_link('Edit pipeline schedule')
+          end
+        end
+      end
+
+      context 'when the pipeline was not created by a schedule' do
+        before do
+          allow(pipeline).to receive(:pipeline_schedule).and_return(nil)
+        end
+
+        it 'does not render the schedule description' do
+          render
+
+          expect(rendered).to have_no_content('was created by the pipeline schedule')
+        end
+      end
+
+      context 'when the identity verification alert is shown' do
+        before do
+          allow(view).to receive(:identity_verification_required?).with(presented_pipeline).and_return(true)
         end
 
         it 'does not show the generic "Unable to run pipeline" danger alert' do
           render
 
-          expect(rendered).not_to have_content('Unable to run pipeline')
+          expect(rendered).to have_no_content('Unable to run pipeline')
+        end
+      end
+
+      context 'when the failure reason is user_not_verified and the identity verification alert is not shown' do
+        before do
+          allow(pipeline).to receive_messages(user_not_verified?: true)
+          allow(view).to receive(:identity_verification_required?).with(presented_pipeline).and_return(false)
+        end
+
+        it 'shows the error messages' do
+          render
+
+          expect(rendered).to have_content('Unable to run pipeline')
+          expect(rendered).to have_content('some errors')
         end
       end
     end
@@ -123,13 +200,13 @@ RSpec.describe 'projects/pipelines/show', feature_category: :pipeline_compositio
     it 'does not show errors' do
       render
 
-      expect(rendered).not_to have_content('Unable to run pipeline')
+      expect(rendered).to have_no_content('Unable to run pipeline')
     end
 
     it 'renders the pipeline tabs' do
       render
 
-      expect(rendered).to have_selector('#js-pipeline-tabs')
+      expect(rendered).to have_css('#js-pipeline-tabs')
     end
   end
 end

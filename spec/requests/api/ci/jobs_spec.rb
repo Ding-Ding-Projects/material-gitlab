@@ -5,6 +5,7 @@ require 'spec_helper'
 RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
   include HttpBasicAuthHelpers
   include DependencyProxyHelpers
+  include WorkhorseHelpers
 
   using RSpec::Parameterized::TableSyntax
   include HttpIOHelpers
@@ -115,9 +116,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
     end
 
     before do |example|
-      unless example.metadata[:skip_before_request]
-        perform_request
-      end
+      perform_request unless example.metadata[:skip_before_request]
     end
 
     context 'when token is valid but not CI_JOB_TOKEN' do
@@ -287,9 +286,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
         { 'feature_flag_a' => 'true', 'feature_flag_b' => 'false' }
       )
 
-      unless example.metadata[:skip_before_request]
-        subject
-      end
+      subject unless example.metadata[:skip_before_request]
     end
 
     context 'when token is valid and user is authorized' do
@@ -320,7 +317,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
         end
 
         it 'returns feature flags in response header' do
-          expect(response.headers.to_h).to include({ 'Gitlab-Feature-Flag' => 'feature_flag_a=true, feature_flag_b=false' })
+          expect(response.headers).to include({ 'Gitlab-Feature-Flag' => 'feature_flag_a=true, feature_flag_b=false' })
         end
       end
 
@@ -341,11 +338,46 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
         end
 
         it 'returns feature flags in response header' do
-          expect(response.headers.to_h).to include({ 'Gitlab-Feature-Flag' => 'feature_flag_a=true, feature_flag_b=false' })
+          expect(response.headers).to include({ 'Gitlab-Feature-Flag' => 'feature_flag_a=true, feature_flag_b=false' })
         end
       end
 
       it_behaves_like 'valid allowed_agents request'
+
+      context 'when an agent only allows protected branches #security', :skip_before_request do
+        let_it_be(:protected_branches_only_authorization) do
+          create(
+            :agent_ci_access_project_authorization,
+            agent: create(:cluster_agent, project: project),
+            project: project,
+            protected_branches_only: true
+          )
+        end
+
+        let(:allowed_agent_ids) { json_response['allowed_agents'].pluck('id') }
+
+        before do
+          create(:protected_branch, project: project, name: pipeline.ref)
+        end
+
+        context 'when the job is protected' do
+          let(:job) { create(:ci_build, :artifacts, :protected, pipeline: pipeline, user: api_user, status: job_status) }
+
+          it 'includes the agent' do
+            subject
+
+            expect(allowed_agent_ids).to include(protected_branches_only_authorization.agent_id)
+          end
+        end
+
+        context 'when the job was created before the branch was protected' do
+          it 'does not include the agent' do
+            subject
+
+            expect(allowed_agent_ids).not_to include(protected_branches_only_authorization.agent_id)
+          end
+        end
+      end
 
       context 'authentication via primary', :skip_before_request do
         it 'targets the primary' do
@@ -438,9 +470,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
     let(:query) { {} }
 
     before do |example|
-      unless example.metadata[:skip_before_request]
-        get api("/projects/#{project.id}/jobs", api_user), params: query
-      end
+      get api("/projects/#{project.id}/jobs", api_user), params: query unless example.metadata[:skip_before_request]
     end
 
     context 'authorized user' do
@@ -519,13 +549,33 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
           another_build.save!
         end
 
-        expect { go }.not_to exceed_query_limit(control).allow_skip_cache_inconsistency
+        # Each job's runner is a separate nested entity, so its batch-loaded job_execution_status
+        # flushes one ci_running_builds query per runner. Excluded from the count.
+        # Issue to fix N+1 - https://gitlab.com/gitlab-org/gitlab/-/issues/640847
+        expect { go }.to issue_same_number_of_queries_as(control).ignoring(/ci_running_builds/)
+      end
+
+      it 'avoids N+1 queries for expired artifacts on locked pipelines',
+        :skip_before_request, :request_store, :use_sql_query_cache do
+        create(:ci_build, :artifacts, :expired, pipeline: pipeline)
+
+        go # warm-up
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { go }
+
+        3.times do
+          locked_pipeline = create(:ci_pipeline, :artifacts_locked, project: project, sha: project.commit.id,
+            ref: project.default_branch)
+          create(:ci_build, :artifacts, :expired, pipeline: locked_pipeline)
+        end
+
+        expect { go }.to issue_same_number_of_queries_as(control)
       end
 
       context 'filter project with one scope element' do
         let(:query) { { 'scope' => 'pending' } }
 
-        it do
+        it 'returns no jobs' do
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response).to be_empty
         end
@@ -534,7 +584,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
       context 'filter project with array of scope elements' do
         let(:query) { { scope: %w[pending running] } }
 
-        it do
+        it 'returns only the running job' do
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response.pluck("id")).to match_array([running_job.id])
         end
@@ -703,9 +753,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
 
   describe 'GET /projects/:id/jobs/:job_id' do
     before do |example|
-      unless example.metadata[:skip_before_request]
-        get api("/projects/#{project.id}/jobs/#{job.id}", api_user)
-      end
+      get api("/projects/#{project.id}/jobs/#{job.id}", api_user) unless example.metadata[:skip_before_request]
     end
 
     context 'authorized user' do
@@ -724,6 +772,29 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
 
       it_behaves_like 'returns common pipeline data' do
         let(:jobx) { job }
+      end
+
+      context 'with expired artifacts', :skip_before_request do
+        let(:expired_job) { create(:ci_build, :artifacts, :expired, pipeline: pipeline) }
+
+        it 'returns artifacts_file when the pipeline artifacts are locked' do
+          pipeline.artifacts_locked!
+
+          get api("/projects/#{project.id}/jobs/#{expired_job.id}", api_user)
+
+          expect(json_response['artifacts_file']).to eq(
+            'filename' => expired_job.artifacts_file.filename,
+            'size' => expired_job.artifacts_file.size
+          )
+        end
+
+        it 'does not return artifacts_file when the pipeline artifacts are unlocked' do
+          pipeline.unlocked!
+
+          get api("/projects/#{project.id}/jobs/#{expired_job.id}", api_user)
+
+          expect(json_response).not_to have_key('artifacts_file')
+        end
       end
     end
 
@@ -792,16 +863,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
 
   describe 'GET /projects/:id/jobs/:job_id/trace' do
     before do |example|
-      unless example.metadata[:skip_before_request]
-        get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user)
-      end
-    end
-
-    describe 'mcp route setting', :skip_before_request do
-      subject { get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user) }
-
-      it_behaves_like 'an endpoint with mcp route setting', :get_job_log,
-        expected_params: [:id, :job_id]
+      get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user) unless example.metadata[:skip_before_request]
     end
 
     context 'authorized user' do
@@ -815,32 +877,165 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
         end
       end
 
-      context 'when log is in ObjectStorage' do
+      context 'when log is in ObjectStorage', :skip_before_request do
         let!(:job) { create(:ci_build, :trace_artifact, pipeline: pipeline) }
         let(:url) { 'http://object-storage/trace' }
         let(:file_path) { expand_fixture_path('trace/sample_trace') }
+        let(:content_disposition) { "infile; filename=\"#{job.id}.log\"" }
 
         before do
           stub_remote_url_206(url, file_path)
           allow_next_instance_of(JobArtifactUploader) do |instance|
-            allow(instance).to receive(:file_storage?) { false }
+            allow(instance).to receive(:file_storage?).and_return(false)
             allow(instance).to receive(:url) { url }
             allow(instance).to receive(:size) { File.size(file_path) }
           end
         end
 
-        it 'returns specific job logs' do
+        it 'lets Workhorse stream the log from object storage' do
+          get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user)
+
           expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to eq(job.trace.raw)
+          expect(response.body).to be_empty
+          expect(response.headers['Content-Disposition']).to eq(content_disposition)
+
+          type, params = workhorse_send_data
+          expect(type).to eq('send-url')
+          expect(params['URL']).to eq(url)
+          expect(params['ResponseHeaders']).to eq(
+            'Content-Type' => ['text/plain'],
+            'Content-Disposition' => [content_disposition]
+          )
+          expect(a_request(:get, url)).not_to have_been_made
+        end
+
+        it 'answers HEAD from the artifact metadata without fetching the object' do
+          head api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
+          expect(response.headers['Content-Length']).to eq(File.size(file_path).to_s)
+          expect(response.headers['Content-Disposition']).to eq(content_disposition)
+        end
+
+        it 'rejects requests that did not come through Workhorse before setting log headers', :verify_workhorse_jwt do
+          get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(response.headers).not_to include('Content-Disposition')
+        end
+
+        context 'when a byte range is requested' do
+          let(:trace_size) { File.size(file_path) }
+
+          def get_trace_range(byte_params)
+            get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user), params: byte_params
+          end
+
+          def expect_send_url_for(upstream_range)
+            type, params = workhorse_send_data
+            expect(type).to eq('send-url')
+            expect(params['URL']).to eq(url)
+            expect(params['UpstreamRange']).to eq(upstream_range)
+            expect(params['ResponseHeaders']).to eq(
+              'Content-Type' => ['text/plain'],
+              'Content-Disposition' => [content_disposition]
+            )
+          end
+
+          it 'lets Workhorse fetch exactly the requested span as a full response' do
+            get_trace_range(byte_offset: 10, byte_limit: 5)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.body).to be_empty
+            expect(response.headers['Content-Disposition']).to eq(content_disposition)
+            expect_send_url_for('bytes=10-14')
+            expect(a_request(:get, url)).not_to have_been_made
+          end
+
+          it 'starts at the beginning when byte_offset is omitted' do
+            get_trace_range(byte_limit: 5)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect_send_url_for('bytes=0-4')
+          end
+
+          it 'clamps the span to the end of the log' do
+            get_trace_range(byte_offset: trace_size - 3, byte_limit: 10)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect_send_url_for("bytes=#{trace_size - 3}-#{trace_size - 1}")
+          end
+
+          it 'answers an empty 200 itself when byte_offset is at the end of the log' do
+            get_trace_range(byte_offset: trace_size, byte_limit: 10)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
+            expect(response.headers['Content-Disposition']).to eq(content_disposition)
+            expect(response.body).to eq('')
+            expect(a_request(:get, url)).not_to have_been_made
+          end
+
+          it 'answers HEAD with the span length without fetching the object' do
+            head api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user), params: { byte_offset: 10, byte_limit: 5 }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
+            expect(response.headers['Content-Length']).to eq('5')
+            expect(a_request(:get, url)).not_to have_been_made
+          end
+
+          it 'answers HEAD with a zero length when byte_offset is at the end of the log' do
+            head api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user), params: { byte_offset: trace_size }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
+            expect(response.headers['Content-Length']).to eq('0')
+          end
+
+          it 'fetches from byte_offset to the end of the log when byte_limit is omitted' do
+            get_trace_range(byte_offset: 2)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect_send_url_for("bytes=2-#{trace_size - 1}")
+          end
+
+          it 'answers HEAD with the remaining length when byte_limit is omitted' do
+            head api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user), params: { byte_offset: 2 }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
+            expect(response.headers['Content-Length']).to eq((trace_size - 2).to_s)
+          end
+
+          it 'rejects requests that did not come through Workhorse before setting log headers', :verify_workhorse_jwt do
+            get_trace_range(byte_offset: 0, byte_limit: 5)
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(response.headers).not_to include('Content-Disposition')
+          end
         end
       end
 
-      context 'when log is artifact' do
+      context 'when log is artifact', :skip_before_request do
         let(:job) { create(:ci_build, :trace_artifact, pipeline: pipeline) }
 
-        it 'returns specific job log' do
+        it 'lets Workhorse send the log from disk' do
+          get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user)
+
           expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to eq(job.trace.raw)
+          expect(response.body).to be_empty
+          expect(response.headers['X-Sendfile']).to eq(job.job_artifacts_trace.file.path)
+          expect(response.headers['Content-Disposition']).to eq("infile; filename=\"#{job.id}.log\"")
+        end
+
+        it 'reads a byte range from disk in Rails' do
+          get api("/projects/#{project.id}/jobs/#{job.id}/trace", api_user), params: { byte_offset: 0, byte_limit: 5 }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.headers).not_to include(Gitlab::Workhorse::SEND_DATA_HEADER)
+          expect(response.body).to eq(job.trace.raw.byteslice(0, 5))
         end
       end
 
@@ -1051,6 +1246,18 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
           json_response = Gitlab::Json.parse(response.body)
           expect(json_response['status']).to eq('canceled')
         end
+
+        %i[manual scheduled].each do |trait|
+          it "cancels a #{trait} job", :aggregate_failures do
+            inactive_job = create(:ci_build, trait, pipeline: pipeline)
+
+            post api("/projects/#{project.id}/jobs/#{inactive_job.id}/cancel", api_user)
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(json_response['status']).to eq('canceled')
+            expect(inactive_job.reload).to be_canceled
+          end
+        end
       end
 
       context 'user without :cancel_build permission' do
@@ -1067,6 +1274,21 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
 
       it 'does not cancel job' do
         expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when the job cancel rate limit is exceeded', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      before do
+        stub_application_setting(job_cancel_limit_per_user_project: 1)
+      end
+
+      # The outer before block already made one cancel call.
+      it 'returns 429 with Retry-After', :aggregate_failures do
+        post api("/projects/#{project.id}/jobs/#{job.id}/cancel", api_user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(json_response['message']).to eq(::Gitlab::ApplicationRateLimiter.throttled_error_message)
       end
     end
 
@@ -1119,8 +1341,22 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
     before do
       next if skip_before
 
-      allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(103)
       call_retry_job
+    end
+
+    context 'when the job retry rate limit is exceeded', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      before do
+        stub_application_setting(job_retry_limit_per_user_project: 1)
+      end
+
+      # The outer before block already made one retry call.
+      it 'returns 429 with Retry-After', :aggregate_failures do
+        call_retry_job
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(json_response['message']).to eq(::Gitlab::ApplicationRateLimiter.throttled_error_message)
+      end
     end
 
     shared_examples 'job retry API call handler' do
@@ -1354,6 +1590,24 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
       end
     end
 
+    context 'when the job erase rate limit is exceeded', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      let(:job) { create(:ci_build, :trace_artifact, :artifacts, :success, project: project, pipeline: pipeline) }
+      let(:other_job) { create(:ci_build, :trace_artifact, :artifacts, :success, project: project, pipeline: pipeline) }
+
+      before do
+        stub_application_setting(job_erase_limit_per_user_project: 1)
+        post api("/projects/#{project.id}/jobs/#{other_job.id}/erase", user)
+      end
+
+      it 'returns 429 with Retry-After', :aggregate_failures do
+        post api("/projects/#{project.id}/jobs/#{job.id}/erase", user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(json_response['message']).to eq(::Gitlab::ApplicationRateLimiter.throttled_error_message)
+      end
+    end
+
     context 'when project is undergoing stats refresh' do
       let(:job) { create(:ci_build, :trace_artifact, :artifacts, :test_reports, :success, project: project, pipeline: pipeline) }
 
@@ -1394,8 +1648,20 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
     context 'on a playable job' do
       let_it_be(:job) { create(:ci_build, :manual, project: project, pipeline: pipeline) }
 
-      before do
-        project.add_developer(user)
+      context 'when the job play rate limit is exceeded', :clean_gitlab_redis_rate_limiting, :freeze_time do
+        before do
+          stub_application_setting(job_play_limit_per_user_project: 1)
+        end
+
+        it 'returns 429 with Retry-After', :aggregate_failures do
+          other_job = create(:ci_build, :manual, project: project, pipeline: pipeline)
+
+          post api("/projects/#{project.id}/jobs/#{other_job.id}/play", api_user), params: params
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['Retry-After']).to be_present
+          expect(json_response['message']).to eq(::Gitlab::ApplicationRateLimiter.throttled_error_message)
+        end
       end
 
       context 'when user is authorized to trigger a manual action' do

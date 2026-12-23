@@ -1,7 +1,12 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'labkit/metrics'
+require 'labkit/user_experience_sli'
 require 'labkit/rspec/matchers'
+
+Labkit::UserExperienceSli.configuration.feature_category_schema_path =
+  Rails.root.join('config/feature_categories/schema.json')
 
 RSpec.describe Gitlab::Graphql::UxSliByOperationName, feature_category: :vulnerability_management do
   describe '#track' do

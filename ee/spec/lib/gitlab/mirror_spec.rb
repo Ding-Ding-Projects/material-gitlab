@@ -2,8 +2,13 @@
 
 require 'spec_helper'
 
-# Only Sidekiq.redis interacts with cron jobs so unrouted calls are allowed.
-RSpec.describe Gitlab::Mirror, :allow_unrouted_sidekiq_calls do
+RSpec.describe Gitlab::Mirror, feature_category: :source_code_management do
+  def update_all_mirrors_cron_job
+    Sidekiq::Client.via(Gitlab::Redis::Queues.sidekiq_redis) do
+      Sidekiq::Cron::Job.find("update_all_mirrors_worker")
+    end
+  end
+
   describe '#configure_cron_job!' do
     let(:cron) { Gitlab::Mirror::SCHEDULER_CRON }
 
@@ -11,34 +16,36 @@ RSpec.describe Gitlab::Mirror, :allow_unrouted_sidekiq_calls do
       it 'creates a new cron job' do
         described_class.configure_cron_job!
 
-        expect(subject).to receive(:destroy_cron_job!)
+        expect(described_class).to receive(:destroy_cron_job!)
         expect(Sidekiq::Cron::Job).to receive(:create)
 
-        expect { subject.configure_cron_job! }.to change { Sidekiq::Cron::Job.find("update_all_mirrors_worker") }
+        described_class.configure_cron_job!
       end
     end
 
     describe 'without jobs already running' do
       before do
-        Sidekiq::Cron::Job.find("update_all_mirrors_worker")&.destroy # rubocop:disable Rails/SaveBang
+        Sidekiq::Client.via(Gitlab::Redis::Queues.sidekiq_redis) do
+          update_all_mirrors_cron_job&.destroy # rubocop:disable Rails/SaveBang -- Not an ActiveRecord model
+        end
       end
 
       it 'creates update_all_mirrors_worker' do
-        expect { described_class.configure_cron_job! }.to change { Sidekiq::Cron::Job.find("update_all_mirrors_worker") }.from(nil).to(Sidekiq::Cron::Job)
-        expect(Sidekiq::Cron::Job.find("update_all_mirrors_worker").cron).to eq(cron)
+        expect { described_class.configure_cron_job! }
+          .to change { update_all_mirrors_cron_job }.from(nil).to(Sidekiq::Cron::Job)
+        expect(update_all_mirrors_cron_job.cron).to eq(cron)
       end
 
       describe 'when Geo is enabled' do
         it 'disables mirror cron job' do
           described_class.configure_cron_job!
 
-          expect(Sidekiq::Cron::Job.find("update_all_mirrors_worker")).to be_enabled
+          expect(update_all_mirrors_cron_job).to be_enabled
 
-          allow(Gitlab::Geo).to receive(:connected?).and_return(true)
-          allow(Gitlab::Geo).to receive(:secondary?).and_return(true)
+          allow(Gitlab::Geo).to receive_messages(connected?: true, secondary?: true)
           described_class.configure_cron_job!
 
-          expect(Sidekiq::Cron::Job.find("update_all_mirrors_worker")).to be_nil
+          expect(update_all_mirrors_cron_job).to be_nil
         end
       end
     end
@@ -63,7 +70,7 @@ RSpec.describe Gitlab::Mirror, :allow_unrouted_sidekiq_calls do
 
     context 'when available capacity exceeds the defined threshold' do
       before do
-        expect(described_class).to receive(:available_capacity).and_return(mirror_capacity_threshold + 1)
+        allow(described_class).to receive(:available_capacity).and_return(mirror_capacity_threshold + 1)
       end
 
       it 'returns true' do
@@ -73,7 +80,7 @@ RSpec.describe Gitlab::Mirror, :allow_unrouted_sidekiq_calls do
 
     context 'when the availabile capacity is lower than the defined threshold' do
       before do
-        expect(described_class).to receive(:available_capacity).and_return(mirror_capacity_threshold - 1)
+        allow(described_class).to receive(:available_capacity).and_return(mirror_capacity_threshold - 1)
       end
 
       it 'returns false' do
@@ -108,7 +115,10 @@ RSpec.describe Gitlab::Mirror, :allow_unrouted_sidekiq_calls do
     it 'increments capacity' do
       max_capacity = Gitlab::CurrentSettings.mirror_max_capacity
 
-      expect { described_class.increment_capacity(1) }.to change { described_class.available_capacity }.from(max_capacity).to(max_capacity - 1)
+      expect { described_class.increment_capacity(1) }
+        .to change { described_class.available_capacity }
+        .from(max_capacity)
+        .to(max_capacity - 1)
     end
   end
 
@@ -121,7 +131,10 @@ RSpec.describe Gitlab::Mirror, :allow_unrouted_sidekiq_calls do
 
         described_class.increment_capacity(id)
 
-        expect { described_class.decrement_capacity(id) }.to change { described_class.available_capacity }.from(max_capacity - 1).to(max_capacity)
+        expect { described_class.decrement_capacity(id) }
+          .to change { described_class.available_capacity }
+          .from(max_capacity - 1)
+          .to(max_capacity)
       end
     end
 
@@ -134,12 +147,18 @@ RSpec.describe Gitlab::Mirror, :allow_unrouted_sidekiq_calls do
 
   describe '#track_scheduling', :clean_gitlab_redis_shared_state do
     it 'increments current scheduling counter' do
-      expect { described_class.track_scheduling([1, 2, 3, 4]) }.to change { described_class.current_scheduling }.from(0).to(4)
+      expect { described_class.track_scheduling([1, 2, 3, 4]) }
+        .to change { described_class.current_scheduling }
+        .from(0)
+        .to(4)
     end
 
     it 'excludes existing ids from existing counter' do
       described_class.track_scheduling([1, 2, 3])
-      expect { described_class.track_scheduling([1, 2, 3, 4]) }.to change { described_class.current_scheduling }.from(3).to(4)
+      expect { described_class.track_scheduling([1, 2, 3, 4]) }
+        .to change { described_class.current_scheduling }
+        .from(3)
+        .to(4)
     end
   end
 

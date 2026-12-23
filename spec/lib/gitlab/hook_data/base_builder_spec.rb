@@ -16,7 +16,7 @@ RSpec.describe Gitlab::HookData::BaseBuilder do
       let(:project_with_id) { double(id: 123) }
       let(:object_with_project) { double(project: project_with_id) }
 
-      subject { subclass.new(object_with_project) }
+      subject(:builder) { subclass.new(object_with_project) }
 
       where do
         {
@@ -36,12 +36,12 @@ RSpec.describe Gitlab::HookData::BaseBuilder do
       end
 
       with_them do
-        it { expect(subject.absolute_image_urls(input)).to eq(output) }
+        it { expect(builder.absolute_image_urls(input)).to eq(output) }
       end
     end
 
     context 'without an upload prefix specified' do
-      subject { subclass.new(nil) }
+      subject(:builder) { subclass.new(nil) }
 
       where do
         {
@@ -97,7 +97,7 @@ RSpec.describe Gitlab::HookData::BaseBuilder do
       end
 
       with_them do
-        it { expect(subject.absolute_image_urls(input)).to eq(output) }
+        it { expect(builder.absolute_image_urls(input)).to eq(output) }
       end
     end
   end

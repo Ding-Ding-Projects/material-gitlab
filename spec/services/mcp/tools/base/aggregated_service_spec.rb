@@ -3,9 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::Base::AggregatedService, feature_category: :mcp_server do
-  let(:service_name) { 'test_aggregated_tool' }
-  let(:mock_tool) { instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_instance) }
-  let(:mock_tool_2) { instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_group) }
+  let(:mock_tool) { instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_instance, settings: {}) }
+  let(:mock_tool_2) do
+    instance_double(Mcp::Tools::Base::ApiTool, name: :gitlab_search_in_group, settings: { resource_name: 'group' })
+  end
+
   let(:tools) { [mock_tool, mock_tool_2] }
 
   describe '#initialize' do
@@ -33,9 +35,68 @@ RSpec.describe Mcp::Tools::Base::AggregatedService, feature_category: :mcp_serve
     end
   end
 
+  describe '#set_cred' do
+    let_it_be(:user) { create(:user) }
+
+    let(:test_service_class) do
+      Class.new(described_class) do
+        register_version '0.1.0', {
+          description: 'test klass',
+          input_schema: {
+            type: 'object',
+            properties: {}
+          }
+        }
+
+        def self.tool_name
+          'test_aggregated_tool'
+        end
+      end
+    end
+
+    it 'stores the current user' do
+      service = test_service_class.new(tools: tools)
+
+      service.set_cred(current_user: user)
+
+      expect(service.instance_variable_get(:@current_user)).to eq(user)
+    end
+
+    it 'stores the access token' do
+      service = test_service_class.new(tools: tools)
+      token = build_stubbed(:personal_access_token)
+
+      service.set_cred(current_user: user, access_token: token)
+
+      expect(service.instance_variable_get(:@access_token)).to eq(token)
+    end
+  end
+
   describe '#execute' do
     let(:arguments) { { scope: 'issues', search: 'test' } }
     let(:params) { { arguments: arguments } }
+
+    context 'when governance recorded lookups' do
+      let(:request_env) { {} }
+      let(:request) { instance_double(Rack::Request, env: request_env) }
+
+      it 'exposes them to the tools it delegates to' do
+        service_class = Class.new(described_class) do
+          register_version '1.0.0', { description: 'Test aggregated tool', input_schema: { type: 'object' } }
+
+          def self.tool_name
+            'test_aggregated_tool'
+          end
+        end
+        service = service_class.new(tools: [])
+        service.governed_lookups.record(::Project, '1', nil)
+        allow(service).to receive(:perform_default).and_return(Mcp::Tools::Base::Response.success('ok'))
+
+        service.execute(request: request, params: params)
+
+        expect(request_env[Mcp::Tools::Concerns::GovernedLookups::ENV_KEY]).to equal(service.governed_lookups)
+      end
+    end
 
     context 'when version-specific method exists' do
       let(:service_with_version_method_class) do
@@ -158,7 +219,8 @@ RSpec.describe Mcp::Tools::Base::AggregatedService, feature_category: :mcp_serve
 
       it 'calls perform_default' do
         mock_response_1 = { content: [{ type: 'text', text: 'Success default' }], isError: false }
-        expect(mock_tool).to receive(:execute).with(request: nil, params: params).and_return(mock_response_1)
+        expect(mock_tool).to receive(:execute)
+          .with(request: nil, params: params, reject_unknown_arguments: false).and_return(mock_response_1)
 
         service = service_without_method_class.new(tools: tools, version: '3.0.0')
         result = service.execute(request: nil, params: params)
@@ -197,12 +259,38 @@ RSpec.describe Mcp::Tools::Base::AggregatedService, feature_category: :mcp_serve
       let(:transformed_params) { { arguments: transformed_arguments } }
       let(:mock_response) { { content: [{ type: 'text', text: 'Success' }], isError: false } }
 
-      it 'delegates to selected tool with transformed arguments' do
-        expect(mock_tool).to receive(:execute).with(request: nil, params: transformed_params).and_return(mock_response)
+      it 'delegates to selected tool with transformed arguments and records the dispatched sub-tool' do
+        expect(mock_tool).to receive(:execute)
+          .with(request: nil, params: transformed_params, reject_unknown_arguments: false).and_return(mock_response)
 
         service = service_class.new(tools: tools)
         result = service.execute(request: nil, params: params)
-        expect(result).to eq(mock_response)
+        expect(result).to eq(
+          mock_response.merge(dispatch: { tool_name: 'gitlab_search_in_instance' })
+        )
+      end
+
+      it 'forwards the request to the selected tool' do
+        request = instance_double(ActionDispatch::Request)
+
+        expect(mock_tool).to receive(:execute)
+          .with(request: request, params: transformed_params, reject_unknown_arguments: false).and_return(mock_response)
+
+        service_class.new(tools: tools).execute(request: request, params: params)
+      end
+
+      context 'when the selected sub-tool returns an error' do
+        let(:mock_response) { Mcp::Tools::Base::Response.error('404 Not Found', reason: :not_found) }
+
+        it 'records the dispatched sub-tool on the error response' do
+          allow(mock_tool).to receive(:execute).and_return(mock_response)
+
+          result = service_class.new(tools: tools).execute(request: nil, params: params)
+
+          expect(result).to include(
+            isError: true, dispatch: { tool_name: 'gitlab_search_in_instance' }
+          )
+        end
       end
     end
 
@@ -247,7 +335,8 @@ RSpec.describe Mcp::Tools::Base::AggregatedService, feature_category: :mcp_serve
 
         expect(result[:isError]).to be true
         expect(result[:content].first[:text])
-          .to eq("Tool execution failed: Tool 'test_aggregated_tool' not found.")
+          .to eq("Tool execution failed: test_aggregated_tool is not available on this GitLab " \
+            "instance due to a server configuration problem.")
       end
     end
 
@@ -334,6 +423,35 @@ RSpec.describe Mcp::Tools::Base::AggregatedService, feature_category: :mcp_serve
     end
   end
 
+  describe '#record_dispatch' do
+    let(:service_class) do
+      Class.new(described_class) do
+        register_version '1.0.0', {
+          description: 'Test tool',
+          input_schema: { type: 'object', properties: {}, required: [] }
+        }
+
+        def self.tool_name
+          'test_aggregated_tool'
+        end
+      end
+    end
+
+    let(:service) { service_class.new(tools: tools) }
+    let(:response) { { content: [{ type: 'text', text: 'Success' }], isError: false } }
+
+    it 'attaches the sub-tool name without changing the original response' do
+      result = service.send(:record_dispatch, response, mock_tool_2)
+
+      expect(result).to eq(response.merge(dispatch: { tool_name: 'gitlab_search_in_group' }))
+      expect(response).not_to have_key(:dispatch)
+    end
+
+    it 'returns a non-hash response unchanged' do
+      expect(service.send(:record_dispatch, nil, mock_tool)).to be_nil
+    end
+  end
+
   describe '#enhance_response_with_operation' do
     let(:test_service_class) do
       Class.new(described_class) do
@@ -365,6 +483,26 @@ RSpec.describe Mcp::Tools::Base::AggregatedService, feature_category: :mcp_serve
         result = service.send(:enhance_response_with_operation, response, operation: :create, tool_name: :create_item)
 
         expect(result).to eq(response)
+      end
+    end
+
+    context 'when the sub-tool was throttled' do
+      let(:response) do
+        Mcp::Tools::Base::Response.rate_limited_error(
+          'This endpoint has been requested too many times. Try again later.',
+          retry_after: 60,
+          limit: 'search_rate_limit'
+        )
+      end
+
+      it 'passes the retry detail through instead of overwriting it with operation metadata' do
+        result = service.send(:enhance_response_with_operation, response, operation: :create, tool_name: :create_item)
+
+        expect(result).to eq(response)
+        expect(result[:structuredContent][:error]).to include(
+          type: 'rate_limited', retry_after_seconds: 60, limit: 'search_rate_limit'
+        )
+        expect(result[:structuredContent]).not_to have_key(:_meta)
       end
     end
 

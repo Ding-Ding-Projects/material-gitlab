@@ -50,7 +50,7 @@ RSpec.describe WorkItems::WorkItemsFinder, feature_category: :team_planning do
       let(:params) { { group_id: group, include_descendants: true } }
       let(:scope) { 'all' }
 
-      before do
+      before_all do
         group.add_guest(user)
       end
 
@@ -110,7 +110,7 @@ RSpec.describe WorkItems::WorkItemsFinder, feature_category: :team_planning do
 
       let(:params) { { verification_status_widget: { verification_status: 'passed' } } }
 
-      before do
+      before_all do
         project.add_reporter(user)
       end
 
@@ -125,7 +125,7 @@ RSpec.describe WorkItems::WorkItemsFinder, feature_category: :team_planning do
 
       let(:params) { { requirement_legacy_widget: { legacy_iids: work_item2.requirement.iid } } }
 
-      before do
+      before_all do
         project.add_reporter(user)
       end
 
@@ -151,8 +151,11 @@ RSpec.describe WorkItems::WorkItemsFinder, feature_category: :team_planning do
       let(:filtering_params) { {} }
       let(:params) { filtering_params.merge(group_id: group) }
 
-      before do
+      before_all do
         group.add_reporter(user)
+      end
+
+      before do
         stub_licensed_features(epics: true)
 
         epic_work_item1.labels << label3

@@ -5,7 +5,9 @@ import getSppLinkedGroupsProjects from 'ee/security_orchestration/graphql/querie
 import BaseItemsDropdown from './base_items_dropdown.vue';
 import ProjectsCountMessage from './projects_count_message.vue';
 import {
+  MAX_HYDRATION_IDS,
   PROJECT_DROPDOWN_I18N,
+  hydrateInBatches,
   createDebouncedSearch,
   normalizeSearchTerm,
   projectsToListboxItems,
@@ -13,10 +15,19 @@ import {
   getDropdownVariant,
   getProjectsText,
   filterExistingSelectedIds,
+  withUnresolvedSelections,
   SHARED_DROPDOWN_PROPS,
 } from './project_dropdown_utils';
 
 const LINKED_GROUPS_PATH = 'project.securityPolicyProjectLinkedGroups';
+
+const extractProjects = (data) =>
+  get(data, `${LINKED_GROUPS_PATH}.nodes`, []).flatMap((group) =>
+    get(group, 'projects.nodes', []).map((project) => ({
+      ...project,
+      group: { id: group.id },
+    })),
+  );
 
 export default {
   i18n: PROJECT_DROPDOWN_I18N,
@@ -52,14 +63,7 @@ export default {
         return !this.assignedPolicyProjectPath;
       },
       update(data) {
-        const linkedGroups = get(data, `${LINKED_GROUPS_PATH}.nodes`, []);
-        const newProjects = linkedGroups.flatMap((group) =>
-          get(group, 'projects.nodes', []).map((project) => ({
-            ...project,
-            group: { id: group.id },
-          })),
-        );
-        return uniqBy([...this.projects, ...newProjects], 'id');
+        return uniqBy([...this.projects, ...extractProjects(data)], 'id');
       },
       result({ data }) {
         this.pageInfo = get(data, `${LINKED_GROUPS_PATH}.pageInfo`, {});
@@ -157,30 +161,31 @@ export default {
   created() {
     this.debouncedSearch = createDebouncedSearch(this.setSearchTerm);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
     async fetchProjectsByIds() {
-      const variables = {
-        projectIds: this.selectedButNotLoadedProjectIds,
-        ...this.pathVariable,
-      };
+      // A batch of at most MAX_HYDRATION_IDS ids cannot overflow one group's page of projects.
+      // Selections living beyond the first MAX_HYDRATION_IDS linked groups are still not hydrated.
+      const { projects, failed } = await hydrateInBatches(
+        this.selectedButNotLoadedProjectIds,
+        (projectIds) =>
+          this.$apollo
+            .query({
+              query: getSppLinkedGroupsProjects,
+              variables: {
+                ...this.pathVariable,
+                projectIds,
+                groupsFirst: MAX_HYDRATION_IDS,
+                projectsFirst: MAX_HYDRATION_IDS,
+              },
+            })
+            .then(({ data }) => extractProjects(data)),
+      );
+      this.projects = uniqBy([...this.projects, ...projects], 'id');
 
-      try {
-        const { data } = await this.$apollo.query({
-          query: getSppLinkedGroupsProjects,
-          variables,
-        });
-        const linkedGroups = get(data, `${LINKED_GROUPS_PATH}.nodes`, []);
-        const newProjects = linkedGroups.flatMap((group) =>
-          get(group, 'projects.nodes', []).map((project) => ({
-            ...project,
-            group: { id: group.id },
-          })),
-        );
-        this.projects = uniqBy([...this.projects, ...newProjects], 'id');
-      } catch {
+      if (failed) {
         this.$emit('projects-query-error');
       }
     },
@@ -214,10 +219,22 @@ export default {
       this.searchTerm = normalizeSearchTerm(searchTerm);
     },
     selectItems(selected) {
-      const ids = this.multiple ? selected : [selected];
-      const selectedItems = this.filteredProjects.filter(({ id }) => ids.includes(id));
-      const payload = this.multiple ? selectedItems : selectedItems[0];
-      this.$emit('select', payload);
+      if (!this.multiple) {
+        this.$emit(
+          'select',
+          this.filteredProjects.find(({ id }) => id === selected),
+        );
+        return;
+      }
+
+      const selectedItems = this.filteredProjects.filter(({ id }) => selected.includes(id));
+      this.$emit(
+        'select',
+        withUnresolvedSelections(selectedItems, this.selectedButNotLoadedProjectIds, this.projects),
+      );
+    },
+    clearAll() {
+      this.$emit('select', this.multiple ? [] : undefined);
     },
   },
 };
@@ -239,7 +256,7 @@ export default {
     :item-type-name="__('projects')"
     @bottom-reached="fetchMoreItems"
     @search="debouncedSearch"
-    @reset="selectItems([])"
+    @reset="clearAll"
     @select="selectItems"
     @select-all="selectItems"
   >

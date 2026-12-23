@@ -197,6 +197,48 @@ RSpec.describe Search::Elastic::BulkIndexer, :elastic, :clean_gitlab_redis_share
       end
     end
 
+    context 'when a reference belongs to a project that has been deleted' do
+      let(:deleted_project) { create(:project) }
+      let(:occurrence) { create(:sbom_occurrence, project: deleted_project) }
+      let(:occurrence_ref) { create(:sbom_occurrence_ref, project: deleted_project, occurrence: occurrence) }
+
+      let(:sbom_as_ref) do
+        ::Search::Elastic::References::Sbom::OccurrenceRef.new(occurrence_ref.id, occurrence_ref.es_parent)
+      end
+
+      before do
+        sbom_as_ref # routing is derived from the project, so build the reference before deleting it
+        deleted_project.delete
+      end
+
+      it 'converts the index operation into a delete that keeps its routing' do
+        set_bulk_limit(indexer, 1)
+        indexer.process(sbom_as_ref)
+        allow(es_client).to receive(:bulk).and_return({})
+
+        indexer.process(sbom_as_ref)
+
+        expect(es_client).to have_received(:bulk) do |args|
+          ops = args[:body].map { |line| Gitlab::Json.parse(line) }
+
+          expect(ops).to contain_exactly({
+            'delete' => {
+              '_index' => sbom_as_ref.index_name,
+              '_type' => nil,
+              '_id' => occurrence_ref.id,
+              'routing' => sbom_as_ref.routing
+            }
+          })
+        end
+      end
+
+      it 'does not record the reference as a failure' do
+        indexer.process(sbom_as_ref)
+
+        expect(indexer.flush).to be_empty
+      end
+    end
+
     describe 'when the operation is invalid' do
       before do
         allow(work_item_as_ref).to receive(:operation).and_return('Invalid')

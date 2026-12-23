@@ -24,12 +24,12 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
       }
     end
 
-    subject { helper.create_merge_request_without_hooks(project, attributes, iid) }
+    subject(:result) { helper.create_merge_request_without_hooks(project, attributes, iid) }
 
     context 'when merge request does not exist' do
       it 'returns a new object' do
-        expect(subject.first).not_to be_nil
-        expect(subject.second).to eq(false)
+        expect(result.first).not_to be_nil
+        expect(result.second).to be(false)
       end
 
       it 'does load all existing objects' do
@@ -41,8 +41,8 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
         # ensures that we only load object once by project.merge_requests.find
         expect(MergeRequest).to receive(:allocate).once.and_call_original
 
-        expect(subject.first).not_to be_nil
-        expect(subject.second).to eq(false)
+        expect(result.first).not_to be_nil
+        expect(result.second).to be(false)
       end
     end
 
@@ -52,8 +52,8 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
       end
 
       it 'returns an existing object' do
-        expect(subject.first).not_to be_nil
-        expect(subject.second).to eq(true)
+        expect(result.first).not_to be_nil
+        expect(result.second).to be(true)
       end
     end
 
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
       end
 
       it 'returns an existing object' do
-        expect(subject.first).to be_nil
+        expect(result.first).to be_nil
       end
     end
   end
@@ -89,13 +89,13 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
   end
 
   describe '.insert_merge_request_reviewers' do
-    subject { helper.insert_merge_request_reviewers(merge_request, reviewers) }
+    subject(:insert_reviewers) { helper.insert_merge_request_reviewers(merge_request, reviewers) }
 
     context 'when reviewers are not present' do
       let(:reviewers) { nil }
 
       it 'does not insert reviewers' do
-        expect { subject }.not_to change { MergeRequestReviewer.count }
+        expect { insert_reviewers }.not_to change { MergeRequestReviewer.count }
       end
     end
 
@@ -103,7 +103,7 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
       let(:reviewers) { create_list(:user, 3).pluck(:id) }
 
       it 'inserts reviewers' do
-        expect { subject }.to change { MergeRequestReviewer.count }.by(3)
+        expect { insert_reviewers }.to change { MergeRequestReviewer.count }.by(3)
       end
     end
   end
@@ -137,6 +137,15 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
         updated_at: submitted_at
       )
       expect(note.system_note_metadata).to have_attributes(action: 'approved')
+    end
+
+    # The API's `imported` and `imported_from` descriptions name imported approval system notes as imported notes
+    # with no recorded source. The GitHub and Bitbucket Server importers record a source on their other notes.
+    it 'records no import source on the system note' do
+      _approval, note = create_approval
+
+      expect(note.imported_from).to eq('none')
+      expect(note).not_to be_imported
     end
 
     shared_examples 'a duplicate approval' do
@@ -188,7 +197,12 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
     end
 
     it 'returns a metric with the provided attributes' do
-      expect(metric).to have_attributes(attributes)
+      expect(metric).to have_attributes(
+        attributes.merge(
+          merged_at: be_like_time(attributes[:merged_at]),
+          latest_closed_at: be_like_time(attributes[:latest_closed_at])
+        )
+      )
     end
 
     it 'creates a metric if none currently exists' do

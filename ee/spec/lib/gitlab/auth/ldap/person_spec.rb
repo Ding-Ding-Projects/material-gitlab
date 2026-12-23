@@ -23,6 +23,52 @@ RSpec.describe Gitlab::Auth::Ldap::Person, feature_category: :system_access do
       expect(described_class.ldap_attributes(ldap_adapter.config)).to include('name')
       expect(described_class.ldap_attributes(ldap_adapter.config)).to include('surname')
     end
+
+    context 'with sync_ssh_keys in the config options' do
+      def stub_sync_ssh_keys(value)
+        stub_ldap_config(
+          options: {
+            'uid' => nil,
+            'attributes' => {
+              'name' => 'cn',
+              'email' => 'mail',
+              'username' => %w[uid mail],
+              'first_name' => 'name',
+              'last_name' => 'surname'
+            },
+            'sync_ssh_keys' => value
+          }
+        )
+      end
+
+      let(:config) { Gitlab::Auth::Ldap::Config.new('ldapmain') }
+      let(:ldap_attributes) { described_class.ldap_attributes(config) }
+      let(:expected_attributes) { %w[dn cn uid mail memberof name surname] }
+
+      it 'includes a real attribute name' do
+        stub_sync_ssh_keys('my-ssh-attribute')
+
+        expect(ldap_attributes).to match_array(expected_attributes + ['my-ssh-attribute'])
+      end
+
+      it 'excludes integers' do
+        stub_sync_ssh_keys(0)
+
+        expect(ldap_attributes).to match_array(expected_attributes)
+      end
+
+      it 'excludes false values' do
+        stub_sync_ssh_keys(false)
+
+        expect(ldap_attributes).to match_array(expected_attributes)
+      end
+
+      it 'excludes true values' do
+        stub_sync_ssh_keys(true)
+
+        expect(ldap_attributes).to match_array(expected_attributes)
+      end
+    end
   end
 
   describe '.find_by_email' do
@@ -69,6 +115,21 @@ RSpec.describe Gitlab::Auth::Ldap::Person, feature_category: :system_access do
 
       described_class.find_by_ad_certificate_field(filter_term, adapter)
     end
+
+    # A raw wildcard in a certificate subject would build a substring filter that
+    # matches another user's altSecurityIdentities; escaping keeps it a literal match.
+    it 'escapes LDAP filter metacharacters before searching' do
+      stub_ldap_config(smartcard_ad_cert_field: smartcard_ad_cert_field)
+
+      filter_term = 'X509:<PN>/CN=*'
+      escaped = Net::LDAP::Filter.escape(filter_term)
+      expect(escaped).not_to eq(filter_term)
+
+      adapter = ldap_adapter
+      expect(adapter).to receive(:user).with(smartcard_ad_cert_field, escaped)
+
+      described_class.find_by_ad_certificate_field(filter_term, adapter)
+    end
   end
 
   describe '.find_by_kerberos_principal' do
@@ -85,7 +146,7 @@ RSpec.describe Gitlab::Auth::Ldap::Person, feature_category: :system_access do
     context 'when simple LDAP linking is not configured' do
       let(:principal) { username + '@' + kerberos_realm }
 
-      context 'LDAP server is not for kerberos realm' do
+      context 'when LDAP server is not for kerberos realm' do
         let(:kerberos_realm) { 'kerberos.example.com' }
 
         it 'returns nil without searching' do
@@ -95,7 +156,7 @@ RSpec.describe Gitlab::Auth::Ldap::Person, feature_category: :system_access do
         end
       end
 
-      context 'LDAP server is for kerberos realm' do
+      context 'when LDAP server is for kerberos realm' do
         let(:kerberos_realm) { ldap_server }
 
         it 'searches by configured uid attribute' do
@@ -113,7 +174,7 @@ RSpec.describe Gitlab::Auth::Ldap::Person, feature_category: :system_access do
         stub_config(kerberos: { simple_ldap_linking_allowed_realms: allowed_realms })
       end
 
-      context 'principal domain matches an allowed realm' do
+      context 'when principal domain matches an allowed realm' do
         let(:principal) { "#{username}@#{allowed_realms[0]}" }
 
         it 'searches by configured uid attribute' do
@@ -123,7 +184,7 @@ RSpec.describe Gitlab::Auth::Ldap::Person, feature_category: :system_access do
         end
       end
 
-      context 'principal domain does not match an allowed realm' do
+      context 'when principal domain does not match an allowed realm' do
         let(:principal) { "#{username}@alternate.example.com" }
 
         it 'returns nil without searching' do
@@ -132,52 +193,6 @@ RSpec.describe Gitlab::Auth::Ldap::Person, feature_category: :system_access do
           is_expected.to be_nil
         end
       end
-    end
-  end
-
-  describe '.ldap_attributes' do
-    def stub_sync_ssh_keys(value)
-      stub_ldap_config(
-        options: {
-          'uid' => nil,
-          'attributes' => {
-            'name' => 'cn',
-            'email' => 'mail',
-            'username' => %w[uid mail],
-            'first_name' => 'name',
-            'last_name' => 'surname'
-          },
-          'sync_ssh_keys' => value
-        }
-      )
-    end
-
-    let(:config) { Gitlab::Auth::Ldap::Config.new('ldapmain') }
-    let(:ldap_attributes) { described_class.ldap_attributes(config) }
-    let(:expected_attributes) { %w[dn cn uid mail memberof name surname] }
-
-    it 'includes a real attribute name' do
-      stub_sync_ssh_keys('my-ssh-attribute')
-
-      expect(ldap_attributes).to match_array(expected_attributes + ['my-ssh-attribute'])
-    end
-
-    it 'excludes integers' do
-      stub_sync_ssh_keys(0)
-
-      expect(ldap_attributes).to match_array(expected_attributes)
-    end
-
-    it 'excludes false values' do
-      stub_sync_ssh_keys(false)
-
-      expect(ldap_attributes).to match_array(expected_attributes)
-    end
-
-    it 'excludes true values' do
-      stub_sync_ssh_keys(true)
-
-      expect(ldap_attributes).to match_array(expected_attributes)
     end
   end
 

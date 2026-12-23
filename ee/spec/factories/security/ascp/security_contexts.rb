@@ -9,17 +9,15 @@ FactoryBot.define do
     authentication_model { 'Session-based with JWT tokens' }
     authorization_model { 'Role-based access control (RBAC)' }
     data_sensitivity { 'high' }
+    security_boundary { %w[NETWORK_ACCESS USER_INPUT] }
 
     trait :with_guidelines do
-      # Guideline requires the security_context to exist first (FK constraint)
-      # rubocop:disable RSpec/FactoryBot/StrategyInCallback -- requires parent record
-      after(:create) do |context, _evaluator|
-        create(:security_ascp_security_guideline,
-          security_context: context,
-          project: context.project,
-          scan: context.scan)
+      guidelines do
+        [
+          association(:security_ascp_security_guideline,
+            strategy: :build, security_context: instance, project: project, scan: scan)
+        ]
       end
-      # rubocop:enable RSpec/FactoryBot/StrategyInCallback
     end
   end
 end

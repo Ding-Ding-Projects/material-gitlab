@@ -28,6 +28,12 @@ All workers should include `ApplicationWorker` instead of `Sidekiq::Worker`,
 which adds some convenience methods and automatically sets the queue based on
 the [routing rules](../../administration/sidekiq/processing_specific_job_classes.md#routing-rules).
 
+## Business logic
+
+Keep business logic out of workers.
+A worker loads records from the job arguments, calls a service, and adds job-specific data to the job log.
+For more information, see [reusing abstractions](../reusing_abstractions.md#worker).
+
 ## Cells compatibility
 
 GitLab.com is moving to a [Cells architecture](../cells/_index.md), where different organizations
@@ -57,7 +63,7 @@ end
 
 Unrouted Sidekiq calls are caught by the validator in all API requests, Sidekiq jobs on the server-side and in tests.
 We recommend writing application logic with the use of the `Gitlab::SidekiqSharding::Router`. However, since sharding is an
-unreleased feature, if the component does not affect GitLab.com, it is acceptable run it within a `.allow_unrouted_sidekiq_calls` scope like so:
+unreleased feature, if the component does not affect GitLab.com, it is acceptable to run it within a `.allow_unrouted_sidekiq_calls` scope like so:
 
 ```ruby
 # Add a comment explaining why it is safe to allow unrouted Sidekiq calls in this case
@@ -67,7 +73,7 @@ end
 ```
 
 A past example is the use of `allow_unrouted_sidekiq_calls` in [Geo Rake tasks](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/149958#note_1906072228)
-as it does not affect GitLab.com. However, developer should write shard-aware code where possible since
+as it does not affect GitLab.com. However, developers should write shard-aware code where possible since
 that is a pre-requisite for sharding to be [released as a feature to users on GitLab Self-Managed](https://gitlab.com/gitlab-com/gl-infra/scalability/-/issues/3430).
 
 ## Retries
@@ -165,7 +171,7 @@ To prevent system overload and ensure reliable operations, we strongly recommend
 [concurrency limit](worker_attributes.md#concurrency-limit) for all workers. Limiting the number of jobs each worker
 can schedule helps mitigate the risk of overwhelming the system, which could lead to severe incidents.
 
-This guidance applies both to .com and self-managed customers. A single worker scheduling thousands of jobs can easily disrupt the normal functioning of an SM instance.
+This guidance applies both to .com and GitLab Self-Managed customers. A single worker scheduling thousands of jobs can easily disrupt the normal functioning of an SM instance.
 
 > [!note]
 > If Sidekiq only has 20 threads and the limit for a specific job is 200 then it will never be able to hit this 200 concurrency so it will not be limited.
@@ -207,7 +213,7 @@ concurrency_limit -> { ApplicationSetting.current.some_feature_concurrent_sideki
 
 This approach also allows having separate limits for .com and GitLab Self-Managed instances. To achieve this, you can:
 
-1. Create a migration to add the configuration option with a default set to the self-managed limit.
+1. Create a migration to add the configuration option with a default set to the GitLab Self-Managed limit.
 1. In the same MR, ship a migration to update the limit for .com only.
 
 ### How to pick the limit
@@ -219,7 +225,7 @@ To determine an appropriate limit, you can use the `sidekiq: Worker Concurrency 
 
 ## Deferring Sidekiq workers
 
-Sidekiq workers are deferred by two ways,
+Sidekiq workers are deferred in two ways:
 
 1. Manual: Feature flags can be used to explicitly defer a particular worker, more details can be found in [deferring Sidekiq jobs](../feature_flags/_index.md#deferring-sidekiq-jobs).
 1. Automatic: Similar to the [throttling mechanism](../database/batched_background_migrations.md#throttling-batched-migrations) in batched migrations, database health indicators are used to defer a Sidekiq worker.
@@ -233,8 +239,6 @@ Sidekiq workers are deferred by two ways,
    up to a hard maximum of 30 minutes.
    A small random jitter (up to 10%) is subtracted from the doubled delay
    so that jobs deferred together do not retry at the same time.
-   The incremental delay is behind the `incremental_database_health_defer_delay` feature flag
-   (disabled by default).
 
    **Example**:
 
@@ -260,6 +264,9 @@ Sidekiq workers are deferred by two ways,
    If the schema and tables are not known in advance, pass a block instead of static values.
    The block receives the job arguments, schema, and tables, and must return an array with the
    schema and tables to check.
+   The block can also return an array of indicator classes as a third element.
+   The middleware then evaluates those indicators for the job instead of the worker's indicators.
+   If the block returns only the schema and tables, or `nil` as the third element, the worker's indicators apply.
    The middleware evaluates the block when fetching the job from the queue.
 
    **Example**:
@@ -273,6 +280,51 @@ Sidekiq workers are deferred by two ways,
 
       [schema, tables]
     end
+   ```
+
+   By default, the middleware evaluates the indicators in
+   `Gitlab::Database::HealthStatus::DEFAULT_INDICATORS`:
+   `AutovacuumActiveOnTable`, `WriteAheadLog`, `PatroniApdex`, and `WalRate`.
+   To evaluate only some indicators, pass an array of indicator classes
+   with the `indicators:` argument.
+   `Gitlab::Database::HealthStatus::GLOBAL_INDICATORS` contains only the database-wide indicators:
+   `WriteAheadLog`, `PatroniApdex`, and `WalRate`.
+   Use it for workers that should not pause while autovacuum runs on their tables.
+   For example, `Projects::TransferWorker` uses it so that autovacuum on the `projects` table
+   does not defer transfers.
+   Only the autovacuum indicator uses `tables`, so `tables` has no effect when that
+   indicator is excluded.
+
+   **Example**:
+
+   ```ruby
+    defer_on_database_health_signal :gitlab_main, [:projects], 1.minute,
+      indicators: Gitlab::Database::HealthStatus::GLOBAL_INDICATORS
+   ```
+
+   `WriteAheadLog` returns a stop signal when too many write-ahead log segments
+   wait to be archived on the primary.
+   A worker that makes only a few small writes in each job can leave out `WriteAheadLog`,
+   because deferring the worker barely shortens this queue.
+   For example, `MergeRequests::ProcessDraftNotePublishedWorker` leaves it out so that
+   a long archive queue does not delay the to-do items and notifications for a published review.
+   Before you leave out `WriteAheadLog`:
+
+   - Measure the worker's writes, and add the counts to the merge request description.
+     In the Sidekiq logs, `db_main_write_count`, `db_ci_write_count`, and `db_sec_write_count`
+     count the write statements in each job.
+     One statement, such as a bulk insert, can write many rows.
+   - Request a database review.
+
+   **Example**:
+
+   ```ruby
+    defer_on_database_health_signal :gitlab_main, [:users], 1.minute,
+      indicators: [
+        Gitlab::Database::HealthStatus::Indicators::AutovacuumActiveOnTable,
+        Gitlab::Database::HealthStatus::Indicators::PatroniApdex,
+        Gitlab::Database::HealthStatus::Indicators::WalRate
+      ]
    ```
 
    To control when deferral applies, for example to gate deferral behind a feature flag,
@@ -289,6 +341,39 @@ For deferred jobs, logs contain the following to indicate the source:
 - `job_status`: `deferred`
 - `job_deferred_by`: `feature_flag` or `database_health_check`
 - `deferred_count`: the number of times the job has been deferred
+- `deferred_mailer`: for email jobs (`ActionMailer::MailDeliveryJob`), the mailer and method, for example `Notify:new_note_email`
+
+### Workers that users wait for
+
+Deferral works best for background work that no user waits for.
+Some jobs start work that a user requested, such as a merge request review.
+For these jobs, deferral delays the result while a database health indicator returns a stop signal, and for up to 30 minutes after.
+
+If the worker meets the execution time limits for [latency-sensitive jobs](worker_attributes.md#latency-sensitive-jobs), make it `urgency :high` instead.
+Otherwise, a low-urgency worker can skip `defer_on_database_health_signal` when both of these conditions are true:
+
+- A user waits for the result of the job.
+- Each job makes only a few small writes.
+
+Before you skip deferral:
+
+- Measure the worker's writes, as described for `WriteAheadLog` earlier on this page.
+- Set a [`concurrency_limit`](#how-to-pick-the-limit), to limit how many jobs in a burst write at the same time.
+- Request a database review.
+
+To avoid only the `WriteAheadLog` delay, keep deferral and leave out that indicator.
+
+The `Sidekiq/EnforceDatabaseHealthSignalDeferral` RuboCop cop requires low-urgency workers to defer.
+To skip deferral, disable the cop on the worker class and give the reason:
+
+```ruby
+class MyWorker # rubocop:disable Sidekiq/EnforceDatabaseHealthSignalDeferral -- a user waits for the result, and each job writes one row
+  include ApplicationWorker
+
+  urgency :low
+  concurrency_limit -> { 100 }
+end
+```
 
 ## Sidekiq Queues
 
@@ -501,7 +586,7 @@ Why this ordering?
 - **Flexibility**: Using hash parameters for non-core parameters allows adding new parameters without breaking compatibility
 
 > [!note]
-> This guideline applies to **new workers only**. Do not refactor existing workers to match this format,
+> This guideline applies to new workers only. Do not refactor existing workers to match this format,
 > as changing parameter order or structure can break compatibility with jobs already in the queue.
 > See [Sidekiq compatibility across updates](compatibility_across_updates.md) for more details.
 
@@ -512,7 +597,7 @@ tests should be placed in `spec/workers`.
 
 ## Interacting with Sidekiq Redis and APIs
 
-The application should minimise interaction with of any `Sidekiq.redis` and Sidekiq [APIs](https://github.com/mperham/sidekiq/blob/main/lib/sidekiq/api.rb). Such interactions in generic application logic should be abstracted to a [Sidekiq middleware](https://gitlab.com/gitlab-org/gitlab/-/tree/master/lib/gitlab/sidekiq_middleware) for re-use across teams. By decoupling application logic from Sidekiq datastore, it allows for greater freedom when horizontally scaling the GitLab background processing setup.
+The application should minimize interaction with any `Sidekiq.redis` and Sidekiq [APIs](https://github.com/mperham/sidekiq/blob/main/lib/sidekiq/api.rb). Such interactions in generic application logic should be abstracted to a [Sidekiq middleware](https://gitlab.com/gitlab-org/gitlab/-/tree/master/lib/gitlab/sidekiq_middleware) for re-use across teams. Decoupling application logic from the Sidekiq datastore allows for greater freedom when horizontally scaling the GitLab background processing setup.
 
 Some exceptions to this rule would be migration-related logic or administration operations.
 

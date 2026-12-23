@@ -63,9 +63,11 @@ describe('validateGroupPath', () => {
     });
   });
 
-  it('prioritises the start-rule message when multiple rules fail', () => {
-    expect(validateGroupPath('-abc!')).toBe(
-      'Group URL must start with a letter, digit, underscore, or period.',
-    );
+  describe('when multiple rules fail', () => {
+    it('prioritises the start-rule message', () => {
+      expect(validateGroupPath('-abc!')).toBe(
+        'Group URL must start with a letter, digit, underscore, or period.',
+      );
+    });
   });
 });

@@ -94,7 +94,7 @@ describe('Source Editor Toolbar', () => {
   });
 
   describe('click handler', () => {
-    it('emits the "click" event when a button is clicked', () => {
+    it('emits the "click" event for each clicked button', () => {
       const item1 = buildButton('first', {
         group: EDITOR_TOOLBAR_BUTTON_GROUPS.file,
       });

@@ -13,9 +13,10 @@ import {
   GlForm,
 } from '@gitlab/ui';
 import { formValidators } from '@gitlab/ui/src/utils';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { s__, sprintf } from '~/locale';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
-import { visitUrlWithAlerts, visitUrl } from '~/lib/utils/url_utility';
+import { visitUrl } from '~/lib/utils/url_utility';
 import { localeDateFormat } from '~/lib/utils/datetime_utility';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import getVirtualRegistriesCleanupPolicyDetails from 'ee_component/packages_and_registries/settings/group/graphql/queries/get_virtual_registries_cleanup_policy_details.query.graphql';

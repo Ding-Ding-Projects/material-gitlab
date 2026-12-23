@@ -17,7 +17,9 @@ module API
         }.freeze
 
         def redirect_registry_request(forward_to_registry: false, package_type: nil, target: nil, **options)
-          if forward_to_registry && redirect_registry_request_available?(package_type, target) && maven_forwarding_ff_enabled?(package_type, target)
+          if forward_to_registry &&
+              redirect_registry_request_available?(package_type, target) &&
+              maven_forwarding_ff_enabled?(package_type, target)
             ::Gitlab::Tracking.event(self.options[:for].name, "#{package_type}_request_forward")
             redirect(registry_url(package_type, options), body: options[:body])
             # For the requests with POST methods we need to set status 307 in order to keep request's method
@@ -45,10 +47,12 @@ module API
         def redirect_registry_request_available?(package_type, target)
           application_setting_name = APPLICATION_SETTING_NAMES[package_type]
 
-          raise ArgumentError, "Can't find application setting for package_type #{package_type}" unless application_setting_name
+          unless application_setting_name
+            raise ArgumentError, "Can't find application setting for package_type #{package_type}"
+          end
 
           if target.present?
-            target.public_send(application_setting_name) # rubocop:disable GitlabSecurity/PublicSend
+            target.public_send(application_setting_name) # rubocop:disable GitlabSecurity/PublicSend -- Name comes from APPLICATION_SETTING_NAMES
           else
             ::Gitlab::CurrentSettings
               .current_application_settings

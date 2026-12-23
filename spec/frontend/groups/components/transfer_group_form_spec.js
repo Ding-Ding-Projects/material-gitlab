@@ -106,12 +106,14 @@ describe('Transfer group form', () => {
       expect(findHiddenInput().attributes('value')).toBe(String(selectedItem.id));
     });
 
-    it('emits "confirm" event when the danger modal is confirmed', () => {
-      expect(wrapper.emitted('confirm')).toBeUndefined();
+    describe('when the danger modal is confirmed', () => {
+      it('emits "confirm" event', () => {
+        expect(wrapper.emitted('confirm')).toBeUndefined();
 
-      findConfirmDanger().vm.$emit('confirm');
+        findConfirmDanger().vm.$emit('confirm');
 
-      expect(wrapper.emitted('confirm')).toHaveLength(1);
+        expect(wrapper.emitted('confirm')).toHaveLength(1);
+      });
     });
   });
 

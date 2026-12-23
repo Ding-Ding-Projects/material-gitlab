@@ -5,7 +5,32 @@ require 'sidekiq/cron/web'
 
 InitializerConnections.warn_if_database_connection do
   Rails.application.routes.draw do
-    # rubocop:disable Metrics/AbcSize -- listing routes is typical
+    # Group, project and user pages are cloned under /o/<org>/. Send that form to
+    # the canonical URL instead: GET with 302, other methods with 307 so forms
+    # and XHR requests from pages rendered before a deploy keep their method
+    # and body. Not permanent: a record whose own route path starts with
+    # o/<org>/ is matched by the unscoped pass first, and wins.
+    def redirect_organization_scoped(pattern, prefix, **constraints)
+      canonical_url = ->(status) do
+        redirect(status: status) do |params, request|
+          # A leading slash in the glob would make `//host`, a protocol-relative
+          # URL. The route constraint rejects it; this keeps the redirect
+          # local even if that changes.
+          path = "/#{prefix}#{params[:path].sub(%r{\A/+}, '')}"
+          path += "?#{request.query_string}" if request.query_string.present?
+          path
+        end
+      end
+
+      get pattern, to: canonical_url.call(302), format: false, constraints: constraints
+      match pattern,
+        to: canonical_url.call(307),
+        via: [:post, :put, :patch, :delete],
+        format: false,
+        constraints: constraints
+    end
+
+    # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity -- listing routes is typical
     def draw_all_routes
       # Override devise_for to skip omniauth_callbacks when in organization scope
       omniauth_options = if @organization_scoped_routes
@@ -53,7 +78,10 @@ InitializerConnections.warn_if_database_connection do
       end
 
       use_doorkeeper_openid_connect do
-        controllers discovery: 'jwks'
+        # Userinfo is served by a GitLab-owned controller so IAM-issued
+        # JWTs are accepted alongside Doorkeeper tokens
+        controllers discovery: 'jwks',
+          userinfo: 'oauth/userinfo'
       end
 
       # MCP OAuth Discovery Support - Add path insertion endpoints
@@ -67,12 +95,17 @@ InitializerConnections.warn_if_database_connection do
       get '/.well-known/openid-configuration/api/v4/orbit/mcp', to: 'jwks#provider'
       get '/.well-known/oauth-protected-resource/api/v4/orbit/mcp', to: 'oauth/protected_resource_metadata#show'
 
+      constraints(::Authn::OauthIssuerPathConstraint.new) do
+        get '/.well-known/oauth-authorization-server/*issuer_path', to: 'jwks#provider', format: false
+        get '/.well-known/openid-configuration/*issuer_path', to: 'jwks#provider', format: false
+      end
+
       use_doorkeeper_device_authorization_grant do
         controller device_authorizations: 'oauth/device_authorizations'
       end
 
       # Add OPTIONS method for CORS preflight requests
-      match '/oauth/userinfo' => 'doorkeeper/openid_connect/userinfo#show', via: :options
+      match '/oauth/userinfo' => 'oauth/userinfo#show', via: :options
       match '/oauth/discovery/keys' => 'jwks#keys', via: :options
       match '/.well-known/openid-configuration' => 'jwks#provider', via: :options
       match '/.well-known/oauth-protected-resource' => 'oauth_protected_resource_metadata#show', via: :options
@@ -95,7 +128,6 @@ InitializerConnections.warn_if_database_connection do
       get 'search' => 'search#show', as: :search
       get 'search/autocomplete' => 'search#autocomplete', as: :search_autocomplete
       get 'search/settings' => 'search#settings'
-      get 'search/count' => 'search#count', as: :search_count
       get 'agent-memory' => 'agent_memory#index', as: :agent_memory
       get 'agent-memory/data' => 'agent_memory#data', as: :agent_memory_data, defaults: { format: :json }
       get 'search/opensearch' => 'search#opensearch', as: :search_opensearch
@@ -120,7 +152,7 @@ InitializerConnections.warn_if_database_connection do
       # Use this scope for all new global routes.
       scope path: '-' do
         # sandbox
-        get '/sandbox/mermaid_v11' => 'sandbox#mermaid_v11'
+        get '/sandbox/mermaid_v12' => 'sandbox#mermaid_v12'
         get '/sandbox/swagger' => 'sandbox#swagger'
 
         get '/:model/:model_id/uploads/:secret/:filename',
@@ -165,28 +197,33 @@ InitializerConnections.warn_if_database_connection do
 
         get 'acme-challenge/' => 'acme_challenges#show'
 
-        scope :ide, as: :ide, format: false do
-          get '/', to: 'ide#index'
-          get '/project', to: 'ide#index'
-          # note: This path has a hardcoded reference in the FE `app/assets/javascripts/ide/constants.js`
-          get '/oauth_redirect', to: 'ide#oauth_redirect'
+        # Drawn once, the whole scope: `BlobHelper#ide_edit_path` builds Web IDE
+        # links by joining onto `ide_path`, so a paired `/-/ide` prefixes them
+        # with the organization and breaks the IDE's single OAuth callback.
+        unless @organization_scoped_routes
+          scope :ide, as: :ide, format: false do
+            get '/', to: 'ide#index'
+            get '/project', to: 'ide#index'
+            # note: This path has a hardcoded reference in the FE `app/assets/javascripts/ide/constants.js`
+            get '/oauth_redirect', to: 'ide#oauth_redirect'
 
-          scope path: 'project/:project_id', as: :project, constraints: { project_id: Gitlab::PathRegex.full_namespace_route_regex } do
-            # Format: /-/ide/project/:project_id/-/*path
-            get '/-/*path', to: 'ide#index'
+            scope path: 'project/:project_id', as: :project, constraints: { project_id: Gitlab::PathRegex.full_namespace_route_regex } do
+              # Format: /-/ide/project/:project_id/-/*path
+              get '/-/*path', to: 'ide#index'
 
-            %w[edit tree blob].each do |action|
-              get "/#{action}", to: 'ide#index'
-              get "/#{action}/*branch/-/*path", to: 'ide#index'
-              get "/#{action}/*branch/-", to: 'ide#index'
-              get "/#{action}/*branch", to: 'ide#index'
+              %w[edit tree blob].each do |action|
+                get "/#{action}", to: 'ide#index'
+                get "/#{action}/*branch/-/*path", to: 'ide#index'
+                get "/#{action}/*branch/-", to: 'ide#index'
+                get "/#{action}/*branch", to: 'ide#index'
+              end
+
+              get '/merge_requests/:merge_request_id', to: 'ide#index', constraints: { merge_request_id: /\d+/ }
+              get '/', to: 'ide#index'
             end
 
-            get '/merge_requests/:merge_request_id', to: 'ide#index', constraints: { merge_request_id: /\d+/ }
-            get '/', to: 'ide#index'
+            post '/reset_oauth_application_settings' => 'admin/applications#reset_web_ide_oauth_application_settings'
           end
-
-          post '/reset_oauth_application_settings' => 'admin/applications#reset_web_ide_oauth_application_settings'
         end
 
         Gitlab.ee do
@@ -207,8 +244,10 @@ InitializerConnections.warn_if_database_connection do
           draw :phone_verification
           draw :arkose
 
-          scope '/from_secondary/:geo_node_id' do
-            draw :git_http
+          unless @organization_scoped_routes
+            scope '/from_secondary/:geo_node_id' do
+              draw :git_http
+            end
           end
         end
 
@@ -235,7 +274,7 @@ InitializerConnections.warn_if_database_connection do
           end
         end
 
-        resources :sent_notifications, only: [], constraints: { id: /[0-9a-z\-]{1,44}/ } do
+        resources :sent_notifications, only: [], constraints: { id: /[0-9a-z-]{1,44}/ } do
           member do
             match :unsubscribe, via: [:get, :post]
           end
@@ -287,10 +326,6 @@ InitializerConnections.warn_if_database_connection do
         if Gitlab::Utils.to_boolean(ENV['COVERBAND_ENABLED'], default: false)
           mount Coverband::Reporters::Web.new, at: '/coverage'
         end
-
-        namespace :experimental do
-          resources :o11y_service_settings, only: [:index, :new, :create, :edit, :update, :destroy]
-        end
       end
       # End of the /-/ scope.
 
@@ -310,10 +345,10 @@ InitializerConnections.warn_if_database_connection do
 
           member do
             Gitlab.ee do
-              get :environments, format: :json
+              get :environments
             end
 
-            get :cluster_status, format: :json
+            get :cluster_status
             delete :clear_cache
             post :migrate
             put :update_migration
@@ -323,18 +358,32 @@ InitializerConnections.warn_if_database_connection do
 
       resources :groups, only: [:index, :new, :create]
 
-      get '/-/g/:id' => 'groups/redirect#redirect_from_id'
+      # Routable resources (groups, projects, users, git) carry any `o/<org>/` prefix in
+      # `routes.path`, so they are drawn once and the `/o/:organization_path` scope redirects them.
+      # Every page cloned after this point starts with a reserved word, which `*path` rejects.
+      if @organization_scoped_routes
+        redirect_organization_scoped 'groups/*path', 'groups/'
+        redirect_organization_scoped '*path', '', path: Gitlab::PathRegex.organization_scoped_redirect_path_regex
+        # Clone URLs that were built in organization context, such as `/o/my-org/my-group.wiki.git`.
+        redirect_organization_scoped '*path', '', path: %r{#{Gitlab::PathRegex.repository_git_route_regex}/.+}
+      end
 
-      draw_all :group
+      unless @organization_scoped_routes
+        get '/-/g/:id' => 'groups/redirect#redirect_from_id'
+
+        draw_all :group
+      end
 
       resources :projects, only: [:index, :new, :create]
 
-      get '/projects/:id' => 'projects/redirect#redirect_from_id'
-      get '/-/p/:id' => 'projects/redirect#redirect_from_id'
+      unless @organization_scoped_routes
+        get '/projects/:id' => 'projects/redirect#redirect_from_id'
+        get '/-/p/:id' => 'projects/redirect#redirect_from_id'
 
-      draw :git_http
-      draw_all :api
-      draw :activity_pub
+        draw :git_http
+        draw_all :api
+        draw :activity_pub
+      end
 
       Gitlab.ee do
         draw :customers_dot
@@ -355,8 +404,12 @@ InitializerConnections.warn_if_database_connection do
       end
 
       draw_all :user
-      draw_all :project
-      draw :unmatched_project
+
+      unless @organization_scoped_routes
+        draw_all :project
+        draw :unmatched_project
+      end
+
       draw :well_known
 
       # Issue https://gitlab.com/gitlab-org/gitlab/-/issues/210024
@@ -371,15 +424,15 @@ InitializerConnections.warn_if_database_connection do
       end
 
       Gitlab.ee do
-        get '/sitemap' => 'sitemap#show', format: :xml
+        get '/sitemap' => 'sitemap#show'
         draw :virtual_registries_container
       end
 
       root to: "root#index"
 
-      get '/-/u/:id' => 'users/redirect#redirect_from_id'
+      get '/-/u/:id' => 'users/redirect#redirect_from_id' unless @organization_scoped_routes
     end
-    # rubocop:enable Metrics/AbcSize
+    # rubocop:enable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
 
     draw_all_routes
 
@@ -390,7 +443,11 @@ InitializerConnections.warn_if_database_connection do
     # the `direct` DSL method of Rails to define url helpers. Move all the
     # custom url helpers to use the `direct` DSL method and remove the `Gitlab::Routing`.
     # For more information: https://gitlab.com/groups/gitlab-org/-/epics/9866
-    Gitlab::Application.routes.set.filter_map { |route| route.name if route.name&.include?('namespace_project') }.each do |name|
+    route_names = Gitlab::Application.routes.set.filter_map do |route|
+      route.name if route.name&.include?('namespace_project')
+    end
+
+    route_names.each do |name|
       new_name = name.sub('namespace_project', 'project')
 
       direct(new_name) do |project, *args|
@@ -402,7 +459,9 @@ InitializerConnections.warn_if_database_connection do
       end
     end
 
-    # Organization-scoped routes.
+    # Pages that read the organization from the URL (dashboard, explore, search, sign-in, ...).
+    # Must stay after the unscoped pass: `config/routes/organizations.rb` owns the `organization`
+    # route name, which the `as: :organization` scope would otherwise claim first.
     scope(
       path: '/o/:organization_path',
       constraints: {
@@ -410,7 +469,6 @@ InitializerConnections.warn_if_database_connection do
       },
       as: :organization
     ) do
-      # Clone all existing routes into this scope, skipping Devise OmniAuth callbacks
       # Devise does not support scoping OmniAuth callbacks under a dynamic segment
       @organization_scoped_routes = true
       draw_all_routes
@@ -419,7 +477,7 @@ InitializerConnections.warn_if_database_connection do
 
     # Used only for sent_notifications
     scope(path: '-/namespace/:namespace_id', as: :namespace, constraints: { namespace_id: /\d+/ }) do
-      resources :sent_notifications, only: [], constraints: { id: /[0-9a-z\-]{1,44}/ },
+      resources :sent_notifications, only: [], constraints: { id: /[0-9a-z-]{1,44}/ },
         controller: 'sent_notifications' do
         member do
           match :unsubscribe, via: [:get, :post]

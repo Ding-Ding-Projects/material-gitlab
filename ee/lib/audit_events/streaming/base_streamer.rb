@@ -4,33 +4,13 @@ module AuditEvents
   module Streaming
     class BaseStreamer
       include Gitlab::InternalEventsTracking
+      include Gitlab::Utils::StrongMemoize
 
       INTERNAL_EVENTS = %w[delete_epic delete_issue delete_merge_request delete_work_item].freeze
       STREAMABLE_NOT_IMPLEMENTED_MESSAGE = 'Subclasses must implement the `streamable?` method'
       DESTINATIONS_NOT_IMPLEMENTED_MESSAGE = 'Subclasses must implement the `destinations` method'
-      STREAMER_CATEGORY_NOT_FOUND_MESSAGE = 'Streamer class for category not found'
-
-      # Errors originating from user-supplied configuration (invalid credentials,
-      # malformed URLs, unreachable endpoints, non-actionable service responses,
-      # bad payloads). These are not actionable by GitLab, so we log them
-      # without paging Sentry. See commit fde68cd6bd7e.
-      USER_CONFIG_ERRORS = [
-        Aws::Errors::InvalidRegionError,
-        Aws::S3::Errors::ServiceError,
-        URI::InvalidURIError,
-        JSON::ParserError,
-        OpenSSL::PKey::RSAError,
-        Signet::AuthorizationError,
-        *Gitlab::HTTP::HTTP_ERRORS
-      ].freeze
 
       attr_reader :event_type, :audit_event
-
-      STREAMER_DESTINATIONS = {
-        'aws' => AuditEvents::Streaming::Destinations::AmazonS3StreamDestination,
-        'gcp' => AuditEvents::Streaming::Destinations::GoogleCloudLoggingStreamDestination,
-        'http' => AuditEvents::Streaming::Destinations::HttpStreamDestination
-      }.freeze
 
       def initialize(event_type, audit_event)
         @event_type = event_type
@@ -44,7 +24,9 @@ module AuditEvents
       def execute
         return unless streamable?
 
-        eligible_destinations = AuditEvents::Streaming::CircuitBreaker.reject_open(destinations.to_a)
+        eligible_destinations = AuditEvents::Streaming::CircuitBreaker.reject_open(
+          destinations.to_a, delivery_mode: :per_event, event_count: 1
+        )
 
         eligible_destinations.each do |destination|
           track_and_stream(destination) if destination.allowed_to_stream?(event_type, audit_event)
@@ -59,51 +41,97 @@ module AuditEvents
 
       def track_and_stream(destination)
         track_audit_event
-        stream_to_destination(destination)
+        outcome = stream_to_destination(destination)
+        log_slow_or_rejected_delivery(destination, outcome)
 
-        log_streaming_success(destination)
-        AuditEvents::Streaming::CircuitBreaker.record_success(destination)
-      rescue StandardError => e
-        context = {
-          destination_id: destination.id,
-          destination_name: destination.name,
-          destination_category: destination.category
-        }
-
-        if log_only_error?(e, destination)
-          Gitlab::ErrorTracking.log_exception(e, context)
-          AuditEvents::Streaming::CircuitBreaker.record_failure(destination)
+        if outcome.delivered?
+          log_streaming_success(destination, outcome)
+          AuditEvents::Streaming::CircuitBreaker.record_success(destination)
         else
-          Gitlab::ErrorTracking.track_exception(e, context)
+          handle_failure(destination, outcome.error, outcome.error_category, details: outcome.details)
         end
+      rescue StandardError => e
+        handle_failure(destination, e, :internal_error)
       end
 
-      def log_only_error?(error, destination)
-        return true if USER_CONFIG_ERRORS.any? { |klass| error.is_a?(klass) }
-
-        streamer_cls = STREAMER_DESTINATIONS[destination.category]
-        return false unless streamer_cls
-
-        streamer_cls.log_only_errors.any? { |klass| error.is_a?(klass) }
-      end
-
-      def stream_to_destination(destination)
-        streamer_cls = STREAMER_DESTINATIONS[destination.category]
-
-        raise ArgumentError, _(STREAMER_CATEGORY_NOT_FOUND_MESSAGE) unless streamer_cls
-
-        streamer = streamer_cls.new(event_type, audit_event, destination)
-        streamer.stream
-      end
-
-      def log_streaming_success(destination)
-        Gitlab::AppLogger.info(
-          message: 'Audit event streamed',
+      def handle_failure(destination, error, error_category, details: {})
+        context = {
+          audit_event_id: audit_event_id,
           destination_id: destination.id,
           destination_name: destination.name,
           destination_category: destination.category,
-          event_type: event_type
+          error_category: error_category
+        }.merge(details)
+
+        if error_category == :internal_error
+          Gitlab::ErrorTracking.track_exception(error, context)
+        else
+          Gitlab::ErrorTracking.log_exception(error, context)
+          AuditEvents::Streaming::CircuitBreaker.record_failure(destination)
+        end
+      end
+
+      def stream_to_destination(destination)
+        stream_destination_class = AuditEvents::Streaming::Destinations.for_category(destination.category)
+
+        stream_destination_class.new(event_type, audit_event, destination)
+          .deliver(batch_schema: batch_schema?(destination))
+      end
+
+      # Must match what the NATS path would deliver, so a Sidekiq fallback is
+      # indistinguishable. Uses configured? rather than enabled?, so turning the
+      # NATS setting off does not switch new destinations back to single events.
+      #
+      # @param destination [AuditEvents::ExternallyStreamable]
+      # @return [Boolean]
+      def batch_schema?(destination)
+        group_on_nats? || (::Gitlab::Nats.configured? && destination.batched_payload_format?)
+      end
+
+      # @return [Boolean]
+      def group_on_nats?
+        return false unless ::Gitlab::Nats.enabled?
+
+        ::Feature.enabled?(:audit_event_streaming_via_nats, audit_event.root_group_entity || :instance)
+      end
+      strong_memoize_attr :group_on_nats?
+
+      def log_slow_or_rejected_delivery(destination, outcome)
+        return unless outcome.slow_or_rejected?
+
+        Gitlab::AppLogger.info(
+          delivery_log_fields(destination, outcome).merge(
+            message: 'Audit event delivery slow or rejected',
+            Labkit::Fields::GL_ROOT_NAMESPACE_ID => audit_event.root_group_entity&.id,
+            Labkit::Fields::DURATION_S => outcome.logged_duration_s,
+            error_category: outcome.error_category
+          ).merge(outcome.details)
         )
+      end
+
+      def log_streaming_success(destination, outcome)
+        Gitlab::AppLogger.debug(
+          delivery_log_fields(destination, outcome).merge(
+            message: 'Audit event streamed',
+            destination_name: destination.name,
+            event_type: event_type
+          )
+        )
+      end
+
+      def delivery_log_fields(destination, outcome)
+        {
+          audit_event_id: audit_event_id,
+          destination_id: destination.id,
+          destination_category: destination.category,
+          Labkit::Fields::HTTP_STATUS_CODE => outcome.status_code
+        }
+      end
+
+      # Stream-only events have no database id, so fall back to the stream id
+      # that destinations receive. Stringified to keep the log field one type.
+      def audit_event_id
+        (audit_event.id.presence || audit_event.try(:stream_id))&.to_s
       end
 
       def track_audit_event

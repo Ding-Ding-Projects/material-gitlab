@@ -5,13 +5,12 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 describe('GroupEventsTriggerItems', () => {
   let wrapper;
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMountExtended(GroupEventsTriggerItems, {
       propsData: {
         initialMemberTrigger: false,
         initialProjectTrigger: false,
         initialSubgroupTrigger: true,
-        ...props,
       },
     });
   };
@@ -23,6 +22,9 @@ describe('GroupEventsTriggerItems', () => {
   it('renders Group Event triggers', () => {
     createComponent();
 
+    expect(findMemberTrigger().props('value')).toBe(false);
+    expect(findProjectTrigger().props('value')).toBe(false);
+    expect(findSubgroupTrigger().props('value')).toBe(true);
     expect(findProjectTrigger().attributes('triggername')).toBe('projectEvents');
     expect(findProjectTrigger().attributes('label')).toBe('Project events');
     expect(findMemberTrigger().attributes('triggername')).toBe('memberEvents');
@@ -31,23 +33,28 @@ describe('GroupEventsTriggerItems', () => {
     expect(findSubgroupTrigger().attributes('label')).toBe('Subgroup events');
   });
 
-  it('updates group triggers data when items emits input event', async () => {
-    createComponent();
-    const memberTrigger = findMemberTrigger();
-    const projectTrigger = findProjectTrigger();
-    const subgroupTrigger = findSubgroupTrigger();
+  describe('when the triggers emit an input event', () => {
+    let memberTrigger;
+    let projectTrigger;
+    let subgroupTrigger;
 
-    expect(memberTrigger.props('value')).toBe(false);
-    expect(projectTrigger.props('value')).toBe(false);
-    expect(subgroupTrigger.props('value')).toBe(true);
+    beforeEach(async () => {
+      createComponent();
+      memberTrigger = findMemberTrigger();
+      projectTrigger = findProjectTrigger();
+      subgroupTrigger = findSubgroupTrigger();
 
-    await memberTrigger.vm.$emit('input', true);
-    await projectTrigger.vm.$emit('input', true);
-    await subgroupTrigger.vm.$emit('input', false);
+      await memberTrigger.vm.$emit('input', true);
+      await projectTrigger.vm.$emit('input', true);
+      await subgroupTrigger.vm.$emit('input', false);
 
-    await nextTick();
-    expect(memberTrigger.props('value')).toBe(true);
-    expect(projectTrigger.props('value')).toBe(true);
-    expect(subgroupTrigger.props('value')).toBe(false);
+      await nextTick();
+    });
+
+    it('updates group triggers data', () => {
+      expect(memberTrigger.props('value')).toBe(true);
+      expect(projectTrigger.props('value')).toBe(true);
+      expect(subgroupTrigger.props('value')).toBe(false);
+    });
   });
 });

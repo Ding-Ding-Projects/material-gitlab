@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: プッシュルールを使用して、リポジトリが受け入れるGitコミットの内容と形式を制御します。コミットメッセージの標準を設定し、シークレットや認証情報が誤って追加されないようにします。
 title: グループプッシュルールAPI
 ---
@@ -27,7 +27,7 @@ title: グループプッシュルールAPI
 GET /groups/:id/push_rule
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|
@@ -107,7 +107,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /groups/:id/push_rule
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                         | 型           | 必須 | 説明 |
 |-----------------------------------|----------------|----------|-------------|
@@ -184,7 +184,7 @@ curl --request POST \
 PUT /groups/:id/push_rule
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                         | 型           | 必須 | 説明 |
 |-----------------------------------|----------------|----------|-------------|
@@ -261,7 +261,7 @@ curl --request PUT \
 DELETE /groups/:id/push_rule
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|

@@ -90,6 +90,7 @@ module ComplianceManagement
             "Passed" => 'pass_count',
             "Failed" => 'fail_count',
             "Pending" => 'pending_count',
+            "Not applicable" => 'not_applicable_count',
             "Requirement" => ->(status) { status.compliance_requirement.name },
             "Framework" => ->(status) { status.compliance_framework.name },
             "Project ID" => 'project_id',

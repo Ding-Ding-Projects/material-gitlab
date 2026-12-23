@@ -55,10 +55,14 @@ describe('GeoSiteActionsDesktop', () => {
         );
       });
 
-      it('emits remove when remove button is clicked', () => {
-        findGeoDesktopActionsRemoveButton().vm.$emit('click');
+      describe('when remove button is clicked', () => {
+        beforeEach(() => {
+          findGeoDesktopActionsRemoveButton().vm.$emit('click');
+        });
 
-        expect(wrapper.emitted('remove')).toHaveLength(1);
+        it('emits remove', () => {
+          expect(wrapper.emitted('remove')).toHaveLength(1);
+        });
       });
     });
 

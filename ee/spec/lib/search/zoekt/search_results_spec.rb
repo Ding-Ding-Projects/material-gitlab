@@ -147,6 +147,12 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
         expect(blobs_page2.map(&:data).join).to include("regexp group matches\n  (`$1`, `$2`, etc)")
         expect(results.blobs_count).to eq 10
       end
+
+      it 'numbers a first-line match from 1, not 0' do
+        first_line = objects.find { |blob| blob.path == 'app/validators/regex_validator.rb' }
+
+        expect(first_line.startline).to eq(1)
+      end
     end
 
     describe 'caching' do
@@ -163,7 +169,8 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
             search_mode: :regex,
             chunk_size: nil,
             filters: {},
-            count_only: false
+            count_only: false,
+            known_languages: []
           ).and_call_original
 
           objects
@@ -185,7 +192,8 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
             search_mode: :regex,
             chunk_size: 3,
             filters: { exclude_forks: false },
-            count_only: false
+            count_only: false,
+            known_languages: []
           ).and_call_original
 
           objects
@@ -606,6 +614,74 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
           expect(objects).to eq []
           expect(results).to have_attributes(file_count: 0)
         end
+
+        it 'queues the index in the organization context of the project' do
+          allow(logger).to receive(:info)
+          expect(Search::Zoekt).to receive(:index_async).with(project_1.id) do
+            expect(Gitlab::ApplicationContext.current).to include(
+              'meta.project' => project_1.full_path,
+              'meta.organization_id' => project_1.organization_id
+            )
+          end
+
+          objects
+        end
+      end
+
+      context 'when project does not exist' do
+        let(:results) { described_class.new(user, query, limit_projects, project_id: non_existing_record_id) }
+
+        it 'queues the index without the inherited organization' do
+          allow(logger).to receive(:info)
+          expect(Search::Zoekt).to receive(:index_async).with(nil) do
+            expect(Gitlab::ApplicationContext.current).not_to include('meta.organization_id')
+          end
+
+          Gitlab::ApplicationContext.with_context(organization: create(:organization)) do
+            expect(objects).to eq []
+          end
+        end
+
+        it 'returns empty results, logs and queues indexing without a project id', :aggregate_failures do
+          expect(logger).to receive(:info).with({
+            'class' => described_class.to_s, 'query' => query, 'project_id' => nil,
+            'message' => 'zoekt repository is not found for this search'
+          })
+          expect(Search::Zoekt).to receive(:index_async).with(nil)
+          expect(objects).to eq []
+        end
+      end
+    end
+
+    context 'when query is blank' do
+      let(:query) { '' }
+
+      it 'returns empty results without a Zoekt call' do
+        expect(::Gitlab::Search::Zoekt::Client).not_to receive(:search)
+
+        expect(objects).to eq []
+      end
+    end
+
+    context 'when search_level is project with a node and the project repository is empty' do
+      let_it_be(:empty_project) { create(:project, :public, :empty_repo, group: group_1) }
+
+      let(:logger) { instance_double(Search::Zoekt::Logger) }
+      let(:results) do
+        described_class.new(user, query, limit_projects, project_id: empty_project.id, node_id: node_id)
+      end
+
+      before do
+        allow(Search::Zoekt::Logger).to receive(:build).and_return(logger)
+      end
+
+      it 'returns empty results without a Zoekt call, a log, or indexing', :aggregate_failures do
+        expect(::Gitlab::Search::Zoekt::Client).not_to receive(:search)
+        expect(logger).not_to receive(:info)
+        expect(Search::Zoekt).not_to receive(:index_async)
+
+        expect(objects).to eq []
+        expect(results).to have_attributes(file_count: 0)
       end
     end
 
@@ -631,18 +707,51 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
         allow(Gitlab::Search::Zoekt::Client).to receive(:search).and_return(mock_response)
       end
 
-      it 'raises exception and logs error' do
-        expect(logger).to receive(:error).with(
+      it 'skips the file and logs an error once' do
+        expect(logger).to receive(:error).once.with(
           hash_including(
             'class' => described_class.to_s,
             'message' => 'LineMatches is missing',
             'error' => mock_response.parsed_response[:Error],
             'failures' => mock_response.parsed_response[:Failures],
             'timed_out' => mock_response.parsed_response[:TimedOut],
-            'file' => file_with_nil_matches
+            'skipped_files' => 1
           )
         )
-        expect { objects }.to raise_error(NoMethodError)
+        expect(objects).to be_empty
+      end
+
+      context 'when several files have no line matches' do
+        let(:another_file_with_nil_matches) { file_with_nil_matches.merge(FileName: 'test2.rb') }
+
+        before do
+          allow(mock_response).to receive(:each_file)
+            .and_yield(file_with_nil_matches).and_yield(another_file_with_nil_matches)
+        end
+
+        it 'logs one error with the number of skipped files' do
+          expect(logger).to receive(:error).once.with(hash_including('skipped_files' => 2))
+          expect(objects).to be_empty
+        end
+      end
+
+      context 'when another file has line matches' do
+        let(:file_with_matches) do
+          {
+            RepositoryID: project_1.id.to_s,
+            FileName: 'other.rb',
+            LineMatches: [{ LineNumber: 1, Line: Base64.encode64('foo'), Before: nil, After: nil }]
+          }
+        end
+
+        before do
+          allow(mock_response).to receive(:each_file).and_yield(file_with_nil_matches).and_yield(file_with_matches)
+        end
+
+        it 'returns the file with line matches' do
+          expect(logger).to receive(:error).once.with(hash_including('skipped_files' => 1))
+          expect(objects.map(&:path)).to contain_exactly('other.rb')
+        end
       end
     end
 
@@ -766,6 +875,18 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
         expect(objects).to be_empty
         expect(results.error).to eq(client_error.message)
         expect(results.error_type).to eq(Search::Zoekt::Errors::ClientConnectionError)
+      end
+    end
+
+    context 'when no node is available to serve the search' do
+      it 'reports a server error rather than letting the error escape', :aggregate_failures do
+        node_error = ::Search::Zoekt::Errors::NodeUnavailableError.new('no nodes available')
+        allow(::Gitlab::Search::Zoekt::Client).to receive(:search).and_raise(node_error)
+
+        expect(objects).to be_empty
+        expect(results.error).to eq(node_error.message)
+        expect(results.error_type).to eq(Search::Zoekt::Errors::NodeUnavailableError)
+        expect(results.server_error?).to be true
       end
     end
   end
@@ -924,31 +1045,25 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
   end
 
   describe '#aggregations' do
+    let(:server_tally) { { 'Ruby' => 4200, 'HTML' => 717 } }
+
     let(:zoekt_response) do
       instance_double(::Gitlab::Search::Zoekt::Response,
         failure?: false,
+        language_aggregation: server_tally,
         match_count: 42,
         file_count: 3,
+        aggregations_truncated?: false,
         parsed_response: { Result: { Files: [] } }
       ).tap { |r| allow(r).to receive(:each_file) }
     end
 
     let(:aggregation_cache) do
-      instance_double(::Search::Zoekt::AggregationCache, read: nil, write: nil)
+      instance_double(::Search::Zoekt::AggregationCache, read: nil, write: nil, truncated?: false)
     end
 
     before do
       allow(::Search::Zoekt::AggregationCache).to receive(:new).and_return(aggregation_cache)
-    end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(zoekt_language_aggregations: false)
-      end
-
-      it 'returns an empty array' do
-        expect(results.aggregations('blobs')).to eq([])
-      end
     end
 
     context 'when the scope is not blobs' do
@@ -975,6 +1090,138 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
       it 'does not issue any Zoekt call' do
         expect(::Gitlab::Search::Zoekt::Client).not_to receive(:search)
         results.aggregations('blobs')
+      end
+    end
+
+    context 'when the cache is cold and the Unknown filter is applied' do
+      let(:filters) { { language: [described_class::UNKNOWN_LANGUAGE] } }
+
+      it 'fetches the tally so the complement is still built' do
+        sent = []
+        allow(::Gitlab::Search::Zoekt::Client).to receive(:search) do |*_args, **kwargs|
+          sent << kwargs[:known_languages] if kwargs.key?(:known_languages)
+          zoekt_response
+        end
+
+        results.objects('blobs')
+
+        expect(sent).to eq([%w[Ruby HTML]])
+      end
+
+      context 'and the tally request cannot reach the node' do
+        it 'drops the complement instead of failing the whole search', :aggregate_failures do
+          sent = []
+          allow(::Gitlab::Search::Zoekt::Client).to receive(:search) do |*_args, **kwargs|
+            unless kwargs.key?(:known_languages)
+              raise ::Search::Zoekt::Errors::ClientConnectionError, 'Connection refused'
+            end
+
+            sent << kwargs[:known_languages]
+            zoekt_response
+          end
+
+          expect { results.objects('blobs') }.not_to raise_error
+          expect(sent).to eq([[]])
+        end
+      end
+
+      context 'and no node is available to serve the tally request' do
+        it 'drops the complement instead of failing the whole search', :aggregate_failures do
+          sent = []
+          allow(::Gitlab::Search::Zoekt::Client).to receive(:search) do |*_args, **kwargs|
+            unless kwargs.key?(:known_languages)
+              raise ::Search::Zoekt::Errors::NodeUnavailableError, 'no nodes available'
+            end
+
+            sent << kwargs[:known_languages]
+            zoekt_response
+          end
+
+          expect { results.objects('blobs') }.not_to raise_error
+          expect(sent).to eq([[]])
+        end
+      end
+    end
+
+    context 'when the cached tally was truncated by the indexer' do
+      let(:cached_tally) { { 'Ruby' => 42, 'JavaScript' => 10 } }
+      let(:filters) { { language: [described_class::UNKNOWN_LANGUAGE] } }
+
+      before do
+        allow(aggregation_cache).to receive_messages(read: cached_tally, truncated?: true)
+      end
+
+      it 'sends no known_languages, so the query builder drops the Unknown filter' do
+        expect(::Gitlab::Search::Zoekt::Client).to receive(:search) do |*_args, **kwargs|
+          expect(kwargs[:known_languages]).to eq([])
+          zoekt_response
+        end
+
+        results.objects('blobs')
+      end
+
+      it 'still renders the named-language buckets it does have' do
+        expect(results.aggregations('blobs').first.buckets).to eq(
+          [{ key: 'Ruby', count: 42 }, { key: 'JavaScript', count: 10 }]
+        )
+      end
+
+      context 'and the tally includes unclassified files' do
+        let(:cached_tally) { { 'Ruby' => 42, '' => 850 } }
+
+        it 'omits the Unknown row, rather than offering a filter that returns nothing' do
+          buckets = results.aggregations('blobs').first.buckets
+
+          expect(buckets).to eq([{ key: 'Ruby', count: 42 }])
+          expect(buckets.pluck(:key)).not_to include(described_class::UNKNOWN_LANGUAGE)
+        end
+      end
+    end
+
+    context 'when the indexer reports the tally was truncated' do
+      let(:server_tally) { { 'Ruby' => 42 } }
+
+      before do
+        allow(aggregation_cache).to receive(:read).and_return(nil)
+        allow(::Gitlab::Search::Zoekt::Client).to receive(:search).and_return(zoekt_response)
+        allow(zoekt_response).to receive(:aggregations_truncated?).and_return(true)
+      end
+
+      it 'records the truncation alongside the tally so later readers can fail closed' do
+        expect(aggregation_cache).to receive(:write)
+          .with(server_tally, truncated: true, counts_reported: true)
+
+        results.aggregations('blobs')
+      end
+    end
+
+    context 'when the tally exceeds the sidebar cap and Unknown is filtered' do
+      let(:overflow) { described_class::MAX_LANGUAGES + 5 }
+      let(:cached_tally) do
+        (1..overflow).index_by { |i| format('Language%03d', i) }.merge('' => 7)
+      end
+
+      let(:filters) { { language: [described_class::UNKNOWN_LANGUAGE] } }
+
+      before do
+        allow(aggregation_cache).to receive(:read).and_return(cached_tally)
+      end
+
+      it 'caps what the sidebar renders' do
+        buckets = results.aggregations('blobs').first.buckets
+
+        expect(buckets.size).to eq(described_class::MAX_LANGUAGES + 1) # + the Unknown row
+        expect(buckets.last[:key]).to eq(described_class::UNKNOWN_LANGUAGE)
+      end
+
+      it 'does not cap the list the Unknown filter excludes' do
+        expect(::Gitlab::Search::Zoekt::Client).to receive(:search) do |*_args, **kwargs|
+          expect(kwargs[:known_languages].size).to eq(overflow)
+          expect(kwargs[:known_languages]).to include('Language001', format('Language%03d', overflow))
+          zoekt_response
+        end
+
+        results.objects('blobs')
       end
     end
 
@@ -1008,11 +1255,9 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
           results.aggregations('blobs')
         end
 
-        it 'writes the tally to the aggregation cache' do
-          allow(zoekt_response).to receive(:each_file).and_yield(
-            { Language: 'Ruby', LineMatches: [{ LineNumber: 1, LineFragments: [{}] }] }
-          )
-          expect(aggregation_cache).to receive(:write).with({ 'Ruby' => 1 })
+        it 'writes the indexer tally to the aggregation cache' do
+          expect(aggregation_cache).to receive(:write)
+            .with(server_tally, truncated: false, counts_reported: true)
 
           results.aggregations('blobs')
         end
@@ -1049,6 +1294,155 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
 
         it_behaves_like 'issues a dedicated aggregation-mode Zoekt call'
       end
+
+      context 'when the indexer returns counts' do
+        let(:filters) { {} }
+
+        before do
+          allow(::Gitlab::Search::Zoekt::Client).to receive(:search).and_return(zoekt_response)
+        end
+
+        it 'builds buckets from them' do
+          buckets = results.aggregations('blobs').first.buckets
+
+          expect(buckets).to eq([{ key: 'Ruby', count: 4200 }, { key: 'HTML', count: 717 }])
+        end
+
+        context 'when a bucket exceeds the result count ceiling' do
+          let(:server_tally) { { 'Ruby' => described_class::ZOEKT_COUNT_LIMIT + 2_000 } }
+
+          it 'clamps it so buckets and the result count share a ceiling' do
+            buckets = results.aggregations('blobs').first.buckets
+
+            expect(buckets).to eq([{ key: 'Ruby', count: described_class::ZOEKT_COUNT_LIMIT }])
+          end
+        end
+
+        context 'when files could not be classified' do
+          let(:server_tally) { { 'Ruby' => 10, '' => 500 } }
+
+          it 'names the empty bucket, sorts it last, and marks it de-emphasised' do
+            buckets = results.aggregations('blobs').first.buckets
+
+            expect(buckets).to eq([
+              { key: 'Ruby', count: 10 },
+              { key: described_class::UNKNOWN_LANGUAGE, count: 500, deemphasized: true }
+            ])
+          end
+
+          it 'stays selectable, since the filter is expressible as a complement' do
+            bucket = results.aggregations('blobs').first.buckets.last
+
+            expect(bucket).not_to include(filterable: false)
+          end
+        end
+
+        context 'when the tally has more languages than the sidebar shows' do
+          let(:overflow) { described_class::MAX_LANGUAGES + 20 }
+          let(:server_tally) do
+            (1..overflow).index_by { |i| "Language#{i}" }
+          end
+
+          it 'keeps the largest and drops the tail' do
+            buckets = results.aggregations('blobs').first.buckets
+
+            expect(buckets.size).to eq(described_class::MAX_LANGUAGES)
+            expect(buckets.first[:count]).to eq(overflow)
+            expect(buckets.map { |b| b[:key] }).not_to include('Language1')
+          end
+        end
+
+        context 'when the indexer counted but found nothing' do
+          let(:server_tally) { {} }
+
+          it 'returns no aggregation' do
+            expect(results.aggregations('blobs')).to eq([])
+          end
+        end
+      end
+
+      context 'when the indexer reports no counts' do
+        let(:filters) { {} }
+        let(:server_tally) { nil }
+
+        before do
+          allow(::Gitlab::Search::Zoekt::Client).to receive(:search).and_return(zoekt_response)
+        end
+
+        it 'returns no aggregation' do
+          expect(results.aggregations('blobs')).to eq([])
+        end
+
+        it 'records that no counts were reported, so the entry gets the short TTL' do
+          expect(aggregation_cache).to receive(:write)
+            .with({}, truncated: false, counts_reported: false)
+
+          results.aggregations('blobs')
+        end
+      end
+    end
+
+    context 'when node_id is nil' do
+      let(:node_id) { nil }
+
+      before do
+        allow(::Gitlab::Search::Zoekt::Client).to receive(:search).and_return(zoekt_response)
+      end
+
+      context 'when searching a project with an empty repository' do
+        let_it_be(:empty_project) { create(:project, :public, :empty_repo, group: group_1) }
+
+        let(:params) { super().merge(project_id: empty_project.id) }
+
+        it 'returns no aggregation without a Zoekt call, a log, or indexing', :aggregate_failures do
+          logger = instance_double(::Search::Zoekt::Logger)
+          allow(::Search::Zoekt::Logger).to receive(:build).and_return(logger)
+
+          expect(logger).not_to receive(:info)
+          expect(::Gitlab::Search::Zoekt::Client).not_to receive(:search)
+          expect(::Search::Zoekt).not_to receive(:index_async)
+          expect(aggregation_cache).not_to receive(:write)
+
+          expect(results.aggregations('blobs')).to eq([])
+        end
+      end
+
+      context 'when searching a project with a non-empty repository' do
+        let(:params) { super().merge(project_id: project_1.id) }
+
+        it 'still issues the Zoekt call and does not queue indexing', :aggregate_failures do
+          expect(::Gitlab::Search::Zoekt::Client).to receive(:search).once
+          expect(::Search::Zoekt).not_to receive(:index_async)
+
+          expect(results.aggregations('blobs').first.buckets.pluck(:key)).to eq(%w[Ruby HTML])
+        end
+      end
+
+      context 'when searching a group' do
+        let(:params) { super().merge(group_id: group_1.id) }
+
+        it 'still issues the Zoekt call' do
+          expect(::Gitlab::Search::Zoekt::Client).to receive(:search).once
+
+          expect(results.aggregations('blobs').first.buckets.pluck(:key)).to eq(%w[Ruby HTML])
+        end
+      end
+    end
+
+    context 'when node_id is present and the project repository is empty' do
+      let_it_be(:empty_project) { create(:project, :public, :empty_repo, group: group_1) }
+
+      let(:params) { super().merge(project_id: empty_project.id) }
+
+      before do
+        allow(::Gitlab::Search::Zoekt::Client).to receive(:search).and_return(zoekt_response)
+      end
+
+      it 'returns no aggregation without a Zoekt call' do
+        expect(::Gitlab::Search::Zoekt::Client).not_to receive(:search)
+
+        expect(results.aggregations('blobs')).to eq([])
+      end
     end
   end
 
@@ -1056,18 +1450,16 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
     let(:response) do
       instance_double(::Gitlab::Search::Zoekt::Response,
         failure?: false,
+        language_aggregation: { 'Ruby' => 10 },
         match_count: 10,
         file_count: 1,
+        aggregations_truncated?: false,
         parsed_response: { Result: { Files: [] } }
-      ).tap do |r|
-        allow(r).to receive(:each_file).and_yield(
-          { Language: 'Ruby', LineMatches: [{ LineNumber: 1, LineFragments: [{}] }] }
-        )
-      end
+      ).tap { |r| allow(r).to receive(:each_file) }
     end
 
     let(:aggregation_cache) do
-      instance_double(::Search::Zoekt::AggregationCache, read: nil, write: nil)
+      instance_double(::Search::Zoekt::AggregationCache, read: nil, write: nil, truncated?: false)
     end
 
     before do
@@ -1075,9 +1467,6 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
       allow(::Search::Zoekt::AggregationCache).to receive(:new).and_return(aggregation_cache)
     end
 
-    # Regression coverage: the display query caps LineMatches per file, so any tally derived from it
-    # would undercount files that exceed the cap. Cache writes must only happen through the dedicated
-    # aggregation-mode call in #aggregations.
     it 'never writes to the aggregation cache during a results fetch' do
       expect(aggregation_cache).not_to receive(:write)
 
@@ -1085,110 +1474,41 @@ RSpec.describe ::Search::Zoekt::SearchResults, :zoekt_cache_disabled, :zoekt_set
     end
   end
 
-  describe 'language tally computation (observed via #aggregations)' do
-    subject(:results) { described_class.new(user, 'test', limit_projects, group_id: group_1.id, node_id: node_id) }
+  describe '#parse_zoekt_search_result' do
+    let(:result) { { path: 'app/models/user.rb', content: "a\nb\nc", line: line, start_line: start_line } }
 
-    let(:file_ruby) do
-      {
-        Language: 'Ruby', LineMatches: [{ LineNumber: 1, LineFragments: [{}] }, { LineNumber: 2, LineFragments: [{}] }]
-      }
-    end
+    subject(:startline) { results.parse_zoekt_search_result(result, project_1).startline }
 
-    let(:file_js) do
-      {
-        Language: 'JavaScript', LineMatches: [{ LineNumber: 3, LineFragments: [{}] }]
-      }
-    end
+    context 'when the response carries start_line' do
+      let(:line) { 10 }
+      let(:start_line) { 7 }
 
-    let(:file_no_language) do
-      {
-        Language: nil, LineMatches: [{ LineNumber: 1, LineFragments: [{}] }]
-      }
-    end
-
-    let(:file_only_path_match) do
-      {
-        Language: 'Ruby', LineMatches: [{ FileName: true }]
-      }
-    end
-
-    let(:response) do
-      instance_double(::Gitlab::Search::Zoekt::Response,
-        failure?: false,
-        match_count: 4,
-        file_count: 4,
-        parsed_response: { Result: { Files: [] } }
-      ).tap do |r|
-        allow(r).to receive(:each_file).and_yield(file_ruby)
-                                       .and_yield(file_js)
-                                       .and_yield(file_no_language)
-                                       .and_yield(file_only_path_match)
+      it 'uses the value the webserver reported' do
+        expect(startline).to eq(7)
       end
     end
 
-    let(:aggregation_cache) do
-      instance_double(::Search::Zoekt::AggregationCache, read: nil, write: nil)
-    end
+    # A response with no start_line (a legacy webserver, or a stub) falls back to the
+    # match line less one context line, floored at 1 because startline is 1-indexed.
+    context 'when the response omits start_line' do
+      let(:start_line) { nil }
 
-    before do
-      allow(::Gitlab::Search::Zoekt::Client).to receive(:search).and_return(response)
-      allow(::Search::Zoekt::AggregationCache).to receive(:new).and_return(aggregation_cache)
-    end
+      context 'with a match away from the top of the file' do
+        let(:line) { 10 }
 
-    it 'attributes every match (content and filename) to the file language, skipping files with no language' do
-      # Ruby: 2 content-line matches from file_ruby + 1 filename match from
-      #       file_only_path_match = 3.
-      # JavaScript: 1 content-line match.
-      # file_no_language is skipped so its match does not appear in any bucket.
-      # Buckets sum to 4, matching response.match_count.
-      expect(aggregation_cache).to receive(:write) do |tally|
-        expect(tally).to eq('Ruby' => 3, 'JavaScript' => 1)
-        expect(tally).not_to have_key(nil)
-        expect(tally).not_to have_key('')
+        it { is_expected.to eq(9) }
       end
 
-      results.aggregations('blobs')
-    end
+      context 'with a first-line match' do
+        let(:line) { 1 }
 
-    context 'when a file has more matches than the display-query per-file cap' do
-      let(:per_file_cap) do
-        ::Search::Zoekt::MultiMatch::MAX_CHUNKS_PER_FILE * ::Search::Zoekt::Params::LINE_MATCHES_FACTOR
+        it { is_expected.to eq(1) }
       end
 
-      let(:untruncated_match_count) { per_file_cap + 42 }
+      context 'with a second-line match' do
+        let(:line) { 2 }
 
-      let(:file_ruby_over_cap) do
-        {
-          Language: 'Ruby',
-          LineMatches: Array.new(untruncated_match_count) { |i| { LineNumber: i + 1, LineFragments: [{}] } }
-        }
-      end
-
-      let(:response) do
-        instance_double(::Gitlab::Search::Zoekt::Response,
-          failure?: false,
-          match_count: untruncated_match_count,
-          file_count: 1,
-          parsed_response: { Result: { Files: [] } }
-        ).tap { |r| allow(r).to receive(:each_file).and_yield(file_ruby_over_cap) }
-      end
-
-      # Regression coverage for the display-query truncation bug: the aggregation Zoekt call passes
-      # aggregation_mode: true, which lifts the per-file cap, so the untruncated total reaches the
-      # tally instead of being clipped to per_file_cap.
-      it 'writes the untruncated per-file match count to the cache' do
-        expect(aggregation_cache).to receive(:write).with({ 'Ruby' => untruncated_match_count })
-
-        results.aggregations('blobs')
-      end
-
-      it 'issues the underlying Zoekt call with aggregation_mode: true' do
-        expect(::Gitlab::Search::Zoekt::Client).to receive(:search) do |_query, options|
-          expect(options).to include(aggregation_mode: true)
-          response
-        end
-
-        results.aggregations('blobs')
+        it { is_expected.to eq(1) }
       end
     end
   end

@@ -96,4 +96,44 @@ RSpec.describe Gitlab::TopologyServiceClient::CellService, feature_category: :ce
       end
     end
   end
+
+  describe '#claim_sequence_range' do
+    include_context 'with cell enabled'
+
+    let(:after_maxval) { 1000 }
+    let(:client_double) { instance_double(service_class) }
+    let(:claim_request) do
+      Gitlab::Cells::TopologyService::ClaimSequenceRangeRequest.new(cell_id: cell_id, after_maxval: after_maxval)
+    end
+
+    let(:response) do
+      claimed_range = Gitlab::Cells::TopologyService::SequenceRange.new(minval: 1001, maxval: 2000)
+
+      Gitlab::Cells::TopologyService::ClaimSequenceRangeResponse.new(
+        range: claimed_range,
+        sequence_ranges: [*sequence_ranges, claimed_range]
+      )
+    end
+
+    before do
+      allow(cell_service).to receive(:client).and_return(client_double)
+      allow(GRPC::Core::TimeConsts).to receive(:from_relative_time)
+        .with(described_class::CLAIM_SEQUENCE_RANGE_TIMEOUT_IN_SECONDS).and_return('claim-deadline')
+    end
+
+    it 'sends the cell ID and after_maxval with the claim deadline and returns the response' do
+      expect(client_double).to receive(:claim_sequence_range)
+        .with(claim_request, deadline: 'claim-deadline')
+        .and_return(response)
+
+      expect(cell_service.claim_sequence_range(after_maxval: after_maxval)).to eq(response)
+    end
+
+    it 'passes a gRPC error through' do
+      allow(client_double).to receive(:claim_sequence_range).and_raise(GRPC::DeadlineExceeded)
+
+      expect { cell_service.claim_sequence_range(after_maxval: after_maxval) }
+        .to raise_error(GRPC::DeadlineExceeded)
+    end
+  end
 end

@@ -8,8 +8,8 @@ title: Loose foreign keys
 ## Problem statement
 
 In relational databases (including PostgreSQL), foreign keys provide a way to link
-two database tables together, and ensure data-consistency between them. In GitLab,
-[foreign keys](foreign_keys.md) are vital part of the database design process.
+two database tables together, and ensure data consistency between them. In GitLab,
+[foreign keys](foreign_keys.md) are a vital part of the database design process.
 Most of our database tables have foreign keys.
 
 With the ongoing database [decomposition work](https://gitlab.com/groups/gitlab-org/-/work_items/6168),
@@ -23,7 +23,7 @@ Example:
 - Database "CI": `ci_pipelines` table
 
 A project can have many pipelines. When a project is deleted, the associated `ci_pipeline` (via the
-`project_id` column) records must be also deleted.
+`project_id` column) records must also be deleted.
 
 With a multi-database setup, this cannot be achieved with foreign keys.
 
@@ -133,7 +133,7 @@ scripts/decomposition/generate-loose-foreign-key -c ci_job_token_project_scope_l
 
 To match the exact name of a table or columns, you can make use of the regular expressions
 position anchors `^` and `$`. For example, this command matches only the
-foreign keys on the `events` table only, but not on the table
+foreign keys on the `events` table, but not on the table
 `incident_management_timeline_events`.
 
 ```shell
@@ -190,6 +190,27 @@ ci_pipelines:
     column: another_id
     on_delete: :async_nullify
 ```
+
+### Change the batch size
+
+Each cleanup query changes at most 1,000 rows for `async_delete` and 500 rows for
+`async_nullify` and `update_column_to`. When the rows of a child table are expensive to
+change, for example because each deleted row cascades or each updated column is indexed,
+set a smaller limit on the definition:
+
+- `delete_limit` for `async_delete`.
+- `update_limit` for `async_nullify` and `update_column_to`.
+
+```yaml
+merge_requests:
+  - table: merge_request_diffs
+    column: latest_merge_request_diff_id
+    on_delete: async_nullify
+    update_limit: 200
+```
+
+Check the cost with a query plan of the cleanup query for a large parent record. See
+[cleanup queries](#cleanup-queries) for the query shape.
 
 ### Assign specific tables to custom workers
 
@@ -284,6 +305,13 @@ class TrackWorkloadDeletions < Gitlab::Database::Migration[2.3]
   end
 end
 ```
+
+New partitions receive their own trigger automatically when they are created.
+The trigger matches the parent table's current trigger form.
+If the parent trigger routes deleted records by sharding key, new partitions are created with a
+routing trigger whose targets are resolved from the parent table's `db/docs` sharding keys at
+creation time.
+Otherwise new partitions keep recording to the cell-local table.
 
 #### On tables without an `id` column
 
@@ -418,13 +446,16 @@ class UnTrackProjectRecordChanges < Gitlab::Database::Migration[2.3]
 end
 ```
 
-With the trigger removal, we prevent further records to be inserted in the `loose_foreign_keys_deleted_records`
-table however, there is still a chance for having leftover pending records in the table. These records
+With the trigger removal, we prevent further records from being inserted in the `loose_foreign_keys_deleted_records`
+table. However, there is still a chance for having leftover pending records in the table. These records
 must be removed with an inline data migration.
+Restrict the migration to the tracked table's schema, so a Geo logical replication subscriber skips
+the migration and receives the deletes through replication.
 
 ```ruby
 class RemoveLeftoverProjectDeletions < Gitlab::Database::Migration[2.3]
   disable_ddl_transaction!
+  restrict_gitlab_migration gitlab_schema: :gitlab_main_org
 
   def up
     loop do
@@ -464,7 +495,7 @@ it_behaves_like 'it has loose foreign keys' do
 end
 ```
 
-**After** [removing a foreign key](#remove-the-foreign-key),
+After [removing a foreign key](#remove-the-foreign-key),
 use the "`cleanup by a loose foreign key`" shared example to test a child record's deletion or nullification
 via the added loose foreign key:
 
@@ -602,7 +633,7 @@ occurrence has disappeared too.
 
 When rendering the vulnerability occurrences on the vulnerability page we could
 try to load the corresponding pipeline and choose to skip displaying that
-occurrence if pipeline is not found.
+occurrence if the pipeline is not found.
 
 ### The deleted parent record is needed to render a view and causes a `500` error
 
@@ -623,7 +654,7 @@ of a vulnerability. However, when rendering the occurrence we try to load, for e
 
 When rendering the vulnerability occurrences on the vulnerability page we could
 try to load the corresponding pipeline and choose to skip displaying that
-occurrence if pipeline is not found.
+occurrence if the pipeline is not found.
 
 ### The deleted parent record is accessed in a Sidekiq worker and causes a failed job
 
@@ -644,7 +675,7 @@ it executes `occurrence.pipeline.created_at`.
 
 When looping through the vulnerability occurrences in the Sidekiq worker, we
 could try to load the corresponding pipeline and choose to skip processing that
-occurrence if pipeline is not found.
+occurrence if the pipeline is not found.
 
 ## Architecture
 
@@ -658,7 +689,7 @@ The feature is invoked by worker classes, primarily the [`LooseForeignKeys::Clea
   at a time. For example, the cleanup worker for the main database runs every two minutes.
 
 To avoid lock contention and the processing of the same database rows, the worker does not run
-parallel. This behavior is ensured with a Redis lock.
+in parallel. This behavior is ensured with a Redis lock.
 
 **Record cleanup procedure**:
 
@@ -704,7 +735,7 @@ The inserted record stores the following information about the deleted record:
 
 The `loose_foreign_keys_deleted_records` table exists on both database servers (`ci` and `main`)
 after the [database decomposition](https://gitlab.com/groups/gitlab-org/-/work_items/6168). The worker
-ill determine which parent tables belong to which database by reading the
+will determine which parent tables belong to which database by reading the
 `lib/gitlab/database/gitlab_schemas.yml` YAML file.
 
 Example:
@@ -762,7 +793,7 @@ Partitions: gitlab_partitions_dynamic.loose_foreign_keys_deleted_records_84 FOR 
 
 The `partition` column controls the insert direction, the `partition` value determines which
 partition gets the deleted rows inserted via the trigger. Notice that the default value of
-the `partition` table matches with the value of the list partition (84). In `INSERT` query
+the `partition` column matches with the value of the list partition (84). In `INSERT` query
 within the trigger the value of the `partition` is omitted, the trigger always relies on the
 default value of the column.
 
@@ -810,13 +841,20 @@ Example `DELETE` query:
 DELETE
 FROM "merge_request_metrics"
 WHERE ("merge_request_metrics"."id") IN
-  (SELECT "merge_request_metrics"."id"
-    FROM "merge_request_metrics"
-    WHERE "merge_request_metrics"."pipeline_id" IN (1, 2, 10, 20)
-    LIMIT 1000 FOR UPDATE SKIP LOCKED)
+  (SELECT "lateral_rows"."id"
+    FROM (VALUES (1), (2), (10), (20)) AS parent("pipeline_id"),
+    LATERAL (
+      SELECT "merge_request_metrics"."id"
+      FROM "merge_request_metrics"
+      WHERE "merge_request_metrics"."pipeline_id" = "parent"."pipeline_id"
+      LIMIT 1000 FOR UPDATE SKIP LOCKED
+    ) lateral_rows
+    LIMIT 1000)
 ```
 
 The primary key values of the parent records are 1, 2, 10, and 20.
+The `LATERAL` join runs one index scan for each parent record instead of a single scan for all
+of them, and the outer `LIMIT` caps the total number of rows.
 
 Example `UPDATE` (nullify) query:
 
@@ -824,10 +862,15 @@ Example `UPDATE` (nullify) query:
 UPDATE "merge_requests"
 SET "head_pipeline_id" = NULL
 WHERE ("merge_requests"."id") IN
-    (SELECT "merge_requests"."id"
-     FROM "merge_requests"
-     WHERE "merge_requests"."head_pipeline_id" IN (3, 4, 30, 40)
-     LIMIT 500 FOR UPDATE SKIP LOCKED)
+  (SELECT "lateral_rows"."id"
+    FROM (VALUES (3), (4), (30), (40)) AS parent("head_pipeline_id"),
+    LATERAL (
+      SELECT "merge_requests"."id"
+      FROM "merge_requests"
+      WHERE "merge_requests"."head_pipeline_id" = "parent"."head_pipeline_id"
+      LIMIT 500 FOR UPDATE SKIP LOCKED
+    ) lateral_rows
+    LIMIT 500)
 ```
 
 These queries are batched, which means that in many cases, several invocations are needed to clean
@@ -853,7 +896,7 @@ end
 The loop-based batch processing is preferred over `EachBatch` for the following reasons:
 
 - The records in the batch are modified, so the next batch contains different records.
-- There is always an index on the foreign key column however, the column is usually not unique.
+- There is always an index on the foreign key column. However, the column is usually not unique.
   `EachBatch` requires a unique column for the iteration.
 - The record order doesn't matter for the cleanup.
 
@@ -883,14 +926,14 @@ immediately. After some time, the next scheduled worker continues the cleanup pr
 
 #### Performance characteristics
 
-The database trigger on the parent tables **decreases** the record deletion speed. Each
+The database trigger on the parent tables decreases the record deletion speed. Each
 statement that removes rows from the parent table invokes the trigger to insert records
 into the `loose_foreign_keys_deleted_records` table.
 
-The queries within the cleanup worker are fairly efficient index scans, with limits in place
+The queries within the cleanup worker are fairly efficient index scans. With limits in place,
 they're unlikely to affect other parts of the application.
 
-The database queries are not running in transaction, when an error happens for example a statement
+The database queries are not running in a transaction, when an error happens for example a statement
 timeout or a worker crash, the next job continues the processing.
 
 ## Troubleshooting
@@ -906,7 +949,7 @@ When cleaning up "heavy-hitters", the feature ensures fair processing by resched
 batches for later. This gives time for other deleted records to be processed.
 
 For example, a project with millions of `ci_builds` records is deleted. The `ci_builds` records
-is deleted by the loose foreign keys feature.
+are deleted by the loose foreign keys feature.
 
 1. The cleanup worker is scheduled and picks up a batch of deleted `projects` records. The large
    project is part of the batch.
@@ -972,10 +1015,10 @@ Steps to diagnose the problem:
 Possible solutions:
 
 - Short-term: increase the batch sizes.
-- Long-term: invoke the worker more frequently. Parallelize the worker
+- Long-term: invoke the worker more frequently. Parallelize the worker.
 
-For a one-time fix, we can run the cleanup worker several times from the rails console. The worker
-can run in parallel however, this can introduce lock contention and it could increase the worker
+For a one-time fix, we can run the cleanup worker several times from the Rails console. The worker
+can run in parallel. However, this can introduce lock contention and it could increase the worker
 runtime.
 
 ```ruby
@@ -992,7 +1035,7 @@ When the cleanup is done, the older partitions are automatically detached by the
 
 When adding a new partition, the default value of the `partition` column is also updated. This is
 a schema change that is executed in the same transaction as the new partition creation. It's highly
-unlikely that the `partition` column goes outdated.
+unlikely that the `partition` column becomes outdated.
 
 However, if this happens then this can cause application-wide incidents because the `partition`
 value points to a partition that doesn't exist. Symptom: deletion of records from tables where the

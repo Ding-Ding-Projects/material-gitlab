@@ -52,6 +52,54 @@ RSpec.describe Ai::DuoWorkflows::GenerateWorkflowTitleWorker, feature_category: 
       end
     end
 
+    context 'when the service returns tool-call syntax instead of a title' do
+      let_it_be(:workflow) do
+        create(:duo_workflows_workflow, project: project, workflow_definition: 'risk_assessment/v1')
+      end
+
+      where(:malformed_title) do
+        [
+          '<function_calls> <invoke name="gitlab_get_merge_request">',
+          "<function_calls>\n<invoke name=\"fetch\">",
+          '[{"type":"tool_use","id":"toolu_01Wr3abc","name":"fetch"}]',
+          '{"type":"tool_use","id":"toolu_01Wr3abc"}',
+          "  \n<invoke name=\"fetch\">"
+        ]
+      end
+
+      with_them do
+        before do
+          allow(Ai::DuoWorkflows::GenerateWorkflowTitleService).to receive(:new)
+            .with(workflow: workflow)
+            .and_return(title_service)
+          allow(title_service).to receive(:execute).and_return(malformed_title)
+        end
+
+        it 'keeps the default title' do
+          expect { perform }.not_to change { workflow.reload.title }
+        end
+      end
+    end
+
+    context 'when the service returns a prose title for a flow with a default title' do
+      let_it_be(:workflow) do
+        create(:duo_workflows_workflow, project: project, workflow_definition: 'risk_assessment/v1')
+      end
+
+      before do
+        allow(Ai::DuoWorkflows::GenerateWorkflowTitleService).to receive(:new)
+          .with(workflow: workflow)
+          .and_return(title_service)
+        allow(title_service).to receive(:execute).and_return('Review MR 257493 risk classification')
+      end
+
+      it 'replaces the default title' do
+        perform
+
+        expect(workflow.reload.title).to eq('Review MR 257493 risk classification')
+      end
+    end
+
     context 'when the service returns nil' do
       before do
         allow(Ai::DuoWorkflows::GenerateWorkflowTitleService).to receive(:new)

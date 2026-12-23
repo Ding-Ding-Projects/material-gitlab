@@ -6,7 +6,6 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { __, s__ } from '~/locale';
 import toast from '~/vue_shared/plugins/global_toast';
 import { isLoggedIn } from '~/lib/utils/common_utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 import getWorkItemNotificationsByIdQuery from '../graphql/get_work_item_notifications_by_id.query.graphql';
 import updateWorkItemNotificationsMutation from '../graphql/update_work_item_notifications.mutation.graphql';
@@ -15,12 +14,6 @@ import { findNotificationsWidget } from '../utils';
 
 export default {
   name: 'WorkItemNotificationsWidget',
-  i18n: {
-    notificationOn: s__('WorkItem|Notifications turned on.'),
-    notificationOff: s__('WorkItem|Notifications turned off.'),
-    labelOn: __('Notifications are on'),
-    labelOff: __('Notifications are off'),
-  },
   components: {
     GlButton,
     GlAnimatedNotificationIcon,
@@ -28,7 +21,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     workItemId: {
       type: String,
@@ -50,7 +42,6 @@ export default {
       variables() {
         return {
           id: this.workItemId,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -67,8 +58,8 @@ export default {
   computed: {
     notificationTooltip() {
       return this.workItemNotificationsSubscribed
-        ? this.$options.i18n.labelOn
-        : this.$options.i18n.labelOff;
+        ? __('Notifications are on')
+        : __('Notifications are off');
     },
     isLoggedIn() {
       return isLoggedIn();
@@ -93,7 +84,6 @@ export default {
               id: this.workItemId,
               subscribed,
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
           optimisticResponse: {
             workItemSubscribe: {
@@ -101,14 +91,10 @@ export default {
               workItem: {
                 __typename: 'WorkItem',
                 id: this.workItemId,
-                ...(this.glFeatures?.workItemFeaturesField
-                  ? {
-                      features: {
-                        __typename: 'WorkItemFeatures',
-                        notifications: notificationWidget,
-                      },
-                    }
-                  : { widgets: [notificationWidget] }),
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  notifications: notificationWidget,
+                },
               },
             },
           },
@@ -120,7 +106,9 @@ export default {
           }
 
           toast(
-            subscribed ? this.$options.i18n.notificationOn : this.$options.i18n.notificationOff,
+            subscribed
+              ? s__('WorkItem|Notifications turned on.')
+              : s__('WorkItem|Notifications turned off.'),
           );
         })
         .catch((error) => {
@@ -136,11 +124,13 @@ export default {
   <gl-button
     v-if="isLoggedIn"
     ref="tooltip"
-    v-gl-tooltip.hover
+    v-gl-tooltip.bottom="notificationTooltip"
+    category="tertiary"
+    size="small"
     :selected="workItemNotificationsSubscribed"
     data-testid="subscribe-button"
     :data-subscribed="workItemNotificationsSubscribedStateText"
-    :title="notificationTooltip"
+    :aria-label="__('Notifications')"
     :aria-pressed="workItemNotificationsSubscribedStateText"
     class="btn-icon"
     @click="toggleNotifications(!workItemNotificationsSubscribed)"

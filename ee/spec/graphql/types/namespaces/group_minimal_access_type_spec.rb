@@ -27,7 +27,7 @@ RSpec.describe Types::Namespaces::GroupMinimalAccessType, feature_category: :gro
     end
 
     it 'only the defined fields resolve to non-nil values', :aggregate_failures do
-      defined_fields = %w[avatar_url full_name full_path id name user_permissions web_url]
+      defined_fields = %w[avatar_url full_name full_path id name user_permissions web_path web_url]
 
       expect(described_class.own_fields.keys.map(&:underscore)).to match_array(defined_fields)
 
@@ -35,6 +35,10 @@ RSpec.describe Types::Namespaces::GroupMinimalAccessType, feature_category: :gro
         field_value = resolve_field(field, group, current_user: current_user)
         expect(field_value).not_to be_nil
       end
+    end
+
+    it 'resolves web_path to the relative group path' do
+      expect(resolve_field(:web_path, group, current_user: current_user)).to eq("/groups/#{group.full_path}")
     end
 
     describe 'inherited fields' do

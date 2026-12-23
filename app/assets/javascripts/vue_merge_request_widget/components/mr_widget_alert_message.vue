@@ -40,11 +40,9 @@ export default {
 
 <template>
   <gl-alert v-if="!isDismissed" :variant="type" :dismissible="dismissible" @dismiss="onDismiss">
-    <slot></slot>
+    <slot />
     <gl-link v-if="helpPath" :href="helpPath" target="_blank" class="gl-label-link">
-      <template v-if="glSlots()['link-content']" #default
-        ><slot name="link-content"></slot
-      ></template>
+      <template v-if="glSlots()['link-content']" #default><slot name="link-content" /></template>
     </gl-link>
   </gl-alert>
 </template>

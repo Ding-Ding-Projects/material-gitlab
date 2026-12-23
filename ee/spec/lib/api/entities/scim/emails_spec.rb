@@ -4,7 +4,6 @@ require 'spec_helper'
 
 RSpec.describe ::API::Entities::Scim::Emails, feature_category: :system_access do
   let(:user) { build(:user) }
-  let(:identity) { build(:group_saml_identity, user: user) }
 
   let(:entity) do
     described_class.new(user)

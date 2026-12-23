@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project webhooks API
 description: "Set up and manage webhooks for a project with the REST API."
 ---
@@ -41,6 +41,7 @@ Supported attributes:
 
 - `name` and `description` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.
 - `token_present` and `signing_token_present` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0.
+- `log_successful_deliveries` and `log_failed_deliveries` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -82,6 +83,8 @@ Example response:
   "milestone_events": true,
   "feature_flag_events": true,
   "enable_ssl_verification": true,
+  "log_successful_deliveries": true,
+  "log_failed_deliveries": true,
   "repository_update_events": false,
   "alert_status": "executable",
   "disabled_until": null,
@@ -122,6 +125,10 @@ Supported attributes:
 | `status`   | integer or string | No       | Response status code of the events, for example: `200` or `500`. You can search by status category: `successful` (200-299), `client_failure` (400-499), and `server_failure` (500-599). |
 | `page`     | integer           | No       | Page to retrieve. Defaults to `1`. |
 | `per_page` | integer           | No       | Number of records to return per page. Defaults to `20`. |
+
+In each event, `request_data` is the request body sent to the webhook. It is usually a JSON object.
+With a [custom webhook template](../user/project/integrations/webhooks.md#custom-webhook-template),
+it can be any JSON value, such as an array.
 
 Example response:
 
@@ -383,22 +390,26 @@ Example response:
 
 {{< /history >}}
 
-Resend a specific project webhook event.
+Resend a specific project webhook event from the past seven days.
+GitLab resends the event with its logged `request_data`. GitLab replaces any value that is only an email address with `[REDACTED]`, so the resent body can differ from the original.
+You can't resend an event whose request body was not logged. For these events, `request_data` is
+`{"oversize": true}` or `{"non_object": true}`, or `request_data` is `{}` and `response_status` is `internal error`.
 
 This endpoint has a rate limit of five requests per minute for each authenticated user for a given project.
 All webhooks in the same project share the limit. On GitLab Self-Managed and GitLab Dedicated,
 administrators can [change this limit](../administration/settings/rate-limit-on-webhook-operations.md).
 
 ```plaintext
-POST /projects/:id/hooks/:hook_id/events/:hook_event_id/resend
+POST /projects/:id/hooks/:hook_id/events/:hook_log_id/resend
 ```
 
 Supported attributes:
 
-| Attribute       | Type    | Required | Description |
-|:----------------|:--------|:---------|:------------|
-| `hook_event_id` | integer | Yes      | ID of a project webhook event. |
-| `hook_id`       | integer | Yes      | ID of a project webhook. |
+| Attribute     | Type              | Required | Description |
+|:--------------|:------------------|:---------|:------------|
+| `hook_id`     | integer           | Yes      | ID of a project webhook. |
+| `hook_log_id` | integer           | Yes      | ID of a project webhook event. |
+| `id`          | integer or string | Yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 
 Example response:
 
@@ -415,10 +426,23 @@ Example response:
 - `name` and `description` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.
 - `signing_token` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0 [with a feature flag](../administration/feature_flags/_index.md) named `webhook_signing_token`. Enabled by default.
 - Feature flag `webhook_signing_token` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/596374) in GitLab 19.1.
+- `duo_flow_callback_enabled` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249149) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `duo_flow_callback_hooks`. Disabled by default.
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263931) in GitLab 19.6.
+- `log_successful_deliveries` and `log_failed_deliveries` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7.
 
 {{< /history >}}
 
+> [!flag]
+> The availability of the `duo_flow_callback_enabled` attribute is controlled by a feature flag.
+> For more information, see the history.
+> Enabling the attribute where the feature is unavailable returns `400 Bad request`.
+> Disabling it is always accepted.
+
 Add a webhook to a specified project.
+
+This endpoint has a rate limit of five requests per minute for each authenticated user for a given project.
+On GitLab Self-Managed and GitLab Dedicated, administrators can
+[change this limit](../administration/settings/rate-limit-on-webhook-operations.md).
 
 ```plaintext
 POST /projects/:id/hooks
@@ -437,10 +461,13 @@ Supported attributes:
 | `custom_webhook_template`      | string            | No       | Custom webhook template for the project webhook. |
 | `deployment_events`            | boolean           | No       | Trigger project webhook on deployment events. |
 | `description`                  | string            | No       | Description of the webhook. |
+| `duo_flow_callback_enabled`    | boolean           | No       | Send GitLab Duo flow events to the project webhook. |
 | `enable_ssl_verification`      | boolean           | No       | Do SSL verification when triggering the webhook. |
 | `feature_flag_events`          | boolean           | No       | Trigger project webhook on feature flag events. |
 | `issues_events`                | boolean           | No       | Trigger project webhook on issue events. |
 | `job_events`                   | boolean           | No       | Trigger project webhook on job events. |
+| `log_failed_deliveries`        | boolean           | No       | Record failed deliveries in recent events. Defaults to `true`. |
+| `log_successful_deliveries`    | boolean           | No       | Record successful deliveries in recent events. Defaults to `false`. |
 | `merge_requests_events`        | boolean           | No       | Trigger project webhook on merge request events. |
 | `milestone_events`             | boolean           | No       | Trigger project webhook on milestone events. |
 | `name`                         | string            | No       | Name of the project webhook. |
@@ -453,6 +480,7 @@ Supported attributes:
 | `signing_token`                | string            | No       | HMAC signing token used to compute the `webhook-signature` header. Must be in `whsec_<base64>` format encoding a 32-byte key. Not returned in the response. |
 | `tag_push_events`              | boolean           | No       | Trigger project webhook on tag push events. |
 | `token`                        | string            | No       | Secret token to validate received payloads. Not returned in the response. |
+| `url_variables`                | array             | No       | URL variables for the project webhook. Each item has a `key` and a `value`. Reference a variable in `url` with `{key}`. |
 | `wiki_page_events`             | boolean           | No       | Trigger project webhook on wiki events. |
 | `resource_deploy_token_events` | boolean           | No       | Trigger project webhook on project deploy token expiry events. |
 
@@ -463,8 +491,16 @@ Supported attributes:
 - `name` and `description` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.
 - `signing_token` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0 [with a feature flag](../administration/feature_flags/_index.md) named `webhook_signing_token`. Enabled by default.
 - Feature flag `webhook_signing_token` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/596374) in GitLab 19.1.
+- `duo_flow_callback_enabled` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249149) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `duo_flow_callback_hooks`. Disabled by default.
+- `log_successful_deliveries` and `log_failed_deliveries` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of the `duo_flow_callback_enabled` attribute is controlled by a feature flag.
+> For more information, see the history.
+> Enabling the attribute where the feature is unavailable returns `400 Bad request`.
+> Disabling it is always accepted.
 
 Updates a project webhook for a specified project.
 
@@ -486,10 +522,13 @@ Supported attributes:
 | `confidential_issues_events`   | boolean           | No       | Trigger project webhook on confidential issue events. |
 | `confidential_note_events`     | boolean           | No       | Trigger project webhook on confidential note events. |
 | `deployment_events`            | boolean           | No       | Trigger project webhook on deployment events. |
+| `duo_flow_callback_enabled`    | boolean           | No       | Send GitLab Duo flow events to the project webhook. |
 | `enable_ssl_verification`      | boolean           | No       | Do SSL verification when triggering the hook. |
 | `feature_flag_events`          | boolean           | No       | Trigger project webhook on feature flag events. |
 | `issues_events`                | boolean           | No       | Trigger project webhook on issue events. |
 | `job_events`                   | boolean           | No       | Trigger project webhook on job events. |
+| `log_failed_deliveries`        | boolean           | No       | Record failed deliveries in recent events. |
+| `log_successful_deliveries`    | boolean           | No       | Record successful deliveries in recent events. |
 | `merge_requests_events`        | boolean           | No       | Trigger project webhook on merge request events. |
 | `milestone_events`             | boolean           | No       | Trigger project webhook on milestone events. |
 | `name`                         | string            | No       | Name of the project webhook. |
@@ -502,6 +541,7 @@ Supported attributes:
 | `signing_token`                | string            | No       | HMAC signing token used to compute the `webhook-signature` header. Must be in `whsec_<base64>` format encoding a 32-byte key. Not returned in the response. |
 | `tag_push_events`              | boolean           | No       | Trigger project webhook on tag push events. |
 | `token`                        | string            | No       | Secret token to validate received payloads. Not returned in the response. When you change the webhook URL, the secret token is reset and not retained. |
+| `url_variables`                | array             | No       | URL variables for the project webhook. Each item has a `key` and a `value`. Reference a variable in `url` with `{key}`. Merged with the existing URL variables. If the webhook has URL variables and the update changes the resulting URL, GitLab clears all URL variables, even the ones in the request. |
 | `wiki_page_events`             | boolean           | No       | Trigger project webhook on wiki page events. |
 | `resource_deploy_token_events` | boolean           | No       | Trigger project webhook on project deploy token expiry events. |
 
@@ -623,6 +663,29 @@ Supported attributes:
 | `value`   | string            | Yes      | Value of the URL variable. |
 
 On success, this endpoint returns the response code `204 No Content`.
+
+Setting the variable value does not automatically replace a literal value in the existing URL
+with the placeholder.
+
+To create a webhook that uses a URL variable, call
+[`POST /projects/:id/hooks`](#add-a-webhook-to-a-project) with both the `url` attribute,
+including the `{key}` placeholder, and the `url_variables` attribute.
+To add URL variables to an existing webhook that has none, call
+[`PUT /projects/:id/hooks/:hook_id`](#update-a-project-webhook) with the same attributes.
+
+When an update changes the resulting URL, including the value of a URL variable the URL
+references, GitLab clears the custom headers. If the webhook has URL variables, GitLab also clears
+all URL variables, even the ones in the request. In this case, if the URL still contains a
+placeholder, the request returns `422 Unprocessable Entity`.
+
+To change the URL or a URL variable value of a webhook that has URL variables:
+
+1. Call `PUT /projects/:id/hooks/:hook_id` with a `url` attribute that has no placeholders.
+1. Call `PUT /projects/:id/hooks/:hook_id` with the new `url` attribute and a `url_variables` entry
+   for each placeholder. If the webhook uses a secret token, include the `token` attribute,
+   because changing the URL resets it.
+1. If the webhook uses custom headers, call `PUT /projects/:id/hooks/:hook_id` with the
+   `custom_headers` attribute to set them again.
 
 ## Delete a URL variable
 

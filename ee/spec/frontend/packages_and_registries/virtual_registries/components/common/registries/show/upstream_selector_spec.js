@@ -185,7 +185,7 @@ describe('UpstreamSelector', () => {
         });
       });
 
-      it('does not call getUpstreamsSelect multiple times when request is in progress', async () => {
+      it('does not call getUpstreamsSelect multiple times while request is in progress', async () => {
         await findDropdown().vm.$emit('bottom-reached');
         await findDropdown().vm.$emit('bottom-reached');
         await waitForDebouncedPromises();

@@ -5,7 +5,7 @@ import setActiveBoardItemMutation from 'ee_else_ce/boards/graphql/client/set_act
 import { TYPE_ISSUE } from '~/issues/constants';
 import { ListType } from 'ee_else_ce/boards/constants';
 import { getSlotFunction, normalizeRender } from '~/lib/utils/vue3compat/normalize_render';
-import { identifyAffectedLists } from '../graphql/cache_updates';
+import { evictListItemsAndCount, identifyAffectedLists } from '../graphql/cache_updates';
 
 export default normalizeRender({
   name: 'BoardDrawerWrapper',
@@ -46,15 +46,6 @@ export default normalizeRender({
     },
     isIssue() {
       return this.issuableType === TYPE_ISSUE;
-    },
-    typename() {
-      return this.isIssue ? 'BoardList' : 'EpicList';
-    },
-    issuableListName() {
-      return `${this.issuableType}s`;
-    },
-    metadataFieldName() {
-      return this.isIssue ? 'issuesCount' : 'metadata';
     },
   },
   methods: {
@@ -107,21 +98,10 @@ export default normalizeRender({
 
       this.apolloClient.refetchQueries({
         updateCache: (cache) => {
-          affectedLists.forEach((listId) => {
-            cache.evict({
-              id: cache.identify({
-                __typename: this.typename,
-                id: listId,
-              }),
-              fieldName: this.issuableListName,
-            });
-            cache.evict({
-              id: cache.identify({
-                __typename: this.typename,
-                id: listId,
-              }),
-              fieldName: this.metadataFieldName,
-            });
+          evictListItemsAndCount({
+            cache,
+            issuableType: this.issuableType,
+            listIds: affectedLists,
           });
         },
       });
@@ -134,12 +114,16 @@ export default normalizeRender({
       });
     },
     onStateUpdated() {
-      this.affectedListTypes.push(ListType.closed);
+      if (!this.affectedListTypes.includes(ListType.closed)) {
+        this.affectedListTypes.push(ListType.closed);
+      }
     },
   },
   render() {
     return getSlotFunction(this)({
-      activeIssuable: this.activeBoardItem,
+      // activeBoardItem is written as `null` (not `undefined`) to clear it, so it needs an
+      // explicit fallback here rather than relying on a prop/param default further downstream.
+      activeIssuable: this.activeBoardItem ?? {},
       onDrawerClosed: this.onDrawerClosed,
       onAttributeUpdated: this.onAttributeUpdated,
       onIssuableDeleted: this.refetchActiveIssuableLists,

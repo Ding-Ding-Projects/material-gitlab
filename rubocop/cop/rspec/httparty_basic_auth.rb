@@ -47,7 +47,9 @@ module RuboCop
         PATTERN
 
         def on_send(node)
-          return unless m = httparty_basic_auth?(node)
+          m = httparty_basic_auth?(node)
+
+          return unless m
 
           add_offense(m, message: MESSAGE) do |corrector|
             corrector.replace(m, 'username')

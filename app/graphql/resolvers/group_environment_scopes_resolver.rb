@@ -4,6 +4,8 @@ module Resolvers
   class GroupEnvironmentScopesResolver < BaseResolver
     type Types::Ci::GroupEnvironmentScopeType.connection_type, null: true
 
+    authorize_granular_token permissions: :read_variable, boundary: :itself, boundary_type: :group
+
     alias_method :group, :object
 
     argument :name, GraphQL::Types::String,

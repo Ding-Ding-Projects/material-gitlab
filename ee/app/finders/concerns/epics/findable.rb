@@ -47,6 +47,11 @@ module Epics
 
     private
 
+    override :use_cte_for_label_filter?
+    def use_cte_for_label_filter?
+      false
+    end
+
     def filter_and_search(items)
       items = filter_items(items)
       items = filter_negated_items(items)

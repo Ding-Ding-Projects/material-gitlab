@@ -91,26 +91,42 @@ describe('DisableTwoFactorModal', () => {
       expect(form.find('input[name="authenticity_token"]').attributes('value')).toBe(csrfToken);
     });
 
-    it('submits the form when primary button is clicked', () => {
-      const submitSpy = jest.spyOn(findForm().element, 'submit');
+    describe('when primary button is clicked', () => {
+      let submitSpy;
 
-      getByText(I18N_DISABLE).trigger('click');
+      beforeEach(() => {
+        submitSpy = jest.spyOn(findForm().element, 'submit');
 
-      expect(submitSpy).toHaveBeenCalled();
+        getByText(I18N_DISABLE).trigger('click');
+      });
 
-      submitSpy.mockRestore();
+      afterEach(() => {
+        submitSpy.mockRestore();
+      });
+
+      it('submits the form', () => {
+        expect(submitSpy).toHaveBeenCalled();
+      });
     });
 
-    it('calls `hideDisableTwoFactorModal` action when modal is closed', () => {
-      getByText(I18N_CANCEL).trigger('click');
+    describe('when modal is closed', () => {
+      beforeEach(() => {
+        getByText(I18N_CANCEL).trigger('click');
+      });
 
-      expect(actions.hideDisableTwoFactorModal).toHaveBeenCalled();
+      it('calls `hideDisableTwoFactorModal` action', () => {
+        expect(actions.hideDisableTwoFactorModal).toHaveBeenCalled();
+      });
     });
   });
 
-  it('modal does not show when `disableTwoFactorModalVisible` is `false`', () => {
-    createComponent({ disableTwoFactorModalVisible: false });
+  describe('when `disableTwoFactorModalVisible` is `false`', () => {
+    beforeEach(() => {
+      createComponent({ disableTwoFactorModalVisible: false });
+    });
 
-    expect(findModal().props().visible).toBe(false);
+    it('modal does not show', () => {
+      expect(findModal().props().visible).toBe(false);
+    });
   });
 });

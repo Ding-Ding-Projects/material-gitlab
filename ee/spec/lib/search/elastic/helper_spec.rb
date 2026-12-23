@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Search::Elastic::Helper, :request_store, feature_category: :global_search do
+RSpec.describe Search::Elastic::Helper, :request_store, :elastic_helpers, feature_category: :global_search do
   subject(:helper) { described_class.default }
 
   shared_context 'with a legacy index' do

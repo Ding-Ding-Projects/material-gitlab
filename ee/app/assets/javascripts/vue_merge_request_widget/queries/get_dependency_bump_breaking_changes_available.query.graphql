@@ -4,7 +4,7 @@ query getDependencyBumpBreakingChangesAvailable($projectPath: ID!, $iid: String!
     id
     mergeRequest(iid: $iid) {
       id
-      duoDependencyBumpBreakingChangesAvailable @gl_introduced(version: "19.2.0")
+      duoDependencyBumpBreakingChangesAvailable
     }
   }
 }

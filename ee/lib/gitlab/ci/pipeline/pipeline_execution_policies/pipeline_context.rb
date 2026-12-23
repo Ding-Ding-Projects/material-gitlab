@@ -6,21 +6,26 @@ module Gitlab
     module Pipeline
       module PipelineExecutionPolicies
         OverrideStagesConflictError = Class.new(StandardError)
-        PolicyPipelineCreationResult = Struct.new(:response, :job_name_mappings, keyword_init: true)
+        PolicyPipelineCreationResult = Struct.new(:response, :job_name_mappings, :job_count, keyword_init: true)
 
         class PipelineContext
           include ::Gitlab::Utils::StrongMemoize
+          include ::Gitlab::Loggable
 
           HISTOGRAMS = {
             single_pipeline: :gitlab_security_policies_pipeline_execution_policy_dry_run_pipeline,
             all_pipelines: :gitlab_security_policies_pipeline_execution_policy_build_policy_pipelines
           }.freeze
 
+          COMPILE_COST_LOG_DURATION_THRESHOLD_SECONDS = 5
+          COMPILE_COST_LOG_JOBS_THRESHOLD = 1_000
+
           APPLY_ON_EMPTY_PIPELINE_ALWAYS = 'always'
           APPLY_ON_EMPTY_PIPELINE_IF_NO_CONFIG = 'if_no_config'
           APPLY_ON_EMPTY_PIPELINE_NEVER = 'never'
 
-          attr_reader :policy_pipelines, :override_policy_stages, :injected_policy_stages
+          attr_reader :policy_pipelines, :override_policy_stages, :injected_policy_stages, :job_candidates_count,
+            :seed_seconds_used
 
           # rubocop:disable Metrics/ParameterLists -- Explicit parameters needed to replace command object delegation
           def initialize(
@@ -44,6 +49,12 @@ module Gitlab
             @policy_pipelines = []
             @override_policy_stages = []
             @injected_policy_stages = []
+            @job_candidates_count = 0
+            @seed_seconds_used = 0.0
+          end
+
+          def add_seed_seconds_used(seconds)
+            @seed_seconds_used += seconds
           end
 
           def build_policy_pipelines!(partition_id)
@@ -55,6 +66,7 @@ module Gitlab
                 result = create_pipeline(policy, partition_id)
                 response = result.response
                 pipeline = response.payload
+                @job_candidates_count += result.job_count unless pipeline.filtered_by_workflow_rules?
 
                 if response.success?
                   @policy_pipelines << ::Security::PipelineExecutionPolicy::Pipeline.new(
@@ -72,6 +84,20 @@ module Gitlab
 
           def policy_management_project_access_allowed?
             creating_policy_pipeline? || scheduled_execution_policy_pipeline? || is_parent_pipeline_policy
+          end
+
+          def ci_config_access_allowed?(config_project:, file_path:)
+            return false unless policy_management_project_access_allowed?
+            return false unless target_project
+
+            ::Gitlab::SafeRequestStore.fetch(
+              [self.class.name, 'ci_config_access_allowed', config_project.id, target_project.id, file_path.to_s]
+            ) do
+              config_project.project_setting.allows_pipeline_execution_policy_ci_config_access?(
+                file_path: file_path,
+                requesting_project: target_project
+              )
+            end
           end
 
           def creating_policy_pipeline?
@@ -101,6 +127,12 @@ module Gitlab
 
           def creating_any_policy_pipeline?
             creating_policy_pipeline? || scheduled_execution_policy_pipeline?
+          end
+
+          def creating_override_policy_pipeline?
+            # override_project_ci replaces the project pipeline with the policy pipeline, so those jobs
+            # still need the firewall (unlike inject_policy, which runs the policy's own jobs alongside).
+            creating_policy_pipeline? && current_policy.strategy_override_project_ci?
           end
 
           def force_pipeline_creation_on_empty_pipeline?(pipeline)
@@ -228,6 +260,10 @@ module Gitlab
             }.compact_blank
           end
 
+          def target_project
+            project
+          end
+
           private
 
           attr_reader :project, :current_policy, :source, :current_user, :ref, :sha_context,
@@ -248,12 +284,15 @@ module Gitlab
           strong_memoize_attr :project_policies
 
           def policies_with_child_pipeline_enforcement_enabled
-            project_policies.select { |policy| policy.experiment_enabled?(:enforce_pipeline_policy_on_child_pipelines) }
+            project_policies.select(&:enforce_on_child_pipelines?)
           end
           strong_memoize_attr :policies_with_child_pipeline_enforcement_enabled
 
           def create_pipeline(policy, partition_id)
-            measure(HISTOGRAMS.fetch(:single_pipeline)) do
+            result = nil
+            callback = ->(duration) { log_compile_cost(result, duration) }
+
+            measure(HISTOGRAMS.fetch(:single_pipeline), callback: callback) do
               with_policy_context(policy) do
                 service = ::Ci::CreatePipelineService
                   .new(project, current_user,
@@ -276,12 +315,36 @@ module Gitlab
                   ignore_skip_ci: true # We can exit early from `Chain::Skip` by setting this parameter
                   # Additional parameters will be added in https://gitlab.com/gitlab-org/gitlab/-/issues/462004
                 )
-                PolicyPipelineCreationResult.new(
+                result = PolicyPipelineCreationResult.new(
                   response: response,
-                  job_name_mappings: service.yaml_processor_result&.job_name_mappings || {}
+                  job_name_mappings: service.yaml_processor_result&.job_name_mappings || {},
+                  job_count: (service.yaml_processor_result&.jobs || {}).size
                 )
               end
             end
+          end
+
+          def log_compile_cost(result, duration)
+            return unless compile_cost_above_threshold?(result, duration)
+
+            ::Gitlab::AppJsonLogger.info(
+              build_structured_payload_labkit(
+                message: 'Pipeline execution policy compile exceeded threshold',
+                ::Labkit::Fields::GL_PROJECT_ID => project.id,
+                pipeline_source: source,
+                policy_count: policies.size,
+                job_count: result.job_count,
+                ::Labkit::Fields::DURATION_S => duration
+              )
+            )
+          rescue StandardError => e
+            # Runs inside pipeline creation: logging must never break it.
+            ::Gitlab::ErrorTracking.track_exception(e, project_id: project.id)
+          end
+
+          def compile_cost_above_threshold?(result, duration)
+            duration >= COMPILE_COST_LOG_DURATION_THRESHOLD_SECONDS ||
+              result.job_count.to_i >= COMPILE_COST_LOG_JOBS_THRESHOLD
           end
 
           # We are setting `@current_policy` to the policy we're currently building the pipeline for.

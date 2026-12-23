@@ -54,9 +54,16 @@ describe('BanMemberDropdownItem', () => {
     );
   });
 
-  it('submits the form when clicked', () => {
-    const submitSpy = jest.spyOn(findForm().element, 'submit');
-    wrapper.findComponent(GlDisclosureDropdownItem).vm.$emit('action');
-    expect(submitSpy).toHaveBeenCalled();
+  describe('when clicked', () => {
+    let submitSpy;
+
+    beforeEach(() => {
+      submitSpy = jest.spyOn(findForm().element, 'submit');
+      wrapper.findComponent(GlDisclosureDropdownItem).vm.$emit('action');
+    });
+
+    it('submits the form', () => {
+      expect(submitSpy).toHaveBeenCalled();
+    });
   });
 });

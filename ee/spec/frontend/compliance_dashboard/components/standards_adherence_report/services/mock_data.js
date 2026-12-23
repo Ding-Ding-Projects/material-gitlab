@@ -9,6 +9,7 @@ export const createMockGroupComplianceRequirementsStatusesData = () => ({
             pendingCount: 3,
             passCount: 12,
             failCount: 2,
+            notApplicableCount: 0,
             updatedAt: '2023-10-15T14:30:45Z',
             complianceFramework: {
               id: 'gid://gitlab/ComplianceFramework/1',
@@ -31,7 +32,8 @@ export const createMockGroupComplianceRequirementsStatusesData = () => ({
             project: {
               id: 'gid://gitlab/Project/201',
               name: 'Customer Portal',
-              webUrl: 'https://gitlab.example.com/groups/example-group/customer-portal',
+              webPath: '/example-group/customer-portal',
+              fullPath: 'example-group/customer-portal',
               complianceControlStatus: {
                 nodes: [
                   {
@@ -67,6 +69,7 @@ export const createMockGroupComplianceRequirementsStatusesData = () => ({
             pendingCount: 1,
             passCount: 8,
             failCount: 0,
+            notApplicableCount: 0,
             updatedAt: '2023-10-14T09:15:22Z',
             complianceFramework: {
               id: 'gid://gitlab/ComplianceFramework/2',
@@ -85,7 +88,8 @@ export const createMockGroupComplianceRequirementsStatusesData = () => ({
             project: {
               id: 'gid://gitlab/Project/202',
               name: 'Financial System',
-              webUrl: 'https://gitlab.example.com/groups/example-group/financial-system',
+              webPath: '/example-group/financial-system',
+              fullPath: 'example-group/financial-system',
               complianceControlStatus: {
                 nodes: [
                   {
@@ -109,6 +113,7 @@ export const createMockGroupComplianceRequirementsStatusesData = () => ({
             pendingCount: 5,
             passCount: 15,
             failCount: 3,
+            notApplicableCount: 0,
             updatedAt: '2023-10-13T11:45:30Z',
             complianceFramework: {
               id: 'gid://gitlab/ComplianceFramework/3',
@@ -131,7 +136,8 @@ export const createMockGroupComplianceRequirementsStatusesData = () => ({
             project: {
               id: 'gid://gitlab/Project/203',
               name: 'Healthcare App',
-              webUrl: 'https://gitlab.example.com/groups/example-group/healthcare-app',
+              webPath: '/example-group/healthcare-app',
+              fullPath: 'example-group/healthcare-app',
               complianceControlStatus: {
                 nodes: [
                   {

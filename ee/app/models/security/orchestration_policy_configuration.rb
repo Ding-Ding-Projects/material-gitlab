@@ -9,13 +9,10 @@ module Security
     include Security::PipelineExecutionSchedulePolicy
     include Security::VulnerabilityManagementPolicy
     include Security::DependencyFirewallPolicy
-    include EachBatch
     include Gitlab::Utils::StrongMemoize
     include FromUnion
 
     self.table_name = 'security_orchestration_policy_configurations'
-
-    ignore_column :bot_user_id, remove_with: '16.7', remove_after: '2023-11-22'
 
     CACHE_DURATION = 1.hour
     POLICY_PATH = '.gitlab/security-policies/policy.yml'
@@ -38,13 +35,15 @@ module Security
     belongs_to :project, inverse_of: :security_orchestration_policy_configuration, optional: true
     belongs_to :namespace, inverse_of: :security_orchestration_policy_configuration, optional: true
     belongs_to :security_policy_management_project, class_name: 'Project',
-      foreign_key: 'security_policy_management_project_id'
+      inverse_of: :security_policy_management_project_linked_configurations
     has_many :security_policies, class_name: 'Security::Policy',
-      foreign_key: 'security_orchestration_policy_configuration_id'
+      foreign_key: 'security_orchestration_policy_configuration_id',
+      inverse_of: :security_orchestration_policy_configuration
 
     has_many :compliance_framework_security_policies,
       class_name: 'ComplianceManagement::ComplianceFramework::SecurityPolicy',
-      foreign_key: :policy_configuration_id
+      foreign_key: :policy_configuration_id,
+      inverse_of: :policy_configuration
 
     validates :project, uniqueness: true, if: :project
     validates :project, presence: true, unless: :namespace
@@ -57,10 +56,15 @@ module Security
     scope :for_project, ->(project_id) { where(project_id: project_id) }
     scope :for_namespace, ->(namespace_id) { where(namespace_id: namespace_id) }
     scope :with_project_and_namespace, -> { includes(:project, :namespace) }
+    scope :with_source_namespace, -> { includes(:namespace, project: :namespace) }
     scope :for_management_project, ->(management_project_id) {
       where(security_policy_management_project_id: management_project_id)
     }
     scope :with_security_policies, -> { includes(:security_policies) }
+    scope :with_scan_result_policy_rules_for_project, ->(project) do
+      where(id: project.scan_result_policy_reads.select(:security_orchestration_policy_configuration_id))
+        .or(where(id: project.approval_rules.select(:security_orchestration_policy_configuration_id)))
+    end
     scope :with_outdated_configuration, -> do
       joins(:security_policy_management_project)
         .where(
@@ -78,6 +82,24 @@ module Security
 
     scope :for_namespace_and_projects, ->(namespace_ids, project_ids) do
       for_namespace(namespace_ids).or(for_project(project_ids))
+    end
+
+    # Ids of configurations where only one of the source and the policy project is inside the group's
+    # hierarchy. Walks the hierarchy in batches so no statement expands all of it.
+    def self.ids_linked_across_hierarchy(group_id)
+      inside_source_ids = Set.new
+      inside_policy_project_ids = Set.new
+      cursor = { current_id: group_id, depth: [group_id] }
+
+      ::Gitlab::Database::NamespaceEachBatch.new(namespace_class: Namespace, cursor: cursor)
+        .each_batch(of: ALL_PROJECT_IDS_BATCH_SIZE) do |namespace_ids|
+          project_ids = Project.where(project_namespace_id: namespace_ids).select(:id)
+
+          inside_source_ids.merge(for_namespace_and_projects(namespace_ids, project_ids).pluck_primary_key)
+          inside_policy_project_ids.merge(for_management_project(project_ids).pluck_primary_key)
+        end
+
+      (inside_source_ids ^ inside_policy_project_ids).to_a
     end
 
     def self.linked_source_root_namespace_ids_for_management_project(management_project_id)
@@ -101,7 +123,7 @@ module Security
     end
 
     def self.policy_management_project?(project_id)
-      self.exists?(security_policy_management_project_id: project_id)
+      exists?(security_policy_management_project_id: project_id)
     end
 
     def self.policy_project_configuration_url(project, ref)
@@ -137,6 +159,18 @@ module Security
       Timeout.timeout(JSON_SCHEMA_VALIDATION_TIMEOUT) do
         POLICY_SCHEMA.valid?(policy.to_h.deep_stringify_keys)
       end
+    end
+
+    # The schema constrains every top-level policy type independently, so a sub-document holding
+    # only one type is a valid document on its own. This keeps an invalid entry of one type from
+    # hiding the policies of every other type in the same file.
+    def policy_configuration_valid_for_type?(policy_type)
+      validate_policy_type(policy_type)
+
+      policies = policy_hash.to_h[policy_type.to_sym]
+      return true if policies.nil?
+
+      policy_configuration_valid?(policy_type.to_sym => policies)
     end
 
     def policy_configuration_validation_errors(policy = policy_hash)
@@ -236,15 +270,8 @@ module Security
       project || namespace
     end
 
-    def compliance_framework_ids_with_policy_index
-      return [] if project?
-
-      all_policies
-        .map
-        .with_index do |policy, index|
-          framework_ids = policy.dig(:policy_scope, :compliance_frameworks)&.pluck(:id)
-          { framework_ids: framework_ids, policy_index: index } if framework_ids
-        end.compact
+    def soft_delete_all_policies
+      Security::Policy.soft_delete_all!(security_policies.undeleted.to_a)
     end
 
     def all_policies
@@ -253,9 +280,7 @@ module Security
         pipeline_execution_policy +
         vulnerability_management_policy
 
-      if ::Security::DependencyFirewall::Availability.feature_flag_enabled?(source)
-        policies += dependency_firewall_policy
-      end
+      policies += dependency_firewall_policy if ::Security::DependencyFirewall::Availability.access_enabled?(source)
 
       policies
     end
@@ -275,16 +300,20 @@ module Security
       end.compact_blank
     end
 
+    def scan_execution_policies_changed?
+      yaml_differs_from_db?(security_policies.type_scan_execution_policy, scan_execution_policy)
+    end
+
     def policies_changed?
       changed = yaml_differs_from_db?(security_policies.type_approval_policy, scan_result_policies) ||
-        yaml_differs_from_db?(security_policies.type_scan_execution_policy, scan_execution_policy) ||
+        scan_execution_policies_changed? ||
         yaml_differs_from_db?(security_policies.type_pipeline_execution_policy, pipeline_execution_policy) ||
         yaml_differs_from_db?(security_policies.type_pipeline_execution_schedule_policy,
           pipeline_execution_schedule_policy) ||
         yaml_differs_from_db?(security_policies.type_vulnerability_management_policy,
           vulnerability_management_policy)
 
-      if ::Security::DependencyFirewall::Availability.feature_flag_enabled?(source)
+      if ::Security::DependencyFirewall::Availability.access_enabled?(source)
         changed ||= yaml_differs_from_db?(security_policies.type_dependency_firewall_policy, dependency_firewall_policy)
       end
 
@@ -388,11 +417,7 @@ module Security
     def available_policy_types
       policies_to_exclude = []
 
-      unless Feature.enabled?(:scheduled_pipeline_execution_policies, project&.namespace || namespace)
-        policies_to_exclude << :pipeline_execution_schedule_policy
-      end
-
-      unless ::Security::DependencyFirewall::Availability.feature_flag_enabled?(source)
+      unless ::Security::DependencyFirewall::Availability.access_enabled?(source)
         policies_to_exclude << :dependency_firewall_policy
       end
 
@@ -475,7 +500,7 @@ module Security
 
       iterator.each_batch(of: ALL_PROJECT_IDS_BATCH_SIZE) do |ids|
         namespace_ids = Namespaces::ProjectNamespace.where(id: ids)
-        # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- IDs will not be used in IN queries
+        # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by ALL_PROJECT_IDS_BATCH_SIZE
         ids = Project.where(project_namespace_id: namespace_ids).pluck(:id)
         yield ids if ids.present?
         # rubocop: enable Database/AvoidUsingPluckWithoutLimit

@@ -52,7 +52,7 @@ export default {
   <li class="disclosure-hierarchy-item gl-flex gl-min-w-0">
     <gl-link
       :id="itemId"
-      :href="item.webUrl"
+      :href="item.webPath"
       class="disclosure-hierarchy-button hover:gl-no-underline active:!gl-no-underline"
       :class="{ 'gl-cursor-help': item.ancestorNotAvailable }"
     >
@@ -69,6 +69,6 @@ export default {
       @binding {Object} item The item being rendered.
       @binding {String} itemId The rendered item's ID.
     -->
-    <slot :item="item" :item-id="itemId"></slot>
+    <slot :item="item" :item-id="itemId" />
   </li>
 </template>

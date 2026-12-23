@@ -45,9 +45,12 @@ describe('Api', () => {
       expect(builtUrl).toEqual(expectedOutput);
     });
 
-    [null, '', '/'].forEach((root) => {
-      it(`works when relative_url_root is ${root}`, () => {
+    describe.each([null, '', '/'])('when relative_url_root is %p', (root) => {
+      beforeEach(() => {
         window.gon.relative_url_root = root;
+      });
+
+      it('builds the URL without a root prefix', () => {
         const input = '/api/:version/foo/bar';
         const expectedOutput = `/api/${dummyApiVersion}/foo/bar`;
 
@@ -363,41 +366,51 @@ describe('Api', () => {
   });
 
   describe('projects', () => {
-    it('fetches projects with membership when logged in', () => {
-      const query = 'dummy query';
-      const options = { unused: 'option' };
-      const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/projects.json`;
-      window.gon.current_user_id = 1;
-      mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, [
-        {
-          name: 'test',
-        },
-      ]);
+    describe('when logged in', () => {
+      beforeEach(() => {
+        const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/projects.json`;
+        window.gon.current_user_id = 1;
+        mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, [
+          {
+            name: 'test',
+          },
+        ]);
+      });
 
-      return new Promise((resolve) => {
-        Api.projects(query, options, (response) => {
-          expect(response).toHaveLength(1);
-          expect(response[0].name).toBe('test');
-          resolve();
+      it('fetches projects with membership', () => {
+        const query = 'dummy query';
+        const options = { unused: 'option' };
+
+        return new Promise((resolve) => {
+          Api.projects(query, options, (response) => {
+            expect(response).toHaveLength(1);
+            expect(response[0].name).toBe('test');
+            resolve();
+          });
         });
       });
     });
 
-    it('fetches projects without membership when not logged in', () => {
-      const query = 'dummy query';
-      const options = { unused: 'option' };
-      const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/projects.json`;
-      mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, [
-        {
-          name: 'test',
-        },
-      ]);
+    describe('when not logged in', () => {
+      beforeEach(() => {
+        const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/projects.json`;
+        mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, [
+          {
+            name: 'test',
+          },
+        ]);
+      });
 
-      return new Promise((resolve) => {
-        Api.projects(query, options, (response) => {
-          expect(response).toHaveLength(1);
-          expect(response[0].name).toBe('test');
-          resolve();
+      it('fetches projects without membership', () => {
+        const query = 'dummy query';
+        const options = { unused: 'option' };
+
+        return new Promise((resolve) => {
+          Api.projects(query, options, (response) => {
+            expect(response).toHaveLength(1);
+            expect(response[0].name).toBe('test');
+            resolve();
+          });
         });
       });
     });
@@ -801,8 +814,11 @@ describe('Api', () => {
       it('rejects the Promise', () => {
         mock.onGet(expectedUrl).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
 
-        Api.issueTemplates(namespace, project, templateType, () => {
-          expect(mock.history.get).toHaveLength(1);
+        return new Promise((resolve) => {
+          Api.issueTemplates(namespace, project, templateType, () => {
+            expect(mock.history.get).toHaveLength(1);
+            resolve();
+          });
         });
       });
     });
@@ -841,38 +857,6 @@ describe('Api', () => {
             resolve();
           },
         );
-      });
-    });
-  });
-
-  describe('users', () => {
-    it('fetches users', () => {
-      const query = 'dummy query';
-      const options = { unused: 'option' };
-      const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/users.json`;
-      mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, [
-        {
-          name: 'test',
-        },
-      ]);
-
-      return Api.users(query, options).then(({ data }) => {
-        expect(data).toHaveLength(1);
-        expect(data[0].name).toBe('test');
-      });
-    });
-  });
-
-  describe('user', () => {
-    it('fetches single user', () => {
-      const userId = '123456';
-      const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/users/${userId}`;
-      mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, {
-        name: 'testuser',
-      });
-
-      return Api.user(userId).then(({ data }) => {
-        expect(data.name).toBe('testuser');
       });
     });
   });

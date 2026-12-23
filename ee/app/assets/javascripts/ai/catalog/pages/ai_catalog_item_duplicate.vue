@@ -53,7 +53,7 @@ export default {
     initialValues() {
       return this.duplicateConfig.buildInitialValues(this.aiCatalogItem, {
         activeVersion: this.activeVersion,
-        glFeatures: this.glFeatures,
+        isGlobalNamespace: this.isGlobalNamespace,
       });
     },
     canDuplicate() {

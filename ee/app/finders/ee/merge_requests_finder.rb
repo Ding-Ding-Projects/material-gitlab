@@ -7,9 +7,9 @@ module EE
 
     override :filter_items
     def filter_items(items)
-      items = super(items)
-      items = by_approvers(items)
-      by_merge_commit_sha(items)
+      filtered_items = super
+      filtered_items = by_approvers(filtered_items)
+      by_merge_commit_sha(filtered_items)
     end
 
     # Filter by merge requests approval list that contains specified user directly or as part of group membership

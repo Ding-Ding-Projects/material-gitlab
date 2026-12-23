@@ -1,0 +1,11 @@
+---
+name: zoekt_scheduling_skip_wal_health_check
+description: Defer the Zoekt scheduling tasks that write little on every database
+  health indicator except WriteAheadLog.
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649814
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284411
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649837
+milestone: '19.8'
+group: group::global search
+type: gitlab_com_derisk
+default_enabled: false

@@ -59,10 +59,11 @@ module RapidDiffs
 
       def matched_no_preview_reason
         return if @diff_file.empty?
+        return :external_diff_missing if @diff_file.external_diff_missing_without_preview?
         return :too_large if @diff_file.too_large?
-        return :stored_externally if @diff_file.stored_externally?
         return :generated_collapsed if @diff_file.collapsed? && @diff_file.generated?
-        return :collapsed if @diff_file.collapsed?
+        return :stored_externally if @diff_file.stored_externally?
+        return collapsed_reason if @diff_file.collapsed?
         return :not_diffable unless @diff_file.diffable?
         return :whitespace_only if @diff_file.whitespace_only?
 
@@ -70,8 +71,16 @@ module RapidDiffs
       end
       strong_memoize_attr :matched_no_preview_reason
 
+      def collapsed_reason
+        # "File deleted." already explains why there is nothing to show.
+        return if collapsed_for_deletion?
+
+        :collapsed
+      end
+
       def no_preview_reasons
         {
+          external_diff_missing: -> { s_("RapidDiffs|The stored diff for this file could not be read.") },
           too_large: -> { _("File size exceeds preview limit.") },
           stored_externally: -> { stored_externally_message },
           generated_collapsed: -> { generated_collapsed_message },
@@ -110,27 +119,41 @@ module RapidDiffs
         )
       end
 
+      # A generated file keeps its own message and style, even when it is deleted.
+      def collapsed_for_deletion?
+        @diff_file.collapsed_for_deletion? && !@diff_file.generated?
+      end
+
       def expandable_inline?
         (@diff_file.collapsed? && expandable?) || (@diff_file.whitespace_only? && !@diff_file.too_large?)
       end
 
+      # @note A missing stored diff stays missing when the file is expanded, so it gets the view links instead.
       def expandable?
-        @diff_file.diffable_text? && !@diff_file.too_large?
+        !@diff_file.too_large? && !@diff_file.external_diff_missing_without_preview? &&
+          (@diff_file.diffable_text? || (@diff_file.image_diff? && @diff_file.modified_file?))
       end
 
       def file_changed?
         !@diff_file.new_file? && @diff_file.content_changed?
       end
 
+      # A deletion is an expected change, so it does not get the warning style.
       def important?
-        @diff_file.collapsed? || @diff_file.too_large?
+        (@diff_file.collapsed? && !collapsed_for_deletion?) ||
+          @diff_file.too_large? ||
+          @diff_file.external_diff_missing_without_preview?
       end
 
       def old_blob_path
+        return if @diff_file.path_traversal?
+
         project_blob_path(project, helpers.tree_join(@diff_file.old_content_sha, @diff_file.old_path))
       end
 
       def new_blob_path
+        return if @diff_file.path_traversal?
+
         project_blob_path(project, helpers.tree_join(@diff_file.content_sha, @diff_file.file_path))
       end
 

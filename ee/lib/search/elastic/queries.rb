@@ -5,7 +5,7 @@ module Search
     module Queries
       # advanced search syntax is built off Elasticsearch simple_query_string syntax
       BASIC_OPERATORS_REGEX = /[*"~#!()|]/
-      INCLUDE_EXCLUDE_REGEX = /(?:^|\s)[+\-]/
+      INCLUDE_EXCLUDE_REGEX = /(?:^|\s)[+-]/
       ADVANCED_QUERY_SYNTAX_REGEX = /#{BASIC_OPERATORS_REGEX}|#{INCLUDE_EXCLUDE_REGEX}/
 
       DEFAULT_RELATED_ID_BOOST = 0.7
@@ -66,32 +66,29 @@ module Search
         private
 
         def by_multi_match_query(query:, options:)
-          query_fields = prepare_query_fields(options[:fields], options[:count_only])
+          query_fields = prepare_query_fields(options[:fields])
           bool_expr = build_multi_match_bool_expression(query, query_fields, options)
 
           query_hash = { query: { bool: bool_expr } }
           query_hash[:track_scores] = true unless query.present?
-          query_hash[:highlight] = apply_highlight(query_fields) unless options[:count_only]
+          query_hash[:highlight] = apply_highlight(query_fields)
 
           query_hash
         end
 
         def by_simple_query_string(query:, options:)
-          query_fields = prepare_query_fields(options[:fields], options[:count_only])
+          query_fields = prepare_query_fields(options[:fields])
           bool_expr = build_simple_query_string_bool_expression(query, query_fields, options)
 
           query_hash = { query: { bool: bool_expr } }
           query_hash[:track_scores] = true unless query.present?
-          query_hash[:highlight] = apply_highlight(query_fields) unless options[:count_only]
+          query_hash[:highlight] = apply_highlight(query_fields)
 
           query_hash
         end
 
-        def prepare_query_fields(fields, count_only)
-          query_fields = fields.dup
-          query_fields = ::Elastic::Latest::CustomLanguageAnalyzers.add_custom_analyzers_fields(query_fields)
-          query_fields = remove_fields_boost(query_fields) if count_only
-          query_fields
+        def prepare_query_fields(fields)
+          ::Elastic::Latest::CustomLanguageAnalyzers.add_custom_analyzers_fields(fields.dup)
         end
 
         def build_simple_query_string_bool_expression(query, query_fields, options)
@@ -138,19 +135,13 @@ module Search
         end
 
         def add_query_conditions(bool_expr, query, options)
-          if options[:count_only]
-            bool_expr.filter << query
-          elsif options[:keyword_match_clause] == :should || options[:related_ids].present?
+          if options[:keyword_match_clause] == :should || options[:related_ids].present?
             bool_expr.should << query
             bool_expr.should << related_ids_query(options) if options[:related_ids].present?
             bool_expr.minimum_should_match = 1
           else
             bool_expr.must << query
           end
-        end
-
-        def remove_fields_boost(fields)
-          fields.map { |m| m.split('^').first }
         end
 
         def simple_query_string(fields, query, options)

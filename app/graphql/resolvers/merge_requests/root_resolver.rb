@@ -22,10 +22,6 @@ module Resolvers
         ::Preloaders::IssuablesPreloader.new(merge_requests, current_user, project_associations).preload_all
       end
 
-      def self.project_associations
-        [:namespace, :organization, :project_feature, :project_namespace]
-      end
-
       def self.arguments(context = GraphQL::Query::NullContext.instance, require_defined_arguments = true)
         super.except(*UNSUPPORTED_ARGUMENTS)
       end
@@ -50,5 +46,3 @@ module Resolvers
     end
   end
 end
-
-Resolvers::MergeRequests::RootResolver.prepend_mod

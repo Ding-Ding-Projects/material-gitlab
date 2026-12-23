@@ -35,7 +35,7 @@ module Security
       return false unless config
 
       actor = config.project? ? config.project : config.namespace
-      actor.licensed_feature_available?(:security_orchestration_policies)
+      ::Security::PolicyAvailability.any_available?(actor)
     end
 
     def schedule_rules(schedule)

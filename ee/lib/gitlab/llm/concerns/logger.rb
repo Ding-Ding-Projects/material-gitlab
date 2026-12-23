@@ -52,8 +52,8 @@ module Gitlab
             Attribute.new(:graphql_query, String),
             Attribute.new(:graphql_query_string, String),
             Attribute.new(:graphql_variables, Object),
-            Attribute.new(:input_tokens, Integer),
-            Attribute.new(:output_tokens, Integer)
+            Attribute.new(:token_usage, Array),
+            Attribute.new(:rate_limit, String)
           ].freeze
 
         def self.included(base)
@@ -156,6 +156,18 @@ module Gitlab
 
         def validate_options!(options)
           self.class.validate_options!(options)
+        end
+
+        def token_usage_fields(usage)
+          return {} unless usage.is_a?(Hash)
+
+          entries = usage.filter_map do |model_name, counts|
+            next unless counts.is_a?(Hash)
+
+            { model_name: model_name, input_tokens: counts['input_tokens'], output_tokens: counts['output_tokens'] }
+          end
+
+          entries.empty? ? {} : { token_usage: entries }
         end
       end
     end

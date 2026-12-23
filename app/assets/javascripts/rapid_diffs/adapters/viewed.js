@@ -9,7 +9,9 @@ import { useCodeReview } from '~/diffs/stores/code_review';
 import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
 
 function getViewedStyleElement(id) {
-  return document.querySelector(`style[data-viewed-file-style="${id}"]`);
+  // The startup script only adds these to <head>. A document-wide miss walks every
+  // node, once per mounted file, which costs about 300 ms on a 1000-file MR.
+  return document.head.querySelector(`style[data-viewed-file-style="${id}"]`);
 }
 
 export const viewedAdapter = {

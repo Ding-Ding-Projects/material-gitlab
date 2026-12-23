@@ -4,7 +4,7 @@ module Projects
   class ReadmeRendererService < BaseService
     include Rails.application.routes.url_helpers
 
-    TEMPLATE_PATH = Rails.root.join('app', 'views', 'projects', 'readme_templates')
+    TEMPLATE_PATH = Rails.root.join('app/views/projects/readme_templates')
 
     def execute
       render(params[:template_name] || :default)

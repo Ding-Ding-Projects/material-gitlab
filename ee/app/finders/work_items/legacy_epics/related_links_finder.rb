@@ -38,7 +38,8 @@ module WorkItems
         groups = group.self_and_descendants
 
         return groups.public_to_user unless current_user
-        return groups if Ability.allowed?(current_user, :read_all_resources) || group.member?(current_user)
+        return groups if Ability.allowed?(current_user, :read_all_resources)
+        return groups if group.member?(current_user, ::Gitlab::Access::GUEST)
 
         ::Group.id_in(
           ::Group.groups_user_can(groups, current_user, :read_work_item, same_root: true)

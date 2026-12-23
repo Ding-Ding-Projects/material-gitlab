@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: PagesドメインAPI
 ---
 
@@ -28,7 +28,7 @@ title: PagesドメインAPI
 GET /pages/domains
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明                                       |
 | --------- | -------------- | -------- | ------------------------------------------------- |
@@ -83,7 +83,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" "https://gitlab.example.com/a
 GET /projects/:id/pages/domains
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明                              |
 | --------- | -------------- | -------- | ---------------------------------------- |
@@ -150,7 +150,7 @@ curl --request GET \
 GET /projects/:id/pages/domains/:domain
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明                              |
 | --------- | -------------- | -------- | ---------------------------------------- |
@@ -208,7 +208,7 @@ curl --request GET \
 POST /projects/:id/pages/domains
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型           | 必須 | 説明                              |
 | -------------------| -------------- | -------- | ---------------------------------------- |
@@ -289,7 +289,7 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" --form "domain
 PUT /projects/:id/pages/domains/:domain
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型           | 必須 | 説明                              |
 | ------------------ | -------------- | -------- | ---------------------------------------- |
@@ -408,7 +408,7 @@ curl --request PUT \
 PUT /projects/:id/pages/domains/:domain/verify
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型           | 必須 | 説明                              |
 | ------------------ | -------------- | -------- | ---------------------------------------- |
@@ -460,7 +460,7 @@ curl --request PUT \
 DELETE /projects/:id/pages/domains/:domain
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明                              |
 | --------- | -------------- | -------- | ---------------------------------------- |

@@ -25,15 +25,6 @@ module AuditEvents
 
       private
 
-      # TODO: Remove audit_event_type.present? guard clause once we implement names for all the audit event types.
-      # Epic: https://gitlab.com/groups/gitlab-org/-/epics/8497
-      def event_type_allowed_to_stream?(audit_event_type)
-        return true unless audit_event_type.present?
-        return true unless event_type_filters.exists?
-
-        event_type_filters.audit_event_type_in(audit_event_type).exists?
-      end
-
       def no_more_than_20_headers?
         return unless headers.count > MAXIMUM_HEADER_COUNT
 

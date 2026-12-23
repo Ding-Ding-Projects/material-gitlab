@@ -1,5 +1,6 @@
 import { GlAnimatedChevronLgDownUpIcon } from '@gitlab/ui';
 import { nextTick } from 'vue';
+import { HTTP_STATUS_OK, parseBoolean } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
@@ -11,8 +12,6 @@ import Widget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import WidgetContentRow from '~/vue_merge_request_widget/components/widget/widget_content_row.vue';
 import * as logger from '~/lib/logger';
 import axios from '~/lib/utils/axios_utils';
-import { parseBoolean } from '~/lib/utils/common_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 jest.mock('~/vue_merge_request_widget/components/widget/telemetry', () => ({
   createTelemetryHub: jest.fn().mockReturnValue({
@@ -76,23 +75,33 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(wrapper.vm.summaryError).toBe(null);
     });
 
-    it('sets the error text when fetch method fails', async () => {
-      createComponent({
-        propsData: { fetchCollapsedData: jest.fn().mockRejectedValue('Something went wrong') },
+    describe('when fetch method fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: { fetchCollapsedData: jest.fn().mockRejectedValue('Something went wrong') },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(wrapper.findByText('Failed to load').exists()).toBe(true);
-      expect(findStatusIcon().props()).toMatchObject({ iconName: 'failed', isLoading: false });
+
+      it('sets the error text', () => {
+        expect(wrapper.findByText('Failed to load').exists()).toBe(true);
+        expect(findStatusIcon().props()).toMatchObject({ iconName: 'failed', isLoading: false });
+      });
     });
 
-    it('displays the error text when :has-error is true', () => {
-      createComponent({
-        propsData: { hasError: true, errorText: 'API error' },
+    describe('when :has-error is true', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { hasError: true, errorText: 'API error' },
+        });
       });
-      expect(wrapper.findByText('API error').exists()).toBe(true);
+
+      it('displays the error text', () => {
+        expect(wrapper.findByText('API error').exists()).toBe(true);
+      });
     });
 
-    it('displays loading icon until request is made and then displays status icon when the request is complete', async () => {
+    it('displays loading icon until request is made and then displays status icon', async () => {
       const fetchCollapsedData = jest
         .fn()
         .mockReturnValue(Promise.resolve({ headers: {}, status: HTTP_STATUS_OK, data: {} }));
@@ -127,125 +136,166 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
   });
 
   describe('fetch', () => {
-    it('calls fetchCollapsedData properly when multiPolling is false', async () => {
-      const mockData = { headers: {}, status: HTTP_STATUS_OK, data: { vulnerabilities: [] } };
-      const fetchCollapsedData = jest.fn().mockResolvedValue(mockData);
-      createComponent({ propsData: { fetchCollapsedData } });
-      await waitForPromises();
-      expect(fetchCollapsedData).toHaveBeenCalledTimes(1);
-    });
+    describe('when multiPolling is false', () => {
+      let fetchCollapsedData;
 
-    it('calls fetchCollapsedData properly when multiPolling is true', async () => {
-      const mockData1 = {
-        headers: {},
-        status: HTTP_STATUS_OK,
-        data: { vulnerabilities: [{ vuln: 1 }] },
-      };
-      const mockData2 = {
-        headers: {},
-        status: HTTP_STATUS_OK,
-        data: { vulnerabilities: [{ vuln: 2 }] },
-      };
-
-      const fetchCollapsedData = [
-        jest.fn().mockResolvedValue(mockData1),
-        jest.fn().mockResolvedValue(mockData2),
-      ];
-
-      createComponent({
-        propsData: {
-          multiPolling: true,
-          fetchCollapsedData: () => fetchCollapsedData,
-        },
+      beforeEach(async () => {
+        const mockData = { headers: {}, status: HTTP_STATUS_OK, data: { vulnerabilities: [] } };
+        fetchCollapsedData = jest.fn().mockResolvedValue(mockData);
+        createComponent({ propsData: { fetchCollapsedData } });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(fetchCollapsedData[0]).toHaveBeenCalledTimes(1);
-      expect(fetchCollapsedData[1]).toHaveBeenCalledTimes(1);
+      it('calls fetchCollapsedData properly', () => {
+        expect(fetchCollapsedData).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('throws an error when the handler does not include headers or status objects', async () => {
-      const error = new Error(Widget.MISSING_RESPONSE_HEADERS);
-      jest.spyOn(Sentry, 'captureException').mockImplementation();
-      jest.spyOn(logger, 'logError').mockImplementation();
-      createComponent({
-        propsData: {
-          fetchCollapsedData: () => Promise.resolve({}),
-        },
+    describe('when multiPolling is true', () => {
+      let fetchCollapsedData;
+
+      beforeEach(async () => {
+        const mockData1 = {
+          headers: {},
+          status: HTTP_STATUS_OK,
+          data: { vulnerabilities: [{ vuln: 1 }] },
+        };
+        const mockData2 = {
+          headers: {},
+          status: HTTP_STATUS_OK,
+          data: { vulnerabilities: [{ vuln: 2 }] },
+        };
+
+        fetchCollapsedData = [
+          jest.fn().mockResolvedValue(mockData1),
+          jest.fn().mockResolvedValue(mockData2),
+        ];
+
+        createComponent({
+          propsData: {
+            multiPolling: true,
+            fetchCollapsedData: () => fetchCollapsedData,
+          },
+        });
+
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(wrapper.emitted('input')).toBeUndefined();
-      expect(Sentry.captureException).toHaveBeenCalledWith(error);
-      expect(logger.logError).toHaveBeenCalledWith(error.message);
+
+      it('calls fetchCollapsedData properly', () => {
+        expect(fetchCollapsedData[0]).toHaveBeenCalledTimes(1);
+        expect(fetchCollapsedData[1]).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('calls sentry when failed', async () => {
-      const error = new Error('Something went wrong');
-      jest.spyOn(Sentry, 'captureException').mockImplementation();
-      createComponent({
-        propsData: {
-          fetchCollapsedData: () => Promise.reject(error),
-        },
+    describe('when the handler does not include headers or status objects', () => {
+      let error;
+
+      beforeEach(async () => {
+        error = new Error(Widget.MISSING_RESPONSE_HEADERS);
+        jest.spyOn(Sentry, 'captureException').mockImplementation();
+        jest.spyOn(logger, 'logError').mockImplementation();
+        createComponent({
+          propsData: {
+            fetchCollapsedData: () => Promise.resolve({}),
+          },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(wrapper.emitted('input')).toBeUndefined();
-      expect(Sentry.captureException).toHaveBeenCalledWith(error);
+
+      it('throws an error', () => {
+        expect(wrapper.emitted('input')).toBeUndefined();
+        expect(Sentry.captureException).toHaveBeenCalledWith(error);
+        expect(logger.logError).toHaveBeenCalledWith(error.message);
+      });
+    });
+
+    describe('when failed', () => {
+      let error;
+
+      beforeEach(async () => {
+        error = new Error('Something went wrong');
+        jest.spyOn(Sentry, 'captureException').mockImplementation();
+        createComponent({
+          propsData: {
+            fetchCollapsedData: () => Promise.reject(error),
+          },
+        });
+        await waitForPromises();
+      });
+
+      it('calls sentry', () => {
+        expect(wrapper.emitted('input')).toBeUndefined();
+        expect(Sentry.captureException).toHaveBeenCalledWith(error);
+      });
     });
   });
 
   describe('content', () => {
-    it('displays summary property when summary slot is not provided', async () => {
-      await createComponent({
-        propsData: {
-          summary: { title: 'Hello world' },
-        },
+    describe('when summary slot is not provided', () => {
+      beforeEach(async () => {
+        await createComponent({
+          propsData: {
+            summary: { title: 'Hello world' },
+          },
+        });
       });
 
-      expect(wrapper.findByTestId('widget-extension-top-level-summary').text()).toBe('Hello world');
+      it('displays summary property', () => {
+        expect(wrapper.findByTestId('widget-extension-top-level-summary').text()).toBe(
+          'Hello world',
+        );
+      });
     });
 
-    it('displays content property when content slot is not provided', async () => {
-      const content = [
-        {
-          id: 'row-1',
-          header: ['Header 1', 'Subheader 1'],
-          text: 'Content text 1',
-        },
-        {
-          id: 'row-2',
-          header: ['Header 2'],
-          text: 'Content text 2',
-        },
-      ];
+    describe('when content slot is not provided', () => {
+      beforeEach(async () => {
+        const content = [
+          {
+            id: 'row-1',
+            header: ['Header 1', 'Subheader 1'],
+            text: 'Content text 1',
+          },
+          {
+            id: 'row-2',
+            header: ['Header 2'],
+            text: 'Content text 2',
+          },
+        ];
 
-      await createComponent({
-        mountFn: mountExtended,
-        propsData: {
-          isCollapsible: true,
-          content,
-        },
+        await createComponent({
+          mountFn: mountExtended,
+          propsData: {
+            isCollapsible: true,
+            content,
+          },
+        });
+
+        findToggleButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      findToggleButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(wrapper.findByText('Content text 1').exists()).toBe(true);
-      expect(wrapper.findByText('Content text 2').exists()).toBe(true);
+      it('displays content property', () => {
+        expect(wrapper.findByText('Content text 1').exists()).toBe(true);
+        expect(wrapper.findByText('Content text 2').exists()).toBe(true);
+      });
     });
 
-    it('displays the summary slot when provided', async () => {
-      createComponent({
-        slots: {
-          summary: '<b>More complex summary</b>',
-        },
+    describe('when the summary slot is provided', () => {
+      beforeEach(async () => {
+        createComponent({
+          slots: {
+            summary: '<b>More complex summary</b>',
+          },
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(wrapper.findByTestId('widget-extension-top-level-summary').text()).toBe(
-        'More complex summary',
-      );
+      it('displays the summary slot', () => {
+        expect(wrapper.findByTestId('widget-extension-top-level-summary').text()).toBe(
+          'More complex summary',
+        );
+      });
     });
 
     it('does not display action buttons if actionButtons is not provided', () => {
@@ -286,9 +336,14 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(wrapper.findByText('Learn more').attributes('target')).toBe('_blank');
     });
 
-    it('does not render help popover when it is not provided', () => {
-      createComponent();
-      expect(findHelpPopover().exists()).toBe(false);
+    describe('when the help popover is not provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render help popover', () => {
+        expect(findHelpPopover().exists()).toBe(false);
+      });
     });
   });
 
@@ -307,7 +362,7 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(findToggleButton().attributes('aria-label')).toBe('Show details');
     });
 
-    it('displays custom button labels when provided', async () => {
+    it('displays custom button labels if provided', async () => {
       await createComponent({
         propsData: {
           isCollapsible: true,
@@ -328,7 +383,7 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(findToggleButton().attributes('aria-label')).toBe('Collapse widget details');
     });
 
-    it('displays the chevron correctly when toggle is clicked', async () => {
+    it('displays the chevron correctly after the toggle is clicked', async () => {
       await createComponent({
         propsData: {
           isCollapsible: true,
@@ -368,7 +423,7 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(findExpandedSection().text()).toBe('More complex content');
     });
 
-    it('emits a toggle event when button is toggled', async () => {
+    it('emits a toggle event once the button is toggled', async () => {
       await createComponent({
         propsData: {
           isCollapsible: true,
@@ -393,7 +448,24 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(findToggleButton().exists()).toBe(false);
     });
 
-    it('fetches expanded data when clicked for the first time', async () => {
+    it('collapses the expanded section once it stops being collapsible', async () => {
+      await createComponent({
+        propsData: {
+          isCollapsible: true,
+        },
+      });
+
+      findToggleButton().vm.$emit('click');
+      await nextTick();
+
+      expect(findExpandedSection().exists()).toBe(true);
+
+      await wrapper.setProps({ isCollapsible: false });
+
+      expect(findExpandedSection().exists()).toBe(false);
+    });
+
+    it('fetches expanded data on the first click only', async () => {
       const mockDataCollapsed = {
         headers: {},
         status: HTTP_STATUS_OK,
@@ -429,7 +501,7 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(fetchExpandedData).toHaveBeenCalledTimes(1);
     });
 
-    it('allows refetching when fetch expanded data returns an error', async () => {
+    it('allows refetching after fetching expanded data returns an error', async () => {
       const fetchExpandedData = jest.fn().mockRejectedValue({ error: true });
 
       await createComponent({
@@ -449,7 +521,7 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(fetchExpandedData).toHaveBeenCalledTimes(2);
     });
 
-    it('resets the error message when another request is fetched', async () => {
+    it('resets the error message after another request is fetched', async () => {
       const fetchExpandedData = jest.fn().mockRejectedValue({ error: true });
 
       await createComponent({
@@ -499,7 +571,7 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       expect(wrapper.vm.telemetryHub.viewed).toHaveBeenCalledTimes(1);
     });
 
-    it('when full report is clicked it should call the respective telemetry event', async () => {
+    it('should call the respective telemetry event once the full report is clicked', async () => {
       expect(wrapper.vm.telemetryHub.fullReportClicked).not.toHaveBeenCalled();
 
       wrapper.findComponentByTestId('extension-actions-button').vm.$emit('click');
@@ -557,28 +629,36 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
   });
 
   describe('loading states', () => {
-    it('shows loading icon when loadingState is status_icon', async () => {
-      await createComponent({
-        propsData: {
-          loadingState: 'status_icon',
-        },
+    describe('when loadingState is status_icon', () => {
+      beforeEach(async () => {
+        await createComponent({
+          propsData: {
+            loadingState: 'status_icon',
+          },
+        });
       });
 
-      expect(findStatusIcon().props('isLoading')).toBe(true);
+      it('shows loading icon', () => {
+        expect(findStatusIcon().props('isLoading')).toBe(true);
+      });
     });
 
-    it('shows loading text when loadingState is collapsed', async () => {
-      await createComponent({
-        propsData: {
-          loadingState: 'collapsed',
-          loadingText: 'Custom loading text',
-        },
+    describe('when loadingState is collapsed', () => {
+      beforeEach(async () => {
+        await createComponent({
+          propsData: {
+            loadingState: 'collapsed',
+            loadingText: 'Custom loading text',
+          },
+        });
       });
 
-      expect(wrapper.text()).toContain('Custom loading text');
+      it('shows loading text', () => {
+        expect(wrapper.text()).toContain('Custom loading text');
+      });
     });
 
-    it('emits is-loading event when loading state changes', async () => {
+    it('emits is-loading event once the loading state changes', async () => {
       const fetchCollapsedData = jest
         .fn()
         .mockReturnValue(Promise.resolve({ headers: {}, status: HTTP_STATUS_OK, data: {} }));
@@ -593,42 +673,55 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
   });
 
   describe('error handling', () => {
-    it('displays custom error text when provided', () => {
-      createComponent({
-        propsData: {
-          hasError: true,
-          errorText: 'Custom error message',
-        },
+    describe('when the custom error text is provided', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            hasError: true,
+            errorText: 'Custom error message',
+          },
+        });
       });
 
-      expect(wrapper.findByText('Custom error message').exists()).toBe(true);
+      it('displays custom error text', () => {
+        expect(wrapper.findByText('Custom error message').exists()).toBe(true);
+      });
     });
 
-    it('shows failed status icon when there is a summary error', async () => {
-      createComponent({
-        propsData: {
-          fetchCollapsedData: jest.fn().mockRejectedValue('Error'),
-        },
+    describe('when there is a summary error', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: {
+            fetchCollapsedData: jest.fn().mockRejectedValue('Error'),
+          },
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      expect(findStatusIcon().props('iconName')).toBe('failed');
+      it('shows failed status icon', () => {
+        expect(findStatusIcon().props('iconName')).toBe('failed');
+      });
     });
 
-    it('displays content error when expanded data fetch fails', async () => {
-      const fetchExpandedData = jest.fn().mockRejectedValue('Expanded error');
+    describe('when expanded data fetch fails', () => {
+      beforeEach(async () => {
+        const fetchExpandedData = jest.fn().mockRejectedValue('Expanded error');
 
-      await createComponent({
-        propsData: {
-          isCollapsible: true,
-          fetchExpandedData,
-        },
+        await createComponent({
+          propsData: {
+            isCollapsible: true,
+            fetchExpandedData,
+          },
+        });
+
+        findToggleButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      findToggleButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(wrapper.findByText('Failed to load').exists()).toBe(true);
+      it('displays content error', () => {
+        expect(wrapper.findByText('Failed to load').exists()).toBe(true);
+      });
     });
   });
 
@@ -647,12 +740,14 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
   });
 
   describe('poll management', () => {
-    it('stops polling when component is unmounted', async () => {
-      const fetchCollapsedData = jest
-        .fn()
-        .mockReturnValue(
-          Promise.resolve({ headers: { 'POLL-INTERVAL': 3000 }, status: HTTP_STATUS_OK, data: {} }),
-        );
+    it('stops polling once the component is unmounted', async () => {
+      const fetchCollapsedData = jest.fn().mockReturnValue(
+        Promise.resolve({
+          headers: { 'POLL-INTERVAL': 3000 },
+          status: HTTP_STATUS_OK,
+          data: {},
+        }),
+      );
 
       createComponent({ propsData: { fetchCollapsedData } });
 
@@ -673,6 +768,66 @@ describe('~/vue_merge_request_widget/components/widget/widget.vue', () => {
       jest.advanceTimersByTime(3000);
 
       expect(fetchCollapsedData).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when rendered as a row (level 2)', () => {
+    const createRow = (propsData = {}) =>
+      createComponent({
+        propsData: {
+          level: 2,
+          summary: { title: 'Code Quality scans detected 13 findings' },
+          statusIconName: 'warning',
+          actionButtons: [{ text: 'View report', href: '/reports/code-quality' }],
+          ...propsData,
+        },
+      });
+
+    it('renders a content row instead of a section, with one status icon', async () => {
+      await createRow();
+
+      expect(wrapper.findComponent(WidgetContentRow).exists()).toBe(true);
+      expect(wrapper.findByTestId('widget-extension').exists()).toBe(false);
+      expect(wrapper.findByTestId('widget-extension-row-summary').text()).toBe(
+        'Code Quality scans detected 13 findings',
+      );
+      expect(wrapper.findAllComponents(StatusIcon)).toHaveLength(1);
+    });
+
+    it('has no toggle and no expanded section even if collapsible', async () => {
+      await createRow({ isCollapsible: true });
+
+      expect(findToggleButton().exists()).toBe(false);
+      expect(findExpandedSection().exists()).toBe(false);
+    });
+
+    describe('when the fetch failed', () => {
+      beforeEach(async () => {
+        await createRow({ hasError: true, errorText: 'Failed to load the report' });
+      });
+
+      it('shows the error text', () => {
+        expect(wrapper.findByTestId('widget-extension-row-summary').text()).toBe(
+          'Failed to load the report',
+        );
+      });
+    });
+
+    it('shows the loading text while the collapsed data is still loading', async () => {
+      createRow({ fetchCollapsedData: () => new Promise(() => {}) });
+      await nextTick();
+
+      expect(wrapper.findByTestId('widget-extension-row-summary').text()).toBe('Loading widget');
+    });
+
+    it('still fetches its collapsed data', async () => {
+      const fetchCollapsedData = jest
+        .fn()
+        .mockResolvedValue({ headers: {}, status: HTTP_STATUS_OK });
+
+      await createRow({ fetchCollapsedData });
+
+      expect(fetchCollapsedData).toHaveBeenCalled();
     });
   });
 });

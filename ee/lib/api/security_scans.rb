@@ -29,8 +29,8 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
-      requires :sast_endpoint, type: String, desc: 'The name of the SAST scanner service endpoint to call'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
+      requires :sast_endpoint, type: String, desc: 'Name of the SAST scanner service endpoint to call.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Scan a file for vulnerabilities' do
@@ -43,15 +43,17 @@ module API
         tags %w[security_scans]
       end
       params do
-        requires :file_path, type: String, desc: 'The project relative path of the file to scan'
-        requires :content, type: String, desc: 'The content of the file to scan'
+        requires :file_path, type: String, desc: 'Path of the file to scan, relative to the project.'
+        requires :content, type: String, desc: 'Content of the file to scan.'
       end
       route_setting :lifecycle, :experiment
-      route_setting :authorization, permissions: :create_security_scan, boundary_type: :project
+      route_setting :tier, :ultimate
+      route_setting :authorization, permissions: :create_security_scan, boundary_type: :project,
+        assignable_when: [:saas]
       post ':id/security_scans/sast/:sast_endpoint', requirements: SAST_ENDPOINT_REQUIREMENTS do
         verify_workhorse_api!
 
-        unauthorized! unless can?(current_user, :access_security_scans_api, user_project)
+        unauthorized! unless Ability.allowed?(current_user, :access_security_scans_api, user_project)
 
         token = CloudConnector::Tokens.get(unit_primitive: :security_scans, resource: user_project)
         unauthorized! if token.nil?

@@ -3,10 +3,7 @@
 module API
   module Entities
     class PersonalAccessTokenWithToken < Entities::PersonalAccessToken
-      expose :token
-      expose :granular_scopes, using: ::API::Entities::PersonalAccessTokenGranularScope,
-        if: ->(token, options) { token.granular? && options[:with_granular_scopes] },
-        documentation: { is_array: true }
+      expose :token, documentation: { type: 'String', example: 'glpat-<example-token>' }
     end
   end
 end

@@ -5,9 +5,8 @@ require 'action_dispatch'
 require 'rack'
 require 'gitlab/safe_request_store'
 
-RSpec.describe Gitlab::Middleware::WebhookRecursionDetection do
-  let(:app) { double(:app) }
-  let(:middleware) { described_class.new(app) }
+RSpec.describe Gitlab::Middleware::WebhookRecursionDetection, feature_category: :webhooks do
+  let(:app) { instance_double(Proc) }
   let(:env) { Rack::MockRequest.env_for("/").merge(headers) }
 
   around do |example|

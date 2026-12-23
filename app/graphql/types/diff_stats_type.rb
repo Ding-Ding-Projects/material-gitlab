@@ -8,6 +8,8 @@ module Types
 
     description 'Changes to a single file'
 
+    authorize_granular_token skip_reason: :parent_authorizes
+
     field :additions, GraphQL::Types::Int, null: false,
       description: 'Number of lines added to the file.'
     field :deletions, GraphQL::Types::Int, null: false,

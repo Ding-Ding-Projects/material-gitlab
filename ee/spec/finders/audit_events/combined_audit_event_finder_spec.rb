@@ -6,8 +6,6 @@ RSpec.describe AuditEvents::CombinedAuditEventFinder, feature_category: :audit_e
   let(:finder) { described_class.new(params: params) }
   let(:params) { { per_page: 20 } }
 
-  let(:base_time) { Time.zone.parse('2024-01-15 12:00:00') }
-
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project) }

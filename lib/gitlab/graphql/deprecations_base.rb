@@ -29,12 +29,11 @@ module Gitlab
           self::NEW_NAME_MAP[new_name]
         end
 
-        # Returns the new `graphql_name` (Type#graphql_name) of a deprecated GID,
-        # or the `graphql_name` argument given if no deprecation applies.
         def apply_to_graphql_name(graphql_name)
-          return graphql_name unless deprecation = self::OLD_GRAPHQL_NAME_MAP[graphql_name]
+          deprecation = self::OLD_GRAPHQL_NAME_MAP[graphql_name]
+          return graphql_name unless deprecation
 
-          self.map_graphql_name(deprecation.new_name)
+          map_graphql_name(deprecation.new_name)
         end
 
         private

@@ -1,7 +1,8 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
-RSpec.describe Gitlab::Database::Migrations::Observers::TransactionDuration do
+RSpec.describe Gitlab::Database::Migrations::Observers::TransactionDuration, feature_category: :database do
   let!(:transaction_duration_observer) { described_class.new(observation, directory_path, connection) }
 
   let(:connection) { ActiveRecord::Migration.connection }

@@ -8,8 +8,8 @@ module Mutations
       authorize :admin_member_role
       authorize_granular_token permissions: :update_member_role,
         boundaries: [
-          { boundary_argument: :id, boundary: :namespace, boundary_type: :group },
-          { boundary: :instance, boundary_type: :instance }
+          { boundary_argument: :id, boundary: :namespace, boundary_type: :group, assignable_when: [:saas] },
+          { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
         ]
 
       argument :id, ::Types::GlobalIDType[::MemberRole],

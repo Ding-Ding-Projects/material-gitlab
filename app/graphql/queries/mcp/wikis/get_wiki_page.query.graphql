@@ -1,0 +1,46 @@
+# @feature_category: mcp_server
+query getWikiPage(
+  $slug: String!
+  $projectId: ProjectID
+  $namespaceId: NamespaceID
+  $includeDiscussions: Boolean = false
+  $discussionsFirst: Int
+  $discussionsAfter: String
+) {
+  wikiPage(slug: $slug, projectId: $projectId, namespaceId: $namespaceId) {
+    id
+    title
+    slug
+    content
+    webUrl
+    userNotesCount
+    discussions(first: $discussionsFirst, after: $discussionsAfter)
+      @include(if: $includeDiscussions) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        id
+        resolvable
+        resolved
+        notes(first: 100) {
+          pageInfo {
+            hasNextPage
+          }
+          nodes {
+            id
+            body
+            internal
+            createdAt
+            updatedAt
+            author {
+              id
+              username
+            }
+          }
+        }
+      }
+    }
+  }
+}

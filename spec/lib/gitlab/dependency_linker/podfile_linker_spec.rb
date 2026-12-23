@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::PodfileLinker do
+RSpec.describe Gitlab::DependencyLinker::PodfileLinker, feature_category: :source_code_management do
   describe '.support?' do
     it 'supports Podfile' do
       expect(described_class.support?('Podfile')).to be_truthy
@@ -32,27 +32,27 @@ RSpec.describe Gitlab::DependencyLinker::PodfileLinker do
       CONTENT
     end
 
-    subject { Gitlab::Highlight.highlight(file_name, file_content) }
+    subject(:highlighted_text) { Gitlab::Highlight.highlight(file_name, file_content) }
 
     def link(name, url)
       %(<a href="#{url}" rel="nofollow noreferrer noopener" target="_blank">#{name}</a>)
     end
 
     it 'links sources' do
-      expect(subject).to include(link('https://github.com/artsy/Specs.git', 'https://github.com/artsy/Specs.git'))
-      expect(subject).to include(link('https://github.com/CocoaPods/Specs.git', 'https://github.com/CocoaPods/Specs.git'))
+      expect(highlighted_text).to include(link('https://github.com/artsy/Specs.git', 'https://github.com/artsy/Specs.git'))
+      expect(highlighted_text).to include(link('https://github.com/CocoaPods/Specs.git', 'https://github.com/CocoaPods/Specs.git'))
     end
 
     it 'links packages' do
-      expect(subject).to include(link('AFNetworking', 'https://cocoapods.org/pods/AFNetworking'))
+      expect(highlighted_text).to include(link('AFNetworking', 'https://cocoapods.org/pods/AFNetworking'))
     end
 
     it 'links external packages' do
-      expect(subject).to include(link('Interstellar/Core', 'https://github.com/ashfurrow/Interstellar.git'))
+      expect(highlighted_text).to include(link('Interstellar/Core', 'https://github.com/ashfurrow/Interstellar.git'))
     end
 
     it 'links Git repos' do
-      expect(subject).to include(link('https://github.com/ashfurrow/Interstellar.git', 'https://github.com/ashfurrow/Interstellar.git'))
+      expect(highlighted_text).to include(link('https://github.com/ashfurrow/Interstellar.git', 'https://github.com/ashfurrow/Interstellar.git'))
     end
   end
 end

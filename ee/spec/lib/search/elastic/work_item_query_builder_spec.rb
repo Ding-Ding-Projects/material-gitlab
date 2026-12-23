@@ -6,7 +6,7 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, developers: user) }
 
-  let(:work_item_type) { FactoryBot.build(:work_item_system_defined_type, :epic) }
+  let(:epic_type_id) { FactoryBot.build(:work_item_system_defined_type, :epic).id }
   let(:base_options) do
     {
       current_user: user,
@@ -14,7 +14,7 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
       group_ids: [],
       klass: Issue, # For rendering the UI
       index_name: ::Search::Elastic::References::WorkItem.index,
-      not_work_item_type_ids: [work_item_type.id],
+      not_work_item_type_ids: [epic_type_id],
       public_and_internal_projects: false,
       search_level: :global,
       related_ids: [1]
@@ -124,6 +124,16 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
       assert_fields_in_query(build, with: %w[iid^50 title^2 description])
     end
 
+    # The title.keyword sub-field exists only for sorting. If it ever leaks into the matching
+    # fields it would change relevance, because it is a single un-analyzed term.
+    # One field per call: `assert_fields_in_query` forwards `without` to
+    # `expect(fields).not_to include(*without)`, and `include(a, b)` matches only when both are
+    # present, so a single call with two fields would pass while one of them leaked in.
+    it 'does not match against the sortable title sub-field' do
+      assert_fields_in_query(build, without: %w[title.keyword])
+      assert_fields_in_query(build, without: %w[title.keyword^2])
+    end
+
     context 'when fields option is provided' do
       let(:options) { base_options.merge(fields: ['title']) }
 
@@ -137,7 +147,6 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
     let_it_be(:group) { create(:group) }
     let_it_be(:private_project) { create(:project, :private, group: group) }
     let_it_be(:authorized_project) { create(:project, developers: [user], group: group) }
-    let_it_be(:label) { create(:label, project: authorized_project, title: 'My Label') }
     let(:project_ids) { [authorized_project.id, private_project.id] }
 
     it_behaves_like 'a query filtered by archived'
@@ -149,7 +158,6 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
     end
 
     it_behaves_like 'a query filtered by author'
-    it_behaves_like 'a query filtered by labels'
     it_behaves_like 'a query filtered by project authorization'
 
     context 'when current_user is nil' do
@@ -298,11 +306,19 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
           ])
       end
 
+      context 'when label_name option is provided' do
+        let(:options) { base_options.merge(label_name: ['backend']) }
+
+        it 'does not apply the deprecated label_ids filter' do
+          assert_names_in_query(build, without: %w[filters:label_ids])
+        end
+      end
+
       context 'when label_names option is provided' do
         let(:options) { base_options.merge(label_names: ['workflow::*', 'backend']) }
 
         it 'applies the filter' do
-          assert_names_in_query(build, with: %w[filters:label_names])
+          assert_names_in_query(build, with: %w[filters:label_names], without: %w[filters:label_ids])
         end
       end
 
@@ -654,12 +670,21 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
   describe 'aggregations' do
     let(:options) { base_options.merge(aggregation: true) }
 
-    it 'includes both labels and work_item_type_ids aggregations' do
+    it 'includes labels and work_item_type_ids aggregations' do
       expect(build[:aggs].keys).to contain_exactly('labels', 'work_item_type_ids')
     end
 
     it 'sets size to 0' do
       expect(build[:size]).to eq(0)
+    end
+
+    context 'when state_aggregation is requested' do
+      let(:options) { base_options.merge(aggregation: true, state_aggregation: true, state: 'opened') }
+
+      it 'adds the state aggregation and skips the state filter', :aggregate_failures do
+        expect(build[:aggs].keys).to contain_exactly('labels', 'work_item_type_ids', 'state')
+        assert_names_in_query(build, without: %w[filters:state])
+      end
     end
 
     it 'does not apply work_item_type_ids filter so aggregation reflects all types' do
@@ -687,7 +712,6 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
     let_it_be(:private_group) { create(:group, :private) }
     let_it_be(:private_project) { create(:project, :private, namespace: private_group) }
 
-    let(:epic_type_id) { FactoryBot.build(:work_item_system_defined_type, :epic).id }
     let(:current_user) { epics_test_user }
     let(:base_options) do
       {
@@ -795,9 +819,8 @@ RSpec.describe ::Search::Elastic::WorkItemQueryBuilder, :elastic_helpers, featur
   end
 
   describe 'authorization and features options' do
-    let(:epic_type_id) { ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:epic).id }
-    let(:issue_type_id) { ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:issue).id }
-    let(:task_type_id) { ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:task).id }
+    let(:issue_type_id) { FactoryBot.build(:work_item_system_defined_type, :issue).id }
+    let(:task_type_id) { FactoryBot.build(:work_item_system_defined_type, :task).id }
 
     context 'when no work_item_type_ids filter is provided' do
       let(:options) { base_options.except(:not_work_item_type_ids) }

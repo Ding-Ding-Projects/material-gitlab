@@ -163,7 +163,8 @@ module QA
       end
 
       context 'when using signed commits' do
-        let(:gpg) { Resource::UserGPG.fabricate_via_api! }
+        # Sign locally only: the push rule just checks for a signature, and cells reject the shared key.
+        let(:gpg) { Runtime::GPG.new.tap(&:key) }
 
         before do
           Page::Project::Settings::Repository.perform do |repository|
@@ -176,7 +177,7 @@ module QA
 
         it 'restricts to signed commits' do
           expect_no_error_on_push(file: standard_file, gpg: gpg)
-          expect_error_on_push(file: standard_file, error: 'Commit must be signed with a GPG key')
+          expect_error_on_push(file: standard_file, error: 'Commit must be signed')
         end
       end
 

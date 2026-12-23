@@ -44,10 +44,12 @@ export const collapseSystemNotes = (notes) => {
       } else if (lastDescriptionSystemNote) {
         const timeDifferenceMinutes = getTimeDifferenceMinutes(lastDescriptionSystemNote, note);
 
-        // are they less than 10 minutes apart from the same user?
+        // are they less than 10 minutes apart from the same user and agent session?
         if (
           timeDifferenceMinutes > TIME_DIFFERENCE_VALUE ||
           note.author.id !== lastDescriptionSystemNote.author.id ||
+          note.agent_presence?.session_id !==
+            lastDescriptionSystemNote.agent_presence?.session_id ||
           lastDescriptionSystemNote.description_version_deleted
         ) {
           // update the previous system note

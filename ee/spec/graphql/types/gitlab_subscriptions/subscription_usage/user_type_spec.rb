@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUser'], feature_category: :consumables_cost_management do
+RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUser'], feature_category: :usage_visibility do
   include GraphqlHelpers
 
   it { expect(described_class.graphql_name).to eq('GitlabSubscriptionUsageUser') }
@@ -12,6 +12,17 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUser'], feature_catego
     expect(described_class).to have_graphql_fields(
       %i[avatar_url blocked_status entity_type id name username usage used_flow_types events]
     )
+  end
+
+  describe 'arguments' do
+    it 'accepts includeNonBillable on events and usedFlowTypes, defaulting to false' do
+      %w[events usedFlowTypes].each do |field|
+        argument = described_class.fields[field].arguments['includeNonBillable']
+
+        expect(argument.type.to_type_signature).to eq('Boolean')
+        expect(argument.default_value).to be(false)
+      end
+    end
   end
 
   describe '#used_flow_types' do
@@ -36,7 +47,7 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUser'], feature_catego
 
       it 'returns FlowTypeInfo structs' do
         allow(subscription_usage_client).to receive(:get_used_flow_types_for_user_id)
-          .with(user.id)
+          .with(user.id, include_non_billable: false)
           .and_return(client_response)
 
         result = batch_sync { user_type.used_flow_types }
@@ -46,6 +57,16 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUser'], feature_catego
           having_attributes(id: 'agentic_chat', title: 'Agentic Chat')
         )
       end
+
+      it 'passes include_non_billable through to the client' do
+        allow(subscription_usage_client).to receive(:get_used_flow_types_for_user_id)
+          .with(user.id, include_non_billable: true)
+          .and_return(client_response)
+
+        result = batch_sync { user_type.used_flow_types(include_non_billable: true) }
+
+        expect(result.map(&:id)).to eq(%w[code_suggestions agentic_chat])
+      end
     end
 
     context 'when the client returns no flow types' do
@@ -53,7 +74,7 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageUser'], feature_catego
 
       it 'returns nil' do
         allow(subscription_usage_client).to receive(:get_used_flow_types_for_user_id)
-          .with(user.id)
+          .with(user.id, include_non_billable: false)
           .and_return(client_response)
 
         result = batch_sync { user_type.used_flow_types }

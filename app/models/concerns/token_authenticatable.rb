@@ -41,8 +41,12 @@ module TokenAuthenticatable
         end
       end
 
-      define_singleton_method("encode") do |token|
+      define_singleton_method(:encode) do |token|
         strategy.encode(token)
+      end
+
+      define_singleton_method(:encode_candidates) do |token|
+        strategy.encode_candidates(token)
       end
 
       if options[:encrypted] && respond_to?(:scope)

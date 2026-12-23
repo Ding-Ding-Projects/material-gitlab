@@ -38,20 +38,23 @@ describe('RequirementMeta Mixin', () => {
     });
 
     describe('isArchived', () => {
-      it('returns true when `requirement.state` is "ARCHIVED"', async () => {
-        wrapper.setProps({
-          requirement: {
-            ...mockRequirement,
-            state: filterState.archived,
-          },
+      describe('when `requirement.state` is "ARCHIVED"', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            requirement: {
+              ...mockRequirement,
+              state: filterState.archived,
+            },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.isArchived).toBe(true);
+        it('returns true', () => {
+          expect(wrapper.vm.isArchived).toBe(true);
+        });
       });
 
-      it('returns false when `requirement.state` is "OPENED"', () => {
+      it('returns false for `requirement.state` "OPENED"', () => {
         expect(wrapper.vm.isArchived).toBe(false);
       });
     });
@@ -104,7 +107,7 @@ describe('RequirementMeta Mixin', () => {
 
     describe('canArchive', () => {
       it('returns value of `requirement.userPermissions.updateRequirement`', () => {
-        expect(wrapper.vm.canArchive).toBe(mockRequirement.userPermissions.adminRequirement);
+        expect(wrapper.vm.canArchive).toBe(mockRequirement.userPermissions.updateRequirement);
       });
     });
   });

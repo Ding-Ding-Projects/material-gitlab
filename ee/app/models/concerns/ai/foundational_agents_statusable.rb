@@ -4,15 +4,34 @@ module Ai
   module FoundationalAgentsStatusable
     extend ActiveSupport::Concern
 
+    INVALID_LIST_MESSAGE = 'must be an array of objects'
+
+    # @note The REST API passes on the value as the client sent it, so it can be any JSON value.
+    #   An empty object has no element to save, so it clears the statuses like an empty list.
+    def self.list_of_statuses?(values)
+      return values.empty? if values.is_a?(Hash)
+
+      values.is_a?(Array) && values.all?(Hash)
+    end
+
     included do
       def foundational_agents_statuses=(values)
         return unless values
+
+        unless FoundationalAgentsStatusable.list_of_statuses?(values)
+          errors.add(:foundational_agents_statuses, INVALID_LIST_MESSAGE)
+          return
+        end
 
         self.class.transaction do
           foundational_agents_status_records.delete_all(:delete_all)
 
           values.each do |status|
-            record = foundational_agents_status_records.build(status)
+            persistable = status.with_indifferent_access.slice(:reference, :enabled)
+            # A missing record means the agent uses the default, so nil has nothing to persist.
+            next if persistable[:enabled].nil?
+
+            record = foundational_agents_status_records.build(persistable)
 
             errors.add(:foundational_agents_statuses, record.errors.full_messages.join(', ')) unless record.save
           end
@@ -38,33 +57,19 @@ module Ai
 
       def enabled_foundational_agents
         statuses = foundational_agents_status_records.index_by(&:reference)
+        resolver = ::Ai::FoundationalAgents::EnabledResolver.for(self)
 
         ::Ai::FoundationalChatAgent.all.select do |agent|
-          agent_enabled?(agent, statuses)
+          agent.duo_chat? || resolver.enabled?(agent.reference, statuses[agent.reference]&.enabled)
         end
       end
 
       def foundational_agent_enabled?(reference)
-        return true if reference == 'chat'
+        return true if ::Ai::FoundationalChatAgent::CHAT_REFERENCES.include?(reference)
 
         record = foundational_agents_status_records.find_by(reference: reference)
 
-        return foundational_agents_default_enabled unless record
-
-        record.enabled
-      end
-
-      private
-
-      def agent_enabled?(agent, statuses)
-        # Duo Chat is always enabled
-        return true if agent.duo_chat?
-
-        # If there's an explicit status record, use it
-        return statuses[agent.reference].enabled if statuses.key?(agent.reference)
-
-        # Otherwise, use the default setting
-        foundational_agents_default_enabled
+        ::Ai::FoundationalAgents::EnabledResolver.for(self).enabled?(reference, record&.enabled)
       end
     end
   end

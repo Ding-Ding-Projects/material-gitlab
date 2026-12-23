@@ -122,7 +122,7 @@ module QA
         @admin_user ||= "#{@provider.cluster_name}-admin"
       end
 
-      def create_service_account(user)
+      def create_service_account(_user)
         service_account = <<~YAML
           ---
           apiVersion: v1

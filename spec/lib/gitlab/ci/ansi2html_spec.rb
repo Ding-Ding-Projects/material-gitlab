@@ -294,7 +294,8 @@ RSpec.describe Gitlab::Ci::Ansi2html, feature_category: :continuous_integration 
     describe "truncates" do
       let(:text) { "#{line_prefix}Hello World" }
       let(:stream) { StringIO.new(text) }
-      let(:subject) { described_class.convert(stream) }
+
+      subject { described_class.convert(stream) }
 
       before do
         stream.seek(3, IO::SEEK_SET)

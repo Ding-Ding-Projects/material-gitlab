@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Routing::PackagesHelper do
+RSpec.describe ::Routing::PackagesHelper, feature_category: :package_registry do
   describe '#package_path' do
     let(:package) { build_stubbed(:package) }
 

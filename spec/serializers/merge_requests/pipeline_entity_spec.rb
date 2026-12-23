@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequests::PipelineEntity, feature_category: :continuous_integration do
-  let_it_be(:project) { create(:project, :repository) }
   let_it_be(:user) { create(:user) }
+  let_it_be(:project) { create(:project, :repository, guests: user) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project, name: 'Build pipeline') }
 
   let(:request) { double('request') }
@@ -13,15 +13,10 @@ RSpec.describe MergeRequests::PipelineEntity, feature_category: :continuous_inte
     described_class.represent(pipeline, request: request)
   end
 
-  before_all do
-    project.add_guest(user)
-  end
-
   before do
     stub_not_protect_default_branch
 
-    allow(request).to receive(:current_user).and_return(user)
-    allow(request).to receive(:project).and_return(project)
+    allow(request).to receive_messages(current_user: user, project: project)
     allow(pipeline).to receive(:coverage).and_return(35.0)
   end
 
@@ -58,7 +53,7 @@ RSpec.describe MergeRequests::PipelineEntity, feature_category: :continuous_inte
 
     describe 'artifacts' do
       let_it_be(:build_with_artifact) { create(:ci_build, :codequality_report, pipeline: pipeline) }
-      let_it_be(:child_pipeline) { create(:ci_pipeline, child_of: pipeline) }
+      let_it_be(:child_pipeline) { create(:ci_pipeline, project: project, child_of: pipeline) }
       let_it_be(:child_build_with_artifact) { create(:ci_build, :test_reports, pipeline: child_pipeline) }
 
       it 'gets artifacts from itself and child pipelines' do
@@ -71,6 +66,20 @@ RSpec.describe MergeRequests::PipelineEntity, feature_category: :continuous_inte
         it 'does not return unauthorized artifacts' do
           expect(entity.as_json[:details][:artifacts].pluck(:name)).to match_array(["test:codequality", "test:junit"])
         end
+      end
+
+      it 'does not load the pipeline once per artifact when checking access' do
+        pipeline_queries = -> do
+          ActiveRecord::QueryRecorder.new do
+            described_class.represent(Ci::Pipeline.find(pipeline.id), request: request).as_json
+          end.log.grep(/FROM "p_ci_pipelines"/).size
+        end
+
+        control = pipeline_queries.call
+
+        create_list(:ci_build, 2, :codequality_report, pipeline: pipeline)
+
+        expect(pipeline_queries.call).to eq(control)
       end
     end
   end

@@ -116,61 +116,80 @@ describe('ComplianceReportsApp component', () => {
       expect(findAdherencesExportButton().exists()).toBe(true);
     });
 
-    it('does not render the adherences export button when there is no CSV path', () => {
-      wrapper = createComponent(mountExtended, {}, { adherencesCsvExportPath: null });
-      expect(findAdherencesExportButton().exists()).toBe(false);
+    describe('when there is no adherences CSV path', () => {
+      beforeEach(() => {
+        wrapper = createComponent(mountExtended, {}, { adherencesCsvExportPath: null });
+      });
+
+      it('does not render the adherences export button', () => {
+        expect(findAdherencesExportButton().exists()).toBe(false);
+      });
     });
   });
 
   describe('New framework button', () => {
-    it('navigates to add framework page when in top level group', () => {
-      wrapper = createComponent(mountExtended);
+    describe('when in top level group', () => {
+      beforeEach(() => {
+        wrapper = createComponent(mountExtended);
+      });
 
-      findNewFrameworkButton().trigger('click');
-      expect($router.push).toHaveBeenCalledWith({ name: ROUTE_NEW_FRAMEWORK });
+      it('navigates to add framework page', () => {
+        findNewFrameworkButton().trigger('click');
+        expect($router.push).toHaveBeenCalledWith({ name: ROUTE_NEW_FRAMEWORK });
+      });
     });
 
     describe('when in a subgroup', () => {
-      it('is disabled and shows info popover', () => {
+      beforeEach(() => {
         wrapper = createComponent(mountExtended, {}, {}, { groupPath: 'sub-group-path' });
+      });
 
-        expect(findNewFrameworkButton().attributes('disabled')).toBeDefined();
+      it('is disabled and shows info popover', () => {
+        expect(findNewFrameworkButton().attributes('aria-disabled')).toBe('true');
         expect(findNewFrameworkPopover().text()).toMatchInterpolatedText(
           'You must create compliance frameworks in top-level group Top Level Group',
         );
       });
 
-      it('shows additional info when user does not have access to top-level group', () => {
-        wrapper = createComponent(
-          mountExtended,
-          {},
-          { canAccessRootAncestorComplianceCenter: false },
-          { groupPath: 'sub-group-path' },
-        );
+      describe('when user does not have access to top-level group', () => {
+        beforeEach(() => {
+          wrapper = createComponent(
+            mountExtended,
+            {},
+            { canAccessRootAncestorComplianceCenter: false },
+            { groupPath: 'sub-group-path' },
+          );
+        });
 
-        expect(findNewFrameworkPopover().text()).toMatchInterpolatedText(
-          'You must have the Owner role for the top-level group Top Level Group',
-        );
+        it('shows additional info', () => {
+          expect(findNewFrameworkPopover().text()).toMatchInterpolatedText(
+            'You must have the Owner role for the top-level group Top Level Group',
+          );
+        });
       });
     });
 
     describe('when ability `adminComplianceFramework` is false', () => {
-      it('does not render the button', () => {
+      beforeEach(() => {
         wrapper = createComponent(
           mountExtended,
           {},
           { glAbilities: { adminComplianceFramework: false } },
           {},
         );
+      });
 
+      it('does not render the button', () => {
         expect(findNewFrameworkButton().exists()).toBe(false);
       });
     });
 
     describe('when in a project', () => {
-      it('does not render the button', () => {
+      beforeEach(() => {
         wrapper = createComponent(mountExtended, {}, {}, { projectPath: 'project-path' });
+      });
 
+      it('does not render the button', () => {
         expect(findNewFrameworkButton().exists()).toBe(false);
       });
     });
@@ -204,26 +223,38 @@ describe('ComplianceReportsApp component', () => {
       expect(findComplianceViolationsExportButton().exists()).toBe(true);
     });
 
-    it('does not render the compliance violations export button when there is no CSV path', () => {
-      wrapper = createComponent(mountExtended, {}, { complianceViolationsCsvExportPath: null });
-      findTabs().vm.$emit('input', 0);
+    describe('when there is no compliance violations CSV path', () => {
+      beforeEach(() => {
+        wrapper = createComponent(mountExtended, {}, { complianceViolationsCsvExportPath: null });
+        findTabs().vm.$emit('input', 0);
+      });
 
-      expect(findComplianceViolationsExportButton().exists()).toBe(false);
+      it('does not render the compliance violations export button', () => {
+        expect(findComplianceViolationsExportButton().exists()).toBe(false);
+      });
     });
 
-    it('does not render the merge commit export button when there is no CSV path', () => {
-      wrapper = createComponent(mountExtended, {}, { mergeCommitsCsvExportPath: null });
-      findTabs().vm.$emit('input', 0);
+    describe('when there is no merge commits CSV path', () => {
+      beforeEach(() => {
+        wrapper = createComponent(mountExtended, {}, { mergeCommitsCsvExportPath: null });
+        findTabs().vm.$emit('input', 0);
+      });
 
-      expect(findMergeCommitsExportButton().exists()).toBe(false);
+      it('does not render the merge commit export button', () => {
+        expect(findMergeCommitsExportButton().exists()).toBe(false);
+      });
     });
 
-    it('does not render the merge request violations export button when there is no CSV path', () => {
-      wrapper = createComponent(mountExtended, {}, { violationsCsvExportPath: null });
-      findTabs().vm.$emit('input', 0);
+    describe('when there is no merge request violations CSV path', () => {
+      beforeEach(() => {
+        wrapper = createComponent(mountExtended, {}, { violationsCsvExportPath: null });
+        findTabs().vm.$emit('input', 0);
+      });
 
-      expect(findViolationsExportButton().exists()).toBe(false);
-      expect(findLegacyViolationsExportButton().exists()).toBe(false);
+      it('does not render the merge request violations export button', () => {
+        expect(findViolationsExportButton().exists()).toBe(false);
+        expect(findLegacyViolationsExportButton().exists()).toBe(false);
+      });
     });
   });
 
@@ -254,18 +285,22 @@ describe('ComplianceReportsApp component', () => {
       expect(findProjectFrameworksExportButton().exists()).toBe(true);
     });
 
-    it('does not render the projects export button when there is no CSV path', () => {
-      wrapper = createComponent(
-        mountExtended,
-        {
-          $route: {
-            name: ROUTE_FRAMEWORKS,
+    describe('when there is no project frameworks CSV path', () => {
+      beforeEach(() => {
+        wrapper = createComponent(
+          mountExtended,
+          {
+            $route: {
+              name: ROUTE_FRAMEWORKS,
+            },
           },
-        },
-        { projectFrameworksCsvExportPath: null },
-      );
+          { projectFrameworksCsvExportPath: null },
+        );
+      });
 
-      expect(findProjectFrameworksExportButton().exists()).toBe(false);
+      it('does not render the projects export button', () => {
+        expect(findProjectFrameworksExportButton().exists()).toBe(false);
+      });
     });
   });
 
@@ -290,9 +325,14 @@ describe('ComplianceReportsApp component', () => {
       expect(findFrameworksExportButton().exists()).toBe(true);
     });
 
-    it('does not render the adherences export button when there is no CSV path', () => {
-      wrapper = createComponent(mountExtended, {}, { frameworksCsvExportPath: null });
-      expect(findFrameworksExportButton().exists()).toBe(false);
+    describe('when there is no frameworks CSV path', () => {
+      beforeEach(() => {
+        wrapper = createComponent(mountExtended, {}, { frameworksCsvExportPath: null });
+      });
+
+      it('does not render the frameworks export button', () => {
+        expect(findFrameworksExportButton().exists()).toBe(false);
+      });
     });
   });
 
@@ -337,30 +377,38 @@ describe('ComplianceReportsApp component', () => {
     ${ROUTE_FRAMEWORKS}          | ${findProjectFrameworksTab}
   `('for $route', ({ route, finder }) => {
     const allTabs = [ROUTE_STANDARDS_ADHERENCE, ROUTE_VIOLATIONS, ROUTE_PROJECTS, ROUTE_FRAMEWORKS];
-    it('does not render the tab when relevant tab is not passed', () => {
-      wrapper = createComponent(
-        mountExtended,
-        {},
-        {},
-        {
-          availableTabs: allTabs.filter((r) => r !== route),
-        },
-      );
+    describe('when relevant tab is not passed', () => {
+      beforeEach(() => {
+        wrapper = createComponent(
+          mountExtended,
+          {},
+          {},
+          {
+            availableTabs: allTabs.filter((r) => r !== route),
+          },
+        );
+      });
 
-      expect(finder().exists()).toBe(false);
+      it('does not render the tab', () => {
+        expect(finder().exists()).toBe(false);
+      });
     });
 
-    it('render the tab when relevant tab is passed', () => {
-      wrapper = createComponent(
-        mountExtended,
-        {},
-        {},
-        {
-          availableTabs: [route],
-        },
-      );
+    describe('when relevant tab is passed', () => {
+      beforeEach(() => {
+        wrapper = createComponent(
+          mountExtended,
+          {},
+          {},
+          {
+            availableTabs: [route],
+          },
+        );
+      });
 
-      expect(finder().exists()).toBe(true);
+      it('renders the tab', () => {
+        expect(finder().exists()).toBe(true);
+      });
     });
   });
 
@@ -416,14 +464,24 @@ describe('ComplianceReportsApp component', () => {
   });
 
   describe('CSP group', () => {
-    it('displays the csp badge when designated as CSP', () => {
-      wrapper = createComponent(mountExtended, {}, { designatedAsCsp: true });
-      expect(findCspBadge().exists()).toBe(true);
+    describe('when designated as CSP', () => {
+      beforeEach(() => {
+        wrapper = createComponent(mountExtended, {}, { designatedAsCsp: true });
+      });
+
+      it('displays the csp badge', () => {
+        expect(findCspBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not display the csp badge when not designated as CSP', () => {
-      wrapper = createComponent(mountExtended, {}, { designatedAsCsp: false });
-      expect(findCspBadge().exists()).toBe(false);
+    describe('when not designated as CSP', () => {
+      beforeEach(() => {
+        wrapper = createComponent(mountExtended, {}, { designatedAsCsp: false });
+      });
+
+      it('does not display the csp badge', () => {
+        expect(findCspBadge().exists()).toBe(false);
+      });
     });
   });
 });

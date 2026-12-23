@@ -81,7 +81,7 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
       get general_admin_application_settings_path
     end
 
-    context 'for display_gitlab_credits_user_data', feature_category: :consumables_cost_management do
+    context 'for display_gitlab_credits_user_data', feature_category: :usage_visibility do
       it 'does not show the checkbox in saas', :saas_gitlab_com_subscriptions do
         stub_licensed_features(usage_billing: true)
 
@@ -130,14 +130,6 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
         expect(response.body)
           .not_to include('checked="checked" name="application_setting[display_gitlab_credits_user_data]"')
       end
-    end
-
-    it 'pushes the :secrets_manager_paid_experience FF to the frontend', feature_category: :secrets_management do
-      stub_feature_flags(secrets_manager_paid_experience: true)
-
-      get general_admin_application_settings_path
-
-      expect(response.body).to have_pushed_frontend_feature_flags(secretsManagerPaidExperience: true)
     end
   end
 
@@ -188,7 +180,7 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
 
               expect(response).to have_gitlab_http_status(:ok)
               expect(response.body).to have_text('text-embedding-005 - Vertex')
-              expect(response.body).not_to have_text('Gitlab-managed | text-embedding-005 - Vertex | 768')
+              expect(response.body).to have_no_text('Gitlab-managed | text-embedding-005 - Vertex | 768')
             end
           end
         end
@@ -231,7 +223,7 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
             "[data-testid='semantic-search-model-#{collection_key}']",
             text: /Embedding model configuration is not available. #{expected_unavailable_message}/
           )
-          expect(response.body).not_to have_css(
+          expect(response.body).to have_no_css(
             "[data-testid='configure-semantic-search-embeddings-#{collection_key}']"
           )
         end
@@ -242,7 +234,7 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
           get search_admin_application_settings_path
 
           expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).not_to have_css(
+          expect(response.body).to have_no_css(
             "[data-testid='configure-semantic-search-embeddings-#{collection_key}']"
           )
         end
@@ -313,10 +305,10 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
             context 'when there is an ActiveContext connection' do
               it_behaves_like 'renders the collection information'
 
-              context 'when user has ability to manage instance models' do
+              context 'when user can update model selection' do
                 before do
                   allow(Ability).to receive(:allowed?).with(
-                    instance_of(User), :manage_instance_model_selection, *any_args
+                    instance_of(User), :update_model_selection, *any_args
                   ).and_return(true)
                 end
 
@@ -332,20 +324,20 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
 
             it_behaves_like 'renders the collection information'
 
-            context 'when user does not have ability to manage instance models' do
+            context 'when user cannot update model selection' do
               before do
                 allow(Ability).to receive(:allowed?).with(
-                  instance_of(User), :manage_instance_model_selection, *any_args
+                  instance_of(User), :update_model_selection, *any_args
                 ).and_return(false)
               end
 
               it_behaves_like 'does not allow model configuration'
             end
 
-            context 'when user has ability to manage instance models' do
+            context 'when user can update model selection' do
               before do
                 allow(Ability).to receive(:allowed?).with(
-                  instance_of(User), :manage_instance_model_selection, *any_args
+                  instance_of(User), :update_model_selection, *any_args
                 ).and_return(true)
               end
 
@@ -365,7 +357,7 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
                     get search_admin_application_settings_path
 
                     expect(response).to have_gitlab_http_status(:ok)
-                    expect(response.body).not_to have_css(
+                    expect(response.body).to have_no_css(
                       "[data-testid='configure-semantic-search-embeddings-#{collection_key}']"
                     )
 
@@ -392,7 +384,7 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
                     get search_admin_application_settings_path
 
                     expect(response).to have_gitlab_http_status(:ok)
-                    expect(response.body).not_to have_css(
+                    expect(response.body).to have_no_css(
                       "[data-testid='configure-semantic-search-embeddings-#{collection_key}']"
                     )
 
@@ -463,6 +455,7 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
   describe 'GET #work_item', feature_category: :team_planning do
     before do
       sign_in(admin)
+      stub_licensed_features(configurable_work_item_types: true)
     end
 
     it 'renders the work_item settings page' do
@@ -485,8 +478,21 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
       end
     end
 
+    context 'when configurable_work_item_types is not licensed' do
+      before do
+        stub_licensed_features(configurable_work_item_types: false)
+      end
+
+      it 'returns 404' do
+        get work_item_admin_application_settings_path
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
     context 'when on SaaS' do
       before do
+        stub_licensed_features(configurable_work_item_types: true)
         stub_saas_features(namespace_scoped_work_item_types: true)
       end
 
@@ -498,12 +504,37 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
     end
   end
 
+  describe 'GET #security_and_compliance with a Premium license', feature_category: :dependency_firewall do
+    before do
+      create_current_license(plan: License::PREMIUM_PLAN)
+      stub_feature_flags(ai_governance_settings_page: false)
+      sign_in(admin)
+    end
+
+    def sidebar_item_ids
+      sidebar = Nokogiri::HTML(response.body).at_css('.js-super-sidebar')
+      menus = Gitlab::Json::SafeParser.parse(sidebar['data-sidebar'])['current_menu_items']
+
+      menus.flat_map { |menu| menu.fetch('items', []) }.pluck('id')
+    end
+
+    it 'links the page from the sidebar and shows only the blocks Premium uses', :aggregate_failures do
+      get security_and_compliance_admin_application_settings_path
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(sidebar_item_ids).to include('admin_security_and_compliance')
+      expect(response.body).to have_css('[data-testid="admin-license-compliance-settings"]')
+      expect(response.body).to have_css('[data-testid="admin-dependency-firewall-settings"]')
+      expect(response.body).to have_no_css('[data-testid="admin-security-mr-reports-settings"]')
+    end
+  end
+
   describe 'PATCH #update' do
     before do
       sign_in(admin)
     end
 
-    context 'for display_gitlab_credits_user_data', feature_category: :consumables_cost_management do
+    context 'for display_gitlab_credits_user_data', feature_category: :usage_visibility do
       let(:params) do
         { application_setting: { display_gitlab_credits_user_data: display_gitlab_credits_user_data } }
       end
@@ -555,6 +586,163 @@ RSpec.describe Admin::ApplicationSettingsController, :enable_admin_mode, feature
           patch general_admin_application_settings_path, params: params
 
           expect(response.body).to include('must be a boolean value')
+        end
+      end
+    end
+
+    context 'for a setting on the AI settings record of the default organization',
+      feature_category: :ai_abstraction_layer do
+      let_it_be(:default_organization) { create(:organization) }
+
+      before do
+        stub_licensed_features(admin_audit_log: true)
+        allow(::Organizations::Organization).to receive(:default_organization).and_return(default_organization)
+      end
+
+      it 'saves the value and audits the change', :aggregate_failures do
+        patch general_admin_application_settings_path, params: { application_setting: { duo_cli_enabled: '0' } }
+
+        expect(response).to have_gitlab_http_status(:redirect)
+        expect(::Ai::Setting.for_organization(default_organization).duo_cli_enabled).to be(false)
+        expect(AuditEventReader.where(event_name: 'ai_setting_updated').map { |event| event.details[:custom_message] })
+          .to contain_exactly(a_string_starting_with('Changed feature_settings from'))
+      end
+    end
+  end
+
+  describe 'GET #integrations', :with_current_organization, feature_category: :value_stream_management do
+    before do
+      stub_licensed_features(workforce_hierarchies: true)
+      sign_in(admin)
+    end
+
+    it 'lists the Workday integration' do
+      get integrations_admin_application_settings_path
+
+      expect(response.body).to include('Workday')
+    end
+
+    context 'when the Workday integration is not available for the organization' do
+      before do
+        stub_feature_flags(workday_integration: false)
+      end
+
+      it 'does not list the Workday integration' do
+        get integrations_admin_application_settings_path
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).not_to include('Workday')
+      end
+    end
+  end
+
+  describe 'Slack MCP server', :with_current_organization, feature_category: :integrations do
+    before do
+      stub_feature_flags(ai_catalog_mcp_servers: false)
+      stub_application_setting(instance_level_ai_beta_features_enabled: true)
+      sign_in(admin)
+    end
+
+    let(:warning) { 'Saving these settings also configures the Slack MCP server' }
+
+    describe 'GET #general' do
+      it 'warns that saving configures the Slack MCP server' do
+        get general_admin_application_settings_path
+
+        expect(response.body).to include(warning)
+      end
+
+      context 'when slack_duo_mcp_server is disabled' do
+        before do
+          stub_feature_flags(slack_duo_mcp_server: false)
+        end
+
+        it 'does not warn' do
+          get general_admin_application_settings_path
+
+          expect(response.body).not_to include(warning)
+        end
+      end
+    end
+
+    describe 'PATCH #update' do
+      let(:slack_params) { { slack_app_id: 'new-slack-app-id', slack_app_secret: 'new-slack-app-secret' } }
+      let(:params) { { application_setting: slack_params } }
+
+      subject(:update_settings) { patch general_admin_application_settings_path, params: params }
+
+      it 'creates the Slack MCP server with the saved client ID only', :aggregate_failures do
+        expect { update_settings }.to change { Ai::Catalog::McpServer.count }.by(1)
+
+        expect(Ai::Catalog::McpServer.last).to have_attributes(
+          organization: current_organization,
+          name: 'Slack',
+          url: 'https://mcp.slack.com/mcp',
+          auth_type: 'oauth',
+          oauth_client_id: 'new-slack-app-id',
+          oauth_client_secret: nil
+        )
+        expect(flash[:notice]).to eq('Application settings saved successfully')
+        expect(flash[:alert]).to be_nil
+      end
+
+      context 'when a Slack MCP server already exists' do
+        let_it_be(:mcp_server) do
+          create(:ai_catalog_mcp_server, :with_oauth,
+            organization: current_organization, url: 'https://mcp.slack.com/mcp',
+            oauth_client_id: 'old-slack-app-id', oauth_client_secret: 'old-secret')
+        end
+
+        it 'replaces its client ID with the saved one', :aggregate_failures do
+          expect { update_settings }.not_to change { Ai::Catalog::McpServer.count }
+
+          expect(mcp_server.reload).to have_attributes(
+            oauth_client_id: 'new-slack-app-id', oauth_client_secret: 'old-secret'
+          )
+        end
+      end
+
+      context 'when the Slack MCP server cannot be saved' do
+        let(:slack_params) { super().merge(slack_app_id: 'a' * 256) }
+
+        it 'shows why it could not be configured', :aggregate_failures do
+          expect { update_settings }.not_to change { Ai::Catalog::McpServer.count }
+
+          expect(flash[:alert]).to eq(
+            'Could not configure the Slack MCP server. Oauth client is too long (maximum is 255 characters)'
+          )
+        end
+      end
+
+      context 'when the application settings cannot be saved' do
+        let(:slack_params) { super().merge(display_gitlab_credits_user_data: nil) }
+
+        it 'does not configure the Slack MCP server' do
+          expect { update_settings }.not_to change { Ai::Catalog::McpServer.count }
+        end
+      end
+
+      context 'when the Slack app secret is blank' do
+        let(:slack_params) { super().merge(slack_app_secret: '') }
+
+        it 'does not configure the Slack MCP server' do
+          expect { update_settings }.not_to change { Ai::Catalog::McpServer.count }
+        end
+      end
+
+      context 'when the Slack app client ID is blank' do
+        let(:slack_params) { super().merge(slack_app_id: '') }
+
+        it 'does not configure the Slack MCP server' do
+          expect { update_settings }.not_to change { Ai::Catalog::McpServer.count }
+        end
+      end
+
+      context 'when other settings are saved' do
+        let(:params) { { application_setting: { display_gitlab_credits_user_data: true } } }
+
+        it 'does not configure the Slack MCP server' do
+          expect { update_settings }.not_to change { Ai::Catalog::McpServer.count }
         end
       end
     end

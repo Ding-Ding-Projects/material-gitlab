@@ -71,7 +71,7 @@ module Gitlab
 
             # Date information
             @pdf.text_box(
-              "#{@date_info} (#{@selected_day_range} #{_('Days')})",
+              date_info_text,
               at: [0, @pdf.bounds.top - DATE_Y_OFFSET],
               width: @pdf.bounds.right,
               align: :center,
@@ -87,6 +87,15 @@ module Gitlab
         end
 
         private
+
+        def date_info_text
+          count = @selected_day_range.to_i
+
+          format(
+            n_('%{date_info} (%{count} Day)', '%{date_info} (%{count} Days)', count),
+            date_info: @date_info, count: count
+          )
+        end
 
         def draw_table_header
           @pdf.save_graphics_state
@@ -117,7 +126,9 @@ module Gitlab
           y_position = @chart_start_position - (index * ROW_HEIGHT)
 
           icon_svg = SEVERITY_ICONS[chart[:severity].to_sym]
-          @pdf.svg(icon_svg, at: [10, @pdf.cursor - 25], width: ICON_SIZE, height: ICON_SIZE)
+          Gitlab::PDF::SVG.draw(
+            @pdf, icon_svg, trusted: true, at: [10, @pdf.cursor - 25], width: ICON_SIZE, height: ICON_SIZE
+          )
 
           @pdf.text_box(
             chart[:severity].capitalize,
@@ -126,7 +137,7 @@ module Gitlab
           )
 
           svg_width = @pdf.bounds.right * SVG_WIDTH_RATIO
-          @pdf.svg chart[:svg], at: [100, y_position - 15], width: svg_width, height: ROW_HEIGHT
+          Gitlab::PDF::SVG.draw(@pdf, chart[:svg], at: [100, y_position - 15], width: svg_width, height: ROW_HEIGHT)
 
           @pdf.text_box(
             chart[:change_in_percent],

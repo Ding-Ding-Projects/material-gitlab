@@ -7,7 +7,7 @@ import StatusToken from './tokens/status_token.vue';
 import ControlToken from './tokens/control_token.vue';
 
 export default {
-  name: 'FiltersBar',
+  name: 'ViolationsReportFiltersBar',
   components: {
     GlFilteredSearch,
   },
@@ -85,16 +85,13 @@ export default {
       this.$emit('update:filters', {});
     },
   },
-  i18n: {
-    filterByText: s__('ComplianceReport|Filter by'),
-  },
 };
 </script>
 
 <template>
   <div class="gl-flex gl-flex-col">
     <label for="violations-filter-search" class="gl-leading-normal">
-      {{ $options.i18n.filterByText }}
+      {{ s__('ComplianceReport|Filter by') }}
     </label>
     <gl-filtered-search
       id="violations-filter-search"

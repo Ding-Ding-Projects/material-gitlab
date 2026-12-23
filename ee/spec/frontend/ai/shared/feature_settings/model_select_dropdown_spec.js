@@ -13,14 +13,9 @@ describe('ModelSelectDropdown', () => {
   const placeholderDropdownText = 'Select model';
   const selectedOption = mockSelfHostedModelsItems[0];
 
-  const createComponent = ({ props = {}, features = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = extendedWrapper(
       mount(ModelSelectDropdown, {
-        provide: {
-          glFeatures: {
-            ...features,
-          },
-        },
         propsData: {
           items: mockSelfHostedModelsItems,
           placeholderDropdownText,
@@ -38,10 +33,11 @@ describe('ModelSelectDropdown', () => {
   const findModelProviders = () => wrapper.findAllByTestId('model-provider');
   const findModelDescriptions = () => wrapper.findAllByTestId('model-description');
   const findModelCostIndicators = () => wrapper.findAllByTestId('model-cost-indicator');
+  const findRequiresPaidCreditsBadges = () =>
+    wrapper.findAllByTestId('model-requires-paid-credits');
   const findBetaModelSelectedBadge = () => wrapper.findByTestId('beta-model-selected-badge');
   const findBetaModelDropdownBadges = () => wrapper.findAllByTestId('beta-model-dropdown-badge');
   const findToggleButton = () => wrapper.findComponentByTestId('toggle-button');
-  const findToggleSubtext = () => wrapper.findByTestId('dropdown-toggle-subtext');
 
   it('renders the component', () => {
     createComponent();
@@ -50,12 +46,16 @@ describe('ModelSelectDropdown', () => {
   });
 
   describe('dropdown toggle text', () => {
-    it('renders the placeholder text when no selected option is provided', () => {
-      createComponent({
-        props: { selectedOption: null },
+    describe('when no selected option is provided', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { selectedOption: null },
+        });
       });
 
-      expect(findDropdownToggleText().text()).toBe(placeholderDropdownText);
+      it('renders the placeholder text', () => {
+        expect(findDropdownToggleText().text()).toBe(placeholderDropdownText);
+      });
     });
 
     it('displays the text based on selected option', () => {
@@ -63,36 +63,58 @@ describe('ModelSelectDropdown', () => {
 
       expect(findDropdownToggleText().text()).toBe(selectedOption.text);
     });
-
-    describe('subtext', () => {
-      it('does not render the subtext element when the selected option has no subtext', () => {
-        createComponent();
-
-        expect(findToggleSubtext().exists()).toBe(false);
-      });
-
-      it('renders the subtext under the model name when the selected option has a subtext', () => {
-        createComponent({
-          props: { selectedOption: { ...selectedOption, subtext: 'GitLab managed model' } },
-        });
-
-        expect(findToggleSubtext().text()).toBe('GitLab managed model');
-      });
-    });
   });
 
   describe('when isLoading is true', () => {
-    it('renders the loading state', () => {
+    beforeEach(() => {
       createComponent({ props: { isLoading: true } });
+    });
 
+    it('renders the loading state', () => {
       expect(findGLCollapsibleListbox().props('loading')).toBe(true);
     });
   });
 
   describe('when disabled is true', () => {
-    it('disables the dropdown toggle', () => {
+    beforeEach(() => {
       createComponent({ props: { disabled: true } });
+    });
+
+    it('disables the dropdown toggle', () => {
       expect(findToggleButton().props('disabled')).toBe(true);
+    });
+
+    describe('when block is false', () => {
+      beforeEach(() => {
+        createComponent({ props: { disabled: true, block: false } });
+      });
+
+      it('disables the listbox', () => {
+        expect(findGLCollapsibleListbox().props('disabled')).toBe(true);
+      });
+    });
+  });
+
+  describe('block prop', () => {
+    it('renders a full-width custom toggle by default', () => {
+      createComponent();
+
+      expect(findGLCollapsibleListbox().props('block')).toBe(true);
+      expect(findToggleButton().props('block')).toBe(true);
+    });
+
+    describe('when block is false', () => {
+      beforeEach(() => {
+        createComponent({ props: { block: false } });
+      });
+
+      it('renders the default listbox toggle', () => {
+        // When block is false, the custom toggle is skipped in favour of the
+        // default Pajamas listbox toggle (which has the correct chevron padding).
+        expect(findGLCollapsibleListbox().props('block')).toBe(false);
+        expect(findGLCollapsibleListbox().props('toggleText')).toBe(selectedOption.text);
+        expect(findToggleButton().exists()).toBe(false);
+      });
     });
   });
 
@@ -122,12 +144,14 @@ describe('ModelSelectDropdown', () => {
           expect(findBetaModelDropdownBadges()).toHaveLength(3);
         });
 
-        it('displays the beta badge when beta option is selected', () => {
-          const betaModel = mockSelfHostedModelsItems[1];
+        describe('when beta option is selected', () => {
+          beforeEach(() => {
+            createComponent({ props: { selectedOption: mockSelfHostedModelsItems[1] } });
+          });
 
-          createComponent({ props: { selectedOption: betaModel } });
-
-          expect(findBetaModelSelectedBadge().exists()).toBe(true);
+          it('displays the beta badge', () => {
+            expect(findBetaModelSelectedBadge().exists()).toBe(true);
+          });
         });
       });
     });
@@ -165,6 +189,23 @@ describe('ModelSelectDropdown', () => {
           });
         });
       });
+
+      describe('credit-gated models', () => {
+        it('does not badge models that are included in the subscription', () => {
+          expect(findRequiresPaidCreditsBadges()).toHaveLength(0);
+        });
+
+        it('badges a model that requires purchased credits', () => {
+          createComponent({
+            props: {
+              items: [{ ...mockModelSelectionItems[0], requiresPaidCredits: true }],
+            },
+          });
+
+          expect(findRequiresPaidCreditsBadges()).toHaveLength(1);
+          expect(findRequiresPaidCreditsBadges().at(0).text()).toBe('Requires paid credits');
+        });
+      });
     });
 
     it('sets a default selected value based on the selected option', () => {
@@ -180,7 +221,7 @@ describe('ModelSelectDropdown', () => {
       expect(dropdown.props('selected')).toBe(selectedOption.value);
     });
 
-    it('emits select event when an item is selected', async () => {
+    it('emits select event on item selection', async () => {
       createComponent();
 
       findGLCollapsibleListbox().vm.$emit('select', selectedOption.value);
@@ -212,19 +253,23 @@ describe('ModelSelectDropdown', () => {
         );
       });
 
-      it('shows all items when search term is empty', () => {
+      it('shows all items after the search term is cleared', () => {
         findGLCollapsibleListbox().vm.$emit('search', 'claude');
         findGLCollapsibleListbox().vm.$emit('search', '');
 
         expect(findGLCollapsibleListbox().props('items')).toStrictEqual(mockSelfHostedModelsItems);
       });
 
-      it('shows no results text when no items match the search term', async () => {
-        findGLCollapsibleListbox().vm.$emit('search', 'zzznomatch');
-        await nextTick();
+      describe('when no items match the search term', () => {
+        beforeEach(async () => {
+          findGLCollapsibleListbox().vm.$emit('search', 'zzznomatch');
+          await nextTick();
+        });
 
-        expect(findGLCollapsibleListbox().props('items')).toHaveLength(0);
-        expect(findGLCollapsibleListbox().props('noResultsText')).toBe('No results found');
+        it('shows no results text', () => {
+          expect(findGLCollapsibleListbox().props('items')).toHaveLength(0);
+          expect(findGLCollapsibleListbox().props('noResultsText')).toBe('No results found');
+        });
       });
 
       it('search is case-insensitive', async () => {
@@ -259,11 +304,11 @@ describe('ModelSelectDropdown', () => {
 
         const filteredItems = findGLCollapsibleListbox().props('items');
         expect(filteredItems).toHaveLength(1);
-        expect(filteredItems[0].text).toBe('GitLab managed models');
+        expect(filteredItems[0].text).toBe('GitLab-managed models');
         expect(filteredItems[0].options).toEqual([{ value: 'model-4', text: 'GPT-4o' }]);
       });
 
-      it('shows all grouped items when search term is empty', async () => {
+      it('shows all grouped items after the search term is cleared', async () => {
         findGLCollapsibleListbox().vm.$emit('search', 'claude');
         await nextTick();
         findGLCollapsibleListbox().vm.$emit('search', '');
@@ -272,11 +317,15 @@ describe('ModelSelectDropdown', () => {
         expect(findGLCollapsibleListbox().props('items')).toStrictEqual(mockGroupedModelItems);
       });
 
-      it('shows no results when no grouped options match', async () => {
-        findGLCollapsibleListbox().vm.$emit('search', 'zzznomatch');
-        await nextTick();
+      describe('when no grouped options match', () => {
+        beforeEach(async () => {
+          findGLCollapsibleListbox().vm.$emit('search', 'zzznomatch');
+          await nextTick();
+        });
 
-        expect(findGLCollapsibleListbox().props('items')).toHaveLength(0);
+        it('shows no results', () => {
+          expect(findGLCollapsibleListbox().props('items')).toHaveLength(0);
+        });
       });
 
       it('search is case-insensitive for grouped items', async () => {
@@ -287,6 +336,44 @@ describe('ModelSelectDropdown', () => {
         expect(filteredItems).toHaveLength(1);
         expect(filteredItems[0].text).toBe('Self-hosted models');
         expect(filteredItems[0].options).toEqual([{ value: 'model-1', text: 'Mistral 7B' }]);
+      });
+    });
+
+    describe('when the term matches a model name and a provider', () => {
+      const claudeOnGemini = {
+        value: 'claude_haiku_4_5_vertex',
+        text: 'Claude Haiku 4.5 - Gemini Enterprise Agent Platform',
+        provider: 'Gemini Enterprise Agent Platform',
+      };
+      const geminiOnGemini = {
+        value: 'gemini_4_neon_vertex',
+        text: 'Gemini 4 Neon - Gemini Enterprise Agent Platform',
+        provider: 'Gemini Enterprise Agent Platform',
+      };
+
+      describe.each([
+        ['a single type of model', [claudeOnGemini, geminiOnGemini]],
+        [
+          'both self-hosted and GitLab models',
+          [
+            { text: 'Self-hosted models', options: [{ value: 'model-1', text: 'Mistral 7B' }] },
+            { text: 'GitLab-managed models', options: [claudeOnGemini, geminiOnGemini] },
+          ],
+        ],
+      ])('with %s', (_, items) => {
+        beforeEach(async () => {
+          createComponent({ props: { items, selectedOption: null } });
+
+          findGLCollapsibleListbox().vm.$emit('search', 'gemini');
+          await nextTick();
+        });
+
+        it('lists name matches before provider-only matches', () => {
+          expect(findModelNames().wrappers.map((name) => name.text())).toEqual([
+            'Gemini 4 Neon - Gemini Enterprise Agent Platform',
+            'Claude Haiku 4.5 - Gemini Enterprise Agent Platform',
+          ]);
+        });
       });
     });
   });

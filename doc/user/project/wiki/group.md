@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create, edit, and manage group wikis to share documentation across all projects in a group.
 title: Group wikis
 ---
@@ -31,8 +31,8 @@ can edit group wikis. Group wiki repositories can be moved using the
 
 To access a group wiki:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 
 ## Export a group wiki
 
@@ -64,14 +64,14 @@ can enable or disable a group wiki through the group settings.
 
 To open group settings:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Permissions and group features**.
-1. Scroll to **Wiki** and select one of these options:
-   - **Enabled**: For public groups, everyone can access the wiki. For internal groups, only authenticated users can access the wiki.
-   - **Private**: Only group members can access the wiki.
-   - **Disabled**: The wiki isn't accessible, and cannot be downloaded.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Permissions and group features" >}}.
+1. Scroll to {{< ui text="Wiki" >}} and select one of these options:
+   - {{< ui text="Enabled" >}}: For public groups, everyone can access the wiki. For internal groups, only authenticated users can access the wiki.
+   - {{< ui text="Private" >}}: Only group members can access the wiki.
+   - {{< ui text="Disabled" >}}: The wiki isn't accessible, and cannot be downloaded.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Delete the contents of a group wiki
 

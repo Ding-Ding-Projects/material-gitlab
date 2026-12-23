@@ -198,6 +198,7 @@ RSpec.describe Projects::ImportsController, feature_category: :importers do
     end
 
     before do
+      stub_application_setting(import_sources: ['git'])
       project.add_maintainer(user)
       allow(RepositoryImportWorker).to receive(:perform_async)
     end
@@ -206,6 +207,93 @@ RSpec.describe Projects::ImportsController, feature_category: :importers do
       post_create
 
       expect(project.reload.unsafe_import_url).to eq('https://user:password@github.com/vim/vim.git')
+    end
+
+    context 'when import by url is disabled #security' do
+      before do
+        stub_application_setting(import_sources: ['gitlab_project'])
+      end
+
+      it 'returns 404 and does not persist or schedule the import' do
+        post_create
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(project.reload).to have_attributes(import_url: nil, import_type: nil)
+        expect(RepositoryImportWorker).not_to have_received(:perform_async)
+      end
+
+      context 'when the mirror column is set but pull mirroring is unavailable' do
+        before do
+          stub_licensed_features(repository_mirrors: false)
+          project.update_column(:mirror, true)
+        end
+
+        it 'returns 404 and does not persist or schedule the import' do
+          post_create
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(project.reload).to have_attributes(import_url: nil, import_type: nil)
+          expect(RepositoryImportWorker).not_to have_received(:perform_async)
+        end
+      end
+    end
+
+    context 'when retrying a stored import #security' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:params) { { import_url: new_import_url } }
+      let(:project) do
+        create(:project, :import_failed, organization: current_organization,
+          import_type: stored_import_type, import_url: 'https://github.com/vim/vim.git')
+      end
+
+      before do
+        stub_application_setting(import_sources: import_sources)
+      end
+
+      where(:stored_import_type, :new_import_url, :import_sources, :status, :scheduled_count) do
+        'git'    | ''                               | %w[gitlab_project] | :not_found | 0
+        nil      | ''                               | %w[gitlab_project] | :not_found | 0
+        'github' | ''                               | %w[git]            | :not_found | 0
+        'jira'   | ''                               | %w[gitlab_project] | :not_found | 0
+        'git'    | ''                               | %w[git]            | :found     | 1
+        nil      | ''                               | %w[git]            | :found     | 1
+        'github' | ''                               | %w[github]         | :found     | 1
+        'jira'   | ''                               | %w[git]            | :found     | 1
+        'github' | 'https://github.com/vim/vim.git' | %w[git]            | :found     | 1
+      end
+
+      with_them do
+        it 'only schedules the import when its source is enabled' do
+          post_create
+
+          expect(response).to have_gitlab_http_status(status)
+          expect(RepositoryImportWorker).to have_received(:perform_async).exactly(scheduled_count).times
+        end
+      end
+    end
+
+    it 'sets request_channel: ui on the import state', :clean_gitlab_redis_shared_state do
+      post_create
+
+      expect(project.reload.import_state.request_channel).to eq('ui')
+    end
+
+    context 'when the project update fails' do
+      let(:params) { { import_url: 'ftp://github.com/vim/vim.git' } }
+
+      it 'does not schedule the import or set request_channel', :clean_gitlab_redis_shared_state do
+        post_create
+
+        expect(RepositoryImportWorker).not_to have_received(:perform_async)
+        expect(project.reload.import_state&.request_channel).to be_nil
+      end
+
+      it 'redirects to the project import path' do
+        post_create
+
+        expect(response).to redirect_to(project_import_path(project))
+      end
     end
 
     context 'when the project belongs to another organization' do

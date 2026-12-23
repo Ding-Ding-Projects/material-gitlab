@@ -6,13 +6,14 @@ RSpec.describe MergeTrains::UnstickStuckMergesCronWorker, feature_category: :mer
   let(:worker) { described_class.new }
 
   describe '#perform' do
-    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project) }
 
     subject(:perform) { worker.perform }
 
     context 'when there are no stuck cars' do
       it 'does not enqueue any refresh workers' do
         expect(MergeTrains::RefreshWorker).not_to receive(:perform_async)
+        expect(worker).to receive(:log_hash_metadata_on_done).with({ stuck_cars: 0 })
 
         perform
       end
@@ -20,7 +21,7 @@ RSpec.describe MergeTrains::UnstickStuckMergesCronWorker, feature_category: :mer
 
     context 'when stuck cars exist' do
       let(:merge_request) do
-        create(:merge_request, :locked,
+        create(:merge_request, :skip_diff_creation, :locked,
           target_project: project,
           source_project: project
         )
@@ -48,7 +49,7 @@ RSpec.describe MergeTrains::UnstickStuckMergesCronWorker, feature_category: :mer
 
     context 'when multiple stuck cars exist' do
       let(:mr_1) do
-        create(:merge_request, :locked,
+        create(:merge_request, :skip_diff_creation, :locked,
           target_project: project,
           source_project: project,
           source_branch: 'improve/awesome',
@@ -57,7 +58,7 @@ RSpec.describe MergeTrains::UnstickStuckMergesCronWorker, feature_category: :mer
       end
 
       let(:mr_2) do
-        create(:merge_request, :locked,
+        create(:merge_request, :skip_diff_creation, :locked,
           target_project: project,
           source_project: project,
           source_branch: 'feature',
@@ -91,6 +92,12 @@ RSpec.describe MergeTrains::UnstickStuckMergesCronWorker, feature_category: :mer
       it 'enqueues a RefreshWorker just once for the same target branch and project' do
         expect(MergeTrains::RefreshWorker).to receive(:perform_async)
           .with(project.id, 'master').once
+
+        perform
+      end
+
+      it 'logs the stuck cars' do
+        expect(worker).to receive(:log_hash_metadata_on_done).with({ stuck_cars: 2 })
 
         perform
       end

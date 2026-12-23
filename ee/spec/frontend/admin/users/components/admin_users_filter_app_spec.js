@@ -19,22 +19,30 @@ describe('AdminUsersFilterApp', () => {
   const findAvailableTokens = () =>
     wrapper.findComponent(GlFilteredSearch).props('availableTokens');
 
-  it.each`
+  describe.each`
     customRoles | readAdminRole
     ${false}    | ${true}
     ${true}     | ${false}
   `(
-    'does not include admin role token when customRoles = $customRoles, readAdminRole = $readAdminRole',
+    'when customRoles = $customRoles, readAdminRole = $readAdminRole',
     ({ customRoles, readAdminRole }) => {
-      createComponent({ customRoles, readAdminRole });
+      beforeEach(() => {
+        createComponent({ customRoles, readAdminRole });
+      });
 
-      expect(findAvailableTokens()).not.toContainEqual(ADMIN_ROLE_TOKEN);
+      it('does not include admin role token', () => {
+        expect(findAvailableTokens()).not.toContainEqual(ADMIN_ROLE_TOKEN);
+      });
     },
   );
 
-  it(`includes admin role token when customRoles = true and readAdminRole = true`, () => {
-    createComponent({ customRoles: true, readAdminRole: true });
+  describe('when customRoles = true and readAdminRole = true', () => {
+    beforeEach(() => {
+      createComponent({ customRoles: true, readAdminRole: true });
+    });
 
-    expect(findAvailableTokens()).toContainEqual(ADMIN_ROLE_TOKEN);
+    it('includes admin role token', () => {
+      expect(findAvailableTokens()).toContainEqual(ADMIN_ROLE_TOKEN);
+    });
   });
 });

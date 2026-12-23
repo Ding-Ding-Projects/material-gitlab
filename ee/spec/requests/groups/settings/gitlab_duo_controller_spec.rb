@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::GitlabDuoController, type: :request, feature_category: :ai_abstraction_layer do
+RSpec.describe Groups::Settings::GitlabDuoController, feature_category: :ai_abstraction_layer do
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be(:owner) { create(:user, owner_of: group) }
   let_it_be(:maintainer) { create(:user, maintainer_of: group) }
@@ -31,12 +31,8 @@ RSpec.describe Groups::Settings::GitlabDuoController, type: :request, feature_ca
       end
     end
 
-    context "when show_gitlab_duo_settings_app? returns true", :saas do
+    context "when show_gitlab_duo_settings_app? returns true", :saas, :saas_gitlab_com_subscriptions do
       let_it_be_with_reload(:group) { create(:group_with_plan, owners: owner) }
-
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
 
       it "renders show with 200 status code" do
         get_page
@@ -80,12 +76,8 @@ RSpec.describe Groups::Settings::GitlabDuoController, type: :request, feature_ca
     end
   end
 
-  context 'when user does not have read_usage_quotas permission' do
+  context 'when user does not have read_usage_quotas permission', :saas_gitlab_com_subscriptions do
     let(:user) { maintainer }
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
 
     it "renders 404" do
       get_page

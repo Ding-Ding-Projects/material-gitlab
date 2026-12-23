@@ -15,7 +15,7 @@ RSpec.describe Gitlab::Schema::Validation::Adapters::ForeignKeyDatabaseAdapter, 
   end
 
   describe '#name' do
-    it { expect(adapter.name).to eq('public.fk_2e88fb7ce9') }
+    it { expect(adapter.name).to eq('public.members.fk_2e88fb7ce9') }
   end
 
   describe '#table_name' do

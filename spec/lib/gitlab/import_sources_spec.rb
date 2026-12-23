@@ -22,6 +22,14 @@ RSpec.describe Gitlab::ImportSources, feature_category: :importers do
     end
   end
 
+  describe '.importable_project_types' do
+    it 'returns all importer types except project template importers' do
+      expect(described_class.importable_project_types).to eq(
+        %w[github bitbucket bitbucket_server fogbugz git gitlab_project gitea manifest]
+      )
+    end
+  end
+
   describe '.has_importer?' do
     it 'returns true when has import source has importer' do
       with_importer =
@@ -166,6 +174,63 @@ RSpec.describe Gitlab::ImportSources, feature_category: :importers do
 
     it 'uses Gitlab::ImportExport::Importer' do
       expect(importer.importer).to eq(Gitlab::ImportExport::Importer)
+    end
+  end
+
+  describe '.enabled?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:name, :import_sources, :expected) do
+      'git'                              | %w[git]            | true
+      :git                               | %w[git]            | true
+      'git'                              | %w[gitlab_project] | false
+      'github'                           | []                 | false
+      'gitlab_built_in_project_template' | []                 | true
+      'gitlab_project_migration'         | []                 | true
+      'jira'                             | []                 | true
+      nil                                | []                 | true
+    end
+
+    with_them do
+      before do
+        stub_application_setting(import_sources: import_sources)
+      end
+
+      it { expect(described_class.enabled?(name)).to eq(expected) }
+    end
+  end
+
+  describe '.pull_mirror? #security' do
+    let(:project) { build(:project, mirror: true) }
+
+    before do
+      stub_licensed_features(repository_mirrors: false)
+    end
+
+    it 'is false when the mirror column is set but pull mirroring is not licensed' do
+      expect(described_class.pull_mirror?(project)).to be(false)
+    end
+  end
+
+  describe '.effective_import_type' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:import_type, :import_url, :expected) do
+      'github'                           | 'https://github.com/vim/vim.git' | 'github'
+      'git'                              | 'https://github.com/vim/vim.git' | 'git'
+      'jira'                             | 'https://github.com/vim/vim.git' | 'git'
+      nil                                | 'https://github.com/vim/vim.git' | nil
+      'gitlab_built_in_project_template' | 'https://github.com/vim/vim.git' | 'git'
+      'jira'                             | nil                              | 'jira'
+      'gitlab_project_migration'         | nil                              | 'gitlab_project_migration'
+      'gitlab_built_in_project_template' | nil                              | 'gitlab_built_in_project_template'
+      nil                                | nil                              | nil
+    end
+
+    with_them do
+      let(:project) { build(:project, import_type: import_type, import_url: import_url) }
+
+      it { expect(described_class.effective_import_type(project)).to eq(expected) }
     end
   end
 end

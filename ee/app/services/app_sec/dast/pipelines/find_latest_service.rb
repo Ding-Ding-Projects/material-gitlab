@@ -12,9 +12,7 @@ module AppSec
 
           payload = {}
 
-          if scanner_enabled?(:dast)
-            payload[:latest_pipeline] = latest_pipeline
-          end
+          payload[:latest_pipeline] = latest_pipeline if scanner_enabled?(:dast)
 
           ServiceResponse.success(
             payload: payload

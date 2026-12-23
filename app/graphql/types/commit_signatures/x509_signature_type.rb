@@ -9,6 +9,7 @@ module Types
       implements Types::CommitSignatureInterface
 
       authorize :download_code
+      authorize_granular_token permissions: :read_commit_signature, boundary: :project, boundary_type: :project
 
       field :user, Types::UserType, null: true,
         method: :signed_by_user,

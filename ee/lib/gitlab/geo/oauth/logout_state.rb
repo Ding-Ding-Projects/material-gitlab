@@ -8,7 +8,7 @@ module Gitlab
 
         def self.from_state(state)
           salt, tag, encrypted, return_to = state.to_s.split(':', 4)
-          self.new(salt: salt, tag: tag, token: encrypted, return_to: return_to)
+          new(salt: salt, tag: tag, token: encrypted, return_to: return_to)
         end
 
         def initialize(token:, salt: nil, tag: nil, return_to: nil)
@@ -25,8 +25,9 @@ module Gitlab
           encrypted = decode_base64(token)
           return unless encrypted
 
-          decrypt.update(encrypted) + decrypt.final
-        rescue ArgumentError, OpenSSL::OpenSSLError
+          # Current key first, so states encrypted before a db_key_base rotation still decode
+          decryption_keys.lazy.filter_map { |key| decrypt_with(encrypted, key) }.first
+        rescue ArgumentError
           nil
         end
 
@@ -53,22 +54,27 @@ module Gitlab
 
         def encrypt
           strong_memoize(:encrypt) do
-            with_cipher { |cipher| cipher.encrypt }
+            with_cipher(&:encrypt)
           end
         end
 
-        def decrypt
-          strong_memoize(:decrypt) do
-            with_cipher(tag) { |cipher| cipher.decrypt }
-          end
+        def decrypt_with(encrypted, key)
+          cipher = with_cipher(tag, key: key, &:decrypt)
+          cipher.update(encrypted) + cipher.final
+        rescue OpenSSL::OpenSSLError
+          nil
         end
 
-        def with_cipher(auth_tag = nil)
+        def decryption_keys
+          ::Gitlab::Encryption::KeyProvider[:db_key_base_truncated].decryption_keys_current_first.map(&:secret)
+        end
+
+        def with_cipher(auth_tag = nil, key: nil)
           cipher = OpenSSL::Cipher.new('AES-256-GCM')
 
           yield cipher
 
-          cipher.key = ::Gitlab::Encryption::KeyProvider[:db_key_base_truncated].encryption_key.secret
+          cipher.key = key || ::Gitlab::Encryption::KeyProvider[:db_key_base_truncated].encryption_key.secret
           cipher.iv = @salt ||= cipher.random_iv
           cipher.auth_tag = auth_tag if auth_tag
           cipher.auth_data = return_to.to_s

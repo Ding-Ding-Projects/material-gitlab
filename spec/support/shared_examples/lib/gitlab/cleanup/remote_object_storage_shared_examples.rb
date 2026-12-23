@@ -41,7 +41,7 @@ RSpec.shared_examples 'remote object storage cleaner' do
   context 'when object_storage is enabled' do
     let(:lost_and_found_dir) { 'lost_and_found' }
     let(:tracked_file) { instance_double(Fog::AWS::Storage::File, key: tracked_file_path) }
-    let(:untracked_file) { instance_double(Fog::AWS::Storage::File, key: untracked_valid_file_path) }
+    let(:untracked_file) { instance_double(Fog::AWS::Storage::File, key: untracked_valid_file_path, last_modified: 2.days.ago) }
     let(:lost_and_found_file) { instance_double(Fog::AWS::Storage::File, key: "#{lost_and_found_dir}/already_moved") }
     let(:unknown_path_format_file) { instance_double(Fog::AWS::Storage::File, key: unknown_path_format_file_path) }
     let(:remote_files) { [tracked_file, untracked_file, lost_and_found_file, unknown_path_format_file] }

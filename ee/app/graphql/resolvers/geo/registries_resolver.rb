@@ -7,7 +7,7 @@ module Resolvers
 
       included do
         def self.replicator_class
-          Gitlab::Geo::Replicator.for_class_name(self.name)
+          Gitlab::Geo::Replicator.for_class_name(name)
         end
 
         delegate :registry_class, :registry_finder_class, to: :replicator_class

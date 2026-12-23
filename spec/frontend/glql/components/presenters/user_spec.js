@@ -23,12 +23,19 @@ describe('UserPresenter', () => {
     expect(link.text()).toBe(`@${MOCK_USER.username}`);
   });
 
-  it('adds current-user class when user is the current user', () => {
-    gon.current_username = MOCK_USER.username;
+  describe('when user is the current user', () => {
+    let link;
 
-    createWrapper({ data: MOCK_USER });
+    beforeEach(() => {
+      gon.current_username = MOCK_USER.username;
 
-    const link = findLink();
-    expect(link.classes('current-user')).toBe(true);
+      createWrapper({ data: MOCK_USER });
+
+      link = findLink();
+    });
+
+    it('adds current-user class', () => {
+      expect(link.classes('current-user')).toBe(true);
+    });
   });
 });

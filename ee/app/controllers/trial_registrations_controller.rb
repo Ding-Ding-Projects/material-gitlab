@@ -17,6 +17,7 @@ class TrialRegistrationsController < RegistrationsController
   before_action :redirect_to_trial, only: [:new], if: :user_signed_in?
 
   feature_category :onboarding
+  urgency :low, [:create]
 
   override :new
   def new

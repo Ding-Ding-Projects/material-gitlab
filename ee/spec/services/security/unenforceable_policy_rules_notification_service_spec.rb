@@ -115,6 +115,28 @@ RSpec.describe Security::UnenforceablePolicyRulesNotificationService, '#execute'
 
       execute
     end
+
+    # Policy syncs run this service as if forced, also for merge requests without policy rules
+    shared_examples 'writes nothing' do
+      specify do
+        writes = ActiveRecord::QueryRecorder.new { execute }.log
+          .grep(%r{\A\s*(?:/\*.*?\*/\s*)?(?:INSERT|UPDATE|DELETE)\b}i)
+
+        expect(writes).to be_empty
+      end
+    end
+
+    context 'with a complete head pipeline' do
+      it_behaves_like 'writes nothing'
+    end
+
+    context 'without a head pipeline' do
+      before do
+        merge_request.update!(head_pipeline: nil)
+      end
+
+      it_behaves_like 'writes nothing'
+    end
   end
 
   context 'when all reports are enforceable' do
@@ -276,7 +298,7 @@ RSpec.describe Security::UnenforceablePolicyRulesNotificationService, '#execute'
 
       it 'updates violation data' do
         expect { execute }.to change { violation.reload.violation_data }
-          .to match(a_hash_including({ 'errors' => ['error' => 'ARTIFACTS_MISSING'] }))
+          .to match(a_hash_including({ 'errors' => [{ 'error' => 'ARTIFACTS_MISSING' }] }))
       end
 
       context 'when pipeline failed' do
@@ -290,7 +312,7 @@ RSpec.describe Security::UnenforceablePolicyRulesNotificationService, '#execute'
 
         it 'updates violation data' do
           expect { execute }.to change { violation.reload.violation_data }
-            .to match(a_hash_including({ 'errors' => ['error' => 'PIPELINE_FAILED'] }))
+            .to match(a_hash_including({ 'errors' => [{ 'error' => 'PIPELINE_FAILED' }] }))
         end
       end
 

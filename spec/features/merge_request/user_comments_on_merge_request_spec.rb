@@ -4,17 +4,21 @@ require 'spec_helper'
 
 RSpec.describe 'User comments on a merge request', :js, feature_category: :code_review_workflow do
   include RepoHelpers
+  include RichTextEditorHelpers
 
-  let(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:user) { create(:user) }
+
   let(:diagramsnet_url) { 'https://embed.diagrams.net' }
   let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
-  let(:user) { create(:user) }
+
+  before_all do
+    project.add_maintainer(user)
+  end
 
   before do
-    project.add_maintainer(user)
     sign_in(user)
-    allow(Gitlab::CurrentSettings).to receive(:diagramsnet_enabled).and_return(true)
-    allow(Gitlab::CurrentSettings).to receive(:diagramsnet_url).and_return(diagramsnet_url)
+    allow(Gitlab::CurrentSettings).to receive_messages(diagramsnet_enabled: true, diagramsnet_url: diagramsnet_url)
 
     visit(merge_request_path(merge_request))
   end
@@ -28,12 +32,23 @@ RSpec.describe 'User comments on a merge request', :js, feature_category: :code_
     wait_for_requests
 
     page.within('.note') do
-      expect(page).to have_content('Comment with a header')
-      expect(page).not_to have_css('#comment-with-a-header')
+      expect(page).to have_text('Comment with a header')
+      expect(page).to have_no_css('#comment-with-a-header')
     end
   end
 
-  it_behaves_like 'rich text editor - common'
+  it 'adds a comment written in the rich text editor', feature_category: :markdown do
+    page.within('.js-main-target-form') do
+      switch_to_content_editor
+      type_in_content_editor '**bold** text'
+      wait_until_hidden_field_is_updated(/\*\*bold\*\* text/)
+      click_button('Comment')
+    end
+
+    page.within('.note') do
+      expect(page).to have_css('strong', text: 'bold')
+    end
+  end
 
   it 'replys to a new comment' do
     page.within('.js-main-target-form') do
@@ -58,8 +73,7 @@ RSpec.describe 'User comments on a merge request', :js, feature_category: :code_
 
   array = [':', '@', '#', '%', '!', '~', '$', '[contact:']
   array.each do |x|
-    it 'handles esc key correctly when atwho is active',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/5867' do
+    it "handles esc key correctly when atwho is active for #{x}" do
       page.within('.js-main-target-form') do
         fill_in('note[note]', with: 'comment 1')
         click_button('Comment')
@@ -70,11 +84,12 @@ RSpec.describe 'User comments on a merge request', :js, feature_category: :code_
       page.within('.note') do
         click_button('Reply to comment')
         fill_in('note[note]', with: x)
+        expect(page).to have_field('note[note]', class: 'at-who-active')
         send_keys :escape
+        expect(page).to have_field('note[note]', with: x)
       end
 
-      wait_for_requests
-      expect(page.html).not_to include('Are you sure you want to cancel creating this comment?')
+      expect(page).to have_no_text('Are you sure you want to cancel creating this comment?')
     end
   end
 
@@ -90,7 +105,7 @@ RSpec.describe 'User comments on a merge request', :js, feature_category: :code_
       send_keys :escape
     end
 
-    expect(page).to have_content('Are you sure you want to cancel creating this comment?')
+    expect(page).to have_text('Are you sure you want to cancel creating this comment?')
   end
 
   it 'loads new comment' do
@@ -102,13 +117,13 @@ RSpec.describe 'User comments on a merge request', :js, feature_category: :code_
     wait_for_requests
 
     page.within('.notes .discussion') do
-      expect(page).to have_content("#{user.name} #{user.to_reference} started a thread")
-      expect(page).to have_content(sample_commit.line_code_path)
-      expect(page).to have_content('Line is wrong')
+      expect(page).to have_text("#{user.name} #{user.to_reference} started a thread")
+      expect(page).to have_text(sample_commit.line_code_path)
+      expect(page).to have_text('Line is wrong')
     end
 
     page.within('.notes-tab .badge') do
-      expect(page).to have_content('1')
+      expect(page).to have_text('1')
     end
   end
 end

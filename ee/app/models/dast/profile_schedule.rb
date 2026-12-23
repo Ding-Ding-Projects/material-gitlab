@@ -16,7 +16,8 @@ class Dast::ProfileSchedule < ::SecApplicationRecord
   belongs_to :dast_profile, class_name: 'Dast::Profile', optional: false, inverse_of: :dast_profile_schedule
   belongs_to :owner, class_name: 'User', optional: true, foreign_key: :user_id
 
-  validates :timezone, presence: true, inclusion: { in: :timezones }
+  validates :timezone, presence: true
+  validate :timezone_is_valid_iana, if: :timezone?
   validates :starts_at, presence: true
   validates :dast_profile_id, uniqueness: true
 
@@ -84,8 +85,12 @@ class Dast::ProfileSchedule < ::SecApplicationRecord
     Gitlab::SidekiqConfig.cron_jobs['app_sec_dast_profile_schedule_worker']['cron']
   end
 
-  def timezones
-    @timezones ||= ActiveSupport::TimeZone.all.map { |tz| tz.tzinfo.identifier }
+  # @note Accepts any IANA identifier, not only those in ActiveSupport::TimeZone.all, so that
+  #   existing rows survive tzdata renames (for example Europe/Kiev to Europe/Kyiv in Rails 8.1).
+  def timezone_is_valid_iana
+    TZInfo::Timezone.get(timezone)
+  rescue TZInfo::InvalidTimezoneIdentifier
+    errors.add(:timezone, :inclusion, value: timezone)
   end
 
   # Plan limit is checked on: :create and if: :will_save_change_to_active?

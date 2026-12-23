@@ -525,12 +525,6 @@ RSpec.describe 'Query.project(fullPath).release(tagName)', feature_category: :re
         it_behaves_like 'no access to editUrl'
       end
 
-      context 'when the user has Reporter permissions' do
-        let(:current_user) { reporter }
-
-        it_behaves_like 'full access to the release field'
-      end
-
       context 'when the user has Developer permissions' do
         let(:current_user) { developer }
 
@@ -608,5 +602,39 @@ RSpec.describe 'Query.project(fullPath).release(tagName)', feature_category: :re
     end
 
     it_behaves_like 'correct release milestone order'
+  end
+
+  describe 'with a fine-grained personal access token' do
+    let_it_be(:project, freeze: false) { create(:project, :repository, :private) }
+    let_it_be(:release, freeze: false) { create(:release, project: project) }
+
+    let(:user) { reporter }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query('tagName'), token: { personal_access_token: pat }) }
+
+    before_all do
+      project.add_reporter(reporter)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_release]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project release] }
+    end
+
+    context 'when the token can read the releases of the project' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: %w[read_project read_release])
+      end
+
+      it 'returns the release', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project, :release, :tag_name)).to eq(release.tag)
+      end
+    end
   end
 end

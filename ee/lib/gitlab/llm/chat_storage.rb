@@ -3,8 +3,6 @@
 module Gitlab
   module Llm
     class ChatStorage
-      include Gitlab::Utils::StrongMemoize
-
       POSTGRESQL_STORAGE = "postgresql"
 
       delegate :messages, :current_thread, :add, :clear!, to: :postgres_storage
@@ -29,7 +27,7 @@ module Gitlab
         return messages unless idx
         return [] unless idx + 1 < messages.size
 
-        messages[idx + 1..]
+        messages[(idx + 1)..]
       end
 
       def messages_up_to(message_id)

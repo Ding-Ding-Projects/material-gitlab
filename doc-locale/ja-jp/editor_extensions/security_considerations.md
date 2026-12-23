@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: ローカルでのエージェント実行においてGitLabエディタ拡張機能を使用する場合のセキュリティに関する考慮事項。
 title: エディタ拡張機能のセキュリティに関する考慮事項
 ---

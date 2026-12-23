@@ -9,9 +9,9 @@ module SCA
     }.with_indifferent_access
 
     attr_reader :id, :name, :url, :dependencies, :spdx_identifier, :classification,
-      :approval_status
+      :approval_status, :classification_reason
 
-    def initialize(reported_license, software_policy, approval_status = nil)
+    def initialize(reported_license, software_policy, approval_status = nil, classification_reason: nil)
       @approval_status = approval_status || software_policy&.approval_status || 'unclassified'
       @id = software_policy&.id
       @name = software_policy&.name || reported_license&.name
@@ -19,6 +19,7 @@ module SCA
       @dependencies = reported_license&.dependencies || []
       @spdx_identifier = software_policy&.spdx_identifier || reported_license&.id
       @classification = approval_status || software_policy&.classification || 'unclassified'
+      @classification_reason = classification_reason
     end
   end
 end

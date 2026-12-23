@@ -10,7 +10,7 @@ RSpec.describe Gitlab::ImportExport::Saver, feature_category: :importers do
   let(:export_path) { "#{archive_path}/export" }
   let(:shared) { project.import_export_shared }
 
-  subject { described_class.new(exportable: project, shared: shared, user: project.creator) }
+  subject(:saver) { described_class.new(exportable: project, shared: shared, user: project.creator) }
 
   before do
     allow(shared).to receive(:base_path).and_return(base_path)
@@ -30,7 +30,7 @@ RSpec.describe Gitlab::ImportExport::Saver, feature_category: :importers do
   it 'saves the repo using object storage' do
     stub_uploads_object_storage(ImportExportUploader)
 
-    subject.save # rubocop:disable Rails/SaveBang
+    saver.save # rubocop:disable Rails/SaveBang -- Saver#save is not an ActiveRecord method
 
     expect(ImportExportUpload.find_by(project: project).export_file.url)
       .to match(%r{/uploads/-/system/import_export_upload/export_file.*})
@@ -63,17 +63,71 @@ RSpec.describe Gitlab::ImportExport::Saver, feature_category: :importers do
         export_archive_exists: anything
       )).and_call_original
 
-    subject.save # rubocop:disable Rails/SaveBang
+    saver.save # rubocop:disable Rails/SaveBang -- Saver#save is not an ActiveRecord method
   end
 
   it 'removes archive path and keeps base path untouched' do
     allow(shared).to receive(:archive_path).and_return(archive_path)
 
-    subject.save # rubocop:disable Rails/SaveBang
+    saver.save # rubocop:disable Rails/SaveBang -- Saver#save is not an ActiveRecord method
 
     expect(FileUtils).not_to have_received(:rm_rf).with(base_path)
     expect(FileUtils).to have_received(:rm_rf).with(archive_path)
-    expect(Dir.exist?(archive_path)).to eq(false)
+    expect(Dir.exist?(archive_path)).to be(false)
+  end
+
+  context 'when an upload is given' do
+    let_it_be(:destination) { create(:project) }
+
+    let(:upload) { ImportExportUpload.new(project: destination, user: project.creator) }
+
+    subject(:saver_with_upload) do
+      described_class.new(exportable: project, shared: shared, user: project.creator, upload: upload)
+    end
+
+    shared_examples 'saves into the given upload' do
+      it 'leaves the exportable uploads alone', :aggregate_failures do
+        expect { saver_with_upload.save }.not_to change { ImportExportUpload.where(project: project).count } # rubocop:disable Rails/SaveBang -- not an ActiveRecord
+
+        expect(upload).to be_persisted
+        expect(upload.project_id).to eq(destination.id)
+        expect(upload.export_file.file).to be_present.and(satisfy(&:exists?))
+        expect(upload.export_file.url).to match(%r{/uploads/-/system/import_export_upload/export_file.*})
+      end
+    end
+
+    it_behaves_like 'saves into the given upload'
+
+    context 'with object storage' do
+      before do
+        stub_uploads_object_storage(ImportExportUploader)
+      end
+
+      it_behaves_like 'saves into the given upload'
+    end
+
+    it 'leaves the existing export of the exportable for the user untouched', :aggregate_failures do
+      existing = create(:import_export_upload, project: project, user: project.creator)
+
+      expect { saver_with_upload.save }.not_to change { existing.reload.attributes } # rubocop:disable Rails/SaveBang -- not an ActiveRecord
+
+      expect(existing[:export_file]).to be_present
+    end
+
+    it 'logs the given upload' do
+      allow(Gitlab::Export::Logger).to receive(:info).and_call_original
+
+      saver_with_upload.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord
+
+      expect(Gitlab::Export::Logger).to have_received(:info).with(
+        hash_including(
+          message: 'Export archive uploaded',
+          upload_id: upload.id,
+          export_file_saved: true,
+          export_file_exists: true
+        )
+      )
+    end
   end
 
   context 'when the export_file column saved but CarrierWave reports no file' do
@@ -92,7 +146,7 @@ RSpec.describe Gitlab::ImportExport::Saver, feature_category: :importers do
         )
       )
 
-      subject.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord
+      saver.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord
     end
   end
 
@@ -112,13 +166,13 @@ RSpec.describe Gitlab::ImportExport::Saver, feature_category: :importers do
         .with(hash_including(message: 'Export archive uploaded', export_archive_exists: false))
         .and_call_original
 
-      subject.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord
+      saver.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord
     end
   end
 
   context 'when save throws an exception' do
     before do
-      expect(subject).to receive(:save_upload).and_raise(SocketError.new)
+      expect(saver).to receive(:save_upload).and_raise(SocketError.new)
     end
 
     it 'logs a saver error' do
@@ -130,7 +184,7 @@ RSpec.describe Gitlab::ImportExport::Saver, feature_category: :importers do
           'correlation_id' => anything
         )).and_call_original
 
-      subject.save # rubocop:disable Rails/SaveBang
+      saver.save # rubocop:disable Rails/SaveBang -- Saver#save is not an ActiveRecord method
     end
   end
 end

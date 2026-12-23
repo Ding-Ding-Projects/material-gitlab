@@ -20,7 +20,10 @@ RSpec.describe InvitesController do
         request
 
         expect(response).to redirect_to(root_path)
-        expect(controller).to set_flash[:alert].to('The invitation can not be found with the provided invite token.')
+        expect(controller).to set_flash[:alert].to(
+          "This invitation link is no longer valid. " \
+            "If you already have access, you'll find the group or project under Your work."
+        )
       end
     end
   end
@@ -162,7 +165,10 @@ RSpec.describe InvitesController do
                 request
 
                 expect(response).to redirect_to(new_user_registration_path(invite_email: member.invite_email))
-                expect(flash[:notice]).to eq 'To accept this invitation, create an account or sign in.'
+                expect(flash[:notice]).to eq(
+                  "You've been invited to join #{member.source.full_name} on GitLab. " \
+                    "To accept, create an account or sign in."
+                )
               end
             end
           end
@@ -172,17 +178,47 @@ RSpec.describe InvitesController do
               member.update!(invite_email: 'bogus_email@example.com')
             end
 
-            it 'indicates an account can be created in notice' do
-              request
-
-              expect(flash[:notice]).to include('create an account or sign in')
-            end
-
             it 'is redirected to a new registration with invite email param and flash message', :aggregate_failures do
               request
 
               expect(response).to redirect_to(new_user_registration_path(invite_email: member.invite_email))
-              expect(flash[:notice]).to eq 'To accept this invitation, create an account or sign in.'
+              expect(flash[:notice]).to eq(
+                "You've been invited to join #{member.source.full_name} on GitLab. " \
+                  "To accept, create an account or sign in."
+              )
+            end
+
+            context 'when the member has an inviter' do
+              let_it_be(:inviter) { create(:user, name: 'Jane Doe') }
+
+              before do
+                member.update!(created_by: inviter)
+              end
+
+              it 'names the inviter and the project in the notice' do
+                request
+
+                expect(flash[:notice]).to eq(
+                  "Jane Doe invited you to join #{member.source.full_name} on GitLab. " \
+                    "To accept, create an account or sign in."
+                )
+              end
+
+              context 'when the member source is a subgroup' do
+                let_it_be(:parent_group) { create(:group, name: 'Acme') }
+                let_it_be(:subgroup) { create(:group, name: 'Billing', parent: parent_group) }
+                let_it_be(:group_member) { create(:group_member, :invited, source: subgroup, created_by: inviter) }
+                let(:raw_invite_token) { group_member.raw_invite_token }
+
+                it 'names the subgroup by its full path in the notice' do
+                  request
+
+                  expect(flash[:notice]).to eq(
+                    "Jane Doe invited you to join Acme / Billing on GitLab. " \
+                      "To accept, create an account or sign in."
+                  )
+                end
+              end
             end
 
             it 'sets session keys for auto email confirmation on sign up' do

@@ -98,18 +98,28 @@ describe('JobDetailsPopover', () => {
       expect(findGlPopover().props('show')).toBe(true);
     });
 
-    it('emits mouseenter when hovering popover content', async () => {
-      createComponent();
-      await waitForPromises();
-      await findPopoverContent().trigger('mouseenter');
-      expect(wrapper.emitted('mouseenter')).toHaveLength(1);
+    describe('when hovering popover content', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('emits mouseenter', async () => {
+        await findPopoverContent().trigger('mouseenter');
+        expect(wrapper.emitted('mouseenter')).toHaveLength(1);
+      });
     });
 
-    it('emits mouseleave when leaving popover content', async () => {
-      createComponent();
-      await waitForPromises();
-      await findPopoverContent().trigger('mouseleave');
-      expect(wrapper.emitted('mouseleave')).toHaveLength(1);
+    describe('when leaving popover content', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('emits mouseleave', async () => {
+        await findPopoverContent().trigger('mouseleave');
+        expect(wrapper.emitted('mouseleave')).toHaveLength(1);
+      });
     });
   });
 
@@ -128,29 +138,39 @@ describe('JobDetailsPopover', () => {
   });
 
   describe('error handling', () => {
-    it('shows error message when query fails', async () => {
-      const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
-      createComponent({ jobDetailsResolver: errorResolver });
-      await waitForPromises();
-      expect(wrapper.text()).toContain('Failed to load scan details');
+    describe('when query fails', () => {
+      beforeEach(async () => {
+        const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
+        createComponent({ jobDetailsResolver: errorResolver });
+        await waitForPromises();
+      });
+
+      it('shows error message', () => {
+        expect(wrapper.text()).toContain('Failed to load scan details');
+      });
     });
   });
 
   describe('job data rendering', () => {
-    it('renders TroubleshootJobData with correct props when job data is loaded', async () => {
-      createComponent();
-      await waitForPromises();
-      wrapper.vm.jobData = mockJobData;
-      wrapper.vm.errorMessage = null;
-      await nextTick();
+    describe('when job data is loaded', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findTroubleshootJobData().exists()).toBe(true);
-      expect(findTroubleshootJobData().props()).toMatchObject({
-        name: mockJobData.name,
-        status: mockJobData.status,
-        duration: mockJobData.duration,
-        source: mockJobData.source,
-        pipeline: mockJobData.pipeline,
+      it('renders TroubleshootJobData with correct props', async () => {
+        wrapper.vm.jobData = mockJobData;
+        wrapper.vm.errorMessage = null;
+        await nextTick();
+
+        expect(findTroubleshootJobData().exists()).toBe(true);
+        expect(findTroubleshootJobData().props()).toMatchObject({
+          name: mockJobData.name,
+          status: mockJobData.status,
+          duration: mockJobData.duration,
+          source: mockJobData.source,
+          pipeline: mockJobData.pipeline,
+        });
       });
     });
   });
@@ -166,7 +186,7 @@ describe('JobDetailsPopover', () => {
 
         expect(findButton().props('category')).toBe('secondary');
         expect(findButton().props('variant')).toBe('default');
-        expect(findButton().text()).toContain('View job #');
+        expect(findButton().text()).toBe('View job #123');
       });
 
       it('renders button as a link to the job page', async () => {
@@ -178,74 +198,58 @@ describe('JobDetailsPopover', () => {
         expect(findButton().props('href')).toBe(mockJobData.webPath);
       });
 
-      it('does not emit open-drawer when button is clicked', async () => {
-        createComponent();
-        await waitForPromises();
-        wrapper.vm.jobData = mockJobData;
-        wrapper.vm.errorMessage = null;
-        await nextTick();
-
-        await findButton().trigger('click');
-        expect(wrapper.emitted('open-drawer')).toBeUndefined();
-      });
-    });
-
-    describe('when status is failed or warning', () => {
-      it.each([
-        ['failed', mockFailedJobData],
-        ['warning', mockWarningJobData],
-      ])(
-        'renders a primary (Troubleshoot failure) button when status is %s',
-        async (_, jobData) => {
-          createComponent({
-            jobDetailsResolver: createJobDetailsResolver(jobData),
-            status: jobData.status,
-          });
+      describe('when button is clicked', () => {
+        beforeEach(async () => {
+          createComponent();
           await waitForPromises();
-          await nextTick();
-          wrapper.vm.jobData = jobData;
-          wrapper.vm.errorMessage = null;
-          await nextTick();
-
-          expect(findButton().props('category')).toBe('primary');
-          expect(findButton().props('variant')).toBe('confirm');
-        },
-      );
-
-      it.each([
-        ['failed', mockFailedJobData],
-        ['warning', mockWarningJobData],
-      ])('does not render button as a link when status is %s', async (_, jobData) => {
-        createComponent({
-          jobDetailsResolver: createJobDetailsResolver(jobData),
-          status: jobData.status,
         });
-        await waitForPromises();
-        wrapper.vm.errorMessage = null;
-        await nextTick();
 
-        expect(findButton().props('href')).toBeUndefined();
-      });
-
-      it.each([
-        ['failed', mockFailedJobData],
-        ['warning', mockWarningJobData],
-      ])(
-        'emits open-drawer with job data when button is clicked and status is %s',
-        async (_, jobData) => {
-          createComponent({
-            jobDetailsResolver: createJobDetailsResolver(jobData),
-            status: jobData.status,
-          });
-          await waitForPromises();
-          wrapper.vm.jobData = jobData;
+        it('does not emit open-drawer', async () => {
+          wrapper.vm.jobData = mockJobData;
           wrapper.vm.errorMessage = null;
           await nextTick();
 
           await findButton().trigger('click');
-          expect(wrapper.emitted('open-drawer')).toHaveLength(1);
-        },
-      );
+          expect(wrapper.emitted('open-drawer')).toBeUndefined();
+        });
+      });
+    });
+
+    describe('when status is failed or warning', () => {
+      describe.each([
+        ['failed', mockFailedJobData],
+        ['warning', mockWarningJobData],
+      ])('and the status is %s', (_, jobData) => {
+        beforeEach(async () => {
+          createComponent({
+            jobDetailsResolver: createJobDetailsResolver(jobData),
+            status: jobData.status,
+          });
+          await waitForPromises();
+          wrapper.vm.jobData = jobData;
+          wrapper.vm.errorMessage = null;
+          await nextTick();
+        });
+
+        it('renders a primary (Troubleshoot failure) button', () => {
+          expect(findButton().props('category')).toBe('primary');
+          expect(findButton().props('variant')).toBe('confirm');
+        });
+
+        it('does not render the button as a link', () => {
+          expect(findButton().props('href')).toBeUndefined();
+        });
+
+        describe('and the button is clicked', () => {
+          beforeEach(async () => {
+            await findButton().trigger('click');
+          });
+
+          it('emits open-drawer with job data', () => {
+            expect(wrapper.emitted('open-drawer')).toHaveLength(1);
+          });
+        });
+      });
     });
   });
 

@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: パッケージレジストリのHelmチャート
 ---
 
@@ -136,4 +136,4 @@ helm repo update
 
 ### `helm push`でエラーが発生する {#helm-push-results-in-an-error}
 
-Helm 3.7では、`helm-push`プラグインに破壊的な変更が導入されました。`helm cm-push`を使用するように[Chart Museumプラグイン](https://github.com/chartmuseum/helm-push/#readme)を更新できます。
+Helm 3.7では、`helm-push`プラグインに破壊的変更が導入されました。`helm cm-push`を使用するように[Chart Museumプラグイン](https://github.com/chartmuseum/helm-push/#readme)を更新できます。

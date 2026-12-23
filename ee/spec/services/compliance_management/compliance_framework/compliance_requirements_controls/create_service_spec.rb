@@ -105,6 +105,21 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
         expect(control.ping_enabled).to be(true)
       end
 
+      context 'when the expression is omitted' do
+        subject(:control_creator) do
+          described_class.new(requirement: requirement, params: params.except(:expression),
+            current_user: current_user)
+        end
+
+        it 'creates the control with the predefined expression', :aggregate_failures do
+          response = control_creator.execute
+
+          expect(response.success?).to be true
+          expect(response.payload[:control].expression_as_hash(symbolize_names: true))
+            .to eq({ field: 'minimum_approvals_required', operator: '>=', value: 2 })
+        end
+      end
+
       context 'when ping_enabled is explicitly set to true' do
         let(:params_with_ping_enabled) { params.merge(ping_enabled: true) }
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::FlowTriggers::EventTriggerService, feature_category: :duo_agent_platform do
+RSpec.describe Ai::FlowTriggers::EventTriggerService, feature_category: :dap_triggers do
   let_it_be(:project) { create(:project, :repository, :in_group) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
 
@@ -17,8 +17,10 @@ RSpec.describe Ai::FlowTriggers::EventTriggerService, feature_category: :duo_age
     allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
 
     if current_user
-      allow(current_user).to receive(:allowed_to_use?)
-        .with(:duo_agent_platform, root_namespace: project.root_ancestor).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?)
+          .with(:duo_agent_platform, root_namespace: project.root_ancestor).and_return(true)
+      end
     end
   end
 
@@ -35,7 +37,8 @@ RSpec.describe Ai::FlowTriggers::EventTriggerService, feature_category: :duo_age
         run_service = instance_double(::Ai::FlowTriggers::RunService, execute: nil)
         flow_triggers.each do |flow_trigger|
           expect(::Ai::FlowTriggers::RunService).to receive(:new)
-            .with(project: project, current_user: current_user, flow_trigger: flow_trigger, resource: nil)
+            .with(project: project, current_user: current_user, flow_trigger: flow_trigger, resource: nil,
+              parent_workflow: nil)
             .and_return(run_service)
         end
 
@@ -48,6 +51,106 @@ RSpec.describe Ai::FlowTriggers::EventTriggerService, feature_category: :duo_age
         expect(run_service).to receive(:execute).twice.with({ input: data.to_json, event: event })
 
         execute
+      end
+
+      context 'when one trigger raises' do
+        it 'runs the later triggers and tracks the error', :aggregate_failures do
+          pipeline = create(:ci_pipeline, project: project)
+          data[:object_attributes] = { id: pipeline.id }
+
+          executed_ids = []
+          allow(::Ai::FlowTriggers::RunService).to receive(:new) do |flow_trigger:, **_|
+            run_service = instance_double(::Ai::FlowTriggers::RunService)
+            allow(run_service).to receive(:execute) do
+              executed_ids << flow_trigger.id
+              raise StandardError, 'boom' if executed_ids.size == 1
+            end
+            run_service
+          end
+
+          expect(Gitlab::ErrorTracking).to receive(:track_exception).once do |error, extra|
+            expect(error).to be_a(StandardError)
+            expect(error.message).to eq('boom')
+            expect(extra).to eq(
+              flow_trigger_id: executed_ids.first,
+              project_id: project.id,
+              resource_id: pipeline.id
+            )
+          end
+
+          expect { execute }.not_to raise_error
+          expect(executed_ids.size).to eq(2)
+        end
+
+        it 'tracks a filter raise and still runs the later triggers', :aggregate_failures do
+          evaluations = 0
+          raised_trigger_id = nil
+
+          allow(::Ai::FlowTriggers::FilterEvaluator).to receive(:new).and_wrap_original do |method, **kwargs|
+            evaluator = method.call(**kwargs)
+            allow(evaluator).to receive(:allowed?) do
+              evaluations += 1
+              if evaluations == 1
+                raised_trigger_id = kwargs[:flow_trigger].id
+                raise StandardError, 'filter boom'
+              end
+
+              true
+            end
+            evaluator
+          end
+
+          run_service = instance_double(::Ai::FlowTriggers::RunService, execute: nil)
+          expect(::Ai::FlowTriggers::RunService).to receive(:new).once.and_return(run_service)
+          expect(run_service).to receive(:execute).once
+
+          expect(Gitlab::ErrorTracking).to receive(:track_exception).once.with(
+            an_instance_of(StandardError).and(having_attributes(message: 'filter boom')),
+            flow_trigger_id: a_kind_of(Integer),
+            project_id: project.id,
+            resource_id: nil
+          ) do |_error, extra|
+            expect(extra[:flow_trigger_id]).to eq(raised_trigger_id)
+          end
+
+          expect { execute }.not_to raise_error
+        end
+      end
+
+      context 'with a parent workflow' do
+        let_it_be(:parent_workflow) { create(:duo_workflows_workflow, project: project, user: current_user) }
+
+        subject(:execute) do
+          described_class.new(
+            project: project, current_user: current_user, event: event, data: data, parent_workflow: parent_workflow
+          ).execute
+        end
+
+        it 'passes the parent workflow to RunService' do
+          run_service = instance_double(::Ai::FlowTriggers::RunService, execute: nil)
+          allow(::Ai::FlowTriggers::RunService).to receive(:new).and_return(run_service)
+
+          execute
+
+          expect(::Ai::FlowTriggers::RunService).to have_received(:new)
+            .with(hash_including(parent_workflow: parent_workflow)).twice
+        end
+      end
+
+      context 'when a flow trigger is inactive' do
+        before do
+          flow_triggers.first.update!(active: false)
+        end
+
+        it 'runs only the active trigger' do
+          run_service = instance_double(::Ai::FlowTriggers::RunService, execute: nil)
+          expect(::Ai::FlowTriggers::RunService).to receive(:new)
+            .with(project: project, current_user: current_user, flow_trigger: flow_triggers.second, resource: nil,
+              parent_workflow: nil)
+            .and_return(run_service)
+
+          execute
+        end
       end
 
       context 'when the current user is not permitted to trigger AI flows' do
@@ -79,7 +182,8 @@ RSpec.describe Ai::FlowTriggers::EventTriggerService, feature_category: :duo_age
           run_service = instance_double(::Ai::FlowTriggers::RunService, execute: nil)
           flow_triggers.each do |flow_trigger|
             expect(::Ai::FlowTriggers::RunService).to receive(:new)
-              .with(project: project, current_user: current_user, flow_trigger: flow_trigger, resource: pipeline)
+              .with(project: project, current_user: current_user, flow_trigger: flow_trigger, resource: pipeline,
+                parent_workflow: nil)
               .and_return(run_service)
           end
 
@@ -99,7 +203,8 @@ RSpec.describe Ai::FlowTriggers::EventTriggerService, feature_category: :duo_age
             run_service = instance_double(::Ai::FlowTriggers::RunService, execute: nil)
             flow_triggers.each do |flow_trigger|
               expect(::Ai::FlowTriggers::RunService).to receive(:new)
-                .with(project: project, current_user: current_user, flow_trigger: flow_trigger, resource: nil)
+                .with(project: project, current_user: current_user, flow_trigger: flow_trigger, resource: nil,
+                  parent_workflow: nil)
                 .and_return(run_service)
             end
 
@@ -359,6 +464,140 @@ RSpec.describe Ai::FlowTriggers::EventTriggerService, feature_category: :duo_age
         expect(::Ai::FlowTriggers::RunService).not_to receive(:new)
 
         execute
+      end
+    end
+
+    context 'with an inherited group trigger' do
+      let_it_be(:group) { project.group }
+      let_it_be(:inheritance_consumer) { create(:ai_catalog_item_consumer, :inheritance, group: group) }
+      let_it_be(:inherited_trigger) do
+        create(:ai_flow_trigger, :for_inheritance_consumer,
+          group: group,
+          ai_catalog_item_consumer: inheritance_consumer,
+          event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]])
+      end
+
+      it 'initializes RunService for the inherited trigger' do
+        run_service = instance_double(::Ai::FlowTriggers::RunService, execute: nil)
+        expect(::Ai::FlowTriggers::RunService).to receive(:new).with(
+          hash_including(flow_trigger: inherited_trigger)
+        ).and_return(run_service)
+
+        execute
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+        end
+
+        it 'does not initialize RunService for the inherited trigger' do
+          expect(::Ai::FlowTriggers::RunService).not_to receive(:new)
+
+          execute
+        end
+      end
+    end
+
+    context 'with a webhook event type' do
+      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+      let_it_be(:issue) { create(:issue, project: project) }
+      let_it_be(:other_project_merge_request) { create(:merge_request) }
+
+      let(:run_service) { instance_double(::Ai::FlowTriggers::RunService, execute: nil) }
+
+      before do
+        create(:ai_flow_trigger, project: project, event_types: [::Ai::FlowTrigger::EVENT_TYPES[event]])
+        allow(::Ai::FlowTriggers::RunService).to receive(:new).and_return(run_service)
+      end
+
+      shared_examples 'passing the resource to RunService' do
+        it 'passes the resource' do
+          execute
+
+          expect(::Ai::FlowTriggers::RunService).to have_received(:new).with(hash_including(resource: resource))
+        end
+      end
+
+      context 'for merge_request_hooks' do
+        let(:event) { :merge_request_hooks }
+        let(:data) { { user: { id: current_user.id }, object_attributes: { id: merge_request.id } } }
+
+        it_behaves_like 'passing the resource to RunService' do
+          let(:resource) { merge_request }
+        end
+
+        it 'passes the payload as the run input' do
+          execute
+
+          expect(run_service).to have_received(:execute).with({ input: data.to_json, event: :merge_request_hooks })
+        end
+
+        context 'when the merge request belongs to another project' do
+          let(:data) { { user: { id: current_user.id }, object_attributes: { id: other_project_merge_request.id } } }
+
+          it_behaves_like 'passing the resource to RunService' do
+            let(:resource) { nil }
+          end
+        end
+      end
+
+      context 'for issue_hooks' do
+        let(:event) { :issue_hooks }
+        let(:data) { { user: { id: current_user.id }, object_attributes: { id: issue.id } } }
+
+        it_behaves_like 'passing the resource to RunService' do
+          let(:resource) { issue }
+        end
+      end
+
+      context 'for note_hooks' do
+        let(:event) { :note_hooks }
+        let(:data) { { user: { id: current_user.id }, object_attributes: { id: note.id } } }
+
+        context 'with a note on a merge request' do
+          let(:note) { create(:note_on_merge_request, noteable: merge_request, project: project) }
+
+          it_behaves_like 'passing the resource to RunService' do
+            let(:resource) { merge_request }
+          end
+        end
+
+        context 'with a note on an issue' do
+          let(:note) { create(:note_on_issue, noteable: issue, project: project) }
+
+          it_behaves_like 'passing the resource to RunService' do
+            let(:resource) { issue }
+          end
+        end
+
+        context 'when the note belongs to another project' do
+          let(:note) do
+            create(:note_on_merge_request, noteable: other_project_merge_request,
+              project: other_project_merge_request.project)
+          end
+
+          it_behaves_like 'passing the resource to RunService' do
+            let(:resource) { nil }
+          end
+        end
+
+        context 'with a note on a commit' do
+          let(:note) { create(:note_on_commit, project: project) }
+
+          it_behaves_like 'passing the resource to RunService' do
+            let(:resource) { nil }
+          end
+        end
+      end
+
+      context 'for wiki_page_hooks' do
+        let(:event) { :wiki_page_hooks }
+        let(:data) { { user: { id: current_user.id }, object_attributes: { id: issue.id } } }
+
+        it_behaves_like 'passing the resource to RunService' do
+          let(:resource) { nil }
+        end
       end
     end
   end

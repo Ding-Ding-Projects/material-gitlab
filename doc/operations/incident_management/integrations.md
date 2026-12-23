@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use webhooks to receive alerts from external sources, map alert fields, trigger test alerts, and integrate with tools like Prometheus and Opsgenie.
 title: Integrations
 ---
@@ -89,7 +89,7 @@ correct information in the [Alert list](alerts.md#alert-list) and the
 [Alert Details page](alerts.md#alert-details-page), map your alert's fields to
 GitLab fields when you [create an HTTP endpoint](#alerting-endpoints):
 
-![Alert Management List](img/custom_alert_mapping_v13_11.png)
+![Form that maps GitLab alert keys, such as title, severity, and start time, to fields in your alert payload.](img/custom_alert_mapping_v13_11.png)
 
 ### Add integration credentials to Alertmanager (Prometheus integrations only)
 
@@ -394,7 +394,7 @@ and details pages.
 
 If the existing alert is already `resolved`, GitLab creates a new alert instead.
 
-![Alert Management List](img/alert_list_v13_1.png)
+![Alert list with an Events column that shows how many alerts are grouped into each alert.](img/alert_list_v13_1.png)
 
 ## Recovery alerts
 
@@ -424,7 +424,7 @@ You can also configure the associated [incident to be closed automatically](mana
 > [HTTP endpoint integrations](#single-alerting-endpoint) so you can see alerts in
 > the GitLab interface.
 
-You can monitor alerts using a GitLab integration with [Opsgenie](https://www.atlassian.com/software/opsgenie).
+You can monitor alerts using a GitLab integration with [Opsgenie](https://www.atlassian.com/software/opsgenie/migration).
 
 If you enable the Opsgenie integration, you can't have other GitLab alert
 services

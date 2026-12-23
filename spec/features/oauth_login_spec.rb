@@ -7,7 +7,7 @@ RSpec.describe 'OAuth Login', :with_current_organization, :allow_forgery_protect
 
   def enter_code(code)
     fill_in 'user_otp_attempt', with: code
-    click_button 'Verify code'
+    click_button s_('TwoFactorAuth|Verify code')
   end
 
   def stub_omniauth_config(provider)
@@ -16,14 +16,21 @@ RSpec.describe 'OAuth Login', :with_current_organization, :allow_forgery_protect
   end
 
   providers = [:google_oauth2, :auth0, :salesforce]
+  additional_info_by_provider = { salesforce: { extra: { email_verified: true } } }
 
   around do |example|
     with_omniauth_full_host { example.run }
   end
 
-  def expect_login_with_provider(provider, remember_me: false, enter_two_factor: false, additional_info: {})
+  def expect_login_with_provider(provider, remember_me: false, additional_info: {})
     login_via(provider.to_s, user, uid, remember_me: remember_me, additional_info: additional_info)
-    enter_code(user.current_otp) if enter_two_factor
+
+    expect(page).to have_current_path root_path, ignore_query: true
+  end
+
+  def expect_two_factor_login_with_provider(provider, remember_me: false, additional_info: {})
+    login_via(provider.to_s, user, uid, remember_me: remember_me, additional_info: additional_info)
+    enter_code(user.current_otp)
 
     expect(page).to have_current_path root_path, ignore_query: true
   end
@@ -34,7 +41,7 @@ RSpec.describe 'OAuth Login', :with_current_organization, :allow_forgery_protect
       let(:user) { create(:omniauth_user, extern_uid: uid, provider: provider.to_s) }
       let(:two_factor_user) { create(:omniauth_user, :two_factor, extern_uid: uid, provider: provider.to_s) }
 
-      provider == :salesforce ? let(:additional_info) { { extra: { email_verified: true } } } : let(:additional_info) { {} }
+      let(:additional_info) { additional_info_by_provider.fetch(provider, {}) }
 
       before do
         stub_omniauth_config(provider)
@@ -50,12 +57,12 @@ RSpec.describe 'OAuth Login', :with_current_organization, :allow_forgery_protect
 
         it 'when bypass-two-factor is enabled' do
           allow(Gitlab.config.omniauth).to receive_messages(allow_bypass_two_factor: true)
-          expect_login_with_provider(provider, enter_two_factor: false, additional_info: additional_info)
+          expect_login_with_provider(provider, additional_info: additional_info)
         end
 
         it 'when bypass-two-factor is disabled' do
           allow(Gitlab.config.omniauth).to receive_messages(allow_bypass_two_factor: false)
-          expect_login_with_provider(provider, enter_two_factor: true, additional_info: additional_info)
+          expect_two_factor_login_with_provider(provider, additional_info: additional_info)
         end
       end
 
@@ -75,7 +82,7 @@ RSpec.describe 'OAuth Login', :with_current_organization, :allow_forgery_protect
           let(:user) { two_factor_user }
 
           it 'remembers the user after a browser restart' do
-            expect_login_with_provider(provider, remember_me: true, enter_two_factor: true, additional_info: additional_info)
+            expect_two_factor_login_with_provider(provider, remember_me: true, additional_info: additional_info)
 
             clear_browser_session
 
@@ -101,7 +108,7 @@ RSpec.describe 'OAuth Login', :with_current_organization, :allow_forgery_protect
           let(:user) { two_factor_user }
 
           it 'does not remember the user after a browser restart' do
-            expect_login_with_provider(provider, enter_two_factor: true, additional_info: additional_info)
+            expect_two_factor_login_with_provider(provider, additional_info: additional_info)
 
             clear_browser_session
 
@@ -160,7 +167,7 @@ RSpec.describe 'OAuth Login', :with_current_organization, :allow_forgery_protect
         visit "#{Gitlab::Routing.url_helpers.oauth_authorization_url(params)}#a_test-hash"
 
         expect(page).to have_current_path(oauth_authorization_path(params))
-        expect(page).to have_selector("a[href^='#{redirect_uri}']")
+        expect(page).to have_css("a[href^='#{redirect_uri}']")
       end
     end
   end

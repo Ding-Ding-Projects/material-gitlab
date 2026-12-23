@@ -4,14 +4,17 @@ module AppSec
   module Dast
     module ScannerProfiles
       class DestroyService < ::BaseService
-        include Gitlab::Allowable
-
         def execute(id:)
           return unauthorized unless can_delete_scanner_profile?
 
           dast_scanner_profile = find_dast_scanner_profile(id)
-          return ServiceResponse.error(message: _('Scanner profile not found for given parameters')) unless dast_scanner_profile
-          return ServiceResponse.error(message: format(_('Cannot delete %{profile_name} referenced in security policy'), profile_name: dast_scanner_profile.name)) if referenced_in_security_policy?(dast_scanner_profile)
+          unless dast_scanner_profile
+            return ServiceResponse.error(message: _('Scanner profile not found for given parameters'))
+          end
+
+          if referenced_in_security_policy?(dast_scanner_profile)
+            return ServiceResponse.error(message: format(_('Cannot delete %{profile_name} referenced in security policy'), profile_name: dast_scanner_profile.name))
+          end
 
           if dast_scanner_profile.destroy
             create_audit_event(dast_scanner_profile)
@@ -33,7 +36,7 @@ module AppSec
         end
 
         def can_delete_scanner_profile?
-          can?(current_user, :create_on_demand_dast_scan, project)
+          Ability.allowed?(current_user, :create_on_demand_dast_scan, project)
         end
 
         def find_dast_scanner_profile(id)

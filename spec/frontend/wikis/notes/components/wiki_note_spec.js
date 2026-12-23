@@ -211,20 +211,23 @@ describe('WikiNote', () => {
       });
     });
 
-    it('renders note actions without resolve button when the user cannot resolve', () => {
-      const noteWithoutPermission = {
-        ...note,
-        userPermissions: {
-          ...note.userPermissions,
-          resolveNote: false,
-        },
-      };
+    describe('when the user cannot resolve', () => {
+      beforeEach(() => {
+        const noteWithoutPermission = {
+          ...note,
+          userPermissions: {
+            ...note.userPermissions,
+            resolveNote: false,
+          },
+        };
+        wrapper = createWrapper({ note: noteWithoutPermission });
+      });
 
-      wrapper = createWrapper({ note: noteWithoutPermission });
+      it('renders note actions without resolve button', () => {
+        const noteActions = wrapper.findComponent(NoteActions);
 
-      const noteActions = wrapper.findComponent(NoteActions);
-
-      expect(noteActions.props('canResolve')).not.toBe(true);
+        expect(noteActions.props('canResolve')).not.toBe(true);
+      });
     });
 
     it('renders note body correctly', () => {
@@ -256,15 +259,19 @@ describe('WikiNote', () => {
       expect(awardsList.props().awards).toMatchObject([awardEmoji]);
     });
 
-    it('should pass canAwardEmoji prop as false when user cannot award emoji', () => {
-      noteWithEmojiAward.userPermissions.awardEmoji = false;
-      wrapper = createWrapper({ note: noteWithEmojiAward });
+    describe('when user cannot award emoji', () => {
+      beforeEach(() => {
+        noteWithEmojiAward.userPermissions.awardEmoji = false;
+        wrapper = createWrapper({ note: noteWithEmojiAward });
+      });
 
-      const noteActions = wrapper.findComponent(NoteActions);
-      expect(noteActions.props('canAwardEmoji')).toBe(false);
+      it('should pass canAwardEmoji prop as false', () => {
+        const noteActions = wrapper.findComponent(NoteActions);
+        expect(noteActions.props('canAwardEmoji')).toBe(false);
+      });
     });
 
-    it('should pass canAwardEmoji prop to NoteActions as true when user can award emoji', () => {
+    it('should pass canAwardEmoji prop to NoteActions as true if the user can award emoji', () => {
       const noteActions = wrapper.findComponent(NoteActions);
       expect(noteActions.props('canAwardEmoji')).toBe(true);
     });
@@ -275,33 +282,45 @@ describe('WikiNote', () => {
       wrapper = createWrapper({ note });
     });
 
-    it('should emit reply when reply event is fired from note actions', () => {
-      const noteActions = wrapper.findComponent(NoteActions);
-      noteActions.vm.$emit('reply');
-
-      expect(Boolean(wrapper.emitted('reply'))).toBe(true);
-    });
-
-    it('should pass prop "showReply" as true to note actions when user can reply', () => {
-      wrapper = createWrapper({ note });
-
-      const noteActions = wrapper.findComponent(NoteActions);
-      expect(noteActions.props().showReply).toBe(true);
-    });
-
-    it('should pass prop "showReply" as false to note actions when user cannot reply', () => {
-      wrapper = createWrapper({
-        note: {
-          ...note,
-          userPermissions: {
-            ...note.userPermissions,
-            createNote: false,
-          },
-        },
+    describe('when reply event is fired from note actions', () => {
+      beforeEach(() => {
+        const noteActions = wrapper.findComponent(NoteActions);
+        noteActions.vm.$emit('reply');
       });
 
-      const noteActions = wrapper.findComponent(NoteActions);
-      expect(noteActions.props().showReply).toBe(false);
+      it('should emit reply', () => {
+        expect(Boolean(wrapper.emitted('reply'))).toBe(true);
+      });
+    });
+
+    describe('when user can reply', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({ note });
+      });
+
+      it('should pass prop "showReply" as true to note actions', () => {
+        const noteActions = wrapper.findComponent(NoteActions);
+        expect(noteActions.props().showReply).toBe(true);
+      });
+    });
+
+    describe('when user cannot reply', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({
+          note: {
+            ...note,
+            userPermissions: {
+              ...note.userPermissions,
+              createNote: false,
+            },
+          },
+        });
+      });
+
+      it('should pass prop "showReply" as false to note actions', () => {
+        const noteActions = wrapper.findComponent(NoteActions);
+        expect(noteActions.props().showReply).toBe(false);
+      });
     });
 
     describe('user cannot edit', () => {
@@ -366,25 +385,39 @@ describe('WikiNote', () => {
           expect(noteBody.props().isEditing).toBe(true);
         });
 
-        it('should clear draft when isEditing is set to false', () => {
-          const clearDraftSpy = jest.spyOn(autosave, 'clearDraft');
-          wrapper.vm.toggleEditing(false);
+        describe('when isEditing is set to false', () => {
+          let clearDraftSpy;
 
-          expect(clearDraftSpy).toHaveBeenCalled();
+          beforeEach(() => {
+            clearDraftSpy = jest.spyOn(autosave, 'clearDraft');
+            wrapper.vm.toggleEditing(false);
+          });
+
+          it('should clear draft', () => {
+            expect(clearDraftSpy).toHaveBeenCalled();
+          });
         });
 
-        it('should pass down isEditing as false when cancel-edit event is fired from note body component', async () => {
-          wrapper.findComponent(NoteBody).vm.$emit('cancel-edit');
+        describe('when cancel-edit event is fired from note body component', () => {
+          beforeEach(async () => {
+            wrapper.findComponent(NoteBody).vm.$emit('cancel-edit');
+            await nextTick();
+          });
 
-          await nextTick();
-          expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(false);
+          it('should pass down isEditing as false', () => {
+            expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(false);
+          });
         });
 
-        it('should pass down isEditing as false when creating-note-success event is fired from note body component', async () => {
-          wrapper.findComponent(NoteBody).vm.$emit('creating-note-success');
+        describe('when creating-note-success event is fired from note body component', () => {
+          beforeEach(async () => {
+            wrapper.findComponent(NoteBody).vm.$emit('creating-note-success');
+            await nextTick();
+          });
 
-          await nextTick();
-          expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(false);
+          it('should pass down isEditing as false', () => {
+            expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(false);
+          });
         });
       });
 
@@ -393,11 +426,15 @@ describe('WikiNote', () => {
           expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(false);
         });
 
-        it('should pass down isEditing true when edit event is fired from note actions', async () => {
-          wrapper.findComponent(NoteActions).vm.$emit('edit');
+        describe('when edit event is fired from note actions', () => {
+          beforeEach(async () => {
+            wrapper.findComponent(NoteActions).vm.$emit('edit');
+            await nextTick();
+          });
 
-          await nextTick();
-          expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(true);
+          it('should pass down isEditing true', () => {
+            expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(true);
+          });
         });
       });
 
@@ -414,26 +451,33 @@ describe('WikiNote', () => {
           verifyEditingOrDeletingStyles(true);
         });
 
-        it('should pass isEditing down as true and remove spinner when creating-note-done event is fired from note body component', async () => {
-          wrapper.findComponent(NoteBody).vm.$emit('creating-note-done');
+        describe('when creating-note-done event is fired from note body component', () => {
+          beforeEach(async () => {
+            wrapper.findComponent(NoteBody).vm.$emit('creating-note-done');
+            await nextTick();
+          });
 
-          await nextTick();
-          expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(false);
-          expect(wrapper.findComponent(NoteHeader).props('showSpinner')).toBe(false);
+          it('should pass isEditing down as false and remove spinner', () => {
+            expect(wrapper.findComponent(NoteBody).props('isEditing')).toBe(false);
+            expect(wrapper.findComponent(NoteHeader).props('showSpinner')).toBe(false);
+          });
         });
       });
 
       describe('when not updating', () => {
-        it('should add editing styles when creating-note-start event is fired from note body component', async () => {
-          wrapper.findComponent(NoteBody).vm.$emit('creating-note-start');
-          await nextTick();
-          verifyEditingOrDeletingStyles();
-        });
+        describe('when creating-note-start event is fired from note body component', () => {
+          beforeEach(async () => {
+            wrapper.findComponent(NoteBody).vm.$emit('creating-note-start');
+            await nextTick();
+          });
 
-        it('should show spinner on note header when creating-note-start event is fired from note body component', async () => {
-          wrapper.findComponent(NoteBody).vm.$emit('creating-note-start');
-          await nextTick();
-          verifyShowSpinner();
+          it('should add editing styles', () => {
+            verifyEditingOrDeletingStyles();
+          });
+
+          it('should show spinner on note header', () => {
+            verifyShowSpinner();
+          });
         });
 
         it('shoould not show spinner on note header', () => {
@@ -490,7 +534,7 @@ describe('WikiNote', () => {
             });
           });
 
-          it('should handle error appropriately when delete note is not successful', async () => {
+          it('should handle error appropriately if deleting the note fails', async () => {
             jest.spyOn(confirmViaGLModal, 'confirmAction').mockImplementation(() => true);
 
             const createAlertSpy = jest.spyOn(alert, 'createAlert');
@@ -508,11 +552,15 @@ describe('WikiNote', () => {
             verifyEditingOrDeletingStyles(false);
           });
 
-          it('should emit "note-deleted" when delete note is successful', async () => {
-            jest.spyOn(confirmViaGLModal, 'confirmAction').mockImplementation(() => true);
+          describe('when delete note is successful', () => {
+            beforeEach(async () => {
+              jest.spyOn(confirmViaGLModal, 'confirmAction').mockImplementation(() => true);
+              await wrapper.vm.deleteNote();
+            });
 
-            await wrapper.vm.deleteNote();
-            expect(Boolean(wrapper.emitted('note-deleted'))).toBe(true);
+            it('should emit "note-deleted"', () => {
+              expect(Boolean(wrapper.emitted('note-deleted'))).toBe(true);
+            });
           });
         });
       });
@@ -534,15 +582,16 @@ describe('WikiNote', () => {
           jest.restoreAllMocks();
         });
 
-        it.each`
+        describe.each`
           userId  | emojiName     | returnValue | description
           ${'70'} | ${'star'}     | ${true}     | ${'correct user id, correct name'}
           ${'1'}  | ${'star'}     | ${false}    | ${'incorrect user id, correct name'}
           ${'70'} | ${'bar'}      | ${false}    | ${'correct user id, incorrect name'}
           ${'2'}  | ${'thumbsup'} | ${false}    | ${'incorrect user id, incorrect name'}
-        `(
-          'should return true only when userId and emoji name match with their corresponding values in the emojiAward and false when any of they dont',
-          ({ userId, emojiName, returnValue }) => {
+        `('with $description', ({ userId, emojiName, returnValue }) => {
+          let spy;
+
+          beforeEach(() => {
             const localNote = {
               ...noteWithEmojiAward,
               awardEmoji: {
@@ -560,13 +609,15 @@ describe('WikiNote', () => {
               note: localNote,
             });
 
-            const spy = jest.spyOn(wrapper.vm, 'isEmojiPresentForCurrentUser');
+            spy = jest.spyOn(wrapper.vm, 'isEmojiPresentForCurrentUser');
             const awardsList = wrapper.findComponent(AwardsList);
             awardsList.vm.$emit('award', emojiName);
+          });
 
+          it('should return true only if userId and emoji name both match the emojiAward', () => {
             expect(spy).toHaveReturnedWith(returnValue);
-          },
-        );
+          });
+        });
       });
 
       describe('handleAwardEmoji', () => {
@@ -582,16 +633,19 @@ describe('WikiNote', () => {
           jest.restoreAllMocks();
         });
 
-        it('should call the toggle award emoji mutation with the correct data when handleAwardEmoji is called with an emoji name', async () => {
-          jest.spyOn(wrapper.vm, 'isEmojiPresentForCurrentUser').mockReturnValue(false);
+        describe('when handleAwardEmoji is called with an emoji name', () => {
+          beforeEach(async () => {
+            jest.spyOn(wrapper.vm, 'isEmojiPresentForCurrentUser').mockReturnValue(false);
+            const awardsList = wrapper.findComponent(AwardsList);
+            awardsList.vm.$emit('award', 'star');
+            await waitForPromises();
+          });
 
-          const awardsList = wrapper.findComponent(AwardsList);
-          awardsList.vm.$emit('award', 'star');
-          await waitForPromises();
-
-          expect(toggleAwardEmojiHandler).toHaveBeenCalledWith({
-            name: 'star',
-            awardableId: note.id,
+          it('should call the toggle award emoji mutation with the correct data', () => {
+            expect(toggleAwardEmojiHandler).toHaveBeenCalledWith({
+              name: 'star',
+              awardableId: note.id,
+            });
           });
         });
 
@@ -622,22 +676,31 @@ describe('WikiNote', () => {
       window.location.hash = '';
     });
 
-    it('applies gl-bg-feedback-info class when note is targeted', () => {
-      jest.spyOn(urlUtility, 'getLocationHash').mockReturnValue('note_1524');
-      wrapper = createWrapper({ note });
+    describe('when note is targeted', () => {
+      beforeEach(() => {
+        jest.spyOn(urlUtility, 'getLocationHash').mockReturnValue('note_1524');
+        wrapper = createWrapper({ note });
+      });
 
-      const noteParent = findNoteParent();
-      expect(noteParent.classes()).toContain('gl-bg-feedback-info');
+      it('applies gl-bg-feedback-info class', () => {
+        const noteParent = findNoteParent();
+        expect(noteParent.classes()).toContain('gl-bg-feedback-info');
+      });
     });
 
-    it('does not apply gl-bg-feedback-info class when note is not targeted', () => {
-      jest.spyOn(urlUtility, 'getLocationHash').mockReturnValue('note_9999');
+    describe('when note is not targeted', () => {
+      beforeEach(() => {
+        jest.spyOn(urlUtility, 'getLocationHash').mockReturnValue('note_9999');
+        wrapper = createWrapper({ note });
+      });
 
-      const noteParent = findNoteParent();
-      expect(noteParent.classes()).not.toContain('gl-bg-feedback-info');
+      it('does not apply gl-bg-feedback-info class', () => {
+        const noteParent = findNoteParent();
+        expect(noteParent.classes()).not.toContain('gl-bg-feedback-info');
+      });
     });
 
-    it('updates highlighting when hash changes', async () => {
+    it('updates highlighting if the hash changes', async () => {
       jest
         .spyOn(urlUtility, 'getLocationHash')
         .mockImplementation(() => window.location.hash?.replace(/^#/, '') || '');

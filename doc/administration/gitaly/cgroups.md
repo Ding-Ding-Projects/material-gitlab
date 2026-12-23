@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Cgroups
 ---
 
@@ -48,7 +48,7 @@ Some Git operations can consume excessive resources up to the point of exhaustio
 - Unexpectedly high traffic.
 - Operations running against large repositories that don't follow best practices.
 
-The activity on specific repositories that consume these resources are known as "noisy neighbors", and can result in
+The activity on specific repositories that consume these resources is known as "noisy neighbors", and can result in
 degraded Git performance for other repositories hosted on the Gitaly server.
 
 As a hard protection, Gitaly can use cgroups to tell the kernel to terminate these operations before they hog all
@@ -184,7 +184,7 @@ To configure repository cgroups in Gitaly, use the following settings for `gital
   0 implies no limit. This value cannot exceed that of the top level `memory_bytes`.
 - `repositories.cpu_shares` is the CPU limit that is imposed on all Git processes contained in a repository cgroup.
   0 implies no limit. The maximum is 1024 shares, which represents 100% of CPU.
-  This value cannot exceed that of the top level`cpu_shares`.
+  This value cannot exceed that of the top level `cpu_shares`.
 - `repositories.cpu_quota_us` is the [`cfs_quota_us`](https://docs.kernel.org/scheduler/sched-bwc.html#management)
   that is imposed on all Git processes contained in a repository cgroup. A Git
   process can't use more than the given quota. We set
@@ -207,10 +207,10 @@ gitaly['configuration'] = {
     hierarchy_root: 'gitaly',
     memory_bytes: 64424509440, # 60 GB
     cpu_shares: 1024,
-    cpu_quota_us: 400000 # 4 cores
+    cpu_quota_us: 400000, # 4 cores
     repositories: {
       count: 1000,
-      memory_bytes: 32212254720, # 20 GB
+      memory_bytes: 32212254720, # 30 GB
       cpu_shares: 512,
       cpu_quota_us: 200000, # 2 cores
       max_cgroups_per_repo: 2

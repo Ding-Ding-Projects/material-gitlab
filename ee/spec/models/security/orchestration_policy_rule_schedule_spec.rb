@@ -2,7 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :security_policy_management do
+RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :security_policy_management, factory_default: :keep do
+  let_it_be(:owner) { create_default(:user) }
+  let_it_be(:security_policy_management_project) { create(:project) }
+  let_it_be(:policy_configuration) do
+    create(:security_orchestration_policy_configuration, security_policy_management_project: security_policy_management_project)
+  end
+
   describe 'associations' do
     it { is_expected.to belong_to(:owner).class_name('User') }
     it { is_expected.to belong_to(:security_orchestration_policy_configuration).class_name('Security::OrchestrationPolicyConfiguration') }
@@ -10,7 +16,11 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
   end
 
   describe 'validations' do
-    subject { create(:security_orchestration_policy_rule_schedule) }
+    let_it_be_with_reload(:rule_schedule) do
+      create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
+    end
+
+    subject { rule_schedule }
 
     it { is_expected.to validate_presence_of(:security_orchestration_policy_configuration) }
     it { is_expected.to validate_presence_of(:cron) }
@@ -18,20 +28,19 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
     it { is_expected.to validate_presence_of(:rule_index) }
 
     it 'does not allow invalid cron patterns' do
-      security_orchestration_policy_rule_schedule = build(:security_orchestration_policy_rule_schedule, cron: '0 0 0 * *')
+      security_orchestration_policy_rule_schedule = build(:security_orchestration_policy_rule_schedule, cron: '0 0 0 * *', security_orchestration_policy_configuration: policy_configuration)
 
       expect(security_orchestration_policy_rule_schedule).not_to be_valid
     end
 
     it 'does not allow invalid cron patterns' do
-      security_orchestration_policy_rule_schedule = build(:security_orchestration_policy_rule_schedule, cron: 'invalid')
+      security_orchestration_policy_rule_schedule = build(:security_orchestration_policy_rule_schedule, cron: 'invalid', security_orchestration_policy_configuration: policy_configuration)
 
       expect(security_orchestration_policy_rule_schedule).not_to be_valid
     end
   end
 
   describe '.for_scan_execution_policy' do
-    let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration) }
     let_it_be(:policy) do
       create(:security_policy, :scan_execution_policy,
         security_orchestration_policy_configuration: policy_configuration, policy_index: 0)
@@ -48,13 +57,54 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
     end
 
     let_it_be(:different_configuration_schedule) do
-      create(:security_orchestration_policy_rule_schedule, policy_index: 0)
+      create(:security_orchestration_policy_rule_schedule,
+        security_orchestration_policy_configuration: create(:security_orchestration_policy_configuration, project: security_policy_management_project, security_policy_management_project: security_policy_management_project),
+        policy_index: 0)
     end
 
     subject(:schedules_for_policy) { described_class.for_scan_execution_policy(policy) }
 
     it 'returns only schedules matching the policy configuration and index' do
       expect(schedules_for_policy).to contain_exactly(matching_schedule)
+    end
+
+    context 'when a disabled scan execution policy comes first' do
+      let(:configuration) { create(:security_orchestration_policy_configuration) }
+      let(:enabled_policy) do
+        create(:security_policy, :scan_execution_policy,
+          security_orchestration_policy_configuration: configuration, policy_index: 1)
+      end
+
+      let!(:schedule) do
+        create(:security_orchestration_policy_rule_schedule,
+          security_orchestration_policy_configuration: configuration, policy_index: 0)
+      end
+
+      before do
+        create(:security_policy, :scan_execution_policy, enabled: false,
+          security_orchestration_policy_configuration: configuration, policy_index: 0)
+      end
+
+      it 'returns schedules at the policy index among enabled policies' do
+        expect(described_class.for_scan_execution_policy(enabled_policy)).to contain_exactly(schedule)
+      end
+    end
+
+    context 'when the policy is disabled' do
+      let(:disabled_policy) do
+        build_stubbed(:security_policy, :scan_execution_policy, enabled: false,
+          security_orchestration_policy_configuration: policy_configuration, policy_index: 1)
+      end
+
+      it 'returns no schedules without querying' do
+        disabled_policy
+
+        recorder = ActiveRecord::QueryRecorder.new do
+          expect(described_class.for_scan_execution_policy(disabled_policy)).to be_empty
+        end
+
+        expect(recorder.count).to eq(0)
+      end
     end
   end
 
@@ -64,7 +114,7 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
     context 'when there are runnable schedules' do
       let!(:policy_rule_schedule) do
         travel_to(Date.yesterday) do
-          create(:security_orchestration_policy_rule_schedule)
+          create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
         end
       end
 
@@ -84,7 +134,7 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
     context 'when there are runnable schedules in future' do
       let!(:policy_rule_schedule) do
         travel_to(1.day.from_now) do
-          create(:security_orchestration_policy_rule_schedule)
+          create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
         end
       end
 
@@ -95,7 +145,11 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
   end
 
   describe '#policy' do
-    let(:rule_schedule) { create(:security_orchestration_policy_rule_schedule) }
+    let_it_be_with_refind(:policy_configuration) do
+      create(:security_orchestration_policy_configuration, project: security_policy_management_project, security_policy_management_project: security_policy_management_project)
+    end
+
+    let(:rule_schedule) { build_stubbed(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration) }
     let(:policy_yaml) { { scan_execution_policy: [policy] }.to_yaml }
 
     subject { rule_schedule.policy }
@@ -148,8 +202,11 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
   end
 
   describe '#applicable_branches' do
-    let_it_be_with_reload(:project) { create(:project, :repository) }
-    let_it_be_with_reload(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
+    let_it_be_with_reload(:project) { create(:project, :small_repo) }
+    let_it_be_with_reload(:policy_configuration) do
+      create(:security_orchestration_policy_configuration, project: project, security_policy_management_project: security_policy_management_project)
+    end
+
     let_it_be_with_refind(:rule_schedule) do
       create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
     end
@@ -233,90 +290,6 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
     end
   end
 
-  describe '#applicable_agents' do
-    let_it_be_with_reload(:project) { create(:project, :repository) }
-    let_it_be_with_reload(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
-
-    let!(:rule_schedule) do
-      create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration, rule_index: rule_index)
-    end
-
-    let(:agents) do
-      {
-        'production-agent': {
-          namespaces: ['production-namespace']
-        }
-      }
-    end
-
-    let(:policy) do
-      build(:scan_execution_policy, rules: [
-        { type: 'schedule', agents: agents, cadence: '*/20 * * * *' },
-        { type: 'pipeline', branches: ['main'] }
-      ])
-    end
-
-    subject { rule_schedule.applicable_agents }
-
-    before do
-      allow(rule_schedule).to receive(:policy).and_return(policy)
-    end
-
-    context 'when applicable rule contains agents configuration' do
-      let(:rule_index) { 0 }
-
-      it { is_expected.to eq(agents) }
-    end
-
-    context 'when applicable rule does not contain agents configuration' do
-      let(:rule_index) { 1 }
-
-      it { is_expected.to be_nil }
-    end
-  end
-
-  describe '#for_agent?' do
-    let_it_be_with_reload(:project) { create(:project, :repository) }
-    let_it_be_with_reload(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
-
-    let!(:rule_schedule) do
-      create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration, rule_index: rule_index)
-    end
-
-    let(:agents) do
-      {
-        'production-agent': {
-          namespaces: ['production-namespace']
-        }
-      }
-    end
-
-    let(:policy) do
-      build(:scan_execution_policy, rules: [
-        { type: 'schedule', agents: agents, cadence: '*/20 * * * *' },
-        { type: 'pipeline', branches: ['main'] }
-      ])
-    end
-
-    subject { rule_schedule.for_agent? }
-
-    before do
-      allow(rule_schedule).to receive(:policy).and_return(policy)
-    end
-
-    context 'when applicable rule contains agents configuration' do
-      let(:rule_index) { 0 }
-
-      it { is_expected.to be(true) }
-    end
-
-    context 'when applicable rule does not contain agents configuration' do
-      let(:rule_index) { 1 }
-
-      it { is_expected.to be(false) }
-    end
-  end
-
   describe '#policy_source' do
     let(:rule_schedule) do
       build(
@@ -328,14 +301,14 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
 
     context 'when security policy project is linked to group' do
       let(:security_orchestration_policy_configuration) do
-        create(:security_orchestration_policy_configuration, :namespace)
+        build_stubbed(:security_orchestration_policy_configuration, :namespace, security_policy_management_project: security_policy_management_project)
       end
 
       it { is_expected.to eq('group') }
     end
 
     context 'when security policy project is linked to project' do
-      let(:security_orchestration_policy_configuration) { create(:security_orchestration_policy_configuration) }
+      let(:security_orchestration_policy_configuration) { policy_configuration }
 
       it { is_expected.to eq('project') }
     end
@@ -343,9 +316,9 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
 
   describe '#set_next_run_at' do
     it_behaves_like 'handles set_next_run_at' do
-      let(:schedule) { create(:security_orchestration_policy_rule_schedule, cron: '*/1 * * * *') }
-      let(:schedule_1) { create(:security_orchestration_policy_rule_schedule) }
-      let(:schedule_2) { create(:security_orchestration_policy_rule_schedule) }
+      let(:schedule) { create(:security_orchestration_policy_rule_schedule, cron: '*/1 * * * *', security_orchestration_policy_configuration: policy_configuration) }
+      let(:schedule_1) { create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration) }
+      let(:schedule_2) { create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration) }
       let(:new_cron) { '0 0 1 1 *' }
 
       let(:ideal_next_run_at) { schedule.send(:ideal_next_run_from, Time.zone.now) }
@@ -354,10 +327,8 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
   end
 
   describe '#cron_timezone' do
-    let_it_be(:project) { create(:project, :repository) }
-    let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
-    let_it_be(:rule_schedule) do
-      create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
+    let(:rule_schedule) do
+      build_stubbed(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
     end
 
     let(:policy) do
@@ -404,10 +375,8 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
   end
 
   describe '#time_window' do
-    let_it_be(:project) { create(:project, :repository) }
-    let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
-    let_it_be(:rule_schedule) do
-      create(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
+    let(:rule_schedule) do
+      build_stubbed(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
     end
 
     let(:policy) do
@@ -455,7 +424,38 @@ RSpec.describe Security::OrchestrationPolicyRuleSchedule, feature_category: :sec
     end
   end
 
+  describe '#time_window_seconds' do
+    let(:rule_schedule) do
+      build_stubbed(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: policy_configuration)
+    end
+
+    let(:rule) { { type: 'schedule', branches: %w[main], cadence: '0 0 * * *' } }
+
+    subject { rule_schedule.time_window_seconds }
+
+    before do
+      allow(rule_schedule).to receive(:policy).and_return({ rules: [rule] })
+    end
+
+    context 'when time_window is not defined in the rule' do
+      it { is_expected.to be_nil }
+
+      context 'when the scheduled_scan_default_time_window SaaS feature is available', :saas_scheduled_scan_default_time_window do
+        it { is_expected.to eq(described_class::DEFAULT_SAAS_TIME_WINDOW) }
+      end
+    end
+
+    context 'when time_window is defined in the rule', :saas_scheduled_scan_default_time_window do
+      let(:rule) { super().merge(time_window: { distribution: 'random', value: 600 }) }
+
+      it { is_expected.to eq(600) }
+    end
+  end
+
   it_behaves_like 'includes Limitable concern' do
-    subject { build(:security_orchestration_policy_rule_schedule, security_orchestration_policy_configuration: create(:security_orchestration_policy_configuration)) }
+    subject do
+      build(:security_orchestration_policy_rule_schedule,
+        security_orchestration_policy_configuration: policy_configuration)
+    end
   end
 end

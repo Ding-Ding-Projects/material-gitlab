@@ -20,6 +20,7 @@ export default normalizeRender({
   apollo: {
     projectDetails: {
       query: getProjectDetailsQuery,
+      context: { featureCategory: 'workspaces' },
       variables() {
         return {
           projectFullPath: this.projectFullPath,
@@ -84,6 +85,7 @@ export default normalizeRender({
         const [namespaceResult, organizationResult] = await Promise.all([
           this.$apollo.query({
             query: getWorkspacesNamespaceClusterAgents,
+            context: { featureCategory: 'workspaces' },
             variables: {
               namespace,
             },
@@ -91,6 +93,7 @@ export default normalizeRender({
 
           this.$apollo.query({
             query: getWorkspacesOrganizationClusterAgents,
+            context: { featureCategory: 'workspaces' },
             variables: {
               organizationID: convertToGraphQLId(TYPE_ORGANIZATION, organizationId),
             },

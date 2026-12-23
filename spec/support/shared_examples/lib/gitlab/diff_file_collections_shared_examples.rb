@@ -43,7 +43,7 @@ RSpec.shared_examples 'diff statistics' do |test_include_stats_flag: true|
 end
 
 RSpec.shared_examples 'unfoldable diff' do
-  let(:subject) { described_class.new(diffable, diff_options: nil) }
+  subject { described_class.new(diffable, diff_options: nil) }
 
   it 'calls Gitlab::Diff::File#unfold_diff_lines with correct position' do
     position = instance_double(Gitlab::Diff::Position, file_path: 'README')

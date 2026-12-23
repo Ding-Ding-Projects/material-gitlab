@@ -3,7 +3,7 @@ import { GlToastMixin } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import { __, s__ } from '~/locale';
 import ConfirmDangerModal from '~/vue_shared/components/confirm_danger/confirm_danger_modal.vue';
-import { REPOSITORIES_LIST_ROUTE_NAME } from '../../constants';
+import { REPOSITORIES_LIST_ROUTE_NAME, REPOSITORY_KIND_VIRTUAL } from '../../constants';
 import deleteRepositoryMutation from '../../graphql/mutations/delete_repository.mutation.graphql';
 import { evictDeletedRepository } from '../../graphql/utils/cache_update';
 
@@ -11,28 +11,15 @@ const MODAL_ID = 'artifact-registry-delete-repository-modal';
 
 export default {
   name: 'ArtifactRegistryDeleteRepositoryModal',
-  i18n: {
-    title: s__('ArtifactRegistry|Delete repository?'),
-    // The phrase to type is interpolated where `%{phrase}` sits.
-    phraseLabel: s__('ArtifactRegistry|Type the repository name below to confirm: %{phrase}'),
-    deleteSuccess: s__('ArtifactRegistry|Repository was successfully deleted.'),
-    genericError: __('Something went wrong. Please try again.'),
-  },
   components: {
     ConfirmDangerModal,
   },
   mixins: [GlToastMixin],
-  // `ConfirmDangerModal` takes its button and consequence copy by injection rather
-  // than by prop, so this component provides them for the child it renders. Both are
-  // constant for a hosted repository; the per-kind copy remote and virtual need
-  // arrives with those kinds.
+  // `ConfirmDangerModal` reads its button copy by injection, not props.
   provide: {
     confirmButtonText: s__('ArtifactRegistry|Delete repository'),
-    additionalInformation: s__(
-      'ArtifactRegistry|This action permanently deletes the repository and all of its artifacts. If this repository is connected to a virtual repository, the virtual repository loses access to this repository and its artifacts.',
-    ),
   },
-  inject: ['organizationGid', 'slug'],
+  inject: ['organizationGid'],
   model: {
     prop: 'visible',
     event: 'change',
@@ -54,6 +41,17 @@ export default {
       deleting: false,
     };
   },
+  computed: {
+    consequenceCopy() {
+      return this.repository.kind === REPOSITORY_KIND_VIRTUAL
+        ? s__(
+            'ArtifactRegistry|This action permanently deletes the virtual repository. Its upstream repositories and their artifacts are not deleted.',
+          )
+        : s__(
+            'ArtifactRegistry|This action permanently deletes the repository and all of its artifacts. If a virtual repository uses this repository, remove it from that virtual repository before you delete it.',
+          );
+    },
+  },
   methods: {
     async confirm() {
       this.deleting = true;
@@ -66,15 +64,16 @@ export default {
           return;
         }
 
-        this.$toast.show(this.$options.i18n.deleteSuccess);
+        this.$toast.show(s__('ArtifactRegistry|Repository was successfully deleted.'));
         this.$router.push({ name: REPOSITORIES_LIST_ROUTE_NAME });
       } catch (error) {
-        // A failure the modal cannot act on is page-level rather than field-level, so
-        // it surfaces as a dismissible alert and is reported.
-        createAlert({ message: this.$options.i18n.genericError, error, captureError: true });
+        createAlert({
+          message: __('Something went wrong. Please try again.'),
+          error,
+          captureError: true,
+        });
       } finally {
-        // Flipping this back is also what closes the modal: the shared component
-        // watches `confirmLoading` and hides itself when a run finishes.
+        // Also closes the modal: `ConfirmDangerModal` hides itself when `confirmLoading` flips off.
         this.deleting = false;
       }
     },
@@ -83,7 +82,7 @@ export default {
 
       const { data } = await this.$apollo.mutate({
         mutation: deleteRepositoryMutation,
-        variables: { input: { slug: this.slug, name } },
+        variables: { input: { name } },
         update: evictDeletedRepository(this.organizationGid, name),
       });
 
@@ -98,11 +97,15 @@ export default {
   <confirm-danger-modal
     :visible="visible"
     :modal-id="$options.modalId"
-    :modal-title="$options.i18n.title"
+    :modal-title="s__('ArtifactRegistry|Delete repository?')"
     :phrase="repository.name"
-    :phrase-label="$options.i18n.phraseLabel"
+    :phrase-label="s__('ArtifactRegistry|Type the repository name below to confirm: %{phrase}')"
     :confirm-loading="deleting"
     @confirm="confirm"
     @change="$emit('change', $event)"
-  />
+  >
+    <template #modal-body>
+      <p data-testid="confirm-danger-warning">{{ consequenceCopy }}</p>
+    </template>
+  </confirm-danger-modal>
 </template>

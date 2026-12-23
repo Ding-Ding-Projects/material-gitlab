@@ -115,6 +115,7 @@ export default {
   description: s__(
     'Members|Role promotions must be approved by an administrator. This setting can be changed in the Admin area. %{linkStart}Learn more%{linkEnd}.',
   ),
+  tableLabel: __('Role promotions'),
   FIELDS,
 };
 </script>
@@ -128,21 +129,21 @@ export default {
       class="gl-top-10 gl-z-1 gl-my-4"
       >{{ error }}</gl-alert
     >
+
+    <div class="gl-py-4 gl-text-subtle" data-testid="description">
+      <gl-sprintf :message="$options.description">
+        <template #link="{ content }">
+          <gl-link :href="$options.helpDocsPath" target="_blank">{{ content }}</gl-link>
+        </template>
+      </gl-sprintf>
+    </div>
+
     <gl-table
       :busy="isLoading"
       :items="pendingMemberApprovals.nodes"
       :fields="$options.FIELDS"
-      caption-top
+      :aria-label="$options.tableLabel"
     >
-      <template #table-caption>
-        <div class="gl-mt-3" data-testid="description">
-          <gl-sprintf :message="$options.description">
-            <template #link="{ content }">
-              <gl-link :href="$options.helpDocsPath" target="_blank">{{ content }}</gl-link>
-            </template>
-          </gl-sprintf>
-        </div>
-      </template>
       <template #cell(user)="{ item }">
         <user-avatar :user="item.user" />
       </template>
@@ -150,7 +151,7 @@ export default {
         {{ item.newAccessLevel.stringValue }}
       </template>
       <template #cell(requested_by)="{ item }">
-        <a :href="item.requestedBy.webUrl">{{ item.requestedBy.name }}</a>
+        <a :href="item.requestedBy.webPath">{{ item.requestedBy.name }}</a>
       </template>
       <template #cell(requested_on)="{ item }">
         <user-date :date="item.createdAt" />

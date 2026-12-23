@@ -20,7 +20,7 @@ RSpec.describe Gitlab::RepoPath do
     let(:project) { create(:project) }
 
     context 'without premium license' do
-      context 'project_path matches a project alias' do
+      context 'when project_path matches a project alias' do
         let(:project_alias) { create(:project_alias, project: project) }
 
         it 'does not return a project' do
@@ -34,7 +34,7 @@ RSpec.describe Gitlab::RepoPath do
         stub_licensed_features(project_aliases: true)
       end
 
-      context 'project_path matches a project alias' do
+      context 'when project_path matches a project alias' do
         let(:project_alias) { create(:project_alias, project: project) }
 
         it 'returns the project' do
@@ -42,14 +42,14 @@ RSpec.describe Gitlab::RepoPath do
         end
       end
 
-      context 'project_path does not match a project alias' do
-        context 'project path matches project full path' do
+      context 'when project_path does not match a project alias' do
+        context 'when project path matches project full path' do
           it 'returns the project' do
             expect(described_class.find_project(project.full_path)).to eq(project)
           end
         end
 
-        context 'project path does not match an existing project full path' do
+        context 'when project path does not match an existing project full path' do
           it 'returns nil' do
             expect(described_class.find_project('some-project')).to be_nil
           end

@@ -4,7 +4,7 @@ module API
   module Admin
     module Ai
       class Catalog < ::API::Base
-        feature_category :workflow_catalog
+        feature_category :ai_catalog_curation
         urgency :low
 
         before do
@@ -24,7 +24,8 @@ module API
             tags %w[ai_catalog]
           end
           route_setting :lifecycle, :experiment
-          route_setting :authorization, permissions: :create_ai_catalog_third_party_flow, boundary_type: :instance
+          route_setting :authorization, permissions: :create_ai_catalog_third_party_flow, boundary_type: :instance,
+            assignable_when: [:admin]
           post 'seed_external_agents' do
             Gitlab::Ai::Catalog::ThirdPartyFlows::Seeder.run!
 

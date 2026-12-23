@@ -40,18 +40,30 @@ describe('DAST Profiles redirector', () => {
     });
 
     describe('redirects to default page', () => {
-      it('when no referrer is present', () => {
-        factory();
-        expect(urlUtility.visitUrl).toHaveBeenCalledWith(defaultRedirectionPath);
+      describe('when no referrer is present', () => {
+        beforeEach(() => {
+          factory();
+        });
+
+        it('visits the default path', () => {
+          expect(urlUtility.visitUrl).toHaveBeenCalledWith(defaultRedirectionPath);
+        });
       });
 
-      it.each(disallowedPaths)('when previous path is %s', (path) => {
-        setReferrer(path);
+      describe.each(disallowedPaths)('when previous path is %s', (path) => {
+        beforeEach(() => {
+          setReferrer(path);
 
-        factory();
-        expect(urlUtility.visitUrl).toHaveBeenCalledWith(defaultRedirectionPath);
+          factory();
+        });
 
-        resetReferrer();
+        afterEach(() => {
+          resetReferrer();
+        });
+
+        it('visits the default path', () => {
+          expect(urlUtility.visitUrl).toHaveBeenCalledWith(defaultRedirectionPath);
+        });
       });
     });
 

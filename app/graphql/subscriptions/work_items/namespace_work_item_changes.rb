@@ -2,39 +2,52 @@
 
 module Subscriptions
   module WorkItems
+    # Authorization is namespace-level only, deliberately: this runs once per subscriber per event, so a per-item check
+    # would not scale. Item-intrinsic exclusions (confidential, hidden, ...) are applied once per event at the trigger -
+    # see WorkItems::NamespaceChanges::BroadcastService.
+    #
+    # Net effect: GUEST on this namespace sees the id and action of every remaining work item in the subtree.
     class NamespaceWorkItemChanges < BaseSubscription
       include Gitlab::Graphql::Laziness
 
+      MEMBERSHIP_CACHE_TTL = 3.minutes
+
       payload_type Types::WorkItems::NamespaceWorkItemChangesPayloadType
+
+      # Budgeted per delivered namespace, not per hierarchy: a storm in one project (e.g. a CSV import) exhausts only
+      # its own chain, so sibling namespaces keep broadcasting. Shared ancestors still share their budget.
+      rate_limit :namespace_work_item_changes_broadcast,
+        scope: ->(args, _payload) { { namespace: args[:namespace_id].model_id } }
 
       argument :namespace_id, ::Types::GlobalIDType[::Namespace],
         required: true,
         description: 'Namespace to receive work item updates for.'
 
       def authorized?(namespace_id:)
-        return unauthorized! unless Feature.enabled?(:work_items_realtime, current_user)
+        return unauthorized! unless current_user
+        return unauthorized! unless member?(namespace_id)
+
+        true
+      end
+
+      private
+
+      # Cached because this runs once per subscriber per event, so its queries would otherwise repeat for every
+      # subscriber on every change (up to four per miss: the namespace, two organization lookups, the membership).
+      # Only positive verdicts are cached: a denial fails the subscribe or unsubscribes the update, so it never
+      # repeats. Tradeoff: revoked access stays cached for the TTL, which is acceptable because the broadcast carries
+      # only a work item id and an action, and clients refetch the item under per-user authorization.
+      def member?(namespace_id)
+        cache_key = ['work_items', 'namespace_changes', 'member', current_user.id, namespace_id.to_s]
+
+        return true if Rails.cache.read(cache_key)
 
         namespace = force(GitlabSchema.find_by_gid(namespace_id))
 
-        return unauthorized! if namespace.nil?
+        # Require GUEST: MINIMAL_ACCESS users are admitted by some namespaces' default access level.
+        return false unless namespace&.member?(current_user, Gitlab::Access::GUEST)
 
-        # Require at least GUEST so MINIMAL_ACCESS users (admitted by the default access
-        # level on some namespaces) cannot subscribe to a private namespace's changes.
-        return unauthorized! unless namespace.member?(current_user, Gitlab::Access::GUEST)
-
-        # On the update phase, re-check the specific work item so that a member who
-        # cannot read a confidential work item is not disclosed its ID or action.
-        #
-        # NOTE: `authorized?` runs once per subscriber per triggered event, so this
-        # loads the same record N times when N users are subscribed. Once the trigger
-        # is added, pass the already-loaded WorkItem in the payload instead of a bare
-        # id so this becomes an in-memory check (and so `:deleted` can be authorized
-        # against the record captured before destroy).
-        if object
-          work_item = WorkItem.find_by_id(object[:work_item_id])
-
-          return unauthorized! unless work_item && Ability.allowed?(current_user, :read_work_item, work_item)
-        end
+        Rails.cache.write(cache_key, true, expires_in: MEMBERSHIP_CACHE_TTL)
 
         true
       end

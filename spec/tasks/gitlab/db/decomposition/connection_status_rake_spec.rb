@@ -6,7 +6,7 @@ RSpec.describe 'gitlab:db:decomposition:connection_status', feature_category: :c
   let(:max_connections) { 500 }
   let(:current_connections) { 300 }
 
-  subject { run_rake_task('gitlab:db:decomposition:connection_status') }
+  subject(:execute) { run_rake_task('gitlab:db:decomposition:connection_status') }
 
   before(:all) do
     Rake.application.rake_require 'tasks/gitlab/db/decomposition/connection_status'
@@ -25,7 +25,7 @@ RSpec.describe 'gitlab:db:decomposition:connection_status', feature_category: :c
 
     context "when PostgreSQL max_connections is too low" do
       it 'suggests to increase it' do
-        expect { subject }.to output(
+        expect { execute }.to output(
           "Currently using #{current_connections} connections out of #{max_connections} max_connections,\n" \
           "which may run out when you switch to two database connections.\n\n" \
           "Consider increasing PostgreSQL 'max_connections' setting.\n" \
@@ -39,7 +39,7 @@ RSpec.describe 'gitlab:db:decomposition:connection_status', feature_category: :c
       let(:max_connections) { 1000 }
 
       it 'only shows current status' do
-        expect { subject }.to output(
+        expect { execute }.to output(
           "Currently using #{current_connections} connections out of #{max_connections} max_connections,\n" \
           "which is enough for running GitLab using two database connections.\n"
         ).to_stdout
@@ -53,7 +53,7 @@ RSpec.describe 'gitlab:db:decomposition:connection_status', feature_category: :c
     end
 
     it "does not show connection information" do
-      expect { subject }.to output(
+      expect { execute }.to output(
         "GitLab database already running on two connections\n"
       ).to_stdout
     end

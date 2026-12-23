@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DesignManagement::DesignCollection do
+RSpec.describe DesignManagement::DesignCollection, feature_category: :design_management do
   include DesignManagementTestHelpers
   using RSpec::Parameterized::TableSyntax
 
@@ -147,7 +147,7 @@ RSpec.describe DesignManagement::DesignCollection do
       expect { query }.not_to exceed_query_limit(1)
     end
 
-    context 'some are deleted' do
+    context 'when some are deleted' do
       before do
         delete_designs(*designs.sample(2))
       end

@@ -2,26 +2,25 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequestApproverPresenter do
-  let(:project) { create(:project, :repository) }
-  let(:merge_request) { create(:merge_request, target_project: project, source_project: project) }
+RSpec.describe MergeRequestApproverPresenter, feature_category: :code_review_workflow do
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- project team membership is queried via members_among
+  let_it_be(:committer_a) { create(:user) }
+  let_it_be(:committer_b) { create(:user) }
+  let_it_be(:project) { create(:project, :repository, developers: [committer_a, committer_b]) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, target_project: project, source_project: project) }
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
   let(:file_paths) { %w[readme.md] }
   let(:approvals_required) { 10 }
   let(:enable_code_owner) { true }
 
   let(:author) { merge_request.author }
-  let(:committer_a) { create(:user) }
-  let(:committer_b) { create(:user) }
-  let(:code_owner_loader) { double(:loader) }
+  let(:code_owner_loader) { instance_double(Gitlab::CodeOwners::Loader) }
 
-  subject { described_class.new(merge_request) }
+  subject(:presenter) { described_class.new(merge_request) }
 
   before do
-    allow(merge_request).to receive(:modified_paths).and_return(file_paths)
-    allow(merge_request).to receive(:approvals_required).and_return(approvals_required)
-
-    project.add_developer(committer_a)
-    project.add_developer(committer_b)
+    allow(merge_request).to receive_messages(modified_paths: file_paths, approvals_required: approvals_required)
 
     stub_licensed_features(code_owners: enable_code_owner)
   end
@@ -37,7 +36,7 @@ RSpec.describe MergeRequestApproverPresenter do
   end
 
   def expect_git_log_call(*stub_return_users)
-    analyzer = double(:analyzer)
+    analyzer = instance_double(Gitlab::AuthorityAnalyzer)
 
     expect(Gitlab::AuthorityAnalyzer).to receive(:new).with(
       merge_request,
@@ -48,27 +47,22 @@ RSpec.describe MergeRequestApproverPresenter do
   end
 
   describe '#render' do
-    before do
-      project.add_developer(committer_a)
-      project.add_developer(committer_b)
-    end
-
     it 'displays committers' do
       expect_git_log_call(committer_a)
-      expect(subject).to receive(:render_user).with(committer_a).and_call_original
+      expect(presenter).to receive(:render_user).with(committer_a).and_call_original
 
-      subject.render
+      presenter.render
     end
 
-    context 'approvals_required is low' do
+    context 'when approvals_required is low' do
       let(:approvals_required) { 1 }
 
       it 'returns the top n committers' do
         expect_git_log_call(committer_a, committer_b)
-        expect(subject).to receive(:render_user).with(committer_a).and_call_original
-        expect(subject).not_to receive(:render_user).with(committer_b)
+        expect(presenter).to receive(:render_user).with(committer_a).and_call_original
+        expect(presenter).not_to receive(:render_user).with(committer_b)
 
-        subject.render
+        presenter.render
       end
     end
   end
@@ -77,26 +71,26 @@ RSpec.describe MergeRequestApproverPresenter do
     it 'returns true if any user exists' do
       expect_git_log_call(committer_a)
 
-      expect(subject.any?).to be(true)
+      expect(presenter.any?).to be(true)
     end
 
     it 'returns false if no user exists' do
       expect_git_log_call
 
-      expect(subject.any?).to be(false)
+      expect(presenter.any?).to be(false)
     end
 
     it 'caches loaded users' do
-      expect(subject).to receive(:users_from_git_log_authors).once.and_call_original
+      expect(presenter).to receive(:users_from_git_log_authors).once.and_call_original
 
-      subject.any?
-      subject.any?
+      presenter.any?
+      presenter.any?
     end
   end
 
   describe '#render_user' do
     it 'renders link' do
-      result = subject.render_user(committer_a)
+      result = presenter.render_user(committer_a)
 
       expect(result).to start_with('<a')
     end
@@ -110,7 +104,7 @@ RSpec.describe MergeRequestApproverPresenter do
       end
 
       it 'returns true' do
-        expect(subject.show_code_owner_tips?).to be(true)
+        expect(presenter.show_code_owner_tips?).to be(true)
       end
     end
 
@@ -121,7 +115,7 @@ RSpec.describe MergeRequestApproverPresenter do
       end
 
       it 'returns false' do
-        expect(subject.show_code_owner_tips?).to be(false)
+        expect(presenter.show_code_owner_tips?).to be(false)
       end
     end
 
@@ -129,7 +123,7 @@ RSpec.describe MergeRequestApproverPresenter do
       let(:enable_code_owner) { false }
 
       it 'returns false' do
-        expect(subject.show_code_owner_tips?).to be(false)
+        expect(presenter.show_code_owner_tips?).to be(false)
       end
     end
   end

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Ai::Context::Dependencies::ConfigFiles::Constants, feature_category: :code_suggestions do
   let(:config_files_dir) { Rails.root.join('ee/lib/ai/context/dependencies/config_files') }

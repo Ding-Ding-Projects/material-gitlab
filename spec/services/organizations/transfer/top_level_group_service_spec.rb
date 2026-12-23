@@ -24,7 +24,7 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
 
   before_all do
     group.add_owner(user)
-    new_organization.add_owner(user)
+    ::Organizations::OrganizationUser.create_owner(new_organization, user)
   end
 
   describe '#execute' do
@@ -38,11 +38,47 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
         expect(result.payload[:failed]).to be_empty
       end
 
+      it 'publishes a GroupTransferredEvent' do
+        expect { service.execute }.to publish_event(Organizations::GroupTransferredEvent).with(
+          group_id: group.id,
+          old_organization_id: old_organization.id,
+          new_organization_id: new_organization.id
+        )
+      end
+
       it 'updates organization_id for the top-level group only' do
         service.execute
 
         expect(group.reload.organization_id).to eq(new_organization.id)
         expect(group).to be_valid
+      end
+
+      it 'records the source organization on the group before it moves' do
+        persisted_source = nil
+        allow(Group).to receive(:id_in).and_wrap_original do |original, *args|
+          persisted_source ||= group.reload.state_metadata['organization_transfer_source_id']
+          original.call(*args)
+        end
+
+        service.execute
+
+        expect(persisted_source).to eq(old_organization.id)
+      end
+
+      it 'enqueues the namespace sync event worker' do
+        expect(Namespaces::SyncEvent).to receive(:enqueue_worker)
+
+        service.execute
+      end
+
+      it 'does not enqueue the namespace sync event worker when a wrapping transaction rolls back' do
+        expect(Namespaces::SyncEvent).not_to receive(:enqueue_worker)
+
+        ApplicationRecord.transaction do
+          expect(service.execute).to be_success
+
+          raise ActiveRecord::Rollback
+        end
       end
 
       context 'with subgroups and projects' do
@@ -93,16 +129,17 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
         let(:organization_param) { private_organization }
 
         before_all do
-          private_organization.add_owner(user)
+          ::Organizations::OrganizationUser.create_owner(private_organization, user)
         end
 
-        it 'clamps public groups to private but keeps internal groups as internal' do
+        it 'clamps public and internal groups to private' do
           result = service.execute
 
           expect(result).to be_success
           expect(public_group.reload.visibility_level).to eq(Gitlab::VisibilityLevel::PRIVATE)
-          expect(internal_group.reload.visibility_level).to eq(Gitlab::VisibilityLevel::INTERNAL)
+          expect(internal_group.reload.visibility_level).to eq(Gitlab::VisibilityLevel::PRIVATE)
           expect(private_group.reload.visibility_level).to eq(Gitlab::VisibilityLevel::PRIVATE)
+          expect(internal_group.visibility_level_allowed_by_organization?).to be(true)
         end
       end
 
@@ -130,7 +167,7 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
         let(:organization_param) { public_organization }
 
         before_all do
-          public_organization.add_owner(user)
+          ::Organizations::OrganizationUser.create_owner(public_organization, user)
         end
 
         it 'preserves visibility for all groups' do
@@ -174,6 +211,32 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
           expect(group3.reload.organization_id).to eq(new_organization.id)
         end
 
+        it 'publishes one event per group in a single publish_group call' do
+          published = []
+          expect(Gitlab::EventStore).to receive(:publish_group).once { |events| published = events }
+
+          service.execute
+
+          expect(published.map(&:data)).to contain_exactly(
+            { group_id: group.id, old_organization_id: old_organization.id,
+              new_organization_id: new_organization.id },
+            { group_id: group2.id, old_organization_id: old_organization.id,
+              new_organization_id: new_organization.id },
+            { group_id: group3.id, old_organization_id: old_organization.id,
+              new_organization_id: new_organization.id }
+          )
+        end
+
+        context 'when the groups span several batches' do
+          include_context 'with transfer batch size of 1'
+
+          it 'still publishes a single time rather than once per batch' do
+            expect(Gitlab::EventStore).to receive(:publish_group).once
+
+            service.execute
+          end
+        end
+
         it 'logs each transfer' do
           allow(Gitlab::AppLogger).to receive(:info).and_call_original
           expect(Gitlab::AppLogger).to receive(:info).with(
@@ -209,6 +272,10 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
         it 'does not update the group organization_id' do
           expect { service.execute }.not_to change { subgroup.reload.organization_id }
         end
+
+        it 'does not publish a GroupTransferredEvent' do
+          expect { service.execute }.to not_publish_event(Organizations::GroupTransferredEvent)
+        end
       end
 
       context 'when new_organization is nil' do
@@ -242,7 +309,7 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
           let(:current_user_param) { non_owner }
 
           before_all do
-            org_for_non_owner.add_owner(non_owner)
+            ::Organizations::OrganizationUser.create_owner(org_for_non_owner, non_owner)
           end
 
           it 'returns error ServiceResponse' do
@@ -401,7 +468,7 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
             let(:organization_param) { empty_unconfirmed_org_with_owner }
 
             before_all do
-              empty_unconfirmed_org_with_owner.add_owner(user)
+              ::Organizations::OrganizationUser.create_owner(empty_unconfirmed_org_with_owner, user)
             end
 
             it 'authorizes based on org ownership and transfers successfully' do
@@ -458,11 +525,15 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
           expect(group2.reload.organization_id).to eq(old_organization.id)
           expect(subgroup.reload.organization_id).to eq(old_organization.id)
         end
+
+        it 'does not publish a GroupTransferredEvent' do
+          expect { service.execute }.to not_publish_event(Organizations::GroupTransferredEvent)
+        end
       end
     end
 
     context 'with batching' do
-      let_it_be(:batched_groups) { create_list(:group, 4, :private, organization: old_organization) }
+      let_it_be_with_reload(:batched_groups) { create_list(:group, 4, :private, organization: old_organization) }
 
       let(:groups_param) { batched_groups }
 
@@ -540,6 +611,12 @@ RSpec.describe Organizations::Transfer::TopLevelGroupService, :aggregate_failure
         expect(result).to be_success
         expect(result.payload[:succeeded]).to contain_exactly(unauthorized_group.id)
         expect(result.payload[:failed]).to be_empty
+      end
+
+      it 'does not publish a GroupTransferredEvent when already in the target organization' do
+        unauthorized_group.update!(organization: new_organization)
+
+        expect { service.execute }.to not_publish_event(Organizations::GroupTransferredEvent)
       end
     end
   end

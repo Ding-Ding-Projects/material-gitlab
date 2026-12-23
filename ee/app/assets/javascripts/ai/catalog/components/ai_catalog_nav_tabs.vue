@@ -2,10 +2,12 @@
 import { GlTab, GlTabs } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   AI_CATALOG_AGENTS_ROUTE,
   AI_CATALOG_FLOWS_ROUTE,
   AI_CATALOG_MCP_SERVERS_ROUTE,
+  AI_CATALOG_SKILLS_ROUTE,
 } from '../router/constants';
 
 export default {
@@ -14,7 +16,7 @@ export default {
     GlTab,
     GlTabs,
   },
-  mixins: [glAbilitiesMixin()],
+  mixins: [glAbilitiesMixin(), glFeatureFlagsMixin()],
   computed: {
     tabs() {
       return [
@@ -23,12 +25,17 @@ export default {
           route: AI_CATALOG_AGENTS_ROUTE,
           active: this.$route.name === AI_CATALOG_AGENTS_ROUTE,
         },
-        ...(this.glAbilities.readAiCatalogFlow
+        {
+          text: s__('AICatalog|Flows'),
+          route: AI_CATALOG_FLOWS_ROUTE,
+          active: this.$route.name === AI_CATALOG_FLOWS_ROUTE,
+        },
+        ...(this.glFeatures.aiCatalogSkills
           ? [
               {
-                text: s__('AICatalog|Flows'),
-                route: AI_CATALOG_FLOWS_ROUTE,
-                active: this.$route.name === AI_CATALOG_FLOWS_ROUTE,
+                text: s__('AICatalog|Skills'),
+                route: AI_CATALOG_SKILLS_ROUTE,
+                active: this.$route.name === AI_CATALOG_SKILLS_ROUTE,
               },
             ]
           : []),

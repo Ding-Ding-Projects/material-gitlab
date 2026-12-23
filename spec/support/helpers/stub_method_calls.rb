@@ -26,7 +26,7 @@ module StubMethodCalls
   end
 
   def restore_original_methods(object)
-    Backup.stubbed_methods(object).each_key { |method, backed_up_method| restore_original_method(object, method) }
+    Backup.stubbed_methods(object).each_key { |method| restore_original_method(object, method) }
   end
 
   module Backup

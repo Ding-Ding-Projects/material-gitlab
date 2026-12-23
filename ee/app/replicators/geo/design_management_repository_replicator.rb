@@ -18,6 +18,11 @@ module Geo
       s_('Geo|Design Management Repositories')
     end
 
+    override :replica_comparison_storage_associations
+    def self.replica_comparison_storage_associations
+      [:project]
+    end
+
     override :housekeeping_enabled?
     def self.housekeeping_enabled?
       false

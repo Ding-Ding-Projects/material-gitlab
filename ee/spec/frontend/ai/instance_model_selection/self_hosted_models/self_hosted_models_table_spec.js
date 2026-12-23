@@ -43,7 +43,9 @@ describe('SelfHostedModelsTable', () => {
     wrapper = mountExtended(SelfHostedModelsTable, {
       apolloProvider: mockApollo,
       provide: {
-        canManageSelfHostedModels: true,
+        canCreateSelfHostedModels: true,
+        canUpdateSelfHostedModels: true,
+        canDeleteSelfHostedModels: true,
         ...provide,
       },
     });
@@ -181,7 +183,9 @@ describe('SelfHostedModelsTable', () => {
           createComponent({
             apolloHandlers: [[getSelfHostedModelsQuery, getSelfHostedModelsEmptyHandler]],
             provide: {
-              canManageSelfHostedModels: true,
+              canCreateSelfHostedModels: true,
+              canUpdateSelfHostedModels: true,
+              canDeleteSelfHostedModels: true,
             },
           });
 
@@ -205,7 +209,9 @@ describe('SelfHostedModelsTable', () => {
           createComponent({
             apolloHandlers: [[getSelfHostedModelsQuery, getSelfHostedModelsEmptyHandler]],
             provide: {
-              canManageSelfHostedModels: false,
+              canCreateSelfHostedModels: false,
+              canUpdateSelfHostedModels: false,
+              canDeleteSelfHostedModels: false,
             },
           });
 
@@ -229,7 +235,9 @@ describe('SelfHostedModelsTable', () => {
         beforeEach(async () => {
           createComponent({
             provide: {
-              canManageSelfHostedModels: true,
+              canCreateSelfHostedModels: true,
+              canUpdateSelfHostedModels: true,
+              canDeleteSelfHostedModels: true,
             },
           });
 
@@ -244,7 +252,7 @@ describe('SelfHostedModelsTable', () => {
           });
         });
 
-        it('routes to the Edit page when edit button is clicked', () => {
+        it('routes the edit button to the Edit page', () => {
           const modelIdAtIdx0 = getIdFromGraphQLId(mockSelfHostedModelsList[0].id);
 
           expect(findEditButtons().at(0).props('item')).toEqual({
@@ -258,7 +266,9 @@ describe('SelfHostedModelsTable', () => {
         beforeEach(async () => {
           createComponent({
             provide: {
-              canManageSelfHostedModels: false,
+              canCreateSelfHostedModels: false,
+              canUpdateSelfHostedModels: false,
+              canDeleteSelfHostedModels: false,
             },
           });
 
@@ -275,12 +285,38 @@ describe('SelfHostedModelsTable', () => {
       });
     });
 
+    describe.each`
+      canUpdateSelfHostedModels | canDeleteSelfHostedModels | editCount | deleteCount
+      ${true}                   | ${false}                  | ${3}      | ${0}
+      ${false}                  | ${true}                   | ${0}      | ${3}
+    `(
+      'with canUpdateSelfHostedModels=$canUpdateSelfHostedModels and canDeleteSelfHostedModels=$canDeleteSelfHostedModels',
+      ({ canUpdateSelfHostedModels, canDeleteSelfHostedModels, editCount, deleteCount }) => {
+        beforeEach(async () => {
+          createComponent({ provide: { canUpdateSelfHostedModels, canDeleteSelfHostedModels } });
+
+          await waitForPromises();
+        });
+
+        it('renders an action dropdown for each model', () => {
+          expect(findDisclosureDropdowns()).toHaveLength(3);
+        });
+
+        it('renders only the allowed actions', () => {
+          expect(findEditButtons()).toHaveLength(editCount);
+          expect(findDeleteDisclosureItems()).toHaveLength(deleteCount);
+        });
+      },
+    );
+
     describe('Deleting a model', () => {
       describe('when user can manage self-hosted models', () => {
         it('renders a delete button for each model', async () => {
           createComponent({
             provide: {
-              canManageSelfHostedModels: true,
+              canCreateSelfHostedModels: true,
+              canUpdateSelfHostedModels: true,
+              canDeleteSelfHostedModels: true,
             },
           });
 
@@ -298,7 +334,9 @@ describe('SelfHostedModelsTable', () => {
         it('does not render delete buttons', async () => {
           createComponent({
             provide: {
-              canManageSelfHostedModels: false,
+              canCreateSelfHostedModels: false,
+              canUpdateSelfHostedModels: false,
+              canDeleteSelfHostedModels: false,
             },
           });
 
@@ -331,7 +369,7 @@ describe('SelfHostedModelsTable', () => {
       const getSelfHostedModelsErrorHandler = jest.fn().mockResolvedValue({
         data: {
           aiFeatureSettings: {
-            errors: ['An error occured'],
+            errors: ['An error occurred'],
           },
         },
       });

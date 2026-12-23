@@ -36,6 +36,10 @@ class LdapGroupLink < ApplicationRecord
     Gitlab::Access.human_access(group_access)
   end
 
+  def identifier_label
+    cn.present? ? "CN - #{cn}" : "Filter - #{filter}"
+  end
+
   def config
     Gitlab::Auth::Ldap::Config.new(provider)
   rescue Gitlab::Auth::Ldap::Config::InvalidProvider

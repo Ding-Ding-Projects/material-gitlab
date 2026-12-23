@@ -13,7 +13,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
       it 'creates status list' do
         response = service.execute(board)
 
-        expect(response.success?).to eq(true)
+        expect(response.success?).to be(true)
         expect(response.payload[:list].list_type).to eq('status')
       end
     end
@@ -22,7 +22,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
       it 'returns an error' do
         response = service.execute(board)
 
-        expect(response.success?).to eq(false)
+        expect(response.success?).to be(false)
         expect(response.errors).to include('Status not found')
       end
     end
@@ -33,7 +33,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
 
         response = service.execute(board)
 
-        expect(response.success?).to eq(false)
+        expect(response.success?).to be(false)
         expect(response.errors).to include('Status lists not available with your current license')
       end
     end
@@ -55,7 +55,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
       it 'creates a new assignee list' do
         response = service.execute(board)
 
-        expect(response.success?).to eq(true)
+        expect(response.success?).to be(true)
         expect(response.payload[:list].list_type).to eq('assignee')
       end
 
@@ -68,7 +68,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
         service = described_class.new(project, user, 'assignee_id' => invited_group_user.id)
         response = service.execute(board)
 
-        expect(response.success?).to eq(true)
+        expect(response.success?).to be(true)
         expect(response.payload[:list].list_type).to eq('assignee')
         expect(response.payload[:list].user_id).to eq(invited_group_user.id)
       end
@@ -90,7 +90,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
       it 'creates a milestone list when param is valid' do
         response = service.execute(board)
 
-        expect(response.success?).to eq(true)
+        expect(response.success?).to be(true)
         expect(response.payload[:list].list_type).to eq('milestone')
       end
     end
@@ -111,7 +111,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
       it 'creates an iteration list when param is valid' do
         response = service.execute(board)
 
-        expect(response.success?).to eq(true)
+        expect(response.success?).to be(true)
         expect(response.payload[:list].list_type).to eq('iteration')
       end
 
@@ -121,7 +121,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
         it 'returns an error' do
           response = service.execute(board)
 
-          expect(response.success?).to eq(false)
+          expect(response.success?).to be(false)
           expect(response.errors).to include('Iteration not found')
         end
       end
@@ -131,7 +131,7 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
 
         response = service.execute(board)
 
-        expect(response.success?).to eq(false)
+        expect(response.success?).to be(false)
         expect(response.errors).to include('Iteration lists not available with your current license')
       end
     end
@@ -170,69 +170,6 @@ RSpec.describe Boards::Lists::CreateService, feature_category: :planning_views d
           subject(:service) { described_class.new(project, user, 'status_id' => 0) }
 
           it_behaves_like 'returns error when status not found'
-        end
-      end
-    end
-
-    context 'max limits' do
-      describe '#create_list_attributes' do
-        shared_examples 'attribute provider for list creation' do
-          before do
-            stub_licensed_features(wip_limits: wip_limits_enabled)
-          end
-
-          where(:params, :expected_max_issue_count, :expected_max_issue_weight, :expected_limit_metric) do
-            [
-              [{ max_issue_count: 0 }, 0, 0, nil],
-              [{ max_issue_count: nil }, 0, 0, nil],
-              [{ max_issue_count: 1 }, 1, 0, nil],
-
-              [{ max_issue_weight: 0 }, 0, 0, nil],
-              [{ max_issue_weight: nil }, 0, 0, nil],
-              [{ max_issue_weight: 1 }, 0, 1, nil],
-
-              [{ max_issue_count: 1, max_issue_weight: 0 }, 1, 0, nil],
-              [{ max_issue_count: 0, max_issue_weight: 1 }, 0, 1, nil],
-              [{ max_issue_count: 1, max_issue_weight: 1 }, 1, 1, nil],
-
-              [{ max_issue_count: nil, max_issue_weight: 1 }, 0, 1, nil],
-              [{ max_issue_count: 1, max_issue_weight: nil }, 1, 0, nil],
-
-              [{ max_issue_count: nil, max_issue_weight: nil }, 0, 0, nil],
-
-              [{ limit_metric: 'all_metrics' }, 0, 0, 'all_metrics'],
-              [{ limit_metric: 'issue_count' }, 0, 0, 'issue_count'],
-              [{ limit_metric: 'issue_weights' }, 0, 0, 'issue_weights'],
-              [{ limit_metric: '' }, 0, 0, ''],
-              [{ limit_metric: nil }, 0, 0, nil]
-            ]
-          end
-
-          with_them do
-            it 'contains the expected max limits' do
-              service = described_class.new(project, user, params)
-
-              attrs = service.send(:create_list_attributes, nil, nil, nil)
-
-              if wip_limits_enabled
-                expect(attrs).to include(
-                  max_issue_count: expected_max_issue_count,
-                  max_issue_weight: expected_max_issue_weight,
-                  limit_metric: expected_limit_metric
-                )
-              else
-                expect(attrs).not_to include(max_issue_count: 0, max_issue_weight: 0, limit_metric: nil)
-              end
-            end
-          end
-        end
-
-        it_behaves_like 'attribute provider for list creation' do
-          let(:wip_limits_enabled) { true }
-        end
-
-        it_behaves_like 'attribute provider for list creation' do
-          let(:wip_limits_enabled) { false }
         end
       end
     end

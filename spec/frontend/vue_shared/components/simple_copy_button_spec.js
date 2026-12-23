@@ -1,5 +1,6 @@
-import { GlButton } from '@gitlab/ui';
-import { mount, createWrapper as vtuCreateWrapper } from '@vue/test-utils';
+import { GlButton, hideGlTooltip } from '@gitlab/ui';
+import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -9,11 +10,8 @@ import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 
 jest.mock('~/lib/utils/copy_to_clipboard');
 jest.mock('~/sentry/sentry_browser_wrapper');
-
 describe('clipboard button', () => {
   let wrapper;
-  let rootWrapper;
-  let mockToastShow;
 
   const createWrapper = ({ props, ...options } = {}) => {
     wrapper = mount(SimpleCopyButton, {
@@ -24,13 +22,8 @@ describe('clipboard button', () => {
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
       },
-      mocks: {
-        $toast: { show: mockToastShow },
-      },
       ...options,
     });
-
-    rootWrapper = vtuCreateWrapper(wrapper.vm.$root);
   };
 
   const findButton = () => wrapper.findComponent(GlButton);
@@ -41,8 +34,12 @@ describe('clipboard button', () => {
     await waitForPromises();
   };
 
+  const endFeedback = async () => {
+    jest.advanceTimersByTime(SimpleCopyButton.FEEDBACK_DURATION_MS);
+    await nextTick();
+  };
+
   beforeEach(() => {
-    mockToastShow = jest.fn();
     copyToClipboard.mockResolvedValue();
   });
 
@@ -57,7 +54,7 @@ describe('clipboard button', () => {
       expect(findButton().props('variant')).toBe('default');
       expect(findButton().props('icon')).toBe('copy-to-clipboard');
 
-      expect(findButton().attributes('aria-live')).toBe('polite');
+      expect(findButton().attributes('aria-live')).toBeUndefined();
       expect(findButton().attributes('aria-label')).toBe('Copy');
     });
 
@@ -76,28 +73,61 @@ describe('clipboard button', () => {
         expect(copyToClipboard).toHaveBeenCalledWith('copy me', wrapper.element);
       });
 
-      it('shows toast', () => {
-        expect(mockToastShow).toHaveBeenCalledWith('Copied to clipboard.');
+      it('shows the check icon for 2 seconds', async () => {
+        expect(findButton().props('icon')).toBe('check');
+
+        await endFeedback();
+
+        expect(findButton().props('icon')).toBe('copy-to-clipboard');
+      });
+
+      it('announces the result', () => {
+        expect(wrapper.element.ariaNotify).toHaveBeenCalledTimes(1);
+        expect(wrapper.element.ariaNotify).toHaveBeenCalledWith('Copied to clipboard.');
+      });
+
+      it('does not change the tooltip and the accessible name', () => {
+        expect(getTooltip()).toMatchObject({ value: { title: 'Copy' } });
+        expect(findButton().attributes('aria-label')).toBe('Copy');
       });
 
       it('emits "copied" event', () => {
         expect(wrapper.emitted('copied')).toEqual([[]]);
       });
+
+      describe('when copying again', () => {
+        beforeEach(async () => {
+          jest.advanceTimersByTime(1500);
+          await clickButton();
+        });
+
+        it('restarts the 2 second feedback', async () => {
+          jest.advanceTimersByTime(1500);
+          await nextTick();
+
+          expect(findButton().props('icon')).toBe('check');
+
+          jest.advanceTimersByTime(500);
+          await nextTick();
+
+          expect(findButton().props('icon')).toBe('copy-to-clipboard');
+        });
+      });
     });
 
-    describe('when on mouseout', () => {
+    describe('when the pointer leaves', () => {
       beforeEach(() => {
-        findButton().vm.$emit('mouseout');
+        findButton().vm.$emit('mouseleave');
       });
 
       it('hides tooltip', () => {
-        expect(rootWrapper.emitted('bv::hide::tooltip')).toEqual([[wrapper.element.id]]);
+        expect(hideGlTooltip).toHaveBeenCalledWith(wrapper.element.id);
       });
     });
   });
 
   describe('customization', () => {
-    it('renders a button to copy with other options', () => {
+    beforeEach(() => {
       createWrapper({
         props: {
           category: 'tertiary',
@@ -108,13 +138,14 @@ describe('clipboard button', () => {
           title: 'My title',
         },
       });
+    });
 
+    it('renders a button to copy with other options', () => {
       expect(findButton().props('category')).toBe('tertiary');
       expect(findButton().props('size')).toBe('small');
       expect(findButton().props('variant')).toBe('confirm');
       expect(findButton().props('icon')).toBe('pencil');
 
-      expect(findButton().attributes('aria-live')).toBe('polite');
       expect(findButton().attributes('aria-label')).toBe('My aria label');
 
       expect(getTooltip()).toMatchObject({
@@ -122,31 +153,13 @@ describe('clipboard button', () => {
       });
     });
 
-    it('shows another toast message', async () => {
-      createWrapper({
-        props: { toastMessage: 'Copied! Yey!' },
-      });
+    it('goes back to the custom icon after copying', async () => {
       await clickButton();
+      expect(findButton().props('icon')).toBe('check');
 
-      expect(mockToastShow).toHaveBeenCalledWith('Copied! Yey!');
-    });
+      await endFeedback();
 
-    it('shows no toast message', async () => {
-      createWrapper({
-        props: { toastMessage: '' },
-      });
-      await clickButton();
-
-      expect(mockToastShow).not.toHaveBeenCalled();
-    });
-
-    it('shows no toast message when the type is not a string', async () => {
-      createWrapper({
-        props: { toastMessage: true },
-      });
-      await clickButton();
-
-      expect(mockToastShow).not.toHaveBeenCalled();
+      expect(findButton().props('icon')).toBe('pencil');
     });
   });
 
@@ -162,12 +175,19 @@ describe('clipboard button', () => {
         await clickButton();
       });
 
-      it('tries to copy', () => {
+      it('calls copyToClipboard', () => {
         expect(copyToClipboard).toHaveBeenCalledWith('copy me', wrapper.element);
       });
 
-      it('does not shows toast', () => {
-        expect(mockToastShow).not.toHaveBeenCalled();
+      it('shows the error icon for 2 seconds and announces the error', async () => {
+        expect(findButton().props('icon')).toBe('error');
+        expect(wrapper.element.ariaNotify).toHaveBeenCalledWith(
+          'Copy failed. Please manually copy the value.',
+        );
+
+        await endFeedback();
+
+        expect(findButton().props('icon')).toBe('copy-to-clipboard');
       });
 
       it('emits "error" event and reports to sentry', () => {

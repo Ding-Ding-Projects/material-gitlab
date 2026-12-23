@@ -41,8 +41,13 @@ describe('EmptyState', () => {
     expect(findActionButton().text()).toBe('Add exclusion');
   });
 
-  it('emits primary-action when the primary button is clicked', async () => {
-    await findActionButton().vm.$emit('click');
-    expect(wrapper.emitted('primary-action')).toHaveLength(1);
+  describe('when the primary button is clicked', () => {
+    beforeEach(async () => {
+      await findActionButton().vm.$emit('click');
+    });
+
+    it('emits primary-action', () => {
+      expect(wrapper.emitted('primary-action')).toHaveLength(1);
+    });
   });
 });

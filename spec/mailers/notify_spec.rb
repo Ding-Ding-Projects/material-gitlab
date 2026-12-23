@@ -81,9 +81,15 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       it 'has the correct subject and body' do
         aggregate_failures do
           is_expected.to have_referable_subject(resource, reply: true)
-          is_expected.to have_body_text("<p> <strong>#{assignee.name}</strong> was added as an assignee. </p> <p> <strong>#{previous_assignee1.name} and #{previous_assignee2.name}</strong> were removed as assignees. </p>")
+          is_expected.to have_body_text(
+            "<p> <strong>#{assignee.name}</strong> was added as an assignee. </p> " \
+              "<p> <strong>#{previous_assignee1.name} and #{previous_assignee2.name}</strong> " \
+              "were removed as assignees. </p>"
+          )
           is_expected.to have_plain_text_content("#{assignee.name} was added as an assignee.")
-          is_expected.to have_plain_text_content("#{previous_assignee1.name} and #{previous_assignee2.name} were removed as assignees.")
+          is_expected.to have_plain_text_content(
+            "#{previous_assignee1.name} and #{previous_assignee2.name} were removed as assignees."
+          )
         end
       end
     end
@@ -94,11 +100,11 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       described_class.test_email('test@test.com', 'Subject', 'Some body with 中文 &mdash;').deliver
     end
 
-    subject { ActionMailer::Base.deliveries.last }
+    subject(:email) { ActionMailer::Base.deliveries.last }
 
     it 'removes HTML encoding and uses UTF-8 charset' do
-      expect(subject.charset).to eq('UTF-8')
-      expect(subject.body).to include('中文 —')
+      expect(email.charset).to eq('UTF-8')
+      expect(email.body).to include('中文 —')
     end
   end
 
@@ -136,7 +142,13 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         context 'when sent with a reason' do
-          subject { described_class.new_merge_request_email(merge_request.assignee_ids.first, merge_request.id, NotificationReason::ASSIGNED) }
+          subject do
+            described_class.new_merge_request_email(
+              merge_request.assignee_ids.first,
+              merge_request.id,
+              NotificationReason::ASSIGNED
+            )
+          end
 
           it_behaves_like 'appearance header and footer enabled'
           it_behaves_like 'appearance header and footer not enabled'
@@ -152,12 +164,22 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         it 'contains a link to the merge request url' do
-          is_expected.to have_link(merge_request.to_reference, href: project_merge_request_url(merge_request.target_project, merge_request))
+          is_expected.to have_link(
+            merge_request.to_reference,
+            href: project_merge_request_url(merge_request.target_project, merge_request)
+          )
         end
       end
 
       describe 'that are reassigned' do
-        subject { described_class.reassigned_merge_request_email(recipient.id, merge_request.id, previous_assignee_ids, current_user.id) }
+        subject do
+          described_class.reassigned_merge_request_email(
+            recipient.id,
+            merge_request.id,
+            previous_assignee_ids,
+            current_user.id
+          )
+        end
 
         it_behaves_like 'a multiple recipients email'
         it_behaves_like 'an answer to an existing thread with reply-by-email enabled' do
@@ -187,7 +209,15 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         context 'when sent with a reason', type: :helper do
-          subject { described_class.reassigned_merge_request_email(recipient.id, merge_request.id, [previous_assignee1.id], current_user.id, NotificationReason::ASSIGNED) }
+          subject do
+            described_class.reassigned_merge_request_email(
+              recipient.id,
+              merge_request.id,
+              [previous_assignee1.id],
+              current_user.id,
+              NotificationReason::ASSIGNED
+            )
+          end
 
           it_behaves_like 'appearance header and footer enabled'
           it_behaves_like 'appearance header and footer not enabled'
@@ -197,14 +227,34 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           end
 
           it 'includes the reason in the footer' do
-            text = EmailsHelper.instance_method(:notification_reason_text).bind_call(self, reason: NotificationReason::ASSIGNED, format: :html)
+            text = EmailsHelper.instance_method(:notification_reason_text).bind_call(
+              self,
+              reason: NotificationReason::ASSIGNED,
+              format: :html
+            )
             is_expected.to have_body_text(CGI.unescapeHTML(text))
 
-            new_subject = described_class.reassigned_merge_request_email(recipient.id, merge_request.id, [previous_assignee1.id], current_user.id, NotificationReason::MENTIONED)
-            text = EmailsHelper.instance_method(:notification_reason_text).bind_call(self, reason: NotificationReason::MENTIONED, format: :html)
+            new_subject = described_class.reassigned_merge_request_email(
+              recipient.id,
+              merge_request.id,
+              [previous_assignee1.id],
+              current_user.id,
+              NotificationReason::MENTIONED
+            )
+            text = EmailsHelper.instance_method(:notification_reason_text).bind_call(
+              self,
+              reason: NotificationReason::MENTIONED,
+              format: :html
+            )
             expect(new_subject).to have_body_text(CGI.unescapeHTML(text))
 
-            new_subject = described_class.reassigned_merge_request_email(recipient.id, merge_request.id, [previous_assignee1.id], current_user.id, nil)
+            new_subject = described_class.reassigned_merge_request_email(
+              recipient.id,
+              merge_request.id,
+              [previous_assignee1.id],
+              current_user.id,
+              nil
+            )
             text = EmailsHelper.instance_method(:notification_reason_text).bind_call(self, format: :html)
             expect(new_subject).to have_body_text(CGI.unescapeHTML(text))
           end
@@ -225,7 +275,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'that have been relabeled' do
-        subject { described_class.relabeled_merge_request_email(recipient.id, merge_request.id, %w[foo bar baz], current_user.id) }
+        subject do
+          described_class.relabeled_merge_request_email(
+            recipient.id,
+            merge_request.id,
+            %w[foo bar baz],
+            current_user.id
+          )
+        end
 
         it_behaves_like 'a multiple recipients email'
         it_behaves_like 'an answer to an existing thread with reply-by-email enabled' do
@@ -269,7 +326,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             is_expected.to have_referable_subject(merge_request, reply: true)
             is_expected.to have_body_text("#{push_user.name} pushed new commits")
             is_expected.to have_body_text(project_merge_request_path(project, merge_request))
-            is_expected.to have_link(merge_request.to_reference, href: project_merge_request_url(merge_request.target_project, merge_request))
+            is_expected.to have_link(
+              merge_request.to_reference,
+              href: project_merge_request_url(merge_request.target_project, merge_request)
+            )
           end
         end
       end
@@ -279,12 +339,15 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           commit_id_1 = existing_commits.first[:short_id]
           commit_id_2 = existing_commits.last[:short_id]
 
-          is_expected.to have_link("#{commit_id_1}...#{commit_id_2}", href: project_compare_url(project, from: commit_id_1, to: commit_id_2))
+          is_expected.to have_link(
+            "#{commit_id_1}...#{commit_id_2}",
+            href: project_compare_url(project, from: commit_id_1, to: commit_id_2)
+          )
           is_expected.to have_body_text("#{count} commits from branch `#{merge_request.target_branch}`")
         end
       end
 
-      shared_examples 'shows new commit urls' do |count|
+      shared_examples 'shows new commit urls' do
         it 'shows new commit urls' do
           displayed_new_commits.each do |commit|
             is_expected.to have_link(commit[:short_id], href: project_commit_url(project, commit[:short_id]))
@@ -294,7 +357,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         it 'does not show hidden new commit urls' do
           hidden_new_commits.each do |commit|
-            is_expected.not_to have_link(commit[:short_id], href: project_commit_url(project, commit[:short_id]))
+            is_expected.to have_no_link(commit[:short_id], href: project_commit_url(project, commit[:short_id]))
             is_expected.not_to have_body_text(commit[:title])
           end
         end
@@ -302,7 +365,15 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
       describe 'that have no new commits' do
         subject do
-          described_class.push_to_merge_request_email(recipient.id, merge_request.id, push_user.id, new_commits: [], total_new_commits_count: 0, existing_commits: [], total_existing_commits_count: 0)
+          described_class.push_to_merge_request_email(
+            recipient.id,
+            merge_request.id,
+            push_user.id,
+            new_commits: [],
+            total_new_commits_count: 0,
+            existing_commits: [],
+            total_existing_commits_count: 0
+          )
         end
 
         it_behaves_like 'a push to an existing merge request'
@@ -391,7 +462,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
       describe 'that have new commits on top of more than two existing ones' do
         let(:existing_commits) do
-          [merge_request.commits.first] + ([double(:commit)] * 3) + [merge_request.commits.second]
+          [merge_request.commits.first] + ([instance_double(Commit)] * 3) + [merge_request.commits.second]
         end
 
         subject do
@@ -426,7 +497,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         mailer
       end
 
-      context 'the model has no namespace' do
+      context 'when the model has no namespace' do
         before do
           stub_const('TopLevelThing', Class.new)
 
@@ -444,16 +515,16 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           end
         end
 
-        subject do
+        subject(:email) do
           mailer.send(:mail_thread, TopLevelThing.new, headers)
         end
 
         it 'has X-GitLab-Namespaced-Thing-ID header' do
-          expect(subject.header['X-GitLab-TopLevelThing-ID'].value).to eq('tlt-id')
+          expect(email.header['X-GitLab-TopLevelThing-ID'].value).to eq('tlt-id')
         end
       end
 
-      context 'the model has a namespace' do
+      context 'when the model has a namespace' do
         before do
           stub_const('Namespaced::Thing', Class.new)
 
@@ -471,19 +542,25 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           end
         end
 
-        subject do
+        subject(:email) do
           mailer.send(:mail_thread, Namespaced::Thing.new, headers)
         end
 
         it 'has X-GitLab-Namespaced-Thing-ID header' do
-          expect(subject.header['X-GitLab-Namespaced-Thing-ID'].value).to eq('some-id')
+          expect(email.header['X-GitLab-Namespaced-Thing-ID'].value).to eq('some-id')
         end
       end
     end
 
     context 'for snippet notes' do
       let_it_be_with_reload(:project_snippet) { create(:project_snippet, project: project) }
-      let_it_be_with_reload(:project_snippet_note) { create(:note_on_project_snippet, project: project, noteable: project_snippet) }
+      let_it_be_with_reload(:project_snippet_note) do
+        create(
+          :note_on_project_snippet,
+          project: project,
+          noteable: project_snippet
+        )
+      end
 
       subject { described_class.note_snippet_email(project_snippet_note.author_id, project_snippet_note.id) }
 
@@ -516,7 +593,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
     describe 'for design notes' do
       let_it_be(:design) { create(:design, :with_file) }
-      let_it_be(:recipient, freeze: false) { create(:user) }
+      let_it_be_with_reload(:recipient) { create(:user) }
       let_it_be(:note) do
         create(:diff_note_on_design, noteable: design, note: "Hello #{recipient.to_reference}")
       end
@@ -558,7 +635,13 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       let(:updated_count) { 5 }
       let(:skipped_count) { 2 }
 
-      subject { described_class.pipeline_variables_migration_complete_email(recipient, group, { updated_count: updated_count, skipped_count: skipped_count }) }
+      subject do
+        described_class.pipeline_variables_migration_complete_email(
+          recipient,
+          group,
+          { updated_count: updated_count, skipped_count: skipped_count }
+        )
+      end
 
       it_behaves_like 'an email sent to a user'
       it_behaves_like 'an email sent from GitLab'
@@ -592,12 +675,12 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       )
     end
 
-    context 'items that are noteable, the email for a note' do
+    context 'for items that are noteable, the email for a note' do
       let_it_be(:note_author) { create(:user, name: 'author_name') }
       let_it_be(:note) { create(:note, project: project, author: note_author) }
 
       before do
-        allow(Note).to receive(:find).with(note.id).and_return(note)
+        allow(Note).to receive(:find_by_id).with(note.id).and_return(note)
       end
 
       describe 'on a commit' do
@@ -628,7 +711,13 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'on a merge request' do
-        let(:note_on_merge_request_path) { project_merge_request_path(project, merge_request, anchor: "note_#{note.id}") }
+        let(:note_on_merge_request_path) do
+          project_merge_request_path(
+            project,
+            merge_request,
+            anchor: "note_#{note.id}"
+          )
+        end
 
         before do
           allow(note).to receive(:noteable).and_return(merge_request)
@@ -660,11 +749,67 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
     end
 
-    context 'items that are noteable, the email for a discussion note' do
+    context 'when the note is deleted before the email is sent' do
+      where(:mailer_method) do
+        %i[
+          note_commit_email
+          note_issue_email
+          note_merge_request_email
+          note_snippet_email
+          note_design_email
+          note_wiki_page_email
+        ]
+      end
+
+      with_them do
+        subject { described_class.public_send(mailer_method, recipient.id, non_existing_record_id) }
+
+        it_behaves_like 'a note email for a deleted note'
+      end
+    end
+
+    context 'when the recipient is deleted before the email is sent' do
+      let_it_be(:note) { create(:note_on_issue, noteable: issue, project: project) }
+
+      where(:mailer_method) do
+        %i[
+          note_commit_email
+          note_issue_email
+          note_merge_request_email
+          note_snippet_email
+          note_design_email
+          note_wiki_page_email
+        ]
+      end
+
+      with_them do
+        subject(:email) { described_class.public_send(mailer_method, non_existing_record_id, note.id) }
+
+        it_behaves_like 'a note email for a deleted note'
+
+        it 'does not record a sent notification' do
+          expect { email.deliver_now }.not_to change { SentNotification.count }
+        end
+      end
+    end
+
+    context 'when given a note instead of a note ID' do
+      let_it_be(:note) { create(:note_on_issue, noteable: issue, project: project) }
+
+      subject { described_class.note_issue_email(recipient.id, note) }
+
+      it 'uses the given note without looking it up', :aggregate_failures do
+        expect(Note).not_to receive(:find_by_id)
+
+        is_expected.to have_body_text(note.note)
+      end
+    end
+
+    context 'for items that are noteable, the email for a discussion note' do
       let_it_be(:note_author) { create(:user, name: 'author_name') }
 
       before do
-        allow(Note).to receive(:find).with(note.id).and_return(note)
+        allow(Note).to receive(:find_by_id).with(note.id).and_return(note)
       end
 
       shared_examples 'a discussion note email' do |model|
@@ -672,12 +817,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         it_behaves_like 'it should have Gmail Actions links'
 
-        # Two tests with flakiness:1 are coming from this test:
-        #
-        # 1. https://gitlab.com/gitlab-org/gitlab/-/issues/464578
-        # 2. https://gitlab.com/gitlab-org/gitlab/-/issues/464577
-        it 'is sent to the given recipient as the author',
-          quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/464578' do
+        it 'is sent to the given recipient as the author', :clean_gitlab_redis_rate_limiting do
           aggregate_failures do
             expect_sender(note_author)
             expect(subject).to deliver_to(recipient.notification_email_or_default)
@@ -713,11 +853,12 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'on a commit' do
+        let_it_be_with_reload(:note) { create_note }
+
         let(:commit) { project.commit }
-        let(:note) { create_note }
 
         def create_note
-          create(:discussion_note_on_commit, commit_id: commit.id, project: project, author: note_author)
+          create(:discussion_note_on_commit, commit_id: project.commit.id, project: project, author: note_author)
         end
 
         before do
@@ -746,8 +887,15 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'on a merge request' do
-        let(:note) { create_note }
-        let(:note_on_merge_request_path) { project_merge_request_path(project, merge_request, anchor: "note_#{note.id}") }
+        let_it_be_with_reload(:note) { create_note }
+
+        let(:note_on_merge_request_path) do
+          project_merge_request_path(
+            project,
+            merge_request,
+            anchor: "note_#{note.id}"
+          )
+        end
 
         def create_note
           create(:discussion_note_on_merge_request, noteable: merge_request, project: project, author: note_author)
@@ -784,7 +932,8 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'on an issue' do
-        let(:note) { create_note }
+        let_it_be_with_reload(:note) { create_note }
+
         let(:note_on_issue_path) { "#{::Gitlab::UrlBuilder.instance.issue_path(issue)}#note_#{note.id}" }
 
         def create_note
@@ -795,7 +944,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           allow(note).to receive(:noteable).and_return(issue)
         end
 
-        subject { described_class.note_issue_email(recipient.id, note.id) }
+        subject(:email) { described_class.note_issue_email(recipient.id, note.id) }
 
         it_behaves_like 'a discussion note email', :discussion_note_on_issue
         it_behaves_like 'an answer to an existing thread with reply-by-email enabled' do
@@ -902,11 +1051,79 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
     end
 
-    context 'items that are noteable, the email for a diff discussion note' do
+    context 'for items that are noteable, the email for a note holding a blob permalink' do
+      let_it_be(:embed_project) { create(:project, :repository, :public) }
+
+      let(:embed_issue) { create(:issue, project: embed_project) }
+      let(:permalink) do
+        "#{Gitlab.config.gitlab.url}/#{embed_project.full_path}" \
+          "/-/blob/#{embed_project.commit.sha}/files/ruby/popen.rb#L3-6"
+      end
+
+      let(:note) { create(:note_on_issue, noteable: embed_issue, project: embed_project, note: permalink) }
+
+      subject(:email) { described_class.note_issue_email(recipient.id, note.id) }
+
+      def email_body
+        Nokogiri::HTML5.fragment(email.html_part.body.to_s)
+      end
+
+      def stylesheet_links
+        email_body.css("link[rel='stylesheet']").filter_map { |link| link[:href] }
+      end
+
+      it 'embeds the referenced lines as a table', :aggregate_failures do
+        fragment = email_body
+
+        expect(fragment.at_css('table.blob-embed')).to be_present
+        expect(fragment.css('td.blob-embed-line').size).to eq(4)
+      end
+
+      it 'links the stylesheet premailer needs to style the embed' do
+        expect(stylesheet_links).to include(a_string_matching(%r{/mailers/blob_embed[.-]}))
+      end
+
+      context 'when the project does not show diffs in emails' do
+        let_it_be(:embed_project) do
+          create(:project, :repository, :public, show_diff_preview_in_email: false)
+        end
+
+        it 'leaves the permalink as a plain link', :aggregate_failures do
+          fragment = email_body
+
+          expect(fragment.at_css('.blob-embed')).to be_nil
+          expect(fragment.at_css("a[href='#{permalink}']")).to be_present
+        end
+
+        it 'does not link the stylesheet' do
+          expect(stylesheet_links).not_to include(a_string_matching(%r{/mailers/blob_embed[.-]}))
+        end
+      end
+    end
+
+    context 'for items that are noteable, the email for a note holding a custom emoji' do
+      let_it_be(:emoji_group) { create(:group) }
+      let_it_be(:emoji_project) { create(:project, group: emoji_group) }
+      let_it_be(:custom_emoji) { create(:custom_emoji, name: 'tanuki', group: emoji_group) }
+
+      let(:emoji_issue) { create(:issue, project: emoji_project) }
+      let(:note) { create(:note_on_issue, noteable: emoji_issue, project: emoji_project, note: 'Hello :tanuki:') }
+
+      subject(:email) { described_class.note_issue_email(recipient.id, note.id) }
+
+      it 'renders the emoji as an image with its name as the text fallback', :aggregate_failures do
+        img = Nokogiri::HTML5.fragment(email.html_part.body.to_s).at_css('gl-emoji > img')
+
+        expect(img['src']).to eq(custom_emoji.file)
+        expect(img['alt']).to eq(':tanuki:')
+      end
+    end
+
+    context 'for items that are noteable, the email for a diff discussion note' do
       let_it_be(:note_author) { create(:user, name: 'author_name') }
 
       before do
-        allow(Note).to receive(:find).with(note.id).and_return(note)
+        allow(Note).to receive(:find_by_id).with(note.id).and_return(note)
       end
 
       shared_examples 'an email for a note on a diff discussion' do |model|
@@ -941,12 +1158,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         it_behaves_like 'it should have Gmail Actions links'
 
-        # Two tests with flakiness:1 are coming from this test:
-        #
-        # 1. https://gitlab.com/gitlab-org/gitlab/-/issues/464579
-        # 2. https://gitlab.com/gitlab-org/gitlab/-/issues/464580
-        it 'is sent to the given recipient as the author',
-          quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/464579' do
+        it 'is sent to the given recipient as the author', :clean_gitlab_redis_rate_limiting do
           aggregate_failures do
             expect_sender(note_author)
             expect(subject).to deliver_to(recipient.notification_email_or_default)
@@ -962,7 +1174,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         context 'when a comment on an existing discussion' do
-          let(:first_note) { create(model) } # rubocop:disable Rails/SaveBang
+          let(:first_note) { create(model) } # rubocop:disable Rails/SaveBang -- FactoryBot create, not ActiveRecord create
           let(:note) { create(model, author: note_author, noteable: nil, in_reply_to: first_note) }
 
           it 'contains an introduction' do
@@ -985,7 +1197,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'on a merge request' do
-        let_it_be(:note) { create(:diff_note_on_merge_request, author: note_author, noteable: merge_request, project: project) }
+        let_it_be(:note) do
+          create(
+            :diff_note_on_merge_request,
+            author: note_author,
+            noteable: merge_request,
+            project: project
+          )
+        end
 
         subject { described_class.note_merge_request_email(recipient.id, note.id) }
 
@@ -1014,7 +1233,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'thank you email' do
-        subject { described_class.service_desk_thank_you_email(issue.id) }
+        subject(:email) { described_class.service_desk_thank_you_email(issue.id) }
 
         it_behaves_like 'an email with X-GitLab headers containing IDs' do
           let(:model) { issue }
@@ -1032,7 +1251,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         it 'has the correct subject and body' do
           aggregate_failures do
             is_expected.to have_referable_subject(issue, include_project: false, reply: true)
-            is_expected.to have_body_text("Thank you for your support request! We are tracking your request as ticket #{issue.to_reference}, and will respond as soon as we can.")
+            is_expected.to have_body_text(
+              "Thank you for your support request! We are tracking your request as ticket #{issue.to_reference}, " \
+                "and will respond as soon as we can."
+            )
           end
         end
 
@@ -1052,7 +1274,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           let_it_be(:settings) { create(:service_desk_setting, project: project, outgoing_name: 'some custom name') }
 
           it 'uses custom name in "from" header' do
-            sender = subject.header[:from].addrs[0]
+            sender = email.header[:from].addrs[0]
             expect(sender.display_name).to eq('some custom name')
             expect(sender.address).to eq(gitlab_sender)
           end
@@ -1062,10 +1284,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           let_it_be(:settings) { create(:service_desk_setting, project: project, outgoing_name: 'José García') }
 
           it 'RFC 2047 encodes the display name in "from" header' do
-            sender = subject.header[:from].addrs[0]
+            sender = email.header[:from].addrs[0]
             expect(sender.display_name).to eq('José García')
             expect(sender.address).to eq(gitlab_sender)
-            expect(subject.header[:from].encoded).to include('=?UTF-8?')
+            expect(email.header[:from].encoded).to include('=?UTF-8?')
           end
         end
 
@@ -1078,10 +1300,16 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         context 'when custom email is enabled' do
-          let_it_be(:credentials) { build(:service_desk_custom_email_credential, project: project).save!(validate: false) }
-          let_it_be(:verification, freeze: false) { create(:service_desk_custom_email_verification, project: project) }
+          let_it_be(:credentials) do
+            build(
+              :service_desk_custom_email_credential,
+              project: project
+            ).save!(validate: false)
+          end
 
-          let_it_be(:settings, freeze: false) do
+          let_it_be_with_reload(:verification) { create(:service_desk_custom_email_verification, project: project) }
+
+          let_it_be_with_reload(:settings) do
             create(
               :service_desk_setting,
               project: project,
@@ -1093,6 +1321,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             verification.mark_as_finished!
             project.reset
             settings.update!(custom_email_enabled: true)
+          end
+
+          after(:context) do
+            project.reset
           end
 
           it 'uses custom email and service bot name in "from" header' do
@@ -1198,10 +1430,16 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         context 'when custom email is enabled' do
-          let_it_be(:credentials) { build(:service_desk_custom_email_credential, project: project).save!(validate: false) }
-          let_it_be(:verification, freeze: false) { create(:service_desk_custom_email_verification, project: project) }
+          let_it_be(:credentials) do
+            build(
+              :service_desk_custom_email_credential,
+              project: project
+            ).save!(validate: false)
+          end
 
-          let_it_be(:settings, freeze: false) do
+          let_it_be_with_reload(:verification) { create(:service_desk_custom_email_verification, project: project) }
+
+          let_it_be_with_reload(:settings) do
             create(
               :service_desk_setting,
               project: project,
@@ -1213,6 +1451,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             verification.mark_as_finished!
             project.reset
             settings.update!(custom_email_enabled: true)
+          end
+
+          after(:context) do
+            project.reset
           end
 
           it 'uses custom email and author\'s name in "from" header' do
@@ -1238,7 +1480,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       let_it_be(:support_bot) { create(:support_bot) }
 
       describe 'thank you email' do
-        subject { described_class.service_desk_thank_you_email(ticket.id) }
+        subject(:email) { described_class.service_desk_thank_you_email(ticket.id) }
 
         it_behaves_like 'an email with X-GitLab headers containing IDs' do
           let(:model) { ticket }
@@ -1256,7 +1498,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         it 'has the correct subject and body' do
           aggregate_failures do
             is_expected.to have_referable_subject(ticket, include_project: false, reply: true)
-            is_expected.to have_body_text("Thank you for your support request! We are tracking your request as ticket #{ticket.to_reference}, and will respond as soon as we can.")
+            is_expected.to have_body_text(
+              "Thank you for your support request! We are tracking your request as ticket #{ticket.to_reference}, " \
+                "and will respond as soon as we can."
+            )
           end
         end
 
@@ -1276,7 +1521,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           let_it_be(:settings) { create(:service_desk_setting, project: project, outgoing_name: 'some custom name') }
 
           it 'uses custom name in "from" header' do
-            sender = subject.header[:from].addrs[0]
+            sender = email.header[:from].addrs[0]
             expect(sender.display_name).to eq('some custom name')
             expect(sender.address).to eq(gitlab_sender)
           end
@@ -1286,10 +1531,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           let_it_be(:settings) { create(:service_desk_setting, project: project, outgoing_name: 'José García') }
 
           it 'RFC 2047 encodes the display name in "from" header' do
-            sender = subject.header[:from].addrs[0]
+            sender = email.header[:from].addrs[0]
             expect(sender.display_name).to eq('José García')
             expect(sender.address).to eq(gitlab_sender)
-            expect(subject.header[:from].encoded).to include('=?UTF-8?')
+            expect(email.header[:from].encoded).to include('=?UTF-8?')
           end
         end
 
@@ -1302,10 +1547,16 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         context 'when custom email is enabled' do
-          let_it_be(:credentials) { build(:service_desk_custom_email_credential, project: project).save!(validate: false) }
-          let_it_be(:verification, freeze: false) { create(:service_desk_custom_email_verification, project: project) }
+          let_it_be(:credentials) do
+            build(
+              :service_desk_custom_email_credential,
+              project: project
+            ).save!(validate: false)
+          end
 
-          let_it_be(:settings, freeze: false) do
+          let_it_be_with_reload(:verification) { create(:service_desk_custom_email_verification, project: project) }
+
+          let_it_be_with_reload(:settings) do
             create(
               :service_desk_setting,
               project: project,
@@ -1319,6 +1570,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             settings.update!(custom_email_enabled: true)
           end
 
+          after(:context) do
+            project.reset
+          end
+
           it 'uses custom email and service bot name in "from" header' do
             expect_sender(support_bot, sender_email: 'supersupport@example.com')
           end
@@ -1330,7 +1585,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'new note email' do
-        let_it_be(:first_note) { create(:discussion_note_on_work_item, noteable: ticket, project: project, note: 'Hello world') }
+        let_it_be(:first_note) do
+          create(
+            :discussion_note_on_work_item,
+            noteable: ticket,
+            project: project,
+            note: 'Hello world'
+          )
+        end
 
         subject { described_class.service_desk_new_note_email(ticket.id, first_note.id, issue_email_participant) }
 
@@ -1367,10 +1629,16 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         context 'when custom email is enabled' do
-          let_it_be(:credentials) { build(:service_desk_custom_email_credential, project: project).save!(validate: false) }
-          let_it_be(:verification, freeze: false) { create(:service_desk_custom_email_verification, project: project) }
+          let_it_be(:credentials) do
+            build(
+              :service_desk_custom_email_credential,
+              project: project
+            ).save!(validate: false)
+          end
 
-          let_it_be(:settings, freeze: false) do
+          let_it_be_with_reload(:verification) { create(:service_desk_custom_email_verification, project: project) }
+
+          let_it_be_with_reload(:settings) do
             create(
               :service_desk_setting,
               project: project,
@@ -1382,6 +1650,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             verification.mark_as_finished!
             project.reset
             settings.update!(custom_email_enabled: true)
+          end
+
+          after(:context) do
+            project.reset
           end
 
           it 'uses custom email and author\'s name in "from" header' do
@@ -1405,7 +1677,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       let_it_be(:support_bot) { create(:support_bot) }
-      let_it_be(:note) { create(:discussion_note_on_work_item, noteable: task_work_item, project: project, note: 'Hello') }
+      let_it_be(:note) do
+        create(
+          :discussion_note_on_work_item,
+          noteable: task_work_item,
+          project: project,
+          note: 'Hello'
+        )
+      end
 
       shared_examples 'does not have legacy Issue headers' do
         it 'does not have legacy Issue headers' do
@@ -1491,8 +1770,40 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
       end
 
+      describe 'that are mentioned' do
+        subject { described_class.new_mention_in_issue_email(recipient.id, issue.id, current_user.id) }
+
+        it_behaves_like 'an answer to an existing thread with reply-by-email enabled', group_level do
+          let(:model) { issue }
+        end
+
+        it_behaves_like 'it should show Gmail Actions View Issue link'
+        it_behaves_like 'an unsubscribeable thread'
+
+        it 'is sent as the user who added the mention' do
+          expect_sender(current_user)
+        end
+
+        it 'links to the issue in both parts' do
+          aggregate_failures do
+            is_expected.to have_referable_subject(issue, reply: true)
+            is_expected.to have_link(issue.to_reference, href: Gitlab::UrlBuilder.build(issue))
+            is_expected.to have_plain_text_content(
+              "#{issue.work_item_type.name.capitalize} #{issue.iid}: #{Gitlab::UrlBuilder.build(issue)}"
+            )
+          end
+        end
+      end
+
       describe 'that are reassigned' do
-        subject { described_class.reassigned_issue_email(recipient.id, issue.id, previous_assignee_ids, current_user.id) }
+        subject do
+          described_class.reassigned_issue_email(
+            recipient.id,
+            issue.id,
+            previous_assignee_ids,
+            current_user.id
+          )
+        end
 
         it_behaves_like 'a multiple recipients email'
         it_behaves_like 'an answer to an existing thread with reply-by-email enabled', group_level do
@@ -1513,7 +1824,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         it 'has the correct subject and body' do
           aggregate_failures do
             is_expected.to have_referable_subject(issue, reply: true)
-            is_expected.to have_body_text("<p> <strong>#{assignee.name}</strong> was added as an assignee. </p> <p> <strong>#{previous_assignee1.name}</strong> was removed as an assignee. </p>")
+            is_expected.to have_body_text(
+              "<p> <strong>#{assignee.name}</strong> was added as an assignee. </p> " \
+                "<p> <strong>#{previous_assignee1.name}</strong> was removed as an assignee. </p>"
+            )
             is_expected.to have_plain_text_content("#{assignee.name} was added as an assignee.")
             is_expected.to have_plain_text_content("#{previous_assignee1.name} was removed as an assignee.")
           end
@@ -1536,7 +1850,15 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         context 'when sent with a reason' do
-          subject { described_class.reassigned_issue_email(recipient.id, issue.id, [previous_assignee1.id], current_user.id, NotificationReason::ASSIGNED) }
+          subject do
+            described_class.reassigned_issue_email(
+              recipient.id,
+              issue.id,
+              [previous_assignee1.id],
+              current_user.id,
+              NotificationReason::ASSIGNED
+            )
+          end
 
           it_behaves_like 'appearance header and footer enabled'
           it_behaves_like 'appearance header and footer not enabled'
@@ -1674,10 +1996,17 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           end
         end
 
-        context 'via commit' do
+        context 'when closed via commit' do
           let(:closing_commit) { project.commit }
 
-          subject { described_class.closed_issue_email(recipient.id, issue.id, current_user.id, closed_via: closing_commit.id) }
+          subject do
+            described_class.closed_issue_email(
+              recipient.id,
+              issue.id,
+              current_user.id,
+              closed_via: closing_commit.id
+            )
+          end
 
           before do
             allow(Ability).to receive(:allowed?).with(recipient, :mark_note_as_internal, anything).and_return(true)
@@ -1691,15 +2020,24 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             aggregate_failures do
               is_expected.to have_referable_subject(issue, reply: true)
               is_expected.to have_body_text("Issue was closed by #{current_user_sanitized} with #{closing_commit.id}")
-              is_expected.to have_plain_text_content("Issue was closed by #{current_user_sanitized} with #{closing_commit.id}")
+              is_expected.to have_plain_text_content(
+                "Issue was closed by #{current_user_sanitized} with #{closing_commit.id}"
+              )
             end
           end
         end
 
-        context 'via merge request' do
+        context 'when closed via merge request' do
           let(:closing_merge_request) { merge_request }
 
-          subject { described_class.closed_issue_email(recipient.id, issue.id, current_user.id, closed_via: closing_merge_request) }
+          subject do
+            described_class.closed_issue_email(
+              recipient.id,
+              issue.id,
+              current_user.id,
+              closed_via: closing_merge_request
+            )
+          end
 
           before do
             allow(Ability).to receive(:allowed?).with(recipient, :read_cross_project, :global).and_return(true)
@@ -1716,8 +2054,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
               is_expected.to have_referable_subject(issue, reply: true)
               is_expected.to have_body_text("Issue was closed by #{current_user_sanitized} with merge request " +
                                             %(<a href="#{url}">#{closing_merge_request.to_reference}</a>))
-              is_expected.to have_plain_text_content("Issue was closed by #{current_user_sanitized} with merge request " \
-                                                    "#{closing_merge_request.to_reference} (#{url})")
+              is_expected.to have_plain_text_content(
+                "Issue was closed by #{current_user_sanitized} with merge request " \
+                  "#{closing_merge_request.to_reference} (#{url})"
+              )
             end
           end
         end
@@ -1780,6 +2120,30 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
       end
 
+      describe 'cloned to another project' do
+        let_it_be(:new_issue) { create(:issue) }
+
+        subject { described_class.issue_cloned_email(recipient, issue, new_issue, current_user) }
+
+        context 'when a user has permissions to access the new issue' do
+          before do
+            new_issue.project.add_developer(recipient)
+          end
+
+          it 'references the new issue', :aggregate_failures do
+            is_expected.to have_referable_subject(issue, reply: true)
+            is_expected.to have_body_text(new_issue.to_reference(full: true))
+          end
+        end
+
+        context 'when a user does not have permissions to access the new issue' do
+          it 'says the user cannot access the new project', :aggregate_failures do
+            is_expected.not_to have_body_text(new_issue.to_reference(full: true))
+            is_expected.to have_body_text 'access to the new project'
+          end
+        end
+      end
+
       describe 'for issue notes' do
         let(:host) { Gitlab.config.gitlab.host }
 
@@ -1787,8 +2151,24 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         context 'in discussion' do
           let_it_be(:first_note) { create(:discussion_note, noteable: issue, project: issue.project) }
-          let_it_be(:second_note) { create(:discussion_note, noteable: issue, project: issue.project, in_reply_to: first_note) }
-          let_it_be(:third_note) { create(:discussion_note, noteable: issue, project: issue.project, in_reply_to: second_note) }
+          let_it_be(:second_note) do
+            create(
+              :discussion_note,
+              noteable: issue,
+              project: issue.project,
+              in_reply_to: first_note
+            )
+          end
+
+          let_it_be(:third_note) do
+            create(
+              :discussion_note,
+              noteable: issue,
+              project: issue.project,
+              in_reply_to: second_note
+            )
+          end
+
           let(:note_subject) { third_note }
 
           before_all do
@@ -1820,7 +2200,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           end
         end
 
-        context 'individual issue comments' do
+        context 'for individual issue comments' do
           let_it_be(:note_author) { create(:user, name: 'author_name') }
           let_it_be_with_refind(:note) { create(:note, noteable: issue, project: issue.project, author: note_author) }
 
@@ -1909,6 +2289,43 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       it_behaves_like 'mailer for an issue'
     end
 
+    describe 'project visibility indicator in note emails' do
+      let_it_be(:note) { create(:note, noteable: issue, project: project) }
+
+      subject(:email) { described_class.note_issue_email(recipient.id, note.id) }
+
+      context 'when the project is private' do
+        it 'includes a private project indicator', :aggregate_failures do
+          expect(email.html_part.body.decoded).to include('Private project')
+          expect(email.text_part.body.decoded).to include('[Private project]')
+        end
+      end
+
+      context 'when the project is internal' do
+        before do
+          project.update!(visibility_level: Gitlab::VisibilityLevel::INTERNAL)
+        end
+
+        it 'includes an internal project indicator', :aggregate_failures do
+          expect(email.html_part.body.decoded).to include('Internal project')
+          expect(email.text_part.body.decoded).to include('[Internal project]')
+        end
+      end
+
+      context 'when the project is public' do
+        before do
+          project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+        end
+
+        it 'does not include a project visibility indicator', :aggregate_failures do
+          expect(email.html_part.body.decoded).not_to include('Private project')
+          expect(email.html_part.body.decoded).not_to include('Internal project')
+          expect(email.text_part.body.decoded).not_to include('[Private project]')
+          expect(email.text_part.body.decoded).not_to include('[Internal project]')
+        end
+      end
+    end
+
     context 'when issue belongs to a group' do
       let_it_be_with_reload(:issue) do
         create(
@@ -1940,6 +2357,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
       it 'uses the work item type name in the email body' do
         is_expected.to have_body_text 'Task created by'
+      end
+
+      context 'when the user is mentioned' do
+        subject { described_class.new_mention_in_issue_email(recipient.id, issue.id, current_user.id) }
+
+        it 'uses the work item type name in the text part' do
+          is_expected.to have_plain_text_content("Task #{issue.iid}: #{Gitlab::UrlBuilder.build(issue)}")
+        end
       end
     end
   end
@@ -2031,7 +2456,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
     let(:example_site_path) { root_path }
     let(:tree_path) { project_tree_path(project, "empty-branch") }
 
-    subject { described_class.repository_push_email(project.id, author_id: user.id, ref: 'refs/heads/empty-branch', action: :create) }
+    subject do
+      described_class.repository_push_email(
+        project.id,
+        author_id: user.id,
+        ref: 'refs/heads/empty-branch',
+        action: :create
+      )
+    end
 
     it_behaves_like 'it should not have Gmail Actions links'
     it_behaves_like 'a user cannot unsubscribe through footer link'
@@ -2056,7 +2488,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
     let(:example_site_path) { root_path }
     let(:tree_path) { project_tree_path(project, "v1.0") }
 
-    subject { described_class.repository_push_email(project.id, author_id: user.id, ref: 'refs/tags/v1.0', action: :create) }
+    subject do
+      described_class.repository_push_email(
+        project.id,
+        author_id: user.id,
+        ref: 'refs/tags/v1.0',
+        action: :create
+      )
+    end
 
     it_behaves_like 'it should not have Gmail Actions links'
     it_behaves_like "a user cannot unsubscribe through footer link"
@@ -2080,7 +2519,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
   describe 'email on push for a deleted branch' do
     let(:example_site_path) { root_path }
 
-    subject { described_class.repository_push_email(project.id, author_id: user.id, ref: 'refs/heads/master', action: :delete) }
+    subject do
+      described_class.repository_push_email(
+        project.id,
+        author_id: user.id,
+        ref: 'refs/heads/master',
+        action: :delete
+      )
+    end
 
     it_behaves_like 'it should not have Gmail Actions links'
     it_behaves_like 'a user cannot unsubscribe through footer link'
@@ -2101,7 +2547,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
   describe 'email on push for a deleted tag' do
     let(:example_site_path) { root_path }
 
-    subject { described_class.repository_push_email(project.id, author_id: user.id, ref: 'refs/tags/v1.0', action: :delete) }
+    subject do
+      described_class.repository_push_email(
+        project.id,
+        author_id: user.id,
+        ref: 'refs/tags/v1.0',
+        action: :delete
+      )
+    end
 
     it_behaves_like 'it should not have Gmail Actions links'
     it_behaves_like 'a user cannot unsubscribe through footer link'
@@ -2121,14 +2574,40 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
   describe 'email on push with multiple commits' do
     let(:example_site_path) { root_path }
-    let(:raw_compare) { Gitlab::Git::Compare.new(project.repository.raw_repository, sample_image_commit.id, sample_commit.id) }
+    let(:raw_compare) do
+      Gitlab::Git::Compare.new(project.repository.raw_repository, sample_image_commit.id, sample_commit.id)
+    end
+
     let(:compare) { Compare.decorate(raw_compare, project) }
     let(:commits) { compare.commits }
-    let(:diff_path) { project_compare_path(project, from: Commit.new(compare.base, project), to: Commit.new(compare.head, project)) }
-    let(:send_from_committer_email) { false }
-    let(:diff_refs) { Gitlab::Diff::DiffRefs.new(base_sha: project.merge_base_commit(sample_image_commit.id, sample_commit.id).id, head_sha: sample_commit.id) }
+    let(:diff_path) do
+      project_compare_path(
+        project,
+        from: Commit.new(compare.base, project),
+        to: Commit.new(compare.head, project)
+      )
+    end
 
-    subject { described_class.repository_push_email(project.id, author_id: user.id, ref: 'refs/heads/master', action: :push, compare: compare, reverse_compare: false, diff_refs: diff_refs, send_from_committer_email: send_from_committer_email) }
+    let(:send_from_committer_email) { false }
+    let(:diff_refs) do
+      Gitlab::Diff::DiffRefs.new(
+        base_sha: project.merge_base_commit(sample_image_commit.id, sample_commit.id).id,
+        head_sha: sample_commit.id
+      )
+    end
+
+    subject(:email) do
+      described_class.repository_push_email(
+        project.id,
+        author_id: user.id,
+        ref: 'refs/heads/master',
+        action: :push,
+        compare: compare,
+        reverse_compare: false,
+        diff_refs: diff_refs,
+        send_from_committer_email: send_from_committer_email
+      )
+    end
 
     it_behaves_like 'it should not have Gmail Actions links'
     it_behaves_like 'a user cannot unsubscribe through footer link'
@@ -2143,7 +2622,9 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
     it 'has the correct subject and body' do
       aggregate_failures do
-        is_expected.to have_subject("[Git][#{project.full_path}][master] #{commits.length} commits: Ruby files modified")
+        is_expected.to have_subject(
+          "[Git][#{project.full_path}][master] #{commits.length} commits: Ruby files modified"
+        )
         is_expected.to have_body_text('Change some files')
         is_expected.to have_body_text('def</span> <span class="nf">archive_formats_regex')
         is_expected.to have_body_text(diff_path)
@@ -2165,8 +2646,8 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         it "is sent from the committer email" do
-          from  = subject.header[:from].addrs.first
-          reply = subject.header[:reply_to].addrs.first
+          from  = email.header[:from].addrs.first
+          reply = email.header[:reply_to].addrs.first
 
           aggregate_failures do
             expect(from.address).to eq(user.email)
@@ -2182,8 +2663,8 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         it "is sent from the default email" do
-          from  = subject.header[:from].addrs.first
-          reply = subject.header[:reply_to].addrs.first
+          from  = email.header[:from].addrs.first
+          reply = email.header[:reply_to].addrs.first
 
           aggregate_failures do
             expect(from.address).to eq(gitlab_sender)
@@ -2199,8 +2680,8 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
 
         it "is sent from the default email" do
-          from = subject.header[:from].addrs.first
-          reply = subject.header[:reply_to].addrs.first
+          from = email.header[:from].addrs.first
+          reply = email.header[:reply_to].addrs.first
 
           aggregate_failures do
             expect(from.address).to eq(gitlab_sender)
@@ -2226,13 +2707,30 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
   describe 'email on push with a single commit' do
     let(:example_site_path) { root_path }
-    let(:raw_compare) { Gitlab::Git::Compare.new(project.repository.raw_repository, sample_commit.parent_id, sample_commit.id) }
+    let(:raw_compare) do
+      Gitlab::Git::Compare.new(project.repository.raw_repository, sample_commit.parent_id, sample_commit.id)
+    end
+
     let(:compare) { Compare.decorate(raw_compare, project) }
     let(:commits) { compare.commits }
     let(:diff_path) { project_commit_path(project, commits.first) }
-    let(:diff_refs) { Gitlab::Diff::DiffRefs.new(base_sha: project.merge_base_commit(sample_image_commit.id, sample_commit.id).id, head_sha: sample_commit.id) }
+    let(:diff_refs) do
+      Gitlab::Diff::DiffRefs.new(
+        base_sha: project.merge_base_commit(sample_image_commit.id, sample_commit.id).id,
+        head_sha: sample_commit.id
+      )
+    end
 
-    subject { described_class.repository_push_email(project.id, author_id: user.id, ref: 'refs/heads/master', action: :push, compare: compare, diff_refs: diff_refs) }
+    subject do
+      described_class.repository_push_email(
+        project.id,
+        author_id: user.id,
+        ref: 'refs/heads/master',
+        action: :push,
+        compare: compare,
+        diff_refs: diff_refs
+      )
+    end
 
     it_behaves_like 'it should show Gmail Actions View Commit link'
     it_behaves_like 'a user cannot unsubscribe through footer link'
@@ -2319,10 +2817,20 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
   end
 
   describe 'merge request reviews' do
-    let!(:review) { create(:review, project: project, merge_request: merge_request) }
-    let!(:notes) { create_list(:note, 3, review: review, project: project, author: review.author, noteable: merge_request) }
+    let_it_be_with_reload(:review) { create(:review, project: project, merge_request: merge_request) }
 
-    subject { described_class.new_review_email(recipient.id, review.id) }
+    let!(:notes) do
+      create_list(
+        :note,
+        3,
+        review: review,
+        project: project,
+        author: review.author,
+        noteable: merge_request
+      )
+    end
+
+    subject(:email) { described_class.new_review_email(recipient.id, review.id) }
 
     it_behaves_like 'an answer to an existing thread with reply-by-email enabled' do
       let(:model) { review.merge_request }
@@ -2343,36 +2851,123 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
     end
 
+    it 'shows the project visibility indicator once', :aggregate_failures do
+      expect(email.html_part.body.decoded.scan('Private project').size).to eq(1)
+      expect(email.text_part.body.decoded.scan('[Private project]').size).to eq(1)
+    end
+
+    context 'with a summary note' do
+      let!(:summary_note) do
+        create(
+          :note,
+          review: review,
+          project: project,
+          author: review.author,
+          noteable: merge_request,
+          note: 'Review summary'
+        )
+      end
+
+      subject(:email) { described_class.new_review_email(recipient.id, review.id, summary_note.id) }
+
+      it 'shows the summary note first, without a header' do
+        text = email.text_part.body.to_s
+        html = email.html_part.body.to_s
+
+        expect(text.index('Review summary')).to be < text.index(notes.first.note)
+        expect(text.scan("#{review.author.name} commented").size).to eq(notes.size)
+        expect(html.index('Review summary')).to be < html.index(notes.first.note)
+        expect(html.scan('>commented</a>').size).to eq(notes.size)
+      end
+    end
+
+    context 'when every note holds a blob permalink' do
+      let(:permalink) do
+        "#{Gitlab.config.gitlab.url}/#{project.full_path}" \
+          "/-/blob/#{project.commit.sha}/files/ruby/popen.rb#L3-6"
+      end
+
+      let!(:notes) do
+        create_list(:note, 3, review: review, project: project, author: review.author,
+          noteable: merge_request, note: permalink)
+      end
+
+      before do
+        project.add_developer(recipient)
+      end
+
+      it 'embeds every one of them' do
+        fragment = Nokogiri::HTML5.fragment(email.html_part.body.to_s)
+
+        expect(fragment.css('table.blob-embed').size).to eq(3)
+      end
+
+      it 'includes only one link to the blob_embed stylesheet' do
+        links = Nokogiri::HTML5.fragment(email.html_part.body.to_s)
+          .css("link[rel='stylesheet']")
+          .filter_map { |link| link[:href] }
+
+        expect(links.grep(%r{/mailers/blob_embed[.-]}).size).to eq(1)
+      end
+    end
+
     context 'when diff note' do
-      let!(:notes) { create_list(:diff_note_on_merge_request, 3, review: review, project: project, author: review.author, noteable: merge_request) }
+      let!(:notes) do
+        create_list(
+          :diff_note_on_merge_request,
+          3,
+          review: review,
+          project: project,
+          author: review.author,
+          noteable: merge_request
+        )
+      end
 
       it 'links to notes and discussions', :aggregate_failures do
-        reply_note = create(:diff_note_on_merge_request, review: review, project: project, author: review.author, noteable: merge_request, in_reply_to: notes.first)
+        reply_note = create(
+          :diff_note_on_merge_request,
+          review: review,
+          project: project,
+          author: review.author,
+          noteable: merge_request,
+          in_reply_to: notes.first
+        )
 
         review.notes.each do |note|
           # Text part
-          expect(subject.text_part.body.raw_source).to include(
+          expect(email.text_part.body.raw_source).to include(
             project_merge_request_url(project, merge_request, anchor: "note_#{note.id}")
           )
 
           if note == reply_note
-            expect(subject.text_part.body.raw_source).to include("commented on a discussion on #{note.discussion.file_path}")
+            expect(email.text_part.body.raw_source).to include(
+              "commented on a discussion on #{note.discussion.file_path}"
+            )
           else
-            expect(subject.text_part.body.raw_source).to include("started a new discussion on #{note.discussion.file_path}")
+            expect(email.text_part.body.raw_source).to include(
+              "started a new discussion on #{note.discussion.file_path}"
+            )
           end
         end
       end
 
       it 'includes only one link to the highlighted_diff_email' do
-        expect(subject.html_part.body.raw_source).to include('assets/mailers/highlighted_diff_email').once
+        expect(email.html_part.body.raw_source).to include('assets/mailers/highlighted_diff_email').once
       end
 
       it 'avoids N+1 cached queries when rendering html', :use_sql_query_cache, :request_store do
         control = ActiveRecord::QueryRecorder.new(query_recorder_debug: true, skip_cached: false) do
-          subject.html_part
+          email.html_part
         end
 
-        create_list(:diff_note_on_merge_request, 3, review: review, project: project, author: review.author, noteable: merge_request)
+        create_list(
+          :diff_note_on_merge_request,
+          3,
+          review: review,
+          project: project,
+          author: review.author,
+          noteable: merge_request
+        )
 
         expect do
           described_class.new_review_email(recipient.id, review.id).html_part
@@ -2381,10 +2976,17 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
       it 'avoids N+1 cached queries when rendering text', :use_sql_query_cache, :request_store do
         control = ActiveRecord::QueryRecorder.new(query_recorder_debug: true, skip_cached: false) do
-          subject.text_part
+          email.text_part
         end
 
-        create_list(:diff_note_on_merge_request, 3, review: review, project: project, author: review.author, noteable: merge_request)
+        create_list(
+          :diff_note_on_merge_request,
+          3,
+          review: review,
+          project: project,
+          author: review.author,
+          noteable: merge_request
+        )
 
         expect do
           described_class.new_review_email(recipient.id, review.id).text_part
@@ -2405,19 +3007,41 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
     end
 
     context 'with internal notes' do
-      let!(:review) { create(:review, project: project, merge_request: merge_request) }
       let!(:notes) { nil } # This was done to avoid the creation of notes defined in the parent context
 
       before do
-        create(:note, :internal, note: 'Internal note 1', review: review, project: project, author: reviewer, noteable: merge_request)
-        create(:note, :internal, note: 'Internal note 2', review: review, project: project, author: reviewer, noteable: merge_request)
+        create(
+          :note,
+          :internal,
+          note: 'Internal note 1',
+          review: review,
+          project: project,
+          author: reviewer,
+          noteable: merge_request
+        )
+        create(
+          :note,
+          :internal,
+          note: 'Internal note 2',
+          review: review,
+          project: project,
+          author: reviewer,
+          noteable: merge_request
+        )
       end
 
-      subject { described_class.new_review_email(recipient.id, review.id).text_part }
+      subject(:email) { described_class.new_review_email(recipient.id, review.id).text_part }
 
       context 'when the review contains both public and internal notes' do
         before do
-          create(:note, note: 'Public note 1', review: review, project: project, author: reviewer, noteable: merge_request)
+          create(
+            :note,
+            note: 'Public note 1',
+            review: review,
+            project: project,
+            author: reviewer,
+            noteable: merge_request
+          )
         end
 
         context 'when the recipient can read internal notes' do
@@ -2426,9 +3050,9 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           end
 
           it 'includes all notes', :aggregate_failures do
-            expect(subject).to have_body_text 'Internal note 1'
-            expect(subject).to have_body_text 'Internal note 2'
-            expect(subject).to have_body_text 'Public note 1'
+            expect(email).to have_body_text 'Internal note 1'
+            expect(email).to have_body_text 'Internal note 2'
+            expect(email).to have_body_text 'Public note 1'
           end
         end
 
@@ -2436,9 +3060,9 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           let(:recipient) { create(:user, guest_of: project) }
 
           it 'does not include internal notes', :aggregate_failures do
-            expect(subject).not_to have_body_text 'Internal note 1'
-            expect(subject).not_to have_body_text 'Internal note 2'
-            expect(subject).to have_body_text 'Public note 1'
+            expect(email).not_to have_body_text 'Internal note 1'
+            expect(email).not_to have_body_text 'Internal note 2'
+            expect(email).to have_body_text 'Public note 1'
           end
         end
       end
@@ -2448,7 +3072,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           let(:recipient) { create(:user, guest_of: project) }
 
           it 'does not send an email' do
-            expect(subject).to be_nil
+            expect(email).to be_nil
           end
         end
       end
@@ -2461,18 +3085,19 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
     before do
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(
         :notification_emails,
-        scope: contain_exactly(issue.project, recipient),
+        scope: { project: issue.project, user: recipient },
         peek: true
       ).and_return(false, false, true)
 
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(
         :notification_emails,
-        scope: contain_exactly(issue.project, recipient),
+        scope: { project: issue.project, user: recipient },
         peek: false
       ).and_return(false, true, true)
     end
 
-    it 'logs a message, stops sending notifications, and notifies the user of the rate limit only once', :aggregate_failures do
+    it 'logs a message, stops sending notifications, and notifies the user of the rate limit only once',
+      :aggregate_failures do
       expect(Gitlab::AppLogger).to receive(:info).with(
         event: 'notification_emails_rate_limited',
         user_id: recipient.id,
@@ -2508,11 +3133,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           expect(instance).to receive(:deliver!).and_raise(error_class, 'Error!')
         end
 
-        expect do
-          perform_enqueued_jobs do
-            described_class.new_issue_email(assignee.id, issue.id).deliver_later
-          end
-        end.to raise_error(ApplicationMailer::SMTPConnectionError)
+        perform_enqueued_jobs do
+          expect { described_class.new_issue_email(assignee.id, issue.id).deliver_later }
+            .to raise_error(ApplicationMailer::SMTPConnectionError)
+        end
       end
     end
   end

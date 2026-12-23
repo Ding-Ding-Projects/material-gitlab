@@ -23,9 +23,9 @@ RSpec.describe Resolvers::VirtualRegistries::Cleanup::PolicyResolver, feature_ca
     allow(::VirtualRegistries::Packages::Maven).to receive_messages(
       feature_enabled?: feature_enabled
     )
-    allow(::VirtualRegistries).to receive_messages(
-      user_has_access?: user_has_access
-    )
+    allow(::VirtualRegistries).to receive(:user_has_access?)
+      .with(group, current_user, :read_virtual_registry_cleanup_policy)
+      .and_return(user_has_access)
     allow(::VirtualRegistries::Container).to receive(:feature_enabled?).and_return(container_feature_enabled)
   end
 

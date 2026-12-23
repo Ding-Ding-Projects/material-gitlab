@@ -23,11 +23,14 @@ RSpec.shared_examples 'Debian packages upload request' do |status, body = nil|
 
   if status == :created
     it 'creates package files', :aggregate_failures do
-      expect(::Packages::Debian::CreatePackageFileService).to receive(:new).with(package: be_a(Packages::Package), current_user: be_an(User), params: be_an(Hash)).and_call_original
+      expect(::Packages::Debian::CreatePackageFileService).to receive(:new)
+        .with(package: be_a(Packages::Package), current_user: be_an(User), params: be_an(Hash))
+        .and_call_original
 
       if extra_params[:distribution] || file_name.end_with?('.changes')
         expect(::Packages::Debian::FindOrCreateIncomingService).not_to receive(:new)
-        expect(::Packages::Debian::ProcessPackageFileWorker).to receive(:perform_async).with(be_a(Integer), extra_params[:distribution], extra_params[:component])
+        expect(::Packages::Debian::ProcessPackageFileWorker).to receive(:perform_async)
+          .with(be_a(Integer), extra_params[:distribution], extra_params[:component])
         expect { subject }
           .to change { ::Packages::Debian::Package.for_projects(container).count }.by(1)
           .and not_change { ::Packages::Debian::Package.for_projects(container).with_name(::Packages::Debian::INCOMING_PACKAGE_NAME).count }
@@ -38,16 +41,16 @@ RSpec.shared_examples 'Debian packages upload request' do |status, body = nil|
 
         expect { subject }
           .to change { ::Packages::Debian::Package.for_projects(container).count }.by(1)
-          .and change { ::Packages::Debian::Package.for_projects(container).with_name(::Packages::Debian::INCOMING_PACKAGE_NAME).count }.by(1)
+          .and change {
+            ::Packages::Debian::Package.for_projects(container).with_name(::Packages::Debian::INCOMING_PACKAGE_NAME).count
+          }.by(1)
           .and change { ::Packages::PackageFile.for_projects(container).count }.by(1)
       end
 
       expect(response).to have_gitlab_http_status(status)
       expect(response.media_type).to eq('text/plain')
 
-      unless body.nil?
-        expect(response.body).to match(body)
-      end
+      expect(response.body).to match(body) unless body.nil?
     end
   else
     it "returns #{status}#{and_body}", :aggregate_failures do
@@ -55,9 +58,7 @@ RSpec.shared_examples 'Debian packages upload request' do |status, body = nil|
 
       expect(response).to have_gitlab_http_status(status)
 
-      unless body.nil?
-        expect(response.body).to match(body)
-      end
+      expect(response.body).to match(body) unless body.nil?
     end
   end
 end
@@ -73,7 +74,7 @@ RSpec.shared_examples 'Debian packages upload authorize request' do |status, bod
       expect(response.media_type).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
       expect(json_response['TempPath']).to eq(Packages::PackageFileUploader.workhorse_local_upload_path)
       expect(json_response['RemoteObject']).to be_nil
-      expect(json_response['MaximumSize']).to be_nil
+      expect(json_response['MaximumSize']).to eq(container.actual_limits.debian_max_file_size)
     end
 
     context 'without a valid token', :verify_workhorse_jwt do
@@ -101,9 +102,7 @@ RSpec.shared_examples 'Debian packages upload authorize request' do |status, bod
 
       expect(response).to have_gitlab_http_status(status)
 
-      unless body.nil?
-        expect(response.body).to match(body)
-      end
+      expect(response.body).to match(body) unless body.nil?
     end
   end
 end

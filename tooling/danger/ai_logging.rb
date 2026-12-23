@@ -34,10 +34,10 @@ module Tooling
       private
 
       def find_ai_logging_files
-        helper.git.modified_files.select do |file|
+        helper.modified_files.select do |file|
           next unless file.end_with?('.rb')
 
-          content = helper.git.diff_for_file(file).patch
+          content = helper.diff_for_file(file)
 
           next unless check_logger_or_path(content, file)
 

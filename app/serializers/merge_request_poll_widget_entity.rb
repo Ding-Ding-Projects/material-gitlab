@@ -24,20 +24,8 @@ class MergeRequestPollWidgetEntity < Grape::Entity
 
   expose :ff_merge_possible?, as: :ff_merge_possible
 
-  # User entities
-  expose :merge_user, using: UserEntity
-
-  expose :default_merge_commit_message do |merge_request, options|
+  expose :default_merge_commit_message do |merge_request, _options|
     merge_request.default_merge_commit_message(include_description: false, user: current_user)
-  end
-
-  expose :mergeable do |merge_request, options|
-    merge_request.mergeable?
-  end
-
-  expose :default_merge_commit_message_with_description do |_|
-    # Deprecated: This value was unused
-    ''
   end
 
   expose :only_allow_merge_if_pipeline_succeeds do |merge_request|
@@ -50,8 +38,8 @@ class MergeRequestPollWidgetEntity < Grape::Entity
     presenter(merge_request).ci_status
   end
 
-  expose :pipeline_coverage_delta do |merge_request|
-    presenter(merge_request).pipeline_coverage_delta
+  expose :pipeline_unavailable_reason do |merge_request|
+    presenter(merge_request).pipeline_unavailable_reason
   end
 
   expose :head_pipeline_builds_with_coverage, as: :builds_with_coverage, using: BuildCoverageEntity
@@ -60,17 +48,9 @@ class MergeRequestPollWidgetEntity < Grape::Entity
     presenter(merge_request).cancel_auto_merge_path
   end
 
-  expose :create_issue_to_resolve_discussions_path do |merge_request|
-    presenter(merge_request).create_issue_to_resolve_discussions_path
-  end
-
   expose :current_user do
     expose :can_remove_source_branch do |merge_request|
       presenter(merge_request).can_remove_source_branch?
-    end
-
-    expose :can_revert_on_current_merge_request do |merge_request|
-      presenter(merge_request).can_revert_on_current_merge_request?
     end
 
     expose :can_cherry_pick_on_current_merge_request do |merge_request|
@@ -78,18 +58,12 @@ class MergeRequestPollWidgetEntity < Grape::Entity
     end
 
     expose :can_create_issue do |merge_request|
-      can?(current_user, :create_issue, merge_request.project)
+      Ability.allowed?(current_user, :create_issue, merge_request.project)
     end
   end
 
   expose :can_push_to_source_branch do |merge_request|
     presenter(merge_request).can_push_to_source_branch?
-  end
-
-  expose :new_blob_path do |merge_request|
-    if presenter(merge_request).can_push_to_source_branch?
-      project_new_blob_path(merge_request.source_project, merge_request.source_branch)
-    end
   end
 
   expose :rebase_path do |merge_request|
@@ -116,18 +90,12 @@ class MergeRequestPollWidgetEntity < Grape::Entity
     presenter(merge_request).revert_in_fork_path
   end
 
-  expose :squash_enabled_by_default?, as: :squash_enabled_by_default
-
   expose :squash_readonly?, as: :squash_readonly
 
   expose :squash_on_merge?, as: :squash_on_merge
 
   expose :approvals_widget_type do |merge_request|
     presenter(merge_request).approvals_widget_type
-  end
-
-  expose :jenkins_integration_active do |merge_request|
-    presenter(merge_request).jenkins_integration_active
   end
 
   expose :retargeted

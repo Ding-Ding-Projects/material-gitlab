@@ -27,26 +27,7 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
         it { expect(token.expires_at).to eq instance_level_pat_expiration_date }
       end
 
-      context 'when group level expiration is set' do
-        let(:group) do
-          build(:group_with_managed_accounts, max_personal_access_token_lifetime: group_level_pat_expiration_policy)
-        end
-
-        context 'when user is group managed' do
-          let(:target_user) { create(:user, managing_group: group) }
-
-          it { expect(token.expires_at).to eq group_level_max_expiration_date }
-        end
-
-        context 'when user is not group managed' do
-          it 'sets expires_at to default value' do
-            expect(token.expires_at)
-            .to eq max_personal_access_token_lifetime
-          end
-        end
-      end
-
-      context 'when neither instance level nor group level expiration is set' do
+      context 'when instance level expiration date is not set' do
         it "sets expires_at to default value" do
           expect(token.expires_at)
           .to eq max_personal_access_token_lifetime
@@ -78,7 +59,7 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
     end
 
     let(:valid_params) do
-      { name: 'Test token', impersonation: false, scopes: [:api], expires_at: Date.today + 1.month }
+      { name: 'Test token', impersonation: false, scopes: [:api], expires_at: Date.current + 1.month }
     end
 
     let(:token) { create_token.payload[:personal_access_token] }
@@ -97,8 +78,6 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
       let(:params) { valid_params.merge(expires_at: nil) }
       let(:current_user) { admin_user }
       let(:instance_level_pat_expiration_date) { 30.days.from_now.to_date }
-      let(:group_level_pat_expiration_policy) { 20 }
-      let(:group_level_max_expiration_date) { Date.current + group_level_pat_expiration_policy }
 
       context "when buffered_token_expiration_limit is disabled" do
         before do
@@ -124,7 +103,9 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
 
           let(:current_user) { admin_user }
 
-          it_behaves_like 'an unsuccessfully created token'
+          it_behaves_like 'an unsuccessfully created token' do
+            let(:target_user) { build_stubbed(:user, :service_account) }
+          end
 
           context 'when admin mode enabled', :enable_admin_mode do
             it 'creates a token successfully' do
@@ -296,6 +277,49 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
         end
       end
 
+      context 'for a Free group in a billed Organization', :saas do
+        let_it_be(:nominated_group) { create(:group, organization: organization) }
+        let_it_be_with_reload(:member_group) { create(:group, organization: organization) }
+        let_it_be(:group_owner) { create(:user) }
+
+        let(:current_user) { group_owner }
+        let(:params) { valid_params.merge(group: member_group, expires_at: nil) }
+
+        before_all do
+          member_group.add_owner(group_owner)
+          create(:gitlab_subscription, :free, namespace: member_group)
+          create(:organization_gitlab_subscription, organization: organization,
+            gitlab_subscription: create(:gitlab_subscription, :premium, namespace: nominated_group))
+        end
+
+        before do
+          target_user.update!(provisioned_by_group_id: member_group.id)
+          member_group.namespace_settings.update!(service_access_tokens_expiration_enforced: false)
+        end
+
+        context 'when organization_billing is enabled for the Organization' do
+          before do
+            stub_feature_flags(organization_billing: organization)
+          end
+
+          it 'follows the group setting and creates a token without an expiry' do
+            expect(create_token.success?).to be true
+            expect(token.expires_at).to be_nil
+          end
+        end
+
+        context 'when organization_billing is disabled' do
+          before do
+            stub_feature_flags(organization_billing: false)
+          end
+
+          it 'enforces the free tier expiry' do
+            expect(create_token.success?).to be true
+            expect(token.expires_at).to eq(max_personal_access_token_lifetime)
+          end
+        end
+      end
+
       context 'for a project' do
         let_it_be(:project) { create(:project) }
         let_it_be(:project_owner) { create(:user) }
@@ -325,6 +349,8 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
           end
 
           context 'when not provisioned by project' do
+            let(:target_user) { build_stubbed(:user, :service_account) }
+
             it_behaves_like 'an unsuccessfully created token'
           end
 

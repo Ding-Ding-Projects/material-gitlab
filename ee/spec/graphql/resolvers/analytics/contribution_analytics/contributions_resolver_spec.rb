@@ -97,12 +97,20 @@ RSpec.describe Resolvers::Analytics::ContributionAnalytics::ContributionsResolve
 
     context 'when clickhouse is the data source', :click_house do
       before do
-        allow(::Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
+        allow(::Gitlab::ClickHouse).to receive_messages(enabled_for_analytics?: true, siphon_enabled?: true)
 
         insert_events_into_click_house
       end
 
       it_behaves_like 'contributions resolver'
+
+      context 'when Siphon does not replicate events' do
+        before do
+          allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(false)
+        end
+
+        it_behaves_like 'contributions resolver'
+      end
     end
   end
 end

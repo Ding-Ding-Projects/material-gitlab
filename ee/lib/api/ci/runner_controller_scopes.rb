@@ -3,7 +3,7 @@
 module API
   module Ci
     class RunnerControllerScopes < ::API::Base
-      feature_category :continuous_integration
+      feature_category :runner_core
 
       before do
         authenticated_as_admin!
@@ -34,9 +34,11 @@ module API
           ]
         end
         params do
-          requires :id, type: Integer, desc: 'ID of the runner controller'
+          requires :id, type: Integer, desc: 'ID of the runner controller.'
         end
-        route_setting :authorization, permissions: :read_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :read_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         get ':id/scopes' do
           controller = find_runner_controller!
 
@@ -66,9 +68,11 @@ module API
           ]
         end
         params do
-          requires :id, type: Integer, desc: 'ID of the runner controller'
+          requires :id, type: Integer, desc: 'ID of the runner controller.'
         end
-        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         post ':id/scopes/instance' do
           controller = find_runner_controller!
 
@@ -92,9 +96,11 @@ module API
           ]
         end
         params do
-          requires :id, type: Integer, desc: 'ID of the runner controller'
+          requires :id, type: Integer, desc: 'ID of the runner controller.'
         end
-        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         delete ':id/scopes/instance' do
           controller = find_runner_controller!
 
@@ -111,7 +117,7 @@ module API
         desc 'Add runner scope' do
           detail 'Adds a runner scope to a runner controller. When added, the runner controller evaluates jobs only ' \
             'for a specified runner. A runner controller with an instance scope cannot have runner scopes. Remove ' \
-            'the instance scope before adding runner scopes.'
+            'the instance scope before adding runner scopes. This feature was introduced in GitLab 18.10.'
           success Entities::Ci::RunnerControllerRunnerLevelScoping
           tags %w[runner_controllers]
           failure [
@@ -122,10 +128,12 @@ module API
           ]
         end
         params do
-          requires :id, type: Integer, desc: 'ID of the runner controller'
-          requires :runner_id, type: Integer, desc: 'ID of the runner'
+          requires :id, type: Integer, desc: 'ID of the runner controller.'
+          requires :runner_id, type: Integer, desc: 'ID of the runner. Must be an instance runner.'
         end
-        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         post ':id/scopes/runners/:runner_id' do
           controller = find_runner_controller!
           runner = find_runner!(params[:runner_id])
@@ -142,7 +150,7 @@ module API
         end
 
         desc 'Remove runner scope' do
-          detail 'Removes a runner scope from a runner controller.'
+          detail 'Removes a runner scope from a runner controller. This feature was introduced in GitLab 18.10.'
           success code: 204
           tags %w[runner_controllers]
           failure [
@@ -151,10 +159,12 @@ module API
           ]
         end
         params do
-          requires :id, type: Integer, desc: 'ID of the runner controller'
-          requires :runner_id, type: Integer, desc: 'ID of the runner'
+          requires :id, type: Integer, desc: 'ID of the runner controller.'
+          requires :runner_id, type: Integer, desc: 'ID of the runner.'
         end
-        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         delete ':id/scopes/runners/:runner_id' do
           controller = find_runner_controller!
           runner = find_runner!(params[:runner_id])

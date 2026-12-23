@@ -10,7 +10,6 @@ export const initIdentityVerification = () => {
 
   const {
     email,
-    emailVerificationMessage,
     creditCard,
     phoneNumber,
     offerPhoneNumberExemption,
@@ -32,7 +31,6 @@ export const initIdentityVerification = () => {
     name: 'IdentityVerificationRoot',
     provide: {
       email,
-      emailVerificationMessage,
       creditCard,
       phoneNumber,
       offerPhoneNumberExemption,

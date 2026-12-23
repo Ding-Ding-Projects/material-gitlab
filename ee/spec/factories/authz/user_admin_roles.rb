@@ -5,7 +5,7 @@ FactoryBot.define do
     admin_role
     user
 
-    Authz::AdminRole.all_customizable_admin_permission_keys.each do |permission|
+    ::Gitlab::CustomRoles::Definition.admin.each_key do |permission|
       # This relies on :admin_role factory traits dynamically defined for each
       # custom admin permission.
       trait permission do

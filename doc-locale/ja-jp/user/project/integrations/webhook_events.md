@@ -1,9 +1,9 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Webhookイベント
-description: "GitLabのWebhookイベントとペイロードのリスト。JSONの例が含まれます。"
+description: "GitLab Webhookイベントとペイロードの一覧。JSON例を含みます。"
 ---
 
 {{< details >}}
@@ -12,6 +12,12 @@ description: "GitLabのWebhookイベントとペイロードのリスト。JSON�
 - 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
 
 {{< /details >}}
+
+{{< history >}}
+
+- ペイロードのタイムスタンプ形式は、GitLab 19.0で、タイムゾーンを含む`YYYY-MM-DD HH:MM:SS`（`2016-08-12 15:23:28 UTC`）からミリ秒精度とタイムゾーン指定子を含むISO 8601（`2016-08-12T15:23:28.000Z`）に[変更されました](https://gitlab.com/gitlab-org/gitlab/-/work_items/622832)。
+
+{{< /history >}}
 
 GitLabを外部アプリケーションに接続し、Webhookを使用してワークフローを自動化します。GitLabで特定のイベントが発生すると、Webhookは詳細情報を含むHTTP POSTリクエストを設定済みのエンドポイントに送信します。手動での介入なしで、コード変更、デプロイ、コメント、その他のアクティビティに反応する自動化されたプロセスをビルドします。
 
@@ -23,25 +29,22 @@ GitLabを外部アプリケーションに接続し、Webhookを使用してワ�
 
 | イベントタイプ                                                                    | トリガー |
 |-------------------------------------------------------------------------------|---------|
-| [コメントイベント](#comment-events)                                              | コミット、マージリクエスト、イシュー、コードスニペットに対して新しいコメントが作成または編集されます。<sup>1</sup> |
-| [デプロイメントイベント](#deployment-events)                                        | デプロイメントが開始、成功、失敗、またはキャンセルされます。 |
+| [コメントイベント](#comment-events)                                              | コミット、マージリクエスト、イシュー、コードスニペットに対して新しいコメントが作成または編集されます。 |
+| [デプロイイベント](#deployment-events)                                        | デプロイが開始、終了、失敗、キャンセル、承認待ち、または手動アクション待ちになります。PremiumおよびUltimateでは、デプロイが承認または却下された場合にもトリガーされます。 |
 | [絵文字イベント](#emoji-events)                                                  | 絵文字リアクションが追加または削除されます。 |
 | [機能フラグイベント](#feature-flag-events)                                    | 機能フラグがオンまたはオフになります。 |
+| [GitLab Duoフローイベント](#gitlab-duo-flow-events)                              | Webhookを参照するGitLab Duoフローが開始、終了、または失敗します。 |
 | [ジョブイベント](#job-events)                                                      | ジョブの状態が変更されます。 |
 | [マージリクエストイベント](#merge-request-events)                                  | マージリクエストが作成、編集、マージ、またはクローズされるか、コミットがソースブランチに追加されます。 |
-| [マイルストーンイベント](#milestone-events)                                          | マイルストーンが作成、クローズ、再オープン、または削除されました。 |
-| [パイプラインイベント](#pipeline-events)                                            | パイプラインの状態が変化します。 |
-| [プロジェクトアクセストークンイベントまたはグループアクセストークンイベント](#project-and-group-access-token-events) | プロジェクトアクセストークンまたはグループアクセストークンの有効期限が7日後に切れます。 |
-| [プッシュイベント](#push-events)                                                    | プッシュがリポジトリに対して行われます。 |
+| [マイルストーンイベント](#milestone-events)                                          | マイルストーンが作成、クローズ、再オープン、または削除されます。 |
+| [パイプラインイベント](#pipeline-events)                                            | パイプラインのステータスが変更されます。 |
+| [プロジェクトアクセストークンイベントまたはグループアクセストークンイベント](#project-and-group-access-token-events) | プロジェクトまたはグループアクセストークンが7日、30日、または60日後に期限切れになります。 |
+| [プッシュイベント](#push-events)                                                    | リポジトリにプッシュされます。 |
 | [リリースイベント](#release-events)                                              | リリースが作成、編集、または削除されます。 |
 | [タグイベント](#tag-events)                                                      | リポジトリでタグが作成または削除されます。 |
 | [脆弱性イベント](#vulnerability-events)                                  | 脆弱性が作成または更新されます。 |
 | [Wikiページイベント](#wiki-page-events)                                          | Wikiページが作成、編集、または削除されます。 |
 | [作業アイテムイベント](#work-item-events)                                          | 新しい作業アイテムが作成されるか、既存の作業アイテムが編集、完了、または再度オープンされます。 |
-
-補足説明:
-
-1. コメントが編集されたときにトリガーされる[コメントイベント](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/127169)は、GitLab 16.11で導入されました。
 
 ## グループWebhookに対してのみトリガーされるイベント {#events-triggered-for-group-webhooks-only}
 
@@ -52,19 +55,19 @@ GitLabを外部アプリケーションに接続し、Webhookを使用してワ�
 | [サブグループイベント](#subgroup-events)         | グループ内でサブグループが作成または削除されます。 |
 
 > [!note]
-> 作成者の[GitLabプロフィール](https://gitlab.com/-/user_settings/profile)に公開メールがリストされていない場合、Webhookペイロードの`email`属性には`[REDACTED]`の値が表示されます。
+> 作成者の[GitLabプロフィール](https://gitlab.com/-/user_settings/profile)に公開メールアドレスが記載されていない場合、Webhookペイロードの`email`属性には`[REDACTED]`という値が表示されます。
 
 ## プッシュイベント {#push-events}
 
 プッシュイベントはリポジトリへのプッシュ時にトリガーされます。ただし、次の場合を除きます。
 
 - タグをプッシュする場合。
-- 1回の[`push_event_hooks_limit`](../../../api/settings.md#available-settings)に、デフォルトで4つ以上のブランチの変更が含まれている場合（設定によって異なります）。
+- 1回のプッシュに、デフォルトで4つ以上のブランチの変更が含まれている場合（[`push_event_hooks_limit`](../../../api/settings.md#available-settings)設定によって異なります）。
 
 一度に20個を超えるコミットをプッシュすると、ペイロードの`commits`属性には、最新の20個のコミットに関する情報のみが含まれます。詳細なコミットデータの読み込み操作はコストがかかるため、パフォーマンス上の理由からこの制限が存在します。`total_commits_count`属性に実際のコミットの数が含まれています。
 
 > [!note]
-> 個別のプッシュイベントを作成するか、アクティビティフィードで一括プッシュイベントを作成するかは、個別の設定`push_event_activities_limit`によってGitLabが制御します。詳細については、[プッシュイベントアクティビティ制限](../../../administration/settings/push_event_activities_limit.md)を参照してください。
+> 別の設定である`push_event_activities_limit`によって、GitLabがアクティビティフィードに個別のプッシュイベントを作成するか、一括プッシュイベントを作成するかが制御されます。詳細については、[プッシュイベントアクティビティ制限](../../../administration/settings/push_event_activities_limit.md)を参照してください。
 
 新しいコミットなしでブランチを作成してプッシュすると、ペイロードの`commits`属性は空になります。
 
@@ -158,7 +161,7 @@ X-Gitlab-Event: Push Hook
 
 タグイベントは、リポジトリでタグを作成または削除するとトリガーされます。
 
-デフォルトでは、単一のプッシュに3つ以上のタグに対する変更が含まれる場合、このフックは実行されません。この制限は、タグとブランチの両方に適用される`push_event_hooks_limit`設定（デフォルト：`3`）によって制御されます。これを超過した場合、そのプッシュイベントに対してWebhookは一切トリガーされません。
+デフォルトでは、1回のプッシュに4つ以上のタグの変更が含まれる場合、このフックは実行されません。この制限は、タグとブランチの両方に適用される`push_event_hooks_limit`設定（デフォルト: `3`）によって制御されます。制限を超えた場合、そのプッシュイベントに対してWebhookはまったくトリガーされません。
 
 GitLab Self-Managedインスタンスの場合、管理者は[アプリケーション設定API](../../../api/settings.md#available-settings)を使用してこの制限を変更できます。
 
@@ -224,12 +227,15 @@ X-Gitlab-Event: Tag Push Hook
 {{< history >}}
 
 - `object_attributes`の`type`属性は、GitLab 17.2で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/467415)されました。
-- エピックのサポートは、GitLab 17.3で[導入](https://gitlab.com/groups/gitlab-org/-/epics/13056)されました。[エピックの新しい外観](../../group/epics/_index.md#epics-as-work-items)を有効にする必要があります。
-- エピックのサポートはGitLab 18.1で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/468310)されました。
+- エピックのサポートは、GitLab 17.3で[導入](https://gitlab.com/groups/gitlab-org/-/work_items/13056)されました。[エピックの新しい外観](../../group/epics/_index.md#epics-as-work-items)を有効にする必要があります。
+- エピックのサポートは、GitLab 18.1で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/468310)となりました。
+- `object_attributes`の`start_date`フィールドは、GitLab 19.1で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238048)。
 
 {{< /history >}}
 
-作業アイテムイベントは、作業アイテムが作成、編集、完了、または再度オープンされるとトリガーされます。サポートされている作業アイテムのタイプは次のとおりです。
+作業アイテムイベントは、作業アイテムが作成、編集、完了、または再度オープンされるとトリガーされます。これらのイベントを受信するには、[Webhookを作成する](webhooks.md#create-a-webhook)際に、**トリガー**セクションで**作業アイテムイベント**を選択してください。機密の作業アイテムの場合は、**機密作業アイテムイベント**を選択してください。**作業アイテムイベント**のみが選択されているWebhookは、機密作業アイテムのイベントを受信しません。
+
+サポートされている作業アイテムのタイプは次のとおりです。
 
 - [エピック](../../group/epics/_index.md)
 - [イシュー](../issues/_index.md)
@@ -298,8 +304,8 @@ X-Gitlab-Event: Issue Hook
     "assignee_id": 51,
     "author_id": 51,
     "project_id": 14,
-    "created_at": "2013-12-03T17:15:43Z",
-    "updated_at": "2013-12-03T17:15:43Z",
+    "created_at": "2013-12-03T17:15:43.000Z",
+    "updated_at": "2013-12-03T17:15:43.000Z",
     "updated_by_id": 1,
     "last_edited_at": null,
     "last_edited_by_id": null,
@@ -310,6 +316,7 @@ X-Gitlab-Event: Issue Hook
     "confidential": false,
     "discussion_locked": true,
     "due_date": null,
+    "start_date": null,
     "moved_to_id": null,
     "duplicated_to_id": null,
     "time_estimate": 0,
@@ -336,8 +343,8 @@ X-Gitlab-Event: Issue Hook
         "title": "API",
         "color": "#ffffff",
         "project_id": 14,
-        "created_at": "2013-12-03T17:15:43Z",
-        "updated_at": "2013-12-03T17:15:43Z",
+        "created_at": "2013-12-03T17:15:43.000Z",
+        "updated_at": "2013-12-03T17:15:43.000Z",
         "template": false,
         "description": "API related issues",
         "type": "ProjectLabel",
@@ -365,8 +372,8 @@ X-Gitlab-Event: Issue Hook
     "title": "API",
     "color": "#ffffff",
     "project_id": 14,
-    "created_at": "2013-12-03T17:15:43Z",
-    "updated_at": "2013-12-03T17:15:43Z",
+    "created_at": "2013-12-03T17:15:43.000Z",
+    "updated_at": "2013-12-03T17:15:43.000Z",
     "template": false,
     "description": "API related issues",
     "type": "ProjectLabel",
@@ -378,8 +385,8 @@ X-Gitlab-Event: Issue Hook
       "current": 1
     },
     "updated_at": {
-      "previous": "2017-09-15 16:50:55 UTC",
-      "current": "2017-09-15 16:52:00 UTC"
+      "previous": "2017-09-15T16:50:55.000Z",
+      "current": "2017-09-15T16:52:00.000Z"
     },
     "labels": {
       "previous": [{
@@ -387,8 +394,8 @@ X-Gitlab-Event: Issue Hook
         "title": "API",
         "color": "#ffffff",
         "project_id": 14,
-        "created_at": "2013-12-03T17:15:43Z",
-        "updated_at": "2013-12-03T17:15:43Z",
+        "created_at": "2013-12-03T17:15:43.000Z",
+        "updated_at": "2013-12-03T17:15:43.000Z",
         "template": false,
         "description": "API related issues",
         "type": "ProjectLabel",
@@ -399,8 +406,8 @@ X-Gitlab-Event: Issue Hook
         "title": "Platform",
         "color": "#123123",
         "project_id": 14,
-        "created_at": "2013-12-03T17:15:43Z",
-        "updated_at": "2013-12-03T17:15:43Z",
+        "created_at": "2013-12-03T17:15:43.000Z",
+        "updated_at": "2013-12-03T17:15:43.000Z",
         "template": false,
         "description": "Platform related issues",
         "type": "ProjectLabel",
@@ -412,12 +419,6 @@ X-Gitlab-Event: Issue Hook
 ```
 
 ## コメントイベント {#comment-events}
-
-{{< history >}}
-
-- `object_attributes.action`プロパティは、GitLab 16.11で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147856)されました。
-
-{{< /history >}}
 
 コメントイベントは、コミット、マージリクエスト、イシュー、コードスニペットに対して新しいコメントが作成されるか、これらのコメントが編集されるとトリガーされます。
 
@@ -486,8 +487,8 @@ X-Gitlab-Event: Note Hook
     "note": "This is a commit comment. How does this work?",
     "noteable_type": "Commit",
     "author_id": 1,
-    "created_at": "2015-05-17 18:08:09 UTC",
-    "updated_at": "2015-05-17 18:08:09 UTC",
+    "created_at": "2015-05-17T18:08:09.000Z",
+    "updated_at": "2015-05-17T18:08:09.000Z",
     "project_id": 5,
     "attachment":null,
     "line_code": "bec9703f7a456cd2b4ab5fb3220ae016e3e394e3_0_1",
@@ -521,6 +522,8 @@ X-Gitlab-Event: Note Hook
 ```
 
 ### マージリクエストに関するコメント {#comment-on-a-merge-request}
+
+ペイロード内の`merge_request`オブジェクトは、マージリクエストイベントの[`object_attributes`フィールド](#object_attributes-field)と同じフィールドを持ちますが、`action`、`actioned_at`、`oldrev`、`system_action`は除きます。
 
 リクエストヘッダー:
 
@@ -571,8 +574,8 @@ X-Gitlab-Event: Note Hook
     "note": "This MR needs work.",
     "noteable_type": "MergeRequest",
     "author_id": 1,
-    "created_at": "2015-05-17 18:21:36 UTC",
-    "updated_at": "2015-05-17 18:21:36 UTC",
+    "created_at": "2015-05-17T18:21:36.000Z",
+    "updated_at": "2015-05-17T18:21:36.000Z",
     "project_id": 5,
     "attachment": null,
     "line_code": null,
@@ -591,8 +594,8 @@ X-Gitlab-Event: Note Hook
     "author_id": 8,
     "assignee_id": 28,
     "title": "Tempora et eos debitis quae laborum et.",
-    "created_at": "2015-03-01 20:12:53 UTC",
-    "updated_at": "2015-03-21 18:27:27 UTC",
+    "created_at": "2015-03-01T20:12:53.000Z",
+    "updated_at": "2015-03-21T18:27:27.000Z",
     "milestone_id": 11,
     "state": "opened",
     "merge_status": "cannot_be_merged",
@@ -661,7 +664,7 @@ X-Gitlab-Event: Note Hook
     "last_commit": {
       "id": "562e173be03b8ff2efb05345d12df18815438a4b",
       "message": "Merge branch 'another-branch' into 'master'\n\nCheck in this test\n",
-      "timestamp": "2015-04-08T21: 00:25-07:00",
+      "timestamp": "2015-04-08T21:00:25-07:00",
       "url": "http://example.com/gitlab-org/gitlab-test/commit/562e173be03b8ff2efb05345d12df18815438a4b",
       "author": {
         "name": "John Smith",
@@ -734,8 +737,8 @@ X-Gitlab-Event: Note Hook
     "note": "Hello world",
     "noteable_type": "Issue",
     "author_id": 1,
-    "created_at": "2015-05-17 17:06:40 UTC",
-    "updated_at": "2015-05-17 17:06:40 UTC",
+    "created_at": "2015-05-17T17:06:40.000Z",
+    "updated_at": "2015-05-17T17:06:40.000Z",
     "project_id": 5,
     "attachment": null,
     "line_code": null,
@@ -753,8 +756,8 @@ X-Gitlab-Event: Note Hook
     "assignee_id": null,
     "author_id": 1,
     "project_id": 5,
-    "created_at": "2015-04-12 14:53:17 UTC",
-    "updated_at": "2015-04-26 08:28:42 UTC",
+    "created_at": "2015-04-12T14:53:17.000Z",
+    "updated_at": "2015-04-26T08:28:42.000Z",
     "position": 0,
     "branch_name": null,
     "description": "test",
@@ -842,8 +845,8 @@ X-Gitlab-Event: Note Hook
     "note": "Is this snippet doing what it's supposed to be doing?",
     "noteable_type": "Snippet",
     "author_id": 1,
-    "created_at": "2015-05-17 18:35:50 UTC",
-    "updated_at": "2015-05-17 18:35:50 UTC",
+    "created_at": "2015-05-17T18:35:50.000Z",
+    "updated_at": "2015-05-17T18:35:50.000Z",
     "project_id": 5,
     "attachment": null,
     "line_code": null,
@@ -861,8 +864,8 @@ X-Gitlab-Event: Note Hook
     "content": "puts 'Hello world'",
     "author_id": 1,
     "project_id": 5,
-    "created_at": "2015-04-09 02:40:38 UTC",
-    "updated_at": "2015-04-09 02:40:38 UTC",
+    "created_at": "2015-04-09T02:40:38.000Z",
+    "updated_at": "2015-04-09T02:40:38.000Z",
     "file_name": "test.rb",
     "type": "ProjectSnippet",
     "visibility_level": 0,
@@ -873,43 +876,54 @@ X-Gitlab-Event: Note Hook
 
 ## マージリクエストイベント {#merge-request-events}
 
+{{< history >}}
+
+- 自動マージの設定またはキャンセル時のWebhookイベントは、GitLab 19.2で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/issues/515530)。
+- マージリクエストでスレッドが未解決になった場合のWebhookイベントは、GitLab 19.7で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/issues/349623)。
+
+{{< /history >}}
+
 マージリクエストイベントは、次の場合にトリガーされます。
 
 - 新しいマージリクエストが作成された場合。
 - 既存のマージリクエストが更新、（必要なすべての承認者により）承認、承認解除、マージ、またはクローズされた場合。
 - 個々のユーザーが既存のマージリクエストへの承認を追加または削除した場合。
-- レビュアーがマージリクエストの再レビューをリクエストされました。
+- レビュアーにマージリクエストのレビューが再リクエストされます。
+- マージリクエストが自動マージに設定されるか、自動マージがキャンセルされます。
 - コミットがソースブランチに追加された場合。
 - マージリクエストですべてのスレッドが解決された場合。
+- 以前はすべてのスレッドが解決していたマージリクエストで、スレッドが未解決になります。
 
 マージリクエストイベントは、`changes`フィールドが空の場合でもトリガーできます。Webhookレシーバーは、常に`changes`フィールドの内容を調べてマージリクエストの実際の変更を確認する必要があります。
 
-### ペイロード構造 {#payload-structure}
+両方のスレッドイベントにおいて、`blocking_discussions_resolved`は、プロジェクトで{{< ui text="すべてのスレッドが解決している" >}}設定がオンになっている場合にのみ、スレッドの状態を反映します。それ以外の場合、ペイロードはスレッドが解決済みか再オープンされたかに関わらず同じであり、[マージリクエストAPI](../../../api/merge_requests.md)を使用してスレッドの状態を確認できます。
 
-WebhookペイロードのJSON構造は、すべてのアクションタイプで一貫しています。違いは、どのフィールドにデータが含まれるか、また`oldrev`、`system`、`system_action`などの条件付きフィールドが存在するかどうかにあります。
+### ペイロードの構造 {#payload-structure}
+
+WebhookペイロードのJSON構造は、すべてのアクションタイプで一貫しています。違いは、どのフィールドにデータが含まれるか、および`oldrev`、`system`、`system_action`などの条件付きフィールドが存在するかどうかです。
 
 ペイロードの`object_attributes.action`に使用できる値は次のとおりです。
 
 - `open`: マージリクエストが作成されます。
-- `close`: マージリクエストがクローズされました。
-- `reopen`: クローズされたマージリクエストが再オープンされました。
-- `update`: マージリクエストが更新されました。これには、一般的な更新および再リクエストされたレビューアクションが含まれます。更新の特定の種類を判断するには、`changes`フィールドを確認してください。
+- `close`: マージリクエストがクローズされます。
+- `reopen`: クローズされたマージリクエストが再オープンされます。
+- `update`: マージリクエストが更新されます。これには、一般的な更新、レビューの再リクエストアクション、自動マージの設定またはキャンセルが含まれます。更新の具体的な種類を判断するには、`changes`フィールドを確認してください。自動マージが設定またはキャンセルされると、`changes`フィールドはマージリクエストの自動マージステータスへの変更を反映します。
 - `approval`: ユーザーが承認を追加します。
-- `approved`: マージリクエストは、必要なすべての承認者によって完全に承認されました。
-- `unapproval`: ユーザーが、手動またはシステムによって承認を取り消しました。
-- `unapproved`: 以前に承認されたマージリクエストは、手動またはシステムによって承認ステータスを失います。
-- `merge`: マージリクエストがマージされました。
+- `approved`: マージリクエストが、必要なすべての承認者によって完全に承認されます。
+- `unapproval`: ユーザーが手動またはシステムによって承認を削除します。
+- `unapproved`: 以前に承認されたマージリクエストが、手動またはシステムによって承認ステータスを失います。
+- `merge`: マージリクエストがマージされます。
 
-マージリクエストWebhookペイロードには、これらのトップレベルフィールドが含まれています:
+マージリクエストのWebhookペイロードには、次のトップレベルフィールドが含まれます:
 
-| フィールド               | 種類   | 説明 |
+| フィールド               | タイプ   | 説明 |
 |---------------------|--------|-------------|
 | `object_kind`       | 文字列 | `"merge_request"` |
 | `event_type`        | 文字列 | `"merge_request"` |
 | `user`              | オブジェクト | イベントをトリガーしたユーザー。 |
 | `project`           | オブジェクト | ターゲットプロジェクト。 |
 | `object_attributes` | オブジェクト | マージリクエストデータ。 |
-| `changes`           | オブジェクト | アクション中に変更された属性が含まれています。 |
+| `changes`           | オブジェクト | アクション中に変更された属性を含みます。 |
 | `assignees`         | 配列  | 現在割り当てられているユーザー。 |
 | `reviewers`         | 配列  | 現在割り当てられているレビュアー。 |
 | `labels`            | 配列  | ラベルオブジェクト。 |
@@ -917,9 +931,9 @@ WebhookペイロードのJSON構造は、すべてのアクションタイプで
 
 ### 非推奨のフィールド {#deprecated-fields}
 
-以下のフィールドは非推奨であり、下位互換性のためのみに含まれています。代わりに推奨される代替を使用してください:
+次のフィールドは非推奨であり、下位互換性のためにのみ含まれています。代わりに推奨される代替手段を使用してください:
 
-| 非推奨フィールド                     | 推奨される代替 |
+| 非推奨フィールド                     | 推奨される代替手段 |
 |--------------------------------------|-------------------------|
 | `object_attributes.assignee_id`      | `object_attributes.assignee_ids` |
 | `object_attributes.work_in_progress` | `object_attributes.draft` |
@@ -933,68 +947,86 @@ WebhookペイロードのJSON構造は、すべてのアクションタイプで
 
 {{< history >}}
 
-- `actioned_at`はGitLab 18.10で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224849)。
+- `actioned_at`は、GitLab 18.10で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224849)。
+- `merged_at`は、GitLab 19.1で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235360)。
+- `target_branch_protected`は、GitLab 19.2で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/issues/480576)。
+- `added_lines`、`deleted_lines`、`changed_lines`、`file_count`は、GitLab 19.6で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268317)。
 
 {{< /history >}}
 
-`object_attributes`フィールドには、マージリクエストの現在の状態が含まれています。以下のフィールドが含まれています:
+`object_attributes`フィールドには、マージリクエストの現在の状態が含まれます。次のフィールドが含まれます:
 
-| フィールド                           | 種類    | 説明 |
+| フィールド                           | タイプ    | 説明 |
 |---------------------------------|---------|-------------|
-| `action`                        | 文字列  | Webhookをトリガーしたアクション。たとえば、`open`、`update`、`merge`などです。 |
+| `action`                        | 文字列  | Webhookをトリガーしたアクション。例: `open`、`update`、`merge`。 |
 | `actioned_at`                   | 文字列  | Webhookをトリガーしたアクションが発生した日時。 |
+| `added_lines`                   | 整数 | マージリクエストによって追加された行数（EEのみ）。[行数](#line-counts)を参照してください。 |
 | `approval_rules`                | 配列   | 承認ルールオブジェクトの配列（EEのみ）。 |
-| `assignee_ids`                  | 配列   | 割り当てられたユーザーIDの配列。 |
-| `author_id`                     | 整数 | マージリクエスト作成者のID。 |
-| `blocking_discussions_resolved` | ブール値 | ブロックしているディスカッションが解決されたかどうか。 |
+| `assignee_ids`                  | 配列   | 担当者IDの配列。 |
+| `author_id`                     | 整数 | マージリクエストの作成者のID。 |
+| `blocking_discussions_resolved` | ブール値 | ブロックしているディスカッションが解決されているかどうか。 |
+| `changed_lines`                 | 整数 | `added_lines`と`deleted_lines`の合計（EEのみ）。[行数](#line-counts)を参照してください。 |
 | `created_at`                    | 文字列  | マージリクエストが作成された日時。 |
+| `deleted_lines`                 | 整数 | マージリクエストによって削除された行数（EEのみ）。[行数](#line-counts)を参照してください。 |
 | `description`                   | 文字列  | マージリクエストの説明。 |
-| `detailed_merge_status`         | 文字列  | 詳細なマージステータス情報。潜在的な値のリストについては、[マージステータス](../../../api/merge_requests.md#merge-status)を参照してください。 |
-| `draft`                         | ブール値 | マージリクエストがドラフトであるかどうか。 |
-| `first_contribution`            | ブール値 | これが作成者の最初のコントリビュートであるかどうか。 |
-| `head_pipeline_id`              | 整数 | HEADパイプラインのID。 |
-| `human_time_change`             | 文字列  | 人間が判読できる時間の変更。 |
-| `human_time_estimate`           | 文字列  | 人間が判読できる時間見積もり。 |
-| `human_total_time_spent`        | 文字列  | 人間が判読できる総所要時間。 |
+| `detailed_merge_status`         | 文字列  | マージステータスの詳細情報。考えられる値の一覧については、[マージステータス](../../../api/merge_requests.md#merge-status)を参照してください。 |
+| `draft`                         | ブール値 | マージリクエストがドラフトかどうか。 |
+| `file_count`                    | 整数 | マージリクエストの最新のdiffで変更されたファイルの数。マージリクエストにまだdiffがない場合は`0`。diffが[diff制限](../../../administration/diff_limits.md)を超える場合、制限を超えたファイルはカウントされません。 |
+| `first_contribution`            | ブール値 | これが作成者の最初のコントリビューションかどうか。 |
+| `head_pipeline_id`              | 整数 | ヘッドパイプラインのID。 |
+| `human_time_change`             | 文字列  | 人間が読める形式の時間変更。 |
+| `human_time_estimate`           | 文字列  | 人間が読める形式の見積もり時間。 |
+| `human_total_time_spent`        | 文字列  | 人間が読める形式の合計使用時間。 |
 | `id`                            | 整数 | マージリクエストID。 |
 | `iid`                           | 整数 | マージリクエストの内部ID。 |
 | `labels`                        | 配列   | ラベルオブジェクトの配列。 |
-| `last_commit`                   | オブジェクト  | 詳細を含む最後のコミットオブジェクト。 |
+| `last_commit`                   | オブジェクト  | 詳細を含む最新のコミットオブジェクト。 |
 | `last_edited_at`                | 文字列  | マージリクエストが最後に編集された日時。 |
 | `last_edited_by_id`             | 整数 | 最後に編集したユーザーのID。 |
 | `merge_commit_sha`              | 文字列  | マージコミットのSHA。 |
-| `merge_error`                   | 文字列  | マージエラーメッセージ。 |
+| `merged_at`                     | 文字列  | マージリクエストがマージされた日時。まだマージされていない場合は`null`。 |
+| `merge_error`                   | 文字列  | マージエラーメッセージ（存在する場合）。 |
 | `merge_params`                  | オブジェクト  | マージパラメータ。 |
-| `merge_status`                  | 文字列  | マージリクエストの状態。 |
-| `merge_user_id`                 | 整数 | それをマージしたユーザーのID。 |
-| `merge_when_pipeline_succeeds`  | ブール値 | 自動マージが有効になっているかどうか。 |
+| `merge_status`                  | 文字列  | マージリクエストのステータス。 |
+| `merge_user_id`                 | 整数 | マージしたユーザーのID。 |
+| `merge_when_pipeline_succeeds`  | ブール値 | 自動マージが有効かどうか。 |
 | `milestone_id`                  | 整数 | マイルストーンのID。 |
-| `oldrev`                        | 文字列  | 古いコミットSHA（プッシュ関連イベントの場合にのみ存在）。 |
-| `prepared_at`                   | 文字列  | マージリクエストが準備されたときのタイムスタンプ。このフィールドは、すべての[準備手順](../../../api/merge_requests.md#preparation-steps)が完了した後に1回だけ入力され、それ以上の変更が加えられても更新されません。 |
+| `oldrev`                        | 文字列  | 古いコミットSHA（プッシュ関連イベントでのみ存在）。 |
+| `prepared_at`                   | 文字列  | マージリクエストの準備が完了した時点のタイムスタンプ。このフィールドは、[準備手順](../../../api/merge_requests.md#preparation-steps)が完了またはスケジュールされた後に一度だけ入力され、その後さらに変更が追加されても更新されません。 |
 | `reviewer_ids`                  | 配列   | レビュアーIDの配列。 |
 | `source_branch`                 | 文字列  | ソースブランチ名。 |
-| `source`                        | オブジェクト  | ソースプロジェクトの詳細。たとえば、名前と説明。 |
+| `source`                        | オブジェクト  | ソースプロジェクトの詳細。例えば、名前と説明。 |
 | `source_project_id`             | 整数 | ソースプロジェクトのID。 |
-| `state_id`                      | 整数 | 状態ID（`1`: オープン済み、`2`: クローズ済み、`3`: マージ済み、`4`: ロック済み）。 |
+| `squash_commit_sha`             | 文字列  | スカッシュコミットのSHA。マージリクエストがスカッシュでマージされた場合にのみ存在します。 |
+| `state_id`                      | 整数 | 状態ID（`1`: オープン、`2`: クローズ、`3`: マージ済み、`4`: ロック済み）。 |
 | `state`                         | 文字列  | マージリクエストの状態（`opened`、`closed`、`merged`、`locked`）。 |
-| `system_action`                 | 文字列  | システムアクション（`system`が`true`の場合にのみ存在）。 |
+| `system_action`                 | 文字列  | システムアクション（`system`が`true`の場合のみ存在）。 |
 | `system`                        | ブール値 | イベントがシステムによって開始されたかどうか。 |
 | `target_branch`                 | 文字列  | ターゲットブランチ名。 |
-| `target`                        | オブジェクト  | ターゲットプロジェクトの詳細。たとえば、名前と説明。 |
+| `target_branch_protected`       | ブール値 | ターゲットブランチが[保護ブランチ](../repository/branches/protected.md)かどうか。 |
+| `target`                        | オブジェクト  | ターゲットプロジェクトの詳細。例えば、名前と説明。 |
 | `target_project_id`             | 整数 | ターゲットプロジェクトのID。 |
-| `time_change`                   | 整数 | 費やされた時間の秒単位での変更。 |
-| `time_estimate`                 | 整数 | 秒単位での時間見積もり。 |
+| `time_change`                   | 整数 | 使用時間の変更（秒単位）。 |
+| `time_estimate`                 | 整数 | 見積もり時間（秒単位）。 |
 | `title`                         | 文字列  | マージリクエストのタイトル。 |
 | `total_time_spent`              | 整数 | 合計経過時間 (秒)。 |
 | `updated_at`                    | 文字列  | マージリクエストが最後に更新された日時。 |
 | `updated_by_id`                 | 整数 | 最後に更新したユーザーのID。 |
 | `url`                           | 文字列  | マージリクエストへのURL。 |
 
+#### 行数 {#line-counts}
+
+`added_lines`、`deleted_lines`、`changed_lines`フィールド:
+
+- マージリクエストがマージされるまでは`null`です。GitLabは、すべてのイベントで計算するのを避けるため、マージリクエストがマージされたときに行数を保存します。オープンなマージリクエストのサイズを取得するには、[マージリクエストdiff API](../../../api/merge_requests.md#list-merge-request-diffs)を使用してください。
+- GitLabが時間内に行数を計算できない場合、`merge`イベントでは`null`になる場合があります。
+- [diff制限](../../../administration/diff_limits.md)を超えるファイルは除外されます。より大きなdiffの場合、これらはマージリクエストの実際のサイズよりも小さくなります。
+
 ### `changes`フィールド {#changes-field}
 
 `changes`フィールドには、アクション中に変更されたフィールドのみが含まれます。`object_attributes`のすべてのフィールドが`changes`に表示されるわけではありません。
 
-各変更されたフィールドは次の形式に従います:
+変更された各フィールドは、次の形式に従います:
 
 ```json
 {
@@ -1025,6 +1057,7 @@ WebhookペイロードのJSON構造は、すべてのアクションタイプで
 - `prepared_at`
 - `reviewer_ids`
 - `reviewers`
+- `squash_commit_sha`
 - `state_id`
 - `target_branch`
 - `time_change`
@@ -1034,14 +1067,14 @@ WebhookペイロードのJSON構造は、すべてのアクションタイプで
 - `updated_at`
 - `updated_by_id`
 
-### マージリクエストのアクション固有のフィールド {#merge-request-action-specific-fields}
+### マージリクエストのアクション固有フィールド {#merge-request-action-specific-fields}
 
-`object_attributes.oldrev`フィールドは、`update`アクションが実際にコード変更がある場合にのみ使用できます。たとえば、次のとおりです:
+`object_attributes.oldrev`フィールドは、次のような実際のコード変更がある`update`アクションでのみ使用できます:
 
-- 新しいコードがソースブランチにプッシュされます。
+- ソースブランチに新しいコードがプッシュされます。
 - [提案](../merge_requests/reviews/suggestions.md)が適用された場合。
 
-次の例は、`update`イベントと`oldrev`（部分的なペイロード）を示しています:
+次の例は、`oldrev`を伴う`update`イベントを示しています（部分的なペイロード）:
 
 ```json
 {
@@ -1054,44 +1087,47 @@ WebhookペイロードのJSON構造は、すべてのアクションタイプで
 }
 ```
 
-### システムによって開始されたマージリクエストイベント {#system-initiated-merge-request-events}
+### システムが開始したマージリクエストイベント {#system-initiated-merge-request-events}
 
-新しいコミットのプッシュによって承認がリセットされるなど、一部のマージリクエストイベントはシステムによって自動的にトリガーされます。これらのシステムによって開始されたWebhookイベントは、プッシュイベントによってのみトリガーされ、ペイロードにはより多くのフィールドが含まれます:
+一部のマージリクエストイベントは、新しいコミットがプッシュされたときに承認がリセットされる場合など、システムによって自動的にトリガーされます。これらのシステムが開始したWebhookイベントは、プッシュイベントによってのみトリガーされ、ペイロードにさらに多くのフィールドが含まれます:
 
-- `object_attributes.system`: ブール型フィールド。`true`の場合、イベントはシステムによってトリガーされました。`false`の場合、ユーザーアクションがイベントをトリガーしました。
-- `object_attributes.system_action`: 文字列フィールドで、`system`が`true`の場合にのみ存在します。システムアクションに関するより多くのコンテキストを提供します。使用可能な値は次のとおりです:
+- `object_attributes.system`: ブール値フィールド。`true`の場合、イベントはシステムによってトリガーされました。`false`の場合、ユーザーのアクションによってイベントがトリガーされました。
+- `object_attributes.system_action`: `system`が`true`の場合にのみ存在する文字列フィールド。システムアクションに関する詳細を提供します。使用可能な値は次のとおりです:
 
   - `approvals_reset_on_push`: プロジェクトで**プッシュ時の承認リセット**が有効になっており、新しいコミットがプッシュされました。
-  - `code_owner_approvals_reset_on_push`: プロジェクトで**Selective code owner removals**が有効になっており、CODEOWNERSルールに一致するファイルの変更により、コードオーナー承認がリセットされました。
+  - `code_owner_approvals_reset_on_push`: プロジェクトで**コードオーナーの選択的削除**が有効になっており、CODEOWNERSルールに一致するファイルの変更により、コードオーナーの承認がリセットされました。
+- `object_attributes.action`: 承認リセットイベントの場合、値は次のとおりです:
+  - マージリクエストが承認済みから未承認に変わった場合は`unapproved`。
+  - 全体の承認状態を変更せずに承認が削除された場合は`unapproval`。
 
-その他の承認リセットシナリオはWebhookをトリガーしません。
+その他の承認リセットのシナリオでは、Webhookはトリガーされません。
 
-次の例は、システムによって開始されたイベント（部分的なペイロード）を示しています:
+次の例は、システムが開始したイベントを示しています（部分的なペイロード）:
 
 ```json
 {
   "object_kind": "merge_request",
   "event_type": "merge_request",
   "object_attributes": {
-    "action": "update",
+    "action": "unapproved",
     "system": true,
     "system_action": "approvals_reset_on_push"
   }
 }
 ```
 
-### レビュアーの状態追跡 {#reviewer-state-tracking}
+### レビュアーの状態の追跡 {#reviewer-state-tracking}
 
-マージリクエストWebhookペイロードの`reviewers`配列には、各レビュアーの`state`フィールドが含まれています。`state`フィールドは、レビュアーの現在のレビュー状態を示します:
+マージリクエストのWebhookペイロード内の`reviewers`配列には、各レビュアーの`state`フィールドが含まれます。`state`フィールドは、レビュアーの現在のレビュー状態を示します:
 
-- `unreviewed`: レビュアーはまだマージリクエストをレビューしていません。
-- `review_started`: レビュアーはレビューを開始しましたが、完了していません。
-- `reviewed`: レビュアーはレビューを完了しました。
-- `requested_changes`: レビュアーが変更のリクエストを行いました。
-- `approved`: レビュアーがマージリクエストを承認しました。
-- `unapproved`: レビュアーは以前に承認しましたが、その承認が削除されました。
+- `unreviewed`: レビュアーがまだマージリクエストをレビューしていません
+- `review_started`: レビュアーがレビューを開始しましたが、まだ完了していません
+- `reviewed`: レビュアーがレビューを完了しました
+- `requested_changes`: レビュアーが変更を要求しました
+- `approved`: レビュアーがマージリクエストを承認しました
+- `unapproved`: レビュアーが以前に承認しましたが、その承認が削除されました
 
-次の例は、レビュアー配列（部分的なペイロード）を示しています:
+次の例は、レビュアー配列を示しています（部分的なペイロード）:
 
 ```json
 {
@@ -1108,15 +1144,15 @@ WebhookペイロードのJSON構造は、すべてのアクションタイプで
 }
 ```
 
-### 再リクエストされたレビューイベント {#re-request-review-events}
+### レビューの再リクエストイベント {#re-request-review-events}
 
-レビュアーがマージリクエストの再リクエストをされた場合、Webhookが`action: "update"`でトリガーされ、`changes`オブジェクトに拡張情報が含まれます。変更ペイロードには以下が含まれます:
+マージリクエストのレビュアーが再リクエストされると、`changes`オブジェクトに拡張情報を含む`action: "update"`のWebhookがトリガーされます。changesペイロードには、次の内容が含まれます:
 
-- **Previous state** (最初の配列): 再リクエスト前のレビュアーの状態を`re_requested: false`で表示します。
-- **Current state** (2番目の配列): 再リクエスト後のレビュアーの更新された状態を、再リクエストされたレビュアーに対して`re_requested: true`で表示します。
-- **State transitions**: レビュアーの状態がどのように変更されたかを示します（例：`approved`から`unreviewed`へ）。
+- **以前の状態**（最初の配列）: `re_requested: false`を伴う、再リクエスト前のレビュアーの状態を示します
+- **現在の状態**（2番目の配列）: 再リクエストされたレビュアーについて、`re_requested: true`を伴う、再リクエスト後のレビュアーの更新された状態を示します
+- **状態の遷移**: レビュアーの状態がどのように変化したかを示します（例えば、`approved`から`unreviewed`へ）
 
-次の例は、再リクエストされたレビューの変更点（部分的なペイロード）を示しています:
+次の例は、レビューの再リクエストの変更を示しています（部分的なペイロード）:
 
 ```json
 {
@@ -1154,6 +1190,56 @@ WebhookペイロードのJSON構造は、すべてのアクションタイプで
 }
 ```
 
+### レビュー送信イベント {#submit-review-events}
+
+{{< history >}}
+
+- GitLab 19.3で[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/592358)されました。
+
+{{< /history >}}
+
+レビュアーがレビューを送信すると、GitLabはレビュアーの新しい状態を反映する`action: "update"`のWebhookをトリガーします。これは、レビュアーが変更を要求する場合、レビュー済みとしてマークする場合、承認する場合、または承認を取り消す場合のいずれにも適用されます。`changes`オブジェクトには、最初の配列にレビュアーの以前の状態が、2番目の配列に更新された状態が含まれます。例えば、変更を要求するレビュアーは、`review_started`から`requested_changes`に遷移します。
+
+送信されたレビューは再リクエストではないため、両方の配列で`re_requested`フィールドは`false`です。
+
+次の例は、レビュー送信の変更を示しています（部分的なペイロード）:
+
+```json
+{
+  "object_kind": "merge_request",
+  "event_type": "merge_request",
+  "object_attributes": {
+    "action": "update"
+  },
+  "changes": {
+    "reviewers": [
+      [
+        {
+          "id": 6,
+          "name": "User1",
+          "username": "user1",
+          "state": "review_started",
+          "re_requested": false,
+          "avatar_url": "http://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?s=80&d=identicon",
+          "email": "user1@example.com"
+        }
+      ],
+      [
+        {
+          "id": 6,
+          "name": "User1",
+          "username": "user1",
+          "state": "requested_changes",
+          "re_requested": false,
+          "avatar_url": "http://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?s=80&d=identicon",
+          "email": "user1@example.com"
+        }
+      ]
+    ]
+  }
+}
+```
+
 ### 完全なペイロードの例 {#complete-payload-example}
 
 リクエストヘッダー:
@@ -1162,7 +1248,7 @@ WebhookペイロードのJSON構造は、すべてのアクションタイプで
 X-Gitlab-Event: Merge Request Hook
 ```
 
-次の例は、`open`アクションの完全なマージリクエストWebhookペイロードです。非推奨フィールドは明確にするために省略されています。非推奨フィールドとその推奨される代替のリストについては、[非推奨フィールド](#deprecated-fields)を参照してください。
+次の例は、`open`アクションに対する完全なマージリクエストWebhookペイロードです。わかりやすくするため、非推奨のフィールドは省略されています。非推奨フィールドとその推奨される代替手段の一覧については、[非推奨フィールド](#deprecated-fields)を参照してください。
 
 ```json
 {
@@ -1191,7 +1277,7 @@ X-Gitlab-Event: Merge Request Hook
   },
   "object_attributes": {
     "author_id": 1,
-    "created_at": "2026-01-16 05:56:22 UTC",
+    "created_at": "2026-01-16T05:56:22.000Z",
     "description": "This merge request adds input validation to the booking form.",
     "draft": false,
     "head_pipeline_id": null,
@@ -1200,6 +1286,7 @@ X-Gitlab-Event: Merge Request Hook
     "last_edited_at": null,
     "last_edited_by_id": null,
     "merge_commit_sha": null,
+    "merged_at": null,
     "merge_error": null,
     "merge_params": {
       "force_remove_source_branch": "1"
@@ -1210,14 +1297,16 @@ X-Gitlab-Event: Merge Request Hook
     "milestone_id": 8,
     "source_branch": "feature/booking-validation",
     "source_project_id": 2,
+    "squash_commit_sha": null,
     "state_id": 1,
     "target_branch": "main",
+    "target_branch_protected": true,
     "target_project_id": 2,
     "time_estimate": 0,
     "title": "Add input validation to booking form",
-    "updated_at": "2026-01-16 05:56:25 UTC",
+    "updated_at": "2026-01-16T05:56:25.000Z",
     "updated_by_id": null,
-    "prepared_at": "2026-01-16 05:56:25 UTC",
+    "prepared_at": "2026-01-16T05:56:25.000Z",
     "assignee_ids": [
       1
     ],
@@ -1233,8 +1322,8 @@ X-Gitlab-Event: Merge Request Hook
         "title": "enhancement",
         "color": "#adb21a",
         "project_id": null,
-        "created_at": "2026-01-07 00:03:52 UTC",
-        "updated_at": "2026-01-07 00:03:52 UTC",
+        "created_at": "2026-01-07T00:03:52.000Z",
+        "updated_at": "2026-01-07T00:03:52.000Z",
         "template": false,
         "description": null,
         "type": "GroupLabel",
@@ -1311,12 +1400,16 @@ X-Gitlab-Event: Merge Request Hook
         "applicable_post_merge": null,
         "project_id": 2,
         "approval_policy_rule_id": null,
-        "updated_at": "2026-01-16 05:56:22 UTC",
-        "created_at": "2026-01-16 05:56:22 UTC"
+        "updated_at": "2026-01-16T05:56:22.000Z",
+        "created_at": "2026-01-16T05:56:22.000Z"
       }
     ],
+    "added_lines": null,
+    "deleted_lines": null,
+    "changed_lines": null,
+    "file_count": 3,
     "action": "open",
-    "actioned_at": "2026-01-16 05:56:26 UTC"
+    "actioned_at": "2026-01-16T05:56:26.000Z"
   },
   "labels": [
     {
@@ -1324,8 +1417,8 @@ X-Gitlab-Event: Merge Request Hook
       "title": "enhancement",
       "color": "#adb21a",
       "project_id": null,
-      "created_at": "2026-01-07 00:03:52 UTC",
-      "updated_at": "2026-01-07 00:03:52 UTC",
+      "created_at": "2026-01-07T00:03:52.000Z",
+      "updated_at": "2026-01-07T00:03:52.000Z",
       "template": false,
       "description": null,
       "type": "GroupLabel",
@@ -1338,12 +1431,12 @@ X-Gitlab-Event: Merge Request Hook
       "current": "checking"
     },
     "updated_at": {
-      "previous": "2026-01-16 05:56:22 UTC",
-      "current": "2026-01-16 05:56:25 UTC"
+      "previous": "2026-01-16T05:56:22.000Z",
+      "current": "2026-01-16T05:56:25.000Z"
     },
     "prepared_at": {
       "previous": null,
-      "current": "2026-01-16 05:56:25 UTC"
+      "current": "2026-01-16T05:56:25.000Z"
     }
   },
   "assignees": [
@@ -1370,7 +1463,7 @@ X-Gitlab-Event: Merge Request Hook
 ```
 
 > [!note]
-> フィールド`assignee_id`と`merge_status`は[非推奨](../../../api/merge_requests.md)です。
+> フィールド`assignee_id`と`merge_status`は[非推奨です](../../../api/merge_requests.md)。
 
 ## Wikiページイベント {#wiki-page-events}
 
@@ -1434,11 +1527,27 @@ X-Gitlab-Event: Wiki Page Hook
 
 ## パイプラインイベント {#pipeline-events}
 
+{{< history >}}
+
+- `object_attributes.default_branch`は、GitLab 19.3で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/work_items/606357)。
+- `object_attributes.root_pipeline_id`、`bridges`、`source_pipeline.bridge_id`は、GitLab 19.2で、`ci_pipeline_otlp_trace_correlation`という[機能フラグを使用して](../../../administration/feature_flags/_index.md) [導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241952)。デフォルトでは無効になっています。
+- `object_attributes.root_pipeline_id`、`bridges`、`source_pipeline.bridge_id`は、GitLab 19.5で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260524)となりました。機能フラグ`ci_pipeline_otlp_trace_correlation`は削除されました。
+- `builds[].exit_code`と`bridges[].exit_code`は、GitLab 19.6で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/work_items/637131)。
+
+{{< /history >}}
+
 パイプラインイベントは、パイプラインの状態が変更されるとトリガーされます。
 
-[GitLab 15.1](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/89546)以降では、ブロックされたユーザーによってトリガーされたパイプラインWebhookは処理されません。
+ブロックされたユーザーによってトリガーされたパイプラインWebhookは処理されません。
 
-[GitLab 16.1](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123639)以降では、パイプラインWebhookが`object_attributes.name`を公開し始めました。
+パイプラインWebhookは`object_attributes.name`を公開します。
+
+ペイロードには、パイプラインの関係に関する次の属性も含まれます:
+
+- `object_attributes.root_pipeline_id`: 親子パイプライン階層内のトップレベルパイプラインのID。パイプラインが子パイプラインでない場合、値はそのパイプライン自体のIDです。
+- `bridges`: パイプライン内のトリガージョブ。各エントリには、`artifacts_file`を除き、`builds`エントリと同じ属性があり、`"bridge": true`が含まれます。ブリッジの場合、`runner`と`exit_code`は常に`null`です。
+- `source_pipeline.bridge_id`: パイプラインを作成したアップストリームのトリガージョブのID。アップストリームのジョブがトリガージョブでない場合、値は`null`です。`source_pipeline`は、パイプラインにアップストリームパイプラインがある場合にのみ含まれます。
+- `builds[].exit_code`: ジョブが失敗したときにGitLabが保存した終了コード。GitLabは0から32767までの値を保存するため、より大きな終了コードは32767として保存されます。ジョブが失敗しなかった場合、またはRunnerが終了コードを報告しなかった場合、値は`null`です。
 
 リクエストヘッダー:
 
@@ -1467,17 +1576,20 @@ X-Gitlab-Event: Pipeline Hook
       "test",
       "deploy"
     ],
-    "created_at": "2016-08-12 15:23:28 UTC",
-    "finished_at": "2016-08-12 15:26:29 UTC",
+    "created_at": "2016-08-12T15:23:28.000Z",
+    "finished_at": "2016-08-12T15:26:29.000Z",
     "duration": 63,
     "queued_duration": 10,
+    "protected_ref": false,
+    "default_branch": true,
     "variables": [
       {
         "key": "NESTOR_PROD_ENVIRONMENT",
         "value": "us-west-1"
       }
     ],
-    "url": "http://example.com/gitlab-org/gitlab-test/-/pipelines/31"
+    "url": "http://example.com/gitlab-org/gitlab-test/-/pipelines/31",
+    "root_pipeline_id": 31
   },
   "merge_request": {
     "id": 1,
@@ -1536,6 +1648,7 @@ X-Gitlab-Event: Pipeline Hook
       "duration": null,
       "queued_duration": null,
       "failure_reason": null,
+      "exit_code": null,
       "when": "manual",
       "manual": true,
       "allow_failure": false,
@@ -1568,6 +1681,7 @@ X-Gitlab-Event: Pipeline Hook
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1607,6 +1721,7 @@ X-Gitlab-Event: Pipeline Hook
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": "script_failure",
+      "exit_code": 137,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1645,6 +1760,7 @@ X-Gitlab-Event: Pipeline Hook
       "duration": 17.0,
       "queued_duration": 196.0,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1683,6 +1799,7 @@ X-Gitlab-Event: Pipeline Hook
       "duration": null,
       "queued_duration": null,
       "failure_reason": null,
+      "exit_code": null,
       "when": "on_success",
       "manual": false,
       "allow_failure": false,
@@ -1705,6 +1822,34 @@ X-Gitlab-Event: Pipeline Hook
       }
     }
   ],
+  "bridges": [
+    {
+      "id": 381,
+      "stage": "deploy",
+      "name": "trigger-downstream",
+      "status": "success",
+      "created_at": "2016-08-12 15:23:28 UTC",
+      "started_at": "2016-08-12 15:26:30 UTC",
+      "finished_at": "2016-08-12 15:28:10 UTC",
+      "duration": 100.0,
+      "queued_duration": 1.0,
+      "failure_reason": null,
+      "exit_code": null,
+      "when": "on_success",
+      "manual": false,
+      "allow_failure": false,
+      "user": {
+        "id": 1,
+        "name": "Administrator",
+        "username": "root",
+        "avatar_url": "http://www.gravatar.com/avatar/e32bd13e2add097461cb96824b7a829c?s=80\u0026d=identicon",
+        "email": "admin@example.com"
+      },
+      "runner": null,
+      "environment": null,
+      "bridge": true
+    }
+  ],
   "source_pipeline": {
     "project": {
       "id": 41,
@@ -1712,18 +1857,29 @@ X-Gitlab-Event: Pipeline Hook
       "path_with_namespace": "gitlab-org/upstream-project"
     },
     "pipeline_id": 30,
-    "job_id": 3401
+    "job_id": 3401,
+    "bridge_id": 3401
   }
 }
 ```
 
 ## ジョブイベント {#job-events}
 
+{{< history >}}
+
+- `build_status_changed_at`と`build_status_changed_at_iso`は、GitLab 19.7で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266428)。
+
+{{< /history >}}
+
 ジョブイベントは、ジョブの状態が変更されるとトリガーされます。トリガージョブは除外されます。
 
 ペイロードの`commit.id`は、コミットのIDではなくパイプラインのIDです。
 
-[GitLab 15.1](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/89546)以降では、ブロックされたユーザーによってトリガーされたジョブイベントは処理されません。
+ブロックされたユーザーによってトリガーされたジョブイベントは処理されません。
+
+`sidekiq_concurrency_limit_use_free_slots_Ci::ExecuteBuildHooksWorker`機能フラグが有効になっている場合、イベントが順不同で到着する可能性があります。このフラグはデフォルトで無効になっています。高負荷の状況下では、同じジョブの以前の状態のイベントより先に、後の状態のイベントが到着することがあります。`build_status`フィールドは、イベントが発生した時点でのジョブの状態を示しており、必ずしも現在の状態とは限りません。
+
+`build_status_changed_at`と`build_status_changed_at_iso`フィールドには、`build_status`における状態変更の時刻が含まれます。`success`、`failed`、`canceled`ジョブの場合、これは`build_finished_at`と同じ時刻です。`skipped`、`manual`、`preparing`など、時刻が記録されていない状態の場合、これらのフィールドにはジョブが最後に更新された時刻が含まれます。ジョブがこれらの状態のいずれでもなくなった場合、これらのフィールドは`null`です。Webhookは順不同または遅延して配信される可能性があるため、これらのフィールドを使用してジョブイベントを時系列で並べ替えてください。これらのフィールドが`null`のイベントは、この方法で並べ替えることができません。
 
 リクエストヘッダー:
 
@@ -1745,12 +1901,14 @@ X-Gitlab-Event: Job Hook
   "build_name": "test",
   "build_stage": "test",
   "build_status": "created",
+  "build_status_changed_at": "2021-02-23T02:41:37.886Z",
   "build_created_at": "2021-02-23T02:41:37.886Z",
   "build_started_at": null,
   "build_finished_at": null,
   "build_created_at_iso": "2021-02-23T02:41:37Z",
   "build_started_at_iso": null,
   "build_finished_at_iso": null,
+  "build_status_changed_at_iso": "2021-02-23T02:41:37Z",
   "build_duration": null,
   "build_queued_duration": 1095.588715,
   "build_allow_failure": false,
@@ -1829,24 +1987,17 @@ X-Gitlab-Event: Job Hook
 
 ### 再試行回数 {#number-of-retries}
 
-{{< history >}}
-
-- `retries_count`は、GitLab 15.6で`job_webhook_retries_count`[フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/382046)されました。デフォルトでは無効になっています。
-- `retries_count`は、GitLab 16.2の[GitLab Self-Managedで有効](https://gitlab.com/gitlab-org/gitlab/-/issues/382046)になりました。
-
-{{< /history >}}
-
 `retries_count`は、ジョブが再試行であるかどうかを示す整数です。`0`は、ジョブが再試行されていないことを意味します。`1`は、最初の再試行であることを意味します。
 
 ### パイプライン名 {#pipeline-name}
 
-{{< history >}}
-
-- `commit.name`は、GitLab 15.8で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107963)されました。
-
-{{< /history >}}
-
 [`workflow:name`](../../../ci/yaml/_index.md#workflowname)を使用して、パイプラインのカスタム名を設定できます。パイプラインに名前が付いている場合、その名前は`commit.name`の値です。
+
+### 失敗の理由 {#failure-reason}
+
+`build_failure_reason`は、`always`を除く[`retry:when`](../../../ci/yaml/_index.md#retrywhen)と同じ失敗理由の値を使用します。
+
+ジョブが失敗していない場合、適用される失敗理由がないため、GitLabはこのフィールドに`unknown_failure`を返します。ジョブが成功したかどうかを確認するには、`build_failure_reason`の代わりに`build_status`を使用してください。
 
 ## デプロイメントイベント {#deployment-events}
 
@@ -1856,6 +2007,14 @@ X-Gitlab-Event: Job Hook
 - 成功
 - 失敗
 - キャンセルされます
+- ブロックされている、承認待ち、または手動アクション待ちである
+- 承認されている（PremiumおよびUltimateのみ）
+- 却下されている（PremiumおよびUltimateのみ）
+
+`status`フィールドは、イベントを引き起こしたエンティティの新しい状態を反映します:
+
+- デプロイのライフサイクルの変更（`running`、`success`、`failed`、`canceled`、`blocked`）の場合、このフィールドはデプロイの現在の状態と一致します。
+- 承認アクションの場合、このフィールドは承認レコードの最終状態（`approved`または`rejected`）と一致します。
 
 ペイロードの`deployable_id`と`deployable_url`は、デプロイメントを実行したCI/CDジョブを表します。[API](../../../ci/environments/external_deployment_tools.md)または[`trigger`ジョブ](../../../ci/pipelines/downstream_pipelines.md)によってデプロイイベントが発生した場合、`deployable_url`は`null`です。
 
@@ -1871,7 +2030,7 @@ X-Gitlab-Event: Deployment Hook
 {
   "object_kind": "deployment",
   "status": "success",
-  "status_changed_at":"2021-04-28 21:50:00 +0200",
+  "status_changed_at":"2021-04-28T21:50:00.000+02:00",
   "deployment_id": 15,
   "deployable_id": 796,
   "deployable_url": "http://10.126.0.2:3000/root/test-deployment-webhooks/-/jobs/796",
@@ -1910,6 +2069,102 @@ X-Gitlab-Event: Deployment Hook
   "commit_title": "Add new file"
 }
 ```
+
+### デプロイの承認と却下のイベント {#deployment-approval-and-rejection-events}
+
+{{< details >}}
+
+- プラン: Premium、Ultimate
+- 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- GitLab 19.3で[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/441402)されました。
+
+{{< /history >}}
+
+承認を必要とする[保護環境](../../../ci/environments/deployment_approvals.md)へのデプロイでは、承認者がデプロイを承認または却下するたびにデプロイWebhookが発生します。ペイロードは、他のデプロイイベントと同じ`object_kind`を保持し、承認固有のフィールドを追加します:
+
+- `status`は`approved`または`rejected`であり、承認アクションを反映します。
+- `status_changed_at`は、承認が記録された時刻であり、ISO 8601形式です。
+- `approver`は、承認または却下を記録したユーザーです。承認者がメールアドレスを公開していない場合、`approver.email`フィールドは`[REDACTED]`です。
+- `approval`は、承認を認可した保護環境のルールを含め、承認について説明します。`approval.approval_rule.access_level_description`フィールドは、ルールの人間が読める形式のラベルです。
+  - ロールベースのルールの場合、このフィールドは`"Maintainers"`のような、ロケールに依存しないラベルです。
+  - ユーザースコープまたはグループスコープのルールの場合、これはユーザーまたはグループの表示名（ユーザーが制御する文字列）です。受信側は、このフィールドを信頼できない表示テキストとして扱い、機械が読み取れるルーティングには`user_id`、`group_id`、`access_level`を使用する必要があります。
+
+`approver`フィールドと`approval`フィールドは、承認イベントと却下イベントに固有であり、他のデプロイライフサイクルイベントには存在しません。受信側は、`status`の値、またはこれらのフィールドの存在によって承認イベントを識別できます。
+
+ペイロードの例:
+
+```json
+{
+  "object_kind": "deployment",
+  "status": "approved",
+  "status_changed_at": "2026-05-08T10:30:00.000Z",
+  "deployment_id": 15,
+  "deployable_id": 796,
+  "deployable_url": "http://10.126.0.2:3000/root/test-deployment-webhooks/-/jobs/796",
+  "environment": "production",
+  "environment_tier": "production",
+  "environment_slug": "production",
+  "environment_external_url": "https://production.example.com",
+  "project": {
+    "id": 30,
+    "name": "test-deployment-webhooks",
+    "web_url": "http://10.126.0.2:3000/root/test-deployment-webhooks",
+    "path_with_namespace": "root/test-deployment-webhooks"
+  },
+  "short_sha": "279484c0",
+  "user": {
+    "id": 1,
+    "name": "Administrator",
+    "username": "root",
+    "avatar_url": "https://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?s=80&d=identicon",
+    "email": "admin@example.com"
+  },
+  "user_url": "http://10.126.0.2:3000/root",
+  "commit_url": "http://10.126.0.2:3000/root/test-deployment-webhooks/-/commit/279484c09fbe69ededfced8c1bb6e6d24616b468",
+  "commit_title": "Add new file",
+  "approver": {
+    "id": 5,
+    "name": "Ops Lead",
+    "username": "ops_lead",
+    "avatar_url": "https://www.gravatar.com/avatar/abcdef1234567890?s=80&d=identicon",
+    "email": "ops@example.com"
+  },
+  "approval": {
+    "id": 42,
+    "status": "approved",
+    "comment": "LGTM",
+    "created_at": "2026-05-08T10:30:00.000Z",
+    "approval_rule": {
+      "id": 7,
+      "user_id": null,
+      "group_id": null,
+      "access_level": 40,
+      "access_level_description": "Maintainers",
+      "required_approvals": 2,
+      "group_inheritance_type": 0
+    }
+  }
+}
+```
+
+却下の場合、`status`と`approval.status`はどちらも`rejected`です。保護環境が承認ルールを使用していない場合、`approval.approval_rule`の値は`null`です。
+
+#### 却下と完全承認をめぐるイベントの順序 {#event-sequence-around-rejection-and-full-approval}
+
+承認とライフサイクルのWebhookは独立しています。承認ワークフローを経るデプロイは、同じ`deployment_id`を持つ複数のWebhookを生成します。デプロイが承認待ちの状態に入ると、まず`status: "blocked"`イベントが発生します。その後の承認または却下のアクションは、それぞれ独自のイベントを生成します。
+
+イベントは次の順序で発生します:
+
+1. デプロイが最初に承認待ちの状態に入ると、`status: "blocked"`イベントが発生します。これはデプロイのライフサイクルイベントであり、承認フィールドは含まれません。
+1. 却下が発生すると、（`approver`と`approval`を伴う）`status: "rejected"`が生成され、その後、デプロイジョブがドロップされると、同じデプロイに対して`status: "failed"`が続きます。`failed`イベントは既存のレガシーライフサイクルイベントであり、承認フィールドは含まれません。
+1. 最終的な承認は`status: "approved"`を生成し、その後デプロイジョブが開始されると`status: "running"`が続き、さらにその後`status: "success"`や`status: "failed"`などの終端イベントが続きます。
+
+却下によって生じる重複した失敗アラートの処理方法については、[Webhookのトラブルシューティング](webhooks_troubleshooting.md#duplicate-deployment-failure-alerts-after-a-rejection)を参照してください。
 
 ## グループメンバーイベント {#group-member-events}
 
@@ -2024,7 +2279,7 @@ X-Gitlab-Event: Member Hook
 
 {{< history >}}
 
-- GitLab 17.4で`group_access_request_webhooks`[フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/163094)されました。デフォルトでは無効になっています。
+- アクセスリクエストイベントは、`group_access_request_webhooks`という[機能フラグを使用して](../../../administration/feature_flags/_index.md)GitLab 17.4で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/163094)。デフォルトでは無効になっています。
 - GitLab 17.5で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/479877)になりました。機能フラグ`group_access_request_webhooks`は削除されました。
 
 {{< /history >}}
@@ -2059,7 +2314,7 @@ X-Gitlab-Event: Member Hook
 
 {{< history >}}
 
-- GitLab 17.4で`group_access_request_webhooks`[フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/163094)されました。デフォルトでは無効になっています。
+- アクセスリクエストイベントは、`group_access_request_webhooks`という[機能フラグを使用して](../../../administration/feature_flags/_index.md)GitLab 17.4で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/163094)。デフォルトでは無効になっています。
 - GitLab 17.5で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/479877)になりました。機能フラグ`group_access_request_webhooks`は削除されました。
 
 {{< /history >}}
@@ -2292,12 +2547,6 @@ X-Gitlab-Event: Feature Flag Hook
 
 ## リリースイベント {#release-events}
 
-{{< history >}}
-
-- リリース削除イベントは、GitLab 16.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/418113)されました。
-
-{{< /history >}}
-
 リリースイベントは、リリースが作成、更新、または削除されるとトリガーされます。
 
 ペイロードの`object_attributes.action`に使用できる値は次のとおりです。
@@ -2317,10 +2566,10 @@ X-Gitlab-Event: Release Hook
 ```json
 {
   "id": 1,
-  "created_at": "2020-11-02 12:55:12 UTC",
+  "created_at": "2020-11-02T12:55:12.000Z",
   "description": "v1.1 has been released",
   "name": "v1.1",
-  "released_at": "2020-11-02 12:55:12 UTC",
+  "released_at": "2020-11-02T12:55:12.000Z",
   "tag": "v1.1",
   "object_kind": "release",
   "project": {
@@ -2394,7 +2643,7 @@ X-Gitlab-Event: Release Hook
 
 {{< /history >}}
 
-マイルストーンイベントは、マイルストーンが作成、クローズ、再オープン、または削除されたときにトリガーされます。
+マイルストーンが作成、クローズ、再オープン、または削除されると、マイルストーンイベントがトリガーされます。
 
 ペイロードの`object_attributes.action`に使用できる値は次のとおりです。
 
@@ -2438,8 +2687,8 @@ X-Gitlab-Event: Milestone Hook
     "title": "v1.0",
     "description": "First stable release",
     "state": "active",
-    "created_at": "2025-06-16 14:10:57 UTC",
-    "updated_at": "2025-06-16 14:10:57 UTC",
+    "created_at": "2025-06-16T14:10:57.000Z",
+    "updated_at": "2025-06-16T14:10:57.000Z",
     "due_date": "2025-06-30",
     "start_date": "2025-06-16",
     "group_id": null,
@@ -2453,7 +2702,7 @@ X-Gitlab-Event: Milestone Hook
 
 {{< history >}}
 
-- GitLab 16.2で`emoji_webhooks`[フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123952)されました。デフォルトでは無効になっています。
+- `emoji_webhooks`という[機能フラグを使用して](../../../administration/feature_flags/_index.md)GitLab 16.2で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123952)。デフォルトでは無効になっています。
 - GitLab 16.3の[GitLab.comで有効になりました](https://gitlab.com/gitlab-org/gitlab/-/issues/417288)。
 - GitLab 16.4で[デフォルトで有効になりました](https://gitlab.com/gitlab-org/gitlab/-/issues/417288)。
 - GitLab 17.5で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/417288)になりました。機能フラグ`emoji_webhooks`は削除されました。
@@ -2465,16 +2714,20 @@ X-Gitlab-Event: Milestone Hook
 - イシュー
 - マージリクエスト
 - プロジェクトスニペット
+- Wikiページ
 - 次に対するコメント:
   - イシュー
   - マージリクエスト
   - プロジェクトスニペット
+  - Wikiページ
   - コミット
 
 ペイロードの`object_attributes.action`に使用できる値は次のとおりです。
 
 - `award`（リアクションを追加する）
 - `revoke`（リアクションを削除する）
+
+マージリクエストまたはマージリクエストへのコメントの場合、ペイロード内の`merge_request`オブジェクトは、マージリクエストイベントの[`object_attributes`フィールド](#object_attributes-field)と同じフィールドを持ちますが、`action`、`actioned_at`、`oldrev`、`system_action`は除きます。
 
 リクエストヘッダー:
 
@@ -2516,12 +2769,12 @@ X-Gitlab-Event: Emoji Hook
   },
   "object_attributes": {
     "user_id": 1,
-    "created_at": "2023-07-04 20:44:11 UTC",
+    "created_at": "2023-07-04T20:44:11.000Z",
     "id": 1,
     "name": "thumbsup",
     "awardable_type": "Note",
     "awardable_id": 363,
-    "updated_at": "2023-07-04 20:44:11 UTC",
+    "updated_at": "2023-07-04T20:44:11.000Z",
     "action": "award",
     "awarded_on_url": "http://example.com/flightjs/Flight/-/issues/42#note_363"
   },
@@ -2530,7 +2783,7 @@ X-Gitlab-Event: Emoji Hook
     "author_id": 1,
     "change_position": null,
     "commit_id": null,
-    "created_at": "2023-07-04 15:09:55 UTC",
+    "created_at": "2023-07-04T15:09:55.000Z",
     "discussion_id": "c3d97fd471f210a5dc8b97a409e3bea95ee06c14",
     "id": 363,
     "line_code": null,
@@ -2546,7 +2799,7 @@ X-Gitlab-Event: Emoji Hook
     "st_diff": null,
     "system": false,
     "type": null,
-    "updated_at": "2023-07-04 19:58:46 UTC",
+    "updated_at": "2023-07-04T19:58:46.000Z",
     "updated_by_id": null,
     "description": "Testing 123",
     "url": "http://example.com/flightjs/Flight/-/issues/42#note_363"
@@ -2555,7 +2808,7 @@ X-Gitlab-Event: Emoji Hook
     "author_id": 1,
     "closed_at": null,
     "confidential": false,
-    "created_at": "2023-07-04 14:59:43 UTC",
+    "created_at": "2023-07-04T14:59:43.000Z",
     "description": "Issue description!",
     "discussion_locked": null,
     "due_date": null,
@@ -2571,7 +2824,7 @@ X-Gitlab-Event: Emoji Hook
     "state_id": 1,
     "time_estimate": 0,
     "title": "New issue!",
-    "updated_at": "2023-07-04 15:09:55 UTC",
+    "updated_at": "2023-07-04T15:09:55.000Z",
     "updated_by_id": null,
     "weight": null,
     "health_status": null,
@@ -2598,25 +2851,21 @@ X-Gitlab-Event: Emoji Hook
 
 {{< history >}}
 
-- GitLab 16.10で`access_token_webhooks`[フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141907)されました。デフォルトでは無効になっています。
-- GitLab 16.11の[GitLab.comで有効になりました](https://gitlab.com/gitlab-org/gitlab/-/issues/439379)。
-- GitLab 16.11で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/454642)になりました。機能フラグ`access_token_webhooks`は削除されました。
 - GitLab 17.4で`full_path`属性が[追加](https://gitlab.com/gitlab-org/gitlab/-/issues/465421)されました。
 - GitLab 17.7で60日前の通知と30日前の通知が[一般提供](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/173792)になりました。
 
 {{< /history >}}
 
-アクセストークンの有効期限イベントは、[アクセストークン](../../../security/tokens/_index.md)が有効期限切れになる前にトリガーされます。これらのイベントは、次の場合にトリガーされます。
+[アクセストークン](../../../security/tokens/_index.md)の有効期限が切れる前に、アクセストークン有効期限切れイベントがトリガーされます。これらのイベントは、次の場合にトリガーされます。
 
-- トークンの有効期限の1日前
 - トークンの有効期限の7日前
-- トークンの有効期限が切れる30日前（設定が必要）。
-- トークンの有効期限が切れる60日前（設定が必要）。
+- トークンの有効期限が切れる30日前（設定が必要）
+- トークンの有効期限が切れる60日前（設定が必要）
 
-30日間および60日間の通知の設定に関する情報については、以下を参照してください:
+30日前および60日前の通知を設定する方法については、次を参照してください:
 
-- [プロジェクトアクセストークン有効期限の追加Webhookトリガー](../settings/_index.md#add-additional-webhook-triggers-for-project-access-token-expiration)を追加します。
-- [グループアクセストークン有効期限の追加Webhookトリガー](../../group/manage.md#add-additional-webhook-triggers-for-group-access-token-expiration)を追加します。
+- [プロジェクトアクセストークンの有効期限切れに関する追加のWebhookトリガーの追加](../settings/_index.md#add-additional-webhook-triggers-for-project-access-token-expiration)。
+- [グループアクセストークンの有効期限切れに関する追加のWebhookトリガーの追加](../../group/manage.md#add-additional-webhook-triggers-for-group-access-token-expiration)。
 
 ペイロードの`event_name`に使用できる値は次のとおりです。
 
@@ -2653,11 +2902,11 @@ X-Gitlab-Event: Resource Access Token Hook
   },
   "object_attributes": {
     "user_id": 90,
-    "created_at": "2024-01-24 16:27:40 UTC",
+    "created_at": "2024-01-24T16:27:40.000Z",
     "id": 25,
     "name": "acd",
     "expires_at": "2024-01-26",
-    "last_used_at": "2024-01-20 10:15:30 UTC"
+    "last_used_at": "2024-01-20T10:15:30.000Z"
   },
   "event_name": "expiring_access_token"
 }
@@ -2676,11 +2925,11 @@ X-Gitlab-Event: Resource Access Token Hook
   },
   "object_attributes": {
     "user_id": 90,
-    "created_at": "2024-01-24 16:27:40 UTC",
+    "created_at": "2024-01-24T16:27:40.000Z",
     "id": 25,
     "name": "acd",
     "expires_at": "2024-01-26",
-    "last_used_at": "2024-01-20 10:15:30 UTC"
+    "last_used_at": "2024-01-20T10:15:30.000Z"
   },
   "event_name": "expiring_access_token"
 }
@@ -2690,11 +2939,11 @@ X-Gitlab-Event: Resource Access Token Hook
 
 {{< history >}}
 
-- GitLab 18.4で`project_deploy_token_expiring_notifications`[フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196804)されました。デフォルトでは無効になっています。
+- `project_deploy_token_expiring_notifications`という[機能フラグを使用して](../../../administration/feature_flags/_index.md)GitLab 18.4で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196804)。デフォルトでは無効になっています。
 
 {{< /history >}}
 
-デプロイトークンの有効期限イベントは、[デプロイトークン](../../../security/tokens/_index.md)の有効期限が切れる前にトリガーされます。これらのイベントは、次の場合にトリガーされます。
+[デプロイトークン](../../../security/tokens/_index.md)の有効期限が切れる前に、デプロイトークン有効期限切れイベントがトリガーされます。これらのイベントは、次の場合にトリガーされます。
 
 - トークンの有効期限が切れる7日前。
 - トークンの有効期限が切れる30日前。
@@ -2736,8 +2985,8 @@ X-Gitlab-Event: Resource Deploy Token Hook
   "object_attributes": {
     "id": 79,
     "name": "seven-days-6days",
-    "expires_at": "2025-08-03 07:57:25 UTC",
-    "created_at": "2025-07-28 07:57:25 UTC",
+    "expires_at": "2025-08-03T07:57:25.000Z",
+    "created_at": "2025-07-28T07:57:25.000Z",
     "revoked": false,
     "deploy_token_type": "project_type"
   },
@@ -2749,7 +2998,7 @@ X-Gitlab-Event: Resource Deploy Token Hook
 
 {{< history >}}
 
-- GitLab 17.7で`vulnerabilities_as_webhook_events`[フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/169701)されました。デフォルトでは無効になっています。
+- `vulnerabilities_as_webhook_events`という[機能フラグを使用して](../../../administration/feature_flags/_index.md)GitLab 17.7で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/169701)。デフォルトでは無効になっています。
 - GitLab 17.8で、脆弱性の作成時またはイシューが脆弱性にリンクされたときのイベント作成が[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/176064)されました。
 - GitLab 17.11で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/528397)になりました。機能フラグ`vulnerabilities_as_webhook_events`は削除されました。
 
@@ -2817,6 +3066,7 @@ X-Gitlab-Event: Vulnerability Hook
       }
     ],
     "report_type": "dependency_scanning",
+    "scanner_external_id": "gitlab-sbom-vulnerability-scanner",
     "confidence": "unknown",
     "confidence_overridden": false,
     "confirmed_at": "2025-01-08T00:46:14.413Z",
@@ -2832,3 +3082,173 @@ X-Gitlab-Event: Vulnerability Hook
   }
 }
 ```
+
+## GitLab Duoフローイベント {#gitlab-duo-flow-events}
+
+{{< details >}}
+
+- プラン: [Free](../../../subscriptions/gitlab_credits.md#for-the-free-tier)、Premium、Ultimate
+- 提供形態: GitLab.com、GitLab Self-Managed
+- ステータス: 実験的機能
+
+{{< /details >}}
+
+{{< history >}}
+
+- GitLab 19.4で`duo_flow_callback_hooks`[機能フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249145)されました。デフォルトでは無効になっています。
+
+{{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。この機能はテストには利用できますが、本番環境での使用には適していません。
+
+Webhookを参照する[GitLab Duoフロー](../../duo_agent_platform/flows/_index.md)の状態が変化すると、GitLab Duoフローイベントがトリガーされます。
+
+GitLab Duoフローイベントを受信するには、Webhookの[Webhookコールバック](../../duo_agent_platform/flows/webhook_callbacks.md)をオンにしてから、フローをトリガーする際にWebhookを参照してください。GitLabは、Webhookを参照するフローに対してのみイベントを送信します。
+
+他のイベントタイプとは異なり、GitLab DuoフローイベントはWebhookの**トリガー**セクションでは選択されません。
+
+リクエストヘッダー:
+
+```plaintext
+X-Gitlab-Event: Duo Flow Callback
+```
+
+GitLabは次のイベントを送信します:
+
+| イベント            | トリガー |
+|------------------|---------|
+| `flow.started`   | エージェントがフローの作業を開始します。 |
+| `flow.progress`  | フローの実行中に、エージェントがToDoリストを更新したり、メッセージを書き込んだりします。詳細については、[進捗イベント](#progress-events)を参照してください。 |
+| `flow.completed` | フローが完了し、最終メッセージを生成します。 |
+| `flow.failed`    | フローが失敗するか、最終メッセージなしで終了します。 |
+
+`flow.completed`のペイロード例:
+
+```json
+{
+  "object_kind": "duo_workflow",
+  "version": "1",
+  "event": "flow.completed",
+  "event_id": "f5e5f430-f57b-4e6e-9fac-d9128cd7232f",
+  "client_reference": "run-abc123",
+  "result": {
+    "message": "I corrected the indentation in .gitlab-ci.yml and pushed the change."
+  },
+  "project": {
+    "id": 5,
+    "name": "Flight",
+    "description": "Example project",
+    "web_url": "https://gitlab.example.com/flightjs/Flight",
+    "avatar_url": null,
+    "git_ssh_url": "git@gitlab.example.com:flightjs/Flight.git",
+    "git_http_url": "https://gitlab.example.com/flightjs/Flight.git",
+    "namespace": "Flightjs",
+    "visibility_level": 20,
+    "path_with_namespace": "flightjs/Flight",
+    "default_branch": "main",
+    "ci_config_path": null,
+    "homepage": "https://gitlab.example.com/flightjs/Flight",
+    "url": "git@gitlab.example.com:flightjs/Flight.git",
+    "ssh_url": "git@gitlab.example.com:flightjs/Flight.git",
+    "http_url": "https://gitlab.example.com/flightjs/Flight.git"
+  },
+  "user": {
+    "id": 1,
+    "name": "Sidney Jones",
+    "username": "sidney_jones",
+    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/1/avatar.png",
+    "email": "[REDACTED]"
+  },
+  "workflow": {
+    "id": 1,
+    "status": "finished",
+    "web_url": "https://gitlab.example.com/flightjs/Flight/-/automate/agent-sessions/1"
+  }
+}
+```
+
+ペイロード属性:
+
+| 属性          | タイプ    | 説明 |
+|--------------------|---------|-------------|
+| `activity`         | 文字列  | Markdown形式のエージェントの最新のメッセージ。1,500文字に切り詰められます。`flow.progress`にのみ存在します。エージェントがメッセージを書き込むまで省略されます。 |
+| `client_reference` | 文字列  | フローをトリガーしたリクエストの`client_reference`属性の値。リクエストで設定されなかった場合は省略されます。 |
+| `error`            | オブジェクト  | フローが失敗した理由。`flow.failed`にのみ存在します。`reason`のみを含みます。 |
+| `error.reason`     | 文字列  | 機械が読み取れる失敗理由。フロー自体が失敗した場合は`flow_failed`、フローが最終メッセージなしで終了した場合は`no_response`です。`no_response`イベントは、`workflow.status`が`finished`です。 |
+| `event`            | 文字列  | イベント名。`flow.started`、`flow.progress`、`flow.completed`、`flow.failed`のいずれかです。 |
+| `event_id`         | 文字列  | イベントのID。GitLabが配信を再試行するときに繰り返されます。すでに処理済みのイベントを無視するために使用してください。GitLabは`flow.progress`を再試行しないため、すべての`flow.progress`イベントには新しいIDがあります。 |
+| `object_kind`      | 文字列  | 常に`duo_workflow`。 |
+| `plan`             | 配列   | エージェントが作成した順序でのエージェントのToDoリスト。20項目までに制限されます。`flow.progress`にのみ存在します。エージェントがToDoリストを書き込むまで省略されます。 |
+| `plan[].description` | 文字列 | ToDo項目の説明。200文字に切り詰められます。 |
+| `plan[].status`    | 文字列  | ToDo項目の状態。`pending`、`in_progress`、`completed`、`cancelled`のいずれかです。 |
+| `project`          | オブジェクト  | フローが実行されたプロジェクト。`flow.progress`では省略され、グループで実行されたフローでも省略されます。 |
+| `result`           | オブジェクト  | フローの最終出力。`flow.completed`にのみ存在します。 |
+| `result.message`   | 文字列  | エージェントからの最終メッセージ。 |
+| `user`             | オブジェクト  | フローをトリガーしたユーザー。`flow.progress`では省略されます。 |
+| `version`          | 文字列  | ペイロード構造のバージョン。常に`1`。 |
+| `workflow`         | オブジェクト  | フロー。 |
+| `workflow.id`      | 整数 | フローのID。 |
+| `workflow.status`  | 文字列  | GitLabがイベントを送信した時点でのフローの状態。 |
+| `workflow.web_url` | 文字列  | GitLab内のフローセッションのURL。グループで実行されたフローの場合は省略されます。 |
+
+GitLabは、値のないトップレベルの属性を`null`として送信せず、省略します。`project`オブジェクトと`user`オブジェクトにネストされた属性は`null`になる場合があります。
+
+`flow.failed`ペイロードは、`result`オブジェクトの代わりに`error`オブジェクトを含みます。次の例は、`flow.completed`と異なる属性のみを示しています。GitLabは`project`と`user`も送信します:
+
+```json
+{
+  "object_kind": "duo_workflow",
+  "version": "1",
+  "event": "flow.failed",
+  "event_id": "02affd2d-2cba-4033-917d-ec22d5dc4b38",
+  "client_reference": "run-abc123",
+  "error": {
+    "reason": "flow_failed"
+  },
+  "workflow": {
+    "id": 1,
+    "status": "failed",
+    "web_url": "https://gitlab.example.com/flightjs/Flight/-/automate/agent-sessions/1"
+  }
+}
+```
+
+### 進捗イベント {#progress-events}
+
+フローの実行中、GitLabはエージェントが現在取り組んでいる内容を示す`flow.progress`イベントを送信します。各イベントには、前回のイベントからの変更のみではなく、現在の完全な状態が含まれます:
+
+- `plan`: エージェントの完全なToDoリスト。
+- `activity`: エージェントの最新のメッセージ。
+
+進捗状況を表示するには、以前の状態を最新のイベントの状態に置き換えてください。
+
+GitLabは、エージェントがToDoリストを更新するかメッセージを書き込むと、進捗イベントを送信します。GitLabは、ファイルの読み取りなど、他のエージェントのアクティビティに対してはイベントを送信しません。GitLabは2秒待機し、その間のすべての進捗を1つのイベントにまとめます。GitLabは、フローが終了または失敗すると、進捗イベントの送信を停止します。
+
+イベントは順不同で到着する場合があります。同じフローに対する`flow.completed`イベントまたは`flow.failed`イベントの後に`flow.progress`イベントが到着した場合は、その進捗イベントを無視してください。
+
+`flow.progress`ペイロードには、`result`オブジェクトや`error`オブジェクトの代わりに`plan`と`activity`が含まれます。次の例は、`flow.progress`ペイロードを示しています:
+
+```json
+{
+  "object_kind": "duo_workflow",
+  "version": "1",
+  "event": "flow.progress",
+  "event_id": "7b1c9e2a-4f6d-4a2e-9c1d-3e5f7a9b0c1d",
+  "client_reference": "run-abc123",
+  "plan": [
+    { "description": "Reproduce the failing pipeline", "status": "completed" },
+    { "description": "Fix the syntax error in .gitlab-ci.yml", "status": "in_progress" }
+  ],
+  "activity": "The job fails because of an indentation error in `.gitlab-ci.yml`.",
+  "workflow": {
+    "id": 1,
+    "status": "running",
+    "web_url": "https://gitlab.example.com/flightjs/Flight/-/automate/agent-sessions/1"
+  }
+}
+```
+
+エージェントは、プランとアクティビティを書き込みます。両方とも、コードやコマンド出力など、フロー中にエージェントが読み取ったコンテンツを含む場合があります。このコンテンツを信頼できるWebhookエンドポイントのみで使用してください。
+
+これらのイベントの配信保証については、[Webhookコールバック](../../duo_agent_platform/flows/webhook_callbacks.md#handling-callbacks-in-your-endpoint)を参照してください。

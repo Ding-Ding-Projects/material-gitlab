@@ -3,6 +3,8 @@
 require "spec_helper"
 
 RSpec.describe Gitlab::Git::Diff, feature_category: :source_code_management do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:project, freeze: false) { create(:project, :repository) }
   let_it_be(:repository, freeze: false) { project.repository }
 
@@ -10,14 +12,17 @@ RSpec.describe Gitlab::Git::Diff, feature_category: :source_code_management do
     Gitlab::GitalyClient::Diff.new(
       from_path: '.gitmodules',
       to_path: '.gitmodules',
-      old_mode: 0100644,
-      new_mode: 0100644,
+      old_mode: 0o100644,
+      new_mode: 0o100644,
       from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae',
       to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3',
       overflow_marker: false,
       collapsed: false,
       too_large: false,
-      patch: "@@ -4,3 +4,6 @@\n [submodule \"gitlab-shell\"]\n \tpath = gitlab-shell\n \turl = https://github.com/gitlabhq/gitlab-shell.git\n+[submodule \"gitlab-grack\"]\n+\tpath = gitlab-grack\n+\turl = https://gitlab.com/gitlab-org/gitlab-grack.git\n"
+      patch: "@@ -4,3 +4,6 @@\n [submodule \"gitlab-shell\"]\n \tpath = gitlab-shell\n " \
+        "\turl = https://github.com/gitlabhq/gitlab-shell.git\n" \
+        "+[submodule \"gitlab-grack\"]\n+\tpath = gitlab-grack\n" \
+        "+\turl = https://gitlab.com/gitlab-org/gitlab-grack.git\n"
     )
   end
 
@@ -46,7 +51,16 @@ DIFF
   end
 
   describe '.new' do
-    context 'using a Hash' do
+    context 'when using a Hash' do
+      context 'when the external diff is missing' do
+        let(:diff) { described_class.new(@raw_diff_hash.merge(external_diff_missing: true)) }
+
+        it 'marks the external diff as missing without serializing it', :aggregate_failures do
+          expect(diff).to be_external_diff_missing
+          expect(diff.to_hash).not_to have_key(:external_diff_missing)
+        end
+      end
+
       context 'with a small diff' do
         let(:diff) { described_class.new(@raw_diff_hash) }
 
@@ -59,7 +73,7 @@ DIFF
         end
       end
 
-      context 'using a diff that is too large' do
+      context 'when using a diff that is too large' do
         it 'prunes the diff' do
           diff = described_class.new({ diff: 'a' * 204800 })
 
@@ -69,13 +83,13 @@ DIFF
       end
     end
 
-    context 'using a GitalyClient::Diff' do
+    context 'when using a GitalyClient::Diff' do
       let(:gitaly_diff) do
         Gitlab::GitalyClient::Diff.new(
           to_path: ".gitmodules",
           from_path: ".gitmodules",
-          old_mode: 0100644,
-          new_mode: 0100644,
+          old_mode: 0o100644,
+          new_mode: 0o100644,
           from_id: '357406f3075a57708d0163752905cc1576fceacc',
           to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
           patch: raw_patch
@@ -96,7 +110,7 @@ DIFF
         end
       end
 
-      context 'using a diff that is too large' do
+      context 'when using a diff that is too large' do
         let(:raw_patch) { 'a' * 204800 }
 
         it 'prunes the diff' do
@@ -112,7 +126,7 @@ DIFF
         end
       end
 
-      context 'using a collapsable diff that is too large' do
+      context 'when using a collapsable diff that is too large' do
         let(:raw_patch) { 'a' * 204800 }
 
         it 'prunes the diff as a large diff instead of as a collapsed diff' do
@@ -133,13 +147,13 @@ DIFF
         end
       end
 
-      context 'using a diff that it too large but collecting all paths' do
+      context 'when using a diff that is too large but collecting all paths' do
         let(:gitaly_diff) do
           Gitlab::GitalyClient::Diff.new(
             from_path: '.gitmodules',
             to_path: '.gitmodules',
-            old_mode: 0100644,
-            new_mode: 0100644,
+            old_mode: 0o100644,
+            new_mode: 0o100644,
             from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae',
             to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3',
             overflow_marker: true,
@@ -188,8 +202,8 @@ DIFF
           Gitlab::GitalyClient::Diff.new(
             from_path: "\x90.gitmodules",
             to_path: "\x90.gitmodules",
-            old_mode: 0100644,
-            new_mode: 0100644,
+            old_mode: 0o100644,
+            new_mode: 0o100644,
             from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae',
             to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3'
           )
@@ -211,8 +225,8 @@ DIFF
           Gitlab::GitalyClient::Diff.new(
             from_path: "\x80\x90\xA0",
             to_path: "\x80\x90\xA0",
-            old_mode: 0100644,
-            new_mode: 0100644,
+            old_mode: 0o100644,
+            new_mode: 0o100644,
             from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae',
             to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3'
           )
@@ -238,8 +252,8 @@ DIFF
           Gitlab::GitalyClient::Diff.new(
             from_path: "\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88",
             to_path: "\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88",
-            old_mode: 0100644,
-            new_mode: 0100644,
+            old_mode: 0o100644,
+            new_mode: 0o100644,
             from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae',
             to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3'
           )
@@ -255,13 +269,13 @@ DIFF
       end
     end
 
-    context 'using a Gitaly::CommitDelta' do
+    context 'when using a Gitaly::CommitDelta' do
       let(:commit_delta) do
         Gitaly::CommitDelta.new(
           to_path: ".gitmodules",
           from_path: ".gitmodules",
-          old_mode: 0100644,
-          new_mode: 0100644,
+          old_mode: 0o100644,
+          new_mode: 0o100644,
           from_id: '357406f3075a57708d0163752905cc1576fceacc',
           to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0'
         )
@@ -283,6 +297,81 @@ DIFF
 
       it 'is not a binary' do
         expect(diff).not_to have_binary_notice
+      end
+    end
+
+    context 'when the diff is already valid UTF-8' do
+      where(:description, :raw) do
+        'ascii'             | "@@ -1 +1 @@\n-a\n+b\n"
+        'multibyte'         | "@@ -1 +1 @@\n-Grüße\n+日本語 🎉\n"
+        'byte order mark'   | "\uFEFF@@ -1 +1 @@\n-a\n+b\n"
+        'NUL byte'          | "@@ -1 +1 @@\n-a\n+b\u0000c\n"
+        'empty'             | ""
+      end
+
+      with_them do
+        let(:diff) { described_class.new(@raw_diff_hash.merge(diff: raw), skip_charset_detection: true) }
+
+        it 'returns the patch untouched without scanning it' do
+          expect(CharlockHolmes::EncodingDetector).not_to receive(:new)
+
+          expect(diff.diff).to eq(raw)
+        end
+
+        context 'when skip_charset_detection is not set' do
+          let(:diff) { described_class.new(@raw_diff_hash.merge(diff: raw)) }
+
+          it 'scans the patch and still returns it untouched' do
+            expect(CharlockHolmes::EncodingDetector).to receive(:new).and_call_original
+
+            expect(diff.diff).to eq(raw)
+          end
+        end
+      end
+    end
+
+    context 'when the diff is nil' do
+      let(:diff) { described_class.new(@raw_diff_hash.merge(diff: nil)) }
+
+      it 'stays nil without being scanned' do
+        expect(CharlockHolmes::EncodingDetector).not_to receive(:new)
+
+        expect(diff.diff).to be_nil
+      end
+
+      context 'when skip_charset_detection is set' do
+        let(:diff) { described_class.new(@raw_diff_hash.merge(diff: nil), skip_charset_detection: true) }
+
+        it 'stays nil without being scanned' do
+          expect(CharlockHolmes::EncodingDetector).not_to receive(:new)
+
+          expect(diff.diff).to be_nil
+        end
+      end
+    end
+
+    context 'when the diff is binary' do
+      let(:raw) { "\x00\x01\x02\x03".b * 64 }
+      let(:diff) { described_class.new(@raw_diff_hash.merge(diff: raw), skip_charset_detection: true) }
+
+      it 'scans the patch and does not convert it' do
+        expect(CharlockHolmes::EncodingDetector).to receive(:new).and_call_original
+        expect(Gitlab::EncodingHelper).not_to receive(:encode_utf8_with_replacement_character)
+
+        expect(diff.diff).to eq(raw)
+      end
+    end
+
+    context 'when the diff is tagged UTF-8 but is not valid UTF-8' do
+      let(:raw) { "@@ -1 +1 @@\n-a\n+\xAE\n" }
+      let(:diff) { described_class.new(@raw_diff_hash.merge(diff: raw), skip_charset_detection: true) }
+
+      it 'scans the patch and converts it', :aggregate_failures do
+        expect(raw).not_to be_valid_encoding
+        expect(CharlockHolmes::EncodingDetector).to receive(:new).at_least(:once).and_call_original
+
+        expect(diff.diff).to be_valid_encoding
+        expect(diff.diff).not_to eq(raw)
       end
     end
 
@@ -317,9 +406,6 @@ DIFF
       end
 
       context 'when replace_invalid_utf8_chars is false' do
-        let(:not_replaced_diff) { described_class.new(@raw_diff_hash.merge({ diff: bad_string, replace_invalid_utf8_chars: false })) }
-        let(:not_replaced_diff_two) { described_class.new(@raw_diff_hash.merge({ diff: bad_string_two, replace_invalid_utf8_chars: false })) }
-
         it 'does not try to convert invalid characters' do
           expect(Gitlab::EncodingHelper).not_to receive(:encode_utf8_with_replacement_character?)
         end
@@ -335,7 +421,7 @@ DIFF
       expect(diffs.size).to eq(21)
     end
 
-    context 'diff' do
+    context 'for diff' do
       it 'is an instance of Diff' do
         expect(diffs.first).to be_kind_of(described_class)
       end
@@ -363,7 +449,7 @@ DIFF
       it { is_expected.to eq(1) }
     end
 
-    context 'diff' do
+    context 'for diff' do
       subject { diffs.first }
 
       it { is_expected.to be_kind_of described_class }
@@ -507,7 +593,13 @@ DIFF
         project,
         user,
         commit_message: "Create binary file",
-        actions: [{ action: 'create', content: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEUAAACnej3aAAAAAXRSTlMAQObYZgAAAApJREFUCNdjYAAAAAIAAeIhvDMAAAAASUVORK5CYII=', file_path: 'test%2Ebin', encoding: 'base64' }]
+        actions: [{
+          action: 'create',
+          content: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEUAAACnej3a' \
+            'AAAAAXRSTlMAQObYZgAAAApJREFUCNdjYAAAAAIAAeIhvDMAAAAASUVORK5CYII=',
+          file_path: 'test%2Ebin',
+          encoding: 'base64'
+        }]
       )
     end
 
@@ -597,7 +689,7 @@ DIFF
         described_class.new(
           Gitlab::GitalyClient::Diff.new(
             from_path: 'new_file.rb', to_path: 'new_file.rb',
-            old_mode: 0, new_mode: 0100644,
+            old_mode: 0, new_mode: 0o100644,
             from_id: Gitlab::Git::SHA1_BLANK_SHA,
             to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3',
             patch: ''
@@ -619,7 +711,7 @@ DIFF
         described_class.new(
           Gitlab::GitalyClient::Diff.new(
             from_path: 'deleted_file.rb', to_path: 'deleted_file.rb',
-            old_mode: 0100644, new_mode: 0,
+            old_mode: 0o100644, new_mode: 0,
             from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae',
             to_id: Gitlab::Git::SHA1_BLANK_SHA,
             patch: ''
@@ -717,7 +809,7 @@ DIFF
     end
   end
 
-  describe '#collapsed?' do
+  describe '#collapsed? when not expanded' do
     it 'returns true for a diff that is quite large' do
       diff = described_class.new({ diff: 'a' * 20480 }, expanded: false)
 
@@ -739,6 +831,44 @@ DIFF
 
       expect(diff.diff).to eq('')
       expect(diff.line_count).to eq(0)
+    end
+  end
+
+  describe '#had_binary_notice?' do
+    it 'stays true when a diff with a binary notice is collapsed twice' do
+      diff = described_class.new({ diff: "Binary files a/file.bin and b/file.bin differ\n" })
+
+      diff.collapse!
+      diff.collapse!
+
+      expect(diff.had_binary_notice?).to be(true)
+    end
+
+    it 'is false for a collapsed text diff' do
+      diff = described_class.new({ diff: "foo\nbar" })
+
+      diff.collapse!
+
+      expect(diff.had_binary_notice?).to be(false)
+    end
+
+    it 'is true for a binary diff that Gitaly collapsed' do
+      diff = described_class.new(
+        Gitlab::GitalyClient::Diff.new(
+          from_path: 'file.bin',
+          to_path: 'file.bin',
+          old_mode: 0o100644,
+          new_mode: 0o100644,
+          from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae',
+          to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3',
+          binary: true,
+          collapsed: true,
+          patch: ''
+        )
+      )
+
+      expect(diff).to be_collapsed
+      expect(diff.had_binary_notice?).to be(true)
     end
   end
 

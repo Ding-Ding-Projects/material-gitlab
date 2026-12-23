@@ -29,7 +29,7 @@ describe('readmeFile', () => {
     });
   });
 
-  it('returns undefined when there are no readme-type files', () => {
+  it('returns undefined if there are no readme-type files', () => {
     expect(
       readmeFile([
         { name: 'package.json' },
@@ -86,7 +86,7 @@ describe('readmeFile', () => {
     });
   });
 
-  it('returns plain text README when there is no README with markup', () => {
+  it('returns plain text README if there is no README with markup', () => {
     expect(readmeFile([{ name: 'README' }, { name: 'NOT_README.md' }])).toEqual({
       name: 'README',
     });

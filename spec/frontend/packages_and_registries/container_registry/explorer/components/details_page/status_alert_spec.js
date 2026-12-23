@@ -27,15 +27,16 @@ describe('Status Alert', () => {
     });
   };
 
-  it.each`
+  describe.each`
     status              | title                                  | variant      | message                                  | link
     ${DELETE_SCHEDULED} | ${SCHEDULED_FOR_DELETION_STATUS_TITLE} | ${'info'}    | ${SCHEDULED_FOR_DELETION_STATUS_MESSAGE} | ${PACKAGE_DELETE_HELP_PAGE_PATH}
     ${DELETE_FAILED}    | ${FAILED_DELETION_STATUS_TITLE}        | ${'warning'} | ${FAILED_DELETION_STATUS_MESSAGE}        | ${''}
-  `(
-    `when the status is $status, title is $title, variant is $variant, message is $message and the link is $link`,
-    ({ status, title, variant, message, link }) => {
+  `('when the status is $status', ({ status, title, variant, message, link }) => {
+    beforeEach(() => {
       mountComponent({ status });
+    });
 
+    it('renders the alert', () => {
       expect(findMessage().text()).toMatchInterpolatedText(message);
       expect(findAlert().props()).toMatchObject({
         title,
@@ -47,6 +48,6 @@ describe('Status Alert', () => {
           href: link,
         });
       }
-    },
-  );
+    });
+  });
 });

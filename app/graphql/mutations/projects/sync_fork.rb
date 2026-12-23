@@ -11,11 +11,11 @@ module Mutations
 
       argument :project_path, GraphQL::Types::ID,
         required: true,
-        description: 'Full path of the project to initialize.'
+        description: 'Full path of the fork to update.'
 
       argument :target_branch, GraphQL::Types::String,
         required: true,
-        description: 'Ref of the fork to fetch into.'
+        description: 'Branch of the fork to merge the upstream default branch into.'
 
       field :details, Types::Projects::ForkDetailsType,
         null: true,
@@ -50,7 +50,7 @@ module Mutations
       end
 
       def rate_limit_throttled?(project)
-        Gitlab::ApplicationRateLimiter.throttled?(:project_fork_sync, scope: [project, current_user])
+        Gitlab::ApplicationRateLimiter.throttled?(:project_fork_sync, scope: { project: project, user: current_user })
       end
 
       def respond(details, errors)

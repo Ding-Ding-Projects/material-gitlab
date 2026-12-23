@@ -18,25 +18,22 @@ RSpec.describe 'gitlab_subscriptions routing', feature_category: :subscription_m
     expect(get('/-/trials/new')).to route_to('gitlab_subscriptions/self_managed/trials#new')
   end
 
-  context 'when the in_instance_self_managed_trial_activation feature flag is disabled' do
+  it "routes POST /-/trials to SelfManaged::TrialsController when constraint does not match saas" do
+    expect(post('/-/trials')).to route_to('gitlab_subscriptions/self_managed/trials#create')
+  end
+
+  context 'when the instance is Dedicated' do
     before do
-      stub_feature_flags(in_instance_self_managed_trial_activation: false)
+      allow(::Gitlab::Dedicated).to receive(:feature_available?)
+        .with(:skip_ultimate_trial_experience).and_return(true)
     end
 
-    let(:default_return_to) do
-      Gitlab::Routing.url_helpers.general_admin_application_settings_url(anchor: 'js-add-license-toggle')
+    it 'does not route GET /-/trials/new to the self managed trials controller' do
+      expect(get('/-/trials/new')).not_to route_to('gitlab_subscriptions/self_managed/trials#new')
     end
 
-    it 'redirects /-/trials/new to the customers portal with the default return_to', type: :request do
-      expect(get('/-/trials/new')).to redirect_to(
-        subscription_portal_new_trial_url(return_to: default_return_to)
-      )
-    end
-
-    it 'preserves a caller-supplied return_to', type: :request do
-      expect(get('/-/trials/new?return_to=https%3A%2F%2Fexample.com%2Ffoo')).to redirect_to(
-        subscription_portal_new_trial_url(return_to: 'https://example.com/foo')
-      )
+    it 'does not route POST /-/trials to the self managed trials controller' do
+      expect(post('/-/trials')).not_to route_to('gitlab_subscriptions/self_managed/trials#create')
     end
   end
 end

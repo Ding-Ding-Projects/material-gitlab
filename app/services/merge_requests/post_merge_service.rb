@@ -13,8 +13,24 @@ module MergeRequests
     BATCH_SIZE = 100
 
     def execute(merge_request, source = nil)
-      return if merge_request.merged?
+      return if skip_post_merge?(merge_request)
 
+      run_post_merge_steps(merge_request, source)
+    end
+
+    def create_note(merge_request, source)
+      SystemNoteService.change_status(
+        merge_request,
+        merge_request.target_project,
+        current_user,
+        merge_request.state,
+        source
+      )
+    end
+
+    private
+
+    def run_post_merge_steps(merge_request, source)
       # Mark the merge request as merged, everything that happens afterwards is
       # executed once
       unless merge_request.mark_as_merged
@@ -42,24 +58,42 @@ module MergeRequests
       cancel_review_app_jobs!(merge_request)
       cleanup_environments(merge_request)
       cleanup_refs(merge_request)
+      delete_merge_schedule(merge_request)
       deactivate_pages_deployments(merge_request)
       cancel_auto_merges_targeting_source_branch(merge_request)
       trigger_user_merge_request_updated(merge_request)
+      trigger_merge_request_merge_status_updated(merge_request)
 
       execute_hooks(merge_request, 'merge')
-    end
 
-    def create_note(merge_request, source)
-      SystemNoteService.change_status(
-        merge_request,
-        merge_request.target_project,
-        current_user,
-        merge_request.state,
-        source
+      # CloudEvent consumed by AI flow trigger workers
+      Gitlab::EventStore.publish(
+        MergeRequests::MergedCloudEvent.build(
+          merge_request: merge_request,
+          current_user: current_user
+        )
       )
     end
 
-    private
+    # A replica read can hand us a merge request that another run already merged or is
+    # merging. State transitions are not guarded in the database, so check the primary first.
+    def skip_post_merge?(merge_request)
+      return true if merge_request.merged?
+
+      if merge_request.state_changed_since_load?
+        Gitlab::AppLogger.info(
+          class_name: self.class.name,
+          message: 'Skipping post merge, merge request state changed since it was loaded',
+          merge_request_id: merge_request.id,
+          project_id: merge_request.project_id,
+          loaded_state: merge_request.state
+        )
+
+        return true
+      end
+
+      false
+    end
 
     def close_issues(merge_request)
       return unless merge_request.target_branch == project.default_branch
@@ -87,7 +121,7 @@ module MergeRequests
       # SQL timeouts when closing an Issue.
       if issue.is_a?(Issue)
         # Doing this check here only to save a scheduled worker. The worker will also do this policy check.
-        return if !skip_authorization && !current_user.can?(:update_issue, issue)
+        return if !skip_authorization && !Ability.allowed?(current_user, :update_issue, issue)
         return unless issue.autoclose_by_merged_closing_merge_request?
 
         worker_args = [project.id,
@@ -105,16 +139,25 @@ module MergeRequests
       DeleteNonLatestDiffsService.new(merge_request).execute
     end
 
+    # A merged merge request can't be reopened, so its schedule is never used again,
+    # but ProcessScheduledMergeWorker would keep scanning it every minute.
+    def delete_merge_schedule(merge_request)
+      merge_request.merge_schedule&.destroy
+    end
+
     def create_merge_event(merge_request, current_user)
       EventCreateService.new.merge_mr(merge_request, current_user)
     end
 
     def create_event(merge_request)
+      metrics_service = merge_request_metrics_service(merge_request)
+      metrics_service.prepare_merge_data
+
       # Making sure MergeRequest::Metrics updates are in sync with
       # Event creation.
       Event.transaction do
         merge_event = create_merge_event(merge_request, current_user)
-        merge_request_metrics_service(merge_request).merge(merge_event)
+        metrics_service.merge(merge_event)
       end
     end
 
@@ -125,9 +168,17 @@ module MergeRequests
         .merge_requests
         .by_target_branch(merge_request.source_branch)
         .with_auto_merge_enabled.each do |targetting_merge_request|
-          if targetting_merge_request.auto_merge_strategy == ::AutoMergeService::STRATEGY_MERGE_WHEN_CHECKS_PASS
-            abort_auto_merge_with_todo(targetting_merge_request, "target branch was merged in !#{merge_request.iid}")
-          end
+          next unless targetting_merge_request.auto_merge_strategy ==
+            ::AutoMergeService::STRATEGY_MERGE_WHEN_CHECKS_PASS
+
+          # The aborted merge request can live in a fork while the merged one lives
+          # upstream, and a note resolves references against its own project, so the
+          # reference has to be scoped to the project the note is filed under.
+          reference = merge_request.to_reference(targetting_merge_request.target_project)
+
+          abort_auto_merge_with_todo(targetting_merge_request,
+            "the target branch was merged in #{reference}.",
+            note_action: 'auto_merge_aborted_target_branch_merged')
         end
     end
   end

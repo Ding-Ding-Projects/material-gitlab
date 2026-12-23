@@ -12,7 +12,7 @@ class Repositories::BaseService < BaseService
   end
 
   def repo_exists?(path)
-    gitlab_shell.repository_exists?(repository.shard, path + '.git')
+    gitlab_shell.repository_exists?(repository.shard, "#{path}.git")
   end
 
   # If we get a Gitaly error, the repository may be corrupted. We can
@@ -22,12 +22,5 @@ class Repositories::BaseService < BaseService
     yield
   rescue Gitlab::Git::CommandError => e
     Gitlab::GitLogger.warn(class: self.class.name, container_id: container.id, disk_path: disk_path, message: e.to_s)
-  end
-
-  def move_error(path)
-    error = %(Repository "#{path}" could not be moved)
-
-    log_error(error)
-    error(error)
   end
 end

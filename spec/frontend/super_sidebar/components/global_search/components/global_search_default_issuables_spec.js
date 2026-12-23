@@ -19,7 +19,7 @@ import {
 
 Vue.use(Vuex);
 
-describe('GlobalSearchDefaultPlaces', () => {
+describe('GlobalSearchDefaultIssuables', () => {
   let wrapper;
 
   const createComponent = ({

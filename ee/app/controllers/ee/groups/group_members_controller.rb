@@ -8,27 +8,20 @@ module EE
 
       MEMBER_PER_PAGE_LIMIT = 50
 
-      class_methods do
-        extend ::Gitlab::Utils::Override
-
-        override :admin_not_required_endpoints
-        def admin_not_required_endpoints
-          super.concat(%i[update override export_csv ban unban])
-        end
-      end
-
       prepended do
-        # This before_action needs to be redefined so we can use the new values
-        # from `admin_not_required_endpoints`.
-        before_action :authorize_admin_group_member!, except: admin_not_required_endpoints
         before_action :authorize_ban_group_member!, only: [:ban]
         before_action :authorize_unban_group_member!, only: [:unban]
+        # Redeclaring a callback replaces the CE one, so this must list :update too.
         before_action :authorize_update_group_member!, only: [:update, :override]
+
+        # Redefined so they run after the authorization checks above, which Rails moved to the end of the chain.
+        before_action :check_member_add_update_rate_limit!, only: [:update, :approve_access_request]
+        before_action :check_member_notification_email_rate_limit!, only: :resend_invite
+        before_action :check_member_delete_rate_limit!, only: :destroy
 
         before_action do
           push_frontend_feature_flag(:show_overage_on_role_promotion)
           push_licensed_feature(:unique_project_download_limit, @group)
-          push_frontend_feature_flag(:show_role_details_in_drawer, @group)
         end
       end
 
@@ -42,7 +35,7 @@ module EE
       end
 
       def override
-        member = membershipable_members.find(params[:id])
+        member = membershipable_members.find(id_param)
 
         result = ::Members::UpdateService.new(current_user, override_params).execute(member, permission: :override)
 
@@ -58,7 +51,7 @@ module EE
       end
 
       def export_csv
-        return render_404 unless current_user.can?(:export_group_memberships, group)
+        return render_404 unless Ability.allowed?(current_user, :export_group_memberships, group)
 
         ::Groups::ExportMembershipsWorker.perform_async(group.id, current_user.id)
 
@@ -66,7 +59,7 @@ module EE
       end
 
       def ban
-        member = members.find(params[:id])
+        member = members.find(id_param)
 
         result = ::Users::Abuse::NamespaceBans::CreateService.new(current_user: current_user, user: member.user, namespace: group).execute
 
@@ -78,7 +71,7 @@ module EE
       end
 
       def unban
-        member = banned_members.find(params[:id])
+        member = banned_members.find(id_param)
         ban = member.user.namespace_ban_for(group)
 
         result = ::Users::Abuse::NamespaceBans::DestroyService.new(ban, current_user).execute
@@ -97,6 +90,24 @@ module EE
       override :invited_members
       def invited_members
         super.or(members.awaiting.with_invited_user_state)
+      end
+
+      override :search_invited_members
+      def search_invited_members(invited_members, query)
+        enterprise_group = enterprise_group_with_readable_emails
+        return super unless enterprise_group
+
+        invited_members.search_by_invite_email_or_user(query, enterprise_group: enterprise_group)
+      end
+
+      # Matches what the members table shows: enterprise users' emails are only visible
+      # to users who can read them in the top-level group.
+      def enterprise_group_with_readable_emails
+        root_group = group.root_ancestor
+        return unless root_group.domain_verification_available?
+        return unless can?(current_user, :read_email_enterprise_user, root_group)
+
+        root_group
       end
 
       override :non_invited_members
@@ -123,10 +134,12 @@ module EE
             .execute(include_relations: requested_relations)
       end
 
+      # @note Owners of LDAP-synced groups can override LDAP members without update_group_member.
+      override :authorize_update_group_member!
       def authorize_update_group_member!
-        unless can?(current_user, :admin_group_member, group) || can?(current_user, :override_group_member, group)
-          render_403
-        end
+        return if can?(current_user, :override_group_member, group)
+
+        super
       end
 
       def authorize_ban_group_member!
@@ -155,6 +168,10 @@ module EE
 
       private
 
+      def id_param
+        params.permit(:id)[:id]
+      end
+
       def banned_members(params: {})
         # User bans are enforced at the top-level group. Here, we return all
         # members of the group hierarchy that are banned from the top-level
@@ -166,10 +183,10 @@ module EE
       end
 
       def pending_promotion_members_count
-        return unless can?(current_user, :admin_group_member, group)
+        return unless can?(current_user, :read_group_member_invite, group)
 
         ::GitlabSubscriptions::MemberManagement::MemberApprovalFinder
-          .new(current_user: current_user, params: params, source: group)
+          .new(current_user: current_user, source: group)
           .execute
           .count
       end

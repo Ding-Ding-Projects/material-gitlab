@@ -4,53 +4,81 @@ module API
   class Notes < ::API::Base
     include PaginationParams
     include APIGuard
+    include ::API::Concerns::AiWorkflowsAccess
 
     helpers ::API::Helpers::NotesHelpers
 
     before do
       authenticate!
-      set_current_organization
     end
 
-    allow_access_with_scope :ai_workflows, if: ->(request) do
-      request.get? || request.head? || request.post?
-    end
+    allow_ai_workflows_access
 
-    urgency :low, [
-      '/projects/:id/merge_requests/:noteable_id/notes',
-      '/projects/:id/merge_requests/:noteable_id/notes/:note_id',
-      '/projects/:id/issues/:noteable_id/notes',
-      '/projects/:id/issues/:noteable_id/notes/:note_id',
-      '/groups/:id/epics/:noteable_id/notes',
-      '/groups/:id/epics/:noteable_id/notes/:note_id'
-    ]
+    # Set per noteable type in the loop below, because the Epic type and its routes exist only in EE.
+    LOW_URGENCY_NOTEABLE_CLASSES = %w[Issue MergeRequest Epic].freeze
 
     Helpers::NotesHelpers.noteable_types.each do |noteable_type|
       parent_type = noteable_type.parent_type
       noteables_str = noteable_type.noteables_str
       feature_category = noteable_type.feature_category
       noteable_class = noteable_type.noteable_class
+
+      if LOW_URGENCY_NOTEABLE_CLASSES.include?(noteable_class.name)
+        notes_path = "/#{parent_type.pluralize}/:id/#{noteables_str}/:noteable_id/notes"
+        urgency :low, [notes_path, "#{notes_path}/:note_id"]
+      end
+
+      tier = noteable_type.tier
       boundary_type = parent_type.to_sym
       noteable_name = noteable_type.human_name
       noteable_article = noteable_name.match?(/\A[aeiou]/i) ? 'an' : 'a'
+      noteable_id_desc =
+        case noteable_class.name
+        when 'Issue', 'MergeRequest'
+          "IID of the #{noteable_name}."
+        when 'Epic'
+          'ID of the epic. Use the epic ID, not the IID. An IID returns a `404` error or the notes of a different epic.'
+        when 'WikiPage::Meta'
+          'ID of the wiki page meta. Use the meta ID, not the page slug. A slug returns a `404` error.'
+        else
+          'ID of the resource the note is attached to.'
+        end
+      create_note_entity = noteable_class == Issue ? Entities::IssueNoteWithCommandSummary : Entities::Note
+      create_detail_extra = ''
+      if noteable_class == Issue
+        create_detail_extra = ' This endpoint does not apply some quick actions, such as `/status`. For these ' \
+          'quick actions, `summary` includes an error message.'
+      end
+
+      if noteable_class == MergeRequest
+        create_detail_extra = ' The note is not attached to a specific line of the merge request. To comment on ' \
+          'a line, create a discussion thread or comment on a commit instead.'
+      end
+
+      body_desc = 'Content of the note. Limited to 1,000,000 characters.'
+      if noteable_class == Issue
+        body_desc += ' To promote the issue to an epic, put `/promote` at the start of a line. If the body ' \
+          'contains only quick actions, no comment is added.'
+      end
 
       params do
-        requires :id, type: String, desc: "The ID of a #{parent_type}"
+        requires :id, type: String, desc: "ID or URL-encoded path of the #{parent_type}."
       end
       resource parent_type.pluralize.to_sym, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "List all #{noteable_name} notes" do
           detail "Lists all notes for a specified #{noteable_name}."
           success Entities::Note
+          is_array true
           tags ['notes']
         end
         params do
-          requires :noteable_id, type: Integer, desc: 'The ID of the noteable'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
           optional :order_by, type: String, values: %w[created_at updated_at], default: 'created_at',
-            desc: 'Return notes ordered by `created_at` or `updated_at` fields.'
+            desc: 'Sort results by the specified field.'
           optional :sort, type: String, values: %w[asc desc], default: 'desc',
-            desc: 'Return notes sorted in `asc` or `desc` order.'
+            desc: 'Sort results in ascending or descending order.'
           optional :activity_filter, type: String, values: UserPreference::NOTES_FILTERS.stringify_keys.keys, default: 'all_notes',
-            desc: 'The type of notables which are returned.'
+            desc: 'Filter notes by activity type.'
           use :pagination
         end
 
@@ -69,6 +97,7 @@ module API
           )
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization, authorization_settings
 
         # rubocop: disable CodeReuse/ActiveRecord
@@ -81,13 +110,15 @@ module API
           # page can have less elements than :per_page even if
           # there's more than one page.
           notes_filter = UserPreference::NOTES_FILTERS[params[:activity_filter].to_sym]
-          raw_notes = noteable.notes.with_metadata.with_notes_filter(notes_filter).reorder(order_options_with_tie_breaker)
+          raw_notes = noteable.notes.with_metadata.with_notes_filter(notes_filter)
+            .preload(:resolved_by, :suggestions)
+            .reorder(order_options_with_tie_breaker)
 
           # paginate() only works with a relation. This could lead to a
           # mismatch between the pagination headers info and the actual notes
           # array returned, but this is really a edge-case.
           notes = paginate(raw_notes)
-          notes = prepare_and_filter_notes(notes)
+          notes = prepare_and_filter_notes_for_api(notes, noteable)
           present_note_collection(notes, noteable, noteable_class)
         end
         # rubocop: enable CodeReuse/ActiveRecord
@@ -98,8 +129,8 @@ module API
           tags %w[notes]
         end
         params do
-          requires :note_id, type: Integer, desc: 'The ID of a note'
-          requires :noteable_id, type: Integer, desc: 'The ID of the noteable'
+          requires :note_id, type: Integer, desc: 'ID of the note.'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
         end
         policy = Helpers::NotesHelpers.job_token_policy_for(noteable_type, 'GET')
 
@@ -116,6 +147,7 @@ module API
           )
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization, authorization_settings
 
         get ":id/#{noteables_str}/:noteable_id/notes/:note_id", feature_category: feature_category do
@@ -124,34 +156,33 @@ module API
         end
 
         desc "Create #{noteable_article} #{noteable_name} note" do
-          detail "Creates a note for #{noteable_article} #{noteable_name}."
-          success Entities::Note
+          detail "Creates a note for #{noteable_article} #{noteable_name}.#{create_detail_extra}"
+          success create_note_entity
           tags %w[notes]
         end
         params do
-          requires :noteable_id, type: Integer, desc: 'The ID of the noteable'
-          requires :body, type: String, desc: 'The content of a note'
-          optional :confidential, type: Boolean, desc: '[Deprecated in 15.5] Renamed to internal'
-          optional :internal, type: Boolean, desc: 'Internal note flag, default is false'
-          optional :created_at, type: String, desc: 'The creation date of the note'
-          optional :merge_request_diff_head_sha, type: String, desc: 'The SHA of the head commit'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
+          requires :body, type: String, desc: body_desc
+          optional :confidential, type: Boolean, desc: 'If `true`, marks the note as internal. Deprecated. Use `internal` instead.'
+          optional :internal, type: Boolean, desc: 'Internal note flag. Default is false.'
+          optional :created_at, type: String, desc: 'Date and time the note was created, in ISO 8601 format such as `2016-03-11T03:45:40Z`. Must be on or after 1970-01-01. Requires administrator or project/group owner rights.'
+          optional :merge_request_diff_head_sha, type: String, desc: "SHA of the head commit, which ensures the merge request wasn't updated after the API request was sent. Required for the [`/merge`](https://docs.gitlab.com/user/project/quick_actions/#merge) quick action."
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization,
           permissions: Helpers::NotesHelpers.permission_name_for(noteable_type, 'POST'),
           boundary_type: boundary_type
 
         post ":id/#{noteables_str}/:noteable_id/notes", feature_category: feature_category do
-          allowlist =
-            Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist
-          check_rate_limit! :notes_create, scope: current_user, users_allowlist: allowlist
+          check_notes_create_rate_limit!
           noteable = find_noteable(noteable_class, params[:noteable_id], parent_type)
           validator = ::Gitlab::Auth::ScopeValidator.new(current_user, Gitlab::Auth::RequestAuthenticator.new(request))
           opts = {
             note: params[:body],
             noteable_type: noteable.class.name,
             noteable_id: noteable.id,
-            internal: params[:internal] || params[:confidential],
+            internal: params[:internal].nil? ? params[:confidential] : params[:internal],
             created_at: params[:created_at],
             merge_request_diff_head_sha: params[:merge_request_diff_head_sha],
             scope_validator: validator
@@ -161,7 +192,11 @@ module API
             note = create_note(noteable, opts)
 
             process_note_creation_result(note) do
-              present_single_note(note, noteable, noteable_class)
+              if noteable_class == Issue
+                present note, with: create_note_entity, current_user: current_user
+              else
+                present_single_note(note, noteable, noteable_class)
+              end
             end
           rescue QuickActions::InterpretService::QuickActionsNotAllowedError => error
             forbidden!(error.message)
@@ -174,13 +209,14 @@ module API
           tags %w[notes]
         end
         params do
-          requires :noteable_id, type: Integer, desc: 'The ID of the noteable'
-          requires :note_id, type: Integer, desc: 'The ID of a note'
-          optional :body, type: String, allow_blank: false, desc: 'The content of a note'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
+          requires :note_id, type: Integer, desc: 'ID of the note.'
+          optional :body, type: String, allow_blank: false, desc: 'Content of the note. Limited to 1,000,000 characters.'
           optional :confidential, type: Boolean,
-            desc: '[Deprecated in 14.10] No longer allowed to update confidentiality of notes'
+            desc: 'If `true`, the note must already be confidential. If `false`, it must not be. Confidentiality cannot be changed after a note is created. Deprecated.'
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization,
           permissions: Helpers::NotesHelpers.permission_name_for(noteable_type, 'PUT'),
           boundary_type: boundary_type
@@ -193,14 +229,15 @@ module API
 
         desc "Delete #{noteable_article} #{noteable_name} note" do
           detail "Deletes a specified note from #{noteable_article} #{noteable_name}."
-          success Entities::Note
+          success code: 204, message: 'Note was deleted'
           tags %w[notes]
         end
         params do
-          requires :noteable_id, type: Integer, desc: 'The ID of the noteable'
-          requires :note_id, type: Integer, desc: 'The ID of a note'
+          requires :noteable_id, type: Integer, desc: noteable_id_desc
+          requires :note_id, type: Integer, desc: 'ID of the note.'
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization,
           permissions: Helpers::NotesHelpers.permission_name_for(noteable_type, 'DELETE'),
           boundary_type: boundary_type

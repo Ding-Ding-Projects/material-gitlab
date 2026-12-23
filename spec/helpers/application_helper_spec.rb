@@ -5,16 +5,6 @@ require 'spec_helper'
 RSpec.describe ApplicationHelper, feature_category: :shared do
   include Devise::Test::ControllerHelpers
 
-  # This spec targets CI environment with precompiled assets to trigger
-  # Sprockets' `File.binread` and find encoding issues.
-  #
-  # See https://gitlab.com/gitlab-com/gl-infra/production/-/issues/17627#note_1782396646
-  describe '#error_css' do
-    it 'returns precompiled error CSS with proper encoding' do
-      expect(error_css.encoding.name).to eq('UTF-8')
-    end
-  end
-
   describe 'current_controller?' do
     before do
       stub_controller_name('foo')
@@ -46,7 +36,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
         expect(helper.current_controller?('bar/foo')).to be_truthy
       end
 
-      it 'returns false when namespace doesnt match' do
+      it 'returns false when namespace does not match' do
         expect(helper.current_controller?('foo/foo')).to be_falsey
       end
     end
@@ -90,7 +80,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
       end
 
       it 'returns true' do
-        expect(helper.admin_section?).to eq(true)
+        expect(helper.admin_section?).to be(true)
       end
     end
 
@@ -100,26 +90,8 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
       end
 
       it 'returns true' do
-        expect(helper.admin_section?).to eq(false)
+        expect(helper.admin_section?).to be(false)
       end
-    end
-  end
-
-  describe 'simple_sanitize' do
-    let(:a_tag) { '<a href="#">Foo</a>' }
-
-    it 'allows the a tag' do
-      expect(helper.simple_sanitize(a_tag)).to eq(a_tag)
-    end
-
-    it 'allows the span tag' do
-      input = '<span class="foo">Bar</span>'
-      expect(helper.simple_sanitize(input)).to eq(input)
-    end
-
-    it 'disallows other tags' do
-      input = "<strike><b>#{a_tag}</b></strike>"
-      expect(helper.simple_sanitize(input)).to eq(a_tag)
     end
   end
 
@@ -164,14 +136,14 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
     end
 
     it 'converts to Time' do
-      expect { helper.time_ago_with_tooltip(Date.today) }.not_to raise_error
+      expect { helper.time_ago_with_tooltip(Date.new(2015, 7, 2)) }.not_to raise_error
     end
 
     it 'add class for the short format' do
       timeago_element = element(short_format: 'short')
 
       expect(timeago_element.attr('class')).to eq 'js-short-timeago'
-      expect(timeago_element.next_element).to eq nil
+      expect(timeago_element.next_element).to be_nil
     end
 
     it 'returns blank if time is nil' do
@@ -192,7 +164,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
     context 'when editable object was not edited' do
       let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
 
-      it { expect(helper.edited_time_ago_with_tooltip(merge_request)).to eq(nil) }
+      it { expect(helper.edited_time_ago_with_tooltip(merge_request)).to be_nil }
     end
 
     context 'when editable object was edited' do
@@ -207,7 +179,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
 
   describe '#active_when' do
     it { expect(helper.active_when(true)).to eq('active') }
-    it { expect(helper.active_when(false)).to eq(nil) }
+    it { expect(helper.active_when(false)).to be_nil }
   end
 
   describe '#linkedin_name' do
@@ -458,8 +430,8 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
     context 'when browser or platform are unknown' do
       it 'returns map containing JS flags representing falllbacks' do
         flags_list = helper.client_js_flags
-        expect(flags_list[:isGeneric]).to eq(true)
-        expect(flags_list[:isOther]).to eq(true)
+        expect(flags_list[:isGeneric]).to be(true)
+        expect(flags_list[:isOther]).to be(true)
       end
     end
 
@@ -470,8 +442,8 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
 
       it 'returns map containing JS flags representing client browser and platform' do
         flags_list = helper.client_js_flags
-        expect(flags_list[:isChrome]).to eq(true)
-        expect(flags_list[:isLinux]).to eq(true)
+        expect(flags_list[:isChrome]).to be(true)
+        expect(flags_list[:isLinux]).to be(true)
       end
     end
   end
@@ -488,15 +460,16 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
 
   describe '#autocomplete_data_sources' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:group) { create(:group) }
     let_it_be(:noteable_type) { Issue }
     let_it_be(:group_sources) { [:members, :issues, :mergeRequests, :labels, :milestones, :commands] }
     let_it_be(:project_sources) { [:members, :issues, :mergeRequests, :labels, :milestones, :commands, :snippets, :contacts, :wikis] }
 
+    let(:group) { build_stubbed(:group) }
+
     def expect_autocomplete_data_sources_to_be(object, noteable_type, source_keys)
       sources = helper.autocomplete_data_sources(object, noteable_type)
       expect(sources.keys).to match_array(source_keys)
-      sources.keys.each do |key|
+      sources.each_key do |key|
         expect(sources[key]).not_to be_nil
       end
     end
@@ -504,7 +477,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
     def expect_autocomplete_data_sources_to_contain(object, noteable_type, source_keys)
       sources = helper.autocomplete_data_sources(object, noteable_type)
       expect(sources.keys).to include(*source_keys)
-      sources.keys.each do |key|
+      sources.each_key do |key|
         expect(sources[key]).not_to be_nil
       end
     end
@@ -523,7 +496,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
   end
 
   describe '#external_storage_url_or_path' do
-    let(:project) { create(:project) }
+    let(:project) { build_stubbed(:project) }
 
     context 'when external storage is disabled' do
       it 'returns the passed path' do
@@ -533,7 +506,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
 
     context 'when @snippet is set' do
       it 'returns the passed path' do
-        snippet = create(:project_snippet)
+        snippet = build_stubbed(:project_snippet)
         assign(:snippet, snippet)
 
         expect(helper.external_storage_url_or_path('/foo/bar', project)).to eq('/foo/bar')
@@ -541,7 +514,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
     end
 
     context 'when external storage is enabled' do
-      let(:user) { create(:user, static_object_token: 'hunter1') }
+      let_it_be_with_reload(:user) { create(:user) }
 
       before do
         stub_application_setting(static_objects_external_storage_url: 'https://cdn.gitlab.com')
@@ -559,7 +532,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
       end
 
       context 'when project is public' do
-        let(:project) { create(:project, :public) }
+        let(:project) { build_stubbed(:project, :public) }
 
         it 'returns does not append a token parameter' do
           expect(helper.external_storage_url_or_path('/foo/bar', project)).to eq('https://cdn.gitlab.com/foo/bar')
@@ -569,6 +542,14 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
   end
 
   describe '#body_data' do
+    context 'when @ignore_password_managers is set' do
+      it 'asks 1Password to ignore the page' do
+        assign(:ignore_password_managers, true)
+
+        expect(helper.body_data).to include('1p_ignore': '')
+      end
+    end
+
     context 'when @project is not set' do
       it 'does not include project data in the body data elements' do
         expect(helper.body_data).to eq(
@@ -583,7 +564,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
 
       context 'when @group is set' do
         it 'sets group in the body data elements' do
-          group = create(:group)
+          group = build_stubbed(:group)
 
           assign(:group, group)
 
@@ -600,8 +581,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
     end
 
     context 'when @project is set' do
-      let_it_be(:project) { create(:project) }
-      let_it_be(:user) { create(:user) }
+      let(:project) { build_stubbed(:project) }
 
       before do
         assign(:project, project)
@@ -624,7 +604,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
       end
 
       context 'when @project is owned by a group' do
-        let_it_be(:project) { create(:project, group: create(:group)) }
+        let(:project) { build_stubbed(:project, group: build_stubbed(:group)) }
 
         it 'includes all possible body data elements and associates the project elements with project' do
           expect(helper.body_data).to eq(
@@ -647,9 +627,9 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
           stub_controller_method(:controller_path, 'projects:issues')
         end
 
-        context 'when params[:id] is present and the issue exsits and action_name is show' do
+        context 'when params[:id] is present and the issue exists and action_name is show' do
           it 'sets all project and id elements correctly related to the issue' do
-            issue = create(:issue, project: project)
+            issue = build_stubbed(:issue, project: project)
             stub_controller_method(:action_name, 'show')
             stub_controller_method(:params, { id: issue.id })
 
@@ -810,10 +790,6 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
       it { is_expected.to include('page-with-panels') }
     end
 
-    describe 'page-theme-background' do
-      it { is_expected.to include('page-theme-background') }
-    end
-
     describe 'user-logged-in and user-logged-out' do
       context 'when current_user is present' do
         before do
@@ -831,20 +807,6 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
 
         it { is_expected.to include('user-logged-out') }
         it { is_expected.not_to include('user-logged-in') }
-      end
-    end
-
-    describe 'aura-tinted-themes' do
-      context 'when the aura_tinted_themes feature flag is enabled' do
-        it { is_expected.to include('aura-tinted-themes') }
-      end
-
-      context 'when the aura_tinted_themes feature flag is disabled' do
-        before do
-          stub_feature_flags(aura_tinted_themes: false)
-        end
-
-        it { is_expected.not_to include('aura-tinted-themes') }
       end
     end
   end
@@ -960,26 +922,6 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
     end
   end
 
-  describe 'ai_panel_expanded?' do
-    subject(:ai_panel_expanded?) { helper.ai_panel_expanded? }
-
-    context 'when ai_panel_active_tab cookie is set' do
-      before do
-        helper.request.cookies['ai_panel_active_tab'] = 'chat'
-      end
-
-      it { is_expected.to be true }
-    end
-
-    context 'when ai_panel_active_tab cookie is not set' do
-      before do
-        helper.request.cookies['ai_panel_active_tab'] = nil
-      end
-
-      it { is_expected.to be false }
-    end
-  end
-
   describe 'collapsed_super_sidebar?' do
     context 'when super_sidebar_collapsed cookie is true' do
       before do
@@ -987,7 +929,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
       end
 
       it 'returns true' do
-        expect(helper.collapsed_super_sidebar?).to eq(true)
+        expect(helper.collapsed_super_sidebar?).to be(true)
       end
     end
 
@@ -997,7 +939,7 @@ RSpec.describe ApplicationHelper, feature_category: :shared do
       end
 
       it 'returns false' do
-        expect(helper.collapsed_super_sidebar?).to eq(false)
+        expect(helper.collapsed_super_sidebar?).to be(false)
       end
     end
   end

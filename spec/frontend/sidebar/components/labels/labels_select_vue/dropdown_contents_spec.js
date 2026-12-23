@@ -35,14 +35,20 @@ describe('DropdownContent', () => {
 
   describe('computed', () => {
     describe('dropdownContentsView', () => {
-      it('returns string "dropdown-contents-create-view" when `showDropdownContentsCreateView` prop is `true`', () => {
-        wrapper.vm.$store.dispatch('toggleDropdownContentsCreateView');
+      describe('when `showDropdownContentsCreateView` prop is `true`', () => {
+        beforeEach(() => {
+          wrapper.vm.$store.dispatch('toggleDropdownContentsCreateView');
+        });
 
-        expect(wrapper.vm.dropdownContentsView).toBe('dropdown-contents-create-view');
+        it('returns string "dropdown-contents-create-view"', () => {
+          expect(wrapper.vm.dropdownContentsView).toBe('dropdown-contents-create-view');
+        });
       });
 
-      it('returns string "dropdown-contents-labels-view" when `showDropdownContentsCreateView` prop is `false`', () => {
-        expect(wrapper.vm.dropdownContentsView).toBe('dropdown-contents-labels-view');
+      describe('when `showDropdownContentsCreateView` prop is `false`', () => {
+        it('returns string "dropdown-contents-labels-view"', () => {
+          expect(wrapper.vm.dropdownContentsView).toBe('dropdown-contents-labels-view');
+        });
       });
     });
   });

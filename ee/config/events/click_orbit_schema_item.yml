@@ -1,5 +1,5 @@
 ---
-description: User clicks an entity or relationship in the Orbit schema diagram
+description: User selects an entity on the Orbit Schema tab
 internal_events: true
 action: click_orbit_schema_item
 identifiers:
@@ -8,8 +8,8 @@ identifiers:
 - project
 additional_properties:
   label:
-    description: The schema item type clicked. One of "entity" or "relationship".
-product_group: knowledge_graph
+    description: Where the user selected the entity. One of "graph" (schema graph), "details" (connected entity in the entity card), or "relationship_card" (entity in the relationship card).
+product_group: context_systems
 product_categories:
 - knowledge_graph
 milestone: '19.1'

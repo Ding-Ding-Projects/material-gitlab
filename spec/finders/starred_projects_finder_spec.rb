@@ -11,11 +11,11 @@ RSpec.describe StarredProjectsFinder do
   let(:other_user) { create(:user) }
 
   before do
-    user.toggle_star(project1)
-    user.toggle_star(project2)
+    Projects::ToggleStarService.new(project: project1, current_user: user).execute
+    Projects::ToggleStarService.new(project: project2, current_user: user).execute
 
     private_project.add_maintainer(user)
-    user.toggle_star(private_project)
+    Projects::ToggleStarService.new(project: private_project, current_user: user).execute
   end
 
   describe '#execute' do

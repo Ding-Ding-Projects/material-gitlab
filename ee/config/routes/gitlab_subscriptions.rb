@@ -1,27 +1,15 @@
 # frozen_string_literal: true
 
 scope module: :gitlab_subscriptions do
-  namespace :trials do
-    resource :duo_pro, only: [:new, :create]
-    resource :duo_enterprise, only: [:new, :create]
-  end
-
   constraints(GitlabSubscriptions::TrialTypeConstraint.new) do
     # saas => GitlabSubscriptions::TrialsController
     resources :trials, only: [:new, :create]
   end
-  # self managed with FF enabled => GitlabSubscriptions::SelfManaged::TrialsController
-  constraints(GitlabSubscriptions::SelfManaged::InInstanceSelfManagedTrialActivationConstraint.new) do
+  # self managed, excluding Dedicated which is already Ultimate => GitlabSubscriptions::SelfManaged::TrialsController,
+  # which redirects to the customers portal when CustomersDot self-service trials are unavailable.
+  constraints(GitlabSubscriptions::SelfManaged::TrialExperienceConstraint.new) do
     resource :trials, only: [:new, :create], controller: 'self_managed/trials', as: :self_managed_trials
   end
-  # self managed with FF disabled => redirect to the customers portal.
-  # use default return_to value which is required by customers portal.
-  get 'trials/new', to: redirect(status: :found) { |_params, request|
-    helpers = Rails.application.routes.url_helpers
-    query = request.query_parameters.symbolize_keys
-    query[:return_to] ||= helpers.general_admin_application_settings_url(anchor: 'js-add-license-toggle')
-    helpers.subscription_portal_new_trial_url(**query)
-  }
 
   resources :groups, only: [:new, :create], path: 'subscriptions/groups', as: :gitlab_subscriptions_groups
   resource :subscriptions, only: [:new] do

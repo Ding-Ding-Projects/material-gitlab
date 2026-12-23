@@ -150,23 +150,27 @@ describe('Details Header', () => {
   });
 
   describe('menu', () => {
-    it.each`
+    describe.each`
       destroyContainerRepository | disabled | isVisible
       ${true}                    | ${false} | ${true}
       ${true}                    | ${true}  | ${false}
       ${false}                   | ${false} | ${false}
       ${false}                   | ${true}  | ${false}
     `(
-      'when userPermissions.destroyContainerRepository is $destroyContainerRepository and disabled is $disabled is $isVisible that the menu is visible',
+      'when userPermissions.destroyContainerRepository is $destroyContainerRepository and disabled is $disabled',
       ({ destroyContainerRepository, disabled, isVisible }) => {
-        mountComponent({
-          propsData: {
-            image: { ...defaultImage, userPermissions: { destroyContainerRepository } },
-            disabled,
-          },
+        beforeEach(() => {
+          mountComponent({
+            propsData: {
+              image: { ...defaultImage, userPermissions: { destroyContainerRepository } },
+              disabled,
+            },
+          });
         });
 
-        expect(findMenu().exists()).toBe(isVisible);
+        it(`menu visibility is ${isVisible}`, () => {
+          expect(findMenu().exists()).toBe(isVisible);
+        });
       },
     );
 
@@ -202,6 +206,60 @@ describe('Details Header', () => {
         expect(wrapper.emitted('delete')).toHaveLength(1);
       });
     });
+
+    describe('when the project is archived', () => {
+      const mountArchived = (archiveProject, isSelfArchived = true) =>
+        mountComponent({
+          propsData: {
+            image: {
+              ...defaultImage,
+              project: {
+                ...defaultImage.project,
+                isSelfArchived,
+                userPermissions: { archiveProject },
+              },
+              userPermissions: { destroyContainerRepository: false },
+            },
+          },
+        });
+
+      describe('when the user can unarchive the project', () => {
+        beforeEach(() => {
+          mountArchived(true);
+        });
+
+        it('shows the menu with a disabled delete item', () => {
+          expect(findMenu().exists()).toBe(true);
+          expect(findDeleteButton().props('disabled')).toBe(true);
+        });
+
+        it('tells the user to unarchive the project', () => {
+          expect(findDeleteButton().text()).toContain(
+            'Unarchive the project to delete this image.',
+          );
+        });
+      });
+
+      describe('when the user cannot unarchive the project', () => {
+        beforeEach(() => {
+          mountArchived(false);
+        });
+
+        it('hides the menu', () => {
+          expect(findMenu().exists()).toBe(false);
+        });
+      });
+
+      describe('when only a parent group is archived', () => {
+        beforeEach(() => {
+          mountArchived(true, false);
+        });
+
+        it('hides the menu', () => {
+          expect(findMenu().exists()).toBe(false);
+        });
+      });
+    });
   });
 
   describe('metadata items', () => {
@@ -212,22 +270,30 @@ describe('Details Header', () => {
         expect(findTagsCount().props('text')).toBe('-- tags');
       });
 
-      it('when there is more than one tag has the correct text', async () => {
-        mountComponent();
+      describe('when there is more than one tag', () => {
+        beforeEach(async () => {
+          mountComponent();
 
-        await waitForPromises();
-
-        expect(findTagsCount().props('text')).toBe('13 tags');
-      });
-
-      it('when there is one tag has the correct text', async () => {
-        mountComponent({
-          resolver: jest.fn().mockResolvedValue(imageTagsCountMock({ tagsCount: 1 })),
+          await waitForPromises();
         });
 
-        await waitForPromises();
+        it('has the correct text', () => {
+          expect(findTagsCount().props('text')).toBe('13 tags');
+        });
+      });
 
-        expect(findTagsCount().props('text')).toBe('1 tag');
+      describe('when there is one tag', () => {
+        beforeEach(async () => {
+          mountComponent({
+            resolver: jest.fn().mockResolvedValue(imageTagsCountMock({ tagsCount: 1 })),
+          });
+
+          await waitForPromises();
+        });
+
+        it('has the correct text', () => {
+          expect(findTagsCount().props('text')).toBe('1 tag');
+        });
       });
 
       it('has the correct icon', () => {
@@ -238,48 +304,60 @@ describe('Details Header', () => {
     });
 
     describe('size metadata item', () => {
-      it('when size is not returned, it hides the item', () => {
-        mountComponent();
-
-        expect(findSize().exists()).toBe(false);
-      });
-
-      it('when size is returned shows the item', async () => {
-        const size = 1000;
-        mountComponent({
-          resolver: jest.fn().mockResolvedValue(imageTagsCountMock({ size })),
+      describe('when size is not returned', () => {
+        beforeEach(() => {
+          mountComponent();
         });
 
-        await waitForPromises();
+        it('hides the item', () => {
+          expect(findSize().exists()).toBe(false);
+        });
+      });
 
-        expect(findSize().props()).toMatchObject({
-          icon: 'disk',
-          text: numberToHumanSize(size),
-          textTooltip: 'Includes both tagged and untagged images',
+      describe('when size is returned', () => {
+        const size = 1000;
+
+        beforeEach(async () => {
+          mountComponent({
+            resolver: jest.fn().mockResolvedValue(imageTagsCountMock({ size })),
+          });
+
+          await waitForPromises();
+        });
+
+        it('shows the item', () => {
+          expect(findSize().props()).toMatchObject({
+            icon: 'disk',
+            text: numberToHumanSize(size),
+            textTooltip: 'Includes both tagged and untagged images',
+          });
         });
       });
     });
 
     describe('cleanup metadata item', () => {
-      it('when cleanup is not scheduled has the right icon and props', () => {
-        mountComponent();
+      describe('when cleanup is not scheduled', () => {
+        beforeEach(() => {
+          mountComponent();
+        });
 
-        expect(findCleanup().props()).toMatchObject({
-          icon: 'expire',
-          text: CLEANUP_DISABLED_TEXT,
-          textTooltip: CLEANUP_DISABLED_TOOLTIP,
+        it('has the right icon and props', () => {
+          expect(findCleanup().props()).toMatchObject({
+            icon: 'expire',
+            text: CLEANUP_DISABLED_TEXT,
+            textTooltip: CLEANUP_DISABLED_TOOLTIP,
+          });
         });
       });
 
-      it.each`
+      describe.each`
         status                | text                             | tooltip
         ${UNSCHEDULED_STATUS} | ${'Cleanup will run in 1 month'} | ${''}
         ${SCHEDULED_STATUS}   | ${'Cleanup pending'}             | ${CLEANUP_SCHEDULED_TOOLTIP}
         ${ONGOING_STATUS}     | ${'Cleanup in progress'}         | ${CLEANUP_ONGOING_TOOLTIP}
         ${UNFINISHED_STATUS}  | ${'Cleanup incomplete'}          | ${CLEANUP_UNFINISHED_TOOLTIP}
-      `(
-        'when the status is $status the text is $text and the tooltip is $tooltip',
-        ({ status, text, tooltip }) => {
+      `('when the status is $status', ({ status, text, tooltip }) => {
+        beforeEach(() => {
           mountComponent({
             propsData: {
               image: {
@@ -294,13 +372,15 @@ describe('Details Header', () => {
               },
             },
           });
+        });
 
+        it(`has the text "${text}" and the tooltip "${tooltip}"`, () => {
           expect(findCleanup().props()).toMatchObject({
             text,
             textTooltip: tooltip,
           });
-        },
-      );
+        });
+      });
     });
 
     describe('visibility and created at', () => {
@@ -311,40 +391,55 @@ describe('Details Header', () => {
       });
 
       describe('visibility icon', () => {
-        it('shows an eye when the project is public', () => {
-          mountComponent();
-
-          expect(findCreatedAndVisibility().props('icon')).toBe('eye');
-        });
-        it('shows an eye slashed when the project is not public', () => {
-          mountComponent({
-            propsData: { image: { ...defaultImage, project: { visibility: 'private' } } },
+        describe('when the project is public', () => {
+          beforeEach(() => {
+            mountComponent();
           });
 
-          expect(findCreatedAndVisibility().props('icon')).toBe('eye-slash');
+          it('shows an eye', () => {
+            expect(findCreatedAndVisibility().props('icon')).toBe('eye');
+          });
+        });
+        describe('when the project is not public', () => {
+          beforeEach(() => {
+            mountComponent({
+              propsData: { image: { ...defaultImage, project: { visibility: 'private' } } },
+            });
+          });
+
+          it('shows an eye slashed', () => {
+            expect(findCreatedAndVisibility().props('icon')).toBe('eye-slash');
+          });
         });
       });
     });
 
     describe('last published at', () => {
-      it('is rendered when exists', async () => {
-        mountComponent();
+      describe('when exists', () => {
+        beforeEach(async () => {
+          mountComponent();
+          await waitForPromises();
+        });
 
-        await waitForPromises();
-
-        expect(findLastPublishedAt().props()).toMatchObject({
-          icon: 'calendar',
-          text: 'Last published at Nov 5, 2020 13:29',
+        it('is rendered', () => {
+          expect(findLastPublishedAt().props()).toMatchObject({
+            icon: 'calendar',
+            text: 'Last published at Nov 5, 2020 13:29',
+          });
         });
       });
 
-      it('is hidden when null', async () => {
-        mountComponent({
-          resolver: jest.fn().mockResolvedValue(imageTagsCountMock({ lastPublishedAt: null })),
+      describe('when null', () => {
+        beforeEach(async () => {
+          mountComponent({
+            resolver: jest.fn().mockResolvedValue(imageTagsCountMock({ lastPublishedAt: null })),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-        expect(findLastPublishedAt().exists()).toBe(false);
+        it('is hidden', () => {
+          expect(findLastPublishedAt().exists()).toBe(false);
+        });
       });
     });
   });

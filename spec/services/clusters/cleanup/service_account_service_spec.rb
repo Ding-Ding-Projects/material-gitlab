@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Clusters::Cleanup::ServiceAccountService, feature_category: :deployment_management do
   describe '#execute' do
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     let!(:service) { described_class.new(cluster) }
     let!(:cluster) { create(:cluster, :cleanup_removing_service_account) }
@@ -31,25 +31,25 @@ RSpec.describe Clusters::Cleanup::ServiceAccountService, feature_category: :depl
           ::Clusters::Kubernetes::GITLAB_SERVICE_ACCOUNT_NAME,
           ::Clusters::Kubernetes::GITLAB_SERVICE_ACCOUNT_NAMESPACE)
 
-      subject
+      execute
     end
 
     it 'logs all events' do
       expect(logger).to receive(:info).with(log_meta.merge(event: :deleting_gitlab_service_account))
       expect(logger).to receive(:info).with(log_meta.merge(event: :destroying_cluster))
 
-      subject
+      execute
     end
 
     it 'deletes cluster' do
-      expect { subject }.to change { Clusters::Cluster.where(id: cluster.id).exists? }.from(true).to(false)
+      expect { execute }.to change { Clusters::Cluster.where(id: cluster.id).exists? }.from(true).to(false)
     end
 
     context 'when cluster.kubeclient is nil' do
       let(:kubeclient_instance_double) { nil }
 
       it 'deletes cluster' do
-        expect { subject }.to change { Clusters::Cluster.where(id: cluster.id).exists? }.from(true).to(false)
+        expect { execute }.to change { Clusters::Cluster.where(id: cluster.id).exists? }.from(true).to(false)
       end
     end
 
@@ -63,7 +63,7 @@ RSpec.describe Clusters::Cleanup::ServiceAccountService, feature_category: :depl
           end
 
           it 'destroys cluster' do
-            expect { subject }.to change { Clusters::Cluster.where(id: cluster.id).exists? }.from(true).to(false)
+            expect { execute }.to change { Clusters::Cluster.where(id: cluster.id).exists? }.from(true).to(false)
           end
         end
       end

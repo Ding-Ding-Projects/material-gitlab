@@ -13,8 +13,6 @@ module Gitlab
       #
       # It also adds some logic around Group Labels/Milestones for edge cases.
       class ObjectBuilder < Base::ObjectBuilder
-        include Gitlab::Utils::StrongMemoize
-
         def initialize(klass, attributes)
           super
 

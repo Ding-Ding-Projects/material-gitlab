@@ -13,33 +13,37 @@ module Resolvers
           required: true,
           description: 'Global ID of the catalog item to return the configuration of.'
 
-        def resolve(id:)
-          BatchLoader::GraphQL.for([object, id.model_id.to_i]).batch do |project_item_pairs, loader|
-            projects_by_id = project_item_pairs.to_h { |project, _| [project.id, project] }
-            keyed_pairs = project_item_pairs.map { |project, item_id| [project.id, item_id] }
+        argument :include_inherited,
+          GraphQL::Types::Boolean,
+          required: false,
+          default_value: true,
+          description: "Include a configuration inherited from the project's top-level group, when the project " \
+            'has no configuration of its own. Defaults to `true`. Has no effect when the ' \
+            '`ai_catalog_group_inherited_consumers` feature flag is disabled.'
 
-            preload_root_ancestor_settings(projects_by_id.values)
+        def resolve(id:, include_inherited:)
+          context.scoped_set!(:ai_catalog_authorizing_project, object)
 
-            ::Ai::Catalog::ItemConsumer
-              .for_container_item_pairs(:project, keyed_pairs)
-              .with_items
-              .find_each do |consumer|
-                # Prevent consumer.project from triggering an N+1 query
-                consumer.project = projects_by_id[consumer.project_id] if projects_by_id.key?(consumer.project_id)
-                loader.call([projects_by_id[consumer.project_id], consumer.ai_catalog_item_id], consumer)
-              end
+          BatchLoader::GraphQL.for([object, id.model_id.to_i])
+            .batch(key: include_inherited) do |project_item_pairs, loader, args|
+            consumers = ::Ai::Catalog::ProjectItemConsumersLookup
+              .new(project_item_pairs, include_inherited: args[:key]).execute
+            preload_max_access_in_groups(consumers.values.select(&:inheritance?).map(&:group).uniq)
+
+            consumers.each do |(project, item_id), consumer|
+              consumer.project = project if consumer.project_id
+
+              loader.call([project, item_id], consumer)
+            end
           end
         end
 
         private
 
-        def preload_root_ancestor_settings(projects)
-          root_ancestors = projects.filter_map(&:root_ancestor).uniq
+        def preload_max_access_in_groups(groups)
+          return if groups.empty?
 
-          ActiveRecord::Associations::Preloader.new(
-            records: root_ancestors,
-            associations: [:namespace_settings, :ai_settings]
-          ).call
+          ::Preloaders::UserMaxAccessLevelInGroupsPreloader.new(groups, current_user).execute
         end
       end
     end

@@ -3,7 +3,7 @@ export function createMockMergeRequest(mergeRequest = {}) {
     id: 1,
     reference: '!1',
     title: 'Title',
-    webUrl: '/',
+    webPath: '/',
     draft: false,
     state: 'opened',
     author: {

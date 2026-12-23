@@ -91,8 +91,18 @@ RSpec.describe GitlabSubscriptions::MemberManagement::QueueMembersApprovalServic
 
           expect(hook_service).to have_received(:execute_hooks).with(
             a_hash_including(action: 'enqueue', object_kind: 'gitlab_subscription_member_approval'),
-            anything
+            :member_approval_hooks,
+            organization: group.organization
           )
+        end
+
+        it_behaves_like 'system hook delivery scoped to the organization',
+          hook_attributes: { member_approval_events: true } do
+          let(:organization) { group.organization }
+
+          def execute_system_hooks
+            service.execute
+          end
         end
       end
     end

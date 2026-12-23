@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: External controls API
 ---
 
@@ -13,6 +13,7 @@ title: External controls API
 {{< /details >}}
 
 Use the external controls API to set the status of a check that uses an external service.
+The API accepts `pass`, `fail`, and `not_applicable` as status values.
 
 You can configure external controls with periodic ping functionality. When ping is enabled (default), GitLab automatically resets the control status to `pending` every 12 hours. When ping is disabled, the control status is updated only through API calls.
 
@@ -21,18 +22,19 @@ You can configure external controls with periodic ping functionality. When ping 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/epics/13658) in GitLab 17.11.
+- `not_applicable` status [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259352) in GitLab 19.5.
 
 {{< /history >}}
 
 Sets the status of a specified external control. Use this operation to inform GitLab that a
-control has passed or failed a check by an external service.
+control has passed, failed, or does not apply to the project.
 
 Prerequisites
 
 - Must use HMAC, Timestamp, and Nonce authentication for security.
 
 ```plaintext
-PATCH /api/v4/projects/:id/compliance_external_controls/:external_control_id/status
+PATCH /api/v4/projects/:id/compliance_external_controls/:control_id/status
 ```
 
 HTTP Headers:
@@ -49,7 +51,8 @@ To compute the HMAC-SHA256 signature:
    - `X-Gitlab-Timestamp`
    - `X-Gitlab-Nonce`
    - The entire path of the request
-   - The value of the `status` attribute, formatted as `status=<status>`
+   - The value of the `status` attribute, formatted as `status=<status>`.
+     For a `not_applicable` status, the signed data includes `status=not_applicable`.
 1. Compute the HMAC-SHA256 of the concatenated string using your secret key.
 
 Supported attributes:
@@ -57,8 +60,10 @@ Supported attributes:
 | Attribute                | Type    | Required | Description                                                                                       |
 | ------------------------ | ------- | -------- |---------------------------------------------------------------------------------------------------|
 | `id`                     | integer | yes      | ID of a project.                                                                                  |
-| `external_control_id`    | integer | yes      | ID of an external control.                                                                        |
-| `status`                 | string  | yes      | Set to `pass` to mark the control as passed, or `fail` to fail it.                                |
+| `control_id`             | integer | yes      | ID of an external control.                                                                        |
+| `status`                 | string  | yes      | Set to `pass` to mark the control as passed, `fail` to mark it as failed, or `not_applicable` if the control does not apply. |
+
+Controls with the `not_applicable` status do not count as passed or failed.
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -77,7 +82,7 @@ curl --request PATCH \
   --header "X-Gitlab-Hmac-Sha256: <X-Gitlab-Hmac-Sha256>" \
   --header "Content-Type: application/json" \
   --data '{"status": "pass"}' \
-  --url "https://gitlab.example.com/api/v4/projects/<id>/compliance_external_controls/<external_control_id>/status"
+  --url "https://gitlab.example.com/api/v4/projects/<id>/compliance_external_controls/<control_id>/status"
 ```
 
 Example response:

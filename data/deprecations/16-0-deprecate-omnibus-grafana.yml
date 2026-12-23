@@ -20,4 +20,4 @@
     However, enabling the bundled Grafana will no longer work from GitLab 16.3.
   end_of_support_milestone:
   tiers:  # (optional - may be required in the future) An array of tiers that the feature is available in currently.  e.g., [Free, Silver, Gold, Core, Premium, Ultimate]
-  documentation_url: https://docs.gitlab.com/omnibus/settings/grafana.html
+  documentation_url: https://archives.docs.gitlab.com/16.2/omnibus/settings/grafana.html

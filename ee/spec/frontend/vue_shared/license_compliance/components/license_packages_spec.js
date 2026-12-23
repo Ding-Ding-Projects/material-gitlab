@@ -33,17 +33,25 @@ describe('LicensePackages', () => {
     expect(button.text()).toBe('2 more');
   });
 
-  it('does not render more packages button when count of packages does not exceed `displayPackageCount`', () => {
-    createComponent(examplePackages.slice(0, 1));
+  describe('when count of packages does not exceed `displayPackageCount`', () => {
+    beforeEach(() => {
+      createComponent(examplePackages.slice(0, 1));
+    });
 
-    expect(findShowAllPackagesButton().exists()).toBe(false);
+    it('does not render more packages button', () => {
+      expect(findShowAllPackagesButton().exists()).toBe(false);
+    });
   });
 
-  it('renders all packages when show all packages button is clicked', async () => {
-    createComponent();
+  describe('when show all packages button is clicked', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    await findShowAllPackagesButton().trigger('click');
+      await findShowAllPackagesButton().trigger('click');
+    });
 
-    expect(findLicenseDependecies().text()).toBe('Used by pg, puma, foo, bar, and baz');
+    it('renders all packages', () => {
+      expect(findLicenseDependecies().text()).toBe('Used by pg, puma, foo, bar, and baz');
+    });
   });
 });

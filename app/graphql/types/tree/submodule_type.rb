@@ -7,6 +7,8 @@ module Types
     class SubmoduleType < BaseObject
       graphql_name 'Submodule'
 
+      authorize_granular_token parent_authorizes: :read_repository_tree
+
       implements Types::Tree::EntryType
 
       field :tree_url, type: GraphQL::Types::String, null: true,

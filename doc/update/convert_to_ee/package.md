@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Convert a Linux package CE instance to EE
 ---
 
@@ -16,7 +16,7 @@ You can convert an existing Linux package instance from Community Edition (CE) t
 To convert the instance, you install the EE Linux package on top of the CE instance.
 
 You don't need the same version of CE to EE. For example, CE 18.0 to EE 18.1 should work. However, upgrading the same
-version (for example, CE 18.1 to EE 18.1) is **recommended**.
+version (for example, CE 18.1 to EE 18.1) is recommended.
 
 > [!warning]
 > After you convert from EE from CE, don't revert back to CE if you plan to go to EE again. Reverting back to CE can cause
@@ -42,7 +42,7 @@ To convert a Linux package CE instance to EE:
 
    {{< /tab >}}
 
-   {{< tab title="CentOS/RHEL" >}}
+   {{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10 and Amazon Linux 2023" >}}
 
    ```shell
    sudo rpm -q gitlab-ce
@@ -67,7 +67,7 @@ To convert a Linux package CE instance to EE:
 
    {{< /tab >}}
 
-   {{< tab title="CentOS/RHEL" >}}
+   {{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10 and Amazon Linux 2023" >}}
 
    ```shell
    curl --silent "https://packages.gitlab.com/install/repositories/gitlab/gitlab-ee/script.rpm.sh" | sudo bash
@@ -90,7 +90,7 @@ To convert a Linux package CE instance to EE:
    ## Make sure the repositories are up-to-date
    sudo apt-get update
 
-   ## Install the package using the version you wrote down from step 1
+   ## Install the package using the version you wrote down from step 2
    sudo apt-get install gitlab-ee=18.1.0-ee.0
 
    ## Reconfigure GitLab
@@ -99,11 +99,12 @@ To convert a Linux package CE instance to EE:
 
    {{< /tab >}}
 
-   {{< tab title="CentOS/RHEL" >}}
+   {{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10 and Amazon Linux 2023" >}}
 
    ```shell
-   ## Install the package using the version you wrote down from step 1
-   sudo yum install gitlab-ee-18.1.0-ee.0.el9.x86_64
+   ## Install the package using the version you wrote down from step 2,
+   ## for example 18.1.0 from gitlab-ce-18.1.0-ce.0.el9.x86_64
+   sudo yum install gitlab-ee-18.1.0
 
    ## Reconfigure GitLab
    sudo gitlab-ctl reconfigure
@@ -126,7 +127,7 @@ To convert a Linux package CE instance to EE:
 
    {{< /tab >}}
 
-   {{< tab title="CentOS/RHEL" >}}
+   {{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10 and Amazon Linux 2023" >}}
 
    ```shell
    sudo rm /etc/yum.repos.d/gitlab_gitlab-ce.repo

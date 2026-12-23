@@ -16,7 +16,7 @@ module Groups
         GroupExportWorker.perform_async(
           current_user.id,
           group.id,
-          params.merge(exported_by_admin: @exported_by_admin)
+          params.merge(exported_by_admin: @exported_by_admin).stringify_keys
         )
       end
 
@@ -36,7 +36,7 @@ module Groups
       attr_accessor :shared
 
       def validate_user_permissions
-        unless current_user.can?(:admin_group, group)
+        unless Ability.allowed?(current_user, :admin_group, group)
           shared.error(::Gitlab::ImportExport::Error.permission_error(current_user, group))
 
           notify_error!

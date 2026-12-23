@@ -2,21 +2,18 @@
 
 require 'spec_helper'
 
-RSpec.describe WorkItems::UserPreferences::DestroyWorker, feature_category: :team_planning do
+RSpec.describe WorkItems::UserPreferences::DestroyWorker, feature_category: :planning_views do
   let_it_be(:root_namespace) { create(:group) }
   let_it_be(:user) { create(:user) }
 
   let(:source) { root_namespace }
-  let(:source_type) { GroupMember::SOURCE_TYPE }
 
   let(:event) do
-    ::Members::DestroyedEvent.new(
-      data: {
-        root_namespace_id: root_namespace.id,
-        source_id: source.id,
-        source_type: source_type,
-        user_id: user.id
-      }
+    ::Members::DestroyedCloudEvent.build(
+      source: source,
+      current_user: user,
+      user_id: user.id,
+      root_namespace_id: root_namespace.id
     )
   end
 
@@ -58,7 +55,6 @@ RSpec.describe WorkItems::UserPreferences::DestroyWorker, feature_category: :tea
     let_it_be(:namespace) { project.project_namespace }
 
     let(:source) { project }
-    let(:source_type) { ProjectMember::SOURCE_TYPE }
 
     it_behaves_like 'delete user preferences'
   end

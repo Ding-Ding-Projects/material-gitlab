@@ -13,13 +13,17 @@ import { __, s__, n__, sprintf } from '~/locale';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_GROUP } from '~/graphql_shared/constants';
 import { smoothScrollTop } from '~/lib/utils/scroll_utils';
+import { createAlert } from '~/alert';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
+import SequentialCursorPaginator from '~/vue_shared/utils/sequential_cursor_pagination';
 import groupScannerDetailsProjectsQuery from 'ee/security_configuration/graphql/scan_profiles/group_scanner_details_projects.query.graphql';
+import subgroupsSecurityDetailsQuery from 'ee/security_inventory/graphql/subgroups_security_details.query.graphql';
 import InventoryDashboardFilteredSearchBar from 'ee/security_inventory/components/inventory_dashboard_filtered_search_bar.vue';
 import NameCell from 'ee/security_inventory/components/name_cell.vue';
 import CheckboxCell from 'ee/security_inventory/components/checkbox_cell.vue';
 import ToolCoverageCell from 'ee/security_inventory/components/tool_coverage_cell.vue';
 import AttributesCell from 'ee/security_inventory/components/attributes_cell.vue';
+import { isSubGroup } from 'ee/security_inventory/utils';
 import { MAX_SELECTED_COUNT } from 'ee/security_inventory/constants';
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -44,45 +48,55 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  inject: ['groupFullPath', 'groupId', 'canReadAttributes', 'enableScanners'],
-  apollo: {
-    itemsData: {
-      query: groupScannerDetailsProjectsQuery,
-      variables() {
-        const {
-          search = '',
-          securityAnalyzerFilters = [],
-          vulnerabilityCountFilters = [],
-          attributeFilters = [],
-        } = this.filters;
-        return {
-          fullPath: this.groupFullPath,
-          namespaceId: convertToGraphQLId(TYPENAME_GROUP, this.groupId),
-          first: this.before ? null : DEFAULT_PAGE_SIZE,
-          after: this.after,
-          last: this.before ? DEFAULT_PAGE_SIZE : null,
-          before: this.before,
-          search,
-          securityAnalyzerFilters,
-          vulnerabilityCountFilters,
-          attributeFilters,
-          canReadAttributes: this.canReadAttributes,
-        };
-      },
-      update: (data) => data?.namespaceSecurityProjects,
+  inject: ['groupFullPath', 'groupId', 'canReadAttributes', 'wizard'],
+  props: {
+    coverageColumns: {
+      type: Array,
+      required: false,
+      default: () => [],
     },
   },
   data() {
     return {
-      itemsData: {},
-      after: null,
-      before: null,
       filters: {},
+      currentPage: [],
+      hasNextPage: false,
+      hasPreviousPage: false,
+      isPaginatorLoading: false,
     };
   },
   computed: {
     selectedItems() {
-      return this.enableScanners.selectedItems;
+      return this.wizard.selectedItems;
+    },
+    hasFilters() {
+      return Boolean(
+        this.filters.search?.length ||
+        this.filters.securityAnalyzerFilters?.length ||
+        this.filters.vulnerabilityCountFilters?.length ||
+        this.filters.attributeFilters?.length,
+      );
+    },
+    variables() {
+      const {
+        search = '',
+        securityAnalyzerFilters = [],
+        vulnerabilityCountFilters = [],
+        attributeFilters = [],
+      } = this.filters;
+      return {
+        fullPath: this.groupFullPath,
+        namespaceId: convertToGraphQLId(TYPENAME_GROUP, this.groupId),
+        search,
+        securityAnalyzerFilters,
+        vulnerabilityCountFilters,
+        attributeFilters,
+        canReadAttributes: this.canReadAttributes,
+        // Unfiltered list shows direct descendant projects only
+        // Filtering searches all projects, including those in subgroups
+        includeSubgroups: this.hasFilters,
+        showCapabilities: this.coverageColumns.length > 0,
+      };
     },
     selectedCountMessage() {
       const selectedCount = this.selectedItems.length;
@@ -96,13 +110,17 @@ export default {
       );
     },
     isLoading() {
-      return this.$apollo.queries.itemsData.loading;
+      return this.isPaginatorLoading;
     },
     items() {
-      return this.itemsData?.nodes ?? [];
+      return this.currentPage;
     },
     pageInfo() {
-      return this.itemsData?.pageInfo ?? {};
+      return {
+        hasNextPage: this.hasNextPage,
+        hasPreviousPage: this.hasPreviousPage,
+        disabled: this.isLoading,
+      };
     },
     isAnyItemSelected() {
       return this.items.some((item) => this.isItemSelected(item));
@@ -112,6 +130,14 @@ export default {
     },
     isSelectedLimitReached() {
       return this.selectedItems.length >= MAX_SELECTED_COUNT;
+    },
+    coverageCells() {
+      return this.coverageColumns.map(({ key, component, props }) => ({
+        key,
+        component,
+        props,
+        slotName: `cell(${key})`,
+      }));
     },
     fields() {
       return [
@@ -128,6 +154,11 @@ export default {
           tdClass: '!gl-bg-default !gl-align-middle',
           thClass: 'gl-w-1/3',
         },
+        ...this.coverageColumns.map(({ key, label }) => ({
+          key,
+          label,
+          tdClass: '!gl-bg-default !gl-align-middle',
+        })),
         ...(this.canReadAttributes
           ? [
               {
@@ -147,28 +178,71 @@ export default {
       ];
     },
   },
+  created() {
+    const resources = [
+      {
+        query: subgroupsSecurityDetailsQuery,
+        skip: () => this.hasFilters,
+        first: 'subgroupsFirst',
+        last: 'subgroupsLast',
+        after: 'subgroupsAfter',
+        before: 'subgroupsBefore',
+        getNodes: (result) => result.data.group.descendantGroups.nodes,
+        getPageInfo: (result) => result.data.group.descendantGroups.pageInfo,
+      },
+      {
+        query: groupScannerDetailsProjectsQuery,
+        first: 'first',
+        last: 'last',
+        after: 'after',
+        before: 'before',
+        getNodes: (result) => result.data.namespaceSecurityProjects.nodes,
+        getPageInfo: (result) => result.data.namespaceSecurityProjects.pageInfo,
+      },
+    ];
+
+    this.paginator = new SequentialCursorPaginator(this.$apollo, resources, DEFAULT_PAGE_SIZE);
+  },
+  async mounted() {
+    await this.loadPage(() => this.paginator.getNextCombinedPage(this.variables));
+  },
   methods: {
     isItemSelected(item) {
       return this.selectedItems.some(({ id }) => id === item.id);
     },
+    async loadPage(paginationFn) {
+      this.isPaginatorLoading = true;
+      try {
+        smoothScrollTop();
+        this.currentPage = await paginationFn();
+        this.hasNextPage = this.paginator.hasNextPage();
+        this.hasPreviousPage = this.paginator.hasPreviousPage();
+      } catch (error) {
+        createAlert({
+          message: s__(
+            'SecurityConfiguration|An error occurred while fetching subgroups and projects. Please try again.',
+          ),
+          error,
+          captureError: true,
+        });
+      } finally {
+        this.isPaginatorLoading = false;
+      }
+    },
     handleFilter(filters) {
       this.filters = filters;
-      this.after = null;
-      this.before = null;
+      this.loadPage(() => this.paginator.reset(this.variables));
     },
-    handleNext(endCursor) {
-      this.after = endCursor;
-      this.before = null;
-      smoothScrollTop();
+    handleNext() {
+      this.loadPage(() => this.paginator.getNextCombinedPage(this.variables));
     },
-    handlePrev(startCursor) {
-      this.before = startCursor;
-      this.after = null;
-      smoothScrollTop();
+    handlePrev() {
+      this.loadPage(() => this.paginator.getPreviousCombinedPage(this.variables));
     },
-    viewProjectAction(item) {
+    viewItemAction(item) {
       return {
-        text: __('View project'),
+        text: isSubGroup(item) ? __('View group') : __('View project'),
+        icon: 'external-link',
         href: `/${item.fullPath}`,
         extraAttrs: { target: '_blank' },
       };
@@ -224,7 +298,7 @@ export default {
           :indeterminate="isAnyItemSelected && !areAllItemsSelected"
           :disabled="isLoading || isSelectedLimitReached"
           class="gl-min-h-4"
-          @change="(selected) => enableScanners.toggleVisibleItems(selected, items)"
+          @change="(selected) => wizard.toggleVisibleItems(selected, items)"
         />
       </template>
       <template #head(toolCoverage)="{ label }">
@@ -243,14 +317,17 @@ export default {
           :item="item"
           :is-selected="isItemSelected(item)"
           :is-selected-limit-reached="isSelectedLimitReached"
-          @select-item="enableScanners.toggleItem"
+          @select-item="wizard.toggleItem"
         />
       </template>
       <template #cell(name)="{ item }">
-        <name-cell :item="item" />
+        <name-cell :item="item" :link-subgroups="false" />
       </template>
       <template #cell(toolCoverage)="{ item }">
         <tool-coverage-cell :item="item" />
+      </template>
+      <template v-for="cell in coverageCells" #[cell.slotName]="{ item }">
+        <component :is="cell.component" :key="cell.key" :item="item" v-bind="cell.props" />
       </template>
       <template #cell(securityAttributes)="{ item, index }">
         <attributes-cell :item="item" :index="index" />
@@ -264,12 +341,7 @@ export default {
           text-sr-only
           no-caret
         >
-          <gl-disclosure-dropdown-item :item="viewProjectAction(item)">
-            <template #list-item>
-              <gl-icon name="external-link" variant="subtle" />
-              {{ __('View project') }}
-            </template>
-          </gl-disclosure-dropdown-item>
+          <gl-disclosure-dropdown-item :item="viewItemAction(item)" />
         </gl-disclosure-dropdown>
       </template>
     </gl-table>

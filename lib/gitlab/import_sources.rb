@@ -58,6 +58,31 @@ module Gitlab
       def project_template_importers
         PROJECT_TEMPLATE_IMPORTERS
       end
+
+      def importable_project_types
+        values - project_template_importers
+      end
+
+      # Only sources the `import_sources` setting controls are checked, everything else passes
+      def enabled?(name)
+        name = name.to_s
+        return true unless importable_project_types.include?(name)
+
+        Gitlab::CurrentSettings.import_sources.to_a.include?(name)
+      end
+
+      # Pull mirrors are EE only, the raw `projects.mirror` column means nothing in CE
+      def pull_mirror?(_project)
+        false
+      end
+
+      # A stored `import_url` gets cloned whatever the type, so an ungoverned type counts as `git`.
+      def effective_import_type(project)
+        return 'git' if project.external_import? && project.import_type.present? &&
+          importable_project_types.exclude?(project.import_type)
+
+        project.import_type
+      end
     end
   end
 end

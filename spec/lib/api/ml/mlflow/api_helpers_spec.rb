@@ -8,17 +8,35 @@ RSpec.describe API::Ml::Mlflow::ApiHelpers, feature_category: :mlops do
   describe '#candidates_order_params' do
     using RSpec::Parameterized::TableSyntax
 
+    let(:user_project) { build_stubbed(:project) }
+
     subject { candidates_order_params(params) }
 
     where(:input, :order_by, :order_by_type, :sort) do
-      ''                            | nil          | nil      | nil
-      'created_at'                  | 'created_at' | 'column' | nil
-      'created_at ASC'              | 'created_at' | 'column' | 'ASC'
-      'metrics.something'           | 'something'  | 'metric' | nil
-      'metrics.something asc'       | 'something'  | 'metric' | 'asc'
-      'metrics.something.blah asc'  | 'something'  | 'metric' | 'asc'
-      'params.something ASC'        | nil          | nil      | 'ASC'
-      'metadata.something ASC'      | nil          | nil      | 'ASC'
+      ''                              | nil              | nil      | nil
+      'created_at'                    | 'created_at'     | 'column' | nil
+      'created_at ASC'                | 'created_at'     | 'column' | 'ASC'
+      'metrics.something'             | 'something'      | 'metric' | nil
+      'metrics.something asc'         | 'something'      | 'metric' | 'asc'
+      'metrics.something.blah asc'    | 'something.blah' | 'metric' | 'asc'
+      'metrics.val.loss.mean DESC'    | 'val.loss.mean'  | 'metric' | 'DESC'
+      'metrics.`my metric` DESC'      | 'my metric'      | 'metric' | 'DESC'
+      'metrics.`my metric`'           | 'my metric'      | 'metric' | nil
+      'metrics.`val.loss` ASC'        | 'val.loss'       | 'metric' | 'ASC'
+      'metrics."my metric" desc'      | 'my metric'      | 'metric' | 'desc'
+      "metrics.'my metric' DESC"      | 'my metric'      | 'metric' | 'DESC'
+      'metrics.`val`.`loss` DESC'     | 'val.loss'       | 'metric' | 'DESC'
+      'metrics.`val`.loss'            | 'val.loss'       | 'metric' | nil
+      'metrics.val.`loss` ASC'        | 'val.loss'       | 'metric' | 'ASC'
+      'metrics.`val loss DESC'        | '`val'           | 'metric' | 'loss'
+      'metrics. DESC'                 | nil              | nil      | 'DESC'
+      'metrics.`` DESC'               | nil              | nil      | 'DESC'
+      'metrics."" ASC'                | nil              | nil      | 'ASC'
+      ['metrics.val.loss DESC']       | 'val.loss'       | 'metric' | 'DESC'
+      ['metrics.`my metric` ASC']     | 'my metric'      | 'metric' | 'ASC'
+      ['metrics.`my metric`']         | 'my metric'      | 'metric' | nil
+      'params.something ASC'          | nil              | nil      | 'ASC'
+      'metadata.something ASC'        | nil              | nil      | 'ASC'
     end
     with_them do
       let(:params) { { order_by: input } }
@@ -157,6 +175,14 @@ RSpec.describe API::Ml::Mlflow::ApiHelpers, feature_category: :mlops do
 
     it 'returns list of files' do
       expect(find_run_artifact(project, candidate.iid, candidate_package_file.file_name)).to eq candidate_package_file
+    end
+
+    context 'when the run does not exist' do
+      it 'is not found' do
+        allow(self).to receive(:resource_not_found!).and_raise(ActiveRecord::RecordNotFound)
+
+        expect { find_run_artifact(project, non_existing_record_iid, 'file') }.to raise_error(ActiveRecord::RecordNotFound)
+      end
     end
   end
 

@@ -32,34 +32,34 @@ export default {
       return [
         {
           key: 'framework',
-          label: s__('Compliance report|Framework name'),
+          label: s__('ComplianceReport|Framework name'),
         },
         {
           key: 'projectsCount',
-          label: s__('Compliance report|Projects'),
+          label: s__('ComplianceReport|Projects'),
           thClass: 'gl-w-10 gl-text-right',
           tdClass: 'gl-w-10 gl-text-right',
         },
         {
           key: 'requirementsCount',
-          label: s__('Compliance report|Requirements'),
+          label: s__('ComplianceReport|Requirements'),
           thClass: '@md/panel:gl-max-w-20 gl-text-right',
           tdClass: '@md/panel:gl-max-w-20 gl-text-right',
         },
         {
           key: 'requirementsWithoutControls',
-          label: s__('Compliance report|Requirements without controls'),
+          label: s__('ComplianceReport|Requirements without controls'),
           thClass: '@md/panel:gl-max-w-20 gl-text-left',
           tdClass: '@md/panel:gl-max-w-20 gl-text-left',
         },
         {
           key: 'policies',
-          label: s__('Compliance report|Policies'),
+          label: s__('ComplianceReport|Policies'),
         },
         this.canAdminComplianceFramework
           ? {
               key: 'actions',
-              label: s__('Compliance report|Actions'),
+              label: s__('ComplianceReport|Actions'),
               tdClass: '@md/panel:gl-w-12',
             }
           : null,
@@ -71,7 +71,7 @@ export default {
     getPolicies(framework) {
       return framework?.securityPolicies?.nodes?.map((node) => ({
         name: node.name,
-        webUrl: getPolicyUrl(node, this.groupPath, this.groupSecurityPoliciesPath),
+        path: getPolicyUrl(node, this.groupPath, this.groupSecurityPoliciesPath),
       }));
     },
   },
@@ -115,7 +115,7 @@ export default {
         <template v-else>
           <ul class="gl-pl-3">
             <li v-for="policy in getPolicies(item.framework)" :key="policy.id">
-              <gl-link :href="policy.webUrl">{{ policy.name }}</gl-link>
+              <gl-link :href="policy.path">{{ policy.name }}</gl-link>
             </li>
           </ul>
         </template>
@@ -131,7 +131,7 @@ export default {
               params: { id: getIdFromGraphQLId(item.id) },
             })
           "
-          >{{ s__('Compliance report|Edit framework') }}</gl-button
+          >{{ s__('ComplianceReport|Edit framework') }}</gl-button
         >
       </template>
     </gl-table>

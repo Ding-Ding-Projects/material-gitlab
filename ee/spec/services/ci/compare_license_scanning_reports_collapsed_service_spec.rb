@@ -6,12 +6,15 @@ RSpec.describe Ci::CompareLicenseScanningReportsCollapsedService, feature_catego
   include ProjectForksHelper
 
   let_it_be(:project) { create(:project) }
+  # The collapsed widget always runs as the viewing user (Reporter+ for
+  # read_licenses); a maintainer can read the report artifacts under test.
+  let_it_be(:user) { create(:user, maintainer_of: project) }
   let_it_be(:merge_request) { create(:ee_merge_request, :with_dependency_scanning_reports, source_project: project) }
 
   let(:service) do
     described_class.new(
       project,
-      nil,
+      user,
       report_type: 'license_scanning',
       id: merge_request.id
     )
@@ -22,7 +25,7 @@ RSpec.describe Ci::CompareLicenseScanningReportsCollapsedService, feature_catego
   end
 
   describe '#execute' do
-    subject { service.execute(base_pipeline, head_pipeline) }
+    subject(:comparison) { service.execute(base_pipeline, head_pipeline) }
 
     context 'when base and head pipelines have test reports' do
       let_it_be(:base_pipeline) { create(:ee_ci_pipeline, :with_license_scanning_report, project: project) }
@@ -37,20 +40,20 @@ RSpec.describe Ci::CompareLicenseScanningReportsCollapsedService, feature_catego
           end
 
           it 'does not process the report' do
-            expect(subject[:status]).to eq(:parsed)
-            expect(subject[:data]['new_licenses']).to eq(0)
-            expect(subject[:data]['existing_licenses']).to eq(0)
-            expect(subject[:data]['removed_licenses']).to eq(0)
-            expect(subject[:data]['approval_required']).to eq(false)
-            expect(subject[:data]['has_denied_licenses']).to eq(false)
+            expect(comparison[:status]).to eq(:parsed)
+            expect(comparison[:data]['new_licenses']).to eq(0)
+            expect(comparison[:data]['existing_licenses']).to eq(0)
+            expect(comparison[:data]['removed_licenses']).to eq(0)
+            expect(comparison[:data]['approval_required']).to be(false)
+            expect(comparison[:data]['has_denied_licenses']).to be(false)
           end
 
           context 'when license_check enabled' do
             let_it_be(:license_check) { create(:report_approver_rule, :license_scanning, merge_request: merge_request) }
 
             it 'does not process the report' do
-              expect(subject[:data]['approval_required']).to eq(false)
-              expect(subject[:data]['has_denied_licenses']).to eq(false)
+              expect(comparison[:data]['approval_required']).to be(false)
+              expect(comparison[:data]['has_denied_licenses']).to be(false)
             end
           end
         end
@@ -71,12 +74,12 @@ RSpec.describe Ci::CompareLicenseScanningReportsCollapsedService, feature_catego
           end
 
           it 'exposes report with numbers of licenses by type' do
-            expect(subject[:status]).to eq(:parsed)
-            expect(subject[:data]['new_licenses']).to eq(2)
-            expect(subject[:data]['existing_licenses']).to eq(1)
-            expect(subject[:data]['removed_licenses']).to eq(1)
-            expect(subject[:data]['approval_required']).to eq(false)
-            expect(subject[:data]['has_denied_licenses']).to eq(true)
+            expect(comparison[:status]).to eq(:parsed)
+            expect(comparison[:data]['new_licenses']).to eq(2)
+            expect(comparison[:data]['existing_licenses']).to eq(1)
+            expect(comparison[:data]['removed_licenses']).to eq(1)
+            expect(comparison[:data]['approval_required']).to be(false)
+            expect(comparison[:data]['has_denied_licenses']).to be(true)
           end
 
           context 'when license_check enabled' do
@@ -85,8 +88,8 @@ RSpec.describe Ci::CompareLicenseScanningReportsCollapsedService, feature_catego
             end
 
             it 'exposes approval as required' do
-              expect(subject[:data]['approval_required']).to eq(true)
-              expect(subject[:data]['has_denied_licenses']).to eq(true)
+              expect(comparison[:data]['approval_required']).to be(true)
+              expect(comparison[:data]['has_denied_licenses']).to be(true)
             end
           end
         end
@@ -104,33 +107,38 @@ RSpec.describe Ci::CompareLicenseScanningReportsCollapsedService, feature_catego
         end
 
         it 'exposes approval as not required' do
-          expect(subject[:data]['approval_required']).to eq(false)
-          expect(subject[:data]['has_denied_licenses']).to eq(false)
+          expect(comparison[:data]['approval_required']).to be(false)
+          expect(comparison[:data]['has_denied_licenses']).to be(false)
         end
       end
     end
 
     context 'when head pipeline has corrupted reports' do
+      # These pipelines are not persisted, so they have no pipeline hierarchy to read.
+      before do
+        stub_feature_flags(include_child_pipeline_sboms_in_pipeline_licenses: false)
+      end
+
       let_it_be(:base_pipeline) { build(:ee_ci_pipeline, :with_corrupted_cyclonedx_report, project: project) }
       let_it_be(:head_pipeline) { build(:ee_ci_pipeline, :with_corrupted_cyclonedx_report, project: project) }
 
       it 'exposes empty report' do
-        expect(subject[:status]).to eq(:parsed)
-        expect(subject[:data]['new_licenses']).to eq(0)
-        expect(subject[:data]['existing_licenses']).to eq(0)
-        expect(subject[:data]['removed_licenses']).to eq(0)
-        expect(subject[:data]['approval_required']).to eq(false)
+        expect(comparison[:status]).to eq(:parsed)
+        expect(comparison[:data]['new_licenses']).to eq(0)
+        expect(comparison[:data]['existing_licenses']).to eq(0)
+        expect(comparison[:data]['removed_licenses']).to eq(0)
+        expect(comparison[:data]['approval_required']).to be(false)
       end
 
       context "when the base pipeline is nil" do
-        subject { service.execute(nil, head_pipeline) }
+        subject(:comparison) { service.execute(nil, head_pipeline) }
 
         it 'exposes empty report' do
-          expect(subject[:status]).to eq(:parsed)
-          expect(subject[:data]['new_licenses']).to eq(0)
-          expect(subject[:data]['existing_licenses']).to eq(0)
-          expect(subject[:data]['removed_licenses']).to eq(0)
-          expect(subject[:data]['approval_required']).to eq(false)
+          expect(comparison[:status]).to eq(:parsed)
+          expect(comparison[:data]['new_licenses']).to eq(0)
+          expect(comparison[:data]['existing_licenses']).to eq(0)
+          expect(comparison[:data]['removed_licenses']).to eq(0)
+          expect(comparison[:data]['approval_required']).to be(false)
         end
       end
     end

@@ -33,7 +33,7 @@ describe('AiGatewayTimeoutInputForm', () => {
   });
 
   it('has the correct label', () => {
-    expect(findFormGroup().attributes('label')).toBe('AI Gateway request timeout');
+    expect(findFormGroup().props('label')).toBe('AI Gateway request timeout');
   });
 
   it('has the correct label description', () => {
@@ -55,13 +55,17 @@ describe('AiGatewayTimeoutInputForm', () => {
       expect(findFormInput().attributes('max')).toBe('600');
     });
 
-    it('emits the change event when input is changed', async () => {
+    describe('when input is changed', () => {
       const newTimeout = 450;
 
-      findFormInput().vm.$emit('input', newTimeout);
-      await nextTick();
+      beforeEach(async () => {
+        findFormInput().vm.$emit('input', newTimeout);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('change')).toEqual([[newTimeout]]);
+      it('emits the change event', () => {
+        expect(wrapper.emitted('change')).toEqual([[newTimeout]]);
+      });
     });
   });
 });

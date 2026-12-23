@@ -20,9 +20,9 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :environme
     let_it_be(:maintainer) { create(:user, developer_of: project) }
     let_it_be(:reporter) { create(:user, reporter_of: project) }
 
-    subject { resolve_agents(params) }
+    subject(:agents) { resolve_agents(params) }
 
-    context 'the current user has access to clusters' do
+    context 'when the current user has access to clusters' do
       let(:current_user) { maintainer }
 
       context 'when no filtering arguments are provided' do
@@ -30,7 +30,7 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :environme
         let_it_be(:agent_2) { create(:cluster_agent, project: project) }
 
         it 'finds all agents' do
-          expect(subject).to contain_exactly(agent_1, agent_2)
+          expect(agents).to contain_exactly(agent_1, agent_2)
         end
       end
 
@@ -48,7 +48,7 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :environme
           let(:has_vulnerabilities) { true }
 
           it 'returns only agents with vulnerabilities' do
-            expect(subject).to contain_exactly(agent_with_vulnerabilities)
+            expect(agents).to contain_exactly(agent_with_vulnerabilities)
           end
         end
 
@@ -56,7 +56,7 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :environme
           let(:has_vulnerabilities) { false }
 
           it 'returns only agents without vulnerabilities' do
-            expect(subject).to contain_exactly(agent_without_vulnerabilities)
+            expect(agents).to contain_exactly(agent_without_vulnerabilities)
           end
         end
       end
@@ -80,7 +80,7 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :environme
             let(:has_workspaces_agent_config) { true }
 
             it 'returns only agents with workspaces_agent_config' do
-              expect(subject).to contain_exactly(agent_with_workspaces_agent_config)
+              expect(agents).to contain_exactly(agent_with_workspaces_agent_config)
             end
           end
 
@@ -88,7 +88,7 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :environme
             let(:has_workspaces_agent_config) { false }
 
             it 'returns only agents without workspaces_agent_config' do
-              expect(subject).to contain_exactly(agent_without_workspaces_agent_config)
+              expect(agents).to contain_exactly(agent_without_workspaces_agent_config)
             end
           end
         end
@@ -112,17 +112,17 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :environme
           let(:has_remote_development_enabled) { true }
 
           it 'returns only agents with workspaces_agent_config' do
-            expect(subject).to contain_exactly(agent_with_enabled_config)
+            expect(agents).to contain_exactly(agent_with_enabled_config)
           end
         end
       end
     end
 
-    context 'the current user does not have access to clusters' do
+    context 'when the current user does not have access to clusters' do
       let(:current_user) { reporter }
 
       it 'returns an empty result' do
-        expect(subject).to be_empty
+        expect(agents).to be_empty
       end
     end
   end

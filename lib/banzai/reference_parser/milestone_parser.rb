@@ -6,12 +6,12 @@ module Banzai
       self.reference_type = :milestone
 
       def references_relation
-        Milestone
+        reference_resolver.records(Milestone)
       end
 
       private
 
-      def can_read_reference?(user, ref_project, node)
+      def can_read_reference?(user, ref_project, _node)
         can?(user, :read_milestone, ref_project)
       end
     end

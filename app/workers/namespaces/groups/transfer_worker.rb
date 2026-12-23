@@ -13,7 +13,8 @@ module Namespaces
       feature_category :groups_and_projects
       urgency :low
 
-      defer_on_database_health_signal :gitlab_main, [:groups], 1.minute
+      defer_on_database_health_signal :gitlab_main, [:namespaces], 1.minute,
+        indicators: Gitlab::Database::HealthStatus::GLOBAL_INDICATORS
 
       LEASE_TIMEOUT = 30.minutes.to_i
 
@@ -44,6 +45,7 @@ module Namespaces
       private
 
       def execute_transfer(group, new_parent_group, user, exclusive_lease)
+        start_time = Gitlab::Metrics::System.monotonic_time
         transfer_started = false
         transfer_succeeded = false
         cancel_stale_transfer_state(group, group_id: group.id)
@@ -52,15 +54,23 @@ module Namespaces
         group.start_transfer!(transition_user: user)
         transfer_started = true
 
-        transfer_successful = ::Groups::TransferService.new(group, user).execute(new_parent_group)
+        service = ::Groups::TransferService.new(group, user)
+        transfer_successful = service.execute(new_parent_group)
 
         if transfer_successful
           transfer_succeeded = true
+          scheduled_at = group.state_metadata&.dig('transfer_scheduled_at')
           group.complete_transfer!
+          ::Gitlab::Metrics::Transfers.observe_end_to_end_transfer_duration(
+            scheduled_at: scheduled_at,
+            namespace_type: 'group'
+          )
           resolve_transfer_failure_todo(group, user, worker_name: self.class.name, group_id: group.id)
+
         else
           create_transfer_failure_todo(group, user, worker_name: self.class.name, group_id: group.id)
-          group.cancel_transfer!
+          discard_failed_transfer_changes(group)
+          group.cancel_transfer!(transfer_error: service.error)
         end
       rescue StandardError => e
 
@@ -69,21 +79,32 @@ module Namespaces
         end
 
         begin
-          cancel_transfer_if_in_progress(group)
+          discard_failed_transfer_changes(group)
+          cancel_transfer_if_in_progress(group, transfer_error: unexpected_error_message)
         rescue StandardError => cancel_error
           Gitlab::AppLogger.error(
-            message: 'Namespaces::Groups::TransferWorker failed to cancel transfer state',
-            group_id: group.id,
-            error: cancel_error.message
+            build_transfer_log_payload(
+              message: 'Namespaces::Groups::TransferWorker failed to cancel transfer state',
+              namespace: group,
+              error: cancel_error,
+              duration_s: elapsed_seconds(start_time),
+              group_id: group.id
+            )
           )
         end
 
         Gitlab::AppLogger.error(
-          message: 'Namespaces::Groups::TransferWorker failed',
-          group_id: group.id,
-          new_parent_group_id: new_parent_group&.id,
-          error: e.message
+          build_transfer_log_payload(
+            message: 'Namespaces::Groups::TransferWorker failed',
+            namespace: group,
+            error: e,
+            duration_s: elapsed_seconds(start_time),
+            group_id: group.id,
+            new_parent_group_id: new_parent_group&.id
+          )
         )
+
+        ::Gitlab::Metrics::Transfers.count_transfer(namespace_type: 'group', result: 'failure')
 
         raise
       ensure
@@ -97,12 +118,19 @@ module Namespaces
         # reset the stale state and release the lock so a subsequent retry can proceed.
         return unless uuid == jid
 
-        cancel_transfer_if_in_progress(group)
+        cancel_transfer_if_in_progress(group, transfer_error: unexpected_error_message)
         exclusive_lease.cancel
       end
 
-      def cancel_transfer_if_in_progress(group)
-        group.cancel_transfer! if group.transfer_in_progress?
+      # The failed service leaves unsaved attribute changes (such as parent_id) on the group, and a
+      # root_ancestor memoized against the new parent. Drop both so cancel_transfer! sees the saved group.
+      def discard_failed_transfer_changes(group)
+        group.reload # rubocop:disable Cop/ActiveRecordAssociationReload -- drops unsaved changes, not an association
+        group.clear_memoization(:root_ancestor)
+      end
+
+      def unexpected_error_message
+        s_('TransferGroup|The transfer failed unexpectedly. Contact your administrator if it continues to fail.')
       end
     end
   end

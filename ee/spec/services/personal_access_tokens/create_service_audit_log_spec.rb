@@ -7,7 +7,7 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
     let_it_be(:user) { create(:user) }
     let_it_be(:organization) { create(:organization) }
 
-    let(:params) { { name: 'admin-token', impersonation: true, scopes: [:api], expires_at: Date.today + 1.month } }
+    let(:params) { { name: 'admin-token', impersonation: true, scopes: [:api], expires_at: Date.current + 1.month } }
 
     context 'when non-admin user' do
       context 'when user creates their own token' do

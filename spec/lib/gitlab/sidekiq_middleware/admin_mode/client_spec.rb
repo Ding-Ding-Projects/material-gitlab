@@ -14,15 +14,17 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Client, :request_store do
   let(:job) { {} }
   let(:queue) { :test }
 
+  subject(:middleware) { described_class.new }
+
   it 'yields block' do
     expect do |b|
-      subject.call(worker, job, queue, nil, &b)
+      middleware.call(worker, job, queue, nil, &b)
     end.to yield_control.once
   end
 
   context 'user is a regular user' do
     it 'no admin mode field in payload' do
-      subject.call(worker, job, queue, nil) { nil }
+      middleware.call(worker, job, queue, nil) { nil }
 
       expect(job).not_to include('admin_mode_user_id')
     end
@@ -33,7 +35,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Client, :request_store do
 
     context 'admin mode disabled' do
       it 'no admin mode field in payload' do
-        subject.call(worker, job, queue, nil) { nil }
+        middleware.call(worker, job, queue, nil) { nil }
 
         expect(job).not_to include('admin_mode_user_id')
       end
@@ -46,7 +48,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Client, :request_store do
 
       context 'when sidekiq required context not set' do
         it 'no admin mode field in payload' do
-          subject.call(worker, job, queue, nil) { nil }
+          middleware.call(worker, job, queue, nil) { nil }
 
           expect(job).not_to include('admin_mode_user_id')
         end
@@ -55,7 +57,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Client, :request_store do
       context 'when user stored in current request' do
         it 'has admin mode field in payload' do
           Gitlab::Auth::CurrentUserMode.with_current_admin(admin) do
-            subject.call(worker, job, queue, nil) { nil }
+            middleware.call(worker, job, queue, nil) { nil }
 
             expect(job).to include('admin_mode_user_id' => admin.id)
           end
@@ -65,7 +67,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Client, :request_store do
       context 'when bypassing session' do
         it 'has admin mode field in payload' do
           Gitlab::Auth::CurrentUserMode.bypass_session!(admin.id) do
-            subject.call(worker, job, queue, nil) { nil }
+            middleware.call(worker, job, queue, nil) { nil }
 
             expect(job).to include('admin_mode_user_id' => admin.id)
           end
@@ -81,12 +83,12 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Client, :request_store do
 
     it 'yields block' do
       expect do |b|
-        subject.call(worker, job, queue, nil, &b)
+        middleware.call(worker, job, queue, nil, &b)
       end.to yield_control.once
     end
 
     it 'no admin mode field in payload' do
-      subject.call(worker, job, queue, nil) { nil }
+      middleware.call(worker, job, queue, nil) { nil }
 
       expect(job).not_to include('admin_mode_user_id')
     end

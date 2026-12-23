@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Security::ScanResultPolicies::ApprovalSettings, feature_category: :security_policy_management do
   describe '#prevent_approval_by_author' do

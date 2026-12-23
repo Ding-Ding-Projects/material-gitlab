@@ -16,7 +16,10 @@ module EE
         def open_epics_count
           return unless namespace.is_a?(Group)
 
-          ::Groups::EpicsCountService.new(namespace, context[:current_user]).count
+          ::Groups::EpicsCountService.new(namespace, context[:current_user], fast_timeout: true).count
+        rescue ::ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- used with fast_read_statement_timeout to prevent this count from slowing down the rest of the request
+          ::Gitlab::ErrorTracking.log_exception(e, group_id: namespace.id, query: 'group_sidebar_epics_count')
+          nil
         end
       end
     end

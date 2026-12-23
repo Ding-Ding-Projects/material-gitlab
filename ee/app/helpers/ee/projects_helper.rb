@@ -3,6 +3,7 @@
 module EE
   module ProjectsHelper
     extend ::Gitlab::Utils::Override
+    include ::Gitlab::Utils::StrongMemoize
 
     override :sidebar_operations_paths
     def sidebar_operations_paths
@@ -39,14 +40,14 @@ module EE
         requestCveAvailable: ::Gitlab.com?,
         cveIdRequestHelpPath: help_page_path('user/application_security/cve_id_request.md'),
         sppRepositoryPipelineAccessLocked: project.project_setting.spp_repository_pipeline_access_locked?,
-        policySettingsAvailable: project.licensed_feature_available?(:security_orchestration_policies) &&
+        policySettingsAvailable: ::Security::PolicyAvailability.any_available?(project) &&
           ::Security::OrchestrationPolicyConfiguration.policy_management_project?(project),
         projectId: project.id
       }.merge(bot_access_settings_data(project)))
     end
 
     def bot_access_settings_data(project)
-      unless project.licensed_feature_available?(:security_orchestration_policies)
+      unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
         return { botAccessSettingsAvailable: false }
       end
 
@@ -59,14 +60,6 @@ module EE
 
     override :gitlab_duo_settings_data
     def gitlab_duo_settings_data(project)
-      governance_path =
-        if project.root_ancestor.is_a?(::Group) &&
-            project.licensed_ai_features_available? &&
-            ::Feature.enabled?(:gitlab_duo_governance_settings, project.root_ancestor) &&
-            can?(current_user, :read_ai_tool_rule, project.root_ancestor)
-          project_settings_gitlab_duo_governance_index_path(project)
-        end
-
       super.merge({
         duoFeaturesEnabled: project.project_setting.duo_features_enabled?,
         licensedAiFeaturesAvailable: project.licensed_ai_features_available?,
@@ -76,23 +69,38 @@ module EE
         duoContextExclusionSettings: project.project_setting.duo_context_exclusion_settings || {},
         initialDuoRemoteFlowsAvailability: project.duo_remote_flows_enabled,
         initialDuoFoundationalFlowsAvailability: project.duo_foundational_flows_enabled,
+        initialDuoScheduledTriggersAvailability: project.duo_scheduled_triggers_enabled,
         initialDuoSastFalsePositiveDetectionEnabled: project.duo_sast_fp_detection_enabled,
         initialDuoSecretDetectionFpEnabled: project.duo_secret_detection_fp_enabled,
         initialDuoDependencyBumpBreakingChangesEnabled: project.duo_dependency_bump_breaking_changes_enabled,
         projectFullPath: project.full_path,
         projectGlobalId: project.to_global_id.to_s,
         initialDuoSastVrWorkflowEnabled: project.duo_sast_vr_workflow_enabled,
+        initialDuoVulnerabilityContextAnalysisEnabled:
+          project.project_setting.duo_vulnerability_context_analysis_enabled,
         ultimateFeaturesAvailable: project.root_ancestor.licensed_feature_available?(:ai_features),
-        initialToolApprovalForSessionEnabled: project.project_setting.tool_approval_for_session_enabled?,
-        toolApprovalForSessionLocked: project.project_setting.tool_approval_for_session_enabled_locked?,
-        dapSessionTrackingAvailable: project.project_setting.dap_session_tracking_available?,
-        initialDapSessionTrackingEnabled: project.project_setting.dap_session_tracking_enabled?,
-        aiAuditEventsStorageEnabled: project.project_setting.ai_audit_events_storage_enabled?,
-        governancePath: governance_path,
-        duoReadinessAvailable: duo_readiness_available?,
         duoReadiness: duo_readiness_data(project),
+        duoOrbit: duo_orbit_data(project),
+        duoMcp: duo_mcp_data(project),
         visibleSettings: gitlab_duo_visible_settings(project)
-      })
+      }.merge(duo_agent_platform_settings_data(project)))
+    end
+
+    # Data for the AI Governance section on the project Secure settings page.
+    #
+    # @return [Hash]
+    def project_ai_governance_settings_data(project)
+      {
+        ai_governance_enabled: project.ai_governance_enabled.to_s,
+        ai_governance_cascading_settings: ai_governance_cascading_settings_json(project, :ai_governance_enabled),
+        ai_audit_events_storage_enabled: project.ai_audit_events_storage_enabled.to_s,
+        ai_audit_events_storage_cascading_settings:
+          ai_governance_cascading_settings_json(project, :ai_audit_events_storage_enabled),
+        can_update_ai_audit_events_storage: can?(current_user, :update_storage_ai_audit_events, project).to_s,
+        can_lock: 'false',
+        param_key: 'project',
+        update_path: ai_governance_project_settings_secure_path(project)
+      }.merge(project_ai_governance_sub_settings_data(project))
     end
 
     override :default_url_to_repo
@@ -176,7 +184,7 @@ module EE
     end
 
     def can_change_push_rule?(push_rule, rule, context)
-      return true if push_rule.is_a?(OrganizationPushRule) || push_rule.global?
+      return true if push_rule.is_a?(OrganizationPushRule)
 
       can?(current_user, :"change_#{rule}", context)
     end
@@ -203,6 +211,18 @@ module EE
       return false unless project.builds_enabled?
 
       project.feature_available?(:merge_trains)
+    end
+
+    override :project_general_settings_data
+    def project_general_settings_data(project)
+      can_edit_repository_size_limit = current_user&.can_admin_all_resources? &&
+        License.feature_available?(:repository_size_limit)
+
+      super.merge(
+        can_edit_repository_size_limit: can_edit_repository_size_limit.to_s,
+        repository_size_limit_value: can_edit_repository_size_limit ? project.repository_size_limit.try(:to_mb) : nil,
+        repository_size_limit_lfs_enabled: project.lfs_enabled?.to_s
+      )
     end
 
     def size_limit_message(project)
@@ -236,7 +256,7 @@ module EE
     override :show_built_in_project_templates_tab?
     def show_built_in_project_templates_tab?
       if @parent_group.is_a?(::Group)
-        @parent_group.allow_built_in_project_templates?
+        ::Projects::GroupTemplateAvailability.new(@parent_group).allow_built_in_project_templates?
       else
         ::Gitlab::CurrentSettings.current_application_settings
           .allow_instance_built_in_project_templates?
@@ -260,7 +280,8 @@ module EE
     def base_project_security_dashboard_config(project)
       {
         has_vulnerabilities: 'false',
-        has_jira_vulnerabilities_integration_enabled: project.configured_to_create_issues_from_vulnerabilities?.to_s,
+        has_jira_vulnerabilities_integration_enabled:
+          (project.jira_integration&.configured_to_create_issues_from_vulnerabilities? || false).to_s,
         empty_state_svg_path: image_path('illustrations/empty-state/empty-secure-md.svg'),
         project_security_vulnerabilities_path: project_security_vulnerability_report_index_path(project),
         security_dashboard_empty_svg_path: image_path('illustrations/empty-state/empty-secure-md.svg'),
@@ -270,6 +291,11 @@ module EE
         project_public: project.public?.to_s,
         security_configuration_path: project_security_configuration_path(@project),
         can_admin_vulnerability: can?(current_user, :admin_vulnerability, project).to_s,
+        can_confirm_vulnerability: can?(current_user, :confirm_vulnerability, project).to_s,
+        can_resolve_vulnerability: can?(current_user, :resolve_vulnerability, project).to_s,
+        can_revert_vulnerability: can?(current_user, :revert_vulnerability, project).to_s,
+        can_dismiss_vulnerability: can?(current_user, :dismiss_vulnerability, project).to_s,
+        can_update_vulnerability_severity: can?(current_user, :update_vulnerability_severity, project).to_s,
         new_vulnerability_path: new_project_security_vulnerability_path(@project),
         dismissal_descriptions: dismissal_descriptions.to_json,
         hide_third_party_offers: ::Gitlab::CurrentSettings.current_application_settings.hide_third_party_offers?.to_s,
@@ -292,9 +318,16 @@ module EE
         vulnerability_quota: vulnerability_quota_information(project),
         validity_checks_enabled: project.security_setting&.validity_checks_enabled&.to_s || 'false',
         manage_duo_settings_path: edit_project_path(project, anchor: 'js-gitlab-duo-settings'),
+        scan_profiles_path: project_security_configuration_path(project, tab: 'automated-triage-and-remediation'),
         experiment_features_enabled: (!!project.root_ancestor&.experiment_features_enabled).to_s,
         duo_agent_platform_available: ::Ai::DuoWorkflow.duo_agent_platform_available?(project).to_s,
-        duo_sast_fp_detection_enabled: project.duo_sast_fp_detection_enabled.to_s
+        duo_sast_fp_detection_enabled: project.duo_sast_fp_detection_enabled.to_s,
+        duo_vulnerability_context_analysis_enabled:
+          project.project_setting.duo_vulnerability_context_analysis_enabled.to_s,
+        show_vulnerability_management_bundle_trial_banner:
+          ::Feature.enabled?(:vulnerability_management_bundle_trial, project.root_ancestor).to_s,
+        can_start_vulnerability_management_bundle_trial:
+          can?(current_user, :start_vulnerability_management_bundle_trial, project.root_ancestor).to_s
       }
 
       config.merge!(security_dashboard_default_tracked_ref_data(project))
@@ -381,7 +414,6 @@ module EE
       return {} unless show_compliance_frameworks_info?(project)
 
       framework_data = {
-        has_compliance_framework_feature: License.feature_available?(:compliance_framework).to_s,
         frameworks: []
       }
 
@@ -420,7 +452,7 @@ module EE
     end
 
     def can_use_pages_parallel_deployments?(project)
-      current_user.can?(:update_pages, project) &&
+      Ability.allowed?(current_user, :update_pages, project) &&
         License.feature_available?(:pages_multiple_versions) &&
         project.pages_parallel_deployments_limit > 0 &&
         project.pages_parallel_deployments_count > 0
@@ -442,32 +474,141 @@ module EE
       "#{project_usage_quotas_path(project)}#pages-deployments-usage-tab"
     end
 
-    private
+    override :empty_repository_first_files_description
+    def empty_repository_first_files_description(project)
+      return super if !project.mirror? || empty_repository_read_only?(project)
 
-    def duo_readiness_available?
-      ::Feature.enabled?(:duo_agent_readiness_settings, current_user, type: :wip)
+      _('Files appear here after the pull mirror updates from its source.')
     end
 
-    # The guards mirror the card's render conditions, so the runner reads are only paid
-    # when the card actually renders.
-    def duo_readiness_data(project)
-      return {} unless duo_readiness_available?
-      return {} if ::Ai::AmazonQ.connected?
-      return {} unless can?(current_user, :update_duo_setting, project)
+    private
 
-      readiness = ::Ai::DuoWorkflow::ProjectReadiness.new(project)
+    # rubocop:disable GitlabSecurity/PublicSend -- attribute names from a frozen constant
+    def project_ai_governance_sub_settings_data(project)
+      ::Ai::Governance::SubSettings::SETTINGS.each_with_object({}) do |setting, data|
+        data[setting] = project.public_send(setting).to_s
+        data[:"#{setting.to_s.delete_suffix('_enabled')}_cascading_settings"] =
+          ai_governance_cascading_settings_json(project, setting)
+      end
+    end
+    # rubocop:enable GitlabSecurity/PublicSend
+
+    def ai_governance_cascading_settings_json(project, attribute)
+      project_cascading_namespace_settings_popover_data(attribute, project, method(:edit_group_path)).to_json
+    end
+
+    def duo_agent_platform_settings_data(project)
+      {
+        initialToolApprovalForSessionEnabled: project.project_setting.tool_approval_for_session_enabled?,
+        toolApprovalForSessionLocked: project.project_setting.tool_approval_for_session_enabled_locked?,
+        duoAutoModeAvailable: ::Feature.enabled?(:duo_auto_mode, project.root_ancestor, type: :beta),
+        initialDuoAutoModeEnabled: project.project_setting.duo_auto_mode_enabled?,
+        duoAutoModeLocked: project.project_setting.duo_auto_mode_enabled_locked?,
+        dapSessionTrackingAvailable: project.project_setting.dap_session_tracking_available?,
+        initialDapSessionTrackingEnabled: project.project_setting.dap_session_tracking_enabled?,
+        aiAuditEventsStorageAvailable: true,
+        aiAuditEventsStorageEnabled: project.project_setting.ai_audit_events_storage_enabled?
+      }
+    end
+
+    # Mirrors the card's render conditions, so the readiness reads are only paid
+    # when the card actually renders.
+    def duo_readiness_card_renderable?(project)
+      !::Ai::AmazonQ.connected? && can?(current_user, :update_duo_setting, project)
+    end
+
+    def duo_readiness_data(project)
+      return {} unless duo_readiness_card_renderable?(project)
+
+      readiness = ::Ai::DuoWorkflow::ProjectReadiness.new(project, current_user)
+      agent_config_merge_request = readiness.agent_config_merge_request
 
       {
         platformEnabled: readiness.platform_enabled?,
-        runnerAvailable: readiness.runner_available?,
-        # The client appends ?tab= from usableRunnerType. Not project_runners_path,
-        # which redirects here and drops the query string.
-        usableRunnerType: readiness.usable_runner_type,
+        # No runner state here: the runner row loads it after first paint through the
+        # duoWorkflowRunnerAvailable field, so the page request never pays for the scan.
         runnersPath: project_settings_ci_cd_path(project, anchor: 'js-runners-settings'),
+        agentConfigPresent: readiness.agent_config_present?,
+        agentConfigPath: duo_readiness_agent_config_path(project, readiness),
+        agentConfigMergeRequestPath:
+          agent_config_merge_request && project_merge_request_path(project, agent_config_merge_request),
+        agentConfigWorkflowId: readiness.agent_config_workflow_id,
+        generateAvailable: readiness.generate_available?,
+        repositoryEmpty: readiness.repository_empty?,
+        canGenerate: can?(current_user, :update_duo_setting, project),
+        generatePath: project_settings_gitlab_duo_agent_config_path(project),
         isSaas: ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions),
         groupSettingsPath: duo_settings_path_for(project.root_ancestor),
-        adminSettingsPath: can?(current_user, :admin_all_resources) ? admin_gitlab_duo_path : nil
+        adminSettingsPath: can?(current_user, :admin_all_resources) ? admin_gitlab_duo_path : nil,
+        rootGroupName: project.root_ancestor.is_a?(Group) ? project.root_ancestor.name : nil,
+        foundationalFlows: duo_readiness_foundational_flows(project),
+        foundationalAgents: duo_readiness_foundational_agents(project)
       }
+    end
+
+    # The foundational flows the top-level group picked. Projects cannot change the pick, so the
+    # card lists it read-only, the way a subgroup's card does.
+    def duo_readiness_foundational_flows(project)
+      root_ancestor = project.root_ancestor
+      return [] unless root_ancestor.is_a?(Group)
+
+      flows = ::Ai::DuoSettings::FoundationalFlowsPresenter.new(root_ancestor)
+      return [] unless flows.readiness_card_enabled?
+
+      flows.selected_flows.map do |flow|
+        { name: flow.translated_display_name, reference: flow.foundational_flow_reference }
+      end
+    end
+
+    # The foundational agents the top-level group turned on. Only a GitLab.com top-level group picks
+    # them, so the card lists them read-only, the way a subgroup's card does. Nil when there is no such
+    # group to report: the card then shows no row, where an empty list says the group turned none on.
+    def duo_readiness_foundational_agents(project)
+      root_ancestor = project.root_ancestor
+      return unless root_ancestor.is_a?(Group) && ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+      agents = ::Ai::DuoSettings::FoundationalAgentsPresenter.new(root_ancestor, current_user: current_user)
+      return unless agents.readiness_card_enabled?
+
+      agents.selected_statuses.map { |status| { name: status[:name], reference: status[:reference] } }
+    end
+
+    def duo_orbit_data(project)
+      return {} unless duo_readiness_card_renderable?(project)
+      return {} unless ::Analytics::KnowledgeGraph.enabled_for?(current_user)
+
+      root_ancestor = project.root_ancestor
+      return {} unless root_ancestor.is_a?(Group)
+      return {} unless ::Analytics::Orbit::Billing.account_for(root_ancestor).eligible?
+
+      {
+        enabled: project.knowledge_graph_indexing_enabled?,
+        canEnable: can?(current_user, :update_knowledge_graph_setting, root_ancestor),
+        canStartTrial: can?(current_user, :start_orbit_trial, root_ancestor),
+        rootGroupPath: root_ancestor.full_path,
+        graphPath: dashboard_orbit_path,
+        settingsPath: group_settings_orbit_path(root_ancestor)
+      }
+    end
+
+    # The count is deliberately absent: the row loads it after first paint via the
+    # duoMcpServersCount GraphQL field, so the settings page request never pays for it.
+    def duo_mcp_data(project)
+      return {} unless duo_readiness_card_renderable?(project)
+      return {} unless can?(current_user, :read_ai_catalog_mcp_server, project)
+
+      {
+        serversPath: project_automate_mcp_servers_path(project)
+      }
+    end
+
+    def duo_readiness_agent_config_path(project, readiness)
+      return unless readiness.agent_config_present?
+
+      project_blob_path(
+        project,
+        tree_join(project.default_branch_or_main, ::Ai::DuoWorkflow::ProjectReadiness::AGENT_CONFIG_PATH)
+      )
     end
 
     def gitlab_duo_visible_settings(project)
@@ -475,18 +616,7 @@ module EE
 
       return [] unless can?(current_user, :update_sec_ai_workflow_settings, project)
 
-      settings = []
-      settings << 'duoSastVrWorkflowEnabled' if ::Feature.enabled?(:update_sast_vr_setting_permission, project)
-
-      settings << 'duoSastFalsePositiveDetectionEnabled' if ::Feature.enabled?(
-        :update_false_positive_detection_setting_permission,
-        project)
-
-      settings << 'duoSecretDetectionFpEnabled' if ::Feature.enabled?(
-        :update_false_positive_detection_setting_permission,
-        project)
-
-      settings
+      %w[duoSastVrWorkflowEnabled duoSastFalsePositiveDetectionEnabled duoSecretDetectionFpEnabled]
     end
 
     def security_dashboard_default_tracked_ref_data(project)
@@ -505,7 +635,7 @@ module EE
     end
 
     def security_dashboard_pipeline_data(project)
-      pipeline = project.latest_ingested_security_pipeline
+      pipeline = project.vulnerability_statistic&.pipeline
       sbom_pipeline = project.latest_ingested_sbom_pipeline
 
       pipelines = {}
@@ -540,10 +670,12 @@ module EE
     end
 
     def vulnerability_quota_information(project)
+      quota = ::Vulnerabilities::Quota.new(project)
+
       {
-        full: project.vulnerability_quota.full?.to_s,
-        critical: project.vulnerability_quota.critical?.to_s,
-        exceeded: project.vulnerability_quota.exceeded?.to_s
+        full: quota.full?.to_s,
+        critical: quota.critical?.to_s,
+        exceeded: quota.exceeded?.to_s
       }
     end
   end

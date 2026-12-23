@@ -17,9 +17,7 @@ describe('DastVariablesModal', () => {
   let wrapper;
 
   const descriptionLinkMock = 'More details [here](https://example.com)';
-  const descriptionMock = {
-    message: 'More details',
-  };
+  const descriptionMock = 'More details';
 
   const variableMock = {
     id: 'DAST_ACTIVE_SCAN_TIMEOUT',
@@ -65,27 +63,46 @@ describe('DastVariablesModal', () => {
     expect(findValueInput().exists()).toBe(false);
   });
 
-  it('does not emit event when modal is submitted with invalid `variable` data', async () => {
-    const preventDefault = jest.fn();
-    await findModal().vm.$emit('primary', { preventDefault });
-    expect(preventDefault).toHaveBeenCalled();
-    expect(wrapper.emitted('add-variable')).toBeUndefined();
-    expect(wrapper.emitted('update-variable')).toBeUndefined();
+  describe('when modal is submitted with invalid `variable` data', () => {
+    let preventDefault;
+
+    beforeEach(async () => {
+      preventDefault = jest.fn();
+      await findModal().vm.$emit('primary', { preventDefault });
+    });
+
+    it('does not emit event', () => {
+      expect(preventDefault).toHaveBeenCalled();
+      expect(wrapper.emitted('add-variable')).toBeUndefined();
+      expect(wrapper.emitted('update-variable')).toBeUndefined();
+    });
   });
 
-  it('does not emit event when modal is submitted with invalid `value` data', async () => {
-    const preventDefault = jest.fn();
-    await findVariableSelector().vm.$emit('select', 'DAST_ACTIVE_SCAN_TIMEOUT');
-    await findModal().vm.$emit('primary', { preventDefault });
-    expect(preventDefault).toHaveBeenCalled();
-    expect(wrapper.emitted('add-variable')).toBeUndefined();
-    expect(wrapper.emitted('update-variable')).toBeUndefined();
+  describe('when modal is submitted with invalid `value` data', () => {
+    let preventDefault;
+
+    beforeEach(async () => {
+      preventDefault = jest.fn();
+      await findVariableSelector().vm.$emit('select', 'DAST_ACTIVE_SCAN_TIMEOUT');
+      await findModal().vm.$emit('primary', { preventDefault });
+    });
+
+    it('does not emit event', () => {
+      expect(preventDefault).toHaveBeenCalled();
+      expect(wrapper.emitted('add-variable')).toBeUndefined();
+      expect(wrapper.emitted('update-variable')).toBeUndefined();
+    });
   });
 
-  it('emits resetModal event when modal is closed', async () => {
-    await findModal().vm.$emit('hidden');
-    await nextTick();
-    expect(findModal().props('visible')).toBe(false);
+  describe('when modal is closed', () => {
+    beforeEach(async () => {
+      await findModal().vm.$emit('hidden');
+      await nextTick();
+    });
+
+    it('emits resetModal event', () => {
+      expect(findModal().props('visible')).toBe(false);
+    });
   });
 
   it('displays DAST variable dropdown', () => {
@@ -99,7 +116,7 @@ describe('DastVariablesModal', () => {
       variable: { ...variableMock, description: descriptionLinkMock },
     });
 
-    expect(findAllFormsGroups().at(1).attributes('label')).toBe('Value');
+    expect(findAllFormsGroups().at(1).props('label')).toBe('Value');
     expect(wrapper.html()).toContain('More details <a href="https://example.com">here</a>');
   });
 
@@ -108,7 +125,7 @@ describe('DastVariablesModal', () => {
       variable: variableMock,
     });
 
-    expect(findAllFormsGroups().at(1).attributes('label')).toBe('Value');
+    expect(findAllFormsGroups().at(1).props('label')).toBe('Value');
     expect(wrapper.html()).not.toContain('<a href');
   });
 
@@ -129,57 +146,84 @@ describe('DastVariablesModal', () => {
   });
 
   describe('on create mode', () => {
-    it('should display only one form-group when the modal is open', () => {
-      expect(findAllFormsGroups()).toHaveLength(1);
+    describe('when the modal is open', () => {
+      it('should display only one form-group', () => {
+        expect(findAllFormsGroups()).toHaveLength(1);
+      });
     });
 
-    it('displays radio buttons when a boolean variable is selected', async () => {
-      await findVariableSelector().vm.$emit('select', 'DAST_AUTH_CLEAR_INPUT_FIELDS');
-      expect(findRadioGroup().exists()).toBe(true);
+    describe('when a boolean variable is selected', () => {
+      beforeEach(async () => {
+        await findVariableSelector().vm.$emit('select', 'DAST_AUTH_CLEAR_INPUT_FIELDS');
+      });
+
+      it('displays radio buttons', () => {
+        expect(findRadioGroup().exists()).toBe(true);
+      });
     });
 
-    it('displays form input when variable is not boolean or selector (for non-selector type)', async () => {
-      await findVariableSelector().vm.$emit('select', 'DAST_ACTIVE_SCAN_TIMEOUT');
-      expect(findValueInput().exists()).toBe(true);
+    describe('when variable is not boolean or selector (for non-selector type)', () => {
+      beforeEach(async () => {
+        await findVariableSelector().vm.$emit('select', 'DAST_ACTIVE_SCAN_TIMEOUT');
+      });
+
+      it('displays form input', () => {
+        expect(findValueInput().exists()).toBe(true);
+      });
     });
 
-    it('displays textarea when variable type is selector', async () => {
-      await findVariableSelector().vm.$emit('select', 'DAST_AUTH_BEFORE_LOGIN_ACTIONS');
-      expect(findFormTextArea().exists()).toBe(true);
+    describe('when variable type is selector', () => {
+      beforeEach(async () => {
+        await findVariableSelector().vm.$emit('select', 'DAST_AUTH_BEFORE_LOGIN_ACTIONS');
+      });
+
+      it('displays textarea', () => {
+        expect(findFormTextArea().exists()).toBe(true);
+      });
     });
 
-    it('does not display any form input when type is null', async () => {
-      await findVariableSelector().vm.$emit('select', null);
-      expect(findAllFormsGroups().exists()).toBe(true);
-      expect(findAllFormsGroups()).toHaveLength(1);
+    describe('when type is null', () => {
+      beforeEach(async () => {
+        await findVariableSelector().vm.$emit('select', null);
+      });
+
+      it('does not display any form input', () => {
+        expect(findAllFormsGroups().exists()).toBe(true);
+        expect(findAllFormsGroups()).toHaveLength(1);
+      });
     });
 
-    it('emits add-variable event when modal is submitted with valid data', async () => {
-      createComponent(
-        {},
-        {
-          GlModal: {
-            template:
-              '<div><slot name="modal-title"></slot><slot></slot><slot name="modal-footer"></slot></div>',
-            methods: {
-              hide: jest.fn(),
+    describe('when modal is submitted with valid data', () => {
+      beforeEach(async () => {
+        createComponent(
+          {},
+          {
+            GlModal: {
+              template:
+                '<div><slot name="modal-title"></slot><slot></slot><slot name="modal-footer"></slot></div>',
+              methods: {
+                hide: jest.fn(),
+              },
             },
           },
-        },
-      );
-      await findVariableSelector().vm.$emit('select', 'DAST_ACTIVE_SCAN_TIMEOUT');
-      await findValueInput().vm.$emit('input', '120');
-      findSubmitButton().vm.$emit('click');
-      expect(wrapper.emitted('update-variable')).toBeUndefined();
-      expect(wrapper.emitted('add-variable')).toHaveLength(1);
-      expect(wrapper.emitted('add-variable')).toEqual([
-        [
-          {
-            variable: 'DAST_ACTIVE_SCAN_TIMEOUT',
-            value: '120',
-          },
-        ],
-      ]);
+        );
+        await findVariableSelector().vm.$emit('select', 'DAST_ACTIVE_SCAN_TIMEOUT');
+        await findValueInput().vm.$emit('input', '120');
+        findSubmitButton().vm.$emit('click');
+      });
+
+      it('emits add-variable event', () => {
+        expect(wrapper.emitted('update-variable')).toBeUndefined();
+        expect(wrapper.emitted('add-variable')).toHaveLength(1);
+        expect(wrapper.emitted('add-variable')).toEqual([
+          [
+            {
+              variable: 'DAST_ACTIVE_SCAN_TIMEOUT',
+              value: '120',
+            },
+          ],
+        ]);
+      });
     });
   });
 
@@ -204,94 +248,124 @@ describe('DastVariablesModal', () => {
       expect(findDeleteButton().exists()).toBe(true);
     });
 
-    it('displays radio buttons when a boolean variable is selected', async () => {
-      createComponent({
-        variable: {
-          id: 'DAST_AUTH_CLEAR_INPUT_FIELDS',
-          value: 'true',
-          type: 'boolean',
-          description: descriptionMock,
-        },
+    describe('when a boolean variable is selected', () => {
+      beforeEach(async () => {
+        createComponent({
+          variable: {
+            id: 'DAST_AUTH_CLEAR_INPUT_FIELDS',
+            value: 'true',
+            type: 'boolean',
+            description: descriptionMock,
+          },
+        });
+        await nextTick();
       });
-      await nextTick();
-      expect(findRadioGroup().exists()).toBe(true);
-      expect(findAllFormRadio()).toHaveLength(2);
-    });
 
-    it('displays form input when variable is not boolean or selector (for non-selector type)', async () => {
-      createComponent({
-        variable: {
-          id: 'DAST_ACTIVE_SCAN_TIMEOUT',
-          value: '3h',
-          type: 'Duration string',
-          description: descriptionMock,
-        },
+      it('displays radio buttons', () => {
+        expect(findRadioGroup().exists()).toBe(true);
+        expect(findAllFormRadio()).toHaveLength(2);
       });
-      await nextTick();
-      expect(findValueInput().exists()).toBe(true);
     });
 
-    it('displays textarea when variable type is selector', async () => {
-      createComponent({
-        variable: {
-          id: 'DAST_AUTH_BEFORE_LOGIN_ACTIONS',
-          value: 'css:.user',
-          type: 'selector',
-          description: descriptionMock,
-        },
+    describe('when variable is not boolean or selector (for non-selector type)', () => {
+      beforeEach(async () => {
+        createComponent({
+          variable: {
+            id: 'DAST_ACTIVE_SCAN_TIMEOUT',
+            value: '3h',
+            type: 'Duration string',
+            description: descriptionMock,
+          },
+        });
+        await nextTick();
       });
-      await nextTick();
-      expect(findFormTextArea().exists()).toBe(true);
+
+      it('displays form input', () => {
+        expect(findValueInput().exists()).toBe(true);
+      });
     });
 
-    it('does not display any form input when type is null', () => {
-      createComponent({ variable: { type: null } });
-      expect(findAllFormsGroups().exists()).toBe(true);
-      expect(findAllFormsGroups()).toHaveLength(1);
+    describe('when variable type is selector', () => {
+      beforeEach(async () => {
+        createComponent({
+          variable: {
+            id: 'DAST_AUTH_BEFORE_LOGIN_ACTIONS',
+            value: 'css:.user',
+            type: 'selector',
+            description: descriptionMock,
+          },
+        });
+        await nextTick();
+      });
+
+      it('displays textarea', () => {
+        expect(findFormTextArea().exists()).toBe(true);
+      });
     });
 
-    it('emits update-variable event when modal is submitted with valid data', () => {
-      createComponent(
-        {
-          variable: variableMock,
-        },
-        {
-          GlModal: {
-            template: '<div><slot name="modal-footer"></slot></div>',
-            methods: {
-              hide: jest.fn(),
-              show: jest.fn(),
+    describe('when type is null', () => {
+      beforeEach(() => {
+        createComponent({ variable: { type: null } });
+      });
+
+      it('does not display any form input', () => {
+        expect(findAllFormsGroups().exists()).toBe(true);
+        expect(findAllFormsGroups()).toHaveLength(1);
+      });
+    });
+
+    describe('when modal is submitted with valid data', () => {
+      beforeEach(() => {
+        createComponent(
+          {
+            variable: variableMock,
+          },
+          {
+            GlModal: {
+              template: '<div><slot name="modal-footer"></slot></div>',
+              methods: {
+                hide: jest.fn(),
+                show: jest.fn(),
+              },
             },
           },
-        },
-      );
-      wrapper.vm.editVariable();
-      findSubmitButton().vm.$emit('click');
-      expect(wrapper.emitted('update-variable')).toHaveLength(1);
-      expect(wrapper.emitted('add-variable')).toBeUndefined();
+        );
+        wrapper.vm.editVariable();
+        findSubmitButton().vm.$emit('click');
+      });
+
+      it('emits update-variable event', () => {
+        expect(wrapper.emitted('update-variable')).toHaveLength(1);
+        expect(wrapper.emitted('add-variable')).toBeUndefined();
+      });
     });
 
-    it('emits delete-variable event when the delete button is clicked', async () => {
-      createComponent(
-        {
-          variable: variableMock,
-        },
-        {
-          GlModal: {
-            template: '<div><slot name="modal-footer"></slot></div>',
-            methods: {
-              hide: jest.fn(),
-              show: jest.fn(),
+    describe('when the delete button is clicked', () => {
+      beforeEach(async () => {
+        createComponent(
+          {
+            variable: variableMock,
+          },
+          {
+            GlModal: {
+              template: '<div><slot name="modal-footer"></slot></div>',
+              methods: {
+                hide: jest.fn(),
+                show: jest.fn(),
+              },
             },
           },
-        },
-      );
-      wrapper.vm.editVariable();
-      await nextTick();
-      findDeleteButton().vm.$emit('click');
-      expect(wrapper.emitted('delete-variable')).toEqual([
-        [{ variable: variableMock.id, value: variableMock.value }],
-      ]);
+        );
+        wrapper.vm.editVariable();
+        await nextTick();
+        findDeleteButton().vm.$emit('click');
+      });
+
+      it('emits delete-variable event', () => {
+        expect(wrapper.emitted('delete-variable')).toEqual([
+          [{ variable: variableMock.id, value: variableMock.value }],
+        ]);
+      });
     });
 
     it('while `preSelectedVariables`, the items array should exclude those values', () => {

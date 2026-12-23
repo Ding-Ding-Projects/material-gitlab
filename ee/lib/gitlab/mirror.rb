@@ -22,8 +22,7 @@ module Gitlab
         destroy_cron_job!
         return if Gitlab::Geo.connected? && Gitlab::Geo.secondary?
 
-        # TODO: make shard-aware. See https://gitlab.com/gitlab-com/gl-infra/scalability/-/issues/3430
-        SidekiqSharding::Validator.allow_unrouted_sidekiq_calls do
+        Sidekiq::Client.via(sidekiq_redis_pool) do
           Sidekiq::Cron::Job.create(
             name: 'update_all_mirrors_worker',
             cron: SCHEDULER_CRON,
@@ -100,13 +99,22 @@ module Gitlab
       private
 
       def update_all_mirrors_cron_job
-        SidekiqSharding::Validator.allow_unrouted_sidekiq_calls do
-          Sidekiq::Cron::Job.find("update_all_mirrors_worker")
-        end
+        Sidekiq::Cron::Job.find("update_all_mirrors_worker")
+      end
+
+      # Sidekiq::Cron::Job config isn't tied to a specific worker's `store` option, so it
+      # always lives on the main shard, same as everything does before sharding is enabled.
+      def sidekiq_redis_pool
+        _, pool = Gitlab::SidekiqSharding::Router.get_shard_instance( # rubocop:disable Cop/RedisQueueUsage -- assigning a constant is acceptable
+          Gitlab::Redis::Queues::SIDEKIQ_MAIN_SHARD_INSTANCE_NAME
+        )
+        pool
       end
 
       def destroy_cron_job!
-        update_all_mirrors_cron_job&.destroy
+        Sidekiq::Client.via(sidekiq_redis_pool) do
+          update_all_mirrors_cron_job&.destroy
+        end
       end
     end
   end

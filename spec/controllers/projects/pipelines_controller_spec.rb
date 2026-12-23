@@ -28,254 +28,12 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
     end
   end
 
-  describe 'GET index.json' do
-    before do
-      create_all_pipeline_types
-    end
-
-    context 'when using persisted stages', :request_store do
-      render_views
-
-      it 'returns serialized pipelines' do
-        expect(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original
-
-        get_pipelines_index_json
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(response).to match_response_schema('pipeline')
-
-        expect(json_response).to include('pipelines')
-        expect(json_response['pipelines'].count).to eq 6
-        expect(json_response['count']['all']).to eq '6'
-
-        json_response.dig('pipelines', 0, 'details', 'stages').tap do |stages|
-          expect(stages.count).to eq 3
-        end
-      end
-    end
-
-    it 'does not include coverage data for the pipelines' do
-      get_pipelines_index_json
-
-      expect(json_response['pipelines'][0]).not_to include('coverage')
-    end
-
-    it 'paginates the result' do
-      allow(Ci::Pipeline).to receive(:default_per_page).and_return(2)
-
-      get_pipelines_index_json
-
-      check_pipeline_response(returned: 2, all: 6)
-    end
-
-    context 'when performing gitaly calls', :request_store, :use_null_store_as_repository_cache do
-      it 'limits the Gitaly requests' do
-        # Isolate from test preparation (Repository#exists? is also cached in RequestStore)
-        RequestStore.end!
-        RequestStore.clear!
-        RequestStore.begin!
-
-        expect(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original
-
-        # ListCommitsByOid, RepositoryExists, HasLocalBranches, ListCommitsByRefNames, ListRefs
-        expect { get_pipelines_index_json }
-          .to change { Gitlab::GitalyClient.get_request_count }.by(6)
-      end
-    end
-
-    context 'when the project is private' do
-      let(:project) { create(:project, :private, :repository) }
-
-      it 'returns `not_found` when the user does not have access' do
-        sign_in(create(:user))
-
-        get_pipelines_index_json
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-
-      it 'returns the pipelines when the user has access' do
-        get_pipelines_index_json
-
-        expect(json_response['pipelines'].size).to eq(6)
-      end
-    end
-
+  describe 'GET index' do
     context 'when user tries to access legacy scope via URL' do
       it 'redirects to all pipelines with that status instead' do
-        get_pipelines_index_html(scope: 'running')
+        get :index, params: { namespace_id: project.namespace, project_id: project, scope: 'running' }, format: :html
 
         expect(response).to redirect_to(project_pipelines_path(project, status: 'running', format: :html))
-      end
-    end
-
-    context 'filter by scope' do
-      context 'scope is branches or tags' do
-        before do
-          create(:ci_pipeline, :failed, project: project, ref: 'v1.0.0', tag: true)
-          create(:ci_pipeline, :failed, project: project, ref: 'master', tag: false)
-          create(:ci_pipeline, :failed, project: project, ref: 'feature', tag: false)
-        end
-
-        context 'when scope is branches' do
-          it 'returns matched pipelines' do
-            get_pipelines_index_json(scope: 'branches')
-
-            check_pipeline_response(returned: 2, all: 9)
-          end
-        end
-
-        context 'when scope is tags' do
-          it 'returns matched pipelines' do
-            get_pipelines_index_json(scope: 'tags')
-
-            check_pipeline_response(returned: 1, all: 9)
-          end
-        end
-      end
-    end
-
-    context 'filter by username' do
-      let!(:pipeline) { create(:ci_pipeline, :running, project: project, user: user) }
-
-      context 'when username exists' do
-        it 'returns matched pipelines' do
-          get_pipelines_index_json(username: user.username)
-
-          check_pipeline_response(returned: 1, all: 1)
-        end
-      end
-
-      context 'when username does not exist' do
-        it 'returns empty' do
-          get_pipelines_index_json(username: 'invalid-username')
-
-          check_pipeline_response(returned: 0, all: 0)
-        end
-      end
-    end
-
-    context 'filter by ref' do
-      let!(:pipeline) { create(:ci_pipeline, :running, project: project, ref: 'branch-1') }
-
-      context 'when pipelines with the ref exists' do
-        it 'returns matched pipelines' do
-          get_pipelines_index_json(ref: 'branch-1')
-
-          check_pipeline_response(returned: 1, all: 1)
-        end
-      end
-
-      context 'when no pipeline with the ref exists' do
-        it 'returns empty list' do
-          get_pipelines_index_json(ref: 'invalid-ref')
-
-          check_pipeline_response(returned: 0, all: 0)
-        end
-      end
-    end
-
-    context 'filter by status' do
-      context 'when pipelines with the status exists' do
-        it 'returns matched pipelines' do
-          get_pipelines_index_json(status: 'success')
-
-          check_pipeline_response(returned: 1, all: 1)
-        end
-      end
-
-      context 'when no pipeline with the status exists' do
-        it 'returns empty list' do
-          get_pipelines_index_json(status: 'manual')
-
-          check_pipeline_response(returned: 0, all: 0)
-        end
-      end
-
-      context 'when invalid status' do
-        it 'returns all list' do
-          get_pipelines_index_json(status: 'invalid-status')
-
-          check_pipeline_response(returned: 6, all: 6)
-        end
-      end
-    end
-
-    def get_pipelines_index_html(params = {})
-      get :index, params: {
-        namespace_id: project.namespace,
-        project_id: project
-      }.merge(params), format: :html
-    end
-
-    def get_pipelines_index_json(params = {})
-      get :index, params: {
-        namespace_id: project.namespace,
-        project_id: project
-      }.merge(params), format: :json
-    end
-
-    def create_all_pipeline_types
-      %w[pending running success failed canceled].each_with_index do |status, index|
-        create_pipeline(status, project.commit("HEAD~#{index}"))
-      end
-
-      create_pipeline_with_merge_request
-    end
-
-    def create_pipeline_with_merge_request
-      # New merge requests must be created with different branches, so
-      # let's just create new ones with random names.
-      branch_name = "test-#{SecureRandom.hex}"
-      project.repository.create_branch(branch_name, project.repository.root_ref)
-      mr = create(:merge_request, source_project: project, target_project: project, source_branch: branch_name)
-      create_pipeline(:running, project.commit('HEAD'), merge_request: mr)
-    end
-
-    def create_pipeline(status, sha, merge_request: nil)
-      user = create(:user)
-      pipeline = create(
-        :ci_empty_pipeline,
-        status: status,
-        project: project,
-        sha: sha.id,
-        ref: sha.id.first(8),
-        user: user,
-        merge_request: merge_request
-      )
-
-      build_stage = create(:ci_stage, name: 'build', pipeline: pipeline)
-      test_stage = create(:ci_stage, name: 'test', pipeline: pipeline)
-      deploy_stage = create(:ci_stage, name: 'deploy', pipeline: pipeline)
-
-      create_build(pipeline, build_stage, 1, 'build', user)
-      create_build(pipeline, test_stage, 2, 'test', user)
-      create_build(pipeline, deploy_stage, 3, 'deploy', user)
-
-      pipeline
-    end
-
-    def create_build(pipeline, stage, stage_idx, name, user = nil)
-      status = %w[created running pending success failed canceled].sample
-      create(
-        :ci_build,
-        :artifacts,
-        artifacts_expire_at: 2.days.from_now,
-        pipeline: pipeline,
-        ci_stage: stage,
-        stage_idx: stage_idx,
-        name: name,
-        status: status,
-        user: user
-      )
-    end
-
-    def check_pipeline_response(returned:, all:)
-      aggregate_failures do
-        expect(response).to match_response_schema('pipeline')
-
-        expect(json_response['pipelines'].count).to eq returned
-        expect(json_response['count']['all'].to_i).to eq all
       end
     end
   end
@@ -362,7 +120,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
       let(:project) { create(:project, :repository) }
 
       let(:pipeline) do
-        create(:ci_empty_pipeline, project: project, user: user, sha: project.commit.id)
+        create(:ci_pipeline, project: project, user: user, sha: project.commit.id)
       end
 
       let(:build_stage) { create(:ci_stage, name: 'build', pipeline: pipeline) }
@@ -577,7 +335,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
       end
 
       def create_pipeline(project)
-        create(:ci_empty_pipeline, project: project).tap do |pipeline|
+        create(:ci_pipeline, project: project).tap do |pipeline|
           create(:ci_build, pipeline: pipeline, ci_stage: create(:ci_stage, name: 'test', pipeline: pipeline), name: 'rspec')
         end
       end
@@ -787,25 +545,6 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
     end
   end
 
-  describe 'GET status.json' do
-    let(:pipeline) { create(:ci_pipeline, project: project) }
-    let(:status) { pipeline.detailed_status(double('user')) }
-
-    before do
-      get :status, params: {
-        namespace_id: project.namespace, project_id: project, id: pipeline.id
-      }, format: :json
-    end
-
-    it 'return a detailed pipeline status in json' do
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response['text']).to eq status.text
-      expect(json_response['label']).to eq status.label
-      expect(json_response['icon']).to eq status.icon
-      expect(json_response['favicon']).to match_asset_path("/assets/ci_favicons/#{status.favicon}.png")
-    end
-  end
-
   describe 'GET #charts' do
     let(:pipeline) { create(:ci_pipeline, project: project) }
 
@@ -917,11 +656,6 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
         format: :json
     end
 
-    before do
-      project.add_developer(user)
-      project.project_feature.update!(builds_access_level: feature)
-    end
-
     context 'with a valid .gitlab-ci.yml file' do
       before do
         stub_ci_pipeline_yaml_file(YAML.dump({
@@ -1000,122 +734,6 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
         expect(pipeline.builds.map(&:name)).to contain_exactly(
           'my-job-build 1/2', 'my-job-build 2/2', 'my-job-test', 'my-job-test-2', 'my-job-deploy'
         )
-      end
-    end
-  end
-
-  describe 'POST retry.json' do
-    subject(:post_retry) do
-      post :retry, params: {
-        namespace_id: project.namespace, project_id: project, id: pipeline.id
-      }, format: :json
-    end
-
-    let_it_be(:pipeline) { create(:ci_pipeline, :failed, project: project) }
-    let_it_be(:build) { create(:ci_build, :failed, pipeline: pipeline) }
-
-    let(:worker_spy) { class_spy(::Ci::RetryPipelineWorker) }
-
-    before do
-      stub_const('::Ci::RetryPipelineWorker', worker_spy)
-    end
-
-    it 'retries a pipeline in the background without returning any content' do
-      post_retry
-
-      expect(response).to have_gitlab_http_status(:no_content)
-      expect(::Ci::RetryPipelineWorker).to have_received(:perform_async).with(pipeline.id, user.id)
-    end
-
-    context 'when builds are disabled' do
-      let(:feature) { ProjectFeature::DISABLED }
-
-      it 'fails to retry pipeline' do
-        post_retry
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
-
-    context 'when access denied' do
-      it 'returns an error' do
-        sign_in(create(:user))
-
-        post_retry
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
-
-    context 'when service returns an error' do
-      before do
-        service_response = ServiceResponse.error(message: 'some error', http_status: 404)
-        allow_next_instance_of(::Ci::RetryPipelineService) do |service|
-          allow(service).to receive(:check_access).and_return(service_response)
-        end
-      end
-
-      it 'does not retry' do
-        post_retry
-
-        expect(response).to have_gitlab_http_status(:not_found)
-        expect(response.body).to include('some error')
-        expect(::Ci::RetryPipelineWorker).not_to have_received(:perform_async).with(pipeline.id, user.id)
-      end
-    end
-  end
-
-  describe 'POST cancel.json' do
-    let!(:pipeline) { create(:ci_pipeline, project: project) }
-    let!(:job) { create(:ci_build, :running, pipeline: pipeline) }
-
-    subject do
-      post :cancel, params: {
-        namespace_id: project.namespace, project_id: project, id: pipeline.id
-      }, format: :json
-    end
-
-    context 'when supports canceling is true' do
-      include_context 'when canceling support'
-
-      it 'sets a pipeline status to canceling', :sidekiq_inline do
-        subject
-
-        expect(pipeline.reload).to be_canceling
-      end
-
-      it 'returns a no content http status' do
-        subject
-
-        expect(response).to have_gitlab_http_status(:no_content)
-      end
-    end
-
-    context 'when supports canceling is false' do
-      before do
-        allow(job).to receive(:supports_canceling?).and_return(false)
-      end
-
-      it 'sets a pipeline status to canceled', :sidekiq_inline do
-        subject
-
-        expect(pipeline.reload).to be_canceled
-      end
-
-      it 'returns a no content http status' do
-        subject
-
-        expect(response).to have_gitlab_http_status(:no_content)
-      end
-
-      context 'when builds are disabled' do
-        let(:feature) { ProjectFeature::DISABLED }
-
-        it 'fails to retry pipeline' do
-          subject
-
-          expect(response).to have_gitlab_http_status(:not_found)
-        end
       end
     end
   end
@@ -1370,6 +988,25 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
         expect(Ci::Pipeline.exists?(pipeline.id)).to be_falsy
       end
 
+      context 'when the rate limit is exceeded', :clean_gitlab_redis_rate_limiting, :freeze_time do
+        before do
+          stub_application_setting(pipeline_delete_limit_per_user_project: 1)
+
+          ::Ci::DestroyPipelineService.new(project, project.first_owner)
+            .execute(create(:ci_pipeline, project: project))
+        end
+
+        # Surfaced rather than silently redirecting, so the user is not told a delete
+        # succeeded when the pipeline is still there.
+        it 'keeps the pipeline and flashes the throttle', :aggregate_failures do
+          delete_pipeline
+
+          expect(response).to have_gitlab_http_status(:see_other)
+          expect(flash[:alert]).to eq(::Gitlab::ApplicationRateLimiter.throttled_error_message)
+          expect(Ci::Pipeline.exists?(pipeline.id)).to be_truthy
+        end
+      end
+
       context 'and builds are disabled' do
         let(:feature) { ProjectFeature::DISABLED }
 
@@ -1412,7 +1049,7 @@ RSpec.describe Projects::PipelinesController, feature_category: :continuous_inte
 
   describe 'GET downloadable_artifacts.json' do
     context 'when pipeline is empty' do
-      let(:pipeline) { create(:ci_empty_pipeline) }
+      let(:pipeline) { create(:ci_pipeline) }
 
       it 'returns status not_found' do
         get_downloadable_artifacts_json

@@ -65,6 +65,33 @@ RSpec.describe 'Exporting Requirements', feature_category: :requirements_managem
         post_graphql_mutation(mutation, current_user: current_user)
         expect(mutation_response['errors']).to be_empty
       end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_requirement do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+    end
+  end
+
+  context 'with the CSV export rate limit' do
+    let_it_be(:reporter) { create(:user, reporter_of: project) }
+    let_it_be(:other_reporter) { create(:user, reporter_of: project) }
+
+    before do
+      stub_licensed_features(requirements: true)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :issuable_csv_export, graphql: true do
+      let(:current_user) { reporter }
+
+      def request
+        post_graphql_mutation(mutation, current_user: reporter)
+      end
+
+      def request_with_second_scope
+        post_graphql_mutation(mutation, current_user: other_reporter)
+      end
     end
   end
 end

@@ -12,15 +12,15 @@ RSpec.describe GitlabSubscriptions::DiscoverDuoCoreTrialComponent, :aggregate_fa
     let(:page_scope) { find_by_testid('hero-section') }
 
     it 'has the hero heading' do
-      is_expected.to have_content(
+      is_expected.to have_text(
         s_('DuoCoreTrialDiscover|GitLab Premium, now with native AI')
       )
     end
 
     it 'has the hero text' do
-      is_expected.to have_content(s_('DuoCoreTrialDiscover|Now featuring GitLab Duo'))
+      is_expected.to have_text(s_('DuoCoreTrialDiscover|Now featuring GitLab Duo'))
 
-      is_expected.to have_content(
+      is_expected.to have_text(
         s_(
           'DuoCoreTrialDiscover|Enterprise-grade AI-native capabilities to help ' \
             'you move faster while maintaining security and IP protection'
@@ -35,20 +35,20 @@ RSpec.describe GitlabSubscriptions::DiscoverDuoCoreTrialComponent, :aggregate_fa
   context 'when rendering the why section' do
     let(:page_scope) { find_by_testid('why-section') }
 
-    it { is_expected.to have_content(s_('DuoCoreTrialDiscover|Why GitLab Premium with Duo?')) }
+    it { is_expected.to have_text(s_('DuoCoreTrialDiscover|Why GitLab Premium with Duo?')) }
 
     it { has_testid?('why-entry', context: component, count: 4) } # rubocop:disable RSpec/NoExpectationExample -- Expectation in matcher
 
-    it { is_expected.to have_content(s_('DuoCoreTrialDiscover|Unified, secure, and collaborative code management')) }
-    it { is_expected.to have_content(s_('DuoCoreTrialDiscover|Advanced CI/CD')) }
+    it { is_expected.to have_text(s_('DuoCoreTrialDiscover|Unified, secure, and collaborative code management')) }
+    it { is_expected.to have_text(s_('DuoCoreTrialDiscover|Advanced CI/CD')) }
 
     it 'has the correct card headings' do
-      is_expected.to have_content(
+      is_expected.to have_text(
         s_('DuoCoreTrialDiscover|Greater developer productivity, collaboration, and quality')
       )
     end
 
-    it { is_expected.to have_content(s_('DuoCoreTrialDiscover|Automated compliance')) }
+    it { is_expected.to have_text(s_('DuoCoreTrialDiscover|Automated compliance')) }
   end
 
   context 'when rendering the core feature section' do
@@ -56,19 +56,19 @@ RSpec.describe GitlabSubscriptions::DiscoverDuoCoreTrialComponent, :aggregate_fa
 
     it { has_testid?('core-1-entry', context: component, count: 4) } # rubocop:disable RSpec/NoExpectationExample -- Expectation in matcher
 
-    it { is_expected.to have_content(s_('DuoCoreTrialDiscover|Native AI Benefits in Premium')) }
-    it { is_expected.to have_content(s_('DuoCoreTrialDiscover|Boost productivity with smart code assistance')) }
+    it { is_expected.to have_text(s_('DuoCoreTrialDiscover|Native AI Benefits in Premium')) }
+    it { is_expected.to have_text(s_('DuoCoreTrialDiscover|Boost productivity with smart code assistance')) }
 
     it 'has AI companion text' do
-      is_expected.to have_content(
+      is_expected.to have_text(
         s_('DuoCoreTrialDiscover|Get help from your AI companion throughout development')
       )
     end
 
-    it { is_expected.to have_content(s_('DuoCoreTrialDiscover|Automate coding and delivery')) }
+    it { is_expected.to have_text(s_('DuoCoreTrialDiscover|Automate coding and delivery')) }
 
     it 'has accelerate text' do
-      is_expected.to have_content(
+      is_expected.to have_text(
         s_('DuoCoreTrialDiscover|Accelerate learning and collaboration through AI interaction')
       )
     end
@@ -122,7 +122,7 @@ RSpec.describe GitlabSubscriptions::DiscoverDuoCoreTrialComponent, :aggregate_fa
     def expect_hand_raise_data_attribute(data_attributes)
       data_attributes.each do |attribute, value|
         is_expected
-          .to have_selector(".js-hand-raise-lead-trigger[data-#{attribute.to_s.dasherize}='#{value}']", count: 2)
+          .to have_css(".js-hand-raise-lead-trigger[data-#{attribute.to_s.dasherize}='#{value}']", count: 2)
       end
     end
   end

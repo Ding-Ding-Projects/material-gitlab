@@ -16,6 +16,12 @@ RSpec.describe 'Creating a custom field', feature_category: :team_planning do
     stub_licensed_features(custom_fields: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_custom_field do
+    let(:user) { maintainer }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   it 'creates a custom field for the group' do
     post_graphql_mutation(mutation, current_user: maintainer)
 
@@ -98,6 +104,10 @@ RSpec.describe 'Creating a custom field', feature_category: :team_planning do
         )
       )
     end
+  end
+
+  it 'requires create_custom_field' do
+    expect(Mutations::Issuables::CustomFields::Create).to require_graphql_authorizations(:create_custom_field)
   end
 
   context 'when user does not have access' do

@@ -1,13 +1,13 @@
 import { GlEmptyState } from '@gitlab/ui';
 import { GlColumnChart } from '@gitlab/ui/src/charts';
+import { createTestingPinia } from '@pinia/testing';
 import { shallowMount } from '@vue/test-utils';
+import { PiniaVuePlugin } from 'pinia';
 import Vue, { nextTick } from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
 import { mockTracking, unmockTracking } from 'helpers/tracking_helper';
 import InsightsChart from 'ee/insights/components/insights_chart.vue';
 import InsightsPage from 'ee/insights/components/insights_page.vue';
-import { createStore } from 'ee/insights/stores';
+import { useInsightsStore } from 'ee/insights/stores';
 import {
   chartInfo,
   pageInfo,
@@ -22,16 +22,17 @@ import {
 import { TEST_HOST } from 'helpers/test_constants';
 import { CHART_TYPES, INSIGHTS_CHARTS_SUPPORT_DRILLDOWN } from 'ee/insights/constants';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('Insights page component', () => {
+  let pinia;
   let store;
   let wrapper;
   let trackingSpy;
 
   const createComponent = (props = {}) => {
     wrapper = shallowMount(InsightsPage, {
-      store,
+      global: { plugins: [pinia] },
       propsData: {
         queryEndpoint: `${TEST_HOST}/query`,
         pageConfig: pageInfoNoCharts,
@@ -46,8 +47,8 @@ describe('Insights page component', () => {
   const findInsightsChartData = () => wrapper.findComponent(InsightsChart);
 
   beforeEach(() => {
-    store = createStore();
-    jest.spyOn(store, 'dispatch').mockImplementation(() => {});
+    pinia = createTestingPinia();
+    store = useInsightsStore();
   });
 
   describe('no chart config available', () => {
@@ -55,8 +56,11 @@ describe('Insights page component', () => {
       createComponent();
     });
 
-    it('does not fetch chart data when mounted', () => {
-      expect(store.dispatch).not.toHaveBeenCalled();
+    describe('when mounted', () => {
+      it('does not fetch chart data', () => {
+        expect(store.initChartData).not.toHaveBeenCalled();
+        expect(store.fetchChartData).not.toHaveBeenCalled();
+      });
     });
 
     it('shows an empty state', () => {
@@ -69,10 +73,12 @@ describe('Insights page component', () => {
       createComponent({ pageConfig: pageInfo });
     });
 
-    it('fetches chart data when mounted', () => {
-      expect(store.dispatch).toHaveBeenCalledWith('insights/fetchChartData', {
-        endpoint: `${TEST_HOST}/query`,
-        chart: chartInfo,
+    describe('when mounted', () => {
+      it('fetches chart data', () => {
+        expect(store.fetchChartData).toHaveBeenCalledWith({
+          endpoint: `${TEST_HOST}/query`,
+          chart: chartInfo,
+        });
       });
     });
 
@@ -92,7 +98,7 @@ describe('Insights page component', () => {
 
     describe('when charts loading', () => {
       beforeEach(() => {
-        store.state.insights.chartData = createLoadingChartData();
+        store.chartData = createLoadingChartData();
       });
 
       it('renders loading state', () => {
@@ -108,7 +114,7 @@ describe('Insights page component', () => {
 
     describe('charts configured and loaded', () => {
       beforeEach(() => {
-        store.state.insights.chartData = createLoadedChartData();
+        store.chartData = createLoadedChartData();
       });
 
       it('passes correct props to chart component', () => {
@@ -136,7 +142,7 @@ describe('Insights page component', () => {
       });
 
       it('should not send tracking event if chart does not support drilling down', () => {
-        store.state.insights.chartData = createLoadedChartData({
+        store.chartData = createLoadedChartData({
           dataSourceType: 'deployment_frequency',
         });
 
@@ -153,7 +159,7 @@ describe('Insights page component', () => {
           const trackingChartTypeItemClickedAction = `insights_${dataSourceType}_chart_item_clicked`;
 
           beforeEach(() => {
-            store.state.insights.chartData = createLoadedChartData({ dataSourceType });
+            store.chartData = createLoadedChartData({ dataSourceType });
 
             createComponent({ pageConfig: pageInfo });
 

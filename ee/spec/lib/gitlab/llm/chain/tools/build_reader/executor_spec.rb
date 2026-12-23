@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::BuildReader::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::BuildReader::Executor, feature_category: :chat_engine do
   before do
     stub_application_setting(ci_job_live_trace_enabled: true)
   end
@@ -34,10 +34,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::BuildReader::Executor, feature_categor
   describe '#name' do
     it 'returns tool name' do
       expect(described_class::NAME).to eq('BuildReader')
-    end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('Build Search')
     end
   end
 
@@ -78,8 +74,8 @@ RSpec.describe Gitlab::Llm::Chain::Tools::BuildReader::Executor, feature_categor
     end
 
     context 'when build is identified' do
-      let(:build1) { create(:ci_build,  :trace_live, project: project) }
-      let(:build2) { create(:ci_build,  :trace_live, project: project) }
+      let(:build1) { create(:ci_build, :trace_live, project: project) }
+      let(:build2) { create(:ci_build, :trace_live, project: project) }
       let(:context) do
         Gitlab::Llm::Chain::GitlabContext.new(
           container: project,

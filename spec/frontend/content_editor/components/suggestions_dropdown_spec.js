@@ -1,4 +1,4 @@
-import { GlAvatar, GlIcon, GlLoadingIcon, GlBadge } from '@gitlab/ui';
+import { GlAvatar, GlIcon, GlLoadingIcon, GlBadge, GlTruncate } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
@@ -26,9 +26,14 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
           command: jest.fn(),
           ...propsData,
         },
-        stubs: ['gl-emoji'],
       }),
     );
+  };
+
+  const visibleText = (wrapperOrElement) => {
+    const clone = (wrapperOrElement.element || wrapperOrElement).cloneNode(true);
+    clone.querySelectorAll('.gl-sr-only').forEach((srOnly) => srOnly.remove());
+    return clone.textContent.trim();
   };
 
   const exampleUser = {
@@ -66,6 +71,11 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
     name: 'Task',
     iconName: 'issue-type-task',
   };
+  const exampleDuoCodeReviewLevel = {
+    name: 'standard',
+    header: 'Standard',
+    description: 'Thorough review for complex changes, including more of the codebase',
+  };
 
   const exampleCommand = {
     name: 'due',
@@ -95,6 +105,8 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
     type: 'GroupLabel',
     textColor: '#FFFFFF',
   };
+  const exampleAccentedLabel = { title: 'Éco', color: '#E44D2A' };
+  const exampleLabelWithAmpersand = { title: 'R&D Équipe', color: '#E44D2A' };
   const exampleVulnerability = {
     id: 60850147,
     title: 'System procs network activity',
@@ -102,16 +114,6 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
   const exampleSnippet = {
     id: 2420859,
     title: 'Project creation QueryRecorder logs',
-  };
-  const exampleEmoji = {
-    emoji: {
-      c: 'people',
-      e: '😃',
-      d: 'smiling face with open mouth',
-      u: '6.0',
-      name: 'smiley',
-    },
-    fieldValue: 'smiley',
   };
   const exampleWiki = {
     title: 'Home',
@@ -122,13 +124,6 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
     title: 'Changelog',
     slug: 'docs/changelog',
     path: '/path/to/project/-/wikis/docs/changelog',
-  };
-
-  const insertedEmojiProps = {
-    name: 'smiley',
-    title: 'smiling face with open mouth',
-    moji: '😃',
-    unicodeVersion: '6.0',
   };
 
   it.each`
@@ -174,8 +169,6 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
   describe('when query is defined', () => {
     it.each`
       nodeType       | referenceType      | reference                    | query        | expectedHTML
-      ${'reference'} | ${'user'}          | ${exampleUser}               | ${'r'}       | ${'<strong class="!gl-text-default">r</strong>oot'}
-      ${'reference'} | ${'user'}          | ${exampleUser}               | ${'r'}       | ${'Administ<strong class="!gl-text-default">r</strong>ator'}
       ${'reference'} | ${'issue'}         | ${exampleIssue}              | ${'test'}    | ${'<strong class="!gl-text-default">Test</strong> Issue'}
       ${'reference'} | ${'issue'}         | ${exampleIssue}              | ${'12'}      | ${'<strong class="!gl-text-default">12</strong>3'}
       ${'reference'} | ${'issue'}         | ${exampleIssueWithIcon}      | ${'test'}    | ${'<strong class="!gl-text-default">Test</strong>'}
@@ -192,11 +185,13 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
       ${'reference'} | ${'command'}       | ${exampleCommand}            | ${'due'}     | ${'<strong class="!gl-text-default">due</strong>'}
       ${'reference'} | ${'command'}       | ${exampleCommand}            | ${'due'}     | ${'Set <strong class="!gl-text-default">due</strong> date'}
       ${'reference'} | ${'label'}         | ${exampleLabel1}             | ${'c'}       | ${'<strong class="!gl-text-default">C</strong>reate'}
+      ${'reference'} | ${'label'}         | ${exampleLabel1}             | ${'cré'}     | ${'<strong class="!gl-text-default">Cre</strong>ate'}
+      ${'reference'} | ${'label'}         | ${exampleAccentedLabel}      | ${'eco'}     | ${'<strong class="!gl-text-default">Éco</strong>'}
+      ${'reference'} | ${'label'}         | ${exampleLabelWithAmpersand} | ${'equipe'}  | ${'R&amp;D <strong class="!gl-text-default">Équipe</strong>'}
       ${'reference'} | ${'vulnerability'} | ${exampleVulnerability}      | ${'network'} | ${'System procs <strong class="!gl-text-default">network</strong> activity'}
       ${'reference'} | ${'vulnerability'} | ${exampleVulnerability}      | ${'85'}      | ${'60<strong class="!gl-text-default">85</strong>0147'}
       ${'reference'} | ${'snippet'}       | ${exampleSnippet}            | ${'project'} | ${'<strong class="!gl-text-default">Project</strong> creation QueryRecorder logs'}
       ${'reference'} | ${'snippet'}       | ${exampleSnippet}            | ${'242'}     | ${'<strong class="!gl-text-default">242</strong>0859'}
-      ${'emoji'}     | ${'emoji'}         | ${exampleEmoji}              | ${'sm'}      | ${'<strong class="!gl-text-default">sm</strong>iley'}
       ${'wiki'}      | ${'wiki'}          | ${exampleWiki}               | ${'home'}    | ${'<strong class="!gl-text-default">Home</strong>'}
     `(
       'highlights query as bolded in $referenceType text',
@@ -220,53 +215,56 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
     );
   });
 
-  it.each`
-    query      | expectedHTML
-    ${''}      | ${'<small class="gl-text-subtle">Administrator &lt;script&gt;alert("hello")&lt;/script&gt;</small></span></span>'}
-    ${'Admin'} | ${'<small class="gl-text-subtle"><strong class="!gl-text-default">Admin</strong>istrator &lt;script&gt;alert("hello")&lt;/script&gt;</small></span></span>'}
-  `('escapes stray html before appending to DOM', ({ query, expectedHTML }) => {
-    buildWrapper({
-      propsData: {
-        char: '@',
-        nodeType: 'reference',
-        nodeProps: {
-          referenceType: 'user',
-        },
-        items: [
-          {
-            name: 'Administrator <script>alert("hello")</script>',
-            avatar_url: 'root_avatar.png',
-            type: 'User',
-            user: 'root',
+  it.each(['', 'Admin'])(
+    'escapes stray html in user names and does not highlight query "%s"',
+    (query) => {
+      buildWrapper({
+        propsData: {
+          char: '@',
+          nodeType: 'reference',
+          nodeProps: {
+            referenceType: 'user',
           },
-        ],
-        query,
-      },
-    });
+          items: [
+            {
+              name: 'Administrator <script>alert("hello")</script>',
+              avatar_url: 'root_avatar.png',
+              type: 'User',
+              user: 'root',
+            },
+          ],
+          query,
+        },
+      });
 
-    expect(wrapper.html()).toContain(expectedHTML);
-  });
+      const name = wrapper.find('.content-editor-suggestions-secondary-text');
+
+      expect(name.find('script').exists()).toBe(false);
+      expect(visibleText(name)).toBe('Administrator <script>alert("hello")</script>');
+      expect(wrapper.find('strong').exists()).toBe(false);
+    },
+  );
 
   describe('on item select', () => {
     it.each`
-      nodeType       | referenceType      | char                 | reference               | insertedText                                    | insertedProps
-      ${'reference'} | ${'user'}          | ${'@'}               | ${exampleUser}          | ${`@root`}                                      | ${{}}
-      ${'reference'} | ${'issue'}         | ${'#'}               | ${exampleIssue}         | ${`#123`}                                       | ${{}}
-      ${'reference'} | ${'merge_request'} | ${'!'}               | ${exampleMergeRequest}  | ${`!224`}                                       | ${{}}
-      ${'reference'} | ${'milestone'}     | ${'%'}               | ${exampleMilestone1}    | ${`%13`}                                        | ${{}}
-      ${'reference'} | ${'milestone'}     | ${'%'}               | ${exampleMilestone2}    | ${`%Milestone with spaces`}                     | ${{ originalText: '%"Milestone with spaces"' }}
-      ${'reference'} | ${'iteration'}     | ${'*iteration:'}     | ${exampleIteration}     | ${`Maiores atque. Nov 15, 2024 - Dec 12, 2024`} | ${{ originalText: '*iteration:2478987' }}
-      ${'reference'} | ${'status'}        | ${'"'}               | ${exampleStatus}        | ${`"In progress"`}                              | ${{ originalText: '"In progress"' }}
-      ${'reference'} | ${'type'}          | ${'"'}               | ${exampleType}          | ${`"Task"`}                                     | ${{ originalText: '"Task"' }}
-      ${'reference'} | ${'command'}       | ${'/'}               | ${exampleCommand}       | ${'/due'}                                       | ${{}}
-      ${'reference'} | ${'epic'}          | ${'&'}               | ${exampleEpic}          | ${`gitlab-org&8884`}                            | ${{}}
-      ${'reference'} | ${'label'}         | ${'~'}               | ${exampleLabel1}        | ${`Create`}                                     | ${{}}
-      ${'reference'} | ${'label'}         | ${'~'}               | ${exampleLabel2}        | ${`Weekly Team Announcement`}                   | ${{ originalText: '~"Weekly Team Announcement"' }}
-      ${'reference'} | ${'label'}         | ${'~'}               | ${exampleLabel3}        | ${`devops::create`}                             | ${{ originalText: '~"devops::create"', text: 'devops::create' }}
-      ${'reference'} | ${'vulnerability'} | ${'[vulnerability:'} | ${exampleVulnerability} | ${`[vulnerability:60850147]`}                   | ${{}}
-      ${'reference'} | ${'snippet'}       | ${'$'}               | ${exampleSnippet}       | ${`$2420859`}                                   | ${{}}
-      ${'emoji'}     | ${'emoji'}         | ${':'}               | ${exampleEmoji}         | ${`😃`}                                         | ${insertedEmojiProps}
-      ${'link'}      | ${'wiki'}          | ${'[['}              | ${exampleWiki}          | ${`Home`}                                       | ${{ canonicalSrc: 'home', href: '/path/to/project/-/wikis/home', isGollumLink: true, isWikiPage: true }}
+      nodeType       | referenceType              | char                 | reference                    | insertedText                                    | insertedProps
+      ${'reference'} | ${'user'}                  | ${'@'}               | ${exampleUser}               | ${`@root`}                                      | ${{}}
+      ${'reference'} | ${'issue'}                 | ${'#'}               | ${exampleIssue}              | ${`#123`}                                       | ${{}}
+      ${'reference'} | ${'merge_request'}         | ${'!'}               | ${exampleMergeRequest}       | ${`!224`}                                       | ${{}}
+      ${'reference'} | ${'milestone'}             | ${'%'}               | ${exampleMilestone1}         | ${`%13`}                                        | ${{}}
+      ${'reference'} | ${'milestone'}             | ${'%'}               | ${exampleMilestone2}         | ${`%Milestone with spaces`}                     | ${{ originalText: '%"Milestone with spaces"' }}
+      ${'reference'} | ${'iteration'}             | ${'*iteration:'}     | ${exampleIteration}          | ${`Maiores atque. Nov 15, 2024 - Dec 12, 2024`} | ${{ originalText: '*iteration:2478987' }}
+      ${'reference'} | ${'status'}                | ${'"'}               | ${exampleStatus}             | ${`"In progress"`}                              | ${{ originalText: '"In progress"' }}
+      ${'reference'} | ${'type'}                  | ${'"'}               | ${exampleType}               | ${`"Task"`}                                     | ${{ originalText: '"Task"' }}
+      ${'text'}      | ${'duo_code_review_level'} | ${'-'}               | ${exampleDuoCodeReviewLevel} | ${'-standard'}                                  | ${{}}
+      ${'reference'} | ${'command'}               | ${'/'}               | ${exampleCommand}            | ${'/due'}                                       | ${{ params: exampleCommand.params }}
+      ${'reference'} | ${'epic'}                  | ${'&'}               | ${exampleEpic}               | ${`gitlab-org&8884`}                            | ${{}}
+      ${'reference'} | ${'label'}                 | ${'~'}               | ${exampleLabel1}             | ${`Create`}                                     | ${{}}
+      ${'reference'} | ${'label'}                 | ${'~'}               | ${exampleLabel2}             | ${`Weekly Team Announcement`}                   | ${{ originalText: '~"Weekly Team Announcement"' }}
+      ${'reference'} | ${'label'}                 | ${'~'}               | ${exampleLabel3}             | ${`devops::create`}                             | ${{ originalText: '~"devops::create"', text: 'devops::create' }}
+      ${'reference'} | ${'vulnerability'}         | ${'[vulnerability:'} | ${exampleVulnerability}      | ${`[vulnerability:60850147]`}                   | ${{}}
+      ${'reference'} | ${'snippet'}               | ${'$'}               | ${exampleSnippet}            | ${`$2420859`}                                   | ${{}}
+      ${'link'}      | ${'wiki'}                  | ${'[['}              | ${exampleWiki}               | ${`Home`}                                       | ${{ canonicalSrc: 'home', href: '/path/to/project/-/wikis/home', isGollumLink: true, isWikiPage: true }}
     `(
       'runs a command to insert the selected $referenceType',
       async ({ char, nodeType, referenceType, reference, insertedText, insertedProps }) => {
@@ -301,6 +299,216 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
     );
   });
 
+  describe('onKeyDown', () => {
+    // Every trigger the suggestions extension registers, with one item each.
+    const triggers = [
+      { char: '@', nodeType: 'reference', referenceType: 'user', item: exampleUser },
+      { char: '#', nodeType: 'reference', referenceType: 'issue', item: exampleIssue },
+      {
+        char: '[issue:',
+        nodeType: 'reference',
+        referenceType: 'issue_alternative',
+        item: exampleIssue,
+      },
+      {
+        char: '[work_item:',
+        nodeType: 'reference',
+        referenceType: 'work_item',
+        item: exampleIssue,
+      },
+      { char: '$', nodeType: 'reference', referenceType: 'snippet', item: exampleSnippet },
+      { char: '~', nodeType: 'referenceLabel', referenceType: 'label', item: exampleLabel1 },
+      { char: '&', nodeType: 'reference', referenceType: 'epic', item: exampleEpic },
+      {
+        char: '[epic:',
+        nodeType: 'reference',
+        referenceType: 'epic_alternative',
+        item: exampleEpic,
+      },
+      {
+        char: '!',
+        nodeType: 'reference',
+        referenceType: 'merge_request',
+        item: exampleMergeRequest,
+      },
+      {
+        char: '[vulnerability:',
+        nodeType: 'reference',
+        referenceType: 'vulnerability',
+        item: exampleVulnerability,
+      },
+      {
+        char: '*iteration:',
+        nodeType: 'reference',
+        referenceType: 'iteration',
+        item: exampleIteration,
+      },
+      { char: '"', nodeType: 'reference', referenceType: 'status', item: exampleStatus },
+      { char: '%', nodeType: 'reference', referenceType: 'milestone', item: exampleMilestone1 },
+      {
+        char: '-',
+        nodeType: 'text',
+        referenceType: 'duo_code_review_level',
+        item: exampleDuoCodeReviewLevel,
+      },
+      { char: '[[', nodeType: 'link', referenceType: 'wiki', item: exampleWiki },
+      { char: '/', nodeType: 'reference', referenceType: 'command', item: exampleCommand },
+    ];
+
+    let commandSpy;
+
+    const buildTriggerWrapper = ({ char, nodeType, referenceType, item }, query) => {
+      commandSpy = jest.fn();
+
+      buildWrapper({
+        propsData: {
+          char,
+          nodeType,
+          nodeProps: { referenceType },
+          items: [item],
+          command: commandSpy,
+          query,
+        },
+      });
+    };
+
+    const keyDown = (key) => wrapper.vm.onKeyDown({ event: { key } });
+
+    describe.each(triggers)('for the $char trigger', (trigger) => {
+      describe.each(['Enter', 'Tab'])('when %s is pressed', (key) => {
+        it('lets the key through and inserts nothing while no item is highlighted', () => {
+          buildTriggerWrapper(trigger, '');
+
+          expect(keyDown(key)).toBe(false);
+          expect(commandSpy).not.toHaveBeenCalled();
+        });
+
+        describe('when the query highlighted the first match', () => {
+          beforeEach(async () => {
+            buildTriggerWrapper(trigger, 'a');
+            await nextTick();
+          });
+
+          it('inserts the highlighted item', () => {
+            expect(keyDown(key)).toBe(true);
+            expect(commandSpy).toHaveBeenCalledTimes(1);
+          });
+        });
+
+        it('inserts the item highlighted with the arrow keys even without a query', async () => {
+          buildTriggerWrapper(trigger, '');
+
+          expect(keyDown('ArrowDown')).toBe(true);
+          await nextTick();
+
+          expect(keyDown(key)).toBe(true);
+          expect(commandSpy).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
+    it('still consumes the arrow keys while no item is highlighted', () => {
+      buildTriggerWrapper(triggers[0], '');
+
+      expect(keyDown('ArrowUp')).toBe(true);
+      expect(keyDown('ArrowDown')).toBe(true);
+      expect(commandSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not consume other keys', async () => {
+      buildTriggerWrapper(triggers[0], 'a');
+      await nextTick();
+
+      expect(keyDown('a')).toBe(false);
+      expect(keyDown('Escape')).toBe(false);
+      expect(commandSpy).not.toHaveBeenCalled();
+    });
+
+    describe('when the items are refreshed for the same query', () => {
+      const mkaplan = { ...exampleUser, username: 'mkaplan' };
+      const mkazar = { ...exampleUser, username: 'mkazar' };
+      const mkozono = { ...exampleUser, username: 'mkozono' };
+      const mkozonek = { ...exampleUser, username: 'mkozonek' };
+
+      const insertedText = () => commandSpy.mock.calls[0][0].text;
+
+      beforeEach(() => {
+        buildTriggerWrapper({ ...triggers[0], item: mkozono }, 'mk');
+      });
+
+      describe('when the highlighted item moves down', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ items: [mkaplan, mkozono] });
+          keyDown('Enter');
+        });
+
+        it('keeps the first item highlighted', () => {
+          expect(insertedText()).toBe('@mkozono');
+        });
+      });
+
+      describe('after the user moved the highlight', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ query: 'm', items: [mkaplan, mkozono] });
+          keyDown('ArrowDown');
+        });
+
+        describe('when the highlighted item is still listed', () => {
+          beforeEach(async () => {
+            await wrapper.setProps({ items: [mkazar, mkaplan, mkozono] });
+            keyDown('Enter');
+          });
+
+          it('keeps the highlighted item', () => {
+            expect(insertedText()).toBe('@mkozono');
+          });
+        });
+
+        describe('when the highlighted item is gone', () => {
+          beforeEach(async () => {
+            await wrapper.setProps({ items: [mkaplan, mkazar] });
+            keyDown('Enter');
+          });
+
+          it('highlights the first item', () => {
+            expect(insertedText()).toBe('@mkaplan');
+          });
+        });
+
+        describe('when the user types', () => {
+          beforeEach(async () => {
+            await wrapper.setProps({ query: 'mko', items: [mkozonek, mkozono] });
+            keyDown('Enter');
+          });
+
+          it('highlights the first item again', () => {
+            expect(insertedText()).toBe('@mkozonek');
+          });
+        });
+      });
+    });
+
+    describe('when there are no items', () => {
+      beforeEach(() => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeType: 'reference',
+            nodeProps: { referenceType: 'user' },
+            items: [],
+            query: 'zz',
+          },
+        });
+      });
+
+      it('does not consume any key', () => {
+        expect(keyDown('Enter')).toBe(false);
+        expect(keyDown('Tab')).toBe(false);
+        expect(keyDown('ArrowDown')).toBe(false);
+      });
+    });
+  });
+
   describe('rendering user references', () => {
     it('displays avatar component', () => {
       buildWrapper({
@@ -317,6 +525,152 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
         entityname: exampleUser.username,
         shape: 'circle',
         src: exampleUser.avatar_url,
+        alt: '',
+      });
+    });
+
+    it('displays the username in bold followed by the name in subtle text', () => {
+      buildWrapper({
+        propsData: {
+          char: '@',
+          nodeProps: { referenceType: 'user' },
+          items: [exampleUser],
+          query: 'r',
+        },
+      });
+
+      expect(wrapper.find('.gl-font-bold').text()).toBe(exampleUser.username);
+      expect(visibleText(wrapper.find('.content-editor-suggestions-secondary-text'))).toBe(
+        exampleUser.name,
+      );
+      expect(wrapper.find('[title]').attributes('title')).toBe(
+        `${exampleUser.username}\n${exampleUser.name}`,
+      );
+      expect(wrapper.find('strong').exists()).toBe(false);
+    });
+
+    describe.each`
+      mentionsDisabled | expectedLabel
+      ${false}         | ${'My Group (5)'}
+      ${true}          | ${'My Group'}
+    `('when mentionsDisabled is $mentionsDisabled', ({ mentionsDisabled, expectedLabel }) => {
+      beforeEach(() => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [
+              { username: 'my-group', name: 'My Group', type: 'Group', count: 5, mentionsDisabled },
+            ],
+          },
+        });
+      });
+
+      it(`shows "${expectedLabel}" in the group tooltip`, () => {
+        expect(wrapper.find('[title]').attributes('title')).toBe(`my-group\n${expectedLabel}`);
+      });
+    });
+
+    describe('group', () => {
+      const buildGroup = (props) =>
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [
+              {
+                username: 'gitlab-com/gl-security/appsec',
+                name: 'GitLab.com / GL Security / appsec',
+                type: 'Group',
+                count: 5,
+                ...props,
+              },
+            ],
+          },
+        });
+
+      it('shows the parent path truncated from the start, then the bold leaf and member count', () => {
+        buildGroup();
+
+        expect(wrapper.findComponent(GlTruncate).props()).toMatchObject({
+          text: 'gitlab-com/gl-security/',
+          position: 'start',
+        });
+        expect(wrapper.findByTestId('member-primary-text').text()).toBe('appsec');
+        expect(visibleText(wrapper.findByTestId('member-secondary-text'))).toBe('(5)');
+        expect(wrapper.find('[title]').attributes('title')).toBe(
+          'gitlab-com/gl-security/appsec\nGitLab.com / GL Security / appsec (5)',
+        );
+      });
+
+      it('shows a truncating bold path for a top-level group', () => {
+        buildGroup({ username: 'gitlab-com' });
+
+        expect(wrapper.findComponent(GlTruncate).exists()).toBe(false);
+        const primaryText = wrapper.findByTestId('member-primary-text');
+
+        expect(primaryText.text()).toBe('gitlab-com');
+        expect(primaryText.classes()).toContain('gl-truncate');
+      });
+
+      describe('when there is no member count', () => {
+        beforeEach(() => {
+          buildGroup({ count: 0 });
+        });
+
+        it('omits the secondary text', () => {
+          expect(wrapper.findByTestId('member-secondary-text').exists()).toBe(false);
+        });
+      });
+    });
+
+    describe('role', () => {
+      const findRole = () => wrapper.find('small');
+
+      it.each`
+        role          | label
+        ${'author'}   | ${'Author'}
+        ${'assignee'} | ${'Assignee'}
+        ${'reviewer'} | ${'Reviewer'}
+      `('right-aligns the $role role as "$label"', ({ role, label }) => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [{ ...exampleUser, role }],
+          },
+        });
+
+        expect(visibleText(findRole())).toBe(label);
+        expect(findRole().classes()).toEqual(
+          expect.arrayContaining(['gl-ml-auto', 'content-editor-suggestions-secondary-text']),
+        );
+      });
+
+      it('separates username, name, and role for screen readers', () => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [{ ...exampleUser, role: 'author' }],
+          },
+        });
+
+        expect(wrapper.find('[role="option"]').text().replace(/\s+/g, ' ')).toBe(
+          'root , Administrator , Author',
+        );
+      });
+
+      it.each([undefined, null, 'unknown'])('does not render a role for %s', (role) => {
+        buildWrapper({
+          propsData: {
+            char: '@',
+            nodeProps: { referenceType: 'user' },
+            items: [{ ...exampleUser, role }],
+          },
+        });
+
+        expect(findRole().exists()).toBe(false);
       });
     });
 
@@ -331,27 +685,51 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
         });
       };
 
-      it.each`
-        availability | composite_identity_enforced | expectedCount | expectedBadges
-        ${undefined} | ${undefined}                | ${0}          | ${[]}
-        ${'busy'}    | ${undefined}                | ${1}          | ${[{ variant: 'warning', text: 'Busy' }]}
-        ${undefined} | ${true}                     | ${1}          | ${[{ variant: 'neutral', text: 'AI' }]}
-        ${'busy'}    | ${true}                     | ${2}          | ${[{ variant: 'warning', text: 'Busy' }, { variant: 'neutral', text: 'AI' }]}
-        ${'not_set'} | ${undefined}                | ${0}          | ${[]}
+      describe.each`
+        blocked      | availability | composite_identity_enforced | expectedCount | expectedBadges
+        ${undefined} | ${undefined} | ${undefined}                | ${0}          | ${[]}
+        ${undefined} | ${'busy'}    | ${undefined}                | ${1}          | ${[{ variant: 'warning', text: 'Busy' }]}
+        ${undefined} | ${undefined} | ${true}                     | ${1}          | ${[{ variant: 'neutral', text: 'AI' }]}
+        ${undefined} | ${'busy'}    | ${true}                     | ${2}          | ${[{ variant: 'warning', text: 'Busy' }, { variant: 'neutral', text: 'AI' }]}
+        ${undefined} | ${'not_set'} | ${undefined}                | ${0}          | ${[]}
+        ${true}      | ${undefined} | ${undefined}                | ${1}          | ${[{ variant: 'neutral', text: 'Blocked' }]}
+        ${true}      | ${'busy'}    | ${undefined}                | ${2}          | ${[{ variant: 'neutral', text: 'Blocked' }, { variant: 'warning', text: 'Busy' }]}
+        ${false}     | ${undefined} | ${undefined}                | ${0}          | ${[]}
       `(
-        'displays $expectedCount badge(s) when availability=$availability and composite_identity_enforced=$composite_identity_enforced',
-        ({ availability, composite_identity_enforced, expectedCount, expectedBadges }) => {
-          buildUserWrapper({ availability, composite_identity_enforced });
+        'when blocked=$blocked, availability=$availability and composite_identity_enforced=$composite_identity_enforced',
+        ({ blocked, availability, composite_identity_enforced, expectedCount, expectedBadges }) => {
+          beforeEach(() => {
+            buildUserWrapper({ blocked, availability, composite_identity_enforced });
+          });
 
-          const badges = wrapper.findAllComponents(GlBadge);
-          expect(badges).toHaveLength(expectedCount);
+          it(`displays ${expectedCount} badge(s)`, () => {
+            const badges = wrapper.findAllComponents(GlBadge);
+            expect(badges).toHaveLength(expectedCount);
 
-          expectedBadges.forEach((expected, index) => {
-            expect(badges.at(index).props('variant')).toBe(expected.variant);
-            expect(badges.at(index).text()).toBe(expected.text);
+            expectedBadges.forEach((expected, index) => {
+              expect(badges.at(index).props('variant')).toBe(expected.variant);
+              expect(badges.at(index).text()).toBe(expected.text);
+            });
           });
         },
       );
+
+      it('separates each badge for screen readers and lists the badges in the title', () => {
+        buildUserWrapper({
+          blocked: true,
+          availability: 'busy',
+          composite_identity_enforced: true,
+        });
+
+        wrapper.findAllComponents(GlBadge).wrappers.forEach((badge) => {
+          const separator = badge.element.previousElementSibling;
+          expect(separator.classList).toContain('gl-sr-only');
+          expect(separator.textContent).toBe(', ');
+        });
+        expect(wrapper.find('[title]').attributes('title')).toBe(
+          `${exampleUser.username}\n${exampleUser.name}\nBlocked, Busy, AI`,
+        );
+      });
     });
   });
 
@@ -528,99 +906,6 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
     });
   });
 
-  describe('rendering emoji references', () => {
-    it('displays emoji', () => {
-      const testEmojis = [
-        {
-          emoji: {
-            c: 'people',
-            e: '😄',
-            d: 'smiling face with open mouth and smiling eyes',
-            u: '6.0',
-            name: 'smile',
-          },
-          fieldValue: 'smile',
-        },
-        {
-          emoji: {
-            c: 'people',
-            e: '😸',
-            d: 'grinning cat face with smiling eyes',
-            u: '6.0',
-            name: 'smile_cat',
-          },
-          fieldValue: 'smile_cat',
-        },
-        {
-          emoji: {
-            c: 'people',
-            e: '😃',
-            d: 'smiling face with open mouth',
-            u: '6.0',
-            name: 'smiley',
-          },
-          fieldValue: 'smiley',
-        },
-        {
-          emoji: {
-            c: 'custom',
-            e: null,
-            d: 'party-parrot',
-            u: 'custom',
-            name: 'party-parrot',
-            src: 'https://cultofthepartyparrot.com/parrots/hd/parrot.gif',
-          },
-          fieldValue: 'party-parrot',
-        },
-      ];
-
-      buildWrapper({
-        propsData: {
-          char: ':',
-          nodeType: 'emoji',
-          nodeProps: {},
-          items: testEmojis,
-        },
-      });
-
-      expect(wrapper.findAllComponents('gl-emoji-stub').at(0).html()).toMatchInlineSnapshot(`
-        <gl-emoji-stub
-          data-name="smile"
-          data-unicode-version="6.0"
-          title="smiling face with open mouth and smiling eyes"
-        >
-          😄
-        </gl-emoji-stub>
-      `);
-      expect(wrapper.findAllComponents('gl-emoji-stub').at(1).html()).toMatchInlineSnapshot(`
-        <gl-emoji-stub
-          data-name="smile_cat"
-          data-unicode-version="6.0"
-          title="grinning cat face with smiling eyes"
-        >
-          😸
-        </gl-emoji-stub>
-      `);
-      expect(wrapper.findAllComponents('gl-emoji-stub').at(2).html()).toMatchInlineSnapshot(`
-        <gl-emoji-stub
-          data-name="smiley"
-          data-unicode-version="6.0"
-          title="smiling face with open mouth"
-        >
-          😃
-        </gl-emoji-stub>
-      `);
-      expect(wrapper.findAllComponents('gl-emoji-stub').at(3).html()).toMatchInlineSnapshot(`
-        <gl-emoji-stub
-          data-fallback-src="https://cultofthepartyparrot.com/parrots/hd/parrot.gif"
-          data-name="party-parrot"
-          data-unicode-version="custom"
-          title="party-parrot"
-        />
-      `);
-    });
-  });
-
   describe('rendering status references', () => {
     it('displays status name with an icon', () => {
       buildWrapper({
@@ -675,6 +960,27 @@ describe('~/content_editor/components/suggestions_dropdown', () => {
           </span>
         </span>
       `);
+    });
+  });
+
+  describe('rendering Duo Code Review levels', () => {
+    it('displays the level name and its description', () => {
+      buildWrapper({
+        propsData: {
+          char: '-',
+          nodeType: 'text',
+          nodeProps: {
+            referenceType: 'duo_code_review_level',
+          },
+          items: [exampleDuoCodeReviewLevel],
+        },
+      });
+
+      const option = wrapper.findByTestId('content-editor-suggestions-dropdown').find('li');
+
+      expect(option.text().replace(/\s+/g, ' ')).toBe(
+        'Standard Thorough review for complex changes, including more of the codebase',
+      );
     });
   });
 });

@@ -56,7 +56,7 @@ RSpec.describe Clusters::Kubernetes::CreateOrUpdateNamespaceService, '#execute',
     end
 
     it 'creates project service account and namespace' do
-      account_service = double(Clusters::Kubernetes::CreateOrUpdateServiceAccountService)
+      account_service = instance_double(Clusters::Kubernetes::CreateOrUpdateServiceAccountService)
       expect(Clusters::Kubernetes::CreateOrUpdateServiceAccountService).to(
         receive(:namespace_creator).with(
           cluster.platform.kubeclient,
@@ -88,7 +88,7 @@ RSpec.describe Clusters::Kubernetes::CreateOrUpdateNamespaceService, '#execute',
       end
 
       it 'creates project service account and namespace' do
-        account_service = double(Clusters::Kubernetes::CreateOrUpdateServiceAccountService)
+        account_service = instance_double(Clusters::Kubernetes::CreateOrUpdateServiceAccountService)
         expect(Clusters::Kubernetes::CreateOrUpdateServiceAccountService).to(
           receive(:namespace_creator).with(
             cluster.platform.kubeclient,

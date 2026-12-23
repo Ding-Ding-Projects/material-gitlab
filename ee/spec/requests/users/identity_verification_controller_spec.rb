@@ -11,8 +11,7 @@ RSpec.describe Users::IdentityVerificationController, :with_organization_url_hel
   let_it_be(:current_organization) { user.organization }
 
   before do
-    allow(user).to receive(:verification_method_allowed?).and_return(true)
-    allow(user).to receive(:identity_verified?).and_return(false)
+    allow(user).to receive_messages(verification_method_allowed?: true, identity_verified?: false)
 
     stub_saas_features(identity_verification: true)
 
@@ -104,7 +103,7 @@ RSpec.describe Users::IdentityVerificationController, :with_organization_url_hel
     subject(:do_request) { get verification_state_identity_verification_path }
 
     before do
-      allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(true)
+      allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?).and_return(true)
     end
 
     it_behaves_like 'it requires a signed-in verified user'
@@ -124,7 +123,7 @@ RSpec.describe Users::IdentityVerificationController, :with_organization_url_hel
     describe 'methods_requiring_arkose_challenge' do
       context 'when Arkose is disabled' do
         before do
-          allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(false)
+          allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?).and_return(false)
         end
 
         it 'is empty' do

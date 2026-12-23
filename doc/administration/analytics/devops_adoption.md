@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Monitor DevSecOps adoption in your GitLab instance, track feature usage, and get insights into team performance.
 title: DevOps adoption by instance
 ---
@@ -36,7 +36,7 @@ the last 30 days, averaged over the number of billable users in that time period
   [Service Ping data](../settings/usage_statistics.md#service-ping) collected by GitLab.
 
 Service Ping data is aggregated on GitLab servers for analysis.
-Your usage information is **not sent** to any other GitLab instances.
+Your usage information is not sent to any other GitLab instances.
 If you have just started using GitLab, it might take a few weeks for data to be collected
 before this feature becomes available.
 

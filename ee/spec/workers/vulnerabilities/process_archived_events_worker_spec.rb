@@ -28,18 +28,34 @@ RSpec.describe Vulnerabilities::ProcessArchivedEventsWorker, feature_category: :
 
     it_behaves_like 'subscribes to event'
 
-    it 'enqueues a vulnerability reads namespace id update job for the project id' do
-      expect(Vulnerabilities::UpdateArchivedOfVulnerabilityReadsService).to receive(:execute).with(
+    # The group-archive path queues the same worker with the same argument, so both share one deduplication key.
+    it 'enqueues the vulnerability reads worker for the project id instead of updating reads inline',
+      :aggregate_failures do
+      expect(Vulnerabilities::UpdateArchivedAttributeOfVulnerabilityReadsWorker)
+        .to receive(:perform_async).with(project.id)
+      expect(Vulnerabilities::UpdateArchivedOfVulnerabilityReadsService).not_to receive(:execute)
+
+      use_event
+    end
+
+    it 'archives the vulnerability reads through the queued worker', :sidekiq_inline do
+      vulnerability_read = create(:vulnerability_read, project: project)
+      project.update!(archived: true)
+
+      expect { use_event }.to change { vulnerability_read.reload.archived }.from(false).to(true)
+    end
+
+    it 'updates the vulnerability statistics for the project id inline' do
+      expect(Vulnerabilities::UpdateArchivedOfVulnerabilityStatisticsService).to receive(:execute).with(
         project.id
       )
 
       use_event
     end
 
-    it 'enqueues a vulnerability statistics namespace id update job for the project id' do
-      expect(Vulnerabilities::UpdateArchivedOfVulnerabilityStatisticsService).to receive(:execute).with(
-        project.id
-      )
+    it 'updates the vulnerability statistics before recalculating the namespace statistics' do
+      expect(Vulnerabilities::UpdateArchivedOfVulnerabilityStatisticsService).to receive(:execute).ordered
+      expect(Vulnerabilities::NamespaceStatistics::RecalculateService).to receive(:execute).ordered
 
       use_event
     end
@@ -62,11 +78,98 @@ RSpec.describe Vulnerabilities::ProcessArchivedEventsWorker, feature_category: :
 
       it 'still calls the vulnerability update services when no group is found' do
         expect(Group).to receive(:find_by_id).with(group.id).and_return(nil)
-        expect(Vulnerabilities::UpdateArchivedOfVulnerabilityReadsService).to receive(:execute).with(project.id)
+        expect(Vulnerabilities::UpdateArchivedAttributeOfVulnerabilityReadsWorker)
+          .to receive(:perform_async).with(project.id)
         expect(Vulnerabilities::UpdateArchivedOfVulnerabilityStatisticsService).to receive(:execute).with(project.id)
 
         use_event
       end
+    end
+  end
+
+  context 'when has_vulnerabilities is false for a project that has records' do
+    # Not shared across examples: one example deletes the settings row, which freezes the in-memory record.
+    let(:records_project) { create(:project, group: group) }
+    let(:project) { records_project }
+
+    before do
+      records_project.project_setting.update!(has_vulnerabilities: false)
+    end
+
+    context 'when the project has vulnerability reads only' do
+      before do
+        create(:vulnerability_read, project: records_project)
+      end
+
+      it 'enqueues the reads worker and does not update statistics', :aggregate_failures do
+        expect(Vulnerabilities::UpdateArchivedAttributeOfVulnerabilityReadsWorker)
+          .to receive(:perform_async).with(records_project.id)
+        expect(Vulnerabilities::UpdateArchivedOfVulnerabilityStatisticsService).not_to receive(:execute)
+        expect(Vulnerabilities::NamespaceStatistics::RecalculateService).not_to receive(:execute)
+
+        use_event
+      end
+
+      it 'archives the vulnerability reads', :sidekiq_inline do
+        vulnerability_read = Vulnerabilities::Read.find_by(project_id: records_project.id)
+        records_project.update!(archived: true)
+
+        expect { use_event }.to change { vulnerability_read.reload.archived }.from(false).to(true)
+      end
+    end
+
+    context 'when the project has a vulnerability statistic only' do
+      let!(:statistic) { create(:vulnerability_statistic, project: records_project) }
+
+      it 'updates statistics and recalculates the namespace without enqueuing the reads worker', :aggregate_failures do
+        expect(Vulnerabilities::UpdateArchivedAttributeOfVulnerabilityReadsWorker).not_to receive(:perform_async)
+        expect(Vulnerabilities::UpdateArchivedOfVulnerabilityStatisticsService)
+          .to receive(:execute).with(records_project.id).ordered
+        expect(Vulnerabilities::NamespaceStatistics::RecalculateService).to receive(:execute).with(group).ordered
+
+        use_event
+      end
+
+      it 'archives the vulnerability statistic' do
+        records_project.update!(archived: true)
+
+        expect { use_event }.to change { statistic.reload.archived }.from(false).to(true)
+      end
+    end
+
+    context 'when the project has reads and no project_settings row' do
+      before do
+        create(:vulnerability_read, project: records_project)
+        records_project.project_setting.delete
+      end
+
+      it 'enqueues the reads worker' do
+        expect(Vulnerabilities::UpdateArchivedAttributeOfVulnerabilityReadsWorker)
+          .to receive(:perform_async).with(records_project.id)
+
+        use_event
+      end
+    end
+  end
+
+  context 'when the project belongs to a user namespace and has a vulnerability statistic' do
+    let_it_be(:user_project) { create(:project) }
+    let_it_be(:user_project_statistic) { create(:vulnerability_statistic, project: user_project) }
+
+    let(:event) do
+      ::Projects::ProjectArchivedEvent.new(data: {
+        project_id: user_project.id,
+        namespace_id: user_project.namespace_id,
+        root_namespace_id: user_project.namespace_id
+      })
+    end
+
+    it 'updates statistics and skips the namespace recalculation', :aggregate_failures do
+      expect(Vulnerabilities::UpdateArchivedOfVulnerabilityStatisticsService)
+        .to receive(:execute).with(user_project.id)
+      expect(Vulnerabilities::NamespaceStatistics::RecalculateService).not_to receive(:execute)
+
+      use_event
     end
   end
 
@@ -75,6 +178,7 @@ RSpec.describe Vulnerabilities::ProcessArchivedEventsWorker, feature_category: :
 
     context 'when a project transfered event is published', :sidekiq_inline do
       it 'does not enqueue any update jobs' do
+        expect(Vulnerabilities::UpdateArchivedAttributeOfVulnerabilityReadsWorker).not_to receive(:perform_async)
         expect(Vulnerabilities::UpdateArchivedOfVulnerabilityReadsService).not_to receive(:execute)
         expect(Vulnerabilities::UpdateArchivedOfVulnerabilityStatisticsService).not_to receive(:execute)
         expect(Vulnerabilities::NamespaceStatistics::RecalculateService).not_to receive(:execute)

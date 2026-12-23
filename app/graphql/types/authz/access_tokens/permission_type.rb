@@ -68,6 +68,22 @@ module Types
           null: false,
           scopes: SCOPES,
           description: 'List of resource types that the permission can be applied to.'
+
+        field :deprecated,
+          GraphQL::Types::Boolean,
+          null: false,
+          method: :deprecated?,
+          scopes: SCOPES,
+          feature_category: :permissions,
+          description: 'Indicates the permission is deprecated. A deprecated permission cannot be assigned.'
+
+        field :replaced_by,
+          [GraphQL::Types::String],
+          null: false,
+          scopes: SCOPES,
+          feature_category: :permissions,
+          description: 'Permissions that replace a deprecated permission. Empty for any other permission, ' \
+            'and for a deprecated permission that can no longer be assigned.'
       end
       # rubocop:enable Graphql/AuthorizeTypes
     end

@@ -5,8 +5,8 @@ module Notifications
     # Delivers APNs push notifications for a batch of freshly created todos
     # (one Todos::PushNotificationWorker job per TodoService#create_todos
     # call). Loads the batch with users and subscriptions preloaded, enforces
-    # the per-recipient :mobile_push_notifications flag and rate limit, and
-    # returns per-outcome tallies in the ServiceResponse payload.
+    # the per-recipient rate limit, and returns per-outcome tallies in the
+    # ServiceResponse payload.
     class SendTodoNotificationsService
       RATE_LIMIT_KEY = :mobile_push_notifications
       SUMMARY_SENT_KEY = 'mobile_push:rate_limit_summary_sent:%{user_id}'
@@ -17,14 +17,6 @@ module Notifications
       SUMMARY_SENT_TTL = 1.hour
 
       LATENCY_BUCKETS = [1, 5, 15, 60, 300, 900].freeze
-
-      # ApnsClient result -> `result` label on the counter for per-send outcomes.
-      SEND_RESULT_LABELS = {
-        delivered: 'delivered',
-        bad_token: 'evicted',
-        failed: 'failed',
-        skipped: 'skipped_not_configured'
-      }.freeze
 
       def initialize(todo_ids)
         @todo_ids = Array(todo_ids)
@@ -48,7 +40,7 @@ module Notifications
           apns_results: @apns_results
         })
       ensure
-        @client&.close
+        @sender&.close
       end
 
       private
@@ -56,21 +48,38 @@ module Notifications
       attr_reader :todo_ids
 
       def process_todo(todo)
-        user = todo.user
+        recipient = ::Gitlab::MobilePush::Recipient.new(todo.user)
 
-        return record_todo_outcome(:skipped_user_inactive) unless user&.active?
-        return record_todo_outcome(:skipped_setting_disabled) unless Feature.enabled?(:mobile_push_notifications, user)
+        skip_reason = recipient.skip_reason
+        return record_todo_outcome(skip_reason) if skip_reason
+        # A user who lost access keeps the to-do for Todo::WAIT_FOR_DELETE, and
+        # the push names its target. Before the hold, so it brings no summary.
+        return record_todo_outcome(:skipped_todo_unreadable) unless Ability.allowed?(todo.user, :read_todo, todo)
 
-        subscriptions = user.mobile_device_push_subscriptions.to_a
-        return record_todo_outcome(:skipped_no_subscription) if subscriptions.empty?
+        # Before the rate limiter on purpose: a skipped push must not spend
+        # the user's hourly budget, and the limiter's own "You have new to-dos"
+        # summary must stay quiet outside working hours too.
+        now = Time.current
+        return hold_for_working_hours(todo, recipient, now) unless recipient.deliver_now?(now)
 
+        subscriptions = recipient.subscriptions
         @subscription_count += subscriptions.size
 
-        if rate_limited?(user)
-          handle_rate_limited(user, subscriptions)
+        if rate_limited?(recipient.user)
+          handle_rate_limited(recipient.user, subscriptions)
         else
           deliver(todo, subscriptions)
         end
+      end
+
+      # Put on the wake-up list, scored with the next window start. The same
+      # `now` as the check, so a tick across the start cannot hold the user
+      # until the following day. The to-do id lets the summary check whether
+      # it is still pending when the window opens.
+      def hold_for_working_hours(todo, recipient, now)
+        resume_at = recipient.next_window_start(now)
+        ::Gitlab::MobilePush::WorkingHoursHold.record(recipient.user.id, resume_at, todo_ids: [todo.id]) if resume_at
+        record_todo_outcome(:skipped_outside_working_hours)
       end
 
       def deliver(todo, subscriptions)
@@ -85,7 +94,7 @@ module Notifications
       end
 
       def rate_limited?(user)
-        ::Gitlab::ApplicationRateLimiter.throttled?(RATE_LIMIT_KEY, scope: [user])
+        ::Gitlab::ApplicationRateLimiter.throttled?(RATE_LIMIT_KEY, scope: { user: user })
       end
 
       # The rate-limited todo alert itself is always suppressed (and counted).
@@ -112,24 +121,16 @@ module Notifications
         end
       end
 
-      def push_to_all(subscriptions)
-        subscriptions.map do |subscription|
-          result = client.push(subscription, yield(subscription))
-
-          subscription.destroy if result == :bad_token
-          counter.increment(result: SEND_RESULT_LABELS.fetch(result, 'failed'))
-          @apns_results[result.to_s] += 1
-
-          result
-        end
+      def push_to_all(subscriptions, &payload)
+        sender.deliver(subscriptions, &payload).each { |result| @apns_results[result.to_s] += 1 }
       end
 
-      def client
-        @client ||= ::Gitlab::MobilePush::ApnsClient.new
+      def sender
+        @sender ||= ::Gitlab::MobilePush::Sender.new
       end
 
       def payload_for(todo, subscription)
-        mode = subscription.id_only_payload? ? :id_only : :full
+        mode = subscription.effective_payload_mode
 
         @payloads ||= {}
         @payloads[[todo.id, mode]] ||= ::Gitlab::MobilePush::Payload.new(todo, mode: mode)

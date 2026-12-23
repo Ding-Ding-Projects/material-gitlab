@@ -14,7 +14,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
   specify { expect(described_class).to require_graphql_authorizations(:push_code) }
 
   describe '#resolve' do
-    subject { mutation.resolve(project_path: project.full_path, branch: branch, start_branch: start_branch, message: message, actions: actions, allow_empty: allow_empty) }
+    subject(:result) { mutation.resolve(project_path: project.full_path, branch: branch, start_branch: start_branch, message: message, actions: actions, allow_empty: allow_empty) }
 
     let(:branch) { 'master' }
     let(:start_branch) { nil }
@@ -35,18 +35,18 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
     context 'when user is not a project member' do
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
     context 'when user is a direct project member' do
       context 'and user is a guest' do
-        before do
+        before_all do
           project.add_guest(current_user)
         end
 
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -59,21 +59,72 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
         context 'when service successfully creates a new commit' do
           it "returns the ETag path for the commit's pipeline" do
-            commit_pipeline_path = subject[:commit_pipeline_path]
+            commit_pipeline_path = result[:commit_pipeline_path]
             expect(commit_pipeline_path).to match(%r{pipelines/sha/\w+})
           end
 
           it 'returns the content of the commit' do
-            expect(subject[:content]).to eq(actions.pluck(:content))
+            expect(result[:content]).to eq(actions.pluck(:content))
+          end
+
+          context 'when the service mutates the action content' do
+            before do
+              allow_next_instance_of(Files::MultiService) do |service|
+                allow(service).to receive(:execute) do
+                  service.params[:actions].each do |action|
+                    action[:content] = 'version https://git-lfs.github.com/spec/v1'
+                  end
+
+                  { status: :success, result: project.commit.sha }
+                end
+              end
+            end
+
+            it 'returns the content from the request, not the mutated action' do
+              expect(result[:content]).to eq(['Hello'])
+            end
           end
 
           it 'returns a new commit' do
             expect(mutated_commit).to have_attributes(message: message, project: project)
-            expect(subject[:errors]).to be_empty
+            expect(result[:errors]).to be_empty
 
             expect_to_contain_deltas([
               a_hash_including(a_mode: '0', b_mode: '100644', new_file: true, new_path: file_path)
             ])
+          end
+        end
+
+        context 'when one upload is mapped to several LFS-tracked actions' do
+          let(:branch) { 'lfs' }
+          let(:file_contents) { 'Uploaded content' }
+          let(:tempfile) { Tempfile.new.tap { |f| f.binmode && f.write(file_contents) && f.rewind } }
+          let(:upload) { UploadedFile.new(tempfile.path) }
+          let(:lfs_file_paths) { Array.new(2) { "#{SecureRandom.uuid}.lfs" } }
+          let(:actions) do
+            lfs_file_paths.map { |path| { action: 'create', file_path: path, content_file: upload } }
+          end
+
+          before do
+            stub_lfs_setting(enabled: true)
+          end
+
+          after do
+            upload.close
+            tempfile.close
+            tempfile.unlink
+          end
+
+          it 'stores the uploaded content once and commits a pointer for each action', :aggregate_failures do
+            expect { result }.to change { project.lfs_objects.count }.by(1)
+
+            expect(result[:errors]).to be_empty
+            expect(LfsObject.last.file.read).to eq(file_contents)
+
+            lfs_file_paths.each do |path|
+              blob = project.repository.blob_at(mutated_commit.sha, path)
+              expect(blob.data).to start_with(Gitlab::Git::LfsPointerFile::VERSION_LINE)
+            end
           end
         end
 
@@ -110,7 +161,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
           it 'returns a new commit' do
             expect(mutated_commit).to have_attributes(message: message, project: project)
-            expect(subject[:errors]).to be_empty
+            expect(result[:errors]).to be_empty
 
             expect_to_contain_deltas([
               a_hash_including(a_mode: '0', b_mode: '100644', new_path: 'foo/foobar'),
@@ -132,14 +183,14 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
               it 'creates an empty commit successfully' do
                 expect(mutated_commit).to have_attributes(message: message, project: project)
-                expect(subject[:errors]).to be_empty
+                expect(result[:errors]).to be_empty
                 expect_to_contain_deltas([])
               end
             end
 
             context 'when allow_empty is false' do
               it 'raises an ArgumentError' do
-                expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+                expect { result }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
                   .with_message('Provide at least one action, or set allowEmpty to true.')
               end
             end
@@ -174,7 +225,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
           it 'returns errors' do
             expect(mutated_commit).to be_nil
-            expect(subject[:errors]).to match_array(['You can only create or edit files when you are on a branch'])
+            expect(result[:errors]).to match_array(['You can only create or edit files when you are on a branch'])
           end
         end
 
@@ -193,8 +244,8 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
           it 'returns a new commit' do
             expect(mutated_commit).to have_attributes(message: message, project: project)
-            expect(subject[:errors]).to be_empty
-            expect(subject[:content]).to eq(actions.pluck(:content))
+            expect(result[:errors]).to be_empty
+            expect(result[:content]).to eq(actions.pluck(:content))
 
             expect_to_contain_deltas([
               a_hash_including(a_mode: '0', b_mode: '100644', new_file: true, new_path: 'ANOTHER_FILE.md')
@@ -207,7 +258,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
           it 'returns errors' do
             expect(mutated_commit).to be_nil
-            expect(subject[:errors]).to include('You must provide a commit message')
+            expect(result[:errors]).to include('You must provide a commit message')
           end
         end
 
@@ -216,7 +267,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
           it 'returns errors' do
             expect(mutated_commit).to be_nil
-            expect(subject[:errors]).to match_array(['Unknown action \'unknown\''])
+            expect(result[:errors]).to match_array(['Unknown action \'unknown\''])
           end
         end
 
@@ -227,7 +278,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
 
           it 'returns errors' do
             expect(mutated_commit).to be_nil
-            expect(subject[:errors]).to match_array(['You are not allowed to push into this branch'])
+            expect(result[:errors]).to match_array(['You are not allowed to push into this branch'])
           end
         end
 
@@ -241,7 +292,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
             end
 
             it 'tracks create_ci_config_file_from_pipeline_editor event' do
-              expect { subject }
+              expect { result }
                 .to trigger_internal_events('create_ci_config_file_from_pipeline_editor')
                 .with(user: current_user, project: project, namespace: project.namespace, category: 'Mutations::Commits::Create')
             end
@@ -255,7 +306,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
               [{ action: 'create', file_path: feature_branch_project.ci_config_path_or_default, content: 'image: ruby:3.0' }]
             end
 
-            subject do
+            subject(:result) do
               feature_branch_project.add_developer(current_user)
               mutation.resolve(
                 project_path: feature_branch_project.full_path,
@@ -268,7 +319,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
             end
 
             it 'tracks create_ci_config_file_from_pipeline_editor event' do
-              expect { subject }
+              expect { result }
                 .to trigger_internal_events('create_ci_config_file_from_pipeline_editor')
                 .with(user: current_user, project: feature_branch_project, namespace: feature_branch_project.namespace, category: 'Mutations::Commits::Create')
             end
@@ -293,7 +344,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
             end
 
             it 'does not track create_ci_config_file_from_pipeline_editor event' do
-              expect { subject }
+              expect { result }
                 .not_to trigger_internal_events('create_ci_config_file_from_pipeline_editor')
             end
           end
@@ -305,7 +356,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
             end
 
             it 'does not track create_ci_config_file_from_pipeline_editor event' do
-              expect { subject }
+              expect { result }
                 .not_to trigger_internal_events('create_ci_config_file_from_pipeline_editor')
             end
           end
@@ -318,7 +369,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
               [{ action: 'create', file_path: 'custom/ci.yml', content: 'image: ruby:3.0' }]
             end
 
-            subject do
+            subject(:result) do
               custom_project.add_developer(current_user)
               mutation.resolve(
                 project_path: custom_project.full_path,
@@ -331,7 +382,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
             end
 
             it 'tracks create_ci_config_file_from_pipeline_editor event' do
-              expect { subject }
+              expect { result }
                 .to trigger_internal_events('create_ci_config_file_from_pipeline_editor')
                 .with(user: current_user, project: custom_project, namespace: custom_project.namespace, category: 'Mutations::Commits::Create')
             end
@@ -350,7 +401,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
             end
 
             it 'does not track create_ci_config_file_from_pipeline_editor event' do
-              expect { subject }
+              expect { result }
                 .not_to trigger_internal_events('create_ci_config_file_from_pipeline_editor')
             end
           end
@@ -363,12 +414,12 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
         let(:project) { create(:project, :public, :repository, :repository_private, group: group) }
 
         context 'and user is a guest' do
-          before do
+          before_all do
             group.add_guest(current_user)
           end
 
           it 'raises an error' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
       end
@@ -377,12 +428,12 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
         let(:project) { create(:project, :private, :repository, group: group) }
 
         context 'and user is a guest' do
-          before do
+          before_all do
             group.add_guest(current_user)
           end
 
           it 'raises an error' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
       end
@@ -394,7 +445,7 @@ RSpec.describe Mutations::Commits::Create, feature_category: :source_code_manage
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

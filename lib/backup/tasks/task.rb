@@ -57,6 +57,10 @@ module Backup
         false
       end
 
+      def skip_restore_if_not_in_backup?
+        false
+      end
+
       # `true` if the task can be used
       def enabled
         true

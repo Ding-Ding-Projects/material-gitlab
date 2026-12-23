@@ -17,7 +17,7 @@ RSpec.describe Cd::ApplicationFlowDefinition, feature_category: :continuous_deli
 
   describe 'definition storage' do
     it 'persists the definition in object storage and reads it back' do
-      content = "steps:\n  - build\n  - deploy\n"
+      content = "steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 3\n"
 
       flow_definition = create(:cd_application_flow_definition, application: application, definition: content)
 
@@ -64,16 +64,91 @@ RSpec.describe Cd::ApplicationFlowDefinition, feature_category: :continuous_deli
         expect(flow_definition.errors[:application]).to include('must belong to the same organization.')
       end
     end
+
+    describe 'flow definition schema' do
+      it 'is invalid when the definition is not parseable YAML' do
+        flow_definition = build(:cd_application_flow_definition, application: application, definition: 'steps: [')
+
+        expect(flow_definition).not_to be_valid
+        expect(flow_definition.errors[:definition]).to include(a_string_matching(/not valid YAML/))
+      end
+
+      context 'when the definition has a malformed YAML tag' do
+        # The `!str` tag raises TypeError and `!float x` raises ArgumentError.
+        where(:definition) do
+          ['steps: !str {str: [1], x: 1}', 'steps: !float x']
+        end
+
+        with_them do
+          it 'is invalid', :aggregate_failures do
+            flow_definition = build(:cd_application_flow_definition, application: application,
+              definition: definition)
+
+            expect(flow_definition).not_to be_valid
+            expect(flow_definition.errors[:definition]).to include(a_string_matching(/not valid YAML/))
+          end
+        end
+      end
+
+      it 'is invalid when the document does not match the orchestration engine schema' do
+        flow_definition = build(:cd_application_flow_definition, application: application, definition: "steps: []\n")
+
+        expect(flow_definition).not_to be_valid
+        expect(flow_definition.errors[:definition]).to include(a_string_matching(/flow definition:/))
+      end
+
+      it 'is invalid when a driver step does not match any registered driver schema' do
+        flow_definition = build(:cd_application_flow_definition, application: application, definition: <<~YAML)
+          steps:
+            - type: com.gitlab.cd.steps.stage
+              name: production
+              steps:
+                - type: com.gitlab.cd.argo.canary.deploy
+                  environment: production
+        YAML
+
+        expect(flow_definition).not_to be_valid
+        expect(flow_definition.errors[:definition]).to include(a_string_matching(/missing required properties/))
+      end
+
+      it 'is valid when a driver step matches a registered driver schema' do
+        flow_definition = build(:cd_application_flow_definition, application: application, definition: <<~YAML)
+          environments:
+            production:
+              services:
+                web:
+                  namespace: argocd
+                  application: web-production
+                  manifest_repository:
+                    type: gitlab
+                    host: https://gitlab.example.com
+                    project: group/gitops
+                    branch: main
+                    manifests_path: manifests
+          steps:
+            - type: com.gitlab.cd.steps.stage
+              name: production
+              steps:
+                - type: com.gitlab.cd.argo.canary.deploy
+                  environment: production
+                  services:
+                    - name: web
+                      weight: 100
+        YAML
+
+        expect(flow_definition).to be_valid
+      end
+    end
   end
 
   describe 'immutability' do
-    let_it_be(:original) { "steps: []\n" }
+    let_it_be(:original) { "steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 0\n" }
     let_it_be(:flow_definition) do
       create(:cd_application_flow_definition, application: application, definition: original)
     end
 
     it 'raises when the definition content is changed' do
-      expect { flow_definition.update!(definition: "steps: [changed]\n") }
+      expect { flow_definition.update!(definition: "steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 99\n") }
         .to raise_error(ActiveRecord::ReadOnlyRecord)
 
       expect(flow_definition.reload.definition).to eq(original)
@@ -129,13 +204,15 @@ RSpec.describe Cd::ApplicationFlowDefinition, feature_category: :continuous_deli
 
   describe '#revert_to_previous_version' do
     it 'appends a new version copying the previous version definition' do
-      create(:cd_application_flow_definition, application: application, definition: "steps: []\n")
-      latest = create(:cd_application_flow_definition, application: application, definition: "steps: [build]\n")
+      create(:cd_application_flow_definition, application: application,
+        definition: "steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 0\n")
+      latest = create(:cd_application_flow_definition, application: application,
+        definition: "steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 1\n")
 
       reverted = latest.revert_to_previous_version
 
       expect(reverted.version).to eq(3)
-      expect(reverted.definition).to eq("steps: []\n")
+      expect(reverted.definition).to eq("steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 0\n")
     end
 
     it 'preserves the reverted-to version' do
@@ -148,13 +225,16 @@ RSpec.describe Cd::ApplicationFlowDefinition, feature_category: :continuous_deli
     end
 
     it 'reverts using only the application own versions' do
-      create(:cd_application_flow_definition, application: application, definition: "steps: []\n")
-      latest = create(:cd_application_flow_definition, application: application, definition: "steps: [build]\n")
-      create(:cd_application_flow_definition, definition: "steps: [from-other]\n")
+      create(:cd_application_flow_definition, application: application,
+        definition: "steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 0\n")
+      latest = create(:cd_application_flow_definition, application: application,
+        definition: "steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 1\n")
+      create(:cd_application_flow_definition,
+        definition: "steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 2\n")
 
       reverted = latest.revert_to_previous_version
 
-      expect(reverted.definition).to eq("steps: []\n")
+      expect(reverted.definition).to eq("steps:\n  - type: com.gitlab.cd.steps.wait\n    seconds: 0\n")
     end
 
     it 'returns nil and creates nothing when there is no previous version' do

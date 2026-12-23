@@ -1,0 +1,9 @@
+---
+name: read_ai_agent_identity
+description: Grants the ability to read AI agent identities
+available_for:
+  - granular_access_token
+permissions:
+  - read_ai_agent_identity
+boundaries:
+  - project

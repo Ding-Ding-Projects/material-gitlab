@@ -22,11 +22,7 @@ module Gitlab
           update_enterprise_user_attributes
           update_duo_pro_add_on_assignment
           update_extern_uid if extern_uid_update_required?
-
-          return if failed?
-
-          re_trust_identity
-          finish_onboarding
+          finish_onboarding unless failed?
         end
 
         override :failed?
@@ -68,17 +64,6 @@ module Gitlab
 
         def finish_onboarding
           Onboarding::FinishService.new(current_user).execute
-        end
-
-        # When a signed-in user completes the SAML linking flow, they have
-        # proven account ownership. Re-trust the identity so future SAML
-        # logins succeed. This restores trust after an admin-initiated
-        # extern_uid change via the API.
-        def re_trust_identity
-          return if identity.new_record?
-          return if identity.trusted_extern_uid?
-
-          identity.update_column(:trusted_extern_uid, true)
         end
 
         def update_extern_uid

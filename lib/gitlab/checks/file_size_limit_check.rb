@@ -12,11 +12,11 @@ module Gitlab
       private
 
       # rubocop:disable Gitlab/NoCodeCoverageComment -- This is fully overridden in EE,Lint/MissingCopEnableDirective
-      # :nocov:
+      # simplecov:disable
       def file_size_limit
         nil
       end
-      # :nocov:
+      # simplecov:enable
       # rubocop:enable Gitlab/NoCodeCoverageComment
     end
   end

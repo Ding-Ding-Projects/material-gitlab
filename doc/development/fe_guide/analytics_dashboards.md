@@ -69,6 +69,25 @@ The supported options are:
 - `experiment`
 - `beta`
 
+#### Dashboard description link
+
+Explore dashboards can show a link after the dashboard description, for example to link to documentation.
+Set `descriptionLink` to an object with the link `text` and `url`:
+
+```yaml
+title: Duo Agent Platform Impact
+description: See what your AI spend produced across your teams, and where to act next.
+descriptionLink:
+  text: Learn more and give feedback
+  url: /help/user/analytics/dap_impact_dashboard
+```
+
+The `url` must be a root-relative path, like `/help/...`, or an `http://` or `https://` URL.
+Root-relative paths open in the same tab and include the instance's relative URL root.
+Other URLs open in a new tab with an external link icon.
+
+Group and project dashboards do not support `descriptionLink`, because the `analytics_dashboard_legacy.json` schema rejects it.
+
 ### Panel
 
 Panels form the foundation of a dashboard and act as containers for your visualizations. Each panel is built using the GitLab standardized UI component called [GlDashboardPanel](https://gitlab-org.gitlab.io/gitlab-ui/?path=/docs/dashboards-dashboards-panel--docs).
@@ -82,13 +101,13 @@ A visualization transforms your data into a graphical format like a chart or tab
 - DataTable
 - SingleStats
 
-For a list of all supported visualization types, see `AnalyticsVisualization.type` enum in [`analytics_visualization`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization.json).
+For a list of all supported visualization types, see `AnalyticsVisualization.type` enum in [`analytics_visualization_legacy`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization_legacy.json).
 You're not limited to these options though - you can create new visualization types as needed.
 
 ### Data source
 
 A data source is a connection to a database, an endpoint or a collection of data which can be used by your dashboard to query, retrieve, filter, and visualize results.
-While there's a core set of supported data sources (see `Data.type` enum in [`analytics_visualizations`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization.json)), you can add new ones to meet your needs.
+While there's a core set of supported data sources (see `Data.type` enum in [`analytics_visualization_legacy`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization_legacy.json)), you can add new ones to meet your needs.
 
 To support all visualization types, ensure your data source returns data as a single aggregated value and a time series with a value for each point in time.
 
@@ -98,6 +117,10 @@ Note that each panel fetches data from the data source separately and independen
 
 GitLab provides predefined dashboards that are labeled **By GitLab**. Users cannot edit them, but they can clone or use them as the basis for creating similar custom dashboards.
 
+> [!note]
+> These steps cover group and project dashboards, which validate against the `_legacy` schema pair (`analytics_dashboard_legacy.json` and `analytics_visualization_legacy.json`).
+> To explore dashboards, use the non-legacy schema pair (`analytics_dashboard.json` and `analytics_visualization.json`) instead.
+
 To create a built-in analytics dashboard:
 
 1. Create a folder for the new dashboard under `ee/lib/gitlab/analytics`, for example:
@@ -106,7 +129,7 @@ To create a built-in analytics dashboard:
    ee/lib/gitlab/analytics/cool_dashboard
    ```
 
-1. Create a dashboard configuration file (for example `dashboard.yaml`) in the new folder. The configuration must conform to the JSON schema defined in [`ee/app/validators/json_schemas/analytics_dashboard.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_dashboard.json). Example:
+1. Create a dashboard configuration file (for example `dashboard.yaml`) in the new folder. The configuration must conform to the JSON schema defined in [`ee/app/validators/json_schemas/analytics_dashboard_legacy.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_dashboard_legacy.json). Example:
 
    ```yaml
    # cool_dashboard/dashboard.yaml
@@ -139,7 +162,7 @@ To create a built-in analytics dashboard:
            maxSuggestions: 10
    ```
 
-   Refer to the `DashboardFilters` type in the [`ee/app/validators/json_schemas/analytics_dashboard.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_dashboard.json) for a list of supported filters.
+   Refer to the `DashboardFilters` type in the [`ee/app/validators/json_schemas/analytics_dashboard_legacy.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_dashboard_legacy.json) for a list of supported filters.
 1. Optional. Set the appropriate status of the dashboard if it is not production ready:
 
    ```yaml
@@ -158,7 +181,7 @@ To create a built-in analytics dashboard:
    template is copied rather than referenced. Visualization templates copied to dashboards are not updated when the
    visualization template is updated.
 
-   Each file must conform to the JSON schema defined in [`ee/app/validators/json_schemas/analytics_visualization.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization.json).
+   Each file must conform to the JSON schema defined in [`ee/app/validators/json_schemas/analytics_visualization_legacy.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization_legacy.json).
    Example:
 
    ```yaml
@@ -234,7 +257,7 @@ To create a built-in analytics dashboard:
 
    `titleIcon` adds an icon next to the panel title. When the panel is in an error state, an alert icon replaces the title icon.
 
-   `tooltip` adds a help icon next to the panel title that displays contextual help on hover, using `description` text and an optional `descriptionLink` to embed a link between the `%{linkStart}` and `%{linkEnd}` placeholders. You can also define a `tooltip` at the visualization level in `visualization.options` or dynamically using the [`setVisualizationOverrides`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/components/analytics_dashboard_panel.vue#L261) callback function from a data source. Note that panel-level tooltips take precedence over visualization-level tooltips.
+   `tooltip` adds a help icon next to the panel title that displays contextual help on hover, using `description` text and an optional `descriptionLink` to embed a link between the `%{linkStart}` and `%{linkEnd}` placeholders. You can also define a `tooltip` at the visualization level in `visualization.options` or dynamically using the [`setVisualizationOverrides`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/explore/analytics_dashboards/components/analytics_dashboard_panel.vue) callback function from a data source. Note that panel-level tooltips take precedence over visualization-level tooltips.
 1. Optional. Add `views` to a panel to let users switch between multiple visualizations. A panel must define between 2 and 5 views (see [Pajamas segmented control](https://design.gitlab.com/components/segmented-control)). Each view requires a `text` label and a `visualization` (inline visualization or visualization template). The first view is selected by default. The panel-level `visualization` property is still required by the schema when `views` is set. Set it to the same visualization as the first view.
 
    ```yaml
@@ -255,9 +278,9 @@ To create a built-in analytics dashboard:
          height: 4
    ```
 
-1. Register the dashboard by adding it to `builtin_dashboards` in [ee/app/models/analytics/dashboard.rb](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/analytics/dashboard.rb).
+1. Register the dashboard by adding it to `builtin_dashboards` in [ee/app/models/analytics/dashboards/dashboard.rb](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/analytics/dashboards/dashboard.rb).
    Here you can make your dashboard available at project-level or group-level (or both), restrict access based on feature flags, license, or user role etc.
-1. Optional. Register visualization templates by adding them to `get_path_for_visualization` in [ee/app/models/analytics/visualization.rb](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/analytics/visualization.rb).
+1. Optional. Register visualization templates by adding them to `get_path_for_visualization` in [ee/app/models/analytics/dashboards/visualization.rb](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/analytics/dashboards/visualization.rb).
 
 For a complete example, refer to the GitLab Duo and SDLC trends [dashboard config](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/analytics/ai_impact_dashboard/dashboard.yaml).
 
@@ -265,9 +288,9 @@ For a complete example, refer to the GitLab Duo and SDLC trends [dashboard confi
 
 To add a new data source:
 
-1. Create a new JavaScript module that exports a `fetch` method. See [analytics_dashboards/data_sources/index.js](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/data_sources/index.js) for the full documentation of the `fetch` API. You can also take a look at[`cube_analytics.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/data_sources/cube_analytics.js) as an example
-1. Add your module to the list exports in [`data_sources/index.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/data_sources/index.js).
-1. Add your data source to the schema's list of `Data` types in [`analytics_visualizations.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization.json).
+1. Create a new JavaScript module that exports a `fetch` method. See [analytics_dashboards/data_sources/index.js](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/explore/analytics_dashboards/data_sources/index.js) for the full documentation of the `fetch` API. You can also take a look at[`dora_metrics.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/explore/analytics_dashboards/data_sources/dora_metrics.js) as an example
+1. Add your module to the list exports in [`data_sources/index.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/explore/analytics_dashboards/data_sources/index.js).
+1. Add your data source to the schema's list of `Data` types in [`analytics_visualization_legacy.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization_legacy.json) for group and project dashboards. If the data source should also be available to explore dashboards, add it to [`analytics_visualization.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization.json) too.
 
 > [!note]
 > Your data source must respect the filters so that all panels shows the same filtered data.
@@ -277,29 +300,29 @@ To add a new data source:
 To add a new visualization render type:
 
 1. Create a new Vue component that accepts `data` and `options` properties.
-   See [`line_chart.vue`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/components/visualizations/line_chart.vue) as an example.
+   See [`line_chart.vue`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/explore/analytics_dashboards/components/visualizations/line_chart.vue) as an example.
 1. Add relevant storybook stories for the different states of the visualization
-   See [`line_chart.stories.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/components/visualizations/line_chart.stories.js) as an example.
-1. Add your component to the list of conditional components imports in [`analytics_dashboard_panel.vue`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/components/analytics_dashboard_panel.vue).
-1. Add your component to the schema's list of `AnalyticsVisualization` enum type in [`analytics_visualization.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization.json).
+   See [`line_chart.stories.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/explore/analytics_dashboards/components/visualizations/line_chart.stories.js) as an example.
+1. Add your component to the visualization registry in [`visualizations/index.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/explore/analytics_dashboards/components/visualizations/index.js).
+1. Add your component to the schema's `AnalyticsVisualization` enum type in [`analytics_visualization_legacy.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization_legacy.json) for group and project dashboards. If the render type should also be available to explore dashboards, add it to [`analytics_visualization.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/validators/json_schemas/analytics_visualization.json) too.
 
 #### Migrating existing components to visualizations
 
 You can migrate existing components to dashboard visualizations. To do this,
 wrap your existing component in a new visualization that provides the component with the
-required context and data. See [`dora_performers_score.vue`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/components/visualizations/dora_performers_score.vue) as an example.
+required context and data. See [`dora_performers_score.vue`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/explore/analytics_dashboards/components/visualizations/dora_performers_score.vue) as an example.
 
-As an upgrade path, your component may fetch its own data internally.
+As an upgrade path, your component might fetch its own data internally.
 But you should ensure to plan how to migrate your visualization to use the shared analytics data sources method.
-See [`value_stream.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/analytics/analytics_dashboards/data_sources/value_stream.js) as an example.
+See [`value_stream.js`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/assets/javascripts/explore/analytics_dashboards/data_sources/value_stream.js) as an example.
 
 #### Introducing visualizations behind a feature flag
 
 While developing new visualizations we can use [feature flags](../feature_flags/_index.md#create-a-new-feature-flag) to mitigate risks of disruptions or incorrect data for users.
 
-The [`from_data`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/analytics/panel.rb) method builds the panel objects for a dashboard. Using the `filter_map` method, we can add a condition to skip rendering panels that include the visualization we are developing.
+The [`from_data`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/analytics/dashboards/panel.rb) method builds the panel objects for a dashboard. Using the `filter_map` method, we can add a condition to skip rendering panels that include the visualization we are developing.
 
-For example, here we have added the `enable_usage_overview_visualization` feature flag and can check it's current state to determine whether panels using the `usage_overview` visualization should be rendered:
+For example, here we have added the `enable_usage_overview_visualization` feature flag and can check its current state to determine whether panels using the `usage_overview` visualization should be rendered:
 
 ```ruby
 panel_yaml.filter_map do |panel|

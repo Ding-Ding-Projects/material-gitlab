@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-# rubocop:disable RSpec/MultipleMemoizedHelpers
+# rubocop:disable RSpec/MultipleMemoizedHelpers -- List query scenarios need distinct users, projects and filters.
 RSpec.describe 'getting an issue list at root level', feature_category: :team_planning do
   include GraphqlHelpers
 
@@ -177,7 +177,6 @@ RSpec.describe 'getting an issue list at root level', feature_category: :team_pl
   it_behaves_like 'graphql issue list request spec' do
     let_it_be(:external_user) { create(:user) }
     let_it_be(:another_user) { reporter }
-    let_it_be(:project) { project_a } # Used for Service Desk issues creation in shared example
 
     let(:public_projects) { [project_a, project_c] }
 
@@ -256,6 +255,99 @@ RSpec.describe 'getting an issue list at root level', feature_category: :team_pl
       # not O(issues).
       expect { post_query }.not_to exceed_all_query_limit(control).with_threshold(4)
       expect_graphql_errors_to_be_empty
+    end
+  end
+
+  context 'when fetching issue dates' do
+    let_it_be(:dated_issue) do
+      issue = create(:issue, project: project_a, author: developer)
+      Issues::UpdateService.new(
+        container: project_a,
+        current_user: developer,
+        params: {
+          start_date: Date.new(2026, 9, 20),
+          due_date: Date.new(2026, 9, 30)
+        }
+      ).execute(issue)
+
+      issue.reload
+    end
+
+    let(:date_fields) { 'nodes { id startDate dueDate }' }
+    let(:dated_issue_query) do
+      graphql_query_for(
+        :issues,
+        { iids: [dated_issue.iid.to_s], author_username: developer.username },
+        date_fields
+      )
+    end
+
+    it 'returns persisted start and due dates' do
+      expect(dated_issue.reload).to have_attributes(
+        start_date: Date.new(2026, 9, 20),
+        due_date: Date.new(2026, 9, 30)
+      )
+      expect(dated_issue.dates_source).to have_attributes(
+        start_date: Date.new(2026, 9, 20),
+        due_date: Date.new(2026, 9, 30)
+      )
+
+      result = run_with_clean_state(dated_issue_query, context: { current_user: current_user }).as_json
+
+      expect(result['errors']).to be_nil
+      expect(result.dig('data', 'issues', 'nodes')).to contain_exactly(
+        include(
+          'id' => dated_issue.to_gid.to_s,
+          'startDate' => '2026-09-20',
+          'dueDate' => '2026-09-30'
+        )
+      )
+    end
+
+    it 'does not cause N+1 queries' do
+      control_user = create(:user)
+      scale_user = create(:user)
+      control_project = create(:project, :public)
+      scale_project = create(:project, :public)
+      control_issue = create(:issue, project: control_project, author: control_user, start_date: Date.new(2026, 9, 20))
+      scale_issues = create_list(
+        :issue, 2, project: scale_project, author: scale_user, start_date: Date.new(2026, 9, 20)
+      )
+
+      query_for = ->(user) do
+        graphql_query_for(:issues, { author_username: user.username }, 'nodes { id startDate }')
+      end
+
+      control_result = nil
+      control = ActiveRecord::QueryRecorder.new do
+        control_result = run_with_clean_state(query_for.call(control_user), context: { current_user: control_user })
+      end
+
+      scale_result = nil
+      expect do
+        scale_result = run_with_clean_state(query_for.call(scale_user), context: { current_user: scale_user })
+      end.not_to exceed_query_limit(control)
+
+      expect(control_result['errors']).to be_nil
+      expect(control_result.dig('data', 'issues', 'nodes')).to contain_exactly(
+        include('id' => control_issue.to_gid.to_s, 'startDate' => '2026-09-20')
+      )
+      expect(scale_result['errors']).to be_nil
+      expect(scale_result.dig('data', 'issues', 'nodes')).to match_array(
+        scale_issues.map { |issue| include('id' => issue.to_gid.to_s, 'startDate' => '2026-09-20') }
+      )
+    end
+
+    it 'returns persisted dates through the dashboard query' do
+      query = get_graphql_query_as_string('issues/dashboard/queries/get_issues.query.graphql', ee: Gitlab.ee?)
+      result = run_with_clean_state(query, context: { current_user: current_user }, variables: {
+        authorUsername: developer.username, isSignedIn: true, hideUsers: true, firstPageSize: 100
+      }).as_json
+
+      expect(result['errors']).to be_nil
+      expect(result.dig('data', 'issues', 'nodes')).to include(
+        include('id' => dated_issue.to_gid.to_s, 'startDate' => '2026-09-20', 'dueDate' => '2026-09-30')
+      )
     end
   end
 

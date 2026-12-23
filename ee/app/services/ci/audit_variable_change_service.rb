@@ -96,10 +96,18 @@ module Ci
       name = ci_variable_name(variable)
       case action
       when :create
-        { add: name }
+        { add: name }.merge(security_attributes(variable))
       when :destroy
         { remove: name }
       end
+    end
+
+    # @note Records what `audit_update` tracks, so an unprotected or unmasked
+    #   variable is visible when it's created, not only after a later change.
+    def security_attributes(variable)
+      SECURITY_COLUMNS.keys
+        .select { |column| variable.has_attribute?(column) }
+        .index_with { |column| variable.read_attribute(column) }
     end
 
     def ci_variable_name(variable)

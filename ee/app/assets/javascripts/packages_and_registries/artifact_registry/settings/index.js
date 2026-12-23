@@ -1,11 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { convertObjectPropsToCamelCase } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
-import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
-import { possibleTypes } from '../graphql/cache_config';
-import { mockResolvers } from '../graphql/mock_resolvers';
-import typeDefs from '../graphql/typedefs.graphql';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import App from './app.vue';
 
 Vue.use(VueApollo);
@@ -18,14 +16,17 @@ export const initArtifactRegistrySettings = () => {
   const {
     dataset: { appData },
   } = el;
-  const { organizationGid, clientBaseUrl } = convertObjectPropsToCamelCase(JSON.parse(appData));
+  const {
+    organizationGid,
+    clientBaseUrl,
+    gitlabComSubscriptions,
+    canRenewSubscription,
+    supportUrl,
+    lapseDocsUrl,
+    renewSubscriptionUrl,
+  } = convertObjectPropsToCamelCase(JSON.parse(appData));
 
-  const apolloProvider = new VueApollo({
-    defaultClient: createDefaultClient(mockResolvers, {
-      cacheConfig: { possibleTypes },
-      typeDefs,
-    }),
-  });
+  const apolloProvider = new VueApollo({ defaultClient: createDefaultClient() });
 
   return initVueApp({
     el,
@@ -33,7 +34,16 @@ export const initArtifactRegistrySettings = () => {
     apolloProvider,
     provide: {
       organizationGid,
+      organizationId: String(getIdFromGraphQLId(organizationGid)),
       clientBaseUrl,
+    },
+    props: {
+      gitlabComSubscriptions,
+      canRenewSubscription,
+      supportUrl,
+      lapseDocsUrl,
+      renewSubscriptionUrl,
+      subscriptionsUrl: gon.subscriptions_url,
     },
     component: App,
   });

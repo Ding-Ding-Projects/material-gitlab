@@ -1,146 +1,305 @@
-import { GlTabs, GlSearchBoxByType } from '@gitlab/ui';
+import Vue from 'vue';
+import VueApollo from 'vue-apollo';
+import { GlTabs, GlSearchBoxByType, GlSkeletonLoader, GlAlert } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import ExploreAnalyticsDashboardsListEE from 'ee/explore/analytics_dashboards/pages/list.vue';
-import DashboardListTab from '~/explore/analytics_dashboards/components/dashboard_list_tab.vue';
-import NewDashboardButton from 'ee/explore/analytics_dashboards/components/new_dashboard_button.vue';
-import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import IntroBanner from 'ee/explore/analytics_dashboards/components/intro_banner.vue';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
+import DashboardsList from '~/explore/analytics_dashboards/components/dashboards_list/dashboards_list.vue';
+import EmptyState from '~/explore/analytics_dashboards/components/dashboards_list/empty_state.vue';
+import getDashboardsQuery from '~/explore/analytics_dashboards/graphql/get_dashboards.query.graphql';
+import getDuoAgentPlatformTopLevelGroupsQuery from 'ee/explore/analytics_dashboards/graphql/get_duo_agent_platform_top_level_groups.query.graphql';
+import {
+  mockDashboardsListResponse,
+  mockEmptyDashboardsListResponse,
+  mockNullDashboardsListResponse,
+} from 'jest/explore/analytics_dashboards/mock_data';
 
-const MOCK_CURRENT_USER_ID = 'gid://gitlab/User/42';
+Vue.use(VueApollo);
+
+jest.mock('~/sentry/sentry_browser_wrapper');
 
 describe('ExploreAnalyticsDashboardsListEE', () => {
   let wrapper;
 
-  const createComponent = () => {
+  const mockResolvedQuery = (queryResponse = mockDashboardsListResponse) =>
+    createMockApollo([[getDashboardsQuery, jest.fn().mockResolvedValue({ data: queryResponse })]]);
+
+  const mockRejectedQuery = (error = new Error('Network error')) =>
+    createMockApollo([[getDashboardsQuery, jest.fn().mockRejectedValue(error)]]);
+
+  const createComponent = ({ apolloProvider } = {}) => {
     wrapper = shallowMountExtended(ExploreAnalyticsDashboardsListEE, {
-      propsData: {
-        currentUserId: MOCK_CURRENT_USER_ID,
+      provide: {
+        exploreAnalyticsDashboardsPath: '/explore/analytics_dashboards',
       },
-      stubs: {
-        IndexLayout,
-        PageHeading,
-      },
+      apolloProvider: apolloProvider || mockResolvedQuery(),
     });
   };
 
-  const findTabs = () => wrapper.findComponent(GlTabs);
-  const findSearchBox = () => wrapper.findComponent(GlSearchBoxByType);
-  const findDashboardListTabs = () => wrapper.findAllComponents(DashboardListTab);
   const findPageHeading = () => wrapper.findComponent(PageHeading);
-  const findNewDashboardButton = () => wrapper.findComponent(NewDashboardButton);
+  const findSkeletonLoader = () => wrapper.findComponent(GlSkeletonLoader);
+  const findAlert = () => wrapper.findComponent(GlAlert);
+  const findEmptyState = () => wrapper.findComponent(EmptyState);
+  const findDashboardsList = () => wrapper.findComponent(DashboardsList);
 
-  describe('renders the main layout', () => {
-    beforeEach(() => {
+  describe('page layout', () => {
+    beforeEach(async () => {
       createComponent();
+
+      await waitForPromises();
     });
 
-    it('renders the tabs component', () => {
-      expect(findTabs().exists()).toBe(true);
+    it('renders the page heading', () => {
+      expect(findPageHeading().props('heading')).toBe('GitLab Intelligence');
     });
 
-    it('renders the search box', () => {
-      expect(findSearchBox().exists()).toBe(true);
+    it('renders the GitLab Intelligence banner', () => {
+      expect(wrapper.findComponent(IntroBanner).exists()).toBe(true);
     });
 
-    it('renders three dashboard list tabs', () => {
-      expect(findDashboardListTabs()).toHaveLength(3);
+    it('does not render tabs', () => {
+      expect(wrapper.findComponent(GlTabs).exists()).toBe(false);
     });
 
-    it('renders the page heading with the title', () => {
-      expect(findPageHeading().exists()).toBe(true);
-      expect(findPageHeading().props('heading')).toBe('Analytics dashboards');
-    });
-
-    it('renders the page heading description', () => {
-      expect(findPageHeading().text()).toContain(
-        'Keep your teams aligned around the metrics that matter most.',
-      );
-    });
-
-    it('renders the new dashboard button', () => {
-      expect(findNewDashboardButton().exists()).toBe(true);
+    it('does not render a search box', () => {
+      expect(wrapper.findComponent(GlSearchBoxByType).exists()).toBe(false);
     });
   });
 
-  describe('dashboard list tabs', () => {
+  describe('while the dashboards request is pending', () => {
     beforeEach(() => {
       createComponent();
     });
 
-    it('renders the "All" tab first without scope filter or userId', () => {
-      const tab = findDashboardListTabs().at(0);
-      expect(tab.props('scope')).toBeNull();
-      expect(tab.props('userId')).toBeNull();
+    it('renders the skeleton loader', () => {
+      expect(findSkeletonLoader().exists()).toBe(true);
     });
 
-    it('renders the "Created by me" tab second with USER scope and the current user ID', () => {
-      const tab = findDashboardListTabs().at(1);
-      expect(tab.props('scope')).toBe('USER');
-      expect(tab.props('userId')).toBe(MOCK_CURRENT_USER_ID);
-    });
-
-    it('renders the "Created by GitLab" tab third with GITLAB scope and no userId', () => {
-      const tab = findDashboardListTabs().at(2);
-      expect(tab.props('scope')).toBe('GITLAB');
-      expect(tab.props('userId')).toBeNull();
+    it('does not render the dashboards list, alert, or empty state', () => {
+      expect(findDashboardsList().exists()).toBe(false);
+      expect(findAlert().exists()).toBe(false);
+      expect(findEmptyState().exists()).toBe(false);
     });
   });
 
-  describe('search functionality', () => {
-    const findAllTabs = () => findDashboardListTabs().wrappers;
-
-    beforeEach(() => {
+  describe('when the request succeeds with dashboards', () => {
+    beforeEach(async () => {
       createComponent();
+
+      await waitForPromises();
     });
 
-    it('does not pass search text to tabs when less than 3 characters', async () => {
-      await findSearchBox().vm.$emit('input', 'ab');
+    it('renders a single dashboards list', () => {
+      expect(wrapper.findAllComponents(DashboardsList)).toHaveLength(1);
+    });
 
-      const tabs = findAllTabs();
-      tabs.forEach((tab) => {
-        expect(tab.props('search')).toBe('');
+    it('passes the dashboards to the list', () => {
+      const dashboards = findDashboardsList().props('dashboards');
+
+      expect(dashboards).toHaveLength(2);
+      expect(dashboards[0].name).toBe('Fake trends');
+    });
+
+    it('builds the dashboard URL from the numeric ID for custom dashboards', () => {
+      const [customDashboard] = findDashboardsList().props('dashboards');
+
+      expect(customDashboard.dashboardUrl).toBe('/explore/analytics_dashboards/3');
+    });
+
+    it('builds the dashboard URL from the slug for system dashboards', () => {
+      const dashboards = findDashboardsList().props('dashboards');
+      const systemDashboard = dashboards.find((dashboard) => dashboard.system);
+
+      expect(systemDashboard.dashboardUrl).toBe('/explore/analytics_dashboards/merge_requests');
+    });
+
+    it('does not render the skeleton loader, alert, or empty state', () => {
+      expect(findSkeletonLoader().exists()).toBe(false);
+      expect(findAlert().exists()).toBe(false);
+      expect(findEmptyState().exists()).toBe(false);
+    });
+  });
+
+  describe('when there are no dashboards', () => {
+    beforeEach(async () => {
+      createComponent({ apolloProvider: mockResolvedQuery(mockEmptyDashboardsListResponse) });
+
+      await waitForPromises();
+    });
+
+    it('renders the empty state', () => {
+      expect(findEmptyState().exists()).toBe(true);
+    });
+
+    it('does not render the dashboards list or an alert', () => {
+      expect(findDashboardsList().exists()).toBe(false);
+      expect(findAlert().exists()).toBe(false);
+    });
+  });
+
+  describe('when the dashboards query is unauthorized', () => {
+    beforeEach(async () => {
+      createComponent({ apolloProvider: mockResolvedQuery(mockNullDashboardsListResponse) });
+
+      await waitForPromises();
+    });
+
+    it('renders the empty state instead of erroring', () => {
+      expect(findEmptyState().exists()).toBe(true);
+      expect(findAlert().exists()).toBe(false);
+    });
+  });
+
+  describe('when the request fails', () => {
+    const testError = new Error('Test error');
+
+    beforeEach(async () => {
+      createComponent({ apolloProvider: mockRejectedQuery(testError) });
+
+      await waitForPromises();
+    });
+
+    it('renders the error alert', () => {
+      expect(findAlert().props('variant')).toBe('danger');
+      expect(findAlert().text()).toContain('Failed to load dashboards list. Please try again.');
+    });
+
+    it('does not render the dashboards list or empty state', () => {
+      expect(findDashboardsList().exists()).toBe(false);
+      expect(findEmptyState().exists()).toBe(false);
+    });
+
+    it('calls Sentry.captureException with the error', () => {
+      expect(Sentry.captureException).toHaveBeenCalledWith(testError);
+    });
+  });
+
+  describe('when a dashboard requires Duo Agent Platform', () => {
+    const [customDashboard, systemDashboard] = mockDashboardsListResponse.customDashboards.nodes;
+    const dapDashboard = {
+      ...systemDashboard,
+      config: {
+        ...systemDashboard.config,
+        filters: {
+          scope: {
+            requireDuoAgentPlatform: true,
+            requirePermissions: ['readProAiAnalytics', 'readEnterpriseAiAnalytics'],
+          },
+        },
+      },
+    };
+    const group = (readEnterpriseAiAnalytics) => ({
+      __typename: 'Group',
+      id: 'gid://gitlab/Group/1',
+      name: 'Group',
+      fullName: 'Group',
+      fullPath: 'group',
+      projectsCount: 0,
+      descendantGroupsCount: 0,
+      userPermissions: {
+        __typename: 'GroupPermissions',
+        readProAiAnalytics: true,
+        readEnterpriseAiAnalytics,
+      },
+    });
+    const groupsResponse = (nodes, hasNextPage = false) => ({
+      data: {
+        organization: {
+          __typename: 'Organization',
+          id: 'gid://gitlab/Organizations::Organization/1',
+          name: 'Business Org Inc',
+          groups: {
+            __typename: 'GroupConnection',
+            nodes,
+            pageInfo: {
+              __typename: 'PageInfo',
+              hasNextPage,
+              endCursor: hasNextPage ? 'next' : null,
+            },
+          },
+        },
+      },
+    });
+
+    let groupsHandler;
+
+    const createComponentWithGroups = (handler) => {
+      groupsHandler = handler;
+      createComponent({
+        apolloProvider: createMockApollo([
+          [
+            getDashboardsQuery,
+            jest.fn().mockResolvedValue({
+              data: { customDashboards: { nodes: [customDashboard, dapDashboard] } },
+            }),
+          ],
+          [getDuoAgentPlatformTopLevelGroupsQuery, groupsHandler],
+        ]),
+      });
+    };
+
+    const findDashboardSlugs = () =>
+      findDashboardsList()
+        .props('dashboards')
+        .map(({ slug }) => slug);
+
+    it('asks for the groups with Duo Agent Platform turned on', async () => {
+      createComponentWithGroups(jest.fn().mockResolvedValue(groupsResponse([group(true)])));
+      await waitForPromises();
+
+      expect(groupsHandler).toHaveBeenCalled();
+    });
+
+    describe.each`
+      description                                      | handler
+      ${'the user has a qualifying group'}             | ${() => jest.fn().mockResolvedValue(groupsResponse([group(true)]))}
+      ${'a group has the permission unknown'}          | ${() => jest.fn().mockResolvedValue(groupsResponse([group(null)]))}
+      ${'more groups exist than the first page shows'} | ${() => jest.fn().mockResolvedValue(groupsResponse([group(false)], true))}
+      ${'the groups request fails'}                    | ${() => jest.fn().mockRejectedValue(new Error('oh no'))}
+    `('when $description', ({ handler }) => {
+      beforeEach(async () => {
+        createComponentWithGroups(handler());
+        await waitForPromises();
+      });
+
+      it('lists the dashboard', () => {
+        expect(findDashboardSlugs()).toEqual([customDashboard.slug, dapDashboard.slug]);
       });
     });
 
-    it('passes search text to tabs when 3 or more characters', async () => {
-      await findSearchBox().vm.$emit('input', 'test');
-
-      const tabs = findAllTabs();
-      tabs.forEach((tab) => {
-        expect(tab.props('search')).toBe('test');
-      });
-    });
-
-    it('clears search text when input is cleared', async () => {
-      await findSearchBox().vm.$emit('input', 'test');
-
-      let tabs = findAllTabs();
-      tabs.forEach((tab) => {
-        expect(tab.props('search')).toBe('test');
+    describe.each`
+      description                          | nodes
+      ${'the user has no groups'}          | ${[]}
+      ${'every group denies a permission'} | ${[group(false)]}
+    `('when $description', ({ nodes }) => {
+      beforeEach(async () => {
+        createComponentWithGroups(jest.fn().mockResolvedValue(groupsResponse(nodes)));
+        await waitForPromises();
       });
 
-      await findSearchBox().vm.$emit('input', '');
-
-      tabs = findAllTabs();
-      tabs.forEach((tab) => {
-        expect(tab.props('search')).toBe('');
+      it('leaves the dashboard out', () => {
+        expect(findDashboardSlugs()).toEqual([customDashboard.slug]);
       });
     });
   });
 
-  describe('tab management', () => {
-    beforeEach(() => {
-      createComponent();
-    });
+  describe('when no dashboard requires Duo Agent Platform', () => {
+    it('does not ask for groups', async () => {
+      const groupsHandler = jest.fn();
 
-    it('defaults to the "All" tab', () => {
-      expect(findTabs().props('value')).toBe(0);
-    });
+      createComponent({
+        apolloProvider: createMockApollo([
+          [getDashboardsQuery, jest.fn().mockResolvedValue({ data: mockDashboardsListResponse })],
+          [getDuoAgentPlatformTopLevelGroupsQuery, groupsHandler],
+        ]),
+      });
+      await waitForPromises();
 
-    it('updates the active tab when changed', async () => {
-      await findTabs().vm.$emit('input', 1);
-
-      expect(findTabs().props('value')).toBe(1);
+      expect(groupsHandler).not.toHaveBeenCalled();
     });
   });
 });

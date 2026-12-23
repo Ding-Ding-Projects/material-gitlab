@@ -1,6 +1,6 @@
 <script>
 import { GlFormGroup, GlFormTextarea } from '@gitlab/ui';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
@@ -9,11 +9,11 @@ export default {
     GlFormGroup,
     GlFormTextarea,
   },
-  mixins: [glFeatureFlagMixin(), glListenersMixin],
+  mixins: [glLicensedFeaturesMixin(), glListenersMixin],
   inheritAttrs: false,
   computed: {
     hasFeature() {
-      const { runnerMaintenanceNote, runnerMaintenanceNoteForNamespace } = this.glFeatures;
+      const { runnerMaintenanceNote, runnerMaintenanceNoteForNamespace } = this.glLicensedFeatures;
       return runnerMaintenanceNote || runnerMaintenanceNoteForNamespace;
     },
     shouldRender() {
@@ -25,6 +25,7 @@ export default {
 <template>
   <gl-form-group
     v-if="shouldRender"
+    class="gl-mt-5"
     data-testid="runner-field-maintenance-note"
     :label="s__('Runners|Maintenance note')"
     label-for="runner-maintenance-note"

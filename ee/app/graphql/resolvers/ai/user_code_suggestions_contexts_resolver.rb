@@ -59,8 +59,8 @@ module Resolvers
       end
 
       def code_suggestions_enabled?
-        Feature.enabled?(:ai_duo_code_suggestions_switch, type: :ops) && # rubocop: disable Gitlab/FeatureFlagWithoutActor -- this long-term ops FF never had an actor
-          current_user.can?(:access_code_suggestions)
+        Feature.enabled?(:ai_duo_code_suggestions_switch, :instance, type: :ops) &&
+          Ability.allowed?(current_user, :access_code_suggestions)
       end
     end
   end

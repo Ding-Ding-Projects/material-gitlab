@@ -6,10 +6,8 @@ module Admin
     include IntegrationsHelper
     include DefaultBranchProtection
 
-    # NOTE: Use @application_setting in this controller when you need to access
-    # application_settings after it has been modified. This is because the
-    # ApplicationSetting model uses Gitlab::ProcessMemoryCache for caching and the
-    # cache might be stale immediately after an update.
+    # Use @application_setting to read settings after an update: the
+    # Gitlab::ProcessMemoryCache can be stale right after it.
     # https://gitlab.com/gitlab-org/gitlab-foss/-/merge_requests/30233
     before_action :set_application_setting, except: :integrations
 
@@ -35,7 +33,7 @@ module Admin
     feature_category :service_ping, [:usage_data]
     feature_category :integrations, [:integrations, :slack_app_manifest_share, :slack_app_manifest_download]
     feature_category :pages, [:lets_encrypt_terms_of_service]
-    feature_category :observability, [:reset_error_tracking_access_token]
+    feature_category :incident_management, [:reset_error_tracking_access_token]
     feature_category :global_search, [:search]
     feature_category :environment_management, [:usage_quotas]
     feature_category :editor_extensions, [:reset_vscode_extension_marketplace_extension_host_domain]
@@ -43,13 +41,6 @@ module Admin
     VALID_SETTING_PANELS = %w[general repository
       ci_cd reporting metrics_and_profiling
       network preferences].freeze
-
-    # The current size of a sidekiq job's jid is 24 characters. The size of the
-    # jid is an internal detail of Sidekiq, and they do not guarantee that it'll
-    # stay the same. We chose 50 to give us room in case the size of the jid
-    # increases. The jid is alphanumeric, so 50 is very generous. There is a spec
-    # that ensures that the constant value is more than the size of an actual jid.
-    PARAM_JOB_ID_MAX_SIZE = 50
 
     VALID_SETTING_PANELS.each do |action|
       define_method(action) { perform_update if submitted? }
@@ -60,8 +51,9 @@ module Admin
 
       @hide_search_settings = true
       @integrations = Integration.find_or_initialize_all_non_project_specific(
-        Integration.for_instance, include_instance_specific: true
-      ).sort_by { |int| int.title.downcase }
+        Integration.for_organization(admin_current_organization), include_instance_specific: true
+      ).select { |int| int.class.available_for_organization?(admin_current_organization) }
+        .sort_by { |int| int.title.downcase }
     end
 
     def update
@@ -130,11 +122,11 @@ module Admin
     end
 
     def slack_app_manifest_share
-      redirect_to Slack::Manifest.share_url(duo_enabled: duo_enabled_for_manifest?)
+      redirect_to Slack::Manifest.share_url(**slack_manifest_options)
     end
 
     def slack_app_manifest_download
-      send_data Slack::Manifest.to_json(duo_enabled: duo_enabled_for_manifest?),
+      send_data Slack::Manifest.to_json(**slack_manifest_options),
         type: :json, disposition: 'attachment', filename: 'slack_manifest.json'
     end
 
@@ -142,11 +134,21 @@ module Admin
 
     def set_application_setting
       @application_setting = ApplicationSetting.current_without_cache
-      @plans = Plan.all
+      @plans = ::GitlabSubscriptions::SystemDefined::Plan.instance_plans
     end
 
+    def slack_manifest_options
+      { duo_enabled: duo_enabled_for_manifest?, mcp_enabled: mcp_enabled_for_manifest? }
+    end
+
+    # Overridden in EE. GitLab Duo in Slack is an EE-only feature.
     def duo_enabled_for_manifest?
-      Feature.enabled?(:slack_duo_agent, current_user)
+      false
+    end
+
+    # Overridden in EE. Slack's MCP server is only used by GitLab Duo in Slack.
+    def mcp_enabled_for_manifest?
+      false
     end
 
     def disable_query_limiting
@@ -154,6 +156,7 @@ module Admin
     end
 
     def application_setting_params # rubocop:disable Metrics/AbcSize, Metrics/PerceivedComplexity
+      # rubocop:disable Rails/StrongParams -- In-place normalization of the nested application_setting hash
       params[:application_setting] ||= {}
 
       if params[:application_setting].key?(:enabled_oauth_sign_in_sources)
@@ -168,6 +171,8 @@ module Admin
       params[:application_setting][:import_sources]&.delete("")
       params[:application_setting][:valid_runner_registrars]&.delete("")
       params[:application_setting][:restricted_visibility_levels]&.delete("")
+      params[:application_setting][:iframe_rendering_allowlist]&.delete("")
+      params[:application_setting][:sms_cost_restricted_dial_codes]&.delete("")
 
       params[:application_setting][:package_metadata_purl_types]&.delete("")
       params[:application_setting][:package_metadata_purl_types]&.map!(&:to_i)
@@ -178,7 +183,7 @@ module Admin
         params[:application_setting][:required_instance_ci_template] = nil
       end
 
-      remove_blank_params_for!(:elasticsearch_aws_secret_access_key, :eks_secret_access_key)
+      remove_blank_params_for!(:elasticsearch_aws_secret_access_key, :eks_secret_access_key, :o11y_provisioner_api_key)
 
       # TODO Remove domain_denylist_raw in APIv5 (See https://gitlab.com/gitlab-org/gitlab-foss/issues/67204)
       params.delete(:domain_denylist_raw) if params[:domain_denylist_file]
@@ -186,14 +191,19 @@ module Admin
       params.delete(:domain_allowlist_raw) if params[:domain_allowlist]
 
       params[:application_setting].permit(visible_application_setting_attributes)
+      # rubocop:enable Rails/StrongParams
     end
 
     def recheck_user_consent?
       return false unless session[:ask_for_usage_stats_consent]
-      return false unless params[:application_setting]
+      return false unless usage_stats_consent_params
 
-      params[:application_setting].key?(:usage_ping_enabled) ||
-        params[:application_setting].key?(:version_check_enabled)
+      usage_stats_consent_params.key?(:usage_ping_enabled) ||
+        usage_stats_consent_params.key?(:version_check_enabled)
+    end
+
+    def usage_stats_consent_params
+      params.permit(application_setting: [:usage_ping_enabled, :version_check_enabled])[:application_setting]
     end
 
     def visible_application_setting_attributes
@@ -209,7 +219,12 @@ module Admin
             allowed_to_push: [:access_level]
           }
         ] },
-        { dependency_management_settings: [:security_update_scheduler_max_concurrency] },
+        {
+          dependency_management_settings: %i[
+            security_update_scheduler_max_concurrency
+            security_update_scheduler_project_period_in_seconds
+          ]
+        },
         :lets_encrypt_notification_email,
         :lets_encrypt_terms_of_service_accepted,
         :domain_denylist_file,
@@ -222,6 +237,7 @@ module Admin
         :auto_approve_pending_users,
         :pipeline_variables_default_allowed,
         { disabled_oauth_sign_in_sources: [],
+          iframe_rendering_allowlist: [],
           import_sources: [],
           package_metadata_purl_types: [],
           restricted_visibility_levels: [],
@@ -263,7 +279,9 @@ module Admin
     end
 
     def remove_blank_params_for!(*keys)
+      # rubocop:disable Rails/StrongParams -- In-place mutation of the raw nested hash
       params[:application_setting].delete_if { |setting, value| setting.to_sym.in?(keys) && value.blank? }
+      # rubocop:enable Rails/StrongParams
     end
 
     # overridden in EE

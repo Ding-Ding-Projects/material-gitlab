@@ -1,18 +1,12 @@
-/* eslint-disable import/export */
+/* eslint-disable import-x/export */
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
   convertToApiParams as convertToApiParamsCE,
   convertToUrlParams as convertToUrlParamsCE,
-  convertMultipleIsTypeTokensToOr,
+  getFilterTokens as getFilterTokensCE,
   getSavedViewFilterTokens as getSavedViewFilterTokensCE,
 } from '~/work_items/list/utils';
-import { filtersMap, URL_PARAM } from '~/work_items/list/constants';
-
-import {
-  TOKEN_TYPE_TYPE,
-  OPERATOR_IS,
-  TOKEN_TYPE_STATE,
-} from '~/vue_shared/components/filtered_search_bar/constants';
+import { OPERATOR_IS } from '~/vue_shared/components/filtered_search_bar/constants';
 import {
   TYPENAME_CUSTOM_FIELD,
   TYPENAME_CUSTOM_FIELD_SELECT_OPTION,
@@ -26,54 +20,11 @@ const customFieldRegex = /custom-field\[(\d+)\]/;
 const isCustomField = (name) => customFieldRegex.test(name);
 const isCustomFieldToken = (token) => customFieldRegex.test(token.type);
 
-const tokenTypes = Object.keys(filtersMap);
-
-const getUrlParams = (tokenType) =>
-  Object.values(filtersMap[tokenType][URL_PARAM]).flatMap((filterObj) => Object.values(filterObj));
-
-const urlParamKeys = tokenTypes.flatMap(getUrlParams);
-
-const getTokenTypeFromUrlParamKey = (urlParamKey) => {
-  if (isCustomField(urlParamKey)) {
-    return urlParamKey;
-  }
-  return tokenTypes.find((tokenType) => getUrlParams(tokenType).includes(urlParamKey));
-};
-
-const getOperatorFromUrlParamKey = (tokenType, urlParamKey) => {
-  if (isCustomField(urlParamKey)) {
-    return OPERATOR_IS;
-  }
-  return Object.entries(filtersMap[tokenType][URL_PARAM]).find(([, filterObj]) =>
-    Object.values(filterObj).includes(urlParamKey),
-  )[0];
-};
-
-export const getFilterTokens = (locationSearch, options = {}) => {
-  const tokens = Array.from(new URLSearchParams(locationSearch).entries())
-    .filter(([key]) => {
-      if (!options.includeStateToken && key === TOKEN_TYPE_STATE) {
-        return false;
-      }
-      const customField = options.hasCustomFieldsFeature && isCustomField(key);
-      return urlParamKeys.includes(key) || customField;
-    })
-    .map(([key, data]) => {
-      const type = getTokenTypeFromUrlParamKey(key);
-      const operator = getOperatorFromUrlParamKey(type, key);
-      return {
-        type,
-        value: { data, operator },
-      };
-    });
-
-  if (options.convertTypeTokens) {
-    const hasTypeToken = tokens.some((token) => token.type === TOKEN_TYPE_TYPE);
-    if (hasTypeToken) return convertMultipleIsTypeTokensToOr(tokens);
-  }
-
-  return tokens;
-};
+export const getFilterTokens = (locationSearch, options = {}) =>
+  getFilterTokensCE(locationSearch, {
+    ...options,
+    isExtraParam: options.hasCustomFieldsFeature ? isCustomField : undefined,
+  });
 
 /**
  * @param {Object} token - Custom field token ex. { type: "custom-field[2]", }

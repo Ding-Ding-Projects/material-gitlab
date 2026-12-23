@@ -27,44 +27,44 @@ RSpec.describe 'Merge request > User sees closing issues message', :js, feature_
     wait_for_requests
   end
 
-  context 'closing issues but not mentioning any other issue' do
+  context 'when closing issues but not mentioning any other issue' do
     let(:merge_request_description) { "Description\n\nclosing #{issue_1.to_reference}, #{issue_2.to_reference}" }
 
     it 'does not display closing issue message' do
-      expect(page).to have_content("Closes issues #{issue_1.to_reference} and #{issue_2.to_reference}")
+      expect(page).to have_text("Closes issues #{issue_1.to_reference} and #{issue_2.to_reference}")
     end
   end
 
-  context 'mentioning issues but not closing them' do
+  context 'when mentioning issues but not closing them' do
     let(:merge_request_description) { "Description\n\nRefers to #{issue_1.to_reference} and #{issue_2.to_reference}" }
 
     it 'does not display closing issue message' do
-      expect(page).to have_content("Mentions issues #{issue_1.to_reference} and #{issue_2.to_reference}")
+      expect(page).to have_text("Mentions issues #{issue_1.to_reference} and #{issue_2.to_reference}")
     end
   end
 
-  context 'closing issues using title but not mentioning any other issue' do
+  context 'when closing issues using title but not mentioning any other issue' do
     let(:merge_request_title) { "closing #{issue_1.to_reference}, #{issue_2.to_reference}" }
 
     it 'does not display closing issue message' do
-      expect(page).to have_content("Closes issues #{issue_1.to_reference} and #{issue_2.to_reference}")
+      expect(page).to have_text("Closes issues #{issue_1.to_reference} and #{issue_2.to_reference}")
     end
   end
 
-  context 'mentioning issues using title but not closing them' do
+  context 'when mentioning issues using title but not closing them' do
     let(:merge_request_title) { "Refers to #{issue_1.to_reference} and #{issue_2.to_reference}" }
 
     it 'does not display closing issue message' do
-      expect(page).to have_content("Mentions issues #{issue_1.to_reference} and #{issue_2.to_reference}")
+      expect(page).to have_text("Mentions issues #{issue_1.to_reference} and #{issue_2.to_reference}")
     end
   end
 
-  context 'closing some issues using title and mentioning, but not closing, others' do
+  context 'when closing some issues using title and mentioning, but not closing, others' do
     let(:merge_request_title) { "closes #{issue_1.to_reference}\n\n refers to #{issue_2.to_reference}" }
 
     it 'does not display closing issue message' do
-      expect(page).to have_content("Closes issue #{issue_1.to_reference}")
-      expect(page).to have_content("Mentions issue #{issue_2.to_reference}")
+      expect(page).to have_text("Closes issue #{issue_1.to_reference}")
+      expect(page).to have_text("Mentions issue #{issue_2.to_reference}")
     end
   end
 end

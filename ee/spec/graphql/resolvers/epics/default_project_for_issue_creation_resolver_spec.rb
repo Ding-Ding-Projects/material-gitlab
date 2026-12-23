@@ -8,30 +8,21 @@ RSpec.describe Resolvers::Epics::DefaultProjectForIssueCreationResolver, feature
   let_it_be(:user) { create(:user) }
   let_it_be(:other_user) { create(:user) }
 
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, developers: user) }
   let_it_be(:project1) { create(:project, group: group) }
   let_it_be(:project2) { create(:project, group: group) }
   let_it_be(:epic) { create(:epic, group: group) }
   let_it_be(:issue) { create(:issue, project: project1) }
   let_it_be(:issue2) { create(:issue, project: project2) }
 
-  let_it_be(:other_group) { create(:group) }
+  let_it_be(:other_group) { create(:group, developers: user) }
   let_it_be(:project_outside_hierarchy) { create(:project, group: other_group) }
   let_it_be(:issue_outside_hierarchy) { create(:issue, project: project_outside_hierarchy) }
 
   let_it_be(:current_user) { user }
 
-  let(:schema) do
-    Class.new(GitlabSchema) do
-      default_max_page_size 100
-    end
-  end
-
   before do
     stub_licensed_features(epics: true)
-
-    group.add_developer(user)
-    other_group.add_developer(user)
   end
 
   specify do

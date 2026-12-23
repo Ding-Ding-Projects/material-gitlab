@@ -8,9 +8,14 @@ module Mutations
         description "Deletes a custom dashboard."
 
         include Gitlab::Graphql::Authorize::AuthorizeResource
+        include ::Analytics::CustomDashboards::ScopedToCurrentOrganization
 
         authorize :delete_custom_dashboard
-        authorize_granular_token permissions: :delete_custom_dashboard, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :delete_custom_dashboard,
+          boundaries: [
+            { boundary_argument: :id, boundary: :namespace, boundary_type: :group },
+            { boundary: :instance, boundary_type: :instance }
+          ]
 
         argument :id,
           ::Types::GlobalIDType[::Analytics::CustomDashboards::Dashboard],
@@ -42,7 +47,7 @@ module Mutations
         private
 
         def find_object(id:)
-          GitlabSchema.object_from_id(id, expected_type: ::Analytics::CustomDashboards::Dashboard)
+          find_current_organization_dashboard(id)
         end
       end
     end

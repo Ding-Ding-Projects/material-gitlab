@@ -13,16 +13,15 @@ export default normalizeRender({
     return createElement(
       'div',
       {},
-      this.slotKeys
-        .map((key) => {
-          const scopedSlot = getSlotFunction(this, key);
-          if (scopedSlot) {
-            return scopedSlot();
-          }
+      // Nulls pin slot indexes; else Vue 3 remounts the form, hiding posted comments and errors.
+      this.slotKeys.map((key) => {
+        const scopedSlot = getSlotFunction(this, key);
+        if (scopedSlot) {
+          return scopedSlot();
+        }
 
-          return null;
-        })
-        .filter((slot) => slot),
+        return null;
+      }),
     );
   },
 });

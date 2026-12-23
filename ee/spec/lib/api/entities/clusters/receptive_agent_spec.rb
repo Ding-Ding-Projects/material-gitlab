@@ -11,7 +11,7 @@ RSpec.describe API::Entities::Clusters::ReceptiveAgent, feature_category: :deplo
   context 'with public key auth' do
     let(:config) { create(:cluster_agent_url_configuration, :public_key_auth, agent: agent) }
 
-    it do
+    it 'exposes the agent id and the base64-encoded jwt private key' do
       is_expected.to include(
         id: config.agent_id,
         jwt: { private_key: Base64.strict_encode64(config.private_key) }
@@ -22,7 +22,7 @@ RSpec.describe API::Entities::Clusters::ReceptiveAgent, feature_category: :deplo
   context 'with certificate auth' do
     let(:config) { create(:cluster_agent_url_configuration, :certificate_auth, agent: agent) }
 
-    it do
+    it 'exposes the agent id and the mtls client certificate and key' do
       is_expected.to include(
         id: config.agent_id,
         mtls: {
@@ -39,7 +39,7 @@ RSpec.describe API::Entities::Clusters::ReceptiveAgent, feature_category: :deplo
         ca_cert: File.read(Rails.root.join('spec/fixtures/clusters/sample_cert.pem')))
     end
 
-    it do
+    it 'exposes the agent id, ca certificate and tls host' do
       is_expected.to include(
         id: config.agent_id,
         ca_cert: config.ca_cert,

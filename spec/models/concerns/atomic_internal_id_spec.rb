@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe AtomicInternalId do
   let_it_be(:project) { create(:project) }
   let(:milestone) { build(:milestone, project: project) }
-  let(:iid) { double('iid', to_i: 42) }
+  let(:iid) { 42 }
   let(:external_iid) { 100 }
   let(:scope_attrs) { { project: project } }
   let(:usage) { :milestones }
@@ -37,7 +37,7 @@ RSpec.describe AtomicInternalId do
   end
 
   describe '#track_project_iid!' do
-    subject { milestone.track_project_iid! }
+    subject(:track) { milestone.track_project_iid! }
 
     it 'tracks the present value' do
       milestone.iid = external_iid
@@ -45,7 +45,7 @@ RSpec.describe AtomicInternalId do
       expect(InternalId).to receive(:track_greatest).once.with(milestone, scope_attrs, usage, external_iid, anything)
       expect(InternalId).not_to receive(:generate_next)
 
-      subject
+      track
     end
 
     context 'when value is set by ensure_project_iid!' do
@@ -53,7 +53,7 @@ RSpec.describe AtomicInternalId do
         expect(InternalId).not_to receive(:track_greatest)
 
         milestone.ensure_project_iid!
-        subject
+        track
       end
 
       it 'tracks the iid for the scope that is actually present' do
@@ -64,18 +64,18 @@ RSpec.describe AtomicInternalId do
 
         # group scope is not present here, the milestone does not have a group
         milestone.track_group_iid!
-        subject
+        track
       end
     end
   end
 
   describe '#ensure_project_iid!' do
-    subject { milestone.ensure_project_iid! }
+    subject(:ensure_iid) { milestone.ensure_project_iid! }
 
     it 'generates a new value if non is present' do
       expect(InternalId).to receive(:generate_next).with(milestone, scope_attrs, usage, anything).and_return(iid)
 
-      expect { subject }.to change { milestone.iid }.from(nil).to(iid.to_i)
+      expect { ensure_iid }.to change { milestone.iid }.from(nil).to(iid.to_i)
     end
 
     it 'generates a new value if first set with iid= but later set to nil' do
@@ -84,7 +84,7 @@ RSpec.describe AtomicInternalId do
       milestone.iid = external_iid
       milestone.iid = nil
 
-      expect { subject }.to change { milestone.iid }.from(nil).to(iid.to_i)
+      expect { ensure_iid }.to change { milestone.iid }.from(nil).to(iid.to_i)
     end
   end
 

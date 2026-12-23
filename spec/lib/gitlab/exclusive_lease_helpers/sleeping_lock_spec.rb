@@ -9,7 +9,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers::SleepingLock, :clean_gitlab_redis_
   let(:delay) { 0.1.seconds }
   let(:key) { SecureRandom.hex(10) }
 
-  subject { described_class.new(key, timeout: timeout, delay: delay) }
+  subject(:lock) { described_class.new(key, timeout: timeout, delay: delay) }
 
   describe '#retried?' do
     before do
@@ -22,7 +22,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers::SleepingLock, :clean_gitlab_redis_
 
     context 'we just made a single (initial) attempt' do
       it 'is not considered a retry' do
-        subject.send(:try_obtain)
+        lock.send(:try_obtain)
 
         is_expected.not_to be_retried
       end
@@ -30,7 +30,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers::SleepingLock, :clean_gitlab_redis_
 
     context 'made multiple attempts' do
       it 'is considered a retry' do
-        2.times { subject.send(:try_obtain) }
+        2.times { lock.send(:try_obtain) }
 
         is_expected.to be_retried
       end
@@ -44,11 +44,11 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers::SleepingLock, :clean_gitlab_redis_
       end
 
       it 'obtains the lease on the first attempt, without sleeping' do
-        expect(subject).not_to receive(:sleep)
+        expect(lock).not_to receive(:sleep)
 
-        subject.obtain(10)
+        lock.obtain(10)
 
-        expect(subject).not_to be_retried
+        expect(lock).not_to be_retried
       end
     end
 
@@ -59,7 +59,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers::SleepingLock, :clean_gitlab_redis_
         it 'retries to obtain a lease and raises an error' do
           expect(lease).to receive(:try_obtain).exactly(10).times
 
-          expect { subject.obtain }.to raise_error('Failed to obtain a lock')
+          expect { lock.obtain }.to raise_error('Failed to obtain a lock')
         end
       end
 
@@ -69,7 +69,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers::SleepingLock, :clean_gitlab_redis_
         it 'retries to obtain a lease and raises an error' do
           expect(lease).to receive(:try_obtain).exactly(65).times
 
-          expect { subject.obtain(max_attempts) }.to raise_error('Failed to obtain a lock')
+          expect { lock.obtain(max_attempts) }.to raise_error('Failed to obtain a lock')
         end
       end
     end
@@ -79,34 +79,34 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers::SleepingLock, :clean_gitlab_redis_
       let(:max_attempts) { 7 }
 
       it 'retries to obtain a lease and raises an error' do
-        expect(subject).to receive(:sleep).with(delay).exactly(max_attempts - 1).times
+        expect(lock).to receive(:sleep).with(delay).exactly(max_attempts - 1).times
         expect(lease).to receive(:try_obtain).exactly(max_attempts).times
 
-        expect { subject.obtain(max_attempts) }.to raise_error('Failed to obtain a lock')
+        expect { lock.obtain(max_attempts) }.to raise_error('Failed to obtain a lock')
       end
 
       context 'when the delay is computed from the attempt number' do
         let(:delay) { ->(n) { 3 * n } }
 
         it 'uses the computation to determine the sleep length' do
-          expect(subject).to receive(:sleep).with(3).once
-          expect(subject).to receive(:sleep).with(6).once
-          expect(subject).to receive(:sleep).with(9).once
+          expect(lock).to receive(:sleep).with(3).once
+          expect(lock).to receive(:sleep).with(6).once
+          expect(lock).to receive(:sleep).with(9).once
           expect(lease).to receive(:try_obtain).exactly(4).times
 
-          expect { subject.obtain(4) }.to raise_error('Failed to obtain a lock')
+          expect { lock.obtain(4) }.to raise_error('Failed to obtain a lock')
         end
       end
 
       context 'when lease is granted after retry' do
         it 'knows that it retried' do
-          expect(subject).to receive(:sleep).with(delay).exactly(3).times
-          expect(lease).to receive(:try_obtain).exactly(3).times { nil }
-          expect(lease).to receive(:try_obtain).once { 'obtained' }
+          expect(lock).to receive(:sleep).with(delay).exactly(3).times
+          expect(lease).to receive(:try_obtain).exactly(3).times.and_return(nil)
+          expect(lease).to receive(:try_obtain).once.and_return('obtained')
 
-          subject.obtain(max_attempts)
+          lock.obtain(max_attempts)
 
-          expect(subject).to be_retried
+          expect(lock).to be_retried
         end
       end
     end
@@ -117,8 +117,28 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers::SleepingLock, :clean_gitlab_redis_
       it 'cancels the lease' do
         expect(lease).to receive(:cancel)
 
-        subject.cancel
+        lock.cancel
       end
+    end
+  end
+
+  describe '#renew' do
+    let!(:lease) { stub_exclusive_lease(key, 'uuid') }
+
+    it 'delegates to the underlying lease' do
+      expect(lease).to receive(:renew)
+
+      lock.renew
+    end
+  end
+
+  describe '#same_uuid?' do
+    let!(:lease) { stub_exclusive_lease(key, 'uuid') }
+
+    it 'delegates to the underlying lease' do
+      expect(lease).to receive(:same_uuid?)
+
+      lock.same_uuid?
     end
   end
 end

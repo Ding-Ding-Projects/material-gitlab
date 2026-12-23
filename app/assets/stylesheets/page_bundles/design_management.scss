@@ -161,11 +161,6 @@ $design-pin-diameter-sm: 24px;
       border-bottom-left-radius: 0;
       border-bottom-right-radius: 0;
     }
-
-    .toggle-comments-button:focus-visible {
-      text-decoration: none;
-      color: var(--blue-600, $blue-600);
-    }
   }
 
   .toggle-comments ~ .design-note {

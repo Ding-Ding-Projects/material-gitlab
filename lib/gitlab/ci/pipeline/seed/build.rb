@@ -7,13 +7,16 @@ module Gitlab
         class Build < Seed::Base
           include Gitlab::Utils::StrongMemoize
 
+          NULL_BYTE_ERROR = 'contains a null byte. For escape codes, use "\e" or "\\\\033" instead of "\033".'
+
           delegate :dig, to: :@seed_attributes
 
-          def initialize(context, attributes, stages_for_needs_lookup)
+          def initialize(context, attributes, job_lookup, stage_position:)
             @context = context
             @pipeline = context.pipeline
             @seed_attributes = attributes
-            @stages_for_needs_lookup = stages_for_needs_lookup.compact
+            @job_lookup = job_lookup
+            @stage_position = stage_position
             @needs_attributes = dig(:needs_attributes)
             @resource_group_key = attributes.delete(:resource_group_key)
             @job_variables = @seed_attributes.delete(:job_variables)
@@ -41,8 +44,32 @@ module Gitlab
             dig(:name)
           end
 
+          # Set by Seed::Stage when dropping this build would discard its rules error.
+          def mark_rules_parse_failure!
+            @rules_parse_failure = true
+            clear_memoization(:included?)
+            clear_memoization(:errors)
+          end
+
+          def rules_parse_failure?
+            !!@rules_parse_failure
+          end
+
+          def rules_parse_error_message
+            rules_result.errors.join(', ')
+          end
+
+          def rules_parse_error?
+            rules_result.errors.present?
+          end
+          strong_memoize_attr :rules_parse_error?
+
           def included?
+            @context.check_execution_time!
+
             logger.instrument(:pipeline_seed_build_inclusion) do
+              next true if @rules_parse_failure
+
               if @using_rules
                 rules_result.pass?
               elsif @using_only || @using_except
@@ -56,11 +83,13 @@ module Gitlab
 
           def errors
             logger.instrument(:pipeline_seed_build_errors) do
+              # Carried on the job itself, so it must not also fail pipeline creation.
+              next if @rules_parse_failure
               # We check rules errors before checking "included?" because rules affects its inclusion status.
               next rules_errors if rules_errors
               next unless included?
 
-              [needs_errors, variable_expansion_errors].compact.flatten
+              [needs_errors, variable_expansion_errors, null_byte_errors].compact.flatten
             end
           end
           strong_memoize_attr :errors
@@ -69,12 +98,12 @@ module Gitlab
             @seed_attributes
               .deep_merge(pipeline_attributes)
               .deep_merge(rules_attributes)
+              .deep_merge(rules_parse_error_attributes)
               .deep_merge(allow_failure_criteria_attributes)
               .deep_merge(@cache.cache_attributes)
               .deep_merge(inputs_attributes)
               .deep_merge(runner_tags)
               .deep_merge(scoped_user_id_attribute)
-              .deep_merge(suspend_options_attributes)
               .then { |attrs| add_execution_config(attrs) }
               .except(:stage)
           end
@@ -92,11 +121,16 @@ module Gitlab
 
           def to_resource
             logger.instrument(:pipeline_seed_build_to_resource) do
-              if bridge?
-                ::Ci::Bridge.fabricate(**attributes)
-              else
-                ::Ci::Build.fabricate(**attributes)
-              end
+              resource =
+                if bridge?
+                  ::Ci::Bridge.fabricate(**resource_attributes)
+                else
+                  ::Ci::Build.fabricate(**resource_attributes)
+                end
+
+              add_rules_parse_error_message(resource)
+
+              resource
             end
           end
           strong_memoize_attr :to_resource
@@ -104,6 +138,25 @@ module Gitlab
           private
 
           delegate :logger, to: :@context
+
+          # Assigning needs records, unlike needs_attributes, marks the association loaded, so
+          # Chain::Create reads them from memory once the job is marked persisted.
+          def resource_attributes
+            attrs = attributes
+            needs = Array(attrs.delete(:needs_attributes)).map { |need| ::Ci::BuildNeed.new(need) }
+            attrs.merge(needs: needs)
+          end
+
+          # Chain::Create persists this: bulk insert skips autosave.
+          def add_rules_parse_error_message(resource)
+            return unless @rules_parse_failure
+
+            resource.job_messages.build(
+              content: rules_parse_error_message,
+              severity: :error,
+              project_id: resource.project_id
+            )
+          end
 
           def all_of_only?
             @only.all? { |spec| spec.satisfied_by?(@pipeline, evaluate_context) }
@@ -127,20 +180,26 @@ module Gitlab
               # We ignore the optional needed job in case it is excluded from the pipeline due to the job's rules.
               next if need[:optional]
 
-              result = need_present?(need)
+              needed_seed = find_need_seed(need)
 
-              unless result
-                "'#{name}' job needs '#{need[:name]}' job, but '#{need[:name]}' does not exist in the pipeline. " \
+              unless needed_seed
+                next "'#{name}' job needs '#{need[:name]}' job, but '#{need[:name]}' does not exist in the pipeline. " \
                   'This might be because of the only, except, or rules keywords. ' \
                   'To need a job that sometimes does not exist in the pipeline, use needs:optional.'
               end
+
+              # A job whose rules could not be evaluated produces nothing, so needing it is unsafe.
+              next rules_parse_failure_need_error(need, needed_seed) if needed_seed.rules_parse_failure?
             end.compact
           end
 
-          def need_present?(need)
-            @stages_for_needs_lookup.any? do |stage|
-              stage.seeds_names.include?(need[:name])
-            end
+          def find_need_seed(need)
+            @job_lookup.find(need[:name], up_to_position: @stage_position)
+          end
+
+          def rules_parse_failure_need_error(need, needed_seed)
+            "'#{name}' job needs '#{need[:name]}' job, but the rules for '#{need[:name]}' could not be " \
+              "evaluated: #{needed_seed.rules_parse_error_message}"
           end
 
           def max_needs_allowed
@@ -151,6 +210,20 @@ module Gitlab
             expanded_collection = evaluate_context.variables_sorted_and_expanded
             errors = expanded_collection.errors
             ["#{name}: #{errors}"] if errors
+          end
+
+          # PostgreSQL cannot store null bytes, so saving the job would fail.
+          def null_byte_errors
+            ["#{name.delete("\0")}: #{NULL_BYTE_ERROR}"] if contains_null_byte?(attributes)
+          end
+
+          def contains_null_byte?(value)
+            case value
+            when Hash then value.any? { |key, val| contains_null_byte?(key.to_s) || contains_null_byte?(val) }
+            when Array then value.any? { |val| contains_null_byte?(val) }
+            when String then value.include?("\0")
+            else false
+            end
           end
 
           def pipeline_attributes
@@ -197,6 +270,18 @@ module Gitlab
           end
           strong_memoize_attr :rules_errors
 
+          # The rules result carries `never`, which must not be persisted on a job that exists.
+          def rules_parse_error_attributes
+            return {} unless @rules_parse_failure
+
+            {
+              when: 'on_success',
+              status: :failed,
+              failure_reason: :rules_parse_failure,
+              allow_failure: true
+            }
+          end
+
           def evaluate_context
             Gitlab::Ci::Build::Context::Build.new(@pipeline, @seed_attributes, logger: logger)
           end
@@ -226,15 +311,11 @@ module Gitlab
           def inputs_attributes
             return {} unless @inputs
 
+            # `options` is stored as jsonb, which reorders object keys by length. Record the
+            # declared order in an array, because jsonb keeps array order. Always server-set.
             {
-              options: { inputs: @inputs }
+              options: { inputs: @inputs, inputs_order: @inputs.keys.map(&:to_s) }
             }
-          end
-
-          def suspend_options_attributes
-            return {} unless @context.suspend_options.present?
-
-            { options: { suspend_options: @context.suspend_options } }
           end
 
           def calculate_yaml_variables!

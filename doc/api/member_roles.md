@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Member roles API
 description: Use the Member Roles API to manage custom roles for GitLab.com groups or GitLab Self-Managed instances. List, create, and delete custom member roles programmatically.
 ---
@@ -90,9 +90,9 @@ Supported attributes:
 
 | Attribute | Type | Required | Description |
 |:----------|:--------|:---------|:-------------------------------------|
-| `name`         | string         | yes      | The name of the member role. |
+| `base_access_level` | integer   | yes      | Base access level for configured role. Valid values are `5` (Minimal Access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), or `40` (Maintainer). |
+| `name`         | string         | no       | The name of the member role. Defaults to `<base access level> - custom`, for example `Developer - custom`. |
 | `description`  | string         | no       | The description of the member role. |
-| `base_access_level` | integer   | yes      | Base access level for configured role. Valid values are `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
 | `admin_cicd_variables` | boolean | no       | Permission to create, read, update, and delete CI/CD variables. |
 | `admin_compliance_framework` | boolean | no       | Permission to administer compliance frameworks. |
 | `admin_group_member` | boolean | no       | Permission to add, remove, and assign members in a group. |
@@ -102,6 +102,7 @@ Supported attributes:
 | `admin_vulnerability` | boolean | no       | Permission to edit the vulnerability object, including the status and linking an issue. |
 | `admin_web_hook` | boolean | no       | Permission to administer web hooks. |
 | `archive_project` | boolean | no       | Permission to archive projects. |
+| `archive_subgroup` | boolean | no       | Permission to archive or unarchive a subgroup. |
 | `manage_deploy_tokens` | boolean | no       | Permission to manage deploy tokens. |
 | `manage_group_access_tokens` | boolean | no       | Permission to manage group access tokens. |
 | `manage_merge_request_settings` | boolean | no       | Permission to configure merge request settings. |
@@ -290,6 +291,9 @@ Parameters:
 | Attribute | Type                | Required | Description |
 |:----------|:--------|:---------|:-------------------------------------|
 | `id`      | integer or string      | yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group. |
+| `base_access_level` | integer   | yes      | Base access level for configured role. Valid values are `5` (Minimal Access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), or `40` (Maintainer). |
+| `name`         | string         | no       | The name of the member role. Defaults to `<base access level> - custom`, for example `Developer - custom`. |
+| `description`  | string         | no       | The description of the member role. |
 | `admin_cicd_variables` | boolean | no       | Permission to create, read, update, and delete CI/CD variables. |
 | `admin_compliance_framework` | boolean | no       | Permission to administer compliance frameworks. |
 | `admin_group_member` | boolean | no       | Permission to add, remove, and assign members in a group. |
@@ -299,6 +303,7 @@ Parameters:
 | `admin_vulnerability` | boolean | no       | Permission to admin project vulnerabilities. |
 | `admin_web_hook` | boolean | no       | Permission to administer web hooks. |
 | `archive_project` | boolean | no       | Permission to archive projects. |
+| `archive_subgroup` | boolean | no       | Permission to archive or unarchive a subgroup. |
 | `manage_deploy_tokens` | boolean | no       | Permission to manage deploy tokens. |
 | `manage_group_access_tokens` | boolean | no       | Permission to manage group access tokens. |
 | `manage_merge_request_settings` | boolean | no       | Permission to configure merge request settings. |
@@ -352,12 +357,6 @@ Example response:
   "remove_project": false
 }
 ```
-
-You can use the API to:
-
-- Add a name (required) and description (optional) when you
-  [create a new custom role](../user/custom_roles/_index.md#create-a-custom-member-role).
-- Update an existing custom role's name and description.
 
 ### Remove member role of a group
 

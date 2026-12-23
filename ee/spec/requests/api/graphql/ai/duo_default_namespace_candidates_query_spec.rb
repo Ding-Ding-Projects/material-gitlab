@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Query.duoDefaultNamespaceCandidates', feature_category: :duo_chat do
+RSpec.describe 'Query.duoDefaultNamespaceCandidates', feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -94,6 +94,24 @@ RSpec.describe 'Query.duoDefaultNamespaceCandidates', feature_category: :duo_cha
           )
         )
       end
+    end
+  end
+
+  context 'with the query the frontend sends' do
+    let(:query) do
+      get_graphql_query_as_string('ai/graphql/get_duo_default_namespace_candidates.query.graphql', ee: true)
+    end
+
+    it 'does not run more SQL queries for more candidates', :aggregate_failures do
+      create_list(:group, 3, :private, developers: user)
+
+      post_graphql(query, current_user: user)
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: user) }
+
+      create_list(:group, 2, :private, developers: user)
+
+      expect { post_graphql(query, current_user: user) }.not_to exceed_all_query_limit(control)
+      expect(graphql_data_at(:duo_default_namespace_candidates, :nodes).size).to eq(5)
     end
   end
 end

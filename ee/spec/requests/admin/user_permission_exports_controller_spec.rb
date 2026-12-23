@@ -5,11 +5,11 @@ require 'spec_helper'
 RSpec.describe Admin::UserPermissionExportsController, feature_category: :user_profile do
   let_it_be(:admin) { create(:admin) }
 
-  subject { get admin_user_permission_exports_path(format: :csv) }
+  subject(:request_export) { get admin_user_permission_exports_path(format: :csv) }
 
   before do
-    allow(admin).to receive(:can?).and_call_original
-    allow(admin).to receive(:can?).with(:export_user_permissions).and_return(authorized)
+    allow(Ability).to receive(:allowed?).and_call_original
+    allow(Ability).to receive(:allowed?).with(admin, :export_user_permissions).and_return(authorized)
     sign_in(admin)
   end
 
@@ -35,20 +35,20 @@ RSpec.describe Admin::UserPermissionExportsController, feature_category: :user_p
         end
 
         it 'responds with :ok', :aggregate_failures do
-          subject
+          request_export
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers['Content-Type']).to eq('text/csv; charset=utf-8; header=present')
         end
 
         it 'invokes the Export Service' do
-          subject
+          request_export
 
           expect(export_csv_service).to have_received(:csv_data)
         end
 
         it 'has the appropriate data' do
-          subject
+          request_export
 
           expect(csv_response).to eq(
             [
@@ -86,7 +86,7 @@ RSpec.describe Admin::UserPermissionExportsController, feature_category: :user_p
         end
 
         it 'responds appropriately', :aggregate_failures do
-          subject
+          request_export
 
           expect(flash[:alert]).to eq 'Failed to generate report, please try again after sometime'
           expect(response).to redirect_to(admin_users_path)
@@ -98,7 +98,7 @@ RSpec.describe Admin::UserPermissionExportsController, feature_category: :user_p
       let(:authorized) { false }
 
       it 'responds with :not_found' do
-        subject
+        request_export
 
         expect(response).to have_gitlab_http_status(:not_found)
       end

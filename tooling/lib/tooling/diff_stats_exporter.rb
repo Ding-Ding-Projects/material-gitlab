@@ -71,10 +71,12 @@ module Tooling
 
       {
         commit_sha: ENV["CI_COMMIT_SHA"],
+        source_sha: source_sha,
         project_id: ENV["CI_PROJECT_ID"].to_i,
         project_path: ENV["CI_PROJECT_PATH"],
         pipeline_id: ENV["CI_PIPELINE_ID"].to_i,
         mr_iid: ENV["CI_MERGE_REQUEST_IID"].to_i,
+        mr_labels: ENV["CI_MERGE_REQUEST_LABELS"].to_s.split(","),
         ref: ENV["CI_COMMIT_REF_NAME"].to_s,
         message: commit_metadata[:message],
         author_name: commit_metadata[:author_name],
@@ -108,9 +110,19 @@ module Tooling
       "#{base_sha}..#{source_sha}"
     end
 
+    # Only trees: the diffs fetch the blobs of changed files on demand, in one batch.
     def fetch_base_sha
-      out, status = Open3.capture2e("git", "fetch", "origin", base_sha, "--depth=1")
+      authenticate_git_requests
+
+      out, status = Open3.capture2e("git", "fetch", "origin", base_sha, "--depth=1", "--filter=blob:none")
       raise "git fetch failed: #{out}" unless status.success?
+    end
+
+    # Git sends the job token only after a 401, so this fetch is anonymous and Gitaly can refuse it under load.
+    # The local config also covers the blob fetches of "git diff".
+    def authenticate_git_requests
+      out, status = Open3.capture2e("git", "config", "--local", "http.proactiveAuth", "basic")
+      raise "git config failed: #{out}" unless status.success?
     end
 
     def parse_numstat

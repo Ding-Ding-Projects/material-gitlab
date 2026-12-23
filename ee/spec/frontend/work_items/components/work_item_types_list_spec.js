@@ -4,6 +4,7 @@ import {
   GlAlert,
   GlButton,
   GlDisclosureDropdown,
+  GlDisclosureDropdownGroup,
   GlLoadingIcon,
   GlDisclosureDropdownItem,
   GlButtonGroup,
@@ -347,17 +348,23 @@ describe('WorkItemTypesList', () => {
       expect(items.at(0).text()).not.toContain('Edit name and icon');
     });
 
-    it('hides edit option for active types when user cannot edit', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['archive'] } },
-      });
-      await waitForPromises();
+    describe('when user cannot edit', () => {
+      let items;
 
-      const items = findDropdownForType(activeType.id).findAllComponents(GlDisclosureDropdownItem);
-      expect(items).toHaveLength(1);
-      expect(items.at(0).text()).not.toContain('Edit name and icon');
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['archive'] } },
+        });
+        await waitForPromises();
+        items = findDropdownForType(activeType.id).findAllComponents(GlDisclosureDropdownItem);
+      });
+
+      it('hides edit option for active types', () => {
+        expect(items).toHaveLength(1);
+        expect(items.at(0).text()).not.toContain('Edit name and icon');
+      });
     });
   });
 
@@ -369,18 +376,22 @@ describe('WorkItemTypesList', () => {
       archived: true,
     };
 
-    it('shows enable option for active types when user has enable permission', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['enable'] } },
+    describe('when user has enable permission', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['enable'] } },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findEnableForAllProjectsAction(activeType.id).exists()).toBe(true);
-      expect(findEnableForAllProjectsAction(activeType.id).text()).toContain(
-        'Enable for all projects',
-      );
+      it('shows enable option for active types', () => {
+        expect(findEnableForAllProjectsAction(activeType.id).exists()).toBe(true);
+        expect(findEnableForAllProjectsAction(activeType.id).text()).toContain(
+          'Enable for all projects',
+        );
+      });
     });
 
     it('hides enable option for archived types', async () => {
@@ -396,35 +407,42 @@ describe('WorkItemTypesList', () => {
       expect(findEnableForAllProjectsAction(archivedType.id).exists()).toBe(false);
     });
 
-    it('hides enable option when user does not have enable permission', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['edit', 'archive'] } },
+    describe('when user does not have enable permission', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['edit', 'archive'] } },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findEnableForAllProjectsAction(activeType.id).exists()).toBe(false);
+      it('hides enable option', () => {
+        expect(findEnableForAllProjectsAction(activeType.id).exists()).toBe(false);
+      });
     });
 
-    it('calls availability toggle mutation with ENABLE action when enable option is clicked', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['enable'] } },
+    describe('when enable option is clicked', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['enable'] } },
+        });
+        await waitForPromises();
+        await findEnableForAllProjectsAction(activeType.id).vm.$emit('action');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      await findEnableForAllProjectsAction(activeType.id).vm.$emit('action');
-      await waitForPromises();
-
-      expect(successAvailabilityToggleMutationHandler).toHaveBeenCalledWith({
-        input: {
-          workItemTypeId: activeType.id,
-          action: 'ENABLE',
-          scope: 'ALL_CHILDREN',
-          fullPath: 'test-group',
-        },
+      it('calls availability toggle mutation with ENABLE action', () => {
+        expect(successAvailabilityToggleMutationHandler).toHaveBeenCalledWith({
+          input: {
+            workItemTypeId: activeType.id,
+            action: 'ENABLE',
+            scope: 'ALL_CHILDREN',
+            fullPath: 'test-group',
+          },
+        });
       });
     });
 
@@ -449,20 +467,23 @@ describe('WorkItemTypesList', () => {
       });
     });
 
-    it('shows error alert when enable mutation fails', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        availabilityToggleHandler: errorAvailabilityToggleMutationHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['enable'] } },
+    describe('when enable mutation fails', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          availabilityToggleHandler: errorAvailabilityToggleMutationHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['enable'] } },
+        });
+        await waitForPromises();
+        await findEnableForAllProjectsAction(activeType.id).vm.$emit('action');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      await findEnableForAllProjectsAction(activeType.id).vm.$emit('action');
-      await waitForPromises();
-
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findErrorAlert().text()).toContain('Something went wrong');
+      it('shows error alert', () => {
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(findErrorAlert().text()).toContain('Something went wrong');
+      });
     });
   });
 
@@ -474,18 +495,22 @@ describe('WorkItemTypesList', () => {
       archived: true,
     };
 
-    it('shows disable option for active types when user has disable permission', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['disable'] } },
+    describe('when user has disable permission', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['disable'] } },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDisableForAllProjectsAction(activeType.id).exists()).toBe(true);
-      expect(findDisableForAllProjectsAction(activeType.id).text()).toContain(
-        'Disable for all projects',
-      );
+      it('shows disable option for active types', () => {
+        expect(findDisableForAllProjectsAction(activeType.id).exists()).toBe(true);
+        expect(findDisableForAllProjectsAction(activeType.id).text()).toContain(
+          'Disable for all projects',
+        );
+      });
     });
 
     it('hides disable option for archived types', async () => {
@@ -501,35 +526,42 @@ describe('WorkItemTypesList', () => {
       expect(findDisableForAllProjectsAction(archivedType.id).exists()).toBe(false);
     });
 
-    it('hides disable option when user does not have disable permission', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['edit', 'archive'] } },
+    describe('when user does not have disable permission', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['edit', 'archive'] } },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDisableForAllProjectsAction(activeType.id).exists()).toBe(false);
+      it('hides disable option', () => {
+        expect(findDisableForAllProjectsAction(activeType.id).exists()).toBe(false);
+      });
     });
 
-    it('calls availability toggle mutation with DISABLE action when disable option is clicked', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['disable'] } },
+    describe('when disable option is clicked', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['disable'] } },
+        });
+        await waitForPromises();
+        await findDisableForAllProjectsAction(activeType.id).vm.$emit('action');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      await findDisableForAllProjectsAction(activeType.id).vm.$emit('action');
-      await waitForPromises();
-
-      expect(successAvailabilityToggleMutationHandler).toHaveBeenCalledWith({
-        input: {
-          workItemTypeId: activeType.id,
-          action: 'DISABLE',
-          scope: 'ALL_CHILDREN',
-          fullPath: 'test-group',
-        },
+      it('calls availability toggle mutation with DISABLE action', () => {
+        expect(successAvailabilityToggleMutationHandler).toHaveBeenCalledWith({
+          input: {
+            workItemTypeId: activeType.id,
+            action: 'DISABLE',
+            scope: 'ALL_CHILDREN',
+            fullPath: 'test-group',
+          },
+        });
       });
     });
 
@@ -554,64 +586,84 @@ describe('WorkItemTypesList', () => {
       });
     });
 
-    it('shows error alert when disable mutation fails', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        availabilityToggleHandler: errorAvailabilityToggleMutationHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['disable'] } },
+    describe('when disable mutation fails', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          availabilityToggleHandler: errorAvailabilityToggleMutationHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['disable'] } },
+        });
+        await waitForPromises();
+        await findDisableForAllProjectsAction(activeType.id).vm.$emit('action');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      await findDisableForAllProjectsAction(activeType.id).vm.$emit('action');
-      await waitForPromises();
-
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findErrorAlert().text()).toContain('Something went wrong');
+      it('shows error alert', () => {
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(findErrorAlert().text()).toContain('Something went wrong');
+      });
     });
   });
 
   describe('customizableTypeVisibility gating', () => {
     const activeType = { ...getMockWorkItemTypes()[0], archived: false };
 
-    it('hides enable and disable options when customizableTypeVisibility is false', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      const settingsHandler = jest.fn().mockResolvedValue(mockWorkItemSettingsResponse(false));
-      createWrapper({
-        queryHandler,
-        workItemSettingsHandler: settingsHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['enable', 'disable'] } },
+    describe('when customizableTypeVisibility is false', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        const settingsHandler = jest.fn().mockResolvedValue(mockWorkItemSettingsResponse(false));
+        createWrapper({
+          queryHandler,
+          workItemSettingsHandler: settingsHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['enable', 'disable'] } },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findEnableForAllProjectsAction(activeType.id).exists()).toBe(false);
-      expect(findDisableForAllProjectsAction(activeType.id).exists()).toBe(false);
+      it('hides enable and disable options', () => {
+        expect(findEnableForAllProjectsAction(activeType.id).exists()).toBe(false);
+        expect(findDisableForAllProjectsAction(activeType.id).exists()).toBe(false);
+      });
     });
 
-    it('shows enable and disable options when customizableTypeVisibility is true', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      const settingsHandler = jest.fn().mockResolvedValue(mockWorkItemSettingsResponse(true));
-      createWrapper({
-        queryHandler,
-        workItemSettingsHandler: settingsHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['enable', 'disable'] } },
+    describe('when customizableTypeVisibility is true', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        const settingsHandler = jest.fn().mockResolvedValue(mockWorkItemSettingsResponse(true));
+        createWrapper({
+          queryHandler,
+          workItemSettingsHandler: settingsHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['enable', 'disable'] } },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findEnableForAllProjectsAction(activeType.id).exists()).toBe(true);
-      expect(findDisableForAllProjectsAction(activeType.id).exists()).toBe(true);
+      it('shows enable and disable options', () => {
+        expect(findEnableForAllProjectsAction(activeType.id).exists()).toBe(true);
+        expect(findDisableForAllProjectsAction(activeType.id).exists()).toBe(true);
+      });
     });
 
-    it('uses org settings query when fullPath is not provided', async () => {
-      const orgSettingsHandler = jest.fn().mockResolvedValue(mockOrgWorkItemSettingsResponse(true));
-      createWrapper({
-        orgWorkItemTypesHandler: organizationWorkItemTypesQueryHandler,
-        workItemOrgSettingsHandler: orgSettingsHandler,
-        props: { fullPath: '', config: { workItemTypeSettingsPermissions: ['enable', 'disable'] } },
-      });
-      await waitForPromises();
+    describe('when fullPath is not provided', () => {
+      let orgSettingsHandler;
 
-      expect(orgSettingsHandler).toHaveBeenCalled();
+      beforeEach(async () => {
+        orgSettingsHandler = jest.fn().mockResolvedValue(mockOrgWorkItemSettingsResponse(true));
+        createWrapper({
+          orgWorkItemTypesHandler: organizationWorkItemTypesQueryHandler,
+          workItemOrgSettingsHandler: orgSettingsHandler,
+          props: {
+            fullPath: '',
+            config: { workItemTypeSettingsPermissions: ['enable', 'disable'] },
+          },
+        });
+        await waitForPromises();
+      });
+
+      it('uses org settings query', () => {
+        expect(orgSettingsHandler).toHaveBeenCalled();
+      });
     });
   });
 
@@ -623,62 +675,117 @@ describe('WorkItemTypesList', () => {
       archived: true,
     };
 
-    it('hides the disclosure dropdown when user has none of edit, enable, disable, or archive permissions', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: [] } },
+    describe('without edit, enable, disable, or archive permissions', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: [] } },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDropdownForType(activeType.id).exists()).toBe(false);
+      it('hides the disclosure dropdown', () => {
+        expect(findDropdownForType(activeType.id).exists()).toBe(false);
+      });
     });
 
-    it.each`
+    describe.each`
       permission   | label
       ${'edit'}    | ${'edit'}
       ${'enable'}  | ${'enable'}
       ${'disable'} | ${'disable'}
       ${'archive'} | ${'archive'}
-    `(
-      'shows the disclosure dropdown when user only has $label permission',
-      async ({ permission }) => {
+    `('with only the $label permission', ({ permission }) => {
+      beforeEach(async () => {
         const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
         createWrapper({
           queryHandler,
           props: { config: { workItemTypeSettingsPermissions: [permission] } },
         });
         await waitForPromises();
+      });
 
+      it('shows the disclosure dropdown', () => {
         expect(findDropdownForType(activeType.id).exists()).toBe(true);
+      });
+    });
+
+    describe('when user only has edit/enable/disable permissions', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([archivedType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['edit', 'enable', 'disable'] } },
+        });
+        await waitForPromises();
+        await findArchivedButton().vm.$emit('click');
+      });
+
+      it('hides the disclosure dropdown for archived types', () => {
+        expect(findDropdownForType(archivedType.id).exists()).toBe(false);
+      });
+    });
+
+    describe('when enable/disable are the only permissions but customizableTypeVisibility is false', () => {
+      beforeEach(async () => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        const settingsHandler = jest.fn().mockResolvedValue(mockWorkItemSettingsResponse(false));
+        createWrapper({
+          queryHandler,
+          workItemSettingsHandler: settingsHandler,
+          props: { config: { workItemTypeSettingsPermissions: ['enable', 'disable'] } },
+        });
+        await waitForPromises();
+      });
+
+      it('hides the disclosure dropdown', () => {
+        expect(findDropdownForType(activeType.id).exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('dropdown group borders', () => {
+    const activeType = { ...getMockWorkItemTypes()[0], archived: false };
+
+    const findGroups = (id) => findDropdownForType(id).findAllComponents(GlDisclosureDropdownGroup);
+
+    it.each`
+      permissions                                 | groupCount | availabilityBordered | archiveBordered
+      ${['edit', 'enable', 'disable', 'archive']} | ${2}       | ${true}              | ${true}
+      ${['enable', 'disable', 'archive']}         | ${2}       | ${false}             | ${true}
+      ${['edit', 'enable']}                       | ${1}       | ${true}              | ${undefined}
+      ${['edit', 'disable']}                      | ${1}       | ${false}             | ${undefined}
+      ${['edit', 'archive']}                      | ${1}       | ${undefined}         | ${false}
+      ${['disable', 'archive']}                   | ${2}       | ${false}             | ${true}
+      ${['enable', 'archive']}                    | ${2}       | ${false}             | ${false}
+      ${['edit']}                                 | ${0}       | ${undefined}         | ${undefined}
+    `(
+      'with permissions $permissions renders $groupCount groups',
+      async ({ permissions, groupCount, availabilityBordered, archiveBordered }) => {
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
+        createWrapper({
+          queryHandler,
+          props: { config: { workItemTypeSettingsPermissions: permissions } },
+        });
+        await waitForPromises();
+
+        const groups = findGroups(activeType.id);
+        const hasAvailabilityGroup =
+          permissions.includes('enable') || permissions.includes('disable');
+        const hasArchiveGroup = permissions.includes('archive');
+
+        expect(groups).toHaveLength(groupCount);
+
+        if (hasAvailabilityGroup) {
+          expect(groups.at(0).props('bordered')).toBe(availabilityBordered);
+        }
+
+        if (hasArchiveGroup) {
+          expect(groups.at(groupCount - 1).props('bordered')).toBe(archiveBordered);
+        }
       },
     );
-
-    it('hides the disclosure dropdown for archived types when user only has edit/enable/disable permissions', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([archivedType]));
-      createWrapper({
-        queryHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['edit', 'enable', 'disable'] } },
-      });
-      await waitForPromises();
-
-      await findArchivedButton().vm.$emit('click');
-
-      expect(findDropdownForType(archivedType.id).exists()).toBe(false);
-    });
-
-    it('hides the disclosure dropdown when enable/disable are the only permissions but customizableTypeVisibility is false', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([activeType]));
-      const settingsHandler = jest.fn().mockResolvedValue(mockWorkItemSettingsResponse(false));
-      createWrapper({
-        queryHandler,
-        workItemSettingsHandler: settingsHandler,
-        props: { config: { workItemTypeSettingsPermissions: ['enable', 'disable'] } },
-      });
-      await waitForPromises();
-
-      expect(findDropdownForType(activeType.id).exists()).toBe(false);
-    });
   });
 
   describe('loading state', () => {
@@ -686,7 +793,7 @@ describe('WorkItemTypesList', () => {
       createWrapper();
     });
 
-    it('shows loading state when query is loading', () => {
+    it('shows loading state while the query is loading', () => {
       expect(findLoadingIcon().exists()).toBe(true);
       expect(findWorkItemTypesTable().exists()).toBe(false);
     });
@@ -700,14 +807,17 @@ describe('WorkItemTypesList', () => {
       expect(findWorkItemTypesTable().exists()).toBe(true);
     });
 
-    it('does not show loading icon during refetch when types are already loaded', async () => {
-      createWrapper();
-      await waitForPromises();
+    describe('when types are already loaded', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await waitForPromises();
+        await wrapper.vm.$apollo.queries.workItemTypes.refetch();
+      });
 
-      await wrapper.vm.$apollo.queries.workItemTypes.refetch();
-
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(findWorkItemTypesTable().exists()).toBe(true);
+      it('does not show loading icon during refetch', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findWorkItemTypesTable().exists()).toBe(true);
+      });
     });
   });
 
@@ -717,7 +827,7 @@ describe('WorkItemTypesList', () => {
       await waitForPromises();
     });
 
-    it('renders table even when no work item types exist', () => {
+    it('renders table despite having no work item types', () => {
       expect(findWorkItemTypesTable().exists()).toBe(true);
     });
 
@@ -767,29 +877,38 @@ describe('WorkItemTypesList', () => {
       expect(findCreateEditForm().props('workItemTypeIcons')).toEqual(mockWorkItemTypeIcons);
     });
 
-    it('opens form when New type button is clicked', async () => {
-      await findNewTypeButton().vm.$emit('click');
+    describe('when New type button is clicked', () => {
+      beforeEach(async () => {
+        await findNewTypeButton().vm.$emit('click');
+      });
 
-      expect(findCreateEditForm().props('isVisible')).toBe(true);
-      expect(findCreateEditForm().props('isEditMode')).toBe(false);
-      expect(findCreateEditForm().props('workItemType')).toBe(null);
+      it('opens form', () => {
+        expect(findCreateEditForm().props('isVisible')).toBe(true);
+        expect(findCreateEditForm().props('isEditMode')).toBe(false);
+        expect(findCreateEditForm().props('workItemType')).toBe(null);
+      });
     });
 
-    it('opens form in edit mode when Edit action is clicked', async () => {
-      const firstType = mockWorkItemTypes[0];
-      const dropdown = findDropdownForType(firstType.id);
-      const editItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
+    describe('when Edit action is clicked', () => {
+      let firstType;
 
-      await editItem.vm.$emit('action');
+      beforeEach(async () => {
+        [firstType] = mockWorkItemTypes;
+        const dropdown = findDropdownForType(firstType.id);
+        const editItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
+        await editItem.vm.$emit('action');
+      });
 
-      expect(findCreateEditForm().props('isVisible')).toBe(true);
-      expect(findCreateEditForm().props('isEditMode')).toBe(true);
-      expect(findCreateEditForm().props('workItemType')).toEqual(
-        expect.objectContaining({ id: firstType.id }),
-      );
+      it('opens form in edit mode', () => {
+        expect(findCreateEditForm().props('isVisible')).toBe(true);
+        expect(findCreateEditForm().props('isEditMode')).toBe(true);
+        expect(findCreateEditForm().props('workItemType')).toEqual(
+          expect.objectContaining({ id: firstType.id }),
+        );
+      });
     });
 
-    it('closes form when close event is emitted', async () => {
+    it('closes form on close event', async () => {
       await findNewTypeButton().vm.$emit('click');
       expect(findCreateEditForm().props('isVisible')).toBe(true);
 
@@ -799,8 +918,8 @@ describe('WorkItemTypesList', () => {
       expect(findCreateEditForm().props('workItemType')).toBe(null);
     });
 
-    it('clears selected work item type when form closes', async () => {
-      const firstType = mockWorkItemTypes[0];
+    it('clears selected work item type after the form closes', async () => {
+      const [firstType] = mockWorkItemTypes;
       const dropdown = findDropdownForType(firstType.id);
       const editItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
 
@@ -848,7 +967,7 @@ describe('WorkItemTypesList', () => {
     );
 
     it('opens form in create mode after closing edit mode', async () => {
-      const firstType = mockWorkItemTypes[0];
+      const [firstType] = mockWorkItemTypes;
       const dropdown = findDropdownForType(firstType.id);
       const editItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
 
@@ -967,18 +1086,26 @@ describe('WorkItemTypesList', () => {
   });
 
   describe('query selection based on fullPath', () => {
-    it('does not call namespace query when fullPath is empty', async () => {
-      createWrapper({ props: { fullPath: '' } });
-      await waitForPromises();
+    describe('when fullPath is empty', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { fullPath: '' } });
+        await waitForPromises();
+      });
 
-      expect(namespaceQueryHandler).not.toHaveBeenCalled();
+      it('does not call namespace query', () => {
+        expect(namespaceQueryHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('calls namespace query when fullPath is provided', async () => {
-      createWrapper({ props: { fullPath: 'test-group' } });
-      await waitForPromises();
+    describe('when fullPath is provided', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { fullPath: 'test-group' } });
+        await waitForPromises();
+      });
 
-      expect(namespaceQueryHandler).toHaveBeenCalled();
+      it('calls namespace query', () => {
+        expect(namespaceQueryHandler).toHaveBeenCalled();
+      });
     });
   });
 
@@ -989,58 +1116,70 @@ describe('WorkItemTypesList', () => {
     });
 
     it('does not render locked icons configurable work item types', () => {
-      const firstType = mockWorkItemTypes[0];
+      const [firstType] = mockWorkItemTypes;
       const lockIcon = findLockedIconByRow(firstType.id);
 
       expect(lockIcon.exists()).toBe(false);
     });
 
-    it('includes service desk message when isServiceDesk is true', async () => {
-      const serviceDeskType = {
-        ...mockWorkItemTypes[0],
-        isServiceDesk: true,
-        isConfigurable: false,
-      };
+    describe('when isServiceDesk is true', () => {
+      let tooltipText;
 
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([serviceDeskType]));
+      beforeEach(async () => {
+        const serviceDeskType = {
+          ...mockWorkItemTypes[0],
+          isServiceDesk: true,
+          isConfigurable: false,
+        };
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([serviceDeskType]));
+        createWrapper({ queryHandler });
+        await waitForPromises();
+        tooltipText = findLockIconTooltip(serviceDeskType.id);
+      });
 
-      createWrapper({ queryHandler });
-      await waitForPromises();
-
-      const tooltipText = findLockIconTooltip(serviceDeskType.id);
-      expect(tooltipText).toContain('Usage is controlled by the Service Desk feature.');
+      it('includes service desk message', () => {
+        expect(tooltipText).toContain('Usage is controlled by the Service Desk feature.');
+      });
     });
 
-    it('includes group limitation message when isGroupWorkItemType is true', async () => {
-      const groupType = {
-        ...mockWorkItemTypes[0],
-        isGroupWorkItemType: true,
-        isConfigurable: false,
-      };
+    describe('when isGroupWorkItemType is true', () => {
+      let tooltipText;
 
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([groupType]));
+      beforeEach(async () => {
+        const groupType = {
+          ...mockWorkItemTypes[0],
+          isGroupWorkItemType: true,
+          isConfigurable: false,
+        };
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([groupType]));
+        createWrapper({ queryHandler });
+        await waitForPromises();
+        tooltipText = findLockIconTooltip(groupType.id);
+      });
 
-      createWrapper({ queryHandler });
-      await waitForPromises();
-
-      const tooltipText = findLockIconTooltip(groupType.id);
-      expect(tooltipText).toContain('Usage is limited to groups.');
+      it('includes group limitation message', () => {
+        expect(tooltipText).toContain('Usage is limited to groups.');
+      });
     });
 
-    it('includes incident message when isIncidentManagement is true', async () => {
-      const incidentType = {
-        ...mockWorkItemTypes[0],
-        isIncidentManagement: true,
-        isConfigurable: false,
-      };
+    describe('when isIncidentManagement is true', () => {
+      let tooltipText;
 
-      const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([incidentType]));
+      beforeEach(async () => {
+        const incidentType = {
+          ...mockWorkItemTypes[0],
+          isIncidentManagement: true,
+          isConfigurable: false,
+        };
+        const queryHandler = jest.fn().mockResolvedValue(buildNamespaceResponse([incidentType]));
+        createWrapper({ queryHandler });
+        await waitForPromises();
+        tooltipText = findLockIconTooltip(incidentType.id);
+      });
 
-      createWrapper({ queryHandler });
-      await waitForPromises();
-
-      const tooltipText = findLockIconTooltip(incidentType.id);
-      expect(tooltipText).toContain('Usage is controlled by the Monitor feature.');
+      it('includes incident message', () => {
+        expect(tooltipText).toContain('Usage is controlled by the Monitor feature.');
+      });
     });
 
     it('does not render lock icon for configurable types', async () => {
@@ -1063,31 +1202,37 @@ describe('WorkItemTypesList', () => {
 
   describe('archive/unarchive button group', () => {
     describe('visibility', () => {
-      it('does not render button group when no archived types exist', async () => {
-        createWrapper();
-        await waitForPromises();
+      describe('when no archived types exist', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await waitForPromises();
+        });
 
-        expect(findButtonGroup().exists()).toBe(false);
+        it('does not render button group', () => {
+          expect(findButtonGroup().exists()).toBe(false);
+        });
       });
 
-      it('renders button group when archived types exist', async () => {
-        const archivedType = {
-          ...mockWorkItemTypes[0],
-          archived: true,
-        };
-        const activeType = {
-          ...mockWorkItemTypes[1],
-          archived: false,
-        };
+      describe('when archived types exist', () => {
+        beforeEach(async () => {
+          const archivedType = {
+            ...mockWorkItemTypes[0],
+            archived: true,
+          };
+          const activeType = {
+            ...mockWorkItemTypes[1],
+            archived: false,
+          };
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse([archivedType, activeType]));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse([archivedType, activeType]));
-
-        createWrapper({ queryHandler });
-        await waitForPromises();
-
-        expect(findButtonGroup().exists()).toBe(true);
+        it('renders button group', () => {
+          expect(findButtonGroup().exists()).toBe(true);
+        });
       });
     });
 
@@ -1140,16 +1285,20 @@ describe('WorkItemTypesList', () => {
         await waitForPromises();
       });
 
-      it('displays only active types when Active button is selected', () => {
+      it('displays only active types by default', () => {
         expect(findWorkItemTypeRows()).toHaveLength(1);
         expect(findWorkItemTypeRow('gid://gitlab/WorkItemType/2').exists()).toBe(true);
       });
 
-      it('displays only archived types when Archived button is clicked', async () => {
-        await findArchivedButton().vm.$emit('click');
+      describe('when Archived button is clicked', () => {
+        beforeEach(async () => {
+          await findArchivedButton().vm.$emit('click');
+        });
 
-        expect(findWorkItemTypeRows()).toHaveLength(1);
-        expect(findWorkItemTypeRow('gid://gitlab/WorkItemType/1').exists()).toBe(true);
+        it('displays only archived types', () => {
+          expect(findWorkItemTypeRows()).toHaveLength(1);
+          expect(findWorkItemTypeRow('gid://gitlab/WorkItemType/1').exists()).toBe(true);
+        });
       });
 
       it('toggles between active and archived types', async () => {
@@ -1188,17 +1337,21 @@ describe('WorkItemTypesList', () => {
         await waitForPromises();
       });
 
-      it('displays "Types" title when showing active types', () => {
+      it('displays "Active types" title for active types', () => {
         expect(findCrudComponent().props('title')).toBe('Active types');
       });
 
-      it('displays "Archived types" title when showing archived types', async () => {
-        await findArchivedButton().vm.$emit('click');
+      describe('when showing archived types', () => {
+        beforeEach(async () => {
+          await findArchivedButton().vm.$emit('click');
+        });
 
-        expect(findCrudComponent().props('title')).toBe('Archived types');
+        it('displays "Archived types" title', () => {
+          expect(findCrudComponent().props('title')).toBe('Archived types');
+        });
       });
 
-      it('displays description only when showing archived types', async () => {
+      it('displays description for archived types only', async () => {
         expect(findCrudComponent().props('description')).toBe('');
 
         await findArchivedButton().vm.$emit('click');
@@ -1208,7 +1361,7 @@ describe('WorkItemTypesList', () => {
         );
       });
 
-      it('clears description when switching back to active types', async () => {
+      it('clears description on switching back to active types', async () => {
         await findArchivedButton().vm.$emit('click');
         expect(findCrudComponent().props('description')).not.toBe('');
 
@@ -1236,7 +1389,7 @@ describe('WorkItemTypesList', () => {
         await waitForPromises();
       });
 
-      it('updates selected state when Active button is clicked', async () => {
+      it('updates selected state on clicking the Active button', async () => {
         await findArchivedButton().vm.$emit('click');
         expect(findActiveButton().props('selected')).toBe(false);
         expect(findArchivedButton().props('selected')).toBe(true);
@@ -1246,7 +1399,7 @@ describe('WorkItemTypesList', () => {
         expect(findArchivedButton().props('selected')).toBe(false);
       });
 
-      it('updates selected state when Archived button is clicked', async () => {
+      it('updates selected state on clicking the Archived button', async () => {
         expect(findActiveButton().props('selected')).toBe(true);
         expect(findArchivedButton().props('selected')).toBe(false);
 
@@ -1275,17 +1428,21 @@ describe('WorkItemTypesList', () => {
         await waitForPromises();
       });
 
-      it('shows New type button when viewing active types', () => {
+      it('shows New type button for active types', () => {
         expect(findNewTypeButton().exists()).toBe(true);
       });
 
-      it('hides New type button when viewing archived types', async () => {
-        await findArchivedButton().trigger('click');
+      describe('when viewing archived types', () => {
+        beforeEach(async () => {
+          await findArchivedButton().trigger('click');
+        });
 
-        expect(findNewTypeButton().exists()).toBe(false);
+        it('hides New type button', () => {
+          expect(findNewTypeButton().exists()).toBe(false);
+        });
       });
 
-      it('shows New type button again when switching back to active types', async () => {
+      it('shows New type button again on switching back to active types', async () => {
         await findArchivedButton().trigger('click');
         expect(findNewTypeButton().exists()).toBe(false);
 
@@ -1297,33 +1454,38 @@ describe('WorkItemTypesList', () => {
 
   describe('limit and count badge', () => {
     describe('badge visibility', () => {
-      it('displays badge when showing active types', async () => {
-        createWrapper();
-        await waitForPromises();
+      describe('when showing active types', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await waitForPromises();
+        });
 
-        expect(findLimitBadge().exists()).toBe(true);
+        it('displays badge', () => {
+          expect(findLimitBadge().exists()).toBe(true);
+        });
       });
 
-      it('hides badge when showing archived types', async () => {
-        const archivedType = {
-          ...mockWorkItemTypes[0],
-          archived: true,
-        };
-        const activeType = {
-          ...mockWorkItemTypes[1],
-          archived: false,
-        };
+      describe('when showing archived types', () => {
+        beforeEach(async () => {
+          const archivedType = {
+            ...mockWorkItemTypes[0],
+            archived: true,
+          };
+          const activeType = {
+            ...mockWorkItemTypes[1],
+            archived: false,
+          };
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse([archivedType, activeType]));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+          await findArchivedButton().vm.$emit('click');
+        });
 
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse([archivedType, activeType]));
-
-        createWrapper({ queryHandler });
-        await waitForPromises();
-
-        await findArchivedButton().vm.$emit('click');
-
-        expect(findLimitBadge().exists()).toBe(false);
+        it('hides badge', () => {
+          expect(findLimitBadge().exists()).toBe(false);
+        });
       });
     });
 
@@ -1335,15 +1497,19 @@ describe('WorkItemTypesList', () => {
         expect(findLimitBadge().text()).toBe(`${mockWorkItemTypes.length}/${ACTIVE_TYPES_LIMIT}`);
       });
 
-      it('displays zero count when no active types exist', async () => {
-        const queryHandler = jest.fn().mockResolvedValue(mockEmptyResponse);
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when no active types exist', () => {
+        beforeEach(async () => {
+          const queryHandler = jest.fn().mockResolvedValue(mockEmptyResponse);
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findLimitBadge().text()).toBe(`0/${ACTIVE_TYPES_LIMIT}`);
+        it('displays zero count', () => {
+          expect(findLimitBadge().text()).toBe(`0/${ACTIVE_TYPES_LIMIT}`);
+        });
       });
 
-      it('updates count when switching between active and archived tabs', async () => {
+      it('updates count on switching between active and archived tabs', async () => {
         const archivedType = {
           ...mockWorkItemTypes[0],
           id: 'gid://gitlab/WorkItemType/1',
@@ -1379,48 +1545,62 @@ describe('WorkItemTypesList', () => {
     });
 
     describe('badge variant based on limit status', () => {
-      it('displays neutral variant when below warning threshold', async () => {
-        createWrapper();
-        await waitForPromises();
+      describe('when below warning threshold', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await waitForPromises();
+        });
 
-        expect(findLimitBadge().props('variant')).toBe('neutral');
+        it('displays neutral variant', () => {
+          expect(findLimitBadge().props('variant')).toBe('neutral');
+        });
       });
 
-      it('displays warning variant when at or above warning threshold but below limit', async () => {
-        // Create 32 active types (at warning threshold)
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(warningThresholdActiveTypes));
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when at or above warning threshold but below limit', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(warningThresholdActiveTypes));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findLimitBadge().props('variant')).toBe('warning');
+        it('displays warning variant', () => {
+          expect(findLimitBadge().props('variant')).toBe('warning');
+        });
       });
 
-      it('displays danger variant when at limit', async () => {
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(atLimitActivetTypes));
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when at limit', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(atLimitActivetTypes));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findLimitBadge().props('variant')).toBe('danger');
+        it('displays danger variant', () => {
+          expect(findLimitBadge().props('variant')).toBe('danger');
+        });
       });
 
-      it('transitions from neutral to warning when approaching limit', async () => {
-        // Start with 31 types (below warning threshold)
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(warningThresholdActiveTypes.slice(1)));
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when approaching limit', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(warningThresholdActiveTypes.slice(1)));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findLimitBadge().props('variant')).toBe('neutral');
+        it('stays neutral one type below the warning threshold', () => {
+          expect(findLimitBadge().props('variant')).toBe('neutral');
+        });
       });
     });
 
     describe('badge tooltip', () => {
-      it('displays tooltip even when below warning threshold', async () => {
+      it('displays tooltip below the warning threshold', async () => {
         createWrapper();
         await waitForPromises();
 
@@ -1428,96 +1608,125 @@ describe('WorkItemTypesList', () => {
         expect(tooltip).toContain(`Active types are limited to ${ACTIVE_TYPES_LIMIT}`);
       });
 
-      it('displays warning tooltip when at or above warning threshold but below limit', async () => {
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(warningThresholdActiveTypes.slice(1)));
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when one type below the warning threshold', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(warningThresholdActiveTypes.slice(1)));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findLimitBadge().attributes('title')).toBe('Active types are limited to 40.');
+        it('displays the limit tooltip', () => {
+          expect(findLimitBadge().attributes('title')).toBe('Active types are limited to 40.');
+        });
       });
 
-      it('displays limit reached tooltip when at limit with no tooltip', async () => {
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(atLimitActivetTypes));
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when at limit', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(atLimitActivetTypes));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findLimitBadge().attributes('title')).toBe('');
+        it('shows no tooltip', () => {
+          expect(findLimitBadge().attributes('title')).toBe('');
+        });
       });
     });
 
     describe('limit text display', () => {
-      it('does not display limit text when below limit', async () => {
-        createWrapper();
-        await waitForPromises();
+      describe('when below limit', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await waitForPromises();
+        });
 
-        expect(findAtLimitMessage().exists()).toBe(false);
+        it('does not display limit text', () => {
+          expect(findAtLimitMessage().exists()).toBe(false);
+        });
       });
 
-      it('displays limit text with count when at limit', async () => {
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(atLimitActivetTypes));
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when at limit', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(atLimitActivetTypes));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findAtLimitMessage().text()).toBe(
-          'Active types are limited to 40. Archive one or more types to add active types.',
-        );
+        it('displays limit text with count', () => {
+          expect(findAtLimitMessage().text()).toBe(
+            'Active types are limited to 40. Archive one or more types to add active types.',
+          );
+        });
       });
     });
 
     describe('New type button visibility based on limit', () => {
-      it('shows New type button when below limit', async () => {
-        createWrapper();
-        await waitForPromises();
+      describe('when below limit', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await waitForPromises();
+        });
 
-        expect(findNewTypeButton().exists()).toBe(true);
+        it('shows New type button', () => {
+          expect(findNewTypeButton().exists()).toBe(true);
+        });
       });
 
-      it('hides New type button when at limit', async () => {
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(atLimitActivetTypes));
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when at limit', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(atLimitActivetTypes));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findNewTypeButton().exists()).toBe(false);
+        it('hides New type button', () => {
+          expect(findNewTypeButton().exists()).toBe(false);
+        });
       });
 
-      it('shows New type button when below limit but near warning threshold', async () => {
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(warningThresholdActiveTypes));
-        createWrapper({ queryHandler });
-        await waitForPromises();
+      describe('when below limit but near warning threshold', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(warningThresholdActiveTypes));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+        });
 
-        expect(findNewTypeButton().exists()).toBe(true);
+        it('shows New type button', () => {
+          expect(findNewTypeButton().exists()).toBe(true);
+        });
       });
 
-      it('hides New type button when viewing archived types regardless of limit', async () => {
-        const archivedType = {
-          ...mockWorkItemTypes[0],
-          archived: true,
-        };
-        const activeType = {
-          ...mockWorkItemTypes[1],
-          archived: false,
-        };
+      describe('when viewing archived types regardless of limit', () => {
+        beforeEach(async () => {
+          const archivedType = {
+            ...mockWorkItemTypes[0],
+            archived: true,
+          };
+          const activeType = {
+            ...mockWorkItemTypes[1],
+            archived: false,
+          };
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse([archivedType, activeType]));
+          createWrapper({ queryHandler });
+          await waitForPromises();
+          await findArchivedButton().vm.$emit('click');
+        });
 
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse([archivedType, activeType]));
-
-        createWrapper({ queryHandler });
-        await waitForPromises();
-
-        await findArchivedButton().vm.$emit('click');
-
-        expect(findNewTypeButton().exists()).toBe(false);
+        it('hides New type button', () => {
+          expect(findNewTypeButton().exists()).toBe(false);
+        });
       });
     });
 
@@ -1579,20 +1788,25 @@ describe('WorkItemTypesList', () => {
       expect(findArchiveModal().props('fullPath')).toBe('test-group');
     });
 
-    it('passes work item type to archive modal when archive action is clicked on active type', async () => {
-      const firstType = mockWorkItemTypes[0];
-      const dropdown = findDropdownForType(firstType.id);
-      const archiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(3);
+    describe('when archive action is clicked on active type', () => {
+      let firstType;
 
-      await archiveItem.vm.$emit('action');
+      beforeEach(async () => {
+        [firstType] = mockWorkItemTypes;
+        const dropdown = findDropdownForType(firstType.id);
+        const archiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(3);
+        await archiveItem.vm.$emit('action');
+      });
 
-      expect(findArchiveModal().props('workItemType')).toEqual(
-        expect.objectContaining({ id: firstType.id }),
-      );
+      it('passes work item type to archive modal', () => {
+        expect(findArchiveModal().props('workItemType')).toEqual(
+          expect.objectContaining({ id: firstType.id }),
+        );
+      });
     });
 
-    it('clears work item type when archive modal emits close', async () => {
-      const firstType = mockWorkItemTypes[0];
+    it('clears work item type after the archive modal emits close', async () => {
+      const [firstType] = mockWorkItemTypes;
       const dropdown = findDropdownForType(firstType.id);
       const archiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(3);
 
@@ -1604,20 +1818,23 @@ describe('WorkItemTypesList', () => {
       expect(findArchiveModal().props('workItemType')).toBe(null);
     });
 
-    it('shows toast with undo when archive modal emits success', async () => {
-      const workItemType = mockWorkItemTypes[0];
+    describe('when archive modal emits success', () => {
+      beforeEach(async () => {
+        const workItemType = mockWorkItemTypes[0];
+        await findArchiveModal().vm.$emit('success', { archived: true, workItemType });
+      });
 
-      await findArchiveModal().vm.$emit('success', { archived: true, workItemType });
-
-      expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Type archived.', {
-        action: {
-          text: 'Undo',
-          onClick: expect.any(Function),
-        },
+      it('shows toast with undo', () => {
+        expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Type archived.', {
+          action: {
+            text: 'Undo',
+            onClick: expect.any(Function),
+          },
+        });
       });
     });
 
-    it('shows error alert when archive modal emits error', async () => {
+    it('shows error alert after the archive modal emits error', async () => {
       expect(findErrorAlert().exists()).toBe(false);
 
       await findArchiveModal().vm.$emit('error', { message: 'Something went wrong' });
@@ -1717,102 +1934,89 @@ describe('WorkItemTypesList', () => {
 
       const atLimitWithArchivedTypes = [...atLimitActivetTypes, archivedTypeAtLimit];
 
-      it('does not call mutation when trying to unarchive at limit', async () => {
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(atLimitWithArchivedTypes));
+      describe('when trying to unarchive at limit', () => {
+        beforeEach(async () => {
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValue(buildNamespaceResponse(atLimitWithArchivedTypes));
+          createWrapper({ queryHandler, mountFn: shallowMountExtended });
+          await waitForPromises();
+          await findArchivedButton().vm.$emit('click');
+          const dropdown = findDropdownForType(archivedTypeAtLimit.id);
+          const unarchiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
+          await unarchiveItem.vm.$emit('action');
+          await waitForPromises();
+        });
 
-        createWrapper({ queryHandler, mountFn: shallowMountExtended });
-        await waitForPromises();
+        it('does not call mutation', () => {
+          expect(successMutationHandler).not.toHaveBeenCalled();
+        });
 
-        await findArchivedButton().vm.$emit('click');
-
-        const dropdown = findDropdownForType(archivedTypeAtLimit.id);
-        const unarchiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
-
-        await unarchiveItem.vm.$emit('action');
-        await waitForPromises();
-
-        expect(successMutationHandler).not.toHaveBeenCalled();
-      });
-
-      it('shows limit error message when trying to unarchive at limit', async () => {
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValue(buildNamespaceResponse(atLimitWithArchivedTypes));
-
-        createWrapper({ queryHandler, mountFn: shallowMountExtended });
-        await waitForPromises();
-
-        await findArchivedButton().vm.$emit('click');
-
-        const dropdown = findDropdownForType(archivedTypeAtLimit.id);
-        const unarchiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
-
-        await unarchiveItem.vm.$emit('action');
-        await waitForPromises();
-
-        expect(findErrorAlert().exists()).toBe(true);
-        expect(findErrorAlert().text()).toContain(
-          `Cannot unarchive type. You've reached the limit of ${ACTIVE_TYPES_LIMIT} active work item types.`,
-        );
+        it('shows limit error message', () => {
+          expect(findErrorAlert().exists()).toBe(true);
+          expect(findErrorAlert().text()).toContain(
+            `Cannot unarchive type. You've reached the limit of ${ACTIVE_TYPES_LIMIT} active work item types.`,
+          );
+        });
       });
     });
 
     describe('when archiving types', () => {
-      it('switches to active tab when last archived type is unarchived', async () => {
-        const refetchResponse = buildNamespaceResponse([
-          { ...archivedType, archived: false },
-          activeType,
-        ]);
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValueOnce(buildNamespaceResponse([archivedType, activeType]))
-          .mockResolvedValueOnce(refetchResponse);
+      describe('when last archived type is unarchived', () => {
+        beforeEach(async () => {
+          const refetchResponse = buildNamespaceResponse([
+            { ...archivedType, archived: false },
+            activeType,
+          ]);
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValueOnce(buildNamespaceResponse([archivedType, activeType]))
+            .mockResolvedValueOnce(refetchResponse);
+          createWrapper({ queryHandler, mountFn: shallowMountExtended });
+          await waitForPromises();
+          await findArchivedButton().vm.$emit('click');
+          const dropdown = findDropdownForType(archivedType.id);
+          const unarchiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
+          await unarchiveItem.vm.$emit('action');
+          await waitForPromises();
+        });
 
-        createWrapper({ queryHandler, mountFn: shallowMountExtended });
-        await waitForPromises();
-
-        await findArchivedButton().vm.$emit('click');
-
-        const dropdown = findDropdownForType(archivedType.id);
-        const unarchiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
-        await unarchiveItem.vm.$emit('action');
-        await waitForPromises();
-
-        expect(findCrudComponent().props('title')).toBe('Active types');
-        expect(findButtonGroup().exists()).toBe(false);
+        it('switches to active tab', () => {
+          expect(findCrudComponent().props('title')).toBe('Active types');
+          expect(findButtonGroup().exists()).toBe(false);
+        });
       });
 
-      it('stays on archived tab when other archived types still exist', async () => {
-        const secondArchivedType = {
-          ...archivedType,
-          id: 'gid://gitlab/WorkItemType/3',
-        };
-        const refetchResponse = buildNamespaceResponse([
-          { ...archivedType, archived: false },
-          secondArchivedType,
-          activeType,
-        ]);
-        const queryHandler = jest
-          .fn()
-          .mockResolvedValueOnce(
-            buildNamespaceResponse([archivedType, secondArchivedType, activeType]),
-          )
-          .mockResolvedValueOnce(refetchResponse);
+      describe('when other archived types still exist', () => {
+        beforeEach(async () => {
+          const secondArchivedType = {
+            ...archivedType,
+            id: 'gid://gitlab/WorkItemType/3',
+          };
+          const refetchResponse = buildNamespaceResponse([
+            { ...archivedType, archived: false },
+            secondArchivedType,
+            activeType,
+          ]);
+          const queryHandler = jest
+            .fn()
+            .mockResolvedValueOnce(
+              buildNamespaceResponse([archivedType, secondArchivedType, activeType]),
+            )
+            .mockResolvedValueOnce(refetchResponse);
+          createWrapper({ queryHandler, mountFn: shallowMountExtended });
+          await waitForPromises();
+          await findArchivedButton().vm.$emit('click');
+          const dropdown = findDropdownForType(archivedType.id);
+          const unarchiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
+          await unarchiveItem.vm.$emit('action');
+          await waitForPromises();
+        });
 
-        createWrapper({ queryHandler, mountFn: shallowMountExtended });
-        await waitForPromises();
-
-        await findArchivedButton().vm.$emit('click');
-
-        const dropdown = findDropdownForType(archivedType.id);
-        const unarchiveItem = dropdown.findAllComponents(GlDisclosureDropdownItem).at(0);
-        await unarchiveItem.vm.$emit('action');
-        await waitForPromises();
-
-        expect(findCrudComponent().props('title')).toBe('Archived types');
-        expect(findArchivedButton().props('selected')).toBe(true);
+        it('stays on archived tab', () => {
+          expect(findCrudComponent().props('title')).toBe('Archived types');
+          expect(findArchivedButton().props('selected')).toBe(true);
+        });
       });
     });
   });

@@ -6,7 +6,10 @@ import {
   REPORT_TYPE_SAST_IAC,
   REPORT_TYPE_SECRET_DETECTION,
 } from '~/vue_shared/security_reports/constants';
-import { createPolicyObject } from 'ee/security_orchestration/components/policy_editor/scan_execution/lib/from_yaml';
+import {
+  createPolicyObject,
+  isBusinessLogicScan,
+} from 'ee/security_orchestration/components/policy_editor/scan_execution/lib/from_yaml';
 import { policyToYaml } from 'ee/security_orchestration/components/policy_editor/utils';
 import { SCAN_EXECUTION_POLICY_TYPE } from 'ee/security_orchestration/components/constants';
 
@@ -29,6 +32,7 @@ export const buildScannerAction = ({
   id,
   isOptimized = false,
   withDefaultVariables = false,
+  applySecureDefaults = false,
 }) => {
   const action = { scan: scanner, id: id ?? uniqueId('action_') };
 
@@ -43,6 +47,10 @@ export const buildScannerAction = ({
 
   if (isOptimized) {
     action.template = optimizedTemplateForScanner(scanner);
+  }
+
+  if (applySecureDefaults) {
+    action.scan_settings = { ignore_default_before_after_script: true };
   }
 
   return action;
@@ -119,15 +127,16 @@ export const addDefaultVariablesToManifest = ({ manifest } = {}) => {
 // Action scans must be unique (e.g. only one of each scan type)
 export const hasUniqueScans = (actions) => uniqBy(actions, 'scan').length === actions.length;
 
-//  DAST scans are too complex for the optimized path
+//  DAST scans are too complex for the optimized path, and the
+//  template view has no way to show a business logic scan
 export const hasOnlyAllowedScans = (actions) =>
-  actions.every(({ scan }) => scan !== REPORT_TYPE_DAST);
+  actions.every(({ scan }) => scan !== REPORT_TYPE_DAST && !isBusinessLogicScan(scan));
 
 // Each action must be optimized (e.g. template equals the default template for the scan
 // type, no runner tags or CI variables)
 export const hasSimpleScans = (actions) => {
   return actions.every((action) => {
-    const { id, scan, variables, ...rest } = action;
+    const { id, scan, variables, scan_settings: scanSettings, ...rest } = action;
     return isEqual(rest, { template: optimizedTemplateForScanner(scan) });
   });
 };

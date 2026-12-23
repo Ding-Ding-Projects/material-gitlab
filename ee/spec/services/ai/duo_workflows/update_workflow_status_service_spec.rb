@@ -11,6 +11,7 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
     let_it_be(:user) { create(:user, maintainer_of: project) }
     let_it_be(:another_user) { create(:user) }
     let(:workflow_initial_status_enum) { 1 }
+    let(:flow) { ::Ai::Catalog::FoundationalFlow.workplan_v1 }
 
     let(:duo_workflow) do
       create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum)
@@ -35,12 +36,71 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
         expect(result[:reason]).to eq(:unauthorized)
         expect(workflow.reload.human_status_name).to eq("running")
       end
+
+      context "when the caller skips authorization" do
+        { 'drop' => 'failed', 'stop' => 'stopped' }.each do |event, expected_status|
+          it "can #{event} the workflow", :aggregate_failures do
+            result = described_class.new(workflow: workflow, current_user: user, status_event: event,
+              skip_authorization: true).execute
+
+            expect(result[:status]).to eq(:success)
+            expect(workflow.reload.human_status_name).to eq(expected_status)
+          end
+
+          it "records the system, not the user, as the author of the #{event} audit event" do
+            expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+              hash_including(author: described_class::SYSTEM_AUTHOR, target: workflow)
+            )
+
+            described_class.new(workflow: workflow, current_user: user, status_event: event,
+              skip_authorization: true).execute
+          end
+        end
+
+        it "cannot end a workflow on behalf of another user", :aggregate_failures do
+          result = described_class.new(workflow: workflow, current_user: another_user, status_event: "drop",
+            skip_authorization: true).execute
+
+          expect(result[:reason]).to eq(:unauthorized)
+          expect(workflow.reload.human_status_name).to eq("running")
+        end
+
+        it "still cannot finish the workflow" do
+          result = described_class.new(workflow: workflow, current_user: user, status_event: "finish",
+            skip_authorization: true).execute
+
+          expect(result[:reason]).to eq(:unauthorized)
+        end
+      end
+
+      %w[drop stop].each do |event|
+        it "still refuses #{event} without skip_authorization", :aggregate_failures do
+          result = described_class.new(workflow: workflow, current_user: user, status_event: event).execute
+
+          expect(result[:reason]).to eq(:unauthorized)
+          expect(workflow.reload.human_status_name).to eq("running")
+        end
+      end
     end
 
     context "when duo workflow is available" do
       before do
         allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-        allow(user).to receive(:allowed_to_use?).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+        end
+      end
+
+      it "finishes the workflow when publishing the status change fails", :aggregate_failures do
+        error = StandardError.new('publish failed')
+        allow(GraphqlTriggers).to receive(:workflow_events_updated).and_raise(error)
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+        result = described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+
+        expect(result[:status]).to eq(:success)
+        expect(workflow.reload.human_status_name).to eq("finished")
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error, workflow_id: workflow.id)
       end
 
       it "can finish a workflow", :aggregate_failures do
@@ -60,10 +120,67 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
                              additional_properties: {
                                label: workflow.workflow_definition,
                                value: workflow.id,
-                               property: "ide"
+                               property: "ide",
+                               trigger_source: "human"
                              })
 
         expect(workflow.reload.human_status_name).to eq("finished")
+      end
+
+      it 'publishes the workflow when it has no checkpoint yet' do
+        expect(GraphqlTriggers).to receive(:workflow_events_updated).with(workflow)
+
+        expect(result[:status]).to eq(:success)
+      end
+
+      context 'when the workflow is triggered by verification' do
+        let(:workflow) do
+          create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+            trigger_source: :verification)
+        end
+
+        it 'includes verification_run in the internal event additional_properties' do
+          expect do
+            described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+          end.to trigger_internal_events("agent_platform_session_finished")
+                   .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                     user: workflow.user,
+                     project: workflow.project,
+                     additional_properties: {
+                       label: workflow.workflow_definition,
+                       value: workflow.id,
+                       property: "ide",
+                       trigger_source: "verification",
+                       verification_run: "true"
+                     })
+        end
+      end
+
+      context 'when the session reconstructs checkpoints from blobs' do
+        let(:workflow) do
+          create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+            incremental_checkpoints_enabled: true)
+        end
+
+        it 'triggers the subscription with the latest checkpoint header' do
+          create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-1')
+          latest = create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-2')
+
+          # Composite primary key: compare the scalar id, not the record.
+          expect(GraphqlTriggers).to receive(:workflow_events_updated) do |header|
+            expect(header.id.first).to eq(latest.id.first)
+          end
+
+          expect(result[:status]).to eq(:success)
+        end
+
+        it 'publishes the workflow when only a legacy checkpoint row exists' do
+          create(:duo_workflows_checkpoint, workflow: workflow, project: project)
+
+          expect(GraphqlTriggers).to receive(:workflow_events_updated).with(workflow)
+
+          expect(result[:status]).to eq(:success)
+        end
       end
 
       it 'creates an audit event when finishing a workflow' do
@@ -100,6 +217,85 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
         end
       end
 
+      context 'when the workflow is linked to a work item' do
+        let_it_be(:work_item) { create(:work_item, project: project) }
+
+        let(:duo_workflow) do
+          create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+            issue_id: work_item.id,
+            workflow_definition: flow.reference)
+        end
+
+        it 'triggers a work item update when the workflow reaches a terminal status' do
+          expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item)
+
+          described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+        end
+
+        it 'triggers a work item update even when the new status is not terminal' do
+          expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item)
+
+          described_class.new(workflow: workflow, current_user: user, status_event: "pause").execute
+        end
+
+        context 'when workplan is disabled' do
+          before do
+            stub_feature_flags(workplan: false)
+          end
+
+          it 'does not trigger a work item update' do
+            expect(GraphqlTriggers).not_to receive(:work_item_updated)
+
+            described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+          end
+        end
+
+        context 'when workplan is enabled for the root group only' do
+          before do
+            stub_feature_flags(workplan: group)
+          end
+
+          it 'triggers a work item update' do
+            expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item)
+
+            described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+          end
+        end
+
+        context 'when workplan is enabled for the project only' do
+          before do
+            stub_feature_flags(workplan: project)
+          end
+
+          it 'does not trigger a work item update' do
+            expect(GraphqlTriggers).not_to receive(:work_item_updated)
+
+            described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+          end
+        end
+
+        context 'when the workflow is not a workplan flow' do
+          let(:duo_workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+              issue_id: work_item.id, workflow_definition: 'software_development')
+          end
+
+          it 'does not trigger a work item update, even with the feature flag enabled' do
+            expect(GraphqlTriggers).not_to receive(:work_item_updated)
+
+            described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+          end
+        end
+      end
+
+      context 'when the workflow is not linked to a work item' do
+        it 'does not trigger a work item update' do
+          expect(GraphqlTriggers).not_to receive(:work_item_updated)
+
+          described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+        end
+      end
+
       it "sets summary when dropping a workflow with a summary", :aggregate_failures do
         result = described_class.new(
           workflow: workflow, current_user: user, status_event: "drop", summary: "Error during Session: script_failure"
@@ -108,6 +304,29 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
         expect(result[:status]).to eq(:success)
         expect(workflow.reload.summary).to eq("Error during Session: script_failure")
         expect(workflow.reload.human_status_name).to eq("failed")
+      end
+
+      it "records drop_reason when dropping a workflow", :aggregate_failures do
+        result = described_class.new(
+          workflow: workflow, current_user: user, status_event: "drop", drop_reason: 'job_failed'
+        ).execute
+
+        expect(result[:status]).to eq(:success)
+        expect(workflow.reload.drop_reason).to eq("job_failed")
+      end
+
+      it "passes the workflow to the failure system note", :aggregate_failures do
+        noteable = instance_double(MergeRequest, project: project)
+        service_account = build_stubbed(:user)
+        allow(workflow).to receive_messages(
+          noteable: noteable, suppress_agent_session_note?: false, service_account: service_account
+        )
+
+        expect(SystemNoteService).to receive(:agent_session_failed).with(
+          noteable, project, workflow, service_account
+        )
+
+        described_class.new(workflow: workflow, current_user: user, status_event: "drop").execute
       end
 
       it "can drop a workflow", :aggregate_failures do
@@ -123,7 +342,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
                                additional_properties: {
                                  label: workflow.workflow_definition,
                                  value: workflow.id,
-                                 property: "ide"
+                                 property: "ide",
+                                 trigger_source: "human"
                                })
 
         expect(workflow.reload.human_status_name).to eq("failed")
@@ -260,7 +480,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
                                    additional_properties: {
                                      label: workflow.workflow_definition,
                                      value: workflow.id,
-                                     property: "ide"
+                                     property: "ide",
+                                     trigger_source: "human"
                                    })
 
           expect(workflow.reload.human_status_name).to eq("stopped")
@@ -280,6 +501,71 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
           described_class.new(workflow: workflow, current_user: user, status_event: "stop").execute
         end
 
+        context 'when the session has a queued mailbox message' do
+          let!(:message) { create(:duo_workflows_event, :mailbox_message, workflow: workflow, project: project) }
+
+          subject(:stop) do
+            described_class.new(workflow: workflow, current_user: user, status_event: 'stop').execute
+          end
+
+          it 'returns the message with the status change', :aggregate_failures do
+            expect(stop).to be_success
+
+            expect(workflow.reload).to be_stopped
+            expect(message.reload).to be_returned
+          end
+
+          it 'makes a later checkpoint save that names the message answer a conflict', :aggregate_failures do
+            allow(GraphqlTriggers).to receive(:workflow_events_updated)
+            stop
+
+            result = ::Ai::DuoWorkflows::CreateCheckpointService.new(
+              workflow: workflow,
+              params: { thread_ts: Gitlab::Utils.uuid_v7, parent_ts: Gitlab::Utils.uuid_v7, checkpoint: { 'v' => 1 },
+                        metadata: { 'step' => 1 }, consumed_message_ids: [message.correlation_id] }
+            ).execute
+
+            expect(result.http_status).to eq(:conflict)
+            expect(workflow.checkpoints.count + workflow.checkpoint_headers.count).to eq(0)
+          end
+
+          [ActiveRecord::LockWaitTimeout, ActiveRecord::QueryCanceled, ActiveRecord::Deadlocked].each do |error|
+            context "when the database answers #{error.name.demodulize} for the messages" do
+              before do
+                allow(::Ai::DuoWorkflows::Event).to receive(:queued_mailbox_messages).and_raise(error)
+              end
+
+              it 'answers service unavailable and changes only the pipeline cancel', :aggregate_failures do
+                expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+                  .with(instance_of(error), workflow_id: workflow.id)
+                expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+                expect(::Ai::DuoWorkflows::CancelAssociatedPipelinesWorker).to receive(:perform_async)
+                  .with(workflow.id, user.id)
+
+                expect(stop).to be_error
+                expect(stop.reason).to eq(:service_unavailable)
+                expect(stop.message).to eq(described_class::DATABASE_BUSY_ERROR)
+                expect(workflow.reload).to be_running
+                expect(message.reload).to be_queued
+              end
+            end
+          end
+
+          it 'lets a database error in the status write of a stop through' do
+            allow(workflow).to receive(:fire_status_event).and_raise(ActiveRecord::QueryCanceled)
+
+            expect { stop }.to raise_error(ActiveRecord::QueryCanceled)
+          end
+
+          it 'lets a database error of another status change through' do
+            allow(workflow).to receive(:fire_status_event).and_raise(ActiveRecord::LockWaitTimeout)
+
+            expect do
+              described_class.new(workflow: workflow, current_user: user, status_event: 'finish').execute
+            end.to raise_error(ActiveRecord::LockWaitTimeout)
+          end
+        end
+
         context 'when audit event creation fails for stop event' do
           let(:audit_error) { StandardError.new('Audit service unavailable') }
 
@@ -297,6 +583,177 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
 
             expect(result[:status]).to eq(:success)
             expect(workflow.reload.human_status_name).to eq("stopped")
+          end
+        end
+
+        context "when the user lacks update_duo_workflow but can stop the code review flow" do
+          let_it_be(:other_maintainer) { create(:user, maintainer_of: project) }
+          let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+
+          let(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, merge_request: merge_request,
+              workflow_definition: ::Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference,
+              status: workflow_initial_status_enum)
+          end
+
+          it "allows the user to stop the workflow", :aggregate_failures do
+            result = described_class.new(workflow: workflow, current_user: other_maintainer, status_event: "stop")
+              .execute
+
+            expect(result[:status]).to eq(:success)
+            expect(workflow.reload.human_status_name).to eq("stopped")
+          end
+
+          it "does not allow the user to send a non-stop event", :aggregate_failures do
+            result = described_class.new(workflow: workflow, current_user: other_maintainer, status_event: "drop")
+              .execute
+
+            expect(result[:status]).to eq(:error)
+            expect(result[:message]).to eq("Can not update workflow")
+            expect(result[:reason]).to eq(:unauthorized)
+            expect(workflow.reload.human_status_name).to eq("running")
+          end
+        end
+
+        context 'when the workflow is a code review flow with a progress note' do
+          let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+          let(:code_review_definition) { ::Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference }
+          let(:workflow_definition) { code_review_definition }
+
+          let(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, merge_request: merge_request,
+              workflow_definition: workflow_definition, status: workflow_initial_status_enum)
+          end
+
+          let!(:progress_note) do
+            ::SystemNotes::MergeRequestsService.new(
+              noteable: merge_request,
+              container: project,
+              author: build_stubbed(:user, user_type: :duo_code_review_bot)
+            ).duo_code_review_started(workflow)
+          end
+
+          it 'removes the progress note when the review is stopped' do
+            expect { described_class.new(workflow: workflow, current_user: user, status_event: 'stop').execute }
+              .to change { Note.exists?(progress_note.id) }.from(true).to(false)
+          end
+
+          # TimeoutWorker reports a failed review only while its progress note exists.
+          it 'keeps the progress note when the review is dropped' do
+            expect { described_class.new(workflow: workflow, current_user: user, status_event: 'drop').execute }
+              .not_to change { Note.exists?(progress_note.id) }
+          end
+
+          context 'when GitLab Duo is a reviewer' do
+            let(:review_bot) { Users::Internal.in_organization(project.organization_id).duo_code_review_bot }
+            let(:stop) { described_class.new(workflow: workflow, current_user: user, status_event: 'stop').execute }
+
+            before do
+              merge_request.merge_request_reviewers.create!(reviewer: review_bot, state: reviewer_state)
+            end
+
+            context 'when its review has started' do
+              let(:reviewer_state) { :review_started }
+
+              it 'resets the reviewer state when the review is stopped' do
+                expect { stop }.to change { merge_request.find_reviewer(review_bot).reload.state }
+                  .from('review_started').to('unreviewed')
+              end
+
+              it 'keeps the reviewer state when the review is dropped' do
+                expect { described_class.new(workflow: workflow, current_user: user, status_event: 'drop').execute }
+                  .not_to change { merge_request.find_reviewer(review_bot).reload.state }
+              end
+
+              context 'when another code review is still in flight' do
+                before do
+                  create(:duo_workflows_workflow, project: project, user: user, merge_request: merge_request,
+                    workflow_definition: code_review_definition, status: workflow_initial_status_enum)
+                end
+
+                it 'keeps the reviewer state' do
+                  expect { stop }.not_to change { merge_request.find_reviewer(review_bot).reload.state }
+                end
+              end
+            end
+
+            context 'when it has already reviewed' do
+              let(:reviewer_state) { :reviewed }
+
+              it 'keeps the reviewer state' do
+                expect { stop }.not_to change { merge_request.find_reviewer(review_bot).reload.state }
+              end
+            end
+          end
+
+          context 'when another code review is still in flight' do
+            before do
+              create(:duo_workflows_workflow, project: project, user: user, merge_request: merge_request,
+                workflow_definition: code_review_definition, status: workflow_initial_status_enum)
+            end
+
+            it 'keeps the progress note' do
+              expect { described_class.new(workflow: workflow, current_user: user, status_event: 'stop').execute }
+                .not_to change { Note.exists?(progress_note.id) }
+            end
+          end
+
+          context 'when the workflow is a @GitLabDuo conversation' do
+            let(:workflow) do
+              create(:duo_workflows_workflow, project: project, user: user, merge_request: merge_request,
+                workflow_definition: workflow_definition, status: workflow_initial_status_enum,
+                messaging_callback_context: { 'adapter' => 'gitlab_duo_note' })
+            end
+
+            it 'keeps the progress note' do
+              expect { described_class.new(workflow: workflow, current_user: user, status_event: 'stop').execute }
+                .not_to change { Note.exists?(progress_note.id) }
+            end
+          end
+
+          context 'when the workflow is not a code review flow' do
+            let(:workflow_definition) { 'developer/v1' }
+
+            it 'keeps the progress note' do
+              expect { described_class.new(workflow: workflow, current_user: user, status_event: 'stop').execute }
+                .not_to change { Note.exists?(progress_note.id) }
+            end
+          end
+
+          context 'when the code review workflow has no merge request' do
+            let(:workflow) do
+              create(:duo_workflows_workflow, project: project, user: user,
+                workflow_definition: workflow_definition, status: workflow_initial_status_enum)
+            end
+
+            it 'stops the workflow and keeps the progress note', :aggregate_failures do
+              expect(::Ai::DuoWorkflows::CodeReview::RemoveProgressNotesService).not_to receive(:new)
+
+              result = described_class.new(workflow: workflow, current_user: user, status_event: 'stop').execute
+
+              expect(result[:status]).to eq(:success)
+              expect(workflow.reload.human_status_name).to eq('stopped')
+              expect(Note.exists?(progress_note.id)).to be(true)
+            end
+          end
+
+          context 'when removing the progress note fails' do
+            let(:error) { StandardError.new('boom') }
+
+            before do
+              allow_next_instance_of(::Ai::DuoWorkflows::CodeReview::RemoveProgressNotesService) do |service|
+                allow(service).to receive(:execute).and_raise(error)
+              end
+            end
+
+            it 'tracks the error and still stops the workflow', :aggregate_failures do
+              expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error, workflow_id: workflow.id)
+
+              result = described_class.new(workflow: workflow, current_user: user, status_event: 'stop').execute
+
+              expect(result[:status]).to eq(:success)
+              expect(workflow.reload.human_status_name).to eq('stopped')
+            end
           end
         end
       end
@@ -325,7 +782,8 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
                     additional_properties: {
                       label: workflow.workflow_definition,
                       value: workflow.id,
-                      property: "ide"
+                      property: "ide",
+                      trigger_source: "human"
                     })
           expect(workflow.reload.human_status_name).to eq("running")
         end
@@ -381,10 +839,315 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
                                additional_properties: {
                                  label: workflow.workflow_definition,
                                  value: workflow.id,
-                                 property: "ide"
+                                 property: "ide",
+                                 trigger_source: "human"
                                })
 
           expect(workflow.reload.human_status_name).to eq("running")
+        end
+
+        context "when the session is executed in CI" do
+          let(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+              environment: :ambient, image: nil)
+          end
+
+          let(:base_properties) do
+            { label: workflow.workflow_definition, value: workflow.id, property: "ambient",
+              trigger_source: "human" }
+          end
+
+          let(:expected_properties) do
+            base_properties.merge(
+              image_source: 'default',
+              custom_setup_script: 'false',
+              custom_network_policy: 'false',
+              flow_variables_count: '0',
+              flow_variables_masked_count: '0'
+            )
+          end
+
+          let(:config_attributes) { { default_image: nil, setup_script: nil, network_policy: nil } }
+
+          before do
+            allow_next_instance_of(::Gitlab::DuoAgentPlatform::Config) do |config|
+              allow(config).to receive_messages(**config_attributes)
+            end
+          end
+
+          shared_examples 'a session start event' do
+            it 'reports how the session was customized' do
+              expect do
+                described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+              end.to trigger_internal_events("agent_platform_session_started")
+                       .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                         user: workflow.user,
+                         project: workflow.project,
+                         additional_properties: expected_properties)
+            end
+          end
+
+          it_behaves_like 'a session start event'
+
+          context "when the project customizes the session through agent-config" do
+            let(:config_attributes) do
+              {
+                default_image: 'registry.example.com/custom-image:latest',
+                setup_script: ['bundle install'],
+                network_policy: { 'allowed_domains' => ['example.com'] }
+              }
+            end
+
+            let(:expected_properties) do
+              super().merge(
+                image_source: 'agent_config',
+                custom_setup_script: 'true',
+                custom_network_policy: 'true'
+              )
+            end
+
+            it_behaves_like 'a session start event'
+
+            context "when the flow declares coding_environment none" do
+              let(:workflow) do
+                create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+                  environment: :ambient, image: nil, workflow_definition: 'recommend_reviewers/v1')
+              end
+
+              it_behaves_like 'a session start event'
+            end
+          end
+
+          # Config#network_policy adds empty allowed_domains/denied_domains whenever the key is
+          # present, so these would report 'true' if the check were on the Hash rather than its
+          # values.
+          context "when agent-config declares a network_policy that restricts nothing" do
+            let(:config_attributes) { super().merge(network_policy: {}) }
+
+            it_behaves_like 'a session start event'
+
+            context "when the domain lists are present but empty" do
+              let(:config_attributes) do
+                super().merge(network_policy: { 'allowed_domains' => [], 'denied_domains' => [] })
+              end
+
+              it_behaves_like 'a session start event'
+            end
+          end
+
+          context "when agent-config opts into the recommended allowlist without naming domains" do
+            let(:config_attributes) do
+              super().merge(
+                network_policy: {
+                  'include_recommended_allowed' => true, 'allowed_domains' => [], 'denied_domains' => []
+                }
+              )
+            end
+
+            let(:expected_properties) { super().merge(custom_network_policy: 'true') }
+
+            it_behaves_like 'a session start event'
+          end
+
+          context "when the image comes from the instance-wide setting" do
+            let(:expected_properties) { super().merge(image_source: 'instance') }
+
+            before do
+              stub_application_setting(duo_workflows_default_image_registry: 'registry.example.com')
+            end
+
+            it_behaves_like 'a session start event'
+          end
+
+          context "when the image was given when the session was created" do
+            let(:workflow) do
+              create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+                environment: :ambient, image: 'registry.example.com/session-image:latest')
+            end
+
+            let(:expected_properties) { super().merge(image_source: 'session') }
+
+            it_behaves_like 'a session start event'
+          end
+
+          context "when the status event is not a start" do
+            it 'omits the properties, so a session is only described once' do
+              expect do
+                described_class.new(workflow: workflow, current_user: user, status_event: "stop").execute
+              end.to trigger_internal_events("agent_platform_session_stopped")
+                       .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                         user: workflow.user,
+                         project: workflow.project,
+                         additional_properties: base_properties)
+            end
+          end
+
+          context "when the session job has not started yet" do
+            let(:expected_properties) { super().merge(reference_repository: 'true') }
+
+            before do
+              pipeline = create(:ci_pipeline, project: project, user: user, source: :duo_workflow)
+              create(:ci_build, :pending, pipeline: pipeline, project: project, user: user,
+                yaml_variables: [{ key: 'DUO_WORKFLOW_REFERENCE_REPOSITORY_PATH', value: '/opt/duo/ref.git' }])
+              workload = create(:ci_workload, pipeline: pipeline, project: project)
+              create(:duo_workflows_workload, workflow: workflow, workload: workload, project: project)
+            end
+
+            it_behaves_like 'a session start event'
+          end
+
+          context "when the session job has started", :freeze_time do
+            let(:pipeline) { create(:ci_pipeline, project: project, user: user, source: :duo_workflow) }
+            let(:yaml_variables) { [{ key: 'GIT_STRATEGY', value: 'fetch' }] }
+            let(:expected_properties) do
+              super().merge(reference_repository: 'false', time_to_connect_seconds: 95)
+            end
+
+            before do
+              create(:ci_build, :running, pipeline: pipeline, project: project, user: user,
+                yaml_variables: yaml_variables, started_at: 95.seconds.ago)
+              workload = create(:ci_workload, pipeline: pipeline, project: project)
+              create(:duo_workflows_workload, workflow: workflow, workload: workload, project: project)
+            end
+
+            it_behaves_like 'a session start event'
+
+            context "when the job clones using a reference repository" do
+              let(:yaml_variables) do
+                [
+                  { key: 'GIT_STRATEGY', value: 'empty' },
+                  { key: 'DUO_WORKFLOW_REFERENCE_REPOSITORY_PATH', value: '/opt/duo/ref.git' }
+                ]
+              end
+
+              let(:expected_properties) { super().merge(reference_repository: 'true') }
+
+              it_behaves_like 'a session start event'
+            end
+
+            context "when the status event is not a start" do
+              it 'omits the startup properties' do
+                expect do
+                  described_class.new(workflow: workflow, current_user: user, status_event: "stop").execute
+                end.to trigger_internal_events("agent_platform_session_stopped")
+                         .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                           user: workflow.user,
+                           project: workflow.project,
+                           additional_properties: base_properties)
+              end
+            end
+
+            context "when reading the job variables fails" do
+              before do
+                allow(::Gitlab::DuoWorkflow::GitStrategy).to receive(:reference_repository_workload?)
+                  .and_raise(StandardError, 'boom')
+              end
+
+              let(:expected_properties) { super().except(:reference_repository) }
+
+              it 'still reports the start and the time to connect' do
+                expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+                  .with(instance_of(StandardError), workflow_id: workflow.id)
+
+                expect do
+                  described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+                end.to trigger_internal_events("agent_platform_session_started")
+                         .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                           user: workflow.user,
+                           project: workflow.project,
+                           additional_properties: expected_properties)
+              end
+            end
+
+            context "when reading when the job started fails" do
+              before do
+                allow_next_found_instance_of(Ci::Workloads::Workload) do |workload|
+                  allow(workload).to receive(:started_at).and_raise(StandardError, 'boom')
+                end
+              end
+
+              let(:expected_properties) { super().except(:time_to_connect_seconds) }
+
+              it 'still reports the start without the time to connect' do
+                expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+                  .with(instance_of(StandardError), workflow_id: workflow.id)
+
+                expect do
+                  described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+                end.to trigger_internal_events("agent_platform_session_started")
+                         .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                           user: workflow.user,
+                           project: workflow.project,
+                           additional_properties: expected_properties)
+              end
+            end
+          end
+
+          context "when reading the agent config fails" do
+            before do
+              allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).and_raise(StandardError, 'gitaly is down')
+            end
+
+            it 'still starts the session and reports it without the agent config properties', :aggregate_failures do
+              expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+                .with(instance_of(StandardError), workflow_id: workflow.id)
+
+              expect do
+                response = described_class.new(workflow: workflow, current_user: user,
+                  status_event: "start").execute
+
+                expect(response[:status]).to eq(:success)
+              end.to trigger_internal_events("agent_platform_session_started")
+                       .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                         user: workflow.user,
+                         project: workflow.project,
+                         additional_properties: base_properties.merge(
+                           flow_variables_count: '0', flow_variables_masked_count: '0'))
+
+              expect(workflow.reload.human_status_name).to eq("running")
+            end
+
+            it 'still writes the audit event' do
+              expect(::Gitlab::Audit::Auditor).to receive(:audit)
+                .with(hash_including(name: 'duo_session_started'))
+
+              described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+            end
+          end
+        end
+
+        context "when the session did not run in CI" do
+          shared_examples 'a session start event without agent-config properties' do
+            it 'omits the properties rather than reporting them as uncustomized' do
+              expect do
+                described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+              end.to trigger_internal_events("agent_platform_session_started")
+                       .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                         user: workflow.user,
+                         project: workflow.project,
+                         additional_properties: {
+                           label: workflow.workflow_definition,
+                           value: workflow.id,
+                           property: workflow.environment,
+                           trigger_source: "human"
+                         })
+            end
+
+            it 'does not read the agent config' do
+              expect(::Gitlab::DuoAgentPlatform::Config).not_to receive(:new)
+
+              described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+            end
+          end
+
+          context "when the session is client-executed" do
+            let(:workflow) do
+              create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+                environment: :ide)
+            end
+
+            it_behaves_like 'a session start event without agent-config properties'
+          end
         end
 
         it 'creates an audit event when starting a workflow' do
@@ -399,6 +1162,29 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
           )
 
           described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+        end
+
+        context 'when the workflow was triggered by a verification run' do
+          let(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+              trigger_source: :verification)
+          end
+
+          it 'prefixes the audit event target_details' do
+            expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+              hash_including(target_details: a_string_starting_with('[Verification Run] '))
+            )
+
+            described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+          end
+
+          it 'includes verification_run in the audit event additional_details' do
+            expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+              hash_including(additional_details: { verification_run: true })
+            )
+
+            described_class.new(workflow: workflow, current_user: user, status_event: "start").execute
+          end
         end
 
         context 'when audit event creation fails' do
@@ -436,7 +1222,22 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
           }.by(1)
         end
 
-        context 'for non pipeline workflows' do
+        it 'tracks the session input required event' do
+          expect do
+            described_class.new(workflow: workflow, current_user: user, status_event: "require_input").execute
+          end.to trigger_internal_events("agent_platform_session_input_required")
+                  .with(category: "Ai::DuoWorkflows::UpdateWorkflowStatusService",
+                    user: workflow.user,
+                    project: workflow.project,
+                    additional_properties: {
+                      label: workflow.workflow_definition,
+                      value: workflow.id,
+                      property: "web",
+                      trigger_source: "human"
+                    })
+        end
+
+        context 'for chat workflows' do
           before do
             allow(Ability).to receive(:allowed?).with(user, :update_duo_workflow, chat_workflow).and_return(true)
           end
@@ -445,11 +1246,133 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
             expect(::TodoService).not_to receive(:new)
             described_class.new(workflow: chat_workflow, current_user: user, status_event: "require_input").execute
           end
+
+          it 'does not track the session input required event' do
+            expect do
+              described_class.new(workflow: chat_workflow, current_user: user, status_event: "require_input").execute
+            end.not_to trigger_internal_events("agent_platform_session_input_required")
+
+            expect(chat_workflow.reload.human_status_name).to eq("input required")
+          end
+        end
+
+        context 'for interactive Duo CLI workflows' do
+          where(:source_type) { %i[duo_cli_interactive duo_cli_acp] }
+
+          with_them do
+            let(:cli_workflow) do
+              create(:duo_workflows_workflow, :duo_cli,
+                project: project, user: user, source_type: source_type, status: workflow_initial_status_enum)
+            end
+
+            it 'does not track the session input required event' do
+              expect do
+                described_class.new(workflow: cli_workflow, current_user: user, status_event: "require_input").execute
+              end.not_to trigger_internal_events("agent_platform_session_input_required")
+
+              expect(cli_workflow.reload.human_status_name).to eq("input required")
+            end
+          end
         end
 
         it 'does not call TodoService for status events unrelated to input_required' do
           expect(::TodoService).not_to receive(:new)
           described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
+        end
+      end
+
+      context 'when a Duo Developer session on CI ends a turn' do
+        let(:duo_workflow) do
+          create(:duo_workflows_workflow, :running, project: project, user: user, workflow_definition: 'developer/v1')
+        end
+
+        subject(:execute) do
+          described_class.new(workflow: workflow, current_user: user, status_event: "idle").execute
+        end
+
+        before do
+          workload = create(:ci_workload, project: project, pipeline: create(:ci_pipeline, project: project))
+          workflow.workflows_workloads.create!(workload: workload, project: project)
+        end
+
+        context 'when the session cannot be continued' do
+          before do
+            stub_feature_flags(duo_developer_continuable_sessions: false)
+          end
+
+          it 'finishes the session the way a finish event does', :aggregate_failures do
+            expect { execute }.to trigger_internal_events('agent_platform_session_finished')
+              .with(category: described_class.name, user: user, project: project,
+                additional_properties: { label: 'developer/v1', value: workflow.id, property: 'ide',
+                                         trigger_source: 'human' })
+              .and publish_event(::Ai::DuoWorkflows::WorkflowFinishedCloudEvent)
+
+            expect(execute[:status]).to eq(:success)
+            expect(workflow.reload.status_name).to eq(:finished)
+          end
+
+          it 'accepts the end of the turn again once the session finished' do
+            execute
+
+            again = described_class.new(workflow: workflow.reload, current_user: user, status_event: "idle").execute
+
+            expect(again[:status]).to eq(:success)
+            expect(workflow.reload.status_name).to eq(:finished)
+          end
+        end
+
+        context 'when the session rested at Idle before the follow-ups beta was turned off' do
+          before do
+            stub_feature_flags(duo_developer_continuable_sessions: false)
+            workflow.update!(status: ::Ai::DuoWorkflows::Workflow.state_machine(:status).states[:idle].value)
+          end
+
+          it 'accepts the end of the turn again' do
+            expect(execute[:status]).to eq(:success)
+            expect(workflow.reload.status_name).to eq(:idle)
+          end
+        end
+
+        context 'with the follow-ups beta' do
+          before do
+            stub_feature_flags(duo_developer_continuable_sessions: group)
+            stub_application_setting(instance_level_ai_beta_features_enabled: true)
+          end
+
+          it 'rests the session at Idle' do
+            expect(execute[:status]).to eq(:success)
+            expect(workflow.reload.status_name).to eq(:idle)
+          end
+        end
+      end
+
+      context 'when transitioning to idle' do
+        let(:duo_workflow) do
+          create(:duo_workflows_workflow, :running, project: project, user: user, environment: "web")
+        end
+
+        subject(:execute) do
+          described_class.new(workflow: workflow, current_user: user, status_event: "idle").execute
+        end
+
+        it 'moves the session to idle' do
+          expect(execute[:status]).to eq(:success)
+          expect(workflow.reload.status_name).to eq(:idle)
+        end
+
+        it 'creates no input required todo and sends no email' do
+          expect(::Notify).not_to receive(:duo_workflow_input_required_email)
+
+          expect { execute }.not_to change { Todo.where(action: Todo::DUO_WORKFLOW_INPUT_REQUIRED).count }
+        end
+
+        it 'resolves an open input required todo' do
+          todo = create(:todo, :duo_workflow_input_required, user: workflow.user, author: workflow.user,
+            target: workflow, project: project)
+
+          execute
+
+          expect(todo.reload).to be_done
         end
       end
 
@@ -522,6 +1445,103 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
         expect(result[:status]).to eq(:success)
         expect(result[:message]).to eq("Workflow status updated")
         expect(workflow.reload.human_status_name).to eq("running")
+      end
+
+      it "retries stopped workflow that is not from a pipeline", :aggregate_failures do
+        workflow.stop
+
+        result = described_class.new(workflow: workflow, current_user: user, status_event: "retry").execute
+
+        expect(result[:status]).to eq(:success)
+        expect(workflow.reload.human_status_name).to eq("running")
+      end
+
+      context "when a stopped workflow is from a pipeline" do
+        let(:workflow) do
+          create(:duo_workflows_workflow, :stopped, project: project, user: user, environment: :ambient)
+        end
+
+        it "does not retry the workflow", :aggregate_failures do
+          expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          result = nil
+          expect do
+            result = described_class.new(workflow: workflow, current_user: user, status_event: "retry").execute
+          end.not_to change { Note.count }
+
+          expect(result[:status]).to eq(:error)
+          expect(result[:message]).to eq("Can not retry workflow that has status stopped")
+          expect(result[:reason]).to eq(:bad_request)
+          expect(workflow.reload.human_status_name).to eq("stopped")
+        end
+      end
+
+      context "when a counted failed or stopped workflow is retried" do
+        let(:end_event) { :drop }
+
+        let(:retry_log) do
+          hash_including(
+            'message' => 'Duo Agent Platform counted session retried',
+            'gl_root_namespace_id' => project.root_ancestor.id,
+            'duo_workflow_definition' => workflow.workflow_definition,
+            'duo_workflow_id' => workflow.id,
+            'trigger_source' => 'human'
+          )
+        end
+
+        before do
+          workflow.public_send(end_event)
+          allow(::Gitlab::AppLogger).to receive(:info).and_call_original
+        end
+
+        it "logs the retry without counting sessions, and retries the workflow", :aggregate_failures do
+          expect(Ai::DuoWorkflows::CheckSessionLimitService).not_to receive(:new)
+
+          result = described_class.new(workflow: workflow, current_user: user, status_event: "retry").execute
+
+          expect(result[:status]).to eq(:success)
+          expect(workflow.reload.human_status_name).to eq("running")
+          expect(::Gitlab::AppLogger).to have_received(:info).with(retry_log)
+        end
+
+        context "when the workflow was stopped instead" do
+          let(:end_event) { :stop }
+
+          it "logs the retry and retries the workflow", :aggregate_failures do
+            result = described_class.new(workflow: workflow, current_user: user, status_event: "retry").execute
+
+            expect(result[:status]).to eq(:success)
+            expect(workflow.reload.human_status_name).to eq("running")
+            expect(::Gitlab::AppLogger).to have_received(:info).with(retry_log)
+          end
+        end
+
+        context "when a mention trigger started the workflow" do
+          let(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+              trigger_event_type: :mention)
+          end
+
+          it "logs the event that started the workflow" do
+            described_class.new(workflow: workflow, current_user: user, status_event: "retry").execute
+
+            expect(::Gitlab::AppLogger).to have_received(:info)
+              .with(hash_including('trigger_source' => 'human', 'trigger_event_type' => 'mention'))
+          end
+        end
+
+        context "when the workflow is client-executed" do
+          let(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, status: workflow_initial_status_enum,
+              execution_mode: :client)
+          end
+
+          it "does not log the retry" do
+            described_class.new(workflow: workflow, current_user: user, status_event: "retry").execute
+
+            expect(::Gitlab::AppLogger).not_to have_received(:info).with(retry_log)
+          end
+        end
       end
 
       it "does not drop finished workflow", :aggregate_failures do
@@ -634,11 +1654,32 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
           end
 
           context 'when finishing workflow' do
-            it 'creates a completion system note on the issue' do
+            it 'creates a completion system note on the issue authored by the user' do
               expect(SystemNoteService).to receive(:agent_session_completed).with(
                 issue,
                 project,
-                workflow.id,
+                workflow,
+                user
+              )
+
+              described_class.new(
+                workflow: workflow,
+                current_user: user,
+                status_event: "finish"
+              ).execute
+            end
+          end
+
+          context 'when agent_presence_note_author is disabled' do
+            before do
+              stub_feature_flags(agent_presence_note_author: false)
+            end
+
+            it 'authors the completion system note as the service account' do
+              expect(SystemNoteService).to receive(:agent_session_completed).with(
+                issue,
+                project,
+                workflow,
                 service_account_user
               )
 
@@ -651,13 +1692,12 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
           end
 
           context 'when dropping workflow' do
-            it 'creates a failure system note on the issue with "dropped" reason' do
+            it 'creates a failure system note on the issue' do
               expect(SystemNoteService).to receive(:agent_session_failed).with(
                 issue,
                 project,
-                workflow.id,
-                service_account_user,
-                'dropped'
+                workflow,
+                user
               )
 
               described_class.new(
@@ -669,13 +1709,13 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
           end
 
           context 'when stopping workflow' do
-            it 'creates a failure system note on the issue with "stopped" reason' do
-              expect(SystemNoteService).to receive(:agent_session_failed).with(
+            it 'creates a stopped system note on the issue, not a failed one' do
+              expect(SystemNoteService).not_to receive(:agent_session_failed)
+              expect(SystemNoteService).to receive(:agent_session_stopped).with(
                 issue,
                 project,
-                workflow.id,
-                service_account_user,
-                'stopped'
+                workflow,
+                user
               )
 
               described_class.new(
@@ -714,7 +1754,7 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
               expect(SystemNoteService).to receive(:agent_session_completed).with(
                 issue,
                 project,
-                workflow.id,
+                workflow,
                 nil
               ).and_call_original
 
@@ -784,7 +1824,7 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
               user: user,
               merge_request: merge_request,
               service_account: service_account_user,
-              workflow_definition: ::Ai::Catalog::FoundationalFlow.code_review.foundational_flow_reference,
+              workflow_definition: ::Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference,
               status: workflow_initial_status_enum
             )
           end
@@ -930,7 +1970,7 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
           end
 
           before do
-            allow(SystemNoteService).to receive(:agent_session_failed)
+            allow(SystemNoteService).to receive(:agent_session_stopped)
               .and_raise(StandardError, 'Failed note creation')
           end
 
@@ -957,28 +1997,10 @@ RSpec.describe ::Ai::DuoWorkflows::UpdateWorkflowStatusService, feature_category
       end
 
       describe 'session artifact sync' do
-        context 'when ClickHouse is not enabled for analytics' do
-          before do
-            allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(false)
-          end
+        it 'enqueues the sync worker' do
+          expect(Ai::DuoWorkflows::SyncSessionArtifactWorker).to receive(:enqueue).with(workflow)
 
-          it 'enqueues the sync worker' do
-            expect(Ai::DuoWorkflows::SyncSessionArtifactWorker).to receive(:perform_async).with(workflow.id)
-
-            described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
-          end
-        end
-
-        context 'when ClickHouse is enabled for analytics' do
-          before do
-            allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
-          end
-
-          it 'does not enqueue the sync worker' do
-            expect(Ai::DuoWorkflows::SyncSessionArtifactWorker).not_to receive(:perform_async)
-
-            described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
-          end
+          described_class.new(workflow: workflow, current_user: user, status_event: "finish").execute
         end
       end
     end

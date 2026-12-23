@@ -8,12 +8,18 @@ module Registrations
     include ::Onboarding::Redirectable
     include ::Onboarding::SetRedirect
     include ::Onboarding::InProgress
+    include ::Onboarding::NamespaceCreateRateLimitable
 
     layout :subscription_welcome_layout
 
     before_action :verify_onboarding_enabled!
     before_action :verify_welcome_needed!, only: :show
     before_action :verify_in_onboarding_flow!
+    before_action only: :update do
+      check_namespace_create_rate_limits!(
+        ::Onboarding::SubscriptionNamespaceCreateService::RATE_LIMIT_KEYS.fetch(step_param, [])
+      )
+    end
 
     feature_category :onboarding
 

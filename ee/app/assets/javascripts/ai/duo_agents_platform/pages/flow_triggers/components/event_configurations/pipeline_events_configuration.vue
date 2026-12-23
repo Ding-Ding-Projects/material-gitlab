@@ -1,5 +1,5 @@
 <script>
-import { GlCard, GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
 import { omit } from 'lodash-es';
 import { s__ } from '~/locale';
 import {
@@ -13,7 +13,6 @@ import { parsePipelineStatusFilter } from 'ee/ai/duo_agents_platform/utils';
 export default {
   name: 'PipelineEventsConfiguration',
   components: {
-    GlCard,
     GlCollapsibleListbox,
     GlFormGroup,
   },
@@ -36,7 +35,7 @@ export default {
     },
     toggleText() {
       if (!this.selectedStatuses.length) {
-        return s__('DuoAgentsPlatform|Select a condition');
+        return s__('DuoAgentsPlatform|Select pipeline events');
       }
       return PIPELINE_HOOK_STATUSES.filter((status) => this.selectedStatuses.includes(status.value))
         .map((status) => status.text)
@@ -65,28 +64,20 @@ export default {
 </script>
 
 <template>
-  <gl-card>
-    <template #header>
-      <h4 class="gl-m-0 gl-text-base gl-font-semibold">
-        {{ s__('DuoAgentsPlatform|Pipeline events configuration') }}
-      </h4>
-    </template>
-    <gl-form-group
-      :label="s__('DuoAgentsPlatform|Trigger when')"
+  <gl-form-group
+    :label="s__('DuoAgentsPlatform|Run when')"
+    :state="!invalidFeedback"
+    :invalid-feedback="invalidFeedback"
+    class="!gl-mb-0"
+  >
+    <gl-collapsible-listbox
+      :items="$options.PIPELINE_HOOK_STATUSES"
+      :selected="selectedStatuses"
+      :toggle-text="toggleText"
       :state="!invalidFeedback"
-      :invalid-feedback="invalidFeedback"
-      class="gl-mb-0"
-    >
-      <gl-collapsible-listbox
-        :items="$options.PIPELINE_HOOK_STATUSES"
-        :selected="selectedStatuses"
-        :toggle-text="toggleText"
-        :state="!invalidFeedback"
-        :header-text="s__('DuoAgentsPlatform|Select pipeline events')"
-        multiple
-        block
-        @select="setSelectedStatuses"
-      />
-    </gl-form-group>
-  </gl-card>
+      multiple
+      block
+      @select="setSelectedStatuses"
+    />
+  </gl-form-group>
 </template>

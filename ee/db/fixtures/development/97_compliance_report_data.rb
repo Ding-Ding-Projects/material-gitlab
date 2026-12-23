@@ -17,7 +17,7 @@ class Gitlab::Seeder::ComplianceReportData # rubocop:disable Style/ClassAndModul
   attr_reader :group
 
   def initialize(group)
-    @admin = User.admins.first
+    @admin = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
     @group = group || create_group
     @projects_count_in_main_group = 75
     @projects_count_in_subgroup = 75
@@ -128,7 +128,7 @@ class Gitlab::Seeder::ComplianceReportData # rubocop:disable Style/ClassAndModul
   end
 
   def create_control_compliance_statuses(project, requirement, status)
-    failed_control_idx = rand(1..requirement.compliance_requirements_controls.length - 1)
+    failed_control_idx = rand(1..(requirement.compliance_requirements_controls.length - 1))
 
     requirement.compliance_requirements_controls.each_with_index do |control, idx|
       FactoryBot.create(

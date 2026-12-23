@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Llm::ExtraResourceFinder, :saas, feature_category: :duo_chat do
+RSpec.describe Llm::ExtraResourceFinder, :saas, feature_category: :chat_engine do
   let_it_be(:group) { create(:group_with_plan, :public, plan: :ultimate_plan) }
   let(:current_user) { developer }
   let(:blob_url) { Gitlab::Routing.url_helpers.project_blob_url(project, project.default_branch) }

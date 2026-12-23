@@ -78,9 +78,7 @@ export default {
       };
     },
     characterCountTooltip() {
-      return this.isCommentValid
-        ? this.$options.i18n.charactersLeft
-        : this.$options.i18n.charactersOverLimit;
+      return this.isCommentValid ? __('Characters left') : __('Characters over limit');
     },
     hasError() {
       return Boolean(this.errorMessage);
@@ -147,24 +145,15 @@ export default {
           this.comment = '';
         })
         .catch((err) => {
-          this.errorMessage = this.$options.i18n.genericError;
+          this.errorMessage = s__(
+            'Deployment|Something went wrong approving or rejecting the deployment. Please try again later.',
+          );
           captureException(err);
         });
     },
     onRuleSelected($event) {
       this.selectedRule = $event;
     },
-  },
-  i18n: {
-    approvalCommentLabel: s__('Deployment|Add approval comment'),
-    charactersLeft: __('Characters left'),
-    charactersOverLimit: __('Characters over limit'),
-    optionalText: __('(optional)'),
-    genericError: s__(
-      'Deployment|Something went wrong approving or rejecting the deployment. Please try again later.',
-    ),
-    approve: s__('Deployment|Approve deployment'),
-    reject: s__('Deployment|Reject'),
   },
 };
 </script>
@@ -185,9 +174,9 @@ export default {
           {{ errorMessage }}
         </gl-alert>
         <gl-form-group
-          :label="$options.i18n.approvalCommentLabel"
+          :label="s__('Deployment|Add approval comment')"
           label-for="deployment-approval-comment"
-          :optional-text="$options.i18n.optionalText"
+          :optional-text="__('(optional)')"
           optional
           class="gl-mb-2"
         >
@@ -215,10 +204,10 @@ export default {
           variant="confirm"
           @click="approve"
         >
-          {{ $options.i18n.approve }}
+          {{ s__('Deployment|Approve deployment') }}
         </gl-button>
         <gl-button :loading="rejectLoading" :disabled="disableSubmit" @click="reject">
-          {{ $options.i18n.reject }}
+          {{ __('Reject') }}
         </gl-button>
       </div>
     </template>

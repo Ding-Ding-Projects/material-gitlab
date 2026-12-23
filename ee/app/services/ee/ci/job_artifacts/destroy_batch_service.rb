@@ -25,6 +25,10 @@ module EE
 
         override :after_batch_destroy_hook
         def after_batch_destroy_hook(artifacts)
+          # When the jobs are destroyed too, loose foreign keys delete their security scans, so the
+          # event would only purge scans that are deleted anyway.
+          return if jobs_destroyed
+
           # This DestroyBatchService is used from different services.
           # One of them is when pipeline is destroyed, and then eventually call DestroyBatchService via DestroyAssociationsService.
           # So in this case even if it is invoked after a transaction but it is still under Ci::Pipeline.transaction.
@@ -33,6 +37,13 @@ module EE
               ::Ci::JobArtifactsDeletedEvent.new(data: { job_ids: artifacts.map(&:job_id) })
             )
           end
+        end
+
+        override :audit_destroyed_artifacts
+        def audit_destroyed_artifacts(artifacts)
+          return unless current_user
+
+          ::Ci::ArtifactDeletionAuditor.new(artifacts: artifacts, current_user: current_user).execute
         end
       end
     end

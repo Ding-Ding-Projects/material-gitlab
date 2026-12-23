@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_management do
+  describe '.primary_key' do
+    it { expect(described_class.primary_key).to eq('id') }
+  end
+
   it { is_expected.to define_enum_for(:report_type) }
   it { is_expected.to define_enum_for(:severity) }
   it { is_expected.to define_enum_for(:detection_method) }
@@ -27,6 +31,7 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       it { is_expected.to have_many(:vulnerability_flags).class_name('Vulnerabilities::Flag').with_foreign_key('vulnerability_occurrence_id') }
       it { is_expected.to have_many(:remediations).through(:finding_remediations) }
       it { is_expected.to have_one(:finding_evidence).class_name('Vulnerabilities::Finding::Evidence').with_foreign_key('vulnerability_occurrence_id') }
+      it { is_expected.to have_one(:finding_custom_risk_score).class_name('Vulnerabilities::FindingCustomRiskScore').with_foreign_key(:vulnerability_occurrence_id).inverse_of(:finding) }
       it { is_expected.to have_many(:feedbacks).with_primary_key('uuid').class_name('Vulnerabilities::Feedback').with_foreign_key('finding_uuid') }
       it { is_expected.to have_many(:state_transitions).through(:vulnerability) }
       it { is_expected.to have_many(:issue_links).through(:vulnerability) }
@@ -59,7 +64,7 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       it { is_expected.to validate_length_of(:solution).is_at_most(7000) }
       it { is_expected.to validate_length_of(:cve).is_at_most(48400) }
 
-      context 'details property' do
+      context 'with details property' do
         subject { finding }
 
         before do
@@ -254,7 +259,7 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
         end
 
         context 'when value for details field is invalid' do
-          context 'returns errors' do
+          context 'when it returns errors' do
             let(:details) { { invalid: 'data' } }
 
             it 'is invalid and returns an error message' do
@@ -472,7 +477,7 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       end
     end
 
-    context 'database uniqueness' do
+    context 'with database uniqueness' do
       let_it_be(:finding) { create(:vulnerabilities_finding) }
       let(:new_finding) { finding.dup.tap { |o| o.cve = SecureRandom.uuid } }
 
@@ -498,7 +503,7 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       end
     end
 
-    context 'order' do
+    context 'with order' do
       subject { described_class.all.ordered }
 
       let_it_be(:expected_order) do
@@ -608,6 +613,30 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       end
     end
 
+    describe '.select_detection_transition_columns' do
+      let_it_be(:finding) { create(:vulnerabilities_finding) }
+
+      subject(:loaded_finding) { described_class.select_detection_transition_columns.find(finding.id) }
+
+      it 'loads only the columns needed for detection transitions' do
+        loaded_columns = loaded_finding.attribute_names & described_class.column_names
+        expect(loaded_columns).to match_array(%w[id project_id vulnerability_id])
+        expect(loaded_finding.has_attribute?(:raw_metadata)).to be(false)
+      end
+    end
+
+    describe '.eager_load_comparison_entities' do
+      let(:finding) { create(:vulnerabilities_finding) }
+
+      subject(:loaded_finding) { described_class.eager_load_comparison_entities.find(finding.id) }
+
+      it 'preloads every association read while comparing findings', :aggregate_failures do
+        expect(loaded_finding.association(:scanner)).to be_loaded
+        expect(loaded_finding.association(:primary_identifier)).to be_loaded
+        expect(loaded_finding.association(:project_tracked_context)).to be_loaded
+      end
+    end
+
     describe '.by_projects' do
       let_it_be(:vulnerability1) { create(:vulnerabilities_finding) }
       let_it_be(:vulnerability2) { create(:vulnerabilities_finding) }
@@ -660,19 +689,7 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       end
     end
 
-    describe '.counted_by_severity' do
-      let_it_be(:high_vulnerabilities) { create_list(:vulnerabilities_finding, 3, severity: :high) }
-      let_it_be(:medium_vulnerabilities) { create_list(:vulnerabilities_finding, 2, severity: :medium) }
-      let_it_be(:low_vulnerabilities) { create_list(:vulnerabilities_finding, 1, severity: :low) }
-
-      subject { described_class.counted_by_severity }
-
-      it 'returns counts' do
-        is_expected.to eq({ 4 => 1, 5 => 2, 6 => 3 })
-      end
-    end
-
-    context 'when determining dimissal status of findings' do
+    describe '.dismissed' do
       let_it_be(:project) { create(:project) }
       let_it_be(:project2) { create(:project) }
 
@@ -682,36 +699,16 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       let_it_be(:finding4) { create(:vulnerabilities_finding, project: project) }
 
       before_all do
-        create(
-          :vulnerability_feedback,
-          :dismissal,
-          finding_uuid: finding1.uuid
-        )
-        create(
-          :vulnerability_feedback,
-          :dismissal,
-          finding_uuid: finding2.uuid
-        )
+        create(:vulnerability_feedback, :dismissal, finding_uuid: finding1.uuid)
+        create(:vulnerability_feedback, :dismissal, finding_uuid: finding2.uuid)
       end
 
-      describe '.undismissed' do
-        it 'returns all non-dismissed findings' do
-          expect(described_class.undismissed).to contain_exactly(finding3, finding4)
-        end
-
-        it 'returns non-dismissed findings for project' do
-          expect(project2.vulnerability_findings.undismissed).to contain_exactly(finding3)
-        end
+      it 'returns all dismissed findings' do
+        expect(described_class.dismissed).to contain_exactly(finding1, finding2)
       end
 
-      describe '.dismissed' do
-        it 'returns all dismissed findings' do
-          expect(described_class.dismissed).to contain_exactly(finding1, finding2)
-        end
-
-        it 'returns dismissed findings for project' do
-          expect(project.vulnerability_findings.dismissed).to contain_exactly(finding1)
-        end
+      it 'returns dismissed findings for project' do
+        expect(project.vulnerability_findings.dismissed).to contain_exactly(finding1)
       end
     end
 
@@ -735,30 +732,6 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       subject(:cluster_findings) { described_class.by_location_image(image) }
 
       it 'returns findings with given image' do
-        expect(cluster_findings).to contain_exactly(finding)
-      end
-    end
-
-    describe '.by_location_cluster' do
-      let_it_be(:vulnerability) { create(:vulnerability, report_type: 'cluster_image_scanning') }
-      let_it_be(:finding) { create(:vulnerabilities_finding, :with_cluster_image_scanning_scanning_metadata, vulnerability: vulnerability) }
-      let_it_be(:cluster_ids) { [finding.location['kubernetes_resource']['cluster_id']] }
-
-      before_all do
-        finding_with_different_cluster_id = create(
-          :vulnerabilities_finding,
-          :with_cluster_image_scanning_scanning_metadata,
-          vulnerability: create(:vulnerability, report_type: 'cluster_image_scanning')
-        )
-        finding_with_different_cluster_id.location['kubernetes_resource']['cluster_id'] = '2'
-        finding_with_different_cluster_id.save!
-
-        create(:vulnerabilities_finding, report_type: :dast)
-      end
-
-      subject(:cluster_findings) { described_class.by_location_cluster(cluster_ids) }
-
-      it 'returns findings with given cluster_id' do
         expect(cluster_findings).to contain_exactly(finding)
       end
     end
@@ -850,17 +823,61 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       let_it_be(:finding) { create(:vulnerabilities_finding) }
       let_it_be(:finding_with_remediation) { create(:vulnerabilities_finding) }
       let_it_be(:finding_with_solution) { create(:vulnerabilities_finding, solution: 'test fix') }
+      let_it_be(:finding_with_empty_solution) { create(:vulnerabilities_finding, solution: '') }
       let_it_be(:remediation) { create(:vulnerabilities_remediation, findings: [finding_with_remediation]) }
+      let_it_be(:placeholder_findings) do
+        [
+          "Unfortunately, there is no solution available yet.",
+          "unfortunately there is no solution available",
+          "UNFORTUNATELY,   there is no solution available",
+          "Some context.\nUnfortunately, there is no solution available"
+        ].map { |solution| create(:vulnerabilities_finding, solution: solution) }
+      end
+
+      let_it_be(:finding_with_placeholder_text_mid_line) do
+        create(:vulnerabilities_finding,
+          solution: 'Note: unfortunately, there is no solution available for 1.x, upgrade to 2.x')
+      end
+
+      let_it_be(:finding_with_placeholder_and_remediation) do
+        create(:vulnerabilities_finding, solution: 'Unfortunately, there is no solution available yet.')
+      end
+
+      let_it_be(:placeholder_remediation) do
+        create(:vulnerabilities_remediation, findings: [finding_with_placeholder_and_remediation])
+      end
 
       context 'when fix_available is true' do
         it 'returns findings with fix' do
-          expect(described_class.with_fix_available(true)).to contain_exactly(finding_with_remediation, finding_with_solution)
+          expect(described_class.with_fix_available(true)).to contain_exactly(
+            finding_with_remediation, finding_with_solution, finding_with_placeholder_text_mid_line,
+            finding_with_placeholder_and_remediation
+          )
+        end
+
+        it 'excludes findings with an empty-string solution' do
+          expect(described_class.with_fix_available(true)).not_to include(finding_with_empty_solution)
         end
       end
 
       context 'when fix_available is false' do
         it 'returns findings without fix' do
           expect(described_class.with_fix_available(false)).to include(finding)
+        end
+
+        it 'includes findings with an empty-string solution' do
+          expect(described_class.with_fix_available(false)).to include(finding_with_empty_solution)
+        end
+
+        it 'includes findings with a placeholder solution and no remediation' do
+          expect(described_class.with_fix_available(false))
+            .to include(*placeholder_findings)
+        end
+
+        it 'excludes findings with real solution text or a remediation' do
+          expect(described_class.with_fix_available(false)).not_to include(
+            finding_with_solution, finding_with_placeholder_text_mid_line, finding_with_placeholder_and_remediation
+          )
         end
       end
     end
@@ -1059,6 +1076,19 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
           end
         end
       end
+
+      context 'when detection changed the verdict after a user removed it' do
+        include_context 'with an AI false positive verdict changed after its removal'
+
+        let(:vulnerability) { create_vulnerability_with_finding(create(:project)) }
+
+        it 'returns the finding when the new verdict is a false positive' do
+          rerun_ai_verdict_after_removal(vulnerability,
+            first_score: likely_true_positive_score, rerun_score: likely_false_positive_score)
+
+          expect(results).to include(vulnerability.finding)
+        end
+      end
     end
 
     describe '.pluck_with_limit' do
@@ -1146,8 +1176,18 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
     describe '#remediations' do
       let_it_be(:project) { create_default(:project) }
       let_it_be_with_refind(:finding) { create(:vulnerabilities_finding) }
+      let_it_be(:persisted_remediation) { create(:vulnerabilities_remediation, findings: [finding]) }
 
-      subject { finding.remediations }
+      it 'returns the remediations association' do
+        expect(finding.remediations).to contain_exactly(persisted_remediation)
+      end
+    end
+
+    describe '#remediations_as_json' do
+      let_it_be(:project) { create_default(:project) }
+      let_it_be_with_refind(:finding) { create(:vulnerabilities_finding) }
+
+      subject { finding.remediations_as_json }
 
       context 'when the finding has associated remediation records' do
         let_it_be(:persisted_remediation) { create(:vulnerabilities_remediation, findings: [finding]) }
@@ -1428,7 +1468,7 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
           build(:vulnerabilities_finding_with_remediation, summary: "Test remediation")
         end
 
-        it { is_expected.to eq(vulnerabilities_finding.remediations.dig(0, 'summary')) }
+        it { is_expected.to eq(vulnerabilities_finding.remediations_as_json.dig(0, 'summary')) }
       end
 
       context 'when solution data is present' do
@@ -1483,6 +1523,35 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
           is_expected.to be_nil
         end
       end
+
+      context 'with only a GSS rule identifier' do
+        let(:finding) do
+          metadata = { 'identifiers' => [{ 'type' => ::Security::SecretDetection::RuleIdentifiers::GSS_TYPE, 'value' => 'AWS' }] }
+
+          build(:vulnerabilities_finding, raw_metadata: metadata.to_json)
+        end
+
+        it 'returns the GSS rule identifier value' do
+          is_expected.to eq('AWS')
+        end
+      end
+
+      context 'with both rule identifiers' do
+        let(:finding) do
+          metadata = {
+            'identifiers' => [
+              { 'type' => ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE, 'value' => 'gitleaks value' },
+              { 'type' => ::Security::SecretDetection::RuleIdentifiers::GSS_TYPE, 'value' => 'gss value' }
+            ]
+          }
+
+          build(:vulnerabilities_finding, raw_metadata: metadata.to_json)
+        end
+
+        it 'prefers the GSS rule identifier value' do
+          is_expected.to eq('gss value')
+        end
+      end
     end
 
     describe '#token_value' do
@@ -1521,6 +1590,26 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
         it 'returns nil' do
           is_expected.to be_nil
         end
+      end
+    end
+
+    describe '#identifier_types' do
+      subject { finding.identifier_types }
+
+      context 'with identifiers in the report metadata' do
+        let(:finding) do
+          metadata = { 'identifiers' => [{ 'type' => ::Security::SecretDetection::RuleIdentifiers::GSS_TYPE, 'value' => 'AWS' }] }
+
+          build(:vulnerabilities_finding, raw_metadata: metadata.to_json)
+        end
+
+        it { is_expected.to eq([::Security::SecretDetection::RuleIdentifiers::GSS_TYPE]) }
+      end
+
+      context 'without identifiers in the report metadata' do
+        let(:finding) { build(:vulnerabilities_finding, raw_metadata: { 'other_field' => 'value' }.to_json) }
+
+        it { is_expected.to be_empty }
       end
     end
 
@@ -1725,17 +1814,17 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
       end
 
       context 'without finding_evidence' do
-        context 'has an evidence fields' do
+        context 'when it has evidence fields' do
           let_it_be(:finding) { create(:vulnerabilities_finding) }
           let(:evidence) { finding.metadata['evidence'] }
 
           include_examples 'evidence schema'
         end
 
-        context 'has no evidence summary when evidence is present, summary is not' do
-          let_it_be(:finding) { create(:vulnerabilities_finding, raw_metadata: { evidence: {} }) }
+        context 'when evidence is present and summary is not' do
+          let_it_be(:finding) { create(:vulnerabilities_finding, raw_metadata: { evidence: {} }.to_json) }
 
-          it { is_expected.to be_nil }
+          it { is_expected.to include(summary: nil) }
         end
       end
 
@@ -1881,8 +1970,9 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
     describe '#eql?' do
       let_it_be(:project) { create(:project) }
       let(:report_type) { :sast }
-      let(:identifier_fingerprint) { 'fooo' }
-      let(:identifier) { build(:vulnerabilities_identifier, fingerprint: identifier_fingerprint) }
+      let(:identifier_fingerprint) { SecureRandom.hex(20) }
+      let(:identifier) { build(:vulnerabilities_identifier, project: project, fingerprint: identifier_fingerprint) }
+      let(:identifier2) { identifier }
       let(:location_fingerprint1) { 'fingerprint1' }
       let(:location_fingerprint2) { 'fingerprint2' }
       let(:finding1) do
@@ -1890,6 +1980,7 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
           :vulnerabilities_finding, report_type,
           project: project,
           primary_identifier: identifier,
+          identifiers: [identifier],
           location_fingerprint: location_fingerprint1
         )
       end
@@ -1898,22 +1989,21 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
         build(
           :vulnerabilities_finding, report_type,
           project: project,
-          primary_identifier: identifier,
+          primary_identifier: identifier2,
+          identifiers: [identifier2],
           location_fingerprint: location_fingerprint2
         )
       end
 
-      it 'matches the finding based on enabled tracking methods (if feature flag enabled)' do
-        signature1 = create(
-          :vulnerabilities_finding_signature,
-          finding: finding1
-        )
+      # Keeps the findings unpersisted: persisted findings compare by identity.
+      def add_signature(finding, **attrs)
+        finding.signatures.build(attributes_for(:vulnerabilities_finding_signature, **attrs))
+      end
 
-        signature2 = create(
-          :vulnerabilities_finding_signature,
-          finding: finding2,
-          signature_sha: signature1.signature_sha
-        )
+      it 'matches the finding based on enabled tracking methods (if feature flag enabled)' do
+        signature1 = add_signature(finding1)
+
+        signature2 = add_signature(finding2, signature_sha: signature1.signature_sha)
 
         # verify that the signatures do exist and that they match
         expect(finding1.signatures.size).to eq(1)
@@ -1924,12 +2014,164 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
         expect(finding1.eql?(finding2)).to be(vulnerability_finding_signatures)
       end
 
+      it 'compares persisted findings by id even when comparison associations are preloaded', :aggregate_failures do
+        signature1 = create(:vulnerabilities_finding_signature, finding: finding1)
+        create(:vulnerabilities_finding_signature, finding: finding2, signature_sha: signature1.signature_sha)
+
+        preloaded1 = described_class.eager_load_comparison_entities.includes(:identifiers, :signatures).find(finding1.id)
+        preloaded2 = described_class.eager_load_comparison_entities.includes(:identifiers, :signatures).find(finding2.id)
+        reloaded1 = described_class.find(finding1.id)
+
+        expect { preloaded1.eql?(preloaded2) }.not_to exceed_query_limit(0)
+        expect(preloaded1.eql?(preloaded2)).to be(false)
+        expect(preloaded1.eql?(reloaded1)).to be(true)
+        expect(preloaded1.hash).to eq(reloaded1.hash)
+      end
+
+      context 'when the location fingerprints match' do
+        let(:location_fingerprint2) { location_fingerprint1 }
+
+        before do
+          signature1 = add_signature(finding1)
+          add_signature(finding2, signature_sha: signature1.signature_sha)
+        end
+
+        it 'matches' do
+          expect(finding1.eql?(finding2)).to be(true)
+        end
+
+        context 'and the primary identifier fingerprints differ' do
+          let(:identifier2) { build(:vulnerabilities_identifier, project: project, fingerprint: SecureRandom.hex(20)) }
+
+          it 'does not match' do
+            expect(finding1.eql?(finding2)).to be(false)
+          end
+        end
+      end
+
       it 'wont match other record types' do
         historical_stat = build(:vulnerability_historical_statistic, project: project)
         expect(finding1.eql?(historical_stat)).to be(false)
       end
 
-      context 'short circuits on the highest priority signature match' do
+      context 'when persisted findings share report type, location and primary identifier' do
+        let(:location_fingerprint2) { location_fingerprint1 }
+        let(:secondary_identifier) { create(:vulnerabilities_identifier, project: project) }
+        let(:primary_identifier) { create(:vulnerabilities_identifier, project: project) }
+
+        let(:persisted1) do
+          create(:vulnerabilities_finding, report_type, project: project, primary_identifier: primary_identifier,
+            identifiers: [primary_identifier], location_fingerprint: location_fingerprint1)
+        end
+
+        let(:persisted2) do
+          create(:vulnerabilities_finding, report_type, project: project, primary_identifier: primary_identifier,
+            identifiers: [primary_identifier, secondary_identifier], location_fingerprint: location_fingerprint2,
+            uuid: SecureRandom.uuid)
+        end
+
+        before do
+          signature = create(:vulnerabilities_finding_signature, finding: persisted1)
+          create(:vulnerabilities_finding_signature, finding: persisted2, signature_sha: signature.signature_sha)
+        end
+
+        it 'compares them by id', :aggregate_failures do
+          compared1 = described_class.eager_load_comparison_entities.includes(:identifiers, :signatures).find(persisted1.id)
+          compared2 = described_class.eager_load_comparison_entities.includes(:identifiers, :signatures).find(persisted2.id)
+
+          expect(compared1.eql?(compared2)).to be(false)
+          expect([compared1, compared2].uniq.size).to eq(2)
+          expect([compared1] - [compared2]).to eq([compared1])
+        end
+
+        it 'keeps each finding\'s own identifiers when both are preloaded in one query' do
+          records = described_class.where(id: [persisted1.id, persisted2.id]).to_a
+          ActiveRecord::Associations::Preloader.new(
+            records: records, associations: [:identifiers, :primary_identifier]
+          ).call
+          findings = records.index_by(&:id)
+
+          expect(findings[persisted1.id].identifiers).to match_array([primary_identifier])
+          expect(findings[persisted2.id].identifiers).to match_array([primary_identifier, secondary_identifier])
+        end
+
+        it 'does not match an unsaved finding with the same report type, location and primary identifier',
+          :aggregate_failures do
+          unsaved = build(:vulnerabilities_finding, report_type, project: project, primary_identifier: primary_identifier,
+            identifiers: [primary_identifier], location_fingerprint: location_fingerprint1)
+
+          expect(unsaved.eql?(persisted1)).to be(false)
+          expect(persisted1.eql?(unsaved)).to be(false)
+        end
+
+        it 'keeps each finding\'s own remediations when preloaded after identifiers and primary_identifier', :aggregate_failures do
+          vulnerabilities = [persisted1, persisted2].map do |finding|
+            create(:vulnerability, project: project, vulnerability_finding: finding, findings: [finding])
+          end
+          remediation1 = create(:vulnerabilities_remediation, project: project, findings: [persisted1])
+          remediation2 = create(:vulnerabilities_remediation, project: project, findings: [persisted2])
+
+          records = Vulnerability.id_in(vulnerabilities.map(&:id)).to_a
+          ActiveRecord::Associations::Preloader.new(
+            records: records, associations: { findings: [:identifiers, :primary_identifier] }
+          ).call
+
+          recorder = ActiveRecord::QueryRecorder.new do
+            ActiveRecord::Associations::Preloader.new(records: records, associations: { findings: :remediations }).call
+          end
+
+          expect(recorder.log.grep(/FROM "projects"|FROM "vulnerability_finding_signatures"/)).to be_empty
+
+          remediations = records.flat_map(&:findings).to_h { |f| [f.id, f.association(:remediations).target] }
+          expect(remediations).to eq(persisted1.id => [remediation1], persisted2.id => [remediation2])
+        end
+      end
+
+      context 'when an unsaved finding has identifiers assigned in a different order' do
+        let(:location_fingerprint2) { location_fingerprint1 }
+        let(:secondary_identifier) { build(:vulnerabilities_identifier, project: project) }
+
+        let(:finding1) do
+          build(:vulnerabilities_finding, report_type, project: project, primary_identifier: identifier,
+            identifiers: [secondary_identifier, identifier], location_fingerprint: location_fingerprint1)
+        end
+
+        let(:finding2) do
+          build(:vulnerabilities_finding, report_type, project: project, primary_identifier: identifier,
+            identifiers: [identifier], location_fingerprint: location_fingerprint2)
+        end
+
+        before do
+          signature = add_signature(finding1)
+          add_signature(finding2, signature_sha: signature.signature_sha)
+        end
+
+        it 'uses the primary identifier fingerprint', :aggregate_failures do
+          expect(finding1.eql?(finding2)).to be(true)
+          expect(finding1.hash).to eq(finding2.hash)
+          expect(finding1.hash).to eq([report_type.to_s, location_fingerprint1, identifier_fingerprint].hash)
+        end
+      end
+
+      context 'when the finding is persisted and primary_identifier is not loaded' do
+        let_it_be(:persisted_finding) { create(:vulnerabilities_finding, :identifier, project: project) }
+        let_it_be(:other_finding) { create(:vulnerabilities_finding, :identifier, project: project) }
+
+        let(:unloaded_finding) { described_class.find(persisted_finding.id) }
+
+        it 'compares by identity without loading primary_identifier' do
+          expect(unloaded_finding.association(:primary_identifier)).not_to be_loaded
+          expect(persisted_finding.association(:primary_identifier)).to be_loaded
+
+          expect { unloaded_finding.eql?(persisted_finding) }.not_to exceed_query_limit(0)
+          expect { persisted_finding.eql?(unloaded_finding) }.not_to exceed_query_limit(0)
+          expect(unloaded_finding.eql?(persisted_finding)).to be(true)
+          expect(persisted_finding.eql?(unloaded_finding)).to be(true)
+          expect(unloaded_finding.eql?(other_finding)).to be(false)
+        end
+      end
+
+      context 'when short circuiting on the highest priority signature match' do
         using RSpec::Parameterized::TableSyntax
 
         let(:same_hash) { false }
@@ -1938,46 +2180,19 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
         let(:same_scope_offset) { false }
 
         let(:create_signatures) do
-          signature1_hash = create(
-            :vulnerabilities_finding_signature,
-            algorithm_type: 'hash',
-            finding: finding1
-          )
+          signature1_hash = add_signature(finding1, algorithm_type: 'hash')
           sha = same_hash ? signature1_hash.signature_sha : ::Digest::SHA1.digest(SecureRandom.hex(50))
-          create(
-            :vulnerabilities_finding_signature,
-            algorithm_type: 'hash',
-            finding: finding2,
-            signature_sha: sha
-          )
+          add_signature(finding2, algorithm_type: 'hash', signature_sha: sha)
 
-          signature1_location = create(
-            :vulnerabilities_finding_signature,
-            algorithm_type: 'location',
-            finding: finding1
-          )
+          signature1_location = add_signature(finding1, algorithm_type: 'location')
           sha = same_location ? signature1_location.signature_sha : ::Digest::SHA1.digest(SecureRandom.hex(50))
-          create(
-            :vulnerabilities_finding_signature,
-            algorithm_type: 'location',
-            finding: finding2,
-            signature_sha: sha
-          )
+          add_signature(finding2, algorithm_type: 'location', signature_sha: sha)
 
-          signature1_scope_offset = create(
-            :vulnerabilities_finding_signature,
-            algorithm_type: 'scope_offset',
-            finding: finding1
-          )
+          signature1_scope_offset = add_signature(finding1, algorithm_type: 'scope_offset')
 
           if create_scope_offset
             sha = same_scope_offset ? signature1_scope_offset.signature_sha : ::Digest::SHA1.digest(SecureRandom.hex(50))
-            create(
-              :vulnerabilities_finding_signature,
-              algorithm_type: 'scope_offset',
-              finding: finding2,
-              signature_sha: sha
-            )
+            add_signature(finding2, algorithm_type: 'scope_offset', signature_sha: sha)
           end
         end
 
@@ -2062,6 +2277,37 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
     end
   end
 
+  describe '#scanned_commit_sha' do
+    let(:finding) { build_stubbed(:vulnerabilities_finding) }
+
+    subject { finding.scanned_commit_sha }
+
+    before do
+      allow(finding).to receive(:last_finding_pipeline).and_return(pipeline)
+    end
+
+    context 'when the finding has no pipeline' do
+      let(:pipeline) { nil }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the finding was last detected in a branch pipeline' do
+      let(:pipeline) { build_stubbed(:ci_pipeline, sha: 'a' * 40) }
+
+      it { is_expected.to eq('a' * 40) }
+    end
+
+    context 'when the finding was last detected in a merged results pipeline' do
+      let(:pipeline) do
+        build_stubbed(:ci_pipeline, :merged_result_pipeline, sha: 'a' * 40, source_sha: 'b' * 40,
+          target_sha: 'c' * 40)
+      end
+
+      it { is_expected.to eq('b' * 40) }
+    end
+  end
+
   describe 'constants' do
     it 'HIGH_CONFIDENCE_AI_RESOLUTION_CWES matches the list of supported CWEs' do
       expect(Vulnerabilities::Finding::HIGH_CONFIDENCE_AI_RESOLUTION_CWES).to match_array %w[
@@ -2132,6 +2378,55 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
     subject { described_class.excluding_uuids([finding_1.uuid, finding_3.uuid]) }
 
     it { is_expected.to contain_exactly(finding_2) }
+  end
+
+  describe '.attached_to_vulnerability' do
+    let_it_be(:attached_finding) { create(:vulnerabilities_finding, :detected) }
+    let_it_be(:unattached_finding) { create(:vulnerabilities_finding) }
+
+    subject { described_class.attached_to_vulnerability }
+
+    it { is_expected.to include(attached_finding) }
+    it { is_expected.not_to include(unattached_finding) }
+  end
+
+  describe '.lock_for_confirmation!' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:unlinked_finding) { create(:vulnerabilities_finding, project: project) }
+    let_it_be(:linked_finding) { create(:vulnerabilities_finding, :detected, project: project) }
+    let_it_be(:other_project_finding) { create(:vulnerabilities_finding) }
+
+    subject(:lock_for_confirmation!) { described_class.lock_for_confirmation!(project: project, id: finding_id) }
+
+    context 'when the finding has no vulnerability' do
+      let(:finding_id) { unlinked_finding.id }
+
+      it 'returns the finding of the project with a row lock', :aggregate_failures do
+        result = nil
+        recorder = ActiveRecord::QueryRecorder.new { result = lock_for_confirmation! }
+
+        expect(result).to eq(unlinked_finding)
+        expect(result.association(:project)).to be_loaded
+        expect(result.project).to be(project)
+        expect(recorder.log).to include(a_string_matching(/"project_id" = .*FOR UPDATE/))
+      end
+    end
+
+    context 'when the finding has a vulnerability' do
+      let(:finding_id) { linked_finding.id }
+
+      it 'raises an error' do
+        expect { lock_for_confirmation! }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+
+    context 'when the finding belongs to another project' do
+      let(:finding_id) { other_project_finding.id }
+
+      it 'raises an error' do
+        expect { lock_for_confirmation! }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
   end
 
   describe "#vulnerable_code" do
@@ -2536,23 +2831,15 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
           workflow_name: :sast_fp_detection)
       end
 
-      context 'when vulnerability has high severity' do
+      where(:severity) { %i[critical high medium low unknown info] }
+
+      with_them do
         before do
-          vulnerability.update!(severity: :high)
+          vulnerability.update!(severity: severity)
         end
 
-        it 'returns true' do
+        it 'returns true regardless of severity' do
           expect(finding.eligible_for_resolution_workflow?).to be true
-        end
-      end
-
-      context 'when vulnerability has medium severity' do
-        before do
-          vulnerability.update!(severity: :medium)
-        end
-
-        it 'returns false' do
-          expect(finding.eligible_for_resolution_workflow?).to be false
         end
       end
     end
@@ -2586,6 +2873,39 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
     end
   end
 
+  describe '#resolution_workflow_enabled?' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be_with_refind(:finding) { create(:vulnerabilities_finding, project: project) }
+
+    subject(:enabled) { finding.resolution_workflow_enabled? }
+
+    context 'when the project setting is enabled' do
+      before do
+        finding.project.project_setting.update!(duo_sast_vr_workflow_enabled: true)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when neither the setting nor a profile enables it' do
+      it { is_expected.to be(false) }
+    end
+
+    context 'when only a triage_and_remediation profile enables it' do
+      before do
+        stub_licensed_features(security_scan_profiles: true)
+
+        profile = create(:security_scan_profile, :triage_and_remediation, namespace: group)
+        create(:security_scan_profile_trigger, scan_profile: profile,
+          trigger_type: :sast_vulnerability_resolution)
+        create(:security_scan_profile_project, scan_profile: profile, project: project)
+      end
+
+      it { is_expected.to be(true) }
+    end
+  end
+
   describe '#initial_finding_pipeline' do
     it_behaves_like 'a partition-pruned pipeline association', :initial_finding_pipeline do
       let(:related_resource) { create(:vulnerabilities_finding, initial_pipeline_id: pipeline.id) }
@@ -2595,6 +2915,26 @@ RSpec.describe Vulnerabilities::Finding, feature_category: :vulnerability_manage
   describe '#latest_finding_pipeline' do
     it_behaves_like 'a partition-pruned pipeline association', :latest_finding_pipeline do
       let(:related_resource) { create(:vulnerabilities_finding, latest_pipeline_id: pipeline.id) }
+    end
+  end
+
+  describe '#identifiers_with_primary_first' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:primary) { create(:vulnerabilities_identifier, project: project) }
+    let_it_be(:finding) { create(:vulnerabilities_finding, project: project, primary_identifier: primary) }
+
+    before_all do
+      create_list(:vulnerabilities_identifier, 2, project: project).each do |secondary|
+        create(:vulnerabilities_finding_identifier, finding: finding, identifier: secondary)
+      end
+
+      create(:vulnerabilities_finding_identifier, finding: finding, identifier: primary)
+    end
+
+    it 'returns the primary identifier first and keeps the order of the others' do
+      others = finding.identifiers.to_a - [primary]
+
+      expect(finding.identifiers_with_primary_first).to eq([primary, *others])
     end
   end
 end

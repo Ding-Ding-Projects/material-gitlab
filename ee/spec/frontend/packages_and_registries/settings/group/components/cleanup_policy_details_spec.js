@@ -250,7 +250,7 @@ describe('CleanupPolicyDetails', () => {
         await waitForPromises();
       });
 
-      it('does not render deleted size when zero', () => {
+      it('does not render deleted size', () => {
         expect(findLastRun().text()).not.toContain('saved');
       });
     });

@@ -7,12 +7,15 @@ RSpec.describe Mcp::Tools::Base::GraphqlService, feature_category: :mcp_server d
 
   let(:test_graphql_tool_class) do
     Class.new do
-      attr_reader :current_user, :params, :version
+      attr_reader :current_user, :params, :version, :access_token, :request, :governed_lookups
 
-      def initialize(current_user:, params:, version: nil)
+      def initialize(current_user:, params:, version: nil, access_token: nil, request: nil, governed_lookups: nil)
         @current_user = current_user
         @params = params
         @version = version
+        @access_token = access_token
+        @request = request
+        @governed_lookups = governed_lookups
       end
 
       def execute
@@ -91,11 +94,11 @@ RSpec.describe Mcp::Tools::Base::GraphqlService, feature_category: :mcp_server d
   end
 
   describe '#set_cred' do
-    it 'sets current_user' do
+    it 'sets current_user and access_token' do
       service.set_cred(current_user: user, access_token: 'test_token_123')
 
       expect(service.instance_variable_get(:@current_user)).to eq(user)
-      expect(service.instance_variable_get(:@access_token)).to be_nil
+      expect(service.instance_variable_get(:@access_token)).to eq('test_token_123')
     end
   end
 
@@ -119,6 +122,7 @@ RSpec.describe Mcp::Tools::Base::GraphqlService, feature_category: :mcp_server d
 
         expect(result).to be_a(Hash)
         expect(result[:isError]).to be(true)
+        expect(result[:reason]).to eq(:unauthorized)
         expect(result[:content].first[:text]).to include('current_user is not set')
       end
     end
@@ -169,6 +173,30 @@ RSpec.describe Mcp::Tools::Base::GraphqlService, feature_category: :mcp_server d
       it 'returns the GraphQL tool class' do
         expect(service.send(:graphql_tool_class)).to eq(test_graphql_tool_class)
       end
+    end
+  end
+
+  describe '#execute with a missing version implementation' do
+    let(:fallback_service_class) do
+      Class.new(described_class) do
+        register_version '1.0.0', { input_schema: { type: 'object', properties: { name: { type: 'string' } } } }
+        register_version '2.0.0', { input_schema: { type: 'object', properties: { name: { type: 'string' } } } }
+
+        protected
+
+        def perform_v2_0_0(arguments)
+          Mcp::Tools::Base::Response.success([], arguments)
+        end
+      end
+    end
+
+    let(:service) { fallback_service_class.new(name: 'test', version: '1.0.0') }
+
+    it 'uses the inherited latest-version fallback' do
+      service.set_cred(current_user: user)
+
+      expect(service.execute(params: { arguments: { name: 'Alice' } })[:structuredContent])
+        .to eq(name: 'Alice')
     end
   end
 
@@ -260,22 +288,41 @@ RSpec.describe Mcp::Tools::Base::GraphqlService, feature_category: :mcp_server d
   end
 
   describe '#execute_graphql_tool' do
+    let(:access_token) { build_stubbed(:personal_access_token, user: user) }
+
     before do
-      service.set_cred(current_user: user)
+      service.set_cred(current_user: user, access_token: access_token)
     end
 
-    it 'instantiates GraphQL tool with current_user, params and version' do
+    it 'instantiates GraphQL tool with current_user, params, version and access_token' do
       expect(test_graphql_tool_class).to receive(:new).with(
         current_user: user,
         params: { test_param: 'value' },
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: access_token,
+        request: nil
+      ).and_call_original
+
+      service.send(:execute_graphql_tool, { test_param: 'value' })
+    end
+
+    it 'passes the lookups governance recorded to the GraphQL tool' do
+      service.governed_lookups.record(::Project, 'group/project', nil)
+
+      expect(test_graphql_tool_class).to receive(:new).with(
+        current_user: user,
+        params: { test_param: 'value' },
+        version: '0.1.0',
+        access_token: access_token,
+        request: nil,
+        governed_lookups: service.governed_lookups
       ).and_call_original
 
       service.send(:execute_graphql_tool, { test_param: 'value' })
     end
 
     it 'calls execute on the GraphQL tool' do
-      tool_instance = test_graphql_tool_class.new(current_user: user, params: {}, version: '0.1.0')
+      tool_instance = test_graphql_tool_class.new(current_user: user, params: {}, version: '0.1.0', access_token: nil)
       allow(test_graphql_tool_class).to receive(:new).and_return(tool_instance)
       expect(tool_instance).to receive(:execute)
 
@@ -288,6 +335,35 @@ RSpec.describe Mcp::Tools::Base::GraphqlService, feature_category: :mcp_server d
       expect(result).to be_a(Hash)
       expect(result[:isError]).to be(false)
       expect(result[:structuredContent]).to eq({ 'result' => 'success' })
+    end
+
+    context 'when a request is passed to execute' do
+      let(:request) { instance_double(ActionDispatch::Request) }
+      let(:test_service_class) do
+        super().tap do |klass|
+          klass.define_method(:perform_default) { |arguments = {}| execute_graphql_tool(arguments) }
+        end
+      end
+
+      before do
+        service.set_cred(current_user: user)
+      end
+
+      it 'passes the request to the GraphQL tool' do
+        expect(test_graphql_tool_class).to receive(:new)
+          .with(hash_including(request: request)).and_call_original
+
+        service.execute(request: request, params: { arguments: { test_param: 'value' } })
+      end
+
+      it 'does not carry a stale request into a later call without one' do
+        service.execute(request: request, params: { arguments: { test_param: 'value' } })
+
+        expect(test_graphql_tool_class).to receive(:new)
+          .with(hash_including(request: nil)).and_call_original
+
+        service.execute(request: nil, params: { arguments: { test_param: 'value' } })
+      end
     end
 
     context 'with different service versions' do
@@ -321,7 +397,9 @@ RSpec.describe Mcp::Tools::Base::GraphqlService, feature_category: :mcp_server d
         expect(test_graphql_tool_class).to receive(:new).with(
           current_user: user,
           params: { test: 'v1' },
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: nil
         ).and_call_original
 
         service_v1.send(:execute_graphql_tool, { test: 'v1' })
@@ -334,10 +412,117 @@ RSpec.describe Mcp::Tools::Base::GraphqlService, feature_category: :mcp_server d
         expect(test_graphql_tool_class).to receive(:new).with(
           current_user: user,
           params: { test: 'v2' },
-          version: '0.2.0'
+          version: '0.2.0',
+          access_token: nil,
+          request: nil
         ).and_call_original
 
         service_v2.send(:execute_graphql_tool, { test: 'v2' })
+      end
+    end
+
+    context 'when the service declares no rate limit' do
+      let(:service) do
+        Class.new(test_service_class) do
+          register_version '0.1.0', { description: 'Test GraphQL service' }
+
+          protected
+
+          def perform_v0_1_0(arguments)
+            execute_graphql_tool(arguments)
+          end
+        end.new(name: 'test_graphql_tool')
+      end
+
+      it 'does not check the rate limiter' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+        expect(service.send(:perform, { test_param: 'value' })[:isError]).to be(false)
+      end
+    end
+
+    context 'when the service declares a rate limit' do
+      let(:rate_limited_service_class) do
+        Class.new(test_service_class) do
+          # Registered versions are not inherited, so the subclass needs its own.
+          register_version '0.1.0', { description: 'Rate-limited test GraphQL service' }
+          rate_limit :feature_library_search
+
+          protected
+
+          def perform_v0_1_0(arguments)
+            execute_graphql_tool(arguments)
+          end
+        end
+      end
+
+      let(:service) { rate_limited_service_class.new(name: 'test_graphql_tool') }
+
+      it 'keeps the declaration off the parent class' do
+        expect(test_service_class.rate_limit_key).to be_nil
+      end
+
+      it 'runs the tool when the user is not throttled', :aggregate_failures do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:feature_library_search, scope: { user: user }).and_return(false)
+        expect(test_graphql_tool_class).to receive(:new).and_call_original
+
+        expect(service.send(:perform, { test_param: 'value' })[:isError]).to be(false)
+      end
+
+      context 'when a version calls build_graphql_tool directly' do
+        let(:rate_limited_service_class) do
+          Class.new(test_service_class) do
+            register_version '0.1.0', { description: 'Rate-limited test GraphQL service' }
+            rate_limit :feature_library_search
+
+            protected
+
+            def perform_v0_1_0(arguments)
+              build_graphql_tool(arguments).execute
+            end
+          end
+        end
+
+        it 'returns a rate_limited error without building the tool when the user is throttled', :aggregate_failures do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:feature_library_search, scope: { user: user }).and_return(true)
+          expect(test_graphql_tool_class).not_to receive(:new)
+
+          result = service.send(:perform, { test_param: 'value' })
+
+          expect(result.dig(:structuredContent, :error, :type))
+            .to eq(Mcp::Tools::Base::Response::RATE_LIMITED_ERROR_TYPE)
+        end
+      end
+
+      it 'returns a rate_limited error without building the tool when the user is throttled', :aggregate_failures do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:feature_library_search, scope: { user: user }).and_return(true)
+        expect(test_graphql_tool_class).not_to receive(:new)
+
+        result = service.send(:perform, { test_param: 'value' })
+
+        expect(result).to eq(
+          Mcp::Tools::Base::Response.rate_limited_error(
+            Gitlab::ApplicationRateLimiter.throttled_error_message,
+            retry_after: 60,
+            limit: :feature_library_search
+          )
+        )
+      end
+
+      context 'when the service turns the limit off' do
+        before do
+          allow(service).to receive(:rate_limit_enabled?).and_return(false)
+        end
+
+        it 'runs the tool without checking the rate limiter', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+          expect(test_graphql_tool_class).to receive(:new).and_call_original
+
+          expect(service.send(:perform, { test_param: 'value' })[:isError]).to be(false)
+        end
       end
     end
   end

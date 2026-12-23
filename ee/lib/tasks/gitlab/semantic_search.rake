@@ -11,5 +11,17 @@ namespace :gitlab do
         )
       end
     end
+
+    desc 'GitLab | Semantic Search | Set up the connection, migrations, and feature flags'
+    task setup: :gitlab_environment do
+      Search::RakeTask::SemanticSearchDevSetup.setup
+    end
+
+    namespace :setup do
+      desc 'GitLab | Semantic Search | Index a project and generate its embeddings'
+      task :index_project, [:project_path] => :gitlab_environment do |_t, args|
+        Search::RakeTask::SemanticSearchDevSetup.index_project(project_path: args[:project_path])
+      end
+    end
   end
 end

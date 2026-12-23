@@ -3,6 +3,7 @@
 module Ci
   module Minutes
     class GitlabHostedRunnerMonthlyUsagePolicy < BasePolicy
+      delegate { :global }
     end
   end
 end

@@ -1,6 +1,5 @@
 <script>
 import { GlSkeletonLoader, GlTabs, GlTab, GlBadge, GlPagination } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
 import folderQuery from '../graphql/queries/folder.query.graphql';
 import environmentToDeleteQuery from '../graphql/queries/environment_to_delete.query.graphql';
 import environmentToRollbackQuery from '../graphql/queries/environment_to_rollback.query.graphql';
@@ -39,7 +38,6 @@ export default {
     scope: {
       type: String,
       required: true,
-      default: ENVIRONMENTS_SCOPE.ACTIVE,
     },
     page: {
       type: Number,
@@ -48,6 +46,7 @@ export default {
   },
   data() {
     return {
+      folder: undefined,
       environmentToDelete: {},
       environmentToRollback: {},
       environmentToStop: {},
@@ -57,7 +56,6 @@ export default {
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     folder: {
       query: folderQuery,
       variables() {
@@ -178,11 +176,6 @@ export default {
       }
     },
   },
-  i18n: {
-    pageTitle: s__('Environments|Environments'),
-    active: __('Active'),
-    stopped: __('Stopped'),
-  },
   perPage: 20,
   ENVIRONMENTS_SCOPE,
 };
@@ -194,7 +187,7 @@ export default {
     <confirm-rollback-modal :environment="environmentToRollback" />
     <canary-update-modal :environment="environmentToChangeCanary" :weight="weight" />
     <h4 class="gl-font-normal" data-testid="folder-name">
-      {{ $options.i18n.pageTitle }} /
+      {{ s__('Environments|Environments') }} /
       <b>{{ folderName }}</b>
     </h4>
     <gl-tabs :value="activeTab" query-param-name="scope">
@@ -203,7 +196,7 @@ export default {
         @click="setScope($options.ENVIRONMENTS_SCOPE.ACTIVE)"
       >
         <template #title>
-          <span>{{ $options.i18n.active }}</span>
+          <span>{{ __('Active') }}</span>
           <gl-badge class="gl-tab-counter-badge">
             {{ activeCount }}
           </gl-badge>
@@ -214,7 +207,7 @@ export default {
         @click="setScope($options.ENVIRONMENTS_SCOPE.STOPPED)"
       >
         <template #title>
-          <span>{{ $options.i18n.stopped }}</span>
+          <span>{{ __('Stopped') }}</span>
           <gl-badge class="gl-tab-counter-badge">
             {{ stoppedCount }}
           </gl-badge>

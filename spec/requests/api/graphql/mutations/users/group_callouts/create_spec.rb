@@ -25,6 +25,13 @@ RSpec.describe 'Create a user group callout', feature_category: :shared do
       group.add_guest(current_user)
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :dismiss_ui_notification do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:mutation) { graphql_mutation(:userGroupCalloutCreate, input, 'errors') }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'creates user group callout' do
       freeze_time do
         post_graphql_mutation(mutation, current_user: current_user)
@@ -34,6 +41,15 @@ RSpec.describe 'Create a user group callout', feature_category: :shared do
         expect(mutation_response['userGroupCallout']['dismissedAt']).to eq(Time.current.iso8601)
         expect(mutation_response['userGroupCallout']['groupId']).to eq(group.to_global_id.to_s)
       end
+    end
+
+    it 'returns the group callout to a granular token' do
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group),
+        permissions: %w[dismiss_ui_notification])
+
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(mutation_response['userGroupCallout']['groupId']).to eq(group.to_global_id.to_s)
     end
 
     it 'returns no errors' do

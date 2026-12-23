@@ -10,7 +10,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesService, feature_category: :mcp_s
   let_it_be(:arguments) { { project_id: project.full_path } }
 
   let(:service) { described_class.new(name: 'list_wiki_pages') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -30,7 +30,13 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesService, feature_category: :mcp_s
     end
 
     it 'has correct description' do
-      expect(service.description).to eq('List wiki pages in a GitLab project or group.')
+      expect(service.description).to eq(
+        'List the wiki pages of a GitLab project or group. Provide exactly one of project_id or ' \
+          'group_id. Returns each page title, slug, and web URL, never page content; use get_wiki_page ' \
+          'to read one page. Each call returns one page of results; when end_cursor is present, pass it ' \
+          'as after to fetch the next page. To find pages by their content, use search with scope ' \
+          'wiki_blobs. Group wikis are available only on tiers that include them.'
+      )
     end
 
     it 'has readOnlyHint annotation' do
@@ -59,11 +65,13 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesService, feature_category: :mcp_s
               type: 'integer',
               minimum: 1,
               maximum: 100,
-              description: 'Number of wiki pages to return after the cursor (forward pagination, max 100)'
+              description: 'Number of wiki pages to return after the cursor (forward pagination). ' \
+                'Max 100.'
             },
             after: {
               type: 'string',
-              description: 'Cursor for forward pagination. Use endCursor from previous response.'
+              description: 'Cursor for forward pagination of wiki pages. ' \
+                'Use metadata.end_cursor from a previous response.'
             }
           }
         }
@@ -71,38 +79,29 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesService, feature_category: :mcp_s
     end
   end
 
-  describe '#graphql_tool_class' do
-    it 'returns ListWikiPagesTool class' do
-      expect(service.send(:graphql_tool_class)).to eq(Mcp::Tools::Wikis::ListWikiPagesTool)
-    end
-  end
-
-  describe '#perform_v0_1_0' do
-    it 'executes graphql tool with arguments' do
-      expect(service).to receive(:execute_graphql_tool).with(arguments)
-
-      service.send(:perform_v0_1_0, arguments)
-    end
-
-    it 'returns result from graphql tool', :aggregate_failures do
-      result = service.send(:perform_v0_1_0, arguments)
-
-      expect(result).to be_a(Hash)
-      expect(result[:isError]).to be(false)
-      expect(result[:structuredContent]).to be_present
-    end
-  end
-
-  describe '#perform_default' do
-    it 'delegates to perform_v0_1_0' do
-      expect(service).to receive(:perform_v0_1_0).with(arguments)
-
-      service.send(:perform_default, arguments)
-    end
-  end
-
   describe '#execute' do
     let_it_be(:params) { { arguments: arguments } }
+
+    it_behaves_like 'an MCP tool that avoids N+1 queries' do
+      let_it_be(:wiki_project, freeze: false) { create(:project, developers: [user]) }
+      let(:arguments) { { project_id: wiki_project.full_path } }
+
+      before_all do
+        create(:wiki_page_meta, :for_wiki_page, container: wiki_project)
+      end
+
+      def create_additional_records
+        create_list(:wiki_page_meta, 2, :for_wiki_page, container: wiki_project)
+      end
+    end
+
+    context 'with version 0.1.0' do
+      it 'executes graphql tool with arguments' do
+        expect(service).to receive(:execute_graphql_tool).with(arguments)
+
+        service.execute(params: { arguments: arguments })
+      end
+    end
 
     it 'retrieves wiki pages from project', :aggregate_failures do
       result = service.execute(request: request, params: params)
@@ -115,7 +114,9 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesService, feature_category: :mcp_s
       expect(Mcp::Tools::Wikis::ListWikiPagesTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
@@ -132,6 +133,22 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesService, feature_category: :mcp_s
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to include('current_user is not set')
       end
+    end
+  end
+
+  describe '#governed_containers' do
+    let_it_be(:group) { create(:group, :public) }
+
+    it 'governs by the project named with project_id' do
+      arguments = { project_id: project.full_path }.with_indifferent_access
+
+      expect(service.governed_containers(arguments).containers).to contain_exactly(project)
+    end
+
+    it 'governs by the group named with group_id' do
+      arguments = { group_id: group.full_path }.with_indifferent_access
+
+      expect(service.governed_containers(arguments).containers).to contain_exactly(group)
     end
   end
 end

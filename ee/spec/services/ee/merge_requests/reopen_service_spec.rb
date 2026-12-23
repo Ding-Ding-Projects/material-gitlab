@@ -4,11 +4,8 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::ReopenService, feature_category: :code_review_workflow do
   describe '#execute' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
+    # `freeze: false`: these `let_it_be` subjects can't be deep-frozen, and
+    # `let_it_be_with_reload`/`refind` doesn't help (see gitlab-org/gitlab#602925).
     let_it_be(:merge_request, freeze: false) { create(:merge_request) }
     let_it_be(:project, freeze: false) { merge_request.target_project }
 
@@ -23,7 +20,9 @@ RSpec.describe MergeRequests::ReopenService, feature_category: :code_review_work
       include_examples 'audit event logging' do
         let(:operation) { merge_request_reopen_service }
         let(:event_type) { 'merge_request_reopened_by_project_bot' }
-        let(:fail_condition!) { expect(project_bot).to receive(:project_bot?).and_return(false) }
+        def fail_condition!
+          expect(project_bot).to receive(:project_bot?).and_return(false)
+        end
         let(:attributes) do
           {
             author_id: project_bot.id,
@@ -70,20 +69,6 @@ RSpec.describe MergeRequests::ReopenService, feature_category: :code_review_work
 
         expect(merge_request).to be_closed
       end
-
-      context 'when the prevent_reopen_merge_request_without_branch feature flag is disabled' do
-        before do
-          stub_feature_flags(prevent_reopen_merge_request_without_branch: false)
-        end
-
-        it 'still runs the side effects (behaviour unchanged when the flag is off)' do
-          # Simulate the reopen not taking effect; with the flag off the guard must not
-          # skip the side effects (preserving the pre-flag behaviour).
-          allow(merge_request).to receive(:reopen).and_return(false)
-
-          expect { merge_request_reopen_service }.to publish_event(::MergeRequests::ReopenedEvent)
-        end
-      end
     end
 
     context 'when the MR contains approvals' do
@@ -107,11 +92,8 @@ RSpec.describe MergeRequests::ReopenService, feature_category: :code_review_work
 
     describe '#resync_policies' do
       let(:feature_licensed) { true }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
+      # `freeze: false`: these `let_it_be` subjects can't be deep-frozen, and
+      # `let_it_be_with_reload`/`refind` doesn't help (see gitlab-org/gitlab#602925).
       let_it_be(:protected_branch, freeze: false) do
         create(:protected_branch, project: project, name: merge_request.target_branch)
       end
@@ -153,6 +135,13 @@ RSpec.describe MergeRequests::ReopenService, feature_category: :code_review_work
 
       it_behaves_like 'synchronizes policies for a merge request' do
         subject(:execute) { merge_request_reopen_service }
+      end
+
+      it 'rechecks the automatic policy bypass' do
+        expect(Security::ScanResultPolicies::AutomaticMergeRequestBypass)
+          .to receive(:schedule_recheck).with(merge_request, actor: merge_request.author)
+
+        merge_request_reopen_service
       end
 
       context 'when feature is not licensed' do

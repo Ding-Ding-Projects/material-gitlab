@@ -7,6 +7,7 @@ module Types
       description 'Represents a remote development workspace'
 
       authorize :read_workspace
+      authorize_granular_token permissions: :read_workspace, boundary: :project, boundary_type: :project
 
       field :id, ::Types::GlobalIDType[::RemoteDevelopment::Workspace],
         null: false, description: 'Global ID of the workspace.'

@@ -186,7 +186,8 @@ RSpec.describe Security::Attributes::ProjectToSecurityAttributeDestroyService,
       let(:attribute_ids) { attribute1.id }
 
       before do
-        allow(Security::ProjectToSecurityAttribute).to receive(:where).and_raise(StandardError.new("Database error"))
+        allow(Security::ProjectToSecurityAttribute).to receive(:by_attribute_id)
+          .and_raise(StandardError.new("Database error"))
       end
 
       it 'returns error response' do

@@ -18,7 +18,8 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
     end
   end
 
-  describe 'PUT /api/v4/projects/:project_id/packages/terraform/modules/:module_name/:module_system/:module_version/file/authorize' do
+  describe 'PUT /api/v4/projects/:project_id/packages/terraform/modules/:module_name/:module_system/' \
+    ':module_version/file/authorize' do
     include_context 'workhorse headers'
 
     let(:url) { api("/projects/#{project.id}/packages/terraform/modules/mymodule/mysystem/1.0.0/file/authorize") }
@@ -27,6 +28,7 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
     subject(:api_request) { put(url, headers: headers) }
 
     context 'with valid project' do
+      # rubocop:disable Layout/LineLength -- where table rows cannot be wrapped
       where(:visibility, :user_role, :member, :token_header, :token_type, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | 'PRIVATE-TOKEN' | :personal_access_token | 'process terraform module workhorse authorization' | :success
         :public  | :guest      | true  | 'PRIVATE-TOKEN' | :personal_access_token | 'rejects terraform module packages access'         | :forbidden
@@ -67,6 +69,7 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
         :private | :developer  | true  | 'DEPLOY-TOKEN'  | :deploy_token          | 'process terraform module workhorse authorization' | :success
         :private | :developer  | true  | 'DEPLOY-TOKEN'  | :invalid               | 'rejects terraform module packages access'         | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:headers) { user_headers.merge(workhorse_headers) }
@@ -91,6 +94,12 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
         project.add_developer(user)
       end
 
+      it_behaves_like 'package final store path authorize rate limit' do
+        def send_final_store_path_request(extra_headers = {})
+          put(url, headers: headers.merge(extra_headers))
+        end
+      end
+
       it 'sends use_final_store_path with true' do
         expect(::Packages::PackageFileUploader).to receive(:workhorse_authorize).with(
           hash_including(use_final_store_path: true, final_store_path_config: { root_hash: project.id })
@@ -99,9 +108,21 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
         api_request
       end
     end
+
+    context 'for the maximum file size' do
+      let(:headers) { workhorse_headers.merge('PRIVATE-TOKEN' => personal_access_token.token) }
+      let(:maximum_size) { project.actual_limits.terraform_module_max_file_size }
+
+      before do
+        project.add_developer(user)
+      end
+
+      it_behaves_like 'sending the maximum size and its error response to Workhorse'
+    end
   end
 
-  describe 'PUT /api/v4/projects/:project_id/packages/terraform/modules/:module_name/:module_system/:module_version/file' do
+  describe 'PUT /api/v4/projects/:project_id/packages/terraform/modules/:module_name/:module_system/' \
+    ':module_version/file' do
     include_context 'workhorse headers'
 
     let_it_be(:file_name) { 'module-system-v1.0.0.tgz' }
@@ -145,6 +166,7 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
       let(:user_headers) { { 'PRIVATE-TOKEN' => personal_access_token.token } }
       let(:headers) { user_headers.merge(workhorse_headers) }
 
+      # rubocop:disable Layout/LineLength -- where table rows cannot be wrapped
       where(:visibility, :user_role, :member, :token_header, :token_type, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | 'PRIVATE-TOKEN' | :personal_access_token | 'process terraform module upload'          | :created
         :public  | :guest      | true  | 'PRIVATE-TOKEN' | :personal_access_token | 'rejects terraform module packages access' | :forbidden
@@ -185,6 +207,7 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
         :private | :developer  | true  | 'DEPLOY-TOKEN'  | :deploy_token          | 'process terraform module upload'          | :created
         :private | :developer  | true  | 'DEPLOY-TOKEN'  | :invalid               | 'rejects terraform module packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:user_headers) { user_role == :anonymous ? {} : { token_header => token } }
@@ -219,9 +242,27 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
         it_behaves_like 'not creating a package', :error
       end
 
+      context 'when the file is too large' do
+        before do
+          project.add_developer(user)
+          project.actual_limits.update!(terraform_module_max_file_size: 1)
+        end
+
+        it_behaves_like 'not creating a package', :bad_request
+
+        it_behaves_like 'discarding a rejected final store path upload', status: :bad_request do
+          let(:params) { { file: final_store_path_file } }
+
+          def upload_final_store_path_file
+            api_request
+          end
+        end
+      end
+
       context 'with an existing package in the same project' do
         let_it_be_with_reload(:existing_package) do
-          create(:terraform_module_package, name: 'mymodule/mysystem', version: '1.0.0', project: project)
+          create(:terraform_module_package, name: 'mymodule/mysystem', version: '1.0.0', project: project,
+            without_package_files: true)
         end
 
         before do
@@ -230,19 +271,37 @@ RSpec.describe API::Terraform::Modules::V1::ProjectPackages, feature_category: :
 
         it_behaves_like 'not creating a package', :forbidden
 
+        it_behaves_like 'discarding a rejected final store path upload', status: :forbidden do
+          let(:params) { { file: final_store_path_file } }
+
+          def upload_final_store_path_file
+            api_request
+          end
+        end
+
         context 'when marked as pending_destruction' do
           before do
             existing_package.pending_destruction!
           end
 
           it_behaves_like 'creating a package'
+
+          it_behaves_like 'keeping a stored final store path upload', status: :created do
+            let(:params) { { file: final_store_path_file } }
+
+            def upload_final_store_path_file
+              api_request
+            end
+          end
         end
       end
 
       context 'with existing package in another project' do
         let_it_be_with_reload(:package_settings) { create(:namespace_package_setting, namespace: group) }
         let_it_be(:project2) { create(:project, namespace: group) }
-        let!(:existing_package) { create(:terraform_module_package, name: 'mymodule/mysystem', project: project2) }
+        let!(:existing_package) do
+          create(:terraform_module_package, name: 'mymodule/mysystem', project: project2, without_package_files: true)
+        end
 
         before do
           project.add_developer(user)

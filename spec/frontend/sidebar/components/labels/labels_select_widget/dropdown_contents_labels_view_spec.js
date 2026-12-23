@@ -40,7 +40,6 @@ describe('DropdownContentsLabelsView', () => {
   const createComponent = ({
     initialState = mockConfig,
     queryHandler = successfulQueryHandler,
-    injected = {},
     searchKey = '',
   } = {}) => {
     const mockApollo = createMockApollo([[projectLabelsQuery, queryHandler]]);
@@ -49,7 +48,6 @@ describe('DropdownContentsLabelsView', () => {
       apolloProvider: mockApollo,
       provide: {
         variant: VARIANT_SIDEBAR,
-        ...injected,
       },
       propsData: {
         ...initialState,
@@ -106,62 +104,108 @@ describe('DropdownContentsLabelsView', () => {
     });
   });
 
-  it('first item is highlighted when search is not empty', async () => {
-    createComponent({
-      queryHandler: jest.fn().mockResolvedValue(workspaceLabelsQueryResponse),
-      searchKey: 'Label',
+  describe('when search is not empty', () => {
+    beforeEach(async () => {
+      createComponent({
+        queryHandler: jest.fn().mockResolvedValue(workspaceLabelsQueryResponse),
+        searchKey: 'Label',
+      });
+      await makeObserverAppear();
+      await waitForPromises();
+      await nextTick();
     });
-    await makeObserverAppear();
-    await waitForPromises();
-    await nextTick();
 
-    expect(findLabelsList().exists()).toBe(true);
-    expect(findFirstLabel().attributes('active')).toBe('true');
+    it('first item is highlighted', () => {
+      expect(findLabelsList().exists()).toBe(true);
+      expect(findFirstLabel().attributes('active')).toBe('true');
+    });
   });
 
-  it('when search returns 0 results', async () => {
-    createComponent({
-      queryHandler: jest.fn().mockResolvedValue({
-        data: {
-          namespace: {
-            labels: {
-              nodes: [],
+  describe('when search returns 0 results', () => {
+    beforeEach(async () => {
+      createComponent({
+        queryHandler: jest.fn().mockResolvedValue({
+          data: {
+            namespace: {
+              labels: {
+                nodes: [],
+              },
             },
           },
-        },
-      }),
-      searchKey: '123',
+        }),
+        searchKey: '123',
+      });
+      await makeObserverAppear();
+      await waitForPromises();
+      await nextTick();
     });
-    await makeObserverAppear();
-    await waitForPromises();
-    await nextTick();
 
-    expect(findNoResultsMessage().isVisible()).toBe(true);
+    it('shows the no results message', () => {
+      expect(findNoResultsMessage().isVisible()).toBe(true);
+    });
   });
 
-  it('calls `createAlert` when fetching labels failed', async () => {
-    createComponent({ queryHandler: jest.fn().mockRejectedValue('Houston, we have a problem!') });
-    await makeObserverAppear();
-    jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
-    await waitForPromises();
+  describe('when fetching labels failed', () => {
+    beforeEach(async () => {
+      createComponent({ queryHandler: jest.fn().mockRejectedValue('Houston, we have a problem!') });
+      await makeObserverAppear();
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
+    });
 
-    expect(createAlert).toHaveBeenCalled();
+    it('calls `createAlert`', () => {
+      expect(createAlert).toHaveBeenCalled();
+    });
   });
 
   it('emits an `input` event on label click', async () => {
     createComponent();
     await makeObserverAppear();
     await waitForPromises();
-    findFirstLabel().trigger('click');
+    const event = new MouseEvent('click');
+    jest.spyOn(event, 'stopPropagation');
+    findFirstLabel().vm.$emit('click', event);
 
     expect(wrapper.emitted('input')[0][0]).toEqual(expect.arrayContaining(localSelectedLabels));
+    expect(wrapper.emitted('label-click')).toEqual([[]]);
+    expect(event.stopPropagation).toHaveBeenCalled();
   });
 
-  it('does not trigger query when component did not appear', () => {
-    createComponent();
-    expect(findLoadingIcon().exists()).toBe(false);
-    expect(findLabelsList().exists()).toBe(false);
-    expect(successfulQueryHandler).not.toHaveBeenCalled();
+  describe('when a label receives focus', () => {
+    let container;
+    let first;
+    let next;
+
+    beforeEach(async () => {
+      createComponent();
+      await makeObserverAppear();
+      await waitForPromises();
+      container = wrapper.find('[data-testid="dropdown-content"]').element;
+      container.insertAdjacentHTML(
+        'beforeend',
+        '<li><button class="is-focused"></button></li><li><button></button></li>',
+      );
+      [first, next] = container.querySelectorAll('button');
+      document.body.appendChild(container);
+      first.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    });
+
+    it('moves focus past the highlighted first label', () => {
+      expect(first.classList).not.toContain('is-focused');
+      expect(document.activeElement).toBe(next);
+    });
+  });
+
+  describe('when component did not appear', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('does not trigger query', () => {
+      expect(findLoadingIcon().exists()).toBe(false);
+      expect(findLabelsList().exists()).toBe(false);
+      expect(successfulQueryHandler).not.toHaveBeenCalled();
+    });
   });
 
   describe('public APIs', () => {

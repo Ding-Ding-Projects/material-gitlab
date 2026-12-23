@@ -15,7 +15,7 @@ import { timeFor } from '~/lib/utils/datetime_utility';
 import { __ } from '~/locale';
 import { sanitize } from '~/lib/dompurify';
 import { keysFor } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import {
   dropdowni18nText,
   IssuableAttributeState,
@@ -33,7 +33,6 @@ export default {
   i18n: {
     expired: __('(expired)'),
     none: __('None'),
-    edit: __('Edit'),
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -106,6 +105,9 @@ export default {
   emits: ['attribute-updated'],
   apollo: {
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return this.issuableAttributeQuery.current[this.issuableType].query;
       },
@@ -140,6 +142,9 @@ export default {
       },
     },
     attributesList: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         const { query } = this.issuableAttributeQuery.list[this.issuableType];
         return query[NAMESPACE_PROJECT] || query;
@@ -192,7 +197,7 @@ export default {
       return this.currentAttribute?.title || __('None');
     },
     attributeUrl() {
-      return this.currentAttribute?.webUrl;
+      return this.currentAttribute?.webPath;
     },
     loading() {
       return this.$apollo.queries.issuable.loading;
@@ -255,15 +260,15 @@ export default {
       return !this.hasLoadedAttributes || this.$apollo.queries.attributesList.loading;
     },
     labelShortcutDescription() {
-      return shouldDisableShortcuts() || !this.keybinding ? null : this.keybinding.description;
+      return keyboardShortcutsDisabled() || !this.keybinding ? null : this.keybinding.description;
     },
     labelShortcutKey() {
-      return shouldDisableShortcuts() || !this.keybinding ? null : keysFor(this.keybinding)[0];
+      return keyboardShortcutsDisabled() || !this.keybinding ? null : keysFor(this.keybinding)[0];
     },
     labelTooltip() {
       const description = this.labelShortcutDescription;
       const key = this.labelShortcutKey;
-      return shouldDisableShortcuts() || !this.keybinding
+      return keyboardShortcutsDisabled() || !this.keybinding
         ? null
         : sanitize(`${description} <kbd class="flat gl-ml-1" aria-hidden=true>${key}</kbd>`);
     },
@@ -368,7 +373,7 @@ export default {
       >
         <template #toggle="{ accessibilityAttributes }">
           <gl-button
-            v-gl-tooltip.viewport.html
+            v-gl-tooltip.html
             v-bind="accessibilityAttributes"
             class="shortcut-sidebar-dropdown-toggle"
             category="tertiary"
@@ -380,7 +385,7 @@ export default {
             :data-track-property="tracking.property"
             :data-testid="`${formatIssuableAttribute.kebab}-edit`"
           >
-            {{ $options.i18n.edit }}
+            {{ __('Edit') }}
           </gl-button>
         </template>
         <template #group-label="{ group }">
@@ -395,7 +400,7 @@ export default {
           </slot>
         </template>
         <template v-if="glSlots().footer" #footer>
-          <slot name="footer"></slot>
+          <slot name="footer" />
         </template>
       </gl-collapsible-listbox>
     </div>
@@ -403,7 +408,7 @@ export default {
       <slot name="value-collapsed" :current-attribute="currentAttribute">
         <div
           v-if="isClassicSidebar"
-          v-gl-tooltip.left.viewport
+          v-gl-tooltip.left
           :title="attributeTypeTitle"
           class="sidebar-collapsed-icon"
         >

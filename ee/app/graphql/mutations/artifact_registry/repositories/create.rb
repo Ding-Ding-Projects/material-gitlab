@@ -3,12 +3,18 @@
 module Mutations
   module ArtifactRegistry
     module Repositories
-      # Any kind passes through rather than being narrowed to hosted here, so the
-      # remote follow-up needs no re-widening; Artifact Registry rejects an
-      # unsupported kind into the payload errors.
       class Create < Base
-        graphql_name 'ArtifactRegistryRepositoryCreate'
-        description 'Creates a repository in Artifact Registry.'
+        graphql_name 'ArtifactCentralRepositoryCreate'
+        description 'Creates a repository in Artifact Central. Does not create the repository if the ' \
+          '`artifact_registry_ui` feature flag is disabled, or for a Go, RPM, or Debian repository if the ' \
+          '`artifact_registry_go_debian_rpm` feature flag is disabled.'
+
+        include ::ArtifactRegistry::AcceptsRemoteSettings
+        include ::ArtifactRegistry::AcceptsUpstreamRepositoryIds
+        include ::ArtifactRegistry::AcceptsRpmSettings
+        include ::ArtifactRegistry::AcceptsDebianSettings
+
+        validates mutually_exclusive: %i[settings rpm_settings debian_settings]
 
         # Artifact Registry performs the per-operation authorization check, and this
         # mutation owns no group or project to scope a token against.
@@ -27,7 +33,7 @@ module Mutations
         argument :kind, ::Types::ArtifactRegistry::RepositoryKindEnum,
           required: false,
           validates: { allow_null: false },
-          description: 'How the repository sources its artifacts. Defaults to hosted in Artifact Registry.'
+          description: 'How the repository sources its artifacts. Defaults to hosted in Artifact Central.'
 
         argument :visibility, ::Types::ArtifactRegistry::RepositoryVisibilityEnum,
           required: false,
@@ -40,24 +46,43 @@ module Mutations
 
         field :repository, ::Types::ArtifactRegistry::RepositoryType,
           null: true,
-          # Artifact Registry authorized the create before returning the repository, and the
-          # returned object is a plain value with no policy of its own, so the type's read
-          # gate is skipped here rather than re-checked against a non-existent policy.
-          skip_type_authorization: [:read_artifact_registry],
+          # Artifact Registry authorized the create, and Base already checked this ability on the organization.
+          # The skip also covers the settings, rpmSettings and debianSettings children, whose bare hashes have
+          # no policy, so the type check on them would raise rather than deny.
+          skip_type_authorization: [:read_artifact_central],
           description: 'Repository created. Null when the creation was not applied.'
 
-        def resolve_artifact_registry(name:, format:, kind: nil, visibility: nil, description: nil)
+        # rubocop:disable Metrics/ParameterLists -- each keyword maps to a distinct AR contract argument
+        def resolve_artifact_registry(
+          name:, format:, kind: nil, visibility: nil, description: nil, settings: nil,
+          upstream_repository_ids: nil, rpm_settings: nil, debian_settings: nil
+        )
+          ensure_artifact_registry_format_enabled!(format)
+
           repository = artifact_registry_client.create_repository(
             slug: artifact_registry_slug,
             name: name,
             format: format,
             kind: kind,
             visibility: visibility,
-            description: description
+            description: description,
+            settings: settings,
+            rpm_settings: rpm_settings,
+            debian_settings: debian_settings,
+            upstream_repository_ids: upstream_repository_ids
           )
 
-          { repository: repository }
+          audit_repository_change('artifact_registry_repository_created', repository_name: name) do
+            {
+              message: "Created Artifact Central repository #{name}",
+              additional_details: { repository_id: repository.id, format: repository.format, kind: repository.kind,
+                                    visibility: repository.visibility }
+            }
+          end
+
+          { repository: present_repository(repository) }
         end
+        # rubocop:enable Metrics/ParameterLists
       end
     end
   end

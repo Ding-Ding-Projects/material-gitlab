@@ -5,12 +5,7 @@
 
 fragment BaseWorkItemFeatures on WorkItemFeatures {
   currentUserTodos {
-    currentUserTodos(state: pending) {
-      nodes {
-        id
-        state
-      }
-    }
+    type
   }
   description {
     description
@@ -53,6 +48,9 @@ fragment BaseWorkItemFeatures on WorkItemFeatures {
     type
     discussionLocked
   }
+  notifications {
+    type
+  }
   hierarchy {
     type
     hasChildren
@@ -76,31 +74,29 @@ fragment BaseWorkItemFeatures on WorkItemFeatures {
   errorTracking {
     identifier
   }
+  awardEmoji {
+    type
+  }
+  designs {
+    type
+  }
+  development {
+    type
+  }
+  emailParticipants {
+    type
+  }
+  timeTracking {
+    type
+  }
+  linkedItems {
+    type
+  }
   crmContacts {
     contactsAvailable
-    contacts {
-      nodes {
-        id
-        email
-        firstName
-        lastName
-        phone
-        description
-        organization {
-          id
-          name
-          description
-          defaultRate
-        }
-      }
-    }
   }
   linkedResources {
-    linkedResources {
-      nodes {
-        url
-      }
-    }
+    type
   }
   labels {
     allowsScopedLabels
@@ -109,5 +105,8 @@ fragment BaseWorkItemFeatures on WorkItemFeatures {
         ...Label
       }
     }
+  }
+  requester {
+    type
   }
 }

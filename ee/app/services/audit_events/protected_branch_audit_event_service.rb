@@ -18,8 +18,8 @@ module AuditEvents
         message: message,
         name: event_type,
         additional_details: {
-          push_access_levels: @protected_branch.push_access_levels.map(&:humanize),
-          merge_access_levels: @protected_branch.merge_access_levels.map(&:humanize),
+          push_access_levels: @protected_branch.push_access_levels.map(&:humanize_for_audit),
+          merge_access_levels: @protected_branch.merge_access_levels.map(&:humanize_for_audit),
           allow_force_push: @protected_branch.allow_force_push,
           code_owner_approval_required: @protected_branch.code_owner_approval_required
         }
@@ -41,8 +41,8 @@ module AuditEvents
       case @action
       when :add
         "Added protected branch with ["\
-        "allowed to push: #{@protected_branch.push_access_levels.map(&:humanize)}, "\
-        "allowed to merge: #{@protected_branch.merge_access_levels.map(&:humanize)}, "\
+        "allowed to push: #{@protected_branch.push_access_levels.map(&:humanize_for_audit)}, "\
+        "allowed to merge: #{@protected_branch.merge_access_levels.map(&:humanize_for_audit)}, "\
         "allow force push: #{@protected_branch.allow_force_push}, "\
         "code owner approval required: #{@protected_branch.code_owner_approval_required}]"
       when :remove

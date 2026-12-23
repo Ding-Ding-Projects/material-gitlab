@@ -8,6 +8,8 @@ module Types
         description 'Compliance requirement status for a project.'
 
         authorize :read_compliance_adherence_report
+        authorize_granular_token permissions: :read_compliance_adherence_report,
+          boundary: :project, boundary_type: :project
 
         field :id, GraphQL::Types::ID,
           null: false, description: 'Compliance requirement status ID.'
@@ -23,6 +25,9 @@ module Types
 
         field :pending_count, GraphQL::Types::Int, null: false,
           description: 'Total no. of pending compliance controls for the requirement.'
+
+        field :not_applicable_count, GraphQL::Types::Int, null: false,
+          description: 'Total no. of not applicable compliance controls for the requirement.'
 
         field :project, ::Types::ProjectType,
           null: false, description: 'Project of the compliance status.'

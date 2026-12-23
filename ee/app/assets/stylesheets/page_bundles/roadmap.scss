@@ -44,7 +44,13 @@ html.group-epics-roadmap-html {
   }
 }
 
+.roadmap-app-container {
+  display: flex;
+  flex-direction: column;
+}
+
 .epics-roadmap-filters {
+  flex-shrink: 0;
   z-index: $fixed-items-z-index + 1;
 }
 
@@ -86,8 +92,11 @@ html.group-epics-roadmap-html {
 }
 
 .roadmap-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
-  height: 100%;
 
   &.overflow-reset {
     overflow: initial;

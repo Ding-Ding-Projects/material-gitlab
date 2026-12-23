@@ -18,7 +18,7 @@ RSpec.describe TodoService, feature_category: :notifications do
   describe 'Epics' do
     let(:users) { [author, non_member, member, guest, admin, john_doe, skipped] }
     let(:mentions) { users.map(&:to_reference).join(' ') }
-    let(:combined_mentions) { member.to_reference + ", what do you think? cc: " + [guest, admin, skipped].map(&:to_reference).join(' ') }
+    let(:combined_mentions) { "#{member.to_reference}, what do you think? cc: #{[guest, admin, skipped].map(&:to_reference).join(' ')}" }
 
     let(:description_mentions) { "- [ ] Task 1\n- [ ] Task 2 FYI: #{mentions}" }
     let(:description_directly_addressed) { "#{mentions}\n- [ ] Task 1\n- [ ] Task 2" }
@@ -59,14 +59,14 @@ RSpec.describe TodoService, feature_category: :notifications do
         params = todo_params
           .reverse_merge(target: target, project: nil, group: group, author: author, state: :pending)
 
-        todos_not_for.each_with_index do |user, index|
+        todos_not_for.each do |user|
           expect(Todo.where(params.merge(user: user)).count)
             .to eq(0), "expected not to create a todo for user '#{user.username}''"
         end
       end
     end
 
-    context 'Epics' do
+    context 'for Epics' do
       describe '#update_epic' do
         let(:execute) { service.update_epic(epic, author, skip_users) }
 
@@ -132,7 +132,7 @@ RSpec.describe TodoService, feature_category: :notifications do
           end
         end
 
-        context 'mentions' do
+        context 'with mentions' do
           let(:execute) { service.new_note(note, author) }
 
           context 'for mentioned users' do
@@ -159,19 +159,19 @@ RSpec.describe TodoService, feature_category: :notifications do
             include_examples 'todos creation'
           end
 
-          context 'combined' do
+          context 'when combined' do
             before do
               note.update!(note: combined_mentions)
             end
 
-            context 'mentioned users' do
+            context 'for mentioned users' do
               let(:todo_params) { { action: Todo::MENTIONED } }
               let(:todos_for) { [guest, admin, skipped] }
 
               include_examples 'todos creation'
             end
 
-            context 'directly addressed users' do
+            context 'for directly addressed users' do
               let(:todo_params) { { action: Todo::DIRECTLY_ADDRESSED } }
               let(:todos_for) { [member] }
 
@@ -183,7 +183,7 @@ RSpec.describe TodoService, feature_category: :notifications do
     end
   end
 
-  context 'Merge Requests' do
+  context 'for Merge Requests' do
     let(:project) { create(:project) }
     let(:merge_request) { create(:merge_request, source_project: project, author: author, description: description) }
 
@@ -192,7 +192,7 @@ RSpec.describe TodoService, feature_category: :notifications do
     let(:approver_2) { create(:user) }
     let(:approver_3) { create(:user) }
     let(:code_owner) { create(:user, username: 'codeowner') }
-    let(:description) { 'FYI: ' + [john_doe, approver_1].map(&:to_reference).join(' ') }
+    let(:description) { "FYI: #{[john_doe, approver_1].map(&:to_reference).join(' ')}" }
 
     before do
       project.add_guest(guest)
@@ -219,7 +219,7 @@ RSpec.describe TodoService, feature_category: :notifications do
     end
 
     shared_examples 'when code owner is mentioned' do
-      let(:description) { 'FYI: ' + [code_owner].map(&:to_reference).join(' ') }
+      let(:description) { "FYI: #{[code_owner].map(&:to_reference).join(' ')}" }
 
       it 'creates a todo' do
         should_create_todo(user: code_owner, target: merge_request, action: Todo::MENTIONED)
@@ -234,7 +234,7 @@ RSpec.describe TodoService, feature_category: :notifications do
     end
   end
 
-  context 'Merge Requests' do
+  context 'for Merge Requests in private projects' do
     let(:project) { create(:project, :private, :repository) }
     let(:other_project) { create(:project, :private, :repository) }
     let(:merge_request) { create(:merge_request, source_project: project, author: author) }
@@ -342,7 +342,7 @@ RSpec.describe TodoService, feature_category: :notifications do
 
       context 'when multiple users have received the todo and multiple users have not received the todo' do
         it 'creates a pending todo for only the users who have not received one', :aggregate_failures do
-          expect_next_instance_of(::Users::UpdateTodoCountCacheService, users_without_notifications.map(&:id)) do |inst|
+          expect_next_instance_of(::Users::UpdateTodoCountCacheService, users_without_notifications) do |inst|
             expect(inst).to receive(:execute).and_call_original
           end
 
@@ -367,9 +367,19 @@ RSpec.describe TodoService, feature_category: :notifications do
         end
       end
 
+      it 'schedules a mobile badge re-send for the users that got a todo' do
+        create(:mobile_device_push_subscription, user: users_without_notifications[0])
+        allow(::Todos::BadgeSyncWorker).to receive(:perform_in)
+
+        service.duo_core_access_granted(users_without_notifications + [user_with_pending_todo])
+
+        expect(::Todos::BadgeSyncWorker)
+          .to have_received(:perform_in).with(anything, users_without_notifications[0].id).once
+      end
+
       context 'when there are no users who have received the todo' do
         it 'creates a pending todo for multiple users', :aggregate_failures do
-          expect_next_instance_of(::Users::UpdateTodoCountCacheService, users_without_notifications.map(&:id)) do |inst|
+          expect_next_instance_of(::Users::UpdateTodoCountCacheService, users_without_notifications) do |inst|
             expect(inst).to receive(:execute).and_call_original
           end
 
@@ -420,6 +430,25 @@ RSpec.describe TodoService, feature_category: :notifications do
 
         should_create_todo(user: author, author: duo_bot, target: author, action: Todo::DUO_ENTERPRISE_ACCESS_GRANTED)
       end
+    end
+  end
+
+  describe '#orbit_access_granted' do
+    let_it_be(:orbit_bot) { ::Users::Internal.in_organization(author.organization_id).orbit_bot }
+    let_it_be(:user_with_done_todo) { create(:todo, :done, :orbit_access).user }
+    let_it_be(:users_without_notifications) { create_list(:user, 2) }
+
+    it 'creates a pending todo for only the users who have not received one', :aggregate_failures do
+      expect_next_instance_of(::Users::UpdateTodoCountCacheService, users_without_notifications) do |inst|
+        expect(inst).to receive(:execute).and_call_original
+      end
+
+      service.orbit_access_granted(users_without_notifications + [user_with_done_todo])
+
+      users_without_notifications.each do |user|
+        should_create_todo(user: user, author: orbit_bot, target: user, action: Todo::ORBIT_ACCESS_GRANTED)
+      end
+      expect(user_with_done_todo.todos.count).to eq(1)
     end
   end
 

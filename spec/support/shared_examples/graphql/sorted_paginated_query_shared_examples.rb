@@ -61,7 +61,7 @@ RSpec.shared_examples 'sorted paginated query' do |conditions = {}|
     let(:required_variables) { [:first_param, :all_records, :data_path, :current_user] }
   end
 
-  describe do
+  describe 'pagination' do
     let(:params) { sort_argument }
     let(:query) { pagination_query(params) }
 
@@ -81,7 +81,7 @@ RSpec.shared_examples 'sorted paginated query' do |conditions = {}|
 
     def pagination_results_data(nodes)
       if defined?(super)
-        super(nodes)
+        super
       else
         nodes.map { |n| n.dig(*node_path) }
       end

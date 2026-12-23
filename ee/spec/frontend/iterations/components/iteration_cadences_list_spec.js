@@ -133,6 +133,14 @@ describe('Iteration cadences list', () => {
     apolloProvider = null;
   });
 
+  it('renders the page heading', async () => {
+    await createComponent();
+
+    expect(wrapper.findByRole('heading', { level: 1, name: 'Iteration cadences' }).exists()).toBe(
+      true,
+    );
+  });
+
   describe('Create cadence button', () => {
     it('is shown when canCreateCadence is true', async () => {
       await createComponent({ canCreateCadence: true });
@@ -216,8 +224,8 @@ describe('Iteration cadences list', () => {
       });
 
       it('correctly disables pagination buttons', () => {
-        expect(findNextPageButton().element).not.toBeDisabled();
-        expect(findPrevPageButton().element).toBeDisabled();
+        expect(findNextPageButton().attributes('aria-disabled')).toBeUndefined();
+        expect(findPrevPageButton().attributes('aria-disabled')).toBe('true');
       });
 
       it('updates query when next page clicked', async () => {
@@ -244,6 +252,30 @@ describe('Iteration cadences list', () => {
             afterCursor: '',
           }),
         );
+      });
+
+      describe('when on the next page', () => {
+        beforeEach(async () => {
+          resolverMock.mockResolvedValue(querySuccessResponse());
+          findPagination().vm.$emit('next');
+          await waitForPromises();
+          await apolloProvider.defaultClient.clearStore();
+          resolverMock.mockClear();
+        });
+
+        describe('when the tab changes', () => {
+          beforeEach(async () => {
+            await wrapper.findAllByRole('tab').at(1).trigger('click');
+            await waitForPromises();
+          });
+
+          it('requests the first page', () => {
+            expect(resolverMock).toHaveBeenCalledTimes(1);
+            expect(resolverMock).toHaveBeenCalledWith(
+              expect.not.objectContaining({ afterCursor: expect.anything() }),
+            );
+          });
+        });
       });
     });
 

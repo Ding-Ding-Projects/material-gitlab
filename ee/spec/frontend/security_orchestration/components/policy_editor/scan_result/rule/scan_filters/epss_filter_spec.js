@@ -141,16 +141,18 @@ describe('EpssFilter', () => {
       createWrapper();
     });
 
-    it('emits select event when operator is changed', async () => {
-      await findOperatorListbox().vm.$emit('select', GREATER_THAN_OPERATOR);
+    describe('when operator is changed', () => {
+      it('emits select event', async () => {
+        await findOperatorListbox().vm.$emit('select', GREATER_THAN_OPERATOR);
 
-      expect(wrapper.emitted('select')).toHaveLength(1);
-      expect(wrapper.emitted('select')[0]).toEqual([
-        {
-          operator: GREATER_THAN_OPERATOR,
-          value: 0.5,
-        },
-      ]);
+        expect(wrapper.emitted('select')).toHaveLength(1);
+        expect(wrapper.emitted('select')[0]).toEqual([
+          {
+            operator: GREATER_THAN_OPERATOR,
+            value: 0.5,
+          },
+        ]);
+      });
     });
   });
 
@@ -202,18 +204,20 @@ describe('EpssFilter', () => {
       expect(customInput.props('value')).toBe(0.5);
     });
 
-    it('emits select event when custom value is changed', async () => {
-      const customInput = findCustomValueInput();
+    describe('when custom value is changed', () => {
+      it('emits select event', async () => {
+        const customInput = findCustomValueInput();
 
-      await customInput.vm.$emit('input', '0.75');
+        await customInput.vm.$emit('input', '0.75');
 
-      expect(wrapper.emitted('select')).toHaveLength(2); // First from triggering custom mode
-      expect(wrapper.emitted('select')[1]).toEqual([
-        {
-          operator: LESS_THAN_OPERATOR,
-          value: 0.75,
-        },
-      ]);
+        expect(wrapper.emitted('select')).toHaveLength(2); // First from triggering custom mode
+        expect(wrapper.emitted('select')[1]).toEqual([
+          {
+            operator: LESS_THAN_OPERATOR,
+            value: 0.75,
+          },
+        ]);
+      });
     });
   });
 

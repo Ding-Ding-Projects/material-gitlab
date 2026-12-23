@@ -7,7 +7,40 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
 
   before do
     allow(helper).to receive(:current_user).and_return(user)
-    stub_feature_flags(personal_homepage: true)
+  end
+
+  describe '#preferences_tabs' do
+    let(:tab_ids) { helper.preferences_tabs.pluck(:id) }
+
+    before do
+      # EE decides on its own tab; keep this spec about the CE list.
+      allow(helper).to receive(:duo_preferences_tab).and_return(nil)
+    end
+
+    it 'returns the core tabs first, in display order' do
+      expect(tab_ids).to start_with(%w[appearance behavior editing localization])
+      expect(tab_ids).not_to include('integrations')
+      expect(helper.preferences_tabs).to all(match(hash_including(id: String, title: String, partial: String)))
+    end
+
+    it 'appends the integrations tab with the views as locals when there are integrations to show' do
+      allow(helper).to receive(:integration_views).and_return([{ name: 'gitpod' }])
+
+      expect(helper.preferences_tabs.last).to match(
+        id: 'integrations', title: String, partial: 'integrations', locals: { integration_views: [{ name: 'gitpod' }] }
+      )
+    end
+  end
+
+  describe '#preferences_section' do
+    it 'renders a settings section marked for radio auto-submit' do
+      html = helper.render(helper.preferences_section('Heading', id: 'sec', testid: 'sec-testid',
+        section_class: 'extra'))
+      page = Capybara.string(html)
+
+      expect(page).to have_css('section#sec.settings-section.js-preferences-form.extra[data-testid="sec-testid"]')
+      expect(page).to have_css('section#sec h2', text: 'Heading')
+    end
   end
 
   describe '#dashboard_value' do
@@ -19,8 +52,10 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
 
     context 'with flipped dashboard mapping for rollout' do
       before do
-        allow(user).to receive(:should_use_flipped_dashboard_mapping_for_rollout?).and_return(true)
-        allow(user).to receive(:effective_dashboard_for_routing).and_return('homepage')
+        allow(user).to receive_messages(
+          should_use_flipped_dashboard_mapping_for_rollout?: true,
+          effective_dashboard_for_routing: 'homepage'
+        )
       end
 
       it 'returns effective dashboard value when flipped mapping is enabled' do
@@ -28,8 +63,7 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
       end
 
       it 'returns raw dashboard value when flipped mapping is disabled' do
-        allow(user).to receive(:should_use_flipped_dashboard_mapping_for_rollout?).and_return(false)
-        allow(user).to receive(:dashboard).and_return('projects')
+        allow(user).to receive_messages(should_use_flipped_dashboard_mapping_for_rollout?: false, dashboard: 'projects')
 
         expect(helper.dashboard_value).to eq('projects')
       end
@@ -150,6 +184,23 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
     end
   end
 
+  describe '#emoji_skin_tone_choices' do
+    it 'offers every skin tone the preference can store, default first' do
+      expect(helper.emoji_skin_tone_choices.pluck(:value)).to eq(UserPreference.emoji_skin_tones.keys)
+    end
+
+    it 'labels each tone with the thumbs up in that tone and the name of the tone' do
+      expect(helper.emoji_skin_tone_choices.pluck(:text)).to eq([
+        '👍 Default',
+        '👍🏻 Light',
+        '👍🏼 Medium-light',
+        '👍🏽 Medium',
+        '👍🏾 Medium-dark',
+        '👍🏿 Dark'
+      ])
+    end
+  end
+
   describe '#time_display_format_choices_with_default' do
     it 'returns choices' do
       expect(helper.time_display_format_choices).to eq({
@@ -163,15 +214,15 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
   describe '#user_application_theme' do
     context 'with a user' do
       it "returns user's theme's css_class" do
-        stub_user(theme_id: 3)
+        stub_user(theme_id: 4)
 
-        expect(helper.user_application_theme).to eq 'ui-neutral'
+        expect(helper.user_application_theme).to eq 'ui-blue'
       end
 
-      it 'returns the default when id is invalid', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/444873' do
+      it 'returns the default when id is invalid' do
         stub_user(theme_id: Gitlab::Themes.count + 5)
 
-        allow(Gitlab.config.gitlab).to receive(:default_theme).and_return(1)
+        allow(Gitlab.config.gitlab).to receive(:default_theme).and_return(3)
 
         expect(helper.user_application_theme).to eq 'ui-neutral'
       end
@@ -191,19 +242,19 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
       it "returns true if user's selected light mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_LIGHT)
 
-        expect(helper.user_application_light_mode?).to eq true
+        expect(helper.user_application_light_mode?).to be true
       end
 
       it "returns false if user's selected dark mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_DARK)
 
-        expect(helper.user_application_light_mode?).to eq false
+        expect(helper.user_application_light_mode?).to be false
       end
 
       it "returns false if user's selected auto mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_SYSTEM)
 
-        expect(helper.user_application_light_mode?).to eq false
+        expect(helper.user_application_light_mode?).to be false
       end
     end
 
@@ -211,7 +262,7 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
       it 'returns false' do
         stub_user
 
-        expect(helper.user_application_light_mode?).to eq false
+        expect(helper.user_application_light_mode?).to be false
       end
     end
   end
@@ -221,19 +272,19 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
       it "returns true if user's selected dark mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_DARK)
 
-        expect(helper.user_application_dark_mode?).to eq true
+        expect(helper.user_application_dark_mode?).to be true
       end
 
       it "returns false if user's selected light mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_LIGHT)
 
-        expect(helper.user_application_dark_mode?).to eq false
+        expect(helper.user_application_dark_mode?).to be false
       end
 
       it "returns false if user's selected auto mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_SYSTEM)
 
-        expect(helper.user_application_dark_mode?).to eq false
+        expect(helper.user_application_dark_mode?).to be false
       end
     end
 
@@ -241,7 +292,7 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
       it 'returns false' do
         stub_user
 
-        expect(helper.user_application_dark_mode?).to eq false
+        expect(helper.user_application_dark_mode?).to be false
       end
     end
   end
@@ -251,19 +302,19 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
       it "returns true if user's selected auto mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_SYSTEM)
 
-        expect(helper.user_application_system_mode?).to eq true
+        expect(helper.user_application_system_mode?).to be true
       end
 
       it "returns false if user's selected light mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_LIGHT)
 
-        expect(helper.user_application_system_mode?).to eq false
+        expect(helper.user_application_system_mode?).to be false
       end
 
       it "returns false if user's selected dark mode" do
         stub_user(color_mode_id: Gitlab::ColorModes::APPLICATION_DARK)
 
-        expect(helper.user_application_system_mode?).to eq false
+        expect(helper.user_application_system_mode?).to be false
       end
     end
 
@@ -271,7 +322,7 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
       it 'returns true' do
         stub_user
 
-        expect(helper.user_application_system_mode?).to eq true
+        expect(helper.user_application_system_mode?).to be true
       end
     end
   end
@@ -280,14 +331,14 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
     context 'with a user' do
       it "returns user's scheme's css_class" do
         allow(helper).to receive(:current_user)
-          .and_return(double(color_scheme_id: 3, color_mode_id: Gitlab::ColorModes::APPLICATION_LIGHT))
+          .and_return(instance_double(User, color_scheme_id: 3, color_mode_id: Gitlab::ColorModes::APPLICATION_LIGHT))
 
         expect(helper.user_color_scheme).to eq 'solarized-light'
       end
 
       it 'returns the default when id is invalid' do
         allow(helper).to receive(:current_user)
-          .and_return(double(color_scheme_id: Gitlab::ColorSchemes.count + 5,
+          .and_return(instance_double(User, color_scheme_id: Gitlab::ColorSchemes.count + 5,
             color_mode_id: Gitlab::ColorModes::APPLICATION_LIGHT))
 
         expect(helper.user_color_scheme)
@@ -385,7 +436,7 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
       allow(helper).to receive(:current_user).and_return(nil)
     else
       allow(helper).to receive(:current_user)
-        .and_return(double('user', messages))
+        .and_return(instance_double(User, messages))
     end
   end
 
@@ -394,8 +445,7 @@ RSpec.describe PreferencesHelper, feature_category: :settings do
     let(:gitpod_enabled) { false }
 
     before do
-      allow(Gitlab::CurrentSettings).to receive(:gitpod_enabled).and_return(gitpod_enabled)
-      allow(Gitlab::CurrentSettings).to receive(:gitpod_url).and_return(gitpod_url)
+      allow(Gitlab::CurrentSettings).to receive_messages(gitpod_enabled: gitpod_enabled, gitpod_url: gitpod_url)
     end
 
     context 'on default' do

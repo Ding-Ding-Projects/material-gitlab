@@ -3,6 +3,8 @@
 module Security
   module ScanProfiles
     class DeleteScanProfileService
+      include Security::ScanProfiles::SchedulesTriageCoverageUpdate
+
       BATCH_SIZE = 500
 
       def self.execute(scan_profile_id)
@@ -33,8 +35,15 @@ module Security
 
       def delete_all_profile_connections
         Security::ScanProfileProject
-          .for_scan_profile(scan_profile.id)
-          .each_batch(of: BATCH_SIZE) { |batch| batch.delete_all }
+          .for_scan_profiles(scan_profile.id)
+          .each_batch(of: BATCH_SIZE) do |batch|
+            if scan_profile.remediation?
+              project_ids = batch.delete_all_returning(:project_id).flat_map(&:values)
+              enqueue_triage_coverage_update(project_ids)
+            else
+              batch.delete_all
+            end
+          end
       end
 
       def delete_all_profile_statuses

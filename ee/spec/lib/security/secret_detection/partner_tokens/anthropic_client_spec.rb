@@ -7,9 +7,7 @@ RSpec.describe Security::SecretDetection::PartnerTokens::AnthropicClient, featur
   let(:valid_token) { "sk-ant-api03-#{'a' * 95}" }
   let(:response) { instance_double(Net::HTTPResponse) }
 
-  it_behaves_like 'a partner token client',
-    http_method: :get,
-    malformed_tokens: ['sk-ant', 'sk-xxx-abc', "sk-ant-api03-#{'a' * 94}", '', nil]
+  it_behaves_like 'a partner token client', http_method: :get
 
   describe '#verify_token' do
     using RSpec::Parameterized::TableSyntax

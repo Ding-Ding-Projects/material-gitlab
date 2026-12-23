@@ -5,7 +5,7 @@ module Branches
     def execute(branch_name)
       repository = project.repository
 
-      unless current_user.can?(:push_code, project)
+      unless Ability.allowed?(current_user, :push_code, project)
         return ServiceResponse.error(
           message: 'You dont have push access to repo',
           http_status: 405)

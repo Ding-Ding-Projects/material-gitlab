@@ -14,6 +14,7 @@ describe('ReportSection', () => {
   const findActionButtons = () => wrapper.findComponent(ActionButtons);
   const findHelpPopover = () => wrapper.findComponent(HelpPopover);
   const findSummary = () => wrapper.findByTestId('summary');
+  const findSummarySubtitle = () => wrapper.findByTestId('summary-subtitle');
   const findLoadingText = () => wrapper.findByTestId('loading-text');
   const findSections = () => wrapper.findByTestId('sections');
   const findAllSections = () => wrapper.findAllByTestId('section');
@@ -46,26 +47,32 @@ describe('ReportSection', () => {
       expect(findHeaderStatusIcon().props('isLoading')).toBe(true);
     });
 
-    it('shows loading text when loading', () => {
-      createComponent({ isLoading: true, loadingText: 'Loading message' });
+    describe('when loading', () => {
+      beforeEach(() => {
+        createComponent({ isLoading: true, loadingText: 'Loading message' });
+      });
 
-      expect(findLoadingText().text()).toBe('Loading message');
+      it('shows loading text', () => {
+        expect(findLoadingText().text()).toBe('Loading message');
+      });
+
+      it('hides summary, help popover, and action buttons', () => {
+        expect(findSummary().exists()).toBe(false);
+        expect(findHelpPopover().exists()).toBe(false);
+        expect(findActionButtons().exists()).toBe(false);
+      });
     });
 
-    it('hides summary, help popover, and action buttons when loading', () => {
-      createComponent({ isLoading: true });
+    describe('when not loading', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findSummary().exists()).toBe(false);
-      expect(findHelpPopover().exists()).toBe(false);
-      expect(findActionButtons().exists()).toBe(false);
-    });
-
-    it('shows content when not loading', () => {
-      createComponent();
-
-      expect(findSummary().exists()).toBe(true);
-      expect(findHelpPopover().exists()).toBe(true);
-      expect(findActionButtons().exists()).toBe(true);
+      it('shows content', () => {
+        expect(findSummary().exists()).toBe(true);
+        expect(findHelpPopover().exists()).toBe(true);
+        expect(findActionButtons().exists()).toBe(true);
+      });
     });
   });
 
@@ -76,10 +83,23 @@ describe('ReportSection', () => {
       expect(findSummary().text()).toBe(DEFAULT_PROPS.summary.title);
     });
 
-    it('does not render summary when no title provided', () => {
-      createComponent({ summary: {} });
+    describe('when no title provided', () => {
+      beforeEach(() => {
+        createComponent({ summary: {} });
+      });
 
-      expect(findSummary().exists()).toBe(false);
+      it('does not render summary', () => {
+        expect(findSummary().exists()).toBe(false);
+      });
+    });
+
+    it('renders the styling tags in the summary subtitle', () => {
+      createComponent({
+        summary: { title: 'A title', subtitle: '%{danger_start}2 degraded%{danger_end}, 1 same' },
+      });
+
+      expect(findSummarySubtitle().text()).toBe('2 degraded, 1 same');
+      expect(findSummarySubtitle().find('.gl-text-danger').text()).toBe('2 degraded');
     });
   });
 
@@ -105,22 +125,34 @@ describe('ReportSection', () => {
       expect(findHelpPopover().props('options')).toEqual(DEFAULT_PROPS.helpPopover.options);
     });
 
-    it('does not render help popover when not provided', () => {
-      createComponent({ helpPopover: null });
+    describe('when not provided', () => {
+      beforeEach(() => {
+        createComponent({ helpPopover: null });
+      });
 
-      expect(findHelpPopover().exists()).toBe(false);
+      it('does not render help popover', () => {
+        expect(findHelpPopover().exists()).toBe(false);
+      });
     });
 
-    it('adds margin when action buttons are present', () => {
-      createComponent();
+    describe('when action buttons are present', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findHelpPopover().classes()).toContain('gl-mr-3');
+      it('adds margin', () => {
+        expect(findHelpPopover().classes()).toContain('gl-mr-3');
+      });
     });
 
-    it('does not add margin when no action buttons', () => {
-      createComponent({ actionButtons: [] });
+    describe('when no action buttons', () => {
+      beforeEach(() => {
+        createComponent({ actionButtons: [] });
+      });
 
-      expect(findHelpPopover().classes()).not.toContain('gl-mr-3');
+      it('does not add margin', () => {
+        expect(findHelpPopover().classes()).not.toContain('gl-mr-3');
+      });
     });
   });
 
@@ -132,10 +164,14 @@ describe('ReportSection', () => {
       expect(findActionButtons().props('tertiaryButtons')).toEqual(DEFAULT_PROPS.actionButtons);
     });
 
-    it('does not render action buttons when empty', () => {
-      createComponent({ actionButtons: [] });
+    describe('when empty', () => {
+      beforeEach(() => {
+        createComponent({ actionButtons: [] });
+      });
 
-      expect(findActionButtons().exists()).toBe(false);
+      it('does not render action buttons', () => {
+        expect(findActionButtons().exists()).toBe(false);
+      });
     });
   });
 
@@ -173,10 +209,14 @@ describe('ReportSection', () => {
 
     const MOCK_SECTIONS = [MOCK_DENIED_SECTION, MOCK_UNCATEGORIZED_SECTION];
 
-    it('does not render sections when empty', () => {
-      createComponent();
+    describe('when empty', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findSections().exists()).toBe(false);
+      it('does not render sections', () => {
+        expect(findSections().exists()).toBe(false);
+      });
     });
 
     it('renders correct number of sections', () => {
@@ -204,16 +244,24 @@ describe('ReportSection', () => {
         expect(texts.at(1).text()).toBe(MOCK_UNCATEGORIZED_SECTION.text);
       });
 
-      it('does not render section text when not provided', () => {
-        createComponent({ sections: [{ header: 'Denied', children: [] }] });
+      describe('when section text is not provided', () => {
+        beforeEach(() => {
+          createComponent({ sections: [{ header: 'Denied', children: [] }] });
+        });
 
-        expect(findAllSectionTexts()).toHaveLength(0);
+        it('does not render section text', () => {
+          expect(findAllSectionTexts()).toHaveLength(0);
+        });
       });
 
-      it('does not render section header when header is not provided', () => {
-        createComponent({ sections: [{ children: [{ icon: { name: 'notice' } }] }] });
+      describe('when header is not provided', () => {
+        beforeEach(() => {
+          createComponent({ sections: [{ children: [{ icon: { name: 'notice' } }] }] });
+        });
 
-        expect(findAllSectionHeaders()).toHaveLength(0);
+        it('does not render section header', () => {
+          expect(findAllSectionHeaders()).toHaveLength(0);
+        });
       });
     });
 
@@ -221,12 +269,10 @@ describe('ReportSection', () => {
       it('renders item status icon with correct level', () => {
         createComponent({ sections: MOCK_SECTIONS });
 
-        const itemIcons = wrapper
-          .findAllComponents(StatusIcon)
-          .filter((w) => w.props('name') === 'ReportItem');
+        const itemIcon = findAllSectionItems().at(0).findComponent(StatusIcon);
 
-        expect(itemIcons.at(0).props('level')).toBe(SECTION_ITEM_LEVEL);
-        expect(itemIcons.at(0).props('iconName')).toBe(MOCK_DENIED_SECTION.children[0].icon.name);
+        expect(itemIcon.props('level')).toBe(SECTION_ITEM_LEVEL);
+        expect(itemIcon.props('iconName')).toBe(MOCK_DENIED_SECTION.children[0].icon.name);
       });
 
       it('renders item links', () => {
@@ -258,19 +304,41 @@ describe('ReportSection', () => {
         expect(supportingText.find('strong').exists()).toBe(false);
       });
 
-      it('renders item text when text is provided', () => {
-        createComponent({ sections: MOCK_SECTIONS });
+      it('renders the styling tags in supporting text', () => {
+        createComponent({
+          sections: [{ children: [{ supportingText: '%{small_start}ID: 1%{small_end}' }] }],
+        });
 
-        expect(wrapper.findByTestId('item-text').text()).toBe(MOCK_DENIED_SECTION.children[0].text);
+        const supportingText = wrapper.findByTestId('item-supporting-text');
+
+        expect(supportingText.text()).toBe('ID: 1');
+        expect(supportingText.find('.gl-text-sm').text()).toBe('ID: 1');
       });
 
-      it('renders item badge with default variant when badge is provided', () => {
-        createComponent({ sections: MOCK_SECTIONS });
+      describe('when text is provided', () => {
+        beforeEach(() => {
+          createComponent({ sections: MOCK_SECTIONS });
+        });
 
-        const badge = wrapper.findComponent(GlBadge);
+        it('renders item text', () => {
+          expect(wrapper.findByTestId('item-text').text()).toBe(
+            MOCK_DENIED_SECTION.children[0].text,
+          );
+        });
+      });
 
-        expect(badge.text()).toBe(MOCK_DENIED_SECTION.children[0].badge.text);
-        expect(badge.props('variant')).toBe('info');
+      describe('when badge is provided', () => {
+        let badge;
+
+        beforeEach(() => {
+          createComponent({ sections: MOCK_SECTIONS });
+          badge = wrapper.findComponent(GlBadge);
+        });
+
+        it('renders item badge with default variant', () => {
+          expect(badge.text()).toBe(MOCK_DENIED_SECTION.children[0].badge.text);
+          expect(badge.props('variant')).toBe('info');
+        });
       });
 
       it('renders item action buttons for non-denied licenses', () => {

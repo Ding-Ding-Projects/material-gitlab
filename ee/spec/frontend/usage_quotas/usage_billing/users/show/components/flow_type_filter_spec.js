@@ -41,39 +41,78 @@ describe('FlowTypeFilter', () => {
     it('passes flow types to listbox', () => {
       expect(findListbox().props('items')).toEqual(mockFlowTypes);
     });
+
+    it('is not loading by default', () => {
+      expect(findListbox().props('loading')).toBe(false);
+    });
+  });
+
+  describe('when loading', () => {
+    beforeEach(() => {
+      createComponent({ loading: true });
+    });
+
+    it('sets the listbox to loading', () => {
+      expect(findListbox().props('loading')).toBe(true);
+    });
   });
 
   describe('toggle text', () => {
-    it('shows "Any type" when no flow types are selected', () => {
-      createComponent();
-      expect(findListbox().props('toggleText')).toBe('Any type');
-    });
-
-    it('shows "All types" when all flow types are selected', () => {
-      const appliedFlowTypes = mockFlowTypes.map((flowType) => flowType.value);
-      createComponent({ appliedFlowTypes });
-      expect(findListbox().props('toggleText')).toBe('All types');
-    });
-
-    it('shows the flow type name when exactly one is selected', () => {
-      createComponent({
-        appliedFlowTypes: ['software_development'],
+    describe('when no flow types are selected', () => {
+      beforeEach(() => {
+        createComponent();
       });
-      expect(findListbox().props('toggleText')).toBe('Software Development Flow');
+
+      it('shows "Any type"', () => {
+        expect(findListbox().props('toggleText')).toBe('Any type');
+      });
     });
 
-    it('shows count when multiple flow types are selected', () => {
-      createComponent({
-        appliedFlowTypes: ['software_development', 'code_review'],
+    describe('when all flow types are selected', () => {
+      beforeEach(() => {
+        const appliedFlowTypes = mockFlowTypes.map((flowType) => flowType.value);
+        createComponent({ appliedFlowTypes });
       });
-      expect(findListbox().props('toggleText')).toBe('2 flow types selected');
+
+      it('shows "All types"', () => {
+        expect(findListbox().props('toggleText')).toBe('All types');
+      });
     });
 
-    it('shows fallback text when selected type is not found', () => {
-      createComponent({
-        appliedFlowTypes: ['unknown_type'],
+    describe('when exactly one is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          appliedFlowTypes: ['software_development'],
+        });
       });
-      expect(findListbox().props('toggleText')).toBe('1 flow type selected');
+
+      it('shows the flow type name', () => {
+        expect(findListbox().props('toggleText')).toBe('Software Development Flow');
+      });
+    });
+
+    describe('when multiple flow types are selected', () => {
+      beforeEach(() => {
+        createComponent({
+          appliedFlowTypes: ['software_development', 'code_review'],
+        });
+      });
+
+      it('shows count', () => {
+        expect(findListbox().props('toggleText')).toBe('2 flow types selected');
+      });
+    });
+
+    describe('when selected type is not found', () => {
+      beforeEach(() => {
+        createComponent({
+          appliedFlowTypes: ['unknown_type'],
+        });
+      });
+
+      it('shows fallback text', () => {
+        expect(findListbox().props('toggleText')).toBe('1 flow type selected');
+      });
     });
   });
 
@@ -90,10 +129,15 @@ describe('FlowTypeFilter', () => {
       ]);
     });
 
-    it('returns all flow types when search is empty', async () => {
-      await findListbox().vm.$emit('search', 'code');
-      await findListbox().vm.$emit('search', '');
-      expect(findListbox().props('items')).toEqual(mockFlowTypes);
+    describe('when search is empty', () => {
+      beforeEach(async () => {
+        await findListbox().vm.$emit('search', 'code');
+        await findListbox().vm.$emit('search', '');
+      });
+
+      it('returns all flow types', () => {
+        expect(findListbox().props('items')).toEqual(mockFlowTypes);
+      });
     });
 
     it('is case insensitive', async () => {
@@ -103,9 +147,14 @@ describe('FlowTypeFilter', () => {
       ]);
     });
 
-    it('returns empty array when no matches found', async () => {
-      await findListbox().vm.$emit('search', 'nonexistent');
-      expect(findListbox().props('items')).toEqual([]);
+    describe('when no matches found', () => {
+      beforeEach(async () => {
+        await findListbox().vm.$emit('search', 'nonexistent');
+      });
+
+      it('returns empty array', () => {
+        expect(findListbox().props('items')).toEqual([]);
+      });
     });
   });
 
@@ -121,14 +170,19 @@ describe('FlowTypeFilter', () => {
       expect(findListbox().props('selected')).toEqual(['software_development', 'code_review']);
     });
 
-    it('syncs selected flow types when appliedFlowTypes prop changes', async () => {
-      createComponent({
-        appliedFlowTypes: ['software_development'],
+    describe('when appliedFlowTypes prop changes', () => {
+      beforeEach(async () => {
+        createComponent({
+          appliedFlowTypes: ['software_development'],
+        });
+        await wrapper.setProps({
+          appliedFlowTypes: ['code_review', 'chat'],
+        });
       });
-      await wrapper.setProps({
-        appliedFlowTypes: ['code_review', 'chat'],
+
+      it('syncs selected flow types', () => {
+        expect(findListbox().props('selected')).toEqual(['code_review', 'chat']);
       });
-      expect(findListbox().props('selected')).toEqual(['code_review', 'chat']);
     });
   });
 
@@ -137,9 +191,14 @@ describe('FlowTypeFilter', () => {
       createComponent();
     });
 
-    it('selects all flow types when select all is triggered', async () => {
-      await findListbox().vm.$emit('select-all');
-      expect(findListbox().props('selected')).toEqual(mockFlowTypes.map((ft) => ft.value));
+    describe('when select all is triggered', () => {
+      beforeEach(async () => {
+        await findListbox().vm.$emit('select-all');
+      });
+
+      it('selects all flow types', () => {
+        expect(findListbox().props('selected')).toEqual(mockFlowTypes.map((ft) => ft.value));
+      });
     });
 
     it('updates toggle text to "All types" after select all', async () => {
@@ -155,15 +214,17 @@ describe('FlowTypeFilter', () => {
       });
     });
 
-    it('clears selected flow types when reset is triggered', async () => {
-      await findListbox().vm.$emit('reset');
-      expect(findListbox().props('selected')).toEqual([]);
-    });
+    describe('when reset is triggered', () => {
+      it('clears selected flow types', async () => {
+        await findListbox().vm.$emit('reset');
+        expect(findListbox().props('selected')).toEqual([]);
+      });
 
-    it('clears search when reset is triggered', async () => {
-      await findListbox().vm.$emit('search', 'code');
-      await findListbox().vm.$emit('reset');
-      expect(findListbox().props('items')).toEqual(mockFlowTypes);
+      it('clears search', async () => {
+        await findListbox().vm.$emit('search', 'code');
+        await findListbox().vm.$emit('reset');
+        expect(findListbox().props('items')).toEqual(mockFlowTypes);
+      });
     });
 
     it('updates toggle text to "Any type" after reset', async () => {

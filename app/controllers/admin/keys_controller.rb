@@ -30,7 +30,7 @@ class Admin::KeysController < Admin::ApplicationController
 
   protected
 
-  # rubocop: disable CodeReuse/ActiveRecord
+  # rubocop: disable CodeReuse/ActiveRecord -- Single lookup of the user named in the route by unique username, with no query logic worth moving into a finder
   def user
     @user ||= User.find_by!(username: key_params[:user_id])
   end

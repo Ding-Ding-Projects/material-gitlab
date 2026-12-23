@@ -34,14 +34,18 @@ describe('ServiceAccountsTokenSelector', () => {
   });
 
   describe('default rendering', () => {
-    it('does not load tokens when there is no accountId', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when there is no accountId', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(Api.groupServiceAccountsTokens).not.toHaveBeenCalled();
-      expect(findTokenListBox().props('items')).toHaveLength(0);
-      expect(findTokenListBox().props('disabled')).toBe(true);
-      expect(findPopover().exists()).toBe(true);
+      it('does not load tokens', () => {
+        expect(Api.groupServiceAccountsTokens).not.toHaveBeenCalled();
+        expect(findTokenListBox().props('items')).toHaveLength(0);
+        expect(findTokenListBox().props('disabled')).toBe(true);
+        expect(findPopover().exists()).toBe(true);
+      });
     });
 
     it('renders loading state', () => {
@@ -71,16 +75,20 @@ describe('ServiceAccountsTokenSelector', () => {
       expect(findPopover().exists()).toBe(false);
     });
 
-    it('refetches tokens when account id is updated', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when account id is updated', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(Api.groupServiceAccountsTokens).not.toHaveBeenCalled();
+      it('refetches tokens', async () => {
+        expect(Api.groupServiceAccountsTokens).not.toHaveBeenCalled();
 
-      await wrapper.setProps({ accountId: ACCOUNT_ID });
+        await wrapper.setProps({ accountId: ACCOUNT_ID });
 
-      expect(Api.groupServiceAccountsTokens).toHaveBeenCalledTimes(1);
-      expect(Api.groupServiceAccountsTokens).toHaveBeenCalledWith('test-project', ACCOUNT_ID);
+        expect(Api.groupServiceAccountsTokens).toHaveBeenCalledTimes(1);
+        expect(Api.groupServiceAccountsTokens).toHaveBeenCalledWith('test-project', ACCOUNT_ID);
+      });
     });
   });
 
@@ -101,17 +109,21 @@ describe('ServiceAccountsTokenSelector', () => {
   });
 
   describe('events', () => {
-    it('filters tokens when searched', async () => {
-      createComponent({
-        propsData: {
-          accountId: ACCOUNT_ID,
-        },
+    describe('when searched', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: {
+            accountId: ACCOUNT_ID,
+          },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      await findTokenListBox().vm.$emit('search', 'project-token-1');
+      it('filters tokens', async () => {
+        await findTokenListBox().vm.$emit('search', 'project-token-1');
 
-      expect(findTokenListBox().props('items')).toEqual([LIST_BOX_ITEMS[0]]);
+        expect(findTokenListBox().props('items')).toEqual([LIST_BOX_ITEMS[0]]);
+      });
     });
 
     it('selects tokens', async () => {
@@ -145,22 +157,26 @@ describe('ServiceAccountsTokenSelector', () => {
       expect(findPopover().exists()).toBe(true);
     });
 
-    it('emits error when fetching has failed', async () => {
-      Api.groupServiceAccountsTokens.mockRejectedValue({});
+    describe('when fetching has failed', () => {
+      beforeEach(async () => {
+        Api.groupServiceAccountsTokens.mockRejectedValue({});
 
-      createComponent({
-        propsData: {
-          accountId: ACCOUNT_ID,
-        },
+        createComponent({
+          propsData: {
+            accountId: ACCOUNT_ID,
+          },
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
+      it('emits error', () => {
+        expect(wrapper.emitted('loading-error')).toHaveLength(1);
 
-      expect(wrapper.emitted('loading-error')).toHaveLength(1);
-
-      expect(findTokenListBox().props('items')).toEqual([]);
-      expect(findTokenListBox().props('disabled')).toBe(true);
-      expect(findPopover().exists()).toBe(true);
+        expect(findTokenListBox().props('items')).toEqual([]);
+        expect(findTokenListBox().props('disabled')).toBe(true);
+        expect(findPopover().exists()).toBe(true);
+      });
     });
   });
 });

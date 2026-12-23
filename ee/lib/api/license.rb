@@ -18,7 +18,7 @@ module API
         ]
         tags LICENSES_TAGS
       end
-      route_setting :authorization, permissions: :read_license, boundary_type: :instance
+      route_setting :authorization, permissions: :read_license, boundary_type: :instance, assignable_when: [:admin]
       get do
         license = ::License.current
 
@@ -31,14 +31,15 @@ module API
         end
 
         desc 'Download license usage data' do
-          detail 'Downloads usage data for the currently active license.'
+          detail 'Downloads usage data for the currently active license in CSV format.'
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' }
           ]
+          success code: 200
           tags LICENSES_TAGS
         end
-        route_setting :authorization, permissions: :read_license, boundary_type: :instance
+        route_setting :authorization, permissions: :read_license, boundary_type: :instance, assignable_when: [:admin]
         get do
           license = ::License.current
           content_type MIME::Types.type_for('csv').first.content_type
@@ -56,12 +57,14 @@ module API
         tags LICENSES_TAGS
       end
       params do
-        requires :license, type: String, desc: 'The license string'
+        requires :license, type: String, desc: 'License string.'
       end
-      route_setting :authorization, permissions: :create_license, boundary_type: :instance
+      route_setting :authorization, permissions: :create_license, boundary_type: :instance, assignable_when: [:admin]
       post do
         license = ::License.new(data: params[:license])
         if license.save
+          license.schedule_add_on_purchases_provisioning
+
           present license, with: ::API::Entities::GitlabLicenseWithActiveUsers
         else
           render_api_error!(license.errors.full_messages.first, 400)
@@ -79,9 +82,9 @@ module API
         tags LICENSES_TAGS
       end
       params do
-        requires :id, type: Integer, desc: 'ID of the GitLab license'
+        requires :id, type: Integer, desc: 'ID of the GitLab license.'
       end
-      route_setting :authorization, permissions: :read_license, boundary_type: :instance
+      route_setting :authorization, permissions: :read_license, boundary_type: :instance, assignable_when: [:admin]
       get ':id' do
         license = LicensesFinder.new(current_user, id: params[:id]).execute.first
 
@@ -99,9 +102,9 @@ module API
         tags LICENSES_TAGS
       end
       params do
-        requires :id, type: Integer, desc: 'ID of the GitLab license'
+        requires :id, type: Integer, desc: 'ID of the GitLab license.'
       end
-      route_setting :authorization, permissions: :delete_license, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_license, boundary_type: :instance, assignable_when: [:admin]
       delete ':id' do
         license = LicensesFinder.new(current_user, id: params[:id]).execute.first
 
@@ -116,18 +119,24 @@ module API
         failure [
           { code: 404, message: 'Not found' },
           { code: 403, message: 'Forbidden' },
-          { code: 401, message: 'Unauthorized' }
+          { code: 401, message: 'Unauthorized' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags LICENSES_TAGS
       end
       params do
-        requires :id, type: Integer, desc: 'ID of the GitLab license'
+        requires :id, type: Integer, desc: 'ID of the GitLab license.'
       end
-      route_setting :authorization, permissions: :refresh_license_billable_user, boundary_type: :instance
+      route_setting :authorization, permissions: :refresh_license_billable_user, boundary_type: :instance,
+        assignable_when: [:admin]
       put ':id/refresh_billable_users' do
         license = LicensesFinder.new(current_user, id: params[:id]).execute.first
 
         not_found! unless license
+
+        if Feature.enabled?(:throttle_refresh_billable_users, current_user)
+          check_rate_limit!(:refresh_billable_users, scope: { user: current_user })
+        end
 
         license.update_billable_user_counts
 
@@ -138,7 +147,9 @@ module API
 
     resource :licenses do
       desc 'List all licenses' do
-        detail 'Lists all information about all licenses.'
+        detail 'Lists all information about all licenses. `overage` is the difference between the number of ' \
+          'billable users and the licensed number of users. For an expired license, it uses the historical ' \
+          'maximum billable user count (`historical_max`). Otherwise, it uses the current billable user count.'
         success ::API::Entities::GitlabLicense
         failure [
           { code: 403, message: 'Forbidden' }
@@ -146,7 +157,7 @@ module API
         is_array true
         tags LICENSES_TAGS
       end
-      route_setting :authorization, permissions: :read_license, boundary_type: :instance
+      route_setting :authorization, permissions: :read_license, boundary_type: :instance, assignable_when: [:admin]
       get do
         licenses = LicensesFinder.new(current_user).execute
 

@@ -1,7 +1,7 @@
 ---
 stage: ModelOps
 group: MLOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 機械学習モデル実験
 ---
 
@@ -39,7 +39,7 @@ MLモデルを作成する際、モデルのパフォーマンスを向上させ
 
 パラメータの例をいくつか示します:
 
-- アルゴリズム（線形回帰や決定木など）。
+- アルゴリズム（線形回帰やデシジョンツリーなど）。
 - アルゴリズムのハイパーパラメータ（学習率、ツリーの深さ、エポック数）。
 - 含まれる機能。
 
@@ -52,7 +52,7 @@ MLモデルを作成する際、モデルのパフォーマンスを向上させ
 現在の有効な実験をリスト表示するには、`https/-/ml/experiments`にアクセスするか、次の手順を実行します:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
-1. **分析** > **モデル検証**を選択します。
+1. **分析** > **モデル実験**を選択します。
 1. 記録されたすべての実行を、そのメトリクス、パラメータ、およびメタデータとともに表示するには、実験を選択します。
 1. 実行の詳細を表示するには、**詳細**を選択します。
 
@@ -73,7 +73,7 @@ MLモデルを作成する際、モデルのパフォーマンスを向上させ
 記録されたメトリクスを表示するには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
-1. **分析** > **モデル検証**を選択します。
+1. **分析** > **モデル実験**を選択します。
 1. 表示したい実験を選択します。
 1. **パフォーマンス**タブを選択します。
 

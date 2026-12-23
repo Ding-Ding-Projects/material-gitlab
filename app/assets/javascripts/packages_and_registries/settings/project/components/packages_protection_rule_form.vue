@@ -47,12 +47,6 @@ export default {
     },
   },
   emits: ['cancel', 'submit'],
-  i18n: {
-    PACKAGES_PROTECTION_RULES_SAVED_ERROR_MESSAGE,
-    packageNamePatternInputHelpText: s__(
-      'PackageRegistry|%{linkStart}Wildcards%{linkEnd} such as `my-package-*` are supported.',
-    ),
-  },
   data() {
     return {
       packageProtectionRuleFormData: {
@@ -124,6 +118,7 @@ export default {
         { value: 'GENERIC', text: s__('PackageRegistry|Generic') },
         { value: 'NUGET', text: s__('PackageRegistry|NuGet') },
         { value: 'HELM', text: s__('PackageRegistry|Helm') },
+        { value: 'RUBYGEMS', text: s__('PackageRegistry|RubyGems') },
         { value: 'TERRAFORM_MODULE', text: s__('PackageRegistry|Terraform module') },
       ];
 
@@ -221,7 +216,13 @@ export default {
         :disabled="isFieldDisabled"
       />
       <template #description>
-        <gl-sprintf :message="$options.i18n.packageNamePatternInputHelpText">
+        <gl-sprintf
+          :message="
+            s__(
+              'PackageRegistry|%{linkStart}Wildcards%{linkEnd} such as `my-package-*` are supported.',
+            )
+          "
+        >
           <template #link="{ content }">
             <help-page-link
               href="user/packages/package_registry/package_protection_rules.md"

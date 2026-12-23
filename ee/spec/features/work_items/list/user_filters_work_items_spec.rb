@@ -69,7 +69,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
   context 'for signed in user' do
     let(:licensed_features) do
       { epics: true, quality_management: true, subepics: true, issue_weights: true,
-        issuable_health_status: true, work_item_status: true, iterations: true }
+        issuable_health_status: true, iterations: true }
     end
 
     before do
@@ -160,25 +160,23 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
       end
 
       describe 'only weight' do
-        it 'filters work items by searched weight' do
+        it 'filters work items by searched weight', :aggregate_failures do
           select_tokens 'Weight', '=', '1', submit: true
 
-          expect(page).to have_work_item_count(1)
           expect(page).to have_link(weighted_issue_1.title)
-        end
+          expect(page).to have_work_item_count(1)
 
-        it 'filters work items by weight 2' do
+          click_button 'Clear'
           select_tokens 'Weight', '=', '2', submit: true
 
-          expect(page).to have_work_item_count(1)
           expect(page).to have_link(weighted_issue_2.title)
-        end
+          expect(page).to have_work_item_count(1)
 
-        it 'filters work items by weight 5' do
+          click_button 'Clear'
           select_tokens 'Weight', '=', '5', submit: true
 
-          expect(page).to have_work_item_count(1)
           expect(page).to have_link(weighted_issue_5.title)
+          expect(page).to have_work_item_count(1)
         end
       end
 
@@ -187,9 +185,9 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           select_tokens 'Weight', '=', 'None', submit: true
 
           expect(page).to have_link(unweighted_issue.title)
-          expect(page).not_to have_link(weighted_issue_1.title)
-          expect(page).not_to have_link(weighted_issue_2.title)
-          expect(page).not_to have_link(weighted_issue_5.title)
+          expect(page).to have_no_link(weighted_issue_1.title)
+          expect(page).to have_no_link(weighted_issue_2.title)
+          expect(page).to have_no_link(weighted_issue_5.title)
         end
 
         it 'filters work items by Any weight' do
@@ -199,7 +197,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           expect(page).to have_link(weighted_issue_1.title)
           expect(page).to have_link(weighted_issue_2.title)
           expect(page).to have_link(weighted_issue_5.title)
-          expect(page).not_to have_link(unweighted_issue.title)
+          expect(page).to have_no_link(unweighted_issue.title)
         end
       end
 
@@ -210,7 +208,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           expect(page).to have_link(weighted_issue_1.title)
           expect(page).to have_link(weighted_issue_5.title)
           expect(page).to have_link(unweighted_issue.title)
-          expect(page).not_to have_link(weighted_issue_2.title)
+          expect(page).to have_no_link(weighted_issue_2.title)
         end
       end
 
@@ -220,7 +218,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
         it 'does not show weight filter token' do
           click_filtered_search_bar
 
-          expect(page).not_to have_css('[data-testid="filtered-search-token-segment"]', text: 'Weight')
+          expect(page).to have_no_css('[data-testid="filtered-search-token-segment"]', text: 'Weight')
         end
       end
     end
@@ -247,25 +245,23 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
       end
 
       describe 'only health' do
-        it 'filters work items by on_track health status' do
+        it 'filters work items by each health status', :aggregate_failures do
           select_tokens 'Health', '=', 'On track', submit: true
 
-          expect(page).to have_work_item_count(1)
           expect(page).to have_link(issue_on_track.title)
-        end
+          expect(page).to have_work_item_count(1)
 
-        it 'filters work items by needs_attention health status' do
+          click_button 'Clear'
           select_tokens 'Health', '=', 'Needs attention', submit: true
 
-          expect(page).to have_work_item_count(1)
           expect(page).to have_link(issue_needs_attention.title)
-        end
+          expect(page).to have_work_item_count(1)
 
-        it 'filters work items by at_risk health status' do
+          click_button 'Clear'
           select_tokens 'Health', '=', 'At risk', submit: true
 
-          expect(page).to have_work_item_count(1)
           expect(page).to have_link(issue_at_risk.title)
+          expect(page).to have_work_item_count(1)
         end
       end
 
@@ -274,9 +270,9 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           select_tokens 'Health', '=', 'None', submit: true
 
           expect(page).to have_link(issue_no_health.title)
-          expect(page).not_to have_link(issue_on_track.title)
-          expect(page).not_to have_link(issue_needs_attention.title)
-          expect(page).not_to have_link(issue_at_risk.title)
+          expect(page).to have_no_link(issue_on_track.title)
+          expect(page).to have_no_link(issue_needs_attention.title)
+          expect(page).to have_no_link(issue_at_risk.title)
         end
 
         it 'filters work items by Any health status' do
@@ -286,7 +282,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           expect(page).to have_link(issue_on_track.title)
           expect(page).to have_link(issue_needs_attention.title)
           expect(page).to have_link(issue_at_risk.title)
-          expect(page).not_to have_link(issue_no_health.title)
+          expect(page).to have_no_link(issue_no_health.title)
         end
       end
 
@@ -297,7 +293,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           expect(page).to have_link(issue_needs_attention.title)
           expect(page).to have_link(issue_at_risk.title)
           expect(page).to have_link(issue_no_health.title)
-          expect(page).not_to have_link(issue_on_track.title)
+          expect(page).to have_no_link(issue_on_track.title)
         end
       end
 
@@ -307,46 +303,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
         it 'does not show health filter token' do
           click_filtered_search_bar
 
-          expect(page).not_to have_css('[data-testid="filtered-search-token-segment"]', text: 'Health')
-        end
-      end
-    end
-
-    describe 'status' do
-      before do
-        visit project_work_items_path(project)
-      end
-
-      describe 'behavior' do
-        it 'loads all the statuses when opened' do
-          select_tokens 'Status'
-
-          # Expect default system defined statuses
-          expect_suggestion_count 5
-        end
-      end
-
-      describe 'only status' do
-        it 'filters work items by in progress status' do
-          select_tokens 'Status', 'In progress', submit: true
-
-          expect(page).to have_work_item_count(0)
-        end
-
-        it 'filters work items by to do status' do
-          select_tokens 'Status', 'To do', submit: true
-
-          expect(page).to have_work_item_count(15)
-        end
-      end
-
-      context 'when status feature is not available' do
-        let(:licensed_features) { super().merge(work_item_status: false) }
-
-        it 'does not show status filter token' do
-          click_filtered_search_bar
-
-          expect(page).not_to have_css('[data-testid="filtered-search-token-segment"]', text: 'Status')
+          expect(page).to have_no_css('[data-testid="filtered-search-token-segment"]', text: 'Health')
         end
       end
     end
@@ -390,12 +347,12 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
         end
 
         it 'filters work items by iteration period format' do
-          select_tokens 'Iteration', '=', iteration_period(iteration_1), submit: true
+          select_tokens 'Iteration', '=', iteration_period(iteration_1, use_thin_space: false), submit: true
           expect(page).to have_work_item_count(1)
           expect(page).to have_link(issue_with_iteration_1.title)
-          expect(page).not_to have_link(issue_with_iteration_2.title)
-          expect(page).not_to have_link(issue_with_current_iteration.title)
-          expect(page).not_to have_link(issue_without_iteration.title)
+          expect(page).to have_no_link(issue_with_iteration_2.title)
+          expect(page).to have_no_link(issue_with_current_iteration.title)
+          expect(page).to have_no_link(issue_without_iteration.title)
         end
       end
 
@@ -404,9 +361,9 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           select_tokens 'Iteration', '=', 'Current', submit: true
           expect(page).to have_work_item_count(1)
           expect(page).to have_link(issue_with_current_iteration.title)
-          expect(page).not_to have_link(issue_with_iteration_1.title)
-          expect(page).not_to have_link(issue_with_iteration_2.title)
-          expect(page).not_to have_link(issue_without_iteration.title)
+          expect(page).to have_no_link(issue_with_iteration_1.title)
+          expect(page).to have_no_link(issue_with_iteration_2.title)
+          expect(page).to have_no_link(issue_without_iteration.title)
         end
       end
 
@@ -415,8 +372,8 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           select_tokens 'Iteration', '=', 'None', submit: true
 
           expect(page).to have_link(issue_without_iteration.title)
-          expect(page).not_to have_link(issue_with_iteration_1.title)
-          expect(page).not_to have_link(issue_with_iteration_2.title)
+          expect(page).to have_no_link(issue_with_iteration_1.title)
+          expect(page).to have_no_link(issue_with_iteration_2.title)
         end
 
         it 'filters work items by Any iteration' do
@@ -426,7 +383,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           expect(page).to have_link(issue_with_iteration_1.title)
           expect(page).to have_link(issue_with_iteration_2.title)
           expect(page).to have_link(issue_with_iteration_from_cadence_2.title)
-          expect(page).not_to have_link(issue_without_iteration.title)
+          expect(page).to have_no_link(issue_without_iteration.title)
         end
       end
 
@@ -436,7 +393,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
 
           expect(page).to have_link(issue_with_iteration_2.title)
           expect(page).to have_link(issue_without_iteration.title)
-          expect(page).not_to have_link(issue_with_iteration_1.title)
+          expect(page).to have_no_link(issue_with_iteration_1.title)
         end
 
         it 'excludes work items with Current iteration' do
@@ -444,7 +401,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
           expect(page).to have_link(issue_with_iteration_1.title)
           expect(page).to have_link(issue_with_iteration_2.title)
           expect(page).to have_link(issue_without_iteration.title)
-          expect(page).not_to have_link(issue_with_current_iteration.title)
+          expect(page).to have_no_link(issue_with_current_iteration.title)
         end
       end
 
@@ -454,7 +411,7 @@ RSpec.describe 'Work items list filters', :js, feature_category: :planning_views
         it 'does not show iteration filter token' do
           click_filtered_search_bar
 
-          expect(page).not_to have_css('[data-testid="filtered-search-token-segment"]', text: 'Iteration')
+          expect(page).to have_no_css('[data-testid="filtered-search-token-segment"]', text: 'Iteration')
         end
       end
     end

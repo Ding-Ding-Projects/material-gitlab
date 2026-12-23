@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Pages domains API
 ---
 
@@ -50,11 +50,14 @@ response attributes:
 | `certificate_expiration` | object | Information about the SSL certificate expiration. |
 | `certificate_expiration.expired` | boolean | Indicates whether the SSL certificate has expired. |
 | `certificate_expiration.expiration` | date | The expiration date and time of the SSL certificate. |
+{.sortable}
 
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" "https://gitlab.example.com/api/v4/pages/domains"
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/pages/domains"
 ```
 
 Example response:
@@ -107,6 +110,7 @@ response attributes:
 | `certificate.expired` | date | Indicates whether the SSL certificate has expired (true) or is still valid (false). |
 | `certificate.certificate` | string | The full SSL certificate in PEM format. |
 | `certificate.certificate_text` | date | A human-readable text representation of the SSL certificate, including details such as issuer, validity period, subject, and other certificate information.  |
+{.sortable}
 
 Example request:
 
@@ -126,7 +130,7 @@ Example response:
     "verified": true,
     "verification_code": "1234567890abcdef",
     "enabled_until": "2020-04-12T14:32:00.000Z",
-    "auto_ssl_enabled": false,
+    "auto_ssl_enabled": false
   },
   {
     "domain": "ssl.domain.example",
@@ -177,6 +181,7 @@ response attributes:
 | `certificate.expired` | date | Indicates whether the SSL certificate has expired (true) or is still valid (false). |
 | `certificate.certificate` | string | The full SSL certificate in PEM format. |
 | `certificate.certificate_text` | date | A human-readable text representation of the SSL certificate, including details such as issuer, validity period, subject, and other certificate information.  |
+{.sortable}
 
 Example request:
 
@@ -209,6 +214,7 @@ Example response:
 
 Creates a Pages domain in the specified project. The user must have permissions to create new
 Pages domains.
+This endpoint has a [rate limit](../administration/settings/pages_domain_rate_limits.md) for each user.
 
 ```plaintext
 POST /projects/:id/pages/domains
@@ -223,6 +229,7 @@ Supported attributes:
 | `auto_ssl_enabled` | boolean        | no       | Enables [automatic generation](../user/project/pages/custom_domains_ssl_tls_certification/lets_encrypt_integration.md) of SSL certificates issued by Let's Encrypt for custom domains. |
 | `certificate`      | file/string    | no       | The certificate in PEM format with intermediates following in most specific to least specific order.|
 | `key`              | file/string    | no       | The certificate key in PEM format.       |
+{.sortable}
 
 If successful, returns [`201`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -240,6 +247,7 @@ response attributes:
 | `certificate.expired` | date | Indicates whether the SSL certificate has expired (true) or is still valid (false). |
 | `certificate.certificate` | string | The full SSL certificate in PEM format. |
 | `certificate.certificate_text` | date | A human-readable text representation of the SSL certificate, including details such as issuer, validity period, subject, and other certificate information.  |
+{.sortable}
 
 Example requests:
 
@@ -265,11 +273,14 @@ curl --request POST \
   --form "key=$KEY_PEM"
 ```
 
-Create a new Pages domain with an [automatic certificate](../user/project/pages/custom_domains_ssl_tls_certification/lets_encrypt_integration.md#enabling-lets-encrypt-integration-for-your-custom-domain):
+Create a new Pages domain with an [automatic certificate](../user/project/pages/custom_domains_ssl_tls_certification/lets_encrypt_integration.md#turn-on-lets-encrypt-integration-for-your-custom-domain):
 
 ```shell
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" --form "domain=ssl.domain.example" \
-     --form "auto_ssl_enabled=true" "https://gitlab.example.com/api/v4/projects/5/pages/domains"
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --form "domain=ssl.domain.example" \
+  --form "auto_ssl_enabled=true" \
+  --url "https://gitlab.example.com/api/v4/projects/5/pages/domains"
 ```
 
 Example response:
@@ -306,6 +317,7 @@ Supported attributes:
 | `auto_ssl_enabled` | boolean        | no       | Enables [automatic generation](../user/project/pages/custom_domains_ssl_tls_certification/lets_encrypt_integration.md) of SSL certificates issued by Let's Encrypt for custom domains. |
 | `certificate`      | file/string    | no       | The certificate in PEM format with intermediates following in most specific to least specific order.|
 | `key`              | file/string    | no       | The certificate key in PEM format.       |
+{.sortable}
 
 If successful, returns [`200`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -323,6 +335,7 @@ response attributes:
 | `certificate.expired` | date | Indicates whether the SSL certificate has expired (true) or is still valid (false). |
 | `certificate.certificate` | string | The full SSL certificate in PEM format. |
 | `certificate.certificate_text` | date | A human-readable text representation of the SSL certificate, including details such as issuer, validity period, subject, and other certificate information.  |
+{.sortable}
 
 ### Adding certificate
 
@@ -413,6 +426,7 @@ Example response:
 
 Verifies the specified Pages domain in a project.
 The user must have permissions to update Pages domains.
+This endpoint has a rate limit for each user.
 
 ```plaintext
 PUT /projects/:id/pages/domains/:domain/verify
@@ -441,6 +455,7 @@ response attributes:
 | `certificate.expired` | date | Indicates whether the SSL certificate has expired (true) or is still valid (false). |
 | `certificate.certificate` | string | The full SSL certificate in PEM format. |
 | `certificate.certificate_text` | date | A human-readable text representation of the SSL certificate, including details such as issuer, validity period, subject, and other certificate information.  |
+{.sortable}
 
 Example request:
 

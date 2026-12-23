@@ -6,8 +6,7 @@ RSpec.describe DashboardHelper, :enable_admin_mode, feature_category: :shared do
   let_it_be(:user) { build(:admin) }
 
   before do
-    allow(helper).to receive(:current_user).and_return(user)
-    allow(helper).to receive(:can?) { true }
+    allow(helper).to receive_messages(current_user: user, can?: true)
   end
 
   describe '#feature_entry' do
@@ -22,9 +21,9 @@ RSpec.describe DashboardHelper, :enable_admin_mode, feature_category: :shared do
     end
 
     shared_examples "a feature without link" do
-      it do
-        is_expected.not_to have_link('Configure')
-        is_expected.not_to have_link('Documentation')
+      it 'renders neither a Configure nor a Documentation link' do
+        is_expected.to have_no_link('Configure')
+        is_expected.to have_no_link('Documentation')
       end
     end
 
@@ -79,7 +78,7 @@ RSpec.describe DashboardHelper, :enable_admin_mode, feature_category: :shared do
       allow(user).to receive(:has_current_license?).and_return(true)
     end
 
-    it { is_expected.to eq(false) }
+    it { is_expected.to be(false) }
   end
 
   describe '.user_groups_requiring_reauth', feature_category: :system_access do

@@ -28,6 +28,11 @@ RSpec.describe GitlabSchema.types['MergeRequestReviewState'] do
       'REVIEW_STARTED' => have_attributes(
         description: 'Merge request reviewer has started a review.',
         value: 'review_started'
+      ),
+      'REVIEW_FAILED' => have_attributes(
+        description: 'GitLab Duo Code Review failed to complete its review. ' \
+          'Only the GitLab Duo Code Review bot can have this state.',
+        value: 'review_failed'
       )
     )
   end

@@ -96,18 +96,19 @@ module Taskable
   def task_status(short: false)
     return '' if description.blank?
 
-    checklist_item_noun = n_('checklist item', 'checklist items', task_list_items.count)
-    if short
-      format(s_('Tasks|%{complete_count}/%{total_count} %{checklist_item_noun}'),
-        checklist_item_noun: checklist_item_noun,
-        complete_count: complete_task_list_item_count,
-        total_count: task_list_items.count)
-    else
-      format(s_('Tasks|%{complete_count} of %{total_count} %{checklist_item_noun} completed'),
-        checklist_item_noun: checklist_item_noun,
-        complete_count: complete_task_list_item_count,
-        total_count: task_list_items.count)
-    end
+    count = task_list_items.count
+    completed_count = complete_task_list_item_count
+
+    message =
+      if short
+        ns_('Tasks|%{completedCount}/%{count} checklist item',
+          'Tasks|%{completedCount}/%{count} checklist items', count)
+      else
+        n_('%{completedCount} of %{count} checklist item completed',
+          '%{completedCount} of %{count} checklist items completed', count)
+      end
+
+    format(message, completedCount: completed_count, count: count)
   end
 
   # Return a short string that describes the current state of this Taskable's

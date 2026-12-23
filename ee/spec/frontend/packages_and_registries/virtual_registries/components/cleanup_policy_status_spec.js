@@ -17,7 +17,7 @@ describe('CleanupPolicyStatus', () => {
   const fullPath = 'testFullPath';
 
   const createComponent = ({
-    adminVirtualRegistryAbility = true,
+    readVirtualRegistryCleanupPolicyAbility = true,
     mockData = mockVirtualRegistriesCleanupPolicy(),
   } = {}) => {
     cleanupPolicyQueryHandler = jest.fn().mockResolvedValue(mockData);
@@ -33,7 +33,7 @@ describe('CleanupPolicyStatus', () => {
       provide: {
         fullPath,
         glAbilities: {
-          adminVirtualRegistry: adminVirtualRegistryAbility,
+          readVirtualRegistryCleanupPolicy: readVirtualRegistryCleanupPolicyAbility,
         },
       },
     });
@@ -84,8 +84,8 @@ describe('CleanupPolicyStatus', () => {
     });
   });
 
-  describe('adminVirtualRegistry ability', () => {
-    describe('when user has adminVirtualRegistry permission', () => {
+  describe('readVirtualRegistryCleanupPolicy ability', () => {
+    describe('when user has readVirtualRegistryCleanupPolicy permission', () => {
       beforeEach(async () => {
         createComponent();
         await waitForPromises();
@@ -100,9 +100,9 @@ describe('CleanupPolicyStatus', () => {
       });
     });
 
-    describe('when user does not have adminVirtualRegistry permission', () => {
+    describe('when user does not have readVirtualRegistryCleanupPolicy permission', () => {
       beforeEach(async () => {
-        createComponent({ adminVirtualRegistryAbility: false });
+        createComponent({ readVirtualRegistryCleanupPolicyAbility: false });
         await waitForPromises();
       });
 

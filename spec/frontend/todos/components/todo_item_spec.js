@@ -41,6 +41,11 @@ describe('TodoItem', () => {
     expect(wrapper.findComponent(TodoItemBody).exists()).toBe(true);
   });
 
+  it.each([false, true])('passes hideTargetName as %s to TodoItemBody', (hideTargetName) => {
+    createComponent({ hideTargetName });
+    expect(wrapper.findComponent(TodoItemBody).props('hideTargetName')).toBe(hideTargetName);
+  });
+
   it('renders TodoItemTimestamp component', () => {
     createComponent();
     expect(findTodoItemTimestamp().exists()).toBe(true);
@@ -66,11 +71,16 @@ describe('TodoItem', () => {
     });
   });
 
-  it('emits change event when TodoItemActions emits change', async () => {
-    createComponent();
-    const todoItemActions = wrapper.findComponent(TodoItemActions);
-    await todoItemActions.vm.$emit('change');
-    expect(wrapper.emitted('change')).toHaveLength(1);
+  describe('when TodoItemActions emits change', () => {
+    beforeEach(async () => {
+      createComponent();
+      const todoItemActions = wrapper.findComponent(TodoItemActions);
+      await todoItemActions.vm.$emit('change');
+    });
+
+    it('emits change event', () => {
+      expect(wrapper.emitted('change')).toHaveLength(1);
+    });
   });
 
   describe('multi-select checkbox', () => {
@@ -87,12 +97,38 @@ describe('TodoItem', () => {
         expect(wrapper.findComponent(GlFormCheckbox).exists()).toBe(true);
       });
 
-      it('emits select-change event when checkbox changes', async () => {
-        createComponent({ selectable: true });
-        const checkbox = wrapper.findComponent(GlFormCheckbox);
-        await checkbox.vm.$emit('change', true);
+      describe('when checkbox changes', () => {
+        beforeEach(async () => {
+          createComponent({ selectable: true });
+          const checkbox = wrapper.findComponent(GlFormCheckbox);
+          await checkbox.vm.$emit('change', true);
+        });
 
-        expect(wrapper.emitted('select-change')[0]).toEqual([MR_REVIEW_REQUEST_TODO.id, true]);
+        it('emits select-change event', () => {
+          expect(wrapper.emitted('select-change')[0]).toEqual([MR_REVIEW_REQUEST_TODO.id, true]);
+        });
+      });
+    });
+
+    describe('selected state background', () => {
+      describe('when `selected` is `true`', () => {
+        beforeEach(() => {
+          createComponent({ selectable: true, selected: true });
+        });
+
+        it('applies the selected background class', () => {
+          expect(wrapper.classes()).toContain('!gl-bg-strong');
+        });
+      });
+
+      describe('when `selected` is `false`', () => {
+        beforeEach(() => {
+          createComponent({ selectable: true, selected: false });
+        });
+
+        it('does not apply the selected background class', () => {
+          expect(wrapper.classes()).not.toContain('!gl-bg-strong');
+        });
       });
     });
   });

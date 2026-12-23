@@ -5,14 +5,6 @@ module WorkItems
     class BaseService < BaseContainerService
       include Gitlab::InternalEventsTracking
 
-      InvalidContainerForSaasError = ServiceResponse.error(
-        message: 'Work item types can only be modified at the root group level'
-      )
-
-      InvalidContainerForSelfManagedError = ServiceResponse.error(
-        message: 'Work item types can only be modified at the organization level'
-      )
-
       def initialize(container:, current_user: nil, params: {})
         super
       end
@@ -41,9 +33,13 @@ module WorkItems
       end
 
       def invalid_container_error
-        return InvalidContainerForSaasError if saas_feature?
+        message = if saas_feature?
+                    s_('WorkItem|Work item types can only be modified at the root group level')
+                  else
+                    s_('WorkItem|Work item types can only be modified at the organization level')
+                  end
 
-        InvalidContainerForSelfManagedError
+        ServiceResponse.error(message: message)
       end
 
       def validation_error_response(record)

@@ -40,7 +40,7 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
     end
 
     it 'succeeds to add to merge train' do
-      subject
+      add_to_merge_train
 
       merge_request.reload
 
@@ -55,7 +55,7 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
     end
 
     it 'does not add to merge train' do
-      subject
+      add_to_merge_train
 
       merge_request.reload
 
@@ -65,17 +65,17 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
 
   shared_examples 'it is already added to the merge train' do
     it 'returns error' do
-      expect(subject.error?).to be(true)
-      expect(subject.message).to be("Merge request is already set to Auto-Merge")
+      expect(add_to_merge_train.error?).to be(true)
+      expect(add_to_merge_train.message).to eq("Merge request is already set to Auto-Merge")
     end
 
     it 'leaves the existing car intact' do
-      expect { subject }.not_to change { merge_request.merge_train_car }
+      expect { add_to_merge_train }.not_to change { merge_request.merge_train_car }
     end
   end
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:add_to_merge_train) { service.execute }
 
     let(:params) { {} }
 
@@ -120,7 +120,7 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
               .and_call_original
           end
 
-          subject
+          add_to_merge_train
         end
       end
 
@@ -138,11 +138,11 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
               .and_call_original
           end
 
-          subject
+          add_to_merge_train
         end
 
         it 'waits to add to merge train' do
-          subject
+          add_to_merge_train
 
           merge_request.reload
 
@@ -177,7 +177,7 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
       end
 
       it 'returns error with no available strategy message' do
-        result = subject
+        result = add_to_merge_train
 
         expect(result).to be_error
         expect(result.message).to eq("No available merge train strategy")
@@ -190,7 +190,7 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
       it_behaves_like 'succeeds to add to merge train'
 
       it 'sets the squash merge request parameter' do
-        subject
+        add_to_merge_train
 
         merge_request.reload
 
@@ -204,7 +204,7 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
       it_behaves_like 'succeeds to add to merge train'
 
       it 'sets the squash merge request parameter' do
-        subject
+        add_to_merge_train
 
         merge_request.reload
 
@@ -220,7 +220,7 @@ RSpec.describe MergeTrains::AddMergeRequestService, feature_category: :continuou
       it_behaves_like 'fails to add to merge train'
 
       it 'returns a specific error message with failed reason' do
-        result = subject
+        result = add_to_merge_train
 
         expect(result).to be_error
         expect(result.message).to eq("Merge trains are not enabled for this project")

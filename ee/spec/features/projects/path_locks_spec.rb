@@ -20,91 +20,22 @@ RSpec.describe 'Path Locks', :js, feature_category: :source_code_management do
     wait_for_requests
   end
 
-  it 'locking folders' do
-    within '.tree-content-holder' do
-      click_link "encoding"
-    end
-
-    wait_for_requests
-
-    click_button 'Lock'
-
-    within_modal do
-      click_button 'Ok'
-    end
-
-    expect(page).to have_button('Unlock')
-  end
-
-  it 'locking files' do
-    page_tree = find('.tree-content-holder')
-
-    within page_tree do
-      click_link "VERSION"
-    end
-
-    within_testid('blob-controls') do
-      click_button 'File actions'
-      click_button 'Lock'
-    end
-
-    wait_for_requests
-
-    within_modal do
-      click_button 'Lock'
-    end
-
-    click_button 'File actions'
-    expect(page).to have_button('Unlock')
-
-    sign_in other_user
-    visit project_blob_path(project, File.join('master', 'VERSION'))
-    click_button 'File actions'
-    expect(page).to have_button('Unlock', disabled: true)
-  end
-
-  it 'unlocking files' do
-    within find('.tree-content-holder') do
-      click_link "VERSION"
-    end
-
-    within_testid('blob-controls') do
-      click_button 'File actions'
-      click_button 'Lock'
-    end
-
-    wait_for_requests
-
-    within_modal do
-      click_button 'Lock'
-    end
-
-    within_testid('blob-controls') do
-      click_button 'File actions'
-      click_button 'Unlock'
-    end
-
-    within_modal do
-      click_button 'Unlock'
-    end
-
-    click_button 'File actions'
-    expect(page).to have_link('Lock')
-  end
-
+  # The file and directory lock flows are covered by the frontend integration
+  # specs in ee/spec/frontend/integration/repository/path_locks_tree_spec.js
+  # and ee/spec/frontend/integration/repository/path_locks_blob_spec.js.
   it 'managing of lock list' do
     create :path_lock, path: 'encoding', user: user, project: project
 
     click_link "Locked files"
 
     within '.js-path-locks' do
-      expect(page).to have_content('encoding')
+      expect(page).to have_text('encoding')
     end
 
     click_link "Unlock"
 
     accept_gl_confirm('Are you sure you want to unlock encoding?')
 
-    expect(page).not_to have_content('encoding')
+    expect(page).to have_no_text('encoding')
   end
 end

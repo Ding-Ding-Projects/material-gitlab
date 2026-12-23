@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'webmock/rspec'
 
 RSpec.describe Gitlab::TaskHelpers do
   let(:repo) { 'https://gitlab.com/gitlab-org/gitlab-test.git' }
@@ -8,25 +9,25 @@ RSpec.describe Gitlab::TaskHelpers do
   let(:version) { '1.1.0' }
   let(:tag) { 'v1.1.0' }
 
-  subject { Class.new { include Gitlab::TaskHelpers }.new }
+  subject(:helper) { Class.new { include Gitlab::TaskHelpers }.new }
 
   describe '#checkout_or_clone_version' do
     before do
-      allow(subject).to receive(:run_command!)
+      allow(helper).to receive(:run_command!)
     end
 
     it 'checkout the version and reset to it' do
-      expect(subject).to receive(:get_version).with(version).and_call_original
-      expect(subject).to receive(:checkout_version).with(tag, clone_path, checkout_opts: [])
+      expect(helper).to receive(:get_version).with(version).and_call_original
+      expect(helper).to receive(:checkout_version).with(tag, clone_path, checkout_opts: [])
 
-      subject.checkout_or_clone_version(version: version, repo: repo, target_dir: clone_path)
+      helper.checkout_or_clone_version(version: version, repo: repo, target_dir: clone_path)
     end
 
     context "target_dir doesn't exist" do
       it 'clones the repo' do
-        expect(subject).to receive(:clone_repo).with(repo, clone_path, clone_opts: [])
+        expect(helper).to receive(:clone_repo).with(repo, clone_path, clone_opts: [])
 
-        subject.checkout_or_clone_version(version: version, repo: repo, target_dir: clone_path)
+        helper.checkout_or_clone_version(version: version, repo: repo, target_dir: clone_path)
       end
     end
 
@@ -36,65 +37,110 @@ RSpec.describe Gitlab::TaskHelpers do
       end
 
       it "doesn't clone the repository" do
-        expect(subject).not_to receive(:clone_repo)
+        expect(helper).not_to receive(:clone_repo)
 
-        subject.checkout_or_clone_version(version: version, repo: repo, target_dir: clone_path)
+        helper.checkout_or_clone_version(version: version, repo: repo, target_dir: clone_path)
       end
     end
 
     it 'accepts clone_opts' do
-      expect(subject).to receive(:clone_repo).with(repo, clone_path, clone_opts: %w[--depth 1])
+      expect(helper).to receive(:clone_repo).with(repo, clone_path, clone_opts: %w[--depth 1])
 
-      subject.checkout_or_clone_version(version: version, repo: repo, target_dir: clone_path, clone_opts: %w[--depth 1])
+      helper.checkout_or_clone_version(version: version, repo: repo, target_dir: clone_path, clone_opts: %w[--depth 1])
     end
   end
 
   describe '#clone_repo' do
     it 'clones the repo in the target dir' do
-      expect(subject)
+      expect(helper)
         .to receive(:run_command!).with(%W[#{Gitlab.config.git.bin_path} clone -- #{repo} #{clone_path}])
 
-      subject.clone_repo(repo, clone_path)
+      helper.clone_repo(repo, clone_path)
     end
 
     it 'accepts clone_opts' do
-      expect(subject)
+      expect(helper)
         .to receive(:run_command!).with(%W[#{Gitlab.config.git.bin_path} clone --depth 1 -- #{repo} #{clone_path}])
 
-      subject.clone_repo(repo, clone_path, clone_opts: %w[--depth 1])
+      helper.clone_repo(repo, clone_path, clone_opts: %w[--depth 1])
     end
   end
 
   describe '#checkout_version' do
     it 'clones the repo in the target dir' do
-      expect(subject)
+      expect(helper)
         .to receive(:run_command!).with(%W[#{Gitlab.config.git.bin_path} -C #{clone_path} config protocol.version 2])
-      expect(subject)
+      expect(helper)
         .to receive(:run_command!).with(%W[#{Gitlab.config.git.bin_path} -C #{clone_path} fetch --quiet origin #{tag}])
-      expect(subject)
+      expect(helper)
         .to receive(:run_command!).with(%W[#{Gitlab.config.git.bin_path} -C #{clone_path} checkout -f --quiet FETCH_HEAD --])
 
-      subject.checkout_version(tag, clone_path)
+      helper.checkout_version(tag, clone_path)
+    end
+  end
+
+  describe '#os_name' do
+    before do
+      allow(helper).to receive(:run_command).and_return(nil)
+      allow(File).to receive(:readable?).and_return(false)
+    end
+
+    it 'returns the lsb_release output' do
+      allow(helper).to receive(:run_command).with(%w[lsb_release -irs]).and_return("Ubuntu\n24.04\n")
+
+      expect(helper.os_name).to eq('Ubuntu 24.04')
+    end
+
+    context 'when a release file is readable' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:path, :content, :expected) do
+        '/etc/system-release' | 'Fedora release 40'                          | 'Fedora release 40'
+        '/etc/debian_version' | '12.5'                                       | 'Debian 12.5'
+        '/etc/SuSE-release'   | 'openSUSE 15.5'                              | 'openSUSE 15.5'
+        '/etc/os-release'     | %(NAME="Arch"\nPRETTY_NAME="Arch Linux"\n) | 'Arch Linux'
+      end
+
+      with_them do
+        before do
+          allow(File).to receive(:readable?).with(path).and_return(true)
+          allow(File).to receive(:read).with(path).and_return(content)
+        end
+
+        it 'returns the OS name from the file' do
+          expect(helper.os_name).to eq(expected)
+        end
+      end
+    end
+
+    it 'returns the macOS version' do
+      allow(helper).to receive(:run_command).with(%w[sw_vers -productVersion]).and_return('15.1')
+
+      expect(helper.os_name).to eq('Mac OS X 15.1')
+    end
+
+    it 'returns nil when the OS is unknown' do
+      expect(helper.os_name).to be_nil
     end
   end
 
   describe '#run_command' do
     it 'runs command and return the output' do
-      expect(subject.run_command(%w[echo it works!])).to eq("it works!\n")
+      expect(helper.run_command(%w[echo it works!])).to eq("it works!\n")
     end
 
     it 'returns empty string when command doesnt exist' do
-      expect(subject.run_command(%w[nonexistentcommand with arguments])).to eq('')
+      expect(helper.run_command(%w[nonexistentcommand with arguments])).to eq('')
     end
   end
 
   describe '#run_command!' do
     it 'runs command and return the output' do
-      expect(subject.run_command!(%w[echo it works!])).to eq("it works!\n")
+      expect(helper.run_command!(%w[echo it works!])).to eq("it works!\n")
     end
 
     it 'returns and exception when command exit with non zero code' do
-      expect { subject.run_command!(['bash', '-c', 'exit 1']) }.to raise_error Gitlab::TaskFailedError
+      expect { helper.run_command!(['bash', '-c', 'exit 1']) }.to raise_error Gitlab::TaskFailedError
     end
   end
 
@@ -193,17 +239,32 @@ RSpec.describe Gitlab::TaskHelpers do
     end
 
     with_them do
-      it { expect(subject.get_version(version)).to eq(result) }
+      it { expect(helper.get_version(version)).to eq(result) }
+    end
+  end
+
+  describe '#invoke_and_time_task' do
+    let(:task) { double(:task) } # rubocop:disable RSpec/VerifiedDoubles -- Rake is not loaded in fast_spec_helper
+
+    before do
+      stub_const('Rake::Task', { 'some:task' => task })
+    end
+
+    it 'invokes the task and prints its duration' do
+      expect(task).to receive(:invoke)
+
+      expect { helper.invoke_and_time_task('some:task') }
+        .to output(/`some:task` finished in \S+ seconds\n/).to_stdout
     end
   end
 
   describe '#say' do
     it 'writes the message to stdout with a trailing newline' do
-      expect { subject.say('hello') }.to output("hello\n").to_stdout
+      expect { helper.say('hello') }.to output("hello\n").to_stdout
     end
 
     it 'defaults to an empty line when no message is given' do
-      expect { subject.say }.to output("\n").to_stdout
+      expect { helper.say }.to output("\n").to_stdout
     end
   end
 end

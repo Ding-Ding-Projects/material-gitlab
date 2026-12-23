@@ -58,12 +58,22 @@ RSpec.describe Vulnerabilities::Removal::BackupService, feature_category: :vulne
       end
 
       def original_data_for(backup_record)
+        column_types = undecorated_model_for(backup_record.class.original_model)
+
         backup_record.class.data_columns.each_with_object({}) do |column, memo|
-          caster = backup_record.class.original_model.connection.lookup_cast_type_from_column(column)
+          caster = column_types.type_for_attribute(column.name)
           value = backup_record.data[column.name]
 
           memo[column.name] = caster.deserialize(value)
         end
+      end
+
+      # A bare model over the original table, so that enum and timezone attribute
+      # types declared on the original model do not interfere with the comparison
+      def undecorated_model_for(model)
+        Gitlab::Database::DynamicModelHelpers
+          .define_batchable_model(model.table_name, connection: model.connection)
+          .tap { |klass| klass.time_zone_aware_attributes = false }
       end
 
       def prepare_value_for_comparison(original_record, column)

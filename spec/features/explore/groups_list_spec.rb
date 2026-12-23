@@ -9,19 +9,17 @@ RSpec.describe 'Explore Groups page', :js, feature_category: :groups_and_project
   it 'renders all expected tabs', :aggregate_failures do
     visit(explore_groups_path)
 
-    expect(page).to have_selector('.gl-tab-nav-item', text: _('Active'))
-    expect(page).to have_selector('.gl-tab-nav-item', text: _('Inactive'))
+    expect(page).to have_css('.gl-tab-nav-item', text: _('Active'))
+    expect(page).to have_css('.gl-tab-nav-item', text: _('Inactive'))
   end
 
   context 'when there are groups to show' do
-    let_it_be(:group) { create(:group, created_at: 5.days.ago) }
+    let_it_be(:group) { create(:group, created_at: 5.days.ago, owners: user) }
     let_it_be(:public_group) { create(:group, :public, created_at: 4.days.ago) }
     let_it_be(:private_group) { create(:group, :private, created_at: 3.days.ago) }
     let_it_be(:empty_project) { create(:project, group: public_group) }
 
     before do
-      group.add_owner(user)
-
       sign_in(user)
 
       visit explore_groups_path
@@ -31,7 +29,7 @@ RSpec.describe 'Explore Groups page', :js, feature_category: :groups_and_project
     it 'shows groups user is member of' do
       expect(page).to have_content(group.full_name)
       expect(page).to have_content(public_group.full_name)
-      expect(page).not_to have_content(private_group.full_name)
+      expect(page).to have_no_content(private_group.full_name)
     end
 
     it 'filters groups' do
@@ -40,8 +38,8 @@ RSpec.describe 'Explore Groups page', :js, feature_category: :groups_and_project
       wait_for_requests
 
       expect(page).to have_content(group.full_name)
-      expect(page).not_to have_content(public_group.full_name)
-      expect(page).not_to have_content(private_group.full_name)
+      expect(page).to have_no_content(public_group.full_name)
+      expect(page).to have_no_content(private_group.full_name)
     end
 
     it 'renders page description' do

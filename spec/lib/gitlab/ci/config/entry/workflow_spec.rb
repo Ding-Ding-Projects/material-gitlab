@@ -159,6 +159,15 @@ RSpec.describe Gitlab::Ci::Config::Entry::Workflow, feature_category: :pipeline_
       end
     end
 
+    context 'when name is not a string' do
+      let(:workflow_hash) { { name: 123 } }
+
+      it 'returns error about invalid name' do
+        expect(config).not_to be_valid
+        expect(config.errors).to include('workflow name should be a string')
+      end
+    end
+
     context 'when name is nil' do
       let(:workflow_hash) { { name: nil } }
 

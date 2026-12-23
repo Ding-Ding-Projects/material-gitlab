@@ -9,6 +9,9 @@ module Mutations
             class Destroy < ::Mutations::VirtualRegistries::Registry::Upstream::Destroy
               graphql_name 'MavenVirtualRegistryUpstreamDelete'
 
+              authorize_granular_token permissions: :disassociate_maven_virtual_registry_upstream,
+                boundary_argument: :upstream_id, boundary: :group, boundary_type: :group
+
               argument :upstream_id,
                 ::Types::GlobalIDType[::VirtualRegistries::Packages::Maven::RegistryUpstream],
                 required: true,

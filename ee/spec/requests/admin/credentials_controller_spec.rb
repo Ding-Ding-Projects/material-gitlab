@@ -325,7 +325,7 @@ RSpec.describe Admin::CredentialsController, feature_category: :user_management 
           context 'when admin does not have permissions to revoke the credential' do
             before do
               allow(Ability).to receive(:allowed?).and_call_original
-              allow(Ability).to receive(:allowed?).with(admin, :log_in, :global).and_return(true)
+              allow(Ability).to receive(:allowed?).with(admin, :log_in).and_return(true)
               allow(Ability).to receive(:allowed?).with(admin, :revoke_personal_access_token,
                 personal_access_token).and_return(false)
             end

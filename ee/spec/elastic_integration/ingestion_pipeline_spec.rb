@@ -7,12 +7,10 @@ RSpec.describe 'Elastic Ingestion Pipeline', :sidekiq_inline, feature_category: 
   let_it_be(:project) { create(:project, maintainers: user) }
 
   let(:project_routing) { "project_#{project.id}" }
-  let(:group_routing) { "group_#{project.root_ancestor.id}" }
   let(:logger) { ::Gitlab::Elasticsearch::Logger.build }
   let(:bulk_indexer) { ::Search::Elastic::BulkIndexer.new(logger: logger) }
   let(:bookkeeping_service) { ::Elastic::ProcessBookkeepingService }
   let(:client) { Search::Elastic::Helper.default.client }
-  let(:embedding) { Array.new(768, 1.0) }
 
   before do
     allow(::Search::Elastic::BulkIndexer).to receive(:new).and_return(bulk_indexer)

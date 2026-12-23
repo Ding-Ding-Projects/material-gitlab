@@ -9,6 +9,11 @@ module Resolvers
 
     type Types::PathLockType, null: true
 
+    argument :path, GraphQL::Types::String,
+      required: false,
+      validates: { length: { maximum: 4096 } },
+      description: 'Return only locks on the path, its parent directories, or paths under it.'
+
     alias_method :project, :object
 
     def resolve_with_lookahead(**args)
@@ -26,7 +31,10 @@ module Resolvers
     end
 
     def find_path_locks(args)
-      apply_lookahead(project.path_locks)
+      path_locks = project.path_locks
+      path_locks = path_locks.related_to_path(args[:path]) if args[:path].present?
+
+      apply_lookahead(path_locks)
     end
 
     def path_lock_feature_enabled?

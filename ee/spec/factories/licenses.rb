@@ -4,6 +4,7 @@ FactoryBot.define do
   factory :license do
     transient do
       plan { nil }
+      expired_days_ago { nil }
       expired { false }
       trial { false }
       seats { nil }
@@ -14,11 +15,18 @@ FactoryBot.define do
     data do
       traits = []
       traits << :trial if trial
-      traits << :expired if expired
       traits << :cloud if cloud
-      traits << :recently_expired if recently_expired
+      dates = {}
 
-      build(:gitlab_license, *traits, plan: plan, seats: seats, subscription_name: subscription_name).export
+      if expired_days_ago
+        expires_at = expired_days_ago.days.ago.to_date
+        dates = { starts_at: expires_at - 30.days, expires_at: expires_at }
+      else
+        traits << :expired if expired
+        traits << :recently_expired if recently_expired
+      end
+
+      build(:gitlab_license, *traits, plan: plan, seats: seats, subscription_name: subscription_name, **dates).export
     end
 
     # Disable validations when creating an expired license key

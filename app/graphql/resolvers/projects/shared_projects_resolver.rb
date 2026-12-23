@@ -67,8 +67,7 @@ module Resolvers
           sort: args[:sort],
           min_access_level: args[:min_access_level],
           language_name: args[:programming_language_name],
-          active: args[:active],
-          organization: ::Current.organization
+          active: args[:active]
         }
       end
     end

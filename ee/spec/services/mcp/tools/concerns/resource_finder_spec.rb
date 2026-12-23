@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_server do
+  let(:not_found_error) { ::Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError }
+
   let(:test_class) do
     Class.new do
       include Mcp::Tools::Concerns::ResourceFinder
@@ -43,7 +45,7 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
 
         it 'raises error' do
           expect { find_work_item_in_parent }
-            .to raise_error(ArgumentError, "Work item ##{work_item_iid} not found")
+            .to raise_error(not_found_error, "Work item ##{work_item_iid} not found or inaccessible")
         end
       end
     end

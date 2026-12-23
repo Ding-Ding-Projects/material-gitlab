@@ -1,6 +1,5 @@
 <script>
-import { s__ } from '~/locale';
-
+import { DATA_PRIVACY_HEADINGS_DEFAULT } from '../constants';
 import DomainListCard from './domain_list_card.vue';
 import NetworkAccessSettingsForm from './network_access_settings_form.vue';
 
@@ -10,6 +9,10 @@ export default {
   components: {
     DomainListCard,
     NetworkAccessSettingsForm,
+  },
+
+  inject: {
+    dataPrivacyHeadings: { default: () => DATA_PRIVACY_HEADINGS_DEFAULT },
   },
 
   props: {
@@ -43,26 +46,46 @@ export default {
     'allow-project-extension-changed',
   ],
 
-  i18n: {
-    networkAccessHeading: s__('AiPowered|Network access'),
-    allowedDomainsHeading: s__('AiPowered|Allowed domains'),
-    blockedDomainsHeading: s__('AiPowered|Blocked domains'),
-    allowlist: s__('AiPowered|Allowlist'),
-    denylist: s__('AiPowered|Denylist'),
-    noAllowlistEntries: s__('AiPowered|No allowlist entries.'),
-    noDenylistEntries: s__('AiPowered|No denylist entries.'),
-    failedToLoadAllowlist: s__('AiPowered|Failed to load allowlist domains.'),
-    failedToLoadDenylist: s__('AiPowered|Failed to load denylist domains.'),
-    denylistDescription: s__(
-      'AiPowered|Domains in the denylist are always blocked, even if they appear in the allowlist.',
-    ),
+  computed: {
+    headingTag() {
+      return this.dataPrivacyHeadings.networkAccessHeadingTag;
+    },
+    headingClass() {
+      return this.dataPrivacyHeadings.networkAccessHeadingClass;
+    },
+    // Shows Allowed domains and Blocked domains as labels, not headings, so they stay out of the
+    // page outline of the redesigned layout. The list cards become the headings under Network access.
+    labelDomainLists() {
+      return this.dataPrivacyHeadings.labelDomainLists;
+    },
+    domainListTitleTag() {
+      return this.labelDomainLists ? 'p' : this.subheadingTag;
+    },
+    domainListCardTitleTag() {
+      // Without labels, each card sits under its Allowed domains or Blocked domains heading.
+      return this.labelDomainLists ? this.subheadingTag : this.headingTagBelow(2);
+    },
+    domainListTitleClass() {
+      return this.labelDomainLists ? 'gl-font-bold' : 'gl-heading-5';
+    },
+    subheadingTag() {
+      return this.headingTagBelow(1);
+    },
+  },
+
+  methods: {
+    headingTagBelow(levels) {
+      return `h${Number(this.headingTag[1]) + levels}`;
+    },
   },
 };
 </script>
 
 <template>
   <div class="gl-my-4">
-    <h3 class="gl-heading-4 gl-mb-5 gl-mt-6">{{ $options.i18n.networkAccessHeading }}</h3>
+    <component :is="headingTag" :class="headingClass" class="gl-mb-5">
+      {{ s__('AiPowered|Network access') }}
+    </component>
 
     <network-access-settings-form
       :include-recommended-allowed-domains="includeRecommendedAllowedDomains"
@@ -76,27 +99,37 @@ export default {
       @allow-project-extension-changed="$emit('allow-project-extension-changed', $event)"
     />
 
-    <h4 class="gl-heading-5 gl-mb-5">{{ $options.i18n.allowedDomainsHeading }}</h4>
+    <component :is="domainListTitleTag" :class="domainListTitleClass" class="gl-mb-5">
+      {{ s__('AiPowered|Allowed domains') }}
+    </component>
 
     <domain-list-card
       domain-type="ALLOWED"
-      :title="$options.i18n.allowlist"
-      :empty-state-text="$options.i18n.noAllowlistEntries"
-      :error-text="$options.i18n.failedToLoadAllowlist"
+      :title="s__('AiPowered|Allowlist')"
+      :empty-state-text="s__('AiPowered|No allowlist entries.')"
+      :error-text="s__('AiPowered|Failed to load allowlist domains.')"
       :group-full-path="groupFullPath"
+      :title-tag="domainListCardTitleTag"
       data-testid="allowlist-card"
     />
 
-    <h4 class="gl-heading-5 gl-mb-2 gl-mt-5">{{ $options.i18n.blockedDomainsHeading }}</h4>
+    <component :is="domainListTitleTag" :class="domainListTitleClass" class="gl-mb-2 gl-mt-5">
+      {{ s__('AiPowered|Blocked domains') }}
+    </component>
     <p class="gl-text-subtle">
-      {{ $options.i18n.denylistDescription }}
+      {{
+        s__(
+          'AiPowered|Domains in the denylist are always blocked, even if they appear in the allowlist.',
+        )
+      }}
     </p>
     <domain-list-card
       domain-type="DENIED"
-      :title="$options.i18n.denylist"
-      :empty-state-text="$options.i18n.noDenylistEntries"
-      :error-text="$options.i18n.failedToLoadDenylist"
+      :title="s__('AiPowered|Denylist')"
+      :empty-state-text="s__('AiPowered|No denylist entries.')"
+      :error-text="s__('AiPowered|Failed to load denylist domains.')"
       :group-full-path="groupFullPath"
+      :title-tag="domainListCardTitleTag"
       data-testid="denylist-card"
     />
   </div>

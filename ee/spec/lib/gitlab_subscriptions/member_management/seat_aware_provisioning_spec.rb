@@ -206,15 +206,6 @@ RSpec.describe GitlabSubscriptions::MemberManagement::SeatAwareProvisioning, fea
         .to receive(:seats_available_for?)
     end
 
-    shared_examples 'feature flag disabled behavior' do
-      it 'returns desired access level unchanged' do
-        expect(result.access_level).to eq(desired_access)
-        expect(result.adjusted?).to be false
-        expect(GitlabSubscriptions::MemberManagement::BlockSeatOverages)
-          .not_to have_received(:seats_available_for?)
-      end
-    end
-
     shared_examples 'seats available behavior' do
       before do
         allow(GitlabSubscriptions::MemberManagement::BlockSeatOverages)
@@ -266,8 +257,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::SeatAwareProvisioning, fea
             group_path: group.full_path,
             user_id: expected_user_id_in_log,
             requested_access_level: desired_access,
-            adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS,
-            feature_flag: 'bso_minimal_access_fallback'
+            adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS
           )
         )
       end
@@ -283,7 +273,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::SeatAwareProvisioning, fea
       end
     end
 
-    shared_examples 'BSO feature flag enabled behavior' do
+    shared_examples 'BSO enabled behavior' do
       context 'when seats are available' do
         include_examples 'seats available behavior'
       end
@@ -294,39 +284,11 @@ RSpec.describe GitlabSubscriptions::MemberManagement::SeatAwareProvisioning, fea
     end
 
     context 'when on SaaS', :saas do
-      context 'when bso_minimal_access_fallback feature flag is disabled for the group' do
-        before do
-          stub_feature_flags(bso_minimal_access_fallback: false)
-        end
-
-        include_examples 'feature flag disabled behavior'
-      end
-
-      context 'when bso_minimal_access_fallback feature flag is enabled for the group' do
-        before do
-          stub_feature_flags(bso_minimal_access_fallback: group.root_ancestor)
-        end
-
-        include_examples 'BSO feature flag enabled behavior'
-      end
+      include_examples 'BSO enabled behavior'
     end
 
     context 'when on self-managed' do
-      context 'when bso_minimal_access_fallback feature flag is disabled instance-wide' do
-        before do
-          stub_feature_flags(bso_minimal_access_fallback: false)
-        end
-
-        include_examples 'feature flag disabled behavior'
-      end
-
-      context 'when bso_minimal_access_fallback feature flag is enabled instance-wide' do
-        before do
-          stub_feature_flags(bso_minimal_access_fallback: true)
-        end
-
-        include_examples 'BSO feature flag enabled behavior'
-      end
+      include_examples 'BSO enabled behavior'
     end
 
     context 'when BSO is not enabled' do
@@ -352,10 +314,8 @@ RSpec.describe GitlabSubscriptions::MemberManagement::SeatAwareProvisioning, fea
 
     subject(:track_and_audit) { instance.track_and_audit_minimal_access_provisioning(group, invitee, desired_access) }
 
-    context 'when bso_minimal_access_fallback feature flag is disabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: false)
-      end
+    context 'when member is nil' do
+      let(:invitee) { nil }
 
       it 'does not audit event' do
         track_and_audit
@@ -372,120 +332,129 @@ RSpec.describe GitlabSubscriptions::MemberManagement::SeatAwareProvisioning, fea
       end
     end
 
-    context 'when bso_minimal_access_fallback feature flag is enabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: true)
+    describe '#audit_minimal_access_role_adjustment' do
+      it 'audits event', :aggregate_failures do
+        track_and_audit
+
+        event = AuditEventReader.last
+        expect(event.author.name).to eq('(System)')
+        expect(event.entity).to eq(group)
+        expect(event.target_id).to eq(user.id)
+        expect(event.details[:custom_message]).to eq(
+          'Assigned Minimal Access due to seat limit with restricted access.'
+        )
+        expect(event.details[:member_id]).to eq(invitee.id)
+        expect(event.details[:user_id]).to eq(user.id)
+        expect(event.details[:user_state]).to eq('active')
+        expect(event.details[:requested_access_level]).to eq(::Gitlab::Access::DEVELOPER)
+        expect(event.details[:event_name]).to eq('group_minimal_access_role_adjusted_seat_limit')
       end
 
-      context 'when member is nil' do
-        let(:invitee) { nil }
+      context 'when the user is blocked' do
+        let(:user) { create(:user, :blocked) }
 
-        it 'does not audit event' do
+        it 'includes the user state in the audit event' do
           track_and_audit
 
-          expect(AuditEventReader.count).to eq(0)
+          expect(AuditEventReader.last.details[:user_state]).to eq('blocked')
         end
+      end
 
-        it 'does not write to cache' do
+      context 'when the user is deactivated' do
+        let(:user) { create(:user, :deactivated) }
+
+        it 'includes the user state in the audit event' do
+          track_and_audit
+
+          expect(AuditEventReader.last.details[:user_state]).to eq('deactivated')
+        end
+      end
+
+      context 'when the member has no user' do
+        let!(:member) { create(:group_member, :invited, group: group) }
+
+        it 'passes a nil user state to the audit service' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(additional_details: hash_including(user_state: nil))
+          )
+
+          track_and_audit
+        end
+      end
+
+      it 'audits event with extra parameters' do
+        instance.track_and_audit_minimal_access_provisioning(
+          group, invitee, desired_access, { scim_group_uid: 'test-uid' }
+        )
+
+        event = AuditEventReader.last
+        expect(event.details[:scim_group_uid]).to eq('test-uid')
+      end
+    end
+
+    describe '#track_minimal_access_provisioning' do
+      let(:root_namespace) { group }
+      let(:user_identifier) { member.user_id }
+      let(:redis_root_groups_key) { "seat_aware_provisioning:group:{#{current_date}}" }
+      let(:redis_users_key) { "seat_aware_provisioning:group:#{root_namespace.id}:{#{current_date}}" }
+
+      context 'when on self-managed' do
+        it 'writes to instance scoped cache' do
           track_and_audit
 
           ::Gitlab::Redis::SharedState.with do |redis|
-            expect(redis.exists?(redis_instance_key)).to be false
+            expect(redis.sismember(redis_instance_key, user_identifier.to_s)).to be true
           end
         end
-      end
 
-      describe '#audit_minimal_access_role_adjustment' do
-        it 'audits event', :aggregate_failures do
+        it 'sets a TTL to instance scoped cache' do
           track_and_audit
 
-          event = AuditEventReader.last
-          expect(event.author.name).to eq('(System)')
-          expect(event.entity).to eq(group)
-          expect(event.target_id).to eq(user.id)
-          expect(event.details[:custom_message]).to eq(
-            'Assigned Minimal Access due to seat limit with restricted access.'
-          )
-          expect(event.details[:member_id]).to eq(invitee.id)
-          expect(event.details[:user_id]).to eq(user.id)
-          expect(event.details[:requested_access_level]).to eq(::Gitlab::Access::DEVELOPER)
-          expect(event.details[:event_name]).to eq('group_minimal_access_role_adjusted_seat_limit')
+          ::Gitlab::Redis::SharedState.with do |redis|
+            expect(redis.ttl(redis_instance_key)).to be_within(1.second).of(72.hours)
+          end
         end
 
-        it 'audits event with extra parameters' do
-          instance.track_and_audit_minimal_access_provisioning(
-            group, invitee, desired_access, { scim_group_uid: 'test-uid' }
-          )
+        it 'does not write to namespace scoped caches' do
+          track_and_audit
 
-          event = AuditEventReader.last
-          expect(event.details[:scim_group_uid]).to eq('test-uid')
+          ::Gitlab::Redis::SharedState.with do |redis|
+            expect(redis.sismember(redis_root_groups_key, group.id.to_s)).to be false
+            expect(redis.sismember(redis_users_key, user_identifier.to_s)).to be false
+          end
         end
+
+        it_behaves_like 'rescues and logs Redis error'
       end
 
-      describe '#track_minimal_access_provisioning' do
-        let(:root_namespace) { group }
-        let(:user_identifier) { member.user_id }
-        let(:redis_root_groups_key) { "seat_aware_provisioning:group:{#{current_date}}" }
-        let(:redis_users_key) { "seat_aware_provisioning:group:#{root_namespace.id}:{#{current_date}}" }
+      context 'when on SaaS', :saas do
+        it 'writes to namespace scoped caches' do
+          track_and_audit
 
-        context 'when on self-managed' do
-          it 'writes to instance scoped cache' do
-            track_and_audit
-
-            ::Gitlab::Redis::SharedState.with do |redis|
-              expect(redis.sismember(redis_instance_key, user_identifier.to_s)).to be true
-            end
+          ::Gitlab::Redis::SharedState.with do |redis|
+            expect(redis.sismember(redis_root_groups_key, group.id.to_s)).to be true
+            expect(redis.sismember(redis_users_key, user_identifier.to_s)).to be true
           end
-
-          it 'sets a TTL to instance scoped cache' do
-            track_and_audit
-
-            ::Gitlab::Redis::SharedState.with do |redis|
-              expect(redis.ttl(redis_instance_key)).to be_within(1.second).of(72.hours)
-            end
-          end
-
-          it 'does not write to namespace scoped caches' do
-            track_and_audit
-
-            ::Gitlab::Redis::SharedState.with do |redis|
-              expect(redis.sismember(redis_root_groups_key, group.id.to_s)).to be false
-              expect(redis.sismember(redis_users_key, user_identifier.to_s)).to be false
-            end
-          end
-
-          it_behaves_like 'rescues and logs Redis error'
         end
 
-        context 'when on SaaS', :saas do
-          it 'writes to namespace scoped caches' do
-            track_and_audit
+        it 'sets a TTL to namespace scoped caches' do
+          track_and_audit
 
-            ::Gitlab::Redis::SharedState.with do |redis|
-              expect(redis.sismember(redis_root_groups_key, group.id.to_s)).to be true
-              expect(redis.sismember(redis_users_key, user_identifier.to_s)).to be true
-            end
+          ::Gitlab::Redis::SharedState.with do |redis|
+            expect(redis.ttl(redis_root_groups_key)).to be_within(1.second).of(72.hours)
+            expect(redis.ttl(redis_users_key)).to be_within(1.second).of(72.hours)
           end
-
-          it 'sets a TTL to namespace scoped caches' do
-            track_and_audit
-
-            ::Gitlab::Redis::SharedState.with do |redis|
-              expect(redis.ttl(redis_root_groups_key)).to be_within(1.second).of(72.hours)
-              expect(redis.ttl(redis_users_key)).to be_within(1.second).of(72.hours)
-            end
-          end
-
-          it 'does not write to instance scoped cache' do
-            track_and_audit
-
-            ::Gitlab::Redis::SharedState.with do |redis|
-              expect(redis.sismember(redis_instance_key, user_identifier.to_s)).to be false
-            end
-          end
-
-          it_behaves_like 'rescues and logs Redis error'
         end
+
+        it 'does not write to instance scoped cache' do
+          track_and_audit
+
+          ::Gitlab::Redis::SharedState.with do |redis|
+            expect(redis.sismember(redis_instance_key, user_identifier.to_s)).to be false
+          end
+        end
+
+        it_behaves_like 'rescues and logs Redis error'
       end
     end
   end

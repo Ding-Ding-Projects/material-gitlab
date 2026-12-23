@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Troubleshoot common issues with the GitLab Duo Agent Platform, including flows, permissions, and push rule configuration.
 title: Troubleshooting the GitLab Duo Agent Platform
 ---
@@ -20,14 +20,9 @@ These logs can contain troubleshooting information.
 
 If you are trying to run a flow but it's not visible in the GitLab UI:
 
-1. Ensure you have at least Developer role in the project.
+1. Ensure you have at least the Developer role in the project.
 1. Ensure GitLab Duo is [turned on and flows are allowed to execute](../gitlab_duo/turn_on_off.md).
 1. Ensure the group you are in has been given permission [to use flows](../../administration/gitlab_duo/configure/access_control.md).
-1. If the top-level group is configured correctly but flows are not visible for an individual project:
-   1. Go to the project.
-   1. Select **AI** > **Flows**.
-   1. In the upper-right corner, select **Enable flow from group**.
-   1. Select a flow, then select **Enable**.
 
 1. If it still does not work:
    1. Disable the affected flow in the top-level group and save the configuration.
@@ -41,12 +36,12 @@ you might get the error: `Error in creating workload: Insufficient permissions t
 
 To fix this issue:
 
-1. Go to the top-level group.
-1. Select **Settings** > **General**.
-1. Expand **GitLab Duo features**.
-1. Under **Flow execution**, identify the foundational flows you want to turn on.
-1. Disable the flows in the top-level group and save the configuration.
-1. Enable the same flows in the top-level group and save the configuration.
+1. Go to the GitLab Duo settings of the top-level group:
+   - On GitLab.com, select {{< ui text="Settings" >}} > {{< ui text="GitLab Duo" >}}, then select {{< ui text="AiPowered|Change configuration" >}}.
+   - On GitLab Self-Managed, select {{< ui text="Settings" >}} > {{< ui text="General" >}} and expand {{< ui text="GitLab Duo features" >}}.
+1. Under {{< ui text="DuoAgentPlatform|Flow execution" >}}, in the {{< ui text="DuoAgentPlatform|Foundational flows" >}} list, clear the checkbox for each flow
+   you want to turn on, and select {{< ui text="Save changes" >}}.
+1. Go back to the GitLab Duo settings, select the same checkboxes, and select {{< ui text="Save changes" >}}.
 1. Wait a few minutes for the setting to propagate across projects in the group.
 
 ## Error: `Your request was valid but Workflow failed to complete it`
@@ -60,6 +55,27 @@ in a repository with no commits.
 
 To fix this issue, push an initial commit to the project before you run a flow.
 For example, add a `README.md` file.
+
+## Error: `Workflow could not use your token to connect to your GitLab instance`
+
+When you use the GitLab Duo Agent Platform in the GitLab Duo CLI or your IDE, you might get the error:
+`Workflow could not use your token to connect to your GitLab instance.`
+
+This issue can occur when:
+
+- You are using a GitLab Duo Agent Platform trial.
+- You selected a frontier model that is not included in trials.
+- You are using an earlier version of the GitLab Duo CLI or your editor extension.
+
+To resolve this issue, either:
+
+- Select another available model. For more information, see
+  [model selection](model_selection.md#select-a-model-for-a-feature).
+- [Buy GitLab Credits](../../subscriptions/gitlab_credits.md#buy-gitlab-credits).
+
+To get a more detailed error message, update the GitLab Duo CLI or your editor extension to the latest version.
+
+For more information, see [GitLab Duo Agent Platform trials](../../subscriptions/free_trials.md#gitlab-duo-agent-platform-trials).
 
 ## Session is stuck in created state
 
@@ -82,7 +98,7 @@ To configure push rules for a project:
 
 1. Find the email address associated with the service account:
    1. In the upper-right corner, select **Admin**.
-   1. Select **Overview** > **Users** and search for the account associated with the flow.
+   1. In the left sidebar, select **Instance overview** > **Users** and search for the account associated with the flow.
       The account follows the pattern `duo-[flow-name]-[top-level-group-name]`.
    1. Locate the service account user and copy the email address.
 
@@ -93,10 +109,13 @@ To configure push rules for a project:
    1. In **Commit author's email**, add a regular expression that allows the email address you just copied.
    1. Select **Save push rules**.
 
-1. Allow the `duo/feature/` branch prefix:
+1. Allow the `duo/` and `duo-developer-backup/` branch prefixes:
    1. In the **Push rules** section, find **Branch name**.
-   1. Add a regular expression that allows branches starting with ^duo/(fix|feature|refactor|docs/).*
-      For example: `^(duo/feature)/.*$`
+   1. Add a regular expression that allows branches starting with `duo/fix/`, `duo/feature/`,
+      `duo/update/`, `duo/refactor/`, or `duo/docs/`.
+      The Developer Flow also pushes a `duo-developer-backup/` branch before it force-pushes,
+      so allow that prefix too.
+      For example: `^(duo/(fix|feature|update|refactor|docs)/.*|duo-developer-backup/.*)`
    1. Select **Save push rules**.
 
 To create push rules for the instance:
@@ -106,17 +125,30 @@ To create push rules for the instance:
 1. Follow the previous steps to allow **Commit author's email** and **Branch name**.
 1. Select **Save push rules**.
 
-## Job for a flow does not start or is stuck at `Starting job`
+## A flow's job or session fails to start
 
-If a job for a flow never starts, or the job is stuck at `Starting job`, no runner is available to pick up the job.
+If a job for a flow never starts, or the job is stuck at `Starting job`, no runner is available to
+pick up the job. While the job waits for a runner, the session page (**AI** > **Sessions**) shows
+`Starting job` and no alert. The session fails when the job fails. GitLab fails the job when it
+drops a job that no runner picks up (`stuck_or_timeout_failure`), or when a project or subgroup
+runner with the `gitlab--duo` tag takes the job (`Duo Workflow cannot run on this runner`).
+In both cases, the `Session failed to start` alert appears.
+
+If the job fails right away with no job log, check the runner scope requirement in the following list.
+
 Flows run on runners that meet the following requirements:
 
 - The runner has the `gitlab--duo` tag.
 - The runner uses an executor that supports Docker images, like `docker`,
   `docker-autoscaler`, or `kubernetes`. The `shell` executor is not supported.
 - The runner is an instance runner or a group runner assigned to the top-level group.
-  Runners scoped to a subgroup or project do not pick up flow jobs unless the
-  `duo_runner_restrictions` feature flag is turned off.
+
+The `duo_runner_restrictions` feature flag is on by default.
+With the flag on, a project or subgroup runner that has the `gitlab--duo` tag
+can take the flow job.
+GitLab then fails the job with the status `Duo Workflow cannot run on this runner`,
+shows `Duo Agent Platform cannot run on this runner` on the job page, and writes no job log.
+GitLab does not offer the job to another runner.
 
 To resolve this issue:
 
@@ -124,9 +156,25 @@ To resolve this issue:
    are turned on for the project. Hosted runners meet all of the requirements by default.
 1. If you use your own runners, confirm that at least one runner meets the requirements:
    1. In the top bar, select **Search or go to** and find your project or top-level group.
-   1. In the left sidebar, select **Build** > **Runners**.
+   1. In the left sidebar:
+      - For a group, select **Build** > **Runners**.
+      - For a project, select **Settings** > **CI/CD**, then expand **Runners**.
    1. Confirm that a runner with the `gitlab--duo` tag is online.
+1. Optional. [Verify the runner configuration](flows/execution/_index.md#verify-the-runner-configuration)
+   from project settings, which checks the tag, executor, and scope together.
+1. If a project runner or a subgroup runner has the `gitlab--duo` tag, remove the tag.
+   On GitLab Self-Managed, you can also turn off the `duo_runner_restrictions` feature flag.
+   A job that already failed stays failed, so run the flow again.
 1. If no runner meets the requirements, [configure a runner to execute flows](flows/execution/_index.md#configure-runners-to-execute-flows).
+
+If a runner meets all of the requirements but jobs still do not start, check the following:
+
+- The namespace has used all of its [compute minutes](../../ci/pipelines/instance_runner_compute_minutes.md#enforcement),
+  which also removes access to hosted runners. A used-up quota can therefore look like a runner
+  availability problem.
+- The top-level group [restricts access by IP address](../group/access_and_permissions.md#restrict-group-access-by-ip-address).
+  Hosted runners use dynamic IP addresses that cannot be added to an allowlist, so they cannot run
+  flows for that group. Instead, configure your own runner at the top-level group.
 
 ## Error: `Something went wrong while requesting a review from GitLab Duo`
 
@@ -197,19 +245,54 @@ In GitLab 18.9 and later, you might get a namespace-related error.
 
 To resolve this issue, [set a default GitLab Duo namespace](../profile/preferences.md#set-a-default-gitlab-duo-namespace).
 
+## Service account remains a project member after foundational flows are turned off
+
+After you turn off foundational flows, the service account for a flow might remain a member of projects in the group.
+
+In GitLab 19.5.10, 19.6.3, and 19.7, GitLab removes the service account from projects
+when you turn off foundational flows.
+In earlier versions, the service account remains a member of the projects.
+
+In some cases, the service account remains a member of a project in these versions too.
+For example, GitLab cannot remove the service account if the flow was turned off
+for the top-level group in an earlier version.
+
+A remaining membership does not show that the service account accessed the project.
+To check for activity, see [investigate activity by a service account](composite_identity.md#investigate-activity-by-a-service-account).
+
+To check whether the service account is a member of a project:
+
+1. In the top bar, select **Search or go to** and find your project.
+1. In the left sidebar, select **Manage** > **Members**.
+1. Search for the service account username, similar to `duo-<flow_name>-<top_level_group_name>`.
+1. In the **Source** column, check where the membership comes from.
+
+GitLab adds foundational flow service accounts as direct members of each project.
+If the **Source** column shows a parent group, someone added the service account to that group.
+Remove the service account from that group.
+
+To remove the service account, [remove the member from each project](../project/members/_index.md#remove-a-member-from-a-project).
+GitLab adds the service account to the project again when you turn on the flow again or when the flow runs in the project.
+
+You can also [delete the service account](../profile/service_accounts.md#delete-a-service-account) from the top-level group.
+Before you delete the service account, collect any data you need.
+
 ## Error: `SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)`
 
-On GitLab Self-Managed instances that use custom or self-signed CA certificates, this message might display when GitLab Duo Agent Platform jobs fail during
-the initial `git clone` (the `get_sources` phase).
+On GitLab Self-Managed instances that use custom or self-signed CA certificates, this message might display
+when a `git` command in a CI/CD job script runs without your CA, because the job image does not trust the CA
+and `GIT_SSL_CAINFO` is not set.
 
-This happens because GitLab Duo Agent Platform jobs set `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`
-to harden the agent sandbox. These variables prevent Git from reading system and global configuration files.
-This breaks the runner's mechanism for injecting CA certificate paths during `get_sources`.
+If the runner trusts your CA through its `tls-ca-file` setting or its host certificate store,
+`get_sources` succeeds.
+In a flow, the job script hides this message,
+and GitLab Duo CLI reports `UNABLE_TO_VERIFY_LEAF_SIGNATURE` instead.
 
-CI/CD jobs that do not execute flows are not affected. This issue is specific to workload pipelines for the GitLab Duo Agent Platform.
-
-To resolve this issue, in the [`config.toml`](https://docs.gitlab.com/runner/configuration/advanced-configuration/) file, set the `GIT_SSL_CAINFO` environment variable at the runner level,
-and mount the CA certificate into the container:
+To resolve this issue when the
+[sandbox is not applied](environment_sandbox.md#when-the-sandbox-is-applied),
+set the `GIT_SSL_CAINFO` environment variable at the runner level
+in the [`config.toml`](https://docs.gitlab.com/runner/configuration/advanced-configuration/) file.
+Then mount the CA certificate into the container:
 
 ```toml
 [[runners]]
@@ -223,6 +306,8 @@ The file must be a PEM-formatted CA bundle that contains your root CA and any in
 
 You might expect to set this as a CI/CD variable, but custom CI/CD variables are
 [not available](flows/execution/execution-variables.md#custom-cicd-variables) in GitLab Duo Agent Platform jobs.
+You also cannot set it as a [flow variable](flows/custom.md#manage-flow-variables),
+because keys that start with `GIT_` or `NODE_` are reserved.
 You must use the runner's `config.toml` `environment` directive instead.
 
 To connect GitLab Duo CLI to your GitLab instance over a custom CA, add `NODE_EXTRA_CA_CERTS`
@@ -238,9 +323,53 @@ to the same `environment` line:
     volumes = ["/path/to/your/ca-bundle.crt:/etc/gitlab-runner/certs/ca.crt:ro"]
 ```
 
-If the GitLab Duo CLI runs in the Anthropic Sandbox Runtime (SRT), runner `environment` variables might not reach it. If TLS errors persist after this change, in your `agent-config.yml`, in the `setup_script`, set `NODE_EXTRA_CA_CERTS` instead. The `setup_script` runs inside the container and is not filtered by the sandbox.
+The GitLab Duo CLI runs inside the Anthropic Sandbox Runtime (SRT), which starts with an
+empty environment. When the following certificate, proxy, and locale variables are set in the job,
+they are forwarded into the sandbox:
 
-The `GIT_SSL_CAINFO` variable addresses Git operations that occur before the GitLab Duo CLI starts. For GitLab Duo CLI certificate configuration, see [certificate errors](../gitlab_duo_cli/use.md#certificate-errors).
+- `NODE_EXTRA_CA_CERTS`
+- `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`
+- The lowercase equivalents `http_proxy`, `https_proxy`, and `no_proxy`
+- `LANG` and `LC_ALL`, so the sandbox keeps the locale of the image
+
+Set these variables in the runner's `environment` directive, or export them in the
+`setup_script` of your `agent-config.yml` file. Other variables are not forwarded.
+
+In GitLab 19.4 and earlier, the sandbox does not forward these variables, so neither route reaches it.
+In GitLab 19.5 and later, the sandbox forwards them.
+
+These variables apply to all Node.js network traffic in the sandbox, not only to
+connections to your GitLab instance. `NODE_EXTRA_CA_CERTS` points to a file, so mount the
+CA certificate into the container as shown earlier.
+
+`NODE_TLS_REJECT_UNAUTHORIZED` is not forwarded, because setting it to `0` turns off TLS
+verification. Use `NODE_EXTRA_CA_CERTS` instead.
+
+When the sandbox is not applied, the runner's `environment` also reaches the tools the flow runs:
+
+- `git` reads `GIT_SSL_CAINFO`.
+- `glab` reads `SSL_CERT_FILE` or `CA_CERT`.
+- `curl` reads `SSL_CERT_FILE` or `CURL_CA_BUNDLE`.
+
+When the sandbox is applied, the job log shows `SRT sandbox test successful`.
+`GIT_SSL_CAINFO` and `SSL_CERT_FILE` are not forwarded into it, so `git`, `glab`, and `curl`
+fail with certificate errors even when GitLab Duo CLI connects.
+
+To fix these errors, add your CA to the image's system trust store:
+
+- Mount a read-only PEM bundle with the image's root certificates and your CA at the image's
+  bundle path. The default image uses `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`.
+- Build an image with your CA in its trust store.
+- If the job runs as root, as the default image does, mount your CA file into the container.
+  Then, in the `setup_script` of your `agent-config.yml` file, copy it to
+  `/etc/pki/ca-trust/source/anchors/` and run `update-ca-trust`.
+
+With the sandbox applied, also use a DNS name for the GitLab `external_url`, not an IP address.
+With an IP address, GitLab Duo CLI fails to connect over WebSocket with a hostname mismatch error,
+even when the certificate's subject alternative name covers the IP address.
+
+For GitLab Duo CLI certificate configuration,
+see [certificate errors](../gitlab_duo_cli/use.md#certificate-errors).
 
 ## Connection fails with WebSocket error `1006` or `404`
 
@@ -289,14 +418,9 @@ configure both of the following:
 - Add the proxy's [CA certificate](#custom-ca-certificate).
 
 The GitLab Duo CLI, the GitLab Duo plugin for JetBrains IDEs, and GitLab for Visual Studio
-have two known issues:
+have one known issue. If the proxy URL uses `https://`, the WebSocket connection fails.
+Use an `http://` proxy URL if possible.
 
-- If the proxy URL uses `https://`, the WebSocket connection fails.
-  Use an `http://` proxy URL if possible.
-- These clients cannot present a client certificate for mTLS.
-
-For more information, see
-[issue 2527](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/work_items/2527).
 GitLab for VS Code is not affected.
 
 ## Troubleshooting in your IDE

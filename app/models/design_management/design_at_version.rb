@@ -8,8 +8,9 @@ module DesignManagement
     include GlobalID::Identification
     include Gitlab::Utils::StrongMemoize
 
-    attr_reader :version
-    attr_reader :design
+    attr_reader :version, :design
+
+    delegate :project, to: :design, allow_nil: true
 
     validates :version, presence: true
     validates :design, presence: true

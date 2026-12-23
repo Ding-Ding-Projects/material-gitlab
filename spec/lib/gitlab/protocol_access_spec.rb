@@ -42,7 +42,7 @@ RSpec.describe Gitlab::ProtocolAccess, feature_category: :source_code_management
         end
       end
 
-      it do
+      it 'returns whether the protocol is allowed by the instance and namespace settings' do
         is_expected.to be(expected_result)
       end
     end

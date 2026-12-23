@@ -25,11 +25,14 @@ RSpec.describe Gitlab::Llm::AiGateway::CodeSuggestionsClient, feature_category: 
   let(:code) { 200 }
   let(:cloud_connector_code_suggestions_url) { 'https://cloud-connector.gitlab.com/v4/code/suggestions' }
   let(:feature_setting) { nil }
-  let(:organization_id) { user.governing_namespace&.organization_id }
-  let(:governing_namespace_id) { user.governing_namespace&.id }
+  let(:organization_id) { ::Ai::UserAuthorizer.for(user).governing_namespace&.organization_id }
+  let(:governing_namespace_id) { ::Ai::UserAuthorizer.for(user).governing_namespace&.id }
 
   before do
-    allow(user).to receive_messages(governing_namespace: group, allowed_to_use: auth_response)
+    allow(user).to receive_messages(allowed_to_use: auth_response)
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:governing_namespace).and_return(group)
+    end
     allow(Gitlab::AiGateway).to receive_messages(
       self_hosted_url: 'http://local-aigw:5052',
       cloud_connector_url: 'https://cloud-connector.gitlab.com',
@@ -113,15 +116,16 @@ RSpec.describe Gitlab::Llm::AiGateway::CodeSuggestionsClient, feature_category: 
       let(:governing_namespace_id) { nil }
 
       before do
-        allow(user).to receive(:governing_namespace).and_return(nil)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(nil)
+        end
       end
 
       include_context 'with tests requests'
     end
 
-    context 'when the v4 code completion endpoint is enabled' do
+    context 'when the request succeeds' do
       before do
-        stub_feature_flags(code_completion_v4_endpoint: true)
         stub_request(:post, /#{Gitlab::AiGateway.url}/).to_return(
           status: 200,
           body: body.to_json,
@@ -142,8 +146,9 @@ RSpec.describe Gitlab::Llm::AiGateway::CodeSuggestionsClient, feature_category: 
     end
   end
 
-  describe '#direct_access_token', :with_cloud_connector do
+  describe '#direct_access_token', :with_cloud_connector, :clean_gitlab_redis_rate_limiting do
     include StubRequests
+    include DbKeyBaseHelpers
 
     let(:expected_token) { 'user token' }
     let(:expires_at) { 1.hour.from_now.to_i }
@@ -182,14 +187,6 @@ RSpec.describe Gitlab::Llm::AiGateway::CodeSuggestionsClient, feature_category: 
 
       it { is_expected.to match({ status: :success, token: expected_token, expires_at: expires_at }) }
 
-      context 'when the code_suggestions_direct_access_cloud_connected feature flag is disabled' do
-        before do
-          stub_feature_flags(code_suggestions_direct_access_cloud_connected: false)
-        end
-
-        it { is_expected.to match({ status: :success, token: expected_token, expires_at: expires_at }) }
-      end
-
       context 'when there is no self-hosted AI Gateway' do
         before do
           allow(Gitlab::AiGateway).to receive(:self_hosted_url).and_return(nil)
@@ -213,10 +210,8 @@ RSpec.describe Gitlab::Llm::AiGateway::CodeSuggestionsClient, feature_category: 
       end
     end
 
-    context 'when minting the token on SaaS' do
+    context 'when minting the token on SaaS', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-
         allow(Gitlab::AiGateway).to receive(:headers).and_call_original
 
         stub_request(:post, auth_url).to_return(
@@ -276,24 +271,127 @@ RSpec.describe Gitlab::Llm::AiGateway::CodeSuggestionsClient, feature_category: 
 
         expect(a_request(:post, cloud_connector_auth_endpoint_url)).to have_been_made
       end
+    end
 
-      context 'when the code_suggestions_direct_access_cloud_connected feature flag is disabled' do
-        before do
-          stub_feature_flags(code_suggestions_direct_access_cloud_connected: false)
+    context 'when the minted token is cached', :use_clean_rails_memory_store_caching, :freeze_time do
+      def encrypted_with_token_nonce?(value)
+        value != expected_token &&
+          value != Gitlab::CryptoHelper.aes256_gcm_encrypt(expected_token) &&
+          Authn::TokenField::EncryptionHelper.decrypt_token(value) == expected_token
+      end
+
+      it 'mints once for repeated calls by the same user', :aggregate_failures do
+        first = described_class.new(user).direct_access_token
+        second = described_class.new(user).direct_access_token
+
+        expect(first).to match({ status: :success, token: expected_token, expires_at: expires_at })
+        expect(second).to eq(first)
+        expect(a_request(:post, auth_url)).to have_been_made.once
+      end
+
+      it 'mints again once the cached token is about to expire' do
+        described_class.new(user).direct_access_token
+
+        travel_to(Time.zone.at(expires_at) - described_class::TOKEN_CACHE_EXPIRY_MARGIN + 1.second)
+        described_class.new(user).direct_access_token
+
+        expect(a_request(:post, auth_url)).to have_been_made.twice
+      end
+
+      it 'stores the token encrypted' do
+        allow(Rails.cache).to receive(:write).and_call_original
+        expect(Rails.cache).to receive(:write).with(
+          array_including('code_suggestions_direct_access_token'),
+          satisfy { |value| encrypted_with_token_nonce?(value[:token]) },
+          anything
+        ).and_call_original
+
+        described_class.new(user).direct_access_token
+      end
+
+      it 'mints again when the cached token no longer decrypts' do
+        described_class.new(user).direct_access_token
+        allow(Rails.cache).to receive(:read).and_wrap_original do |method, *args|
+          value = method.call(*args)
+          next value unless Array(args.first).first == 'code_suggestions_direct_access_token'
+
+          value&.merge(token: Base64.strict_encode64('x' * 40))
         end
 
-        it 'returns an error and does not request a token', :aggregate_failures do
-          expect(result).to match(
-            status: :error,
-            message: 'Code Completion direct access is not yet available',
-            context: {
-              response_code: 400,
-              error: 'Direct connections are not enabled for this instance yet. ' \
-                'Code completion uses the standard connection instead.'
-            }
-          )
+        expect(described_class.new(user).direct_access_token)
+          .to match({ status: :success, token: expected_token, expires_at: expires_at })
+        expect(a_request(:post, auth_url)).to have_been_made.twice
+      end
 
-          expect(a_request(:post, cloud_connector_auth_endpoint_url)).not_to have_been_made
+      it 'keeps the tokens of different users apart' do
+        other_user = create(:user)
+        allow(other_user).to receive_messages(allowed_to_use: auth_response)
+        allow(Gitlab::AiGateway).to receive(:headers).and_return(ai_gateway_headers)
+
+        described_class.new(user).direct_access_token
+        described_class.new(other_user).direct_access_token
+
+        expect(a_request(:post, auth_url)).to have_been_made.twice
+      end
+
+      it 'mints again after a db_key_base swap' do
+        old_key = Settings.db_key_base_keys.last
+        described_class.new(user).direct_access_token
+        stub_db_key_base_keys(old_key, SecureRandom.hex(64))
+        described_class.new(user).direct_access_token
+
+        expect(a_request(:post, auth_url)).to have_been_made.twice
+      end
+
+      it 'keeps the tokens of different projects apart' do
+        allow(Gitlab::AiGateway).to receive(:headers).and_return(ai_gateway_headers)
+
+        described_class.new(user, project: create(:project, group: group)).direct_access_token
+        described_class.new(user, project: create(:project, group: group)).direct_access_token
+
+        expect(a_request(:post, auth_url)).to have_been_made.twice
+      end
+
+      it 'keeps the tokens of different governing namespaces apart' do
+        allow(Gitlab::AiGateway).to receive(:headers).and_return(ai_gateway_headers)
+
+        described_class.new(user).direct_access_token
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(create(:group))
+        end
+        described_class.new(user).direct_access_token
+
+        expect(a_request(:post, auth_url)).to have_been_made.twice
+      end
+
+      it 'keeps the tokens of different feature setting versions apart' do
+        described_class.new(user).direct_access_token
+        feature_setting.update!(updated_at: 1.minute.from_now)
+        described_class.new(user).direct_access_token
+
+        expect(a_request(:post, auth_url)).to have_been_made.twice
+      end
+
+      it 'keeps the tokens of different AI Gateway token URLs apart' do
+        other_url = "#{auth_url}/other"
+        stub_request(:post, other_url)
+          .to_return(status: http_status, body: response_body, headers: { 'Content-Type' => 'application/json' })
+
+        described_class.new(user).direct_access_token
+        allow(Gitlab::AiGateway).to receive(:access_token_url).and_return(other_url)
+        described_class.new(user).direct_access_token
+
+        expect(a_request(:post, auth_url)).to have_been_made.once
+        expect(a_request(:post, other_url)).to have_been_made.once
+      end
+
+      context 'when the mint fails' do
+        let(:http_status) { 500 }
+
+        it 'does not cache the error' do
+          2.times { described_class.new(user).direct_access_token }
+
+          expect(a_request(:post, auth_url)).to have_been_made.twice
         end
       end
     end
@@ -424,6 +522,8 @@ RSpec.describe Gitlab::Llm::AiGateway::CodeSuggestionsClient, feature_category: 
       it { is_expected.to match(a_hash_including(status: :error)) }
 
       it 'logs the error' do
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(instance_of(Gitlab::CircuitBreaker::Notifier::CircuitBreakerError))
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
           satisfy { |exception|
             exception.is_a?(described_class::AiGatewayError) &&
@@ -537,6 +637,48 @@ RSpec.describe Gitlab::Llm::AiGateway::CodeSuggestionsClient, feature_category: 
         ).and_call_original
 
         result
+      end
+    end
+
+    context 'when token requests keep failing', :freeze_time do
+      def request_tokens(count)
+        Array.new(count) { described_class.new(user).direct_access_token }
+      end
+
+      context 'with server errors' do
+        let(:http_status) { 503 }
+
+        it 'stops token requests after 10 failures', :aggregate_failures do
+          results = request_tokens(11)
+
+          expect(results.first(10)).to all(include(status: :error, message: 'Token creation failed'))
+          expect(results.last).to eq(status: :error, message: 'Token requests are paused', context: {})
+          expect(a_request(:post, auth_url)).to have_been_made.times(10)
+        end
+      end
+
+      context 'with timeouts' do
+        before do
+          stub_request(:post, auth_url).to_timeout
+        end
+
+        it 'returns an error and stops token requests after 10 failures', :aggregate_failures do
+          results = request_tokens(11)
+
+          expect(results.first(10)).to all(eq(status: :error, message: 'Token creation failed', context: {}))
+          expect(results.last).to eq(status: :error, message: 'Token requests are paused', context: {})
+          expect(a_request(:post, auth_url)).to have_been_made.times(10)
+        end
+      end
+
+      context 'with client errors' do
+        let(:http_status) { 401 }
+
+        it 'keeps sending token requests' do
+          request_tokens(11)
+
+          expect(a_request(:post, auth_url)).to have_been_made.times(11)
+        end
       end
     end
   end

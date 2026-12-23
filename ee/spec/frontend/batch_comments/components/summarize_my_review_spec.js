@@ -86,42 +86,63 @@ describe('Summarize review', () => {
     });
   });
 
-  it('emits input event when subscription returns value', async () => {
-    createComponent();
+  describe('when subscription returns value', () => {
+    beforeEach(async () => {
+      createComponent();
+      findButton().trigger('click');
+      await nextTick();
+      await waitForPromises();
+    });
 
-    findButton().trigger('click');
-
-    await nextTick();
-    await waitForPromises();
-
-    expect(wrapper.emitted('loading')).toEqual([[false]]);
-    expect(wrapper.emitted('input')).toEqual([['This is a summary']]);
+    it('emits input event', () => {
+      expect(wrapper.emitted('loading')).toEqual([[false]]);
+      expect(wrapper.emitted('input')).toEqual([['This is a summary']]);
+    });
   });
 
-  it('calls createAlert when subscription returns an error', async () => {
-    subscriptionHandlerMock = jest.fn().mockResolvedValue({
-      data: {
-        aiCompletionResponse: {
-          ...subscriptionResponsePartial,
-          errors: ['Error'],
+  describe('when subscription returns an error', () => {
+    beforeEach(async () => {
+      subscriptionHandlerMock = jest.fn().mockResolvedValue({
+        data: {
+          aiCompletionResponse: {
+            ...subscriptionResponsePartial,
+            errors: ['Error'],
+          },
         },
-      },
+      });
+      createComponent();
+      findButton().trigger('click');
+      await nextTick();
+      await waitForPromises();
     });
 
-    createComponent();
-
-    findButton().trigger('click');
-
-    await nextTick();
-    await waitForPromises();
-
-    expect(subscriptionHandlerMock).toHaveBeenCalledWith({
-      userId: 'gid://gitlab/User/1',
-      resourceId: 'gid://gitlab/MergeRequest/1',
-      clientSubscriptionId: 'uuid',
-      htmlResponse: true,
+    it('calls createAlert', () => {
+      expect(subscriptionHandlerMock).toHaveBeenCalledWith({
+        userId: 'gid://gitlab/User/1',
+        resourceId: 'gid://gitlab/MergeRequest/1',
+        clientSubscriptionId: 'uuid',
+        htmlResponse: true,
+      });
+      expect(createAlert).toHaveBeenCalledWith({ message: 'Error' });
+      expect(wrapper.emitted('loading')).toEqual([[false]]);
     });
-    expect(createAlert).toHaveBeenCalledWith({ message: 'Error' });
-    expect(wrapper.emitted('loading')).toEqual([[false]]);
+  });
+
+  describe('when the mutation fails', () => {
+    beforeEach(async () => {
+      mutationHandlerMock = jest.fn().mockRejectedValue(new Error('Network error'));
+      createComponent(false);
+      findButton().trigger('click');
+      await waitForPromises();
+    });
+
+    it('alerts and stops loading', () => {
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'There was an error summarizing your pending comments.',
+        }),
+      );
+      expect(wrapper.emitted('loading')).toEqual([[true], [false]]);
+    });
   });
 });

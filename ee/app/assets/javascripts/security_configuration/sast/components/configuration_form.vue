@@ -4,7 +4,6 @@ import { cloneDeep } from 'lodash-es';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import DynamicFields from 'ee/security_configuration/components/dynamic_fields.vue';
 import { visitUrl } from '~/lib/utils/url_utility';
-import { __, s__ } from '~/locale';
 import configureSastMutation from '~/security_configuration/graphql/configure_sast.mutation.graphql';
 import { toSastCiConfigurationEntityInput } from './utils';
 
@@ -78,13 +77,6 @@ export default {
       };
     },
   },
-  i18n: {
-    submissionError: s__(
-      'SecurityConfiguration|An error occurred while creating the merge request.',
-    ),
-    submitButton: s__('SecurityConfiguration|Create merge request'),
-    cancelButton: __('Cancel'),
-  },
 };
 </script>
 
@@ -99,7 +91,9 @@ export default {
       class="gl-mb-5"
       variant="danger"
       :dismissible="false"
-      >{{ $options.i18n.submissionError }}</gl-alert
+      >{{
+        s__('SecurityConfiguration|An error occurred while creating the merge request.')
+      }}</gl-alert
     >
 
     <div class="gl-flex">
@@ -111,12 +105,10 @@ export default {
         variant="confirm"
         category="primary"
         data-testid="submit-button"
-        >{{ $options.i18n.submitButton }}</gl-button
+        >{{ s__('SecurityConfiguration|Create merge request') }}</gl-button
       >
 
-      <gl-button ref="cancelButton" :href="securityConfigurationPath">{{
-        $options.i18n.cancelButton
-      }}</gl-button>
+      <gl-button ref="cancelButton" :href="securityConfigurationPath">{{ __('Cancel') }}</gl-button>
     </div>
   </form>
 </template>

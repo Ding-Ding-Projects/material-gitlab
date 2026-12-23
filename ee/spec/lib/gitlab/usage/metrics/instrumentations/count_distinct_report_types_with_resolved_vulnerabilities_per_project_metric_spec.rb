@@ -26,14 +26,14 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountDistinctReportType
 
   before do
     create(:vulnerability, :with_read, :resolved, :sast,
-      :with_state_transition, to_state: :resolved,  created_at: 7.days.ago, project: project_with_two_resolutions)
+      :with_state_transition, to_state: :resolved, created_at: 7.days.ago, project: project_with_two_resolutions)
     create(:vulnerability, :with_read, :resolved, :sast,
-      :with_state_transition, to_state: :resolved,  created_at: 7.days.ago, project: project_with_two_resolutions)
+      :with_state_transition, to_state: :resolved, created_at: 7.days.ago, project: project_with_two_resolutions)
     create(:vulnerability, :with_read, :resolved, :api_fuzzing,
-      :with_state_transition, to_state: :resolved,  created_at: 7.days.ago, project: project_with_two_resolutions)
+      :with_state_transition, to_state: :resolved, created_at: 7.days.ago, project: project_with_two_resolutions)
 
     create(:vulnerability, :with_read, :resolved, :sast,
-      :with_state_transition, to_state: :resolved,  created_at: 7.days.ago, project: project_with_one_resolution)
+      :with_state_transition, to_state: :resolved, created_at: 7.days.ago, project: project_with_one_resolution)
     create(:vulnerability, :with_read, :detected, :dast, created_at: 7.days.ago,
       project: project_with_one_resolution)
 

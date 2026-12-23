@@ -6,8 +6,19 @@ module EE
 
     class_methods do
       def users_that_can_read_project(users, project)
-        ActiveRecord::Associations::Preloader.new(records: users, associations: :namespace_bans).call
+        preload_namespace_bans(users)
         super
+      end
+
+      def users_that_can_read_group(users, group)
+        preload_namespace_bans(users)
+        super
+      end
+
+      private
+
+      def preload_namespace_bans(users)
+        ActiveRecord::Associations::Preloader.new(records: users, associations: { namespace_bans: :namespace }).call
       end
     end
   end

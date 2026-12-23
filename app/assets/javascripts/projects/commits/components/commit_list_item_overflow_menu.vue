@@ -2,19 +2,17 @@
 import {
   GlDisclosureDropdown,
   GlDisclosureDropdownItem,
-  GlIcon,
   GlTooltipDirective,
   GlToastMixin,
 } from '@gitlab/ui';
-import { joinPaths } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
+import { getBrowseFilesPath } from '../utils/browse_files_path';
 
 export default {
   name: 'CommitListItemOverflowMenu',
   components: {
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
-    GlIcon,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -26,10 +24,19 @@ export default {
       type: Object,
       required: true,
     },
+    currentPath: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   computed: {
     browseFilesPath() {
-      return joinPaths(this.projectRootPath, '-', 'tree', this.commit.sha);
+      return getBrowseFilesPath({
+        projectRootPath: this.projectRootPath,
+        commitSha: this.commit.sha,
+        currentPath: this.currentPath,
+      });
     },
     dropdownItems() {
       return [
@@ -63,7 +70,7 @@ export default {
 
 <template>
   <gl-disclosure-dropdown
-    v-gl-tooltip.top.viewport="__('Actions')"
+    v-gl-tooltip.top="__('Actions')"
     icon="ellipsis_v"
     :toggle-text="__('Commit actions')"
     text-sr-only
@@ -76,13 +83,6 @@ export default {
       :key="item.id"
       :item="item"
       v-bind="item.extraAttrs"
-    >
-      <template #list-item>
-        <div class="gl-align-items-center gl-flex gl-gap-3">
-          <gl-icon :name="item.icon" />
-          <span>{{ item.text }}</span>
-        </div>
-      </template>
-    </gl-disclosure-dropdown-item>
+    />
   </gl-disclosure-dropdown>
 </template>

@@ -59,44 +59,56 @@ describe('inlineFindingsDropdown', () => {
     expect(wrapper.emitted('mouseleave')).toHaveLength(1);
   });
 
-  it('renders dismissed badge when status is dismissed', () => {
-    createComponent({
-      propsData: {
-        items: [
-          {
-            name: '1 SAST finding detected',
-            items: singularSastFindingDismissed,
-          },
-        ],
-        iconId: dropdownIcon.id,
-        iconKey: dropdownIcon.key,
-        iconName: dropdownIcon.name,
-        iconClass: dropdownIcon.class,
-      },
-      stubs: {
-        GlDisclosureDropdown,
-      },
+  describe('when status is dismissed', () => {
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          items: [
+            {
+              name: '1 SAST finding detected',
+              items: singularSastFindingDismissed.map((finding) => ({
+                ...finding,
+                name: 'severity-medium',
+                class: 'gl-text-orange-400',
+              })),
+            },
+          ],
+          iconId: dropdownIcon.id,
+          iconKey: dropdownIcon.key,
+          iconName: dropdownIcon.name,
+          iconClass: dropdownIcon.class,
+        },
+        stubs: {
+          GlDisclosureDropdown,
+        },
+      });
     });
 
-    expect(findDismissedBadge().exists()).toBe(true);
+    it('renders dismissed badge', () => {
+      expect(findDismissedBadge().exists()).toBe(true);
+    });
   });
 
-  it('does not render dismissed badge when status is detected', () => {
-    createComponent({
-      propsData: {
-        items: [
-          {
-            name: '1 SAST finding detected',
-            items: singularSastFindingDetected,
-          },
-        ],
-        iconId: dropdownIcon.id,
-        iconKey: dropdownIcon.key,
-        iconName: dropdownIcon.name,
-        iconClass: dropdownIcon.class,
-      },
+  describe('when status is detected', () => {
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          items: [
+            {
+              name: '1 SAST finding detected',
+              items: singularSastFindingDetected,
+            },
+          ],
+          iconId: dropdownIcon.id,
+          iconKey: dropdownIcon.key,
+          iconName: dropdownIcon.name,
+          iconClass: dropdownIcon.class,
+        },
+      });
     });
 
-    expect(findDismissedBadge().exists()).toBe(false);
+    it('does not render dismissed badge', () => {
+      expect(findDismissedBadge().exists()).toBe(false);
+    });
   });
 });

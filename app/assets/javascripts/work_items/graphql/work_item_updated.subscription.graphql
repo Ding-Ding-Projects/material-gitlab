@@ -1,7 +1,7 @@
 #import "ee_else_ce/work_items/graphql/work_item.fragment.graphql"
 
 # @feature_category: team_planning
-subscription workItemUpdated($id: WorkItemID!, $useWorkItemFeatures: Boolean = false) {
+subscription workItemUpdated($id: WorkItemID!) {
   workItemUpdated(workItemId: $id) {
     ...WorkItem
   }

@@ -8,6 +8,9 @@ class DataSeeder
     cycle_analytics_value_stream_setting
   ].freeze
 
+  # `:organization` and `:common_organization` are siblings, so redefining one leaves the other.
+  REUSED_ORGANIZATION_FACTORIES = %i[organization common_organization].freeze
+
   def initialize(quiet = false)
     @quiet = quiet # Allows to reduce verbosity when necessary
   end
@@ -28,15 +31,17 @@ class DataSeeder
 
   # Self-managed instances allow only one organization, see
   # Organizations::Organization#validate_single_organization_on_self_managed. The instance we seed
-  # already has one, so `:common_organization` (which does find_or_create_by!(path: 'common-org'))
-  # tries to create a second and fails, cascading to every factory that builds a namespace.
-  # Point the factory at the existing organization instead.
+  # already has one, so every factory building an organization tries to create a second and fails,
+  # cascading to every factory that builds a namespace.
+  # Point them at the existing organization instead.
   #
   # Skipped in dev/test, mirroring the validation being worked around, which also leaves the global
   # FactoryBot registry untouched under RSpec.
   def reuse_existing_organization
     return if Gitlab.dev_or_test_env?
-    return unless FactoryBot.factories.registered?(:common_organization)
+
+    factories = REUSED_ORGANIZATION_FACTORIES.select { |name| FactoryBot.factories.registered?(name) }
+    return if factories.empty?
 
     # rubocop:disable Gitlab/PreventOrganizationFirst -- self-managed permits exactly one organization
     # (ADR 007), which is the very constraint being worked around here. At seed time there is no
@@ -48,9 +53,14 @@ class DataSeeder
     puts "Reusing existing organization ##{existing.id} (#{existing.path}) for all factories" unless @quiet
 
     FactoryBot.modify do
-      factory :common_organization, class: 'Organizations::Organization' do
-        skip_create
-        initialize_with { existing }
+      factories.each do |name|
+        factory name, class: 'Organizations::Organization' do
+          skip_create
+          initialize_with { existing }
+          # The factory's own attributes are still assigned to the record `initialize_with`
+          # returns, so drop them before an association save renames the real organization.
+          after(:build, &:restore_attributes)
+        end
       end
     end
   end

@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::IncidentManagement::PagerDuty::IncidentIssueDescription do
+RSpec.describe Gitlab::IncidentManagement::PagerDuty::IncidentIssueDescription, feature_category: :incident_management do
   describe '#to_s' do
     let(:markdown_line_break) { '  ' }
     let(:created_at) { '2017-09-26T15:14:36Z' }

@@ -4,13 +4,14 @@ class Iteration < ApplicationRecord
   include AtomicInternalId
   include Importable
   include Timebox
-  include EachBatch
   include AfterCommitQueue
   include IidRoutes
   include FromUnion
   include UpdatedAtFilterable
 
   self.table_name = 'sprints'
+
+  ignore_column :iterations_cadence_id_convert_to_bigint, remove_with: '19.11', remove_after: '2027-04-15'
 
   STATE_ENUM_MAP = {
     upcoming: 1,
@@ -34,7 +35,7 @@ class Iteration < ApplicationRecord
   attr_accessor :skip_future_date_validation
 
   belongs_to :group
-  belongs_to :iterations_cadence, class_name: '::Iterations::Cadence', foreign_key: :iterations_cadence_id, inverse_of: :iterations
+  belongs_to :iterations_cadence, class_name: '::Iterations::Cadence', inverse_of: :iterations
 
   has_many :issues, foreign_key: 'sprint_id'
   has_many :labels, -> { distinct.reorder('labels.title') }, through: :issues
@@ -63,7 +64,6 @@ class Iteration < ApplicationRecord
   scope :due_date_order_desc, -> { order(due_date: :desc) }
   scope :sort_by_cadence_id_and_due_date_asc, -> { reorder(iterations_cadence_id: :asc).due_date_order_asc }
   scope :sort_by_cadence_id_and_due_date_desc, -> { reorder(iterations_cadence_id: :asc).due_date_order_desc }
-  scope :sort_by_due_date_and_title, -> { reorder(:due_date).order(:title, { id: :asc }) }
   scope :upcoming, -> { with_state(:upcoming) }
   scope :current, -> { with_state(:current) }
   scope :closed, -> { with_state(:closed) }
@@ -77,7 +77,7 @@ class Iteration < ApplicationRecord
 
   scope :start_date_passed, -> { where('start_date <= ?', Date.current).where('due_date >= ?', Date.current) }
   scope :due_date_passed, -> { where('due_date < ?', Date.current) }
-  scope :with_cadence, -> { preload([iterations_cadence: :group]) }
+  scope :with_cadence, -> { preload([{ iterations_cadence: :group }]) }
 
   state_machine :state_enum, initial: :upcoming do
     event :start do
@@ -131,8 +131,8 @@ class Iteration < ApplicationRecord
           \d+(?!\S\w)\b # Integer-based iteration id, or
         ) |
         (?<iteration_name>
-          [^"\s\<]+\b |  # String-based single-word iteration title, or
-          "[^"]+"        # String-based multi-word iteration surrounded in quotes
+          [^"\s<]+\b |  # String-based single-word iteration title, or
+          "[^"]+"       # String-based multi-word iteration surrounded in quotes
         )
       )
     }x
@@ -260,10 +260,10 @@ class Iteration < ApplicationRecord
   def check_if_can_be_destroyed
     return if closed?
 
-    unless last_iteration_in_cadence?
-      errors.add(:base, "upcoming/current iterations can't be deleted unless they are the last one in the cadence")
-      throw :abort # rubocop: disable Cop/BanCatchThrow
-    end
+    return if last_iteration_in_cadence?
+
+    errors.add(:base, "upcoming/current iterations can't be deleted unless they are the last one in the cadence")
+    throw :abort # rubocop: disable Cop/BanCatchThrow
   end
 
   def timebox_format_reference(format = :id)
@@ -287,16 +287,21 @@ class Iteration < ApplicationRecord
   # ensure dates do not overlap with other Iterations in the same cadence tree
   def dates_do_not_overlap
     return unless iterations_cadence
-    return unless iterations_cadence.iterations.id_not_in(self.id).within_timeframe(start_date, due_date).exists?
+    return unless iterations_cadence.iterations.id_not_in(id).within_timeframe(start_date, due_date).exists?
 
     errors.add(:base, s_("Iteration|Dates cannot overlap with other existing Iterations within this iterations cadence"))
   end
 
   def future_date
-    if start_or_due_dates_changed?
-      errors.add(:start_date, s_("Iteration|cannot be more than 500 years in the future")) if start_date > 500.years.from_now
-      errors.add(:due_date, s_("Iteration|cannot be more than 500 years in the future")) if due_date > 500.years.from_now
+    return unless start_or_due_dates_changed?
+
+    if start_date > 500.years.from_now
+      errors.add(:start_date, s_("Iteration|cannot be more than 500 years in the future"))
     end
+
+    return unless due_date > 500.years.from_now
+
+    errors.add(:due_date, s_("Iteration|cannot be more than 500 years in the future"))
   end
 
   def update_iteration_sequences
@@ -329,7 +334,7 @@ class Iteration < ApplicationRecord
   end
 
   def uniqueness_of_title
-    relation = self.class.where(iterations_cadence_id: self.iterations_cadence)
+    relation = self.class.where(iterations_cadence_id: iterations_cadence)
     title_exists = relation.find_by_title(title)
 
     errors.add(:title, _('already being used for another iteration within this cadence.')) if title_exists

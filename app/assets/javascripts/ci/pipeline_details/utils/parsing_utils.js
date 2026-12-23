@@ -50,7 +50,7 @@ export const getAllAncestors = (nodes, nodeDict) => {
     })
     .flat()
     .filter(Boolean)
-    .filter(deduplicate);
+    .filter((item, itemIndex, arr) => deduplicate(item, itemIndex, arr));
 
   if (needs.length) {
     return [...needs, ...getAllAncestors(needs, nodeDict)];
@@ -85,28 +85,12 @@ export const parseData = (nodes, { needsKey = NEEDS_PROPERTY } = {}) => {
   const needsOnlyNodeDict =
     needsKey === NEEDS_PROPERTY ? nodeDict : createNodeDict(nodes, { needsKey: NEEDS_PROPERTY });
   const allLinks = makeLinksFromNodes(nodes, nodeDict, { needsKey });
-  const filteredLinks = allLinks.filter(deduplicate);
+  const filteredLinks = allLinks.filter((item, itemIndex, arr) =>
+    deduplicate(item, itemIndex, arr),
+  );
   const links = filterByAncestors(filteredLinks, needsOnlyNodeDict);
 
   return { nodes, links };
-};
-
-/*
-  The number of nodes in the most populous generation drives the height of the graph.
-*/
-
-export const getMaxNodes = (nodes) => {
-  const counts = nodes.reduce((acc, { layer }) => {
-    if (!acc[layer]) {
-      acc[layer] = 0;
-    }
-
-    acc[layer] += 1;
-
-    return acc;
-  }, []);
-
-  return Math.max(...counts);
 };
 
 /*

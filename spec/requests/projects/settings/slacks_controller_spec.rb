@@ -28,6 +28,16 @@ RSpec.describe Projects::Settings::SlacksController, feature_category: :integrat
     end
   end
 
+  describe 'GET edit' do
+    before do
+      create(:gitlab_slack_application_integration, project: project)
+    end
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get edit_project_settings_slack_path(project) }
+    end
+  end
+
   describe 'PUT update' do
     let_it_be(:integration) { create(:gitlab_slack_application_integration, project: project) }
 
@@ -62,6 +72,38 @@ RSpec.describe Projects::Settings::SlacksController, feature_category: :integrat
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
+    end
+  end
+
+  context 'without update_integration' do
+    before do
+      create(:gitlab_slack_application_integration, project: project)
+      stub_ability(user, project, update_integration: false)
+    end
+
+    it 'returns 404 for the settings page' do
+      get edit_project_settings_slack_path(project)
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'still lets the app be uninstalled' do
+      delete project_settings_slack_path(project)
+
+      expect(response).to have_gitlab_http_status(:found)
+    end
+  end
+
+  context 'without delete_integration' do
+    before do
+      create(:gitlab_slack_application_integration, project: project)
+      stub_ability(user, project, delete_integration: false)
+    end
+
+    it 'returns 404 for uninstalling the app' do
+      delete project_settings_slack_path(project)
+
+      expect(response).to have_gitlab_http_status(:not_found)
     end
   end
 end

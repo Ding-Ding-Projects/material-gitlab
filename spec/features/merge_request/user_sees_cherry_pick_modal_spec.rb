@@ -13,7 +13,7 @@ RSpec.describe 'Merge request > User cherry-picks', :js, feature_category: :code
     sign_in(user)
   end
 
-  context 'Viewing a merged merge request' do
+  context 'when viewing a merged merge request' do
     before do
       service = MergeRequests::MergeService.new(project: project, current_user: user, params: { sha: merge_request.diff_head_sha })
 
@@ -30,7 +30,7 @@ RSpec.describe 'Merge request > User cherry-picks', :js, feature_category: :code
       it 'does not show a Cherry-pick button' do
         visit project_merge_request_path(project, merge_request)
 
-        expect(page).not_to have_button 'Cherry-pick'
+        expect(page).to have_no_button 'Cherry-pick'
       end
     end
 
@@ -46,7 +46,7 @@ RSpec.describe 'Merge request > User cherry-picks', :js, feature_category: :code
 
         visit project_merge_request_path(project, merge_request)
 
-        expect(page).not_to have_button 'Cherry-pick'
+        expect(page).to have_no_button 'Cherry-pick'
       end
     end
 
@@ -58,7 +58,7 @@ RSpec.describe 'Merge request > User cherry-picks', :js, feature_category: :code
       end
 
       it 'shows the cherry-pick modal' do
-        expect(page).to have_content('Cherry-pick this merge request')
+        expect(page).to have_text('Cherry-pick this merge request')
       end
     end
   end

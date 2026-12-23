@@ -111,7 +111,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::SsoEnforcer, feature_category: :system_a
       end
 
       context 'when user is an admin' do
-        let(:user) { create(:user, :admin) }
+        let(:user) { build_stubbed(:user, :admin) }
 
         context 'when admin mode enabled', :enable_admin_mode do
           it 'returns false' do
@@ -127,7 +127,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::SsoEnforcer, feature_category: :system_a
       end
 
       context 'when user is an auditor' do
-        let(:user) { create(:user, :auditor) }
+        let(:user) { build_stubbed(:user, :auditor) }
 
         it 'returns false' do
           expect(enforcer).not_to be_access_restricted
@@ -184,31 +184,35 @@ RSpec.describe Gitlab::Auth::GroupSaml::SsoEnforcer, feature_category: :system_a
     context 'when SAML SSO is enabled for resource' do
       using RSpec::Parameterized::TableSyntax
 
-      let(:saml_provider) { create(:saml_provider, enabled: true, enforced_sso: false) }
-      let(:identity) { create(:group_saml_identity, saml_provider: saml_provider) }
-      let(:root_group) { saml_provider.group }
-      let(:subgroup) { create(:group, parent: root_group) }
-      let(:shared_group) { create(:group) }
-      let(:project) { create(:project, group: subgroup) }
-      let(:member_with_identity) { identity.user }
-      let(:member_without_identity) { create(:user) }
-      let(:member_project) { create(:user) }
-      let(:member_subgroup) { create(:user) }
-      let(:member_shared) { create(:user) }
-      let(:non_member) { create(:user) }
+      let_it_be_with_refind(:saml_provider) { create(:saml_provider, enabled: true, enforced_sso: false) }
+      let_it_be_with_refind(:root_group) { saml_provider.group }
+      let_it_be_with_refind(:subgroup) { create(:group, parent: root_group) }
+      let_it_be_with_refind(:shared_group) { create(:group) }
+      let_it_be_with_refind(:project) { create(:project, group: subgroup) }
+      let_it_be_with_refind(:member_with_identity) do
+        create(:group_saml_identity, saml_provider: saml_provider).user
+      end
+
+      let_it_be_with_refind(:member_without_identity) { create(:user) }
+      let_it_be_with_refind(:member_project) { create(:user) }
+      let_it_be_with_refind(:member_subgroup) { create(:user) }
+      let_it_be_with_refind(:member_shared) { create(:user) }
+      let_it_be_with_refind(:non_member) { create(:user) }
+      let_it_be_with_refind(:deploy_token) { create(:deploy_token) }
       let(:not_signed_in_user) { nil }
-      let(:deploy_token) { create(:deploy_token) }
 
-      before do
+      before_all do
         create(:group_group_link, shared_group: root_group, shared_with_group: shared_group)
-
-        stub_licensed_features(minimal_access_role: true, group_saml: true)
 
         root_group.add_developer(member_with_identity)
         root_group.add_developer(member_without_identity)
         subgroup.add_developer(member_subgroup)
         project.add_developer(member_project)
         shared_group.add_developer(member_shared)
+      end
+
+      before do
+        stub_licensed_features(minimal_access_role: true, group_saml: true)
       end
 
       shared_examples 'SSO Enforced' do
@@ -696,6 +700,50 @@ RSpec.describe Gitlab::Auth::GroupSaml::SsoEnforcer, feature_category: :system_a
           )
         end
       end
+    end
+  end
+
+  describe '.bypassing_enforcement' do
+    let(:group) { saml_provider.group }
+
+    it 'reports the bypass state within the block and restores it afterwards' do
+      expect(described_class.enforcement_bypassed?).to be(false)
+
+      described_class.bypassing_enforcement do
+        expect(described_class.enforcement_bypassed?).to be(true)
+      end
+
+      expect(described_class.enforcement_bypassed?).to be(false)
+    end
+
+    it 'short-circuits .access_restricted? to false without evaluating the session' do
+      expect(described_class).not_to receive(:new)
+
+      result = described_class.bypassing_enforcement do
+        described_class.access_restricted?(user: user, resource: group)
+      end
+
+      expect(result).to be(false)
+    end
+
+    it 'short-circuits #access_restricted? to false without evaluating the session' do
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).not_to receive(:active_session?)
+      end
+
+      result = described_class.bypassing_enforcement do
+        described_class.new(saml_provider, user: user).access_restricted?
+      end
+
+      expect(result).to be(false)
+    end
+
+    it 'restores the previous state even when the block raises' do
+      expect do
+        described_class.bypassing_enforcement { raise 'boom' }
+      end.to raise_error('boom')
+
+      expect(described_class.enforcement_bypassed?).to be(false)
     end
   end
 end

@@ -7,22 +7,30 @@ module QA
         extend self
         include ::QA::Support::API
 
+        CODE_REVIEW_FLOW_REFERENCE = 'code_review/v1'
+        DUO_CODE_REVIEW_BOT_USERNAME = 'GitLabDuo'
+
         # @param group [QA::Resource::Sandbox] a top-level group (root namespace)
         # @param flow_reference [String] e.g. 'developer/v1'
         # @param api_client [QA::Runtime::API::Client] owner/admin client
         def enable_on_group!(group, flow_reference:, api_client:)
-          update_settings!(
-            api_client,
-            "/groups/#{group.id}",
+          settings = {
             duo_features_enabled: true,
             enabled_foundational_flows: [flow_reference]
-          )
+          }
+
+          # Duo Enterprise seat holders are refused Duo Agent Platform code review routing until
+          # the root namespace records consent. Without it a review request still succeeds, but
+          # falls back to the non-agentic review service, so no flow ever starts.
+          settings[:create_code_review_flow_consent] = true if flow_reference == CODE_REVIEW_FLOW_REFERENCE
+
+          update_via_api!(api_client, "/groups/#{group.id}", **settings)
         end
 
         # @param project [QA::Resource::Project]
         # @param api_client [QA::Runtime::API::Client] owner/admin client
         def enable_remote_flows_on_project!(project, api_client:)
-          update_settings!(
+          update_via_api!(
             api_client,
             "/projects/#{project.id}",
             duo_features_enabled: true,
@@ -51,6 +59,20 @@ module QA
           raise "Failed to assign #{purchase[:name]} seat to #{user.username}: #{errors}" if errors.present?
         end
 
+        # Assigns the Duo Code Review bot as a reviewer, which is how a code review is
+        # requested in the product (EE::MergeRequests::BaseService#request_duo_code_review).
+        #
+        # @param merge_request [QA::Resource::MergeRequest]
+        # @param api_client [QA::Runtime::API::Client] client for a user who can set MR metadata
+        # @param admin_api_client [QA::Runtime::API::Client] used to look up the internal bot
+        def request_code_review!(merge_request, api_client:, admin_api_client:)
+          update_via_api!(
+            api_client,
+            merge_request.api_get_path,
+            reviewer_ids: [duo_code_review_bot_id(admin_api_client)]
+          )
+        end
+
         # @param group [QA::Resource::Sandbox]
         # @param project [QA::Resource::Project]
         # @param flow_reference [String]
@@ -74,13 +96,27 @@ module QA
           end
         end
 
+        # @param project [QA::Resource::Project]
+        # @param flow_reference [String]
+        # @param api_client [QA::Runtime::API::Client]
+        # @return [String, nil] the username of the flow's service account
+        def service_account_username(project, flow_reference:, api_client:)
+          consumer_service_account(
+            flow_consumer_state(project, flow_reference: flow_reference, api_client: api_client)[:consumer]
+          )&.dig(:username)
+        end
+
         private
+
+        def consumer_service_account(consumer)
+          consumer && (consumer[:serviceAccount] || consumer.dig(:parentItemConsumer, :serviceAccount))
+        end
 
         def flow_provisioning_ready?(state)
           consumer = state[:consumer]
           return false unless consumer&.dig(:id)
 
-          service_account = consumer[:serviceAccount] || consumer.dig(:parentItemConsumer, :serviceAccount)
+          service_account = consumer_service_account(consumer)
           return false unless service_account && service_account[:state] == 'active'
 
           (state[:service_account_project_members] || []).any? do |member|
@@ -105,8 +141,7 @@ module QA
             }
           GQL
           consumer = post_graphql(api_client, query).dig(:data, :project, :aiCatalogItemConsumerForItem)
-          sa = consumer && (consumer.dig(:serviceAccount, :username) ||
-            consumer.dig(:parentItemConsumer, :serviceAccount, :username))
+          sa = consumer_service_account(consumer)&.dig(:username)
           {
             item_found: true,
             consumer: consumer,
@@ -134,7 +169,21 @@ module QA
           parse_body(response).map { |m| { username: m[:username], access_level: m[:access_level] } }
         end
 
-        def update_settings!(api_client, path, **body)
+        def duo_code_review_bot_id(api_client)
+          request = ::QA::Runtime::API::Request.new(api_client, '/users', username: DUO_CODE_REVIEW_BOT_USERNAME)
+          response = get(request.url)
+          unless response.code == ::QA::Support::API::HTTP_STATUS_OK
+            raise "Failed to look up '#{DUO_CODE_REVIEW_BOT_USERNAME}' user (#{response.code}): #{response}"
+          end
+
+          users = parse_body(response)
+          bot = users.find { |user| user[:username] == DUO_CODE_REVIEW_BOT_USERNAME }
+          raise "Expected a '#{DUO_CODE_REVIEW_BOT_USERNAME}' user but found: #{users}" unless bot
+
+          bot[:id]
+        end
+
+        def update_via_api!(api_client, path, **body)
           request = ::QA::Runtime::API::Request.new(api_client, path)
           response = put(request.url, body)
           return if response.code == ::QA::Support::API::HTTP_STATUS_OK

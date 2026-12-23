@@ -44,6 +44,7 @@ RSpec.describe 'On-call Schedules (GraphQL fixtures)', feature_category: :on_cal
         current_user: current_user,
         variables: {
           projectPath: project.full_path,
+          iid: project_schedule.iid,
           startsAt: Time.current,
           endsAt: 1.month.after(Time.current)
         }

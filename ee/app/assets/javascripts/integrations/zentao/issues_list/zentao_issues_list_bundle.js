@@ -1,5 +1,5 @@
 import externalIssuesListFactory from 'ee/external_issues_list';
-import zentaoLogo from 'images/logos/zentao.svg?raw';
+import zentaoLogo from 'images/logos/zentao.svg?url';
 import { s__ } from '~/locale';
 import getIssuesQuery from './graphql/queries/get_zentao_issues.query.graphql';
 import { zentaoIssuesResolver } from './graphql/resolvers/zentao_issues';
@@ -14,7 +14,7 @@ export default externalIssuesListFactory({
     externalIssueTrackerName: 'ZenTao',
     searchInputPlaceholderText: s__('Integrations|Search ZenTao issues'),
     recentSearchesStorageKey: 'zentao_issues',
-    createNewIssueText: s__('Integrations|Create new issue in ZenTao'),
+    createNewIssueText: s__('Integrations|Create issue in ZenTao'),
     emptyStateNoIssueText: s__(
       'Integrations|ZenTao issues display here when you create issues in your project in ZenTao.',
     ),

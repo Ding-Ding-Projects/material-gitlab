@@ -7,6 +7,8 @@ module Types
       graphql_name 'CiRunnerCloudProvisioningStep'
       description 'Step used to provision the runner to Google Cloud.'
 
+      authorize_granular_token parent_authorizes: :provision_cloud_runner
+
       field :title, GraphQL::Types::String,
         null: true, description: 'Title of the step.'
 
@@ -16,8 +18,8 @@ module Types
       field :language_identifier, GraphQL::Types::String,
         null: true,
         description: 'Identifier of the language used for the instructions field. ' \
-                     'This identifier can be any of the identifiers specified in the ' \
-                     '[list of supported languages and lexers](https://github.com/rouge-ruby/rouge/wiki/List-of-supported-languages-and-lexers).'
+          'This identifier can be any of the identifiers specified in the ' \
+          '[list of supported languages and lexers](https://codeberg.org/rouge-ruby/rouge/src/branch/main/docs/Languages.md).'
     end
     # rubocop:enable Graphql/AuthorizeTypes
   end

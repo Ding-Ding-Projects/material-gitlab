@@ -44,5 +44,25 @@ RSpec.describe Projects::ServiceDeskController, feature_category: :service_desk 
       expect(json_response['issue_template_key']).to eq('service_desk')
       expect(json_response['file_template_project_id']).to eq(template_project.id)
     end
+
+    context 'with audit events' do
+      let(:event_names) { AuditEvents::ProjectAuditEvent.where(project_id: project.id).pluck(:event_name) }
+
+      before do
+        stub_licensed_features(extended_audit_events: true)
+      end
+
+      it 'records a Service Desk enabled audit event when the param changes the setting' do
+        put project_service_desk_path(project, format: :json), params: { service_desk_enabled: false }
+
+        expect(event_names).to include('project_service_desk_enabled_updated')
+      end
+
+      it 'does not record a Service Desk enabled audit event when the param is not sent' do
+        put project_service_desk_path(project, format: :json), params: { outgoing_name: 'support' }
+
+        expect(event_names).not_to include('project_service_desk_enabled_updated')
+      end
+    end
   end
 end

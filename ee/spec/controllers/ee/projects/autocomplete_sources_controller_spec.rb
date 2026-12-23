@@ -182,6 +182,7 @@ RSpec.describe Projects::AutocompleteSourcesController, feature_category: :text_
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) { visit }
 
         create(:iteration, iterations_cadence: cadence)
+        create(:iteration, iterations_cadence: create(:iterations_cadence, group: group))
 
         expect { visit }.not_to exceed_all_query_limit(control)
       end

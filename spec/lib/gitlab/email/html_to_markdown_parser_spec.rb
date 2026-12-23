@@ -8,13 +8,13 @@ require 'support/helpers/fixture_helpers'
 RSpec.describe Gitlab::Email::HtmlToMarkdownParser, feature_category: :service_desk do
   include FixtureHelpers
 
-  subject { described_class.convert(html) }
+  subject(:markdown) { described_class.convert(html) }
 
   describe '.convert' do
     let(:html) { fixture_file("lib/gitlab/email/basic.html") }
 
     it 'parses html correctly' do
-      expect(subject).to eq(
+      expect(markdown).to eq(
         <<~BODY.chomp
           Hello, World!
 

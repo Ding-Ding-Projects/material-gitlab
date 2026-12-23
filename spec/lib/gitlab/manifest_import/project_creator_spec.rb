@@ -18,15 +18,15 @@ RSpec.describe Gitlab::ManifestImport::ProjectCreator, feature_category: :import
     stub_application_setting(import_sources: ['manifest'])
   end
 
-  subject { described_class.new(repository, group, user) }
+  subject(:creator) { described_class.new(repository, group, user) }
 
   describe '#execute' do
-    it { expect(subject.execute).to be_a(Project) }
-    it { expect { subject.execute }.to change { Project.count }.by(1) }
-    it { expect { subject.execute }.to change { Group.count }.by(1) }
+    it { expect(creator.execute).to be_a(Project) }
+    it { expect { creator.execute }.to change { Project.count }.by(1) }
+    it { expect { creator.execute }.to change { Group.count }.by(1) }
 
     it 'creates project with valid full path, import url and import source' do
-      subject.execute
+      creator.execute
 
       project = Project.last
 
@@ -36,7 +36,7 @@ RSpec.describe Gitlab::ManifestImport::ProjectCreator, feature_category: :import
     end
 
     it 'creates the project within the group organization' do
-      project = subject.execute
+      project = creator.execute
 
       expect(project.organization_id).to eq(group.organization_id)
     end

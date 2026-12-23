@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabSubscriptionDailyUsage'
         description 'Describes daily the usage of GitLab Credits'
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         field :date,

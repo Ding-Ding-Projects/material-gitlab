@@ -7,7 +7,7 @@ import {
   mockDisclosureHierarchyItemsWithNoPermission,
 } from './mock_data';
 
-describe('DisclosurePathItem', () => {
+describe('DisclosureHierarchyItem', () => {
   let wrapper;
 
   const findIcon = () => wrapper.findComponent(GlIcon);
@@ -39,11 +39,25 @@ describe('DisclosurePathItem', () => {
       expect(findAncestorLink().classes('gl-cursor-help')).toBe(false);
     });
 
-    it('renders the link with help cursor when item ancestors are inaccesible', () => {
-      wrapper = createComponent({ item: mockDisclosureHierarchyItemsWithNoPermission });
+    it('links to the relative `webPath` of the item', () => {
+      wrapper = createComponent({
+        item: { ...mockDisclosureHierarchyItems[0], webPath: '/group/project/-/work_items/1' },
+      });
 
-      expect(findAncestorLink().classes('gl-cursor-help')).toBe(true);
-      expect(findAncestorLink().text()).toBe(mockDisclosureHierarchyItemsWithNoPermission.message);
+      expect(findAncestorLink().attributes('href')).toBe('/group/project/-/work_items/1');
+    });
+
+    describe('when item ancestors are inaccessible', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ item: mockDisclosureHierarchyItemsWithNoPermission });
+      });
+
+      it('renders the link with help cursor', () => {
+        expect(findAncestorLink().classes('gl-cursor-help')).toBe(true);
+        expect(findAncestorLink().text()).toBe(
+          mockDisclosureHierarchyItemsWithNoPermission.message,
+        );
+      });
     });
   });
 

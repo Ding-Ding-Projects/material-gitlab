@@ -1,13 +1,10 @@
 <script>
 import { GlAccordion, GlAccordionItem } from '@gitlab/ui';
-import { s__, __, sprintf } from '~/locale';
+import { s__, sprintf } from '~/locale';
 import Api from '~/api';
 import PolicyExceptionsLoader from './policy_exceptions_loader.vue';
 
 export default {
-  i18n: {
-    label: __('Loading accounts'),
-  },
   name: 'ServiceAccountsException',
   components: {
     GlAccordion,
@@ -71,7 +68,7 @@ export default {
 
 <template>
   <div>
-    <gl-accordion :header-level="3">
+    <gl-accordion :header-level="5">
       <gl-accordion-item :title="title" @input="toggleAccordion">
         <div v-if="loadingError">
           <ul class="gl-list-none gl-pl-4">
@@ -85,7 +82,11 @@ export default {
           </ul>
         </div>
         <div v-else>
-          <policy-exceptions-loader v-if="loading" class="gl-mb-2" :label="$options.i18n.label" />
+          <policy-exceptions-loader
+            v-if="loading"
+            class="gl-mb-2"
+            :label="__('Loading accounts')"
+          />
           <ul v-else class="gl-list-none gl-pl-4">
             <li
               v-for="account in selectedAccounts"

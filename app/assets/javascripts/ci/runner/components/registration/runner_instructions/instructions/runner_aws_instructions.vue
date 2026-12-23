@@ -11,7 +11,6 @@ import {
 } from '@gitlab/ui';
 import Tracking from '~/tracking';
 import { getBaseURL, objectToQuery, visitUrl } from '~/lib/utils/url_utility';
-import { __, s__ } from '~/locale';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 import {
   AWS_README_URL,
@@ -77,31 +76,25 @@ export default {
       this.$emit('close');
     },
   },
-  i18n: {
-    instructions: s__(
-      'Runners|Select your preferred runner, then choose the capacity for the runner in the AWS CloudFormation console.',
-    ),
-    chooseRunner: s__('Runners|Choose your preferred GitLab Runner'),
-    dontSeeWhatYouAreLookingFor: s__(
-      "Runners|Don't see what you are looking for? See the full list of options, including a fully customizable option %{linkStart}here%{linkEnd}.",
-    ),
-    runnerRegistrationToken: s__('Runners|Runner Registration token'),
-    copyInstructions: s__('Runners|Copy registration token'),
-    moreDetails: __('More Details'),
-    lessDetails: __('Less Details'),
-    close: __('Close'),
-    deployRunnerInAws: s__('Runners|Deploy GitLab Runner in AWS'),
-    externalLink: __('(external link)'),
-  },
   readmeUrl: AWS_README_URL,
   easyButtons: AWS_EASY_BUTTONS,
 };
 </script>
 <template>
   <div>
-    <p>{{ $options.i18n.instructions }}</p>
+    <p>
+      {{
+        s__(
+          'Runners|Select your preferred runner, then choose the capacity for the runner in the AWS CloudFormation console.',
+        )
+      }}
+    </p>
 
-    <gl-form-radio-group v-model="selectedIndex" :label="$options.i18n.chooseRunner" label-sr-only>
+    <gl-form-radio-group
+      v-model="selectedIndex"
+      :label="s__('Runners|Choose your preferred GitLab Runner')"
+      label-sr-only
+    >
       <gl-form-radio
         v-for="(easyButton, idx) in $options.easyButtons"
         :key="easyButton.templateName"
@@ -113,8 +106,8 @@ export default {
           {{ easyButton.description }}
           <gl-accordion :header-level="3" class="gl-pt-3">
             <gl-accordion-item
-              :title="$options.i18n.moreDetails"
-              :title-visible="$options.i18n.lessDetails"
+              :title="__('More Details')"
+              :title-visible="__('Less Details')"
               class="gl-font-normal"
             >
               <p class="gl-pt-2">{{ easyButton.moreDetails1 }}</p>
@@ -125,18 +118,24 @@ export default {
       </gl-form-radio>
     </gl-form-radio-group>
     <p>
-      <gl-sprintf :message="$options.i18n.dontSeeWhatYouAreLookingFor">
+      <gl-sprintf
+        :message="
+          s__(
+            `Runners|Don't see what you are looking for? See the full list of options, including a fully customizable option %{linkStart}here%{linkEnd}.`,
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="$options.readmeUrl" target="_blank">{{ content }}</gl-link>
         </template>
       </gl-sprintf>
     </p>
     <template v-if="registrationToken">
-      <h5 class="gl-mb-3">{{ $options.i18n.runnerRegistrationToken }}</h5>
+      <h5 class="gl-mb-3">{{ s__('Runners|Runner Registration token') }}</h5>
       <div class="gl-flex">
         <pre class="gl-bg-gray gl-grow gl-whitespace-pre-line">{{ registrationToken }}</pre>
         <simple-copy-button
-          :title="$options.i18n.copyInstructions"
+          :title="s__('Runners|Copy registration token')"
           :text="registrationToken"
           class="gl-ml-2 gl-mt-2 gl-self-start"
           category="tertiary"
@@ -144,10 +143,10 @@ export default {
       </div>
     </template>
     <footer class="gl-flex gl-justify-end gl-gap-3 gl-pt-3">
-      <gl-button data-testid="close-btn" @click="onClose()">{{ $options.i18n.close }}</gl-button>
+      <gl-button data-testid="close-btn" @click="onClose()">{{ __('Close') }}</gl-button>
       <gl-button variant="confirm" @click="onOk()">
-        {{ $options.i18n.deployRunnerInAws }}
-        <gl-icon name="external-link" :aria-label="$options.i18n.externalLink" />
+        {{ s__('Runners|Deploy GitLab Runner in AWS') }}
+        <gl-icon name="external-link" :aria-label="__('(external link)')" />
       </gl-button>
     </footer>
   </div>

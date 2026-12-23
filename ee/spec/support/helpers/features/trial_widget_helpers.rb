@@ -10,7 +10,7 @@ module Features
 
     def expect_widget_title_to_be(widget_title)
       within_testid('trial-widget-menu') do
-        expect(page).to have_selector('[data-testid="widget-title"]', text: widget_title)
+        expect(page).to have_testid('widget-title', text: widget_title)
       end
     end
 

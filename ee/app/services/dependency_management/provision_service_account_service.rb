@@ -115,6 +115,11 @@ module DependencyManagement
 
     def cleanup_orphaned_user(user)
       user.destroy
+
+      return unless user.destroyed?
+
+      reassigned_rules = user.reassigned_protected_environment_approval_rules
+      log_protected_environment_reassignment_audit_events(user, reassigned_rules) if reassigned_rules.present?
     rescue StandardError => e
       Gitlab::AppLogger.error(
         message: 'Failed to clean up orphaned dependency management service account',
@@ -122,6 +127,34 @@ module DependencyManagement
         project_id: project.id,
         error: e.message
       )
+    end
+
+    # One audit event per reassigned rule. Always attributed to the
+    # system, since this service has no current_user - a service
+    # account this new is not realistically a configured approver, but
+    # the callback runs on every user destroy regardless.
+    def log_protected_environment_reassignment_audit_events(user, rules)
+      rules.each do |rule|
+        protected_environment = rule.protected_environment
+
+        audit_context = {
+          name: 'protected_environment_approval_rule_reassigned',
+          author: ::Gitlab::Audit::UnauthenticatedAuthor.new(name: '(System)'),
+          scope: protected_environment.project || protected_environment.group,
+          target: protected_environment,
+          target_details: protected_environment.name,
+          message: "Sole approver #{user.username} was permanently deleted; " \
+            "approval rule reassigned to require any Maintainer's approval",
+          additional_details: {
+            action: 'reassign_sole_approver',
+            removed_user_id: user.id,
+            protected_environment_id: protected_environment.id,
+            new_access_level: rule.access_level
+          }
+        }
+
+        ::Gitlab::Audit::Auditor.audit(audit_context)
+      end
     end
   end
 end

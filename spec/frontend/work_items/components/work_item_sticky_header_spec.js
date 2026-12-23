@@ -1,5 +1,4 @@
-import { GlIntersectionObserver, GlLink } from '@gitlab/ui';
-import { nextTick } from 'vue';
+import { GlLink } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { STATE_OPEN, STATE_CLOSED } from '~/work_items/constants';
 import { issueType, taskType, workItemResponseFactory } from 'ee_else_ce_jest/work_items/mock_data';
@@ -9,9 +8,7 @@ import ArchivedBadge from '~/issuable/components/archived_badge.vue';
 import WorkItemStickyHeader from '~/work_items/components/work_item_sticky_header.vue';
 import ConfidentialityBadge from '~/vue_shared/components/confidentiality_badge.vue';
 import ImportedBadge from '~/vue_shared/components/imported_badge.vue';
-import TodosToggle from '~/work_items/components/shared/todos_toggle.vue';
 import WorkItemStateBadge from '~/work_items/components/work_item_state_badge.vue';
-import WorkItemNotificationsWidget from '~/work_items/components/work_item_notifications_widget.vue';
 import WorkItemTypeIcon from '~/work_items/components/work_item_type_icon.vue';
 
 describe('WorkItemStickyHeader', () => {
@@ -29,29 +26,30 @@ describe('WorkItemStickyHeader', () => {
     promotedToEpicUrl = null,
     slots = {},
     isDrawer = false,
-    isStickyHeaderShowing = true,
     archived = false,
     workItemState = STATE_OPEN,
     workItemType = taskType,
+    namespaceId = null,
   } = {}) => {
+    const { workItem } = workItemResponseFactory({
+      canUpdate,
+      confidential,
+      discussionLocked,
+      hidden,
+      imported,
+      movedToWorkItemUrl,
+      duplicatedToWorkItemUrl,
+      promotedToEpicUrl,
+      workItemType,
+      state: workItemState,
+    }).data;
+    if (namespaceId) {
+      workItem.namespace.id = namespaceId;
+    }
+
     wrapper = shallowMountExtended(WorkItemStickyHeader, {
       propsData: {
-        workItem: workItemResponseFactory({
-          canUpdate,
-          confidential,
-          discussionLocked,
-          hidden,
-          imported,
-          movedToWorkItemUrl,
-          duplicatedToWorkItemUrl,
-          promotedToEpicUrl,
-          workItemType,
-          state: workItemState,
-        }).data.workItem,
-        isStickyHeaderShowing,
-        updateInProgress: false,
-        showWorkItemCurrentUserTodos: true,
-        currentUserTodos: [],
+        workItem,
         workItemState,
         isDrawer,
         archived,
@@ -65,47 +63,31 @@ describe('WorkItemStickyHeader', () => {
     });
   };
 
-  const findStickyHeader = () => wrapper.findByTestId('work-item-sticky-header');
   const findConfidentialityBadge = () => wrapper.findComponent(ConfidentialityBadge);
   const findHiddenBadge = () => wrapper.findComponent(HiddenBadge);
   const findImportedBadge = () => wrapper.findComponent(ImportedBadge);
   const findLockedBadge = () => wrapper.findComponent(LockedBadge);
   const findArchivedBadge = () => wrapper.findComponent(ArchivedBadge);
-  const findTodosToggle = () => wrapper.findComponent(TodosToggle);
-  const findIntersectionObserver = () => wrapper.findComponent(GlIntersectionObserver);
   const findWorkItemStateBadge = () => wrapper.findComponent(WorkItemStateBadge);
-  const findEditButton = () => wrapper.findByTestId('work-item-edit-button-sticky');
   const findWorkItemTitle = () => wrapper.findComponent(GlLink);
-  const findWorkItemNotificationsWidget = () => wrapper.findComponent(WorkItemNotificationsWidget);
   const findWorkItemTypeIcon = () => wrapper.findComponent(WorkItemTypeIcon);
-  const triggerPageScroll = () => findIntersectionObserver().vm.$emit('disappear');
 
-  it('has the sticky header when the page is scrolled', async () => {
-    createComponent();
-    global.pageYOffset = 100;
-    triggerPageScroll();
-    await nextTick();
-
-    expect(findStickyHeader().exists()).toBe(true);
-  });
-
-  it('renders title and todos', () => {
+  it('renders title', () => {
     createComponent();
 
     expect(findWorkItemTitle().exists()).toBe(true);
-    expect(findTodosToggle().exists()).toBe(true);
   });
 
-  it('renders the actions slot content when sticky header is showing', () => {
-    createComponent({
-      slots: {
-        actions: '<div class="mock-actions">Mock Actions Content</div>',
-      },
+  describe('when content is passed to the append slot', () => {
+    beforeEach(() => {
+      createComponent({
+        slots: { append: '<span data-testid="sticky-header-extra">Extra</span>' },
+      });
     });
 
-    const actionsSlot = wrapper.find('.mock-actions');
-    expect(actionsSlot.exists()).toBe(true);
-    expect(actionsSlot.text()).toBe('Mock Actions Content');
+    it('renders it', () => {
+      expect(wrapper.findByTestId('sticky-header-extra').exists()).toBe(true);
+    });
   });
 
   it('has title with the link to the top', () => {
@@ -113,127 +95,51 @@ describe('WorkItemStickyHeader', () => {
     expect(findWorkItemTitle().attributes('href')).toBe('#top');
   });
 
-  describe('positioning classes', () => {
-    it('applies absolute positioning classes when isDrawer is true', () => {
-      createComponent({ isDrawer: true });
-
-      const stickyHeader = findStickyHeader();
-      expect(stickyHeader.classes()).toContain('gl-absolute');
-      expect(stickyHeader.classes()).toContain('gl-left-0');
-      expect(stickyHeader.classes()).toContain('panel-top-offset-panel-header-height');
-      expect(stickyHeader.classes()).not.toContain('gl-fixed');
-    });
-
-    it('applies fixed positioning classes when isDrawer is false', () => {
-      createComponent({ isDrawer: false });
-
-      const stickyHeader = findStickyHeader();
-      expect(stickyHeader.classes()).toContain('gl-fixed');
-      expect(stickyHeader.classes()).not.toContain('gl-absolute');
-      expect(stickyHeader.classes()).not.toContain('gl-left-0');
-      expect(stickyHeader.classes()).not.toContain('panel-top-offset-panel-header-height');
-    });
-  });
-
-  describe('edit button', () => {
-    it('renders the button when it has permissions to edit', () => {
-      createComponent({ canUpdate: true });
-
-      expect(findEditButton().exists()).toBe(true);
-    });
-
-    it('does not render the button when it does not have permissions to edit', () => {
-      createComponent({ canUpdate: false });
-
-      expect(findEditButton().exists()).toBe(false);
-    });
-  });
-
-  describe('notifications widget', () => {
-    it('renders the notifications widget', () => {
-      createComponent();
-
-      expect(findWorkItemNotificationsWidget().exists()).toBe(true);
-    });
-  });
-
   describe('WorkItemStateBadge', () => {
-    it('renders when work item is closed', () => {
-      createComponent({ workItemState: STATE_CLOSED });
+    describe('when work item is closed', () => {
+      beforeEach(() => {
+        createComponent({ workItemState: STATE_CLOSED });
+      });
 
-      expect(findWorkItemStateBadge().exists()).toBe(true);
-    });
-
-    it('does not render when work item is open', () => {
-      createComponent({ workItemState: STATE_OPEN });
-
-      expect(findWorkItemStateBadge().exists()).toBe(false);
-    });
-
-    it('passes URL props correctly when they exist and work item is closed', async () => {
-      // We'll never populate all of these attributes because
-      // a work item can only have one closed reason.
-      // For simplicity we're passing all of them to easily assert
-      // that the props are passed correctly.
-      const workItemAttributes = {
-        movedToWorkItemUrl: 'http://example.com/moved',
-        duplicatedToWorkItemUrl: 'http://example.com/duplicated',
-        promotedToEpicUrl: 'http://example.com/epic',
-        workItemState: STATE_CLOSED,
-      };
-
-      await createComponent(workItemAttributes);
-
-      const stateBadgeProps = findWorkItemStateBadge().props();
-      Object.entries(workItemAttributes).forEach(([prop, url]) => {
-        expect(stateBadgeProps[prop]).toBe(url);
+      it('renders', () => {
+        expect(findWorkItemStateBadge().exists()).toBe(true);
       });
     });
-  });
 
-  describe('sticky header height', () => {
-    beforeEach(() => {
-      // Ensure a clean slate for the CSS variable
-      document.documentElement.style.removeProperty('--work-item-sticky-header-height');
+    describe('when work item is open', () => {
+      beforeEach(() => {
+        createComponent({ workItemState: STATE_OPEN });
+      });
+
+      it('renders', () => {
+        expect(findWorkItemStateBadge().exists()).toBe(true);
+      });
     });
 
-    afterEach(() => {
-      jest.restoreAllMocks();
-    });
+    describe('when closed-reason URLs exist and work item is closed', () => {
+      let workItemAttributes;
+      let stateBadgeProps;
 
-    it('sets the CSS variable with the measured height', async () => {
-      createComponent();
+      beforeEach(async () => {
+        // We'll never populate all of these attributes because
+        // a work item can only have one closed reason.
+        // For simplicity we're passing all of them to easily assert
+        // that the props are passed correctly.
+        workItemAttributes = {
+          movedToWorkItemUrl: 'http://example.com/moved',
+          duplicatedToWorkItemUrl: 'http://example.com/duplicated',
+          promotedToEpicUrl: 'http://example.com/epic',
+          workItemState: STATE_CLOSED,
+        };
+        await createComponent(workItemAttributes);
+        stateBadgeProps = findWorkItemStateBadge().props();
+      });
 
-      const stickyHeaderEl = findStickyHeader().element;
-      jest.spyOn(stickyHeaderEl, 'offsetHeight', 'get').mockReturnValue(64);
-
-      wrapper.vm.syncStickyHeaderHeight();
-      await nextTick();
-
-      expect(
-        document.documentElement.style.getPropertyValue('--work-item-sticky-header-height').trim(),
-      ).toBe('64px');
-    });
-
-    it('invokes on mount when sticky header is shown initially', async () => {
-      const spy = jest.spyOn(WorkItemStickyHeader.methods, 'syncStickyHeaderHeight');
-      createComponent({ isStickyHeaderShowing: true });
-
-      await nextTick();
-      await nextTick();
-
-      expect(spy).toHaveBeenCalled();
-    });
-
-    it('invokes when isStickyHeaderShowing toggles from false to true', async () => {
-      createComponent({ isStickyHeaderShowing: false });
-      const spy = jest.spyOn(wrapper.vm, 'syncStickyHeaderHeight');
-
-      await wrapper.setProps({ isStickyHeaderShowing: true });
-      await nextTick();
-      await nextTick();
-
-      expect(spy).toHaveBeenCalled();
+      it('passes URL props correctly', () => {
+        Object.entries(workItemAttributes).forEach(([prop, url]) => {
+          expect(stateBadgeProps[prop]).toBe(url);
+        });
+      });
     });
   });
 
@@ -272,6 +178,23 @@ describe('WorkItemStickyHeader', () => {
         expect(findConfidentialityBadge().exists()).toBe(true);
       });
     });
+
+    describe.each`
+      namespaceId                                      | workspaceType
+      ${'gid://gitlab/Group/1'}                        | ${'group'}
+      ${'gid://gitlab/Namespaces::ProjectNamespace/1'} | ${'project'}
+    `(
+      'when confidential and the namespace ID is $namespaceId',
+      ({ namespaceId, workspaceType }) => {
+        beforeEach(() => {
+          createComponent({ confidential: true, namespaceId });
+        });
+
+        it(`passes workspace type ${workspaceType}`, () => {
+          expect(findConfidentialityBadge().props('workspaceType')).toBe(workspaceType);
+        });
+      },
+    );
   });
 
   describe('locked badge', () => {
@@ -299,11 +222,11 @@ describe('WorkItemStickyHeader', () => {
   describe('archived and status badge', () => {
     describe.each`
       archived | workItemState   | archivedBadgeExists | stateBadgeExists | description
-      ${false} | ${undefined}    | ${false}            | ${false}         | ${'when not archived'}
+      ${false} | ${undefined}    | ${false}            | ${true}          | ${'when not archived'}
       ${true}  | ${undefined}    | ${true}             | ${false}         | ${'when archived'}
       ${true}  | ${STATE_OPEN}   | ${true}             | ${false}         | ${'when archived and work item is open'}
       ${true}  | ${STATE_CLOSED} | ${true}             | ${false}         | ${'when archived and work item is closed'}
-      ${false} | ${STATE_OPEN}   | ${false}            | ${false}         | ${'when not archived and work item is open'}
+      ${false} | ${STATE_OPEN}   | ${false}            | ${true}          | ${'when not archived and work item is open'}
       ${false} | ${STATE_CLOSED} | ${false}            | ${true}          | ${'when not archived and work item is closed'}
     `('$description', ({ archived, workItemState, archivedBadgeExists, stateBadgeExists }) => {
       beforeEach(() => {
@@ -331,30 +254,46 @@ describe('WorkItemStickyHeader', () => {
   });
 
   describe('hidden badge', () => {
-    it('renders when the work item is hidden', () => {
-      createComponent({ hidden: true });
+    describe('when the work item is hidden', () => {
+      beforeEach(() => {
+        createComponent({ hidden: true });
+      });
 
-      expect(findHiddenBadge().exists()).toBe(true);
+      it('renders', () => {
+        expect(findHiddenBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render when the work item is not hidden', () => {
-      createComponent({ hidden: false });
+    describe('when the work item is not hidden', () => {
+      beforeEach(() => {
+        createComponent({ hidden: false });
+      });
 
-      expect(findHiddenBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findHiddenBadge().exists()).toBe(false);
+      });
     });
   });
 
   describe('imported badge', () => {
-    it('renders when the work item is imported', () => {
-      createComponent({ imported: true });
+    describe('when the work item is imported', () => {
+      beforeEach(() => {
+        createComponent({ imported: true });
+      });
 
-      expect(findImportedBadge().exists()).toBe(true);
+      it('renders', () => {
+        expect(findImportedBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render when the work item is not imported', () => {
-      createComponent({ imported: false });
+    describe('when the work item is not imported', () => {
+      beforeEach(() => {
+        createComponent({ imported: false });
+      });
 
-      expect(findImportedBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findImportedBadge().exists()).toBe(false);
+      });
     });
   });
 });

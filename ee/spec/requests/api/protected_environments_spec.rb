@@ -8,7 +8,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :repository, group: group) }
 
-  let(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
   let(:protected_environment_name) { 'foo.bar' }
   let(:group_protected_environment_name) { 'production' }
 
@@ -198,7 +198,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
     let(:request) { get api(route, user), params: { per_page: 100 } }
 
     context 'when authenticated as a maintainer' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -230,7 +230,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
     let(:request) { get api(route, user) }
 
     context 'when authenticated as a maintainer' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -287,7 +287,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
     let(:api_url) { api("/projects/#{project.id}/protected_environments/", user) }
 
     context 'when authenticated as a maintainer' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -402,7 +402,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
       let_it_be(:deployer) { create(:user) }
       let_it_be(:group) { create(:project_group_link, project: project).group }
 
-      before do
+      before_all do
         project.add_maintainer(user)
         project.add_developer(deployer)
       end
@@ -462,7 +462,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
     let(:request) { delete api(route, user) }
 
     context 'when authenticated as a maintainer' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -492,7 +492,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
     it_behaves_like 'group-level request is disallowed for maintainer'
 
     context 'when authenticated as a owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -522,7 +522,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
     it_behaves_like 'group-level request is disallowed for maintainer'
 
     context 'when authenticated as a owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -560,10 +560,22 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
       end
 
       context 'when protected environment does not exist' do
-        let(:requested_environment_name) { 'unknown' }
+        # A valid tier that simply is not protected: still a miss, not a malformed request.
+        let(:requested_environment_name) { 'staging' }
 
         it_behaves_like '404 response' do
           let(:message) { '404 Not found' }
+        end
+      end
+
+      context 'when the name is not an environment tier' do
+        let(:requested_environment_name) { 'unknown' }
+
+        it 'returns 400' do
+          request
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']).to include('name does not have a valid value')
         end
       end
     end
@@ -577,7 +589,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
     end
 
     context 'when authenticated as a owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -708,10 +720,12 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
       let_it_be(:shared_group) { create(:group) }
       let_it_be(:subgroup) { create(:group, parent: group) }
 
-      before do
+      before_all do
         group.add_owner(user)
         group.add_maintainer(deployer)
+      end
 
+      before do
         create(:group_group_link, shared_group: group, shared_with_group: shared_group)
       end
 
@@ -808,7 +822,7 @@ RSpec.describe API::ProtectedEnvironments, feature_category: :continuous_deliver
     it_behaves_like 'group-level request is disallowed for maintainer'
 
     context 'when authenticated as a owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 

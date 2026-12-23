@@ -5,15 +5,15 @@ module Gitlab
     class ProjectUploadFileFinder
       FIND_BATCH_SIZE = 500
       ABSOLUTE_UPLOAD_DIR = FileUploader.root.freeze
-      EXCLUDED_SYSTEM_UPLOADS_PATH = "#{ABSOLUTE_UPLOAD_DIR}/-/*"
-      EXCLUDED_HASHED_UPLOADS_PATH = "#{ABSOLUTE_UPLOAD_DIR}/@hashed/*"
-      EXCLUDED_TMP_UPLOADS_PATH = "#{ABSOLUTE_UPLOAD_DIR}/tmp/*"
+      EXCLUDED_SYSTEM_UPLOADS_PATH = "#{ABSOLUTE_UPLOAD_DIR}/-/*".freeze
+      EXCLUDED_HASHED_UPLOADS_PATH = "#{ABSOLUTE_UPLOAD_DIR}/@hashed/*".freeze
+      EXCLUDED_TMP_UPLOADS_PATH = "#{ABSOLUTE_UPLOAD_DIR}/tmp/*".freeze
 
       # Paths are relative to the upload directory
       def each_file_batch(batch_size: FIND_BATCH_SIZE, &block)
         cmd = build_find_command(ABSOLUTE_UPLOAD_DIR)
 
-        Open3.popen2(*cmd) do |stdin, stdout, status_thread|
+        Open3.popen2(*cmd) do |_stdin, stdout, status_thread|
           yield_paths_in_batches(stdout, batch_size, &block)
 
           raise "Find command failed" unless status_thread.value.success?
@@ -55,7 +55,15 @@ module Gitlab
       end
 
       def which_ionice
-        Gitlab::Utils.which('ionice')
+        ionice = Gitlab::Utils.which('ionice')
+        return false unless ionice
+
+        # Verify ionice actually works. It may be present but non-functional
+        # in sandboxed environments (e.g. gVisor) where the ioprio_set
+        # syscall is not permitted.
+        return false unless system(ionice, '-c', 'Idle', 'true', [:out, :err] => File::NULL)
+
+        ionice
       rescue StandardError
         # In this case, returning false is relatively safe,
         # even though it isn't very nice

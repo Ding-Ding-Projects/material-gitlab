@@ -12,7 +12,7 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :continuous_integrat
   let(:upstream_pipeline) { create(:ci_pipeline, project: project) }
   let(:bridge) { create(:ci_bridge, pipeline: upstream_pipeline) }
 
-  subject { service.execute(:push, bridge: bridge).payload }
+  subject(:pipeline) { service.execute(:push, bridge: bridge).payload }
 
   context 'custom config content' do
     let(:bridge) do
@@ -35,9 +35,9 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :continuous_integrat
     end
 
     it 'creates a pipeline using the content passed in as param' do
-      expect(subject).to be_persisted
-      expect(subject.builds.pluck(:name)).to match_array %w[rspec custom]
-      expect(subject.config_source).to eq 'bridge_source'
+      expect(pipeline).to be_persisted
+      expect(pipeline.builds.pluck(:name)).to match_array %w[rspec custom]
+      expect(pipeline.config_source).to eq 'bridge_source'
     end
 
     context 'when bridge includes yaml from artifact' do
@@ -60,21 +60,21 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :continuous_integrat
         end
 
         it 'created a pipeline using the content passed in as param and download the artifact' do
-          expect(subject).to be_persisted
-          expect(subject.builds.pluck(:name)).to match_array %w[rspec time custom]
-          expect(subject.config_source).to eq 'bridge_source'
+          expect(pipeline).to be_persisted
+          expect(pipeline.builds.pluck(:name)).to match_array %w[rspec time custom]
+          expect(pipeline.config_source).to eq 'bridge_source'
         end
       end
 
       context 'when referenced job does not exist' do
         it 'creates an empty pipeline' do
-          expect(subject).to be_persisted
-          expect(subject).to be_failed
-          expect(subject.errors.full_messages)
+          expect(pipeline).to be_persisted
+          expect(pipeline).to be_failed
+          expect(pipeline.errors.full_messages)
             .to contain_exactly(
               'Job `generator` not found in parent pipeline or does not have artifacts!')
-          expect(subject.builds.pluck(:name)).to be_empty
-          expect(subject.config_source).to eq 'bridge_source'
+          expect(pipeline.builds.pluck(:name)).to be_empty
+          expect(pipeline.config_source).to eq 'bridge_source'
         end
       end
     end

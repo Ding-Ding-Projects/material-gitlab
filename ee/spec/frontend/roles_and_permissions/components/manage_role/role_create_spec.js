@@ -62,12 +62,16 @@ describe('RoleCreate', () => {
     });
   });
 
-  it('redirects back to list page when form is cancelled', () => {
-    createComponent();
-    findRoleForm().vm.$emit('cancel');
+  describe('when form is cancelled', () => {
+    beforeEach(() => {
+      createComponent();
+      findRoleForm().vm.$emit('cancel');
+    });
 
-    expect(visitUrl).toHaveBeenCalledTimes(1);
-    expect(visitUrl).toHaveBeenCalledWith('http://list/page/path');
+    it('redirects back to list page', () => {
+      expect(visitUrl).toHaveBeenCalledTimes(1);
+      expect(visitUrl).toHaveBeenCalledWith('http://list/page/path');
+    });
   });
 
   describe('when the form is submitted', () => {
@@ -121,10 +125,14 @@ describe('RoleCreate', () => {
       expect(findRoleForm().props('busy')).toBe(false);
     });
 
-    it('dismisses previous alert when form is re-submitted', () => {
-      findRoleForm().vm.$emit('submit');
+    describe('when form is re-submitted', () => {
+      beforeEach(() => {
+        findRoleForm().vm.$emit('submit');
+      });
 
-      expect(mockAlertDismiss).toHaveBeenCalled();
+      it('dismisses previous alert', () => {
+        expect(mockAlertDismiss).toHaveBeenCalled();
+      });
     });
   });
 

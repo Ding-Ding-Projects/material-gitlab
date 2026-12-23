@@ -8,6 +8,7 @@ module Security
       BATCH_SIZE = 100
       MAX_COMPONENTS = 500
       UNMATCHED_SAMPLE_SIZE = 100
+      ROOT_SUB_DIRECTORY = "."
 
       def initialize(project:, finding_ids:)
         @project = project
@@ -24,8 +25,11 @@ module Security
         totals = finding_ids.each_slice(BATCH_SIZE).each_with_object(matched: 0, unmatched: 0, removed: 0) do |ids, acc|
           rows = []
           unmatched_ids = []
+          changed_finding_ids = []
+          vulnerability_ids_by_finding_id = {}
 
           findings_by_ids(ids).each do |finding|
+            vulnerability_ids_by_finding_id[finding.id] = finding.vulnerability_id
             component_id = matching_component_id(finding.file)
 
             if component_id
@@ -36,9 +40,16 @@ module Security
             end
           end
 
-          acc[:matched] += upsert_links(rows)
+          changed_finding_ids.concat(upsert_links(rows))
+          removed_finding_ids = delete_links(unmatched_ids)
+          changed_finding_ids.concat(removed_finding_ids)
+
+          acc[:matched] += rows.size
           acc[:unmatched] += unmatched_ids.size
-          acc[:removed] += delete_links(unmatched_ids)
+          acc[:removed] += removed_finding_ids.size
+        ensure
+          # Each write commits on its own, so sync what committed even if a later write fails.
+          sync_elasticsearch(vulnerability_ids_by_finding_id.values_at(*changed_finding_ids).compact)
         end
 
         log_unmatched_with_files(unmatched_with_file_ids)
@@ -58,7 +69,7 @@ module Security
         Security::Ascp::Component
           .at_scan(latest_scan.id)
           .pluck_id_and_sub_directory(MAX_COMPONENTS + 1)
-          .sort_by { |_id, sub_directory| -sub_directory.length }
+          .sort_by { |_id, sub_directory| [root?(sub_directory) ? 1 : 0, -sub_directory.length] }
       end
       strong_memoize_attr :components
 
@@ -78,7 +89,13 @@ module Security
       end
 
       def within_sub_directory?(file_path, sub_directory)
+        return true if root?(sub_directory)
+
         file_path == sub_directory || file_path.start_with?("#{sub_directory}/")
+      end
+
+      def root?(sub_directory)
+        sub_directory == ROOT_SUB_DIRECTORY
       end
 
       def build_row(finding, component_id)
@@ -91,8 +108,9 @@ module Security
         }
       end
 
+      # @note The WHERE skips unchanged rows, so only created or re-pointed links are returned.
       def upsert_links(rows)
-        return 0 if rows.empty?
+        return [] if rows.empty?
 
         table = Vulnerabilities::AscpComponentLink.arel_table
         on_duplicate = Arel.sql(
@@ -105,16 +123,23 @@ module Security
         Vulnerabilities::AscpComponentLink.upsert_all(
           rows,
           unique_by: :vulnerability_occurrence_id,
-          on_duplicate: on_duplicate
-        )
-
-        rows.size
+          on_duplicate: on_duplicate,
+          returning: :vulnerability_occurrence_id
+        ).rows.flatten
       end
 
       def delete_links(ids)
-        return 0 if ids.empty?
+        return [] if ids.empty?
 
-        Vulnerabilities::AscpComponentLink.by_finding_ids(ids).delete_all
+        Vulnerabilities::AscpComponentLink.by_finding_ids(ids)
+          .delete_all_returning(:vulnerability_occurrence_id)
+          .flat_map(&:values)
+      end
+
+      def sync_elasticsearch(vulnerability_ids)
+        return if vulnerability_ids.empty?
+
+        ::Vulnerabilities::EsHelper.sync_elasticsearch(vulnerability_ids)
       end
 
       def log_unmatched_with_files(unmatched_ids)

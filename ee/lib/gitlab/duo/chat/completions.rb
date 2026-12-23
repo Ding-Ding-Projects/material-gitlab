@@ -6,10 +6,9 @@ module Gitlab
       class Completions
         include Gitlab::InternalEventsTracking
 
-        def initialize(user, organization:, resource: nil)
+        def initialize(user, resource: nil)
           @current_user = user
           @resource = resource
-          @organization = organization
         end
 
         def execute(safe_params: {})
@@ -17,7 +16,7 @@ module Gitlab
 
           project = resource.is_a?(Project) ? resource : resource.try(:project)
           namespace = resource.is_a?(Namespace) ? resource : project&.project_namespace
-          feature_namespace_ids = current_user.allowed_by_namespace_ids(
+          feature_namespace_ids = ::Ai::UserAuthorizer.for(current_user).allowed_by_namespace_ids(
             :chat, unit_primitive_name: :duo_classic_chat
           )
 
@@ -29,7 +28,7 @@ module Gitlab
             feature_enabled_by_namespace_ids: feature_namespace_ids
           )
 
-          thread = Gitlab::Llm::ThreadEnsurer.new(current_user, organization).execute(
+          thread = Gitlab::Llm::ThreadEnsurer.new(current_user).execute(
             conversation_type: :duo_chat_legacy,
             write_mode: true
           )
@@ -62,7 +61,7 @@ module Gitlab
 
         private
 
-        attr_reader :current_user, :resource, :organization
+        attr_reader :current_user, :resource
 
         def reset_chat(action_name, message_attributes)
           message_attributes[:content] = '/reset'

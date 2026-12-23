@@ -32,7 +32,7 @@ export const virtualRegistriesSettingMutationMock = (override) => ({
   },
 });
 
-export const virtualRegistriesCleanupPolicyMock = (options) => ({
+const virtualRegistriesCleanupPolicyMock = (options) => ({
   __typename: 'VirtualRegistriesCleanupPolicy',
   enabled: true,
   status: 'SCHEDULED',

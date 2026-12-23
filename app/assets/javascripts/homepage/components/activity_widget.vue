@@ -1,5 +1,5 @@
 <script>
-import { GlSkeletonLoader, GlCollapsibleListbox, GlTooltipDirective } from '@gitlab/ui';
+import { GlSkeletonLoader, GlCollapsibleListbox } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import axios from '~/lib/utils/axios_utils';
 import SafeHtml from '~/vue_shared/directives/safe_html';
@@ -8,6 +8,7 @@ import { s__ } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import { activityDashboardPath } from '~/lib/utils/path_helpers/dashboard';
 import { userActivityPath } from '~/lib/utils/path_helpers/user';
+import { HOMEPAGE_MARK_ACTIVITY_LOADED } from '~/performance/constants';
 import {
   EVENT_USER_CLICKS_LINK_ON_ACTIVITY_FEED,
   TRACKING_SCOPE_YOUR_ACTIVITY,
@@ -15,6 +16,7 @@ import {
   TRACKING_SCOPE_STARRED_PROJECTS,
   TRACKING_SCOPE_FOLLOWED_USERS,
 } from '../tracking_constants';
+import { markHomepageWidgetLoaded } from '../utils/performance';
 import BaseWidget from './base_widget.vue';
 
 const MAX_EVENTS = 5;
@@ -56,7 +58,6 @@ export default {
   },
   directives: {
     SafeHtml,
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [InternalEvents.mixin()],
   props: {
@@ -156,6 +157,7 @@ export default {
         this.hasError = true;
       } finally {
         this.isLoading = false;
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_ACTIVITY_LOADED);
       }
     },
   },

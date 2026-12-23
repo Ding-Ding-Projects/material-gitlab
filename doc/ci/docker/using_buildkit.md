@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Build Docker images with BuildKit
 ---
 
@@ -263,9 +263,9 @@ build-behind-proxy:
         --frontend dockerfile.v0 \
         --local context=. \
         --local dockerfile=. \
-        --build-arg http_proxy=$http_proxy \
-        --build-arg https_proxy=$https_proxy \
-        --build-arg no_proxy=$no_proxy \
+        --opt build-arg:http_proxy=$http_proxy \
+        --opt build-arg:https_proxy=$https_proxy \
+        --opt build-arg:no_proxy=$no_proxy \
         --output type=image,name=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA,push=true
 ```
 
@@ -484,6 +484,64 @@ build-with-cache:
     - docker buildx rm cached-builder
 ```
 
+#### Use CI/CD variables as build secrets
+
+Some builds need credentials during the build process, like a token to install packages from a
+private registry or a key to clone a private repository, without exposing that value in the final
+image. Build arguments passed with `--build-arg` can end up in the image's build history, visible
+with `docker history`, so they're unsuitable for secrets. Use the `--secret` flag instead, which
+mounts the value only for the specific `RUN` step that requests it.
+
+To use a CI/CD variable to store a secret for your build:
+
+1. Create a [masked CI/CD variable](../variables/_index.md#mask-a-cicd-variable) named `BUILD_SECRET`
+   for the secret, and [protect it](../variables/_index.md#protect-a-cicd-variable) if needed.
+1. In your `.gitlab-ci.yml` file, reference the variable with `--secret id=mysecret,env=BUILD_SECRET`,
+   where `mysecret` is the ID your `Dockerfile` uses to mount the secret, and `BUILD_SECRET` is the
+   CI/CD variable you just created. For example:
+
+   ```yaml
+   build-with-secrets:
+     image: docker:cli
+     services:
+       - docker:dind
+     stage: build
+     variables:
+       DOCKER_TLS_CERTDIR: "/certs"
+     before_script:
+       - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+       - docker buildx create --use --driver docker-container --name secret-builder
+       - docker buildx inspect --bootstrap
+     script:
+       - docker buildx build
+           --secret id=mysecret,env=BUILD_SECRET
+           --tag $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
+           --push .
+     after_script:
+       - docker buildx rm secret-builder
+   ```
+
+1. In your `Dockerfile`, mount the secret directly to `/root/.netrc` so Git reads the credential
+   without it appearing on the command line. This assumes the build runs as root. If your `Dockerfile`
+   sets a non-root `USER`, mount to that user's home directory instead. The secret's value must be
+   netrc-formatted, for example `machine example.com login <username> password <token>`:
+
+   ```dockerfile
+   RUN --mount=type=secret,id=mysecret,target=/root/.netrc \
+       git clone https://example.com/group/project.git
+   ```
+
+> [!note]
+> Masked variables can't hold multi-line values, like
+> private keys or certificates. For those, use a [file-type CI/CD variable](../variables/_index.md#use-file-type-cicd-variables)
+> and pass it with `--secret id=mysecret,src=$MY_FILE_VAR` instead of `env=`.
+>
+> Masking and protecting a variable also doesn't stop someone with edit access to your
+> `.gitlab-ci.yml` file or `Dockerfile` from attempting to output the secret to the job log.
+
+For production secrets, you can use [GitLab Secrets Manager](../secrets/_index.md)
+as a more secure solution.
+
 ### Native BuildKit
 
 Use native BuildKit `buildctl` commands for more control over the build process.
@@ -535,7 +593,7 @@ If a rootless build fails with a permission error, check the following:
 
 On a Kubernetes runner, an AppArmor-related mount permission error can also block rootless
 containers. For more information, see
-[AppArmor mount permission errors on the Kubernetes executor](https://docs.gitlab.com/runner/executors/kubernetes/troubleshooting/#error-failed-to-share-mount-point-permission-denied).
+[AppArmor mount permission errors on the Kubernetes executor](https://docs.gitlab.com/runner/executors/kubernetes/troubleshooting/#error-failed-to-share-mount-point--permission-denied).
 
 If the failure matches the following error, the runner security policy is blocking a system call
 that rootless BuildKit requires.

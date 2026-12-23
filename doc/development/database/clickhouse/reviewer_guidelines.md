@@ -28,31 +28,68 @@ The reviewer's responsibility is to verify ClickHouse-specific changes and ensur
 
 ### Ensuring Database Schema Consistency
 
-The current ClickHouse database schema is stored in a single [`main.sql`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/db/click_house/main.sql?ref_type=heads) file. This file is automatically updated when migrations are executed, similar to ActiveRecord migrations.
+The ClickHouse schema is stored in [`main.sql`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/db/click_house/main.sql?ref_type=heads).
+Migrations update this file.
 
-Sometimes, the `main.sql` file is not updated or committed in a merge request, leading to inconsistencies between the schema built from migrations and the committed schema file.
-To detect this issue, a CI job (`clickhouse:check-schema`) runs during the **test** stage. This job compares the newly built schema with `main.sql` and fails if discrepancies are found.
+The `clickhouse:check-schema` CI job fails the pipeline when `main.sql` does not match the schema built from migrations. If it fails:
 
-- This job is not allowed to fail. If it fails, the MR pipeline fails.
-- As a reviewer, always check the job logs. If it fails, inspect the differences carefully. Non-whitespace related differences should be discussed with the MR author.
-- In cases of false positives (for example, differences caused by ClickHouse version mismatches), add the `pipeline:skip-check-clickhouse-schema` label to the MR to skip this check.
+- Check the job logs.
+- For false positives, such as ClickHouse version mismatches, add the `pipeline:skip-check-clickhouse-schema` label and open a follow-up issue to discuss the differences.
+- To fix valid differences, run:
 
-To resolve legitimate schema differences, the author may try to ensure that all migrations are executed and dump the schema:
+  ```shell
+  bundle exec rake gitlab:clickhouse:migrate; bundle exec rake gitlab:clickhouse:schema:dump
+  ```
 
-```shell
-bundle exec rake gitlab:clickhouse:migrate; bundle exec rake gitlab:clickhouse:schema:dump
-```
+The [`clickhouse:migrate:multi-version-upgrade`](multi_version_upgrade_job.md) job runs migrations on tables with data.
+Check its logs for migrations that swap a table, rebuild a projection, or drop a column.
+The job is allowed to fail, so check its logs even when the pipeline passes.
+
+### Schema changes in post-deployment migrations
+
+Application code builds some queries from the committed schema cache (`db/click_house/schema_cache/`),
+not from the live database.
+Post-deployment migrations run after the new code is deployed.
+
+Verify that schema changes the code depends on, such as new tables or columns, are in regular migrations.
+Use post-deployment migrations for changes that the code doesn't depend on, such as dropping unused columns or adding non-critical projections.
+See [choose an appropriate migration type](../../migration_style_guide.md#choose-an-appropriate-migration-type).
+
+### Order of `ALTER` statements in migrations
+
+Verify that each migration follows the rules in
+[Order `ALTER` statements around background mutations](clickhouse_within_gitlab.md#order-alter-statements-around-background-mutations):
+
+- Statements that start a background mutation, such as `MATERIALIZE PROJECTION`,
+  `DROP PROJECTION`, or `DROP INDEX`, are the last statements in `up` or `down` where possible.
+- When any statement runs after a background mutation, every `ALTER` in the same `up` or `down`
+  method, and in the helper methods it calls, uses `execute_when_idle`.
+- Every `ALTER` on a table that an earlier migration left with a background mutation uses
+  `execute_when_idle`.
+  This includes later migrations in the same merge request.
+- Every `ADD` and `DROP` statement uses `IF EXISTS` or `IF NOT EXISTS`, because a failed migration
+  reruns from the start.
+- A passing pipeline does not prove the order is safe.
+  CI/CD runs a single ClickHouse server, not ClickHouse Cloud, so read the statement order yourself.
+- The `Migration/ClickHouseAlterDuringMutation` RuboCop cop checks the order in each migration.
+  Check these cases yourself, because the cop does not detect them:
+  - A mutation from an earlier migration
+  - A `MODIFY COLUMN` that changes a column type, a `DROP COLUMN`, or a lightweight `DELETE FROM`
+  - SQL that is not passed to `execute` as a string literal, such as SQL in a constant or a local
+    variable, or SQL sent with `connection.execute`
+- The cop treats `if` and `else` branches as if they run one after the other, so it can flag a
+  migration where only one branch runs.
 
 ## Database Query Review
 
 ClickHouse queries in GitLab can be written in two ways:
 
 1. **Raw SQL queries**
-1. **QueryBuilder** – an ActiveRecord-like abstraction ([documentation](clickhouse_within_gitlab.md#writing-query-conditions))
+1. **QueryBuilder** - an ActiveRecord-like abstraction ([documentation](clickhouse_within_gitlab.md#writing-query-conditions))
 
 When reviewing raw SQL queries, pay close attention to variable interpolation:
 
-- Prefer: Variables must use ClickHouse's placeholder syntax to prevent sensitive data from being logged:
+- Prefer: Variables must use the ClickHouse placeholder syntax to prevent sensitive data from being logged:
 
   ```ruby
   sql = 'SELECT * FROM events WHERE id > {min_id:UInt64}'
@@ -66,7 +103,7 @@ When reviewing raw SQL queries, pay close attention to variable interpolation:
 
 ## Database Query Performance Review
 
-While ClickHouse can handle large datasets efficiently, we aim to keep query execution under **10 seconds** even for complex aggregations.
+While ClickHouse can handle large datasets efficiently, we aim to keep query execution under 10 seconds even for complex aggregations.
 Performance expectations vary based on feature usage and dataset size.
 
 When reviewing a query:
@@ -107,7 +144,7 @@ ORDER BY (path, created_at, author_id, id);
 
 **Performance validation steps:**
 
-- Test with representative parameters (e.g., `namespace_path='9970/'`, date range for one month).
+- Test with representative parameters (for example, `namespace_path='9970/'`, date range for one month).
 - Run the query and note elapsed time and rows read:
 
   ```plaintext
@@ -141,28 +178,28 @@ PrimaryKey
 ```
 
 In the output, look for the `PrimaryKey` section and check the **Granules** ratio.
-For example: `185/72937` granules means only a small subset of the table was scanned - ideal for performance.
+For example: `185/72937` granules mean only a small subset of the table was scanned - ideal for performance.
 
 **When to raise a discussion about performance:**
 
-- The query scans more than **10 million rows**.
-- The query consistently exceeds **5–10 seconds** execution time.
+- The query scans more than 10 million rows.
+- The query consistently exceeds 5-10 seconds execution time.
 - The query will be frequently executed.
 
-Ensure performance validation uses real-world (or synthetic) data from large namespaces (e.g., `gitlab-org` or `gitlab-org/gitlab`).
+Ensure performance validation uses real-world (or synthetic) data from large namespaces (for example, `gitlab-org` or `gitlab-org/gitlab`).
 
 ## New materialized views review
 
-Make sure materialized view is created with the `POPULATE` keyword or has a backfill migration for large datasets.
+Make sure the materialized view is created with the `POPULATE` keyword or has a backfill migration for large datasets.
 
 ## Table Engine Specific Behavior
 
-With the **MergeTree** family, the *primary key* (i.e., `ORDER BY`) defines the sort/index, not a uniqueness constraint. Rows with the same primary-key values can coexist. If your ingestion pipeline may produce duplicates or updates, you must handle them at read time (or pick an engine that collapses versions).
+With the **MergeTree** family, the *primary key* (that is, `ORDER BY`) defines the sort/index, not a uniqueness constraint. Rows with the same primary-key values can coexist. If your ingestion pipeline might produce duplicates or updates, you must handle them at read time (or pick an engine that collapses versions).
 
 ### `MergeTree` engine
 
-- **No automatic deduplication.**
-- Use when data is strictly append-only and duplicates cannot occur (e.g., immutable event logs).
+- No automatic deduplication.
+- Use when data is strictly append-only and duplicates cannot occur (for example, immutable event logs).
 
 ```sql
 CREATE TABLE events

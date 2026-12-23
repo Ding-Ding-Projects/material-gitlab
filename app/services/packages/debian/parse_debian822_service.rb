@@ -24,15 +24,18 @@ module Packages
 
               section[field] += "\n"
               section[field] += line[1..] unless paragraph_separator?(line)
-            elsif match = match_section_line(line)
+            else
+              match = match_section_line(line)
+              raise InvalidDebian822Error, "Parse error on line #{line}" unless match
+
               section_name = match[:name] if section_name.nil?
               field = match[:field]
 
-              raise InvalidDebian822Error, "Duplicate field '#{field}' in section '#{section_name}'" if section.include?(field)
+              if section.include?(field)
+                raise InvalidDebian822Error, "Duplicate field '#{field}' in section '#{section_name}'"
+              end
 
               section[field] = match[:value]
-            else
-              raise InvalidDebian822Error, "Parse error on line #{line}"
             end
           end
 

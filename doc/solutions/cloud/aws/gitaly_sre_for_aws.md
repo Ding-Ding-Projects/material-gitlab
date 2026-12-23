@@ -45,8 +45,8 @@ Gitaly functions as the primary Git Repository Storage in GitLab. However, it's 
 
 - Production-grade Gitaly must be implemented on instance compute due to all of the previous and following characteristics.
 - Never use [burstable instance types](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances.html) (such as `t2`, `t3`, `t4g`) for Gitaly.
-- Always use at least the [AWS Nitro generation of instances](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-types.html#ec2-nitro-instances) to ensure many of the below concerns are automatically handled.
-- Use Amazon Linux 2 to ensure that all [AWS oriented hardware and OS optimizations](https://aws.amazon.com/amazon-linux-2/faqs/) are maximized without additional configuration or SRE management.
+- Always use at least the [AWS Nitro generation of instances](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-types.html#instance-hypervisor-type) to ensure many of the below concerns are automatically handled.
+- Use Amazon Linux 2023 to ensure that all [AWS oriented hardware and OS optimizations](https://aws.amazon.com/linux/amazon-linux-2023/faqs/) are maximized without additional configuration or SRE management.
 
 #### CPU and memory recommendations
 
@@ -71,7 +71,7 @@ Gitaly functions as the primary Git Repository Storage in GitLab. However, it's 
 
 #### Network I/O recommendations
 
-- Use only instance types [from the list of ones that support Elastic Network Adapter (ENA) advanced networking](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-types.html#instance-type-summary-table) to ensure that cluster replication latency is not due to instance level network I/O bottlenecks.
+- Use only instance types that [support Elastic Network Adapter (ENA) enhanced networking](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/enhanced-networking-ena.html#ena-requirements) to ensure that cluster replication latency is not due to instance level network I/O bottlenecks.
 - Choose instances with sizes with more than 10 Gbps - but only if needed and only when having proven a node level network bottleneck with monitoring and/or stress testing.
 
 **To accommodate**:

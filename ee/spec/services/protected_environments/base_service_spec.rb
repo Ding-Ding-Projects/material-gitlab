@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ProtectedEnvironments::BaseService, '#execute' do
+RSpec.describe ProtectedEnvironments::BaseService, feature_category: :environment_management do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:other_group) { create(:group) }

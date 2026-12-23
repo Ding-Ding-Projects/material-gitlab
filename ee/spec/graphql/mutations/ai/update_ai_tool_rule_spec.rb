@@ -5,6 +5,11 @@ require 'spec_helper'
 RSpec.describe Mutations::Ai::UpdateAiToolRule, feature_category: :ai_agents do
   include GraphqlHelpers
 
+  # Specs enable flags by default; pin the shipped fail-open background default.
+  before do
+    stub_feature_flags(duo_workflow_background_fail_closed: false, duo_tool_governance_relaxed_defaults: false)
+  end
+
   subject(:mutation) { described_class }
 
   it { is_expected.to have_graphql_name('UpdateAiToolRule') }
@@ -19,6 +24,8 @@ RSpec.describe Mutations::Ai::UpdateAiToolRule, feature_category: :ai_agents do
       :web_access,
       :local_access,
       :background_access,
+      :external_surface_access,
+      :unset_access_types,
       :client_mutation_id
     )
   end
@@ -82,6 +89,23 @@ RSpec.describe Mutations::Ai::UpdateAiToolRule, feature_category: :ai_agents do
       end
     end
 
+    context 'when the tool_id is a first-party client tool' do
+      let(:tool_id) { 'mcp__duo__review' }
+
+      it 'saves the rule when the flag is on for the root group', :aggregate_failures do
+        stub_feature_flags(duo_cli_first_party_tools: namespace)
+
+        expect(result[:tool_rule]).to include(id: tool_id, category: 'Duo CLI', source: 'mcp', web_access: 'ask')
+        expect(result[:errors]).to be_empty
+      end
+
+      it 'returns an argument error when the flag is on only for another root group' do
+        stub_feature_flags(duo_cli_first_party_tools: create(:group))
+
+        expect(result).to be_a(Gitlab::Graphql::Errors::ArgumentError)
+      end
+    end
+
     context 'when current_user cannot access the project' do
       let_it_be(:other_namespace) { create(:group) }
       let_it_be(:private_project) { create(:project, :private, namespace: other_namespace) }
@@ -103,8 +127,17 @@ RSpec.describe Mutations::Ai::UpdateAiToolRule, feature_category: :ai_agents do
     context 'when the user is authorized' do
       it 'creates a new rule and returns the correct fields', :aggregate_failures do
         expect(result[:tool_rule][:web_access]).to eq('ask')
-        expect(result[:tool_rule][:local_access]).to be_nil
         expect(result[:errors]).to be_empty
+      end
+
+      context 'when the first group rule for a tool sets one access type' do
+        let(:web_access) { 'deny' }
+
+        it 'returns effective values for the other two, with Background following the Cloud Deny',
+          :aggregate_failures do
+          expect(result[:tool_rule]).to include(web_access: 'deny', local_access: 'ask', background_access: 'deny')
+          expect(result[:tool_rule][:configured_access]).to include(local_access: nil, background_access: nil)
+        end
       end
 
       it 'persists the rule to the database' do
@@ -134,6 +167,19 @@ RSpec.describe Mutations::Ai::UpdateAiToolRule, feature_category: :ai_agents do
         end
       end
 
+      context 'when a first-party rule is left over from duo_cli_first_party_tools being on' do
+        before do
+          create(:ai_tool_rule, namespace: namespace, tool_name: 'mcp__duo__review', local_access: :deny)
+          create(:ai_tool_rule, namespace: namespace, tool_name: 'create_issue', web_access: :allow)
+          stub_feature_flags(duo_cli_first_party_tools: false)
+        end
+
+        it 'still updates another rule', :aggregate_failures do
+          expect(result[:errors]).to be_empty
+          expect(Ai::ToolRule.find_by(namespace: namespace, tool_name: 'create_issue').web_access).to eq('ask')
+        end
+      end
+
       context 'when background_access is provided' do
         let(:mutation_params) do
           { full_path: namespace.full_path, tool_id: tool_id, background_access: 'deny' }
@@ -157,6 +203,67 @@ RSpec.describe Mutations::Ai::UpdateAiToolRule, feature_category: :ai_agents do
           rule = Ai::ToolRule.find_by(namespace_id: namespace.id, tool_name: 'create_issue')
           expect(rule.web_access).to be_nil
           expect(rule.local_access).to eq('deny')
+        end
+      end
+
+      it 'returns the configured and default values', :aggregate_failures do
+        expect(result[:tool_rule]).to include(
+          configured_access: { web_access: 'ask', local_access: nil, background_access: nil,
+                               messaging_access: nil },
+          default_access: { web_access: 'ask', local_access: 'ask', background_access: 'deny',
+                            messaging_access: 'ask' }
+        )
+      end
+
+      context 'when the namespace opted into background fail-closed' do
+        before do
+          stub_feature_flags(duo_workflow_background_fail_closed: namespace)
+        end
+
+        it 'returns deny as the background default' do
+          expect(result[:tool_rule][:default_access]).to include(background_access: 'deny')
+        end
+      end
+
+      context 'when unsetting access types' do
+        let_it_be_with_reload(:existing_rule) do
+          create(:ai_tool_rule, namespace: namespace, tool_name: 'create_issue',
+            web_access: :deny, local_access: :allow)
+        end
+
+        let(:mutation_params) do
+          { full_path: namespace.full_path, tool_id: tool_id, unset_access_types: unset_access_types }
+        end
+
+        context 'when another access type stays set' do
+          let(:unset_access_types) { [:WEB_ACCESS] }
+
+          it 'clears only the unset access type', :aggregate_failures do
+            expect(result[:tool_rule][:configured_access]).to include(web_access: nil, local_access: 'allow')
+            expect(existing_rule.reload).to have_attributes(web_access: nil, local_access: 'allow')
+          end
+        end
+
+        context 'when every access type ends up unset' do
+          let(:unset_access_types) { %i[WEB_ACCESS LOCAL_ACCESS] }
+
+          it 'deletes the rule', :aggregate_failures do
+            expect { result }.to change { Ai::ToolRule.count }.by(-1)
+            expect(result[:tool_rule][:configured_access]).to include(web_access: nil, local_access: nil)
+            expect(result[:errors]).to be_empty
+          end
+        end
+
+        context 'when the same access type is also set' do
+          let(:mutation_params) do
+            { full_path: namespace.full_path, tool_id: tool_id, web_access: 'ask', unset_access_types: [:WEB_ACCESS] }
+          end
+
+          it 'returns the service error without changing the rule', :aggregate_failures do
+            expect(result[:errors]).to contain_exactly('An access type cannot be both set and unset')
+            expect(result[:tool_rule]).to be_nil
+            expect(existing_rule.reload.web_access).to eq('deny')
+          end
         end
       end
 
@@ -192,6 +299,18 @@ RSpec.describe Mutations::Ai::UpdateAiToolRule, feature_category: :ai_agents do
 
           expect(rule).to be_present
           expect(rule.web_access).to eq('ask')
+        end
+
+        context 'when the namespace rule sets another access type' do
+          before do
+            create(:ai_tool_rule, namespace: namespace, tool_name: tool_id, web_access: :allow, local_access: :deny)
+          end
+
+          it 'returns the namespace value as effective and only the project values as configured',
+            :aggregate_failures do
+            expect(result[:tool_rule]).to include(web_access: 'ask', local_access: 'deny')
+            expect(result[:tool_rule][:configured_access]).to include(web_access: 'ask', local_access: nil)
+          end
         end
 
         it 'does not affect namespace-level rules' do

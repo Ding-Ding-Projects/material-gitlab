@@ -11,7 +11,7 @@ const EE_PIPELINE_SOURCES = [
     value: 'ondemand_dast_validation',
   },
   {
-    text: s__('Pipeline|Source|Security Policy'),
+    text: s__('PipelineSource|Security Policy'),
     value: 'security_orchestration_policy',
   },
 ];

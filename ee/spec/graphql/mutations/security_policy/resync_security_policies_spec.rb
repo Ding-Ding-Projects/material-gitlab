@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::SecurityPolicy::ResyncSecurityPolicies, feature_category: :security_policy_management do
+RSpec.describe Mutations::SecurityPolicy::ResyncSecurityPolicies, :clean_gitlab_redis_rate_limiting,
+  feature_category: :security_policy_management do
   include GraphqlHelpers
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
@@ -83,19 +84,19 @@ RSpec.describe Mutations::SecurityPolicy::ResyncSecurityPolicies, feature_catego
           it 'enqueues workers as expected' do
             container.all_security_orchestration_policy_configurations.each do |configuration|
               expect(Security::SyncProjectPoliciesWorker).to receive(:perform_async)
-                .with(container.id, configuration.id, { 'force_resync' => true })
+                .with(container.id, configuration.id, { 'sync_reason' => 'force_resync' })
             end
 
             result = resolve_mutation
             expect(result[:errors]).to be_empty
           end
         else
-          it 'does not enqueue workers as expected' do
+          it 'does not enqueue workers and returns an error' do
             expect(Security::SyncProjectPoliciesWorker).not_to receive(:perform_async)
             expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_async)
 
             result = resolve_mutation
-            expect(result[:errors]).to be_empty
+            expect(result[:errors]).to contain_exactly('Inherited policies can only be resynchronized for a project')
           end
         end
       end
@@ -106,7 +107,7 @@ RSpec.describe Mutations::SecurityPolicy::ResyncSecurityPolicies, feature_catego
         if container_type == :project
           it 'enqueues SyncScanPoliciesWorker for projects' do
             expect(Security::SyncScanPoliciesWorker).to receive(:perform_async)
-              .with(direct_config.id, { 'force_resync' => true })
+              .with(direct_config.id, { 'sync_reason' => 'force_resync' })
 
             result = resolve_mutation
             expect(result[:errors]).to be_empty
@@ -114,7 +115,7 @@ RSpec.describe Mutations::SecurityPolicy::ResyncSecurityPolicies, feature_catego
         else
           it 'does not enqueue SyncScanPoliciesWorker for groups' do
             expect(Security::SyncScanPoliciesWorker).to receive(:perform_async)
-              .with(namespace_config.id, { 'force_resync' => true })
+              .with(namespace_config.id, { 'sync_reason' => 'force_resync' })
 
             result = resolve_mutation
             expect(result[:errors]).to be_empty
@@ -147,6 +148,54 @@ RSpec.describe Mutations::SecurityPolicy::ResyncSecurityPolicies, feature_catego
 
       it_behaves_like 'does not resync policies for failing cases'
       it_behaves_like 'resync policies for valid cases', container_type: :namespace
+    end
+
+    describe 'rate limiting' do
+      let(:throttled_error) { 'Policies were resynchronized recently. Try again in an hour.' }
+
+      def resync(container, relationship: :direct)
+        described_class.new(object: nil, context: query_context, field: nil)
+          .resolve(full_path: container.full_path, relationship: relationship)
+      end
+
+      before_all do
+        project.add_owner(owner)
+        namespace.add_owner(owner)
+        create(:security_orchestration_policy_configuration, project: project)
+        create(:security_orchestration_policy_configuration, :namespace, namespace: namespace)
+      end
+
+      before do
+        stub_licensed_features(security_orchestration_policies: true)
+      end
+
+      it 'rejects a second resync of the same container' do
+        expect(Security::SyncScanPoliciesWorker).to receive(:perform_async).once
+
+        expect(resync(project)[:errors]).to be_empty
+        expect(resync(project)[:errors]).to contain_exactly(throttled_error)
+      end
+
+      it 'keeps a separate budget per container' do
+        expect(Security::SyncScanPoliciesWorker).to receive(:perform_async).twice
+
+        expect(resync(project)[:errors]).to be_empty
+        expect(resync(namespace)[:errors]).to be_empty
+      end
+
+      it 'does not throttle inherited resyncs' do
+        2.times { expect(resync(project, relationship: :inherited)[:errors]).to be_empty }
+      end
+
+      context 'when the container has no policy project' do
+        let_it_be(:project_without_policies) { create(:project, namespace: namespace, owners: owner) }
+
+        it 'does not use up the budget' do
+          2.times do
+            expect(resync(project_without_policies)[:errors]).to contain_exactly("Policy project doesn't exist")
+          end
+        end
+      end
     end
   end
 end

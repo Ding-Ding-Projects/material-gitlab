@@ -187,7 +187,8 @@ RSpec.describe Security::Orchestration::AssignService, feature_category: :securi
 
             expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context)
             expect(Security::SyncScanPoliciesWorker).to receive(:perform_async).with(
-              container.security_orchestration_policy_configuration.id, { 'force_resync' => true }
+              container.security_orchestration_policy_configuration.id,
+              { 'sync_reason' => 'force_resync' }
             )
 
             repeated_service
@@ -198,23 +199,25 @@ RSpec.describe Security::Orchestration::AssignService, feature_category: :securi
           let(:repeated_service) { described_class.new(container: container, current_user: current_user, params: { policy_project_id: new_policy_project.id }).execute }
 
           before do
-            dbl_error = double('ActiveRecord')
+            dbl_error = instance_double(Security::OrchestrationPolicyConfiguration)
             dbl =
-              double(
-                'Security::OrchestrationPolicyConfiguration',
+              instance_double(
+                Project,
                 security_orchestration_policy_configuration: dbl_error,
                 all_security_orchestration_policy_configurations: [],
                 id: non_existing_record_id,
-                designated_as_csp?: false
+                designated_as_csp?: false,
+                organization_id: new_policy_project.organization_id
               )
 
-            allow(current_user).to receive(:can?).with(:update_security_orchestration_policy_project, dbl).and_return(true)
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?)
+              .with(current_user, :update_security_orchestration_policy_project, dbl).and_return(true)
             allow(dbl_error).to receive(:security_policy_management_project).and_return(policy_project)
             allow(dbl_error).to receive(:update!).and_raise(ActiveRecord::RecordInvalid)
 
             allow_next_instance_of(described_class) do |instance|
-              allow(instance).to receive(:has_existing_policy?).and_return(true)
-              allow(instance).to receive(:container).and_return(dbl)
+              allow(instance).to receive_messages(has_existing_policy?: true, container: dbl)
             end
           end
 
@@ -239,9 +242,29 @@ RSpec.describe Security::Orchestration::AssignService, feature_category: :securi
           subject(:service) { described_class.new(container: container, current_user: current_user, params: { policy_project_id: non_existing_record_id }).execute }
 
           it 'does not change policy project' do
-            expect(service).to be_error
-
             expect { service }.not_to change { container.security_orchestration_policy_configuration }
+
+            expect(service).to be_error
+          end
+
+          it 'does not log audit event' do
+            expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+            service
+          end
+        end
+
+        context 'when policy project belongs to a different organization' do
+          let_it_be(:other_organization) { create(:organization) }
+          let_it_be(:policy_project_in_other_org) { create(:project, organization: other_organization) }
+
+          let(:params) { { policy_project_id: policy_project_in_other_org.id } }
+
+          it 'does not link the policy project' do
+            expect { service }.not_to change { container.reload.security_orchestration_policy_configuration }
+
+            expect(service).to be_error
+            expect(service.message).to eq("Policy project doesn't exist")
           end
 
           it 'does not log audit event' do

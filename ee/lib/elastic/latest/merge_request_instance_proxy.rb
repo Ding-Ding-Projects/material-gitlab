@@ -3,7 +3,17 @@
 module Elastic
   module Latest
     class MergeRequestInstanceProxy < ApplicationInstanceProxy
-      SCHEMA_VERSION = 24_49
+      ORGANIZATION_FIELDS_MIGRATION = :add_organization_fields_to_merge_requests
+
+      # Schema version. The format is YYVV (year/version).
+      # YY is the two-digit year, VV is the version number (01-99) within that year.
+      # Maps each version to the migration that must have finished for the fields it
+      # introduced to be written. Please update if you're changing the schema of the document.
+      SCHEMA_VERSIONS = {
+        26_02 => ORGANIZATION_FIELDS_MIGRATION,
+        26_01 => nil
+      }.freeze
+      SCHEMA_VERSION = SCHEMA_VERSIONS.keys.max
 
       def as_indexed_json(_options = {})
         # We don't use as_json(only: ...) because it calls all virtual and serialized attributtes
@@ -36,20 +46,27 @@ module Elastic
         data['hidden'] = target.hidden?
         data['archived'] = target.project.self_or_ancestors_archived?
 
-        # Schema version. The format is YYVV (year/version).
-        # YY is the two-digit year, VV is the version number (01-99) within that year.
-        # Please update if you're changing the schema of the document
-        data['schema_version'] = SCHEMA_VERSION
+        data['schema_version'] = schema_version
         data['label_ids'] = target.label_ids.map(&:to_s)
         data['traversal_ids'] = target.project.elastic_namespace_ancestry
 
         data['assignee_ids'] = target.assignee_ids.map(&:to_s)
 
+        data.merge!(build_organization_data)
+
         data.merge(generic_attributes)
       end
 
-      def generic_attributes
-        super.except('join_field')
+      private
+
+      def build_organization_data
+        return {} unless migration_finished?(ORGANIZATION_FIELDS_MIGRATION)
+
+        build_organization_fields(target.project).stringify_keys
+      end
+
+      def schema_version
+        highest_available_schema_version(SCHEMA_VERSIONS)
       end
     end
   end

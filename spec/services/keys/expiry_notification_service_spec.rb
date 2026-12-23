@@ -7,53 +7,53 @@ RSpec.describe Keys::ExpiryNotificationService, feature_category: :source_code_m
 
   let(:params) { { keys: user.keys, expiring_soon: expiring_soon } }
 
-  subject { described_class.new(user, params) }
+  subject(:service) { described_class.new(user, params) }
 
   shared_examples 'sends a notification' do
-    it do
+    it 'emails the user' do
       perform_enqueued_jobs do
-        subject.execute
+        service.execute
       end
-      should_email(user)
+      expect(sent_to_user(user)).to eq(1)
     end
   end
 
   shared_examples 'uses notification service to send email to the user' do |notification_method|
-    it do
+    it "calls NotificationService##{notification_method} with the key's user and fingerprint" do
       expect_next_instance_of(NotificationService) do |notification_service|
         expect(notification_service).to receive(notification_method).with(key.user, [key.fingerprint])
       end
 
-      subject.execute
+      service.execute
     end
   end
 
   shared_examples 'does not send notification' do
-    it do
+    it 'does not email the user' do
       perform_enqueued_jobs do
-        subject.execute
+        service.execute
       end
-      should_not_email(user)
+      expect(sent_to_user(user)).to eq(0)
     end
   end
 
   shared_examples 'creates todo' do
-    it do
+    it 'creates one todo for the user' do
       perform_enqueued_jobs do
-        expect { subject.execute }.to change { user.todos.count }.by(1)
+        expect { service.execute }.to change { user.todos.count }.by(1)
       end
     end
   end
 
   shared_examples 'does not create todo' do
-    it do
+    it 'does not create a todo for the user' do
       perform_enqueued_jobs do
-        expect { subject.execute }.not_to change { user.todos.count }
+        expect { service.execute }.not_to change { user.todos.count }
       end
     end
   end
 
-  shared_context 'block user' do
+  shared_context 'when the user is blocked' do
     before do
       user.block!
     end
@@ -71,18 +71,18 @@ RSpec.describe Keys::ExpiryNotificationService, feature_category: :source_code_m
       it_behaves_like 'uses notification service to send email to the user', :ssh_key_expired
 
       it 'updates notified column' do
-        expect { subject.execute }.to change { key.reload.expiry_notification_delivered_at }
+        expect { service.execute }.to change { key.reload.expiry_notification_delivered_at }
       end
     end
 
     context 'when user does NOT have permission to receive notification' do
-      include_context 'block user'
+      include_context 'when the user is blocked'
 
       it_behaves_like 'does not create todo'
       it_behaves_like 'does not send notification'
 
       it 'does not update notified column' do
-        expect { subject.execute }.not_to change { key.reload.expiry_notification_delivered_at }
+        expect { service.execute }.not_to change { key.reload.expiry_notification_delivered_at }
       end
     end
   end
@@ -99,18 +99,18 @@ RSpec.describe Keys::ExpiryNotificationService, feature_category: :source_code_m
       it_behaves_like 'uses notification service to send email to the user', :ssh_key_expiring_soon
 
       it 'updates notified column' do
-        expect { subject.execute }.to change { key.reload.before_expiry_notification_delivered_at }
+        expect { service.execute }.to change { key.reload.before_expiry_notification_delivered_at }
       end
     end
 
     context 'when user does NOT have permission to receive notification' do
-      include_context 'block user'
+      include_context 'when the user is blocked'
 
       it_behaves_like 'does not create todo'
       it_behaves_like 'does not send notification'
 
       it 'does not update notified column' do
-        expect { subject.execute }.not_to change { key.reload.before_expiry_notification_delivered_at }
+        expect { service.execute }.not_to change { key.reload.before_expiry_notification_delivered_at }
       end
     end
   end

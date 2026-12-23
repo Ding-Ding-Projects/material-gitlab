@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: VS Code拡張機能とWebビューを分離するために、Web IDEが使用するワイルドカードドメインを指定します
 title: Web IDE拡張機能ホストドメイン
 ---
@@ -15,7 +15,7 @@ title: Web IDE拡張機能ホストドメイン
 
 拡張機能ホストドメインは、[拡張機能マーケットプレース](../../user/project/web_ide/_index.md#manage-extensions)を使用してインストールされたサードパーティのコードを分離するために、Web IDEが使用するワイルドカードドメイン名です。Web IDEは、サンドボックス環境で拡張機能を実行するために、Webブラウザの[同一オリジン](https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy)ポリシーに依存しています。
 
-GitLabは、`*.cdn.web-ide.gitlab-static.net`というデフォルトの拡張機能ホストドメインを提供しており、すべてのGitLab提供形態においてデフォルトで利用できます。このワイルドカードドメインは、VS Codeの静的アセットをホストする外部HTTPサーバーを指します。各拡張機能は独自のサブドメインから提供されます。オフライン環境では、ユーザーのウェブブラウザはこの外部HTTPサーバーに接続できず、その結果、Web IDEの機能が制限されます。
+GitLabは、`*.cdn.web-ide.gitlab-static.net`というデフォルトの拡張機能ホストドメインを提供しており、すべてのGitLab提供形態においてデフォルトで利用できます。このワイルドカードドメインは、VS Codeの静的アセットをホストする外部HTTPサーバーを指しています。各拡張機能は独自のサブドメインから提供されます。オフライン環境では、ユーザーのWebブラウザがこの外部HTTPサーバーに接続できないため、Web IDEの機能が制限されます。
 
 この制限を回避するために、GitLabインスタンス管理者は、カスタム拡張機能ホストドメインをセットアップできます。カスタム拡張機能ホストドメインはGitLabインスタンス自体を指し、デフォルトのソリューションと同様に、VS Codeの静的アセットも配信できます。
 
@@ -73,16 +73,16 @@ GitLabは、`*.cdn.web-ide.gitlab-static.net`というデフォルトの拡張�
 
 変更を保存したら、Web IDEでプロジェクトを開き、エディタがカスタム拡張機能ホストを使用していることを確認できます。
 
-## 単一originフォールバック {#single-origin-fallback}
+## 単一オリジンフォールバック {#single-origin-fallback}
 
 > [!warning]
 > 単一originのフォールバックはデフォルトで有効になっており、セキュリティ上のリスクがあります。フォールバックを無効にし、代わりに拡張機能ホストドメインがCORS設定、ウェブブラウザのセキュリティポリシー、またはプロキシサーバーによってブロックされていないことを確認する必要があります。
 
-デフォルトでは、Web IDEはマルチオリジンモードで実行され、VS Codeの静的アセットは別の拡張機能ホストドメインから提供されます。この分離により、悪意のあるアクターが拡張機能ホストを悪用して、GitLabのインスタンスへの認証されたリクエストを行うことを防ぎます。
+デフォルトでは、Web IDEはマルチオリジンモードで動作し、VS Codeの静的アセットを別の拡張機能ホストドメインから配信します。この分離により、悪意のある攻撃者が拡張機能ホストを悪用してGitLabインスタンスへの認証済みリクエストを行うことを防ぎます。
 
-ただし、ネットワークまたはCORSの制限により拡張機能ホストドメインに到達できない場合、Web IDEは自動的に単一オリジンモードにフォールバックします。このモードでは、Web IDEはGitLabアプリケーションと同じoriginからVS Codeのアセットを提供するため、アタックサーフェスが増加し、セキュリティ脆弱性が発生します。
+ただし、ネットワークやCORSの制限により拡張機能ホストドメインに到達できない場合、Web IDEは自動的に単一オリジンモードにフォールバックします。このモードでは、Web IDEはGitLabアプリケーションと同じoriginからVS Codeのアセットを提供するため、アタックサーフェスが増加し、セキュリティ脆弱性が発生します。
 
-**単一ソースのフォールバックを有効にする**設定は、拡張ホストドメインに到達できない場合に、Web IDEが単一オリジンモードにフォールバックできるかどうかを制御します。
+**単一オリジンフォールバックを有効にする**設定により、拡張ホストドメインに到達できない場合に、Web IDEが単一オリジンモードにフォールバックするかどうかを制御できます。
 
 前提条件: 
 
@@ -93,5 +93,5 @@ GitLabは、`*.cdn.web-ide.gitlab-static.net`というデフォルトの拡張�
 1. 右上隅で、**管理者**を選択します。
 1. 左側のサイドバーで、**設定** > **一般**を選択します。
 1. **Web IDE**を展開します。
-1. **単一ソースのフォールバックを有効にする**チェックボックスを選択またはクリアします。
+1. **単一オリジンフォールバックを有効にする**チェックボックスを選択またはクリアします。
 1. **変更を保存**を選択します。

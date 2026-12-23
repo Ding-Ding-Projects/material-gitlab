@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Git::AttributesAtRefParser do
+RSpec.describe Gitlab::Git::AttributesAtRefParser, feature_category: :source_code_management do
   let(:project) { create(:project, :repository) }
   let(:repository) { project.repository }
 
-  subject { described_class.new(repository, 'lfs') }
+  subject(:parser) { described_class.new(repository, 'lfs') }
 
   it 'loads .gitattributes blob' do
     repository.raw # Initialize repository in advance since this also checks attributes
@@ -15,7 +15,7 @@ RSpec.describe Gitlab::Git::AttributesAtRefParser do
     receive_blob = receive(:new).with(a_string_including(expected_filter))
     expect(Gitlab::Git::AttributesParser).to receive_blob.and_call_original
 
-    subject
+    parser
   end
 
   it 'handles missing blobs' do
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Git::AttributesAtRefParser do
 
   describe '#attributes' do
     it 'returns the attributes as a Hash' do
-      expect(subject.attributes('test.lfs')['filter']).to eq('lfs')
+      expect(parser.attributes('test.lfs')['filter']).to eq('lfs')
     end
   end
 end

@@ -158,6 +158,97 @@ RSpec.describe Authz::PermissionGroups::Assignable, feature_category: :permissio
         end
       end
     end
+
+    describe '.preferred_for_permission' do
+      # A renamed assignable stays defined, marked deprecated, until its file is removed.
+      let(:renamed_assignable) do
+        described_class.new({
+          name: 'remove_other_resource',
+          description: 'Renamed to modify_resource',
+          permissions: %w[delete_other_resource],
+          deprecated: true
+        }, 'path/to/other_resource/remove.yml')
+      end
+
+      it 'returns the assignable that includes the given permission' do
+        expect(described_class.preferred_for_permission(:delete_other_resource)).to eq(another_assignable)
+      end
+
+      context 'with a string permission name' do
+        it 'returns the assignable that includes the given permission' do
+          expect(described_class.preferred_for_permission('delete_other_resource')).to eq(another_assignable)
+        end
+      end
+
+      context 'when a deprecated assignable that includes the permission is defined first' do
+        before do
+          allow(::Authz::PermissionGroups::Assignable).to receive(:all).and_return({
+            renamed_assignable.name => renamed_assignable,
+            assignable.name => assignable,
+            another_assignable.name => another_assignable
+          })
+        end
+
+        it 'returns the non-deprecated assignable' do
+          expect(described_class.preferred_for_permission(:delete_other_resource)).to eq(another_assignable)
+        end
+      end
+
+      context 'when only a deprecated assignable includes the permission' do
+        before do
+          allow(::Authz::PermissionGroups::Assignable).to receive(:all).and_return({
+            assignable.name => assignable,
+            renamed_assignable.name => renamed_assignable
+          })
+        end
+
+        it 'returns the deprecated assignable' do
+          expect(described_class.preferred_for_permission(:delete_other_resource)).to eq(renamed_assignable)
+        end
+      end
+
+      context 'when no assignable includes the permission' do
+        it 'returns nil' do
+          expect(described_class.preferred_for_permission(:unknown_permission)).to be_nil
+        end
+      end
+    end
+  end
+
+  describe 'replaced_by in the definitions' do
+    let(:definitions) { described_class.definitions }
+
+    it 'is declared only by deprecated definitions' do
+      expect(definitions.reject(&:deprecated?).select { |definition| definition.replaced_by.any? }).to be_empty
+    end
+
+    def covered_by_replacements?(deprecated)
+      replacements = deprecated.replaced_by.map { |name| described_class.get(name) }
+      return false unless replacements.all? { |replacement| replacement && !replacement.deprecated? }
+
+      (deprecated.permissions - replacements.flat_map(&:permissions)).empty? &&
+        (deprecated.boundaries - replacements.flat_map(&:boundaries)).empty?
+    end
+
+    it 'names live definitions that grant every raw permission of the deprecated one, at its boundaries' do
+      uncovered = definitions.select { |definition| definition.deprecated? && definition.replaced_by.any? }
+        .reject { |deprecated| covered_by_replacements?(deprecated) }
+
+      expect(uncovered.map(&:name)).to be_empty
+    end
+
+    it 'matches what the rename migrations write for each definition they rename' do
+      migrations = Dir.glob(Rails.root.join('lib/gitlab/background_migration/*.rb'))
+        .select { |path| File.read(path).include?('MigrationHelpers::GranularScopePermissions') }
+        .map { |path| "Gitlab::BackgroundMigration::#{File.basename(path, '.rb').camelize}".constantize }
+      renamed = migrations.flat_map { |migration| migration::RENAMES.to_a }
+        .select { |old_name, _| described_class.get(old_name) }
+        .map { |old_name, new_names| [old_name, Array(new_names).sort] }
+      declared = definitions.select { |definition| definition.replaced_by.any? }
+        .map { |definition| [definition.name, definition.replaced_by.sort] }
+
+      expect(renamed.uniq).to match_array(declared)
+    end
   end
 
   describe 'instance methods' do
@@ -192,6 +283,20 @@ RSpec.describe Authz::PermissionGroups::Assignable, feature_category: :permissio
         let(:definition) { super().merge(deprecated: false) }
 
         it { is_expected.to be(false) }
+      end
+    end
+
+    describe '#replaced_by' do
+      subject(:replaced_by) { assignable.replaced_by }
+
+      context 'when replaced_by is not set' do
+        it { is_expected.to eq([]) }
+      end
+
+      context 'when replaced_by is set' do
+        let(:definition) { super().merge(deprecated: true, replaced_by: %w[read_thing update_thing]) }
+
+        it { is_expected.to eq(%w[read_thing update_thing]) }
       end
     end
 
@@ -257,6 +362,93 @@ RSpec.describe Authz::PermissionGroups::Assignable, feature_category: :permissio
         let(:boundaries) { nil }
 
         it { is_expected.to eq([]) }
+      end
+    end
+
+    describe '#assignable_when' do
+      subject { assignable.assignable_when }
+
+      context 'when assignable_when is not set' do
+        it { is_expected.to eq([]) }
+      end
+
+      context 'when assignable_when is set' do
+        let(:definition) { super().merge(assignable_when: [{ condition: 'admin', boundaries: %w[instance] }]) }
+
+        it { is_expected.to match_array([{ condition: 'admin', boundaries: %w[instance] }]) }
+      end
+    end
+
+    describe '#conditions_for' do
+      let(:boundaries) { %w[group project instance] }
+      let(:definition) do
+        super().merge(assignable_when: [
+          { condition: 'admin', boundaries: %w[instance] },
+          { condition: 'gitlab_team_member' }
+        ])
+      end
+
+      it 'returns conditions scoped to the boundary plus unscoped conditions' do
+        expect(assignable.conditions_for(:instance)).to match_array([:admin, :gitlab_team_member])
+      end
+
+      it 'excludes conditions scoped to other boundaries' do
+        expect(assignable.conditions_for('group')).to match_array([:gitlab_team_member])
+      end
+
+      context 'when assignable_when is not set' do
+        let(:definition) { super().except(:assignable_when) }
+
+        it 'returns an empty array' do
+          expect(assignable.conditions_for(:project)).to eq([])
+        end
+      end
+    end
+
+    describe '#assignable_boundaries_for' do
+      let(:boundaries) { %w[group project instance] }
+      let(:user) { build(:user) }
+
+      subject { assignable.assignable_boundaries_for(user) }
+
+      context 'when assignable_when is not set' do
+        it { is_expected.to eq(boundaries) }
+
+        context 'with a nil user' do
+          let(:user) { nil }
+
+          it { is_expected.to eq(boundaries) }
+        end
+      end
+
+      context 'when a condition is scoped to one boundary' do
+        let(:definition) { super().merge(assignable_when: [{ condition: 'admin', boundaries: %w[instance] }]) }
+
+        it { is_expected.to eq(%w[group project]) }
+
+        context 'when the user meets the condition' do
+          let(:user) { build(:admin) }
+
+          it { is_expected.to eq(boundaries) }
+        end
+      end
+
+      context 'when a condition applies to all boundaries' do
+        let(:definition) { super().merge(assignable_when: [{ condition: 'admin' }]) }
+
+        it { is_expected.to eq([]) }
+
+        context 'with a nil user' do
+          let(:user) { nil }
+
+          it { is_expected.to eq([]) }
+        end
+
+        context 'when the user meets the condition' do
+          let(:user) { build(:admin) }
+
+          it { is_expected.to eq(boundaries) }
+        end
       end
     end
 

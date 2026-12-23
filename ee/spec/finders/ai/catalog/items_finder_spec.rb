@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemsFinder, :aggregate_failures, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemsFinder, :aggregate_failures, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:user) { create(:user) }
@@ -165,10 +165,15 @@ RSpec.describe Ai::Catalog::ItemsFinder, :aggregate_failures, feature_category: 
     context 'when organization is not provided' do
       let(:params) { {} }
 
-      it 'raises an ArgumentError' do
-        expect do
-          results
-        end.to raise_error(ArgumentError, _('Organization parameter must be specified'))
+      it 'returns items in every organization' do
+        is_expected.to contain_exactly(
+          public_flow,
+          public_flow_in_other_org,
+          public_agent,
+          private_flow_guest_access,
+          private_agent_guest_access,
+          private_third_party_flow_guest_access
+        )
       end
     end
   end
@@ -181,6 +186,36 @@ RSpec.describe Ai::Catalog::ItemsFinder, :aggregate_failures, feature_category: 
     end
   end
 
+  context 'with a software factory item' do
+    let_it_be(:factory_project) { create(:project, guests: user) }
+    let_it_be(:software_factory) { create(:ai_catalog_software_factory, :private, project: factory_project) }
+
+    it 'returns it when publishing factories is on' do
+      is_expected.to include(software_factory)
+    end
+
+    context 'when publishing factories is off' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: false)
+      end
+
+      it 'hides it' do
+        is_expected.not_to include(software_factory)
+        is_expected.to include(public_flow)
+      end
+    end
+
+    context 'when the flag is enabled only for the factory project' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: factory_project)
+      end
+
+      it 'hides it, because the catalog list checks the flag for the whole instance' do
+        is_expected.not_to include(software_factory)
+      end
+    end
+  end
+
   context 'when filtering by ID' do
     let(:params) { { organization: user.organization, id: [public_flow.id, public_agent.id] } }
 
@@ -190,10 +225,36 @@ RSpec.describe Ai::Catalog::ItemsFinder, :aggregate_failures, feature_category: 
   end
 
   context 'when include_foundational_items is set' do
-    let(:params) { super().merge(include_foundational_items: true) }
+    let(:params) { { include_foundational_items: true, foundational_items_organization: user.organization } }
 
     it 'includes foundational items in the results' do
-      expect(results.to_a.pluck(:reference)).to include(*Ai::FoundationalChatAgent.all.select(&:public).map(&:reference))
+      public_foundational_references = Ai::FoundationalChatAgent.where(visibility: 'public').map(&:reference)
+
+      expect(public_foundational_references).not_to be_empty
+      expect(results.to_a.pluck(:reference)).to include(*public_foundational_references)
+    end
+
+    it 'assigns foundational_items_organization to foundational items' do
+      foundational_items = results.to_a.select(&:reference)
+
+      expect(foundational_items).not_to be_empty
+      expect(foundational_items.map(&:organization_id)).to all(eq(user.organization.id))
+    end
+
+    it 'returns items in every organization' do
+      is_expected.to include(public_flow_in_other_org)
+    end
+
+    context 'when foundational_items_organization is not provided' do
+      let(:params) { { include_foundational_items: true } }
+
+      it 'raises an ArgumentError' do
+        expect do
+          results
+        end.to raise_error(
+          ArgumentError, 'foundational_items_organization must be specified with include_foundational_items'
+        )
+      end
     end
   end
 
@@ -236,6 +297,20 @@ RSpec.describe Ai::Catalog::ItemsFinder, :aggregate_failures, feature_category: 
         public_agent,
         public_flow
       ])
+    end
+
+    context 'when user is nil' do
+      it 'returns public items ordered by priority' do
+        result = described_class.new(nil, params: params).execute.to_a
+
+        expect(result).to eq([
+          foundational_external_agent,
+          foundational_flow,
+          public_item,
+          public_agent,
+          public_flow
+        ])
+      end
     end
 
     context 'when on SaaS', :saas do

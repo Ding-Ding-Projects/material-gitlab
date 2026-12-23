@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Services
 ---
 
@@ -30,7 +30,7 @@ case is to run a database container, for example:
 > [!warning]
 > To enable inter-service networking, set `FF_NETWORK_PER_BUILD` to `true`.
 > Without this flag, services may not work properly. For more information, see
-> [feature flags](https://docs.gitlab.com/runner/configuration/feature-flags)
+> [feature flags](https://docs.gitlab.com/runner/configuration/feature-flags/)
 
 Consider that you're developing a content management system that uses a database for storage.
 You need a database to test all features in the application. Running a database
@@ -61,9 +61,25 @@ The service container for MySQL is accessible under the hostname `mysql`.
 To access your database service, connect to the host named `mysql` instead of a
 socket or `localhost`. Read more in [accessing the services](#accessing-the-services).
 
-## How the health check of services works
+## Docker integration workflow
 
-Services are designed to provide additional features which are **network accessible**.
+The following is a high level overview of the steps performed by Docker during job
+time.
+
+1. Create any service container: `mysql`, `postgresql`, `mongodb`, `redis`.
+1. Create a cache container to store all volumes as defined in `config.toml` and
+   `Dockerfile` of build image (`ruby:4.0` as in the previous examples).
+1. Create a build container and link any service container to build container.
+1. Start the build container, and send a job script to the container.
+1. Run the job script.
+1. Checkout code in: `/builds/group-name/project-name/`.
+1. Run any step defined in `.gitlab-ci.yml`.
+1. Check the exit status of build script.
+1. Remove the build container and all created service containers.
+
+## Service health check workflow
+
+Services are designed to provide additional features which are network accessible.
 They may be a database like MySQL, or Redis, and even `docker:dind` which
 allows you to use Docker-in-Docker (DinD). It can be practically anything that's
 required for the CI/CD job to proceed, and is accessed by network.
@@ -100,7 +116,7 @@ Services stop at the end of the job, even if the job fails.
 
 ## Using software provided by a service image
 
-When you specify the `service`, this provides **network accessible**
+When you specify the `service`, this provides network accessible
 services. A database is the simplest example of such a service.
 
 The services feature does not add any software from the
@@ -451,7 +467,7 @@ In addition to the `build` and `helper` containers, six more containers are crea
     alpine_edge for service alpine:edge is invalid DNS. a lowercase RFC 1123 subdomain must consist of lower
     case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g.
     'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*').
-    Check https://docs.gitlab.com/runner/shells/index/#shell-profile-loading for more information.
+    Check https://docs.gitlab.com/runner/shells/#shell-profile-loading for more information.
     ```
 
 ## Using `services` with `docker run` (Docker-in-Docker) side-by-side
@@ -484,22 +500,6 @@ For this solution to work, you must:
 - Use [the networking mode that creates a new network for each job](https://docs.gitlab.com/runner/executors/docker/#create-a-network-for-each-job).
 - [Not use the Docker executor with Docker socket binding](../docker/using_docker_build.md#use-docker-socket-binding).
   If you must, then in the previous example, instead of `host`, use the dynamic network name created for this job.
-
-## How Docker integration works
-
-The following is a high level overview of the steps performed by Docker during job
-time.
-
-1. Create any service container: `mysql`, `postgresql`, `mongodb`, `redis`.
-1. Create a cache container to store all volumes as defined in `config.toml` and
-   `Dockerfile` of build image (`ruby:4.0` as in the previous examples).
-1. Create a build container and link any service container to build container.
-1. Start the build container, and send a job script to the container.
-1. Run the job script.
-1. Checkout code in: `/builds/group-name/project-name/`.
-1. Run any step defined in `.gitlab-ci.yml`.
-1. Check the exit status of build script.
-1. Remove the build container and all created service containers.
 
 ## Capturing service container logs
 

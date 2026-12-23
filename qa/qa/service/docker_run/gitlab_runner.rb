@@ -129,8 +129,7 @@ module QA
           raise("Failed to unregister. Shell response: #{output}") unless output&.match?(unregister_message_pattern)
         end
 
-        # Ping Cloudflare DNS, should fail
-        # Ping Registry, should fail to resolve
+        # Fails if the runner container can reach registry.gitlab.com, by IP (nc) or by name (wget)
         def prove_airgap
           begin
             gitlab_ip = Resolv.getaddress 'registry.gitlab.com'
@@ -143,8 +142,16 @@ module QA
 
           <<~CMD
             echo "Checking airgapped connectivity..."
-            nc -zv -w 10 #{gitlab_ip} 80 && (echo "Airgapped network faulty. Connectivity netcat check failed." && exit 1) || (echo "Connectivity netcat check passed." && exit 0)
-            wget --retry-connrefused --waitretry=1 --read-timeout=15 --timeout=10 -t 2 http://registry.gitlab.com > /dev/null 2>&1 && (echo "Airgapped network faulty. Connectivity wget check failed." && exit 1) || (echo "Airgapped network confirmed. Connectivity wget check passed." && exit 0)
+            if nc -zv -w 10 #{gitlab_ip} 80; then
+              echo "Airgapped network faulty. Connectivity netcat check failed."
+              exit 1
+            fi
+            echo "Connectivity netcat check passed."
+            if wget -q -t 1 -T 10 -O /dev/null http://registry.gitlab.com; then
+              echo "Airgapped network faulty. Connectivity wget check failed."
+              exit 1
+            fi
+            echo "Airgapped network confirmed. Connectivity wget check passed."
           CMD
         end
 

@@ -158,6 +158,191 @@ RSpec.describe 'RunnerBulkPause', feature_category: :runner_core do
     end
   end
 
+  context 'when an admin signs in with a session', :enable_admin_mode do
+    let(:mutation_params) { { ids: runners_active.map(&:to_global_id), paused: true } }
+
+    before do
+      sign_in(admin)
+    end
+
+    it 'pauses the runners', :aggregate_failures do
+      post_graphql_mutation(mutation)
+
+      expect(mutation_response['errors']).to be_empty
+      expect(mutation_response['updatedRunners'].pluck('id'))
+        .to match_array(runners_active.map { |runner| runner.to_global_id.to_s })
+    end
+  end
+
+  describe 'granular token authorization' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: create(:group)) }
+    let_it_be(:user) { create(:user, owner_of: group, maintainer_of: project) }
+    let_it_be(:project_runner) { create(:ci_runner, :project, projects: [project]) }
+    let_it_be(:group_runner) { create(:ci_runner, :group, groups: [group]) }
+
+    let(:mutation_params) { { ids: target_runners.map(&:to_global_id), paused: true } }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    let(:runner_permissions) do
+      %i[update_runner read_runner].map do |permission|
+        ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+      end
+    end
+
+    def granular_pat_for(*boundary_objects, permissions: runner_permissions)
+      boundaries = boundary_objects.map { |boundary_object| ::Authz::Boundary.for(boundary_object) }
+
+      create(:granular_pat, user: user, boundary: boundaries.first, permissions: permissions,
+        additional_scopes: boundaries.drop(1).map { |boundary| { boundary: boundary, permissions: permissions } })
+    end
+
+    context 'with a project runner' do
+      let(:target_runners) { [project_runner] }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', %i[update_runner read_runner] do
+        let(:boundary_object) { project }
+      end
+    end
+
+    context 'with a group runner' do
+      let(:target_runners) { [group_runner] }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', %i[update_runner read_runner] do
+        let(:boundary_object) { group }
+      end
+    end
+
+    context 'with a project runner and a group runner' do
+      let(:target_runners) { [project_runner, group_runner] }
+
+      context 'when the token covers the project and the group' do
+        let(:pat) { granular_pat_for(project, group) }
+
+        it 'pauses both runners', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['updatedRunners'].pluck('id'))
+            .to match_array(target_runners.map { |runner| runner.to_global_id.to_s })
+          expect(target_runners.map { |runner| runner.reload.active }).to all(be(false))
+        end
+      end
+
+      context 'when the token covers only one of them' do
+        where(:covered_boundary) do
+          [ref(:project), ref(:group)]
+        end
+
+        with_them do
+          let(:pat) { granular_pat_for(covered_boundary) }
+
+          it 'returns an access error and pauses no runner', :aggregate_failures do
+            request
+
+            expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+            expect(target_runners.map { |runner| runner.reload.active }).to all(be(true))
+          end
+        end
+      end
+    end
+
+    context 'when the runners the token was checked on are deleted before the service runs' do
+      let_it_be(:other_project_runners) { create_list(:ci_runner, 2, :project, projects: [project]) }
+
+      let(:target_runners) { [project_runner, *other_project_runners] }
+      let(:pat) { granular_pat_for(project) }
+
+      before do
+        stub_const('Ci::Runners::BulkPauseRunnersService::RUNNER_LIMIT', 1)
+
+        allow(::Ci::Runners::BulkPauseRunnersService).to receive(:new).and_wrap_original do |original, **kwargs|
+          kwargs[:runners].to_a.each(&:destroy!)
+          original.call(**kwargs)
+        end
+      end
+
+      it 'pauses no runner the token was not checked on' do
+        request
+
+        expect(Ci::Runner.id_in(target_runners.map(&:id)).map(&:active)).to eq([true])
+      end
+    end
+
+    context 'with more runners than the limit, the first of them one the token cannot be checked on' do
+      let_it_be(:instance_runner) { create(:ci_runner, :instance) }
+      let_it_be(:project_runners) { create_list(:ci_runner, 3, :project, projects: [project]) }
+
+      let(:target_runners) { [instance_runner, *project_runners] }
+      let(:pat) { granular_pat_for(project) }
+
+      before do
+        stub_const('Ci::Runners::BulkPauseRunnersService::RUNNER_LIMIT', 2)
+      end
+
+      it 'checks and pauses the runners with the highest ids', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response['errors']).to include(/Can only pause up to 2 runners per call/)
+        expect(mutation_response['updatedRunners'].pluck('id'))
+          .to match_array(project_runners.last(2).map { |runner| runner.to_global_id.to_s })
+        expect(Ci::Runner.id_in(target_runners.map(&:id)).reject(&:active))
+          .to match_array(project_runners.last(2))
+      end
+    end
+
+    context 'when the token only holds read_runner' do
+      let(:target_runners) { [project_runner] }
+      let(:pat) do
+        granular_pat_for(project,
+          permissions: [::Authz::PermissionGroups::Assignable.preferred_for_permission(:read_runner).name])
+      end
+
+      it 'returns an access error and keeps the runner active', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+        expect(project_runner.reload.active).to be(true)
+      end
+    end
+
+    context 'with a runner that has no project or group' do
+      let_it_be(:instance_runner) { create(:ci_runner, :instance) }
+      let_it_be(:orphaned_runner) { create(:ci_runner, :project, :without_projects) }
+
+      let(:pat) do
+        create(:granular_pat, user: admin, boundary: ::Authz::Boundary.for(:instance), permissions: runner_permissions)
+      end
+
+      where(:target_runner) do
+        [ref(:instance_runner), ref(:orphaned_runner)]
+      end
+
+      with_them do
+        let(:target_runners) { [target_runner] }
+
+        it 'returns an access error and keeps the runner active', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_include(::Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+          expect(target_runner.reload.active).to be(true)
+        end
+      end
+
+      context 'with a legacy token on an instance runner' do
+        let(:target_runners) { [instance_runner] }
+        let(:pat) { create(:personal_access_token, :admin_mode, user: admin) }
+
+        it 'pauses the runner', :aggregate_failures do
+          request
+
+          expect(mutation_response['updatedRunners'].pluck('id')).to eq([instance_runner.to_global_id.to_s])
+          expect(instance_runner.reload.active).to be(false)
+        end
+      end
+    end
+  end
+
   context 'for N+1 Query', :request_store do
     let_it_be(:user) { non_admin_user }
     let_it_be(:pat) { create(:personal_access_token, user: user, organization: user.organization) }
@@ -307,6 +492,31 @@ RSpec.describe 'RunnerBulkPause', feature_category: :runner_core do
         it 'handles multiple group runners without N+1' do
           expect_constant_queries(owner_group_runners + maintainer_group_runners)
         end
+      end
+    end
+
+    context 'with a fine-grained token' do
+      let_it_be(:owner_project) { create(:project, owners: user) }
+      let_it_be(:owner_runners) { create_list(:ci_runner, 3, :project, projects: [owner_project]) }
+      let_it_be(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(owner_project),
+          permissions: %i[update_runner read_runner].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      before do
+        allow(::Ci::Runners::BulkPauseRunnersService).to receive(:new).and_return(
+          instance_double(::Ci::Runners::BulkPauseRunnersService,
+            execute: ServiceResponse.success(payload: { updated_count: 0, updated_runners: [], errors: [] }))
+        )
+      end
+
+      it 'does not cause N+1 queries when checking the token on the runner owners' do
+        post_mutation([owner_runners.first])
+        control = ActiveRecord::QueryRecorder.new { post_mutation([owner_runners.first]) }
+
+        expect { post_mutation(owner_runners) }.not_to exceed_query_limit(control)
       end
     end
 

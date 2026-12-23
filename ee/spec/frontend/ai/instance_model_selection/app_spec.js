@@ -18,8 +18,9 @@ describe('InstanceModelSelectionRootApp', () => {
         ...props,
       },
       provide: {
-        canManageInstanceModelSelection: false,
-        canManageSelfHostedModels: true,
+        canUpdateModelSelection: false,
+        canReadSelfHostedModels: true,
+        canCreateSelfHostedModels: true,
         isDedicatedInstance: false,
         ...provide,
       },
@@ -47,7 +48,8 @@ describe('InstanceModelSelectionRootApp', () => {
     it('shows default description when user can manage self-hosted models', () => {
       createComponent({
         provide: {
-          canManageSelfHostedModels: true,
+          canReadSelfHostedModels: true,
+          canCreateSelfHostedModels: true,
         },
       });
 
@@ -59,12 +61,13 @@ describe('InstanceModelSelectionRootApp', () => {
     it('shows GitLab managed models description when user cannot manage self-hosted models', () => {
       createComponent({
         provide: {
-          canManageSelfHostedModels: false,
+          canReadSelfHostedModels: false,
+          canCreateSelfHostedModels: false,
         },
       });
 
       expect(wrapper.text()).toMatch(
-        'Configure and assign GitLab managed models to AI-native features.',
+        'Configure and assign GitLab-managed models to AI-native features.',
       );
     });
   });
@@ -73,15 +76,34 @@ describe('InstanceModelSelectionRootApp', () => {
     beforeEach(() => {
       createComponent({
         provide: {
-          canManageInstanceModelSelection: true,
+          canUpdateModelSelection: true,
         },
       });
     });
 
     it('renders description', () => {
       expect(wrapper.text()).toMatch(
-        'Configure and assign self-hosted models or GitLab managed models to AI-native features.',
+        'Configure and assign self-hosted models or GitLab-managed models to AI-native features.',
       );
+    });
+  });
+
+  describe('when the user can read but not create self-hosted models', () => {
+    beforeEach(() => {
+      createComponent({
+        provide: {
+          canReadSelfHostedModels: true,
+          canCreateSelfHostedModels: false,
+        },
+      });
+    });
+
+    it('renders the self-hosted models tab', () => {
+      expect(findSelfHostedModelsTab().exists()).toBe(true);
+    });
+
+    it('does not render the add self-hosted model button', () => {
+      expect(findAddModelButton().exists()).toBe(false);
     });
   });
 
@@ -89,7 +111,8 @@ describe('InstanceModelSelectionRootApp', () => {
     it('renders when user can manage self-hosted models', () => {
       createComponent({
         provide: {
-          canManageSelfHostedModels: true,
+          canReadSelfHostedModels: true,
+          canCreateSelfHostedModels: true,
         },
       });
 
@@ -103,7 +126,8 @@ describe('InstanceModelSelectionRootApp', () => {
     it('does not render when user cannot manage self-hosted models', () => {
       createComponent({
         provide: {
-          canManageSelfHostedModels: false,
+          canReadSelfHostedModels: false,
+          canCreateSelfHostedModels: false,
         },
       });
 
@@ -181,14 +205,15 @@ describe('InstanceModelSelectionRootApp', () => {
         createComponent({
           provide: {
             isDedicatedInstance: true,
-            canManageSelfHostedModels: false,
+            canReadSelfHostedModels: false,
+            canCreateSelfHostedModels: false,
           },
         });
       });
 
       it('renders the correct description', () => {
         expect(wrapper.text()).toMatch(
-          'Configure and assign GitLab managed models to AI-native features.',
+          'Configure and assign GitLab-managed models to AI-native features.',
         );
       });
 
@@ -206,14 +231,15 @@ describe('InstanceModelSelectionRootApp', () => {
         createComponent({
           provide: {
             isDedicatedInstance: true,
-            canManageSelfHostedModels: true,
+            canReadSelfHostedModels: true,
+            canCreateSelfHostedModels: true,
           },
         });
       });
 
       it('renders the correct description', () => {
         expect(wrapper.text()).toMatch(
-          'Configure and assign self-hosted models or GitLab managed models to AI-native features.',
+          'Configure and assign self-hosted models or GitLab-managed models to AI-native features.',
         );
       });
 

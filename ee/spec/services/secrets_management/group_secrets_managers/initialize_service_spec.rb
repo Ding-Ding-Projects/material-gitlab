@@ -18,8 +18,11 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::InitializeService, :gitl
     -> { create(:group_secrets_manager, group: group) }
   end
 
+  let(:enabled_event) { 'enable_ci_secrets_manager_for_group' }
+  let(:enabled_event_properties) { { namespace: group, user: user } }
+
   before do
-    stub_feature_flags(secrets_manager_paid_experience: false)
+    stub_secrets_manager_entitlement
   end
 
   describe '#execute' do

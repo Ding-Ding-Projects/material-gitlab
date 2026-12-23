@@ -4,6 +4,7 @@ import { __ } from '~/locale';
 import SidebarEditableItem from '~/sidebar/components/sidebar_editable_item.vue';
 
 export default {
+  name: 'IssueField',
   directives: {
     GlTooltip: GlTooltipDirective,
   },
@@ -33,7 +34,6 @@ export default {
   computed: {
     tooltipProps() {
       return {
-        boundary: 'viewport',
         placement: 'left',
         title: this.value || this.title,
       };

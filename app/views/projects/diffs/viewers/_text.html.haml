@@ -7,9 +7,6 @@
   .nothing-here-block
     = _("File changed.")
     = _("Contains only whitespace changes.")
-    - if current_controller?(:commit)
-      %a.gl-link{ href: commit_diff_whitespace_url(viewer.diff_file.repository.project, @commit) }
-        = s_('Diffs|Show whitespace changes') + '.'
 - else
   - if diff_view == :parallel
     = render "projects/diffs/parallel_view", diff_file: diff_file, total_lines: total_lines

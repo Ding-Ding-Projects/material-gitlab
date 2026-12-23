@@ -33,6 +33,11 @@ RSpec.describe ::API::ResourceWeightEvents, feature_category: :team_planning do
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
+    it_behaves_like 'a REST list endpoint without N+1 queries', skip_cached: false do
+      let(:api_request) { -> { get api("/projects/#{project.id}/issues/#{issue.iid}/resource_weight_events", user) } }
+      let(:add_record) { -> { create(:resource_weight_event, issue: issue, user: create(:user), weight: 3) } }
+    end
+
     it "returns 404 when not authorized" do
       project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
       private_user = create(:user)

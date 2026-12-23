@@ -1,3 +1,4 @@
+# @feature_category: compliance_management
 query groupComplianceRequirementsStatuses(
   $fullPath: ID!
   $first: Int
@@ -22,6 +23,7 @@ query groupComplianceRequirementsStatuses(
         pendingCount
         passCount
         failCount
+        notApplicableCount
         updatedAt
         complianceFramework {
           id
@@ -42,7 +44,8 @@ query groupComplianceRequirementsStatuses(
         project {
           id
           name
-          webUrl
+          webPath
+          fullPath
           complianceControlStatus {
             nodes {
               id

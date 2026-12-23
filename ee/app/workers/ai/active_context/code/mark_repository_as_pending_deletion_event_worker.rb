@@ -5,10 +5,9 @@ module Ai
     module Code
       class MarkRepositoryAsPendingDeletionEventWorker
         include Gitlab::EventStore::Subscriber
-        include Gitlab::Utils::StrongMemoize
         prepend ::Geo::SkipSecondary
 
-        feature_category :global_search
+        feature_category :semantic_code_search
         deduplicate :until_executed
         data_consistency :sticky
         urgency :low
@@ -69,7 +68,7 @@ module Ai
         end
 
         def reemit_event
-          Gitlab::EventStore.publish(MarkRepositoryAsPendingDeletionEvent.new(data: {}))
+          Gitlab::EventStore.publish(MarkRepositoryAsPendingDeletionEvent.build)
         end
       end
     end

@@ -17,17 +17,13 @@ RSpec.describe Resolvers::EpicIssuesResolver, feature_category: :portfolio_manag
   let_it_be(:issue3) { create(:issue, project: project2) }
   let_it_be(:issue4) { create(:issue, project: project2) }
   let_it_be(:issue5) { create(:issue, project: project1) }
+  let_it_be(:issue6) { create(:issue, project: project1) }
   let_it_be(:epic_issue1) { create(:epic_issue, epic: epic1, issue: issue1, relative_position: 3) }
   let_it_be(:epic_issue2) { create(:epic_issue, epic: epic1, issue: issue2, relative_position: 2) }
   let_it_be(:epic_issue3) { create(:epic_issue, epic: epic2, issue: issue3, relative_position: 1) }
   let_it_be(:epic_issue4) { create(:epic_issue, epic: epic2, issue: issue4, relative_position: nil) }
   let_it_be(:epic_issue5) { create(:epic_issue, epic: epic1, issue: issue5, relative_position: nil) }
-
-  let(:schema) do
-    Class.new(GitlabSchema) do
-      default_max_page_size 100
-    end
-  end
+  let_it_be(:epic_issue6) { create(:epic_issue, epic: epic2, issue: issue6, relative_position: nil) }
 
   before_all do
     group.add_developer(developer)
@@ -48,8 +44,8 @@ RSpec.describe Resolvers::EpicIssuesResolver, feature_category: :portfolio_manag
       ref(:epic1) | ref(:developer) | 100 | false | lazy { [issue2, issue1, issue5] }
       ref(:epic1) | ref(:developer) | 2   | true  | lazy { [issue2, issue1] }
       ref(:epic1) | ref(:guest)     | 100 | false | lazy { [issue1, issue5] }
-      ref(:epic2) | ref(:developer) | 100 | false | lazy { [issue3, issue4] }
-      ref(:epic2) | ref(:guest)     | 100 | false | lazy { [] }
+      ref(:epic2) | ref(:developer) | 100 | false | lazy { [issue3, issue4, issue6] }
+      ref(:epic2) | ref(:guest)     | 100 | false | lazy { [issue6] }
     end
 
     with_them do
@@ -60,12 +56,27 @@ RSpec.describe Resolvers::EpicIssuesResolver, feature_category: :portfolio_manag
         expect(result.has_next_page).to eq has_next_page
       end
     end
+
+    context 'when user does not have enough permissions' do
+      let(:user) { create(:user) }
+
+      it 'returns only public issues and does not leak private ones' do
+        result = resolve_epic_issues(epic2, user, 100)
+
+        expect(result.to_a).to eq([issue6])
+      end
+
+      it 'returns only public issues and not leak confidential ones' do
+        result = resolve_epic_issues(epic1, guest, 100)
+
+        expect(result.to_a).to match([issue1, issue5])
+      end
+    end
   end
 
   def resolve_epic_issues(object, user, max_page_size)
     resolver = described_class
-    allow(resolver).to receive(:has_max_page_size?).and_return(true)
-    allow(resolver).to receive(:max_page_size).and_return(max_page_size)
+    allow(resolver).to receive_messages(has_max_page_size?: true, max_page_size: max_page_size)
 
     force(resolve(resolver, obj: object, ctx: { current_user: user }))
   end

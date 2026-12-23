@@ -68,3 +68,21 @@ RSpec.shared_context 'with mocked cosign execution' do
     real_tmp_files.each(&:close)
   end
 end
+
+RSpec.shared_context 'with mocked local CA cosign commands' do
+  let(:trusted_root_success) { true }
+  let(:signing_config_success) { true }
+
+  def cosign_result(success:)
+    Gitlab::Popen::Result.new([], expected_stdout, expected_stderr,
+      instance_double(Process::Status, success?: success), expected_duration)
+  end
+
+  before do
+    # These commands take no stdin, so the and_yield stub in 'with mocked cosign execution' would raise for them.
+    allow(Gitlab::Popen).to receive(:popen_with_detail)
+      .with(array_including('trusted-root')).and_return(cosign_result(success: trusted_root_success))
+    allow(Gitlab::Popen).to receive(:popen_with_detail)
+      .with(array_including('signing-config')).and_return(cosign_result(success: signing_config_success))
+  end
+end

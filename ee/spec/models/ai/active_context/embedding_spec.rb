@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Embedding, :aggregate_failures, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Embedding, :aggregate_failures, feature_category: :semantic_code_search do
   let_it_be(:model_metadata_validation_schema) do
     file_path = Rails.root.join('ee/app/validators/json_schemas/ai_active_context_embedding_metadata.json')
     Gitlab::Json.safe_parse(File.read(file_path))
@@ -316,6 +316,68 @@ RSpec.describe Ai::ActiveContext::Embedding, :aggregate_failures, feature_catego
 
           it 'returns the correct batch size' do
             expect(batch_size).to eq(expected_batch_size)
+          end
+        end
+      end
+    end
+  end
+
+  describe '.ensure_embeddings_request_batch_size_within_limit!' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:ensure_batch_size_within_limit) do
+      described_class.ensure_embeddings_request_batch_size_within_limit!(
+        batch_size,
+        model_type: model_type,
+        model_ref: model_ref
+      )
+    end
+
+    context 'for self-hosted models' do
+      let(:model_ref) { '1' }
+      let(:batch_size) { 123 }
+
+      where(:model_type) { [:self_hosted, 'self_hosted'] }
+
+      with_them do
+        it 'does not raise an error' do
+          expect { ensure_batch_size_within_limit }.not_to raise_error
+        end
+      end
+    end
+
+    context 'for gitlab-managed models' do
+      context 'when the batch size does not exceed the model default' do
+        where(:model_type, :model_ref, :batch_size) do
+          nil              | 'text_embedding_005_vertex' | nil
+          nil              | 'text_embedding_005_vertex' | 'str'
+          nil              | 'text_embedding_005_vertex' | 12
+          :gitlab_managed  | 'text_embedding_005_vertex' | 30
+          'gitlab_managed' | 'embedding_model_001_test'  | 100
+          :gitlab_managed  | 'dummy_model_ref'           | 30
+        end
+
+        with_them do
+          it 'does not raise an error' do
+            expect { ensure_batch_size_within_limit }.not_to raise_error
+          end
+        end
+      end
+
+      context 'when the batch size exceeds the model default' do
+        where(:model_type, :model_ref, :batch_size, :max_batch_size) do
+          nil             | 'text_embedding_005_vertex' | 31  | 30
+          :gitlab_managed | 'text_embedding_005_vertex' | 123 | 30
+          :gitlab_managed | 'embedding_model_001_test'  | 101 | 100
+          :gitlab_managed | 'dummy_model_ref'           | 31  | 30
+        end
+
+        with_them do
+          it 'raises a BatchSizeError' do
+            expect { ensure_batch_size_within_limit }.to raise_error(
+              described_class::BatchSizeError,
+              "embeddings request batch size for model '#{model_ref}' must not exceed #{max_batch_size}"
+            )
           end
         end
       end

@@ -11,7 +11,6 @@ export default {
     GlSprintf,
     HelpPageLink,
   },
-  expose: ['show', 'hide'],
   inject: ['addBeforeSubmitHook', 'beforeSubmitHookContexts'],
   props: {
     id: {
@@ -28,6 +27,7 @@ export default {
     },
   },
   emits: ['hide', 'primary', 'secondary'],
+  expose: ['show', 'hide'],
   mounted() {
     this.addBeforeSubmitHook(this.shouldUserApproveUserCapSettings);
   },

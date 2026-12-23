@@ -18,6 +18,7 @@ export default normalizeRender({
         // noinspection JSCheckFunctionSignatures - TODO: Address in https://gitlab.com/gitlab-org/gitlab/-/issues/437600
         const { data } = await this.$apollo.mutate({
           mutation: workspaceUpdateMutation,
+          context: { featureCategory: 'workspaces' },
           variables: {
             input: {
               id: convertToGraphQLId(TYPE_WORKSPACE, id),

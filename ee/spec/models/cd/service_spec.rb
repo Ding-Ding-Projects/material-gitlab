@@ -77,4 +77,13 @@ RSpec.describe Cd::Service, feature_category: :continuous_delivery do
       expect(application.services.search('background')).to contain_exactly(worker)
     end
   end
+
+  describe '.with_name' do
+    it 'returns the service with the given name' do
+      web = create(:cd_service, application: application, name: 'web')
+      create(:cd_service, application: application, name: 'worker')
+
+      expect(application.services.with_name('web')).to contain_exactly(web)
+    end
+  end
 end

@@ -17,17 +17,30 @@ module EE
 
       override :scope_for_resource
       def scope_for_resource(users)
-        return super unless root_group&.enforced_sso?
+        users = by_seat_assignments(users)
+        users = by_single_sign_on(users)
 
-        ::Members::ServiceAccounts::EligibilityChecker.new(**checker_args).filter_users(sso_scoped_users(users))
+        super
       end
 
-      def sso_scoped_users(users)
-        ::User.from_union([
-          users.with_saml_provider(root_group.saml_provider),
-          users.service_account.with_provisioning_group(root_group.self_and_descendants),
-          users.service_account.with_provisioning_project_in(root_group.self_and_descendants)
-        ])
+      def by_seat_assignments(users)
+        return users unless seat_assignment_model_enabled?
+
+        users.with_seat_assignment_in(root_group)
+      end
+
+      def by_single_sign_on(users)
+        return users unless single_sign_on_enforced?
+
+        users.with_single_sign_on_access_to(root_group)
+      end
+
+      def seat_assignment_model_enabled?
+        ::GitlabSubscriptions::SeatAssignmentModel.enabled?(root_group)
+      end
+
+      def single_sign_on_enforced?
+        root_group&.enforced_sso?
       end
     end
   end

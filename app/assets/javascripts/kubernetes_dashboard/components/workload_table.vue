@@ -1,6 +1,5 @@
 <script>
 import { GlTable, GlBadge, GlPagination, GlButton, GlTooltipDirective } from '@gitlab/ui';
-import { __ } from '~/locale';
 import PodLogsButton from '~/environments/environment_details/components/kubernetes/pod_logs_button.vue';
 import {
   WORKLOAD_STATUS_BADGE_VARIANTS,
@@ -78,9 +77,6 @@ export default {
       this.currentPage = 1;
     },
   },
-  i18n: {
-    emptyText: __('No results found'),
-  },
   WORKLOAD_STATUS_BADGE_VARIANTS,
 };
 </script>
@@ -92,7 +88,7 @@ export default {
       :fields="tableFields"
       :per-page="pageSize"
       :current-page="currentPage"
-      :empty-text="$options.i18n.emptyText"
+      :empty-text="__('No results found')"
       primary-key="name"
       show-empty
       stacked="lg"

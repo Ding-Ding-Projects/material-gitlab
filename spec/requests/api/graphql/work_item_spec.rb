@@ -13,6 +13,17 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
   let_it_be(:child_link1) { create(:parent_link, work_item_parent: work_item, work_item: child_item1) }
   let_it_be(:child_link2) { create(:parent_link, work_item_parent: work_item, work_item: child_item2) }
 
+  let_it_be_with_reload(:api_tokens) do
+    [developer, guest, user].index_by(&:id).transform_values { |u| create(:personal_access_token, user: u) }
+  end
+
+  def api(path, user = nil, **options)
+    token = api_tokens[user.id] if user
+    options = options.merge(personal_access_token: token) if token && !options.key?(:personal_access_token)
+
+    super
+  end
+
   context 'when project is archived' do
     before do
       project.update!(archived: true)
@@ -108,6 +119,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
           'deleteWorkItem' => false,
           'adminWorkItem' => true,
           'adminParentLink' => true,
+          'updateWorkItemHierarchy' => true,
           'setWorkItemMetadata' => true,
           'createNote' => true,
           'adminWorkItemLink' => true,
@@ -185,6 +197,15 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
         expect(work_item_data['workItemType']).to match(
           expected_work_item_type_response(work_item.resource_parent, current_user, work_item.work_item_type).first
         )
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        :read_work_item do
+        let(:user) { developer }
+        let(:boundary_object) { project }
+        let(:work_item_fields) { 'workItemType { id name }' }
+        let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { %i[work_item work_item_type] }
       end
     end
 
@@ -593,18 +614,21 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
 
       describe 'currentUserTodos widget' do
         let_it_be(:current_user) { developer }
-        let_it_be(:other_todo) { create(:todo, state: :pending, user: current_user) }
+        let_it_be(:other_todo) { create(:todo, state: :pending, project: project, user: current_user) }
 
         let_it_be(:done_todo) do
-          create(:todo, state: :done, target: work_item, target_type: work_item.class.name, user: current_user)
+          create(:todo, state: :done, project: project, target: work_item, target_type: work_item.class.name,
+            user: current_user)
         end
 
         let_it_be(:pending_todo) do
-          create(:todo, state: :pending, target: work_item, target_type: work_item.class.name, user: current_user)
+          create(:todo, state: :pending, project: project, target: work_item, target_type: work_item.class.name,
+            user: current_user)
         end
 
         let_it_be(:other_user_todo) do
-          create(:todo, state: :pending, target: work_item, target_type: work_item.class.name, user: user)
+          create(:todo, state: :pending, project: project, target: work_item, target_type: work_item.class.name,
+            user: user)
         end
 
         let(:work_item_fields) do
@@ -675,9 +699,10 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
       end
 
       describe 'award emoji widget' do
-        let_it_be(:emoji) { create(:award_emoji, name: 'star', awardable: work_item) }
-        let_it_be(:upvote) { create(:award_emoji, :upvote, awardable: work_item) }
-        let_it_be(:downvote) { create(:award_emoji, :downvote, awardable: work_item) }
+        let_it_be(:emoji) { create(:award_emoji, name: 'star', awardable: work_item, user: user) }
+        let_it_be(:upvote) { create(:award_emoji, :upvote, awardable: work_item, user: user) }
+        let_it_be(:toned_upvote) { create(:award_emoji, name: 'thumbsup_tone3', awardable: work_item, user: user) }
+        let_it_be(:downvote) { create(:award_emoji, :downvote, awardable: work_item, user: user) }
 
         let(:work_item_fields) do
           <<~GRAPHQL
@@ -702,12 +727,12 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
             'id' => work_item.to_gid.to_s,
             'features' => {
               'awardEmoji' => {
-                'upvotes' => work_item.upvotes,
-                'downvotes' => work_item.downvotes,
+                'upvotes' => 2,
+                'downvotes' => 1,
                 'newCustomEmojiPath' => Gitlab::Routing.url_helpers.new_group_custom_emoji_path(group),
                 'awardEmoji' => {
                   'nodes' => match_array(
-                    [emoji, upvote, downvote].map { |e| { 'name' => e.name } }
+                    [emoji, upvote, toned_upvote, downvote].map { |e| { 'name' => e.name } }
                   )
                 }
               }
@@ -789,10 +814,30 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
           )
         end
 
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_work_item do
+          let(:user) { developer }
+          let(:boundary_object) { project }
+          let(:work_item_fields) do
+            'features { linkedItems { linkedItems { nodes { linkId linkType workItem { id } } } } }'
+          end
+
+          let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+        end
+
+        it 'returns the linked items to a granular token with read_work_item on the project' do
+          pat = create(:granular_pat, user: developer, boundary: ::Authz::Boundary.for(project),
+            permissions: :read_work_item)
+
+          post_graphql(query, current_user: developer, token: { personal_access_token: pat })
+
+          expect(graphql_dig_at(work_item_data, :features, "linkedItems", "linkedItems", "nodes", "linkId"))
+            .to match_array([link1.to_gid.to_s, link2.to_gid.to_s])
+        end
+
         context 'when inaccessible links are present' do
           let_it_be(:no_access_item) { create(:work_item, title: "PRIVATE", project: create(:project, :private)) }
 
-          before do
+          before_all do
             create(:work_item_link, source: work_item, target: no_access_item, link_type: 'relates_to')
           end
 
@@ -877,7 +922,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
         end
 
         let_it_be(:resource1) do
-          create(:zoom_meeting, issue_id: work_item.id, project: project, url: 'https://zoom.us/j/123456789')
+          create(:zoom_meeting, issue: work_item, project: project, url: 'https://zoom.us/j/123456789')
         end
 
         let(:work_item_fields) do
@@ -910,6 +955,157 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
               }
             }
           )
+        end
+      end
+
+      describe 'requester widget' do
+        let(:work_item_fields) do
+          <<~GRAPHQL
+            id
+            widgets {
+              type
+              ... on WorkItemWidgetRequester {
+                email
+              }
+            }
+            features {
+              requester {
+                email
+              }
+            }
+          GRAPHQL
+        end
+
+        context 'when work item is a ticket created through Service Desk' do
+          let_it_be(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+          let_it_be(:support_bot) { create(:support_bot) }
+          let_it_be(:work_item, freeze: false) do
+            create(:work_item, project: project, work_item_type: ticket_type,
+              author: support_bot, service_desk_reply_to: 'requester@example.com')
+          end
+
+          it 'returns the requester email' do
+            expected = { 'email' => 'requester@example.com' }
+
+            expect(work_item_data['widgets']).to include(hash_including(expected.merge('type' => 'REQUESTER')))
+            expect(work_item_data['features']).to include('requester' => expected)
+          end
+
+          context 'when the user cannot read external emails' do
+            let(:current_user) { guest }
+
+            it 'returns an obfuscated email' do
+              expect(work_item_data['features']['requester']['email']).to eq(
+                Gitlab::Utils::Email.obfuscated_email('requester@example.com', deform: true)
+              )
+            end
+          end
+
+          context 'when the requester email is blank' do
+            let_it_be(:work_item, freeze: false) do
+              create(:work_item, project: project, work_item_type: ticket_type,
+                author: support_bot, service_desk_reply_to: nil)
+            end
+
+            it 'returns no email' do
+              expect(work_item_data['features']).to include('requester' => { 'email' => nil })
+            end
+          end
+        end
+
+        context 'when work item is not a ticket' do
+          it 'does not return the widget' do
+            expect(work_item_data['widgets']).not_to include(hash_including('type' => 'REQUESTER'))
+            expect(work_item_data['features']).to include('requester' => nil)
+          end
+        end
+      end
+
+      describe 'escalation status widget' do
+        let(:work_item_fields) do
+          <<~GRAPHQL
+            id
+            widgets {
+              type
+              ... on WorkItemWidgetEscalationStatus {
+                escalationStatus
+              }
+            }
+            features {
+              escalationStatus {
+                escalationStatus
+              }
+            }
+          GRAPHQL
+        end
+
+        context 'when work item is an incident' do
+          let_it_be(:incident_type) { build(:work_item_system_defined_type, :incident) }
+          let_it_be(:work_item, freeze: false) do
+            create(:work_item, project: project, work_item_type: incident_type)
+          end
+
+          let_it_be(:escalation_status) do
+            create(:incident_management_issuable_escalation_status, :acknowledged, issue: work_item)
+          end
+
+          it 'returns widget information' do
+            expect(work_item_data['widgets']).to include(
+              hash_including('type' => 'ESCALATION_STATUS', 'escalationStatus' => 'ACKNOWLEDGED')
+            )
+            expect(work_item_data['features']).to include(
+              'escalationStatus' => { 'escalationStatus' => 'ACKNOWLEDGED' }
+            )
+          end
+        end
+
+        context 'when work item is not an incident' do
+          it 'does not return the widget' do
+            expect(work_item_data['widgets']).not_to include(hash_including('type' => 'ESCALATION_STATUS'))
+            expect(work_item_data['features']).to include('escalationStatus' => nil)
+          end
+        end
+      end
+
+      describe 'severity widget' do
+        let(:work_item_fields) do
+          <<~GRAPHQL
+            id
+            widgets {
+              type
+              ... on WorkItemWidgetSeverity {
+                severity
+              }
+            }
+            features {
+              severity {
+                severity
+              }
+            }
+          GRAPHQL
+        end
+
+        context 'when work item is an incident' do
+          let_it_be(:incident_type) { build(:work_item_system_defined_type, :incident) }
+          let_it_be(:work_item, freeze: false) do
+            create(:work_item, project: project, work_item_type: incident_type)
+          end
+
+          let_it_be(:issuable_severity) { create(:issuable_severity, issue: work_item, severity: :high) }
+
+          it 'returns widget information' do
+            expect(work_item_data['widgets']).to include(
+              hash_including('type' => 'SEVERITY', 'severity' => 'HIGH')
+            )
+            expect(work_item_data['features']).to include('severity' => { 'severity' => 'HIGH' })
+          end
+        end
+
+        context 'when work item is not an incident' do
+          it 'does not return the widget' do
+            expect(work_item_data['widgets']).not_to include(hash_including('type' => 'SEVERITY'))
+            expect(work_item_data['features']).to include('severity' => nil)
+          end
         end
       end
 
@@ -959,13 +1155,13 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
                 { "type" => "HIERARCHY" },
                 { "type" => "LABELS" },
                 { "type" => "LINKED_ITEMS" },
+                { "type" => "LINKED_RESOURCES" },
                 { "type" => "MILESTONE" },
                 { "type" => "NOTES" },
                 { "type" => "NOTIFICATIONS" },
                 { "type" => "PARTICIPANTS" },
                 { "type" => "START_AND_DUE_DATE" },
-                { "type" => "TIME_TRACKING" },
-                { "type" => "LINKED_RESOURCES" }
+                { "type" => "TIME_TRACKING" }
               ]
             )
           end
@@ -1036,7 +1232,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
         context 'when fetching resolvable notes data' do
           context 'with system notes' do
             let_it_be(:comment1) { create(:discussion_note_on_issue, project: work_item.project, noteable: work_item) }
-            let_it_be(:comment2) { create(:note, discussion_id: comment1.discussion_id) }
+            let_it_be(:comment2) { create(:note, project: work_item.project, discussion_id: comment1.discussion_id) }
             let_it_be(:sys_note1) { create(:system_note, project: work_item.project, noteable: work_item) }
             let_it_be(:sys_note2) { create(:resource_state_event, user: developer, issue: work_item, state: :closed) }
 
@@ -1197,8 +1393,11 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
 
       let(:design_collection_data) { work_item_data.dig('features', 'designs', 'designCollection') }
 
-      before do
+      before_all do
         project.add_developer(developer)
+      end
+
+      before do
         enable_design_management
       end
 
@@ -1423,8 +1622,8 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
       end
 
       context 'when work item base type is non issue' do
-        let_it_be(:epic) { create(:work_item, :task, project: project) }
-        let_it_be(:global_id) { epic.to_gid.to_s }
+        let(:epic) { child_item1 }
+        let(:global_id) { epic.to_gid.to_s }
 
         it 'returns without design' do
           post_query
@@ -1509,9 +1708,35 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
         end
       end
 
+      context 'when fetching persisted related merge request links' do
+        let_it_be(:related_link) do
+          create(:merge_request_issue,
+            issue: work_item, merge_request: merge_request1, link_type: :related, from_mr_description: false)
+        end
+
+        let(:work_item_fields) do
+          <<~GRAPHQL
+            id
+            features {
+              development {
+                relatedMergeRequests { nodes { id } }
+              }
+            }
+          GRAPHQL
+        end
+
+        let(:related_mr_ids) do
+          work_item_data.dig('features', 'development', 'relatedMergeRequests', 'nodes').pluck('id')
+        end
+
+        it 'includes the explicitly related merge request' do
+          post_graphql(query, current_user: developer)
+
+          expect(related_mr_ids).to include(merge_request1.to_gid.to_s)
+        end
+      end
+
       context 'when fetching closing merge requests' do
-        let_it_be(:private_project) { create(:project, :repository, :private) }
-        let_it_be(:private_merge_request) { create(:merge_request, source_project: private_project) }
         let(:work_item_fields) do
           <<~GRAPHQL
             id
@@ -1533,7 +1758,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
 
         let_it_be(:mr_closing_issue1) do
           create(
-            :merge_requests_closing_issues,
+            :merge_request_issue,
             merge_request: merge_request1,
             issue: work_item,
             from_mr_description: false
@@ -1542,7 +1767,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
 
         let_it_be(:mr_closing_issue2) do
           create(
-            :merge_requests_closing_issues,
+            :merge_request_issue,
             merge_request: merge_request2,
             issue: work_item,
             from_mr_description: true
@@ -1591,7 +1816,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
             expect(graphql_errors).to be_blank
 
             create(
-              :merge_requests_closing_issues,
+              :merge_request_issue,
               merge_request: create(:merge_request, source_project: project, target_branch: 'feature3'),
               issue: work_item
             )
@@ -1600,6 +1825,33 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
               post_graphql(query, current_user: current_user)
             end.to issue_same_number_of_queries_as(control)
             expect(graphql_errors).to be_blank
+          end
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_work_item do
+          let(:user) { developer }
+          let(:boundary_object) { project }
+          let(:work_item_fields) do
+            'features { development { closingMergeRequests { nodes { id fromMrDescription } } } }'
+          end
+
+          let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+          let(:skipped_data_path) { %i[work_item features development closing_merge_requests nodes id] }
+        end
+
+        # The merge request a closing link carries keeps its own read_merge_request directive.
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_work_item do
+          let(:user) { developer }
+          let(:boundary_object) { project }
+          let(:work_item_fields) do
+            'features { development { closingMergeRequests { nodes { id mergeRequest { id } } } } }'
+          end
+
+          let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+          let(:parent_data_path) { %i[work_item features development closing_merge_requests nodes id] }
+          let(:field_data_path) do
+            [:work_item, :features, :development, :closing_merge_requests, :nodes, 0, :merge_request]
           end
         end
       end
@@ -1617,7 +1869,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
                   nodes {
                     name
                     comparePath
-                    pipelineStatus { name label favicon }
+                    pipelineStatus { id name label favicon }
                   }
                 }
               }
@@ -1664,6 +1916,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
                         'name' => branch_name,
                         'comparePath' => brach_compare_path,
                         'pipelineStatus' => {
+                          'id' => "success-#{pipeline2.id}-#{pipeline2.id}",
                           'name' => 'SUCCESS',
                           'label' => 'passed',
                           'favicon' => match_asset_path("/assets/ci_favicons/favicon_status_success.png")
@@ -1676,13 +1929,84 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
             )
           end
         end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_work_item, :read_branch] do
+          let(:user) { developer }
+          let(:boundary_object) { project }
+          let(:work_item_fields) { 'features { development { relatedBranches { nodes { name comparePath } } } }' }
+          let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+          let(:skipped_data_path) { %i[work_item features development related_branches nodes name] }
+        end
+
+        # Branch names, and the default branch in comparePath, need read_branch as on the Branch type.
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_work_item do
+          let(:user) { developer }
+          let(:boundary_object) { project }
+          let(:work_item_fields) { 'id features { development { relatedBranches { nodes { name comparePath } } } }' }
+          let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+          let(:parent_data_path) { %i[work_item id] }
+          let(:field_data_path) { %i[work_item features development related_branches] }
+        end
+
+        context 'when a granular token requests the pipeline status' do
+          let(:user) { developer }
+          let(:boundary_object) { project }
+          let(:work_item_fields) do
+            'features { development { relatedBranches { nodes { name pipelineStatus { label } } } } }'
+          end
+
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+          let(:related_branches_path) { %i[work_item features development related_branches nodes] }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL',
+            [:read_work_item, :read_branch, :read_pipeline]
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_work_item, :read_branch, :read_pipeline] do
+            let(:skipped_data_path) { [*related_branches_path, :pipeline_status, :label] }
+          end
+
+          it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+            [:read_work_item, :read_branch] do
+            let(:parent_data_path) { [*related_branches_path, :name] }
+            let(:field_data_path) { [*related_branches_path, 0, :pipeline_status] }
+          end
+
+          # The field builds the status for the user it is served as, not the user the
+          # development widget resolved the branches for.
+          context 'when the project is public and its pipelines are visible to members only' do
+            before do
+              group.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+              project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC, public_builds: false)
+            end
+
+            it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+              [:read_work_item, :read_branch] do
+              let(:parent_data_path) { [*related_branches_path, :name] }
+              let(:field_data_path) { [*related_branches_path, 0, :pipeline_status] }
+            end
+
+            it 'returns the status to a token that also holds read_pipeline' do
+              assignables = %i[read_work_item read_branch read_pipeline].map do |permission|
+                ::Authz::PermissionGroups::Assignable.for_permission(permission).min_by(&:name).name
+              end
+              token = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+                permissions: assignables.uniq)
+
+              post_graphql(query, token: { personal_access_token: token })
+
+              expect(graphql_data_at(*related_branches_path, 0, :pipeline_status, :label)).to eq('passed')
+            end
+          end
+        end
       end
     end
 
     describe 'email participants widget' do
       let_it_be(:email) { 'user@example.com' }
       let_it_be(:obfuscated_email) { 'us*****@e*****.c**' }
-      let_it_be(:issue_email_participant) { create(:issue_email_participant, issue_id: work_item.id, email: email) }
+      let_it_be(:issue_email_participant) { create(:issue_email_participant, issue: work_item, email: email) }
 
       let(:work_item_fields) do
         <<~GRAPHQL
@@ -1880,9 +2204,9 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
 
   describe 'authorization for nested project traversal' do
     let_it_be(:public_group) { create(:group, :public) }
-    let_it_be(:public_project) { create(:project, :public, group: public_group) }
+    let_it_be(:public_project) { create(:project, :public, group: public_group, creator: guest) }
     let_it_be(:private_project) do
-      create(:project, :private, group: public_group, description: 'private project description')
+      create(:project, :private, group: public_group, creator: guest, description: 'private project description')
     end
 
     let_it_be(:public_work_item) { create(:work_item, project: public_project) }
@@ -2038,7 +2362,7 @@ RSpec.describe 'Query.work_item(id)', :with_current_organization, feature_catego
       context 'when the root namespace is a private group' do
         let_it_be(:private_root_group) { create(:group, :private, description: 'secret root description') }
         let_it_be(:private_child_group) { create(:group, :private, parent: private_root_group) }
-        let_it_be(:private_child_project) { create(:project, :private, group: private_child_group) }
+        let_it_be(:private_child_project) { create(:project, :private, group: private_child_group, creator: guest) }
         let_it_be(:private_work_item) { create(:work_item, project: private_child_project) }
         let_it_be(:child_project_developer) { create(:user, developer_of: private_child_project) }
 

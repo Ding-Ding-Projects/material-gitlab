@@ -4,7 +4,7 @@ import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_help
 import { visitUrl } from '~/lib/utils/url_utility';
 import DashboardSettingsDrawer from 'ee/explore/analytics_dashboards/components/dashboard_settings_drawer.vue';
 import DashboardSettingsForm from 'ee/explore/analytics_dashboards/components/dashboard_settings_form.vue';
-import DashboardDeleteModal from 'ee/vue_shared/components/dashboards_list/dashboard_delete_modal.vue';
+import DashboardDeleteModal from 'ee/explore/analytics_dashboards/components/dashboards_list/dashboard_delete_modal.vue';
 
 jest.mock('~/lib/utils/dom_utils', () => ({
   getContentWrapperHeight: () => '123',
@@ -47,13 +47,17 @@ describe('DashboardSettingsDrawer', () => {
   const findCancelButton = () => wrapper.findComponentByTestId('settings-cancel-button');
   const findDeleteButton = () => wrapper.findComponentByTestId('settings-delete-button');
 
-  it('emits close when GlDrawer emits close', async () => {
-    createComponent();
+  describe('when GlDrawer emits close', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    findDrawer().vm.$emit('close');
-    await nextTick();
+      findDrawer().vm.$emit('close');
+      await nextTick();
+    });
 
-    expect(wrapper.emitted('close')).toHaveLength(1);
+    it('emits close', () => {
+      expect(wrapper.emitted('close')).toHaveLength(1);
+    });
   });
 
   describe('form', () => {
@@ -72,21 +76,25 @@ describe('DashboardSettingsDrawer', () => {
       });
     });
 
-    it('emits update when the form changes', () => {
-      findFormSettings().vm.$emit('input', {
-        title: 'Updated Title',
-        description: 'Updated Description',
+    describe('when the form changes', () => {
+      beforeEach(() => {
+        findFormSettings().vm.$emit('input', {
+          title: 'Updated Title',
+          description: 'Updated Description',
+        });
       });
 
-      expect(wrapper.emitted('update')).toEqual([
-        [
-          {
-            ...defaultPropsData.dashboardConfig,
-            title: 'Updated Title',
-            description: 'Updated Description',
-          },
-        ],
-      ]);
+      it('emits update', () => {
+        expect(wrapper.emitted('update')).toEqual([
+          [
+            {
+              ...defaultPropsData.dashboardConfig,
+              title: 'Updated Title',
+              description: 'Updated Description',
+            },
+          ],
+        ]);
+      });
     });
 
     it('passes isLoading as false to the form by default', () => {
@@ -110,18 +118,26 @@ describe('DashboardSettingsDrawer', () => {
       expect(findSaveButton().text()).toBe('Save');
     });
 
-    it('emits save when the save button is pressed', async () => {
-      findSaveButton().vm.$emit('click');
-      await nextTick();
+    describe('when the save button is pressed', () => {
+      beforeEach(async () => {
+        findSaveButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('save')).toHaveLength(1);
+      it('emits save', () => {
+        expect(wrapper.emitted('save')).toHaveLength(1);
+      });
     });
 
-    it('emits close when the cancel button is pressed', async () => {
-      findCancelButton().vm.$emit('click');
-      await nextTick();
+    describe('when the cancel button is pressed', () => {
+      beforeEach(async () => {
+        findCancelButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('emits close', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 
@@ -148,19 +164,33 @@ describe('DashboardSettingsDrawer', () => {
       createComponent({ open: true }, mountExtended);
     });
 
-    it('shows the delete modal when Delete dashboard is pressed', async () => {
-      const showSpy = jest.spyOn(findDeleteModal().vm, 'show');
-      findDeleteButton().vm.$emit('click');
-      await nextTick();
-
-      expect(showSpy).toHaveBeenCalled();
+    it('passes the dashboard title to the modal so the confirmation can name it', () => {
+      expect(findDeleteModal().props('dashboardName')).toBe('Test Dashboard');
     });
 
-    it('redirects back to the list view when delete is successful', async () => {
-      findDeleteModal().vm.$emit('delete');
-      await nextTick();
+    describe('when Delete dashboard is pressed', () => {
+      let showSpy;
 
-      expect(visitUrl).toHaveBeenCalledWith('/dashboards/');
+      beforeEach(async () => {
+        showSpy = jest.spyOn(findDeleteModal().vm, 'show');
+        findDeleteButton().vm.$emit('click');
+        await nextTick();
+      });
+
+      it('shows the delete modal', () => {
+        expect(showSpy).toHaveBeenCalled();
+      });
+    });
+
+    describe('when delete is successful', () => {
+      beforeEach(async () => {
+        findDeleteModal().vm.$emit('delete');
+        await nextTick();
+      });
+
+      it('redirects back to the list view', () => {
+        expect(visitUrl).toHaveBeenCalledWith('/dashboards/');
+      });
     });
   });
 });

@@ -20,6 +20,7 @@ module Ai
           amazon_q_role_arn: nil
         )
           create_audit_event(
+            ai_settings: ai_settings,
             audit_availability: false,
             audit_ai_settings: true,
             exclude_columns: %w[amazon_q_service_account_user_id]
@@ -35,6 +36,11 @@ module Ai
 
       attr_reader :user
 
+      def ai_settings
+        Ai::Setting.for_organization(organization)
+      end
+      strong_memoize_attr :ai_settings
+
       def destroy_oauth_application!
         return unless delete_amazon_q_onboarding.success?
 
@@ -45,7 +51,9 @@ module Ai
       end
 
       def block_service_account!
-        Ai::AmazonQ.ensure_service_account_blocked!(current_user: user)
+        Ai::AmazonQ.ensure_service_account_blocked!(
+          current_user: user, service_account: ai_settings.amazon_q_service_account_user
+        )
       end
 
       def delete_amazon_q_onboarding
@@ -69,7 +77,7 @@ module Ai
       end
 
       def destroy_integration
-        integration = Integrations::AmazonQ.for_instance.first
+        integration = Integrations::AmazonQ.for_organization(ai_settings.organization_id).first
         return true unless integration
 
         unless integration.destroy

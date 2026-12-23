@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::Exporter::MetricsMiddleware do
-  let(:app) { double(:app) }
+  let(:app) { instance_double(Proc) }
   let(:pid) { 'fake_exporter' }
   let(:env) { { 'PATH_INFO' => '/path', 'REQUEST_METHOD' => 'GET' } }
 

@@ -25,7 +25,9 @@ class BlockingMergeRequestEntity < Grape::Entity
     using: ::API::Entities::Ci::Pipeline
 
   expose :assignees, using: ::API::Entities::UserBasic
-  expose :milestone, using: ::API::Entities::Milestone
+  expose :milestone, using: ::API::Entities::Milestone do |blocking_mr|
+    blocking_mr.milestone if Ability.allowed?(request.current_user, :read_milestone, blocking_mr.milestone)
+  end
   expose :created_at
   expose :merged_at
   expose :closed_at do |blocking_mr|
@@ -35,6 +37,6 @@ class BlockingMergeRequestEntity < Grape::Entity
   private
 
   def can_read_head_pipeline?
-    can?(request.current_user, :read_pipeline, object.head_pipeline)
+    Ability.allowed?(request.current_user, :read_pipeline, object.head_pipeline)
   end
 end

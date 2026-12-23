@@ -42,7 +42,7 @@ describe('BaseTab', () => {
   const findPagination = () => wrapper.findComponentByTestId('pagination');
   const findErrorAlert = () => wrapper.findComponent(GlAlert);
   const findFirstRow = () => wrapper.find('tbody > tr');
-  const findCellAt = (index) => findFirstRow().findAll('td').at(index);
+  const findCellAt = (index) => findFirstRow().findAll('th, td').at(index);
 
   // Helpers
   const createMockApolloProvider = () => {
@@ -239,13 +239,17 @@ describe('BaseTab', () => {
       );
     });
 
-    it('when navigating to another page, scrolls back to the top', async () => {
-      await navigateToPage('next');
+    describe('when navigating to another page', () => {
+      beforeEach(async () => {
+        await navigateToPage('next');
+      });
 
-      expect(scrollToElement).toHaveBeenCalledWith(wrapper.vm.$el);
+      it('scrolls back to the top', () => {
+        expect(scrollToElement).toHaveBeenCalledWith(wrapper.vm.$el);
+      });
     });
 
-    it('when navigating to the next page, the route is updated and pipelines are fetched', async () => {
+    it('updates the route and fetches pipelines after navigating to the next page', async () => {
       expect(Object.keys(router.currentRoute.query)).not.toContain('after');
       expect(requestHandler).toHaveBeenCalledTimes(1);
 
@@ -255,17 +259,21 @@ describe('BaseTab', () => {
       expect(requestHandler).toHaveBeenCalledTimes(2);
     });
 
-    it('when navigating back to the previous page, the route is updated and pipelines are fetched', async () => {
-      await navigateToPage('next');
-      await waitForPromises();
-      await navigateToPage('prev');
+    describe('when navigating back to the previous page', () => {
+      beforeEach(async () => {
+        await navigateToPage('next');
+        await waitForPromises();
+        await navigateToPage('prev');
+      });
 
-      expect(Object.keys(router.currentRoute.query)).not.toContain('after');
-      expect(Object.keys(router.currentRoute.query)).toContain('before');
-      expect(requestHandler).toHaveBeenCalledTimes(3);
+      it('the route is updated and pipelines are fetched', () => {
+        expect(Object.keys(router.currentRoute.query)).not.toContain('after');
+        expect(Object.keys(router.currentRoute.query)).toContain('before');
+        expect(requestHandler).toHaveBeenCalledTimes(3);
+      });
     });
 
-    it('when navigating to the next page, leaving the tab and coming back to it, the cursor is reset', async () => {
+    it('resets the cursor after navigating to the next page, leaving the tab and coming back to it', async () => {
       const { endCursor } = allPipelinesWithPipelinesMock.data.project.pipelines.pageInfo;
       await navigateToPage('next', endCursor);
 
@@ -314,6 +322,13 @@ describe('BaseTab', () => {
 
       expect(truncateContainer.exists()).toBe(true);
       expect(truncateContainer.text()).toBe(firstPipeline.dastProfile.name);
+    });
+
+    it('renders the name as the row header', () => {
+      const nameCell = findCellAt(1);
+
+      expect(nameCell.element.tagName).toBe('TH');
+      expect(nameCell.attributes('scope')).toBe('row');
     });
 
     it('renders the scan type', () => {
@@ -460,7 +475,7 @@ describe('BaseTab', () => {
       expect(wrapper.text()).not.toContain(errorMessage);
     });
 
-    it('reset action error message when tab becomes active', async () => {
+    it('resets action error message after the tab becomes active', async () => {
       await triggerActionError(errorMessage);
 
       expect(wrapper.text()).toContain(errorMessage);

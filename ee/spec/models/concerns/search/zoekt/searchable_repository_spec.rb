@@ -3,13 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe ::Search::Zoekt::SearchableRepository, :zoekt_settings_enabled, feature_category: :global_search do
-  let_it_be(:project, freeze: false) { create(:project, :public, :repository) }
+  let_it_be(:project) { create(:project, :public, :small_repo) }
   let_it_be(:repository, freeze: false) { project.repository }
 
   describe '#use_zoekt?' do
-    let_it_be(:unindexed_project, freeze: false) { create(:project, :repository) }
+    let_it_be(:unindexed_project) { create(:project, :small_repo) }
     let(:unindexed_repository) { unindexed_project.repository }
-    let_it_be(:private_project, freeze: false) { create(:project, :repository, namespace: project.namespace) }
+    let_it_be(:private_project) { create(:project, :small_repo, namespace: project.namespace) }
     let(:private_repository) { private_project.repository }
 
     before_all do
@@ -34,6 +34,25 @@ RSpec.describe ::Search::Zoekt::SearchableRepository, :zoekt_settings_enabled, f
       expect(::Search::Zoekt).to receive(:index_async).with(project.id)
 
       repository.async_update_zoekt_index
+    end
+
+    # A push queues the job in the pusher's organization context, not the project's.
+    context 'when called in the context of another organization' do
+      let_it_be(:project) { create(:project, organization: create(:organization)) }
+      let_it_be(:other_organization) { create(:organization) }
+
+      it 'queues the indexing job in the organization context of the project' do
+        expect(::Search::Zoekt).to receive(:index_async).with(project.id) do
+          expect(Gitlab::ApplicationContext.current).to include(
+            'meta.project' => project.full_path,
+            'meta.organization_id' => project.organization_id
+          )
+        end
+
+        Gitlab::ApplicationContext.with_context(organization: other_organization) do
+          project.repository.async_update_zoekt_index
+        end
+      end
     end
   end
 end

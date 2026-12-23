@@ -27,6 +27,28 @@ module Users
       end
     end
 
+    def assignees_and_reviewers
+      return [] unless noteable
+
+      # Picked from the participants so they get the same ability and placeholder filtering.
+      participants = participants_in_noteable
+      assignees = noteable.respond_to?(:assignees) ? noteable.assignees.to_a : []
+      reviewers = noteable.respond_to?(:reviewers) ? noteable.reviewers.to_a : []
+
+      [assignees, reviewers].flat_map do |users|
+        sorted(users.select { |user| participants.include?(user) || ai_service_account_can_read_noteable?(user) })
+      end
+    end
+
+    # @param user [User]
+    # @return [Boolean]
+    # @note Participants leave out AI service accounts outside an agent session, because their
+    #   composite identity has no human user to check, so this checks the account's own access.
+    def ai_service_account_can_read_noteable?(user)
+      user.composite_ai_service_account? &&
+        Ability.allowed?(user, :"read_#{noteable.to_ability_name}", noteable, composite_identity_check: false)
+    end
+
     def participants_in_noteable
       return [] unless noteable
 
@@ -34,6 +56,7 @@ module Users
       users = users.reject { |user| user.placeholder? || user.import_user? }
       sorted(users)
     end
+    strong_memoize_attr :participants_in_noteable
 
     def filter_and_sort_users(users_relation)
       if params[:search]
@@ -115,7 +138,9 @@ module Users
         name: user.name,
         avatar_url: user.avatar_url,
         availability: lazy_user_availability(user).itself, # calling #itself to avoid returning a BatchLoader instance
-        composite_identity_enforced: user.composite_identity_enforced
+        composite_identity_enforced: user.composite_identity_enforced,
+        role: noteable_role(user),
+        blocked: user.blocked?
       }
     end
 
@@ -140,8 +165,37 @@ module Users
         availability: lazy_user_availability(user).itself, # calling #itself to avoid returning a BatchLoader instance
         original_username: user.username,
         original_displayname: user.name,
-        composite_identity_enforced: user.composite_identity_enforced
+        composite_identity_enforced: user.composite_identity_enforced,
+        role: noteable_role(user),
+        blocked: user.blocked?
       }
+    end
+
+    # Returns the user's most relevant role in the noteable, if any.
+    #
+    # @param user [User]
+    # @return [String, nil] 'author', 'assignee', or 'reviewer'
+    def noteable_role(user)
+      return unless noteable
+
+      if noteable_author_id == user.id
+        'author'
+      elsif noteable_user_ids(:assignees).include?(user.id)
+        'assignee'
+      elsif noteable_user_ids(:reviewers).include?(user.id)
+        'reviewer'
+      end
+    end
+
+    def noteable_author_id
+      noteable.try(:author)&.id
+    end
+    strong_memoize_attr :noteable_author_id
+
+    def noteable_user_ids(association)
+      strong_memoize_with(:noteable_user_ids, association) do
+        Array(noteable.try(association)).map(&:id).to_set
+      end
     end
 
     def group_counts

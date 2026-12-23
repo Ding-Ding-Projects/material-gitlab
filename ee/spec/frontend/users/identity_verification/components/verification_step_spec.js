@@ -27,7 +27,6 @@ describe('VerificationStep', () => {
   const findIcon = () => wrapper.findComponent(GlIcon);
   const findTitle = () => wrapper.findByText(DEFAULT_PROPS.title);
   const findStep = () => wrapper.findComponent(StepComponent);
-  const findSubhead = () => wrapper.findByTestId('subhead');
 
   describe('Default: completed: false, inactive: false', () => {
     beforeEach(() => {
@@ -80,26 +79,33 @@ describe('VerificationStep', () => {
     });
   });
 
-  describe('subhead prop', () => {
-    it('renders subhead when provided and not completed', () => {
-      const subhead = 'This is a subheading';
-      createComponent({ props: { subhead } });
+  describe('when framed is false', () => {
+    const findStatus = () => wrapper.findByRole('status');
 
-      expect(findSubhead().exists()).toBe(true);
-      expect(findSubhead().text()).toBe(subhead);
+    it('does not render the title or step help text', () => {
+      createComponent({ props: { framed: false, totalSteps: 3, stepIndex: 1 } });
+
+      expect(findTitle().exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Step 2 of 3');
     });
 
-    it('does not render subhead when completed', () => {
-      const subhead = 'This is a subheading';
-      createComponent({ props: { subhead, completed: true } });
+    describe('when active', () => {
+      beforeEach(() => {
+        createComponent({ props: { framed: false, isActive: true } });
+      });
 
-      expect(findSubhead().exists()).toBe(false);
+      it('renders the default child component', () => {
+        expect(findStep().exists()).toBe(true);
+        expect(findStatus().text()).toBe('');
+      });
     });
 
-    it('does not render subhead when not provided', () => {
-      createComponent();
+    it('announces completion in the status region', () => {
+      createComponent({ props: { framed: false, completed: true } });
 
-      expect(findSubhead().exists()).toBe(false);
+      expect(findStep().exists()).toBe(false);
+      expect(findStatus().text()).toBe('Completed');
+      expect(findIcon().props('name')).toBe('check');
     });
   });
 });

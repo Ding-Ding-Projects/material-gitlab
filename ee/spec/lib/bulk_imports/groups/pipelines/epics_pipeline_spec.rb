@@ -6,7 +6,6 @@ RSpec.describe BulkImports::Groups::Pipelines::EpicsPipeline, feature_category: 
   include Import::UserMappingHelper
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:another_user) { create(:user) }
   let_it_be(:group) { create(:group, owners: user) }
   let_it_be_with_reload(:bulk_import) { create(:bulk_import, :with_configuration, user: user) }
   let_it_be(:filepath) { 'ee/spec/fixtures/bulk_imports/gz/epics.ndjson.gz' }
@@ -27,13 +26,11 @@ RSpec.describe BulkImports::Groups::Pipelines::EpicsPipeline, feature_category: 
   let(:tmpdir) { Dir.mktmpdir }
   let(:licensed_epics) { true }
   let(:licensed_subepics) { true }
-  let(:importer_user_mapping_enabled) { false }
 
   before do
     FileUtils.copy_file(filepath, File.join(tmpdir, 'epics.ndjson.gz'))
     stub_licensed_features(epics: licensed_epics, subepics: licensed_subepics)
 
-    allow(context).to receive(:importer_user_mapping_enabled?).and_return(importer_user_mapping_enabled)
     allow(Import::PlaceholderReferences::PushService).to receive(:from_record).and_call_original
   end
 
@@ -90,15 +87,6 @@ RSpec.describe BulkImports::Groups::Pipelines::EpicsPipeline, feature_category: 
         let(:licensed_subepics) { false }
 
         it_behaves_like 'successfully imports'
-      end
-
-      it 'imports correct epic author' do
-        # map the original epic author to a user in the DB other than the one running the pipeline
-        ::BulkImports::UsersMapper.new(context: context).cache_source_user_id(1, another_user.id)
-
-        pipeline.run
-
-        expect(group.epics.first.author_id).to eq(another_user.id)
       end
 
       it 'imports epic award emoji' do
@@ -194,7 +182,7 @@ RSpec.describe BulkImports::Groups::Pipelines::EpicsPipeline, feature_category: 
       end
     end
 
-    context 'when importer_user_mapping is enabled' do
+    context 'when epics reference source users' do
       let_it_be(:source_user) do
         create(:import_source_user,
           import_type: ::Import::SOURCE_DIRECT_TRANSFER,
@@ -204,8 +192,6 @@ RSpec.describe BulkImports::Groups::Pipelines::EpicsPipeline, feature_category: 
           placeholder_user: create(:user, :import_user)
         )
       end
-
-      let(:importer_user_mapping_enabled) { true }
 
       let(:epic) do
         {
@@ -401,7 +387,7 @@ RSpec.describe BulkImports::Groups::Pipelines::EpicsPipeline, feature_category: 
   describe '#load' do
     context 'when epic is missing' do
       it 'returns' do
-        expect(subject.load(context, nil)).to be_nil
+        expect(pipeline.load(context, nil)).to be_nil
       end
     end
   end

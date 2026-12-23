@@ -83,6 +83,24 @@ RSpec.describe Gitlab::Changelog::Config, feature_category: :source_code_managem
         expect { described_class.from_git(project, nil, changelog_config_file) }
           .to raise_error(Gitlab::Changelog::Error, "#{changelog_config_file} does not contain valid YAML")
       end
+
+      context 'with a malformed tag' do
+        # The `!str` tag raises TypeError and `!float x` raises ArgumentError.
+        where(:config) do
+          ['date_format: !str {str: [1], x: 1}', 'date_format: !float x']
+        end
+
+        with_them do
+          it 'raises an error' do
+            allow(project.repository)
+              .to receive(:changelog_config).with('HEAD', changelog_config_file)
+              .and_return(config)
+
+            expect { described_class.from_git(project, nil, changelog_config_file) }
+              .to raise_error(Gitlab::Changelog::Error, "#{changelog_config_file} does not contain valid YAML")
+          end
+        end
+      end
     end
 
     context 'when changelog config is empty' do
@@ -175,7 +193,7 @@ RSpec.describe Gitlab::Changelog::Config, feature_category: :source_code_managem
         project.add_developer(user)
       end
 
-      it { expect(described_class.new(project).contributor?(user)).to eq(false) }
+      it { expect(described_class.new(project).contributor?(user)).to be(false) }
     end
 
     context 'when user has at least one merge request merged into default_branch' do
@@ -194,8 +212,8 @@ RSpec.describe Gitlab::Changelog::Config, feature_category: :source_code_managem
         )
       end
 
-      it { expect(described_class.new(project).contributor?(contributor)).to eq(true) }
-      it { expect(described_class.new(project).contributor?(user_without_access)).to eq(false) }
+      it { expect(described_class.new(project).contributor?(contributor)).to be(true) }
+      it { expect(described_class.new(project).contributor?(user_without_access)).to be(false) }
     end
   end
 
@@ -238,8 +256,8 @@ RSpec.describe Gitlab::Changelog::Config, feature_category: :source_code_managem
             group_member
           )
 
-          expect(config.always_credit_author?(group_member)).to eq(true)
-          expect(config.always_credit_author?(non_group_member)).to eq(false)
+          expect(config.always_credit_author?(group_member)).to be(true)
+          expect(config.always_credit_author?(non_group_member)).to be(false)
         end
       end
 
@@ -251,8 +269,8 @@ RSpec.describe Gitlab::Changelog::Config, feature_category: :source_code_managem
             non_group_member
           )
 
-          expect(config.always_credit_author?(group_member)).to eq(false)
-          expect(config.always_credit_author?(non_group_member)).to eq(false)
+          expect(config.always_credit_author?(group_member)).to be(false)
+          expect(config.always_credit_author?(non_group_member)).to be(false)
         end
       end
     end
@@ -265,8 +283,8 @@ RSpec.describe Gitlab::Changelog::Config, feature_category: :source_code_managem
           group_member
         )
 
-        expect(config.always_credit_author?(group_member)).to eq(false)
-        expect(config.always_credit_author?(non_group_member)).to eq(false)
+        expect(config.always_credit_author?(group_member)).to be(false)
+        expect(config.always_credit_author?(non_group_member)).to be(false)
       end
     end
   end

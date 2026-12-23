@@ -1,5 +1,6 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { omit } from 'lodash-es';
 import { GlBadge, GlCollapsibleListbox } from '@gitlab/ui';
 import { mount, shallowMount } from '@vue/test-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -19,6 +20,10 @@ import {
 jest.mock('~/sentry/sentry_browser_wrapper');
 
 Vue.use(VueApollo);
+
+// This spec drives the dropdown with the generic `getProjects` query, which selects
+// fewer fields than the shared fixture carries, so Apollo strips the rest.
+const mockQueryProjects = mockProjects.map((project) => omit(project, ['webPath', 'webUrl']));
 
 describe('SingleSelectDropdown', () => {
   let wrapper;
@@ -73,10 +78,14 @@ describe('SingleSelectDropdown', () => {
       });
     });
 
-    it('applies validation state when isValid is false', () => {
-      createComponent({ props: { isValid: false } });
+    describe('when isValid is false', () => {
+      beforeEach(() => {
+        createComponent({ props: { isValid: false } });
+      });
 
-      expect(findListbox().props('state')).toBe(false);
+      it('applies validation state', () => {
+        expect(findListbox().props('state')).toBe(false);
+      });
     });
 
     it('passes disabled prop to listbox', () => {
@@ -110,8 +119,8 @@ describe('SingleSelectDropdown', () => {
         await waitForPromises();
       });
 
-      it('updates items list when query resolves', () => {
-        const expectedItems = mockProjects.map((item) => ({
+      it('updates items list', () => {
+        const expectedItems = mockQueryProjects.map((item) => ({
           ...item,
           text: item.nameWithNamespace,
           value: String(item.id),
@@ -125,11 +134,15 @@ describe('SingleSelectDropdown', () => {
         expect(findListbox().props('loading')).toBe(false);
       });
 
-      it('shows selected item text when value is provided', async () => {
-        createComponent({ props: { value: mockProjects[0].id } });
-        await waitForPromises();
+      describe('when value is provided', () => {
+        beforeEach(async () => {
+          createComponent({ props: { value: mockProjects[0].id } });
+          await waitForPromises();
+        });
 
-        expect(findListbox().props('toggleText')).toBe(mockProjects[0].nameWithNamespace);
+        it('shows selected item text', () => {
+          expect(findListbox().props('toggleText')).toBe(mockProjects[0].nameWithNamespace);
+        });
       });
     });
 
@@ -172,14 +185,18 @@ describe('SingleSelectDropdown', () => {
       await waitForPromises();
     });
 
-    it('updates search query when searching', async () => {
-      await searchAndWait('test query');
+    describe('when searching', () => {
+      beforeEach(async () => {
+        await searchAndWait('test query');
+      });
 
-      expect(mockQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          search: 'test query',
-        }),
-      );
+      it('updates search query', () => {
+        expect(mockQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            search: 'test query',
+          }),
+        );
+      });
     });
 
     it('shows searching state during search', async () => {
@@ -219,19 +236,25 @@ describe('SingleSelectDropdown', () => {
       await waitForPromises();
     });
 
-    it('enables infinite scroll when there are more pages', () => {
-      expect(findListbox().props('infiniteScroll')).toBe(true);
+    describe('when there are more pages', () => {
+      it('enables infinite scroll', () => {
+        expect(findListbox().props('infiniteScroll')).toBe(true);
+      });
     });
 
-    it('fetches next page when bottom is reached', async () => {
-      findListbox().vm.$emit('bottom-reached');
-      await waitForPromises();
+    describe('when bottom is reached', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('bottom-reached');
+        await waitForPromises();
+      });
 
-      expect(mockQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          after: mockPageInfo.endCursor,
-        }),
-      );
+      it('fetches next page', () => {
+        expect(mockQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            after: mockPageInfo.endCursor,
+          }),
+        );
+      });
     });
   });
 
@@ -243,16 +266,24 @@ describe('SingleSelectDropdown', () => {
       await waitForPromises();
     });
 
-    it('emits input event when item is selected', () => {
-      findListbox().vm.$emit('select', mockProjects[1].id);
+    describe('when item is selected', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', mockProjects[1].id);
+      });
 
-      expect(wrapper.emitted('input')).toEqual([[mockProjects[1]]]);
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([[mockQueryProjects[1]]]);
+      });
     });
 
-    it('does not emit input when the selected id is not in the rendered list', () => {
-      findListbox().vm.$emit('select', 'gid://gitlab/Project/does-not-exist');
+    describe('when the selected id is not in the rendered list', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', 'gid://gitlab/Project/does-not-exist');
+      });
 
-      expect(wrapper.emitted('input')).toBeUndefined();
+      it('does not emit input', () => {
+        expect(wrapper.emitted('input')).toBeUndefined();
+      });
     });
   });
 
@@ -273,16 +304,24 @@ describe('SingleSelectDropdown', () => {
       expect(items[1].disabled).toBe(true);
     });
 
-    it('does not emit input when a disabled item is selected', () => {
-      findListbox().vm.$emit('select', mockProjects[1].id);
+    describe('when a disabled item is selected', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', mockProjects[1].id);
+      });
 
-      expect(wrapper.emitted('input')).toBeUndefined();
+      it('does not emit input', () => {
+        expect(wrapper.emitted('input')).toBeUndefined();
+      });
     });
 
-    it('still emits input when a non-disabled item is selected', () => {
-      findListbox().vm.$emit('select', mockProjects[0].id);
+    describe('when a non-disabled item is selected', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', mockProjects[0].id);
+      });
 
-      expect(wrapper.emitted('input')).toEqual([[mockProjects[0]]]);
+      it('still emits input', () => {
+        expect(wrapper.emitted('input')).toEqual([[mockQueryProjects[0]]]);
+      });
     });
   });
 

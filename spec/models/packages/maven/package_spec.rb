@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Maven::Package, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Maven::Package, feature_category: :package_registry do
   describe 'relationships' do
     it { is_expected.to have_one(:maven_metadatum).inverse_of(:package) }
   end
@@ -31,8 +31,8 @@ RSpec.describe Packages::Maven::Package, type: :model, feature_category: :packag
   end
 
   describe '.only_maven_packages_with_path' do
-    let_it_be(:package_one) { create(:maven_package) }
-    let_it_be(:package_two) { create(:maven_package) }
+    let_it_be(:package_one) { create(:maven_package, without_package_files: true) }
+    let_it_be(:package_two) { create(:maven_package, without_package_files: true) }
 
     let(:path) { "#{package_two.name}/#{package_two.version}" }
 
@@ -51,7 +51,7 @@ RSpec.describe Packages::Maven::Package, type: :model, feature_category: :packag
 
   describe '#sync_maven_metadata' do
     let_it_be(:user) { create(:user) }
-    let_it_be(:package) { create(:maven_package) }
+    let_it_be(:package) { create(:maven_package, without_package_files: true) }
 
     subject(:sync_maven_metadata) { package.sync_maven_metadata(user) }
 
@@ -78,7 +78,7 @@ RSpec.describe Packages::Maven::Package, type: :model, feature_category: :packag
     end
 
     context 'with a versionless maven package' do
-      let_it_be(:package) { create(:maven_package, version: nil) }
+      let_it_be(:package) { create(:maven_package, version: nil, without_package_files: true) }
 
       it_behaves_like 'not enqueuing a sync worker job'
     end

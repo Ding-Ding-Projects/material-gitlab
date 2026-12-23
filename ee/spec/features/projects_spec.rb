@@ -11,6 +11,10 @@ RSpec.describe 'Project', :js, :with_current_organization, feature_category: :gr
     let_it_be(:project) { create(:project, group: group) }
     let_it_be(:storage_banner_text) { "A namespace storage limit of 5 GiB will soon be enforced" }
 
+    before_all do
+      group.add_maintainer(user)
+    end
+
     before do
       stub_ee_application_setting(automatic_purchased_storage_allocation: true)
       stub_saas_features(namespaces_storage_limit: true)
@@ -20,7 +24,6 @@ RSpec.describe 'Project', :js, :with_current_organization, feature_category: :gr
       group.root_storage_statistics.update!(
         storage_size: 5.gigabytes
       )
-      group.add_maintainer(user)
       sign_in(user)
     end
 
@@ -67,7 +70,7 @@ RSpec.describe 'Project', :js, :with_current_organization, feature_category: :gr
 
         visit project_path(project)
 
-        expect(page).not_to have_text storage_banner_text
+        expect(page).to have_no_text storage_banner_text
       end
     end
 
@@ -79,7 +82,7 @@ RSpec.describe 'Project', :js, :with_current_organization, feature_category: :gr
       it 'does not display the alert in the group page' do
         visit project_path(project)
 
-        expect(page).not_to have_text storage_banner_text
+        expect(page).to have_no_text storage_banner_text
       end
     end
   end

@@ -2,9 +2,12 @@
 
 require 'fast_spec_helper'
 require 'tempfile'
+require 'gitlab/rspec/stub_env'
 require_relative '../../../scripts/lint/commit_linter'
 
 RSpec.describe Lint::CommitLinter, feature_category: :tooling do
+  include StubENV
+
   let(:valid_message) { "Add a valid commit message here" }
   let(:commit_data) { described_class::CommitData.new(valid_message, 'abc1234') }
 
@@ -106,12 +109,62 @@ RSpec.describe Lint::CommitLinter, feature_category: :tooling do
     end
   end
 
+  describe '.base_ref' do
+    subject(:base_ref) { described_class.base_ref }
+
+    context 'when COMMIT_LINT_BASE is unset' do
+      before do
+        stub_env('COMMIT_LINT_BASE', nil)
+      end
+
+      it 'falls back to the default branch ref' do
+        expect(base_ref).to eq(described_class::DEFAULT_BRANCH_REF)
+      end
+    end
+
+    context 'when COMMIT_LINT_BASE is set' do
+      before do
+        stub_env('COMMIT_LINT_BASE', 'security/master')
+      end
+
+      it 'returns the overridden ref' do
+        expect(base_ref).to eq('security/master')
+      end
+    end
+
+    context 'when COMMIT_LINT_BASE is set but empty' do
+      before do
+        stub_env('COMMIT_LINT_BASE', '')
+      end
+
+      it 'falls back to the default branch ref' do
+        expect(base_ref).to eq(described_class::DEFAULT_BRANCH_REF)
+      end
+    end
+  end
+
   describe '.first_commit_on_branch?' do
     subject(:result) { described_class.first_commit_on_branch? }
 
     let(:merge_base_sha) { 'a' * 40 }
 
     let(:merge_base_cmd) { "git merge-base #{described_class::DEFAULT_BRANCH_REF} HEAD" }
+
+    context 'when COMMIT_LINT_BASE overrides the base ref' do
+      before do
+        stub_env('COMMIT_LINT_BASE', 'security/master')
+        allow(described_class).to receive(:run_command)
+          .with("git merge-base security/master HEAD")
+          .and_return(["#{merge_base_sha}\n", true])
+        allow(described_class).to receive(:run_command)
+          .with("git rev-list #{merge_base_sha}..HEAD")
+          .and_return(["#{'b' * 40}\n", true])
+      end
+
+      it 'uses the overridden ref for merge-base' do
+        expect(result).to be true
+      end
+    end
 
     context 'when merge-base fails' do
       before do
@@ -267,6 +320,56 @@ RSpec.describe Lint::CommitLinter, feature_category: :tooling do
     end
   end
 
+  describe '.commits_from_message' do
+    subject(:result) { described_class.commits_from_message(message) }
+
+    let(:message) { "Add a valid commit message here" }
+
+    it 'returns an array with one CommitData with a nil sha' do
+      expect(result).to eq([described_class::CommitData.new(message, nil)])
+    end
+  end
+
+  describe '.extract_message_option' do
+    subject(:result) { described_class.extract_message_option(argv) }
+
+    context 'with -m flag' do
+      let(:argv) { ['-m', 'Add a valid commit message here'] }
+
+      it 'returns the message and removes both entries from argv' do
+        expect(result).to eq('Add a valid commit message here')
+        expect(argv).to eq([])
+      end
+    end
+
+    context 'with --message flag' do
+      let(:argv) { ['--message', 'Add a valid commit message here'] }
+
+      it 'returns the message and removes both entries from argv' do
+        expect(result).to eq('Add a valid commit message here')
+        expect(argv).to eq([])
+      end
+    end
+
+    context 'without a message flag' do
+      let(:argv) { ['some/file/path'] }
+
+      it 'returns nil and leaves argv untouched' do
+        expect(result).to be_nil
+        expect(argv).to eq(['some/file/path'])
+      end
+    end
+
+    context 'with -m flag but no value' do
+      let(:argv) { ['-m'] }
+
+      it 'exits with status 1 and prints an error to stderr' do
+        expect { result }.to raise_error(SystemExit) { |e| expect(e.status).to eq(1) }
+          .and output(%r{ERROR: -m/--message requires a value}).to_stderr
+      end
+    end
+  end
+
   describe '.commit_from_head' do
     subject(:result) { described_class.commit_from_head }
 
@@ -383,6 +486,25 @@ RSpec.describe Lint::CommitLinter, feature_category: :tooling do
         expect(result.length).to eq(1)
         expect(result.first.sha).to eq('abc1234')
         expect(result.first.message).to eq('Add a valid commit message')
+      end
+    end
+
+    context 'when COMMIT_LINT_BASE overrides the base ref' do
+      before do
+        stub_env('COMMIT_LINT_BASE', 'security/master')
+        allow(described_class).to receive(:run_command)
+          .with("git merge-base security/master HEAD")
+          .and_return(["#{merge_base_sha}\n", true])
+        allow(described_class).to receive(:run_command)
+          .with("git rev-list #{merge_base_sha}..HEAD")
+          .and_return(["#{commit_sha}\n", true])
+        allow(described_class).to receive(:run_command)
+          .with("git log -1 --no-show-signature --format='%h%n%B' #{commit_sha}")
+          .and_return(["abc1234\nAdd a valid commit message", true])
+      end
+
+      it 'computes the merge base against the overridden ref' do
+        expect(result.first.sha).to eq('abc1234')
       end
     end
 
@@ -510,6 +632,39 @@ RSpec.describe Lint::CommitLinter, feature_category: :tooling do
 
         it 'returns 0 since empty messages are skipped' do
           is_expected.to eq(0)
+        end
+      end
+    end
+
+    context 'with -h flag' do
+      let(:argv) { ['-h'] }
+
+      it 'prints help text and returns 0' do
+        expect { expect(run).to eq(0) }.to output(/Usage: commit_linter\.rb/).to_stdout
+      end
+    end
+
+    context 'with --help flag' do
+      let(:argv) { ['--help'] }
+
+      it 'prints help text and returns 0' do
+        expect { expect(run).to eq(0) }.to output(/-m, --message MESSAGE/).to_stdout
+      end
+    end
+
+    context 'in message mode' do
+      context 'with a valid commit message via -m' do
+        let(:argv) { ['-m', 'Add a valid commit message here'] }
+
+        it { is_expected.to eq(0) }
+      end
+
+      context 'with an invalid commit message via --message' do
+        let(:argv) { ['--message', 'bad'] }
+
+        it 'returns 1 and prints errors to stderr' do
+          expect { expect(run).to eq(1) }
+            .to output(/Commit message linting failed.*commit subject must contain at least 3 words/mi).to_stderr
         end
       end
     end

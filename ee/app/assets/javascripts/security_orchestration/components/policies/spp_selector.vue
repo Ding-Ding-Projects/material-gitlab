@@ -1,7 +1,7 @@
 <script>
-import { GlAvatar, GlCollapsibleListbox, GlTruncate, GlTooltipDirective } from '@gitlab/ui';
+import { GlAvatar, GlCollapsibleListbox, GlTruncate } from '@gitlab/ui';
 import produce from 'immer';
-import { __ } from '~/locale';
+import { __, s__ } from '~/locale';
 import { PAGE_SIZE } from 'ee/security_orchestration/constants';
 import { AVATAR_SHAPE_OPTION_RECT } from '~/vue_shared/constants';
 import { isProject } from 'ee/security_orchestration/components/utils';
@@ -11,18 +11,12 @@ import getGroupSPPSuggestions from '../../graphql/queries/get_group_spp_suggesti
 const defaultPageInfo = { endCursor: '', hasNextPage: false };
 
 export default {
+  name: 'SppSelector',
   AVATAR_SHAPE_OPTION_RECT,
   MINIMUM_QUERY_LENGTH: 3,
   SEARCH_ERROR: 'SEARCH_ERROR',
   QUERY_TOO_SHORT_ERROR: 'QUERY_TOO_SHORT_ERROR',
   NO_RESULTS_ERROR: 'NO_RESULTS_ERROR',
-  i18n: {
-    searchPlaceholder: __('Search by full path'),
-    defaultPlaceholder: __('Choose a project'),
-    errorNetworkMessage: __('Something went wrong, unable to search projects'),
-    noResultsText: __('Sorry, no projects matched your search'),
-    searchText: __('Enter at least three characters to search'),
-  },
   apollo: {
     projects: {
       query() {
@@ -57,9 +51,6 @@ export default {
         return this.isSearchQueryTooShort;
       },
     },
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   components: {
     GlAvatar,
@@ -113,7 +104,11 @@ export default {
       return this.selectedProject?.id || '';
     },
     toggleText() {
-      return this.selectedProject?.name || this.$options.i18n.defaultPlaceholder;
+      if (this.selectedProject?.name) return this.selectedProject.name;
+      if (this.selectedProject?.linkedButUnreadable) {
+        return s__('SecurityOrchestration|Linked project (no access)');
+      }
+      return __('Choose a project');
     },
     listBoxItems() {
       return this.projects.map(({ id, name, ...project }) => ({
@@ -124,8 +119,8 @@ export default {
     },
     searchSuggestionText() {
       return this.isSearchQueryTooShort
-        ? this.$options.i18n.searchText
-        : this.$options.i18n.noResultsText;
+        ? __('Enter at least three characters to search')
+        : __('Sorry, no projects matched your search');
     },
   },
   methods: {
@@ -196,7 +191,7 @@ export default {
     :selected="selected"
     :items="listBoxItems"
     :toggle-text="toggleText"
-    :search-placeholder="$options.i18n.searchPlaceholder"
+    :search-placeholder="__('Search by full path')"
     @bottom-reached="fetchNextPage"
     @search="fetchProjects"
     @select="selectProject"
@@ -228,7 +223,7 @@ export default {
         data-testid="error-message"
         class="js-search-error-message gl-pb-3 gl-pl-7 gl-pr-3 gl-text-danger"
       >
-        {{ $options.i18n.errorNetworkMessage }}
+        {{ __('Something went wrong, unable to search projects') }}
       </div>
     </template>
   </gl-collapsible-listbox>

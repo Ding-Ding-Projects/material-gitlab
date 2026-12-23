@@ -9,56 +9,72 @@ describe('processRoadmapItemDates', () => {
   const timeframeStartDate = new Date(2017, 0, 1);
   const timeframeEndDate = new Date(2017, 11, 31);
 
-  it('should set `startDateOutOfRange`/`endDateOutOfRange` as true and `startDate` and `endDate` to dates of timeframe range when epic dates are outside timeframe range', () => {
-    const mockEpic = {
-      originalStartDate: new Date(2016, 11, 15),
-      originalEndDate: new Date(2018, 0, 1),
-    };
+  describe('when epic dates are outside timeframe range', () => {
+    let updatedEpic;
 
-    const updatedEpic = roadmapItemUtils.processRoadmapItemDates(
-      mockEpic,
-      timeframeStartDate,
-      timeframeEndDate,
-    );
+    beforeEach(() => {
+      const mockEpic = {
+        originalStartDate: new Date(2016, 11, 15),
+        originalEndDate: new Date(2018, 0, 1),
+      };
+      updatedEpic = roadmapItemUtils.processRoadmapItemDates(
+        mockEpic,
+        timeframeStartDate,
+        timeframeEndDate,
+      );
+    });
 
-    expect(updatedEpic.startDateOutOfRange).toBe(true);
-    expect(updatedEpic.endDateOutOfRange).toBe(true);
-    expect(updatedEpic.startDate.getTime()).toBe(timeframeStartDate.getTime());
-    expect(updatedEpic.endDate.getTime()).toBe(timeframeEndDate.getTime());
+    it('should set `startDateOutOfRange`/`endDateOutOfRange` as true and `startDate` and `endDate` to dates of timeframe range', () => {
+      expect(updatedEpic.startDateOutOfRange).toBe(true);
+      expect(updatedEpic.endDateOutOfRange).toBe(true);
+      expect(updatedEpic.startDate.getTime()).toBe(timeframeStartDate.getTime());
+      expect(updatedEpic.endDate.getTime()).toBe(timeframeEndDate.getTime());
+    });
   });
 
-  it('should set `startDateOutOfRange`/`endDateOutOfRange` as false and `startDate` and `endDate` to actual epic dates when they are within timeframe range', () => {
-    const mockEpic = {
-      originalStartDate: new Date(2017, 2, 10),
-      originalEndDate: new Date(2017, 6, 22),
-    };
+  describe('when epic dates are within timeframe range', () => {
+    let mockEpic;
+    let updatedEpic;
 
-    const updatedEpic = roadmapItemUtils.processRoadmapItemDates(
-      mockEpic,
-      timeframeStartDate,
-      timeframeEndDate,
-    );
+    beforeEach(() => {
+      mockEpic = {
+        originalStartDate: new Date(2017, 2, 10),
+        originalEndDate: new Date(2017, 6, 22),
+      };
+      updatedEpic = roadmapItemUtils.processRoadmapItemDates(
+        mockEpic,
+        timeframeStartDate,
+        timeframeEndDate,
+      );
+    });
 
-    expect(updatedEpic.startDateOutOfRange).toBe(false);
-    expect(updatedEpic.endDateOutOfRange).toBe(false);
-    expect(updatedEpic.startDate.getTime()).toBe(mockEpic.originalStartDate.getTime());
-    expect(updatedEpic.endDate.getTime()).toBe(mockEpic.originalEndDate.getTime());
+    it('should set `startDateOutOfRange`/`endDateOutOfRange` as false and `startDate` and `endDate` to actual epic dates', () => {
+      expect(updatedEpic.startDateOutOfRange).toBe(false);
+      expect(updatedEpic.endDateOutOfRange).toBe(false);
+      expect(updatedEpic.startDate.getTime()).toBe(mockEpic.originalStartDate.getTime());
+      expect(updatedEpic.endDate.getTime()).toBe(mockEpic.originalEndDate.getTime());
+    });
   });
 
-  it('should set `startDate` and `endDate` to timeframe start and end dates when epic dates are undefined', () => {
-    const mockEpic = {
-      startDateUndefined: true,
-      endDateUndefined: true,
-    };
+  describe('when epic dates are undefined', () => {
+    let updatedEpic;
 
-    const updatedEpic = roadmapItemUtils.processRoadmapItemDates(
-      mockEpic,
-      timeframeStartDate,
-      timeframeEndDate,
-    );
+    beforeEach(() => {
+      const mockEpic = {
+        startDateUndefined: true,
+        endDateUndefined: true,
+      };
+      updatedEpic = roadmapItemUtils.processRoadmapItemDates(
+        mockEpic,
+        timeframeStartDate,
+        timeframeEndDate,
+      );
+    });
 
-    expect(updatedEpic.startDate.getTime()).toBe(timeframeStartDate.getTime());
-    expect(updatedEpic.endDate.getTime()).toBe(timeframeEndDate.getTime());
+    it('should set `startDate` and `endDate` to timeframe start and end dates', () => {
+      expect(updatedEpic.startDate.getTime()).toBe(timeframeStartDate.getTime());
+      expect(updatedEpic.endDate.getTime()).toBe(timeframeEndDate.getTime());
+    });
   });
 });
 
@@ -80,38 +96,45 @@ describe('formatRoadmapItemDetails', () => {
     expect(epic.groupName).toBe(rawEpic.group_name);
   });
 
-  it('should return formatted Epic object with `startDate`/`endDate` and `originalStartDate`/originalEndDate` initialized when dates are present', () => {
+  describe('when dates are present', () => {
     const mockRawEpic = {
       start_date: '2017-2-15',
       end_date: '2017-7-22',
     };
+    let epic;
 
-    const epic = roadmapItemUtils.formatRoadmapItemDetails(
-      mockRawEpic,
-      timeframeStartDate,
-      timeframeEndDate,
-    );
+    beforeEach(() => {
+      epic = roadmapItemUtils.formatRoadmapItemDetails(
+        mockRawEpic,
+        timeframeStartDate,
+        timeframeEndDate,
+      );
+    });
 
-    const startDate = newDate(mockRawEpic.start_date);
-    const endDate = newDate(mockRawEpic.end_date);
+    it('should return formatted Epic object with `startDate`/`endDate` and `originalStartDate`/originalEndDate` initialized', () => {
+      const startDate = newDate(mockRawEpic.start_date);
+      const endDate = newDate(mockRawEpic.end_date);
 
-    expect(epic.startDate.getTime()).toBe(startDate.getTime());
-    expect(epic.originalStartDate.getTime()).toBe(startDate.getTime());
-    expect(epic.endDate.getTime()).toBe(endDate.getTime());
-    expect(epic.originalEndDate.getTime()).toBe(endDate.getTime());
+      expect(epic.startDate.getTime()).toBe(startDate.getTime());
+      expect(epic.originalStartDate.getTime()).toBe(startDate.getTime());
+      expect(epic.endDate.getTime()).toBe(endDate.getTime());
+      expect(epic.originalEndDate.getTime()).toBe(endDate.getTime());
+    });
   });
 
-  it('should return formatted Epic object with `startDateUndefined`/startDateUndefined` set to true when dates are null/undefined', () => {
-    const epic = roadmapItemUtils.formatRoadmapItemDetails(
-      {},
-      timeframeStartDate,
-      timeframeEndDate,
-    );
+  describe('when dates are null/undefined', () => {
+    let epic;
 
-    expect(epic.originalStartDate).toBeUndefined();
-    expect(epic.originalEndDate).toBeUndefined();
-    expect(epic.startDateUndefined).toBe(true);
-    expect(epic.endDateUndefined).toBe(true);
+    beforeEach(() => {
+      epic = roadmapItemUtils.formatRoadmapItemDetails({}, timeframeStartDate, timeframeEndDate);
+    });
+
+    it('should return formatted Epic object with `startDateUndefined`/startDateUndefined` set to true', () => {
+      expect(epic.originalStartDate).toBeUndefined();
+      expect(epic.originalEndDate).toBeUndefined();
+      expect(epic.startDateUndefined).toBe(true);
+      expect(epic.endDateUndefined).toBe(true);
+    });
   });
 });
 
@@ -124,17 +147,22 @@ describe('lastTimeframeIndex', () => {
 });
 
 describe('timeframeStartDate', () => {
-  it.each`
+  describe.each`
     presetType               | startDate                              | timeframe
     ${PRESET_TYPES.QUARTERS} | ${mockQuarterly.timeframe[0].range[0]} | ${mockQuarterly.timeframe}
     ${PRESET_TYPES.MONTHS}   | ${mockMonthly.timeframe[0]}            | ${mockMonthly.timeframe}
     ${PRESET_TYPES.WEEKS}    | ${mockWeekly.timeframe[0]}             | ${mockWeekly.timeframe}
-  `(
-    `should return starting date for the timeframe range array when preset type is $presetType`,
-    ({ presetType, startDate, timeframe }) => {
-      expect(roadmapItemUtils.timeframeStartDate(presetType, timeframe)).toEqual(startDate);
-    },
-  );
+  `('when preset type is $presetType', ({ presetType, startDate, timeframe }) => {
+    let result;
+
+    beforeEach(() => {
+      result = roadmapItemUtils.timeframeStartDate(presetType, timeframe);
+    });
+
+    it('should return starting date for the timeframe range array', () => {
+      expect(result).toEqual(startDate);
+    });
+  });
 });
 
 describe('timeframeEndDate', () => {
@@ -154,15 +182,20 @@ describe('timeframeEndDate', () => {
       In this example,
       roadmapItemUtils.timeframeEndDate([ Oct 25, Nov 1, Nov 8 ]) should return 'Nov 15'
    */
-  it.each`
+  describe.each`
     presetType               | endDate                          | timeframe
     ${PRESET_TYPES.QUARTERS} | ${dateFromString('Jun 30 2022')} | ${mockQuarterly.timeframe}
     ${PRESET_TYPES.MONTHS}   | ${dateFromString('Dec 31 2020')} | ${mockMonthly.timeframe}
     ${PRESET_TYPES.WEEKS}    | ${dateFromString('Jan 03 2021')} | ${mockWeekly.timeframe}
-  `(
-    `should return ending date for the timeframe range array when preset type is $presetType`,
-    ({ presetType, endDate, timeframe }) => {
-      expect(roadmapItemUtils.timeframeEndDate(presetType, timeframe)).toEqual(endDate);
-    },
-  );
+  `('when preset type is $presetType', ({ presetType, endDate, timeframe }) => {
+    let result;
+
+    beforeEach(() => {
+      result = roadmapItemUtils.timeframeEndDate(presetType, timeframe);
+    });
+
+    it('should return ending date for the timeframe range array', () => {
+      expect(result).toEqual(endDate);
+    });
+  });
 });

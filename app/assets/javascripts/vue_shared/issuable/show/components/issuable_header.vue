@@ -115,6 +115,11 @@ export default {
       required: false,
       default: '',
     },
+    showSidebarToggle: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     typeIconName: {
       type: String,
       required: false,
@@ -277,6 +282,7 @@ export default {
         >{{ taskStatusString }}</span
       >
       <gl-button
+        v-if="showSidebarToggle"
         icon="chevron-double-lg-left"
         class="js-sidebar-toggle gl-ml-auto gl-block @sm/content-panels:!gl-hidden"
         :aria-label="__('Expand sidebar')"
@@ -284,7 +290,7 @@ export default {
       />
     </div>
     <div class="detail-page-header-actions gl-flex gl-gap-3 gl-self-center">
-      <slot name="header-actions"></slot>
+      <slot name="header-actions" />
     </div>
   </div>
 </template>

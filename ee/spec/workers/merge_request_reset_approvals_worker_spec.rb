@@ -19,7 +19,8 @@ RSpec.describe MergeRequestResetApprovalsWorker, feature_category: :source_code_
     end
 
     it "executes MergeRequests::RefreshService with expected values" do
-      expect_next_instance_of(MergeRequests::ResetApprovalsService, project: project, current_user: user) do |refresh_service|
+      expect_next_instance_of(MergeRequests::ResetApprovalsService, project: project,
+        current_user: user) do |refresh_service|
         expect(refresh_service).to receive(:execute).with(ref, newrev, oldrev: nil)
       end
 
@@ -34,7 +35,8 @@ RSpec.describe MergeRequestResetApprovalsWorker, feature_category: :source_code_
       end
 
       it 'forwards oldrev to the service' do
-        expect_next_instance_of(MergeRequests::ResetApprovalsService, project: project, current_user: user) do |refresh_service|
+        expect_next_instance_of(MergeRequests::ResetApprovalsService, project: project,
+          current_user: user) do |refresh_service|
           expect(refresh_service).to receive(:execute).with(ref, newrev, oldrev: oldrev)
         end
 
@@ -42,8 +44,8 @@ RSpec.describe MergeRequestResetApprovalsWorker, feature_category: :source_code_
       end
     end
 
-    context "project is missing" do
-      let(:project) { double("project", id: "foo") }
+    context "when project is missing" do
+      let(:project) { instance_double(Project, id: "foo") }
 
       it "doesn't execute the service" do
         expect(MergeRequests::ResetApprovalsService).not_to receive(:new)
@@ -52,8 +54,8 @@ RSpec.describe MergeRequestResetApprovalsWorker, feature_category: :source_code_
       end
     end
 
-    context "user is missing" do
-      let(:user) { double("user", id: "foo") }
+    context "when user is missing" do
+      let(:user) { instance_double(User, id: "foo") }
 
       it "doesn't execute the service" do
         expect(MergeRequests::ResetApprovalsService).not_to receive(:new)
@@ -62,7 +64,7 @@ RSpec.describe MergeRequestResetApprovalsWorker, feature_category: :source_code_
       end
     end
 
-    context 'duration logging' do
+    context 'with duration logging' do
       let(:worker) { described_class.new }
       let(:duration_stats) do
         {

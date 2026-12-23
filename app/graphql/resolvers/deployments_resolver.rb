@@ -28,7 +28,8 @@ module Resolvers
     private
 
     def transform_args_for_finder(**args)
-      if (order_by = args.delete(:order_by))
+      order_by = args.delete(:order_by)
+      if order_by
         order_by = order_by.to_h.map { |k, v| { order_by: k.to_s, sort: v } }.first
         args.merge!(order_by)
       end

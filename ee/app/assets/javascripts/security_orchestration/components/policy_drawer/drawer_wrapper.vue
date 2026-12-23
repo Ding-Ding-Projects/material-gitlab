@@ -10,13 +10,12 @@ import {
   GlTab,
   GlTruncate,
 } from '@gitlab/ui';
-import { s__ } from '~/locale';
-import { getSecurityPolicyListUrl } from '~/editor/extensions/source_editor_security_policy_schema_ext';
+import { getSecurityPolicyListUrl } from '~/lib/utils/security_policy_url_utility';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import { policyToYaml } from 'ee/security_orchestration/components/policy_editor/utils';
 import projectSecurityPolicyDetailsQuery from 'ee/security_orchestration/graphql/queries/project_security_policy_details.query.graphql';
-import groupSecurityPolicyDetailsQuery from 'ee/security_orchestration/graphql/queries/group_security_policy_details.query.graphql';
+import namespaceSecurityPolicyDetailsQuery from 'ee/security_orchestration/graphql/queries/security_policy_details.query.graphql';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import { removeUnnecessaryDashes } from '../../utils';
 import {
@@ -45,6 +44,7 @@ const policyComponent = {
 };
 
 export default {
+  name: 'DrawerWrapper',
   components: {
     GlButton,
     GlDrawer,
@@ -97,7 +97,9 @@ export default {
   apollo: {
     policyDetails: {
       query() {
-        return this.isGroup ? groupSecurityPolicyDetailsQuery : projectSecurityPolicyDetailsQuery;
+        return this.isGroup
+          ? namespaceSecurityPolicyDetailsQuery
+          : projectSecurityPolicyDetailsQuery;
       },
       variables() {
         return {
@@ -226,14 +228,6 @@ export default {
     },
   },
   DRAWER_Z_INDEX,
-  i18n: {
-    editButtonPopoverMessage: s__(
-      'SecurityOrchestration|This policy is inherited from %{linkStart}namespace%{linkEnd} and must be edited there',
-    ),
-    tabDetails: s__('SecurityOrchestration|Details'),
-    tabTestRuns: s__('SecurityOrchestration|Test runs'),
-    tabYaml: s__('SecurityOrchestration|YAML'),
-  },
 };
 </script>
 
@@ -245,11 +239,9 @@ export default {
     v-on="glListeners()"
   >
     <template v-if="policy" #title>
-      <gl-truncate
-        class="gl-max-w-34 gl-text-size-h2 gl-font-bold gl-leading-24"
-        :text="policy.name"
-        with-tooltip
-      />
+      <h2 class="gl-heading-scale-500 gl-my-0 gl-max-w-34">
+        <gl-truncate :text="policy.name" with-tooltip />
+      </h2>
     </template>
     <template v-if="policy" #header>
       <span v-if="!disableScanPolicyUpdate" ref="editButton" class="gl-inline-block">
@@ -270,7 +262,13 @@ export default {
         data-testid="edit-button-popover"
         placement="right"
       >
-        <gl-sprintf :message="$options.i18n.editButtonPopoverMessage">
+        <gl-sprintf
+          :message="
+            s__(
+              'SecurityOrchestration|This policy is inherited from %{linkStart}namespace%{linkEnd} and must be edited there',
+            )
+          "
+        >
           <template #link>
             <gl-link :href="sourcePolicyListUrl">
               {{ policy.source.namespace.name }}
@@ -280,7 +278,7 @@ export default {
       </gl-popover>
     </template>
     <gl-tabs v-if="policy" class="!gl-p-0" justified content-class="gl-py-0" lazy>
-      <gl-tab :title="$options.i18n.tabDetails" class="gl-ml-6 gl-mr-3 gl-mt-5">
+      <gl-tab :title="s__('SecurityOrchestration|Details')" class="gl-ml-6 gl-mr-3 gl-mt-5">
         <component
           :is="policyComponent"
           v-if="policyComponent"
@@ -288,25 +286,23 @@ export default {
           :loading-details="isLoadingDetails"
         />
         <div v-else>
-          <h5>{{ s__('SecurityOrchestration|Policy definition') }}</h5>
+          <h3 class="gl-heading-scale-300 gl-mt-3">
+            {{ s__('SecurityOrchestration|Policy definition') }}
+          </h3>
           <p>
             {{
               s__("SecurityOrchestration|Define this policy's location, conditions and actions.")
             }}
           </p>
-          <yaml-editor :value="policyYaml" data-testid="policy-yaml-editor-default-component" />
+          <yaml-editor :value="policyYaml" />
         </div>
       </gl-tab>
-      <gl-tab v-if="policyComponent" :title="$options.i18n.tabYaml">
-        <yaml-editor
-          class="gl-h-screen"
-          :value="policyYaml"
-          data-testid="policy-yaml-editor-tab-content"
-        />
+      <gl-tab v-if="policyComponent" :title="s__('SecurityOrchestration|YAML')">
+        <yaml-editor class="gl-h-screen" :value="policyYaml" />
       </gl-tab>
       <gl-tab
         v-if="isPipelineExecutionSchedulePolicy"
-        :title="$options.i18n.tabTestRuns"
+        :title="s__('SecurityOrchestration|Test runs')"
         data-testid="policy-test-runs-tab"
       >
         <test-runs-tab

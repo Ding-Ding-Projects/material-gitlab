@@ -121,6 +121,233 @@ RSpec.describe Search::Params, feature_category: :global_search do
 
       it { is_expected.not_to be_valid }
     end
+
+    context 'when a date param is malformed' do
+      let(:params) { ActionController::Parameters.new(group_id: 123, search: search, created_after: '2026-99-99') }
+
+      it { is_expected.not_to be_valid }
+
+      it 'adds an error naming the offending param' do
+        search_params.validate
+
+        expect(search_params.errors[:created_after]).to include('must be a valid date')
+      end
+    end
+
+    context 'when an assignee ID filter is oversized' do
+      let(:max) { ::Search::Params::MAX_ASSIGNEE_IDS }
+      let(:params) do
+        ActionController::Parameters.new(
+          group_id: 123, search: search, assignee_ids: (1..(max + 1)).map(&:to_s)
+        )
+      end
+
+      it { is_expected.not_to be_valid }
+
+      it 'adds an error naming the offending param and the limit' do
+        search_params.validate
+
+        expect(search_params.errors[:assignee_ids]).to include("has too many IDs (maximum is #{max})")
+      end
+
+      it 'leaves the values in place so the caller fails closed rather than searching a truncated list' do
+        expect(search_params[:assignee_ids].size).to eq(max + 1)
+      end
+    end
+
+    context 'when assignee_ids is a scalar, not an array' do
+      let(:params) { ActionController::Parameters.new(group_id: 123, search: search, assignee_ids: '5') }
+
+      it 'wraps it in an array so a backend filter builder never receives a bare scalar' do
+        expect(search_params[:assignee_ids]).to eq(['5'])
+      end
+    end
+
+    context 'when not[assignee_ids] is a scalar, not an array' do
+      let(:params) do
+        ActionController::Parameters.new(group_id: 123, search: search, not: { assignee_ids: '5' })
+      end
+
+      it 'wraps it in an array after the not[] conversion' do
+        expect(search_params[:not_assignee_ids]).to eq(['5'])
+      end
+    end
+  end
+
+  describe 'coerces date params' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:params) { ActionController::Parameters.new(group_id: 123, search: search, **{ date_key => input }) }
+
+    around do |example|
+      Time.use_zone('UTC') { example.run }
+    end
+
+    # Every malformed shape behaves identically, whichever way ActiveSupport
+    # fails on it; a blank value is absent rather than an error.
+    where(:date_key, :input, :expected_value, :expected_valid, :why) do
+      :created_after | '2026-01-31' | lazy { Time.zone.local(2026, 1, 31) } | true | 'valid date'
+      :created_before | '2026-01-31T08:00:00Z' | lazy { Time.zone.local(2026, 1, 31, 8) } | true | 'valid datetime'
+      :created_after | '2026-99-99' | nil | false | 'out of range, in_time_zone RAISES'
+      :updated_before | '2026-13-01' | nil | false | 'month out of range, in_time_zone RAISES'
+      :created_before | 'not-a-date' | nil | false | 'unparseable, in_time_zone returns nil'
+      :updated_after | 'garbage 2026' | nil | false | 'unparseable, in_time_zone RAISES'
+      :updated_before | '99999999999999' | nil | false | 'out of range, in_time_zone RAISES'
+      :created_after | '' | nil | true | 'blank is absent, not an error'
+      :updated_after | '   ' | nil | true | 'whitespace is absent, not an error'
+      :created_after | '2026-01-01T10:00Z' | nil | false | 'ISO 8601, no seconds, time dropped'
+      :updated_before | '2026-01-01T99:99:99Z' | nil | false | 'malformed datetime, not a plain date'
+      :created_after | 'March' | nil | false | 'lenient month name, not accepted'
+      :updated_before | '1/2/3' | nil | false | 'lenient slash-separated date, not accepted'
+    end
+
+    with_them do
+      it 'coerces or rejects the value' do
+        expect(search_params[date_key]).to eq(expected_value)
+        expect(search_params.valid_date_params?).to be(expected_valid)
+      end
+
+      it 'never leaves a raw String in params for a backend to receive' do
+        expect(search_params[date_key]).not_to be_a(String)
+      end
+    end
+
+    context 'when the value is already a Time' do
+      let(:date_key) { :created_after }
+      let(:input) { Time.zone.local(2026, 5, 1) }
+
+      it 'passes it through untouched' do
+        expect(search_params[:created_after]).to eq(input)
+        expect(search_params).to be_valid
+      end
+    end
+
+    context 'when the value is already a Date' do
+      let(:date_key) { :created_after }
+      let(:input) { Date.new(2026, 5, 1) }
+
+      it 'widens it to midnight in the request zone' do
+        expect(search_params[:created_after]).to be_a(ActiveSupport::TimeWithZone)
+        expect(search_params[:created_after]).to eq(Time.zone.local(2026, 5, 1))
+        expect(search_params).to be_valid
+      end
+    end
+
+    context 'when an offset-less datetime is parsed under a non-UTC zone' do
+      let(:date_key) { :created_after }
+      let(:input) { '2026-01-31T09:00:00' }
+
+      around do |example|
+        Time.use_zone('Asia/Tokyo') { example.run }
+      end
+
+      it 'reads the time in the request zone, not the server zone' do
+        expect(search_params[:created_after]).to eq(Time.zone.local(2026, 1, 31, 9))
+        expect(search_params).to be_valid
+      end
+    end
+
+    context 'when several date params are malformed' do
+      let(:params) do
+        ActionController::Parameters.new(
+          group_id: 123, search: search,
+          created_after: '2026-99-99', updated_before: 'not-a-date', created_before: '2026-01-31'
+        )
+      end
+
+      let(:date_key) { :created_after }
+      let(:input) { nil }
+
+      it 'reports each offending param and keeps the valid one' do
+        expect(search_params.invalid_date_params).to contain_exactly(:created_after, :updated_before)
+        expect(search_params[:created_before]).to eq(Time.zone.local(2026, 1, 31))
+      end
+    end
+
+    context 'when no date param is given' do
+      let(:params) { ActionController::Parameters.new(group_id: 123, search: search) }
+      let(:date_key) { :created_after }
+      let(:input) { nil }
+
+      it 'is valid and adds no date keys' do
+        expect(search_params.valid_date_params?).to be(true)
+        expect(search_params[:created_after]).to be_nil
+      end
+    end
+  end
+
+  describe '#valid_assignee_ids?' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:max) { ::Search::Params::MAX_ASSIGNEE_IDS }
+    let(:params) { ActionController::Parameters.new(group_id: 123, search: search, **{ key => value }) }
+
+    # `not` is nested under a `not` hash by the caller and flattened to
+    # not_assignee_ids by #convert_not_params, so the limit has to be checked
+    # after that conversion, on raw_params.
+    where(:key, :size, :expected) do
+      :assignee_ids     | lazy { max }     | true
+      :assignee_ids     | lazy { max + 1 } | false
+      :not_assignee_ids | lazy { max + 1 } | false
+      :assignee_ids     | 1                | true
+    end
+
+    with_them do
+      let(:value) { (1..size).map(&:to_s) }
+
+      it { expect(search_params.valid_assignee_ids?).to be(expected) }
+    end
+
+    context 'when the filter is absent' do
+      let(:params) { ActionController::Parameters.new(group_id: 123, search: search) }
+
+      it { expect(search_params.valid_assignee_ids?).to be(true) }
+    end
+
+    context 'when the oversized list arrives inside the not hash' do
+      let(:params) do
+        ActionController::Parameters.new(
+          group_id: 123, search: search, not: { assignee_ids: (1..(max + 1)).map(&:to_s) }
+        )
+      end
+
+      it 'is still rejected after not-param flattening' do
+        expect(search_params.valid_assignee_ids?).to be(false)
+        expect(search_params.oversized_assignee_id_params).to contain_exactly(:not_assignee_ids)
+      end
+    end
+
+    context 'when assignee_ids is a Hash rather than a list, e.g. assignee_ids[0]=5' do
+      let(:params) do
+        ActionController::Parameters.new(
+          group_id: 123, search: search, assignee_ids: { '0' => '5', '1' => '7' }
+        )
+      end
+
+      it 'is rejected rather than silently wrapped as a single-element array' do
+        expect(search_params.valid_assignee_ids?).to be(false)
+        expect(search_params.malformed_assignee_id_params).to contain_exactly(:assignee_ids)
+      end
+
+      it 'adds an error naming the offending param' do
+        search_params.validate
+
+        expect(search_params.errors[:assignee_ids]).to include('must be a list of IDs')
+      end
+    end
+
+    context 'when not[assignee_ids] is a Hash rather than a list' do
+      let(:params) do
+        ActionController::Parameters.new(
+          group_id: 123, search: search, not: { assignee_ids: { '0' => '5' } }
+        )
+      end
+
+      it 'is still rejected after not-param flattening' do
+        expect(search_params.valid_assignee_ids?).to be(false)
+        expect(search_params.malformed_assignee_id_params).to contain_exactly(:not_assignee_ids)
+      end
+    end
   end
 
   describe '#abusive?' do

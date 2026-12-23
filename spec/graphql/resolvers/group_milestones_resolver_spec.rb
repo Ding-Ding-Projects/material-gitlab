@@ -56,7 +56,7 @@ RSpec.describe Resolvers::GroupMilestonesResolver, feature_category: :team_plann
       end
     end
 
-    context 'by ids' do
+    context 'when filtering by ids' do
       it 'calls MilestonesFinder with correct parameters' do
         milestone = create(:milestone, group: group)
 
@@ -68,7 +68,7 @@ RSpec.describe Resolvers::GroupMilestonesResolver, feature_category: :team_plann
       end
     end
 
-    context 'by sort' do
+    context 'when sorting' do
       it 'calls MilestonesFinder with correct parameters' do
         expect(MilestonesFinder).to receive(:new)
           .with(args(group_ids: group.id, state: 'all', sort: :due_date_desc))
@@ -86,7 +86,7 @@ RSpec.describe Resolvers::GroupMilestonesResolver, feature_category: :team_plann
       end
     end
 
-    context 'by timeframe' do
+    context 'when filtering by timeframe' do
       context 'when timeframe start and end are present' do
         context 'when start is after end' do
           it 'raises error' do

@@ -26,7 +26,7 @@ module Security
 
       affected_project_ids = Set.new
 
-      scope = PackageMetadata::CveEnrichment.updated_after(RECENTLY_UPDATED_PERIOD.ago)
+      scope = PackageMetadata::CveEnrichment.updated_after(RECENTLY_UPDATED_PERIOD.ago) # rubocop:todo Gitlab/PackageMetadataBoundary -- Writes the association's cve_enrichment_id, removed in https://gitlab.com/gitlab-org/gitlab/-/work_items/642137
       iterator = Gitlab::Pagination::Keyset::Iterator.new(scope: scope)
 
       iterator.each_batch(of: BATCH_SIZE) do |cve_batch|

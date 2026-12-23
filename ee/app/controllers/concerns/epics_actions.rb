@@ -27,7 +27,7 @@ module EpicsActions
     when 'start_date_asc'  then sort_value_start_date
     when 'end_date_asc'    then sort_value_end_date
     else
-      super(value)
+      super
     end
   end
 end

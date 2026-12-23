@@ -41,18 +41,9 @@ export default {
     },
     verificationButtonText() {
       return this.isDefaultStatus
-        ? this.$options.i18n.verifyConfigurationButton
-        : this.$options.i18n.viewResultsButton;
+        ? s__('PreScanVerification|Verify configuration')
+        : s__('PreScanVerification|View results');
     },
-  },
-  i18n: {
-    preScanVerificationHeader: s__('PreScanVerification|Pre-scan verification'),
-    preScanVerificationLabel: s__('PreScanVerification|(optional)'),
-    preScanVerificationDefaultText: s__(
-      'PreScanVerification|Test your configuration and identify potential errors before running a full scan.',
-    ),
-    verifyConfigurationButton: s__('PreScanVerification|Verify configuration'),
-    viewResultsButton: s__('PreScanVerification|View results'),
   },
 };
 </script>
@@ -65,14 +56,16 @@ export default {
 
     <div class="gl-grow">
       <h3 class="gl-m-0 gl-mb-1 gl-text-lg">
-        {{ $options.i18n.preScanVerificationHeader }}
+        {{ s__('PreScanVerification|Pre-scan verification') }}
         <span class="gl-ml-1 gl-text-base gl-font-normal gl-text-subtle">
-          {{ $options.i18n.preScanVerificationLabel }}
+          {{ s__('PreScanVerification|(optional)') }}
         </span>
       </h3>
       <div data-testid="status-message">
         <span v-if="isDefaultStatus" class="gl-text-subtle">{{
-          $options.i18n.preScanVerificationDefaultText
+          s__(
+            'PreScanVerification|Test your configuration and identify potential errors before running a full scan.',
+          )
         }}</span>
         <pipeline-details
           v-else

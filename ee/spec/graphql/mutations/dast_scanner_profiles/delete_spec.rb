@@ -20,13 +20,13 @@ RSpec.describe Mutations::DastScannerProfiles::Delete, feature_category: :dynami
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:resolve_mutation) do
       mutation.resolve(id: dast_scanner_profile_id)
     end
 
     context 'when the user is not associated with the project' do
       it 'raises an exception' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -36,14 +36,14 @@ RSpec.describe Mutations::DastScannerProfiles::Delete, feature_category: :dynami
       end
 
       it 'deletes the DAST scanner profile' do
-        expect { subject }.to change { DastScannerProfile.count }.by(-1)
+        expect { resolve_mutation }.to change { DastScannerProfile.count }.by(-1)
       end
 
       context 'when the dast_scanner_profile does not exist' do
         let(:dast_scanner_profile_id) { global_id_of(model_name: 'DastScannerProfile', id: 'does_not_exist') }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -55,7 +55,7 @@ RSpec.describe Mutations::DastScannerProfiles::Delete, feature_category: :dynami
             )
           end
 
-          expect(subject[:errors]).to include('Scanner profile failed to delete')
+          expect(resolve_mutation[:errors]).to include('Scanner profile failed to delete')
         end
       end
     end

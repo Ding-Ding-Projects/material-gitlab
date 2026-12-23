@@ -10,8 +10,9 @@ module Resolvers
       type ::Types::Ai::CreditsDenialReasonEnum, null: true
 
       description 'Reason GitLab credits are unavailable. Returns "usage_billing_forbidden" when usage ' \
-        'billing is not available for the account. Returns null when credits are available ' \
-        'or the unavailability reason is not recognized.'
+        'billing is not available for the account, and "namespace_missing" when there is no namespace ' \
+        'to bill the usage to. Returns null when credits are available or the unavailability reason ' \
+        'is not recognized.'
 
       argument :namespace_id,
         ::Types::GlobalIDType[::Namespace],
@@ -23,8 +24,7 @@ module Resolvers
 
         namespace = authorized_find!(id: namespace_id) if namespace_id
 
-        duo_chat = ::Gitlab::Llm::DuoChat.new(user: current_user, group: namespace)
-        'usage_billing_forbidden' if duo_chat.usage_billing_forbidden?
+        ::Gitlab::Llm::DuoChat.new(user: current_user, container: namespace).credits_unavailable_reason&.to_s
       end
     end
   end

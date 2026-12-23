@@ -35,21 +35,29 @@ module Cd
 
         return error(flow_definition_schema_errors) if flow_definition_schema_errors.present?
 
-        # Call KAS before the database write so a slow or failing gRPC request does
-        # not hold a transaction open. A KAS failure raises before any write,
-        # leaving the rollout untouched (still pending, no workflow_ref) so the
-        # idempotent worker can retry.
-        response = kas_client.start_workflow(
-          identity_key: identity_key,
-          workflow_definition: workflow_definition,
-          namespace_id: rollout.organization_id,
-          kwargs: workflow_kwargs
-        )
+        # Call KAS outside a transaction so a slow or failing gRPC request does not
+        # hold one open. A KAS failure raises before the state transition, leaving the
+        # rollout pending with no workflow_ref, so the idempotent worker can retry.
+        begin
+          response = kas_client.start_workflow(
+            idempotency_key: idempotency_key,
+            workflow_definition: workflow_definition,
+            namespace_id: rollout.organization_id,
+            token_binding: workflow_token.token_binding,
+            kwargs: workflow_kwargs
+          )
+        rescue WorkflowKwargs::InvalidConfigError => e
+          return error(e.message)
+        end
 
-        # start! persists workflow_ref and the state transition in a single update.
-        # workflow_ref is assigned first because a non-pending rollout requires it.
-        rollout.workflow_ref = response.workflow_key
-        rollout.start!
+        ::ApplicationRecord.transaction do
+          workflow_token.update!(token: response.workflow_token)
+
+          # workflow_ref is assigned rather than updated because a non-pending rollout
+          # requires it, so start! persists it and the state transition in one update.
+          rollout.workflow_ref = response.workflow_key
+          rollout.start!
+        end
 
         ServiceResponse.success(payload: { rollout: rollout })
       end
@@ -73,8 +81,17 @@ module Cd
         @kas_client ||= ::Gitlab::Kas::Client.new
       end
 
-      def identity_key
+      # Guessable by design: it is the rollout's identity, not a secret. What stops a
+      # guess from yielding this workflow's tokens is the token binding.
+      def idempotency_key
         "cd-rollout-#{rollout.id}"
+      end
+
+      # Created and committed before the KAS call it is passed to, so a retry of a call
+      # whose response was lost presents the binding that call registered and is handed
+      # that workflow's tokens rather than being locked out of them.
+      def workflow_token
+        @workflow_token ||= rollout.workflow_token || rollout.create_workflow_token!
       end
 
       # Unencoded: KAS runs the Starlark as-is and fails on base64. An assembler
@@ -105,7 +122,8 @@ module Cd
       # deploy failed inside KAS.
       def flow_definition_schema_errors
         @flow_definition_schema_errors ||= ::Cd::DeployDrivers::FlowDefinitionValidator.new(
-          definition: flow_definition.definition, driver: driver
+          document: YAML.safe_load(flow_definition.definition), drivers: [driver],
+          organization_id: rollout.organization_id
         ).errors
       end
 

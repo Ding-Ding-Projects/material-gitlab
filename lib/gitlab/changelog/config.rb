@@ -4,9 +4,6 @@ module Gitlab
   module Changelog
     # Configuration settings used when generating changelogs.
     class Config
-      # When rendering changelog entries, authors are not included.
-      AUTHORS_NONE = 'none'
-
       # The default path to the configuration file as stored in the project's Git
       # repository.
       DEFAULT_FILE_PATH = '.gitlab/changelog_config.yml'
@@ -44,22 +41,28 @@ module Gitlab
         config_ref = config_file_ref.presence || DEFAULT_CONFIG_FILE_REFERENCE
 
         config_yaml = project.repository.changelog_config(config_ref, config_path)
-        config_hash = YAML.safe_load(config_yaml) if config_yaml.present?
+        return new(project) if config_yaml.blank?
+
+        config_hash =
+          begin
+            YAML.safe_load(config_yaml)
+          rescue Psych::Exception, ArgumentError, TypeError
+            # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
+            raise Error, "#{config_path} does not contain valid YAML"
+          end
         return new(project) if config_hash.nil?
 
         from_hash(project, config_hash, user)
-      rescue Psych::Exception
-        raise Error, "#{config_path} does not contain valid YAML"
       end
 
       def self.from_hash(project, hash, user = nil)
         config = new(project)
 
-        if (date = hash['date_format'])
-          config.date_format = date
-        end
+        date = hash['date_format']
+        config.date_format = date if date
 
-        if (template = hash['template'])
+        template = hash['template']
+        if template
           config.template =
             begin
               TemplateParser::Parser.new.parse_and_transform(template)
@@ -68,7 +71,8 @@ module Gitlab
             end
         end
 
-        if (categories = hash['categories'])
+        categories = hash['categories']
+        if categories
           if categories.is_a?(Hash)
             config.categories = categories
           else
@@ -76,15 +80,14 @@ module Gitlab
           end
         end
 
-        if (regex = hash['tag_regex'])
-          config.tag_regex = regex
-        end
+        regex = hash['tag_regex']
+        config.tag_regex = regex if regex
 
         config.always_credit_user_ids = Set.new
-        if (group_paths = Array(hash['include_groups']))
-          group_paths.each do |group_path|
-            group = Group.find_by_full_path(group_path)
-            config.always_credit_user_ids.merge(group&.users_ids_of_direct_members&.compact) if user&.can?(:read_group, group)
+        Array(hash['include_groups']).each do |group_path|
+          group = Group.find_by_full_path(group_path)
+          if Ability.allowed?(user, :read_group, group)
+            config.always_credit_user_ids.merge(group.users_ids_of_direct_members.compact)
           end
         end
 

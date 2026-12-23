@@ -12,6 +12,26 @@ RSpec.describe PackageMetadata::GlobalAdvisoryScanWorker, feature_category: :sof
 
   it_behaves_like 'subscribes to event'
 
+  describe 'deferring on database health' do
+    it 'watches the high-churn vulnerability tables on the sec database' do
+      expect(described_class.database_health_check_attrs).to include(
+        gitlab_schema: :gitlab_sec,
+        tables: %w[
+          vulnerability_reads
+          vulnerability_occurrences
+          vulnerabilities
+          vulnerability_identifiers
+          vulnerability_occurrence_identifiers
+        ],
+        delay_by: 5.minutes
+      )
+    end
+
+    it 'defers on database health signals' do
+      expect(described_class.defer_on_database_health_signal?).to be(true)
+    end
+  end
+
   context 'when advisory exists' do
     it 'calls the advisory scanning service with the instantiated advisory' do
       consume_event(subscriber: described_class, event: event)

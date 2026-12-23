@@ -30,7 +30,8 @@ module BatchLoaders
       batch_key = "#{object.class.base_class.name}-#{vote_type}"
 
       BatchLoader::GraphQL.for(object.id).batch(key: batch_key) do |ids, loader, _args|
-        counts = AwardEmoji.votes_for_collection(ids, awardable_class).named(vote_type).index_by(&:awardable_id)
+        names = vote_type == AwardEmoji::UPVOTE_NAME ? AwardEmoji.upvote_names : AwardEmoji.downvote_names
+        counts = AwardEmoji.votes_for_collection(ids, awardable_class).named(names).index_by(&:awardable_id)
 
         ids.each do |id|
           loader.call(id, counts[id]&.count || 0)

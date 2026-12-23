@@ -21,7 +21,7 @@ describe('VisibilityLevelRadioButtons', () => {
 
   const disabledMessage = 'Some visibility levels are disabled.';
 
-  const createComponent = ({ propsData = {} } = {}) => {
+  const createComponent = ({ propsData = {}, scopedSlots = {} } = {}) => {
     wrapper = mountExtended(VisibilityLevelRadioButtons, {
       propsData: {
         ...defaultPropsData,
@@ -30,12 +30,14 @@ describe('VisibilityLevelRadioButtons', () => {
       slots: {
         'disabled-message': `<div data-testid="disabled-message">${disabledMessage}</div>`,
       },
+      scopedSlots,
     });
   };
 
   const findRadioGroup = () => wrapper.findComponent(GlFormRadioGroup);
   const findRadioButtons = () => wrapper.findAllComponents(GlFormRadio);
   const findDisabledMessage = () => wrapper.findByTestId('disabled-message');
+  const findDisabledReasons = () => wrapper.findAllByTestId('visibility-level-disabled-reason');
 
   it('renders radio group with `checked` prop correctly set', () => {
     createComponent();
@@ -127,5 +129,75 @@ describe('VisibilityLevelRadioButtons', () => {
     it('renders the `disabled-message` slot', () => {
       expect(findDisabledMessage().text()).toBe(disabledMessage);
     });
+  });
+
+  it('passes `name` to the radio group so a native form can submit it', () => {
+    createComponent({ propsData: { name: 'group[visibility_level]' } });
+
+    const names = wrapper
+      .findAll('input[type="radio"]')
+      .wrappers.map((input) => input.attributes('name'));
+
+    expect(names).toEqual(Array(3).fill('group[visibility_level]'));
+  });
+
+  describe('when `disabledVisibilityLevels` prop is set', () => {
+    const reason = 'This visibility level has been restricted by your administrator.';
+
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          disabledVisibilityLevels: {
+            [VISIBILITY_LEVEL_INTERNAL_INTEGER]: '',
+            [VISIBILITY_LEVEL_PUBLIC_INTEGER]: reason,
+          },
+        },
+      });
+    });
+
+    it('disables each listed visibility level', () => {
+      expect(findRadioButtons().wrappers.map((radio) => radio.props('disabled'))).toEqual([
+        false,
+        true,
+        true,
+      ]);
+    });
+
+    it('renders only non-empty reasons', () => {
+      expect(findDisabledReasons()).toHaveLength(1);
+      expect(findRadioButtons().at(2).text()).toContain(reason);
+    });
+
+    it('renders the `disabled-message` slot', () => {
+      expect(findDisabledMessage().exists()).toBe(true);
+    });
+  });
+
+  it('lets the `disabled-reason` slot customize the reason', () => {
+    createComponent({
+      propsData: { disabledVisibilityLevels: { [VISIBILITY_LEVEL_PUBLIC_INTEGER]: 'Reason' } },
+      scopedSlots: {
+        'disabled-reason':
+          '<em data-testid="custom-reason">{{ props.reason }} {{ props.level }}</em>',
+      },
+    });
+
+    expect(wrapper.findByTestId('custom-reason').text()).toBe('Reason 20');
+  });
+
+  it('lets the `description` slot customize each description', () => {
+    createComponent({
+      scopedSlots: {
+        description:
+          '<em data-testid="custom-description">{{ props.level }}: {{ props.description }}</em>',
+      },
+    });
+
+    const descriptions = wrapper.findAllByTestId('custom-description');
+
+    expect(descriptions).toHaveLength(defaultPropsData.visibilityLevels.length);
+    expect(descriptions.at(0).text()).toBe(
+      `${VISIBILITY_LEVEL_PRIVATE_INTEGER}: ${GROUP_VISIBILITY_LEVEL_DESCRIPTIONS.private}`,
+    );
   });
 });

@@ -27,6 +27,28 @@ RSpec.describe Emails::MergeRequests do
   let(:recipient) { assignee }
   let(:current_user_sanitized) { 'www_example_com' }
 
+  shared_examples 'a mailer layout notification footer' do |email_method|
+    describe 'notification footer', :freeze_time, feature_category: :notifications do
+      subject(:footer_marker) { marker_for(email) }
+
+      let(:email) { Notify.public_send(email_method, recipient.id, merge_request.id, current_user.id) }
+      let(:target_url) { project_merge_request_url(project, merge_request) }
+      let(:marker_selector) { '.footer span:contains("Notification message regarding")' }
+
+      def marker_for(mail)
+        Nokogiri::HTML(mail.html_part.body.decoded).at_css(marker_selector)&.text&.strip
+      end
+
+      it 'uses different markers for notifications rendered in the same second', :aggregate_failures do
+        other_email = Notify.public_send(email_method, reviewer.id, merge_request.id, current_user.id)
+
+        expect(footer_marker).to match(/\ANotification message regarding #{Regexp.escape(target_url)} at \h{32}\z/)
+        expect(footer_marker).not_to eq(marker_for(other_email))
+        expect(email.text_part.body.decoded).not_to include('Notification message regarding')
+      end
+    end
+  end
+
   describe '#new_mention_in_merge_request_email' do
     subject { Notify.new_mention_in_merge_request_email(recipient.id, merge_request.id, current_user.id) }
 
@@ -35,7 +57,8 @@ RSpec.describe Emails::MergeRequests do
         is_expected.to have_referable_subject(merge_request, reply: true)
         is_expected.to have_body_text(project_merge_request_path(project, merge_request))
         is_expected.to have_body_text('You have been mentioned in merge request')
-        is_expected.to have_link(merge_request.to_reference, href: project_merge_request_url(merge_request.target_project, merge_request))
+        is_expected.to have_link(merge_request.to_reference,
+          href: project_merge_request_url(merge_request.target_project, merge_request))
         is_expected.to have_text_part_content(assignee.name)
         is_expected.to have_text_part_content(reviewer.name)
         is_expected.to have_html_part_content(assignee.name)
@@ -49,7 +72,7 @@ RSpec.describe Emails::MergeRequests do
   end
 
   describe '#merge_request_unmergeable_email' do
-    subject { Notify.merge_request_unmergeable_email(recipient.id, merge_request.id) }
+    subject(:mail) { Notify.merge_request_unmergeable_email(recipient.id, merge_request.id) }
 
     it_behaves_like 'an answer to an existing thread with reply-by-email enabled' do
       let(:model) { merge_request }
@@ -70,7 +93,8 @@ RSpec.describe Emails::MergeRequests do
         is_expected.to have_referable_subject(merge_request, reply: true)
         is_expected.to have_body_text(project_merge_request_path(project, merge_request))
         is_expected.to have_body_text('due to conflict.')
-        is_expected.to have_link(merge_request.to_reference, href: project_merge_request_url(merge_request.target_project, merge_request))
+        is_expected.to have_link(merge_request.to_reference,
+          href: project_merge_request_url(merge_request.target_project, merge_request))
         is_expected.to have_text_part_content(assignee.name)
         is_expected.to have_html_part_content(assignee.name)
         is_expected.to have_text_part_content(reviewer.name)
@@ -94,16 +118,16 @@ RSpec.describe Emails::MergeRequests do
       end
 
       it 'omits the assignee and reviewer fields', :aggregate_failures do
-        expect(subject.text_part.body).not_to include('Assignee')
-        expect(subject.text_part.body).not_to include('Reviewer')
-        expect(subject.html_part.body).not_to include('Assignee')
-        expect(subject.html_part.body).not_to include('Reviewer')
+        expect(mail.text_part.body).not_to include('Assignee')
+        expect(mail.text_part.body).not_to include('Reviewer')
+        expect(mail.html_part.body).not_to include('Assignee')
+        expect(mail.html_part.body).not_to include('Reviewer')
       end
     end
   end
 
   describe '#closed_merge_request_email' do
-    subject { Notify.closed_merge_request_email(recipient.id, merge_request.id, current_user.id) }
+    subject(:mail) { Notify.closed_merge_request_email(recipient.id, merge_request.id, current_user.id) }
 
     it_behaves_like 'an answer to an existing thread with reply-by-email enabled' do
       let(:model) { merge_request }
@@ -124,10 +148,11 @@ RSpec.describe Emails::MergeRequests do
         is_expected.to have_body_text('closed')
         is_expected.to have_body_text(current_user_sanitized)
         is_expected.to have_body_text(project_merge_request_path(project, merge_request))
-        is_expected.to have_link(merge_request.to_reference, href: project_merge_request_url(merge_request.target_project, merge_request))
+        is_expected.to have_link(merge_request.to_reference,
+          href: project_merge_request_url(merge_request.target_project, merge_request))
 
-        expect(subject.text_part).to have_content(assignee.name)
-        expect(subject.text_part).to have_content(reviewer.name)
+        expect(mail.text_part).to have_text(assignee.name)
+        expect(mail.text_part).to have_text(reviewer.name)
       end
     end
 
@@ -139,7 +164,7 @@ RSpec.describe Emails::MergeRequests do
   describe '#merged_merge_request_email' do
     let(:merge_author) { assignee }
 
-    subject { Notify.merged_merge_request_email(recipient.id, merge_request.id, merge_author.id) }
+    subject(:mail) { Notify.merged_merge_request_email(recipient.id, merge_request.id, merge_author.id) }
 
     it_behaves_like 'a multiple recipients email'
     it_behaves_like 'an answer to an existing thread with reply-by-email enabled' do
@@ -160,22 +185,43 @@ RSpec.describe Emails::MergeRequests do
         is_expected.to have_referable_subject(merge_request, reply: true)
         is_expected.to have_body_text('merged')
         is_expected.to have_body_text(project_merge_request_path(project, merge_request))
-        is_expected.to have_link(merge_request.to_reference, href: project_merge_request_url(merge_request.target_project, merge_request))
+        is_expected.to have_link(merge_request.to_reference,
+          href: project_merge_request_url(merge_request.target_project, merge_request))
 
-        expect(subject.text_part).to have_content(assignee.name)
-        expect(subject.text_part).to have_content(reviewer.name)
+        expect(mail.text_part).to have_text(assignee.name)
+        expect(mail.text_part).to have_text(reviewer.name)
       end
     end
 
     it "uses the correct layout template" do
       is_expected.to have_html_part_content('determine_layout returned template notify')
     end
+
+    describe 'notification footer', :freeze_time, feature_category: :notifications do
+      subject(:footer_marker) do
+        Nokogiri::HTML(email.html_part.body.decoded).at_css(marker_selector).text.strip
+      end
+
+      let(:email) { Notify.merged_merge_request_email(recipient.id, merge_request.id, merge_author.id) }
+      let(:target_url) { project_merge_request_url(project, merge_request) }
+      let(:marker_selector) { '.footer span:contains("Notification message regarding")' }
+
+      it 'uses different markers for notifications rendered in the same second', :aggregate_failures do
+        other_email = Notify.merged_merge_request_email(reviewer.id, merge_request.id, merge_author.id)
+        other_marker = Nokogiri::HTML(other_email.html_part.body.decoded).at_css(marker_selector).text.strip
+
+        expect(footer_marker).to start_with("Notification message regarding #{target_url} at ")
+        expect(footer_marker).to match(/at \h{32}\z/)
+        expect(footer_marker).not_to eq(other_marker)
+        expect(email.text_part.body.decoded).not_to include('Notification message regarding')
+      end
+    end
   end
 
   describe '#merge_request_status_email' do
     let(:status) { 'reopened' }
 
-    subject { Notify.merge_request_status_email(recipient.id, merge_request.id, status, current_user.id) }
+    subject(:mail) { Notify.merge_request_status_email(recipient.id, merge_request.id, status, current_user.id) }
 
     it_behaves_like 'an answer to an existing thread with reply-by-email enabled' do
       let(:model) { merge_request }
@@ -196,10 +242,11 @@ RSpec.describe Emails::MergeRequests do
         is_expected.to have_body_text(status)
         is_expected.to have_body_text(current_user_sanitized)
         is_expected.to have_body_text(project_merge_request_path(project, merge_request))
-        is_expected.to have_link(merge_request.to_reference, href: project_merge_request_url(merge_request.target_project, merge_request))
+        is_expected.to have_link(merge_request.to_reference,
+          href: project_merge_request_url(merge_request.target_project, merge_request))
 
-        expect(subject.text_part).to have_content(assignee.name)
-        expect(subject.text_part).to have_content(reviewer.name)
+        expect(mail.text_part).to have_text(assignee.name)
+        expect(mail.text_part).to have_text(reviewer.name)
       end
     end
 
@@ -215,9 +262,9 @@ RSpec.describe Emails::MergeRequests do
 
     it "has required details" do
       aggregate_failures do
-        is_expected.to have_content(title)
-        is_expected.to have_content(merge_request.to_reference)
-        is_expected.to have_content(current_user.name)
+        is_expected.to have_text(title)
+        is_expected.to have_text(merge_request.to_reference)
+        is_expected.to have_text(current_user.name)
         is_expected.to have_text_part_content(assignee.name)
         is_expected.to have_html_part_content(assignee.name)
         is_expected.to have_text_part_content(reviewer.name)
@@ -228,6 +275,8 @@ RSpec.describe Emails::MergeRequests do
     it "uses the correct layout template" do
       is_expected.to have_html_part_content('determine_layout returned template mailer')
     end
+
+    it_behaves_like 'a mailer layout notification footer', :merge_when_pipeline_succeeds_email
   end
 
   describe '#approved_merge_request_email' do
@@ -247,10 +296,12 @@ RSpec.describe Emails::MergeRequests do
     it "uses the correct layout template" do
       is_expected.to have_html_part_content('determine_layout returned template mailer')
     end
+
+    it_behaves_like 'a mailer layout notification footer', :approved_merge_request_email
   end
 
   describe '#unapproved_merge_request_email' do
-    subject { Notify.unapproved_merge_request_email(recipient.id, merge_request.id, current_user.id) }
+    subject(:mail) { Notify.unapproved_merge_request_email(recipient.id, merge_request.id, current_user.id) }
 
     it 'has the correct body' do
       aggregate_failures do
@@ -266,13 +317,23 @@ RSpec.describe Emails::MergeRequests do
     it "uses the correct layout template" do
       is_expected.to have_html_part_content('determine_layout returned template mailer')
     end
+
+    it 'uses absolute avatar URLs when Gravatar is disabled' do
+      stub_application_setting(gravatar_enabled: false)
+
+      avatar_srcs = Nokogiri::HTML(mail.html_part.body.decoded).css('img.avatar').pluck('src')
+
+      expect(avatar_srcs).to all(start_with(Gitlab.config.gitlab.url))
+    end
+
+    it_behaves_like 'a mailer layout notification footer', :unapproved_merge_request_email
   end
 
   describe "#resolved_all_discussions_email" do
-    subject { Notify.resolved_all_discussions_email(recipient.id, merge_request.id, current_user.id) }
+    subject(:mail) { Notify.resolved_all_discussions_email(recipient.id, merge_request.id, current_user.id) }
 
     it "includes the name of the resolver" do
-      expect(subject).to have_body_text current_user_sanitized
+      expect(mail).to have_body_text current_user_sanitized
     end
 
     it "uses the correct layout template" do
@@ -291,12 +352,12 @@ RSpec.describe Emails::MergeRequests do
 
     let(:csv_data) { MergeRequests::ExportCsvService.new(MergeRequest.all, project).csv_data }
 
-    subject { Notify.merge_requests_csv_email(recipient, project, csv_data, export_status) }
+    subject(:mail) { Notify.merge_requests_csv_email(recipient, project, csv_data, export_status) }
 
-    it { expect(subject.subject).to eq("#{project.name} | Exported merge requests") }
-    it { expect(subject.to).to contain_exactly(recipient.notification_email_for(project.group)) }
-    it { expect(subject.html_part).to have_content("Your CSV export of 10 merge requests from project") }
-    it { expect(subject.text_part).to have_content("Your CSV export of 10 merge requests from project") }
+    it { expect(mail.subject).to eq("#{project.name} | Exported merge requests") }
+    it { expect(mail.to).to contain_exactly(recipient.notification_email_for(project.group)) }
+    it { expect(mail.html_part).to have_text("Your CSV export of 10 merge requests from project") }
+    it { expect(mail.text_part).to have_text("Your CSV export of 10 merge requests from project") }
 
     context 'when truncated' do
       let(:export_status) do
@@ -307,7 +368,9 @@ RSpec.describe Emails::MergeRequests do
         }
       end
 
-      it { expect(subject).to have_content('attachment has been truncated to avoid exceeding the maximum allowed attachment size of 15 MiB.') }
+      it 'includes the truncation notice' do
+        expect(mail).to have_text('attachment has been truncated to avoid exceeding the maximum allowed attachment size of 15 MiB.')
+      end
     end
 
     it "uses the correct layout template" do

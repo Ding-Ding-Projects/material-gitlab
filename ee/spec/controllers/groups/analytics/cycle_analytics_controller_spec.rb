@@ -26,6 +26,7 @@ RSpec.describe Groups::Analytics::CycleAnalyticsController, feature_category: :v
       it_behaves_like 'internal event tracking' do
         let(:event) { 'view_cycle_analytics' }
         let(:namespace) { group }
+
         subject(:request) { get(:show, params: { group_id: group }) }
       end
 

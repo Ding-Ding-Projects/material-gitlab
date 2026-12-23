@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe GitlabSubscriptions::AddOnPurchases::UpdateService, :aggregate_failures, feature_category: :plan_provisioning do
   describe '#execute' do
     let_it_be(:root_namespace) { create(:group) }
-    let_it_be(:add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
+    let_it_be(:add_on) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'code_suggestions') }
     let_it_be(:purchase_xid) { 'S-A00000001' }
     let_it_be(:existing_trial) { false }
 
@@ -45,8 +45,6 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::UpdateService, :aggregate_fa
         end
 
         it 'updates the found record' do
-          expect(result[:add_on_purchase]).to be_persisted
-          expect(result[:add_on_purchase]).to eq(add_on_purchase)
           expect do
             result
             add_on_purchase.reload
@@ -54,6 +52,8 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::UpdateService, :aggregate_fa
             .and change { add_on_purchase.started_at }.from(started_on).to(params[:started_on].to_date)
             .and change { add_on_purchase.expires_on }.from(expires_on).to(params[:expires_on].to_date)
 
+          expect(result[:add_on_purchase]).to be_persisted
+          expect(result[:add_on_purchase]).to eq(add_on_purchase)
           expect(add_on_purchase.reload.trial).to eq(expected_trial_value)
         end
 
@@ -79,7 +79,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::UpdateService, :aggregate_fa
         end
 
         context 'when the add-on purchase and a new add-on are passed' do
-          let_it_be(:add_on_new) { create(:gitlab_subscription_add_on, :duo_enterprise) }
+          let_it_be(:add_on_new) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'duo_enterprise') }
           let(:params) do
             super().merge(add_on_purchase: add_on_purchase)
           end

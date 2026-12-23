@@ -34,6 +34,23 @@ RSpec.describe 'Destroying a Snippet', feature_category: :source_code_management
     end
 
     context 'when the user has permission' do
+      context 'without delete_snippet' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :delete_snippet, snippet).and_return(false)
+        end
+
+        it 'does not destroy the Snippet' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.not_to change { Snippet.count }
+
+          expect(graphql_errors).to include(
+            a_hash_including('message' => Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+          )
+        end
+      end
+
       it 'destroys the Snippet' do
         expect do
           post_graphql_mutation(mutation, current_user: current_user)
@@ -97,7 +114,7 @@ RSpec.describe 'Destroying a Snippet', feature_category: :source_code_management
     let_it_be(:snippet) { create(:project_snippet, :private, project: project, author: create(:user)) }
 
     context 'when the author is not a member of the project' do
-      it 'returns an an error' do
+      it 'returns an error' do
         post_graphql_mutation(mutation, current_user: current_user)
         errors = json_response['errors']
 
@@ -122,7 +139,7 @@ RSpec.describe 'Destroying a Snippet', feature_category: :source_code_management
       end
 
       context 'when the snippet project feature is disabled' do
-        it 'returns an an error' do
+        it 'returns an error' do
           project.project_feature.update_attribute(:snippets_access_level, ProjectFeature::DISABLED)
 
           post_graphql_mutation(mutation, current_user: current_user)

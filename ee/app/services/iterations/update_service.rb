@@ -2,8 +2,6 @@
 
 module Iterations
   class UpdateService
-    include Gitlab::Allowable
-
     IGNORED_KEYS = %i[group_path id state_enum state].freeze
 
     attr_accessor :parent, :current_user, :params
@@ -29,7 +27,7 @@ module Iterations
     private
 
     def allowed?
-      parent.feature_available?(:iterations) && can?(current_user, :admin_iteration, parent)
+      parent.feature_available?(:iterations) && Ability.allowed?(current_user, :update_iteration, parent)
     end
   end
 end

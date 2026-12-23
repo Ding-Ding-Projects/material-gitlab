@@ -142,6 +142,25 @@ RSpec.describe GitlabSubscriptions::ActivateService, feature_category: :plan_pro
         expect(execute_service).to match({ errors: [be_a_kind_of(String)], success: false })
       end
     end
+
+    context 'when activating a trial license on an instance with a credits-only license' do
+      let(:license_key) { build(:gitlab_license, :cloud, :trial, plan: License::ULTIMATE_PLAN).export }
+      let!(:credits_only_license) { create(:license, cloud: true, plan: 'free') }
+      let!(:credits_add_on_purchase) do
+        create(:gitlab_subscription_add_on_purchase, :self_managed, :gitlab_credits, :active)
+      end
+
+      it 'returns an error and keeps the current license and GitLab Credits add-on', :aggregate_failures do
+        expect(GitlabSubscriptions::UpdateLicenseDependenciesService).not_to receive(:new)
+
+        expect(execute_service).to eq(
+          success: false,
+          errors: [s_("SuperSonics|Trial licenses can't be added to an instance with a GitLab Credits subscription.")]
+        )
+        expect(License.current).to eq(credits_only_license)
+        expect(credits_add_on_purchase.reload).to be_active
+      end
+    end
   end
 
   context 'when CustomerDot returns failure' do

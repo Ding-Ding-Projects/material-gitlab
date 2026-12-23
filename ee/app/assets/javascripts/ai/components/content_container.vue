@@ -1,13 +1,16 @@
 <script>
-import { GlButton, GlTooltipDirective, GlSkeletonLoader } from '@gitlab/ui';
+import { GlButton, GlDisclosureDropdown, GlTooltipDirective, GlSkeletonLoader } from '@gitlab/ui';
 import { __, sprintf } from '~/locale';
 import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import showGlobalToast from '~/vue_shared/plugins/global_toast';
 import {
-  AGENTIC_CHAT_SHOW_ROUTE,
+  AGENTS_PLATFORM_SHOW_ROUTE,
   AGENTIC_CHAT_HISTORY_ROUTE,
+  CLASSIC_CHAT_SHOW_ROUTE,
   CLASSIC_CHAT_HISTORY_ROUTE,
+  MFE_POC_ROUTE,
 } from 'ee/ai/duo_agents_platform/router/constants';
+import { formatAgentFlowTitleTooltip } from 'ee/ai/duo_agents_platform/utils';
 import PanelActions from '~/vue_shared/components/panel_actions.vue';
 import panelTitleQuery from '../graphql/panel_title.query.graphql';
 
@@ -17,6 +20,7 @@ export default {
   name: 'AiContentContainer',
   components: {
     GlButton,
+    GlDisclosureDropdown,
     GlSkeletonLoader,
     PanelActions,
   },
@@ -24,11 +28,7 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   i18n: {
-    closeButtonLabel: __('Close panel'),
     moreOptionsLabel: __('More options'),
-    copySessionIdTooltip: __('Copy Chat Session ID: %{id}'),
-    sessionIdCopiedToast: __('Session ID copied to clipboard'),
-    sessionIdCopyFailedToast: __('Could not copy session ID'),
   },
   props: {
     title: {
@@ -49,23 +49,8 @@ export default {
       required: false,
       default: false,
     },
-    showInformationButton: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    informationButtonLabel: {
-      type: String,
-      required: false,
-      default: __('Information'),
-    },
-    isSessionInformationVisible: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
   },
-  emits: ['close-panel', 'go-back', 'toggle-maximize', 'toggle-session-information'],
+  emits: ['close-panel', 'go-back', 'toggle-maximize'],
   apollo: {
     panelTitleState: {
       query: panelTitleQuery,
@@ -77,6 +62,7 @@ export default {
   data() {
     return {
       currentTitle: null,
+      currentSubtitle: null,
       panelTitleState: null,
       sessionId: null,
       isSessionDropdownVisible: false,
@@ -86,20 +72,22 @@ export default {
     panelTitle() {
       return this.panelTitleState?.panelTitle || '';
     },
-    panelSubtitle() {
-      return this.panelTitleState?.panelSubtitle || '';
-    },
     goBackTitle() {
       return __('Go back');
     },
     maximizeButtonLabel() {
       return this.isMaximized ? __('Minimize panel') : __('Maximize panel');
     },
-    showSessionId() {
-      return this.sessionId && this.$route?.name === AGENTIC_CHAT_SHOW_ROUTE;
+    // The session menu goes in the panel header: classic chat hides its own header, and
+    // the MFE's chat header belongs to the remote's Vue app, which this cannot reach.
+    showPanelSessionId() {
+      return (
+        Boolean(this.sessionId) &&
+        [CLASSIC_CHAT_SHOW_ROUTE, MFE_POC_ROUTE].includes(this.$route?.name)
+      );
     },
     sessionText() {
-      return sprintf(this.$options.i18n.copySessionIdTooltip, { id: this.sessionId });
+      return sprintf(__('Copy Chat Session ID: %{id}'), { id: this.sessionId });
     },
     sessionIdItems() {
       return [
@@ -114,6 +102,16 @@ export default {
     showSessionDropdownTooltip() {
       return !this.isSessionDropdownVisible ? this.$options.i18n.moreOptionsLabel : '';
     },
+    isAgentSessionRoute() {
+      return this.$route?.name === AGENTS_PLATFORM_SHOW_ROUTE;
+    },
+    panelSessionTitleTooltip() {
+      const id = this.$route?.params?.id;
+
+      return this.isAgentSessionRoute && this.panelTitle && id
+        ? formatAgentFlowTitleTooltip(this.panelTitle, id)
+        : null;
+    },
     displayTitle() {
       return this.panelTitle || this.currentTitle || this.title;
     },
@@ -122,6 +120,7 @@ export default {
     title: {
       handler() {
         this.currentTitle = null;
+        this.currentSubtitle = null;
         this.resetPanelOverrides();
       },
     },
@@ -147,6 +146,9 @@ export default {
 
       this.currentTitle = title || null;
     },
+    handleSubtitleChange(subtitle) {
+      this.currentSubtitle = subtitle || null;
+    },
     handleSessionIdChanged(sessionId) {
       this.sessionId = sessionId;
     },
@@ -159,9 +161,9 @@ export default {
     async copySessionIdToClipboard() {
       try {
         await copyToClipboard(this.sessionId);
-        showGlobalToast(this.$options.i18n.sessionIdCopiedToast);
+        showGlobalToast(__('Session ID copied to clipboard'));
       } catch {
-        showGlobalToast(this.$options.i18n.sessionIdCopyFailedToast);
+        showGlobalToast(__('Could not copy session ID'));
       }
     },
   },
@@ -169,7 +171,11 @@ export default {
 </script>
 
 <template>
-  <aside id="ai-panel-portal" :aria-label="title" class="ai-panel paneled-view [contain:strict]">
+  <aside
+    id="ai-panel-portal"
+    :aria-label="title"
+    class="ai-panel paneled-view js-paneled-view [contain:strict]"
+  >
     <div class="panel-header">
       <div class="panel-header-inner">
         <div class="panel-header-inner-text">
@@ -184,35 +190,43 @@ export default {
             data-testid="content-container-back-button"
             @click="handleGoBack"
           />
-          <div class="gl-flex gl-w-full gl-flex-col">
-            <gl-skeleton-loader v-if="showLoadingState && !panelSubtitle" :lines="2" />
+          <div class="gl-flex gl-w-full gl-flex-col gl-self-center">
+            <gl-skeleton-loader v-if="showLoadingState && !panelTitle" :lines="1" />
             <div v-else>
-              <h3 class="gl-m-0 gl-truncate gl-text-sm" data-testid="content-container-title">
+              <h3
+                v-gl-tooltip
+                class="gl-m-0 gl-truncate gl-text-sm focus-visible:gl-focus"
+                :title="panelSessionTitleTooltip"
+                :tabindex="panelSessionTitleTooltip ? 0 : null"
+                data-testid="content-container-title"
+              >
                 {{ displayTitle }}
               </h3>
               <h4
-                v-if="panelSubtitle"
-                class="gl-m-0 gl-mt-1 gl-truncate gl-text-sm gl-font-normal"
+                v-if="currentSubtitle"
+                class="gl-m-0 gl-truncate gl-text-sm gl-font-normal gl-text-subtle"
                 data-testid="content-container-subtitle"
               >
-                {{ panelSubtitle }}
+                {{ currentSubtitle }}
               </h4>
             </div>
           </div>
         </div>
 
         <panel-actions>
-          <gl-button
-            v-if="showInformationButton"
-            v-gl-tooltip.bottom
-            icon="information-o"
+          <gl-disclosure-dropdown
+            v-if="showPanelSessionId"
+            v-gl-tooltip="showSessionDropdownTooltip"
+            icon="ellipsis_v"
             category="tertiary"
+            text-sr-only
             size="small"
-            :aria-label="informationButtonLabel"
-            :title="informationButtonLabel"
-            :aria-expanded="isSessionInformationVisible"
-            data-testid="content-container-information-button"
-            @click="$emit('toggle-session-information')"
+            :toggle-text="$options.i18n.moreOptionsLabel"
+            :items="sessionIdItems"
+            no-caret
+            data-testid="content-container-session-dropdown"
+            @shown="showSessionDropdown"
+            @hidden="hideSessionDropdown"
           />
 
           <template #panel-controls>
@@ -232,8 +246,8 @@ export default {
               icon="close"
               category="tertiary"
               size="small"
-              :aria-label="$options.i18n.closeButtonLabel"
-              :title="$options.i18n.closeButtonLabel"
+              :aria-label="__('Close panel')"
+              :title="__('Close panel')"
               data-testid="content-container-close-button"
               @click="$emit('close-panel', false)"
             />
@@ -242,20 +256,15 @@ export default {
       </div>
     </div>
     <div
-      class="panel-content-inner gl-grow gl-flex-wrap gl-justify-center"
+      class="panel-content-inner ai-panel-content-inner gl-flex gl-min-h-0 gl-grow gl-flex-col *:gl-h-full"
       data-testid="ai-panel-content"
     >
       <slot
         name="active-tab"
-        :show-session-id="showSessionId"
-        :show-session-dropdown-tooltip="showSessionDropdownTooltip"
-        :toggle-text="$options.i18n.moreOptionsLabel"
-        :items="sessionIdItems"
-        :show-session-dropdown="showSessionDropdown"
-        :hide-session-dropdown="hideSessionDropdown"
         :handle-title-change="handleTitleChange"
+        :handle-subtitle-change="handleSubtitleChange"
         :handle-session-id-changed="handleSessionIdChanged"
-      ></slot>
+      />
     </div>
   </aside>
 </template>

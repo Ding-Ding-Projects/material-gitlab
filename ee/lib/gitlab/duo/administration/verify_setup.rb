@@ -58,6 +58,10 @@ module Gitlab
           print_wrapped("     ", msg)
         end
 
+        def execution_docs_url
+          Rails.application.routes.url_helpers.help_page_url('user/duo_agent_platform/flows/execution/_index.md')
+        end
+
         # Wraps `msg` so lines stay within MAX_COLS, instead of the naive truncation `output`
         # applies as a last-resort safety net. Preserves `prefix` on the first line, an
         # equal-width indent on continuation lines, and any leading whitespace already present
@@ -94,7 +98,7 @@ module Gitlab
           return unless condition
 
           warn(message)
-          exit 1
+          exit 1 # rubocop:disable Rails/Exit -- used only in rake tasks
         end
 
         def print_header
@@ -233,7 +237,7 @@ module Gitlab
             error("No eligible runners found with the '#{tag}' tag")
             info("Duo Agent Platform requires at least one instance-wide or group runner")
             info("with the '#{tag}' tag to execute foundational flows.")
-            info("Docs: https://docs.gitlab.com/user/duo_agent_platform/flows/execution/")
+            info("Docs: #{execution_docs_url}")
           end
         end
 
@@ -341,7 +345,7 @@ module Gitlab
         end
 
         def check_duo_code_review_enabled
-          code_review_flow = ::Ai::Catalog::FoundationalFlow["code_review/v1"]
+          code_review_flow = ::Ai::Catalog::FoundationalFlow.code_review_v1
           if code_review_flow&.catalog_item
             cr_item_id = code_review_flow.catalog_item.id
             if enabled_catalog_items.key?(cr_item_id)
@@ -356,13 +360,13 @@ module Gitlab
         end
 
         def check_duo_code_review_availability
-          settings_available = project.auto_duo_code_review_settings_available?
-          dap_available = project.duo_code_review_dap_available?
+          settings_available = ::Gitlab::Duo::CodeReview.automatic_review_available?(project)
+          dap_available = ::Gitlab::Duo::CodeReview.dap_available?(project)
           has_enterprise_addon = project.namespace.has_active_add_on_purchase?([:duo_enterprise])
           consent_given = root_ancestor.consented_to?(:code_review_flow_dap_routing)
 
-          info("auto_duo_code_review_settings_available?:         #{settings_available ? '✔ yes' : '✗ no'}")
-          info("duo_code_review_dap_available?:                   #{dap_available ? '✔ yes (DAP mode)' : '✗ no'}")
+          info("automatic_review_available?:                      #{settings_available ? '✔ yes' : '✗ no'}")
+          info("dap_available?:                                   #{dap_available ? '✔ yes (DAP mode)' : '✗ no'}")
           info("Duo Enterprise add-on purchase:                   #{has_enterprise_addon ? '✔ yes' : '✗ no'}")
           info("Code Review Flow consent given:                   #{consent_given ? '✔ yes' : '✗ no'}")
 

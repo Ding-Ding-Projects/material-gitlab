@@ -1,6 +1,5 @@
 <script>
 import { GlCard } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import UsageStatistics from 'ee/usage_quotas/components/usage_statistics.vue';
 import { DUO_IDENTIFIERS, DUO_TITLES } from 'ee/constants/duo';
 import { codeSuggestionsLearnMoreLink } from 'ee/usage_quotas/code_suggestions/constants';
@@ -9,12 +8,6 @@ export default {
   name: 'CodeSuggestionsUsageStatisticsCard',
   helpLinks: {
     codeSuggestionsLearnMoreLink,
-  },
-  i18n: {
-    codeSuggestionsAssignedInfoText: s__('CodeSuggestions|Seats used'),
-    codeSuggestionsIntroDescriptionText: s__(
-      `CodeSuggestions|A user can be assigned a %{title} seat only once each billable month.`,
-    ),
   },
   components: {
     GlCard,
@@ -39,6 +32,11 @@ export default {
     percentage() {
       return Math.round((this.usageValue / this.totalValue) * 100);
     },
+    progressBarVariant() {
+      if (this.usageValue >= this.totalValue) return 'danger';
+      if (this.percentage >= 75) return 'warning';
+      return 'primary';
+    },
     shouldShowUsageStatistics() {
       return Boolean(this.totalValue) && this.percentage >= 0;
     },
@@ -54,15 +52,23 @@ export default {
       :percentage="percentage"
       :total-value="`${totalValue}`"
       :usage-value="`${usageValue}`"
+      :progress-bar-variant="progressBarVariant"
     >
       <template #description>
         <h2 class="gl-m-0 gl-text-lg" data-testid="code-suggestions-info">
-          {{ sprintf($options.i18n.codeSuggestionsAssignedInfoText, { title: duoTitle }) }}
+          {{ sprintf(s__('CodeSuggestions|Seats used'), { title: duoTitle }) }}
         </h2>
       </template>
       <template #additional-info>
         <p class="gl-mb-0 gl-text-subtle" data-testid="code-suggestions-description">
-          {{ sprintf($options.i18n.codeSuggestionsIntroDescriptionText, { title: duoTitle }) }}
+          {{
+            sprintf(
+              s__(
+                `CodeSuggestions|A user can be assigned a %{title} seat only once each billable month.`,
+              ),
+              { title: duoTitle },
+            )
+          }}
         </p>
       </template>
     </usage-statistics>

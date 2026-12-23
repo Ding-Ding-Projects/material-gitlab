@@ -13,7 +13,7 @@ module Groups
         private
 
         def check_feature_access!
-          render_404 unless can?(current_user, :admin_group_model_selection, group)
+          render_404 unless can?(current_user, :read_model_selection, group)
         end
       end
     end

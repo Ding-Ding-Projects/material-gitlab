@@ -36,7 +36,7 @@ module EE
       attr_reader :protected_branch, :params, :current_user
 
       def policies_enforceable?(container)
-        container&.licensed_feature_available?(:security_orchestration_policies)
+        ::Security::PolicyAvailability.available?(container, :security_orchestration_policies)
       end
 
       def policy_rules_apply?(policy)

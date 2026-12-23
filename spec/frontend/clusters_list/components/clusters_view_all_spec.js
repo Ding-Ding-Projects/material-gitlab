@@ -1,11 +1,12 @@
-import { GlCard, GlLoadingIcon, GlSprintf, GlBadge } from '@gitlab/ui';
+import { GlCard, GlLoadingIcon, GlSprintf, GlBadge, GlPopover } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ClustersViewAll from '~/clusters_list/components/clusters_view_all.vue';
 import Agents from '~/clusters_list/components/agents.vue';
 import Clusters from '~/clusters_list/components/clusters.vue';
+import { useClustersList } from '~/clusters_list/store';
 import {
   AGENT,
   CERTIFICATE_BASED,
@@ -15,7 +16,7 @@ import {
 } from '~/clusters_list/constants';
 import { sprintf } from '~/locale';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 const defaultBranchName = 'default-branch';
 
@@ -44,14 +45,11 @@ describe('ClustersViewAllComponent', () => {
   const findRecommendedBadge = () => wrapper.findComponent(GlBadge);
   const findClustersCardTitle = () => wrapper.findByTestId('clusters-card-title');
 
-  const createStore = (initialState) =>
-    new Vuex.Store({
-      state: initialState,
-    });
-
   const createWrapper = ({ initialState = entryData } = {}) => {
+    const pinia = createTestingPinia({ initialState: { clustersList: initialState } });
+    useClustersList();
     wrapper = shallowMountExtended(ClustersViewAll, {
-      store: createStore(initialState),
+      global: { plugins: [pinia] },
       propsData,
       stubs: { GlCard, GlSprintf },
     });
@@ -98,6 +96,14 @@ describe('ClustersViewAllComponent', () => {
       expect(findRecommendedBadge().exists()).toBe(true);
     });
 
+    it('makes the recommended badge keyboard focusable to open its popover', () => {
+      expect(findRecommendedBadge().attributes()).toMatchObject({
+        id: 'clusters-recommended-badge',
+        tabindex: '0',
+      });
+      expect(wrapper.findComponent(GlPopover).props('target')).toBe('clusters-recommended-badge');
+    });
+
     it('should render Agents component', () => {
       expect(findAgentsComponent().exists()).toBe(true);
     });
@@ -110,18 +116,26 @@ describe('ClustersViewAllComponent', () => {
       expect(findAgentsComponent().props('defaultBranchName')).toBe(defaultBranchName);
     });
 
-    it('should emit `kas-disabled` event when received from Agents component', async () => {
-      findAgentsComponent().vm.$emit('kas-disabled', true);
-      await nextTick();
+    describe('when Agents component emits `kas-disabled`', () => {
+      beforeEach(async () => {
+        findAgentsComponent().vm.$emit('kas-disabled', true);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('kas-disabled')).toEqual([[true]]);
+      it('emits `kas-disabled` event', () => {
+        expect(wrapper.emitted('kas-disabled')).toEqual([[true]]);
+      });
     });
 
-    it('should emit `register-agent` event when received from Agents component', async () => {
-      findAgentsComponent().vm.$emit('register-agent', 'new-agent-name');
-      await nextTick();
+    describe('when Agents component emits `register-agent`', () => {
+      beforeEach(async () => {
+        findAgentsComponent().vm.$emit('register-agent', 'new-agent-name');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('register-agent')).toEqual([['new-agent-name']]);
+      it('emits `register-agent` event', () => {
+        expect(wrapper.emitted('register-agent')).toEqual([['new-agent-name']]);
+      });
     });
 
     describe('when there are no agents', () => {

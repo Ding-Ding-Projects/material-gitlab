@@ -2,6 +2,8 @@
 name: update_user_status
 description: Grants the ability to update user status
 deprecated: true
+replaced_by:
+  - update_status
 boundaries:
   - user
 available_for:

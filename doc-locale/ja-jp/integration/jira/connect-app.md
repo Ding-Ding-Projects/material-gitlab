@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab for Jira Cloudアプリ
 ---
 
@@ -142,7 +142,7 @@ GitLabグループにリンクした後:
 {{< /history >}}
 
 > [!note]
-> この機能はコミュニティによるコントリビュートとして追加され、GitLabコミュニティによってのみ開発および維持されています。
+> この機能はコミュニティのコントリビュートとして追加され、GitLabコミュニティのみが開発および管理を行っています。
 
 前提条件: 
 
@@ -187,7 +187,7 @@ Jiraでのデプロイの追跡に関する詳細については、[deployment t
 {{< /history >}}
 
 > [!note]
-> この機能はコミュニティによるコントリビュートとして追加され、GitLabコミュニティによってのみ開発および維持されています。
+> この機能はコミュニティのコントリビュートとして追加され、GitLabコミュニティのみが開発および管理を行っています。
 
 デプロイゲートを設定して、GitLabの変更リクエストの承認を得るためにJira Service Managementに送信できます。デプロイゲートを使用すると、指定した環境へのGitLabのデプロイはすべてJira Service Managementに自動的に送信され、承認された場合にのみデプロイされます。
 
@@ -225,7 +225,7 @@ GitLabでサービスアカウントトークンを作成するには、まず�
 GitLabの保護環境にサービスアカウントを追加するには、次の手順に従います。
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
-1. 左サイドバーで、**設定** > **CI/CD**を選択します。
+1. 左側のサイドバーで、**設定** > **CI/CD**を選択します。
 1. **保護環境**を展開し、**環境を保護**を選択します。
 1. **環境を選択**ドロップダウンリストから、保護する環境を選択します（例: **ステージング**）。
 1. **デプロイ許可**ドロップダウンリストから、この環境にデプロイできるユーザーを選択します（例: **デベロッパー + メンテナー**）。

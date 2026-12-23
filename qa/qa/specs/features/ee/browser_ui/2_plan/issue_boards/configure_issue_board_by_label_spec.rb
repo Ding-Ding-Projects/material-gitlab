@@ -27,7 +27,7 @@ module QA
         Page::Component::IssueBoard::Show.perform do |show|
           show.configure_by_label(testing)
 
-          expect(show).not_to have_content(issue_2)
+          expect(show).to have_no_content(issue_2)
           expect(show.boards_list_cards_area_with_index(1)).to have_content(issue_1)
         end
       end

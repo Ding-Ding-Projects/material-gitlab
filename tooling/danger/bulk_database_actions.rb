@@ -6,8 +6,12 @@ require_relative 'suggestion'
 module Tooling
   module Danger
     class BulkDatabaseActions < Suggestion
-      MATCH = %r{\A\+\s+((\S*\.)?((bulk_)?(insert|update|upsert|delete|destroy)(_all)?)|scope\s+:)\b}
+      # `delete` without a receiver is almost always an HTTP verb, in a route
+      # or an API endpoint, or a method of a client. `.delete` still matches.
+      MATCH = %r{\A\+\s+(?!delete\b)((\S*\.)?((bulk_)?(insert|update|upsert|delete|destroy)(_all)?)|scope\s+:)\b}
       SCOPE_BODY_MATCH = %r{\A\+\s*\.}
+      # `delete`, `scope` and so on are routing methods in these files.
+      ROUTE_FILE_REGEX = %r{(\A|/)config/routes(\.rb\z|/)}
 
       ONCE_PER_FILE = true
       REPLACEMENT = nil

@@ -16,6 +16,24 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
     let(:dry_run) { nil }
     let(:include_jobs) { nil }
 
+    context 'when reporting the lint surface' do
+      let_it_be(:api_user) { create(:user) }
+
+      before do
+        project.add_developer(api_user)
+      end
+
+      it 'passes the REST GET surface to the linter' do
+        expect(Gitlab::Ci::Lint).to receive(:new)
+          .with(project: project, current_user: api_user, sha: project.commit.sha, surface: :rest_get)
+          .and_call_original
+
+        ci_lint
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
     RSpec.shared_examples 'valid config with warnings' do
       it 'passes validation with warnings' do
         ci_lint
@@ -75,6 +93,19 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
         ci_lint
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      context 'when ci_lint_api_require_authentication is enabled' do
+        before do
+          stub_application_setting(ci_lint_api_require_authentication: true)
+          stub_feature_flags(ci_lint_allow_unauthenticated_override: false)
+        end
+
+        it 'returns not found' do
+          ci_lint
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
       end
     end
 
@@ -233,6 +264,11 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
           let(:dry_run) { true }
 
           it_behaves_like 'valid config without warnings'
+
+          it 'does not allocate a pipeline IID' do
+            expect { ci_lint }
+              .not_to change { InternalId.where(project: project, usage: :ci_pipelines).count }
+          end
         end
 
         context 'when running static validation' do
@@ -707,7 +743,68 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
         context 'when unauthenticated' do
           let_it_be(:api_user) { nil }
 
-          it_behaves_like 'passing validation'
+          before do
+            stub_application_setting(ci_lint_api_require_authentication: true)
+            stub_feature_flags(ci_lint_allow_unauthenticated_override: false)
+          end
+
+          it 'returns unauthorized' do
+            ci_lint
+
+            expect(response).to have_gitlab_http_status(:unauthorized)
+            expect(json_response['message']).to include('This endpoint requires an API authentication')
+          end
+
+          context 'when ci_lint_allow_unauthenticated_override is enabled for the root namespace' do
+            before do
+              stub_feature_flags(ci_lint_allow_unauthenticated_override: project.root_namespace)
+            end
+
+            it_behaves_like 'passing validation'
+          end
+
+          context 'when the project is in a subgroup and the override is enabled for the root group' do
+            let_it_be(:root_group) { create(:group, :public) }
+            let_it_be(:project) do
+              create(:project, :small_repo, :public, group: create(:group, :public, parent: root_group))
+            end
+
+            before_all do
+              project.repository.create_file(
+                project.creator,
+                '.gitlab-ci.yml',
+                yaml_content,
+                message: 'Automatically created .gitlab-ci.yml',
+                branch_name: 'master'
+              )
+            end
+
+            before do
+              stub_feature_flags(ci_lint_allow_unauthenticated_override: root_group)
+            end
+
+            it_behaves_like 'passing validation'
+          end
+
+          context 'when ci_lint_allow_unauthenticated_override is enabled for another root namespace' do
+            before do
+              stub_feature_flags(ci_lint_allow_unauthenticated_override: create(:group))
+            end
+
+            it 'returns unauthorized' do
+              ci_lint
+
+              expect(response).to have_gitlab_http_status(:unauthorized)
+            end
+          end
+
+          context 'when ci_lint_api_require_authentication is disabled' do
+            before do
+              stub_application_setting(ci_lint_api_require_authentication: false)
+            end
+
+            it_behaves_like 'passing validation'
+          end
         end
 
         context 'when authenticated as project developer' do
@@ -718,6 +815,15 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
           end
 
           it_behaves_like 'passing validation'
+
+          context 'when ci_lint_api_require_authentication is enabled' do
+            before do
+              stub_application_setting(ci_lint_api_require_authentication: true)
+              stub_feature_flags(ci_lint_allow_unauthenticated_override: false)
+            end
+
+            it_behaves_like 'passing validation'
+          end
         end
       end
     end
@@ -726,6 +832,7 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
       let(:user) { create(:user) }
       let(:boundary_object) { project }
       let(:request) { get api("/projects/#{project.id}/ci/lint", personal_access_token: pat) }
+
       before do
         project.add_developer(user)
       end
@@ -739,37 +846,13 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
         stub_application_setting(ci_lint_limit_per_user: 1)
       end
 
-      context 'when ci_enforce_ci_lint_rate_limit is enabled' do
-        it 'returns 429 Too Many Requests on the second call within a minute', :aggregate_failures do
-          get api("/projects/#{project.id}/ci/lint", api_user)
-          expect(response).to have_gitlab_http_status(:ok)
+      it 'returns 429 Too Many Requests on the second call within a minute', :aggregate_failures do
+        get api("/projects/#{project.id}/ci/lint", api_user)
+        expect(response).to have_gitlab_http_status(:ok)
 
-          get api("/projects/#{project.id}/ci/lint", api_user)
-          expect(response).to have_gitlab_http_status(:too_many_requests)
-          expect(response.headers['Retry-After']).to be_present
-        end
-      end
-
-      context 'when ci_enforce_ci_lint_rate_limit is disabled (log-only mode)' do
-        before do
-          stub_feature_flags(ci_enforce_ci_lint_rate_limit: false)
-        end
-
-        it 'does not block requests over the limit', :aggregate_failures do
-          get api("/projects/#{project.id}/ci/lint", api_user)
-          expect(response).to have_gitlab_http_status(:ok)
-
-          get api("/projects/#{project.id}/ci/lint", api_user)
-          expect(response).to have_gitlab_http_status(:ok)
-        end
-
-        it 'still checks (and increments) the rate limit counter' do
-          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-            .with(:ci_lint, scope: [api_user])
-            .and_call_original
-
-          get api("/projects/#{project.id}/ci/lint", api_user)
-        end
+        get api("/projects/#{project.id}/ci/lint", api_user)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
       end
     end
   end
@@ -789,6 +872,22 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
 
     let_it_be(:included_content) do
       { another_test: { stage: 'test', script: 'echo 1' } }.to_yaml
+    end
+
+    context 'when reporting the lint surface' do
+      before do
+        project.add_developer(api_user)
+      end
+
+      it 'passes the REST POST surface to the linter' do
+        expect(Gitlab::Ci::Lint).to receive(:new)
+          .with(project: project, current_user: api_user, surface: :rest_post)
+          .and_call_original
+
+        ci_lint
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
     end
 
     RSpec.shared_examples 'valid project config' do
@@ -836,7 +935,7 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
         File.read(Rails.root.join('spec/support/gitlab_stubs/gitlab_ci.yml'))
       end
 
-      before do
+      before_all do
         empty_project.add_developer(api_user)
       end
 
@@ -1124,6 +1223,7 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
 
       let(:boundary_object) { project }
       let(:request) { post api("/projects/#{project.id}/ci/lint", personal_access_token: pat), params: { content: yaml_content } }
+
       before do
         project.add_developer(user)
       end
@@ -1137,37 +1237,13 @@ RSpec.describe API::Lint, feature_category: :pipeline_composition do
         stub_application_setting(ci_lint_limit_per_user: 1)
       end
 
-      context 'when ci_enforce_ci_lint_rate_limit is enabled' do
-        it 'returns 429 Too Many Requests on the second call within a minute', :aggregate_failures do
-          post api("/projects/#{project.id}/ci/lint", api_user), params: { content: yaml_content }
-          expect(response).to have_gitlab_http_status(:ok)
+      it 'returns 429 Too Many Requests on the second call within a minute', :aggregate_failures do
+        post api("/projects/#{project.id}/ci/lint", api_user), params: { content: yaml_content }
+        expect(response).to have_gitlab_http_status(:ok)
 
-          post api("/projects/#{project.id}/ci/lint", api_user), params: { content: yaml_content }
-          expect(response).to have_gitlab_http_status(:too_many_requests)
-          expect(response.headers['Retry-After']).to be_present
-        end
-      end
-
-      context 'when ci_enforce_ci_lint_rate_limit is disabled (log-only mode)' do
-        before do
-          stub_feature_flags(ci_enforce_ci_lint_rate_limit: false)
-        end
-
-        it 'does not block requests over the limit', :aggregate_failures do
-          post api("/projects/#{project.id}/ci/lint", api_user), params: { content: yaml_content }
-          expect(response).to have_gitlab_http_status(:ok)
-
-          post api("/projects/#{project.id}/ci/lint", api_user), params: { content: yaml_content }
-          expect(response).to have_gitlab_http_status(:ok)
-        end
-
-        it 'still checks (and increments) the rate limit counter' do
-          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-            .with(:ci_lint, scope: [api_user])
-            .and_call_original
-
-          post api("/projects/#{project.id}/ci/lint", api_user), params: { content: yaml_content }
-        end
+        post api("/projects/#{project.id}/ci/lint", api_user), params: { content: yaml_content }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
       end
     end
   end

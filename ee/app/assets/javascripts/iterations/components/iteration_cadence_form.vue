@@ -15,7 +15,7 @@ import { TYPENAME_ITERATIONS_CADENCE } from '~/graphql_shared/constants';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { STATUS_ALL } from '~/issues/constants';
 import { s__, n__, __, sprintf } from '~/locale';
-import { getDayName, formatTimezone } from '~/lib/utils/datetime_utility';
+import { getDayName, formatTimezone, newDate, toISODateFormat } from '~/lib/utils/datetime_utility';
 import createCadence from '../queries/cadence_create.mutation.graphql';
 import updateCadence from '../queries/cadence_update.mutation.graphql';
 import readCadence from '../queries/iteration_cadence.query.graphql';
@@ -127,11 +127,14 @@ export default {
     };
   },
   computed: {
+    startDateValue() {
+      return newDate(this.startDate);
+    },
     automationStartDateDescription() {
       if (this.startDate === null) return '';
 
       return sprintf(this.i18n.automationStartDate.description, {
-        weekday: getDayName(new Date(this.startDate)),
+        weekday: getDayName(newDate(this.startDate)),
       });
     },
     formattedTimezoneMessage() {
@@ -258,6 +261,10 @@ export default {
     },
   },
   methods: {
+    setStartDate(date) {
+      this.startDate = date ? toISODateFormat(date) : null;
+      this.validate('startDate');
+    },
     validate(field) {
       this.validationState[field] =
         this[field] !== null && this[field] !== undefined && this[field] !== '';
@@ -389,7 +396,7 @@ export default {
         />
       </gl-form-group>
 
-      <h4 class="gl-pt-3">{{ i18n.automatedScheduling.heading }}</h4>
+      <h2 class="gl-heading-4 gl-pt-3">{{ i18n.automatedScheduling.heading }}</h2>
       <p>{{ i18n.automatedScheduling.text }}</p>
 
       <gl-form-checkbox
@@ -413,7 +420,7 @@ export default {
           :state="validationState.startDate"
         >
           <gl-datepicker
-            v-model="startDate"
+            :value="startDateValue"
             input-id="cadence-start-date"
             :placeholder="i18n.automationStartDate.placeholder"
             autocomplete="off"
@@ -422,7 +429,7 @@ export default {
             :state="validationState.startDate"
             data-testid="iteration-cadence-start-date-field"
             @blur="validate('startDate')"
-            @input="validate('startDate')"
+            @input="setStartDate"
           />
         </gl-form-group>
 

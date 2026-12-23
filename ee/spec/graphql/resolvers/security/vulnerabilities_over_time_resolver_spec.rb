@@ -58,6 +58,7 @@ RSpec.describe Resolvers::Security::VulnerabilitiesOverTimeResolver, :elastic_de
   let(:lookahead) { positive_lookahead }
 
   before do
+    allow(Ability).to receive(:allowed?).and_call_original
     allow(lookahead).to receive(:selects?).and_return(true)
   end
 

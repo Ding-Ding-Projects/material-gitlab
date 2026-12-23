@@ -3,9 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Security::ScanResultPolicies::CleanupMergeRequestViolationsWorker, '#perform', feature_category: :security_policy_management do
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:root_group) { create(:group) }
+  let_it_be(:project) { create(:project, :repository, group: root_group) }
   let_it_be(:merge_request) do
-    create(:merge_request, :merged, source_branch: 'feature-branch', target_branch: project.default_branch)
+    create(:merge_request, :merged, source_project: project, source_branch: 'feature-branch',
+      target_branch: project.default_branch)
   end
 
   let_it_be_with_reload(:merge_request_violation) do
@@ -183,6 +185,16 @@ RSpec.describe Security::ScanResultPolicies::CleanupMergeRequestViolationsWorker
       let(:feature_licensed) { false }
 
       it_behaves_like 'does not delete approval policy violations'
+
+      context 'when the dependency firewall is enforced' do
+        before do
+          stub_saas_features(dependency_firewall: true)
+          stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+          root_group.namespace_settings.update!(dependency_firewall_enabled: true)
+        end
+
+        it_behaves_like 'deletes approval policy violations'
+      end
     end
   end
 

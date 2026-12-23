@@ -4,7 +4,7 @@ import DastProfilesDrawerHeader from 'ee/security_configuration/dast_profiles/da
 
 import { scannerProfiles } from 'ee_jest/security_configuration/dast_profiles/mocks/mock_data';
 
-describe('DastProfilesDrawerForm', () => {
+describe('DastProfilesDrawerHeader', () => {
   let wrapper;
   const profile = scannerProfiles[0];
 

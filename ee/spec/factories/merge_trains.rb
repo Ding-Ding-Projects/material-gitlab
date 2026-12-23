@@ -3,10 +3,10 @@
 FactoryBot.define do
   factory :merge_train_car, class: 'MergeTrains::Car' do
     target_branch { 'master' }
-    target_project factory: :project
+    target_project { merge_request.target_project }
     merge_request
     user
-    pipeline factory: :ci_pipeline
+    pipeline { association(:ci_pipeline, project: target_project) }
 
     trait :idle do
       status { MergeTrains::Car.state_machines[:status].states[:idle].value }

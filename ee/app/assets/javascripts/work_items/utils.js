@@ -1,4 +1,7 @@
 import { uniqBy } from 'lodash-es';
+import { s__ } from '~/locale';
+import { ENUM_USAGE_BILLING_FORBIDDEN } from '~/graphql_shared/constants';
+import { getChatPanelConfig } from 'ee/ai/utils/chat_panel_config';
 import {
   isStatusWidget,
   sortWorkItems,
@@ -15,7 +18,6 @@ import {
   STATUS_CATEGORIES,
   HEALTH_STATUS_VALUE_MAP,
   STATUS_CATEGORY_VALUE_MAP,
-  WIDGET_TYPE_AGENT_PLAN,
 } from 'ee/work_items/constants';
 import {
   HEALTH_STATUS_ASC,
@@ -27,10 +29,107 @@ import {
   WEIGHT_ASC,
   WEIGHT_DESC,
 } from '~/work_items/list/constants';
+import { groupRoadmapPath } from 'ee/lib/utils/path_helpers/group';
+import { DATE_RANGES, PRESET_TYPES } from 'ee/roadmap/constants';
 
-export const findAgentPlanWidget = (workItem) =>
-  workItem?.features?.agentPlan ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_AGENT_PLAN);
+export {
+  saveHiddenMetadataKeysToLocalStorage,
+  getHiddenMetadataKeysFromLocalStorage,
+} from '~/work_items/utils';
+
+export const findWorkplanWidget = (workItem) =>
+  // `agentPlan` intentionally kept: it's the backend GraphQL field name;
+  // rename tracked in https://gitlab.com/gitlab-org/gitlab/-/issues/612831
+  workItem?.features?.agentPlan;
+
+export const isWorkplanEnabled = (workItem) =>
+  Boolean(findWorkplanWidget(workItem)?.aiPlanningEnabled);
+
+export const WORKPLAN_FLOW_REFERENCE = 'workplan/v1';
+
+// Mirrors the project checks in `CreateAndStartWorkflowService` and `StartWorkflowService`.
+// User-level checks, such as the role and a Duo seat, come from `generateWorkItemAgentPlan`.
+const workplanFlowDisabledReason = (project) => {
+  const statusCheck = project?.duoWorkflowStatusCheck;
+
+  if (!project) {
+    return s__('AgentPlan|Workplan generation is only available for work items in a project.');
+  }
+  if (!project.duoFeaturesEnabled) {
+    return s__('AgentPlan|GitLab Duo is turned off for this project.');
+  }
+  if (!statusCheck?.remoteFlowsEnabled) {
+    return s__('AgentPlan|Flow execution is turned off for this project.');
+  }
+  if (!statusCheck?.foundationalFlowsEnabled) {
+    return s__('AgentPlan|Foundational flows are turned off for this project.');
+  }
+  if (!statusCheck?.enabledFoundationalFlows?.includes(WORKPLAN_FLOW_REFERENCE)) {
+    return s__(
+      'AgentPlan|The Generate Workplan flow is turned off for this project. If it was turned on recently, the change might not have reached the project yet.',
+    );
+  }
+  return '';
+};
+
+export const getWorkplanFlowState = ({ project, workItem } = {}) => {
+  const disabledReason = workplanFlowDisabledReason(project);
+  const available = !disabledReason;
+
+  return {
+    available,
+    disabledReason,
+    canStart: !available || workItem?.userPermissions?.generateWorkItemAgentPlan !== false,
+    namespaceId: project?.namespace?.id ?? null,
+  };
+};
+
+export const canCheckWorkplanCredits = (workplanFlow) =>
+  Boolean(workplanFlow?.available && workplanFlow.canStart && workplanFlow.namespaceId);
+
+export const canCheckImplementCredits = (workplanFlow) => Boolean(workplanFlow?.namespaceId);
+
+export const WORKPLAN_CREDITS_PROBLEM = {
+  EXHAUSTED: 'exhausted',
+  BILLING_FORBIDDEN: 'billing_forbidden',
+};
+
+export const getWorkplanCreditsProblem = (credits) => {
+  if (credits?.gitlabCreditsUnavailableReason === ENUM_USAGE_BILLING_FORBIDDEN) {
+    return WORKPLAN_CREDITS_PROBLEM.BILLING_FORBIDDEN;
+  }
+  if (credits && credits.gitlabCreditsAvailable !== true) {
+    return WORKPLAN_CREDITS_PROBLEM.EXHAUSTED;
+  }
+  return null;
+};
+
+export const getWorkplanBillingConfig = () => {
+  const {
+    isTrial = false,
+    isFreeAddonCreditsUser = false,
+    canBuyAddon = false,
+    purchaseCreditsPath = '',
+  } = getChatPanelConfig()?.defaultProps ?? {};
+
+  return { isTrial, isFreeAddonCreditsUser, canBuyAddon, purchaseCreditsPath };
+};
+
+/**
+ * Builds path to Roadmap page pre-filtered by
+ * work item iid
+ *
+ * @param {string} fullPath the path to the group
+ * @param {string} iid the iid of the work item
+ */
+export const workItemRoadmapPath = (fullPath, iid) =>
+  groupRoadmapPath(fullPath, {
+    epic_iid: iid,
+    layout: PRESET_TYPES.MONTHS,
+    timeframe_range_type: DATE_RANGES.CURRENT_YEAR,
+  });
+
+export const findDecisionLogWidget = (workItem) => workItem?.features?.decisionLog;
 
 export const getDefaultStateType = (lifecycle, status) => {
   if (lifecycle.defaultClosedStatus?.id === status.id) {
@@ -64,6 +163,12 @@ export const sortStatuses = (statuses) => {
   return uniqBy(Array.from(statusesMap.values()).flat(), 'id');
 };
 
+const allowedStatusesByType = (workItemTypes) =>
+  workItemTypes
+    ?.map((workItemType) => workItemType?.widgetDefinitions?.find(isStatusWidget)?.allowedStatuses)
+    .filter((allowedStatuses) => Boolean(allowedStatuses))
+    .flat() ?? [];
+
 /**
  * Takes `namespace.workItemTypes.nodes` and returns a unique list of allowed statuses
  * sorted by category.
@@ -71,13 +176,7 @@ export const sortStatuses = (statuses) => {
  * @param {WorkItemType[]} workItemTypes `namespace.workItemTypes.nodes` from GraphQL
  * @returns {WorkItemStatus[]} a unique list of allowed statuses sorted by category
  */
-export const getStatuses = (workItemTypes) => {
-  const statuses = workItemTypes
-    ?.map((workItemType) => workItemType?.widgetDefinitions?.find(isStatusWidget)?.allowedStatuses)
-    .filter((allowedStatuses) => Boolean(allowedStatuses))
-    .flat();
-  return sortStatuses(statuses);
-};
+export const getStatuses = (workItemTypes) => sortStatuses(allowedStatusesByType(workItemTypes));
 
 export const getSortValueEE = (item, sortKey) => {
   switch (sortKey) {

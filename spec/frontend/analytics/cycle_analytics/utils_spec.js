@@ -133,8 +133,10 @@ describe('Value stream analytics utils', () => {
         expect(res.groupPath).toBe(groupPath);
       });
 
-      it('returns null when there is no stage', () => {
-        expect(res.selectedStage).toBeNull();
+      describe('when there is no stage', () => {
+        it('returns null', () => {
+          expect(res.selectedStage).toBeNull();
+        });
       });
     });
 

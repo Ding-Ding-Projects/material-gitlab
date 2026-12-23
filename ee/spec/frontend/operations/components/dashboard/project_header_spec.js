@@ -2,11 +2,14 @@ import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ProjectHeader from 'ee/operations/components/dashboard/project_header.vue';
 import { trimText } from 'helpers/text_helper';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import { mockOneProject } from '../../mock_data';
 
 describe('project header component', () => {
   let wrapper;
+
+  useConfigurePathHelpers('/gitlab');
 
   const factory = () => {
     wrapper = shallowMountExtended(ProjectHeader, {
@@ -31,7 +34,7 @@ describe('project header component', () => {
   });
 
   it('links project name to project', () => {
-    const path = mockOneProject.web_url;
+    const path = `/gitlab/${mockOneProject.path_with_namespace}`;
 
     expect(wrapper.findByTestId('project-link').attributes('href')).toBe(path);
   });

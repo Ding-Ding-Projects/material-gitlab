@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ActiveHookFilter do
+RSpec.describe ActiveHookFilter, feature_category: :webhooks do
   subject(:filter) { described_class.new(hook) }
 
   describe '#matches?' do

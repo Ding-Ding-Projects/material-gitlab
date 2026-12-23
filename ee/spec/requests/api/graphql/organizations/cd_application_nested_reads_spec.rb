@@ -2,12 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Organization cdApplications nested reads', feature_category: :continuous_delivery do
+RSpec.describe 'Organization cdApplications nested reads',
+  feature_category: :continuous_delivery, factory_default: :keep do
   include GraphqlHelpers
 
   let_it_be(:organization) { create(:organization) }
   let_it_be(:organization_owner) { create(:organization_user, :owner, organization: organization).user }
   let_it_be(:organization_member) { create(:organization_user, organization: organization).user }
+
+  let_it_be(:tokens) do
+    [organization_owner, organization_member].index_with { |user| create(:personal_access_token, user: user) }
+  end
 
   let_it_be(:application) { create(:cd_application, organization: organization) }
   let_it_be(:service) { create(:cd_service, application: application) }
@@ -47,7 +52,12 @@ RSpec.describe 'Organization cdApplications nested reads', feature_category: :co
   let(:current_user) { organization_owner }
 
   subject(:post_query) do
-    post_graphql(query, current_user: current_user, variables: { id: organization.to_global_id.to_s })
+    post_graphql(query, variables: { id: organization.to_global_id.to_s },
+      token: { personal_access_token: tokens.fetch(current_user) })
+  end
+
+  before_all do
+    set_factory_default(:personal_access_token, tokens.fetch(organization_owner))
   end
 
   def build_query(selection)
@@ -140,7 +150,7 @@ RSpec.describe 'Organization cdApplications nested reads', feature_category: :co
           post_graphql(query, current_user: current_user, variables: { id: organization.to_global_id.to_s })
         end
 
-        run_query.call # warm caches
+        post_query # warm caches
 
         control = ActiveRecord::QueryRecorder.new { run_query.call }
 
@@ -235,7 +245,7 @@ RSpec.describe 'Organization cdApplications nested reads', feature_category: :co
           post_graphql(query, current_user: current_user, variables: { id: organization.to_global_id.to_s })
         end
 
-        run_query.call # warm caches
+        post_query # warm caches
 
         control = ActiveRecord::QueryRecorder.new { run_query.call }
 
@@ -292,6 +302,67 @@ RSpec.describe 'Organization cdApplications nested reads', feature_category: :co
         expect(rollout_environment_node).to include(a_graphql_entity_for(rollout_environment).to_hash)
         expect(rollout_environment_node['rollout']).to match(a_graphql_entity_for(rollout))
         expect(rollout_environment_node['environment']).to match(a_graphql_entity_for(environment))
+      end
+    end
+
+    context 'with awaitingApproval and triggeredByUser across multiple rollouts' do
+      let_it_be(:gated_rollout) do
+        # Terminal state: only one non-terminal rollout is allowed per
+        # application, and `rollout` (above) already holds that slot.
+        create(:cd_rollout, version_set: version_set, application: application, state: :cancelled)
+      end
+
+      let_it_be(:gated_rollout_transition) do
+        create(:cd_rollout_transition, rollout: gated_rollout, event: 'request_approval',
+          principal: "user:#{organization_member.id}")
+      end
+
+      let(:query) do
+        build_query(<<~SELECTION)
+          rollouts {
+            nodes {
+              id
+              awaitingApproval
+              triggeredByUser { id }
+              gates { id state }
+            }
+          }
+        SELECTION
+      end
+
+      it 'resolves both fields correctly per rollout', :aggregate_failures do
+        post_query
+
+        rollouts_by_id = application_response['rollouts']['nodes'].index_by { |node| node['id'] }
+
+        expect(rollouts_by_id[global_id_of(rollout).to_s]).to include(
+          'awaitingApproval' => false,
+          'triggeredByUser' => nil,
+          'gates' => []
+        )
+        expect(rollouts_by_id[global_id_of(gated_rollout).to_s]).to include(
+          'awaitingApproval' => true,
+          'triggeredByUser' => a_graphql_entity_for(organization_member)
+        )
+        expect(rollouts_by_id[global_id_of(gated_rollout).to_s]['gates']).to contain_exactly(
+          a_graphql_entity_for(gated_rollout_transition, state: 'PENDING')
+        )
+      end
+
+      it 'avoids N+1 queries as the number of rollouts grows' do
+        run_query = -> do
+          post_graphql(query, current_user: current_user, variables: { id: organization.to_global_id.to_s })
+        end
+
+        post_query # warm caches
+
+        control = ActiveRecord::QueryRecorder.new { run_query.call }
+
+        another_rollout = create(:cd_rollout, version_set: version_set, application: application, state: :cancelled)
+        create(:cd_rollout_transition, rollout: another_rollout, event: 'request_approval',
+          principal: "user:#{create(:user).id}")
+
+        expect { run_query.call }.not_to exceed_query_limit(control)
       end
     end
 
@@ -413,6 +484,100 @@ RSpec.describe 'Organization cdApplications nested reads', feature_category: :co
         expect(flow_definition_node['application']).to match(a_graphql_entity_for(application))
       end
     end
+
+    context 'with application flow definition steps' do
+      let_it_be(:steps_flow_definition) do
+        create(:cd_application_flow_definition, application: application, definition: <<~YAML)
+          steps:
+            - type: com.gitlab.cd.steps.stage
+              name: production
+              steps:
+                - type: com.gitlab.cd.argo.canary.deploy
+                  environment: #{environment.name}
+                  services:
+                    - name: web
+                      weight: 100
+            - type: com.gitlab.cd.steps.wait
+              seconds: 30
+        YAML
+      end
+
+      let(:query) do
+        build_query(<<~SELECTION)
+          applicationFlowDefinitions {
+            nodes {
+              id
+              definitionSteps {
+                path
+                parentPath
+                stepType
+                name
+                params
+                environment { id name }
+                steps {
+                  path
+                  parentPath
+                  stepType
+                  params
+                  environment { id name }
+                }
+              }
+            }
+          }
+        SELECTION
+      end
+
+      before do
+        restore_definition_file(application_flow_definition)
+        restore_definition_file(steps_flow_definition)
+      end
+
+      it 'computes the static step tree from the flow definition YAML, without persisting rows',
+        :aggregate_failures do
+        post_query
+
+        flow_definitions = application_response['applicationFlowDefinitions']['nodes']
+        flow_definition_node = flow_definitions.find { |node| node['id'] == global_id_of(steps_flow_definition).to_s }
+
+        stage, wait = flow_definition_node['definitionSteps']
+        expect(stage).to include('path' => '0', 'parentPath' => nil,
+          'stepType' => 'com.gitlab.cd.steps.stage', 'name' => 'production')
+        expect(wait).to include('path' => '1', 'parentPath' => nil, 'stepType' => 'com.gitlab.cd.steps.wait')
+        expect(wait['params']).to eq('seconds' => 30)
+        expect(wait['environment']).to be_nil
+
+        deploy = stage['steps'].sole
+        expect(deploy).to include('path' => '0.0', 'parentPath' => '0',
+          'stepType' => 'com.gitlab.cd.argo.canary.deploy')
+        expect(deploy['environment']).to match(a_graphql_entity_for(environment))
+
+        expect(Cd::RolloutStep.count).to eq(0)
+      end
+
+      it 'avoids N+1 queries as the number of flow definitions grows' do
+        run_query = -> { post_query }
+
+        run_query.call # warm caches
+
+        control = ActiveRecord::QueryRecorder.new { run_query.call }
+
+        another_environment = create(:cd_environment, organization: organization)
+        another_flow_definition = create(:cd_application_flow_definition, application: application, definition: <<~YAML)
+          steps:
+            - type: com.gitlab.cd.steps.stage
+              name: production
+              steps:
+                - type: com.gitlab.cd.argo.canary.deploy
+                  environment: #{another_environment.name}
+                  services:
+                    - name: web
+                      weight: 100
+        YAML
+        restore_definition_file(another_flow_definition)
+
+        expect { run_query.call }.not_to exceed_query_limit(control)
+      end
+    end
   end
 
   context 'when traversing the nested connections across multiple applications' do
@@ -443,7 +608,7 @@ RSpec.describe 'Organization cdApplications nested reads', feature_category: :co
         post_graphql(query, current_user: current_user, variables: { id: organization.to_global_id.to_s })
       end
 
-      run_query.call # warm caches
+      post_query # warm caches
 
       control = ActiveRecord::QueryRecorder.new { run_query.call }
 
@@ -484,7 +649,7 @@ RSpec.describe 'Organization cdApplications nested reads', feature_category: :co
         post_graphql(query, current_user: current_user, variables: { id: organization.to_global_id.to_s })
       end
 
-      run_query.call # warm caches
+      post_query # warm caches
 
       control = ActiveRecord::QueryRecorder.new { run_query.call }
 
@@ -526,6 +691,21 @@ RSpec.describe 'Organization cdApplications nested reads', feature_category: :co
       let(:user) { organization_owner }
       let(:boundary_object) { :instance }
       let(:query) { build_query('applicationFlowDefinitions { nodes { id version } }') }
+      let(:request) do
+        post_graphql(
+          query,
+          variables: { id: organization.to_global_id.to_s },
+          token: { personal_access_token: pat }
+        )
+      end
+    end
+
+    # Covers the CdDefinitionStep type.
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:read_cd_application_flow_definition, :read_cd_application, :read_organization] do
+      let(:user) { organization_owner }
+      let(:boundary_object) { :instance }
+      let(:query) { build_query('applicationFlowDefinitions { nodes { definitionSteps { path stepType } } }') }
       let(:request) do
         post_graphql(
           query,

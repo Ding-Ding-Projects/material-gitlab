@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure VS Code Extension Marketplace for features on the GitLab Self-Managed instance.
 title: Configure VS Code Extension Marketplace
 ---
@@ -28,9 +28,9 @@ Prerequisites:
 
 To access the VS Code Extension Marketplace settings:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **VS Code Extension Marketplace**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="VS Code Extension Marketplace" >}}.
 
 ## Enable the extension registry
 
@@ -44,7 +44,7 @@ Prerequisites:
 To enable the extension marketplace:
 
 1. Go to the [VS Code Extension Marketplace settings](#access-vs-code-extension-marketplace-settings).
-1. Turn on the **Enable Extension Marketplace** toggle.
+1. Turn on the {{< ui text="ExtensionMarketplace|Enable Extension Marketplace" >}} toggle.
 
 ## Modify the extension registry
 
@@ -55,10 +55,10 @@ Prerequisites:
 To modify the extension registry:
 
 1. Go to the [VS Code Extension Marketplace settings](#access-vs-code-extension-marketplace-settings).
-1. Expand **Extension registry settings**.
-1. Turn off the **Use Open VSX extension registry** toggle.
-1. Enter full URLs for a VS Code extension registry's **Service URL**, **Item URL**, and **Resource URL Template**.
-1. Select **Save changes**.
+1. Expand {{< ui text="ExtensionMarketplace|Extension registry settings" >}}.
+1. Turn off the {{< ui text="ExtensionMarketplace|Use Open VSX extension registry" >}} toggle.
+1. Enter full URLs for a VS Code extension registry's {{< ui text="ExtensionMarketplace|Service URL" >}}, {{< ui text="ExtensionMarketplace|Item URL" >}}, and {{< ui text="ExtensionMarketplace|Resource URL Template" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
 After you modify the extension registry:
 

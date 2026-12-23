@@ -6,8 +6,6 @@ class MergeRequestWidgetEntity < Grape::Entity
   include ApplicationHelper
   include ApplicationSettingsHelper
 
-  MIGRATE_FROM_JENKINS_BANNER = 'migrate_from_jenkins_banner'
-
   expose :id
   expose :iid
 
@@ -20,15 +18,7 @@ class MergeRequestWidgetEntity < Grape::Entity
   end
 
   expose :can_create_pipeline_in_target_project do |merge_request|
-    can?(current_user, :create_pipeline, merge_request.target_project)
-  end
-
-  expose :email_patches_path do |merge_request|
-    project_merge_request_path(merge_request.project, merge_request, format: :patch)
-  end
-
-  expose :plain_diff_path do |merge_request|
-    project_merge_request_path(merge_request.project, merge_request, format: :diff)
+    Ability.allowed?(current_user, :create_pipeline, merge_request.target_project)
   end
 
   expose :merge_request_basic_path do |merge_request|
@@ -47,39 +37,12 @@ class MergeRequestWidgetEntity < Grape::Entity
     commit_change_content_project_merge_request_path(merge_request.project, merge_request)
   end
 
-  expose :conflicts_docs_path do |merge_request|
-    help_page_path('user/project/merge_requests/conflicts.md')
-  end
-
-  expose :reviewing_and_managing_merge_requests_docs_path do |merge_request|
-    help_page_path('user/project/merge_requests/merge_request_troubleshooting.md', anchor: "check-out-merge-requests-locally-through-the-head-ref")
-  end
-
-  expose :merge_request_pipelines_docs_path do |merge_request|
+  expose :merge_request_pipelines_docs_path do |_merge_request|
     help_page_path('ci/pipelines/merge_request_pipelines.md')
   end
 
   expose :ci_environments_status_path do |merge_request|
     ci_environments_status_project_merge_request_path(merge_request.project, merge_request)
-  end
-
-  expose :user_callouts_path do |_merge_request|
-    callouts_path
-  end
-
-  expose :migrate_jenkins_feature_id do |_merge_request|
-    MIGRATE_FROM_JENKINS_BANNER
-  end
-
-  expose :is_dismissed_jenkins_migration do |_merge_request|
-    next true unless current_user
-    next true unless Gitlab::CurrentSettings.show_migrate_from_jenkins_banner?
-
-    current_user.dismissed_callout?(feature_name: MIGRATE_FROM_JENKINS_BANNER)
-  end
-
-  expose :new_project_pipeline_path do |merge_request|
-    new_project_pipeline_path(merge_request.project)
   end
 
   expose :source_project_default_url do |merge_request|
@@ -115,15 +78,9 @@ class MergeRequestWidgetEntity < Grape::Entity
     end
   end
 
-  expose :security_reports_docs_path do |merge_request|
-    help_page_path('user/application_security/detect/security_scanning_results.md', anchor: 'merge-request-reports')
-  end
+  expose :enabled_reports, &:enabled_reports
 
-  expose :enabled_reports do |merge_request|
-    merge_request.enabled_reports
-  end
-
-  expose :show_gitpod_button do |merge_request|
+  expose :show_gitpod_button do |_merge_request|
     Gitlab::CurrentSettings.gitpod_enabled
   end
 
@@ -136,7 +93,7 @@ class MergeRequestWidgetEntity < Grape::Entity
     "#{gitpod_url}##{context_url}"
   end
 
-  expose :gitpod_enabled do |merge_request|
+  expose :gitpod_enabled do |_merge_request|
     current_user&.gitpod_enabled || false
   end
 

@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Requirements management
 description: Acceptance criteria, requirements test reports, and CSV import.
 ---
@@ -16,7 +16,7 @@ description: Acceptance criteria, requirements test reports, and CSV import.
 With requirements, you can set criteria to check your products against. They can be based on users,
 stakeholders, system, software, or anything else you find important to capture.
 
-A requirement is an artifact in GitLab which describes the specific behavior of your product.
+A requirement is an artifact in GitLab that describes the specific behavior of your product.
 Requirements are long-lived and don't disappear unless manually cleared.
 
 If an industry standard requires that your application has a certain feature or behavior, you can
@@ -31,7 +31,7 @@ For an overview, see [Requirements Management](https://www.youtube.com/watch?v=u
 For a more in-depth walkthrough see [GitLab Requirements Traceability Walkthrough](https://youtu.be/VIiuTQYFVa0).
 <!-- Video published on 2020-02-12 -->
 
-![requirements list view](img/requirements_list_v13_5.png)
+![The requirements list view with tabs displaying open, archived, and all requirements.](img/requirements_list_v13_5.png)
 
 ## Create a requirement
 
@@ -50,22 +50,22 @@ Prerequisites:
 
 To create a requirement:
 
-1. In a project, go to **Plan** > **Requirements**.
-1. Select **New requirement**.
-1. Enter a title and description and select **New requirement**.
+1. In a project, go to {{< ui text="Navigation|Plan" >}} > {{< ui text="Requirements" >}}.
+1. Select {{< ui text="New requirement" >}}.
+1. Enter a title and description and select {{< ui text="Create requirement" >}}.
 
-![requirement create view](img/requirement_create_v13_5.png)
+![The requirement form in a drawer.](img/requirement_create_v13_5.png)
 
-You can see the newly created requirement on the top of the list, with the requirements
+You can see the newly created requirement at the top of the list, with the requirements
 list being sorted by creation date, in descending order.
 
 ## View a requirement
 
 You can view a requirement from the list by selecting it.
 
-![An example of a selected requirement](img/requirement_view_v13_5.png)
+![A requirement selected in the list, with its details in a drawer.](img/requirement_view_v13_5.png)
 
-To edit a requirement while viewing it, select the **Edit** icon ({{< icon name="pencil" >}})
+To edit a requirement while viewing it, select the {{< ui text="Edit" >}} icon ({{< icon name="pencil" >}})
 next to the requirement title.
 
 ## Edit a requirement
@@ -84,10 +84,10 @@ Prerequisites:
 
 To edit a requirement:
 
-1. From the requirements list, select the **Edit** icon ({{< icon name="pencil" >}}).
-1. Update the title and description in text input field. You can also mark a
-   requirement as satisfied in the edit form by using the checkbox **Satisfied**.
-1. Select **Save changes**.
+1. From the requirements list, select the {{< ui text="Edit" >}} icon ({{< icon name="pencil" >}}).
+1. Update the title and description in the text input field. You can also mark a
+   requirement as satisfied in the edit form by using the checkbox {{< ui text="Satisfied" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Archive a requirement
 
@@ -98,15 +98,15 @@ To edit a requirement:
 {{< /history >}}
 
 You can archive an open requirement while
-you're in the **Open** tab.
+you're in the {{< ui text="Open" >}} tab.
 
 Prerequisites:
 
 - You must have the Planner, Reporter, Developer, Maintainer, or Owner role or be the author or assignee of the requirement.
 
-To archive a requirement, select **Archive** ({{< icon name="archive" >}}).
+To archive a requirement, select {{< ui text="Archive" >}} ({{< icon name="archive" >}}).
 
-As soon as a requirement is archived, it no longer appears in the **Open** tab.
+As soon as a requirement is archived, it no longer appears in the {{< ui text="Open" >}} tab.
 
 ## Reopen a requirement
 
@@ -116,7 +116,7 @@ As soon as a requirement is archived, it no longer appears in the **Open** tab.
 
 {{< /history >}}
 
-You can view the list of archived requirements in the **Archived** tab.
+You can view the list of archived requirements in the {{< ui text="Archived" >}} tab.
 
 Prerequisites:
 
@@ -124,9 +124,9 @@ Prerequisites:
 
 ![The archived requirements list view.](img/requirements_archived_list_view_v13_1.png)
 
-To reopen an archived requirement, select **Reopen**.
+To reopen an archived requirement, select {{< ui text="Reopen" >}}.
 
-As soon as a requirement is reopened, it no longer appears in the **Archived** tab.
+As soon as a requirement is reopened, it no longer appears in the {{< ui text="Archived" >}} tab.
 
 ## Search for a requirement
 
@@ -138,8 +138,8 @@ You can search for a requirement from the requirements list page based on the fo
 
 To search for a requirement:
 
-1. In a project, go to **Plan** > **Requirements** > **List**.
-1. Select the **Search or filter results** field. A dropdown list appears.
+1. In a project, go to {{< ui text="Navigation|Plan" >}} > {{< ui text="Requirements" >}}.
+1. Select the {{< ui text="Search requirements" >}} field. A dropdown list appears.
 1. Select the requirement author or status from the dropdown list or enter plain text to search by requirement title.
 1. Press <kbd>Enter</kbd> on your keyboard to filter the list.
 
@@ -262,12 +262,12 @@ Before you import your file:
 
 To import requirements:
 
-1. In a project, go to **Plan** > **Requirements**.
+1. In a project, go to {{< ui text="Navigation|Plan" >}} > {{< ui text="Requirements" >}}.
    - For a project with requirements, in the
      upper-right corner, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}),
-     then select **Import requirements** ({{< icon name="import" >}}).
-   - For a project without requirements, in the middle of the page, select **Import CSV**.
-1. Select the file and select **Import requirements**.
+     then select {{< ui text="Import requirements" >}} ({{< icon name="import" >}}).
+   - For a project without requirements, in the middle of the page, select {{< ui text="Import requirements" >}}.
+1. Select the file and select {{< ui text="Import requirements" >}}.
 
 The file is processed in the background and a notification email is sent
 to you after the import is complete.
@@ -326,17 +326,17 @@ Prerequisites:
 
 To export requirements:
 
-1. In a project, go to **Plan** > **Requirements**.
+1. In a project, go to {{< ui text="Navigation|Plan" >}} > {{< ui text="Requirements" >}}.
 1. In the upper-right corner, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}),
-   then select **Export as CSV** ({{< icon name="export" >}}).
+   then select {{< ui text="Export as CSV" >}} ({{< icon name="export" >}}).
 
    A confirmation dialog appears.
 
-1. Under **Advanced export options**, select which fields to export.
+1. Under {{< ui text="Advanced export options" >}}, select which fields to export.
 
    All fields are selected by default. To exclude a field from being exported, clear the checkbox next to it.
 
-1. Select **Export requirements**. The exported CSV file is sent to the email address associated with your user.
+1. Select {{< ui text="Export requirements" >}}. The exported CSV file is sent to the email address associated with your user.
 
 ### Exported CSV file format
 

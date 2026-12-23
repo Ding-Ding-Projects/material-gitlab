@@ -1,6 +1,6 @@
 <script>
 import { GlLineChart, GlChartSeriesLabel } from '@gitlab/ui/src/charts';
-import { s__ } from '~/locale';
+import { __, s__, sprintf } from '~/locale';
 import { formatDate, convertNanoToMs } from '~/lib/utils/datetime_utility';
 import { SHORT_DATE_TIME_FORMAT } from '~/observability/constants';
 
@@ -19,11 +19,6 @@ export default {
   components: {
     GlLineChart,
     GlChartSeriesLabel,
-  },
-  i18n: {
-    xAxisTitle: s__('ObservabilityMetrics|Date'),
-    yAxisTitle: s__('ObservabilityMetrics|Value'),
-    cancelledText: s__('ObservabilityMetrics|Metrics search has been cancelled.'),
   },
   props: {
     metricData: {
@@ -83,7 +78,9 @@ export default {
     },
     chartOption() {
       const yUnit = this.metricData?.[0]?.unit;
-      const yAxisTitle = this.$options.i18n.yAxisTitle + (yUnit ? ` (${yUnit})` : '');
+      const yAxisTitle = yUnit
+        ? sprintf(s__('ObservabilityMetrics|Value (%{unit})'), { unit: yUnit }, false)
+        : s__('ObservabilityMetrics|Value');
       return {
         dataZoom: [
           {
@@ -92,7 +89,7 @@ export default {
         ],
         xAxis: {
           type: 'time',
-          name: this.$options.i18n.xAxisTitle,
+          name: __('Date'),
         },
         yAxis: {
           name: yAxisTitle,
@@ -111,7 +108,7 @@ export default {
       return [];
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.chart?.off('mousemove', this.onMouseMove);
   },
   methods: {
@@ -187,7 +184,7 @@ export default {
       responsive
       :annotations="chartAnnotations"
       :format-tooltip-text="formatTooltipText"
-      @chartItemClicked="chartItemClicked"
+      @chart-item-clicked="chartItemClicked"
       @created="chartCreated"
     >
       <template #tooltip-title>
@@ -218,7 +215,7 @@ export default {
       v-if="cancelled"
       class="gl-absolute gl-bottom-0 gl-left-0 gl-right-0 gl-top-0 gl-py-13 gl-text-center gl-text-lg gl-font-bold"
     >
-      <span>{{ $options.i18n.cancelledText }}</span>
+      <span>{{ s__('ObservabilityMetrics|Metrics search has been cancelled.') }}</span>
     </div>
   </div>
 </template>

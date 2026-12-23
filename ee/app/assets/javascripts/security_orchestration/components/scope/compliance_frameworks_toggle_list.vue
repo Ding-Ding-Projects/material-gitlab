@@ -1,7 +1,7 @@
 <script>
 import { uniqueId } from 'lodash-es';
 import { GlButton, GlLabel, GlPopover } from '@gitlab/ui';
-import { sprintf, s__, __ } from '~/locale';
+import { sprintf, __ } from '~/locale';
 import {
   COMPLIANCE_FRAMEWORKS_DESCRIPTION,
   COMPLIANCE_FRAMEWORKS_DESCRIPTION_NO_PROJECTS,
@@ -9,9 +9,6 @@ import {
 } from 'ee/security_orchestration/components/policy_drawer/constants';
 
 export default {
-  i18n: {
-    editButtonText: s__('ComplianceFrameworks|Edit compliance framework'),
-  },
   name: 'ComplianceFrameworksToggleList',
   components: {
     GlLabel,
@@ -114,7 +111,7 @@ export default {
             variant="confirm"
             :href="item.editPath"
           >
-            {{ $options.i18n.editButtonText }}
+            {{ s__('ComplianceFrameworks|Edit compliance framework') }}
           </gl-button>
         </gl-popover>
       </div>

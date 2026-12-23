@@ -6,7 +6,7 @@ module Repositories
     include Repositories::MirrorUpdateMetrics
 
     data_consistency :delayed
-    feature_category :source_code_management
+    feature_category :repository_services
     urgency :low
     sidekiq_options dead: false, retry: 6, status_expiration: Gitlab::Import::StuckImportJob::IMPORT_JOBS_EXPIRATION
 

@@ -306,6 +306,40 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
 
         include_context 'with requirement status refresh'
       end
+
+      context 'when status is not_applicable' do
+        subject(:service) do
+          described_class.new(current_user: user, control: control, project: project, status_value: 'not_applicable')
+        end
+
+        it 'updates the compliance requirement control status' do
+          expect { service.execute }
+            .to change { project_control_compliance_status.reload.status }.to('not_applicable')
+        end
+
+        it 'is successful' do
+          result = service.execute
+
+          expect(result.success?).to be true
+          expect(result.payload[:status]).to eq('not_applicable')
+        end
+
+        it 'audits the changes' do
+          service.execute
+
+          expect(::Gitlab::Audit::Auditor).to have_received(:audit).with(
+            name: 'compliance_control_status_not_applicable',
+            scope: project,
+            target: project_control_compliance_status,
+            message: "Changed compliance control status from 'pending' to 'not_applicable'",
+            author: user
+          )
+        end
+
+        it 'does not track any events' do
+          expect { service.execute }.not_to trigger_internal_events
+        end
+      end
     end
 
     context 'with invalid params' do

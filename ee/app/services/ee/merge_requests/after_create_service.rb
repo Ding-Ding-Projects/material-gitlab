@@ -16,28 +16,20 @@ module EE
             "Created merge request #{merge_request.title}")
         end
 
-        record_onboarding_progress(merge_request)
         merge_request.schedule_policy_synchronization
+        recheck_automatic_security_policy_bypass(merge_request)
         schedule_approval_notifications(merge_request)
         schedule_duo_code_review(merge_request)
+        schedule_auto_security_review(merge_request)
         track_usage_event if merge_request.project.has_approval_policy_rules?
         audit_security_policy_branch_bypass(merge_request)
-        publish_event(merge_request)
       end
 
       private
 
-      def publish_event(merge_request)
-        ::Gitlab::EventStore.publish(
-          ::MergeRequests::CreatedEvent.new(data: {
-            merge_request_id: merge_request.id
-          })
-        )
-      end
-
-      def record_onboarding_progress(merge_request)
-        ::Onboarding::ProgressService
-          .new(merge_request.target_project.namespace).execute(action: :merge_request_created)
+      override :cross_reference_note_author
+      def cross_reference_note_author(merge_request)
+        ::Ai::DuoWorkflows::AgentPresence.created_record_note_author(merge_request, current_user) || super
       end
 
       def schedule_approval_notifications(merge_request)
@@ -48,7 +40,12 @@ module EE
       def schedule_duo_code_review(merge_request)
         return unless merge_request.reviewers.duo_code_review_bot.any?
 
-        request_duo_code_review(merge_request)
+        request_duo_code_review(merge_request, level: params[:duo_code_review_depth])
+      end
+
+      # Starts the review assigned automatically on create once the diffs exist; the worker re-checks it applies.
+      def schedule_auto_security_review(merge_request)
+        schedule_automatic_security_review(merge_request) if params[:auto_security_review]
       end
 
       def track_usage_event

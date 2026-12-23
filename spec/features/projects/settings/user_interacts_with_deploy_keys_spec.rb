@@ -20,7 +20,7 @@ RSpec.describe "User interacts with deploy keys", :js, feature_category: :contin
         expect(page).to have_content(deploy_key.title)
 
         click_button('Enable')
-        expect(page).not_to have_content(deploy_key.title)
+        expect(page).to have_no_content(deploy_key.title)
 
         click_link('Enabled deploy keys')
         expect(page).to have_content(deploy_key.title)
@@ -125,7 +125,7 @@ RSpec.describe "User interacts with deploy keys", :js, feature_category: :contin
 
       click_button('Cancel')
 
-      expect(page).not_to have_css('[data-testid="crud-form"]')
+      expect(page).to have_no_css('[data-testid="crud-form"]')
     end
   end
 

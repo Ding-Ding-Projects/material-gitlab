@@ -1,15 +1,13 @@
 <script>
-import DuoWorkflowAction from 'ee/ai/shared/widgets/duo_workflow_action.vue';
+import FixPipelineAction from 'ee/ai/shared/widgets/fix_pipeline_action.vue';
 import { relativePathToAbsolute } from '~/lib/utils/url_utility';
 import { buildFixPipelineContext } from '~/ci/utils';
-import { FIX_PIPELINE_AGENT_PRIVILEGES } from '~/duo_agent_platform/constants';
 import { s__ } from '~/locale';
-import getFixPipelineWorkflowsQuery from '../queries/get_fix_pipeline_workflows.query.graphql';
 
 export default {
   name: 'MrWidgetPipelineDuoAction',
   components: {
-    DuoWorkflowAction,
+    FixPipelineAction,
   },
   props: {
     pipeline: {
@@ -29,29 +27,6 @@ export default {
       required: true,
     },
   },
-  apollo: {
-    workflows: {
-      query: getFixPipelineWorkflowsQuery,
-      skip() {
-        return !this.getPipelinePath;
-      },
-      variables() {
-        return {
-          projectPath: this.targetProjectFullPath,
-          search: this.getPipelinePath,
-        };
-      },
-      update(data) {
-        return data?.project?.duoWorkflowWorkflows?.edges ?? [];
-      },
-    },
-  },
-  data() {
-    return {
-      workflows: [],
-      agentFlowStarted: false,
-    };
-  },
   computed: {
     getPipelinePath() {
       if (this.pipeline?.path) {
@@ -69,37 +44,22 @@ export default {
     fixPipelineText() {
       return s__('Pipeline|Fix pipeline with Duo');
     },
-    isAlreadyRun() {
-      return this.agentFlowStarted || this.workflows.length > 0;
-    },
-    hoverMessage() {
-      return this.isAlreadyRun
-        ? s__(
-            'Pipeline|A Fix pipeline session is already running or completed for this pipeline. Push a new commit or re-run the pipeline to try again.',
-          )
-        : this.fixPipelineText;
-    },
   },
-  FIX_PIPELINE_AGENT_PRIVILEGES,
   SOURCE: 'merge_request_fix_pipeline',
 };
 </script>
 
 <template>
-  <div class="gl-pt-2">
-    <duo-workflow-action
-      workflow-definition="fix_pipeline/v1"
+  <div v-if="getPipelinePath" class="gl-pt-2">
+    <fix-pipeline-action
       :goal="getPipelinePath"
       :project-path="targetProjectFullPath"
-      :hover-message="hoverMessage"
+      :hover-message="fixPipelineText"
       :source-branch="sourceBranch"
-      :agent-privileges="$options.FIX_PIPELINE_AGENT_PRIVILEGES"
       :additional-context="getAdditionalContext"
       :source="$options.SOURCE"
-      :disabled="isAlreadyRun"
-      @agent-flow-started="agentFlowStarted = true"
     >
       {{ fixPipelineText }}
-    </duo-workflow-action>
+    </fix-pipeline-action>
   </div>
 </template>

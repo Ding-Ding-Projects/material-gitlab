@@ -8,12 +8,15 @@ module Ci
 
       self.table_name = "ci_sources_projects"
 
-      belongs_to :pipeline, class_name: "Ci::Pipeline", optional: false
-      belongs_to :source_project, class_name: "::Project", foreign_key: :source_project_id, optional: false
+      belongs_to :pipeline,
+        class_name: "Ci::Pipeline",
+        foreign_key: [:pipeline_id, :partition_id],
+        primary_key: [:id, :partition_id],
+        inverse_of: :source_project,
+        optional: false
+      belongs_to :source_project, class_name: "::Project", optional: false
 
       validates :pipeline_id, uniqueness: { scope: :source_project_id }
-
-      partitionable scope: :pipeline
     end
   end
 end

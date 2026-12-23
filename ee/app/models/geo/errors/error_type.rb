@@ -40,21 +40,6 @@ module Geo
           issues: ['https://gitlab.com/gitlab-org/gitlab/-/work_items/598514']
         },
         {
-          id: 2,
-          name: 'duplicate_registries',
-          severity: 'warning',
-          title: 'Duplicate registries',
-          description: 'The same model record is tracked by more than one registry row. ' \
-            'Registry rows are reconstructable, so the extra rows can be removed.',
-          site: 'secondary',
-          match_pattern: nil, # structural check, no failure-text pattern
-          resolvable: true,
-          resolve_strategy: 'remove_duplicate_registries',
-          docs: 'https://docs.gitlab.com/administration/geo/replication/troubleshooting/synchronization_verification/',
-          troubleshooting_links: [],
-          issues: []
-        },
-        {
           id: 3,
           name: 'orphaned_uploads',
           severity: 'warning',
@@ -62,7 +47,9 @@ module Geo
           description: 'Uploads on the primary whose owning model is missing fail ' \
             'verification and can never be checksummed. The upload records can be deleted.',
           site: 'primary',
-          match_pattern: 'The model which owns this upload is missing',
+          # Stops before the replicable name: partition replicators write their own, for example
+          # "project_upload", where the legacy upload replicator writes "upload".
+          match_pattern: 'The model which owns this',
           resolvable: true,
           resolve_strategy: 'delete_orphaned_uploads',
           docs: 'https://docs.gitlab.com/administration/geo/replication/troubleshooting/synchronization_verification/',
@@ -78,8 +65,9 @@ module Geo
             'storage, so Geo cannot checksum them. Secondaries report the same records as ' \
             '"The file is missing on the Geo primary site". Once you confirm the files are ' \
             'not recoverable, destroying the records propagates the deletion to every Geo ' \
-            'site. Uploads and job artifacts are destroyed by the resolution; other data ' \
-            'types are listed for manual cleanup.',
+            'site. Uploads and job artifacts are destroyed by the resolution. Other data ' \
+            'types are destroyed only when named in TYPES; otherwise they are listed for ' \
+            'manual cleanup.',
           site: 'primary',
           # Deliberately the "file does not exist" half of the "File is not checksummable"
           # family (Geo::Errors::ReplicableDoesNotExistError). The other half,
@@ -95,6 +83,28 @@ module Geo
             'synchronization_verification/#clean-up-inconsistencies',
           troubleshooting_links: [],
           issues: []
+        },
+        {
+          # id 5 is taken by gitmodules_url_disallowed in gitlab-org/gitlab!277433.
+          id: 6,
+          name: 'nesting_too_deep',
+          severity: 'critical',
+          title: 'Object pool chain is too deep',
+          description: 'On the secondary, a repository or object pool still borrows objects ' \
+            'from a pool it left on the primary, and later pools inherited that link. Once ' \
+            'the chain is deeper than the alternates Git follows, every sync of the ' \
+            'repositories below it fails, and the secondary keeps serving their last good ' \
+            'state. The resolution disconnects the chained pools oldest first, relinks each ' \
+            'repository to the pool Rails has for it, disconnects repositories Rails has no pool ' \
+            'for, and resyncs the failed registries.',
+          site: 'secondary',
+          match_pattern: 'ignoring alternate object stores, nesting too deep',
+          resolvable: true,
+          resolve_strategy: 'repair_object_pool_chains',
+          docs: 'https://docs.gitlab.com/administration/geo/replication/troubleshooting/' \
+            'synchronization_verification/',
+          troubleshooting_links: [],
+          issues: ['https://gitlab.com/gitlab-org/gitlab/-/work_items/639061']
         }
       ].freeze
 
@@ -112,6 +122,9 @@ module Geo
       # coerce them to strings.
       attribute :troubleshooting_links
       attribute :issues
+
+      validates :severity, inclusion: { in: SEVERITIES }
+      validates :site, inclusion: { in: SITES }
     end
   end
 end

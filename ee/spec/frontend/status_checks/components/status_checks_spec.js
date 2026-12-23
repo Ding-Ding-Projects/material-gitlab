@@ -1,8 +1,8 @@
 import { GlTable, GlIcon } from '@gitlab/ui';
 import { mount, shallowMount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import Actions from 'ee/status_checks/components/actions.vue';
 import Branch from 'ee/status_checks/components/branch.vue';
@@ -10,11 +10,10 @@ import ModalCreate from 'ee/status_checks/components/modal_create.vue';
 import ModalDelete from 'ee/status_checks/components/modal_delete.vue';
 import ModalUpdate from 'ee/status_checks/components/modal_update.vue';
 import StatusChecks, { i18n } from 'ee/status_checks/components/status_checks.vue';
-import createStore from 'ee/status_checks/store';
-import { SET_STATUS_CHECKS } from 'ee/status_checks/store/mutation_types';
+import { useStatusChecks } from 'ee/status_checks/store';
 import { stubComponent } from 'helpers/stub_component';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 const statusChecks = [
   { name: 'Foo', externalUrl: 'http://foo.com/api', protectedBranches: [], hmac: false },
@@ -27,13 +26,21 @@ const statusChecks = [
 ];
 
 describe('Status checks', () => {
+  let pinia;
   let store;
   let wrapper;
 
   const createWrapper = (mountFn = mount, { stubs = {} } = {}) => {
-    store = createStore();
+    pinia = createTestingPinia();
+    store = useStatusChecks();
+    store.$patch({
+      settings: {
+        projectId: '1',
+        statusChecksPath: '/api/v4/projects/1/external_approval_rules',
+      },
+    });
     wrapper = mountFn(StatusChecks, {
-      store,
+      global: { plugins: [pinia] },
       stubs,
     });
   };
@@ -57,10 +64,14 @@ describe('Status checks', () => {
       expect(findTable().exists()).toBe(true);
     });
 
-    it('renders the empty state when no status checks exist', () => {
-      createWrapper();
+    describe('when no status checks exist', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(findCell(0, 0).text()).toBe(i18n.emptyTableText);
+      it('renders the empty state', () => {
+        expect(findCell(0, 0).text()).toBe(i18n.emptyTableText);
+      });
     });
 
     it('passes correct props to CRUD component', () => {
@@ -87,7 +98,7 @@ describe('Status checks', () => {
   describe('Table', () => {
     beforeEach(() => {
       createWrapper();
-      store.commit(SET_STATUS_CHECKS, statusChecks);
+      store.$patch({ statusChecks });
     });
 
     it('renders the headers', () => {
@@ -127,93 +138,142 @@ describe('Status checks', () => {
   describe('Delete modal filling', () => {
     beforeEach(() => {
       createWrapper();
-      store.commit(SET_STATUS_CHECKS, statusChecks);
+      store.$patch({ statusChecks });
     });
 
-    it('opens the delete modal with the correct status check when a remove button is clicked', async () => {
-      const statusCheck = findActions(0, 1).props('statusCheck');
+    describe('when a remove button is clicked', () => {
+      let statusCheck;
 
-      await findActions(0, 1).vm.$emit('open-delete-modal', statusCheck);
+      beforeEach(async () => {
+        statusCheck = findActions(0, 1).props('statusCheck');
 
-      expect(findDeleteModal().props('statusCheck')).toStrictEqual(statusCheck);
-    });
-
-    it('updates the status check prop for the delete modal when another remove button is clicked', async () => {
-      const statusCheck = findActions(1, 1).props('statusCheck');
-
-      await findActions(0, 1).vm.$emit('open-delete-modal', findActions(0, 1).props('statusCheck'));
-      await findActions(1, 1).vm.$emit('open-delete-modal', statusCheck);
-
-      expect(findDeleteModal().props('statusCheck')).toStrictEqual(statusCheck);
-    });
-
-    it('shows modal when clicked', async () => {
-      const mockDeleteModalShow = jest.fn();
-
-      createWrapper(mount, {
-        stubs: {
-          ModalDelete: stubComponent(ModalDelete, {
-            props: {
-              modalId: 'some-modal-id',
-            },
-            methods: {
-              show: mockDeleteModalShow,
-            },
-          }),
-        },
+        await findActions(0, 1).vm.$emit('open-delete-modal', statusCheck);
       });
-      store.commit(SET_STATUS_CHECKS, statusChecks);
 
-      await nextTick();
-      await findActions(0, 1).vm.$emit('open-delete-modal');
+      it('opens the delete modal with the correct status check', () => {
+        expect(findDeleteModal().props('statusCheck')).toStrictEqual(statusCheck);
+      });
+    });
 
-      expect(mockDeleteModalShow).toHaveBeenCalled();
+    describe('when another remove button is clicked', () => {
+      let statusCheck;
+
+      beforeEach(async () => {
+        statusCheck = findActions(1, 1).props('statusCheck');
+
+        await findActions(0, 1).vm.$emit(
+          'open-delete-modal',
+          findActions(0, 1).props('statusCheck'),
+        );
+
+        await findActions(1, 1).vm.$emit('open-delete-modal', statusCheck);
+      });
+
+      it('updates the status check prop for the delete modal', () => {
+        expect(findDeleteModal().props('statusCheck')).toStrictEqual(statusCheck);
+      });
+    });
+
+    describe('when clicked', () => {
+      let mockDeleteModalShow;
+
+      beforeEach(async () => {
+        mockDeleteModalShow = jest.fn();
+
+        createWrapper(mount, {
+          stubs: {
+            ModalDelete: stubComponent(ModalDelete, {
+              props: {
+                modalId: 'some-modal-id',
+              },
+              methods: {
+                show: mockDeleteModalShow,
+              },
+            }),
+          },
+        });
+
+        store.$patch({ statusChecks });
+
+        await nextTick();
+
+        await findActions(0, 1).vm.$emit('open-delete-modal');
+      });
+
+      it('shows modal', () => {
+        expect(mockDeleteModalShow).toHaveBeenCalled();
+      });
     });
   });
 
   describe('Update modal filling', () => {
     beforeEach(() => {
       createWrapper(mount, { stubs: { StatusCheckForm: true } });
-      store.commit(SET_STATUS_CHECKS, statusChecks);
+      store.$patch({ statusChecks });
     });
 
-    it('opens the update modal with the correct status check when an edit button is clicked', async () => {
-      const statusCheck = findActions(0, 1).props('statusCheck');
+    describe('when an edit button is clicked', () => {
+      let statusCheck;
 
-      await findActions(0, 1).vm.$emit('open-update-modal', statusCheck);
+      beforeEach(async () => {
+        statusCheck = findActions(0, 1).props('statusCheck');
 
-      expect(findUpdateModal().props('statusCheck')).toStrictEqual(statusCheck);
-    });
-
-    it('updates the status check prop for the update modal when another edit button is clicked', async () => {
-      const statusCheck = findActions(1, 1).props('statusCheck');
-
-      await findActions(0, 1).vm.$emit('open-update-modal', findActions(0, 1).props('statusCheck'));
-      await findActions(1, 1).vm.$emit('open-update-modal', statusCheck);
-
-      expect(findUpdateModal().props('statusCheck')).toStrictEqual(statusCheck);
-    });
-
-    it('shows modal when clicked', async () => {
-      const mockUpdateModalShow = jest.fn();
-      createWrapper(mount, {
-        stubs: {
-          ModalUpdate: stubComponent(ModalUpdate, {
-            props: {
-              modalId: 'modal-update',
-            },
-            methods: {
-              show: mockUpdateModalShow,
-            },
-          }),
-        },
+        await findActions(0, 1).vm.$emit('open-update-modal', statusCheck);
       });
-      store.commit(SET_STATUS_CHECKS, statusChecks);
 
-      await nextTick();
-      await findActions(0, 1).vm.$emit('open-update-modal');
+      it('opens the update modal with the correct status check', () => {
+        expect(findUpdateModal().props('statusCheck')).toStrictEqual(statusCheck);
+      });
+    });
 
-      expect(mockUpdateModalShow).toHaveBeenCalled();
+    describe('when another edit button is clicked', () => {
+      let statusCheck;
+
+      beforeEach(async () => {
+        statusCheck = findActions(1, 1).props('statusCheck');
+
+        await findActions(0, 1).vm.$emit(
+          'open-update-modal',
+          findActions(0, 1).props('statusCheck'),
+        );
+
+        await findActions(1, 1).vm.$emit('open-update-modal', statusCheck);
+      });
+
+      it('updates the status check prop for the update modal', () => {
+        expect(findUpdateModal().props('statusCheck')).toStrictEqual(statusCheck);
+      });
+    });
+
+    describe('when clicked', () => {
+      let mockUpdateModalShow;
+
+      beforeEach(async () => {
+        mockUpdateModalShow = jest.fn();
+
+        createWrapper(mount, {
+          stubs: {
+            ModalUpdate: stubComponent(ModalUpdate, {
+              props: {
+                modalId: 'modal-update',
+              },
+              methods: {
+                show: mockUpdateModalShow,
+              },
+            }),
+          },
+        });
+
+        store.$patch({ statusChecks });
+
+        await nextTick();
+
+        await findActions(0, 1).vm.$emit('open-update-modal');
+      });
+
+      it('shows modal', () => {
+        expect(mockUpdateModalShow).toHaveBeenCalled();
+      });
     });
   });
 });

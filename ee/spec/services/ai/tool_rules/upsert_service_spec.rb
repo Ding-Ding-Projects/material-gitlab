@@ -44,7 +44,7 @@ RSpec.describe Ai::ToolRules::UpsertService, feature_category: :ai_agents do
             author: current_user,
             scope: namespace,
             target: rule,
-            message: "Created tool rule for create_issue: web_access=allow, local_access=, background_access="
+            message: 'Created tool rule for create_issue: web_access=allow, local_access=, background_access='
           )
         )
 
@@ -62,6 +62,19 @@ RSpec.describe Ai::ToolRules::UpsertService, feature_category: :ai_agents do
 
         expect(service.execute).to be_success
         expect(rule.reload.background_access).to eq('deny')
+      end
+    end
+
+    context 'when messaging_access is set' do
+      let(:params) { { messaging_access: :deny } }
+
+      it 'persists messaging_access and records it in the created audit message', :aggregate_failures do
+        expect(Gitlab::Audit::Auditor).to receive(:audit).with(
+          hash_including(message: a_string_ending_with(', messaging_access=deny'))
+        )
+
+        expect(service.execute).to be_success
+        expect(rule.reload.messaging_access).to eq('deny')
       end
     end
 
@@ -145,6 +158,42 @@ RSpec.describe Ai::ToolRules::UpsertService, feature_category: :ai_agents do
       end
     end
 
+    context 'when an existing rule changes messaging_access' do
+      let(:existing_rule) do
+        create(:ai_tool_rule, namespace: namespace, tool_name: 'create_issue', web_access: :deny)
+      end
+
+      let(:rule) { existing_rule }
+      let(:params) { { messaging_access: :allow } }
+
+      it 'records messaging_access in the updated audit message and details', :aggregate_failures do
+        expect(Gitlab::Audit::Auditor).to receive(:audit).with(
+          hash_including(
+            name: 'ai_tool_rule_updated',
+            message: 'Updated tool rule for create_issue: messaging_access unset->allow',
+            additional_details: hash_including(messaging_access_from: nil, messaging_access_to: 'allow')
+          )
+        )
+
+        expect(service.execute).to be_success
+        expect(existing_rule.reload).to have_attributes(web_access: 'deny', messaging_access: 'allow')
+      end
+
+      context 'when unsetting it' do
+        let(:existing_rule) do
+          create(:ai_tool_rule, namespace: namespace, tool_name: 'create_issue', web_access: :deny,
+            messaging_access: :allow)
+        end
+
+        let(:params) { { unset_access_types: [:messaging_access] } }
+
+        it 'keeps the rule and clears only messaging_access' do
+          expect(service.execute).to be_success
+          expect(existing_rule.reload).to have_attributes(web_access: 'deny', messaging_access: nil)
+        end
+      end
+    end
+
     context 'when both web_access and local_access change' do
       let(:existing_rule) do
         create(:ai_tool_rule, namespace: namespace, tool_name: 'create_issue', web_access: :allow, local_access: :allow)
@@ -197,6 +246,109 @@ RSpec.describe Ai::ToolRules::UpsertService, feature_category: :ai_agents do
         service.execute
         expect(rule.local_access).to eq('deny')
         expect(rule.web_access).to be_nil
+      end
+    end
+
+    context 'when unsetting access types' do
+      let(:existing_rule) do
+        create(:ai_tool_rule, namespace: namespace, tool_name: 'create_issue', web_access: :deny, local_access: :ask)
+      end
+
+      let(:rule) { existing_rule }
+
+      context 'when another access type stays set' do
+        let(:params) { { unset_access_types: [:web_access] } }
+
+        it 'clears the access type and keeps the rule', :aggregate_failures do
+          expect(service.execute).to be_success
+          expect(existing_rule.reload).to have_attributes(web_access: nil, local_access: 'ask')
+        end
+
+        it 'emits an updated audit event' do
+          expect(Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(
+              name: 'ai_tool_rule_updated',
+              message: 'Updated tool rule for create_issue: web_access deny->unset'
+            )
+          )
+
+          service.execute
+        end
+      end
+
+      context 'when every access type ends up unset' do
+        let(:params) { { unset_access_types: [:web_access, :local_access] } }
+
+        it 'deletes the rule', :aggregate_failures do
+          existing_rule
+
+          expect { expect(service.execute).to be_success }.to change { Ai::ToolRule.count }.by(-1)
+        end
+
+        it 'emits an updated audit event with every cleared access type' do
+          expect(Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(
+              name: 'ai_tool_rule_updated',
+              target: existing_rule,
+              message: 'Updated tool rule for create_issue: web_access deny->unset, local_access ask->unset',
+              additional_details: hash_including(
+                web_access_from: 'deny',
+                web_access_to: nil,
+                local_access_from: 'ask',
+                local_access_to: nil
+              )
+            )
+          )
+
+          service.execute
+        end
+      end
+
+      context 'when a value is set and the rest is unset' do
+        let(:params) { { local_access: :deny, unset_access_types: [:web_access] } }
+
+        it 'applies both', :aggregate_failures do
+          expect(service.execute).to be_success
+          expect(existing_rule.reload).to have_attributes(web_access: nil, local_access: 'deny')
+        end
+      end
+
+      context 'when the same access type is set and unset' do
+        let(:params) { { web_access: :allow, unset_access_types: [:web_access] } }
+
+        it 'returns an error without changing the rule', :aggregate_failures do
+          response = service.execute
+
+          expect(response).to be_error
+          expect(response.message).to eq('An access type cannot be both set and unset')
+          expect(existing_rule.reload.web_access).to eq('deny')
+        end
+      end
+
+      context 'when an unset name is not an access type' do
+        let(:params) { { unset_access_types: [:project_id] } }
+
+        it 'returns an error without changing the rule', :aggregate_failures do
+          response = service.execute
+
+          expect(response).to be_error
+          expect(response.message).to eq('Only access types can be unset')
+          expect(existing_rule.reload.project_id).to be_nil
+        end
+      end
+
+      context 'when the rule does not exist yet' do
+        let(:rule) do
+          Ai::ToolRule.find_or_initialize_for_namespace(namespace_id: namespace.id, tool_name: 'create_issue')
+        end
+
+        let(:params) { { unset_access_types: [:web_access] } }
+
+        it 'succeeds without creating a rule or an audit event', :aggregate_failures do
+          expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          expect { expect(service.execute).to be_success }.not_to change { Ai::ToolRule.count }
+        end
       end
     end
 
@@ -258,7 +410,6 @@ RSpec.describe Ai::ToolRules::UpsertService, feature_category: :ai_agents do
       let(:params) { { web_access: :deny } }
 
       before do
-        stub_feature_flags(gitlab_duo_governance_settings: true)
         allow(project).to receive(:duo_features_enabled).and_return(true)
       end
 

@@ -18,7 +18,7 @@ module Security
       def perform(group_id, current_user_id)
         group = Group.find_by_id(group_id) || return
 
-        return unless group.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(group, :security_orchestration_policies)
 
         group.all_project_ids.each_batch(of: BATCH_SIZE) do |projects|
           Security::Policies::GroupProjectTransferWorker.bulk_perform_async_with_contexts(

@@ -20,17 +20,16 @@ module Ai
 
       def default_model
         return unless user_selection_available?
-        return decorator.default_model unless allowlist_feature_enabled?
 
-        model_for(feature_setting.currently_chosen_model_ref(model_definition_parser))
+        preferred_default_model
       end
 
       def selectable_models
         return [] unless user_selection_available?
-        return decorator.selectable_models unless allowlist_feature_enabled?
 
-        allowed_refs = feature_setting.effective_allowed_model_refs(model_definition_parser)
-        decorator.selectable_models.select { |model| allowed_refs.include?(model[:ref]) }
+        # Credit-gated models stay in the list so that the picker can badge them and
+        # offer a purchase path, rather than hiding a model the namespace could buy.
+        allowed_selectable_models
       end
       strong_memoize_attr :selectable_models
 
@@ -41,24 +40,76 @@ module Ai
         model_for(feature_setting.offered_model_ref)
       end
 
-      def do_not_consider_user_selected_model?(user_selected_model_identifier)
-        return true unless feature_setting
-        return true unless agentic_chat_feature?
+      # Refs that model requests outside the picker must stay within, or nil when unrestricted.
+      # Without model definitions the default ref is unknown, so only stored refs remain (possibly none).
+      def enforced_model_refs
+        return unless feature_setting
+        return unless allowlist_feature_enabled?
 
-        effectively_pinned? ||
-          !user_selected_model_allowed?(user_selected_model_identifier)
+        feature_setting.effective_allowed_model_refs(model_definition_parser)
+      end
+
+      def do_not_consider_user_selected_model?(user_selected_model_identifier)
+        !user_selected_model_eligible?(user_selected_model_identifier) ||
+          credit_gated?(user_selected_model_identifier)
+      end
+
+      def credit_gated?(model_ref)
+        credit_gate.gated?(model_ref) { model_definition_parser }
+      end
+
+      def user_selected_model_credit_gated?(model_ref)
+        user_selected_model_eligible?(model_ref) && credit_gated?(model_ref)
       end
 
       private
 
       attr_reader :current_user, :feature_setting
 
+      def user_selected_model_eligible?(model_ref)
+        return false unless feature_setting && agentic_chat_feature?
+        return false if effectively_pinned?
+
+        user_selected_model_allowed?(model_ref)
+      end
+
       # The admin's chosen model is a hard pin (disabling user selection) only when
       # the allowlist is not active. With the allowlist on it is just a default, so
       # user selection stays enabled and the pick is validated against the allowlist.
       def effectively_pinned?
+        return false if credit_gated?(feature_setting.try(:offered_model_ref))
+
         feature_setting.pinned_model? && !allowlist_feature_enabled?
       end
+
+      def preferred_default_model
+        model = chosen_default_model
+        return model unless credit_gated?(model&.dig(:ref))
+
+        catalog_default_ref = decorator.default_model.to_h[:ref]
+        offered = allowed_selectable_models.reject { |offered_model| credit_gated?(offered_model[:ref]) }
+
+        offered.find { |offered_model| offered_model[:ref] == catalog_default_ref } || offered.first
+      end
+
+      def chosen_default_model
+        return decorator.default_model unless allowlist_feature_enabled?
+
+        chosen_ref = feature_setting.currently_chosen_model_ref(model_definition_parser)
+        model_for(chosen_ref)
+      end
+
+      def allowed_selectable_models
+        return decorator.selectable_models unless allowlist_feature_enabled?
+
+        allowed_refs = feature_setting.effective_allowed_model_refs(model_definition_parser)
+        decorator.selectable_models.select { |model| allowed_refs.include?(model[:ref]) }
+      end
+
+      def credit_gate
+        ::Ai::ModelSelection::CreditGate.new(feature_setting.try(:namespace))
+      end
+      strong_memoize_attr :credit_gate
 
       def allowlist_feature_available?
         feature_setting.model_allowlist_supported?
@@ -99,7 +150,8 @@ module Ai
         return unless model_definitions
 
         ::Gitlab::Graphql::Representation::ModelSelection::FeatureSetting
-          .decorate([feature_setting], model_definitions: model_definitions, current_user: current_user)
+          .decorate([feature_setting],
+            model_definitions: model_definitions, current_user: current_user, credit_gate: credit_gate)
           .find { |object| object.feature_setting&.feature&.to_sym == feature_setting.feature.to_sym }
       end
       strong_memoize_attr :decorator

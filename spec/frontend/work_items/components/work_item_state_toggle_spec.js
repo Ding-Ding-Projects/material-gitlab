@@ -1,10 +1,12 @@
 import { GlButton, GlLink } from '@gitlab/ui';
+import { cloneDeep } from 'lodash-es';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { TEST_HOST } from 'helpers/test_constants';
 import { mockTracking } from 'helpers/tracking_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import WorkItemStateToggle from '~/work_items/components/work_item_state_toggle.vue';
 import {
   STATE_EVENT_CLOSE,
@@ -23,18 +25,14 @@ import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.grap
 import workItemLinkedItemsQuery from '~/work_items/graphql/work_item_linked_items.query.graphql';
 import workItemOpenChildCountQuery from '~/work_items/graphql/open_child_count.query.graphql';
 import {
-  updateWorkItemMutationResponse,
+  updateWorkItemMutationResponseFactory,
   mockBlockedByLinkedItem,
   mockBlockedByOpenAndClosedLinkedItems,
+  mockLinkedItemChildFeatures,
   workItemByIidResponseFactory,
-  workItemBlockedByLinkedItemsResponse,
   workItemBlockedByLinkedItemsResponseWithFeatures,
-  workItemNoBlockedByLinkedItemsResponse,
   workItemNoBlockedByLinkedItemsResponseWithFeatures,
-  workItemsClosedAndOpenLinkedItemsResponse,
-  mockOpenChildrenCount,
   mockOpenChildrenCountWithFeatures,
-  mockNoOpenChildrenCount,
   mockNoOpenChildrenCountWithFeatures,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
@@ -48,13 +46,44 @@ describe('Work Item State toggle button component', () => {
   Vue.use(VueApollo);
 
   const workItemQueryResponse = workItemByIidResponseFactory();
+  const closedAndOpenLinkedItemsResponse = {
+    data: {
+      namespace: {
+        __typename: 'Namespace',
+        id: 'gid://gitlab/Group/1',
+        workItem: {
+          id: 'gid://gitlab/WorkItem/2',
+          features: {
+            linkedItems: {
+              ...mockBlockedByOpenAndClosedLinkedItems,
+              linkedItems: {
+                ...mockBlockedByOpenAndClosedLinkedItems.linkedItems,
+                nodes: mockBlockedByOpenAndClosedLinkedItems.linkedItems.nodes.map((node) => ({
+                  ...node,
+                  workItem: { ...node.workItem, features: mockLinkedItemChildFeatures },
+                })),
+              },
+            },
+            __typename: 'WorkItemFeatures',
+          },
+          __typename: 'WorkItem',
+        },
+      },
+    },
+  };
 
-  const mutationSuccessHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
+  const mutationSuccessHandler = jest
+    .fn()
+    .mockResolvedValue(updateWorkItemMutationResponseFactory());
   const querySuccessHander = jest.fn().mockResolvedValue(workItemQueryResponse);
   const workItemBlockedByItemsSuccessHandler = jest
     .fn()
-    .mockResolvedValue(workItemNoBlockedByLinkedItemsResponse);
-  const openChildCountSuccessHandler = jest.fn().mockResolvedValue(mockNoOpenChildrenCount);
+    .mockResolvedValue(workItemNoBlockedByLinkedItemsResponseWithFeatures);
+  const openChildCountSuccessHandler = jest
+    .fn()
+    .mockResolvedValue(mockNoOpenChildrenCountWithFeatures);
+
+  const blockedByResponseForGuard = cloneDeep(workItemBlockedByLinkedItemsResponseWithFeatures);
 
   const findStateToggleButton = () => wrapper.findComponent(GlButton);
   const findBlockedByModal = () => wrapper.findByTestId('blocked-by-issues-modal');
@@ -74,9 +103,10 @@ describe('Work Item State toggle button component', () => {
     hasComment = false,
     disabled = false,
     parentId = null,
-    provide = {},
+    beforeCommentSubmit = undefined,
+    mountFn = shallowMountExtended,
   } = {}) => {
-    wrapper = shallowMountExtended(WorkItemStateToggle, {
+    wrapper = mountFn(WorkItemStateToggle, {
       apolloProvider: createMockApollo([
         [updateWorkItemMutation, mutationHandler],
         [workItemByIidQuery, querySuccessHander],
@@ -93,21 +123,25 @@ describe('Work Item State toggle button component', () => {
         hasComment,
         disabled,
         parentId,
+        ...(beforeCommentSubmit && { beforeCommentSubmit }),
       },
-      provide,
     });
   };
 
-  it('disables button when disabled prop is set', () => {
-    createComponent({
-      disabled: true,
+  describe('when disabled prop is set', () => {
+    beforeEach(() => {
+      createComponent({
+        disabled: true,
+      });
     });
 
-    expect(findStateToggleButton().props('disabled')).toBe(true);
+    it('disables button', () => {
+      expect(findStateToggleButton().props('disabled')).toBe(true);
+    });
   });
 
   describe('work item State button text', () => {
-    it.each`
+    describe.each`
       workItemState   | workItemType                      | buttonText
       ${STATE_OPEN}   | ${WORK_ITEM_TYPE_NAME_TASK}       | ${'Close task'}
       ${STATE_CLOSED} | ${WORK_ITEM_TYPE_NAME_TASK}       | ${'Reopen task'}
@@ -116,15 +150,19 @@ describe('Work Item State toggle button component', () => {
       ${STATE_OPEN}   | ${WORK_ITEM_TYPE_NAME_KEY_RESULT} | ${'Close key result'}
       ${STATE_CLOSED} | ${WORK_ITEM_TYPE_NAME_KEY_RESULT} | ${'Reopen key result'}
     `(
-      'is "$buttonText" when "$workItemType" state is "$workItemState"',
+      'when "$workItemType" state is "$workItemState"',
       ({ workItemState, workItemType, buttonText }) => {
-        createComponent({ workItemState, workItemType });
+        beforeEach(() => {
+          createComponent({ workItemState, workItemType });
+        });
 
-        expect(findStateToggleButton().text()).toBe(buttonText);
+        it('has the matching button text', () => {
+          expect(findStateToggleButton().text()).toBe(buttonText);
+        });
       },
     );
 
-    it.each`
+    describe.each`
       workItemState   | workItemType                      | buttonText
       ${STATE_OPEN}   | ${WORK_ITEM_TYPE_NAME_TASK}       | ${'Comment and close task'}
       ${STATE_CLOSED} | ${WORK_ITEM_TYPE_NAME_TASK}       | ${'Comment and reopen task'}
@@ -133,11 +171,15 @@ describe('Work Item State toggle button component', () => {
       ${STATE_OPEN}   | ${WORK_ITEM_TYPE_NAME_KEY_RESULT} | ${'Comment and close key result'}
       ${STATE_CLOSED} | ${WORK_ITEM_TYPE_NAME_KEY_RESULT} | ${'Comment and reopen key result'}
     `(
-      'is "$buttonText" when "$workItemType" state is "$workItemState" and hasComment is true',
+      'when "$workItemType" state is "$workItemState" and hasComment is true',
       ({ workItemState, workItemType, buttonText }) => {
-        createComponent({ workItemState, workItemType, hasComment: true });
+        beforeEach(() => {
+          createComponent({ workItemState, workItemType, hasComment: true });
+        });
 
-        expect(findStateToggleButton().text()).toBe(buttonText);
+        it('has the matching button text', () => {
+          expect(findStateToggleButton().text()).toBe(buttonText);
+        });
       },
     );
   });
@@ -175,24 +217,140 @@ describe('Work Item State toggle button component', () => {
       );
     });
 
-    it('emits `submit-comment` when hasComment is true', async () => {
-      createComponent({ hasComment: true });
+    describe('when hasComment is true', () => {
+      beforeEach(async () => {
+        createComponent({ hasComment: true });
+        findStateToggleButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      findStateToggleButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(wrapper.emitted('submit-comment')).toBeDefined();
+      it('emits `submit-comment`', () => {
+        expect(wrapper.emitted('submit-comment')).toBeDefined();
+      });
     });
 
-    it('emits an error message when the mutation was unsuccessful', async () => {
-      createComponent({ mutationHandler: jest.fn().mockRejectedValue('Error!') });
+    describe('with a `beforeCommentSubmit` guard', () => {
+      describe('when the guard resolves false', () => {
+        let beforeCommentSubmit;
+        let mutationHandler;
 
-      findStateToggleButton().vm.$emit('click');
-      await waitForPromises();
+        beforeEach(async () => {
+          beforeCommentSubmit = jest.fn().mockResolvedValue(false);
+          mutationHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponseFactory());
+          createComponent({ hasComment: true, beforeCommentSubmit, mutationHandler });
+          await waitForPromises();
+          findStateToggleButton().vm.$emit('click');
+          await waitForPromises();
+        });
 
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Task. Please try again.'],
-      ]);
+        it('does not update or emit', () => {
+          expect(beforeCommentSubmit).toHaveBeenCalledTimes(1);
+          expect(mutationHandler).not.toHaveBeenCalled();
+          expect(wrapper.emitted('submit-comment')).toBeUndefined();
+          expect(wrapper.emitted('work-item-state-updated')).toBeUndefined();
+        });
+      });
+
+      describe('when the guard resolves true', () => {
+        let mutationHandler;
+
+        beforeEach(async () => {
+          const beforeCommentSubmit = jest.fn().mockResolvedValue(true);
+          mutationHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponseFactory());
+          createComponent({ hasComment: true, beforeCommentSubmit, mutationHandler });
+          await waitForPromises();
+          findStateToggleButton().vm.$emit('click');
+          await waitForPromises();
+        });
+
+        it('updates and emits `submit-comment`', () => {
+          expect(mutationHandler).toHaveBeenCalledTimes(1);
+          expect(wrapper.emitted('submit-comment')).toHaveLength(1);
+        });
+      });
+
+      describe('when hasComment is false', () => {
+        let beforeCommentSubmit;
+        let mutationHandler;
+
+        beforeEach(async () => {
+          beforeCommentSubmit = jest.fn().mockResolvedValue(false);
+          mutationHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponseFactory());
+          createComponent({ hasComment: false, beforeCommentSubmit, mutationHandler });
+          await waitForPromises();
+          findStateToggleButton().vm.$emit('click');
+          await waitForPromises();
+        });
+
+        it('does not call the guard', () => {
+          expect(beforeCommentSubmit).not.toHaveBeenCalled();
+          expect(mutationHandler).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it.each`
+        scenario                | handlerKey                         | modalId
+        ${'blocked by items'}   | ${'workItemLinkedItemsHandler'}    | ${'blocked-by-issues-modal'}
+        ${'with open children'} | ${'workItemOpenChildCountHandler'} | ${'open-children-warning-modal'}
+      `(
+        'shows the confirmation modal only after the guard resolves true for $scenario',
+        async ({ handlerKey, modalId }) => {
+          const handlers = {
+            workItemLinkedItemsHandler: jest
+              .fn()
+              .mockResolvedValue(
+                handlerKey === 'workItemLinkedItemsHandler'
+                  ? blockedByResponseForGuard
+                  : workItemNoBlockedByLinkedItemsResponseWithFeatures,
+              ),
+            workItemOpenChildCountHandler: jest
+              .fn()
+              .mockResolvedValue(
+                handlerKey === 'workItemOpenChildCountHandler'
+                  ? mockOpenChildrenCountWithFeatures
+                  : mockNoOpenChildrenCountWithFeatures,
+              ),
+          };
+          const beforeCommentSubmit = jest
+            .fn()
+            .mockResolvedValueOnce(false)
+            .mockResolvedValue(true);
+          createComponent({
+            hasComment: true,
+            beforeCommentSubmit,
+            mountFn: mountExtended,
+            ...handlers,
+          });
+          await waitForPromises();
+          const findRenderedModal = () => document.getElementById(modalId);
+
+          findStateToggleButton().vm.$emit('click');
+          await waitForPromises();
+
+          expect(beforeCommentSubmit).toHaveBeenCalledTimes(1);
+          expect(findRenderedModal()).toBeNull();
+
+          findStateToggleButton().vm.$emit('click');
+          await waitForPromises();
+
+          expect(beforeCommentSubmit).toHaveBeenCalledTimes(2);
+          expect(findRenderedModal()).not.toBeNull();
+        },
+      );
+    });
+
+    describe('when the mutation was unsuccessful', () => {
+      beforeEach(async () => {
+        createComponent({ mutationHandler: jest.fn().mockRejectedValue('Error!') });
+        findStateToggleButton().vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('emits an error message', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Task. Please try again.'],
+        ]);
+      });
     });
 
     it('tracks editing the state', async () => {
@@ -212,18 +370,20 @@ describe('Work Item State toggle button component', () => {
     });
 
     describe('and the `parentId` prop is provided', () => {
-      it('calls the `updateCountsForParent` cache util when changing the state', async () => {
-        createComponent({ parentId: 'example-id' });
+      describe('when changing the state', () => {
+        beforeEach(async () => {
+          createComponent({ parentId: 'example-id' });
+          findStateToggleButton().vm.$emit('click');
+          await waitForPromises();
+        });
 
-        findStateToggleButton().vm.$emit('click');
-
-        await waitForPromises();
-
-        expect(updateCountsForParent).toHaveBeenCalledWith({
-          cache: expect.anything(Object),
-          parentId: 'example-id',
-          isClosing: true,
-          workItemType: WORK_ITEM_TYPE_NAME_TASK,
+        it('calls the `updateCountsForParent` cache util', () => {
+          expect(updateCountsForParent).toHaveBeenCalledWith({
+            cache: expect.anything(Object),
+            parentId: 'example-id',
+            isClosing: true,
+            workItemType: WORK_ITEM_TYPE_NAME_TASK,
+          });
         });
       });
     });
@@ -231,12 +391,16 @@ describe('Work Item State toggle button component', () => {
 
   describe('with blocking issues', () => {
     const blockers = mockBlockedByLinkedItem.linkedItems.nodes;
+    const blockedByResponse = cloneDeep(workItemBlockedByLinkedItemsResponseWithFeatures);
+    blockedByResponse.data.namespace.workItem.features.linkedItems.linkedItems.nodes.forEach(
+      ({ workItem }) => {
+        Object.assign(workItem, { webUrl: `${TEST_HOST}${workItem.webPath}` });
+      },
+    );
 
     beforeEach(async () => {
       createComponent({
-        workItemLinkedItemsHandler: jest
-          .fn()
-          .mockResolvedValue(workItemBlockedByLinkedItemsResponse),
+        workItemLinkedItemsHandler: jest.fn().mockResolvedValue(blockedByResponse),
       });
       await waitForPromises();
     });
@@ -262,9 +426,9 @@ describe('Work Item State toggle button component', () => {
         expect(findBlockedByModalLinkAt(index).text()).toBe(`#${blockers[index].workItem.iid}`);
       });
 
-      it('has url', () => {
+      it('links to `webPath`', () => {
         expect(findBlockedByModalLinkAt(index).attributes('href')).toBe(
-          blockers[index].workItem.webUrl,
+          blockers[index].workItem.webPath,
         );
       });
     });
@@ -273,9 +437,7 @@ describe('Work Item State toggle button component', () => {
       const blockersWithClosed = mockBlockedByOpenAndClosedLinkedItems.linkedItems.nodes;
 
       createComponent({
-        workItemLinkedItemsHandler: jest
-          .fn()
-          .mockResolvedValue(workItemsClosedAndOpenLinkedItemsResponse),
+        workItemLinkedItemsHandler: jest.fn().mockResolvedValue(closedAndOpenLinkedItemsResponse),
         workItemType: WORK_ITEM_TYPE_NAME_EPIC,
       });
       await waitForPromises();
@@ -289,7 +451,9 @@ describe('Work Item State toggle button component', () => {
   describe('with open child items', () => {
     beforeEach(async () => {
       createComponent({
-        workItemOpenChildCountHandler: jest.fn().mockResolvedValue(mockOpenChildrenCount),
+        workItemOpenChildCountHandler: jest
+          .fn()
+          .mockResolvedValue(mockOpenChildrenCountWithFeatures),
         workItemType: WORK_ITEM_TYPE_NAME_EPIC,
       });
       await waitForPromises();
@@ -302,62 +466,6 @@ describe('Work Item State toggle button component', () => {
     });
 
     it('has body text', () => {
-      expect(findOpenChildrenModal().text()).toContain(
-        'This epic has open child items. If you close this epic, they will remain open.',
-      );
-    });
-  });
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    const provide = { glFeatures: { workItemFeaturesField: true } };
-
-    it('passes useWorkItemFeatures as true to the linked items query', async () => {
-      const workItemLinkedItemsHandler = jest
-        .fn()
-        .mockResolvedValue(workItemNoBlockedByLinkedItemsResponseWithFeatures);
-      createComponent({ workItemLinkedItemsHandler, provide });
-      await waitForPromises();
-
-      expect(workItemLinkedItemsHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
-    });
-
-    it('passes useWorkItemFeatures as true to the open child count query', async () => {
-      const workItemOpenChildCountHandler = jest
-        .fn()
-        .mockResolvedValue(mockNoOpenChildrenCountWithFeatures);
-      createComponent({ workItemOpenChildCountHandler, provide });
-      await waitForPromises();
-
-      expect(workItemOpenChildCountHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
-    });
-
-    it('renders blocked-by modal when blockers are sourced from features.linkedItems', async () => {
-      const blockers = mockBlockedByLinkedItem.linkedItems.nodes;
-      createComponent({
-        workItemLinkedItemsHandler: jest
-          .fn()
-          .mockResolvedValue(workItemBlockedByLinkedItemsResponseWithFeatures),
-        provide,
-      });
-      await waitForPromises();
-
-      expect(findBlockedByModal().findAllComponents(GlLink)).toHaveLength(blockers.length);
-    });
-
-    it('triggers open-children modal when counts are sourced from features.hierarchy', async () => {
-      createComponent({
-        workItemOpenChildCountHandler: jest
-          .fn()
-          .mockResolvedValue(mockOpenChildrenCountWithFeatures),
-        workItemType: WORK_ITEM_TYPE_NAME_EPIC,
-        provide,
-      });
-      await waitForPromises();
-
       expect(findOpenChildrenModal().text()).toContain(
         'This epic has open child items. If you close this epic, they will remain open.',
       );

@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::TerraformModule::Package, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::TerraformModule::Package, feature_category: :package_registry do
   describe 'relationships' do
-    it do
+    it 'has one terraform_module_metadatum with package as its inverse' do
       is_expected.to have_one(:terraform_module_metadatum).inverse_of(:package)
         .class_name('Packages::TerraformModule::Metadatum')
     end

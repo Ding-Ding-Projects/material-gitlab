@@ -5,6 +5,11 @@ require 'spec_helper'
 RSpec.describe Search::Zoekt::IndexingTaskWorker, feature_category: :global_search do
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :delayed
 
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_repositories, :zoekt_tasks],
+    delay_by: 1.minute
+
+  it_behaves_like 'a Zoekt worker skipping the WAL health indicator', :zoekt_indexing_skip_wal_health_check
+
   it 'has the `until_executed` deduplicate strategy with correct options' do
     expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
     expect(described_class.get_deduplication_options).to include({ if_deduplicated: :reschedule_once })

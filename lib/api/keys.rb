@@ -11,12 +11,17 @@ module API
       desc 'Retrieve user by SSH key ID' do
         detail 'Retrieves user by SSH key ID. Administrators only.'
         success Entities::SSHKeyWithUser
+        failure [
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags ['keys']
       end
       params do
-        requires :id, types: [String, Integer], desc: 'The ID of an SSH key', documentation: { example: '2' }
+        requires :id, types: [String, Integer], desc: 'ID of the SSH key.', documentation: { example: '2' }
       end
-      route_setting :authorization, permissions: :read_ssh_key, boundary_type: :instance
+      route_setting :authorization, permissions: :read_ssh_key, boundary_type: :instance, assignable_when: [:admin]
       get ":id" do
         authenticated_as_admin!
 
@@ -26,12 +31,20 @@ module API
       end
 
       desc 'Retrieve user by SSH key fingerprint' do
-        detail 'Retrieves user by SSH key fingerprint. Administrators only.'
-        success Entities::UserWithAdmin
+        detail 'Retrieves user by SSH key or deploy key fingerprint. For a deploy key, the response also includes ' \
+          'the projects that use the key. Deploy keys are bound to the creating user. Administrators only.'
+        success [{ code: 200, model: Entities::SSHKeyWithUser }, { code: 200, model: Entities::DeployKeyWithUser }]
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags ['keys']
       end
       params do
-        requires :fingerprint, type: String, desc: 'The fingerprint of an SSH key',
+        requires :fingerprint, type: String, desc: 'Fingerprint of an SSH key or deploy key. URL-encode SHA256 ' \
+                                               'fingerprints: `/` is `%2F` and `:` is `%3A`.',
           documentation: { example: 'ba:81:59:68:d7:6c:cd:02:02:bf:6a:9b:55:4e:af:d1' }
       end
       route_setting :authorization, permissions: :read_ssh_key, boundary_type: :instance

@@ -3,7 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import Vue, { nextTick } from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { TEST_HOST } from 'helpers/test_constants';
@@ -502,20 +502,26 @@ describe('ee/protected_environments/edit_protected_environments_list.vue', () =>
     });
 
     describe('unprotect environment', () => {
-      it('unprotects an environment when emitted', async () => {
-        const [environment] = DEFAULT_ENVIRONMENTS;
+      describe('when the unprotect event is emitted', () => {
+        let environment;
 
-        mock.onDelete().reply(HTTP_STATUS_OK);
+        beforeEach(async () => {
+          [environment] = DEFAULT_ENVIRONMENTS;
 
-        await createComponent();
+          mock.onDelete().reply(HTTP_STATUS_OK);
 
-        findProtectedEnvironments().vm.$emit('unprotect', environment);
-        await waitForPromises();
+          await createComponent();
 
-        expect(mock.history.delete).toHaveLength(1);
+          findProtectedEnvironments().vm.$emit('unprotect', environment);
+          await waitForPromises();
+        });
 
-        const [{ url }] = mock.history.delete;
-        expect(url).toBe(`/api/v4/projects/8/protected_environments/${environment.name}`);
+        it('sends a delete request for the environment', () => {
+          expect(mock.history.delete).toHaveLength(1);
+
+          const [{ url }] = mock.history.delete;
+          expect(url).toBe(`/api/v4/projects/8/protected_environments/${environment.name}`);
+        });
       });
     });
   });

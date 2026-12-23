@@ -34,12 +34,14 @@ module EE
         field :epic_board, ::Types::Boards::EpicBoardType,
           null: true, description: 'Find a single epic board.',
           resolver: ::Resolvers::Boards::EpicBoardsResolver.single,
-          deprecated: { reason: 'Replaced by WorkItem type', milestone: '17.5' }
+          deprecated: { reason: 'Replaced by WorkItem type', milestone: '17.5' },
+          feature_category: :planning_views
 
         field :epic_boards, ::Types::Boards::EpicBoardType.connection_type,
           null: true,
           description: 'Find epic boards.', resolver: ::Resolvers::Boards::EpicBoardsResolver,
-          deprecated: { reason: 'Replaced by WorkItem type', milestone: '17.5' }
+          deprecated: { reason: 'Replaced by WorkItem type', milestone: '17.5' },
+          feature_category: :planning_views
 
         field :iterations, ::Types::IterationType.connection_type,
           null: true, description: 'Find iterations.',
@@ -62,9 +64,15 @@ module EE
         field :runner_cloud_provisioning,
           ::Types::Ci::RunnerCloudProvisioningType,
           null: true,
+          directives: granular_scope_directive(
+            permissions: [
+              :read_runner_cloud_provisioning_info, :read_runner_gke_provisioning_info,
+              :provision_cloud_runner, :provision_gke_runner
+            ],
+            boundary: :itself, boundary_type: :group, assignable_when: [:saas]),
           experiment: { milestone: '16.10' },
           description: 'Information used for provisioning the runner on a cloud provider. ' \
-                       'Returns `null` if the GitLab instance is not a SaaS instance.' do
+            'Returns `null` if the GitLab instance is not a SaaS instance.' do
           argument :provider, ::Types::Ci::RunnerCloudProviderEnum, required: true,
             description: 'Identifier of the cloud provider.'
           argument :cloud_project_id, ::Types::GoogleCloud::ProjectType, required: true,
@@ -80,7 +88,7 @@ module EE
         field :vulnerability_scanners, ::Types::VulnerabilityScannerType.connection_type,
           null: true,
           description: 'Vulnerability scanners reported on the project vulnerabilities of the group and ' \
-                       'its subgroups.',
+            'its subgroups.',
           resolver: ::Resolvers::Vulnerabilities::ScannersResolver
 
         field :vulnerability_identifier_search,
@@ -92,24 +100,32 @@ module EE
         field :vulnerability_namespace_statistic, ::Types::Security::VulnerabilityNamespaceStatisticType,
           null: true,
           description: 'Counts for each vulnerability severity in the group and its subgroups.',
-          authorize: :read_vulnerability_statistics,
-          skip_type_authorization: :read_vulnerability_statistics
+          authorize: :read_vulnerability,
+          skip_type_authorization: :read_vulnerability,
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :group)
 
         field :vulnerability_severities_count, ::Types::VulnerabilitySeveritiesCountType,
           null: true,
           description: 'Counts for each vulnerability severity in the group and its subgroups.',
-          resolver: ::Resolvers::VulnerabilitySeveritiesCountResolver
+          resolver: ::Resolvers::VulnerabilitySeveritiesCountResolver,
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :group)
 
         field :vulnerabilities_count_by_day, ::Types::VulnerabilitiesCountByDayType.connection_type,
           null: true,
           description: 'The historical number of vulnerabilities per day for the projects in the group and ' \
-                       'its subgroups.',
-          resolver: ::Resolvers::VulnerabilitiesCountPerDayResolver
+            'its subgroups.',
+          resolver: ::Resolvers::VulnerabilitiesCountPerDayResolver,
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :group)
 
         field :vulnerability_grades, [::Types::VulnerableProjectsByGradeType],
           null: true,
           description: 'Represents vulnerable project counts for each grade.',
-          resolver: ::Resolvers::VulnerabilitiesGradeResolver
+          resolver: ::Resolvers::VulnerabilitiesGradeResolver,
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :group)
 
         field :code_coverage_activities, ::Types::Ci::CodeCoverageActivityType.connection_type,
           null: true,
@@ -124,11 +140,25 @@ module EE
         field :billable_members_count, ::GraphQL::Types::Int,
           null: true,
           authorize: :read_billable_member,
-          description: 'Number of billable users in the group.' do
-            argument :requested_hosted_plan, String,
-              required: false,
-              description: 'Plan from which to get billable members.'
-          end
+          description: 'Number of billable users in the group. Rate-limited for each user and top-level group. ' \
+            'Each group in a query counts as one request. When the `enforce_billed_users_scan_rate_limits` ' \
+            'feature flag is enabled, requests over the limit return `null` and an error. When the flag is ' \
+            'disabled, requests are only logged.' do
+          argument :requested_hosted_plan, String,
+            required: false,
+            description: 'Plan from which to get billable members.'
+        end
+
+        field :gitlab_subscription, ::Types::GitlabSubscriptions::SubscriptionType,
+          null: true,
+          description: 'GitLab.com subscription of the group. ' \
+            'Returns `null` when the group has no subscription or on GitLab Self-Managed.',
+          authorize: :read_gitlab_subscription,
+          skip_type_authorization: :read_gitlab_subscription,
+          directives: granular_scope_directive(
+            permissions: :read_gitlab_subscription, boundary: :itself, boundary_type: :group
+          ),
+          experiment: { milestone: '19.6' }
 
         field :dora, ::Types::Analytics::Dora::GroupDoraType,
           null: true,
@@ -162,13 +192,6 @@ module EE
           deprecated: { reason: 'Use `externalAuditEventStreamingDestinations` with `gcpLogging` category instead',
                         milestone: '18.10' }
 
-        field :merge_request_violations,
-          ::Types::ComplianceManagement::MergeRequests::ComplianceViolationType.connection_type,
-          null: true,
-          description: 'Compliance violations reported on merge requests merged within the group.',
-          resolver: ::Resolvers::ComplianceManagement::MergeRequests::GroupComplianceViolationResolver,
-          authorize: :read_compliance_violations_report
-
         field :allow_stale_runner_pruning,
           ::GraphQL::Types::Boolean,
           null: false,
@@ -178,7 +201,7 @@ module EE
         field :enforce_free_user_cap,
           ::GraphQL::Types::Boolean,
           null: true,
-          authorize: :read_billing,
+          authorize: :read_gitlab_subscription,
           description: 'Indicates whether the group has limited users for a free plan.',
           method: :enforce_free_user_cap?
 
@@ -186,7 +209,9 @@ module EE
           ::Types::GitlabSubscriptions::PreviewBillableUserChangeType,
           null: true,
           complexity: 100,
-          description: 'Preview Billable User Changes',
+          description: 'Preview Billable User Changes. Rate limited per user. ' \
+            'Requests over the limit are only logged unless the ' \
+            '`preview_billable_user_change_rate_limit` feature flag is enabled.',
           resolver: ::Resolvers::GitlabSubscriptions::PreviewBillableUserChangeResolver
 
         field :contributions,
@@ -213,19 +238,21 @@ module EE
           extras: [:lookahead],
           experiment: { milestone: '16.11' }
 
-        field :ai_metrics_basic,
-          ::Types::Analytics::AiMetricsBasic::NamespaceMetricsType,
-          null: true,
-          description: 'AI-related metrics with three months of data retention.',
-          resolver: ::Resolvers::Analytics::AiMetricsBasic::NamespaceMetricsResolver,
-          extras: [:lookahead],
-          experiment: { milestone: '18.5' }
-
         field :ai_usage_data,
           ::Types::Analytics::AiUsage::AiUsageDataType,
           description: 'AI-related data.',
           resolver_method: :object,
           experiment: { milestone: '17.5' }
+
+        field :ai_catalog_items,
+          ::Types::Ai::Catalog::ItemInterface.connection_type,
+          null: false,
+          resolver: ::Resolvers::Ai::Catalog::GroupItemsResolver,
+          description: 'AI Catalog items available to the group. ' \
+            'This field can be resolved for only one group in any single request.',
+          experiment: { milestone: '19.6' } do
+            extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1)
+          end
 
         field :ai_governance_metrics,
           ::Types::Ai::Governance::MetricsType,
@@ -236,8 +263,24 @@ module EE
           complexity: 10,
           resolver: ::Resolvers::Ai::Governance::MetricsResolver,
           description: 'Aggregated AI governance dashboard metrics. Returns null when the ' \
-            '`ai_governance_dashboard` feature flag is disabled.',
+            '`ai_governance_dashboard` feature flag is disabled. ' \
+            'Also returns null when the `ai_governance_session_gate` feature flag is enabled ' \
+            'and AI Governance is off.',
           experiment: { milestone: '19.3' }
+
+        field :ai_governance_tool_calls,
+          ::Types::Ai::Governance::ToolCallsReportType,
+          null: true,
+          # Runs one aggregate query over the namespace hierarchy, so keep it
+          # expensive enough that it cannot be fanned out across a projects connection.
+          complexity: 10,
+          resolver: ::Resolvers::Ai::Governance::ToolCallsResolver,
+          description: 'Top tools invoked by AI agents, with invocation counts. ' \
+            'Returns null when the `ai_governance_dashboard` or `ai_governance_tool_calls` feature flag is disabled ' \
+            'or when ClickHouse is not enabled. ' \
+            'Also returns null when the `ai_governance_session_gate` feature flag is enabled ' \
+            'and AI Governance is off.',
+          experiment: { milestone: '19.5' }
 
         field :ai_user_metrics,
           ::Types::Analytics::AiMetrics::UserMetricsType.connection_type,
@@ -325,12 +368,12 @@ module EE
           null: true,
           resolver: ::Resolvers::Groups::SavedRepliesResolver,
           description: 'Saved replies available to the group. This field can only be resolved ' \
-                       'for one group in any single request.'
+            'for one group in any single request.'
 
         field :saved_reply,
           resolver: ::Resolvers::Groups::SavedReplyResolver,
           description: 'Saved reply in the group. This field can only ' \
-                       'be resolved for one group in any single request.'
+            'be resolved for one group in any single request.'
 
         field :value_stream_analytics,
           ::Types::Analytics::ValueStreamAnalyticsType,
@@ -360,9 +403,88 @@ module EE
           experiment: { milestone: '18.11' },
           description: 'Indicates if the tool approval for session setting is enforced for all subgroups.'
 
+        field :duo_auto_mode_enabled, GraphQL::Types::Boolean,
+          experiment: { milestone: '19.5' },
+          description: 'Indicates whether Duo Agent Platform auto mode is enabled for the group.'
+
+        field :lock_duo_auto_mode_enabled, GraphQL::Types::Boolean,
+          experiment: { milestone: '19.5' },
+          description: 'Indicates if the Duo Agent Platform auto mode setting is enforced for all subgroups.'
+
         field :duo_settings_path, GraphQL::Types::String,
           experiment: { milestone: '18.9' },
           description: 'Path of the group Duo settings page.'
+
+        # Complexity prices one call of these readiness fields. It is added once per
+        # connection, not per node, so FieldCallCount is what bounds the fan-out.
+        field :duo_workflow_runner_available, GraphQL::Types::Boolean,
+          null: true,
+          authorize: :duo_workflow,
+          complexity: 10,
+          experiment: { milestone: '19.6' },
+          description: 'Indicates whether the group has a runner that can pick up GitLab Duo ' \
+            'Agent Platform workloads. Resolved on request only, because it scans the runners ' \
+            'the group can use and their managers. ' \
+            'This field can be resolved for at most 10 groups in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
+
+        field :duo_workflow_usable_runner_type, GraphQL::Types::String,
+          null: true,
+          authorize: :duo_workflow,
+          complexity: 10,
+          experiment: { milestone: '19.6' },
+          description: 'Runner type (instance_type, group_type, or project_type) of the runner ' \
+            'that can pick up GitLab Duo Agent Platform workloads, or null when none can. ' \
+            'Shares its runner scan with duoWorkflowRunnerAvailable when both are requested. ' \
+            'This field can be resolved for at most 10 groups in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
+
+        field :duo_mcp_server_names, [GraphQL::Types::String],
+          null: true,
+          authorize: :read_ai_catalog_mcp_server,
+          complexity: 10,
+          experiment: { milestone: '19.6' },
+          description: "Names of the distinct MCP servers used by the group's configured agents, " \
+            'sorted alphabetically. Servers blocked for the group are not listed. ' \
+            "For a subgroup, names the servers of the top-level group's agents that are enabled for " \
+            'all of its projects when the `ai_catalog_group_inherited_consumers` feature flag is enabled ' \
+            'for the top-level group; null for a subgroup otherwise. ' \
+            'Resolved on request only, because it reads the configured ' \
+            'agents and their versions. ' \
+            'This field can be resolved for at most 10 groups in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
+
+        field :duo_workflow_status_check, ::Types::Ai::DuoWorkflows::GroupEnablementType,
+          null: true,
+          feature_category: :duo_agent_platform,
+          method: :itself,
+          experiment: { milestone: '19.8' },
+          scopes: [:api, :read_api, :ai_workflows],
+          description: 'GitLab Duo Agent Platform foundational flow settings of the group. ' \
+            'This field can be resolved for at most 10 groups in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
+
+        field :duo_workflow_workflows, ::Types::Ai::DuoWorkflows::WorkflowType.connection_type,
+          null: true,
+          feature_category: :duo_agent_platform,
+          experiment: { milestone: '19.8' },
+          description: 'Flows for the group, its subgroups, and their projects, ' \
+            'for all users (remote flows only). Returns no flows when the `dap_group_sessions_page` ' \
+            'feature flag is disabled. Sorting by status is not supported, `type` (other than ' \
+            '`non_foundational_chat_agents`) requires an `UPDATED_*` sort, `last` requires `before`, ' \
+            'and pages can start at most 1,000 flows in. With `type`, ' \
+            '`excludeTypes`, `excludeSourceTypes`, `environment`, `updatedAfter` with a `CREATED_*` sort, or ' \
+            '`search` (other than only session IDs) with an `UPDATED_*` sort, only flows created ' \
+            '(or, for `UPDATED_*` sorts, updated) in the last 30 days are returned, ' \
+            'unless `projectId`, `projectPath` or `ids` is set. ' \
+            'This field can be resolved for only one group in any single request.',
+          resolver: ::Resolvers::Ai::DuoWorkflows::WorkflowsResolver do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
 
         field :duo_workflow_session_artifacts,
           ::Types::Ai::DuoWorkflows::SessionArtifactType.connection_type,
@@ -371,6 +493,27 @@ module EE
           resolver: ::Resolvers::Ai::DuoWorkflows::GroupSessionArtifactsResolver,
           authorize: :read_agent_artifacts,
           experiment: { milestone: '19.1' }
+
+        field :ai_agent_identities,
+          ::Types::Ai::ExternalAgents::AgentIdentityType.connection_type,
+          null: true,
+          description: 'External agents connected to projects in the group and its subgroups through the ' \
+            'GitLab CLI, most recently synced first. ' \
+            'Returns none when the `ai_governance_session_gate` feature flag is enabled ' \
+            'and AI Governance is off.',
+          resolver: ::Resolvers::Ai::ExternalAgents::AgentIdentitiesResolver,
+          authorize: :read_agent_artifacts,
+          experiment: { milestone: '19.6' }
+
+        field :ai_governance_sessions,
+          ::Types::Ai::Governance::SessionType.connection_type,
+          null: true,
+          description: 'AI sessions for the group, from GitLab Duo and external agents. ' \
+            'Returns no sessions when the `ai_governance_session_gate` feature flag is enabled ' \
+            'and AI Governance is off.',
+          resolver: ::Resolvers::Ai::Governance::GroupSessionsResolver,
+          authorize: :read_agent_artifacts,
+          experiment: { milestone: '19.5' }
 
         field :pending_member_approvals,
           EE::Types::GitlabSubscriptions::MemberManagement::MemberApprovalType.connection_type,
@@ -405,7 +548,7 @@ module EE
           experiment: { milestone: '19.3' },
           resolver: ::Resolvers::Security::DependencyFirewallRuleActivityResolver,
           description: 'Dependency firewall per-rule block and warn activity for the group. ' \
-            'Available behind the `dependency_firewall_phase1` feature flag.'
+            'Available behind the `dependency_firewall_access` feature flag.'
 
         field :dependency_firewall_activity_summary,
           ::Types::Security::DependencyFirewallActivitySummaryType,
@@ -414,7 +557,18 @@ module EE
           experiment: { milestone: '19.3' },
           resolver: ::Resolvers::Security::DependencyFirewallActivitySummaryResolver,
           description: 'Aggregate dependency firewall activity totals for the group. ' \
-            'Available behind the `dependency_firewall_phase1` feature flag.'
+            'Available behind the `dependency_firewall_access` feature flag.'
+
+        field :dependency_firewall,
+          ::Types::Security::DependencyFirewallType,
+          null: true,
+          experiment: { milestone: '19.8' },
+          feature_category: :dependency_firewall,
+          description: 'Dependency firewall of the top-level group of the group. ' \
+            'Premium and Ultimate only. ' \
+            'Returns `null` for users without the Security Manager role or at least the Developer role ' \
+            'in the top-level group, outside GitLab.com, ' \
+            'or if the `dependency_firewall_access` or `dependency_firewall_plg_entry` feature flag is disabled.'
 
         field :components,
           [::Types::Sbom::ComponentType],
@@ -426,7 +580,7 @@ module EE
 
         field :component_versions,
           ::Types::Sbom::ComponentVersionType.connection_type,
-          null: false,
+          null: true,
           authorize: :read_dependency,
           description: 'Find software dependency versions by component name.',
           resolver: ::Resolvers::Sbom::ComponentVersionResolver,
@@ -436,13 +590,19 @@ module EE
           null: true,
           description: 'Custom fields configured for the group.',
           resolver: ::Resolvers::Issuables::CustomFieldsResolver,
-          experiment: { milestone: '17.5' }
+          experiment: { milestone: '17.5' },
+          directives: granular_scope_directive(
+            permissions: :read_custom_field, boundary: :itself, boundary_type: :group
+          )
 
         field :custom_field, ::Types::Issuables::CustomFieldType,
           null: true,
           description: 'A custom field configured for the group.',
           resolver: ::Resolvers::Issuables::CustomFieldResolver,
-          experiment: { milestone: '17.6' }
+          experiment: { milestone: '17.6' },
+          directives: granular_scope_directive(
+            permissions: :read_custom_field, boundary_argument: :id, boundary: :namespace, boundary_type: :group
+          )
 
         field :project_compliance_requirements_status,
           ::Types::ComplianceManagement::ComplianceFramework::ProjectRequirementStatusType.connection_type,
@@ -455,19 +615,31 @@ module EE
         field :analyzer_statuses, [::Types::Security::AnalyzerGroupStatusType],
           null: true,
           description: 'Status for all analyzers in the group.',
-          resolver: ::Resolvers::Security::AnalyzerGroupStatusResolver
+          resolver: ::Resolvers::Security::AnalyzerGroupStatusResolver,
+          scopes: [:api, :read_api, :ai_workflows],
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :group)
 
         field :security_categories, [::Types::Security::CategoryType],
           null: true,
           description: 'Security categories for the group.',
           resolver: ::Resolvers::Security::CategoryResolver
 
+        field :policy_store, ::Types::Govern::PolicyStoreType,
+          null: true,
+          resolver: ::Resolvers::Govern::PolicyStoreResolver,
+          complexity: 10,
+          experiment: { milestone: '19.4' },
+          description: 'Policy store catalogs. ' \
+            'Returns `null` when the policy store experiment is not active for the group.'
+
         field :available_security_scan_profiles, [::Types::Security::ScanProfileType],
           null: true,
           description: 'Security scan profiles available for the group.',
           authorize: :read_security_scan_profiles,
           experiment: { milestone: '18.8' },
-          resolver: ::Resolvers::Security::ScanProfilesResolver
+          resolver: ::Resolvers::Security::ScanProfilesResolver,
+          scopes: [:api, :read_api, :ai_workflows]
 
         field :compliance_requirement_control_coverage,
           ::Types::ComplianceManagement::ComplianceFramework::RequirementControlCoverageType,
@@ -518,7 +690,7 @@ module EE
           ::Types::Security::SecurityMetricsType,
           null: true,
           description: 'Security metrics.' \
-          'This feature is currently under development and not yet available for general use.',
+            'This feature is currently under development and not yet available for general use.',
           resolver: ::Resolvers::Security::SecurityMetricsResolver,
           experiment: { milestone: '18.2' }
 
@@ -527,8 +699,7 @@ module EE
           null: true,
           description: 'Compliance violations for the projects in a group and its subgroups.',
           resolver: ::Resolvers::ComplianceManagement::Projects::GroupViolationsResolver,
-          authorize: :read_compliance_violations_report,
-          experiment: { milestone: '18.1' }
+          authorize: :read_compliance_violations_report
 
         field :compliance_requirement_coverage,
           ::Types::ComplianceManagement::ComplianceFramework::RequirementCoverageType,
@@ -546,15 +717,21 @@ module EE
           authorize: :read_compliance_dashboard,
           experiment: { milestone: '18.2' }
 
-        field :knowledge_graph_enabled, GraphQL::Types::Boolean,
-          null: false,
-          description: 'Indicates whether the Knowledge Graph is enabled for the namespace.',
-          experiment: { milestone: '18.10' }
+        field :orbit,
+          resolver: ::Resolvers::Analytics::Orbit::NamespaceResolver,
+          directives: granular_scope_directive(permissions: :read_orbit, boundary: :user, boundary_type: :user),
+          scopes: ::Types::Analytics::Orbit::AI_WORKFLOW_SCOPES,
+          description: 'Orbit data of the group.',
+          experiment: { milestone: '19.5' }
 
-        field :knowledge_graph_available, GraphQL::Types::Boolean,
-          null: false,
-          description: 'Indicates whether the Knowledge Graph can be enabled for the namespace.',
-          experiment: { milestone: '19.0' }
+        field :anthropic_compliance_integration, ::Types::Ai::Compliance::Anthropic::IntegrationType,
+          null: true,
+          authorize: :read_anthropic_compliance_integration,
+          description: 'Anthropic Compliance integration of the top-level group. Returns null when no ' \
+            'Compliance Access Key is configured, for subgroups, when the ' \
+            '`claude_code_compliance_api_ingestion` feature flag is disabled, or when the user ' \
+            'cannot read the integration.',
+          experiment: { milestone: '19.6' }
 
         field :web_based_commit_signing_enabled,
           GraphQL::Types::Boolean,
@@ -570,6 +747,34 @@ module EE
         field :lock_ai_audit_events_storage_enabled, GraphQL::Types::Boolean,
           experiment: { milestone: '19.2' },
           description: 'Indicates whether AI audit events storage is enforced for all subgroups and projects.'
+
+        field :ai_governance_dap_dashboard_enabled, GraphQL::Types::Boolean,
+          experiment: { milestone: '19.7' },
+          description: 'Indicates whether the AI Governance dashboard for GitLab Duo Agent Platform ' \
+            'is turned on for the group.'
+
+        field :lock_ai_governance_dap_dashboard_enabled, GraphQL::Types::Boolean,
+          experiment: { milestone: '19.7' },
+          description: 'Indicates whether the `aiGovernanceDapDashboardEnabled` setting ' \
+            'is enforced for all subgroups and projects.'
+
+        field :ai_governance_external_agents_dashboard_enabled, GraphQL::Types::Boolean,
+          experiment: { milestone: '19.7' },
+          description: 'Indicates whether the AI Governance dashboard for external agents is turned on for the group.'
+
+        field :lock_ai_governance_external_agents_dashboard_enabled, GraphQL::Types::Boolean,
+          experiment: { milestone: '19.7' },
+          description: 'Indicates whether the `aiGovernanceExternalAgentsDashboardEnabled` setting ' \
+            'is enforced for all subgroups and projects.'
+
+        field :ai_governance_mcp_auditing_enabled, GraphQL::Types::Boolean,
+          experiment: { milestone: '19.7' },
+          description: 'Indicates whether MCP auditing is turned on for the group.'
+
+        field :lock_ai_governance_mcp_auditing_enabled, GraphQL::Types::Boolean,
+          experiment: { milestone: '19.7' },
+          description: 'Indicates whether the `aiGovernanceMcpAuditingEnabled` setting ' \
+            'is enforced for all subgroups and projects.'
 
         field :virtual_registries_packages_maven_upstreams,
           ::Types::VirtualRegistries::Packages::Maven::UpstreamType.connection_type,
@@ -592,7 +797,7 @@ module EE
         field :virtual_registries_cleanup_policy,
           ::Types::VirtualRegistries::Cleanup::PolicyType,
           null: true,
-          skip_type_authorization: :admin_virtual_registry,
+          skip_type_authorization: :read_virtual_registry_cleanup_policy,
           description: 'Virtual registries cleanup policy of the group. ' \
             'Returns null if the `maven_virtual_registry` feature flag is disabled.',
           resolver: ::Resolvers::VirtualRegistries::Cleanup::PolicyResolver,
@@ -603,6 +808,24 @@ module EE
           resolver: ::Resolvers::WebHooks::GroupHooksResolver.single,
           experiment: { milestone: '18.5' },
           description: 'A single group webhook.'
+
+        field :workforce_sync_defects,
+          ::Types::Workforce::SyncDefectType.connection_type,
+          null: true,
+          resolver: ::Resolvers::Workforce::SyncDefectsResolver,
+          experiment: { milestone: '19.7' },
+          description: 'Records that the latest workforce hierarchy sync of the group could not process cleanly. ' \
+            'Returns records only for top-level groups on GitLab.com. Ultimate only. ' \
+            'Returns `null` if the `workday_integration` feature flag is disabled for the group.'
+
+        field :workforce_sync_status,
+          ::Types::Workforce::SyncStatusType,
+          null: true,
+          resolver: ::Resolvers::Workforce::SyncStatusResolver,
+          experiment: { milestone: '19.7' },
+          description: 'Status of the workforce hierarchy sync of the group. Returns a status only on GitLab.com, ' \
+            'for a top-level group with an active Workday integration. ' \
+            'Returns `null` if the `workday_integration` feature flag is disabled. Ultimate only.'
 
         field :work_item_settings,
           ::Types::WorkItems::SettingsType,
@@ -615,8 +838,39 @@ module EE
           ::Types::Security::SecurityPostureCountersType,
           null: true,
           authorize: :read_security_inventory,
+          complexity: 10,
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :group),
           experiment: { milestone: '19.0' },
           description: 'Security posture counters for the group.'
+
+        field :triage_and_remediation_coverage_counters,
+          resolver: ::Resolvers::Security::TriageAndRemediationCoverageCountersResolver,
+          complexity: 10,
+          experiment: { milestone: '19.5' },
+          description: 'Triage and remediation coverage counters for the group.',
+          scopes: [:api, :read_api, :ai_workflows]
+
+        field :triage_and_remediation_flow_statuses,
+          resolver: ::Resolvers::Security::TriageAndRemediationFlowStatusesResolver,
+          complexity: 10,
+          directives: granular_scope_directive(
+            permissions: :read_security_scan_profiles, boundary: :itself, boundary_type: :group),
+          experiment: { milestone: '19.6' },
+          description: 'AI flow status of each triage and remediation trigger type.',
+          scopes: [:api, :read_api, :ai_workflows]
+
+        field :triage_and_remediation_credit_estimate,
+          resolver: ::Resolvers::Security::TriageAndRemediationCreditEstimateResolver,
+          complexity: 10,
+          directives: granular_scope_directive(
+            permissions: :read_security_scan_profiles, boundary: :itself, boundary_type: :group),
+          experiment: { milestone: '19.7' },
+          description: 'Estimated monthly credits of a triage and remediation scan profile for projects in the ' \
+            'group. This field can be resolved for only one group in any single request. ' \
+            'Returns null if the `triage_and_remediation_credit_estimate` feature flag is disabled.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
 
         field :built_in_project_templates_enabled, GraphQL::Types::Boolean,
           experiment: { milestone: '19.0' },
@@ -626,13 +880,16 @@ module EE
           experiment: { milestone: '19.0' },
           description: 'Indicates if the built-in project templates enabled setting is enforced for all subgroups.'
 
+        # Also authorized on the field so denied users never trigger the CustomersDot lookup.
         field :secrets_manager_entitlement,
           ::Types::SecretsManagement::EntitlementType,
           null: true,
-          authorize: :read_secrets_manager,
-          description: 'Secrets Manager entitlement for the top-level group. ' \
-                       'Returns null for non-root groups, when the `secrets_manager_paid_experience` ' \
-                       'feature flag is disabled, INELIGIBLE when unresolvable.',
+          authorize: :read_secrets_manager_entitlement,
+          description: 'Secrets Manager entitlement for the top-level group of the group. ' \
+            'Returns null for users below the Reporter role. For users below the Maintainer ' \
+            'role, also returns null when the state is INELIGIBLE, or on a subgroup while the ' \
+            'top-level group is TRIAL_ELIGIBLE outside the free beta. ' \
+            'INELIGIBLE when unresolvable.',
           experiment: { milestone: '19.2' }
 
         field :wiki_pages, ::Types::Wikis::WikiPageType.connection_type,
@@ -648,7 +905,31 @@ module EE
         end
 
         def billable_members_count(requested_hosted_plan: nil)
+          request = context[:request]
+          rate_limit_scope = ::GitlabSubscriptions::BilledUsersScanRateLimit.rate_limit_scope(current_user, object)
+
+          throttled_key = ::GitlabSubscriptions::BilledUsersScanRateLimit::RATE_LIMIT_KEYS.find do |key|
+            if request
+              ::Gitlab::ApplicationRateLimiter.throttled_request?(request, current_user, key, scope: rate_limit_scope)
+            else
+              ::Gitlab::ApplicationRateLimiter.throttled?(key, scope: rate_limit_scope)
+            end
+          end
+
+          if throttled_key
+            raise ::Gitlab::Graphql::Errors::RateLimitedError.new(
+              ::Gitlab::ApplicationRateLimiter.throttled_error_message,
+              limit: throttled_key
+            )
+          end
+
           object.billable_members_count(requested_hosted_plan)
+        end
+
+        def gitlab_subscription
+          return unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+          object.actual_gitlab_subscription
         end
 
         def runner_cloud_provisioning(provider:, cloud_project_id:)
@@ -666,7 +947,16 @@ module EE
         end
 
         def security_posture_counters
-          ::Security::InventoryFilter.aggregate_posture_counters_for(object)
+          counters = ::Security::InventoryFilter.aggregate_posture_counters_for(object)
+
+          ::Types::Security::SecurityPostureCountersType::GroupCounters.new(
+            group: object,
+            total: object.all_unarchived_project_ids.size,
+            with_scanners: counters.with_scanners,
+            with_failures: counters.with_failures,
+            with_stale: counters.with_stale,
+            with_triage_coverage: counters.with_triage_coverage
+          )
         end
 
         def virtual_registries_packages_maven_registries
@@ -681,14 +971,12 @@ module EE
           ::VirtualRegistries::Container::Registry.for_group(object)
         end
 
-        def knowledge_graph_enabled
-          return false unless ::Feature.enabled?(:knowledge_graph, current_user)
-
-          object.knowledge_graph_enabled_namespace.present?
-        end
-
-        def knowledge_graph_available
-          ::Ability.allowed?(current_user, :update_knowledge_graph_setting, object)
+        def anthropic_compliance_integration
+          BatchLoader::GraphQL.for(object.id).batch do |namespace_ids, loader|
+            ::Ai::Compliance::Anthropic::Integration.for_namespaces(namespace_ids).each do |integration|
+              loader.call(integration.namespace_id, integration)
+            end
+          end
         end
 
         def virtual_registries_setting
@@ -697,14 +985,35 @@ module EE
         end
 
         def secrets_manager_entitlement
-          return unless ::Feature.enabled?(:secrets_manager_paid_experience, object)
-          return unless object.root?
+          root_group = object.root_ancestor
 
-          entitlement = ::SecretsManagement::Entitlement.for(object, user: current_user)
           ::Types::SecretsManagement::EntitlementType::Adapter.new(
-            entitlement: entitlement,
-            group: object
+            entitlement: ::SecretsManagement::Entitlement.for(root_group, user: current_user),
+            group: root_group,
+            queried_group: object
           )
+        end
+
+        def dependency_firewall
+          object.root_ancestor
+        end
+
+        def duo_workflow_runner_available
+          duo_group_readiness.runner_available?
+        end
+
+        def duo_workflow_usable_runner_type
+          duo_group_readiness.usable_runner_type
+        end
+
+        def duo_mcp_server_names
+          duo_group_readiness.mcp_server_names
+        end
+
+        # One readiness instance per type instance, so requesting both runner fields
+        # runs the runner scan once.
+        def duo_group_readiness
+          @duo_group_readiness ||= ::Ai::DuoWorkflow::GroupReadiness.new(object, current_user)
         end
       end
     end

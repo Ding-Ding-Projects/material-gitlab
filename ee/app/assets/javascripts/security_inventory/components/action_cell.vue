@@ -1,21 +1,22 @@
 <script>
-import { GlDisclosureDropdown, GlDisclosureDropdownItem, GlDropdownDivider } from '@gitlab/ui';
-import { s__ } from '~/locale';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import { isSubGroup } from '../utils';
 import {
-  PROJECT_SECURITY_CONFIGURATION_PATH,
-  PROJECT_VULNERABILITY_REPORT_PATH,
-  GROUP_VULNERABILITY_REPORT_PATH,
-} from '../constants';
+  GlDisclosureDropdown,
+  GlDisclosureDropdownGroup,
+  GlDisclosureDropdownItem,
+} from '@gitlab/ui';
+import { projectSecurityConfigurationPath } from '~/lib/utils/path_helpers/project';
+import { s__ } from '~/locale';
+import { groupSecurityVulnerabilitiesPath } from 'ee/lib/utils/path_helpers/group';
+import { projectSecurityVulnerabilityReportIndexPath } from 'ee/lib/utils/path_helpers/project';
+import { isSubGroup } from '../utils';
 
 export default {
+  name: 'ActionCell',
   components: {
     GlDisclosureDropdown,
+    GlDisclosureDropdownGroup,
     GlDisclosureDropdownItem,
-    GlDropdownDivider,
   },
-  mixins: [glFeatureFlagMixin()],
   inject: ['canManageAttributes', 'canApplyProfiles'],
   props: {
     item: {
@@ -26,22 +27,22 @@ export default {
   emits: ['open-scanners-drawer', 'open-attributes-drawer'],
   methods: {
     securityConfigurationPath(item) {
-      if (!item?.webUrl) return '#';
-      return `${item.webUrl}${PROJECT_SECURITY_CONFIGURATION_PATH}`;
+      if (!item?.fullPath) return '#';
+      return projectSecurityConfigurationPath(item.fullPath);
     },
     vulnerabilityReportPath(item) {
-      if (!item?.webUrl) return '#';
+      if (!item?.fullPath) return '#';
 
       return isSubGroup(item)
-        ? `${item.webUrl}${GROUP_VULNERABILITY_REPORT_PATH}`
-        : `${item.webUrl}${PROJECT_VULNERABILITY_REPORT_PATH}`;
+        ? groupSecurityVulnerabilitiesPath(item.fullPath)
+        : projectSecurityVulnerabilityReportIndexPath(item.fullPath);
     },
     firstSectionActions(item) {
       const isGroup = isSubGroup(item);
 
       const items = [];
 
-      if (this.glFeatures.securityScanProfilesFeature && this.canApplyProfiles) {
+      if (this.canApplyProfiles) {
         if (isGroup) {
           items.push({
             text: s__('SecurityInventory|Manage security scanners for subgroup projects'),
@@ -53,7 +54,7 @@ export default {
       return items;
     },
     secondSectionActions(item) {
-      const hasWebUrl = Boolean(item?.webUrl);
+      const hasWebPath = Boolean(item?.webPath);
       const isGroup = isSubGroup(item);
 
       const items = [];
@@ -62,7 +63,7 @@ export default {
         text: isGroup
           ? s__('SecurityInventory|View subgroup')
           : s__('SecurityInventory|View project'),
-        href: hasWebUrl ? item.webUrl : '#',
+        href: hasWebPath ? item.webPath : '#',
       });
       items.push({
         text: s__('SecurityInventory|View vulnerability report'),
@@ -100,11 +101,12 @@ export default {
       :key="`primary-action-${index}`"
       :item="action"
     />
-    <gl-dropdown-divider v-if="firstSectionActions(item).length" />
-    <gl-disclosure-dropdown-item
-      v-for="(action, index) in secondSectionActions(item)"
-      :key="`secondary-action-${index}`"
-      :item="action"
-    />
+    <gl-disclosure-dropdown-group :bordered="firstSectionActions(item).length > 0">
+      <gl-disclosure-dropdown-item
+        v-for="(action, index) in secondSectionActions(item)"
+        :key="`secondary-action-${index}`"
+        :item="action"
+      />
+    </gl-disclosure-dropdown-group>
   </gl-disclosure-dropdown>
 </template>

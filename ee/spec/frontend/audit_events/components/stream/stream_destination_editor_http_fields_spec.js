@@ -81,33 +81,41 @@ describe('StreamDestinationEditorHttpFields', () => {
       expect(findHeaderActiveInput(0).attributes('value')).toBe('true');
     });
 
-    it('removes existing header when clicking on delete button', async () => {
-      expect(findHeadersRows()).toHaveLength(1);
+    describe('when clicking on delete button', () => {
+      it('removes existing header', async () => {
+        expect(findHeadersRows()).toHaveLength(1);
 
-      await findHeaderDeleteButton(0).trigger('click');
+        await findHeaderDeleteButton(0).trigger('click');
 
-      expect(findHeadersRows()).toHaveLength(0);
+        expect(findHeadersRows()).toHaveLength(0);
+      });
     });
 
-    it('adds a new header when clicking on the add header button', async () => {
-      expect(findHeadersRows()).toHaveLength(1);
+    describe('when clicking on the add header button', () => {
+      it('adds a new header', async () => {
+        expect(findHeadersRows()).toHaveLength(1);
 
-      await findAddHeaderButton().trigger('click');
+        await findAddHeaderButton().trigger('click');
 
-      expect(findHeadersRows()).toHaveLength(2);
-      expect(findHeaderNameInputComponent(1).props('value')).toBe('');
-      expect(findHeaderValueInputComponent(1).props('value')).toBe('');
-      expect(findHeaderActiveInput(1).attributes('value')).toBe('true');
+        expect(findHeadersRows()).toHaveLength(2);
+        expect(findHeaderNameInputComponent(1).props('value')).toBe('');
+        expect(findHeaderValueInputComponent(1).props('value')).toBe('');
+        expect(findHeaderActiveInput(1).attributes('value')).toBe('true');
+      });
     });
 
-    it('emits input when header value changed', async () => {
-      await findHeaderActiveInput(0).setChecked(false);
+    describe('when header value changed', () => {
+      beforeEach(async () => {
+        await findHeaderActiveInput(0).setChecked(false);
+      });
 
-      expect(wrapper.emitted().input[0][0].config.headers).toMatchObject({
-        key1: {
-          value: 'test',
-          active: false,
-        },
+      it('emits input', () => {
+        expect(wrapper.emitted().input[0][0].config.headers).toMatchObject({
+          key1: {
+            value: 'test',
+            active: false,
+          },
+        });
       });
     });
 
@@ -124,22 +132,26 @@ describe('StreamDestinationEditorHttpFields', () => {
       expect(findHeaderNameInputComponent(1).props('state')).toBe(false);
     });
 
-    it('does not allow adding headers when maxHeaders reached', () => {
-      createComponent({
-        mountFn: mountExtended,
-        props: {
-          value: mockHttpTypeDestination[0],
-          isEditing: true,
-        },
-        provide: {
-          maxHeaders: 1,
-        },
+    describe('when maxHeaders reached', () => {
+      beforeEach(() => {
+        createComponent({
+          mountFn: mountExtended,
+          props: {
+            value: mockHttpTypeDestination[0],
+            isEditing: true,
+          },
+          provide: {
+            maxHeaders: 1,
+          },
+        });
       });
 
-      expect(findAddHeaderButton().exists()).toBe(false);
-      expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
-        'Maximum of 1 HTTP headers has been reached.',
-      );
+      it('does not allow adding headers', () => {
+        expect(findAddHeaderButton().exists()).toBe(false);
+        expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
+          'Maximum of 1 HTTP headers has been reached.',
+        );
+      });
     });
   });
 });

@@ -26,7 +26,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::PauseControl::PauseControlService, :cl
 
   let(:worker_args) { [1, 2] }
 
-  subject { described_class.new(worker_class_name) }
+  subject(:service) { described_class.new(worker_class_name) }
 
   before do
     stub_const(worker_class_name, worker_class)
@@ -66,33 +66,33 @@ RSpec.describe Gitlab::SidekiqMiddleware::PauseControl::PauseControlService, :cl
     it 'reports the queue size' do
       expect(described_class.queue_size(worker_class_name)).to eq(0)
 
-      subject.add_to_waiting_queue!(worker_args, worker_context)
+      service.add_to_waiting_queue!(worker_args, worker_context)
 
       expect(described_class.queue_size(worker_class_name)).to eq(1)
 
-      expect { subject.resume_processing! }.to change { described_class.queue_size(worker_class_name) }.by(-1)
+      expect { service.resume_processing! }.to change { described_class.queue_size(worker_class_name) }.by(-1)
     end
   end
 
   describe '#add_to_waiting_queue!' do
     it 'adds a job to the set' do
-      expect { subject.add_to_waiting_queue!(worker_args, worker_context) }
-        .to change { subject.queue_size }
+      expect { service.add_to_waiting_queue!(worker_args, worker_context) }
+        .to change { service.queue_size }
         .from(0).to(1)
     end
 
     it 'adds only one unique job to the set' do
       expect do
-        2.times { subject.add_to_waiting_queue!(worker_args, worker_context) }
-      end.to change { subject.queue_size }.from(0).to(1)
+        2.times { service.add_to_waiting_queue!(worker_args, worker_context) }
+      end.to change { service.queue_size }.from(0).to(1)
     end
 
     it 'only stores `project` context information' do
-      subject.add_to_waiting_queue!(worker_args, worker_context)
+      service.add_to_waiting_queue!(worker_args, worker_context)
 
-      subject.send(:with_redis) do |r|
-        set_key = subject.send(:redis_set_key)
-        stored_job = subject.send(:deserialize, r.zrange(set_key, 0, -1).first)
+      service.send(:with_redis) do |r|
+        set_key = service.send(:redis_set_key)
+        stored_job = service.send(:deserialize, r.zrange(set_key, 0, -1).first)
 
         expect(stored_job['context']).to eq(stored_context)
       end
@@ -101,8 +101,8 @@ RSpec.describe Gitlab::SidekiqMiddleware::PauseControl::PauseControlService, :cl
 
   describe '#has_jobs_in_waiting_queue?' do
     it 'checks set existence' do
-      expect { subject.add_to_waiting_queue!(worker_args, worker_context) }
-        .to change { subject.has_jobs_in_waiting_queue? }
+      expect { service.add_to_waiting_queue!(worker_args, worker_context) }
+        .to change { service.has_jobs_in_waiting_queue? }
         .from(false).to(true)
     end
   end
@@ -115,7 +115,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::PauseControl::PauseControlService, :cl
       stub_const("#{described_class}::LIMIT", 2)
 
       jobs.each do |j|
-        subject.add_to_waiting_queue!(j, worker_context)
+        service.add_to_waiting_queue!(j, worker_context)
       end
 
       expect(worker_class).to receive(:perform_async).with(1).ordered
@@ -125,12 +125,21 @@ RSpec.describe Gitlab::SidekiqMiddleware::PauseControl::PauseControlService, :cl
       expect(Gitlab::SidekiqLogging::PauseControlLogger.instance).to receive(:resumed_log).with(worker_class_name, [1])
       expect(Gitlab::SidekiqLogging::PauseControlLogger.instance).to receive(:resumed_log).with(worker_class_name, [2])
 
-      subject.resume_processing!
+      service.resume_processing!
+    end
+
+    it 'resumes a high-precision float argument as a float' do
+      epoch = 1791998486.3111272
+      service.add_to_waiting_queue!([{ 'started_at' => epoch }], worker_context)
+
+      expect(worker_class).to receive(:perform_async).with({ 'started_at' => eq(epoch).and(be_a(Float)) })
+
+      service.resume_processing!
     end
 
     it 'drops a set after execution' do
       jobs.each do |j|
-        subject.add_to_waiting_queue!(j, worker_context)
+        service.add_to_waiting_queue!(j, worker_context)
       end
 
       expect(Gitlab::ApplicationContext).to receive(:with_raw_context)
@@ -138,7 +147,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::PauseControl::PauseControlService, :cl
         .exactly(jobs.count).times.and_call_original
       expect(worker_class).to receive(:perform_async).exactly(jobs.count).times
 
-      expect { subject.resume_processing! }.to change { subject.has_jobs_in_waiting_queue? }.from(true).to(false)
+      expect { service.resume_processing! }.to change { service.has_jobs_in_waiting_queue? }.from(true).to(false)
     end
   end
 
@@ -160,15 +169,15 @@ RSpec.describe Gitlab::SidekiqMiddleware::PauseControl::PauseControlService, :cl
     end
 
     it 'allows to use queues independently of each other' do
-      expect { subject.add_to_waiting_queue!(worker_args, worker_context) }
-        .to change { subject.queue_size }
+      expect { service.add_to_waiting_queue!(worker_args, worker_context) }
+        .to change { service.queue_size }
         .from(0).to(1)
 
       expect { other_subject.add_to_waiting_queue!(worker_args, worker_context) }
         .to change { other_subject.queue_size }
         .from(0).to(1)
 
-      expect { subject.resume_processing! }.to change { subject.has_jobs_in_waiting_queue? }
+      expect { service.resume_processing! }.to change { service.has_jobs_in_waiting_queue? }
         .from(true).to(false)
 
       expect { other_subject.resume_processing! }.to change { other_subject.has_jobs_in_waiting_queue? }

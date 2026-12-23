@@ -54,11 +54,72 @@ RSpec.describe 'work item add children items', feature_category: :team_planning 
   context 'when user has permissions to update a work item' do
     let(:current_user) { planner }
 
+    context 'with the add children limits' do
+      context 'when more children than the per request cap are given' do
+        before do
+          stub_const('WorkItems::Callbacks::Hierarchy::MAX_CHILDREN_PER_REQUEST', 1)
+        end
+
+        it 'returns a top level error and does not add any children' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+            work_item.reload
+          end.not_to change { work_item.work_item_children.count }
+
+          expect_graphql_errors_to_include('No more than 1 child items can be added at the same time.')
+        end
+
+        context 'when the work_item_hierarchy_add_children_limits feature flag is disabled' do
+          before do
+            stub_feature_flags(work_item_hierarchy_add_children_limits: false)
+          end
+
+          it 'adds the children' do
+            expect do
+              post_graphql_mutation(mutation, current_user: current_user)
+              work_item.reload
+            end.to change { work_item.work_item_children.count }.by(2)
+
+            expect_graphql_errors_to_be_empty
+          end
+        end
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_hierarchy_add_children, graphql: true do
+        let_it_be(:other_planner) { create(:user, planner_of: group) }
+
+        def request
+          post_graphql_mutation(mutation, current_user: current_user)
+        end
+
+        def request_with_second_scope
+          post_graphql_mutation(mutation, current_user: other_planner)
+        end
+      end
+
+      context 'when the work_item_hierarchy_add_children_limits feature flag is disabled' do
+        before do
+          stub_feature_flags(work_item_hierarchy_add_children_limits: false)
+        end
+
+        it 'counts the children in log mode without rate limiting the request', :clean_gitlab_redis_rate_limiting do
+          stub_application_setting(work_item_hierarchy_add_children_limit: 1)
+
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+            work_item.reload
+          end.to change { work_item.work_item_children.count }.by(2)
+
+          expect(mutation_response['errors']).to be_empty
+        end
+      end
+    end
+
     context 'when updating children' do
       let_it_be(:invalid_child) { create(:work_item, project: project) }
 
       let(:error) do
-        "#{invalid_child.to_reference} cannot be added: it's not allowed to add this type of parent item"
+        "#{invalid_child.to_reference} cannot be added: Issue items cannot have Issue items as children"
       end
 
       context 'when child work item type is invalid' do

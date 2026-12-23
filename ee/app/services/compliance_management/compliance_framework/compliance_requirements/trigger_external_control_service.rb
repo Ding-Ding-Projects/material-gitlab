@@ -38,7 +38,9 @@ module ComplianceManagement
         def send_external_request
           # rubocop: disable CodeReuse/Serializer -- We serialize project and send the payload to the user's external service.
           # This is performed through a background job and therefore we cannot use controllers.
-          project_data = ::ProjectSerializer.new.represent(project, serializer: :project_details)
+          project_data = ::ProjectSerializer.new.represent(
+            project, serializer: :project_details, skip_topic_authorization: true
+          )
           # rubocop: enable CodeReuse/Serializer
 
           project_data[:project_control_compliance_status] = @project_control_compliance_status.as_json

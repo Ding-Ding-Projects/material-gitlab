@@ -20,7 +20,7 @@ RSpec.describe 'Project > Settings > GitLab Duo > AI Workflow Settings', :js,
     sast_vr_toggle = find('[data-testid="duo-sast-vr-workflow-enabled"] button')
     expect(sast_vr_toggle['aria-checked']).to eq('false')
 
-    expect(page).not_to have_css('[data-testid="duo_features_enabled_toggle"]')
+    expect(page).to have_no_css('[data-testid="duo_features_enabled_toggle"]')
 
     sast_vr_toggle.click
     find_by_testid('gitlab-duo-save-button').click

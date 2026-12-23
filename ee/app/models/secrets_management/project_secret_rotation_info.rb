@@ -10,8 +10,13 @@ module SecretsManagement
     # in Rails to avoid an extra DB query. The database unique index enforces this constraint.
     # Since we create these records internally, uniqueness violations should not occur in normal operation.
 
-    def self.parent_id_column = :project_id
-    def self.pending_reminders_includes = { project: :secrets_manager }
+    def self.parent_id_column
+      :project_id
+    end
+
+    def self.pending_reminders_includes
+      { project: :secrets_manager }
+    end
 
     def parent_id
       project_id

@@ -38,8 +38,7 @@ describe('Project creation form fields component', () => {
   const findProjectNameInputComponent = () => wrapper.findComponentByTestId('project-name-input');
   const findProjectSlugInput = () => wrapper.findByTestId('project-slug-input');
   const findNamespaceSelect = () => wrapper.findComponent(NewProjectDestinationSelect);
-  const findDeploymentTargetSelect = () =>
-    wrapper.findComponentByTestId('deployment-target-select');
+  const findDeploymentTargetSelect = () => wrapper.findComponent(GlFormSelect);
   const findKubernetesHelpLink = () => wrapper.findByTestId('kubernetes-help-link');
   const findVisibilitySelector = () => wrapper.findComponent(SingleChoiceSelector);
   const findProjectNameValidator = () => wrapper.findComponent(ProjectNameValidator);
@@ -84,40 +83,70 @@ describe('Project creation form fields component', () => {
     expect(findProjectSlugInput().element.value).toBe('my-awesome-project-123');
   });
 
-  it('updates ProjectNameValidator namespace when a new namespace is selected', async () => {
-    createComponent();
-
-    findNamespaceSelect().vm.$emit('on-select-namespace', {
-      id: '2',
-      fullPath: 'group/subgroup',
-      visibility: 'public',
+  describe('when a project name is typed', () => {
+    beforeEach(async () => {
+      createComponent();
+      findProjectNameInputComponent().vm.$emit('input', 'test');
+      await nextTick();
     });
-    await nextTick();
 
-    expect(findProjectNameValidator().props('namespaceFullPath')).toBe('group/subgroup');
+    it('keeps the project slug in sync with the project name as characters are deleted', async () => {
+      expect(findProjectSlugInput().element.value).toBe('test');
+
+      findProjectNameInputComponent().vm.$emit('input', 'tes');
+      await nextTick();
+
+      expect(findProjectSlugInput().element.value).toBe('tes');
+    });
+  });
+
+  describe('when a new namespace is selected', () => {
+    beforeEach(async () => {
+      createComponent();
+      findNamespaceSelect().vm.$emit('on-select-namespace', {
+        id: '2',
+        fullPath: 'group/subgroup',
+        visibility: 'public',
+      });
+      await nextTick();
+    });
+
+    it('updates ProjectNameValidator namespace', () => {
+      expect(findProjectNameValidator().props('namespaceFullPath')).toBe('group/subgroup');
+    });
   });
 
   describe('validation', () => {
-    it('shows an error message when project name is cleared', async () => {
-      createComponent();
+    describe('when project name is cleared', () => {
+      let formGroup;
 
-      findProjectNameInput().setValue('');
-      findProjectNameInput().trigger('blur');
-      await nextTick();
+      beforeEach(async () => {
+        createComponent();
+        findProjectNameInput().setValue('');
+        findProjectNameInput().trigger('blur');
+        await nextTick();
+        formGroup = wrapper.findComponentByTestId('project-name-group');
+      });
 
-      const formGroup = wrapper.findComponentByTestId('project-name-group');
-      expect(formGroup.vm.$attrs['invalid-feedback']).toBe('Please enter project name.');
+      it('shows an error message', () => {
+        expect(formGroup.props('invalidFeedback')).toBe('Please enter project name.');
+      });
     });
 
-    it('shows an error message when slug is cleared', async () => {
-      createComponent();
+    describe('when slug is cleared', () => {
+      let formGroup;
 
-      findProjectSlugInput().setValue('');
-      findProjectSlugInput().trigger('blur');
-      await nextTick();
+      beforeEach(async () => {
+        createComponent();
+        findProjectSlugInput().setValue('');
+        findProjectSlugInput().trigger('blur');
+        await nextTick();
+        formGroup = wrapper.findComponentByTestId('project-slug-group');
+      });
 
-      const formGroup = wrapper.findComponentByTestId('project-slug-group');
-      expect(formGroup.vm.$attrs['invalid-feedback']).toBe('Please enter project slug.');
+      it('shows an error message', () => {
+        expect(formGroup.props('invalidFeedback')).toBe('Please enter project slug.');
+      });
     });
 
     it('renders a project name availability alert', async () => {
@@ -138,100 +167,131 @@ describe('Project creation form fields component', () => {
       });
     });
 
-    it('emits on-validate-project-fields when project name validation status changes', () => {
-      createComponent();
+    describe('when project name validation status changes', () => {
+      beforeEach(() => {
+        createComponent();
+        findProjectNameInput().setValue('Test Name');
+        findProjectNameInput().trigger('blur');
+        findProjectSlugInput().setValue('test-name');
+        findProjectSlugInput().trigger('blur');
+        findProjectNameValidator().vm.$emit('on-validation', true);
+      });
 
-      findProjectNameInput().setValue('Test Name');
-      findProjectNameInput().trigger('blur');
-      findProjectSlugInput().setValue('test-name');
-      findProjectSlugInput().trigger('blur');
-      findProjectNameValidator().vm.$emit('on-validation', true);
-
-      expect(wrapper.emitted('on-validate-project-fields')[0][0]).toEqual(true);
+      it('emits on-validate-project-fields', () => {
+        expect(wrapper.emitted('on-validate-project-fields')[0][0]).toEqual(true);
+      });
     });
 
-    it('emits on-validate-project-fields with false when project name validation fails', () => {
-      createComponent();
-      findProjectNameValidator().vm.$emit('on-validation', false);
+    describe('when project name validation fails', () => {
+      beforeEach(() => {
+        createComponent();
+        findProjectNameValidator().vm.$emit('on-validation', false);
+      });
 
-      expect(wrapper.emitted('on-validate-project-fields')[0][0]).toEqual(false);
+      it('emits on-validate-project-fields with false', () => {
+        expect(wrapper.emitted('on-validate-project-fields')[0][0]).toEqual(false);
+      });
+    });
+
+    describe('when the project name validator is loading', () => {
+      beforeEach(() => {
+        createComponent();
+        findProjectNameValidator().vm.$emit('on-loading', true);
+      });
+
+      it('emits on-project-fields-loading', () => {
+        expect(wrapper.emitted('on-project-fields-loading')).toEqual([[true]]);
+      });
     });
   });
 
   describe('visibility selector', () => {
-    it('renders all levels when there are no restictions and parent is public', async () => {
-      createComponent();
-      await nextTick();
-
-      expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
-      expect(findPrivateVisibilityLevelOption().props('description')).toBe(
-        'Project access must be granted explicitly to each user. If this project is part of a group, access is granted to members of the group.',
-      );
-      expect(findInternalVisibilityLevelOption().props('disabled')).toBe(false);
-      expect(findInternalVisibilityLevelOption().props('description')).toBe(
-        'The project can be accessed by any logged in user except external users.',
-      );
-      expect(findPublicVisibilityLevelOption().props('disabled')).toBe(false);
-      expect(findPublicVisibilityLevelOption().props('description')).toBe(
-        'The project can be accessed without any authentication.',
-      );
-    });
-
-    it('renders internal visibility level as disabled when it was rescticted by admin', async () => {
-      createComponent({
-        provide: { restrictedVisibilityLevels: [10] },
+    describe('when there are no restrictions and parent is public', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
       });
-      await nextTick();
 
-      expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
-      expect(findInternalVisibilityLevelOption().props('disabled')).toBe(true);
-      expect(findPublicVisibilityLevelOption().props('disabled')).toBe(false);
+      it('renders all levels', () => {
+        expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
+        expect(findPrivateVisibilityLevelOption().props('description')).toBe(
+          'Project access must be granted explicitly to each user. If this project is part of a group, access is granted to members of the group.',
+        );
+        expect(findInternalVisibilityLevelOption().props('disabled')).toBe(false);
+        expect(findInternalVisibilityLevelOption().props('description')).toBe(
+          'The project can be accessed by any logged in user except external users.',
+        );
+        expect(findPublicVisibilityLevelOption().props('disabled')).toBe(false);
+        expect(findPublicVisibilityLevelOption().props('description')).toBe(
+          'The project can be accessed without any authentication.',
+        );
+      });
+
+      it('recalculates visibility options after the namespace changes', async () => {
+        expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
+        expect(findInternalVisibilityLevelOption().props('disabled')).toBe(false);
+        expect(findPublicVisibilityLevelOption().props('disabled')).toBe(false);
+
+        findNamespaceSelect().vm.$emit('on-select-namespace', {
+          id: '2',
+          fullPath: 'private-group',
+          visibility: 'private',
+        });
+        await nextTick();
+
+        expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
+        // cannot change to higher visibility than private
+        expect(findInternalVisibilityLevelOption().props('disabled')).toBe(true);
+        expect(findPublicVisibilityLevelOption().props('disabled')).toBe(true);
+      });
     });
 
-    it('renders public and internal visibility levels as disabled when parent is private', async () => {
-      createComponent({
-        props: {
-          namespace: {
-            id: '1',
-            fullPath: 'root',
-            visibility: 'private',
+    describe('when an admin restricts the internal visibility level', () => {
+      beforeEach(async () => {
+        createComponent({
+          provide: { restrictedVisibilityLevels: [10] },
+        });
+        await nextTick();
+      });
+
+      it('renders internal visibility level as disabled', () => {
+        expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
+        expect(findInternalVisibilityLevelOption().props('disabled')).toBe(true);
+        expect(findPublicVisibilityLevelOption().props('disabled')).toBe(false);
+      });
+    });
+
+    describe('when parent is private', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            namespace: {
+              id: '1',
+              fullPath: 'root',
+              visibility: 'private',
+            },
           },
-        },
+        });
+        await nextTick();
       });
-      await nextTick();
 
-      expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
-      expect(findInternalVisibilityLevelOption().props('disabled')).toBe(true);
-      expect(findPublicVisibilityLevelOption().props('disabled')).toBe(true);
+      it('renders public and internal visibility levels as disabled', () => {
+        expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
+        expect(findInternalVisibilityLevelOption().props('disabled')).toBe(true);
+        expect(findPublicVisibilityLevelOption().props('disabled')).toBe(true);
+      });
     });
 
-    it('renders internal visibility level as default when admin set it up', () => {
-      createComponent({
-        provide: { defaultProjectVisibility: '10' },
+    describe('when an admin sets internal as the default visibility', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { defaultProjectVisibility: '10' },
+        });
       });
 
-      expect(findVisibilitySelector().props('checked')).toBe('10');
-    });
-
-    it('recalculates visibility options when namespace is changed', async () => {
-      createComponent();
-      await nextTick();
-
-      expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
-      expect(findInternalVisibilityLevelOption().props('disabled')).toBe(false);
-      expect(findPublicVisibilityLevelOption().props('disabled')).toBe(false);
-
-      findNamespaceSelect().vm.$emit('on-select-namespace', {
-        id: '2',
-        fullPath: 'private-group',
-        visibility: 'private',
+      it('renders internal visibility level as default', () => {
+        expect(findVisibilitySelector().props('checked')).toBe('10');
       });
-      await nextTick();
-
-      expect(findPrivateVisibilityLevelOption().props('disabled')).toBe(false);
-      // cannot change to higher visibility than private
-      expect(findInternalVisibilityLevelOption().props('disabled')).toBe(true);
-      expect(findPublicVisibilityLevelOption().props('disabled')).toBe(true);
     });
   });
 });

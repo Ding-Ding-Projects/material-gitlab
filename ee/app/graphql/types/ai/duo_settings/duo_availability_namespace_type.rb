@@ -8,6 +8,9 @@ module Types
         graphql_name 'AdminDuoAvailabilityNamespace'
         description 'A group with its resolved GitLab Duo availability, for the admin override list.'
 
+        authorize_granular_token permissions: :read_namespace_duo_availability, boundary: :instance,
+          boundary_type: :instance, assignable_when: [:admin]
+
         field :id, ::Types::GlobalIDType[::Group],
           null: false,
           description: 'Global ID of the group.'

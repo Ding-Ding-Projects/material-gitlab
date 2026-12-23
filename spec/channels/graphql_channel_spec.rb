@@ -40,7 +40,52 @@ RSpec.describe GraphqlChannel, feature_category: :api do
       subscribe(subscribe_params)
 
       expect(subscription).to be_confirmed
-      expect(subscription.streams).to include(/graphql-event::mergeRequestReviewersUpdated:issuableId/)
+      expect(subscription).to have_stream_from(/graphql-event::mergeRequestReviewersUpdated:issuableId/)
+    end
+
+    it 'does not transmit the empty result of the initial execution' do
+      subscribe(subscribe_params)
+
+      expect(subscription).to be_confirmed
+      expect(transmissions).to be_empty
+    end
+
+    context 'when the subscription returns initial data' do
+      before do
+        allow_next_instance_of(Subscriptions::IssuableUpdated) do |instance|
+          allow(instance).to receive(:subscribe).and_return(merge_request)
+        end
+      end
+
+      it 'transmits the initial data' do
+        subscribe(subscribe_params)
+
+        expect(transmissions).to contain_exactly(
+          a_hash_including(
+            'result' => {
+              'data' => { 'mergeRequestReviewersUpdated' => a_hash_including('title' => merge_request.title) }
+            },
+            'more' => true
+          )
+        )
+      end
+    end
+
+    context 'when the subscription is unauthorized' do
+      before do
+        stub_action_cable_connection current_user: create(:user)
+      end
+
+      it 'transmits the errors' do
+        subscribe(subscribe_params)
+
+        expect(transmissions).to contain_exactly(
+          a_hash_including(
+            'result' => a_hash_including('errors' => [a_hash_including('message' => 'Unauthorized subscription')]),
+            'more' => true
+          )
+        )
+      end
     end
 
     context 'with a personal access token' do
@@ -57,7 +102,7 @@ RSpec.describe GraphqlChannel, feature_category: :api do
           subscribe(subscribe_params)
 
           expect(subscription).to be_confirmed
-          expect(subscription.streams).to include(/graphql-event::mergeRequestReviewersUpdated:issuableId/)
+          expect(subscription).to have_stream_from(/graphql-event::mergeRequestReviewersUpdated:issuableId/)
           expect(app_context.keys).not_to include('meta.auth_fail_reason', 'meta.auth_fail_token_id')
         end
       end
@@ -81,7 +126,7 @@ RSpec.describe GraphqlChannel, feature_category: :api do
           subscribe(subscribe_params)
 
           expect(subscription).to be_confirmed
-          expect(subscription.streams).to include(/graphql-event::mergeRequestReviewersUpdated:issuableId/)
+          expect(subscription).to have_stream_from(/graphql-event::mergeRequestReviewersUpdated:issuableId/)
           expect(app_context.keys).not_to include('meta.auth_fail_reason', 'meta.auth_fail_token_id')
         end
       end
@@ -108,6 +153,54 @@ RSpec.describe GraphqlChannel, feature_category: :api do
           expect(app_context['meta.auth_fail_reason']).to eq('token_revoked')
           expect(app_context['meta.auth_fail_token_id']).to eq("PersonalAccessToken/#{access_token.id}")
         end
+      end
+    end
+
+    describe 'subscription cap claims', :clean_gitlab_redis_shared_state do
+      let(:claim) do
+        Gitlab::Graphql::Subscriptions::CapStore.claim(
+          subscription: 'someSubscription', user_id: user.id, scope_id: 1, per_scope: 1, per_user: 1)
+      end
+
+      it 'releases the claims recorded on the context when the channel is unsubscribed' do
+        subscribe(subscribe_params)
+        subscription.instance_variable_get(:@cap_claims) << claim
+
+        expect(Gitlab::Graphql::Subscriptions::CapStore).to receive(:release).with([claim]).and_call_original
+
+        unsubscribe
+
+        expect(
+          Gitlab::Graphql::Subscriptions::CapStore.claim(
+            subscription: 'someSubscription', user_id: user.id, scope_id: 1, per_scope: 1, per_user: 1)
+        ).to be_granted
+      end
+
+      it 'still deletes the subscription when releasing the claims fails' do
+        subscribe(subscribe_params)
+        allow(Gitlab::Graphql::Subscriptions::CapStore).to receive(:release).and_raise(StandardError, 'boom')
+
+        expect(GitlabSchema.subscriptions).to receive(:delete_subscription).and_call_original
+
+        expect { unsubscribe }.to raise_error(StandardError, 'boom')
+      end
+
+      it 'refreshes the recorded claims periodically' do
+        subscribe(subscribe_params)
+        subscription.instance_variable_get(:@cap_claims) << claim
+
+        expect(described_class.periodic_timers.map(&:last))
+          .to include(every: Gitlab::Graphql::Subscriptions::CapStore::REFRESH_EVERY)
+        expect(Gitlab::Graphql::Subscriptions::CapStore).to receive(:refresh).with([claim])
+
+        subscription.send(:refresh_cap_claims)
+      end
+
+      it 'releases nothing when the subscribe was never executed' do
+        expect(Gitlab::Graphql::Subscriptions::CapStore).to receive(:release).with([])
+
+        subscribe(subscribe_params.merge(query: 'subscription { }'))
+        unsubscribe
       end
     end
 
@@ -172,6 +265,24 @@ RSpec.describe GraphqlChannel, feature_category: :api do
 
           subscribe(subscribe_params)
         end
+
+        it 'builds a scope validator that revalidates the token on every subscription update' do
+          scope_validator = nil
+
+          allow(GitlabSchema).to receive(:execute) do |_query, options|
+            scope_validator = options[:context][:scope_validator]
+            graphql_result
+          end
+
+          subscribe(subscribe_params)
+
+          authenticator = scope_validator.request_authenticator
+          allow(authenticator).to receive(:valid_access_token?).and_return(true)
+
+          2.times { scope_validator.valid_for?(%i[api read_api]) }
+
+          expect(authenticator).to have_received(:valid_access_token?).twice
+        end
       end
 
       context 'when authenticated via a session (no token)' do
@@ -188,6 +299,34 @@ RSpec.describe GraphqlChannel, feature_category: :api do
       end
     end
 
+    context "with a query listing a runner's jobs by a completed status", :clean_gitlab_redis_rate_limiting,
+      feature_category: :fleet_visibility do
+      let_it_be(:group) { create(:group, owners: user) }
+      let_it_be(:runner) { create(:ci_runner, :group, groups: [group]) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: create(:project, group: group)) }
+      let_it_be(:job) { create(:ci_build, :failed, runner: runner, pipeline: pipeline) }
+
+      let(:jobs_query) do
+        %(query { runner(id: "#{runner.to_global_id}") { jobs(statuses: [FAILED]) { nodes { id } } } })
+      end
+
+      before do
+        stub_application_setting(runner_job_list_completed_statuses_limit_per_user: 1)
+      end
+
+      it 'rate limits the user past the limit', :aggregate_failures do
+        subscribe(query: jobs_query, variables: {})
+
+        expect(transmissions.last.dig('result', 'data', 'runner', 'jobs', 'nodes'))
+          .to contain_exactly('id' => job.to_global_id.to_s)
+
+        subscribe(query: jobs_query, variables: {})
+
+        expect(transmissions.last.dig('result', 'errors'))
+          .to contain_exactly(a_hash_including('message' => Gitlab::ApplicationRateLimiter.throttled_error_message))
+      end
+    end
+
     describe 'query normalization' do
       let(:raw_query) { "query NormTest { __typename(arg: \"hello\nworld\") }" }
       let(:normalized_query) { "query NormTest { __typename(arg: \"hello\\nworld\") }" }
@@ -199,6 +338,44 @@ RSpec.describe GraphqlChannel, feature_category: :api do
         ).and_call_original
 
         subscribe(query: raw_query, variables: {})
+      end
+    end
+  end
+
+  describe '#unsubscribed' do
+    let(:query) do
+      <<~GRAPHQL
+      subscription mergeRequestReviewersUpdated($issuableId: IssuableID!) {
+        mergeRequestReviewersUpdated(issuableId: $issuableId) {
+          ... on MergeRequest { id title }
+        }
+      }
+      GRAPHQL
+    end
+
+    def subscribed_events
+      GitlabSchema.subscriptions.instance_variable_get(:@events).values
+        .flat_map { |events_by_fingerprint| events_by_fingerprint.values.flatten }
+        .select { |event| event.context[:channel].equal?(subscription) }
+    end
+
+    before do
+      stub_action_cable_connection current_user: user
+      subscribe(query: query, variables: { issuableId: merge_request.to_global_id })
+    end
+
+    context "when Action Cable's Redis is down" do
+      before do
+        allow(ActionCable.server).to receive(:broadcast).and_raise(Redis::CannotConnectError)
+      end
+
+      it 'removes the subscription and runs the unsubscribe callbacks', :aggregate_failures do
+        expect(subscribed_events).not_to be_empty
+
+        expect { unsubscribe }.not_to raise_error
+
+        expect(subscribed_events).to be_empty
+        expect(subscription).not_to have_streams
       end
     end
   end

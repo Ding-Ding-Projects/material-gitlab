@@ -65,7 +65,9 @@ RSpec.describe GitlabSubscriptions::CartAbandonmentCreditsPurchaseWorker, featur
       end
 
       it 'sends lead with first-purchase-credits glm_content' do
-        expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |service|
+        stub_cdot_hand_raise_lead
+
+        expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService, user: user) do |service|
           expect(service).to receive(:execute).with(
             hash_including(
               product_interaction: 'cart abandonment - DAP monthly commit',
@@ -77,7 +79,7 @@ RSpec.describe GitlabSubscriptions::CartAbandonmentCreditsPurchaseWorker, featur
               glm_source: 'gitlab.com',
               glm_content: 'first-purchase-credits'
             )
-          )
+          ).and_call_original
         end
 
         worker.perform(user.id, namespace.id, previous_monthly_commitment_credits)
@@ -123,13 +125,15 @@ RSpec.describe GitlabSubscriptions::CartAbandonmentCreditsPurchaseWorker, featur
         end
 
         it 'includes role and preferred_language when present' do
+          stub_cdot_hand_raise_lead
+
           expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |service|
             expect(service).to receive(:execute).with(
               hash_including(
                 role: role_name,
                 preferred_language: trimmed_language_name
               )
-            )
+            ).and_call_original
           end
 
           worker.perform(user.id, namespace.id, monthly_commitment_credits)

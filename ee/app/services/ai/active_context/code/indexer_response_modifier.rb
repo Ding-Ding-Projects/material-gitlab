@@ -6,7 +6,7 @@ module Ai
       class IndexerResponseModifier
         SECTION_BREAK = '--section-start--'
         VERSION_HEADER_REGEX = /^version,build_time$/  # Matches: "version,build_time"
-        VERSION_DATA_REGEX = /^v[\d\.]+-.*,.*UTC$/     # Matches: "v5.6.0-16-gb587744-dev,2025-06-24-0800 UTC"
+        VERSION_DATA_REGEX = /^v[\d.]+-.*,.*UTC$/      # Matches: "v5.6.0-16-gb587744-dev,2025-06-24-0800 UTC"
         ID_SECTION_HEADER = 'id'
         HASH_ID_REGEX = /^[a-f0-9]{64}$/               # Matches: SHA-256 hashes (64 hex chars)
 

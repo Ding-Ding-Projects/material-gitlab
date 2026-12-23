@@ -39,7 +39,7 @@ RSpec.describe 'Setting an issue as locked', feature_category: :team_planning do
   end
 
   context 'when user is allowed to update the issue' do
-    before do
+    before_all do
       project.add_developer(current_user)
     end
 

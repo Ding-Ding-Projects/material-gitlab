@@ -43,7 +43,7 @@ RSpec.describe Namespaces::VerifiedNamespace, feature_category: :pipeline_compos
     end
   end
 
-  it do
+  it 'defines the verification_level enum with its numeric values' do
     is_expected.to define_enum_for(:verification_level).with_values(
       { gitlab_maintained: 100, gitlab_partner_maintained: 50, verified_creator_maintained: 10,
         verified_creator_self_managed: 1, unverified: 0 }
@@ -56,7 +56,7 @@ RSpec.describe Namespaces::VerifiedNamespace, feature_category: :pipeline_compos
     it { is_expected.to validate_presence_of(:namespace_id) }
     it { is_expected.to belong_to(:namespace) }
 
-    it do
+    it 'validates uniqueness of namespace_id' do
       verified_namespace.namespace_id = create(:namespace).id
       is_expected.to validate_uniqueness_of(:namespace_id)
     end

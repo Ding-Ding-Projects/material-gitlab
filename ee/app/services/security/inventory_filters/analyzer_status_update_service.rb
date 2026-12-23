@@ -3,7 +3,7 @@
 module Security
   module InventoryFilters
     class AnalyzerStatusUpdateService
-      include Gitlab::Utils::StrongMemoize
+      include Security::InventoryFilters::ProjectAttributes
 
       def self.execute(projects, analyzer_statuses)
         new(projects, analyzer_statuses).execute
@@ -48,19 +48,8 @@ module Security
         end
       end
 
-      def projects_by_id
-        projects.index_by(&:id)
-      end
-      strong_memoize_attr :projects_by_id
-
       def project_id_to_attributes
-        @project_id_to_attributes ||= projects_by_id.transform_values do |project|
-          {
-            project_name: project.name,
-            traversal_ids: project.namespace.traversal_ids,
-            archived: project.archived
-          }
-        end
+        @project_id_to_attributes ||= build_project_attributes(projects)
       end
 
       def inventory_filters_data

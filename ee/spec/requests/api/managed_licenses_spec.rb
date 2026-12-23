@@ -9,11 +9,14 @@ RSpec.describe API::ManagedLicenses, feature_category: :security_policy_manageme
   let_it_be(:reporter_user) { create(:user) }
   let_it_be(:software_license_policy) { create(:software_license_policy, project: project) }
 
-  before do
-    stub_licensed_features(license_scanning: true)
+  before_all do
     project.add_maintainer(maintainer_user)
     project.add_developer(dev_user)
     project.add_reporter(reporter_user)
+  end
+
+  before do
+    stub_licensed_features(license_scanning: true)
   end
 
   describe 'GET /projects/:id/managed_licenses' do

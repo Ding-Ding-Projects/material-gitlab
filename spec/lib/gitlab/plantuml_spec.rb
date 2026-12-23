@@ -4,7 +4,7 @@ require "spec_helper"
 
 RSpec.describe Gitlab::Plantuml, feature_category: :wiki do
   describe ".configure" do
-    subject { described_class.configure }
+    subject(:config) { described_class.configure }
 
     let(:plantuml_url) { "http://plantuml.foo.bar" }
 
@@ -18,19 +18,19 @@ RSpec.describe Gitlab::Plantuml, feature_category: :wiki do
       end
 
       it "configures the endpoint URL" do
-        expect(subject.url).to eq(plantuml_url)
+        expect(config.url).to eq(plantuml_url)
       end
 
       it "enables PNG support" do
-        expect(subject.png_enable).to be_truthy
+        expect(config.png_enable).to be_truthy
       end
 
       it "disables SVG support" do
-        expect(subject.svg_enable).to be_falsey
+        expect(config.svg_enable).to be_falsey
       end
 
       it "disables TXT support" do
-        expect(subject.txt_enable).to be_falsey
+        expect(config.txt_enable).to be_falsey
       end
     end
 
@@ -40,19 +40,19 @@ RSpec.describe Gitlab::Plantuml, feature_category: :wiki do
       end
 
       it "configures the endpoint URL" do
-        expect(subject.url).to eq(plantuml_url)
+        expect(config.url).to eq(plantuml_url)
       end
 
       it "enables PNG support" do
-        expect(subject.png_enable).to be_falsey
+        expect(config.png_enable).to be_falsey
       end
 
       it "disables SVG support" do
-        expect(subject.svg_enable).to be_falsey
+        expect(config.svg_enable).to be_falsey
       end
 
       it "disables TXT support" do
-        expect(subject.txt_enable).to be_falsey
+        expect(config.txt_enable).to be_falsey
       end
     end
   end

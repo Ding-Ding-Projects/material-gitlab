@@ -11,6 +11,11 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
     it { is_expected.to belong_to(:group) }
   end
 
+  describe 'delegations' do
+    it { is_expected.to delegate_method(:project).to(:protected_environment).with_prefix.allow_nil }
+    it { is_expected.to delegate_method(:group).to(:protected_environment).with_prefix.allow_nil }
+  end
+
   describe 'validations' do
     it { is_expected.to validate_inclusion_of(:access_level).in_array([Gitlab::Access::REPORTER, Gitlab::Access::DEVELOPER, Gitlab::Access::MAINTAINER]) }
   end
@@ -38,6 +43,16 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
         let(:authorizable) { create(factory_name, :maintainer_access, protected_environment: protected_environment) }
 
         it { is_expected.to be_truthy }
+
+        context 'when their personal agent acts', :request_store do
+          let(:agent) { create(:user, :personal_agent, provisioned_by_user: user) }
+
+          before do
+            ::Gitlab::Auth::Identity.new(agent).link!(user, context: :authentication)
+          end
+
+          it { is_expected.to be_falsy }
+        end
       end
     end
 
@@ -61,7 +76,7 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
       context 'when specific access has been assigned to a group' do
         let(:authorizable) { create(factory_name, protected_environment: protected_environment, group: group) }
 
-        before do
+        before_all do
           group.add_reporter(user)
         end
 
@@ -71,7 +86,7 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
       context 'when no permissions have been given to a group' do
         let(:authorizable) { create(factory_name, :maintainer_access, protected_environment: protected_environment) }
 
-        before do
+        before_all do
           group.add_reporter(user)
         end
 
@@ -82,7 +97,7 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
         let_it_be(:parent_group, freeze: false) { create(:group) }
         let_it_be(:child_group, freeze: false) { create(:group, parent: parent_group, projects: [project]) }
 
-        before do
+        before_all do
           parent_group.add_reporter(user)
         end
 
@@ -106,7 +121,7 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
         let(:authorizable) { create(factory_name, protected_environment: protected_environment, access_level: developer_access) }
 
         context 'when user is project member above the permitted access level' do
-          before do
+          before_all do
             project.add_developer(user)
           end
 
@@ -114,7 +129,7 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
         end
 
         context 'when user is project member below the permitted access level' do
-          before do
+          before_all do
             project.add_reporter(user)
           end
 
@@ -125,7 +140,7 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
       context 'when the access level is not permitted' do
         let(:authorizable) { create(factory_name, protected_environment: protected_environment, access_level: Gitlab::Access::GUEST) }
 
-        before do
+        before_all do
           project.add_guest(user)
         end
 
@@ -202,14 +217,14 @@ RSpec.shared_examples 'authorizable for protected environments' do |factory_name
     context 'with role type' do
       let(:authorizable) { create(factory_name, :maintainer_access, protected_environment: protected_environment) }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'with user type' do
       let(:user) { create(:user) }
       let(:authorizable) { create(factory_name, protected_environment: protected_environment, user: user) }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 end

@@ -21,6 +21,8 @@ class DastSiteValidation < ::SecApplicationRecord
     where(id: select('MAX(id) AS id').group(:url_base))
   end
 
+  scope :preload_project, -> { preload(dast_site_token: :project) }
+
   before_create :set_normalized_url_base
 
   enum :validation_strategy, { text_file: 0, header: 1, meta_tag: 2 }
@@ -71,7 +73,7 @@ class DastSiteValidation < ::SecApplicationRecord
   def self.get_normalized_url_base(url)
     uri = Addressable::URI.parse(url)
 
-    "%{scheme}://%{host}:%{port}" % { scheme: uri.scheme, host: uri.host, port: uri.inferred_port }
+    format("%{scheme}://%{host}:%{port}", scheme: uri.scheme, host: uri.host, port: uri.inferred_port)
   end
 
   private

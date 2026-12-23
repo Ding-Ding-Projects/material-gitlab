@@ -174,6 +174,59 @@ RSpec.describe 'Query.project.ascpComponents', feature_category: :static_applica
     end
   end
 
+  describe 'granular token authorization' do
+    let_it_be(:security_context) do
+      create(:security_ascp_security_context, :with_guidelines, project: project, scan: scan, component: component1)
+    end
+
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(build_query, token: { personal_access_token: pat }) }
+    let(:security_context_query) do
+      graphql_query_for(:project, { full_path: project.full_path },
+        query_graphql_field(:ascp_components, { title: 'Auth' },
+          'nodes { title scan { id } securityContext { id securityGuidelines { nodes { name } } } }'))
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_ascp_component]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project ascp_components] }
+    end
+
+    context 'when a granular token authorizes the project and its ASCP components' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: [:read_project, :read_ascp])
+      end
+
+      it 'returns the component with its scan and security context', :aggregate_failures do
+        post_graphql(security_context_query, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project, :ascp_components, :nodes)).to contain_exactly(
+          'title' => 'Auth Module',
+          'scan' => { 'id' => scan.to_global_id.to_s },
+          'securityContext' => {
+            'id' => security_context.to_global_id.to_s,
+            'securityGuidelines' => { 'nodes' => [{ 'name' => security_context.guidelines.first.name }] }
+          }
+        )
+      end
+    end
+
+    context 'when querying the AscpSecurityGuideline type' do
+      let(:request) { post_graphql(security_context_query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_ascp_security_context] do
+        let(:skipped_data_path) do
+          [:project, :ascp_components, :nodes, 0, :security_context, :security_guidelines, :nodes, 0, :name]
+        end
+      end
+    end
+  end
+
   describe 'licensing' do
     context 'when security dashboard is not licensed' do
       before do

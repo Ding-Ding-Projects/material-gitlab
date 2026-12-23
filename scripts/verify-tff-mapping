@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require 'test_file_finder'
+require_relative 'lib/migration_example_finder'
 
 # These tests run a sanity check on the mapping file `tests.yml`
 # used with the `test_file_finder` gem (`tff`) to identify matching test files.
@@ -22,11 +23,64 @@ specs_for_all_models = %w[
   spec/lib/gitlab/import_export/model_configuration_spec.rb
 ].freeze
 
+specs_for_api_routes = %w[
+  ee/spec/lib/ai/tool_rules/governable_tools_container_spec.rb
+  ee/spec/lib/ai/tool_rules/governed_tool_identity_spec.rb
+  ee/spec/lib/ai/tool_rules/registry_spec.rb
+  ee/spec/lib/api/every_ee_api_endpoint_tier_spec.rb
+  ee/spec/lib/api/work_items/parity_spec.rb
+  ee/spec/lib/ee/api/mcp/handlers/call_tool_spec.rb
+  ee/spec/models/ai/catalog/mcp_tool_spec.rb
+  ee/spec/requests/api/mcp/handlers/list_tools_spec.rb
+  ee/spec/requests/api/mcp/handlers/orbit_tools_spec.rb
+  ee/spec/services/ai/duo_workflows/mcp_config_service_spec.rb
+  ee/spec/services/ee/mcp/tools/manager_spec.rb
+  ee/spec/services/mcp/tools/base/api_tool_spec.rb
+  ee/spec/services/mcp/tools/duo_workflows/availability_spec.rb
+  ee/spec/services/mcp/tools/duo_workflows/get_duo_session_service_spec.rb
+  ee/spec/services/mcp/tools/duo_workflows/get_duo_session_tool_spec.rb
+  ee/spec/services/mcp/tools/security/availability_spec.rb
+  spec/lib/api/every_api_endpoint_documented_spec.rb
+  spec/lib/api/every_api_endpoint_spec.rb
+  spec/lib/api/work_items/parity_spec.rb
+  spec/lib/api/work_items/token_boundary_spec.rb
+  spec/lib/gitlab/mcp/id_type_argument_spec.rb
+  spec/lib/gitlab/mcp/legacy_project_argument_spec.rb
+  spec/lib/gitlab/mcp/work_item_id_argument_spec.rb
+  spec/lib/gitlab/rack_attack/labkit_rate_limit/endpoint_resolver_spec.rb
+  spec/lib/gitlab/request_endpoints_spec.rb
+  spec/requests/api/mcp/handlers/list_tools_spec.rb
+  spec/services/mcp/tools/annotation_coverage_spec.rb
+  spec/services/mcp/tools/base/aggregated_service_descendants_spec.rb
+  spec/services/mcp/tools/base/api_tool_spec.rb
+  spec/services/mcp/tools/commits/list_commits_service_spec.rb
+  spec/services/mcp/tools/concerns/cursor_pagination_spec.rb
+  spec/services/mcp/tools/granular_boundary_governance_spec.rb
+  spec/services/mcp/tools/human_description_coverage_spec.rb
+  spec/services/mcp/tools/manager_spec.rb
+  spec/services/mcp/tools/merge_requests/list_merge_requests_service_spec.rb
+  spec/services/mcp/tools/repositories/add_commit_service_spec.rb
+  spec/services/mcp/tools/schema_defaults_spec.rb
+  spec/services/mcp/tools/toolset_coverage_spec.rb
+  spec/services/mcp/tools/work_items/save_work_item_service_spec.rb
+  spec/tasks/grape_rake_spec.rb
+  spec/tooling/lib/tooling/rate_limit/endpoints_report_spec.rb
+].freeze
+
+migration_examples = MigrationExampleFinder.new(root_path)
+
+plain_spec_migration, plain_spec = migration_examples.newest_with_spec(timestamped: false)
+timestamped_spec_migration, timestamped_spec = migration_examples.newest_with_spec(timestamped: true)
+
 tests = [
   {
     explanation: 'EE code should map to respective spec',
     changed_file: 'ee/app/controllers/admin/licenses_controller.rb',
-    expected: ['ee/spec/controllers/admin/licenses_controller_spec.rb']
+    expected: %w[
+      ee/spec/requests/admin/licenses_controller_spec.rb
+      spec/controllers/every_controller_spec.rb
+      spec/tooling/lib/tooling/rate_limit/endpoints_report_spec.rb
+    ]
   },
 
   {
@@ -77,6 +131,24 @@ tests = [
     expected: %w[
       spec/lib/gitlab/ci/yaml_processor_spec.rb
       ee/spec/lib/gitlab/ci/yaml_processor_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The glab install command should also run the seeder spec that reads it',
+    changed_file: 'ee/lib/gitlab/duo_workflow/glab_setup.rb',
+    expected: %w[
+      ee/spec/lib/gitlab/duo_workflow/glab_setup_spec.rb
+      ee/spec/lib/gitlab/ai/catalog/third_party_flows/seeder_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The external flow examples doc should run the seeder spec that reads it',
+    changed_file: 'doc/user/duo_agent_platform/agents/external_examples.md',
+    expected: %w[
+      ee/spec/lib/gitlab/ai/catalog/third_party_flows/seeder_spec.rb
+      spec/models/onboarding/feature_library/catalog_spec.rb
     ]
   },
 
@@ -132,20 +204,38 @@ tests = [
   },
 
   {
-    explanation: 'Migration should map to its non-timestamped spec + the ClickHouse siphon tables spec (db/ change)',
-    changed_file: 'db/migrate/20251020001530_cleanup_duplicate_work_item_type_custom_lifecycles.rb',
+    explanation: 'Schema validation gem code maps to the monolith specs that run it',
+    changed_file: 'gems/gitlab-schema-validation/lib/gitlab/schema/validation.rb',
     expected: %w[
-      spec/migrations/cleanup_duplicate_work_item_type_custom_lifecycles_spec.rb
-      spec/db/clickhouse_siphon_tables_spec.rb
+      spec/lib/gitlab/usage_data_metrics_spec.rb
+      spec/lib/gitlab/database/schema_checker_spec.rb
+      spec/lib/gitlab/usage/metrics/instrumentations/index_inconsistencies_metric_spec.rb
+      spec/lib/gitlab/usage/metrics/instrumentations/schema_inconsistencies_metric_spec.rb
+      spec/lib/gitlab/usage/metrics/instrumentations/schema_validator_metric_spec.rb
+      spec/lib/gitlab/schema/validation/sources/database_spec.rb
+      spec/db/schema_validation_spec.rb
     ]
   },
+
   {
-    explanation: 'Migration should map to its timestamped spec + the ClickHouse siphon tables spec (db/ change)',
-    changed_file: 'db/post_migrate/20251027104235_queue_backfill_missing_namespace_details.rb',
+    explanation: 'CI config gem code maps to the monolith specs that run the lexer through the parser',
+    changed_file: 'gems/gitlab-ci-config/lib/gitlab/ci/pipeline/expression/lexer.rb',
     expected: %w[
-      spec/migrations/20251027104235_queue_backfill_missing_namespace_details_spec.rb
-      spec/db/clickhouse_siphon_tables_spec.rb
+      spec/lib/gitlab/ci/pipeline/expression/statement_spec.rb
+      spec/lib/gitlab/ci/pipeline/expression/parser_spec.rb
+      spec/lib/gitlab/ci/inputs/rules_converter_spec.rb
     ]
+  },
+
+  plain_spec_migration && {
+    explanation: 'Migration should map to its non-timestamped spec + the ClickHouse siphon tables spec (db/ change)',
+    changed_file: plain_spec_migration,
+    expected: [plain_spec, 'spec/db/clickhouse_siphon_tables_spec.rb']
+  },
+  timestamped_spec_migration && {
+    explanation: 'Migration should map to its timestamped spec + the ClickHouse siphon tables spec (db/ change)',
+    changed_file: timestamped_spec_migration,
+    expected: [timestamped_spec, 'spec/db/clickhouse_siphon_tables_spec.rb']
   },
   {
     explanation: 'FOSS views should map to respective spec',
@@ -219,7 +309,7 @@ tests = [
 
   {
     explanation: 'Whats New should map to its respective spec',
-    changed_file: 'data/whats_new/202101140001_13_08.yml',
+    changed_file: 'data/whats_new/202608200001_19_03.yml',
     expected: ['spec/lib/release_highlights/validator_spec.rb']
   },
 
@@ -239,6 +329,24 @@ tests = [
     explanation: 'Spec for EE sidekiq worker',
     changed_file: 'ee/app/workers/concerns/geo/base_registry_sync_worker.rb',
     expected: ['spec/workers/every_sidekiq_worker_spec.rb']
+  },
+
+  {
+    explanation: 'EE API routes map to the route tier guardrail',
+    changed_file: 'ee/lib/ee/api/geo.rb',
+    expected: specs_for_api_routes + %w[ee/spec/lib/api/every_ee_api_endpoint_tier_spec.rb]
+  },
+
+  {
+    explanation: 'API files map to the specs that read route data built at boot',
+    changed_file: 'lib/api/issues.rb',
+    expected: specs_for_api_routes
+  },
+
+  {
+    explanation: 'Subscription API files mount into the main API, so they map to the same specs',
+    changed_file: 'ee/lib/gitlab_subscriptions/api/internal/users.rb',
+    expected: specs_for_api_routes
   },
 
   {
@@ -287,6 +395,14 @@ tests = [
       ee/spec/config/metrics/every_metric_definition_spec.rb
       spec/lib/gitlab/usage/metric_definition_validate_all_spec.rb
       spec/support_specs/matchers/internal_events_matchers_spec.rb
+    ]
+  },
+  {
+    explanation: 'Every-metric-definition shared examples should run the specs that include them',
+    changed_file: 'spec/support/shared_examples/config/metrics/every_metric_definition_shared_examples.rb',
+    expected: %w[
+      spec/config/metrics/every_metric_definition_spec.rb
+      ee/spec/config/metrics/every_metric_definition_spec.rb
     ]
   },
 
@@ -365,7 +481,11 @@ tests = [
   {
     explanation: 'Map controllers to request specs',
     changed_file: 'app/controllers/admin/abuse_reports_controller.rb',
-    expected: ['spec/requests/admin/abuse_reports_controller_spec.rb']
+    expected: %w[
+      spec/requests/admin/abuse_reports_controller_spec.rb
+      spec/controllers/every_controller_spec.rb
+      spec/tooling/lib/tooling/rate_limit/endpoints_report_spec.rb
+    ]
   },
 
   {
@@ -374,22 +494,51 @@ tests = [
     expected: %w[
       ee/spec/controllers/gitlab_subscriptions/subscriptions_controller_spec.rb
       ee/spec/requests/gitlab_subscriptions/subscriptions_controller_spec.rb
+      spec/controllers/every_controller_spec.rb
+      spec/tooling/lib/tooling/rate_limit/endpoints_report_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'Map the GraphQL fields to-do list to the spec that reads it',
+    changed_file: 'spec/support/graphql_fields_without_feature_category_todo.yml',
+    expected: %w[spec/graphql/every_graphql_field_spec.rb]
+  },
+
+  {
+    explanation: 'Map work item GraphQL types to the API parity specs',
+    changed_file: 'ee/app/graphql/ee/types/work_item_type.rb',
+    expected: %w[
+      ee/spec/graphql/ee/types/work_item_type_spec.rb
+      spec/graphql/types/work_item_type_spec.rb
+      ee/spec/lib/api/work_items/parity_spec.rb
+      spec/lib/api/work_items/parity_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
     explanation: 'Map FOSS GraphQL resolvers to request query specs',
     changed_file: 'app/graphql/resolvers/achievements/user_achievements_resolver.rb',
-    expected: ['spec/requests/api/graphql/achievements/user_achievements_query_spec.rb']
+    expected: %w[
+      spec/requests/api/graphql/achievements/user_achievements_query_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
+    ]
   },
   {
     explanation: 'Map EE GraphQL resolvers to request specs',
     changed_file: 'ee/app/graphql/resolvers/geo/registries_resolver.rb',
-    expected: ['ee/spec/requests/api/graphql/geo/registries_spec.rb']
+    expected: %w[
+      ee/spec/requests/api/graphql/geo/registries_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
+    ]
   },
   {
     explanation: 'Map EE GraphQL mutations to request specs',
     changed_file: 'ee/app/graphql/mutations/boards/epic_lists/destroy.rb',
-    expected: ['ee/spec/requests/api/graphql/mutations/boards/epic_lists/destroy_spec.rb']
+    expected: %w[
+      ee/spec/requests/api/graphql/mutations/boards/epic_lists/destroy_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
+    ]
   },
   ## BEGIN Remote development GraphQL mutations
   {
@@ -398,6 +547,7 @@ tests = [
     # rubocop:disable Layout/LineLength -- fix CI failures - not sure why other lines in this file don't get errors
     expected: %w[
       ee/spec/requests/api/graphql/mutations/remote_development/namespace_cluster_agent_mapping_operations/create_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
     # rubocop:enable Layout/LineLength
   },
@@ -407,6 +557,7 @@ tests = [
     # rubocop:disable Layout/LineLength -- fix CI failures - not sure why other lines in this file don't get errors
     expected: %w[
       ee/spec/requests/api/graphql/mutations/remote_development/namespace_cluster_agent_mapping_operations/delete_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
     # rubocop:enable Layout/LineLength
   },
@@ -416,6 +567,7 @@ tests = [
     # rubocop:disable Layout/LineLength -- fix CI failures - not sure why other lines in this file don't get errors
     expected: %w[
       ee/spec/requests/api/graphql/mutations/remote_development/organization_cluster_agent_mapping_operations/create_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
     # rubocop:enable Layout/LineLength
   },
@@ -425,6 +577,7 @@ tests = [
     # rubocop:disable Layout/LineLength -- fix CI failures - not sure why other lines in this file don't get errors
     expected: %w[
       ee/spec/requests/api/graphql/mutations/remote_development/organization_cluster_agent_mapping_operations/delete_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
     # rubocop:enable Layout/LineLength
   },
@@ -433,6 +586,7 @@ tests = [
     changed_file: 'ee/app/graphql/mutations/remote_development/workspace_operations/create.rb',
     expected: %w[
       ee/spec/requests/api/graphql/mutations/remote_development/workspace_operations/create_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -440,6 +594,7 @@ tests = [
     changed_file: 'ee/app/graphql/mutations/remote_development/workspace_operations/update.rb',
     expected: %w[
       ee/spec/requests/api/graphql/mutations/remote_development/workspace_operations/update_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   ## END Remote development GraphQL mutations
@@ -455,6 +610,7 @@ tests = [
       ee/spec/requests/api/graphql/remote_development/cluster_agent/workspaces/with_no_args_spec.rb
       ee/spec/requests/api/graphql/remote_development/cluster_agent/workspaces/with_project_ids_arg_spec.rb
       ee/spec/requests/api/graphql/remote_development/workspace_variables/with_no_args_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -463,6 +619,7 @@ tests = [
     changed_file: 'ee/app/graphql/resolvers/remote_development/cluster_agent/workspaces_agent_config_resolver.rb',
     expected: %w[
       ee/spec/requests/api/graphql/remote_development/cluster_agent/workspaces_agent_config/with_no_args_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -476,6 +633,7 @@ tests = [
       ee/spec/requests/api/graphql/remote_development/namespace/workspaces_cluster_agents/with_available_filter_arg_spec.rb
       ee/spec/requests/api/graphql/remote_development/namespace/workspaces_cluster_agents/with_directly_mapped_filter_arg_spec.rb
       ee/spec/requests/api/graphql/remote_development/namespace/workspaces_cluster_agents/with_unmapped_filter_arg_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
     # rubocop:enable Layout/LineLength
   },
@@ -487,6 +645,7 @@ tests = [
       ee/spec/requests/api/graphql/remote_development/organization/workspaces_cluster_agents/with_all_filter_arg_spec.rb
       ee/spec/requests/api/graphql/remote_development/organization/workspaces_cluster_agents/with_directly_mapped_filter_arg_spec.rb
       ee/spec/requests/api/graphql/remote_development/organization/workspaces_cluster_agents/with_unmapped_filter_arg_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
     # rubocop:enable Layout/LineLength
   },
@@ -501,6 +660,7 @@ tests = [
       ee/spec/requests/api/graphql/remote_development/workspaces/with_no_args_spec.rb
       ee/spec/requests/api/graphql/remote_development/workspaces/with_project_ids_arg_spec.rb
       ee/spec/requests/api/graphql/remote_development/workspace_variables/with_no_args_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -514,6 +674,7 @@ tests = [
       ee/spec/requests/api/graphql/remote_development/current_user/workspaces/with_no_args_spec.rb
       ee/spec/requests/api/graphql/remote_development/current_user/workspaces/with_project_ids_arg_spec.rb
       ee/spec/requests/api/graphql/remote_development/workspace_variables/with_no_args_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   ## END Remote development GraphQL resolvers
@@ -525,6 +686,7 @@ tests = [
     expected: %w[
       ee/spec/graphql/types/remote_development/workspace_type_spec.rb
       ee/spec/requests/api/graphql/remote_development/workspace/with_id_arg_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -533,6 +695,7 @@ tests = [
     expected: %w[
       ee/spec/graphql/types/remote_development/workspace_variable_type_spec.rb
       ee/spec/requests/api/graphql/remote_development/workspace_variables/with_no_args_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -541,6 +704,7 @@ tests = [
     expected: %w[
       ee/spec/graphql/types/remote_development/workspace_variable_input_spec.rb
       ee/spec/requests/api/graphql/mutations/remote_development/workspace_operations/create_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -548,6 +712,7 @@ tests = [
     changed_file: 'ee/app/graphql/types/remote_development/workspace_variable_type_enum.rb',
     expected: %w[
       ee/spec/requests/api/graphql/remote_development/workspace_variables/with_no_args_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -555,6 +720,7 @@ tests = [
     changed_file: 'ee/app/graphql/types/remote_development/workspace_variable_input_type_enum.rb',
     expected: %w[
       ee/spec/requests/api/graphql/mutations/remote_development/workspace_operations/create_spec.rb
+      spec/graphql/every_graphql_field_spec.rb
     ]
   },
   {
@@ -565,7 +731,8 @@ tests = [
       'ee/spec/requests/api/graphql/mutations/remote_development/' \
         'namespace_cluster_agent_mapping_operations/create_spec.rb',
       'ee/spec/requests/api/graphql/mutations/remote_development/' \
-        'namespace_cluster_agent_mapping_operations/delete_spec.rb'
+        'namespace_cluster_agent_mapping_operations/delete_spec.rb',
+      'spec/graphql/every_graphql_field_spec.rb'
     ]
   },
   ## END Remote development GraphQL types
@@ -643,26 +810,6 @@ tests = [
   },
 
   {
-    explanation: 'Spec for onboarding changes to company form items',
-    changed_file: 'ee/app/controllers/registrations/company_controller.rb',
-    expected: %w[
-      ee/spec/features/registrations/saas/invite_flow_spec.rb
-      ee/spec/features/registrations/saas/subscription_flow_company_paid_plan_spec.rb
-      ee/spec/features/registrations/saas/subscription_flow_just_me_paid_plan_spec.rb
-      ee/spec/features/registrations/saas/subscription_flow_spec.rb
-      ee/spec/features/registrations/saas/subscription_sm_flow_spec.rb
-      ee/spec/features/registrations/saas/trial_flow_spec.rb
-      ee/spec/features/registrations/saas/unified_free_flow_spec.rb
-      ee/spec/features/registrations/saas/unified_free_to_trial_flow_spec.rb
-      ee/spec/controllers/registrations/company_controller_spec.rb
-      ee/spec/requests/ee/registrations_controller_spec.rb
-      ee/spec/requests/trial_registrations_controller_spec.rb
-      ee/spec/features/registrations/email_opt_in_registration_spec.rb
-      ee/spec/features/registrations/one_trust_spec.rb
-    ]
-  },
-
-  {
     explanation: 'Spec for in-app ultimate trials',
     changed_file: 'ee/app/controllers/gitlab_subscriptions/trials_controller.rb',
     expected: %w[
@@ -672,25 +819,8 @@ tests = [
       ee/spec/requests/gitlab_subscriptions/trials_controller_spec.rb
       ee/spec/features/gitlab_subscriptions/trials/access_denied_spec.rb
       ee/spec/features/trials/lead_creation_form_validation_spec.rb
-    ]
-  },
-
-  {
-    explanation: 'Spec for in-app duo pro trials',
-    changed_file: 'ee/app/controllers/gitlab_subscriptions/trials/duo_pro_controller.rb',
-    expected: %w[
-      ee/spec/features/gitlab_subscriptions/trials/duo_pro/access_denied_spec.rb
-      ee/spec/features/gitlab_subscriptions/trials/duo_pro/*_spec.rb
-      ee/spec/requests/gitlab_subscriptions/trials/duo_pro_controller_spec.rb
-    ]
-  },
-
-  {
-    explanation: 'Spec for in-app duo enterprise trials',
-    changed_file: 'ee/app/controllers/gitlab_subscriptions/trials/duo_enterprise_controller.rb',
-    expected: %w[
-      ee/spec/features/gitlab_subscriptions/trials/duo_enterprise/*_spec.rb
-      ee/spec/requests/gitlab_subscriptions/trials/duo_enterprise_controller_spec.rb
+      spec/controllers/every_controller_spec.rb
+      spec/tooling/lib/tooling/rate_limit/endpoints_report_spec.rb
     ]
   },
 
@@ -709,6 +839,7 @@ tests = [
     expected: %w[
       spec/features/**/{navbar,sidebar}_spec.rb
       spec/lib/sidebars/projects/menus/issues_menu_spec.rb
+      ee/spec/models/onboarding/feature_library/catalog_drift_spec.rb
     ]
   },
 
@@ -718,6 +849,61 @@ tests = [
     expected: %w[
       ee/spec/features/**/{navbar,sidebar}_spec.rb
       ee/spec/lib/sidebars/groups/menus/epics_menu_spec.rb
+      ee/spec/models/onboarding/feature_library/catalog_drift_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The Feature catalog drift spec compares the CE catalog with the sidebars, ' \
+      'and the Explore pages endpoint serializes it',
+    changed_file: 'app/models/onboarding/feature_library/catalog.rb',
+    expected: %w[
+      spec/models/onboarding/feature_library/catalog_spec.rb
+      ee/spec/models/onboarding/feature_library/catalog_drift_spec.rb
+      spec/requests/onboarding/feature_library_controller_spec.rb
+      ee/spec/requests/onboarding/feature_library_controller_spec.rb
+      spec/lib/gitlab/import_export/model_configuration_spec.rb
+      spec/models/every_model_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The Explore pages endpoint serializes the plan context and page header CTA from EE',
+    changed_file: 'ee/app/presenters/ee/onboarding/feature_library/explore_page_header_cta.rb',
+    expected: %w[
+      ee/spec/presenters/ee/onboarding/feature_library/explore_page_header_cta_spec.rb
+      spec/presenters/onboarding/feature_library/explore_page_header_cta_spec.rb
+      spec/requests/onboarding/feature_library_controller_spec.rb
+      ee/spec/requests/onboarding/feature_library_controller_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The Feature catalog drift spec also covers EE extensions of the group and project sidebars',
+    changed_file: 'ee/lib/ee/sidebars/projects/menus/security_compliance_menu.rb',
+    expected: %w[
+      ee/spec/lib/ee/sidebars/projects/menus/security_compliance_menu_spec.rb
+      ee/spec/models/onboarding/feature_library/catalog_drift_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'Moving a licensed feature to another plan changes Feature catalog tiers',
+    changed_file: 'ee/app/models/gitlab_subscriptions/features.rb',
+    expected: %w[
+      ee/spec/models/gitlab_subscriptions/features_spec.rb
+      ee/spec/models/onboarding/feature_library/catalog_drift_spec.rb
+      spec/lib/gitlab/import_export/model_configuration_spec.rb
+      spec/models/every_model_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'The Feature catalog drift spec reads the tier and metadata menu items serialize',
+    changed_file: 'ee/lib/ee/sidebars/menu.rb',
+    expected: %w[
+      ee/spec/lib/ee/sidebars/menu_spec.rb
+      ee/spec/models/onboarding/feature_library/catalog_drift_spec.rb
     ]
   },
 
@@ -727,7 +913,7 @@ tests = [
     expected: %w[
       spec/requests/api/**/*hook*_spec.rb
       ee/spec/requests/api/**/*hook*_spec.rb
-    ]
+    ] + specs_for_api_routes
   },
 
   {
@@ -736,7 +922,8 @@ tests = [
     expected: %w[
       spec/requests/api/**/*hook*_spec.rb
       ee/spec/requests/api/**/*hook*_spec.rb
-    ]
+      ee/spec/lib/api/every_ee_api_endpoint_tier_spec.rb
+    ] + specs_for_api_routes
   },
 
   {
@@ -750,7 +937,17 @@ tests = [
       spec/lib/gitlab/database/no_new_tables_with_gitlab_main_schema_spec.rb
       spec/lib/gitlab/organizations/sharding_key_spec.rb
       spec/lib/gitlab/database/loose_foreign_keys_spec.rb
+      ee/spec/lib/gitlab/database/query_analyzers/geo/logical_replication_migration_writes_spec.rb
       spec/db/clickhouse_siphon_tables_spec.rb
+    ]
+  },
+
+  {
+    explanation: 'Run the Geo LR migration-writes analyzer spec when its EXCLUDED_TABLES source changes.',
+    changed_file: 'ee/lib/gitlab/geo/logical_replication.rb',
+    expected: %w[
+      ee/spec/lib/gitlab/geo/logical_replication_spec.rb
+      ee/spec/lib/gitlab/database/query_analyzers/geo/logical_replication_migration_writes_spec.rb
     ]
   },
   {
@@ -768,6 +965,44 @@ tests = [
     changed_file: 'doc/api/settings.md',
     expected: ['spec/scripts/cells/application_settings_analysis_spec.rb']
   },
+  {
+    explanation: 'Verify the GLQL API doc against the schema it describes',
+    changed_file: 'doc/api/glql.md',
+    expected: ['spec/lib/analytics/glql/documentation_spec.rb']
+  },
+  {
+    explanation: 'User docs changes should run the spec checking feature library docs links',
+    changed_file: 'doc/ci/yaml/_index.md',
+    expected: ['spec/models/onboarding/feature_library/catalog_spec.rb']
+  },
+  {
+    explanation: 'GLQL shared examples should run the feature spec that includes them',
+    changed_file: 'spec/support/shared_examples/features/glql/glql_shared_examples.rb',
+    expected: ['spec/features/work_items/new/user_creates_issue/embedded_views_spec.rb']
+  },
+  {
+    explanation: 'EE GLQL shared examples should run the feature spec that includes them',
+    changed_file: 'ee/spec/support/shared_examples/features/glql/glql_shared_examples.rb',
+    expected: ['ee/spec/features/work_items/issues/new/user_creates_issue_spec.rb']
+  },
+  {
+    explanation: 'GLQL frontend changes should run the feature specs that render embedded views',
+    changed_file: 'app/assets/javascripts/glql/index.js',
+    expected: %w[
+      spec/features/work_items/new/user_creates_issue/embedded_views_spec.rb
+      ee/spec/features/work_items/issues/new/user_creates_issue_spec.rb
+    ]
+  },
+  {
+    explanation: 'Map a system analytics dashboard definition to its content spec and the loader spec',
+    changed_file: 'ee/lib/gitlab/analytics/dashboards/system/dap_impact.yaml',
+    expected: %w[
+      ee/spec/lib/gitlab/analytics/dashboards/system/dap_impact_spec.rb
+      ee/spec/services/analytics/custom_dashboards/system_dashboards_loader_spec.rb
+      spec/dot_gitlab_ci/rules_spec.rb
+    ]
+  },
+
   {
     explanation: 'Map any yaml file changes in devfile folder',
     changed_file: '.devfile/search.yaml',
@@ -805,7 +1040,7 @@ tests = [
       spec/cells/claims/organizations/organization_spec.rb
     ]
   }
-]
+].compact
 
 class MappingTest
   def initialize(explanation:, changed_file:, expected:, strategy:)
@@ -871,6 +1106,45 @@ if bad_sources.any?
   bad_sources.each do |bad|
     puts "  #{bad} => Did you mean: #{bad.sub(/(\.\w+)\z/, '\\\\\1')}"
   end
+
+  exit 1
+end
+
+# Specs reading boot-time API routes or MCP tools are invisible to the coverage map.
+# Any-route picks (routes.find, routes.first) are skipped; no one route change breaks them.
+route_reader = Regexp.union(
+  /Mcp::Tools::Manager\.new\.(?:tools|list_tools)\b(?!\[|\.fetch)/,
+  /Mcp::Tools::Manager\.new\b(?!\.)/, # kept in a let, then read in full
+  /API::API\.routes(?!\.(?:find|first)\b)/,
+  /API::Base\.descendants/,
+  /\ball_api_endpoints\b/
+)
+# Outside request specs, any real manager counts, even for one named tool.
+tool_reader = /Mcp::Tools::Manager\.new\b|RSpec\.describe (?:::)?Mcp::Tools::Manager\b/
+# Request specs also call the endpoint, so the map links them to the tool's file.
+request_spec = %r{\A(?:ee/)?spec/requests/api/}
+# Reads the list only to check that more than one API version exists.
+route_reader_exceptions = %w[spec/models/project_spec.rb].freeze
+spec_paths = Dir['{,ee/}spec/**/*.rb']
+spec_sources = spec_paths.zip(spec_paths.map { |path| File.read(path) }).to_h
+readers = spec_sources.select do |path, source|
+  source.match?(route_reader) || (!path.match?(request_spec) && source.match?(tool_reader))
+end.keys
+loop do
+  names = readers.grep_v(/_spec\.rb\z/).flat_map do |path|
+    spec_sources[path].scan(/shared_(?:examples|context)(?:_for)? ['"]([^'"]+)/).flatten
+  end
+  users = spec_sources.select { |_, source| names.any? { |name| source.include?("'#{name}'") } }.keys
+  break if (users - readers).empty?
+
+  readers |= users
+end
+
+route_specs = TestFileFinder::FileFinder.new(paths: ['lib/api/issues.rb']).tap { |tff| tff.use strategy }.test_files
+unmapped = readers.grep(/_spec\.rb\z/) - route_specs - route_reader_exceptions
+if unmapped.any?
+  puts "These specs read boot-time API routes. Add them to the `lib/api` rule in tests.yml:"
+  unmapped.sort.each { |spec| puts "  #{spec}" }
 
   exit 1
 end

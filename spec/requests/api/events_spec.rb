@@ -35,6 +35,12 @@ RSpec.describe API::Events, feature_category: :user_profile do
         expect(json_response.size).to eq(1)
       end
 
+      it 'accepts an unknown action' do
+        get api('/events?action=unknown', user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
       context 'when scope is passed' do
         it 'returns all events across projects' do
           private_project.add_developer(non_member)
@@ -101,6 +107,13 @@ RSpec.describe API::Events, feature_category: :user_profile do
   end
 
   describe 'GET /users/:id/events' do
+    describe 'mcp route setting' do
+      subject { get api("/users/#{user.id}/events", user) }
+
+      it_behaves_like 'an endpoint with mcp route setting', :list_user_events,
+        expected_params: [:id, :action, :target_type, :before, :after, :sort, :page, :per_page]
+    end
+
     context 'when authenticated with a token that has the ai_workflows scope' do
       let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
 
@@ -282,7 +295,7 @@ RSpec.describe API::Events, feature_category: :user_profile do
     end
   end
 
-  describe 'organization filtering' do
+  describe 'events in different organizations' do
     include StubCurrentOrganization
 
     let_it_be(:organization) { create(:organization) }
@@ -315,28 +328,29 @@ RSpec.describe API::Events, feature_category: :user_profile do
     end
 
     describe 'GET /events' do
-      context 'when current organization is set' do
-        it 'returns only events from the current organization' do
-          get api('/events', org_user)
+      it 'returns events from all organizations' do
+        get api('/events', org_user)
 
-          expect(response).to have_gitlab_http_status(:ok)
-          event_ids = json_response.pluck('id')
-          expect(event_ids).to include(org_event.id)
-          expect(event_ids).not_to include(other_org_event.id)
-        end
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to include(org_event.id, other_org_event.id)
       end
     end
 
     describe 'GET /users/:id/events' do
-      context 'when current organization is set' do
-        it 'returns only events from the current organization' do
-          get api("/users/#{org_user.id}/events", org_user)
+      it 'returns events from all organizations' do
+        get api("/users/#{org_user.id}/events", org_user)
 
-          expect(response).to have_gitlab_http_status(:ok)
-          event_ids = json_response.pluck('id')
-          expect(event_ids).to include(org_event.id)
-          expect(event_ids).not_to include(other_org_event.id)
-        end
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to include(org_event.id, other_org_event.id)
+      end
+    end
+
+    describe 'GET /projects/:id/events' do
+      it 'returns events of a project in a different organization than the current organization' do
+        get api("/projects/#{other_org_project.id}/events", org_user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to include(other_org_event.id)
       end
     end
   end

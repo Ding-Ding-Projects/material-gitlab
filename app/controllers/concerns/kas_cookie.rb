@@ -4,7 +4,7 @@ module KasCookie
   extend ActiveSupport::Concern
 
   included do
-    content_security_policy_with_context do |p|
+    content_security_policy do |p|
       next unless ::Gitlab::Kas::UserAccess.enabled?
       next unless Settings.gitlab.content_security_policy['enabled']
 

@@ -100,12 +100,30 @@ describe('PagesDeployment', () => {
         );
       });
 
-      it('deletes deployment when delete button is clicked', async () => {
-        await deleteDeployment();
-
-        expect(deletePagesDeploymentMutationHandler).toHaveBeenCalledWith({
-          deploymentId: deployment.id,
+      describe('when delete button is clicked', () => {
+        beforeEach(async () => {
+          await deleteDeployment();
         });
+
+        it('deletes deployment', () => {
+          expect(deletePagesDeploymentMutationHandler).toHaveBeenCalledWith({
+            deploymentId: deployment.id,
+          });
+        });
+      });
+    });
+
+    describe('deployment has no CI build', () => {
+      beforeEach(() => {
+        createComponent({ deployment: { ...deployment, ciBuildId: null } });
+      });
+
+      it('does not render the deploy job link', () => {
+        expect(wrapper.findByTestId('deployment-ci-build-id').exists()).toBe(false);
+      });
+
+      it('still renders the deployment URL', () => {
+        expect(wrapper.findByTestId('deployment-url').text()).toBe(deployment.url);
       });
     });
 
@@ -130,11 +148,15 @@ describe('PagesDeployment', () => {
         expect(wrapper.findByTestId('deployment-delete').exists()).toBe(false);
       });
 
-      it('restores deployment when restore button is clicked', async () => {
-        await restoreDeployment();
+      describe('when restore button is clicked', () => {
+        beforeEach(async () => {
+          await restoreDeployment();
+        });
 
-        expect(restorePagesDeploymentMutationHandler).toHaveBeenCalledWith({
-          deploymentId: deployment.id,
+        it('restores deployment', () => {
+          expect(restorePagesDeploymentMutationHandler).toHaveBeenCalledWith({
+            deploymentId: deployment.id,
+          });
         });
       });
     });

@@ -42,14 +42,27 @@ export default {
       required: false,
       default: false,
     },
+    canCreateBranch: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    canCreateBranchLoading: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    suggestedBranchName: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   data() {
     return {
       mergeRequestsEnabled: false,
       showBranchFlow: true,
       showModal: false,
-      checkingBranchAvailability: true,
-      canCreateBranch: true,
     };
   },
   apollo: {
@@ -76,7 +89,7 @@ export default {
       return this.mergeRequestsEnabled ? __('Create merge request') : __('Create branch');
     },
     isLoading() {
-      return this.$apollo.queries.mergeRequestsEnabled.loading || this.checkingBranchAvailability;
+      return this.$apollo.queries.mergeRequestsEnabled.loading || this.canCreateBranchLoading;
     },
     mergeRequestGroup() {
       const items = [
@@ -124,16 +137,12 @@ export default {
     toggleCreateModal(showModal) {
       this.showModal = showModal;
     },
-    updatePermissions(canCreateBranch) {
-      this.checkingBranchAvailability = false;
-      this.canCreateBranch = canCreateBranch;
-    },
   },
 };
 </script>
 
 <template>
-  <div v-if="canCreateBranch">
+  <div v-if="canCreateBranchLoading || canCreateBranch">
     <gl-button-group>
       <gl-button
         :loading="isLoading"
@@ -163,8 +172,8 @@ export default {
       :work-item-full-path="workItemFullPath"
       :is-confidential-work-item="isConfidentialWorkItem"
       :project-id="projectId"
+      :suggested-branch-name="suggestedBranchName"
       @hide-modal="toggleCreateModal(false)"
-      @fetched-permissions="updatePermissions"
     />
   </div>
 </template>

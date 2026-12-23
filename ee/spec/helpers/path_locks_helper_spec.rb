@@ -8,14 +8,14 @@ RSpec.describe PathLocksHelper do
   let(:path_lock) { build_stubbed(:path_lock, path: 'app', user: user, project: project) }
 
   describe '#can_unlock?' do
-    it "returns true if the user can destroy_path_lock" do
-      allow(self).to receive(:can?).with(user, :destroy_path_lock, path_lock).and_return(true)
+    it "returns true if the user can delete_path_lock" do
+      allow(self).to receive(:can?).with(user, :delete_path_lock, path_lock).and_return(true)
 
       expect(can_unlock?(path_lock, user)).to be(true)
     end
 
-    it "returns false if the user cannot destroy_path_lock" do
-      allow(self).to receive(:can?).with(user, :destroy_path_lock, path_lock).and_return(false)
+    it "returns false if the user cannot delete_path_lock" do
+      allow(self).to receive(:can?).with(user, :delete_path_lock, path_lock).and_return(false)
 
       expect(can_unlock?(path_lock, user)).to be(false)
     end

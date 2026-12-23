@@ -19,7 +19,7 @@ describe('VerificationLayout', () => {
   };
 
   const findIllustration = () => wrapper.find('img');
-  const findTitle = () => wrapper.find('h2');
+  const findTitle = () => wrapper.find('h1');
 
   beforeEach(() => {
     createComponent();
@@ -33,7 +33,9 @@ describe('VerificationLayout', () => {
     expect(findIllustration().attributes('alt')).toBe('');
   });
 
-  it('renders the title', () => {
+  // The title is the page heading on every screen that uses this layout: each is a
+  // standalone auth page rendering one instance, with no other h1 in the layout chain.
+  it('renders the title as the page heading', () => {
     expect(findTitle().text()).toBe('Enter authenticator app code');
   });
 
@@ -41,12 +43,16 @@ describe('VerificationLayout', () => {
     expect(wrapper.text()).toContain('A helpful description');
   });
 
-  it('does not render the description paragraph when no description slot is provided', () => {
-    wrapper = shallowMountExtended(VerificationLayout, {
-      propsData: { svgPath: '/illustration.svg', title: 'Enter authenticator app code' },
+  describe('when no description slot is provided', () => {
+    beforeEach(() => {
+      wrapper = shallowMountExtended(VerificationLayout, {
+        propsData: { svgPath: '/illustration.svg', title: 'Enter authenticator app code' },
+      });
     });
 
-    expect(wrapper.find('p').exists()).toBe(false);
+    it('does not render the description paragraph', () => {
+      expect(wrapper.find('p').exists()).toBe(false);
+    });
   });
 
   it('renders the default slot', () => {

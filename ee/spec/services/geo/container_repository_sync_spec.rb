@@ -54,10 +54,10 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
 
   shared_context 'with the Gitlab API returning tags' do
     before do
-      allow(container_repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(true)
       allow(container_repository).to receive(:each_tags_page).and_call_original
-      allow(container_repository.gitlab_api_client).to receive(:tags).and_return(
-        { response_body: ::Gitlab::Json.parse(response_body) }
+      allow(container_repository.gitlab_api_client).to receive_messages(
+        supports_gitlab_api?: true,
+        tags: { response_body: ::Gitlab::Json.parse(response_body) }
       )
     end
   end
@@ -114,8 +114,12 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
     end
   end
 
-  describe '#execute' do
+  describe '#execute', :clean_gitlab_redis_cache do
     subject { described_class.new(container_repository) }
+
+    before do
+      allow(container_repository.client).to receive(:supports_tag_delete?).and_return(true)
+    end
 
     context 'single manifest' do
       before do
@@ -127,10 +131,10 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
 
       shared_examples 'determining the list of tags to sync and to remove correctly' do
         it 'determines list of tags to sync and to remove correctly' do
-          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything)
-          expect(container_repository).not_to receive(:push_blob).with('sha256:4444', anything, anything)
-          expect(container_repository).not_to receive(:push_blob).with('sha256:5555', anything, anything)
-          expect(container_repository).to receive(:delete_tag).with('sha256:2222')
+          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything, upload_url: nil)
+          expect(container_repository).not_to receive(:push_blob).with('sha256:4444', any_args)
+          expect(container_repository).not_to receive(:push_blob).with('sha256:5555', any_args)
+          expect(container_repository).to receive(:delete_tag).with('tag-to-remove')
 
           subject.execute
         end
@@ -139,7 +143,7 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
       shared_examples 'removing secondary tags without failure when primary repository does not have tags' do
         it 'removes secondary tags and does not fail' do
           stub_repository_tags_requests(primary_repository_url, {})
-          expect(container_repository).to receive(:delete_tag).with('sha256:2222')
+          expect(container_repository).to receive(:delete_tag).with('tag-to-remove')
           subject.execute
         end
       end
@@ -169,9 +173,465 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           stub_repository_tags_requests(secondary_repository_url, { 'orphan-tag' => nil })
         end
 
-        it 'falls back to deleting the tag by name' do
+        it 'deletes the tag by name' do
           expect(container_repository).to receive(:delete_tag).with('orphan-tag')
           subject.execute
+        end
+      end
+
+      context 'when the GitLab API is not supported and a tags list fails' do
+        let(:secondary_tags_url) do
+          "#{secondary_repository_url}/tags/list?n=#{::ContainerRegistry::Client::DEFAULT_TAGS_PAGE_SIZE}"
+        end
+
+        before do
+          allow(container_repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
+        end
+
+        context 'when the secondary tags list returns a server error' do
+          before do
+            stub_repository_tags_requests(secondary_repository_url, { 'tag-to-sync' => 'sha256:1111' })
+            stub_request(:get, secondary_tags_url).to_return(status: 500, body: '', headers: {})
+          end
+
+          it 'raises and pushes no manifest', :aggregate_failures do
+            expect(container_repository).not_to receive(:push_manifest)
+            expect(container_repository).not_to receive(:push_blob)
+
+            expect { subject.execute }.to raise_error(EE::ContainerRegistry::Client::Error, /List tags error: 500/)
+          end
+
+          it 'sends no request to the primary tags list or its manifests', :aggregate_failures do
+            expect { subject.execute }.to raise_error(EE::ContainerRegistry::Client::Error, /List tags error: 500/)
+
+            expect(a_request(:get, %r{\A#{Regexp.escape(primary_repository_url)}/tags/list})).not_to have_been_made
+            expect(a_request(:head, %r{\A#{Regexp.escape(primary_repository_url)}/manifests/})).not_to have_been_made
+          end
+        end
+
+        context 'when the secondary tags list returns not found' do
+          before do
+            stub_request(:get, secondary_tags_url).to_return(status: 404, body: '', headers: {})
+          end
+
+          it 'syncs the primary tags' do
+            allow(container_repository).to receive(:push_blob)
+            expect(container_repository).to receive(:push_manifest).with('tag-to-sync', manifest, anything).and_call_original
+
+            expect(subject.execute).to be(true)
+          end
+        end
+
+        context 'when the secondary tags list is empty' do
+          before do
+            stub_repository_tags_requests(secondary_repository_url, {})
+          end
+
+          it 'syncs the primary tags' do
+            allow(container_repository).to receive(:push_blob)
+            expect(container_repository).to receive(:push_manifest).with('tag-to-sync', manifest, anything).and_call_original
+
+            expect(subject.execute).to be(true)
+          end
+        end
+
+        context 'when the primary tags list returns a server error' do
+          before do
+            stub_repository_tags_requests(secondary_repository_url, { 'tag-to-remove' => 'sha256:2222' })
+            stub_request(:get, "#{primary_repository_url}/tags/list?n=#{::ContainerRegistry::Client::DEFAULT_TAGS_PAGE_SIZE}")
+              .to_return(status: 500, body: '', headers: {})
+          end
+
+          it 'raises and removes no tag', :aggregate_failures do
+            expect(container_repository).not_to receive(:delete_tag)
+            expect(container_repository).not_to receive(:push_manifest)
+
+            expect { subject.execute }.to raise_error(EE::ContainerRegistry::Client::Error, /List tags error: 500/)
+          end
+        end
+      end
+    end
+
+    context 'when the secondary answers a blob HEAD with a 307 redirect' do
+      let(:redirect_url) { 'http://storage.example.com/blob?X-Amz-Signature=abc' }
+
+      before do
+        allow(container_repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
+        stub_repository_tags_requests(primary_repository_url, { 'tag-to-sync' => 'sha256:1111' })
+        stub_repository_tags_requests(secondary_repository_url, {})
+        stub_raw_manifest_request(primary_repository_url, 'tag-to-sync', manifest)
+        stub_push_manifest_request(secondary_repository_url, 'tag-to-sync', manifest)
+
+        %w[sha256:3333 sha256:4444].each do |digest|
+          stub_request(:head, "#{secondary_repository_url}/blobs/#{digest}")
+            .to_return(status: 307, body: "", headers: { 'Location' => redirect_url })
+          stub_request(:get, "#{primary_repository_url}/blobs/#{digest}")
+            .to_return(status: 200, body: File.new(Rails.root.join('ee/spec/fixtures/sample_schema.json')), headers: {})
+        end
+      end
+
+      it 'neither pulls the blob from the primary nor pushes it to the secondary', :aggregate_failures do
+        expect(container_repository).to receive(:push_manifest).and_call_original
+        expect(container_repository).not_to receive(:push_blob)
+
+        subject.execute
+
+        expect(a_request(:get, %r{#{primary_repository_url}/blobs/})).not_to have_been_made
+      end
+    end
+
+    context 'with blob mount' do
+      let(:blob_source) { ::Gitlab::Geo::ContainerRepositoryBlobSource }
+      let(:source_repository) { create(:container_repository, name: 'source_image', project: project) }
+      let(:uploads_url) { "#{secondary_repository_url}/blobs/uploads/" }
+      let(:session_url) { "#{uploads_url}session-id?_state=abc" }
+      let(:put_url) { "#{uploads_url}session-id?_state=abc&digest=sha256%3A3333" }
+      let(:mount_query) { { mount: 'sha256:3333', from: source_repository.path } }
+      let(:primary_blob_url) { "#{primary_repository_url}/blobs/sha256:3333" }
+
+      def stub_mount_request(status:, headers: {})
+        stub_request(:post, uploads_url).with(query: mount_query)
+          .to_return(status: status, body: '', headers: headers)
+      end
+
+      def stub_upload_requests
+        stub_request(:post, uploads_url).to_return(status: 202, body: '', headers: { 'Location' => session_url })
+        stub_request(:put, put_url).to_return(status: 201, body: '', headers: {})
+      end
+
+      def mount_request
+        a_request(:post, uploads_url).with(query: mount_query)
+      end
+
+      def plain_upload_request
+        a_request(:post, uploads_url).with(query: nil)
+      end
+
+      before do
+        stub_container_registry_config(
+          enabled: true, api_url: secondary_api_url, key: 'spec/fixtures/x509_certificate_pk.key'
+        )
+        allow(container_repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
+        stub_repository_tags_requests(primary_repository_url, { 'tag-to-sync' => 'sha256:1111' })
+        stub_repository_tags_requests(secondary_repository_url, {})
+        stub_raw_manifest_request(primary_repository_url, 'tag-to-sync', manifest)
+        stub_missing_blobs_requests(
+          primary_repository_url, secondary_repository_url, { 'sha256:3333' => true, 'sha256:4444' => false }
+        )
+        stub_push_manifest_request(secondary_repository_url, 'tag-to-sync', manifest)
+        stub_upload_requests
+        stub_request(:head, primary_blob_url).to_return(status: 200)
+        blob_source.record('sha256:3333', source_repository.id)
+      end
+
+      shared_examples 'falling back to POST and PUT' do
+        it 'falls back to POST and PUT and pushes the manifest', :aggregate_failures do
+          expect(subject.execute).to be(true)
+
+          expect(plain_upload_request).to have_been_made.once
+          expect(a_request(:put, put_url)).to have_been_made.once
+          expect(a_request(:put, "#{secondary_repository_url}/manifests/tag-to-sync")).to have_been_made.once
+        end
+      end
+
+      shared_examples 'sending no mount request' do
+        it 'does not send a mount request', :aggregate_failures do
+          expect(subject).not_to receive(:log_info).with('Blob mount fell back', any_args)
+
+          expect(subject.execute).to be(true)
+
+          expect(mount_request).not_to have_been_made
+          expect(plain_upload_request).to have_been_made.once
+        end
+      end
+
+      context 'when the flag is disabled' do
+        before do
+          stub_feature_flags(geo_container_registry_blob_mount: false)
+        end
+
+        it 'sends no mount request and does not touch the blob source store', :aggregate_failures do
+          expect(blob_source).not_to receive(:find)
+          expect(blob_source).not_to receive(:record)
+
+          subject.execute
+
+          expect(a_request(:post, uploads_url).with(query: hash_including(mount: anything))).not_to have_been_made
+          expect(plain_upload_request).to have_been_made.once
+          expect(a_request(:put, put_url)).to have_been_made.once
+        end
+      end
+
+      context 'when the mount returns 201' do
+        before do
+          stub_mount_request(status: 201, headers: { 'Docker-Content-Digest' => 'sha256:3333' })
+        end
+
+        it 'skips the primary pull and the PUT', :aggregate_failures do
+          subject.execute
+
+          expect(mount_request).to have_been_made.once
+          expect(a_request(:get, "#{primary_repository_url}/blobs/sha256:3333")).not_to have_been_made
+          expect(a_request(:put, put_url)).not_to have_been_made
+          expect(plain_upload_request).not_to have_been_made
+        end
+
+        it 'records the target as a source' do
+          subject.execute
+
+          expect(blob_source.find('sha256:3333')).to eq(container_repository.id)
+        end
+
+        it 'signs a token with pull and push on the target and pull on the source only' do
+          allow(::Auth::ContainerRegistryAuthenticationService).to receive(:access_token).and_call_original
+
+          subject.execute
+
+          expect(::Auth::ContainerRegistryAuthenticationService).to have_received(:access_token)
+            .with({ container_repository.path => %w[pull push], source_repository.path => %w[pull] }).once
+        end
+      end
+
+      context 'when the primary does not hold the blob in this repository' do
+        before do
+          stub_request(:head, primary_blob_url).to_return(status: 404)
+          stub_request(:get, primary_blob_url).to_return(status: 404, body: '')
+          stub_mount_request(status: 201, headers: { 'Docker-Content-Digest' => 'sha256:3333' })
+          stub_feature_flags(geo_container_repository_report_tag_sync_failures: false)
+        end
+
+        it 'does not mount the blob and pushes no manifest', :aggregate_failures do
+          subject.execute
+
+          expect(mount_request).not_to have_been_made
+          expect(a_request(:put, put_url)).not_to have_been_made
+          expect(a_request(:put, "#{secondary_repository_url}/manifests/tag-to-sync")).not_to have_been_made
+          expect(blob_source.find('sha256:3333')).to eq(source_repository.id)
+        end
+      end
+
+      context 'when the primary answers the blob HEAD with a redirect' do
+        before do
+          stub_request(:head, primary_blob_url)
+            .to_return(status: 307, headers: { 'Location' => 'http://storage.example/blob' })
+          stub_mount_request(status: 201, headers: { 'Docker-Content-Digest' => 'sha256:3333' })
+        end
+
+        it 'mounts the blob' do
+          subject.execute
+
+          expect(mount_request).to have_been_made.once
+        end
+      end
+
+      context 'when the primary blob HEAD fails' do
+        before do
+          stub_mount_request(status: 201, headers: { 'Docker-Content-Digest' => 'sha256:3333' })
+        end
+
+        shared_examples 'downloading the blob without mounting it' do
+          it 'sends no mount request and pushes the blob', :aggregate_failures do
+            expect(subject.execute).to be(true)
+
+            expect(mount_request).not_to have_been_made
+            expect(plain_upload_request).to have_been_made.once
+            expect(a_request(:put, put_url)).to have_been_made.once
+          end
+        end
+
+        context 'with a server error' do
+          before do
+            stub_request(:head, primary_blob_url).to_return(status: 500)
+          end
+
+          it_behaves_like 'downloading the blob without mounting it'
+        end
+
+        context 'with a timeout' do
+          before do
+            stub_const('ContainerRegistry::BaseClient::RETRY_OPTIONS',
+              ContainerRegistry::BaseClient::RETRY_OPTIONS.merge(interval: 0))
+            stub_request(:head, primary_blob_url).to_timeout
+          end
+
+          it_behaves_like 'downloading the blob without mounting it'
+        end
+      end
+
+      context 'when the mount returns 202' do
+        before do
+          stub_mount_request(status: 202, headers: { 'Location' => session_url })
+        end
+
+        it 'pulls and PUTs to the session location with a single POST', :aggregate_failures do
+          subject.execute
+
+          expect(mount_request).to have_been_made.once
+          expect(plain_upload_request).not_to have_been_made
+          expect(a_request(:get, "#{primary_repository_url}/blobs/sha256:3333")).to have_been_made.once
+          expect(a_request(:put, put_url)).to have_been_made.once
+        end
+      end
+
+      context 'when the mount returns 202 and the sync fails afterwards' do
+        let(:blob_url) { "#{primary_repository_url}/blobs/sha256:3333" }
+        let(:cancel_request) { a_request(:delete, put_url) }
+
+        before do
+          stub_mount_request(status: 202, headers: { 'Location' => session_url })
+          stub_request(:head, put_url).to_return(status: 204)
+          stub_request(:delete, put_url).to_return(status: 204)
+          stub_feature_flags(geo_container_repository_report_tag_sync_failures: false)
+        end
+
+        it 'cancels the upload session when the pull from the primary fails', :aggregate_failures do
+          stub_request(:get, blob_url).to_return(status: 500, body: 'boom')
+
+          expect(subject).to receive(:log_error).with(/Error while syncing tag tag-to-sync/)
+          subject.execute
+
+          expect(cancel_request).to have_been_made.once
+          expect(a_request(:put, put_url)).not_to have_been_made
+        end
+
+        it 'cancels the upload session when the PUT fails', :aggregate_failures do
+          stub_request(:put, put_url).to_return(status: 500, body: 'boom')
+
+          expect(subject).to receive(:log_error).with(/Error while syncing tag tag-to-sync/)
+          subject.execute
+
+          expect(cancel_request).to have_been_made.once
+        end
+
+        it 'still raises the original error and logs when the cancel fails', :aggregate_failures do
+          stub_request(:put, put_url).to_return(status: 500, body: 'boom')
+          stub_const('ContainerRegistry::BaseClient::RETRY_OPTIONS',
+            ContainerRegistry::BaseClient::RETRY_OPTIONS.merge(interval: 0))
+          stub_request(:delete, put_url).to_raise(Faraday::ConnectionFailed)
+
+          expect(subject).to receive(:log_error).with(/Push Blob error: boom/)
+          expect(subject).to receive(:log_info)
+            .with('Blob upload session not cancelled', hash_including(digest: 'sha256:3333'))
+          subject.execute
+
+          expect(cancel_request).to have_been_made.twice
+        end
+
+        it 'logs when the registry refuses the cancel', :aggregate_failures do
+          stub_request(:put, put_url).to_return(status: 500, body: 'boom')
+          stub_request(:delete, put_url).to_return(status: 416)
+
+          expect(subject).to receive(:log_error).with(/Push Blob error: boom/)
+          expect(subject).to receive(:log_info)
+            .with('Blob upload session not cancelled', hash_including(digest: 'sha256:3333'))
+          subject.execute
+
+          expect(cancel_request).to have_been_made.once
+        end
+
+        it 'does not cancel when the upload succeeds' do
+          subject.execute
+
+          expect(cancel_request).not_to have_been_made
+        end
+      end
+
+      context 'when the mount returns 401' do
+        before do
+          stub_mount_request(status: 401)
+        end
+
+        it_behaves_like 'falling back to POST and PUT'
+
+        it 'logs the error class and message under the LabKit keys' do
+          allow(subject).to receive(:log_info)
+
+          subject.execute
+
+          expect(subject).to have_received(:log_info).with(
+            'Blob mount fell back',
+            digest: 'sha256:3333', source_id: source_repository.id,
+            Labkit::Fields::ERROR_TYPE => 'EE::ContainerRegistry::Client::Error',
+            Labkit::Fields::ERROR_MESSAGE => 'Mount blob error: 401'
+          )
+        end
+      end
+
+      context 'when the mount returns 404' do
+        before do
+          stub_mount_request(status: 404)
+        end
+
+        it_behaves_like 'falling back to POST and PUT'
+      end
+
+      context 'when the mount raises Faraday::ConnectionFailed' do
+        before do
+          stub_request(:post, uploads_url).with(query: mount_query).to_raise(Faraday::ConnectionFailed)
+        end
+
+        it_behaves_like 'falling back to POST and PUT'
+      end
+
+      context 'when Redis raises' do
+        before do
+          allow(Gitlab::Redis::Cache).to receive(:with).and_raise(Redis::CannotConnectError)
+        end
+
+        it_behaves_like 'falling back to POST and PUT'
+      end
+
+      context 'when the record names the target' do
+        before do
+          blob_source.record('sha256:3333', container_repository.id)
+        end
+
+        it_behaves_like 'sending no mount request'
+      end
+
+      context 'when the record names a deleted repository' do
+        before do
+          blob_source.record('sha256:3333', non_existing_record_id)
+        end
+
+        it_behaves_like 'sending no mount request'
+      end
+
+      context 'when the record names a repository scheduled for deletion' do
+        before do
+          source_repository.delete_scheduled!
+        end
+
+        it_behaves_like 'sending no mount request'
+      end
+
+      context 'when there is no record' do
+        before do
+          Gitlab::Redis::Cache.with(&:flushdb)
+        end
+
+        it_behaves_like 'sending no mount request'
+
+        it 'sends no DELETE and logs no cancel when the pull fails', :aggregate_failures do
+          stub_request(:get, "#{primary_repository_url}/blobs/sha256:3333").to_return(status: 500, body: 'boom')
+          stub_feature_flags(geo_container_repository_report_tag_sync_failures: false)
+
+          expect(subject).not_to receive(:log_info).with('Blob upload session not cancelled', any_args)
+          subject.execute
+
+          expect(a_request(:delete, %r{blobs/uploads})).not_to have_been_made
+        end
+
+        it 'records the target after a HEAD 200' do
+          subject.execute
+
+          expect(blob_source.find('sha256:4444')).to eq(container_repository.id)
+        end
+
+        it 'records the target after a successful PUT' do
+          subject.execute
+
+          expect(blob_source.find('sha256:3333')).to eq(container_repository.id)
         end
       end
     end
@@ -184,7 +644,7 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           stub_raw_manifest_request(primary_repository_url, 'sha256:6666', manifest)
           stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:3333' => true, 'sha256:4444' => false })
 
-          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything)
+          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything, upload_url: nil)
           expect(container_repository).to receive(:push_manifest).with('sha256:6666', anything, anything)
           expect(container_repository).to receive(:push_manifest).with('tag-to-sync', anything, anything)
 
@@ -228,7 +688,7 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:3333' => true })
           stub_push_manifest_request(secondary_repository_url, 'tag-to-sync', manifest_no_media_type)
 
-          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything)
+          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything, upload_url: nil)
           expect(container_repository).to receive(:push_manifest).with('tag-to-sync', anything, anything)
 
           subject.execute
@@ -294,7 +754,7 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           stub_raw_manifest_request(primary_repository_url, 'sha256:6666', oci_manifest)
           stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:3333' => true, 'sha256:4444' => false })
 
-          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything)
+          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything, upload_url: nil)
           expect(container_repository).to receive(:push_manifest).with(
             'sha256:6666', anything, ContainerRegistry::Client::OCI_MANIFEST_V1_TYPE
           )
@@ -359,7 +819,7 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           stub_raw_manifest_request(primary_repository_url, 'sha256:6666', oci_manifest_no_media_type)
           stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:3333' => true })
 
-          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything)
+          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything, upload_url: nil)
           expect(container_repository).to receive(:push_manifest).with(
             'sha256:6666', oci_manifest_no_media_type, ContainerRegistry::Client::OCI_MANIFEST_V1_TYPE
           )
@@ -425,7 +885,7 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           stub_raw_manifest_request(primary_repository_url, 'sha256:6666', oci_manifest_with_docker_body)
           stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:3333' => true })
 
-          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything)
+          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything, upload_url: nil)
           expect(container_repository).to receive(:push_manifest).with(
             'sha256:6666', oci_manifest_with_docker_body, ContainerRegistry::Client::DOCKER_DISTRIBUTION_MANIFEST_V2_TYPE
           )
@@ -486,7 +946,7 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           stub_raw_manifest_list_request(primary_repository_url, 'tag-to-sync', buildcache_manifest_list)
           stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:3333' => true, 'sha256:4444' => false })
 
-          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything)
+          expect(container_repository).to receive(:push_blob).with('sha256:3333', anything, anything, upload_url: nil)
           expect(container_repository).to receive(:push_manifest).with('tag-to-sync', anything, anything)
 
           subject.execute
@@ -564,7 +1024,7 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           stub_raw_manifest_request(primary_repository_url, 'sha256:6015', artifact_manifest)
           stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:8792' => true })
 
-          expect(container_repository).to receive(:push_blob).with('sha256:8792', anything, anything)
+          expect(container_repository).to receive(:push_blob).with('sha256:8792', anything, anything, upload_url: nil)
           expect(container_repository).to receive(:push_manifest).with('sha256:6015', anything, anything)
           expect(container_repository).to receive(:push_manifest).with('tag-to-sync', anything, anything)
 
@@ -643,8 +1103,8 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
             { 'sha256:abc123' => true, 'sha256:5b1ec7' => true }
           )
 
-          expect(container_repository).to receive(:push_blob).with('sha256:abc123', anything, anything)
-          expect(container_repository).to receive(:push_blob).with('sha256:5b1ec7', anything, anything)
+          expect(container_repository).to receive(:push_blob).with('sha256:abc123', anything, anything, upload_url: nil)
+          expect(container_repository).to receive(:push_blob).with('sha256:5b1ec7', anything, anything, upload_url: nil)
           expect(container_repository).to receive(:push_manifest).with('sha256:def456', anything, anything).ordered
           expect(container_repository).to receive(:push_manifest).with('tag-to-sync', anything, anything).ordered
 
@@ -1021,6 +1481,210 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
       end
     end
 
+    context 'when removing secondary tags' do
+      let(:third_party_service) { ::Projects::ContainerRepository::ThirdParty::DeleteTagsService }
+
+      before do
+        allow(container_repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
+        stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:3333' => false, 'sha256:4444' => false })
+      end
+
+      def stub_tags(primary:, secondary:)
+        stub_repository_tags_requests(primary_repository_url, primary)
+        stub_repository_tags_requests(secondary_repository_url, secondary)
+        primary.each_key { |tag| stub_raw_manifest_request(primary_repository_url, tag, manifest) }
+      end
+
+      shared_examples 'removing only secondary tags missing on the primary' do
+        context 'when a tag points to a different digest on each site' do
+          before do
+            stub_tags(primary: { 'latest' => 'sha256:aaaa' }, secondary: { 'latest' => 'sha256:bbbb' })
+          end
+
+          it 'pushes the tag and does not delete anything', :aggregate_failures do
+            expect(container_repository).to receive(:push_manifest).with('latest', manifest, anything)
+            expect(container_repository).not_to receive(:delete_tag)
+            expect(third_party_service).not_to receive(:new)
+
+            subject.execute
+          end
+        end
+
+        context 'when the primary fails to return a tag digest' do
+          before do
+            stub_tags(primary: { 'latest' => 'sha256:aaaa' }, secondary: { 'latest' => 'sha256:aaaa' })
+            stub_request(:head, "#{primary_repository_url}/manifests/latest").to_return(status: 500)
+          end
+
+          it 'pushes the tag and does not delete anything', :aggregate_failures do
+            expect(container_repository).to receive(:push_manifest).with('latest', manifest, anything)
+            expect(container_repository).not_to receive(:delete_tag)
+            expect(third_party_service).not_to receive(:new)
+
+            subject.execute
+          end
+        end
+
+        context 'when the secondary fails to return a tag digest' do
+          before do
+            stub_tags(primary: { 'latest' => 'sha256:aaaa' }, secondary: { 'latest' => 'sha256:aaaa' })
+            stub_request(:head, "#{secondary_repository_url}/manifests/latest").to_return(status: 500)
+          end
+
+          it 'pushes the tag and does not delete anything', :aggregate_failures do
+            expect(container_repository).to receive(:push_manifest).with('latest', manifest, anything)
+            expect(container_repository).not_to receive(:delete_tag)
+            expect(third_party_service).not_to receive(:new)
+
+            subject.execute
+          end
+        end
+
+        context 'when a removed tag shares its digest with a tag that is kept' do
+          before do
+            stub_tags(
+              primary: { 'kept' => 'sha256:aaaa' },
+              secondary: { 'kept' => 'sha256:aaaa', 'extra' => 'sha256:aaaa' }
+            )
+          end
+
+          it 'deletes only the removed tag, by name', :aggregate_failures do
+            expect_tags_removed('extra')
+
+            subject.execute
+          end
+        end
+
+        context 'when a tag is renamed and keeps its digest' do
+          before do
+            stub_tags(primary: { 'v1.0' => 'sha256:aaaa' }, secondary: { 'v1' => 'sha256:aaaa' })
+          end
+
+          it 'pushes the new tag and deletes the old tag by name', :aggregate_failures do
+            expect(container_repository).to receive(:push_manifest).with('v1.0', manifest, anything)
+            expect_tags_removed('v1')
+
+            subject.execute
+          end
+        end
+
+        context 'when several secondary tags are missing on the primary' do
+          before do
+            stub_tags(primary: {}, secondary: { 'extra-1' => 'sha256:aaaa', 'extra-2' => 'sha256:bbbb' })
+          end
+
+          it 'deletes each of them by name', :aggregate_failures do
+            expect_tags_removed('extra-1', 'extra-2')
+
+            subject.execute
+          end
+        end
+
+        context 'when the primary has no tags' do
+          before do
+            stub_tags(primary: {}, secondary: { 'tag-to-remove' => 'sha256:2222' })
+          end
+
+          it 'deletes the secondary tag by name', :aggregate_failures do
+            expect_tags_removed('tag-to-remove')
+
+            subject.execute
+          end
+        end
+      end
+
+      context 'when there is nothing to remove' do
+        before do
+          stub_tags(primary: { 'latest' => 'sha256:aaaa' }, secondary: { 'latest' => 'sha256:aaaa' })
+        end
+
+        it 'does not check whether the registry supports tag delete' do
+          expect(container_repository.client).not_to receive(:supports_tag_delete?)
+
+          subject.execute
+        end
+      end
+
+      context 'when the registry supports tag delete' do
+        before do
+          allow(container_repository.client).to receive(:supports_tag_delete?).and_return(true)
+        end
+
+        def expect_tags_removed(*names)
+          names.each { |name| expect(container_repository).to receive(:delete_tag).with(name) }
+          expect(container_repository).not_to receive(:delete_tag).with('sha256:aaaa')
+          expect(third_party_service).not_to receive(:new)
+        end
+
+        it_behaves_like 'removing only secondary tags missing on the primary'
+
+        context 'when the registry fails to delete one tag' do
+          before do
+            stub_tags(primary: {}, secondary: { 'extra-1' => 'sha256:aaaa', 'extra-2' => 'sha256:bbbb' })
+            allow(container_repository).to receive(:delete_tag).with('extra-1').and_return(false)
+            allow(container_repository).to receive(:delete_tag).with('extra-2').and_return(true)
+          end
+
+          it 'logs the failed tag and still deletes the other one', :aggregate_failures do
+            expect(subject).to receive(:log_error).with("Error while removing tag extra-1: delete request failed")
+
+            subject.execute
+
+            expect(container_repository).to have_received(:delete_tag).with('extra-2')
+          end
+        end
+      end
+
+      context 'when the registry does not support tag delete' do
+        before do
+          allow(container_repository.client).to receive(:supports_tag_delete?).and_return(false)
+        end
+
+        def expect_tags_removed(*names)
+          expect_next_instance_of(third_party_service, container_repository, names) do |service|
+            expect(service).to receive(:execute).and_return({ status: :success, deleted: names })
+          end
+
+          expect(container_repository).not_to receive(:delete_tag)
+        end
+
+        it_behaves_like 'removing only secondary tags missing on the primary'
+
+        context 'when the service fails' do
+          before do
+            stub_tags(primary: {}, secondary: { 'extra-1' => 'sha256:aaaa', 'extra-2' => 'sha256:bbbb' })
+          end
+
+          it 'logs an error naming the tags', :aggregate_failures do
+            expect_next_instance_of(third_party_service, container_repository, %w[extra-1 extra-2]) do |service|
+              expect(service).to receive(:execute).and_return({ status: :error, message: 'boom' })
+            end
+            expect(subject).to receive(:log_error).with("Error while removing tags extra-1, extra-2: boom")
+
+            subject.execute
+          end
+
+          it 'logs only the tags that were not deleted on a partial success', :aggregate_failures do
+            expect_next_instance_of(third_party_service, container_repository, %w[extra-1 extra-2]) do |service|
+              expect(service).to receive(:execute).and_return({ status: :success, deleted: ['extra-1'] })
+            end
+            expect(subject).to receive(:log_error).with("Error while removing tags extra-2: tag not deleted")
+
+            subject.execute
+          end
+
+          it 'logs an error naming the tags when the service raises', :aggregate_failures do
+            expect_next_instance_of(third_party_service, container_repository, %w[extra-1 extra-2]) do |service|
+              expect(service).to receive(:execute).and_raise(StandardError, 'boom')
+            end
+            expect(subject).to receive(:log_error).with("Error while removing tags extra-1, extra-2: boom")
+
+            subject.execute
+          end
+        end
+      end
+    end
+
     describe '#client' do
       it 'caches the client' do
         client = subject.send(:client)
@@ -1036,23 +1700,92 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
       end
     end
 
+    context 'when listing primary tags' do
+      let(:page_size) { ::ContainerRegistry::Client::DEFAULT_TAGS_PAGE_SIZE }
+      let(:primary_tags_url) { "#{primary_repository_url}/tags/list" }
+
+      def stub_primary_tags_page(query, status:, body:, headers: {})
+        stub_request(:get, primary_tags_url)
+          .with(query: query)
+          .to_return(status: status, body: body, headers: { 'Content-Type' => 'application/json' }.merge(headers))
+      end
+
+      before do
+        allow(container_repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
+        stub_repository_tags_requests(secondary_repository_url, { 'tag-1' => 'sha256:1111', 'tag-2' => 'sha256:2222' })
+      end
+
+      context 'when the primary returns two pages' do
+        before do
+          stub_primary_tags_page(
+            { n: page_size },
+            status: 200,
+            body: Gitlab::Json.dump(tags: %w[tag-1]),
+            headers: { 'Link' => "</v2/#{container_repository.path}/tags/list?n=#{page_size}&last=tag-1>; rel=\"next\"" }
+          )
+          stub_primary_tags_page({ n: page_size, last: 'tag-1' }, status: 200, body: Gitlab::Json.dump(tags: %w[tag-2 tag-3]))
+
+          { 'tag-1' => 'sha256:1111', 'tag-2' => 'sha256:2222', 'tag-3' => 'sha256:3333' }.each do |tag, digest|
+            stub_request(:head, "#{primary_repository_url}/manifests/#{tag}")
+              .to_return(status: 200, body: '', headers: { DependencyProxy::Manifest::DIGEST_HEADER => digest })
+          end
+
+          stub_raw_manifest_request(primary_repository_url, 'tag-3', manifest)
+          stub_missing_blobs_requests(primary_repository_url, secondary_repository_url, { 'sha256:3333' => false, 'sha256:4444' => false })
+          stub_push_manifest_request(secondary_repository_url, 'tag-3', manifest)
+        end
+
+        it 'syncs tags that are only on the second page and keeps secondary tags found on it', :aggregate_failures do
+          expect(container_repository).to receive(:push_manifest).with('tag-3', manifest, anything)
+          expect(container_repository).not_to receive(:delete_tag)
+
+          subject.execute
+        end
+      end
+
+      context 'when the primary fails to list tags' do
+        before do
+          stub_primary_tags_page({ n: page_size }, status: 500, body: Gitlab::Json.dump(errors: [{ code: 'UNKNOWN' }]))
+        end
+
+        it 'raises without removing any secondary tag', :aggregate_failures do
+          expect(container_repository).not_to receive(:delete_tag)
+
+          expect { subject.execute }.to raise_error(EE::ContainerRegistry::Client::Error, /List tags error: 500/)
+        end
+      end
+
+      context 'when the primary does not know the repository' do
+        before do
+          stub_primary_tags_page({ n: page_size }, status: 404, body: Gitlab::Json.dump(errors: [{ code: 'NAME_UNKNOWN' }]))
+        end
+
+        it 'removes the secondary tags' do
+          expect(container_repository).to receive(:delete_tag).with('tag-1')
+          expect(container_repository).to receive(:delete_tag).with('tag-2')
+
+          subject.execute
+        end
+      end
+    end
+
     context 'when tag sync fails' do
       let(:tag) { { name: 'latest', digest: 'sha256:123' } }
 
       before do
         client = subject.send(:client)
         allow(client).to receive(:connected?).and_return(true)
-        allow(subject).to receive(:tags_to_sync).and_return([tag])
-        allow(subject).to receive(:tags_to_remove).and_return([])
+        allow(subject).to receive_messages(tags_to_sync: [tag], tags_to_remove: [])
         allow(subject).to receive(:sync_tag).with(tag).and_raise(StandardError.new("Sync failed"))
       end
 
-      it 'logs the error and continues execution', :aggregate_failures do
+      it 'logs the error and reports the failed tag', :aggregate_failures do
         expect(subject).to receive(:log_error).with("Error while syncing tag latest: Sync failed")
 
-        result = subject.execute
-
-        expect(result).to be true
+        expect { subject.execute }.to raise_error(
+          ::Geo::Errors::ContainerRepositorySyncError,
+          /1 of 1 tag failed to sync: latest/
+        )
       end
 
       it 'logs multiple errors if multiple tags fail', :aggregate_failures do
@@ -1068,7 +1801,43 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
           expect(subject).to receive(:log_error).with("Error while syncing tag #{tag[:name]}: Sync failed")
         end
 
-        expect { subject.execute }.not_to raise_error
+        expect { subject.execute }.to raise_error(
+          ::Geo::Errors::ContainerRepositorySyncError,
+          /2 of 2 tags failed to sync: latest, v1\.0/
+        )
+      end
+
+      it 'syncs the remaining tags and reports only the failed one', :aggregate_failures do
+        mixed_tags = [
+          { name: 'latest', digest: 'sha256:123' },
+          { name: 'v1.0', digest: 'sha256:456' }
+        ]
+
+        allow(subject).to receive(:tags_to_sync).and_return(mixed_tags)
+        allow(subject).to receive(:sync_tag).with(hash_including(name: 'latest'))
+          .and_raise(StandardError.new("Sync failed"))
+        allow(subject).to receive(:sync_tag).with(hash_including(name: 'v1.0'))
+
+        expect(subject).to receive(:log_error).with("Error while syncing tag latest: Sync failed").once
+
+        expect { subject.execute }.to raise_error(
+          ::Geo::Errors::ContainerRepositorySyncError,
+          '1 of 2 tags failed to sync: latest'
+        )
+        expect(subject).to have_received(:sync_tag).with(hash_including(name: 'v1.0'))
+      end
+
+      it 'caps the reported tag list and counts the remainder' do
+        many_tags = (1..12).map { |i| { name: "v#{i}", digest: "sha256:#{i}" } }
+
+        allow(subject).to receive(:tags_to_sync).and_return(many_tags)
+        allow(subject).to receive(:sync_tag).and_raise(StandardError.new("Sync failed"))
+        allow(subject).to receive(:log_error)
+
+        expect { subject.execute }.to raise_error(
+          ::Geo::Errors::ContainerRepositorySyncError,
+          '12 of 12 tags failed to sync: v1, v2, v3, v4, v5, and 7 more'
+        )
       end
     end
 
@@ -1078,12 +1847,11 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
       before do
         client = subject.send(:client)
         allow(client).to receive(:connected?).and_return(true)
-        allow(subject).to receive(:tags_to_sync).and_return([])
-        allow(subject).to receive(:tags_to_remove).and_return([tag])
+        allow(subject).to receive_messages(tags_to_sync: [], tags_to_remove: [tag])
 
         # Simulate the error during tag removal
         allow(container_repository).to receive(:delete_tag)
-          .with(tag[:digest])
+          .with(tag[:name])
           .and_raise(StandardError.new("Failed to remove tag"))
       end
 
@@ -1103,16 +1871,67 @@ RSpec.describe Geo::ContainerRepositorySync, :geo, feature_category: :geo_replic
         allow(subject).to receive(:tags_to_remove).and_return([tag, another_tag])
 
         allow(container_repository).to receive(:delete_tag)
-          .with(tag[:digest])
+          .with(tag[:name])
           .and_raise(StandardError.new("Failed to remove tag"))
         allow(container_repository).to receive(:delete_tag)
-          .with(another_tag[:digest])
+          .with(another_tag[:name])
           .and_return(true)
 
-        expect(container_repository).to receive(:delete_tag).twice
         expect(subject).to receive(:log_error).once
 
         subject.execute
+
+        expect(container_repository).to have_received(:delete_tag).twice
+      end
+    end
+
+    describe 'the geo_container_repository_report_tag_sync_failures flag' do
+      let(:tag_to_sync) { { name: 'latest', digest: 'sha256:123' } }
+      let(:tag_to_remove) { { name: 'stale', digest: 'sha256:456' } }
+      let(:error_pattern) { /\A1 of 1 tag failed to sync: latest\z/ }
+
+      before do
+        client = subject.send(:client)
+        allow(client).to receive(:connected?).and_return(true)
+        allow(subject).to receive_messages(tags_to_sync: [tag_to_sync], tags_to_remove: [tag_to_remove])
+        allow(subject).to receive(:sync_tag).with(tag_to_sync).and_raise(StandardError.new("Sync failed"))
+        allow(container_repository).to receive(:delete_tag)
+          .with(tag_to_remove[:name])
+          .and_raise(StandardError.new("Failed to remove tag"))
+      end
+
+      context 'when enabled' do
+        it 'raises for the failed sync only, after attempting every tag', :aggregate_failures do
+          allow(subject).to receive(:log_error)
+
+          expect { subject.execute }.to raise_error(::Geo::Errors::ContainerRepositorySyncError, error_pattern)
+          expect(container_repository).to have_received(:delete_tag).with(tag_to_remove[:name])
+        end
+      end
+
+      context 'when left at its default' do
+        before do
+          unstub_all_feature_flags
+        end
+
+        it 'raises' do
+          allow(subject).to receive(:log_error)
+
+          expect { subject.execute }.to raise_error(::Geo::Errors::ContainerRepositorySyncError, error_pattern)
+        end
+      end
+
+      context 'when disabled' do
+        before do
+          stub_feature_flags(geo_container_repository_report_tag_sync_failures: false)
+        end
+
+        it 'logs each failed tag and returns true', :aggregate_failures do
+          expect(subject).to receive(:log_error).with("Error while syncing tag latest: Sync failed")
+          expect(subject).to receive(:log_error).with("Error while removing tag stale: Failed to remove tag")
+
+          expect(subject.execute).to be(true)
+        end
       end
     end
   end

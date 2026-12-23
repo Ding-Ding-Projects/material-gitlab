@@ -64,25 +64,35 @@ describe('ProductsDropdownFilter', () => {
   });
 
   describe('toggle text', () => {
-    it('renders "Select products" when nothing is selected', () => {
-      expect(findListbox().props('toggleText')).toBe('Select products');
+    describe('when nothing is selected', () => {
+      it('renders "Select products"', () => {
+        expect(findListbox().props('toggleText')).toBe('Select products');
+      });
     });
 
-    it('renders the count of selected products when items are selected', async () => {
-      findListbox().vm.$emit('select', ['agentic_chat', 'storage']);
-      await nextTick();
+    describe('when items are selected', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', ['agentic_chat', 'storage']);
+        await nextTick();
+      });
 
-      expect(findListbox().props('toggleText')).toBe('2 selected');
+      it('renders the count of selected products', () => {
+        expect(findListbox().props('toggleText')).toBe('2 selected');
+      });
     });
   });
 
   describe('events', () => {
-    it('emits select when the selection changes', async () => {
-      findListbox().vm.$emit('select', ['agentic_chat']);
-      findListbox().vm.$emit('blur');
-      await nextTick();
+    describe('when the selection changes', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', ['agentic_chat']);
+        findListbox().vm.$emit('blur');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('select')).toEqual([[['agentic_chat']]]);
+      it('emits select', () => {
+        expect(wrapper.emitted('select')).toEqual([[['agentic_chat']]]);
+      });
     });
 
     it('selects all flow types across groups and emits on select-all', async () => {

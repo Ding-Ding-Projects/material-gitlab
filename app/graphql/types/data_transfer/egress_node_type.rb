@@ -3,6 +3,8 @@
 module Types
   module DataTransfer
     class EgressNodeType < BaseObject
+      authorize_granular_token parent_authorizes: :read_usage_quotas
+
       authorize
 
       field :date, GraphQL::Types::String,

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integrations do
-  subject { described_class.new(args) }
+  subject(:message) { described_class.new(args) }
 
   let(:args) do
     {
@@ -31,6 +31,32 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
 
   it_behaves_like Integrations::ChatMessage
 
+  context 'with HTML formatting' do
+    subject(:message) { described_class.new(args) }
+
+    let(:args) do
+      super().merge(
+        html: true,
+        user: { name: 'Example <reviewer> & tools', username: 'example_bot' },
+        project_name: 'Project_<example> & tools',
+        project_url: 'https://gitlab.example.com/group/project',
+        object_attributes: {
+          iid: 42, title: 'Fix *options* & <toolbar>', action: 'open', state: 'opened',
+          url: 'https://gitlab.example.com/group/project/-/issues/42?a=1&b=2'
+        }
+      )
+    end
+
+    it 'escapes the issue title, actor, project, and URL attributes once' do
+      expect(message.summary).to eq(
+        '[<a href="https://gitlab.example.com/group/project">Project_&lt;example&gt; &amp; tools</a>] ' \
+          'Issue <a href="https://gitlab.example.com/group/project/-/issues/42?a=1&amp;b=2">' \
+          '#42 Fix *options* &amp; &lt;toolbar&gt;</a> opened by ' \
+          'Example &lt;reviewer&gt; &amp; tools (example_bot)'
+      )
+    end
+  end
+
   context 'without markdown' do
     let(:color) { '#C95823' }
 
@@ -40,15 +66,15 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns a non-null description' do
-        expect(subject.description).to eq('')
+        expect(message.description).to eq('')
       end
     end
 
     context 'open' do
       it 'returns a slack-link sanitized message regarding opening of issues' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[<http://somewhere.com|project_name>] Issue <http://url.com|#100 Title> opened by Test User (test.user)')
-        expect(subject.attachments).to eq(
+        expect(message.attachments).to eq(
           [
             {
               title: "#100 Title",
@@ -57,6 +83,23 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
               color: color
             }
           ])
+      end
+
+      context 'when the description contains link markup' do
+        before do
+          args[:object_attributes][:description] =
+            '<a href="https://evil.example.com">https://gitlab.example.com/issue</a> ' \
+              '[https://gitlab.example.com/issue](https://evil.example.com) ' \
+              '<https://evil.example.com|https://gitlab.example.com/issue>'
+        end
+
+        it 'sends the description as text without converting any of it into Slack links' do
+          expect(message.attachments.first[:text]).to eq(
+            '&lt;a href="https://evil.example.com"&gt;https://gitlab.example.com/issue&lt;/a&gt; ' \
+              '[https://gitlab.example.com/issue](https://evil.example.com) ' \
+              '&lt;https://evil.example.com|https://gitlab.example.com/issue&gt;'
+          )
+        end
       end
     end
 
@@ -67,9 +110,9 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns a message regarding closing of issues' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[<http://somewhere.com|project_name>] Issue <http://url.com|#100 Title> closed by Test User (test.user)')
-        expect(subject.attachments).to be_empty
+        expect(message.attachments).to be_empty
       end
     end
 
@@ -80,9 +123,9 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns a message regarding reopening of issues' do
-        expect(subject.pretext)
+        expect(message.pretext)
           .to eq('[<http://somewhere.com|project_name>] Issue <http://url.com|#100 Title> opened by Test User (test.user)')
-        expect(subject.attachments).to be_empty
+        expect(message.attachments).to be_empty
       end
     end
 
@@ -92,11 +135,11 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns message without project' do
-        expect(subject.pretext).to eq('Issue <http://url.com|#100 Title> opened by Test User (test.user)')
+        expect(message.pretext).to eq('Issue <http://url.com|#100 Title> opened by Test User (test.user)')
       end
 
       it 'returns activity without subtitle' do
-        expect(subject.activity).to eq({
+        expect(message.activity).to eq({
           title: 'Issue opened by Test User (test.user)',
           subtitle: '',
           text: '[#100 Title](http://url.com)',
@@ -113,10 +156,10 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
 
     context 'open' do
       it 'returns a message regarding opening of issues' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[[project_name](http://somewhere.com)] Issue [#100 Title](http://url.com) opened by Test User (test.user)')
-        expect(subject.attachments).to eq('issue description &lt;http://custom-url.com|CLICK HERE&gt;')
-        expect(subject.activity).to eq({
+        expect(message.attachments).to eq('issue description &lt;http://custom-url.com|CLICK HERE&gt;')
+        expect(message.activity).to eq({
           title: 'Issue opened by Test User (test.user)',
           subtitle: 'in [project_name](http://somewhere.com)',
           text: '[#100 Title](http://url.com)',
@@ -132,10 +175,10 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns a message regarding closing of issues' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[[project_name](http://somewhere.com)] Issue [#100 Title](http://url.com) closed by Test User (test.user)')
-        expect(subject.attachments).to be_empty
-        expect(subject.activity).to eq({
+        expect(message.attachments).to be_empty
+        expect(message.activity).to eq({
           title: 'Issue closed by Test User (test.user)',
           subtitle: 'in [project_name](http://somewhere.com)',
           text: '[#100 Title](http://url.com)',
@@ -150,11 +193,11 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns message without project' do
-        expect(subject.pretext).to eq('Issue [#100 Title](http://url.com) opened by Test User (test.user)')
+        expect(message.pretext).to eq('Issue [#100 Title](http://url.com) opened by Test User (test.user)')
       end
 
       it 'returns activity without subtitle' do
-        expect(subject.activity).to eq({
+        expect(message.activity).to eq({
           title: 'Issue opened by Test User (test.user)',
           subtitle: '',
           text: '[#100 Title](http://url.com)',
@@ -167,12 +210,12 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
   describe 'issue and work item types' do
     context 'with issue' do
       it 'uses Issue in pretext' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[<http://somewhere.com|project_name>] Issue <http://url.com|#100 Title> opened by Test User (test.user)')
       end
 
       it 'uses Issue in activity title' do
-        expect(subject.activity[:title]).to eq('Issue opened by Test User (test.user)')
+        expect(message.activity[:title]).to eq('Issue opened by Test User (test.user)')
       end
     end
 
@@ -182,12 +225,12 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'uses Incident in pretext' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[<http://somewhere.com|project_name>] Incident <http://url.com|#100 Title> opened by Test User (test.user)')
       end
 
       it 'uses Incident in activity title' do
-        expect(subject.activity[:title]).to eq('Incident opened by Test User (test.user)')
+        expect(message.activity[:title]).to eq('Incident opened by Test User (test.user)')
       end
     end
 
@@ -198,12 +241,12 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'uses Issue in pretext' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[<http://somewhere.com|project_name>] Issue <http://url.com|#100 Title> opened by Test User (test.user)')
       end
 
       it 'uses Issue in activity title' do
-        expect(subject.activity[:title]).to eq('Issue opened by Test User (test.user)')
+        expect(message.activity[:title]).to eq('Issue opened by Test User (test.user)')
       end
     end
 
@@ -214,12 +257,12 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'uses Ticket in pretext' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[<http://somewhere.com|project_name>] Ticket <http://url.com|#100 Title> opened by Test User (test.user)')
       end
 
       it 'uses Ticket in activity title' do
-        expect(subject.activity[:title]).to eq('Ticket opened by Test User (test.user)')
+        expect(message.activity[:title]).to eq('Ticket opened by Test User (test.user)')
       end
     end
 
@@ -230,12 +273,12 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'uses Incident in pretext' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[<http://somewhere.com|project_name>] Incident <http://url.com|#100 Title> opened by Test User (test.user)')
       end
 
       it 'uses Incident in activity title' do
-        expect(subject.activity[:title]).to eq('Incident opened by Test User (test.user)')
+        expect(message.activity[:title]).to eq('Incident opened by Test User (test.user)')
       end
     end
 
@@ -246,26 +289,26 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'uses work item type in pretext' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           '[<http://somewhere.com|project_name>] Task <http://url.com|#100 Title> opened by Test User (test.user)')
       end
 
       it 'uses work item type in activity title' do
-        expect(subject.activity[:title]).to eq('Task opened by Test User (test.user)')
+        expect(message.activity[:title]).to eq('Task opened by Test User (test.user)')
       end
     end
   end
 
   describe '#attachment_color' do
     it 'returns the correct color' do
-      expect(subject.attachment_color).to eq('#C95823')
+      expect(message.attachment_color).to eq('#C95823')
     end
   end
 
   describe '#issue_type' do
     context 'with issue' do
       it 'returns Issue' do
-        expect(subject.issue_type).to eq('Issue')
+        expect(message.issue_type).to eq('Issue')
       end
     end
 
@@ -275,7 +318,7 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns Incident' do
-        expect(subject.issue_type).to eq('Incident')
+        expect(message.issue_type).to eq('Incident')
       end
     end
 
@@ -286,7 +329,7 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns the work item type' do
-        expect(subject.issue_type).to eq('Task')
+        expect(message.issue_type).to eq('Task')
       end
     end
 
@@ -297,7 +340,7 @@ RSpec.describe Integrations::ChatMessage::IssueMessage, feature_category: :integ
       end
 
       it 'returns the work item type' do
-        expect(subject.issue_type).to eq('Task')
+        expect(message.issue_type).to eq('Task')
       end
     end
   end

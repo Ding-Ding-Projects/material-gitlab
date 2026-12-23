@@ -11,12 +11,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   let_it_be(:organization) { create(:organization) }
   let_it_be_with_refind(:group) { create(:group) }
 
-  let(:developer_access) { Gitlab::Access::DEVELOPER_PROJECT_ACCESS }
-  let(:maintainer_access) { Gitlab::Access::MAINTAINER_PROJECT_ACCESS }
-  let(:owner_access) { Gitlab::Access::OWNER_PROJECT_ACCESS }
-  let(:admin_access) { Gitlab::Access::ADMINISTRATOR_PROJECT_ACCESS }
-  let(:no_one_access) { Gitlab::Access::NO_ONE_PROJECT_ACCESS }
-
   describe 'associations' do
     it { is_expected.to have_many :projects }
     it { is_expected.to have_many(:all_group_members).dependent(:destroy) }
@@ -54,12 +48,17 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     it { is_expected.to have_many(:dependency_proxy_manifests) }
     it { is_expected.to have_many(:debian_distributions).class_name('Packages::Debian::GroupDistribution').dependent(:destroy) }
     it { is_expected.to have_many(:daily_build_group_report_results).class_name('Ci::DailyBuildGroupReportResult') }
-    it { is_expected.to have_many(:group_callouts).class_name('Users::GroupCallout').with_foreign_key(:group_id) }
+    it { is_expected.to have_many(:group_callouts).class_name('Users::GroupCallout') }
+
+    it 'links group callouts by group_id' do
+      expect(described_class.reflect_on_association(:group_callouts).foreign_key).to eq('group_id')
+    end
+
     it { is_expected.to have_many(:import_export_uploads).dependent(:destroy) }
 
     it { is_expected.to have_many(:bulk_import_exports).class_name('BulkImports::Export') }
 
-    it do
+    it 'has many bulk import entities keyed by namespace_id with group as the inverse' do
       is_expected.to have_many(:bulk_import_entities).class_name('BulkImports::Entity')
         .with_foreign_key(:namespace_id).inverse_of(:group)
     end
@@ -118,7 +117,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         expect(group.namespace_members).not_to include Member.find_by(user: requester)
       end
 
-      it 'is equivelent to #group_members' do
+      it 'is equivalent to #group_members' do
         expect(group.namespace_members).to eq group.group_members
       end
 
@@ -179,7 +178,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
 
     shared_examples 'polymorphic membership relationship' do
-      it do
+      it 'sets the membership source to the group namespace' do
         expect(membership.attributes).to include(
           'source_type' => 'Namespace',
           'source_id' => group.id
@@ -188,7 +187,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
 
     shared_examples 'member_namespace membership relationship' do
-      it do
+      it 'sets the membership member_namespace_id to the group' do
         expect(membership.attributes).to include(
           'member_namespace_id' => group.id
         )
@@ -218,7 +217,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       it { expect(membership).to be_instance_of(GroupMember) }
       it { expect(membership.user).to eq user }
       it { expect(membership.group).to eq group }
-      it { expect(membership.requested_at).to eq requested_at }
+      it { expect(membership.requested_at).to be_like_time(requested_at) }
 
       it_behaves_like 'polymorphic membership relationship'
       it_behaves_like 'member_namespace membership relationship'
@@ -236,7 +235,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       it { expect(membership).to be_instance_of(GroupMember) }
       it { expect(membership.user).to eq user }
       it { expect(membership.group).to eq group }
-      it { expect(membership.requested_at).to eq requested_at }
+      it { expect(membership.requested_at).to be_like_time(requested_at) }
 
       it_behaves_like 'polymorphic membership relationship'
       it_behaves_like 'member_namespace membership relationship'
@@ -412,97 +411,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    describe '#visibility_level_allowed_by_parent' do
-      let(:parent) { create(:group, :internal) }
-      let(:sub_group) { build(:group, parent_id: parent.id) }
-
-      context 'without a parent' do
-        it 'is valid' do
-          sub_group.parent_id = nil
-
-          expect(sub_group).to be_valid
-        end
-      end
-
-      context 'with a parent' do
-        context 'when visibility of sub group is greater than the parent' do
-          it 'is invalid' do
-            sub_group.visibility_level = Gitlab::VisibilityLevel::PUBLIC
-
-            expect(sub_group).to be_invalid
-          end
-        end
-
-        context 'when visibility of sub group is lower or equal to the parent' do
-          [Gitlab::VisibilityLevel::INTERNAL, Gitlab::VisibilityLevel::PRIVATE].each do |level|
-            it 'is valid' do
-              sub_group.visibility_level = level
-
-              expect(sub_group).to be_valid
-            end
-          end
-        end
-      end
-    end
-
-    describe '#visibility_level_allowed_by_projects' do
-      let!(:internal_group) { create(:group, :internal) }
-      let!(:internal_project) { create(:project, :internal, group: internal_group) }
-
-      context 'when group has a lower visibility' do
-        it 'is invalid' do
-          internal_group.visibility_level = Gitlab::VisibilityLevel::PRIVATE
-
-          expect(internal_group).to be_invalid
-          expect(internal_group.errors[:visibility_level]).to include('private is not allowed since this group contains projects with higher visibility.')
-        end
-
-        it 'is valid if higher visibility project is currently undergoing deletion' do
-          internal_project.update_attribute(:pending_delete, true)
-          internal_group.visibility_level = Gitlab::VisibilityLevel::PRIVATE
-
-          expect(internal_group).to be_valid
-        end
-
-        it 'is valid if higher visibility project is pending deletion via marked_for_deletion_at' do
-          internal_project.update_attribute(:marked_for_deletion_at, Time.current)
-          internal_group.visibility_level = Gitlab::VisibilityLevel::PRIVATE
-
-          expect(internal_group).to be_valid
-        end
-      end
-
-      context 'when group has a higher visibility' do
-        it 'is valid' do
-          internal_group.visibility_level = Gitlab::VisibilityLevel::PUBLIC
-
-          expect(internal_group).to be_valid
-        end
-      end
-    end
-
-    describe '#visibility_level_allowed_by_sub_groups' do
-      let!(:internal_group) { create(:group, :internal) }
-      let!(:internal_sub_group) { create(:group, :internal, parent: internal_group) }
-
-      context 'when parent group has a lower visibility' do
-        it 'is invalid' do
-          internal_group.visibility_level = Gitlab::VisibilityLevel::PRIVATE
-
-          expect(internal_group).to be_invalid
-          expect(internal_group.errors[:visibility_level]).to include('private is not allowed since there are sub-groups with higher visibility.')
-        end
-      end
-
-      context 'when parent group has a higher visibility' do
-        it 'is valid' do
-          internal_group.visibility_level = Gitlab::VisibilityLevel::PUBLIC
-
-          expect(internal_group).to be_valid
-        end
-      end
-    end
-
     describe '#two_factor_authentication_allowed' do
       let_it_be_with_reload(:group) { create(:group) }
 
@@ -567,45 +475,8 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
     end
 
-    describe '#visibility_level_allowed_by_organization' do
-      it 'validates visibility level with visibility changes' do
-        group = create(:group)
-
-        group.visibility_level = Gitlab::VisibilityLevel::PRIVATE
-
-        expect(group).to receive(:visibility_level_allowed_by_organization)
-
-        group.valid?
-      end
-
-      it 'validates visibility level for new records' do
-        group = build(:group)
-
-        expect(group).to receive(:visibility_level_allowed_by_organization)
-
-        group.valid?
-      end
-
-      context 'with different organization and group visibilities' do
-        where(:organization, :group_visibility, :valid?) do
-          lazy { private_organization } | :private  | true
-          lazy { private_organization } | :internal | false
-          lazy { private_organization } | :public   | false
-          lazy { public_organization }  | :private  | true
-          lazy { public_organization }  | :internal | true
-          lazy { public_organization }  | :public   | true
-        end
-
-        with_them do
-          let(:group) { build(:group, group_visibility, organization: organization) }
-          let(:error) { "#{group_visibility} is not allowed since the organization has a private visibility." }
-
-          it 'returns the visibility error' do
-            expect(group.valid?).to eq(valid?)
-            expect(group.errors[:visibility_level]).to include(error) unless valid?
-          end
-        end
-      end
+    it 'validates the visibility level with Namespaces::Groups::VisibilityLevelValidator' do
+      expect(described_class.validators.map(&:class)).to include(Namespaces::Groups::VisibilityLevelValidator)
     end
   end
 
@@ -613,6 +484,62 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
   it_behaves_like 'ensures runners_token is prefixed' do
     subject(:record) { create(:group, :allow_runner_registration_token) }
+  end
+
+  describe '#runners_token format', feature_category: :runner_core do
+    include ::TokenAuthenticatableMatchers
+
+    let_it_be(:root_group) { create(:group, organization: organization) }
+
+    let(:runner_group) do
+      create(:group, :allow_runner_registration_token, parent: root_group, organization: organization)
+    end
+
+    let(:expected_routing_payload) { "c:1\ng:#{runner_group.id.to_s(36)}\no:#{organization.id.to_s(36)}" }
+
+    subject(:token) { runner_group.runners_token }
+
+    context 'when the routable_runner_registration_token feature flag is enabled for the top-level group' do
+      include_context 'with token authenticatable routable token context'
+
+      before do
+        stub_feature_flags(routable_runner_registration_token: root_group)
+      end
+
+      it_behaves_like 'an encrypted routable token' do
+        let(:expected_token) { token }
+        let(:expected_random_bytes) { random_bytes }
+        let(:expected_token_prefix) { RunnersTokenPrefixable::RUNNERS_TOKEN_PREFIX }
+        let(:expected_encrypted_token) { runner_group.runners_token_encrypted }
+      end
+
+      it 'finds the group by its token' do
+        expect(described_class.find_by_runners_token(token)).to eq(runner_group)
+      end
+    end
+
+    shared_examples 'a legacy runners_token' do
+      it 'generates a token without a routing payload', :aggregate_failures do
+        expect(token).to match(/\AGR1348941[\w-]{20}\z/)
+        expect(token).not_to be_a_routable_token
+      end
+    end
+
+    context 'when the routable_runner_registration_token feature flag is disabled' do
+      before do
+        stub_feature_flags(routable_runner_registration_token: false)
+      end
+
+      it_behaves_like 'a legacy runners_token'
+    end
+
+    context 'when the routable_runner_registration_token feature flag is enabled for another top-level group' do
+      before do
+        stub_feature_flags(routable_runner_registration_token: create(:group))
+      end
+
+      it_behaves_like 'a legacy runners_token'
+    end
   end
 
   context 'after initialized' do
@@ -897,9 +824,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
           let(:filter) { described_class.id_in(top_level_groups) }
 
           it "returns all traversal_ids" do
-            is_expected.to contain_exactly(
-              *top_level_groups.map { |group| [group.id] }
-            )
+            is_expected.to match_array(top_level_groups.map { |group| [group.id] })
           end
         end
 
@@ -991,6 +916,12 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
 
     it 'returns groups without integration' do
+      expect(described_class.without_integration(instance_integration)).to contain_exactly(another_group)
+    end
+
+    it 'excludes groups belonging to a different organization than an instance-level integration' do
+      create(:group, organization: organization)
+
       expect(described_class.without_integration(instance_integration)).to contain_exactly(another_group)
     end
   end
@@ -1085,10 +1016,10 @@ RSpec.describe Group, feature_category: :groups_and_projects do
   end
 
   describe '.sort_by_attribute' do
-    let_it_be(:group_1) { create(:group, id: 10, name: 'Y group') }
-    let_it_be(:group_2) { create(:group, id: 11, name: 'J group', created_at: 2.days.ago, updated_at: 1.day.ago) }
-    let_it_be(:group_3) { create(:group, id: 12, name: 'A group') }
-    let_it_be(:group_4) { create(:group, id: 13, name: 'F group', created_at: 1.day.ago, updated_at: 1.day.ago) }
+    let_it_be(:group_1) { create(:group, name: 'Y group') }
+    let_it_be(:group_2) { create(:group, name: 'J group', created_at: 2.days.ago, updated_at: 1.day.ago) }
+    let_it_be(:group_3) { create(:group, name: 'A group') }
+    let_it_be(:group_4) { create(:group, name: 'F group', created_at: 1.day.ago, updated_at: 1.day.ago) }
 
     let_it_be(:project_1) do
       create(:project, namespace: group_1, statistics: create(:project_statistics, storage_size: 1278370))
@@ -1256,21 +1187,10 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     describe 'for_authorized_group_members' do
       let_it_be(:group_member1) { create(:group_member, source: private_group, user_id: user1.id, access_level: Gitlab::Access::OWNER) }
 
-      it do
+      it 'returns the groups the given users are members of' do
         result = described_class.for_authorized_group_members([user1.id, user2.id])
 
         expect(result).to match_array([private_group])
-      end
-    end
-
-    describe 'for_authorized_project_members' do
-      let_it_be(:project) { create(:project, group: internal_group) }
-      let_it_be(:project_member1) { create(:project_member, source: project, user_id: user1.id, access_level: Gitlab::Access::DEVELOPER) }
-
-      it do
-        result = described_class.for_authorized_project_members([user1.id, user2.id])
-
-        expect(result).to match_array([internal_group])
       end
     end
 
@@ -1389,25 +1309,25 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
     describe '#pending_delete?' do
       context 'when group has no deletion schedule' do
-        let(:group) { create(:group) }
+        let(:group) { build_stubbed(:group) }
 
         specify { expect(group.pending_delete?).to be(false) }
       end
 
       context 'when group is marked for deletion in the future' do
-        let(:group) { create(:group, deletion_scheduled_at: 1.day.from_now) }
+        let(:group) { build_stubbed(:group, deletion_scheduled_at: 1.day.from_now) }
 
         specify { expect(group.pending_delete?).to be(true) }
       end
 
       context 'when group is marked for deletion in the past' do
-        let(:group) { create(:group, deletion_scheduled_at: 1.day.ago) }
+        let(:group) { build_stubbed(:group, deletion_scheduled_at: 1.day.ago) }
 
         specify { expect(group.pending_delete?).to be(false) }
       end
 
       context 'when group is marked for deletion today' do
-        let(:group) { create(:group, deletion_scheduled_at: Time.zone.today) }
+        let(:group) { build_stubbed(:group, deletion_scheduled_at: Time.zone.today) }
 
         specify { expect(group.pending_delete?).to be(false) }
       end
@@ -1632,6 +1552,72 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       it { is_expected.to match_array(groups) }
     end
 
+    describe '.in_organization_or_linked_group' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- linked groups come from the default organization
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:linked_group) { create(:group, organization: default_organization) }
+      let_it_be(:linked_subgroup) { create(:group, parent: linked_group, organization: default_organization) }
+
+      before_all do
+        create(:group, organization: default_organization)
+      end
+
+      subject { described_class.in_organization_or_linked_group(organization) }
+
+      context 'without a linked group' do
+        let_it_be(:organization_group) { create(:group, organization: organization) }
+
+        it { is_expected.to contain_exactly(organization_group) }
+      end
+
+      context 'with a linked group' do
+        let_it_be(:link) { create(:organization_linked_group, organization: organization, group: linked_group) }
+        let_it_be(:organization_group) { create(:group, organization: organization) }
+
+        it { is_expected.to contain_exactly(linked_group, linked_subgroup, organization_group) }
+
+        context 'when the org_linked_group release is disabled' do
+          before do
+            stub_organization_release(org_linked_group: false)
+          end
+
+          it { is_expected.to contain_exactly(organization_group) }
+        end
+      end
+    end
+
+    describe '.latest_in_organization_or_linked_group' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- linked groups come from the default organization
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:linked_group) { create(:group, organization: default_organization) }
+      let_it_be(:linked_subgroup) { create(:group, parent: linked_group, organization: default_organization) }
+      let_it_be(:link) { create(:organization_linked_group, organization: organization, group: linked_group) }
+      let_it_be(:organization_group) { create(:group, organization: organization) }
+      let_it_be(:newest_linked_subgroup) { create(:group, parent: linked_group, organization: default_organization) }
+
+      before_all do
+        create(:group, organization: default_organization)
+      end
+
+      subject { described_class.latest_in_organization_or_linked_group(organization, limit: 2) }
+
+      it 'returns the newest groups across both sides when the limit is below the number of groups' do
+        is_expected.to eq([newest_linked_subgroup, organization_group])
+      end
+
+      context 'when the org_linked_group release is disabled' do
+        before do
+          stub_organization_release(org_linked_group: false)
+        end
+
+        it { is_expected.to eq([organization_group]) }
+      end
+    end
+
     describe '.by_min_access_level' do
       let_it_be(:user) { create(:user) }
       let_it_be(:group1) { create(:group) }
@@ -1765,6 +1751,32 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       it { is_expected.not_to include(group_without_integration) }
     end
 
+    describe '.with_user_membership_in_lineage' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:root_group) { create(:group, guests: user) }
+      let_it_be(:subgroup) { create(:group, parent: root_group) }
+      let_it_be(:other_group) { create(:group) }
+
+      it 'returns the groups the user is a member of and their descendants' do
+        expect(described_class.with_user_membership_in_lineage(user)).to contain_exactly(root_group, subgroup)
+      end
+    end
+
+    describe '.with_user_share_in_lineage' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:shared_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: shared_group) }
+      let_it_be(:other_group) { create(:group) }
+
+      before_all do
+        create(:group_group_link, shared_group: shared_group, shared_with_group: create(:group, guests: user))
+      end
+
+      it 'returns the groups shared with a group the user is a member of and their descendants' do
+        expect(described_class.with_user_share_in_lineage(user)).to contain_exactly(shared_group, subgroup)
+      end
+    end
+
     describe '.excluding_self_and_ancestors_archived' do
       let_it_be_with_refind(:root_group) { create(:group) }
       let_it_be_with_refind(:subgroup) { create(:group, parent: root_group) }
@@ -1802,71 +1814,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
           is_expected.to be_empty
         end
       end
-    end
-  end
-
-  describe '.project_creation_levels_for_user' do
-    where(:admin_user?, :admin_mode, :default_project_creation, :expected_levels) do
-      false | false | no_one_access     | lazy { [developer_access, maintainer_access, owner_access] }
-      false | false | admin_access      | lazy { [developer_access, maintainer_access, owner_access] }
-      false | false | maintainer_access | lazy { [developer_access, maintainer_access, owner_access, nil] }
-      false | false | owner_access      | lazy { [developer_access, maintainer_access, owner_access, nil] }
-      false | false | developer_access  | lazy { [developer_access, maintainer_access, owner_access, nil] }
-      true  | false | no_one_access     | lazy { [developer_access, maintainer_access, owner_access] }
-      true  | false | admin_access      | lazy { [developer_access, maintainer_access, owner_access] }
-      true  | false | maintainer_access | lazy { [developer_access, maintainer_access, owner_access, nil] }
-      true  | false | owner_access      | lazy { [developer_access, maintainer_access, owner_access, nil] }
-      true  | false | developer_access  | lazy { [developer_access, maintainer_access, owner_access, nil] }
-      true  | true  | no_one_access     | lazy { [developer_access, maintainer_access, owner_access, admin_access] }
-      true  | true  | admin_access      | lazy { [developer_access, maintainer_access, owner_access, admin_access, nil] }
-      true  | true  | maintainer_access | lazy { [developer_access, maintainer_access, owner_access, admin_access, nil] }
-      true  | true  | owner_access      | lazy { [developer_access, maintainer_access, owner_access, admin_access, nil] }
-      true  | true  | developer_access  | lazy { [developer_access, maintainer_access, owner_access, admin_access, nil] }
-    end
-
-    with_them do
-      let(:user) { admin_user? ? create(:admin) : create(:user) }
-
-      before do
-        stub_application_setting(default_project_creation: default_project_creation)
-        enable_admin_mode!(user) if admin_mode
-      end
-
-      it 'returns correct project creation levels' do
-        expect(described_class.project_creation_levels_for_user(user)).to match_array(expected_levels)
-      end
-    end
-  end
-
-  describe '.prevent_project_creation?' do
-    where(:admin_user?, :admin_mode, :project_creation_setting, :expected_result) do
-      false | false | lazy { no_one_access }     | true
-      false | false | lazy { admin_access }      | true
-      false | false | lazy { owner_access }      | false
-      false | false | lazy { maintainer_access } | false
-      false | false | lazy { developer_access }  | false
-      true  | false | lazy { no_one_access }     | true
-      true  | false | lazy { admin_access }      | true
-      true  | false | lazy { owner_access }      | false
-      true  | false | lazy { maintainer_access } | false
-      true  | false | lazy { developer_access }  | false
-      true  | true  | lazy { no_one_access }     | true
-      true  | true  | lazy { admin_access }      | false
-      true  | true  | lazy { owner_access }      | false
-      true  | true  | lazy { maintainer_access } | false
-      true  | true  | lazy { developer_access }  | false
-    end
-
-    with_them do
-      let(:user) { admin_user? ? create(:admin) : create(:user) }
-
-      before do
-        enable_admin_mode!(user) if admin_mode
-      end
-
-      subject { described_class.prevent_project_creation?(user, project_creation_setting) }
-
-      it { is_expected.to be(expected_result) }
     end
   end
 
@@ -2016,21 +1963,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     it { expect(group.has_owner?(nil)).to be_falsey }
   end
 
-  describe '#has_maintainer?' do
-    before do
-      @members = setup_group_members(group)
-      create(:group_member, :invited, :maintainer, group: group)
-    end
-
-    it { expect(group.has_maintainer?(@members[:owner])).to be_falsey }
-    it { expect(group.has_maintainer?(@members[:maintainer])).to be_truthy }
-    it { expect(group.has_maintainer?(@members[:developer])).to be_falsey }
-    it { expect(group.has_maintainer?(@members[:reporter])).to be_falsey }
-    it { expect(group.has_maintainer?(@members[:guest])).to be_falsey }
-    it { expect(group.has_maintainer?(@members[:requester])).to be_falsey }
-    it { expect(group.has_maintainer?(nil)).to be_falsey }
-  end
-
   describe '#last_owner?' do
     before do
       @members = setup_group_members(group)
@@ -2104,14 +2036,14 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       end
 
       it 'returns false when user does not match the owner' do
-        other_user = create(:user)
+        other_user = build_stubbed(:user)
         expect(group.last_owner_in_list?(other_user, [owner_member])).to be false
       end
     end
 
     context 'with multiple owners in the list' do
       let(:owner_member) { build_stubbed(:group_member, user_id: user.id) }
-      let(:another_owner) { build_stubbed(:group_member, user_id: create(:user).id) }
+      let(:another_owner) { build_stubbed(:group_member, user_id: build_stubbed(:user).id) }
 
       it 'returns false even if user is one of the owners' do
         expect(group.last_owner_in_list?(user, [owner_member, another_owner])).to be false
@@ -2121,23 +2053,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     context 'with an empty owners list' do
       it 'returns false' do
         expect(group.last_owner_in_list?(user, [])).to be false
-      end
-    end
-  end
-
-  context 'when analyzing blocked owners' do
-    let_it_be(:blocked_user) { create(:user, :blocked) }
-
-    describe '#blocked_owners' do
-      let_it_be(:user) { create(:user) }
-
-      before do
-        group.add_member(blocked_user, GroupMember::OWNER)
-        group.add_member(user, GroupMember::OWNER)
-      end
-
-      it 'has only blocked owners' do
-        expect(group.blocked_owners.map(&:user)).to match([blocked_user])
       end
     end
   end
@@ -2496,6 +2411,21 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         expect(group.member?(member_shared, Gitlab::Access::MAINTAINER)).to be_falsey
       end
     end
+
+    context 'when the user owns the organization without being a member' do
+      let_it_be_with_reload(:organization_group) { create(:group) }
+      let_it_be(:organization_owner) { create(:user, owner_of: organization_group.organization) }
+
+      it 'returns true' do
+        expect(organization_group.member?(organization_owner)).to be(true)
+      end
+
+      context 'with only_concrete_membership' do
+        it 'returns false' do
+          expect(organization_group.member?(organization_owner, only_concrete_membership: true)).to be(false)
+        end
+      end
+    end
   end
 
   describe '#member_of_self_or_descendant?' do
@@ -2565,6 +2495,26 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     context 'when user is nil' do
       it 'returns NO_ACCESS' do
         expect(group.max_member_access_for_user(nil)).to eq(Gitlab::Access::NO_ACCESS)
+      end
+    end
+
+    context 'with memberships in both the group and its parent' do
+      let_it_be(:parent) { create(:group, :private) }
+      let_it_be(:subgroup) { create(:group, :private, parent: parent) }
+      let_it_be(:user) { create(:user) }
+
+      it 'returns the higher access level when it is held in the parent' do
+        parent.add_maintainer(user)
+        subgroup.add_guest(user)
+
+        expect(subgroup.max_member_access_for_user(user)).to eq(Gitlab::Access::MAINTAINER)
+      end
+
+      it 'returns the higher access level when it is held in the subgroup' do
+        parent.add_guest(user)
+        subgroup.add_owner(user)
+
+        expect(subgroup.max_member_access_for_user(user)).to eq(Gitlab::Access::OWNER)
       end
     end
 
@@ -2855,17 +2805,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     let_it_be(:developer) { group.add_member(create(:user), GroupMember::DEVELOPER) }
     let_it_be(:other_developer) { group.add_member(create(:user), GroupMember::DEVELOPER) }
 
-    describe '#hierarchy_members' do
-      it 'returns parents members' do
-        expect(group.hierarchy_members).to include(developer)
-        expect(group.hierarchy_members).to include(maintainer)
-      end
-
-      it 'returns descendant members' do
-        expect(group.hierarchy_members).to include(other_developer)
-      end
-    end
-
     describe '#hierarchy_members_with_inactive' do
       let_it_be(:maintainer_blocked) { group.parent.add_member(create(:user, :blocked), GroupMember::MAINTAINER) }
 
@@ -3020,206 +2959,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       it 'returns only distinct user ids of users for which to refresh authorizations' do
         expect(subgroup.user_ids_for_project_authorizations).to(
           contain_exactly(user.id, other_subgroup_user.id))
-      end
-    end
-  end
-
-  describe '#self_and_hierarchy_intersecting_with_user_groups' do
-    let_it_be(:user) { create(:user) }
-    let(:subject) { group.self_and_hierarchy_intersecting_with_user_groups(user) }
-
-    it 'makes a call to GroupsFinder' do
-      expect(GroupsFinder).to receive_message_chain(:new, :execute, :unscope)
-
-      subject
-    end
-
-    context 'when the group is private' do
-      let_it_be_with_refind(:group) { create(:group, :private) }
-
-      context 'when the user is not a member of the group' do
-        it 'is an empty array' do
-          expect(subject).to eq([])
-        end
-      end
-
-      context 'when the user is a member of the group' do
-        before_all do
-          group.add_developer(user)
-        end
-
-        it 'is equal to the group' do
-          expect(subject).to match_array([group])
-        end
-      end
-
-      context 'when the group has a sub group' do
-        let_it_be_with_refind(:subgroup) { create(:group, :private, parent: group) }
-
-        context 'when the user is not a member of the subgroup' do
-          it 'is an empty array' do
-            expect(subject).to eq([])
-          end
-        end
-
-        context 'when the user is a member of the subgroup' do
-          before_all do
-            subgroup.add_developer(user)
-          end
-
-          it 'is equal to the group and subgroup' do
-            expect(subject).to match_array([group, subgroup])
-          end
-
-          context 'when the group has an ancestor' do
-            let_it_be(:ancestor) { create(:group, :private) }
-
-            before do
-              group.parent = ancestor
-              group.save!
-            end
-
-            it 'is equal to the ancestor, group and subgroup' do
-              expect(subject).to match_array([ancestor, group, subgroup])
-            end
-          end
-        end
-      end
-    end
-
-    context 'when the group is public' do
-      let_it_be(:group) { create(:group, :public) }
-
-      it 'is equal to the public group regardless of membership' do
-        expect(subject).to match_array([group])
-      end
-    end
-  end
-
-  describe '#update_two_factor_requirement_for_members' do
-    let_it_be_with_reload(:user) { create(:user) }
-
-    context 'group membership' do
-      it 'enables two_factor_requirement for group members' do
-        group.add_member(user, GroupMember::OWNER)
-        group.update!(require_two_factor_authentication: true)
-
-        group.update_two_factor_requirement_for_members
-
-        expect(user.reload.require_two_factor_authentication_from_group).to be_truthy
-      end
-
-      it 'disables two_factor_requirement for group members' do
-        user.update!(require_two_factor_authentication_from_group: true)
-        group.add_member(user, GroupMember::OWNER)
-        group.update!(require_two_factor_authentication: false)
-
-        group.update_two_factor_requirement_for_members
-
-        expect(user.reload.require_two_factor_authentication_from_group).to be_falsey
-      end
-    end
-
-    context 'sub groups and projects' do
-      context 'expanded group members' do
-        let(:indirect_user) { create(:user) }
-
-        context 'two_factor_requirement is enabled' do
-          context 'two_factor_requirement is also enabled for ancestor group' do
-            it 'enables two_factor_requirement for subgroup member' do
-              subgroup = create(:group, :nested, parent: group)
-              subgroup.add_member(indirect_user, GroupMember::OWNER)
-              group.update!(require_two_factor_authentication: true)
-
-              group.update_two_factor_requirement_for_members
-
-              expect(indirect_user.reload.require_two_factor_authentication_from_group).to be_truthy
-            end
-          end
-
-          context 'two_factor_requirement is disabled for ancestor group' do
-            it 'enables two_factor_requirement for subgroup member' do
-              subgroup = create(:group, :nested, parent: group, require_two_factor_authentication: true)
-              subgroup.add_member(indirect_user, GroupMember::OWNER)
-              group.update!(require_two_factor_authentication: false)
-
-              group.update_two_factor_requirement_for_members
-
-              expect(indirect_user.reload.require_two_factor_authentication_from_group).to be_truthy
-            end
-
-            it 'enable two_factor_requirement for ancestor group member' do
-              ancestor_group = create(:group)
-              ancestor_group.add_member(indirect_user, GroupMember::OWNER)
-              group.update!(parent: ancestor_group)
-              group.update!(require_two_factor_authentication: true)
-
-              group.update_two_factor_requirement_for_members
-
-              expect(indirect_user.reload.require_two_factor_authentication_from_group).to be_truthy
-            end
-          end
-        end
-
-        context 'two_factor_requirement is disabled' do
-          context 'two_factor_requirement is enabled for ancestor group' do
-            it 'enables two_factor_requirement for subgroup member' do
-              subgroup = create(:group, :nested, parent: group)
-              subgroup.add_member(indirect_user, GroupMember::OWNER)
-              group.update!(require_two_factor_authentication: true)
-
-              group.update_two_factor_requirement_for_members
-
-              expect(indirect_user.reload.require_two_factor_authentication_from_group).to be_truthy
-            end
-          end
-
-          context 'two_factor_requirement is also disabled for ancestor group' do
-            it 'disables two_factor_requirement for subgroup member' do
-              subgroup = create(:group, :nested, parent: group)
-              subgroup.add_member(indirect_user, GroupMember::OWNER)
-              group.update!(require_two_factor_authentication: false)
-
-              group.update_two_factor_requirement_for_members
-
-              expect(indirect_user.reload.require_two_factor_authentication_from_group).to be_falsey
-            end
-
-            it 'disables two_factor_requirement for ancestor group member' do
-              ancestor_group = create(:group, require_two_factor_authentication: false)
-              indirect_user.update!(require_two_factor_authentication_from_group: true)
-              ancestor_group.add_member(indirect_user, GroupMember::OWNER)
-              group.update!(require_two_factor_authentication: false)
-
-              group.update_two_factor_requirement_for_members
-
-              expect(indirect_user.reload.require_two_factor_authentication_from_group).to be_falsey
-            end
-          end
-        end
-      end
-
-      context 'project members' do
-        it 'does not enable two_factor_requirement for child project member' do
-          project = create(:project, group: group)
-          project.add_maintainer(user)
-          group.update!(require_two_factor_authentication: true)
-
-          group.update_two_factor_requirement_for_members
-
-          expect(user.reload.require_two_factor_authentication_from_group).to be_falsey
-        end
-
-        it 'does not enable two_factor_requirement for subgroup child project member' do
-          subgroup = create(:group, :nested, parent: group)
-          project = create(:project, group: subgroup)
-          project.add_maintainer(user)
-          group.update!(require_two_factor_authentication: true)
-
-          group.update_two_factor_requirement_for_members
-
-          expect(user.reload.require_two_factor_authentication_from_group).to be_falsey
-        end
       end
     end
   end
@@ -3536,13 +3275,13 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     subject { group.auto_devops_enabled? }
 
     context 'when auto devops is explicitly enabled on group' do
-      let(:group) { create(:group, :auto_devops_enabled) }
+      let(:group) { build_stubbed(:group, :auto_devops_enabled) }
 
       it { is_expected.to be_truthy }
     end
 
     context 'when auto devops is explicitly disabled on group' do
-      let(:group) { create(:group, :auto_devops_disabled) }
+      let(:group) { build_stubbed(:group, :auto_devops_disabled) }
 
       it { is_expected.to be_falsy }
     end
@@ -3581,7 +3320,7 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
   describe 'project_creation_level' do
     it 'outputs the default one if it is nil' do
-      group = create(:group, project_creation_level: nil)
+      group = build_stubbed(:group, project_creation_level: nil)
 
       expect(group.project_creation_level).to eq(Gitlab::CurrentSettings.default_project_creation)
     end
@@ -3621,28 +3360,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
       create(:group_member, :owner, :blocked, group: group)
 
       expect(group.access_request_approvers_to_be_notified.to_a).to eq([owner])
-    end
-  end
-
-  describe '.preset_root_ancestor_for' do
-    let_it_be_with_reload(:rootgroup) { create(:group) }
-    let_it_be_with_reload(:subgroup) { create(:group, parent: rootgroup) }
-    let_it_be_with_reload(:subgroup2) { create(:group, parent: subgroup) }
-
-    it 'does noting for single group' do
-      expect(subgroup).not_to receive(:self_and_ancestors)
-
-      described_class.preset_root_ancestor_for([subgroup])
-    end
-
-    it 'sets the same root_ancestor for multiple groups' do
-      expect(subgroup).not_to receive(:self_and_ancestors)
-      expect(subgroup2).not_to receive(:self_and_ancestors)
-
-      described_class.preset_root_ancestor_for([rootgroup, subgroup, subgroup2])
-
-      expect(subgroup.root_ancestor).to eq(rootgroup)
-      expect(subgroup2.root_ancestor).to eq(rootgroup)
     end
   end
 
@@ -3752,6 +3469,54 @@ RSpec.describe Group, feature_category: :groups_and_projects do
         group.namespace_settings.update!(allow_mfa_for_subgroups: false)
 
         expect(subgroup.parent_allows_two_factor_authentication?).to be(false)
+      end
+    end
+  end
+
+  describe '#require_two_factor_authentication_from_ancestor?' do
+    it 'returns false for a top-level group that requires two-factor authentication' do
+      group.update!(require_two_factor_authentication: true)
+
+      expect(group.require_two_factor_authentication_from_ancestor?).to be(false)
+    end
+
+    context 'for a subgroup' do
+      let(:subgroup) { create(:group, parent: group) }
+
+      it 'returns false when no group in the hierarchy requires two-factor authentication' do
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(false)
+      end
+
+      it 'returns false when only the subgroup requires two-factor authentication' do
+        subgroup.update!(require_two_factor_authentication: true)
+
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(false)
+      end
+
+      it 'returns false when only a descendant of the subgroup requires two-factor authentication' do
+        create(:group, parent: subgroup, require_two_factor_authentication: true)
+
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(false)
+      end
+
+      it 'returns true when the parent group requires two-factor authentication' do
+        group.update!(require_two_factor_authentication: true)
+
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(true)
+      end
+
+      it 'returns true when the parent group requires it and does not allow subgroups to set up their own rules' do
+        group.update!(require_two_factor_authentication: true)
+        group.namespace_settings.update!(allow_mfa_for_subgroups: false)
+
+        expect(subgroup.require_two_factor_authentication_from_ancestor?).to be(true)
+      end
+
+      it 'returns true when a group above the parent group requires two-factor authentication' do
+        group.update!(require_two_factor_authentication: true)
+        nested_subgroup = create(:group, parent: subgroup)
+
+        expect(nested_subgroup.require_two_factor_authentication_from_ancestor?).to be(true)
       end
     end
   end
@@ -4040,68 +3805,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '.get_ids_by_ids_or_paths' do
-    let(:group_path) { 'group_path' }
-    let!(:group) { create(:group, path: group_path) }
-    let(:group_id) { group.id }
-
-    it 'returns ids matching records based on paths' do
-      expect(described_class.get_ids_by_ids_or_paths(nil, [group_path])).to match_array([group_id])
-    end
-
-    it 'returns ids matching records based on ids' do
-      expect(described_class.get_ids_by_ids_or_paths([group_id], nil)).to match_array([group_id])
-    end
-
-    it 'returns ids matching records based on both paths and ids' do
-      new_group_id = create(:group).id
-
-      expect(described_class.get_ids_by_ids_or_paths([new_group_id], [group_path])).to match_array([group_id, new_group_id])
-    end
-  end
-
-  describe '.descendant_groups_counts' do
-    let_it_be(:parent) { create(:group) }
-    let_it_be(:group) { create(:group, parent: parent) }
-    let_it_be(:project) { create(:project, namespace: parent) }
-
-    subject(:descendant_groups_counts) { described_class.id_in(parent).descendant_groups_counts }
-
-    it 'return a hash of group id and descendant groups count without projects' do
-      expect(descendant_groups_counts).to eq({ parent.id => 1 })
-    end
-  end
-
-  describe '.projects_counts' do
-    let_it_be(:parent) { create(:group) }
-    let_it_be(:group) { create(:group, parent: parent) }
-    let_it_be(:project) { create(:project, namespace: parent) }
-    let_it_be(:archived_project) { create(:project, :archived, namespace: parent) }
-
-    subject(:projects_counts) { described_class.id_in(parent).projects_counts }
-
-    it 'return a hash of group id and projects count without counting archived projects' do
-      expect(projects_counts).to eq({ parent.id => 1 })
-    end
-  end
-
-  describe '.group_members_counts' do
-    let_it_be(:parent) { create(:group) }
-    let_it_be(:group) { create(:group, parent: parent) }
-
-    before_all do
-      create(:group_member, group: parent)
-      create(:group_member, group: parent, requested_at: Time.current)
-      create(:group_member, group: group)
-    end
-
-    subject(:group_members_counts) { described_class.id_in(parent).group_members_counts }
-
-    it 'return a hash of group id and approved direct group members' do
-      expect(group_members_counts).to eq({ parent.id => 1 })
-    end
-  end
-
   describe '#shared_with_group_links_visible_to_user' do
     let_it_be(:admin) { create :admin }
     let_it_be(:normal_user) { create :user }
@@ -4281,11 +3984,6 @@ RSpec.describe Group, feature_category: :groups_and_projects do
 
       it_behaves_like 'enforced expiration interval', enforced_interval: 5.days
       it_behaves_like 'effective expiration interval', effective_interval: 4.days
-
-      it 'has human-readable expiration intervals' do
-        expect(subject.enforced_runner_token_expiration_interval_human_readable).to eq('5d')
-        expect(subject.effective_runner_token_expiration_interval_human_readable).to eq('4d')
-      end
     end
 
     context 'when site-wide enforced interval overrides group interval' do
@@ -4371,39 +4069,15 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#use_work_item_url?' do
-    where(:legacy_url, :result) do
-      false | true
-      true  | false
-    end
-
-    with_them do
-      before do
-        stub_feature_flags(work_item_legacy_url: legacy_url)
-      end
-
-      subject(:use_work_item_url?) { group.use_work_item_url? }
-
-      it { is_expected.to be(result) }
-    end
-  end
-
   describe '#has_active_hooks?' do
     let(:group) { build(:group) }
 
     subject { group.has_active_hooks? }
 
     # Would work in plain CE-version since it's implementation always returns false.
-    # Would work in EE-version since licensed features are disabled for specs in specs/ by deafult.
+    # Would work in EE-version since licensed features are disabled for specs in specs/ by default.
     it 'returns false' do
       expect(subject).to be false
-    end
-  end
-
-  describe '#glql_load_on_click_feature_flag_enabled?' do
-    it_behaves_like 'checks self and root ancestor feature flag' do
-      let(:feature_flag) { :glql_load_on_click }
-      let(:feature_flag_method) { :glql_load_on_click_feature_flag_enabled? }
     end
   end
 
@@ -4442,9 +4116,9 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
 
     describe '#shared_with_groups_of_ancestors_and_self' do
-      let!(:shared_reporter_group_1) {  create(:group_group_link, :reporter, shared_group: group).shared_with_group }
-      let!(:shared_reporter_group_2) {  create(:group_group_link, :reporter, shared_group: sub_group).shared_with_group }
-      let!(:shared_reporter_group_3) {  create(:group_group_link, :reporter, shared_group: sub_sub_group).shared_with_group }
+      let!(:shared_reporter_group_1) { create(:group_group_link, :reporter, shared_group: group).shared_with_group }
+      let!(:shared_reporter_group_2) { create(:group_group_link, :reporter, shared_group: sub_group).shared_with_group }
+      let!(:shared_reporter_group_3) { create(:group_group_link, :reporter, shared_group: sub_sub_group).shared_with_group }
 
       let(:shared_with_group) { [shared_group_1, shared_reporter_group_1] }
       let(:shared_with_sub_group) { shared_with_group + [shared_group_2, shared_reporter_group_2] }
@@ -4689,135 +4363,20 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     let_it_be(:security_manager) { create(:group_member, :security_manager, group: group) }
     let_it_be(:developer) { create(:group_member, :developer, group: group) }
 
-    context 'when security manager role is enabled' do
-      it 'returns security manager members' do
-        expect(group.members.security_managers).to include(security_manager)
-        expect(group.members.security_managers).not_to include(developer)
-      end
-    end
-
-    context 'when security manager role is disabled', :disable_security_manager do
-      it 'returns empty relation' do
-        expect(group.members.security_managers).to be_empty
-      end
-
-      it 'does not return security manager members even if they exist' do
-        expect(group.members.security_managers).not_to include(security_manager)
-      end
+    it 'returns security manager members', :aggregate_failures do
+      expect(group.members.security_managers).to include(security_manager)
+      expect(group.members.security_managers).not_to include(developer)
     end
   end
 
   describe '#add_security_manager' do
     let_it_be(:user) { create(:user) }
 
-    context 'with security manager role' do
-      it 'adds security manager when feature is enabled' do
-        member = group.add_security_manager(user)
-        expect(member.access_level).to eq(Gitlab::Access::SECURITY_MANAGER)
-        expect(group.members.security_managers).to include(member)
-      end
-    end
+    it 'adds security manager', :aggregate_failures do
+      member = group.add_security_manager(user)
 
-    context 'when security manager role is disabled', :disable_security_manager do
-      it 'returns nil and does not add the user' do
-        result = group.add_security_manager(user)
-
-        expect(result).to be_nil
-        expect(group.members.where(user: user)).to be_empty
-      end
-    end
-  end
-
-  describe '#unarchive_descendants!' do
-    let_it_be_with_reload(:parent_group) { create(:group) }
-    let_it_be_with_reload(:group) { create(:group, parent: parent_group) }
-    let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
-    let_it_be_with_reload(:sub_subgroup) { create(:group, :archived, parent: subgroup) }
-
-    before do
-      subgroup.namespace_settings.update!(archived: true)
-      group.namespace_settings.update!(archived: true)
-    end
-
-    it 'does not unarchive the group itself' do
-      group.unarchive_descendants!
-
-      expect(group.namespace_settings.reload.archived).to be(true)
-    end
-
-    it 'unarchives all descendant groups', :aggregate_failures do
-      group.unarchive_descendants!
-
-      expect(subgroup.namespace_settings.reload.archived).to be(false)
-      expect(sub_subgroup.namespace_settings.reload.archived).to be(false)
-    end
-
-    it 'resets the state to ancestor_inherited for archived descendants', :aggregate_failures do
-      group.unarchive_descendants!
-
-      expect(subgroup.reload.state).to eq('ancestor_inherited')
-      expect(sub_subgroup.reload.state).to eq('ancestor_inherited')
-    end
-
-    it 'does not unarchive parent groups' do
-      parent_group.namespace_settings.update!(archived: true)
-
-      group.unarchive_descendants!
-
-      expect(parent_group.namespace_settings.reload.archived).to be(true)
-    end
-
-    it 'does not affect groups that are not archived' do
-      unarchived_group = create(:group, parent: group)
-
-      expect { group.unarchive_descendants! }.not_to change {
-        unarchived_group.namespace_settings.reload.archived
-      }
-    end
-
-    it 'does not change state for non-archived descendants' do
-      unarchived_group = create(:group, parent: group)
-
-      expect { group.unarchive_descendants! }.not_to change { unarchived_group.reload.state }
-    end
-  end
-
-  describe '#unarchive_all_projects!' do
-    let_it_be_with_reload(:group) { create(:group) }
-    let_it_be_with_reload(:archived_project_1) { create(:project, :archived, group: group) }
-    let_it_be_with_reload(:archived_project_2) { create(:project, :archived, group: group) }
-    let_it_be_with_reload(:non_archived_project) { create(:project, group: group) }
-
-    let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
-    let_it_be_with_reload(:subgroup_archived_project) { create(:project, :archived, group: subgroup) }
-    let_it_be_with_reload(:subgroup_non_archived_project) { create(:project, group: subgroup) }
-
-    it 'unarchives all archived projects in the group', :aggregate_failures do
-      group.unarchive_all_projects!
-
-      expect(archived_project_1.reload.archived).to be(false)
-      expect(archived_project_2.reload.archived).to be(false)
-      expect(subgroup_archived_project.reload.archived).to be(false)
-    end
-
-    it 'resets the project namespace state to ancestor_inherited', :aggregate_failures do
-      group.unarchive_all_projects!
-
-      expect(archived_project_1.reload.project_namespace.state).to eq('ancestor_inherited')
-      expect(archived_project_2.reload.project_namespace.state).to eq('ancestor_inherited')
-      expect(subgroup_archived_project.reload.project_namespace.state).to eq('ancestor_inherited')
-    end
-
-    it 'does not affect projects that are not archived' do
-      expect { group.unarchive_all_projects! }
-        .to not_change { non_archived_project.reload.archived }
-          .and not_change { subgroup_non_archived_project.reload.archived }
-    end
-
-    it 'does not change state for non-archived project namespaces' do
-      expect { group.unarchive_all_projects! }
-        .to not_change { non_archived_project.reload.project_namespace.state }
-          .and not_change { subgroup_non_archived_project.reload.project_namespace.state }
+      expect(member.access_level).to eq(Gitlab::Access::SECURITY_MANAGER)
+      expect(group.members.security_managers).to include(member)
     end
   end
 
@@ -4835,70 +4394,21 @@ RSpec.describe Group, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#mcp_server_setting_available?', feature_category: :mcp_server do
-    it 'returns false in FOSS' do
-      expect(create(:group).mcp_server_setting_available?).to be(false)
-    end
-  end
-
-  describe '#mcp_server_enabled?', feature_category: :mcp_server do
-    context 'when group is root' do
-      let_it_be_with_reload(:group) { create(:group) }
-
-      it 'returns true when namespace_settings has mcp_server_enabled set to true' do
-        group.namespace_settings.update!(mcp_server_enabled: true)
-
-        expect(group.mcp_server_enabled?).to be true
-      end
-
-      it 'returns false when namespace_settings has mcp_server_enabled set to false' do
-        group.namespace_settings.update!(mcp_server_enabled: false)
-
-        expect(group.mcp_server_enabled?).to be false
-      end
+  describe '#find_or_initialize_integration' do
+    it 'builds the integration for the group' do
+      expect(group.find_or_initialize_integration('asana')).to have_attributes(class: Integrations::Asana, group_id: group.id)
     end
 
-    context 'when group is a subgroup' do
-      let(:group) { build(:group, parent: build(:group)) }
-
-      it { expect(group.mcp_server_enabled?).to be false }
+    it 'returns nil for a project-level integration' do
+      expect(group.find_or_initialize_integration('jenkins')).to be_nil
     end
 
-    context 'when namespace_settings is nil' do
-      let(:group) { build(:group) }
-
+    context 'when the integration is not available for the group' do
       before do
-        allow(group).to receive(:namespace_settings).and_return(nil)
+        allow(Integrations::Asana).to receive(:available_for_group?).with(group).and_return(false)
       end
 
-      it { expect(group.mcp_server_enabled?).to be false }
-    end
-  end
-
-  describe '#mcp_server_enabled', feature_category: :mcp_server do
-    let_it_be_with_refind(:group) { create(:group) }
-
-    it 'delegates to namespace_settings' do
-      group.namespace_settings.update!(mcp_server_enabled: true)
-      expect(group.mcp_server_enabled).to be true
-    end
-  end
-
-  describe '.with_mcp_server_enabled', feature_category: :mcp_server do
-    let_it_be_with_refind(:group_on) { create(:group) }
-    let_it_be_with_refind(:group_off) { create(:group) }
-    let_it_be(:group_nil) { create(:group) }
-
-    before do
-      group_on.namespace_settings.update!(mcp_server_enabled: true)
-      group_off.namespace_settings.update!(mcp_server_enabled: false)
-    end
-
-    it 'returns only groups with mcp_server_enabled = true' do
-      result = described_class.with_mcp_server_enabled
-      expect(result).to include(group_on)
-      expect(result).not_to include(group_off)
-      expect(result).not_to include(group_nil)
+      it { expect(group.find_or_initialize_integration('asana')).to be_nil }
     end
   end
 end

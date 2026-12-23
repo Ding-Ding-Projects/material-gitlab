@@ -33,19 +33,19 @@ RSpec.describe Resolvers::DesignManagement::Version::DesignAtVersionResolver, fe
 
   describe '#resolve' do
     describe 'passing combinations of arguments' do
-      context 'passing no arguments' do
+      context 'when passing no arguments' do
         let(:args) { {} }
 
         it_behaves_like 'a bad argument'
       end
 
-      context 'passing all arguments' do
+      context 'when passing all arguments' do
         let(:args) { all_singular_args }
 
         it_behaves_like 'a bad argument'
       end
 
-      context 'passing any two arguments' do
+      context 'when passing any two arguments' do
         let(:args) { all_singular_args.slice(*all_singular_args.keys.sample(2)) }
 
         it_behaves_like 'a bad argument'

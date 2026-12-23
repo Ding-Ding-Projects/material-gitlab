@@ -1,4 +1,4 @@
-import { GlForm, GlFormFields } from '@gitlab/ui';
+import { GlButton, GlForm, GlFormFields } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import SubscriptionWelcomeForm from 'ee/registrations/components/subscription_welcome_form.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -82,16 +82,22 @@ describe('SubscriptionWelcomeForm', () => {
       expect(fieldsProps().company_name.validators).toHaveLength(1);
     });
 
-    it('configures group_name field as required when no namespaceId', () => {
-      expect(fieldsProps().group_name.inputAttrs.disabled).toBe(false);
-      expect(fieldsProps().group_name.validators).toHaveLength(1);
+    describe('when no namespaceId', () => {
+      it('configures group_name field as required', () => {
+        expect(fieldsProps().group_name.inputAttrs.disabled).toBe(false);
+        expect(fieldsProps().group_name.validators).toHaveLength(1);
+      });
     });
 
-    it('disables group_name field when namespaceId is provided', () => {
-      wrapper = createComponent({ namespaceId: 123 });
+    describe('when namespaceId is provided', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ namespaceId: 123 });
+      });
 
-      expect(fieldsProps().group_name.inputAttrs.disabled).toBe(true);
-      expect(fieldsProps().group_name.validators).toHaveLength(0);
+      it('disables group_name field', () => {
+        expect(fieldsProps().group_name.inputAttrs.disabled).toBe(true);
+        expect(fieldsProps().group_name.validators).toHaveLength(0);
+      });
     });
 
     it('configures project_name field as required', () => {
@@ -103,38 +109,46 @@ describe('SubscriptionWelcomeForm', () => {
     });
 
     describe('name fields', () => {
-      it('includes first_name and last_name fields when showNameFields is true', () => {
-        wrapper = createComponent({ userData: { showNameFields: true } });
-
-        const props = fieldsProps();
-
-        expect(props.first_name.label).toBe('First name');
-        expect(props.first_name.validators).toHaveLength(1);
-        expect(props.last_name.label).toBe('Last name');
-        expect(props.last_name.validators).toHaveLength(1);
-        expect(hiddenFirstName().exists()).toBe(false);
-        expect(hiddenLastName().exists()).toBe(false);
-      });
-
-      it('excludes first_name and last_name fields when showNameFields is false', () => {
-        wrapper = createComponent({
-          userData: {
-            firstName: 'John',
-            lastName: 'Doe',
-            showNameFields: false,
-          },
+      describe('when showNameFields is true', () => {
+        beforeEach(() => {
+          wrapper = createComponent({ userData: { showNameFields: true } });
         });
 
-        const props = fieldsProps();
-        const firstName = hiddenFirstName();
-        const lastName = hiddenLastName();
+        it('includes first_name and last_name fields', () => {
+          const props = fieldsProps();
 
-        expect(props).not.toHaveProperty('first_name');
-        expect(props).not.toHaveProperty('last_name');
-        expect(firstName.exists()).toBe(true);
-        expect(firstName.attributes('value')).toBe('John');
-        expect(lastName.exists()).toBe(true);
-        expect(lastName.attributes('value')).toBe('Doe');
+          expect(props.first_name.label).toBe('First name');
+          expect(props.first_name.validators).toHaveLength(1);
+          expect(props.last_name.label).toBe('Last name');
+          expect(props.last_name.validators).toHaveLength(1);
+          expect(hiddenFirstName().exists()).toBe(false);
+          expect(hiddenLastName().exists()).toBe(false);
+        });
+      });
+
+      describe('when showNameFields is false', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            userData: {
+              firstName: 'John',
+              lastName: 'Doe',
+              showNameFields: false,
+            },
+          });
+        });
+
+        it('excludes first_name and last_name fields', () => {
+          const props = fieldsProps();
+          const firstName = hiddenFirstName();
+          const lastName = hiddenLastName();
+
+          expect(props).not.toHaveProperty('first_name');
+          expect(props).not.toHaveProperty('last_name');
+          expect(firstName.exists()).toBe(true);
+          expect(firstName.attributes('value')).toBe('John');
+          expect(lastName.exists()).toBe(true);
+          expect(lastName.attributes('value')).toBe('Doe');
+        });
       });
     });
   });
@@ -183,7 +197,7 @@ describe('SubscriptionWelcomeForm', () => {
       wrapper = createComponent();
     });
 
-    it('updates group and project names when company name changes', async () => {
+    it('updates group and project names on company name input', async () => {
       findCompanyInput().vm.$emit('input', 'Acme Corp');
       await nextTick();
 
@@ -191,15 +205,42 @@ describe('SubscriptionWelcomeForm', () => {
       expect(wrapper.vm.formValues.project_name).toBe('Acme Corp-project');
     });
 
-    it('clears group and project names when company name is cleared', async () => {
-      wrapper.vm.formValues.company_name = 'Test Corp';
+    it('keeps the generated group and project names after the company name is cleared', async () => {
+      findCompanyInput().vm.$emit('input', 'Test Corp');
       await nextTick();
 
       findCompanyInput().vm.$emit('input', '');
       await nextTick();
 
-      expect(wrapper.vm.formValues.group_name).toBe('');
-      expect(wrapper.vm.formValues.project_name).toBe('');
+      expect(findFormFields().props('values')).toMatchObject({
+        group_name: 'Test Corp-group',
+        project_name: 'Test Corp-project',
+      });
+    });
+  });
+
+  describe('submitting', () => {
+    let submitSpy;
+
+    beforeEach(() => {
+      wrapper = createComponent();
+      submitSpy = jest.fn();
+      findForm().element.submit = submitSpy;
+    });
+
+    it('submits the form only once on repeated submits', async () => {
+      findFormFields().vm.$emit('submit');
+      findFormFields().vm.$emit('submit');
+      await nextTick();
+
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the submit button as loading after submit', async () => {
+      findFormFields().vm.$emit('submit');
+      await nextTick();
+
+      expect(wrapper.findComponent(GlButton).props('loading')).toBe(true);
     });
   });
 

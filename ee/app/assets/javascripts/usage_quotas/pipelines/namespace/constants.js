@@ -14,14 +14,6 @@ export const SHARED_RUNNER_USAGE = s__('UsageQuota|Instance runner duration');
 export const X_AXIS_CATEGORY = 'category';
 export const formatWithUtc = true;
 
-export const SHARED_RUNNER_POPOVER_OPTIONS = {
-  placement: 'top',
-  content: s__(
-    'CICDAnalytics|Instance runner duration is the total runtime of all jobs that ran on instance runners',
-  ),
-  title: s__('CICDAnalytics|What is instance runner duration?'),
-};
-
 export const PROJECTS_TABLE_LABEL_PROJECT = __('Project');
 export const PROJECTS_TABLE_LABEL_SHARED_RUNNERS = s__('UsageQuota|Instance runner duration');
 export const PROJECTS_TABLE_LABEL_MINUTES = s__('UsageQuota|Compute usage');

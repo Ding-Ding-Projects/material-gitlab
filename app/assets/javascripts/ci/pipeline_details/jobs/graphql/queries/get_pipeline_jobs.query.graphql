@@ -11,12 +11,13 @@ query getPipelineJobs($fullPath: ID!, $iid: ID!, $after: String) {
         }
         nodes {
           artifacts {
-            # eslint-disable-next-line @graphql-eslint/require-selections
             nodes {
+              id
               downloadPath
               fileType
             }
           }
+          browseArtifactsPath
           allowFailure
           status
           scheduledAt
@@ -64,6 +65,7 @@ query getPipelineJobs($fullPath: ID!, $iid: ID!, $after: String) {
             readBuild
             readJobArtifacts
             updateBuild
+            cancelBuild
           }
         }
       }

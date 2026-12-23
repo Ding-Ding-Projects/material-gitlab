@@ -8,7 +8,7 @@ RSpec.describe WebHookLog, :freeze_time, feature_category: :webhooks do
   it { is_expected.to belong_to(:web_hook) }
 
   it { is_expected.to serialize(:request_headers).as(Hash) }
-  it { is_expected.to serialize(:request_data).as(Hash) }
+  it { is_expected.to serialize(:request_data).as(Object) }
   it { is_expected.to serialize(:response_headers).as(Hash) }
 
   it { is_expected.to validate_presence_of(:web_hook) }
@@ -69,6 +69,159 @@ RSpec.describe WebHookLog, :freeze_time, feature_category: :webhooks do
   describe '.max_recent_days_ago' do
     it 'returns MAX_RECENT_DAYS.ago timestamp at the beginning of the day' do
       expect(described_class.max_recent_days_ago).to eq(described_class::MAX_RECENT_DAYS.days.ago.beginning_of_day)
+    end
+  end
+
+  describe '.insert_log!' do
+    let_it_be(:hook) { create(:project_hook) }
+
+    let(:attributes) do
+      {
+        web_hook: hook,
+        url: 'http://test:123@example.com',
+        interpolated_url: 'http://example.com',
+        request_headers: { 'Header' => 'value' },
+        request_data: { 'user' => { 'email' => 'user@example.com' } },
+        response_headers: { 'Content-Type' => 'text/plain' },
+        response_status: '200'
+      }
+    end
+
+    subject(:insert_log) { described_class.insert_log!(attributes) }
+
+    it 'inserts the log with the same normalization as #save' do
+      expect { insert_log }.to change { described_class.count }.by(1)
+
+      expect(described_class.last).to have_attributes(
+        url: 'http://*****:*****@example.com',
+        url_hash: Gitlab::CryptoHelper.sha256('http://example.com'),
+        request_headers: { 'Header' => 'value' },
+        request_data: { 'user' => { 'email' => _('[REDACTED]') } },
+        response_headers: { 'Content-Type' => 'text/plain' },
+        project_id: hook.project_id,
+        created_at: Time.current
+      )
+    end
+
+    it 'does not modify the given request data' do
+      expect { insert_log }.not_to change { attributes[:request_data] }
+    end
+
+    it 'does not round-trip the serialized columns through YAML' do
+      expect(Psych).not_to receive(:safe_load)
+
+      insert_log
+    end
+
+    it 'dumps each serialized column once' do
+      expect(Psych).to receive(:safe_dump).exactly(described_class::SERIALIZED_ATTRIBUTES.size).times.and_call_original
+
+      insert_log
+    end
+
+    context 'when serialized columns are nil or missing' do
+      before do
+        attributes[:response_headers] = nil
+        attributes.delete(:request_headers)
+      end
+
+      it 'stores them as empty hashes' do
+        insert_log
+
+        expect(described_class.last).to have_attributes(request_headers: {}, response_headers: {})
+      end
+    end
+
+    context 'when the request data is an array' do
+      before do
+        attributes[:request_data] = [{ 'email' => 'user@example.com' }]
+      end
+
+      it 'stores it as an array' do
+        insert_log
+
+        expect(described_class.last.request_data).to eq([{ 'email' => _('[REDACTED]') }])
+      end
+    end
+
+    context 'when the web hook is missing' do
+      before do
+        attributes.delete(:web_hook)
+      end
+
+      it 'raises without inserting' do
+        expect { insert_log }.to raise_error(ActiveRecord::RecordInvalid)
+          .and not_change { described_class.count }
+      end
+    end
+  end
+
+  describe '#request_data=' do
+    it 'redacts nested emails without modifying the given data', :aggregate_failures do
+      data = { 'user' => { 'name' => 'User', 'email' => 'user@example.com' }, 'list' => [1, 'other@example.com'] }
+
+      log = described_class.new(request_data: data)
+
+      expect(log.request_data).to eq(
+        'user' => { 'name' => 'User', 'email' => _('[REDACTED]') },
+        'list' => [1, _('[REDACTED]')]
+      )
+      expect(data.dig('user', 'email')).to eq('user@example.com')
+    end
+
+    it 'redacts emails in payloads that are not hashes', :aggregate_failures do
+      expect(described_class.new(request_data: [['user@example.com'], 1]).request_data)
+        .to eq([[_('[REDACTED]')], 1])
+      expect(described_class.new(request_data: 'user@example.com').request_data).to eq(_('[REDACTED]'))
+      expect(described_class.new(request_data: 1).request_data).to eq(1)
+    end
+
+    it 'accepts nil' do
+      expect(described_class.new(request_data: nil).request_data).to eq({})
+    end
+  end
+
+  describe '#request_data' do
+    it 'reads a NULL column as an empty hash' do
+      log = create(:web_hook_log)
+      log.update_column(:request_data, nil)
+
+      expect(log.reload.request_data).to eq({})
+    end
+  end
+
+  describe '#non_object_placeholder?' do
+    subject { build(:web_hook_log, request_data: request_data).non_object_placeholder? }
+
+    where(:request_data, :placeholder) do
+      { 'key' => 'value' }                 | false
+      WebHookLog::NON_OBJECT_REQUEST_DATA  | true
+      [{ 'key' => 'value' }]               | false
+      'value'                              | false
+    end
+
+    with_them do
+      it { is_expected.to eq(placeholder) }
+    end
+  end
+
+  describe '#request_data_logged?' do
+    subject do
+      build(:web_hook_log, request_data: request_data, response_status: response_status).request_data_logged?
+    end
+
+    where(:request_data, :response_status, :logged) do
+      { 'key' => 'value' }                 | '200'            | true
+      [{ 'key' => 'value' }]               | '200'            | true
+      {}                                   | '200'            | true
+      { 'key' => 'value' }                 | 'internal error' | true
+      {}                                   | 'internal error' | false
+      WebHookLog::OVERSIZE_REQUEST_DATA    | '200'            | false
+      WebHookLog::NON_OBJECT_REQUEST_DATA  | '200'            | false
+    end
+
+    with_them do
+      it { is_expected.to eq(logged) }
     end
   end
 
@@ -177,63 +330,6 @@ RSpec.describe WebHookLog, :freeze_time, feature_category: :webhooks do
           expect { save_web_hook_log }.to change { web_hook_log.url_hash }.from(nil).to(expected_value)
         end
       end
-    end
-  end
-
-  describe '.delete_batch_for' do
-    let_it_be_with_reload(:hook) { build(:project_hook) }
-    let_it_be_with_reload(:hook2) { build(:project_hook) }
-
-    before_all do
-      create_list(:web_hook_log, 3, web_hook: hook)
-      create_list(:web_hook_log, 3, web_hook: hook2)
-    end
-
-    subject { described_class.delete_batch_for(hook, batch_size: batch_size) }
-
-    shared_examples 'deletes batch of web hook logs' do
-      it { is_expected.to be(batch_size <= 3) }
-
-      it 'deletes min(batch_size, total) records' do
-        deleted = [batch_size, 3].min
-
-        expect { subject }.to change { described_class.count }.by(-deleted)
-      end
-    end
-
-    context 'when the batch size is less than one' do
-      let(:batch_size) { 0 }
-
-      it 'raises an argument error' do
-        expect { subject }.to raise_error(ArgumentError)
-      end
-    end
-
-    context 'when the batch size is smaller than the total' do
-      let(:batch_size) { 2 }
-
-      include_examples 'deletes batch of web hook logs'
-    end
-
-    context 'when the batch size is equal to the total' do
-      let(:batch_size) { 3 }
-
-      include_examples 'deletes batch of web hook logs'
-    end
-
-    context 'when the batch size is greater than the total' do
-      let(:batch_size) { 1000 }
-
-      include_examples 'deletes batch of web hook logs'
-    end
-
-    it 'does not loop forever' do
-      batches = 0
-      batches += 1 while described_class.delete_batch_for(hook, batch_size: 1)
-
-      expect(hook.web_hook_logs).to be_none
-      expect(described_class.count).to eq 3
-      expect(batches).to eq 3 # true three times, stops at first false
     end
   end
 
@@ -379,6 +475,17 @@ RSpec.describe WebHookLog, :freeze_time, feature_category: :webhooks do
       let(:url) { 'example@gitlab2.com' }
 
       it { expect(web_hook_log.url_current?).to be_falsey }
+    end
+
+    context 'with a url hash salted with the previous db_key_base key' do
+      include DbKeyBaseHelpers
+
+      it 'is current' do
+        web_hook_log
+        stub_db_key_base_keys(Settings.db_key_base_keys.last, SecureRandom.hex(64))
+
+        expect(web_hook_log.url_current?).to be_truthy
+      end
     end
   end
 

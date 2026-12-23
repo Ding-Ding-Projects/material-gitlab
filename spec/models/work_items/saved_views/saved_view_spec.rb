@@ -12,7 +12,7 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
   let_it_be(:saved_view1) { create(:saved_view, namespace: group, name: 'SavedView1', author: user) }
   let_it_be(:saved_view2) { create(:saved_view, namespace: group, name: 'SavedView2', author: user) }
   let_it_be(:private_view) { create(:saved_view, namespace: group, author: other_user, private: true) }
-  let_it_be(:other_view) { create(:saved_view, namespace: other_group) }
+  let_it_be(:other_view) { create(:saved_view, namespace: other_group, author: other_user) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:namespace) }
@@ -31,6 +31,41 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
     it { is_expected.to allow_value(true).for(:private) }
     it { is_expected.to allow_value(false).for(:private) }
     it { is_expected.not_to allow_value(nil).for(:private) }
+
+    describe 'filter_data with relative date filters' do
+      def created_after(value)
+        { 'relative_date_filters' => { 'created_after' => value } }
+      end
+
+      it { is_expected.to allow_value(created_after({ 'amount' => -7, 'unit' => 'DAY' })).for(:filter_data) }
+      it { is_expected.not_to allow_value(created_after({ 'amount' => -7, 'unit' => 'HOUR' })).for(:filter_data) }
+      it { is_expected.not_to allow_value(created_after({ 'amount' => 10_000, 'unit' => 'DAY' })).for(:filter_data) }
+      it { is_expected.not_to allow_value(created_after({ 'amount' => -7 })).for(:filter_data) }
+
+      it 'rejects unknown keys' do
+        is_expected.not_to allow_value(
+          created_after({ 'amount' => -7, 'unit' => 'DAY', 'extra' => true })
+        ).for(:filter_data)
+        is_expected.not_to allow_value(
+          { 'relative_date_filters' => { 'assignee' => { 'amount' => -7, 'unit' => 'DAY' } } }
+        ).for(:filter_data)
+      end
+    end
+
+    describe 'display_settings with groupBy' do
+      def group_by(**value)
+        { 'groupBy' => value.stringify_keys }
+      end
+
+      it { is_expected.to allow_value({ 'viewMode' => 'board' }).for(:display_settings) }
+      it { is_expected.to allow_value(group_by(property: 'status')).for(:display_settings) }
+      it { is_expected.to allow_value(group_by(property: 'label')).for(:display_settings) }
+      it { is_expected.not_to allow_value(group_by(property: 'milestone')).for(:display_settings) }
+      it { is_expected.not_to allow_value(group_by(property: 'status', key: '')).for(:display_settings) }
+      it { is_expected.not_to allow_value(group_by(property: 'status', key: 'a' * 257)).for(:display_settings) }
+      it { is_expected.not_to allow_value(group_by(property: 'status', extra: 1)).for(:display_settings) }
+      it { is_expected.not_to allow_value(group_by(key: 'priority')).for(:display_settings) }
+    end
   end
 
   describe '.in_namespace' do
@@ -40,7 +75,7 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
   end
 
   describe '.subscribed_by' do
-    let!(:user_saved_view) { create(:user_saved_view, user: user, saved_view: saved_view1, namespace: group) }
+    let_it_be(:user_saved_view) { create(:user_saved_view, user: user, saved_view: saved_view1, namespace: group) }
 
     it 'returns saved views subscribed by user' do
       expect(described_class.subscribed_by(user)).to contain_exactly(saved_view1)
@@ -105,11 +140,11 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
     end
 
     context 'when sort is :relative_position' do
-      let!(:user_saved_view1) do
+      let_it_be(:user_saved_view1) do
         create(:user_saved_view, user: user, saved_view: saved_view1, namespace: group, relative_position: 1000)
       end
 
-      let!(:user_saved_view2) do
+      let_it_be(:user_saved_view2) do
         create(:user_saved_view, user: user, saved_view: saved_view2, namespace: group, relative_position: 2000)
       end
 
@@ -158,6 +193,35 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
 
         expect(result.to_a.index(duplicate_view)).to be < result.to_a.index(view_alpha)
       end
+
+      context 'with numbers in names' do
+        let_it_be(:numbers_group) { create(:group) }
+        let(:names) { ['1', '2', '3', '4', '10', '11', '12', '20', 'Sprint 9', 'sprint 10', 'v1.2', 'v1.10'] }
+
+        before do
+          names.reverse_each { |name| create(:saved_view, namespace: numbers_group, name: name, author: user) }
+        end
+
+        it 'sorts numbers naturally' do
+          result = described_class.in_namespace(numbers_group).sort_by_attributes(:name_asc)
+
+          expect(result.map(&:name)).to eq(names)
+        end
+
+        it 'keeps natural order across keyset pages' do
+          ordered = described_class.in_namespace(numbers_group).sort_by_attributes(:name_asc)
+
+          page = ordered.keyset_paginate(per_page: 5)
+          paginated = page.records.to_a
+
+          while page.has_next_page? && paginated.size <= names.size
+            page = ordered.keyset_paginate(cursor: page.cursor_for_next_page, per_page: 5)
+            paginated.concat(page.records.to_a)
+          end
+
+          expect(paginated.map(&:name)).to eq(names)
+        end
+      end
     end
   end
 
@@ -169,13 +233,13 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
     let_it_be(:unrelated_user) { create(:user) }
     let_it_be(:unrelated_saved_view) { create(:saved_view, namespace: namespace) }
     let_it_be(:unrelated_user_saved_view) do
-      create(:user_saved_view, saved_view: unrelated_saved_view, user: unrelated_user)
+      create(:user_saved_view, saved_view: unrelated_saved_view, user: unrelated_user, namespace: namespace)
     end
 
     before do
-      create(:user_saved_view, saved_view: saved_view, user: user)
-      create(:user_saved_view, saved_view: saved_view, user: other_user_1)
-      create(:user_saved_view, saved_view: saved_view, user: other_user_2)
+      create(:user_saved_view, saved_view: saved_view, user: user, namespace: namespace)
+      create(:user_saved_view, saved_view: saved_view, user: other_user_1, namespace: namespace)
+      create(:user_saved_view, saved_view: saved_view, user: other_user_2, namespace: namespace)
     end
 
     it 'deletes subscriptions for all users except the specified user' do
@@ -204,7 +268,7 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
       let_it_be(:no_subscription_saved_view) { create(:saved_view, namespace: namespace) }
 
       before do
-        create(:user_saved_view, saved_view: no_subscription_saved_view, user: user)
+        create(:user_saved_view, saved_view: no_subscription_saved_view, user: user, namespace: namespace)
       end
 
       it 'does not change the subscription count' do
@@ -216,9 +280,30 @@ RSpec.describe WorkItems::SavedViews::SavedView, feature_category: :planning_vie
     it 'does not trigger N+1 queries' do
       control = ActiveRecord::QueryRecorder.new { saved_view.unsubscribe_other_users!(user: user) }
 
-      5.times { create(:user_saved_view, saved_view: saved_view, user: create(:user)) }
+      5.times { create(:user_saved_view, saved_view: saved_view, user: create(:user), namespace: namespace) }
 
       expect { saved_view.unsubscribe_other_users!(user: user) }.not_to exceed_query_limit(control)
+    end
+  end
+
+  describe '#resource_parent' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:project) { create(:project) }
+    let_it_be(:project_namespace) { project.project_namespace }
+
+    where(:saved_view_namespace, :expected_parent) do
+      ref(:project_namespace) | ref(:project)
+      ref(:group)             | ref(:group)
+      ref(:namespace)         | nil
+    end
+
+    with_them do
+      it 'returns the project or group used as the authorization boundary' do
+        saved_view = build_stubbed(:saved_view, namespace: saved_view_namespace)
+
+        expect(saved_view.resource_parent).to eq(expected_parent)
+      end
     end
   end
 

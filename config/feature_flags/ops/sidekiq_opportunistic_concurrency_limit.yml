@@ -1,0 +1,9 @@
+---
+name: sidekiq_opportunistic_concurrency_limit
+feature_issue_url: https://gitlab.com/gitlab-com/gl-infra/capacity-planning-trackers/gitlab-com/-/work_items/3243
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279501
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/645933
+milestone: '19.8'
+group: group::pipeline execution
+type: ops
+default_enabled: false

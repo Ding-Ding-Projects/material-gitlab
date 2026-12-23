@@ -129,6 +129,28 @@ RSpec.describe 'Query.[project|group](fullPath).dora.metrics',
         ])
       end
     end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_dora_metric, :read_project] do
+      let(:user) { reporter }
+      let(:boundary_object) { project_1 }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_dora_metric, :read_project] do
+      let(:user) { reporter }
+      let(:boundary_object) { project_1 }
+      let(:skipped_data_path) { %i[project dora metrics date] }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:user) { reporter }
+      let(:boundary_object) { project_1 }
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project dora] }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
   end
 
   context 'when querying for group-level metrics' do
@@ -208,6 +230,28 @@ RSpec.describe 'Query.[project|group](fullPath).dora.metrics',
             'date' => nil }
         ])
       end
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_dora_metric, :read_group] do
+      let(:user) { reporter }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_dora_metric, :read_group] do
+      let(:user) { reporter }
+      let(:boundary_object) { group }
+      let(:skipped_data_path) { %i[group dora metrics date] }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:user) { reporter }
+      let(:boundary_object) { group }
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group dora] }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
     end
   end
 

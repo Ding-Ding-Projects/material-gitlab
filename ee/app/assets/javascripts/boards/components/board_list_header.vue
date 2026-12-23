@@ -1,7 +1,7 @@
 <script>
 import BoardListHeaderFoss from '~/boards/components/board_list_header.vue';
 import { fetchPolicies } from '~/lib/graphql';
-import { n__, __, sprintf } from '~/locale';
+import { n__, __, s__, sprintf } from '~/locale';
 import { setError } from '~/boards/graphql/cache_updates';
 import { listsDeferredQuery } from '../constants';
 
@@ -29,7 +29,9 @@ export default {
       error(error) {
         setError({
           error,
-          message: this.$options.i18n.fetchError,
+          message: s__(
+            "Boards|An error occurred while fetching list's information. Please try again.",
+          ),
         });
       },
     },
@@ -37,7 +39,7 @@ export default {
   computed: {
     // eslint-disable-next-line vue/no-unused-properties  -- This component inherits from `BoardListHeaderFoss` which calls `countIcon()` internally
     countIcon() {
-      return this.isEpicBoard ? 'epic' : 'issues';
+      return this.isEpicBoard ? 'work-item-epic' : 'work-item-issue';
     },
     // eslint-disable-next-line vue/no-unused-properties  -- This component inherits from `BoardListHeaderFoss` which calls `itemsTooltipLabel()` internally
     itemsTooltipLabel() {

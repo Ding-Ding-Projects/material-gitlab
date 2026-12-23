@@ -4,6 +4,7 @@ module EE
   module Analytics
     module CycleAnalytics
       module StageActions
+        include ::Gitlab::Utils::StrongMemoize
         extend ActiveSupport::Concern
         extend ::Gitlab::Utils::Override
 
@@ -28,12 +29,19 @@ module EE
         def value_stream
           default_stage_name = ::Analytics::CycleAnalytics::Stages::BaseService::DEFAULT_VALUE_STREAM_NAME
 
-          if params[:value_stream_id] && params[:value_stream_id] != default_stage_name
-            namespace.value_streams.find(params[:value_stream_id])
+          if value_stream_id_param && value_stream_id_param != default_stage_name
+            namespace.value_streams.find(value_stream_id_param)
           else
             super
           end
         end
+
+        private
+
+        def value_stream_id_param
+          params.permit(:value_stream_id)[:value_stream_id]
+        end
+        strong_memoize_attr :value_stream_id_param
       end
     end
   end

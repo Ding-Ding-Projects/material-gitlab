@@ -31,6 +31,9 @@ RSpec.describe 'Admin manages user identities', :enable_admin_mode, feature_cate
         visit admin_user_identities_path(user)
 
         find('.table').find(:link, 'Edit').click
+
+        expect(page).to have_link('Cancel', href: admin_user_identities_path(user))
+
         fill_in 'identity_extern_uid', with: '654321'
         select 'twitter_updated', from: 'identity_provider'
         click_button 'Save changes'
@@ -48,7 +51,7 @@ RSpec.describe 'Admin manages user identities', :enable_admin_mode, feature_cate
         click_link 'Delete'
 
         expect(page).to have_content(user.name)
-        expect(page).not_to have_content('twitter')
+        expect(page).to have_no_content('twitter')
       end
     end
   end

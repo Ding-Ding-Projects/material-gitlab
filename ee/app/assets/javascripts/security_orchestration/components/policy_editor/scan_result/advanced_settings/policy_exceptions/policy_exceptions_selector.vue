@@ -1,7 +1,6 @@
 <script>
 import { GlButton } from '@gitlab/ui';
 import { __ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   mapOptions,
   EXCEPTIONS_FULL_OPTIONS_MAP,
@@ -12,7 +11,6 @@ export default {
   components: {
     GlButton,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     selectedExceptions: {
       type: Object,

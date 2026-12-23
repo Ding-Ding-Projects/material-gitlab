@@ -15,7 +15,7 @@ RSpec.describe Gitlab, feature_category: :settings do
     it "delegates #{method_name} to GitlabEdition" do
       expect(GitlabEdition).to receive(method_name)
 
-      described_class.public_send(method_name) {}
+      described_class.public_send(method_name) { nil }
     end
   end
 
@@ -57,7 +57,8 @@ RSpec.describe Gitlab, feature_category: :settings do
         before do
           expect(Gitlab::Popen).to receive(:popen_with_detail)
                                      .with(cmd)
-                                     .and_return(Gitlab::Popen::Result.new(cmd, 'abc123', '', double(success?: true)))
+                                     .and_return(Gitlab::Popen::Result.new(cmd, 'abc123', '',
+                                       instance_double(Process::Status, success?: true)))
         end
 
         it 'returns the actual Git revision' do
@@ -70,7 +71,7 @@ RSpec.describe Gitlab, feature_category: :settings do
           expect(Gitlab::Popen).to receive(:popen_with_detail)
                                      .with(cmd)
                                      .and_return(Gitlab::Popen::Result.new(cmd, '', 'fatal: Not a git repository',
-                                       double('Process::Status', success?: false)))
+                                       instance_double(Process::Status, success?: false)))
         end
 
         it 'returns "Unknown"' do
@@ -341,6 +342,10 @@ RSpec.describe Gitlab, feature_category: :settings do
   end
 
   describe '.http_proxy_env?' do
+    before do
+      stub_env(Gitlab::HTTP_PROXY_ENV_VARS.index_with(nil))
+    end
+
     it 'returns true when lower case https' do
       stub_env('https_proxy', 'https://my.proxy')
 

@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ZenTao
+description: Configure the ZenTao integration to connect a GitLab project to a ZenTao project management platform using an API secret key.
 ---
 
 {{< details >}}
@@ -27,8 +28,8 @@ This integration requires a ZenTao API secret key.
 
 Complete these steps in ZenTao:
 
-1. Go to your **Admin** page and select **Develop** > **Application**.
-1. Select **Add Application**.
-1. Under **Name** and **Code**, enter a name and a code for the new secret key.
-1. Under **Account**, select an existing account name.
-1. Select **Save**.
+1. Go to your {{< external-ui text="Admin" >}} page and select {{< external-ui text="Develop" >}} > {{< external-ui text="Application" >}}.
+1. Select {{< external-ui text="Add Application" >}}.
+1. Under {{< external-ui text="Name" >}} and {{< external-ui text="Code" >}}, enter a name and a code for the new secret key.
+1. Under {{< external-ui text="Account" >}}, select an existing account name.
+1. Select {{< external-ui text="Save" >}}.

@@ -2,12 +2,25 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::DuoWorkflows::CodeReview::TimeoutWorker, feature_category: :duo_code_review do
+RSpec.describe Ai::DuoWorkflows::CodeReview::TimeoutWorker, feature_category: :dap_code_review do
+  using RSpec::Parameterized::TableSyntax
+
   subject(:worker) { described_class.new }
 
   let_it_be(:duo_code_review_bot) { create(:user, :duo_code_review_bot) }
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+  end
+
+  it 'defers only on the Patroni apdex and WAL rate indicators' do
+    expect(described_class.database_health_check_attrs).to include(
+      indicators: [
+        Gitlab::Database::HealthStatus::Indicators::PatroniApdex,
+        Gitlab::Database::HealthStatus::Indicators::WalRate
+      ]
+    )
+  end
 
   describe '#perform' do
     let(:update_service) { instance_double(MergeRequests::UpdateReviewerStateService) }
@@ -31,67 +44,131 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::TimeoutWorker, feature_category: :d
       end
     end
 
-    context 'when reviewer is already in reviewed state' do
-      before do
-        merge_request.merge_request_reviewers.create!(reviewer: duo_code_review_bot, state: 'reviewed')
+    context 'when the reviewer has already submitted a review' do
+      where(:state) { %w[reviewed approved requested_changes] }
+
+      with_them do
+        before do
+          merge_request.merge_request_reviewers.create!(reviewer: duo_code_review_bot, state: state)
+        end
+
+        it 'returns early without updating state' do
+          expect(update_service).not_to receive(:execute)
+
+          worker.perform(merge_request.id)
+        end
+
+        it 'does not post an error comment' do
+          expect(Notes::CreateService).not_to receive(:new)
+
+          worker.perform(merge_request.id)
+        end
       end
+    end
 
-      it 'returns early without updating state' do
-        expect(update_service).not_to receive(:execute)
-
-        worker.perform(merge_request.id)
-      end
-
-      it 'does not post an error comment' do
-        expect(Notes::CreateService).not_to receive(:new)
+    context 'when the bot is not a reviewer' do
+      it 'does not treat the review as finished' do
+        expect(update_service).to receive(:execute).with(merge_request, 'review_failed')
 
         worker.perform(merge_request.id)
       end
     end
 
-    context 'when reviewer is not in reviewed state' do
-      let!(:progress_note) do
-        create(
-          :note,
-          noteable: merge_request,
-          project: project,
-          author: duo_code_review_bot,
-          system: true
-        )
-      end
+    context 'when a review flow exists for the merge request' do
+      let(:code_review_definition) { ::Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference }
+      let(:timeout) { ::Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService::TIMEOUT_DURATION }
 
       before do
         merge_request.merge_request_reviewers.create!(reviewer: duo_code_review_bot, state: 'review_started')
-        allow(merge_request).to receive(:duo_code_review_progress_note).and_return(progress_note)
-        allow(MergeRequest).to receive(:find_by_id).with(merge_request.id).and_return(merge_request)
       end
 
-      it 'posts an error comment to the merge request' do
-        worker.perform(merge_request.id)
-
-        merge_request.reload
-        error_note = merge_request.notes.non_diff_notes.find_by(system: false)
-        expect(error_note).to be_present
-        expect(error_note.note).to eq(::Gitlab::Duo::CodeReview::Messages.timeout_error)
-        expect(error_note.author).to eq(duo_code_review_bot)
-      end
-
-      it 'creates a todo for the error' do
-        expect_any_instance_of(TodoService) do |service|
-          expect(service).to receive(:new_review).with(merge_request, duo_code_review_bot)
+      context 'when the newest review flow is younger than the timeout' do
+        before do
+          create(
+            :duo_workflows_workflow,
+            project: project,
+            merge_request: merge_request,
+            workflow_definition: code_review_definition,
+            created_at: 5.minutes.ago
+          )
         end
 
+        it 'leaves the review alone' do
+          expect(update_service).not_to receive(:execute)
+          expect(Notes::CreateService).not_to receive(:new)
+
+          worker.perform(merge_request.id)
+        end
+      end
+
+      context 'when the newest review flow is as old as the timeout' do
+        before do
+          create(
+            :duo_workflows_workflow,
+            project: project,
+            merge_request: merge_request,
+            workflow_definition: code_review_definition,
+            created_at: timeout.ago
+          )
+        end
+
+        it 'times the review out' do
+          worker.perform(merge_request.id)
+
+          expect(update_service).to have_received(:execute).with(merge_request, 'review_failed')
+        end
+      end
+
+      context 'when a recent Duo conversation exists alongside a timed-out review' do
+        before do
+          create(
+            :duo_workflows_workflow,
+            project: project,
+            merge_request: merge_request,
+            workflow_definition: code_review_definition,
+            created_at: timeout.ago
+          )
+
+          create(
+            :duo_workflows_workflow,
+            project: project,
+            merge_request: merge_request,
+            workflow_definition: code_review_definition,
+            messaging_callback_context: { 'adapter' => 'gitlab_duo_note' },
+            created_at: 1.minute.ago
+          )
+        end
+
+        it 'times the review out' do
+          worker.perform(merge_request.id)
+
+          expect(update_service).to have_received(:execute).with(merge_request, 'review_failed')
+        end
+      end
+    end
+
+    context 'when reviewer is not in reviewed state' do
+      before do
+        merge_request.merge_request_reviewers.create!(reviewer: duo_code_review_bot, state: 'review_started')
+      end
+
+      it 'resets the review with the timeout error' do
+        expect(Ai::DuoWorkflows::CodeReview::ResetReviewService)
+          .to receive(:execute)
+          .with(merge_request, error_message: ::Gitlab::Duo::CodeReview::Messages.timeout_error)
+          .and_return(ServiceResponse.success)
+
         worker.perform(merge_request.id)
       end
 
-      it 'updates review state to reviewed' do
+      it 'does not log a reset when the service does not reset the review' do
+        allow(Ai::DuoWorkflows::CodeReview::ResetReviewService)
+          .to receive(:execute)
+          .and_return(ServiceResponse.error(message: 'Review already submitted', reason: :review_already_submitted))
+
         worker.perform(merge_request.id)
 
-        expect(update_service).to have_received(:execute).with(merge_request, 'reviewed')
-      end
-
-      it 'deletes the progress note' do
-        expect { worker.perform(merge_request.id) }.to change { Note.exists?(progress_note.id) }.from(true).to(false)
+        expect(Gitlab::AppLogger).not_to have_received(:info)
       end
 
       it 'logs timeout reset message' do
@@ -100,54 +177,21 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::TimeoutWorker, feature_category: :d
           event: "duo_code_review_flow_timeout_reset",
           unit_primitive: 'review_merge_request',
           merge_request_id: merge_request.id,
-          project_id: project.id
+          Labkit::Fields::GL_PROJECT_ID => project.id,
+          Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id
         )
 
         worker.perform(merge_request.id)
       end
 
-      it 'executes operations in the correct order' do
-        call_order = []
+      it 'sets Current.organization to the project organization while resetting the review' do
+        expect(Ai::DuoWorkflows::CodeReview::ResetReviewService).to receive(:execute) do
+          expect(Current.organization).to eq(project.organization)
 
-        allow(Notes::CreateService).to receive(:new) do
-          call_order << :post_error_comment
-          instance_double(Notes::CreateService, execute: true)
-        end
-
-        allow(update_service).to receive(:execute) do
-          call_order << :update_state
-        end
-
-        allow(progress_note).to receive(:destroy) do
-          call_order << :delete_progress_note
+          ServiceResponse.success
         end
 
         worker.perform(merge_request.id)
-
-        expect(call_order).to eq([:post_error_comment, :update_state, :delete_progress_note])
-      end
-
-      context 'when there is no progress note' do
-        before do
-          allow(merge_request).to receive(:duo_code_review_progress_note).and_return(nil)
-        end
-
-        it 'does not raise an error' do
-          expect { worker.perform(merge_request.id) }.not_to raise_error
-        end
-
-        it 'does not post an error comment' do
-          expect(Notes::CreateService).not_to receive(:new)
-
-          worker.perform(merge_request.id)
-        end
-
-        it 'still updates review state and logs' do
-          worker.perform(merge_request.id)
-
-          expect(update_service).to have_received(:execute).with(merge_request, 'reviewed')
-          expect(Gitlab::AppLogger).to have_received(:info)
-        end
       end
     end
 
@@ -160,7 +204,8 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::TimeoutWorker, feature_category: :d
       it 'tracks the exception' do
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
           instance_of(StandardError),
-          merge_request_id: merge_request.id
+          merge_request_id: merge_request.id,
+          Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id
         )
 
         worker.perform(merge_request.id)
@@ -168,6 +213,22 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::TimeoutWorker, feature_category: :d
 
       it 'does not raise the error' do
         expect { worker.perform(merge_request.id) }.not_to raise_error
+      end
+
+      context 'when loading the merge request raises an error' do
+        before do
+          allow(MergeRequest).to receive(:find_by_id).and_raise(StandardError.new('DB error'))
+        end
+
+        it 'tracks the exception with a nil organization id' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+            instance_of(StandardError),
+            merge_request_id: merge_request.id,
+            Labkit::Fields::GL_ORGANIZATION_ID => nil
+          )
+
+          worker.perform(merge_request.id)
+        end
       end
     end
   end

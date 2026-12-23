@@ -1,6 +1,6 @@
 <script>
 import { GlCollapsibleListbox, GlTooltipDirective, GlIcon } from '@gitlab/ui';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { __, s__ } from '~/locale';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import {
@@ -13,9 +13,6 @@ export default {
   i18n: {
     label: s__('ScanResultPolicy|Attribute is:'),
     headerText: __('Choose an option'),
-    fixAvailableTooltip: s__(
-      'ScanResultPolicy|Fix available is only applicable to container and dependency scanning',
-    ),
   },
   name: 'AttributeFilter',
   directives: {
@@ -100,7 +97,11 @@ export default {
         v-if="showInformationIcon"
         v-gl-tooltip
         name="information-o"
-        :title="$options.i18n.fixAvailableTooltip"
+        :title="
+          s__(
+            'ScanResultPolicy|Fix available is only applicable to container and dependency scanning',
+          )
+        "
         class="gl-ml-2"
         variant="subtle"
       />

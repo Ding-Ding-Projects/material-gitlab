@@ -61,14 +61,14 @@ module Dast
       decoded_value = Base64.strict_decode64(value)
 
       if decoded_value.length < MIN_VALUE_LENGTH
-        errors.add(:base, _('%{human_readable_key} is less than %{min_value_length} characters') % { human_readable_key: human_readable_key, min_value_length: MIN_VALUE_LENGTH })
+        errors.add(:base, format(_('%{human_readable_key} is less than %{min_value_length} characters'), human_readable_key: human_readable_key, min_value_length: MIN_VALUE_LENGTH))
 
         return
       end
 
       return unless decoded_value.length > MAX_VALUE_LENGTH
 
-      errors.add(:base, _('%{human_readable_key} exceeds %{max_value_length} characters') % { human_readable_key: human_readable_key, max_value_length: MAX_VALUE_LENGTH })
+      errors.add(:base, format(_('%{human_readable_key} exceeds %{max_value_length} characters'), human_readable_key: human_readable_key, max_value_length: MAX_VALUE_LENGTH))
     end
   end
 end

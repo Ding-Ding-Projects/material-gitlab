@@ -11,7 +11,7 @@ RSpec.describe Jira::Requests::Projects::ListService, feature_category: :groups_
   describe '#execute' do
     let(:service) { described_class.new(jira_integration, params) }
 
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     context 'without jira_integration' do
       before do
@@ -19,8 +19,8 @@ RSpec.describe Jira::Requests::Projects::ListService, feature_category: :groups_
       end
 
       it 'returns an error response' do
-        expect(subject.error?).to be_truthy
-        expect(subject.message).to eq('Jira service not configured.')
+        expect(execute.error?).to be_truthy
+        expect(execute.message).to eq('Jira service not configured.')
       end
     end
 
@@ -28,8 +28,31 @@ RSpec.describe Jira::Requests::Projects::ListService, feature_category: :groups_
       let(:jira_integration) { nil }
 
       it 'returns an error response' do
-        expect(subject.error?).to be_truthy
-        expect(subject.message).to eq('Jira service not configured.')
+        expect(execute.error?).to be_truthy
+        expect(execute.message).to eq('Jira service not configured.')
+      end
+    end
+
+    context 'when the jira_integration is inactive' do
+      let(:response_headers) { { 'content-type' => 'application/json' } }
+
+      before do
+        jira_integration.update!(active: false)
+        stub_request(:get, %r{.*jira.example.com/rest/api/2/project})
+          .to_return(status: 200, body: [].to_json, headers: response_headers)
+      end
+
+      it 'returns an error response' do
+        expect(execute.error?).to be_truthy
+        expect(execute.message).to eq('Jira service not configured.')
+      end
+
+      context 'with skip_active_check' do
+        let(:params) { { skip_active_check: true } }
+
+        it 'performs the request' do
+          expect(execute.success?).to be_truthy
+        end
       end
     end
 
@@ -50,7 +73,7 @@ RSpec.describe Jira::Requests::Projects::ListService, feature_category: :groups_
           let(:expected_url_pattern) { %r{.*jira.example.com/jira/rest/api/2/project} }
 
           it 'takes the subpath into account' do
-            expect(subject.success?).to be_truthy
+            expect(execute.success?).to be_truthy
           end
         end
 
@@ -58,9 +81,9 @@ RSpec.describe Jira::Requests::Projects::ListService, feature_category: :groups_
           let(:response_body) { [].to_json }
 
           it 'returns a paylod with no projects returned' do
-            payload = subject.payload
+            payload = execute.payload
 
-            expect(subject.success?).to be_truthy
+            expect(execute.success?).to be_truthy
             expect(payload[:projects]).to be_empty
             expect(payload[:is_last]).to be_truthy
           end
@@ -70,9 +93,9 @@ RSpec.describe Jira::Requests::Projects::ListService, feature_category: :groups_
           let(:response_body) { [{ 'key' => 'pr1', 'name' => 'First Project' }, { 'key' => 'pr2', 'name' => 'Second Project' }].to_json }
 
           it 'returns a paylod with Jira projects' do
-            payload = subject.payload
+            payload = execute.payload
 
-            expect(subject.success?).to be_truthy
+            expect(execute.success?).to be_truthy
             expect(payload[:projects].map(&:key)).to eq(%w[pr1 pr2])
             expect(payload[:is_last]).to be_truthy
           end
@@ -81,9 +104,9 @@ RSpec.describe Jira::Requests::Projects::ListService, feature_category: :groups_
             let(:params) { { query: 'first' } }
 
             it 'returns a paylod with Jira procjets' do
-              payload = subject.payload
+              payload = execute.payload
 
-              expect(subject.success?).to be_truthy
+              expect(execute.success?).to be_truthy
               expect(payload[:projects].map(&:key)).to eq(%w[pr1])
               expect(payload[:is_last]).to be_truthy
             end

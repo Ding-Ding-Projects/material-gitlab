@@ -5,7 +5,7 @@ fragment WorkItemParentFields on WorkItem {
   iid
   title
   titleHtml
-  webUrl
+  webPath
   confidential
   namespace {
     id

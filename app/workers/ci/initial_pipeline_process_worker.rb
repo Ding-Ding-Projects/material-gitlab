@@ -4,7 +4,9 @@ module Ci
   class InitialPipelineProcessWorker
     include ApplicationWorker
 
-    data_consistency :sticky
+    # Reads the CI database from the primary, as PipelineProcessWorker does: a stale replica read of the
+    # just-inserted jobs strands the pipeline in `created` because the service never reschedules.
+    data_consistency :always, overrides: { main: :sticky } # rubocop:disable SidekiqLoadBalancing/WorkerDataConsistency -- see comment above
     sidekiq_options retry: 3
     queue_namespace :pipeline_processing
     feature_category :continuous_integration

@@ -16,6 +16,13 @@ module Resolvers
           ) do |pipelines, loader|
             workflows_by_pipeline_id = ::Ai::DuoWorkflows::Workflow.grouped_by_pipeline_id(pipelines.map(&:id))
 
+            # One query per association for the whole batch, so the per-session user,
+            # namespace and catalog item fields do not query once per node.
+            ActiveRecord::Associations::Preloader.new(
+              records: workflows_by_pipeline_id.values.flatten,
+              associations: [:user, :namespace, { ai_catalog_item_version: :item }]
+            ).call
+
             pipelines.each do |batched_pipeline|
               workflows = workflows_by_pipeline_id.fetch(batched_pipeline.id, [])
 

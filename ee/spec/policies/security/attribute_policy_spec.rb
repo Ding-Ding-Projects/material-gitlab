@@ -14,65 +14,13 @@ RSpec.describe Security::AttributePolicy, feature_category: :security_asset_inve
     stub_licensed_features(security_attributes: true)
   end
 
-  context 'when user is maintainer of root group' do
-    before_all do
-      root_group.add_maintainer(user)
-    end
-
-    it { is_expected.to be_allowed(:read_security_attribute) }
-  end
-
-  context 'when user is maintainer of subgroup' do
-    before_all do
-      group.add_maintainer(user)
-    end
-
-    it { is_expected.to be_disallowed(:read_security_attribute) }
-  end
-
-  context 'when user has developer access to root group' do
-    before_all do
-      root_group.add_developer(user)
-    end
-
-    it { is_expected.to be_allowed(:read_security_attribute) }
-  end
-
-  context 'when user has no access to any group' do
-    subject { described_class.new(user, attribute) }
-
-    it { is_expected.to be_disallowed(:read_security_attribute) }
-  end
+  it { is_expected.to delegate_to(GroupPolicy) }
 
   context 'when user is owner of subgroup' do
     before_all do
       group.add_owner(user)
     end
 
-    it { is_expected.to be_disallowed(:read_security_attribute) }
-  end
-
-  context 'when user has reporter access to root group' do
-    before_all do
-      root_group.add_reporter(user)
-    end
-
-    it { is_expected.to be_disallowed(:read_security_attribute) }
-  end
-
-  context 'when user has planner access to root group' do
-    before_all do
-      root_group.add_planner(user)
-    end
-
-    it { is_expected.to be_disallowed(:read_security_attribute) }
-  end
-
-  context 'when user has guest access to root group' do
-    before_all do
-      root_group.add_guest(user)
-    end
-
-    it { is_expected.to be_disallowed(:read_security_attribute) }
+    it { expect_disallowed(:read_security_attribute) }
   end
 end

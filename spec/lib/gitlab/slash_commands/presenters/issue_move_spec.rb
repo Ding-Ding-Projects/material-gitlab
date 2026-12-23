@@ -15,13 +15,13 @@ RSpec.describe Gitlab::SlashCommands::Presenters::IssueMove, feature_category: :
     ).execute[:work_item]
   end
 
-  subject { described_class.new(new_issue).present(old_issue) }
+  subject(:response) { described_class.new(new_issue).present(old_issue) }
 
   it { is_expected.to be_a(Hash) }
 
   it 'shows the new issue' do
-    expect(subject[:response_type]).to be(:in_channel)
-    expect(subject).to have_key(:attachments)
+    expect(response[:response_type]).to be(:in_channel)
+    expect(response).to have_key(:attachments)
     expect(attachment[:title]).to start_with(new_issue.title)
     expect(attachment[:title_link]).to include(other_project.full_path)
   end

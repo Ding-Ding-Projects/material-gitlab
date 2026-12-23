@@ -8,12 +8,13 @@ module EE
     private
 
     override :filter_groups
-    def filter_groups(groups)
+    def filter_groups(groups, scoped_to_parent: false)
       groups = top_level_knowledge_graph_enabled_groups || groups
-      groups = super(groups)
+      groups = super
       groups = by_saml_sso_session(groups)
       groups = by_repository_storage(groups)
-      by_knowledge_graph_enabled(groups)
+      groups = by_knowledge_graph_enabled(groups)
+      by_duo_agent_platform_enabled(groups)
     end
 
     def by_saml_sso_session(groups)
@@ -29,18 +30,21 @@ module EE
     def by_knowledge_graph_enabled(groups)
       return groups unless params[:with_knowledge_graph_enabled]
       return groups if top_level_knowledge_graph_enabled_filter?
-      return ::Group.none unless ::Feature.enabled?(:knowledge_graph, current_user)
 
       groups.with_knowledge_graph_enabled_namespace
     end
 
+    def by_duo_agent_platform_enabled(groups)
+      return groups unless params[:with_duo_agent_platform_enabled]
+      return groups.with_duo_agent_platform_enabled if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+      ::Ai::DuoWorkflow.duo_agent_platform_available? ? groups : groups.none
+    end
+
     def top_level_knowledge_graph_enabled_groups
       return unless top_level_knowledge_graph_enabled_filter?
-      return ::Group.none unless ::Feature.enabled?(:knowledge_graph, current_user)
 
-      ::Group
-        .id_in(current_user.authorized_groups.roots.select(:id))
-        .with_knowledge_graph_enabled_namespace
+      ::Group.id_in(::Analytics::Orbit::MemberGroups.for(current_user).on_root_ids)
     end
 
     def top_level_knowledge_graph_enabled_filter?

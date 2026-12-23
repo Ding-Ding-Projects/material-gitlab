@@ -11,4 +11,4 @@
     to be removed in 17.0 as a breaking change. You can now access all of the licenses your project
     or group is using on the dependency list, including the ability to filter by license.
   tiers: [Gold, Ultimate]
-  documentation_url: https://docs.gitlab.com/user/compliance/license_list/
+  documentation_url: https://archives.docs.gitlab.com/16.11/ee/user/compliance/license_list.html

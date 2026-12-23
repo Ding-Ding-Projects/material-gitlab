@@ -10,6 +10,9 @@ module Mutations
 
         authorize :create_coverage_fuzzing_corpus
 
+        authorize_granular_token permissions: :create_coverage_fuzzing_corpus,
+          boundary_argument: :full_path, boundary_type: :project
+
         argument :package_id, Types::GlobalIDType[::Packages::Package],
           required: true,
           description: 'ID of the corpus package.'

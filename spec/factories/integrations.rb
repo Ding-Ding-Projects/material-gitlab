@@ -154,8 +154,8 @@ FactoryBot.define do
       integration.instance_variable_set(:@old_data_fields, nil)
 
       if evaluator.create_data
-        integration.jira_tracker_data = build(:jira_tracker_data,
-          integration: integration, url: evaluator.url, api_url: evaluator.api_url,
+        integration.jira_tracker_data = evaluator.association(:jira_tracker_data,
+          strategy: :build, integration: integration, url: evaluator.url, api_url: evaluator.api_url,
           jira_auth_type: evaluator.jira_auth_type,
           jira_issue_transition_automatic: evaluator.jira_issue_transition_automatic,
           jira_issue_transition_id: evaluator.jira_issue_transition_id,
@@ -184,14 +184,15 @@ FactoryBot.define do
       zentao_product_xid { '3' }
     end
 
-    after(:build) do |integration, evaluator|
-      if evaluator.create_data
-        integration.zentao_tracker_data = build(:zentao_tracker_data,
-          integration: integration,
-          url: evaluator.url,
-          api_url: evaluator.api_url,
-          api_token: evaluator.api_token,
-          zentao_product_xid: evaluator.zentao_product_xid
+    zentao_tracker_data do
+      if create_data
+        association(:zentao_tracker_data,
+          strategy: :build,
+          integration: instance,
+          url: url,
+          api_url: api_url,
+          api_token: api_token,
+          zentao_product_xid: zentao_product_xid
         )
       end
     end
@@ -246,8 +247,8 @@ FactoryBot.define do
 
     after(:build) do |integration, evaluator|
       if evaluator.create_data
-        integration.issue_tracker_data = build(:issue_tracker_data,
-          integration: integration, project_url: evaluator.project_url,
+        integration.issue_tracker_data = evaluator.association(:issue_tracker_data,
+          strategy: :build, integration: integration, project_url: evaluator.project_url,
           issues_url: evaluator.issues_url, new_issue_url: evaluator.new_issue_url
         )
       end

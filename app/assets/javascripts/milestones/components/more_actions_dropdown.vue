@@ -1,7 +1,5 @@
 <script>
 import {
-  GlButton,
-  GlIcon,
   GlDisclosureDropdownItem,
   GlDisclosureDropdownGroup,
   GlDisclosureDropdown,
@@ -11,12 +9,29 @@ import {
 import { __, s__, sprintf } from '~/locale';
 import PromoteMilestoneModal from '~/milestones/components/promote_milestone_modal.vue';
 import DeleteMilestoneModal from '~/milestones/components/delete_milestone_modal.vue';
+import { ACTIONS_DROPDOWN_SIZES } from '~/milestones/constants';
+
+const VARIANTS = {
+  list: {
+    icon: 'ellipsis_v',
+    block: true,
+    closeText: __('Close'),
+    reopenText: __('Reopen'),
+    stateItemClass: {},
+  },
+  detail: {
+    icon: 'ellipsis_h',
+    block: false,
+    closeText: __('Close milestone'),
+    reopenText: __('Reopen milestone'),
+    // Keep in sync with the Close/Reopen button breakpoint in app/views/shared/milestones/_actions.html.haml
+    stateItemClass: { '@md/panel:!gl-hidden': true },
+  },
+};
 
 export default {
   name: 'MoreActionsDropdown',
   components: {
-    GlButton,
-    GlIcon,
     GlDisclosureDropdownItem,
     GlDisclosureDropdownGroup,
     GlDisclosureDropdown,
@@ -51,15 +66,23 @@ export default {
     };
   },
   computed: {
-    widthClasses() {
-      return this.size === 'small' ? 'gl-min-w-6' : 'gl-min-w-7';
+    variant() {
+      return VARIANTS[this.isDetailPage ? 'detail' : 'list'];
+    },
+    dropdownClasses() {
+      if (this.isDetailPage) return [];
+
+      return [
+        'gl-relative gl-w-full @sm/panel:gl-w-auto',
+        this.size === ACTIONS_DROPDOWN_SIZES.small ? 'gl-min-w-6' : 'gl-min-w-7',
+      ];
     },
     copiedToClipboard() {
-      return this.$options.i18n.copiedToClipboard;
+      return s__('Milestone|Milestone ID copied to clipboard.');
     },
     editItem() {
       return {
-        text: this.$options.i18n.edit,
+        text: __('Edit'),
         href: this.editUrl,
         extraAttrs: {
           'data-testid': 'milestone-edit-item',
@@ -68,7 +91,7 @@ export default {
     },
     promoteItem() {
       return {
-        text: this.$options.i18n.promote,
+        text: __('Promote'),
         extraAttrs: {
           'data-testid': 'milestone-promote-item',
         },
@@ -76,10 +99,10 @@ export default {
     },
     closeItem() {
       return {
-        text: this.$options.i18n.close,
+        text: this.variant.closeText,
         href: this.closeUrl,
         extraAttrs: {
-          class: { '@sm/panel:!gl-hidden': this.isDetailPage },
+          class: this.variant.stateItemClass,
           'data-testid': 'milestone-close-item',
           'data-method': 'put',
           rel: 'nofollow',
@@ -88,10 +111,10 @@ export default {
     },
     reopenItem() {
       return {
-        text: this.$options.i18n.reopen,
+        text: this.variant.reopenText,
         href: this.reopenUrl,
         extraAttrs: {
-          class: { '@sm/panel:!gl-hidden': this.isDetailPage },
+          class: this.variant.stateItemClass,
           'data-testid': 'milestone-reopen-item',
           'data-method': 'put',
           rel: 'nofollow',
@@ -100,7 +123,7 @@ export default {
     },
     deleteItem() {
       return {
-        text: this.$options.i18n.delete,
+        text: __('Delete'),
         variant: 'danger',
         extraAttrs: {
           'data-testid': 'milestone-delete-item',
@@ -109,7 +132,7 @@ export default {
     },
     copyIdItem() {
       return {
-        text: sprintf(this.$options.i18n.copyTitle, { id: this.id }),
+        text: sprintf(s__('Milestone|Copy milestone ID: %{id}'), { id: this.id }),
         action: () => {
           this.$toast.show(this.copiedToClipboard);
         },
@@ -121,9 +144,6 @@ export default {
     },
     showDropdownTooltip() {
       return !this.isDropdownVisible ? this.$options.i18n.actionsLabel : '';
-    },
-    showTestIdIfNotDetailPage() {
-      return !this.isDetailPage ? 'milestone-more-actions-dropdown-toggle' : false;
     },
     hasEditOptions() {
       return Boolean(this.closeUrl || this.reopenUrl || this.editUrl || this.promoteUrl);
@@ -153,13 +173,6 @@ export default {
   },
   i18n: {
     actionsLabel: s__('Milestone|Milestone actions'),
-    close: __('Close'),
-    delete: __('Delete'),
-    edit: __('Edit'),
-    promote: __('Promote'),
-    reopen: __('Reopen'),
-    copyTitle: s__('Milestone|Copy milestone ID: %{id}'),
-    copiedToClipboard: s__('Milestone|Milestone ID copied to clipboard.'),
   },
 };
 </script>
@@ -168,50 +181,27 @@ export default {
   <gl-disclosure-dropdown
     v-gl-tooltip="showDropdownTooltip"
     category="tertiary"
-    icon="ellipsis_v"
+    :icon="variant.icon"
     placement="bottom-end"
-    block
+    :block="variant.block"
     no-caret
     :toggle-text="$options.i18n.actionsLabel"
     text-sr-only
-    class="gl-relative gl-w-full @sm/panel:gl-w-auto"
-    :class="widthClasses"
+    :class="dropdownClasses"
     :size="size"
-    :data-testid="showTestIdIfNotDetailPage"
+    data-testid="milestone-more-actions-dropdown-toggle"
     @shown="showDropdown"
     @hidden="hideDropdown"
   >
-    <template v-if="isDetailPage" #toggle>
-      <div class="gl-min-h-7">
-        <gl-button
-          class="gl-new-dropdown-toggle gl-w-full @sm/panel:gl-w-auto @md/panel:!gl-hidden"
-          button-text-classes="gl-w-full"
-          category="secondary"
-          :aria-label="$options.i18n.actionsLabel"
-          :title="$options.i18n.actionsLabel"
-        >
-          <span class="gl-new-dropdown-button-text">{{ $options.i18n.actionsLabel }}</span>
-          <gl-icon class="dropdown-chevron" name="chevron-down" />
-        </gl-button>
-        <gl-button
-          class="gl-new-dropdown-toggle gl-new-dropdown-icon-only gl-new-dropdown-toggle-no-caret gl-hidden @md/panel:!gl-flex"
-          category="tertiary"
-          icon="ellipsis_v"
-          :aria-label="$options.i18n.actionsLabel"
-          :title="$options.i18n.actionsLabel"
-          data-testid="milestone-more-actions-dropdown-toggle"
-        />
-      </div>
-    </template>
+    <gl-disclosure-dropdown-item v-if="isActive && closeUrl" :item="closeItem" icon="issue-close" />
+    <gl-disclosure-dropdown-item v-else-if="reopenUrl" :item="reopenItem" icon="redo" />
 
-    <gl-disclosure-dropdown-item v-if="isActive && closeUrl" :item="closeItem" />
-    <gl-disclosure-dropdown-item v-else-if="reopenUrl" :item="reopenItem" />
-
-    <gl-disclosure-dropdown-item v-if="editUrl" :item="editItem" />
+    <gl-disclosure-dropdown-item v-if="editUrl" :item="editItem" icon="pencil" />
 
     <gl-disclosure-dropdown-item
       v-if="promoteUrl"
       :item="promoteItem"
+      icon="level-up"
       @action="setPromoteModalVisibility(true)"
     />
 
@@ -219,28 +209,36 @@ export default {
       :bordered="hasEditOptions"
       :class="{ '!gl-border-t-dropdown': hasEditOptions }"
     >
-      <gl-disclosure-dropdown-item :item="copyIdItem" :data-clipboard-text="id" />
+      <gl-disclosure-dropdown-item
+        :item="copyIdItem"
+        icon="copy-to-clipboard"
+        :data-clipboard-text="id"
+      />
     </gl-disclosure-dropdown-group>
 
     <gl-disclosure-dropdown-group v-if="showDelete" bordered class="!gl-border-t-dropdown">
-      <gl-disclosure-dropdown-item :item="deleteItem" @action="setDeleteModalVisibility(true)" />
+      <gl-disclosure-dropdown-item
+        :item="deleteItem"
+        icon="remove"
+        @action="setDeleteModalVisibility(true)"
+      />
     </gl-disclosure-dropdown-group>
-
-    <promote-milestone-modal
-      :visible="isPromoteModalVisible"
-      :milestone-title="title"
-      :promote-url="promoteUrl"
-      :group-name="groupName"
-      @promotion-modal-visible="setPromoteModalVisibility"
-    />
-
-    <delete-milestone-modal
-      :visible="isDeleteModalVisible"
-      :issue-count="issueCount"
-      :merge-request-count="mergeRequestCount"
-      :milestone-title="title"
-      :milestone-url="milestoneUrl"
-      @delete-modal-visible="setDeleteModalVisibility"
-    />
   </gl-disclosure-dropdown>
+
+  <promote-milestone-modal
+    :visible="isPromoteModalVisible"
+    :milestone-title="title"
+    :promote-url="promoteUrl"
+    :group-name="groupName"
+    @promotion-modal-visible="setPromoteModalVisibility"
+  />
+
+  <delete-milestone-modal
+    :visible="isDeleteModalVisible"
+    :issue-count="issueCount"
+    :merge-request-count="mergeRequestCount"
+    :milestone-title="title"
+    :milestone-url="milestoneUrl"
+    @delete-modal-visible="setDeleteModalVisibility"
+  />
 </template>

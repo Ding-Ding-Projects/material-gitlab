@@ -9,10 +9,8 @@ import { getParameterByName, updateHistory, removeParams } from '~/lib/utils/url
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { __, s__ } from '~/locale';
 import EditedAt from '~/issues/show/components/edited.vue';
-import Tracking from '~/tracking';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
 import { trackSavedUsingEditor } from '~/vue_shared/components/markdown/tracking';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   findDescriptionWidget,
   findLinkedItemsWidget,
@@ -31,8 +29,6 @@ import {
   i18n,
   NEW_WORK_ITEM_IID,
   DEFAULT_DESCRIPTION_TEMPLATE_NAME,
-  TRACKING_CATEGORY_SHOW,
-  VIEW_CONTEXT,
   CREATION_CONTEXT_LIST_ROUTE,
   ROUTES,
   WIDGET_TYPE_DESCRIPTION,
@@ -60,10 +56,6 @@ export default {
     WorkItemCloseConfirmModal,
     WorkItemDescriptionRendered,
     WorkItemDescriptionTemplateListbox,
-  },
-  mixins: [glFeatureFlagsMixin(), Tracking.mixin()],
-  inject: {
-    viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
   props: {
     description: {
@@ -115,11 +107,6 @@ export default {
       required: false,
       default: '',
     },
-    withoutHeadingAnchors: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     isCreateFlow: {
       type: Boolean,
       required: false,
@@ -141,7 +128,14 @@ export default {
       default: true,
     },
   },
-  emits: ['cancel-create', 'cancel-editing', 'error', 'updateDraft', 'updateWorkItem'],
+  emits: [
+    'cancel-create',
+    'cancel-editing',
+    'task-item-toggled',
+    'error',
+    'update-draft',
+    'update-work-item',
+  ],
   markdownDocsPath: helpPagePath('user/markdown'),
   data() {
     return {
@@ -183,7 +177,6 @@ export default {
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: this.useWorkItemFeaturesField,
         };
       },
       update(data) {
@@ -290,7 +283,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -349,22 +341,8 @@ export default {
     hasConflicts() {
       return Boolean(this.conflictedDescription);
     },
-    // eslint-disable-next-line vue/no-unused-properties
-    tracking() {
-      return {
-        category: TRACKING_CATEGORY_SHOW,
-        label: 'item_description',
-        property: `type_${this.workItemType}`,
-        extra: { viewContext: this.viewContext },
-      };
-    },
-    useWorkItemFeaturesField() {
-      return Boolean(this.glFeatures.workItemFeaturesField);
-    },
     workItemDescription() {
-      const descriptionWidget = this.useWorkItemFeaturesField
-        ? this.workItem?.features?.description
-        : findDescriptionWidget(this.workItem);
+      const descriptionWidget = findDescriptionWidget(this.workItem);
       return {
         ...descriptionWidget,
         description: descriptionWidget?.description || this.description || '',
@@ -589,7 +567,7 @@ export default {
         );
       }
 
-      this.$emit('updateWorkItem', { clearDraft: () => this.clearDraftWorkItem() });
+      this.$emit('update-work-item', { clearDraft: () => this.clearDraftWorkItem() });
 
       this.conflictedDescription = '';
       this.initialDescriptionText = this.descriptionText;
@@ -601,14 +579,14 @@ export default {
       // will be lost. See vue_shared/components/markdown/markdown_editor.vue
       // mounted hook where onMountInit boolean is passed with $emit('input').
       if (!onMountInit || !this.isCreateFlow) {
-        this.$emit('updateDraft', this.descriptionText);
+        this.$emit('update-draft', this.descriptionText);
       }
       this.updateDraftDescription(this.descriptionText);
     },
     handleDescriptionTextUpdated(newText) {
       this.wasEdited = true;
       this.descriptionText = newText;
-      this.$emit('updateDraft', this.descriptionText);
+      this.$emit('update-draft', this.descriptionText);
       this.updateWorkItem();
     },
     handleSelectTemplate(templateData) {
@@ -687,7 +665,7 @@ export default {
         <work-item-description-template-listbox
           :full-path="fullPath"
           :template="selectedTemplate"
-          @selectTemplate="handleSelectTemplate"
+          @select-template="handleSelectTemplate"
           @clear="handleClearTemplate"
           @reset="handleResetTemplate"
         />
@@ -809,9 +787,8 @@ export default {
       :enable-truncation="enableTruncation"
       :is-group="isGroup"
       :is-updating="isSubmitting"
-      :without-heading-anchors="withoutHeadingAnchors"
-      @startEditing="startEditing"
-      @descriptionUpdated="handleDescriptionTextUpdated"
+      @description-updated="handleDescriptionTextUpdated"
+      @task-item-toggled="$emit('task-item-toggled', $event)"
     />
     <edited-at
       v-if="showEditedAt"

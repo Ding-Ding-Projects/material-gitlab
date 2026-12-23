@@ -34,6 +34,12 @@ module Mutations
           description: 'Indicates whether GitLab Duo CLI access is enabled.',
           experiment: { milestone: '19.0' }
 
+        argument :duo_project_memory_enabled, Boolean,
+          required: false,
+          validates: { allow_null: false },
+          description: 'Indicates whether project memory is allowed for the instance.',
+          experiment: { milestone: '19.8' }
+
         argument :include_recommended_allowed, Boolean,
           required: false,
           description: 'Whether to include recommended domains in the network access allowlist.',
@@ -48,6 +54,25 @@ module Mutations
           required: false,
           description: 'Whether to allow projects to extend the network access domain allowlist.',
           experiment: { milestone: '19.0' }
+
+        argument :require_sandbox, Boolean,
+          required: false,
+          validates: { allow_null: false },
+          description: 'Indicates whether flows that run on GitLab Runner fail when the execution environment ' \
+            'sandbox is unavailable, instead of running without it.'
+
+        argument :auto_model_routing_enabled, Boolean,
+          required: false,
+          validates: { allow_null: false },
+          description: 'Indicates whether Auto model routing is turned on for Duo Developer.',
+          experiment: { milestone: '19.7' }
+
+        argument :web_search_enabled, Boolean,
+          required: false,
+          validates: { allow_null: false },
+          description: 'Indicates whether web search is allowed in GitLab Duo Chat. ' \
+            'Applies to GitLab Self-Managed and GitLab Dedicated only.',
+          experiment: { milestone: '19.6' }
 
         argument :minimum_access_level_execute, ::Types::AccessLevelEnum,
           required: false,
@@ -73,11 +98,19 @@ module Mutations
             'Ignored if dap_instance_customizable_permissions feature flag is disabled.',
           experiment: { milestone: '18.7' }
 
+        argument :claude_oauth_application_id, ::Types::GlobalIDType[::Authn::OauthApplication],
+          required: false,
+          description: 'OAuth application that GitLab recognizes as Claude in the organization. ' \
+            'Set to `null` to clear it.',
+          experiment: { milestone: '19.8' }
+
         field :duo_settings, Types::Ai::DuoSettings::DuoSettingsType,
           null: false,
           description: 'GitLab Duo settings after mutation.'
 
         authorize :admin_all_resources # rubocop:disable Gitlab/Authz/PermissionCheck -- admin check, no granular permission exists
+        authorize_granular_token permissions: :update_duo_setting,
+          boundary: :instance, boundary_type: :instance
 
         def resolve(**args)
           authorize!(:global)
@@ -89,6 +122,8 @@ module Mutations
             args.delete(:minimum_access_level_manage)
             args.delete(:minimum_access_level_enable_on_projects)
           end
+
+          args.delete(:auto_model_routing_enabled) if Feature.disabled?(:duo_developer_model_routing, current_user)
 
           result = ::Ai::DuoSettings::UpdateService.new(permitted_params(args), current_user: current_user).execute
 
@@ -118,7 +153,7 @@ module Mutations
         def check_self_hosted_settings!(args)
           [:ai_gateway_url, :duo_agent_platform_service_url,
             :self_hosted_duo_agent_platform_service_secure].each do |setting|
-            if args.key?(setting) && !allowed_to_update?(:manage_self_hosted_models_settings)
+            if args.key?(setting) && !allowed_to_update?(:update_ai_self_hosted_model_setting)
               raise_resource_not_available_error!(setting)
             end
           end
@@ -134,6 +169,16 @@ module Mutations
 
           raise_resource_not_available_error!(:duo_cli_enabled) if args.key?(:duo_cli_enabled) &&
             !allowed_to_update?(:update_duo_core_setting)
+
+          raise_resource_not_available_error!(:web_search_enabled) if args.key?(:web_search_enabled) &&
+            !allowed_to_update?(:update_duo_core_setting)
+
+          raise_resource_not_available_error!(:duo_project_memory_enabled) if args.key?(:duo_project_memory_enabled) &&
+            !allowed_to_update?(:update_duo_core_setting)
+
+          return unless args.key?(:auto_model_routing_enabled) && !allowed_to_update?(:update_duo_core_setting)
+
+          raise_resource_not_available_error!(:auto_model_routing_enabled)
         end
 
         def check_role_based_permission_settings!(args)
@@ -149,7 +194,8 @@ module Mutations
         end
 
         def check_network_access_settings!(args)
-          [:include_recommended_allowed, :allow_all_unix_sockets, :allow_project_extension].each do |setting|
+          [:include_recommended_allowed, :allow_all_unix_sockets, :allow_project_extension,
+            :require_sandbox].each do |setting|
             if args.key?(setting) && !Ability.allowed?(current_user, :update_duo_core_setting)
               raise_resource_not_available_error!(setting)
             end
@@ -176,6 +222,10 @@ module Mutations
           params[:ai_gateway_url] = params[:ai_gateway_url]&.chomp('/').presence if params.key?(:ai_gateway_url)
           if params.key?(:duo_agent_platform_service_url)
             params[:duo_agent_platform_service_url] = params[:duo_agent_platform_service_url]&.chomp('/').presence
+          end
+
+          if params.key?(:claude_oauth_application_id)
+            params[:claude_oauth_application_id] = params[:claude_oauth_application_id]&.model_id
           end
 
           params

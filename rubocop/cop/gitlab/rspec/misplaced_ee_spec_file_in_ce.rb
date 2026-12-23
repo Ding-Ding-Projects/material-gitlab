@@ -2,6 +2,7 @@
 
 require 'rubocop/cop/rspec/base'
 require 'rubocop/cop/rspec/mixin/top_level_group'
+require_relative '../../../../tooling/lib/tooling/domains'
 
 module RuboCop
   module Cop
@@ -11,6 +12,7 @@ module RuboCop
         #
         # Specs in `spec/` (CE) should only test classes that exist in the CE codebase.
         # If a class is defined only in `ee/`, its spec should be in `ee/spec/`.
+        # Specs in `domains/<name>/spec/` are checked against the same domain.
         #
         # See https://docs.gitlab.com/development/ee_features/#separation-of-ee-code-in-the-backend
         #
@@ -32,6 +34,8 @@ module RuboCop
           DOC_LINK = "https://docs.gitlab.com/development/ee_features/#separation-of-ee-code-in-the-backend"
           MSG = "This spec tests an EE-only class and should be moved to `%<suggested_path>s`. " \
             "The class `%<class_name>s` is only defined in `%<ee_class_path>s`. See #{DOC_LINK}.".freeze
+          CE_SPEC_PATH = %r{\A(?<root>#{Tooling::Domains::PATH_PREFIX})spec/(?<spec_type>[^/]+)/(?<file_path>.+)_spec\.rb}
+          CE_SPEC_PREFIX = %r{\A(#{Tooling::Domains::PATH_PREFIX})spec/}
 
           # @!method described_class_name(node)
           def_node_matcher :described_class_name, <<~PATTERN
@@ -73,23 +77,24 @@ module RuboCop
           private
 
           def ce_spec?(path)
-            path.start_with?('spec/')
+            path.match?(CE_SPEC_PREFIX)
           end
 
           def find_ee_only_class_path(spec_path)
             # Extract spec type and file path from spec path
             # e.g., "spec/lib/api/helpers/my_helper_spec.rb" -> ["lib", "api/helpers/my_helper.rb"]
-            match = spec_path.match(%r{spec/(?<spec_type>[^/]+)/(?<file_path>.+)_spec\.rb})
+            match = spec_path.match(CE_SPEC_PATH)
             return unless match
 
+            root = match[:root]
             spec_type = match[:spec_type]
             file_path = "#{match[:file_path]}.rb"
 
             # Determine the application directory based on spec type
             app_dir = spec_type == 'lib' ? 'lib' : "app/#{spec_type}"
 
-            ce_class_path = File.join(app_dir, file_path)
-            ee_class_path = File.join('ee', app_dir, file_path)
+            ce_class_path = "#{root}#{app_dir}/#{file_path}"
+            ee_class_path = "#{root}ee/#{app_dir}/#{file_path}"
 
             # Check if class exists only in EE (not in CE)
             return unless File.exist?(File.join(rails_root, ee_class_path))
@@ -100,7 +105,8 @@ module RuboCop
 
           def suggest_ee_spec_path(spec_path)
             # Convert spec/lib/foo_spec.rb -> ee/spec/lib/foo_spec.rb
-            "ee/#{spec_path}"
+            # and domains/cd/spec/lib/foo_spec.rb -> domains/cd/ee/spec/lib/foo_spec.rb
+            spec_path.sub(CE_SPEC_PREFIX, '\1ee/spec/')
           end
 
           def file_path_for_node(node)

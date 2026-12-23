@@ -3,9 +3,9 @@
 class Vulnerabilities::FeedbackEntity < Grape::Entity
   include RequestAwareEntity
 
-  expose :id
+  expose :id, documentation: { type: 'Integer', format: 'int64' }
   expose :created_at
-  expose :project_id
+  expose :project_id, documentation: { type: 'Integer', format: 'int64' }
   expose :author, using: UserEntity
   expose :comment_details, if: ->(feedback, _) { feedback.has_comment? } do
     expose :comment
@@ -16,7 +16,7 @@ class Vulnerabilities::FeedbackEntity < Grape::Entity
 
   # TODO: Remove project_id comparison once bad/invalid data has been deleted https://gitlab.com/gitlab-org/gitlab/-/issues/218837
   expose :pipeline, if: ->(feedback, _) { feedback.pipeline.present? && feedback.pipeline.project_id == feedback.project_id } do
-    expose :id do |feedback|
+    expose :id, documentation: { type: 'Integer', format: 'int64' } do |feedback|
       feedback.pipeline.id
     end
 
@@ -25,7 +25,7 @@ class Vulnerabilities::FeedbackEntity < Grape::Entity
     end
   end
 
-  expose :issue_iid, if: ->(feedback, _) { feedback.issue.present? } do |feedback|
+  expose :issue_iid, documentation: { type: 'Integer' }, if: ->(feedback, _) { feedback.issue.present? } do |feedback|
     feedback.issue.iid
   end
 
@@ -33,7 +33,7 @@ class Vulnerabilities::FeedbackEntity < Grape::Entity
     Gitlab::UrlBuilder.build(feedback.issue)
   end
 
-  expose :merge_request_iid, if: ->(feedback, _) { feedback.merge_request.present? } do |feedback|
+  expose :merge_request_iid, documentation: { type: 'Integer' }, if: ->(feedback, _) { feedback.merge_request.present? } do |feedback|
     feedback.merge_request.iid
   end
 
@@ -54,11 +54,11 @@ class Vulnerabilities::FeedbackEntity < Grape::Entity
   private
 
   def can_read_issue?
-    feedback.issue.present? && can?(current_user, :read_issue, feedback.issue)
+    feedback.issue.present? && Ability.allowed?(current_user, :read_issue, feedback.issue)
   end
 
   def can_read_merge_request?
-    feedback.merge_request.present? && can?(current_user, :read_merge_request, feedback.merge_request)
+    feedback.merge_request.present? && Ability.allowed?(current_user, :read_merge_request, feedback.merge_request)
   end
 
   def current_user

@@ -1,6 +1,7 @@
 <script>
 import { GlButton, GlIcon, GlDisclosureDropdown, GlTooltipDirective } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { __, s__, sprintf, formatNumber } from '~/locale';
+import { BOARD_COLUMN_COUNT_LIMIT } from '~/work_items/constants';
 import { hasDecorationIcon, decorationIconStyle } from '~/work_items/board/grouping';
 import { BOARD_COLUMN_DRAG_HANDLE_CLASS, BOARD_COLUMN_NO_DRAG_CLASS } from '../constants';
 
@@ -10,11 +11,6 @@ export default {
   dragHandleClass: BOARD_COLUMN_DRAG_HANDLE_CLASS,
   noDragClass: BOARD_COLUMN_NO_DRAG_CLASS,
   i18n: {
-    collapse: __('Collapse'),
-    expand: __('Expand'),
-    actions: s__('WorkItemBoard|Column actions'),
-    moveLeft: s__('WorkItemBoard|Move left'),
-    moveRight: s__('WorkItemBoard|Move right'),
     createItem: __('Create new item'),
   },
   components: {
@@ -25,20 +21,30 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
+  inject: {
+    hasIssueWeightsFeature: { default: false },
+  },
   props: {
     value: {
       type: Object,
       required: true,
     },
-    // Grouping-strategy descriptor of how to render this column's value, e.g.
-    // `{ type: 'icon', name, color }`. See board/grouping/index.js.
+    // How to render this column's value, e.g. `{ type: 'icon', name, color }`.
+    // Comes from the grouping strategy — see board/grouping/index.js.
     decoration: {
       type: Object,
       required: true,
     },
     count: {
       type: Number,
-      required: true,
+      required: false,
+      default: null,
+    },
+    // `null` when weight is unavailable: unlicensed, over the count limit, or timed out.
+    weight: {
+      type: Number,
+      required: false,
+      default: null,
     },
     collapsed: {
       type: Boolean,
@@ -65,13 +71,23 @@ export default {
       required: false,
       default: false,
     },
+    canHide: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     canCreateWorkItem: {
       type: Boolean,
       required: false,
       default: false,
     },
+    focusCreateButton: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
-  emits: ['toggle-collapse', 'move-column', 'create-item'],
+  emits: ['toggle-collapse', 'move-column', 'hide-column', 'create-item'],
   computed: {
     showIcon() {
       return hasDecorationIcon(this.decoration);
@@ -80,32 +96,94 @@ export default {
       return decorationIconStyle(this.decoration);
     },
     toggleLabel() {
-      return this.collapsed ? this.$options.i18n.expand : this.$options.i18n.collapse;
+      const label = this.collapsed
+        ? s__('WorkItemBoard|Expand %{columnName} column')
+        : s__('WorkItemBoard|Collapse %{columnName} column');
+      return sprintf(label, { columnName: this.value.name }, false);
+    },
+    countLabel() {
+      if (this.count <= BOARD_COLUMN_COUNT_LIMIT) {
+        return formatNumber(this.count);
+      }
+
+      return sprintf(s__('WorkItemBoard|%{limit}+'), {
+        limit: formatNumber(BOARD_COLUMN_COUNT_LIMIT),
+      });
+    },
+    formattedWeight() {
+      return formatNumber(this.weight);
+    },
+    weightLabel() {
+      return sprintf(s__('WorkItemBoard|Total weight: %{weight}'), {
+        weight: this.formattedWeight,
+      });
+    },
+    isWeightOverLimit() {
+      return (
+        this.hasIssueWeightsFeature && this.weight === null && this.count > BOARD_COLUMN_COUNT_LIMIT
+      );
+    },
+    weightOverLimitLabel() {
+      return sprintf(
+        s__(
+          "WorkItemBoard|Total weight isn't calculated for more than %{limit} items. To see it, filter the board.",
+        ),
+        { limit: formatNumber(BOARD_COLUMN_COUNT_LIMIT) },
+      );
     },
     showActionsMenu() {
-      return this.reorderable && !this.collapsed;
+      return (this.canHide || this.reorderable) && !this.collapsed;
     },
     showActions() {
       return this.showActionsMenu || (this.canCreateWorkItem && !this.collapsed);
     },
-    actionItems() {
-      // `move-column` carries a delta (columns to shift by): -1 = left, +1 = right.
-      // A delta keeps board_view's handler position-agnostic and leaves room to
-      // add larger jumps (e.g. move to start/end) later without new event types.
+    hideActionItems() {
+      if (!this.canHide) {
+        return [];
+      }
+
       return [
         {
-          text: this.$options.i18n.moveLeft,
-          icon: 'arrow-left',
-          action: () => this.$emit('move-column', -1),
-          extraAttrs: { disabled: !this.canMoveLeft },
-        },
-        {
-          text: this.$options.i18n.moveRight,
-          icon: 'arrow-right',
-          action: () => this.$emit('move-column', 1),
-          extraAttrs: { disabled: !this.canMoveRight },
+          text: s__('WorkItemBoard|Hide list'),
+          icon: 'eye-slash',
+          action: () => this.$emit('hide-column'),
         },
       ];
+    },
+    moveActionItems() {
+      if (!this.reorderable) {
+        return [];
+      }
+
+      // `move-column` carries a delta (columns to shift by): -1 = left, +1 = right.
+      // Sending a delta instead of a target index means board_view's handler
+      // doesn't need to know where the column actually is.
+      const items = [];
+      if (this.canMoveLeft) {
+        items.push({
+          text: s__('WorkItemBoard|Move left'),
+          icon: 'arrow-left',
+          action: () => this.$emit('move-column', -1),
+        });
+      }
+      if (this.canMoveRight) {
+        items.push({
+          text: s__('WorkItemBoard|Move right'),
+          icon: 'arrow-right',
+          action: () => this.$emit('move-column', 1),
+        });
+      }
+      return items;
+    },
+    actionItems() {
+      return [...this.hideActionItems, ...this.moveActionItems];
+    },
+  },
+  watch: {
+    focusCreateButton(shouldFocus) {
+      if (shouldFocus) {
+        this.$nextTick(() => this.$refs.createButton?.$el.focus());
+      }
     },
   },
 };
@@ -142,6 +220,8 @@ export default {
       :class="{ 'gl-rotate-90': collapsed }"
     />
     <h3
+      v-gl-tooltip.hover
+      :title="value.name"
       data-testid="column-header-name"
       class="gl-m-0 gl-min-w-0 gl-truncate gl-text-base gl-font-bold"
       :class="{ 'gl-mr-2': !collapsed }"
@@ -150,18 +230,42 @@ export default {
       {{ value.name }}
     </h3>
     <span
+      v-if="count !== null"
       data-testid="column-header-count"
       class="gl-flex gl-shrink-0 gl-items-center gl-gap-1 gl-text-sm gl-font-bold gl-text-subtle"
       :style="collapsed ? $options.collapsedVerticalTextStyle : null"
     >
       <gl-icon name="work-items" :size="16" :class="{ 'gl-rotate-90': collapsed }" />
-      {{ count }}
+      {{ countLabel }}
+    </span>
+    <span
+      v-if="weight !== null"
+      data-testid="column-header-weight"
+      class="gl-flex gl-shrink-0 gl-items-center gl-gap-1 gl-text-sm gl-font-bold gl-text-subtle"
+      :style="collapsed ? $options.collapsedVerticalTextStyle : null"
+    >
+      <gl-icon name="weight" :size="16" :class="{ 'gl-rotate-90': collapsed }" />
+      <span aria-hidden="true">{{ formattedWeight }}</span>
+      <span class="gl-sr-only">{{ weightLabel }}</span>
+    </span>
+    <span
+      v-else-if="isWeightOverLimit"
+      v-gl-tooltip
+      :title="weightOverLimitLabel"
+      tabindex="0"
+      data-testid="column-header-weight-over-limit"
+      class="gl-flex gl-shrink-0 gl-items-center gl-gap-1 gl-rounded-base gl-text-sm gl-font-bold gl-text-subtle focus-visible:gl-focus"
+      :style="collapsed ? $options.collapsedVerticalTextStyle : null"
+    >
+      <gl-icon name="weight" :size="16" :class="{ 'gl-rotate-90': collapsed }" />
+      <span aria-hidden="true">–</span>
+      <span class="gl-sr-only">{{ weightOverLimitLabel }}</span>
     </span>
     <div v-if="showActions" class="gl-ml-auto gl-flex gl-shrink-0 gl-items-center gl-gap-3">
       <gl-disclosure-dropdown
         v-if="showActionsMenu"
         :items="actionItems"
-        :toggle-text="$options.i18n.actions"
+        :toggle-text="s__('WorkItemBoard|Column actions')"
         :class="$options.noDragClass"
         icon="ellipsis_v"
         category="tertiary"
@@ -173,6 +277,7 @@ export default {
       />
       <gl-button
         v-if="canCreateWorkItem"
+        ref="createButton"
         v-gl-tooltip
         category="tertiary"
         size="small"

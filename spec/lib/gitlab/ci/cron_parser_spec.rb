@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'fugit'
 
 RSpec.describe Gitlab::Ci::CronParser, feature_category: :continuous_integration do
   shared_examples_for "returns time in the future" do
@@ -236,7 +237,7 @@ RSpec.describe Gitlab::Ci::CronParser, feature_category: :continuous_integration
   describe '#next_time_from' do
     subject { described_class.new(cron, cron_timezone).next_time_from(current_time) }
 
-    let(:current_time) { Time.now }
+    let(:current_time) { Time.current }
 
     it_behaves_like 'when cron and cron_timezone are valid', 'returns time in the future'
 
@@ -273,7 +274,7 @@ RSpec.describe Gitlab::Ci::CronParser, feature_category: :continuous_integration
   end
 
   describe '#previous_time_from' do
-    subject { described_class.new(cron, cron_timezone).previous_time_from(Time.now) }
+    subject { described_class.new(cron, cron_timezone).previous_time_from(Time.current) }
 
     it_behaves_like 'when cron and cron_timezone are valid', 'returns time in the past'
 
@@ -294,19 +295,19 @@ RSpec.describe Gitlab::Ci::CronParser, feature_category: :continuous_integration
     context 'when cron is valid' do
       let(:cron) { '* * * * *' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when cron is invalid' do
       let(:cron) { '*********' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when cron syntax is quoted' do
       let(:cron) { "'0 * * * *'" }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -316,25 +317,25 @@ RSpec.describe Gitlab::Ci::CronParser, feature_category: :continuous_integration
     context 'when cron is valid' do
       let(:cron_timezone) { 'Europe/Istanbul' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when cron is invalid' do
       let(:cron_timezone) { 'Invalid-zone' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when cron_timezone is ActiveSupport::TimeZone format' do
       let(:cron_timezone) { 'Eastern Time (US & Canada)' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
   describe '.parse_natural', :aggregate_failures do
     let(:cron_line) { described_class.parse_natural_with_timestamp(time, { unit: 'day', duration: 1 }) }
-    let(:time) { Time.parse('Mon, 30 Aug 2021 06:29:44.067132000 UTC +00:00') }
+    let(:time) { Time.zone.parse('Mon, 30 Aug 2021 06:29:44.067132000 UTC +00:00') }
     let(:hours) { Fugit::Cron.parse(cron_line).hours }
     let(:minutes) { Fugit::Cron.parse(cron_line).minutes }
     let(:weekdays) { Fugit::Cron.parse(cron_line).weekdays.first }
@@ -403,13 +404,13 @@ RSpec.describe Gitlab::Ci::CronParser, feature_category: :continuous_integration
     context 'when cron matches up' do
       let(:cron) { '0 1 2 3 *' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when cron does not match' do
       let(:cron) { '5 4 3 2 1' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 end

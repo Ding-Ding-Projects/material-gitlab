@@ -102,10 +102,10 @@ module Gitlab
               notes_content = +""
               input_content_limit = provider_prompt_class::MAX_CHARACTERS - PROMPT_TEMPLATE.size
               notes.each_batch do |batch|
-                batch.pluck(:id, :note).each do |note| # rubocop: disable CodeReuse/ActiveRecord
+                batch.pluck(:id, :note).each do |note| # rubocop: disable CodeReuse/ActiveRecord -- reads only the note bodies, batch by batch
                   break notes_content if notes_content.size + note[1].size >= input_content_limit
 
-                  notes_content << (format("<comment>%<note>s</comment>", note: notes_sanitization(note[1])))
+                  notes_content << format("<comment>%<note>s</comment>", note: notes_sanitization(note[1]))
                 end
               end
 
@@ -160,10 +160,6 @@ module Gitlab
 
             def resource
               @resource ||= context.resource
-            end
-
-            def use_ai_gateway_agent_prompt?
-              true
             end
 
             def unit_primitive

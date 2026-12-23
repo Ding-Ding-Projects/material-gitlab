@@ -27,7 +27,7 @@
     %h4.page-title
       = s_('GroupSAML|SCIM Token')
   .gl-col-lg-9
-    #js-scim-token-app{ data: { endpoint_url: @scim_token_url, generate_token_path: group_scim_oauth_path } }
+    #js-scim-token-app{ data: { endpoint_url: @scim_token_url, generate_token_path: group_scim_oauth_path, saml_provider_enabled: persisted_saml_provider_enabled?.to_s } }
     - if saml_restricted_access_warning?(@group)
       .gl-mt-3.gl-flex.gl-gap-3
         = sprite_icon('warning', css_class: 'gl-mt-1 gl-text-warning gl-flex-shrink-0')

@@ -10,6 +10,7 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
     subject(:settings) { described_class.new(user).settings }
 
     let(:user) { build(:user) }
+    let(:organization) { build_stubbed(:organization) }
     let(:application_setting_attributes) do
       {
         disabled_direct_code_suggestions?: false,
@@ -23,6 +24,7 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
 
     let(:ai_settings_attributes) do
       {
+        organization_id: organization.id,
         amazon_q_ready?: true,
         duo_core_features_enabled?: true,
         duo_workflow_service_account_user: {
@@ -49,17 +51,17 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
     let(:ai_settings) { instance_double(Ai::Setting, **ai_settings_attributes) }
     let(:amazon_q_available?) { true }
     let(:any_add_on_purchase) { build(:gitlab_subscription_add_on_purchase, :duo_enterprise, :self_managed, :active) }
-    let(:active_add_on_purchase_for_self_managed?) { true }
     let(:active_self_managed_duo_pro_or_enterprise) { any_add_on_purchase }
     let(:auto_review_enabled) { true }
-    let(:can_manage_instance_model_selection) { true }
-    let(:can_manage_self_hosted_settings) { true }
+    let(:can_read_model_selection) { true }
+    let(:can_read_self_hosted_models) { true }
     let(:beta_self_hosted_models_enabled) { true }
     let(:is_saas) { true }
     let(:self_hosted_models) { true }
     let(:subscription_name) { 'A-S0000001' }
     let(:usage_billing_license_available) { true }
     let(:active_duo_add_ons_exist?) { true }
+    let(:agentic_chat_verification_check_enabled) { true }
 
     before do
       allow(GitlabSubscriptions::AddOnPurchase)
@@ -67,7 +69,7 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
       .with(:instance)
       .and_return(active_duo_add_ons_exist?)
 
-      stub_current_organization(build(:organization))
+      stub_current_organization(organization)
       allow(Ai::Setting).to receive(:for_organization_read_only).and_return(ai_settings)
 
       allow(Ai::TestingTermsAcceptance)
@@ -81,9 +83,9 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
       allow(License).to receive(:current).and_return license
 
       allow(Ability).to receive(:allowed?).with(user,
-        :manage_instance_model_selection).and_return(can_manage_instance_model_selection)
+        :read_model_selection).and_return(can_read_model_selection)
       allow(Ability).to receive(:allowed?).with(user,
-        :manage_self_hosted_models_settings).and_return(can_manage_self_hosted_settings)
+        :read_ai_self_hosted_model).and_return(can_read_self_hosted_models)
       allow(Ability).to receive(:allowed?).with(user,
         :update_dap_self_hosted_model).and_return(true)
 
@@ -93,10 +95,6 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
           slack_app_enabled: true
         )
 
-      allow(GitlabSubscriptions::DuoEnterprise).to receive_messages(
-        active_add_on_purchase_for_self_managed?: active_add_on_purchase_for_self_managed?
-      )
-
       allow(GitlabSubscriptions::Duo).to receive_messages(
         active_self_managed_duo_pro_or_enterprise: active_self_managed_duo_pro_or_enterprise
       )
@@ -104,15 +102,21 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
       stub_saas_features(gitlab_com_subscriptions: is_saas)
 
       allow(Ai::AmazonQ).to receive(:feature_available?).and_return amazon_q_available?
-      allow(Integrations::AmazonQ).to receive(:for_instance)
+      allow(Integrations::AmazonQ).to receive(:for_organization).with(organization.id)
         .and_return [instance_double(Integrations::AmazonQ, auto_review_enabled: auto_review_enabled)]
 
       stub_env('CUSTOMER_PORTAL_URL', nil)
+
+      allow(::Ai::DuoAgentPlatformVerificationCheck)
+        .to receive(:agentic_chat_verification_check_enabled?)
+        .with(user, :read_functional_verification_check)
+        .and_return(agentic_chat_verification_check_enabled)
     end
 
     specify do
       expect(settings).to include(
         add_duo_pro_seats_url: "#{staging_customers_url}/gitlab/subscriptions/A-S0000001/duo_pro_seats",
+        agentic_chat_verification_check_enabled: 'true',
         expose_duo_agent_platform_service_url: 'true',
         amazon_q_auto_review_enabled: 'true',
         amazon_q_configuration_path: '/admin/application_settings/integrations/amazon_q/edit',
@@ -120,8 +124,8 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
         are_experiment_settings_allowed: 'true',
         are_prompt_cache_settings_allowed: 'true',
         beta_self_hosted_models_enabled: 'true',
-        can_manage_self_hosted_models: 'true',
-        can_manage_instance_model_selection: 'true',
+        can_read_self_hosted_models: 'true',
+        can_read_model_selection: 'true',
         direct_code_suggestions_enabled: 'true',
         duo_workflow_service_account: {
           id: 1,
@@ -195,16 +199,22 @@ RSpec.describe Admin::AiPresenter, feature_category: :ai_abstraction_layer do
       it { expect(settings).to include(beta_self_hosted_models_enabled: 'false') }
     end
 
-    context 'with instance-level model selection disabled' do
-      let(:can_manage_instance_model_selection) { false }
+    context 'when the user cannot read model selection' do
+      let(:can_read_model_selection) { false }
 
-      it { expect(settings).to include(can_manage_instance_model_selection: 'false') }
+      it { expect(settings).to include(can_read_model_selection: 'false') }
     end
 
-    context 'when user cannot manage self-hosted settings' do
-      let(:can_manage_self_hosted_settings) { false }
+    context 'when user cannot read self-hosted models' do
+      let(:can_read_self_hosted_models) { false }
 
-      it { expect(settings).to include(can_manage_self_hosted_models: 'false') }
+      it { expect(settings).to include(can_read_self_hosted_models: 'false') }
+    end
+
+    context 'when the agentic chat verification check is disabled' do
+      let(:agentic_chat_verification_check_enabled) { false }
+
+      it { expect(settings).to include(agentic_chat_verification_check_enabled: 'false') }
     end
 
     context 'when user cannot update DAP self-hosted models' do

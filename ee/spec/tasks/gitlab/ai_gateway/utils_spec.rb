@@ -17,6 +17,30 @@ RSpec.describe Tasks::Gitlab::AiGateway::Utils, feature_category: :duo_agent_pla
       expect(described_class).to have_received(:install_with_retry).with(path: path)
       expect(described_class).to have_received(:run_duo_workflow_service).with(path: path)
     end
+
+    context 'when the install fails' do
+      let(:error) { described_class::InstallationError.new('poetry blew up') }
+
+      before do
+        allow(described_class).to receive(:install_with_retry).and_raise(error)
+      end
+
+      it 'does not start the service' do
+        expect { described_class.ensure_duo_workflow_service(path: path) }.to raise_error(error)
+
+        expect(described_class).not_to have_received(:run_duo_workflow_service)
+      end
+
+      # A later tagged group gets its own attempt, because a package-index blip
+      # has been seen to clear inside a single RSpec process.
+      it 'reinstalls on a later call' do
+        2.times do
+          expect { described_class.ensure_duo_workflow_service(path: path) }.to raise_error(error)
+        end
+
+        expect(described_class).to have_received(:install_with_retry).twice
+      end
+    end
   end
 
   describe '.install_with_retry' do
@@ -51,53 +75,79 @@ RSpec.describe Tasks::Gitlab::AiGateway::Utils, feature_category: :duo_agent_pla
         call_count = 0
         allow(described_class).to receive(:install) do
           call_count += 1
-          raise 'clone failed' if call_count == 1
+          raise described_class::InstallationError, 'clone failed' if call_count == 1
         end
-        allow(FileUtils).to receive(:rm_rf).and_call_original
 
         described_class.install_with_retry(path: temp_dir)
 
         expect(call_count).to eq(2)
         expect(described_class).to have_received(:print_warn)
           .with('installation failure of AI Gateway project. Retrying...', anything)
-        expect(FileUtils).to have_received(:rm_rf).with(temp_dir)
       end
     end
 
     context 'when install fails repeatedly' do
       before do
-        allow(described_class).to receive(:install).and_raise(RuntimeError, 'installation failed')
+        allow(described_class).to receive(:install).and_raise(described_class::InstallationError,
+          'installation failed')
       end
 
       it 'raises the error after all retries exhausted' do
         expect do
           described_class.install_with_retry(path: temp_dir)
-        end.to raise_error(RuntimeError, 'installation failed')
+        end.to raise_error(described_class::InstallationError, 'installation failed')
 
         expect(described_class).to have_received(:print_warn)
           .with('installation failure of AI Gateway project', anything)
       end
 
-      it 'cleans up directory on each retry attempt' do
-        allow(FileUtils).to receive(:rm_rf).and_call_original
+      it 'backs off between attempts' do
+        expect do
+          described_class.install_with_retry(path: temp_dir, attempts: 3, interval: 10.0)
+        end.to raise_error(described_class::InstallationError)
+
+        expect(described_class).to have_received(:sleep).with(10.0).ordered
+        expect(described_class).to have_received(:sleep).with(30.0).ordered
+      end
+
+      # `install` raises before its own cleanup when `up_to_date?` is what failed,
+      # so the retry has to clear the checkout or every attempt repeats.
+      it 'clears the installation before each retry' do
+        allow(described_class).to receive(:clear_installation)
 
         expect do
           described_class.install_with_retry(path: temp_dir)
-        end.to raise_error(RuntimeError)
+        end.to raise_error(described_class::InstallationError)
 
-        expect(FileUtils).to have_received(:rm_rf).with(temp_dir).exactly(2).times
+        expect(described_class).to have_received(:clear_installation).with(temp_dir).twice
+      end
+    end
+
+    context 'when install raises an error that is not an installation failure' do
+      before do
+        allow(described_class).to receive(:install).and_raise(NoMethodError, 'undefined method')
+      end
+
+      it 'does not retry' do
+        expect do
+          described_class.install_with_retry(path: temp_dir)
+        end.to raise_error(NoMethodError)
+
+        expect(described_class).to have_received(:install).once
+        expect(described_class).not_to have_received(:print_warn)
       end
     end
 
     context 'when attempts is 0' do
       before do
-        allow(described_class).to receive(:install).and_raise(RuntimeError, 'installation failed')
+        allow(described_class).to receive(:install).and_raise(described_class::InstallationError,
+          'installation failed')
       end
 
       it 'raises immediately' do
         expect do
           described_class.install_with_retry(path: temp_dir, attempts: 0)
-        end.to raise_error(RuntimeError, 'installation failed')
+        end.to raise_error(described_class::InstallationError, 'installation failed')
 
         expect(described_class).to have_received(:install).with(path: temp_dir).once
       end
@@ -138,6 +188,8 @@ RSpec.describe Tasks::Gitlab::AiGateway::Utils, feature_category: :duo_agent_pla
       allow(described_class).to receive(:install_runtime_deps!)
       allow(described_class).to receive(:mark_installed!)
       allow(described_class).to receive(:print_warn)
+      # Stubbed, or these examples delete whatever `path` points at for real.
+      allow(FileUtils).to receive(:rm_rf)
     end
 
     context 'when duo_workflow_service is enabled and dependencies are available' do
@@ -150,6 +202,45 @@ RSpec.describe Tasks::Gitlab::AiGateway::Utils, feature_category: :duo_agent_pla
       end
 
       include_examples 'installation steps'
+    end
+
+    context 'when a previous install left a checkout behind without the flag file' do
+      let(:default_path) { described_class::DEFAULT_INSTALLATION_DIR }
+
+      before do
+        allow(described_class).to receive_messages(
+          duo_workflow_service_enabled?: true,
+          prerequisites_met?: true,
+          installed?: false
+        )
+      end
+
+      # `git clone` refuses a non-empty destination, so a partial checkout would
+      # otherwise mask the real error on every later attempt.
+      it 'clears the directory before cloning' do
+        described_class.install(path: default_path)
+
+        expect(FileUtils).to have_received(:rm_rf).with(default_path).ordered
+        expect(described_class).to have_received(:clone!).with(default_path).ordered
+      end
+    end
+
+    context 'when the path is not ours and carries no flag file' do
+      before do
+        allow(described_class).to receive_messages(
+          duo_workflow_service_enabled?: true,
+          prerequisites_met?: true,
+          installed?: false
+        )
+      end
+
+      # `clone!` refuses a non-empty destination and says so, which is the right
+      # outcome for a path someone passed to the rake task by hand.
+      it 'does not delete it' do
+        described_class.install(path: '/some/where/else')
+
+        expect(FileUtils).not_to have_received(:rm_rf)
+      end
     end
 
     context 'when already installed and up to date' do
@@ -263,7 +354,9 @@ RSpec.describe Tasks::Gitlab::AiGateway::Utils, feature_category: :duo_agent_pla
               'DUO_WORKFLOW_AUTH__ENABLED' => 'false',
               'LANGCHAIN_ENDPOINT' => ''
             ),
-            'poetry', '-C', full_path, 'run', 'duo-workflow-service'
+            'poetry', '-C', full_path, 'run', 'duo-workflow-service',
+            out: [described_class.duo_workflow_service_log_path.to_s, 'w'],
+            err: [:child, :out]
           ).and_return(12345)
 
           described_class.run_duo_workflow_service(path: full_path)
@@ -301,7 +394,9 @@ RSpec.describe Tasks::Gitlab::AiGateway::Utils, feature_category: :duo_agent_pla
               'LANGCHAIN_ENDPOINT' => ''
             ),
             'mise', '-C', full_path, 'exec', 'poetry', '--',
-            'poetry', '-C', full_path, 'run', 'duo-workflow-service'
+            'poetry', '-C', full_path, 'run', 'duo-workflow-service',
+            out: [described_class.duo_workflow_service_log_path.to_s, 'w'],
+            err: [:child, :out]
           ).and_return(12345)
 
           described_class.run_duo_workflow_service(path: full_path)
@@ -532,6 +627,35 @@ RSpec.describe Tasks::Gitlab::AiGateway::Utils, feature_category: :duo_agent_pla
         result = described_class.up_to_date?(path)
 
         expect(result).to be(false)
+      end
+    end
+  end
+
+  describe '.duo_workflow_service_log_tail' do
+    let(:log_path) { described_class.duo_workflow_service_log_path }
+
+    context 'when the log file does not exist' do
+      before do
+        allow(File).to receive(:exist?).with(log_path).and_return(false)
+      end
+
+      it 'returns nil' do
+        expect(described_class.duo_workflow_service_log_tail).to be_nil
+      end
+    end
+
+    context 'when the log file exists' do
+      before do
+        allow(File).to receive(:exist?).with(log_path).and_return(true)
+        allow(File).to receive(:readlines).with(log_path).and_return(%W[first\n second\n third\n])
+      end
+
+      it 'returns the last lines with a header naming the file', :aggregate_failures do
+        result = described_class.duo_workflow_service_log_tail(lines: 2)
+
+        expect(result).to include(described_class::DWS_LOG_FILE)
+        expect(result).to include("second\nthird\n")
+        expect(result).not_to include('first')
       end
     end
   end

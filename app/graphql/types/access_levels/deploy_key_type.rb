@@ -7,6 +7,8 @@ module Types
       description 'Representation of a GitLab deploy key.'
 
       authorize :read_deploy_key
+      # No boundary of its own: a deploy key belongs to a user and can be enabled in many projects.
+      authorize_granular_token parent_authorizes: :read_deploy_key
 
       field :id,
         type: GraphQL::Types::ID,

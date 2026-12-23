@@ -1,13 +1,14 @@
 <script>
-import { GlLink, GlTableLite } from '@gitlab/ui';
+import { GlBadge, GlLink, GlTableLite } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import UserDate from '~/vue_shared/components/user_date.vue';
 import { SHORT_DATE_FORMAT_WITH_TIME } from '~/vue_shared/constants';
-import { formatNumber } from '../../../utils';
+import { formatNumber, skipReasonLabel } from '../../../utils';
 
 export default {
   name: 'EventsTable',
   components: {
+    GlBadge,
     GlLink,
     GlTableLite,
     UserDate,
@@ -30,6 +31,7 @@ export default {
   },
   methods: {
     formatNumber,
+    skipReasonLabel,
   },
   SHORT_DATE_FORMAT_WITH_TIME,
 };
@@ -42,16 +44,24 @@ export default {
       </template>
 
       <template #cell(location)="{ item }">
-        <gl-link v-if="item.location" :href="item.location.webUrl">
+        <gl-link v-if="item.location" :href="item.location.webPath">
           {{ item.location.name }}
         </gl-link>
       </template>
 
       <template #cell(action)="{ item }">
         <gl-link v-if="item.sessionLink" :href="item.sessionLink">
-          {{ item.flowType || item.eventType }}
+          {{ item.flowType }}
         </gl-link>
-        <template v-else>{{ item.flowType || item.eventType }}</template>
+        <template v-else>{{ item.flowType }}</template>
+        <gl-badge
+          v-if="item.billable === false"
+          variant="neutral"
+          class="gl-ml-2"
+          data-testid="non-billable-badge"
+        >
+          {{ skipReasonLabel(item.skipReason) }}
+        </gl-badge>
       </template>
 
       <template #cell(creditsUsed)="{ item }">

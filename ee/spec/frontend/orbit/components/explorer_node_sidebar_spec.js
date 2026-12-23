@@ -74,12 +74,16 @@ describe('ExplorerNodeSidebar', () => {
   });
 
   describe('fallback label', () => {
-    it('uses node id as label when label is missing', () => {
-      createWrapper({
-        node: { ...mockNode, label: '' },
+    describe('when label is missing', () => {
+      beforeEach(() => {
+        createWrapper({
+          node: { ...mockNode, label: '' },
+        });
       });
 
-      expect(wrapper.find('[data-testid="sidebar-node-label"]').text()).toBe('User_1');
+      it('uses node id as label', () => {
+        expect(wrapper.find('[data-testid="sidebar-node-label"]').text()).toBe('User_1');
+      });
     });
   });
 });

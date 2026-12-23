@@ -5,6 +5,7 @@ module Resolvers
     module CustomDashboards
       class DashboardsResolver < BaseResolver
         include Gitlab::Graphql::Authorize::AuthorizeResource
+        include ::Analytics::CustomDashboards::ScopedToCurrentOrganization
 
         authorize :read_system_dashboard
 
@@ -13,7 +14,8 @@ module Resolvers
         argument :organization_id,
           ::Types::GlobalIDType[::Organizations::Organization],
           required: false,
-          description: 'Organization ID to filter dashboards. Defaults to the current organization if not provided.'
+          description: 'Organization ID to filter dashboards. Must be the current organization, ' \
+            'which is used when not provided.'
 
         argument :namespace_id,
           ::Types::GlobalIDType[::Namespace],
@@ -37,14 +39,13 @@ module Resolvers
           description: 'Filter dashboards by scope.'
 
         def resolve(organization_id: nil, **filter_args)
-          organization =
-            if organization_id
-              authorized_find!(id: organization_id)
-            else
-              resolve_current_organization
-            end
+          organization = find_current_organization(organization_id)
 
           raise_resource_not_available_error! 'Organization not found' unless organization
+
+          # Only an explicit ID is rejected for non-members; the default path still
+          # returns an empty list, which the Explore page renders as its empty state.
+          authorize!(organization) if organization_id
 
           ::Analytics::CustomDashboards::DashboardsLoaderService.new(
             current_user,
@@ -54,10 +55,6 @@ module Resolvers
         end
 
         private
-
-        def resolve_current_organization
-          context[:current_organization] || Current.organization
-        end
 
         def build_params(filter_args)
           {

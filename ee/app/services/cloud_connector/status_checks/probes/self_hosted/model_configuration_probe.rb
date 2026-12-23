@@ -12,7 +12,7 @@ module CloudConnector
           validate :check_user_exists
           validate :check_self_hosted_model_exists
           validate :self_hosted_ai_gateway_configured
-          validate :validate_code_completion_availability
+          validate :validate_model_connection
 
           attr_reader :self_hosted_model
 
@@ -54,12 +54,28 @@ module CloudConnector
             errors.add(:base, s_('AdminSelfHostedModels|Self-hosted model was not provided')) unless self_hosted_model
           end
 
-          def validate_code_completion_availability
+          def validate_model_connection
             return unless user
+            return if self_hosted_model.nil?
             return if self_hosted_ai_gateway_url.blank?
 
-            error = ::Gitlab::Llm::AiGateway::SelfHostedModels::ConnectionTester.new(user, self_hosted_model).execute
+            # An embeddings request needs to be tested through a different route,
+            # since it has a different expected payload than other AI models (chat, code completion, etc.)
+            error = self_hosted_model.embedding? ? embeddings_request_error : connection_tester_error
             errors.add(:base, failure_text(error)) if error.present?
+          end
+
+          def connection_tester_error
+            ::Gitlab::Llm::AiGateway::SelfHostedModels::ConnectionTester.new(user, self_hosted_model).execute
+          end
+
+          def embeddings_request_error
+            result = ::Ai::ActiveContext::TestSelfHostedEmbeddingModelService.new(
+              self_hosted_model: self_hosted_model,
+              user: user
+            ).execute
+
+            result.message unless result.success?
           end
 
           def failure_text(error)

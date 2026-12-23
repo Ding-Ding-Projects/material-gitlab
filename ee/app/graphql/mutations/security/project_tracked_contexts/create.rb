@@ -24,6 +24,9 @@ module Mutations
 
         authorize :create_security_project_tracked_ref
 
+        authorize_granular_token permissions: :create_security_project_tracked_ref,
+          boundary_argument: :project_path, boundary_type: :project
+
         def resolve(project_path:, refs:)
           project = find_project_by_path(project_path)
           return { tracked_refs: [], errors: ['Project not found'] } unless project

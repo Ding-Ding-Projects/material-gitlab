@@ -10,8 +10,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
   before do
     project.add_developer(developer)
 
-    allow(project).to receive(:branches).and_return(['master', 'foo/bar/baz'])
-    allow(project).to receive(:tags).and_return(['v1.0.0', 'v2.0.0'])
+    allow(project).to receive_messages(branches: ['master', 'foo/bar/baz'], tags: ['v1.0.0', 'v2.0.0'])
     controller.instance_variable_set(:@project, project)
   end
 
@@ -30,41 +29,45 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         }
       end
 
-      context "valid branch name, valid source" do
+      context "with valid branch name, valid source" do
         let(:branch) { "merge_branch" }
         let(:ref) { "master" }
 
         it 'redirects' do
-          expect(subject)
+          expect(controller)
             .to redirect_to("/#{project.full_path}/-/tree/merge_branch")
+        end
+
+        it 'flashes the created branch name' do
+          expect(flash[:branch_created]).to eq('merge_branch')
         end
       end
 
-      context "invalid branch name, valid ref" do
+      context "with invalid branch name, valid ref" do
         let(:branch) { "<script>alert('merge');</script>" }
         let(:ref) { "master" }
 
         it 'redirects' do
-          expect(subject)
+          expect(controller)
             .to redirect_to("/#{project.full_path}/-/tree/alert('merge');")
         end
       end
 
-      context "valid branch name, invalid ref" do
+      context "with valid branch name, invalid ref" do
         let(:branch) { "merge_branch" }
         let(:ref) { "<script>alert('ref');</script>" }
 
         it { is_expected.to render_template('new') }
       end
 
-      context "invalid branch name, invalid ref" do
+      context "with invalid branch name, invalid ref" do
         let(:branch) { "<script>alert('merge');</script>" }
         let(:ref) { "<script>alert('ref');</script>" }
 
         it { is_expected.to render_template('new') }
       end
 
-      context "valid branch name with encoded slashes" do
+      context "with valid branch name with encoded slashes" do
         let(:branch) { "feature%2Ftest" }
         let(:ref) { "<script>alert('ref');</script>" }
 
@@ -161,7 +164,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
           issue_iid: issue.iid
         }
 
-        expect(subject)
+        expect(controller)
           .to redirect_to("/#{project.full_path}/-/tree/1-feature-branch")
       end
 
@@ -176,7 +179,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         }
       end
 
-      context 'confidential_issue_project_id is present' do
+      context 'when confidential_issue_project_id is present' do
         let(:confidential_issue_project) { create(:project) }
 
         def create_branch_with_confidential_issue_project
@@ -192,7 +195,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
           )
         end
 
-        context 'user cannot update issue' do
+        context 'when user cannot update issue' do
           let(:issue) { create(:issue, project: confidential_issue_project) }
 
           it 'does not post a system note' do
@@ -202,12 +205,12 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
           end
         end
 
-        context 'user can update issue' do
+        context 'when user can update issue' do
           before do
             confidential_issue_project.add_reporter(developer)
           end
 
-          context 'issue is under the specified project' do
+          context 'when issue is under the specified project' do
             let(:issue) { create(:issue, project: confidential_issue_project) }
 
             it 'posts a system note' do
@@ -217,7 +220,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
             end
           end
 
-          context 'issue is not under the specified project' do
+          context 'when issue is not under the specified project' do
             it 'does not post a system note' do
               expect(SystemNoteService).not_to receive(:new_issue_branch)
 
@@ -227,13 +230,15 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         end
       end
 
-      context 'repository-less project' do
+      context 'for repository-less project' do
         let(:project) { create :project }
 
         it 'redirects to newly created branch' do
           result = { status: :success, branch: double(name: branch) }
 
-          expect_any_instance_of(::Branches::CreateService).to receive(:execute).and_return(result)
+          expect_next_instance_of(::Branches::CreateService) do |instance|
+            expect(instance).to receive(:execute).and_return(result)
+          end
           expect(SystemNoteService).to receive(:new_issue_branch).and_return(true)
 
           post :create, params: {
@@ -254,7 +259,9 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
           it 'redirects to autodeploy setup page' do
             result = { status: :success, branch: double(name: branch) }
 
-            expect_any_instance_of(::Branches::CreateService).to receive(:execute).and_return(result)
+            expect_next_instance_of(::Branches::CreateService) do |instance|
+              expect(instance).to receive(:execute).and_return(result)
+            end
             expect(SystemNoteService).to receive(:new_issue_branch).and_return(true)
 
             post :create, params: {
@@ -274,7 +281,9 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
 
           create(:cluster, :provided_by_gcp, projects: [project])
 
-          expect_any_instance_of(::Branches::CreateService).to receive(:execute).and_return(result)
+          expect_next_instance_of(::Branches::CreateService) do |instance|
+            expect(instance).to receive(:execute).and_return(result)
+          end
           expect(SystemNoteService).to receive(:new_issue_branch).and_return(true)
 
           post :create, params: {
@@ -353,13 +362,36 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
       end
     end
 
+    context 'with non-string params in a JSON body' do
+      it 'creates a branch with an integer name', :aggregate_failures do
+        create_branch name: 551, ref: 'master'
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['name']).to eq('551')
+      end
+
+      it 'creates a branch from an integer ref' do
+        project.repository.add_branch(developer, '551', 'master')
+
+        create_branch name: 'my-branch', ref: 551
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'returns an unprocessable entity for a nil branch name' do
+        create_branch name: nil, ref: 'master'
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      end
+    end
+
     def create_branch(name:, ref:)
-      post :create, format: :json, params: {
+      post :create, params: {
         namespace_id: project.namespace.to_param,
         project_id: project.to_param,
         branch_name: name,
         ref: ref
-      }
+      }, as: :json
     end
   end
 
@@ -381,6 +413,36 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
     it "returns response code 303" do
       post_request
       expect(response).to have_gitlab_http_status(:see_other)
+    end
+
+    context 'when the branch exists' do
+      subject(:post_request) do
+        post :destroy, format: :html, params: {
+          id: 'improve/awesome',
+          namespace_id: project.namespace,
+          project_id: project
+        }
+      end
+
+      it 'sets a notice that names the branch' do
+        post_request
+        expect(flash[:notice]).to eq('Branch <strong class="ref-name">improve/awesome</strong> was deleted.')
+      end
+    end
+
+    context 'when the branch does not exist' do
+      subject(:post_request) do
+        post :destroy, format: :html, params: {
+          id: 'no-branch',
+          namespace_id: project.namespace,
+          project_id: project
+        }
+      end
+
+      it 'sets an alert with the service error' do
+        post_request
+        expect(flash[:alert]).to eq('No such branch')
+      end
     end
 
     context 'with http referer' do
@@ -419,28 +481,28 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
       let(:branch) { "feature" }
       let(:format) { :js }
 
-      context "valid branch name, valid source" do
+      context "with valid branch name, valid source" do
         let(:branch) { "feature" }
 
         it { expect(response).to have_gitlab_http_status(:ok) }
         it { expect(response.body).to be_blank }
       end
 
-      context "valid branch name with unencoded slashes" do
+      context "with valid branch name with unencoded slashes" do
         let(:branch) { "improve/awesome" }
 
         it { expect(response).to have_gitlab_http_status(:ok) }
         it { expect(response.body).to be_blank }
       end
 
-      context "valid branch name with encoded slashes" do
+      context "with valid branch name with encoded slashes" do
         let(:branch) { "improve%2Fawesome" }
 
         it { expect(response).to have_gitlab_http_status(:not_found) }
         it { expect(response.body).to be_blank }
       end
 
-      context "invalid branch name, valid ref" do
+      context "with invalid branch name, valid ref" do
         let(:branch) { "no-branch" }
 
         it { expect(response).to have_gitlab_http_status(:not_found) }
@@ -452,7 +514,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
       let(:branch) { "feature" }
       let(:format) { :json }
 
-      context 'valid branch name, valid source' do
+      context 'with valid branch name, valid source' do
         let(:branch) { "feature" }
 
         it 'returns JSON response with message' do
@@ -462,7 +524,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         it { expect(response).to have_gitlab_http_status(:ok) }
       end
 
-      context 'valid branch name with unencoded slashes' do
+      context 'with valid branch name with unencoded slashes' do
         let(:branch) { "improve/awesome" }
 
         it 'returns JSON response with message' do
@@ -472,7 +534,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         it { expect(response).to have_gitlab_http_status(:ok) }
       end
 
-      context "valid branch name with encoded slashes" do
+      context "with valid branch name with encoded slashes" do
         let(:branch) { 'improve%2Fawesome' }
 
         it 'returns JSON response with message' do
@@ -482,7 +544,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         it { expect(response).to have_gitlab_http_status(:not_found) }
       end
 
-      context 'invalid branch name, valid ref' do
+      context 'with invalid branch name, valid ref' do
         let(:branch) { 'no-branch' }
 
         it 'returns JSON response with message' do
@@ -524,9 +586,75 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
       end
 
       it 'starts worker to delete merged branches' do
-        expect_any_instance_of(::Branches::DeleteMergedService).to receive(:async_execute)
+        expect_next_instance_of(::Branches::DeleteMergedService) do |instance|
+          expect(instance).to receive(:async_execute)
+        end
 
         destroy_all_merged
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :delete_merged_branches, with_redirect: true do
+        let(:current_user) { developer }
+        let(:other_developer) { create(:user, developer_of: project) }
+
+        before do
+          allow_next_instance_of(::Branches::DeleteMergedService) do |service|
+            allow(service).to receive(:async_execute)
+          end
+        end
+
+        def request
+          destroy_all_merged
+        end
+
+        def request_with_second_scope
+          sign_in(other_developer)
+          destroy_all_merged
+        end
+      end
+
+      context 'with the limit applied', :clean_gitlab_redis_rate_limiting do
+        let(:error_message) { _('This endpoint has been requested too many times. Try again later.') }
+
+        before do
+          stub_application_setting(delete_merged_branches_limit: 1)
+
+          allow_next_instance_of(::Branches::DeleteMergedService) do |service|
+            allow(service).to receive(:async_execute)
+          end
+        end
+
+        it 'redirects back with an alert on the second request', :aggregate_failures do
+          destroy_all_merged
+          expect(flash[:alert]).to be_nil
+
+          destroy_all_merged
+          expect(response).to be_redirect
+          expect(flash[:alert]).to eq(error_message)
+        end
+
+        it 'does not start the deletion once throttled', :aggregate_failures do
+          destroy_all_merged
+
+          expect(::Branches::DeleteMergedService).not_to receive(:new)
+
+          destroy_all_merged
+          expect(flash[:alert]).to eq(error_message)
+        end
+
+        context 'when the delete_merged_branches_rate_limit feature flag is disabled' do
+          before do
+            stub_feature_flags(delete_merged_branches_rate_limit: false)
+          end
+
+          it 'does not throttle', :aggregate_failures do
+            destroy_all_merged
+            destroy_all_merged
+
+            expect(flash[:alert]).to be_nil
+            expect(response).to redirect_to project_branches_path(project)
+          end
+        end
       end
     end
 
@@ -539,6 +667,12 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         destroy_all_merged
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'does not consume the rate limit budget' do
+        expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
+        destroy_all_merged
       end
     end
   end
@@ -674,10 +808,9 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
       end
     end
 
-    # We need :request_store because Gitaly only counts the queries whenever
-    # `RequestStore.active?` in GitalyClient.enforce_gitaly_request_limits
-    # And the main goal of this test is making sure TooManyInvocationsError
-    # was not raised whenever the cache is enabled yet cold.
+    # :request_store is needed because Gitaly only counts requests when `RequestStore.active?`
+    # (GitalyClient.enforce_gitaly_request_limits). This guards against TooManyInvocationsError
+    # with a cold cache.
     context 'when cache is enabled yet cold', :request_store do
       it 'return with a status 200' do
         expect do
@@ -687,7 +820,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
             sort: 'name_asc',
             state: 'all'
           }
-        end.to change { Gitlab::GitalyClient.get_request_count }.by(10)
+        end.to change { Gitlab::GitalyClient.get_request_count }.by(9)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(assigns[:sort]).to eq('name_asc')
@@ -742,7 +875,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
       end
     end
 
-    context 'fetching branches for overview' do
+    context 'when fetching branches for overview' do
       before do
         get :index, format: :html, params: {
           namespace_id: project.namespace, project_id: project, state: 'overview'
@@ -756,6 +889,22 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
         expect(assigns[:stale_branches].map(&:name)).to eq(
           ["feature", "improve/awesome", "merge-test", "markdown", "feature_conflict", "'test'"]
         )
+      end
+    end
+
+    context 'when rendering the overview panels' do
+      it 'takes the merged state from the batched merged branch names' do
+        allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+        expect(Gitlab::GitalyClient).not_to receive(:call).with(anything, :commit_service, :commit_is_ancestor, any_args)
+
+        get :index, format: :html, params: {
+          namespace_id: project.namespace, project_id: project, state: 'overview'
+        }
+
+        merged_states = Nokogiri::HTML(response.body).css('.js-branch-more-actions')
+          .to_h { |node| [node['data-branch-name'], node['data-merged']] }
+
+        expect(merged_states).to include('feature' => 'false', 'improve/awesome' => 'true')
       end
     end
 
@@ -783,7 +932,7 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
       end
     end
 
-    context 'sorting', :aggregate_failures do
+    context 'with sorting', :aggregate_failures do
       let(:sort) { 'name_asc' }
 
       before do
@@ -858,7 +1007,9 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
     end
 
     it 'returns the commits counts with no names provided' do
-      allow_any_instance_of(Repository).to receive(:branch_count).and_return(Kaminari.config.default_per_page)
+      allow_next_instance_of(Repository) do |instance|
+        allow(instance).to receive(:branch_count).and_return(Kaminari.config.default_per_page)
+      end
 
       get :diverging_commit_counts, format: :json, params: {
         namespace_id: project.namespace,
@@ -871,7 +1022,9 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
 
     describe 'with many branches' do
       before do
-        allow_any_instance_of(Repository).to receive(:branch_count).and_return(Kaminari.config.default_per_page + 1)
+        allow_next_instance_of(Repository) do |instance|
+          allow(instance).to receive(:branch_count).and_return(Kaminari.config.default_per_page + 1)
+        end
       end
 
       it 'returns 422 if no names are specified' do
@@ -924,6 +1077,46 @@ RSpec.describe Projects::BranchesController, feature_category: :source_code_mana
           project_id: project,
           names: %w[fix]
         }
+      end
+    end
+
+    context 'when the repository has no head commit' do
+      before do
+        allow_next_instance_of(Repository) do |repository|
+          allow(repository).to receive(:head_commit).and_return(nil)
+        end
+      end
+
+      it 'returns an empty response without building the service' do
+        expect(::Branches::DivergingCommitCountsService).not_to receive(:new)
+
+        get :diverging_commit_counts, format: :json, params: {
+          namespace_id: project.namespace,
+          project_id: project,
+          names: %w[fix]
+        }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to eq({})
+      end
+    end
+
+    context 'when the root ref does not resolve to a commit' do
+      before do
+        allow_next_instance_of(::Branches::DivergingCommitCountsService) do |service|
+          allow(service).to receive(:call).and_return(nil)
+        end
+      end
+
+      it 'omits branches without counts and responds 200' do
+        get :diverging_commit_counts, format: :json, params: {
+          namespace_id: project.namespace,
+          project_id: project,
+          names: %w[fix]
+        }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to eq({})
       end
     end
   end

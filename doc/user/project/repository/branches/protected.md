@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Protected branches in GitLab restrict who can push to, merge, or modify a Git branch.
 title: Protected branches
 ---
@@ -45,7 +45,7 @@ Configure protected branches for individual projects or for all projects in a gr
 > For more information, see
 > [rules across groups and projects](protection_rules.md#rules-across-groups-and-projects).
 <!-- -->
-> [!tip]
+> [!note]
 > When you protect a branch name or pattern, consider also protecting the same
 > name or pattern for tags. Git allows branches and tags to share the same name, so
 > protecting both ensures consistent access controls across all references.
@@ -55,7 +55,8 @@ Configure protected branches for individual projects or for all projects in a gr
 
 Prerequisites:
 
-- You must have the Maintainer or Owner role.
+- The Maintainer or Owner role, or a [custom role](../../../custom_roles/_index.md) with the
+  `admin_protected_branch` permission.
 - When granting a group **Allowed to merge** or **Allowed to push and merge** permissions
   on a protected branch, the project must be accessible and shared with the group.
   For more information, see [shared projects](../../members/sharing_projects_groups.md).
@@ -122,10 +123,10 @@ To protect a branch for all projects in a group:
 The **Allowed to merge** and **Allowed to push and merge** settings control different
 aspects of branch protection:
 
-| Setting                       | Purpose                                                                                                        | Default behavior (not configured) |
-|-------------------------------|----------------------------------------------------------------------------------------------------------------|-----------------------------------|
+| Setting                       | Purpose                                                                                                        | Behavior when every selection is cleared                           |
+|-------------------------------|----------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
 | **Allowed to merge**          | Controls who can merge changes through merge requests and create new protected branches through the UI and API | No one can merge (unless they have **Allowed to push and merge**). |
-| **Allowed to push and merge** | Controls who can push directly to existing protected branches and merge through merge requests                 | No one can push.                  |
+| **Allowed to push and merge** | Controls who can push directly to existing protected branches and merge through merge requests                 | No one can push.                                                   |
 
 > [!note]
 > **Allowed to push and merge** grants both push and merge capabilities.
@@ -146,7 +147,7 @@ security requirements.
 For branches deployed to production environments:
 
 - Set **Allowed to merge** to **Maintainers** only.
-- Set **Allowed to push and merge** to **No one** (not empty).
+- Set **Allowed to push and merge** to **No one**.
 - Enable **Require approval from code owners**.
 - Consider requiring multiple approvals.
 
@@ -155,15 +156,15 @@ With this configuration, all changes require merge requests with maintainer appr
 For active development branches:
 
 - Set **Allowed to merge** to **Developers + Maintainers**.
-- Set **Allowed to push and merge** to **No one** (not empty).
+- Set **Allowed to push and merge** to **No one**.
 
 With this configuration, developers can merge approved merge requests while requiring
 all changes to go through code review.
 
 > [!note]
-> When **Allowed to push and merge** is not configured, it does not restrict
-> push access. To prevent direct pushes, you must explicitly set **Allowed to push and merge**
-> to **No one**.
+> When you clear every selection in **Allowed to push and merge** on an existing rule, no one can push.
+> When you create a branch rule, GitLab selects **Maintainers** for **Allowed to push and merge**.
+> To prevent direct pushes, set **Allowed to push and merge** to **No one**.
 
 ### Permission combinations for Developer role
 
@@ -194,7 +195,7 @@ how the branch behaves. For merge controls to work properly, set
 
 Prerequisites:
 
-- You must have the Maintainer or Owner role.
+- The Maintainer or Owner role, or a custom role with the `admin_protected_branch` permission.
 
 To protect multiple branches at the same time:
 
@@ -394,9 +395,9 @@ To enable force pushes on branches that are already protected:
 
 For a protected branch, you can require at least one approval by a [code owner](../../codeowners/_index.md).
 If a branch is protected by multiple rules, code owner approval is required if
-**Required approval from code owners** enabled.
+**Required approval from code owners** is enabled.
 
-To protect a new branch and enable Code Owner's approval:
+To protect a new branch and enable Code Owner approval:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Repository**.
@@ -408,7 +409,7 @@ To protect a new branch and enable Code Owner's approval:
 1. Select **Save changes**.
 1. Turn on the **Require approval from code owners** toggle.
 
-To enable Code Owner's approval on branches that are already protected:
+To enable Code Owner approval on branches that are already protected:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Repository**.
@@ -439,10 +440,14 @@ their feature branches. Thus, they can skip merge request approval rules, Code O
 {{< /details >}}
 
 When you protect a branch, you can also control who can unprotect it later.
-By default, users with the Maintainer or Owner role can unprotect protected branches.
+If a branch has no unprotect access level, users with the Maintainer or Owner role can unprotect the branch.
+Users with a custom role that has the `admin_protected_branch` permission can also unprotect the branch.
+Branches protected in the UI or with the `branchRuleCreate` GraphQL mutation have no unprotect access level.
+If you protect a branch with the REST API and don't set `unprotect_access_level`,
+the unprotect access level is set to Maintainer.
 
 For organizations with regulatory or compliance requirements, you can restrict these permissions to
-specific users, groups, or access levels.
+specific users, groups, custom roles, or access levels.
 
 > [!note]
 > To avoid permanently locking protection settings for a branch, ensure at least one user or group
@@ -455,7 +460,7 @@ You can configure these permissions through the API only. Use this feature for:
 
 - Regulatory compliance: Ensure only authorized personnel can modify branch protections.
 - Large organizations: Prevent accidental removal of protections across multiple repositories.
-- Automated governance: Enable scripts to create admin-only protections that development teams
+- Automated governance: Enable scripts to create administrator-only protections that development teams
   cannot override.
 
 For information about valid access levels and constraints for unprotect permissions, see
@@ -467,9 +472,10 @@ The following table shows who can unprotect a branch based on your configuration
 
 | Configuration                     | Who can unprotect |
 |-----------------------------------|-------------------|
-| Default behavior                  | Users with the Maintainer or Owner role |
+| Default behavior                  | Users with the Maintainer or Owner role, or a custom role with the `admin_protected_branch` permission |
 | Specific users configured         | Only designated users |
 | Specific groups configured        | Only members of designated groups |
+| Specific custom roles configured  | Only users assigned a designated custom role |
 | Multiple access levels configured | Any user, group, or role from the configured access levels |
 
 ## CI/CD on protected branches
@@ -506,14 +512,15 @@ If branch protection is configured to [allow everyone to push directly to a prot
 
 ## Delete protected branches
 
-Users with the Maintainer or Owner role can manually delete protected
-branches by using the GitLab web interface:
+Users with the Maintainer or Owner role, or a custom role with the `admin_protected_branch`
+permission and the Developer, Maintainer, or Owner role, can manually delete protected branches by using
+the GitLab web interface:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Code** > **Branches**.
 1. Next to the branch you want to delete, select **More actions** ({{< icon name="ellipsis_v" >}}).
 1. Select **Delete protected branch**.
-1. On the confirmation dialog, enter the branch name and select **Yes, delete protected branch**.
+1. On the confirmation dialog, enter the branch name and select **Delete protected branch**.
    Branch names are case-sensitive.
 
 You can only delete protected branches with the GitLab UI or API.
@@ -521,7 +528,7 @@ You cannot delete protected branches with local Git commands or third-party Git 
 
 ## Policy enforcement
 
-For security and compliance, you may implement a [merge request approval policy](../../../application_security/policies/merge_request_approval_policies.md#approval_settings) which affects settings otherwise defined in your instance, group, or projects. Policies may affect users ability to unprotect or delete branches, push or force push.
+For security and compliance, you may implement a [merge request approval policy](../../../application_security/policies/merge_request_approval_policies.md#approval_settings) which affects settings otherwise defined in your instance, group, or projects. Policies might affect users' ability to unprotect or delete branches, push or force push.
 
 ## Related topics
 

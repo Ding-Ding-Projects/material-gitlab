@@ -4,6 +4,8 @@ variables:
   GIT_DEPTH: "20"
   GIT_STRATEGY: "clone"  # 'GIT_STRATEGY: clone' optimizes the pack-objects cache hit ratio
   GIT_SUBMODULE_STRATEGY: "none"
+  # The e2e trigger jobs pass on only a few parent variables, so set the parent's clone retry here too
+  GET_SOURCES_ATTEMPTS: "3"
   REGISTRY_HOST: "registry.gitlab.com"
   REGISTRY_GROUP: "gitlab-org"
   ALLURE_JOB_NAME: $CI_PROJECT_NAME
@@ -15,11 +17,16 @@ variables:
   # Retry failed specs in separate process
   QA_RETRY_FAILED_SPECS: "true"
   # Helm chart ref used by test-on-cng pipeline
-  GITLAB_HELM_CHART_REF: "cfe78351bb20097e9b896789a65e000f06bf599c"
+  GITLAB_HELM_CHART_REF: "0e3f8af51b8b15cef5790352139c7c0714531524"
   # Specific ref for cng-mirror project to trigger builds for
-  GITLAB_CNG_MIRROR_REF: "1b49dec5d04994b768ee3862e89cc577cfcaad65"
+  GITLAB_CNG_MIRROR_REF: "60362399e3e3448a02c7b5761260009278925d1b"
+  CAPRONI_VERSION: "4.37.1"
+  K3D_VERSION: "v5.9.0"
   # Makes sure some of the common scripts from pipeline-common use bundler to execute commands
   RUN_WITH_BUNDLE: "true"
-  # Makes sure reporting script defined in .gitlab-qa-report from pipeline-common is executed from correct folder
+  # Folder with the Gemfile that pipeline-common installs gitlab-qa from
   QA_PATH: "qa"
   MAX_E2E_TEST_EXECUTION_TIME: 45m
+  # Pinned runner image used by QA tests that spin up Docker runners.
+  # Upgrade via MR to validate compatibility before it reaches master.
+  QA_RUNNER_CONTAINER_IMAGE: "gitlab-runner:alpine-v19.5.2"

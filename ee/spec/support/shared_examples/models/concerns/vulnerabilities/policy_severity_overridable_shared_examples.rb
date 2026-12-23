@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 RSpec.shared_examples_for 'policy severity overridable' do
-  let_it_be(:project, freeze: false) { create(:project) }
+  let_it_be(:project) { create(:project) }
   let(:feature_licensed) { true }
 
   before do
@@ -61,13 +61,13 @@ RSpec.shared_examples_for 'policy severity overridable' do
     end
 
     context 'when there are severity override policies' do
-      let_it_be(:policy, freeze: false) do
+      let_it_be(:policy) do
         create(:security_policy, :vulnerability_management_policy, :severity_override,
           severity_override_operation: 'set', severity_override_value: 'critical',
           linked_projects: [project])
       end
 
-      let_it_be(:rule, freeze: false) do
+      let_it_be(:rule) do
         create(:vulnerability_management_policy_rule, :detected_file_path,
           security_policy: policy, **policy_rule_attributes)
       end

@@ -1,7 +1,7 @@
 - return unless @project.feature_available?(:merge_requests, current_user)
-- return unless @project.suggested_reviewers_available?
+- return unless ::Gitlab::Duo::SuggestedReviewers.available?(@project)
 
-- if current_user.can?(:create_resource_access_tokens, @project)
+- if can?(current_user, :create_resource_access_token, @project)
   = render ::Layouts::SettingsSectionComponent.new(s_('SuggestedReviewers|Suggested reviewers'),
     id: 'js-merge-request-suggested-reviewers-settings',
     options: { class: 'merge-requests-feature' }) do |c|

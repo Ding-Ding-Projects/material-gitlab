@@ -6,6 +6,7 @@ RSpec.describe Resolvers::Analytics::CustomDashboards::DashboardsResolver, featu
   include GraphqlHelpers
 
   let_it_be(:organization) { create(:organization) }
+  let_it_be(:current_organization) { organization }
   let_it_be(:user) { create(:user) }
   let_it_be(:other_user) { create(:user) }
   let_it_be(:other_org_dashboard) { create(:dashboard, name: 'External Dashboard') }
@@ -209,6 +210,14 @@ RSpec.describe Resolvers::Analytics::CustomDashboards::DashboardsResolver, featu
         expect(dashboards.nodes).to contain_exactly(org_dashboard1, org_dashboard2)
       end
 
+      context 'when user is not an organization member' do
+        let(:current_user) { create(:user) }
+
+        it 'returns an empty result' do
+          expect(dashboards.nodes).to be_empty
+        end
+      end
+
       context 'when no current organization is available' do
         subject(:dashboards) do
           resolve(described_class, args: args, ctx: { current_user: current_user, current_organization: nil })
@@ -221,6 +230,30 @@ RSpec.describe Resolvers::Analytics::CustomDashboards::DashboardsResolver, featu
         it 'raises resource not available error' do
           expect(dashboards).to be_a(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
+      end
+    end
+
+    context 'when organization_id is not the current organization' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      let(:args) { { organization_id: other_organization.to_global_id } }
+
+      before_all do
+        create(:organization_user, organization: other_organization, user: user)
+      end
+
+      it 'raises resource not available error' do
+        expect(dashboards).to be_a(Gitlab::Graphql::Errors::ResourceNotAvailable)
+      end
+    end
+
+    context 'when organization_id is provided but no current organization is available' do
+      before do
+        stub_current_organization(nil)
+      end
+
+      it 'raises resource not available error' do
+        expect(dashboards).to be_a(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 

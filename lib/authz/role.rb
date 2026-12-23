@@ -7,6 +7,17 @@ module Authz
     RESOURCE_SCOPES = %i[project group organization].freeze
     VALID_SCOPES = (%i[all] + RESOURCE_SCOPES).freeze
 
+    ROLE_NAMES_BY_ACCESS_LEVEL = {
+      Gitlab::Access::MINIMAL_ACCESS => :minimal_access,
+      Gitlab::Access::GUEST => :guest,
+      Gitlab::Access::PLANNER => :planner,
+      Gitlab::Access::REPORTER => :reporter,
+      Gitlab::Access::SECURITY_MANAGER => :security_manager,
+      Gitlab::Access::DEVELOPER => :developer,
+      Gitlab::Access::MAINTAINER => :maintainer,
+      Gitlab::Access::OWNER => :owner
+    }.freeze
+
     class << self
       def get(role_name)
         @cache ||= {}
@@ -14,9 +25,9 @@ module Authz
       end
 
       def get_from_access_level(access_level)
-        return unless access_level > Gitlab::Access::NO_ACCESS
+        role_name = ROLE_NAMES_BY_ACCESS_LEVEL[access_level]
 
-        get(Gitlab::Access.human_access(access_level).parameterize.underscore.downcase.to_sym)
+        get(role_name) if role_name
       end
 
       def reset!

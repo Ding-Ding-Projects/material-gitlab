@@ -16,7 +16,7 @@ end
 # When running `Sidekiq::Testing.inline!` each job is using a request-store.
 # This middleware makes sure the values don't leak into eachother.
 class IsolatedRequestStore
-  def call(_worker, msg, queue)
+  def call(_worker, _msg, _queue)
     old_store = RequestStore.store.dup
     RequestStore.clear!
 
@@ -26,8 +26,14 @@ class IsolatedRequestStore
   end
 end
 
+class SuppressWritesOnGetAnalyzer
+  def call(_worker, _msg, _queue, &blk)
+    Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.with_suppressed(true, &blk)
+  end
+end
+
 class IsolatedCurrent
-  def call(_worker, msg, queue)
+  def call(_worker, _msg, _queue)
     old_current = Current.attributes.except(:organization_assigned)
 
     Current.reset

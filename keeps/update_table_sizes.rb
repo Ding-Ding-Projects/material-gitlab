@@ -17,18 +17,26 @@ module Keeps
 
     RUBOCOP_PATH = 'rubocop/rubocop-migrations.yml'
 
+    def recreate_when_closed?
+      true
+    end
+
     def each_identified_change
       return unless tables_to_update.any?
 
       change = ::Gitlab::Housekeeper::Change.new
       change.identifiers = change_identifiers
-      change.context = { tables_to_update: tables_to_update }
+      change.context = {
+        tables_to_update: tables_to_update,
+        partitioned_tables: largest_partition_by_table
+      }
       yield(change)
     end
 
     def make_change!(change)
       tables_to_update = change.context[:tables_to_update]
-      build_change_details(change, tables_to_update.keys)
+      partitioned_tables = change.context.fetch(:partitioned_tables, {})
+      build_change_details(change, tables_to_update, partitioned_tables)
       change.changed_files = []
 
       tables_to_update.each do |table_name, classification|
@@ -43,32 +51,48 @@ module Keeps
 
     private
 
+    # Maps each dictionary table to the relation that classifies it:
+    #
+    #   { classification: 'medium', measured_relation: 'gitlab_partitions_static.foo_12', partitioned: true }
+    #
+    # For an unpartitioned table the measured relation is the table itself. For a partitioned
+    # table it is the largest partition, as the database dictionary defines the size of a
+    # partitioned table to be the size of its largest partition.
     def table_sizes
       table_sizes = {}
 
       database_entries.each do |entry|
         connection = Gitlab::Database.schemas_to_base_models[entry.gitlab_schema]&.first&.connection
         next unless connection
-        next unless table_has_data?(entry.table_name)
+        # Write-locked tables belong to another database, where they may well be non-empty, so
+        # classifying them from here would wrongly demote them (see
+        # https://gitlab.com/gitlab-org/gitlab/-/issues/526457). Genuinely empty tables (for
+        # example, truncated ones) carry no lock trigger and are still reclassified.
+        next if table_write_locked?(entry.table_name)
 
-        table_classification = fetch_table_classification(entry.table_name)
-        next unless table_classification
+        table_size = fetch_table_size(entry.table_name)
+        next unless table_size
 
-        table_sizes[entry.table_name] = table_classification
+        table_sizes[entry.table_name] = table_size
       end
 
       table_sizes
     end
     strong_memoize_attr :table_sizes
 
-    def table_has_data?(table_name)
-      postgres_ai.table_has_data?(table_name)
+    def table_write_locked?(table_name)
+      postgres_ai.table_write_locked?(table_name)
     end
 
-    def fetch_table_classification(table_name)
-      result = postgres_ai.fetch_postgres_table_size(table_name)
+    def fetch_table_size(table_name)
+      row = postgres_ai.fetch_postgres_table_size(table_name).first
+      return unless row
 
-      result.first.fetch('classification')
+      {
+        classification: row.fetch('classification'),
+        measured_relation: row.fetch('identifier'),
+        partitioned: Gitlab::Utils.to_boolean(row.fetch('is_partition'))
+      }
     end
 
     def database_entries
@@ -79,31 +103,53 @@ module Keeps
       tables_to_update = {}
 
       database_entries.each do |entry|
-        next unless entry.table_size != table_sizes[entry.table_name]
-        next if table_sizes[entry.table_name].nil?
+        table_size = table_sizes[entry.table_name]
+
+        next if table_size.nil?
+        next if entry.table_size == table_size[:classification]
         next if entry.gitlab_schema == 'gitlab_internal'
 
-        tables_to_update[entry.table_name] = table_sizes[entry.table_name]
+        tables_to_update[entry.table_name] = table_size[:classification]
       end
 
       tables_to_update
     end
     strong_memoize_attr :tables_to_update
 
-    def build_change_details(change, table_names)
+    def largest_partition_by_table
+      tables_to_update.keys.filter_map do |table_name|
+        table_size = table_sizes[table_name]
+        next unless table_size[:partitioned]
+
+        [table_name, table_size[:measured_relation]]
+      end.to_h
+    end
+
+    def build_change_details(change, tables_to_update, partitioned_tables)
       change.title = "Update table_size database dictionary entries".truncate(70, omission: '')
       change.changelog_type = 'added'
       change.labels = labels
       change.reviewers = reviewer('maintainer::database')
+      change.description = description(tables_to_update, partitioned_tables)
+    end
 
-      change.description = <<~MARKDOWN
-      Updates database dictionary entries for `#{table_names.join(', ')}`.
+    def description(tables_to_update, partitioned_tables)
+      rows = tables_to_update.sort.map do |table_name, classification|
+        partition = partitioned_tables[table_name]
 
-      The classification of table size changed as defined in the [database dictionary](https://docs.gitlab.com/development/database/database_dictionary/#schema).
+        "| `#{table_name}` | `#{classification}` | #{partition ? "`#{partition}`" : '-'} |"
+      end
 
-      Read more about our process to classify table size in our [documentation](https://docs.gitlab.com/ee/development/database/large_tables_limitations.html).
+      <<~MARKDOWN
+      This MR updates the `table_size` of the following tables in the [database dictionary](https://docs.gitlab.com/development/database/database_dictionary/#schema).
 
-      Verify this MR by inspecting the `postgres_table_sizes` view for each affected table.
+      | Table | Table size | Largest partition |
+      | ----- | ---------- | ----------------- |
+      #{rows.join("\n")}
+
+      A partitioned table is classified by the size of its largest partition. Verify each classification in the `postgres_table_sizes` view, using the largest partition for partitioned tables.
+
+      Read more about how we classify table sizes in our [documentation](https://docs.gitlab.com/development/database/large_tables_limitations/).
       MARKDOWN
     end
 
@@ -192,7 +238,7 @@ module Keeps
     end
 
     def change_identifiers
-      [self.class.name.demodulize, Date.current.iso8601, SecureRandom.alphanumeric]
+      [self.class.name.demodulize, postgres_ai.host].compact
     end
 
     def reviewer(role)

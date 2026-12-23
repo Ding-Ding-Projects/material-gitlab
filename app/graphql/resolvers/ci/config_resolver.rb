@@ -13,6 +13,8 @@ module Resolvers
       MD
 
       authorize :create_pipeline
+      authorize_granular_token permissions: :validate_ci_config, boundary_argument: :project_path,
+        boundary_type: :project
 
       argument :project_path, GraphQL::Types::ID,
         required: true,
@@ -45,12 +47,12 @@ module Resolvers
 
         result = ::Gitlab::Ci::Lint
           .new(project: project, current_user: context[:current_user], sha: sha,
-            verify_project_sha: !skip_verify_project_sha)
+            verify_project_sha: !skip_verify_project_sha, surface: :graphql_ci_config)
           .legacy_validate(content, dry_run: dry_run)
 
         response(result)
       rescue ::Gitlab::Ci::Lint::RateLimitError
-        raise_resource_not_available_error!(_('This endpoint has been requested too many times. Try again later.'))
+        raise_resource_not_available_error!(Gitlab::ApplicationRateLimiter.throttled_error_message)
       rescue GRPC::InvalidArgument => e
         Gitlab::ErrorTracking.track_and_raise_exception(e, sha: sha)
       end

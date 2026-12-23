@@ -9,7 +9,14 @@ module Search
       FIELDS = %w[name^10 name_with_namespace^2 path_with_namespace path^9 description].freeze
 
       QUERY_COMPONENTS = {
-        ::Search::Elastic::Filters => %i[by_type by_archived by_search_level_and_membership],
+        ::Search::Elastic::Filters => %i[
+          by_type
+          by_archived
+          by_active
+          by_search_level_and_membership
+          by_visibility_level
+          by_repository_languages
+        ],
         ::Search::Elastic::Formats => %i[source_fields page size],
         ::Search::Elastic::Sorts::Base => %i[sort_by]
       }.freeze
@@ -24,7 +31,9 @@ module Search
       def extra_options
         {
           doc_type: DOC_TYPE,
-          project_id_field: :id
+          project_id_field: :id,
+          # A project document stores its own visibility level, not its namespace's.
+          namespace_visibility_field: :visibility_level
         }
       end
 

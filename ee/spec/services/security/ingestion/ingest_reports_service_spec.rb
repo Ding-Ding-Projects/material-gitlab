@@ -10,10 +10,10 @@ RSpec.describe Security::Ingestion::IngestReportsService, feature_category: :vul
   let_it_be_with_refind(:pipeline) { create(:ci_pipeline, project: project, ref: project.default_branch) }
   let_it_be(:tracked_context) { create(:security_project_tracked_context, :default, :tracked, project: project) }
   let_it_be(:build) { create(:ci_build, pipeline: pipeline) }
-  let_it_be(:security_scan_1) { create(:security_scan, build: build, scan_type: :sast) }
-  let_it_be(:security_scan_2) { create(:security_scan, build: build, scan_type: :dependency_scanning) }
-  let_it_be(:security_scan_3) { create(:security_scan, build: build, scan_type: :container_scanning) }
-  let_it_be(:security_scan_4) { create(:security_scan, :with_error, build: build, scan_type: :dast) }
+  let_it_be(:security_scan_1) { create(:security_scan, :latest_successful, build: build, scan_type: :sast) }
+  let_it_be(:security_scan_2) { create(:security_scan, :latest_successful, build: build, scan_type: :dependency_scanning) }
+  let_it_be(:security_scan_3) { create(:security_scan, :latest_successful, build: build, scan_type: :container_scanning) }
+  let_it_be(:security_scan_4) { create(:security_scan, :latest_successful, :with_error, build: build, scan_type: :dast) }
   let_it_be(:sast_scanner) { create(:vulnerabilities_scanner, :sast_scanner, project: project) }
   let_it_be(:sbom_scanner) { create(:vulnerabilities_scanner, :sbom_scanner, project: project) }
   let_it_be(:cs_scanner) { create(:vulnerabilities_scanner, :cs_scanner, project: project) }
@@ -39,7 +39,7 @@ RSpec.describe Security::Ingestion::IngestReportsService, feature_category: :vul
       allow(::Security::ProjectTrackedContexts::FindOrCreateService).to receive(:from_pipeline)
         .and_return(instance_double(
           ::Security::ProjectTrackedContexts::FindOrCreateService,
-          execute: ServiceResponse.success(payload: { tracked_context: tracked_context })
+          execute!: ServiceResponse.success(payload: { tracked_context: tracked_context })
         ))
     end
 
@@ -54,6 +54,18 @@ RSpec.describe Security::Ingestion::IngestReportsService, feature_category: :vul
 
     it_behaves_like 'schedules synchronization of vulnerability statistic' do
       let(:latest_pipeline) { pipeline }
+    end
+
+    context 'when another transaction is creating the tracked context' do
+      before do
+        service = instance_double(::Security::ProjectTrackedContexts::FindOrCreateService)
+        allow(service).to receive(:execute!).and_raise(::Security::ProjectTrackedContexts::BusyError, 'Please retry')
+        allow(::Security::ProjectTrackedContexts::FindOrCreateService).to receive(:from_pipeline).and_return(service)
+      end
+
+      it 'raises a BusyError so the job is retried' do
+        expect { ingest_reports }.to raise_error(::Security::ProjectTrackedContexts::BusyError, 'Please retry')
+      end
     end
 
     context 'when ingested reports are empty' do
@@ -78,11 +90,239 @@ RSpec.describe Security::Ingestion::IngestReportsService, feature_category: :vul
     end
 
     it 'calls MarkAsResolvedService for each scanner and scan type', :aggregate_failures do
-      expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(pipeline, sast_scanner, ids_1, tracked_context, 'sast')
-      expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(pipeline, sbom_scanner, ids_2, tracked_context, 'dependency_scanning')
-      expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(pipeline, cs_scanner, ids_3, tracked_context, 'container_scanning')
+      expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(pipeline, sast_scanner, ids_1, tracked_context, 'sast', full_secret_detection_scan: false, reviewed_files: nil)
+      expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(pipeline, sbom_scanner, ids_2, tracked_context, 'dependency_scanning', full_secret_detection_scan: false, reviewed_files: nil)
+      expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(pipeline, cs_scanner, ids_3, tracked_context, 'container_scanning', full_secret_detection_scan: false, reviewed_files: nil)
 
       ingest_reports
+    end
+
+    context 'with an empty SARIF run and findings from the same scanner' do
+      let(:empty_sarif_scan) do
+        instance_double(Security::Scan, scan_type: 'sarif', scanner: sast_scanner, empty_sarif_run?: true)
+      end
+
+      let(:findings_scan) do
+        instance_double(Security::Scan, scan_type: 'sast', scanner: sast_scanner, empty_sarif_run?: false)
+      end
+
+      let(:other_scanner) { create(:vulnerabilities_scanner, project: project) }
+      let(:other_scanner_scan) do
+        instance_double(Security::Scan, scan_type: 'sast', scanner: other_scanner, empty_sarif_run?: false)
+      end
+
+      before do
+        [empty_sarif_scan, findings_scan, other_scanner_scan].each do |scan|
+          allow(scan).to receive_messages(
+            secret_detection?: false, partial_scan: nil, report_scanner_external_id: 'semgrep',
+            report_primary_identifiers: []
+          )
+        end
+
+        allow(service_object).to receive(:latest_security_scans)
+          .and_return([empty_sarif_scan, findings_scan, other_scanner_scan])
+        allow(Security::Ingestion::IngestReportService).to receive(:execute).with(empty_sarif_scan).and_return([])
+        allow(Security::Ingestion::IngestReportService).to receive(:execute).with(other_scanner_scan)
+          .and_return([ids_2.first])
+        allow(Security::Ingestion::IngestReportService).to receive(:execute).with(findings_scan).and_return(ids_1)
+        allow(Security::Ingestion::MarkAsResolvedService).to receive(:execute)
+      end
+
+      it 'resolves all inferred types without resolving redetected findings', :aggregate_failures do
+        ingest_reports
+
+        expect(Security::Ingestion::MarkAsResolvedService).to have_received(:execute).with(
+          pipeline, sast_scanner, ids_1, tracked_context, described_class::SARIF_INFERRED_REPORT_TYPES,
+          full_secret_detection_scan: false, reviewed_files: nil
+        )
+        expect(Security::Ingestion::MarkAsResolvedService).to have_received(:execute).with(
+          pipeline, sast_scanner, ids_1, tracked_context, 'sast',
+          full_secret_detection_scan: false, reviewed_files: nil
+        )
+      end
+    end
+
+    context 'when a scan is partial' do
+      before_all do
+        create(:vulnerabilities_partial_scan, scan: security_scan_1)
+      end
+
+      before do
+        allow(Security::Ingestion::MarkAsResolvedService).to receive(:execute)
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+      end
+
+      it 'does not resolve vulnerabilities for the scanner and report type of the partial scan', :aggregate_failures do
+        ingest_reports
+
+        expect(Security::Ingestion::MarkAsResolvedService).not_to have_received(:execute)
+          .with(pipeline, sast_scanner, any_args)
+        expect(Security::Ingestion::ScheduleMarkDroppedAsResolvedService).not_to have_received(:execute)
+          .with(project.id, 'sast', anything)
+        expect(Security::Ingestion::MarkAsResolvedService).to have_received(:execute)
+          .with(pipeline, sbom_scanner, ids_2, tracked_context, 'dependency_scanning', full_secret_detection_scan: false, reviewed_files: nil)
+        expect(Security::Ingestion::ScheduleMarkDroppedAsResolvedService).to have_received(:execute)
+          .with(project.id, 'dependency_scanning', anything)
+      end
+
+      it 'logs each skipped step', :aggregate_failures do
+        ingest_reports
+
+        expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+          hash_including(
+            'message' => 'Skipped resolving vulnerabilities for a partial scan',
+            'gl_project_id' => project.id,
+            'gl_pipeline_id' => pipeline.id,
+            'step' => 'mark_resolved',
+            'report_type' => 'sast',
+            'scanner_external_id' => sast_scanner.external_id
+          )
+        )
+        expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+          hash_including('step' => 'mark_dropped', 'report_type' => 'sast')
+        )
+      end
+
+      it 'loads the partial scans in one query' do
+        recorder = ActiveRecord::QueryRecorder.new { ingest_reports }
+
+        expect(recorder.log.grep(/FROM "vulnerability_partial_scans"/).size).to eq(1)
+      end
+
+      context 'when another scanner runs a full scan of the same report type' do
+        let_it_be(:semgrep_scanner) { create(:vulnerabilities_scanner, external_id: 'semgrep', project: project) }
+
+        before_all do
+          semgrep_build = create(:ci_build, pipeline: pipeline)
+          create(:security_scan, :latest_successful, build: semgrep_build, scan_type: :sast)
+          create(:ee_ci_job_artifact, :sast_semgrep, job: semgrep_build, project: project)
+        end
+
+        before do
+          allow(Security::Ingestion::IngestReportService).to receive(:execute).and_return([])
+        end
+
+        it 'resolves for the full scan scanner but does not drop for the report type', :aggregate_failures do
+          ingest_reports
+
+          expect(Security::Ingestion::MarkAsResolvedService).to have_received(:execute)
+            .with(pipeline, semgrep_scanner, [], tracked_context, 'sast', full_secret_detection_scan: false, reviewed_files: nil)
+          expect(Security::Ingestion::MarkAsResolvedService).not_to have_received(:execute)
+            .with(pipeline, sast_scanner, any_args)
+          expect(Security::Ingestion::ScheduleMarkDroppedAsResolvedService).not_to have_received(:execute)
+            .with(project.id, 'sast', anything)
+        end
+      end
+
+      context 'when the skip_resolving_for_partial_scans feature flag is disabled' do
+        before do
+          stub_feature_flags(skip_resolving_for_partial_scans: false)
+        end
+
+        it 'resolves vulnerabilities for the partial scan', :aggregate_failures do
+          ingest_reports
+
+          expect(Security::Ingestion::MarkAsResolvedService).to have_received(:execute)
+            .with(pipeline, sast_scanner, ids_1, tracked_context, 'sast', full_secret_detection_scan: false, reviewed_files: nil)
+          expect(Security::Ingestion::ScheduleMarkDroppedAsResolvedService).to have_received(:execute)
+            .with(project.id, 'sast', sast_artifact.security_report.primary_identifiers)
+          expect(Gitlab::AppJsonLogger).not_to have_received(:info)
+            .with(hash_including('message' => 'Skipped resolving vulnerabilities for a partial scan'))
+        end
+      end
+    end
+
+    context 'with a scan that reports reviewed files' do
+      let_it_be(:blsa_scanner) do
+        create(:vulnerabilities_scanner, external_id: 'gitlab_bl_security_analyzer', project: project)
+      end
+
+      let(:blsa_pipeline) { create(:ci_pipeline, project: project, ref: project.default_branch) }
+      let(:service_object) { described_class.new(blsa_pipeline) }
+      let(:scan) { instance_double(Security::Scan, reviewed_files: ['a.rb'], scan_type: 'sast', scanner: blsa_scanner) }
+
+      before do
+        allow(scan).to receive_messages(
+          secret_detection?: false, full_secret_detection_scan?: false, partial_scan: nil,
+          report_scanner_external_id: scanner_external_id, report_primary_identifiers: [], empty_sarif_run?: false
+        )
+        allow(service_object).to receive(:latest_security_scans).and_return([scan])
+        allow(Security::Ingestion::IngestReportService).to receive(:execute).and_return([])
+      end
+
+      context 'when the scanner is the BLSA scanner' do
+        let(:scanner_external_id) { 'gitlab_bl_security_analyzer' }
+
+        it 'passes the reviewed files to MarkAsResolvedService' do
+          expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(
+            blsa_pipeline, blsa_scanner, [], tracked_context, 'sast',
+            full_secret_detection_scan: false, reviewed_files: ['a.rb']
+          )
+
+          ingest_reports
+        end
+
+        context 'when scope_resolving_to_reviewed_files is disabled' do
+          before do
+            stub_feature_flags(scope_resolving_to_reviewed_files: false)
+          end
+
+          it 'does not pass reviewed files' do
+            expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(
+              blsa_pipeline, blsa_scanner, [], tracked_context, 'sast',
+              full_secret_detection_scan: false, reviewed_files: nil
+            )
+
+            ingest_reports
+          end
+        end
+      end
+
+      context 'when the scanner is another scanner' do
+        let(:scanner_external_id) { 'semgrep' }
+
+        it 'does not pass reviewed files' do
+          expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(
+            blsa_pipeline, blsa_scanner, [], tracked_context, 'sast',
+            full_secret_detection_scan: false, reviewed_files: nil
+          )
+
+          ingest_reports
+        end
+      end
+    end
+
+    context 'with a secret detection scan' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:gitleaks_scanner) { create(:vulnerabilities_scanner, external_id: 'gitleaks', project: project) }
+
+      let(:secrets_pipeline) { create(:ci_pipeline, project: project, ref: project.default_branch) }
+      let(:service_object) { described_class.new(secrets_pipeline) }
+
+      where(:artifact_trait, :full_scan) do
+        :secret_detection_observability           | false
+        :secret_detection_full_scan_observability | true
+      end
+
+      with_them do
+        before do
+          build = create(:ci_build, pipeline: secrets_pipeline)
+          create(:security_scan, :latest_successful, build: build, scan_type: :secret_detection)
+          create(:ee_ci_job_artifact, artifact_trait, job: build, project: project)
+
+          allow(Security::Ingestion::IngestReportService).to receive(:execute).and_return([])
+        end
+
+        it 'tells MarkAsResolvedService whether the scan covered the whole code' do
+          expect(Security::Ingestion::MarkAsResolvedService).to receive(:execute).once.with(
+            secrets_pipeline, gitleaks_scanner, [], tracked_context, 'secret_detection',
+            full_secret_detection_scan: full_scan, reviewed_files: nil
+          )
+
+          ingest_reports
+        end
+      end
     end
 
     context 'when the same scanner is used into separate child pipelines' do
@@ -90,9 +330,9 @@ RSpec.describe Security::Ingestion::IngestReportsService, feature_category: :vul
       let_it_be(:child_pipeline_1) { create(:ee_ci_pipeline, :success, child_of: parent_pipeline, project: project) }
       let_it_be(:child_pipeline_2) { create(:ee_ci_pipeline, :success, child_of: parent_pipeline, project: project) }
       let_it_be(:parent_build) { create(:ci_build, pipeline: parent_pipeline) }
-      let_it_be(:parent_scan) { create(:security_scan, build: parent_build, scan_type: :sast) }
-      let_it_be(:scan_1) { create(:security_scan, pipeline: child_pipeline_1, project: project, scan_type: :sast) }
-      let_it_be(:scan_2) { create(:security_scan, pipeline: child_pipeline_2, project: project, scan_type: :sast) }
+      let_it_be(:parent_scan) { create(:security_scan, :latest_successful, build: parent_build, scan_type: :sast) }
+      let_it_be(:scan_1) { create(:security_scan, :latest_successful, pipeline: child_pipeline_1, project: project, scan_type: :sast) }
+      let_it_be(:scan_2) { create(:security_scan, :latest_successful, pipeline: child_pipeline_2, project: project, scan_type: :sast) }
       let_it_be(:parent_artifact) { create(:ee_ci_job_artifact, :sast, job: parent_scan.build, project: project) }
       let_it_be(:artifact_sast_1) { create(:ee_ci_job_artifact, :sast, job: scan_1.build, project: project) }
       let_it_be(:artifact_sast_2) { create(:ee_ci_job_artifact, :sast, job: scan_2.build, project: project) }
@@ -105,6 +345,48 @@ RSpec.describe Security::Ingestion::IngestReportsService, feature_category: :vul
         expect(Security::Ingestion::IngestReportService).to have_received(:execute).with(parent_scan)
         expect(Security::Ingestion::IngestReportService).to have_received(:execute).with(scan_1)
         expect(Security::Ingestion::IngestReportService).to have_received(:execute).with(scan_2)
+      end
+    end
+
+    context 'when a scan has not succeeded' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:gitleaks_scanner) { create(:vulnerabilities_scanner, external_id: 'gitleaks', project: project) }
+
+      let(:unfinished_build) { create(:ci_build, pipeline: pipeline) }
+      let!(:unfinished_scan) do
+        create(:security_scan, build: unfinished_build, scan_type: :secret_detection, status: status)
+      end
+
+      where(:status) { %i[created preparing job_failed preparation_failed] }
+
+      before do
+        create(:ee_ci_job_artifact, :secret_detection_observability, job: unfinished_build, project: project)
+        allow(Security::Ingestion::MarkAsResolvedService).to receive(:execute)
+      end
+
+      with_them do
+        it 'does not ingest the scan or resolve the vulnerabilities of its scanner', :aggregate_failures do
+          ingest_reports
+
+          expect(Security::Ingestion::IngestReportService).not_to have_received(:execute).with(unfinished_scan)
+          expect(Security::Ingestion::MarkAsResolvedService)
+            .not_to have_received(:execute).with(anything, gitleaks_scanner, any_args)
+          expect(Security::Ingestion::ScheduleMarkDroppedAsResolvedService)
+            .not_to have_received(:execute).with(project.id, 'secret_detection', anything)
+        end
+      end
+
+      context 'when a preparing scan succeeds before the next ingestion' do
+        let(:status) { :preparing }
+
+        it 'ingests the scan in the next ingestion' do
+          ingest_reports
+          unfinished_scan.succeeded!
+          described_class.new(pipeline).execute
+
+          expect(Security::Ingestion::IngestReportService).to have_received(:execute).once.with(unfinished_scan)
+        end
       end
     end
 
@@ -152,6 +434,93 @@ RSpec.describe Security::Ingestion::IngestReportsService, feature_category: :vul
           project.update_column(:namespace_id, new_namespace.id)
 
           method.call
+        end
+      end
+    end
+
+    describe 'ingestion telemetry', :clean_gitlab_redis_shared_state do
+      it 'logs the ingestion for the default branch' do
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(
+          hash_including(
+            'class_name' => described_class.name,
+            'message' => 'Ingesting security reports',
+            'gl_project_id' => project.id,
+            'gl_pipeline_id' => pipeline.id,
+            'context_name' => tracked_context.context_name,
+            'context_type' => 'branch',
+            'is_default' => true
+          )
+        )
+
+        ingest_reports
+      end
+
+      it 'tracks the ingestion as being for the default branch' do
+        expect { ingest_reports }
+          .to trigger_internal_events('ingest_security_reports')
+          .with(project: project, namespace: project.namespace, additional_properties: { label: 'default_branch' })
+          .and increment_usage_metrics(
+            'redis_hll_counters.count_distinct_project_id_from_ingest_security_reports_monthly',
+            'redis_hll_counters.count_distinct_project_id_from_ingest_security_reports_for_default_branch_monthly'
+          )
+      end
+
+      it 'does not count the ingestion as being for a non-default branch' do
+        expect { ingest_reports }.not_to increment_usage_metrics(
+          'redis_hll_counters.count_distinct_project_id_from_ingest_security_reports_for_non_default_branches_monthly'
+        )
+      end
+
+      context 'when the reports are ingested for a non-default tracked context' do
+        let_it_be(:non_default_pipeline) { create(:ci_pipeline, project: project, ref: 'feature') }
+        let_it_be(:non_default_context) do
+          create(:security_project_tracked_context, :tracked, project: project, context_name: 'feature')
+        end
+
+        let(:service_object) { described_class.new(non_default_pipeline) }
+
+        before do
+          allow(::Security::ProjectTrackedContexts::FindOrCreateService).to receive(:from_pipeline)
+            .and_return(instance_double(
+              ::Security::ProjectTrackedContexts::FindOrCreateService,
+              execute!: ServiceResponse.success(payload: { tracked_context: non_default_context })
+            ))
+        end
+
+        it 'logs the ingestion for the non-default context' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            hash_including(
+              'class_name' => described_class.name,
+              'message' => 'Ingesting security reports',
+              'gl_project_id' => project.id,
+              'gl_pipeline_id' => non_default_pipeline.id,
+              'context_name' => 'feature',
+              'context_type' => 'branch',
+              'is_default' => false
+            )
+          )
+
+          ingest_reports
+        end
+
+        it 'tracks the ingestion as being for a non-default branch' do
+          expect { ingest_reports }
+            .to trigger_internal_events('ingest_security_reports')
+            .with(
+              project: project,
+              namespace: project.namespace,
+              additional_properties: { label: 'non_default_branch' }
+            )
+            .and increment_usage_metrics(
+              'redis_hll_counters.count_distinct_project_id_from_ingest_security_reports_monthly',
+              'redis_hll_counters.count_distinct_project_id_from_ingest_security_reports_for_non_default_branches_monthly'
+            )
+        end
+
+        it 'does not count the ingestion as being for the default branch' do
+          expect { ingest_reports }.not_to increment_usage_metrics(
+            'redis_hll_counters.count_distinct_project_id_from_ingest_security_reports_for_default_branch_monthly'
+          )
         end
       end
     end

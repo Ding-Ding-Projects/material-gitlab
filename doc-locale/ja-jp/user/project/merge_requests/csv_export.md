@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: マージリクエストをCSVにエクスポートする
 ---
 
@@ -12,7 +12,7 @@ title: マージリクエストをCSVにエクスポートする
 
 {{< /details >}}
 
-プロジェクトのマージリクエストから収集されたすべてのデータを、カンマ区切り値（CSV）ファイルにエクスポートします。
+プロジェクトのマージリクエストから収集したすべてのデータを、カンマ区切り値（CSV）ファイルにエクスポートできます。
 
 マージリクエストをCSVファイルにエクスポートするには:
 
@@ -31,14 +31,14 @@ title: マージリクエストをCSVにエクスポートする
 |--------------------|--------------------------------------------------------------|
 | タイトル              | マージリクエストのタイトル                                          |
 | 説明        | マージリクエストの説明                                    |
-| MR ID              | MR `iid`                                                     |
+| MR ID              | MRの`iid`                                                     |
 | URL                | GitLab上のマージリクエストへのリンク                        |
 | ステート              | オープン、クローズ、ロック、またはマージ済み                            |
 | ソースブランチ      | ソースブランチ                                                |
 | ターゲットブランチ      | ターゲットブランチ                                                |
 | ソースプロジェクトID  | ソースプロジェクトのID                                     |
 | ターゲットプロジェクトID  | ターゲットプロジェクトのID                                     |
-| 作成者             | マージリクエストの作成者のフルネーム                        |
+| 作成者             | マージリクエスト作成者のフルネーム                        |
 | 作成者ユーザー名    | @シンボルが省略された、作成者のユーザー名            |
 | 担当者          | マージリクエストの担当者のフルネーム（`,`で結合） |
 | 担当者ユーザー名 | @シンボルが省略された、担当者のユーザー名         |

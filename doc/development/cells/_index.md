@@ -1,5 +1,5 @@
 ---
-stage: Runtime
+stage: Tenant Scale
 group: Cells Infrastructure
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: GitLab Cells Development Guidelines
@@ -28,6 +28,9 @@ cases remain.
 
 Web/API requests and Sidekiq workers should be run under a single organization.
 Convert cross-organization compute to be organization-scoped where possible.
+Cross-organization Sidekiq jobs are acceptable only when the job is a recurring
+cron job and is idempotent. For more information, see
+[Cells compatibility for Sidekiq](../sidekiq/_index.md#cells-compatibility).
 
 ### Requests must be routable to the correct cell
 
@@ -88,11 +91,11 @@ Below are available schemas related to Cells and Organizations:
 | ------ | ----------- |
 | `gitlab_main` (deprecated) | This is being replaced with `gitlab_main_org`, for the purpose of building the [Cells](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/cells/) architecture. |
 | `gitlab_main_org`| Use for all tables in the `main:` database that are for an Organization. For example, `projects` and `groups` |
-| `gitlab_main_cell_setting` | All tables in the `main:` database related to cell settings. For example, `application_settings`. These cell-local tables may have hard foreign key references to `gitlab_main_org` or `gitlab_main_user` tables, but must not be referenced by foreign keys from organization tables. |
-| `gitlab_main_cell_local` | For tables in the `main:` database that are related to features that is distinct for each cell. For example, `zoekt_nodes`, or `shards`. These cell-local tables may have hard foreign key references to `gitlab_main_org` or `gitlab_main_user` tables, but must not be referenced by foreign keys from organization tables. |
+| `gitlab_main_cell_setting` | All tables in the `main:` database related to cell settings. For example, `application_settings`. Settings belong to the cell, not to an organization. These tables must not have foreign keys to `gitlab_main_org` or `gitlab_main_user` tables, and must not be referenced by foreign keys from organization tables. Do not link the two tables. |
+| `gitlab_main_cell_local` | For tables in the `main:` database that are related to features that are distinct for each cell. For example, `zoekt_nodes`, or `shards`. These cell-local tables may have hard foreign key references to `gitlab_main_org` or `gitlab_main_user` tables, but must not be referenced by foreign keys from organization tables. |
 | `gitlab_ci` | Use for all tables in the `ci:` database that are for an Organization. For example, `ci_pipelines` and `ci_builds` |
-| `gitlab_ci_cell_local` | For tables in the `ci:` database that are related to features that is distinct for each cell. For example, `instance_type_ci_runners`, or `ci_cost_settings`. These cell-local tables may have hard foreign key references to `gitlab_main_org` or `gitlab_main_user` tables, but must not be referenced by foreign keys from organization tables. |
-| `gitlab_main_user` | Schema for all User-related tables, ex. `users`, `emails`, etc. Most user functionality is organizational level so should use `gitlab_main_org` instead (e.g. commenting on an issue). For user functionality that is not organizational level, use this schema. Tables on this schema must strictly belong to a user. |
+| `gitlab_ci_cell_local` | For tables in the `ci:` database that are related to features that are distinct for each cell. For example, `instance_type_ci_runners`, or `ci_cost_settings`. These cell-local tables may have hard foreign key references to `gitlab_main_org` or `gitlab_main_user` tables, but must not be referenced by foreign keys from organization tables. |
+| `gitlab_main_user` | Schema for all User-related tables, ex. `users`, `emails`, etc. Most user functionality is organizational level, so it should use `gitlab_main_org` instead (e.g. commenting on an issue). For user functionality that is not organizational level, use this schema. Tables on this schema must strictly belong to a user. As much as possible, user-scoped data should be limited to only identity, meaning the data that establishes who the user is, such as the account record, emails, and credentials. |
 | `gitlab_shared_org` | Schema for tables with data across multiple databases and has `organization_id` for sharding. These tables inherit from `Gitlab::Database::SharedModel`. Tables in this schema are not allowed to use auto-incrementing integer schemas so that rows across the decomposed databases have unique primary keys. Use Composite, or UUID primary keys instead. |
 | `gitlab_shared_cell_local` | Schema for cell local shared tables that do not require sharding and exist across multiple databases. For example, `loose_foreign_keys_deleted_records`. These tables also inherit from `Gitlab::Database::SharedModel`. |
 | `gitlab_sec_cell_local` | For tables in the `sec:` database that hold cell-local, non-customer reference data with no sharding key, for example malware and package-metadata advisories. These rows do not belong to an organization, are the same for every organization in a cell, and are replicated per cell. Tables on this schema use `SecApplicationRecord`. |
@@ -107,6 +110,18 @@ After a schema has been assigned, the merge request pipeline might fail due to o
 - [Cross-database joins](../database/multiple_databases.md#suggestions-for-removing-cross-database-joins)
 - [Cross-database transactions](../database/multiple_databases.md#fixing-cross-database-transactions)
 - [Cross-database foreign keys](../database/multiple_databases.md#foreign-keys-that-cross-databases)
+
+## Application settings can differ between cells
+
+Each cell stores its own application settings, so a setting can have a different value on each cell:
+
+- With `clusterwide: false`, the value can stay different on each cell.
+- With `clusterwide: true`, the value is intended to be the same on every cell.
+  A change to the value rolls out one ring of cells at a time, so cells have different values until the rollout finishes.
+
+Some settings change data that a cell sends to systems outside the cell, such as log fields.
+While cells have different values for such a setting, those cells send different data.
+Any system that reads this data, such as a log query or a dashboard, must handle data from cells with the old value and from cells with the new value.
 
 ## Creating a new schema
 
@@ -142,13 +157,46 @@ Organization, Group, Project, or User.
 With the existence of multiple cells which each has its own independent
 database, you can no longer rely on `UNIQUE` constraints.
 
-You have two options:
+A CI check enforces this. The spec
+[`no_unique_indexes_without_sharding_key_spec.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/spec/lib/gitlab/database/no_unique_indexes_without_sharding_key_spec.rb)
+fails when a unique index is not compatible with Cells. Unique indexes on tables in a
+schema that does not require a sharding key, such as `gitlab_main_cell_local`
+and `gitlab_main_cell_setting`, are exempt because those rows never leave the cell.
+
+You have four options:
 
 1. Ensure the index is scoped to include their `sharding_key` as one of
-   the columns present in the index.
+   the columns present in the index. A column that is a foreign key or loose foreign key to the `id` of
+   a table in a schema that requires a sharding key also satisfies the spec, as do the
+   table's own `id` and the foreign key column of a polymorphic `belongs_to` association.
+   Database sequences are unique across cells, so each `id` value exists
+   in exactly one cell. Do not append `id` to an index only to pass the spec, because that
+   removes the uniqueness of the other columns. For an example, see
+   `db/migrate/20260924125415_update_index_dast_site_token_on_token_on_dast_site_tokens.rb`,
+   which replaces a unique index on `token` with one on `(token, project_id)`, and the matching
+   `uniqueness: { scope: :project_id }` validation in `ee/app/models/dast_site_token.rb`.
+   A UUID column whose default is `gen_random_uuid_v7()` also satisfies the spec, because the
+   database generates the value. The spec checks only the column default, not an `INSERT` that
+   sets the column explicitly, so leave the value to the database.
 1. For the rare case where an attribute must be unique globally, across all
    organizations, use the
    [Claim service](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/cells/topology_service/#claim-service).
+   The spec accepts an index when every column is declared with `cells_claims_attribute`.
+1. If the indexed column is a UUID that hashes the sharding key, such as a UUIDv5 that
+   includes `project_id`, no other cell can produce the same value. Add the index to
+   `indexes_with_uuid_from_sharding_key` with the sharding key column, and link the issue that
+   records the decision in a comment. The spec fails if that column stops being the sharding key,
+   but cannot check how the UUID is computed. Keep the sharding key in the UUID input.
+1. Defer the conversion to later. For new entries, use this only for high-entropy columns,
+   such as tokens or UUIDs, where a collision between cells is not a practical risk.
+   Add the index name to `indexes_with_tracking_issue` in the spec, with a link in a comment to
+   the issue that tracks the conversion or records why none is needed. Existing offenders are tracked in
+   [epic 1774](https://gitlab.com/groups/gitlab-com/gl-infra/-/epics/1774).
+   Legacy offenders without a tracking issue are in `indexes_without_tracking_issue`.
+   Do not add entries to it.
+
+When you convert an index, remove its entry from the allowlist.
+The spec fails if an entry is now compatible or the index no longer exists.
 
 ### Claim service
 
@@ -263,3 +311,4 @@ Examples of hard-coding static data include:
 
 See [HTTP Router](http_router.md) for routing.
 See [Topology Service](topology_service.md) for cluster-wide service.
+See [Test your changes against a cell](testing.md) for local setup and end-to-end tests.

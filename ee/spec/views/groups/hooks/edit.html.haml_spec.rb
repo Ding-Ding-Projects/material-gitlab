@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe 'groups/hooks/edit' do
-  let(:web_hook) { create(:group_hook) }
+RSpec.describe 'groups/hooks/edit', feature_category: :webhooks do
+  let(:web_hook) { build_stubbed(:group_hook) }
 
   before do
     assign :group, web_hook.group

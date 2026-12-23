@@ -1,10 +1,11 @@
 <script>
 import { GlCollapsibleListbox, GlFormInput } from '@gitlab/ui';
-import { __ } from '~/locale';
+import { s__ } from '~/locale';
 import { formatDate } from '~/lib/utils/datetime_utility';
 
 const ANYTIME = 'anytime';
 const AFTER = 'after';
+const BETWEEN = 'between';
 
 export default {
   name: 'MergeScheduleInput',
@@ -18,6 +19,11 @@ export default {
       required: false,
       default: undefined,
     },
+    mergeBefore: {
+      type: String,
+      required: false,
+      default: undefined,
+    },
     paramKey: {
       type: String,
       required: true,
@@ -25,8 +31,9 @@ export default {
   },
   data() {
     return {
-      selectedMode: this.mergeAfter !== undefined ? AFTER : ANYTIME,
+      selectedMode: this.initialMode(),
       localMergeAfter: formatDate(this.mergeAfter, "yyyy-mm-dd'T'HH:MM"),
+      localMergeBefore: formatDate(this.mergeBefore, "yyyy-mm-dd'T'HH:MM"),
     };
   },
   computed: {
@@ -37,20 +44,41 @@ export default {
 
       return new Date(this.localMergeAfter).toJSON();
     },
+    actualMergeBefore() {
+      if (this.selectedMode !== BETWEEN) {
+        return '';
+      }
+
+      return new Date(this.localMergeBefore).toJSON();
+    },
     dropdownValues() {
       return [
         {
-          text: __('Anytime'),
+          text: s__('MergeSchedule|Anytime'),
           value: ANYTIME,
         },
         {
-          text: __('After scheduled date'),
+          text: s__('MergeSchedule|After'),
           value: AFTER,
+        },
+        {
+          text: s__('MergeSchedule|Between'),
+          value: BETWEEN,
         },
       ];
     },
     shouldDisplayAfterInput() {
-      return this.selectedMode === AFTER;
+      return this.selectedMode !== ANYTIME;
+    },
+    shouldDisplayBeforeInput() {
+      return this.selectedMode === BETWEEN;
+    },
+  },
+  methods: {
+    initialMode() {
+      if (this.mergeAfter === undefined) return ANYTIME;
+      if (this.mergeBefore === undefined) return AFTER;
+      return BETWEEN;
     },
   },
 };
@@ -59,13 +87,16 @@ export default {
 <template>
   <div class="gl-col-12">
     <gl-collapsible-listbox v-model="selectedMode" :items="dropdownValues" />
-    <div class="issuable-form-select-holder">
-      <gl-form-input
-        v-if="shouldDisplayAfterInput"
-        v-model="localMergeAfter"
-        type="datetime-local"
-      />
+    <div v-if="shouldDisplayAfterInput" class="issuable-form-select-holder">
+      <gl-form-input v-model="localMergeAfter" type="datetime-local" />
     </div>
+    <template v-if="shouldDisplayBeforeInput">
+      <span>-</span>
+      <div class="issuable-form-select-holder">
+        <gl-form-input v-model="localMergeBefore" type="datetime-local" />
+      </div>
+    </template>
     <input type="hidden" :name="`${paramKey}[merge_after]`" :value="actualMergeAfter" />
+    <input type="hidden" :name="`${paramKey}[merge_before]`" :value="actualMergeBefore" />
   </div>
 </template>

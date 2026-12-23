@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe AppSec::Dast::Profiles::DestroyService do
+RSpec.describe AppSec::Dast::Profiles::DestroyService, feature_category: :dynamic_application_security_testing do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
   let_it_be_with_refind(:dast_profile) { create(:dast_profile, project: project) }
 
-  subject do
+  subject(:execute) do
     described_class.new(
       container: project,
       current_user: user,
@@ -22,7 +22,7 @@ RSpec.describe AppSec::Dast::Profiles::DestroyService do
       it 'communicates failure' do
         stub_licensed_features(security_on_demand_scans: false)
 
-        expect(subject).to have_attributes(
+        expect(execute).to have_attributes(
           status: :error,
           message: 'You are not authorized to update this profile'
         )
@@ -36,7 +36,7 @@ RSpec.describe AppSec::Dast::Profiles::DestroyService do
 
       context 'when the user cannot destroy a DAST profile' do
         it 'communicates failure' do
-          expect(subject).to have_attributes(
+          expect(execute).to have_attributes(
             status: :error,
             message: 'You are not authorized to update this profile'
           )
@@ -49,11 +49,11 @@ RSpec.describe AppSec::Dast::Profiles::DestroyService do
         end
 
         it 'destroys the profile and audits the deletion', :aggregate_failures do
-          expect { subject }.to change { Dast::Profile.count }.by(-1)
+          expect { execute }.to change { Dast::Profile.count }.by(-1)
 
-          profile = subject.payload
+          profile = execute.payload
 
-          expect(subject.status).to eq(:success)
+          expect(execute.status).to eq(:success)
           expect(profile).to be_a(Dast::Profile)
 
           audit_event = AuditEventReader.find_by(author_id: user.id)
@@ -78,7 +78,7 @@ RSpec.describe AppSec::Dast::Profiles::DestroyService do
           it 'communicates failure' do
             allow(dast_profile).to receive(:destroy).and_return(false)
 
-            expect(subject).to have_attributes(
+            expect(execute).to have_attributes(
               status: :error,
               message: 'Profile failed to delete'
             )
@@ -89,7 +89,7 @@ RSpec.describe AppSec::Dast::Profiles::DestroyService do
           let(:dast_profile) { nil }
 
           it 'communicates failure' do
-            expect(subject).to have_attributes(
+            expect(execute).to have_attributes(
               status: :error,
               message: 'Profile parameter missing'
             )

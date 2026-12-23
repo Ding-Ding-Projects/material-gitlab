@@ -20,11 +20,11 @@ module Organizations
     strong_memoize_attr :organization
 
     def check_feature_flag!
-      access_denied! unless ui_for_organizations_enabled?
+      access_denied! unless Organizations::Release.enabled?(:org_pages, current_user)
     end
 
     def authorize_create_organization!
-      access_denied! unless Feature.enabled?(:organization_switching, current_user)
+      access_denied! unless Organizations::Release.enabled?(:org_creation, current_user)
       access_denied! unless can?(current_user, :create_organization)
     end
 
@@ -32,16 +32,12 @@ module Organizations
       access_denied! unless can?(current_user, :read_organization, organization)
     end
 
-    def authorize_read_organization_user!
-      access_denied! unless can?(current_user, :read_organization_user, organization)
+    def authorize_access_organization_admin_area!
+      access_denied! unless can?(current_user, :access_organization_admin_area, organization)
     end
 
     def authorize_admin_organization!
       access_denied! unless can?(current_user, :update_organization, organization)
-    end
-
-    def authorize_create_group!
-      access_denied! unless can?(current_user, :create_group, organization)
     end
   end
 end

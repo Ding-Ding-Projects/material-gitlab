@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::BadgeComponent, type: :component do
+RSpec.describe Pajamas::BadgeComponent do
   let(:text) { "Hello" }
   let(:options) { {} }
   let(:html_options) { {} }
@@ -68,7 +68,7 @@ RSpec.describe Pajamas::BadgeComponent, type: :component do
       let(:options) { { icon: :tanuki, icon_only: true } }
 
       it "does not show the text" do
-        expect(page).not_to have_text text
+        expect(page).to have_no_text text
       end
 
       it "adds the text as ARIA label" do

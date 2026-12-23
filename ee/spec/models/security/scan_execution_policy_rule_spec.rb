@@ -27,6 +27,15 @@ RSpec.describe Security::ScanExecutionPolicyRule, feature_category: :security_po
 
         it { is_expected.to be_valid }
       end
+
+      context 'when pipeline_sources includes an unknown source' do
+        subject(:rule) do
+          build(:scan_execution_policy_rule, :pipeline,
+            content: { type: 'pipeline', branches: [], pipeline_sources: { including: ['unknown_source'] } })
+        end
+
+        it { is_expected.to be_invalid }
+      end
     end
   end
 

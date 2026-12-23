@@ -37,7 +37,7 @@ are very appreciative of the work done by translators and proofreaders!
 - Croatian
   - Proofreaders needed.
 - Czech
-  - Proofreaders needed.
+  - Přemysl Mirazh - [GitLab](https://gitlab.com/majakprotebe), [Crowdin](https://crowdin.com/profile/majakprotebe)
 - Danish
   - scootergrisen - [GitLab](https://gitlab.com/scootergrisen), [Crowdin](https://crowdin.com/profile/scootergrisen)
 - Dutch
@@ -71,6 +71,7 @@ are very appreciative of the work done by translators and proofreaders!
 - Indonesian
   - Rahayu Rafika - [GitLab](https://gitlab.com/Vkfikaa), [Crowdin](https://crowdin.com/profile/rahayurafika_12)
   - Zahid Rizky Fakhri - [GitLab](https://gitlab.com/zahidrf09987), [Crowdin](https://crowdin.com/profile/zahidrf)
+  - Faturahman Alfareza - [GitLab](https://gitlab.com/alfa-reza), [Crowdin](https://crowdin.com/profile/alfa-reza)
 - Irish
   - Aindriú Mac Giolla Eoin - [GitLab](https://gitlab.com/aindriu80), [Crowdin](https://crowdin.com/profile/aindriu80)
 - Italian
@@ -82,6 +83,7 @@ are very appreciative of the work done by translators and proofreaders!
   - Naoko Shirakuni - [GitLab](https://gitlab.com/SNaoko), [Crowdin](https://crowdin.com/profile/tamongen)
   - Megumi Uchikawa - [GitLab](https://gitlab.com/muchikawa), [Crowdin](https://crowdin.com/profile/muchikawa)
   - Emi Kimura - [GitLab](https://gitlab.com/emikimura-ext), [Crowdin](https://crowdin.com/profile/emikimura-ext)
+  - Yuko Yamamoto - [GitLab](https://gitlab.com/yyamamoto-ext), [Crowdin](https://crowdin.com/profile/yyamamoto-ext)
 - Korean
   - Sunjung Park - [GitLab](https://gitlab.com/sunjungp), [Crowdin](https://crowdin.com/profile/sunjungp)
   - Hwanyong Lee - [GitLab](https://gitlab.com/hwan_ajou), [Crowdin](https://crowdin.com/profile/grbear)
@@ -94,7 +96,7 @@ are very appreciative of the work done by translators and proofreaders!
 - Polish
   - Proofreaders needed.
 - Portuguese
-  - Proofreaders needed.
+  - Frederico Frazão - [GitLab](https://gitlab.com/fredfrazao), [Crowdin](https://crowdin.com/profile/frederico.frazao)
 - Portuguese, Brazilian
   - Eduardo Addad de Oliveira - [GitLab](https://gitlab.com/eduardoaddad), [Crowdin](https://crowdin.com/profile/eduardoaddad)
 - Romanian
@@ -117,7 +119,7 @@ are very appreciative of the work done by translators and proofreaders!
 - Swedish
   - Johannes Nilsson - [GitLab](https://gitlab.com/pixelregn), [Crowdin](https://crowdin.com/profile/pixelregn)
 - Turkish
-  - Proofreaders needed.
+  - Gufran Yesilyurt - [GitLab](https://gitlab.com/gyesilyurt1), [Crowdin](https://crowdin.com/profile/gyesilyurt1)
 - Ukrainian
   - Andrew Vityuk - [GitLab](https://gitlab.com/3_1_3_u), [Crowdin](https://crowdin.com/profile/andruwa13)
 - Welsh

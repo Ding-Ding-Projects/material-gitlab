@@ -19,9 +19,11 @@ RSpec.describe Gitlab::Llm::FeatureAuthorizer, feature_category: :ai_abstraction
 
   describe '#allowed?' do
     before do
-      allow(user).to receive(:allowed_to_use?)
-        .with(feature_name, licensed_feature: :ai_features, root_namespace: group.root_ancestor)
-        .and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer, user) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?)
+          .with(feature_name, licensed_feature: :ai_features, root_namespace: group.root_ancestor)
+          .and_return(true)
+      end
     end
 
     context 'when container has correct setting and license' do
@@ -52,9 +54,11 @@ RSpec.describe Gitlab::Llm::FeatureAuthorizer, feature_category: :ai_abstraction
 
     context 'when user is not allowed to use feature' do
       before do
-        allow(user).to receive(:allowed_to_use?)
-          .with(feature_name, licensed_feature: :ai_features, root_namespace: group.root_ancestor)
-          .and_return(false)
+        allow_next_instance_of(::Ai::UserAuthorizer, user) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?)
+            .with(feature_name, licensed_feature: :ai_features, root_namespace: group.root_ancestor)
+            .and_return(false)
+        end
       end
 
       it 'returns false' do
@@ -117,11 +121,11 @@ RSpec.describe Gitlab::Llm::FeatureAuthorizer, feature_category: :ai_abstraction
         end
 
         it 'uses the specified licensed_feature' do
-          expect(user).to receive(:allowed_to_use?).with(
-            feature_name,
-            licensed_feature: :custom_feature,
-            root_namespace: group.root_ancestor
-          ).and_return(true)
+          expect_next_instance_of(::Ai::UserAuthorizer, user) do |authorizer|
+            expect(authorizer).to receive(:allowed_to_use?)
+              .with(feature_name, licensed_feature: :custom_feature, root_namespace: group.root_ancestor)
+              .and_return(true)
+          end
           expect(allowed?).to be true
         end
       end
@@ -134,11 +138,11 @@ RSpec.describe Gitlab::Llm::FeatureAuthorizer, feature_category: :ai_abstraction
       end
 
       it 'calls allowed_to_use? with root_namespace from container.root_ancestor' do
-        expect(user).to receive(:allowed_to_use?).with(
-          feature_name,
-          licensed_feature: :ai_features,
-          root_namespace: group.root_ancestor
-        ).and_return(true)
+        expect_next_instance_of(::Ai::UserAuthorizer, user) do |authorizer|
+          expect(authorizer).to receive(:allowed_to_use?)
+            .with(feature_name, licensed_feature: :ai_features, root_namespace: group.root_ancestor)
+            .and_return(true)
+        end
 
         expect(allowed?).to be true
       end
@@ -159,11 +163,11 @@ RSpec.describe Gitlab::Llm::FeatureAuthorizer, feature_category: :ai_abstraction
         end
 
         it 'uses root_ancestor of the container' do
-          expect(user).to receive(:allowed_to_use?).with(
-            feature_name,
-            licensed_feature: :ai_features,
-            root_namespace: subgroup.root_ancestor
-          ).and_return(true)
+          expect_next_instance_of(::Ai::UserAuthorizer, user) do |authorizer|
+            expect(authorizer).to receive(:allowed_to_use?)
+              .with(feature_name, licensed_feature: :ai_features, root_namespace: subgroup.root_ancestor)
+              .and_return(true)
+          end
 
           expect(allowed?).to be true
         end

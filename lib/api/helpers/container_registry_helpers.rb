@@ -6,8 +6,11 @@ module API
       extend ActiveSupport::Concern
 
       included do
-        rescue_from Faraday::Error, ::ContainerRegistry::Path::InvalidRegistryPathError do |e|
-          service_unavailable!('We are having trouble connecting to the container registry. If this error persists, please review the troubleshooting documentation.')
+        rescue_from Faraday::Error, ::ContainerRegistry::Path::InvalidRegistryPathError do |_e|
+          service_unavailable!(
+            'We are having trouble connecting to the container registry. ' \
+              'If this error persists, please review the troubleshooting documentation.'
+          )
         end
       end
     end

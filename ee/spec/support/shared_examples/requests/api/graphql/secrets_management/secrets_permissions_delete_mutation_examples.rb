@@ -9,7 +9,6 @@ RSpec.shared_examples 'a GraphQL mutation for deleting secrets permissions' do |
   # - provision_secrets_manager (method to provision the secrets manager)
   # - params (the mutation parameters)
   # - service_class (the service class for deleting permissions)
-  # - feature_flag_name (the feature flag name to check)
   # - update_permission (method to setup and create the permission to delete)
 
   let_it_be(:other_user, freeze: false) { create(:user) }
@@ -86,6 +85,24 @@ RSpec.shared_examples 'a GraphQL mutation for deleting secrets permissions' do |
     end
   end
 
+  context 'when the principal is the Owner role' do
+    let(:principal) { { id: Gitlab::Access::OWNER, type: 'Role' } }
+
+    before do
+      resource.add_owner(current_user)
+    end
+
+    it 'returns an error' do
+      post_mutation
+
+      expect(mutation_response['errors']).to include('The permissions of the Owner role cannot be deleted')
+    end
+
+    it 'does not trigger an internal event' do
+      expect { post_mutation }.not_to trigger_internal_events("delete_#{resource_type}_secrets_permission")
+    end
+  end
+
   context 'and service results to a failure' do
     before do
       resource.add_owner(current_user)
@@ -105,14 +122,5 @@ RSpec.shared_examples 'a GraphQL mutation for deleting secrets permissions' do |
     it 'does not trigger an internal event' do
       expect { post_mutation }.not_to trigger_internal_events("delete_#{resource_type}_secrets_permission")
     end
-  end
-
-  context "and #{resource_type}_secrets_manager feature flag is disabled" do
-    before do
-      resource.add_owner(current_user)
-      stub_feature_flags(feature_flag_name => false)
-    end
-
-    it_behaves_like 'a mutation on an unauthorized resource'
   end
 end

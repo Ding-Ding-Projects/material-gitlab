@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe StatusPage::IncidentSerializer do
+RSpec.describe StatusPage::IncidentSerializer, feature_category: :incident_management do
   let_it_be(:issue) { create(:issue) }
 
   shared_examples 'valid JSON schema' do |schema:|
@@ -30,8 +30,8 @@ RSpec.describe StatusPage::IncidentSerializer do
 
   describe '.represent_details' do
     let(:resource) { issue }
-    let_it_be(:user_notes) do
-      create_list(:note, 1, noteable: issue, project: issue.project)
+    let(:user_notes) do
+      build_list(:note, 1, noteable: issue, project: issue.project, created_at: Time.current)
     end
 
     let(:json_entity) do

@@ -23,7 +23,7 @@ export default {
 </script>
 
 <template>
-  <div class="related-issues-token-body">
+  <div>
     <ul class="related-items-list content-list !-gl-mx-2 !gl-py-3">
       <li
         v-for="link in resourceLinks"

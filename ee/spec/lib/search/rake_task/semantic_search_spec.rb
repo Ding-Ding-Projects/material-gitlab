@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Search::RakeTask::SemanticSearch, :silence_stdout, feature_category: :global_search do
+RSpec.describe Search::RakeTask::SemanticSearch, :silence_stdout, feature_category: :semantic_code_search do
   let(:task_executor_service) { instance_double(Search::SemanticSearch::RakeTaskExecutorService) }
 
   before do

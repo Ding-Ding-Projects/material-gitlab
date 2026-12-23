@@ -59,8 +59,9 @@ RSpec.describe WorkItems::DataSync::Widgets::Designs, feature_category: :team_pl
         :clean_gitlab_redis_shared_state do
         before do
           stub_feature_flags(prevent_cross_organization_work_item_actions: false)
-          allow(current_user).to receive(:can?).with(:read_design, work_item).and_return(true)
-          allow(current_user).to receive(:can?).with(:admin_issue, target_work_item).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :read_design, work_item).and_return(true)
+          allow(Ability).to receive(:allowed?).with(current_user, :admin_issue, target_work_item).and_return(true)
         end
 
         it 'copies designs across the otherwise-blocked organizations' do
@@ -85,8 +86,9 @@ RSpec.describe WorkItems::DataSync::Widgets::Designs, feature_category: :team_pl
 
     context "when user has permission to read designs", :clean_gitlab_redis_shared_state do
       before do
-        allow(current_user).to receive(:can?).with(:read_design, work_item).and_return(true)
-        allow(current_user).to receive(:can?).with(:admin_issue, target_work_item).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(current_user, :read_design, work_item).and_return(true)
+        allow(Ability).to receive(:allowed?).with(current_user, :admin_issue, target_work_item).and_return(true)
       end
 
       context "when target design collection copy state is not ready" do

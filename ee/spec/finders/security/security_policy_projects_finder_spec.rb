@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Security::SecurityPolicyProjectsFinder, "#execute", feature_category: :security_policy_management do
-  let_it_be(:top_level_group) { create(:group, name: "alpha") } # alpha
+  let_it_be_with_reload(:top_level_group) { create(:group, name: "alpha") } # alpha
   let_it_be(:subgroup_a) { create(:group, parent: top_level_group, name: "beta") } # alpha/beta
   let_it_be(:subgroup_b) { create(:group, parent: top_level_group, name: "gamma") } # alpha/gamma
 
@@ -43,6 +43,24 @@ RSpec.describe Security::SecurityPolicyProjectsFinder, "#execute", feature_categ
       end
     end
 
+    shared_examples "suggests projects when only the dependency firewall is enforced" do
+      context "without licensed feature but with the dependency firewall enforced" do
+        let(:feature_enabled) { false }
+
+        before do
+          stub_saas_features(dependency_firewall: true)
+          stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+          top_level_group.namespace_settings.update!(dependency_firewall_enabled: true)
+        end
+
+        it 'enforces the dependency firewall for the container' do
+          expect(::Security::PolicyAvailability.any_available?(container)).to be(true)
+        end
+
+        it { is_expected.to contain_exactly(policy_project, project_a, project_b) }
+      end
+    end
+
     context 'when searching within root container' do
       let(:params) { { search: "project", search_globally: false } }
 
@@ -50,6 +68,7 @@ RSpec.describe Security::SecurityPolicyProjectsFinder, "#execute", feature_categ
 
       include_examples "excludes archived and projects pending deletion"
       include_examples "returns early without licensed feature"
+      include_examples "suggests projects when only the dependency firewall is enforced"
 
       context 'when exceeding suggestion limit' do
         let(:suggestion_limit) { 3 }
@@ -121,6 +140,26 @@ RSpec.describe Security::SecurityPolicyProjectsFinder, "#execute", feature_categ
 
         include_examples "excludes archived and projects pending deletion"
         include_examples "returns early without licensed feature"
+      end
+
+      context 'when a matching project belongs to a different organization' do
+        let_it_be(:other_organization_group) { create(:group, :public, organization: create(:organization)) }
+        let_it_be(:other_organization_project) do
+          create(:project, :public, group: other_organization_group, path: "alpha-other-org")
+        end
+
+        it 'does not include it' do
+          expect(suggestions).not_to include(other_organization_project)
+        end
+      end
+
+      context 'with exact match from a different organization' do
+        let_it_be(:other_organization_project) { create(:project, :public, organization: create(:organization)) }
+        let(:params) { { search: other_organization_project.full_path, search_globally: true } }
+
+        it 'does not include it' do
+          expect(suggestions).not_to include(other_organization_project)
+        end
       end
     end
 

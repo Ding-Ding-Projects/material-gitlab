@@ -10,19 +10,19 @@ RSpec.describe 'Graphql known operations', :js, feature_category: :api do
     # Let's make sure we aren't receiving or leaving behind any side-effects
     # https://gitlab.com/gitlab-org/gitlab/-/jobs/1743294100
     ::Gitlab::Graphql::KnownOperations.instance_variable_set(:@default, nil)
-    ::Gitlab::Webpack::GraphqlKnownOperations.clear_memoization!
+    ::Gitlab::Rspack::GraphqlKnownOperations.clear_memoization!
 
     example.run
 
     ::Gitlab::Graphql::KnownOperations.instance_variable_set(:@default, nil)
-    ::Gitlab::Webpack::GraphqlKnownOperations.clear_memoization!
+    ::Gitlab::Rspack::GraphqlKnownOperations.clear_memoization!
   end
 
   it 'collects known Graphql operations from the code', :aggregate_failures do
     # Check that we include some arbitrary operation name we expect
     known_operations = Gitlab::Graphql::KnownOperations.default.operations.map(&:name)
 
-    expect(known_operations).to include("searchProjects")
+    expect(known_operations).to include("yourWorkGroups")
     expect(known_operations.length).to be > 20
     expect(known_operations).to all(match(%r{^[a-z]+}i))
   end

@@ -43,6 +43,17 @@ RSpec.describe 'Clearing an admin-locked GitLab Duo availability override', feat
     end
 
     context 'when the user is an admin', :enable_admin_mode do
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :lock_namespace_duo_feature do
+        let(:user) { admin }
+        let(:boundary_object) { group }
+        let(:authz_mutation) { graphql_mutation(mutation_name, mutation_params, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+
+        before_all do
+          group.add_owner(admin)
+        end
+      end
+
       it 'clears the admin-locked override' do
         request
 

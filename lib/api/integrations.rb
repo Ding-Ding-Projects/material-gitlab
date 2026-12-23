@@ -48,11 +48,14 @@ module API
     # The support for `:id/services` can be dropped if we create an API V5.
     [':id/services', ':id/integrations'].each do |path|
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         before { authenticate! }
-        before { authorize_admin_project_integrations }
+        # DELETE checks delete_integration itself, so integrations can be turned off on read-only projects.
+        # Every other verb, HEAD included, needs read_integration.
+        before { authorize! :read_integration, user_project unless request.delete? }
+        before { authorize! :update_integration, user_project if request.put? }
 
         helpers do
           def fetch_parent_resource
@@ -73,7 +76,7 @@ module API
         end
 
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
         end
         resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
           desc "Trigger a slash command for #{integration_slug}" do
@@ -82,11 +85,14 @@ module API
               { code: 401, message: 'Unauthorized' },
               { code: 404, message: 'Not found' }
             ]
+            success code: 200
             tags INTEGRATIONS_TAGS
           end
           params do
             settings.each do |setting|
+              # rubocop:disable API/ParameterType -- `setting[:type]` is a dynamic value, cop does not recognise this pattern
               requires setting[:name], type: setting[:type], desc: setting[:desc]
+              # rubocop:enable API/ParameterType
             end
           end
           route_setting :authorization, skip_granular_token_authorization: :integration_token_auth
@@ -113,12 +119,15 @@ module API
     # New API endpoints should use the `:id/integrations` path exclusively.
     ':id/integrations'.tap do |path|
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group.'
       end
 
       resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         before { authenticate! }
-        before { authorize_admin_group_integrations }
+        # DELETE checks delete_integration itself, so integrations can be turned off on read-only groups.
+        # Every other verb, HEAD included, needs read_integration.
+        before { authorize! :read_integration, user_group unless request.delete? }
+        before { authorize! :update_integration, user_group if request.put? }
 
         helpers do
           def fetch_parent_resource
@@ -135,14 +144,17 @@ module API
       failure [
         { code: 401, message: 'Unauthorized' }
       ]
+      success code: 200
       tags INTEGRATIONS_TAGS
     end
     params do
-      requires :text, type: String, desc: 'Text of the slack command'
+      requires :text, type: String, desc: 'Text of the Slack command.'
     end
     route_setting :authorization, skip_granular_token_authorization: :integration_token_auth
     post 'slack/trigger' do
-      if result = Gitlab::SlashCommands::GlobalSlackHandler.new(params).trigger
+      result = Gitlab::SlashCommands::GlobalSlackHandler.new(params).trigger
+
+      if result
         status result[:status] || 200
         present result
       else

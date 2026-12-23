@@ -1,8 +1,8 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_CREATED, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import Api from 'ee/api';
 import axios from '~/lib/utils/axios_utils';
 import { contentTypeMultipartFormData } from '~/lib/utils/headers';
-import { HTTP_STATUS_CREATED, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { VULNERABILITY_RESOLUTION_AGENT_PRIVILEGES } from '~/duo_agent_platform/constants';
 
 describe('Api', () => {
@@ -34,42 +34,6 @@ describe('Api', () => {
       const response = await Api.ldapGroups(query, provider);
 
       expect(response.data).toEqual(expectedData);
-    });
-  });
-
-  describe('policy store catalogs', () => {
-    it.each([
-      ['getPolicyTriggers', 'triggers'],
-      ['getPolicyRules', 'rules'],
-      ['getPolicyActions', 'actions'],
-    ])('%s fetches the policy store %s', async (method, resource) => {
-      const expectedData = [{ id: `some_${resource}_id`, name: 'Some name' }];
-      const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/security/policy_store/${resource}`;
-
-      mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, expectedData);
-
-      const response = await Api[method]();
-
-      expect(response.data).toEqual(expectedData);
-    });
-  });
-
-  describe('getPolicyStorePolicies', () => {
-    it('fetches the organization policies with params', async () => {
-      const expectedData = [{ id: 1, name: 'Production gate' }];
-      const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/organizations/42/security/policy_store`;
-
-      jest.spyOn(axios, 'get');
-      mock.onGet(expectedUrl).reply(HTTP_STATUS_OK, expectedData);
-
-      const response = await Api.getPolicyStorePolicies(42, {
-        trigger_type: 'deployment_requested',
-      });
-
-      expect(response.data).toEqual(expectedData);
-      expect(axios.get).toHaveBeenCalledWith(expectedUrl, {
-        params: { trigger_type: 'deployment_requested' },
-      });
     });
   });
 
@@ -211,6 +175,21 @@ describe('Api', () => {
           data: JSON.stringify(expectedPayload),
         }),
       );
+    });
+  });
+
+  describe('uploadDuoWorkflowSessionFile', () => {
+    it('POSTs the file as form data to the session files endpoint', async () => {
+      const file = new File(['x'], 'shot.png', { type: 'image/png' });
+      const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/ai/duo_workflows/workflows/698/session_files`;
+      const expectedResponse = { id: 5 };
+
+      mock.onPost(expectedUrl).replyOnce(HTTP_STATUS_CREATED, expectedResponse);
+
+      const { data } = await Api.uploadDuoWorkflowSessionFile(698, file);
+
+      expect(data).toEqual(expectedResponse);
+      expect(mock.history.post[0].data.get('file')).toEqual(file);
     });
   });
 
@@ -482,42 +461,50 @@ describe('Api', () => {
     const representedAs = 'Maintainers';
     const comment = 'comment';
 
-    it('sends an approval when approve is true', async () => {
-      mock
-        .onPost(expectedUrl, { status: 'approved', represented_as: representedAs, comment })
-        .replyOnce(HTTP_STATUS_OK);
+    describe('when approve is true', () => {
+      beforeEach(async () => {
+        mock
+          .onPost(expectedUrl, { status: 'approved', represented_as: representedAs, comment })
+          .replyOnce(HTTP_STATUS_OK);
 
-      await Api.deploymentApproval({
-        id: projectId,
-        deploymentId,
-        approve: true,
-        representedAs,
-        comment,
+        await Api.deploymentApproval({
+          id: projectId,
+          deploymentId,
+          approve: true,
+          representedAs,
+          comment,
+        });
       });
 
-      expect(mock.history.post).toHaveLength(1);
-      expect(mock.history.post[0].data).toBe(
-        JSON.stringify({ status: 'approved', represented_as: representedAs, comment }),
-      );
+      it('sends an approval', () => {
+        expect(mock.history.post).toHaveLength(1);
+        expect(mock.history.post[0].data).toBe(
+          JSON.stringify({ status: 'approved', represented_as: representedAs, comment }),
+        );
+      });
     });
 
-    it('sends a rejection when approve is false', async () => {
-      mock
-        .onPost(expectedUrl, { status: 'rejected', represented_as: representedAs, comment })
-        .replyOnce(HTTP_STATUS_OK);
+    describe('when approve is false', () => {
+      beforeEach(async () => {
+        mock
+          .onPost(expectedUrl, { status: 'rejected', represented_as: representedAs, comment })
+          .replyOnce(HTTP_STATUS_OK);
 
-      await Api.deploymentApproval({
-        id: projectId,
-        deploymentId,
-        approve: false,
-        representedAs,
-        comment,
+        await Api.deploymentApproval({
+          id: projectId,
+          deploymentId,
+          approve: false,
+          representedAs,
+          comment,
+        });
       });
 
-      expect(mock.history.post).toHaveLength(1);
-      expect(mock.history.post[0].data).toBe(
-        JSON.stringify({ status: 'rejected', represented_as: representedAs, comment }),
-      );
+      it('sends a rejection', () => {
+        expect(mock.history.post).toHaveLength(1);
+        expect(mock.history.post[0].data).toBe(
+          JSON.stringify({ status: 'rejected', represented_as: representedAs, comment }),
+        );
+      });
     });
   });
 
@@ -643,7 +630,7 @@ describe('Api', () => {
       const environment = { name: 'staging' };
       const response = {};
       const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/projects/1/protected_environments/staging`;
-      mock.onDelete(expectedUrl, environment).reply(HTTP_STATUS_OK, response);
+      mock.onDelete(expectedUrl).reply(HTTP_STATUS_OK, response);
 
       return Api.deleteProtectedEnvironment(1, 'projects', environment).then(({ data, config }) => {
         expect(data).toEqual(response);
@@ -655,7 +642,7 @@ describe('Api', () => {
       const environment = { name: 'staging' };
       const response = {};
       const expectedUrl = `${dummyUrlRoot}/api/${dummyApiVersion}/groups/1/protected_environments/staging`;
-      mock.onDelete(expectedUrl, environment).reply(HTTP_STATUS_OK, response);
+      mock.onDelete(expectedUrl).reply(HTTP_STATUS_OK, response);
 
       return Api.deleteProtectedEnvironment(1, 'groups', environment).then(({ data, config }) => {
         expect(data).toEqual(response);

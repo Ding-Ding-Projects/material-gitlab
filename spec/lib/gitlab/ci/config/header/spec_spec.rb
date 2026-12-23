@@ -285,4 +285,64 @@ RSpec.describe Gitlab::Ci::Config::Header::Spec, feature_category: :pipeline_com
       expect(config.component_value).to match_array([:name, :version])
     end
   end
+
+  describe 'inputs' do
+    let(:rules_enabled) { true }
+
+    before do
+      allow(Gitlab::AppJsonLogger).to receive(:info)
+      allow(Gitlab::Ci::Config::FeatureFlags).to receive(:enabled?) do |flag|
+        flag != :ci_validate_spec_input_rules || rules_enabled
+      end
+    end
+
+    context 'when inputs is a string' do
+      let(:spec_hash) { { inputs: 'foo' } }
+
+      it 'is invalid' do
+        expect(config).not_to be_valid
+        expect(config.errors).to include(match(/inputs config should be a hash/))
+      end
+    end
+
+    context 'when inputs is an array' do
+      let(:spec_hash) { { inputs: %w[a b] } }
+
+      it 'is invalid' do
+        expect(config).not_to be_valid
+        expect(config.errors).to include(match(/inputs config should be a hash/))
+      end
+    end
+
+    context 'when the number of inputs is above the limit' do
+      let(:limit) { Gitlab::Ci::Config::Header::Inputs::MAX_INPUTS }
+      let(:spec_hash) { { inputs: Array.new(limit + 1) { |i| [:"input_#{i}", {}] }.to_h } }
+
+      it 'is invalid' do
+        expect(config).not_to be_valid
+        expect(config.errors).to include(match(/cannot declare more than #{limit} inputs/))
+      end
+    end
+
+    context 'when a rule references an undefined input' do
+      let(:spec_hash) do
+        {
+          inputs: {
+            tier: { rules: [{ if: '$[[ inputs.undefined_input ]] == "value"', options: %w[small], default: 'small' }] }
+          }
+        }
+      end
+
+      it 'is invalid' do
+        expect(config).not_to be_valid
+        expect(config.errors).to include(match(/references undefined inputs: undefined_input/))
+      end
+
+      context 'when ci_validate_spec_input_rules is disabled' do
+        let(:rules_enabled) { false }
+
+        it { is_expected.to be_valid }
+      end
+    end
+  end
 end

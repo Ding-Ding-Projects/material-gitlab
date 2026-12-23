@@ -77,4 +77,44 @@ RSpec.describe 'Query.project(fullPath).component_versions', feature_category: :
       expect(page_info).to be_present
     end
   end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before_all do
+      project.add_developer(current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', %i[read_project read_dependency]
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      %i[read_project read_dependency] do
+      let(:skipped_data_path) { %i[project component_versions nodes version] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project component_versions] }
+    end
+
+    context 'with read_project and read_dependency' do
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: %i[read_project read_dependency].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      it 'returns the component versions', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(component_versions.pluck('id')).to match_array(
+          [component_version_1, component_version_2].map { |version| version.to_gid.to_s }
+        )
+      end
+    end
+  end
 end

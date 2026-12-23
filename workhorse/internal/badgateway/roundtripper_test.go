@@ -22,6 +22,7 @@ func TestErrorPage502(t *testing.T) {
 	tests := []struct {
 		name            string
 		devMode         bool
+		devKit          string
 		contentType     string
 		responseSnippet string
 	}{
@@ -36,10 +37,25 @@ func TestErrorPage502(t *testing.T) {
 			contentType:     "text/html",
 			responseSnippet: "This page will automatically reload",
 		},
+		{
+			name:            "development mode with GDK",
+			devMode:         true,
+			contentType:     "text/html",
+			responseSnippet: "GDK logo",
+		},
+		{
+			name:            "development mode with Caproni",
+			devMode:         true,
+			devKit:          "caproni",
+			contentType:     "text/html",
+			responseSnippet: "Caproni logo",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("WORKHORSE_DEV_KIT", tc.devKit)
+
 			req, err := http.NewRequest("GET", "/", nil)
 			require.NoError(t, err, "build request")
 

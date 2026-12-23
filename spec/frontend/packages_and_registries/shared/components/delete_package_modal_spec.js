@@ -48,7 +48,7 @@ describe('DeletePackageModal', () => {
       expect(descriptionEl.attributes('message')).toBe(wrapper.vm.$options.i18n.modalDescription);
     });
 
-    it('emits ok when modal is validate', () => {
+    it('emits ok on modal validation', () => {
       expect(wrapper.emitted().ok).toBeUndefined();
 
       findModal().vm.$emit('ok');
@@ -56,7 +56,7 @@ describe('DeletePackageModal', () => {
       expect(wrapper.emitted().ok).toHaveLength(1);
     });
 
-    it('emits cancel when modal close', () => {
+    it('emits cancel on modal close', () => {
       expect(wrapper.emitted().cancel).toBeUndefined();
 
       findModal().vm.$emit('change', false);

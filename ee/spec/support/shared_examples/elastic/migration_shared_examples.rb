@@ -44,8 +44,10 @@ RSpec.shared_examples 'migration backfills fields' do
       it 'updates all documents' do
         # track calls are batched in groups of 100
         expect(bookkeeping_service).to receive(:track!)
-          .once.and_call_original do |*tracked_refs|
+          .once.and_wrap_original do |original, *tracked_refs|
           expect(tracked_refs.count).to eq(objects.size)
+
+          original.call(*tracked_refs)
         end
 
         subject
@@ -60,9 +62,11 @@ RSpec.shared_examples 'migration backfills fields' do
         add_field_for_objects(objects[1..])
 
         expect(bookkeeping_service).to receive(:track!)
-          .once.and_call_original do |*tracked_refs|
+          .once.and_wrap_original do |original, *tracked_refs|
           expect(tracked_refs.count).to eq(1)
-          expect(::Search::Elastic::Reference.deserialize(tracked_refs.first).identifier).to eq(object.id)
+          expect(tracked_refs.first.database_id).to eq(object.id)
+
+          original.call(*tracked_refs)
         end
 
         subject
@@ -245,8 +249,10 @@ RSpec.shared_examples 'migration reindex based on schema_version' do
         context 'when all documents needs to be updated' do
           it 'updates all documents' do
             # track calls are batched in groups of 100
-            expect(bookkeeping_service).to receive(:track!).once.and_call_original do |*tracked_refs|
+            expect(bookkeeping_service).to receive(:track!).once.and_wrap_original do |original, *tracked_refs|
               expect(tracked_refs.count).to eq(objects.size)
+
+              original.call(*tracked_refs)
             end
 
             subject
@@ -269,11 +275,13 @@ RSpec.shared_examples 'migration reindex based on schema_version' do
 
           it 'only updates documents whose schema_version is old', :aggregate_failures do
             expect(bookkeeping_service).to receive(:track!)
-              .once.and_call_original do |*tracked_refs|
+              .once.and_wrap_original do |original, *tracked_refs|
               expect(tracked_refs.count).to eq(1)
-              ref = ::Search::Elastic::Reference.deserialize(tracked_refs.first)
-              expect(ref.identifier).to eq(sample_object.id)
+              ref = tracked_refs.first
+              expect(ref.database_id).to eq(sample_object.id)
               expect(ref.routing).to eq(sample_object.es_parent)
+
+              original.call(*tracked_refs)
             end
 
             subject
@@ -403,6 +411,21 @@ RSpec.shared_examples 'migration reindex based on schema_version' do
   end
 end
 
+RSpec::Matchers.define :include_mapping do |live|
+  match do |definition|
+    contains = ->(sup, sub) do
+      sup.is_a?(Hash) && sub.is_a?(Hash) && sub.all? do |key, value|
+        # Later migrations can add sub-fields to an object, so only compare the ones this migration defines.
+        value = value.slice(*sup[key].keys) if key == 'properties' && value.is_a?(Hash) && sup[key].is_a?(Hash)
+
+        sup.key?(key) && (value.is_a?(Hash) ? contains.call(sup[key], value) : sup[key] == value)
+      end
+    end
+
+    contains.call(definition, live)
+  end
+end
+
 RSpec.shared_examples 'migration adds mapping' do
   let(:migration) { described_class.new(version) }
   let(:helper) { Search::Elastic::Helper.new }
@@ -427,11 +450,26 @@ RSpec.shared_examples 'migration adds mapping' do
         allow(helper).to receive(:get_mapping).and_return({})
       end
 
-      it 'updates the issues index mappings' do
+      it 'updates the index mappings' do
         expect(helper).to receive(:update_mapping)
 
         subject
       end
+    end
+
+    # Elasticsearch omits settings left at their defaults (such as `type: object`),
+    # so every setting the live index reports must match the migration's.
+    it 'adds mappings that match the index definition' do
+      live = helper.get_mapping(index_name: migration.index_name)
+      allow(helper).to receive(:get_mapping).and_return({})
+
+      expect(helper).to receive(:update_mapping) do |mappings:, **|
+        mappings[:properties].each do |field, definition|
+          expect(definition.deep_stringify_keys).to include_mapping(live[field.to_s])
+        end
+      end
+
+      subject
     end
   end
 
@@ -455,6 +493,7 @@ RSpec.shared_examples 'migration creates a new index' do |version, klass|
 
   before do
     allow(subject).to receive(:helper).and_return(helper)
+    allow(helper).to receive(:index_exists?).and_return(false)
   end
 
   subject { described_class.new(version) }
@@ -537,6 +576,7 @@ end
 RSpec.shared_examples 'migration reindexes all data' do
   let(:migration) { described_class.new(version) }
   let(:klass) { objects.first.class }
+  let(:create_objects_for_query_count) { ->(count) { create_list(factory_name, count) } }
 
   before do
     stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
@@ -562,7 +602,7 @@ RSpec.shared_examples 'migration reindexes all data' do
     end
 
     it 'avoids N+1 queries', :use_sql_query_cache do
-      create_list(factory_name, 1)
+      create_objects_for_query_count.call(1)
       ensure_elasticsearch_index!
 
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) { migration.migrate }
@@ -570,7 +610,7 @@ RSpec.shared_examples 'migration reindexes all data' do
       klass.delete_all
       migration.set_migration_state(migration.migration_state.keys.index_with { nil })
 
-      create_list(factory_name, 3)
+      create_objects_for_query_count.call(3)
       ensure_elasticsearch_index!
 
       expect { migration.migrate }.to issue_same_number_of_queries_as(control)
@@ -602,22 +642,20 @@ RSpec.shared_examples 'migration reindexes all data' do
 
     describe 'migration process' do
       before do
-        stub_ee_application_setting(elasticsearch_limit_indexing?: true)
         migration.set_migration_state(current_id: 0)
       end
 
       it 'respects the limiting setting' do
-        if migration.respect_limited_indexing?
+        stub_ee_application_setting(elasticsearch_limit_indexing?: true)
 
-          allow(klass).to receive(:maintaining_elasticsearch?).and_return(false)
-          expected_count = 0
-        else
-          expected_count = objects.size
-        end
+        # No namespace or project is selected for indexing, so the real filter drops every record.
+        expected_count = migration.respect_limited_indexing? ? 0 : objects.size
 
         expect(::Elastic::ProcessInitialBookkeepingService).to receive(:track!)
-          .once.and_call_original do |*tracked_refs|
+          .once.and_wrap_original do |original, *tracked_refs|
           expect(tracked_refs.count).to eq(expected_count)
+
+          original.call(*tracked_refs)
         end
 
         subject
@@ -629,8 +667,10 @@ RSpec.shared_examples 'migration reindexes all data' do
 
       it 'updates all documents' do
         expect(::Elastic::ProcessInitialBookkeepingService).to receive(:track!)
-          .once.and_call_original do |*tracked_refs|
+          .once.and_wrap_original do |original, *tracked_refs|
           expect(tracked_refs.count).to eq(objects.size)
+
+          original.call(*tracked_refs)
         end
 
         subject

@@ -2,6 +2,10 @@ import { editor as monacoEditor, Uri } from 'monaco-editor';
 import { defaultEditorOptions } from '~/ide/lib/editor_options';
 import languages from '~/ide/lib/languages';
 import { registerLanguages } from '~/ide/utils';
+import {
+  listenSystemColorSchemeChange,
+  removeListenerSystemColorSchemeChange,
+} from '~/lib/utils/css_utils';
 import { joinPaths } from '~/lib/utils/url_utility';
 import { uuids } from '~/lib/utils/uuids';
 import { __, s__, sprintf } from '~/locale';
@@ -67,6 +71,7 @@ export default class SourceEditor {
     };
 
     setupEditorTheme();
+    listenSystemColorSchemeChange(setupEditorTheme);
 
     registerLanguages(...languages);
   }
@@ -187,6 +192,7 @@ export default class SourceEditor {
    * Automatically disposes all the instances registered for this editor
    */
   dispose() {
+    removeListenerSystemColorSchemeChange(setupEditorTheme);
     this.instances.forEach((instance) => instance.dispose());
   }
 }

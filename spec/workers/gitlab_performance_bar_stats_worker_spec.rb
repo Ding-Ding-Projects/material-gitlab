@@ -8,7 +8,7 @@ RSpec.describe GitlabPerformanceBarStatsWorker, feature_category: :performance_t
   subject(:worker) { described_class.new }
 
   describe '#perform' do
-    let(:redis) { double(Gitlab::Redis::SharedState) }
+    let(:redis) { instance_double(Redis) }
 
     before do
       expect(Gitlab::Redis::Cache).to receive(:with).and_yield(redis)

@@ -4,12 +4,12 @@ require 'fast_spec_helper'
 require 'rspec-parameterized'
 require 'tsort'
 
-RSpec.describe Gitlab::Ci::Variables::Collection::Sort do
+RSpec.describe Gitlab::Ci::Variables::Collection::Sort, feature_category: :pipeline_composition do
   describe '#initialize with non-Collection value' do
-    subject { described_class.new([]) }
+    subject(:sort) { described_class.new([]) }
 
     it 'raises ArgumentError' do
-      expect { subject }.to raise_error(ArgumentError, /Collection object was expected/)
+      expect { sort }.to raise_error(ArgumentError, /Collection object was expected/)
     end
   end
 
@@ -61,18 +61,18 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Sort do
       with_them do
         let(:collection) { Gitlab::Ci::Variables::Collection.new(variables) }
 
-        subject { Gitlab::Ci::Variables::Collection::Sort.new(collection) }
+        subject(:sort) { Gitlab::Ci::Variables::Collection::Sort.new(collection) }
 
         it 'errors matches expected errors' do
-          expect(subject.errors).to eq(expected_errors)
+          expect(sort.errors).to eq(expected_errors)
         end
 
         it 'valid? matches expected errors' do
-          expect(subject.valid?).to eq(expected_errors.nil?)
+          expect(sort.valid?).to eq(expected_errors.nil?)
         end
 
         it 'does not raise' do
-          expect { subject }.not_to raise_error
+          expect { sort }.not_to raise_error
         end
       end
     end
@@ -148,10 +148,10 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Sort do
       with_them do
         let(:collection) { Gitlab::Ci::Variables::Collection.new(variables) }
 
-        subject { Gitlab::Ci::Variables::Collection::Sort.new(collection).tsort }
+        subject(:tsort) { Gitlab::Ci::Variables::Collection::Sort.new(collection).tsort }
 
         it 'returns correctly sorted variables' do
-          expect(subject.pluck(:key)).to eq(result)
+          expect(tsort.pluck(:key)).to eq(result)
         end
       end
     end
@@ -167,10 +167,10 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Sort do
 
       let(:collection) { Gitlab::Ci::Variables::Collection.new(variables) }
 
-      subject { described_class.new(collection).tsort }
+      subject(:tsort) { described_class.new(collection).tsort }
 
       it 'raises TSort::Cyclic' do
-        expect { subject }.to raise_error(TSort::Cyclic)
+        expect { tsort }.to raise_error(TSort::Cyclic)
       end
     end
 
@@ -201,6 +201,28 @@ RSpec.describe Gitlab::Ci::Variables::Collection::Sort do
             { 'PROJECT_VAR'          => '$SUBGROUP_VAR' }
           ])
       end
+    end
+  end
+
+  describe 'graph traversal' do
+    let(:variables) do
+      [
+        { key: 'variable', value: 'value' },
+        { key: 'variable2', value: 'result2' },
+        { key: 'variable3', value: 'key$variable$variable2' }
+      ]
+    end
+
+    let(:collection) { Gitlab::Ci::Variables::Collection.new(variables) }
+
+    subject(:sort) { described_class.new(collection) }
+
+    it 'walks the dependency graph once for both the errors and the order' do
+      # tsort_each_node enumerates the collection once per walk of the dependency graph
+      expect(sort).to receive(:tsort_each_node).once.and_call_original
+
+      expect(sort.errors).to be_nil
+      expect(sort.tsort.pluck(:key)).to eq(%w[variable variable2 variable3])
     end
   end
 end

@@ -1,4 +1,4 @@
-- destination_group = current_user.can?(:read_group, source_user.namespace) ? link_to(source_user.namespace.name, group_path(source_user.namespace)) : source_user.namespace.name
+- destination_group = can?(current_user, :read_group, source_user.namespace) ? link_to(source_user.namespace.name, group_path(source_user.namespace)) : source_user.namespace.name
 
 = render Pajamas::AlertComponent.new(variant: :success, title: s_('UserMapping|Reassignment approved'), alert_options: { class: 'gl-mt-4' }) do |c|
   - c.with_body do
@@ -9,7 +9,7 @@
     source_hostname: source_user.source_hostname,
     destination_group: destination_group)
   - c.with_actions do
-    = render Pajamas::ButtonComponent.new(variant: :default,
+    = render Pajamas::ButtonComponent.new(size: :small, variant: :default,
       href: help_page_path('user/import/mapping/reassignment.md', anchor: 'accept-contribution-reassignment'),
       button_options: { class: 'deferred-link gl-alert-action', rel: 'noreferrer noopener' }, target: '_blank') do
       = _('Learn more')

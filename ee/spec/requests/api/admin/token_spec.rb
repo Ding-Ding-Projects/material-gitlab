@@ -43,6 +43,7 @@ RSpec.describe API::Admin::Token, :aggregate_failures, feature_category: :system
 
             expect(json_response.keys).to include('id', 'created_at', 'group_id', 'organization_id')
             expect(json_response['organization_id']).to eq(organization.id)
+            expect(json_response['group_id']).to be_nil
           end
         end
 

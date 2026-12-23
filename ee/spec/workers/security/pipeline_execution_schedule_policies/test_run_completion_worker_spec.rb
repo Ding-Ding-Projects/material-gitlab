@@ -7,7 +7,17 @@ RSpec.describe Security::PipelineExecutionSchedulePolicies::TestRunCompletionWor
   let_it_be(:pipeline) { create(:ci_pipeline) }
   let_it_be(:test_run) { create(:security_pipeline_execution_policy_test_run, pipeline: pipeline, state: :running) }
 
-  let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: status }) }
+  let(:event) do
+    Ci::PipelineFinishedEvent.new(
+      data: {
+        pipeline_id: pipeline.id,
+        status: status,
+        source: 'push',
+        partition_id: pipeline.partition_id
+      }
+    )
+  end
+
   let(:status) { 'success' }
 
   subject(:perform) { consume_event(subscriber: described_class, event: event) }
@@ -58,7 +68,16 @@ RSpec.describe Security::PipelineExecutionSchedulePolicies::TestRunCompletionWor
     context 'when test run state is already complete' do
       let(:pipeline) { create(:ci_pipeline) }
       let(:test_run) { create(:security_pipeline_execution_policy_test_run, pipeline: pipeline, state: :complete) }
-      let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: status }) }
+      let(:event) do
+        Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: pipeline.id,
+            status: status,
+            source: 'push',
+            partition_id: pipeline.partition_id
+          }
+        )
+      end
 
       it 'does not broadcast subscription update' do
         expect(::GraphqlTriggers).not_to receive(:security_policy_schedule_test_run_updated)
@@ -71,7 +90,16 @@ RSpec.describe Security::PipelineExecutionSchedulePolicies::TestRunCompletionWor
       let(:status) { 'failed' }
       let(:pipeline) { create(:ci_pipeline) }
       let(:test_run) { create(:security_pipeline_execution_policy_test_run, pipeline: pipeline, state: :failed) }
-      let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: status }) }
+      let(:event) do
+        Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: pipeline.id,
+            status: status,
+            source: 'push',
+            partition_id: pipeline.partition_id
+          }
+        )
+      end
 
       it 'does not broadcast subscription update' do
         expect(::GraphqlTriggers).not_to receive(:security_policy_schedule_test_run_updated)
@@ -87,7 +115,16 @@ RSpec.describe Security::PipelineExecutionSchedulePolicies::TestRunCompletionWor
         create(:security_pipeline_execution_policy_test_run, pipeline: pipeline, state: :creating)
       end
 
-      let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: status }) }
+      let(:event) do
+        Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: pipeline.id,
+            status: status,
+            source: 'push',
+            partition_id: pipeline.partition_id
+          }
+        )
+      end
 
       it 'marks the test run as failed using mark_as_failed!' do
         expect { perform }.to change { test_run.reload.state }.from('creating').to('failed')
@@ -106,7 +143,16 @@ RSpec.describe Security::PipelineExecutionSchedulePolicies::TestRunCompletionWor
         create(:security_pipeline_execution_policy_test_run, pipeline: pipeline, state: :creating)
       end
 
-      let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: status }) }
+      let(:event) do
+        Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: pipeline.id,
+            status: status,
+            source: 'push',
+            partition_id: pipeline.partition_id
+          }
+        )
+      end
 
       it 'marks the test run as complete' do
         expect { perform }.to change { test_run.reload.state }.from('creating').to('complete')
@@ -120,7 +166,16 @@ RSpec.describe Security::PipelineExecutionSchedulePolicies::TestRunCompletionWor
     end
 
     context 'when test run does not exist' do
-      let(:event) { Ci::PipelineFinishedEvent.new(data: { pipeline_id: non_existing_record_id, status: status }) }
+      let(:event) do
+        Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: non_existing_record_id,
+            status: status,
+            source: 'push',
+            partition_id: pipeline.partition_id
+          }
+        )
+      end
 
       it 'logs an error and does not raise' do
         expect(Gitlab::AppLogger)

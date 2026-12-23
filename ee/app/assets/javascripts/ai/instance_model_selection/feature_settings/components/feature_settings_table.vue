@@ -1,5 +1,5 @@
 <script>
-import { GlExperimentBadge } from '@gitlab/ui';
+import { GlExperimentBadge, GlTooltipDirective } from '@gitlab/ui';
 import BaseFeatureSettingsTable from 'ee/ai/shared/feature_settings/base_feature_settings_table.vue';
 import { s__ } from '~/locale';
 import {
@@ -7,52 +7,64 @@ import {
   FEATURE_SETTINGS_VARIABLE_LOADER_WIDTHS,
 } from 'ee/ai/shared/feature_settings/constants';
 import { RELEASE_STATES } from 'ee/ai/instance_model_selection/constants';
-import AvailableModelsRow from 'ee/ai/shared/feature_settings/available_models_row.vue';
+import ModelAllowListCell from 'ee/ai/shared/feature_settings/model_allow_list_cell.vue';
+import {
+  buildAutoModelOption,
+  formatDefaultModelData,
+  getUnavailablePinnedModelName,
+  isDuoDeveloperAutoRouted,
+} from 'ee/ai/shared/utils/model_selection_utils';
 import { PROVIDERS } from '../constants';
 import ModelAllowListSelector from './model_allow_list_selector.vue';
 import ModelSelector from './model_selector.vue';
-import DuoSelfHostedBatchSettingsUpdater from './batch_settings_updater.vue';
 
 const SUB_FEATURE_FIELD = {
-  key: 'sub_feature',
+  key: 'title',
   label: s__('AdminAIPoweredFeatures|Feature'),
-  thClass: 'gl-w-1/3',
+  thClass: 'gl-w-full',
+  loaderClass: 'gl-w-48 [&_svg]:gl-w-full',
   loaderWidths: FEATURE_SETTINGS_VARIABLE_LOADER_WIDTHS,
+  sortable: true,
+};
+
+// No loader: the column is only shown once both queries have loaded.
+const MANAGED_BY_FIELD = {
+  key: 'managedBy',
+  label: s__('AdminAIPoweredFeatures|Managed by'),
+  thClass: 'gl-whitespace-nowrap',
+  sortable: true,
 };
 
 const MODEL_FIELD = {
-  key: 'model_name',
+  key: 'model',
   label: s__('AdminAIPoweredFeatures|Model'),
-  thClass: 'gl-w-1/3',
+  thClass: 'gl-w-34 lg:gl-w-48',
+  loaderClass: 'gl-w-34 [&_svg]:gl-w-full lg:gl-w-48',
   loaderWidths: [FEATURE_SETTINGS_FIXED_LOADER_WIDTH],
+  sortable: true,
 };
 
 const DEFAULT_MODEL_FIELD = {
   ...MODEL_FIELD,
   label: s__('AdminAIPoweredFeatures|Default model'),
-};
-
-const BATCH_MODEL_UPDATE_FIELD = {
-  key: 'batch_model_update',
-  label: s__('AdminAIPoweredFeatures|Apply to all sub-features'),
-  thClass: 'gl-hidden gl-w-1/3',
-};
-
-const AVAILABLE_MODELS_FIELD = {
-  key: 'available_models',
-  label: s__('AdminAIPoweredFeatures|Available models'),
   thClass: 'gl-w-1/3',
+  sortable: false,
 };
 
 export default {
   name: 'FeatureSettingsTable',
   components: {
-    AvailableModelsRow,
+    ModelAllowListCell,
     BaseFeatureSettingsTable,
     GlExperimentBadge,
-    DuoSelfHostedBatchSettingsUpdater,
     ModelAllowListSelector,
     ModelSelector,
+  },
+  directives: {
+    GlTooltip: GlTooltipDirective,
+  },
+  inject: {
+    autoRoutingEnabled: { default: false },
   },
   props: {
     featureSettings: {
@@ -63,7 +75,12 @@ export default {
       type: Boolean,
       required: true,
     },
-    hasMixedSources: {
+    showManagedByColumn: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    batchUpdateIsSaving: {
       type: Boolean,
       required: false,
       default: false,
@@ -76,7 +93,6 @@ export default {
   },
   data() {
     return {
-      batchUpdateIsSaving: false,
       savingFeatures: {},
       activeFeature: null,
       isAllowlistModalVisible: false,
@@ -84,18 +100,72 @@ export default {
   },
   computed: {
     tableFields() {
-      return this.showAvailableModelsField
-        ? [SUB_FEATURE_FIELD, DEFAULT_MODEL_FIELD, AVAILABLE_MODELS_FIELD]
-        : [SUB_FEATURE_FIELD, MODEL_FIELD, BATCH_MODEL_UPDATE_FIELD];
+      return [
+        SUB_FEATURE_FIELD,
+        ...(this.showManagedByColumn ? [MANAGED_BY_FIELD] : []),
+        this.showAvailableModelsField ? DEFAULT_MODEL_FIELD : MODEL_FIELD,
+      ];
+    },
+    tableItems() {
+      return this.featureSettings.map((item) => ({
+        ...item,
+        model: this.modelName(item),
+        managedBy: this.managedByText(item)?.label ?? '',
+      }));
     },
     activeFeatureSetting() {
       return this.featureSettings.find((fs) => fs.feature === this.activeFeature) ?? null;
     },
   },
   methods: {
-    showModal(item) {
-      this.activeFeature = item.feature;
-      this.isAllowlistModalVisible = true;
+    isSelfHosted({ provider }) {
+      return provider === PROVIDERS.SELF_HOSTED;
+    },
+    isGitlabManaged({ provider, gitlabModel, defaultGitlabModel }) {
+      const isGitlabModelSelected = provider === PROVIDERS.VENDORED && gitlabModel?.ref;
+      // With no explicit model, the feature falls back to the GitLab default model.
+      const isGitlabDefaultModelSelected =
+        defaultGitlabModel &&
+        ((provider === PROVIDERS.VENDORED && !gitlabModel) || provider === PROVIDERS.UNASSIGNED);
+
+      return Boolean(isGitlabModelSelected || isGitlabDefaultModelSelected);
+    },
+    managedByText(item) {
+      if (this.isSelfHosted(item)) {
+        return {
+          label: s__('AdminAIPoweredFeatures|Self-hosted'),
+          tooltip: s__(
+            'AdminSelfHostedModels|This feature is using a self-hosted model, deployed on your own infrastructure.',
+          ),
+        };
+      }
+      if (this.isGitlabManaged(item)) {
+        return {
+          label: s__('AdminAIPoweredFeatures|GitLab-managed'),
+          tooltip: s__(
+            'AdminSelfHostedModels|This feature is using a GitLab-managed model, external to your infrastructure.',
+          ),
+        };
+      }
+
+      return null;
+    },
+    modelName(item) {
+      if (item.provider === PROVIDERS.DISABLED) return s__('AdminAIPoweredFeatures|Disabled');
+
+      const selectedName = item.selfHostedModel?.name ?? item.gitlabModel?.name;
+      if (selectedName) return selectedName;
+
+      if (isDuoDeveloperAutoRouted(this.autoRoutingEnabled, item.feature)) {
+        return buildAutoModelOption().text;
+      }
+
+      return item.defaultGitlabModel ? formatDefaultModelData(item.defaultGitlabModel).text : '';
+    },
+    unavailablePinnedModelName({ provider, pinnedGitlabModel, validGitlabModels }) {
+      if (provider !== PROVIDERS.VENDORED) return null;
+
+      return getUnavailablePinnedModelName(pinnedGitlabModel, validGitlabModels?.nodes);
     },
     getBadgeType(releaseState) {
       if (releaseState === RELEASE_STATES.BETA) {
@@ -107,9 +177,6 @@ export default {
 
       return '';
     },
-    updateBatchSavingState(state) {
-      this.batchUpdateIsSaving = state;
-    },
     canConfigureAvailableModels(feature) {
       if (!this.showAvailableModelsField) return false;
 
@@ -119,6 +186,14 @@ export default {
 
       return (isVendored || isUnassignedWithDefault) && Boolean(feature.allowList);
     },
+    isConfigureButtonDisabled(item) {
+      return this.savingFeatures[item.feature] || !this.canConfigureAvailableModels(item);
+    },
+    showModal(item) {
+      if (this.savingFeatures[item.feature]) return;
+      this.activeFeature = item.feature;
+      this.isAllowlistModalVisible = true;
+    },
     onSave(feature, isSaving) {
       this.savingFeatures = { ...this.savingFeatures, [feature]: isSaving };
     },
@@ -127,12 +202,8 @@ export default {
 </script>
 <template>
   <div>
-    <base-feature-settings-table
-      :fields="tableFields"
-      :items="featureSettings"
-      :is-loading="isLoading"
-    >
-      <template #cell(sub_feature)="{ item }">
+    <base-feature-settings-table :fields="tableFields" :items="tableItems" :is-loading="isLoading">
+      <template #cell(title)="{ item }">
         <span>{{ item.title }}</span>
         <gl-experiment-badge
           v-if="getBadgeType(item.releaseState)"
@@ -141,32 +212,34 @@ export default {
           :type="getBadgeType(item.releaseState)"
         />
       </template>
-      <template #cell(model_name)="{ item }">
-        <model-selector
-          :ai-feature-setting="item"
-          :batch-update-is-saving="batchUpdateIsSaving"
-          :has-mixed-sources="hasMixedSources"
-          @update:is-saving="(value) => onSave(item.feature, value)"
-        />
+      <template #cell(managedBy)="{ item }">
+        <button
+          v-if="item.managedBy"
+          v-gl-tooltip="managedByText(item).tooltip"
+          :aria-label="`${item.managedBy}. ${managedByText(item).tooltip}`"
+          type="button"
+          class="gl-whitespace-nowrap gl-border-0 gl-bg-transparent gl-p-0 gl-text-default gl-underline gl-decoration-dotted gl-underline-offset-4"
+          data-testid="managed-by-cell"
+        >
+          {{ item.managedBy }}
+        </button>
       </template>
-
-      <template #cell(available_models)="{ item }">
-        <available-models-row
-          :disabled="!canConfigureAvailableModels(item)"
-          :is-loading="savingFeatures[item.feature]"
-          :allow-list="item.allowList"
-          @click="showModal(item)"
-        />
-      </template>
-
-      <template #cell(batch_model_update)="{ item }">
-        <duo-self-hosted-batch-settings-updater
-          v-if="!isLoading && featureSettings.length > 1"
-          class="gl-float-right"
-          :ai-feature-settings="featureSettings"
-          :selected-feature-setting="item"
-          @update-batch-saving-state="updateBatchSavingState"
-        />
+      <template #cell(model)="{ item }">
+        <div class="gl-flex gl-flex-col gl-gap-2">
+          <model-selector
+            :ai-feature-setting="item"
+            :batch-update-is-saving="batchUpdateIsSaving"
+            :unavailable-model-name="unavailablePinnedModelName(item)"
+            @update:is-saving="(value) => onSave(item.feature, value)"
+          />
+          <model-allow-list-cell
+            v-if="showAvailableModelsField"
+            :disabled="isConfigureButtonDisabled(item)"
+            :is-loading="savingFeatures[item.feature]"
+            :allow-list="item.allowList"
+            @click="showModal(item)"
+          />
+        </div>
       </template>
     </base-feature-settings-table>
     <model-allow-list-selector

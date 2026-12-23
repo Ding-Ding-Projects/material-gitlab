@@ -1,3 +1,4 @@
+import { defineAsyncComponent } from 'vue';
 import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 
 import {
@@ -19,19 +20,40 @@ export const getComponentNameForType = (reportType) =>
   `ReportType${capitalizeFirstCharacter(reportType)}`;
 
 export const REPORT_COMPONENTS = {
-  [getComponentNameForType(REPORT_TYPE_LIST)]: () => import('./report_type_list.vue'),
-  [getComponentNameForType(REPORT_TYPE_URL)]: () => import('./report_type_url.vue'),
-  [getComponentNameForType(REPORT_TYPE_DIFF)]: () => import('./report_type_diff.vue'),
-  [getComponentNameForType(REPORT_TYPE_NAMED_LIST)]: () => import('./report_type_named_list.vue'),
-  [getComponentNameForType(REPORT_TYPE_TEXT)]: () => import('./report_type_value.vue'),
-  [getComponentNameForType(REPORT_TYPE_VALUE)]: () => import('./report_type_value.vue'),
-  [getComponentNameForType(REPORT_TYPE_MODULE_LOCATION)]: () =>
-    import('./report_type_module_location.vue'),
-  [getComponentNameForType(REPORT_TYPE_FILE_LOCATION)]: () =>
-    import('./report_type_file_location.vue'),
-  [getComponentNameForType(REPORT_TYPE_TABLE)]: () => import('./report_type_table.vue'),
-  [getComponentNameForType(REPORT_TYPE_CODE)]: () => import('./report_type_code.vue'),
-  [getComponentNameForType(REPORT_TYPE_MARKDOWN)]: () =>
-    import('~/vue_shared/components/markdown/markdown_content.vue'),
-  [getComponentNameForType(REPORT_TYPE_COMMIT)]: () => import('./report_type_commit.vue'),
+  [getComponentNameForType(REPORT_TYPE_LIST)]: defineAsyncComponent(
+    () => import('./report_type_list.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_URL)]: defineAsyncComponent(
+    () => import('./report_type_url.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_DIFF)]: defineAsyncComponent(
+    () => import('./report_type_diff.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_NAMED_LIST)]: defineAsyncComponent(
+    () => import('./report_type_named_list.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_TEXT)]: defineAsyncComponent(
+    () => import('./report_type_value.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_VALUE)]: defineAsyncComponent(
+    () => import('./report_type_value.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_MODULE_LOCATION)]: defineAsyncComponent(
+    () => import('./report_type_module_location.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_FILE_LOCATION)]: defineAsyncComponent(
+    () => import('./report_type_file_location.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_TABLE)]: defineAsyncComponent(
+    () => import('./report_type_table.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_CODE)]: defineAsyncComponent(
+    () => import('./report_type_code.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_MARKDOWN)]: defineAsyncComponent(
+    () => import('~/vue_shared/components/markdown/markdown_content.vue'),
+  ),
+  [getComponentNameForType(REPORT_TYPE_COMMIT)]: defineAsyncComponent(
+    () => import('./report_type_commit.vue'),
+  ),
 };

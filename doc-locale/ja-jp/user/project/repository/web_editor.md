@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Webエディタを使用すると、GitLab UIで直接、テキストファイルを作成、アップロード、編集できます。
 title: Webエディタ
 ---
@@ -327,4 +327,4 @@ Webエディタは[Monaco Editor](https://github.com/microsoft/monaco-editor)を
   - [デフォルトブランチ](branches/default.md)
   - [保護ブランチ](branches/protected.md)
 - [Web IDE](../web_ide/_index.md)
-- [ファイルツリーブラウザー](files/file_tree_browser.md)
+- [ファイルツリーブラウザ](files/file_tree_browser.md)

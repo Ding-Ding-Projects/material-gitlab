@@ -1,7 +1,6 @@
 <script>
 import { GlButton, GlEmptyState } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import Tracking from '~/tracking';
 import {
   EMPTY_STATE_TITLE,
   EMPTY_STATE_DESCRIPTION,
@@ -17,13 +16,11 @@ export default {
     GlButton,
     GlEmptyState,
   },
-  mixins: [Tracking.mixin()],
   inject: ['newValueStreamPath'],
   props: {
     hasDateRangeError: {
       type: Boolean,
       required: true,
-      default: false,
     },
     emptyStateSvgPath: {
       type: String,
@@ -32,7 +29,6 @@ export default {
     canEdit: {
       type: Boolean,
       required: true,
-      default: false,
     },
   },
   computed: {

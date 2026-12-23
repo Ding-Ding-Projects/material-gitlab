@@ -71,12 +71,6 @@ RSpec.describe Geo::SystemCheck::GeoDatabaseConfiguredCheck, :silence_stdout, fe
     allow(::Gitlab::Geo).to receive(:geo_database_configured?).and_return(configured)
     allow(::Geo::TrackingBase).to receive_message_chain(:connection, :active?).and_return(active)
 
-    pending_migrations = tables_missing ? [Struct.new('Migration', :version).new('20250101000000')] : []
-
-    allow(::Geo::TrackingBase).to receive_message_chain(:connection, :pool, :migration_context, :migrations)
-                                    .and_return(pending_migrations)
-    allow(::Geo::TrackingBase::SchemaMigration).to receive(:table_exists?).and_return(false)
-
     if select_value == 1
       allow(::Geo::TrackingBase).to receive_message_chain(:connection, :select_value).and_return(select_value)
     else
@@ -84,7 +78,10 @@ RSpec.describe Geo::SystemCheck::GeoDatabaseConfiguredCheck, :silence_stdout, fe
     end
 
     allow_next_instance_of(::Gitlab::Geo::HealthCheck) do |health_check|
-      allow(health_check).to receive(:reusing_existing_tracking_database?).and_return(!fresh)
+      allow(health_check).to receive_messages(
+        tracking_database_needs_migration?: tables_missing,
+        reusing_existing_tracking_database?: !fresh
+      )
     end
   end
 end

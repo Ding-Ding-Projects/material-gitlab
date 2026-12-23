@@ -1,9 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { mount } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
 import { GlDisclosureDropdown } from '@gitlab/ui';
+import { mountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { globalAccessorPlugin } from '~/pinia/plugins';
@@ -20,15 +20,17 @@ Vue.use(VueApollo);
 const MOCK_MR_ID = 1;
 const MOCK_MR_GQL_ID = convertToGraphQLId(TYPENAME_MERGE_REQUEST, MOCK_MR_ID);
 
-const createMockStackItem = (id) => ({
+const createMockStackItem = (id, diffStatsSummary = {}) => ({
   id: convertToGraphQLId(TYPENAME_MERGE_REQUEST, id),
   text: `Merge request ${id}`,
   href: `/group/project/-/merge_requests/${id}`,
+  targetBranch: id === 1 ? 'release' : `feature-${id - 1}`,
   createdAt: '2024-01-01T00:00:00Z',
   diffStatsSummary: {
     fileCount: 1,
     additions: 10,
     deletions: 10,
+    ...diffStatsSummary,
   },
 });
 
@@ -56,7 +58,10 @@ describe('StackDropdown', () => {
 
     useNotes().noteableData.id = mrId;
 
-    wrapper = mount(StackDropdown, { apolloProvider, pinia, provide: { defaultBranch: 'main' } });
+    wrapper = mountExtended(StackDropdown, {
+      apolloProvider,
+      global: { plugins: [pinia] },
+    });
   };
 
   beforeEach(() => {
@@ -78,8 +83,6 @@ describe('StackDropdown', () => {
     });
 
     it('does not render the dropdown', () => {
-      createComponent();
-
       expect(findDropdown().exists()).toBe(false);
     });
   });
@@ -103,19 +106,54 @@ describe('StackDropdown', () => {
     });
   });
 
+  describe('footer', () => {
+    it.each([1, 2, 3])(
+      'shows the target branch of the bottom merge request in the footer from merge request %i',
+      async (mrId) => {
+        createComponent({ mrId });
+        await waitForPromises();
+
+        expect(wrapper.text()).toContain('Bottom of stack merges into release first.');
+      },
+    );
+  });
+
   describe('toggle text', () => {
-    it.each`
+    describe.each`
       mrId | expectedText
       ${1} | ${'1 of 3'}
       ${2} | ${'2 of 3'}
       ${3} | ${'3 of 3'}
-    `(
-      'shows "$expectedText" when current MR is at position $mrId',
-      async ({ mrId, expectedText }) => {
+    `('when current MR is at position $mrId', ({ mrId, expectedText }) => {
+      beforeEach(async () => {
         createComponent({ mrId });
         await waitForPromises();
+      });
 
+      it(`shows "${expectedText}"`, () => {
         expect(findToggleButton().text()).toContain(expectedText);
+      });
+    });
+  });
+
+  describe('diff stats', () => {
+    const findAdditions = () => wrapper.findByTestId('diff-stats-additions');
+    const findDeletions = () => wrapper.findByTestId('diff-stats-deletions');
+
+    it.each`
+      additions | deletions | added    | removed
+      ${10}     | ${5}      | ${true}  | ${true}
+      ${10}     | ${0}      | ${true}  | ${false}
+      ${0}      | ${5}      | ${false} | ${true}
+      ${0}      | ${0}      | ${false} | ${false}
+    `(
+      'shows only non-zero line changes for $additions additions and $deletions deletions',
+      async ({ additions, deletions, added, removed }) => {
+        createComponent({ stack: [createMockStackItem(1, { additions, deletions })] });
+        await waitForPromises();
+
+        expect(findAdditions().exists()).toBe(added);
+        expect(findDeletions().exists()).toBe(removed);
       },
     );
   });

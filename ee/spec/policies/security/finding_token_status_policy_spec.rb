@@ -15,15 +15,17 @@ RSpec.describe Security::FindingTokenStatusPolicy, feature_category: :secret_det
     stub_licensed_features(security_dashboard: true)
   end
 
+  it { is_expected.to delegate_to(Security::FindingPolicy) }
+
   context 'when user has project access' do
     before_all do
       project.add_developer(user)
     end
 
-    it { is_expected.to be_allowed(:read_finding_token_status) }
+    it { expect_allowed(:read_finding_token_status) }
   end
 
   context 'when user does not have project access' do
-    it { is_expected.to be_disallowed(:read_finding_token_status) }
+    it { expect_disallowed(:read_finding_token_status) }
   end
 end

@@ -173,17 +173,17 @@ export default {
         <div class="gl-grow gl-self-center" data-testid="report-code-text">
           <div class="gl-flex gl-items-center">
             <p class="gl-m-0 gl-leading-normal">{{ headerText }}</p>
-            <slot :name="slotName"></slot>
+            <slot :name="slotName" />
             <help-popover
               v-if="hasPopover"
               :options="popoverOptions"
               class="gl-ml-2 gl-inline-flex"
             />
           </div>
-          <slot name="sub-heading"></slot>
+          <slot name="sub-heading" />
         </div>
 
-        <slot name="action-buttons" :is-collapsible="isCollapsible"></slot>
+        <slot name="action-buttons" :is-collapsible="isCollapsible" />
 
         <div v-if="isCollapsible" class="gl-border-l gl-ml-3 gl-border-l-section gl-pl-3">
           <gl-button

@@ -4,6 +4,7 @@ module Types
   module Cd
     class ApplicationLinkType < ::Types::BaseObject
       graphql_name 'CdApplicationLink'
+      feature_category :continuous_delivery
       description 'Continuous deployment application link.'
 
       connection_type_class Types::CountableConnectionType

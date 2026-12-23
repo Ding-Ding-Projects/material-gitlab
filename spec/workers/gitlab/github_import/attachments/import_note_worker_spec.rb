@@ -8,8 +8,8 @@ RSpec.describe Gitlab::GithubImport::Attachments::ImportNoteWorker, feature_cate
   let(:import_state) { create(:import_state, :started) }
   let(:project) { create(:project, import_state: import_state) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
-  let(:importer) { instance_double('Gitlab::GithubImport::Importer::NoteAttachmentsImporter') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
+  let(:importer) { instance_double(Gitlab::GithubImport::Importer::NoteAttachmentsImporter) }
   let(:note_hash) do
     {
       'record_db_id' => rand(100),

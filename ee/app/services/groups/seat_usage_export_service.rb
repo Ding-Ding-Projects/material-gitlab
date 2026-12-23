@@ -2,8 +2,6 @@
 
 module Groups
   class SeatUsageExportService
-    include Gitlab::Allowable
-
     def self.execute(group, user)
       new(group, user).execute
     end
@@ -14,7 +12,7 @@ module Groups
     end
 
     def execute
-      return insufficient_permissions unless can?(current_user, :admin_group_member, group)
+      return insufficient_permissions unless Ability.allowed?(current_user, :admin_group_member, group)
 
       ServiceResponse.success(payload: csv_builder.render)
     rescue StandardError => e

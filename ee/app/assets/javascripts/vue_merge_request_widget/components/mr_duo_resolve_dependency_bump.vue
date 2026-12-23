@@ -1,9 +1,13 @@
 <script>
+import { GlToastMixin } from '@gitlab/ui';
 import DuoWorkflowAction from 'ee/ai/shared/widgets/duo_workflow_action.vue';
 import { relativePathToAbsolute } from '~/lib/utils/url_utility';
 import { buildFixPipelineContext } from '~/ci/utils';
 import { RESOLVE_DEPENDENCY_BUMP_AGENT_PRIVILEGES } from '~/duo_agent_platform/constants';
+import InternalEvents from '~/tracking/internal_events';
 import { s__ } from '~/locale';
+import { projectAutomateAgentSessionPath } from 'ee/lib/utils/path_helpers/project';
+import { showSessionStartedToast } from 'ee/ai/shared/utils/session_started_toast';
 import getDependencyBumpBreakingChangesAvailable from '../queries/get_dependency_bump_breaking_changes_available.query.graphql';
 
 export default {
@@ -11,6 +15,7 @@ export default {
   components: {
     DuoWorkflowAction,
   },
+  mixins: [GlToastMixin, InternalEvents.mixin()],
   props: {
     pipeline: {
       type: Object,
@@ -77,6 +82,17 @@ export default {
       return s__('Pipeline|Resolve breaking changes with Duo');
     },
   },
+  methods: {
+    onAgentFlowStarted(data) {
+      showSessionStartedToast({
+        toast: this.$toast,
+        trackEvent: this.trackEvent,
+        sessionId: data.id,
+        sessionUrl: projectAutomateAgentSessionPath(this.targetProjectFullPath, data.id),
+        source: this.$options.SOURCE,
+      });
+    },
+  },
   RESOLVE_DEPENDENCY_BUMP_AGENT_PRIVILEGES,
   SOURCE: 'merge_request_dependency_bump',
 };
@@ -85,7 +101,7 @@ export default {
 <template>
   <div v-if="isAvailable && pipelineUrl" class="gl-pt-2">
     <duo-workflow-action
-      workflow-definition="resolve_dependency_bump/experimental"
+      workflow-definition="resolve_dependency_bump/v1"
       :goal="pipelineUrl"
       :project-path="targetProjectFullPath"
       :hover-message="buttonText"
@@ -94,6 +110,7 @@ export default {
       :agent-privileges="$options.RESOLVE_DEPENDENCY_BUMP_AGENT_PRIVILEGES"
       :additional-context="additionalContext"
       :source="$options.SOURCE"
+      @agent-flow-started="onAgentFlowStarted"
     >
       {{ buttonText }}
     </duo-workflow-action>

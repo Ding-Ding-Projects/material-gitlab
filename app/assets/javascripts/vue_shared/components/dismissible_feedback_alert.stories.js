@@ -1,7 +1,7 @@
 import DismissibleFeedbackAlert from './dismissible_feedback_alert.vue';
 
 export default {
-  title: 'vue_shared/dismissible_feedback_alert',
+  title: 'vue_shared/components/dismissible_feedback_alert',
   component: DismissibleFeedbackAlert,
   argTypes: {
     // Controls for the component props

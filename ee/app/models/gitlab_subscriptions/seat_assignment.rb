@@ -20,15 +20,12 @@ module GitlabSubscriptions
       base: 0,
       free: 1,
       plan: 2,
-      system: 3
+      system: 3,
+      security_manager: 4
     }
 
     def self.find_by_namespace_and_user(namespace, user)
       by_namespace(namespace).by_user(user).first
-    end
-
-    def self.by_namespace_and_users(namespace, users)
-      by_namespace(namespace).by_user(users)
     end
 
     private

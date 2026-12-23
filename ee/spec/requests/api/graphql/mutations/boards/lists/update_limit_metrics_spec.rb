@@ -17,14 +17,14 @@ RSpec.describe 'Update list limit metrics', feature_category: :planning_views do
   let(:mutation_name) { mutation_class.graphql_name }
   let(:mutation_result_identifier) { mutation_name.camelize(:lower) }
 
-  context 'the current_user is not allowed to update the issue' do
+  context 'when the current_user is not allowed to update the issue' do
     let(:current_user) { forbidden_user }
 
     it 'returns an error' do
       perform_mutation(build_mutation('all_metrics'))
 
       expect(graphql_errors).to include(a_hash_including('message' => "The resource that you are attempting to access does " \
-       "not exist or you don't have permission to perform this action"))
+                                                           "not exist or you don't have permission to perform this action"))
     end
   end
 
@@ -34,13 +34,31 @@ RSpec.describe 'Update list limit metrics', feature_category: :planning_views do
     perform_mutation(build_mutation('all_metrics', list_id: list_gid.to_s))
 
     expect(graphql_errors).to include(a_hash_including('message' => "The resource that you are attempting to access does " \
-     "not exist or you don't have permission to perform this action"))
+                                                         "not exist or you don't have permission to perform this action"))
   end
 
-  context 'the list_id is not a valid ListID' do
+  context 'when the list_id is not a valid ListID' do
     let(:mutation) { build_mutation('all_metrics', list_id: user.to_global_id.to_s) }
 
     it_behaves_like 'an invalid argument to the mutation', argument_name: :list_id
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    [:update_issue_board_list, :read_issue_board_list] do
+    let(:boundary_object) { group }
+    let(:mutation) { build_mutation('all_metrics') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    [:update_issue_board_list, :read_issue_board_list] do
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:project_board) { create(:board, project: project) }
+    let_it_be(:project_list) { create(:list, board: project_board) }
+
+    let(:boundary_object) { project }
+    let(:mutation) { build_mutation('all_metrics', list_id: project_list.to_global_id.to_s) }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
   end
 
   %w[all_metrics issue_count issue_weights].each do |metric|

@@ -1,10 +1,10 @@
 import { GlSprintf, GlModal, GlToggle } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import CustomNotificationsModal from '~/notifications/components/custom_notifications_modal.vue';
 
 const mockNotificationSettingsResponses = {
@@ -134,14 +134,13 @@ describe('CustomNotificationsModal', () => {
         jest.spyOn(axios, 'get');
       });
 
-      it.each`
+      describe.each`
         projectId | groupId | endpointUrl                                   | notificationType | condition
         ${1}      | ${null} | ${'/api/v4/projects/1/notification_settings'} | ${'project'}     | ${'a projectId is given'}
         ${null}   | ${1}    | ${'/api/v4/groups/1/notification_settings'}   | ${'group'}       | ${'a groupId is given'}
         ${null}   | ${null} | ${'/api/v4/notification_settings'}            | ${'global'}      | ${'neither projectId nor groupId are given'}
-      `(
-        'requests $notificationType notification settings when $condition',
-        async ({ projectId, groupId, endpointUrl }) => {
+      `('when $condition', ({ projectId, groupId, endpointUrl, notificationType }) => {
+        beforeEach(async () => {
           const injectedProperties = {
             projectId,
             groupId,
@@ -156,10 +155,12 @@ describe('CustomNotificationsModal', () => {
           wrapper.findComponent(GlModal).vm.$emit('show');
 
           await waitForPromises();
+        });
 
+        it(`requests ${notificationType} notification settings`, () => {
           expect(axios.get).toHaveBeenCalledWith(endpointUrl);
-        },
-      );
+        });
+      });
 
       it('updates the loading state and the events property', async () => {
         const endpointUrl = '/api/v4/notification_settings';
@@ -183,17 +184,21 @@ describe('CustomNotificationsModal', () => {
         ]);
       });
 
-      it('shows a toast message when the request fails', async () => {
-        mockAxios.onGet('/api/v4/notification_settings').reply(HTTP_STATUS_NOT_FOUND, {});
-        wrapper = createComponent();
+      describe('when the request fails', () => {
+        beforeEach(async () => {
+          mockAxios.onGet('/api/v4/notification_settings').reply(HTTP_STATUS_NOT_FOUND, {});
+          wrapper = createComponent();
 
-        wrapper.findComponent(GlModal).vm.$emit('show');
+          wrapper.findComponent(GlModal).vm.$emit('show');
 
-        await waitForPromises();
+          await waitForPromises();
+        });
 
-        expect(mockToastShow).toHaveBeenCalledWith(
-          'An error occurred while loading the notification settings. Please try again.',
-        );
+        it('shows a toast message', () => {
+          expect(mockToastShow).toHaveBeenCalledWith(
+            'An error occurred while loading the notification settings. Please try again.',
+          );
+        });
       });
     });
 
@@ -202,69 +207,77 @@ describe('CustomNotificationsModal', () => {
         jest.spyOn(axios, 'put');
       });
 
-      it.each`
+      describe.each`
         projectId | groupId | endpointUrl                                   | notificationType | condition
         ${1}      | ${null} | ${'/api/v4/projects/1/notification_settings'} | ${'project'}     | ${'a projectId is given'}
         ${null}   | ${1}    | ${'/api/v4/groups/1/notification_settings'}   | ${'group'}       | ${'a groupId is given'}
         ${null}   | ${null} | ${'/api/v4/notification_settings'}            | ${'global'}      | ${'neither projectId nor groupId are given'}
       `(
-        'updates the $notificationType notification settings when $condition and the user toggles an event',
-        async ({ projectId, groupId, endpointUrl }) => {
+        'when $condition and the user toggles an event',
+        ({ projectId, groupId, endpointUrl, notificationType }) => {
+          beforeEach(async () => {
+            mockAxios
+              .onGet(endpointUrl)
+              .reply(HTTP_STATUS_OK, mockNotificationSettingsResponses.default);
+
+            mockAxios
+              .onPut(endpointUrl)
+              .reply(HTTP_STATUS_OK, mockNotificationSettingsResponses.updated);
+
+            const injectedProperties = {
+              projectId,
+              groupId,
+            };
+
+            wrapper = createComponent({ injectedProperties });
+
+            wrapper.findComponent(GlModal).vm.$emit('show');
+
+            await waitForPromises();
+
+            findToggleAt(0).vm.$emit('change', true);
+
+            await waitForPromises();
+          });
+
+          it(`updates the ${notificationType} notification settings`, () => {
+            expect(axios.put).toHaveBeenCalledWith(endpointUrl, {
+              new_note: true,
+            });
+
+            expect(wrapper.vm.events).toEqual([
+              { id: 'new_note', enabled: true, name: 'Comment is added', loading: false },
+              { id: 'new_release', enabled: true, name: 'Release is created', loading: false },
+            ]);
+          });
+        },
+      );
+
+      describe('when the request fails', () => {
+        beforeEach(async () => {
+          const endpointUrl = '/api/v4/notification_settings';
+
           mockAxios
             .onGet(endpointUrl)
             .reply(HTTP_STATUS_OK, mockNotificationSettingsResponses.default);
 
-          mockAxios
-            .onPut(endpointUrl)
-            .reply(HTTP_STATUS_OK, mockNotificationSettingsResponses.updated);
-
-          const injectedProperties = {
-            projectId,
-            groupId,
-          };
-
-          wrapper = createComponent({ injectedProperties });
+          mockAxios.onPut(endpointUrl).reply(HTTP_STATUS_NOT_FOUND, {});
+          wrapper = createComponent();
 
           wrapper.findComponent(GlModal).vm.$emit('show');
 
           await waitForPromises();
 
-          findToggleAt(0).vm.$emit('change', true);
+          findToggleAt(1).vm.$emit('change', true);
 
           await waitForPromises();
+        });
 
-          expect(axios.put).toHaveBeenCalledWith(endpointUrl, {
-            new_note: true,
-          });
-
-          expect(wrapper.vm.events).toEqual([
-            { id: 'new_note', enabled: true, name: 'Comment is added', loading: false },
-            { id: 'new_release', enabled: true, name: 'Release is created', loading: false },
-          ]);
-        },
-      );
-
-      it('shows a toast message when the request fails', async () => {
-        const endpointUrl = '/api/v4/notification_settings';
-
-        mockAxios
-          .onGet(endpointUrl)
-          .reply(HTTP_STATUS_OK, mockNotificationSettingsResponses.default);
-
-        mockAxios.onPut(endpointUrl).reply(HTTP_STATUS_NOT_FOUND, {});
-        wrapper = createComponent();
-
-        wrapper.findComponent(GlModal).vm.$emit('show');
-
-        await waitForPromises();
-
-        findToggleAt(1).vm.$emit('change', true);
-
-        await waitForPromises();
-
-        expect(mockToastShow).toHaveBeenCalledWith(
-          'An error occurred while updating the notification settings. Please try again.',
-        );
+        it('shows a toast message', () => {
+          expect(mockToastShow).toHaveBeenCalledWith(
+            'An error occurred while updating the notification settings. Please try again.',
+          );
+        });
       });
     });
   });

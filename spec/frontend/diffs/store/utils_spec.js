@@ -29,6 +29,30 @@ describe('DiffsStoreUtils', () => {
     });
   });
 
+  describe('updateLineInFile', () => {
+    it('passes each matching line, its filtered index, and matching lines to the updater', () => {
+      const first = { line_code: 'match' };
+      const unrelated = { line_code: 'other' };
+      const second = { line_code: 'match' };
+      const file = { highlighted_diff_lines: [first, unrelated, second] };
+      const calls = [];
+
+      utils.updateLineInFile(file, 'match', (line, index, lines) => {
+        calls.push([line, index, lines]);
+        Object.assign(line, { discussionsExpanded: true });
+      });
+
+      expect(calls).toEqual([
+        [first, 0, [first, second]],
+        [second, 1, [first, second]],
+      ]);
+      expect(calls[0][2]).toBe(calls[1][2]);
+      expect(first.discussionsExpanded).toBe(true);
+      expect(second.discussionsExpanded).toBe(true);
+      expect(unrelated.discussionsExpanded).toBeUndefined();
+    });
+  });
+
   describe('findIndexInInlineLines', () => {
     const expectSet = (method, lines, invalidLines) => {
       expect(method(lines, { oldLineNumber: 3, newLineNumber: 5 })).toEqual(4);
@@ -39,23 +63,6 @@ describe('DiffsStoreUtils', () => {
       it('should return correct index for given line numbers', () => {
         expectSet(utils.findIndexInInlineLines, getDiffFileMock()[INLINE_DIFF_LINES_KEY]);
       });
-    });
-  });
-
-  describe('getPreviousLineIndex', () => {
-    let diffFile;
-
-    beforeEach(() => {
-      diffFile = getDiffFileMock();
-    });
-
-    it('should return the correct previous line number', () => {
-      expect(
-        utils.getPreviousLineIndex(diffFile, {
-          oldLineNumber: 3,
-          newLineNumber: 5,
-        }),
-      ).toBe(4);
     });
   });
 
@@ -233,64 +240,86 @@ describe('DiffsStoreUtils', () => {
   describe('addLineReferences', () => {
     const lineNumbers = { oldLineNumber: 3, newLineNumber: 4 };
 
-    it('should add correct line references when bottom set to true', () => {
-      const lines = [{ type: null }, { type: MATCH_LINE_TYPE }];
-      const linesWithReferences = utils.addLineReferences(lines, lineNumbers, true);
+    describe('when bottom set to true', () => {
+      let linesWithReferences;
 
-      expect(linesWithReferences[0].old_line).toEqual(lineNumbers.oldLineNumber + 1);
-      expect(linesWithReferences[0].new_line).toEqual(lineNumbers.newLineNumber + 1);
-      expect(linesWithReferences[1].meta_data.old_pos).toEqual(4);
-      expect(linesWithReferences[1].meta_data.new_pos).toEqual(5);
-    });
-
-    it('should add correct line references when bottom falsy', () => {
-      const lines = [{ type: null }, { type: MATCH_LINE_TYPE }, { type: null }];
-      const linesWithReferences = utils.addLineReferences(lines, lineNumbers);
-
-      expect(linesWithReferences[0].old_line).toEqual(0);
-      expect(linesWithReferences[0].new_line).toEqual(1);
-      expect(linesWithReferences[1].meta_data.old_pos).toEqual(2);
-      expect(linesWithReferences[1].meta_data.new_pos).toEqual(3);
-    });
-
-    it('should add correct line references when isExpandDown is true', () => {
-      const lines = [{ type: null }, { type: MATCH_LINE_TYPE }];
-      const linesWithReferences = utils.addLineReferences(lines, lineNumbers, false, true, {
-        old_line: 10,
-        new_line: 11,
+      beforeEach(() => {
+        const lines = [{ type: null }, { type: MATCH_LINE_TYPE }];
+        linesWithReferences = utils.addLineReferences(lines, lineNumbers, true);
       });
 
-      expect(linesWithReferences[1].meta_data.old_pos).toEqual(10);
-      expect(linesWithReferences[1].meta_data.new_pos).toEqual(11);
+      it('should add correct line references', () => {
+        expect(linesWithReferences[0].old_line).toEqual(lineNumbers.oldLineNumber + 1);
+        expect(linesWithReferences[0].new_line).toEqual(lineNumbers.newLineNumber + 1);
+        expect(linesWithReferences[1].meta_data.old_pos).toEqual(4);
+        expect(linesWithReferences[1].meta_data.new_pos).toEqual(5);
+      });
+    });
+
+    describe('when bottom falsy', () => {
+      let linesWithReferences;
+
+      beforeEach(() => {
+        const lines = [{ type: null }, { type: MATCH_LINE_TYPE }, { type: null }];
+        linesWithReferences = utils.addLineReferences(lines, lineNumbers);
+      });
+
+      it('should add correct line references', () => {
+        expect(linesWithReferences[0].old_line).toEqual(0);
+        expect(linesWithReferences[0].new_line).toEqual(1);
+        expect(linesWithReferences[1].meta_data.old_pos).toEqual(2);
+        expect(linesWithReferences[1].meta_data.new_pos).toEqual(3);
+      });
+    });
+
+    describe('when isExpandDown is true', () => {
+      let linesWithReferences;
+
+      beforeEach(() => {
+        const lines = [{ type: null }, { type: MATCH_LINE_TYPE }];
+        linesWithReferences = utils.addLineReferences(lines, lineNumbers, false, true, {
+          old_line: 10,
+          new_line: 11,
+        });
+      });
+
+      it('should add correct line references', () => {
+        expect(linesWithReferences[1].meta_data.old_pos).toEqual(10);
+        expect(linesWithReferences[1].meta_data.new_pos).toEqual(11);
+      });
     });
   });
 
   describe('trimFirstCharOfLineContent', () => {
-    it('trims the line when it starts with a space', () => {
-      // eslint-disable-next-line import/no-deprecated
-      expect(utils.trimFirstCharOfLineContent({ rich_text: ' diff' })).toEqual({
-        rich_text: 'diff',
+    describe('when it starts with a space', () => {
+      it('trims the line', () => {
+        expect(utils.trimFirstCharOfLineContent({ rich_text: ' diff' })).toEqual({
+          rich_text: 'diff',
+        });
       });
     });
 
-    it('trims the line when it starts with a +', () => {
-      // eslint-disable-next-line import/no-deprecated
-      expect(utils.trimFirstCharOfLineContent({ rich_text: '+diff' })).toEqual({
-        rich_text: 'diff',
+    describe('when it starts with a +', () => {
+      it('trims the line', () => {
+        expect(utils.trimFirstCharOfLineContent({ rich_text: '+diff' })).toEqual({
+          rich_text: 'diff',
+        });
       });
     });
 
-    it('trims the line when it starts with a -', () => {
-      // eslint-disable-next-line import/no-deprecated
-      expect(utils.trimFirstCharOfLineContent({ rich_text: '-diff' })).toEqual({
-        rich_text: 'diff',
+    describe('when it starts with a -', () => {
+      it('trims the line', () => {
+        expect(utils.trimFirstCharOfLineContent({ rich_text: '-diff' })).toEqual({
+          rich_text: 'diff',
+        });
       });
     });
 
-    it('does not trims the line when it starts with a letter', () => {
-      // eslint-disable-next-line import/no-deprecated
-      expect(utils.trimFirstCharOfLineContent({ rich_text: 'diff' })).toEqual({
-        rich_text: 'diff',
+    describe('when it starts with a letter', () => {
+      it('does not trims the line', () => {
+        expect(utils.trimFirstCharOfLineContent({ rich_text: 'diff' })).toEqual({
+          rich_text: 'diff',
+        });
       });
     });
 
@@ -299,14 +328,12 @@ describe('DiffsStoreUtils', () => {
         rich_text: ' diff',
       };
 
-      // eslint-disable-next-line import/no-deprecated
       utils.trimFirstCharOfLineContent(lineObj);
 
       expect(lineObj).toEqual({ rich_text: ' diff' });
     });
 
     it('handles a undefined or null parameter', () => {
-      // eslint-disable-next-line import/no-deprecated
       expect(utils.trimFirstCharOfLineContent()).toEqual({});
     });
   });
@@ -633,88 +660,116 @@ describe('DiffsStoreUtils', () => {
     // not change when it is included only in the "comparison" argument.
     const lineRange = { start: { line_code: 'abc_1_1' }, end: { line_code: 'abc_1_2' } };
 
-    it('returns true when the discussion is up to date', () => {
-      expect(
-        utils.isDiscussionApplicableToLine({
-          discussion: discussions.upToDateDiscussion1,
-          diffPosition: { ...diffPosition, line_range: lineRange },
-          latestDiff: true,
-        }),
-      ).toBe(true);
+    describe('when the discussion is up to date', () => {
+      it('returns true', () => {
+        expect(
+          utils.isDiscussionApplicableToLine({
+            discussion: discussions.upToDateDiscussion1,
+            diffPosition: { ...diffPosition, line_range: lineRange },
+            latestDiff: true,
+          }),
+        ).toBe(true);
+      });
     });
 
-    it('returns false when the discussion is not up to date', () => {
-      expect(
-        utils.isDiscussionApplicableToLine({
-          discussion: discussions.outDatedDiscussion1,
-          diffPosition: { ...diffPosition, line_range: lineRange },
-          latestDiff: true,
-        }),
-      ).toBe(false);
+    describe('when the discussion is not up to date', () => {
+      it('returns false', () => {
+        expect(
+          utils.isDiscussionApplicableToLine({
+            discussion: discussions.outDatedDiscussion1,
+            diffPosition: { ...diffPosition, line_range: lineRange },
+            latestDiff: true,
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('returns true when line codes match and discussion does not contain position and is not active', () => {
-      const discussion = { ...discussions.outDatedDiscussion1, line_code: 'ABC_1', active: false };
-      delete discussion.original_position;
-      delete discussion.position;
+    describe('when discussion does not contain position and is not active', () => {
+      let discussion;
 
-      expect(
-        utils.isDiscussionApplicableToLine({
-          discussion,
-          diffPosition: {
-            ...diffPosition,
-            lineCode: 'ABC_1',
-            line_range: lineRange,
-          },
-          latestDiff: true,
-        }),
-      ).toBe(false);
+      beforeEach(() => {
+        discussion = {
+          ...discussions.outDatedDiscussion1,
+          line_code: 'ABC_1',
+          active: false,
+        };
+        delete discussion.original_position;
+        delete discussion.position;
+      });
+
+      it('returns false', () => {
+        expect(
+          utils.isDiscussionApplicableToLine({
+            discussion,
+            diffPosition: {
+              ...diffPosition,
+              lineCode: 'ABC_1',
+              line_range: lineRange,
+            },
+            latestDiff: true,
+          }),
+        ).toBe(false);
+      });
     });
 
-    it('returns true when line codes match and discussion does not contain position and is active', () => {
-      const discussion = { ...discussions.outDatedDiscussion1, line_code: 'ABC_1', active: true };
-      delete discussion.original_position;
-      delete discussion.position;
+    describe('when line codes match and discussion does not contain position and is active', () => {
+      let discussion;
 
-      expect(
-        utils.isDiscussionApplicableToLine({
-          discussion,
-          diffPosition: {
-            ...diffPosition,
-            line_code: 'ABC_1',
-            line_range: lineRange,
-          },
-          latestDiff: true,
-        }),
-      ).toBe(true);
+      beforeEach(() => {
+        discussion = { ...discussions.outDatedDiscussion1, line_code: 'ABC_1', active: true };
+        delete discussion.original_position;
+        delete discussion.position;
+      });
+
+      it('returns true', () => {
+        expect(
+          utils.isDiscussionApplicableToLine({
+            discussion,
+            diffPosition: {
+              ...diffPosition,
+              line_code: 'ABC_1',
+              line_range: lineRange,
+            },
+            latestDiff: true,
+          }),
+        ).toBe(true);
+      });
     });
 
-    it('returns false when not latest diff', () => {
-      const discussion = { ...discussions.outDatedDiscussion1, line_code: 'ABC_1', active: true };
-      delete discussion.original_position;
-      delete discussion.position;
+    describe('when not latest diff', () => {
+      let discussion;
 
-      expect(
-        utils.isDiscussionApplicableToLine({
-          discussion,
-          diffPosition: {
-            ...diffPosition,
-            lineCode: 'ABC_1',
-            line_range: lineRange,
-          },
-          latestDiff: false,
-        }),
-      ).toBe(false);
+      beforeEach(() => {
+        discussion = { ...discussions.outDatedDiscussion1, line_code: 'ABC_1', active: true };
+        delete discussion.original_position;
+        delete discussion.position;
+      });
+
+      it('returns false', () => {
+        expect(
+          utils.isDiscussionApplicableToLine({
+            discussion,
+            diffPosition: {
+              ...diffPosition,
+              lineCode: 'ABC_1',
+              line_range: lineRange,
+            },
+            latestDiff: false,
+          }),
+        ).toBe(false);
+      });
     });
   });
 
   describe('getDiffMode', () => {
-    it('returns mode when matched in file', () => {
-      expect(
-        utils.getDiffMode({
-          renamed_file: true,
-        }),
-      ).toBe('renamed');
+    describe('when matched in file', () => {
+      it('returns mode', () => {
+        expect(
+          utils.getDiffMode({
+            renamed_file: true,
+          }),
+        ).toBe('renamed');
+      });
     });
 
     it('returns mode_changed if key has no match', () => {
@@ -784,83 +839,97 @@ describe('DiffsStoreUtils', () => {
   });
 
   describe('isAdded', () => {
-    it.each`
+    describe.each`
       type               | expected
       ${'new'}           | ${true}
       ${'new-nonewline'} | ${true}
       ${'old'}           | ${false}
-    `('returns $expected when type is $type', ({ type, expected }) => {
-      expect(utils.isAdded({ type })).toBe(expected);
+    `('when type is $type', ({ type, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(utils.isAdded({ type })).toBe(expected);
+      });
     });
   });
 
   describe('isRemoved', () => {
-    it.each`
+    describe.each`
       type               | expected
       ${'old'}           | ${true}
       ${'old-nonewline'} | ${true}
       ${'new'}           | ${false}
-    `('returns $expected when type is $type', ({ type, expected }) => {
-      expect(utils.isRemoved({ type })).toBe(expected);
+    `('when type is $type', ({ type, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(utils.isRemoved({ type })).toBe(expected);
+      });
     });
   });
 
   describe('isUnchanged', () => {
-    it.each`
+    describe.each`
       type     | expected
       ${null}  | ${true}
       ${'new'} | ${false}
       ${'old'} | ${false}
-    `('returns $expected when type is $type', ({ type, expected }) => {
-      expect(utils.isUnchanged({ type })).toBe(expected);
+    `('when type is $type', ({ type, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(utils.isUnchanged({ type })).toBe(expected);
+      });
     });
   });
 
   describe('isMeta', () => {
-    it.each`
+    describe.each`
       type               | expected
       ${'match'}         | ${true}
       ${'new-nonewline'} | ${true}
       ${'old-nonewline'} | ${true}
       ${'new'}           | ${false}
-    `('returns $expected when type is $type', ({ type, expected }) => {
-      expect(utils.isMeta({ type })).toBe(expected);
+    `('when type is $type', ({ type, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(utils.isMeta({ type })).toBe(expected);
+      });
     });
   });
 
   describe('isConflictMarker', () => {
-    it.each`
+    describe.each`
       type                       | expected
       ${'conflict_marker_our'}   | ${true}
       ${'conflict_marker_their'} | ${true}
       ${'conflict_their'}        | ${false}
       ${'conflict_our'}          | ${false}
-    `('returns $expected when type is $type', ({ type, expected }) => {
-      expect(utils.isConflictMarker({ type })).toBe(expected);
+    `('when type is $type', ({ type, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(utils.isConflictMarker({ type })).toBe(expected);
+      });
     });
   });
 
   describe('isConflictOur', () => {
-    it.each`
+    describe.each`
       type                       | expected
       ${'conflict_marker_our'}   | ${false}
       ${'conflict_marker_their'} | ${false}
       ${'conflict_their'}        | ${false}
       ${'conflict_our'}          | ${true}
-    `('returns $expected when type is $type', ({ type, expected }) => {
-      expect(utils.isConflictOur({ type })).toBe(expected);
+    `('when type is $type', ({ type, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(utils.isConflictOur({ type })).toBe(expected);
+      });
     });
   });
 
   describe('isConflictTheir', () => {
-    it.each`
+    describe.each`
       type                       | expected
       ${'conflict_marker_our'}   | ${false}
       ${'conflict_marker_their'} | ${false}
       ${'conflict_their'}        | ${true}
       ${'conflict_our'}          | ${false}
-    `('returns $expected when type is $type', ({ type, expected }) => {
-      expect(utils.isConflictTheir({ type })).toBe(expected);
+    `('when type is $type', ({ type, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(utils.isConflictTheir({ type })).toBe(expected);
+      });
     });
   });
 
@@ -1017,9 +1086,16 @@ describe('DiffsStoreUtils', () => {
       expect(utils.findDiffFileByShortHash(files, shortHash)).toBe(files[0]);
     });
 
-    it('returns undefined when no file matches', () => {
-      const files = [{ file_hash: fullHash }];
-      expect(utils.findDiffFileByShortHash(files, 'fffffffff')).toBeUndefined();
+    describe('when no file matches', () => {
+      let files;
+
+      beforeEach(() => {
+        files = [{ file_hash: fullHash }];
+      });
+
+      it('returns undefined', () => {
+        expect(utils.findDiffFileByShortHash(files, 'fffffffff')).toBeUndefined();
+      });
     });
   });
 
@@ -1060,13 +1136,20 @@ describe('DiffsStoreUtils', () => {
       expect(utils.findLineCodeFromRapidDiffsHash(diffFile, parsedHash)).toBe(`${fullHash}_10_10`);
     });
 
-    it('returns null when line is not found', () => {
-      const diffFile = createDiffFile([
-        { new_line: 10, old_line: 10, type: null, line_code: `${fullHash}_10_10` },
-      ]);
-      const parsedHash = { shortFileHash: shortHash, isAddition: true, lineNumber: 99 };
+    describe('when line is not found', () => {
+      let diffFile;
+      let parsedHash;
 
-      expect(utils.findLineCodeFromRapidDiffsHash(diffFile, parsedHash)).toBeNull();
+      beforeEach(() => {
+        diffFile = createDiffFile([
+          { new_line: 10, old_line: 10, type: null, line_code: `${fullHash}_10_10` },
+        ]);
+        parsedHash = { shortFileHash: shortHash, isAddition: true, lineNumber: 99 };
+      });
+
+      it('returns null', () => {
+        expect(utils.findLineCodeFromRapidDiffsHash(diffFile, parsedHash)).toBeNull();
+      });
     });
 
     it('returns null for null diffFile', () => {
@@ -1083,13 +1166,20 @@ describe('DiffsStoreUtils', () => {
       expect(utils.findLineCodeFromRapidDiffsHash(createDiffFile([]), null)).toBeNull();
     });
 
-    it('does not match context lines when looking for added lines', () => {
-      const diffFile = createDiffFile([
-        { new_line: 42, old_line: 42, type: null, line_code: `${fullHash}_42_42` },
-      ]);
-      const parsedHash = { shortFileHash: shortHash, isAddition: true, lineNumber: 42 };
+    describe('when looking for added lines', () => {
+      let diffFile;
+      let parsedHash;
 
-      expect(utils.findLineCodeFromRapidDiffsHash(diffFile, parsedHash)).toBeNull();
+      beforeEach(() => {
+        diffFile = createDiffFile([
+          { new_line: 42, old_line: 42, type: null, line_code: `${fullHash}_42_42` },
+        ]);
+        parsedHash = { shortFileHash: shortHash, isAddition: true, lineNumber: 42 };
+      });
+
+      it('does not match context lines', () => {
+        expect(utils.findLineCodeFromRapidDiffsHash(diffFile, parsedHash)).toBeNull();
+      });
     });
   });
 
@@ -1120,15 +1210,21 @@ describe('DiffsStoreUtils', () => {
       expect(utils.extractGitalyErrorMessage(error)).toBe(gitalyErrorMessage);
     });
 
-    it('returns null when 503 response has no error field', () => {
-      const error = {
-        response: {
-          status: 503,
-          data: {},
-        },
-      };
+    describe('when 503 response has no error field', () => {
+      let error;
 
-      expect(utils.extractGitalyErrorMessage(error)).toBeNull();
+      beforeEach(() => {
+        error = {
+          response: {
+            status: 503,
+            data: {},
+          },
+        };
+      });
+
+      it('returns null', () => {
+        expect(utils.extractGitalyErrorMessage(error)).toBeNull();
+      });
     });
 
     it('returns null for non-503 errors', () => {
@@ -1142,10 +1238,16 @@ describe('DiffsStoreUtils', () => {
       expect(utils.extractGitalyErrorMessage(error)).toBeNull();
     });
 
-    it('returns null when error has no response', () => {
-      const error = new Error('Network error');
+    describe('when error has no response', () => {
+      let error;
 
-      expect(utils.extractGitalyErrorMessage(error)).toBeNull();
+      beforeEach(() => {
+        error = new Error('Network error');
+      });
+
+      it('returns null', () => {
+        expect(utils.extractGitalyErrorMessage(error)).toBeNull();
+      });
     });
   });
 });

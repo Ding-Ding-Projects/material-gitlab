@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabSubscriptionUsageUser'
         description 'Describes the user with their usage data'
 
+        authorize_granular_token permissions: :read_user, boundary: :user, boundary_type: :user
+
         authorize :read_user
 
         field :avatar_url,
@@ -16,7 +18,7 @@ module Types
         field :blocked_status,
           type: BlockedStatusType,
           null: true,
-          description: 'Blocked status of the user under the subscription budget cap.'
+          description: 'Whether the user is blocked from using GitLab Credits, and why.'
         field :entity_type,
           type: GraphQL::Types::String,
           null: true,
@@ -25,10 +27,15 @@ module Types
           type: EventType.connection_type,
           connection_extension: Gitlab::Graphql::Extensions::ExternallyPaginatedArrayExtension,
           null: true,
-          description: 'Billable events from the user.' do
+          description: 'Usage events from the user. Billable events only, unless `includeNonBillable` is true.' do
             argument :flow_types, [GraphQL::Types::String, { null: true }],
               required: false,
               description: 'Filter events by one or more flow type IDs.'
+            argument :include_non_billable, GraphQL::Types::Boolean,
+              required: false,
+              default_value: false,
+              description: 'Also list events that were not billed. Each event then says whether it was billed ' \
+                '(`billable`) and why not (`skipReason`); `eventType` is null.'
           end
         field :id,
           type: GlobalIDType[::User],
@@ -46,7 +53,12 @@ module Types
         field :used_flow_types,
           type: [FlowTypeInfoType],
           null: true,
-          description: 'Flow types used by the user during the billing period.'
+          description: 'Flow types used by the user during the billing period.' do
+            argument :include_non_billable, GraphQL::Types::Boolean,
+              required: false,
+              default_value: false,
+              description: 'Also include flow types the user only used without being billed.'
+          end
         field :username,
           type: GraphQL::Types::String,
           null: false,
@@ -67,6 +79,8 @@ module Types
           :credits_used,
           :session_id,
           :show_session_link,
+          :billable,
+          :skip_reason,
           :declarative_policy_subject
         )
 
@@ -75,14 +89,14 @@ module Types
         def events(**args)
           return if object.is_a?(::GitlabSubscriptions::SubscriptionsUsage::UserWithConsumption)
 
-          BatchLoader::GraphQL.for(object.id).batch do |user_ids, loader|
+          BatchLoader::GraphQL.for(object.id).batch(key: [:events, args]) do |user_ids, loader|
             load_users_events(user_ids, args, loader)
           end
         end
 
-        def used_flow_types
-          BatchLoader::GraphQL.for(object.id).batch do |user_ids, loader|
-            load_used_flow_types(user_ids, loader)
+        def used_flow_types(include_non_billable: false)
+          BatchLoader::GraphQL.for(object.id).batch(key: [:used_flow_types, include_non_billable]) do |user_ids, loader|
+            load_used_flow_types(user_ids, loader, include_non_billable: include_non_billable)
           end
         end
 
@@ -149,10 +163,11 @@ module Types
           end
         end
 
-        def load_used_flow_types(user_ids, loader)
+        def load_used_flow_types(user_ids, loader, include_non_billable: false)
           return unless user_ids.length == 1
 
-          result = context[:subscription_usage_client].get_used_flow_types_for_user_id(user_ids.first)
+          result = context[:subscription_usage_client]
+            .get_used_flow_types_for_user_id(user_ids.first, include_non_billable: include_non_billable)
 
           return unless result[:usedFlowTypes]
 
@@ -181,6 +196,8 @@ module Types
               credits_used: event[:creditsUsed],
               session_id: event[:sessionId],
               show_session_link: event[:showSessionLink],
+              billable: event[:billable],
+              skip_reason: event[:skipReason],
               declarative_policy_subject: object
             )
           end

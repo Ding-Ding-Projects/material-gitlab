@@ -30,7 +30,7 @@ export default {
     alertMessage() {
       return sprintf(
         s__(
-          `ExternalIssueIntegration|Not all data may be displayed here. To view more details or make changes to this issue, go to %{linkStart}%{trackerName}%{linkEnd}.`,
+          `ExternalIssueIntegration|This page might not show all data. To view more details or make changes to this issue, go to %{linkStart}%{trackerName}%{linkEnd}.`,
         ),
         { trackerName: this.issueTrackerName },
       );

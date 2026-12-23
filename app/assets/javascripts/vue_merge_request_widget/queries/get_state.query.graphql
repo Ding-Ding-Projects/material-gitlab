@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 query getState($projectPath: ID!, $iid: String!) {
   project(fullPath: $projectPath) {
     id
@@ -7,7 +8,7 @@ query getState($projectPath: ID!, $iid: String!) {
       id
       autoMergeEnabled
       commitCount
-      detailedMergeStatus
+      preparing
       mergeError
       state
       userPermissions {

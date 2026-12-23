@@ -9,6 +9,8 @@ module Types
       MAX_SHIFTS_FOR_TIMEFRAME = 350
 
       authorize :read_incident_management_oncall_schedule
+      authorize_granular_token permissions: :read_incident_management_oncall_schedule,
+        boundary: :project, boundary_type: :project
 
       field :id,
         Types::GlobalIDType[::IncidentManagement::OncallRotation],

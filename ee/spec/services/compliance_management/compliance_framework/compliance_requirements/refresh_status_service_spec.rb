@@ -10,7 +10,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
   let_it_be(:requirement) { create(:compliance_requirement, framework: framework) }
   let_it_be_with_refind(:requirement_status) do
     create(:project_requirement_compliance_status, compliance_requirement: requirement, project: project,
-      pass_count: 0, fail_count: 0, pending_count: 0)
+      pass_count: 0, fail_count: 0, pending_count: 0, not_applicable_count: 0)
   end
 
   context 'when requirement status is nil' do
@@ -91,7 +91,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
           create(:project_control_compliance_status, project: project, compliance_requirements_control: control21,
             status: :pass, compliance_requirement: requirement2)
 
-          requirement_status.update!(pass_count: 1, fail_count: 2, pending_count: 1)
+          requirement_status.update!(pass_count: 1, fail_count: 2, pending_count: 1, not_applicable_count: 1)
         end
 
         it 'updates the requirement status counts' do
@@ -99,6 +99,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
             .to not_change { requirement_status.reload.pass_count }
             .and change { requirement_status.reload.fail_count }.from(2).to(1)
             .and change { requirement_status.reload.pending_count }.from(1).to(0)
+            .and change { requirement_status.reload.not_applicable_count }.from(1).to(0)
         end
 
         it 'is successful' do
@@ -110,7 +111,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
 
         context 'when the status counts are same as previous ones' do
           before do
-            requirement_status.update!(pass_count: 1, fail_count: 1, pending_count: 0)
+            requirement_status.update!(pass_count: 1, fail_count: 1, pending_count: 0, not_applicable_count: 0)
           end
 
           it 'updates the updated_at timestamp' do
@@ -129,6 +130,30 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
           end
 
           it_behaves_like 'error in refreshing'
+        end
+      end
+
+      context 'when some controls have not_applicable status' do
+        let!(:control1) { create(:compliance_requirements_control, compliance_requirement: requirement) }
+        let!(:control2) do
+          create(:compliance_requirements_control, :external, compliance_requirement: requirement)
+        end
+
+        before do
+          create(:project_control_compliance_status, project: project, compliance_requirements_control: control1,
+            status: :not_applicable, compliance_requirement: requirement)
+          create(:project_control_compliance_status, project: project, compliance_requirements_control: control2,
+            status: :not_applicable, compliance_requirement: requirement)
+        end
+
+        it 'sets not_applicable_count to the number of not_applicable controls' do
+          expect { described_class.new(requirement_status).execute }
+            .to change { requirement_status.reload.not_applicable_count }.from(0).to(2)
+        end
+
+        it 'does not include not_applicable controls in pass_count' do
+          expect { described_class.new(requirement_status).execute }
+            .not_to change { requirement_status.reload.pass_count }.from(0)
         end
       end
     end

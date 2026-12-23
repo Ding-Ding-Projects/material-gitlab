@@ -30,6 +30,10 @@ module SecretsManagement
         GroupSecretsManager.find_by_group_id(maintenance_task.group_id)
       end
 
+      def delete_rotation_infos
+        GroupSecretRotationInfo.for_parent(maintenance_task.group_id).delete_all
+      end
+
       def payload_key
         :group_secrets_manager_maintenance_task
       end

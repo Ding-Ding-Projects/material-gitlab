@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Wiki-specific Markdown
 ---
 
@@ -172,24 +172,24 @@ For more information, see [Diagrams.net](../../../administration/integration/dia
 
 To create a diagram in the plain text editor:
 
-1. On the wiki page you want to edit, select **Edit**.
+1. On the wiki page you want to edit, select {{< ui text="Edit" >}}.
 1. In the text box, make sure you're using the plain text editor
-   (the button on the bottom left says **Switch to rich text editing**).
-1. In the editor's toolbar, select **Insert or edit diagram** ({{< icon name="diagram" >}}).
+   (the button on the bottom left says {{< ui text="Switch to rich text editing" >}}).
+1. In the editor's toolbar, select {{< ui text="Insert or edit diagram" >}} ({{< icon name="diagram" >}}).
 1. Create the diagram in the [app.diagrams.net](https://app.diagrams.net/) editor.
-1. Select **Save & exit**.
+1. Select {{< external-ui text="Save & exit" >}}.
 
 A Markdown image reference to the diagram is inserted in the wiki content.
 
 To edit a diagram in the plain text editor:
 
-1. On the wiki page you want to edit, select **Edit**.
+1. On the wiki page you want to edit, select {{< ui text="Edit" >}}.
 1. In the text box, make sure you're using the plain text editor
-   (the button on the bottom left says **Switch to rich text editing**).
+   (the button on the bottom left says {{< ui text="Switch to rich text editing" >}}).
 1. Position your cursor in the Markdown image reference that contains the diagram.
-1. Select **Insert or edit diagram** ({{< icon name="diagram" >}}).
+1. Select {{< ui text="Insert or edit diagram" >}} ({{< icon name="diagram" >}}).
 1. Edit the diagram in the [app.diagrams.net](https://app.diagrams.net/) editor.
-1. Select **Save & exit**.
+1. Select {{< external-ui text="Save & exit" >}}.
 
 A Markdown image reference to the diagram is inserted in the wiki content,
 replacing the previous diagram.
@@ -198,24 +198,24 @@ replacing the previous diagram.
 
 To create a diagram in the rich text editor:
 
-1. On the wiki page you want to edit, select **Edit**.
+1. On the wiki page you want to edit, select {{< ui text="Edit" >}}.
 1. In the text box, make sure you're using the rich text editor
-   (the button on the bottom left says **Switch to plain text editing**).
-1. In the editor's toolbar, select **More options** ({{< icon name="plus" >}}).
-1. In the dropdown list, select **Create or edit diagram**.
+   (the button on the bottom left says {{< ui text="Switch to plain text editing" >}}).
+1. In the editor's toolbar, select {{< ui text="More options" >}} ({{< icon name="plus" >}}).
+1. In the dropdown list, select {{< ui text="Create or edit diagram" >}}.
 1. Create the diagram in the [app.diagrams.net](https://app.diagrams.net/) editor.
-1. Select **Save & exit**.
+1. Select {{< external-ui text="Save & exit" >}}.
 
 The diagram as visualized in the diagrams.net editor is inserted in the wiki content.
 
 To edit a diagram in the rich text editor:
 
-1. On the wiki page you want to edit, select **Edit**.
+1. On the wiki page you want to edit, select {{< ui text="Edit" >}}.
 1. In the text box, make sure you're using the rich text editor
-   (the button on the bottom left says **Switch to plain text editing**).
+   (the button on the bottom left says {{< ui text="Switch to plain text editing" >}}).
 1. Select the diagram that you want to edit.
-1. In the floating toolbar, select **Edit diagram** ({{< icon name="diagram" >}}).
+1. In the floating toolbar, select {{< ui text="Make changes to the diagram" >}} ({{< icon name="diagram" >}}).
 1. Edit the diagram in the [app.diagrams.net](https://app.diagrams.net/) editor.
-1. Select **Save & exit**.
+1. Select {{< external-ui text="Save & exit" >}}.
 
 The selected diagram is replaced with an updated version.

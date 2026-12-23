@@ -3,16 +3,58 @@
 module Analytics
   module DoraMetricsAggregator
     class << self
-      def aggregate_for(**params)
-        data = ::Dora::DailyMetrics
-          .for_environments(::Environment.for_project(params[:projects]).for_tier(params[:environment_tiers]))
-          .in_range_of(params[:start_date], params[:end_date])
-          .aggregate_for!(params[:metrics], params[:interval])
+      SIPHON_TABLES = %i[environments dora_daily_metrics].freeze
+
+      # Pass use_click_house: when the caller already decided, so the checks don't run twice.
+      def aggregate_for(use_click_house: nil, **params)
+        use_click_house = use_click_house?(**params) if use_click_house.nil?
+
+        data = aggregate_from_click_house(params) if use_click_house
+
+        data ||= aggregate_from_postgres(params)
 
         post_process_deployment_frequency!(data, params)
       end
 
+      # Only callers that pass the container opt in; the performance score calculator stays on PostgreSQL.
+      def use_click_house?(container: nil, **)
+        return false unless container
+        return false unless ::Gitlab::ClickHouse.enabled_for_analytics?(container)
+        return false unless ::Feature.enabled?(:dora_metrics_clickhouse_aggregation, container.root_ancestor)
+
+        SIPHON_TABLES.all? { |table| ::Gitlab::ClickHouse.siphon_enabled?(table) }
+      rescue ::ClickHouse::Client::Error, *::Gitlab::HTTP::HTTP_ERRORS => e
+        # An unknown Siphon state falls back to PostgreSQL, like a failed ClickHouse query.
+        ::Gitlab::ErrorTracking.log_exception(e)
+        false
+      end
+
       private
+
+      # Returns nil on a ClickHouse error so the caller falls back to PostgreSQL. use_click_house? can't
+      # catch an outage: siphon_enabled? caches a positive result for the life of the process.
+      def aggregate_from_click_house(params)
+        ClickHouseQuery.new(
+          container: params[:container],
+          project_ids: params[:project_ids],
+          metrics: params[:metrics],
+          interval: params[:interval],
+          start_date: params[:start_date],
+          end_date: params[:end_date],
+          environment_tiers: params[:environment_tiers]
+        ).execute
+      rescue ::ClickHouse::Client::Error, *::Gitlab::HTTP::HTTP_ERRORS => e
+        ::Gitlab::ErrorTracking.track_exception(e, container_type: params[:container].class.name,
+          container_id: params[:container].id)
+        nil
+      end
+
+      def aggregate_from_postgres(params)
+        ::Dora::DailyMetrics
+          .for_environments(::Environment.for_project(params[:projects]).for_tier(params[:environment_tiers]))
+          .in_range_of(params[:start_date], params[:end_date])
+          .aggregate_for!(params[:metrics], params[:interval])
+      end
 
       # The deployment frequency DB query returns the number of deployments which is not
       # the actual deployment frequency. To get the deployment frequency, we post-process

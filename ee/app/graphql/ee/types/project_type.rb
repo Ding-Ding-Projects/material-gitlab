@@ -40,18 +40,40 @@ module EE
         field :vulnerabilities_count_by_day, ::Types::VulnerabilitiesCountByDayType.connection_type,
           null: true,
           description: 'The historical number of vulnerabilities per day for the project.',
-          resolver: ::Resolvers::VulnerabilitiesCountPerDayResolver
+          resolver: ::Resolvers::VulnerabilitiesCountPerDayResolver,
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :project)
 
         field :vulnerability_statistic, ::Types::Security::VulnerabilityStatisticType,
           null: true,
           description: 'Counts for each vulnerability severity in the project.',
-          authorize: :read_vulnerability_statistics,
-          skip_type_authorization: :read_vulnerability_statistics
+          authorize: :read_vulnerability,
+          skip_type_authorization: :read_vulnerability,
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :project)
 
         field :vulnerability_severities_count, ::Types::VulnerabilitySeveritiesCountType,
           null: true,
           description: 'Counts for each vulnerability severity in the project.',
-          resolver: ::Resolvers::VulnerabilitySeveritiesCountResolver
+          resolver: ::Resolvers::VulnerabilitySeveritiesCountResolver,
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :project)
+
+        field :vulnerability_management_bundle_trial, ::Types::Security::VulnerabilityManagementBundleTrialType,
+          null: true,
+          complexity: 10,
+          feature_category: :vulnerability_management,
+          authorize: :read_vulnerability,
+          directives: granular_scope_directive(
+            permissions: :read_vulnerability, boundary: :itself, boundary_type: :project),
+          description: 'Vulnerability Management Bundle trial of the top-level group. ' \
+            'Returns `null` if the project is not in a top-level group, the GitLab instance is not ' \
+            'GitLab.com, the `vulnerability_management_bundle_trial` feature flag is disabled, ' \
+            'or CustomersDot cannot be reached. ' \
+            'Can be resolved for at most 10 projects in a single request.',
+          experiment: { milestone: '19.8' } do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
 
         field :requirement, ::Types::RequirementsManagement::RequirementType,
           null: true,
@@ -76,13 +98,6 @@ module EE
               required: false,
               description: 'Sort compliance frameworks by the criteria.'
           end
-
-        field :merge_request_violations,
-          ::Types::ComplianceManagement::MergeRequests::ComplianceViolationType.connection_type,
-          null: true,
-          description: 'Compliance violations reported on merge requests merged within the project.',
-          resolver: ::Resolvers::ComplianceManagement::MergeRequests::ProjectComplianceViolationResolver,
-          authorize: :read_compliance_violations_report
 
         field :compliance_standards_adherence,
           ::Types::Projects::ComplianceStandards::AdherenceType.connection_type,
@@ -226,7 +241,9 @@ module EE
         field :api_fuzzing_ci_configuration,
           ::Types::AppSec::Fuzzing::API::CiConfigurationType,
           null: true,
-          description: 'API fuzzing configuration for the project. '
+          description: 'API fuzzing configuration for the project. ',
+          directives: granular_scope_directive(
+            permissions: :read_security_configuration, boundary: :itself, boundary_type: :project)
 
         field :corpuses, ::Types::AppSec::Fuzzing::Coverage::CorpusType.connection_type,
           null: true,
@@ -246,6 +263,31 @@ module EE
           extras: [:lookahead],
           resolver: ::Resolvers::PathLocksResolver
 
+        field :policy_store, ::Types::Govern::PolicyStoreType,
+          null: true,
+          resolver: ::Resolvers::Govern::PolicyStoreResolver,
+          complexity: 10,
+          experiment: { milestone: '19.6' },
+          description: 'Policy store catalogs and the policies that apply to the project, read-only. ' \
+            "Returns `null` when the policy store experiment is not active for the project's top-level group, " \
+            'or for a project in a personal namespace. ' \
+            'This field can be resolved for only one project in any single request.' do
+          extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1)
+        end
+
+        field :govern_settings_preview, ::Types::Govern::SettingsPreviewType,
+          null: true,
+          resolver: ::Resolvers::Govern::SettingsPreviewResolver,
+          complexity: 10,
+          experiment: { milestone: '19.7' },
+          description: 'Preview of how policies in the policy store govern the settings of the project, ' \
+            'from a dry run that enforces and records nothing. ' \
+            'Returns `null` when the current user cannot change the settings of the project, ' \
+            'or when the policy store experiment is not active for the project or its organization. ' \
+            'This field can be resolved for only one project in any single request.' do
+          extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1)
+        end
+
         field :security_policies,
           ::Types::SecurityOrchestration::SecurityPolicyType.connection_type,
           calls_gitaly: true,
@@ -262,7 +304,7 @@ module EE
           experiment: { milestone: '19.3' },
           resolver: ::Resolvers::Security::DependencyFirewallRuleActivityResolver,
           description: 'Dependency firewall per-rule block and warn activity for the project. ' \
-            'Available behind the `dependency_firewall_phase1` feature flag.'
+            'Available behind the `dependency_firewall_access` feature flag.'
 
         field :dependency_firewall_activity_summary,
           ::Types::Security::DependencyFirewallActivitySummaryType,
@@ -271,7 +313,10 @@ module EE
           experiment: { milestone: '19.3' },
           resolver: ::Resolvers::Security::DependencyFirewallActivitySummaryResolver,
           description: 'Aggregate dependency firewall activity totals for the project. ' \
-            'Available behind the `dependency_firewall_phase1` feature flag.'
+            'Available behind the `dependency_firewall_access` feature flag. ' \
+            'This field can be resolved for only one project in any single request.' do
+          extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1)
+        end
 
         field :vulnerability_management_policies,
           ::Types::Security::VulnerabilityManagementPolicyType.connection_type,
@@ -346,8 +391,8 @@ module EE
           null: true,
           experiment: { milestone: '19.0' },
           description: 'All projects eligible for policy scope selection when this project ' \
-                       'is used as a Security Policy Project. Includes projects from root ' \
-                       'ancestors of all linked groups.',
+            'is used as a Security Policy Project. Includes projects from root ' \
+            'ancestors of all linked groups.',
           resolver: ::Resolvers::Security::SecurityPolicyEligibleProjectsResolver
 
         field :security_policy_project_suggestions,
@@ -391,7 +436,9 @@ module EE
         field :ai_catalog_item_consumer_for_item,
           null: true,
           resolver: ::Resolvers::Ai::Catalog::ProjectItemConsumerForItemResolver,
-          description: 'AI Catalog item configuration for the given item in the project.',
+          description: 'AI Catalog item configuration for the given item in the project, including a ' \
+            "configuration inherited from the project's top-level group. Inherited configurations are only " \
+            'included when the `ai_catalog_group_inherited_consumers` feature flag is enabled.',
           experiment: { milestone: '19.0' }
 
         field :ai_metrics,
@@ -401,14 +448,6 @@ module EE
           resolver: ::Resolvers::Analytics::AiMetrics::NamespaceMetricsResolver,
           extras: [:lookahead],
           experiment: { milestone: '16.11' }
-
-        field :ai_metrics_basic,
-          ::Types::Analytics::AiMetricsBasic::NamespaceMetricsType,
-          null: true,
-          description: 'AI-related metrics with three months of data retention.',
-          resolver: ::Resolvers::Analytics::AiMetricsBasic::NamespaceMetricsResolver,
-          extras: [:lookahead],
-          experiment: { milestone: '18.5' }
 
         field :ai_usage_data,
           ::Types::Analytics::AiUsage::AiUsageDataType,
@@ -424,8 +463,24 @@ module EE
           complexity: 10,
           resolver: ::Resolvers::Ai::Governance::MetricsResolver,
           description: 'Aggregated AI governance dashboard metrics. Returns null when the ' \
-            '`ai_governance_dashboard` feature flag is disabled.',
+            '`ai_governance_dashboard` feature flag is disabled. ' \
+            'Also returns null when the `ai_governance_session_gate` feature flag is enabled ' \
+            'and AI Governance is off.',
           experiment: { milestone: '19.3' }
+
+        field :ai_governance_tool_calls,
+          ::Types::Ai::Governance::ToolCallsReportType,
+          null: true,
+          # Runs one aggregate query, so keep it expensive enough that it cannot
+          # be fanned out across a projects connection.
+          complexity: 10,
+          resolver: ::Resolvers::Ai::Governance::ToolCallsResolver,
+          description: 'Top tools invoked by AI agents, with invocation counts. ' \
+            'Returns null when the `ai_governance_dashboard` or `ai_governance_tool_calls` feature flag is disabled ' \
+            'or when ClickHouse is not enabled. ' \
+            'Also returns null when the `ai_governance_session_gate` feature flag is enabled ' \
+            'and AI Governance is off.',
+          experiment: { milestone: '19.5' }
 
         field :ai_user_metrics,
           ::Types::Analytics::AiMetrics::UserMetricsType.connection_type,
@@ -457,18 +512,33 @@ module EE
         field :only_allow_merge_if_all_status_checks_passed, GraphQL::Types::Boolean,
           null: true,
           description: 'Indicates that merges of merge requests should be blocked ' \
-                       'unless all status checks have passed.'
+            'unless all status checks have passed.'
 
         field :security_policy_pipeline_must_succeed, GraphQL::Types::Boolean,
           null: true,
-          experiment: { milestone: '18.11' },
           description: 'Indicates that all security policy pipelines must succeed ' \
-                       'before merge requests can be merged.'
+            'before merge requests can be merged. Introduced in GitLab 18.11.'
 
-        field :duo_features_enabled, GraphQL::Types::Boolean,
+        field :duo_features_enabled,
           null: true,
           experiment: { milestone: '16.9' },
-          description: 'Indicates whether GitLab Duo features are enabled for the project.'
+          description: 'Indicates whether GitLab Duo features are enabled for the project.',
+          resolver: ::Resolvers::Projects::DuoFeaturesEnabledResolver
+
+        field :duo_code_suggestions_enabled,
+          null: true,
+          experiment: { milestone: '19.7' },
+          description: 'Indicates whether GitLab Duo Code Suggestions is turned on for the project.',
+          resolver: ::Resolvers::Projects::DuoCodeSuggestionsEnabledResolver
+
+        field :duo_code_review_default_level, ::Types::Ai::DuoCodeReviewLevelEnum,
+          null: true,
+          experiment: { milestone: '19.7' },
+          description: 'Default review level for GitLab Duo Code Review Flow in the project. ' \
+            'Returns `null` for anonymous users. ' \
+            'This field can be resolved for only one project in any single request.' do
+          extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1)
+        end
 
         field :duo_context_exclusion_settings, ::Types::Projects::DuoContextExclusionSettingsType,
           null: true,
@@ -482,16 +552,19 @@ module EE
           scopes: [:api, :read_api, :ai_workflows],
           description: 'Indicates whether Duo Agent Platform is enabled for the project.'
 
+        # Complexity prices one call of these readiness fields. It is added once per
+        # connection, not per node, so FieldCallCount is what bounds the fan-out.
         field :duo_workflow_runner_available, GraphQL::Types::Boolean,
           null: true,
           authorize: :duo_workflow,
-          # Each call scans the project's runners and their managers, so keep it
-          # expensive enough that it cannot be fanned out across a projects connection.
           complexity: 10,
           experiment: { milestone: '19.3' },
           description: 'Indicates whether the project has a runner that can pick up GitLab Duo ' \
             'Agent Platform workloads. Resolved on request only, because it queries the ' \
-            "project's runners and their managers."
+            "project's runners and their managers. " \
+            'This field can be resolved for at most 10 projects in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
 
         field :duo_workflow_usable_runner_type, GraphQL::Types::String,
           null: true,
@@ -500,7 +573,35 @@ module EE
           experiment: { milestone: '19.3' },
           description: 'Runner type (instance_type, group_type, or project_type) of the runner ' \
             'that can pick up GitLab Duo Agent Platform workloads, or null when none can. ' \
-            'Shares its runner scan with duoWorkflowRunnerAvailable when both are requested.'
+            'Shares its runner scan with duoWorkflowRunnerAvailable when both are requested. ' \
+            'This field can be resolved for at most 10 projects in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
+
+        field :duo_mcp_servers_count, GraphQL::Types::Int,
+          null: true,
+          authorize: :read_ai_catalog_mcp_server,
+          complexity: 10,
+          experiment: { milestone: '19.4' },
+          description: "Number of distinct MCP servers used by the project's configured agents. " \
+            "Servers blocked for the project's namespace are not counted. " \
+            'Resolved on request only, because it reads the configured agents and their versions. ' \
+            'This field can be resolved for at most 10 projects in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
+
+        field :duo_mcp_server_names, [GraphQL::Types::String],
+          null: true,
+          authorize: :read_ai_catalog_mcp_server,
+          complexity: 10,
+          experiment: { milestone: '19.6' },
+          description: "Names of the distinct MCP servers used by the project's configured agents, " \
+            "sorted alphabetically. Servers blocked for the project's namespace are not listed. " \
+            'Resolved on request only, because it reads the configured ' \
+            'agents and their versions. Shares its lookup with duoMcpServersCount when both are requested. ' \
+            'This field can be resolved for at most 10 projects in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+        end
 
         field :duo_dependency_bump_breaking_changes_available, GraphQL::Types::Boolean,
           null: true,
@@ -517,9 +618,11 @@ module EE
         field :duo_workflow_events, ::Types::Ai::DuoWorkflows::WorkflowEventType.connection_type,
           null: true,
           default_page_size: ::Resolvers::Ai::DuoWorkflows::WorkflowEventsResolver::DEFAULT_EVENTS_PAGE_SIZE,
+          max_page_size: ::Resolvers::Ai::DuoWorkflows::WorkflowEventsResolver::MAX_EVENTS_PAGE_SIZE,
           description: 'Checkpoints for GitLab Duo Agent Platform flows, for all users (remote flows only). ' \
-                       'Returns only the latest checkpoint by default. ' \
-                       'Use `first` and `after` to page through history.',
+            'Returns only the latest checkpoint by default. ' \
+            'Use `first` and `after` to page through history. ' \
+            'Returns at most 5 checkpoints per page.',
           resolver: ::Resolvers::Ai::DuoWorkflows::WorkflowEventsResolver
 
         field :duo_workflow_session_artifacts,
@@ -530,11 +633,46 @@ module EE
           authorize: :read_agent_artifacts,
           experiment: { milestone: '19.1' }
 
+        field :ai_memories,
+          ::Types::Ai::ProjectMemoryType.connection_type,
+          null: true,
+          scopes: [:api, :read_api, :ai_workflows],
+          description: 'Project-level AI memory entries of the current user, newest first. ' \
+            'Returns null when project memory is not available for the project, the user, or the session. ' \
+            'This field can only be resolved for one project in any single request.',
+          resolver: ::Resolvers::Ai::ProjectMemoriesResolver,
+          experiment: { milestone: '19.8' } do
+          # The table is partitioned by day, so one lookup plans across 30 partitions.
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1, per_request: true
+        end
+
+        field :ai_agent_identities,
+          ::Types::Ai::ExternalAgents::AgentIdentityType.connection_type,
+          null: true,
+          description: 'External agents connected to the project through the GitLab CLI, most recently synced first. ' \
+            'Returns none when the `ai_governance_session_gate` feature flag is enabled ' \
+            'and AI Governance is off.',
+          resolver: ::Resolvers::Ai::ExternalAgents::AgentIdentitiesResolver,
+          authorize: :read_agent_artifacts,
+          experiment: { milestone: '19.6' }
+
+        field :ai_governance_sessions,
+          ::Types::Ai::Governance::SessionType.connection_type,
+          null: true,
+          description: 'AI sessions for the project, from GitLab Duo and external agents. ' \
+            'Returns no sessions when the `ai_governance_session_gate` feature flag is enabled ' \
+            'and AI Governance is off.',
+          resolver: ::Resolvers::Ai::Governance::ProjectSessionsResolver,
+          authorize: :read_agent_artifacts,
+          experiment: { milestone: '19.5' }
+
         field :gitlab_subscriptions_preview_billable_user_change,
           ::Types::GitlabSubscriptions::PreviewBillableUserChangeType,
           null: true,
           complexity: 100,
-          description: 'Preview Billable User Changes',
+          description: 'Preview Billable User Changes. Rate limited per user. ' \
+            'Requests over the limit are only logged unless the ' \
+            '`preview_billable_user_change_rate_limit` feature flag is enabled.',
           resolver: ::Resolvers::GitlabSubscriptions::PreviewBillableUserChangeResolver
 
         field :customizable_dashboards, ::Types::Analytics::Dashboards::DashboardType.connection_type,
@@ -566,8 +704,8 @@ module EE
           ::Types::Sbom::DependencyPathPage,
           null: true,
           authorize: :read_dependency,
-          description: 'Ancestor dependency paths for a dependency used by the project. \
-          Returns `null` if `dependency_graph_graphql` feature flag is disabled.',
+          description: 'Ancestor dependency paths for a dependency used by the project. ' \
+            'Returns `null` if `dependency_graph_graphql` feature flag is disabled.',
           resolver: ::Resolvers::Sbom::DependencyPathsResolver,
           experiment: { milestone: '17.10' }
 
@@ -581,7 +719,7 @@ module EE
 
         field :component_versions,
           ::Types::Sbom::ComponentVersionType.connection_type,
-          null: false,
+          null: true,
           authorize: :read_dependency,
           description: 'Find software dependency versions by component name.',
           resolver: ::Resolvers::Sbom::ComponentVersionResolver,
@@ -594,7 +732,7 @@ module EE
 
         field :has_jira_vulnerability_issue_creation_enabled, GraphQL::Types::Boolean,
           null: false,
-          method: :configured_to_create_issues_from_vulnerabilities?,
+          resolver_method: :jira_vulnerability_issue_creation_enabled?,
           description: 'Indicates whether Jira issue creation from vulnerabilities is enabled.'
 
         field :pre_receive_secret_detection_enabled, GraphQL::Types::Boolean,
@@ -623,8 +761,10 @@ module EE
           ::Types::DependencyProxy::Packages::SettingType,
           null: true,
           description: 'Packages Dependency Proxy settings for the project. ' \
-                       'Requires the packages and dependency proxy to be enabled in the config. ' \
-                       'Requires the packages feature to be enabled at the project level. '
+            'Requires the packages and dependency proxy to be enabled in the config. ' \
+            'Requires the packages feature to be enabled at the project level. ',
+          directives: granular_scope_directive(
+            permissions: :read_dependency_proxy_package_setting, boundary: :itself, boundary_type: :project)
         field :member_roles, ::Types::MemberRoles::MemberRoleType.connection_type,
           null: true, description: 'Member roles available for the group.',
           resolver: ::Resolvers::MemberRoles::RolesResolver,
@@ -642,8 +782,8 @@ module EE
           type: ::Types::Ci::ProjectSubscriptionType.connection_type,
           method: :upstream_project_subscriptions,
           description: 'Pipeline subscriptions where this project is the downstream project.' \
-                       'When an upstream project\'s pipeline completes, a pipeline is triggered ' \
-                       'in the downstream project (this project).',
+            'When an upstream project\'s pipeline completes, a pipeline is triggered ' \
+            'in the downstream project (this project).',
           experiment: { milestone: '17.6' }
 
         field :ci_subscribed_projects,
@@ -656,28 +796,34 @@ module EE
           type: ::Types::Ci::ProjectSubscriptionType.connection_type,
           method: :downstream_project_subscriptions,
           description: 'Pipeline subscriptions where this project is the upstream project.' \
-                       'When this project\'s pipeline completes, a pipeline is triggered ' \
-                       'in the downstream project.',
+            'When this project\'s pipeline completes, a pipeline is triggered ' \
+            'in the downstream project.',
           experiment: { milestone: '17.6' }
 
         field :runner_cloud_provisioning,
           ::Types::Ci::RunnerCloudProvisioningType,
           null: true,
+          directives: granular_scope_directive(
+            permissions: [
+              :read_runner_cloud_provisioning_info, :read_runner_gke_provisioning_info,
+              :provision_cloud_runner, :provision_gke_runner
+            ],
+            boundary: :itself, boundary_type: :project, assignable_when: [:saas]),
           experiment: { milestone: '16.9' },
           description: 'Information used for provisioning the runner on a cloud provider. ' \
-                       'Returns `null` if the GitLab instance is not a SaaS instance.' do
-                         argument :provider, ::Types::Ci::RunnerCloudProviderEnum, required: true,
-                           description: 'Identifier of the cloud provider.'
-                         argument :cloud_project_id, ::Types::GoogleCloud::ProjectType, required: true,
-                           description: 'Identifier of the cloud project.'
-                       end
+            'Returns `null` if the GitLab instance is not a SaaS instance.' do
+          argument :provider, ::Types::Ci::RunnerCloudProviderEnum, required: true,
+            description: 'Identifier of the cloud provider.'
+          argument :cloud_project_id, ::Types::GoogleCloud::ProjectType, required: true,
+            description: 'Identifier of the cloud project.'
+        end
 
         field :google_cloud_artifact_registry_repository,
           ::Types::GoogleCloud::ArtifactRegistry::RepositoryType,
           null: true,
           experiment: { milestone: '16.10' },
           description: 'Google Artifact Registry repository. ' \
-                       'Returns `null` if the GitLab instance is not a SaaS instance.'
+            'Returns `null` if the GitLab instance is not a SaaS instance.'
 
         field :ai_xray_reports, ::Types::Ai::XrayReportType.connection_type,
           null: false,
@@ -741,6 +887,7 @@ module EE
           resolver: ::Resolvers::Observability::TracesResolver
 
         field :component_usages, ::Types::Ci::Catalog::Resources::Components::UsageType.connection_type,
+          feature_category: :pipeline_composition,
           null: true,
           description: 'Component(s) used by the project.',
           resolver: ::Resolvers::Ci::Catalog::Resources::Components::ProjectUsageResolver
@@ -765,7 +912,10 @@ module EE
 
         field :analyzer_statuses, [::Types::Security::AnalyzerProjectStatusType],
           null: true,
-          description: 'Status for all analyzers in the project.'
+          description: 'Status for all analyzers in the project.',
+          scopes: [:api, :read_api, :ai_workflows],
+          directives: granular_scope_directive(
+            permissions: :read_security_dashboard, boundary: :itself, boundary_type: :project)
 
         field :duo_agentic_chat_available, ::GraphQL::Types::Boolean,
           null: true,
@@ -773,20 +923,79 @@ module EE
           experiment: { milestone: '18.1' },
           description: 'User access to Duo agentic Chat feature.'
 
+        field :duo_classic_chat_available, ::GraphQL::Types::Boolean,
+          null: true,
+          resolver: ::Resolvers::Ai::ProjectClassicChatAccessResolver,
+          experiment: { milestone: '19.8' },
+          description: 'Indicates whether the current user can use GitLab Duo Chat (non-agentic) in the project. ' \
+            'Returns `false` for anonymous users.'
+
         field :security_metrics,
           ::Types::Security::SecurityMetricsType,
           null: true,
           description: 'Security metrics.' \
-          'This feature is currently under development and not yet available for general use.',
+            'This feature is currently under development and not yet available for general use.',
           resolver: ::Resolvers::Security::SecurityMetricsResolver,
           experiment: { milestone: '18.3' }
 
         field :ai_flow_triggers,
           type: ::Types::Ai::FlowTriggerType.connection_type,
           null: true,
-          description: 'AI flow triggers of the project. This field can only be resolved for one project per request.',
+          description: 'AI flow triggers of the project, including the triggers it inherits from its ' \
+            'top-level group. This field can only be resolved for one project per request.',
           resolver: ::Resolvers::Ai::FlowTriggersResolver,
           experiment: { milestone: '18.3' }
+
+        field :dap_factory_configuration,
+          null: true,
+          description: 'DAP Software Factory configuration file on the default branch. ' \
+            'Null unless the DAP Software Factory is available for the project: the `dap_software_factory` ' \
+            'feature flag is enabled for the project or its top-level group, GitLab Duo features are turned on, ' \
+            'and the AI Catalog is available. This field can only be resolved for one project in any single request.',
+          resolver: ::Resolvers::Ai::DapFactory::ConfigurationResolver,
+          experiment: { milestone: '19.6' } do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
+        field :software_factory_configuration,
+          null: true,
+          scopes: [:api, :read_api, :ai_workflows],
+          description: 'Configuration of the pinned version of the enabled Software Factory of the project. ' \
+            'Null when the project has no enabled Software Factory, when its version cannot be read, or when the ' \
+            '`ai_catalog_dap_factories` feature flag is disabled. This field can only be resolved for one project ' \
+            'in any single request.',
+          resolver: ::Resolvers::Ai::DapFactory::EnabledConfigurationResolver,
+          experiment: { milestone: '19.7' } do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
+        field :software_factory_stages,
+          null: false,
+          if_unauthorized: [].freeze,
+          calls_gitaly: true,
+          scopes: [:api, :read_api, :ai_workflows],
+          description: 'Enabled stages of the software factory of the project, in stage order, each with its ' \
+            'work item status. Empty unless the software factory is available for the project: the ' \
+            '`dap_software_factory` feature flag is enabled for the project or its top-level group, GitLab Duo ' \
+            'features are turned on, and the AI Catalog is available. Also empty when the user cannot read the code ' \
+            'and the software factory of the project, or when the configuration cannot be read. This field can ' \
+            'only be resolved for one project in any single request.',
+          resolver: ::Resolvers::Ai::DapFactory::SoftwareFactoryStagesResolver,
+          experiment: { milestone: '19.8' } do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
+        field :dap_factory_configuration_validation,
+          null: true,
+          description: 'Validates DAP Software Factory configuration content against the project, ' \
+            'with the same rules Sync uses. Null unless the DAP Software Factory is available for the project: ' \
+            'the `dap_software_factory` feature flag is enabled for the project or its top-level group, GitLab Duo ' \
+            'features are turned on, and the AI Catalog is available. This field can only be resolved for one ' \
+            'project in any single request.',
+          resolver: ::Resolvers::Ai::DapFactory::ValidationResolver,
+          experiment: { milestone: '19.6' } do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
 
         field :security_attributes,
           ::Types::Security::AttributeType.connection_type,
@@ -794,6 +1003,12 @@ module EE
           description: 'Security attributes linked to the project.',
           resolver: ::Resolvers::Security::AttributesResolver,
           experiment: { milestone: '18.5' }
+
+        field :security_categories, [::Types::Security::CategoryType],
+          null: true,
+          description: 'Security categories that can be attached to the project.',
+          resolver: ::Resolvers::Security::CategoryResolver,
+          experiment: { milestone: '19.7' }
 
         field :security_scan_profiles,
           type: [::Types::Security::ScanProfileType],
@@ -803,12 +1018,33 @@ module EE
           experiment: { milestone: '18.7' },
           scopes: [:api, :read_api, :ai_workflows]
 
+        field :triage_and_remediation_coverage,
+          ::Types::Security::TriageAndRemediationCoverageType,
+          null: true,
+          authorize: :read_security_scan_profiles,
+          experiment: { milestone: '19.5' },
+          description: 'Triage and remediation capability coverage for the project.',
+          scopes: [:api, :read_api, :ai_workflows]
+
+        field :business_logic_scan_estimate,
+          ::Types::Security::ScanEstimateType,
+          null: true,
+          authorize: :read_security_scan_profiles,
+          experiment: { milestone: '19.8' },
+          description: 'Approximate credits for a whole-repository Business Logic scan. ' \
+            'Null while the `security_scan_profile_run` feature flag is off. ' \
+            'This field can be resolved for only one project in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
         field :scan_profile_statuses,
           type: [::Types::Security::ScanProfileProjectStatusType],
           null: true,
           resolver: ::Resolvers::Security::ScanProfileProjectStatusesResolver,
           description: 'Scan profile statuses for the project.',
           authorize: :read_security_scan_profiles,
+          directives: granular_scope_directive(
+            permissions: :read_security_scan_profiles, boundary: :itself, boundary_type: :project),
           experiment: { milestone: '19.0' }
 
         field :security_tracked_refs,
@@ -857,8 +1093,14 @@ module EE
 
         field :vulnerability_workflow_execution,
           resolver: ::Resolvers::Vulnerabilities::VulnerabilityWorkflowExecutionResolver,
-          description: 'Returns a vulnerability workflow execution.',
-          experiment: { milestone: '19.3' }
+          description: 'Returns a vulnerability workflow execution.'
+
+        field :orbit,
+          resolver: ::Resolvers::Analytics::Orbit::NamespaceResolver,
+          directives: granular_scope_directive(permissions: :read_orbit, boundary: :user, boundary_type: :user),
+          scopes: ::Types::Analytics::Orbit::AI_WORKFLOW_SCOPES,
+          description: 'Orbit data of the project.',
+          experiment: { milestone: '19.5' }
       end
 
       def tracking_key
@@ -871,8 +1113,22 @@ module EE
         object.security_setting.secret_push_protection_enabled
       end
 
+      def jira_vulnerability_issue_creation_enabled?
+        object.jira_integration&.configured_to_create_issues_from_vulnerabilities? || false
+      end
+
+      def vulnerability_management_bundle_trial
+        root = object.root_ancestor
+        return unless root.is_a?(::Group)
+        return unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+        return unless ::Feature.enabled?(:vulnerability_management_bundle_trial, root)
+
+        ::Security::VulnerabilityManagementBundleTrial.status_for(root)
+      end
+
       def api_fuzzing_ci_configuration
-        return unless Ability.allowed?(current_user, :read_security_resource, object)
+        return unless object.licensed_feature_available?(:security_dashboard)
+        return unless Ability.allowed?(current_user, :read_security_configuration, object)
 
         configuration = ::AppSec::Fuzzing::API::CiConfiguration.new(project: object)
 
@@ -894,7 +1150,34 @@ module EE
 
         # Preload triggers and their configurations so ScanProfileType#trigger_settings and
         # #configuration don't N+1 (this field has no lookahead-based preloading).
-        object.security_scan_profiles.not_deleted.with_trigger_configurations
+        profiles = object.security_scan_profiles.not_deleted.with_trigger_configurations
+        # Hide attached flow-backed profiles while their flag is off, like ScanProfilesResolver.
+        profiles = profiles.not_business_logic unless business_logic_scan_profiles_enabled?
+
+        unless ::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition.scan_profiles_enabled_for?(object)
+          profiles = profiles.not_skillguard
+        end
+
+        profiles
+      end
+
+      def business_logic_scan_estimate
+        return unless ::Feature.enabled?(:security_scan_profile_run, object.root_ancestor)
+
+        ::Security::ScanProfiles::ScanEstimateService.new(project: object, user: current_user).execute
+      end
+
+      # Flow availability belongs to the root namespace and is shared by its projects: resolve it once per batch.
+      def triage_and_remediation_coverage
+        BatchLoader::GraphQL.for(object).batch do |projects, loader|
+          capabilities_by_project_id = ::Security::TriageCoverage::ProjectCapabilities.for_projects(projects)
+
+          projects.each do |project|
+            loader.call(project, ::Types::Security::TriageAndRemediationCoverageType::Adapter.new(
+              capabilities: capabilities_by_project_id.fetch(project.id), project: project
+            ))
+          end
+        end
       end
 
       def requirement_states_count
@@ -913,7 +1196,10 @@ module EE
 
       def compliance_frameworks(sort: nil)
         BatchLoader::GraphQL.for(object.id).batch(default_value: []) do |project_ids, loader|
-          results = ::ComplianceManagement::Framework.with_projects(project_ids).sort_by_attribute(sort)
+          results = ::ComplianceManagement::Framework
+            .with_projects(project_ids)
+            .preload_namespace_route_and_settings
+            .sort_by_attribute(sort)
 
           results.each do |framework|
             framework.project_ids.each do |project_id|
@@ -937,6 +1223,10 @@ module EE
         project
       end
 
+      def duo_code_review_default_level
+        ::Gitlab::Duo::CodeReview.default_level(object) if current_user
+      end
+
       def duo_workflow_status_check
         ::Ai::DuoWorkflows::EnablementCheckService.new(project: object, current_user: current_user).execute
       end
@@ -949,10 +1239,18 @@ module EE
         duo_project_readiness.usable_runner_type
       end
 
+      def duo_mcp_servers_count
+        duo_project_readiness.mcp_servers_count
+      end
+
+      def duo_mcp_server_names
+        duo_project_readiness.mcp_server_names
+      end
+
       # One readiness instance per type instance, so requesting both runner fields
       # runs the runner scan once.
       def duo_project_readiness
-        @duo_project_readiness ||= ::Ai::DuoWorkflow::ProjectReadiness.new(object)
+        @duo_project_readiness ||= ::Ai::DuoWorkflow::ProjectReadiness.new(object, current_user)
       end
 
       def vulnerability_statistic
@@ -994,10 +1292,22 @@ module EE
 
       def security_policy_pipeline_must_succeed
         return unless ::Feature.enabled?(:security_policy_pipeline_check, object)
-        return unless object.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(object, :security_orchestration_policies)
 
         object.security_policy_pipeline_must_succeed
       end
+
+      # Cached per root group: the check can read the root group's namespace_settings, shared by its projects.
+      def business_logic_scan_profiles_enabled?
+        root_ancestor = object.root_ancestor
+        cache = context[:business_logic_scan_profiles_enabled] ||= {}
+        return cache[root_ancestor.id] if cache.key?(root_ancestor.id)
+
+        cache[root_ancestor.id] = ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition
+          .scan_profiles_enabled_for?(root_ancestor)
+      end
+      # Not a `private` section: a field method added below one would silently resolve off the model instead.
+      private :business_logic_scan_profiles_enabled?
     end
   end
 end

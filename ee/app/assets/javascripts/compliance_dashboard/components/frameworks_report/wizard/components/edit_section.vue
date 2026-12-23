@@ -1,6 +1,5 @@
 <script>
 import { GlBadge } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
   name: 'EditSection',
@@ -40,10 +39,6 @@ export default {
       return this.itemsCount > 0 || this.isCompleted;
     },
   },
-  i18n: {
-    required: s__('ComplianceFrameworks|Required'),
-    optional: s__('ComplianceFrameworks|Optional'),
-  },
 };
 </script>
 
@@ -69,12 +64,14 @@ export default {
         class="gl-mx-3 gl-px-3 gl-py-2"
         data-testid="status-badge"
       >
-        {{ isRequired ? $options.i18n.required : $options.i18n.optional }}
+        {{
+          isRequired ? s__('ComplianceFrameworks|Required') : s__('ComplianceFrameworks|Optional')
+        }}
       </gl-badge>
     </div>
     <div class="gl-bg-subtle">
       <div class="gl-px-5 gl-py-6">
-        <slot></slot>
+        <slot />
       </div>
     </div>
   </div>

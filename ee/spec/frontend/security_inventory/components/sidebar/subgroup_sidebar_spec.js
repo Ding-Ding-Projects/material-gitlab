@@ -70,14 +70,16 @@ describe('SubgroupSidebar', () => {
       });
     });
 
-    it('when select-subgroup is emitted, navigates to the selected subgroup', () => {
+    describe('when select-subgroup is emitted', () => {
       const subgroup = { fullPath: 'a-group/one-subgroup' };
 
-      expect(window.location.hash).toBe('');
+      it('navigates to the selected subgroup', () => {
+        expect(window.location.hash).toBe('');
 
-      findGroupList().vm.$emit('select-subgroup', subgroup.fullPath);
+        findGroupList().vm.$emit('select-subgroup', subgroup.fullPath);
 
-      expect(window.location.hash).toBe(`#${subgroup.fullPath}`);
+        expect(window.location.hash).toBe(`#${subgroup.fullPath}`);
+      });
     });
   });
 
@@ -93,12 +95,16 @@ describe('SubgroupSidebar', () => {
       });
     });
 
-    it('updates width when PanelResizer emits update:size', async () => {
-      createComponent();
+    describe('when PanelResizer emits update:size', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      await resizePanel(350);
+      it('updates width', async () => {
+        await resizePanel(350);
 
-      expect(findPanelWidth()).toBe('350px');
+        expect(findPanelWidth()).toBe('350px');
+      });
     });
 
     it('persists through page reloads', async () => {

@@ -12,7 +12,7 @@ RSpec.describe SystemNotes::IncidentsService, feature_category: :incident_manage
   end
 
   describe '#add_timeline_event' do
-    subject { described_class.new(noteable: incident).add_timeline_event(timeline_event) }
+    subject(:note) { described_class.new(noteable: incident).add_timeline_event(timeline_event) }
 
     it_behaves_like 'a system note' do
       let(:noteable) { incident }
@@ -20,14 +20,14 @@ RSpec.describe SystemNotes::IncidentsService, feature_category: :incident_manage
     end
 
     it 'posts the correct text to the system note' do
-      expect(subject.note).to match("added an incident timeline event")
+      expect(note.note).to match("added an incident timeline event")
     end
   end
 
   describe '#edit_timeline_event' do
     let(:was_changed) { :unknown }
 
-    subject do
+    subject(:note) do
       described_class.new(noteable: incident).edit_timeline_event(timeline_event, author, was_changed: was_changed)
     end
 
@@ -40,7 +40,7 @@ RSpec.describe SystemNotes::IncidentsService, feature_category: :incident_manage
       let(:was_changed) { :occurred_at }
 
       it 'posts the correct text to the system note' do
-        expect(subject.note).to match("edited the event time/date on incident timeline event")
+        expect(note.note).to match("edited the event time/date on incident timeline event")
       end
     end
 
@@ -48,7 +48,7 @@ RSpec.describe SystemNotes::IncidentsService, feature_category: :incident_manage
       let(:was_changed) { :note }
 
       it 'posts the correct text to the system note' do
-        expect(subject.note).to match("edited the text on incident timeline event")
+        expect(note.note).to match("edited the text on incident timeline event")
       end
     end
 
@@ -56,7 +56,7 @@ RSpec.describe SystemNotes::IncidentsService, feature_category: :incident_manage
       let(:was_changed) { :occurred_at_and_note }
 
       it 'posts the correct text to the system note' do
-        expect(subject.note).to match("edited the event time/date and text on incident timeline event")
+        expect(note.note).to match("edited the event time/date and text on incident timeline event")
       end
     end
 
@@ -64,13 +64,13 @@ RSpec.describe SystemNotes::IncidentsService, feature_category: :incident_manage
       let(:was_changed) { :unknown }
 
       it 'posts the correct text to the system note' do
-        expect(subject.note).to match("edited incident timeline event")
+        expect(note.note).to match("edited incident timeline event")
       end
     end
   end
 
   describe '#delete_timeline_event' do
-    subject { described_class.new(noteable: incident).delete_timeline_event(author) }
+    subject(:note) { described_class.new(noteable: incident).delete_timeline_event(author) }
 
     it_behaves_like 'a system note' do
       let(:noteable) { incident }
@@ -78,7 +78,7 @@ RSpec.describe SystemNotes::IncidentsService, feature_category: :incident_manage
     end
 
     it 'posts the correct text to the system note' do
-      expect(subject.note).to match('deleted an incident timeline event')
+      expect(note.note).to match('deleted an incident timeline event')
     end
   end
 end

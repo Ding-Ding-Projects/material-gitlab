@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature_category: :semantic_code_search do
   let(:collection) do
     create(:ai_active_context_collection, :code_collection)
   end
@@ -35,7 +35,7 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
   describe '.preprocessors' do
     it 'returns all added preprocessors' do
       expect(described_class.preprocessors.pluck(:name)).to eq(
-        [:get_content, :resolve_root_namespace, :embeddings]
+        [:skip_embedded, :get_content, :resolve_root_namespace, :embeddings]
       )
     end
   end
@@ -48,37 +48,21 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
 
       it 'excludes the resolve_root_namespace preprocessor' do
         expect(described_class.eligible_preprocessors.pluck(:name)).to eq(
-          [:get_content, :embeddings]
+          [:skip_embedded, :get_content, :embeddings]
         )
       end
     end
 
-    context 'when in saas' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when in saas', :saas_gitlab_com_subscriptions do
       it 'includes the resolve_root_namespace preprocessor' do
         expect(described_class.eligible_preprocessors.pluck(:name)).to eq(
-          [:get_content, :resolve_root_namespace, :embeddings]
+          [:skip_embedded, :get_content, :resolve_root_namespace, :embeddings]
         )
-      end
-
-      context 'when the semantic_search_indexing_set_root_namespace_id FF is disabled' do
-        before do
-          stub_feature_flags(semantic_search_indexing_set_root_namespace_id: false)
-        end
-
-        it 'excludes the resolve_root_namespace preprocessor' do
-          expect(described_class.eligible_preprocessors.pluck(:name)).to eq(
-            [:get_content, :embeddings]
-          )
-        end
       end
     end
   end
 
-  describe '.preprocess_references' do
+  describe '.preprocess_references', :saas_gitlab_com_subscriptions do
     shared_examples 'passes the queue_name param when specified' do
       it 'passes the queue_name to the preprocessor method' do
         expect(described_class).to receive(preprocessor_method).with(
@@ -93,7 +77,7 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
       { model_ref: 'text_embedding_005_vertex', field: 'embeddings_v1' }
     end
 
-    let_it_be(:collection) do
+    let_it_be_with_reload(:collection) do
       create(:ai_active_context_collection, :code_collection).tap do |c|
         c.update_metadata!(current_indexing_embedding_model: indexing_embedding_valid_value)
       end
@@ -117,8 +101,6 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
     let(:embedding_2) { [4, 5, 6] }
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-
       allow(::ActiveContext::Logger).to receive(:info)
 
       allow(::ActiveContext).to receive_message_chain(:adapter, :search).and_return(search_response)
@@ -131,6 +113,8 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
           root_namespace_id: anything
         ).and_return([embedding_1, embedding_2])
       end
+
+      allow(Ai::ActiveContext::Collections::Code).to receive(:search).and_return([])
 
       allow(described_class).to receive(:fetch_content).and_call_original
       allow(described_class).to receive(:resolve_code_root_namespace).and_call_original
@@ -169,6 +153,42 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
       )
     end
 
+    describe '`skip_embedded` pre-processor' do
+      before do
+        allow(Ai::ActiveContext::Collections::Code).to receive(:search).and_return([{ 'id' => identifier_1 }])
+
+        allow_next_instance_of(::ActiveContext::EmbeddingModel) do |embedding_model|
+          allow(embedding_model).to receive(:generate_embeddings).with(
+            %w[content_2],
+            root_namespace_id: anything
+          ).and_return([embedding_2])
+        end
+      end
+
+      it 'drops the chunk that already has an embedding and embeds the other' do
+        result = described_class.preprocess_references(refs)
+
+        expect(result[:successful]).to eq([reference_2])
+        expect(result[:failed]).to be_empty
+        expect(reference_2.jsons).to eq(
+          [{ content: 'content_2', unique_identifier: identifier_2, embeddings_v1: embedding_2 }]
+        )
+      end
+
+      it 'passes the collection, the queue name and the model option to skip_embedded' do
+        expect(described_class).to receive(:skip_embedded).with(
+          hash_including(
+            collection: Ai::ActiveContext::Collections::Code,
+            queue_name: 'test_queue',
+            next_model_only: true,
+            current_model_only: false
+          )
+        ).and_call_original
+
+        described_class.preprocess_references(refs, queue_name: 'test_queue', next_model_only: true)
+      end
+    end
+
     describe '`get_content` pre-processor' do
       it_behaves_like 'passes the queue_name param when specified' do
         let(:preprocessor_method) { :fetch_content }
@@ -199,8 +219,10 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
         end
 
         it 'calls the subsequent pre-processors with the correct references' do
-          described_class.eligible_preprocessors.each_with_index do |preprocessor, idx|
-            next if idx == 0 # do not check the `get_content` preprocessor
+          earlier_preprocessors = %i[skip_embedded get_content]
+
+          described_class.eligible_preprocessors.each do |preprocessor|
+            next if earlier_preprocessors.include?(preprocessor[:name])
 
             expect(preprocessor[:block]).to receive(:call).with([reference_1], any_args).and_call_original
           end
@@ -209,7 +231,7 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
         end
 
         it 'puts the refs in the correct groups' do
-          expect(::ActiveContext::Logger).to receive(:retryable_exception)
+          expect(::ActiveContext::Logger).to receive(:exception).with(anything, hash_including(handling: :retryable))
 
           results = described_class.preprocess_references(refs)
           successful_refs = results[:successful]
@@ -261,24 +283,6 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
           expect(successful_refs.second.root_namespace_id).to be_nil
         end
       end
-
-      context 'when `semantic_search_indexing_set_root_namespace_id` FF is disabled' do
-        before do
-          stub_feature_flags(semantic_search_indexing_set_root_namespace_id: false)
-        end
-
-        it 'does not invoke the `resolve_code_root_namespace` preprocessor' do
-          expect(described_class).not_to receive(:resolve_code_root_namespace)
-
-          result = described_class.preprocess_references(refs)
-          successful_refs = result[:successful]
-
-          expect(successful_refs).to eq([reference_1, reference_2])
-
-          expect(successful_refs.first.root_namespace_id).to be_nil
-          expect(successful_refs.second.root_namespace_id).to be_nil
-        end
-      end
     end
 
     describe '`embeddings` pre-processor' do
@@ -292,11 +296,6 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
             expect(passed_refs.second.documents.pluck(:content)).to eq(['content_2'])
 
             expect(kwargs[:remove_content]).to be(false)
-
-            expect(kwargs[:infinite_retry_error_types]).to eq(
-              [::Gitlab::Llm::Concerns::ExponentialBackoff::RateLimitError]
-            )
-
             method.call(**kwargs)
           end
 
@@ -352,7 +351,11 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
           end
 
           it 'puts the refs in the correct groups' do
-            expect(::ActiveContext::Logger).to receive(:retryable_exception)
+            # A plain StandardError is not in EMBEDDINGS_RETRYABLE_ERROR_TYPES.
+            # The code treats this error as unexpected and logs it as an error, not a warning.
+            expect(::ActiveContext::Logger).to receive(:exception).with(
+              anything, hash_including(handling: :unexpected)
+            )
 
             result = described_class.preprocess_references(refs)
             successful_refs = result[:successful]
@@ -380,23 +383,68 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
           end
         end
 
-        describe 'next_model_only option' do
-          before do
-            collection.update_metadata!(
-              next_indexing_embedding_model: { model_ref: 'text_embedding_006_vertex', field: 'embeddings_v2' }
-            )
+        context 'when the embeddings generation raises a declared retryable error' do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:case_name, :declared_error) do
+            'the AI Gateway error class'    | ::Gitlab::Llm::Embeddings::CodeEmbeddings::EmbeddingsGenerationError
+            'a raw network timeout'         | ::Net::ReadTimeout
+            'silent mode blocking the POST' | ::Gitlab::HTTP::SilentModeBlockedError
           end
 
+          with_them do
+            before do
+              allow_next_instance_of(::ActiveContext::EmbeddingModel) do |embedding_model|
+                allow(embedding_model).to receive(:generate_embeddings).and_raise(declared_error, 'Failure')
+              end
+            end
+
+            it 'logs it as a quiet, known-retryable failure' do
+              expect(::ActiveContext::Logger).to receive(:exception).with(
+                anything, hash_including(handling: :retryable)
+              )
+
+              result = described_class.preprocess_references(refs)
+
+              expect(result[:successful]).to be_empty
+              expect(result[:failed]).to eq([reference_1, reference_2])
+            end
+          end
+        end
+
+        context 'when the embeddings generation raises a rate limit error' do
+          before do
+            allow_next_instance_of(::ActiveContext::EmbeddingModel) do |embedding_model|
+              allow(embedding_model).to receive(:generate_embeddings).and_raise(
+                ::Gitlab::Llm::Concerns::ExponentialBackoff::RateLimitError, 'Failure'
+              )
+            end
+          end
+
+          it 'routes the refs to infinite_retry so they retry without dead-lettering' do
+            expect(::ActiveContext::Logger).to receive(:exception).with(
+              anything, hash_including(handling: :infinite_retry)
+            )
+
+            result = described_class.preprocess_references(refs)
+
+            expect(result[:successful]).to be_empty
+            expect(result[:failed]).to be_empty
+            expect(result[:infinite_retry]).to eq([reference_1, reference_2])
+          end
+        end
+
+        shared_examples 'forwards a model-only option to apply embeddings' do |option:|
           context 'with the option specified' do
-            where(:next_model_only) { [true, false] }
+            where(:model_only) { [true, false] }
 
             with_them do
               it 'passes the option to the apply embeddings method' do
                 expect(described_class).to receive(apply_embeddings_method).with(
-                  hash_including(next_model_only: next_model_only)
+                  hash_including(option => model_only)
                 ).and_call_original
 
-                described_class.preprocess_references(refs, next_model_only: next_model_only)
+                described_class.preprocess_references(refs, option => model_only)
               end
             end
           end
@@ -404,20 +452,41 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
           context 'when the option is not specified' do
             it 'defaults to false' do
               expect(described_class).to receive(apply_embeddings_method).with(
-                hash_including(next_model_only: false)
+                hash_including(option => false)
               ).and_call_original
 
               described_class.preprocess_references(refs)
             end
           end
         end
+
+        context 'when a next indexing embedding model is configured' do
+          before do
+            collection.update_metadata!(
+              next_indexing_embedding_model: { model_ref: 'text_embedding_006_vertex', field: 'embeddings_v2' }
+            )
+          end
+
+          describe 'next_model_only option' do
+            it_behaves_like 'forwards a model-only option to apply embeddings', option: :next_model_only
+          end
+
+          describe 'current_model_only option' do
+            it_behaves_like 'forwards a model-only option to apply embeddings', option: :current_model_only
+
+            it 'only populates the current model field, never the next model field' do
+              result = described_class.preprocess_references(refs, current_model_only: true)
+
+              doc = result[:successful].first.documents.first
+
+              expect(doc[:embeddings_v1]).to eq(embedding_1)
+              expect(doc).not_to have_key(:embeddings_v2)
+            end
+          end
+        end
       end
 
-      context 'when in saas' do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
-
+      context 'when in saas', :saas_gitlab_com_subscriptions do
         it_behaves_like 'applies embeddings' do
           let(:apply_embeddings_method) { :apply_embeddings_by_root_namespace }
           let(:embeddings_request_root_namespace_id) { root_namespace.id }
@@ -460,21 +529,6 @@ RSpec.describe Ai::ActiveContext::References::Code, :aggregate_failures, feature
             end.ordered
 
             described_class.preprocess_references(refs)
-          end
-        end
-
-        context 'when `semantic_search_indexing_set_root_namespace_id` FF is disabled' do
-          before do
-            stub_feature_flags(semantic_search_indexing_set_root_namespace_id: false)
-          end
-
-          it_behaves_like 'applies embeddings' do
-            let(:apply_embeddings_method) { :apply_embeddings }
-            let(:embeddings_request_root_namespace_id) { nil }
-          end
-
-          it_behaves_like 'passes the queue_name param when specified' do
-            let(:preprocessor_method) { :apply_embeddings }
           end
         end
       end

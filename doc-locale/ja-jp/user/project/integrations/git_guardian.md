@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabをGitGuardianとインテグレーションして、悪用される前にポリシー違反とセキュリティイシューのアラートを取得します。
 title: GitGuardian
 ---
@@ -32,7 +32,7 @@ GitGuardianインテグレーションをセットアップするには:
 
 ## GitGuardian APIトークンを作成 {#create-a-gitguardian-api-token}
 
-前提要件: 
+前提条件: 
 
 - GitGuardianアカウントを持っている必要があります。
 
@@ -53,7 +53,7 @@ APIトークンを作成するには:
 
 ## プロジェクトのGitGuardianインテグレーションを設定 {#set-up-the-gitguardian-integration-for-your-project}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのメンテナー以上のロールを持っている必要があります。
 

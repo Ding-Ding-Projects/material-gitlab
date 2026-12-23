@@ -35,9 +35,42 @@ RSpec.describe 'Creating an issuable resource link', feature_category: :incident
     stub_licensed_features(issuable_resource_links: true)
   end
 
-  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_issuable_resource_link do
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    [:create_issuable_resource_link, :read_issuable_resource_link, :read_issue] do
     let(:boundary_object) { project }
     let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+        permissions: permissions.map do |permission|
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+        end)
+    end
+
+    context 'with create_issuable_resource_link, read_issuable_resource_link and read_issue' do
+      let(:permissions) { [:create_issuable_resource_link, :read_issuable_resource_link, :read_issue] }
+
+      it 'returns the created link', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response.dig('issuableResourceLink', 'link')).to eq(link)
+      end
+    end
+
+    context 'with only create_issuable_resource_link' do
+      let(:permissions) { [:create_issuable_resource_link] }
+
+      it 'creates the link without returning it', :aggregate_failures do
+        expect { request }.to change { incident.issuable_resource_links.count }.by(1)
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response['issuableResourceLink']).to be_nil
+      end
+    end
   end
 
   it 'creates issuable resource link', :aggregate_failures do
@@ -57,7 +90,7 @@ RSpec.describe 'Creating an issuable resource link', feature_category: :incident
     )
   end
 
-  context 'returns error' do
+  context 'when an error is returned' do
     context 'when link is invalid' do
       let(:link) { 'ftp://file_service.link' }
 

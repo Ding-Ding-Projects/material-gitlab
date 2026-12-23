@@ -3,14 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe DependencyProxy::GranularAuthorization, feature_category: :virtual_registry do
-  let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
   let_it_be(:other_group) { create(:group) }
-
-  before_all do
-    group.add_guest(user)
-    other_group.add_guest(user)
-  end
+  let_it_be(:user) { create(:user, guest_of: [group, other_group]) }
 
   describe '.pull_authorized?' do
     subject { described_class.pull_authorized?(token, group) }

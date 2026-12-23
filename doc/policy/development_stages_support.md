@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Support details.
 title: Support for features in different stages of development
 ---
@@ -48,7 +48,7 @@ Experimental features:
 Beta features:
 
 - Might not be ready for production use.
-- Are [supported on a commercially-reasonable effort basis](https://about.gitlab.com/support/statement-of-support/#experiment-beta-features),
+- Are [supported on a commercially-reasonable effort basis](https://support.gitlab.com/hc/en-us/articles/11625911285404-Statement-of-Support#user-content-experiment--beta-features),
   but with the expectation that issues require extra time and assistance from development to troubleshoot.
 - Might be unstable.
 - Have configuration and dependencies that are unlikely to change.
@@ -88,7 +88,7 @@ Generally available features:
 - Are ready for production use at any scale.
 - Are [fully supported](https://about.gitlab.com/support/statement-of-support/) and documented.
 - Have a complete user experience aligned with GitLab design standards.
-- Must be available on all GitLab offerings (GitLab.com, GitLab.com Cells, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government).
+- Must be available on all GitLab offerings (GitLab.com, including every cell, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government).
 
 ## Feature release requirements
 

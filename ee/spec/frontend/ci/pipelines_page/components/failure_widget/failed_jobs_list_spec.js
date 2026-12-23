@@ -27,14 +27,13 @@ describe('FailedJobsList component', () => {
     graphqlPath: 'api/graphql',
   };
 
-  const createComponent = ({ props = {}, provide } = {}) => {
+  const createComponent = ({ provide } = {}) => {
     const handlers = [[getPipelineFailedJobs, mockFailedJobsResponse]];
     const mockApollo = createMockApollo(handlers);
 
     wrapper = shallowMountExtended(FailedJobsList, {
       propsData: {
         ...defaultProps,
-        ...props,
       },
       provide: {
         ...defaultProvide,

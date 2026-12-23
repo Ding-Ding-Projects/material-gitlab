@@ -8,6 +8,9 @@ module Types
         graphql_name 'CurrentLicense'
         description 'Represents the current license'
 
+        authorize_granular_token permissions: :read_license, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
+
         include ::Types::Admin::CloudLicenses::LicenseType
 
         field :last_sync, ::Types::TimeType,
@@ -46,6 +49,7 @@ module Types
           ::License.has_active_gitlab_credits_add_on?
         end
       end
+      # rubocop: enable Graphql/AuthorizeTypes
     end
   end
 end

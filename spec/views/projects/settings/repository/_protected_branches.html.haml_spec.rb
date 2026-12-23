@@ -14,13 +14,12 @@ RSpec.describe 'projects/settings/repository/_protected_branches', feature_categ
 
     allow(view).to receive(:current_user) { user }
     allow(view).to receive(:protected_branch_entity) { project }
-    allow(view).to receive(:project_protected_branch_path).and_return('http://protected-branch-url.com')
-    allow(view).to receive(:paginate).and_return('')
+    allow(view).to receive_messages(project_protected_branch_path: 'http://protected-branch-url.com', paginate: '')
   end
 
-  context 'when a user has admin_protected_branch allowed' do
+  context 'when a user has update_protected_branch allowed' do
     before do
-      allow(view).to receive(:can?).with(user, :admin_protected_branch, project).and_return(true)
+      allow(view).to receive(:can?).with(user, :update_protected_branch, project).and_return(true)
     end
 
     it 'renders the section titles' do
@@ -35,19 +34,19 @@ RSpec.describe 'projects/settings/repository/_protected_branches', feature_categ
     end
   end
 
-  context 'when a user does not have admin_protected_branch allowed' do
+  context 'when a user does not have update_protected_branch allowed' do
     before do
-      allow(view).to receive(:can?).with(user, :admin_protected_branch, project).and_return(false)
+      allow(view).to receive(:can?).with(user, :update_protected_branch, project).and_return(false)
     end
 
     it 'does not render the section titles' do
       render
 
       aggregate_failures do
-        expect(rendered).not_to have_text('Protected branches')
-        expect(rendered).not_to have_text(branch.name)
-        expect(rendered).not_to have_button('Add protected branch')
-        expect(rendered).not_to have_link('Unprotect')
+        expect(rendered).to have_no_text('Protected branches')
+        expect(rendered).to have_no_text(branch.name)
+        expect(rendered).to have_no_button('Add protected branch')
+        expect(rendered).to have_no_link('Unprotect')
       end
     end
   end

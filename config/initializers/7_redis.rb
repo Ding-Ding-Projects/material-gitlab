@@ -5,7 +5,7 @@ require 'gitlab/redis'
 Redis.raise_deprecations = true unless Rails.env.production?
 
 # rubocop:disable Gitlab/NoCodeCoverageComment
-# :nocov: This snippet is for local development only, reloading in specs would raise NameError
+# simplecov:disable This snippet is for local development only, reloading in specs would raise NameError
 if Rails.env.development?
   # reset all pools in the event of a reload
   # This makes sure that there are no stale references to classes in the `Gitlab::Redis` namespace
@@ -18,7 +18,7 @@ if Rails.env.development?
     Rails.cache = ActiveSupport::Cache::RedisCacheStore.new(**Gitlab::Redis::Cache.active_support_config)
   end
 end
-# :nocov:
+# simplecov:enable
 # rubocop:enable Gitlab/NoCodeCoverageComment
 
 # RedisClient instrumentation deadlocks with code reloading due to
@@ -30,6 +30,12 @@ if Rails.application.config.cache_classes || Rails.env.test?
   RedisClient.register(Gitlab::Instrumentation::RedisClientMiddleware)
   RedisClient.prepend(Gitlab::Patch::RedisClient)
 
+  # Proactively re-authenticates long-lived connections whose credentials
+  # provider (e.g. Microsoft Entra) issues short-lived, rotating tokens. No-op
+  # unless a credentials provider is configured for the connection.
+  RedisCloudAuth.logger = Gitlab::AppLogger
+  RedisCloudAuth.register!
+
   # This specifically instruments for Redis Cluster node failures.
   RedisClient::Cluster::Router.prepend(Gitlab::Instrumentation::RedisClusterRouter)
 end
@@ -37,6 +43,8 @@ end
 if Gitlab::Redis::Workhorse.params[:cluster].present?
   raise "Do not configure workhorse with a Redis Cluster as pub/sub commands are not cluster-compatible."
 end
+
+Gitlab::Redis::RateLimiting.log_if_using_cache_config
 
 # Make sure we initialize a Redis connection pool before multi-threaded
 # execution starts by

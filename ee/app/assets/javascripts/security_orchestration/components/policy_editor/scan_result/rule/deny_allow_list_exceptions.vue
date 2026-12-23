@@ -15,18 +15,6 @@ import {
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 
 export default {
-  i18n: {
-    exceptionMessage: s__(
-      'SecurityOrchestration|Use the format %{schemaStart}path-to-package@package-version%{schemaEnd}. For multiple packages, separate paths with commas. For example: npm/lodash@4.17.21, maven/org.apache.commons/commons-lang3@3.12.0, pypi/requests',
-    ),
-    duplicatesError: s__('ScanResultPolicy|Duplicates will be removed'),
-    allowExceptionsPlaceholder: s__(
-      'ScanResultPolicy|Specify the packages where this license requires approval before use',
-    ),
-    denyExceptionsPlaceholder: s__(
-      'ScanResultPolicy|Specify the packages where this license does not require approval before use',
-    ),
-  },
   EXCEPTION_TYPE_ITEMS: [
     {
       value: EXCEPTION_KEY,
@@ -90,14 +78,18 @@ export default {
     },
     placeholder() {
       return this.isDeniedList
-        ? this.$options.i18n.denyExceptionsPlaceholder
-        : this.$options.i18n.allowExceptionsPlaceholder;
+        ? s__(
+            'ScanResultPolicy|Specify the packages where this license does not require approval before use',
+          )
+        : s__(
+            'ScanResultPolicy|Specify the packages where this license requires approval before use',
+          );
     },
   },
   created() {
     this.debouncedSetExceptions = debounce(this.setExceptions, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSetExceptions.cancel();
   },
   methods: {
@@ -139,11 +131,17 @@ export default {
       />
 
       <p v-if="hasDuplicates" data-testid="error-duplicates-message" class="gl-my-2 gl-text-danger">
-        {{ $options.i18n.duplicatesError }}
+        {{ s__('ScanResultPolicy|Duplicates will be removed') }}
       </p>
 
       <p data-testid="format-description" class="gl-mt-3">
-        <gl-sprintf :message="$options.i18n.exceptionMessage">
+        <gl-sprintf
+          :message="
+            s__(
+              'SecurityOrchestration|Use the format %{schemaStart}path-to-package@package-version%{schemaEnd}. For multiple packages, separate paths with commas. For example: npm/lodash@4.17.21, maven/org.apache.commons/commons-lang3@3.12.0, pypi/requests',
+            )
+          "
+        >
           <template #schema="{ content }">
             <code>{{ content }}</code>
           </template>

@@ -4,13 +4,15 @@ module Ai
   class UsageQuotaService < BaseService
     include Gitlab::Utils::StrongMemoize
 
-    USAGE_QUOTA_CACHE_EXPIRES_IN = 1.hour
+    # Used when CustomersDot sends no max-age; CustomersDot paces the TTL otherwise.
+    USAGE_QUOTA_CACHE_EXPIRES_IN = 5.minutes
     MIN_CACHE_TTL = 30.seconds
 
     def initialize(
       user:, namespace: nil, event_type: :rails_on_ui_check,
-      workflow_definition: :dap_feature_legacy, feature_ai_catalog_item: false)
+      workflow_definition: :dap_feature_legacy, feature_ai_catalog_item: false, subject_type: nil)
       @user = user
+      @subject_type = subject_type
       @namespace = namespace
       @event_type = event_type
       @workflow_definition = workflow_definition
@@ -28,6 +30,8 @@ module Ai
 
         params[:root_namespace_id] = root_namespace.id
       else
+        return ServiceResponse.success if ::License.current&.offline_cloud_license?
+
         params[:unique_instance_id] = params[:instance_id] = Gitlab::GlobalAnonymousId.self_managed_instance_identifier
         params[:instance_version] = Gitlab.version_info.to_s
       end
@@ -64,17 +68,20 @@ module Ai
         user_id: user.id,
         realm: ::CloudConnector.gitlab_realm,
         feature_qualified_name: feature_metadata.feature_qualified_name,
-        feature_ai_catalog_item: feature_metadata.feature_ai_catalog_item
+        feature_ai_catalog_item: feature_metadata.feature_ai_catalog_item,
+        subject_type: @subject_type
       }
     end
 
     def root_namespace
-      user.governing_namespace(namespace&.root_ancestor)
+      ::Ai::UserAuthorizer.for(user).governing_namespace(namespace&.root_ancestor)
     end
     strong_memoize_attr :root_namespace
 
     def skip_quota_check_for_team_members?
-      Feature.disabled?(:enable_quota_check_for_team_members, user) && user.gitlab_team_member?
+      user.gitlab_team_member? &&
+        Feature.disabled?(:enable_quota_check_for_team_members, user) &&
+        !Gitlab::AiGateway.internal_ai_usage?(root_namespace.id)
     end
 
     def skip_cache?

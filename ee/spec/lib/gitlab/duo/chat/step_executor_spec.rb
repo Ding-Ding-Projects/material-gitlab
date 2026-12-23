@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 # rubocop:disable Style/StringConcatenation -- To distinguish new line as the delimiter and new line as tokens
-RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :chat_engine do
   let(:user) { create(:user) }
   let(:agent) { described_class.new(user, feature_setting) }
   let(:self_hosted_url) { nil }
@@ -19,17 +19,47 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
 
     let(:response) { instance_double(HTTParty::Response, headers: {}) }
     let(:expected_http_options) do
-      hash_including(headers: {}, body: anything, timeout: 60, allow_local_requests: true, stream_body: true)
+      hash_including(headers: {}, body: anything, timeout: Gitlab::AiGateway.timeout, allow_local_requests: true,
+        stream_body: true)
     end
 
     before do
-      allow(response).to receive(:success?).and_return(true)
-      allow(response).to receive(:code).and_return(200)
+      allow(response).to receive_messages(success?: true, code: 200)
       allow(Gitlab::AiGateway).to receive_messages(
         self_hosted_url: self_hosted_url,
         cloud_connector_url: cloud_connector_url,
         headers: {}
       )
+    end
+
+    context 'when logging a model API key #security' do
+      let(:output) { StringIO.new }
+      let(:logger) { Gitlab::Llm::Logger.new(output) }
+      let(:params) { super().merge(model_metadata: { api_key: 'test-api-key', name: 'test-model' }) }
+
+      before do
+        stub_application_setting(enabled_instance_verbose_ai_logs: true)
+        stub_feature_flags(expanded_ai_logging: false)
+        allow(Gitlab::Llm::Logger).to receive(:build).and_return(logger)
+        allow(Gitlab::HTTP).to receive(:post).with(expected_url, expected_http_options).and_yield(
+          '{"type":"final_answer_delta","data":{"text":"Hi","finish_reason":"stop"}}' \
+            + described_class::EVENT_DELIMITER
+        ).and_return(response)
+      end
+
+      it 'filters the log while preserving the outgoing request', :aggregate_failures do
+        original_params = params.deep_dup
+
+        agent.step(params)
+
+        expect(Gitlab::HTTP).to have_received(:post).with(
+          expected_url, hash_including(body: Gitlab::Json.dump(original_params)))
+        entry = output.string.lines.map { |line| Gitlab::Json::SafeParser.parse(line) }
+          .find { |record| record['ai_event_name'] == 'performing_request' }
+        expect(entry.dig('params', 'model_metadata')).to eq('api_key' => '[FILTERED]', 'name' => 'test-model')
+        expect(params).to eq(original_params)
+        expect(output.string).not_to include('test-api-key')
+      end
     end
 
     context 'when final answer delta events' do
@@ -216,8 +246,7 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
 
     context 'when got forbidden response' do
       before do
-        allow(response).to receive(:success?).and_return(false)
-        allow(response).to receive(:forbidden?).and_return(true)
+        allow(response).to receive_messages(success?: false, forbidden?: true)
         allow(Gitlab::HTTP).to receive(:post).with(
           expected_url,
           expected_http_options
@@ -231,9 +260,7 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
 
     context 'when got 4xx response' do
       before do
-        allow(response).to receive(:success?).and_return(false)
-        allow(response).to receive(:forbidden?).and_return(false)
-        allow(response).to receive(:code).and_return(400)
+        allow(response).to receive_messages(success?: false, forbidden?: false, code: 400)
         allow(Gitlab::HTTP).to receive(:post).with(
           expected_url,
           expected_http_options
@@ -241,15 +268,27 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
       end
 
       it 'raises error' do
-        expect { agent.step(params) }.to raise_error(Gitlab::AiGateway::ClientError)
+        expect { agent.step(params) }.to raise_error(an_instance_of(Gitlab::AiGateway::ClientError))
+      end
+    end
+
+    context 'when got 413 response' do
+      before do
+        allow(response).to receive_messages(success?: false, forbidden?: false, code: 413)
+        allow(Gitlab::HTTP).to receive(:post).with(
+          expected_url,
+          expected_http_options
+        ).and_return(response)
+      end
+
+      it 'raises a request too large error' do
+        expect { agent.step(params) }.to raise_error(Gitlab::AiGateway::RequestTooLargeError)
       end
     end
 
     context 'when got 5xx response' do
       before do
-        allow(response).to receive(:success?).and_return(false)
-        allow(response).to receive(:forbidden?).and_return(false)
-        allow(response).to receive(:code).and_return(500)
+        allow(response).to receive_messages(success?: false, forbidden?: false, code: 500)
         allow(Gitlab::HTTP).to receive(:post).with(
           expected_url,
           expected_http_options
@@ -263,9 +302,7 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
 
     context 'when the other error case' do
       before do
-        allow(response).to receive(:success?).and_return(false)
-        allow(response).to receive(:forbidden?).and_return(false)
-        allow(response).to receive(:code).and_return(0)
+        allow(response).to receive_messages(success?: false, forbidden?: false, code: 0)
         allow(Gitlab::HTTP).to receive(:post).with(
           expected_url,
           expected_http_options
@@ -281,15 +318,17 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
       let_it_be(:group) { create(:group) }
 
       before do
-        allow(user).to receive(:governing_namespace).and_return(group)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(group)
+        end
         allow(Gitlab::HTTP).to receive(:post).with(expected_url, anything)
           .and_yield('{"type": "final_answer_delta", "data": {"text": "Hi"}}' + described_class::EVENT_DELIMITER)
           .and_return(response)
       end
 
-      it 'passes non-nil organization_id to headers' do
+      it 'passes the organization_id and governing_namespace_id to headers' do
         expect(Gitlab::AiGateway).to receive(:headers).with(
-          hash_including(organization_id: group.organization_id)
+          hash_including(organization_id: group.organization_id, governing_namespace_id: group.id)
         ).and_return({})
 
         agent.step(params)
@@ -298,15 +337,17 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
 
     context 'when governing_namespace is not set' do
       before do
-        allow(user).to receive(:governing_namespace).and_return(nil)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(nil)
+        end
         allow(Gitlab::HTTP).to receive(:post).with(expected_url, anything)
           .and_yield('{"type": "final_answer_delta", "data": {"text": "Hi"}}' + described_class::EVENT_DELIMITER)
           .and_return(response)
       end
 
-      it 'passes nil organization_id to headers' do
+      it 'passes nil organization_id and governing_namespace_id to headers' do
         expect(Gitlab::AiGateway).to receive(:headers).with(
-          hash_including(organization_id: nil)
+          hash_including(organization_id: nil, governing_namespace_id: nil)
         ).and_return({})
 
         agent.step(params)
@@ -367,6 +408,25 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
       end
     end
 
+    context 'when a feature setting is given' do
+      let(:feature_setting) { create(:ai_feature_setting, feature: :duo_chat) }
+      let(:agent) { described_class.new(user, feature_setting, is_duo_code_review: true) }
+
+      # Without this the token is issued from the duo_chat unit primitive's own feature setting, which
+      # self-hosted instances without an Agent Platform add-on cannot configure, leaving them unauthenticated.
+      it 'forwards it to Gitlab::AiGateway.headers so the token is signed from the same setting as the body' do
+        expect(Gitlab::AiGateway).to receive(:headers).with(
+          hash_including(unit_primitive_name: :duo_chat, feature_setting: feature_setting)
+        ).and_return({})
+
+        allow(Gitlab::HTTP).to receive(:post).and_return(
+          instance_double(HTTParty::Response, headers: {}, success?: true, code: 200)
+        )
+
+        agent.step({})
+      end
+    end
+
     context 'when there is no feature setting' do
       context 'when self-hosted AI Gateway url is set up' do
         it_behaves_like '#step' do
@@ -400,12 +460,181 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
       end
     end
 
+    context 'when the cloud connector access token is in question' do
+      let(:feature_setting) { nil }
+      let(:params) { { prompt: "Hello", options: { chat_history: "" } } }
+      let(:reason) do
+        'An offline cloud license is not issued a cloud connector access token, so this request would ' \
+          'reach the cloud connector without one.'
+      end
+
+      before do
+        allow(Gitlab::AiGateway).to receive_messages(
+          self_hosted_url: self_hosted_url,
+          cloud_connector_url: cloud_connector_url,
+          headers: {}
+        )
+      end
+
+      shared_examples 'requesting the AI Gateway' do
+        it 'requests the AI Gateway' do
+          expect(Gitlab::HTTP).to receive(:post).with("#{expected_base_url}/v2/chat/agent", anything)
+            .and_return(instance_double(HTTParty::Response, headers: {}, success?: true, code: 200))
+
+          agent.step(params)
+        end
+      end
+
+      context 'when the instance is on an offline cloud license' do
+        let(:logger) { instance_double(Gitlab::Llm::Logger, conditional_info: nil, info: nil) }
+
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+          allow(Gitlab::Llm::Logger).to receive(:build).and_return(logger)
+        end
+
+        it 'raises a connection error naming the URL and does not request the AI Gateway' do
+          expect(Gitlab::HTTP).not_to receive(:post)
+          expect(logger).not_to receive(:conditional_info)
+            .with(user, hash_including(message: 'Request to v2/chat/agent'))
+
+          expect { agent.step(params) }.to raise_error(
+            Gitlab::AiGateway::NoCloudConnectorTokenError,
+            "#{reason} Set the \"Local AI Gateway URL\" in your GitLab Duo settings"
+          )
+        end
+
+        context 'and the AI Gateway URL is set' do
+          let(:self_hosted_url) { 'http://local-aigw:5052' }
+
+          it_behaves_like 'requesting the AI Gateway' do
+            let(:feature_setting) { create(:ai_feature_setting, feature: :duo_chat) }
+            let(:expected_base_url) { self_hosted_url }
+          end
+
+          context 'and duo chat is vendored' do
+            let(:feature_setting) { create(:ai_feature_setting, feature: :duo_chat, provider: :vendored) }
+
+            it 'raises a connection error naming the model assignment and does not request the AI Gateway' do
+              expect(Gitlab::HTTP).not_to receive(:post)
+              expect(logger).not_to receive(:conditional_info)
+                .with(user, hash_including(message: 'Request to v2/chat/agent'))
+
+              expect { agent.step(params) }.to raise_error(
+                Gitlab::AiGateway::NoCloudConnectorTokenError,
+                "#{reason} Assign a self-hosted model to the \"General Chat\" feature settings in your " \
+                  "GitLab Duo settings"
+              )
+            end
+          end
+
+          context 'and the feature setting is the one Chat selects' do
+            let(:feature_setting) { Ai::FeatureSettingSelectionService.new(user, :duo_chat, nil).execute.payload }
+
+            shared_examples 'refusing naming the model assignment' do
+              it 'raises a connection error naming the model assignment and does not request the AI Gateway' do
+                expect(feature_setting).to be_nil
+                expect(Gitlab::HTTP).not_to receive(:post)
+
+                expect { agent.step(params) }.to raise_error(
+                  Gitlab::AiGateway::NoCloudConnectorTokenError,
+                  'An offline cloud license is not issued a cloud connector access token, so the Local AI Gateway ' \
+                    'would reject this request. Assign a self-hosted model to the "General Chat" feature settings ' \
+                    'in your GitLab Duo settings'
+                )
+              end
+            end
+
+            context 'and duo chat is GitLab-managed' do
+              before do
+                create(:ai_feature_setting, feature: :duo_chat, provider: :vendored)
+              end
+
+              it_behaves_like 'refusing naming the model assignment'
+            end
+
+            context 'and duo chat has no feature setting' do
+              it_behaves_like 'refusing naming the model assignment'
+            end
+
+            context 'and duo chat is self-hosted' do
+              let!(:chat_setting) { create(:ai_feature_setting, feature: :duo_chat) }
+
+              it_behaves_like 'requesting the AI Gateway' do
+                let(:expected_base_url) { self_hosted_url }
+              end
+
+              it 'selects the self-hosted feature setting' do
+                expect(feature_setting).to eq(chat_setting)
+              end
+            end
+          end
+
+          context 'and the request is for Duo Code Review' do
+            let(:agent) { described_class.new(user, feature_setting, is_duo_code_review: true) }
+
+            shared_examples 'refusing naming the Agentic Chat model assignment' do
+              it 'raises a connection error naming the model assignment and does not request the AI Gateway' do
+                expect(Gitlab::HTTP).not_to receive(:post)
+
+                expect { agent.step(params) }.to raise_error(
+                  Gitlab::AiGateway::NoCloudConnectorTokenError,
+                  'An offline cloud license is not issued a cloud connector access token, so the Local AI Gateway ' \
+                    'would reject this request. Assign a self-hosted model to the "Agentic Chat" feature settings ' \
+                    'in your GitLab Duo settings'
+                )
+              end
+            end
+
+            it_behaves_like 'refusing naming the Agentic Chat model assignment'
+
+            context 'and only general chat is self-hosted' do
+              before do
+                create(:ai_feature_setting, feature: :duo_chat)
+              end
+
+              it_behaves_like 'refusing naming the Agentic Chat model assignment'
+            end
+
+            context 'and agentic chat is self-hosted' do
+              before do
+                create(:ai_feature_setting, feature: :duo_agent_platform_agentic_chat)
+              end
+
+              it_behaves_like 'requesting the AI Gateway' do
+                let(:expected_base_url) { self_hosted_url }
+              end
+            end
+          end
+        end
+      end
+
+      context 'when the instance is on an online cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true)
+        end
+
+        it_behaves_like 'requesting the AI Gateway' do
+          let(:expected_base_url) { cloud_connector_url }
+        end
+      end
+
+      context 'when the instance has no license' do
+        before do
+          allow(License).to receive(:current).and_return(nil)
+        end
+
+        it_behaves_like 'requesting the AI Gateway' do
+          let(:expected_base_url) { cloud_connector_url }
+        end
+      end
+    end
+
     describe 'cut-off warning' do
       let(:feature_setting) { nil }
       let(:agent) { described_class.new(user, feature_setting) }
       let(:params) { { prompt: "Hello", options: { chat_history: "" } } }
       let(:response) { instance_double(HTTParty::Response, headers: {}, success?: true, code: 200) }
-      let(:flag_enabled) { true }
       let(:finish_reason) { nil }
       let(:event_data) { { "text" => "Hi", "finish_reason" => finish_reason }.compact }
       let(:event_json) do
@@ -413,7 +642,6 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
       end
 
       before do
-        stub_feature_flags(duo_non_agentic_chat_ai_message_cut_off_warning: flag_enabled)
         allow(Gitlab::AiGateway).to receive_messages(
           self_hosted_url: nil, cloud_connector_url: cloud_connector_url, headers: {}
         )
@@ -453,12 +681,6 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
         end
       end
 
-      context 'when the feature flag is disabled' do
-        let(:flag_enabled) { false }
-
-        it_behaves_like 'does not append the cut-off warning'
-      end
-
       context "when the last final answer delta has finish_reason 'stop'" do
         let(:finish_reason) { 'stop' }
 
@@ -492,6 +714,49 @@ RSpec.describe Gitlab::Duo::Chat::StepExecutor, feature_category: :duo_chat do
             agent.step(params)
           end
         end
+      end
+
+      context 'when a usage event trails the final answer delta' do
+        let(:usage_json) do
+          { "type" => "usage",
+            "data" => { "usage" => { "claude-sonnet-4-5" => { "input_tokens" => 8, "output_tokens" => 12 } } } }
+            .to_json + described_class::EVENT_DELIMITER
+        end
+
+        let(:event_json) do
+          { "type" => "final_answer_delta", "data" => event_data }.to_json +
+            described_class::EVENT_DELIMITER + usage_json
+        end
+
+        it 'still appends the cut-off warning event' do
+          events = agent.step(params)
+
+          expect(events.last).to be_instance_of(Gitlab::Duo::Chat::AgentEvents::FinalAnswerDelta)
+          expect(events.last.text).to eq(described_class::CUT_OFF_WARNING)
+        end
+
+        it 'keeps the usage event in the events array' do
+          expect(agent.step(params)).to include(
+            an_object_having_attributes(
+              class: Gitlab::Duo::Chat::AgentEvents::Usage,
+              usage: { "claude-sonnet-4-5" => { "input_tokens" => 8, "output_tokens" => 12 } }
+            )
+          )
+        end
+
+        context "when the final answer delta has finish_reason 'stop'" do
+          let(:finish_reason) { 'stop' }
+
+          it_behaves_like 'does not append the cut-off warning'
+        end
+      end
+
+      context 'when the only event is a usage event' do
+        let(:event_json) do
+          { "type" => "usage", "data" => { "usage" => {} } }.to_json + described_class::EVENT_DELIMITER
+        end
+
+        it_behaves_like 'does not append the cut-off warning'
       end
 
       context 'when the last event is a tool action' do

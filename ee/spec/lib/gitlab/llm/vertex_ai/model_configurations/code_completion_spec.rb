@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::CodeCompletion, featu
     it 'returns default payload' do
       messages = { content_above_cursor: 'foo', content_below_cursor: 'bar' }
 
-      expect(subject.payload(messages)).to eq(
+      expect(code_completion.payload(messages)).to eq(
         {
           instances: [
             {
@@ -38,7 +38,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::CodeCompletion, featu
 
   describe '#url' do
     it 'returns correct url replacing default value' do
-      expect(subject.url).to eq(
+      expect(code_completion.url).to eq(
         'https://cloud.gitlab.com/ai/v1/proxy/vertex-ai/v1/projects/PROJECT/locations/LOCATION/publishers/google/models/code-gecko:predict'
       )
     end
@@ -56,7 +56,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::CodeCompletion, featu
         topP: Gitlab::Llm::VertexAi::Configuration::DEFAULT_TOP_P
       }
 
-      expect(subject.as_json).to eq(attrs)
+      expect(code_completion.as_json).to eq(attrs)
     end
   end
 end

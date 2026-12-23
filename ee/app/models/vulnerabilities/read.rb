@@ -6,7 +6,6 @@ module Vulnerabilities
     extend ::Gitlab::Utils::Override
     include ::Namespaces::Traversal::Traversable
     include VulnerabilityScopes
-    include EachBatch
     include UnnestedInFilters::Dsl
     include FromUnion
     include ::Gitlab::SQL::Pattern
@@ -83,6 +82,7 @@ module Vulnerabilities
     end
     scope :by_group, ->(group) { within(group.traversal_ids) }
     scope :unarchived, -> { where(archived: false) }
+    scope :with_archived_other_than, ->(archived) { where.not(archived: archived) }
     scope :order_traversal_ids_asc, -> do
       reorder(Gitlab::Pagination::Keyset::Order.build([
         Gitlab::Pagination::Keyset::ColumnOrderDefinition.new(
@@ -104,6 +104,36 @@ module Vulnerabilities
     scope :with_report_types, ->(report_types) { where(report_type: report_types) }
     scope :with_severities, ->(severities) { where(severity: severities) }
     scope :with_states, ->(states) { where(state: states) }
+    scope :with_due_date, ->(after_finding_id: 0) do
+      where(vulnerability_occurrence_id: Vulnerabilities::FindingDueDate
+        .where('vulnerability_occurrence_id > ?', after_finding_id).select(:vulnerability_occurrence_id))
+    end
+    # The limit belongs in the subquery, so only the next page of links is read. The EXISTS keeps
+    # links without a read out of the limit, so a page of them cannot look like the end of the table.
+    scope :with_ascp_component_link, ->(after_finding_id:, limit:) do
+      links = Vulnerabilities::AscpComponentLink.arel_table
+      read_for_link = unscoped
+        .where(arel_table[:vulnerability_occurrence_id].eq(links[:vulnerability_occurrence_id])).select(1)
+
+      where(vulnerability_occurrence_id: Vulnerabilities::AscpComponentLink
+        .where('vulnerability_occurrence_id > ?', after_finding_id)
+        .where('EXISTS (?)', read_for_link)
+        .order(:vulnerability_occurrence_id).limit(limit)
+        .select(:vulnerability_occurrence_id))
+    end
+    # The limit belongs in the subquery: without it, Postgres deduplicates every link after the
+    # cursor and looks up all their reads before the outer LIMIT applies. The EXISTS keeps links
+    # without a read out of the limit, so a page of them cannot look like the end of the table.
+    scope :with_merge_request_links, ->(after_vulnerability_id:, limit:) do
+      links = Vulnerabilities::MergeRequestLink.arel_table
+      read_for_link = unscoped.where(arel_table[:vulnerability_id].eq(links[:vulnerability_id])).select(1)
+
+      where(vulnerability_id: Vulnerabilities::MergeRequestLink
+        .where('vulnerability_id > ?', after_vulnerability_id)
+        .where('EXISTS (?)', read_for_link)
+        .distinct.order(:vulnerability_id).limit(limit)
+        .select(:vulnerability_id))
+    end
     scope :with_owasp_top_10, ->(owasp_top_10) { where(owasp_top_10: owasp_top_10) }
     scope :with_identifier_name, ->(name) do
       return none if name.nil?
@@ -148,16 +178,11 @@ module Vulnerabilities
     }
     scope :resolved_on_default_branch, -> { where('resolved_on_default_branch IS TRUE') }
     scope :with_dismissal_reason, ->(dismissal_reason) { where(dismissal_reason: dismissal_reason) }
-    scope :with_export_entities, -> do
-      preload(
-        :tracked_context,
-        vulnerability: [
-          :group,
-          { project: [:route],
-            notes: [:updated_by, :author],
-            findings: [:scanner, :identifiers] }
-        ]
-      )
+    scope :with_export_entities, ->(preload_notes: true) do
+      vulnerability_associations = { project: [:route], findings: [:scanner, :identifiers] }
+      vulnerability_associations[:notes] = [:updated_by, :author] if preload_notes
+
+      preload(:tracked_context, vulnerability: [:group, vulnerability_associations])
     end
 
     scope :as_vulnerabilities, -> do
@@ -172,7 +197,6 @@ module Vulnerabilities
       where(traversal_ids: all_vulnerable_traversal_ids_for(group))
     end
 
-    scope :with_findings_scanner_identifiers_and_notes, -> { with_findings_scanner_and_identifiers.includes(vulnerability: :notes) }
     scope :with_limit, ->(maximum) { limit(maximum) }
     scope :order_id_desc, -> { reorder(arel_table[:vulnerability_id].desc) }
 
@@ -197,7 +221,7 @@ module Vulnerabilities
         flags.project(flags[:status])
           .where(flags[:vulnerability_occurrence_id].eq(arel_table[:vulnerability_occurrence_id]))
           .where(flags[:flag_type].eq(::Vulnerabilities::Flag.flag_types[:false_positive]))
-          .order(flags[:id].desc)
+          .order(flags[:updated_at].desc, flags[:id].desc)
           .take(1)
 
       where(Arel::Nodes::Grouping.new(latest_flag_status).eq(::Vulnerabilities::Flag.statuses[:detected_as_not_fp]))
@@ -205,6 +229,19 @@ module Vulnerabilities
 
     def self.es_type
       ::Search::Elastic::References::Vulnerability::DOC_TYPE
+    end
+
+    # @param project_ids [Array<Integer>]
+    # @return [Array<Integer>] the given project ids that have at least one vulnerability read
+    # @note One index probe per project id, so a project with many reads costs the same as one with a single read.
+    def self.project_ids_with_reads(project_ids)
+      return [] if project_ids.empty?
+
+      connection.select_values(sanitize_sql_array([<<~SQL, project_ids.uniq]))
+        SELECT ids.project_id
+        FROM unnest(ARRAY[?]::bigint[]) AS ids(project_id)
+        WHERE EXISTS (SELECT 1 FROM vulnerability_reads WHERE vulnerability_reads.project_id = ids.project_id)
+      SQL
     end
 
     def self.arel_grouping_by_traversal_ids_and_vulnerability_id
@@ -314,7 +351,8 @@ module Vulnerabilities
     end
 
     def dual_write_to_es?
-      ::Elastic::DataMigrationService.migration_has_finished?(:create_vulnerability_reads_index) # rubocop:disable CodeReuse/ServiceClass -- Same pattern as ApplicationVersionedSearch#associations_needing_elasticsearch_update
+      Feature.enabled?(:vulnerability_read_es_dual_write, project) &&
+        ::Elastic::DataMigrationService.migration_has_finished?(:create_vulnerability_reads_index) # rubocop:disable CodeReuse/ServiceClass -- Same pattern as ApplicationVersionedSearch#associations_needing_elasticsearch_update
     end
 
     # NOTE:

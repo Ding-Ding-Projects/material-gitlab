@@ -7,3 +7,5 @@ class ReindexUserToFixUsernameAndNameAnalyzers < Elastic::Migration
     %w[User]
   end
 end
+
+ReindexUserToFixUsernameAndNameAnalyzers.prepend ::Search::Elastic::MigrationObsolete

@@ -26,7 +26,7 @@ module Authn
       private
 
       def authorized?
-        current_user.can?(:disable_passkey, user)
+        Ability.allowed?(current_user, :disable_passkey, user)
       end
 
       def notify_on_success(user, device_name)

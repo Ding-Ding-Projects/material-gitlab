@@ -17,6 +17,7 @@ RSpec.describe Authn::IamService::LookupRelationshipsClient, feature_category: :
   before do
     allow(Authn::IamDataAccessService).to receive_messages(
       grpc_address: 'localhost:5005',
+      grpc_secure?: false,
       secret: iam_secret
     )
     allow(::Gitlab::Iam::Lookup::V1::LookupService::Stub).to receive(:new).and_return(lookup_stub)
@@ -32,6 +33,67 @@ RSpec.describe Authn::IamService::LookupRelationshipsClient, feature_category: :
       page_token: 'cursor',
       token: user_token
     }.merge(overrides))
+  end
+
+  describe '#read' do
+    let(:organization_uuid) { Gitlab::Utils.uuid_v7 }
+    let(:read_response) { ::Gitlab::Iam::Lookup::V1::ReadRelationshipsResponse.new }
+
+    subject(:read) do
+      client.read(subject_id: 42, organization_uuid: organization_uuid, objects: [resource_id],
+        kinds: [:KIND_ASSIGNMENT], token: user_token)
+    end
+
+    it "reads the subject's own relationships on the objects and sends the bearer token", :aggregate_failures do
+      expect(lookup_stub).to receive(:read_relationships) do |request, metadata:|
+        expect(metadata).to eq('authorization' => "Bearer #{user_token}")
+
+        identity = request.subject.identity
+        expect([identity.origin, identity.origin_id, identity.local_id])
+          .to eq([:ORIGIN_ORGANIZATION, organization_uuid, '42'])
+        expect(request.objects.map(&:id)).to eq([resource_id])
+        expect(request.kinds).to eq([:KIND_ASSIGNMENT])
+
+        read_response
+      end
+
+      expect(read).to eq(read_response)
+    end
+
+    it 'uses the shared deadline by default' do
+      allow(lookup_stub).to receive(:read_relationships).and_return(read_response)
+
+      read
+
+      expect(::Gitlab::Iam::Lookup::V1::LookupService::Stub).to have_received(:new)
+        .with('localhost:5005', anything, a_hash_including(timeout: described_class::TIMEOUT_SECONDS))
+    end
+
+    context 'when the caller passes a timeout' do
+      subject(:client) { described_class.new(timeout: 2) }
+
+      it 'uses it as the deadline' do
+        allow(lookup_stub).to receive(:read_relationships).and_return(read_response)
+
+        read
+
+        expect(::Gitlab::Iam::Lookup::V1::LookupService::Stub).to have_received(:new)
+          .with('localhost:5005', anything, a_hash_including(timeout: 2))
+      end
+    end
+
+    context 'when the IAM read fails with a gRPC status' do
+      before do
+        allow(lookup_stub).to receive(:read_relationships).and_raise(GRPC::PermissionDenied.new('denied'))
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+      end
+
+      it 'raises a RequestError with the mapped reason' do
+        expect { read }.to raise_error(described_class::RequestError) { |error|
+          expect(error.reason).to eq(:permission_denied)
+        }
+      end
+    end
   end
 
   describe '#lookup' do
@@ -61,6 +123,32 @@ RSpec.describe Authn::IamService::LookupRelationshipsClient, feature_category: :
       end
 
       lookup(page_size: nil, page_token: nil)
+    end
+
+    it 'sends no subject filter by default' do
+      expect(lookup_stub).to receive(:lookup_relationships) do |request, _metadata|
+        expect(request.subjects).to be_empty
+
+        response
+      end
+
+      lookup
+    end
+
+    it 'sends the given subjects as organization identities', :aggregate_failures do
+      organization_uuid = Gitlab::Utils.uuid_v7
+
+      expect(lookup_stub).to receive(:lookup_relationships) do |request, _metadata|
+        identities = request.subjects.map(&:identity)
+        expect(identities.map { |identity| [identity.origin, identity.origin_id, identity.local_id] }).to eq([
+          [:ORIGIN_ORGANIZATION, organization_uuid, '42'],
+          [:ORIGIN_ORGANIZATION, organization_uuid, '43']
+        ])
+
+        response
+      end
+
+      lookup(subjects: [42, '43'].map { |id| { id: id, organization_uuid: organization_uuid } })
     end
 
     context 'when the IAM lookup fails with a gRPC status' do
@@ -150,12 +238,129 @@ RSpec.describe Authn::IamService::LookupRelationshipsClient, feature_category: :
     end
   end
 
-  describe 'insecure channel guard' do
-    it 'refuses an insecure channel outside development and test' do
-      allow(Gitlab).to receive(:dev_or_test_env?).and_return(false)
-      allow(Authn::IamDataAccessService).to receive(:grpc_address).and_return('localhost:5005')
+  describe '#lookup_resources' do
+    let(:organization_uuid) { Gitlab::Utils.uuid_v7 }
+    let(:resources_response) { ::Gitlab::Iam::Lookup::V1::LookupResourcesResponse.new }
 
-      expect { lookup }.to raise_error(Authn::IamService::BaseClient::InsecureChannelError)
+    before do
+      allow(lookup_stub).to receive(:lookup_resources).and_return(resources_response)
+    end
+
+    def lookup_resources(**overrides)
+      client.lookup_resources(**{
+        subject_id: 42,
+        organization_uuid: organization_uuid,
+        kinds: [:KIND_ASSIGNMENT],
+        role_ids: [role_id],
+        page_size: 50,
+        page_token: 'cursor',
+        token: user_token
+      }.merge(overrides))
+    end
+
+    it 'builds the request from the subject, filter, and pagination and sends the bearer token', :aggregate_failures do
+      expect(lookup_stub).to receive(:lookup_resources) do |request, metadata:|
+        expect(metadata).to eq('authorization' => "Bearer #{user_token}")
+
+        identity = request.subject.identity
+        expect(identity.origin).to eq(:ORIGIN_ORGANIZATION)
+        expect(identity.origin_id).to eq(organization_uuid)
+        expect(identity.local_id).to eq('42')
+        expect(request.filter.kinds).to eq([:KIND_ASSIGNMENT])
+        expect(request.filter.roles.map(&:id)).to eq([role_id])
+        expect(request.page_size).to eq(50)
+        expect(request.page_token).to eq('cursor')
+
+        resources_response
+      end
+
+      expect(lookup_resources).to eq(resources_response)
+    end
+
+    it 'defaults page_size and page_token when not given', :aggregate_failures do
+      expect(lookup_stub).to receive(:lookup_resources) do |request, _metadata|
+        expect(request.page_size).to eq(0)
+        expect(request.page_token).to eq('')
+
+        resources_response
+      end
+
+      lookup_resources(page_size: nil, page_token: nil)
+    end
+
+    it 'raises a RequestError with the mapped reason when IAM fails' do
+      allow(lookup_stub).to receive(:lookup_resources).and_raise(GRPC::PermissionDenied.new)
+
+      expect { lookup_resources }
+        .to raise_error(described_class::RequestError, /lookup resources failed/) { |e|
+          expect(e.reason).to eq(:permission_denied)
+        }
+    end
+
+    it 'raises a RequestError with the :unavailable reason when the service is misconfigured' do
+      allow(Authn::IamDataAccessService).to receive(:grpc_address)
+        .and_raise(Authn::IamDataAccessService::ConfigurationError)
+
+      expect { lookup_resources }
+        .to raise_error(described_class::RequestError) { |e| expect(e.reason).to eq(:unavailable) }
+    end
+  end
+
+  describe 'channel transport' do
+    let(:tls_credentials) { instance_double(GRPC::Core::ChannelCredentials) }
+    let(:insecure_log) { a_hash_including(message: 'Using an insecure IAM gRPC channel', address: 'iam.test:5005') }
+
+    before do
+      Authn::IamService::BaseClient::LOGGED_INSECURE_ENDPOINTS.clear
+
+      allow(Authn::IamDataAccessService).to receive(:grpc_address).and_return('iam.test:5005')
+      allow(::Gitlab::X509::Certificate).to receive(:ca_certs_bundle).and_return('cert-data')
+      allow(GRPC::Core::ChannelCredentials).to receive(:new).with('cert-data').and_return(tls_credentials)
+      allow(Gitlab::AppLogger).to receive(:info)
+    end
+
+    context 'when the data access service is secure' do
+      before do
+        allow(Authn::IamDataAccessService).to receive(:grpc_secure?).and_return(true)
+      end
+
+      it 'builds the stub with TLS credentials' do
+        lookup
+
+        expect(::Gitlab::Iam::Lookup::V1::LookupService::Stub)
+          .to have_received(:new).with('iam.test:5005', tls_credentials, any_args)
+      end
+
+      it 'does not log a plain text endpoint' do
+        lookup
+
+        expect(Gitlab::AppLogger).not_to have_received(:info).with(insecure_log)
+      end
+    end
+
+    context 'when the data access service is not secure' do
+      before do
+        allow(Authn::IamDataAccessService).to receive(:grpc_secure?).and_return(false)
+      end
+
+      it 'builds the stub with a plain text channel' do
+        lookup
+
+        expect(::Gitlab::Iam::Lookup::V1::LookupService::Stub)
+          .to have_received(:new).with('iam.test:5005', :this_channel_is_insecure, any_args)
+      end
+
+      it 'logs the plain text endpoint' do
+        lookup
+
+        expect(Gitlab::AppLogger).to have_received(:info).with(insecure_log).once
+      end
+
+      it 'logs the endpoint only once per process' do
+        3.times { lookup }
+
+        expect(Gitlab::AppLogger).to have_received(:info).with(insecure_log).once
+      end
     end
   end
 end

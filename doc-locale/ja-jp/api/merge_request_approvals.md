@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabのマージリクエストの承認に関するREST APIのドキュメント。
 title: マージリクエスト承認API
 ---
@@ -42,7 +42,7 @@ title: マージリクエスト承認API
 POST /projects/:id/merge_requests/:merge_request_iid/approve
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -112,7 +112,7 @@ APIを使用してマージリクエストを作成し、すぐに承認する�
 POST /projects/:id/merge_requests/:merge_request_iid/unapprove
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -159,7 +159,7 @@ curl --request PUT \
 GET /projects/:id/approvals
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -188,7 +188,7 @@ GET /projects/:id/approvals
 POST /projects/:id/approvals
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                                        | 型              | 必須 | 説明 |
 |--------------------------------------------------|-------------------|----------|-------------|
@@ -225,7 +225,7 @@ GET /projects/:id/approval_rules
 
 承認ルールのリストを[制限](rest/_index.md#offset-based-pagination)するには、`page`および`per_page`ページネーションパラメータを使用します。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -408,7 +408,7 @@ GET /projects/:id/approval_rules
 GET /projects/:id/approval_rules/:approval_rule_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型              | 必須 | 説明 |
 |--------------------|-------------------|----------|-------------|
@@ -512,7 +512,7 @@ GET /projects/:id/approval_rules/:approval_rule_id
 POST /projects/:id/approval_rules
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                           | 型              | 必須 | 説明 |
 |-------------------------------------|-------------------|----------|-------------|
@@ -639,7 +639,7 @@ curl --request POST \
 PUT /projects/:id/approval_rules/:approval_rule_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                           | 型              | 必須 | 説明 |
 |-------------------------------------|-------------------|----------|-------------|
@@ -744,7 +744,7 @@ PUT /projects/:id/approval_rules/:approval_rule_id
 DELETE /projects/:id/approval_rules/:approval_rule_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型              | 必須 | 説明 |
 |--------------------|-------------------|----------|-------------|
@@ -765,7 +765,7 @@ DELETE /projects/:id/approval_rules/:approval_rule_id
 GET /projects/:id/merge_requests/:merge_request_iid/approvals
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -822,7 +822,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/approvals
 GET /projects/:id/merge_requests/:merge_request_iid/approval_state
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -895,7 +895,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/approval_state
 GET /projects/:id/merge_requests/:merge_request_iid/approval_rules
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1034,7 +1034,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/approval_rules
 GET /projects/:id/merge_requests/:merge_request_iid/approval_rules/:approval_rule_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1119,7 +1119,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/approval_rules/:approval_rul
 POST /projects/:id/merge_requests/:merge_request_iid/approval_rules
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                  | 型              | 必須               | 説明                                                                  |
 |----------------------------|-------------------|------------------------|------------------------------------------------------------------------------|
@@ -1207,7 +1207,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/approval_rules
 PUT /projects/:id/merge_requests/:merge_request_iid/approval_rules/:approval_rule_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性              | 型              | 必須 | 説明 |
 |------------------------|-------------------|----------|-------------|
@@ -1296,7 +1296,7 @@ DELETE /projects/:id/merge_requests/:merge_request_iid/approval_rules/:approval_
 
 `report_approver`または`code_owner`のルールはシステムによって生成されるため、編集できません。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -1341,7 +1341,7 @@ DELETE /projects/:id/merge_requests/:merge_request_iid/approval_rules/:approval_
 GET /groups/:id/approval_rules
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -1416,7 +1416,7 @@ APIから承認ルールをビルドするときは、`rule_type`フィールド
 POST /groups/:id/approval_rules
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性            | 型              | 必須 | 説明 |
 |----------------------|-------------------|----------|-------------|
@@ -1500,7 +1500,7 @@ APIから承認ルールをビルドするときは、`rule_type`フィールド
 PUT /groups/:id/approval_rules/:approval_rule_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性            | 型              | 必須 | 説明 |
 |----------------------|-------------------|----------|-------------|

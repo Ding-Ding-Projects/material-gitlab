@@ -51,18 +51,6 @@ module Gitlab
           # @return [String]
           attr_reader :gitlab_version
 
-          def initialize(
-            created_at:,
-            backup_id:,
-            gitlab_version:,
-            metadata_version: METADATA_VERSION
-          )
-            @metadata_version = metadata_version
-            @backup_id = backup_id
-            @created_at = created_at
-            @gitlab_version = gitlab_version
-          end
-
           # Build a new BackupMetadata with defaults
           #
           # @param [String] gitlab_version
@@ -105,13 +93,25 @@ module Gitlab
             nil
           end
 
+          def initialize(
+            created_at:,
+            backup_id:,
+            gitlab_version:,
+            metadata_version: METADATA_VERSION
+          )
+            @metadata_version = metadata_version
+            @backup_id = backup_id
+            @created_at = created_at
+            @gitlab_version = gitlab_version
+          end
+
           # Expose the information that will be part of the Metadata JSON file
           def to_hash
             serializer = Gitlab::Backup::Cli::Metadata::Serializer
 
             METADATA_SCHEMA.each_with_object({}) do |(attribute_name, type), output|
               # fetch attribute value dynamically
-              # rubocop:disable GitlabSecurity/PublicSend - we cant use read_attribute here, methods are already limited
+              # rubocop:disable GitlabSecurity/PublicSend -- we cant use read_attribute here, methods are already limited
               value = public_send(attribute_name)
               # rubocop:enable GitlabSecurity/PublicSend
               serialized_value = serializer.serialize_value(type: type, value: value)

@@ -6,14 +6,14 @@ RSpec.describe Mutations::Vulnerabilities::RevertToDetected, feature_category: :
   include GraphqlHelpers
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_vulnerability) }
+  specify { expect(described_class).to require_graphql_authorizations(:revert_vulnerability) }
 
   describe '#resolve' do
     let_it_be(:vulnerability) { create(:vulnerability, :dismissed, :with_findings) }
     let_it_be(:current_user) { create(:user) }
     let_it_be(:comment) { "wheee" }
 
-    let(:mutated_vulnerability) { subject[:vulnerability] }
+    let(:mutated_vulnerability) { mutation_result[:vulnerability] }
 
     let(:params) do
       {
@@ -22,7 +22,7 @@ RSpec.describe Mutations::Vulnerabilities::RevertToDetected, feature_category: :
       }
     end
 
-    subject { mutation.resolve(**params) }
+    subject(:mutation_result) { mutation.resolve(**params) }
 
     context 'when the user can revert the vulnerability to detected' do
       before do
@@ -31,7 +31,7 @@ RSpec.describe Mutations::Vulnerabilities::RevertToDetected, feature_category: :
 
       context 'when user does not have access to the project' do
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -46,7 +46,7 @@ RSpec.describe Mutations::Vulnerabilities::RevertToDetected, feature_category: :
           it 'returns the vulnerability back in detected state', :aggregate_failures do
             expect(mutated_vulnerability).to eq(vulnerability)
             expect(mutated_vulnerability).to be_detected
-            expect(subject[:errors]).to be_empty
+            expect(mutation_result[:errors]).to be_empty
             expect(vulnerability.state_transitions.last.comment).to be_nil
           end
         end
@@ -54,7 +54,7 @@ RSpec.describe Mutations::Vulnerabilities::RevertToDetected, feature_category: :
         it 'returns the vulnerability back in detected state', :aggregate_failures do
           expect(mutated_vulnerability).to eq(vulnerability)
           expect(mutated_vulnerability).to be_detected
-          expect(subject[:errors]).to be_empty
+          expect(mutation_result[:errors]).to be_empty
           expect(vulnerability.state_transitions.last.comment).to eq(comment)
         end
       end

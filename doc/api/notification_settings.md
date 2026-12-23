@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: REST API to retrieve and update notification settings for your account, groups, and projects.
 title: Notification settings API
 ---
 
@@ -54,6 +55,7 @@ These events are recognized:
 | `reopen_issue`                 | When an issue is reopened |
 | `reopen_merge_request`         | When a merge request is reopened |
 | `success_pipeline`             | When a pipeline completes successfully |
+{.sortable}
 
 ## Retrieve global notification settings
 
@@ -66,7 +68,8 @@ GET /notification_settings
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/notification_settings"
 ```
 
@@ -97,7 +100,8 @@ PUT /notification_settings
 Example request:
 
 ```shell
-curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request PUT \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/notification_settings?level=watch"
 ```
 
@@ -128,6 +132,7 @@ Supported attributes:
 | `reopen_issue`                 | boolean | No       | Turn on notifications when an issue is reopened |
 | `reopen_merge_request`         | boolean | No       | Turn on notifications when a merge request is reopened |
 | `success_pipeline`             | boolean | No       | Turn on notifications when a pipeline completes successfully |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
 
@@ -157,12 +162,14 @@ GET /projects/:id/notification_settings
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/5/notification_settings"
 ```
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/8/notification_settings"
 ```
 
@@ -237,12 +244,14 @@ PUT /projects/:id/notification_settings
 Example requests:
 
 ```shell
-curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request PUT \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/5/notification_settings?level=watch"
 ```
 
 ```shell
-curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request PUT \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/8/notification_settings?level=custom&new_note=true"
 ```
 
@@ -273,6 +282,7 @@ Supported attributes:
 | `reopen_issue`                 | boolean           | No       | Turn on notifications when an issue is reopened |
 | `reopen_merge_request`         | boolean           | No       | Turn on notifications when a merge request is reopened |
 | `success_pipeline`             | boolean           | No       | Turn on notifications when a pipeline completes successfully |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and one of the following response formats.
 

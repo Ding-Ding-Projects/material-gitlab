@@ -11,7 +11,7 @@ RSpec.describe Ci::BuildTrace, feature_category: :continuous_integration do
     Gitlab::Ci::Trace::Stream.new { data }
   end
 
-  subject { described_class.new(build: build, stream: stream, state: state) }
+  subject(:build_trace) { described_class.new(build: build, stream: stream, state: state) }
 
   describe 'delegated methods' do
     it { is_expected.to delegate_method(:state).to(:trace) }
@@ -25,8 +25,18 @@ RSpec.describe Ci::BuildTrace, feature_category: :continuous_integration do
     it { is_expected.to delegate_method(:complete?).to(:build).with_prefix }
   end
 
+  describe '#archived?' do
+    it { is_expected.not_to be_archived }
+
+    context 'when the stream reads an archived trace' do
+      let(:stream) { Gitlab::Ci::Trace::Stream.new(archived: true) { data } }
+
+      it { is_expected.to be_archived }
+    end
+  end
+
   it 'returns formatted trace' do
-    expect(subject.lines).to eq(
+    expect(build_trace.lines).to eq(
       [
         { offset: 0, content: [{ text: 'the-stream' }] }
       ])
@@ -36,9 +46,9 @@ RSpec.describe Ci::BuildTrace, feature_category: :continuous_integration do
     let(:data) { StringIO.new("UTF-8 dashes here: ───\n🐤🐤🐤🐤\xF0\x9F\x90\n") }
 
     it 'returns valid UTF-8 data', :aggregate_failures do
-      expect(subject.lines[0]).to eq({ offset: 0, content: [{ text: 'UTF-8 dashes here: ───' }] })
+      expect(build_trace.lines[0]).to eq({ offset: 0, content: [{ text: 'UTF-8 dashes here: ───' }] })
       # Each of the dashes is 3 bytes, so we get 19 + 9 + 1 = 29
-      expect(subject.lines[1]).to eq({ offset: 29, content: [{ text: '🐤🐤🐤🐤�' }] })
+      expect(build_trace.lines[1]).to eq({ offset: 29, content: [{ text: '🐤🐤🐤🐤�' }] })
     end
   end
 end

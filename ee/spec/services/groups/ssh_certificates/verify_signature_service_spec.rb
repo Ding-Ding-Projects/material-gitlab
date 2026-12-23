@@ -125,5 +125,37 @@ RSpec.describe Groups::SshCertificates::VerifySignatureService, feature_category
         expect(service.execute).to be_nil
       end
     end
+
+    context 'when the CA is an MLDSA44_ED25519 key', fips_mode: false do
+      let(:mldsa_ca_key) { SSHData::PrivateKey::MLDSA44ED25519.generate }
+
+      before do
+        ssh_certificate.update!(key: mldsa_ca_key.public_key.openssh)
+        certificate.sign(mldsa_ca_key)
+      end
+
+      it 'returns verified_ca status' do
+        expect(service.execute).to eq(:verified_ca)
+      end
+    end
+
+    context 'when the certified key is an MLDSA44_ED25519 key' do
+      let(:certificate) do
+        mldsa_key = SSHData::PrivateKey::MLDSA44ED25519.generate.public_key
+        SSHData::Certificate.new(public_key: mldsa_key, key_id: user.username)
+      end
+
+      it 'returns verified_ca status' do
+        expect(service.execute).to eq(:verified_ca)
+      end
+    end
+
+    context 'when OpenSSL cannot verify the CA signature' do
+      it 'returns empty status' do
+        allow(certificate).to receive(:verify).and_raise(SSHData::AlgorithmError)
+
+        expect(service.execute).to be_nil
+      end
+    end
   end
 end

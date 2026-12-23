@@ -22,6 +22,12 @@ module EE
       scope :group_note_contributions, -> do
         where(target_type: 'Note', project_id: nil, action: actions[:commented])
       end
+
+      has_one :duo_created_workflow_link,
+        -> { with_link_type(:created).order(:id) },
+        class_name: '::Ai::DuoWorkflows::WorkflowActivityEvent',
+        foreign_key: :event_id,
+        inverse_of: :event
     end
 
     EPIC_ACTIONS = [:created, :closed, :reopened].freeze
@@ -48,6 +54,10 @@ module EE
 
     def vulnerability?
       target_type == 'Vulnerability'
+    end
+
+    def agent_session
+      duo_created_workflow_link&.workflow
     end
   end
 end

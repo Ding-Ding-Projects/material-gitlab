@@ -53,7 +53,7 @@ describe('Legacy container component', () => {
       createComponent({ selector: '.dummy-target' });
     });
 
-    it('copies node content when mounted', () => {
+    it('copies node content on mount', () => {
       expect(dummy.innerHTML).toEqual(wrapper.element.innerHTML);
       expect(dummy.parentNode).toBe(document.body);
     });

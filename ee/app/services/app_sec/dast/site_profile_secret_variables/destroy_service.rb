@@ -7,7 +7,10 @@ module AppSec
         def execute
           return ServiceResponse.error(message: 'Insufficient permissions') unless allowed?
           return ServiceResponse.error(message: 'Variable parameter missing') unless dast_site_profile_secret_variable
-          return ServiceResponse.error(message: 'Variable failed to delete') unless dast_site_profile_secret_variable.destroy
+
+          unless dast_site_profile_secret_variable.destroy
+            return ServiceResponse.error(message: 'Variable failed to delete')
+          end
 
           ServiceResponse.success(payload: dast_site_profile_secret_variable)
         end

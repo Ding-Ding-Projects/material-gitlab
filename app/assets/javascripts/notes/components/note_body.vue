@@ -6,9 +6,14 @@ import SafeHtml from '~/vue_shared/directives/safe_html';
 import { __, sprintf } from '~/locale';
 import Suggestions from '~/vue_shared/components/markdown/suggestions.vue';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
+import { glEmojiTag } from '~/emoji';
+import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
+import { preferredVariant } from '~/emoji/skin_tone';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
-import { useMrNotes } from '~/mr_notes/store/legacy_mr_notes';
 import { useNotes } from '~/notes/store/legacy_notes';
+import { isModifierKey } from '~/lib/utils/common_utils';
+import { parseAgentSessionUrl } from '~/blob/components/source_viewer/utils';
+import { openAgentSessionInPanel } from 'ee_else_ce/notes/utils/open_agent_session';
 import NoteAttachment from './note_attachment.vue';
 import NoteAwardsList from './note_awards_list.vue';
 import NoteEditedText from './note_edited_text.vue';
@@ -22,8 +27,11 @@ export default {
     NoteAttachment,
     NoteForm,
     Suggestions,
-    DuoCodeReviewFeedback: defineAsyncComponent(
-      () => import('ee_component/notes/components/duo_code_review_feedback.vue'),
+    UserFeedback: defineAsyncComponent(
+      () => import('ee_component/ai/components/user_feedback.vue'),
+    ),
+    DuoCodeReviewFeedbackLink: defineAsyncComponent(
+      () => import('ee_component/notes/components/duo_code_review_feedback_link.vue'),
     ),
   },
   directives: {
@@ -74,10 +82,9 @@ export default {
       default: false,
     },
   },
-  emits: ['cancel-form', 'handleFormUpdate'],
+  emits: ['cancel-form', 'handle-form-update'],
   computed: {
     ...mapState(useLegacyDiffs, ['suggestionCommitMessage']),
-    ...mapState(useMrNotes, ['failedToLoadMetadata']),
     ...mapState(useNotes, [
       'batchSuggestionsInfo',
       'getDiscussion',
@@ -133,7 +140,9 @@ export default {
       return this.note.type === 'DiffNote';
     },
     defaultAwardsList() {
-      return this.isDuoFirstReviewComment && this.isDiffNote ? ['thumbsup', 'thumbsdown'] : [];
+      return this.isDuoFirstReviewComment && this.isDiffNote
+        ? [EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN].map((name) => preferredVariant(name))
+        : [];
     },
     duoFeedbackText() {
       return sprintf(
@@ -145,8 +154,7 @@ export default {
           codeStart: '<code>',
           botUser: '@GitLabDuo',
           codeEnd: '</code>',
-          emoji:
-            '<gl-emoji data-name="thumbsup"></gl-emoji> <gl-emoji data-name="thumbsdown"></gl-emoji>',
+          emoji: this.defaultAwardsList.map((name) => glEmojiTag(name)).join(' '),
         },
         false,
       );
@@ -172,9 +180,17 @@ export default {
     renderGFM() {
       renderGFM(this.$refs['note-body']);
     },
+    onNoteTextClick(event) {
+      if (isModifierKey(event)) return;
+
+      const href = event.target.closest?.('a[href]')?.getAttribute('href');
+      const id = href && parseAgentSessionUrl(href)?.id;
+
+      if (id && openAgentSessionInPanel(Number(id))) event.preventDefault();
+    },
     // eslint-disable-next-line max-params
     handleFormUpdate(noteText, parentElement, callback, resolveDiscussion) {
-      this.$emit('handleFormUpdate', { noteText, parentElement, callback, resolveDiscussion });
+      this.$emit('handle-form-update', { noteText, parentElement, callback, resolveDiscussion });
     },
     formCancelHandler(shouldConfirm, isDirty) {
       this.$emit('cancel-form', { shouldConfirm, isDirty });
@@ -225,18 +241,28 @@ export default {
       :line-type="lineType"
       :help-page-path="helpPagePath"
       :default-commit-message="commitMessage"
-      :failed-to-load-metadata="failedToLoadMetadata"
       @apply="applySuggestion"
       @apply-batch="applySuggestionBatch"
       @add-to-batch="addSuggestionToBatch"
       @remove-from-batch="removeSuggestionFromBatch"
     />
-    <div v-else v-safe-html:[$options.safeHtmlConfig]="note.note_html" class="note-text md"></div>
-    <duo-code-review-feedback
+    <div
+      v-else
+      v-safe-html:[$options.safeHtmlConfig]="note.note_html"
+      class="note-text md"
+      @click="onNoteTextClick"
+    ></div>
+    <user-feedback
       v-if="isDuoFirstReviewComment && !isDiffNote"
-      :duo-session-url="note.duo_session_url"
-      class="gl-mt-3"
+      event-name="duo_code_review"
+      :feedback-link-text="__('Rate the review')"
+      class="gl-mt-3 gl-inline-block !gl-pt-0"
       data-testid="code-review-feedback"
+    />
+    <duo-code-review-feedback-link
+      v-if="isDuoFirstReviewComment && !isDiffNote"
+      :level="note.duo_code_review_level"
+      data-testid="code-review-feedback-link"
     />
     <note-form
       v-if="isEditing"
@@ -253,7 +279,7 @@ export default {
       :resolve-discussion="note.resolve_discussion"
       :autosave-key="autosaveKey"
       :restore-from-autosave="restoreFromAutosave"
-      @handleFormUpdate="handleFormUpdate"
+      @handle-form-update="handleFormUpdate"
       @cancel-form="formCancelHandler"
     />
     <!-- eslint-disable vue/no-mutating-props -->

@@ -8,18 +8,18 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportService, feature_category: :
   describe '#execute' do
     let_it_be(:project) { create(:project, :repository) }
 
-    subject { described_class.new(pipeline).execute }
+    subject(:execute) { described_class.new(pipeline).execute }
 
     shared_examples 'creating or updating a pipeline coverage report' do
       context 'when pipeline is finished' do
         it 'creates or updates a pipeline artifact' do
-          subject
+          execute
 
           expect(pipeline.reload.pipeline_artifacts.count).to eq(1)
         end
 
         it 'persists the default file name' do
-          subject
+          execute
 
           file = Ci::PipelineArtifact.first.file
 
@@ -28,7 +28,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportService, feature_category: :
 
         it 'sets expire_at to 1 week from now' do
           freeze_time do
-            subject
+            execute
 
             pipeline_artifact = Ci::PipelineArtifact.first
 
@@ -45,7 +45,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportService, feature_category: :
             message: kind_of(String)
           })
 
-          subject
+          execute
         end
       end
     end
@@ -55,8 +55,18 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportService, feature_category: :
 
       it_behaves_like 'creating or updating a pipeline coverage report'
 
+      it 'records the access of every source report, including those of failed builds' do
+        create(:ci_job_artifact, :cobertura, :maintainer_only_access,
+          job: create(:ci_build, :failed, pipeline: pipeline, project: project))
+
+        execute
+
+        content = Gitlab::Json::SafeParser.parse(pipeline.reload.pipeline_artifacts.first.file.read)
+        expect(content['source_access']).to contain_exactly(%w[public cobertura], %w[maintainer cobertura])
+      end
+
       it "artifact has pipeline's locked status" do
-        subject
+        execute
 
         artifact = Ci::PipelineArtifact.first
 
@@ -69,6 +79,16 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportService, feature_category: :
       let_it_be(:child_pipeline) { create(:ci_pipeline, :with_coverage_reports, project: project, child_of: pipeline) }
 
       it_behaves_like 'creating or updating a pipeline coverage report'
+
+      it "records the access of the child pipeline's source reports" do
+        create(:ci_job_artifact, :cobertura, :maintainer_only_access,
+          job: create(:ci_build, :success, pipeline: child_pipeline, project: project))
+
+        execute
+
+        content = Gitlab::Json::SafeParser.parse(pipeline.reload.pipeline_artifacts.first.file.read)
+        expect(content['source_access']).to include(%w[maintainer cobertura])
+      end
     end
 
     context 'when pipeline has existing pipeline artifact for coverage report' do
@@ -86,7 +106,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportService, feature_category: :
       let(:pipeline) { create(:ci_pipeline, :running, project: project) }
 
       it 'does not persist data' do
-        expect { subject }.not_to change { Ci::PipelineArtifact.count }.from(0)
+        expect { execute }.not_to change { Ci::PipelineArtifact.count }.from(0)
       end
     end
   end

@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'active_context'
 
-RSpec.describe Ai::ActiveContext::Chunkers::BySize, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Chunkers::BySize, feature_category: :semantic_code_search do
   let(:chunk_size) { 10 }
   let(:overlap) { 2 }
   let(:content) { "This is a test string that needs to be chunked properly" }

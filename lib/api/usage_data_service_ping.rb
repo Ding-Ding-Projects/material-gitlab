@@ -14,8 +14,9 @@ module API
 
         desc 'Retrieve Service Ping payload' do
           detail 'Retrieves the Service Ping payload from the application cache as JSON. If no cached payload is ' \
-            'available, returns an empty response. Requires a personal access token with the `read_service_ping` ' \
-            'scope. Introduced in GitLab 16.9.'
+            'available, returns an empty response. If the payload is empty, check that Service Ping is enabled and ' \
+            'wait for the cron job to run, or generate the payload manually. Requires a personal access token with ' \
+            'the `read_service_ping` scope.'
           success code: 200
           failure [
             { code: 401, message: '401 Unauthorized' },
@@ -26,7 +27,8 @@ module API
           produces ['application/json']
         end
 
-        route_setting :authorization, permissions: :read_service_ping, boundary_type: :instance
+        route_setting :authorization, permissions: :read_service_ping, boundary_type: :instance,
+          assignable_when: [:admin]
         get do
           content_type 'application/json'
 

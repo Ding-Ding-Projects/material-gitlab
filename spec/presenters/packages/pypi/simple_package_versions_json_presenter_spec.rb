@@ -10,8 +10,8 @@ RSpec.describe ::Packages::Pypi::SimplePackageVersionsJsonPresenter, :aggregate_
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:package_name) { 'sample-project' }
-  let_it_be(:package1, freeze: false) { create(:pypi_package, project: project, name: package_name, version: '1.0.0') }
-  let_it_be(:package2, freeze: false) { create(:pypi_package, project: project, name: package_name, version: '2.0.0') }
+  let_it_be_with_reload(:package1) { create(:pypi_package, project: project, name: package_name, version: '1.0.0') }
+  let_it_be_with_reload(:package2) { create(:pypi_package, project: project, name: package_name, version: '2.0.0') }
 
   # Ensure we have at least one file to assert on (do not rely on factory side effects).
   let_it_be(:package_file1) { create(:package_file, package: package1) }
@@ -98,6 +98,51 @@ RSpec.describe ::Packages::Pypi::SimplePackageVersionsJsonPresenter, :aggregate_
       let(:project_or_group) { group }
 
       it_behaves_like 'pypi package presenter'
+    end
+
+    # The HTML presenter resolves the same precedence and has its own coverage;
+    # PEP 691 moves the value from a `data-requires-python` attribute into a JSON
+    # field, so it must carry the raw value rather than the escaped one.
+    describe "requires-python" do
+      let(:project_or_group) { project }
+      let(:file) { package1.package_files.first }
+
+      def entry_for(package_file)
+        parsed_json['files'].find { |f| f['filename'] == package_file.file_name }
+      end
+
+      it 'prefers required_python from pypi_file_metadatum over the package metadatum' do
+        package1.pypi_metadatum.update_column(:required_python, '>=2.7')
+        # rubocop:disable RSpec/FactoryBot/AvoidCreate -- association must be persisted for the presenter to preload it
+        create(:pypi_file_metadatum, package_file: file, required_python: '>=3.8')
+        # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+        expect(entry_for(file)['requires-python']).to eq('>=3.8')
+      end
+
+      it 'falls back to required_python from the package metadatum' do
+        package1.pypi_metadatum.update_column(:required_python, '>=2.7')
+
+        expect(entry_for(file)['requires-python']).to eq('>=2.7')
+      end
+
+      # A NOT NULL check constraint keeps this column non-nil, so blank means the
+      # empty string. PEP 691 treats an absent key and a present-but-empty one
+      # differently, and pip rejects "" as a specifier.
+      it 'omits the key entirely when required_python is blank' do
+        package1.pypi_metadatum.update_column(:required_python, '')
+
+        expect(entry_for(file)).not_to have_key('requires-python')
+      end
+
+      # JSON carries the value as data, so escaping it the way the HTML attribute
+      # does would corrupt a legitimate specifier: `>=2.7` must not reach pip as
+      # `&gt;=2.7`.
+      it 'does not HTML-escape the value' do
+        package1.pypi_metadatum.update_column(:required_python, '>=2.7, !=3.0')
+
+        expect(entry_for(file)['requires-python']).to eq('>=2.7, !=3.0')
+      end
     end
 
     context 'with package files pending destruction' do

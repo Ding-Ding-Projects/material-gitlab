@@ -9,7 +9,7 @@ settings:
   index_granularity: '8192'
 columns:
 - name: workflow_id
-  type: UInt64
+  type: Int64
   compression_codec: CODEC(DoubleDelta, ZSTD(1))
   is_in_sorting_key: true
   is_in_primary_key: true
@@ -23,8 +23,16 @@ columns:
   default_kind: DEFAULT
   default_expression: "''"
   compression_codec: CODEC(ZSTD(1))
+- name: credits_by_model
+  type: Map(LowCardinality(String), Decimal(18, 4))
+  compression_codec: CODEC(ZSTD(1))
 - name: updated_at
   type: DateTime64(6, 'UTC')
   default_kind: DEFAULT
   default_expression: now64(6, 'UTC')
+  compression_codec: CODEC(Delta(8), ZSTD(1))
+- name: ingested_at
+  type: DateTime64(6, 'UTC')
+  default_kind: DEFAULT
+  default_expression: updated_at
   compression_codec: CODEC(Delta(8), ZSTD(1))

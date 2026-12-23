@@ -54,19 +54,19 @@ RSpec.describe Suggestions::CreateService, feature_category: :code_review_workfl
     Gitlab::Diff::Position.new(default_args.merge(args))
   end
 
-  subject { described_class.new(note) }
+  subject(:service) { described_class.new(note) }
 
   shared_examples_for 'service not tracking add suggestion event' do
     it 'does not track add suggestion event' do
       expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
         .not_to receive(:track_add_suggestion_action)
 
-      subject.execute
+      service.execute
     end
   end
 
   describe '#execute' do
-    context 'should not try to parse suggestions' do
+    context 'when it should not try to parse suggestions' do
       context 'when not a diff note for merge requests' do
         let(:note) do
           create(:diff_note_on_commit, project: project_with_repo, note: markdown)
@@ -75,7 +75,7 @@ RSpec.describe Suggestions::CreateService, feature_category: :code_review_workfl
         it 'does not try to parse suggestions' do
           expect(Gitlab::Diff::SuggestionsParser).not_to receive(:parse)
 
-          subject.execute
+          service.execute
         end
 
         it_behaves_like 'service not tracking add suggestion event'
@@ -93,13 +93,13 @@ RSpec.describe Suggestions::CreateService, feature_category: :code_review_workfl
         end
 
         before do
-          allow(note).to receive(:on_text?) { false }
+          allow(note).to receive(:on_text?).and_return(false)
         end
 
         it 'does not try to parse suggestions' do
           expect(Gitlab::Diff::SuggestionsParser).not_to receive(:parse)
 
-          subject.execute
+          service.execute
         end
 
         it_behaves_like 'service not tracking add suggestion event'
@@ -118,19 +118,18 @@ RSpec.describe Suggestions::CreateService, feature_category: :code_review_workfl
       end
 
       before do
-        expect_next_instance_of(DiffNote) do |diff_note|
-          expect(diff_note).to receive(:latest_diff_file).once { nil }
-        end
+        allow(note).to receive(:latest_diff_file).and_return(nil)
       end
 
       it 'creates no suggestion' do
-        expect { subject.execute }.not_to change { Suggestion.count }
+        expect { service.execute }.not_to change { Suggestion.count }
+        expect(note).to have_received(:latest_diff_file).once
       end
 
       it_behaves_like 'service not tracking add suggestion event'
     end
 
-    context 'should create suggestions' do
+    context 'when it should create suggestions' do
       let(:note) do
         create(
           :diff_note_on_merge_request,
@@ -150,12 +149,12 @@ RSpec.describe Suggestions::CreateService, feature_category: :code_review_workfl
       end
 
       it 'persists suggestion records' do
-        expect { subject.execute }.to change { note.suggestions.count }
+        expect { service.execute }.to change { note.suggestions.count }
           .from(0).to(expected_suggestions.size)
       end
 
       it 'persists suggestions data correctly' do
-        subject.execute
+        service.execute
 
         suggestions = note.suggestions.order(:relative_order)
 
@@ -175,10 +174,10 @@ RSpec.describe Suggestions::CreateService, feature_category: :code_review_workfl
           .to receive(:track_add_suggestion_action)
           .with(note: note)
 
-        subject.execute
+        service.execute
       end
 
-      context 'outdated position note' do
+      context 'with an outdated position note' do
         let!(:outdated_diff) { merge_request.merge_request_diff }
         let!(:latest_diff) { merge_request.create_merge_request_diff }
         let(:outdated_position) { build_position(diff_refs: outdated_diff.diff_refs) }
@@ -189,7 +188,7 @@ RSpec.describe Suggestions::CreateService, feature_category: :code_review_workfl
             .with(note.note, project: note.project, position: note.position)
             .and_call_original
 
-          subject.execute
+          service.execute
         end
       end
 
@@ -204,7 +203,7 @@ RSpec.describe Suggestions::CreateService, feature_category: :code_review_workfl
         let(:position) { build_position(new_line: 13) }
 
         it 'creates an appliable suggestion' do
-          subject.execute
+          service.execute
 
           suggestion = note.suggestions.last
 

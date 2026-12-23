@@ -15,7 +15,8 @@ RSpec.describe Ai::ExternalAgents::Identities::RegisterService, feature_category
   describe '#execute' do
     context 'when the user is authorized' do
       before do
-        allow(user).to receive(:can?).with(:create_ai_agent_identity, project).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :create_ai_agent_identity, project).and_return(true)
       end
 
       it 'creates a new identity and returns success' do
@@ -26,6 +27,25 @@ RSpec.describe Ai::ExternalAgents::Identities::RegisterService, feature_category
         expect(result.payload[:identity]).to be_a(Ai::ExternalAgents::AgentIdentity)
         expect(result.payload[:identity].agent_type).to eq(agent_type)
         expect(result.payload[:identity].machine_fingerprint).to eq(machine_fingerprint)
+      end
+
+      it 'tracks the identity registration', :clean_gitlab_redis_shared_state do
+        expect { service.execute }
+          .to trigger_internal_events('register_external_agent_identity')
+          .with(user: user, project: project, additional_properties: { label: agent_type })
+          .and increment_usage_metrics('counts.count_total_register_external_agent_identity')
+      end
+
+      it 'does not track an existing identity' do
+        service.execute
+
+        expect { service.execute }.not_to trigger_internal_events('register_external_agent_identity')
+      end
+
+      it 'records a sync for the identity' do
+        expect(Ai::ExternalAgents::AgentIdentity).to receive(:record_sync).with(an_instance_of(Integer))
+
+        service.execute
       end
 
       it 'is idempotent -- returns existing identity on repeat call' do
@@ -51,6 +71,16 @@ RSpec.describe Ai::ExternalAgents::Identities::RegisterService, feature_category
           expect(result.reason).to eq(:forbidden)
           expect(result.message).to eq('Agent identity has been revoked')
         end
+
+        it 'does not track the registration' do
+          expect { service.execute }.not_to trigger_internal_events('register_external_agent_identity')
+        end
+
+        it 'does not record a sync' do
+          expect(Ai::ExternalAgents::AgentIdentity).not_to receive(:record_sync)
+
+          service.execute
+        end
       end
 
       context 'when params are invalid' do
@@ -67,7 +97,8 @@ RSpec.describe Ai::ExternalAgents::Identities::RegisterService, feature_category
 
     context 'when the user is not authorized' do
       before do
-        allow(user).to receive(:can?).with(:create_ai_agent_identity, project).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :create_ai_agent_identity, project).and_return(false)
       end
 
       it 'returns an unauthorized error' do

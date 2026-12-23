@@ -6,63 +6,63 @@ module API
       extend Grape::API::Helpers
 
       params :create_project_approval_rule do
-        requires :name, type: String, desc: 'The name of the approval rule'
-        requires :approvals_required, type: Integer, desc: 'The number of required approvals for this rule'
-        optional :rule_type, type: String, desc: 'The type of approval rule', documentation: { example: 'regular' }
-        optional :users, as: :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Deprecated: The user ids for this rule'
-        optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The user ids for this rule'
-        optional :groups, as: :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Deprecated: The group ids for this rule'
-        optional :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The group ids for this rule'
-        optional :usernames, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'The usernames for this rule'
-        optional :protected_branch_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The protected branch ids for this rule'
-        optional :applies_to_all_protected_branches, default: false, type: Boolean, desc: 'Apply this rule to all protected branches within the project'
-        optional :report_type, type: String, desc: 'The type of the report required when rule type equals to report_approver', values: %w[code_coverage]
-        optional :coverage_minimum_threshold, type: Float, desc: 'Minimum code coverage threshold (0-100). If coverage falls below this threshold, approval is required.'
-        optional :vulnerabilities_allowed, type: Integer, desc: 'The number of vulnerabilities allowed for this rule'
+        requires :name, type: String, desc: 'Name of the approval rule. Limited to 1024 characters.'
+        requires :approvals_required, type: Integer, desc: 'Number of required approvals for the rule.'
+        optional :rule_type, type: String, desc: 'Type of the approval rule. Possible values are `regular`, `report_approver`, and `any_approver`.', documentation: { example: 'regular' }
+        optional :users, as: :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of users to add as approvers. Deprecated. Use `user_ids` instead.'
+        optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of users to add as approvers. When used with `usernames`, both lists of users are added.'
+        optional :groups, as: :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of groups to add as approvers. Deprecated. Use `group_ids` instead.'
+        optional :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of groups to add as approvers.'
+        optional :usernames, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Usernames of approvers. If used with `user_ids`, adds both lists of users.'
+        optional :protected_branch_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of protected branches to scope the rule by.'
+        optional :applies_to_all_protected_branches, default: false, type: Boolean, desc: 'If `true`, applies the rule to all protected branches and ignores the `protected_branch_ids` attribute.'
+        optional :report_type, type: String, desc: 'Type of the report required when `rule_type` is set to `report_approver`.', values: %w[code_coverage]
+        optional :coverage_minimum_threshold, type: Float, desc: 'Minimum code coverage percentage for the rule, from 0 to 100. If coverage falls below this threshold, approval is required.'
+        optional :vulnerabilities_allowed, type: Integer, desc: 'Number of vulnerabilities allowed for the rule.'
         optional :scanners,
           type: Array[String],
-          desc: 'The security scanners to be considered by the approval rule',
+          desc: 'Security scanners to be considered by the approval rule.',
           documentation: { example: ApprovalProjectRule::SUPPORTED_SCANNERS }
         optional :severity_levels,
           type: Array[String],
-          desc: 'The security levels to be considered by the approval rule',
+          desc: 'Security levels to be considered by the approval rule.',
           documentation: { example: ApprovalProjectRule::DEFAULT_SEVERITIES }
         optional :vulnerability_states,
           type: Array[String],
-          desc: 'The vulnerability states to be considered by the approval rule',
+          desc: 'Vulnerability states to be considered by the approval rule.',
           documentation: { example: ApprovalProjectRule::APPROVAL_VULNERABILITY_STATES }
       end
 
       params :update_project_approval_rule do
-        requires :approval_rule_id, type: Integer, desc: 'The ID of an approval_rule'
-        optional :name, type: String, desc: 'The name of the approval rule'
-        optional :approvals_required, type: Integer, desc: 'The number of required approvals for this rule'
-        optional :users, as: :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Deprecated: The user ids for this rule'
-        optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The user ids for this rule'
-        optional :groups, as: :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Deprecated: The group ids for this rule'
-        optional :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The group ids for this rule'
-        optional :usernames, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'The usernames for this rule'
-        optional :protected_branch_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The protected branch ids for this rule'
-        optional :applies_to_all_protected_branches, type: Boolean, desc: 'Apply this rule to all protected branches within the project'
-        optional :remove_hidden_groups, type: Boolean, desc: 'Whether hidden groups should be removed'
-        optional :coverage_minimum_threshold, type: Float, desc: 'Minimum code coverage threshold (0-100). If coverage falls below this threshold, approval is required.'
-        optional :vulnerabilities_allowed, type: Integer, desc: 'The number of vulnerabilities allowed for this rule'
+        requires :approval_rule_id, type: Integer, desc: 'ID of the approval rule.'
+        optional :name, type: String, desc: 'Name of the approval rule. Limited to 1024 characters.'
+        optional :approvals_required, type: Integer, desc: 'Number of required approvals for the rule.'
+        optional :users, as: :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of users to add as approvers. Deprecated. Use `user_ids` instead.'
+        optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of users to add as approvers. When used with `usernames`, both lists of users are added.'
+        optional :groups, as: :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of groups to add as approvers. Deprecated. Use `group_ids` instead.'
+        optional :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of groups to add as approvers.'
+        optional :usernames, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Usernames of approvers. If used with `user_ids`, adds both lists of users.'
+        optional :protected_branch_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of protected branches to scope the rule by.'
+        optional :applies_to_all_protected_branches, type: Boolean, desc: 'If `true`, applies the rule to all protected branches and ignores the `protected_branch_ids` attribute.'
+        optional :remove_hidden_groups, type: Boolean, desc: 'If `true`, removes hidden groups from the approval rule.'
+        optional :coverage_minimum_threshold, type: Float, desc: 'Minimum code coverage percentage for the rule, from 0 to 100. If coverage falls below this threshold, approval is required.'
+        optional :vulnerabilities_allowed, type: Integer, desc: 'Number of vulnerabilities allowed for the rule.'
         optional :scanners,
           type: Array[String],
-          desc: 'The security scanners to be considered by the approval rule',
+          desc: 'Security scanners to be considered by the approval rule.',
           documentation: { example: ApprovalProjectRule::SUPPORTED_SCANNERS }
         optional :severity_levels,
           type: Array[String],
-          desc: 'The security levels to be considered by the approval rule',
+          desc: 'Security levels to be considered by the approval rule.',
           documentation: { example: ApprovalProjectRule::DEFAULT_SEVERITIES }
         optional :vulnerability_states,
           type: Array[String],
-          desc: 'The vulnerability states to be considered by the approval rule',
+          desc: 'Vulnerability states to be considered by the approval rule.',
           documentation: { example: ApprovalProjectRule::APPROVAL_VULNERABILITY_STATES }
       end
 
       params :delete_project_approval_rule do
-        requires :approval_rule_id, type: Integer, desc: 'The ID of an approval_rule'
+        requires :approval_rule_id, type: Integer, desc: 'ID of the approval rule.'
       end
 
       def check_feature_availability
@@ -70,13 +70,13 @@ module API
       end
 
       def authorize_read_project_approval_rule!
-        return if can?(current_user, :manage_merge_request_settings, user_project)
+        return if Ability.allowed?(current_user, :update_merge_request_setting, user_project)
 
         authorize! :create_merge_request_in, user_project
       end
 
       def create_project_approval_rule(present_with:)
-        authorize! :manage_merge_request_settings, user_project
+        authorize! :create_approval_rule, user_project
         authorize! :modify_approvers_rules, user_project
 
         result = ::ApprovalRules::CreateService.new(user_project, current_user, declared_params(include_missing: false)).execute
@@ -89,7 +89,7 @@ module API
       end
 
       def update_project_approval_rule(present_with:)
-        authorize! :manage_merge_request_settings, user_project
+        authorize! :update_approval_rule, user_project
         authorize! :modify_approvers_rules, user_project
 
         params = declared_params(include_missing: false)
@@ -105,7 +105,7 @@ module API
       end
 
       def destroy_project_approval_rule
-        authorize! :manage_merge_request_settings, user_project
+        authorize! :delete_approval_rule, user_project
         authorize! :modify_approvers_rules, user_project
 
         approval_rule = user_project.approval_rules.not_from_scan_result_policy.find(params[:approval_rule_id])

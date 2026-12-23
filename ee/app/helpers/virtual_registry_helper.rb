@@ -34,8 +34,8 @@ module VirtualRegistryHelper
     can?(current_user, :create_virtual_registry, group.virtual_registry_policy_subject)
   end
 
-  def can_destroy_virtual_registry?(group)
-    can?(current_user, :destroy_virtual_registry, group.virtual_registry_policy_subject)
+  def can_delete_virtual_registry?(group)
+    can?(current_user, :delete_virtual_registry, group.virtual_registry_policy_subject)
   end
 
   def maven_registries_and_upstreams_data(group)

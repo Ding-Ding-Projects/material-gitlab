@@ -29,15 +29,6 @@ const HELP_TEXTS = {
 
 export default {
   name: 'ToolApprovalForSessionSettings',
-  i18n: {
-    sectionTitle: s__('AiPowered|Tool approval for sessions'),
-    sectionDescription: s__(
-      'AiPowered|Control whether users can approve tools for a session in the IDE and CLI.',
-    ),
-    defaultOnText: s__('AiPowered|On by default'),
-    defaultOffText: s__('AiPowered|Off by default'),
-    neverOnText: s__('AiPowered|Always off'),
-  },
   components: {
     CascadingLockIcon,
     GlCollapsibleListbox,
@@ -69,17 +60,17 @@ export default {
       return [
         {
           value: AVAILABILITY_OPTIONS.DEFAULT_ON,
-          text: this.$options.i18n.defaultOnText,
+          text: s__('AiPowered|On by default'),
           secondaryText: this.helpTextFor(AVAILABILITY_OPTIONS.DEFAULT_ON),
         },
         {
           value: AVAILABILITY_OPTIONS.DEFAULT_OFF,
-          text: this.$options.i18n.defaultOffText,
+          text: s__('AiPowered|Off by default'),
           secondaryText: this.helpTextFor(AVAILABILITY_OPTIONS.DEFAULT_OFF),
         },
         {
           value: AVAILABILITY_OPTIONS.NEVER_ON,
-          text: this.$options.i18n.neverOnText,
+          text: s__('AiPowered|Always off'),
           secondaryText: this.helpTextFor(AVAILABILITY_OPTIONS.NEVER_ON),
         },
       ];
@@ -112,8 +103,10 @@ export default {
 </script>
 <template>
   <gl-form-group
-    :label="$options.i18n.sectionTitle"
-    :label-description="$options.i18n.sectionDescription"
+    :label="s__('AiPowered|Tool approval for sessions')"
+    :label-description="
+      s__('AiPowered|Control whether users can approve tools for a session in the IDE and CLI.')
+    "
   >
     <div class="gl-flex gl-items-center gl-gap-3">
       <gl-collapsible-listbox

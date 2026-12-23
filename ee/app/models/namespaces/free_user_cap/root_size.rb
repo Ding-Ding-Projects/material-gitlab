@@ -16,7 +16,7 @@ module Namespaces
 
       override :enforceable_storage_limit
       def enforceable_storage_limit
-        root_namespace.actual_limits.storage_size_limit
+        limits_namespace.actual_limits.storage_size_limit
       end
 
       override :limit_cache_name

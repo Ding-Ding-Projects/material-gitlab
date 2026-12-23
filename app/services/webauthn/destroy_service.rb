@@ -30,7 +30,7 @@ module Webauthn
     private
 
     def authorized?
-      current_user.can?(:disable_two_factor, user)
+      Ability.allowed?(current_user, :disable_two_factor, user)
     end
 
     def destroy_second_factor_webauthn_device

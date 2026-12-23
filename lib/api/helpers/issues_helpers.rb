@@ -6,18 +6,25 @@ module API
       extend Grape::API::Helpers
 
       params :negatable_issue_filter_params_ee do
+        # Overridden in EE
       end
 
       params :optional_issue_params_ee do
+        # Overridden in EE
       end
 
       params :issues_stats_params_ee do
+        # Overridden in EE
       end
 
       def self.create_issue_mcp_params
         [
           :id, :title, :description, :assignee_ids, :milestone_id, :milestone, :labels, :confidential
         ]
+      end
+
+      def self.create_issue_mcp_container_arguments
+        {}
       end
 
       def self.update_params_at_least_one_of

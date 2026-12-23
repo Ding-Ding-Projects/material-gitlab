@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
   include Devise::Test::ControllerHelpers
 
+  let(:application_setting) { build(:application_setting) }
+
   describe '.visible_attributes' do
     it 'contains personal access token parameters' do
       expect(visible_attributes).to include(*%i[max_personal_access_token_lifetime])
@@ -25,6 +27,7 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
         global_search_wiki_enabled
         global_search_snippet_titles_enabled
         global_search_users_enabled
+        global_search_groups_enabled
         global_search_work_items_enabled
         global_search_merge_requests_enabled
         global_search_block_anonymous_searches_enabled
@@ -95,6 +98,10 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
       dependency_scanning_sbom_scan_api_upload_limit
       dependency_scanning_sbom_scan_api_download_limit
       disable_invite_members
+      ai_governance_enabled
+      lock_ai_governance_enabled
+      ai_audit_events_storage_enabled
+      lock_ai_audit_events_storage_enabled
     ].each do |setting|
       it "contains #{setting}" do
         expect(described_class.possible_licensed_attributes).to include(setting)
@@ -147,12 +154,6 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
   end
 
   describe '.signup_form_data' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:application_setting, freeze: false) { build(:application_setting) }
     let_it_be(:current_user) { build_stubbed(:admin) }
     let(:promotion_management_available) { true }
 
@@ -263,24 +264,11 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
         context 'when SAML/SCIM provisioning is not configured' do
           it { is_expected.to match(hash_including({ saml_scim_configured: 'false' })) }
         end
-
-        context 'when bso_minimal_access_fallback is disabled' do
-          before do
-            allow(Gitlab::Auth::Ldap::Config).to receive(:enabled?).and_return(true)
-            allow(Gitlab::Auth::Saml::Config).to receive(:enabled?).and_return(true)
-
-            stub_feature_flags(bso_minimal_access_fallback: false)
-          end
-
-          it { is_expected.to match(hash_including({ ldap_sync_configured: 'false', saml_scim_configured: 'false' })) }
-        end
       end
     end
   end
 
   describe '.git_abuse_rate_limit_data', feature_category: :insider_threat do
-    let_it_be(:application_setting, freeze: false) { build(:application_setting) }
-
     before do
       application_setting.max_number_of_repository_downloads = 1
       application_setting.max_number_of_repository_downloads_within_time_period = 2
@@ -302,8 +290,47 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
     end
   end
 
+  describe '#admin_ai_governance_settings_data', feature_category: :ai_governance do
+    before do
+      application_setting.ai_governance_enabled = true
+      application_setting.lock_ai_governance_enabled = false
+      application_setting.ai_audit_events_storage_enabled = true
+      application_setting.lock_ai_audit_events_storage_enabled = true
+      application_setting.ai_governance_dap_dashboard_enabled = true
+      application_setting.lock_ai_governance_dap_dashboard_enabled = false
+      application_setting.ai_governance_external_agents_dashboard_enabled = false
+      application_setting.lock_ai_governance_external_agents_dashboard_enabled = true
+      application_setting.ai_governance_mcp_auditing_enabled = true
+      application_setting.lock_ai_governance_mcp_auditing_enabled = true
+      allow(application_setting).to receive(:ai_audit_events_streaming_enabled).and_return(true)
+
+      helper.instance_variable_set(:@application_setting, application_setting)
+    end
+
+    subject { helper.admin_ai_governance_settings_data }
+
+    it 'returns the instance values, locks, and admin-specific options' do
+      is_expected.to eq({
+        ai_governance_enabled: 'true',
+        lock_ai_governance_enabled: 'false',
+        ai_audit_events_storage_enabled: 'true',
+        lock_ai_audit_events_storage_enabled: 'true',
+        ai_audit_events_streaming_enabled: 'true',
+        ai_governance_dap_dashboard_enabled: 'true',
+        lock_ai_governance_dap_dashboard_enabled: 'false',
+        ai_governance_external_agents_dashboard_enabled: 'false',
+        lock_ai_governance_external_agents_dashboard_enabled: 'true',
+        ai_governance_mcp_auditing_enabled: 'true',
+        lock_ai_governance_mcp_auditing_enabled: 'true',
+        param_key: 'application_setting',
+        lock_label: 'Enforce for all groups',
+        lock_help_text: 'Groups cannot change this setting.',
+        update_path: security_and_compliance_admin_application_settings_path
+      })
+    end
+  end
+
   describe '#sync_purl_types_checkboxes', feature_category: :software_composition_analysis do
-    let_it_be(:application_setting, freeze: false) { build(:application_setting) }
     let_it_be(:enabled_purl_types) { [1, 5] }
 
     before do
@@ -333,8 +360,6 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
   end
 
   describe '#global_search_settings_checkboxes', feature_category: :global_search do
-    let_it_be(:application_setting, freeze: false) { build(:application_setting) }
-
     context 'when license is enabled' do
       before do
         stub_licensed_features(elastic_search: true)
@@ -345,6 +370,7 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
         application_setting.global_search_code_enabled = true
         application_setting.global_search_commits_enabled = false
         application_setting.global_search_wiki_enabled = true
+        application_setting.global_search_groups_enabled = true
         application_setting.global_search_block_anonymous_searches_enabled = false
         helper.instance_variable_set(:@application_setting, application_setting)
       end
@@ -353,14 +379,15 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
         helper.gitlab_ui_form_for(application_setting, url: search_admin_application_settings_path) do |form|
           result = helper.global_search_settings_checkboxes(form)
           expect(result[0]).to have_checked_field('Allow unauthenticated users to use search', with: 1)
-          expect(result[1]).not_to have_checked_field('Restrict global search to authenticated users only', with: 1)
+          expect(result[1]).to have_no_checked_field('Restrict global search to authenticated users only', with: 1)
           expect(result[2]).to have_checked_field('Show work items in global search results', with: 1)
-          expect(result[3]).not_to have_checked_field('Show merge requests in global search results', with: 1)
+          expect(result[3]).to have_no_checked_field('Show merge requests in global search results', with: 1)
           expect(result[4]).to have_checked_field('Show snippets in global search results', with: 1)
-          expect(result[5]).not_to have_checked_field('Show users in global search results', with: 1)
-          expect(result[6]).to have_checked_field('Show code in global search results', with: 1)
-          expect(result[7]).not_to have_checked_field('Show commits in global search results', with: 1)
-          expect(result[8]).to have_checked_field('Show wikis in global search results', with: 1)
+          expect(result[5]).to have_no_checked_field('Show users in global search results', with: 1)
+          expect(result[6]).to have_checked_field('Show groups in global search results', with: 1)
+          expect(result[7]).to have_checked_field('Show code in global search results', with: 1)
+          expect(result[8]).to have_no_checked_field('Show commits in global search results', with: 1)
+          expect(result[9]).to have_checked_field('Show wikis in global search results', with: 1)
         end
       end
     end
@@ -372,6 +399,7 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
         application_setting.global_search_merge_requests_enabled = false
         application_setting.global_search_users_enabled = false
         application_setting.global_search_snippet_titles_enabled = true
+        application_setting.global_search_groups_enabled = true
         application_setting.global_search_block_anonymous_searches_enabled = true
         helper.instance_variable_set(:@application_setting, application_setting)
       end
@@ -382,9 +410,10 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
           expect(result[0]).to have_checked_field('Allow unauthenticated users to use search', with: 1)
           expect(result[1]).to have_checked_field('Restrict global search to authenticated users only', with: 1)
           expect(result[2]).to have_checked_field('Show work items in global search results', with: 1)
-          expect(result[3]).not_to have_checked_field('Show merge requests in global search results', with: 1)
+          expect(result[3]).to have_no_checked_field('Show merge requests in global search results', with: 1)
           expect(result[4]).to have_checked_field('Show snippets in global search results', with: 1)
-          expect(result[5]).not_to have_checked_field('Show users in global search results', with: 1)
+          expect(result[5]).to have_no_checked_field('Show users in global search results', with: 1)
+          expect(result[6]).to have_checked_field('Show groups in global search results', with: 1)
         end
       end
     end
@@ -410,8 +439,6 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
   end
 
   describe '#zoekt_settings_checkboxes', feature_category: :global_search do
-    let_it_be(:application_setting, freeze: false) { build(:application_setting) }
-
     before do
       application_setting.zoekt_lost_node_threshold = Search::Zoekt::Settings::DEFAULT_LOST_NODE_THRESHOLD
       application_setting.zoekt_auto_index_root_namespace = false
@@ -426,8 +453,8 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
         result = helper.zoekt_settings_checkboxes(form)
         expect(result[0]).to have_checked_field('Enable indexing', with: 1)
         expect(result[1]).to have_checked_field('Enable searching', with: 1)
-        expect(result[2]).not_to have_checked_field('Pause indexing', with: 1)
-        expect(result[3]).not_to have_checked_field('Index root namespaces automatically', with: 1)
+        expect(result[2]).to have_no_checked_field('Pause indexing', with: 1)
+        expect(result[3]).to have_no_checked_field('Index root namespaces automatically', with: 1)
         expect(result[4]).to have_checked_field(
           format(_("Cache search results for %{label}"), label: ::Search::Zoekt::Cache.humanize_expires_in), with: 1
         )
@@ -454,8 +481,6 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
   end
 
   describe '#zoekt_settings_inputs', feature_category: :global_search do
-    let_it_be(:application_setting, freeze: false) { build(:application_setting) }
-
     before do
       application_setting.zoekt_cpu_to_tasks_ratio = 1.5
       application_setting.zoekt_rollout_batch_size = 100
@@ -466,53 +491,53 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
     it 'returns correct inputs', :aggregate_failures do
       helper.gitlab_ui_form_for(application_setting, url: search_admin_application_settings_path) do |form|
         result = helper.zoekt_settings_inputs(form)
-        expect(result[0]).to have_selector('label', text: 'Indexing CPU to tasks multiplier')
+        expect(result[0]).to have_css('label', text: 'Indexing CPU to tasks multiplier')
         expect(result[1])
-          .to have_selector('input[type="number"][name="application_setting[zoekt_cpu_to_tasks_ratio]"][value="1.5"]')
-        expect(result[2]).to have_selector('label', text: _('Probability of random force reindexing (percentage)'))
+          .to have_css('input[type="number"][name="application_setting[zoekt_cpu_to_tasks_ratio]"][value="1.5"]')
+        expect(result[2]).to have_css('label', text: _('Probability of random force reindexing (percentage)'))
         expect(result[3])
-          .to have_selector('input[type="number"][name="application_setting[zoekt_force_reindexing_percentage]"]' \
+          .to have_css('input[type="number"][name="application_setting[zoekt_force_reindexing_percentage]"]' \
             "[value=\"#{Search::Zoekt::Settings::DEFAULT_FORCE_REINDEXING_PERCENTAGE}\"]")
-        expect(result[4]).to have_selector('label', text: _('Number of parallel processes per indexing task'))
+        expect(result[4]).to have_css('label', text: _('Number of parallel processes per indexing task'))
         expect(result[5])
-          .to have_selector('input[type="number"][name="application_setting[zoekt_indexing_parallelism]"][value="1"]')
-        expect(result[6]).to have_selector('label', text: _('Number of namespaces per indexing rollout'))
+          .to have_css('input[type="number"][name="application_setting[zoekt_indexing_parallelism]"][value="1"]')
+        expect(result[6]).to have_css('label', text: _('Number of namespaces per indexing rollout'))
         expect(result[7])
-          .to have_selector('input[type="number"][name="application_setting[zoekt_rollout_batch_size]"][value="100"]')
-        expect(result[8]).to have_selector('label', text: _('Offline nodes automatically deleted after'))
+          .to have_css('input[type="number"][name="application_setting[zoekt_rollout_batch_size]"][value="100"]')
+        expect(result[8]).to have_css('label', text: _('Offline nodes automatically deleted after'))
         selector = 'input[type="text"][name="application_setting[zoekt_lost_node_threshold]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_LOST_NODE_THRESHOLD}\"]"
         expect(result[9]).to have_selector(selector)
-        expect(result[10]).to have_selector('label', text: _('Indexing timeout per project'))
+        expect(result[10]).to have_css('label', text: _('Indexing timeout per project'))
         selector = 'input[type="text"][name="application_setting[zoekt_indexing_timeout]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_INDEXING_TIMEOUT}\"]"
         expect(result[11]).to have_selector(selector)
-        expect(result[12]).to have_selector('label', text: _('Maximum number of files per project to be indexed'))
+        expect(result[12]).to have_css('label', text: _('Maximum number of files per project to be indexed'))
         selector = 'input[type="number"][name="application_setting[zoekt_maximum_files]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_MAXIMUM_FILES}\"]"
         expect(result[13]).to have_selector(selector)
-        expect(result[14]).to have_selector('label', text: _('Maximum file size for indexing'))
+        expect(result[14]).to have_css('label', text: _('Maximum file size for indexing'))
         selector = 'input[type="text"][name="application_setting[zoekt_indexed_file_size_limit]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_FILE_SIZE_LIMIT}\"]"
         expect(result[15]).to have_selector(selector)
-        expect(result[16]).to have_selector('label', text: _('Maximum trigrams per file'))
+        expect(result[16]).to have_css('label', text: _('Maximum trigrams per file'))
         selector = 'input[type="number"][name="application_setting[zoekt_trigram_max]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_TRIGRAM_MAX}\"]"
         expect(result[17]).to have_selector(selector)
-        expect(result[18]).to have_selector('label', text: _('Retry interval for failed namespaces'))
+        expect(result[18]).to have_css('label', text: _('Retry interval for failed namespaces'))
         selector = 'input[type="text"][name="application_setting[zoekt_rollout_retry_interval]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_ROLLOUT_RETRY_INTERVAL}\"]"
         expect(result[19]).to have_selector(selector)
-        expect(result[20]).to have_selector('label', text: _('Number of replicas per namespace'))
+        expect(result[20]).to have_css('label', text: _('Number of replicas per namespace'))
         selector = 'input[type="number"][name="application_setting[zoekt_default_number_of_replicas]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_NUM_REPLICAS}\"]"
         expect(result[21]).to have_selector(selector)
-        expect(result[22]).to have_selector('label', text: _('Maximum number of projects for legacy search'))
+        expect(result[22]).to have_css('label', text: _('Maximum number of projects for legacy search'))
         selector = 'input[type="number"][name="application_setting[zoekt_max_projects_for_legacy_search]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_MAX_PROJECTS_LEGACY_SEARCH}\"]"
         expect(result[23]).to have_selector(selector)
         text_selector = _('Maximum number of process restarts within 15 minutes for nodes')
-        expect(result[24]).to have_selector('label', text: text_selector)
+        expect(result[24]).to have_css('label', text: text_selector)
         selector = 'input[type="number"][name="application_setting[zoekt_max_restarts_15m]"]' \
           "[value=\"#{Search::Zoekt::Settings::DEFAULT_MAX_RESTARTS_15M}\"]"
         expect(result[25]).to have_selector(selector)
@@ -533,8 +558,8 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
       it 'includes the custom input options' do
         helper.gitlab_ui_form_for(application_setting, url: search_admin_application_settings_path) do |form|
           result = helper.zoekt_settings_inputs(form)
-          expect(result[0]).to have_selector('label', text: 'Custom Label')
-          expect(result[1]).to have_selector('input[type="number"][min="0"][max="10"][step="0.1"]')
+          expect(result[0]).to have_css('label', text: 'Custom Label')
+          expect(result[1]).to have_css('input[type="number"][min="0"][max="10"][step="0.1"]')
         end
       end
     end
@@ -583,6 +608,7 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
           :ci_requires_identity_verification_on_free_plan,
           :credit_card_verification_enabled,
           :phone_verification_enabled,
+          :sms_cost_restricted_dial_codes_raw,
           :telesign_api_key,
           :telesign_customer_xid
         )
@@ -603,11 +629,7 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
   describe '#enable_promotion_management_attributes', feature_category: :user_management do
     subject { helper.send(:enable_promotion_management_attributes) }
 
-    context 'when gitlab_com_subscriptions feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when gitlab_com_subscriptions feature is available', :saas_gitlab_com_subscriptions do
       it 'returns an empty array' do
         is_expected.to eq([])
       end
@@ -686,6 +708,111 @@ RSpec.describe EE::ApplicationSettingsHelper, feature_category: :shared do
       end
 
       it { is_expected.to be false }
+    end
+  end
+
+  describe '#sms_cost_restricted_dial_code_countries', feature_category: :instance_resiliency do
+    subject(:countries) { helper.sms_cost_restricted_dial_code_countries }
+
+    let(:application_setting) { build(:application_setting, sms_cost_restricted_dial_codes: [61, 999]) }
+
+    before do
+      assign(:application_setting, application_setting)
+    end
+
+    it 'groups every country sharing a dial code' do
+      expect(countries[61]).to eq(
+        [['Australia', 'AU'], ['Christmas Island', 'CX'], ['Cocos (Keeling) Islands', 'CC']]
+      )
+    end
+
+    it 'lists a restricted dial code that matches no supported country' do
+      expect(countries[999]).to eq([])
+    end
+
+    it 'excludes countries on the World deny list' do
+      expect(countries[7]).to eq([%w[Kazakhstan KZ]])
+    end
+  end
+
+  describe '#slack_mcp_server_configurable?', :enable_admin_mode, feature_category: :integrations do
+    let_it_be(:admin) { build_stubbed(:admin) }
+
+    let(:current_user) { admin }
+
+    subject(:configurable) { helper.slack_mcp_server_configurable? }
+
+    before do
+      stub_feature_flags(ai_catalog_mcp_servers: false)
+      stub_application_setting(instance_level_ai_beta_features_enabled: false)
+      allow(helper).to receive(:current_user).and_return(current_user)
+    end
+
+    it { is_expected.to be(true) }
+
+    context 'when slack_duo_mcp_server is disabled' do
+      before do
+        stub_feature_flags(slack_duo_mcp_server: false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the admin is not in admin mode', :do_not_mock_admin_mode do
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the user is not an admin' do
+      let(:current_user) { build_stubbed(:user) }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
+  describe '#dap_session_limit_configurable?', feature_category: :duo_agent_platform do
+    subject(:configurable) { helper.dap_session_limit_configurable? }
+
+    before do
+      stub_licensed_features(ai_workflows: false)
+      allow(GitlabSubscriptions::Duo).to receive(:active_self_managed_gitlab_credits?).and_return(false)
+    end
+
+    it { is_expected.to be(false) }
+
+    context 'when licensed' do
+      before do
+        stub_licensed_features(ai_workflows: true)
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when the duo_agent_platform_concurrent_sessions_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(duo_agent_platform_concurrent_sessions_limit: false)
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    context 'with active self-managed GitLab Credits' do
+      before do
+        allow(GitlabSubscriptions::Duo).to receive(:active_self_managed_gitlab_credits?).and_return(true)
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when the duo_agent_platform_concurrent_sessions_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(duo_agent_platform_concurrent_sessions_limit: false)
+        end
+
+        it 'does not check for GitLab Credits' do
+          expect(GitlabSubscriptions::Duo).not_to receive(:active_self_managed_gitlab_credits?)
+
+          expect(configurable).to be(false)
+        end
+      end
     end
   end
 end

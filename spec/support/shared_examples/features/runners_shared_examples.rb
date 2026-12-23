@@ -42,9 +42,9 @@ RSpec.shared_examples 'shows no runners registered' do
     expect(find('[data-testid="runner-type-tabs"]')).to have_text "All 0"
 
     # No stats are shown
-    expect(page).not_to have_text s_('Runners|Online')
-    expect(page).not_to have_text s_('Runners|Offline')
-    expect(page).not_to have_text s_('Runners|Stale')
+    expect(page).to have_no_text s_('Runners|Online')
+    expect(page).to have_no_text s_('Runners|Offline')
+    expect(page).to have_no_text s_('Runners|Stale')
 
     # "no runners" message
     expect(page).to have_text s_('Runners|Get started with runners')
@@ -59,7 +59,7 @@ end
 
 RSpec.shared_examples 'shows runner summary and navigates to details' do
   it 'shows runner summary and details' do
-    expect(page).not_to have_content s_('Runners|Get started with runners')
+    expect(page).to have_no_content s_('Runners|Get started with runners')
 
     # see runner summary in list
     within_runner_row(runner.id) do
@@ -72,7 +72,7 @@ RSpec.shared_examples 'shows runner summary and navigates to details' do
     click_link("##{runner.id} (#{runner.short_sha})")
     expect(current_url).to include(runner_page_path)
 
-    expect(page).to have_selector 'h1', text: "##{runner.id} (#{runner.short_sha})"
+    expect(page).to have_css 'h1', text: "##{runner.id} (#{runner.short_sha})"
     expect(page).to have_content "#{s_('Runners|Description')} #{runner.description}"
   end
 end
@@ -82,13 +82,13 @@ RSpec.shared_examples 'pauses, resumes and deletes a runner' do
 
   it 'pauses and resumes runner' do
     within_runner_row(runner.id) do
-      expect(page).not_to have_text "Paused"
+      expect(page).to have_no_text "Paused"
 
       click_button "Pause"
       expect(page).to have_text "Paused"
 
       click_button "Resume"
-      expect(page).not_to have_text "Paused"
+      expect(page).to have_no_text "Paused"
     end
   end
 
@@ -104,7 +104,7 @@ RSpec.shared_examples 'pauses, resumes and deletes a runner' do
     end
 
     expect(page).to have_css('.gl-toast', text: /Runner .+ deleted/)
-    expect(page).not_to have_content runner.description
+    expect(page).to have_no_content runner.description
   end
 end
 
@@ -132,7 +132,7 @@ RSpec.shared_examples 'filters by tag' do
     wait_for_requests
 
     expect(page).to have_content found_runner
-    expect(page).not_to have_content missing_runner
+    expect(page).to have_no_content missing_runner
   end
 end
 
@@ -145,7 +145,7 @@ end
 
 RSpec.shared_examples 'shows locked field' do
   it 'shows locked checkbox with description', :js do
-    expect(page).to have_selector('input[type="checkbox"][name="locked"]')
+    expect(page).to have_css('input[type="checkbox"][name="locked"]')
     expect(page).to have_content(_('Lock to current projects'))
   end
 end

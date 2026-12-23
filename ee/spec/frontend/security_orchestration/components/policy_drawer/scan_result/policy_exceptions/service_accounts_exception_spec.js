@@ -18,12 +18,11 @@ describe('ServiceAccountsException', () => {
     { id: 4, name: 'Service Account 4' },
   ];
 
-  const createComponent = ({ propsData = {}, provide = {} } = {}) => {
+  const createComponent = ({ propsData = {} } = {}) => {
     wrapper = shallowMountExtended(ServiceAccountsException, {
       propsData,
       provide: {
         rootNamespacePath: mockRootNamespacePath,
-        ...provide,
       },
     });
   };
@@ -41,7 +40,7 @@ describe('ServiceAccountsException', () => {
 
     it('renders accordion with correct header level', () => {
       expect(findAccordion().exists()).toBe(true);
-      expect(findAccordion().props('headerLevel')).toBe(3);
+      expect(findAccordion().props('headerLevel')).toBe(5);
     });
 
     it('displays correct title with zero count', () => {
@@ -52,8 +51,10 @@ describe('ServiceAccountsException', () => {
       expect(findLoader().exists()).toBe(false);
     });
 
-    it('does not render any account items when service accounts array is empty', () => {
-      expect(findAccountItems()).toHaveLength(0);
+    describe('when service accounts array is empty', () => {
+      it('does not render any account items', () => {
+        expect(findAccountItems()).toHaveLength(0);
+      });
     });
   });
 
@@ -81,24 +82,33 @@ describe('ServiceAccountsException', () => {
       });
     });
 
-    it('does not load accounts when accordion is closed', () => {
-      findAccordionItem().vm.$emit('input', false);
+    describe('when accordion is closed', () => {
+      beforeEach(() => {
+        findAccordionItem().vm.$emit('input', false);
+      });
 
-      expect(Api.groupServiceAccounts).not.toHaveBeenCalled();
+      it('does not load accounts', () => {
+        expect(Api.groupServiceAccounts).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not reload accounts when accordion is opened again', async () => {
-      // First open
-      findAccordionItem().vm.$emit('input', true);
-      await waitForPromises();
+    describe('when accordion is opened again', () => {
+      beforeEach(async () => {
+        // First open
+        findAccordionItem().vm.$emit('input', true);
 
-      expect(Api.groupServiceAccounts).toHaveBeenCalledTimes(1);
+        await waitForPromises();
+      });
 
-      // Second open
-      findAccordionItem().vm.$emit('input', true);
-      await waitForPromises();
+      it('does not reload accounts', async () => {
+        expect(Api.groupServiceAccounts).toHaveBeenCalledTimes(1);
 
-      expect(Api.groupServiceAccounts).toHaveBeenCalledTimes(1);
+        // Second open
+        findAccordionItem().vm.$emit('input', true);
+        await waitForPromises();
+
+        expect(Api.groupServiceAccounts).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -112,11 +122,15 @@ describe('ServiceAccountsException', () => {
       });
     });
 
-    it('shows loading state when fetching accounts', async () => {
-      await findAccordionItem().vm.$emit('input', true);
+    describe('when fetching accounts', () => {
+      beforeEach(async () => {
+        await findAccordionItem().vm.$emit('input', true);
+      });
 
-      expect(findLoader().exists()).toBe(true);
-      expect(findLoader().props('label')).toBe('Loading accounts');
+      it('shows loading state', () => {
+        expect(findLoader().exists()).toBe(true);
+        expect(findLoader().props('label')).toBe('Loading accounts');
+      });
     });
   });
 
@@ -158,16 +172,25 @@ describe('ServiceAccountsException', () => {
       await waitForPromises();
     });
 
-    it('shows account IDs when loading fails', () => {
-      const accountItems = findBackUpAccountItems();
-      expect(accountItems).toHaveLength(3);
-      expect(accountItems.at(0).text()).toBe('id: 1');
-      expect(accountItems.at(1).text()).toBe('id: 2');
-      expect(accountItems.at(2).text()).toBe('id: 3');
+    describe('when loading fails', () => {
+      let accountItems;
+
+      beforeEach(() => {
+        accountItems = findBackUpAccountItems();
+      });
+
+      it('shows account IDs', () => {
+        expect(accountItems).toHaveLength(3);
+        expect(accountItems.at(0).text()).toBe('id: 1');
+        expect(accountItems.at(1).text()).toBe('id: 2');
+        expect(accountItems.at(2).text()).toBe('id: 3');
+      });
     });
 
-    it('does not show loading icon when error occurs', () => {
-      expect(findLoader().exists()).toBe(false);
+    describe('when error occurs', () => {
+      it('does not show loading icon', () => {
+        expect(findLoader().exists()).toBe(false);
+      });
     });
   });
 
@@ -231,19 +254,24 @@ describe('ServiceAccountsException', () => {
   });
 
   describe('API integration', () => {
-    it('calls API when accordion is opened', async () => {
-      Api.groupServiceAccounts.mockResolvedValue({ data: [] });
+    describe('when accordion is opened', () => {
+      beforeEach(async () => {
+        Api.groupServiceAccounts.mockResolvedValue({ data: [] });
 
-      createComponent({
-        propsData: {
-          serviceAccounts: mockServiceAccounts,
-        },
+        createComponent({
+          propsData: {
+            serviceAccounts: mockServiceAccounts,
+          },
+        });
+
+        findAccordionItem().vm.$emit('input', true);
+
+        await waitForPromises();
       });
 
-      findAccordionItem().vm.$emit('input', true);
-      await waitForPromises();
-
-      expect(Api.groupServiceAccounts).toHaveBeenCalledTimes(1);
+      it('calls API', () => {
+        expect(Api.groupServiceAccounts).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('handles partial account matches correctly', async () => {

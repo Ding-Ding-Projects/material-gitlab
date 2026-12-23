@@ -5,6 +5,9 @@ export const RESOURCE_TYPES = {
   PROJECT: 'project',
 };
 
+// Rails param namespaces accepted by the shared group and project settings fields.
+export const FIELD_NAME_PREFIXES = [RESOURCE_TYPES.PROJECT, RESOURCE_TYPES.GROUP];
+
 export const SORT_LABEL_NAME = __('Name');
 export const SORT_LABEL_CREATED = __('Created date');
 export const SORT_LABEL_UPDATED = __('Updated date');

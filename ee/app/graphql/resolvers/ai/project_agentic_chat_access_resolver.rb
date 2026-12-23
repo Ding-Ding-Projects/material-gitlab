@@ -10,7 +10,7 @@ module Resolvers
       def resolve
         return false unless current_user
 
-        current_user.can?(:access_duo_agentic_chat, project)
+        Ability.allowed?(current_user, :access_duo_agentic_chat, project)
       end
     end
   end

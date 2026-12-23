@@ -20,7 +20,7 @@ module SystemNotes
       create_note(NoteSummary.new(noteable, project, author, body, action: 'timeline_event'))
     end
 
-    def edit_timeline_event(timeline_event, author, was_changed:)
+    def edit_timeline_event(_timeline_event, author, was_changed:)
       changed_text = CHANGED_TEXT.fetch(was_changed, '')
       body = "edited #{changed_text}incident timeline event"
 

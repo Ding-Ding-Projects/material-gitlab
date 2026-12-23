@@ -16,6 +16,8 @@ module Gitlab
       ON_BEHALF_OF = " on behalf of "
       MAX_NAME_LENGTH = (AUTHOR_NAME_MAX_LENGTH - ON_BEHALF_OF.length) / 2
 
+      attr_reader :human_author
+
       # @param [User] service_account the authenticating actor (primary user)
       # @param [User] human_author the authorizing principal (scoped user)
       def initialize(service_account, human_author:)

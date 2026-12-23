@@ -5,6 +5,12 @@ import Vuex from 'vuex';
 import RuleInput from 'ee/approvals/components/rules/rule_input.vue';
 import { createStoreOptions } from 'ee/approvals/stores';
 import MREditModule from 'ee/approvals/stores/modules/mr_edit';
+import waitForPromises from 'helpers/wait_for_promises';
+import { createAlert } from '~/alert';
+import showToast from '~/vue_shared/plugins/global_toast';
+
+jest.mock('~/alert');
+jest.mock('~/vue_shared/plugins/global_toast');
 
 Vue.use(Vuex);
 
@@ -45,17 +51,25 @@ describe('Rule Input', () => {
     expect(Number(findInput().element.value)).toBe(9);
   });
 
-  it('is disabled when settings cannot edit', () => {
-    store.state.settings.canEdit = false;
-    createComponent();
+  describe('when settings cannot edit', () => {
+    beforeEach(() => {
+      store.state.settings.canEdit = false;
+      createComponent();
+    });
 
-    expect(findInput().attributes().disabled).toBeDefined();
+    it('is disabled', () => {
+      expect(findInput().attributes().disabled).toBeDefined();
+    });
   });
 
-  it('is not disabled when settings can edit', () => {
-    createComponent();
+  describe('when settings can edit', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findInput().attributes().disabled).not.toBeDefined();
+    it('is not disabled', () => {
+      expect(findInput().attributes().disabled).not.toBeDefined();
+    });
   });
 
   it('has min equal to the minApprovalsRequired', () => {
@@ -85,18 +99,78 @@ describe('Rule Input', () => {
     expect(action).toHaveBeenCalledWith(expect.anything(), { approvalsRequired: 10, id: 5 });
   });
 
-  describe('on Branch rule details page', () => {
-    it('is disabled when can edit settings is false', () => {
-      store.state.settings.canEdit = false;
-      createComponent({ isBranchRulesEdit: true });
+  describe('save feedback', () => {
+    const changeValue = async () => {
+      findInput().setValue(wrapper.props().rule.approvalsRequired + 1);
+      jest.runAllTimers();
+      await waitForPromises();
+    };
 
-      expect(findInput().attributes().disabled).toBeDefined();
+    it('does not show feedback on the MR edit form', async () => {
+      store.modules.approvals.actions.putRule.mockResolvedValue();
+      createComponent();
+      await changeValue();
+
+      expect(showToast).not.toHaveBeenCalled();
+      expect(createAlert).not.toHaveBeenCalled();
     });
 
-    it('is not disabled when can edit settings is true', () => {
-      createComponent({ isBranchRulesEdit: true });
+    describe('when the change is saved immediately', () => {
+      describe('when the save succeeds', () => {
+        beforeEach(async () => {
+          store.modules.approvals.actions.putRule.mockResolvedValue();
+          createComponent({ isMrEdit: false });
+          await changeValue();
+        });
 
-      expect(findInput().attributes().disabled).not.toBeDefined();
+        it('shows a toast', () => {
+          expect(showToast).toHaveBeenCalledWith('Required approvals updated.');
+          expect(createAlert).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the save fails', () => {
+        let error;
+
+        beforeEach(async () => {
+          error = new Error('Request failed');
+          store.modules.approvals.actions.putRule.mockRejectedValue(error);
+          createComponent({ isMrEdit: false });
+          await changeValue();
+        });
+
+        it('shows an alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'An error occurred while updating the required approvals.',
+            captureError: true,
+            error,
+          });
+          expect(showToast).not.toHaveBeenCalled();
+        });
+      });
+    });
+  });
+
+  describe('on Branch rule details page', () => {
+    describe('when can edit settings is false', () => {
+      beforeEach(() => {
+        store.state.settings.canEdit = false;
+        createComponent({ isBranchRulesEdit: true });
+      });
+
+      it('is disabled', () => {
+        expect(findInput().attributes().disabled).toBeDefined();
+      });
+    });
+
+    describe('when can edit settings is true', () => {
+      beforeEach(() => {
+        createComponent({ isBranchRulesEdit: true });
+      });
+
+      it('is not disabled', () => {
+        expect(findInput().attributes().disabled).not.toBeDefined();
+      });
     });
   });
 });

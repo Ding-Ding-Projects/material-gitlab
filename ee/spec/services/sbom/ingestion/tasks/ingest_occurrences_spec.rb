@@ -63,8 +63,8 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrences, feature_category: :dep
     it_behaves_like 'bulk insertable task'
 
     it 'is idempotent' do
-      expect { task }.to change { Sbom::Occurrence.count }.by(4)
-      expect { task }.not_to change { Sbom::Occurrence.count }
+      expect { described_class.execute(pipeline, occurrence_maps) }
+        .to change { Sbom::Occurrence.count }.by(4).idempotently
     end
 
     it 'marks occurrence_changed=true on each map for newly inserted occurrences' do
@@ -453,12 +453,25 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrences, feature_category: :dep
         end
       end
     end
+
+    context 'when an ancestor group is archived' do
+      let_it_be(:archived_group) { create(:group, :archived) }
+      let_it_be(:subgroup) { create(:group, parent: archived_group) }
+      let_it_be(:project) { create(:project, group: subgroup) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+
+      it 'marks the occurrences as archived' do
+        task
+
+        expect(Sbom::Occurrence.last.archived).to be(true)
+      end
+    end
   end
 
   def expected_attributes_for(occurrence_map)
     {
       ancestors: occurrence_map.ancestors,
-      archived: project.archived,
+      archived: project.self_or_ancestors_archived?,
       commit_sha: pipeline.sha,
       component_id: occurrence_map.component_id,
       component_name: occurrence_map.name,

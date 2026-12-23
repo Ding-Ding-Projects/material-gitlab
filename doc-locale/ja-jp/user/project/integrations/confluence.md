@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Confluence Workspace
 ---
 
@@ -31,7 +31,7 @@ Confluence Cloudとのより包括的なインテグレーションの作成は�
 
 ### プロジェクトまたはグループ内のすべてのプロジェクトの場合 {#for-your-project-or-all-projects-in-a-group}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのメンテナー以上のロールを持っている必要があります。
 - Confluence CloudのURL(`https://example.atlassian.net/wiki/`)を使用する必要があります。
@@ -55,7 +55,7 @@ Confluence Cloudとのより包括的なインテグレーションの作成は�
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 - Confluence CloudのURL(`https://example.atlassian.net/wiki/`)を使用する必要があります。
@@ -71,7 +71,7 @@ Confluence Cloudとのより包括的なインテグレーションの作成は�
 
 ## GitLabからConfluenceワークスペースにアクセスする {#access-your-confluence-workspace-from-gitlab}
 
-前提要件: 
+前提条件: 
 
 - [プロジェクト、グループ](#for-your-project-or-all-projects-in-a-group) 、または[インスタンス](#for-all-projects-on-the-instance)のインテグレーションを設定する必要があります。
 

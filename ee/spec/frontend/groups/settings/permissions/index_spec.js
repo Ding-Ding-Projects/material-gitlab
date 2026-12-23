@@ -14,10 +14,14 @@ describe('Group Settings Permissions', () => {
       resetHTMLFixture();
     });
 
-    it('does not initialize when mount element is not in the DOM', () => {
-      setHTMLFixture('<div></div>');
+    describe('when mount element is not in the DOM', () => {
+      beforeEach(() => {
+        setHTMLFixture('<div></div>');
+      });
 
-      expect(initGroupSecretsManagerSettings()).toBe(null);
+      it('does not initialize', () => {
+        expect(initGroupSecretsManagerSettings()).toBe(null);
+      });
     });
 
     it('mounts the SecretsManagerSettings component', () => {
@@ -76,6 +80,19 @@ describe('RadioNumberCombo', () => {
 
   afterEach(() => {
     resetHTMLFixture();
+  });
+
+  describe('when the subscription does not allow overages and only a notice is rendered', () => {
+    beforeEach(() => {
+      setHTMLFixture(`
+        <div id="js-seat-control">
+          <p>Restricted access is turned on for your subscription by default.</p>
+        </div>`);
+    });
+
+    it('does not throw', () => {
+      expect(() => initSetUserCapRadio()).not.toThrow();
+    });
   });
 
   it('shows the input value if initialized with a user cap', () => {

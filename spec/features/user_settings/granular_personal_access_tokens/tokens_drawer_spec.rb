@@ -48,7 +48,6 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens drawer'
   end
 
   before do
-    stub_feature_flags(granular_personal_access_tokens: true)
     sign_in(user)
     visit user_settings_personal_access_tokens_path
   end
@@ -90,8 +89,8 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens drawer'
       open_drawer_for(active_token.name)
 
       within('#contextual-panel-portal') do
-        expect(page).to have_selector('[data-testid="revoke-token"]')
-        expect(page).to have_selector('[data-testid="rotate-token"]')
+        expect(page).to have_css('[data-testid="revoke-token"]')
+        expect(page).to have_css('[data-testid="rotate-token"]')
       end
     end
 
@@ -99,7 +98,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens drawer'
       open_drawer_for(legacy_active_token.name)
 
       within('#contextual-panel-portal') do
-        expect(page).not_to have_selector('[data-testid="duplicate-token"]')
+        expect(page).to have_no_css('[data-testid="duplicate-token"]')
       end
     end
   end
@@ -142,8 +141,8 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens drawer'
 
       within('#contextual-panel-portal') do
         expect(page).to have_text('Group and project access')
-        expect(page).to have_text("Only specific group or projects that I'm a member of")
-        expect(page).to have_link(group.full_name, href: group.web_url)
+        expect(page).to have_text("Only specific groups or projects I have access to")
+        expect(page).to have_link(group.full_name, href: group.web_url(only_path: true))
       end
     end
 
@@ -151,14 +150,17 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens drawer'
       open_drawer_for(active_token.name)
 
       within('#contextual-panel-portal') do
-        expect(page).to have_selector('[data-testid="revoke-token"]')
-        expect(page).to have_selector('[data-testid="rotate-token"]')
-        expect(page).to have_selector('[data-testid="duplicate-token"]')
+        expect(page).to have_css('[data-testid="revoke-token"]')
+        expect(page).to have_css('[data-testid="rotate-token"]')
+        expect(page).to have_css('[data-testid="duplicate-token"]')
       end
     end
   end
 
   def open_drawer_for(token_name)
+    # The statistics cards load separately and push the table down, so a click
+    # sent before they render can miss the token button.
+    expect(page).to have_button('Filter list')
     click_button token_name
   end
 end

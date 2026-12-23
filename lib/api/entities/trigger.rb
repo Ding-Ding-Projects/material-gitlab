@@ -12,7 +12,7 @@ module API
       expose :updated_at, documentation: { type: 'DateTime', example: '2015-12-24T17:54:31.198Z' }
       expose :last_used, documentation: { type: 'DateTime', example: '2015-12-24T17:54:31.198Z' }
       expose :expires_at, documentation: { type: 'DateTime', example: '2015-12-24T17:54:31.198Z' }
-      expose :owner, using: Entities::UserBasic
+      expose :owner, using: ::API::Entities::UserBasic
     end
   end
 end

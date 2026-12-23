@@ -9,10 +9,12 @@ module Gitlab
         new(*args, **kwargs).save
       end
 
-      def initialize(exportable:, shared:, user:)
+      def initialize(exportable:, shared:, user:, upload: nil)
         @exportable = exportable
         @shared = shared
         @user = user
+        # A caller-owned row keeps concurrent exports of one exportable and user apart.
+        @upload = upload
       end
 
       def save
@@ -99,6 +101,8 @@ module Gitlab
       end
 
       def initialize_upload
+        return @upload if @upload
+
         exportable_kind = @exportable.class.name.downcase
 
         ImportExportUpload.find_or_initialize_by(Hash[exportable_kind, @exportable].merge(user: @user))

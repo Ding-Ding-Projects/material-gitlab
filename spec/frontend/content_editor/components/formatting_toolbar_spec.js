@@ -152,25 +152,29 @@ describe('content_editor/components/formatting_toolbar', () => {
       expect(wrapper.findByTestId('skip-to-input').exists()).toBe(true);
     });
 
-    it('focuses textarea when skip button is clicked', () => {
-      // Mock the tiptapEditor chain
-      const mockRun = jest.fn();
-      const mockFocus = jest.fn().mockReturnValue({ run: mockRun });
-      const mockChain = jest.fn().mockReturnValue({ focus: mockFocus });
+    describe('when skip button is clicked', () => {
+      let mockRun;
+      let mockFocus;
+      let mockChain;
 
-      buildWrapper({
-        provide: {
-          tiptapEditor: { chain: mockChain },
-          contentEditor,
-        },
+      beforeEach(() => {
+        mockRun = jest.fn();
+        mockFocus = jest.fn().mockReturnValue({ run: mockRun });
+        mockChain = jest.fn().mockReturnValue({ focus: mockFocus });
+        buildWrapper({
+          provide: {
+            tiptapEditor: { chain: mockChain },
+            contentEditor,
+          },
+        });
+        wrapper.findComponentByTestId('skip-to-input').vm.$emit('click');
       });
 
-      // Call the skipToInput method directly
-      wrapper.vm.skipToInput();
-
-      expect(mockChain).toHaveBeenCalled();
-      expect(mockFocus).toHaveBeenCalled();
-      expect(mockRun).toHaveBeenCalled();
+      it('focuses textarea', () => {
+        expect(mockChain).toHaveBeenCalled();
+        expect(mockFocus).toHaveBeenCalled();
+        expect(mockRun).toHaveBeenCalled();
+      });
     });
 
     it('has correct accessibility attributes', () => {

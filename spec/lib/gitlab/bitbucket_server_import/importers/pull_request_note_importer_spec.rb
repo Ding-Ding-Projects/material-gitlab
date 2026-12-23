@@ -55,7 +55,9 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNoteImporter
     end
 
     context 'when a matching merge request is found' do
-      let_it_be(:merge_request) { create(:merge_request, iid: merge_request_iid, source_project: project) }
+      let_it_be(:merge_request) do
+        create(:merge_request, :skip_diff_creation, iid: merge_request_iid, source_project: project)
+      end
 
       context 'when a matching importer is not found' do
         let_it_be(:object) do

@@ -9,6 +9,11 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
 
   let(:worker) { described_class.new }
 
+  it 'defers only on database-wide health signals, not per-table autovacuum' do
+    expect(described_class.database_health_check_attrs)
+      .to include(indicators: Gitlab::Database::HealthStatus::GLOBAL_INDICATORS)
+  end
+
   describe '#perform', :clean_gitlab_redis_shared_state do
     subject(:perform) { worker.perform(group.id, new_parent_group.id, user.id) }
 
@@ -22,6 +27,35 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
         perform
 
         expect(group.reload).to have_attributes(parent: new_parent_group, state: 'ancestor_inherited')
+      end
+
+      it 'records a success transfer metric and duration' do
+        expect(::Gitlab::Metrics::Transfers).to receive(:count_transfer)
+          .with(namespace_type: 'group', result: 'success')
+        expect(::Gitlab::Metrics::Transfers).to receive(:observe_transfer_duration)
+          .with(duration_s: kind_of(Numeric), namespace_type: 'group')
+        expect(::Gitlab::Metrics::Transfers).to receive(:observe_end_to_end_transfer_duration)
+          .with(scheduled_at: kind_of(String), namespace_type: 'group')
+
+        perform
+      end
+
+      context 'when state_metadata is nil' do
+        it 'observes the end-to-end duration with a nil scheduled_at' do
+          allow(Group).to receive(:find_by_id).and_call_original
+          allow(Group).to receive(:find_by_id).with(group.id).and_return(group)
+          allow_next_instance_of(::Groups::TransferService) do |service|
+            allow(service).to receive(:execute) do
+              allow(group).to receive_messages(state_metadata: nil, complete_transfer!: true)
+              true
+            end
+          end
+
+          expect(::Gitlab::Metrics::Transfers).to receive(:observe_end_to_end_transfer_duration)
+            .with(scheduled_at: nil, namespace_type: 'group').and_call_original
+
+          perform
+        end
       end
 
       context 'when a pending transfer-failed todo exists for the user' do
@@ -47,8 +81,11 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
 
           expect(group.reload).to have_attributes(parent: new_parent_group, state: 'ancestor_inherited')
           expect(Gitlab::AppLogger).to have_received(:warn).with(hash_including(
-            message: 'Cancelling stale transfer state',
-            group_id: group.id
+            'message' => 'Cancelling stale transfer state',
+            'group_id' => group.id,
+            'gl_namespace_id' => group.id,
+            'namespace_type' => 'group',
+            'correlation_id' => kind_of(String)
           ))
         end
       end
@@ -70,6 +107,7 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
           expect_next_instance_of(::Groups::TransferService, group, user) do |service|
             expect(service).to receive(:execute).with(new_parent_group).and_return(false)
           end
+
           expect { perform }.to change {
             Todo.where(
               user: user,
@@ -81,6 +119,17 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
 
           expect(group.reload.state).to eq('ancestor_inherited')
         end
+
+        it 'records the service error so the to-do item can show it' do
+          expect_next_instance_of(::Groups::TransferService, group, user) do |service|
+            expect(service).to receive(:execute).with(new_parent_group).and_return(false)
+            allow(service).to receive(:error).and_return('Namespace already taken')
+          end
+
+          perform
+
+          expect(group.reload.transfer_last_error).to eq('Namespace already taken')
+        end
       end
 
       context 'when TransferService raises an error' do
@@ -88,6 +137,8 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
           expect_next_instance_of(::Groups::TransferService, group, user) do |service|
             expect(service).to receive(:execute).and_raise(StandardError, 'something went wrong')
           end
+          expect(::Gitlab::Metrics::Transfers).to receive(:count_transfer)
+            .with(namespace_type: 'group', result: 'failure')
 
           allow(Gitlab::AppLogger).to receive(:error)
 
@@ -103,11 +154,18 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
           }.by(1)
 
           expect(group.reload.state).to eq('ancestor_inherited')
+          expect(group.transfer_last_error)
+            .to eq('The transfer failed unexpectedly. Contact your administrator if it continues to fail.')
           expect(Gitlab::AppLogger).to have_received(:error).with(hash_including(
-            message: 'Namespaces::Groups::TransferWorker failed',
-            group_id: group.id,
-            new_parent_group_id: new_parent_group.id,
-            error: 'something went wrong'
+            'message' => 'Namespaces::Groups::TransferWorker failed',
+            'group_id' => group.id,
+            'new_parent_group_id' => new_parent_group.id,
+            'error_type' => 'StandardError',
+            'error_message' => 'something went wrong',
+            'gl_namespace_id' => group.id,
+            'namespace_type' => 'group',
+            'correlation_id' => kind_of(String),
+            'duration_s' => kind_of(Numeric)
           ))
         end
       end
@@ -152,12 +210,14 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
           expect { perform }.to raise_error(StandardError, 'transfer failed')
 
           expect(Gitlab::AppLogger).to have_received(:error).with(hash_including(
-            message: 'Namespaces::Groups::TransferWorker failed to cancel transfer state',
-            error: 'cancel failed'
+            'message' => 'Namespaces::Groups::TransferWorker failed to cancel transfer state',
+            'error_type' => 'StandardError',
+            'error_message' => 'cancel failed'
           ))
           expect(Gitlab::AppLogger).to have_received(:error).with(hash_including(
-            message: 'Namespaces::Groups::TransferWorker failed',
-            error: 'transfer failed'
+            'message' => 'Namespaces::Groups::TransferWorker failed',
+            'error_type' => 'StandardError',
+            'error_message' => 'transfer failed'
           ))
         end
       end
@@ -179,9 +239,9 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
           }
 
           expect(Gitlab::AppLogger).to have_received(:error).with(hash_including(
-            message: 'Namespaces::Groups::TransferWorker failed',
-            group_id: group.id,
-            new_parent_group_id: new_parent_group.id
+            'message' => 'Namespaces::Groups::TransferWorker failed',
+            'group_id' => group.id,
+            'new_parent_group_id' => new_parent_group.id
           ))
 
           expect(group.reload.state).to eq('creation_in_progress')
@@ -229,7 +289,127 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
             new_lease = Gitlab::ExclusiveLease.new(lease_key, uuid: 'new_uuid', timeout: 1.minute)
             expect(new_lease.try_obtain).to eq('new_uuid')
           end
+
+          it 'marks an interrupted transfer as failed' do
+            group.schedule_transfer!(transition_user: user)
+            group.start_transfer!(transition_user: user)
+            exclusive_lease.try_obtain
+
+            perform
+
+            expect(group.reload.state).to eq('ancestor_inherited')
+            expect(group.transfer_last_error).to eq(
+              s_('TransferGroup|The transfer failed unexpectedly. Contact your administrator if it continues to fail.')
+            )
+          end
         end
+      end
+    end
+
+    context 'when the group requires 2FA and the new root ancestor disallows 2FA in subgroups' do
+      let_it_be_with_reload(:new_root) { create(:group, owners: user) }
+      let_it_be(:new_subgroup_parent) { create(:group, parent: new_root) }
+
+      subject(:perform) { worker.perform(group.id, new_subgroup_parent.id, user.id) }
+
+      before_all do
+        group.add_owner(user)
+        new_root.namespace_settings.update!(allow_mfa_for_subgroups: false)
+      end
+
+      before do
+        group.update!(require_two_factor_authentication: true)
+      end
+
+      it 'transfers the group and clears its 2FA requirement' do
+        perform
+
+        expect(group.reload).to have_attributes(
+          parent: new_subgroup_parent, state: 'ancestor_inherited', require_two_factor_authentication: false
+        )
+      end
+    end
+
+    context 'when the transfer service fails and leaves unsaved changes on the group' do
+      before_all do
+        group.add_owner(user)
+        new_parent_group.add_owner(user)
+      end
+
+      before do
+        allow(Group).to receive(:find_by_id).and_call_original
+        allow(Group).to receive(:find_by_id).with(group.id).and_return(group)
+      end
+
+      def stub_failed_transfer(error: nil)
+        allow_next_instance_of(::Groups::TransferService) do |service|
+          allow(service).to receive_messages(error: 'Transfer failed')
+          allow(service).to receive(:execute) do
+            yield
+            raise error if error
+
+            false
+          end
+        end
+      end
+
+      it 'cancels the transfer when the changes are invalid' do
+        stub_failed_transfer { group.name = '' }
+
+        expect { perform }.not_to raise_error
+        expect(group.reload).to have_attributes(parent: nil, state: 'ancestor_inherited')
+      end
+
+      it 'does not save the changes when cancelling' do
+        stub_failed_transfer { group.parent = new_parent_group }
+
+        perform
+
+        expect(group.reload).to have_attributes(parent: nil, state: 'ancestor_inherited')
+      end
+
+      context 'when the group validation fails after the new parent is set' do
+        let(:root_at_cancel) { [] }
+
+        before do
+          allow(group).to receive(:cancel_transfer!).and_wrap_original do |method, *args, **kwargs|
+            root_at_cancel << group.root_ancestor
+            method.call(*args, **kwargs)
+          end
+        end
+
+        def stub_transfer_attributes
+          allow_next_instance_of(::Groups::TransferService) do |service|
+            allow(service).to receive(:inherit_group_shared_runners_settings) { yield }
+          end
+        end
+
+        it 'cancels with the original root ancestor when the service returns false' do
+          stub_transfer_attributes { group.name = '' }
+
+          perform
+
+          expect(root_at_cancel).to eq([group])
+        end
+
+        it 'cancels with the original root ancestor when the service raises' do
+          stub_transfer_attributes do
+            group.validate
+            raise StandardError, 'something went wrong'
+          end
+          allow(Gitlab::AppLogger).to receive(:error)
+
+          expect { perform }.to raise_error(StandardError, 'something went wrong')
+          expect(root_at_cancel).to eq([group])
+        end
+      end
+
+      it 'does not save the changes when cancelling after the service raises' do
+        stub_failed_transfer(error: StandardError.new('something went wrong')) { group.parent = new_parent_group }
+        allow(Gitlab::AppLogger).to receive(:error)
+
+        expect { perform }.to raise_error(StandardError, 'something went wrong')
+        expect(group.reload).to have_attributes(parent: nil, state: 'ancestor_inherited')
       end
     end
 
@@ -253,10 +433,11 @@ RSpec.describe Namespaces::Groups::TransferWorker, feature_category: :groups_and
           expect { perform }.to raise_error(StandardError, 'transfer failed')
 
           expect(Gitlab::AppLogger).to have_received(:error).with(hash_including(
-            message: 'Namespaces::Groups::TransferWorker failed',
-            group_id: group.id,
-            new_parent_group_id: nil,
-            error: 'transfer failed'
+            'message' => 'Namespaces::Groups::TransferWorker failed',
+            'group_id' => group.id,
+            'new_parent_group_id' => nil,
+            'error_type' => 'StandardError',
+            'error_message' => 'transfer failed'
           ))
         end
       end

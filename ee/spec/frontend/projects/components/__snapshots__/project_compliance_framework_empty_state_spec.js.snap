@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`Project compliance framework empty state matches the snapshot when "addFrameworkPath" is a string path 1`] = `
+exports[`Project compliance framework empty state when "addFrameworkPath" is a string path matches the snapshot 1`] = `
 <section
   class="gl-flex gl-flex-row"
 >
@@ -38,6 +38,7 @@ exports[`Project compliance framework empty state matches the snapshot when "add
       class="gl-flex gl-flex-wrap gl-mt-5"
     >
       <gl-button-stub
+        accessibledisabled="true"
         buttontextclasses=""
         category="primary"
         class="gl-mb-3 gl-mr-3"
@@ -55,7 +56,7 @@ exports[`Project compliance framework empty state matches the snapshot when "add
 </section>
 `;
 
-exports[`Project compliance framework empty state matches the snapshot when "addFrameworkPath" is undefined 1`] = `
+exports[`Project compliance framework empty state when "addFrameworkPath" is undefined matches the snapshot 1`] = `
 <section
   class="gl-flex gl-flex-row"
 >

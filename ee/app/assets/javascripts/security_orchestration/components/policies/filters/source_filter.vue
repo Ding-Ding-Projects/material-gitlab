@@ -37,15 +37,12 @@ export default {
   },
   policySourceFilterId: 'policy-source-filter',
   POLICY_SOURCE_OPTIONS_VALUES,
-  i18n: {
-    label: s__('SecurityOrchestration|Source'),
-  },
 };
 </script>
 
 <template>
   <gl-form-group
-    :label="$options.i18n.label"
+    :label="s__('SecurityOrchestration|Source')"
     label-size="sm"
     :label-for="$options.policySourceFilterId"
   >

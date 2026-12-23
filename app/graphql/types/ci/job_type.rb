@@ -14,7 +14,8 @@ module Types
 
       connection_type_class Types::LimitedCountableConnectionType
 
-      expose_permissions Types::PermissionTypes::Ci::Job
+      expose_permissions Types::PermissionTypes::Ci::Job,
+        directives: granular_scope_directive(permissions: :read_job, boundary: :project, boundary_type: :project)
 
       authorize_granular_token permissions: :read_job, boundary: :project, boundary_type: :project
 
@@ -29,6 +30,7 @@ module Types
       field :name, GraphQL::Types::String, null: true,
         description: 'Name of the job.'
       field :needs, BuildNeedType.connection_type, null: true,
+        directives: granular_scope_directive(permissions: :read_job, boundary: :project, boundary_type: :project),
         description: 'References to builds that must complete before the jobs run.'
       field :pipeline, Types::Ci::PipelineInterface, null: true,
         description: 'Pipeline the job belongs to.'
@@ -83,6 +85,11 @@ module Types
         description: 'Detailed status of the job.'
       field :downstream_pipeline, Types::Ci::PipelineType, null: true,
         description: 'Downstream pipeline for a bridge.'
+      field :expanded_environment_name, GraphQL::Types::String, null: true,
+        authorize: :read_environment,
+        description: 'Variable-expanded name of the environment the job is configured to deploy to, ' \
+          'recorded when the pipeline was created. Null when the job does not declare an environment, ' \
+          'or when no name was recorded for it.'
       field :manual_job, GraphQL::Types::Boolean, null: true,
         description: 'Whether the job has a manual action.'
       field :manual_variables, ManualVariableType.connection_type, null: true,
@@ -98,6 +105,7 @@ module Types
         deprecated: { reason: 'No longer required. Previous stage jobs are now computed on the client side', milestone: '19.2' }
       field :previous_stage_jobs_or_needs, Types::Ci::JobNeedUnion.connection_type,
         null: true,
+        directives: granular_scope_directive(permissions: :read_job, boundary: :project, boundary_type: :project),
         description: 'Jobs that must complete before the job runs. Returns `BuildNeed`, ' \
           'which is the needed jobs if the job uses the `needs` keyword, or the previous stage jobs otherwise.',
         deprecated: { reason: 'Replaced by previousStageJobs and needs fields', milestone: '16.4' }
@@ -135,13 +143,27 @@ module Types
       field :failure_message, GraphQL::Types::String, null: true,
         description: 'Message on why the job failed.'
 
+      field :has_outdated_deployment, GraphQL::Types::Boolean,
+        null: true, resolver_method: :outdated_deployment?,
+        description: 'Indicates the job is a deployment job older than the latest successful deployment ' \
+          'to its environment, so the Prevent outdated deployment jobs setting stops it from running. ' \
+          'Returns false when the setting is turned off.'
+
       field :source, GraphQL::Types::String, null: true,
         description: 'Policy or action that initiated the job. If not set, the value is inherited from the pipeline.'
 
       field :exit_code, GraphQL::Types::Int, null: true,
         description: 'Exit code of the job. Available for jobs that started after upgrading to GitLab 16.10 and failed with an exit code.'
 
+      field :user_id, ::Types::GlobalIDType[::User], null: true,
+        description: 'Global ID of the user who created the job, or who last played it.'
+
+      field :job_description, GraphQL::Types::String, null: true,
+        description: 'Description of the job from the `description` keyword in the CI/CD configuration. ' \
+          'Null when the job has none, or when it is not a build or a bridge.'
+
       field :inputs_spec, [Types::Ci::Inputs::SpecType], null: true,
+        directives: granular_scope_directive(permissions: :read_job, boundary: :project, boundary_type: :project),
         description: 'Input specification for the job. Defines the inputs that can be provided when creating or retrying the job. This field can only be resolved for one job in any single request.' do
           extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
         end
@@ -178,12 +200,26 @@ module Types
         object.tag_list if object.is_a?(::Ci::Build)
       end
 
+      # Batched by hand: the jobs collection mixes in bridges and generic statuses
+      # without a job_artifacts association, so a resolver preload cannot work.
+      # Preloading keeps inverse_of for downloadPath; to_a avoids a keyset requery.
+      # unpresented returns the model behind the presenter GraphQL hands us.
       def artifacts
-        object.job_artifacts if object.is_a?(::Ci::Build)
+        return unless object.is_a?(::Ci::Build)
+
+        BatchLoader::GraphQL.for(unpresented).batch(default_value: [], key: :job_artifacts) do |builds, loader|
+          ActiveRecord::Associations::Preloader.new(records: builds, associations: :job_artifacts).call
+
+          builds.each { |build| loader.call(build, build.job_artifacts.to_a) }
+        end
       end
 
       def source
         object.source if object.is_a?(::Ci::Build)
+      end
+
+      def job_description
+        object.job_description if object.respond_to?(:job_description)
       end
 
       def trace
@@ -218,6 +254,34 @@ module Types
 
       def stage
         ::Gitlab::Graphql::Loaders::BatchModelLoader.new(::Ci::Stage, object.stage_id).find
+      end
+
+      # Read only what was recorded at pipeline creation. Expanding the name at
+      # query time instead would use current variable values, which can resolve
+      # to a name the job never ran against.
+      def expanded_environment_name
+        return unless object.try(:has_environment_keyword?)
+
+        BatchLoader::GraphQL.for(unpresented).batch(key: :job_environments) do |jobs, loader|
+          ActiveRecord::Associations::Preloader.new(records: jobs, associations: :job_environment).call
+
+          jobs.each { |job| loader.call(job, job.job_environment&.expanded_environment_name) }
+        end
+      end
+
+      # @note The policy checks behind detailedStatus and canPlayJob usually memoize
+      #   has_outdated_deployment? first, so only the jobs they skipped are preloaded.
+      def outdated_deployment?
+        return false unless object.try(:has_environment_keyword?)
+
+        BatchLoader::GraphQL.for(unpresented).batch(key: current_user) do |jobs, loader, args|
+          unchecked_jobs = jobs.reject { |job| job.strong_memoized?(:has_outdated_deployment?) }
+          ::Ci::Preloaders::JobPolicyPreloader.new(
+            unchecked_jobs, args[:key], deployments: true, downstream_projects: false
+          ).execute
+
+          jobs.each { |job| loader.call(job, job.has_outdated_deployment? || false) }
+        end
       end
 
       def runner
@@ -299,7 +363,7 @@ module Types
       def inputs_spec
         return [] unless object.is_a?(::Ci::Build)
 
-        inputs_spec = object.options[:inputs]
+        inputs_spec = object.ordered_inputs_spec
         return [] unless inputs_spec.present?
 
         ::Ci::Inputs::Builder.new(inputs_spec).all_inputs
@@ -311,5 +375,6 @@ module Types
         object.inputs
       end
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end

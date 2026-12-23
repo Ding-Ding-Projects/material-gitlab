@@ -4,18 +4,28 @@ import { createAlert } from '~/alert';
 import getUserAgentFlows from 'ee/ai/duo_agents_platform/graphql/queries/get_user_agent_flow.query.graphql';
 import DuoAgentsPlatformIndex from 'ee/ai/duo_agents_platform/pages/index/duo_agents_platform_index.vue';
 import { DEFAULT_AGENT_PLATFORM_PAGINATION_VARIABLES } from 'ee/ai/duo_agents_platform/constants';
+import {
+  saveSessionsQueryVariables,
+  getSessionsQueryVariables,
+} from 'ee/ai/duo_agents_platform/utils/sessions_query_state';
+
+const USER_SESSIONS_KEY = 'user';
 
 export default {
   name: 'UserAgentsPlatformIndex',
   components: { DuoAgentsPlatformIndex },
   data() {
+    const saved = getSessionsQueryVariables(USER_SESSIONS_KEY);
+    const savedFilters = saved?.filters ?? {};
+
     return {
       workflows: [],
       workflowsPageInfo: {},
-      currentSort: 'UPDATED_DESC',
+      currentSort: saved?.sort ?? 'UPDATED_DESC',
       hasInitialWorkflows: false,
-      paginationVariables: { ...DEFAULT_AGENT_PLATFORM_PAGINATION_VARIABLES },
-      filterVariables: {},
+      paginationVariables: saved?.pagination ?? { ...DEFAULT_AGENT_PLATFORM_PAGINATION_VARIABLES },
+      filterVariables: savedFilters,
+      initialFilters: savedFilters,
     };
   },
   apollo: {
@@ -65,6 +75,11 @@ export default {
         ...filters,
         ...(updatedAfter && { updatedAfter }),
       };
+      saveSessionsQueryVariables(USER_SESSIONS_KEY, {
+        sort,
+        pagination,
+        filters: this.filterVariables,
+      });
     },
   },
 };
@@ -73,9 +88,11 @@ export default {
   <duo-agents-platform-index
     :has-initial-workflows="hasInitialWorkflows"
     :initial-sort="currentSort"
+    :initial-filters="initialFilters"
     :is-loading-workflows="isLoadingWorkflows"
     :workflows="workflows"
     :workflows-page-info="workflowsPageInfo"
+    show-project-filter
     class="gl-min-w-full"
     @query-variables-updated="handleQueryVariablesUpdate"
   />

@@ -141,6 +141,9 @@ module Gitlab
 
     ORGANIZATION_PATH_REGEX_STR = '[a-zA-Z0-9_][a-zA-Z0-9_\-]' + "{0,#{Namespace::URL_MAX_LENGTH - 1}}"
     ORGANIZATION_PATH_FORMAT_REGEX = /(?:#{ORGANIZATION_PATH_REGEX_STR})/
+    # URL segment that scopes a path to an organization (`/o/<org>/...`). Must
+    # stay in TOP_LEVEL_ROUTES so no group or user can ever take that path.
+    ORGANIZATION_ROUTE_SCOPE = 'o'
 
     def organization_route_regex
       @organization_route_regex ||= begin
@@ -164,11 +167,29 @@ module Gitlab
       end
     end
 
+    # A path under /o/<org>/ that can only be the former cloned URL of a group,
+    # project or user: it starts with a legal root namespace and not with a
+    # reserved word, also when that word is the whole path (`admin`), which
+    # root_namespace_route_regex alone lets through.
+    def organization_scoped_redirect_path_regex
+      @organization_scoped_redirect_path_regex ||= begin
+        reserved = Regexp.new(Regexp.union(TOP_LEVEL_ROUTES).source, Regexp::IGNORECASE)
+
+        single_line_regexp %r{
+          (?!(#{reserved})(?:/|\z))
+          #{NAMESPACE_FORMAT_REGEX}
+          (?:/.*)?
+        }x
+      end
+    end
+
+    # A namespace path, optionally scoped to an organization as `o/<org>/<path>`.
     def full_namespace_route_regex
       @full_namespace_route_regex ||= begin
         illegal_words = Regexp.new(Regexp.union(ILLEGAL_GROUP_PATH_WORDS).source, Regexp::IGNORECASE)
 
         single_line_regexp %r{
+          (?:#{ORGANIZATION_ROUTE_SCOPE}/#{organization_route_regex}/)?
           #{root_namespace_route_regex}
           (?:
             /
@@ -177,6 +198,12 @@ module Gitlab
           )*
         }x
       end
+    end
+
+    # Routes with no database lookup are drawn before the `/o/:organization_path`
+    # copy, so they must not claim its paths. See work item 634141.
+    def without_organization_scope(regex)
+      %r{(?!#{ORGANIZATION_ROUTE_SCOPE}/)#{regex}}
     end
 
     def project_route_regex
@@ -194,12 +221,32 @@ module Gitlab
       @repository_route_regex ||= /(#{full_namespace_route_regex}|#{personal_snippet_repository_path_regex})\.*/
     end
 
+    # Unanchored, so it matches .git anywhere in a path; routing anchors it, the auth finders do not.
     def repository_git_route_regex
       @repository_git_route_regex ||= /#{repository_route_regex}\.git/
     end
 
+    # Git over HTTP for the rate limiters: only the suffixes config/routes/git_http.rb serves after .git, so a
+    # project like user.gitlab.io is not Git. Also matches info/refs without .git, which the router redirects.
+    def repository_git_http_route_regex
+      @repository_git_http_route_regex ||= %r{
+        \A/#{repository_route_regex}(?:
+          \.git(?:
+            (?:/(?:info/refs|git-upload-pack|git-receive-pack|ssh-upload-pack|ssh-receive-pack))?\z
+            |/info/lfs/
+            |/gitlab-lfs/objects/
+          )
+          |/info/refs\z
+        )
+      }x
+    end
+
     def repository_git_lfs_route_regex
-      @repository_git_lfs_route_regex ||= %r{#{repository_git_route_regex}\/(info\/lfs|gitlab-lfs)\/}
+      @repository_git_lfs_route_regex ||= %r{#{repository_git_route_regex}/(info/lfs|gitlab-lfs)/}
+    end
+
+    def repository_git_lfs_object_route_regex
+      @repository_git_lfs_object_route_regex ||= %r{\A/#{repository_route_regex}\.git/gitlab-lfs/objects/}
     end
 
     def repository_wiki_git_route_regex
@@ -219,7 +266,7 @@ module Gitlab
     end
 
     def full_project_git_path_regex
-      @full_project_git_path_regex ||= %r{\A\/?(?<namespace_path>#{full_namespace_route_regex})\/(?<project_path>#{project_route_regex})\.git\z}
+      @full_project_git_path_regex ||= %r{\A/?(?<namespace_path>#{full_namespace_route_regex})/(?<project_path>#{project_route_regex})\.git\z}
     end
 
     def organization_format_regex
@@ -260,11 +307,11 @@ module Gitlab
       @git_reference_regex ||= single_line_regexp %r{
         (?!
            (?# doesn't begins with)
-           \/|                    (?# rule #6)
+           /|                     (?# rule #6)
            (?# doesn't contain)
            .*(?:
-              [\/.]\.|            (?# rule #1,3)
-              \/\/|               (?# rule #6)
+              [/.]\.|             (?# rule #1,3)
+              //|                 (?# rule #6)
               @\{|                (?# rule #8)
               \\                  (?# rule #9)
            )
@@ -272,24 +319,32 @@ module Gitlab
         [^\000-\040\177~^:?*\[]+  (?# rule #4-5)
         (?# doesn't end with)
         (?<!\.lock)               (?# rule #1)
-        (?<![\/.])                (?# rule #6-7)
+        (?<![/.])                 (?# rule #6-7)
       }x
     end
 
     def full_snippets_repository_path_regex
-      %r{\A(#{personal_snippet_repository_path_regex}|#{project_snippet_repository_path_regex})\z}
+      @full_snippets_repository_path_regex ||=
+        %r{\A(#{personal_snippet_repository_path_regex}|#{project_snippet_repository_path_regex})\z}
     end
 
     def container_image_regex
-      @container_image_regex ||= %r{([\w\.-]+\/){0,4}[\w\.-]+}
+      @container_image_regex ||= %r{([\w.-]+/){0,4}[\w.-]+}
     end
 
     def container_image_blob_sha_regex
-      @container_image_blob_sha_regex ||= %r{[\w+.-]+:?\w+}
+      @container_image_blob_sha_regex ||= %r{(?:[\w+.-]+:\w+|[\w+.-]+\w)}
     end
 
     def dependency_proxy_route_regex
       @dependency_proxy_route_regex ||= %r{\A/v2/#{full_namespace_route_regex}/dependency_proxy/containers/#{container_image_regex}/(manifests|blobs)/#{container_image_blob_sha_regex}\z}
+    end
+
+    # Unlike dependency_proxy_route_regex, also covers the GET /v2 auth ping and the cache-write uploads.
+    # Virtual registry clients send the same GET /v2 ping, so it matches for them too.
+    def dependency_proxy_containers_route_regex
+      @dependency_proxy_containers_route_regex ||=
+        %r{\A/v2(?:/?\z|/#{full_namespace_route_regex}/dependency_proxy/containers/)}
     end
 
     private
@@ -298,8 +353,9 @@ module Gitlab
       /snippets/
     end
 
+    # @note A personal snippet in an organization with scoped paths carries the organization prefix.
     def personal_snippet_repository_path_regex
-      %r{#{personal_snippet_path_regex}/\d+}
+      %r{(?:#{ORGANIZATION_ROUTE_SCOPE}/#{organization_route_regex}/)?#{personal_snippet_path_regex}/\d+}
     end
 
     def project_snippet_path_regex

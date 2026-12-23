@@ -41,7 +41,7 @@ RSpec.describe WorkerContext, feature_category: :sidekiq do
       end
 
       it 'keeps track of the context per key to schedule' do
-        subject
+        schedule_with_contexts
 
         expect(worker.context_for_arguments(["hello"])).to be_a(Gitlab::ApplicationContext)
       end
@@ -51,7 +51,7 @@ RSpec.describe WorkerContext, feature_category: :sidekiq do
         t2_context = nil
 
         Thread.new do
-          subject
+          schedule_with_contexts
 
           t1_context = worker.context_for_arguments(["hello"])
         end.join
@@ -65,14 +65,14 @@ RSpec.describe WorkerContext, feature_category: :sidekiq do
     end
 
     it 'clears the contexts' do
-      subject
+      schedule_with_contexts
 
       expect(worker.__send__(:batch_context)).to be_nil
     end
   end
 
   describe '.bulk_perform_async_with_contexts' do
-    subject do
+    subject(:schedule_with_contexts) do
       worker.bulk_perform_async_with_contexts(
         %w[hello world],
         context_proc: ->(_) { { user: build_stubbed(:user) } },
@@ -83,14 +83,14 @@ RSpec.describe WorkerContext, feature_category: :sidekiq do
     it 'calls bulk_perform_async with the arguments' do
       expect(worker).to receive(:bulk_perform_async).with([["hello"], ["world"]])
 
-      subject
+      schedule_with_contexts
     end
 
     it_behaves_like 'tracking bulk scheduling contexts'
   end
 
   describe '.bulk_perform_in_with_contexts' do
-    subject do
+    subject(:schedule_with_contexts) do
       worker.bulk_perform_in_with_contexts(
         10.minutes,
         %w[hello world],
@@ -102,7 +102,7 @@ RSpec.describe WorkerContext, feature_category: :sidekiq do
     it 'calls bulk_perform_in with the arguments and delay' do
       expect(worker).to receive(:bulk_perform_in).with(10.minutes, [["hello"], ["world"]])
 
-      subject
+      schedule_with_contexts
     end
 
     it_behaves_like 'tracking bulk scheduling contexts'
@@ -122,6 +122,64 @@ RSpec.describe WorkerContext, feature_category: :sidekiq do
       worker.new.with_context(user: a_user, project: a_project) do |user:, project:|
         expect(user).to eq(a_user)
         expect(project).to eq(a_project)
+      end
+    end
+
+    context 'when the context contains an organization' do
+      let_it_be(:organization) { create(:organization) }
+
+      it 'sets Current.organization and the application context for the block' do
+        worker.new.with_context(organization: organization) do
+          expect(Current.organization).to eq(organization)
+          expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => organization.id)
+        end
+
+        expect(Current.organization_assigned).to be_nil
+      end
+
+      it 'overrides an already assigned organization only for the block' do
+        other_organization = create(:organization)
+        Current.organization = other_organization
+
+        worker.new.with_context(organization: organization) do
+          expect(Current.organization).to eq(organization)
+        end
+
+        expect(Current.organization).to eq(other_organization)
+      end
+
+      it 'does not assign Current.organization when the organization is nil' do
+        worker.new.with_context(organization: nil) do
+          expect(Current.organization_assigned).to be_nil
+        end
+      end
+
+      context 'when the organization is isolated' do
+        let_it_be(:organization) { create(:organization, :isolated) }
+
+        it 'adds the data context to jobs that are enqueued in the block' do
+          worker.new.with_context(organization: organization) do
+            expect(Gitlab::ApplicationContext.current)
+              .to include('meta.data_context_organization_id' => organization.id)
+          end
+        end
+      end
+
+      context 'when the caller has the data context of another organization' do
+        let_it_be(:isolated_organization) { create(:organization, :isolated) }
+
+        it 'does not add the data context of the caller to jobs that are enqueued in the block' do
+          data_context = Gitlab::Current::DataContext.new(organization: isolated_organization)
+
+          Gitlab::ApplicationContext.with_context(data_context: data_context) do
+            worker.new.with_context(organization: organization) do
+              expect(Gitlab::ApplicationContext.current).not_to include('meta.data_context_organization_id')
+            end
+
+            expect(Gitlab::ApplicationContext.current)
+              .to include('meta.data_context_organization_id' => isolated_organization.id)
+          end
+        end
       end
     end
   end

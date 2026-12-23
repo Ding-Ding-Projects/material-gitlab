@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe API::Entities::BulkImport, feature_category: :importers do
   let_it_be(:import) { create(:bulk_import, :with_configuration) }
 
-  subject { described_class.new(import).as_json }
+  subject(:json) { described_class.new(import).as_json }
 
   it 'has the correct attributes' do
-    expect(subject).to include(
+    expect(json).to include(
       :id,
       :status,
       :source_type,
@@ -22,6 +22,6 @@ RSpec.describe API::Entities::BulkImport, feature_category: :importers do
   it 'exposes source url via configuration' do
     expected_url = import.configuration.url
 
-    expect(subject[:source_url]).to eq(expected_url)
+    expect(json[:source_url]).to eq(expected_url)
   end
 end

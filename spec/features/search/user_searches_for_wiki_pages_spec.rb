@@ -11,8 +11,11 @@ RSpec.describe 'User searches for wiki pages', :js, :clean_gitlab_redis_rate_lim
     create(:wiki_page, wiki: project.wiki, title: 'directory/title', content: 'Some Wiki content')
   end
 
-  before do
+  before_all do
     project.add_maintainer(user)
+  end
+
+  before do
     sign_in(user)
 
     visit(search_path)
@@ -27,7 +30,7 @@ RSpec.describe 'User searches for wiki pages', :js, :clean_gitlab_redis_rate_lim
     submit_dashboard_search('')
 
     within_testid('search-filter') do
-      expect(page).to have_selector('[data-testid="nav-item"]', minimum: 5)
+      expect(page).to have_css('[data-testid="nav-item"]', minimum: 5)
     end
   end
 

@@ -24,7 +24,7 @@ export default {
     items: {
       type: Array,
       required: false,
-      validator: (v) => v.every(isValidItemDefinition),
+      validator: (v) => v.every((value) => isValidItemDefinition(value)),
       default: () => [],
     },
     id: {

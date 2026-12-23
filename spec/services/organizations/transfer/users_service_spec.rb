@@ -5,15 +5,25 @@ require 'spec_helper'
 RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, feature_category: :organization do
   let_it_be(:old_organization, freeze: false) { create(:organization) }
   let_it_be(:new_organization) { create(:organization) }
+  let_it_be(:other_organization) { create(:organization) }
   let_it_be_with_refind(:group) { create(:group, organization: old_organization) }
+  let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
+  let_it_be_with_refind(:user2) { create(:user, organization: old_organization) }
 
   let(:users) { group.users_with_descendants }
   let(:service) { described_class.new(users: users, new_organization: new_organization) }
 
   describe '#execute', :eager_load do
+    let_it_be_with_refind(:project) { create(:project, namespace: group, organization: old_organization) }
+    let_it_be_with_refind(:issue) { create(:issue, project: project) }
+    let_it_be_with_refind(:non_group_user) { create(:user, organization: old_organization) }
+
+    # migratable_models is memoized per process; a spec without :eager_load may have built it first.
+    before do
+      described_class.clear_memoization(:migratable_models)
+    end
+
     context 'when users belong to different organizations' do
-      let_it_be(:other_organization) { create(:organization) }
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
       let_it_be_with_refind(:user2) { create(:user, organization: other_organization) }
 
       let(:users) { User.id_in([user1.id, user2.id]) }
@@ -40,8 +50,6 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
     end
 
     context 'when old organization does not exist' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-
       before_all do
         group.add_maintainer(user1)
       end
@@ -64,9 +72,22 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
       end
     end
 
-    context 'when called within an existing transaction (outer transaction)' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
+    context 'when users are already in the target organization' do
+      let_it_be_with_refind(:user1) { create(:user, organization: new_organization) }
 
+      let(:users) { User.id_in([user1.id]) }
+
+      it 'returns error ServiceResponse with appropriate message' do
+        result = service.execute
+
+        expect(result).to be_error
+        expect(result.message).to eq(
+          s_("TransferOrganization|Users are already in the target organization.")
+        )
+      end
+    end
+
+    context 'when called within an existing transaction (outer transaction)' do
       before_all do
         group.add_developer(user1)
       end
@@ -84,6 +105,19 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
 
         expect(result).to be_a(ServiceResponse)
         expect(result).to be_success
+      end
+
+      it 'logs the transfer success' do
+        expect(::Gitlab::AppLogger).to receive(:info).with(
+          hash_including(
+            message: 'Users were transferred to a new organization',
+            user_ids: [user1.id],
+            old_organization_id: old_organization.id,
+            Labkit::Fields::GL_ORGANIZATION_ID => new_organization.id
+          )
+        )
+
+        service.execute
       end
 
       context 'when an error occurs' do
@@ -115,8 +149,6 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
     end
 
     context 'when managing its own transaction' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-
       before_all do
         group.add_developer(user1)
       end
@@ -148,12 +180,27 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
           expect(result).to be_error
           expect(result.message).to eq('Transfer failed')
         end
+
+        it 'returns the original exception in the payload' do
+          result = service.execute
+
+          expect(result.payload[:exception]).to be_a(StandardError).and have_attributes(message: 'Transfer failed')
+        end
+
+        it 'logs the transfer error' do
+          expect(::Gitlab::AppLogger).to receive(:error).with(
+            hash_including(
+              message: 'Users were not transferred to a new organization',
+              error_message: 'Transfer failed'
+            )
+          )
+
+          service.execute
+        end
       end
     end
 
     context 'with user transfers' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:user2) { create(:user, organization: old_organization) }
       let_it_be_with_refind(:user3) { create(:user, organization: old_organization) }
       let_it_be_with_refind(:user_namespace1) { create(:namespace, owner: user1, organization: old_organization) }
       let_it_be_with_refind(:user_namespace2) { create(:namespace, owner: user2, organization: old_organization) }
@@ -183,9 +230,45 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         expect(user3).to be_valid
       end
 
-      context 'when new organization is public' do
-        let_it_be(:new_organization) { create(:organization, visibility_level: Gitlab::VisibilityLevel::PUBLIC) }
+      it 'creates organization_user records in the new organization' do
+        service.execute
 
+        expect(new_organization.organization_users.where(user: [user1, user2, user3]).pluck(:access_level))
+          .to all(eq('default'))
+        expect(new_organization.organization_users.where(user: [user1, user2, user3]).count).to eq(3)
+      end
+
+      it 'keeps organization_user records in the old organization' do
+        expect { service.execute }.not_to change {
+          old_organization.organization_users.where(user: [user1, user2, user3]).count
+        }
+      end
+
+      context 'when a user is an admin' do
+        before do
+          user1.update_column(:admin, true)
+        end
+
+        it 'creates the organization_user record as default' do
+          service.execute
+
+          expect(new_organization.organization_users.find_by(user: user1)).to be_default
+        end
+      end
+
+      context 'when a user is already a member of the new organization' do
+        before do
+          create(:organization_owner, organization: new_organization, user: user1)
+        end
+
+        it 'does not change the existing access level' do
+          expect(service.execute).to be_success
+
+          expect(new_organization.organization_users.find_by(user: user1)).to be_owner
+        end
+      end
+
+      context 'when new organization is public' do
         it 'does not set private_profile on users' do
           service.execute
 
@@ -308,7 +391,6 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
       end
 
       context 'when new organization has higher visibility than some user namespaces/projects' do
-        let_it_be(:new_organization) { create(:organization, visibility_level: Gitlab::VisibilityLevel::PUBLIC) }
         let_it_be_with_refind(:private_user_namespace) do
           create(:namespace,
             visibility_level: Gitlab::VisibilityLevel::PRIVATE, owner: user1, organization: old_organization)
@@ -345,16 +427,11 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
       end
     end
 
-    context 'with todos authored by bots' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:user2) { create(:user, organization: old_organization) }
+    context 'with todos authored by bots', :sidekiq_inline do
       let_it_be_with_refind(:support_bot_old) { Users::Internal.in_organization(old_organization).support_bot }
-      let_it_be_with_refind(:human_author) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:project) { create(:project, namespace: group, organization: old_organization) }
-      let_it_be_with_refind(:issue) { create(:issue, project: project) }
 
       let_it_be_with_refind(:human_authored_todo) do
-        create(:todo, user: user1, author: human_author, target: issue, project: project)
+        create(:todo, user: user1, author: non_group_user, target: issue, project: project)
       end
 
       before_all do
@@ -370,6 +447,7 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         automation_bot_old = Users::Internal.in_organization(old_organization).automation_bot
         admin_bot_old = Users::Internal.in_organization(old_organization).admin_bot
         duo_code_review_bot_old = Users::Internal.in_organization(old_organization).duo_code_review_bot
+        orbit_bot_old = Users::Internal.in_organization(old_organization).orbit_bot
 
         ghost_todo = create(:todo, user: user1, author: ghost_old, target: issue, project: project)
         support_bot_todo = create(:todo, user: user1, author: support_bot_old, target: issue, project: project)
@@ -379,6 +457,7 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         admin_bot_todo = create(:todo, user: user1, author: admin_bot_old, target: issue, project: project)
         duo_code_review_bot_todo =
           create(:todo, user: user2, author: duo_code_review_bot_old, target: issue, project: project)
+        orbit_bot_todo = create(:todo, user: user1, author: orbit_bot_old, target: issue, project: project)
 
         # Pre-create the new organization bots before the transfer
         service.prepare_bots
@@ -391,6 +470,7 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         automation_bot_new = Users::Internal.in_organization(new_organization).automation_bot
         admin_bot_new = Users::Internal.in_organization(new_organization).admin_bot
         duo_code_review_bot_new = Users::Internal.in_organization(new_organization).duo_code_review_bot
+        orbit_bot_new = Users::Internal.in_organization(new_organization).orbit_bot
 
         service.execute
 
@@ -401,6 +481,7 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         expect(automation_bot_todo.reload.author_id).to eq(automation_bot_new.id)
         expect(admin_bot_todo.reload.author_id).to eq(admin_bot_new.id)
         expect(duo_code_review_bot_todo.reload.author_id).to eq(duo_code_review_bot_new.id)
+        expect(orbit_bot_todo.reload.author_id).to eq(orbit_bot_new.id)
 
         expect(ghost_todo).to be_valid
         expect(support_bot_todo).to be_valid
@@ -409,6 +490,7 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         expect(automation_bot_todo).to be_valid
         expect(admin_bot_todo).to be_valid
         expect(duo_code_review_bot_todo).to be_valid
+        expect(orbit_bot_todo).to be_valid
       end
 
       it 'does not update human-authored todos' do
@@ -416,20 +498,48 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
       end
 
       it 'does not update todos for users not in the transferred group' do
-        non_group_user = create(:user, organization: old_organization)
         non_group_todo = create(:todo, user: non_group_user, author: support_bot_old, target: issue, project: project)
 
         expect { service.execute }.not_to change { non_group_todo.reload.author_id }
       end
+
+      context 'with pending and done todos across batches' do
+        let_it_be_with_refind(:support_bot_todos) do
+          [
+            create(:todo, user: user1, author: support_bot_old, target: issue, project: project),
+            create(:todo, :done, user: user1, author: support_bot_old, target: issue, project: project),
+            create(:todo, :done, user: user2, author: support_bot_old, target: issue, project: project)
+          ]
+        end
+
+        before_all do
+          described_class.new(users: group.users_with_descendants, new_organization: new_organization).prepare_bots
+        end
+
+        before do
+          stub_const('Organizations::Transfer::Concerns::OrganizationUpdater::ORGANIZATION_ID_UPDATE_BATCH_SIZE', 1)
+        end
+
+        it 'updates every bot-authored todo' do
+          support_bot_new = Users::Internal.in_organization(new_organization).support_bot
+
+          service.execute
+
+          expect(support_bot_todos.map { |todo| todo.reload.author_id }).to all(eq(support_bot_new.id))
+          expect(human_authored_todo.reload.author_id).to eq(non_group_user.id)
+        end
+
+        it 'updates todos by id' do
+          recorder = ActiveRecord::QueryRecorder.new { service.execute }
+          todo_updates = recorder.log.select { |query| query.start_with?('UPDATE "todos"') }
+
+          expect(todo_updates).to be_present
+          expect(todo_updates).to all(match(/WHERE "todos"\."id" (=|IN)/))
+        end
+      end
     end
 
-    context 'with parentless todo organization_id updates' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:user2) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:non_group_user) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:project) { create(:project, namespace: group, organization: old_organization) }
-      let_it_be_with_refind(:issue) { create(:issue, project: project) }
-
+    context 'with parentless todo organization_id updates', :sidekiq_inline do
       before_all do
         group.add_developer(user1)
         group.add_developer(user2)
@@ -456,6 +566,16 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         expect(parentless_todo2.reload.organization_id).to eq(new_organization.id)
       end
 
+      it 'updates organization_id for done parentless todos across batches' do
+        stub_const('Organizations::Transfer::Concerns::OrganizationUpdater::ORGANIZATION_ID_UPDATE_BATCH_SIZE', 1)
+        todos = [create_parentless_todo(user: user1), create_parentless_todo(user: user1)]
+        todos.each(&:done!)
+
+        service.execute
+
+        expect(todos.map { |todo| todo.reload.organization_id }).to all(eq(new_organization.id))
+      end
+
       it 'does not update parentless todos for users not in the group' do
         non_group_todo = create_parentless_todo(user: non_group_user)
 
@@ -472,9 +592,6 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
     end
 
     context 'with import failure organization_id updates' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:non_group_user) { create(:user, organization: old_organization) }
-
       before_all do
         group.add_developer(user1)
       end
@@ -495,9 +612,28 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
       end
     end
 
+    context 'with organization user details' do
+      before_all do
+        group.add_developer(user1)
+      end
+
+      it 'updates organization_id for details of transferred users' do
+        detail = create(:organization_user_detail, user: user1, organization: old_organization)
+
+        service.execute
+
+        expect(detail.reload.organization_id).to eq(new_organization.id)
+      end
+
+      it 'does not update details for users not in the group' do
+        other_detail = create(:organization_user_detail, user: non_group_user,
+          organization: old_organization)
+
+        expect { service.execute }.not_to change { other_detail.reload.organization_id }
+      end
+    end
+
     context 'with personal snippet associated records' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:non_group_user) { create(:user, organization: old_organization) }
       let_it_be_with_refind(:personal_snippet) do
         create(:personal_snippet, author: user1, organization: old_organization)
       end
@@ -509,10 +645,7 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
       before_all do
         group.add_developer(user1)
         Users::Internal.in_organization(old_organization).ghost
-      end
-
-      before do
-        service.prepare_bots
+        described_class.new(users: group.users_with_descendants, new_organization: new_organization).prepare_bots
       end
 
       context 'for snippet repositories' do
@@ -565,7 +698,8 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
 
       context 'for snippet user mentions' do
         it 'updates snippet_organization_id for personal snippet user mentions of transferred users' do
-          note = create(:note_on_personal_snippet, noteable: personal_snippet, organization: old_organization)
+          note = create(:note_on_personal_snippet, noteable: personal_snippet, author: user1,
+            organization: old_organization)
           mention = SnippetUserMention.create!(snippet: personal_snippet, note: note, mentioned_users_ids: [user1.id])
 
           service.execute
@@ -574,7 +708,8 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         end
 
         it 'does not update snippet user mentions for users not in the group' do
-          note = create(:note_on_personal_snippet, noteable: non_group_snippet, organization: old_organization)
+          note = create(:note_on_personal_snippet, noteable: non_group_snippet, author: non_group_user,
+            organization: old_organization)
           non_group_mention = SnippetUserMention.create!(
             snippet: non_group_snippet, note: note, mentioned_users_ids: [non_group_user.id]
           )
@@ -582,12 +717,35 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
           expect { service.execute }.not_to change { non_group_mention.reload.snippet_organization_id }
         end
       end
+
+      context 'for user agent details' do
+        it 'updates organization_id for details on personal snippets of transferred users' do
+          detail = create(:user_agent_detail, subject: personal_snippet, organization: old_organization)
+
+          expect(detail.subject_type).to eq('Snippet')
+
+          service.execute
+
+          expect(detail.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'does not update details on personal snippets of users not in the group' do
+          detail = create(:user_agent_detail, subject: non_group_snippet, organization: old_organization)
+
+          expect { service.execute }.not_to change { detail.reload.organization_id }
+        end
+
+        it 'does not update details on project snippets' do
+          detail = create(:user_agent_detail,
+            subject: create(:project_snippet, project: project, author: user1),
+            organization: old_organization)
+
+          expect { service.execute }.not_to change { detail.reload.organization_id }
+        end
+      end
     end
 
     context 'with cluster transfers' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:non_group_user) { create(:user, organization: old_organization) }
-
       before_all do
         group.add_developer(user1)
       end
@@ -641,11 +799,191 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
       end
     end
 
-    context 'with associated organization_id updates', :aggregate_failures do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:user2) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:non_group_user) { create(:user, organization: old_organization) }
+    context 'with abuse report transfers' do
+      let_it_be_with_refind(:abuse_report) do
+        create(:abuse_report, reporter: user1, user: non_group_user, organization: old_organization)
+      end
 
+      before_all do
+        group.add_developer(user1)
+      end
+
+      it 'updates organization_id for abuse reports filed by transferred users' do
+        service.execute
+
+        expect(abuse_report.reload.organization_id).to eq(new_organization.id)
+      end
+
+      it 'updates organization_id for abuse events belonging to transferred reports' do
+        abuse_event = create(:abuse_event, abuse_report: abuse_report, organization: old_organization)
+
+        service.execute
+
+        expect(abuse_event.reload.organization_id).to eq(new_organization.id)
+      end
+
+      # Follows its report, not the acting user, even when a different user acted on it.
+      it 'updates organization_id for abuse report events belonging to transferred reports' do
+        report_event = create(:abuse_report_event, abuse_report: abuse_report, user: non_group_user,
+          organization: old_organization)
+
+        service.execute
+
+        expect(report_event.reload.organization_id).to eq(new_organization.id)
+      end
+
+      it 'does not update abuse reports filed by users not in the group' do
+        non_group_report = create(:abuse_report, reporter: non_group_user, user: user2,
+          organization: old_organization)
+        non_group_event = create(:abuse_event, abuse_report: non_group_report, organization: old_organization)
+        non_group_report_event = create(:abuse_report_event, abuse_report: non_group_report,
+          user: user1, organization: old_organization)
+
+        expect { service.execute }
+          .to not_change { non_group_report.reload.organization_id }
+          .and not_change { non_group_event.reload.organization_id }
+          .and not_change { non_group_report_event.reload.organization_id }
+      end
+
+      it 'does not update abuse reports where a transferred user is the reported user' do
+        reported_report = create(:abuse_report,
+          reporter: non_group_user, user: user1, organization: old_organization)
+
+        expect { service.execute }.not_to change { reported_report.reload.organization_id }
+      end
+
+      it 'updates organization_id for screenshots of transferred reports' do
+        upload = create_screenshot_upload(abuse_report)
+
+        service.execute
+
+        expect(upload.reload.organization_id).to eq(new_organization.id)
+      end
+
+      it 'does not update screenshots of abuse reports filed by users not in the group' do
+        non_group_report = create(:abuse_report, reporter: non_group_user, user: user2,
+          organization: old_organization)
+        non_group_upload = create_screenshot_upload(non_group_report)
+
+        expect { service.execute }.not_to change { non_group_upload.reload.organization_id }
+      end
+
+      context 'when batching screenshot updates' do
+        include_context 'with transfer batch size of 1'
+
+        let(:execute_service) { service.execute }
+        let(:expected_batch_queries) { { 'abuse_report_uploads' => 3 } }
+
+        before do
+          3.times do
+            create_screenshot_upload(create(:abuse_report, reporter: user1, organization: old_organization))
+          end
+        end
+
+        it_behaves_like 'generates batched transfer queries'
+      end
+
+      def create_screenshot_upload(abuse_report)
+        create(:upload, model: abuse_report, uploader: 'AttachmentUploader', mount_point: :screenshot)
+      end
+    end
+
+    context 'with scoped placeholder users' do
+      let_it_be_with_reload(:placeholder_detail) do
+        create(:import_placeholder_user_details,
+          placeholder_user: create(:user, :placeholder, organization: old_organization),
+          namespace: group,
+          organization: old_organization)
+      end
+
+      let_it_be_with_reload(:non_group_placeholder_detail) do
+        create(:import_placeholder_user_details,
+          placeholder_user: create(:user, :placeholder, organization: old_organization),
+          namespace: create(:group, organization: old_organization),
+          organization: old_organization)
+      end
+
+      let(:users) { User.id_in([placeholder_detail.placeholder_user_id]) }
+
+      it 'transfers placeholder users and their details on the scoped path' do
+        result = service.execute
+
+        expect(result).to be_success
+        expect(placeholder_detail.placeholder_user.reload.organization_id).to eq(new_organization.id)
+        expect(placeholder_detail.reload.organization_id).to eq(new_organization.id)
+      end
+
+      it 'does not transfer placeholder users outside the scoped set' do
+        service.execute
+
+        expect(non_group_placeholder_detail.placeholder_user.reload.organization_id)
+          .to eq(old_organization.id)
+        expect(non_group_placeholder_detail.reload.organization_id).to eq(old_organization.id)
+      end
+    end
+
+    context 'with a namespace import user' do
+      let_it_be(:import_user) { Gitlab::Import::ImportUserCreator.new(portable: group).execute }
+
+      let(:users) { User.id_in(import_user.id) }
+      let(:internal_users_error) { 'Internal users such as the ghost user and bots cannot be transferred.' }
+
+      it 'refuses the import user when no import user namespace is given' do
+        result = service.execute
+
+        expect(result).to be_error
+        expect(result.message).to eq(internal_users_error)
+        expect(import_user.reload.organization_id).to eq(old_organization.id)
+      end
+
+      context 'when the import user namespace is its root namespace' do
+        let(:service) do
+          described_class.new(users: users, new_organization: new_organization, import_user_namespace: group)
+        end
+
+        it 'transfers the import user and its personal namespace' do
+          expect(service.execute).to be_success
+          expect(import_user.reload.organization_id).to eq(new_organization.id)
+          expect(import_user.namespace.reload.organization_id).to eq(new_organization.id)
+        end
+
+        context 'with another internal user' do
+          let_it_be(:bot) { create(:user, :security_bot, organization: old_organization) }
+
+          let(:users) { User.id_in([import_user.id, bot.id]) }
+
+          it 'refuses the transfer' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.message).to eq(internal_users_error)
+            expect(import_user.reload.organization_id).to eq(old_organization.id)
+          end
+        end
+      end
+
+      context 'when the import user namespace is another root namespace' do
+        let_it_be(:other_group) { create(:group, organization: old_organization) }
+
+        let(:service) do
+          described_class.new(users: users, new_organization: new_organization, import_user_namespace: other_group)
+        end
+
+        before_all do
+          Gitlab::Import::ImportUserCreator.new(portable: other_group).execute
+        end
+
+        it 'refuses the import user' do
+          result = service.execute
+
+          expect(result).to be_error
+          expect(result.message).to eq(internal_users_error)
+          expect(import_user.reload.organization_id).to eq(old_organization.id)
+        end
+      end
+    end
+
+    context 'with associated organization_id updates', :aggregate_failures do
       before_all do
         group.add_developer(user1)
         group.add_developer(user2)
@@ -693,24 +1031,55 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
           expect { service.execute }.not_to change { group_app.reload.organization_id }
         end
 
-        context 'when IAM replication is enabled' do
-          before do
-            stub_feature_flags(iam_data_replication: true)
-          end
+        it 'records upsert outbox rows carrying the new organization for the moved applications',
+          :aggregate_failures do
+          app1 = create(:oauth_application, owner: user1, organization: old_organization)
+          app2 = create(:oauth_application, owner: user2, organization: old_organization)
 
-          it 'records upsert outbox rows carrying the new organization for the moved applications',
-            :aggregate_failures do
-            app1 = create(:oauth_application, owner: user1, organization: old_organization)
-            app2 = create(:oauth_application, owner: user2, organization: old_organization)
+          expect { service.execute }.to change {
+            Authn::IamOutbox.where(entity_id: [app1.id, app2.id], event_type: :upsert).count
+          }.by(2)
 
-            expect { service.execute }.to change {
-              Authn::IamOutbox.where(entity_id: [app1.id, app2.id], event_type: :upsert).count
-            }.by(2)
+          rows = Authn::IamOutbox.where(
+            entity_id: [app1.id, app2.id], event_type: :upsert, organization_id: new_organization.id
+          )
+          expect(rows).to all(have_attributes(entity_type: 'oauth_application', payload: {}))
+        end
 
-            rows = Authn::IamOutbox.where(
+        it 'schedules an upsert drain per moved application' do
+          app1 = create(:oauth_application, owner: user1, organization: old_organization)
+          app2 = create(:oauth_application, owner: user2, organization: old_organization)
+
+          expect(Authn::IamReplication::DrainWorker).to receive(:bulk_perform_in)
+            .with(Authn::IamReplication::DrainWorker::SCHEDULE_DELAY,
+              include(['oauth_application', app1.id, 'upsert'], ['oauth_application', app2.id, 'upsert']))
+
+          service.execute
+        end
+
+        it 'records no additional outbox rows when the transfer is replayed after a successful run' do
+          app1 = create(:oauth_application, owner: user1, organization: old_organization)
+          app2 = create(:oauth_application, owner: user2, organization: old_organization)
+
+          service.execute
+
+          replay = described_class.new(users: users, new_organization: new_organization)
+
+          expect { replay.execute }.not_to change {
+            Authn::IamOutbox.where(
               entity_id: [app1.id, app2.id], event_type: :upsert, organization_id: new_organization.id
-            )
-            expect(rows).to all(have_attributes(entity_type: 'oauth_application', payload: {}))
+            ).count
+          }
+        end
+
+        it 'schedules no drain when the transfer rolls back' do
+          create(:oauth_application, owner: user1, organization: old_organization)
+
+          expect(Authn::IamReplication::DrainWorker).not_to receive(:bulk_perform_in)
+
+          ApplicationRecord.transaction do
+            service.execute
+            raise ActiveRecord::Rollback
           end
         end
 
@@ -724,6 +1093,43 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
 
             expect { service.execute }.not_to change { Authn::IamOutbox.count }
           end
+        end
+      end
+
+      context 'for oauth access tokens' do
+        let_it_be_with_reload(:application) do
+          create(:oauth_application, owner: non_group_user, organization: old_organization)
+        end
+
+        it 'records an upsert row carrying the new organization only for tokens with a refresh token' do
+          token = create(:oauth_access_token, resource_owner: user1, application: application,
+            organization: old_organization)
+          create(:oauth_access_token, resource_owner: user1, application: application,
+            organization: old_organization, refresh_token: nil)
+          create(:oauth_access_token, resource_owner: user1, application: application,
+            organization: old_organization, revoked_at: Time.current)
+
+          service.execute
+
+          rows = Authn::IamOutbox.where(entity_type: 'oauth_access_token', organization_id: new_organization.id)
+          expect(rows.pluck(:entity_id, :event_type)).to contain_exactly([token.id, 'upsert'])
+        end
+
+        it 'moves active tokens and leaves revoked tokens in the old organization' do
+          active_token = create(:oauth_access_token, resource_owner: user1, application: application,
+            organization: old_organization)
+          user2_token = create(:oauth_access_token, resource_owner: user2, application: application,
+            organization: old_organization)
+          revoked_token = create(:oauth_access_token, resource_owner: user1, application: application,
+            organization: old_organization, revoked_at: Time.current)
+          non_group_token = create(:oauth_access_token, resource_owner: non_group_user, application: application,
+            organization: old_organization)
+
+          expect(service.execute).to be_success
+          expect(active_token.reload.organization_id).to eq(new_organization.id)
+          expect(user2_token.reload.organization_id).to eq(new_organization.id)
+          expect(revoked_token.reload.organization_id).to eq(old_organization.id)
+          expect(non_group_token.reload.organization_id).to eq(old_organization.id)
         end
       end
 
@@ -791,12 +1197,300 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         end
       end
 
+      context 'for OAuth consent grant granular scopes' do
+        let_it_be_with_reload(:application) do
+          create(:oauth_application, owner: non_group_user, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:grant1) do
+          create(:oauth_consent_grant, user: user1, application: application, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:grant2) do
+          create(:oauth_consent_grant, user: user2, application: application, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:non_group_grant) do
+          create(:oauth_consent_grant, user: non_group_user, application: application,
+            organization: old_organization)
+        end
+
+        let_it_be_with_reload(:granular_scope1) do
+          create(:granular_scope, organization: old_organization, namespace: nil, access: :user)
+        end
+
+        let_it_be_with_reload(:granular_scope2) do
+          create(:granular_scope, organization: old_organization, namespace: nil, access: :instance)
+        end
+
+        let_it_be_with_reload(:non_group_granular_scope) do
+          create(:granular_scope, organization: old_organization, namespace: nil, access: :user)
+        end
+
+        let_it_be_with_reload(:join_record1) do
+          create(:oauth_consent_grant_granular_scope,
+            oauth_consent_grant: grant1, granular_scope: granular_scope1, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:join_record2) do
+          create(:oauth_consent_grant_granular_scope,
+            oauth_consent_grant: grant2, granular_scope: granular_scope2, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:non_group_join_record) do
+          create(:oauth_consent_grant_granular_scope,
+            oauth_consent_grant: non_group_grant, granular_scope: non_group_granular_scope,
+            organization: old_organization)
+        end
+
+        it 'updates organization_id for consent grants of transferred users' do
+          service.execute
+
+          expect(grant1.reload.organization_id).to eq(new_organization.id)
+          expect(grant2.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'updates organization_id for granular scopes of transferred users' do
+          service.execute
+
+          expect(granular_scope1.reload.organization_id).to eq(new_organization.id)
+          expect(granular_scope2.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'updates organization_id for join table records of transferred users' do
+          service.execute
+
+          expect(join_record1.reload.organization_id).to eq(new_organization.id)
+          expect(join_record2.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'does not update records for users not in the group' do
+          service.execute
+
+          expect(non_group_grant.reload.organization_id).to eq(old_organization.id)
+          expect(non_group_granular_scope.reload.organization_id).to eq(old_organization.id)
+          expect(non_group_join_record.reload.organization_id).to eq(old_organization.id)
+        end
+      end
+
+      context 'for OAuth application granular scopes' do
+        let_it_be_with_reload(:application1) do
+          create(:oauth_application, owner: user1, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:application2) do
+          create(:oauth_application, owner: user2, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:untransferred_application) do
+          create(:oauth_application, owner: non_group_user, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:granular_scope1) do
+          create(:granular_scope, organization: old_organization, namespace: nil, access: :user)
+        end
+
+        let_it_be_with_reload(:granular_scope2) do
+          create(:granular_scope, organization: old_organization, namespace: nil, access: :instance)
+        end
+
+        let_it_be_with_reload(:untransferred_granular_scope) do
+          create(:granular_scope, organization: old_organization, namespace: nil, access: :user)
+        end
+
+        let_it_be_with_reload(:join_record1) do
+          create(:oauth_application_granular_scope,
+            application: application1, granular_scope: granular_scope1, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:join_record2) do
+          create(:oauth_application_granular_scope,
+            application: application2, granular_scope: granular_scope2, organization: old_organization)
+        end
+
+        let_it_be_with_reload(:untransferred_join_record) do
+          create(:oauth_application_granular_scope,
+            application: untransferred_application, granular_scope: untransferred_granular_scope,
+            organization: old_organization)
+        end
+
+        it 'updates organization_id for granular scopes declared by applications of transferred users' do
+          service.execute
+
+          expect(granular_scope1.reload.organization_id).to eq(new_organization.id)
+          expect(granular_scope2.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'updates organization_id for join table records of transferred users' do
+          service.execute
+
+          expect(join_record1.reload.organization_id).to eq(new_organization.id)
+          expect(join_record2.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'does not update records for users not in the group' do
+          service.execute
+
+          expect(untransferred_application.reload.organization_id).to eq(old_organization.id)
+          expect(untransferred_granular_scope.reload.organization_id).to eq(old_organization.id)
+          expect(untransferred_join_record.reload.organization_id).to eq(old_organization.id)
+        end
+      end
+
+      context 'for PAT last used IPs' do
+        it 'updates organization_id for PAT last used IPs of transferred users' do
+          token1 = create(:personal_access_token, user: user1, organization: old_organization)
+          token2 = create(:personal_access_token, user: user2, organization: old_organization)
+          ip1 = create(:personal_access_token_last_used_ip,
+            personal_access_token: token1, organization: old_organization)
+          ip2 = create(:personal_access_token_last_used_ip,
+            personal_access_token: token2, organization: old_organization)
+
+          service.execute
+
+          expect(ip1.reload.organization_id).to eq(new_organization.id)
+          expect(ip2.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'does not update PAT last used IPs for users not in the group' do
+          non_group_token = create(:personal_access_token, user: non_group_user, organization: old_organization)
+          non_group_ip = create(:personal_access_token_last_used_ip,
+            personal_access_token: non_group_token, organization: old_organization)
+
+          expect { service.execute }.not_to change { non_group_ip.reload.organization_id }
+        end
+
+        context 'when batching PAT last used IP updates' do
+          include_context 'with transfer batch size of 1'
+
+          let(:execute_service) { service.execute }
+          let(:expected_batch_queries) { { 'personal_access_token_last_used_ips' => 3 } }
+
+          before do
+            [user1, user1, user2].each do |user|
+              token = create(:personal_access_token, user: user, organization: old_organization)
+              create(:personal_access_token_last_used_ip,
+                personal_access_token: token, organization: old_organization)
+            end
+          end
+
+          it_behaves_like 'generates batched transfer queries'
+        end
+      end
+
+      context 'for OAuth OpenID requests' do
+        let_it_be_with_reload(:application) do
+          create(:oauth_application, owner: non_group_user, organization: old_organization)
+        end
+
+        it 'updates organization_id for OpenID requests of transferred users' do
+          grant1 = create(:oauth_access_grant,
+            resource_owner_id: user1.id, application: application, organization: old_organization)
+          grant2 = create(:oauth_access_grant,
+            resource_owner_id: user2.id, application: application, organization: old_organization)
+          request1 = create(:oauth_openid_request, access_grant: grant1, organization: old_organization)
+          request2 = create(:oauth_openid_request, access_grant: grant2, organization: old_organization)
+
+          service.execute
+
+          expect(request1.reload.organization_id).to eq(new_organization.id)
+          expect(request2.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'updates OpenID requests whose grant records another organization' do
+          app = create(:oauth_application, organization: old_organization)
+          grant = create(:oauth_access_grant,
+            resource_owner_id: user1.id, application: app, organization: create(:organization))
+          request = create(:oauth_openid_request, access_grant: grant, organization: old_organization)
+
+          service.execute
+
+          expect(request.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'does not update OpenID requests for users not in the group' do
+          grant = create(:oauth_access_grant,
+            resource_owner_id: non_group_user.id, application: application, organization: old_organization)
+          non_group_request = create(:oauth_openid_request, access_grant: grant, organization: old_organization)
+
+          expect { service.execute }.not_to change { non_group_request.reload.organization_id }
+        end
+
+        context 'when batching OpenID request updates' do
+          include_context 'with transfer batch size of 1'
+
+          let(:execute_service) { service.execute }
+          let(:expected_batch_queries) { { 'oauth_openid_requests' => 3 } }
+
+          before do
+            [user1, user1, user2].each do |user|
+              grant = create(:oauth_access_grant,
+                resource_owner_id: user.id, application: application,
+                organization: old_organization)
+              create(:oauth_openid_request,
+                access_grant: grant, organization: old_organization)
+            end
+          end
+
+          it_behaves_like 'generates batched transfer queries'
+        end
+      end
+
+      context 'for OAuth device grants' do
+        let_it_be_with_reload(:application) do
+          create(:oauth_application, owner: non_group_user, organization: old_organization)
+        end
+
+        it 'updates organization_id for device grants of transferred users' do
+          grant1 = create(:oauth_device_grant,
+            resource_owner_id: user1.id, application: application, user_code: nil, organization: old_organization)
+          grant2 = create(:oauth_device_grant,
+            resource_owner_id: user2.id, application: application, user_code: nil, organization: old_organization)
+
+          service.execute
+
+          expect(grant1.reload.organization_id).to eq(new_organization.id)
+          expect(grant2.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it 'does not update device grants for users not in the group' do
+          non_group_grant = create(:oauth_device_grant,
+            resource_owner_id: non_group_user.id, application: application, user_code: nil,
+            organization: old_organization)
+
+          expect { service.execute }.not_to change { non_group_grant.reload.organization_id }
+        end
+
+        it 'does not update device grants with no resource owner' do
+          unowned_grant = create(:oauth_device_grant, application: application, organization: old_organization)
+
+          expect { service.execute }.not_to change { unowned_grant.reload.organization_id }
+        end
+
+        context 'when batching device grant updates' do
+          include_context 'with transfer batch size of 1'
+
+          let(:execute_service) { service.execute }
+          let(:expected_batch_queries) { { 'oauth_device_grants' => 3 } }
+
+          before do
+            [user1, user1, user2].each do |user|
+              create(:oauth_device_grant,
+                resource_owner_id: user.id, application: application, user_code: nil,
+                organization: old_organization)
+            end
+          end
+
+          it_behaves_like 'generates batched transfer queries'
+        end
+      end
+
       context 'for notes on personal snippets' do
         let_it_be(:personal_snippet, freeze: false) do
           create(:personal_snippet, author: user1, organization: old_organization)
         end
 
-        let_it_be(:other_user) { create(:user, organization: create(:organization)) }
+        let_it_be(:other_user) { create(:user, organization: other_organization) }
 
         let_it_be(:note_by_owner, freeze: false) do
           create(:note_on_personal_snippet, noteable: personal_snippet, author: user1, organization: old_organization)
@@ -815,7 +1509,7 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
           Users::Internal.in_organization(new_organization).ghost
         end
 
-        before do
+        before_all do
           Users::Internal.in_organization(old_organization).ghost
         end
 
@@ -828,16 +1522,20 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
           expect(note_by_external_user.reload.author).to eq(ghost_user)
         end
 
-        it 'performs a single UPDATE query per batch for notes' do
-          recorder = ActiveRecord::QueryRecorder.new { service.execute }
+        context 'when batching note updates' do
+          include_context 'with transfer batch size of 1'
 
-          update_queries = recorder.log.select { |q| q.include?('UPDATE "notes"') }
-          expect(update_queries.size).to eq(1)
+          let(:execute_service) { service.execute }
+          let(:expected_batch_queries) do
+            { 'notes' => 3 }
+          end
+
+          it_behaves_like 'generates batched transfer queries'
         end
 
         it 'does not update notes for personal snippets owned by users not in the group' do
           non_group_snippet = create(:personal_snippet, author: non_group_user, organization: old_organization)
-          non_group_note = create(:note_on_personal_snippet, noteable: non_group_snippet,
+          non_group_note = create(:note_on_personal_snippet, noteable: non_group_snippet, author: non_group_user,
             organization: old_organization)
 
           expect { service.execute }.not_to change { non_group_note.reload.organization_id }
@@ -894,40 +1592,66 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
         end
       end
 
+      context 'when batching updates' do
+        include_context 'with transfer batch size of 1'
+
+        let_it_be_with_refind(:pat_user3) { create(:user, organization: old_organization) }
+        let_it_be_with_refind(:token1) do
+          create(:personal_access_token, user: user1, organization: old_organization)
+        end
+
+        let_it_be_with_refind(:token2) do
+          create(:personal_access_token, user: user2, organization: old_organization)
+        end
+
+        let_it_be_with_refind(:token3) do
+          create(:personal_access_token, user: pat_user3, organization: old_organization)
+        end
+
+        let(:execute_service) { service.execute }
+        let(:expected_batch_queries) do
+          { 'personal_access_tokens' => 3 }
+        end
+
+        before_all do
+          group.add_guest(pat_user3)
+        end
+
+        it 'processes all records across multiple batches' do
+          service.execute
+
+          expect(token1.reload.organization_id).to eq(new_organization.id)
+          expect(token2.reload.organization_id).to eq(new_organization.id)
+          expect(token3.reload.organization_id).to eq(new_organization.id)
+        end
+
+        it_behaves_like 'generates batched transfer queries'
+      end
+
       context 'with dynamic migration models' do
         let(:foss_migratable_models) do
           [
             "AuthenticationEvent",
+            "Authz::OauthConsentGrant",
             "AwardEmoji",
             "BulkImport",
             "DeployKey",
-            "Doorkeeper::AccessToken",
             "Key",
             "OauthAccessGrant",
-            "OauthAccessToken",
             "PersonalAccessToken",
             "PersonalSnippet",
             "SpamLog",
             "Import::Offline::Export",
             "Import::PlaceholderUserDetail",
-            "ResourceEvents::AbuseReportEvent"
+            "Organizations::OrganizationUserDetail"
           ]
         end
 
         let(:ee_migratable_models) do
           [
-            "Ai::Catalog::ItemStar",
-            "Ai::Catalog::ItemVersion",
-            "Ai::Catalog::McpServer",
-            "Ai::Catalog::McpServerBlock",
-            "Ai::Catalog::McpServersUser",
             "Ai::Conversation::Thread",
-            "Ai::EventsCount",
             "Ai::UsageEvent",
-            "Analytics::CustomDashboards::DashboardVersion",
-            "LDAPKey",
-            "RemoteDevelopment::OrganizationClusterAgentMapping",
-            "Vulnerabilities::Export"
+            "LDAPKey"
           ]
         end
 
@@ -936,23 +1660,44 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
             [
               'AbuseReport',
               'Ai::Catalog::ItemConsumer',
+              'Ai::Catalog::ItemStar',
+              'Ai::Catalog::ItemVersion',
+              'Ai::Catalog::McpServer',
+              'Ai::Catalog::McpServerBlock',
+              'Ai::Catalog::McpServersUser',
+              'Ai::OrganizationUserMemory',
+              'Ai::TokenDailyUsage',
               'AntiAbuse::Event',
+              'Analytics::CustomDashboards::DashboardVersion',
               'Authz::AdminRole',
               'Authz::GranularScope',
+              'Authz::OauthApplicationGranularScope',
+              'Authz::OauthConsentGrantGranularScope',
               'Authz::PersonalAccessTokenGranularScope',
               'BulkImports::Export',
+              'Cd::VersionSet',
               'Clusters::Cluster',
               'Dependencies::DependencyListExport',
+              'Doorkeeper::AccessGrant',
+              'Doorkeeper::AccessToken',
               'GitlabSubscriptions::AddOnPurchase',
               'GitlabSubscriptions::SeatAssignment',
               'GitlabSubscriptions::UserAddOnAssignment',
+              'Govern::PolicyEvaluation',
               'Group',
               'ImportFailure',
+              'Import::Sync::Repository',
               'MemberRole',
+              'OauthAccessToken',
+              'Organizations::OrganizationUser',
               'Project',
               'ProjectSnippet',
+              'RemoteDevelopment::OrganizationClusterAgentMapping',
+              'ResourceEvents::AbuseReportEvent',
               'Snippet',
-              'User'
+              'User',
+              'Vulnerabilities::Export',
+              'Workforce::Person'
             ]
           end
 
@@ -993,6 +1738,58 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
             expect(model_names & skipped_models).to be_empty
           end
 
+          # update_organization_id_for filters on the user foreign key without ORDER BY, so each model
+          # needs a full (non-partial) index leading with that key, or with the organization and that key.
+          it 'has an index on the user foreign key of each model' do
+            models_without_index = described_class.migratable_models.reject do |model|
+              user_key = model.reflect_on_all_associations.find { |assoc| assoc.class_name == 'User' }.foreign_key.to_s
+
+              model.connection.indexes(model.table_name).any? do |index|
+                columns = Array(index.columns).map(&:to_s)
+
+                index.where.nil? && (columns.first == user_key || columns.first(2) == ['organization_id', user_key])
+              end
+            end
+
+            expect(models_without_index).to be_empty
+          end
+
+          context 'with a namespaced model that has polymorphic and unresolvable associations' do
+            let(:model) { Organizations::UsersServiceSpecModel }
+
+            before do
+              # Namespaced so belongs_to :organization infers the class_name 'Organization'.
+              # Not an ApplicationRecord subclass: it would stay in ApplicationRecord.descendants after
+              # the example and leak into the other migratable_models examples.
+              stub_const('Organizations::UsersServiceSpecModel', Class.new(ActiveRecord::Base) do
+                self.table_name = 'organization_user_details'
+
+                belongs_to :organization
+                belongs_to :user
+                belongs_to :owner, polymorphic: true
+                belongs_to :missing, class_name: 'UsersServiceSpecMissingClass'
+              end)
+
+              allow(ApplicationRecord).to receive(:descendants).and_return([model])
+            end
+
+            after do
+              described_class.clear_memoization(:migratable_models)
+            end
+
+            it 'discovers the model by its resolved User and Organization associations' do
+              expect(described_class.migratable_models).to contain_exactly(model)
+            end
+          end
+
+          def find_factory(model_class)
+            FactoryBot.factories.detect do |f|
+              f.build_class.to_s == model_class.to_s
+            rescue NameError
+              false
+            end
+          end
+
           def find_user_assoc(model_class)
             model_class.reflect_on_all_associations.find do |association|
               association.class_name == "User"
@@ -1000,20 +1797,20 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
           end
 
           it 'updates organization_id for all migratable models' do
-            described_class.migratable_models.each do |model_class|
-              factory = FactoryBot.factories.detect do |f|
-                f.build_class.to_s == model_class.to_s
-              rescue NameError
-                false
-              end
-
+            instances = described_class.migratable_models.map do |model_class|
+              factory = find_factory(model_class)
               user_assoc = find_user_assoc(model_class)
 
-              instance1 = create(factory.name, organization: old_organization, user_assoc.name => user1)
-              instance2 = create(factory.name, organization: old_organization, user_assoc.name => user2)
+              [
+                model_class,
+                create(factory.name, organization: old_organization, user_assoc.name => user1),
+                create(factory.name, organization: old_organization, user_assoc.name => user2)
+              ]
+            end
 
-              service.execute
+            service.execute
 
+            instances.each do |model_class, instance1, instance2|
               expect(instance1.reload.organization_id).to eq(new_organization.id),
                 "Expected #{model_class} organization_id to be updated"
               expect(instance2.reload.organization_id).to eq(new_organization.id),
@@ -1022,18 +1819,17 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
           end
 
           it 'does not update migratable models for users outside the group' do
-            described_class.migratable_models.each do |model_class|
-              factory = FactoryBot.factories.detect do |f|
-                f.build_class.to_s == model_class.to_s
-              rescue NameError
-                false
-              end
-
+            instances = described_class.migratable_models.map do |model_class|
+              factory = find_factory(model_class)
               user_assoc = find_user_assoc(model_class)
 
-              instance = create(factory.name, organization: old_organization, user_assoc.name => non_group_user)
+              [model_class, create(factory.name, organization: old_organization, user_assoc.name => non_group_user)]
+            end
 
-              expect { service.execute }.not_to change { instance.reload.organization_id },
+            service.execute
+
+            instances.each do |model_class, instance|
+              expect(instance.reload.organization_id).to eq(old_organization.id),
                 "Expected #{model_class} organization_id to not change for users outside the group"
             end
           end
@@ -1042,11 +1838,405 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
     end
   end
 
+  describe '#async_execute' do
+    let(:users) { User.id_in([user1.id, user2.id]) }
+
+    subject(:result) { service.async_execute }
+
+    it 'enqueues the transfer worker and returns success', :aggregate_failures do
+      expect(Organizations::TransferUsersWorker).to receive(:perform_async).with(
+        { 'user_ids' => match_array([user1.id, user2.id]), 'organization_id' => new_organization.id }
+      )
+
+      expect(result).to be_success
+    end
+
+    it 'does not transfer the users itself' do
+      expect { result }.not_to change { user1.reload.organization_id }
+    end
+
+    context 'when users belong to different organizations' do
+      let(:users) { User.id_in([user1.id, create(:user, organization: other_organization).id]) }
+
+      it 'returns an error and does not enqueue the worker', :aggregate_failures do
+        expect(Organizations::TransferUsersWorker).not_to receive(:perform_async)
+
+        expect(result).to be_error
+        expect(result.message).to include('Cannot transfer users to a different organization')
+      end
+    end
+
+    context 'when users are already in the target organization' do
+      let(:service) { described_class.new(users: users, new_organization: old_organization) }
+
+      it 'returns an error and does not enqueue the worker', :aggregate_failures do
+        expect(Organizations::TransferUsersWorker).not_to receive(:perform_async)
+
+        expect(result).to be_error
+        expect(result.message).to eq('Users are already in the target organization.')
+      end
+    end
+
+    context 'when a user is internal' do
+      let_it_be(:bot) { create(:user, :security_bot, organization: old_organization) }
+
+      let(:users) { User.id_in([user1.id, bot.id]) }
+
+      it 'returns an error and does not enqueue the worker', :aggregate_failures do
+        expect(Organizations::TransferUsersWorker).not_to receive(:perform_async)
+
+        expect(result).to be_error
+        expect(result.message).to eq('Internal users such as the ghost user and bots cannot be transferred.')
+      end
+    end
+
+    context 'when a user is a service account or project bot' do
+      let_it_be(:service_account) { create(:service_account, organization: old_organization) }
+      let_it_be(:project_bot) { create(:user, :project_bot, organization: old_organization) }
+
+      let(:users) { User.id_in([user1.id, service_account.id, project_bot.id]) }
+
+      it 'enqueues the transfer worker and returns success', :aggregate_failures do
+        expect(Organizations::TransferUsersWorker).to receive(:perform_async).with(
+          { 'user_ids' => match_array([user1.id, service_account.id, project_bot.id]),
+            'organization_id' => new_organization.id }
+        )
+
+        expect(result).to be_success
+      end
+    end
+
+    context 'when a user is a security policy bot' do
+      let_it_be(:security_policy_bot) { create(:user, :security_policy_bot, organization: old_organization) }
+
+      let(:users) { User.id_in([user1.id, security_policy_bot.id]) }
+
+      it 'returns an error and does not enqueue the worker', :aggregate_failures do
+        expect(Organizations::TransferUsersWorker).not_to receive(:perform_async)
+
+        expect(result).to be_error
+        expect(result.message).to eq('Internal users such as the ghost user and bots cannot be transferred.')
+      end
+
+      context 'when with_security_policy_bots is true' do
+        let(:service) do
+          described_class.new(users: users, new_organization: new_organization, with_security_policy_bots: true)
+        end
+
+        it 'enqueues the transfer worker and returns success', :aggregate_failures do
+          expect(Organizations::TransferUsersWorker).to receive(:perform_async).with(
+            { 'user_ids' => match_array([user1.id, security_policy_bot.id]), 'organization_id' => new_organization.id }
+          )
+
+          expect(result).to be_success
+        end
+      end
+    end
+  end
+
+  describe '#prepare_bots', :eager_load do
+    context 'when the transfer is invalid' do
+      let_it_be(:bot) { create(:user, :security_bot, organization: old_organization) }
+
+      let(:users) { User.id_in([user1.id, bot.id]) }
+
+      it 'does not create any bots in the new organization' do
+        expect(::Users::Internal).not_to receive(:in_organization)
+
+        service.prepare_bots
+      end
+    end
+  end
+
+  describe 'publishing the transferred event' do
+    let(:users) { User.id_in([user1.id]) }
+
+    before_all do
+      group.add_maintainer(user1)
+    end
+
+    it 'publishes an event carrying the moved user ids and both organizations' do
+      expect { service.execute }
+        .to publish_event(Organizations::UserTransferredEvent)
+        .with(
+          user_ids: [user1.id],
+          old_organization_id: old_organization.id,
+          new_organization_id: new_organization.id
+        )
+    end
+
+    it 'publishes nothing when an outer transaction rolls back' do
+      expect do
+        ApplicationRecord.transaction do
+          service.execute
+          raise ActiveRecord::Rollback
+        end
+      end.not_to publish_event(Organizations::UserTransferredEvent)
+    end
+
+    context 'when the transfer is rejected' do
+      let_it_be_with_refind(:stranger) { create(:user, organization: other_organization) }
+
+      let(:users) { User.id_in([user1.id, stranger.id]) }
+
+      it 'publishes nothing' do
+        expect { service.execute }.not_to publish_event(Organizations::UserTransferredEvent)
+      end
+    end
+  end
+
+  describe 'scheduling the todo transfer', :clean_gitlab_redis_queues_metadata do
+    let_it_be_with_refind(:user3) { create(:user, organization: old_organization) }
+
+    let(:users) { User.id_in([user1.id, user2.id, user3.id]) }
+
+    before_all do
+      group.add_maintainer(user1)
+    end
+
+    def todo_worker_jobs
+      Organizations::TransferUserTodosWorker.jobs
+    end
+
+    it 'enqueues one job per batch of users, with the user ids and both organizations' do
+      stub_const('Organizations::Transfer::UsersService::BATCH_SIZE', 2)
+
+      service.execute
+
+      expect(todo_worker_jobs.pluck('args')).to contain_exactly(
+        [contain_exactly(user1.id, user2.id), old_organization.id, new_organization.id],
+        [[user3.id], old_organization.id, new_organization.id]
+      )
+    end
+
+    it 'leaves the todos of the moved users to the worker instead of moving them in the users transaction' do
+      key = create(:key, user: user1)
+      todo = create(:todo, user: user1, author: user1, target: key, action: Todo::SSH_KEY_EXPIRED, project: nil)
+
+      expect { service.execute }.not_to change { todo.reload.organization_id }
+
+      Organizations::TransferUserTodosWorker.drain
+
+      expect(todo.reload.organization_id).to eq(new_organization.id)
+    end
+
+    it 'enqueues the job only after the outermost transaction commits' do
+      ApplicationRecord.transaction do
+        service.execute
+
+        expect(todo_worker_jobs).to be_empty
+      end
+
+      expect(todo_worker_jobs.size).to eq(1)
+    end
+
+    it 'enqueues nothing when an outer transaction rolls back' do
+      ApplicationRecord.transaction do
+        service.execute
+        raise ActiveRecord::Rollback
+      end
+
+      expect(todo_worker_jobs).to be_empty
+    end
+
+    context 'when the transfer is rejected' do
+      let_it_be_with_refind(:stranger) { create(:user, organization: other_organization) }
+
+      let(:users) { User.id_in([user1.id, stranger.id]) }
+
+      it 'enqueues nothing' do
+        service.execute
+
+        expect(todo_worker_jobs).to be_empty
+      end
+    end
+
+    context 'when the job cannot be enqueued' do
+      let(:scheduling_error) { StandardError.new('the job could not be enqueued') }
+
+      before do
+        allow(Organizations::TransferUserTodosWorker).to receive(:perform_async).and_raise(scheduling_error)
+      end
+
+      it 'reports the transfer as done and tracks the error with the ids' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          scheduling_error,
+          user_ids: contain_exactly(user1.id, user2.id, user3.id),
+          old_organization_id: old_organization.id,
+          new_organization_id: new_organization.id
+        )
+
+        expect(service.execute).to be_success
+        expect(user1.reload.organization).to eq(new_organization)
+      end
+    end
+
+    context 'when the organization_transfer_todos_in_worker feature flag is disabled' do
+      before do
+        stub_feature_flags(organization_transfer_todos_in_worker: false)
+      end
+
+      it 'moves the todos in the users transaction and enqueues nothing' do
+        key = create(:key, user: user1)
+        todo = create(:todo, user: user1, author: user1, target: key, action: Todo::SSH_KEY_EXPIRED, project: nil)
+
+        expect { service.execute }.to change { todo.reload.organization_id }.to(new_organization.id)
+        expect(todo_worker_jobs).to be_empty
+      end
+    end
+  end
+
+  describe 'updating identity claims' do
+    let_it_be_with_refind(:user) { create(:user, organization: old_organization) }
+    let_it_be(:identity) { create(:identity, user: user, provider: 'github', extern_uid: '12345') }
+    let_it_be(:identity_of_user_who_stays) do
+      create(:identity, user: create(:user, organization: old_organization), provider: 'github', extern_uid: '67890')
+    end
+
+    let(:users) { User.id_in([user.id]) }
+
+    before do
+      stub_config_cell(enabled: true)
+      # Keep the records the transfer creates from claiming against a Topology Service that isn't running.
+      allow(Cells::TransactionRecord).to receive(:current_transaction).and_return(nil)
+    end
+
+    it 'schedules the bulk claims worker for the identities of the moved users' do
+      expect(Cells::BulkClaimsWorker).to receive(:perform_async)
+        .with('Identity', 'extern_uid', { 'create_record_ids' => [identity.id] })
+
+      service.execute
+    end
+
+    it 'reads the identity ids without the users preload' do
+      recorder = ActiveRecord::QueryRecorder.new { service.execute }
+      identity_reads = recorder.log.select { |sql| sql.include?('FROM "identities"') }
+
+      expect(identity_reads).to include(a_string_including('SELECT "identities"."id" FROM "identities" WHERE'))
+      expect(identity_reads).not_to include(a_string_including('JOIN "users"'))
+    end
+
+    it 'claims the identity again with the new organization' do
+      claim_service = Gitlab::TopologyServiceClient::ClaimService.instance
+      lease = Gitlab::Cells::TopologyService::Claims::V1::BeginUpdateResponse.new(
+        lease_uuid: Gitlab::Cells::TopologyService::Types::V1::UUID.new(value: SecureRandom.uuid))
+      allow(Cells::BulkClaimsWorker).to receive(:perform_async) { |*args| Cells::BulkClaimsWorker.new.perform(*args) }
+      allow(claim_service).to receive(:commit_update)
+
+      expect(claim_service).to receive(:begin_update) do |args|
+        expect(args[:create_records]).to contain_exactly(a_hash_including(
+          claim: { identity: { provider: 'github', extern_uid: '12345' } },
+          organization_id: new_organization.id
+        ))
+        expect(args[:destroy_records]).to be_empty
+
+        lease
+      end
+
+      service.execute
+    end
+
+    it 'leaves out an identity that never gets a claim' do
+      create(:identity, :skip_validate, user: user, provider: 'group_saml', extern_uid: '12345')
+
+      expect(Cells::BulkClaimsWorker).to receive(:perform_async)
+        .with('Identity', 'extern_uid', { 'create_record_ids' => [identity.id] })
+
+      service.execute
+    end
+
+    it 'schedules one job for each slice of identity ids' do
+      second_identity = create(:identity, user: user, provider: 'google_oauth2', extern_uid: '54321')
+      stub_const('Cells::Claimable::BULK_CLAIMS_BATCH_SIZE', 1)
+
+      expect(Cells::BulkClaimsWorker).to receive(:perform_async)
+        .with('Identity', 'extern_uid', { 'create_record_ids' => [identity.id] })
+      expect(Cells::BulkClaimsWorker).to receive(:perform_async)
+        .with('Identity', 'extern_uid', { 'create_record_ids' => [second_identity.id] })
+
+      service.execute
+    end
+
+    it 'schedules nothing when an outer transaction rolls back' do
+      expect(Cells::BulkClaimsWorker).not_to receive(:perform_async)
+
+      ApplicationRecord.transaction do
+        service.execute
+        raise ActiveRecord::Rollback
+      end
+    end
+
+    it 'reads the identities before the commit' do
+      allow(Identity).to receive(:cells_claims_scope).and_raise(ActiveRecord::QueryCanceled)
+
+      expect do
+        ApplicationRecord.transaction do
+          service.execute
+          raise ActiveRecord::Rollback
+        end
+      end.to raise_error(ActiveRecord::QueryCanceled)
+    end
+
+    context 'when the job cannot be scheduled' do
+      let(:scheduling_error) { StandardError.new('the job could not be scheduled') }
+
+      before do
+        allow(Cells::BulkClaimsWorker).to receive(:perform_async).and_raise(scheduling_error)
+      end
+
+      it 'reports the transfer as done' do
+        expect(service.execute).to be_success
+        expect(user.reload.organization).to eq(new_organization)
+      end
+
+      it 'tracks the error with its context' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          scheduling_error, feature_category: :cell, model: 'Identity', attribute: 'extern_uid', identity_count: 1
+        )
+
+        service.execute
+      end
+    end
+
+    context 'when the cells_claims_identities feature flag is disabled' do
+      before do
+        stub_feature_flags(cells_claims_identities: false)
+      end
+
+      it 'schedules nothing' do
+        expect(Cells::BulkClaimsWorker).not_to receive(:perform_async)
+
+        service.execute
+      end
+    end
+
+    context 'when cells are disabled' do
+      before do
+        stub_config_cell(enabled: false)
+      end
+
+      it 'schedules nothing' do
+        expect(Cells::BulkClaimsWorker).not_to receive(:perform_async)
+
+        service.execute
+      end
+    end
+
+    context 'when the cells_claims_organization_id_in_begin_update feature flag is disabled' do
+      before do
+        stub_feature_flags(cells_claims_organization_id_in_begin_update: false)
+      end
+
+      it 'schedules nothing' do
+        expect(Cells::BulkClaimsWorker).not_to receive(:perform_async)
+
+        service.execute
+      end
+    end
+  end
+
   describe '#can_transfer_users?' do
     context 'when all users belong to the same organization as the group' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-      let_it_be_with_refind(:user2) { create(:user, organization: old_organization) }
-
       before_all do
         group.add_maintainer(user1)
         group.add_developer(user2)
@@ -1058,8 +2248,6 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
     end
 
     context 'when some users belong to different organizations' do
-      let_it_be(:other_organization) { create(:organization) }
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
       let_it_be_with_refind(:user2) { create(:user, organization: other_organization) }
 
       # Override users to include both users even though they belong to different organizations
@@ -1076,8 +2264,6 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
     end
 
     context 'when old organization does not exist' do
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
-
       before_all do
         group.add_maintainer(user1)
       end
@@ -1093,8 +2279,6 @@ RSpec.describe Organizations::Transfer::UsersService, :aggregate_failures, featu
 
     context 'with nested groups' do
       let_it_be_with_refind(:subgroup) { create(:group, parent: group, organization: old_organization) }
-      let_it_be(:other_organization) { create(:organization) }
-      let_it_be_with_refind(:user1) { create(:user, organization: old_organization) }
       let_it_be_with_refind(:user2) { create(:user, organization: other_organization) }
 
       let(:users) { User.where(id: [user1.id, user2.id]) }

@@ -9,7 +9,6 @@ module QA
             class Index < QA::Page::Base
               view 'ee/app/assets/javascripts/iterations/components/iteration_cadences_list.vue' do
                 element 'cadence-list-item-content'
-                element 'create-new-cadence-button', required: true
               end
 
               view 'ee/app/assets/javascripts/iterations/components/iteration_cadence_list_item.vue' do
@@ -19,7 +18,7 @@ module QA
               end
 
               def click_new_iteration_cadence_button
-                click_element('create-new-cadence-button', EE::Page::Group::Iteration::Cadence::New)
+                find('a', text: 'New iteration cadence', match: :first).click
               end
 
               def click_add_iteration_button_on_cadence(cadence_title)

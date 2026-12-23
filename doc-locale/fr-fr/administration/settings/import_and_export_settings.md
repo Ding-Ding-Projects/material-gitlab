@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: "Paramètres d'importation et d'exportation"
 description: "Configurez les paramètres des sources d'importation, des limites d'exportation, des tailles de fichiers, du mappage des utilisateurs et des utilisateurs fictifs sur votre instance GitLab Self-Managed."

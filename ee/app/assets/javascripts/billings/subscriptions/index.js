@@ -1,14 +1,9 @@
-import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import { pinia } from '~/pinia/instance';
 
-import { parseBoolean } from '~/lib/utils/common_utils';
 import SubscriptionApp from './components/app.vue';
-import initialStore from './store';
 import apolloProvider from './provider';
-
-Vue.use(Vuex);
 
 export default (containerId = 'js-billing-plans') => {
   const containerEl = document.getElementById(containerId);
@@ -33,7 +28,7 @@ export default (containerId = 'js-billing-plans') => {
   return initVueApp({
     el: containerEl,
     name: 'SubscriptionAppRoot',
-    store: new Vuex.Store(initialStore()),
+    pinia,
     apolloProvider,
     provide: {
       namespaceId: Number(namespaceId),

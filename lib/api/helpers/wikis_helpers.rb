@@ -7,10 +7,20 @@ module API
         [:projects]
       end
 
+      def self.wiki_resource_tier(_kind)
+        nil
+      end
+
       def find_container(kind)
         return user_project if kind == :projects
 
         raise "Unknown wiki container #{kind}"
+      end
+
+      def check_unauthenticated_wiki_read_rate_limit!
+        return if current_user
+
+        check_rate_limit!(:wiki_read_unauthenticated, scope: Gitlab::ApplicationRateLimiter.parent_scope(container))
       end
 
       def wiki_page(version = nil)

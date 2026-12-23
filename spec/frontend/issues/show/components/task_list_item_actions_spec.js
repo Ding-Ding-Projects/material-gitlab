@@ -1,6 +1,7 @@
 import { GlDisclosureDropdown } from '@gitlab/ui';
 import { setHTMLFixture } from 'helpers/fixtures';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 import { TYPE_INCIDENT, TYPE_ISSUE } from '~/issues/constants';
 import TaskListItemActions from '~/issues/show/components/task_list_item_actions.vue';
 import eventHub from '~/issues/show/event_hub';
@@ -17,14 +18,19 @@ describe('TaskListItemActions component', () => {
   const findDisableItem = () => wrapper.findComponentByTestId('disable');
   const findEnableItem = () => wrapper.findComponentByTestId('enable');
 
-  const mountComponent = ({ issuableType = TYPE_ISSUE, enabled = true } = {}) => {
+  const mountComponent = ({
+    issuableType = TYPE_ISSUE,
+    enabled = true,
+    mount = shallowMountExtended,
+  } = {}) => {
     setHTMLFixture(`
-      <li data-sourcepos="3:1-3:10">
-        <div></div>
-      </li>
+      <ul>
+        <li data-sourcepos="3:1-3:10">First item <div></div></li>
+        <li>Second item</li>
+      </ul>
     `);
 
-    wrapper = shallowMountExtended(TaskListItemActions, {
+    wrapper = mount(TaskListItemActions, {
       provide: {
         id: 'gid://gitlab/WorkItem/818',
         issuableType,
@@ -47,22 +53,42 @@ describe('TaskListItemActions component', () => {
     });
   });
 
+  it('omits action labels from copied checklist text', () => {
+    mountComponent({ mount: mountExtended });
+    const range = document.createRange();
+    range.selectNodeContents(wrapper.element.closest('ul'));
+
+    const copied = CopyAsGFM.transformGFMSelection(range.cloneContents());
+
+    expect(copied.textContent.trim().replace(/\s+/g, ' ')).toBe('First item Second item');
+  });
+
   describe('active row highlight', () => {
-    it('adds active class to the parent list item when the dropdown is shown', () => {
-      mountComponent();
+    describe('when the dropdown is shown', () => {
+      beforeEach(() => {
+        mountComponent();
 
-      findGlDisclosureDropdown().vm.$emit('shown');
+        findGlDisclosureDropdown().vm.$emit('shown');
+      });
 
-      expect(document.querySelector('li').classList.contains('task-list-item-active')).toBe(true);
+      it('adds active class to the parent list item', () => {
+        expect(document.querySelector('li').classList.contains('task-list-item-active')).toBe(true);
+      });
     });
 
-    it('removes active class from the parent list item when the dropdown is hidden', () => {
-      mountComponent();
-      findGlDisclosureDropdown().vm.$emit('shown');
+    describe('when the dropdown is hidden', () => {
+      beforeEach(() => {
+        mountComponent();
+        findGlDisclosureDropdown().vm.$emit('shown');
 
-      findGlDisclosureDropdown().vm.$emit('hidden');
+        findGlDisclosureDropdown().vm.$emit('hidden');
+      });
 
-      expect(document.querySelector('li').classList.contains('task-list-item-active')).toBe(false);
+      it('removes active class from the parent list item', () => {
+        expect(document.querySelector('li').classList.contains('task-list-item-active')).toBe(
+          false,
+        );
+      });
     });
   });
 
@@ -93,29 +119,41 @@ describe('TaskListItemActions component', () => {
       mountComponent();
     });
 
-    it('emits event when `Convert to child item` dropdown item is clicked', () => {
-      findConvertToChildItemItem().vm.$emit('action');
+    describe('when `Convert to child item` dropdown item is clicked', () => {
+      beforeEach(() => {
+        findConvertToChildItemItem().vm.$emit('action');
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('convert-task-list-item', {
-        id: 'gid://gitlab/WorkItem/818',
-        sourcepos: '3:1-3:10',
+      it('emits event', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith('convert-task-list-item', {
+          id: 'gid://gitlab/WorkItem/818',
+          sourcepos: '3:1-3:10',
+        });
       });
     });
 
-    it('emits event when `Delete` dropdown item is clicked', () => {
-      findDeleteItem().vm.$emit('action');
+    describe('when `Delete` dropdown item is clicked', () => {
+      beforeEach(() => {
+        findDeleteItem().vm.$emit('action');
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('delete-task-list-item', {
-        id: 'gid://gitlab/WorkItem/818',
-        sourcepos: '3:1-3:10',
+      it('emits event', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith('delete-task-list-item', {
+          id: 'gid://gitlab/WorkItem/818',
+          sourcepos: '3:1-3:10',
+        });
       });
     });
-    it('emits event when `Disable` dropdown item is clicked', () => {
-      findDisableItem().vm.$emit('action');
+    describe('when `Disable` dropdown item is clicked', () => {
+      beforeEach(() => {
+        findDisableItem().vm.$emit('action');
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('disable-task-list-item', {
-        id: 'gid://gitlab/WorkItem/818',
-        sourcepos: '3:1-3:10',
+      it('emits event', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith('disable-task-list-item', {
+          id: 'gid://gitlab/WorkItem/818',
+          sourcepos: '3:1-3:10',
+        });
       });
     });
   });
@@ -125,20 +163,28 @@ describe('TaskListItemActions component', () => {
       mountComponent({ enabled: false });
     });
 
-    it('emits event when `Delete` dropdown item is clicked', () => {
-      findDeleteItem().vm.$emit('action');
+    describe('when `Delete` dropdown item is clicked', () => {
+      beforeEach(() => {
+        findDeleteItem().vm.$emit('action');
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('delete-task-list-item', {
-        id: 'gid://gitlab/WorkItem/818',
-        sourcepos: '3:1-3:10',
+      it('emits event', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith('delete-task-list-item', {
+          id: 'gid://gitlab/WorkItem/818',
+          sourcepos: '3:1-3:10',
+        });
       });
     });
-    it('emits event when `Enable` dropdown item is clicked', () => {
-      findEnableItem().vm.$emit('action');
+    describe('when `Enable` dropdown item is clicked', () => {
+      beforeEach(() => {
+        findEnableItem().vm.$emit('action');
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('enable-task-list-item', {
-        id: 'gid://gitlab/WorkItem/818',
-        sourcepos: '3:1-3:10',
+      it('emits event', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith('enable-task-list-item', {
+          id: 'gid://gitlab/WorkItem/818',
+          sourcepos: '3:1-3:10',
+        });
       });
     });
   });

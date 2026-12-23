@@ -50,13 +50,17 @@ describe('Vulnerability Code Flow', () => {
       );
     });
 
-    it('shows `Trace Entry Point` label and unverified source popover note when `isUnverifiedSource` is true', () => {
-      createWrapper({ isUnverifiedSource: true });
+    describe('when `isUnverifiedSource` is true', () => {
+      beforeEach(() => {
+        createWrapper({ isUnverifiedSource: true });
+      });
 
-      expect(getById('source').text()).toBe('Trace Entry Point');
-      expect(findAllPopovers().at(0).props('content')).toBe(
-        "This vulnerability was found but couldn't be traced back to the untrusted input that caused it. The root cause isn't fully understood, so review it carefully before making changes.",
-      );
+      it('shows `Trace Entry Point` label and unverified source popover note', () => {
+        expect(getById('source').text()).toBe('Trace Entry Point');
+        expect(findAllPopovers().at(0).props('content')).toBe(
+          "This vulnerability was found but couldn't be traced back to the untrusted input that caused it. The root cause isn't fully understood, so review it carefully before making changes.",
+        );
+      });
     });
   });
 
@@ -76,8 +80,8 @@ describe('Vulnerability Code Flow', () => {
     const findBackButton = findButtons().wrappers[0];
     const findForwardButton = findButtons().wrappers[1];
 
-    expect(findBackButton.attributes('disabled')).toBe('disabled');
-    expect(findForwardButton.attributes('disabled')).toBeUndefined();
+    expect(findBackButton.attributes('aria-disabled')).toBe('true');
+    expect(findForwardButton.attributes('aria-disabled')).toBeUndefined();
 
     for (let step = 1; step < steps; step += 1) {
       // eslint-disable-next-line no-await-in-loop
@@ -85,12 +89,12 @@ describe('Vulnerability Code Flow', () => {
 
       if (step < steps - 1) {
         // intermediate steps: both buttons should be enabled
-        expect(findBackButton.attributes('disabled')).toBeUndefined();
-        expect(findForwardButton.attributes('disabled')).toBeUndefined();
+        expect(findBackButton.attributes('aria-disabled')).toBeUndefined();
+        expect(findForwardButton.attributes('aria-disabled')).toBeUndefined();
       } else {
         // last step: forward button should be disabled, back button should be enabled
-        expect(findBackButton.attributes('disabled')).toBeUndefined();
-        expect(findForwardButton.attributes('disabled')).toBe('disabled');
+        expect(findBackButton.attributes('aria-disabled')).toBeUndefined();
+        expect(findForwardButton.attributes('aria-disabled')).toBe('true');
       }
     }
   });

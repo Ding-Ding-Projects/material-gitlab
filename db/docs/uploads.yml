@@ -17,4 +17,4 @@ milestone: '17.11'
 gitlab_schema: gitlab_main_cell_local
 notes: Each partition of this table is sharded and contains a constraint on the appropriate
   columns
-table_size: small
+table_size: large

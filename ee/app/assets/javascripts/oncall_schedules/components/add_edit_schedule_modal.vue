@@ -212,8 +212,17 @@ export default {
       return {
         name: this.schedule?.name,
         description: this.schedule?.description,
-        timezone: this.timezones.find(({ identifier }) => this.schedule?.timezone === identifier),
+        timezone: this.initialTimezone(),
       };
+    },
+    initialTimezone() {
+      const timezone = this.schedule?.timezone;
+      if (!timezone) return undefined;
+
+      // Keep a stored identifier that is missing from the list, so saving doesn't drop it
+      return (
+        this.timezones.find(({ identifier }) => identifier === timezone) || { identifier: timezone }
+      );
     },
     resetForm() {
       this.validationState = {

@@ -6,7 +6,7 @@ require_relative '../../../support/helpers/file_read_helpers'
 RSpec.describe Tooling::TestMapGenerator do
   include FileReadHelpers
 
-  subject { described_class.new }
+  subject(:generator) { described_class.new }
 
   describe '#parse' do
     let(:yaml1) do
@@ -50,8 +50,6 @@ RSpec.describe Tooling::TestMapGenerator do
       YAML
     end
 
-    let(:pathname) { instance_double(Pathname) }
-
     before do
       stub_file_read('yaml1.yml', content: yaml1)
       stub_file_read('yaml2.yml', content: yaml2)
@@ -74,16 +72,16 @@ RSpec.describe Tooling::TestMapGenerator do
       end
 
       it 'parses crystalball data into test mapping' do
-        subject.parse('yaml1.yml')
+        generator.parse('yaml1.yml')
 
-        expect(subject.mapping.keys).to match_array(expected_mapping.keys)
+        expect(generator.mapping.keys).to match_array(expected_mapping.keys)
       end
 
       it 'stores test files without example uid' do
-        subject.parse('yaml1.yml')
+        generator.parse('yaml1.yml')
 
         expected_mapping.each do |file, tests|
-          expect(subject.mapping[file]).to match_array(tests)
+          expect(generator.mapping[file]).to match_array(tests)
         end
       end
 
@@ -95,7 +93,7 @@ RSpec.describe Tooling::TestMapGenerator do
           version: nil
         }
 
-        expect { subject.parse('yaml3.yml') }.to output("No examples in yaml3.yml! Metadata: #{metadata}\n").to_stdout
+        expect { generator.parse('yaml3.yml') }.to output("No examples in yaml3.yml! Metadata: #{metadata}\n").to_stdout
       end
     end
 
@@ -118,16 +116,16 @@ RSpec.describe Tooling::TestMapGenerator do
       end
 
       it 'parses crystalball data into test mapping' do
-        subject.parse(%w[yaml1.yml yaml2.yml])
+        generator.parse(%w[yaml1.yml yaml2.yml])
 
-        expect(subject.mapping.keys).to match_array(expected_mapping.keys)
+        expect(generator.mapping.keys).to match_array(expected_mapping.keys)
       end
 
       it 'stores test files without example uid' do
-        subject.parse(%w[yaml1.yml yaml2.yml])
+        generator.parse(%w[yaml1.yml yaml2.yml])
 
         expected_mapping.each do |file, tests|
-          expect(subject.mapping[file]).to match_array(tests)
+          expect(generator.mapping[file]).to match_array(tests)
         end
       end
     end

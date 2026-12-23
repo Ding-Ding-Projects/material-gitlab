@@ -17,7 +17,7 @@ import LifecycleDetail from 'ee/groups/settings/work_items/custom_status/lifecyc
 import namespaceStatusesQuery from 'ee/groups/settings/work_items/custom_status/graphql/namespace_lifecycles.query.graphql';
 import namespaceDefaultLifecycleTemplatesQuery from 'ee/groups/settings/work_items/custom_status/graphql/namespace_default_lifecycle_template.query.graphql';
 import createLifecycleMutation from 'ee/groups/settings/work_items/custom_status/graphql/create_lifecycle.mutation.graphql';
-import ScrollScrim from '~/super_sidebar/components/scroll_scrim.vue';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
 import {
   mockLifecycles,
   mockDefaultLifecycle,
@@ -133,12 +133,16 @@ describe('CreateLifecycleModal', () => {
       expect(findRadioGroup().exists()).toBe(false);
     });
 
-    it('hides loading icon when queries are loaded', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when queries are loaded', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(findRadioGroup().exists()).toBe(true);
+      it('hides loading icon', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findRadioGroup().exists()).toBe(true);
+      });
     });
   });
 
@@ -152,12 +156,16 @@ describe('CreateLifecycleModal', () => {
       });
     });
 
-    it('skips queries when not visible', () => {
-      createComponent({ props: { visible: false } });
+    describe('when not visible', () => {
+      beforeEach(() => {
+        createComponent({ props: { visible: false } });
+      });
 
-      // Since Apollo queries have skip condition, handlers won't be called
-      expect(namespacesQueryHandler).not.toHaveBeenCalled();
-      expect(defaultLifecycleTemplateQueryHandler).not.toHaveBeenCalled();
+      it('skips queries', () => {
+        // Since Apollo queries have skip condition, handlers won't be called
+        expect(namespacesQueryHandler).not.toHaveBeenCalled();
+        expect(defaultLifecycleTemplateQueryHandler).not.toHaveBeenCalled();
+      });
     });
 
     it('emits `lifecycle-created` event on successful creation of a lifecycle', async () => {
@@ -248,7 +256,7 @@ describe('CreateLifecycleModal', () => {
         await waitForPromises();
       });
 
-      it('shows validation error when name is empty and form is submitted', async () => {
+      it('shows validation error on submitting the form with an empty name', async () => {
         await findCreateLifecycleButton().vm.$emit('click');
         await nextTick();
 
@@ -260,7 +268,7 @@ describe('CreateLifecycleModal', () => {
         expect(findNameInput().props('state')).toBe(false);
       });
 
-      it('shows validation error when name is empty', async () => {
+      it('shows validation error on submitting the form after focusing the empty name input', async () => {
         await findNameInput().vm.$emit('focus');
         await findCreateLifecycleButton().vm.$emit('click');
         await nextTick();
@@ -271,7 +279,7 @@ describe('CreateLifecycleModal', () => {
         expect(findFormGroup().props('state')).toBe(false);
       });
 
-      it('does not submit form when validation fails', async () => {
+      it('does not submit the form with an empty name', async () => {
         await findCreateLifecycleButton().vm.$emit('click');
         await waitForPromises();
 

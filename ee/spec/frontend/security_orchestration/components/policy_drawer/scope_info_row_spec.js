@@ -57,6 +57,11 @@ describe('ScopeInfoRow', () => {
     expect(findPolicyScopeRenderer().props('isInstanceLevel')).toBe(true);
   });
 
+  it('passes isGroup=true to renderer at group level', () => {
+    createComponent();
+    expect(findPolicyScopeRenderer().props('isGroup')).toBe(true);
+  });
+
   describe('project level', () => {
     it('shows renderer with loading prop while Apollo query is loading', () => {
       createComponent({ provide: { namespaceType: NAMESPACE_TYPES.PROJECT } });
@@ -85,6 +90,7 @@ describe('ScopeInfoRow', () => {
       expect(findPolicyScopeRenderer().exists()).toBe(true);
       expect(findPolicyScopeRenderer().props('linkedSppItems')).toEqual(projects);
       expect(findPolicyScopeRenderer().props('loading')).toBe(false);
+      expect(findPolicyScopeRenderer().props('isGroup')).toBe(false);
     });
   });
 

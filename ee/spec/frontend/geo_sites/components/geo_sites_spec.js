@@ -38,11 +38,16 @@ describe('GeoSites', () => {
         expect(findGeoSiteDetails().exists()).toBe(true);
       });
 
-      it('is hidden when toggled', async () => {
-        findGeoSiteHeader().vm.$emit('collapse');
+      describe('when toggled', () => {
+        beforeEach(async () => {
+          findGeoSiteHeader().vm.$emit('collapse');
 
-        await nextTick();
-        expect(findGeoSiteDetails().exists()).toBe(false);
+          await nextTick();
+        });
+
+        it('is hidden', () => {
+          expect(findGeoSiteDetails().exists()).toBe(false);
+        });
       });
     });
   });

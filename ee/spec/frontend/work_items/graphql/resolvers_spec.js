@@ -1,3 +1,4 @@
+import { camelCase, omit } from 'lodash-es';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { updateNewWorkItemCache } from '~/work_items/graphql/resolvers';
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
@@ -13,7 +14,6 @@ import {
   CREATION_CONTEXT_LIST_ROUTE,
 } from '~/work_items/constants';
 import {
-  createWorkItemQueryResponse,
   createWorkItemQueryResponseWithFeatures,
   customFieldsWidgetResponseFactory,
   mockWorkItemStatus,
@@ -32,7 +32,7 @@ describe('EE work items graphql resolvers', () => {
       title: null,
       startDate: '2024-08-26',
       dueDate: '2024-09-01',
-      webUrl: 'http://127.0.0.1:3000/groups/flightjs/-/iterations/46697',
+      webPath: '/groups/flightjs/-/iterations/46697',
       iterationCadence: {
         __typename: 'IterationCadence',
         id: 'gid://gitlab/Iterations::Cadence/5042',
@@ -58,23 +58,21 @@ describe('EE work items graphql resolvers', () => {
     const query = async (widgetName = null) => {
       const queryResult = await mockApolloClient.query({
         query: workItemByIidQuery,
-        variables: { fullPath: fullPathWithId, iid, useWorkItemFeatures: false },
+        variables: { fullPath: fullPathWithId, iid },
       });
 
       if (widgetName == null) return queryResult.data.namespace.workItem;
 
-      return queryResult.data.namespace.workItem.widgets.find(({ type }) => type === widgetName);
+      return queryResult.data.namespace.workItem.features[camelCase(widgetName)];
     };
 
-    const queryWithFeatures = async (featureName = null) => {
-      const queryResult = await mockApolloClient.query({
-        query: workItemByIidQuery,
-        variables: { fullPath: fullPathWithId, iid, useWorkItemFeatures: true },
-      });
-
-      if (featureName == null) return queryResult.data.namespace.workItem;
-
-      return queryResult.data.namespace.workItem.features[featureName];
+    const workItemQueryResponse = () => {
+      const response = createWorkItemQueryResponseWithFeatures();
+      response.data.namespace.workItem.features.customFields = omit(
+        customFieldsWidgetResponseFactory(),
+        'type',
+      );
+      return response;
     };
 
     beforeEach(() => {
@@ -87,24 +85,25 @@ describe('EE work items graphql resolvers', () => {
       });
       mockApollo.clients.defaultClient.cache.writeQuery({
         query: workItemByIidQuery,
-        variables: { fullPath: fullPathWithId, iid, useWorkItemFeatures: true },
-        data: createWorkItemQueryResponseWithFeatures([customFieldsWidgetResponseFactory()]).data,
+        variables: { fullPath: fullPathWithId, iid },
+        data: workItemQueryResponse().data,
       });
 
-      mockApollo.clients.defaultClient.cache.writeQuery({
-        query: workItemByIidQuery,
-        variables: { fullPath: fullPathWithId, iid, useWorkItemFeatures: false },
-        data: createWorkItemQueryResponse([customFieldsWidgetResponseFactory()]).data,
-      });
       mockApolloClient = mockApollo.clients.defaultClient;
     });
 
     describe('title input', () => {
-      it('updates title when added', async () => {
-        await mutate({ title: 'Issue 1' });
+      describe('when added', () => {
+        let queryResult;
 
-        const queryResult = await query();
-        expect(queryResult.title).toBe('Issue 1');
+        beforeEach(async () => {
+          await mutate({ title: 'Issue 1' });
+          queryResult = await query();
+        });
+
+        it('updates title', () => {
+          expect(queryResult.title).toBe('Issue 1');
+        });
       });
 
       it('updates title if it becomes empty', async () => {
@@ -348,78 +347,6 @@ describe('EE work items graphql resolvers', () => {
         const queryResult = await query(WIDGET_TYPE_STATUS);
         expect(queryResult).toMatchObject({
           status: mockWorkItemStatus,
-        });
-      });
-    });
-
-    describe('with useWorkItemFeatures enabled', () => {
-      const mutateWithFeatures = (input) => {
-        return mutate({ useWorkItemFeatures: true, ...input });
-      };
-
-      describe('with healthStatus input', () => {
-        it('updates health status via features', async () => {
-          await mutateWithFeatures({ healthStatus: 'onTrack' });
-
-          const result = await queryWithFeatures('healthStatus');
-          expect(result).toMatchObject({ healthStatus: 'onTrack' });
-        });
-
-        it('clears health status via features', async () => {
-          await mutateWithFeatures({ healthStatus: null });
-
-          const result = await queryWithFeatures('healthStatus');
-          expect(result).toMatchObject({ healthStatus: null });
-        });
-      });
-
-      describe('with iteration input', () => {
-        it('updates iteration via features', async () => {
-          await mutateWithFeatures({ iteration: mockLocalIteration });
-
-          const result = await queryWithFeatures('iteration');
-          expect(result).toMatchObject({ iteration: mockLocalIteration });
-        });
-      });
-
-      describe('with weight input', () => {
-        it('updates weight via features', async () => {
-          await mutateWithFeatures({ weight: 5 });
-
-          const result = await queryWithFeatures('weight');
-          expect(result).toMatchObject({ weight: 5 });
-        });
-
-        it('clears weight via features', async () => {
-          await mutateWithFeatures({ weight: null });
-
-          const result = await queryWithFeatures('weight');
-          expect(result).toMatchObject({ weight: null });
-        });
-
-        it('does not update weight if undefined', async () => {
-          await mutateWithFeatures({ weight: undefined });
-
-          const result = await queryWithFeatures('weight');
-          expect(result).toMatchObject({ weight: 2 });
-        });
-      });
-
-      describe('with status input', () => {
-        it('updates status via features', async () => {
-          await mutateWithFeatures({ status: mockWorkItemStatus });
-
-          const result = await queryWithFeatures('status');
-          expect(result).toMatchObject({ status: mockWorkItemStatus });
-        });
-      });
-
-      describe('with title input', () => {
-        it('still updates title directly on workItem', async () => {
-          await mutateWithFeatures({ title: 'Features Title' });
-
-          const result = await queryWithFeatures();
-          expect(result).toMatchObject({ title: 'Features Title' });
         });
       });
     });

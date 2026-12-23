@@ -28,6 +28,18 @@ export const mockDevopsAdoptionNamespace = {
   namespace: mockNamespace,
 };
 
+export const mockDevopsAdoptionPendingNamespace = {
+  ...mockDevopsAdoptionNamespace,
+  id: 'gid://fake/Analytics::DevopsAdoption::EnabledNamespace/3',
+  latestSnapshot: null,
+  namespace: {
+    __typename: 'Namespace',
+    fullName: 'Pending group',
+    fullPath: 'pending-group',
+    id: 'gid://fake/Group/102',
+  },
+};
+
 export const mockDevopsOverviewChartResponse = {
   data: {
     devopsAdoptionEnabledNamespaces: {

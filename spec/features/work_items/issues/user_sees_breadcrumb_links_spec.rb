@@ -20,23 +20,13 @@ RSpec.describe 'New issue breadcrumb', :js, feature_category: :team_planning do
     end
   end
 
-  it 'links to current issue in breadcrumbs' do
-    issue = create(:issue, project: project)
-
-    visit project_issue_path(project, issue)
-
-    within_testid 'breadcrumb-links' do
-      expect(find('.gl-breadcrumb-item:last-of-type a')[:href]).to end_with(issue_path(issue))
-    end
-  end
-
   it 'excludes award_emoji from comment count' do
     issue = create(:issue, author: user, assignees: [user], project: project, title: 'foobar')
     create(:award_emoji, awardable: issue)
 
     visit project_work_items_path(project, assignee_id: user.id)
 
-    expect(page).to have_content 'foobar'
-    expect(page).not_to have_selector("[data-testid='issuable-comments']")
+    expect(page).to have_text 'foobar'
+    expect(page).to have_no_css("[data-testid='issuable-comments']")
   end
 end

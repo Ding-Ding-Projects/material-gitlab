@@ -45,8 +45,11 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
     )
   end
 
+  let_it_be(:impersonation_token) do
+    create(:personal_access_token, :impersonation, user: user, name: 'Impersonation token')
+  end
+
   before do
-    stub_feature_flags(granular_personal_access_tokens: true)
     sign_in(user)
     visit user_settings_personal_access_tokens_path
   end
@@ -57,8 +60,9 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
       expect(page).to have_text(expiring_token.name)
       expect(page).to have_text(legacy_active_token.name)
 
-      expect(page).not_to have_text(revoked_token.name)
-      expect(page).not_to have_text(expired_token.name)
+      expect(page).to have_no_text(revoked_token.name)
+      expect(page).to have_no_text(expired_token.name)
+      expect(page).to have_no_text(impersonation_token.name)
     end
   end
 
@@ -120,24 +124,24 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
         'Expired tokens'
       )
 
-      expect(stat_card('Active tokens')).to have_selector('[data-testid="stat-value"]', text: '3')
-      expect(stat_card('Tokens expiring in 2 weeks')).to have_selector('[data-testid="stat-value"]', text: '1')
-      expect(stat_card('Revoked tokens')).to have_selector('[data-testid="stat-value"]', text: '1')
-      expect(stat_card('Expired tokens')).to have_selector('[data-testid="stat-value"]', text: '1')
+      expect(stat_card('Active tokens')).to have_css('[data-testid="stat-value"]', text: '3')
+      expect(stat_card('Tokens expiring in 2 weeks')).to have_css('[data-testid="stat-value"]', text: '1')
+      expect(stat_card('Revoked tokens')).to have_css('[data-testid="stat-value"]', text: '1')
+      expect(stat_card('Expired tokens')).to have_css('[data-testid="stat-value"]', text: '1')
     end
 
     it 'applies the revoked filter' do
       within(stat_card('Revoked tokens')) { click_button 'Filter list' }
 
       expect(page).to have_text(revoked_token.name)
-      expect(page).not_to have_text(active_token.name)
+      expect(page).to have_no_text(active_token.name)
     end
 
     it 'applies the expired filter' do
       within(stat_card('Expired tokens')) { click_button 'Filter list' }
 
       expect(page).to have_text(expired_token.name)
-      expect(page).not_to have_text(active_token.name)
+      expect(page).to have_no_text(active_token.name)
     end
   end
 
@@ -151,7 +155,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
       find('.gl-search-box-by-click-search-button').click
 
       expect(page).to have_text(revoked_token.name)
-      expect(page).not_to have_text(active_token.name)
+      expect(page).to have_no_text(active_token.name)
     end
 
     it 'shows inactive tokens when the `state=inactive` filter is applied' do
@@ -164,7 +168,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
 
       expect(page).to have_text(expired_token.name)
       expect(page).to have_text(revoked_token.name)
-      expect(page).not_to have_text(active_token.name)
+      expect(page).to have_no_text(active_token.name)
     end
 
     it 'shows results when a free-text search term is added' do
@@ -172,7 +176,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
       send_keys(expiring_token.name, :enter, :enter)
 
       expect(page).to have_text(expiring_token.name)
-      expect(page).not_to have_text(active_token.name)
+      expect(page).to have_no_text(active_token.name)
     end
 
     it 'persists the current filter into the URL query string' do
@@ -277,7 +281,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
       end
 
       expect(page).to have_text('The token was revoked successfully.')
-      expect(page).not_to have_text(active_token.name)
+      expect(page).to have_no_text(active_token.name)
     end
 
     it 'rotates a token through the confirmation modal' do
@@ -292,6 +296,20 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
       expect(page).to have_text('Make sure you copy your token - you won\'t be able to access it again.')
     end
 
+    it 'keeps the token lifetime, starting today, when rotating', :aggregate_failures do
+      aged_token = create(:granular_pat, user: user, name: 'Aged PAT', created_at: 10.days.ago,
+        expires_at: 20.days.from_now)
+      visit user_settings_personal_access_tokens_path
+
+      open_row_actions(aged_token.name)
+      click_button 'Rotate'
+      within_modal { click_button 'Rotate' }
+
+      expect(page).to have_text('Make sure you copy your token - you won\'t be able to access it again.')
+      expect(PersonalAccessToken.find_by(previous_personal_access_token_id: aged_token.id).expires_at)
+        .to eq(30.days.from_now.to_date)
+    end
+
     it 'shows the duplicate action only for granular tokens' do
       open_row_actions(active_token.name)
       expect(page).to have_button('Duplicate')
@@ -299,7 +317,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > tokens table',
       page.send_keys(:escape)
 
       open_row_actions(legacy_active_token.name)
-      expect(page).not_to have_button('Duplicate')
+      expect(page).to have_no_button('Duplicate')
     end
   end
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::ScanProfiles::DeleteScanProfilesWorker, feature_category: :security_policy_management do
+RSpec.describe Security::ScanProfiles::DeleteScanProfilesWorker, feature_category: :security_testing_configuration do
   let(:worker) { described_class.new }
 
   describe '#perform' do

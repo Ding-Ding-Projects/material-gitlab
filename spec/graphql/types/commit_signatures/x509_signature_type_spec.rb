@@ -9,6 +9,13 @@ RSpec.describe GitlabSchema.types['X509Signature'], feature_category: :source_co
 
   specify { expect(described_class).to include(Types::CommitSignatureInterface) }
 
+  it 'requires read_commit_signature on the project from a granular token', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:permissions]).to eq(%w[read_commit_signature])
+    expect(directive.arguments[:boundary_type]).to eq('project')
+  end
+
   it 'contains attributes related to X.509 signatures' do
     expect(described_class).to have_graphql_fields(
       :user, :verification_status, :commit_sha, :project,

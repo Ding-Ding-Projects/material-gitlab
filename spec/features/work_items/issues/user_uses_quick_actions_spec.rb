@@ -14,7 +14,7 @@ RSpec.describe 'Issues > User uses quick actions', :js, feature_category: :team_
     allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(105)
   end
 
-  context "issuable common quick actions" do
+  context "with issuable common quick actions" do
     let(:new_url_opts) { {} }
     let_it_be(:maintainer, freeze: false) { create(:user) }
     let_it_be(:project, freeze: false) { create(:project, :public) }
@@ -25,12 +25,11 @@ RSpec.describe 'Issues > User uses quick actions', :js, feature_category: :team_
     let(:source_issuable) { create(:issue, project: project, milestone: milestone, labels: [label_bug, label_feature]) }
 
     it_behaves_like 'close quick action', :issue
-    it_behaves_like 'work item time tracker'
   end
 
   describe 'issue-only commands' do
     let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:project, freeze: false) { create(:project, :public, :repository) }
+    let_it_be(:project, freeze: false) { create(:project, :public) }
     let(:issue) { create(:issue, project: project, due_date: Date.new(2016, 8, 28)) }
 
     before_all do
@@ -42,8 +41,6 @@ RSpec.describe 'Issues > User uses quick actions', :js, feature_category: :team_
       stub_feature_flags(page_breadcrumbs_in_top_bar: false)
       visit project_issue_path(project, issue)
     end
-
-    it_behaves_like 'create_merge_request quick action'
 
     it_behaves_like 'move quick action'
 

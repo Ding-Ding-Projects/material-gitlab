@@ -44,13 +44,16 @@ module LooseForeignKeys
               elsif update_column_to?
                 update_target_column_query
               else
-                logger.error("Invalid on_delete argument: #{loose_foreign_key_definition.on_delete}")
+                logger.error(
+                  message: "Invalid on_delete argument",
+                  on_delete: loose_foreign_key_definition.on_delete.to_s
+                )
                 return ""
               end
 
       quoted_fk_col = connection.quote_column_name(loose_foreign_key_definition.column)
       unless query.include?(%(= "parent".#{quoted_fk_col}))
-        logger.error("FATAL: foreign key condition is missing from the generated query: #{query}")
+        logger.error(message: "FATAL: foreign key condition is missing from the generated query", query: query)
         return ""
       end
 
@@ -81,7 +84,7 @@ module LooseForeignKeys
       query.table(quoted_table_name)
       query.set([[arel_table[loose_foreign_key_definition.column], nil]])
 
-      add_in_query_with_limit(query, UPDATE_LIMIT)
+      add_in_query_with_limit(query, update_limit)
     end
 
     def update_target_column_query
@@ -92,7 +95,11 @@ module LooseForeignKeys
       query.set([[arel_table[column], value]])
 
       columns = Arel::Nodes::Grouping.new(primary_keys)
-      query.where(columns.in(in_query_with_limit(UPDATE_LIMIT, exclude_condition: [column, value]))).to_sql
+      query.where(columns.in(in_query_with_limit(update_limit, exclude_condition: [column, value]))).to_sql
+    end
+
+    def update_limit
+      loose_foreign_key_definition.options[:update_limit] || UPDATE_LIMIT
     end
 
     # IN query with one or composite primary key
@@ -114,14 +121,14 @@ module LooseForeignKeys
     #   [FOR UPDATE SKIP LOCKED]
     # ) lateral_rows
     # LIMIT N
-    def in_query_with_limit(limit, exclude_condition: nil)
+    def in_query_with_limit(limit, exclude_condition: nil, columns: primary_keys.map(&:name))
       fk_col = loose_foreign_key_definition.column
       parent_table = Arel::Table.new('parent')
       lateral_table = Arel::Table.new('lateral_rows')
 
       inner = Arel::SelectManager.new
       inner.from(quoted_table_name)
-      inner.projections = primary_keys
+      inner.projections = columns.map { |column| arel_table[column] }
       inner.where(arel_table[fk_col].eq(parent_table[fk_col]))
       loose_foreign_key_definition.options[:conditions]&.each do |condition|
         inner.where(arel_table[condition[:column]].eq(condition[:value]))
@@ -140,7 +147,7 @@ module LooseForeignKeys
 
       outer = Arel::SelectManager.new
       outer.from(Arel.sql("(#{values_list.to_sql}) AS parent(#{quoted_fk_col}), LATERAL (#{inner.to_sql}) lateral_rows"))
-      outer.projections = primary_keys.map { |pk| lateral_table[pk.name] }
+      outer.projections = columns.map { |column| lateral_table[column] }
       outer.take(limit)
       outer
     end

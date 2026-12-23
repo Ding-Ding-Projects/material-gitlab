@@ -9,13 +9,12 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
     let(:permission) { true }
 
     before do
-      allow(helper).to receive(:current_user).and_return(user)
-      allow(helper).to receive(:can?).and_return(permission)
+      allow(helper).to receive_messages(current_user: user, can?: permission)
       stub_commonmark_sourcepos_disabled
     end
 
     context 'for an issue' do
-      let(:issue) { create(:issue, author: user, description: 'issue text') }
+      let_it_be_with_reload(:issue) { create(:issue, author: user, description: 'issue text') }
 
       before do
         allow(issue.project).to receive(:licensed_feature_available?).and_return(true)
@@ -38,7 +37,7 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
       context 'when custom status is available' do
         let_it_be(:group) { create(:group) }
         let_it_be(:project) { create(:project, group: group) }
-        let(:issue) { create(:issue, author: user, project: project) }
+        let_it_be_with_reload(:issue) { create(:issue, author: user, project: project) }
 
         before do
           stub_licensed_features(work_item_status: true)
@@ -65,15 +64,14 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
       end
 
       describe '#promotedToEpicUrl' do
-        let(:issue) { create(:issue, author: user) }
-        let(:epic) { create(:epic, author: user) }
+        let_it_be(:epic) { create(:epic, author: user) }
 
         before do
           assign(:project, issue.project)
         end
 
         context 'when issue is promoted' do
-          let(:issue) { create(:issue, promoted_to_epic: epic, author: user) }
+          let_it_be_with_reload(:issue) { create(:issue, promoted_to_epic: epic, author: user) }
 
           it 'returns url' do
             expect(helper.issuable_initial_data(issue)[:promotedToEpicUrl]).to eq(group_epic_url(epic.group, epic))
@@ -106,12 +104,16 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
         allow(helper).to receive(:safe_params).and_return(params)
       end
 
-      context 'default state' do
+      context 'in default state' do
         it 'returns the correct data' do
           @project = issue.project
 
           expect(helper.issuable_initial_data(issue)).to include(uploadMetricsFeatureAvailable: "false")
-          expect(helper.issuable_initial_data(issue)).to include(canUpdateTimelineEvent: permission)
+          expect(helper.issuable_initial_data(issue)).to include(
+            canCreateTimelineEvent: permission,
+            canUpdateTimelineEvent: permission,
+            canDeleteTimelineEvent: permission
+          )
         end
       end
 
@@ -130,7 +132,7 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
   end
 
   describe '#new_comment_template_paths' do
-    let_it_be(:group) { create(:group) }
+    let(:group) { build_stubbed(:group) }
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
@@ -138,7 +140,7 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
 
     context 'when user does not have permission' do
       before do
-        allow(helper).to receive(:can?).with(user, :create_saved_replies, group).and_return(false)
+        allow(helper).to receive(:can?).with(user, :create_saved_reply, group).and_return(false)
       end
 
       it { expect(helper.new_comment_template_paths(group).size).to eq(1) }
@@ -146,7 +148,7 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
 
     context 'when user has permission' do
       before do
-        allow(helper).to receive(:can?).with(user, :create_saved_replies, group).and_return(true)
+        allow(helper).to receive(:can?).with(user, :create_saved_reply, group).and_return(true)
       end
 
       it 'returns array with group comment templates path' do
@@ -159,12 +161,12 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
     end
 
     context 'with project' do
-      let_it_be(:project) { create(:project) }
+      let(:project) { build_stubbed(:project) }
 
       context 'when user does not have permission' do
         before do
-          allow(helper).to receive(:can?).with(user, :create_saved_replies, group).and_return(false)
-          allow(helper).to receive(:can?).with(user, :create_saved_replies, project).and_return(false)
+          allow(helper).to receive(:can?).with(user, :create_saved_reply, group).and_return(false)
+          allow(helper).to receive(:can?).with(user, :create_saved_reply, project).and_return(false)
         end
 
         it { expect(helper.new_comment_template_paths(group, project).size).to eq(1) }
@@ -172,8 +174,8 @@ RSpec.describe IssuablesHelper, feature_category: :team_planning do
 
       context 'when user has permission' do
         before do
-          allow(helper).to receive(:can?).with(user, :create_saved_replies, group).and_return(true)
-          allow(helper).to receive(:can?).with(user, :create_saved_replies, project).and_return(true)
+          allow(helper).to receive(:can?).with(user, :create_saved_reply, group).and_return(true)
+          allow(helper).to receive(:can?).with(user, :create_saved_reply, project).and_return(true)
         end
 
         it 'returns array with project comment templates path' do

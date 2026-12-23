@@ -9,6 +9,7 @@ import CodeBlockFilePath from './code_block_file_path.vue';
 import VariablesOverrideList from './variables_override_list.vue';
 
 export default {
+  name: 'PipelineExecutionActionSection',
   components: {
     CodeBlockFilePath,
     VariablesOverrideList,

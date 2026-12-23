@@ -2,14 +2,14 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Memory::DiagnosticReportsLogger do
-  subject { described_class.new('/dev/null') }
+RSpec.describe Gitlab::Memory::DiagnosticReportsLogger, feature_category: :durability_metrics do
+  subject(:logger) { described_class.new('/dev/null') }
 
   let(:now) { Time.current }
 
   describe '#format_message' do
     it 'formats incoming hash properly' do
-      output = subject.format_message('INFO', now, 'test', { hello: 1 })
+      output = logger.format_message('INFO', now, 'test', { hello: 1 })
       # Disabling the cop because it is not relevant, we encode with `JSON.generate`. Allows `fast_spec_helper`.
       data = JSON.parse(output) # rubocop: disable Gitlab/Json
 

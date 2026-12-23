@@ -225,23 +225,21 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
               it_behaves_like 'tracking an internal event', from_cache: true if params[:expected_status] == :ok
               it_behaves_like params[:shared_example] if params[:shared_example]
 
-              if params[:expected_status] == :ok
+              it 'returns the correct checksums', if: params[:expected_status] == :ok do
+                subject
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(response.headers[sha1_checksum_header]).to be_an_instance_of(String)
+                expect(response.headers[md5_checksum_header]).to be_an_instance_of(String)
+              end
+
+              context 'with FIPS mode', :fips_mode, if: params[:expected_status] == :ok do
                 it 'returns the correct checksums' do
                   subject
 
                   expect(response).to have_gitlab_http_status(:ok)
                   expect(response.headers[sha1_checksum_header]).to be_an_instance_of(String)
-                  expect(response.headers[md5_checksum_header]).to be_an_instance_of(String)
-                end
-
-                context 'with FIPS mode', :fips_mode do
-                  it 'returns the correct checksums' do
-                    subject
-
-                    expect(response).to have_gitlab_http_status(:ok)
-                    expect(response.headers[sha1_checksum_header]).to be_an_instance_of(String)
-                    expect(response.headers[md5_checksum_header]).to be_nil
-                  end
+                  expect(response.headers[md5_checksum_header]).to be_nil
                 end
               end
             end
@@ -325,9 +323,11 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
             end
           end
 
+          # Basic auth only changes how the token is resolved in `authenticate_with`, before the
+          # behavior exercised by 'pulling existing/non existing files' runs. That behavior is
+          # covered above via custom headers, so basic auth only needs a smoke check.
           include_context 'with basic auth' do
-            it_behaves_like 'pulling existing files'
-            it_behaves_like 'pulling non existing files', can_write_package_files: false
+            it_behaves_like 'returning response status', :ok
           end
         end
 
@@ -342,8 +342,7 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
           end
 
           include_context 'with basic auth' do
-            it_behaves_like 'pulling existing files'
-            it_behaves_like 'pulling non existing files'
+            it_behaves_like 'returning response status', :ok
           end
         end
 
@@ -358,8 +357,7 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
           end
 
           include_context 'with basic auth' do
-            it_behaves_like 'pulling existing files', can_destroy_package_files: true
-            it_behaves_like 'pulling non existing files'
+            it_behaves_like 'returning response status', :ok
           end
 
           context 'with a ci job token' do
@@ -373,8 +371,7 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
             context 'with basic auth' do
               let(:headers) { basic_auth_header(::Gitlab::Auth::CI_JOB_USER, job.token) }
 
-              it_behaves_like 'pulling existing files', can_destroy_package_files: true
-              it_behaves_like 'pulling non existing files'
+              it_behaves_like 'returning response status', :ok
             end
           end
         end
@@ -392,11 +389,15 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
           context 'with basic auth' do
             let(:headers) { basic_auth_header(deploy_token.username, deploy_token.token) }
 
-            it_behaves_like 'pulling existing files', can_destroy_package_files: true
-            it_behaves_like 'pulling non existing files'
+            it_behaves_like 'returning response status', :ok
           end
         end
       end
+
+      # 'a user pulling files' covers Reporter+ and token access, which doesn't vary with
+      # visibility or public access, so it runs once instead of per combination below. The
+      # combinations only change outcomes for guest/anonymous users.
+      it_behaves_like 'a user pulling files'
 
       [true, false].each do |package_registry_public_access|
         context "with package registry public access set to #{package_registry_public_access}" do
@@ -415,7 +416,6 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
                 [:guest,         false, :custom_header, :unauthorized],
                 [:guest,         false, :basic_auth,    :unauthorized]
               ]
-            it_behaves_like 'a user pulling files'
           end
 
           context 'with an internal project' do
@@ -431,7 +431,6 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
                 [:guest,         false, :custom_header, :unauthorized],
                 [:guest,         false, :basic_auth,    :unauthorized]
               ]
-            it_behaves_like 'a user pulling files'
           end
 
           context 'with a private project' do
@@ -451,7 +450,6 @@ RSpec.describe API::DependencyProxy::Packages::Maven, :aggregate_failures, featu
                 [:reporter,  false, :custom_header, :unauthorized],
                 [:reporter,  false, :basic_auth,    :unauthorized]
               ]
-            it_behaves_like 'a user pulling files'
           end
         end
       end

@@ -5,9 +5,9 @@ require 'spec_helper'
 RSpec.describe 'Resend notification to the reassigned user of an import source user', feature_category: :importers do
   include GraphqlHelpers
 
-  let_it_be(:owner) { create(:user) }
-  let_it_be(:maintainer) { create(:user) }
   let_it_be(:group) { create(:group) }
+  let_it_be(:owner) { create(:user, owner_of: group) }
+  let_it_be(:maintainer) { create(:user, maintainer_of: group) }
   let(:current_user) { owner }
   let(:import_source_user) { create(:import_source_user, :awaiting_approval, namespace: group) }
 
@@ -34,11 +34,6 @@ RSpec.describe 'Resend notification to the reassigned user of an import source u
 
   let(:mutation_response) { graphql_mutation_response(:import_source_user_resend_notification) }
 
-  before_all do
-    group.add_owner(owner)
-    group.add_maintainer(maintainer)
-  end
-
   context 'when user is authorized' do
     it 'resends notification and does not change status', :aggregate_failures do
       expect(Notify).to receive_message_chain(:import_source_user_reassign, :deliver_later)
@@ -48,6 +43,12 @@ RSpec.describe 'Resend notification to the reassigned user of an import source u
       import_source_user = mutation_response['importSourceUser']
 
       expect(import_source_user['status']).to eq('AWAITING_APPROVAL')
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_placeholder_reassignment do
+      let(:user) { owner }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
   end
 

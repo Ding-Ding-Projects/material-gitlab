@@ -3,12 +3,7 @@
 require "spec_helper"
 
 RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
 
   let(:repository) { project.repository.raw }
 
@@ -35,7 +30,7 @@ RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
       it { expect(tag.name).to eq("v1.1.1") }
       it { expect(tag.target).to eq("8f03acbcd11c53d9c9468078f32a2622005a4841") }
       it { expect(tag.dereferenced_target.sha).to eq("189a6c924013fc3fe40d6f1ec1dc20214183bc97") }
-      it { expect(tag.message).to eq("x509 signed tag\n" + X509Helpers::User1.signed_tag_signature.chomp) }
+      it { expect(tag.message).to eq("x509 signed tag\n#{X509Helpers::User1.signed_tag_signature.chomp}") }
       it { expect(tag.has_signature?).to be_truthy }
       it { expect(tag.signature_type).to eq(:X509) }
       it { expect(tag.signature).not_to be_nil }
@@ -108,33 +103,33 @@ RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
   describe '.get_message' do
     let(:tag_ids) { %w[f4e6814c3e4e7a0de82a9e7cd20c626cc963a2f8 8f03acbcd11c53d9c9468078f32a2622005a4841] }
 
-    subject do
+    subject(:tag_result) do
       tag_ids.map { |id| described_class.get_message(repository, id) }
     end
 
     it 'gets tag messages' do
-      expect(subject[0]).to eq("Release\n")
-      expect(subject[1]).to eq("x509 signed tag\n" + X509Helpers::User1.signed_tag_signature)
+      expect(tag_result[0]).to eq("Release\n")
+      expect(tag_result[1]).to eq("x509 signed tag\n#{X509Helpers::User1.signed_tag_signature}")
     end
 
     it 'gets messages in one batch', :request_store do
       other_repository = double(:repository)
       described_class.get_message(other_repository, tag_ids.first)
 
-      expect { subject.map(&:itself) }.to change { Gitlab::GitalyClient.get_request_count }.by(1)
+      expect { tag_result.map(&:itself) }.to change { Gitlab::GitalyClient.get_request_count }.by(1)
     end
   end
 
   describe '.extract_signature_lazily' do
     let(:project) { create(:project, :repository) }
 
-    subject { described_class.extract_signature_lazily(project.repository, tag_id).itself }
+    subject(:tag_result) { described_class.extract_signature_lazily(project.repository, tag_id).itself }
 
     context 'when the tag is signed' do
       let(:tag_id) { project.repository.find_tag('v1.1.1').id }
 
       it 'returns signature and signed text' do
-        signature, signed_text = subject
+        signature, signed_text = tag_result
 
         expect(signature).to eq(X509Helpers::User1.signed_tag_signature.chomp)
         expect(signature).to be_a_binary_string
@@ -147,7 +142,7 @@ RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
       let(:tag_id) { project.repository.find_tag('v1.0.0').id }
 
       it 'returns empty signature and message as signed text' do
-        signature, signed_text = subject
+        signature, signed_text = tag_result
 
         expect(signature).to be_empty
         expect(signed_text).to eq(X509Helpers::User1.unsigned_tag_base_data)
@@ -159,7 +154,7 @@ RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
       let(:tag_id) { Gitlab::Git::SHA1_BLANK_SHA }
 
       it 'raises GRPC::Internal' do
-        expect { subject }.to raise_error(GRPC::Internal)
+        expect { tag_result }.to raise_error(GRPC::Internal)
       end
     end
 
@@ -167,7 +162,7 @@ RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
       let(:tag_id) { '4b4918a572fa86f9771e5ba40fbd48e' }
 
       it 'raises GRPC::Internal' do
-        expect { subject }.to raise_error(GRPC::Internal)
+        expect { tag_result }.to raise_error(GRPC::Internal)
       end
     end
 
@@ -194,12 +189,31 @@ RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
     end
   end
 
+  describe 'tag from a hash' do
+    let(:target_commit) { project.repository.commit }
+    let(:tag) do
+      described_class.new(repository, {
+        name: 'v1.0.0',
+        target: 'f4e6814c3e4e7a0de82a9e7cd20c626cc963a2f8',
+        target_commit: target_commit,
+        message: 'Release'
+      })
+    end
+
+    it 'assigns each serialized key', :aggregate_failures do
+      expect(tag.name).to eq('v1.0.0')
+      expect(tag.target).to eq('f4e6814c3e4e7a0de82a9e7cd20c626cc963a2f8')
+      expect(tag.target_commit).to eq(target_commit)
+      expect(tag.message).to eq('Release')
+    end
+  end
+
   describe 'tag into from Gitaly tag' do
-    context 'message_size != message.size' do
+    context 'when message_size != message.size' do
       let(:gitaly_tag) { build(:gitaly_tag, message: ''.b, message_size: message_size) }
       let(:tag) { described_class.new(repository, gitaly_tag) }
 
-      context 'message_size less than threshold' do
+      context 'when message_size is less than threshold' do
         let(:message_size) { 123 }
 
         it 'fetches tag message separately' do
@@ -209,7 +223,7 @@ RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
         end
       end
 
-      context 'message_size greater than threshold' do
+      context 'when message_size is greater than threshold' do
         let(:message_size) { described_class::MAX_TAG_MESSAGE_DISPLAY_SIZE + 1 }
 
         it 'returns a notice about message size' do
@@ -240,15 +254,34 @@ RSpec.describe Gitlab::Git::Tag, feature_category: :source_code_management do
   end
 
   describe "#cache_key" do
-    subject { repository.tags.first }
+    subject(:tag_result) { repository.tags.first }
 
     it "returns a cache key that changes based on changeable values" do
-      expect(subject).to receive(:name).and_return("v1.0.0")
-      expect(subject).to receive(:message).and_return("Initial release")
+      expect(tag_result).to receive(:name).and_return("v1.0.0")
+      expect(tag_result).to receive(:message).and_return("Initial release")
 
-      digest = Digest::SHA1.hexdigest(["v1.0.0", "Initial release", subject.target, subject.target_commit.sha].join)
+      digest = Digest::SHA1.hexdigest(
+        ["v1.0.0", "Initial release", tag_result.target, tag_result.target_commit.sha].join
+      )
 
-      expect(subject.cache_key).to eq("tag:#{digest}")
+      expect(tag_result.cache_key).to eq("tag:#{digest}")
+    end
+
+    context 'when target_commit is nil' do
+      subject(:tag_result) do
+        described_class.new(repository, {
+          name: 'v1.0.0',
+          target: 'f4e6814c3e4e7a0de82a9e7cd20c626cc963a2f8',
+          target_commit: nil,
+          message: 'Release'
+        })
+      end
+
+      it 'builds the key without a target commit SHA' do
+        digest = Digest::SHA1.hexdigest(['v1.0.0', 'Release', 'f4e6814c3e4e7a0de82a9e7cd20c626cc963a2f8'].join)
+
+        expect(tag_result.cache_key).to eq("tag:#{digest}")
+      end
     end
   end
 

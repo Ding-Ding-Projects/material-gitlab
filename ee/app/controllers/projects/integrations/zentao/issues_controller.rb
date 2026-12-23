@@ -53,7 +53,9 @@ module Projects
         end
 
         def check_feature_enabled!
-          render_404 unless ::Integrations::Zentao.issues_license_available?(project) && project.zentao_integration&.active?
+          return if ::Integrations::Zentao.issues_license_available?(project) && project.zentao_integration&.active?
+
+          render_404
         end
 
         def render_error(exception)

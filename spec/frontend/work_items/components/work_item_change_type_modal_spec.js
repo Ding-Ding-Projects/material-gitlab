@@ -1,20 +1,26 @@
 import { GlFormSelect, GlModal } from '@gitlab/ui';
+import { cloneDeep } from 'lodash-es';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { visitUrl } from '~/lib/utils/url_utility';
 import waitForPromises from 'helpers/wait_for_promises';
 
 import WorkItemChangeTypeModal from '~/work_items/components/work_item_change_type_modal.vue';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 import convertWorkItemMutation from '~/work_items/graphql/work_item_convert.mutation.graphql';
 import getWorkItemDesignListQuery from '~/work_items/components/design_management/graphql/design_collection.query.graphql';
+import workItemCrmContactsQuery from '~/work_items/graphql/work_item_crm_contacts.query.graphql';
 import {
   WORK_ITEM_TYPE_NAME_EPIC,
+  WORK_ITEM_TYPE_NAME_INCIDENT,
   WORK_ITEM_TYPE_NAME_ISSUE,
+  WORK_ITEM_TYPE_NAME_KEY_RESULT,
   WORK_ITEM_TYPE_NAME_TASK,
   WORK_ITEM_WIDGETS_NAME_MAP,
+  WIDGET_TYPE_CRM_CONTACTS,
 } from '~/work_items/constants';
 
 import {
@@ -23,8 +29,15 @@ import {
   workItemChangeTypeWidgets,
   workItemQueryResponse,
   workItemWithEpicParentQueryResponse,
+  workItemCrmContactsResponseFactory,
+  mockCrmContacts,
 } from '../mock_data';
-import { designCollectionResponse, mockDesign } from './design_management/mock_data';
+import { designCollectionFeaturesResponse, mockDesign } from './design_management/mock_data';
+
+jest.mock('~/lib/utils/url_utility', () => ({
+  ...jest.requireActual('~/lib/utils/url_utility'),
+  visitUrl: jest.fn(),
+}));
 
 describe('WorkItemChangeTypeModal component', () => {
   Vue.use(VueApollo);
@@ -67,24 +80,33 @@ describe('WorkItemChangeTypeModal component', () => {
     },
   };
 
-  const noDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionResponse([]));
-  const oneDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionResponse([mockDesign]));
+  const noDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionFeaturesResponse([]));
+  const oneDesignQueryHandler = jest
+    .fn()
+    .mockResolvedValue(designCollectionFeaturesResponse([mockDesign]));
+
+  const defaultCrmContactsQueryHandler = jest
+    .fn()
+    .mockResolvedValue(workItemCrmContactsResponseFactory({ crmContacts: [] }));
 
   const createComponent = ({
     hasParent = false,
     hasChildren = false,
-    widgets = [],
+    features = null,
     workItemType = WORK_ITEM_TYPE_NAME_TASK,
     namespaceQueryHandler = typesQuerySuccessHandler,
     convertWorkItemMutationHandler = convertWorkItemMutationSuccessHandler,
     designQueryHandler = noDesignQueryHandler,
+    crmContactsQueryHandler = defaultCrmContactsQueryHandler,
     hasSubepicsFeature = true,
+    getWorkItemTypeConfiguration = jest.fn(),
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemChangeTypeModal, {
       apolloProvider: createMockApollo([
         [namespaceWorkItemTypesQuery, namespaceQueryHandler],
         [convertWorkItemMutation, convertWorkItemMutationHandler],
         [getWorkItemDesignListQuery, designQueryHandler],
+        [workItemCrmContactsQuery, crmContactsQueryHandler],
       ]),
       propsData: {
         workItemId: 'gid://gitlab/WorkItem/1',
@@ -92,13 +114,14 @@ describe('WorkItemChangeTypeModal component', () => {
         workItemIid: '1',
         hasParent,
         hasChildren,
-        widgets,
+        features,
         workItemType,
         allowedChildTypes: [{ name: WORK_ITEM_TYPE_NAME_TASK }],
       },
+      mocks: { $toast: { show: jest.fn() } },
       provide: {
         hasSubepicsFeature,
-        getWorkItemTypeConfiguration: jest.fn(),
+        getWorkItemTypeConfiguration,
       },
     });
   };
@@ -134,74 +157,170 @@ describe('WorkItemChangeTypeModal component', () => {
   });
 
   describe('work item type change tests', () => {
-    it.each`
-      scenario                                    | widgets                                                      | hasSubepicsFeature | btnDisabled | parentType
-      ${'epic parent with subepics enabled'}      | ${workItemWithEpicParentQueryResponse.data.workItem.widgets} | ${true}            | ${false}    | ${''}
-      ${'epic parent with subepics disabled'}     | ${workItemWithEpicParentQueryResponse.data.workItem.widgets} | ${false}           | ${true}     | ${'Epic'}
-      ${'non-epic parent with subepics enabled'}  | ${workItemQueryResponse.data.workItem.widgets}               | ${true}            | ${true}     | ${'Issue'}
-      ${'non-epic parent with subepics disabled'} | ${workItemQueryResponse.data.workItem.widgets}               | ${false}           | ${true}     | ${'Issue'}
-    `('$scenario', async ({ widgets, hasSubepicsFeature, btnDisabled, parentType }) => {
-      createComponent({
-        hasParent: true,
-        widgets,
-        hasSubepicsFeature,
+    describe('when converting to a non-epic type, even with a parent and no subepics feature', () => {
+      beforeEach(async () => {
+        createComponent({
+          workItemType: WORK_ITEM_TYPE_NAME_INCIDENT,
+          hasParent: true,
+          features: workItemQueryResponse.data.workItem.features,
+          hasSubepicsFeature: false,
+        });
+
+        await waitForPromises();
+
+        findGlFormSelect().vm.$emit('change', issueTypeId);
+
+        await nextTick();
       });
 
-      await waitForPromises();
-
-      findGlFormSelect().vm.$emit('change', issueTypeId);
-
-      await nextTick();
-
-      const hasWarning = parentType !== '';
-      expect(findWarningAlert().exists()).toBe(hasWarning);
-      if (hasWarning) {
-        const warningText = `Parent item type ${parentType} is not supported on Issue. Remove the parent item to change type.`;
-        expect(findWarningAlert().text()).toBe(warningText);
-      }
-      expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(btnDisabled);
+      it('does not warn or disable the button', () => {
+        expect(findWarningAlert().exists()).toBe(false);
+        expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(false);
+      });
     });
-  });
 
-  it('does not allow to change type and disables `Change type` button when the work item has child items', async () => {
-    createComponent({ workItemType: WORK_ITEM_TYPE_NAME_ISSUE, hasChildren: true });
+    describe.each`
+      scenario                                    | features                                                      | hasSubepicsFeature | btnDisabled | parentType
+      ${'epic parent with subepics enabled'}      | ${workItemWithEpicParentQueryResponse.data.workItem.features} | ${true}            | ${false}    | ${''}
+      ${'epic parent with subepics disabled'}     | ${workItemWithEpicParentQueryResponse.data.workItem.features} | ${false}           | ${true}     | ${'epic'}
+      ${'non-epic parent with subepics enabled'}  | ${workItemQueryResponse.data.workItem.features}               | ${true}            | ${false}    | ${''}
+      ${'non-epic parent with subepics disabled'} | ${workItemQueryResponse.data.workItem.features}               | ${false}           | ${true}     | ${'issue'}
+    `(
+      'when promoting to Epic with $scenario',
+      ({ features, hasSubepicsFeature, btnDisabled, parentType }) => {
+        beforeEach(async () => {
+          createComponent({
+            workItemType: WORK_ITEM_TYPE_NAME_INCIDENT,
+            hasParent: true,
+            features,
+            hasSubepicsFeature,
+          });
 
-    await waitForPromises();
+          await waitForPromises();
 
-    findGlFormSelect().vm.$emit('change', taskTypeId);
+          findGlFormSelect().vm.$emit('change', epicTypeId);
 
-    await nextTick();
+          await nextTick();
+        });
 
-    expect(findWarningAlert().text()).toBe(
-      'Task does not support the Task child item type. Remove child items to change type.',
+        it('shows the warning and button state', () => {
+          const hasWarning = parentType !== '';
+          expect(findWarningAlert().exists()).toBe(hasWarning);
+          if (hasWarning) {
+            const warningText = `Parent item type ${parentType} is not supported on epic. Remove the parent item to change type.`;
+            expect(findWarningAlert().text()).toBe(warningText);
+          }
+          expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(
+            btnDisabled,
+          );
+        });
+      },
     );
-    expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(true);
+
+    describe.each`
+      targetTypeId   | targetType
+      ${issueTypeId} | ${'issue'}
+      ${epicTypeId}  | ${'epic'}
+    `(
+      'when converting a Task with a parent to $targetType, even with subepics feature enabled',
+      ({ targetTypeId, targetType }) => {
+        beforeEach(async () => {
+          createComponent({
+            workItemType: WORK_ITEM_TYPE_NAME_TASK,
+            hasParent: true,
+            features: workItemQueryResponse.data.workItem.features,
+            hasSubepicsFeature: true,
+          });
+
+          await waitForPromises();
+
+          findGlFormSelect().vm.$emit('change', targetTypeId);
+
+          await nextTick();
+        });
+
+        it('warns and disables the button', () => {
+          expect(findWarningAlert().text()).toBe(
+            `Parent item type issue is not supported on ${targetType}. Remove the parent item to change type.`,
+          );
+          expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(true);
+        });
+      },
+    );
+
+    describe.each`
+      targetTypeId   | targetType
+      ${issueTypeId} | ${'issue'}
+      ${epicTypeId}  | ${'epic'}
+    `(
+      'when converting a Key Result with a parent to $targetType, even with subepics feature enabled',
+      ({ targetTypeId, targetType }) => {
+        beforeEach(async () => {
+          createComponent({
+            workItemType: WORK_ITEM_TYPE_NAME_KEY_RESULT,
+            hasParent: true,
+            features: workItemQueryResponse.data.workItem.features,
+            hasSubepicsFeature: true,
+          });
+
+          await waitForPromises();
+
+          findGlFormSelect().vm.$emit('change', targetTypeId);
+
+          await nextTick();
+        });
+
+        it('warns and disables the button', () => {
+          expect(findWarningAlert().text()).toBe(
+            `Parent item type issue is not supported on ${targetType}. Remove the parent item to change type.`,
+          );
+          expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(true);
+        });
+      },
+    );
   });
 
-  it('falls back to blocking conversion when hasChildren is true but rolledUpCountsByType is missing', async () => {
-    createComponent({
-      workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
-      hasChildren: true,
-      widgets: [
-        {
-          type: 'HIERARCHY',
-          hasChildren: true,
-          // rolledUpCountsByType intentionally omitted to exercise the
-          // conservative fallback path in childrenBlockConversion.
-          parent: null,
-          __typename: 'WorkItemWidgetHierarchy',
-        },
-      ],
+  describe('when the work item has child items', () => {
+    beforeEach(async () => {
+      createComponent({ workItemType: WORK_ITEM_TYPE_NAME_ISSUE, hasChildren: true });
+      await waitForPromises();
+      findGlFormSelect().vm.$emit('change', taskTypeId);
+      await nextTick();
     });
 
-    await waitForPromises();
+    it('does not allow to change type and disables `Change type` button', () => {
+      expect(findWarningAlert().text()).toBe(
+        'Task does not support the Task child item type. Remove child items to change type.',
+      );
+      expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(true);
+    });
+  });
 
-    findGlFormSelect().vm.$emit('change', taskTypeId);
+  describe('when hasChildren is true but rolledUpCountsByType is missing', () => {
+    beforeEach(async () => {
+      createComponent({
+        workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+        hasChildren: true,
+        features: {
+          hierarchy: {
+            type: 'HIERARCHY',
+            hasChildren: true,
+            // rolledUpCountsByType intentionally omitted to exercise the
+            // conservative fallback path in childrenBlockConversion.
+            parent: null,
+            __typename: 'WorkItemWidgetHierarchy',
+          },
+        },
+      });
+      await waitForPromises();
+      findGlFormSelect().vm.$emit('change', taskTypeId);
+      await nextTick();
+    });
 
-    await nextTick();
-
-    expect(findWarningAlert().exists()).toBe(true);
-    expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(true);
+    it('falls back to blocking conversion', () => {
+      expect(findWarningAlert().exists()).toBe(true);
+      expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(true);
+    });
   });
 
   describe('when child items are present and the target type supports them', () => {
@@ -235,7 +354,7 @@ describe('WorkItemChangeTypeModal component', () => {
       createComponent({
         workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
         hasChildren: true,
-        widgets: [hierarchyWithTaskChild],
+        features: { hierarchy: hierarchyWithTaskChild },
       });
 
       await waitForPromises();
@@ -252,7 +371,7 @@ describe('WorkItemChangeTypeModal component', () => {
       createComponent({
         workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
         hasChildren: true,
-        widgets: [hierarchyWithTaskChild],
+        features: { hierarchy: hierarchyWithTaskChild },
       });
 
       await waitForPromises();
@@ -285,58 +404,152 @@ describe('WorkItemChangeTypeModal component', () => {
       expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(false);
     });
 
-    it('shows warning message in case of Contacts widget', async () => {
-      createComponent({
-        workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
-        widgets: [workItemChangeTypeWidgets.CRM_CONTACTS],
+    describe('when widget data comes from features', () => {
+      describe('when CRM contacts must be fetched on demand', () => {
+        describe('when contactsAvailable is false', () => {
+          let queryHandler;
+
+          beforeEach(async () => {
+            queryHandler = jest.fn().mockResolvedValue(
+              workItemCrmContactsResponseFactory({
+                crmContacts: [mockCrmContacts[0]],
+              }),
+            );
+            createComponent({
+              workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+              features: {
+                crmContacts: { type: WIDGET_TYPE_CRM_CONTACTS, contactsAvailable: false },
+              },
+              crmContactsQueryHandler: queryHandler,
+            });
+            await waitForPromises();
+            findGlFormSelect().vm.$emit('change', taskTypeId);
+            await nextTick();
+          });
+
+          it('does not fetch contacts or warn', () => {
+            expect(queryHandler).not.toHaveBeenCalled();
+            expect(findWarningAlert().exists()).toBe(false);
+          });
+        });
+
+        const crmContact = mockCrmContacts[0];
+
+        it.each([
+          ['no associated contacts', [], false],
+          ['an associated contact', [crmContact], true],
+        ])('warns about Contacts: %s', async (_, nodes, warns) => {
+          const response = workItemCrmContactsResponseFactory({
+            crmContacts: nodes,
+          });
+          const queryHandler = jest.fn().mockResolvedValue(response);
+
+          createComponent({
+            workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+            features: { crmContacts: { type: WIDGET_TYPE_CRM_CONTACTS, contactsAvailable: true } },
+            crmContactsQueryHandler: queryHandler,
+          });
+
+          await waitForPromises();
+          await nextTick();
+
+          expect(queryHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+              fullPath: 'gitlab-org/gitlab-test',
+              iid: '1',
+            }),
+          );
+
+          findGlFormSelect().vm.$emit('change', taskTypeId);
+          await nextTick();
+
+          expect(findWarningAlert().exists()).toBe(warns);
+          expect(
+            findWarningAlert().exists() && findWarningAlert().text().includes('Contacts'),
+          ).toBe(warns);
+        });
+      });
+      describe('when the current type has custom fields and the target type does not', () => {
+        const typesWithIssueCustomFields = cloneDeep(namespaceWorkItemTypesQueryResponse);
+        typesWithIssueCustomFields.data.namespace.workItemTypes.nodes
+          .find((type) => type.name === WORK_ITEM_TYPE_NAME_ISSUE)
+          .widgetDefinitions.push({
+            type: 'CUSTOM_FIELDS',
+            __typename: 'WorkItemWidgetDefinitionGeneric',
+          });
+        const customFieldsWidget = (selectedOptions) => ({
+          type: 'CUSTOM_FIELDS',
+          customFieldValues: [
+            {
+              customField: { id: 'gid://gitlab/Issuables::CustomField/1', name: 'Tier' },
+              selectedOptions,
+              __typename: 'WorkItemSelectFieldValue',
+            },
+          ],
+          __typename: 'WorkItemWidgetCustomFields',
+        });
+
+        it('shows warning message naming Custom fields', async () => {
+          createComponent({
+            workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+            namespaceQueryHandler: jest.fn().mockResolvedValue(typesWithIssueCustomFields),
+            features: { customFields: customFieldsWidget([{ id: '1', value: 'Premium' }]) },
+          });
+
+          await waitForPromises();
+
+          expect(findWarningAlert().exists()).toBe(false);
+
+          findGlFormSelect().vm.$emit('change', taskTypeId);
+
+          await nextTick();
+
+          expect(findWarningAlert().text()).toContain('Custom fields');
+        });
       });
 
-      await waitForPromises();
+      it.each`
+        widgetType                              | features                                              | workItemType                 | typeTobeConverted | expectedString
+        ${WORK_ITEM_WIDGETS_NAME_MAP.ITERATION} | ${{ iteration: workItemChangeTypeWidgets.ITERATION }} | ${WORK_ITEM_TYPE_NAME_ISSUE} | ${epicTypeId}     | ${'Iteration'}
+        ${WORK_ITEM_WIDGETS_NAME_MAP.WEIGHT}    | ${{ weight: workItemChangeTypeWidgets.WEIGHT }}       | ${WORK_ITEM_TYPE_NAME_ISSUE} | ${epicTypeId}     | ${'Weight'}
+      `(
+        'shows warning message in case of $widgetType widget',
+        async ({ workItemType, features, typeTobeConverted, expectedString }) => {
+          createComponent({
+            workItemType,
+            features,
+          });
 
-      findGlFormSelect().vm.$emit('change', taskTypeId);
+          await waitForPromises();
 
-      await nextTick();
+          expect(findWarningAlert().exists()).toBe(false);
+          expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(true);
 
-      expect(findWarningAlert().text()).toContain('Contacts');
-      expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(false);
-    });
+          findGlFormSelect().vm.$emit('change', typeTobeConverted);
 
-    it.each`
-      widgetType                              | widgetData                             | workItemType                 | typeTobeConverted | expectedString
-      ${WORK_ITEM_WIDGETS_NAME_MAP.ITERATION} | ${workItemChangeTypeWidgets.ITERATION} | ${WORK_ITEM_TYPE_NAME_ISSUE} | ${epicTypeId}     | ${'Iteration'}
-      ${WORK_ITEM_WIDGETS_NAME_MAP.WEIGHT}    | ${workItemChangeTypeWidgets.WEIGHT}    | ${WORK_ITEM_TYPE_NAME_ISSUE} | ${epicTypeId}     | ${'Weight'}
-    `(
-      'shows warning message in case of $widgetType widget',
-      async ({ workItemType, widgetData, typeTobeConverted, expectedString }) => {
+          await nextTick();
+
+          expect(findWarningAlert().text()).toContain(expectedString);
+          expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(false);
+        },
+      );
+
+      it('shows no value present message if value of the widget is not present on conversion', async () => {
         createComponent({
-          workItemType,
-          widgets: [widgetData],
+          workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+          features: { milestone: workItemChangeTypeWidgets.MILESTONE },
         });
 
         await waitForPromises();
 
-        findGlFormSelect().vm.$emit('change', typeTobeConverted);
+        expect(findNoValuePresentAlert().exists()).toBe(false);
+
+        findGlFormSelect().vm.$emit('change', epicTypeId);
 
         await nextTick();
 
-        expect(findWarningAlert().text()).toContain(expectedString);
-        expect(findChangeTypeModal().props('actionPrimary').attributes.disabled).toBe(false);
-      },
-    );
-
-    it('shows no value present message if value of the widget is not present on conversion', async () => {
-      createComponent({
-        workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
-        widgets: [workItemChangeTypeWidgets.MILESTONE],
+        expect(findNoValuePresentAlert().text()).toContain('Milestone: v4.0');
       });
-
-      await waitForPromises();
-
-      findGlFormSelect().vm.$emit('change', epicTypeId);
-
-      await nextTick();
-
-      expect(findNoValuePresentAlert().text()).toContain('Milestone: v4.0');
     });
   });
 
@@ -360,10 +573,48 @@ describe('WorkItemChangeTypeModal component', () => {
   });
 
   describe('convert work item mutation', () => {
-    it('successfully changes a work item type when conditions are met', async () => {
-      createComponent();
+    describe('when conditions are met', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        findGlFormSelect().vm.$emit('change', issueTypeId);
+        await nextTick();
+        findChangeTypeModal().vm.$emit('primary');
+        await waitForPromises();
+      });
+
+      it('successfully changes a work item type', () => {
+        expect(convertWorkItemMutationSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            id: 'gid://gitlab/WorkItem/1',
+            workItemTypeId: issueTypeId,
+          },
+        });
+      });
+    });
+
+    it('redirects to the work item `webPath` after converting to an incident', async () => {
+      createComponent({
+        getWorkItemTypeConfiguration: jest
+          .fn()
+          .mockImplementation((name) =>
+            name === WORK_ITEM_TYPE_NAME_INCIDENT ? { isIncidentManagement: true } : undefined,
+          ),
+      });
 
       await waitForPromises();
+
+      jest.spyOn(wrapper.vm.$apollo, 'mutate').mockResolvedValue({
+        data: {
+          workItemConvert: {
+            errors: [],
+            workItem: {
+              webPath: '/gitlab-org/gitlab-test/-/issues/1',
+              workItemType: { name: WORK_ITEM_TYPE_NAME_INCIDENT },
+            },
+          },
+        },
+      });
 
       findGlFormSelect().vm.$emit('change', issueTypeId);
 
@@ -373,22 +624,15 @@ describe('WorkItemChangeTypeModal component', () => {
 
       await waitForPromises();
 
-      expect(convertWorkItemMutationSuccessHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          workItemTypeId: issueTypeId,
-        },
-        useWorkItemFeatures: false,
-      });
+      expect(visitUrl).toHaveBeenCalledWith('/gitlab-org/gitlab-test/-/issues/1');
     });
 
-    it.each`
+    describe.each`
       errorType          | expectedErrorMessage | failureHandler
       ${'graphql error'} | ${graphqlError}      | ${jest.fn().mockResolvedValue(convertWorkItemMutationErrorResponse)}
       ${'network error'} | ${'Network error'}   | ${jest.fn().mockRejectedValue(new Error('Network error'))}
-    `(
-      'emits an error when there is a $errorType',
-      async ({ expectedErrorMessage, failureHandler }) => {
+    `('when there is a $errorType', ({ expectedErrorMessage, failureHandler }) => {
+      beforeEach(async () => {
         createComponent({
           convertWorkItemMutationHandler: failureHandler,
         });
@@ -402,9 +646,11 @@ describe('WorkItemChangeTypeModal component', () => {
         findChangeTypeModal().vm.$emit('primary');
 
         await waitForPromises();
+      });
 
+      it('emits an error', () => {
         expect(wrapper.emitted('error')[0][0]).toEqual(expectedErrorMessage);
-      },
-    );
+      });
+    });
   });
 });

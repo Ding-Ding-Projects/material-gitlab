@@ -1,8 +1,5 @@
-import { initGitHubImportProjectForm } from '~/import/github';
 import { initPersonalAccessTokenFormValidation } from './init_personal_access_token_form_validation';
+import { initPersonalAccessTokenToggle } from './init_personal_access_token_toggle';
 
-if (gon.features.newProjectCreationForm) {
-  initGitHubImportProjectForm();
-} else {
-  initPersonalAccessTokenFormValidation();
-}
+initPersonalAccessTokenFormValidation();
+initPersonalAccessTokenToggle();

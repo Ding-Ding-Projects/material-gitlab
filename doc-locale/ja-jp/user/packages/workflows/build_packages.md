@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージをビルドする
 ---
 
@@ -54,7 +54,7 @@ GitLabパッケージレジストリを使用して、さまざまなパッケ�
 
 ### Conan 1をインストール {#install-conan-1}
 
-前提要件: 
+前提条件: 
 
 - Conanバージョン1.xをインストールする必要があります。
 
@@ -124,7 +124,7 @@ Conanパッケージの作成と管理の詳細については、[Conanドキュ
 
 ### Conan 2をインストール {#install-conan-2}
 
-前提要件: 
+前提条件: 
 
 - Conanバージョン2.xをインストールする必要があります。ベースとなるConanバージョン2が利用可能になり、今後の改善は[epic 8258](https://gitlab.com/groups/gitlab-org/-/epics/8258)で追跡できます。
 
@@ -171,7 +171,7 @@ default
 
 C++とConanを使用して開発する場合、利用可能な多くのコンパイラから選択できます。次の例では、CMakeビルドシステムジェネレーターを使用します。
 
-前提要件: 
+前提条件: 
 
 - CMakeをインストールします。
   - macOSの場合は、[Homebrew](https://brew.sh/)をインストールし、`brew install cmake`を実行します。
@@ -187,7 +187,7 @@ CMakeのバージョンが出力に表示されます。
 
 ### プロジェクトを作成する {#create-a-project-1}
 
-前提要件: 
+前提条件: 
 
 - パッケージレジストリをテストするには、C++プロジェクトが必要です。
 
@@ -202,7 +202,7 @@ conan new cmake_lib -d name=hello -d version=0.1
 
 ### Conan 2パッケージをビルド {#build-a-conan-2-package}
 
-前提要件: 
+前提条件: 
 
 - [C++プロジェクトを作成](#create-a-project)。
 

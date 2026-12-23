@@ -140,4 +140,20 @@ RSpec.describe UserSettings::SshKeysController, feature_category: :source_code_m
       end
     end
   end
+
+  describe 'POST #create', feature_category: :user_profile do
+    let_it_be(:user) { create(:user) }
+
+    before do
+      stub_licensed_features(extended_audit_events: true)
+
+      login_as(user)
+    end
+
+    it 'logs the audit event' do
+      expect do
+        post user_settings_ssh_keys_path, params: { key: { title: 'SSH Key', key: build(:key).key } }
+      end.to change { AuditEventReader.count }.by(1)
+    end
+  end
 end

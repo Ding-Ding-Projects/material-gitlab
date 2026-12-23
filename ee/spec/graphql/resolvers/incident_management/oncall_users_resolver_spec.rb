@@ -44,7 +44,7 @@ RSpec.describe Resolvers::IncidentManagement::OncallUsersResolver, feature_categ
     end
 
     it 'returns no users' do
-      expect(subject).to eq(::User.none)
+      expect(users).to eq(::User.none)
     end
   end
 

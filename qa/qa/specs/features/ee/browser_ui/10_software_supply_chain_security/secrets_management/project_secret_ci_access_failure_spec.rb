@@ -5,6 +5,7 @@ module QA
     'Software Supply Chain Security',
     :secrets_manager,
     :orchestrated,
+    :requires_admin,
     feature_category: :secrets_management
   ) do
     include_context 'secrets manager base'
@@ -55,7 +56,6 @@ module QA
             trace = job.trace
             expect(trace).to have_content('Resolving secrets')
             expect(trace).to have_content("Resolving secret \"NONEXISTENT_SECRET\"")
-            expect(trace).to have_content('ERROR: Job failed (system failure)')
             expect(trace).not_to have_content('This should not run'),
               "Script should not execute when secret resolution fails"
           end

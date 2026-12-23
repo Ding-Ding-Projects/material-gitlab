@@ -1,7 +1,6 @@
 <script>
 import { isEmpty } from 'lodash-es';
 import { GlTab, GlAlert } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { fluxSyncStatus } from '~/environments/helpers/k8s_integration_helper';
 import { DEPLOYMENT_KIND } from '~/environments/constants';
 import { calculateDeploymentStatus } from '~/kubernetes_dashboard/helpers/k8s_integration_helper';
@@ -14,10 +13,6 @@ export default {
     GlTab,
     GlAlert,
     KubernetesTreeItem,
-  },
-  i18n: {
-    summaryTitle: s__('Environment|Summary'),
-    treeView: s__('Environment|Tree view'),
   },
   props: {
     fluxKustomization: {
@@ -34,7 +29,6 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     k8sDeployments: {
       query: k8sDeploymentsQuery,
       variables() {
@@ -63,6 +57,7 @@ export default {
   },
   data() {
     return {
+      k8sDeployments: undefined,
       errorMessage: '',
     };
   },
@@ -109,8 +104,8 @@ export default {
 };
 </script>
 <template>
-  <gl-tab :title="$options.i18n.summaryTitle">
-    <p class="gl-mt-3 gl-text-subtle">{{ $options.i18n.treeView }}</p>
+  <gl-tab :title="s__('Environment|Summary')">
+    <p class="gl-mt-3 gl-text-subtle">{{ s__('Environment|Tree view') }}</p>
     <gl-alert v-if="errorMessage" :dismissible="false" variant="danger" class="gl-mb-4">{{
       errorMessage
     }}</gl-alert>

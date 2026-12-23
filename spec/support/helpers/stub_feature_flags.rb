@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module StubFeatureFlags
-  def self.included(base)
+  def self.included(_base)
     # Extend Feature class with methods that can stub feature flags.
     Feature.prepend(StubbedFeature)
   end
@@ -13,6 +13,11 @@ module StubFeatureFlags
       @flipper_id = flipper_id
     end
   end
+
+  # Flags that stay off under the stub, also for `let_it_be` records. Specs opt in with `stub_feature_flags`.
+  # organization_scoped_route_paths would put `o/<organization>/` in nearly every fixture's route path,
+  # see https://gitlab.com/gitlab-org/gitlab/-/work_items/632163.
+  FLAGS_OFF_BY_DEFAULT = %i[organization_scoped_route_paths].freeze
 
   # Ensure feature flags are stubbed and reset.
   def stub_all_feature_flags

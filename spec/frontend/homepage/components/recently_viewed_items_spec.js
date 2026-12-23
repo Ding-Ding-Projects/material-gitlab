@@ -8,6 +8,7 @@ import RecentlyViewedItems from '~/homepage/components/recently_viewed_items.vue
 import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
 import RecentlyViewedItemsQuery from 'ee_else_ce/homepage/graphql/queries/recently_viewed_items.query.graphql';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { markHomepageWidgetLoaded } from '~/homepage/utils/performance';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import {
   EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE,
@@ -19,6 +20,7 @@ Vue.use(VueApollo);
 jest.mock('~/sentry/sentry_browser_wrapper', () => ({
   captureException: jest.fn(),
 }));
+jest.mock('~/homepage/utils/performance');
 
 describe('RecentlyViewedItems', () => {
   let wrapper;
@@ -116,12 +118,25 @@ describe('RecentlyViewedItems', () => {
       expect(findItemsList().exists()).toBe(false);
     });
 
+    it('does not mark the quick access widget as loaded while fetching data', () => {
+      createComponent();
+
+      expect(markHomepageWidgetLoaded).not.toHaveBeenCalled();
+    });
+
     it('hides skeleton loaders after data is fetched', async () => {
       createComponent();
       await waitForPromises();
 
       expect(findSkeletonLoaders()).toHaveLength(0);
       expect(findItemsList().exists()).toBe(true);
+    });
+
+    it('marks the quick access widget as loaded after data is fetched', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-quick-access-loaded');
     });
   });
 
@@ -131,36 +146,59 @@ describe('RecentlyViewedItems', () => {
       await waitForPromises();
     });
 
-    it('shows error message when query fails', () => {
+    it('shows error message', () => {
       expect(findErrorMessage().exists()).toBe(true);
     });
 
-    it('captures error with Sentry when query fails', () => {
+    it('captures error with Sentry', () => {
       expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
     });
 
     it('does not show items list during error state', () => {
       expect(findItemsList().exists()).toBe(false);
     });
+
+    it('marks the quick access widget as loaded', () => {
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-quick-access-loaded');
+    });
   });
 
   describe('empty state', () => {
-    it('shows empty state when there are no items', async () => {
-      const emptyResponse = {
-        data: {
-          currentUser: {
-            id: 123,
-            recentlyViewedItems: [],
+    describe('when there are no items', () => {
+      beforeEach(async () => {
+        const emptyResponse = {
+          data: {
+            currentUser: {
+              id: 123,
+              recentlyViewedItems: [],
+            },
           },
-        },
-      };
+        };
+        const emptyQueryHandler = jest.fn().mockResolvedValue(emptyResponse);
+        createComponent({ recentlyViewedHandler: emptyQueryHandler });
+        await waitForPromises();
+      });
 
-      const emptyQueryHandler = jest.fn().mockResolvedValue(emptyResponse);
-      createComponent({ recentlyViewedHandler: emptyQueryHandler });
-      await waitForPromises();
+      it('shows empty state', () => {
+        expect(findEmptyState().exists()).toBe(true);
+        expect(findItemsList().exists()).toBe(false);
+      });
+    });
 
-      expect(findEmptyState().exists()).toBe(true);
-      expect(findItemsList().exists()).toBe(false);
+    describe('when the query resolves without a current user', () => {
+      beforeEach(async () => {
+        const nullUserHandler = jest.fn().mockResolvedValue({ data: { currentUser: null } });
+        createComponent({ recentlyViewedHandler: nullUserHandler });
+        await waitForPromises();
+        // An exception thrown inside the Apollo `update` hook is rethrown from a timer
+        jest.runOnlyPendingTimers();
+      });
+
+      it('shows the empty state', () => {
+        expect(findEmptyState().exists()).toBe(true);
+        expect(findItemsList().exists()).toBe(false);
+        expect(findErrorMessage().exists()).toBe(false);
+      });
     });
   });
 
@@ -171,11 +209,15 @@ describe('RecentlyViewedItems', () => {
       expect(recentlyViewedQuerySuccessHandler).toHaveBeenCalled();
     });
 
-    it('updates component data when query resolves', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when query resolves', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findItemLinks()).toHaveLength(5);
+      it('updates component data', () => {
+        expect(findItemLinks()).toHaveLength(5);
+      });
     });
   });
 
@@ -298,17 +340,21 @@ describe('RecentlyViewedItems', () => {
         expect(findItemIcons().at(0).props('name')).toBe('bug');
       });
 
-      it('falls back to the question icon when the type has no icon name', async () => {
-        createComponent({
-          recentlyViewedHandler: createWorkItemHandler({
-            id: 'gid://gitlab/WorkItems::Type/100',
-            name: 'Bug Report',
-            iconName: null,
-          }),
+      describe('when the type has no icon name', () => {
+        beforeEach(async () => {
+          createComponent({
+            recentlyViewedHandler: createWorkItemHandler({
+              id: 'gid://gitlab/WorkItems::Type/100',
+              name: 'Bug Report',
+              iconName: null,
+            }),
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findItemIcons().at(0).props('name')).toBe('question');
+        it('falls back to the question icon', () => {
+          expect(findItemIcons().at(0).props('name')).toBe('question');
+        });
       });
     });
 

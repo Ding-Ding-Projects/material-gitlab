@@ -10,112 +10,22 @@ The migration from Vue 2 to 3 is tracked in epic [&6252](https://gitlab.com/grou
 To ease migration to Vue 3.x, we have added [ESLint rules](https://gitlab.com/gitlab-org/frontend/eslint-plugin/-/merge_requests/50)
 that prevent us from using the following deprecated features in the codebase.
 
-## GitLab can use Vue 3 (@vue/compat)
+## How GitLab runs Vue 3
 
-The GitLab frontend team has enabled Vue 3 (@vue/compat) for development environments like GDK. While not yet production-ready, you can opt-in locally to verify your client code is forward-compatible with Vue 3.
-
-**How does it work?** When the build tool (Vite or Webpack) detects the VUE_VERSION=3 environment variable,
-it uses module aliasing to swap out certain dependencies, including Vue itself, for their Vue 3-compatible counterparts.
+GitLab runs Vue 3 through `@vue/compat`.
+Rspack, Vite, and Jest use module aliasing to swap out
+certain dependencies, including Vue itself, for their Vue 3-compatible counterparts.
 
 Some of these replacement libraries are maintained by the team. They act as thin wrappers around existing
 libraries, making them Vue 3-compatible without requiring any changes in consumer code.
 
-## Setup GDK to use Vue 3 (@vue/compat)
-
-This guide walks you through configuring the GitLab Development Kit (GDK) to use Vite as the build tool with Vue 3.
-
-### Prerequisites
-
-- GDK installed and configured
-- Basic familiarity with Vue.js and Vite
-- Vite configured in your GDK environment (see [GDK Vite Settings](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/doc/configuration.md?ref_type=heads#vite-settings))
-
-### Initial Setup
-
-### Switching Between Vue Versions
-
-To switch between Vue 2 and Vue 3, follow these steps:
-
-1. **Set the desired Vue version:**
-
-   ```shell
-   gdk config set vite.vue_version 3  # or 2
-   ```
-
-1. **Reconfigure GDK:**
-
-   ```shell
-   gdk reconfigure
-   ```
-
-1. **Restart GDK:**
-
-   ```shell
-   gdk restart # or `gdk start` if running for the first time
-   ```
-
-> **Important:** You can clear caches with `yarn clean` or `gdk kill vite` if you face issues switching Vue versions.
-
-### Verifying Your Setup
-
-You can verify your Vite configuration by checking your `gdk.yml` file:
-
-```shell
-gdk config get vite
-```
-
-This should display your current Vite settings, including the enabled status and Vue version. Your GDK
-should also be up and running.
-
-```shell
----
-enabled: true
-hot_module_reloading: true
-https:
-  enabled: true
-port: 3038
-vue_version: 3
-```
-
-### Troubleshooting
-
-#### General Debugging
-
-When encountering issues, start by checking the Vite logs:
-
-```shell
-gdk tail vite
-```
-
-This shows real-time Vite output and error messages that can help identify the problem.
-
-#### Build Errors After Switching Versions
-
-If you encounter build errors after switching Vue versions:
-
-1. Ensure you've cleared the Vite cache with `yarn clean`
-1. Try clearing `node_modules` and reinstalling dependencies:
-
-   ```shell
-   rm -rf node_modules
-   yarn install
-   ```
-
-#### Vite Not Starting
-
-If Vite fails to start:
-
-- Check that `vite.enabled` is set to `true`
-- Verify your Node.js version meets Vite's requirements
-- Review GDK logs for specific error messages
-
-### Additional Resources
-
-- [Vite Documentation](https://vitejs.dev/)
-- [Vue 3 Documentation](https://vuejs.org/)
-- [GDK Documentation](https://gitlab.com/gitlab-org/gitlab-development-kit)
-
 ## Compatibility changes
+
+The changes below are the ones this migration hits most often, not the whole surface. An app can
+break on anything it imports, so treat this list as a starting point rather than a checklist. The
+libraries aliased in `config/vue3migration/aliases.js`, such as `vuex`, `vue-router`,
+`vue-apollo`, `portal-vue`, and the virtual scrollers, run through a Vue 3 shim and
+are the most sensitive to a migration.
 
 ### Vue filters
 
@@ -132,6 +42,8 @@ Component's computed properties / methods or external helpers.
 **Why**
 
 `$on`, `$once`, and `$off` methods [are removed](https://github.com/vuejs/rfcs/blob/master/active-rfcs/0020-events-api-change.md) from the Vue instance, so in Vue 3 it can't be used to create an event hub.
+The `bv::show::tooltip` and `bv::hide::tooltip` BootstrapVue root events rely on the same `$root.$on` mechanism.
+See [Tooltips on elements that cannot take focus](accessibility/best_practices.md#tooltips-on-elements-that-cannot-take-focus).
 
 **When to use**
 
@@ -271,7 +183,7 @@ also access injections.
 **Why?**
 
 `Vue.observable` creates reactive state that is tied to the Vue version that created it.
-In the hybrid Vue 2/Vue 3 infection system, modules can be duplicated — one copy for
+In the hybrid Vue 2/Vue 3 infection system, modules can be duplicated - one copy for
 each Vue version. When these modules use `Vue.observable()`, each copy creates its own
 separate reactive object, so state changes in one are invisible to the other.
 
@@ -299,7 +211,7 @@ The `observable(key, defaults)` function:
 The `key` must be a unique string identifier (for example, `'super_sidebar_state'`). It ensures
 both module copies share the same underlying state.
 
-An ESLint rule (`no-restricted-properties`) enforces this — direct `Vue.observable` usage
+An ESLint rule (`no-restricted-properties`) enforces this - direct `Vue.observable` usage
 produces a lint error.
 
 **Limitations**
@@ -322,162 +234,9 @@ Some libraries rely on Vue.js 2 internals. They might not work with `@vue/compat
 
 **Goals**
 
-- We should add as few changes as possible to existing code to support new libraries. Instead, we should **add** new code, which acts as **facade**, making the new version compatible with the old one
-- Switching between new and old versions should be hidden inside tooling (webpack / jest) and should not be exposed to the code
+- We should add as few changes as possible to existing code to support new libraries. Instead, we should add new code, which acts as a facade, making the new version compatible with the old one
+- The aliases that load a facade instead of the original library should live in the tooling (Rspack, Vite, and Jest configuration), not in application code
 - All facades specific to migration should live in the same directory to simplify future migration steps
-
-## Migrate to Vue 3
-
-For general Vue 3 migration information, see the
-[Vue 3 official migration guide](https://v3-migration.vuejs.org/).
-
-### Option 1 (recommended): Migrate your page entrypoint using a feature flag and `vue3_migration.yml`
-
-GitLab declares the migration state of every page entry under `app/assets/javascripts/pages` (and
-the EE and JH equivalents) in a `vue3_migration.yml` file co-located with the page's entrypoint,
-called `index.js`.
-
-```plaintext
-└── pages/
-    └── [area]/
-        └── [page]/
-            ├── index.js              # Entrypoint: imports and calls the initializer
-            └── vue3_migration.yml    # Declares the page's migration status
-```
-
-The bundler reads these files to decide whether to emit a Vue 3 chunk, and Rails decides at
-request time which chunk to render depending on the feature flag.
-
-```yaml
-status: rollout
-feature_flag: vue3_migrate_jobs # we recommend naming the flag `vue3_migrate_<page>`
-group: group::pipeline authoring # optional
-migration_issue: https://gitlab.com/gitlab-org/gitlab/-/work_items/... # optional
-```
-
-When the file exists, it must declare a `status` field with one of two values:
-
-- `rollout`: both Vue 2 and Vue 3 chunks are built (the Vue 3 chunk as a `.vue3` sibling
-  entrypoint). Rails serves the Vue 3 chunk when the declared feature flag is enabled, and the
-  Vue 2 chunk otherwise. A `feature_flag` field is required.
-- `migrated`: only the Vue 3 chunk is built, under the original entrypoint name, so Rails serves
-  it with no lookup at all. Use this after the feature flag has been fully rolled out and removed.
-
-Optional fields `group` and `migration_issue` are accepted for documentation. The schema is
-defined in `config/helpers/vue3_migration_file_validation.js`.
-
-#### How the metadata reaches production
-
-Rails does not read the `vue3_migration.yml` files at runtime in production: packaged builds
-(for example, Omnibus) strip `app/assets` from the Rails application, so the files do not exist
-there. Instead, the webpack build compiles the `rollout` entries into a single
-`public/assets/webpack/vue3_migration.json` manifest
-(see `config/plugins/vue3_migration_manifest_plugin.js`), which ships with the compiled assets in
-every distribution.
-
-To verify which apps run under Vue 3 on any environment, query the DOM marker set by the Vue 3
-runtime: `document.querySelectorAll('[data-gitlab-vue3-app]')`.
-
-#### Migration steps
-
-1. Identify your page's entrypoint under `app/assets/javascripts/pages` (or `ee/...`).
-   For example, `app/assets/javascripts/pages/projects/jobs/show/index.js`.
-1. Create or update the feature flag in `config/feature_flags/`. The migration mechanism uses
-   the current user as the actor.
-1. Create a `vue3_migration.yml` file next to the page's `index.js`, declaring `status: rollout`
-   with the feature flag name:
-
-   ```yaml
-   # app/assets/javascripts/pages/projects/jobs/show/vue3_migration.yml
-   status: rollout
-   feature_flag: vue3_migrate_jobs
-   ```
-
-   If the page is shadowed across CE and EE, add the file to whichever directory currently owns
-   the `index.js`, or to both if both directories contain an `index.js`. CE and EE YAMLs for the
-   same page must agree on `status` and `feature_flag`.
-1. Restart Vite with `gdk restart vite`. Vite builds its page entry map at startup, so it does not
-   serve an entrypoint added while it was running.
-1. Enable the feature flag and load the page locally.
-1. Verify that the console shows
-   `[gitlab] [V] Using Vue.js 3 (with @vue/compat) for <your app name>`.
-1. Verify that `document.querySelectorAll('[data-gitlab-vue3-app]')` returns your app.
-1. **Verify the app works correctly locally**.
-1. Open an MR with your changes and get them merged!
-1. Proceed with the feature flag rollout with the `user` actor.
-1. Upon removing the feature flag, change the YAML to `status: migrated` and
-   remove the `feature_flag` line. You are done!
-
-### Option 2: Migrate your page partially using `?vue3`
-
-A `vue3_migration.yml` file applies to the entire page entry, so it moves every app that the
-entrypoint initializes. Some entrypoints mount many independent apps owned by different teams.
-Settings pages are a common case, where a single `index.js` initializes a dozen unrelated apps.
-
-If you own one app on such a page, `Option 1` is too wide: enabling your feature flag would also
-move apps you do not own.
-
-Instead, add `?vue3` to the import of your own app. Every module below that import is built for
-Vue 3, and the rest of the page stays on Vue 2. Use this option when Option 1 does not fit,
-because it costs more code: a feature flag wired through your controller, and a conditional in the
-page entrypoint.
-
-#### Migration steps
-
-1. Create or update the feature flag in `config/feature_flags/`.
-1. Push the flag to the frontend from the controller that renders the page:
-
-   ```ruby
-   # app/controllers/projects/settings/ci_cd_controller.rb
-   before_action do
-     push_frontend_feature_flag(:vue3_migrate_my_app, current_user)
-   end
-   ```
-
-1. In the page entrypoint, import the Vue 3 build of your app dynamically when the flag is
-   enabled, and fall back to the Vue 2 build if that import fails:
-
-   ```javascript
-   // app/assets/javascripts/pages/projects/settings/ci_cd/show/index.js
-   import { initMyApp } from '~/my_app';
-   import { initOtherApp } from '~/other_app';
-   import * as Sentry from '~/sentry/sentry_browser_wrapper';
-
-   // Other apps on this page stay on Vue 2.
-   initOtherApp();
-
-   if (gon.features?.vue3MigrateMyApp) {
-     (async () => {
-       try {
-         // eslint-disable-next-line no-shadow -- Override with Vue 3 app
-         const { initMyApp } = await import('~/my_app?vue3');
-         initMyApp();
-         return;
-       } catch (e) {
-         Sentry.captureException(e);
-       }
-
-       initMyApp();
-     })();
-   } else {
-     initMyApp();
-   }
-   ```
-
-   Keep the `?vue3` path a string literal, because the bundler cannot see a path built at runtime.
-   Point the `?vue3` import at the module that creates the Vue instance: infection propagates downward, so an
-   import higher in the tree also moves every other app below it. Declare the import inside the
-   `try` block so the outer Vue 2 import stays in scope for the fallback.
-
-1. Enable the feature flag and load the page locally.
-1. Verify that the console shows
-   `[gitlab] [V] Using Vue.js 3 (with @vue/compat) for <your app name>`.
-1. Verify that `document.querySelectorAll('[data-gitlab-vue3-app]')` returns your app.
-1. **Verify the app works correctly locally**.
-1. Open an MR with your changes and get them merged.
-1. Proceed with the feature flag rollout with the `user` actor.
-1. Upon removing the feature flag, import `~/my_app?vue3` directly and delete both the conditional
-   and the Vue 2 import.
 
 ## Common migration issues
 

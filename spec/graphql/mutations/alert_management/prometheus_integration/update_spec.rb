@@ -12,7 +12,7 @@ RSpec.describe Mutations::AlertManagement::PrometheusIntegration::Update, featur
 
   let(:args) { { id: GitlabSchema.id_from_object(old_integration), active: false, api_url: 'http://new-url.com' } }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_operations) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_http_integration) }
 
   describe '#resolve' do
     subject(:resolve) { mutation_for(project, current_user).resolve(args) }
@@ -55,7 +55,7 @@ RSpec.describe Mutations::AlertManagement::PrometheusIntegration::Update, featur
         it 'raises an error if the resource is not accessible to the user' do
           expect(args[:id]).to be_present
 
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -65,14 +65,14 @@ RSpec.describe Mutations::AlertManagement::PrometheusIntegration::Update, featur
         end
 
         it 'raises an error if the resource is not accessible to the user' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
     end
 
     context 'when resource is not accessible to the user' do
       it 'raises an error if the resource is not accessible to the user' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

@@ -33,6 +33,10 @@ RSpec.describe Security::PipelineExecutionPolicies::RunScheduleWorker, feature_c
       create(:security_pipeline_execution_project_schedule, project: project, security_policy: security_policy)
     end
 
+    let_it_be(:security_policy_project_link) do
+      create(:security_policy_project_link, project: project, security_policy: security_policy)
+    end
+
     let_it_be(:ci_config) do
       {
         "scheduled_pep_job_pre" => {
@@ -91,16 +95,6 @@ RSpec.describe Security::PipelineExecutionPolicies::RunScheduleWorker, feature_c
 
     context 'when schedule exists' do
       let(:schedule_id) { schedule.id }
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(scheduled_pipeline_execution_policies: false)
-        end
-
-        it 'does not create a pipeline' do
-          expect { perform }.not_to change { project.all_pipelines.count }.from(0)
-        end
-      end
 
       it 'creates a pipeline' do
         expect { perform }.to change { project.all_pipelines.count }.from(0).to(1)
@@ -325,6 +319,49 @@ RSpec.describe Security::PipelineExecutionPolicies::RunScheduleWorker, feature_c
               'redis_hll_counters.count_distinct_namespace_id_from_execute_job_scheduled_pipeline_execution_policy_snoozed_monthly'
               # rubocop:enable Layout/LineLength
             )
+        end
+      end
+
+      context 'when policy is no longer valid' do
+        before do
+          allow(Security::PipelineExecutionProjectSchedule).to receive(:find_by_id)
+            .with(schedule.id).and_return(schedule)
+          allow(schedule).to receive(:policy_still_valid?).and_return(false)
+        end
+
+        it 'does not create a pipeline' do
+          expect { perform }.not_to change { project.all_pipelines.count }.from(0)
+        end
+
+        it 'logs the revocation event' do
+          expect(Gitlab::AppJsonLogger).to receive(:warn).with(
+            hash_including(
+              event: 'scheduled_pipeline_execution_policy_revoked',
+              message: 'Scheduled PEP job skipped: policy is no longer valid for this project',
+              Labkit::Fields::GL_PROJECT_ID => schedule.project_id,
+              schedule_id: schedule.id,
+              policy_id: schedule.security_policy_id,
+              configuration_id: schedule.security_policy.security_orchestration_policy_configuration_id
+            )
+          )
+
+          perform
+        end
+
+        context 'when security_policy has been deleted' do
+          before do
+            allow(schedule).to receive(:security_policy).and_return(nil)
+          end
+
+          it 'returns early without logging' do
+            expect(Gitlab::AppJsonLogger).not_to receive(:warn)
+
+            perform
+          end
+
+          it 'does not create a pipeline' do
+            expect { perform }.not_to change { project.all_pipelines.count }.from(0)
+          end
         end
       end
     end

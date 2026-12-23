@@ -10,9 +10,12 @@
     "version",
     "trigger_type",
     "rules",
+    "policy_rego",
     "actions",
     "policy_scope",
     "scope_rego",
+    "scope_dimensions",
+    "violation_details",
     "mode",
     "lifecycle_state",
     "created_at",
@@ -49,6 +52,12 @@
     "rules": {
       "type": "array"
     },
+    "policy_rego": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "actions": {
       "type": "array"
     },
@@ -63,6 +72,35 @@
         "string",
         "null"
       ]
+    },
+    "scope_dimensions": {
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "violation_details": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "expected": {
+            "not": {
+              "type": "null"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
     },
     "mode": {
       "type": "string"

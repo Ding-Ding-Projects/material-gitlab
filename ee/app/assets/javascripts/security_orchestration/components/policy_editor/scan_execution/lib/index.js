@@ -2,7 +2,7 @@ import { SELECTION_CONFIG_CUSTOM, SELECTION_CONFIG_DEFAULT } from '../constants'
 import { hasPredefinedRuleStrategy } from './rules';
 import { hasOnlyAllowedScans, hasUniqueScans, hasSimpleScans } from './actions';
 
-export { createPolicyObject } from './from_yaml';
+export { createPolicyObject, validatePolicy } from './from_yaml';
 export * from './to_yaml';
 export * from './rules';
 export * from './cron';
@@ -19,6 +19,8 @@ export const optimizedConfiguration = `    rules:
     actions:
       - scan: secret_detection
         template: latest
+        scan_settings:
+          ignore_default_before_after_script: true
     skip_ci:
       allowed: true`;
 

@@ -15,7 +15,7 @@ export const toGraphQLCadence = (str) => {
 
 /**
  * Converts a schedule parameter into the corresponding string option.
- * @param {Object} obj Schedule paramter.
+ * @param {Object} obj Schedule parameter.
  * @returns {String} Corresponding cadence option's string representation.
  */
 export const fromGraphQLCadence = (obj) => {

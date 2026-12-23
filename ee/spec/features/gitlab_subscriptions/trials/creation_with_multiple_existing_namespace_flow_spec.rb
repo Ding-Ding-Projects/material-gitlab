@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Trial lead submission and creation with multiple eligible namespaces', :saas_trial, :js, :use_clean_rails_memory_store_caching, feature_category: :acquisition do
+RSpec.describe 'Trial lead submission and creation with multiple eligible namespaces', :saas_trial, :js, :use_clean_rails_memory_store_caching, :clean_gitlab_redis_rate_limiting, feature_category: :acquisition do
   let_it_be(:user) { create(:user) } # rubocop:disable Gitlab/RSpec/AvoidSetup -- to skip registration and creating group
   let_it_be(:group) do # rubocop:disable Gitlab/RSpec/AvoidSetup -- to skip registration and creating group
     create(:group, owners: user)
@@ -184,8 +184,8 @@ RSpec.describe 'Trial lead submission and creation with multiple eligible namesp
 
   def expect_to_be_on_group_creation_with_selection
     within_testid('trial-form') do
-      expect(page).to have_content('Your trial will be applied to this group')
-      expect(page).to have_content('New group name')
+      expect(page).to have_text('Your trial will be applied to this group')
+      expect(page).to have_text('New group name')
     end
   end
 
@@ -194,7 +194,7 @@ RSpec.describe 'Trial lead submission and creation with multiple eligible namesp
 
     within_testid('trial-form') do
       expect(page.find_field('new_group_name').value).to eq(group_name)
-      expect(page).to have_content(error_message)
+      expect(page).to have_text(error_message)
     end
   end
 

@@ -140,7 +140,7 @@ describe('~/ide/lib/gitlab_web_ide/get_base_config', () => {
   });
 
   describe('buildWorkbenchUrl', () => {
-    it.each`
+    describe.each`
       origin                       | currentUsername               | result
       ${'https://example.com'}     | ${'foobar'}                   | ${'d4365bb86884fedd38d5e09292f2a4'}
       ${'https://ide.example.com'} | ${'barfoo'}                   | ${'b3e0e5b6ae3440ffe52adf13f1efe1'}
@@ -148,14 +148,18 @@ describe('~/ide/lib/gitlab_web_ide/get_base_config', () => {
       ${'https://ide.example.com'} | ${'bar+foo'}                  | ${'ac3e4ac35294fb6934629fa8c8c89c'}
       ${'https://ide.example.com'} | ${'bar+foo+bar+foo+bar+foo '} | ${'fe9fa97636130fbdb284ff5dc20a22'}
     `(
-      'returns expected hash when origin is $origin and currentUsername is $currentUsername',
-      async ({ origin, currentUsername, result }) => {
-        window.location.origin = origin;
-        window.gon.current_username = currentUsername;
+      'when origin is $origin and currentUsername is $currentUsername',
+      ({ origin, currentUsername, result }) => {
+        beforeEach(() => {
+          window.location.origin = origin;
+          window.gon.current_username = currentUsername;
+        });
 
-        expect(await buildWorkbenchUrl(DEFAULT_PARAMETERS)).toBe(
-          `https://workbench-${result}.${DEFAULT_PARAMETERS.extensionHostDomain}/gitlab-web-ide-vscode-workbench-${packageJSON.version}`,
-        );
+        it('returns expected hash', async () => {
+          expect(await buildWorkbenchUrl(DEFAULT_PARAMETERS)).toBe(
+            `https://workbench-${result}.${DEFAULT_PARAMETERS.extensionHostDomain}/gitlab-web-ide-vscode-workbench-${packageJSON.version}`,
+          );
+        });
       },
     );
   });

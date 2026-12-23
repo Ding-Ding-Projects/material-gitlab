@@ -54,4 +54,15 @@ export const ACCESS_LEVELS_WITH_EVERYONE_AND_ADMIN = {
 };
 
 export const AI_USAGE_DATA_COLLECTION_DOCS_URL = `${DOCS_URL}/user/gitlab_duo/data_usage.html#telemetry`;
-export const AI_GATEWAY_TIMEOUT_SECONDS_DEFAULT = 60;
+export const AI_GATEWAY_TIMEOUT_SECONDS_DEFAULT = 120;
+
+export const CODE_REVIEW_FLOW_REFERENCE = 'code_review/v1';
+
+// Heading levels for the settings in the Data and privacy section when the readiness card is off.
+// Those settings sit under the "Data and privacy" h2, so their headings start at h3.
+export const DATA_PRIVACY_HEADINGS_DEFAULT = Object.freeze({
+  networkAccessHeadingTag: 'h3',
+  networkAccessHeadingClass: 'gl-heading-4 gl-mt-6',
+  sectionHeadingTag: 'h3',
+  labelDomainLists: false,
+});

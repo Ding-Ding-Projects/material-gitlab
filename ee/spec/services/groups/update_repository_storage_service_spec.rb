@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Groups::UpdateRepositoryStorageService, feature_category: :groups_and_projects do
-  subject { described_class.new(repository_storage_move) }
+  subject(:storage_service) { described_class.new(repository_storage_move) }
 
   describe "#execute" do
     let_it_be_with_reload(:group) { create(:group, :wiki_repo) }
@@ -37,7 +37,7 @@ RSpec.describe Groups::UpdateRepositoryStorageService, feature_category: :groups
           .and_return(checksum)
         expect(original_wiki_repository_double).to receive(:remove)
 
-        result = subject.execute
+        result = storage_service.execute
         group.reload
 
         expect(result).to be_success
@@ -55,7 +55,7 @@ RSpec.describe Groups::UpdateRepositoryStorageService, feature_category: :groups
       end
 
       it 'updates the database without trying to move the repository', :aggregate_failures do
-        result = subject.execute
+        result = storage_service.execute
         group.reload
 
         expect(result).to be_success
@@ -73,7 +73,7 @@ RSpec.describe Groups::UpdateRepositoryStorageService, feature_category: :groups
         expect(wiki_repository_double).to receive(:remove)
 
         expect do
-          subject.execute
+          storage_service.execute
         end.to raise_error(Gitlab::Git::CommandError)
 
         expect(group.reload).not_to be_repository_read_only
@@ -93,7 +93,7 @@ RSpec.describe Groups::UpdateRepositoryStorageService, feature_category: :groups
           .and_raise(Gitlab::Git::CommandError)
 
         expect do
-          subject.execute
+          storage_service.execute
         end.to raise_error(Gitlab::Git::CommandError)
 
         expect(repository_storage_move).to be_cleanup_failed
@@ -109,7 +109,7 @@ RSpec.describe Groups::UpdateRepositoryStorageService, feature_category: :groups
         expect(wiki_repository_double).to receive(:remove)
 
         expect do
-          subject.execute
+          storage_service.execute
         end.to raise_error(::Repositories::ReplicateService::Error, /Failed to verify wiki repository checksum from \w+ to not matching checksum/)
 
         expect(group).not_to be_repository_read_only
@@ -122,7 +122,7 @@ RSpec.describe Groups::UpdateRepositoryStorageService, feature_category: :groups
 
       it 'is idempotent' do
         expect do
-          result = subject.execute
+          result = storage_service.execute
 
           expect(result).to be_success
         end.not_to change { repository_storage_move.state }
@@ -134,7 +134,7 @@ RSpec.describe Groups::UpdateRepositoryStorageService, feature_category: :groups
 
       it 'is idempotent' do
         expect do
-          result = subject.execute
+          result = storage_service.execute
 
           expect(result).to be_success
         end.not_to change { repository_storage_move.state }

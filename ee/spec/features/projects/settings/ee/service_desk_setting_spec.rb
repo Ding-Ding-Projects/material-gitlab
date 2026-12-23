@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'Service Desk Setting', :js, :clean_gitlab_redis_cache, feature_category: :service_desk do
+  include ListboxHelpers
+
   let_it_be(:issuable_project_template_files) do
     {
       '.gitlab/issue_templates/project-issue-bar.md' => 'Project Issue Template Bar',
@@ -30,41 +32,45 @@ RSpec.describe 'Service Desk Setting', :js, :clean_gitlab_redis_cache, feature_c
   let_it_be(:user) { create(:user) }
   let_it_be(:presenter) { project.present(current_user: user) }
 
+  before_all do
+    project.add_maintainer(user)
+  end
+
   before do
     stub_licensed_features(custom_file_templates_for_namespace: true, custom_file_templates: true)
     stub_ee_application_setting(file_template_project: project_with_issue_template)
 
-    project.add_maintainer(user)
     sign_in(user)
 
-    allow(::Gitlab::Email::IncomingEmail).to receive(:enabled?).and_return(true)
-    allow(::Gitlab::Email::IncomingEmail).to receive(:supports_wildcard?).and_return(true)
+    allow(::Gitlab::Email::IncomingEmail).to receive_messages(enabled?: true, supports_wildcard?: true)
 
-    allow(::Gitlab::Email::ServiceDeskEmail).to receive(:enabled?).and_return(true)
-    allow(::Gitlab::Email::ServiceDeskEmail).to receive(:address_for_key).and_return('address-suffix@example.com')
+    allow(::Gitlab::Email::ServiceDeskEmail).to receive_messages(
+      enabled?: true,
+      address_for_key: 'address-suffix@example.com'
+    )
 
     allow_next_instance_of(Project) do |proj_instance|
-      expect(proj_instance).to receive(:present).with(current_user: user).and_return(presenter)
+      allow(proj_instance).to receive(:present).with(current_user: user).and_return(presenter)
     end
 
     create(:project_group_link, project: group_template_repo, group: group)
-    set_file_template_project_id(group, group_template_repo.id)
+    create(:namespace_template_setting, namespace: group, file_template_project_id: group_template_repo.id)
     visit edit_project_path(project)
   end
 
   it 'loads group, project and instance issue description templates', :aggregate_failures do
     within('#service-desk-template-select') do
-      expect(page).to have_content(:all, 'project-issue-bar')
-      expect(page).to have_content(:all, 'project-issue-foo')
-      expect(page).to have_content(:all, 'group-issue-bar')
-      expect(page).to have_content(:all, 'group-issue-foo')
-      expect(page).to have_content(:all, 'template')
+      expect(page).to have_text(:all, 'project-issue-bar')
+      expect(page).to have_text(:all, 'project-issue-foo')
+      expect(page).to have_text(:all, 'group-issue-bar')
+      expect(page).to have_text(:all, 'group-issue-foo')
+      expect(page).to have_text(:all, 'template')
     end
   end
 
   it 'persists file_template_project_id on save' do
     find('#service-desk-template-select').click
-    find('.gl-dropdown-item-text-primary', exact_text: 'template').click
+    select_listbox_item('template', exact_text: true)
     find_by_testid('save_service_desk_settings_button').click
 
     wait_for_requests

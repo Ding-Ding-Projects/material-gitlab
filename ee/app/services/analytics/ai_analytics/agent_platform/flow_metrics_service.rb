@@ -53,7 +53,7 @@ module Analytics
         #           anyIfMerge(`agent_platform_sessions`.`finished_event_at`) AS finished_at,
         #           finished_at - started_at AS execution_time
         #    FROM `agent_platform_sessions`
-        #    WHERE startsWith(namespace_path, '9970/')
+        #    WHERE startsWith(traversal_path, '1/9970/')
         #    GROUP BY flow_type,
         #             user_id,
         #             session_id
@@ -100,11 +100,6 @@ module Analytics
           finished_at =
             Arel::Nodes::NamedFunction.new('anyIfMerge', [inner_table[:finished_event_at]])
 
-          namespace_filter =
-            Arel::Nodes::NamedFunction.new('startsWith',
-              [Arel.sql('namespace_path'),
-                Arel::Nodes.build_quoted(namespace.traversal_path(with_organization: false))])
-
           date_diff =
             Arel::Nodes::NamedFunction.new('dateDiff',
               [Arel.sql('second'), Arel.sql('started_at'), Arel.sql('finished_at')])
@@ -120,7 +115,7 @@ module Analytics
 
           builder
             .select(*selects)
-            .where(namespace_filter)
+            .where(traversal_path_filter)
             .group(:flow_type, :user_id, :session_id)
             .having(created_at_date.gteq(from.to_date.iso8601))
             .having(created_at_date.lteq(to.to_date.iso8601))

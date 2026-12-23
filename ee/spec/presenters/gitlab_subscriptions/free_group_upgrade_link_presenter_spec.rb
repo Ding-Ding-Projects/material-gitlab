@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, feature_category: :subscription_management do
+  before do
+    allow(Ability).to receive(:allowed?).and_call_original
+  end
+
   let(:user) { build_stubbed(:user) }
   let(:group) { nil }
 
@@ -22,7 +26,7 @@ RSpec.describe GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, feature_categ
 
         it 'returns upgrade link to pricing page' do
           expected_path = ::Gitlab::Routing.url_helpers.promo_pricing_url(query: {
-            deployment: 'self-managed-deployment'
+            deployment: 'self-managed'
           })
           expect(attributes).to eq({ free_group_upgrade_link: expected_path })
         end
@@ -45,7 +49,7 @@ RSpec.describe GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, feature_categ
 
         it 'returns upgrade link to pricing page' do
           expected_path = ::Gitlab::Routing.url_helpers.promo_pricing_url(query: {
-            deployment: 'self-managed-deployment'
+            deployment: 'self-managed'
           })
           expect(attributes).to eq({ free_group_upgrade_link: expected_path })
         end
@@ -56,7 +60,7 @@ RSpec.describe GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, feature_categ
 
         it 'returns upgrade link to pricing page' do
           expected_path = ::Gitlab::Routing.url_helpers.promo_pricing_url(query: {
-            deployment: 'self-managed-deployment'
+            deployment: 'self-managed'
           })
           expect(attributes).to eq({ free_group_upgrade_link: expected_path })
         end
@@ -83,7 +87,7 @@ RSpec.describe GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, feature_categ
           let(:free_group) { build_stubbed(:group) }
 
           before do
-            allow(user).to receive(:can?).with(:edit_billing, free_group).and_return(true)
+            allow(Ability).to receive(:allowed?).with(user, :edit_billing, free_group).and_return(true)
             allow(GitlabSubscriptions).to receive(:user_has_non_free_groups?).and_return(false)
             allow(user).to receive_message_chain(:owned_groups, :in_specific_plans, :not_aimed_for_deletion, :limit)
               .and_return([free_group])
@@ -156,7 +160,7 @@ RSpec.describe GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, feature_categ
           end
 
           before do
-            allow(user).to receive(:can?).with(:edit_billing, group).and_return(true)
+            allow(Ability).to receive(:allowed?).with(user, :edit_billing, group).and_return(true)
           end
 
           it 'returns url for the specific group' do
@@ -183,7 +187,7 @@ RSpec.describe GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, feature_categ
           end
 
           before do
-            allow(user).to receive(:can?).with(:edit_billing, group).and_return(false)
+            allow(Ability).to receive(:allowed?).with(user, :edit_billing, group).and_return(false)
           end
 
           it { is_expected.to eq({}) }
@@ -197,7 +201,7 @@ RSpec.describe GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, feature_categ
           end
 
           before do
-            allow(user).to receive(:can?).with(:edit_billing, group).and_return(true)
+            allow(Ability).to receive(:allowed?).with(user, :edit_billing, group).and_return(true)
           end
 
           it { is_expected.to eq({}) }

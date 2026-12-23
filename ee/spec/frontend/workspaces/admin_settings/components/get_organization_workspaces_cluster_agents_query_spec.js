@@ -148,19 +148,27 @@ describe('workspaces/admin_settings/components/get_organization_workspaces_clust
   });
 
   describe('organizationMappedAgents query', () => {
-    it('does not execute query when organizationId is not provided', async () => {
-      await buildWrapper();
+    describe('when organizationId is not provided', () => {
+      beforeEach(async () => {
+        await buildWrapper();
+      });
 
-      expect(mappedOrganizationClusterAgentsQueryHandler).not.toHaveBeenCalled();
+      it('does not execute query', () => {
+        expect(mappedOrganizationClusterAgentsQueryHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('executes query when organizationId is provided', async () => {
-      setupMappedOrganizationClusterAgentsQueryHandler(ORGANIZATION_MAPPED_AGENTS_QUERY_RESULT);
+    describe('when organizationId is provided', () => {
+      beforeEach(async () => {
+        setupMappedOrganizationClusterAgentsQueryHandler(ORGANIZATION_MAPPED_AGENTS_QUERY_RESULT);
 
-      await buildWrapperWithOrg();
+        await buildWrapperWithOrg();
+      });
 
-      expect(mappedOrganizationClusterAgentsQueryHandler).toHaveBeenCalledWith({
-        organizationId: MOCK_ORG_ID,
+      it('executes query', () => {
+        expect(mappedOrganizationClusterAgentsQueryHandler).toHaveBeenCalledWith({
+          organizationId: MOCK_ORG_ID,
+        });
       });
     });
 
@@ -181,46 +189,63 @@ describe('workspaces/admin_settings/components/get_organization_workspaces_clust
   });
 
   describe('organizationWorkspacesClusterAgents query', () => {
-    it('does not execute query when organizationId is not provided', async () => {
-      await buildWrapper();
+    describe('when organizationId is not provided', () => {
+      beforeEach(async () => {
+        await buildWrapper();
+      });
 
-      expect(organizationWorkspacesClusterAgentsQueryHandler).not.toHaveBeenCalled();
+      it('does not execute query', () => {
+        expect(organizationWorkspacesClusterAgentsQueryHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not execute query when organizationId is provided but organizationMappedAgentsQuery is not successful', async () => {
-      mappedOrganizationClusterAgentsQueryHandler.mockRejectedValueOnce(new Error());
-      await buildWrapperWithOrg();
+    describe('when organizationId is provided but organizationMappedAgentsQuery is not successful', () => {
+      beforeEach(async () => {
+        mappedOrganizationClusterAgentsQueryHandler.mockRejectedValueOnce(new Error());
+        await buildWrapperWithOrg();
+      });
 
-      expect(organizationWorkspacesClusterAgentsQueryHandler).not.toHaveBeenCalled();
+      it('does not execute query', () => {
+        expect(organizationWorkspacesClusterAgentsQueryHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('executes when organizationId is provided and organizationMappedAgentsQuery is successful', async () => {
-      setupMappedOrganizationClusterAgentsQueryHandler(ORGANIZATION_MAPPED_AGENTS_QUERY_RESULT);
-      setupOrganizationWorkspacesClusterAgentsQueryHandler(
-        ORGANIZATION_WORKSPACES_CLUSTER_AGENTS_QUERY_RESULT,
-      );
-      await buildWrapperWithOrg();
+    describe('when organizationId is provided and organizationMappedAgentsQuery is successful', () => {
+      beforeEach(async () => {
+        setupMappedOrganizationClusterAgentsQueryHandler(ORGANIZATION_MAPPED_AGENTS_QUERY_RESULT);
+        setupOrganizationWorkspacesClusterAgentsQueryHandler(
+          ORGANIZATION_WORKSPACES_CLUSTER_AGENTS_QUERY_RESULT,
+        );
+        await buildWrapperWithOrg();
+      });
 
-      expect(organizationWorkspacesClusterAgentsQueryHandler).toHaveBeenCalledWith({
-        organizationId: MOCK_ORG_ID,
+      it('executes', () => {
+        expect(organizationWorkspacesClusterAgentsQueryHandler).toHaveBeenCalledWith({
+          organizationId: MOCK_ORG_ID,
+        });
       });
     });
 
     describe('scoped slot', () => {
-      it('triggers error event when query is not successful', async () => {
-        setupMappedOrganizationClusterAgentsQueryHandler(ORGANIZATION_MAPPED_AGENTS_QUERY_RESULT);
+      describe('when query is not successful', () => {
         const mockError = new Error('Some error');
-        organizationWorkspacesClusterAgentsQueryHandler.mockRejectedValueOnce(mockError);
 
-        await buildWrapperWithOrg();
+        beforeEach(async () => {
+          setupMappedOrganizationClusterAgentsQueryHandler(ORGANIZATION_MAPPED_AGENTS_QUERY_RESULT);
+          organizationWorkspacesClusterAgentsQueryHandler.mockRejectedValueOnce(mockError);
 
-        const scopedSlotCall = defaultSlotSpy.mock.lastCall[0];
+          await buildWrapperWithOrg();
+        });
 
-        expect(scopedSlotCall).toMatchObject({
-          loading: false,
-          pagination: null,
-          error: mockError,
-          agents: null,
+        it('triggers error event', () => {
+          const scopedSlotCall = defaultSlotSpy.mock.lastCall[0];
+
+          expect(scopedSlotCall).toMatchObject({
+            loading: false,
+            pagination: null,
+            error: mockError,
+            agents: null,
+          });
         });
       });
 
@@ -256,7 +281,7 @@ describe('workspaces/admin_settings/components/get_organization_workspaces_clust
           });
         });
 
-        it('returns correct agents to scopped slot when mappedAgents is updated', async () => {
+        it('returns correct agents to scopped slot after mappedAgents is updated', async () => {
           const MOCK_AGENT_ID = 'gid://gitlab/Clusters::Agent/14';
           const agentResult = MOCK_AGENTS_RESULT.find((agent) => agent.id === MOCK_AGENT_ID);
 
@@ -284,23 +309,24 @@ describe('workspaces/admin_settings/components/get_organization_workspaces_clust
           expect(agentAfter).toStrictEqual(expectedAgentResult);
         });
 
-        it.each`
+        describe.each`
           methodName    | expectedVariables
           ${'nextPage'} | ${{ organizationId: MOCK_ORG_ID, before: null, after: 'eyJpZCI6IjEwIn0' }}
           ${'prevPage'} | ${{ organizationId: MOCK_ORG_ID, before: 'eyJpZCI6IjE0In0', after: null }}
-        `(
-          'refetches query with correct variables when $methodName is called',
-          async ({ methodName, expectedVariables }) => {
+        `('when $methodName is called', ({ methodName, expectedVariables }) => {
+          beforeEach(async () => {
             const scopedSlotCall = defaultSlotSpy.mock.lastCall[0];
 
             await scopedSlotCall.pagination[methodName]();
+          });
 
+          it('refetches query with correct variables', () => {
             expect(organizationWorkspacesClusterAgentsQueryHandler).toHaveBeenCalledTimes(2);
             expect(organizationWorkspacesClusterAgentsQueryHandler).toHaveBeenLastCalledWith(
               expectedVariables,
             );
-          },
-        );
+          });
+        });
       });
     });
   });

@@ -8,7 +8,7 @@ identifiers:
 additional_properties:
   label:
     description: The wizard step being viewed. One of "approach", "items", "scanners", "review", or "confirmation".
-product_group: security_platform_management
+product_group: security_controls
 product_categories:
 - security_asset_inventories
 - security_testing_configuration

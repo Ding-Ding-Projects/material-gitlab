@@ -8,6 +8,8 @@ module Types
         graphql_name 'AscpComponent'
         description 'A logical component of a project identified by ASCP security scanning'
 
+        authorize_granular_token permissions: :read_ascp_component, boundary: :project, boundary_type: :project
+
         def self.authorization_scopes
           super + [:ai_workflows]
         end

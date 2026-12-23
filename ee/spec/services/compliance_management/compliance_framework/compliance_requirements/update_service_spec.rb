@@ -256,6 +256,58 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
           end
         end
 
+        context 'when requirement already has the maximum number of controls' do
+          let(:unchanged_controls) do
+            [
+              {
+                name: 'external_control',
+                control_type: 'external',
+                external_control_name: external_control.external_control_name,
+                external_url: external_control.external_url,
+                secret_token: 'token'
+              },
+              { name: 'scanner_sast_running' },
+              { name: 'project_visibility_not_internal' },
+              { name: 'default_branch_protected' }
+            ]
+          end
+
+          before do
+            create(:compliance_requirements_control, :minimum_approvals_required_2, compliance_requirement: requirement)
+            create(:compliance_requirements_control, :default_branch_protected, compliance_requirement: requirement)
+          end
+
+          shared_examples 'saves the controls' do |expected_approval_controls|
+            it 'is successful and saves the expected controls', :aggregate_failures do
+              result = service.execute
+
+              expect(result).to be_success
+              expect(requirement.compliance_requirements_controls.reload.pluck(:name)).to match_array(
+                %w[external_control scanner_sast_running project_visibility_not_internal default_branch_protected] +
+                  expected_approval_controls
+              )
+            end
+          end
+
+          context 'when saving without changing the controls' do
+            let(:controls) { unchanged_controls + [{ name: 'minimum_approvals_required_2' }] }
+
+            it_behaves_like 'saves the controls', %w[minimum_approvals_required_2]
+          end
+
+          context 'when replacing a control with another one' do
+            let(:controls) { unchanged_controls + [{ name: 'minimum_approvals_required_1' }] }
+
+            it_behaves_like 'saves the controls', %w[minimum_approvals_required_1]
+          end
+
+          context 'when removing a control' do
+            let(:controls) { unchanged_controls }
+
+            it_behaves_like 'saves the controls', []
+          end
+        end
+
         context 'with external control matching by URL' do
           let(:external_url) { "http://external.test" }
           let(:controls) do
@@ -300,6 +352,22 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
             expect(result).not_to be_success
             expect(result.message).to include("Destroy failed")
           end
+        end
+      end
+
+      context 'when an internal control is added by name only' do
+        let(:controls) { [{ name: 'default_branch_protected' }] }
+
+        it 'adds the control with the predefined expression', :aggregate_failures do
+          result = service.execute
+
+          expect(result).to be_success
+
+          control = requirement.reload.compliance_requirements_controls.sole
+
+          expect(control.name).to eq('default_branch_protected')
+          expect(control.expression_as_hash(symbolize_names: true))
+            .to eq({ field: 'default_branch_protected', operator: '=', value: true })
         end
       end
 

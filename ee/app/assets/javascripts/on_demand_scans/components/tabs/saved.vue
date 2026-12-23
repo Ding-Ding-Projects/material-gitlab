@@ -42,21 +42,12 @@ export default {
   tableFields: SAVED_TAB_TABLE_FIELDS,
   deleteScanModalId: `delete-scan-modal`,
   i18n: {
-    title: s__('OnDemandScans|Scan library'),
-    emptyStateTitle: s__('OnDemandScans|There are no saved scans.'),
     emptyStateText: LEARN_MORE_TEXT,
-    actions: __('Actions'),
     moreActions: __('More actions'),
-    runScan: s__('OnDemandScans|Run scan'),
-    runScanError: s__('OnDemandScans|Could not run the scan. Please try again.'),
     editProfile: s__('OnDemandScans|Edit profile'),
     editButtonLabel: __('Edit'),
-    deleteModalTitle: s__('OnDemandScans|Are you sure you want to delete this scan?'),
     deleteButtonLabel: __('Delete'),
     deleteProfile: s__('OnDemandScans|Delete profile'),
-    deletionError: s__(
-      'OnDemandScans|Could not delete saved scan. Please refresh the page, or try again later.',
-    ),
     verifyConfigurationLabel: s__('OnDemandScans|Verify configuration'),
   },
   data() {
@@ -91,7 +82,10 @@ export default {
           visitUrl(pipelineUrl);
         }
       } catch (exception) {
-        this.handleActionError(this.$options.i18n.runScanError, exception);
+        this.handleActionError(
+          s__('OnDemandScans|Could not run the scan. Please try again.'),
+          exception,
+        );
         this.runningScanId = null;
       }
     },
@@ -137,7 +131,12 @@ export default {
           },
         });
       } catch (exception) {
-        this.handleActionError(this.$options.i18n.deletionError, exception);
+        this.handleActionError(
+          s__(
+            'OnDemandScans|Could not delete saved scan. Please refresh the page, or try again later.',
+          ),
+          exception,
+        );
       }
     },
     cancelDeletion() {
@@ -178,8 +177,6 @@ export default {
         extraAttrs: {
           'aria-label': this.$options.i18n.deleteProfile,
           'data-testid': 'delete-scan-button-desktop',
-          boundary: 'viewport',
-          variant: 'danger',
         },
       });
 
@@ -194,9 +191,9 @@ export default {
     :max-items-count="$options.maxItemsCount"
     :query="$options.query"
     :query-variables="$options.queryVariables"
-    :title="$options.i18n.title"
+    :title="s__('OnDemandScans|Scan library')"
     :fields="$options.tableFields"
-    :empty-state-title="$options.i18n.emptyStateTitle"
+    :empty-state-title="s__('OnDemandScans|There are no saved scans.')"
     :empty-state-text="$options.i18n.emptyStateText"
     v-bind="$attrs"
   >
@@ -225,7 +222,7 @@ export default {
           :disabled="Boolean(runningScanId)"
           @click="runScan(item)"
         >
-          {{ $options.i18n.runScan }}
+          {{ s__('OnDemandScans|Run scan') }}
         </gl-button>
 
         <!-- More actions for desktop -->
@@ -287,7 +284,7 @@ export default {
     <gl-modal
       :ref="$options.deleteScanModalId"
       :modal-id="$options.deleteScanModalId"
-      :title="$options.i18n.deleteModalTitle"
+      :title="s__('OnDemandScans|Are you sure you want to delete this scan?')"
       :ok-title="$options.i18n.deleteButtonLabel"
       ok-variant="danger"
       body-class="gl-hidden"

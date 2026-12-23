@@ -35,7 +35,7 @@ module Resolvers
 
       def find_thread(args)
         thread_id = args[:thread_id]&.model_id
-        Gitlab::Llm::ThreadEnsurer.new(current_user, Current.organization).execute(
+        Gitlab::Llm::ThreadEnsurer.new(current_user).execute(
           thread_id: thread_id,
           conversation_type: args[:conversation_type]
         )

@@ -1,8 +1,9 @@
 import { GlButton, GlLoadingIcon } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import Api from '~/api';
 import TestCaseSidebarTodo from 'ee/test_case_show/components/test_case_sidebar_todo.vue';
-import { mockCurrentUserTodo } from 'jest/vue_shared/issuable/list/mock_data';
+import { mockCurrentUserTodo } from 'jest/issuable/list/mock_data';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -20,7 +21,9 @@ describe('TestCaseSidebarTodo', () => {
     sidebarExpanded = true,
     todo = mockCurrentUserTodo,
   } = {}) => {
-    const apolloProvider = createMockApollo([[projectTestCase, mockTaskCompletionResponse]]);
+    const apolloProvider = createMockApollo([
+      [projectTestCase, jest.fn().mockResolvedValue(mockTaskCompletionResponse)],
+    ]);
 
     wrapper = shallowMountExtended(TestCaseSidebarTodo, {
       provide: {
@@ -51,15 +54,19 @@ describe('TestCaseSidebarTodo', () => {
   });
 
   describe('To Do section', () => {
-    it('does not render when the test case can not be edited', () => {
-      createComponent({
-        provide: {
-          canEditTestCase: false,
-        },
+    describe('when the test case can not be edited', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            canEditTestCase: false,
+          },
+        });
       });
 
-      expect(findExpandedTodoEl().exists()).toBe(false);
-      expect(findCollapsedTodoButton().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findExpandedTodoEl().exists()).toBe(false);
+        expect(findCollapsedTodoButton().exists()).toBe(false);
+      });
     });
 
     describe('when expanded', () => {
@@ -85,6 +92,19 @@ describe('TestCaseSidebarTodo', () => {
         });
 
         expect(findExpandedTodoButton().findComponent(GlLoadingIcon).exists()).toBe(true);
+      });
+      it('adds the test case as a to-do item using the injected project path and ID', async () => {
+        jest.spyOn(Api, 'addProjectIssueAsTodo').mockResolvedValue();
+        createComponent({ todo: null });
+        await waitForPromises();
+
+        findExpandedTodoButton().trigger('click');
+        await waitForPromises();
+
+        expect(Api.addProjectIssueAsTodo).toHaveBeenCalledWith(
+          mockProvide.projectFullPath,
+          mockProvide.testCaseId,
+        );
       });
     });
 

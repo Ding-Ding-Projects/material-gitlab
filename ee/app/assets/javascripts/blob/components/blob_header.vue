@@ -4,7 +4,6 @@ import DuoWorkflowAction from 'ee/ai/shared/widgets/duo_workflow_action.vue';
 import CeBlobHeader from '~/blob/components/blob_header.vue';
 import duoWorkflowActionQuery from 'ee/repository/queries/duo_workflow_action.query.graphql';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
@@ -14,7 +13,7 @@ export default {
     DuoWorkflowAction,
     CeBlobHeader,
   },
-  mixins: [glFeatureFlagMixin(), glListenersMixin, glSlotsMixin],
+  mixins: [glListenersMixin, glSlotsMixin],
   SOURCE: 'convert_platform_ci_pipeline',
   props: {
     blob: {
@@ -161,12 +160,9 @@ export default {
       ];
     },
     duoWorkflowDefinition() {
-      return this.glFeatures.duoConvertCiUseDeveloperFlow ? 'developer/v1' : 'convert_to_gl_ci/v1';
+      return 'developer/v1';
     },
     duoWorkflowGoal() {
-      if (!this.glFeatures.duoConvertCiUseDeveloperFlow) {
-        return this.blob.path;
-      }
       return this.buildConversionGoal(this.SOURCE_PLATFORM_NAME, this.blob.path);
     },
   },
@@ -203,15 +199,15 @@ export default {
     </template>
 
     <template v-if="glSlots().prepend" #prepend>
-      <slot name="prepend"></slot>
+      <slot name="prepend" />
     </template>
 
     <template v-if="glSlots().actions" #actions>
-      <slot name="actions"></slot>
+      <slot name="actions" />
     </template>
 
     <template v-if="glSlots()['orbit-action']" #orbit-action>
-      <slot name="orbit-action"></slot>
+      <slot name="orbit-action" />
     </template>
   </ce-blob-header>
 </template>

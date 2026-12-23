@@ -7,11 +7,19 @@ export const BUTTON_TOOLTIP_CANCEL = __('Cancel the running pipeline');
 export const BUTTON_TOOLTIP_DELETE = __('Delete the pipeline');
 
 export const FILTER_TAG_IDENTIFIER = 'tag';
+export const FILTER_USERNAME_IDENTIFIER = 'username';
 
 export const JOB_GRAPHQL_ERRORS = {
   jobMutationErrorText: __('There was an error running the job. Please try again.'),
   jobQueryErrorText: __('There was an error fetching the job.'),
   jobInputsQueryErrorText: __('There was an error fetching inputs for this job.'),
+};
+
+export const IDENTITY_VERIFICATION_ALERT_I18N = {
+  description: s__(
+    'IdentityVerification|This step is separate from the verification you completed during registration.',
+  ),
+  buttonText: s__('IdentityVerification|Verify identity'),
 };
 
 export const ICONS = {
@@ -56,8 +64,6 @@ export const TRACKING_CATEGORIES = {
 
 // For pipeline polling
 export const PIPELINE_POLL_INTERVAL_DEFAULT = 1000 * 8;
-export const PIPELINE_POLL_INTERVAL_BACKOFF = 1.2;
-export const FOUR_MINUTES_IN_MS = 1000 * 60 * 4;
 
 export const NETWORK_STATUS_READY = 7;
 

@@ -11,10 +11,10 @@ import {
 } from 'ee/geo_replicable/constants';
 import GeoReplicableApp from 'ee/geo_replicable/components/app.vue';
 import GeoReplicable from 'ee/geo_replicable/components/geo_replicable.vue';
-import GeoList from 'ee/geo_shared/list/components/geo_list.vue';
-import GeoListTopBar from 'ee/geo_shared/list/components/geo_list_top_bar.vue';
-import replicableTypeUpdateMutation from 'ee/geo_shared/graphql/replicable_type_update_mutation.graphql';
-import replicableTypeBulkUpdateMutation from 'ee/geo_shared/graphql/replicable_type_bulk_update_mutation.graphql';
+import GeoList from 'ee/geo_domain/list/components/geo_list.vue';
+import GeoListTopBar from 'ee/geo_domain/list/components/geo_list_top_bar.vue';
+import replicableTypeUpdateMutation from 'ee/geo_domain/graphql/replicable_type_update_mutation.graphql';
+import replicableTypeBulkUpdateMutation from 'ee/geo_domain/graphql/replicable_type_bulk_update_mutation.graphql';
 import buildReplicableTypeQuery from 'ee/geo_replicable/graphql/replicable_type_query_builder';
 import { processFilters } from 'ee/geo_replicable/filters';
 import { TEST_HOST } from 'spec/test_constants';
@@ -159,18 +159,20 @@ describe('GeoReplicableApp', () => {
   });
 
   describe('loading state', () => {
-    beforeEach(() => {
-      createComponent();
-    });
-
-    it('when isLoading is true renders GeoList with loading state true and GeoReplicable in default slot', () => {
-      expect(findGeoList().props()).toStrictEqual({
-        isLoading: true,
-        hasItems: false,
-        emptyState: MOCK_EMPTY_STATE,
+    describe('when isLoading is true', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findGeoReplicable().exists()).toBe(true);
+      it('renders GeoList with loading state true and GeoReplicable in default slot', () => {
+        expect(findGeoList().props()).toStrictEqual({
+          isLoading: true,
+          hasItems: false,
+          emptyState: MOCK_EMPTY_STATE,
+        });
+
+        expect(findGeoReplicable().exists()).toBe(true);
+      });
     });
   });
 
@@ -202,18 +204,28 @@ describe('GeoReplicableApp', () => {
   });
 
   describe('error handling', () => {
-    it('displays error message when Apollo query fails', async () => {
-      const errorMessage = new Error('GraphQL Error');
-      const handler = jest.fn().mockRejectedValue(errorMessage);
-      createComponent({ handler });
+    describe.each`
+      path                                   | usesSiteProxy | message                                                                                                                                                                   | link
+      ${'through the proxy to another site'} | ${true}       | ${'There was an error fetching the Test Items. The primary site might not be able to reach this secondary site. %{linkStart}How do I troubleshoot this error%{linkEnd}?'} | ${'/help/administration/geo/replication/troubleshooting/client_http.md#error-there-was-an-error-fetching-the'}
+      ${'directly from the current site'}    | ${false}      | ${'There was an error fetching the Test Items. %{linkStart}How do I troubleshoot this error%{linkEnd}?'}                                                                  | ${'/help/administration/geo/replication/troubleshooting/_index.md'}
+    `('when data that comes $path fails to load', ({ usesSiteProxy, message, link }) => {
+      let errorMessage;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        errorMessage = new Error('GraphQL Error');
+        const handler = jest.fn().mockRejectedValue(errorMessage);
+        createComponent({ handler, provide: { usesSiteProxy } });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message:
-          'There was an error fetching the Test Items. The GraphQL API call to the secondary may have failed.',
-        captureError: true,
-        error: errorMessage,
+        await waitForPromises();
+      });
+
+      it('links to the troubleshooting docs', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message,
+          messageLinks: { link },
+          captureError: true,
+          error: errorMessage,
+        });
       });
     });
   });
@@ -306,13 +318,15 @@ describe('GeoReplicableApp', () => {
       createComponent({ handler: MOCK_QUERY_HANDLER_WITH_DATA });
     });
 
-    it('properly calls Apollo with custom cursor when provided', () => {
-      expect(MOCK_QUERY_HANDLER_WITH_DATA).toHaveBeenCalledWith(
-        expect.objectContaining({
-          after: 'cursor123',
-          first: 20,
-        }),
-      );
+    describe('when a custom cursor is provided', () => {
+      it('properly calls Apollo with it', () => {
+        expect(MOCK_QUERY_HANDLER_WITH_DATA).toHaveBeenCalledWith(
+          expect.objectContaining({
+            after: 'cursor123',
+            first: 20,
+          }),
+        );
+      });
     });
   });
 
@@ -325,12 +339,14 @@ describe('GeoReplicableApp', () => {
       createComponent({ handler: MOCK_QUERY_HANDLER_WITH_DATA });
     });
 
-    it('properly calls Apollo with custom sort when provided', () => {
-      expect(MOCK_QUERY_HANDLER_WITH_DATA).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sort: `${SORT_OPTIONS.LAST_SYNCED_AT.value}_desc`.toUpperCase(),
-        }),
-      );
+    describe('when a custom sort is provided', () => {
+      it('properly calls Apollo with it', () => {
+        expect(MOCK_QUERY_HANDLER_WITH_DATA).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sort: `${SORT_OPTIONS.LAST_SYNCED_AT.value}_desc`.toUpperCase(),
+          }),
+        );
+      });
     });
   });
 
@@ -360,21 +376,25 @@ describe('GeoReplicableApp', () => {
         expect(findGeoListTopBar().props('bulkActions')).toStrictEqual(BULK_ACTIONS);
       });
 
-      it('when top bar emits @bulk-action, bulk action mutation is called with correct action, emits a toast and calls refetch', async () => {
-        findGeoListTopBar().vm.$emit('bulk-action', BULK_ACTIONS[0]);
-        await nextTick();
-
-        expect(MOCK_BULK_MUTATION_HANDLER).toHaveBeenCalledWith({
-          action: BULK_ACTIONS[0].action.toUpperCase(),
-          registryClass: MOCK_REPLICABLE_CLASS.graphqlMutationRegistryClass,
-          replicationState: null,
-          verificationState: null,
+      describe('when top bar emits @bulk-action', () => {
+        beforeEach(async () => {
+          findGeoListTopBar().vm.$emit('bulk-action', BULK_ACTIONS[0]);
+          await nextTick();
         });
 
-        await waitForPromises();
+        it('bulk action mutation is called with correct action, emits a toast and calls refetch', async () => {
+          expect(MOCK_BULK_MUTATION_HANDLER).toHaveBeenCalledWith({
+            action: BULK_ACTIONS[0].action.toUpperCase(),
+            registryClass: MOCK_REPLICABLE_CLASS.graphqlMutationRegistryClass,
+            replicationState: null,
+            verificationState: null,
+          });
 
-        expect(toast).toHaveBeenCalledWith('Scheduled all Test Items for resynchronization.');
-        expect(MOCK_QUERY_HANDLER_WITH_DATA).toHaveBeenCalledTimes(1);
+          await waitForPromises();
+
+          expect(toast).toHaveBeenCalledWith('Scheduled all Test Items for resynchronization.');
+          expect(MOCK_QUERY_HANDLER_WITH_DATA).toHaveBeenCalledTimes(1);
+        });
       });
     });
 
@@ -386,17 +406,21 @@ describe('GeoReplicableApp', () => {
         await waitForPromises();
       });
 
-      it('when top bar emits @bulk-action, createAlert is called and not toast', async () => {
-        findGeoListTopBar().vm.$emit('bulk-action', BULK_ACTIONS[0]);
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'There was an error scheduling all Test Items for resynchronization.',
-          error: expect.any(Error),
-          captureError: true,
+      describe('when top bar emits @bulk-action', () => {
+        beforeEach(async () => {
+          findGeoListTopBar().vm.$emit('bulk-action', BULK_ACTIONS[0]);
+          await waitForPromises();
         });
 
-        expect(toast).not.toHaveBeenCalled();
+        it('createAlert is called and not toast', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'There was an error scheduling all Test Items for resynchronization.',
+            error: expect.any(Error),
+            captureError: true,
+          });
+
+          expect(toast).not.toHaveBeenCalled();
+        });
       });
     });
   });

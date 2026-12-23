@@ -5,18 +5,37 @@ module MergeRequests
     include Gitlab::Utils::StrongMemoize
     include Gitlab::ExclusiveLeaseHelpers
 
+    NOT_MERGEABLE = :not_mergeable
+    MERGE_STATUS_RACE = :merge_status_race
+    # The computed merge status no longer applied by the time it was written, so it was
+    # dropped. Nothing is wrong with the merge request; a fresh check answers for the
+    # new inputs.
+    STALE_MERGE_STATUS_DISCARDED = :stale_merge_status_discarded
+    LEASE_TAKEN = :lease_taken
+
+    # Errors that a check ends with in normal operation: the merge request is not mergeable (also
+    # after a race with another write), or another check holds the lease.
+    EXPECTED_ERROR_REASONS = [NOT_MERGEABLE, MERGE_STATUS_RACE, STALE_MERGE_STATUS_DISCARDED, LEASE_TAKEN].freeze
+
     delegate :project, to: :@merge_request
-    delegate :repository, to: :project
+
+    attr_reader :merge_head_diff_outcome
 
     def initialize(merge_request)
       @merge_request = merge_request
+      @merge_status_discarded = false
     end
 
     def async_execute
       return service_error if service_error
+      return if merge_request.skip_mergeability_check?
+      return if check_running?
 
-      merge_request.mark_as_checking
-      MergeRequestMergeabilityCheckWorker.perform_async(merge_request.id)
+      # Some callers, like the instance-wide merge request list, enqueue with no project in context.
+      # The worker's concurrency limit scope counts a job only against its root namespace.
+      Gitlab::ApplicationContext.with_context(project: project) do
+        MergeRequestMergeabilityCheckWorker.perform_async(merge_request.id)
+      end
     end
 
     # Updates the MR merge_status. Whenever it switches to a can_be_merged state,
@@ -33,22 +52,36 @@ module MergeRequests
     # lease is granted (other process finishes running). Returns an error
     # ServiceResponse if the lease is not granted during this time.
     #
+    # from_replica - The caller read merge_request from a replica. The check then takes merge_status
+    # from the primary, and marks it checking without moving its later reads to the primary.
+    #
     # Returns a ServiceResponse indicating merge_status is/became can_be_merged
     # and the merge-ref is synced. Success in case of being/becoming mergeable,
     # error otherwise.
-    def execute(recheck: false, retry_lease: true)
+    def execute(recheck: false, retry_lease: true, mark_as_checking: false, from_replica: false)
       return service_error if service_error
 
-      in_write_lock(retry_lease: retry_lease) do |retried|
+      result = in_write_lock(retry_lease: retry_lease) do |retried|
         # When multiple calls are waiting for the same lock (retry_lease),
         # it's possible that when granted, the MR status was already updated for
         # that object, therefore we reset if there was a lease retry.
         merge_request.reset if retried
 
+        if from_replica && !reload_merge_status_from_primary
+          next ServiceResponse.error(message: 'Merge request not found')
+        end
+
+        # Only once the lease is held, and only when this check will write a status, so a
+        # checking status always belongs to a running check that writes or requeues.
+        mark_as_checking!(from_replica: from_replica) if mark_as_checking && merge_request.recheck_merge_status?
+
         check_mergeability(recheck)
       end
+
+      requeue_discarded_check
+      result
     rescue FailedToObtainLockError => error
-      ServiceResponse.error(message: error.message)
+      ServiceResponse.error(message: error.message, reason: LEASE_TAKEN)
     end
 
     private
@@ -59,19 +92,21 @@ module MergeRequests
       recheck! if recheck
       ref_updated = update_merge_status
 
+      MergeRequests::AfterCreateEventPublisher.new(merge_request).publish_deferred
+
       unless merge_request.can_be_merged?
         message = 'Merge request is not mergeable'
 
-        if ref_updated
-          return ServiceResponse.error(message: message, reason: :merge_status_race, payload: payload)
+        if @merge_status_discarded
+          return ServiceResponse.error(message: message, reason: STALE_MERGE_STATUS_DISCARDED)
+        elsif ref_updated
+          return ServiceResponse.error(message: message, reason: MERGE_STATUS_RACE, payload: payload)
         else
-          return ServiceResponse.error(message: message)
+          return ServiceResponse.error(message: message, reason: NOT_MERGEABLE)
         end
       end
 
-      unless payload.fetch(:merge_ref_head)
-        return ServiceResponse.error(message: 'Merge ref cannot be updated')
-      end
+      return ServiceResponse.error(message: 'Merge ref cannot be updated') unless payload.fetch(:merge_ref_head)
 
       ServiceResponse.success(payload: payload)
     end
@@ -81,8 +116,6 @@ module MergeRequests
     # lease here.
     #
     def in_write_lock(retry_lease:, &block)
-      lease_key = "mergeability_check:#{merge_request.id}"
-
       lease_opts = {
         ttl: 1.minute,
         retries: retry_lease ? 10 : 0,
@@ -90,6 +123,59 @@ module MergeRequests
       }
 
       in_lock(lease_key, **lease_opts, &block)
+    end
+
+    # A replica can predate a status written after the caller read it: a finished check, which checking
+    # again would repeat with a second conflict email and to-do, or an uncheck, which would be skipped.
+    # Returns false when the primary has no row: a replica can still return a merge request deleted since.
+    def reload_merge_status_from_primary
+      merge_status = load_balancing_session.use_primary { MergeRequest.id_in(merge_request.id).pick(:merge_status) }
+      return false unless merge_status
+
+      merge_request[:merge_status] = merge_status
+      merge_request.clear_attribute_changes([:merge_status])
+      true
+    end
+
+    # The check never reads the mark back, so a caller on a replica can keep its later reads there.
+    def mark_as_checking!(from_replica:)
+      if from_replica
+        load_balancing_session.without_sticky_writes { MergeRequest.batch_mark_as_checking([merge_request.id]) }
+      else
+        MergeRequest.batch_mark_as_checking([merge_request.id])
+      end
+    end
+
+    def load_balancing_session
+      ::Gitlab::Database::LoadBalancing::SessionMap.current(MergeRequest.load_balancer)
+    end
+
+    def lease_key
+      "mergeability_check:#{merge_request.id}"
+    end
+
+    # Only a check that holds the lease marks the status checking, and any uncheck after that
+    # resets it. Checking without the lease means that check died.
+    #
+    # @return [Boolean] whether a running check will write the merge status or queue the next check
+    def check_running?
+      return false unless merge_request.checking? || merge_request.cannot_be_merged_rechecking?
+
+      Gitlab::ExclusiveLease.get_uuid(lease_key).present?
+    end
+
+    # Reads skip enqueuing while this check holds the lease, so a check that discards its
+    # result queues the next one. Runs after the lease is released, so that job can take it.
+    def requeue_discarded_check
+      return unless @merge_status_discarded
+
+      # A final status was written for the row's current inputs. A row whose latest diff id
+      # doesn't match the diff a check reads discards every check, so requeuing it would loop.
+      current = MergeRequest.find_by_id(merge_request.id)
+      return unless current&.recheck_merge_status?
+      return unless current.merge_status_inputs_consistent?
+
+      MergeRequestMergeabilityCheckWorker.perform_async(merge_request.id)
     end
 
     def payload
@@ -117,27 +203,64 @@ module MergeRequests
     def update_merge_status
       return false unless merge_request.recheck_merge_status?
 
+      # Read before the checks below, so that refreshing the record while we wait on
+      # Gitaly cannot move the inputs the merge status is judged against.
+      inputs = merge_request.merge_status_inputs
+
       if merge_request.broken?
-        merge_request.mark_as_unmergeable
+        write_merge_status(inputs) { merge_request.mark_as_unmergeable }
         return false
       end
 
       merge_to_ref_success = merge_to_ref
+      skip_merge_head_diff = merge_to_ref_success && merge_head_diff_matches_regular_diff?
 
-      update_diff_discussion_positions! if merge_to_ref_success
+      # Note positions are traced to the merge-head diff, so a skipped one needs none.
+      update_diff_discussion_positions! if merge_to_ref_success && !skip_merge_head_diff
 
-      if merge_to_ref_success && can_git_merge?
-        merge_request.mark_as_mergeable
-        reload_merge_head_diff
+      # Merge to ref fails on any conflict, so its success already rules one out.
+      if merge_to_ref_success
+        return false unless write_merge_status(inputs) { merge_request.mark_as_mergeable }
+
+        reload_merge_head_diff(skip_rebuild: skip_merge_head_diff)
         true
       else
-        merge_request.mark_as_unmergeable
+        write_merge_status(inputs) { merge_request.mark_as_unmergeable }
         false
       end
     end
 
-    def reload_merge_head_diff
-      MergeRequests::ReloadMergeHeadDiffService.new(merge_request).execute
+    # Drops the merge status if the merge request moved on while we computed it, so a
+    # stale caller cannot overwrite a current one. The check holds a lock on the row
+    # until the write lands, so nothing can move the inputs in between.
+    #
+    # Returns whether the status was written.
+    def write_merge_status(inputs)
+      merge_request.preload_for_merge_status_save
+
+      merge_request.transaction do
+        unless merge_request.merge_status_inputs_current?(inputs)
+          @merge_status_discarded = true
+
+          next false
+        end
+
+        yield
+
+        true
+      end
+    end
+
+    def reload_merge_head_diff(skip_rebuild: false)
+      MergeRequests::ReloadMergeHeadDiffService.new(merge_request, skip_rebuild: skip_rebuild).execute
+    end
+
+    def merge_head_diff_matches_regular_diff?
+      return false unless Feature.enabled?(:mergeability_check_skip_merge_head_diff_equal_to_regular, project)
+
+      match = MergeRequests::MergeHeadDiffMatchService.new(merge_request, @merge_ref)
+      @merge_head_diff_outcome = match.outcome
+      match.match?
     end
 
     def update_diff_discussion_positions!
@@ -145,9 +268,7 @@ module MergeRequests
     end
 
     def recheck!
-      if !merge_request.recheck_merge_status? && outdated_merge_ref?
-        merge_request.mark_as_unchecked
-      end
+      merge_request.mark_as_unchecked if !merge_request.recheck_merge_status? && outdated_merge_ref?
     end
 
     # Checks if the existing merge-ref is synced with the target branch.
@@ -168,12 +289,9 @@ module MergeRequests
       ref_head.parent_ids != [target_sha, source_sha]
     end
 
-    def can_git_merge?
-      repository.can_be_merged?(merge_request.diff_head_sha, merge_request.target_branch)
-    end
-
     def merge_to_ref
       result = MergeRequests::MergeToRefService.new(project: project, current_user: merge_request.author, params: {}).execute(merge_request)
+      @merge_ref = result.slice(:commit_id, :target_id, :source_id)
 
       result[:status] == :success
     end

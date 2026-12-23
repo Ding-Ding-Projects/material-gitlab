@@ -19,9 +19,10 @@ export const COMPLIANCE_STATUS_OPTIONS = [
   },
 ];
 
-export const COMPLIANCE_STATUS = {
-  DETECTED: 'detected',
-  DISMISSED: 'dismissed',
-  IN_REVIEW: 'in_review',
-  RESOLVED: 'resolved',
+// Badge variant for each violation status: open violations stand out, closed ones recede.
+export const COMPLIANCE_STATUS_BADGE_VARIANTS = {
+  detected: 'danger',
+  in_review: 'warning',
+  resolved: 'success',
+  dismissed: 'neutral',
 };

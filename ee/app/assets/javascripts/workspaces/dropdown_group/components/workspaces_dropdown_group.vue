@@ -21,6 +21,11 @@ import {
   CLICK_NEW_WORKSPACE_BUTTON_EVENT_NAME,
 } from '../constants';
 import UpdateWorkspaceMutation from '../../common/components/update_workspace_mutation.vue';
+import {
+  isPageVisible,
+  isWorkspaceChangingState,
+  onPageVisibilityChange,
+} from '../../common/services/utils';
 import WorkspaceDropdownItem from './workspace_dropdown_item.vue';
 
 const trackingMixin = InternalEvents.mixin();
@@ -43,6 +48,7 @@ const workspacesTroubleshootingDocsPath = helpPagePath(
 );
 
 export default {
+  name: 'WorkspacesDropdownGroup',
   components: {
     GlAlert,
     GlButton,
@@ -84,7 +90,9 @@ export default {
   apollo: {
     workspaces: {
       query: userWorkspacesListQuery,
-      pollInterval: WORKSPACES_DROPDOWN_GROUP_POLL_INTERVAL,
+      context: { featureCategory: 'workspaces' },
+      fetchPolicy: 'cache-and-network',
+      notifyOnNetworkStatusChange: true,
       variables() {
         return {
           first: WORKSPACES_DROPDOWN_GROUP_PAGE_SIZE,
@@ -123,6 +131,7 @@ export default {
       workspaces: [],
       loadingWorkspacesFailed: false,
       updateWorkspaceErrorMessage: null,
+      isPageVisible: isPageVisible(),
     };
   },
   computed: {
@@ -130,13 +139,41 @@ export default {
       return this.workspaces.length > 0;
     },
     isLoading() {
-      return this.$apollo.queries.workspaces.loading;
+      return this.$apollo.queries.workspaces.loading && !this.hasWorkspaces;
+    },
+    shouldPoll() {
+      return (
+        this.supportsWorkspaces &&
+        this.isPageVisible &&
+        this.workspaces.some((workspace) => isWorkspaceChangingState(workspace))
+      );
     },
     newWorkspacePathWithProjectId() {
       const basePath = `${this.newWorkspacePath}?project=${encodeURIComponent(this.projectFullPath)}`;
 
       return this.gitRef ? `${basePath}&gitRef=${this.gitRef}` : basePath;
     },
+  },
+  watch: {
+    shouldPoll(shouldPoll) {
+      if (shouldPoll) {
+        this.$apollo.queries.workspaces.startPolling(WORKSPACES_DROPDOWN_GROUP_POLL_INTERVAL);
+      } else {
+        this.$apollo.queries.workspaces.stopPolling();
+      }
+    },
+  },
+  mounted() {
+    this.stopWatchingPageVisibility = onPageVisibilityChange((visible) => {
+      this.isPageVisible = visible;
+
+      if (visible && this.supportsWorkspaces) {
+        this.$apollo.queries.workspaces.refetch();
+      }
+    });
+  },
+  beforeUnmount() {
+    this.stopWatchingPageVisibility();
   },
   methods: {
     displayUpdateFailedAlert({ error }) {

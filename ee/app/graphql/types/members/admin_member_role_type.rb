@@ -10,8 +10,9 @@ module Types
       implements Types::Members::RoleInterface
       implements Types::Members::CustomRoleInterface
 
-      authorize :read_member_role
-      authorize_granular_token permissions: :read_admin_member_role, boundary: :instance, boundary_type: :instance
+      authorize :read_admin_role
+      authorize_granular_token permissions: :read_admin_role, boundary: :instance, boundary_type: :instance,
+        assignable_when: [:admin]
 
       field :enabled_permissions,
         ::Types::Members::CustomizableAdminPermissionType.connection_type,
@@ -29,8 +30,17 @@ module Types
         experiment: { milestone: '17.5' },
         description: 'Number of users who have been directly assigned the admin member role.'
 
+      # Authz::AdminRole shares ids with MemberRole, so clients keep getting the
+      # MemberRole global ID that the admin role mutations accept.
+      def id
+        ::Gitlab::GlobalId.build(model_name: 'MemberRole', id: object.id)
+      end
+
       def users_count
-        object.user_member_roles.count
+        BatchLoader::GraphQL.for(object.id).batch(key: [:admin_role_users_count, object.class]) do |ids, loader|
+          counts = users_counts_for(ids)
+          ids.each { |id| loader.call(id, counts.fetch(id, 0)) }
+        end
       end
 
       def details_path
@@ -38,7 +48,21 @@ module Types
       end
 
       def enabled_permissions
-        object.enabled_admin_permissions.keys
+        if object.is_a?(::Authz::AdminRole)
+          object.enabled_permissions.keys
+        else
+          object.enabled_admin_permissions.keys
+        end
+      end
+
+      private
+
+      def users_counts_for(role_ids)
+        if object.is_a?(::Authz::AdminRole)
+          ::Authz::UserAdminRole.count_by_admin_role(role_ids)
+        else
+          ::Users::UserMemberRole.count_by_member_role(role_ids)
+        end
       end
     end
   end

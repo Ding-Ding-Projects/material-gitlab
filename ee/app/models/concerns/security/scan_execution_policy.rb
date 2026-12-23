@@ -17,6 +17,10 @@ module Security
     PIPELINE_SCAN_TYPES = SCAN_TYPES.excluding("cluster_image_scanning").freeze
     ON_DEMAND_SCANS = %w[dast].freeze
 
+    # Run as a Duo flow, not as CI jobs, so kept out of SCAN_TYPES. A subset of
+    # Enums::Security::FLOW_BACKED_SCAN_TYPES: only these can be dispatched.
+    AGENTIC_SCAN_TYPES = %w[business_logic].freeze
+
     included do
       has_many :rule_schedules,
         class_name: 'Security::OrchestrationPolicyRuleSchedule',
@@ -26,6 +30,21 @@ module Security
 
     def self.valid_scan_type?(scan_type)
       SCAN_TYPES.include?(scan_type)
+    end
+
+    def self.agentic_scan_type?(scan_type)
+      AGENTIC_SCAN_TYPES.include?(scan_type.to_s)
+    end
+
+    # `business_logic` may only be used where its foundational flow is available to the container's
+    # top-level group (deployment, flag, beta opt-in and Duo license) and the license includes the analyzer.
+    def self.agentic_scan_available?(container)
+      return false unless container
+
+      flow = ::Ai::Catalog::FoundationalFlow.bl_security_experimental
+      return false unless flow.available_for?(container.root_ancestor)
+
+      container.licensed_feature_available?(:business_logic)
     end
 
     def active_scan_execution_policies
@@ -93,23 +112,20 @@ module Security
     private
 
     def active_policy_names_with_dast_profiles
-      strong_memoize(:active_policy_names_with_dast_profiles) do
-        profiles = { site_profiles: Hash.new { Set.new }, scanner_profiles: Hash.new { Set.new } }
+      profiles = { site_profiles: Hash.new { Set.new }, scanner_profiles: Hash.new { Set.new } }
 
-        active_scan_execution_policies.each do |policy|
-          policy[:actions].each do |action|
-            next unless action[:scan].in?(ON_DEMAND_SCANS)
+      active_scan_execution_policies.each do |policy|
+        policy[:actions].each do |action|
+          next unless action[:scan].in?(ON_DEMAND_SCANS)
 
-            profiles[:site_profiles][action[:site_profile]] += [policy[:name]]
-            if action[:scanner_profile].present?
-              profiles[:scanner_profiles][action[:scanner_profile]] += [policy[:name]]
-            end
-          end
+          profiles[:site_profiles][action[:site_profile]] += [policy[:name]]
+          profiles[:scanner_profiles][action[:scanner_profile]] += [policy[:name]] if action[:scanner_profile].present?
         end
-
-        profiles
       end
+
+      profiles
     end
+    strong_memoize_attr :active_policy_names_with_dast_profiles
 
     def applicable_for_ref?(policy_rules, ref, service)
       return false unless Gitlab::Git.branch_ref?(ref)

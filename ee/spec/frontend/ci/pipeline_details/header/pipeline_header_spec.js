@@ -1,14 +1,18 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { GlAlert, GlButton } from '@gitlab/ui';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { AGENT_PRIVILEGES } from '~/duo_agent_platform/constants';
 import waitForPromises from 'helpers/wait_for_promises';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import PipelineHeader from '~/ci/pipeline_details/header/pipeline_header.vue';
+import HeaderActions from '~/ci/pipeline_details/header/components/header_actions.vue';
 import getPipelineDetailsQuery from '~/ci/pipeline_details/header/graphql/queries/get_pipeline_header_data.query.graphql';
 import pipelineHeaderStatusUpdatedSubscription from '~/ci/pipeline_details/header/graphql/subscriptions/pipeline_header_status_updated.subscription.graphql';
 import PipelineAccountVerificationAlert from 'ee/vue_shared/components/pipeline_account_verification_alert.vue';
 import DuoWorkflowAction from 'ee_component/ai/shared/widgets/duo_workflow_action.vue';
+import getFixPipelineWorkflowsQuery from 'ee/ai/graphql/get_fix_pipeline_workflows.query.graphql';
 import PipelineAgentSessions from 'ee/ci/pipeline_details/header/components/pipeline_agent_sessions.vue';
 import HeaderMergeTrainsLink from 'ee/ci/pipeline_details/header/components/header_merge_trains_link.vue';
 import {
@@ -16,22 +20,29 @@ import {
   pipelineHeaderRunning,
   pipelineHeaderSuccess,
   pipelineHeaderMergeTrain,
-  mockPipelineStatusResponse,
   pipelineHeaderFailed,
 } from '../mock_data';
 
 Vue.use(VueApollo);
 
+const noFixPipelineSessionsHandler = jest.fn().mockResolvedValue({
+  data: { project: { id: 'gid://gitlab/Project/1', duoWorkflowWorkflows: { edges: [] } } },
+});
+
 describe('Pipeline header', () => {
   let wrapper;
+
+  const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
   const minutesHandler = jest.fn().mockResolvedValue(pipelineHeaderFinishedComputeMinutes);
   const successHandler = jest.fn().mockResolvedValue(pipelineHeaderSuccess);
   const runningHandler = jest.fn().mockResolvedValue(pipelineHeaderRunning);
   const mergeTrainHandler = jest.fn().mockResolvedValue(pipelineHeaderMergeTrain);
-  const subscriptionHandler = jest.fn().mockResolvedValue(mockPipelineStatusResponse);
+  // The server sends nothing until the status changes.
+  const subscriptionHandler = jest.fn(() => new Promise(() => {}));
   const failedHandler = jest.fn().mockResolvedValue(pipelineHeaderFailed);
   const findDuoWorkflowAction = () => wrapper.findComponent(DuoWorkflowAction);
+  const findHeaderActions = () => wrapper.findComponent(HeaderActions);
 
   const findComputeMinutes = () => wrapper.findByTestId('compute-minutes');
   const findMergeTrainsLink = () => wrapper.findComponent(HeaderMergeTrainsLink);
@@ -57,25 +68,47 @@ describe('Pipeline header', () => {
 
   const defaultProps = {
     yamlErrors: 'errors',
-    trigger: false,
   };
 
   const createMockApolloProvider = (handlers) => {
-    return createMockApollo(handlers);
+    return createMockApollo([
+      ...handlers,
+      [getFixPipelineWorkflowsQuery, noFixPipelineSessionsHandler],
+    ]);
   };
 
-  const createComponent = ({ handlers = defaultHandlers, provideOptions } = {}) => {
-    wrapper = shallowMountExtended(PipelineHeader, {
+  const createComponent = ({
+    handlers = defaultHandlers,
+    provideOptions,
+    mountFn = shallowMountExtended,
+  } = {}) => {
+    wrapper = mountFn(PipelineHeader, {
       provide: { ...defaultProvideOptions, ...provideOptions },
       propsData: defaultProps,
       apolloProvider: createMockApolloProvider(handlers),
       stubs: {
         HeaderMergeTrainsLink,
+        FixPipelineAction: false,
       },
     });
 
     return waitForPromises();
   };
+
+  it('passes the expected copy and button variant to the verification alert', async () => {
+    await createComponent({ mountFn: mountExtended });
+
+    const verificationAlert = wrapper.findComponent(PipelineAccountVerificationAlert);
+    const alert = verificationAlert.findComponent(GlAlert);
+    const button = verificationAlert.findComponent(GlButton);
+
+    expect(alert.props('title')).toBe('Verify your identity to run this pipeline');
+    expect(alert.text()).toContain(
+      'This step is separate from the verification you completed during registration.',
+    );
+    expect(button.props('variant')).toBe('confirm');
+    expect(button.text()).toBe('Verify identity');
+  });
 
   // PipelineAccountVerificationAlert handles its own rendering, we just need to check that the component is
   // mounted regardless what the value of identityVerificationRequired is.
@@ -95,21 +128,27 @@ describe('Pipeline header', () => {
   });
 
   describe('finished pipeline', () => {
-    it('displays compute minutes when not zero', async () => {
-      await createComponent();
+    describe('when compute minutes are not zero', () => {
+      beforeEach(() => createComponent());
 
-      expect(findComputeMinutes().text()).toBe('25');
+      it('displays compute minutes', () => {
+        expect(findComputeMinutes().text()).toBe('25');
+      });
     });
 
-    it('does not display compute minutes when zero', async () => {
-      await createComponent({
-        handlers: [
-          [getPipelineDetailsQuery, successHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionHandler],
-        ],
-      });
+    describe('when compute minutes are zero', () => {
+      beforeEach(() =>
+        createComponent({
+          handlers: [
+            [getPipelineDetailsQuery, successHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionHandler],
+          ],
+        }),
+      );
 
-      expect(findComputeMinutes().exists()).toBe(false);
+      it('does not display compute minutes', () => {
+        expect(findComputeMinutes().exists()).toBe(false);
+      });
     });
   });
 
@@ -154,6 +193,17 @@ describe('Pipeline header', () => {
       };
     });
 
+    it('renders the Duo workflow action before the header actions', async () => {
+      await createComponent({
+        handlers: [
+          [getPipelineDetailsQuery, failedHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionHandler],
+        ],
+      });
+
+      expect(findDuoWorkflowAction().element.nextElementSibling).toBe(findHeaderActions().element);
+    });
+
     it('displays Duo workflow action for failed pipelines with ref', async () => {
       await createComponent({
         handlers: [
@@ -168,7 +218,7 @@ describe('Pipeline header', () => {
         projectPath: defaultProvideOptions.paths.fullProject,
         workflowDefinition: 'fix_pipeline/v1',
         goal: expect.stringContaining('https://gitlab.example.com'),
-        size: 'medium',
+        size: 'small',
         sourceBranch: 'master',
         agentPrivileges: [
           AGENT_PRIVILEGES.READ_WRITE_FILES,
@@ -196,51 +246,19 @@ describe('Pipeline header', () => {
       ]);
     });
 
-    it('includes merge request path in additional context when provided', async () => {
-      const mergeRequestPath =
-        'https://gitlab.example.com/namespace/my-project/-/merge_requests/123';
-
-      await createComponent({
-        handlers: [
-          [getPipelineDetailsQuery, failedHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionHandler],
-        ],
-        provideOptions: {
-          paths: {
-            pipelinesPath: '/namespace/my-project/-/pipelines',
-            fullProject: '/namespace/my-project',
-            mergeRequestPath,
-          },
-        },
-      });
-
-      const duoAction = findDuoWorkflowAction();
-      expect(duoAction.props('additionalContext')).toEqual([
-        {
-          Category: 'merge_request',
-          Content: JSON.stringify({
-            url: mergeRequestPath,
-          }),
-        },
-        {
-          Category: 'pipeline',
-          Content: JSON.stringify({
-            source_branch: 'master',
-            source: 'push',
-          }),
-        },
-      ]);
-    });
-
-    it('does not display Duo workflow action when pipeline has no branch reference', async () => {
-      const failedNoBranchHandler = jest.fn().mockResolvedValue({
+    it('does not duplicate the relative URL root in the goal', async () => {
+      global.gon = { gitlab_url: 'https://gitlab.example.com/git' };
+      const { pipeline } = pipelineHeaderFailed.data.project;
+      const mountedHandler = jest.fn().mockResolvedValue({
         data: {
           project: {
-            id: 'gid://gitlab/Project/1',
+            ...pipelineHeaderFailed.data.project,
             pipeline: {
-              ...pipelineHeaderFailed.data.project.pipeline,
-              ref: null,
-              merge_request: null,
+              ...pipeline,
+              detailedStatus: {
+                ...pipeline.detailedStatus,
+                detailsPath: '/git/namespace/my-project/-/pipelines/42',
+              },
             },
           },
         },
@@ -248,12 +266,106 @@ describe('Pipeline header', () => {
 
       await createComponent({
         handlers: [
-          [getPipelineDetailsQuery, failedNoBranchHandler],
+          [getPipelineDetailsQuery, mountedHandler],
           [pipelineHeaderStatusUpdatedSubscription, subscriptionHandler],
         ],
       });
 
-      expect(findDuoWorkflowAction().exists()).toBe(false);
+      expect(findDuoWorkflowAction().props('goal')).toBe(
+        'https://gitlab.example.com/git/namespace/my-project/-/pipelines/42',
+      );
+    });
+
+    describe('when the flow is triggered', () => {
+      let trackEventSpy;
+
+      beforeEach(async () => {
+        await createComponent({
+          handlers: [
+            [getPipelineDetailsQuery, failedHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionHandler],
+          ],
+        });
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+        findDuoWorkflowAction().vm.$emit('triggering');
+      });
+
+      it('tracks the Fix pipeline button click', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_fix_pipeline_in_pipeline_header',
+          { label: pipelineHeaderFailed.data.project.pipeline.source },
+          undefined,
+        );
+      });
+    });
+
+    describe('when a merge request path is provided', () => {
+      const mergeRequestPath =
+        'https://gitlab.example.com/namespace/my-project/-/merge_requests/123';
+
+      beforeEach(() =>
+        createComponent({
+          handlers: [
+            [getPipelineDetailsQuery, failedHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionHandler],
+          ],
+          provideOptions: {
+            paths: {
+              pipelinesPath: '/namespace/my-project/-/pipelines',
+              fullProject: '/namespace/my-project',
+              mergeRequestPath,
+            },
+          },
+        }),
+      );
+
+      it('includes merge request path in additional context', () => {
+        const duoAction = findDuoWorkflowAction();
+        expect(duoAction.props('additionalContext')).toEqual([
+          {
+            Category: 'merge_request',
+            Content: JSON.stringify({
+              url: mergeRequestPath,
+            }),
+          },
+          {
+            Category: 'pipeline',
+            Content: JSON.stringify({
+              source_branch: 'master',
+              source: 'push',
+            }),
+          },
+        ]);
+      });
+    });
+
+    describe('when pipeline has no branch reference', () => {
+      beforeEach(() => {
+        const failedNoBranchHandler = jest.fn().mockResolvedValue({
+          data: {
+            project: {
+              id: 'gid://gitlab/Project/1',
+              pipeline: {
+                ...pipelineHeaderFailed.data.project.pipeline,
+                ref: null,
+                merge_request: null,
+              },
+            },
+          },
+        });
+
+        return createComponent({
+          handlers: [
+            [getPipelineDetailsQuery, failedNoBranchHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionHandler],
+          ],
+        });
+      });
+
+      it('does not display Duo workflow action', () => {
+        expect(findDuoWorkflowAction().exists()).toBe(false);
+      });
     });
 
     it('does not display Duo workflow action for successful pipelines', async () => {

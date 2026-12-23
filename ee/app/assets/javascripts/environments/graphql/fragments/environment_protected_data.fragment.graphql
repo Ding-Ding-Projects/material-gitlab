@@ -1,10 +1,10 @@
 fragment ProtectedEnvironment on Environment {
   id
-  protectedEnvironments {
+  protectedEnvironments(first: 1) {
     nodes {
       name
       requiredApprovalCount
-      approvalRules {
+      approvalRules(first: 100) {
         nodes {
           requiredApprovals
         }

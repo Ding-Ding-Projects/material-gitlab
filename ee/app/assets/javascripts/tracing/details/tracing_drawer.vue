@@ -16,11 +16,6 @@ export default {
     GlDrawer,
     GlLink,
   },
-  i18n: {
-    spanDetailsTitle: s__('Tracing|Metadata'),
-    spanAttributesTitle: s__('Tracing|Attributes'),
-    resourceAttributesTitle: s__('Tracing|Resource attributes'),
-  },
   props: {
     span: {
       required: false,
@@ -45,20 +40,20 @@ export default {
         const sections = [
           {
             content: createSectionContent(rest),
-            title: this.$options.i18n.spanDetailsTitle,
+            title: s__('Tracing|Metadata'),
             key: 'span-details',
           },
         ];
         if (spanAttributes) {
           sections.push({
-            title: this.$options.i18n.spanAttributesTitle,
+            title: s__('Tracing|Attributes'),
             content: createSectionContent(spanAttributes),
             key: 'span-attributes',
           });
         }
         if (resourceAttributes) {
           sections.push({
-            title: this.$options.i18n.resourceAttributesTitle,
+            title: s__('Tracing|Resource attributes'),
             content: createSectionContent(resourceAttributes),
             key: 'resource-attributes',
           });
@@ -107,7 +102,7 @@ export default {
   >
     <template #title>
       <div data-testid="drawer-title">
-        <h2 class="gl-mb-0 gl-mt-0 gl-text-size-h2 gl-wrap-anywhere">{{ title }}</h2>
+        <h2 class="gl-heading-scale-500 gl-my-0 gl-wrap-anywhere">{{ title }}</h2>
       </div>
     </template>
 

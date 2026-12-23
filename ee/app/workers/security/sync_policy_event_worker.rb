@@ -4,23 +4,43 @@ module Security
   class SyncPolicyEventWorker
     include Gitlab::EventStore::Subscriber
     include Gitlab::Utils::StrongMemoize
+    include Security::PolicySyncFanoutTracking
 
     data_consistency :always
-    deduplicate :until_executing
+    deduplicate :until_executing, including_scheduled: true
     idempotent!
 
     feature_category :security_policy_management
+
+    DEBOUNCE_DELAY = 1.minute
+    PROTECTED_BRANCH_EVENTS = %w[
+      Repositories::ProtectedBranchCreatedEvent
+      Repositories::ProtectedBranchDestroyedEvent
+    ].freeze
+
+    # The handler only reads the parent, so a burst of changes for one parent collapses into the pending job.
+    # The key is released when that job starts, so a change made after it reads the state schedules a new run.
+    def self.idempotency_arguments(arguments)
+      event_type, data = arguments
+      return arguments unless PROTECTED_BRANCH_EVENTS.include?(event_type) && data.is_a?(Hash)
+
+      [event_type, data.slice('parent_id', 'parent_type')]
+    end
 
     def handle_event(event)
       case event
       when ::Repositories::ProtectedBranchCreatedEvent, ::Repositories::ProtectedBranchDestroyedEvent
         sync_rules_for_protected_branch_event(event)
+        track_fanout('protected_branch')
       when ::Repositories::DefaultBranchChangedEvent
         sync_rules_for_default_branch_changed_event(event)
+        track_fanout('default_branch')
       when ::Projects::ComplianceFrameworkChangedEvent
         sync_rules_for_compliance_framework_changed_event(event)
+        track_fanout('compliance_framework')
       when ::Projects::SecurityAttributeChangedEvent
         sync_rules_for_security_attribute_changed_event(event)
+        track_fanout('security_attribute')
       else
         raise ArgumentError, "Unknown event: #{event.class}"
       end
@@ -34,7 +54,7 @@ module Security
       project = Project.find_by_id(event.data[:container_id])
 
       return unless project
-      return unless project.licensed_feature_available?(:security_orchestration_policies)
+      return unless ::Security::PolicyAvailability.any_available?(project)
 
       sync_rules_for_project(project, event)
     end
@@ -43,7 +63,7 @@ module Security
       project_or_group = parent(event)
 
       return unless project_or_group
-      return unless project_or_group.licensed_feature_available?(:security_orchestration_policies)
+      return unless ::Security::PolicyAvailability.any_available?(project_or_group)
 
       if project_or_group.is_a?(Group)
         sync_rules_for_group(project_or_group, event)
@@ -62,7 +82,7 @@ module Security
 
       framework
         .security_orchestration_policy_configurations
-        .with_security_policies.id_in(policy_configuration_ids)
+        .id_in(policy_configuration_ids)
         .find_each do |config|
           config.security_policies.undeleted.pluck_primary_key.each do |security_policy_id|
             sync_project_policy(project, security_policy_id, event)
@@ -73,7 +93,7 @@ module Security
     def sync_rules_for_security_attribute_changed_event(event)
       project = Project.find_by_id(event.data[:project_id])
       return unless project
-      return unless project.licensed_feature_available?(:security_orchestration_policies)
+      return unless ::Security::PolicyAvailability.any_available?(project)
 
       policy_configuration_ids = project.all_security_orchestration_policy_configuration_ids
       return unless policy_configuration_ids.any?
@@ -112,6 +132,20 @@ module Security
       Security::SyncProjectPolicyWorker.perform_async(
         project.id, security_policy_id, {},
         { event: { event_type: event.class.name, data: event.data } }.deep_stringify_keys
+      )
+
+      fanout[:jobs] += 1
+      fanout[:project_ids] << project.id
+    end
+
+    def fanout
+      { jobs: 0, project_ids: Set.new }
+    end
+    strong_memoize_attr :fanout
+
+    def track_fanout(trigger)
+      track_policy_sync_fanout(
+        trigger: trigger, projects_enqueued: fanout[:project_ids].size, jobs_enqueued: fanout[:jobs]
       )
     end
   end

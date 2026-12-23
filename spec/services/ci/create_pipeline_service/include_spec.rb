@@ -294,7 +294,7 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
         before do
           stub_feature_flags(ci_config_fetch_timeout_override: false)
           stub_const('Gitlab::Ci::Config::TIMEOUT_SECONDS', 0.3.seconds) # it should take at least 0.3 seconds (0.1 x 3)
-          stub_const('Gitlab::Ci::Config::GITALY_TIMEOUT_SECONDS', 1) # allowing it run as log as it takes
+          stub_const('Gitlab::Ci::Config::GITALY_TIMEOUT_SECONDS', 60) # allowing it run as long as it takes
 
           allow_any_instance_of(Repository).to receive(:blobs_at).and_wrap_original do |method, *args| # rubocop:disable RSpec/AnyInstanceOf -- needed to intercept calls across multiple repositories
             sleep 0.1
@@ -309,6 +309,54 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
           expect(pipeline.error_messages.map(&:content)).to include(
             'Request timed out when fetching configuration files.'
           )
+        end
+      end
+    end
+
+    context 'when searching for a wildcard include:local fails in Gitaly' do
+      let(:response) { service.execute(source) }
+      let(:pipeline) { response.payload }
+
+      let(:config) do
+        <<~YAML
+        include:
+          - local: 'spec/fixtures/gitlab/ci/external_files/*.yml'
+        job:
+          script: exit 0
+        YAML
+      end
+
+      before do
+        allow(project.repository.raw_repository).to receive(:search_files_by_regexp).and_raise(error)
+      end
+
+      context 'with GRPC::Unavailable' do
+        let(:error) { GRPC::Unavailable.new }
+
+        it 'does not save a pipeline and reports gitaly_unavailable', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+            error, project_id: project.id, sha: project.commit.sha
+          ).and_call_original
+
+          expect { response }.not_to change { Ci::Pipeline.count }
+
+          expect(pipeline).not_to be_persisted
+          expect(pipeline.failure_reason).to eq('gitaly_unavailable')
+          expect(response).to be_error
+          expect(response.message).to include(
+            'Could not read the CI/CD configuration from the repository because Gitaly was ' \
+              'unavailable, overloaded, or timed out. Try again.'
+          )
+        end
+      end
+
+      context 'with GRPC::DeadlineExceeded' do
+        let(:error) { GRPC::DeadlineExceeded.new }
+
+        it 'fails like a timed out include:local file fetch', :aggregate_failures do
+          expect(pipeline).to be_persisted
+          expect(pipeline.failure_reason).to eq('config_error')
+          expect(pipeline.error_messages.map(&:content)).to include(Gitlab::Ci::Config::GITALY_TIMEOUT_MESSAGE)
         end
       end
     end
@@ -336,6 +384,129 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
         expect(pipeline.error_messages.map(&:content)).to include(
           "Remote file `#{remote_url}` could not be fetched after 3 attempts because of a timeout error!"
         )
+      end
+    end
+
+    context 'when include:local is not a string' do
+      let(:config) do
+        <<~YAML
+        include:
+          - local: true
+        job:
+          script: exit 0
+        YAML
+      end
+
+      it 'fails with a config error' do
+        expect(pipeline).to be_persisted
+        expect(pipeline.error_messages.map(&:content)).to include(
+          'Included file `true` does not have YAML extension!'
+        )
+      end
+    end
+
+    context 'when a remote file includes a local file with a wildcard path' do
+      include StubRequests
+
+      let(:remote_url) { 'https://example.com/ci-template.yml' }
+
+      let(:config) do
+        <<~YAML
+        include:
+          - remote: #{remote_url}
+        job:
+          script: exit 0
+        YAML
+      end
+
+      before do
+        stub_full_request(remote_url).to_return(body: "include:\n  - local: 'templates/*.yml'\n")
+      end
+
+      it 'fails with a config error' do
+        expect(pipeline).to be_persisted
+        expect(pipeline.error_messages.map(&:content)).to include(
+          'Local file `templates/*.yml` does not have project!'
+        )
+      end
+    end
+
+    context 'when a nested include filters out all of its includes leaving no visible jobs' do
+      let(:config) do
+        <<~YAML
+        include:
+          - local: nested.yml
+        YAML
+      end
+
+      let(:project_files) do
+        {
+          '.gitlab-ci.yml' => config,
+          'nested.yml' => <<~YAML
+            include:
+              - local: .child.yml
+                rules:
+                  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+            .hidden_job:
+              script: echo
+          YAML
+        }
+      end
+
+      it 'does not persist the pipeline', :aggregate_failures do
+        expect(pipeline).not_to be_persisted
+        expect(pipeline.failure_reason).to eq('filtered_by_rules')
+      end
+    end
+
+    context 'when multiple includes are all filtered out leaving no visible jobs' do
+      let(:config) do
+        <<~YAML
+        include:
+          - local: a.yml
+            rules:
+              - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+          - local: b.yml
+            rules:
+              - if: $CI_PIPELINE_SOURCE == "schedule"
+        YAML
+      end
+
+      # The included files are never fetched: include:rules: filtering runs before
+      # resolution. This asserts that even with several filtered includes only a
+      # single "no visible jobs" error is produced, so the pipeline is reclassified.
+      it 'does not persist the pipeline', :aggregate_failures do
+        expect(pipeline).not_to be_persisted
+        expect(pipeline.failure_reason).to eq('filtered_by_rules')
+      end
+    end
+
+    context 'when an include survives filtering but contributes no visible jobs' do
+      let(:config) do
+        <<~YAML
+        include:
+          - local: defaults.yml
+          - local: .child.yml
+            rules:
+              - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+        YAML
+      end
+
+      let(:project_files) do
+        {
+          '.gitlab-ci.yml' => config,
+          'defaults.yml' => <<~YAML
+            .hidden_job:
+              script: echo
+          YAML
+        }
+      end
+
+      it 'persists a failed pipeline with the original config_error', :aggregate_failures do
+        expect(pipeline).to be_persisted
+        expect(pipeline.failure_reason).to eq('config_error')
+        expect(pipeline.errors.full_messages).to include(a_string_including('at least one visible job'))
       end
     end
   end

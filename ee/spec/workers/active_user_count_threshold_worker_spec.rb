@@ -21,13 +21,15 @@ RSpec.describe ActiveUserCountThresholdWorker, feature_category: :plan_provision
 
     with_them do
       before do
-        allow(license).to receive(:trial?).and_return(trial?)
-        allow(license).to receive(:active_user_count_threshold_reached?).and_return(threshold_reached?)
-        allow(license).to receive(:remaining_user_count).and_return(remaining_user_count)
+        allow(license).to receive_messages(
+          trial?: trial?,
+          active_user_count_threshold_reached?: threshold_reached?,
+          remaining_user_count: remaining_user_count
+        )
         allow(License).to receive(:current).and_return(license)
       end
 
-      it do
+      it 'enqueues the approaching active user count limit mail only when a reminder is due' do
         if should_send_reminder?
           expect { worker.perform }.to have_enqueued_mail(LicenseMailer, :approaching_active_user_count_limit)
         else
@@ -45,9 +47,11 @@ RSpec.describe ActiveUserCountThresholdWorker, feature_category: :plan_provision
       let_it_be(:admins, freeze: false) { create_list(:admin, 3) }
 
       before do
-        allow(license).to receive(:trial?).and_return(false)
-        allow(license).to receive(:active_user_count_threshold_reached?).and_return(true)
-        allow(license).to receive(:remaining_user_count).and_return(1)
+        allow(license).to receive_messages(
+          trial?: false,
+          active_user_count_threshold_reached?: true,
+          remaining_user_count: 1
+        )
         allow(License).to receive(:current).and_return(license)
       end
 

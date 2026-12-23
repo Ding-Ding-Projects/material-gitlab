@@ -43,11 +43,11 @@ module Members
     end
 
     def remove_user_from_namespace(member_deletion_schedule)
+      destroyed_count = 0
       namespace = member_deletion_schedule.namespace
       user = member_deletion_schedule.user
       memberships = ::Member.in_hierarchy(namespace).with_user(user).limit(MEMBER_BATCH_SIZE)
 
-      destroyed_count = 0
       destroy_duration = Benchmark.realtime do
         memberships.each do |member|
           # limit deletion to execute only for 60s (execution_tracker::MAX_RUNTIME)
@@ -64,6 +64,8 @@ module Members
       cleanup_schedule(member_deletion_schedule) if memberships.count === 0
     rescue Gitlab::Access::AccessDeniedError
       cleanup_schedule(member_deletion_schedule)
+    ensure
+      refresh_authorized_projects(user) if destroyed_count > 0 || member_deletion_schedule.destroyed?
     end
 
     def member_deletion_schedules
@@ -74,7 +76,16 @@ module Members
     def destroy_member(member, member_deletion_schedule)
       scheduled_by = member_deletion_schedule.scheduled_by
 
-      ::Members::DestroyService.new(member, current_user: scheduled_by, skip_subresources: true).execute
+      ::Members::DestroyService.new(
+        member,
+        current_user: scheduled_by,
+        skip_subresources: true,
+        skip_authorized_projects_refresh: true
+      ).execute
+    end
+
+    def refresh_authorized_projects(user)
+      UserProjectAccessChangedService.new(user.id).execute(priority: UserProjectAccessChangedService::MEDIUM_PRIORITY)
     end
 
     def log_monitoring_data(user_id, namespace_id, destroyed_count, destroy_duration)

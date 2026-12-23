@@ -30,7 +30,7 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
       end
 
       it 'does not render role promotions card' do
-        expect(page).not_to have_link(href: admin_role_promotion_requests_path)
+        expect(page).to have_no_link(href: admin_role_promotion_requests_path)
       end
 
       context 'when member promotion management is applicable' do
@@ -47,7 +47,7 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
         end
 
         it "does not render 'admin users' card" do
-          expect(page).not_to have_link(href: admin_users_path(filter: "admins"))
+          expect(page).to have_no_link(href: admin_users_path(filter: "admins"))
         end
       end
     end
@@ -74,7 +74,7 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
         it "does not show the 'Send email to users' link" do
           visit admin_users_path
 
-          expect(page).not_to have_link(href: admin_email_path)
+          expect(page).to have_no_link(href: admin_email_path)
         end
       end
 
@@ -104,7 +104,7 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
           it "does not show the 'Send email to users' link" do
             visit admin_users_path
 
-            expect(page).not_to have_link(href: admin_email_path)
+            expect(page).to have_no_link(href: admin_email_path)
           end
         end
       end
@@ -131,7 +131,7 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
         it "does not show the 'Export Permissions' link" do
           visit admin_users_path
 
-          expect(page).not_to have_link(href: admin_user_permission_exports_path(format: :csv))
+          expect(page).to have_no_link(href: admin_user_permission_exports_path(format: :csv))
         end
       end
 
@@ -165,7 +165,7 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
 
           click_link user.name
 
-          expect(page).to have_content('Compute quota: 0 / 500')
+          expect(page).to have_text('Compute quota: 0 / 500')
         end
       end
 
@@ -179,7 +179,7 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
 
           click_link user.name
 
-          expect(page).not_to have_content('Compute quota:')
+          expect(page).to have_no_text('Compute quota:')
         end
       end
     end
@@ -215,7 +215,7 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
 
         click_button "Save changes"
 
-        expect(page).to have_content('Compute quota: 0 / 500')
+        expect(page).to have_text('Compute quota: 0 / 500')
       end
     end
 
@@ -247,16 +247,16 @@ RSpec.describe "Admin::Users", :js, feature_category: :user_management do
 
       # SSH key should be the first in the list
       within('.ssh-keys-list .key-list-item:nth-of-type(1)') do
-        expect(page).to have_content(key2.title)
+        expect(page).to have_text(key2.title)
         expect(page).to have_css('[aria-label="Remove"]')
-        expect(page).not_to have_content('Revoke')
+        expect(page).to have_no_text('Revoke')
       end
 
       # Next, LDAP key
       within('.ssh-keys-list .key-list-item:nth-of-type(2)') do
-        expect(page).to have_content(key1.title)
-        expect(page).not_to have_css('[aria-label="Remove"]')
-        expect(page).not_to have_content('Revoke')
+        expect(page).to have_text(key1.title)
+        expect(page).to have_no_css('[aria-label="Remove"]')
+        expect(page).to have_no_text('Revoke')
       end
     end
   end

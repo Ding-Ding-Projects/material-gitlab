@@ -119,6 +119,14 @@ module Types
           prepare: ->(value, _ctx) {
             value.to_h
           }
+        argument :relative_date_filters,
+          ::Types::WorkItems::RelativeDateFiltersInputType,
+          required: false,
+          experiment: { milestone: '19.6' },
+          description: 'Filter values for date filters relative to today. The saved view stores them ' \
+            'unchanged, so its dates move forward each day. Cannot be combined with the matching ' \
+            'absolute filter, such as `createdAfter`.',
+          prepare: ->(value, _ctx) { value.to_h }
         argument :release_tag,
           [GraphQL::Types::String],
           required: false,
@@ -172,6 +180,14 @@ module Types
         validates mutually_exclusive: [:release_tag, :release_tag_wildcard_id]
 
         validates mutually_exclusive: [:hierarchy_filters, :include_descendant_work_items]
+
+        def prepare
+          ::WorkItems::SharedFilterArguments.validate_relative_date_conflicts!(
+            self[:relative_date_filters] || {}, self
+          )
+
+          super
+        end
       end
     end
   end

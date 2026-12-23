@@ -14,12 +14,14 @@ import { stubComponent } from 'helpers/stub_component';
 import { defaultOrganization as mockCurrentOrganization } from 'jest/organizations/mock_data';
 import { EVENT_OPEN_GLOBAL_SEARCH } from '~/vue_shared/global_search/constants';
 import { staticBreadcrumbs } from '~/lib/utils/breadcrumbs_state';
+import SessionsDrawerLauncher from 'ee_component/sessions_drawer/components/sessions_drawer_launcher.vue';
 import { sidebarData as mockSidebarData } from '../mock_data';
 
 describe('SuperTopbar', () => {
   let wrapper;
 
   const OrganizationSwitcherStub = stubComponent(OrganizationSwitcher);
+  const SessionsDrawerLauncherStub = stubComponent(SessionsDrawerLauncher);
   const SearchModalStub = stubComponent(SearchModal, {
     inject: { showAdminAreaLink: { default: false } },
     template: '<div :data-show-admin-area-link="String(showAdminAreaLink)"></div>',
@@ -43,6 +45,7 @@ describe('SuperTopbar', () => {
   const findBreadcrumbSlot = () => wrapper.find('#js-super-topbar-breadcrumbs-slot');
   const findAnalyticsDashboardsButton = () =>
     wrapper.findByTestId('topbar-analytics-dashboards-button');
+  const findSessionsDrawerLauncher = () => wrapper.findComponent(SessionsDrawerLauncherStub);
 
   const createComponent = (props = {}, provideOverrides = {}) => {
     wrapper = shallowMountExtended(SuperTopbar, {
@@ -56,6 +59,7 @@ describe('SuperTopbar', () => {
       },
       stubs: {
         OrganizationSwitcher: OrganizationSwitcherStub,
+        SessionsDrawerLauncher: SessionsDrawerLauncherStub,
         SearchModal: SearchModalStub,
       },
     });
@@ -70,24 +74,27 @@ describe('SuperTopbar', () => {
       expect(wrapper.find('header').classes()).toContain('super-topbar');
     });
 
-    it('renders skip to main content link when logged in', () => {
-      expect(findSkipToLink().attributes('href')).toBe('#content-body');
+    describe('when logged in', () => {
+      it('renders skip to main content link', () => {
+        expect(findSkipToLink().attributes('href')).toBe('#content-body');
+      });
     });
 
     describe('Mobile sidebar toggle', () => {
-      it('has the correct class', () => {
-        expect(findSidebarToggle().props('icon')).toBe('hamburger');
-      });
-
       it('is not shown on large screens', () => {
         expect(findSidebarToggle().classes()).toContain('xl:gl-hidden');
       });
 
-      it('is not shown when the sidebar has no menu items', () => {
-        createComponent({
-          sidebarData: { ...mockSidebarData, current_menu_items: [] },
+      describe('when the sidebar has no menu items', () => {
+        beforeEach(() => {
+          createComponent({
+            sidebarData: { ...mockSidebarData, current_menu_items: [] },
+          });
         });
-        expect(findSidebarToggle().exists()).toBe(false);
+
+        it('is not shown', () => {
+          expect(findSidebarToggle().exists()).toBe(false);
+        });
       });
     });
 
@@ -139,26 +146,38 @@ describe('SuperTopbar', () => {
         staticBreadcrumbs.hasInjectedBreadcrumbs = false;
       });
 
-      it('does not render breadcrumbs when pageBreadcrumbsInTopBar feature flag is disabled', () => {
-        createComponent();
+      describe('when pageBreadcrumbsInTopBar feature flag is disabled', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findBreadcrumbComponent().exists()).toBe(false);
-        expect(findBreadcrumbSlot().exists()).toBe(false);
+        it('does not render breadcrumbs', () => {
+          expect(findBreadcrumbComponent().exists()).toBe(false);
+          expect(findBreadcrumbSlot().exists()).toBe(false);
+        });
       });
 
-      it('renders breadcrumbs when pageBreadcrumbsInTopBar feature flag is enabled', () => {
-        createComponent({}, { glFeatures: { pageBreadcrumbsInTopBar: true } });
+      describe('when pageBreadcrumbsInTopBar feature flag is enabled', () => {
+        beforeEach(() => {
+          createComponent({}, { glFeatures: { pageBreadcrumbsInTopBar: true } });
+        });
 
-        expect(findBreadcrumbComponent().exists()).toBe(true);
-        expect(findBreadcrumbComponent().props('items')).toEqual(mockBreadcrumbItems);
-        expect(findBreadcrumbSlot().exists()).toBe(true);
+        it('renders breadcrumbs', () => {
+          expect(findBreadcrumbComponent().exists()).toBe(true);
+          expect(findBreadcrumbComponent().props('items')).toEqual(mockBreadcrumbItems);
+          expect(findBreadcrumbSlot().exists()).toBe(true);
+        });
       });
 
-      it('hides static GlBreadcrumb when hasInjectedBreadcrumbs is true', () => {
-        createComponent({}, { glFeatures: { pageBreadcrumbsInTopBar: true } });
-        staticBreadcrumbs.hasInjectedBreadcrumbs = true;
+      describe('when hasInjectedBreadcrumbs is true', () => {
+        beforeEach(() => {
+          createComponent({}, { glFeatures: { pageBreadcrumbsInTopBar: true } });
+          staticBreadcrumbs.hasInjectedBreadcrumbs = true;
+        });
 
-        expect(wrapper.find('nav.gl-breadcrumbs').exists()).toBe(false);
+        it('hides static GlBreadcrumb', () => {
+          expect(wrapper.find('nav.gl-breadcrumbs').exists()).toBe(false);
+        });
       });
     });
 
@@ -189,48 +208,55 @@ describe('SuperTopbar', () => {
       });
 
       describe('drag and drop on search button', () => {
-        it('dispatches EVENT_OPEN_GLOBAL_SEARCH with dropped text when text is dropped on search button', () => {
-          const dispatchEventSpy = jest.spyOn(document, 'dispatchEvent');
-          const droppedText = 'search this text';
+        describe('when text is dropped on search button', () => {
+          let dispatchEventSpy;
+          let droppedText;
+          beforeEach(() => {
+            dispatchEventSpy = jest.spyOn(document, 'dispatchEvent');
+            droppedText = 'search this text';
+            const dropEvent = {
+              preventDefault: jest.fn(),
+              dataTransfer: {
+                getData: jest.fn().mockReturnValue(droppedText),
+              },
+            };
+            findSearchButton().vm.$emit('drop', dropEvent);
+          });
 
-          const dropEvent = {
-            preventDefault: jest.fn(),
-            dataTransfer: {
-              getData: jest.fn().mockReturnValue(droppedText),
-            },
-          };
+          it('dispatches EVENT_OPEN_GLOBAL_SEARCH with dropped text', () => {
+            expect(dispatchEventSpy).toHaveBeenCalledWith(
+              expect.objectContaining({
+                type: EVENT_OPEN_GLOBAL_SEARCH,
+                detail: { searchText: droppedText },
+              }),
+            );
 
-          findSearchButton().vm.$emit('drop', dropEvent);
-
-          expect(dispatchEventSpy).toHaveBeenCalledWith(
-            expect.objectContaining({
-              type: EVENT_OPEN_GLOBAL_SEARCH,
-              detail: { searchText: droppedText },
-            }),
-          );
-
-          dispatchEventSpy.mockRestore();
+            dispatchEventSpy.mockRestore();
+          });
         });
 
-        it('does not dispatch event when dropped text is empty', () => {
-          const dispatchEventSpy = jest.spyOn(document, 'dispatchEvent');
+        describe('when dropped text is empty', () => {
+          let dispatchEventSpy;
+          beforeEach(() => {
+            dispatchEventSpy = jest.spyOn(document, 'dispatchEvent');
+            const dropEvent = {
+              preventDefault: jest.fn(),
+              dataTransfer: {
+                getData: jest.fn().mockReturnValue(''),
+              },
+            };
+            findSearchButton().vm.$emit('drop', dropEvent);
+          });
 
-          const dropEvent = {
-            preventDefault: jest.fn(),
-            dataTransfer: {
-              getData: jest.fn().mockReturnValue(''),
-            },
-          };
+          it('does not dispatch event', () => {
+            expect(dispatchEventSpy).not.toHaveBeenCalledWith(
+              expect.objectContaining({
+                type: EVENT_OPEN_GLOBAL_SEARCH,
+              }),
+            );
 
-          findSearchButton().vm.$emit('drop', dropEvent);
-
-          expect(dispatchEventSpy).not.toHaveBeenCalledWith(
-            expect.objectContaining({
-              type: EVENT_OPEN_GLOBAL_SEARCH,
-            }),
-          );
-
-          dispatchEventSpy.mockRestore();
+            dispatchEventSpy.mockRestore();
+          });
         });
       });
     });
@@ -257,24 +283,28 @@ describe('SuperTopbar', () => {
       expect(findBrandLogo().props('logoUrl')).toBe(mockSidebarData.logo_url);
     });
 
-    it('renders UserMenu when user is logged in', () => {
-      expect(findUserMenu().props('data')).toEqual(mockSidebarData);
+    describe('when user is logged in', () => {
+      it('renders UserMenu', () => {
+        expect(findUserMenu().props('data')).toEqual(mockSidebarData);
+      });
+
+      it('renders UserCounts component', () => {
+        expect(findUserCounts().props('sidebarData')).toEqual(mockSidebarData);
+      });
     });
 
-    it('does not render UserMenu when user is not logged in', () => {
-      createComponent({ sidebarData: { ...mockSidebarData, is_logged_in: false } });
+    describe('when user is not logged in', () => {
+      beforeEach(() => {
+        createComponent({ sidebarData: { ...mockSidebarData, is_logged_in: false } });
+      });
 
-      expect(findUserMenu().exists()).toBe(false);
-    });
+      it('does not render UserMenu', () => {
+        expect(findUserMenu().exists()).toBe(false);
+      });
 
-    it('renders UserCounts component when user is logged in', () => {
-      expect(findUserCounts().props('sidebarData')).toEqual(mockSidebarData);
-    });
-
-    it('does not render UserCounts when user is not logged in', () => {
-      createComponent({ sidebarData: { ...mockSidebarData, is_logged_in: false } });
-
-      expect(findUserCounts().exists()).toBe(false);
+      it('does not render UserCounts', () => {
+        expect(findUserCounts().exists()).toBe(false);
+      });
     });
 
     describe('Admin link', () => {
@@ -348,30 +378,34 @@ describe('SuperTopbar', () => {
     });
 
     describe('Promo menu', () => {
-      it('renders when user is logged out', () => {
-        createComponent({
-          sidebarData: {
-            ...mockSidebarData,
-            is_logged_in: false,
-          },
+      describe('when user is logged out', () => {
+        it('renders', () => {
+          createComponent({
+            sidebarData: {
+              ...mockSidebarData,
+              is_logged_in: false,
+            },
+          });
+
+          expect(findPromoMenu().exists()).toBe(true);
+
+          createComponent({
+            sidebarData: {
+              ...mockSidebarData,
+              is_logged_in: 'false',
+            },
+          });
+
+          expect(findPromoMenu().exists()).toBe(true);
         });
-
-        expect(findPromoMenu().exists()).toBe(true);
-
-        createComponent({
-          sidebarData: {
-            ...mockSidebarData,
-            is_logged_in: 'false',
-          },
-        });
-
-        expect(findPromoMenu().exists()).toBe(true);
       });
 
-      it('does not render when user is logged in', () => {
-        createComponent();
+      describe('when user is logged in', () => {
+        it('does not render', () => {
+          createComponent();
 
-        expect(findPromoMenu().exists()).toBe(false);
+          expect(findPromoMenu().exists()).toBe(false);
+        });
       });
     });
 
@@ -410,88 +444,108 @@ describe('SuperTopbar', () => {
 
     describe('Signup button', () => {
       describe('when user is logged out', () => {
-        it('does not render when signup is not allowed', () => {
-          createComponent({
-            sidebarData: {
-              ...mockSidebarData,
-              is_logged_in: false,
-              allow_signup: false,
-            },
+        describe('when signup is not allowed', () => {
+          beforeEach(() => {
+            createComponent({
+              sidebarData: {
+                ...mockSidebarData,
+                is_logged_in: false,
+                allow_signup: false,
+              },
+            });
           });
-          expect(findSignupButton().exists()).toBe(false);
 
-          createComponent({
-            sidebarData: {
-              ...mockSidebarData,
-              is_logged_in: 'false',
-              allow_signup: 'false',
-            },
+          it('does not render', () => {
+            expect(findSignupButton().exists()).toBe(false);
+
+            createComponent({
+              sidebarData: {
+                ...mockSidebarData,
+                is_logged_in: 'false',
+                allow_signup: 'false',
+              },
+            });
+            expect(findSignupButton().exists()).toBe(false);
           });
-          expect(findSignupButton().exists()).toBe(false);
         });
 
-        it('renders register when not in SaaS mode', () => {
-          createComponent({
-            sidebarData: {
-              ...mockSidebarData,
-              is_logged_in: false,
-            },
-          });
-          expect(findSignupButton().text()).toBe('Register');
-
-          createComponent({
-            sidebarData: {
-              ...mockSidebarData,
-              is_logged_in: 'false',
-            },
-          });
-          expect(findSignupButton().text()).toBe('Register');
-          expect(findSignupButton().attributes('href')).toBe('/users/sign_up');
-        });
-
-        it('renders free trial when in Saas Mode', () => {
-          createComponent(
-            {
+        describe('when not in SaaS mode', () => {
+          beforeEach(() => {
+            createComponent({
               sidebarData: {
                 ...mockSidebarData,
                 is_logged_in: false,
               },
-            },
-            { isSaas: true },
-          );
-          expect(findSignupButton().text()).toBe('Get free trial');
-          expect(findSignupButton().attributes('href')).toBe(
-            mockSidebarData.trial_registration_path,
-          );
+            });
+          });
 
-          createComponent(
-            {
+          it('renders register', () => {
+            expect(findSignupButton().text()).toBe('Register');
+
+            createComponent({
               sidebarData: {
                 ...mockSidebarData,
                 is_logged_in: 'false',
               },
-            },
-            { isSaas: true },
-          );
-          expect(findSignupButton().text()).toBe('Get free trial');
-          expect(findSignupButton().attributes('href')).toBe(
-            mockSidebarData.trial_registration_path,
-          );
+            });
+            expect(findSignupButton().text()).toBe('Register');
+            expect(findSignupButton().attributes('href')).toBe('/users/sign_up');
+          });
         });
 
-        it('falls back to registration path when trial_registration_path is not available in SaaS mode', () => {
-          const { trial_registration_path, ...sidebarDataWithoutTrial } = mockSidebarData;
-          createComponent(
-            {
-              sidebarData: {
-                ...sidebarDataWithoutTrial,
-                is_logged_in: false,
+        describe('when in Saas Mode', () => {
+          beforeEach(() => {
+            createComponent(
+              {
+                sidebarData: {
+                  ...mockSidebarData,
+                  is_logged_in: false,
+                },
               },
-            },
-            { isSaas: true },
-          );
-          expect(findSignupButton().text()).toBe('Get free trial');
-          expect(findSignupButton().attributes('href')).toBe('/users/sign_up');
+              { isSaas: true },
+            );
+          });
+
+          it('renders free trial', () => {
+            expect(findSignupButton().text()).toBe('Get free trial');
+            expect(findSignupButton().attributes('href')).toBe(
+              mockSidebarData.trial_registration_path,
+            );
+
+            createComponent(
+              {
+                sidebarData: {
+                  ...mockSidebarData,
+                  is_logged_in: 'false',
+                },
+              },
+              { isSaas: true },
+            );
+            expect(findSignupButton().text()).toBe('Get free trial');
+            expect(findSignupButton().attributes('href')).toBe(
+              mockSidebarData.trial_registration_path,
+            );
+          });
+        });
+
+        describe('when trial_registration_path is not available in SaaS mode', () => {
+          beforeEach(() => {
+            const { trial_registration_path, ...sidebarDataWithoutTrial } = mockSidebarData;
+            createComponent(
+              {
+                sidebarData: {
+                  ...sidebarDataWithoutTrial,
+                  is_logged_in: false,
+                },
+              },
+              { isSaas: true },
+            );
+          });
+
+          it('falls back to registration path', () => {
+            expect(findSignupButton().text()).toBe('Get free trial');
+            expect(findSignupButton().attributes('href')).toBe('/users/sign_up');
+          });
         });
       });
 
@@ -504,16 +558,14 @@ describe('SuperTopbar', () => {
     });
 
     describe('Analytics dashboards button', () => {
-      describe('when exploreAnalyticsDashboards feature is enabled', () => {
+      describe('when sidebar data supplies the path', () => {
         it('renders with correct href', () => {
-          createComponent(
-            {
-              sidebarData: {
-                ...mockSidebarData,
-              },
+          createComponent({
+            sidebarData: {
+              ...mockSidebarData,
+              analytics_dashboards_path: '/explore/analytics_dashboards',
             },
-            { glFeatures: { exploreAnalyticsDashboards: true } },
-          );
+          });
 
           expect(findAnalyticsDashboardsButton().exists()).toBe(true);
           expect(findAnalyticsDashboardsButton().attributes('href')).toBe(
@@ -522,21 +574,18 @@ describe('SuperTopbar', () => {
           expect(findAnalyticsDashboardsButton().attributes('icon')).toBe('chart');
           expect(findAnalyticsDashboardsButton().attributes('size')).toBe('small');
           expect(findAnalyticsDashboardsButton().attributes('aria-label')).toBe(
-            'View analytics dashboards',
+            'View GitLab Intelligence',
           );
         });
       });
 
-      describe('when exploreAnalyticsDashboards feature is disabled', () => {
+      describe('when sidebar data omits the path', () => {
         it('does not render', () => {
-          createComponent(
-            {
-              sidebarData: {
-                ...mockSidebarData,
-              },
+          createComponent({
+            sidebarData: {
+              ...mockSidebarData,
             },
-            { glFeatures: { exploreAnalyticsDashboards: false } },
-          );
+          });
 
           expect(findAnalyticsDashboardsButton().exists()).toBe(false);
         });
@@ -544,18 +593,37 @@ describe('SuperTopbar', () => {
 
       describe('when user is not logged in', () => {
         it('does not render', () => {
-          createComponent(
-            {
-              sidebarData: {
-                ...mockSidebarData,
-                is_logged_in: false,
-              },
+          createComponent({
+            sidebarData: {
+              ...mockSidebarData,
+              is_logged_in: false,
+              analytics_dashboards_path: '/explore/analytics_dashboards',
             },
-            { glFeatures: { exploreAnalyticsDashboards: true } },
-          );
+          });
 
           expect(findAnalyticsDashboardsButton().exists()).toBe(false);
         });
+      });
+    });
+  });
+
+  describe('Sessions drawer launcher', () => {
+    describe.each`
+      case                             | isLoggedIn | sdlcSessionsDrawer | expected
+      ${'logged in with the flag on'}  | ${true}    | ${true}            | ${true}
+      ${'logged in with the flag off'} | ${true}    | ${false}           | ${false}
+      ${'logged out with the flag on'} | ${false}   | ${true}            | ${false}
+    `('when $case', ({ isLoggedIn, sdlcSessionsDrawer, expected }) => {
+      beforeEach(async () => {
+        createComponent(
+          { sidebarData: { ...mockSidebarData, is_logged_in: isLoggedIn } },
+          { glFeatures: { sdlcSessionsDrawer } },
+        );
+        await waitForPromises();
+      });
+
+      it(`renders the launcher: ${expected}`, () => {
+        expect(findSessionsDrawerLauncher().exists()).toBe(expected);
       });
     });
   });

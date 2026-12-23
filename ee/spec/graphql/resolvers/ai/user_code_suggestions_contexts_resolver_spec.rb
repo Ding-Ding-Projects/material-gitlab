@@ -39,7 +39,8 @@ RSpec.describe Resolvers::Ai::UserCodeSuggestionsContextsResolver, feature_categ
 
       context 'when user has access to code suggestions' do
         before do
-          allow(current_user).to receive(:can?).with(:access_code_suggestions).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :access_code_suggestions).and_return(true)
         end
 
         let(:all_additional_contexts) { %w[repository_xray open_tabs imports] }

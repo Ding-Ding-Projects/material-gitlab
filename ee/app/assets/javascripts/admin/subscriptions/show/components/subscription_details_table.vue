@@ -1,11 +1,11 @@
 <script>
 import { GlSkeletonLoader, GlTableLite } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapGetters } from 'vuex';
+import { mapState } from 'pinia';
 import { slugify, slugifyWithUnderscore } from '~/lib/utils/text_utility';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import SubscriptionSyncButton from 'ee/admin/subscriptions/show/components/subscription_sync_button.vue';
 import { copySubscriptionIdButtonText, detailsLabels, subscriptionTypes } from '../constants';
+import { useAdminSubscription } from '../store';
 
 const placeholderHeightFactor = 32;
 const placeholderWidth = 180;
@@ -51,7 +51,7 @@ export default {
     },
   },
   computed: {
-    ...mapGetters(['didSyncFail']),
+    ...mapState(useAdminSubscription, ['didSyncFail']),
     hasContent() {
       return this.details.some(({ value }) => Boolean(value));
     },

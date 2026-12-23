@@ -8,7 +8,7 @@ describe('GeoSiteProgressBar', () => {
   let wrapper;
 
   const defaultProps = {
-    title: MOCK_VERIFICATION_INFO[1].title,
+    title: MOCK_VERIFICATION_INFO[1].titlePlural,
     values: MOCK_VERIFICATION_INFO[1].values,
   };
 
@@ -105,12 +105,12 @@ describe('GeoSiteProgressBar', () => {
           createComponent();
         });
 
-        it(`sets the popoverTarget to syncProgress-${MOCK_VERIFICATION_INFO[1].title}`, () => {
+        it(`sets the popoverTarget to syncProgress-${MOCK_VERIFICATION_INFO[1].titlePlural}`, () => {
           expect(findStackedProgressBar().attributes('id')).toBe(
-            `syncProgress-${MOCK_VERIFICATION_INFO[1].title}`,
+            `syncProgress-${MOCK_VERIFICATION_INFO[1].titlePlural}`,
           );
           expect(findGlPopover().attributes('target')).toBe(
-            `syncProgress-${MOCK_VERIFICATION_INFO[1].title}`,
+            `syncProgress-${MOCK_VERIFICATION_INFO[1].titlePlural}`,
           );
         });
       });

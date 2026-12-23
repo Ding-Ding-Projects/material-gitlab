@@ -30,4 +30,103 @@ RSpec.describe Resolvers::Ai::Governance::MetricsResolver, feature_category: :co
   it 'authorizes read_agent_artifacts' do
     expect(described_class).to require_graphql_authorizations(:read_agent_artifacts)
   end
+
+  describe '#resolve' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:member_role) { create(:member_role, :guest, :read_agent_artifacts, namespace: group) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:membership) { create(:group_member, :guest, member_role: member_role, user: user, group: group) }
+
+    let(:lookahead) do
+      instance_double(GraphQL::Execution::Lookahead, selections: [], selects?: false).tap do |lookahead|
+        allow(lookahead).to receive(:selects?).with(:session_distribution).and_return(session_distribution_selected)
+        allow(lookahead).to receive(:selects?).with(:violations_count).and_return(violations_selected)
+      end
+    end
+
+    let(:session_distribution_selected) { true }
+    let(:violations_selected) { true }
+
+    before do
+      stub_feature_flags(ai_governance_session_gate: false)
+      stub_licensed_features(custom_roles: true, group_level_compliance_dashboard: true)
+    end
+
+    def resolve_metrics
+      resolve(described_class, obj: group, ctx: { current_user: user }, lookahead: lookahead,
+        args: { timeframe: :last_7_days, agent_class: :all })
+    end
+
+    def expect_session_distribution(requested)
+      expect(::Ai::Governance::MetricsService).to receive(:new)
+        .with(group, hash_including(session_distribution: requested))
+        .and_return(instance_double(::Ai::Governance::MetricsService,
+          execute: ServiceResponse.success(payload: {})))
+    end
+
+    it 'requests the session distribution when it is selected' do
+      expect_session_distribution(true)
+
+      resolve_metrics
+    end
+
+    context 'when the session distribution is not selected' do
+      let(:session_distribution_selected) { false }
+
+      it 'does not request it' do
+        expect_session_distribution(false)
+
+        resolve_metrics
+      end
+    end
+
+    context 'when the ai_governance_dashboard_charts feature flag is disabled' do
+      before do
+        stub_feature_flags(ai_governance_dashboard_charts: false)
+      end
+
+      it 'does not request the session distribution' do
+        expect_session_distribution(false)
+
+        resolve_metrics
+      end
+    end
+
+    describe 'violations count' do
+      def expect_violations(requested)
+        expect(::Ai::Governance::MetricsService).to receive(:new)
+          .with(group, hash_including(violations: requested))
+          .and_return(instance_double(::Ai::Governance::MetricsService,
+            execute: ServiceResponse.success(payload: {})))
+      end
+
+      it 'requests it when it is selected' do
+        expect_violations(true)
+
+        resolve_metrics
+      end
+
+      context 'when it is not selected' do
+        let(:violations_selected) { false }
+
+        it 'does not request it' do
+          expect_violations(false)
+
+          resolve_metrics
+        end
+      end
+
+      context 'when the ai_governance_violations feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_governance_violations: false)
+        end
+
+        it 'does not request it' do
+          expect_violations(false)
+
+          resolve_metrics
+        end
+      end
+    end
+  end
 end

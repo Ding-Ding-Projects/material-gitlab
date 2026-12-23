@@ -14,21 +14,29 @@ module EE
 
             update_user_attributes
             update_memberships
-            update_identity
             update_ssh_keys if sync_ssh_keys?
             update_kerberos_identity if import_kerberos_identities?
           end
 
           private
 
-          override :find_ldap_user
-          def find_ldap_user
-            found_user = super
-            return found_user if found_user
+          override :log_audit_event_for_block
+          def log_audit_event_for_block(user, reason)
+            return unless user.ldap_blocked?
 
-            if ldap_identity
-              ::Gitlab::Auth::Ldap::Person.find_by_email(user.email, adapter)
-            end
+            ::Gitlab::Audit::Auditor.audit(
+              name: 'user_blocked_by_ldap_sync',
+              message: 'Blocked user by LDAP sync',
+              author: ::Gitlab::Audit::UnauthenticatedAuthor.new(name: '(System)'),
+              scope: user,
+              target: user,
+              target_details: user.username,
+              additional_details: {
+                system_event: true,
+                reason: reason,
+                extern_uid: ldap_identity&.extern_uid
+              }.compact
+            )
           end
 
           # Update user ssh keys if they changed in LDAP
@@ -102,22 +110,11 @@ module EE
             attrs.merge!(name: ldap_name, force_name_change: true) if ldap_name.present? && sync_ldap_name?
             attrs[:ldap_sync] = true
 
-            ::Users::UpdateService.new(user, attrs).execute do |user|
-              user.skip_reconfirmation!
-            end
+            ::Users::UpdateService.new(user, attrs).execute(&:skip_reconfirmation!)
           end
 
           def sync_ldap_name?
             adapter.config.enabled? && adapter.config.sync_name
-          end
-
-          def update_identity
-            return if ldap_user.dn.empty? || ldap_user.dn == ldap_identity.extern_uid
-
-            unless ldap_identity.update(extern_uid: ldap_user.dn)
-              ::Gitlab::AppLogger.error "Could not update DN for #{user.name} (#{user.id})\n"\
-                                 "error messages: #{user.ldap_identity.errors.messages}"
-            end
           end
 
           delegate :sync_ssh_keys?, to: :ldap_config

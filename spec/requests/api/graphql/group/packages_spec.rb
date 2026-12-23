@@ -50,8 +50,8 @@ RSpec.describe 'getting a package list for a group', feature_category: :package_
 
   context 'with a batched query' do
     let_it_be(:group_two_project) { create(:project, group: group_two) }
-    let_it_be(:group_one_package) { create(:npm_package, project: project1) }
-    let_it_be(:group_two_package) { create(:npm_package, project: group_two_project) }
+    let_it_be(:group_one_package) { create(:npm_package, project: project1, without_package_files: true) }
+    let_it_be(:group_two_package) { create(:npm_package, project: group_two_project, without_package_files: true) }
 
     let(:batch_query) do
       <<~QUERY
@@ -64,9 +64,12 @@ RSpec.describe 'getting a package list for a group', feature_category: :package_
 
     let(:a_packages_names) { graphql_data_at(:a, :packages, :nodes, :name) }
 
-    before do
+    before_all do
       resource.add_reporter(current_user)
       group_two.add_reporter(current_user)
+    end
+
+    before do
       post_graphql(batch_query, current_user: current_user)
     end
 
@@ -78,8 +81,8 @@ RSpec.describe 'getting a package list for a group', feature_category: :package_
   end
 
   describe 'protectionRuleExists' do
-    let_it_be(:project1_package_protected) { create(:npm_package, project: project1) }
-    let_it_be(:project1_package) { create(:npm_package, project: project1) }
+    let_it_be(:project1_package_protected) { create(:npm_package, project: project1, without_package_files: true) }
+    let_it_be(:project1_package) { create(:npm_package, project: project1, without_package_files: true) }
     let_it_be(:package_protection_rule1) do
       create(:package_protection_rule, project: project1,
         package_name_pattern: project1_package_protected.name,
@@ -87,8 +90,8 @@ RSpec.describe 'getting a package list for a group', feature_category: :package_
         minimum_access_level_for_push: :admin)
     end
 
-    let_it_be(:project2_package_protected) { create(:npm_package, project: project2) }
-    let_it_be(:project2_package) { create(:npm_package, project: project2) }
+    let_it_be(:project2_package_protected) { create(:npm_package, project: project2, without_package_files: true) }
+    let_it_be(:project2_package) { create(:npm_package, project: project2, without_package_files: true) }
     let_it_be(:package_protection_rule2) do
       create(:package_protection_rule, project: project2,
         package_name_pattern: project2_package_protected.name,
@@ -97,8 +100,8 @@ RSpec.describe 'getting a package list for a group', feature_category: :package_
     end
 
     let_it_be_with_reload(:project3) { create(:project, :private, group: resource) }
-    let_it_be(:project3_package_protected) { create(:npm_package, project: project3) }
-    let_it_be(:project3_package) { create(:npm_package, project: project3) }
+    let_it_be(:project3_package_protected) { create(:npm_package, project: project3, without_package_files: true) }
+    let_it_be(:project3_package) { create(:npm_package, project: project3, without_package_files: true) }
     let_it_be(:package_protection_rule3) do
       create(:package_protection_rule, project: project3,
         package_name_pattern: project3_package_protected.name,
@@ -127,7 +130,7 @@ RSpec.describe 'getting a package list for a group', feature_category: :package_
 
     subject(:send_graphql_request) { post_graphql(query, current_user: current_user) }
 
-    before do
+    before_all do
       resource.add_reporter(current_user)
     end
 
@@ -153,8 +156,10 @@ RSpec.describe 'getting a package list for a group', feature_category: :package_
       let_it_be(:projects) { create_list(:project, 5, :private, group: resource) }
 
       before_all do
+        resource.add_reporter(current_user)
+
         projects.each do |project|
-          package = create_list(:npm_package, 5, project: project)
+          package = create_list(:npm_package, 5, project: project, without_package_files: true)
           create(:package_protection_rule, project: project, package_name_pattern: package.first.name,
             package_type: package.first.package_type)
         end
@@ -162,6 +167,46 @@ RSpec.describe 'getting a package list for a group', feature_category: :package_
 
       it 'executes only two database queries to check the protection rules for packages in batches of 20' do
         expect { send_graphql_request }.to match_query_count(2).for_model(::Packages::Protection::Rule)
+      end
+    end
+  end
+
+  context 'with a fine-grained personal access token' do
+    let_it_be(:user) { create(:user, reporter_of: resource) }
+    let_it_be(:package) { create(:generic_package, project: project1) }
+    let_it_be(:other_package) { create(:generic_package, project: project2) }
+
+    let(:boundary_object) { resource }
+    let(:query) { graphql_query_for(:group, { fullPath: resource.full_path }, query_nodes(:packages, 'id')) }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_group, :read_package]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group packages] }
+    end
+
+    context 'when the token can read packages in the group' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(resource),
+          permissions: %w[read_group read_package])
+      end
+
+      it 'returns the packages of the projects in the group', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:group, :packages, :nodes).pluck('id'))
+          .to contain_exactly(package.to_global_id.to_s, other_package.to_global_id.to_s)
+      end
+
+      it 'avoids N+1 database queries' do
+        control = ActiveRecord::QueryRecorder.new { post_graphql(query, token: { personal_access_token: pat }) }
+
+        create(:generic_package, project: create(:project, group: resource))
+
+        expect { post_graphql(query, token: { personal_access_token: pat }) }.not_to exceed_query_limit(control)
       end
     end
   end

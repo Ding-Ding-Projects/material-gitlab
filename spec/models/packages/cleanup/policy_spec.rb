@@ -2,7 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Cleanup::Policy, type: :model do
+RSpec.describe Packages::Cleanup::Policy, feature_category: :package_registry do
+  using RSpec::Parameterized::TableSyntax
+
   describe 'relationships' do
     it { is_expected.to belong_to(:project) }
   end
@@ -10,21 +12,33 @@ RSpec.describe Packages::Cleanup::Policy, type: :model do
   describe 'validations' do
     it { is_expected.to validate_presence_of(:project) }
 
-    it do
+    it 'validates keep_n_duplicated_package_files is one of the allowed values' do
       is_expected
         .to validate_inclusion_of(:keep_n_duplicated_package_files)
               .in_array(described_class::KEEP_N_DUPLICATED_PACKAGE_FILES_VALUES)
               .with_message('is invalid')
+    end
+
+    it 'validates delete_generic_packages_not_downloaded_in_days is nil or an integer from 1 to 3650' do
+      is_expected.to validate_numericality_of(:delete_generic_packages_not_downloaded_in_days)
+        .only_integer
+        .is_greater_than(0)
+        .is_less_than_or_equal_to(3650)
+        .allow_nil
     end
   end
 
   describe '.active' do
     let_it_be(:active_policy) { create(:packages_cleanup_policy) }
     let_it_be(:inactive_policy) { create(:packages_cleanup_policy, keep_n_duplicated_package_files: 'all') }
+    let_it_be(:not_downloaded_policy) do
+      create(:packages_cleanup_policy, keep_n_duplicated_package_files: 'all',
+        delete_generic_packages_not_downloaded_in_days: 30)
+    end
 
     subject { described_class.active }
 
-    it { is_expected.to contain_exactly(active_policy) }
+    it { is_expected.to contain_exactly(active_policy, not_downloaded_policy) }
   end
 
   describe '.with_packages' do
@@ -60,6 +74,21 @@ RSpec.describe Packages::Cleanup::Policy, type: :model do
 
         it { is_expected.to eq(value == 'all') }
       end
+    end
+  end
+
+  describe '#delete_generic_packages_not_downloaded_disabled?' do
+    subject { policy.delete_generic_packages_not_downloaded_disabled? }
+
+    where(:value, :expected) do
+      nil | true
+      30  | false
+    end
+
+    with_them do
+      let(:policy) { build(:packages_cleanup_policy, delete_generic_packages_not_downloaded_in_days: value) }
+
+      it { is_expected.to eq(expected) }
     end
   end
 end

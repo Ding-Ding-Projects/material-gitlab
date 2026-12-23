@@ -19,10 +19,15 @@ module Gitlab
         end
       end
 
+      # GraphQL requests carry no namespace in the application context, because it
+      # is pushed from controller instance variables the GraphQL endpoint never
+      # sets. Publish it here so the query is attributable in system.query_log.
       def totals_by_author_target_type_action
-        query = ::ClickHouse::Client::Query.new(raw_query: clickhouse_query, placeholders: placeholders)
-        ::ClickHouse::Client.select(query, :main).each_with_object({}) do |row, hash|
-          hash[[row['author_id'], row['target_type'].presence, row['action']]] = row['count']
+        ::Gitlab::ApplicationContext.with_context(namespace: group) do
+          query = ::ClickHouse::Client::Query.new(raw_query: clickhouse_query, placeholders: placeholders)
+          ::ClickHouse::Client.select(query, :main).each_with_object({}) do |row, hash|
+            hash[[row['author_id'], row['target_type'].presence, row['action']]] = row['count']
+          end
         end
       end
 
@@ -44,7 +49,7 @@ module Gitlab
       strong_memoize_attr :contributions_table
 
       def fetch_data_from_new_table
-        Feature.enabled?(:fetch_contributions_data_from_new_tables, group)
+        ::Gitlab::ClickHouse.siphon_enabled?('events')
       end
       strong_memoize_attr :fetch_data_from_new_table
 

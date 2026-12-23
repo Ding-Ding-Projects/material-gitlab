@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループインテグレーションAPI
 description: "グループのインテグレーションをREST APIでセットアップし、管理します。"
 ---
@@ -98,7 +98,7 @@ GET /groups/:id/integrations
 PUT /groups/:id/integrations/asana
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -132,7 +132,7 @@ GET /groups/:id/integrations/asana
 PUT /groups/:id/integrations/assembla
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -168,7 +168,7 @@ Bambooで自動リビジョンラベリングとリポジトリトリガーを�
 PUT /groups/:id/integrations/bamboo
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -205,7 +205,7 @@ GET /groups/:id/integrations/bamboo
 PUT /groups/:id/integrations/bugzilla
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -240,7 +240,7 @@ GET /groups/:id/integrations/bugzilla
 PUT /groups/:id/integrations/buildkite
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -280,7 +280,7 @@ Campfire Classicとインテグレーションできます。ただし、Campfir
 PUT /groups/:id/integrations/campfire
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ     | 型    | 必須 | 説明                                                                                 |
 |---------------|---------|----------|---------------------------------------------------------------------------------------------|
@@ -315,7 +315,7 @@ GET /groups/:id/integrations/campfire
 PUT /groups/:id/integrations/clickup
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ     | 型   | 必須 | 説明    |
 | ------------- | ------ | -------- | -------------- |
@@ -349,7 +349,7 @@ GET /groups/:id/integrations/clickup
 PUT /groups/:id/integrations/confluence
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -382,7 +382,7 @@ GET /groups/:id/integrations/confluence
 PUT /groups/:id/integrations/custom-issue-tracker
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -417,7 +417,7 @@ GET /groups/:id/integrations/custom-issue-tracker
 PUT /groups/:id/integrations/datadog
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ              | 型    | 必須 | 説明                                                                                                                                                                            |
 |------------------------|---------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -456,7 +456,7 @@ GET /groups/:id/integrations/datadog
 PUT /groups/:id/integrations/diffblue-cover
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -491,7 +491,7 @@ GET /groups/:id/integrations/diffblue-cover
 PUT /groups/:id/integrations/discord
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -551,7 +551,7 @@ GET /groups/:id/integrations/discord
 PUT /groups/:id/integrations/drone-ci
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -589,7 +589,7 @@ GET /groups/:id/integrations/drone-ci
 PUT /groups/:id/integrations/emails-on-push
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -627,7 +627,7 @@ GET /groups/:id/integrations/emails-on-push
 PUT /groups/:id/integrations/ewm
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -662,7 +662,7 @@ GET /groups/:id/integrations/ewm
 PUT /groups/:id/integrations/external-wiki
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -717,7 +717,7 @@ GitLabを設定して、GitGuardianポリシーに基づいてコミットを拒
 PUT /groups/:id/integrations/git-guardian
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明                                   |
 | --------- | ---- | -------- |-----------------------------------------------|
@@ -758,7 +758,7 @@ GET /groups/:id/integrations/git-guardian
 PUT /groups/:id/integrations/github
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -795,7 +795,7 @@ Jira Cloudアプリ用GitLabインテグレーションは、[Jiraでのグル�
 PUT /groups/:id/integrations/jira-cloud-app
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -823,7 +823,7 @@ GitLab Slackアプリは、GitLab API単独では取得できないOAuth 2.0ト�
 PUT /groups/:id/integrations/gitlab-slack-application
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -888,7 +888,7 @@ GET /groups/:id/integrations/gitlab-slack-application
 PUT /groups/:id/integrations/hangouts-chat
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -944,7 +944,7 @@ GET /groups/:id/integrations/hangouts-chat
 PUT /groups/:id/integrations/google-cloud-platform-artifact-registry
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -989,7 +989,7 @@ GET /groups/:id/integrations/google-cloud-platform-artifact-registry
 PUT /groups/:id/integrations/google-cloud-platform-workload-identity-federation
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1025,7 +1025,7 @@ GET /groups/:id/integration/google-cloud-platform-workload-identity-federation
 PUT /groups/:id/integrations/harbor
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1061,7 +1061,7 @@ GET /groups/:id/integrations/harbor
 PUT /groups/:id/integrations/irker
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1100,7 +1100,7 @@ TeamCityのビルド構成では、`%build.vcs.number%`のビルド番号フォ�
 PUT /groups/:id/integrations/teamcity
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1139,7 +1139,7 @@ GET /groups/:id/integrations/teamcity
 PUT /groups/:id/integrations/jira
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1191,7 +1191,7 @@ GET /groups/:id/integrations/jira
 PUT /groups/:id/integrations/linear
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ     | 型   | 必須 | 説明    |
 | ------------- | ------ | -------- | -------------- |
@@ -1224,7 +1224,7 @@ GET /groups/:id/integrations/linear
 PUT /groups/:id/integrations/matrix
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1271,7 +1271,7 @@ GET /groups/:id/integrations/matrix
 PUT /groups/:id/integrations/mattermost
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1330,7 +1330,7 @@ GET /groups/:id/integrations/mattermost
 PUT /groups/:id/integrations/mattermost-slash-commands
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型   | 必須 | 説明           |
 | --------- | ------ | -------- | --------------------- |
@@ -1363,7 +1363,7 @@ GET /groups/:id/integrations/mattermost-slash-commands
 PUT /groups/:id/integrations/microsoft-teams
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1411,7 +1411,7 @@ GET /groups/:id/integrations/microsoft-teams
 PUT /groups/:id/integrations/mock-ci
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1445,7 +1445,7 @@ GET /groups/:id/integrations/mock-ci
 PUT /groups/:id/integrations/packagist
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1483,7 +1483,7 @@ GET /groups/:id/integrations/packagist
 PUT /groups/:id/integrations/phorge
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ       | 型   | 必須 | 説明           |
 |-----------------|--------|----------|-----------------------|
@@ -1517,7 +1517,7 @@ GET /groups/:id/integrations/phorge
 PUT /groups/:id/integrations/pipelines-email
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1554,7 +1554,7 @@ GET /groups/:id/integrations/pipelines-email
 PUT /groups/:id/integrations/pivotaltracker
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1588,7 +1588,7 @@ GET /groups/:id/integrations/pivotaltracker
 PUT /groups/:id/integrations/pumble
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1633,7 +1633,7 @@ GET /groups/:id/integrations/pumble
 PUT /groups/:id/integrations/pushover
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1670,7 +1670,7 @@ GET /groups/:id/integrations/pushover
 PUT /groups/:id/integrations/redmine
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1705,7 +1705,7 @@ GET /groups/:id/integrations/redmine
 PUT /groups/:id/integrations/slack
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1772,7 +1772,7 @@ GET /groups/:id/integrations/slack
 PUT /groups/:id/integrations/squash-tm
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ               | 型   | 必須 | 説明                   |
 |-------------------------|--------|----------|-------------------------------|
@@ -1806,7 +1806,7 @@ GET /groups/:id/integrations/squash-tm
 PUT /groups/:id/integrations/telegram
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1854,7 +1854,7 @@ GET /groups/:id/integrations/telegram
 PUT /groups/:id/integrations/unify-circuit
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1899,7 +1899,7 @@ GET /groups/:id/integrations/unify-circuit
 PUT /groups/:id/integrations/webex-teams
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -1944,7 +1944,7 @@ GET /groups/:id/integrations/webex-teams
 PUT /groups/:id/integrations/youtrack
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | パラメータ | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |

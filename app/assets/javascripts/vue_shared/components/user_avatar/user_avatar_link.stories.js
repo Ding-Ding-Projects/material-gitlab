@@ -2,7 +2,7 @@ import UserAvatarLink from './user_avatar_link.vue';
 
 export default {
   component: UserAvatarLink,
-  title: 'vue_shared/user_avatar/user_avatar_link',
+  title: 'vue_shared/components/user_avatar/user_avatar_link',
 };
 
 const Template = (args, { argTypes }) => ({

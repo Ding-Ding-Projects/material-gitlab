@@ -1,7 +1,7 @@
 ---
-stage: Fulfillment
-group: Subscription Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Monetization
+group: Subscription Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand the billing processes for seat overages on your GitLab subscription.
 title: Billing for seat overages
 ---
@@ -27,7 +27,7 @@ either quarterly (quarterly reconciliation process) or annually (annual true-up 
 Learn more about:
 
 - [How seat usage is determined](manage_seats.md#gitlabcom-billing-and-usage) on GitLab.com.
-- [How GitLab bills for users](manage_seats.md#self-managed-billing-and-usage) on GitLab Self-Managed.
+- [How GitLab bills for users](manage_seats.md#gitlab-self-managed-billing-and-usage) on GitLab Self-Managed.
 
 To prevent overages, you can turn on restricted access for your [group](../user/group/manage.md#turn-on-restricted-access)
 or [instance](../administration/settings/sign_up_restrictions.md#turn-on-restricted-access).

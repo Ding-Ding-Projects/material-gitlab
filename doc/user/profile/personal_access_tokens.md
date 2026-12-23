@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use personal access tokens to authenticate with the GitLab API or Git over HTTPS. Includes creation, rotation, revocation, scopes, and expiration settings.
 title: Personal access tokens
 ---
@@ -76,12 +76,15 @@ configured for personal access tokens.
 
 ### Prefill personal access token details
 
-You can prefill the details of the personal access token by appending the name, description, and
-list of scopes to the URL. For example:
+You can prefill a personal access token's details by appending the `name`, `description`, and
+`scopes` parameters to the URL. For example:
 
 ```plaintext
 https://gitlab.example.com/-/user_settings/personal_access_tokens?name=Example+Access+token&description=My+description&scopes=api,read_user
 ```
+
+The URL must include at least one valid scope. The `name` and `description` parameters are optional in the URL, but
+you must enter a token name on the creation form if the URL doesn't include one.
 
 > [!note]
 > Personal access tokens must be treated carefully. For guidance on managing personal access tokens,
@@ -106,15 +109,40 @@ For full details, see
 
 ### Use Git over HTTPS
 
-Use your token as the password when Git prompts for credentials:
+Use a personal access token to authenticate Git operations over HTTPS, including `clone`, `fetch`,
+`pull`, and `push`.
 
-- Username: Any non-empty string (GitLab does not validate this value).
+To clone, fetch, and pull, use a token with the `read_repository` scope.
+To push, use a token with the `write_repository` scope.
+The `api` scope also grants these permissions.
+
+When Git prompts for credentials, enter:
+
+- Username: Any string that is not empty. GitLab does not validate this value.
 - Password: Your personal access token.
 
-For example:
+For example, to clone a repository:
 
 ```shell
-git clone https://oauth2:<your_access_token>@gitlab.example.com/gitlab-org/gitlab.git
+git clone https://gitlab.example.com/<namespace>/<project>.git
+```
+
+You can also include the token in the repository URL.
+This method stores your token in your shell history and in the repository's `.git/config` file:
+
+```shell
+git clone https://<username>:<your_access_token>@gitlab.example.com/<namespace>/<project>.git
+```
+
+If you omit the token from the URL, Git prompts you for credentials.
+To authenticate without a personal access token, use an
+[OAuth credential helper](account/two_factor_authentication.md#oauth-credential-helpers).
+
+To push a local repository to an empty project, add the project as a remote, then push:
+
+```shell
+git remote add origin https://gitlab.example.com/<namespace>/<project>.git
+git push --set-upstream origin <branch_name>
 ```
 
 ### Use third-party tools and IDE extensions
@@ -150,13 +178,13 @@ From this page, you can perform the following actions:
 
 - Create, rotate, and revoke personal access tokens.
 - View all active and inactive personal access tokens.
-- View token information, including, scopes, assigned roles, and expiration dates.
-- View usage information, including usage dates, and of the last five distinct connection IP addresses.
+- View token information including scopes, assigned roles, and expiration dates.
+- View usage information including usage dates and the last five distinct connection IP addresses.
   > [!note]
   > GitLab periodically updates token usage information when the token performs a Git operation or
   > authenticates an operation with the [REST](../../api/rest/_index.md) or
-  > [GraphQL](../../api/graphql/_index.md) API. Token usage times are updated every 10 minutes,
-  > token usage IP addresses update every minute.
+  > [GraphQL](../../api/graphql/_index.md) API. Token usage times are updated every 10 minutes.
+  > Token usage IP addresses update every minute.
 
 To view your personal access tokens:
 
@@ -220,11 +248,15 @@ To revoke a personal access token:
 
 ## Access token expiration
 
-Personal, group, and project access tokens expire at midnight UTC on the expiry date.
-After they expire, they can no longer be used to authenticate requests.
+Personal, group, project, and impersonation access tokens expire at midnight UTC on the expiry date.
+Expired tokens can no longer be used to authenticate requests and cannot be reactivated.
+You must create a new token instead.
 
-New access tokens must have an expiry date. If an expiry date isn't
-explicitly set during token creation, an expiry date of 365 days from the current date is applied.
+By default, new access tokens must have an expiry date.
+If an expiry date isn't explicitly set during token creation, an expiry date of 365 days from the current date is applied.
+If an administrator [turns off this requirement](../../administration/settings/account_and_limit_settings.md#require-expiration-dates-for-new-access-tokens),
+new tokens created without an expiry date never expire.
+
 In GitLab Ultimate, administrators can configure a
 [maximum allowable lifetime](../../administration/settings/account_and_limit_settings.md#limit-the-lifetime-of-access-tokens)
 for access tokens.
@@ -252,7 +284,7 @@ You can subscribe to an iCalendar endpoint which contains events at the expiry d
 
 ### Create a service account personal access token with no expiry date
 
-You can [create a personal access token for a service account](../../api/service_accounts.md#create-a-personal-access-token-for-a-group-service-account) with no expiry date. These personal access tokens never expire, unlike non-service account personal access tokens.
+You can [create a personal access token for a service account](../../api/service_accounts.md#create-a-personal-access-token-for-a-group-service-account) with no expiry date. These personal access tokens never expire.
 
 > [!note]
 > Allowing personal access tokens for service accounts to be created with no expiry date only affects tokens created after you change this setting. It does not affect existing tokens.
@@ -279,32 +311,11 @@ Prerequisites:
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Account and limit**.
-1. Clear the **Service account token expiration** checkbox.
+1. Clear the **Require expiration date for service accounts** checkbox.
 
 You can now create personal access tokens for a service account user with no expiry date.
 
-## Clone repository using personal access token
-
-To clone a repository when SSH is disabled, clone it using a personal access token by running the following command:
-
-```shell
-git clone https://<username>:<personal_token>@gitlab.com/gitlab-org/gitlab.git
-```
-
-This method saves your personal access token in your bash history. To avoid this, run the following command:
-
-```shell
-git clone https://<username>@gitlab.com/gitlab-org/gitlab.git
-```
-
-When asked for your password for `https://gitlab.com`, enter your personal access token.
-
-The `username` in the `clone` command:
-
-- Can be any string value.
-- Must not be an empty string.
-
-Remember this if you set up an automation pipeline that depends on authentication.
+On GitLab Self-Managed Community Edition (CE), the **Require expiration date for service accounts** checkbox is not available. Use the [**Require expiration date**](../../administration/settings/account_and_limit_settings.md#require-expiration-dates-for-new-access-tokens) setting instead.
 
 ## Disable access tokens
 
@@ -505,7 +516,7 @@ Prerequisites:
 - You must [add at least one public SSH key](../ssh.md#add-an-ssh-key-to-your-gitlab-account)
   to your account, with a **Usage type** of **Signing** or **Authentication & Signing**.
   - Your SSH key type must be RSA.
-- You must have installed and configured the [GitLab CLI](../../editor_extensions/gitlab_cli/_index.md)
+- You must have installed and configured the [GitLab CLI](https://docs.gitlab.com/cli/)
   for your GitLab account.
 
 To require DPoP on all calls to the REST and GraphQL APIs:
@@ -515,7 +526,7 @@ To require DPoP on all calls to the REST and GraphQL APIs:
 1. In the left sidebar, select **Access** > **Personal access tokens**.
 1. Go to the **Use Demonstrating Proof of Possession (DPoP)** section, and select **Enable DPoP**.
 1. Select **Save changes**.
-1. To generate a DPoP header with the [GitLab CLI](../../editor_extensions/gitlab_cli/_index.md),
+1. To generate a DPoP header with the [GitLab CLI](https://docs.gitlab.com/cli/),
    run this command in your terminal. Replace `<your_access_token>` with your access token, and `~/.ssh/id_rsa`
    with the location of your private key:
 
@@ -564,5 +575,5 @@ For authentication in CI/CD jobs, consider:
 - [Project access tokens](../project/settings/project_access_tokens.md)
 - [Personal access tokens API](../../api/personal_access_tokens.md)
 - [Fine-grained personal access tokens](../../auth/tokens/fine_grained_access_tokens.md)
-- [Permissions Assistant](../duo_agent_platform/agents/foundational_agents/permissions_assistant.md),
+- [Permissions Assistant](../../auth/tokens/permissions_assistant.md),
   a GitLab Duo agent that helps you select fine-grained permissions when creating a token

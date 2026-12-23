@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
-require 'fast_spec_helper'
-require_dependency 'action_controller'
+require 'spec_helper'
 
-RSpec.describe Gitlab::Insights::Validators::ParamsValidator do
-  subject { described_class.new(params).validate! }
+RSpec.describe Gitlab::Insights::Validators::ParamsValidator, feature_category: :value_stream_management do
+  let(:insights_entity) { build_stubbed(:group) }
+
+  subject(:validate!) { described_class.new(params, insights_entity: insights_entity).validate! }
 
   describe ':type' do
     described_class::SUPPORTER_TYPES.each do |type|
@@ -14,7 +15,7 @@ RSpec.describe Gitlab::Insights::Validators::ParamsValidator do
         end
 
         it 'does not raise an error' do
-          expect { subject }.not_to raise_error
+          expect { validate! }.not_to raise_error
         end
       end
     end
@@ -25,7 +26,7 @@ RSpec.describe Gitlab::Insights::Validators::ParamsValidator do
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(described_class::InvalidTypeError, "Invalid `:type`: `unknown`. Allowed values are #{described_class::SUPPORTER_TYPES}!")
+        expect { validate! }.to raise_error(described_class::InvalidTypeError, "Invalid `:type`: `unknown`. Allowed values are #{described_class::SUPPORTER_TYPES}!")
       end
     end
   end
@@ -39,7 +40,7 @@ RSpec.describe Gitlab::Insights::Validators::ParamsValidator do
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(described_class::InvalidProjectsError, "Invalid `:projects`: `[]`. It should be a hash.")
+        expect { validate! }.to raise_error(described_class::InvalidProjectsError, "Invalid `:projects`: `[]`. It should be a hash.")
       end
     end
 
@@ -49,7 +50,7 @@ RSpec.describe Gitlab::Insights::Validators::ParamsValidator do
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(described_class::InvalidProjectsError, "Invalid `:projects`.`only`: `1`. It should be an array.")
+        expect { validate! }.to raise_error(described_class::InvalidProjectsError, "Invalid `:projects`.`only`: `1`. It should be an array.")
       end
     end
 
@@ -59,7 +60,37 @@ RSpec.describe Gitlab::Insights::Validators::ParamsValidator do
       end
 
       it 'does not raise an error' do
-        expect { subject }.not_to raise_error
+        expect { validate! }.not_to raise_error
+      end
+    end
+
+    context 'when `only` has the maximum number of entries' do
+      let(:params) do
+        base_params.merge(projects: { only: Array.new(described_class::MAX_PROJECTS_ONLY) { |i| i } })
+      end
+
+      it 'does not raise an error' do
+        expect { validate! }.not_to raise_error
+      end
+    end
+
+    context 'when `only` has more than the maximum number of entries' do
+      let(:params) do
+        base_params.merge(projects: { only: Array.new(described_class::MAX_PROJECTS_ONLY + 1) { |i| i } })
+      end
+
+      it 'raises an error' do
+        expect { validate! }.to raise_error(described_class::InvalidProjectsError, "Invalid `:projects`.`only`: it can contain at most #{described_class::MAX_PROJECTS_ONLY} entries.")
+      end
+
+      context 'when insights_query_limits is disabled' do
+        before do
+          stub_feature_flags(insights_query_limits: false)
+        end
+
+        it 'does not raise an error' do
+          expect { validate! }.not_to raise_error
+        end
       end
     end
   end

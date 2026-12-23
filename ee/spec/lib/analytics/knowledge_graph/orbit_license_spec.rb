@@ -19,9 +19,10 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
         stub_saas_features(gitlab_com_subscriptions: false)
       end
 
-      context 'when the instance license includes :orbit' do
+      context 'when the instance license includes :orbit and the instance holds the orbit_promo add-on' do
         before do
           stub_licensed_features(orbit: true)
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, :self_managed)
         end
 
         it { is_expected.to be(true) }
@@ -36,47 +37,59 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
       end
     end
 
-    context 'on SaaS' do
+    context 'on SaaS with the Orbit promo access gate', :saas_gitlab_com_subscriptions do
+      let_it_be(:group) { create(:group).tap { |g| g.add_reporter(user) } }
+
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
+        stub_licensed_features(orbit: true)
       end
 
+      it { is_expected.to be(false) }
+
+      context 'when the root group has an active orbit_promo add-on' do
+        before_all do
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: group)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when another root group has a trial in progress' do
+        before_all do
+          trial_group = create(:group).tap { |g| g.add_reporter(user) }
+          create(:orbit_namespace_enrollment, namespace: trial_group)
+          create(:knowledge_graph_enabled_namespace, namespace: trial_group)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      it 'does not run more queries for more root groups' do
+        control = ActiveRecord::QueryRecorder.new { described_class.available_for?(user) }
+
+        create_list(:group, 2).each { |root| root.add_reporter(user) }
+
+        expect { described_class.available_for?(user) }.not_to exceed_query_limit(control)
+      end
+    end
+
+    context 'on SaaS', :saas_gitlab_com_subscriptions do
       context 'when the user has no authorized groups' do
         it { is_expected.to be(false) }
       end
 
-      context 'when the user belongs to a top-level group with :orbit' do
+      context 'when the user belongs to a top-level group with the orbit_promo add-on' do
         let_it_be(:group) { create(:group).tap { |g| g.add_reporter(user) } }
 
         before do
-          stub_licensed_features(orbit: true)
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: group)
         end
 
         it { is_expected.to be(true) }
-
-        context 'when :orbit_enroll_namespace is disabled for the group' do
-          before do
-            stub_feature_flags(orbit_enroll_namespace: false)
-          end
-
-          it { is_expected.to be(false) }
-
-          context 'and the group is already enrolled' do
-            before do
-              create(:knowledge_graph_enabled_namespace, namespace: group)
-            end
-
-            it { is_expected.to be(true) }
-          end
-        end
       end
 
-      context 'when the user belongs to a top-level group without :orbit' do
+      context 'when the user belongs to a top-level group without the orbit_promo add-on' do
         let_it_be(:group) { create(:group).tap { |g| g.add_reporter(user) } }
-
-        before do
-          stub_licensed_features(orbit: false)
-        end
 
         it { is_expected.to be(false) }
       end
@@ -89,12 +102,10 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
         let_it_be(:root_group) { create(:group) }
         let_it_be(:subgroup) { create(:group, parent: root_group) }
 
+        let!(:orbit_promo_add_on) { create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: root_group) }
+
         before_all do
           subgroup.add_reporter(user)
-        end
-
-        before do
-          stub_licensed_features(orbit: true)
         end
 
         it 'has an empty authorized_groups.top_level, confirming the old check would deny' do
@@ -103,26 +114,8 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
 
         it { is_expected.to be(true) }
 
-        context 'when the root namespace is enrolled but enrollment flag is disabled' do
-          before do
-            stub_feature_flags(orbit_enroll_namespace: false)
-          end
-
-          it { is_expected.to be(false) }
-
-          context 'and the root namespace is already enrolled' do
-            before do
-              create(:knowledge_graph_enabled_namespace, namespace: root_group)
-            end
-
-            it { is_expected.to be(true) }
-          end
-        end
-
-        context 'when the root namespace is not :orbit-licensed' do
-          before do
-            stub_licensed_features(orbit: false)
-          end
+        context 'when the root namespace has no orbit_promo add-on' do
+          let!(:orbit_promo_add_on) { nil }
 
           it { is_expected.to be(false) }
         end
@@ -141,13 +134,13 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
         end
 
         before do
-          stub_licensed_features(orbit: true)
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: root_group)
         end
 
         it { is_expected.to be(true) }
       end
 
-      context 'when the user is a Reporter on a subgroup of an unlicensed root' do
+      context 'when the user is a Reporter on a subgroup of a root without the orbit_promo add-on' do
         let_it_be(:root_group) { create(:group) }
         let_it_be(:subgroup) { create(:group, parent: root_group) }
 
@@ -155,14 +148,10 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
           subgroup.add_reporter(user)
         end
 
-        before do
-          stub_licensed_features(orbit: false)
-        end
-
         it { is_expected.to be(false) }
       end
 
-      context 'when the user is a Guest on a subgroup of a licensed root' do
+      context 'when the user is a Guest on a subgroup of a root with the orbit_promo add-on' do
         # Below Reporter, so Search::GroupsFinder(min_access_level: REPORTER)
         # returns no rows and no root is resolved.
         let_it_be(:root_group) { create(:group) }
@@ -173,52 +162,29 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
         end
 
         before do
-          stub_licensed_features(orbit: true)
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: root_group)
         end
 
         it { is_expected.to be(false) }
       end
 
-      context 'when the user has Reporter+ on two roots with mixed licensing' do
-        # One root is :orbit-licensed, the other is not. Entitlement resolves
-        # per-root and `.any?` short-circuits on the licensed root, so the user
-        # is entitled. Licensing is stubbed per-Group (rather than globally) so
-        # the assertion proves per-root resolution rather than a global stub.
-        let_it_be(:licensed_root) { create(:group) }
-        let_it_be(:unlicensed_root) { create(:group) }
+      context 'when the user has Reporter+ on two roots and only one has the orbit_promo add-on' do
+        let_it_be(:add_on_root) { create(:group) }
+        let_it_be(:other_root) { create(:group) }
 
         before_all do
-          licensed_root.add_reporter(user)
-          unlicensed_root.add_reporter(user)
+          add_on_root.add_reporter(user)
+          other_root.add_reporter(user)
         end
 
         before do
-          roots = [licensed_root, unlicensed_root]
-          allow(roots).to receive(:include_gitlab_subscription_with_hosted_plan).and_return(roots)
-
-          allow(Group).to receive(:id_in).and_call_original
-          allow(Group).to receive(:id_in)
-            .with(contain_exactly(licensed_root.id, unlicensed_root.id))
-            .and_return(roots)
-          allow(licensed_root).to receive(:licensed_feature_available?).with(:orbit).and_return(true)
-          allow(unlicensed_root).to receive(:licensed_feature_available?).with(:orbit).and_return(false)
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: add_on_root)
         end
 
         it { is_expected.to be(true) }
-
-        context 'when only the unlicensed root would otherwise be enrolled' do
-          # Sanity: enrollment on the unlicensed root does not grant access;
-          # the licensed root is what carries entitlement.
-          before do
-            stub_feature_flags(orbit_enroll_namespace: false)
-            create(:knowledge_graph_enabled_namespace, namespace: licensed_root)
-          end
-
-          it { is_expected.to be(true) }
-        end
       end
 
-      context 'when the user is Reporter+ on a group linked into a licensed root' do
+      context 'when the user is Reporter+ on a group linked into a root with the orbit_promo add-on' do
         # Arm 3 (GroupGroupLink): the user is a direct member of `sharing_group`,
         # which is shared into `shared_root` at Reporter. Search::GroupsFinder
         # resolves this path to `shared_root`'s traversal, so the user is
@@ -235,7 +201,7 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
         end
 
         before do
-          stub_licensed_features(orbit: true)
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: shared_root)
         end
 
         it { is_expected.to be(true) }
@@ -259,7 +225,7 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
         end
 
         before do
-          stub_licensed_features(orbit: true)
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: root_group)
         end
 
         it 'has the project root in authorized_groups.top_level (old check would allow)' do
@@ -275,12 +241,12 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
 
         context 'when the result is positive' do
           before do
-            stub_licensed_features(orbit: true)
+            create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: group)
           end
 
           it 'runs the expensive root resolution only once per user within the cache window' do
             # Spy on the actual expensive work (the Search::GroupsFinder query that
-            # backs reporter_plus_root_namespace_ids), not the wrapper method, so
+            # backs MemberGroups#root_ids), not the wrapper method, so
             # the assertion proves resolution is genuinely skipped on the cache hit.
             expect(::Search::GroupsFinder).to receive(:new).once.and_call_original
 
@@ -299,10 +265,6 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
         end
 
         context 'when the result is negative' do
-          before do
-            stub_licensed_features(orbit: false)
-          end
-
           it 'does not rerun root resolution for a cached denied result', :aggregate_failures do
             expect(::Search::GroupsFinder).to receive(:new).once.and_call_original
 
@@ -323,29 +285,106 @@ RSpec.describe Analytics::KnowledgeGraph::OrbitLicense, feature_category: :knowl
     end
   end
 
-  describe '.namespace_enrollable_or_enrolled?' do
-    let_it_be(:group) { create(:group) }
+  describe '.status_available_for?' do
+    before do
+      stub_saas_features(gitlab_com_subscriptions: false)
+      stub_licensed_features(orbit: true)
+    end
 
-    subject(:enrollable) { described_class.namespace_enrollable_or_enrolled?(group) }
+    it 'is true on an instance with a license, but no trial or purchase' do
+      expect(described_class.status_available_for?(user)).to be(true)
+      expect(described_class.available_for?(user)).to be(false)
+    end
 
-    context 'when :orbit_enroll_namespace is enabled for the group' do
+    it 'is false on an instance without the :orbit license' do
+      stub_licensed_features(orbit: false)
+
+      expect(described_class.status_available_for?(user)).to be(false)
+    end
+
+    it 'is false without a user' do
+      expect(described_class.status_available_for?(nil)).to be(false)
+    end
+
+    it 'follows available_for? on GitLab.com', :saas do
+      stub_saas_features(gitlab_com_subscriptions: true)
+      expect(described_class).to receive(:available_for?).with(user).and_return(false)
+
+      expect(described_class.status_available_for?(user)).to be(false)
+    end
+  end
+
+  describe '.entitled?', :saas_gitlab_com_subscriptions do
+    let_it_be(:root_group) { create(:group) }
+    let_it_be(:project) { create(:project, group: create(:group, parent: root_group)) }
+
+    subject(:entitled) { described_class.entitled?(project) }
+
+    before do
+      stub_licensed_features(orbit: true)
+    end
+
+    it 'denies a licensed group without the add-on or a trial' do
+      expect(entitled).to be(false)
+    end
+
+    context 'with an active orbit_promo add-on' do
+      before_all do
+        create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: root_group)
+      end
+
       it { is_expected.to be(true) }
     end
 
-    context 'when :orbit_enroll_namespace is disabled' do
-      before do
-        stub_feature_flags(orbit_enroll_namespace: false)
+    context 'with an expired orbit_promo add-on' do
+      before_all do
+        create(:gitlab_subscription_add_on_purchase, :orbit_promo, :expired, namespace: root_group)
       end
 
       it { is_expected.to be(false) }
+    end
 
-      context 'and the group is already enrolled' do
-        before do
-          create(:knowledge_graph_enabled_namespace, namespace: group)
-        end
-
-        it { is_expected.to be(true) }
+    context 'with a trial in progress' do
+      before_all do
+        create(:orbit_namespace_enrollment, namespace: root_group)
       end
+
+      it 'is entitled when Orbit is on for the group' do
+        create(:knowledge_graph_enabled_namespace, namespace: root_group)
+
+        expect(entitled).to be(true)
+      end
+
+      it 'is not entitled when Orbit is off, because the ended-trials cron does not check the group' do
+        expect(entitled).to be(false)
+      end
+    end
+
+    context 'with an ended trial' do
+      before_all do
+        create(:orbit_namespace_enrollment, namespace: root_group, trial_ended_at: 1.day.ago)
+        create(:knowledge_graph_enabled_namespace, namespace: root_group)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'with a beta enrollment' do
+      before_all do
+        create(:orbit_namespace_enrollment, :beta, namespace: root_group)
+        create(:knowledge_graph_enabled_namespace, namespace: root_group)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'on self-managed with the orbit_promo add-on' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+        create(:gitlab_subscription_add_on_purchase, :orbit_promo, :self_managed)
+      end
+
+      it { is_expected.to be(true) }
     end
   end
 end

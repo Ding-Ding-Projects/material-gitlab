@@ -175,7 +175,7 @@ describe('packages_list', () => {
         findDeletePackagesModal().vm.$emit('confirm');
       });
 
-      it('emits delete when modal confirms', () => {
+      it('emits delete', () => {
         expect(wrapper.emitted('delete')[0][0]).toEqual([firstPackage]);
       });
 
@@ -188,10 +188,14 @@ describe('packages_list', () => {
       });
     });
 
-    it.each(['confirm', 'cancel'])('resets itemsToBeDeleted when modal emits %s', async (event) => {
-      await findDeletePackagesModal().vm.$emit(event);
+    describe.each(['confirm', 'cancel'])('when modal emits %s', (event) => {
+      beforeEach(async () => {
+        await findDeletePackagesModal().vm.$emit(event);
+      });
 
-      expect(findDeletePackagesModal().props('itemsToBeDeleted')).toEqual([]);
+      it('resets itemsToBeDeleted', () => {
+        expect(findDeletePackagesModal().props('itemsToBeDeleted')).toEqual([]);
+      });
     });
 
     it('canceling delete tracks the right action', () => {
@@ -250,10 +254,14 @@ describe('packages_list', () => {
       });
     });
 
-    it.each(['confirm', 'cancel'])('resets itemsToBeDeleted when modal emits %s', async (event) => {
-      await findDeletePackagesModal().vm.$emit(event);
+    describe.each(['confirm', 'cancel'])('when modal emits %s', (event) => {
+      beforeEach(async () => {
+        await findDeletePackagesModal().vm.$emit(event);
+      });
 
-      expect(findDeletePackagesModal().props('itemsToBeDeleted')).toEqual([]);
+      it('resets itemsToBeDeleted', () => {
+        expect(findDeletePackagesModal().props('itemsToBeDeleted')).toEqual([]);
+      });
     });
 
     it('canceling delete tracks the right action', () => {

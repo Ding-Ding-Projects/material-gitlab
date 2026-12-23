@@ -7,7 +7,9 @@ module Groups
         def group_model_selection_view_model(group)
           {
             groupId: group.to_gid,
-            modelSelectionAllowlistAvailable: group_model_selection_allowlist_available?(group)
+            modelSelectionAllowlistAvailable: group_model_selection_allowlist_available?(group),
+            autoRoutingEnabled: ::Ai::ModelSelection::AutoRouting.enabled?(current_user, namespace: group),
+            purchaseCreditsPath: subscription_portal_gitlab_com_purchase_credits_url(group.id)
           }
         end
 

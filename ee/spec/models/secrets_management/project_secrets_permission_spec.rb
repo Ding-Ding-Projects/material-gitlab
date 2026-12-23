@@ -20,16 +20,19 @@ RSpec.describe SecretsManagement::ProjectSecretsPermission, :gitlab_secrets_mana
     )
   end
 
+  # @note The move changes the root namespace, which leaves the row unusable. Store the new root,
+  #   as if the secrets manager had been provisioned there.
+  def move_group_under(parent)
+    group.update!(parent: parent)
+    secrets_manager.update_column(:root_namespace_id, parent.root_ancestor.id)
+  end
+
   before_all do
     project.add_maintainer(user)
   end
 
   before do
     provision_project_secrets_manager(secrets_manager, user)
-  end
-
-  def link_group_to_resource(resource, group, access_level)
-    create(:project_group_link, project: resource, group: group, group_access: access_level)
   end
 
   it_behaves_like 'a secrets permission'
@@ -57,7 +60,8 @@ RSpec.describe SecretsManagement::ProjectSecretsPermission, :gitlab_secrets_mana
         let(:principal_id) { parent_group_user.id }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
+          project.reload # drops the namespace loaded before the move
           parent_group.add_reporter(parent_group_user)
         end
 
@@ -73,7 +77,8 @@ RSpec.describe SecretsManagement::ProjectSecretsPermission, :gitlab_secrets_mana
         let(:principal_id) { ancestor_user.id }
 
         before do
-          group.update!(parent: intermediate_group)
+          move_group_under(intermediate_group)
+          project.reload
           root_group.add_developer(ancestor_user)
         end
 
@@ -88,7 +93,8 @@ RSpec.describe SecretsManagement::ProjectSecretsPermission, :gitlab_secrets_mana
         let(:principal_id) { guest_user.id }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
+          project.reload
           parent_group.add_guest(guest_user)
         end
 
@@ -104,7 +110,8 @@ RSpec.describe SecretsManagement::ProjectSecretsPermission, :gitlab_secrets_mana
         let(:principal_id) { reporter_user.id }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
+          project.reload
           parent_group.add_reporter(reporter_user)
         end
 
@@ -130,7 +137,8 @@ RSpec.describe SecretsManagement::ProjectSecretsPermission, :gitlab_secrets_mana
         let(:principal_id) { sibling_user.id }
 
         before do
-          group.update!(parent: parent_group)
+          move_group_under(parent_group)
+          project.reload
           sibling_group.add_reporter(sibling_user)
         end
 
@@ -138,34 +146,6 @@ RSpec.describe SecretsManagement::ProjectSecretsPermission, :gitlab_secrets_mana
           expect(permission).not_to be_valid
           expect(permission.errors[:principal_id].first).to include('user is not a member of the project')
         end
-      end
-    end
-
-    context 'when principal_type is Group' do
-      let(:principal_type) { 'Group' }
-
-      context 'when principal is the same group as project\'s group' do
-        let(:principal_id) { group.id }
-
-        it { is_expected.to be_valid }
-      end
-
-      context 'when principal is a parent group (ancestor of project\'s group)' do
-        let(:parent_group) { create(:group) }
-        let(:principal_id) { parent_group.id }
-
-        before do
-          group.update!(parent: parent_group)
-        end
-
-        it { is_expected.to be_valid }
-      end
-
-      context 'when principal is a child group (descendant of project\'s group)' do
-        let!(:child_group) { create(:group, parent: group) }
-        let(:principal_id) { child_group.id }
-
-        it { is_expected.to be_valid }
       end
     end
 

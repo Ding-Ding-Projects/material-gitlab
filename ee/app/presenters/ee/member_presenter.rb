@@ -11,7 +11,7 @@ module EE
 
     override :can_override?
     def can_override?
-      can?(current_user, override_member_permission, member)
+      Ability.allowed?(current_user, override_member_permission, member)
     end
 
     delegator_override :human_access

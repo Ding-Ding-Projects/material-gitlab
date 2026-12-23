@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Use the GitLab REST API for programmatic interaction with GitLab. Includes requests, rate limits, pagination, encoding, versioning, and response handling."
 title: REST API
 ---
@@ -55,7 +55,7 @@ instance being overloaded.
 
 - For details, see [Rate limits](../../rate_limits/_index.md).
 - For details of the rate limit settings used by GitLab.com, see
-  [GitLab.com-specific rate limits](../../user/gitlab_com/_index.md#rate-limits-on-gitlabcom).
+  [GitLab.com-specific rate limits](../../user/gitlab_com/rate_limits.md).
 
 ## Response format
 
@@ -86,7 +86,8 @@ send the payload body:
   ```shell
   curl --request POST \
     --header "Content-Type: application/json" \
-    --data '{"name":"<example-name>", "description":"<example-description>"}' "https://gitlab.example.com/api/v4/projects"
+    --data '{"name":"<example-name>", "description":"<example-description>"}' \
+    --url "https://gitlab.example.com/api/v4/projects"
   ```
 
 URL-encoded query strings have a length limitation. Requests that are too large
@@ -186,8 +187,8 @@ You can request the API with `array` and `hash` types parameters:
 ```shell
 curl --request POST \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  -d "import_sources[]=github" \
-  -d "import_sources[]=bitbucket" \
+  --data "import_sources[]=github" \
+  --data "import_sources[]=bitbucket" \
   --url "https://gitlab.example.com/api/v4/some_endpoint"
 ```
 
@@ -212,7 +213,8 @@ curl --request POST \
 `[{ 'key': 'UPLOAD_TO_S3', 'value': 'true' }]`:
 
 ```shell
-curl --globoff --request POST \
+curl --request POST \
+  --globoff \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/169/pipeline?ref=master&variables[0][key]=VAR1&variables[0][value]=hello&variables[1][key]=VAR2&variables[1][value]=world"
 
@@ -277,6 +279,17 @@ The response is:
 This resource has been moved permanently to https://gitlab.example.com/api/v4/projects/81
 ```
 
+The API redirects only `GET` and `HEAD` requests. If you send a `POST`, `PUT`, `PATCH`, or `DELETE` request
+that uses the old path of a moved project, most endpoints return `405 Method Not Allowed`:
+
+```json
+{
+  "message": "Non GET methods are not allowed for moved projects"
+}
+```
+
+For these requests, use the project ID or the current path of the project.
+
 ## Pagination
 
 GitLab supports the following pagination methods:
@@ -323,7 +336,7 @@ curl --request GET \
 response. They have `rel` set to `prev`, `next`, `first`, or `last` and contain
 the relevant URL. Be sure to use these links instead of generating your own URLs.
 
-For GitLab.com users, [some pagination headers may not be returned](../../user/gitlab_com/_index.md#pagination-response-headers).
+For GitLab.com users, [some pagination headers may not be returned](../../user/gitlab_com/rate_limits.md#pagination-response-headers).
 
 The following cURL example limits the output to three items per page
 (`per_page=3`), and requests the second page (`page=2`) of [comments](../notes.md)
@@ -370,7 +383,7 @@ GitLab also returns the following additional pagination headers:
 | `x-total`       | The total number of items. |
 | `x-total-pages` | The total number of pages. |
 
-For GitLab.com users, [some pagination headers may not be returned](../../user/gitlab_com/_index.md#pagination-response-headers).
+For GitLab.com users, [some pagination headers may not be returned](../../user/gitlab_com/rate_limits.md#pagination-response-headers).
 
 ### Keyset-based pagination
 
@@ -459,6 +472,7 @@ options:
 | Resource                                                                       | Options                                                                                                                                                                               | Availability |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | [Group audit events](../audit_events.md#list-all-group-audit-events)       | `order_by=id`, `sort=desc` only                                                                                                                                                       | Authenticated users only. |
+| [Group projects](../groups.md#list-projects)                                   | `order_by=id` only                                                                                                                                                                    | Authenticated and unauthenticated users. |
 | [Groups](../groups.md#list-groups)                                             | `order_by=name`, `sort=asc` only                                                                                                                                                      | Unauthenticated users only. |
 | [Instance audit events](../audit_events.md#list-all-instance-audit-events) | `order_by=id`, `sort=desc` only                                                                                                                                                       | Authenticated users only. |
 | [Package pipelines](../packages.md#list-package-pipelines)                     | `order_by=id`, `sort=desc` only                                                                                                                                                       | Authenticated users only. |
@@ -469,6 +483,7 @@ options:
 | [Registry Repository Tags](../container_registry.md)                           | `order_by=name`, `sort=asc`, or `sort=desc` only.                                                                                                                                     | Authenticated users only. |
 | [List repository tree](../repositories.md#list-all-repository-trees-in-a-project)                | N/A                                                                                                                                                                                   | Authenticated and unauthenticated users. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/154897) in GitLab 17.1. |
 | [Project issues](../issues.md#list-all-project-issues)                             | `order_by=created_at`, `order_by=updated_at`, `order_by=title`, `order_by=id`, `order_by=weight`, `order_by=due_date`, `order_by=relative_position`, `sort=asc`, or `sort=desc` only. | Authenticated and unauthenticated users. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199887/) in GitLab 18.3. |
+| [Runner jobs](../runners.md#list-all-jobs-processed-by-a-runner) | `order_by=id`, `sort=desc` only | Authenticated users only. |
 
 ### Pagination response headers
 

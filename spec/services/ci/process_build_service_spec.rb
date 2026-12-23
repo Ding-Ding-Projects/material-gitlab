@@ -8,7 +8,7 @@ RSpec.describe Ci::ProcessBuildService, '#execute', feature_category: :continuou
   let_it_be(:project) { create(:project, maintainers: user) }
   let_it_be(:pipeline) { create(:ci_pipeline, ref: 'master', project: project) }
 
-  subject { described_class.new(project, user).execute(build, current_status) }
+  subject(:execute) { described_class.new(project, user).execute(build, current_status) }
 
   shared_context 'with enqueue_immediately set' do
     before do
@@ -39,14 +39,14 @@ RSpec.describe Ci::ProcessBuildService, '#execute', feature_category: :continuou
 
     with_them do
       it 'updates the job status to after_status' do
-        expect { subject }.to change { build.status }.to(after_status)
+        expect { execute }.to change { build.status }.to(after_status)
       end
 
       context 'when build is set to enqueue immediately' do
         include_context 'with enqueue_immediately set'
 
         it 'updates the job status to retry_after_status' do
-          expect { subject }.to change { build.status }.to(retry_after_status)
+          expect { execute }.to change { build.status }.to(retry_after_status)
         end
       end
     end
@@ -80,14 +80,14 @@ RSpec.describe Ci::ProcessBuildService, '#execute', feature_category: :continuou
 
     with_them do
       it 'updates the job status to after_status' do
-        expect { subject }.to change { build.status }.to(after_status)
+        expect { execute }.to change { build.status }.to(after_status)
       end
 
       context 'when build is set to enqueue immediately' do
         include_context 'with enqueue_immediately set'
 
         it 'updates the job status to retry_after_status' do
-          expect { subject }.to change { build.status }.to(retry_after_status)
+          expect { execute }.to change { build.status }.to(retry_after_status)
         end
       end
     end

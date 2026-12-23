@@ -17,9 +17,14 @@ const baseSidebarData = {
 describe('WhatsNewForYouMenuItem', () => {
   let wrapper;
 
-  const createWrapper = ({ sidebarData = baseSidebarData, placement = 'help_menu', icon } = {}) => {
+  const createWrapper = ({
+    sidebarData = baseSidebarData,
+    placement = 'profile_menu',
+    trackingProperty = 'nav_user_menu',
+    icon,
+  } = {}) => {
     wrapper = mountExtended(WhatsNewForYouMenuItem, {
-      propsData: { sidebarData, placement, icon },
+      propsData: { sidebarData, placement, trackingProperty, icon },
     });
   };
 
@@ -28,14 +33,24 @@ describe('WhatsNewForYouMenuItem', () => {
   const findIcon = () => wrapper.findComponent(GlIcon);
 
   describe('rendering', () => {
-    it('renders the dropdown group when display_whats_new is true', () => {
-      createWrapper();
-      expect(findGroup().exists()).toBe(true);
+    describe('when display_whats_new is true', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
+
+      it('renders the dropdown group', () => {
+        expect(findGroup().exists()).toBe(true);
+      });
     });
 
-    it('does not render anything when display_whats_new is false', () => {
-      createWrapper({ sidebarData: { ...baseSidebarData, display_whats_new: false } });
-      expect(findGroup().exists()).toBe(false);
+    describe('when display_whats_new is false', () => {
+      beforeEach(() => {
+        createWrapper({ sidebarData: { ...baseSidebarData, display_whats_new: false } });
+      });
+
+      it('does not render anything', () => {
+        expect(findGroup().exists()).toBe(false);
+      });
     });
 
     it('uses a placement-specific data-testid', () => {
@@ -43,44 +58,61 @@ describe('WhatsNewForYouMenuItem', () => {
       expect(wrapper.findByTestId('whats-new-for-you-profile-menu-item').exists()).toBe(true);
     });
 
-    it('renders the icon when the prop is provided', () => {
-      createWrapper({ placement: 'profile_menu', icon: 'compass' });
-      expect(findIcon().exists()).toBe(true);
-      expect(findIcon().props('name')).toBe('compass');
+    describe('when the icon prop is provided', () => {
+      beforeEach(() => {
+        createWrapper({ placement: 'profile_menu', icon: 'compass' });
+      });
+
+      it('renders the icon', () => {
+        expect(findIcon().exists()).toBe(true);
+        expect(findIcon().props('name')).toBe('compass');
+      });
     });
 
-    it('does not render an icon when the prop is omitted', () => {
-      createWrapper({ placement: 'help_menu' });
-      expect(findIcon().exists()).toBe(false);
+    describe('when the icon prop is omitted', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
+
+      it('does not render an icon', () => {
+        expect(findIcon().exists()).toBe(false);
+      });
     });
 
     it('sets the click tracking attributes via extraAttrs', () => {
-      createWrapper({ placement: 'profile_menu' });
-      expect(wrapper.find('[data-track-action="click_whats_new_for_you_menu_item"]').exists()).toBe(
-        true,
-      );
-      expect(wrapper.find('[data-track-property="profile_menu"]').exists()).toBe(true);
-      expect(wrapper.find('[data-track-experiment="whats_new_placement"]').exists()).toBe(true);
+      createWrapper({ trackingProperty: 'nav_help_menu' });
+      expect(wrapper.find('[data-track-action="click_button"]').exists()).toBe(true);
+      expect(wrapper.find('[data-track-label="whats_new"]').exists()).toBe(true);
+      expect(wrapper.find('[data-track-property="nav_help_menu"]').exists()).toBe(true);
     });
   });
 
   describe('unread badge', () => {
-    it('renders the badge with the seeded count when there are unread articles', () => {
-      createWrapper();
-      // 5 total - 1 read = 4
-      expect(findBadge().exists()).toBe(true);
-      expect(findBadge().text()).toBe('4');
-      expect(findBadge().findComponent(GlBadge).props('variant')).toBe('info');
+    describe('when there are unread articles', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
+
+      it('renders the badge with total minus read articles', () => {
+        expect(findBadge().exists()).toBe(true);
+        expect(findBadge().text()).toBe('4');
+        expect(findBadge().findComponent(GlBadge).props('variant')).toBe('info');
+      });
     });
 
-    it('does not render the badge when all articles are read', () => {
-      createWrapper({
-        sidebarData: {
-          ...baseSidebarData,
-          whats_new_read_articles: [1, 2, 3, 4, 5],
-        },
+    describe('when all articles are read', () => {
+      beforeEach(() => {
+        createWrapper({
+          sidebarData: {
+            ...baseSidebarData,
+            whats_new_read_articles: [1, 2, 3, 4, 5],
+          },
+        });
       });
-      expect(findBadge().exists()).toBe(false);
+
+      it('does not render the badge', () => {
+        expect(findBadge().exists()).toBe(false);
+      });
     });
 
     it('floors negative counts to 0 (no badge)', () => {
@@ -116,7 +148,7 @@ describe('WhatsNewForYouMenuItem', () => {
 
     it('reuses the cached toggle on subsequent clicks (passes no arguments)', async () => {
       createWrapper();
-      const item = wrapper.findComponentByTestId('whats-new-for-you-help-menu-item');
+      const item = wrapper.findComponentByTestId('whats-new-for-you-profile-menu-item');
 
       item.vm.$emit('action');
       await waitForPromises();
@@ -127,16 +159,20 @@ describe('WhatsNewForYouMenuItem', () => {
       expect(toggleWhatsNewDrawer).toHaveBeenLastCalledWith();
     });
 
-    it('updates the unread count when the drawer reports articles read', async () => {
-      createWrapper();
-      wrapper.findComponentByTestId('whats-new-for-you-help-menu-item').vm.$emit('action');
-      await waitForPromises();
+    describe('when the drawer reports articles read', () => {
+      beforeEach(async () => {
+        createWrapper();
+        wrapper.findComponentByTestId('whats-new-for-you-profile-menu-item').vm.$emit('action');
+        await waitForPromises();
 
-      const [, updateBadge] = toggleWhatsNewDrawer.mock.calls[0];
-      updateBadge(0);
-      await nextTick();
+        const [, updateBadge] = toggleWhatsNewDrawer.mock.calls[0];
+        updateBadge(0);
+        await nextTick();
+      });
 
-      expect(findBadge().exists()).toBe(false);
+      it('updates the unread count', () => {
+        expect(findBadge().exists()).toBe(false);
+      });
     });
   });
 });

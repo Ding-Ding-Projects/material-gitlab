@@ -13,7 +13,8 @@ module Clusters
       data_consistency :delayed
 
       def perform(project_id)
-        return unless project = ::Project.find_by_id(project_id)
+        project = ::Project.find_by_id(project_id)
+        return unless project
 
         Gitlab::Kas::Client.new.send_git_push_event(project: project)
       end

@@ -24,9 +24,31 @@ Permissions are referenced by [role definition YAML files](role_definitions.md) 
 [assignable permission groups](granular_access/rest_api_implementation_guide.md#step-4-create-or-update-assignable-permissions)
 (for granular PAT scoping).
 
+## Directing non-human accounts
+
+When a feature lets a user configure or direct a non-human account (service account, bot, or agent)
+that already holds permissions, that user must not, by doing so, gain effective access beyond
+their own role and permissions on the affected resources.
+
+If we intentionally want a lower-privileged user to direct a higher-privileged account, a
+higher-privileged owner must explicitly grant both the account's role and the right for that user
+or role to direct what the account does. The UI must make that delegation and its consequences clear.
+
+Starting predefined work isn't the same as directing an account. For example, a feature can let a
+lower-privileged user trigger a security policy pipeline on specific resources. Without explicit
+delegation, that user must not be able to change the privileged commands or point them at other
+resources, including through pipeline inputs.
+
+Composite identity paths and autonomous paths are different:
+
+- Composite identity: the account acts on behalf of a user, so it can only do what both the account
+  and the user are allowed to do.
+- Autonomous: the account acts with its own permissions, so the feature must check that every user
+  who can configure or direct the account has the access they need, or an explicit delegation.
+
 ## Naming Permissions
 
-Our goal is for all permissions to follow a consistent pattern: **`action_resource(_subresource)`**. These guidelines apply to both Assignable Permissions and Raw Permissions, but must be most strictly followed with Assignable Permissions as they are public facing.
+Our goal is for all permissions to follow a consistent pattern: `action_resource(_subresource)`. These guidelines apply to both Assignable Permissions and Raw Permissions, but must be most strictly followed with Assignable Permissions as they are public facing.
 
 ### Preferred Actions
 
@@ -75,18 +97,19 @@ A new action may be introduced when:
 
 The resource (and optional subresource) in a permission name should always:
 
-1. Use the singular form (e.g., `read_project` instead of `read_projects`)
+1. Use the singular form (e.g., `read_project` instead of `read_projects`).
+   For a quantity that is counted or used up, use the plural form instead, for example `read_compute_minutes`.
 1. Match the domain object being acted upon. (e.g., if an action is being evaluated against an `Issue` the permission name should be in the format `{action}_issue`.)
 1. Use user-facing domain terminology instead of exposing implementation details. (e.g., if a customer would have no way of knowing about your resource, it probably shouldn't be in the permission name)
 
 ### Avoiding Resource Boundaries in Permission Names
 
-Permissions **should NOT encode the resource boundary** (such as `project`, `group`, or `user`) directly into the permission name.
+Permissions should not encode the resource boundary (such as `project`, `group`, or `user`) directly into the permission name.
 
 For example, avoid introducing separate permissions like `read_project_insights_dashboard` and `read_group_insights_dashboard`.
 Instead, define a single semantic permission that describes the capability itself, such as `read_insights_dashboard`.
 
-Including boundaries like `project` or `group` in the permission name is redundant because passing the **subject** in the `can?` check already determines the scope. For example:
+Including boundaries like `project` or `group` in the permission name is redundant because passing the subject in the `can?` check already determines the scope. For example:
 
 ```ruby
 can?(:read_insights_dashboard, project)
@@ -101,7 +124,7 @@ If you believe a new permission is needed that does not follow these conventions
 
 Private permissions are narrowly-scoped permissions that represent conditional
 or nuanced capabilities. They are prefixed with an underscore (`_`) to signal
-that they are **private to policy logic only** and must not be checked directly
+that they are private to policy logic only and must not be checked directly
 at enforcement points (controllers, services, finders, GraphQL).
 
 ### Why private permissions exist
@@ -109,8 +132,8 @@ at enforcement points (controllers, services, finders, GraphQL).
 In the GitLab RBAC model, the same action can behave differently depending on the
 role. For example:
 
-- **Guest** can read confidential issues **they authored or are assigned to**.
-- **Planner+** can read **any** confidential issue.
+- **Guest** can read confidential issues they authored or are assigned to.
+- **Planner+** can read any confidential issue.
 
 Without private permissions, both cases map to a single `read_issue`
 permission and the nuance is buried in procedural policy logic. This creates problems:
@@ -128,7 +151,7 @@ machine-readable.
 
 ### Naming convention
 
-Private permissions follow the pattern **`_<action>_<qualifier>_<resource>`**,
+Private permissions follow the pattern `_<action>_<qualifier>_<resource>`,
 where the qualifier describes the condition under which the permission applies:
 
 | Permission | Description | Typical roles |
@@ -207,12 +230,12 @@ authorize :_read_authored_issue
 
 Use a private permission when:
 
-1. A role can perform an action **only when a subject-level condition is met**
+1. A role can perform an action only when a subject-level condition is met
    (authored by the user, assigned to the user, created by the user).
 1. Different roles have different levels of access to the same action (some
    unconditional, some conditional).
-1. The distinction matters for **privilege escalation checks** or
-   **custom role composition**.
+1. The distinction matters for privilege escalation checks or
+   custom role composition.
 
 Do not use private permissions for:
 

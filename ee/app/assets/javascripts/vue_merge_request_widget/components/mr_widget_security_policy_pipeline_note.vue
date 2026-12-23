@@ -1,6 +1,5 @@
 <script>
 import { GlIcon, GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
   name: 'MrWidgetSecurityPolicyPipelineNote',
@@ -15,11 +14,6 @@ export default {
       required: true,
     },
   },
-  i18n: {
-    message: s__(
-      'mrWidget|Merge request pipeline has passed, but a security policy requires all pipelines to succeed. Another pipeline for this commit has failed. %{linkStart}View policies%{linkEnd}',
-    ),
-  },
 };
 </script>
 
@@ -30,7 +24,13 @@ export default {
   >
     <gl-icon name="status-alert" :size="16" variant="warning" class="gl-shrink-0" />
     <p class="gl-mb-0">
-      <gl-sprintf :message="$options.i18n.message">
+      <gl-sprintf
+        :message="
+          s__(
+            'mrWidget|Merge request pipeline has passed, but a security policy requires all pipelines to succeed. Another pipeline for this commit has failed. %{linkStart}View policies%{linkEnd}',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="mr.securityPoliciesPath" data-testid="view-policies-link">{{
             content

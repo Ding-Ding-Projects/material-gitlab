@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Kubernetes向けダッシュボード
 ---
 
@@ -39,7 +39,7 @@ Kubernetesのダッシュボードを使用して、直感的なビジュアル�
 
 特定の環境で使用するためにダッシュボードを設定します。ダッシュボードは、既存の環境に設定することも、環境の作成時に追加することもできます。
 
-前提要件: 
+前提条件: 
 
 - Kubernetes向けGitLabエージェントが[インストール](../../user/clusters/agent/install/_index.md)され、[`user_access`](../../user/clusters/agent/user_access.md)が環境のプロジェクトまたはその親グループに対して設定されている必要があります。
 
@@ -244,7 +244,7 @@ podを削除するには、次のようにします:
 
 ### 詳細なダッシュボードを表示する {#view-a-detailed-dashboard}
 
-前提要件: 
+前提条件: 
 
 - Kubernetes向けGitLabエージェントが[構成](../../user/clusters/agent/install/_index.md)され、[`user_access`](../../user/clusters/agent/user_access.md)キーワードを使用して、環境のプロジェクトまたはその親グループと共有されます。
 

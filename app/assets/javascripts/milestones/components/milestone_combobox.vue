@@ -1,5 +1,10 @@
 <script>
-import { GlBadge, GlButton, GlCollapsibleListbox } from '@gitlab/ui';
+import {
+  GlBadge,
+  GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+} from '@gitlab/ui';
 import { debounce, isEqual } from 'lodash-es';
 // eslint-disable-next-line no-restricted-imports
 import { mapActions, mapGetters, mapState } from 'vuex';
@@ -11,8 +16,9 @@ export default {
   name: 'MilestoneCombobox',
   components: {
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
     GlBadge,
-    GlButton,
   },
   props: {
     value: {
@@ -41,13 +47,6 @@ export default {
     },
   },
   emits: ['input'],
-  translations: {
-    selectMilestone: s__('MilestoneCombobox|Select milestone'),
-    noMilestone: s__('MilestoneCombobox|No milestone'),
-    projectMilestones: s__('MilestoneCombobox|Project milestones'),
-    groupMilestones: s__('MilestoneCombobox|Group milestones'),
-    unselect: __('Unselect'),
-  },
   computed: {
     ...mapState('milestoneCombobox', ['matches', 'selectedMilestones']),
     ...mapGetters('milestoneCombobox', ['isLoading']),
@@ -58,7 +57,7 @@ export default {
       if (projectMilestones?.totalCount) {
         milestones.push({
           id: 'project-milestones',
-          text: this.$options.translations.projectMilestones,
+          text: s__('MilestoneCombobox|Project milestones'),
           options: projectMilestones.list,
           totalCount: projectMilestones.totalCount,
         });
@@ -67,7 +66,7 @@ export default {
       if (groupMilestones?.totalCount) {
         milestones.push({
           id: 'group-milestones',
-          text: this.$options.translations.groupMilestones,
+          text: s__('MilestoneCombobox|Group milestones'),
           options: groupMilestones.list,
           totalCount: groupMilestones.totalCount,
         });
@@ -80,7 +79,7 @@ export default {
       const [firstMilestoneName] = selectedMilestones;
 
       if (selectedMilestones.length === 0) {
-        return this.$options.translations.noMilestone;
+        return s__('MilestoneCombobox|No milestone');
       }
 
       if (selectedMilestones.length === 1) {
@@ -150,9 +149,9 @@ export default {
 
 <template>
   <gl-collapsible-listbox
-    :header-text="$options.translations.selectMilestone"
+    :header-text="s__('MilestoneCombobox|Select milestone')"
     :items="allMilestones"
-    :reset-button-label="$options.translations.unselect"
+    :reset-button-label="__('Unselect')"
     :searching="isLoading"
     :selected="selectedMilestones"
     :toggle-text="selectedMilestonesLabel"
@@ -169,22 +168,16 @@ export default {
       >
     </template>
     <template #footer>
-      <div
-        class="gl-flex gl-flex-col gl-border-t-1 gl-border-t-dropdown !gl-p-2 !gl-pt-0 gl-border-t-solid"
-      >
-        <gl-button
+      <gl-collapsible-listbox-footer>
+        <gl-collapsible-listbox-footer-button
           v-for="(item, idx) in extraLinks"
           :key="idx"
           :href="item.url"
-          is-check-item
           data-testid="milestone-combobox-extra-links"
-          category="tertiary"
-          block
-          class="!gl-mt-2 !gl-justify-start"
         >
           {{ item.text }}
-        </gl-button>
-      </div>
+        </gl-collapsible-listbox-footer-button>
+      </gl-collapsible-listbox-footer>
     </template>
   </gl-collapsible-listbox>
 </template>

@@ -32,7 +32,7 @@ RSpec.describe Mutations::Ci::JobTokenScope::AddProject, feature_category: :cont
     end
 
     context 'when user is logged in' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
 
       context 'when user does not have permissions to admin project' do
         it 'raises error' do
@@ -41,7 +41,7 @@ RSpec.describe Mutations::Ci::JobTokenScope::AddProject, feature_category: :cont
       end
 
       context 'when user has permissions to admin project and read target project' do
-        before do
+        before_all do
           project.add_maintainer(current_user)
           target_project.add_guest(current_user)
         end
@@ -75,7 +75,7 @@ RSpec.describe Mutations::Ci::JobTokenScope::AddProject, feature_category: :cont
         end
 
         context 'when the service returns an error' do
-          let(:service) { double(:service) }
+          let(:service) { instance_double(::Ci::JobTokenScope::AddProjectService) }
 
           it 'returns an error response' do
             expect(::Ci::JobTokenScope::AddProjectService).to receive(:new).with(

@@ -11,6 +11,10 @@ module ComplianceManagement
 
       feature_category :compliance_management
 
+      # A group refresh enqueues one job per project in the hierarchy for each standards check.
+      CONCURRENCY_LIMIT = 30
+      concurrency_limit -> { CONCURRENCY_LIMIT }
+
       # This worker expects the following keys passed inside the args hash:
       # 'project_id', 'user_id' (optional), 'track_progress' (optional)
       def perform(args = {})

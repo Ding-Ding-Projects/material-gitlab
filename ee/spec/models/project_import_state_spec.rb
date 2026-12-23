@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
+RSpec.describe ProjectImportState, feature_category: :importers do
   include ::EE::GeoHelpers
 
   let_it_be_with_reload(:project) { create(:project) }
@@ -71,6 +71,23 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
           expect(import_state.project).to have_received(:add_import_job)
           expect(import_state.jid).to eq jid
           expect(import_state.last_update_scheduled_at).to be_within(1.second).of(Time.current)
+        end
+
+        context 'when the previous pull timed out' do
+          let(:import_state) { create(:import_state, :started, :mirror, import_type: :github, project: mirror_project) }
+
+          it 'still reaches failed and can be rescheduled like a plain failure' do
+            import_state.timed_out = true
+            import_state.mark_as_failed('stuck')
+
+            expect(import_state).to be_failed
+
+            import_state.schedule
+
+            expect(Gitlab::Mirror).to have_received(:increment_capacity)
+            expect(import_state.project).to have_received(:add_import_job)
+            expect(import_state).to be_scheduled
+          end
         end
       end
     end
@@ -179,6 +196,17 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
 
           import_state.finish
         end
+
+        it 'schedules the index in the organization context of the project' do
+          expect(Search::Zoekt).to receive(:index_async).with(import_state.project_id) do
+            expect(Gitlab::ApplicationContext.current).to include(
+              'meta.project' => project.full_path,
+              'meta.organization_id' => project.organization_id
+            )
+          end
+
+          import_state.finish
+        end
       end
 
       context 'when zoekt indexing disabled for this project' do
@@ -192,6 +220,280 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
           import_state.finish
         end
       end
+
+      context 'when the project is a mirror' do
+        let_it_be_with_reload(:mirror_project) { create(:project) }
+
+        before do
+          allow(mirror_project).to receive_messages(use_zoekt?: true, use_elasticsearch?: true)
+        end
+
+        context 'and it has synced successfully before' do
+          let(:import_state) do
+            create(:import_state, :mirror, :started, project: mirror_project,
+              last_update_at: 1.hour.ago, last_successful_update_at: 1.hour.ago)
+          end
+
+          it 'does not index, because the push path already did', :aggregate_failures do
+            expect(Search::Zoekt).not_to receive(:index_async)
+            expect(Search::Elastic::CommitIndexerWorker).not_to receive(:perform_async)
+
+            import_state.finish
+          end
+        end
+
+        context 'and it is syncing for the first time' do
+          let(:import_state) { create(:import_state, :mirror, :started, project: mirror_project) }
+
+          it 'indexes the repository', :aggregate_failures do
+            expect(Search::Zoekt).to receive(:index_async).with(import_state.project_id)
+            expect(Search::Elastic::CommitIndexerWorker).to receive(:perform_async).with(import_state.project_id)
+
+            import_state.finish
+          end
+        end
+
+        context 'and it holds no pull capacity' do
+          let(:import_state) { create(:import_state, :mirror, :started, project: mirror_project) }
+
+          before do
+            ::Gitlab::Redis::SharedState.with { |r| r.srem('MIRROR_PULL_CAPACITY', mirror_project.id.to_s) }
+          end
+
+          it 'still runs the later transition callbacks', :aggregate_failures do
+            expect(::Gitlab::Mirror.decrement_capacity(mirror_project.id)).to be(false)
+            expect(import_state).to receive(:geo_handle_after_import_finished)
+            expect(Search::Zoekt).to receive(:index_async).with(import_state.project_id)
+
+            import_state.finish
+          end
+        end
+
+        context 'and two updates run consecutively' do
+          let(:import_state) { create(:import_state, :mirror, :started, project: mirror_project) }
+
+          before do
+            allow(mirror_project).to receive(:add_import_job)
+          end
+
+          it 'indexes the first sync only', :aggregate_failures do
+            expect(Search::Zoekt).to receive(:index_async).with(import_state.project_id).once
+            expect(Search::Elastic::CommitIndexerWorker).to receive(:perform_async).with(import_state.project_id).once
+
+            import_state.finish
+
+            import_state.schedule
+            import_state.start
+            import_state.finish
+          end
+        end
+      end
+    end
+  end
+
+  describe 'import data retention for continuous sync' do
+    let_it_be_with_reload(:sync_project) { create(:project, :import_started, import_type: 'github') }
+    let(:import_state) { sync_project.import_state }
+
+    before do
+      sync_project.build_or_assign_import_data(credentials: { user: 'oauth-token' }).save!
+    end
+
+    context 'when the sync repository is already provider_canonical' do
+      before do
+        create(:import_sync_repository, :oauth, project: sync_project, authority_state: :provider_canonical)
+      end
+
+      it 'keeps the import data when the import finishes' do
+        import_state.finish
+
+        expect(sync_project.reload.import_data.credentials[:user]).to eq('oauth-token')
+      end
+
+      it 'lets the sync authenticate after the import finishes' do
+        import_state.finish
+
+        expect(Import::Sync::Repositories::Authentication.for(sync_project.reload.import_sync_repository)
+          .http_authorization_header).to be_present
+      end
+    end
+
+    context 'when the sync repository is still provisioning' do
+      before do
+        create(:import_sync_repository, :oauth, project: sync_project)
+      end
+
+      it 'drops the import data when the import is canceled' do
+        expect { import_state.cancel }.to change { ProjectImportData.count }.by(-1)
+      end
+
+      it 'drops the import data when the import fails' do
+        expect { import_state.fail_op }.to change { ProjectImportData.count }.by(-1)
+      end
+
+      it 'drops the import data when the import finishes' do
+        expect { import_state.finish }.to change { ProjectImportData.count }.by(-1)
+      end
+    end
+
+    context 'without a sync repository' do
+      it 'drops the import data when the import finishes' do
+        expect { import_state.finish }.to change { ProjectImportData.count }.by(-1)
+      end
+    end
+  end
+
+  describe 'releasing the sync repository when the import does not finish' do
+    let_it_be_with_reload(:sync_project) { create(:project, :import_started, import_type: 'github') }
+    let(:import_state) { sync_project.import_state }
+
+    context 'when the sync repository is still provisioning' do
+      let!(:sync_repository) { create(:import_sync_repository, :oauth, project: sync_project) }
+
+      %i[fail_op cancel].each do |event|
+        it "moves the sync repository to bootstrap_canceled without recording a failure on #{event}" do
+          Sidekiq::Testing.inline! { import_state.public_send(event) }
+
+          expect(sync_repository.reload).to be_bootstrap_canceled
+          expect(sync_project.import_failures).to be_empty
+        end
+      end
+    end
+
+    context 'when the sync repository is provider_canonical' do
+      let(:client) { instance_double(Gitlab::GithubImport::Client, parallel?: true) }
+      let!(:sync_repository) do
+        create(
+          :import_sync_repository,
+          :oauth,
+          project: sync_project,
+          authority_state: :provider_canonical,
+          provider_webhook_xid: 42,
+          webhook_secret: 'webhook-secret'
+        )
+      end
+
+      before do
+        sync_project.build_or_assign_import_data(credentials: { user: 'oauth-token' }).save!
+        allow(Gitlab::GithubImport).to receive(:new_client_for).and_return(client)
+        allow(client).to receive(:delete_hook)
+      end
+
+      %i[fail_op cancel].each do |event|
+        it "moves the row to bootstrap_canceled, deletes the webhook and removes the import data on #{event}" do
+          Sidekiq::Testing.inline! { import_state.public_send(event) }
+
+          expect(client).to have_received(:delete_hook).with(sync_repository.provider_repository_xid, 42).once
+          expect(sync_repository.reload).to have_attributes(
+            authority_state: 'bootstrap_canceled',
+            provider_webhook_xid: nil,
+            webhook_secret: nil
+          )
+          expect(sync_project.reload.import_data).to be_nil
+        end
+      end
+
+      it 'keeps the row and the import data when the import finishes' do
+        expect(Import::Sync::Repositories::ReleaseUnfinishedImportWorker).not_to receive(:perform_async)
+
+        Sidekiq::Testing.inline! { import_state.finish }
+
+        expect(sync_repository.reload).to be_provider_canonical
+        expect(sync_project.reload.import_data.credentials[:user]).to eq('oauth-token')
+      end
+    end
+
+    context 'when the sync repository is disconnected' do
+      let!(:sync_repository) do
+        create(:import_sync_repository, :oauth, :token_revoked, project: sync_project, provider_webhook_xid: 42)
+      end
+
+      it 'moves the row to bootstrap_canceled, enqueues the cleanup and leaves the project writable' do
+        stub_feature_flags(github_continuous_import_enforcement: true)
+        allow(Import::Sync::Repositories::StopCleanupWorker).to receive(:perform_async)
+        expect(Import::Sync::Projects::WritePolicy.read_only?(sync_project)).to be(true)
+
+        Sidekiq::Testing.inline! { import_state.fail_op }
+
+        expect(sync_repository.reload).to have_attributes(
+          authority_state: 'bootstrap_canceled', disconnect_reason: nil, restore_authority_state: nil
+        )
+        expect(Import::Sync::Repositories::StopCleanupWorker).to have_received(:perform_async).with(sync_repository.id)
+        expect(Import::Sync::Projects::WritePolicy.read_only?(sync_project.reload)).to be(false)
+      end
+    end
+
+    context 'when the sync repository is in a state the release never touches' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:state) { %i[cutting_over cutover_failed gitlab_canonical bootstrap_canceled] }
+
+      with_them do
+        it 'enqueues nothing and leaves the row alone' do
+          sync_repository = create(:import_sync_repository, :oauth, project: sync_project, authority_state: state)
+
+          expect(Import::Sync::Repositories::ReleaseUnfinishedImportWorker).not_to receive(:perform_async)
+
+          import_state.fail_op
+
+          expect(sync_repository.reload.authority_state).to eq(state.to_s)
+        end
+      end
+    end
+
+    context 'without a sync repository' do
+      it 'enqueues nothing' do
+        expect(Import::Sync::Repositories::ReleaseUnfinishedImportWorker).not_to receive(:perform_async)
+
+        import_state.fail_op
+      end
+    end
+
+    context 'when the import is not from GitHub' do
+      let_it_be_with_reload(:sync_project) { create(:project, :import_started, import_type: 'gitlab_project') }
+
+      it 'enqueues nothing' do
+        create(:import_sync_repository, :oauth, project: sync_project)
+
+        expect(Import::Sync::Repositories::ReleaseUnfinishedImportWorker).not_to receive(:perform_async)
+
+        import_state.fail_op
+      end
+    end
+  end
+
+  describe 'writing status rows when the import does not finish' do
+    let_it_be_with_reload(:imported_project) { create(:project, :import_started, import_type: 'gitlab_project') }
+    let(:import_state) { imported_project.import_state }
+
+    %i[fail_op cancel].each do |event|
+      it "writes the status rows on #{event}" do
+        expect(::WorkItems::Statuses::BackfillProjectRowsWorker).to receive(:perform_async).with(imported_project.id)
+
+        import_state.public_send(event)
+      end
+    end
+
+    it 'leaves a finished import to after_import' do
+      expect(::WorkItems::Statuses::BackfillProjectRowsWorker).not_to receive(:perform_async)
+
+      import_state.finish
+    end
+
+    it 'does not write status rows for a fork' do
+      allow(import_state.project).to receive(:forked?).and_return(true)
+
+      expect(::WorkItems::Statuses::BackfillProjectRowsWorker).not_to receive(:perform_async)
+
+      import_state.fail_op
+    end
+
+    it 'does not write status rows for a mirror' do
+      allow(import_state.project).to receive(:mirror?).and_return(true)
+
+      expect(::WorkItems::Statuses::BackfillProjectRowsWorker).not_to receive(:perform_async)
+
+      import_state.fail_op
     end
   end
 
@@ -273,7 +575,7 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
   end
 
   describe 'mirror has an unrecoverable failure' do
-    let(:import_state) do
+    let_it_be_with_reload(:import_state) do
       create(:import_state, :mirror, :started, last_error: 'SSL certificate problem: certificate has expired')
     end
 
@@ -407,7 +709,7 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
       let_it_be_with_reload(:group) { create(:group, :archived) }
       let_it_be_with_reload(:project) { create(:project, :repository, group: group) }
 
-      let(:import_state) do
+      let_it_be_with_reload(:import_state) do
         create(
           :import_state,
           :finished,
@@ -498,7 +800,7 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
     end
 
     context 'when mirror' do
-      let(:import_state) { create(:import_state, :mirror) }
+      let_it_be_with_reload(:import_state) { create(:import_state, :mirror) }
 
       context 'when mirror has not updated' do
         it 'returns nil' do
@@ -540,7 +842,7 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
     end
 
     context 'when mirror' do
-      let(:import_state) { create(:import_state, :mirror) }
+      let_it_be_with_reload(:import_state) { create(:import_state, :mirror) }
 
       it 'returns false when project never updated' do
         expect(import_state.ever_updated_successfully?).to be_falsey
@@ -820,6 +1122,22 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
       it 'returns the expected archived status' do
         expect(import_state.archived).to eq(expected_result)
       end
+    end
+  end
+
+  describe 'import lifecycle events for custom project templates' do
+    let_it_be_with_reload(:project) { create(:project, :import_started, import_type: 'gitlab_custom_project_template') }
+
+    it 'does not track the start_project_import event' do
+      project.import_state.update!(status: :scheduled)
+
+      expect { project.import_state.start }
+        .not_to trigger_internal_events('start_project_import')
+    end
+
+    it 'does not track the finish_project_import event' do
+      expect { project.import_state.finish }
+        .not_to trigger_internal_events('finish_project_import')
     end
   end
 end

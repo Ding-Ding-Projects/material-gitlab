@@ -60,7 +60,7 @@ RSpec.describe Gitlab::Git::Push, feature_category: :source_code_management do
       it { is_expected.not_to be_branch_updated }
     end
 
-    context 'when it is not a branch push' do
+    context 'when new revision is blank' do
       let(:newrev) { Gitlab::Git::SHA1_BLANK_SHA }
 
       it { is_expected.not_to be_branch_updated }
@@ -88,8 +88,8 @@ RSpec.describe Gitlab::Git::Push, feature_category: :source_code_management do
       it { is_expected.to be_force_push }
     end
 
-    context 'when called mulitiple times' do
-      it 'does not make make multiple calls to the force push check' do
+    context 'when called multiple times' do
+      it 'does not make multiple calls to the force push check' do
         expect(Gitlab::Checks::ForcePush).to receive(:force_push?).once
 
         2.times do
@@ -209,7 +209,7 @@ RSpec.describe Gitlab::Git::Push, feature_category: :source_code_management do
       end
     end
 
-    context 'when a nil valud is provided' do
+    context 'when a nil value is provided' do
       let(:oldrev) { nil }
 
       it 'returns blank SHA' do
@@ -225,7 +225,7 @@ RSpec.describe Gitlab::Git::Push, feature_category: :source_code_management do
       end
     end
 
-    context 'when a nil valud is provided' do
+    context 'when a nil value is provided' do
       let(:newrev) { nil }
 
       it 'returns blank SHA' do

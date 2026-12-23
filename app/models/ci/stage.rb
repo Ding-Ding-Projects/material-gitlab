@@ -13,56 +13,53 @@ module Ci
     self.sequence_name = :ci_job_stages_id_seq
 
     query_constraints :id, :partition_id
-    partitionable scope: :pipeline, partitioned: true
+    partitionable partitioned: true
 
     enum :status, Ci::HasStatus::STATUSES_ENUM
 
     belongs_to :project
-    belongs_to :pipeline, ->(stage) { in_partition(stage) },
-      foreign_key: :pipeline_id, partition_foreign_key: :partition_id, inverse_of: :stages
+    belongs_to :pipeline,
+      foreign_key: [:pipeline_id, :partition_id],
+      primary_key: [:id, :partition_id],
+      inverse_of: :stages
 
     has_many :statuses,
-      ->(stage) { in_partition(stage) },
       class_name: 'CommitStatus',
-      foreign_key: :stage_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:stage_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :ci_stage
     has_many :latest_statuses,
-      ->(stage) { in_partition(stage).ordered.latest },
+      -> { ordered.latest },
       class_name: 'CommitStatus',
-      foreign_key: :stage_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:stage_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :ci_stage
     has_many :retried_statuses,
-      ->(stage) { in_partition(stage).ordered.retried },
+      -> { ordered.retried },
       class_name: 'CommitStatus',
-      foreign_key: :stage_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:stage_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :ci_stage
     has_many :processables,
-      ->(stage) { in_partition(stage) },
       class_name: 'Ci::Processable',
-      foreign_key: :stage_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:stage_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :ci_stage
     has_many :builds,
-      ->(stage) { in_partition(stage) },
-      foreign_key: :stage_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:stage_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :ci_stage
     has_many :bridges,
-      ->(stage) { in_partition(stage) },
-      foreign_key: :stage_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:stage_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :ci_stage
     has_many :generic_commit_statuses,
-      ->(stage) { in_partition(stage) },
-      foreign_key: :stage_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:stage_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :ci_stage
 
     scope :ordered, -> { order(position: :asc) }
-    scope :in_pipelines, ->(pipelines) { where(pipeline: pipelines) }
+    scope :in_pipelines, ->(pipelines) { where(pipeline_id: pipelines) }
     scope :by_name, ->(names) { where(name: names) }
     scope :by_position, ->(positions) { where(position: positions) }
     scope :preload_pipeline, -> { preload(:pipeline) }
@@ -75,7 +72,7 @@ module Ci
     end
 
     after_initialize do
-      self.status = DEFAULT_STATUS if self.status.nil?
+      self.status = DEFAULT_STATUS if status.nil?
     end
 
     before_validation unless: :importing? do
@@ -203,7 +200,7 @@ module Ci
       manual_jobs = processables.manual
       return false unless manual_jobs.exists?
 
-      manual_jobs.includes(:pipeline, :job_definition, [deployment: [environment: :project]]).any? do |job|
+      manual_jobs.includes(:pipeline, :job_definition, [{ deployment: [{ environment: :project }] }]).any? do |job|
         job.playable? && job.manual_confirmation_message
       end
     end
@@ -222,8 +219,7 @@ module Ci
     end
 
     def prepare_for_bulk_insert(pipeline)
-      self.pipeline_id = pipeline.id
-      self.partition_id = pipeline.partition_id
+      self.pipeline = pipeline
       self.project_id = pipeline.project_id
     end
 

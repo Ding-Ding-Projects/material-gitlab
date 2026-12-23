@@ -1,6 +1,7 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlButton, GlSprintf } from '@gitlab/ui';
+import { createWrapper } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
 import { createMockSubscription as createMockApolloSubscription } from 'mock-apollo-client';
@@ -18,6 +19,7 @@ import eventHub from '~/vue_merge_request_widget/event_hub';
 import approvedByQuery from 'ee/vue_merge_request_widget/components/approvals/queries/approvals.query.graphql';
 import { createCanApproveResponse } from 'jest/approvals/mock_data';
 import { HTTP_STATUS_UNAUTHORIZED } from '~/lib/utils/http_status';
+import { BV_HIDE_MODAL } from '~/lib/utils/constants';
 import mergeRequestApprovalStateUpdated from 'ee/vue_merge_request_widget/components/approvals/queries/approval_rules.subscription.graphql';
 import userPermissionsQuery from '~/merge_requests/components/reviewers/queries/user_permissions.query.graphql';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
@@ -94,7 +96,7 @@ describe('MRWidget approvals', () => {
         service,
         ...props,
       },
-      pinia,
+      global: { plugins: [pinia] },
       stubs: {
         GlSprintf,
       },
@@ -115,6 +117,12 @@ describe('MRWidget approvals', () => {
   };
   const findInvalidRules = () => wrapper.findByTestId('invalid-rules');
   const findApprovalsAuth = () => wrapper.findComponent(ApprovalsAuth);
+
+  // Use an ID that cannot match the fixture user, whose ID varies between fixture runs.
+  const otherApprover = () => ({
+    ...approvedByCurrentUser.data.project.mergeRequest.approvedBy.nodes[0],
+    id: 'gid://gitlab/User/10000000',
+  });
 
   beforeEach(() => {
     service = {
@@ -166,9 +174,7 @@ describe('MRWidget approvals', () => {
 
       describe('with approvers, with SAML auth requried for approval', () => {
         beforeEach(async () => {
-          canApproveResponse.data.project.mergeRequest.approvedBy.nodes =
-            approvedByCurrentUser.data.project.mergeRequest.approvedBy.nodes;
-          canApproveResponse.data.project.mergeRequest.approvedBy.nodes[0].id = 69;
+          canApproveResponse.data.project.mergeRequest.approvedBy.nodes = [otherApprover()];
 
           mr.requireSamlAuthToApprove = true;
 
@@ -187,10 +193,7 @@ describe('MRWidget approvals', () => {
 
       describe('with approvers', () => {
         beforeEach(async () => {
-          canApproveResponse.data.project.mergeRequest.approvedBy.nodes =
-            approvedByCurrentUser.data.project.mergeRequest.approvedBy.nodes;
-
-          canApproveResponse.data.project.mergeRequest.approvedBy.nodes[0].id = 2;
+          canApproveResponse.data.project.mergeRequest.approvedBy.nodes = [otherApprover()];
 
           createComponent({}, canApproveResponse);
           await waitForPromises();
@@ -273,13 +276,26 @@ describe('MRWidget approvals', () => {
             expect(findApprovalsAuth().props('isApproving')).toBe(true);
           });
 
+          describe('when approval succeeds', () => {
+            beforeEach(async () => {
+              findApprovalsAuth().vm.$emit('approve', TEST_PASSWORD);
+              await waitForPromises();
+            });
+
+            it('hides the approvals-auth modal', () => {
+              expect(createWrapper(wrapper.vm.$root).emitted(BV_HIDE_MODAL)).toEqual([
+                ['approvals-auth'],
+              ]);
+            });
+          });
+
           describe('when approvals-auth modal emits approve', () => {
             beforeEach(() => {
               jest.spyOn(service, 'approveMergeRequestWithAuth').mockRejectedValue('Error');
               findApprovalsAuth().vm.$emit('approve', TEST_PASSWORD);
             });
 
-            it('calls service when emits approve', () => {
+            it('calls service', () => {
               expect(service.approveMergeRequestWithAuth).toHaveBeenCalledWith({
                 approval_password: TEST_PASSWORD,
                 publish_review: false,
@@ -291,7 +307,7 @@ describe('MRWidget approvals', () => {
             });
           });
 
-          describe('handling unautharised error', () => {
+          describe('when auth fails with an unauthorised error', () => {
             beforeEach(() => {
               jest
                 .spyOn(service, 'approveMergeRequestWithAuth')
@@ -300,7 +316,7 @@ describe('MRWidget approvals', () => {
               findApprovalsAuth().vm.$emit('approve', TEST_PASSWORD);
             });
 
-            it('sets hasError when auth fails', () => {
+            it('sets hasError', () => {
               expect(findApprovalsAuth().props('hasError')).toBe(true);
             });
           });
@@ -316,12 +332,15 @@ describe('MRWidget approvals', () => {
       await waitForPromises();
     });
 
-    it('opens footer when toggle is clicked', async () => {
-      wrapper.findComponentByTestId('widget-toggle').vm.$emit('click');
+    describe('when toggle is clicked', () => {
+      beforeEach(async () => {
+        wrapper.findComponentByTestId('widget-toggle').vm.$emit('click');
+        await nextTick();
+      });
 
-      await nextTick();
-
-      expect(wrapper.findByTestId('approvals-footer').exists()).toBe(true);
+      it('opens footer', () => {
+        expect(wrapper.findByTestId('approvals-footer').exists()).toBe(true);
+      });
     });
   });
 

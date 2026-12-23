@@ -39,26 +39,35 @@ describe('Job Sidebar Details Container', () => {
       expect(wrapper.find('*').exists()).toBe(false);
     });
 
-    it.each(['duration', 'erased_at', 'finished_at', 'queued_at', 'runner', 'source', 'coverage'])(
-      'should not render %s details when missing',
-      async (detail) => {
+    describe.each([
+      'duration',
+      'erased_at',
+      'finished_at',
+      'queued_at',
+      'runner',
+      'source',
+      'coverage',
+    ])('when %s is missing', (detail) => {
+      beforeEach(async () => {
         await store.dispatch('receiveJobSuccess', { [detail]: undefined });
+      });
 
+      it('does not render any details', () => {
         expect(findAllDetailsRow()).toHaveLength(0);
-      },
-    );
+      });
+    });
   });
 
   describe('when some of the details are available', () => {
     beforeEach(createWrapper);
 
     it.each([
-      ['duration', 'Elapsed time: 6 seconds'],
-      ['erased_at', 'Erased: 3 weeks ago'],
-      ['finished_at', 'Finished: 3 weeks ago'],
-      ['queued_duration', 'Queued: 9 seconds'],
-      ['runner', 'Runner: #1 (ABCDEFGH) local ci runner'],
-      ['coverage', 'Coverage: 20%'],
+      ['duration', 'Elapsed time 6 seconds'],
+      ['erased_at', 'Erased 3 weeks ago'],
+      ['finished_at', 'Finished 3 weeks ago'],
+      ['queued_duration', 'Queued 9 seconds'],
+      ['runner', 'Runner #1 (ABCDEFGH) local ci runner'],
+      ['coverage', 'Coverage 20%'],
     ])('uses %s to render job-%s', async (detail, value) => {
       await store.dispatch('receiveJobSuccess', { [detail]: job[detail] });
       const detailsRow = findAllDetailsRow();
@@ -72,7 +81,8 @@ describe('Job Sidebar Details Container', () => {
       await store.dispatch('receiveJobSuccess', { tags });
       const tagsComponent = findJobTags();
 
-      expect(tagsComponent.text()).toBe('Tags: tag');
+      expect(tagsComponent.text()).toContain('Tags');
+      expect(tagsComponent.text()).toContain('tag');
     });
   });
 
@@ -80,28 +90,28 @@ describe('Job Sidebar Details Container', () => {
     beforeEach(createWrapper);
 
     it.each([
-      ['api', 'Source: API'],
-      ['chat', 'Source: Chat'],
-      ['container_registry_push', 'Source: Container Registry Push'],
-      ['duo_workflow', 'Source: Duo Agent Platform'],
-      ['dependency_management_security_update', 'Source: Dependency Management Security Update'],
-      ['external', 'Source: External'],
-      ['external_pull_request_event', 'Source: External Pull Request'],
-      ['merge_request_event', 'Source: Merge Request'],
-      ['ondemand_dast_scan', 'Source: On-Demand DAST Scan'],
-      ['ondemand_dast_validation', 'Source: On-Demand DAST Validation'],
-      ['parent_pipeline', 'Source: Parent Pipeline'],
-      ['pipeline', 'Source: Pipeline'],
-      ['pipeline_execution_policy', 'Source: Pipeline Execution Policy'],
-      ['pipeline_execution_policy_schedule', 'Source: Scheduled Pipeline Execution Policy'],
-      ['push', 'Source: Push'],
-      ['scan_execution_policy', 'Source: Scan Execution Policy'],
-      ['schedule', 'Source: Schedule'],
-      ['security_orchestration_policy', 'Source: Scheduled Scan Execution Policy'],
-      ['trigger', 'Source: Trigger'],
-      ['web', 'Source: Web'],
-      ['webide', 'Source: Web IDE'],
-      ['unknown', 'Source: Unknown'],
+      ['api', 'Source API'],
+      ['chat', 'Source Chat'],
+      ['container_registry_push', 'Source Container Registry Push'],
+      ['duo_workflow', 'Source Duo Agent Platform'],
+      ['dependency_management_security_update', 'Source Dependency Management Security Update'],
+      ['external', 'Source External'],
+      ['external_pull_request_event', 'Source External Pull Request'],
+      ['merge_request_event', 'Source Merge Request'],
+      ['ondemand_dast_scan', 'Source On-Demand DAST Scan'],
+      ['ondemand_dast_validation', 'Source On-Demand DAST Validation'],
+      ['parent_pipeline', 'Source Parent Pipeline'],
+      ['pipeline', 'Source Pipeline'],
+      ['pipeline_execution_policy', 'Source Pipeline Execution Policy'],
+      ['pipeline_execution_policy_schedule', 'Source Scheduled Pipeline Execution Policy'],
+      ['push', 'Source Push'],
+      ['scan_execution_policy', 'Source Scan Execution Policy'],
+      ['schedule', 'Source Schedule'],
+      ['security_orchestration_policy', 'Source Scheduled Scan Execution Policy'],
+      ['trigger', 'Source Trigger'],
+      ['web', 'Source Web'],
+      ['webide', 'Source Web IDE'],
+      ['unknown', 'Source Unknown'],
     ])(`uses source to render %s`, async (source, value) => {
       await store.dispatch('receiveJobSuccess', { source });
       const detailsRow = findAllDetailsRow();
@@ -111,44 +121,86 @@ describe('Job Sidebar Details Container', () => {
     });
 
     describe('when source value is not in predefined list', () => {
-      it('should render the given source value as received', async () => {
-        const source = 'unexpected_source';
+      const source = 'unexpected_source';
+
+      beforeEach(async () => {
         await store.dispatch('receiveJobSuccess', { source });
+      });
+
+      it('should render the given source value as received', () => {
         const detailsRow = findAllDetailsRow();
 
         expect(detailsRow).toHaveLength(1);
-        expect(detailsRow.at(0).text()).toBe(`Source: ${source}`);
+        expect(detailsRow.at(0).text()).toBe(`Source ${source}`);
+      });
+    });
+  });
+
+  describe('job description', () => {
+    const jobDescription = 'Unit tests for the application';
+    const findRowTexts = () => findAllDetailsRow().wrappers.map((row) => row.text());
+
+    it('renders the description right after the queued row', async () => {
+      createWrapper({ props: { jobDescription } });
+      await store.dispatch('receiveJobSuccess', job);
+
+      const texts = findRowTexts();
+      const queuedIndex = texts.findIndex((text) => text.startsWith('Queued'));
+
+      expect(texts[queuedIndex + 1]).toBe(`Description ${jobDescription}`);
+    });
+
+    describe('when no other detail is available', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { jobDescription } });
+        await store.dispatch('receiveJobSuccess', {});
+      });
+
+      it('renders the description', () => {
+        expect(findRowTexts()).toEqual([`Description ${jobDescription}`]);
+      });
+    });
+
+    describe('when the job has no description', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await store.dispatch('receiveJobSuccess', job);
+      });
+
+      it('does not render a description row', () => {
+        expect(findRowTexts().some((text) => text.startsWith('Description'))).toBe(false);
       });
     });
   });
 
   describe('when code coverage exists but is zero', () => {
-    it('renders the coverage value', async () => {
+    beforeEach(async () => {
       createWrapper();
 
       await store.dispatch('receiveJobSuccess', {
         ...job,
         coverage: 0,
       });
+    });
 
-      expect(findAllDetailsRow().at(6).text()).toBe('Coverage: 0%');
+    it('renders the coverage value', () => {
+      expect(findAllDetailsRow().at(6).text()).toBe('Coverage 0%');
     });
   });
 
   describe('when all the info are available', () => {
-    it('renders all the details components', async () => {
+    beforeEach(async () => {
       createWrapper();
       await store.dispatch('receiveJobSuccess', job);
+    });
 
-      expect(findAllDetailsRow()).toHaveLength(7);
+    it('renders all the details components', () => {
+      expect(findAllDetailsRow()).toHaveLength(8);
     });
 
     describe('duration row', () => {
-      it('renders all the details components', async () => {
-        createWrapper();
-        await store.dispatch('receiveJobSuccess', job);
-
-        expect(findAllDetailsRow().at(0).text()).toBe('Duration: 6 seconds');
+      it('renders the duration', () => {
+        expect(findAllDetailsRow().at(0).text()).toBe('Duration 6 seconds');
       });
     });
   });
@@ -209,7 +261,7 @@ describe('Job Sidebar Details Container', () => {
       const detailsRow = findAllDetailsRow();
 
       expect(detailsRow).toHaveLength(1);
-      expect(detailsRow.at(0).text()).toBe('Timeout: 1m 40s');
+      expect(detailsRow.at(0).text()).toBe('Timeout 1m 40s');
     });
 
     it('uses metadata to render timeout and the source', async () => {
@@ -217,14 +269,18 @@ describe('Job Sidebar Details Container', () => {
       await store.dispatch('receiveJobSuccess', { metadata });
       const detailsRow = findAllDetailsRow();
 
-      expect(detailsRow.at(0).text()).toBe('Timeout: 1m 40s (from runner)');
+      expect(detailsRow.at(0).text()).toBe('Timeout 1m 40s (from runner)');
     });
 
-    it('should not render when no time is provided', async () => {
-      const metadata = { timeout_source };
-      await store.dispatch('receiveJobSuccess', { metadata });
+    describe('when no time is provided', () => {
+      beforeEach(async () => {
+        const metadata = { timeout_source };
+        await store.dispatch('receiveJobSuccess', { metadata });
+      });
 
-      expect(findJobTimeout().exists()).toBe(false);
+      it('should not render', () => {
+        expect(findJobTimeout().exists()).toBe(false);
+      });
     });
   });
 });

@@ -37,10 +37,6 @@ class ProjectSecuritySetting < ApplicationRecord
     enabled if update!(secret_push_protection_enabled: enabled)
   end
 
-  def set_validity_checks!(enabled:)
-    enabled if update!(validity_checks_enabled: enabled)
-  end
-
   def set_cvs_for_container_scanning!(enabled:)
     enabled if update!(cvs_for_container_scanning_enabled: enabled)
   end

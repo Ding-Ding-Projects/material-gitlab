@@ -14,7 +14,7 @@ RSpec.describe Admin::Ai::AmazonQSettingsController, :enable_admin_mode, feature
   let(:connected) { true }
 
   let(:actual_view_model) do
-    Gitlab::Json.parse(
+    ::Gitlab::Json::SafeParser.parse(
       Nokogiri::HTML(response.body).css('#js-amazon-q-settings').first['data-view-model']
     )
   end
@@ -120,8 +120,7 @@ RSpec.describe Admin::Ai::AmazonQSettingsController, :enable_admin_mode, feature
       {
         role_arn: 'a',
         availability: 'default_off',
-        auto_review_enabled: 'false',
-        organization_id: organization.id
+        auto_review_enabled: 'false'
       }
     end
 
@@ -138,7 +137,8 @@ RSpec.describe Admin::Ai::AmazonQSettingsController, :enable_admin_mode, feature
 
     with_them do
       it 'triggers the expected service' do
-        expect_next_instance_of(service, admin, ActionController::Parameters.new(params).permit!) do |service|
+        expect_next_instance_of(service, admin, ActionController::Parameters.new(params).permit!,
+          organization: organization) do |service|
           expect(service).to receive(:execute).and_return(service_response)
         end
 
@@ -181,7 +181,7 @@ RSpec.describe Admin::Ai::AmazonQSettingsController, :enable_admin_mode, feature
       let(:service_response) { ServiceResponse.success }
 
       it 'calls ::Ai::AmazonQ::DestroyService.execute and returns OK response' do
-        expect_next_instance_of(::Ai::AmazonQ::DestroyService, admin) do |destroy_service|
+        expect_next_instance_of(::Ai::AmazonQ::DestroyService, admin, organization: organization) do |destroy_service|
           expect(destroy_service).to receive(:execute).and_return(service_response)
         end
 
@@ -194,7 +194,7 @@ RSpec.describe Admin::Ai::AmazonQSettingsController, :enable_admin_mode, feature
         let(:service_response) { ServiceResponse.error(message: 'Oops') }
 
         it 'returns unprocessable entity response with corresponding message' do
-          expect_next_instance_of(::Ai::AmazonQ::DestroyService, admin) do |destroy_service|
+          expect_next_instance_of(::Ai::AmazonQ::DestroyService, admin, organization: organization) do |destroy_service|
             expect(destroy_service).to receive(:execute).and_return(service_response)
           end
 
@@ -213,7 +213,7 @@ RSpec.describe Admin::Ai::AmazonQSettingsController, :enable_admin_mode, feature
         end
 
         it 'returns unprocessable entity response with uuid_mismatch error type' do
-          expect_next_instance_of(::Ai::AmazonQ::DestroyService, admin) do |destroy_service|
+          expect_next_instance_of(::Ai::AmazonQ::DestroyService, admin, organization: organization) do |destroy_service|
             expect(destroy_service).to receive(:execute).and_return(service_response)
           end
 

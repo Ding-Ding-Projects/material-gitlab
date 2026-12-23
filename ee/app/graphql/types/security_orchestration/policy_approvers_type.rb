@@ -7,6 +7,8 @@ module Types
       graphql_name 'PolicyApproversType'
       description 'Multiple approvers action'
 
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       field :all_groups, [::Types::SecurityOrchestration::ApprovalGroupType], null: true,
         description: 'All potential approvers of the group type, including groups inaccessible to the user.'
       field :custom_roles, [GraphQL::Schema::LateBoundType.new('MemberRole')],

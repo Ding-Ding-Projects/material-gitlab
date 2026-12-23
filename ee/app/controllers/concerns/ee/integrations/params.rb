@@ -27,7 +27,13 @@ module EE
         :jira_exists_check_enabled,
         :jira_assignee_check_enabled,
         :jira_status_check_enabled,
-        :jira_allowed_statuses_as_string
+        :jira_allowed_statuses_as_string,
+        :people_report_url,
+        :workforce_units_report_url,
+        :token_url,
+        :client_id,
+        :client_secret,
+        :refresh_token
       ].freeze
 
       override :integration_params

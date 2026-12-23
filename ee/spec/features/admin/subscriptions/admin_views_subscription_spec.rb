@@ -30,12 +30,12 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
         click_button('Remove license')
 
         within_modal do
-          expect(page).not_to have_content('This change will remove ALL Premium and Ultimate features for ALL SaaS customers and make tests start failing.')
+          expect(page).to have_no_text('This change will remove ALL Premium and Ultimate features for ALL SaaS customers and make tests start failing.')
           click_button('Remove license')
         end
 
         page.within(find('.flash-container', match: :first)) do
-          expect(page).to have_content('The license was removed.')
+          expect(page).to have_text('The license was removed.')
         end
       end
     end
@@ -50,7 +50,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
         click_button 'Remove license'
 
         within_modal do
-          expect(page).to have_content('This change will remove ALL Premium and Ultimate features for ALL SaaS customers and make tests start failing.')
+          expect(page).to have_text('This change will remove ALL Premium and Ultimate features for ALL SaaS customers and make tests start failing.')
         end
       end
     end
@@ -72,11 +72,11 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
 
       it 'displays the subscription details' do
         page.within(find('#content-body', match: :first)) do
-          expect(page).to have_content('Subscription details')
-          expect(all("[data-testid='details-label']")[1]).to have_content('Subscription name:')
-          expect(all("[data-testid='details-content']")[1]).to have_content('A-S00000001')
-          expect(all("[data-testid='details-label']")[2]).to have_content('Plan:')
-          expect(all("[data-testid='details-content']")[2]).to have_content('Ultimate')
+          expect(page).to have_text('Subscription details')
+          expect(all("[data-testid='details-label']")[1]).to have_text('Subscription name:')
+          expect(all("[data-testid='details-content']")[1]).to have_text('A-S00000001')
+          expect(all("[data-testid='details-label']")[2]).to have_text('Plan:')
+          expect(all("[data-testid='details-content']")[2]).to have_text('Ultimate')
         end
       end
 
@@ -84,7 +84,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
         page.within(find('#content-body', match: :first)) do
           click_button('Sync subscription details')
 
-          expect(page).to have_content('Subscription detail synchronization has started and will complete soon.')
+          expect(page).to have_text('Subscription detail synchronization has started and will complete soon.')
         end
       end
 
@@ -94,7 +94,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
         page.within(find('#content-body', match: :first)) do
           click_button('Sync subscription details')
 
-          expect(page).to have_content('Subscription details did not synchronize due to a possible connectivity issue with GitLab servers. How do I check connectivity?')
+          expect(page).to have_text('Subscription details did not synchronize due to a possible connectivity issue with GitLab servers. How do I check connectivity?')
         end
       end
 
@@ -120,7 +120,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
         end
 
         it 'shows a successful future-dated activation message' do
-          expect(page).to have_content(_('Your future dated license was successfully added'))
+          expect(page).to have_text(_('Your future dated license was successfully added'))
         end
       end
 
@@ -131,12 +131,24 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
 
   context 'with license file' do
     let!(:license) { create_current_license(cloud_licensing_enabled: false, plan: License::ULTIMATE_PLAN) }
+    let(:billable_usage_export_enabled) { true }
 
     before do
+      stub_feature_flags(billable_usage_export: billable_usage_export_enabled)
       visit(admin_subscription_path)
     end
 
-    it_behaves_like 'an "Export license usage file" button'
+    it 'displays the Export usage report button' do
+      expect(page).to have_link('Export usage report', href: billable_usage_admin_subscription_path)
+      expect(page).to have_no_link('Export license usage file')
+    end
+
+    context 'when the billable usage export is disabled' do
+      let(:billable_usage_export_enabled) { false }
+
+      it_behaves_like 'an "Export license usage file" button'
+    end
+
     it_behaves_like 'license removal'
 
     context 'when activating another subscription' do
@@ -149,7 +161,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
 
       it 'shows the activation modal' do
         within_modal do
-          expect(page).to have_content('Activate subscription')
+          expect(page).to have_text('Activate subscription')
         end
       end
 
@@ -167,7 +179,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
         within_modal do
           fill_activation_form
 
-          expect(page).to have_content('An error occurred during activation')
+          expect(page).to have_text('An error occurred during activation')
         end
       end
 
@@ -178,8 +190,31 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
         within_modal do
           fill_activation_form
 
-          expect(page).to have_content('Cannot activate instance due to a connectivity issue')
+          expect(page).to have_text('Cannot activate instance due to a connectivity issue')
         end
+      end
+    end
+  end
+
+  context 'with an active license and a future-dated license' do
+    let(:future_license_starts_at) { Date.current + 1.month }
+
+    before do
+      create_current_license(cloud_licensing_enabled: false, plan: License::ULTIMATE_PLAN)
+      create(:license, data: build(:gitlab_license, cloud_licensing_enabled: false, plan: License::ULTIMATE_PLAN, starts_at: future_license_starts_at, expires_at: future_license_starts_at + 1.year).export)
+
+      visit(admin_subscription_path)
+    end
+
+    it 'shows the future-dated license alert with the license start date', :aggregate_failures do
+      within_testid('subscription-future-licenses-alert') do
+        expect(page).to have_text(s_('SuperSonics|You have a future dated license'))
+        expect(page).to have_text(
+          format(
+            s_('SuperSonics|You have added a license that activates on %{date}. Please see the subscription history table below for more details.'),
+            date: future_license_starts_at.iso8601
+          )
+        )
       end
     end
   end
@@ -194,12 +229,12 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
     end
 
     it 'does not display the Export License Usage File button' do
-      expect(page).not_to have_link('Export license usage file', href: admin_license_usage_export_path(format: :csv))
+      expect(page).to have_no_link('Export license usage file', href: admin_license_usage_export_path(format: :csv))
     end
 
     it 'displays current and upgrade plan headers' do
-      expect(page).to have_content('Your instance is on GitLab Free')
-      expect(page).to have_content('Get the most out of GitLab with Ultimate')
+      expect(page).to have_text('Your instance is on GitLab Free')
+      expect(page).to have_text('Get the most out of GitLab with Ultimate')
       expect(page).to have_link('Start free trial')
       expect(page).to have_link('Explore plans')
     end
@@ -223,7 +258,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
       end
 
       it 'shows the general error message' do
-        expect(page).to have_content('An error occurred during activation')
+        expect(page).to have_text('An error occurred during activation')
       end
     end
 
@@ -246,7 +281,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
       end
 
       it 'shows the license expired error message' do
-        expect(page).to have_content('Your subscription is expired')
+        expect(page).to have_text('Your subscription is expired')
       end
     end
 
@@ -269,7 +304,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
       end
 
       it 'shows a successful future-dated activation message' do
-        expect(page).to have_content('Your future dated license was successfully added')
+        expect(page).to have_text('Your future dated license was successfully added')
       end
     end
 
@@ -292,16 +327,16 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
       end
 
       it 'shows a successful activation message' do
-        expect(page).to have_content('Your subscription was successfully activated.')
+        expect(page).to have_text('Your subscription was successfully activated.')
       end
 
       it 'shows the subscription details' do
-        expect(page).to have_content('Subscription details')
+        expect(page).to have_text('Subscription details')
       end
 
       it 'shows the appropriate license type' do
         page.within(find_by_testid('subscription-cell-type', match: :first)) do
-          expect(page).to have_content('Online license')
+          expect(page).to have_text('Online license')
         end
       end
     end
@@ -309,7 +344,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
     context 'when uploading a license file' do
       it 'does not show a link to activate a license file' do
         page.within(find('#content-body', match: :first)) do
-          expect(page).not_to have_link('Activate a license', href: general_admin_application_settings_path)
+          expect(page).to have_no_link('Activate a license', href: general_admin_application_settings_path)
         end
       end
     end
@@ -322,7 +357,7 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
 
       visit(admin_subscription_path)
 
-      expect(page).to have_content(alert_content)
+      expect(page).to have_text(alert_content)
 
       within_testid('duo-amazon-q-alert') do
         find('.gl-dismiss-btn').click
@@ -330,11 +365,11 @@ RSpec.describe 'Admin views Subscription', :js, feature_category: :plan_provisio
         wait_for_all_requests
       end
 
-      expect(page).not_to have_content(alert_content)
+      expect(page).to have_no_text(alert_content)
 
       page.refresh
 
-      expect(page).not_to have_content(alert_content)
+      expect(page).to have_no_text(alert_content)
     end
   end
 

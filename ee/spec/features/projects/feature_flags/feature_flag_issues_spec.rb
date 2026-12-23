@@ -42,8 +42,8 @@ RSpec.describe 'Feature flag issue links', :js, feature_category: :feature_flags
         add_linked_issue_button.click
 
         within_testid('crud-form') do
-          expect(page).to have_selector "#add-related-issues-form-input"
-          expect(page).not_to have_selector "#linked-issue-type-radio"
+          expect(page).to have_css "#add-related-issues-form-input"
+          expect(page).to have_no_css "#linked-issue-type-radio"
         end
       end
 
@@ -59,7 +59,7 @@ RSpec.describe 'Feature flag issue links', :js, feature_category: :feature_flags
       end
     end
 
-    context 'when the feature is avaialable through license' do
+    context 'when the feature is available through license' do
       before do
         stub_licensed_features(feature_flags_related_issues: true)
       end
@@ -67,7 +67,7 @@ RSpec.describe 'Feature flag issue links', :js, feature_category: :feature_flags
       it_behaves_like 'enabled linking'
     end
 
-    context 'when the feature is avaialable through usage ping features' do
+    context 'when the feature is available through usage ping features' do
       before do
         stub_usage_ping_features(true)
       end
@@ -84,7 +84,7 @@ RSpec.describe 'Feature flag issue links', :js, feature_category: :feature_flags
         visit(edit_project_feature_flag_path(project, feature_flag))
 
         expect(page).to have_text 'Strategies'
-        expect(page).not_to have_selector '#related-issues'
+        expect(page).to have_no_css '#related-issues'
       end
     end
   end
@@ -106,11 +106,11 @@ RSpec.describe 'Feature flag issue links', :js, feature_category: :feature_flags
 
         remove_linked_issue_button.click
 
-        expect(page).not_to have_text 'Remove This Issue'
+        expect(page).to have_no_text 'Remove This Issue'
       end
     end
 
-    context 'when the feature is avaialable through license' do
+    context 'when the feature is available through license' do
       before do
         stub_licensed_features(feature_flags_related_issues: true)
       end
@@ -118,7 +118,7 @@ RSpec.describe 'Feature flag issue links', :js, feature_category: :feature_flags
       it_behaves_like 'enabled unlinking'
     end
 
-    context 'when the feature is avaialable through usage ping features' do
+    context 'when the feature is available through usage ping features' do
       before do
         stub_usage_ping_features(true)
       end

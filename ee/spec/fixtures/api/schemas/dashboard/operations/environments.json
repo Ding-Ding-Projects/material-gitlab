@@ -22,18 +22,42 @@
         "avatar_url",
         "remove_path",
         "web_url",
+        "web_path",
         "namespace",
         "environments"
       ],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "integer" },
-        "name": { "type": "string" },
-        "avatar_url": { "type": ["string", "null"] },
-        "remove_path": { "type": "string" },
-        "web_url": { "type": "string" },
-        "namespace": { "$ref": "#/definitions/namespace" },
-        "environments": { "type": "array", "items": { "$ref": "#/definitions/environment" } }
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "avatar_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remove_path": {
+          "type": "string"
+        },
+        "web_url": {
+          "type": "string"
+        },
+        "web_path": {
+          "type": "string"
+        },
+        "namespace": {
+          "$ref": "#/definitions/namespace"
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/environment"
+          }
+        }
       }
     },
     "namespace": {
@@ -45,10 +69,21 @@
         "full_path"
       ],
       "properties": {
-        "id": { "type": "integer" },
-        "name": { "type": "string" },
-        "avatar_url": { "type": ["string", "null"] },
-        "full_path": { "type": "string" }
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "avatar_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "full_path": {
+          "type": "string"
+        }
       }
     },
     "environment": {
@@ -60,11 +95,21 @@
         "environment_path"
       ],
       "properties": {
-        "id": { "type": "integer" },
-        "name": { "type": "string" },
-        "external_url": { "type": "string" },
-        "environment_path": { "type": "string" },
-        "last_deployment": { "$ref": "../../../../../../../spec/fixtures/api/schemas/deployment.json" }
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "external_url": {
+          "type": "string"
+        },
+        "environment_path": {
+          "type": "string"
+        },
+        "last_deployment": {
+          "$ref": "../../../../../../../spec/fixtures/api/schemas/deployment.json"
+        }
       }
     }
   }

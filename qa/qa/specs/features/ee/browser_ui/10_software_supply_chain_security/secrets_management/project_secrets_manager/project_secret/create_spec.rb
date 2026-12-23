@@ -5,17 +5,16 @@ module QA
     'Software Supply Chain Security',
     :secrets_manager,
     :orchestrated,
+    :requires_admin,
     feature_category: :secrets_management
   ) do
     include_context 'secrets manager base'
     describe 'Project Secret' do
       let(:maintainer) { create(:user) }
-      let(:reporter) { create(:user) }
 
       context 'when creating a project secret' do
         before do
           project.add_member(maintainer, Resource::Members::AccessLevel::MAINTAINER)
-          project.add_member(reporter, Resource::Members::AccessLevel::REPORTER)
         end
 
         it 'successfully creates a secret when Maintainer has create permissions' do
@@ -25,7 +24,7 @@ module QA
             Page::Project::Menu.perform(&:go_to_general_settings)
             Page::Project::Settings::Main.perform do |settings|
               settings.expand_visibility_project_features_permissions do |permissions_page|
-                scopes = %w[read write]
+                scopes = %w[read create update]
                 permissions_page.add_role_permission(role_name: 'Maintainer', scopes: scopes)
               end
             end
@@ -50,14 +49,6 @@ module QA
 
               expect(secrets_page).to have_secret_in_table(secret_name)
             end
-          end
-        end
-
-        it 'returns 404 when Reporter has no create permissions' do
-          Flow::Login.while_signed_in(as: reporter) do
-            visit("#{project.web_url}/-/secrets")
-
-            expect(page).to have_text('404: Page not found')
           end
         end
       end

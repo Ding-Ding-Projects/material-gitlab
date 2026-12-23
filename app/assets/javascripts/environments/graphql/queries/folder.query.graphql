@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 query getEnvironmentFolder(
   $environment: NestedLocalEnvironment
   $scope: String

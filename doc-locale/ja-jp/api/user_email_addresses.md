@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ユーザーメールアドレスAPI
 ---
 
@@ -62,7 +62,7 @@ GET /user/emails
 GET /users/:id/emails
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -76,7 +76,7 @@ GET /users/:id/emails
 GET /user/emails/:email_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明 |
 |:-----------|:--------|:---------|:------------|
@@ -100,7 +100,7 @@ GET /user/emails/:email_id
 POST /user/emails
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型   | 必須 | 説明 |
 |:----------|:-------|:---------|:------------|
@@ -145,7 +145,7 @@ POST /user/emails
 POST /users/:id/emails
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型    | 必須 | 説明 |
 |:--------------------|:--------|:---------|:------------|
@@ -167,7 +167,7 @@ POST /users/:id/emails
 DELETE /user/emails/:email_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明 |
 |:-----------|:--------|:---------|:------------|
@@ -197,7 +197,7 @@ DELETE /user/emails/:email_id
 DELETE /users/:id/emails/:email_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明 |
 |:-----------|:--------|:---------|:------------|

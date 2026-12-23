@@ -13,15 +13,15 @@ class ClusterablePresenter < Gitlab::View::Presenter::Delegated
   end
 
   def can_add_cluster?
-    can?(current_user, :add_cluster, clusterable)
+    Ability.allowed?(current_user, :add_cluster, clusterable)
   end
 
   def can_admin_cluster?
-    can?(current_user, :admin_cluster, clusterable)
+    Ability.allowed?(current_user, :admin_cluster, clusterable)
   end
 
   def can_create_cluster?
-    can?(current_user, :create_cluster, clusterable)
+    Ability.allowed?(current_user, :create_cluster, clusterable)
   end
 
   def index_path(options = {})
@@ -61,7 +61,7 @@ class ClusterablePresenter < Gitlab::View::Presenter::Delegated
   end
 
   # Will be overridden in EE
-  def environments_cluster_path(cluster)
+  def environments_cluster_path(_cluster)
     nil
   end
 

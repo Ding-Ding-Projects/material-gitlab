@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Reduce dependency proxy storage for container images
 description: Manage blob storage in the GitLab Dependency Proxy with cleanup policies, API cache clearing, and TTL settings.
 ---
@@ -50,7 +50,7 @@ freeing up additional storage space. The policies use time-to-live (TTL) logic:
 - The number of days is configured.
 - All cached dependency proxy files that have not been pulled in that many days are deleted.
 
-Use the [GraphQL API](../../../api/graphql/reference/_index.md#mutationupdatedependencyproxyimagettlgrouppolicy)
+Use the [GraphQL API](../../../api/graphql/reference/mutations.md#updatedependencyproxyimagettlgrouppolicy)
 to enable and configure cleanup policies:
 
 ```graphql

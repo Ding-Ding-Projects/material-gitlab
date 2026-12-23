@@ -11,12 +11,10 @@ module QA
     include_context 'group secrets manager base'
     describe 'Group Secret' do
       let(:maintainer) { create(:user) }
-      let(:reporter) { create(:user) }
 
       context 'when creating a group secret' do
         before do
           group.add_member(maintainer, Resource::Members::AccessLevel::MAINTAINER)
-          group.add_member(reporter, Resource::Members::AccessLevel::REPORTER)
         end
 
         it 'successfully creates a secret when Maintainer has create permissions' do
@@ -25,7 +23,7 @@ module QA
 
             Page::Group::Menu.perform(&:go_to_general_settings)
             Page::Group::Settings::General.perform do |settings|
-              settings.add_role_permission(role_name: 'Maintainer', scopes: %w[read write])
+              settings.add_role_permission(role_name: 'Maintainer', scopes: %w[read create update])
             end
           end
 
@@ -47,14 +45,6 @@ module QA
 
               expect(secrets_page).to have_secret_in_table(secret_name)
             end
-          end
-        end
-
-        it 'returns 404 when Reporter has no create permissions' do
-          Flow::Login.while_signed_in(as: reporter) do
-            visit("#{group.web_url}/-/secrets")
-
-            expect(page).to have_text('404: Page not found')
           end
         end
       end

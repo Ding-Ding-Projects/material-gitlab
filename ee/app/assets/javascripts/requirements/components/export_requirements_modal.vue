@@ -5,9 +5,6 @@ import { __, sprintf } from '~/locale';
 
 export default {
   name: 'ExportRequirementsModal',
-  i18n: {
-    modalTitle: __('Export %{requirementsCount} requirements?'),
-  },
   modal: {
     actionPrimary: {
       text: __('Export requirements'),
@@ -46,7 +43,9 @@ export default {
   },
   computed: {
     modalTitle() {
-      return sprintf(this.$options.i18n.modalTitle, { requirementsCount: this.requirementCount });
+      return sprintf(__('Export %{requirementsCount} requirements?'), {
+        requirementsCount: this.requirementCount,
+      });
     },
     selectedOptionsProps() {
       const selectedLength = this.selectedFields.length;

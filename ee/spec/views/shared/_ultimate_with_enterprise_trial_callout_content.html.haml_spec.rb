@@ -35,7 +35,7 @@ RSpec.describe 'shared/_ultimate_with_enterprise_trial_callout_content.html.haml
     it 'does not render the banner' do
       render partial
 
-      expect(rendered).not_to have_content('Free Ultimate Trial with GitLab Duo Enterprise')
+      expect(rendered).to have_no_content('Free Ultimate Trial with GitLab Duo Enterprise')
     end
   end
 end

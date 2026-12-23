@@ -15,6 +15,7 @@ import { helpPagePath } from '~/helpers/help_page_helper';
 import { serializeFormObject } from '~/lib/utils/forms';
 import { __, s__, n__, sprintf } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import validation from '~/vue_shared/directives/validation';
 import BaseDastProfileForm from '../../components/base_dast_profile_form.vue';
 import dastProfileFormMixin from '../../dast_profile_form_mixin';
 import TooltipIcon from '../../dast_scanner_profiles/components/tooltip_icon.vue';
@@ -67,13 +68,6 @@ export default {
       helpText: s__('DastProfiles|What does each method do?'),
       defaultOption: s__('DastProfiles|Choose a scan method'),
     },
-    disabledProfileName: s__('DastProfiles|Profile in use and cannot be renamed'),
-    dastApiDocsGraphQlHelpText: s__(
-      'DastProfiles|Must allow introspection queries to request the API schema. %{linkStart}How do I enable introspection%{linkEnd}?',
-    ),
-    dastUrlChangeWarningText: s__(
-      'DastProfiles|Modifying the URL will clear any previously entered values for the additional request headers and password fields.',
-    ),
   },
   name: 'DastSiteProfileForm',
   components: {
@@ -90,6 +84,9 @@ export default {
     GlSprintf,
     GlIcon,
     GlPopover,
+  },
+  directives: {
+    validation: validation(),
   },
   mixins: [dastProfileFormMixin(), glListenersMixin],
   data() {
@@ -278,7 +275,10 @@ export default {
       <gl-form-group :invalid-feedback="form.fields.profileName.feedback">
         <template #label>
           {{ s__('DastProfiles|Profile name') }}
-          <tooltip-icon v-if="isProfileInUse" :title="$options.i18n.disabledProfileName" />
+          <tooltip-icon
+            v-if="isProfileInUse"
+            :title="s__('DastProfiles|Profile in use and cannot be renamed')"
+          />
         </template>
         <gl-form-input
           v-model="form.fields.profileName.value"
@@ -367,7 +367,11 @@ export default {
           <template #description>
             <gl-sprintf
               v-if="isGraphQlMethod"
-              :message="$options.i18n.dastApiDocsGraphQlHelpText"
+              :message="
+                s__(
+                  'DastProfiles|Must allow introspection queries to request the API schema. %{linkStart}How do I enable introspection%{linkEnd}?',
+                )
+              "
               class="gl-max-w-62"
             >
               <template #link="{ content }">

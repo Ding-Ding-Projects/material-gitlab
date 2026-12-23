@@ -45,9 +45,9 @@ export default {
         awardName,
       };
 
-      this.toggleAwardRequest(data).catch(() =>
+      this.toggleAwardRequest(data).catch((error) =>
         createAlert({
-          message: __('Something went wrong on our end.'),
+          message: error.response?.data?.message || __('Something went wrong on our end.'),
         }),
       );
     },

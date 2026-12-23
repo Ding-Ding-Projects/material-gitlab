@@ -7,10 +7,9 @@ module Integrations::Actions
     include Integrations::Params
     include IntegrationsHelper
 
-    # :overrides is defined in Admin:IntegrationsController
     # rubocop:disable Rails/LexicallyScopedActionFilter
-    before_action :ensure_integration_enabled, only: [:edit, :update, :overrides, :test]
-    before_action :integration, only: [:edit, :update, :overrides, :test]
+    before_action :ensure_integration_enabled, only: [:edit, :update, :overrides, :test, :reset]
+    before_action :integration, only: [:edit, :update, :overrides, :test, :reset]
     # rubocop:enable Rails/LexicallyScopedActionFilter
 
     before_action :render_404, only: [:edit, :update, :overrides, :test], if: -> do
@@ -31,8 +30,7 @@ module Integrations::Actions
       format.html do
         if saved
           PropagateIntegrationWorker.perform_async(integration.id)
-          redirect_to scoped_edit_integration_path(integration, project: integration.project, group: integration.group),
-            notice: success_message
+          redirect_to integration_edit_path, notice: success_message
         else
           render 'shared/integrations/edit'
         end
@@ -58,7 +56,11 @@ module Integrations::Actions
     if integration.manual_activation?
       integration.destroy!
 
-      flash[:notice] = s_('Integrations|This integration, and inheriting projects were reset.')
+      flash[:notice] = if integration.propagatable?
+                         s_('Integrations|This integration, and inheriting projects were reset.')
+                       else
+                         s_('Integrations|This integration was reset.')
+                       end
 
       render json: {}, status: :ok
     else
@@ -67,6 +69,10 @@ module Integrations::Actions
   end
 
   private
+
+  def integration_edit_path
+    scoped_edit_integration_path(integration, project: integration.project, group: integration.group)
+  end
 
   def integration
     @integration ||= find_or_initialize_non_project_specific_integration(permitted_params[:id])
@@ -99,6 +105,8 @@ module Integrations::Actions
 
     result = if integration.group_level?
                ::Integrations::Test::GroupService.new(integration, current_user, permitted_params[:event]).execute
+             elsif integration.instance_level?
+               ::Integrations::Test::InstanceService.new(integration, current_user, permitted_params[:event]).execute
              else
                {}
              end
@@ -115,3 +123,5 @@ module Integrations::Actions
     result[:data].presence || {}
   end
 end
+
+Integrations::Actions.prepend_mod_with('Integrations::Actions')

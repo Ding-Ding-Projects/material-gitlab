@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: GitLab 인스턴스에서 정의된 리포지토리 다운로드 제한을 초과하는 사용자를 자동으로 제한하고 계정정지하도록 Git 악용 비율 제한을 구성합니다
 title: Git 악용 비율 제한 (관리)

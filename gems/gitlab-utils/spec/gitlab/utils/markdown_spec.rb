@@ -12,19 +12,19 @@ RSpec.describe Gitlab::Utils::Markdown, feature_category: :gitlab_docs do
   subject(:object) { klass.new }
 
   describe '#string_to_anchor' do
-    subject { object.string_to_anchor(string) }
+    subject(:anchor) { object.string_to_anchor(string) }
 
     let(:string) { 'My Header' }
 
     it 'converts string to anchor' do
-      expect(subject).to eq 'my-header'
+      expect(anchor).to eq 'my-header'
     end
 
     context 'when string has punctuation' do
       let(:string) { 'My, Header!' }
 
       it 'removes punctuation' do
-        expect(subject).to eq 'my-header'
+        expect(anchor).to eq 'my-header'
       end
     end
 
@@ -32,7 +32,7 @@ RSpec.describe Gitlab::Utils::Markdown, feature_category: :gitlab_docs do
       let(:string) { '   My Header   ' }
 
       it 'removes extra spaces' do
-        expect(subject).to eq 'my-header'
+        expect(anchor).to eq 'my-header'
       end
     end
 
@@ -40,7 +40,7 @@ RSpec.describe Gitlab::Utils::Markdown, feature_category: :gitlab_docs do
       let(:string) { 'My -   -  -   Header' }
 
       it 'removes consecutive dashes' do
-        expect(subject).to eq 'my-header'
+        expect(anchor).to eq 'my-header'
       end
     end
 
@@ -48,7 +48,7 @@ RSpec.describe Gitlab::Utils::Markdown, feature_category: :gitlab_docs do
       let(:string) { '123' }
 
       it 'adds anchor prefix' do
-        expect(subject).to eq 'anchor-123'
+        expect(anchor).to eq 'anchor-123'
       end
     end
 
@@ -56,7 +56,7 @@ RSpec.describe Gitlab::Utils::Markdown, feature_category: :gitlab_docs do
       let(:string) { '' }
 
       it 'returns an empty string' do
-        expect(subject).to eq ''
+        expect(anchor).to eq ''
       end
     end
   end

@@ -43,13 +43,13 @@ describe('google_cloud/gcp_regions/form', () => {
   it('contains Submit button', () => {
     const button = findAllButtons().at(0);
     expect(button.exists()).toBe(true);
-    expect(button.text()).toBe(GcpRegionsForm.i18n.submitLabel);
+    expect(button.text()).toBe('Configure region');
   });
 
   it('contains Cancel button', () => {
     const button = findAllButtons().at(1);
     expect(button.exists()).toBe(true);
-    expect(button.text()).toBe(GcpRegionsForm.i18n.cancelLabel);
+    expect(button.text()).toBe('Cancel');
     expect(button.attributes('href')).toBe('#cancel-url');
   });
 });

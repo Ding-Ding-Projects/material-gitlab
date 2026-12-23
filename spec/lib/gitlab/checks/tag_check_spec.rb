@@ -8,13 +8,26 @@ RSpec.describe Gitlab::Checks::TagCheck, feature_category: :source_code_manageme
   describe '#validate!' do
     let(:ref) { 'refs/tags/v1.0.0' }
 
-    it 'raises an error when user does not have access' do
-      allow(user_access).to receive(:can_do_action?).with(:admin_tag).and_return(false)
+    it 'raises an error when user cannot update the existing tag' do
+      allow(user_access).to receive(:can_do_action?).with(:update_repository_tag).and_return(false)
 
       expect { change_check.validate! }.to raise_error(
         Gitlab::GitAccess::ForbiddenError,
         'You are not allowed to change existing tags on this project.'
       )
+    end
+
+    context 'when the push deletes the existing tag' do
+      let(:newrev) { Gitlab::Git::SHA1_BLANK_SHA }
+
+      it 'raises an error when user cannot delete the tag' do
+        allow(user_access).to receive(:can_do_action?).with(:delete_repository_tag).and_return(false)
+
+        expect { change_check.validate! }.to raise_error(
+          Gitlab::GitAccess::ForbiddenError,
+          'You are not allowed to change existing tags on this project.'
+        )
+      end
     end
 
     describe "prohibited tags check" do
@@ -201,7 +214,7 @@ RSpec.describe Gitlab::Checks::TagCheck, feature_category: :source_code_manageme
             expect { change_check.validate! }.to raise_error(
               Gitlab::GitAccess::ForbiddenError,
               'You are not allowed to delete protected tags from this project. ' \
-              'Only a project maintainer or owner can delete a protected tag.'
+                'Only a project maintainer or owner can delete a protected tag.'
             )
           end
         end

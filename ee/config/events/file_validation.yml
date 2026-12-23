@@ -3,9 +3,9 @@ description: Track syntax errors found while parsing CODEOWNER files.
 action: file_validation
 identifiers:
 - project
-product_group: source_code
+product_group: repository_services
 product_categories:
-- source_code_management
+- repository_services
 milestone: '16.1'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123025
 tiers:

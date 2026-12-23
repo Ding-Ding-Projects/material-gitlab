@@ -19,8 +19,9 @@ module DependencyProxy
       else
         error('Expected 200 response code for an access token', response.code)
       end
-    rescue Timeout::Error => exception
-      error(exception.message, 599)
+    rescue Timeout::Error, *Gitlab::HTTP::HTTP_ERRORS => exception
+      Gitlab::ErrorTracking.log_exception(exception, image: @image)
+      error(exception.message, 503, pass_back: { reason: :upstream_request_failed })
     rescue JSON::ParserError
       error('Failed to parse a response body for an access token', 500)
     end

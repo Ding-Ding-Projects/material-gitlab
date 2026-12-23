@@ -10,24 +10,8 @@ import ProjectPendingMemberApprovalsQuery from '../graphql/project_pending_membe
 import PromotionRequestsTabApp from './app.vue';
 
 const meta = {
-  title: 'ee/members/promotion_requests/app.vue',
+  title: 'ee/members/promotion_requests/components/app',
   component: PromotionRequestsTabApp,
-  parameters: {
-    a11y: {
-      config: {
-        rules: [
-          {
-            id: 'aria-required-children',
-            enabled: false,
-          },
-          {
-            id: 'color-contrast',
-            enabled: false,
-          },
-        ],
-      },
-    },
-  },
 };
 
 export default meta;
@@ -53,7 +37,6 @@ const createTemplate = (config = {}) => {
     components: { PromotionRequestsTabApp },
     apolloProvider,
     provide: {
-      canManageMembers: true,
       ...groupDefaultProvide,
       ...provide,
     },

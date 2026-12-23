@@ -7,7 +7,7 @@ module QA
         module Issue
           module Jira
             class Index < QA::Page::Base
-              view 'app/assets/javascripts/vue_shared/issuable/list/components/issuable_list_root.vue' do
+              view 'app/assets/javascripts/issuable/list/components/issuable_list_root.vue' do
                 element 'issuable-search-container'
                 element 'issuable-container'
               end

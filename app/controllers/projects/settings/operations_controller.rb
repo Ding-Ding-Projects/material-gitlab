@@ -4,7 +4,7 @@ module Projects
   module Settings
     class OperationsController < Projects::ApplicationController
       layout 'project_settings'
-      before_action :authorize_admin_operations!
+      before_action :authorize_update_any_setting!, only: [:show, :update]
       before_action :block_error_tracking_update_if_feature_disabled, only: [:update]
 
       before_action do
@@ -18,6 +18,8 @@ module Projects
       feature_category :incident_management
       urgency :low
 
+      def show; end
+
       def update
         result = ::Projects::Operations::UpdateService.new(project, current_user, update_params).execute
 
@@ -26,6 +28,8 @@ module Projects
       end
 
       def reset_pagerduty_token
+        return access_denied! unless can?(current_user, :update_incident_management_setting, project)
+
         result = ::Projects::Operations::UpdateService
           .new(project, current_user, pagerduty_token_params)
           .execute
@@ -41,6 +45,10 @@ module Projects
       end
 
       private
+
+      def authorize_update_any_setting!
+        access_denied! if permitted_project_params.empty?
+      end
 
       def track_events(result)
         if result[:status] == :success
@@ -98,7 +106,7 @@ module Projects
       end
 
       def update_params
-        params.require(:project).permit(permitted_project_params)
+        @update_params ||= params.require(:project).permit(permitted_project_params)
       end
 
       def block_error_tracking_update_if_feature_disabled
@@ -112,9 +120,23 @@ module Projects
 
       # overridden in EE
       def permitted_project_params
-        [
-          incident_management_setting_attributes: ::Gitlab::Tracking::IncidentManagement.tracking_keys.keys,
+        permitted_params = []
 
+        if can?(current_user, :update_incident_management_setting, project)
+          permitted_params << incident_management_setting_params
+        end
+
+        permitted_params << error_tracking_setting_params if can?(current_user, :update_error_tracking_setting, project)
+
+        permitted_params
+      end
+
+      def incident_management_setting_params
+        { incident_management_setting_attributes: ::Gitlab::Tracking::IncidentManagement.tracking_keys.keys }
+      end
+
+      def error_tracking_setting_params
+        {
           error_tracking_setting_attributes: [
             :enabled,
             :integrated,
@@ -122,7 +144,7 @@ module Projects
             :token,
             { project: [:slug, :name, :organization_slug, :organization_name, :sentry_project_id] }
           ]
-        ]
+        }
       end
     end
   end

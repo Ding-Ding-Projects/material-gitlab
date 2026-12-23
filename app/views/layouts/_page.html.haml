@@ -21,13 +21,14 @@
   %aside.js-super-sidebar.super-sidebar.super-sidebar-loading.m3-shell-sidebar-host{ class: super_sidebar_loading_state_class, data: { material_shell: 'authenticated-sidebar', sidebar: sidebar_data, command_palette: command_palette_data(project: @project, current_ref: current_ref).to_json, is_saas: Gitlab.com?.to_s } }
 
   = render_if_exists "layouts/session_expire_modal"
+  = render_if_exists "layouts/gitlab_apps"
 
   .broadcast-wrapper.m3-shell-broadcast.gl-rounded-lg.gl-overflow-hidden
     = dispensable_render_if_exists "shared/token_expiration_banner"
-    = dispensable_render "layouts/broadcast" unless content_for(:hide_broadcast_messages).present?
+    = dispensable_render "layouts/broadcast"
 
   .panels-container.m3-shell-panels.gl-flex.gl-gap-3
-    .content-panels.m3-shell-content-panels.gl-flex-1.gl-w-full.gl-flex.gl-gap-3.gl-relative.js-content-panels{ class: 'gl-@container/content-panels' }
+    .content-panels.m3-shell-content-panels.gl-flex-1.gl-w-full.gl-flex.gl-gap-0.gl-relative.js-content-panels{ class: 'gl-@container/content-panels' }
       -# For clarity:
       -#   @content_wrapper_class: custom page-specific classes, like `gl-relative`
       -#   container_class       : fixed/fluid layout classes, like `container-fluid container-limited`
@@ -35,13 +36,23 @@
       = render ::Layouts::StaticPanelComponent.new(html_options: { class: @content_wrapper_class },
           container_options: { class: "#{container_class unless @no_container} #{@content_class}" },
           main_options: page_itemtype,
-          page_breadcrumbs_in_top_bar_feature_flag: !@force_show_panel_header && Feature.enabled?(:page_breadcrumbs_in_top_bar, current_user)) do |c|
+          page_breadcrumbs_in_top_bar_feature_flag: !@force_show_panel_header && Feature.enabled?(:page_breadcrumbs_in_top_bar, current_user),
+          sidebar_options: @panel_sidebar_options) do |c|
+
+        - c.with_sidebar do
+          = yield :static_panel_sidebar
+
+        - c.with_sidebar_actions do
+          = yield :static_panel_sidebar_actions
 
         - c.with_header do
           = render "layouts/nav/breadcrumbs/breadcrumbs"
 
         - c.with_actions do
           = yield :static_panel_actions
+
+        - c.with_trailing_actions do
+          = yield :static_panel_trailing_actions
 
         - c.with_before_body do
           = render 'layouts/alerts', alert_class: alert_class, context: context
@@ -50,10 +61,24 @@
           -# mount drawers here for better page performance
           #js-drawer-container
           -# Sticky alerts
-          = render "layouts/flash" unless @hide_flash
+          -# Pages with `@no_container` render their own container, so pad the flash to match.
+          -# Pages with a limited-width container set `@flash_container_class` to match its width.
+          = render "layouts/flash", extra_flash_class: @flash_container_class || ('container-fluid' if @no_container) unless @hide_flash
           = yield :after_flash_content
           = yield :before_content
-          = yield
+          - settings_menu_id = settings_side_nav_menu_id(sidebar_panel, nav)
+          - if settings_menu_id
+            .gl-flex.gl-flex-col.gl-gap-5{ class: '@md:gl-flex-row' }
+              .gl-shrink-0.js-search-settings-exclude{ class: '@md:gl-w-34' }
+                #js-settings-side-nav{ data: { menu_id: settings_menu_id } }
+              .settings-side-nav-content.gl-min-w-0.gl-grow
+                - if content_for?(:search_settings)
+                  %div{ class: '@md:gl-mt-4' }
+                    = yield :search_settings
+                = yield
+          - else
+            = yield :search_settings
+            = yield
 
         - c.with_after_body do
           = yield :after_content
@@ -62,8 +87,6 @@
           -# This is needed by [GitLab JH](https://gitlab.com/gitlab-jh/jh-team/gitlab-cn/-/issues/81)
           = render_if_exists "shared/footer/global_footer"
 
-      #contextual-panel-portal.paneled-view-portal{
-        class: 'gl-@container/panel !gl-absolute gl-shadow-lg gl-bg-default @xl/content-panels:gl-w-1/2 @xl/content-panels:gl-shadow-none @xl/content-panels:!gl-relative @xl/content-panels:gl-bg-transparent gl-right-0'
-      }
+      #contextual-panel-portal.paneled-view-portal
 
   = dispensable_render_if_exists 'layouts/duo_chat_panel'

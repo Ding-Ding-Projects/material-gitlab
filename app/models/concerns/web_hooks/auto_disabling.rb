@@ -20,10 +20,13 @@ module WebHooks
 
     class_methods do
       def auto_disabling_enabled?
-        enabled_hook_types.include?(name) &&
-          Gitlab::SafeRequestStore.fetch(:auto_disabling_web_hooks) do
-            Feature.enabled?(:auto_disabling_web_hooks, type: :ops)
-          end
+        enabled_hook_types.include?(name) && auto_disabling_feature_enabled?
+      end
+
+      def auto_disabling_feature_enabled?
+        Gitlab::SafeRequestStore.fetch(:auto_disabling_web_hooks) do
+          Feature.enabled?(:auto_disabling_web_hooks, type: :ops)
+        end
       end
 
       private
@@ -105,7 +108,7 @@ module WebHooks
       logger.info(
         hook_id: id,
         action: 'enable',
-        Labkit::Fields::GL_ORGANIZATION_ID => parent&.organization_id,
+        Labkit::Fields::GL_ORGANIZATION_ID => organization_id_for_logging,
         **attrs
       )
       save(validate: false)
@@ -128,7 +131,7 @@ module WebHooks
       logger.info(
         hook_id: id,
         action: 'backoff',
-        Labkit::Fields::GL_ORGANIZATION_ID => parent&.organization_id,
+        Labkit::Fields::GL_ORGANIZATION_ID => organization_id_for_logging,
         **attrs
       )
       save(validate: false)
@@ -150,6 +153,10 @@ module WebHooks
 
     def logger
       @logger ||= Gitlab::WebHooks::Logger.build
+    end
+
+    def organization_id_for_logging
+      parent ? parent.organization_id : organization_id
     end
 
     def next_failure_count

@@ -6,7 +6,7 @@ RSpec.describe Ci::GenerateKubeconfigService, feature_category: :deployment_mana
   describe '#execute' do
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, group: group) }
-    let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
     let_it_be(:build) { create(:ci_build, project: project, pipeline: pipeline) }
 
     let_it_be(:agent_project) { create(:project, group: group, name: 'project-containing-agent-config') }
@@ -38,7 +38,11 @@ RSpec.describe Ci::GenerateKubeconfigService, feature_category: :deployment_mana
       )
     end
 
-    subject(:execute) { described_class.new(pipeline, token: build.token, environment: nil).execute }
+    let(:protected_ref) { false }
+
+    subject(:execute) do
+      described_class.new(pipeline, token: build.token, environment: nil, protected_ref: protected_ref).execute
+    end
 
     before do
       allow(Gitlab::Kubernetes::Kubeconfig::Template).to receive(:new).and_return(template)
@@ -69,6 +73,21 @@ RSpec.describe Ci::GenerateKubeconfigService, feature_category: :deployment_mana
       execute
     end
 
+    context 'when protected_ref is true' do
+      let(:protected_ref) { true }
+
+      it "filters the pipeline's agents by protected ref" do
+        expect(::Clusters::Agents::Authorizations::CiAccess::FilterService).to receive(:new).with(
+          pipeline.cluster_agent_authorizations,
+          { environment: nil,
+            protected_ref: true },
+          project
+        )
+
+        execute
+      end
+    end
+
     it 'adds user and context for all eligible agents', :aggregate_failures do
       agent_authorizations.each do |authorization|
         expect(template).to receive(:add_user).with(
@@ -88,7 +107,11 @@ RSpec.describe Ci::GenerateKubeconfigService, feature_category: :deployment_mana
     end
 
     context 'when environment is specified' do
-      subject(:execute) { described_class.new(pipeline, token: build.token, environment: 'production').execute }
+      subject(:execute) do
+        described_class
+          .new(pipeline, token: build.token, environment: 'production', protected_ref: protected_ref)
+          .execute
+      end
 
       it "filters the pipeline's agents by the specified environment" do
         expect(::Clusters::Agents::Authorizations::CiAccess::FilterService).to receive(:new).with(

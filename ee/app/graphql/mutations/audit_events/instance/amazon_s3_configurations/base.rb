@@ -5,10 +5,8 @@ module Mutations
     module Instance
       module AmazonS3Configurations
         class Base < BaseMutation
-          authorize :admin_instance_external_audit_events
-
           def ready?(**args)
-            raise_resource_not_available_error! unless current_user&.can?(:admin_instance_external_audit_events)
+            raise_resource_not_available_error! unless authorized_resource?(:global)
 
             super
           end
@@ -22,7 +20,7 @@ module Mutations
               scope: Gitlab::Audit::InstanceScope.new,
               target: config,
               message: "#{action.capitalize} Instance Amazon S3 configuration with name: #{config.name} " \
-                       "bucket: #{config.bucket_name} and AWS region: #{config.aws_region}"
+                "bucket: #{config.bucket_name} and AWS region: #{config.aws_region}"
             }
 
             ::Gitlab::Audit::Auditor.audit(audit_context)

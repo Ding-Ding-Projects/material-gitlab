@@ -9,7 +9,7 @@ module Mutations
           description 'Creates a repository protection rule to restrict access to a project\'s container registry.'
           include FindsProject
 
-          authorize :admin_container_image
+          authorize :create_container_repository_protection_rule
           authorize_granular_token permissions: :create_container_repository_protection_rule,
             boundary_argument: :project_path, boundary_type: :project
 

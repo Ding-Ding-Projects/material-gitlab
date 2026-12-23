@@ -42,7 +42,7 @@ If the GitLab instance uses Admin Mode, you must
 To administer all projects in the GitLab instance:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Projects**. The page shows each project's:
+1. In the left sidebar, select **Instance overview** > **Projects**. The page shows each project's:
 
    - Name
    - Description
@@ -83,7 +83,7 @@ To administer all projects in the GitLab instance:
 To edit a project's name or description from the **Admin** area's Projects page:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Projects**.
+1. In the left sidebar, select **Instance overview** > **Projects**.
 1. Find the project you want to edit and select **Actions** ({{< icon name="ellipsis_v" >}}) > **Edit**.
 1. Edit the **Project name** or **Project description**.
 1. Select **Save Changes**.
@@ -93,8 +93,8 @@ To edit a project's name or description from the **Admin** area's Projects page:
 To delete a project:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Projects**.
-1. Find the project you want to edit and select **Actions** ({{< icon name="ellipsis_v" >}}) > **Delete**.
+1. In the left sidebar, select **Instance overview** > **Projects**.
+1. Find the project you want to delete and select **Actions** ({{< icon name="ellipsis_v" >}}) > **Delete**.
 1. On the confirmation dialog, select **Yes, delete project**.
 
 ## Administering users
@@ -117,7 +117,7 @@ The **Admin** area's Users page shows this information for each user:
 To administer all users from the **Admin** area's Users page:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Optional. To change the sort order, which defaults to user name:
 
    1. Select the sort dropdown list.
@@ -140,7 +140,7 @@ To edit a user, find the user's row and select **Edit**.
 To delete the user, or delete the user and their contributions, from the **Admin** area's Users page:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Find the user you want to delete. In the row, select **User administration**
    ({{< icon name="ellipsis_v" >}}), then select the desired option.
 
@@ -153,13 +153,15 @@ To impersonate a user:
 
 - Through the UI:
   1. In the upper-right corner, select **Admin**.
-  1. In the left sidebar, select **Overview** > **Users**.
+  1. In the left sidebar, select **Instance overview** > **Users**.
   1. From the list of users, select a user.
   1. In the upper right, select **Impersonate**.
   1. To stop impersonating, in the upper-right corner, select **Stop impersonating** ({{< icon name="incognito" >}}).
 - With the API, using [impersonation tokens](../api/rest/authentication.md#impersonation-tokens).
 
-All impersonation activities are [captured with audit events](compliance/audit_event_reports.md#user-impersonation).
+For information about the audit events that impersonation creates, see
+[user impersonation audit events](compliance/audit_event_reports.md#user-impersonation).
+
 By default, impersonation is enabled. GitLab can be configured to
 [disable impersonation](../api/rest/authentication.md#disable-impersonation).
 
@@ -178,7 +180,7 @@ SCIM-related issues and confirm the identities being used for an account.
 To do this:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. From the list of users, select a user.
 1. Select **Identities**.
 
@@ -192,7 +194,7 @@ To do this:
 {{< /details >}}
 
 When you export user permissions, the exported information shows the direct membership users have
-in groups and projects. It includes this data, and is limited to the first 100,000 users:
+in groups and projects. It includes this data, and is limited to the first 100,000 rows:
 
 - Username
 - Email
@@ -203,10 +205,14 @@ in groups and projects. It includes this data, and is limited to the first 100,0
 - Date of last activity. For a list of activities that populate this column, see the
   [Users API documentation](../api/users.md#list-a-users-activity).
 
+The export has one row for each membership. It includes bot users and service accounts,
+and doesn't include memberships with the Minimal Access role or users without memberships.
+The number of users in the export can differ from the number of billable users.
+
 To export user permissions for all active users in your GitLab instance:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the upper right, select **Export permissions as CSV** ({{< icon name="export" >}}).
 
 ### Users statistics
@@ -225,7 +231,7 @@ GitLab billing is based on the number of [billable users](../subscriptions/manag
 To add email addresses to user accounts manually:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Locate the user and select them.
 1. Select **Edit**.
 1. In **Email**, enter the new email address. This adds the new email address to the
@@ -244,7 +250,7 @@ create subgroups and collaborate in existing organizational structures.
 To prevent a user from creating top-level groups:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Locate the user and select them.
 1. Select **Edit**.
 1. Clear the **Can create top-level group** checkbox.
@@ -267,14 +273,10 @@ After you turn off this setting:
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
-
 To administer all groups in the GitLab instance:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Groups**. The page shows each group's:
+1. In the left sidebar, select **Instance overview** > **Groups**. The page shows each group's:
 
    - Name
    - Description
@@ -307,7 +309,7 @@ To administer all groups in the GitLab instance:
 To edit a group's name or description from the **Admin** area's Groups page:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Groups**.
+1. In the left sidebar, select **Instance overview** > **Groups**.
 1. Find the group you want to edit and select **Actions** ({{< icon name="ellipsis_v" >}}) > **Edit**.
 1. Edit the **Group name** or **Group description**.
 1. Select **Save Changes**.
@@ -317,8 +319,8 @@ To edit a group's name or description from the **Admin** area's Groups page:
 To delete a group:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Groups**.
-1. Find the group you want to edit and select **Actions** ({{< icon name="ellipsis_v" >}}) > **Delete**.
+1. In the left sidebar, select **Instance overview** > **Groups**.
+1. Find the group you want to delete and select **Actions** ({{< icon name="ellipsis_v" >}}) > **Delete**.
 1. On the confirmation dialog, select **Confirm**.
 
 ## Administering topics
@@ -336,14 +338,14 @@ Categorize and find similar projects with [topics](../user/project/project_topic
 To view all topics in the GitLab instance:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Topics**.
+1. In the left sidebar, select **Instance overview** > **Topics**.
 
 For each topic, the page displays its name and the number of projects labeled with the topic.
 
 ### Search for topics
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Topics**.
+1. In the left sidebar, select **Instance overview** > **Topics**.
 1. In the search box, enter your search criteria.
    The topic search is case-insensitive and applies partial matching.
 
@@ -352,7 +354,7 @@ For each topic, the page displays its name and the number of projects labeled wi
 To create a topic:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Topics**.
+1. In the left sidebar, select **Instance overview** > **Topics**.
 1. Select **New topic**.
 1. Enter the **Topic slug (name)** and **Topic title**.
 1. Optional. Enter a **Description** and add a **Topic avatar**.
@@ -370,7 +372,7 @@ You can edit a topic's name, title, description, and avatar at any time.
 To edit a topic:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Topics**.
+1. In the left sidebar, select **Instance overview** > **Topics**.
 1. Select **Edit** in that topic's row.
 1. Edit the topic slug (name), title, description, or avatar.
 1. Select **Save changes**.
@@ -381,7 +383,7 @@ If you no longer need a topic, you can permanently remove it.
 To remove a topic:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Topics**.
+1. In the left sidebar, select **Instance overview** > **Topics**.
 1. To remove a topic, select **Remove** in that topic's row.
 
 ### Merge topics
@@ -393,7 +395,7 @@ After a merged topic is deleted, you cannot restore it.
 To merge topics:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Topics**.
+1. In the left sidebar, select **Instance overview** > **Topics**.
 1. Select **Merge topics**.
 1. From the **Source topic** dropdown list, select the topic you want to merge and remove.
 1. From the **Target topic** dropdown list, select the topic you want to merge the source topic into.
@@ -407,7 +409,7 @@ page. For more details, see [Gitaly](gitaly/_index.md).
 To access the **Gitaly servers** page:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Gitaly servers**.
+1. In the left sidebar, select **Instance overview** > **Gitaly servers**.
 
 The page includes this information about each Gitaly server:
 
@@ -444,7 +446,7 @@ they were last updated. Each project shows:
 To administer all organizations in the GitLab instance from this page:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Organizations**.
+1. In the left sidebar, select **Instance overview** > **Organizations**.
 
 ## CI/CD section
 
@@ -548,7 +550,7 @@ The Sidekiq dashboard contains:
 - A tab for each [job's lifecycle status](https://github.com/sidekiq/sidekiq/wiki/Job-Lifecycle).
 - A breakdown of background job statistics.
 - A live graph of **Processed** and **Failed** jobs, with a selectable polling interval.
-- An historical graph of **Processed** and **Failed** jobs, with a selectable time span.
+- A historical graph of **Processed** and **Failed** jobs, with a selectable time span.
 - Redis statistics, including:
   - Version number
   - Uptime, measured in days
@@ -598,56 +600,45 @@ The list view displays verification status for a selected component.
 
 ### Database diagnostics
 
-{{< history >}}
-
-- Collation health check [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/555916) in GitLab 18.3.
-- Schema health check [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199796) in GitLab 18.3 with missing indexes, tables, foreign keys, and sequences checks.
-- Wrong sequence owners check [added to schema health check](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197521) in GitLab 18.4.
-
-{{< /history >}}
-
-The database diagnostics page consists of a number of checks that
-attempt to flag common problems with the database:
-
-- Index corruption caused by [change in PostgreSQL collations](https://gitlab.com/groups/gitlab-org/-/work_items/8573)
-- [Schema discrepancies](https://gitlab.com/groups/gitlab-org/-/work_items/3928)
-
-To run each check, select the run button for the check. Selecting the run button
-schedules a background job that will report information from the check to the page.
+The **Database diagnostics** page shows PostgreSQL information for the `main` database, such as
+timeouts, running vacuums, and the autovacuum settings in effect. The loose foreign keys backlog
+check reports on each database. For the checks on the page, and
+for the Rake tasks that report the same information, see
+[Database diagnostics](postgresql/diagnostics.md).
 
 #### Collation health check
 
-The collation health check attempts to detect PostgreSQL issues that
-result in corrupted indexes. This commonly happens if the previous
-operating system running PostgreSQL used a version of `glibc` earlier than
-version 2.28. For more information, see the documentation about
-[upgrading operating systems for PostgreSQL](postgresql/upgrading_os.md).
+See [Collation health check](postgresql/diagnostics.md#collation-health-check).
 
-Any issues are listed in a **Corrupted Indexes** section. If you have issues, you can
-[repair corrupted indexes](raketasks/maintenance.md#repair-corrupted-database-indexes).
+#### Planner statistics check
 
-The collation health check also attempts to flag duplicates on commonly-affected tables:
+See [Planner statistics check](postgresql/diagnostics.md#planner-statistics-check).
 
-- `ci_refs`
-- `ci_resource_groups`
-- `environments`
-- `merge_request_diff_commit_users`
-- `sbom_components`
-- `tags`
-- `topics`
+#### Pending migrations check
 
-For more information, see [issue 505982](https://gitlab.com/gitlab-org/gitlab/-/issues/505982).
+See [Pending migrations check](postgresql/diagnostics.md#pending-migrations-check).
 
-The dashboard lists the identical information shown in the
-[`gitlab:db:collation_checker` Rake task](raketasks/maintenance.md#detect-postgresql-collation-version-mismatches).
+#### Batched background migrations check
+
+See [Batched background migrations check](postgresql/diagnostics.md#batched-background-migrations-check).
+
+#### Unvalidated constraints check
+
+See [Unvalidated constraints check](postgresql/diagnostics.md#unvalidated-constraints-check).
+
+### Database pre-upgrade checks
+
+The **Database pre-upgrade checks** page flags database problems that can cause an upgrade to
+fail. For the checks on the page, see
+[Pre-upgrade checks](postgresql/diagnostics.md#pre-upgrade-checks).
 
 #### Schema health check
 
-The schema health check compares the state of the database against the target schema and lists detected
-discrepancies. No automated schema repair tool is available.
+See [Schema health check](postgresql/diagnostics.md#schema-health-check).
 
-If you notice any false positives or have any questions about the results of the check, see the
-[feedback issue](https://gitlab.com/gitlab-org/gitlab/-/issues/567561).
+#### Search path check
+
+See [Search path check](postgresql/diagnostics.md#search-path-check).
 
 ### Logs
 

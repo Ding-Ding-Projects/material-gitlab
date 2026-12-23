@@ -14,6 +14,16 @@ module EE
             ::Sidebars::UserSettings::Menus::AccountMenu,
             ::Sidebars::UserSettings::Menus::ProfileBillingMenu.new(context)
           )
+
+          insert_menu_after(
+            ::Sidebars::UserSettings::Menus::UsageQuotasMenu,
+            ::Sidebars::UserSettings::Menus::GitlabCreditsDashboardMenu.new(context)
+          )
+
+          insert_menu_after(
+            ::Sidebars::UserSettings::Menus::PreferencesMenu,
+            ::Sidebars::UserSettings::Menus::MemoryMenu.new(context)
+          )
         end
       end
     end

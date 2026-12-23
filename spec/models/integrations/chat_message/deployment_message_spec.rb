@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :integrations do
-  subject { described_class.new(args) }
+  subject(:message) { described_class.new(args) }
 
   let_it_be_with_reload(:user) { create(:user, name: 'John Smith', username: 'smith') }
   let_it_be_with_reload(:namespace) { create(:namespace, name: 'myspace') }
@@ -44,7 +44,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
 
   describe '#pretext' do
     it 'returns a message with the data returned by the deployment data builder' do
-      expect(subject.pretext).to eq("Deploy to myenvironment succeeded")
+      expect(message.pretext).to eq("Deploy to myenvironment succeeded")
     end
 
     it 'returns a message for a successful deployment' do
@@ -53,7 +53,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
         environment: 'production'
       )
 
-      expect(subject.pretext).to eq('Deploy to production succeeded')
+      expect(message.pretext).to eq('Deploy to production succeeded')
     end
 
     it 'returns a message for a failed deployment' do
@@ -62,7 +62,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
         environment: 'production'
       )
 
-      expect(subject.pretext).to eq('Deploy to production failed')
+      expect(message.pretext).to eq('Deploy to production failed')
     end
 
     it 'returns a message for a canceled deployment' do
@@ -71,7 +71,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
         environment: 'production'
       )
 
-      expect(subject.pretext).to eq('Deploy to production canceled')
+      expect(message.pretext).to eq('Deploy to production canceled')
     end
 
     it 'returns a message for a deployment to another environment' do
@@ -80,7 +80,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
         environment: 'staging'
       )
 
-      expect(subject.pretext).to eq('Deploy to staging succeeded')
+      expect(message.pretext).to eq('Deploy to staging succeeded')
     end
 
     it 'returns a message for a deployment with any other status' do
@@ -89,7 +89,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
         environment: 'staging'
       )
 
-      expect(subject.pretext).to eq('Deploy to staging unknown')
+      expect(message.pretext).to eq('Deploy to staging unknown')
     end
 
     it 'returns a message for a running deployment' do
@@ -98,7 +98,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
         environment: 'production'
       )
 
-      expect(subject.pretext).to eq('Starting deploy to production')
+      expect(message.pretext).to eq('Starting deploy to production')
     end
   end
 
@@ -109,7 +109,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
         commit_url = Gitlab::UrlBuilder.build(deployment.commit)
         user_url = Gitlab::Routing.url_helpers.user_url(user)
 
-        expect(subject.attachments).to eq([{
+        expect(message.attachments).to eq([{
           text: "<#{project.web_url}|myspace/myproject> with job <#{job_url}|##{ci_build.id}> by <#{user_url}|John Smith (smith)>\n<#{commit_url}|#{deployment.short_sha}>: #{commit.title}",
           color: "good"
         }])
@@ -126,7 +126,7 @@ RSpec.describe Integrations::ChatMessage::DeploymentMessage, feature_category: :
         commit_url = Gitlab::UrlBuilder.build(deployment.commit)
         user_url = Gitlab::Routing.url_helpers.user_url(user)
 
-        expect(subject.attachments).to eq(
+        expect(message.attachments).to eq(
           "[myspace/myproject](#{project.web_url}) with job [##{ci_build.id}](#{job_url}) by [John Smith (smith)](#{user_url})\n[#{deployment.short_sha}](#{commit_url}): #{commit.title}"
         )
       end

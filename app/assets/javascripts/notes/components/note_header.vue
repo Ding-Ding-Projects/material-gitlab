@@ -70,6 +70,21 @@ export default {
       required: false,
       default: '',
     },
+    hideAuthor: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    hideUsername: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    singleLine: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   data() {
     return {
@@ -111,7 +126,8 @@ export default {
         'author-name-link': true,
         'js-user-link': true,
         'gl-overflow-hidden': true,
-        'gl-break-words': true,
+        'gl-break-words': !this.singleLine,
+        'gl-truncate': this.singleLine,
       };
     },
     authorName() {
@@ -140,8 +156,8 @@ export default {
 </script>
 
 <template>
-  <div class="note-header-info">
-    <template v-if="hasAuthor">
+  <div class="note-header-info" :class="{ 'gl-min-w-0 !gl-flex-nowrap': singleLine }">
+    <template v-if="!hideAuthor && hasAuthor">
       <span
         v-if="emailParticipant"
         class="note-header-author-name gl-font-bold"
@@ -163,7 +179,7 @@ export default {
         ></span>
       </a>
       <span
-        v-if="!isSystemNote && !emailParticipant"
+        v-if="!isSystemNote && !emailParticipant && !hideUsername"
         class="author-username -gl-m-2 gl-mr-0 gl-hidden gl-truncate !gl-whitespace-nowrap gl-p-2 @md/panel:gl-inline"
       >
         <a
@@ -174,31 +190,34 @@ export default {
           @mouseleave="handleUsernameMouseLeave"
           ><span class="note-headline-light">@{{ author.username }}</span>
         </a>
-        <slot name="note-header-info"></slot>
+        <slot name="note-header-info" />
       </span>
       <span v-if="emailParticipant" class="note-headline-light">{{
         __('(external participant)')
       }}</span>
     </template>
-    <span v-else>{{ __('A deleted user') }}</span>
-    <span class="note-headline-light note-headline-meta">
+    <span v-else-if="!hideAuthor">{{ __('A deleted user') }}</span>
+    <span
+      class="note-headline-light note-headline-meta"
+      :class="{ 'gl-flex-1 gl-truncate': singleLine }"
+    >
       <span
         v-if="glSlots().default"
         class="system-note-message"
-        :class="!isSystemNote && !emailParticipant && '@md/panel:-gl-ml-2'"
+        :class="!isSystemNote && !emailParticipant && !hideUsername && '@md/panel:-gl-ml-2'"
         data-testid="system-note-content"
       >
-        <slot></slot>
+        <slot />
       </span>
       <template v-if="createdAt">
-        <span ref="actionText" class="system-note-separator">
+        <span ref="actionText">
           <template v-if="actionText">{{ actionText }}</template>
         </span>
         <time-ago-tooltip
           v-if="noteTimestampLink"
           ref="noteTimestampLink"
           :href="noteTimestampLink"
-          class="note-timestamp system-note-separator"
+          class="note-timestamp"
           :time="createdAt"
           tooltip-placement="bottom"
           @click="updateTargetNoteHash"
@@ -213,7 +232,7 @@ export default {
 
       <gl-badge
         v-if="isInternalNote"
-        v-gl-tooltip:tooltipcontainer.bottom
+        v-gl-tooltip.bottom
         data-testid="internal-note-indicator"
         variant="warning"
         class="gl-ml-2"
@@ -221,7 +240,7 @@ export default {
       >
         {{ __('Internal note') }}
       </gl-badge>
-      <slot name="extra-controls"></slot>
+      <slot name="extra-controls" />
       <gl-loading-icon
         v-if="showSpinner"
         ref="spinner"

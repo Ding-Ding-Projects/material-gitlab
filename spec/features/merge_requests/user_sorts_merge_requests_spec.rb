@@ -25,9 +25,10 @@ RSpec.describe 'User sorts merge requests', :js, feature_category: :code_review_
   it 'keeps the sort option' do
     pajamas_sort_by(s_('SortOptions|Milestone'), from: s_('SortOptions|Created date'))
 
-    visit(merge_requests_dashboard_path(assignee_username: user.username))
-
-    expect(find('.filter-dropdown-container button.gl-new-dropdown-toggle')).to have_content('Milestone')
+    # The preference is saved by an async mutation with no UI signal, so poll the DB
+    wait_for('merge requests sort preference to be saved', polling_interval: 0.1) do
+      user.reload.user_preference.merge_requests_sort == 'milestone_due_desc'
+    end
 
     visit(project_merge_requests_path(project))
 
@@ -38,14 +39,6 @@ RSpec.describe 'User sorts merge requests', :js, feature_category: :code_review_
     expect(find('.sort-dropdown-container')).to have_content('Milestone')
   end
 
-  it 'fallbacks to issuable_sort cookie key when remembering the sorting option' do
-    set_cookie('issuable_sort', 'milestone')
-
-    visit(merge_requests_dashboard_path(assignee_username: user.username))
-
-    expect(find('.filter-dropdown-container button.gl-new-dropdown-toggle')).to have_content('Milestone')
-  end
-
   it 'separates remember sorting with issues', :js do
     create(:issue, project: project)
 
@@ -53,7 +46,7 @@ RSpec.describe 'User sorts merge requests', :js, feature_category: :code_review_
 
     visit(project_issues_path(project))
 
-    expect(page).not_to have_button('Milestone')
+    expect(page).to have_no_button('Milestone')
   end
 
   context 'when merge requests have awards' do

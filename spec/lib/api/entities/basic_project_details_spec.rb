@@ -18,11 +18,82 @@ RSpec.describe API::Entities::BasicProjectDetails, feature_category: :api do
       expect(output).to include(default_branch: project.default_branch_or_main)
     end
 
+    context 'when the project is a pending fork' do
+      let_it_be(:project) { create(:project, :import_scheduled) }
+      let(:current_user) { project.first_owner }
+
+      before_all do
+        project.create_import_data(data: { fork_branch: 'feature' })
+      end
+
+      it 'exposes the branch the fork will end up with' do
+        expect(output).to include(default_branch: 'feature')
+      end
+    end
+
     context 'anonymous user' do
       let(:current_user) { nil }
 
       it 'is not included' do
         expect(output).not_to include(:default_branch)
+      end
+    end
+  end
+
+  describe '#topics' do
+    let_it_be(:project) { create(:project, :public, topic_list: 'topic1, topic2') }
+
+    context 'when project_topics_require_authentication is disabled' do
+      let(:current_user) { nil }
+
+      it 'exposes topics' do
+        expect(output).to include(topics: %w[topic1 topic2], tag_list: %w[topic1 topic2])
+      end
+    end
+
+    context 'when project_topics_require_authentication is enabled' do
+      before do
+        stub_application_setting(project_topics_require_authentication: true)
+      end
+
+      context 'with an anonymous user' do
+        let(:current_user) { nil }
+
+        it 'exposes empty topics' do
+          expect(output).to include(topics: [], tag_list: [])
+        end
+      end
+
+      context 'with an authenticated user' do
+        let(:current_user) { create(:user) }
+
+        it 'exposes topics' do
+          expect(output).to include(topics: %w[topic1 topic2], tag_list: %w[topic1 topic2])
+        end
+      end
+
+      context 'without a current_user option' do
+        it 'exposes empty topics' do
+          expect(described_class.new(project).as_json).to include(topics: [], tag_list: [])
+        end
+
+        it 'exposes topics when the request carries an authenticated user' do
+          request = EntityRequest.new(current_user: build_stubbed(:user))
+
+          expect(described_class.new(project, request: request).as_json).to include(topics: %w[topic1 topic2])
+        end
+
+        it 'exposes topics, but no other user-dependent fields, when topic_reader is set', :enable_admin_mode do
+          output = described_class.new(project, topic_reader: create(:user, :admin)).as_json
+
+          expect(output).to include(topics: %w[topic1 topic2])
+          expect(output).not_to include(:repository_storage)
+        end
+
+        it 'exposes topics when skip_topic_authorization is set' do
+          expect(described_class.new(project, skip_topic_authorization: true).as_json)
+            .to include(topics: %w[topic1 topic2])
+        end
       end
     end
   end
@@ -43,7 +114,22 @@ RSpec.describe API::Entities::BasicProjectDetails, feature_category: :api do
 
       with_them do
         it 'exposes readme_url and forks_count' do
-          expect(output).to include readme_url: project.readme_url, forks_count: project.forks_count
+          expect(output).to include readme_url: project.readme_url, forks_count: 0
+        end
+      end
+
+      context 'when the project has a fork' do
+        include ProjectForksHelper
+
+        let(:current_user) { non_member_user }
+        let(:project) { create(:project, :public) }
+
+        before do
+          fork_project(project)
+        end
+
+        it 'exposes the number of forks' do
+          expect(output).to include forks_count: 1
         end
       end
     end

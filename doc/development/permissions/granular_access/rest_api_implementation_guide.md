@@ -36,7 +36,7 @@ Quick reference showing what you create in each step:
 
 | Step | File Type | Location | Quantity | Example |
 |------|-----------|----------|----------|---------|
-| 2 | Planning document | (mental notes) | — | Permission names identified |
+| 2 | Planning document | (mental notes) | - | Permission names identified |
 | 3 | Raw permission YAML | `config/authz/permissions/<resource>/<action>.yml` | 1 per permission | `config/authz/permissions/job/read.yml` |
 | 3 | Raw permission resource metadata | `config/authz/permissions/<resource>/.metadata.yml` | 1 per resource | `config/authz/permissions/job/.metadata.yml` |
 | 4 | Assignable permission YAML | `config/authz/permission_groups/assignable_permissions/<category>/<resource>/<action>.yml` | 1 per group | `config/authz/permission_groups/assignable_permissions/ci_cd/job/run.yml` |
@@ -84,13 +84,35 @@ For the naming conventions, see [Naming Permissions](../conventions.md#naming-pe
 
 #### Determining the Resource Name for Endpoints
 
-When implementing granular PAT authorization, name permissions based on what the endpoint **modifies or returns**, not the route structure.
+When implementing granular PAT authorization, name permissions based on what the endpoint modifies or returns, not the route structure.
 
 **Examples:**
 
 - Endpoint `DELETE /projects/:id/jobs/:job_id/artifacts` → modifies `artifacts` → permission name is `delete_job_artifact`
 - Endpoint `GET /projects/:id/issues` → returns `issues` → permission name is `read_issue`
 - Endpoint `POST /projects/:id/jobs/:job_id/cancel` → modifies the `job` status → permission name is `cancel_job`
+
+#### Check the same permission for users
+
+Check the token permission for users in the endpoint with `authorize!`:
+
+```ruby
+route_setting :authorization, permissions: :read_issue_board, boundary_type: :project
+get '/' do
+  authorize!(:read_issue_board, user_project)
+
+  present paginate(board_parent.boards.with_associations), with: Entities::Board
+end
+```
+
+The endpoint can also check permissions on other resources the request touches.
+
+`bundle exec rake gitlab:permissions:validate` reads the symbols passed to `authorize!` and `authorize_any!`.
+It reads them in the endpoint block and in any `authorize_*` helper the block calls.
+It skips checks inside conditionals, and an `authorize_any!` call with more than one permission requires none of them.
+The task fails when the remaining checks do not include every permission in `route_setting :authorization`.
+The entries in `config/authz/routes/permission_mismatch_todo.txt` existed before the check was added.
+Do not add entries to it.
 
 #### Common Patterns
 
@@ -119,10 +141,12 @@ Prefer to add your raw permissions to an existing assignable permission instead 
 wherever that makes sense. Assignable permissions are user-facing: each new one is displayed in the
 token creation UI, and its name is stored in the database for every token that selects it.
 If you remove or rename an assignable permission later, it is a breaking change, while a raw permission
-inside an existing assignable permission can be renamed or moved freely. Only create a new
+inside an existing assignable permission can be renamed freely. Moving a raw permission to another
+assignable permission changes what existing tokens can do. Only create a new
 assignable permission when the raw permissions represent a capability that users should be able to
-grant separately from the existing assignable permissions for that resource. For the impact of each
-kind of change, see
+grant separately from the existing assignable permissions for that resource.
+For the criteria, see [Choose the granularity](assignable_permissions.md#choose-the-granularity).
+For the impact of each kind of change, see
 [Maintaining Assignable Permissions](assignable_permissions.md#maintaining-assignable-permissions).
 
 Follow the instructions in the [Assignable Permissions](assignable_permissions.md) documentation to create or update assignable permission YAML files.
@@ -148,7 +172,8 @@ end
 | `boundaries` | Alternative to `boundary_type` for endpoints supporting multiple boundaries (see below) |
 | `boundary` | Alternative to `boundary_type` for endpoints where the boundary cannot be determined through standard parameter lookup. A callable object (proc, lambda, or method) that returns the boundary object |
 | `skip_granular_token_authorization` | Optional. A symbol naming the reason why granular PATs can access the endpoint without requiring specific permissions, for example `:public_endpoint` (see below) |
-| `todo` | Optional. A non-empty string (an issue link or a short reason) that defers a decision on granular token authorization. While present, granular PATs are denied access to the endpoint (see below) |
+| `todo` | Optional. Set to `true` to defer a decision on granular token authorization. While present, granular PATs are denied access to the endpoint. Requires disabling the `Gitlab/Authz/AvoidGranularTokenTodo` cop (see below) |
+| `assignable_when` | Optional. An array of conditions the endpoint enforces on the current user, for example `[:admin]` for endpoints behind `authenticated_as_admin!`. Applies to every boundary type declared by the endpoint. The validation task requires the endpoint tags and the assignable permission's [`assignable_when` conditions](assignable_permissions.md#conditionally-assignable-permissions) to stay consistent (see below) |
 
 Example with custom `boundary_param`:
 
@@ -189,8 +214,19 @@ end
 When multiple boundaries are defined:
 
 - Each boundary in the array requires a `boundary_type` key and optionally a `boundary_param` key to specify which request parameter contains the boundary identifier
-- Every boundary that can be resolved from the request parameters is considered (`user` and `instance` boundaries always resolve)
+- Instead of `boundary_param`, a boundary can have a `boundary` callable when its object cannot be determined through standard parameter lookup
+- Every boundary that resolves is considered (`user` and `instance` boundaries always resolve)
 - The resolved boundaries are evaluated in priority order (`project` > `group` > `user` > `instance`) and access is granted when the token's scopes grant all required permissions on any one of them
+
+For example, applying a suggestion checks both the source and target projects of the merge request:
+
+```ruby
+route_setting :authorization, permissions: :apply_suggestion,
+  boundaries: [
+    { boundary: -> { find_suggestion&.noteable&.source_project }, boundary_type: :project },
+    { boundary: -> { find_suggestion&.noteable&.target_project }, boundary_type: :project }
+  ]
+```
 
 #### Skipping Granular Token Authorization
 
@@ -215,22 +251,50 @@ Adding this decorator ensures that all endpoints are explicitly covered by the a
 
 #### Deferring Granular Token Authorization
 
-Use `todo` when you add an endpoint but have not yet decided how granular token authorization should work for it. Unlike `skip_granular_token_authorization`, which lets granular PATs through without a permission check, `todo` denies granular PATs while keeping the endpoint covered by the validation task. Legacy personal access tokens are unaffected.
+Decide how granular token authorization works for an endpoint when you add it. If the decision has to wait, use `todo`. Unlike `skip_granular_token_authorization`, which lets granular PATs through without a permission check, `todo` denies granular PATs while keeping the endpoint covered by the validation task. Legacy personal access tokens are unaffected.
+
+The `Gitlab/Authz/AvoidGranularTokenTodo` RuboCop cop flags every `todo` marker. To add one, set `todo` to `true` and disable the cop on the same line. As the reason, link an open work item that tracks choosing the permission:
 
 ```ruby
-route_setting :authorization, todo: 'https://gitlab.com/gitlab-org/gitlab/-/issues/123456'
+route_setting :authorization, todo: true # rubocop:disable Gitlab/Authz/AvoidGranularTokenTodo -- https://gitlab.com/gitlab-org/gitlab/-/work_items/123456
 post 'assignments' do
   # endpoint implementation
 end
 ```
 
-The value must be a non-empty string, such as an issue link or a short reason. A blank value is treated as missing authorization and the validation task fails.
+Any other `todo` value, such as a string, fails the validation task.
+
+When you disable the cop, Danger asks an Authorization approver to review the merge request. Link a work item that stays open until the endpoint has a permission, not the issue for the endpoint itself, so the follow-up is not lost when that issue closes.
 
 A granular PAT that calls the endpoint receives a `403 Forbidden` response, because the authorization service finds no permissions to check. Replace `todo` with `permissions` and a `boundary_type` (or `skip_granular_token_authorization`) once you decide how the endpoint should behave.
+
+#### Tagging Conditionally Available Endpoints
+
+When an endpoint restricts access beyond membership, for example with
+`authenticated_as_admin!`, tag it with `assignable_when` so the restriction is
+visible to the permissions tooling:
+
+```ruby
+route_setting :authorization, permissions: :read_audit_event, boundary_type: :instance, assignable_when: [:admin]
+get 'audit_events' do
+  # endpoint requires authenticated_as_admin!
+end
+```
+
+The tag describes the restriction; it does not enforce it. The endpoint must
+still perform the check at request time.
+
+The validation task checks these tags against the conditions declared in
+the assignable permission YAML file. For more information, see
+[Conditionally Assignable Permissions](assignable_permissions.md#conditionally-assignable-permissions).
+To tag GraphQL types and mutations, see
+[Tag conditionally available types and mutations](graphql_implementation_guide.md#tag-conditionally-available-types-and-mutations).
 
 #### Allowing Access on Publicly Visible Resources
 
 Permissions listed in `config/authz/roles/public_anonymous.yml` are granted to a fine-grained PAT, even one without a matching scope, when the target Project or Group is publicly visible and the relevant feature is enabled. This mirrors the access an anonymous caller has on the same resource: `Authz::BoundaryPolicy` grants a permission on the boundary whenever `Users::Anonymous` is allowed that same permission on the underlying Project or Group.
+
+A request admitted only this way is served as anonymous, even when the token's user is a member who could see more. In REST, `current_user` returns `nil` for the request, and an endpoint that requires authentication denies it with `insufficient_granular_scope` instead of `401 Unauthorized`. In GraphQL, `context[:current_user]` is `nil` for the object the token reached this way and everything resolved below it. Logs and activity tracking still record the token's user.
 
 To opt a permission into this behavior, add it under the matching boundary (`project:` or `group:`) in `config/authz/roles/public_anonymous.yml`:
 
@@ -252,12 +316,19 @@ group:
 
 The bypass is gated to `:project` and `:group` boundaries. `:user` and `:instance` boundaries do not consult `public_anonymous.yml`.
 
+Other callers of `Authz::Tokens::AuthorizeGranularScopesService` read as the token's user. They include web requests authenticated with a token instead of a session (feeds, calendars, design images), Action Cable channels, and MCP tools. For them, the service returns an error for a request that only the bypass admitted. A caller passes `allow_public_access: true` only when one of these is true:
+
+- It serves the request as anonymous, as REST and GraphQL do.
+- It returns the same data to every reader, such as a Git, LFS, repository archive, or release link download that anonymous users could make.
+
+This option is unrelated to the job token setting `allow_public_access_for_enabled_project_features`.
+
 **Important Notes:**
 
-- Add the decorator to **every endpoint** individually, even if multiple endpoints use the same permission
-- The decorator goes **immediately before** the HTTP method definition (`get`, `post`, `put`, `delete`)
+- Add the decorator to every endpoint individually, even if multiple endpoints use the same permission
+- The decorator goes immediately before the HTTP method definition (`get`, `post`, `put`, `delete`)
 - Use the exact permission name (symbol) defined in your YAML files
-- Use `boundary_type` or `boundary` for single-boundary endpoints; use `boundaries` array for multi-boundary endpoints
+- Use `boundary_type` or `boundary` for single-boundary endpoints. Use the `boundaries` array for multi-boundary endpoints
 - Use `skip_granular_token_authorization` exclusively for endpoints that are unauthenticated or authenticate by other means than a personal access token. Never use it to bypass permission checks on an endpoint that accepts PAT authentication
 
 ### Step 6: Add Authorization Tests
@@ -274,8 +345,7 @@ These tests verify that:
 - Users with the required permission granted in a granular PAT are allowed access
 - Users without the required permission are denied access with a 403 Forbidden response and proper error message (`insufficient_granular_scope`)
 - The authorization system correctly evaluates the granular scope against the endpoint's permission requirements
-- The feature flag `granular_personal_access_tokens` is properly enforced (denies access when disabled)
-- For `:project` and `:group` boundaries on public resources, the public-resource bypass mirrors a non-member request: a granular PAT without scope grants access to a GET endpoint exactly when a legacy non-member token does (which catches permissions missing from `public_anonymous.yml`), and never grants access through a non-GET endpoint
+- For `:project` and `:group` boundaries on public resources, a granular PAT without scope gets the same response as an anonymous request on a GET endpoint, for a non-member and for `user` (which catches permissions missing from `public_anonymous.yml` and responses that leak the member view), and never gets access through a non-GET endpoint
 
 #### Add Shared Examples for Each Endpoint
 
@@ -307,6 +377,32 @@ The "granting access" assertion expects a real success response, so supply valid
 sure any resource the request path references exists. Reuse the `let` definitions and setup of the
 `describe` block that already tests the endpoint, and place the shared example inside that block.
 
+The comparison with an anonymous request runs only when `boundary_object` is a public
+project or group. The shared example skips it on a private or internal one. Your `describe` block
+might use a private project or group. If anonymous users can reach the `GET` endpoint on a public
+one, add a second invocation with a public `boundary_object`. Without it, a permission missing
+from `public_anonymous.yml` fails no spec:
+
+```ruby
+context 'when the project is public' do
+  before do
+    project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+  end
+
+  it_behaves_like 'authorizing granular token permissions', :read_pipeline_job do
+    let(:boundary_object) { project }
+    let(:request) do
+      get api("/projects/#{project.id}/pipelines/#{pipeline.id}/jobs", personal_access_token: pat)
+    end
+  end
+end
+```
+
+If the comparison fails because only the anonymous request succeeds, check the
+[opt-in criteria](#allowing-access-on-publicly-visible-resources) before you add the permission to
+`public_anonymous.yml`. The role also grants the permission to anonymous users.
+If the permission does not meet the criteria, raise it with your reviewer instead.
+
 #### Boundary Object Mapping
 
 The `boundary_object` must match the `boundary_type`:
@@ -318,7 +414,7 @@ The `boundary_object` must match the `boundary_type`:
 | `:user` | `:user` |
 | `:instance` | `:instance` |
 
-**Important:** When the boundary object is a `:project` or `:group`, the `user` must be a member of that namespace (project or group) for the authorization to be granted. Always define `user`, even for `:user` and `:instance` boundaries, because the legacy token context creates an admin-mode token for that user.
+**Important:** When the boundary object is a `:project` or `:group`, the `user` must have access to that namespace (project or group) for the authorization to be granted. Always define `user`, even for `:user` and `:instance` boundaries, because the legacy token context creates an admin-mode token for that user.
 
 ### Step 7: Manual Validation
 
@@ -331,9 +427,6 @@ Use this if you want to test your endpoint and permissions in a Rails console be
 In Rails console, create a granular PAT for a user and copy a URL to test the endpoint with the token:
 
 ```ruby
-# Enable feature flag
-Feature.enable(:granular_personal_access_tokens)
-
 user = User.human.first
 
 # Create granular token
@@ -386,7 +479,5 @@ IO.popen('pbcopy', 'w') { |f| f.puts "curl \"http://#{Gitlab.host_with_port}/api
    - A permission in a decorator is not part of any assignable permission.
    - The decorator's boundary types don't match the assignable permission's `boundaries`.
    - A skip reason is not defined in `lib/tasks/gitlab/permissions/routes/skip_reasons.rb`.
-   - An endpoint's permission has no authorization test. Each endpoint declaration needs its own
-     test per boundary type. Routes generated from a single declaration (for example, a shared
-     concern mounted at both instance and project level) count as one endpoint.
+   - The `assignable_when` conditions do not match the tags on the code using the permission.
    - The generated reference documentation is out of date.

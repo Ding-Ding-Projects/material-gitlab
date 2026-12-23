@@ -19,7 +19,13 @@ module Namespaces
     def by_search(groups)
       return groups unless params[:search].present?
 
-      groups.search(params[:search], include_parents: params[:parent].blank?)
+      groups.search(params[:search], include_parents: search_include_parents?)
+    end
+
+    # Callers that searched the relation themselves before moving the term into the finder
+    # pass false, to keep matching only a group's own path and name.
+    def search_include_parents?
+      params.fetch(:search_include_parents, params[:parent].blank?)
     end
 
     def skip_groups(groups)
@@ -39,7 +45,7 @@ module Namespaces
     def sort(groups)
       return groups.order_id_desc unless params[:sort]
 
-      if params[:sort] == :similarity
+      if params[:sort].to_s == 'similarity'
         return groups.sorted_by_similarity_desc(params[:search]) if can_sort_by_similarity?
 
         return groups.order_id_desc
@@ -57,6 +63,12 @@ module Namespaces
       levels & Gitlab::VisibilityLevel.levels_for_user(current_user, include_private: true)
     end
     strong_memoize_attr :visibility_levels
+
+    def public_or_internal_only?
+      return false unless visibility_levels.present?
+
+      (visibility_levels - [::Gitlab::VisibilityLevel::PUBLIC, ::Gitlab::VisibilityLevel::INTERNAL]).empty?
+    end
 
     def by_visibility(groups)
       return groups unless visibility_levels

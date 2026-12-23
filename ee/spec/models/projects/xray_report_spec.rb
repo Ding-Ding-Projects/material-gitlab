@@ -29,6 +29,11 @@ RSpec.describe Projects::XrayReport, feature_category: :code_suggestions do
     it '.for_project' do
       expect(described_class.for_project(project)).to contain_exactly(xray_report)
     end
+
+    it '.excluding_langs' do
+      expect(described_class.excluding_langs(%w[ruby])).to contain_exactly(xray_report)
+      expect(described_class.excluding_langs([])).to contain_exactly(xray_report_ruby, xray_report)
+    end
   end
 
   describe '#libs' do

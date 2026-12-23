@@ -6,13 +6,15 @@ RSpec.describe RemoteMirrorNotificationWorker, :mailer, feature_category: :sourc
   let_it_be_with_reload(:project) { create(:project, :remote_mirror) }
   let_it_be(:mirror, freeze: false) { project.remote_mirrors.first }
 
+  subject(:worker) { described_class.new }
+
   describe '#perform' do
     it 'calls NotificationService#remote_mirror_update_failed when the mirror exists' do
       mirror.update_column(:last_error, "There was a problem fetching")
 
       expect(NotificationService).to receive_message_chain(:new, :remote_mirror_update_failed)
 
-      subject.perform(mirror.id)
+      worker.perform(mirror.id)
 
       expect(mirror.reload.error_notification_sent?).to be_truthy
     end
@@ -20,13 +22,13 @@ RSpec.describe RemoteMirrorNotificationWorker, :mailer, feature_category: :sourc
     it 'does nothing when the mirror has no errors' do
       expect(NotificationService).not_to receive(:new)
 
-      subject.perform(mirror.id)
+      worker.perform(mirror.id)
     end
 
     it 'does nothing when the mirror does not exist' do
       expect(NotificationService).not_to receive(:new)
 
-      subject.perform(non_existing_record_id)
+      worker.perform(non_existing_record_id)
     end
 
     it 'does nothing when a notification has already been sent' do
@@ -37,7 +39,7 @@ RSpec.describe RemoteMirrorNotificationWorker, :mailer, feature_category: :sourc
 
       expect(NotificationService).not_to receive(:new)
 
-      subject.perform(mirror.id)
+      worker.perform(mirror.id)
     end
   end
 end

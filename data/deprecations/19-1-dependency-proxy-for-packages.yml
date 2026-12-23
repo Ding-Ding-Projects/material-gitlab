@@ -19,4 +19,4 @@
     **Action required:** Migrate your package manager configuration from the Dependency Proxy for packages endpoints to the Maven virtual registry. See the [Maven virtual registry documentation](https://docs.gitlab.com/user/packages/virtual_registry/maven/) for setup instructions.
 
   tiers: [Premium, Ultimate]
-  documentation_url: https://docs.gitlab.com/ee/user/packages/dependency_proxy/
+  documentation_url: https://docs.gitlab.com/user/packages/dependency_proxy/

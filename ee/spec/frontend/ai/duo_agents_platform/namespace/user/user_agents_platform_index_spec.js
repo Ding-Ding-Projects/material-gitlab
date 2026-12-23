@@ -7,10 +7,15 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import DuoAgentsPlatformIndex from 'ee/ai/duo_agents_platform/pages/index/duo_agents_platform_index.vue';
 import { createAlert } from '~/alert';
-import { mockAgentFlowEdges } from '../../../mocks';
+import { mockAgentFlowEdges } from 'ee_jest/ai/mocks';
+import {
+  saveSessionsQueryVariables,
+  getSessionsQueryVariables,
+} from 'ee/ai/duo_agents_platform/utils/sessions_query_state';
 
 Vue.use(VueApollo);
 jest.mock('~/alert');
+jest.mock('ee/ai/duo_agents_platform/utils/sessions_query_state');
 
 describe('UserAgentsPlatformIndex', () => {
   let wrapper;
@@ -47,6 +52,7 @@ describe('UserAgentsPlatformIndex', () => {
 
   beforeEach(() => {
     getUserAgentFlowsHandler.mockResolvedValue(mockUserAgentFlowsResponse);
+    getSessionsQueryVariables.mockReturnValue(null);
   });
 
   it('passes correct props to DuoAgentsPlatformIndex', async () => {
@@ -54,6 +60,7 @@ describe('UserAgentsPlatformIndex', () => {
 
     expect(findIndexComponent().props()).toMatchObject({
       initialSort: 'UPDATED_DESC',
+      showProjectFilter: true,
       hasInitialWorkflows: expect.any(Boolean),
       isLoadingWorkflows: expect.any(Boolean),
       workflows: expect.any(Array),
@@ -234,6 +241,81 @@ describe('UserAgentsPlatformIndex', () => {
       await waitForPromises();
 
       expect(getUserAgentFlowsHandler).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('pagination state preservation', () => {
+    describe('when a previous mount saved variables for the user-scoped view', () => {
+      beforeEach(async () => {
+        getSessionsQueryVariables.mockReturnValue({
+          sort: 'CREATED_ASC',
+          pagination: { first: null, after: null, before: 'cursor123', last: 20 },
+          filters: { statusGroup: 'ACTIVE' },
+        });
+
+        await createWrapper();
+      });
+
+      it('looks up the saved variables using the user-scoped key', () => {
+        expect(getSessionsQueryVariables).toHaveBeenCalledWith('user');
+      });
+
+      it('queries using the saved sort, pagination and filters', () => {
+        expect(getUserAgentFlowsHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sort: 'CREATED_ASC',
+            first: null,
+            after: null,
+            before: 'cursor123',
+            last: 20,
+            statusGroup: 'ACTIVE',
+          }),
+        );
+      });
+
+      it('passes the saved filters down so the search bar shows them', () => {
+        expect(findIndexComponent().props('initialFilters')).toEqual({ statusGroup: 'ACTIVE' });
+      });
+    });
+
+    describe('when nothing was saved for the user-scoped view', () => {
+      beforeEach(async () => {
+        await createWrapper();
+      });
+
+      it('queries using the default sort and first page', () => {
+        expect(getUserAgentFlowsHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sort: 'UPDATED_DESC',
+            first: 20,
+            after: null,
+            before: null,
+            last: null,
+          }),
+        );
+      });
+    });
+
+    describe('when query variables are updated', () => {
+      beforeEach(async () => {
+        await createWrapper();
+
+        findIndexComponent().vm.$emit('query-variables-updated', {
+          sort: 'CREATED_ASC',
+          pagination: { first: null, after: null, before: 'cursor456', last: 20 },
+          filters: { statusGroup: 'FINISHED' },
+          updatedAfter: null,
+        });
+        await waitForPromises();
+      });
+
+      it('saves them against the user-scoped key so a later mount can restore them', () => {
+        expect(saveSessionsQueryVariables).toHaveBeenCalledWith('user', {
+          sort: 'CREATED_ASC',
+          pagination: { first: null, after: null, before: 'cursor456', last: 20 },
+          filters: { statusGroup: 'FINISHED' },
+        });
+      });
     });
   });
 });

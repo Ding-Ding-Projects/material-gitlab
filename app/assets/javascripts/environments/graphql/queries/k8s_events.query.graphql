@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 query getK8sEvents(
   $configuration: K8sDashboardConfig
   $involvedObjectName: String

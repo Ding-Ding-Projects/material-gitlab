@@ -10,8 +10,6 @@ module Gitlab
 
         include StageMethods
 
-        # client - An instance of Gitlab::GithubImport::Client.
-        # project - An instance of Project.
         def import(client, project)
           return move_to_next_stage(project, {}) unless import_collaborators?(project)
 

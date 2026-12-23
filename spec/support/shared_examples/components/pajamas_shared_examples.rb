@@ -8,7 +8,7 @@ end
 
 RSpec.shared_examples 'it does not render help text' do
   it 'does not render help text' do
-    expect(page).not_to have_css('[data-testid="pajamas-component-help-text"]')
+    expect(page).to have_no_css('[data-testid="pajamas-component-help-text"]')
   end
 end
 

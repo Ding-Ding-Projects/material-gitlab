@@ -99,7 +99,7 @@ RSpec.describe Banzai::Filter::SyntaxHighlightFilter, feature_category: :markdow
     include_examples "XSS prevention", "gnuplot"
   end
 
-  context "languages that should be passed through" do
+  context "for languages that should be passed through" do
     %w[math mermaid plantuml suggestion].each do |lang|
       context "when #{lang} is specified" do
         it "highlights as plaintext but with the correct language attribute and class" do

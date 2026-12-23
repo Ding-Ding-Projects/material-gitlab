@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Tasks::Gitlab::Nav::VariantGenerator, feature_category: :navigation do
   let(:generator) { described_class.new(dumper: nil) }

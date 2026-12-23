@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::SecretsController, type: :request, feature_category: :secrets_management do
+RSpec.describe Projects::SecretsController, feature_category: :secrets_management do
   let_it_be(:developer) { create(:user) }
   let_it_be(:reporter) { create(:user, :with_namespace) }
   let_it_be(:guest) { create(:user) }
@@ -11,7 +11,7 @@ RSpec.describe Projects::SecretsController, type: :request, feature_category: :s
   let_it_be_with_reload(:secrets_manager) { build(:project_secrets_manager, project: project) }
 
   shared_examples 'renders the project secrets index template' do
-    it do
+    it 'responds with ok and renders projects/secrets/index' do
       subject
 
       expect(response).to have_gitlab_http_status(:ok)
@@ -20,22 +20,10 @@ RSpec.describe Projects::SecretsController, type: :request, feature_category: :s
   end
 
   shared_examples 'returns a "not found" response' do
-    it do
+    it 'responds with not found' do
       subject
 
       expect(response).to have_gitlab_http_status(:not_found)
-    end
-  end
-
-  # Stub the effective-capabilities service to return the given read value.
-  # Used to isolate controller tests from live OpenBao calls.
-  def stub_read_capability(read:)
-    allow_next_instance_of(
-      SecretsManagement::UserPermissions::ProjectEffectiveCapabilitiesService
-    ) do |svc|
-      allow(svc).to receive(:execute).and_return(
-        { 'read_metadata' => read, 'create' => false, 'update' => false, 'delete' => false }
-      )
     end
   end
 
@@ -50,36 +38,41 @@ RSpec.describe Projects::SecretsController, type: :request, feature_category: :s
     end
 
     before do
-      # SM availability requires (FF AND enrollment); the entitlement-aware
-      # policy also requires an entitled namespace. Enroll + entitle by default
-      # so positive-path tests are reachable. Negative-path tests override the
-      # FF, license, or enrollment as needed.
-      stub_feature_flags(secrets_manager: project)
+      # SM availability requires enrollment; the entitlement-aware policy also
+      # requires an entitled namespace. Enroll + entitle by default so positive-path
+      # tests are reachable. Negative-path tests override the license or enrollment.
       enroll_instance_in_secrets_manager
     end
 
     context 'when all conditions are met' do
       before do
         stub_licensed_features(native_secrets_management: true)
-        stub_read_capability(read: true)
         sign_in(reporter)
       end
 
       it_behaves_like 'renders the project secrets index template'
 
-      it 'pushes :secrets_manager_paid_experience scoped to the root ancestor group' do
-        stub_feature_flags(secrets_manager_paid_experience: group)
+      # The resolvers check the flag for the project, so the frontend must agree with them.
+      it 'pushes the CI/CD variable import flag for the project' do
+        stub_feature_flags(secrets_manager_ci_variables_migration_phase1: project)
 
         request
 
-        expect(response.body).to have_pushed_frontend_feature_flags(secretsManagerPaidExperience: true)
+        expect(response.body).to have_pushed_frontend_feature_flags(secretsManagerCiVariablesMigrationPhase1: true)
+      end
+
+      it 'pushes the CI/CD variable import flag as off when it is off' do
+        stub_feature_flags(secrets_manager_ci_variables_migration_phase1: false)
+
+        request
+
+        expect(response.body).to have_pushed_frontend_feature_flags(secretsManagerCiVariablesMigrationPhase1: false)
       end
     end
 
     context 'when user has a role higher than reporter' do
       before do
         stub_licensed_features(native_secrets_management: true)
-        stub_read_capability(read: true)
         sign_in(developer)
       end
 
@@ -88,27 +81,12 @@ RSpec.describe Projects::SecretsController, type: :request, feature_category: :s
 
     it_behaves_like 'dismisses the secrets manager nav badge on view' do
       let(:secrets_container) { project }
-
-      # check_read_capability! now gates the page, so grant read to render it.
-      before do
-        stub_read_capability(read: true)
-      end
     end
 
     context 'when user is not Reporter+' do
       before do
         stub_licensed_features(native_secrets_management: true)
         sign_in(guest)
-      end
-
-      it_behaves_like 'returns a "not found" response'
-    end
-
-    context 'when feature flag is disabled' do
-      before do
-        stub_licensed_features(native_secrets_management: true)
-        stub_feature_flags(secrets_manager: false)
-        sign_in(reporter)
       end
 
       it_behaves_like 'returns a "not found" response'
@@ -133,27 +111,9 @@ RSpec.describe Projects::SecretsController, type: :request, feature_category: :s
       it_behaves_like 'returns a "not found" response'
     end
 
-    context 'when the paid experience is disabled' do
-      # Exercises the legacy "provisioned and active" gate (the flag defaults to enabled in tests).
-      before do
-        stub_feature_flags(secrets_manager_paid_experience: false)
-        stub_licensed_features(native_secrets_management: true)
-        sign_in(reporter)
-      end
-
-      context 'when secrets manager is not active' do
-        before do
-          secrets_manager.update!(status: SecretsManagement::ProjectSecretsManager::STATUSES[:deprovisioning])
-        end
-
-        it_behaves_like 'returns a "not found" response'
-      end
-    end
-
-    context 'when the paid experience is enabled' do
+    context 'with an entitlement' do
       before do
         stub_licensed_features(native_secrets_management: true)
-        stub_read_capability(read: true)
         sign_in(reporter)
       end
 
@@ -187,9 +147,6 @@ RSpec.describe Projects::SecretsController, type: :request, feature_category: :s
         it_behaves_like 'renders the project secrets index template'
       end
 
-      # While provisioning is in flight the user auth mount does not yet exist
-      # in OpenBao, so `check_read_capability!` skips the check and the page
-      # renders so the user can observe progress.
       context 'when the secrets manager is provisioning' do
         before do
           secrets_manager.update!(status: SecretsManagement::ProjectSecretsManager::STATUSES[:provisioning])
@@ -198,19 +155,6 @@ RSpec.describe Projects::SecretsController, type: :request, feature_category: :s
 
         it_behaves_like 'renders the project secrets index template'
       end
-    end
-
-    # Covers both no read grant and OpenBao unreachable: the service fails
-    # closed to read: false, so the controller renders 404 either way. The
-    # unreachable-resolves-to-false behavior is covered in the service specs.
-    context 'when the user has no effective OpenBao READ capability' do
-      before do
-        stub_licensed_features(native_secrets_management: true)
-        stub_read_capability(read: false)
-        sign_in(reporter)
-      end
-
-      it_behaves_like 'returns a "not found" response'
     end
   end
 end

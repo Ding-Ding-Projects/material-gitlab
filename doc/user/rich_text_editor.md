@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Rich text editor
 ---
 
@@ -45,14 +45,14 @@ To track work on adding the rich text editor to more places across GitLab, see
 Use the rich text editor to edit descriptions, wiki pages, add comments.
 
 To switch to the rich text editor: In a text box, in the lower-left corner, select
-**Switch to rich text editing**.
+{{< ui text="Switch to rich text editing" >}}.
 
 ## Switch to the plain text editor
 
 If you want to enter Markdown source in the text box, return to using the plain text editor.
 
 To switch to the plain text editor: In a text box, in the lower-left corner, select
-**Switch to plain text editing**.
+{{< ui text="Switch to plain text editing" >}}.
 
 ![A text editor in rich text editing mode with the "Switch to plain text editing" text box in the lower-left](img/rich_text_editor_01_v16_2.png)
 
@@ -80,6 +80,7 @@ Supported input rules:
 | `* List item`, or<br> `- List item`, or<br> `+ List item` | Unordered list       |
 | `1. List item`                                            | Numbered list        |
 | `<details>`                                               | Collapsible section  |
+{.sortable}
 
 ## Tables
 
@@ -90,7 +91,7 @@ list items, diagrams (or even another table!) in table cells.
 
 To insert a table:
 
-1. Select **Insert table** {{< icon name="table" >}}.
+1. Select {{< ui text="Insert table" >}} {{< icon name="table" >}}.
 1. From the dropdown list, select the dimensions of the new table.
 
 ![A table size selector with 3 rows and 3 columns.](img/rich_text_editor_02_v16_2.png)
@@ -112,7 +113,41 @@ To merge selected cells into one:
 1. Select multiple cells - select one and drag your cursor.
 1. In the upper-right corner of a cell, select the chevron {{< icon name="chevron-down" >}} > **Merge N cells**.
 
-To split merged cells: In the upper-right corner of a cell, select the chevron {{< icon name="chevron-down" >}} > **Split cell**.
+To split merged cells: In the upper-right corner of a cell, select the chevron {{< icon name="chevron-down" >}} > {{< ui text="Split cell" >}}.
+
+### Paste into a table cell
+
+{{< history >}}
+
+- Table menu paste actions [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/627112) in GitLab 19.4.
+- Keyboard shortcut for pasting into a table cell [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/627699) in GitLab 19.4.
+
+{{< /history >}}
+
+When you press <kbd>Control</kbd>+<kbd>V</kbd> (or <kbd>Command</kbd>+<kbd>V</kbd> on macOS),
+GitLab merges the copied cells into the table by default.
+
+To choose how the content is pasted:
+
+1. In the upper-right corner of the target cell, select the chevron
+   {{< icon name="chevron-down" >}}.
+1. Select one of these options:
+   - {{< ui text="ContentEditor|Paste into cell" >}}: Inserts the copied content at the cursor. A copied table becomes a
+     table nested inside the cell.
+   - {{< ui text="ContentEditor|Paste and merge into table" >}}: Distributes the copied cells across the table (default behavior).
+
+Each option also shows its keyboard shortcut next to its label.
+To paste a copied table as a nested table without opening the menu, place your cursor in a table cell.
+Then press <kbd>Control</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>
+(or <kbd>Command</kbd>+<kbd>Option</kbd>+<kbd>V</kbd> on macOS).
+
+The first time you use either option, your browser might ask for permission to read your
+clipboard.
+
+> [!note]
+> On GitLab Self-Managed, the paste options and the keyboard shortcut are not available if your
+> instance is served over plain HTTP. These features require browser access to the clipboard, and
+> browsers allow that access only on pages served over HTTPS or from `localhost`.
 
 ## Insert diagrams
 
@@ -121,10 +156,70 @@ preview them live as you type the diagram code.
 
 To insert a diagram:
 
-1. In the top bar of a text box, select {{< icon name="plus" >}} **More options** and then **Mermaid diagram** or **PlantUML diagram**.
+1. In the editor toolbar, select {{< ui text="More options" >}} ({{< icon name="plus" >}}) >
+   {{< ui text="Mermaid diagram" >}} or {{< ui text="PlantUML diagram" >}}.
 1. Enter the code for your diagram. The diagram preview appears in the text box.
 
 ![A mermaid diagram preview in rich text editor with LR syntax creating a left to right flowchart](img/rich_text_editor_04_v16_2.png)
+
+## Add alt text to images and media
+
+Alt text describes images and media for people who use assistive technology, like a screen reader.
+For guidance on how to make your content accessible, see
+[Markdown and accessibility](markdown.md#markdown-and-accessibility).
+
+To add or edit the alt text of an image, video, or audio file:
+
+1. In the text box, select the image, video, or audio file.
+1. Select {{< ui text="Edit image description" >}}, {{< ui text="Edit video description" >}},
+   or {{< ui text="Edit audio description" >}} ({{< icon name="pencil" >}}).
+1. In {{< ui text="Alt text" >}}, enter a description.
+1. Select {{< ui text="Apply" >}}.
+
+## Embed external content
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231412) as an [experiment](../policy/development_stages_support.md#experiment) in GitLab 19.0 [with a feature flag](../administration/feature_flags/_index.md) named `allow_iframes_in_markdown`. Disabled by default.
+- Inserting embedded content from the editor toolbar [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/282443) in GitLab 19.6.
+- Option to turn a link into embedded content [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265667) in GitLab 19.6.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/596742) in GitLab 19.7. Feature flag `allow_iframes_in_markdown` removed.
+
+{{< /history >}}
+
+Insert content, like a YouTube video or a Figma design, from an
+[embed provider](markdown.md#embedded-content) that your administrator allows.
+
+To embed content, paste the image Markdown or the `<iframe>` embed code from the provider.
+
+### From the editor toolbar
+
+To insert embedded content from the editor toolbar:
+
+1. In the editor toolbar, select {{< ui text="More options" >}} ({{< icon name="plus" >}}) >
+   {{< ui text="Embedded content" >}}.
+1. Complete the fields. {{< ui text="URL" >}} must be from an allowed embed provider.
+1. Select {{< ui text="Insert" >}}.
+
+### From a link
+
+If a link points to an allowed embed provider, you can turn it into embedded content.
+
+To turn a link into embedded content:
+
+1. In the text box, select the link.
+1. Select {{< ui text="Embed link" >}} ({{< icon name="live-preview" >}}).
+
+### Edit embedded content
+
+To resize embedded content, select it, then drag one of its corners.
+
+To change the URL or title of embedded content:
+
+1. Select the embedded content.
+1. Select {{< ui text="Edit embed URL and title" >}} ({{< icon name="pencil" >}}).
+1. Edit the {{< ui text="URL" >}} or {{< ui text="Title" >}}.
+1. Select {{< ui text="Apply" >}}.
 
 ## Related topics
 

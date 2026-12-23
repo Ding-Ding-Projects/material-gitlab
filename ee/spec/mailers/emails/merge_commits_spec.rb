@@ -11,7 +11,7 @@ RSpec.describe Emails::MergeCommits, feature_category: :compliance_management do
   let_it_be(:current_user) { create(:user, email: "current@email.com", name: 'www.example.com') }
   let_it_be(:group) { create(:group, name: 'Kombucha lovers') }
   let_it_be(:project) do
-    create(:project, :repository, namespace: group, name: 'Starter kit', maintainers: current_user)
+    create(:project, namespace: group, name: 'Starter kit', maintainers: current_user)
   end
 
   describe '#merge_requests_csv_email' do
@@ -35,15 +35,15 @@ RSpec.describe Emails::MergeCommits, feature_category: :compliance_management do
       Regexp.new(format(expected_text, group_name: group_name_with_link))
     end
 
-    subject do
+    subject(:email) do
       travel_to frozen_time do
         Notify.merge_commits_csv_email(current_user, group, csv_data, filename)
       end
     end
 
-    it { expect(subject.subject).to eq("#{group.name} | #{Date.current.iso8601} Chain of custody export") }
-    it { expect(subject.to).to contain_exactly(current_user.notification_email_for(project.group)) }
-    it { expect(subject.text_part.to_s).to match(expected_plain_text) }
-    it { expect(subject.html_part.to_s).to match(expected_html_text) }
+    it { expect(email.subject).to eq("#{group.name} | #{Date.current.iso8601} Chain of custody export") }
+    it { expect(email.to).to contain_exactly(current_user.notification_email_for(project.group)) }
+    it { expect(email.text_part.to_s).to match(expected_plain_text) }
+    it { expect(email.html_part.to_s).to match(expected_html_text) }
   end
 end

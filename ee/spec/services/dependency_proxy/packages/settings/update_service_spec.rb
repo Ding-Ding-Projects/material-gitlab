@@ -85,10 +85,8 @@ RSpec.describe DependencyProxy::Packages::Settings::UpdateService, :aggregate_fa
 
         context 'with packages feature disabled in the project' do
           before do
-            # package registry project setting lives in two locations:
-            # project.project_feature.package_registry_access_level and project.packages_enabled.
-            # Both are synced with callbacks. Here for test setup, we need to make sure that
-            # both are properly set.
+            # The package registry setting lives in project_feature.package_registry_access_level
+            # and packages_enabled, synced by callbacks. Set both for test setup.
             project.update!(package_registry_access_level: 'disabled', packages_enabled: false)
           end
 

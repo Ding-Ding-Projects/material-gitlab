@@ -45,6 +45,14 @@ RSpec.describe 'Destroy a Maven upstream cache', :sidekiq_inline, feature_catego
     stub_licensed_features(packages_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :purge_maven_virtual_registry_upstream_cache do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { upstream_cache_delete_mutation }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   shared_examples 'returning error message' do
     let(:error_msg) do
       "The resource that you are attempting to access does " \

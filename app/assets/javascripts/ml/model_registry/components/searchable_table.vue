@@ -1,5 +1,5 @@
 <script>
-import { GlKeysetPagination, GlTooltip } from '@gitlab/ui';
+import { GlKeysetPagination } from '@gitlab/ui';
 import RegistrySearch from '~/vue_shared/components/registry/registry_search.vue';
 import { GRAPHQL_PAGE_SIZE, LIST_KEY_CREATED_AT } from '~/ml/model_registry/constants';
 import { queryToObject, setUrlParams, updateHistory } from '~/lib/utils/url_utility';
@@ -13,14 +13,10 @@ export default {
     LoadOrErrorOrShow,
     GlKeysetPagination,
   },
-  directives: {
-    GlTooltip,
-  },
   props: {
     table: {
       type: Object,
       required: true,
-      default: null,
     },
     items: {
       type: Array,
@@ -145,7 +141,7 @@ export default {
     />
     <load-or-error-or-show :is-loading="isLoading" :error-message="errorMessage">
       <component :is="table" v-if="items.length" :items="items" data-testid="dynamicTable" />
-      <slot v-else name="empty-state"></slot>
+      <slot v-else name="empty-state" />
       <gl-keyset-pagination
         v-if="pageInfo.hasPreviousPage || pageInfo.hasNextPage"
         v-bind="pageInfo"

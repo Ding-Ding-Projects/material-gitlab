@@ -1,7 +1,6 @@
 ---
 Performance/ActiveRecordSubtransactionMethods:
   Exclude:
-    - 'app/controllers/search_controller.rb'
     - 'app/models/application_record.rb'
     - 'app/models/ci/external_pull_request.rb'
     - 'app/models/ci/ref.rb'
@@ -30,7 +29,6 @@ Performance/ActiveRecordSubtransactionMethods:
     - 'ee/app/models/ee/plan.rb'
     - 'ee/app/models/elastic/index_setting.rb'
     - 'ee/app/models/gitlab_subscription.rb'
-    - 'ee/app/services/boards/user_preferences/update_service.rb'
     - 'ee/app/services/security/store_scan_service.rb'
     - 'ee/db/fixtures/production/027_plans.rb'
     - 'ee/lib/search/elastic/indexer.rb'

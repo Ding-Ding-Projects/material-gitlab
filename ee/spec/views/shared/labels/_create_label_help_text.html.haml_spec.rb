@@ -26,14 +26,14 @@ RSpec.describe 'app/views/shared/labels/_create_label_help_text.html.haml' do
       it 'does not display scoped labels hint' do
         render 'shared/labels/create_label_help_text'
 
-        expect(rendered).not_to have_content 'scoped label'
+        expect(rendered).to have_no_content 'scoped label'
       end
     end
   end
 
   context 'for project label' do
     before do
-      project = create(:project)
+      project = build_stubbed(:project)
       @label = project.labels.new
     end
 
@@ -42,7 +42,7 @@ RSpec.describe 'app/views/shared/labels/_create_label_help_text.html.haml' do
 
   context 'for group label' do
     before do
-      group = create(:group)
+      group = build_stubbed(:group)
       @label = group.labels.new
     end
 

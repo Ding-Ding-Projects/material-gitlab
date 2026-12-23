@@ -80,7 +80,7 @@ export default {
       </template>
 
       <template #description>
-        <slot name="sub-header"></slot>
+        <slot name="sub-header" />
         <div v-if="metadataSlots.length > 0" class="gl-flex gl-flex-wrap gl-items-center">
           <template v-if="!metadataLoading">
             <div
@@ -88,7 +88,7 @@ export default {
               :key="metadataIndex"
               class="gl-mr-5 gl-flex gl-flex-wrap gl-items-center"
             >
-              <slot :name="row"></slot>
+              <slot :name="row" />
             </div>
           </template>
           <template v-else>
@@ -103,7 +103,7 @@ export default {
       </template>
 
       <template v-if="glSlots()['right-actions']" #actions>
-        <slot name="right-actions"></slot>
+        <slot name="right-actions" />
       </template>
     </page-heading>
 
@@ -122,6 +122,6 @@ export default {
       </span>
     </p>
 
-    <slot></slot>
+    <slot />
   </div>
 </template>

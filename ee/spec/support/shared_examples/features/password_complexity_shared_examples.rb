@@ -19,7 +19,7 @@ RSpec.shared_examples 'password complexity validations' do
       end
 
       it 'does not render any rule' do
-        expect(page).not_to have_selector('[data-testid="password-rule-text"]')
+        expect(page).to have_no_css('[data-testid="password-rule-text"]')
       end
     end
   end
@@ -36,11 +36,11 @@ RSpec.shared_examples 'password complexity validations' do
 
       it 'renders only basic rules' do
         basic_rules.each do |rule|
-          expect(page).to have_selector("[data-testid=\"password-#{rule}-status-icon\"]", count: 1)
+          expect(page).to have_css("[data-testid=\"password-#{rule}-status-icon\"]", count: 1)
         end
 
-        expect(page).to have_selector('[data-testid="status_created_borderless-icon"]', count: basic_rules.size)
-        expect(page).to have_selector('[data-testid="password-rule-text"]', count: basic_rules.size)
+        expect(page).to have_css('[data-testid="status_created_borderless-icon"]', count: basic_rules.size)
+        expect(page).to have_css('[data-testid="password-rule-text"]', count: basic_rules.size)
       end
     end
 
@@ -56,11 +56,11 @@ RSpec.shared_examples 'password complexity validations' do
 
       it 'shows basic rules and two complexity rules' do
         all_rules.each do |rule|
-          expect(page).to have_selector("[data-testid=\"password-#{rule}-status-icon\"]", count: 1)
+          expect(page).to have_css("[data-testid=\"password-#{rule}-status-icon\"]", count: 1)
         end
 
-        expect(page).to have_selector('[data-testid="status_created_borderless-icon"]', count: all_rules.size)
-        expect(page).to have_selector('[data-testid="password-rule-text"]', count: all_rules.size)
+        expect(page).to have_css('[data-testid="status_created_borderless-icon"]', count: all_rules.size)
+        expect(page).to have_css('[data-testid="password-rule-text"]', count: all_rules.size)
       end
     end
 
@@ -78,10 +78,10 @@ RSpec.shared_examples 'password complexity validations' do
 
         it 'does not show check for not matched rules' do
           all_rules.each do |rule|
-            expect(page).to have_selector("[data-testid=\"password-#{rule}-status-icon\"]", count: 1)
+            expect(page).to have_css("[data-testid=\"password-#{rule}-status-icon\"]", count: 1)
           end
 
-          expect(page).to have_selector(
+          expect(page).to have_css(
             '[data-testid="status_created_borderless-icon"]',
             count: complexity_rules.size
           )
@@ -94,17 +94,17 @@ RSpec.shared_examples 'password complexity validations' do
           let(:complexity_rules) { [:number, :symbol] }
 
           it 'highlights not matched rules' do
-            expect(page).to have_selector('[data-testid="close-icon"].gl-text-danger', count: 0)
-            expect(page).to have_selector('[data-testid="password-rule-text"].gl-text-danger', count: 0)
+            expect(page).to have_css('[data-testid="close-icon"].gl-text-danger', count: 0)
+            expect(page).to have_css('[data-testid="password-rule-text"].gl-text-danger', count: 0)
 
             click_button submit_button_selector
 
-            expect(page).to have_selector(
+            expect(page).to have_css(
               '[data-testid="close-icon"].gl-text-danger',
               count: complexity_rules.size
             )
 
-            expect(page).to have_selector(
+            expect(page).to have_css(
               '[data-testid="password-rule-text"].gl-text-danger',
               count: complexity_rules.size
             )

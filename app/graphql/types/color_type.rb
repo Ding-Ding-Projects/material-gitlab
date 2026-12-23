@@ -9,7 +9,7 @@ module Types
       For example: `#fefefe`.
     DESC
 
-    def self.coerce_input(value, ctx)
+    def self.coerce_input(value, _ctx)
       color = Gitlab::Color.of(value)
       raise GraphQL::CoercionError, 'Not a color' unless color.valid?
 
@@ -18,7 +18,7 @@ module Types
       raise GraphQL::CoercionError, e.message
     end
 
-    def self.coerce_result(value, ctx)
+    def self.coerce_result(value, _ctx)
       value.to_s
     end
   end

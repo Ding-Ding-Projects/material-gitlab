@@ -62,6 +62,20 @@ RSpec.describe Ai::Context::Dependencies::ConfigFiles::JavaGradle, feature_categ
     end
   end
 
+  it_behaves_like 'stopping at the library cap' do
+    let(:config_file_content) do
+      <<~CONTENT
+        dependencies {
+            implementation 'org.example:lib1:1.0'
+            implementation 'org.example:lib2:2.0'
+            implementation 'org.example:lib3:3.0'
+        }
+      CONTENT
+    end
+
+    let(:expected_formatted_lib_names) { ['lib1 (1.0)', 'lib2 (2.0)'] }
+  end
+
   it_behaves_like 'parsing an invalid dependency config file'
 
   describe '.matches?' do

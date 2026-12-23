@@ -6,12 +6,14 @@ module Security
     # vulnerabilities for a project which had been previously
     # detected by the same scanner, and marks them as resolved
     # on the default branch if they were not detected again.
-    # The report_type parameter is optional and currently only used
+    # The report_type parameter is optional and mostly used
     # in the context of the GitLab Sbom Vulnerability Scanner.
     # These scans create different types of vulnerabilities and
     # this service must take this criteria into account to avoid
     # marking vulnerabilities of other types as no longer detected
     # in some scenarios.
+    # An empty SARIF run passes every inferred type because one scan can
+    # cover earlier findings of more than one type.
     class MarkAsResolvedService
       include Gitlab::InternalEventsTracking
       include Gitlab::Utils::StrongMemoize
@@ -27,12 +29,17 @@ module Security
         new(...).execute
       end
 
-      def initialize(pipeline, scanner, ingested_ids, tracked_context, report_type = nil)
+      def initialize(
+        pipeline, scanner, ingested_ids, tracked_context, report_type = nil, full_secret_detection_scan: false,
+        reviewed_files: nil
+      )
         @pipeline = pipeline
         @scanner = scanner
         @ingested_ids = ingested_ids
         @tracked_context = tracked_context
         @report_type = report_type
+        @full_secret_detection_scan = full_secret_detection_scan
+        @reviewed_files = reviewed_files&.map { |file| normalize_path(file) }&.to_set
         @auto_resolved_count = 0
         @requires_statistics_refresh = false
       end
@@ -41,7 +48,7 @@ module Security
         return unless scanner
 
         vulnerabilities_to_process = vulnerability_reads.by_scanner(scanner)
-        # The report_type is only used with the GitLab Sbom Vulnerability Scanner. See https://gitlab.com/gitlab-org/gitlab/-/issues/516232
+        # The report_type is mostly used with the GitLab Sbom Vulnerability Scanner. See https://gitlab.com/gitlab-org/gitlab/-/issues/516232
         vulnerabilities_to_process = vulnerabilities_to_process.with_report_types(report_type) if report_type.present?
         vulnerabilities_to_process.each_batch(of: BATCH_SIZE) do |batch|
           if Security::VAC.disabled?(pipeline.project)
@@ -51,11 +58,7 @@ module Security
           end
         end
 
-        if scanner_for_container_scanning?
-          process_existing_cvs_vulnerabilities_for_container_scanning
-        elsif scanner_for_dependency_scanning?
-          process_existing_cvs_vulnerabilities_for_dependency_scanning
-        end
+        process_existing_cvs_vulnerabilities unless empty_sarif_run?
 
         update_vulnerability_statistics
       end
@@ -63,13 +66,15 @@ module Security
       private
 
       attr_accessor :auto_resolved_count
-      attr_reader :pipeline, :scanner, :ingested_ids, :report_type, :tracked_context
+      attr_reader :pipeline, :scanner, :ingested_ids, :report_type, :tracked_context, :full_secret_detection_scan,
+        :reviewed_files
 
       delegate :project, to: :scanner, private: true
       delegate :vulnerability_reads, to: :project, private: true
 
       def process_batch(batch)
         (batch.pluck_primary_key - ingested_ids).then do |missing_ids|
+          missing_ids = narrow_to_reviewed_files(missing_ids) if reviewed_files && missing_ids.present?
           next if missing_ids.blank?
 
           still_detected, no_longer_detected = Vulnerability
@@ -86,9 +91,38 @@ module Security
           mark_as_no_longer_detected(no_longer_detected) if no_longer_detected.present?
           auto_resolve(no_longer_detected + still_detected)
 
-          secret_detection = Vulnerability.secret_detection.id_in(missing_ids)
-          create_representation_information(no_longer_detected + secret_detection)
+          create_representation_information(no_longer_detected + removed_secret_detection_ids(missing_ids))
         end
+      end
+
+      def narrow_to_reviewed_files(candidate_ids)
+        only_in_reviewed_files(candidate_ids).tap do |kept_ids|
+          Gitlab::AppJsonLogger.info(
+            Labkit::Fields::CLASS_NAME => self.class.name,
+            message: 'Narrowed auto-resolve candidates to reviewed files',
+            Labkit::Fields::GL_PROJECT_ID => project.id,
+            scanner_external_id: scanner.external_id,
+            candidate_count: candidate_ids.size,
+            kept_count: kept_ids.size,
+            skipped_count: candidate_ids.size - kept_ids.size
+          )
+        end
+      end
+
+      def normalize_path(file)
+        file.to_s.delete_prefix('./').delete_prefix('/')
+      end
+
+      # @note A capped scan (e.g. BLSA) only reviews some files, so findings in other files must not be resolved.
+      def only_in_reviewed_files(vulnerability_ids)
+        # rubocop:disable CodeReuse/ActiveRecord -- context-specific
+        # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- Batch size of 1000
+        Vulnerabilities::Finding.by_vulnerability(vulnerability_ids)
+          .pluck(:vulnerability_id, Arel.sql("location->>'file'"))
+          # rubocop:enable CodeReuse/ActiveRecord
+          # rubocop:enable Database/AvoidUsingPluckWithoutLimit
+          .select { |_id, file| reviewed_files.include?(normalize_path(file)) }
+          .map(&:first)
       end
 
       def mark_as_no_longer_detected(vulnerability_ids)
@@ -117,7 +151,9 @@ module Security
       end
 
       def create_detection_transitions(vulnerability_ids)
-        findings = Vulnerabilities::Finding.by_vulnerability(vulnerability_ids)
+        findings = Vulnerabilities::Finding
+                     .by_vulnerability(vulnerability_ids)
+                     .select_detection_transition_columns
         ::Vulnerabilities::DetectionTransitions::InsertService.new(findings, detected: false).execute
       end
 
@@ -136,11 +172,32 @@ module Security
         end
       end
 
+      # A secret missing from a scan of only some commits (for example a push's commit range) may
+      # still be in the code, and flagging it as removed would redact its location.
+      def removed_secret_detection_ids(missing_ids)
+        return [] unless full_secret_detection_scan
+
+        Vulnerability.secret_detection.id_in(missing_ids)
+      end
+
       def create_representation_information(vulnerability_ids)
         return if vulnerability_ids.blank?
 
         vulnerabilities = Vulnerability.id_in(vulnerability_ids)
         CreateVulnerabilityRepresentationInformation.execute(pipeline, vulnerabilities)
+      end
+
+      def process_existing_cvs_vulnerabilities
+        if scanner_for_container_scanning?
+          process_existing_cvs_vulnerabilities_for_container_scanning
+        elsif scanner_for_dependency_scanning?
+          process_existing_cvs_vulnerabilities_for_dependency_scanning
+        end
+      end
+
+      # @note An empty SARIF run says nothing about the SBOM scanner's findings, so they must stay detected.
+      def empty_sarif_run?
+        report_type == IngestReportsService::SARIF_INFERRED_REPORT_TYPES
       end
 
       def process_existing_cvs_vulnerabilities_for_container_scanning

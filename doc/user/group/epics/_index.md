@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Epics
 description: Roadmaps, hierarchies, planning, and issue progress.
 ---
@@ -14,22 +14,18 @@ description: Roadmaps, hierarchies, planning, and issue progress.
 {{< /details >}}
 
 Epics in GitLab coordinate and track large initiatives by organizing work items into a work hierarchy.
-Epics make complex projects manageable. They:
+Teams use epics in the following ways:
 
 - Break down large features into smaller deliverables that add incremental value.
 - Track the progress of related work items with scheduled start and end dates.
 - Organize discussions and decisions about feature scope and requirements.
 - Create hierarchical structures that connect tasks to strategic goals.
 - Build visual roadmaps to monitor progress toward objectives.
-
-Teams use epics to coordinate across multiple iterations and track progress toward long-term goals.
+- Coordinate work across multiple iterations.
 
 In the Ultimate tier, [nested epics](../../work_items/child_items.md#work-with-multi-level-hierarchies) provide additional
 structure through work hierarchies that align with agile frameworks.
-Break down complex projects into more manageable child epics, which can further contain their own
-sets of issues and tasks.
-This nested structure helps maintain clarity and ensures all aspects of a project are covered without
-losing sight of the overarching goals.
+Break down complex projects into child epics, which can contain their own issues and tasks.
 
 <div class="video-fallback">
   See the video: <a href="https://www.youtube.com/watch?v=c0EwYYUZppw">GitLab Epics - Setting up your Organization with GitLab</a>.
@@ -45,7 +41,11 @@ The possible relationships between epics and other items are:
 
 - An epic is the parent of one or more issues.
 - An epic is the parent of one or more [child epics](../../work_items/child_items.md#work-with-multi-level-hierarchies). Ultimate only.
-- An epic is [linked](linked_epics.md) to one or more task, objective, or key result.
+- An epic is [linked](../../work_items/linked_items.md) to one or more tasks, objectives, or key results.
+- An epic can be assigned one [group milestone](../../project/milestones/_index.md).
+  The epic's own milestone does not affect its dates.
+- An epic can [inherit its start and due dates](manage_epics.md#start-and-due-date-inheritance)
+  from its child items, including the milestones assigned to them.
 
 Example set of relationships:
 
@@ -75,7 +75,7 @@ graph TD
 ### Child issues from different group hierarchies
 
 You can add issues from a different group hierarchy to an epic.
-To do it, paste the issue URL when
+To add one, paste the issue URL when
 [adding an existing issue](../../work_items/child_items.md#add-an-existing-issue-to-an-epic).
 
 ## Epics as work items
@@ -89,36 +89,18 @@ To do it, paste the issue URL when
 
 {{< /history >}}
 
-We have changed how epics look by migrating them to a unified framework for work items to better
-meet the product needs of our Agile Planning offering.
+An epic is a type of [work item](../../work_items/_index.md),
+so epics appear with issues, tasks, and other work items in the {{< ui text="WorkItem|Work items" >}} list.
 
-For more information, see [epic 9290](https://gitlab.com/groups/gitlab-org/-/work_items/9290) and the
-following blog posts:
-
-- [First look: The new Agile planning experience in GitLab](https://about.gitlab.com/blog/first-look-the-new-agile-planning-experience-in-gitlab/) (June 2024)
-- [Unveiling a new epic experience for improved Agile planning](https://about.gitlab.com/blog/unveiling-a-new-epic-experience-for-improved-agile-planning/) (July 2024)
-
-If you run into any issues while trying out this change, you can use the
-[feedback issue](https://gitlab.com/gitlab-org/gitlab/-/issues/494462) to provide more details.
-
-### Work item Markdown reference
-
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/352861) in GitLab 18.1 [with a feature flag](../../../administration/feature_flags/_index.md) named `extensible_reference_filters`. Disabled by default.
-- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197052) in GitLab 18.2. Feature flag `extensible_reference_filters` removed.
-
-{{< /history >}}
-
-You can reference work items in GitLab Flavored Markdown fields with `[work_item:123]`.
-For more information, see [GitLab-specific references](../../markdown.md#gitlab-specific-references).
+The [epics API](../../../api/epics.md) is deprecated.
+To move your integrations, see [migrate epic APIs to work items](../../../api/graphql/epic_work_items_api_migration_guide.md).
 
 ## Related topics
 
 - [Manage epics](manage_epics.md) and multi-level child epics.
-- Link [related epics](linked_epics.md) based on a type of relationship.
+- Link [related epics](../../work_items/linked_items.md) based on a type of relationship.
 - Create workflows with [epic boards](epic_boards.md).
-- [Turn on notifications](../../profile/notifications.md) for about epic events.
+- [Turn on notifications](../../profile/notifications.md) for epic events.
 - [Add an emoji reaction](../../emoji_reactions.md) to an epic or its comments.
 - Collaborate on an epic by posting comments in a [thread](../../discussions/_index.md).
 - Use [health status](manage_epics.md#health-status) to track your progress.

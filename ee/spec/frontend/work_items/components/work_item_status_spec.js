@@ -1,4 +1,4 @@
-import { GlButton } from '@gitlab/ui';
+import { GlCollapsibleListboxFooterButton } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { newWorkItemId } from '~/work_items/utils';
@@ -37,10 +37,10 @@ describe('WorkItemStatus component', () => {
 
   const findSidebarDropdownWidget = () => wrapper.findComponent(WorkItemSidebarDropdownWidget);
   const findWorkItemStatusBadge = () => wrapper.findComponent(WorkItemStatusBadge);
-  const findManageStatusButton = () => wrapper.findComponent(GlButton);
+  const findManageStatusButton = () => wrapper.findComponent(GlCollapsibleListboxFooterButton);
 
   const showDropdown = () => {
-    findSidebarDropdownWidget().vm.$emit('dropdownShown');
+    findSidebarDropdownWidget().vm.$emit('dropdown-shown');
   };
 
   const successUpdateWorkItemMutationHandler = jest.fn().mockResolvedValue(
@@ -81,7 +81,6 @@ describe('WorkItemStatus component', () => {
     mutationHandler = successUpdateWorkItemMutationHandler,
     workItemId = 'gid://gitlab/WorkItem/1',
     workspacePermissionsResponse = mockGroupPermissionsQueryResponse(),
-    glFeatures = {},
     features = null,
   } = {}) => {
     const workItemResponse = workItemByIidResponseFactory({
@@ -109,7 +108,6 @@ describe('WorkItemStatus component', () => {
       },
       provide: {
         issuesSettings: '/groups/test-project-path/-/settings/issues',
-        glFeatures,
       },
     });
   };
@@ -140,30 +138,39 @@ describe('WorkItemStatus component', () => {
       expect(findSidebarDropdownWidget().props('canUpdate')).toBe(false);
     });
 
-    it('shows In progress when status set', async () => {
-      createComponent({
-        mountFn: mountExtended,
-        canUpdate: false,
-        status: mockWorkItemStatus,
+    describe('when status set', () => {
+      beforeEach(async () => {
+        createComponent({
+          mountFn: mountExtended,
+          canUpdate: false,
+          status: mockWorkItemStatus,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(wrapper.text()).toContain('In progress');
-      expect(findSidebarDropdownWidget().props('canUpdate')).toBe(false);
+      it('shows In progress', () => {
+        expect(wrapper.text()).toContain('In progress');
+        expect(findSidebarDropdownWidget().props('canUpdate')).toBe(false);
+      });
     });
   });
 
   describe('Dropdown options', () => {
-    it('calls `namespaceWorkItemTypesHandler` with variables when dropdown is opened', async () => {
-      const workItemTypesHandler = jest.fn().mockResolvedValue(namespaceWorkItemTypesQueryResponse);
-      createComponent({ workItemTypesHandler });
-      await waitForPromises();
+    describe('when dropdown is opened', () => {
+      let workItemTypesHandler;
 
-      showDropdown();
-      await waitForPromises();
+      beforeEach(async () => {
+        workItemTypesHandler = jest.fn().mockResolvedValue(namespaceWorkItemTypesQueryResponse);
+        createComponent({ workItemTypesHandler });
+        await waitForPromises();
+        showDropdown();
+        await waitForPromises();
+      });
 
-      expect(workItemTypesHandler).toHaveBeenCalledWith({
-        fullPath: 'test-project-path',
+      it('calls `namespaceWorkItemTypesHandler` with variables', () => {
+        expect(workItemTypesHandler).toHaveBeenCalledWith({
+          fullPath: 'test-project-path',
+        });
       });
     });
 
@@ -171,22 +178,22 @@ describe('WorkItemStatus component', () => {
       await createComponentAndShowDropdown();
 
       await waitForPromises();
-      findSidebarDropdownWidget().vm.$emit('searchStarted', 'to do');
+      findSidebarDropdownWidget().vm.$emit('search-started', 'to do');
       await nextTick();
 
       expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(1);
     });
 
-    it('resets the options on frontend when dropdown hidden after search', async () => {
+    it('resets the options on frontend after the dropdown is hidden following a search', async () => {
       await createComponentAndShowDropdown();
 
       await waitForPromises();
-      findSidebarDropdownWidget().vm.$emit('searchStarted', 'to do');
+      findSidebarDropdownWidget().vm.$emit('search-started', 'to do');
       await nextTick();
 
       expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(1);
 
-      await findSidebarDropdownWidget().vm.$emit('dropdownHidden');
+      await findSidebarDropdownWidget().vm.$emit('dropdown-hidden');
 
       showDropdown();
       await waitForPromises();
@@ -194,19 +201,30 @@ describe('WorkItemStatus component', () => {
       expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(allowedStatus.length);
     });
 
-    it('shows the skeleton loader when the items are being fetched on click', async () => {
-      await createComponentAndShowDropdown();
+    describe('when the items are being fetched on click', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findSidebarDropdownWidget().props('loading')).toBe(true);
+      it('shows the skeleton loader', async () => {
+        showDropdown();
+        await nextTick();
+
+        expect(findSidebarDropdownWidget().props('loading')).toBe(true);
+      });
     });
 
-    it('shows the status in dropdown when the items have finished fetching', async () => {
-      await createComponentAndShowDropdown();
+    describe('when the items have finished fetching', () => {
+      beforeEach(async () => {
+        await createComponentAndShowDropdown();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findSidebarDropdownWidget().props('loading')).toBe(false);
-      expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(allowedStatus.length);
+      it('shows the status in dropdown', () => {
+        expect(findSidebarDropdownWidget().props('loading')).toBe(false);
+        expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(allowedStatus.length);
+      });
     });
 
     it('changes the status to the selected status', async () => {
@@ -218,7 +236,7 @@ describe('WorkItemStatus component', () => {
 
       const firstStatus = allowedStatus[0];
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', firstStatus.id);
+      findSidebarDropdownWidget().vm.$emit('update-value', firstStatus.id);
       await nextTick();
       await waitForPromises();
 
@@ -236,14 +254,13 @@ describe('WorkItemStatus component', () => {
       expect(findSidebarDropdownWidget().props('itemValue')).toBe(firstStatus.id);
     });
 
-    describe('when workItemFeaturesField feature flag is enabled', () => {
+    describe('when the status is changed', () => {
       let mutationSpy;
 
       beforeEach(async () => {
         mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
         createComponent({
           mutationHandler: mutationSpy,
-          glFeatures: { workItemFeaturesField: true },
           features: { status: { status: mockWorkItemStatus } },
         });
         await waitForPromises();
@@ -252,10 +269,10 @@ describe('WorkItemStatus component', () => {
         await waitForPromises();
       });
 
-      it('passes useWorkItemFeatures as true to the mutation', async () => {
+      it('sends the selected status to the mutation', async () => {
         const firstStatus = allowedStatus[0];
 
-        findSidebarDropdownWidget().vm.$emit('updateValue', firstStatus.id);
+        findSidebarDropdownWidget().vm.$emit('update-value', firstStatus.id);
         await nextTick();
         await waitForPromises();
 
@@ -267,13 +284,12 @@ describe('WorkItemStatus component', () => {
                 status: firstStatus.id,
               },
             },
-            useWorkItemFeatures: true,
           }),
         );
       });
     });
 
-    it('emits the `statusUpdated` to the parent to make sure the board lists are updated', async () => {
+    it('emits the `status-updated` to the parent to make sure the board lists are updated', async () => {
       createComponent();
       await waitForPromises();
 
@@ -282,44 +298,46 @@ describe('WorkItemStatus component', () => {
 
       const firstStatus = allowedStatus[0];
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', firstStatus.id);
+      findSidebarDropdownWidget().vm.$emit('update-value', firstStatus.id);
       await nextTick();
       await waitForPromises();
 
-      expect(wrapper.emitted('statusUpdated')).toEqual([[firstStatus.id]]);
+      expect(wrapper.emitted('status-updated')).toEqual([[firstStatus.id]]);
     });
 
-    it('calls error handler when there is an error in updating', async () => {
-      createComponent({ mutationHandler: workItemUpdateNetworkErrorHandler });
-      await waitForPromises();
+    describe('when there is an error in updating', () => {
+      beforeEach(async () => {
+        createComponent({ mutationHandler: workItemUpdateNetworkErrorHandler });
+        await waitForPromises();
+        showDropdown();
+        await waitForPromises();
+        const firstStatus = allowedStatus[0];
+        findSidebarDropdownWidget().vm.$emit('update-value', firstStatus.id);
+        await nextTick();
+        await waitForPromises();
+      });
 
-      showDropdown();
-      await waitForPromises();
-
-      const firstStatus = allowedStatus[0];
-
-      findSidebarDropdownWidget().vm.$emit('updateValue', firstStatus.id);
-      await nextTick();
-      await waitForPromises();
-
-      expect(successUpdateWorkItemMutationHandler).not.toHaveBeenCalledWith();
-      expect(workItemUpdateNetworkErrorHandler).toHaveBeenCalled();
+      it('calls error handler', () => {
+        expect(successUpdateWorkItemMutationHandler).not.toHaveBeenCalledWith();
+        expect(workItemUpdateNetworkErrorHandler).toHaveBeenCalled();
+      });
     });
 
-    it('emits error from the backend rather than general error when there is an error', async () => {
-      createComponent({ mutationHandler: workItemUpdateBackendErrorHandler });
-      await waitForPromises();
+    describe('when the backend returns an error', () => {
+      beforeEach(async () => {
+        createComponent({ mutationHandler: workItemUpdateBackendErrorHandler });
+        await waitForPromises();
+        showDropdown();
+        await waitForPromises();
+        const firstStatus = allowedStatus[0];
+        findSidebarDropdownWidget().vm.$emit('update-value', firstStatus.id);
+        await nextTick();
+        await waitForPromises();
+      });
 
-      showDropdown();
-      await waitForPromises();
-
-      const firstStatus = allowedStatus[0];
-
-      findSidebarDropdownWidget().vm.$emit('updateValue', firstStatus.id);
-      await nextTick();
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toStrictEqual([["Status doesn't exist."]]);
+      it('emits error from the backend rather than general error', () => {
+        expect(wrapper.emitted('error')).toStrictEqual([["Status doesn't exist."]]);
+      });
     });
 
     it('calls the update work item local mutation for new work items', async () => {
@@ -338,7 +356,7 @@ describe('WorkItemStatus component', () => {
 
       const firstStatus = allowedStatus[0];
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', firstStatus.id);
+      findSidebarDropdownWidget().vm.$emit('update-value', firstStatus.id);
       await waitForPromises();
 
       expect(findWorkItemStatusBadge().props().item).toMatchObject({
@@ -348,25 +366,33 @@ describe('WorkItemStatus component', () => {
       });
     });
 
-    it('shows the `Manage status` in footer when it has permisions', async () => {
-      createComponentAndShowDropdown();
-      await waitForPromises();
-
-      expect(findSidebarDropdownWidget().props('showFooter')).toBe(true);
-      expect(findManageStatusButton().exists()).toBe(true);
-      expect(findManageStatusButton().props('href')).toBe(
-        '/groups/test-project-path/-/settings/issues/#js-custom-status-settings',
-      );
-    });
-
-    it('does not show the `Manage status` in footer when it does not have permissions', () => {
-      createComponent({
-        workspacePermissionsResponse: {
-          ...mockGroupPermissionsQueryResponse({ adminWorkItemLifecycle: false }),
-        },
+    describe('when it has permissions', () => {
+      beforeEach(async () => {
+        createComponentAndShowDropdown();
+        await waitForPromises();
       });
 
-      expect(findSidebarDropdownWidget().props('showFooter')).toBe(false);
+      it('shows the `Manage status` in footer', () => {
+        expect(findSidebarDropdownWidget().props('showFooter')).toBe(true);
+        expect(findManageStatusButton().exists()).toBe(true);
+        expect(findManageStatusButton().attributes('href')).toBe(
+          '/groups/test-project-path/-/settings/issues/#js-custom-status-settings',
+        );
+      });
+    });
+
+    describe('when it does not have permissions', () => {
+      beforeEach(() => {
+        createComponent({
+          workspacePermissionsResponse: {
+            ...mockGroupPermissionsQueryResponse({ adminWorkItemLifecycle: false }),
+          },
+        });
+      });
+
+      it('does not show the `Manage status` in footer', () => {
+        expect(findSidebarDropdownWidget().props('showFooter')).toBe(false);
+      });
     });
 
     describe('Tracking event', () => {
@@ -378,7 +404,7 @@ describe('WorkItemStatus component', () => {
 
         const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
-        findSidebarDropdownWidget().vm.$emit('updateValue', null);
+        findSidebarDropdownWidget().vm.$emit('update-value', null);
 
         await waitForPromises();
 

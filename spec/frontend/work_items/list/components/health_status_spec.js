@@ -1,6 +1,5 @@
 import { shallowMount } from '@vue/test-utils';
 import HealthStatus from '~/work_items/list/components/health_status.vue';
-import { WIDGET_TYPE_HEALTH_STATUS } from '~/work_items/constants';
 
 const IssueHealthStatus = { template: '<div></div>', props: ['healthStatus'] };
 
@@ -12,12 +11,7 @@ describe('HealthStatus', () => {
   };
 
   const issueWithWidgetHealthStatus = {
-    widgets: [
-      {
-        type: WIDGET_TYPE_HEALTH_STATUS,
-        healthStatus: 'onTrack',
-      },
-    ],
+    features: { healthStatus: { healthStatus: 'onTrack' } },
   };
 
   const issueWithoutHealthStatus = {};
@@ -43,31 +37,43 @@ describe('HealthStatus', () => {
   });
 
   describe('when hasIssuableHealthStatusFeature=true', () => {
-    it('renders IssueHealthStatus when healthStatus is defined on issue', () => {
-      wrapper = mountComponent({
-        issue: issueWithHealthStatus,
-        hasIssuableHealthStatusFeature: true,
+    describe('when healthStatus is defined on issue', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({
+          issue: issueWithHealthStatus,
+          hasIssuableHealthStatusFeature: true,
+        });
       });
 
-      expect(findIssueHealthStatus().props('healthStatus')).toBe('onTrack');
+      it('renders IssueHealthStatus', () => {
+        expect(findIssueHealthStatus().props('healthStatus')).toBe('onTrack');
+      });
     });
 
-    it('renders IssueHealthStatus when healthStatus is defined on widget', () => {
-      wrapper = mountComponent({
-        issue: issueWithWidgetHealthStatus,
-        hasIssuableHealthStatusFeature: true,
+    describe('when healthStatus is defined on widget', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({
+          issue: issueWithWidgetHealthStatus,
+          hasIssuableHealthStatusFeature: true,
+        });
       });
 
-      expect(findIssueHealthStatus().props('healthStatus')).toBe('onTrack');
+      it('renders IssueHealthStatus', () => {
+        expect(findIssueHealthStatus().props('healthStatus')).toBe('onTrack');
+      });
     });
 
-    it('does not render IssueHealthStatus when no health status is defined', () => {
-      wrapper = mountComponent({
-        issue: issueWithoutHealthStatus,
-        hasIssuableHealthStatusFeature: true,
+    describe('when no health status is defined', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({
+          issue: issueWithoutHealthStatus,
+          hasIssuableHealthStatusFeature: true,
+        });
       });
 
-      expect(findIssueHealthStatus().exists()).toBe(false);
+      it('does not render IssueHealthStatus', () => {
+        expect(findIssueHealthStatus().exists()).toBe(false);
+      });
     });
   });
 });

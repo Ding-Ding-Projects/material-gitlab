@@ -51,8 +51,6 @@ module Geo
 
         ::Geo::ReverificationBatchWorker.perform_with_capacity(replicable_name)
 
-        return unless verification_query_class.separate_verification_state_table?
-
         ::Geo::VerificationStateBackfillWorker.perform_async(replicable_name)
       end
 
@@ -61,8 +59,20 @@ module Geo
       # - Gets next batch of records that need to be verified
       # - Verifies them
       #
+      # A record can be deleted after the batch was selected but before its
+      # turn comes. In that case we log and skip it, so the remaining records
+      # in the batch are still verified instead of staying in
+      # `verification_started` until they time out.
       def verify_batch
-        replicator_batch_to_verify.each(&:verify)
+        replicator_batch_to_verify.each do |replicator|
+          replicator.verify
+        rescue ActiveRecord::RecordNotFound
+          log_info(
+            'Skipping verification because the record was deleted',
+            replicable_name: replicable_name,
+            model_record_id: replicator.model_record_id
+          )
+        end
       end
 
       # Called by VerificationBatchWorker.
@@ -112,10 +122,6 @@ module Geo
         reverify_batch(batch_size: reverification_batch_size)
       end
 
-      # Gets the next batch of rows from the replicable table, and inserts and
-      # deletes corresponding rows in the verification state table.
-      #
-      # @return [Boolean] whether any rows needed to be inserted or deleted
       def backfill_verification_state_table
         return false unless Gitlab::Geo.primary?
         return false unless verification_enabled?
@@ -275,13 +281,27 @@ module Geo
       registry.verification_pending!
     end
 
-    def verify_async
+    # @param created [Boolean] whether the record was just created, so no running checksum read an
+    #   older file
+    def verify_async(created: false)
       # Just let verification backfill pick it up to ensure
       # the verification concurrency limit is applied to all
       # create and update events.
       #
       # See issue: https://gitlab.com/gitlab-org/gitlab/-/issues/443875
-      verification_state_tracker.verification_pending!
+      #
+      # A newer start time sends a checksum that is still running back to pending when it finishes.
+      # A secondary must not load the model record, which can already be removed.
+      tracker = verification_state_tracker
+
+      if Gitlab::Geo.secondary_or_org_migration_target?
+        tracker.verification_started_at = Time.current
+      elsif !created
+        reload_model_verification_state
+        tracker.verification_started_at = Time.current
+      end
+
+      tracker.verification_pending!
     end
 
     # Calculates checksum and asks the model/registry to manage verification
@@ -307,6 +327,10 @@ module Geo
       # If verification is not yet setup, then model_record will not have the verification_checksum
       # attribute yet. Returning nil is fine here
       model_record.verification_checksum if model_record.respond_to?(:verification_checksum)
+    end
+
+    def primary_verified_at
+      model_record.verified_at if model_record.respond_to?(:verified_at)
     end
 
     def verification_state_tracker
@@ -408,6 +432,15 @@ module Geo
     # @return [Boolean] whether the file will be verified later if we were to skip download now
     def skip_download_can_rely_on_verification?
       self.class.verification_enabled? && checksummable?
+    end
+
+    # @note A registry is loaded on each call, so only the primary needs this. The model record is
+    #   not reloaded because it can have unsaved changes.
+    def reload_model_verification_state
+      state = model_record.verification_state_object
+      state.reset if state.persisted?
+    rescue ActiveRecord::RecordNotFound
+      # The record is being removed
     end
   end
 end

@@ -26,8 +26,8 @@ RSpec.describe 'Projects > Comment templates > User creates comment template', :
 
     wait_for_requests
 
-    expect(page).to have_content('Comment templates')
-    expect(page).to have_content('test')
-    expect(page).to have_content('Test content')
+    expect(page).to have_text('Comment templates')
+    expect(page).to have_text('test')
+    expect(page).to have_text('Test content')
   end
 end

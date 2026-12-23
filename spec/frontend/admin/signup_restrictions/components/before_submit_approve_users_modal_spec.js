@@ -19,7 +19,7 @@ describe('BeforeSubmitApproveUsersModal', () => {
   const modalStub = { show: jest.fn(), hide: jest.fn() };
   const GlModalStub = stubComponent(GlModal, { methods: modalStub });
 
-  const createComponent = ({ provide = {} } = {}) => {
+  const createComponent = () => {
     addBeforeSubmitHook = jest.fn();
 
     wrapper = shallowMountExtended(BeforeSubmitApproveUsersModal, {
@@ -28,7 +28,6 @@ describe('BeforeSubmitApproveUsersModal', () => {
         addBeforeSubmitHook,
         beforeSubmitHookContexts,
         pendingUserCount: 10,
-        ...provide,
       },
       stubs: {
         GlModal: GlModalStub,

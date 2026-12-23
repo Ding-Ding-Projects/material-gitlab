@@ -19,7 +19,7 @@ RSpec.describe Ci::InitialPipelineProcessWorker, '#perform', :freeze_time, featu
       it 'marks the pipeline as failed' do
         expect(pipeline).to be_created
 
-        subject
+        perform_idempotent_work
 
         expect(pipeline.reload).to be_failed
       end

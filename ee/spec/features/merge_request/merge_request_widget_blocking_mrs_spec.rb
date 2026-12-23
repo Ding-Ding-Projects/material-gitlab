@@ -22,15 +22,15 @@ RSpec.describe "User views merge request with blocking merge requests", :js, fea
   it 'disables merge button when blocking merge request is open' do
     click_button 'Expand merge checks'
 
-    expect(page).to have_content('Merge request dependencies must be merged.')
+    expect(page).to have_text('Merge request dependencies must be merged.')
   end
 
-  context 'merged blocking merge request' do
+  context 'with merged blocking merge request' do
     let(:other_mr) { create(:merge_request, state: :merged) }
 
     it 'enables merge button when blocking merge request is merged' do
       page.within('.mr-state-widget') do
-        expect(page).not_to have_content('Merge blocked: all merge request dependencies must be merged.')
+        expect(page).to have_no_text('Merge blocked: all merge request dependencies must be merged.')
       end
     end
   end

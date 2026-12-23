@@ -40,6 +40,30 @@ RSpec.describe Projects::ImportExport::RelationImportWorker, feature_category: :
       perform
     end
 
+    it 'does not enqueue AfterImportCiPipelinesWorker for other relations' do
+      expect(Projects::ImportExport::AfterImportCiPipelinesWorker).not_to receive(:perform_async)
+
+      perform
+    end
+
+    where(:relation) { %w[ci_pipelines merge_requests] }
+
+    with_them do
+      before do
+        tracker.update!(relation: relation)
+
+        allow_next_instance_of(Gitlab::ImportExport::Project::RelationTreeRestorer) do |restorer|
+          allow(restorer).to receive(:restore_single_relation)
+        end
+      end
+
+      it 'enqueues AfterImportCiPipelinesWorker' do
+        expect(Projects::ImportExport::AfterImportCiPipelinesWorker).to receive(:perform_async).with(tracker.project.id)
+
+        perform
+      end
+    end
+
     it 'does not change any project attributes' do
       tracker.project.update!(description: 'an updated description', approvals_before_merge: 2, visibility_level: 10)
 

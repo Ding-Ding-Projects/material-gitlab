@@ -22,7 +22,7 @@ module IncidentManagement
 
       partitioned_by :process_at, strategy: :monthly, retain_for: 2.months
 
-      belongs_to :rule, class_name: 'EscalationRule', foreign_key: 'rule_id'
+      belongs_to :rule, class_name: 'EscalationRule'
 
       validates :process_at, :rule_id, presence: true
 

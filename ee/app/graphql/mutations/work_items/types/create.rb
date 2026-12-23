@@ -7,9 +7,11 @@ module Mutations
         graphql_name 'WorkItemTypeCreate'
 
         include Mutations::ResolvesGroup
-        include Gitlab::Utils::StrongMemoize
+        include Mutations::WorkItems::RequiresFullPathForGranularTokens
 
         authorize :create_work_item_type
+        authorize_granular_token permissions: :create_work_item_type, boundary_argument: :full_path,
+          boundary_type: :group
 
         field :work_item_type, ::Types::WorkItems::TypeType,
           null: true,

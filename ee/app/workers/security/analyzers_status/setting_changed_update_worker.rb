@@ -14,11 +14,9 @@ module Security
       def perform(project_ids, analyzer_type)
         return unless project_ids.present? && analyzer_type.present?
 
-        if BaseUpdateService::PROFILE_UPDATE_TYPES.include?(analyzer_type.to_sym)
-          ProfileBasedUpdateService.execute(project_ids, analyzer_type)
-        else
-          SettingsBasedUpdateService.execute(project_ids, analyzer_type)
-        end
+        # Each service skips analyzer types it does not support.
+        SettingsBasedUpdateService.execute(project_ids, analyzer_type)
+        ProfileBasedUpdateService.execute(project_ids, analyzer_type)
       end
     end
   end

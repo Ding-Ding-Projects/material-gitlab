@@ -7,11 +7,11 @@ RSpec.describe IncidentManagement::OncallScheduleEntity, feature_category: :on_c
   let(:schedule_url) { Gitlab::Routing.url_helpers.project_incident_management_oncall_schedules_url(schedule.project) }
   let(:project_url) { Gitlab::Routing.url_helpers.project_url(schedule.project) }
 
-  subject { described_class.new(schedule) }
+  subject(:entity) { described_class.new(schedule) }
 
   describe '.as_json' do
     it 'includes oncall schdule attributes' do
-      attributes = subject.as_json
+      attributes = entity.as_json
 
       expect(attributes[:name]).to eq(schedule.name)
       expect(attributes[:project_name]).to eq(schedule.project.name)

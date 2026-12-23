@@ -24,13 +24,13 @@ RSpec.describe Gitlab::CircuitBreaker::Notifier, feature_category: :ai_abstracti
   end
 
   describe '#notify_warning' do
-    it do
+    it 'does not raise an error' do
       expect { instance.notify_warning('test_service', 'test_message') }.not_to raise_error
     end
   end
 
   describe '#notify_run' do
-    it do
+    it 'does not raise an error when given a block' do
       expect { instance.notify_run('test_service') { puts 'test block' } }.not_to raise_error
     end
   end

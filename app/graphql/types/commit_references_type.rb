@@ -5,6 +5,7 @@ module Types
     graphql_name 'CommitReferences'
 
     authorize :read_commit
+    authorize_granular_token permissions: :read_commit_ref, boundary: :project, boundary_type: :project
 
     def self.field_for_tipping_refs(field_name, field_description)
       field field_name, ::Types::Projects::CommitParentNamesType,

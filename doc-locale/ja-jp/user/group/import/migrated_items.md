@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: ダイレクト転送の使用時に移行されるアイテム
 description: "ダイレクト転送の使用時に含まれる、または除外するプロジェクトおよびグループのアイテム。"
 ---
@@ -158,7 +158,7 @@ description: "ダイレクト転送の使用時に含まれる、または除外
 - マージリクエストリソースマイルストーンイベント
 - マージリクエストリソース状態イベント
 - マージリクエストのレビュアー
-- 複数のマージリクエストアサイン先
+- 複数のマージリクエスト割り当て先
 - タイムトラッキング
 
 ### 設定関連アイテム {#setting-related-items}

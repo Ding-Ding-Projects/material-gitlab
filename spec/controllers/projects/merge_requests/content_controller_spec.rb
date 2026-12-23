@@ -20,13 +20,13 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
     }.merge(params)
   end
 
-  context 'user has access to the project' do
+  context 'when user has access to the project' do
     before_all do
       project.add_maintainer(user)
     end
 
     before do
-      expect(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original
+      allow(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original
     end
 
     describe 'GET cached_widget' do
@@ -34,12 +34,52 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
         do_request
 
         expect(response).to match_response_schema('entities/merge_request_poll_cached_widget')
+        expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching).once
       end
 
       it 'closes an MR with moved source project' do
         merge_request.update_column(:source_project_id, nil)
 
         expect { do_request }.to change { merge_request.reload.open? }.from(true).to(false)
+        expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching).once
+      end
+
+      context 'with coverage data' do
+        let(:merge_request) do
+          create(:merge_request, target_project: project, source_project: project, head_pipeline: head_pipeline)
+        end
+
+        let!(:base_pipeline) do
+          create(:ci_pipeline, project: project, ref: merge_request.target_branch, sha: merge_request.diff_base_sha)
+        end
+
+        let!(:head_pipeline) { create(:ci_pipeline, project: project) }
+        let!(:rspec_base) { create(:ci_build, name: 'rspec', coverage: 93.1, pipeline: base_pipeline) }
+        let!(:rspec_head) { create(:ci_build, name: 'rspec', coverage: 97.1, pipeline: head_pipeline) }
+
+        it 'renders the pipeline coverage delta', :aggregate_failures do
+          do_request
+
+          expect(response).to match_response_schema('entities/merge_request_poll_cached_widget')
+          expect(json_response['pipeline_coverage_delta']).to eq('4.00')
+          expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching).once
+        end
+
+        context 'when the base pipeline lookup times out' do
+          before do
+            controller.instance_variable_set(:@merge_request, merge_request)
+            allow(merge_request).to receive(:base_pipeline).and_raise(ActiveRecord::QueryCanceled)
+          end
+
+          it 'renders the widget without the pipeline coverage delta', :aggregate_failures do
+            do_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response).to match_response_schema('entities/merge_request_poll_cached_widget')
+            expect(json_response['pipeline_coverage_delta']).to be_nil
+            expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching).once
+          end
+        end
       end
     end
 
@@ -51,16 +91,17 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
       it 'checks whether the MR can be merged' do
         controller.instance_variable_set(:@merge_request, merge_request)
 
-        # Auto strategies and mergeable? method calls
-        expect(merge_request).to receive(:check_mergeability).twice
+        # Called through the auto-merge strategies
+        expect(merge_request).to receive(:check_mergeability).once
 
         do_request(:widget)
 
         expect(response).to match_response_schema('entities/merge_request_poll_widget')
         expect(response.headers['Poll-Interval']).to eq('10000')
+        expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching).once
       end
 
-      context 'merged merge request' do
+      context 'for merged merge request' do
         let(:merge_request) do
           create(:merged_merge_request, :with_test_reports, target_project: project, source_project: project)
         end
@@ -70,26 +111,13 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
 
           expect(response).to match_response_schema('entities/merge_request_poll_widget')
           expect(response.headers['Poll-Interval']).to eq('300000')
-        end
-      end
-
-      context 'with coverage data' do
-        let(:merge_request) { create(:merge_request, target_project: project, source_project: project, head_pipeline: head_pipeline) }
-        let!(:base_pipeline) { create(:ci_empty_pipeline, project: project, ref: merge_request.target_branch, sha: merge_request.diff_base_sha) }
-        let!(:head_pipeline) { create(:ci_empty_pipeline, project: project) }
-        let!(:rspec_base) { create(:ci_build, name: 'rspec', coverage: 93.1, pipeline: base_pipeline) }
-        let!(:rspec_head) { create(:ci_build, name: 'rspec', coverage: 97.1, pipeline: head_pipeline) }
-
-        it 'renders widget MR entity as json' do
-          do_request(:widget)
-
-          expect(response).to match_response_schema('entities/merge_request_poll_widget')
+          expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching).once
         end
       end
     end
   end
 
-  context 'user does not have access to the project' do
+  context 'when user does not have access to the project' do
     describe 'GET cached_widget' do
       it 'returns 404' do
         do_request

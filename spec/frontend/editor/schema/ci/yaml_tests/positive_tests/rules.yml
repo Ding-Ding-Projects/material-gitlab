@@ -62,3 +62,25 @@ rules:exists:project with ref:
         paths: [abc.md]
         project: my-group/my-project
         ref: main
+
+# valid rules: nested arrays of rules, which GitLab flattens.
+# A YAML anchor whose value is a list of rules creates one.
+.merge-request-rules: &merge-request-rules
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    when: manual
+
+rules:nested array of rules from an anchor:
+  script: exit 0
+  rules:
+    - if: $CI_COMMIT_TITLE =~ /^Draft:/
+      when: never
+    - *merge-request-rules
+
+rules:rules nested more than one level:
+  script: exit 0
+  rules:
+    - - if: $SKIP
+        when: never
+      - - if: $THIS == "other"
+          when: always

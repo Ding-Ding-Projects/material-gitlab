@@ -8,28 +8,33 @@ RSpec.describe Packages::Rubygems::CreateSpecFilesService, feature_category: :pa
   let_it_be(:project) { create(:project) }
   let_it_be(:other_project) { create(:project) }
   let_it_be(:package) do
-    create(:rubygems_package, :with_metadatum, project: project, name: 'my_gem', version: '1.0.0')
+    create(:rubygems_package, :with_metadatum, project: project, name: 'my_gem', version: '1.0.0',
+      without_package_files: true)
   end
 
   let_it_be(:older_package) do
-    create(:rubygems_package, :with_metadatum, project: project, name: 'my_gem', version: '0.9.0')
+    create(:rubygems_package, :with_metadatum, project: project, name: 'my_gem', version: '0.9.0',
+      without_package_files: true)
   end
 
   let_it_be(:newer_package) do
-    create(:rubygems_package, :with_metadatum, project: project, name: 'my_gem', version: '2.0.0')
+    create(:rubygems_package, :with_metadatum, project: project, name: 'my_gem', version: '2.0.0',
+      without_package_files: true)
   end
 
   let_it_be(:prerelease_package) do
-    create(:rubygems_package, :with_metadatum, project: project, name: 'my_gem', version: '2.1.0.pre')
+    create(:rubygems_package, :with_metadatum, project: project, name: 'my_gem', version: '2.1.0.pre',
+      without_package_files: true)
   end
 
   let_it_be(:other_project_package) do
-    create(:rubygems_package, :with_metadatum, project: other_project, name: 'other_gem', version: '3.0.0')
+    create(:rubygems_package, :with_metadatum, project: other_project, name: 'other_gem', version: '3.0.0',
+      without_package_files: true)
   end
 
   let_it_be(:pending_destruction_package) do
     create(:rubygems_package, :with_metadatum, project: project, name: 'old_gem', version: '1.0.0',
-      status: :pending_destruction)
+      status: :pending_destruction, without_package_files: true)
   end
 
   let(:lease_key) { "packages:rubygems:create_spec_files_service:#{project.id}" }

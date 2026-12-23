@@ -3,7 +3,6 @@
 module Vulnerabilities
   module Flags
     class DismissFalsePositiveService
-      include Gitlab::Allowable
       include Gitlab::InternalEventsTracking
 
       MANUAL_ORIGIN_PREFIX = 'manual'
@@ -22,7 +21,6 @@ module Vulnerabilities
       def execute
         return ServiceResponse.error(message: 'Vulnerability not found') unless vulnerability
         return ServiceResponse.error(message: 'Unauthorized') unless authorized?
-        return ServiceResponse.error(message: 'No current finding available') unless current_finding
         return ServiceResponse.error(message: 'No vulnerability flag available to dismiss') unless can_dismiss_flag?
 
         create_new_flag
@@ -33,12 +31,11 @@ module Vulnerabilities
       attr_reader :user, :vulnerability, :project
 
       def authorized?
-        project && can?(user, :admin_vulnerability, project)
+        project && Ability.allowed?(user, :admin_vulnerability, project)
       end
 
       def current_finding
-        # currently vulnerabilities only have a single finding but this is poised to change in the future
-        @current_finding ||= vulnerability&.last_finding
+        @current_finding ||= vulnerability.vulnerability_finding
       end
 
       def create_new_flag

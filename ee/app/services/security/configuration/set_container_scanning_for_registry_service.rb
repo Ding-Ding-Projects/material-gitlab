@@ -7,9 +7,10 @@ module Security
         # At present, the security_setting feature is exclusively accessible for projects.
         # Following the resolution of https://gitlab.com/gitlab-org/gitlab/-/issues/451430,
         # this feature will also be available at the group level.
+        setting = namespace.security_setting || namespace.build_security_setting
         ServiceResponse.success(
           payload: {
-            enabled: namespace.security_setting.set_container_scanning_for_registry!(
+            enabled: setting.set_container_scanning_for_registry!(
               enabled: enable
             ),
             errors: []

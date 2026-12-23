@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_dependency 'vulnerabilities/base_service'
-
 # This service class removes all the dismissal feedback
 # associated with a vulnerability through it's findings.
 module Vulnerabilities
@@ -27,10 +25,7 @@ module Vulnerabilities
       @vulnerability.errors.add(
         :base,
         :finding_revert_to_detected_error,
-        message: _("failed to revert associated finding(id=%{finding_id}) to detected") %
-          {
-            finding_id: finding.id
-          })
+        message: format(_("failed to revert associated finding(id=%{finding_id}) to detected"), finding_id: finding.id))
     end
   end
 end

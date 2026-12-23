@@ -8,6 +8,7 @@ FactoryBot.define do
     namespace { workflow.namespace || workflow.project&.project_namespace }
     status { workflow.status_before_type_cast }
     workflow_definition { workflow.workflow_definition }
+    agent_type { workflow.agent_type }
     workflow_created_at { workflow.created_at || Time.current }
     workflow_updated_at { workflow.updated_at || Time.current }
 

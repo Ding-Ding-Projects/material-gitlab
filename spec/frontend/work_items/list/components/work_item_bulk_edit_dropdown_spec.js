@@ -41,12 +41,15 @@ describe('WorkItemBulkEditDropdown component', () => {
     });
   });
 
-  it('emits "input" event when the listbox is reset', () => {
-    createComponent();
+  describe('when the listbox is reset', () => {
+    beforeEach(() => {
+      createComponent();
+      findListbox().vm.$emit('reset');
+    });
 
-    findListbox().vm.$emit('reset');
-
-    expect(wrapper.emitted('input')).toEqual([[undefined]]);
+    it('emits "input" event', () => {
+      expect(wrapper.emitted('input')).toEqual([[undefined]]);
+    });
   });
 
   describe('listbox items', () => {
@@ -59,24 +62,28 @@ describe('WorkItemBulkEditDropdown component', () => {
       ]);
     });
 
-    it('renders "No state" when noValueText is provided', () => {
-      createComponent({ noValueText: 'No state' });
+    describe('when noValueText is provided', () => {
+      beforeEach(() => {
+        createComponent({ noValueText: 'No state' });
+      });
 
-      expect(findListbox().props('items')).toEqual([
-        {
-          text: 'No state',
-          textSrOnly: true,
-          options: [{ text: 'No state', value: BULK_EDIT_NO_VALUE }],
-        },
-        {
-          text: 'All',
-          textSrOnly: true,
-          options: [
-            { text: 'Open', value: 'reopen' },
-            { text: 'Closed', value: 'close' },
-          ],
-        },
-      ]);
+      it('renders "No state"', () => {
+        expect(findListbox().props('items')).toEqual([
+          {
+            text: 'No state',
+            textSrOnly: true,
+            options: [{ text: 'No state', value: BULK_EDIT_NO_VALUE }],
+          },
+          {
+            text: 'All',
+            textSrOnly: true,
+            options: [
+              { text: 'Open', value: 'reopen' },
+              { text: 'Closed', value: 'close' },
+            ],
+          },
+        ]);
+      });
     });
   });
 
@@ -90,14 +97,18 @@ describe('WorkItemBulkEditDropdown component', () => {
     });
 
     describe('with selected value', () => {
-      it.each`
+      describe.each`
         value       | text
         ${'reopen'} | ${'Open'}
         ${'close'}  | ${'Closed'}
-      `('renders $text when value=$state', ({ value, text }) => {
-        createComponent({ value });
+      `('when value=$value', ({ value, text }) => {
+        beforeEach(() => {
+          createComponent({ value });
+        });
 
-        expect(findListbox().props('toggleText')).toBe(text);
+        it('renders the matching toggle text', () => {
+          expect(findListbox().props('toggleText')).toBe(text);
+        });
       });
     });
 

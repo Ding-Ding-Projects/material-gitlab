@@ -30,9 +30,13 @@ module MergeRequests
       private
 
       def valid_project_regex
-        regexp = Gitlab::UntrustedRegexp.with_fallback(project_regex)
+        regexp = Gitlab::UntrustedRegexp.new(project_regex)
+        # Strip any draft prefix (e.g. "Draft:" / "[Draft]" / "(Draft)") before matching so
+        # that marking an MR as draft does not cause a spurious title-pattern
+        # failure; draft status is already surfaced by its own merge check.
+        title = ::MergeRequest.draftless_title(merge_request.title)
 
-        regexp === merge_request.title
+        regexp === title
       end
 
       def validate_title_regex?

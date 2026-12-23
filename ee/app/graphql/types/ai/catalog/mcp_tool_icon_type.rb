@@ -7,6 +7,7 @@ module Types
       class McpToolIconType < ::Types::BaseObject
         graphql_name 'AiCatalogMcpToolIcon'
         description 'An icon advertised for an MCP tool, per the MCP spec icons field.'
+        authorize_granular_token parent_authorizes: :read_ai_catalog_item
 
         field :mime_type, String, null: false, description: 'MIME type of the icon image.',
           hash_key: :mimeType

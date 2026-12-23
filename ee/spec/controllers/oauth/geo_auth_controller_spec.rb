@@ -67,11 +67,10 @@ RSpec.describe Oauth::GeoAuthController, :geo, feature_category: :geo_replicatio
       stub_current_geo_node(secondary_node)
     end
 
-    context 'redirection' do
+    context 'with redirection' do
       before do
         allow_next_instance_of(Gitlab::Geo::Oauth::Session) do |instance|
-          allow(instance).to receive(:get_token).and_return('token')
-          allow(instance).to receive(:authenticate).and_return(user.attributes)
+          allow(instance).to receive_messages(get_token: 'token', authenticate: user.attributes)
         end
       end
 
@@ -122,7 +121,7 @@ RSpec.describe Oauth::GeoAuthController, :geo, feature_category: :geo_replicatio
       end
     end
 
-    context 'invalid credentials' do
+    context 'with invalid credentials' do
       let(:fake_response) { double('Faraday::Response', headers: {}, body: '', status: 403) }
       let(:oauth_error) { OAuth2::Error.new(OAuth2::Response.new(fake_response)) }
 
@@ -142,13 +141,12 @@ RSpec.describe Oauth::GeoAuthController, :geo, feature_category: :geo_replicatio
       end
     end
 
-    context 'non-existent remote user' do
+    context 'with non-existent remote user' do
       render_views
 
       before do
         allow_next_instance_of(Gitlab::Geo::Oauth::Session) do |instance|
-          allow(instance).to receive(:get_token).and_return('token')
-          allow(instance).to receive(:authenticate).and_return(nil)
+          allow(instance).to receive_messages(get_token: 'token', authenticate: nil)
         end
       end
 
@@ -160,13 +158,12 @@ RSpec.describe Oauth::GeoAuthController, :geo, feature_category: :geo_replicatio
       end
     end
 
-    context 'non-existent local user' do
+    context 'with non-existent local user' do
       render_views
 
       before do
         allow_next_instance_of(Gitlab::Geo::Oauth::Session) do |instance|
-          allow(instance).to receive(:get_token).and_return('token')
-          allow(instance).to receive(:authenticate).and_return(id: non_existing_record_id)
+          allow(instance).to receive_messages(get_token: 'token', authenticate: { id: non_existing_record_id })
         end
       end
 

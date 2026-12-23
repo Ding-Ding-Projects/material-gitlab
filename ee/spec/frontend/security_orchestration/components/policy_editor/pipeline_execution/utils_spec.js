@@ -77,6 +77,18 @@ describe('updatePolicyStrategy', () => {
       expect(policy.type).toBe(PIPELINE_EXECUTION_SCHEDULE_POLICY);
     });
 
+    it('removes enforce_on_child_pipelines', () => {
+      const oldPolicy = {
+        ...basePolicy,
+        pipeline_config_strategy: INJECT,
+        enforce_on_child_pipelines: true,
+      };
+
+      const policy = updatePolicyStrategy({ policy: oldPolicy, strategy: SCHEDULE });
+
+      expect(policy).not.toHaveProperty('enforce_on_child_pipelines');
+    });
+
     it('preserves other policy properties', () => {
       const oldPolicy = {
         ...basePolicy,

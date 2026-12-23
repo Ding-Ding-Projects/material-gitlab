@@ -8,5 +8,13 @@ query ProjectSecurityScanProfiles($fullPath: ID!) {
     securityScanProfiles {
       ...ScanProfileFields
     }
+    triageAndRemediationCoverage {
+      capabilities {
+        triggerType
+        enabled
+        runMode
+        flowStatus
+      }
+    }
   }
 }

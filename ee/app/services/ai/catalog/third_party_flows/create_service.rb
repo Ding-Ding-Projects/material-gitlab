@@ -26,9 +26,9 @@ module Ai
 
         override :validate_before_save
         def validate_before_save
-          return ServiceResponse.success if valid_yaml_definition?
+          return yaml_definition_error('ThirdPartyFlow') if yaml_definition_error('ThirdPartyFlow')
 
-          yaml_syntax_error('ThirdPartyFlow')
+          ServiceResponse.success
         end
 
         override :definition

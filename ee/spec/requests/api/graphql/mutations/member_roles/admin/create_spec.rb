@@ -7,8 +7,8 @@ RSpec.describe 'creating admin member role', :enable_admin_mode, feature_categor
 
   let_it_be_with_reload(:current_user) { create(:admin) }
 
-  let(:permissions) { MemberRole.all_customizable_admin_permissions.keys.map(&:to_s).map(&:upcase) }
-  let(:enabled_permissions_result) { MemberRole.all_customizable_admin_permissions.keys }
+  let(:permissions) { Gitlab::CustomRoles::Definition.admin.keys.map(&:to_s).map(&:upcase) }
+  let(:enabled_permissions_result) { Gitlab::CustomRoles::Definition.admin.keys }
   let(:input) do
     {
       permissions: permissions
@@ -53,11 +53,7 @@ RSpec.describe 'creating admin member role', :enable_admin_mode, feature_categor
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
-    context 'when on SaaS' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when on SaaS', :saas_gitlab_com_subscriptions do
       it_behaves_like 'a mutation that creates a member role'
     end
 

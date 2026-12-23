@@ -11,6 +11,10 @@ RSpec.describe AwardEmojis::AddService, feature_category: :team_planning do
 
   subject(:service) { described_class.new(awardable, name, user) }
 
+  def names_awarded_by(awarded_by)
+    awardable.award_emoji.awarded_by(awarded_by).pluck(:name)
+  end
+
   describe '#execute' do
     context 'when user is not authorized' do
       it 'does not add an emoji' do
@@ -104,6 +108,160 @@ RSpec.describe AwardEmojis::AddService, feature_category: :team_planning do
           result = service.execute
 
           expect(result[:message]).to eq('Error 1 and Error 2')
+        end
+      end
+
+      context 'when the user has reached the limit of emoji reactions on the awardable' do
+        before do
+          stub_const('Awardable::MAX_AWARD_EMOJI_PER_USER', 1)
+          create(:award_emoji, name: 'rocket', awardable: awardable, user: user)
+        end
+
+        it 'returns an error' do
+          expect(service.execute).to include(
+            status: :error,
+            http_status: :unprocessable_entity,
+            message: 'This item has the maximum number of emoji reactions.'
+          )
+          expect(names_awarded_by(user)).to contain_exactly('rocket')
+        end
+
+        context 'when the user swaps the skin tone of an existing reaction' do
+          let(:name) { 'thumbsup_tone1' }
+
+          before do
+            create(:award_emoji, name: 'thumbsup_tone3', awardable: awardable, user: user)
+          end
+
+          it 'replaces the existing tone' do
+            expect(service.execute[:status]).to eq(:success)
+            expect(names_awarded_by(user)).to contain_exactly('rocket', name)
+          end
+
+          context 'when the new tone would exceed the limit of different emoji names' do
+            before do
+              stub_const('Awardable::MAX_AWARD_EMOJI_NAMES', 2)
+            end
+
+            it 'keeps the existing tone' do
+              expect(service.execute[:status]).to eq(:error)
+              expect(names_awarded_by(user)).to contain_exactly('rocket', 'thumbsup_tone3')
+            end
+          end
+        end
+      end
+
+      context 'when the user has awarded another skin tone of the same emoji' do
+        let(:name) { 'thumbsup_tone1' }
+        let(:existing_name) { 'thumbsup_tone3' }
+
+        let!(:existing_award) { create(:award_emoji, name: existing_name, awardable: awardable, user: user) }
+
+        it 'replaces the existing tone with the added one' do
+          result = service.execute
+
+          expect(result[:status]).to eq(:success)
+          expect(result[:award]).to have_attributes(name: name, user: user)
+          expect(names_awarded_by(user)).to contain_exactly(name)
+        end
+
+        it 'removes the existing tone through AwardEmojis::DestroyService' do
+          expect_next_instance_of(AwardEmojis::DestroyService, awardable, existing_name, user) do |destroy_service|
+            expect(destroy_service).to receive(:execute).and_call_original
+          end
+
+          service.execute
+        end
+
+        context 'when creating the award fails' do
+          before do
+            expect_next_instance_of(AwardEmoji) do |award|
+              expect(award).to receive(:valid?).and_return(false)
+              expect(award).to receive_message_chain(:errors, :full_messages).and_return(['Error 1'])
+            end
+          end
+
+          it 'keeps the existing tone' do
+            expect(AwardEmojis::DestroyService).not_to receive(:new)
+
+            result = service.execute
+
+            expect(result[:status]).to eq(:error)
+            expect(names_awarded_by(user)).to contain_exactly(existing_name)
+          end
+        end
+
+        it 'removes every other tone the user holds' do
+          create(:award_emoji, name: 'thumbsup', awardable: awardable, user: user)
+
+          service.execute
+
+          expect(names_awarded_by(user)).to contain_exactly(name)
+        end
+
+        it 'keeps the tones awarded by other users' do
+          other_user = create(:user)
+          create(:award_emoji, name: existing_name, awardable: awardable, user: other_user)
+
+          service.execute
+
+          expect(names_awarded_by(other_user)).to contain_exactly(existing_name)
+        end
+
+        it 'keeps the tones of other emoji' do
+          create(:award_emoji, name: 'thumbsdown_tone3', awardable: awardable, user: user)
+
+          service.execute
+
+          expect(names_awarded_by(user)).to contain_exactly(name, 'thumbsdown_tone3')
+        end
+
+        context 'with the plain emoji and both tone naming schemes' do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:existing_name, :name) do
+            'thumbsup_tone3'                       | 'thumbsup'
+            'thumbsup'                             | 'thumbsup_tone2'
+            'people_holding_hands_light_skin_tone' | 'people_holding_hands_dark_skin_tone'
+          end
+
+          with_them do
+            it 'replaces the existing tone with the added one' do
+              service.execute
+
+              expect(names_awarded_by(user)).to contain_exactly(name)
+            end
+          end
+        end
+      end
+
+      context 'when the added emoji has no skin tone group' do
+        using RSpec::Parameterized::TableSyntax
+
+        let!(:existing_award) { create(:award_emoji, name: existing_name, awardable: awardable, user: user) }
+
+        # Plain emoji, unmapped tones and two-tone emoji have no base, so nothing else is removed.
+        where(:existing_name, :name) do
+          [
+            %w[thumbsup_tone3 rocket],
+            %w[rocket tada],
+            %w[man_in_tuxedo_light_skin_tone man_in_tuxedo_dark_skin_tone],
+            %w[
+              couple_with_heart_man_man_dark_skin_tone_light_skin_tone
+              couple_with_heart_man_man_light_skin_tone_dark_skin_tone
+            ]
+          ]
+        end
+
+        with_them do
+          it 'adds it and keeps the existing reaction' do
+            expect(AwardEmojisFinder).not_to receive(:new)
+            expect(AwardEmojis::DestroyService).not_to receive(:new)
+
+            service.execute
+
+            expect(names_awarded_by(user)).to contain_exactly(existing_name, name)
+          end
         end
       end
     end

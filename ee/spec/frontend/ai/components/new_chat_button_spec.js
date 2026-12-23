@@ -2,31 +2,37 @@ import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
-import { GlButton, GlCollapsibleListbox, GlListboxItem } from '@gitlab/ui';
+import { GlButton, GlCollapsibleListbox, GlListboxItem, GlTooltip } from '@gitlab/ui';
 import { createMockDirective } from 'helpers/vue_mock_directive';
+import { stubComponent } from 'helpers/stub_component';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 
 import NewChatButton from 'ee/ai/components/new_chat_button.vue';
-import { catalogAgentsFromResponse } from 'ee/ai/duo_agentic_chat/utils/agent_utils';
+import { catalogAgentsFromResponse } from 'ee/ai/shared/utils/agent_catalog_utils';
 import getConfiguredAgents from 'ee/ai/graphql/get_configured_agents.query.graphql';
 import getFoundationalChatAgents from 'ee/ai/graphql/get_foundational_chat_agents.graphql';
 import {
+  MOCK_PROJECT_ID,
+  MOCK_NAMESPACE_ID,
   DUO_CHAT_AGENT_MOCK,
   DUO_FOUNDATIONAL_AGENT_MOCK,
   MOCK_CONFIGURED_AGENTS_RESPONSE,
   MOCK_FOUNDATIONAL_CHAT_AGENTS_RESPONSE,
-} from '../duo_agentic_chat/components/mock_data';
+} from 'ee_jest/ai/shared/utils/mock_data';
 
-jest.mock('ee/ai/duo_agentic_chat/utils/agent_utils', () => ({
-  ...jest.requireActual('ee/ai/duo_agentic_chat/utils/agent_utils'),
+jest.mock('ee/ai/shared/utils/agent_catalog_utils', () => ({
+  ...jest.requireActual('ee/ai/shared/utils/agent_catalog_utils'),
   catalogAgentsFromResponse: jest.fn(
-    jest.requireActual('ee/ai/duo_agentic_chat/utils/agent_utils').catalogAgentsFromResponse,
+    jest.requireActual('ee/ai/shared/utils/agent_catalog_utils').catalogAgentsFromResponse,
   ),
 }));
 
 const disabledTooltipText = 'An administrator has turned off GitLab Duo for this project.';
+const newChatLabel = 'New GitLab Duo Chat';
+const clearSearchInputMock = jest.fn();
+const closeListboxMock = jest.fn();
 
 Vue.use(VueApollo);
 Vue.use(Vuex);
@@ -81,8 +87,8 @@ describe('NewChatButton', () => {
         GlTooltip: createMockDirective('gl-tooltip'),
       },
       propsData: {
-        projectId: 'gid://gitlab/Project/123',
-        namespaceId: 'gid://gitlab/Group/456',
+        projectId: MOCK_PROJECT_ID,
+        namespaceId: MOCK_NAMESPACE_ID,
         showSuggestionsTab,
         chatDisabledReason,
         isChatDisabled,
@@ -94,21 +100,27 @@ describe('NewChatButton', () => {
       },
       stubs: {
         GlButton,
-        GlCollapsibleListbox,
+        GlCollapsibleListbox: {
+          extends: GlCollapsibleListbox,
+          methods: { close: closeListboxMock },
+        },
+        GlTooltip: stubComponent(GlTooltip),
+        // Gives the listbox a search box whose reset the component calls on close.
+        GlListboxSearchInput: {
+          name: 'GlListboxSearchInput',
+          template: '<input />',
+          methods: { clearInput: clearSearchInputMock },
+        },
       },
     });
 
     await waitForPromises();
-
-    const listbox = wrapper.findComponent(GlCollapsibleListbox);
-    if (listbox.exists()) {
-      listbox.vm.close = jest.fn();
-    }
   };
 
   const findNewToggle = () => wrapper.findByTestId('ai-new-toggle');
   const findAgentDropdown = () => wrapper.findComponent(GlCollapsibleListbox);
   const findAgentSelectors = () => wrapper.findAllComponents(GlListboxItem);
+  const findDropdownTooltip = () => wrapper.findComponent(GlTooltip);
 
   describe('catalogAgents query', () => {
     it('uses catalogAgentsFromResponse to transform the Apollo response', async () => {
@@ -123,7 +135,7 @@ describe('NewChatButton', () => {
       expect(configuredAgentsQueryMock).toHaveBeenCalledWith({
         first: 20,
         includeFoundationalConsumers: false,
-        projectId: 'gid://gitlab/Project/123',
+        projectId: MOCK_PROJECT_ID,
       });
     });
   });
@@ -137,6 +149,35 @@ describe('NewChatButton', () => {
       expect(findAgentDropdown().exists()).toBe(true);
       expect(findAgentSelectors()).toHaveLength(3);
       expect(findNewToggle().exists()).toBe(false);
+    });
+
+    it('labels the dropdown toggle like the single-agent button', () => {
+      expect(findAgentDropdown().props('toggleText')).toBe(newChatLabel);
+    });
+
+    it('shows a tooltip on the left of the toggle button, like the other rail items', () => {
+      expect(findDropdownTooltip().props('target')).toBe(findAgentDropdown().props('toggleId'));
+      expect(findDropdownTooltip().props('placement')).toBe('left');
+      expect(findDropdownTooltip().text()).toBe(newChatLabel);
+    });
+
+    it('removes the tooltip while the dropdown is open', async () => {
+      findAgentDropdown().vm.$emit('shown');
+      await nextTick();
+
+      expect(findDropdownTooltip().exists()).toBe(false);
+
+      findAgentDropdown().vm.$emit('hidden');
+      await nextTick();
+
+      expect(findDropdownTooltip().exists()).toBe(true);
+    });
+
+    it('resets the agent search when the dropdown closes', async () => {
+      findAgentDropdown().vm.$emit('hidden');
+      await nextTick();
+
+      expect(clearSearchInputMock).toHaveBeenCalled();
     });
 
     it('shows full agent description as tooltip on description text', () => {
@@ -163,6 +204,10 @@ describe('NewChatButton', () => {
       it('emits new-chat event without payload', () => {
         expect(wrapper.emitted('new-chat')).toHaveLength(1);
         expect(wrapper.emitted('new-chat')[0]).toEqual([]);
+      });
+
+      it('closes the dropdown', () => {
+        expect(closeListboxMock).toHaveBeenCalledTimes(1);
       });
 
       it('updates dropdown to show selected agent', () => {
@@ -355,6 +400,23 @@ describe('NewChatButton', () => {
 
     it('shows disabled tooltip', () => {
       expect(findNewToggle().attributes('title')).toBe(disabledTooltipText);
+    });
+  });
+
+  describe('when chat is disabled and there are multiple agents', () => {
+    beforeEach(async () => {
+      aiFoundationalChatAgentsQueryMock.mockResolvedValue(MOCK_FOUNDATIONAL_CHAT_AGENTS_RESPONSE);
+      configuredAgentsQueryMock.mockResolvedValue(MOCK_CONFIGURED_AGENTS_RESPONSE);
+
+      await createComponent({ isChatDisabled: true, chatDisabledTooltip: disabledTooltipText });
+    });
+
+    it('dims the dropdown toggle', () => {
+      expect(findAgentDropdown().props('toggleClass')).toEqual({ 'gl-opacity-5': true });
+    });
+
+    it('shows disabled tooltip', () => {
+      expect(findDropdownTooltip().text()).toBe(disabledTooltipText);
     });
   });
 

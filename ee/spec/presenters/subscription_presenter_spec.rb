@@ -20,9 +20,9 @@ RSpec.describe SubscriptionPresenter, :saas, feature_category: :subscription_man
     where(:remaining_days_count, :expected_result) do
       nil  | false
       0    | true
-      (described_class::RENEWAL_ALLOWED_PERIOD_DAYS - 1.day) | true
+      (described_class::RENEWAL_ALLOWED_PERIOD_DAYS - 1) | true
       described_class::RENEWAL_ALLOWED_PERIOD_DAYS | true
-      (described_class::RENEWAL_ALLOWED_PERIOD_DAYS + 1.day) | false
+      (described_class::RENEWAL_ALLOWED_PERIOD_DAYS + 1) | false
     end
 
     with_them do
@@ -63,13 +63,13 @@ RSpec.describe SubscriptionPresenter, :saas, feature_category: :subscription_man
       allow(subscription).to receive(:end_date).and_return(end_date)
     end
 
-    context 'end_date is nil' do
+    context 'when end_date is nil' do
       let(:end_date) { nil }
 
       it { is_expected.to be false }
     end
 
-    context 'is not expired' do
+    context 'when subscription is not expired' do
       let(:end_date) { today + 1.day }
 
       it 'is false' do
@@ -79,8 +79,8 @@ RSpec.describe SubscriptionPresenter, :saas, feature_category: :subscription_man
       end
     end
 
-    context 'is expired' do
-      context 'is not past grace period' do
+    context 'when subscription is expired' do
+      context 'when subscription is not past grace period' do
         let(:end_date) { today - 13.days }
 
         it 'is false' do
@@ -90,7 +90,7 @@ RSpec.describe SubscriptionPresenter, :saas, feature_category: :subscription_man
         end
       end
 
-      context 'is past grace period' do
+      context 'when subscription is past grace period' do
         let(:end_date) { today - 15.days }
 
         it 'is true' do

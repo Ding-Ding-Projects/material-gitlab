@@ -12,7 +12,7 @@ const withPanelContainer = () => ({
 
 export default {
   component: DynamicPanel,
-  title: 'vue_shared/dynamic_panel',
+  title: 'vue_shared/components/dynamic_panel',
   decorators: [withPanelContainer],
   parameters: {
     docs: {

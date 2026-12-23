@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab CI Lintツールを使用してCI/CD設定を検証し、ジョブの実行前にエラーを見つけるためにパイプラインをシミュレートします。
 title: GitLab CI/CDの設定を検証する
 ---
@@ -36,7 +36,7 @@ CI LintツールでCI/CD設定をチェックするには:
 
 GitLab CI/CDパイプラインの作成をシミュレートして、[`needs`](_index.md#needs)および[`rules`](_index.md#rules)設定に関する問題など、より複雑な問題を見つけることができます。シミュレーションは、デフォルトブランチでGit `push`イベントとして実行されます。
 
-前提要件:
+前提条件:
 
 - シミュレーションで検証するには、このブランチでパイプラインを作成する[権限](../../user/permissions.md#project-members-permissions)が必要です。
 

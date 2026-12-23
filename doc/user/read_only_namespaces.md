@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Acquisition
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Read-only namespaces and projects
 ---
 
@@ -21,6 +21,12 @@ To remove the read-only state of a namespace and its projects, you can:
 - [Reduce the number of members](free_user_limit.md#manage-members-in-your-group-namespace) in your namespace.
 - [Start a free trial](https://gitlab.com/-/trial_registrations/new), which includes an unlimited number of members.
 - [Purchase a paid tier](https://about.gitlab.com/pricing/).
+
+If your organization has a Premium or Ultimate subscription but your namespace
+is read-only, the namespace might be on the Free tier instead of your
+organization's subscription.
+To resolve this issue, see
+[include a group in an organization's subscription](free_user_limit.md#include-a-group-in-an-organizations-subscription).
 
 ### Restricted actions
 

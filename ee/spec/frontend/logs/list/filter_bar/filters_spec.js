@@ -198,54 +198,54 @@ describe('utils', () => {
   });
 
   describe('logsQueryFromAttributes', () => {
-    it('returns an empty object when no arguments are provided', () => {
+    it('returns an empty object if no arguments are provided', () => {
       const result = logsQueryFromAttributes({});
       expect(result).toMatchObject({});
     });
 
-    it('returns an object with traceId filter when traceId is provided', () => {
+    it('returns an object with traceId filter if traceId is provided', () => {
       const result = logsQueryFromAttributes({ traceId: 'abc123' });
       expect(result).toMatchObject({
         traceId: ['abc123'],
       });
     });
 
-    it('returns an object with spanId filter when spanId is provided', () => {
+    it('returns an object with spanId filter if spanId is provided', () => {
       const result = logsQueryFromAttributes({ spanId: 'def456' });
       expect(result).toMatchObject({
         spanId: ['def456'],
       });
     });
 
-    it('returns an object with service filter when service is provided', () => {
+    it('returns an object with service filter if service is provided', () => {
       const result = logsQueryFromAttributes({ service: 'my-service' });
       expect(result).toMatchObject({
         service: ['my-service'],
       });
     });
 
-    it('returns an object with severityNumber filter when severityNumber is provided', () => {
+    it('returns an object with severityNumber filter if severityNumber is provided', () => {
       const result = logsQueryFromAttributes({ severityNumber: 2 });
       expect(result).toMatchObject({
         severityNumber: [2],
       });
     });
 
-    it('returns an object with fingerprint filter when fingerprint is provided', () => {
+    it('returns an object with fingerprint filter if fingerprint is provided', () => {
       const result = logsQueryFromAttributes({ fingerprint: 'xyz789' });
       expect(result).toMatchObject({
         fingerprint: ['xyz789'],
       });
     });
 
-    it('returns an object with timestamp filter when timestamp is provided', () => {
+    it('returns an object with timestamp filter if timestamp is provided', () => {
       const result = logsQueryFromAttributes({ timestamp: '2023-04-01T12:00:00Z' });
       expect(result).toMatchObject({
         timestamp: '2023-04-01T12:00:00Z',
       });
     });
 
-    it('returns an object with daterange filter when daterange is provided', () => {
+    it('returns an object with daterange filter if daterange is provided', () => {
       const result = logsQueryFromAttributes({ dateRange: { value: '30d' } });
       expect(result).toMatchObject({
         date_range: '30d',
@@ -262,7 +262,7 @@ describe('utils', () => {
       });
     });
 
-    it('returns an object with multiple filters when multiple arguments are provided', () => {
+    it('returns an object with multiple filters if multiple arguments are provided', () => {
       const result = logsQueryFromAttributes({
         traceId: 'abc123',
         spanId: 'def456',

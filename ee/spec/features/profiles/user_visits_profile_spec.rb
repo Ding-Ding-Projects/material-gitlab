@@ -44,7 +44,7 @@ RSpec.describe 'User visits their profile', feature_category: :user_profile do
 
       it 'does not display the banner in the group page' do
         visit(user_settings_profile_path)
-        expect(page).not_to have_text storage_banner_text
+        expect(page).to have_no_text storage_banner_text
       end
     end
   end

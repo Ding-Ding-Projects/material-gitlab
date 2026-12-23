@@ -30,25 +30,37 @@ describe('ReadOnlyProjectBadge', () => {
     });
   };
 
-  it('renders badge when project is above the size limit', () => {
-    createComponent({
-      namespace: { actualRepositorySizeLimit: 800 },
+  describe('when project is above the size limit', () => {
+    beforeEach(() => {
+      createComponent({
+        namespace: { actualRepositorySizeLimit: 800 },
+      });
     });
 
-    expect(wrapper.findComponent(GlBadge).text()).toBe('read-only');
+    it('renders badge', () => {
+      expect(wrapper.findComponent(GlBadge).text()).toBe('read-only');
+    });
   });
 
-  it('does not render badge when project is not above the size limit', () => {
-    createComponent();
-
-    expect(wrapper.findComponent(GlBadge).exists()).toBe(false);
-  });
-
-  it('does not render badge when group is not above the size limit', () => {
-    createComponent({
-      aboveSizeLimit: false,
+  describe('when project is not above the size limit', () => {
+    beforeEach(() => {
+      createComponent();
     });
 
-    expect(wrapper.findComponent(GlBadge).exists()).toBe(false);
+    it('does not render badge', () => {
+      expect(wrapper.findComponent(GlBadge).exists()).toBe(false);
+    });
+  });
+
+  describe('when group is not above the size limit', () => {
+    beforeEach(() => {
+      createComponent({
+        aboveSizeLimit: false,
+      });
+    });
+
+    it('does not render badge', () => {
+      expect(wrapper.findComponent(GlBadge).exists()).toBe(false);
+    });
   });
 });

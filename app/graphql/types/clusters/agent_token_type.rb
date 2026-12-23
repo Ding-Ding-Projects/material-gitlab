@@ -4,8 +4,10 @@ module Types
   module Clusters
     class AgentTokenType < BaseObject
       graphql_name 'ClusterAgentToken'
+      feature_category :deployment_management
 
       authorize :read_cluster_agent
+      authorize_granular_token permissions: :read_cluster_agent_token, boundary: :project, boundary_type: :project
 
       connection_type_class Types::CountableConnectionType
 

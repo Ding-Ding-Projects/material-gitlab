@@ -33,46 +33,6 @@ RSpec.describe Search::SnippetService, feature_category: :global_search do
       let_it_be(:snippet_author) { create(:user) }
 
       context 'for project snippet' do
-        let(:pendings) do
-          # TODO: Ignore some spec cases, non-members regular users or non-member admins without admin mode
-          # should see snippets if:
-          #   - feature access level is enabled, and
-          #   - project access level is public or internal, and
-          #   - snippet access level is equal or more open than the project access level
-          # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/45988#note_436009204
-          [
-            { snippet_level: :public, project_level: :public, feature_access_level: :enabled, membership: :admin,
-              admin_mode: false, expected_count: 1 },
-            { snippet_level: :public, project_level: :internal, feature_access_level: :enabled, membership: :admin,
-              admin_mode: false, expected_count: 1 },
-            { snippet_level: :internal, project_level: :public, feature_access_level: :enabled, membership: :admin,
-              admin_mode: false, expected_count: 1 },
-            { snippet_level: :internal, project_level: :internal, feature_access_level: :enabled, membership: :admin,
-              admin_mode: false, expected_count: 1 },
-            { snippet_level: :public, project_level: :public, feature_access_level: :enabled, membership: :non_member,
-              admin_mode: nil, expected_count: 1 },
-            { snippet_level: :public, project_level: :internal, feature_access_level: :enabled,
-              membership: :non_member, admin_mode: nil, expected_count: 1 },
-            { snippet_level: :internal, project_level: :public, feature_access_level: :enabled,
-              membership: :non_member, admin_mode: nil, expected_count: 1 },
-            { snippet_level: :internal, project_level: :internal, feature_access_level: :enabled,
-              membership: :non_member, admin_mode: nil, expected_count: 1 }
-          ]
-        end
-
-        let(:pending?) do
-          pendings.include?(
-            {
-              snippet_level: snippet_level,
-              project_level: project_level,
-              feature_access_level: feature_access_level,
-              membership: membership,
-              admin_mode: admin_mode,
-              expected_count: expected_count
-            }
-          )
-        end
-
         let_it_be(:group) { create(:group) }
         let_it_be_with_refind(:project) do
           create(:project, :public, namespace: group).tap do |p|
@@ -101,8 +61,7 @@ RSpec.describe Search::SnippetService, feature_category: :global_search do
             search_user = user_from_membership(membership)
             enable_admin_mode!(search_user) if admin_mode
 
-            expect_search_results(search_user, 'snippet_titles', expected_objects: expected_objects,
-              pending: pending?) do |user|
+            expect_search_results([search_user], 'snippet_titles', expected_objects: expected_objects) do |user|
               described_class.new(user, search: snippet.title).execute
             end
           end
@@ -147,7 +106,7 @@ RSpec.describe Search::SnippetService, feature_category: :global_search do
             search_user = user_from_membership(membership)
             enable_admin_mode!(search_user) if admin_mode
 
-            expect_search_results(search_user, 'snippet_titles', expected_objects: expected_objects) do |user|
+            expect_search_results([search_user], 'snippet_titles', expected_objects: expected_objects) do |user|
               described_class.new(user, search: snippet.title).execute
             end
           end

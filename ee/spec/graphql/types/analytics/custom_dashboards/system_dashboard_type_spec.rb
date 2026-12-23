@@ -12,6 +12,7 @@ RSpec.describe GitlabSchema.types['CustomSystemDashboard'], feature_category: :c
       created_at
       system
       slug
+      errors
     ]
   end
 

@@ -22,25 +22,16 @@ module EE
 
     override :filter_projects
     def filter_projects(collection)
-      collection = super(collection)
-      collection = by_plans(collection)
-      collection = by_feature_available(collection)
-      collection = by_hidden(collection)
-      collection = by_duo_licensed_feature(collection)
-      by_saml_sso_session(collection)
+      filtered_collection = super
+      filtered_collection = by_plans(filtered_collection)
+      filtered_collection = by_hidden(filtered_collection)
+      filtered_collection = by_duo_licensed_feature(filtered_collection)
+      by_saml_sso_session(filtered_collection)
     end
 
     def by_plans(collection)
       if names = params[:plans].presence
         collection.for_plan_name(names)
-      else
-        collection
-      end
-    end
-
-    def by_feature_available(collection)
-      if feature = params[:feature_available].presence
-        collection.with_feature_available(feature)
       else
         collection
       end

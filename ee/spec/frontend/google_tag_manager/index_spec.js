@@ -1,13 +1,10 @@
 import { merge } from 'lodash-es';
 import {
-  trackCombinedGroupProjectForm,
   trackFreeTrialAccountSubmissions,
-  trackProjectImport,
   trackNewRegistrations,
   trackSaasTrialLeadSubmit,
   trackSaasTrialSubmit,
   trackTrialAcceptTerms,
-  trackCompanyForm,
 } from 'ee/google_tag_manager';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { logError } from '~/lib/logger';
@@ -133,32 +130,6 @@ describe('ee/google_tag_manager/index', () => {
   describe.each([
     createOmniAuthTestCase(trackFreeTrialAccountSubmissions, 'freeThirtyDayTrial'),
     createOmniAuthTestCase(trackNewRegistrations, 'standardSignUp'),
-    createTestCase(trackProjectImport, {
-      links: [
-        {
-          id: 'js-test-btn-0',
-          cls: 'js-import-project-btn',
-          attributes: { 'data-platform': 'bitbucket' },
-          expectation: { event: 'projectImport', platform: 'bitbucket' },
-        },
-        {
-          // id is needed so we trigger the right element in the test
-          id: 'js-test-btn-1',
-          cls: 'js-import-project-btn',
-          attributes: { 'data-platform': 'github' },
-          expectation: { event: 'projectImport', platform: 'github' },
-        },
-      ],
-    }),
-
-    createTestCase(trackCombinedGroupProjectForm, {
-      forms: [
-        {
-          cls: 'js-groups-projects-form',
-          expectation: { event: 'combinedGroupProjectFormSubmit' },
-        },
-      ],
-    }),
   ])('%p', (subject, { links = [], forms = [], expectedEvents }) => {
     beforeEach(() => {
       setHTMLFixture(createHTML({ links, forms }));
@@ -170,26 +141,39 @@ describe('ee/google_tag_manager/index', () => {
       resetHTMLFixture();
     });
 
-    it.each(expectedEvents)('when %p', ({ selector, trigger, expectation }) => {
-      expect(spy).not.toHaveBeenCalled();
+    describe.each(expectedEvents)(
+      'when a $trigger event happens on $selector',
+      ({ selector, trigger, expectation }) => {
+        it('tracks the event', () => {
+          expect(spy).not.toHaveBeenCalled();
 
-      triggerEvent(selector, trigger);
+          triggerEvent(selector, trigger);
 
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy).toHaveBeenCalledWith(expectation);
-      expect(logError).not.toHaveBeenCalled();
+          expect(spy).toHaveBeenCalledTimes(1);
+          expect(spy).toHaveBeenCalledWith(expectation);
+          expect(logError).not.toHaveBeenCalled();
+        });
+      },
+    );
+
+    describe('when random link is clicked', () => {
+      beforeEach(() => {
+        triggerEvent('a.foo', 'click');
+      });
+
+      it('does nothing', () => {
+        expect(spy).not.toHaveBeenCalled();
+      });
     });
 
-    it('when random link is clicked, does nothing', () => {
-      triggerEvent('a.foo', 'click');
+    describe('when random form is submitted', () => {
+      beforeEach(() => {
+        triggerEvent('form.foo', 'submit');
+      });
 
-      expect(spy).not.toHaveBeenCalled();
-    });
-
-    it('when random form is submitted, does nothing', () => {
-      triggerEvent('form.foo', 'submit');
-
-      expect(spy).not.toHaveBeenCalled();
+      it('does nothing', () => {
+        expect(spy).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -217,16 +201,24 @@ describe('ee/google_tag_manager/index', () => {
       expect(logError).not.toHaveBeenCalled();
     });
 
-    it('when random link is clicked, does nothing', () => {
-      triggerEvent('a.foo', 'click');
+    describe('when random link is clicked', () => {
+      beforeEach(() => {
+        triggerEvent('a.foo', 'click');
+      });
 
-      expect(spy).not.toHaveBeenCalled();
+      it('does nothing', () => {
+        expect(spy).not.toHaveBeenCalled();
+      });
     });
 
-    it('when random form is submitted, does nothing', () => {
-      triggerEvent('form.foo', 'submit');
+    describe('when random form is submitted', () => {
+      beforeEach(() => {
+        triggerEvent('form.foo', 'submit');
+      });
 
-      expect(spy).not.toHaveBeenCalled();
+      it('does nothing', () => {
+        expect(spy).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -273,108 +265,14 @@ describe('ee/google_tag_manager/index', () => {
       });
     });
 
-    it('when trackTrialAcceptTerms is invoked', () => {
-      expect(spy).not.toHaveBeenCalled();
-
-      trackTrialAcceptTerms();
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy).toHaveBeenCalledWith({ event: 'saasTrialAcceptTerms' });
-      expect(logError).not.toHaveBeenCalled();
-    });
-
-    describe('when trackCompanyForm is invoked', () => {
-      it('with an ultimate trial', () => {
+    describe('when trackTrialAcceptTerms is invoked', () => {
+      it('tracks the event', () => {
         expect(spy).not.toHaveBeenCalled();
 
-        trackCompanyForm('ultimate_trial');
+        trackTrialAcceptTerms();
 
         expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy).toHaveBeenCalledWith({
-          event: 'aboutYourCompanyFormSubmit',
-          aboutYourCompanyType: 'ultimate_trial',
-          valuableSignup: false,
-        });
-        expect(logError).not.toHaveBeenCalled();
-      });
-
-      it('with a free account', () => {
-        expect(spy).not.toHaveBeenCalled();
-
-        trackCompanyForm('free_account');
-
-        expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy).toHaveBeenCalledWith({
-          event: 'aboutYourCompanyFormSubmit',
-          aboutYourCompanyType: 'free_account',
-          valuableSignup: false,
-        });
-        expect(logError).not.toHaveBeenCalled();
-      });
-
-      it('with a valid business email domain', () => {
-        expect(spy).not.toHaveBeenCalled();
-
-        trackCompanyForm('_eventLabel_', 'xyz.com');
-
-        expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy).toHaveBeenCalledWith({
-          event: 'aboutYourCompanyFormSubmit',
-          aboutYourCompanyType: '_eventLabel_',
-          valuableSignup: true,
-        });
-        expect(logError).not.toHaveBeenCalled();
-      });
-
-      it('with an uppercase email domain', () => {
-        expect(spy).not.toHaveBeenCalled();
-
-        trackCompanyForm('_eventLabel_', 'GMAIL.COM');
-
-        expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy).toHaveBeenCalledWith({
-          event: 'aboutYourCompanyFormSubmit',
-          aboutYourCompanyType: '_eventLabel_',
-          valuableSignup: false,
-        });
-        expect(logError).not.toHaveBeenCalled();
-      });
-
-      it('with a gitlab nonbusiness email domain', () => {
-        expect(spy).not.toHaveBeenCalled();
-
-        trackCompanyForm('_eventLabel_', 'gitlab.com');
-
-        expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy).toHaveBeenCalledWith({
-          event: 'aboutYourCompanyFormSubmit',
-          aboutYourCompanyType: '_eventLabel_',
-          valuableSignup: false,
-        });
-        expect(logError).not.toHaveBeenCalled();
-      });
-
-      it.each([
-        ['test.edu', '\\.edu$ pattern'],
-        ['mit.edu.cn', '\\.edu\\. pattern'],
-        ['oxford.ac.uk', '\\.ac\\. pattern'],
-        ['mail-student.university.org', '[.-]students?\\. pattern'],
-        ['berlin.uni', '\\.uni(\\.|$) pattern'],
-        ['etu.university.fr', '^etu\\. pattern'],
-        ['etudiant.univ-paris.fr', 'etudiant pattern'],
-        ['estudiant.uab.cat', 'estudiant pattern'],
-        ['stud.polimi.it', '^stud\\. pattern'],
-      ])('with educational domain %s (%s)', (domain) => {
-        expect(spy).not.toHaveBeenCalled();
-
-        trackCompanyForm('_eventLabel_', domain);
-
-        expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy).toHaveBeenCalledWith({
-          event: 'aboutYourCompanyFormSubmit',
-          aboutYourCompanyType: '_eventLabel_',
-          valuableSignup: false,
-        });
+        expect(spy).toHaveBeenCalledWith({ event: 'saasTrialAcceptTerms' });
         expect(logError).not.toHaveBeenCalled();
       });
     });

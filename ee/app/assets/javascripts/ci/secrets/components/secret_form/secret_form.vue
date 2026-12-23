@@ -11,7 +11,7 @@ import {
 } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import { __, s__, sprintf } from '~/locale';
-import { isEmptyValue } from '~/lib/utils/forms';
+import { isEmptyValue, PASSWORD_MANAGER_IGNORE_ATTRS } from '~/lib/utils/forms';
 import { formatGraphQLError } from 'ee/ci/secrets/utils';
 import CiEnvironmentsDropdown from '~/ci/common/private/ci_environments_dropdown';
 import {
@@ -19,6 +19,8 @@ import {
   ENTITY_PROJECT,
   INDEX_ROUTE_NAME,
   SECRET_DESCRIPTION_MAX_LENGTH,
+  SECRET_NAME_MAX_LENGTH,
+  SECRET_NAME_REGEX,
 } from 'ee/ci/secrets/constants';
 import SecretBranchesField from './secret_branches_field.vue';
 
@@ -62,14 +64,15 @@ export default {
     return {
       isSubmitting: false,
       secret: {
-        branch: undefined,
         description: undefined,
-        environment: undefined,
         name: undefined,
         protected: false,
         rotationIntervalDays: this.secretData?.rotationInfo?.rotationIntervalDays || null,
         secret: undefined, // shown as "value" in the UI
         ...this.secretData,
+        // A create interrupted before metadata was written returns null scopes; treat them as unset
+        branch: this.secretData?.branch ?? undefined,
+        environment: this.secretData?.environment ?? undefined,
       },
       showConfirmEditModal: false,
     };
@@ -111,7 +114,11 @@ export default {
       return this.secret.environment.length > 0;
     },
     isNameValid() {
-      return this.secret.name?.length > 0;
+      if (this.isEditing) {
+        return true; // name cannot be changed when editing
+      }
+
+      return !this.nameInvalidFeedback;
     },
     isValueValid() {
       if (this.isEditing) {
@@ -124,16 +131,24 @@ export default {
       const { rotationIntervalDays } = this.secret;
       return isEmptyValue(rotationIntervalDays) || rotationIntervalDays > 6;
     },
-    nameHelpText() {
-      if (this.isProjectContext) {
-        return s__(
-          `SecretsManager|The name should be unique within this project and can contain only letters, digits, and '_'.`,
-        );
+    nameInvalidFeedback() {
+      const name = this.secret.name || '';
+
+      if (name.length === 0) {
+        return this.$options.i18n.fieldRequired;
       }
 
-      return s__(
-        `SecretsManager|The name should be unique within this group and can contain only letters, digits, and '_'.`,
-      );
+      if (name.length > SECRET_NAME_MAX_LENGTH) {
+        return sprintf(s__('SecretsManager|The name must be %{max} characters or fewer.'), {
+          max: SECRET_NAME_MAX_LENGTH,
+        });
+      }
+
+      if (!SECRET_NAME_REGEX.test(name)) {
+        return s__("SecretsManager|The name can only contain letters, digits, and '_'.");
+      }
+
+      return '';
     },
     submitButtonText() {
       return this.isEditing ? __('Save changes') : s__('SecretsManager|Add secret');
@@ -276,6 +291,9 @@ export default {
   i18n: {
     fieldRequired: __('This field is required.'),
   },
+  // Free-text fields that password managers mistake for identity fields; their
+  // autofill dropdown would otherwise cover the live validation feedback.
+  passwordManagerIgnoreAttrs: PASSWORD_MANAGER_IGNORE_ATTRS,
   modalOptions: {
     actionPrimary: {
       text: __('Save changes'),
@@ -295,12 +313,15 @@ export default {
         data-testid="secret-name-field-group"
         label-for="secret-name"
         :label="__('Name')"
-        :description="nameHelpText"
-        :invalid-feedback="$options.i18n.fieldRequired"
+        :label-description="
+          s__('SecretsManager|The secret name cannot be changed after form submission.')
+        "
+        :invalid-feedback="nameInvalidFeedback"
       >
         <gl-form-input
           id="secret-name"
           v-model="secret.name"
+          v-bind="$options.passwordManagerIgnoreAttrs"
           required
           :disabled="isReadOnly"
           :placeholder="__('Enter a name')"
@@ -341,6 +362,7 @@ export default {
         <gl-form-input
           id="secret-description"
           v-model.trim="secret.description"
+          v-bind="$options.passwordManagerIgnoreAttrs"
           data-testid="secret-description"
           required
           :disabled="isReadOnly"

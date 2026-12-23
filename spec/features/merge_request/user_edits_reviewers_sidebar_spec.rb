@@ -13,7 +13,7 @@ RSpec.describe 'Merge request > User edits reviewers sidebar', :js, feature_cate
     end
 
     context 'when a privileged user can invite in reviewer dropdown' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -32,12 +32,12 @@ RSpec.describe 'Merge request > User edits reviewers sidebar', :js, feature_cate
           click_button 'Invite members'
         end
 
-        expect(page).to have_content("You're inviting members to the")
+        expect(page).to have_text("You're inviting members to the")
       end
     end
 
     context 'when user cannot invite members in reviewer dropdown' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -51,7 +51,7 @@ RSpec.describe 'Merge request > User edits reviewers sidebar', :js, feature_cate
         wait_for_requests
 
         page.within '.reviewers-dropdown' do
-          expect(page).not_to have_button('Invite members')
+          expect(page).to have_no_button('Invite members')
         end
       end
     end

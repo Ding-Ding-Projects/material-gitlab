@@ -22,9 +22,14 @@ describe('FallbackSection', () => {
     expect(findAllRadioButtons().at(1).text()).toBe('Fail closed');
   });
 
-  it('emits when a radio button is clicked', () => {
-    createComponent();
-    findRadioGroup().vm.$emit('change', OPEN);
-    expect(wrapper.emitted('changed')).toEqual([['fallback_behavior', { fail: OPEN }]]);
+  describe('when a radio button is clicked', () => {
+    beforeEach(() => {
+      createComponent();
+      findRadioGroup().vm.$emit('change', OPEN);
+    });
+
+    it('emits', () => {
+      expect(wrapper.emitted('changed')).toEqual([['fallback_behavior', { fail: OPEN }]]);
+    });
   });
 });

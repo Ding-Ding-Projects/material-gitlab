@@ -14,7 +14,10 @@ RSpec.describe DashboardEnvironmentsProjectEntity, feature_category: :continuous
 
       result = described_class.new(project, request: entity_request).as_json
 
-      expect(result.keys.sort).to eq([:avatar_url, :environments, :id, :name, :namespace, :remove_path, :web_url])
+      expect(result.keys.sort).to eq(
+        [:avatar_url, :environments, :id, :name, :namespace, :remove_path, :web_path, :web_url]
+      )
+      expect(result[:web_path]).to eq("/#{project.full_path}")
       expect(result[:environments].length).to eq(1)
       expect(result[:environments].first[:name]).to eq('production')
     end

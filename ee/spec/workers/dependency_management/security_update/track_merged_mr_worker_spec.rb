@@ -14,7 +14,7 @@ RSpec.describe DependencyManagement::SecurityUpdate::TrackMergedMrWorker,
   let_it_be(:sbom_occurrence) { create(:sbom_occurrence, project: project, component: component) }
   let_it_be(:vulnerability) { create(:vulnerability, :with_finding, project: project) }
   let_it_be(:merge_request) do
-    create(:merge_request,
+    create(:merge_request, :skip_diff_creation,
       source_project: project,
       target_project: project,
       author: dep_mgmt_sa,
@@ -50,7 +50,7 @@ RSpec.describe DependencyManagement::SecurityUpdate::TrackMergedMrWorker,
     context 'when the linked vulnerability has no sbom_occurrences' do
       let_it_be(:other_vulnerability) { create(:vulnerability, :with_finding, project: project) }
       let_it_be(:other_mr) do
-        create(:merge_request,
+        create(:merge_request, :skip_diff_creation,
           source_project: project,
           target_project: project,
           author: dep_mgmt_sa,
@@ -83,6 +83,27 @@ RSpec.describe DependencyManagement::SecurityUpdate::TrackMergedMrWorker,
       it 'does not track the merge event' do
         expect { handle_event }
           .not_to trigger_internal_events('merge_dependency_management_auto_remediation_mr')
+      end
+    end
+
+    describe 'the recorded remediation state' do
+      let_it_be_with_reload(:remediation) do
+        create(:dependency_management_remediation, project: project, merge_request: merge_request)
+      end
+
+      it 'records the merge' do
+        expect { handle_event }.to change { remediation.reload.state }.from('open').to('merged')
+      end
+
+      context 'with a remediation belonging to another merge request' do
+        let_it_be_with_reload(:other_remediation) do
+          create(:dependency_management_remediation,
+            project: project, package_name: 'other', merge_request: nil)
+        end
+
+        it 'leaves it alone' do
+          expect { handle_event }.not_to change { other_remediation.reload.state }
+        end
       end
     end
   end

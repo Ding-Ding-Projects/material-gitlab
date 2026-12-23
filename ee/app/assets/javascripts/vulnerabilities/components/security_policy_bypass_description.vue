@@ -2,7 +2,6 @@
 import { GlIcon, GlLink, GlSprintf } from '@gitlab/ui';
 import { sprintf, s__ } from '~/locale';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 
 export default {
   name: 'SecurityPolicyBypassDescription',
@@ -11,9 +10,6 @@ export default {
     GlLink,
     GlSprintf,
     TimeAgoTooltip,
-  },
-  directives: {
-    SafeHtml,
   },
   props: {
     bypass: {
@@ -62,10 +58,8 @@ export default {
     comment() {
       return this.bypass.comment;
     },
-    commentText() {
-      return sprintf(s__('VulnerabilityManagement|Reason detail: %{comment}'), {
-        comment: this.comment,
-      });
+    commentLabel() {
+      return s__('VulnerabilityManagement|Reason detail: %{comment}');
     },
     showUserAndMR() {
       const { mergeRequestPath, mergeRequestReference, userName, userPath } = this.bypass;
@@ -113,7 +107,11 @@ export default {
         <ul class="gl-ml-5">
           <li>{{ s__('SecurityOrchestration|Security policy violated') }}</li>
           <li v-if="bypassReasons">{{ bypassReasonsText }}</li>
-          <li v-if="comment" v-safe-html="commentText"></li>
+          <li v-if="comment">
+            <gl-sprintf :message="commentLabel">
+              <template #comment>{{ comment }}</template>
+            </gl-sprintf>
+          </li>
           <li v-if="showUserAndMR">
             <gl-sprintf :message="bypassMRText">
               <template #user>

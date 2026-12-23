@@ -1,6 +1,5 @@
 <script>
 import { GlIcon, GlPopover } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import {
   ENFORCE_VALUE,
   WARN_VALUE,
@@ -9,15 +8,6 @@ import { parsePolicies, securityPoliciesQuery } from './utils';
 import PolicyOverrideText from './policy_override_text.vue';
 
 export default {
-  i18n: {
-    title: s__('SecurityOrchestration|Policy override'),
-    popoverTextSingle: s__(
-      'SecurityOrchestration|Some settings may be affected by policy %{policyName} based on its rules.',
-    ),
-    popoverTextMultiple: s__(
-      'SecurityOrchestration|Some settings may be affected by the following policies based on their rules:',
-    ),
-  },
   name: 'PolicyOverrideWarningIcon',
   components: {
     GlIcon,
@@ -59,7 +49,7 @@ export default {
       return parsePolicies(this.securityPolicies, this.fullPath);
     },
     policiesWithSettingsOverride() {
-      return this.parsedSecurityPolicies.filter(this.hasSettingsOverride);
+      return this.parsedSecurityPolicies.filter((policy) => this.hasSettingsOverride(policy));
     },
     enforcedPoliciesWithSettingsOverride() {
       return this.policiesWithSettingsOverride.filter(
@@ -95,7 +85,11 @@ export default {
 
 <template>
   <div v-if="hasApprovalSettingsOverride">
-    <gl-popover :title="$options.i18n.title" :target="iconId" show-close-button>
+    <gl-popover
+      :title="s__('SecurityOrchestration|Policy override')"
+      :target="iconId"
+      show-close-button
+    >
       <policy-override-text
         v-if="enforcedPoliciesWithSettingsOverride.length"
         :policies="enforcedPoliciesWithSettingsOverride"

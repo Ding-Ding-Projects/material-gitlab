@@ -213,16 +213,16 @@ module BulkInsertSafe
     def _bulk_insert_reject_primary_key!(attributes, model_class)
       primary_key = model_class.primary_key
       existing_pk = attributes.delete(primary_key)
-      if existing_pk
-        if model_class.columns_hash[primary_key].serial?
-          raise PrimaryKeySetError, "Primary key set: #{primary_key}:#{existing_pk}\n" \
-            "#{primary_key} is a serial primary key, this is probably a mistake"
-        else
-          # If the PK is serial, then we need to delete it from attributes to avoid setting
-          # explicit NULLs in the insert statement. If the PK is not serial, then we'll use
-          # the value set in the attributes.
-          attributes[primary_key] = existing_pk
-        end
+      return unless existing_pk
+
+      if model_class.columns_hash[primary_key].serial?
+        raise PrimaryKeySetError, "Primary key set: #{primary_key}:#{existing_pk}\n" \
+          "#{primary_key} is a serial primary key, this is probably a mistake"
+      else
+        # If the PK is serial, then we need to delete it from attributes to avoid setting
+        # explicit NULLs in the insert statement. If the PK is not serial, then we'll use
+        # the value set in the attributes.
+        attributes[primary_key] = existing_pk
       end
     end
 
@@ -231,7 +231,7 @@ module BulkInsertSafe
     end
 
     # belongs_to associations will install a before_save hook during class loading
-    def _bulk_insert_saved_from_belongs_to?(name, args)
+    def _bulk_insert_saved_from_belongs_to?(_name, args)
       args.first == :before && args.second.to_s.start_with?('autosave_associated_records_for_')
     end
   end

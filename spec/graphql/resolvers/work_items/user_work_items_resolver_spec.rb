@@ -142,6 +142,12 @@ RSpec.describe Resolvers::WorkItems::UserWorkItemsResolver, feature_category: :t
       end
     end
 
+    it 'accepts relative date filters as the only filter' do
+      args = { relative_date_filters: { created_after: { amount: -7, unit: 'DAY' } } }
+
+      expect(batch_sync { resolve_items(args).to_a }).to contain_exactly(project_work_item1, project_work_item2)
+    end
+
     it 'raises an error if a filter is not provided' do
       expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError,
         'You must provide at least one filter argument for this query') do

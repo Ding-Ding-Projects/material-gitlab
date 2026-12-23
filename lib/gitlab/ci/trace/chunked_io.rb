@@ -11,9 +11,7 @@ module Gitlab
 
         FailedToGetChunkError = Class.new(StandardError)
 
-        attr_reader :build
-        attr_reader :tell, :size
-        attr_reader :chunk_data, :chunk_range
+        attr_reader :build, :tell, :size, :chunk_data, :chunk_range
 
         alias_method :pos, :tell
 
@@ -88,9 +86,7 @@ module Gitlab
           out = out.join
 
           # If outbuf is passed, we put the output into the buffer. This supports IO.copy_stream functionality
-          if outbuf
-            outbuf.replace(out)
-          end
+          outbuf.replace(out) if outbuf
 
           out
         end

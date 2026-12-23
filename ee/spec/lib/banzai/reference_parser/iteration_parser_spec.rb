@@ -39,7 +39,7 @@ RSpec.describe Banzai::ReferenceParser::IterationParser do
 
     describe '#referenced_by' do
       describe 'when the link has a data-iteration attribute' do
-        context 'using an existing iteration ID' do
+        context 'when using an existing iteration ID' do
           it 'returns an Array of iterations' do
             link['data-iteration'] = iteration1.id.to_s
 
@@ -47,7 +47,7 @@ RSpec.describe Banzai::ReferenceParser::IterationParser do
           end
         end
 
-        context 'using an iteration from parent group' do
+        context 'when using an iteration from parent group' do
           it 'returns an Array of iterations' do
             link['data-iteration'] = iteration2.id.to_s
 
@@ -55,7 +55,7 @@ RSpec.describe Banzai::ReferenceParser::IterationParser do
           end
         end
 
-        context 'using a non-existing iteration ID' do
+        context 'when using a non-existing iteration ID' do
           it 'returns an empty Array' do
             link['data-iteration'] = ''
 

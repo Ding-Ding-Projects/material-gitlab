@@ -43,9 +43,11 @@ module Gitlab
         end
 
         def batch(entries, redis)
-          entries.each_slice(pipeline_batch_size).flat_map do |subset|
-            redis.pipelined do |pipeline|
-              yield pipeline, subset
+          Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
+            entries.each_slice(pipeline_batch_size).flat_map do |subset|
+              redis.pipelined do |pipeline|
+                yield pipeline, subset
+              end
             end
           end
         end

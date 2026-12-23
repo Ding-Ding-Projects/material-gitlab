@@ -34,6 +34,7 @@ export default {
             extraAttrs: {
               download: '',
               rel: 'nofollow',
+              'data-testid': 'artifact-item',
             },
           })),
         },
@@ -57,7 +58,7 @@ export default {
     placement="bottom-end"
     text-sr-only
     :items="items"
-    data-testid="artifacts-dropdown"
+    data-testid="pipeline-artifacts-dropdown"
   />
 </template>
 

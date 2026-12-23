@@ -77,7 +77,13 @@ module EE
     end
 
     def update_user_admin_roles
-      user.user_member_role&.update(ldap: false)
+      assignment = if ::Feature.enabled?(:extract_admin_roles_from_member_roles, :instance)
+                     user.user_admin_role
+                   else
+                     user.user_member_role
+                   end
+
+      assignment&.update(ldap: false)
     end
   end
 end

@@ -7,7 +7,7 @@ import {
   GlTooltipDirective as GlTooltip,
   GlTruncate,
 } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
 import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
@@ -107,19 +107,12 @@ export default {
       return this.deployment?.webPath || this.deployable?.webPath || this.deployable?.buildPath;
     },
   },
-  i18n: {
-    latestBadge: s__('Deployment|Latest Deployed'),
-    copyButton: __('Copy commit SHA'),
-    commitSha: __('Commit SHA'),
-    needsApproval: s__('Deployment|Needs Approval'),
-    tag: s__('Deployment|Tag'),
-  },
 };
 </script>
 <template>
   <timeline-entry-item class="system-note gl-relative">
     <div
-      class="system-note-dot gl-relative gl-float-left gl-ml-4 gl-mt-3 gl-h-3 gl-w-3 gl-rounded-full gl-border-2 gl-border-solid gl-border-subtle gl-bg-gray-900"
+      class="system-note-dot gl-relative gl-float-left gl-ml-4 gl-mt-3 gl-h-3 gl-w-3 gl-rounded-full gl-border-2 gl-border-solid gl-border-subtle"
     ></div>
     <div class="gl-ml-7">
       <div class="gl-flex gl-flex-wrap gl-items-center gl-gap-3">
@@ -130,9 +123,9 @@ export default {
           :status="status"
         />
         <gl-badge v-if="needsApproval" variant="warning" :href="approvalPath">
-          {{ $options.i18n.needsApproval }}
+          {{ s__('Deployment|Needs Approval') }}
         </gl-badge>
-        <gl-badge v-if="latest" variant="info">{{ $options.i18n.latestBadge }}</gl-badge>
+        <gl-badge v-if="latest" variant="info">{{ s__('Deployment|Latest Deployed') }}</gl-badge>
       </div>
       <div class="gl-flex gl-flex-wrap gl-items-center gl-gap-x-3">
         <commit v-if="commit" :commit="commit" class="gl-max-w-5/8" />
@@ -142,13 +135,13 @@ export default {
           class="gl-flex gl-items-center gl-font-monospace"
         >
           <gl-icon ref="deployment-commit-icon" name="commit" class="gl-mr-2" />
-          <gl-link v-gl-tooltip :title="$options.i18n.commitSha" :href="commitPath">
+          <gl-link v-gl-tooltip :title="__('Commit SHA')" :href="commitPath">
             {{ shortSha }}
           </gl-link>
           <clipboard-button
             :text="shortSha"
             category="tertiary"
-            :title="$options.i18n.copyButton"
+            :title="__('Copy commit SHA')"
             size="small"
           />
         </div>
@@ -158,7 +151,7 @@ export default {
           class="gl-flex gl-items-center gl-font-monospace"
         >
           <gl-icon ref="deployment-tag-icon" name="tag" class="gl-mr-2" />
-          <gl-link v-gl-tooltip :title="$options.i18n.tag" :href="refPath">
+          <gl-link v-gl-tooltip :title="s__('Deployment|Tag')" :href="refPath">
             {{ refName }}
           </gl-link>
         </div>

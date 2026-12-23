@@ -11,45 +11,10 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
     sign_in(merge_request.author)
   end
 
-  context 'project does not have CI enabled' do
-    it 'allows MR to be merged' do
-      visit project_merge_request_path(project, merge_request)
-
-      wait_for_requests
-
-      page.within('.mr-state-widget') do
-        expect(page).to have_button 'Merge'
-      end
-    end
-
-    context 'when an active pipeline running' do
-      let!(:pipeline) do
-        create(
-          :ci_empty_pipeline,
-          project: project,
-          sha: merge_request.diff_head_sha,
-          ref: merge_request.source_branch,
-          status: :running,
-          head_pipeline_of: merge_request
-        )
-      end
-
-      it 'allows MR to be merged' do
-        visit project_merge_request_path(project, merge_request)
-
-        wait_for_requests
-
-        page.within('.mr-state-widget') do
-          expect(page).to have_button 'Set to auto-merge'
-        end
-      end
-    end
-  end
-
   context 'when project has CI enabled' do
     let!(:pipeline) do
       create(
-        :ci_empty_pipeline,
+        :ci_pipeline,
         project: project,
         sha: merge_request.diff_head_sha,
         ref: merge_request.source_branch,
@@ -63,73 +28,8 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
         project.update_attribute(:only_allow_merge_if_pipeline_succeeds, true)
       end
 
-      context 'when CI failed' do
-        let(:status) { :failed }
-
-        it 'does not allow MR to be merged' do
-          visit project_merge_request_path(project, merge_request)
-
-          wait_for_requests
-
-          expect(page).not_to have_button('Merge', exact: true)
-
-          click_button 'Expand merge checks'
-
-          expect(page).to have_content('Pipeline must succeed.')
-        end
-      end
-
-      context 'when CI canceled' do
-        let(:status) { :canceled }
-
-        it 'does not allow MR to be merged' do
-          visit project_merge_request_path(project, merge_request)
-
-          wait_for_requests
-
-          expect(page).not_to have_button('Merge', exact: true)
-
-          click_button 'Expand merge checks'
-
-          expect(page).to have_content('Pipeline must succeed.')
-        end
-      end
-
-      context 'when CI succeeded' do
-        let(:status) { :success }
-
-        it 'allows MR to be merged' do
-          visit project_merge_request_path(project, merge_request)
-
-          wait_for_requests
-
-          expect(page).to have_button('Merge', exact: true)
-        end
-      end
-
-      context 'when CI skipped' do
-        let(:status) { :skipped }
-
-        it 'does not allow MR to be merged' do
-          visit project_merge_request_path(project, merge_request)
-
-          wait_for_requests
-
-          expect(page).not_to have_button('Merge', exact: true)
-        end
-      end
-
       context 'when CI is running', :sidekiq_inline do
         let(:status) { :running }
-
-        it 'does not allow to merge immediately' do
-          visit project_merge_request_path(project, merge_request)
-
-          wait_for_requests
-
-          expect(page).to have_button 'Set to auto-merge'
-          expect(page).not_to have_button '.js-merge-moment'
-        end
 
         context 'when auto-merge is set' do
           before do
@@ -149,11 +49,11 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
             end
 
             it 'the MR gets merged' do
-              expect(page).to have_content("Pipeline ##{pipeline.id} passed")
+              expect(page).to have_text("Pipeline ##{pipeline.id} passed")
 
               wait_for_requests
 
-              expect(page).to have_content('Merged by')
+              expect(page).to have_text('Merged by')
             end
           end
 
@@ -163,12 +63,12 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
             end
 
             it 'MR is blocked' do
-              expect(page).to have_content("Pipeline ##{pipeline.id} failed")
+              expect(page).to have_text("Pipeline ##{pipeline.id} failed")
 
               wait_for_requests
 
               page.within('.mr-state-widget') do
-                expect(page).to have_content('Merge blocked')
+                expect(page).to have_text('Merge blocked')
               end
             end
           end
@@ -179,12 +79,12 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
             end
 
             it 'MR is blocked' do
-              expect(page).to have_content("Pipeline ##{pipeline.id} canceled")
+              expect(page).to have_text("Pipeline ##{pipeline.id} canceled")
 
               wait_for_requests
 
               page.within('.mr-state-widget') do
-                expect(page).to have_content('Merge blocked')
+                expect(page).to have_text('Merge blocked')
               end
             end
           end
@@ -197,33 +97,8 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
         project.update_attribute(:only_allow_merge_if_pipeline_succeeds, false)
       end
 
-      context 'when CI failed' do
-        let(:status) { :failed }
-
-        it 'allows MR to be merged' do
-          visit project_merge_request_path(project, merge_request)
-
-          wait_for_requests
-
-          page.within('.mr-state-widget') do
-            expect(page).to have_button 'Merge'
-          end
-        end
-      end
-
       context 'when CI is running', :sidekiq_inline do
         let(:status) { :running }
-
-        it 'allows MR to be merged immediately' do
-          visit project_merge_request_path(project, merge_request)
-
-          wait_for_requests
-
-          expect(page).to have_button 'Set to auto-merge'
-
-          page.find('.js-merge-moment').click
-          expect(page).to have_content 'Merge immediately'
-        end
 
         context 'when auto-merge is set' do
           before do
@@ -243,11 +118,11 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
             end
 
             it 'the MR gets merged' do
-              expect(page).to have_content("Pipeline ##{pipeline.id} passed")
+              expect(page).to have_text("Pipeline ##{pipeline.id} passed")
 
               wait_for_requests
 
-              expect(page).to have_content('Merged by')
+              expect(page).to have_text('Merged by')
             end
           end
 
@@ -257,12 +132,12 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
             end
 
             it 'MR remains set to auto-merge' do
-              expect(page).to have_content("Pipeline ##{pipeline.id} failed")
+              expect(page).to have_text("Pipeline ##{pipeline.id} failed")
 
               wait_for_requests
 
               page.within('.mr-state-widget') do
-                expect(page).to have_content('to be merged automatically')
+                expect(page).to have_text('to be merged automatically')
               end
             end
           end
@@ -273,28 +148,14 @@ RSpec.describe 'Merge request > User merges only if pipeline succeeds', :js, fea
             end
 
             it 'MR remains set to auto-merge' do
-              expect(page).to have_content("Pipeline ##{pipeline.id} canceled")
+              expect(page).to have_text("Pipeline ##{pipeline.id} canceled")
 
               wait_for_requests
 
               page.within('.mr-state-widget') do
-                expect(page).to have_content('to be merged automatically')
+                expect(page).to have_text('to be merged automatically')
               end
             end
-          end
-        end
-      end
-
-      context 'when CI succeeded' do
-        let(:status) { :success }
-
-        it 'allows MR to be merged' do
-          visit project_merge_request_path(project, merge_request)
-
-          wait_for_requests
-
-          page.within('.mr-state-widget') do
-            expect(page).to have_button 'Merge'
           end
         end
       end

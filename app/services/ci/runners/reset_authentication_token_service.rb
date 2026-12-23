@@ -14,7 +14,7 @@ module Ci
       end
 
       def execute
-        return ServiceResponse.error(message: 'Not permitted to reset', reason: :forbidden) unless reset_permitted?
+        return forbidden_response unless reset_permitted?
 
         validation_response = validate_reset
         return validation_response if validation_response.error?
@@ -29,7 +29,12 @@ module Ci
       private
 
       def reset_permitted?
-        @source&.in?(PERMITTED_SOURCES) || current_user.can?(:update_runner, runner)
+        @source&.in?(PERMITTED_SOURCES) || Ability.allowed?(current_user, :reset_runner_authentication_token, runner)
+      end
+
+      # Overridden in EE to explain refusals on GitLab-managed runners
+      def forbidden_response
+        ServiceResponse.error(message: 'Not permitted to reset', reason: :forbidden)
       end
 
       # Overridden in EE to validate token rotation deadline

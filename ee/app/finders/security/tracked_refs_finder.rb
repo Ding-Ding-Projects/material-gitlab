@@ -11,7 +11,7 @@ module Security
     def execute
       return Security::ProjectTrackedContext.none unless can_read_security_refs?
 
-      refs = @project.security_project_tracked_contexts
+      refs = @project.security_project_tracked_contexts.not_deleting
 
       filter_by_state(refs)
     end
@@ -32,7 +32,7 @@ module Security
     end
 
     def can_read_security_refs?
-      Ability.allowed?(current_user, :read_security_project_tracked_ref, project)
+      Ability.allowed?(current_user, :read_vulnerability, project)
     end
   end
 end

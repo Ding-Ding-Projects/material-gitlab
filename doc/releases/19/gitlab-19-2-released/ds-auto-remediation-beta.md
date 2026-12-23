@@ -1,5 +1,5 @@
 ---
-title: Dependency scanning auto-remediation (Beta)
+title: Dependency scanning auto-remediation (beta)
 tier: [ Ultimate ]
 offering: [ gitlab_com, self_managed, gitlab_dedicated ]
 stage: software_supply_chain_security
@@ -12,7 +12,7 @@ weight: 50
 
 <!-- Category: Software Composition Analysis -->
 
-GitLab 19.2 introduces Dependency scanning auto-remediation in Beta. The feature brings
+GitLab 19.2 introduces Dependency scanning auto-remediation. The feature brings
 automated vulnerability remediation directly into your dependency scanning workflow, with
 two capabilities:
 

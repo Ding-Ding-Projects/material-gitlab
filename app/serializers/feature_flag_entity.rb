@@ -35,11 +35,11 @@ class FeatureFlagEntity < Grape::Entity
   private
 
   def can_update?(feature_flag)
-    can?(current_user, :update_feature_flag, feature_flag)
+    Ability.allowed?(current_user, :update_feature_flag, feature_flag)
   end
 
   def can_destroy?(feature_flag)
-    can?(current_user, :destroy_feature_flag, feature_flag)
+    Ability.allowed?(current_user, :delete_feature_flag, feature_flag)
   end
 
   def current_user

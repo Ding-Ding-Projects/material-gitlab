@@ -8,9 +8,7 @@ class DeploymentEntity < Grape::Entity
   expose :sha
 
   expose :ref do
-    expose :name do |deployment|
-      deployment.ref
-    end
+    expose :name, &:ref
 
     expose :ref_path do |deployment|
       project_tree_path(deployment.project, id: deployment.ref)
@@ -62,7 +60,7 @@ class DeploymentEntity < Grape::Entity
   end
 
   def can_create_deployment?
-    can?(request.current_user, :create_deployment, project)
+    Ability.allowed?(request.current_user, :create_deployment, project)
   end
 
   def can_read_deployables?
@@ -71,7 +69,7 @@ class DeploymentEntity < Grape::Entity
     # because it triggers a policy evaluation that involves multiple
     # Gitaly calls that might not be cached.
     #
-    can?(request.current_user, :read_build, project)
+    Ability.allowed?(request.current_user, :read_build, project)
   end
 
   def project

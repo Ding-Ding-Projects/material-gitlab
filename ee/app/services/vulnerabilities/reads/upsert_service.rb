@@ -3,8 +3,13 @@
 
 module Vulnerabilities
   module Reads
-    # This class will update vulnerabilty reads for a set of corresponding vulnerability records
+    # This class will update vulnerability reads for a set of corresponding vulnerability records
     # according to the passed attributes set.
+    #
+    # It can operate in two modes:
+    # 1. Vulnerability-based (legacy): Pass vulnerabilities and it derives findings from them
+    # 2. Finding-based (ref-aware): Pass findings directly to ensure context-specific
+    #    interactions are propagated only to the correctly contexted vulnerability_read
     #
     # If any of the passed vulnerabilities does not have a corresponding read, it will ensure it
     # exists in the created state.
@@ -17,7 +22,18 @@ module Vulnerabilities
 
       BATCH_SIZE = 1000
 
-      def initialize(vulnerabilities, attributes = {}, projects: [], update_all_vulnerabilities: false)
+      # Everything build_vulnerability_read needs from a finding, without the large `raw_metadata` column.
+      # `report_type` and `location_fingerprint` are read by `Finding#hash` while identifiers are preloaded.
+      FINDING_READ_COLUMNS = %i[
+        id vulnerability_id project_id uuid scanner_id security_project_tracked_context_id location
+        report_type location_fingerprint
+      ].freeze
+
+      # The DB trigger sets these from the link tables without touching the vulnerability row,
+      # so nothing else reindexes the vulnerability in Elasticsearch.
+      TRIGGER_MAINTAINED_LINK_ATTRIBUTES = %i[has_issues has_merge_request].freeze
+
+      def initialize(vulnerabilities, attributes = {}, projects: [], update_all_vulnerabilities: false, findings: [])
         @attributes = attributes
         @vulnerabilities = ensure_vulnerability_relation(vulnerabilities)
         # Project is only needed for feature flag purposes
@@ -25,18 +41,21 @@ module Vulnerabilities
         # temporary needed when turn_off_vulnerability_read_create_db_trigger_function is disabled
         # we still want to use the service to update fields not updated by the trigger
         @update_all_vulnerabilities = update_all_vulnerabilities
+        @findings_by_vulnerability_id = build_findings_index(findings)
       end
 
       def execute
         return if @vulnerabilities.empty?
 
-        # Until we globally enable the FF, we have to filter off vulns for projects where the FF is is not on so
-        # so that we can make sure to run the service for projects where the trigger is switched off, else we'll
+        # Until we globally enable the FF, we have to filter off vulns for projects where the FF is not on so
+        # that we can make sure to run the service for projects where the trigger is switched off, else we'll
         # cause data inconsistencies.
         unless @update_all_vulnerabilities
-          @projects = @projects.select do |p|
+          @projects, trigger_path_projects = @projects.partition do |p|
             Feature.enabled?(:turn_off_vulnerability_read_create_db_trigger_function, p)
           end
+
+          sync_trigger_maintained_attributes_to_es(trigger_path_projects)
         end
 
         @vulnerabilities = @vulnerabilities.with_project(@projects)
@@ -50,8 +69,7 @@ module Vulnerabilities
 
             next unless attributes.any?
 
-            vulnerability_read_batch = Vulnerabilities::Read.by_vulnerabilities(vulnerability_batch)
-                                                            .excluding_vulnerabilities(new_read_vulnerability_ids)
+            vulnerability_read_batch = scoped_vulnerability_reads(vulnerability_batch, new_read_vulnerability_ids)
 
             vulnerability_read_batch.update_all(attributes)
 
@@ -78,35 +96,67 @@ module Vulnerabilities
         end
       end
 
+      def build_findings_index(findings)
+        Array(findings).index_by(&:vulnerability_id)
+      end
+
+      def finding_for(vulnerability)
+        @findings_by_vulnerability_id[vulnerability.id] || vulnerability.finding
+      end
+
+      def sync_trigger_maintained_attributes_to_es(trigger_path_projects)
+        return if trigger_path_projects.empty?
+        return unless attributes.keys.map(&:to_sym).intersect?(TRIGGER_MAINTAINED_LINK_ATTRIBUTES)
+
+        trigger_path_vulnerabilities = @vulnerabilities.with_project(trigger_path_projects)
+
+        SecApplicationRecord.current_transaction.after_commit do
+          trigger_path_vulnerabilities.each_batch(of: BATCH_SIZE) do |vulnerability_batch|
+            Vulnerabilities::BulkEsOperationService.new(vulnerability_batch).execute
+          end
+        end
+      end
+
+      def scoped_vulnerability_reads(vulnerability_batch, exclude_vulnerability_ids)
+        reads = Vulnerabilities::Read.by_vulnerabilities(vulnerability_batch)
+                                     .excluding_vulnerabilities(exclude_vulnerability_ids)
+
+        context_id = @attributes[:security_project_tracked_context_id]
+        return reads unless context_id
+
+        # Reads inserted by the legacy DB trigger have no tracked context yet, so they must be included
+        # for the update to assign one.
+        reads.by_tracked_context([context_id, nil])
+      end
+
       def create_missing_reads(missing_read_vuln_ids)
         return [] if missing_read_vuln_ids.empty?
 
         # rubocop:disable CodeReuse/ActiveRecord -- This is a very specific set of eager and pre loads needed for
         # building a full vulnerability record in as few queries as possible, but needing to cross DB boundaries.
+        # Findings are preloaded separately without `raw_metadata`: a JOINed load of it can exceed the
+        # statement timeout.
         missing_vulnerability_batch = Vulnerability.by_ids(missing_read_vuln_ids)
-                                                   .eager_load(
-                                                     :issue_links,
-                                                     :merge_request_links,
-                                                     findings: [
-                                                       :remediations,
-                                                       :scanner,
-                                                       :identifiers,
-                                                       { finding_identifiers: :identifier }
-                                                     ]
-                                                   )
+                                                   .eager_load(:issue_links, :merge_request_links)
                                                    .preload(
                                                      :notes,
                                                      :merge_requests,
                                                      :related_issues,
+                                                     :external_issue_links,
                                                      project: [
                                                        :route,
                                                        { project_namespace: :route },
-                                                       { namespace: :route }
+                                                       { namespace: [
+                                                         :route,
+                                                         :namespace_settings_with_ancestors_inherited_settings
+                                                       ] }
                                                      ]
                                                    )
+        vulnerabilities = missing_vulnerability_batch.to_a
+        preload_findings(vulnerabilities)
         # rubocop:enable CodeReuse/ActiveRecord
 
-        batch = build_vulnerability_reads_batch(missing_vulnerability_batch)
+        batch = build_vulnerability_reads_batch(vulnerabilities)
         new_read_ids = perform_bulk_insert(batch)
         ::SecApplicationRecord.current_transaction.after_commit do
           Vulnerabilities::BulkEsOperationService.new(missing_vulnerability_batch).execute
@@ -115,12 +165,45 @@ module Vulnerabilities
         new_read_ids
       end
 
+      def preload_findings(vulnerabilities)
+        ActiveRecord::Associations::Preloader.new(
+          records: vulnerabilities,
+          associations: :findings,
+          scope: Vulnerabilities::Finding.select(*FINDING_READ_COLUMNS)
+        ).call
+
+        ActiveRecord::Associations::Preloader.new(
+          records: vulnerabilities.flat_map(&:findings),
+          associations: [:finding_remediations, :scanner, :identifiers, { finding_identifiers: :identifier }]
+        ).call
+      end
+
+      # @note Findings preloaded by `preload_findings` don't load `raw_metadata`, so read only the `location`
+      #   column, like the DB trigger. A fully loaded finding passed in through `findings:` can have its location
+      #   only in `raw_metadata`, which `Finding#location` falls back to.
+      def finding_location(finding)
+        return finding.location if finding.has_attribute?(:raw_metadata)
+
+        finding[:location].presence || {}
+      end
+
+      # @note Only `finding_remediations` rows count, as in Security::Ingestion::Tasks::IngestRemediations,
+      #   which also maintains `vulnerability_reads.has_remediations`. `Finding#remediations` would fall back
+      #   to `raw_metadata`, which isn't loaded here.
+      def finding_has_remediations?(finding)
+        return false unless finding
+
+        finding.association(:finding_remediations).target.any?
+      end
+
       def build_vulnerability_reads_batch(vulnerability_batch)
         vulnerability_batch.filter_map do |vulnerability|
           next unless vulnerability.present_on_default_branch?
-          next unless vulnerability.finding
 
-          build_vulnerability_read(vulnerability)
+          finding = finding_for(vulnerability)
+          next unless finding
+
+          build_vulnerability_read(vulnerability, finding)
         end
       end
 
@@ -137,26 +220,31 @@ module Vulnerabilities
         # rubocop:enable Search/VulnerabilityBulkOperationElasticsearchSync
       end
 
-      def build_vulnerability_read(vulnerability)
+      def build_vulnerability_read(vulnerability, finding)
+        location = finding_location(finding)
+
         ::Vulnerabilities::Read.new(
           {
             vulnerability_id: vulnerability.id,
             project_id: vulnerability.project_id,
-            uuid: vulnerability.finding.uuid,
-            scanner_id: vulnerability.finding.scanner_id,
+            uuid: finding.uuid,
+            scanner_id: finding.scanner_id,
             severity: vulnerability.severity,
             state: vulnerability.state,
             report_type: vulnerability.report_type,
             resolved_on_default_branch: vulnerability.resolved_on_default_branch,
-            # This map won't cause an N+1 thanks to the identifier eager_load earlier in the service
-            identifier_names: vulnerability.finding.identifiers.map(&:name),
-            location_image: vulnerability.finding.location['image'],
-            has_remediations: vulnerability.has_remediations?,
-            cluster_agent_id: vulnerability.location.dig('kubernetes_resource', 'agent_id'),
+            # This map won't cause an N+1 because preload_findings preloads the identifiers
+            identifier_names: finding.identifiers.map(&:name),
+            location_image: location['image'],
+            has_remediations: finding_has_remediations?(vulnerability.finding),
+            cluster_agent_id: location.dig('kubernetes_resource', 'agent_id'),
             traversal_ids: vulnerability.project.namespace.traversal_ids,
-            archived: vulnerability.project.archived?,
+            archived: vulnerability.project.self_or_ancestors_archived?,
             auto_resolved: vulnerability.auto_resolved?,
-            security_project_tracked_context_id: vulnerability.finding.security_project_tracked_context_id
+            security_project_tracked_context_id: finding.security_project_tracked_context_id,
+            # Derived defaults; a value passed by the caller in @attributes takes precedence.
+            has_issues: vulnerability.issue_links.any? || vulnerability.external_issue_links.any?,
+            has_merge_request: vulnerability.merge_request_links.any?
           }.merge!(@attributes)
         )
       end

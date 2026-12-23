@@ -5,6 +5,9 @@ module Types
     # rubocop: disable Graphql/AuthorizeTypes -- Authorization handled by the CiLint mutation
     class ConfigType < BaseObject
       graphql_name 'CiConfigV2'
+      feature_category :pipeline_composition
+
+      authorize_granular_token parent_authorizes: :validate_ci_config
 
       field :errors, [GraphQL::Types::String], null: true,
         description: 'Linting errors.'

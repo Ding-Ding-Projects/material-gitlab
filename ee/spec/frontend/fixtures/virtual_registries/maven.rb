@@ -13,6 +13,17 @@ RSpec.describe 'Maven Virtual Registries (JavaScript fixtures)', feature_categor
     create(:virtual_registries_packages_maven_upstream, registries: [registry], metadata_cache_validity_hours: 48)
   end
 
+  let_it_be(:local_group, freeze: false) { create(:group, parent: group) }
+  let_it_be(:local_upstream, freeze: false) do
+    create(:virtual_registries_packages_maven_local_upstream, :local_group, group: group,
+      local_group: local_group, name: 'in-house')
+  end
+
+  let_it_be(:local_registry_upstream, freeze: false) do
+    create(:virtual_registries_packages_maven_registry_upstream, :with_local_upstream,
+      registry: registry, local_upstream: local_upstream)
+  end
+
   let_it_be(:cache_entry, freeze: false) do
     create(:virtual_registries_packages_maven_cache_remote_entry, upstream:)
   end

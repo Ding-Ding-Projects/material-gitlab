@@ -58,27 +58,44 @@ describe('Status checks form', () => {
   const inputsAreValid = () => findValidations().every((x) => x.props('state'));
 
   describe('initialization', () => {
-    it('shows empty inputs when no initial data is given', () => {
-      createWrapper();
+    describe('when no initial data is given', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(inputsAreValid()).toBe(true);
-      expect(findNameInput().props('value')).toBe('');
-      expect(findProtectedBranchesSelector().props('selectedBranches')).toStrictEqual([]);
-      expect(findProtectedBranchesSelector().props('multiple')).toBe(true);
-      expect(findSharedSecretInput().exists()).toBe(true);
-      expect(findUrlInput().props('value')).toBe('');
-      expect(findHmacEditButton().exists()).toBe(false);
+      it('shows empty inputs', () => {
+        expect(inputsAreValid()).toBe(true);
+
+        expect(findNameInput().props('value')).toBe('');
+
+        expect(findProtectedBranchesSelector().props('selectedBranches')).toStrictEqual([]);
+
+        expect(findProtectedBranchesSelector().props('multiple')).toBe(true);
+
+        expect(findSharedSecretInput().exists()).toBe(true);
+
+        expect(findUrlInput().props('value')).toBe('');
+
+        expect(findHmacEditButton().exists()).toBe(false);
+      });
     });
 
-    it('shows filled inputs when initial data is given', () => {
-      createWrapper({ statusCheck });
+    describe('when initial data is given', () => {
+      beforeEach(() => {
+        createWrapper({ statusCheck });
+      });
 
-      expect(inputsAreValid()).toBe(true);
-      expect(findNameInput().props('value')).toBe(statusCheck.name);
-      expect(findProtectedBranchesSelector().props('selectedBranches')).toStrictEqual(
-        statusCheck.protectedBranches,
-      );
-      expect(findUrlInput().props('value')).toBe(statusCheck.externalUrl);
+      it('shows filled inputs', () => {
+        expect(inputsAreValid()).toBe(true);
+
+        expect(findNameInput().props('value')).toBe(statusCheck.name);
+
+        expect(findProtectedBranchesSelector().props('selectedBranches')).toStrictEqual(
+          statusCheck.protectedBranches,
+        );
+
+        expect(findUrlInput().props('value')).toBe(statusCheck.externalUrl);
+      });
     });
   });
 
@@ -97,17 +114,21 @@ describe('Status checks form', () => {
       expect(findUrlValidation().props('invalidFeedback')).toBe('Please provide a valid URL.');
     });
 
-    it.each`
+    describe.each`
       hmac     | description
       ${false} | ${'Provide a shared secret. This secret is used to authenticate requests for a status check using HMAC.'}
       ${true}  | ${'A secret is currently configured for this status check.'}
-    `('disables HMAC secret field when HMAC is enabled', ({ hmac, description }) => {
-      createWrapper({
-        statusCheck: { ...statusCheck, hmac },
+    `('when HMAC is $hmac', ({ hmac, description }) => {
+      beforeEach(() => {
+        createWrapper({
+          statusCheck: { ...statusCheck, hmac },
+        });
       });
 
-      expect(Boolean(findSharedSecretInput().attributes('disabled'))).toBe(hmac);
-      expect(findSharedSecretInput().attributes('description')).toBe(description);
+      it('disables the HMAC secret field only if HMAC is enabled', () => {
+        expect(Boolean(findSharedSecretInput().attributes('disabled'))).toBe(hmac);
+        expect(findSharedSecretInput().attributes('description')).toBe(description);
+      });
     });
 
     it('shows the invalid URL error if the URL is unsafe', async () => {
@@ -248,7 +269,7 @@ describe('Status checks form', () => {
       ]);
     });
 
-    it('validates shared secret when override is enabled', async () => {
+    it('validates shared secret with override enabled', async () => {
       createWrapper({ statusCheck: { ...statusCheck, sharedSecret: '', hmac: true } });
 
       await findForm().trigger('submit');
@@ -275,19 +296,26 @@ describe('Status checks form', () => {
   });
 
   describe('shared secret validation', () => {
-    it('shows error when shared secret exceeds 255 characters', async () => {
-      const longSecret = 'a'.repeat(256);
-      createWrapper({
-        statusCheck: { ...statusCheck, sharedSecret: longSecret },
+    describe('when shared secret exceeds 255 characters', () => {
+      beforeEach(async () => {
+        const longSecret = 'a'.repeat(256);
+
+        createWrapper({
+          statusCheck: { ...statusCheck, sharedSecret: longSecret },
+        });
+
+        await findForm().trigger('submit');
       });
 
-      await findForm().trigger('submit');
+      it('shows error', () => {
+        expect(wrapper.emitted('submit')).toBe(undefined);
 
-      expect(wrapper.emitted('submit')).toBe(undefined);
-      expect(findSharedSecretValidation().props('state')).toBe(false);
-      expect(findSharedSecretValidation().props('invalidFeedback')).toBe(
-        'Shared secret cannot be longer than 255 characters.',
-      );
+        expect(findSharedSecretValidation().props('state')).toBe(false);
+
+        expect(findSharedSecretValidation().props('invalidFeedback')).toBe(
+          'Shared secret cannot be longer than 255 characters.',
+        );
+      });
     });
 
     it('allows shared secret with exactly 255 characters', async () => {
@@ -310,74 +338,102 @@ describe('Status checks form', () => {
       expect(findSharedSecretValidation().props('state')).toBe(true);
     });
 
-    it('shows length error when editing existing HMAC with secret exceeding 255 characters', async () => {
-      const longSecret = 'a'.repeat(256);
-      createWrapper({
-        statusCheck: { ...statusCheck, sharedSecret: longSecret, hmac: true },
+    describe('when editing existing HMAC with secret exceeding 255 characters', () => {
+      beforeEach(async () => {
+        const longSecret = 'a'.repeat(256);
+
+        createWrapper({
+          statusCheck: { ...statusCheck, sharedSecret: longSecret, hmac: true },
+        });
+
+        await findHmacEditButton().vm.$emit('click');
+
+        await findForm().trigger('submit');
       });
 
-      await findHmacEditButton().vm.$emit('click');
-      await findForm().trigger('submit');
+      it('shows length error', () => {
+        expect(wrapper.emitted('submit')).toBe(undefined);
 
-      expect(wrapper.emitted('submit')).toBe(undefined);
-      expect(findSharedSecretValidation().props('state')).toBe(false);
-      expect(findSharedSecretValidation().props('invalidFeedback')).toBe(
-        'Shared secret cannot be longer than 255 characters.',
-      );
+        expect(findSharedSecretValidation().props('state')).toBe(false);
+
+        expect(findSharedSecretValidation().props('invalidFeedback')).toBe(
+          'Shared secret cannot be longer than 255 characters.',
+        );
+      });
     });
 
-    it('shows error when overriding HMAC with empty shared secret', async () => {
-      createWrapper({
-        statusCheck: { ...statusCheck, sharedSecret: '', hmac: true },
+    describe('when overriding HMAC with empty shared secret', () => {
+      beforeEach(async () => {
+        createWrapper({
+          statusCheck: { ...statusCheck, sharedSecret: '', hmac: true },
+        });
+
+        await findHmacEditButton().vm.$emit('click');
+
+        await findForm().trigger('submit');
       });
 
-      await findHmacEditButton().vm.$emit('click');
-      await findForm().trigger('submit');
+      it('shows error', () => {
+        expect(wrapper.emitted('submit')).toBe(undefined);
 
-      expect(wrapper.emitted('submit')).toBe(undefined);
-      expect(findSharedSecretValidation().props('state')).toBe(false);
-      expect(findSharedSecretValidation().props('invalidFeedback')).toBe(
-        'Please provide a shared secret.',
-      );
+        expect(findSharedSecretValidation().props('state')).toBe(false);
+
+        expect(findSharedSecretValidation().props('invalidFeedback')).toBe(
+          'Please provide a shared secret.',
+        );
+      });
     });
 
-    it('does not show error when shared secret is empty and not overriding HMAC', async () => {
-      createWrapper({
-        statusCheck: { ...statusCheck, sharedSecret: '' },
+    describe('when shared secret is empty and not overriding HMAC', () => {
+      beforeEach(async () => {
+        createWrapper({
+          statusCheck: { ...statusCheck, sharedSecret: '' },
+        });
+
+        await findForm().trigger('submit');
       });
 
-      await findForm().trigger('submit');
+      it('does not show error', () => {
+        expect(wrapper.emitted('submit')).toContainEqual([
+          {
+            branches: statusCheck.protectedBranches,
+            name: statusCheck.name,
+            url: statusCheck.externalUrl,
+            sharedSecret: '',
+            overrideHmac: false,
+          },
+        ]);
 
-      expect(wrapper.emitted('submit')).toContainEqual([
-        {
-          branches: statusCheck.protectedBranches,
-          name: statusCheck.name,
-          url: statusCheck.externalUrl,
-          sharedSecret: '',
-          overrideHmac: false,
-        },
-      ]);
-      expect(findSharedSecretValidation().props('state')).toBe(true);
+        expect(findSharedSecretValidation().props('state')).toBe(true);
+      });
     });
 
-    it('allows valid shared secret when not overriding HMAC', async () => {
-      const validSecret = 'Test';
-      createWrapper({
-        statusCheck: { ...statusCheck, sharedSecret: validSecret },
+    describe('when not overriding HMAC', () => {
+      let validSecret;
+
+      beforeEach(async () => {
+        validSecret = 'Test';
+
+        createWrapper({
+          statusCheck: { ...statusCheck, sharedSecret: validSecret },
+        });
+
+        await findForm().trigger('submit');
       });
 
-      await findForm().trigger('submit');
+      it('allows valid shared secret', () => {
+        expect(wrapper.emitted('submit')).toContainEqual([
+          {
+            branches: statusCheck.protectedBranches,
+            name: statusCheck.name,
+            url: statusCheck.externalUrl,
+            sharedSecret: validSecret,
+            overrideHmac: false,
+          },
+        ]);
 
-      expect(wrapper.emitted('submit')).toContainEqual([
-        {
-          branches: statusCheck.protectedBranches,
-          name: statusCheck.name,
-          url: statusCheck.externalUrl,
-          sharedSecret: validSecret,
-          overrideHmac: false,
-        },
-      ]);
-      expect(findSharedSecretValidation().props('state')).toBe(true);
+        expect(findSharedSecretValidation().props('state')).toBe(true);
+      });
     });
   });
 });

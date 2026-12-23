@@ -3,7 +3,10 @@
 FactoryBot.define do
   factory :dependency_firewall_activity_stat, class: 'Security::DependencyFirewallActivityStat' do
     dependency_firewall_policy_rule
-    project
+    project do
+      dependency_firewall_policy_rule&.security_policy&.security_orchestration_policy_configuration&.project ||
+        association(:project)
+    end
     stat_time { Time.current.beginning_of_hour }
     outcome { :blocked }
     count { 1 }

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Environments::AutoStopCronWorker, feature_category: :continuous_delivery do
-  subject { worker.perform }
+  subject(:perform_worker) { worker.perform }
 
   let(:worker) { described_class.new }
 
@@ -12,6 +12,6 @@ RSpec.describe Environments::AutoStopCronWorker, feature_category: :continuous_d
       expect(service).to receive(:execute)
     end
 
-    subject
+    perform_worker
   end
 end

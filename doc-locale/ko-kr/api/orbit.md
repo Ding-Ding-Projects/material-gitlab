@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Knowledge Graph
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 쿼리를 실행하고 스키마를 검색하며 Orbit의 클러스터 상태를 확인하는 REST API입니다.
 title: Orbit API
 ---

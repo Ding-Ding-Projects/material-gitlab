@@ -14,6 +14,7 @@ module Ai
       jsonb_accessor :options,
         queue_shard_count: :integer,
         queue_shard_limit: :integer,
+        retry_queue_shard_count: :integer,
         chunk_strategy: :string,
         chunk_strategy_size: :integer
 

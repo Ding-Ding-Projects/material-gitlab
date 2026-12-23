@@ -47,6 +47,28 @@ describe('Shortcuts', () => {
     resetHTMLFixture();
   });
 
+  describe('toggleDetailLayoutSidebar', () => {
+    afterEach(() => {
+      delete Element.prototype.checkVisibility;
+    });
+
+    it('clicks the DetailLayout sidebar toggle and prevents the default action', () => {
+      Element.prototype.checkVisibility = () => true;
+      setHTMLFixture(`
+        <div class="js-paneled-view">
+          <button class="js-detail-layout-sidebar-toggle"></button>
+          <div class="js-static-panel-inner"></div>
+        </div>`);
+
+      expect(Shortcuts.toggleDetailLayoutSidebar()).toBe(false);
+      expect(HTMLElement.prototype.click).toHaveBeenCalled();
+    });
+
+    it('keeps the default action on pages without the toggle', () => {
+      expect(Shortcuts.toggleDetailLayoutSidebar()).toBe(true);
+    });
+  });
+
   it('does not allow subclassing', () => {
     const createSubclass = () => {
       class Subclass extends Shortcuts {}
@@ -105,7 +127,7 @@ describe('Shortcuts', () => {
     });
 
     describe('removeMarkdownEditorShortcuts', () => {
-      it('does nothing if initMarkdownEditorShortcuts was not previous called', () => {
+      it('does not unbind any shortcut if initMarkdownEditorShortcuts was not called before', () => {
         Shortcuts.removeMarkdownEditorShortcuts($('.edit-note textarea'));
 
         expect(Mousetrap.prototype.unbind.mock.calls).toEqual([]);
@@ -204,7 +226,13 @@ describe('Shortcuts', () => {
       });
 
       it('prefils current path from breadcrumbs', async () => {
-        setHTMLFixture('<div class="js-repo-breadcrumbs" data-current-path="files/test"></div>');
+        setHTMLFixture(`
+          <div class="js-repo-breadcrumbs">
+            <nav class="gl-breadcrumbs" data-current-path="files/test">
+              <ol class="gl-breadcrumb-list"></ol>
+            </nav>
+          </div>
+        `);
 
         event = new KeyboardEvent('keydown', { cancelable: true });
         await Shortcuts.focusSearchFile(event);
@@ -246,6 +274,47 @@ describe('Shortcuts', () => {
   });
 
   describe('addExtension', () => {
+    beforeEach(() => {
+      delete document.body.dataset.shortcutsReady;
+    });
+
+    it('records the extension name in the shortcuts-ready marker', () => {
+      const MockExtension = jest.fn();
+      Object.defineProperty(MockExtension, 'name', { value: 'MockExtension' });
+
+      shortcuts.addExtension(MockExtension);
+
+      expect(document.body.dataset.shortcutsReady).toBe('MockExtension');
+    });
+
+    it('records a dependency in the marker too, even though it is bound internally', () => {
+      const MockDependency = jest.fn();
+      Object.defineProperty(MockDependency, 'name', { value: 'MockDependency' });
+      const MockExtension = jest.fn();
+      Object.defineProperty(MockExtension, 'name', { value: 'MockExtension' });
+      MockExtension.dependencies = [MockDependency];
+
+      shortcuts.addExtension(MockExtension);
+
+      expect(document.body.dataset.shortcutsReady.split(' ')).toEqual(
+        expect.arrayContaining(['MockDependency', 'MockExtension']),
+      );
+    });
+
+    describe('when an extension is added more than once', () => {
+      beforeEach(() => {
+        const MockExtension = jest.fn();
+        Object.defineProperty(MockExtension, 'name', { value: 'MockExtension' });
+
+        shortcuts.addExtension(MockExtension);
+        shortcuts.addExtension(MockExtension);
+      });
+
+      it('does not add the same name twice', () => {
+        expect(document.body.dataset.shortcutsReady).toBe('MockExtension');
+      });
+    });
+
     it('instantiates the given extension', () => {
       const MockExtension = jest.fn();
 

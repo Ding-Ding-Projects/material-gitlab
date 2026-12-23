@@ -20,7 +20,7 @@ RSpec.describe ApprovalRules::FinalizeService, feature_category: :code_review_wo
     let!(:approval4) { create(:approval, merge_request: merge_request, user: group2_user) }
     let!(:project_rule) { create(:approval_project_rule, project: project, name: 'foo', approvals_required: 12) }
 
-    subject { described_class.new(merge_request) }
+    subject(:finalize_service) { described_class.new(merge_request) }
 
     before_all do
       group1.add_guest(group1_user)
@@ -56,7 +56,7 @@ RSpec.describe ApprovalRules::FinalizeService, feature_category: :code_review_wo
       context 'when mr is not merged' do
         it 'does nothing' do
           expect do
-            subject.execute
+            finalize_service.execute
           end.not_to change { ApprovalMergeRequestRule.count }
         end
       end
@@ -68,7 +68,7 @@ RSpec.describe ApprovalRules::FinalizeService, feature_category: :code_review_wo
           it 'updates the approvals_required accordingly' do
             merge_request.mark_as_merged!
 
-            expect { subject.execute }.to change { mr_code_owner_rule.reload.approvals_required }.from(5).to(0)
+            expect { finalize_service.execute }.to change { mr_code_owner_rule.reload.approvals_required }.from(5).to(0)
           end
         end
 
@@ -76,7 +76,7 @@ RSpec.describe ApprovalRules::FinalizeService, feature_category: :code_review_wo
           merge_request.mark_as_merged!
 
           expect do
-            subject.execute
+            finalize_service.execute
           end.not_to change { ApprovalMergeRequestRule.count }
 
           expect(merge_request.approval_rules.regular.count).to eq(2)
@@ -109,13 +109,34 @@ RSpec.describe ApprovalRules::FinalizeService, feature_category: :code_review_wo
           group2.add_developer(user2)
 
           expect do
-            subject.execute
+            finalize_service.execute
           end.not_to change { ApprovalMergeRequestRule.count }
 
           rule = merge_request.approval_rules.regular.first
 
           expect(rule.name).to eq('applicable')
           expect(rule.users).to contain_exactly(user2, user3, group2_user)
+        end
+
+        it 'inserts the group members with a single statement per rule' do
+          merge_request.mark_as_merged!
+
+          expect(ApprovalMergeRequestRulesUser).to receive(:insert_all).twice.and_call_original
+
+          finalize_service.execute
+
+          expect(merge_request.approval_rules.regular.first.users).to contain_exactly(user2, user3, group2_user)
+        end
+
+        it 'skips the insert when every group member is already a user of the rule' do
+          merge_request.mark_as_merged!
+          merge_request.approval_rules.regular.each { |rule| rule.users << group2_user }
+
+          expect(ApprovalMergeRequestRulesUser).not_to receive(:insert_all)
+
+          finalize_service.execute
+
+          expect(merge_request.approval_rules.regular.first.users).to contain_exactly(user2, user3, group2_user)
         end
       end
     end
@@ -162,7 +183,7 @@ RSpec.describe ApprovalRules::FinalizeService, feature_category: :code_review_wo
       context 'when mr is not merged' do
         it 'does nothing' do
           expect do
-            subject.execute
+            finalize_service.execute
           end.not_to change { ApprovalMergeRequestRule.count }
         end
       end
@@ -208,37 +229,63 @@ RSpec.describe ApprovalRules::FinalizeService, feature_category: :code_review_wo
           it 'updates the approvals_required accordingly' do
             merge_request.mark_as_merged!
 
-            expect { subject.execute }.to change { mr_code_owner_rule.reload.approvals_required }.from(5).to(0)
+            expect { finalize_service.execute }.to change { mr_code_owner_rule.reload.approvals_required }.from(5).to(0)
+          end
+
+          it 'reads CODEOWNERS before opening the transaction' do
+            merge_request.mark_as_merged!
+            stub_licensed_features(code_owners: true, code_owner_approval_required: true)
+            create(:protected_branch, project: project, name: merge_request.target_branch,
+              code_owner_approval_required: true)
+
+            expect(Gitlab::CodeOwners).to receive(:optional_section?).ordered.and_call_original
+            expect(ApplicationRecord).to receive(:transaction).ordered.and_call_original
+
+            finalize_service.execute
           end
         end
 
-        it 'copies the expected rules with expected params' do
-          expect(mr_code_owner_rule.applicable_post_merge).to eq(nil)
-          expect(non_appl_report_rule.applicable_post_merge).to eq(nil)
+        shared_examples 'copies the expected rules with expected params' do
+          it 'copies the expected rules with expected params' do
+            expect(mr_code_owner_rule.applicable_post_merge).to be_nil
+            expect(non_appl_report_rule.applicable_post_merge).to be_nil
 
+            merge_request.mark_as_merged!
+
+            expect do
+              finalize_service.execute
+            end.to change { ApprovalMergeRequestRule.count }.by(3)
+
+            expect(mr_code_owner_rule.reload.applicable_post_merge).to be(true)
+            expect(mr_code_owner_rule.approvals_required).to eq(0)
+            expect(non_appl_report_rule.reload.applicable_post_merge).to be(false)
+            expect(merge_request.approval_rules.size).to eq(5)
+
+            expected_rules.each_value do |hash|
+              rule = merge_request.approval_rules.find_by(name: hash[:name])
+
+              expect(rule).to be_truthy
+              expect(rule.rule_type).to eq(hash[:rule_type])
+              expect(rule.approvals_required).to eq(hash[:required])
+              expect(rule.report_type).to eq(hash[:report_type])
+              expect(rule.applicable_post_merge).to eq(hash[:applicable_post_merge])
+              expect(rule.users).to match_array(hash[:users])
+              expect(rule.groups).to match_array(hash[:groups])
+              expect(rule.approved_approvers).to match_array(hash[:approvers])
+            end
+          end
+        end
+
+        it_behaves_like 'copies the expected rules with expected params'
+
+        it 'inserts the copied approvers in bulk instead of through the association' do
           merge_request.mark_as_merged!
 
-          expect do
-            subject.execute
-          end.to change { ApprovalMergeRequestRule.count }.by(3)
+          expect(ApprovalMergeRequestRulesUser).to receive(:insert_all).once.and_call_original
 
-          expect(mr_code_owner_rule.reload.applicable_post_merge).to eq(true)
-          expect(mr_code_owner_rule.approvals_required).to eq(0)
-          expect(non_appl_report_rule.reload.applicable_post_merge).to eq(false)
-          expect(merge_request.approval_rules.size).to eq(5)
+          finalize_service.execute
 
-          expected_rules.each do |_key, hash|
-            rule = merge_request.approval_rules.find_by(name: hash[:name])
-
-            expect(rule).to be_truthy
-            expect(rule.rule_type).to eq(hash[:rule_type])
-            expect(rule.approvals_required).to eq(hash[:required])
-            expect(rule.report_type).to eq(hash[:report_type])
-            expect(rule.applicable_post_merge).to eq(hash[:applicable_post_merge])
-            expect(rule.users).to contain_exactly(*hash[:users])
-            expect(rule.groups).to contain_exactly(*hash[:groups])
-            expect(rule.approved_approvers).to contain_exactly(*hash[:approvers])
-          end
+          expect(merge_request.approval_rules.find_by(name: 'foo').users).to contain_exactly(user1, user2, group1_user)
         end
 
         context 'when the same merge request rule exists in the project rules' do
@@ -256,13 +303,13 @@ RSpec.describe ApprovalRules::FinalizeService, feature_category: :code_review_wo
 
             expect(Gitlab::AppLogger).to receive(:debug).with(/Failed to persist approval rule:/)
 
-            expect(rule_2.applicable_post_merge).to eq(nil)
+            expect(rule_2.applicable_post_merge).to be_nil
 
             expect do
-              subject.execute
+              finalize_service.execute
             end.to change { ApprovalMergeRequestRule.count }.by(3)
 
-            expect(rule_2.reload.applicable_post_merge).to eq(false)
+            expect(rule_2.reload.applicable_post_merge).to be(false)
           end
         end
       end

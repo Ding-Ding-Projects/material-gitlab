@@ -1,3 +1,4 @@
+# @feature_category: requirements_management
 #import "./requirement.fragment.graphql"
 
 mutation updateRequirement($updateRequirementInput: UpdateRequirementInput!) {

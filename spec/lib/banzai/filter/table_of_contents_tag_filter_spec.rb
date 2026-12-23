@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Banzai::Filter::TableOfContentsTagFilter, feature_category: :markdown do
   include FilterSpecHelper
 
-  context 'table of contents' do
+  context 'with table of contents' do
     shared_examples 'table of contents tag' do
       it 'replaces toc tag with ToC result' do
         doc = pipeline_filter(markdown)
@@ -52,7 +52,7 @@ RSpec.describe Banzai::Filter::TableOfContentsTagFilter, feature_category: :mark
       end
     end
 
-    context '[[_TOC_]] as tag' do
+    context 'with [[_TOC_]] as tag' do
       it_behaves_like 'table of contents tag' do
         let(:markdown) { "[[_TOC_]]\n\n# Foo" }
       end
@@ -73,7 +73,7 @@ RSpec.describe Banzai::Filter::TableOfContentsTagFilter, feature_category: :mark
       end
     end
 
-    context '[TOC] as tag' do
+    context 'with [TOC] as tag' do
       it_behaves_like 'table of contents tag' do
         let(:markdown) { "[TOC]\n\n# Foo" }
       end
@@ -116,7 +116,7 @@ RSpec.describe Banzai::Filter::TableOfContentsTagFilter, feature_category: :mark
       expect(links.last.text).to eq 'Header 2'
     end
 
-    context 'table of contents nesting' do
+    context 'with table of contents nesting' do
       let(:results) do
         result(
           <<~MARKDOWN
@@ -160,7 +160,7 @@ RSpec.describe Banzai::Filter::TableOfContentsTagFilter, feature_category: :mark
       end
     end
 
-    context 'header text contains non-ASCII characters' do
+    context 'when header text contains non-ASCII characters' do
       it 'does not double-encode TOC link hrefs' do
         doc = pipeline_filter("[toc]\n\n## はじめに\n\nContent\n\n## セットアップ方法\n\nContent")
         toc_links = doc.css('ul.section-nav a')
@@ -172,7 +172,7 @@ RSpec.describe Banzai::Filter::TableOfContentsTagFilter, feature_category: :mark
       end
     end
 
-    context 'header text contains escaped content' do
+    context 'when header text contains escaped content' do
       let(:content) { '&lt;img src="x" onerror="alert(42)"&gt;' }
       let(:results) { result(header(1, content)) }
 

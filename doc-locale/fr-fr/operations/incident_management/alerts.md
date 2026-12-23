@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Comprendre et gérer les alertes dans GitLab, notamment en consultant les listes d'alertes, en modifiant les statuts, en assignant des alertes, en déclenchant des actions et en répondant aux notifications d'astreinte."
 title: Alertes
 ---

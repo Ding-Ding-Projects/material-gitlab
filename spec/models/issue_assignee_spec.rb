@@ -48,5 +48,17 @@ RSpec.describe IssueAssignee do
         expect(assignees.first.issue_id).to eq project_issue.issue_assignees.first.issue_id
       end
     end
+
+    context 'with_issuables_for_update' do
+      it 'preloads the issues and their projects', :aggregate_failures do
+        assignee = described_class.in_projects([project]).with_issuables_for_update.first
+
+        expect(assignee.association(:issue)).to be_loaded
+        expect(assignee.issue.association(:project)).to be_loaded
+        expect(assignee.issue.project.association(:project_namespace)).to be_loaded
+        expect(assignee.issue.project.namespace.association(:namespace_settings_with_ancestors_inherited_settings))
+          .to be_loaded
+      end
+    end
   end
 end

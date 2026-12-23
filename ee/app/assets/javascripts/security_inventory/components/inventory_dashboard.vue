@@ -1,11 +1,11 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import { GlButton, GlSprintf, GlIcon, GlTooltipDirective, GlKeysetPagination } from '@gitlab/ui';
-import { debounce } from 'lodash-es';
-import { fetchPolicies } from '~/lib/graphql';
+import { debounce, isEmpty, isEqual, snakeCase } from 'lodash-es';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { s__, n__, sprintf } from '~/locale';
 import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { InternalEvents } from '~/tracking';
 import { createAlert } from '~/alert';
 import {
   getLocationHash,
@@ -18,19 +18,43 @@ import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_GROUP } from '~/graphql_shared/constants';
 import SequentialCursorPaginator from '~/vue_shared/utils/sequential_cursor_pagination';
-import { SIDEBAR_VISIBLE_STORAGE_KEY, MAX_SELECTED_COUNT } from '../constants';
-import SubgroupsAndProjectsQuery from '../graphql/subgroups_and_projects.query.graphql';
-import NamespaceSecurityProjectsQuery from '../graphql/namespace_security_projects.query.graphql';
-import { getData, getPageInfo } from '../graphql/helper';
+import { filterQueryVariables, visibleToggleableColumns } from 'ee/security_inventory/utils';
+import {
+  SIDEBAR_VISIBLE_STORAGE_KEY,
+  HIDDEN_COLUMNS_STORAGE_KEY,
+  MAX_SELECTED_COUNT,
+  CAPABILITIES_CARD_KEYS,
+  CAPABILITIES_KEY,
+  STATUS_FILTER_KEYS,
+  STATUS_KEY,
+  PROJECTS_CARD_STATUSES,
+  ALL_SCANNERS_KEY,
+  EVENT_PAGINATE_SECURITY_INVENTORY,
+} from '../constants';
+import SubgroupsSecurityDetailsQuery from '../graphql/subgroups_security_details.query.graphql';
+import ProjectsSecurityDetailsQuery from '../graphql/projects_security_details.query.graphql';
+import ActiveGroupIdQuery from '../graphql/active_group_id.query.graphql';
+import { getData } from '../graphql/helper';
+import { withReadableParams } from '../filter_url_sync';
+import { cardSelectionFromParams, paramsFromCardSelection } from '../tool_coverage_selection';
 import SubgroupSidebar from './sidebar/subgroup_sidebar.vue';
 import EmptyState from './empty_state.vue';
 import SecurityInventoryTable from './security_inventory_table.vue';
 import InventoryDashboardFilteredSearchBar from './inventory_dashboard_filtered_search_bar.vue';
 import BulkEditActionsDropdown from './bulk_edit_actions_dropdown.vue';
+import ToolCoverageCard from './tool_coverage_card.vue';
+import ProjectsCard from './projects_card.vue';
+import CapabilitiesCard from './capabilities_card.vue';
+import DisplayOptions from './display_options.vue';
 
 const PAGE_SIZE = 20;
+const FILTERS_READY_TIMEOUT_MS = 10000;
+const FILTERS_READY_TIMEOUT_ERROR = 'Timed out waiting for the search bar to report its filters';
+const STATUS_PARAM = snakeCase(STATUS_KEY);
+const CAPABILITIES_PARAM = snakeCase(CAPABILITIES_KEY);
 
 export default {
+  name: 'InventoryDashboard',
   components: {
     SubgroupSidebar,
     LocalStorageSync,
@@ -43,188 +67,66 @@ export default {
     SecurityInventoryTable,
     InventoryDashboardFilteredSearchBar,
     BulkEditActionsDropdown,
+    ToolCoverageCard,
+    ProjectsCard,
+    CapabilitiesCard,
+    DisplayOptions,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin()],
+  mixins: [glFeatureFlagMixin(), InternalEvents.mixin()],
   inject: [
     'groupFullPath',
     'groupId',
-    'newProjectPath',
     'canReadAttributes',
     'canManageAttributes',
     'canApplyProfiles',
+    'canReadScanProfiles',
   ],
-  i18n: {
-    errorFetchingChildren: s__(
-      'SecurityInventory|An error occurred while fetching subgroups and projects. Please try again.',
-    ),
-    loadMore: s__('SecurityInventory|Load more'),
-  },
   data() {
     return {
       activeFullPath: this.groupFullPath,
       activeGroupId: this.groupId,
       sidebarVisible: true,
-      filters: {
-        search: this.getSearchParams(),
-      },
-      // displayItems is the combined list of Project and Subgroups to be shown in the UI.
-      displayItems: [],
-      subgroupItems: [],
-      projectItems: [],
-      subgroupsPageInfo: {
-        hasNextPage: false,
-        endCursor: null,
-      },
-      projectsPageInfo: {
-        hasNextPage: false,
-        endCursor: null,
-      },
-      isLoadingMore: false,
-      isLoadingNextPrev: false,
-      projectsInitialized: false,
+      filters: {},
+      queryParams: queryToObject(window.location.search),
+      cardScanner: ALL_SCANNERS_KEY,
+      hasInitializedFilters: false,
+      hasLoadedInitialPage: false,
+      isLoading: false,
       selectedCount: 0,
       currentPage: [],
+      hiddenColumns: [],
+      errorAlert: null,
     };
   },
-  apollo: {
-    subgroupItems: {
-      skip() {
-        return this.useNewPagination || this.hasSearch;
-      },
-      query: SubgroupsAndProjectsQuery,
-      fetchPolicy: fetchPolicies.NETWORK_ONLY,
-      variables() {
-        return {
-          fullPath: this.activeFullPath,
-          canReadAttributes: this.canReadAttributes,
-          subgroupsFirst: PAGE_SIZE,
-          subgroupsAfter: null,
-          projectsFirst: PAGE_SIZE,
-          projectsAfter: null,
-        };
-      },
-      update(data) {
-        const groupData = getData(data, 'group');
-        if (!groupData) return [];
-
-        return getData(groupData, 'descendantGroups.nodes', []);
-      },
-      result({ data }) {
-        const groupData = getData(data, 'group');
-        if (!groupData) return;
-        this.activeGroupId = groupData.id;
-
-        this.subgroupsPageInfo = getPageInfo(groupData, 'descendantGroups.pageInfo');
-        this.projectsPageInfo = getPageInfo(groupData, 'projects.pageInfo');
-
-        const subgroups = getData(groupData, 'descendantGroups.nodes', []);
-        this.projectItems = getData(groupData, 'projects.nodes', []);
-        this.projectsInitialized = true;
-
-        // Initially, populate items with only subgroups
-        this.displayItems = [...subgroups];
-        // Once all subgroups are loaded, display both subgroups and projects
-        if (!this.hasMoreSubgroups) {
-          this.displayItems = [...subgroups, ...this.projectItems];
-        }
-      },
-      error(error) {
-        this.handleError(error);
-      },
-    },
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
-    searchResults: {
-      query: NamespaceSecurityProjectsQuery,
-      fetchPolicy: fetchPolicies.NETWORK_ONLY,
-      skip() {
-        return this.useNewPagination || !this.hasSearch;
-      },
-      variables() {
-        const {
-          search = '',
-          securityAnalyzerFilters = [],
-          vulnerabilityCountFilters = [],
-          attributeFilters = [],
-          hasScanners = null,
-          hasFailedOrWarning = null,
-          hasStale = null,
-        } = this.filters;
-
-        return {
-          fullPath: this.activeFullPath,
-          namespaceId: convertToGraphQLId(TYPENAME_GROUP, this.activeGroupId),
-          canReadAttributes: this.canReadAttributes,
-          search,
-          securityAnalyzerFilters,
-          vulnerabilityCountFilters,
-          attributeFilters,
-          hasScanners,
-          hasFailedOrWarning,
-          hasStale,
-          projectsFirst: PAGE_SIZE,
-          projectsAfter: null,
-        };
-      },
-      update(data) {
-        return getData(data, 'namespaceSecurityProjects.edges', []).map((edge) => edge.node);
-      },
-      result({ data }) {
-        const groupData = getData(data, 'group');
-        if (groupData) {
-          this.activeGroupId = groupData.id;
-        }
-
-        this.projectsPageInfo = getPageInfo(data, 'namespaceSecurityProjects.pageInfo');
-        const projects = getData(data, 'namespaceSecurityProjects.edges', []).map(
-          (edge) => edge.node,
-        );
-        this.displayItems = [...projects];
-      },
-      error(error) {
-        this.handleError(error);
-      },
-    },
-  },
   computed: {
-    hasMoreSubgroups() {
-      return this.subgroupsPageInfo?.hasNextPage;
-    },
-    hasMoreProjects() {
-      return this.projectsPageInfo?.hasNextPage;
-    },
-    isLoading() {
-      // when loading more, keep table visible
-      if (this.isLoadingMore) return false;
-
-      // otherwise, show loading state when loading
-      return (
-        this.$apollo.queries.subgroupItems.loading ||
-        this.$apollo.queries.searchResults.loading ||
-        this.isLoadingNextPrev
-      );
-    },
     hasSearch() {
       return Boolean(
         this.filters.search?.length ||
         this.filters.securityAnalyzerFilters?.length ||
         this.filters.vulnerabilityCountFilters?.length ||
         this.filters.attributeFilters?.length ||
-        this.filters.hasScanners != null ||
-        this.filters.hasFailedOrWarning != null ||
-        this.filters.hasStale != null,
+        this.filters.triggerType != null ||
+        this.filters.hasTriageCoverage != null ||
+        STATUS_FILTER_KEYS.some((key) => this.filters[key] != null),
       );
     },
     hasChildren() {
-      return this.currentPage?.length > 0 || this.displayItems.length > 0;
-    },
-    showLoadMoreButton() {
-      return (this.hasMoreSubgroups && !this.hasSearch) || this.hasMoreProjects;
+      return this.currentPage?.length > 0;
     },
     showEmptyState() {
       return !this.isLoading && !this.hasChildren;
+    },
+    showCapabilities() {
+      return Boolean(this.glFeatures.triageAndRemediationProfilesUi) && this.canReadScanProfiles;
+    },
+    showCapabilitiesCard() {
+      return Boolean(this.glFeatures.securityInventoryCapabilitiesCard) && this.showCapabilities;
+    },
+    toggleableColumns() {
+      return visibleToggleableColumns(this.canReadAttributes, this.showCapabilities);
     },
     selectedCountMessage() {
       return sprintf(
@@ -237,107 +139,112 @@ export default {
       );
     },
     variables() {
-      const {
-        search = '',
-        securityAnalyzerFilters = [],
-        vulnerabilityCountFilters = [],
-        attributeFilters = [],
-        hasScanners = null,
-        hasFailedOrWarning = null,
-        hasStale = null,
-      } = this.filters;
-
       return {
         fullPath: this.activeFullPath,
         namespaceId: convertToGraphQLId(TYPENAME_GROUP, this.activeGroupId),
-        search,
-        hasSearch: this.hasSearch,
-        securityAnalyzerFilters,
-        vulnerabilityCountFilters,
-        attributeFilters,
-        hasScanners,
-        hasFailedOrWarning,
-        hasStale,
+        ...this.filterVariables,
         canReadAttributes: this.canReadAttributes,
+        showCapabilities: this.showCapabilities,
       };
     },
-    useNewPagination() {
-      return this.glFeatures.securityInventoryPagination;
+    filterVariables() {
+      return filterQueryVariables({
+        filters: this.filters,
+        hasSearch: this.hasSearch,
+      });
+    },
+    cardSelection() {
+      const selectionFromFilters = cardSelectionFromParams(this.queryParams);
+
+      return selectionFromFilters.status
+        ? selectionFromFilters
+        : { scanner: this.cardScanner, status: null };
+    },
+    capabilitiesSelected() {
+      return this.selectedKeyFromParam(
+        this.queryParams[CAPABILITIES_PARAM],
+        CAPABILITIES_CARD_KEYS,
+      );
+    },
+    projectsSelectedStatus() {
+      return this.selectedKeyFromParam(this.queryParams[STATUS_PARAM], PROJECTS_CARD_STATUSES);
     },
   },
   created() {
-    if (this.useNewPagination) {
-      this.paginator = new SequentialCursorPaginator(
-        this.$apollo,
-        [
-          {
-            query: SubgroupsAndProjectsQuery,
-            skip: () => this.hasSearch,
-            first: 'subgroupsFirst',
-            last: 'subgroupsLast',
-            after: 'subgroupsAfter',
-            before: 'subgroupsBefore',
-            getNodes: (result) => result.data.group.descendantGroups.nodes,
-            getPageInfo: (result) => result.data.group.descendantGroups.pageInfo,
-            baseVariables: { projectsFirst: 0 },
-            timeout: 5000,
-          },
-          {
-            query: NamespaceSecurityProjectsQuery,
-            first: 'projectsFirst',
-            last: 'projectsLast',
-            after: 'projectsAfter',
-            before: 'projectsBefore',
-            getNodes: (result) =>
-              result.data.namespaceSecurityProjects.edges.map((edge) => edge.node),
-            getPageInfo: (result) => result.data.namespaceSecurityProjects.pageInfo,
-            timeout: 5000,
-          },
-        ],
-        20,
-      );
-    }
+    this.paginator = new SequentialCursorPaginator(
+      this.$apollo,
+      [
+        {
+          query: SubgroupsSecurityDetailsQuery,
+          skip: () => this.hasSearch,
+          first: 'subgroupsFirst',
+          last: 'subgroupsLast',
+          after: 'subgroupsAfter',
+          before: 'subgroupsBefore',
+          getNodes: (result) => result.data.group.descendantGroups.nodes,
+          getPageInfo: (result) => result.data.group.descendantGroups.pageInfo,
+          timeout: 5000,
+        },
+        {
+          query: ProjectsSecurityDetailsQuery,
+          first: 'projectsFirst',
+          last: 'projectsLast',
+          after: 'projectsAfter',
+          before: 'projectsBefore',
+          getNodes: (result) =>
+            result.data.namespaceSecurityProjects.edges.map((edge) => edge.node),
+          getPageInfo: (result) => result.data.namespaceSecurityProjects.pageInfo,
+          timeout: 5000,
+        },
+      ],
+      PAGE_SIZE,
+    );
 
     this.debouncedFilter = debounce(this.performFilter, 50);
-    this.initializeFromUrl();
+    this.activeFullPath = getLocationHash() || this.groupFullPath;
     window.addEventListener('hashchange', this.handleLocationHashChange);
+    window.addEventListener('popstate', this.readQueryParamsFromUrl);
   },
   async mounted() {
-    if (this.useNewPagination) {
-      await this.withPaginationErrorHandling(() =>
-        this.paginator.getNextCombinedPage(this.variables),
-      );
-    }
+    await this.withPaginationErrorHandling(async () => {
+      try {
+        if (!isEmpty(this.queryParams)) await this.waitForInitializedFilters();
+      } finally {
+        this.hasLoadedInitialPage = true;
+      }
+
+      if (!(await this.fetchActiveGroupId())) return this.currentPage;
+      return this.paginator.getNextCombinedPage(this.variables);
+    });
   },
-  beforeDestroy() {
+  beforeUnmount() {
+    clearTimeout(this.filtersReadyTimeout);
     window.removeEventListener('hashchange', this.handleLocationHashChange);
+    window.removeEventListener('popstate', this.readQueryParamsFromUrl);
   },
   methods: {
     handleError(error) {
-      createAlert({
-        message: this.$options.i18n.errorFetchingChildren,
+      this.errorAlert = createAlert({
+        message: s__(
+          'SecurityInventory|An error occurred while fetching subgroups and projects. Please try again.',
+        ),
         error,
         captureError: true,
       });
       Sentry.captureException(error);
     },
     async withPaginationErrorHandling(paginationFn) {
-      this.isLoadingNextPrev = true;
+      this.errorAlert?.dismiss();
+      this.errorAlert = null;
+      this.isLoading = true;
       try {
         smoothScrollTop();
         this.currentPage = await paginationFn();
       } catch (error) {
         this.handleError(error);
       } finally {
-        this.isLoadingNextPrev = false;
+        this.isLoading = false;
       }
-    },
-    getSearchParams() {
-      return queryToObject(window.location.search).search;
-    },
-    initializeFromUrl() {
-      this.handleLocationHashChange();
-      this.filters.search = this.getSearchParams();
     },
     async handleLocationHashChange() {
       let hash = getLocationHash();
@@ -347,188 +254,116 @@ export default {
       if (this.activeFullPath !== hash) {
         this.activeFullPath = hash;
         this.$refs.inventoryTable?.clearSelection();
-        this.resetData();
 
-        if (this.useNewPagination) {
-          await this.withPaginationErrorHandling(() => this.paginator?.reset(this.variables));
-        }
+        await this.withPaginationErrorHandling(async () => {
+          if (!(await this.fetchActiveGroupId())) return this.currentPage;
+          return this.paginator.reset(this.variables);
+        });
       }
     },
-    resetData() {
-      this.displayItems = [];
-      this.subgroupItems = [];
-      this.projectItems = [];
-      this.subgroupsPageInfo = {
-        hasNextPage: false,
-        endCursor: null,
-      };
-      this.projectsPageInfo = {
-        hasNextPage: false,
-        endCursor: null,
-      };
-      this.isLoadingMore = false;
-      this.projectsInitialized = false;
-    },
-    async loadMore() {
-      if (this.isLoadingMore) return;
-      this.isLoadingMore = true;
+    // namespaceSecurityProjects takes an ID, not a path, so the ID has to be refreshed before
+    // paginating a newly opened group, otherwise its projects come from the previous group
+    async fetchActiveGroupId() {
+      const { activeFullPath } = this;
 
-      try {
-        if (this.hasSearch) {
-          await this.loadMoreSearchResults();
-        } else if (this.hasMoreSubgroups) {
-          await this.loadMoreSubgroups();
-        } else {
-          await this.loadMoreProjects();
-        }
-      } catch (error) {
-        this.handleError(error);
-      } finally {
-        this.isLoadingMore = false;
+      if (activeFullPath === this.groupFullPath) {
+        this.activeGroupId = this.groupId;
+        return true;
       }
-    },
-    /**
-     * Abstracts the GraphQL query for fetching subgroups and projects
-     * @param {Object} options - Query options
-     * @param {Number} options.subgroupsFirst - Number of subgroups to fetch
-     * @param {String} options.subgroupsAfter - Cursor for subgroups pagination
-     * @param {Number} options.projectsFirst - Number of projects to fetch
-     * @param {String} options.projectsAfter - Cursor for projects pagination
-     * @returns {Promise} Apollo query promise
-     */
-    async fetchSubgroupsAndProjects(options = {}) {
-      const {
-        subgroupsFirst = 0,
-        subgroupsAfter = null,
-        projectsFirst = 0,
-        projectsAfter = null,
-      } = options;
 
-      return this.$apollo.query({
-        query: SubgroupsAndProjectsQuery,
-        variables: {
-          fullPath: this.activeFullPath,
-          subgroupsFirst,
-          subgroupsAfter,
-          projectsFirst,
-          projectsAfter,
-          canReadAttributes: this.canReadAttributes,
-        },
-      });
-    },
-    async loadMoreSubgroups() {
-      const { data } = await this.fetchSubgroupsAndProjects({
-        subgroupsFirst: PAGE_SIZE,
-        subgroupsAfter: this.subgroupsPageInfo.endCursor,
+      const { data } = await this.$apollo.query({
+        query: ActiveGroupIdQuery,
+        variables: { fullPath: activeFullPath },
       });
 
-      const groupData = getData(data, 'group');
-      if (!groupData) return;
+      if (this.activeFullPath !== activeFullPath) return false;
 
-      const newSubgroups = getData(groupData, 'descendantGroups.nodes', []);
-      this.subgroupsPageInfo = getPageInfo(groupData, 'descendantGroups.pageInfo');
-      this.subgroupItems = [...this.subgroupItems, ...newSubgroups];
-
-      if (!this.hasMoreSubgroups) {
-        this.displayItems = [...this.subgroupItems, ...this.projectItems];
-      } else {
-        this.displayItems = [...this.subgroupItems];
+      const id = getData(data, 'group.id');
+      if (!id) {
+        throw new Error(`Group not found: ${activeFullPath}`);
       }
-    },
-    async loadMoreProjects() {
-      const { data } = await this.fetchSubgroupsAndProjects({
-        projectsFirst: PAGE_SIZE,
-        projectsAfter: this.projectsPageInfo.endCursor,
-      });
+      this.activeGroupId = id;
 
-      const groupData = getData(data, 'group');
-      if (!groupData) return;
-
-      const newProjects = getData(groupData, 'projects.nodes', []);
-      this.projectsPageInfo = getPageInfo(groupData, 'projects.pageInfo');
-      this.projectItems = [...this.projectItems, ...newProjects];
-
-      this.displayItems = [...this.subgroupItems, ...this.projectItems];
-    },
-    /**
-     * Fetches more search results using the NamespaceSecurityProjectsQuery
-     * @param {Object} options - Query options
-     * @param {Number} options.projectsFirst - Number of projects to fetch
-     * @param {String} options.projectsAfter - Cursor for projects pagination
-     * @returns {Promise} Apollo query promise
-     */
-    async fetchSecurityProjects(options = {}) {
-      const { projectsFirst = 0, projectsAfter = null } = options;
-      const {
-        search = '',
-        securityAnalyzerFilters = [],
-        vulnerabilityCountFilters = [],
-        attributeFilters = [],
-        hasScanners = null,
-        hasFailedOrWarning = null,
-        hasStale = null,
-      } = this.filters;
-
-      return this.$apollo.query({
-        query: NamespaceSecurityProjectsQuery,
-        variables: {
-          fullPath: this.activeFullPath,
-          namespaceId: convertToGraphQLId(TYPENAME_GROUP, this.activeGroupId),
-          search,
-          securityAnalyzerFilters,
-          vulnerabilityCountFilters,
-          attributeFilters,
-          hasScanners,
-          hasFailedOrWarning,
-          hasStale,
-          canReadAttributes: this.canReadAttributes,
-          projectsFirst,
-          projectsAfter,
-        },
-      });
-    },
-    async loadMoreSearchResults() {
-      const { data } = await this.fetchSecurityProjects({
-        projectsFirst: PAGE_SIZE,
-        projectsAfter: this.projectsPageInfo.endCursor,
-      });
-
-      const newProjects = getData(data, 'namespaceSecurityProjects.edges', []).map((e) => e.node);
-      this.projectsPageInfo = getPageInfo(data, 'namespaceSecurityProjects.pageInfo');
-      this.searchResults = [...this.searchResults, ...newProjects];
-
-      this.displayItems = [...this.searchResults];
+      return true;
     },
     async refetchData() {
-      if (this.useNewPagination) {
-        await this.withPaginationErrorHandling(() => this.paginator.refetch(this.variables));
-      } else if (this.hasSearch) {
-        this.$apollo.queries.searchResults.refetch();
-      } else {
-        this.$apollo.queries.subgroupItems.refetch();
-      }
+      await this.withPaginationErrorHandling(() => this.paginator.refetch(this.variables));
     },
     toggleSidebar(value = !this.sidebarVisible) {
       this.sidebarVisible = value;
     },
     filterSubgroupsAndProjects(filters) {
       this.filters = filters;
-      this.debouncedFilter(filters);
+      this.debouncedFilter();
       this.$refs.inventoryTable?.clearSelection();
     },
-    async performFilter(filters) {
-      const currentHash = getLocationHash();
-      const newUrl = setUrlParams(
-        { search: filters.search },
-        { url: window.location.href, clearParams: true },
-      );
-      const urlWithHashPreserved = newUrl.split('#')[0] + (currentHash ? `#${currentHash}` : '');
-      updateHistory({
-        url: urlWithHashPreserved,
+    readQueryParamsFromUrl() {
+      this.queryParams = queryToObject(window.location.search);
+    },
+    waitForInitializedFilters() {
+      if (this.hasInitializedFilters) return Promise.resolve();
+      clearTimeout(this.filtersReadyTimeout);
+
+      return new Promise((resolve, reject) => {
+        this.resolveFiltersReady = resolve;
+        this.filtersReadyTimeout = setTimeout(
+          () => reject(new Error(FILTERS_READY_TIMEOUT_ERROR)),
+          FILTERS_READY_TIMEOUT_MS,
+        );
       });
-      if (this.useNewPagination) {
-        await this.withPaginationErrorHandling(() => this.paginator?.reset(this.variables));
+    },
+    onFiltersInitialized(filters) {
+      this.hasInitializedFilters = true;
+      clearTimeout(this.filtersReadyTimeout);
+      const filtersChanged = !isEqual(filters, this.filters);
+      this.filters = filters;
+      this.resolveFiltersReady?.();
+      if (this.hasLoadedInitialPage && filtersChanged) this.debouncedFilter();
+    },
+    onUrlParamsChanged(params) {
+      this.queryParams = params;
+
+      const url = withReadableParams(setUrlParams(params, { url: window.location.href }));
+
+      if (url !== window.location.href) {
+        updateHistory({ url });
       }
+    },
+    selectToolCoverage(selection) {
+      if (isEqual(selection, this.cardSelection)) return;
+
+      const leavesTheFiltersUnchanged = !selection.status && !this.cardSelection.status;
+      this.cardScanner = selection.scanner;
+      if (leavesTheFiltersUnchanged) return;
+
+      this.onUrlParamsChanged({ ...this.queryParams, ...paramsFromCardSelection(selection) });
+      this.$refs.inventoryTable?.clearSelection();
+    },
+    selectedKeyFromParam(value, keys) {
+      const key = String(value ?? '').toUpperCase();
+
+      return keys.includes(key) ? key : null;
+    },
+    selectProjectsStatus(status) {
+      if (status === this.projectsSelectedStatus) return;
+
+      this.onUrlParamsChanged({
+        ...this.queryParams,
+        [STATUS_PARAM]: status ? status.toLowerCase() : null,
+      });
+      this.$refs.inventoryTable?.clearSelection();
+    },
+    selectCapability(capability) {
+      if (capability === this.capabilitiesSelected) return;
+
+      this.onUrlParamsChanged({
+        ...this.queryParams,
+        [CAPABILITIES_PARAM]: capability ? capability.toLowerCase() : null,
+      });
+      this.$refs.inventoryTable?.clearSelection();
+    },
+    async performFilter() {
+      await this.withPaginationErrorHandling(() => this.paginator.reset(this.variables));
     },
     bulkEdit(type) {
       this.$nextTick(() => {
@@ -539,23 +374,47 @@ export default {
       this.selectedCount = count;
     },
     async handleNextPage() {
-      await this.withPaginationErrorHandling(() =>
-        this.paginator.getNextCombinedPage(this.variables),
-      );
+      await this.withPaginationErrorHandling(async () => {
+        const page = await this.paginator.getNextCombinedPage(this.variables);
+        this.trackEvent(EVENT_PAGINATE_SECURITY_INVENTORY, { label: 'next' });
+        return page;
+      });
     },
     async handlePreviousPage() {
-      await this.withPaginationErrorHandling(() =>
-        this.paginator.getPreviousCombinedPage(this.variables),
-      );
+      await this.withPaginationErrorHandling(async () => {
+        const page = await this.paginator.getPreviousCombinedPage(this.variables);
+        this.trackEvent(EVENT_PAGINATE_SECURITY_INVENTORY, { label: 'previous' });
+        return page;
+      });
     },
   },
   SIDEBAR_VISIBLE_STORAGE_KEY,
+  HIDDEN_COLUMNS_STORAGE_KEY,
   MAX_SELECTED_COUNT,
 };
 </script>
 
 <template>
   <div class="-gl-mb-10 gl-mt-5">
+    <div class="gl-flex gl-flex-wrap gl-gap-5">
+      <projects-card
+        v-if="glFeatures.securityInventoryProjectsWidget"
+        :full-path="activeFullPath"
+        :selected-status="projectsSelectedStatus"
+        @update:selected-status="selectProjectsStatus"
+      />
+      <tool-coverage-card
+        :full-path="activeFullPath"
+        :selection="cardSelection"
+        @update:selection="selectToolCoverage"
+      />
+      <capabilities-card
+        v-if="showCapabilitiesCard"
+        :full-path="activeFullPath"
+        :selected-capability="capabilitiesSelected"
+        @update:selected-capability="selectCapability"
+      />
+    </div>
     <div
       class="gl-flex gl-w-full gl-border-b-1 gl-border-t-1 gl-border-default gl-bg-subtle gl-border-b-solid gl-border-t-solid"
     >
@@ -564,14 +423,25 @@ export default {
         icon-only
         class="gl-m-3"
         :aria-label="sidebarVisible ? __('Collapse sidebar') : __('Expand sidebar')"
+        data-testid="sidebar-toggle"
         @click="toggleSidebar()"
       />
       <inventory-dashboard-filtered-search-bar
         class="gl-flex-auto gl-items-center"
-        :initial-filters="filters"
         :namespace="activeFullPath"
+        :url-query="queryParams"
         show-status-filter
+        :show-capabilities-filter="showCapabilities"
+        :show-capabilities-card="showCapabilitiesCard"
+        track-filters
         @filter-subgroups-and-projects="filterSubgroupsAndProjects"
+        @filters-initialized="onFiltersInitialized"
+        @url-params-changed="onUrlParamsChanged"
+      />
+      <display-options
+        v-model="hiddenColumns"
+        :columns="toggleableColumns"
+        class="gl-my-3 gl-mr-3 gl-self-center"
       />
     </div>
     <local-storage-sync
@@ -579,12 +449,16 @@ export default {
       :storage-key="$options.SIDEBAR_VISIBLE_STORAGE_KEY"
       @input="toggleSidebar"
     />
+    <local-storage-sync
+      v-model="hiddenColumns"
+      :storage-key="$options.HIDDEN_COLUMNS_STORAGE_KEY"
+    />
     <div class="gl-flex">
       <subgroup-sidebar v-if="sidebarVisible" :active-full-path="activeFullPath" />
       <div class="gl-w-auto gl-grow" :class="{ 'gl-pl-5': sidebarVisible }">
         <div
           v-if="selectedCount"
-          class="gl-border-b gl-sticky gl-top-0 gl-z-2 gl-flex gl-flex-row gl-items-center gl-justify-between gl-bg-default gl-px-3 gl-py-4"
+          class="gl-border-b gl-sticky gl-top-0 gl-z-2 gl-flex gl-min-h-11 gl-flex-row gl-items-center gl-justify-between gl-bg-default gl-px-3 gl-py-4"
         >
           <span>
             <gl-sprintf :message="selectedCountMessage">
@@ -604,7 +478,7 @@ export default {
             />
           </span>
           <bulk-edit-actions-dropdown
-            v-if="glFeatures.securityScanProfilesFeature && canApplyProfiles"
+            v-if="canApplyProfiles"
             :selected-count="selectedCount"
             @bulk-edit="bulkEdit"
           />
@@ -624,27 +498,22 @@ export default {
         <security-inventory-table
           v-else
           ref="inventoryTable"
-          :items="useNewPagination ? currentPage : displayItems"
+          :items="currentPage"
           :is-loading="isLoading"
           :has-search="hasSearch"
           :current-path="activeFullPath"
+          :hidden-columns="hiddenColumns"
+          :show-capabilities="showCapabilities"
           @refetch="refetchData"
           @selected-count="handleSelectedCount"
         />
-        <template v-if="useNewPagination">
-          <gl-keyset-pagination
-            :has-next-page="paginator?.hasNextPage()"
-            :has-previous-page="paginator?.hasPreviousPage()"
-            class="gl-my-2 gl-text-center"
-            @prev="handlePreviousPage"
-            @next="handleNextPage"
-          />
-        </template>
-        <div v-else-if="showLoadMoreButton" class="gl-mt-5 gl-flex gl-justify-center">
-          <gl-button data-testid="load-more-button" :loading="isLoadingMore" @click="loadMore">
-            {{ $options.i18n.loadMore }}
-          </gl-button>
-        </div>
+        <gl-keyset-pagination
+          :has-next-page="paginator.hasNextPage()"
+          :has-previous-page="paginator.hasPreviousPage()"
+          class="gl-my-2 gl-text-center"
+          @prev="handlePreviousPage"
+          @next="handleNextPage"
+        />
       </div>
     </div>
   </div>

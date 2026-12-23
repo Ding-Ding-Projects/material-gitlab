@@ -10,10 +10,10 @@ RSpec.describe Vulnerabilities::IdentifierEntity, feature_category: :vulnerabili
   end
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:serialized_entity) { entity.as_json }
 
     it 'contains required fields' do
-      expect(subject).to include(:external_type, :external_id, :name, :url)
+      expect(serialized_entity).to include(:external_type, :external_id, :name, :url)
     end
   end
 end

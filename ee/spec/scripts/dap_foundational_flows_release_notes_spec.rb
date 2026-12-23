@@ -340,7 +340,7 @@ RSpec.describe DapFoundationalFlowsReleaseNotes, feature_category: :duo_agent_pl
     subject(:script) { described_class.new }
 
     before do
-      allow(script).to receive(:flow_references).and_return(%w[code_review fix_pipeline developer convert_to_gl_ci])
+      allow(script).to receive(:flow_references).and_return(%w[code_review fix_pipeline developer slack_assistant])
       stub_request(:get, diff_url)
               .with(query: { 'per_page' => '100' })
               .to_return(status: 200, body: [].to_json, headers: { 'Content-Type' => 'application/json' })
@@ -397,7 +397,7 @@ RSpec.describe DapFoundationalFlowsReleaseNotes, feature_category: :duo_agent_pl
     subject(:script) { described_class.new }
 
     before do
-      allow(script).to receive(:flow_references).and_return(%w[code_review fix_pipeline developer convert_to_gl_ci])
+      allow(script).to receive(:flow_references).and_return(%w[code_review fix_pipeline developer slack_assistant])
     end
 
     let(:sha) { 'diffsha001' }
@@ -443,7 +443,7 @@ RSpec.describe DapFoundationalFlowsReleaseNotes, feature_category: :duo_agent_pl
         foundational_flow_reference: 'code_review'
         foundational_flow_reference: 'fix_pipeline/v1'
         foundational_flow_reference: 'developer'
-        foundational_flow_reference: 'convert_to_gl_ci'
+        foundational_flow_reference: 'slack_assistant'
         foundational_flow_reference: 'code_review'
       RUBY
     end
@@ -454,7 +454,7 @@ RSpec.describe DapFoundationalFlowsReleaseNotes, feature_category: :duo_agent_pl
 
     it 'returns the base names of all foundational flows defined in the codebase' do
       refs = script.send(:flow_references)
-      expect(refs).to include('code_review', 'fix_pipeline', 'developer', 'convert_to_gl_ci')
+      expect(refs).to include('code_review', 'fix_pipeline', 'developer', 'slack_assistant')
     end
 
     it 'strips version suffixes, returning only the base name' do

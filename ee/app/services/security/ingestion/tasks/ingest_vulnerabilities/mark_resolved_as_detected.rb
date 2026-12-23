@@ -75,7 +75,7 @@ module Security
           end
 
           def create_detection_transitions(vulnerability_ids)
-            findings = Vulnerabilities::Finding.by_vulnerability(vulnerability_ids)
+            findings = Vulnerabilities::Finding.by_vulnerability(vulnerability_ids).select_detection_transition_columns
             ::Vulnerabilities::DetectionTransitions::InsertService.new(findings, detected: true).execute
           end
 

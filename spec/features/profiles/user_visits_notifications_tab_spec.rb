@@ -22,14 +22,14 @@ RSpec.describe 'User visits the notifications tab', :js, feature_category: :user
     first('[data-testid="notification-dropdown"]').click
     click_notification_item(:mention)
 
-    expect(page).to have_selector('[data-testid="notification-dropdown"]', text: 'On mention')
+    expect(page).to have_css('[data-testid="notification-dropdown"]', text: 'On mention')
   end
 
   context 'when project emails are disabled' do
     let_it_be(:project) { create(:project, emails_enabled: false) }
 
     it 'notification button is disabled' do
-      expect(page).to have_selector('[data-testid="notification-dropdown"] .disabled')
+      expect(page).to have_css('[data-testid="notification-dropdown"] .disabled')
     end
   end
 end

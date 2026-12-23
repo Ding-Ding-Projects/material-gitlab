@@ -174,6 +174,19 @@ RSpec.describe Gitlab::ClickHouse::SiphonGenerator, feature_category: :database 
       expect(content['replication_targets'].first).not_to have_key('reconcile')
     end
 
+    it 'includes a consistency check on the primary key columns' do
+      expect(content['replication_targets'].first['consistency_checks'])
+        .to eq([{ 'identifier' => 'test_table', 'columns' => ['id'] }])
+    end
+
+    context 'with use_null_engine' do
+      let(:generator) { described_class.new([table_name], use_null_engine: true) }
+
+      it 'does not include consistency checks' do
+        expect(content['replication_targets'].first).not_to have_key('consistency_checks')
+      end
+    end
+
     context 'with sensitive columns' do
       before do
         allow(generator).to receive(:pg_fields_metadata).and_return([

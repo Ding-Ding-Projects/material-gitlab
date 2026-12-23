@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabの作業アイテムに数値のウェイトを割り当てて、見積もられた労力、価値、または複雑さを表し、計画と優先順位付けに役立てます。
 title: 作業アイテムのウェイト
 ---

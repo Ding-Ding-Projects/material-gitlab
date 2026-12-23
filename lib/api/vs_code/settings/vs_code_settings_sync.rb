@@ -27,14 +27,15 @@ module API
 
         resource :vscode do
           params do
-            optional :settings_context_hash, type: String, desc: 'The settings context hash'
+            optional :settings_context_hash, type: String, desc: 'Settings context hash.'
           end
           resource '/settings_sync(/:settings_context_hash)' do
             content_type :json, 'application/json'
             content_type :json, 'text/plain'
 
-            desc 'Get the settings manifest for Settings Sync' do
-              success [Entities::VsCodeManifest]
+            desc 'Retrieve the settings manifest for Settings Sync' do
+              detail 'Retrieves the manifest of the settings stored for VS Code Settings Sync.'
+              success Entities::VsCodeManifest
               failure [
                 { code: 401, message: '401 Unauthorized' }
               ]
@@ -50,7 +51,8 @@ module API
               present presenter, with: Entities::VsCodeManifest
             end
 
-            desc 'Get a specific setting resource' do
+            desc 'Retrieve a specific setting resource' do
+              detail 'Retrieves a single VS Code setting resource. Returns 204 when the resource does not exist.'
               success [
                 Entities::VsCodeSetting,
                 { code: 204, message: 'No content' }
@@ -62,9 +64,9 @@ module API
               tags %w[vscode]
             end
             params do
-              requires :resource_name, type: String, desc: 'Name of the resource such as settings',
+              requires :resource_name, type: String, desc: 'Name of the resource such as settings.',
                 values: SETTINGS_TYPES
-              requires :id, type: String, desc: 'ID of the resource to retrieve'
+              requires :id, type: String, desc: 'ID of the resource to retrieve.'
             end
             route_setting :authorization, permissions: :read_vscode_setting, boundary_type: :user
             get '/v1/resource/:resource_name/:id' do
@@ -81,14 +83,16 @@ module API
                 # We can rely on obtaining the first record of the setting
                 # result.
                 setting = settings.first
-                header 'Etag', setting[:uuid]
+                header 'Etag', ::VsCode::Settings.weak_etag(setting[:uuid])
                 presenter = VsCodeSettingPresenter.new setting
                 present presenter, with: Entities::VsCodeSetting
               end
             end
 
-            desc 'Get a list of references to one or more vscode setting resources' do
-              success [Entities::VsCodeSettingReference]
+            desc 'List all references to a VS Code setting resource' do
+              detail 'Lists all references to the stored versions of a VS Code setting resource.'
+              success Entities::VsCodeSettingReference
+              is_array true
               failure [
                 { code: 400, message: '400 bad request' },
                 { code: 401, message: '401 Unauthorized' }
@@ -96,17 +100,18 @@ module API
               tags %w[vscode]
             end
             params do
-              requires :resource_name, type: String, desc: 'Name of the resource such as settings',
+              requires :resource_name, type: String, desc: 'Name of the resource such as settings.',
                 values: SETTINGS_TYPES
             end
             route_setting :authorization, permissions: :read_vscode_setting, boundary_type: :user
-            get '/v1/resource/:resource_name' do
+            get '/v1/resource/:resource_name' do # rubocop:disable API/ListEndpointPagination -- at most one setting per type and context hash
               settings = find_settings
               present settings, with: Entities::VsCodeSettingReference,
                 settings_context_hash: params[:settings_context_hash]
             end
 
-            desc 'Creates or updates a specific setting' do
+            desc 'Create or update a specific setting' do
+              detail 'Creates a VS Code setting resource, or updates it if it already exists.'
               success [{ code: 200, message: 'OK' }]
               failure [
                 { code: 400, message: 'Bad request' },
@@ -115,7 +120,7 @@ module API
               tags %w[vscode]
             end
             params do
-              requires :resource_name, type: String, desc: 'Name of the resource such as settings',
+              requires :resource_name, type: String, desc: 'Name of the resource such as settings.',
                 values: SETTINGS_TYPES
             end
             route_setting :authorization, permissions: :update_vscode_setting, boundary_type: :user
@@ -130,14 +135,15 @@ module API
 
               if response.success?
                 header 'Access-Control-Expose-Headers', 'etag'
-                header 'Etag', response.payload[:uuid]
+                header 'Etag', ::VsCode::Settings.weak_etag(response.payload[:uuid])
                 present "OK"
               else
                 error!(response.message, 400)
               end
             end
 
-            desc 'Deletes all user vscode setting resources' do
+            desc 'Delete all VS Code setting resources for a user' do
+              detail 'Deletes all VS Code setting resources of the current user.'
               success [{ code: 200, message: 'OK' }]
               failure [
                 { code: 401, message: '401 Unauthorized' }

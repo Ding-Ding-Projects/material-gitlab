@@ -15,9 +15,11 @@ RSpec.describe Integrations::SquashTm, feature_category: :quality_management do
   end
 
   describe 'Validations' do
+    subject(:squash_tm) { described_class.new }
+
     context 'when integration is active' do
       before do
-        subject.active = true
+        squash_tm.active = true
       end
 
       it { is_expected.to validate_presence_of(:url) }
@@ -35,7 +37,7 @@ RSpec.describe Integrations::SquashTm, feature_category: :quality_management do
 
     context 'when integration is inactive' do
       before do
-        subject.active = false
+        squash_tm.active = false
       end
 
       it { is_expected.not_to validate_presence_of(:url) }

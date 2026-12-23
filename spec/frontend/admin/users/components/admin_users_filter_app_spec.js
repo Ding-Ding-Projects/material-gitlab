@@ -22,8 +22,8 @@ const getExpectedTokenConfigs = (config) => {
 describe('AdminUsersFilterApp', () => {
   let wrapper;
 
-  const createComponent = () => {
-    wrapper = shallowMount(AdminUsersFilterApp, {});
+  const createComponent = (props = {}) => {
+    wrapper = shallowMount(AdminUsersFilterApp, { propsData: props });
   };
 
   const findFilteredSearch = () => wrapper.findComponent(GlFilteredSearch);
@@ -60,13 +60,17 @@ describe('AdminUsersFilterApp', () => {
   });
 
   // 'filtered-search-item' is for a text search.
-  it.each([...STANDARD_TOKEN_CONFIGS, { type: 'filtered-search-item' }])(
-    'includes all token configs when $type filter is selected',
+  describe.each([...STANDARD_TOKEN_CONFIGS, { type: 'filtered-search-item' }])(
+    'when $type filter is selected',
     (config) => {
-      createComponent();
-      emitInputEventForConfig(config);
+      beforeEach(() => {
+        createComponent();
+        emitInputEventForConfig(config);
+      });
 
-      expect(findAvailableTokens()).toEqual(getExpectedTokenConfigs());
+      it('includes all token configs', () => {
+        expect(findAvailableTokens()).toEqual(getExpectedTokenConfigs());
+      });
     },
   );
 
@@ -76,40 +80,68 @@ describe('AdminUsersFilterApp', () => {
        * Currently BE only supports one filter token config at a time
        * https://gitlab.com/gitlab-org/gitlab/-/issues/254377
        */
-      it.each(config.options)(
-        `includes only ${config.type} filter token config when filter parameter is $value`,
-        (option) => {
+      describe.each(config.options)('when filter parameter is $value', (option) => {
+        beforeEach(() => {
           window.history.replaceState({}, '', `?filter=${option.value}`);
           createComponent();
+        });
 
+        it(`includes only ${config.type} filter token config`, () => {
           expect(findAvailableTokens()).toEqual(getExpectedTokenConfigs(config));
-        },
-      );
+        });
+      });
     });
   });
 
-  it.each([...STANDARD_TOKEN_CONFIGS, { type: 'search_query' }, { type: 'invalid' }])(
-    'includes all token configs when the querystring is ?$type=someValue',
+  describe.each([...STANDARD_TOKEN_CONFIGS, { type: 'search_query' }, { type: 'invalid' }])(
+    'when the querystring is ?$type=someValue',
     (config) => {
-      window.history.replaceState({}, '', `?${config.type}=someValue`);
-      createComponent();
+      beforeEach(() => {
+        window.history.replaceState({}, '', `?${config.type}=someValue`);
+        createComponent();
+      });
 
-      expect(findAvailableTokens()).toEqual(getExpectedTokenConfigs());
+      it('includes all token configs', () => {
+        expect(findAvailableTokens()).toEqual(getExpectedTokenConfigs());
+      });
     },
   );
 
-  it('visits expected URL when filtered search is submitted', () => {
-    // Set up an existing querystring to verify that the filter changes and sort is not touched.
-    window.history.replaceState({}, '', '/?filter=banned&sort=oldest_sign_in');
-    createComponent();
-    emitInputEventForConfig(FILTER_TOKEN_CONFIGS[0], 'admins');
-    findFilteredSearch().vm.$emit('submit', [
-      { type: 'access_level', value: { data: 'admins', operator: '=' } },
-      'mytext',
-    ]);
+  describe('when showFilterTokens is false', () => {
+    beforeEach(() => {
+      createComponent({ showFilterTokens: false });
+    });
 
-    expect(visitUrl).toHaveBeenCalledWith(
-      `${getBaseURL()}/?filter=admins&search_query=mytext&sort=oldest_sign_in`,
-    );
+    it('does not include any token configs', () => {
+      expect(findAvailableTokens()).toEqual([]);
+    });
+
+    describe('when submitted', () => {
+      beforeEach(() => {
+        findFilteredSearch().vm.$emit('submit', ['mytext']);
+      });
+
+      it('visits expected URL with free-text search', () => {
+        expect(visitUrl).toHaveBeenCalledWith(`${getBaseURL()}/?search_query=mytext`);
+      });
+    });
+  });
+
+  describe('when filtered search is submitted with an existing filter and sort', () => {
+    beforeEach(() => {
+      window.history.replaceState({}, '', '/?filter=banned&sort=oldest_sign_in');
+      createComponent();
+      emitInputEventForConfig(FILTER_TOKEN_CONFIGS[0], 'admins');
+      findFilteredSearch().vm.$emit('submit', [
+        { type: 'access_level', value: { data: 'admins', operator: '=' } },
+        'mytext',
+      ]);
+    });
+
+    it('replaces the filter and keeps the sort', () => {
+      expect(visitUrl).toHaveBeenCalledWith(
+        `${getBaseURL()}/?filter=admins&search_query=mytext&sort=oldest_sign_in`,
+      );
+    });
   });
 });

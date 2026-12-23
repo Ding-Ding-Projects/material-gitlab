@@ -23,7 +23,6 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
     stub_signing_key
     stub_reconciliation_request(true)
     stub_subscription_request_seat_usage(true)
-    stub_feature_flags(show_role_details_in_drawer: false)
   end
 
   context 'with queued users' do
@@ -42,11 +41,11 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
         add_user_by_email(role)
 
         wait_for_requests
-        expect(page).not_to have_content(s_('MembersOverage|You are about to incur additional charges'))
+        expect(page).to have_no_text(s_('MembersOverage|You are about to incur additional charges'))
 
         page.refresh
 
-        expect(page).to have_content(_('Pending invitations'))
+        expect(page).to have_text(_('Pending invitations'))
       end
     end
 
@@ -56,12 +55,12 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
         add_user_by_name(user2.name, role)
 
         wait_for_requests
-        expect(page).not_to have_content(s_('MembersOverage|You are about to incur additional charges'))
+        expect(page).to have_no_text(s_('MembersOverage|You are about to incur additional charges'))
 
         page.refresh
 
         page.within(second_row) do
-          expect(page).to have_content(user2.name)
+          expect(page).to have_text(user2.name)
           expect(page).to have_button(role)
         end
       end
@@ -75,9 +74,9 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
         message = ns_('MembersOverage|Your subscription includes %d seat.', 'MembersOverage|Your subscription includes %d seats.', 1) % 1
         info = format(ns_('MembersOverage|If you continue, the %{groupName} group will have %{quantity} seat in use and will be billed for the overage.', 'MembersOverage|If you continue, the %{groupName} group will have %{quantity} seats in use and will be billed for the overage.', 2), groupName: group.name, quantity: 2)
 
-        expect(page).to have_content(s_('MembersOverage|You are about to incur additional charges'))
-        expect(page).to have_content(message)
-        expect(page).to have_content(info)
+        expect(page).to have_text(s_('MembersOverage|You are about to incur additional charges'))
+        expect(page).to have_text(message)
+        expect(page).to have_text(info)
 
         click_button _('Continue')
 
@@ -99,9 +98,9 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
         message = ns_('MembersOverage|Your subscription includes %d seat.', 'MembersOverage|Your subscription includes %d seats.', 1) % 1
         info = format(ns_('MembersOverage|If you continue, the %{groupName} group will have %{quantity} seat in use and will be billed for the overage.', 'MembersOverage|If you continue, the %{groupName} group will have %{quantity} seats in use and will be billed for the overage.', 2), groupName: group.name, quantity: 2)
 
-        expect(page).to have_content(s_('MembersOverage|You are about to incur additional charges'))
-        expect(page).to have_content(message)
-        expect(page).to have_content(info)
+        expect(page).to have_text(s_('MembersOverage|You are about to incur additional charges'))
+        expect(page).to have_text(message)
+        expect(page).to have_text(info)
 
         click_button _('Continue')
 
@@ -109,7 +108,7 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
 
         page.refresh
 
-        expect(page).to have_content(_('Pending invitations'))
+        expect(page).to have_text(_('Pending invitations'))
       end
     end
 
@@ -158,9 +157,9 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
           message = ns_('MembersOverage|Your subscription includes %d seat.', 'MembersOverage|Your subscription includes %d seats.', 2) % 2
           info = format(ns_('MembersOverage|If you continue, the %{groupName} group will have %{quantity} seat in use and will be billed for the overage.', 'MembersOverage|If you continue, the %{groupName} group will have %{quantity} seats in use and will be billed for the overage.', 3), groupName: group.name, quantity: 3)
 
-          expect(page).to have_content(s_('MembersOverage|You are about to incur additional charges'))
-          expect(page).to have_content(message)
-          expect(page).to have_content(info)
+          expect(page).to have_text(s_('MembersOverage|You are about to incur additional charges'))
+          expect(page).to have_text(message)
+          expect(page).to have_text(info)
         end
       end
 
@@ -176,18 +175,18 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
           message = ns_('MembersOverage|Your subscription includes %d seat.', 'MembersOverage|Your subscription includes %d seats.', 1) % 1
           info = format(ns_('MembersOverage|If you continue, the %{groupName} group will have %{quantity} seat in use and will be billed for the overage.', 'MembersOverage|If you continue, the %{groupName} group will have %{quantity} seats in use and will be billed for the overage.', 2), groupName: group.name, quantity: 2)
 
-          expect(page).to have_content(s_('MembersOverage|You are about to incur additional charges'))
-          expect(page).to have_content(message)
-          expect(page).to have_content(info)
+          expect(page).to have_text(s_('MembersOverage|You are about to incur additional charges'))
+          expect(page).to have_text(message)
+          expect(page).to have_text(info)
 
           click_button 'Back'
 
-          expect(page).to have_content("You're inviting members to the #{group.name} group.")
+          expect(page).to have_text("You're inviting members to the #{group.name} group.")
 
           click_button 'Cancel'
 
-          expect(page).not_to have_content(user2.name)
-          expect(page).not_to have_button('Developer')
+          expect(page).to have_no_text(user2.name)
+          expect(page).to have_no_button('Developer')
         end
       end
     end
@@ -267,7 +266,7 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
 
         page.within find_member_row(enterprise_user) do
           show_actions
-          expect(page).not_to have_button(s_('Members|Disable two-factor authentication'))
+          expect(page).to have_no_button(s_('Members|Disable two-factor authentication'))
         end
       end
     end
@@ -305,14 +304,14 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
       page.within find_member_row(group_member) do
         click_button 'Unban'
       end
-      expect(page).to have_content('User was successfully unbanned.')
+      expect(page).to have_text('User was successfully unbanned.')
 
       page.within find_member_row(subgroup_member) do
         click_button 'Unban'
       end
-      expect(page).to have_content('User was successfully unbanned.')
+      expect(page).to have_text('User was successfully unbanned.')
 
-      expect(page).not_to have_content('Banned')
+      expect(page).to have_no_text('Banned')
     end
 
     context 'when licensed feature is not available' do
@@ -321,7 +320,7 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
       it 'owner cannot see banned users' do
         visit group_group_members_path(group)
 
-        expect(page).not_to have_content('Banned')
+        expect(page).to have_no_text('Banned')
       end
     end
   end
@@ -349,7 +348,7 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
       show_actions_for_username(group_member)
       click_button 'Ban member'
 
-      expect(page).to have_content('User was successfully banned.')
+      expect(page).to have_text('User was successfully banned.')
 
       click_on 'Banned'
 
@@ -362,7 +361,7 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
 
         show_actions_for_username(group_member)
 
-        expect(page).not_to have_content('Ban member')
+        expect(page).to have_no_text('Ban member')
       end
     end
 
@@ -402,8 +401,8 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
         click_on _('Invite members')
 
         page.within invite_modal_selector do
-          expect(page).to have_content "You've reached your"
-          expect(page).to have_content 'To invite new users to this top-level group, you must remove existing users.'
+          expect(page).to have_text "You've reached your"
+          expect(page).to have_text 'To invite new users to this top-level group, you must remove existing users.'
         end
       end
     end
@@ -421,8 +420,8 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
         click_on _('Invite members')
 
         page.within invite_modal_selector do
-          expect(page).to have_content 'You only have space for 2'
-          expect(page).to have_content 'To get more members an owner of the group can'
+          expect(page).to have_text 'You only have space for 2'
+          expect(page).to have_text 'To get more members an owner of the group can'
 
           click_on _('Cancel')
         end
@@ -432,8 +431,8 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
         click_on _('Invite members')
 
         page.within invite_modal_selector do
-          expect(page).to have_content 'You only have space for 1'
-          expect(page).to have_content 'To get more members an owner of the group can'
+          expect(page).to have_text 'You only have space for 1'
+          expect(page).to have_text 'To get more members an owner of the group can'
         end
       end
     end
@@ -459,10 +458,10 @@ RSpec.describe 'Groups > Members > Manage members', :with_trial_types, :js, feat
       click_on _('Invite members')
 
       page.within invite_modal_selector do
-        expect(page).to have_content 'Add unlimited members with your trial'
-        expect(page).to have_content 'During your trial, you can invite as many members to active-trial-group'
+        expect(page).to have_text 'Add unlimited members with your trial'
+        expect(page).to have_text 'During your trial, you can invite as many members to active-trial-group'
         expect(page).to have_link(text: 'upgrade to a paid plan', href: group_billings_path(group.root_ancestor))
-        expect(page).to have_content 'Cancel'
+        expect(page).to have_text 'Cancel'
       end
     end
   end

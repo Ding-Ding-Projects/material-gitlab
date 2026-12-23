@@ -11,7 +11,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
     create(:ci_pipeline, project: project, sha: project.commit.id, ref: project.default_branch)
   end
 
-  let(:developer) { create(:user) }
+  let_it_be_with_reload(:developer) { create(:user) }
 
   let(:download_headers) do
     { 'Content-Transfer-Encoding' => 'binary',
@@ -19,7 +19,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
       'X-Sendfile' => job.artifacts_file.file.path }
   end
 
-  before do
+  before_all do
     project.add_developer(developer)
   end
 
@@ -27,19 +27,21 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
     let(:job) { create(:ci_build, :artifacts, pipeline: pipeline, user: api_user, status: :running) }
 
     context 'when using job_token to authenticate' do
+      let(:job_token) { job.token }
+
       subject do
-        get api("/projects/#{project.id}/jobs/#{job.id}/artifacts"), params: { job_token: job.token }
+        get api("/projects/#{project.id}/jobs/#{job.id}/artifacts"), params: { job_token: job_token }
       end
 
       shared_examples 'enabled cross-project pipelines' do
-        context 'user is developer' do
+        context 'when user is developer' do
           let(:api_user) { developer }
 
           it 'returns specific job artifacts' do
             subject
 
             expect(response).to have_gitlab_http_status(:ok)
-            expect(response.headers.to_h).to include(download_headers)
+            expect(response.headers).to include(download_headers)
           end
         end
 
@@ -84,6 +86,8 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
       context 'when the job is not running' do
         let(:api_user) { developer }
 
+        let!(:job_token) { job.token }
+
         before do
           job.success!
         end
@@ -119,7 +123,7 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
               subject
 
               expect(response).to have_gitlab_http_status(:ok)
-              expect(response.headers.to_h).to include(download_headers)
+              expect(response.headers).to include(download_headers)
             end
           end
 

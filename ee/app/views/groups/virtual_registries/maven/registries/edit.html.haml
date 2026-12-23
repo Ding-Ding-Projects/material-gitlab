@@ -6,7 +6,7 @@
 - page_title title
 
 = render ::Layouts::PageHeadingComponent.new(title) do |c|
-  - if can_destroy_virtual_registry?(@group)
+  - if can_delete_virtual_registry?(@group)
     - c.with_actions do
       = render Pajamas::ButtonComponent.new(variant: :danger, category: :tertiary, button_options: { class: 'js-confirm-modal-button', data: delete_registry_modal_data(@group, @maven_registry) }) do
         = s_('VirtualRegistry|Delete registry')

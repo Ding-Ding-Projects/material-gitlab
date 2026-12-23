@@ -202,64 +202,6 @@ RSpec.describe ::Gitlab::Graphql::Deprecations::Deprecation, feature_category: :
     end
   end
 
-  describe '#markdown' do
-    context 'when there is a replacement' do
-      let(:options) { { reason: :renamed, milestone: '10.10', replacement: 'X.y' } }
-
-      context 'when the context is :inline' do
-        it 'renders on one line' do
-          expectation = 'Deprecated in GitLab 10.10. Renamed. Use [`X.y`](#x-y) instead.'
-
-          expect(deprecation.markdown).to eq(expectation)
-          expect(deprecation.markdown(context: :inline)).to eq(expectation)
-        end
-      end
-
-      context 'when the context is :block' do
-        it 'renders a warning note' do
-          expectation = <<~MD.chomp
-            {{< details >}}
-
-            - Deprecated in GitLab 10.10.
-            - Renamed. Use [`X.y`](#x-y) instead.
-
-            {{< /details >}}
-          MD
-
-          expect(deprecation.markdown(context: :block)).to eq(expectation)
-        end
-      end
-    end
-
-    context 'when there is no replacement' do
-      let(:options) { { reason: 'Removed', milestone: '10.10' } }
-
-      context 'when the context is :inline' do
-        it 'renders on one line' do
-          expectation = 'Deprecated in GitLab 10.10. Removed.'
-
-          expect(deprecation.markdown).to eq(expectation)
-          expect(deprecation.markdown(context: :inline)).to eq(expectation)
-        end
-      end
-
-      context 'when the context is :block' do
-        it 'renders a warning note' do
-          expectation = <<~MD.chomp
-            {{< details >}}
-
-            - Deprecated in GitLab 10.10.
-            - Removed.
-
-            {{< /details >}}
-          MD
-
-          expect(deprecation.markdown(context: :block)).to eq(expectation)
-        end
-      end
-    end
-  end
-
   describe '#experiment?' do
     let(:options) { { milestone: '10.10', reason: reason } }
 

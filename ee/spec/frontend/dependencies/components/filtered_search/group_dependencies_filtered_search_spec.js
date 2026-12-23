@@ -14,13 +14,13 @@ import MalwareToken from 'ee/security_dashboard/components/shared/filtered_searc
 describe('GroupDependenciesFilteredSearch', () => {
   let wrapper;
 
-  const createComponent = ({ provide = {} } = {}) => {
+  const createComponent = ({ glAbilities = {} } = {}) => {
     wrapper = shallowMount(GroupDependenciesFilteredSearch, {
       provide: {
-        glFeatures: {
-          maliciousPackageDetection: true,
+        glAbilities: {
+          readAdvancedDependencyManagement: true,
+          ...glAbilities,
         },
-        ...provide,
       },
     });
   };
@@ -52,18 +52,17 @@ describe('GroupDependenciesFilteredSearch', () => {
     );
   });
 
-  it('does not include the malware token when maliciousPackageDetection feature flag is disabled', () => {
-    createComponent({ provide: { glFeatures: { maliciousPackageDetection: false } } });
+  describe('when `readAdvancedDependencyManagement` ability is disabled', () => {
+    beforeEach(() => {
+      createComponent({ glAbilities: { readAdvancedDependencyManagement: false } });
+    });
 
-    const tokenTypes = findDependenciesFilteredSearch()
-      .props('tokens')
-      .map((t) => t.type);
+    it('does not include the malware token', () => {
+      const tokenTypes = findDependenciesFilteredSearch()
+        .props('tokens')
+        .map((t) => t.type);
 
-    expect(tokenTypes).toMatchObject([
-      'licenses',
-      'project_ids',
-      'component_names',
-      'component_versions',
-    ]);
+      expect(tokenTypes).not.toContain('malware');
+    });
   });
 });

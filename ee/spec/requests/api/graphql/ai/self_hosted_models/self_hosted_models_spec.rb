@@ -87,7 +87,37 @@ RSpec.describe 'List of self-hosted LLM servers.', feature_category: :"self-host
       end
     end
 
-    it_behaves_like 'performs the right authorization'
+    it_behaves_like 'performs the right authorization', :read_ai_self_hosted_model
+
+    context 'with a granular token' do
+      let(:user) { current_user }
+      let(:boundary_object) { :instance }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_ai_self_hosted_model
+
+      it 'returns the self-hosted models to a token that can read them', :aggregate_failures do
+        pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+          permissions: :read_ai_self_hosted_model)
+
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(ai_self_hosted_models_data.pluck('id'))
+          .to match_array(expected_data.reject { |model| model['releaseState'] == 'BETA' }.pluck('id'))
+      end
+
+      it 'does not return the self-hosted models to a token that can only read GitLab Duo settings',
+        :aggregate_failures do
+        pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+          permissions: :read_duo_setting)
+
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(ai_self_hosted_models_data).to eq([])
+      end
+    end
   end
 
   context 'when user is not an admin' do
@@ -100,7 +130,7 @@ RSpec.describe 'List of self-hosted LLM servers.', feature_category: :"self-host
       expect(ai_self_hosted_models_data).to be_nil
     end
 
-    it_behaves_like 'performs the right authorization'
+    it_behaves_like 'performs the right authorization', :read_ai_self_hosted_model
   end
 
   context 'when a self-hosted model id is provided' do

@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: DASTオンデマンドスキャン
 ---
 
@@ -45,7 +45,7 @@ DASTスキャンを本番環境サーバーに対して実行しないでくだ�
 
 ### DASTオンデマンドスキャンの実行 {#run-an-on-demand-dast-scan}
 
-前提要件:
+前提条件:
 
 - 保護ブランチに対してオンデマンドDASTスキャンを実行する権限が必要です。デフォルトブランチは自動的に保護されます。詳しくは、[保護ブランチのパイプラインセキュリティ](../../../ci/pipelines/_index.md#pipeline-security-on-protected-branches)をご覧ください。
 
@@ -100,7 +100,7 @@ DASTスキャンを本番環境サーバーに対して実行しないでくだ�
 
 ### オンデマンドスキャンの詳細を表示 {#view-details-of-an-on-demand-scan}
 
-前提要件:
+前提条件:
 
 - DASTスキャンに関連付けられているブランチにプッシュできる必要があります。
 
@@ -113,7 +113,7 @@ DASTスキャンを本番環境サーバーに対して実行しないでくだ�
 
 ### オンデマンドスキャンを編集 {#edit-an-on-demand-scan}
 
-前提要件:
+前提条件:
 
 - DASTスキャンに関連付けられているブランチにプッシュできる必要があります。
 

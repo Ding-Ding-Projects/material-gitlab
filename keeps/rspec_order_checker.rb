@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'yaml'
+require_relative '../tooling/lib/tooling/domains'
 
 module Keeps
   # Housekeeper keep to check RSpec order dependencies and migrate specs from
@@ -16,13 +17,15 @@ module Keeps
     FAILURE_YAML_PATH = 'spec/support/rspec_order_failures.yml'
     CHECK_SCRIPT = 'scripts/rspec_check_order_dependence'
     RELATED_ISSUE_URL = 'https://gitlab.com/gitlab-org/gitlab/-/issues/576789'
+    EE_SPEC_PATH = %r{\A#{Tooling::Domains::PATH_PREFIX}ee/}
 
     def initialize(
       logger: nil,
       filter_identifiers: nil,
-      limit_specs: LIMIT_SPECS
+      limit_specs: LIMIT_SPECS,
+      target_branch: 'master'
     )
-      super(logger: logger, filter_identifiers: filter_identifiers)
+      super(logger: logger, filter_identifiers: filter_identifiers, target_branch: target_branch)
       @limit_specs = limit_specs
     end
 
@@ -96,7 +99,7 @@ module Keeps
 
       # Filter out EE specs for now to avoid potential licensing/service issues
       # This can be enabled in a follow-up once GDK image supports EE properly
-      specs.reject! { |spec| spec.start_with?('ee/') }
+      specs.reject! { |spec| spec.match?(EE_SPEC_PATH) }
 
       specs.sort
     rescue StandardError => e

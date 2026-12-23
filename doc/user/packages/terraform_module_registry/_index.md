@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Terraform Module Registry
 ---
 
@@ -224,7 +224,7 @@ Your changes are automatically saved.
 > [!note]
 > If **Allow duplicates** is turned on, you can specify module names that should not have duplicates in the **Exceptions** text box.
 
-You can also allow publishing duplicate names by enabling `terraform_module_duplicates_allowed` in the [GraphQL API](../../../api/graphql/reference/_index.md#packagesettings).
+You can also allow publishing duplicate names by enabling `terraform_module_duplicates_allowed` in the [GraphQL API](../../../api/graphql/reference/objects.md#packagesettings).
 
 To allow duplicates with specific names:
 
@@ -297,7 +297,7 @@ module "<module>" {
 ### From a project
 
 To reference a Terraform module using a project source,
-use the [fetching archives over HTTP](https://developer.hashicorp.com/terraform/language/modules/sources#fetching-archives-over-http) source type provided by Terraform.
+use the [fetching archives over HTTP](https://developer.hashicorp.com/terraform/language/block/module#http-urls) source type provided by Terraform.
 
 You can provide authentication tokens (job tokens, personal access tokens, or deploy tokens) for `terraform` in your `~/.netrc` file:
 

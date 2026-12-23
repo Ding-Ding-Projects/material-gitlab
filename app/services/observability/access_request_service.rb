@@ -4,7 +4,7 @@ module Observability
   class AccessRequestService < ::BaseService
     include ::Services::ReturnServiceResponses
 
-    DEPLOYER_PROJECT_ID = 71877027
+    TemporarySettingError = Class.new(StandardError)
 
     # namespace - the Group or personal (user) Namespace the setting belongs to.
     # project - required for personal namespaces: the initiating project, used
@@ -25,28 +25,17 @@ module Observability
           :forbidden)
       end
 
-      issue_project = project_for_observability_access_requests
-      return error(s_('Observability|Project not found'), :not_found) unless issue_project
-
-      existing_issue = existing_issue?(issue_project)
-      return success(issue: existing_issue) if existing_issue
-
-      issue_params = build_issue_params
-
-      result = Issues::CreateService.new(
-        container: issue_project,
-        current_user: Users::Internal.admin_bot,
-        params: issue_params
-      ).execute
-
-      if result.success?
-        create_temporary_o11y_setting(namespace)
-        Observability::CreateGroupO11ySettingWorker.perform_async(current_user.id, namespace.id, project&.id)
-        success(issue: result[:issue])
-      else
-        error_message = result.errors.is_a?(Array) ? result.errors.join(', ') : result.errors.to_s
-        error(error_message, :unprocessable_entity)
+      covering_group = ancestor_covering_group
+      if covering_group
+        return error(
+          format(s_('Observability|Observability is already enabled through the %{group_name} group.'),
+            group_name: covering_group.full_name),
+          :conflict)
       end
+
+      create_temporary_o11y_setting(namespace)
+      Observability::CreateGroupO11ySettingWorker.perform_async(current_user.id, namespace.id, project&.id)
+      success({})
     end
 
     private
@@ -74,79 +63,29 @@ module Observability
       end
     end
 
+    def ancestor_covering_group
+      setting = ::Observability::GroupO11ySetting.observability_setting_for(namespace)
+      return unless setting && setting.group_id != namespace.id
+
+      setting.group
+    end
+
     def group_namespace?
       namespace.is_a?(Group)
-    end
-
-    def build_issue_params
-      {
-        title: issue_title,
-        description: issue_description,
-        confidential: true
-      }
-    end
-
-    def issue_title
-      "Request Observability Access for #{namespace.name}"
-    end
-
-    def existing_issue?(issue_project)
-      ::IssuesFinder.new(
-        Users::Internal.admin_bot,
-        {
-          project_id: issue_project.id,
-          search: issue_title,
-          in: 'title',
-          state: 'opened'
-        }
-      ).execute.first
-    end
-
-    def issue_description
-      <<~DESCRIPTION
-        ## Observability Access Request
-
-        - **Requesting User:** #{current_user.name} (@#{current_user.username}) - #{current_user.email}
-        - **Namespace:** #{namespace.name} (#{namespace.full_path})
-        - **Request Date:** #{Time.current.strftime('%Y-%m-%d %H:%M:%S UTC')}
-
-        ### Namespace Information
-
-        - **Namespace ID:** #{namespace.id}
-        - **Namespace Path:** #{namespace.full_path}
-        - **Namespace Type:** #{namespace_type}
-        - **Namespace Visibility:** #{namespace.visibility_level}
-        - **Member Count:** #{member_count}
-
-        ---
-
-        **Note:** This issue has been automatically created as a confidential issue to protect sensitive information. Please review and approve/deny this request according to your organization's access control policies.
-
-      DESCRIPTION
-    end
-
-    def namespace_type
-      group_namespace? ? 'Group' : 'Personal namespace'
-    end
-
-    def member_count
-      # User namespaces have no members association; the owner is the only member.
-      group_namespace? ? namespace.members.size : 1
-    end
-
-    def project_for_observability_access_requests
-      if Rails.env.production?
-        Project.find_by_id(DEPLOYER_PROJECT_ID)
-      else
-        namespace.projects.projects_order_id_asc.first
-      end
     end
 
     def create_temporary_o11y_setting(namespace)
       return if namespace.observability_group_o11y_setting.present?
 
       setting = namespace.build_observability_group_o11y_setting
-      ::Observability::GroupO11ySettingsUpdateService.new.execute(setting, settings_params)
+      result = ::Observability::GroupO11ySettingsUpdateService.new.execute(setting, settings_params)
+      return if result.success?
+
+      Gitlab::ErrorTracking.track_exception(
+        TemporarySettingError.new(result.message),
+        namespace_id: namespace.id,
+        user_id: current_user.id
+      )
     end
 
     def settings_params

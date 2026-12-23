@@ -8,25 +8,28 @@ query offlineTransferSourceOwnedGroups(
   $after: String
   $before: String
 ) {
-  groups(
-    ownedOnly: true
-    topLevelOnly: true
-    search: $search
-    first: $first
-    last: $last
-    after: $after
-    before: $before
-  ) {
-    nodes {
-      id
-      avatarUrl
-      description
-      fullPath
-      fullName
-      webUrl
-    }
-    pageInfo {
-      ...PageInfo
+  organization {
+    id
+    groups(
+      ownedOnly: true
+      topLevelOnly: true
+      search: $search
+      first: $first
+      last: $last
+      after: $after
+      before: $before
+    ) {
+      nodes {
+        id
+        avatarUrl
+        description
+        fullPath
+        fullName
+        webUrl
+      }
+      pageInfo {
+        ...PageInfo
+      }
     }
   }
 }

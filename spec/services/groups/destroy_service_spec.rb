@@ -3,19 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
+  include LooseForeignKeysHelper
   using RSpec::Parameterized::TableSyntax
 
-  let!(:user)         { create(:user) }
-  let!(:group)        { create(:group, :deletion_scheduled) }
+  let_it_be_with_reload(:user) { create(:user) }
+  let!(:group)        { create(:group, :deletion_scheduled, owners: user) }
   let!(:nested_group) { create(:group, parent: group) }
-  let!(:project)      { create(:project, :repository, :legacy_storage, namespace: group) }
-  let!(:notification_setting) { create(:notification_setting, source: group) }
+  let!(:project)      { create(:project, :legacy_storage, namespace: group) }
   let(:remove_path)  { group.path + "+#{group.id}+deleted" }
   let(:removed_repo) { Gitlab::Git::Repository.new(project.repository_storage, remove_path, nil, nil) }
-
-  before do
-    group.add_member(user, Gitlab::Access::OWNER)
-  end
 
   def destroy_group(group, user, async)
     if async
@@ -27,6 +23,8 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
 
   shared_examples 'group destruction' do |async|
     context 'database records', :sidekiq_might_not_need_inline do
+      let!(:notification_setting) { create(:notification_setting, source: group) }
+
       before do
         destroy_group(group, user, async)
       end
@@ -203,7 +201,9 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
         end
 
         it 'reschedules the deletion by transitioning state back' do
-          expect(group).to receive(:reschedule_deletion!).with(transition_user: user).and_call_original
+          expect(group).to receive(:reschedule_deletion!)
+            .with(transition_user: user, deletion_error: anything)
+            .and_call_original
 
           expect { destroy_group(group, user, false) }.to raise_error(StandardError)
           expect(group.state).to eq('deletion_scheduled')
@@ -250,10 +250,12 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       end
 
       context 'when deletion fails and reschedule_deletion is called' do
-        where(:group_state, :nested_group_state) do
-          :deletion_scheduled | :ancestor_inherited
-          :deletion_scheduled | :archived
-          :deletion_scheduled | :deletion_scheduled
+        where(:group_state, :nested_group_state, :restored_nested_group_state) do
+          :deletion_scheduled | :ancestor_inherited | :deletion_scheduled
+          :deletion_scheduled | :archived           | :deletion_scheduled
+          :deletion_scheduled | :deletion_scheduled | :deletion_scheduled
+          :ancestor_inherited | :ancestor_inherited | :ancestor_inherited
+          :archived           | :archived           | :archived
         end
 
         with_them do
@@ -265,14 +267,104 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
             end
           end
 
-          it 'restores each group to its original state before deletion started', :aggregate_failures do
+          it 'restores each group to the higher of its original state and its parent state', :aggregate_failures do
             expect { destroy_group(group, user, false) }.to raise_error(StandardError)
 
             expect(group.reload.state).to eq(group_state.to_s)
-            expect(nested_group.reload.state).to eq(nested_group_state.to_s)
+            expect(nested_group.reload.state).to eq(restored_nested_group_state.to_s)
           end
         end
       end
+
+      context 'when a descendant is in a transient transfer state during deletion' do
+        # Regression test for https://gitlab.com/gitlab-org/gitlab/-/issues/608541
+        where(:nested_group_state) do
+          [[:transfer_in_progress], [:transfer_scheduled]]
+        end
+
+        with_them do
+          before do
+            nested_group.update!(state: nested_group_state)
+          end
+
+          it 'destroys the group and its descendant', :aggregate_failures do
+            destroy_group(group, user, false)
+
+            expect(Group.unscoped.all).not_to include(group)
+            expect(Group.unscoped.all).not_to include(nested_group)
+          end
+        end
+      end
+
+      context 'when reschedule_deletion! itself raises during the rescue block' do
+        # Regression test for https://gitlab.com/gitlab-org/gitlab/-/issues/608541
+        #
+        # If reschedule_deletion! raises (e.g. due to an unexpected state), the
+        # original exception must still be re-raised so callers and logs see the
+        # real root cause rather than a secondary StateMachines::InvalidTransition.
+        before do
+          group.update!(state: :deletion_scheduled)
+          allow(group).to receive(:destroy).and_raise(StandardError, 'original error')
+          allow(group).to receive(:reschedule_deletion!).and_raise(RuntimeError, 'reschedule failed')
+        end
+
+        it 're-raises the original exception, not the reschedule error' do
+          expect { destroy_group(group, user, false) }.to raise_error(StandardError, 'original error')
+        end
+
+        it 'logs the reschedule failure alongside the original error' do
+          expect(Gitlab::AppLogger).to receive(:error).with(
+            hash_including(
+              message: "Rescheduling group deletion failed",
+              reschedule_error_class: RuntimeError,
+              reschedule_error_message: 'reschedule failed'
+            )
+          )
+
+          expect { destroy_group(group, user, false) }.to raise_error(StandardError, 'original error')
+        end
+
+        it 'tracks the reschedule exception on Sentry' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+            an_instance_of(RuntimeError).and(having_attributes(message: 'reschedule failed')),
+            group_id: group.id
+          )
+
+          expect { destroy_group(group, user, false) }.to raise_error(StandardError, 'original error')
+        end
+      end
+
+      context 'when deletion fails without a current_user' do
+        before do
+          allow(group).to receive(:start_deletion!).and_raise(StandardError, 'original error')
+        end
+
+        it 'logs the failure with a nil user and re-raises' do
+          allow(Gitlab::AppLogger).to receive(:error)
+          expect(Gitlab::AppLogger).to receive(:error).with(
+            hash_including(group_id: group.id, current_user: nil, error_message: 'original error')
+          )
+
+          expect { described_class.new(group, nil).unsafe_execute }.to raise_error(StandardError, 'original error')
+        end
+      end
+    end
+  end
+
+  context 'when an organization links the group' do
+    # Saved without validation: the linking rules want a group from the default organization.
+    let!(:link) { build(:organization_linked_group, group: group).tap { |l| l.save!(validate: false) } }
+
+    it 'deletes the link' do
+      destroy_group(group, user, false)
+
+      expect(Organizations::LinkedGroup.exists?(link.id)).to be(false)
+    end
+
+    it 'skips the delete for subgroups, which are never linked' do
+      expect(Organizations::LinkedGroup).to receive(:delete_for_root_group).once.and_call_original
+
+      destroy_group(group, user, false)
     end
   end
 
@@ -296,6 +388,33 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
     end
   end
 
+  context 'when a before_destroy callback aborts the destroy' do
+    before do
+      allow(group).to receive(:destroy) do
+        group.errors.add(:base, 'cannot be deleted right now')
+        false
+      end
+    end
+
+    it 'raises DestroyError instead of reporting success', :aggregate_failures do
+      expect { destroy_group(group, user, false) }
+        .to raise_error(described_class::DestroyError, 'cannot be deleted right now')
+
+      expect(Group.exists?(group.id)).to be(true)
+    end
+  end
+
+  context 'when a before_destroy callback aborts the destroy without adding an error' do
+    before do
+      allow(group).to receive(:destroy).and_return(false)
+    end
+
+    it 'falls back to a message naming the group instead of raising with a blank message' do
+      expect { destroy_group(group, user, false) }
+        .to raise_error(described_class::DestroyError, "Group #{group.id} can't be deleted")
+    end
+  end
+
   context 'when group owner is blocked' do
     before do
       user.block!
@@ -308,7 +427,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
   end
 
   context 'when user does not have authorization to delete the group' do
-    let(:unauthorized_user) { create(:user) }
+    let_it_be(:unauthorized_user) { create(:user) }
 
     it 'returns an unauthorized error response and does not mark deletion in progress' do
       expect(group).not_to be_member(unauthorized_user)
@@ -357,8 +476,10 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       context 'group is deleted' do
         shared_examples 'updates project authorization' do
           it 'updates project authorization' do
-            expect { destroy_group(group, user, false) }.to(
-              change { user.can?(:read_project, project) }.from(true).to(false))
+            expect do
+              destroy_group(group, user, false)
+              process_loose_foreign_key_deletions(record: project)
+            end.to change { Ability.allowed?(user, :read_project, project) }.from(true).to(false)
           end
         end
 
@@ -373,16 +494,11 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
     end
 
     context 'for shared groups across different hierarchies' do
-      let(:group1) { create(:group, :private) }
-      let(:group2) { create(:group, :private) }
+      let_it_be(:group1_user) { create(:user) }
+      let_it_be(:group2_user) { create(:user) }
 
-      let(:group1_user) { create(:user) }
-      let(:group2_user) { create(:user) }
-
-      before do
-        group1.add_member(group1_user, Gitlab::Access::OWNER)
-        group2.add_member(group2_user, Gitlab::Access::OWNER)
-      end
+      let(:group1) { create(:group, :private, owners: group1_user) }
+      let(:group2) { create(:group, :private, owners: group2_user) }
 
       context 'when a project is shared' do
         # group1
@@ -399,13 +515,12 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
           shared_examples 'updates project authorizations so users of the destroyed group no longer have access' do
             it 'updates project authorizations so users of the destroyed group no longer have access',
               :aggregate_failures do
-              expect(group1_user.can?(:read_project, group1_project)).to be(true)
-              expect(group2_user.can?(:read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(true)
 
               destroy_group(group2, group2_user, false)
-
-              expect(group1_user.can?(:read_project, group1_project)).to be(true)
-              expect(group2_user.can?(:read_project, group1_project)).to be(false)
+              expect(Ability.allowed?(group1_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(false)
             end
           end
 
@@ -415,12 +530,12 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
             end
 
             it 'retains the user\'s direct access to the project' do
-              expect(group2_user.can?(:read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(true)
               expect(group1_project.team.human_max_access(group2_user.id)).to eq('Developer')
 
               destroy_group(group2, group2_user, false)
 
-              expect(group2_user.can?(:read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(true)
               expect(group1_project.team.human_max_access(group2_user.id)).to eq('Guest')
             end
           end
@@ -428,6 +543,36 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
           it_behaves_like 'updates project authorizations so users of the destroyed group no longer have access'
 
           it 'calls the service to update project authorizations only with necessary project ids' do
+            expect(AuthorizedProjectUpdate::ProjectAccessChangedService)
+              .to receive(:new).with(array_including(group1_project.id)).and_call_original
+
+            destroy_group(group2, group2_user, false)
+          end
+
+          it 'leaves the refresh to the refresh queue once it replaces both groups of Sidekiq refreshes' do
+            stub_feature_flags(authz_refresh_sidekiq_projects: false, authz_refresh_sidekiq_memberships: false)
+
+            expect(AuthorizedProjectUpdate::ProjectAccessChangedService).not_to receive(:new)
+            Authz::ProjectAuthorizations::RefreshEvent.delete_all
+
+            destroy_group(group2, group2_user, false)
+
+            expect(Authz::ProjectAuthorizations::RefreshEvent.status_pending
+              .where(target_type: :project, target_id: group1_project.id)).to exist
+          end
+
+          it 'keeps the refresh while the projects group of Sidekiq refreshes is still on' do
+            stub_feature_flags(authz_refresh_sidekiq_memberships: false)
+
+            expect(AuthorizedProjectUpdate::ProjectAccessChangedService)
+              .to receive(:new).with(array_including(group1_project.id)).and_call_original
+
+            destroy_group(group2, group2_user, false)
+          end
+
+          it 'keeps the refresh while the memberships group of Sidekiq refreshes is still on' do
+            stub_feature_flags(authz_refresh_sidekiq_projects: false)
+
             expect(AuthorizedProjectUpdate::ProjectAccessChangedService)
               .to receive(:new).with(array_including(group1_project.id)).and_call_original
 
@@ -460,27 +605,24 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
           # group3 is invited to group2, and thus has access to group1_project
           # via group2's share link. When group2 is deleted, we need to make
           # sure that group3's access to group1_project is also removed.
-          let(:group3) { create(:group, :private) }
-          let(:group3_user) { create(:user) }
+          let_it_be(:group3_user) { create(:user) }
+          let_it_be(:group3) { create(:group, :private, owners: group3_user) }
 
           before do
-            group3.add_member(group3_user, Gitlab::Access::OWNER)
-
             create(:group_group_link, shared_group: group2, shared_with_group: group3)
             group3.refresh_members_authorized_projects
           end
 
           shared_examples 'updates project authorizations so group2 and group3 users no longer have access' do
             it 'updates project authorizations so group2 and group3 users no longer have access', :aggregate_failures do
-              expect(group1_user.can?(:read_project, group1_project)).to be(true)
-              expect(group2_user.can?(:read_project, group1_project)).to be(true)
-              expect(group3_user.can?(:read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group3_user, :read_project, group1_project)).to be(true)
 
               destroy_group(group2, group2_user, false)
-
-              expect(group1_user.can?(:read_project, group1_project)).to be(true)
-              expect(group2_user.can?(:read_project, group1_project)).to be(false)
-              expect(group3_user.can?(:read_project, group1_project)).to be(false)
+              expect(Ability.allowed?(group1_user, :read_project, group1_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group1_project)).to be(false)
+              expect(Ability.allowed?(group3_user, :read_project, group1_project)).to be(false)
             end
           end
 
@@ -511,13 +653,14 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
           shared_examples 'updates project authorizations since the project has been deleted with the group' do
             it 'updates project authorizations since the project has been deleted with the group',
               :aggregate_failures do
-              expect(group1_user.can?(:read_project, group2_project)).to be(true)
-              expect(group2_user.can?(:read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group2_project)).to be(true)
 
               destroy_group(group2, group2_user, false)
+              process_loose_foreign_key_deletions(record: group2_project)
 
-              expect(group1_user.can?(:read_project, group2_project)).to be(false)
-              expect(group2_user.can?(:read_project, group2_project)).to be(false)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(false)
+              expect(Ability.allowed?(group2_user, :read_project, group2_project)).to be(false)
             end
           end
 
@@ -543,17 +686,17 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
 
           shared_examples 'updates project authorizations so users of both groups lose access' do
             it 'updates project authorizations so users of both groups lose access', :aggregate_failures do
-              expect(group1_user.can?(:read_project, group2_project)).to be(true)
-              expect(group2_user.can?(:read_project, group2_project)).to be(true)
-              expect(group1_user.can?(:read_project, group2_subgroup_project)).to be(true)
-              expect(group2_user.can?(:read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group2_user, :read_project, group2_subgroup_project)).to be(true)
 
               destroy_group(group1, group1_user, false)
 
-              expect(group1_user.can?(:read_project, group2_project)).to be(false)
-              expect(group2_user.can?(:read_project, group2_project)).to be(true)
-              expect(group1_user.can?(:read_project, group2_subgroup_project)).to be(false)
-              expect(group2_user.can?(:read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(false)
+              expect(Ability.allowed?(group2_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_subgroup_project)).to be(false)
+              expect(Ability.allowed?(group2_user, :read_project, group2_subgroup_project)).to be(true)
             end
           end
 
@@ -563,15 +706,15 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
             end
 
             it 'retains the user\'s direct access to the shared group\'s projects' do
-              expect(group1_user.can?(:read_project, group2_project)).to be(true)
-              expect(group1_user.can?(:read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_subgroup_project)).to be(true)
               expect(group2_project.team.human_max_access(group1_user.id)).to eq('Developer')
               expect(group2_subgroup_project.team.human_max_access(group1_user.id)).to eq('Developer')
 
               destroy_group(group1, group1_user, false)
 
-              expect(group1_user.can?(:read_project, group2_project)).to be(true)
-              expect(group1_user.can?(:read_project, group2_subgroup_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_project)).to be(true)
+              expect(Ability.allowed?(group1_user, :read_project, group2_subgroup_project)).to be(true)
               expect(group2_project.team.human_max_access(group1_user.id)).to eq('Guest')
               expect(group2_subgroup_project.team.human_max_access(group1_user.id)).to eq('Guest')
             end
@@ -607,9 +750,9 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
     #  `- shared_with_group
     #       `- project (via group_group_link)
     context 'for shared groups in the same group hierarchy' do
+      let_it_be(:shared_with_group_user) { create(:user) }
       let(:shared_group) { group }
       let(:shared_with_group) { nested_group }
-      let!(:shared_with_group_user) { create(:user) }
 
       before do
         shared_with_group.add_member(shared_with_group_user, Gitlab::Access::MAINTAINER)
@@ -621,8 +764,10 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       context 'the shared group is deleted' do
         shared_examples 'updates project authorization' do
           it 'updates project authorization' do
-            expect { destroy_group(shared_group, user, false) }.to(
-              change { shared_with_group_user.can?(:read_project, project) }.from(true).to(false))
+            expect do
+              destroy_group(shared_group, user, false)
+              process_loose_foreign_key_deletions(record: project)
+            end.to change { Ability.allowed?(shared_with_group_user, :read_project, project) }.from(true).to(false)
           end
         end
 
@@ -642,13 +787,13 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       context 'the shared_with group is deleted' do
         shared_examples 'updates project authorization' do
           it 'updates project authorization', :aggregate_failures do
-            expect(user.can?(:read_project, project)).to be(true)
-            expect(shared_with_group_user.can?(:read_project, project)).to be(true)
+            expect(Ability.allowed?(user, :read_project, project)).to be(true)
+            expect(Ability.allowed?(shared_with_group_user, :read_project, project)).to be(true)
 
             destroy_group(shared_with_group, user, false)
 
-            expect(user.can?(:read_project, project)).to be(true)
-            expect(shared_with_group_user.can?(:read_project, project)).to be(false)
+            expect(Ability.allowed?(user, :read_project, project)).to be(true)
+            expect(Ability.allowed?(shared_with_group_user, :read_project, project)).to be(false)
           end
         end
 
@@ -659,6 +804,107 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
             .to receive(:new).with(array_including(project.id)).and_call_original
 
           destroy_group(shared_with_group, user, false)
+        end
+      end
+    end
+  end
+
+  describe '#track_destroy_failure' do
+    before do
+      allow(group).to receive(:destroy).and_raise(StandardError, 'something broke')
+      allow(Gitlab::ErrorTracking).to receive(:track_exception).and_call_original
+    end
+
+    it 'increments deletion_attempt_count on each failed destroy' do
+      expect { destroy_group(group, user, false) }.to raise_error(StandardError)
+
+      expect(group.reload.deletion_attempt_count).to eq(1)
+    end
+
+    it 'records deletion_last_failed_at' do
+      freeze_time do
+        expect { destroy_group(group, user, false) }.to raise_error(StandardError)
+
+        expect(group.reload.deletion_last_failed_at).to be_within(1.second).of(Time.current)
+      end
+    end
+
+    context 'when deletion_attempt_count is below MAX_DESTROY_ATTEMPTS' do
+      before do
+        below_threshold = described_class::MAX_DESTROY_ATTEMPTS - 2
+        group.namespace_details.update!(
+          state_metadata: group.namespace_details.state_metadata.merge('deletion_attempt_count' => below_threshold)
+        )
+      end
+
+      it 'reports the per-failure error to Sentry but does not escalate with DeletionStuckError' do
+        expect { destroy_group(group, user, false) }.to raise_error(StandardError)
+
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).once.with(
+          an_object_having_attributes(message: a_string_including('something broke')),
+          hash_including(group_id: group.id, deletion_attempt_count: described_class::MAX_DESTROY_ATTEMPTS - 1)
+        )
+        expect(Gitlab::ErrorTracking).not_to have_received(:track_exception).with(
+          an_instance_of(described_class::DeletionStuckError), anything
+        )
+      end
+    end
+
+    context 'when deletion_attempt_count reaches MAX_DESTROY_ATTEMPTS' do
+      before do
+        one_below = described_class::MAX_DESTROY_ATTEMPTS - 1
+        group.namespace_details.update!(
+          state_metadata: group.namespace_details.state_metadata.merge('deletion_attempt_count' => one_below)
+        )
+      end
+
+      context 'when the previous failure is recent (inside STUCK_FAILURE_WINDOW)' do
+        before do
+          group.namespace_details.update!(
+            state_metadata: group.namespace_details.state_metadata.merge(
+              'deletion_last_failed_at' => 1.hour.ago.iso8601
+            )
+          )
+        end
+
+        it 'reports the per-failure error but does not escalate with DeletionStuckError' do
+          expect { destroy_group(group, user, false) }.to raise_error(StandardError)
+
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).once.with(
+            an_object_having_attributes(message: a_string_including('something broke')),
+            hash_including(group_id: group.id, deletion_attempt_count: described_class::MAX_DESTROY_ATTEMPTS)
+          )
+          expect(Gitlab::ErrorTracking).not_to have_received(:track_exception).with(
+            an_instance_of(described_class::DeletionStuckError), anything
+          )
+        end
+      end
+
+      context 'when the previous failure is older than STUCK_FAILURE_WINDOW' do
+        before do
+          group.namespace_details.update!(
+            state_metadata: group.namespace_details.state_metadata.merge(
+              'deletion_last_failed_at' => 13.hours.ago.iso8601
+            )
+          )
+        end
+
+        it 'reports the per-failure error and escalates with DeletionStuckError' do
+          expect { destroy_group(group, user, false) }.to raise_error(StandardError)
+
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
+            an_instance_of(StandardError).and(having_attributes(message: 'something broke')),
+            hash_including(group_id: group.id, deletion_attempt_count: described_class::MAX_DESTROY_ATTEMPTS)
+          )
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
+            an_instance_of(described_class::DeletionStuckError).and(having_attributes(
+              message: 'Group stuck in deletion: something broke'
+            )),
+            hash_including(
+              group_id: group.id,
+              deletion_attempt_count: described_class::MAX_DESTROY_ATTEMPTS
+            )
+          )
         end
       end
     end

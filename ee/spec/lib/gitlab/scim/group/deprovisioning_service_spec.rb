@@ -89,6 +89,7 @@ RSpec.describe ::Gitlab::Scim::Group::DeprovisioningService, feature_category: :
 
         expect(deletion_schedule).to be_present
         expect(deletion_schedule.scheduled_by).to eq(admin_bot)
+        expect(deletion_schedule.reason).to eq('scim_deprovisioning')
       end
 
       it 'returns a successful deprovision message' do

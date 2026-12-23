@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, feature_category: :global_search do
-  let(:event) { Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.new(data: {}) }
+RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, feature_category: :semantic_code_search do
+  let(:event) { Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.build }
   let_it_be(:connection) do
     create(:ai_active_context_connection, :elasticsearch)
   end
@@ -77,7 +77,7 @@ RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, featu
           expect(Gitlab::EventStore).to receive(:publish).with(
             an_instance_of(Ai::ActiveContext::Code::CreateEnabledNamespaceEvent)
           ).and_wrap_original do |method, event|
-            expect(event.data[:last_processed_id]).to eq(expected_last_id)
+            expect(event.event_data[:last_processed_id]).to eq(expected_last_id)
             method.call(event)
           end
 
@@ -88,19 +88,19 @@ RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, featu
 
         context 'when resuming from last_processed_id' do
           it 'continues processing from the last processed ID without re-processing previous records' do
-            first_event = Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.new(data: {})
+            first_event = Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.build
 
             last_processed_id = nil
             allow(Gitlab::EventStore).to receive(:publish).and_wrap_original do |method, event|
-              last_processed_id = event.data[:last_processed_id]
+              last_processed_id = event.event_data[:last_processed_id]
               method.call(event)
             end
 
             consume_event(subscriber: described_class, event: first_event)
             expect(Ai::ActiveContext::Code::EnabledNamespace.count).to eq(2)
 
-            second_event = Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.new(
-              data: { last_processed_id: last_processed_id }
+            second_event = Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.build(
+              last_processed_id: last_processed_id
             )
 
             consume_event(subscriber: described_class, event: second_event)
@@ -140,7 +140,7 @@ RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, featu
 
           it 'returns false and does not process namespaces' do
             expect(Ai::ActiveContext::Code::EnabledNamespace).not_to receive(:insert_all)
-            expect(execute).to eq([{}])
+            expect(execute).to eq([event.data])
           end
         end
 
@@ -152,7 +152,7 @@ RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, featu
 
           it 'returns false and does not process namespaces' do
             expect(Ai::ActiveContext::Code::EnabledNamespace).not_to receive(:insert_all)
-            expect(execute).to eq([{}])
+            expect(execute).to eq([event.data])
           end
         end
       end
@@ -206,7 +206,7 @@ RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, featu
             expect(Gitlab::EventStore).to receive(:publish).with(
               an_instance_of(Ai::ActiveContext::Code::CreateEnabledNamespaceEvent)
             ).and_wrap_original do |method, event|
-              expect(event.data[:last_processed_id]).to eq(expected_last_id)
+              expect(event.event_data[:last_processed_id]).to eq(expected_last_id)
               method.call(event)
             end
 
@@ -215,19 +215,19 @@ RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, featu
 
           context 'when resuming from last_processed_id' do
             it 'continues processing from the last processed ID without re-processing previous records' do
-              first_event = Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.new(data: {})
+              first_event = Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.build
 
               last_processed_id = nil
               allow(Gitlab::EventStore).to receive(:publish).and_wrap_original do |method, event|
-                last_processed_id = event.data[:last_processed_id]
+                last_processed_id = event.event_data[:last_processed_id]
                 method.call(event)
               end
 
               consume_event(subscriber: described_class, event: first_event)
               expect(Ai::ActiveContext::Code::EnabledNamespace.count).to eq(2)
 
-              second_event = Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.new(
-                data: { last_processed_id: last_processed_id }
+              second_event = Ai::ActiveContext::Code::CreateEnabledNamespaceEvent.build(
+                last_processed_id: last_processed_id
               )
 
               consume_event(subscriber: described_class, event: second_event)
@@ -273,7 +273,7 @@ RSpec.describe Ai::ActiveContext::Code::CreateEnabledNamespaceEventWorker, featu
 
       it 'returns false and does not process namespaces' do
         expect(Ai::ActiveContext::Code::EnabledNamespace).not_to receive(:insert_all)
-        expect(execute).to eq([{}])
+        expect(execute).to eq([event.data])
       end
     end
   end

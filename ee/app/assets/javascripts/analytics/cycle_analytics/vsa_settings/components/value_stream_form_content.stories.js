@@ -45,6 +45,27 @@ const Template = (args, { argTypes }) => ({
   template: '<value-stream-form-content v-bind="$props" />',
 });
 
+// Returns after the timeout even when the condition is still false.
+// Do not throw: the accessibility check that runs next fails then.
+const waitUntil = async (condition, timeout = 5000) => {
+  const deadline = Date.now() + timeout;
+  while (!condition() && Date.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  }
+};
+
+const hasEmptyToggle = (canvasElement) =>
+  [...canvasElement.querySelectorAll('[data-testid="listbox-toggle-btn"]')].some(
+    (toggle) => !toggle.innerText.trim(),
+  );
+
+// The custom stage label dropdowns have no text until the mocked labels query resolves.
+// Wait for it, so the accessibility check sees the loaded form.
+const waitForStageLabels = ({ canvasElement }) => waitUntil(() => !hasEmptyToggle(canvasElement));
+
 export const NewValueStream = Template.bind({});
 NewValueStream.args = { valueStreamGid: '' };
 
@@ -57,8 +78,10 @@ export const EditValueStreamWithCustomStages = Template.bind({});
 EditValueStreamWithCustomStages.args = {
   initialData: generateInitialData(valueStreamStages({ addCustomStage: true })),
 };
+EditValueStreamWithCustomStages.play = waitForStageLabels;
 
 export const EditValueStreamWithHiddenStages = Template.bind({});
 EditValueStreamWithHiddenStages.args = {
   initialData: generateInitialData(valueStreamStages({ addCustomStage: true, hideStages: true })),
 };
+EditValueStreamWithHiddenStages.play = waitForStageLabels;

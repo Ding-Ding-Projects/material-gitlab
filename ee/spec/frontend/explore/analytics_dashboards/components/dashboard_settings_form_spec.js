@@ -62,9 +62,11 @@ describe('DashboardSettingsForm', () => {
       expect(findDescriptionTextarea().props('value')).toBe('Initial Description');
     });
 
-    it('does not disable inputs when not loading', () => {
-      expect(findTitleInput().props('disabled')).toBe(false);
-      expect(findDescriptionTextarea().props('disabled')).toBe(false);
+    describe('when not loading', () => {
+      it('does not disable inputs', () => {
+        expect(findTitleInput().props('disabled')).toBe(false);
+        expect(findDescriptionTextarea().props('disabled')).toBe(false);
+      });
     });
   });
 
@@ -78,23 +80,31 @@ describe('DashboardSettingsForm', () => {
       });
     });
 
-    it('emits input event when title is updated', async () => {
-      await findTitleInput().vm.$emit('input', 'Updated Title');
+    describe('when title is updated', () => {
+      beforeEach(async () => {
+        await findTitleInput().vm.$emit('input', 'Updated Title');
+      });
 
-      expect(wrapper.emitted('input')).toHaveLength(1);
-      expect(wrapper.emitted('input')[0][0]).toEqual({
-        title: 'Updated Title',
-        description: 'Initial Description',
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toHaveLength(1);
+        expect(wrapper.emitted('input')[0][0]).toEqual({
+          title: 'Updated Title',
+          description: 'Initial Description',
+        });
       });
     });
 
-    it('emits input event when description is updated', async () => {
-      await findDescriptionTextarea().vm.$emit('input', 'Updated Description');
+    describe('when description is updated', () => {
+      beforeEach(async () => {
+        await findDescriptionTextarea().vm.$emit('input', 'Updated Description');
+      });
 
-      expect(wrapper.emitted('input')).toHaveLength(1);
-      expect(wrapper.emitted('input')[0][0]).toEqual({
-        title: 'Initial Title',
-        description: 'Updated Description',
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toHaveLength(1);
+        expect(wrapper.emitted('input')[0][0]).toEqual({
+          title: 'Initial Title',
+          description: 'Updated Description',
+        });
       });
     });
   });

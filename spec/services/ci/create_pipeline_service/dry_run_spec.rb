@@ -4,13 +4,13 @@ require 'spec_helper'
 
 RSpec.describe Ci::CreatePipelineService,
   feature_category: :continuous_integration do
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :small_repo) }
   let_it_be(:user) { project.first_owner }
 
   let(:ref) { 'refs/heads/master' }
   let(:service) { described_class.new(project, user, { ref: ref }) }
 
-  subject { service.execute(:push, dry_run: true).payload }
+  subject(:execute) { service.execute(:push, dry_run: true).payload }
 
   before do
     stub_ci_pipeline_yaml_file(config)
@@ -19,20 +19,20 @@ RSpec.describe Ci::CreatePipelineService,
   describe 'dry run' do
     shared_examples 'returns a non persisted pipeline' do
       it 'does not persist the pipeline' do
-        expect(subject).not_to be_persisted
-        expect(subject.id).to be_nil
+        expect(execute).not_to be_persisted
+        expect(execute.id).to be_nil
       end
 
       it 'does not process the pipeline' do
         expect(Ci::ProcessPipelineService).not_to receive(:new)
 
-        subject
+        execute
       end
 
       it 'does not schedule merge request head pipeline update' do
         expect(service).not_to receive(:schedule_head_pipeline_update)
 
-        subject
+        execute
       end
     end
 
@@ -42,9 +42,8 @@ RSpec.describe Ci::CreatePipelineService,
       it_behaves_like 'returns a non persisted pipeline'
 
       it 'returns a valid pipeline' do
-        expect(subject.error_messages).to be_empty
-        expect(subject.error_messages).to be_empty
-        expect(subject.errors).to be_empty
+        expect(execute.error_messages).to be_empty
+        expect(execute.errors).to be_empty
       end
     end
 
@@ -63,8 +62,8 @@ RSpec.describe Ci::CreatePipelineService,
         it 'returns a pipeline with errors', :aggregate_failures do
           error_message = 'jobs:rspec config contains unknown keys: something'
 
-          expect(subject.error_messages.map(&:content)).to eq([error_message])
-          expect(subject.errors).not_to be_empty
+          expect(execute.error_messages.map(&:content)).to eq([error_message])
+          expect(execute.errors).not_to be_empty
         end
       end
 
@@ -86,8 +85,8 @@ RSpec.describe Ci::CreatePipelineService,
         it 'returns a pipeline with errors', :aggregate_failures do
           error_message = 'build job: need test is not defined in current or prior stages'
 
-          expect(subject.error_messages.map(&:content)).to eq([error_message])
-          expect(subject.errors).not_to be_empty
+          expect(execute.error_messages.map(&:content)).to eq([error_message])
+          expect(execute.errors).not_to be_empty
         end
       end
 
@@ -111,8 +110,8 @@ RSpec.describe Ci::CreatePipelineService,
         it 'returns a pipeline with errors', :aggregate_failures do
           error_message = "'test' job needs 'build' job, but 'build' does not exist in the pipeline"
 
-          expect(subject.error_messages.map(&:content).first).to include(error_message)
-          expect(subject.errors).not_to be_empty
+          expect(execute.error_messages.map(&:content).first).to include(error_message)
+          expect(execute.errors).not_to be_empty
         end
       end
     end

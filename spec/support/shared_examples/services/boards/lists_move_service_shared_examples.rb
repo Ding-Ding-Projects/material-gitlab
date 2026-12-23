@@ -78,21 +78,21 @@ RSpec.shared_examples 'lists move service' do
   end
 
   context 'with complete position sequence' do
-    let!(:planning)    { create(:list, board: board, position: 0) }
-    let!(:development) { create(:list, board: board, position: 1) }
-    let!(:review)      { create(:list, board: board, position: 2) }
-    let!(:staging)     { create(:list, board: board, position: 3) }
-    let!(:closed)      { create(:closed_list, board: board) }
+    let_it_be_with_reload(:planning)    { create(:list, board: board, position: 0) }
+    let_it_be_with_reload(:development) { create(:list, board: board, position: 1) }
+    let_it_be_with_reload(:review)      { create(:list, board: board, position: 2) }
+    let_it_be_with_reload(:staging)     { create(:list, board: board, position: 3) }
+    let_it_be_with_reload(:closed)      { create(:closed_list, board: board) }
 
     it_behaves_like 'correct movement behavior'
   end
 
   context 'with corrupted position sequence' do
-    let!(:planning)    { create(:list, board: board, position: 0) }
-    let!(:staging)     { create(:list, board: board, position: 6) }
-    let!(:development) { create(:list, board: board, position: 1) }
-    let!(:review)      { create(:list, board: board, position: 4) }
-    let!(:closed)      { create(:closed_list, board: board) }
+    let_it_be_with_reload(:planning)    { create(:list, board: board, position: 0) }
+    let_it_be_with_reload(:staging)     { create(:list, board: board, position: 6) }
+    let_it_be_with_reload(:development) { create(:list, board: board, position: 1) }
+    let_it_be_with_reload(:review)      { create(:list, board: board, position: 4) }
+    let_it_be_with_reload(:closed)      { create(:closed_list, board: board) }
 
     it_behaves_like 'correct movement behavior'
   end

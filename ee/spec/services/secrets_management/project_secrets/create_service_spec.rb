@@ -15,6 +15,7 @@ RSpec.describe SecretsManagement::ProjectSecrets::CreateService, :gitlab_secrets
   let(:branch) { 'main' }
   let(:environment) { 'prod' }
   let(:rotation_interval_days) { 30 }
+  let(:scope_update_params) { { branch: 'feature' } }
 
   let(:execute_params) do
     {
@@ -288,7 +289,7 @@ RSpec.describe SecretsManagement::ProjectSecrets::CreateService, :gitlab_secrets
           secret_count_service_double = instance_double(SecretsManagement::ProjectSecretsCountService)
           allow(SecretsManagement::ProjectSecretsCountService)
             .to receive(:new)
-            .with(project, user)
+            .with(project, user, openbao_timeout: anything)
             .and_return(secret_count_service_double)
           allow(secret_count_service_double).to receive(:secrets_limit_exceeded?).and_return(false)
           webmock_enable!(allow_localhost: false)
@@ -451,8 +452,8 @@ RSpec.describe SecretsManagement::ProjectSecrets::CreateService, :gitlab_secrets
       end
     end
 
-    context 'when user is a developer and no permissions' do
-      let(:user) { create(:user, developer_of: project) }
+    context 'when user is a reporter and no permissions' do
+      let(:user) { create(:user, reporter_of: project) }
 
       it 'returns an error' do
         expect { result }
@@ -480,8 +481,46 @@ RSpec.describe SecretsManagement::ProjectSecrets::CreateService, :gitlab_secrets
       end
     end
 
+    context 'when the user can create secrets but not read their metadata' do
+      let_it_be(:owner) { create(:user, owner_of: project) }
+      let(:user) { create(:user, reporter_of: project) }
+      let(:actions) { %w[create read_value] }
+
+      before do
+        update_project_secrets_permission(
+          user: owner, project: project, actions: actions, principal: { id: user.id, type: 'User' }
+        )
+      end
+
+      it 'creates the secret' do
+        expect(result).to be_success
+        expect_kv_secret_to_have_value(
+          full_namespace_path, secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(name), value
+        )
+      end
+
+      context 'when the secret already exists' do
+        before do
+          described_class.new(project, owner).execute(**execute_params)
+        end
+
+        it 'rejects the secret' do
+          expect(result).to be_error
+          expect(result.message).to eq('Secret already exists.')
+        end
+      end
+
+      context 'when the grant has no create' do
+        let(:actions) { %w[read_value] }
+
+        it 'raises the permission error' do
+          expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+        end
+      end
+    end
+
     context 'when user has proper permissions with expiration' do
-      let(:user) { create(:user, developer_of: project) }
+      let(:user) { create(:user, reporter_of: project) }
       let(:expired_at) { nil }
 
       def provision_and_update_secrets_permission

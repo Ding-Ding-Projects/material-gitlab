@@ -14,7 +14,7 @@ RSpec.describe ProjectWiki, feature_category: :wiki do
 
     describe '#disk_path' do
       it 'returns the repository storage path' do
-        expect(subject.disk_path).to eq("#{subject.container.disk_path}.wiki")
+        expect(wiki.disk_path).to eq("#{wiki.container.disk_path}.wiki")
       end
     end
 
@@ -23,7 +23,7 @@ RSpec.describe ProjectWiki, feature_category: :wiki do
         let_it_be(:wiki_container) { create(:project) }
 
         it 'creates a new record' do
-          expect { subject.create_wiki_repository }.to change { wiki_container.wiki_repository }
+          expect { wiki.create_wiki_repository }.to change { wiki_container.wiki_repository }
             .from(nil).to(kind_of(Projects::WikiRepository))
         end
 
@@ -33,14 +33,14 @@ RSpec.describe ProjectWiki, feature_category: :wiki do
           end
 
           it 'does not attempt to create a new record' do
-            expect { subject.create_wiki_repository }.not_to change { wiki_container.wiki_repository }
+            expect { wiki.create_wiki_repository }.not_to change { wiki_container.wiki_repository }
           end
         end
       end
 
       context 'when a project_wiki_repositories record exists' do
         it 'does not create a new record in the database' do
-          expect { subject.create_wiki_repository }.not_to change { wiki_container.wiki_repository }
+          expect { wiki.create_wiki_repository }.not_to change { wiki_container.wiki_repository }
         end
       end
     end
@@ -52,7 +52,7 @@ RSpec.describe ProjectWiki, feature_category: :wiki do
           last_repository_updated_at: nil
         )
 
-        subject.send(:after_wiki_activity)
+        wiki.send(:after_wiki_activity)
         wiki_container.reload
 
         expect(wiki_container.last_activity_at).to be_within(1.minute).of(Time.current)
@@ -65,7 +65,7 @@ RSpec.describe ProjectWiki, feature_category: :wiki do
         expect(wiki).to receive(:after_wiki_activity)
         expect(ProjectCacheWorker).to receive(:perform_async).with(wiki_container.id, [], %w[wiki_size])
 
-        subject.send(:after_post_receive)
+        wiki.send(:after_post_receive)
       end
     end
   end

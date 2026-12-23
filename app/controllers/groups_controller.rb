@@ -24,9 +24,9 @@ class GroupsController < Groups::ApplicationController
   before_action :group, except: [:index, :new, :create]
 
   # Authorize
-  before_action :authorize_admin_group!, only: [:update, :export, :download_export]
+  before_action :authorize_admin_group!, only: [:update, :export, :download_export, :create_organization_from_group]
   before_action :authorize_change_group!, only: [:transfer]
-  before_action :authorize_view_edit_page!, only: :edit
+  before_action :authorize_edit_page!, only: :edit
   before_action :authorize_remove_group!, only: [:destroy, :restore]
   before_action :authorize_create_group!, only: [:new]
 
@@ -42,6 +42,9 @@ class GroupsController < Groups::ApplicationController
   # admin intervention for every affected group. Non-admin users still require step-up auth.
   skip_before_action :enforce_step_up_auth_for_namespace, if: :skip_step_up_auth_for_owner_on_edit_and_update?
 
+  # After step-up authentication, so a redirected request doesn't count against the limit.
+  before_action :check_transfer_rate_limit!, only: [:transfer]
+
   before_action :set_group_markdown_flags
 
   before_action :group_projects, only: [:activity, :merge_requests] # rubocop:disable Rails/LexicallyScopedActionFilter -- merge_requests defined in IssuableCollectionsAction concern
@@ -51,6 +54,10 @@ class GroupsController < Groups::ApplicationController
 
   before_action :check_export_rate_limit!, only: [:export, :download_export]
   before_action :check_create_rate_limit!, only: [:create]
+  before_action :check_update_rate_limit!, only: [:update]
+  before_action :check_restore_rate_limit!, only: [:restore]
+  before_action :check_delete_rate_limit!, only: [:destroy]
+  before_action :check_create_organization_rate_limit!, only: [:create_organization_from_group]
 
   skip_cross_project_access_check :index, :new, :create, :edit, :update, :destroy
   # When loading show as an atom feed, we render events that could leak cross
@@ -68,7 +75,8 @@ class GroupsController < Groups::ApplicationController
   feature_category :code_review_workflow, [:merge_requests]
   feature_category :importers, [:export, :download_export]
   feature_category :continuous_delivery, [:unfoldered_environment_names]
-  urgency :low, [:export, :download_export]
+  feature_category :organization, [:create_organization_from_group]
+  urgency :low, [:export, :download_export, :create_organization_from_group]
 
   urgency :high, [:unfoldered_environment_names]
 
@@ -81,8 +89,8 @@ class GroupsController < Groups::ApplicationController
   end
 
   def new
-    @parent_group = Group.find_by_id(params[:parent_id])
-    @group = Group.new(params.permit(:parent_id))
+    @parent_group = Group.find_by_id(parent_id_params[:parent_id])
+    @group = Group.new(parent_id_params)
     @group.build_namespace_settings
   end
 
@@ -108,7 +116,7 @@ class GroupsController < Groups::ApplicationController
                  )
                end
 
-      redirect_to @group, notice: notice
+      redirect_to group_path(@group, organization_path: nil), notice: notice
     else
       render action: "new"
     end
@@ -149,6 +157,25 @@ class GroupsController < Groups::ApplicationController
     @badge_api_endpoint = expose_path(api_v4_groups_badges_path(id: @group.id))
   end
 
+  def create_organization_from_group
+    return create_linked_organization_from_group if helpers.link_group_to_new_organization?(@group)
+    return render_404 unless Organizations::Release.enabled?(:create_org_from_group_settings, @group)
+
+    result = Organizations::CreateFromGroupService.new(
+      group: @group,
+      current_user: current_user,
+      params: params.permit(:name)
+    ).execute
+
+    if result.success?
+      organization = result.payload[:organization]
+
+      render json: Organizations::OrganizationSerializer.new.represent(organization), status: :created
+    else
+      render json: { message: Array(result.message) }, status: :unprocessable_entity
+    end
+  end
+
   def update
     if Groups::UpdateService.new(@group, current_user, group_params).execute
 
@@ -166,16 +193,16 @@ class GroupsController < Groups::ApplicationController
   end
 
   def edit_group_origin_location
-    if params.dig(:group, :redirect_target) == 'repository_settings'
+    if permitted_params.dig(:group, :redirect_target) == 'repository_settings'
       group_settings_repository_path(@group, anchor: 'js-default-branch-name')
     else
-      edit_group_path(@group, anchor: params[:update_section])
+      edit_group_path(@group, anchor: permitted_params[:update_section])
     end
   end
 
   def destroy
     if group.self_deletion_scheduled? &&
-        ::Gitlab::Utils.to_boolean(params.permit(:permanently_remove)[:permanently_remove])
+        ::Gitlab::Utils.to_boolean(permitted_params[:permanently_remove])
 
       return destroy_immediately
     end
@@ -226,13 +253,9 @@ class GroupsController < Groups::ApplicationController
 
   # rubocop: disable CodeReuse/ActiveRecord
   def transfer
-    parent_group = Group.find_by(id: params[:new_parent_group_id])
+    parent_group = Group.find_by(id: permitted_params[:new_parent_group_id])
 
-    if Feature.enabled?(:groups_and_projects_async_transfer, @group)
-      enqueue_async_transfer(parent_group)
-    else
-      execute_sync_transfer(parent_group)
-    end
+    enqueue_async_transfer(parent_group)
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
@@ -255,7 +278,11 @@ class GroupsController < Groups::ApplicationController
     if @group.export_file_exists?(current_user)
       if @group.export_archive_exists?(current_user)
         export_file = @group.export_file(current_user)
-        send_upload(export_file, attachment: export_file.filename)
+        send_upload(
+          export_file,
+          attachment: export_file.filename,
+          send_params: { content_type: Gitlab::ImportExport.export_download_content_type }
+        )
       else
         redirect_to edit_group_path(@group),
           alert: _(
@@ -289,7 +316,7 @@ class GroupsController < Groups::ApplicationController
   def render_show_html
     Gitlab::Tracking.event('group_overview', 'render', user: current_user, namespace: @group)
 
-    render 'groups/show', locals: { trial: params[:trial] }
+    render 'groups/show', locals: { trial: permitted_params[:trial] }
   end
 
   def render_details_view_atom
@@ -297,10 +324,22 @@ class GroupsController < Groups::ApplicationController
     render layout: 'xml', template: 'groups/show'
   end
 
+  def create_linked_organization_from_group
+    result = Organizations::LinkedGroups::CreateService.new(group: @group, current_user: current_user).execute
+
+    if result.success?
+      redirect_to organization_path(result.payload[:organization]),
+        notice: s_('GroupSettings|Organization created. Members of the group are being added to it.')
+    else
+      redirect_to edit_group_path(@group, anchor: 'js-advanced-settings'), alert: result.message.to_sentence
+    end
+  end
+
   # rubocop: disable CodeReuse/ActiveRecord
   def authorize_create_group!
-    allowed = if params[:parent_id].present?
-                parent = Group.find_by(id: params[:parent_id])
+    parent_id = parent_id_params[:parent_id]
+    allowed = if parent_id.present?
+                parent = Group.find_by(id: parent_id)
                 can?(current_user, :create_subgroup, parent)
               else
                 can?(current_user, :create_group)
@@ -322,16 +361,15 @@ class GroupsController < Groups::ApplicationController
 
   # rubocop: disable CodeReuse/ActiveRecord
   def load_events
-    params[:sort] ||= 'latest_activity_desc'
-
     options = { include_subgroups: true }
-    projects = GroupProjectsFinder.new(params: params, group: group, options: options, current_user: current_user)
-                                  .execute
-                                  .includes(:namespace)
+    projects = GroupProjectsFinder.new(
+      params: event_projects_finder_params, group: group, options: options, current_user: current_user
+    ).execute
+      .includes(:namespace)
 
     @events = EventCollection.new(
       projects,
-      offset: params[:offset].to_i,
+      offset: permitted_params[:offset].to_i,
       filter: event_filter,
       groups: groups,
       transfer_options: { current_group_id: @group.id }
@@ -343,6 +381,24 @@ class GroupsController < Groups::ApplicationController
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
+  # Permits the filter keys read by GroupProjectsFinder/ProjectsFinder for the group activity feed,
+  # including the EE-only filters those finders gain via prepend_mod.
+  def event_projects_finder_params
+    finder_params = params.permit(
+      :sort, :visibility_level, :topic, :topic_id, :tag, :personal, :search, :non_archived, :archived,
+      :owned, :non_public, :min_access_level, :starred, :with_issues_enabled, :with_merge_requests_enabled,
+      :namespace_path, :include_pending_delete, :id_after, :id_before, :marked_for_deletion_on,
+      :aimed_for_deletion, :not_aimed_for_deletion, :last_activity_after, :last_activity_before,
+      :repository_storage, :language_name, :active, :last_repository_check_failed,
+      :with_security_reports, :include_hidden, :duo_licensed_feature,
+      :filter_expired_saml_session_projects,
+      :name, :minimum_search_length, :search_namespaces, :updated_before, :updated_after,
+      full_paths: [], plans: [], custom_attributes: {}
+    )
+    finder_params[:sort] ||= 'latest_activity_desc'
+    finder_params
+  end
+
   def user_actions
     @notification_setting = current_user.notification_settings_for(group) if current_user
   end
@@ -350,26 +406,84 @@ class GroupsController < Groups::ApplicationController
   def build_canonical_path(group)
     return group_path(group) if action_name == 'show' # root group path
 
-    params[:id] = group.to_param
-
-    url_for(safe_params)
+    url_for(safe_params.merge(id: group.to_param))
   end
 
   def check_export_rate_limit!
-    prefixed_action = :"group_#{params[:action]}"
+    prefixed_action = :"group_#{action_name}"
 
-    scope = params[:action] == :download_export ? @group : nil
+    scope = action_name == 'download_export' ? @group : nil
 
-    check_rate_limit!(prefixed_action, scope: [current_user, scope].compact)
+    check_rate_limit!(prefixed_action, scope: { user: current_user, group: scope }.compact)
   end
 
   def check_create_rate_limit!
     return unless Feature.enabled?(:namespace_create_rate_limit, current_user)
 
-    check_rate_limit!(:groups_create, scope: [current_user])
+    check_rate_limit!(:groups_create, scope: { user: current_user })
+  end
+
+  def check_update_rate_limit!
+    return unless Feature.enabled?(:namespace_update_rate_limit, current_user)
+
+    check_rate_limit!(:namespace_update, scope: { user: current_user })
+  end
+
+  def check_restore_rate_limit!
+    return unless Feature.enabled?(:namespace_update_rate_limit, current_user)
+
+    check_rate_limit!(:namespace_restore, scope: { user: current_user })
+  end
+
+  def check_delete_rate_limit!
+    return unless Feature.enabled?(:group_and_project_delete_rate_limit, current_user)
+
+    # Shared with the REST API so the same action has one limit. Permanent removal only
+    # applies to a group that is already scheduled for deletion.
+    permanent = group.self_deletion_scheduled? && ::Gitlab::Utils.to_boolean(permitted_params[:permanently_remove])
+    key = permanent ? :group_permanent_delete_api : :group_delete_api
+
+    check_rate_limit!(key, scope: { user: current_user })
+  end
+
+  def check_transfer_rate_limit!
+    check_rate_limit!(:group_transfer, scope: { user: current_user })
   end
 
   private
+
+  def authorize_edit_page!
+    return if Ability.any_allowed?(current_user, GroupPolicy::EDIT_PAGE_PERMISSIONS, group)
+
+    access_denied!
+  end
+
+  def check_create_organization_rate_limit!
+    return unless Feature.enabled?(:organization_rate_limit, current_user)
+
+    # Shared with the REST API so the same action has one limit.
+    if helpers.link_group_to_new_organization?(@group)
+      # The linked path is a form submit, so show the limit as an alert.
+      check_rate_limit!(:create_organization_api, scope: { user: current_user }, redirect_back: true)
+    elsif Organizations::Release.enabled?(:create_org_from_group_settings, @group)
+      check_rate_limit!(:create_organization_api, scope: { user: current_user })
+    end
+  end
+
+  # Kept separate from permitted_params because it is passed whole to Group.new,
+  # where the exact key set is the behaviour.
+  def parent_id_params
+    params.permit(:parent_id)
+  end
+  strong_memoize_attr :parent_id_params
+
+  def permitted_params
+    params.permit(
+      :update_section, :permanently_remove, :new_parent_group_id, :trial, :offset,
+      group: :redirect_target
+    )
+  end
+  strong_memoize_attr :permitted_params
 
   def successful_creation_hooks
     # overwritten in EE
@@ -403,18 +517,6 @@ class GroupsController < Groups::ApplicationController
     end
   end
 
-  def execute_sync_transfer(parent_group)
-    service = ::Groups::TransferService.new(@group, current_user)
-
-    if service.execute(parent_group)
-      flash[:notice] = "Group '#{@group.name}' was successfully transferred."
-      redirect_to group_path(@group)
-    else
-      flash[:alert] = service.error.html_safe
-      redirect_to edit_group_path(@group)
-    end
-  end
-
   def destroy_immediately
     Groups::DestroyService.new(@group, current_user).async_execute
     message = format(_("%{group_name} is being deleted."), group_name: @group.name)
@@ -430,9 +532,6 @@ class GroupsController < Groups::ApplicationController
       end
     end
   end
-
-  # Overridden in EE
-  def redirect_if_epic_params; end
 
   def redirect_issues_to_work_items
     params = work_items_redirect_params.except("type", "type[]").merge(additional_work_items_params)

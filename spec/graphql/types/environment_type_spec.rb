@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['Environment'] do
+RSpec.describe GitlabSchema.types['Environment'], feature_category: :environment_management do
   specify { expect(described_class.graphql_name).to eq('Environment') }
   specify { expect(described_class).to expose_permissions_using(Types::PermissionTypes::Environment) }
 
@@ -39,24 +39,24 @@ RSpec.describe GitlabSchema.types['Environment'] do
       )
     end
 
-    subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+    subject(:graphql_result) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
     it 'returns an environment' do
-      expect(subject['data']['project']['environment']['name']).to eq(environment.name)
+      expect(graphql_result['data']['project']['environment']['name']).to eq(environment.name)
     end
 
     it 'returns the description of the environment' do
-      expect(subject['data']['project']['environment']['description']).to eq(environment.description)
+      expect(graphql_result['data']['project']['environment']['description']).to eq(environment.description)
     end
 
     it 'returns the path to the environment' do
-      expect(subject['data']['project']['environment']['path']).to eq(
+      expect(graphql_result['data']['project']['environment']['path']).to eq(
         Gitlab::Routing.url_helpers.project_environment_path(project, environment)
       )
     end
 
     it 'returns the external url of the environment' do
-      expect(subject['data']['project']['environment']['externalUrl']).to eq(environment.external_url)
+      expect(graphql_result['data']['project']['environment']['externalUrl']).to eq(environment.external_url)
     end
 
     context 'when query alert data for the environment' do
@@ -82,14 +82,14 @@ RSpec.describe GitlabSchema.types['Environment'] do
       end
 
       it 'does not return alert information' do
-        expect(subject['data']['project']['environment']['latestOpenedMostSevereAlert']).to be_nil
+        expect(graphql_result['data']['project']['environment']['latestOpenedMostSevereAlert']).to be_nil
       end
 
       context 'when alert is raised on the environment' do
         let_it_be(:alert) { create(:alert_management_alert, :triggered, :prometheus, project: project, environment: environment) }
 
         it 'returns alert information' do
-          expect(subject['data']['project']['environment']['latestOpenedMostSevereAlert']['severity']).to eq(alert.severity.upcase)
+          expect(graphql_result['data']['project']['environment']['latestOpenedMostSevereAlert']['severity']).to eq(alert.severity.upcase)
         end
       end
     end

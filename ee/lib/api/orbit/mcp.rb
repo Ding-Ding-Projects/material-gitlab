@@ -6,25 +6,25 @@ module API
       include ::API::Concerns::AiWorkflowsAccess
       include ::API::Helpers::HeadersHelpers
       include APIGuard
+      include ::API::Helpers::Mcp::JsonRpc::Constants
 
       helpers ::API::Helpers::Mcp::AuthChallenge
+      helpers ::API::Helpers::Mcp::JsonRpc
+      helpers ::API::Orbit::QueryResponseHelpers
 
       InternalError = Class.new(StandardError)
-
-      JSONRPC_VERSION = '2.0'
-
-      JSONRPC_ERRORS = {
-        invalid_request: { code: -32600, message: 'Invalid Request' },
-        method_not_found: { code: -32601, message: 'Method not found' },
-        invalid_params: { code: -32602, message: 'Invalid params' },
-        internal_error: { code: -32603, message: 'Internal error' }
-      }.freeze
 
       JSONRPC_METHOD_HANDLERS = {
         'initialize' => McpHandlers::InitializeRequest,
         'notifications/initialized' => McpHandlers::InitializedNotification,
         'tools/list' => McpHandlers::ListTools,
-        'tools/call' => McpHandlers::CallTool
+        'tools/call' => McpHandlers::CallTool,
+        'ping' => McpHandlers::Ping
+      }.freeze
+
+      # Only registered while the mcp_server_stateless_protocol flag is on.
+      STATELESS_JSONRPC_METHOD_HANDLERS = {
+        'server/discover' => McpHandlers::ServerDiscover
       }.freeze
 
       feature_category :knowledge_graph
@@ -41,59 +41,46 @@ module API
       end
 
       helpers do
-        def source_type
-          ::Analytics::KnowledgeGraph::SourceType.for_mcp_request(
-            request: request,
-            oauth_access_token: access_token.is_a?(OauthAccessToken) ? access_token : nil
-          )
-        end
-
-        def mcp_request_context
-          ::Analytics::KnowledgeGraph::RequestContext.new(
-            source_type: source_type,
-            session_id: request.headers['X-Duo-Workflow-Session-Id'],
-            user_agent: request.user_agent
-          )
-        end
-
         def rate_limit_mcp_command!
           return unless params[:method] == 'tools/call'
 
           call_params = params[:params] || {}
-          return unless call_params[:name] == 'invoke_command'
+          check_orbit_query_rate_limit! if query_graph_call?(call_params)
+        end
 
-          arguments = call_params[:arguments] || {}
-          return unless arguments[:command_name] == 'query_graph'
+        def query_graph_call?(call_params)
+          return true if call_params[:name] == 'query_graph'
+          return false unless call_params[:name] == 'invoke_command'
 
-          check_rate_limit!(:orbit_query, scope: current_user)
+          (call_params[:arguments] || {})[:command_name] == 'query_graph'
         end
 
         def invoke_basic_handler
           method_name = params[:method]
-          handler_class = JSONRPC_METHOD_HANDLERS[method_name] || method_not_found!(method_name)
-          grpc_client = ::Analytics::KnowledgeGraph::GrpcClient.new
+          handler_class = JSONRPC_METHOD_HANDLERS[method_name]
+          if ::Feature.enabled?(:mcp_server_stateless_protocol, current_user)
+            handler_class ||= STATELESS_JSONRPC_METHOD_HANDLERS[method_name]
+          end
+
+          # Accept a notification (no id) that has no handler, such as notifications/cancelled.
+          return if handler_class.nil? && params[:id].nil?
+
+          method_not_found!(method_name) unless handler_class
+
+          request_context = ::Analytics::KnowledgeGraph::RequestContext.for_mcp_request(
+            request, access_token: access_token
+          )
+          grpc_client = ::Analytics::KnowledgeGraph::GrpcClient.new(
+            user: current_user,
+            request_context: request_context
+          )
           handler_class.new(
             params[:params] || {}, access_token, current_user,
             grpc_client: grpc_client,
             mcp_request_id: params[:id],
-            request_context: mcp_request_context
+            request_context: request_context,
+            request: request
           ).invoke
-        end
-
-        def method_not_found!(method_name)
-          render_structured_api_error!({
-            jsonrpc: JSONRPC_VERSION,
-            error: JSONRPC_ERRORS[:method_not_found].merge({ data: { method: method_name } }),
-            id: params[:id]
-          }, 404)
-        end
-
-        def format_jsonrpc_response(result)
-          if params[:id].nil? || result.nil?
-            body false
-          else
-            { jsonrpc: JSONRPC_VERSION, result: result, id: params[:id] }
-          end
         end
       end
 
@@ -103,26 +90,29 @@ module API
             allow_blank: false, values: [JSONRPC_VERSION]
           requires :method, type: String, desc: 'Name of the JSON-RPC method invoked on the MCP server.',
             allow_blank: false
-          optional :id, desc: 'ID of the JSON-RPC request returned in the response.', # rubocop:disable API/ParameterType -- JSON-RPC id can be string, number, or null per spec
+          # `id` must be echoed back with the same type. The identity `coerce_with` preserves it;
+          # without it Grape coerces to the first matching `types` entry.
+          optional :id, types: [Integer, String], coerce_with: ->(value) { value },
+            desc: 'ID of the JSON-RPC request returned in the response.',
             allow_blank: false
           optional :params, desc: 'Object or array that contains parameters passed to the specified JSON-RPC method',
             types: [Hash, Array]
         end
 
         rescue_from Grape::Exceptions::ValidationErrors do |e|
-          render_structured_api_error!({
-            jsonrpc: JSONRPC_VERSION,
-            error: JSONRPC_ERRORS[:invalid_request].merge({ data: { validations: e.full_messages } }),
-            id: env['orbit_mcp.request_id']
-          }, 400)
+          render_invalid_jsonrpc_request!(e.full_messages)
         end
 
         rescue_from ArgumentError do |e|
+          render_invalid_jsonrpc_params!(e.message)
+        end
+
+        rescue_from ::Analytics::KnowledgeGraph::GoverningNamespaceGuard::RequiredError do |e|
           render_structured_api_error!({
             jsonrpc: JSONRPC_VERSION,
-            error: JSONRPC_ERRORS[:invalid_params].merge({ data: { params: e.message } }),
-            id: env['orbit_mcp.request_id']
-          }, 400)
+            error: JSONRPC_ERRORS[:invalid_request].merge({ data: e.contract.as_json }),
+            id: jsonrpc_request_id
+          }, 422)
         end
 
         rescue_from ::API::Orbit::Mcp::InternalError do |e|
@@ -130,7 +120,7 @@ module API
           render_structured_api_error!({
             jsonrpc: JSONRPC_VERSION,
             error: JSONRPC_ERRORS[:internal_error],
-            id: env['orbit_mcp.request_id']
+            id: jsonrpc_request_id
           }, 200)
         end
 
@@ -139,19 +129,31 @@ module API
           success code: 200
           tags %w[mcp]
           hidden true
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' },
+            { code: 422, message: 'Unprocessable entity' },
+            { code: 429, message: 'Too many requests' }
+          ]
         end
-        route_setting :authorization, permissions: :execute_orbit_mcp_tool, boundary_type: :user
+        route_setting :openapi_hidden_reason, :other_protocol
+        route_setting :authorization, permissions: :read_orbit, boundary_type: :user
         post do
-          env['orbit_mcp.request_id'] = params[:id]
+          # Reject a missing request id before any rate limiting, gRPC client or tool is involved.
+          reject_missing_jsonrpc_request_id!
+          validate_jsonrpc_request_meta!
+          validate_tools_call_params! if params[:method] == 'tools/call'
+
           status :ok
 
           rate_limit_mcp_command!
 
           result = invoke_basic_handler
 
-          if result.is_a?(McpHandlers::Base::WorkhorseSendData)
-            send_workhorse_headers!(result.header_name, result.header_value)
-            body ''
+          if result.is_a?(McpHandlers::Base::OrbitQuery)
+            render_orbit_query!(**result.query_args)
           else
             format_jsonrpc_response(result)
           end
@@ -162,10 +164,16 @@ module API
           success code: 405
           tags %w[mcp]
           hidden true
+          failure [
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
         end
-        route_setting :authorization, permissions: :execute_orbit_mcp_tool, boundary_type: :user
+        route_setting :openapi_hidden_reason, :other_protocol
+        route_setting :authorization, permissions: :read_orbit, boundary_type: :user
         get do
-          status :method_not_allowed
+          not_allowed!
         end
       end
     end

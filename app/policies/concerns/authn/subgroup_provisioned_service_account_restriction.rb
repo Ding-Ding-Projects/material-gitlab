@@ -6,7 +6,7 @@ module Authn
 
     included do
       condition(:sa_provisioned_by_subgroup_or_project, scope: :user) do
-        @user&.sa_provisioned_by_subgroup? || @user&.sa_provisioned_by_project?
+        @user.is_a?(User) && (@user.sa_provisioned_by_subgroup? || @user.sa_provisioned_by_project?)
       end
 
       rule { sa_provisioned_by_subgroup_or_project }.policy do

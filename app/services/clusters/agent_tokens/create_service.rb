@@ -15,7 +15,7 @@ module Clusters
       end
 
       def execute
-        return error_no_permissions unless current_user.can?(:create_cluster, agent.project)
+        return error_no_permissions unless Ability.allowed?(current_user, :create_cluster, agent.project)
         return error_active_tokens_limit_reached if active_tokens_limit_reached?
 
         token = ::Clusters::AgentToken.new(filtered_params.merge(agent_id: agent.id, created_by_user: current_user))

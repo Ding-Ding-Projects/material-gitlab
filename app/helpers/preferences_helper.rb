@@ -2,6 +2,25 @@
 
 # Helper methods for per-User preferences
 module PreferencesHelper
+  def preferences_tabs
+    [
+      { id: 'appearance', title: s_('Preferences|Appearance'), partial: 'appearance' },
+      { id: 'behavior', title: s_('Preferences|Behavior'), partial: 'behavior' },
+      { id: 'editing', title: s_('Preferences|Editing'), partial: 'editing' },
+      { id: 'localization', title: _('Localization'), partial: 'localization' },
+      duo_preferences_tab,
+      integrations_preferences_tab
+    ].compact
+  end
+
+  # `js-preferences-form` makes radio changes submit the form (see profile/profile.js).
+  def preferences_section(heading, id: nil, testid: nil, section_class: nil)
+    ::Layouts::SettingsSectionComponent.new(heading,
+      id: id,
+      testid: testid,
+      options: { class: ['js-preferences-form', section_class].compact })
+  end
+
   def layout_choices
     [
       [s_('Layout|Fixed'), :fixed],
@@ -25,8 +44,6 @@ module PreferencesHelper
 
     validate_dashboard_choices!(dashboards)
     dashboards -= excluded_dashboard_choices
-
-    dashboards -= ['homepage'] unless Feature.enabled?(:personal_homepage, current_user)
 
     # Move homepage to first position if it's available
     # For homepage rollout with flipped mapping, homepage becomes their default (value 0)
@@ -68,7 +85,8 @@ module PreferencesHelper
       operations: _("Operations Dashboard"),
       homepage: _("Personal homepage"),
       assigned_merge_requests: _("Assigned merge requests"),
-      review_merge_requests: _("Merge request reviews")
+      review_merge_requests: _("Merge request reviews"),
+      duo_home: _("Duo home")
     }.compact.with_indifferent_access.freeze
   end
 
@@ -81,11 +99,27 @@ module PreferencesHelper
     ]
   end
 
+  # Items for the default emoji skin tone listbox: the thumbs up in each tone, then the tone's Unicode name
+  def emoji_skin_tone_choices
+    {
+      'default' => ['thumbsup', s_('EmojiSkinTone|Default')],
+      'light' => ['thumbsup_tone1', s_('EmojiSkinTone|Light')],
+      'medium_light' => ['thumbsup_tone2', s_('EmojiSkinTone|Medium-light')],
+      'medium' => ['thumbsup_tone3', s_('EmojiSkinTone|Medium')],
+      'medium_dark' => ['thumbsup_tone4', s_('EmojiSkinTone|Medium-dark')],
+      'dark' => ['thumbsup_tone5', s_('EmojiSkinTone|Dark')]
+    }.map do |value, (emoji, label)|
+      { text: "#{TanukiEmoji.find_by_alpha_code(emoji).codepoints} #{label}", value: value }
+    end
+  end
+
   def first_day_of_week_choices
+    days = UserPreference::FIRST_DAYS_OF_WEEK
+
     [
-      [_('Sunday'), 0],
-      [_('Monday'), 1],
-      [_('Saturday'), 6]
+      [_('Sunday'), days[:sunday]],
+      [_('Monday'), days[:monday]],
+      [_('Saturday'), days[:saturday]]
     ]
   end
 
@@ -94,7 +128,8 @@ module PreferencesHelper
   end
 
   def first_day_of_week_choices_with_default
-    first_day_of_week_choices.unshift([_('System default (%{default})') % { default: default_first_day_of_week }, nil])
+    first_day_of_week_choices.unshift([format(_('System default (%{default})'), default: default_first_day_of_week),
+      nil])
   end
 
   def user_application_theme
@@ -201,6 +236,16 @@ module PreferencesHelper
 
   private
 
+  def duo_preferences_tab; end
+
+  def integrations_preferences_tab
+    views = integration_views
+    return if views.empty?
+
+    { id: 'integrations', title: s_('Preferences|Integrations'), partial: 'integrations',
+      locals: { integration_views: views } }
+  end
+
   def extensions_marketplace_view
     return unless WebIde::ExtensionMarketplace.feature_enabled_from_application_settings?
 
@@ -230,16 +275,16 @@ module PreferencesHelper
 
   # Ensure that anyone adding new options updates `localized_dashboard_choices` too
   def validate_dashboard_choices!(user_dashboards)
-    if user_dashboards.size != localized_dashboard_choices.size
-      raise "`User` defines #{user_dashboards.size} dashboard choices, " \
-        "but `localized_dashboard_choices` defined #{localized_dashboard_choices.size}."
-    end
+    return if user_dashboards.size == localized_dashboard_choices.size
+
+    raise "`User` defines #{user_dashboards.size} dashboard choices, " \
+      "but `localized_dashboard_choices` defined #{localized_dashboard_choices.size}."
   end
 
   # List of dashboard choice to be excluded from CE.
   # EE would override this.
   def excluded_dashboard_choices
-    ['operations']
+    %w[operations duo_home]
   end
 
   def default_first_day_of_week
@@ -249,10 +294,7 @@ module PreferencesHelper
   def selectable_locales_with_translation_level(minimum_level)
     Gitlab::I18n.selectable_locales(minimum_level).map do |code, language|
       [
-        s_("i18n|%{language} (%{percent_translated}%% translated)") % {
-          language: language,
-          percent_translated: Gitlab::I18n.percentage_translated_for(code)
-        },
+        format(s_("i18n|%{language} (%{percent_translated}%% translated)"), language: language, percent_translated: Gitlab::I18n.percentage_translated_for(code)),
         code
       ]
     end

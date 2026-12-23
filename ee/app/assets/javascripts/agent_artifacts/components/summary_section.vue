@@ -39,55 +39,65 @@ export default {
     items() {
       const { event } = this;
 
-      return [
+      const rows = [
         {
-          label: this.$options.i18n.authorId,
+          label: s__('AgentArtifacts|Author ID'),
           text: displayValue(event.author?.id ? getIdFromGraphQLId(event.author.id) : null),
         },
         {
-          label: this.$options.i18n.authorName,
+          label: s__('AgentArtifacts|Author name'),
           text: displayValue(event.author?.name),
         },
+      ];
+
+      if (event.humanAuthor) {
+        rows.push(
+          {
+            label: s__('AgentArtifacts|Human author ID'),
+            text: displayValue(
+              event.humanAuthor.id ? getIdFromGraphQLId(event.humanAuthor.id) : null,
+            ),
+          },
+          {
+            label: s__('AgentArtifacts|Human author name'),
+            text: displayValue(event.humanAuthor.name),
+          },
+        );
+      }
+
+      rows.push(
         {
-          label: this.$options.i18n.targetType,
+          label: s__('AgentArtifacts|Target type'),
           text: displayValue(this.targetType),
         },
         {
-          label: this.$options.i18n.targetDetails,
+          label: s__('AgentArtifacts|Target details'),
           text: displayValue(this.targetDetails),
         },
         {
-          label: this.$options.i18n.eventType,
+          label: s__('AgentArtifacts|Event type'),
           text: displayValue(event.eventName),
         },
         {
-          label: this.$options.i18n.ipAddress,
+          label: s__('AgentArtifacts|IP address'),
           text: displayValue(event.ipAddress),
         },
         {
-          label: this.$options.i18n.timestamp,
+          label: s__('AgentArtifacts|Timestamp'),
           text: displayValue(
             event.createdAt ? formatDate(event.createdAt, LONG_DATE_FORMAT_WITH_TZ) : null,
           ),
         },
-      ];
+      );
+
+      return rows;
     },
-  },
-  i18n: {
-    title: s__('AgentArtifacts|Summary'),
-    authorId: s__('AgentArtifacts|Author ID'),
-    authorName: s__('AgentArtifacts|Author name'),
-    targetType: s__('AgentArtifacts|Target type'),
-    targetDetails: s__('AgentArtifacts|Target details'),
-    eventType: s__('AgentArtifacts|Event type'),
-    ipAddress: s__('AgentArtifacts|IP address'),
-    timestamp: s__('AgentArtifacts|Timestamp'),
   },
 };
 </script>
 
 <template>
-  <crud-component :title="$options.i18n.title" is-collapsible>
+  <crud-component :title="s__('AgentArtifacts|Summary')" is-collapsible>
     <div class="gl-@container">
       <gl-attribute-list layout="horizontal" :items="items" />
     </div>

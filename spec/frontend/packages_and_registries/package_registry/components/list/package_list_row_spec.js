@@ -96,48 +96,68 @@ describe('packages_list_row', () => {
   });
 
   describe('tags', () => {
-    it('renders package tags when a package has tags', () => {
-      mountComponent({ packageEntity: packageWithTags });
+    describe('when a package has tags', () => {
+      beforeEach(() => {
+        mountComponent({ packageEntity: packageWithTags });
+      });
 
-      expect(findPackageTags().exists()).toBe(true);
+      it('renders package tags', () => {
+        expect(findPackageTags().exists()).toBe(true);
+      });
     });
 
-    it('does not render when there are no tags', () => {
-      mountComponent();
+    describe('when there are no tags', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      expect(findPackageTags().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findPackageTags().exists()).toBe(false);
+      });
     });
   });
 
   describe('delete dropdown', () => {
-    it('does not exist when package cannot be destroyed', () => {
-      mountComponent({
-        packageEntity: { ...packageWithoutTags, userPermissions: { destroyPackage: false } },
+    describe('when package cannot be destroyed', () => {
+      beforeEach(() => {
+        mountComponent({
+          packageEntity: { ...packageWithoutTags, userPermissions: { destroyPackage: false } },
+        });
       });
 
-      expect(findDeleteDropdown().exists()).toBe(false);
+      it('does not exist', () => {
+        expect(findDeleteDropdown().exists()).toBe(false);
+      });
     });
 
-    it('exists when package can be destroyed', () => {
-      mountComponent();
+    describe('when package can be destroyed', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      expect(findDeleteDropdown().props()).toMatchObject({
-        category: 'tertiary',
-        icon: 'ellipsis_v',
-        textSrOnly: true,
-        noCaret: true,
-        toggleText: 'More actions',
+      it('exists', () => {
+        expect(findDeleteDropdown().props()).toMatchObject({
+          category: 'tertiary',
+          icon: 'ellipsis_v',
+          textSrOnly: true,
+          noCaret: true,
+          toggleText: 'More actions',
+        });
       });
     });
   });
 
   describe('delete button', () => {
-    it('does not exist when package cannot be destroyed', () => {
-      mountComponent({
-        packageEntity: { ...packageWithoutTags, userPermissions: { destroyPackage: false } },
+    describe('when package cannot be destroyed', () => {
+      beforeEach(() => {
+        mountComponent({
+          packageEntity: { ...packageWithoutTags, userPermissions: { destroyPackage: false } },
+        });
       });
 
-      expect(findDeleteButton().exists()).toBe(false);
+      it('does not exist', () => {
+        expect(findDeleteButton().exists()).toBe(false);
+      });
     });
 
     it('exists and has the correct text', () => {
@@ -147,12 +167,15 @@ describe('packages_list_row', () => {
       expect(findDeleteButton().text()).toBe('Delete package');
     });
 
-    it('emits the delete event when the delete button is clicked', () => {
-      mountComponent({ packageEntity: packageWithoutTags });
+    describe('when the delete button is clicked', () => {
+      beforeEach(() => {
+        mountComponent({ packageEntity: packageWithoutTags });
+        findDeleteButton().vm.$emit('action');
+      });
 
-      findDeleteButton().vm.$emit('action');
-
-      expect(wrapper.emitted('delete')).toHaveLength(1);
+      it('emits the delete event', () => {
+        expect(wrapper.emitted('delete')).toHaveLength(1);
+      });
     });
   });
 
@@ -219,15 +242,23 @@ describe('packages_list_row', () => {
   });
 
   describe('left action template', () => {
-    it('does not render checkbox if not permitted', () => {
-      mountComponent({
-        provide: {
-          ...defaultProvide,
-          canDeletePackages: false,
-        },
+    describe('when deleting packages is not permitted', () => {
+      beforeEach(() => {
+        mountComponent({
+          provide: {
+            ...defaultProvide,
+            canDeletePackages: false,
+          },
+        });
       });
 
-      expect(findBulkDeleteAction().exists()).toBe(false);
+      it('does not render checkbox', () => {
+        expect(findBulkDeleteAction().exists()).toBe(false);
+      });
+
+      it('does not leave an empty left action container', () => {
+        expect(wrapper.findByTestId('left-action-container').exists()).toBe(false);
+      });
     });
 
     it('renders checkbox', () => {
@@ -237,12 +268,23 @@ describe('packages_list_row', () => {
       expect(findBulkDeleteAction().attributes('checked')).toBeUndefined();
     });
 
-    it('emits select when checked', () => {
+    it('names the checkbox after the package', () => {
       mountComponent();
 
-      findBulkDeleteAction().vm.$emit('change');
+      expect(findBulkDeleteAction().props('ariaLabel')).toBe(
+        `Select package ${packageWithoutTags.name}`,
+      );
+    });
 
-      expect(wrapper.emitted('select')).toHaveLength(1);
+    describe('when checked', () => {
+      beforeEach(() => {
+        mountComponent();
+        findBulkDeleteAction().vm.$emit('change');
+      });
+
+      it('emits select', () => {
+        expect(wrapper.emitted('select')).toHaveLength(1);
+      });
     });
 
     it('renders checkbox in selected state if selected', () => {
@@ -277,7 +319,7 @@ describe('packages_list_row', () => {
   describe('right info', () => {
     const projectPageProps = {
       projectName: '',
-      projectUrl: '',
+      projectPath: '',
       publishDate: packageWithoutTags.createdAt,
     };
 
@@ -314,11 +356,11 @@ describe('packages_list_row', () => {
     describe('PublishMessage component for group page', () => {
       const groupPageProps = {
         projectName: packageWithoutTags.project.name,
-        projectUrl: packageWithoutTags.project.webUrl,
+        projectPath: packageWithoutTags.project.webPath,
         publishDate: packageWithoutTags.createdAt,
       };
 
-      it('if the package is published through CI sets project name, url and author', () => {
+      it('if the package is published through CI sets project name, path and author', () => {
         mountComponent({
           provide: {
             ...defaultProvide,
@@ -333,7 +375,7 @@ describe('packages_list_row', () => {
         });
       });
 
-      it('if the package is published manually passes show project name, url and does not set author', () => {
+      it('if the package is published manually passes show project name, path and does not set author', () => {
         mountComponent({
           provide: {
             ...defaultProvide,
@@ -418,18 +460,22 @@ describe('packages_list_row', () => {
       expect(findConanMetadata().exists()).toBe(false);
     });
 
-    it('renders correct `packageUsername` and `packageChannel` when package type is conan', () => {
-      mountComponent({
-        packageEntity: {
-          ...packageWithoutTags,
-          packageType: 'CONAN',
-          metadata: conanMetadata(),
-        },
+    describe('when package type is conan', () => {
+      beforeEach(() => {
+        mountComponent({
+          packageEntity: {
+            ...packageWithoutTags,
+            packageType: 'CONAN',
+            metadata: conanMetadata(),
+          },
+        });
       });
 
-      expect(findConanMetadata().exists()).toBe(true);
-      expect(findPackageUsername().text()).toBe('gitlab-org+gitlab-test');
-      expect(findPackageChannel().text()).toBe('stable');
+      it('renders correct `packageUsername` and `packageChannel`', () => {
+        expect(findConanMetadata().exists()).toBe(true);
+        expect(findPackageUsername().text()).toBe('gitlab-org+gitlab-test');
+        expect(findPackageChannel().text()).toBe('stable');
+      });
     });
 
     it('hides Conan metadata with default values', () => {

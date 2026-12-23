@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 # Defer evaluation from class-definition time to index-creation time
 module Elastic
   class AsJSON
@@ -10,7 +11,7 @@ module Elastic
       @blk.call
     end
 
-    def as_json(*args, &blk)
+    def as_json(*_args, &_blk)
       call
     end
   end

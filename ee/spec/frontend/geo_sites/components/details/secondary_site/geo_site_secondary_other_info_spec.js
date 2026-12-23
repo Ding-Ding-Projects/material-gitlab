@@ -59,27 +59,30 @@ describe('GeoSiteSecondaryOtherInfo', () => {
         ${60}                   | ${false} | ${'Not applicable.'}
         ${null}                 | ${false} | ${'Not applicable.'}
         ${null}                 | ${true}  | ${'Not applicable.'}
-      `(`db replication lag`, ({ dbReplicationLagSeconds, enabled, text }) => {
-        beforeEach(() => {
-          createComponent({ site: { dbReplicationLagSeconds, enabled } });
-        });
+      `(
+        'when dbReplicationLagSeconds is $dbReplicationLagSeconds and replication is $enabled',
+        ({ dbReplicationLagSeconds, enabled, text }) => {
+          beforeEach(() => {
+            createComponent({ site: { dbReplicationLagSeconds, enabled } });
+          });
 
-        it(`renders correctly when dbReplicationLagSeconds is ${dbReplicationLagSeconds} and replication is ${enabled}`, () => {
-          expect(findDbReplicationLag().text()).toBe(text);
-        });
-      });
+          it('renders the db replication lag correctly', () => {
+            expect(findDbReplicationLag().text()).toBe(text);
+          });
+        },
+      );
 
       describe.each`
         storageShardsMatch | text
         ${true}            | ${'OK'}
         ${false}           | ${'Does not match the primary storage configuration'}
         ${null}            | ${'Unknown'}
-      `(`storage shards`, ({ storageShardsMatch, text }) => {
+      `('when storageShardsMatch is $storageShardsMatch', ({ storageShardsMatch, text }) => {
         beforeEach(() => {
           createComponent({ site: { storageShardsMatch } });
         });
 
-        it(`renders correctly when storageShardsMatch is ${storageShardsMatch}`, () => {
+        it('renders the storage shards correctly', () => {
           expect(findStorageShards().text()).toBe(text);
         });
       });
@@ -89,30 +92,36 @@ describe('GeoSiteSecondaryOtherInfo', () => {
         ${{ lastEventId: null, lastEventTimestamp: null }}       | ${'Unknown'}
         ${{ lastEventId: 1, lastEventTimestamp: 0 }}             | ${'1'}
         ${{ lastEventId: 1, lastEventTimestamp: MOCK_JUST_NOW }} | ${'1 just now'}
-      `(`last event`, ({ lastEvent, text }) => {
-        beforeEach(() => {
-          createComponent({ site: { ...lastEvent } });
-        });
+      `(
+        'when lastEventId is $lastEvent.lastEventId and lastEventTimestamp is $lastEvent.lastEventTimestamp',
+        ({ lastEvent, text }) => {
+          beforeEach(() => {
+            createComponent({ site: { ...lastEvent } });
+          });
 
-        it(`renders correctly when lastEventId is ${lastEvent.lastEventId} and lastEventTimestamp is ${lastEvent.lastEventTimestamp}`, () => {
-          expect(findLastEvent().text().replace(/\s+/g, ' ')).toBe(text);
-        });
-      });
+          it('renders the last event correctly', () => {
+            expect(findLastEvent().text().replace(/\s+/g, ' ')).toBe(text);
+          });
+        },
+      );
 
       describe.each`
         lastCursorEvent                                                      | text
         ${{ cursorLastEventId: null, cursorLastEventTimestamp: null }}       | ${'Unknown'}
         ${{ cursorLastEventId: 1, cursorLastEventTimestamp: 0 }}             | ${'1'}
         ${{ cursorLastEventId: 1, cursorLastEventTimestamp: MOCK_JUST_NOW }} | ${'1 just now'}
-      `(`last cursor event`, ({ lastCursorEvent, text }) => {
-        beforeEach(() => {
-          createComponent({ site: { ...lastCursorEvent } });
-        });
+      `(
+        'when cursorLastEventId is $lastCursorEvent.cursorLastEventId and cursorLastEventTimestamp is $lastCursorEvent.cursorLastEventTimestamp',
+        ({ lastCursorEvent, text }) => {
+          beforeEach(() => {
+            createComponent({ site: { ...lastCursorEvent } });
+          });
 
-        it(`renders correctly when cursorLastEventId is ${lastCursorEvent.cursorLastEventId} and cursorLastEventTimestamp is ${lastCursorEvent.cursorLastEventTimestamp}`, () => {
-          expect(findLastCursorEvent().text().replace(/\s+/g, ' ')).toBe(text);
-        });
-      });
+          it('renders the last cursor event correctly', () => {
+            expect(findLastCursorEvent().text().replace(/\s+/g, ' ')).toBe(text);
+          });
+        },
+      );
     });
   });
 });

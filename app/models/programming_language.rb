@@ -18,7 +18,7 @@ class ProgrammingLanguage < ApplicationRecord
       FROM
         pg_stats
       CROSS JOIN LATERAL
-        unnest(most_common_vals::text::int[]) mt(mcv)
+        unnest(most_common_vals::text::bigint[]) mt(mcv)
       WHERE
         tablename = 'repository_languages' and attname='programming_language_id'
       LIMIT

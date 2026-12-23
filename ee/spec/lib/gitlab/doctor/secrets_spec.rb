@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Doctor::Secrets, feature_category: :shared do
+RSpec.describe Gitlab::Doctor::Secrets, feature_category: :system_access do
   let!(:cloud_connector_key) { create(:cloud_connector_keys) }
   let(:logger) { instance_double(Logger).as_null_object }
 

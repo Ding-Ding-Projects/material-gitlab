@@ -8,10 +8,12 @@ RSpec.describe 'Pages edits pages settings', :js, feature_category: :pages do
   let_it_be_with_reload(:project) { create(:project, pages_https_only: false) }
   let_it_be(:user) { create(:user) }
 
+  before_all do
+    project.add_maintainer(user)
+  end
+
   before do
     allow(Gitlab.config.pages).to receive(:enabled).and_return(true)
-
-    project.add_maintainer(user)
 
     sign_in(user)
   end

@@ -1,6 +1,7 @@
 import MockAdapter from 'axios-mock-adapter';
 import { GlAlert, GlButton } from '@gitlab/ui';
 import { Wrapper } from '@vue/test-utils'; // eslint-disable-line no-unused-vars
+import { HTTP_STATUS_OK, HTTP_STATUS_BAD_REQUEST } from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
@@ -9,7 +10,6 @@ import {
 } from 'ee/pages/admin/namespace_limits/constants';
 import NamespaceLimitsApp from 'ee/pages/admin/namespace_limits/components/namespace_limits_app.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_BAD_REQUEST } from '~/lib/utils/http_status';
 
 describe('NamespaceLimitsApp', () => {
   /** @type { Wrapper } */
@@ -57,17 +57,27 @@ describe('NamespaceLimitsApp', () => {
   });
 
   describe('rendering stats download button', () => {
-    it('does not render the download button when download link prop is not provided', () => {
-      createComponent({ props: { statsDownloadLink: undefined } });
-      expect(findDownloadButton().exists()).toBe(false);
+    describe('when download link prop is not provided', () => {
+      beforeEach(() => {
+        createComponent({ props: { statsDownloadLink: undefined } });
+      });
+
+      it('does not render the download button', () => {
+        expect(findDownloadButton().exists()).toBe(false);
+      });
     });
 
-    it('renders download button when download link prop is provided', () => {
+    describe('when download link prop is provided', () => {
       const statsUrl = 'https://gitlab.com/test-url';
-      createComponent({ props: { statsDownloadLink: statsUrl } });
 
-      expect(findDownloadButton().exists()).toBe(true);
-      expect(findDownloadButton().attributes('href')).toBe(statsUrl);
+      beforeEach(() => {
+        createComponent({ props: { statsDownloadLink: statsUrl } });
+      });
+
+      it('renders download button', () => {
+        expect(findDownloadButton().exists()).toBe(true);
+        expect(findDownloadButton().attributes('href')).toBe(statsUrl);
+      });
     });
   });
 

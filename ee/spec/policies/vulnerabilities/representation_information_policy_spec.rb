@@ -15,29 +15,5 @@ RSpec.describe Vulnerabilities::RepresentationInformationPolicy, feature_categor
 
   subject { described_class.new(user, vulnerability_representation_information) }
 
-  context 'when the security_dashboard feature is enabled' do
-    before do
-      stub_licensed_features(security_dashboard: true)
-    end
-
-    context 'when the current user has developer access to the vulnerability project' do
-      before_all do
-        project.add_developer(user)
-      end
-
-      it { is_expected.to be_allowed(:read_vulnerability_representation_information) }
-    end
-
-    context 'when the current user does not have developer access to the vulnerability project' do
-      it { is_expected.to be_disallowed(:read_vulnerability_representation_information) }
-    end
-  end
-
-  context 'when the security_dashboard feature is disabled' do
-    before do
-      stub_licensed_features(security_dashboard: false)
-    end
-
-    it { is_expected.to be_disallowed(:read_vulnerability_representation_information) }
-  end
+  it { is_expected.to delegate_to(ProjectPolicy) }
 end

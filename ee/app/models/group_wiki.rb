@@ -14,8 +14,11 @@ class GroupWiki < Wiki
   def track_wiki_repository(shard)
     return unless ::Gitlab::Database.read_write?
 
-    storage_record = container.group_wiki_repository || container.build_group_wiki_repository
-    storage_record.update!(shard_name: shard, disk_path: storage.disk_path)
+    ::Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+      url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+      storage_record = container.group_wiki_repository || container.build_group_wiki_repository
+      storage_record.update!(shard_name: shard, disk_path: storage.disk_path)
+    end
   end
 
   override :storage
@@ -34,7 +37,7 @@ class GroupWiki < Wiki
   end
 
   override :disk_path
-  def disk_path(*args, &block)
+  def disk_path(*_args, &_block)
     storage.disk_path + '.wiki'
   end
 

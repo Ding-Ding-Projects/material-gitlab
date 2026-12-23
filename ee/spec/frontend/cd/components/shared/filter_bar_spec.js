@@ -28,6 +28,20 @@ describe('FilterBar', () => {
     });
   };
 
+  describe('when there are no filters', () => {
+    beforeEach(() => {
+      createComponent({ filters: [] });
+    });
+
+    it('renders the search box', () => {
+      expect(findSearch().exists()).toBe(true);
+    });
+
+    it('does not render the button group', () => {
+      expect(findButtonGroup().exists()).toBe(false);
+    });
+  });
+
   describe('filter buttons', () => {
     it('renders one button per filter inside a button group', () => {
       createComponent();
@@ -68,10 +82,14 @@ describe('FilterBar', () => {
     });
 
     describe('count badge', () => {
-      it('does not render badges when no filter has a count', () => {
-        createComponent();
+      describe('when no filter has a count', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(wrapper.findAllComponents(GlBadge)).toHaveLength(0);
+        it('does not render badges', () => {
+          expect(wrapper.findAllComponents(GlBadge)).toHaveLength(0);
+        });
       });
 
       describe('when some filters have a count', () => {
@@ -206,15 +224,19 @@ describe('FilterBar', () => {
         expect(wrapper.emitted('search')).toEqual([['prod']]);
       });
 
-      it('cancels a pending search emit when destroyed', () => {
-        createComponent();
+      describe('when destroyed', () => {
+        beforeEach(() => {
+          createComponent();
 
-        findSearch().vm.$emit('input', 'prod');
-        wrapper.destroy();
+          findSearch().vm.$emit('input', 'prod');
+          wrapper.destroy();
+        });
 
-        jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+        it('cancels a pending search emit', () => {
+          jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
 
-        expect(wrapper.emitted('search')).toBeUndefined();
+          expect(wrapper.emitted('search')).toBeUndefined();
+        });
       });
     });
   });
@@ -226,10 +248,14 @@ describe('FilterBar', () => {
       expect(wrapper.element.firstElementChild).toBe(findButtonGroup().element);
     });
 
-    it('renders the search box before the filter buttons when searchFirst is true', () => {
-      createComponent({ searchFirst: true });
+    describe('when searchFirst is true', () => {
+      beforeEach(() => {
+        createComponent({ searchFirst: true });
+      });
 
-      expect(wrapper.element.lastElementChild).toBe(findButtonGroup().element);
+      it('renders the search box before the filter buttons', () => {
+        expect(wrapper.element.lastElementChild).toBe(findButtonGroup().element);
+      });
     });
   });
 });

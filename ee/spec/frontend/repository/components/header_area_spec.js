@@ -1,10 +1,10 @@
-import Vue, { nextTick } from 'vue';
+import Vue from 'vue';
 import { RouterLinkStub } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
+import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import HeaderArea from '~/repository/components/header_area.vue';
-import HeaderLockIcon from 'ee_component/repository/components/header_area/header_lock_icon.vue';
 import LockDirectoryButton from 'ee_component/repository/components/lock_directory_button.vue';
 import CompactCodeDropdown from 'ee_component/repository/components/code_dropdown/compact_code_dropdown.vue';
 import BlobControls from '~/repository/components/header_area/blob_controls.vue';
@@ -30,13 +30,11 @@ describe('HeaderArea', () => {
   let wrapper;
   let pinia;
 
-  const findHeaderLockIcon = () => wrapper.findComponent(HeaderLockIcon);
   const findLockDirectoryButton = () => wrapper.findComponent(LockDirectoryButton);
   const findCompactCodeDropdown = () => wrapper.findComponent(CompactCodeDropdown);
   const findBlobControls = () => wrapper.findComponent(BlobControls);
 
   const createComponent = ({
-    props = {},
     route = { name: 'treePathDecoded', params: { path: '/directory' } },
     provided = {},
     stubs = {},
@@ -52,11 +50,9 @@ describe('HeaderArea', () => {
         refType: 'branch',
         projectId: '123',
         currentRef: 'main',
-        ...props,
       },
       stubs: {
         RouterLink: RouterLinkStub,
-        HeaderLockIcon,
         ...stubs,
       },
       mocks: {
@@ -65,7 +61,7 @@ describe('HeaderArea', () => {
           ...route,
         },
       },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -77,39 +73,18 @@ describe('HeaderArea', () => {
   });
 
   describe('when rendered for tree view', () => {
-    describe('HeaderLockIcon', () => {
-      it('does not render when on root directory', () => {
-        wrapper = createComponent({ route: { name: 'treePathDecoded', params: { path: '/' } } });
-        expect(findHeaderLockIcon().exists()).toBe(false);
-      });
-
-      it('renders HeaderLockIcon component with correct props', () => {
-        expect(findHeaderLockIcon().exists()).toBe(true);
-        expect(findHeaderLockIcon().props('isTreeView')).toBe(true);
-        expect(findHeaderLockIcon().props('isLocked')).toBe(false);
-      });
-
-      it('receives lock information from a LockDirectoryButton', async () => {
-        expect(findHeaderLockIcon().props('isLocked')).toBe(false);
-
-        findLockDirectoryButton().vm.$emit('locked-directory', {
-          isLocked: true,
-          lockAuthor: 'Admin',
-        });
-        await nextTick();
-
-        expect(findHeaderLockIcon().props('isLocked')).toBe(true);
-        expect(findHeaderLockIcon().props('lockAuthor')).toBe('Admin');
-      });
-    });
-
     describe('Lock button', () => {
-      it('renders Lock directory button for directories inside the project', () => {
+      it('renders Lock directory button for directories inside the project', async () => {
+        // wait for the async LockDirectoryButton component to resolve
+        await waitForPromises();
+
         expect(findLockDirectoryButton().exists()).toBe(true);
       });
 
-      it('does not render Lock directory button for root directory', () => {
+      it('does not render Lock directory button for root directory', async () => {
         wrapper = createComponent({ route: { name: 'treePathDecoded', params: { path: '/' } } });
+        await waitForPromises();
+
         expect(findLockDirectoryButton().exists()).toBe(false);
       });
     });
@@ -135,8 +110,10 @@ describe('HeaderArea', () => {
   describe('when rendered for blob view', () => {
     describe.each`
       routeName
+      ${'blobPath'}
       ${'blobPathDecoded'}
       ${'blobPathEncoded'}
+      ${'blobPathEncodedSlashes'}
     `('with route name $routeName', ({ routeName }) => {
       beforeEach(() => {
         wrapper = createComponent({
@@ -144,22 +121,10 @@ describe('HeaderArea', () => {
         });
       });
 
-      describe('HeaderLockIcon', () => {
-        it('renders HeaderLockIcon component with correct props', () => {
-          expect(findHeaderLockIcon().exists()).toBe(true);
-          expect(findHeaderLockIcon().props('isTreeView')).toBe(false);
-          expect(findHeaderLockIcon().props('isLocked')).toBe(false);
-        });
-
-        it('receives lock information from BlobControls', async () => {
-          expect(findHeaderLockIcon().props('isLocked')).toBe(false);
-
-          findBlobControls().vm.$emit('locked-file', { isLocked: true, lockAuthor: 'Admin' });
-          await nextTick();
-
-          expect(findHeaderLockIcon().props('isLocked')).toBe(true);
-          expect(findHeaderLockIcon().props('lockAuthor')).toBe('Admin');
-        });
+      it('renders BlobControls; file locks surface through its lock button', async () => {
+        await waitForPromises();
+        expect(findBlobControls().exists()).toBe(true);
+        expect(findLockDirectoryButton().exists()).toBe(false);
       });
     });
   });

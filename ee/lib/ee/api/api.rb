@@ -16,10 +16,12 @@ module EE
         mount ::API::Admin::KnowledgeGraph
         mount ::API::Admin::Security::CompliancePolicySettings
         mount ::API::Admin::DataManagement
+        mount ::API::AiSuggestedReviewers
         mount ::API::AuditEvents
         mount ::API::Ci::RunnerControllers
         mount ::API::Ci::RunnerControllerScopes
         mount ::API::Ci::RunnerControllerTokens
+        mount ::API::Ci::TestBalancing
         mount ::API::Clusters::AgentUrlConfigurations
         mount ::API::SecretsManagement::AccessTokens
         mount ::API::ProjectApprovalRules
@@ -71,7 +73,6 @@ module EE
         mount ::API::Dependencies
         mount ::API::Analytics::CodeReviewAnalytics
         mount ::API::Analytics::GroupActivityAnalytics
-        mount ::API::Analytics::ProductAnalytics
         mount ::API::Analytics::ProjectDeploymentFrequency
         mount ::API::ProtectedEnvironments
         mount ::API::ResourceWeightEvents
@@ -83,15 +84,19 @@ module EE
         mount ::API::GroupProtectedBranches
         mount ::API::DependencyListExports
         mount ::API::GroupEnterpriseUsers
+        mount ::API::Ai::BillableUsage::Events
         mount ::API::Ai::Llm::GitCommand
         mount ::API::Ai::DuoWorkflows::Workflows
         mount ::API::Ai::DuoWorkflows::WorkflowsInternal
+        mount ::API::Ai::DuoWorkflows::SessionCapsules
         mount ::API::Ai::DuoWorkflows::AgentWorkflows
         mount ::API::Ai::DuoWorkflows::CodeReview
+        mount ::API::Ai::DuoWorkflows::Tools::RiskAssessment::Results
         mount ::API::Ai::DuoWorkflows::AuditEvents
-        mount ::API::Ai::DuoWorkflows::FlowCallbacks
+        mount ::API::Ai::ExternalAgents::AuditEvents
         mount ::API::Ai::ExternalAgents::Identities
         mount ::API::Ai::ExternalAgents::Sessions
+        mount ::API::Ai::ExternalAgents::ToolCallEvaluations
         mount ::API::Ai::ThirdPartyAgents
         mount ::EE::API::Search::SemanticCodeSearch
         mount ::API::CodeSuggestions
@@ -101,6 +106,9 @@ module EE
         mount ::API::SecurityScans
         mount ::API::ComplianceExternalControls
         mount ::API::Govern::Policies
+        mount ::API::Security::DependencyFirewall::Enablement
+        mount ::API::Security::DependencyFirewall::Evaluations
+        mount ::API::Security::SecretDetection::ValidityChecks
         mount ::API::Security::VulnerabilityScanning::SbomScans
         mount ::API::VirtualRegistries::Cleanup::Policies
         mount ::API::VirtualRegistries::Container::Registries

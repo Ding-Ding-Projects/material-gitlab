@@ -6,6 +6,8 @@ module Types
       graphql_name 'DastSiteProfilePermissions'
       description 'Check permissions for the current user on site profile'
 
+      authorize_granular_token parent_authorizes: :read_on_demand_dast_scan
+
       abilities :create_on_demand_dast_scan
     end
   end

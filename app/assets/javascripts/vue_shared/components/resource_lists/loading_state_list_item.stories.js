@@ -2,7 +2,7 @@ import LoadingStateListItem from './loading_state_list_item.vue';
 
 export default {
   component: LoadingStateListItem,
-  title: 'vue_shared/resource_lists/loading_state_list_item',
+  title: 'vue_shared/components/resource_lists/loading_state_list_item',
   argTypes: {
     leftLinesCount: {
       control: { type: 'number', min: 0, max: 5, step: 1 },

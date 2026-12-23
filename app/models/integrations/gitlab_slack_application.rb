@@ -38,6 +38,18 @@ module Integrations
       'gitlab_slack_application'
     end
 
+    # The groups of `groups` without an active install, of their own or inherited, like
+    # `Project.with_slack_application_disabled`.
+    def self.groups_without_install(groups)
+      installed = active.where(arel_table[:group_id].eq(::Group.arel_table[:id]))
+
+      groups.where.not(installed.arel.exists)
+    end
+
+    def avatar_url
+      ActionController::Base.helpers.image_path('illustrations/slack_logo.svg')
+    end
+
     override :manual_activation?
     def manual_activation?
       false
@@ -108,6 +120,10 @@ module Integrations
       slack_integration.present? && slack_integration.upgrade_needed?
     end
 
+    def duo_upgrade_needed?
+      slack_integration.present? && !slack_integration.feature_available?(:duo) # rubocop: disable Gitlab/FeatureAvailableUsage -- Slack scope check, not a licensed feature
+    end
+
     private
 
     override :notify
@@ -174,7 +190,7 @@ module Integrations
       format(
         s_(
           'Integrations|Unable to post to %{channel_list}, ' \
-          'please add the GitLab Slack app to any private Slack channels'
+            'please add the GitLab Slack app to any private Slack channels'
         ),
         channel_list: not_found_channels.to_sentence
       )

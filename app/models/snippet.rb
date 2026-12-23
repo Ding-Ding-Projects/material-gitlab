@@ -18,7 +18,6 @@ class Snippet < ApplicationRecord
   include AfterCommitQueue
   extend ::Gitlab::Utils::Override
   include CreatedAtFilterable
-  include EachBatch
   include Import::HasImportSource
   include Gitlab::EncryptedAttribute
   include Cells::Claimable
@@ -31,29 +30,29 @@ class Snippet < ApplicationRecord
   # to avoid an N+1 when the verification worker resolves the org for project snippets in batches.
   cells_claims_scope { includes(:project) }
 
-  cells_claims_attribute :id, type: CLAIMS_BUCKET_TYPE::SNIPPET_IDS, feature_flag: :cells_claims_snippets
+  cells_claims_attribute :id, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_SNIPPET_ID
 
   # The snippets check constraint allows exactly one of organization_id/project_id: personal
   # snippets set organization_id directly, while project snippets keep it NULL and resolve the
   # owning org via their project. A plain :organization_id key would yield a nil subject for
-  # project snippets, so resolve it through the project as a fallback.
+  # project snippets, so resolve it through the project as a fallback. The subject already IS
+  # the organization here, so organization_key reuses the same resolution.
+  CELLS_CLAIMS_ORGANIZATION_RESOLVER = -> { organization_id || project&.organization_id }
+  private_constant :CELLS_CLAIMS_ORGANIZATION_RESOLVER
+
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::ORGANIZATION,
-    subject_key: -> { organization_id || project&.organization_id }
+    subject_key: CELLS_CLAIMS_ORGANIZATION_RESOLVER,
+    organization_key: CELLS_CLAIMS_ORGANIZATION_RESOLVER
 
   cache_markdown_field :title, pipeline: :issuable_title
-  cache_markdown_field :description
-  cache_markdown_field :content
+  cache_markdown_field :description, issuable_reference_expansion_enabled: true
+  cache_markdown_field :content, invalidated_by: %i[file_name],
+    if: ->(file_name:) { Gitlab::MarkupHelper.gitlab_markdown?(file_name.to_s) }
 
   redact_field :description
 
   # Alias for Editable module
   alias_attribute :last_edited_at, :updated_at
-
-  # If file_name changes, it invalidates content
-  alias_method :default_content_html_invalidator, :content_html_invalidated?
-  def content_html_invalidated?
-    default_content_html_invalidator || file_name_changed?
-  end
 
   belongs_to :author, class_name: 'User'
   belongs_to :project
@@ -95,6 +94,8 @@ class Snippet < ApplicationRecord
   scope :with_statistics, -> { joins(:statistics) }
   scope :with_repository_storage_moves, -> { joins(:repository_storage_moves) }
   scope :inc_projects_namespace_route, -> { includes(project: [:route, :namespace, :group]) }
+  scope :for_projects, ->(projects) { where(project: projects) }
+  scope :preload_repository_shard, -> { preload(snippet_repository: :shard) }
 
   scope :in_organization, ->(organization_id) do
     project_snippets_in_org = only_project_snippets
@@ -141,7 +142,7 @@ class Snippet < ApplicationRecord
     end
 
     def sanitized_file_name(file_name)
-      file_name.gsub(/[^a-zA-Z0-9_\-\.]+/, '')
+      file_name.gsub(/[^a-zA-Z0-9_\-.]+/, '')
     end
 
     def with_optional_visibility(value = nil)
@@ -264,13 +265,13 @@ class Snippet < ApplicationRecord
     @blob ||= Blob.decorate(SnippetBlob.new(self), self)
   end
 
-  def blobs(paths = [])
+  def blobs(paths = [], blob_size_limit: Gitlab::Git::Blob::MAX_DATA_DISPLAY_SIZE)
     return [] unless repository_exists?
 
     paths = all_files if paths.empty?
     items = paths.map { |path| [default_branch, path] }
 
-    repository.blobs_at(items).compact
+    repository.blobs_at(items, blob_size_limit: blob_size_limit).compact
   end
 
   def hook_attrs
@@ -347,18 +348,37 @@ class Snippet < ApplicationRecord
     @storage ||= Storage::Hashed.new(self, prefix: Storage::Hashed::SNIPPET_REPOSITORY_PATH_PREFIX)
   end
 
-  # This is the full_path used to identify the snippet repository.
+  # @note The path in the clone URLs. A personal snippet in an organization
+  #   with scoped paths carries the organization prefix.
   override :full_path
   def full_path
     return unless persisted?
 
-    @full_path ||= begin
-      components = []
-      components << project.full_path if project_id?
-      components << 'snippets'
-      components << self.id
-      components.join('/')
-    end
+    @full_path ||= [(organization_route_prefix unless project_id?), repository_full_path].compact.join('/')
+  end
+
+  # @note The identity of the repository for Gitaly, the repository caches and
+  #   Geo. It never carries the personal snippet prefix, so it does not change with the flag.
+  def repository_full_path
+    return unless persisted?
+
+    @repository_full_path ||= [(project.full_path if project_id?), 'snippets', id].compact.join('/')
+  end
+
+  override :ssh_url_to_repo
+  def ssh_url_to_repo
+    Gitlab::RepositoryUrlBuilder.build(full_path, protocol: :ssh)
+  end
+
+  override :http_url_to_repo
+  def http_url_to_repo
+    Gitlab::RepositoryUrlBuilder.build(full_path, protocol: :http)
+  end
+
+  # @note A personal snippet has no row in `routes`, so unlike a group it does
+  #   not store this decision: the path follows the organization and the flag.
+  def organization_route_prefix
+    Namespaces::OrganizationRoutePrefix.for_organization(organization)
   end
 
   override :default_branch
@@ -382,10 +402,6 @@ class Snippet < ApplicationRecord
     snippet_repo.update!(shard_name: shard, disk_path: disk_path)
   end
 
-  def can_cache_field?(field)
-    field != :content || Gitlab::MarkupHelper.gitlab_markdown?(file_name)
-  end
-
   def hexdigest
     Digest::SHA256.hexdigest("#{title}#{description}#{created_at}#{updated_at}")
   end
@@ -407,7 +423,7 @@ class Snippet < ApplicationRecord
   end
 
   def hidden_due_to_author_ban?
-    author.banned?
+    !!author&.banned?
   end
 end
 

@@ -11,7 +11,6 @@ module Ci
     include Lockable
     include FileStoreMounter
     include ObjectStorable
-    include EachBatch
     include Gitlab::Utils::StrongMemoize
 
     STORE_COLUMN = :file_store
@@ -19,29 +18,33 @@ module Ci
     MAX_EXPOSED_AS_LENGTH = 100
     EXPOSED_PATH_REGEX = /\A[^*]*\z/
 
+    # Gzip file types, besides junit, that get a Ci::JobArtifactReport. Empty for now: each child issue
+    # of https://gitlab.com/groups/gitlab-org/-/work_items/25266 adds the file types it covers.
+    ARTIFACT_REPORT_FILE_TYPES = [].freeze
+
     InvalidArtifactError = Class.new(StandardError)
+    FileTooLargeError = Class.new(InvalidArtifactError)
 
     self.table_name = :p_ci_job_artifacts
     self.primary_key = :id
     self.sequence_name = :ci_job_artifacts_id_seq
 
-    partitionable scope: :job, partitioned: true
+    partitionable partitioned: true
     query_constraints :id, :partition_id
 
     enum :accessibility, { public: 0, private: 1, none: 2, maintainer: 3 }, suffix: true
 
     belongs_to :project
     belongs_to :job,
-      ->(artifact) { in_partition(artifact) },
       class_name: "Ci::Build",
-      foreign_key: :job_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:job_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :job_artifacts
 
     has_one :artifact_report,
-      ->(artifact) { in_partition(artifact) },
       class_name: 'Ci::JobArtifactReport',
-      partition_foreign_key: :partition_id,
+      foreign_key: [:job_artifact_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :job_artifact
 
     mount_file_store_uploader JobArtifactUploader, skip_store_file: true
@@ -65,7 +68,6 @@ module Ci
     scope :not_expired, -> { where('expire_at IS NULL OR expire_at > ?', Time.current) }
     scope :for_sha, ->(sha, project_id) { joins(job: :pipeline).merge(Ci::Pipeline.for_sha(sha).for_project(project_id)) }
     scope :for_job_ids, ->(job_ids) { where(job_id: job_ids) }
-    scope :for_job_name, ->(name) { joins(:job).merge(Ci::Build.by_name(name)) }
     scope :created_at_before, ->(time) { where(arel_table[:created_at].lteq(time)) }
     scope :id_before, ->(id) { where(arel_table[:id].lteq(id)) }
     scope :id_after, ->(id) { where(arel_table[:id].gt(id)) }
@@ -88,7 +90,7 @@ module Ci
     end
 
     scope :erasable, -> do
-      where(file_type: self.erasable_file_types)
+      where(file_type: erasable_file_types)
     end
 
     scope :non_trace, -> { where.not(file_type: [:trace]) }
@@ -144,15 +146,11 @@ module Ci
     end
 
     def self.erasable_file_types
-      self.file_types.keys - Enums::Ci::JobArtifact.non_erasable_file_types
+      file_types.keys - Enums::Ci::JobArtifact.non_erasable_file_types
     end
 
     def self.total_size
-      self.sum(:size)
-    end
-
-    def self.artifacts_size_for(project)
-      self.where(project: project).sum(:size)
+      sum(:size)
     end
 
     def self.pluck_job_id
@@ -175,8 +173,39 @@ module Ci
       service.update_statistics
     end
 
-    def self.archived_trace_exists_for?(job_id)
-      where(job_id: job_id).trace.take&.stored?
+    # The same subjects as Authz::JobArtifactAccess.for, built from plucked columns so no artifact
+    # or job records are loaded. Returns the subjects of each job's artifacts, by job id.
+    def self.access_subjects_by_job_id(jobs)
+      jobs = jobs.pluck(:id, :partition_id, :project_id, :commit_id)
+      return {} if jobs.empty?
+
+      jobs_by_id = jobs.index_by(&:first)
+      projects = ::Project.id_in(jobs.map(&:third).uniq).index_by(&:id)
+      partition_ids = jobs.map(&:second).uniq
+
+      # Jobs share their pipeline's partition
+      duo_workflow_pipeline_ids = ::Ci::Pipeline.duo_workflow
+        .where(id: jobs.map(&:fourth).uniq, partition_id: partition_ids)
+        .pluck(:id).to_set
+
+      # Job artifacts are co-partitioned with their job, so scoping by the jobs'
+      # partitions keeps the query correct across pipelines while still pruning.
+      where(job_id: jobs_by_id.keys, partition_id: partition_ids)
+        .pluck(:job_id, :accessibility, :file_type)
+        .group_by(&:first)
+        .to_h do |job_id, rows|
+          _id, _partition_id, project_id, pipeline_id = jobs_by_id[job_id]
+          subjects = rows.map do |(_job_id, accessibility, file_type)|
+            ::Authz::JobArtifactAccess.new(
+              project: projects[project_id],
+              accessibility: accessibility,
+              file_type: file_type,
+              duo_workflow: duo_workflow_pipeline_ids.include?(pipeline_id)
+            )
+          end
+
+          [job_id, subjects]
+        end
     end
 
     def self.max_artifact_size(type:, project:)
@@ -191,19 +220,19 @@ module Ci
     end
 
     def validate_file_format!
-      unless Enums::Ci::JobArtifact.type_and_format_pairs[self.file_type&.to_sym] == self.file_format&.to_sym
-        errors.add(:base, _('Invalid file format with specified file type'))
-      end
+      return if Enums::Ci::JobArtifact.type_and_format_pairs[file_type&.to_sym] == file_format&.to_sym
+
+      errors.add(:base, _('Invalid file format with specified file type'))
     end
 
     def local_store?
-      [nil, ::JobArtifactUploader::Store::LOCAL].include?(self.file_store)
+      [nil, ::JobArtifactUploader::Store::LOCAL].include?(file_store)
     end
 
     def hashed_path?
       return true if trace? # ArchiveLegacyTraces background migration might not have `file_location` column
 
-      super || self.file_location.nil?
+      super || file_location.nil?
     end
 
     def expired?
@@ -254,12 +283,13 @@ module Ci
     end
 
     def each_blob(&blk)
-      if junit? && artifact_report.nil?
+      if store_artifact_report? && artifact_report.nil?
         build_artifact_report(status: :validated, validation_error: nil, project_id: project_id)
       end
 
       super
-    rescue InvalidArtifactError => e
+    # A report that cannot be decompressed is marked faulty too, so it is not read again.
+    rescue InvalidArtifactError, Gitlab::Ci::Build::Artifacts::Adapters::GzipStream::InvalidStreamError => e
       artifact_report&.assign_attributes(status: :faulty, validation_error: e.message)
 
       raise e
@@ -268,6 +298,21 @@ module Ci
     end
 
     private
+
+    # @return [Boolean]
+    def store_artifact_report?
+      return true if junit?
+
+      file_type.in?(ARTIFACT_REPORT_FILE_TYPES) &&
+        Feature.enabled?(:ci_job_artifact_reports_for_more_file_types, Project.actor_from_id(project_id))
+    end
+
+    def validate_decompressed_size!(...)
+      super.tap do |decompressed_size|
+        # Stored only with a new report row, so reading an older artifact adds no write.
+        artifact_report.decompressed_size = decompressed_size if artifact_report&.new_record?
+      end
+    end
 
     def resolve_file_path_for_deletion
       return [File.dirname(file_final_path), File.basename(file_final_path)] if file_final_path.present?
@@ -284,11 +329,9 @@ module Ci
     def extract_path_from_uploader
       [file.store_dir.to_s, file_identifier]
     rescue RuntimeError => e
-      if e.message.match?(/Object Storage is not enabled|storage.*not.*configured/i)
-        [nil, nil]
-      else
-        raise e
-      end
+      raise e unless e.message.match?(/Object Storage is not enabled|storage.*not.*configured/i)
+
+      [nil, nil]
     end
 
     def set_pick_up_at(pick_up_at)

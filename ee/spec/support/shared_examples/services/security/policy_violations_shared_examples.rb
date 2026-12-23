@@ -26,17 +26,15 @@ RSpec.shared_examples_for 'merge request without scan result violations' do |pre
     expect { execute }.not_to change { merge_request.scan_result_policy_violations.count }
   end
 
-  if previous_violation
-    context 'with previous violation record' do
-      let!(:previous_violation) do
-        create(:scan_result_policy_violation, scan_result_policy_read: scan_result_policy_read,
-          approval_policy_rule: scan_result_policy_read.approval_policy_rule,
-          merge_request: merge_request)
-      end
+  context 'with previous violation record', if: previous_violation do
+    let!(:previous_violation) do
+      create(:scan_result_policy_violation, scan_result_policy_read: scan_result_policy_read,
+        approval_policy_rule: scan_result_policy_read.approval_policy_rule,
+        merge_request: merge_request)
+    end
 
-      it 'removes the violation record' do
-        expect { execute }.to change { merge_request.scan_result_policy_violations.count }.by(-1)
-      end
+    it 'removes the violation record' do
+      expect { execute }.to change { merge_request.scan_result_policy_violations.count }.by(-1)
     end
   end
 end

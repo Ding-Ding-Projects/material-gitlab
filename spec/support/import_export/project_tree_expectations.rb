@@ -34,9 +34,7 @@ module ImportExport
         match_arrays(left_node, right_node, stats, location_stack, failures)
       else
         stats[:values] += 1
-        if left_node != right_node
-          failures << failure_message("Value mismatch", location_stack, left_node, right_node)
-        end
+        failures << failure_message("Value mismatch", location_stack, left_node, right_node) if left_node != right_node
       end
 
       failures
@@ -51,7 +49,7 @@ module ImportExport
         failures << failure_message("Hash keys mismatch", location_stack, left_keys, right_keys)
       end
 
-      left_node.keys.each do |key|
+      left_node.each_key do |key|
         location_stack << key
         match_recursively(left_node[key], right_node[key], stats, location_stack, failures)
         location_stack.pop
@@ -114,7 +112,7 @@ module ImportExport
     # We currently need to ignore certain entries when checking for equivalence because
     # we know them to change between imports/exports either by design or because of bugs;
     # this helper filters out these problematic nodes.
-    def ignore_key?(key, value)
+    def ignore_key?(key, _value)
       id?(key) || # IDs are known to be replaced during imports
         key == 'updated_at' || # these get changed frequently during imports
         key == 'next_run_at' || # these values change based on wall clock

@@ -1,6 +1,7 @@
 import { GlTab, GlTabs, GlLoadingIcon } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
+import setWindowLocation from 'helpers/set_window_location_helper';
 import { trimText } from 'helpers/text_helper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import CatalogTabs from '~/ci/catalog/components/list/catalog_tabs.vue';
@@ -23,7 +24,8 @@ describe('Catalog Tabs', () => {
   const findAnalyticsTab = () => wrapper.findByTestId('resources-analytics-tab');
   const findLoadingIcons = () => wrapper.findAllComponents(GlLoadingIcon);
 
-  const triggerTabChange = (index) => wrapper.findAllComponents(GlTab).at(index).vm.$emit('click');
+  const triggerTabChange = (index) => wrapper.findComponent(GlTabs).vm.$emit('input', index);
+  const triggerTabClick = (index) => wrapper.findAllComponents(GlTab).at(index).vm.$emit('click');
 
   const createComponent = ({ props = defaultProps } = {}) => {
     wrapper = extendedWrapper(
@@ -31,7 +33,6 @@ describe('Catalog Tabs', () => {
         propsData: {
           ...props,
         },
-        stubs: { GlTabs },
       }),
     );
   };
@@ -70,25 +71,37 @@ describe('Catalog Tabs', () => {
     describe('internal event tracking', () => {
       const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
-      it('tracks click_analytics_tab_on_ci_catalog when analytics tab is clicked', () => {
-        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+      describe('when analytics tab is clicked', () => {
+        let trackEventSpy;
 
-        triggerTabChange(2);
+        beforeEach(() => {
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
 
-        expect(trackEventSpy).toHaveBeenCalledWith(
-          'click_analytics_tab_on_ci_catalog',
-          {},
-          undefined,
-        );
+          triggerTabClick(2);
+        });
+
+        it('tracks click_analytics_tab_on_ci_catalog', () => {
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'click_analytics_tab_on_ci_catalog',
+            {},
+            undefined,
+          );
+        });
       });
 
-      it('does not track events when other tabs are clicked', () => {
-        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+      describe('when other tabs are clicked', () => {
+        let trackEventSpy;
 
-        triggerTabChange(0);
-        triggerTabChange(1);
+        beforeEach(() => {
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
 
-        expect(trackEventSpy).not.toHaveBeenCalled();
+          triggerTabClick(0);
+          triggerTabClick(1);
+        });
+
+        it('does not track events', () => {
+          expect(trackEventSpy).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -107,5 +120,26 @@ describe('Catalog Tabs', () => {
         });
       },
     );
+  });
+
+  describe('when the URL has a tab query parameter', () => {
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
+    beforeEach(() => {
+      setWindowLocation('?tab=analytics');
+      createComponent();
+    });
+
+    it('activates that tab', () => {
+      expect(wrapper.findComponent(GlTabs).props('value')).toBe(2);
+    });
+
+    it('does not track a tab click', () => {
+      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+      triggerTabChange(2);
+
+      expect(trackEventSpy).not.toHaveBeenCalled();
+    });
   });
 });

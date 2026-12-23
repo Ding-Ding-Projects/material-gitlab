@@ -11,12 +11,11 @@
 #
 # This matcher records queries inside the block and fails if any of them reference
 # one of those columns on `merge_request_diff_commits`. Use it on code paths that
-# the `mr_diff_commits_read_new_table` feature flag is meant to route away from the
-# old columns.
+# must stay off the old columns once the table is partitioned.
 #
 # Example:
 #
-#   expect { merge_request_diff.includes_any_commits?(['abc']) }
+#   expect { MergeRequestDiff.ids_including_any_commits([diff.id], ['abc'], project: project) }
 #     .not_to query_missing_diff_commit_columns
 #
 module MissingDiffCommitColumnsMatcher

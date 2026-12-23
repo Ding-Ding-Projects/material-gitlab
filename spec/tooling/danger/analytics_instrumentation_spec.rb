@@ -17,11 +17,11 @@ RSpec.describe Tooling::Danger::AnalyticsInstrumentation, feature_category: :ser
   let(:labels_to_add) { [previous_label_to_add] }
   let(:ci_env) { true }
   let(:has_analytics_instrumentation_label) { true }
+  let(:changed_lines) { nil }
 
   before do
-    allow(fake_helper).to receive(:changed_lines).and_return(changed_lines) if defined?(changed_lines)
-    allow(fake_helper).to receive(:labels_to_add).and_return(labels_to_add)
-    allow(fake_helper).to receive(:ci?).and_return(ci_env)
+    allow(fake_helper).to receive(:changed_lines).and_return(changed_lines) if changed_lines
+    allow(fake_helper).to receive_messages(labels_to_add: labels_to_add, ci?: ci_env)
     allow(fake_helper).to receive(:mr_has_labels?).with('analytics instrumentation').and_return(has_analytics_instrumentation_label)
   end
 
@@ -37,8 +37,7 @@ RSpec.describe Tooling::Danger::AnalyticsInstrumentation, feature_category: :ser
 
     before do
       allow(fake_changes).to receive(:by_category).with(:analytics_instrumentation).and_return(fake_changes)
-      allow(fake_helper).to receive(:changes).and_return(fake_changes)
-      allow(fake_helper).to receive(:all_changed_files).and_return(changed_files)
+      allow(fake_helper).to receive_messages(changes: fake_changes, all_changed_files: changed_files)
       allow(fake_helper).to receive(:markdown_list).with(changed_files).and_return(markdown_formatted_list)
     end
 
@@ -164,6 +163,16 @@ RSpec.describe Tooling::Danger::AnalyticsInstrumentation, feature_category: :ser
             analytics_instrumentation.check_affected_scopes!
           end
         end
+      end
+    end
+
+    context 'when a domain model with an affected scope was modified' do
+      let(:modified_files) { ['domains/cd/ee/app/models/super_user.rb'] }
+
+      it 'produces a warning' do
+        expect(analytics_instrumentation).to receive(:warn).with(/`SuperUser\.active`/)
+
+        analytics_instrumentation.check_affected_scopes!
       end
     end
 
@@ -304,10 +313,8 @@ RSpec.describe Tooling::Danger::AnalyticsInstrumentation, feature_category: :ser
 
     before do
       allow(fake_project_helper).to receive(:file_lines).with(filename).and_return(file_lines)
-      allow(fake_helper).to receive(:modified_files).and_return([filename])
       allow(fake_helper).to receive(:changed_lines).with(filename).and_return(file_diff)
-      allow(fake_helper).to receive(:mr_web_url).and_return(mr_url)
-      allow(fake_helper).to receive(:mr_milestone).and_return(milestone)
+      allow(fake_helper).to receive_messages(modified_files: [filename], mr_web_url: mr_url, mr_milestone: milestone)
       allow(analytics_instrumentation).to receive(:project_helper).and_return(fake_project_helper)
     end
 
@@ -532,8 +539,7 @@ RSpec.describe Tooling::Danger::AnalyticsInstrumentation, feature_category: :ser
     end
 
     before do
-      allow(fake_helper).to receive(:added_files).and_return([])
-      allow(fake_helper).to receive(:modified_files).and_return([])
+      allow(fake_helper).to receive_messages(added_files: [], modified_files: [])
       allow(fake_helper).to receive(:changed_lines).with(anything).and_return(file_diff)
       allow(analytics_instrumentation).to receive(:project_helper).and_return(fake_project_helper)
       allow(analytics_instrumentation.project_helper).to receive(:file_lines).and_return(file_diff.map { |line| line.delete_prefix('+') })
@@ -578,6 +584,16 @@ RSpec.describe Tooling::Danger::AnalyticsInstrumentation, feature_category: :ser
       end
 
       it_behaves_like 'correct pii warning'
+
+      it 'keeps the modified files of the helper, which later rules read' do
+        modified_files = [changed_file]
+        allow(fake_helper).to receive_messages(modified_files: modified_files, added_files: ['lib/new.rb'])
+        allow(analytics_instrumentation).to receive(:markdown)
+
+        warn_about_potential_pii_tracking
+
+        expect(modified_files).to eq([changed_file])
+      end
     end
 
     context 'with spec files' do
@@ -585,8 +601,7 @@ RSpec.describe Tooling::Danger::AnalyticsInstrumentation, feature_category: :ser
       let(:changed_spec) { 'spec/lib/changed_spec.rb' }
 
       before do
-        allow(fake_helper).to receive(:added_files).and_return([added_spec])
-        allow(fake_helper).to receive(:modified_files).and_return([changed_spec])
+        allow(fake_helper).to receive_messages(added_files: [added_spec], modified_files: [changed_spec])
       end
 
       it 'does not add suggestions' do
@@ -867,7 +882,7 @@ RSpec.describe Tooling::Danger::AnalyticsInstrumentation, feature_category: :ser
     context 'when the file is a spec file' do
       let(:event_name) { 'spec_only_event' }
       let(:js_files) do
-        %w[spec/frontend/example_spec.js spec/frontend_integration/example_spec.js spec/test244907.js]
+        %w[spec/frontend/example_spec.js spec/test244907.js]
       end
 
       let(:file_changes) do

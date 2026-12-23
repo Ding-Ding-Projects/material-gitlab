@@ -5,7 +5,7 @@ module Types
     graphql_name 'Date'
     description 'Date represented in ISO 8601'
 
-    def self.coerce_input(value, ctx)
+    def self.coerce_input(value, _ctx)
       return if value.nil?
 
       Date.iso8601(value)
@@ -13,7 +13,7 @@ module Types
       raise GraphQL::CoercionError, e.message
     end
 
-    def self.coerce_result(value, ctx)
+    def self.coerce_result(value, _ctx)
       return if value.nil?
 
       value.to_date.iso8601

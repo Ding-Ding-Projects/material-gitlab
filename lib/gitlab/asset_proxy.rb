@@ -8,7 +8,7 @@ module Gitlab
     class << self
       def proxy_url(url)
         return url unless Gitlab.config.asset_proxy.enabled
-        return url if asset_host_whitelisted?(url)
+        return url if asset_host_allowlisted?(url)
 
         "#{Gitlab.config.asset_proxy.url}/#{asset_url_hash(url)}/#{hexencode(url)}"
       rescue Addressable::URI::InvalidURIError
@@ -17,7 +17,7 @@ module Gitlab
 
       private
 
-      def asset_host_whitelisted?(url)
+      def asset_host_allowlisted?(url)
         parsed_url = Addressable::URI.parse(url)
 
         Gitlab.config.asset_proxy.domain_regexp&.match?(parsed_url.host)

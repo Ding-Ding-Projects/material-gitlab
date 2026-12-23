@@ -12,6 +12,10 @@ class ImportFailure < ApplicationRecord
   validates :external_identifiers, json_schema: { filename: "import_failure_external_identifiers" }
 
   scope :with_external_identifiers, -> { where.not(external_identifiers: {}) }
+  scope :with_source, ->(source) { where(source: source) }
+  scope :with_source_and_external_identifiers_including, ->(source, external_identifiers) {
+    where(source: source).where('external_identifiers @> ?', Gitlab::Json.dump(external_identifiers))
+  }
 
   # Returns any `import_failures` for relations that were unrecoverable errors or failed after
   # several retries. An import can be successful even if some relations failed to import correctly.
@@ -23,4 +27,16 @@ class ImportFailure < ApplicationRecord
   scope :failures_by_correlation_id, ->(correlation_id) {
     where(correlation_id_value: correlation_id).order(created_at: :desc)
   }
+
+  def self.counts_by_relation_and_exception
+    counts = Hash.new(0)
+
+    each_batch do |batch|
+      batch.where(retry_count: [nil, 0]).group(:relation_key, :exception_class).count.each do |key, count|
+        counts[key] += count
+      end
+    end
+
+    counts
+  end
 end

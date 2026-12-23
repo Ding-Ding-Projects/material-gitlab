@@ -43,10 +43,11 @@ module Mutations
       def resolve(**args)
         authorize!(current_user)
 
-        updated_ids = mark_all_todos_done(**args)
+        todos = Todo.id_in(mark_all_todos_done(**args)).with_entity_associations.to_a
+        ::Todos::AuthorizationPreloader.new(todos, current_user).execute
 
         {
-          todos: Todo.id_in(updated_ids),
+          todos: todos,
           errors: []
         }
       end
@@ -81,7 +82,8 @@ module Mutations
           group_id: args[:group_id],
           author_id: args[:author_id],
           action_id: args[:action],
-          project_id: args[:project_id]
+          project_id: args[:project_id],
+          organization_id: ::Gitlab::Organizations::Isolation.isolated_organization&.id
         }
       end
     end

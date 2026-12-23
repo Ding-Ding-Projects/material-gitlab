@@ -9,6 +9,8 @@ module Mutations
         include FindsProject
 
         authorize :create_pipeline_subscription
+        authorize_granular_token permissions: :create_pipeline_subscription,
+          boundary_argument: :project_path, boundary_type: :project
 
         argument :project_path, GraphQL::Types::String,
           required: true,
@@ -45,11 +47,12 @@ module Mutations
 
         def find_and_authorize_upstream_project!(upstream_path)
           upstream_project = find_object(upstream_path)
-          if upstream_project && current_user.can?(:subscribe_to_upstream_pipeline, upstream_project)
-            return upstream_project
+
+          unless upstream_project && Ability.allowed?(current_user, :subscribe_to_upstream_pipeline, upstream_project)
+            raise_resource_not_available_error!
           end
 
-          raise_resource_not_available_error!
+          upstream_project
         end
 
         def result(subscription: nil, errors: [])

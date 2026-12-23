@@ -22,4 +22,4 @@ const createHtmlNodeExtension = (tagName) =>
     },
   });
 
-export default tags.map(createHtmlNodeExtension);
+export default tags.map((tagName) => createHtmlNodeExtension(tagName));

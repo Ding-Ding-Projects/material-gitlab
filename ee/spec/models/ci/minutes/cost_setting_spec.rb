@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Ci::Minutes::CostSetting, feature_category: :hosted_runners do
   let_it_be(:runner) { create_default(:ci_runner, :instance) }
 
-  subject { described_class.new(runner: runner) }
+  subject(:cost_setting) { described_class.new(runner: runner) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:runner) }
@@ -20,15 +20,15 @@ RSpec.describe Ci::Minutes::CostSetting, feature_category: :hosted_runners do
     it { is_expected.to validate_numericality_of(:os_plan_factor) }
 
     context 'when the runner is shared' do
-      specify { expect(subject).to be_valid }
+      specify { expect(cost_setting).to be_valid }
     end
 
     context 'when the runner is not shared' do
       let(:runner) { build(:ci_runner, :project, :without_projects) }
 
       it 'is invalid' do
-        expect(subject).to be_invalid
-        expect(subject.errors.messages[:runner]).to include('must be shared')
+        expect(cost_setting).to be_invalid
+        expect(cost_setting.errors.messages[:runner]).to include('must be shared')
       end
     end
   end

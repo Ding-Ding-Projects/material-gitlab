@@ -7,7 +7,7 @@ module Gitlab
         module PipelineExecutionPolicies
           class EvaluatePolicies < Chain::Base
             # rubocop:disable Gitlab/NoCodeCoverageComment -- EE module is tested
-            # :nocov:
+            # simplecov:disable
             def perform!
               # to be overridden in EE
             end
@@ -15,7 +15,7 @@ module Gitlab
             def break?
               false # to be overridden in EE
             end
-            # :nocov:
+            # simplecov:enable
             # rubocop:enable Gitlab/NoCodeCoverageComment
           end
         end

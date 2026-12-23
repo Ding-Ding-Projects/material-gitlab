@@ -23,7 +23,7 @@ RSpec.describe ContainerRegistry::DeleteContainerRepositoryWorker, :aggregate_fa
       let(:tags_count) { 0 }
       let(:cleanup_tags_service_response) { { status: :success, original_size: 100, deleted_size: 0 } }
       let(:cleanup_tags_service_double) do
-        instance_double('Projects::ContainerRepository::CleanupTagsService', execute: cleanup_tags_service_response)
+        instance_double(Projects::ContainerRepository::CleanupTagsService, execute: cleanup_tags_service_response)
       end
 
       before do

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Créez un utilisateur, un groupe et un schéma d'autorisations Jira pour authentifier l'intégration des tickets Jira dans GitLab."
 title: 'Tutoriel : créer des identifiants Jira'
 ---

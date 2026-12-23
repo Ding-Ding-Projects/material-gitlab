@@ -10,6 +10,11 @@ module Mutations
         include Mutations::ResolvesNamespace
 
         authorize :update_work_item_type_visibility
+        authorize_granular_token permissions: :update_work_item_type_visibility,
+          boundaries: [
+            { boundary_argument: :full_path, boundary_type: :project },
+            { boundary_argument: :full_path, boundary_type: :group }
+          ]
 
         argument :full_path, GraphQL::Types::ID,
           required: true,
@@ -38,7 +43,7 @@ module Mutations
 
           type_provider = provider(namespace)
           type = type_provider.find_by_id(work_item_type_id)
-          raise_resource_not_available_error! unless type && current_user.can?(:read_work_item_type, type)
+          raise_resource_not_available_error! unless type && Ability.allowed?(current_user, :read_work_item_type, type)
 
           result = ::WorkItems::TypesFramework::VisibilityUpdateService.new(
             namespace: namespace,

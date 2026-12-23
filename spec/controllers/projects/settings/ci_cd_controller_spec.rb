@@ -7,6 +7,29 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
   let_it_be_with_reload(:project) { create(:project, :allow_runner_registration_token, organization: current_organization) }
   let_it_be_with_reload(:project_auto_devops) { create(:project_auto_devops, project: project) }
 
+  context 'as a developer' do
+    before_all do
+      project.add_developer(user)
+    end
+
+    describe 'POST reset_cache' do
+      subject(:request) do
+        post :reset_cache, params: { namespace_id: project.namespace, project_id: project }, format: :json
+      end
+
+      before do
+        sign_in(user)
+        allow(ResetProjectCacheService).to receive_message_chain(:new, :execute).and_return(true)
+      end
+
+      it 'returns a success header' do
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
   context 'as a maintainer' do
     before do
       project.add_maintainer(user)
@@ -24,8 +47,6 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
 
       context 'when logged in as a maintainer' do
         before do
-          project.add_maintainer(user)
-
           allow(ResetProjectCacheService).to receive_message_chain(:new, :execute).and_return(true)
         end
 
@@ -142,12 +163,15 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
           context 'when the project repository is not empty' do
             let(:project) { create(:project, :repository, organization: current_organization) }
 
-            it 'displays a toast message' do
+            it 'displays a notice linking to the pipelines page' do
               allow(CreatePipelineWorker).to receive(:perform_async).with(project.id, user.id, project.default_branch, :web, any_args)
 
               request
 
-              expect(controller).to set_flash[:toast]
+              expect(controller).to set_flash[:notice]
+              expect(flash[:notice]).to include('A new Auto DevOps pipeline has been created.')
+              expect(flash[:notice]).to include(%(href="#{project_pipelines_path(project)}"))
+              expect(flash[:notice]).to include('View pipelines')
             end
 
             it 'queues a CreatePipelineWorker' do
@@ -312,10 +336,6 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
       end
 
       context 'when user is authorized to access this action' do
-        before do
-          project.add_maintainer(user)
-        end
-
         it 'returns a success header' do
           request
 
@@ -414,6 +434,15 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
         expect(response).to render_template(:show)
       end
 
+      it 'assigns the variable limit enforced for the project' do
+        stub_feature_flags(ci_variable_count_limit_override: false)
+        project.actual_limits.update!(project_ci_variables: 10, ci_project_variables_count: 5)
+
+        request
+
+        expect(assigns(:variable_limit)).to eq(5)
+      end
+
       context 'with CI/CD disabled' do
         before do
           project.project_feature.update_attribute(:builds_access_level, ProjectFeature::DISABLED)
@@ -477,9 +506,12 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
     end
 
     context 'as a guest' do
+      before_all do
+        project.add_guest(user)
+      end
+
       before do
         sign_in(user)
-        project.add_guest(user)
       end
 
       it 'returns not found' do
@@ -490,9 +522,12 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
     end
 
     context 'as a developer' do
+      before_all do
+        project.add_developer(user)
+      end
+
       before do
         sign_in(user)
-        project.add_developer(user)
       end
 
       it 'responds with 404' do
@@ -503,9 +538,12 @@ RSpec.describe Projects::Settings::CiCdController, feature_category: :continuous
     end
 
     context 'as a reporter' do
+      before_all do
+        project.add_reporter(user)
+      end
+
       before do
         sign_in(user)
-        project.add_reporter(user)
       end
 
       it 'responds with 404' do

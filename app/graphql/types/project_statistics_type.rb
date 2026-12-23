@@ -5,6 +5,7 @@ module Types
     graphql_name 'ProjectStatistics'
 
     authorize :read_statistics
+    authorize_granular_token parent_authorizes: :read_project
 
     field :commit_count, GraphQL::Types::Float, null: false,
       description: 'Commit count of the project.'

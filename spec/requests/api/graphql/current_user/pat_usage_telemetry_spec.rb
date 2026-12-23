@@ -13,7 +13,6 @@ RSpec.describe 'use_pat telemetry for GraphQL requests', :request_store, feature
 
   before do
     stub_feature_flags(track_api_request_from_personal_access_token: true)
-    stub_feature_flags(granular_personal_access_tokens: true)
   end
 
   context 'with a granular PAT that lacks the required permissions' do

@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab 15アップグレードノート
 ---
 
@@ -14,10 +14,10 @@ title: GitLab 15アップグレードノート
 
 {{< /details >}}
 
-このページでは、GitLab 15のマイナーバージョンとパッチバージョンのアップグレード情報を提供します。以下について手順を確認してください。
+このページでは、GitLab 15のマイナーバージョンとパッチバージョンのアップグレード情報を提供します。以下の条件を考慮して、各手順を確認してください:
 
 - お使いのインストールタイプ。
-- 現在のバージョンと移行先バージョン間のすべてのバージョン。
+- 現在のバージョンから移行先バージョンまでのすべてのバージョン。
 
 Helmチャートインストールに関する追加情報については、[Helmチャート6.0アップグレードノート](https://docs.gitlab.com/charts/releases/6_0/)を参照してください。
 
@@ -30,7 +30,7 @@ Helmチャートインストールに関する追加情報については、[Hel
 - **パッチリリース15.11.3以降にアップグレードしてください**。これにより、15.5.0以前のバージョンからアップグレードする際の[イシュー408304](https://gitlab.com/gitlab-org/gitlab/-/issues/408304)を回避できます。
 - 通常、PgBouncerを使用している環境では、バックアップ時に[`GITLAB_BACKUP_`をプレフィックスとする変数を設定してPgBouncerを回避する](../../administration/backup_restore/backup_gitlab.md#bypassing-pgbouncer)必要があります。ただし、[イシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/422163)により、`gitlab-backup`は、オーバーライドで定義された直接接続ではなく、PgBouncerを介して標準のデータベース接続を使用するため、データベースのバックアップは失敗します。回避策は、`pg_dump`を直接使用することです。
 
-  **影響を受けたリリース**:
+  **影響を受けるリリース**:
 
   | 影響を受けるマイナーリリース | 影響を受けるパッチリリース | 修正リリース |
   | ----------------------- | ----------------------- | -------- |
@@ -389,7 +389,7 @@ GitLab 15.11では、次の場合を除き、PostgreSQLは自動的に13.xにア
   リファレンスアーキテクチャでは、デフォルトとして引き続き10を使用します。これは、それぞれの構成に合わせて個別に設定されているためです。
 
   `max_concurrency`をすでに設定しているサイトには、この変更の影響はありません。[Sidekiqの並行処理設定の詳細については、こちらを参照してください](../../administration/sidekiq/extra_sidekiq_processes.md#concurrency)。
-- GitLab Runner 15.7.0では、CI/CDジョブに影響を与える破壊的な変更が導入されました: [ジョブファイル変数の展開を正しく処理するようになっています](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3613)。以前は、ジョブ定義変数が[ファイルタイプ変数](../../ci/variables/_index.md#use-file-type-cicd-variables)を参照している場合、その変数はファイル変数の値（ファイルの内容）に展開されていました。この動作は、通常のShell変数の展開ルールに従っていませんでした。また、ファイル変数とその内容が出力された場合、シークレットや機密情報が漏洩する可能性もありました。たとえば、echoコマンドで出力した場合などです。詳細については、[Understanding the file type variable expansion change in GitLab 15.7](https://about.gitlab.com/blog/impact-of-the-file-type-variable-change-15-7/)を参照してください。
+- GitLab Runner 15.7.0では、CI/CDジョブに影響を与える破壊的変更が導入されました: [ジョブファイル変数の展開を正しく処理するようになっています](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3613)。以前は、ジョブ定義変数が[ファイルタイプ変数](../../ci/variables/_index.md#use-file-type-cicd-variables)を参照している場合、その変数はファイル変数の値（ファイルの内容）に展開されていました。この動作は、通常のShell変数の展開ルールに従っていませんでした。また、ファイル変数とその内容が出力された場合、シークレットや機密情報が漏洩する可能性もありました。たとえば、echoコマンドで出力した場合などです。詳細については、[Understanding the file type variable expansion change in GitLab 15.7](https://about.gitlab.com/blog/impact-of-the-file-type-variable-change-15-7/)を参照してください。
 - Linuxパッケージ（Omnibus）の`no_proxy` [カスタム環境変数](https://docs.gitlab.com/omnibus/settings/environment-variables.md)が、GitLab 15.4.6に含まれる[cURLのバージョン](https://github.com/curl/curl/issues/10122)のバグにより、正しく動作しない可能性があります。この問題により、すべてのワイルドカードドメイン（`.example.com`など）が無視され、`no_proxy`変数にリストされている最後のものだけが例外となります。この問題を回避するには、ワイルドカードドメインをリストの最後に移動するか、[修正されたcURLを含む以降のバージョン](https://about.gitlab.com/releases/2023/01/09/security-release-gitlab-15-7-2-released/)にアップグレードしてください。
 - [GitLab 15.4で導入されたバグ](https://gitlab.com/gitlab-org/gitlab/-/issues/390155)が原因で、Gitaly Cluster (Praefect)内の1つ以上のGitリポジトリが[利用できない](../../administration/gitaly/praefect/recovery.md#unavailable-repositories)場合、影響を受けるGitaly Cluster (Praefect)内のすべてのプロジェクトまたはプロジェクトWikiリポジトリに対して、[リポジトリチェック](../../administration/repository_checks.md)と[Geoのレプリケーションおよび検証](../../administration/geo/_index.md)が停止します。このバグは、[GitLab 15.9.0で変更をリバート](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/110823)することにより修正されました。このバージョンにアップグレードする前に、「利用できない」リポジトリが存在しないか確認してください。詳細については、[このバグのイシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/390155)を参照してください。
 - セカンダリサイトからのLFSオブジェクトのクローン作成では、セカンダリが完全に同期されている場合でも、プライマリサイトからダウンロードされます。[詳細と回避策については、こちら](gitlab_16_changes.md#cloning-lfs-objects-from-secondary-site-downloads-from-the-primary-site)を参照してください。
@@ -887,7 +887,7 @@ GitLab 15.6では、[`omnibus-gitlab`パッケージに同梱されているPost
 
 {{< /details >}}
 
-- 15.1で、[Geoプロキシ](../../administration/geo/secondary_proxy/_index.md)が[異なるURLに対してデフォルトで有効になりました](https://gitlab.com/gitlab-org/gitlab/-/issues/346112)。これは破壊的な変更になる可能性があります。必要に応じて、[Geoプロキシを無効にする](../../administration/geo/secondary_proxy/_index.md#disable-secondary-site-http-proxying)ことができます。異なるURLでSAMLを使用している場合は、SAMLの設定およびIdentity Providerの設定を変更する必要があります。詳細については、[Geoにおけるシングルサインオン（SSO）のドキュメント](../../administration/geo/replication/single_sign_on.md)を参照してください。
+- 15.1で、[Geoプロキシ](../../administration/geo/secondary_proxy/_index.md)が[異なるURLに対してデフォルトで有効になりました](https://gitlab.com/gitlab-org/gitlab/-/issues/346112)。これは破壊的変更になる可能性があります。必要に応じて、[Geoプロキシを無効にする](../../administration/geo/secondary_proxy/_index.md#disable-secondary-site-http-proxying)ことができます。異なるURLでSAMLを使用している場合は、SAMLの設定およびIdentity Providerの設定を変更する必要があります。詳細については、[Geoにおけるシングルサインオン（SSO）のドキュメント](../../administration/geo/replication/single_sign_on.md)を参照してください。
 - LFS転送がセッションの途中でセカンダリサイトからプライマリサイトにリダイレクトされる場合があります。[詳細と回避策については、こちら](#lfs-transfers-redirect-to-primary-from-secondary-site-mid-session)を参照してください。
 - Geoセカンダリサイトで、オブジェクトストレージ内のLFSファイルが誤って削除される場合があります。[詳細と回避策については、こちら](#incorrect-object-storage-lfs-file-deletion-on-secondary-sites)を参照してください。
 - セカンダリサイトからのLFSオブジェクトのクローン作成では、セカンダリが完全に同期されている場合でも、プライマリサイトからダウンロードされます。[詳細と回避策については、こちら](gitlab_16_changes.md#cloning-lfs-objects-from-secondary-site-downloads-from-the-primary-site)を参照してください。
@@ -965,7 +965,7 @@ GitLab 15.6では、[`omnibus-gitlab`パッケージに同梱されているPost
      nginx['ssl_ciphers'] = "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:AES256-GCM-SHA384"
      ```
 
-  1. GitLabを再設定します。
+  1. GitLabを再設定します:
 
      ```shell
      sudo gitlab-ctl reconfigure

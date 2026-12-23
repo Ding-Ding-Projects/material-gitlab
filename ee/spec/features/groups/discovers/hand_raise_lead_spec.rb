@@ -10,7 +10,7 @@ RSpec.describe 'Groups > Discovers > Hand Raise Lead', :js, :saas, feature_categ
   let_it_be(:group) do
     create(
       :group_with_plan, plan: :ultimate_trial_plan,
-      trial_starts_on: Date.today, trial_ends_on: Date.tomorrow, owners: user
+      trial_starts_on: Date.current, trial_ends_on: Date.tomorrow, owners: user
     )
   end
 

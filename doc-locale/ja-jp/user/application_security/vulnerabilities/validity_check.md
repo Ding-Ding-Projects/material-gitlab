@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 有効性チェック
 ---
 
@@ -39,7 +39,7 @@ GitLabの整合性チェックは、アクセストークンなどのシーク�
 
 ## 整合性チェックを有効にする {#enable-validity-checks}
 
-前提要件: 
+前提条件: 
 
 - パイプラインのセキュリティスキャンが有効になっているプロジェクトが必要です。
 

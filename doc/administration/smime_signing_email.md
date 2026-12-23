@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Signing outgoing email with S/MIME
 description: Configure S/MIME for outgoing email.
 ---
@@ -18,7 +18,7 @@ security.
 
 Be aware that S/MIME certificates and TLS/SSL certificates are not the
 same and are used for different purposes: TLS creates a secure channel, whereas
-S/MIME signs and/or encrypts the message itself
+S/MIME signs and/or encrypts the message itself.
 
 ## Enable S/MIME signing
 

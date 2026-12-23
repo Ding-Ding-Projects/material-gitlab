@@ -30,7 +30,7 @@ RSpec.describe 'SecurityTrainingUpdate', feature_category: :vulnerability_manage
   let(:is_primary) { false }
 
   shared_examples 'it creates a training on the project' do |expected_is_primary:|
-    example do
+    example 'creates a training for the given provider with the expected is_primary value' do
       aggregate_failures do
         expect(project.security_trainings.count).to eq 0
         post_graphql_mutation(mutation, current_user: current_user)
@@ -51,7 +51,13 @@ RSpec.describe 'SecurityTrainingUpdate', feature_category: :vulnerability_manage
 
   context 'when the user has permission' do
     before_all do
-      project.add_developer(current_user)
+      project.add_maintainer(current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_setting do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
     context 'when is_enabled is true' do

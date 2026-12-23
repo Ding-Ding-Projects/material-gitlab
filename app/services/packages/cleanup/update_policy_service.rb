@@ -23,11 +23,17 @@ module Packages
       strong_memoize_attr :policy
 
       def allowed?
-        can?(current_user, :admin_package, project)
+        Ability.allowed?(current_user, :admin_package, project)
       end
 
       def policy_params
-        params.slice(*ALLOWED_ATTRIBUTES)
+        params.slice(*allowed_attributes)
+      end
+
+      def allowed_attributes
+        return ALLOWED_ATTRIBUTES unless Feature.enabled?(:packages_cleanup_delete_generic_not_downloaded, project)
+
+        ALLOWED_ATTRIBUTES + %i[delete_generic_packages_not_downloaded_in_days]
       end
     end
   end

@@ -137,8 +137,7 @@ RSpec.describe GitlabSubscriptions::UserAddOnAssignment, feature_category: :seat
 
       context 'when the assignment is for a non-gitlab duo add on' do
         it 'is not included in the scope' do
-          add_on = create(:gitlab_subscription_add_on).tap { |add_on| add_on.update_column(:name, -1) }
-          purchase = create(:gitlab_subscription_add_on_purchase, add_on: add_on)
+          purchase = create(:gitlab_subscription_add_on_purchase, :secrets_manager)
           create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: purchase)
 
           expect(scope_result).to be_empty

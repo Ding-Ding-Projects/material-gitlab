@@ -21,9 +21,9 @@ module EE
       include ProductAnalyticsHelpers
       include ::Ai::CustomizablePermission
       include ::Elastic::ApplicationVersionedSearch
+      include ::GitlabSubscriptions::Billing::Group
 
       ALLOWED_ACTIONS_TO_USE_FILTERING_OPTIMIZATION = [:read_epic, :read_confidential_epic, :read_work_item, :read_confidential_issues].freeze
-      EPIC_BATCH_SIZE = 500
 
       self.reactive_cache_work_type = :no_dependency
       self.reactive_cache_refresh_interval = 10.minutes
@@ -38,6 +38,12 @@ module EE
       has_one :saml_provider
       has_many :ip_restrictions, autosave: true
       has_many :protected_environments, inverse_of: :group
+
+      # Reassigns this group's sole-approver rules rather than blocking
+      # destroy, which would let a hostile Guest permanently lock the
+      # group by making it a rule's sole approver.
+      before_destroy :reassign_protected_environment_approval_rules
+
       has_one :insight, foreign_key: :namespace_id
       has_one :value_stream_dashboard_aggregation, class_name: 'Analytics::ValueStreamDashboard::Aggregation', foreign_key: :namespace_id
       accepts_nested_attributes_for :insight, allow_destroy: true
@@ -69,10 +75,6 @@ module EE
       has_many :scim_identities, class_name: 'GroupScimIdentity'
       has_one :scim_auth_access_token, class_name: 'GroupScimAuthAccessToken'
 
-      # We cannot simply set `has_many :audit_events, as: :entity, dependent: :destroy`
-      # here since Group inherits from Namespace, the entity_type would be set to `Namespace`.
-      has_many :audit_events, -> { where(entity_type: ::Group.name) }, foreign_key: 'entity_id'
-
       has_many :managed_users, class_name: 'User', foreign_key: 'managing_group_id', inverse_of: :managing_group
       has_many :enterprise_user_details, class_name: 'UserDetail', foreign_key: 'enterprise_group_id', inverse_of: :enterprise_group
       has_many :enterprise_users, through: :enterprise_user_details, source: :user
@@ -96,12 +98,12 @@ module EE
       has_many :v2_approval_rules_groups, class_name: 'MergeRequests::ApprovalRulesGroup', inverse_of: :group
       has_many :v2_approval_rules, through: :v2_approval_rules_groups, class_name: 'MergeRequests::ApprovalRule', source: :approval_rule
 
-      has_many :subscription_seat_assignments, class_name: 'GitlabSubscriptions::SeatAssignment', foreign_key: :namespace_id
+      has_many :subscription_seat_assignments, class_name: '::GitlabSubscriptions::SeatAssignment', foreign_key: :namespace_id
 
       has_many :analyzer_group_statuses, class_name: 'Security::AnalyzerNamespaceStatus', foreign_key: :namespace_id, inverse_of: :namespace
       has_many :security_scan_profiles, class_name: 'Security::ScanProfile', foreign_key: :namespace_id, inverse_of: :namespace
       has_many :ai_feature_settings, class_name: 'Ai::ModelSelection::NamespaceFeatureSetting', foreign_key: :namespace_id, inverse_of: :namespace
-      has_many :configured_ai_catalog_items, class_name: '::Ai::Catalog::ItemConsumer', inverse_of: :group
+      has_many :ai_catalog_item_consumers, class_name: '::Ai::Catalog::ItemConsumer', inverse_of: :group
 
       has_one :secrets_manager, class_name: '::SecretsManagement::GroupSecretsManager', inverse_of: :group
       has_many :group_secret_rotation_infos, class_name: '::SecretsManagement::GroupSecretRotationInfo', inverse_of: :group
@@ -118,9 +120,12 @@ module EE
       delegate :duo_availability, :duo_availability=, to: :namespace_settings
       delegate :duo_remote_flows_availability, :duo_remote_flows_availability=, to: :namespace_settings
       delegate :duo_foundational_flows_availability, :duo_foundational_flows_availability=, to: :namespace_settings
+      delegate :duo_scheduled_triggers_availability, :duo_scheduled_triggers_availability=, to: :namespace_settings
+      delegate :duo_code_suggestions_availability, :duo_code_suggestions_availability=, to: :namespace_settings
       delegate :duo_custom_agents_availability, :duo_custom_agents_availability=, to: :namespace_settings
       delegate :duo_custom_flows_availability, :duo_custom_flows_availability=, to: :namespace_settings
       delegate :tool_approval_for_session_availability, :tool_approval_for_session_availability=, to: :namespace_settings
+      delegate :duo_auto_mode_availability, :duo_auto_mode_availability=, to: :namespace_settings
       delegate :experiment_settings_allowed?, :prompt_cache_settings_allowed?, to: :namespace_settings
       delegate :user_cap_enabled?, to: :namespace_settings
 
@@ -148,30 +153,15 @@ module EE
       delegate :disable_invite_members, :disable_invite_members=, to: :namespace_settings
       delegate :disable_invite_members?, to: :namespace_settings
 
+      delegate :mcp_server_enabled, :mcp_server_enabled=, to: :namespace_settings, allow_nil: true
+
       # Use +checked_file_template_project+ instead, which implements important
       # visibility checks
       private :file_template_project
 
-      # TODO: Remove these virtual accessors in 19.2 when the columns are dropped
-      # from namespaces. They delegate reads/writes to namespace_template_settings
-      # while keeping the controller/service/API layer unchanged.
-      def file_template_project_id
-        namespace_template_setting&.file_template_project_id
-      end
-
-      def file_template_project_id=(value)
-        setting = namespace_template_setting || build_namespace_template_setting
-        setting.file_template_project_id = value
-      end
-
-      def custom_project_templates_group_id
-        namespace_template_setting&.custom_project_templates_group_id
-      end
-
-      def custom_project_templates_group_id=(value)
-        setting = namespace_template_setting || build_namespace_template_setting
-        setting.custom_project_templates_group_id = value
-      end
+      # Set in batch by Search::Elastic::References::Group.preload_indexing_data, so
+      # serializing a batch does not walk the hierarchy once per record.
+      attr_accessor :elastic_active
 
       scope :preload_indexing_data, -> {
         preload(
@@ -188,13 +178,31 @@ module EE
       validates :repository_size_limit,
         numericality: { only_integer: true, greater_than_or_equal_to: 0, allow_nil: true }
 
-      validates :max_personal_access_token_lifetime,
-        allow_blank: true,
-        numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: :max_auth_lifetime }
-
       scope :with_saml_provider, -> { preload(:saml_provider) }
       scope :with_saml_group_links, -> { joins(:saml_group_links) }
+      scope :with_mcp_server_enabled, -> do
+        joins(:namespace_settings).where(namespace_settings: { mcp_server_enabled: true })
+      end
       scope :with_knowledge_graph_enabled_namespace, -> { joins(:knowledge_graph_enabled_namespace) }
+      scope :with_knowledge_graph_excluded_namespace, -> do
+        joins(:knowledge_graph_excluded_namespace).ordered_by_name
+      end
+      scope :root_namespaces_without_knowledge_graph_enabled_namespace, -> do
+        top_level.left_outer_joins(:knowledge_graph_enabled_namespace)
+          .left_outer_joins(:knowledge_graph_excluded_namespace)
+          .where(knowledge_graph_enabled_namespace: { root_namespace_id: nil })
+          .where(knowledge_graph_excluded_namespace: { root_namespace_id: nil })
+      end
+
+      # Duo Agent Platform is on unless the top-level group turned it off, so only explicit opt-outs are excluded.
+      scope :with_duo_agent_platform_enabled, -> do
+        disabled_root_settings = ::Ai::NamespaceSetting
+          .feature_settings_where(duo_agent_platform_enabled: false)
+          .where('namespace_ai_settings.namespace_id = namespaces.traversal_ids[1]')
+          .select(1)
+
+        where('NOT EXISTS (?)', disabled_root_settings)
+      end
 
       scope :where_group_links_with_provider, ->(provider) do
         joins(:ldap_group_links).where(ldap_group_links: { provider: provider })
@@ -235,8 +243,6 @@ module EE
           })
       end
 
-      scope :with_no_pat_expiry_policy, -> { where(max_personal_access_token_lifetime: nil) }
-
       scope :with_project_templates, -> {
         joins(:namespace_template_setting).merge(::Namespaces::TemplateSetting.with_custom_project_templates)
       }
@@ -266,10 +272,6 @@ module EE
 
       scope :user_is_member, ->(user) { id_in(user.authorized_groups(with_minimal_access: false)) }
 
-      scope :with_trial_started_on, ->(date) do
-        left_joins(:gitlab_subscription).where(gitlab_subscriptions: { trial: true, trial_starts_on: date })
-      end
-
       scope :by_repository_storage, ->(storage) do
         joins(group_wiki_repository: :shard).where(shards: { name: storage })
       end
@@ -278,7 +280,7 @@ module EE
 
       scope :with_duo_template_project, -> {
         joins(:namespace_template_setting)
-          .includes(namespace_template_setting: :duo_template_project)
+          .includes(namespace_template_setting: { duo_template_project: :namespace })
           .where.not(namespace_template_settings: { duo_template_project_id: nil })
       }
 
@@ -323,17 +325,6 @@ module EE
         end
       end
 
-      def max_auth_lifetime
-        # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/153876#note_2099583889 for no actor discussion
-        # rubocop:disable Gitlab/FeatureFlagWithoutActor -- Unable to reliably find actor from Group or PAT usages
-        if ::Feature.enabled?(:buffered_token_expiration_limit)
-          400
-        else
-          365
-        end
-        # rubocop:enable Gitlab/FeatureFlagWithoutActor
-      end
-
       def enforced_group_managed_accounts?
         !!saml_provider&.enforced_group_managed_accounts?
       end
@@ -356,17 +347,16 @@ module EE
       licensed_feature_available?(:group_saved_replies)
     end
 
-    override :mcp_server_setting_available?
-    def mcp_server_setting_available?
-      root? &&
-        ::Gitlab::Saas.feature_available?(:mcp_server_saas_only)
+    # Availability of the group "Secure" settings section (page + sidebar link).
+    def secure_settings_available?
+      dependency_firewall_setting_available? ||
+        ::SecretsManagement::Availability.namespace_configurable?(self) ||
+        ai_governance_setting_available?
     end
 
-    # Availability of the group "Secure" settings section (page + sidebar link).
-    # Currently the dependency firewall is its only setting; Secrets Manager will
-    # extend this (e.g. `|| secrets_manager_setting_available?`).
-    def secure_settings_available?
-      dependency_firewall_setting_available?
+    # Not limited to root groups, because subgroups can override the inherited value.
+    def ai_governance_setting_available? # rubocop:disable Gitlab/OmniscientClassMethods -- Kept beside the other Secure settings availability checks that secure_settings_available? combines.
+      ::Feature.enabled?(:ai_governance_settings_page, root_ancestor, type: :wip)
     end
 
     def dependency_firewall_setting_available?
@@ -379,18 +369,15 @@ module EE
         root_ancestor.has_active_gitlab_credits_add_on?
     end
 
-    # The experiment is a top-level-group feature: it must never surface on
-    # sub-groups or projects. available? gates the settings toggle; active?
-    # additionally requires the group to have opted in.
     def policy_store_experiment_available?
-      root? &&
-        ::Feature.enabled?(:security_policies_v2, self) &&
+      ::Govern::PolicyPlatform.available? &&
         ::Gitlab::CurrentSettings.policy_store_experiment_enabled? &&
-        licensed_feature_available?(:security_orchestration_policies)
+        ::Feature.enabled?(:security_policies_v2, root_ancestor) &&
+        ::Security::PolicyAvailability.available?(self, :security_orchestration_policies)
     end
 
     def policy_store_experiment_active?
-      policy_store_experiment_available? && policy_store_experiment_enabled?
+      policy_store_experiment_available? && root_ancestor.policy_store_experiment_enabled?
     end
 
     def licensed_duo_core_features_available?
@@ -410,21 +397,14 @@ module EE
         licensed_feature_available?(:epics)
     end
 
-    def ai_review_merge_request_allowed?(user)
-      ::Ai::DuoCodeReview.enabled?(user: user, container: self)
-    end
-
-    def project_epics_enabled?
-      licensed_feature_available?(:epics) &&
-        feature_flag_enabled_for_self_or_ancestor?(:project_work_item_epics, type: :beta)
-    end
-
     class_methods do
       def groups_user_can(groups, user, action, same_root: false)
         # If :use_traversal_ids is enabled we can use filter optmization
         # to skip some permission check queries in group descendants.
-        if same_root && can_use_epics_filtering_optimization?(groups, action)
-          filter_groups_user_can(groups: groups, user: user, action: action)
+        hierarchy_group = hierarchy_group_for_filtering_optimization(groups, action) if same_root
+
+        if hierarchy_group
+          filter_groups_user_can(groups: groups, user: user, action: action, hierarchy_group: hierarchy_group)
         else
           groups = ::Gitlab::GroupPlansPreloader.new.preload(groups)
 
@@ -432,18 +412,14 @@ module EE
           # preset root_ancestor for all of them to avoid an additional SQL query
           # done for each group permission check:
           # https://gitlab.com/gitlab-org/gitlab/issues/11539
-          preset_root_ancestor_for(groups) if same_root
+          ::Namespaces::Preloaders::SameRootAncestorPreloader.new(groups).execute if same_root
 
           super
         end
       end
 
       def can_use_epics_filtering_optimization?(groups, action)
-        return false unless ALLOWED_ACTIONS_TO_USE_FILTERING_OPTIMIZATION.include?(action)
-
-        return false unless groups.any?
-
-        groups.first.use_traversal_ids?
+        hierarchy_group_for_filtering_optimization(groups, action).present?
       end
 
       # Manually preloads saml_providers, which cannot be done in AR, since the
@@ -460,7 +436,7 @@ module EE
       end
 
       def with_api_scopes
-        super()
+        super
           .preload(
             :ldap_group_links,
             :saml_group_links,
@@ -469,6 +445,21 @@ module EE
       end
 
       private
+
+      def hierarchy_group_for_filtering_optimization(groups, action) # rubocop:disable Gitlab/OmniscientClassMethods -- Private helper that shares one lookup between groups_user_can and can_use_epics_filtering_optimization?.
+        return unless ALLOWED_ACTIONS_TO_USE_FILTERING_OPTIMIZATION.include?(action)
+
+        # Any group answers this, so skip the ordering of `first`. The materialized CTE stops
+        # the planner from walking an unrelated index to find one row of a large hierarchy.
+        group =
+          if groups.is_a?(ActiveRecord::Relation)
+            groups.as_cte(:hierarchy_groups).apply_to(::Group.all).take
+          else
+            groups.first
+          end
+
+        group if group&.use_traversal_ids?
+      end
 
       # Used when all groups that user is fetching epics (or work item epics) for belongs to the same hierarchy.
       # It prevents doing one query to check user access for each group which causes
@@ -482,10 +473,9 @@ module EE
       #  1 to get public/internal groups within the hierarchy
       #
       # More information at https://gitlab.com/gitlab-org/gitlab/-/issues/367868#note_1027151497
-      def filter_groups_user_can(groups:, user:, action:)
-        top_level_group = groups.first&.root_ancestor
+      def filter_groups_user_can(groups:, user:, action:, hierarchy_group:)
+        top_level_group = hierarchy_group.root_ancestor
 
-        return ::Group.none unless top_level_group
         return ::Group.none unless top_level_group.feature_available?(:epics)
 
         access_level =
@@ -495,9 +485,12 @@ module EE
             ::Gitlab::Access::GUEST
           end
 
+        # Looked up once: each call runs a pg_catalog query.
+        traversal_ids_type = ::Namespace.traversal_ids_type
+
         queries_for_union = [
-          hierarchy_group_ids_authorized_by_membership(user, top_level_group, access_level),
-          hierarchy_group_ids_authorized_by_share(user, groups, access_level)
+          hierarchy_group_ids_authorized_by_membership(user, top_level_group, access_level, traversal_ids_type),
+          hierarchy_group_ids_authorized_by_share(user, groups, access_level, traversal_ids_type)
         ]
 
         if [:read_epic, :read_work_item].include?(action)
@@ -505,7 +498,9 @@ module EE
 
           # Gets public and internal groups
           # Not needed if top level group is private
-          queries_for_union << top_level_group.self_and_descendants.not_private.select(:id) unless top_level_group.private?
+          unless top_level_group.private?
+            queries_for_union << top_level_group.self_and_descendants.not_private.select(:id)
+          end
         end
 
         group_ids_union = ::Gitlab::SQL::Union.new(queries_for_union)
@@ -513,8 +508,8 @@ module EE
         where(id: groups.select(:id)).where("id IN (#{group_ids_union.to_sql})") # rubocop:disable GitlabSecurity/SqlInjection
       end
 
-      def hierarchy_group_ids_authorized_by_membership(user, hierarchy_parent, access_level)
-        where('traversal_ids && ARRAY(?)',
+      def hierarchy_group_ids_authorized_by_membership(user, hierarchy_parent, access_level, traversal_ids_type)
+        where("traversal_ids && ARRAY(?)::#{traversal_ids_type}",
           hierarchy_parent.members_with_descendants
             .where('access_level >= ?', access_level)
             .where(user: user)
@@ -522,8 +517,8 @@ module EE
         ).select(:id)
       end
 
-      def hierarchy_group_ids_authorized_by_share(user, groups_hierarchy, access_level)
-        where("traversal_ids && ARRAY(?)::#{::Namespace.traversal_ids_type}",
+      def hierarchy_group_ids_authorized_by_share(user, groups_hierarchy, access_level, traversal_ids_type)
+        where("traversal_ids && ARRAY(?)::#{traversal_ids_type}",
           ::GroupGroupLink
             .where(shared_group_id: groups_hierarchy.select(:id))
             .where('group_access >= ?', access_level)
@@ -557,10 +552,6 @@ module EE
       return if allowed_email_domains.empty?
 
       allowed_email_domains.domain_names.join(",")
-    end
-
-    def human_ldap_access
-      ::Gitlab::Access.options_with_owner.key(ldap_access)
     end
 
     # NOTE: Backwards compatibility with old ldap situation
@@ -606,14 +597,24 @@ module EE
       feature_available?(:saml_group_sync) && root_ancestor.saml_enabled?
     end
 
+    # Groups enforce the membership lock through GroupPolicy, so membership_locked? is false and no group is
+    # locked here. Defined so any member source can be asked; a future group lock then denies by default.
+    def membership_locked_for?(_actor, service_account:) # rubocop:disable Lint/UnusedMethodArgument, Gitlab/OmniscientClassMethods -- Same signature as Project#membership_locked_for?; security fix, kept beside membership_lock.
+      membership_locked?
+    end
+
+    # Whether the instance-wide LDAP/SAML membership lock applies to this group. Mirrors the GroupPolicy
+    # lock rules: the SAML lock needs SAML group sync to be available (licensed and SAML configured).
+    def instance_membership_lock_applies? # rubocop:disable Gitlab/OmniscientClassMethods -- Security fix, kept beside membership_lock.
+      return true if ::Gitlab::CurrentSettings.lock_memberships_to_ldap?
+
+      ::Gitlab::CurrentSettings.lock_memberships_to_saml? && saml_group_sync_available?
+    end
+
     def group_saml_enabled?
       return false unless saml_provider && ::Gitlab::Auth::GroupSaml::Config.enabled?
 
       saml_provider.persisted? && saml_provider.enabled?
-    end
-
-    def saml_group_links_exists?
-      saml_group_links.exists?
     end
 
     def global_saml_enabled?
@@ -633,17 +634,8 @@ module EE
       feature_available?(:multiple_group_issue_boards)
     end
 
-    def group_project_template_available?
-      feature_available?(:group_project_templates)
-    end
-
     def scoped_variables_available?
       feature_available?(:group_scoped_ci_variables)
-    end
-
-    def first_non_empty_project
-      all_children_projects = self.projects_for_group_and_its_subgroups_without_deleted
-      all_children_projects.detect { |project| !project.empty_repo? }
     end
 
     def root_ancestor_ip_restrictions
@@ -675,8 +667,8 @@ module EE
     def checked_file_template_project
       project = namespace_template_setting&.file_template_project
 
-      return unless project && (
-          project_ids.include?(project.id) || shared_project_ids.include?(project.id))
+      return unless project
+      return unless project_ids.include?(project.id) || shared_project_ids.include?(project.id)
 
       # The license check would normally be the cheapest to perform, so would
       # come first. In this case, the method is carefully designed to perform
@@ -714,35 +706,9 @@ module EE
       end
     end
 
-    override :billable_members_count
-    def billable_members_count(requested_hosted_plan = nil)
-      billable_ids = billed_user_ids(requested_hosted_plan)
-
-      billable_ids[:user_ids].count
-    end
-
-    # For now, we are not billing for members with a Guest role for subscriptions
-    # with a Gold/Ultimate plan. The other plans will treat Guest members as a regular member
-    # for billing purposes.
-    #
-    # For the user_ids key, we are plucking the user_ids from the "Members" table in an array and
-    # converting the array of user_ids to a Set which will have unique user_ids.
-    override :billed_user_ids
-    def billed_user_ids(requested_hosted_plan = nil)
-      exclude_guests?(requested_hosted_plan) ? billed_user_ids_excluding_guests : billed_user_ids_including_guests
-    end
-
     override :supports_events?
     def supports_events?
       feature_available?(:epics)
-    end
-
-    override :exclude_guests?
-    def exclude_guests?(requested_hosted_plan = nil)
-      (
-        [actual_plan_name, requested_hosted_plan] &
-          [::Plan::GOLD, ::Plan::ULTIMATE, ::Plan::ULTIMATE_TRIAL]
-      ).any?
     end
 
     def vulnerabilities
@@ -751,10 +717,6 @@ module EE
 
     def vulnerability_reads
       ::Vulnerabilities::Read.by_group(self)
-    end
-
-    def next_traversal_ids
-      traversal_ids.dup.tap { |ids| ids[-1] += 1 }
     end
 
     def vulnerability_scanners
@@ -767,24 +729,6 @@ module EE
 
     def vulnerability_namespace_statistic
       super || build_vulnerability_namespace_statistic
-    end
-
-    def max_personal_access_token_lifetime_from_now
-      if max_personal_access_token_lifetime.present?
-        Date.current + max_personal_access_token_lifetime
-      else
-        ::Gitlab::CurrentSettings.max_personal_access_token_lifetime_from_now
-      end
-    end
-
-    def personal_access_token_expiration_policy_available?
-      enforced_group_managed_accounts? && License.feature_available?(:personal_access_token_expiration_policy)
-    end
-
-    def update_personal_access_tokens_lifetime
-      return unless max_personal_access_token_lifetime.present? && personal_access_token_expiration_policy_available?
-
-      ::PersonalAccessTokens::Groups::UpdateLifetimeService.new(self).execute
     end
 
     def predefined_push_rule
@@ -800,7 +744,7 @@ module EE
     end
 
     def owners_emails
-      self.pluck_member_user(:email, filters: { access_level: ::GroupMember::OWNER })
+      pluck_member_user(:email, filters: { access_level: ::GroupMember::OWNER })
     end
 
     # this method will be delegated to namespace_settings, but as we need to wait till
@@ -821,7 +765,7 @@ module EE
     end
 
     override :member?
-    def member?(user, min_access_level = minimal_member_access_level)
+    def member?(user, min_access_level = minimal_member_access_level, only_concrete_membership: false)
       return false unless user
 
       return super unless min_access_level == ::Gitlab::Access::MINIMAL_ACCESS
@@ -857,7 +801,7 @@ module EE
 
     override :roles_user_can_assign
     def roles_user_can_assign(current_user, roles = access_level_roles)
-      super(current_user, roles)
+      super
     end
 
     override :users_count
@@ -865,19 +809,6 @@ module EE
       return all_group_members.count if minimal_access_role_allowed?
 
       members.count
-    end
-
-    # Unlike CE, members with the Minimal Access role are included, so that
-    # changes to a group's 2FA settings also recalculate their cached
-    # `users.require_two_factor_authentication_from_group` value
-    override :hierarchy_members
-    def hierarchy_members
-      ::GroupMember
-        .left_join_users
-        .where(users: { state: 'active' })
-        .without_invites_and_requests(minimal_access: true)
-        .reorder(nil)
-        .where(source_id: self_and_hierarchy.without_order.select(:id))
     end
 
     def releases_count
@@ -951,7 +882,7 @@ module EE
 
     def shared_externally?
       strong_memoize(:shared_externally) do
-        internal_groups = self.self_and_descendants
+        internal_groups = self_and_descendants
 
         group_links = self.class.invited_groups_in_groups_for_hierarchy(self)
                           .where.not(group_group_links: { shared_with_group_id: internal_groups })
@@ -969,11 +900,11 @@ module EE
       # this is a side-effect free version of checking if a namespace
       # is on a free plan or has no plan - see https://gitlab.com/gitlab-org/gitlab/-/merge_requests/80839#note_851566461
       strong_memoize(:has_free_or_no_subscription) do
-        subscription = root_ancestor.gitlab_subscription
+        subscription = root_ancestor.actual_gitlab_subscription
 
         # there is a chance that subscriptions do not have a plan https://gitlab.com/gitlab-org/gitlab/-/merge_requests/81432#note_858514873
         if subscription&.plan_name
-          subscription.plan_name == ::Plan::FREE
+          subscription.plan_name == ::GitlabSubscriptions::SystemDefined::Plan::FREE
         else
           true
         end
@@ -983,9 +914,7 @@ module EE
     override :capacity_left_for_user?
     def capacity_left_for_user?(user)
       return true unless user_cap_available?
-      # Bots do not take up a billable seat
-      return true if user&.bot?
-      return true if ::Member.in_hierarchy(root_ancestor).with_user(user).with_state(:active).exists?
+      return true if user_exempt_from_cap?(user)
 
       !user_cap_reached?
     end
@@ -995,88 +924,6 @@ module EE
     end
 
     # Members belonging directly to Group or its subgroups
-    def billed_group_users(exclude_guests: false)
-      members = billed_group_members(exclude_guests: exclude_guests)
-      billed_users_from_members(members)
-    end
-
-    def billed_group_members(exclude_guests: false)
-      members = ::GroupMember.active_without_invites_and_requests.where(
-        source_id: self_and_descendants
-      )
-      members = members.with_elevated_guests if exclude_guests
-
-      members.not_banned_in(root_ancestor)
-    end
-
-    # Members belonging directly to Projects within Group or Projects within subgroups
-    def billed_project_users(exclude_guests: false)
-      members = billed_project_members(exclude_guests: exclude_guests, select: [:user_id])
-      billed_users_from_members(members, merge_condition: ::User.with_state(:active))
-        .allow_cross_joins_across_databases(url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/417464')
-    end
-
-    def billed_project_members(exclude_guests: false, select: [])
-      members = ::ProjectMember.without_invites_and_requests
-        .where(source_id: ::Project.joins(:group).where(namespace: self_and_descendants))
-        .not_banned_in(root_ancestor)
-
-      if exclude_guests
-        billed_elevated_guest_custom_roles_in_group_hierarchy = ::MemberRole.occupies_seat
-          .by_namespace(self_and_descendants)
-          .select(:id)
-
-        billed_custom_role_members = ::ProjectMember.without_invites_and_requests
-          .with_member_role_id(billed_elevated_guest_custom_roles_in_group_hierarchy)
-          .not_banned_in(root_ancestor)
-
-        ::Member.from_union([members.non_guests.select(select), billed_custom_role_members.select(select)])
-      else
-        members
-      end
-    end
-
-    # Members belonging to Groups invited to collaborate with Groups and Subgroups
-    def billed_shared_group_users(exclude_guests: false)
-      members = billed_shared_group_members(exclude_guests: exclude_guests)
-      billed_users_from_members(members)
-    end
-
-    def billed_shared_group_members(exclude_guests: false)
-      groups = self.class.invited_groups_in_groups_for_hierarchy(self, exclude_guests)
-
-      # gets all billable members from group-invites with access_level > GUEST
-      members = invited_or_shared_group_members(groups, exclude_guests: exclude_guests)
-
-      # gets all billable members from group-invites with access_level = GUEST + custom_role
-      members_with_custom_role = billed_shared_guest_group_members_with_custom_role(exclude_guests: exclude_guests)
-
-      # merge both and return
-      # see acceptance criteria - https://gitlab.com/gitlab-org/gitlab/-/issues/443369#note_2045035173
-      ::GroupMember.from_union([members, members_with_custom_role]).not_banned_in(root_ancestor)
-    end
-
-    def billed_shared_guest_group_members_with_custom_role(exclude_guests: false)
-      return ::GroupMember.none unless exclude_guests
-
-      # invited groups that have access_level = GUEST + custom_role
-      groups = self.class.invited_groups_with_guest_member_role(self)
-
-      # get all members from those invited groups that have
-      # access_level = GUEST + custom_role (that has occupies_seat = TRUE)
-      members_with_elevating_guest_member_role(groups)
-    end
-
-    # Members belonging to Groups invited to collaborate with Projects
-    def billed_invited_group_to_project_users(exclude_guests: false)
-      members = billed_invited_group_to_project_members(exclude_guests: exclude_guests)
-      billed_users_from_members(members)
-    end
-
-    def billed_invited_group_to_project_members(exclude_guests: false)
-      groups = self.class.invited_groups_in_projects_for_hierarchy(self, exclude_guests)
-      invited_or_shared_group_members(groups, exclude_guests: exclude_guests).not_banned_in(root_ancestor)
-    end
 
     # Checks if user belongs to billed_group_users
     def billed_group_user?(user, exclude_guests: false)
@@ -1105,9 +952,11 @@ module EE
         billed_shared_project_user?(user)
     end
 
-    def gitlab_duo_eligible_user_ids
+    def gitlab_duo_eligible_user_ids(user_ids: nil)
       # all billable users and guests are eligible to be assigned gitlab duo
-      billed_user_ids_including_guests[:user_ids]
+      return billed_user_ids_including_guests[:user_ids] unless user_ids
+
+      ::Namespaces::BilledUsersFinder.new(self, user_ids: user_ids).execute[:user_ids]
     end
 
     def duo_settings_path
@@ -1116,15 +965,6 @@ module EE
       else
         ::Gitlab::Routing.url_helpers.edit_group_path(self, anchor: 'js-gitlab-duo-settings')
       end
-    end
-
-    def parent_epic_ids_in_ancestor_groups
-      ids = Set.new
-      epics.has_parent.each_batch(of: EPIC_BATCH_SIZE, column: :iid) do |batch|
-        ids += ::Epic.id_in(batch.select(:parent_id)).where.not(group_id: id).limit(EPIC_BATCH_SIZE).pluck(:id)
-      end
-
-      ids.to_a
     end
 
     def code_owner_approval_required_available?
@@ -1142,16 +982,6 @@ module EE
     override :reached_project_access_token_limit?
     def reached_project_access_token_limit?
       actual_limits.exceeded?(:project_access_token_limit, active_project_tokens_of_root_ancestor)
-    end
-
-    def count_within_namespaces
-      ::Group.where("traversal_ids @> '{?}'", id).count
-    end
-
-    # Thin wrapper to promote a source of truth for filtering billed users as we
-    # filter the users from members outside this class as well.
-    def billed_users_from_members(members, merge_condition: ::User.all)
-      users_without_bots(members, merge_condition: merge_condition)
     end
 
     def can_manage_extensions_marketplace_for_enterprise_users?
@@ -1193,7 +1023,6 @@ module EE
     def prevent_enterprise_user_account_deletion?
       return false unless domain_verification_available?
       return false unless prevent_enterprise_user_account_deletion_licensed?
-      return false unless ::Feature.enabled?(:deleting_account_disabled_for_enterprise_users, self)
 
       !namespace_settings.allow_enterprise_user_account_deletion?
     end
@@ -1219,7 +1048,9 @@ module EE
 
     override :use_elasticsearch?
     def use_elasticsearch?
-      return ::Gitlab::CurrentSettings.elasticsearch_indexes_namespace?(self) if ::Gitlab::CurrentSettings.elasticsearch_limit_indexing?
+      if ::Gitlab::CurrentSettings.elasticsearch_limit_indexing?
+        return ::Gitlab::CurrentSettings.elasticsearch_indexes_namespace?(self)
+      end
 
       ::Gitlab::CurrentSettings.elasticsearch_indexing?
     end
@@ -1253,16 +1084,6 @@ module EE
         Ability.allowed?(user, :read_enterprise_user, self)
     end
 
-    def built_in_project_templates_enabled_available?
-      licensed_feature_available?(:built_in_project_templates_enabled)
-    end
-
-    def allow_built_in_project_templates?
-      return true unless built_in_project_templates_enabled_available?
-
-      built_in_project_templates_enabled
-    end
-
     def virtual_registry_policy_subject
       ::VirtualRegistries::Policies::Group.new(self)
     end
@@ -1275,7 +1096,26 @@ module EE
       ::Search::Elastic::References::Group.serialize(self)
     end
 
+    # Set by the private before_destroy callback below. Never computes -
+    # reading it before destroy runs, or after a destroy that rolled
+    # back, returns an empty array instead of caching a stale answer
+    # against state that has since changed.
+    def reassigned_protected_environment_approval_rules
+      @reassigned_protected_environment_approval_rules || [] # rubocop:disable Gitlab/ModuleWithInstanceVariables
+    end
+
     private
+
+    # Bots do not take up a billable seat.
+    def user_exempt_from_cap?(user)
+      return false if user.blank?
+
+      user.bot? || ::Member.in_hierarchy(root_ancestor).with_user(user).with_state(:active).exists?
+    end
+
+    def reassign_protected_environment_approval_rules
+      @reassigned_protected_environment_approval_rules = ::ProtectedEnvironment.reassign_sole_group_approver(self) # rubocop:disable Gitlab/ModuleWithInstanceVariables
+    end
 
     def prevent_enterprise_user_account_deletion_licensed?
       ::Gitlab::Saas.feature_available?(:prevent_enterprise_user_account_deletion) &&
@@ -1322,7 +1162,7 @@ module EE
 
     def execute_subgroup_hooks(event)
       return unless subgroup?
-      return unless feature_available?(:group_webhooks)
+      return unless parent&.has_active_hooks?(:subgroup_hooks)
 
       run_after_commit do
         data = ::Gitlab::HookData::SubgroupBuilder.new(self).build(event)
@@ -1334,27 +1174,6 @@ module EE
       end
     end
 
-    def billed_user_ids_excluding_guests
-      strong_memoize(:billed_user_ids_excluding_guests) do
-        ::Namespaces::BilledUsersFinder.new(self, exclude_guests: true).execute
-      end
-    end
-
-    def billed_user_ids_including_guests
-      strong_memoize(:billed_user_ids_including_guests) do
-        ::Namespaces::BilledUsersFinder.new(self).execute
-      end
-    end
-
-    def invited_or_shared_group_members(groups, exclude_guests: false)
-      non_guests_scope = ::GroupMember.with_elevated_guests
-      guests_scope = exclude_guests ? non_guests_scope : ::GroupMember.all
-
-      ::GroupMember.active_without_invites_and_requests
-        .with_source_id(groups.self_and_ancestors)
-        .merge(guests_scope)
-    end
-
     def members_with_elevating_guest_member_role(groups)
       ::GroupMember.active_without_invites_and_requests
         .with_source_id(groups.self_and_ancestors)
@@ -1364,10 +1183,6 @@ module EE
     def users_without_bots(members, merge_condition: ::User.all)
       ::User.id_in(members.select(:user_id)).without_bots.merge(merge_condition)
             .allow_cross_joins_across_databases(url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/417464')
-    end
-
-    def projects_for_group_and_its_subgroups_without_deleted
-      ::Project.for_group_and_its_subgroups(self).non_archived.without_deleted
     end
 
     override :safe_read_repository_read_only_column

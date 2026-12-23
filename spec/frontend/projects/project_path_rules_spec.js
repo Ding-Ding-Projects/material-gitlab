@@ -69,8 +69,10 @@ describe('checkRules', () => {
     );
   });
 
-  it('prioritises the start-rule message when multiple rules fail', () => {
-    expect(checkRules('-abc!')).toBe(START_RULE.message);
+  describe('when multiple rules fail', () => {
+    it('prioritises the start-rule message', () => {
+      expect(checkRules('-abc!')).toBe(START_RULE.message);
+    });
   });
 
   describe('surrounding whitespace', () => {

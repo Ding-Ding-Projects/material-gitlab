@@ -2,11 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Delete a custom dashboard', :without_current_organization, feature_category: :custom_dashboards_foundation do
+RSpec.describe 'Delete a custom dashboard', feature_category: :custom_dashboards_foundation do
   include GraphqlHelpers
 
   let_it_be_with_reload(:user) { create(:user) }
   let_it_be(:organization) { create(:organization) }
+  let_it_be_with_refind(:current_organization) { organization }
   let_it_be(:namespace) { create(:group, organization: organization) }
 
   let_it_be_with_reload(:dashboard) do
@@ -53,9 +54,36 @@ RSpec.describe 'Delete a custom dashboard', :without_current_organization, featu
     end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_custom_dashboard do
-      let(:boundary_object) { :instance }
+      let(:boundary_object) { namespace }
       let(:mutation) { graphql_mutation(:delete_custom_dashboard, variables, 'errors') }
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it 'refuses a token that holds delete_custom_dashboard only on the instance', :aggregate_failures do
+      pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:instance),
+        permissions: %w[delete_custom_dashboard])
+
+      post_graphql_mutation(graphql_mutation(:delete_custom_dashboard, variables, 'errors'),
+        token: { personal_access_token: pat })
+
+      expect_graphql_errors_to_include(/group permissions: \[Custom Dashboard: Delete\]/)
+      expect(Analytics::CustomDashboards::Dashboard.find_by(id: dashboard.id)).to be_present
+    end
+
+    context 'when the dashboard belongs to the organization' do
+      let_it_be(:org_dashboard) do
+        create(:dashboard, :organization_scoped, organization: organization, created_by: user)
+      end
+
+      before do
+        Organizations::OrganizationUser.find_by!(organization: organization, user: user).owner!
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_custom_dashboard do
+        let(:boundary_object) { :instance }
+        let(:mutation) { graphql_mutation(:delete_custom_dashboard, { id: org_dashboard.to_global_id.to_s }, 'errors') }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
     end
   end
 
@@ -78,6 +106,22 @@ RSpec.describe 'Delete a custom dashboard', :without_current_organization, featu
       )
 
       expect(Analytics::CustomDashboards::Dashboard.find_by(id: dashboard.id)).to be_nil
+    end
+
+    context 'when the request is scoped to another organization' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      before do
+        stub_current_organization(other_organization)
+      end
+
+      it 'does not find the dashboard' do
+        expect do
+          post_graphql_mutation(mutation, current_user: user)
+        end.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+        expect_graphql_errors_to_include(/does not exist or you don't have permission/i)
+      end
     end
 
     context 'when feature flag is disabled' do

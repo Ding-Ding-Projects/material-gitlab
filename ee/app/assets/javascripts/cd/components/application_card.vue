@@ -1,15 +1,14 @@
 <script>
-import { GlBadge, GlSprintf } from '@gitlab/ui';
+import { GlDisclosureDropdown, GlSprintf } from '@gitlab/ui';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import { n__ } from '~/locale';
+import { n__, s__ } from '~/locale';
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
-import { statusDescriptionMap, statusTextMap, statusVariantMap } from '../constants';
 
 export default {
   name: 'ApplicationCard',
   components: {
-    GlBadge,
+    GlDisclosureDropdown,
     GlSprintf,
     ProjectAvatar,
     TimeAgo,
@@ -19,16 +18,23 @@ export default {
       type: Object,
       required: true,
     },
+    isGridView: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
   },
+  emits: ['manage-access'],
   computed: {
-    badgeDescription() {
-      return statusDescriptionMap[this.application.status];
-    },
-    badgeText() {
-      return statusTextMap[this.application.status];
-    },
-    badgeVariant() {
-      return statusVariantMap[this.application.status];
+    dropdownItems() {
+      return [
+        {
+          text: s__('ContinuousDeployment|Manage access'),
+          action: () => {
+            this.$emit('manage-access');
+          },
+        },
+      ];
     },
     servicesText() {
       return n__(
@@ -52,7 +58,10 @@ export default {
     class="gl-min-h-26 gl-rounded-lg gl-border-1 gl-border-solid gl-border-subtle"
     data-testid="application-card"
   >
-    <div class="gl-border-b gl-flex gl-items-center gl-gap-3 gl-border-subtle gl-p-4">
+    <div
+      class="gl-flex gl-items-center gl-gap-3 gl-p-4"
+      :class="{ 'gl-border-b': isGridView, 'gl-border-subtle': isGridView }"
+    >
       <project-avatar :project-name="application.name" :size="24" />
       <h2 class="gl-m-0 gl-truncate gl-text-base" :title="application.name">
         <router-link
@@ -62,20 +71,17 @@ export default {
           >{{ application.name }}</router-link
         >
       </h2>
-      <gl-badge
-        v-if="application.status"
+      <gl-disclosure-dropdown
         class="gl-ml-auto"
-        icon="status_created_borderless"
-        :variant="badgeVariant"
-      >
-        {{ badgeText }}
-      </gl-badge>
+        category="tertiary"
+        icon="ellipsis_v"
+        :items="dropdownItems"
+        no-caret
+        text-sr-only
+        :toggle-text="__('More actions')"
+      />
     </div>
     <div class="gl-p-4">
-      <div class="gl-text-xs gl-font-bold gl-uppercase gl-tracking-wider gl-text-purple-400">
-        {{ badgeDescription }}
-      </div>
-
       <div class="gl-text-sm gl-text-secondary">
         {{ servicesText }}
         <template v-if="application.lastDeployedAt">

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Environments
 description: Environments, variables, dashboards, and review apps.
 ---
@@ -36,7 +36,7 @@ You can view a list of environments for a given project in a few ways:
 
   ![A project overview page displaying the number of available environments as an incremental counter.](img/environments_project_home_v15_9.png)
 
-- In the left sidebar, select **Operate** > **Environments**. The environments are displayed.
+- In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}. The environments are displayed.
 
   ![A list of available environments in a GitLab project, showing environment names, statuses, and other relevant details.](img/environments_list_v14_8.png)
 
@@ -45,7 +45,7 @@ You can view a list of environments for a given project in a few ways:
 
   ![A list of deployments for a selected environment, displaying deployment history and related details.](img/deployments_list_v13_10.png)
 
-- To view a list of all manual jobs in a deployment pipeline, select the **Run** ({{< icon name="play" >}}) dropdown list.
+- To view a list of all manual jobs in a deployment pipeline, select the {{< ui text="Deploy to" >}} ({{< icon name="play" >}}) dropdown list.
 
   ![Viewing a manual job in a deployment pipeline](img/view_manual_jobs_v17_10.png)
 
@@ -114,11 +114,11 @@ Prerequisites:
 
 To create a static environment in the UI:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
-1. Select **Create an environment**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
+1. Select {{< ui text="Environments|Create an environment" >}} or {{< ui text="Environments|New environment" >}}.
 1. Complete the fields.
-1. Select **Save**.
+1. Select {{< ui text="Save" >}}.
 
 ### In your `.gitlab-ci.yml` file
 
@@ -128,7 +128,8 @@ Prerequisites:
 
 To create a static environment, in your `.gitlab-ci.yml` file:
 
-1. Define a job in the `deploy` stage.
+1. Define a job in any stage.
+   The following example uses `deploy` by convention.
 1. In the job, define the environment `name` and `url`. If an
    environment of that name doesn't exist when the pipeline runs, it is created.
 
@@ -159,7 +160,8 @@ Prerequisites:
 
 To create a dynamic environment, in your `.gitlab-ci.yml` file:
 
-1. Define a job in the `deploy` stage.
+1. Define a job in any stage.
+   The following example uses `deploy` by convention.
 1. In the job, define the following environment attributes:
    - `name`: Use a related CI/CD variable like `$CI_COMMIT_REF_SLUG`. Optionally, add a static
      prefix to the environment's name, which [groups in the UI](#group-similar-environments) all
@@ -243,7 +245,7 @@ Note the following:
 - If the script that runs in `stop_review` exists only in your repository and therefore can't use
   `GIT_STRATEGY: none` or `GIT_STRATEGY: empty`, configure [merge request pipelines](../pipelines/merge_request_pipelines.md)
   for these jobs. This ensures that runners can fetch the repository even after a feature branch is
-  deleted. For more information, see [Ref Specs for Runners](../pipelines/_index.md#ref-specs-for-runners).
+  deleted. For more information, see [Ref Specs for Runners](../jobs/job_execution.md#ref-specs-for-runners).
 
 > [!note]
 > For Windows runners, you should use the PowerShell `Add-Content` command to write to `.env` files.
@@ -346,10 +348,10 @@ GitLab validates the pipeline configuration at pipeline creation.
 
 To search environments by name:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
 1. In the search bar, enter your search term.
-   - The length of your **search term should be 3 or more characters**.
+   - The length of your search term should be three or more characters.
    - Matching applies from the beginning of the environment name.
      - For example, `devel` matches the environment name `development`, but `elop` does not.
    - For environments with a folder name format, matching applies after the base folder name.
@@ -393,10 +395,12 @@ When using the `on_stop` action to stop an environment, the job runs if it's not
 
 To stop an environment in the GitLab UI:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
-1. Next to the environment you want to stop, select **Stop**.
-1. On the confirmation dialog, select **Stop environment**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
+1. Next to the environment you want to stop, select {{< ui text="Environments|Stop environment" >}} ({{< icon name="stop" >}}).
+1. On the confirmation dialog, select {{< ui text="Environments|Stop environment" >}}.
+
+You can also [stop an environment without running the `on_stop` action](#stop-an-environment-without-running-the-on_stop-action).
 
 ### Default stopping behavior
 
@@ -456,7 +460,7 @@ the `stop` trigger is automatically enabled.
 In the following example, the `deploy_review` job calls a `stop_review` job to clean up and stop
 the environment.
 
-- When the [**Pipelines must succeed**](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge) setting is turned on,
+- When the [{{< ui text="MergeChecks|Pipelines must succeed" >}}](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge) setting is turned on,
   you can configure the [`allow_failure: true`](../yaml/_index.md#allow_failure)
   keyword on the `stop_review` job to prevent it from blocking your pipelines and merge requests.
 
@@ -537,8 +541,8 @@ you can view its expiration date and time.
 
 To view an environment's expiration date and time:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
 1. Select the name of the environment.
 
 The expiration date and time is displayed in the upper-left corner, next to the environment's name.
@@ -550,8 +554,8 @@ you can override its expiration.
 
 To override an environment's expiration in the UI:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
 1. Select the environment name.
 1. In the upper-right corner, select the thumbtack ({{< icon name="thumbtack" >}}).
 
@@ -573,11 +577,11 @@ Prerequisites:
 
 To clean up stale environments:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
-1. Select **Clean up environments**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
+1. Select {{< ui text="Environments|Clean up environments" >}}.
 1. Select the date to use for determining which environments to consider stale.
-1. Select **Clean up**.
+1. Select {{< ui text="Environments|Clean up" >}}.
 
 Active environments that haven't been updated after the specified date are stopped.
 Protected environments are ignored and not stopped.
@@ -640,7 +644,7 @@ stop_review_app:
 
 ### Multiple stop actions for an environment
 
-To configure multiple **parallel** stop actions on an environment, specify the
+To configure multiple parallel stop actions on an environment, specify the
 [`on_stop`](../yaml/_index.md#environmenton_stop) keyword across multiple
 [deployment jobs](../jobs/_index.md#deployment-jobs) for the same `environment`, as defined in the
 `.gitlab-ci.yml` file.
@@ -690,12 +694,48 @@ teardown-cloud-b:
 
 ### Stop an environment without running the `on_stop` action
 
-There may be times when you want to stop an environment without running the defined
-[`on_stop`](../yaml/_index.md#environmenton_stop) action. For example, you want to delete many
-environments without using [compute quota](../pipelines/compute_minutes.md).
+{{< history >}}
 
-To stop an environment without running the defined `on_stop` action, execute the
-[Stop an environment API](../../api/environments.md#stop-an-environment) with the parameter
+- {{< ui text="Environments|Force stop" >}} option in the UI [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/432937) in GitLab 19.5.
+
+{{< /history >}}
+
+You can force stop an environment to skip its [`on_stop`](../yaml/_index.md#environmenton_stop) action.
+Use this option to:
+
+- Delete many environments without using [compute quota](../pipelines/compute_minutes.md) to run their stop jobs.
+- Recover an environment that's stuck in the `stopping` state. This can happen, for example, when
+  the source branch is deleted before an `auto_stop_in` timer triggers the stop job.
+
+Force stopping an environment marks it as stopped immediately and moves it to the {{< ui text="Stopped" >}} tab.
+GitLab doesn't run or wait for the `on_stop` job, so the cleanup steps in that job don't run.
+You must do this cleanup yourself. GitLab still deletes
+[GitLab-managed Kubernetes resources](../../user/clusters/agent/managed_kubernetes_resources.md#resource-lifecycle-management)
+that use `delete_resources: on_stop`.
+
+A forced stop doesn't cancel an `on_stop` job that is already pending or running. If the job
+finishes later, the environment stays stopped. To prevent the job from running, cancel it manually.
+
+Prerequisites:
+
+- To force stop an unprotected environment, you must have at least the Developer role.
+- To force stop a protected environment, you must be allowed to deploy to the environment.
+
+To force stop an environment in the GitLab UI:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
+1. If the environment is available and has an `on_stop` action defined:
+   1. Next to the environment, select {{< ui text="Environments|Stop environment" >}} ({{< icon name="stop" >}}).
+   1. On the confirmation dialog, select the {{< ui text="Environments|Force stop" >}} checkbox.
+   1. Select {{< ui text="Environments|Force stop environment" >}}.
+1. If the environment is stuck in the `stopping` state:
+   1. Next to the environment, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) > {{< ui text="Environments|Force stop environment" >}}.
+   1. On the confirmation dialog, select {{< ui text="Environments|Force stop environment" >}}.
+      Alternatively, on the environment details page, select {{< ui text="Environments|Force stop" >}}.
+
+You can also force stop an environment by using the
+[stop an environment API](../../api/environments.md#stop-an-environment) with the parameter
 `force=true`.
 
 ### Delete an environment
@@ -709,11 +749,11 @@ Prerequisites:
 
 To delete an environment:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
-1. Select the **Stopped** tab.
-1. Next to the environment you want to delete, select **Delete environment**.
-1. On the confirmation dialog, select **Delete environment**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
+1. Select the {{< ui text="Stopped" >}} tab.
+1. Next to the environment you want to delete, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) > {{< ui text="Environments|Delete environment" >}}.
+1. On the confirmation dialog, select {{< ui text="Environments|Delete environment" >}}.
 
 ## Access an environment for preparation or verification purposes
 
@@ -815,11 +855,11 @@ Limitations of GitLab Auto Rollback:
 
 GitLab Auto Rollback is turned off by default. To turn it on:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Automatic deployment rollbacks**.
-1. Select the checkbox for **Enable automatic rollbacks**.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Automatic deployment rollbacks" >}}.
+1. Select the checkbox for {{< ui text="AutoRollback|Enable automatic rollbacks" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Environment permissions
 
@@ -834,7 +874,7 @@ and private projects.
 ### Create and update environments
 
 - You must have the Developer, Maintainer, or Owner role to create a new environment, or update an existing unprotected environment.
-- For [Protected environments](protected_environments.md), you must be in the **Allowed to deploy** list.
+- For [Protected environments](protected_environments.md), you must be in the {{< ui text="ProtectedEnvironments|Allowed to deploy" >}} list.
 
 ### Stop and delete environments
 
@@ -873,7 +913,7 @@ Web terminals:
 
 In the UI, to view the Web terminal, either:
 
-- From the **Actions** menu, select **Terminal**:
+- Next to the environment, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) > {{< ui text="Terminal" >}}:
 
   ![The Terminal button in the Actions dropdown list on the Environments page.](img/environments_terminal_button_on_index_v14_3.png)
 

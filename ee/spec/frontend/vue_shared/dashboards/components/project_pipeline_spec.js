@@ -18,7 +18,6 @@ describe('project pipeline component', () => {
     it('should render success badge', () => {
       wrapper = mountComponent({
         lastPipeline: mockPipelineData(),
-        hasPipelineFailed: false,
       });
 
       expect(wrapper.findByTestId('status_success_borderless-icon').exists()).toBe(true);
@@ -27,7 +26,6 @@ describe('project pipeline component', () => {
     it('should render failed badge', () => {
       wrapper = mountComponent({
         lastPipeline: mockPipelineData('failed'),
-        hasPipelineFailed: true,
       });
 
       expect(wrapper.findByTestId('status_failed_borderless-icon').exists()).toBe(true);
@@ -36,7 +34,6 @@ describe('project pipeline component', () => {
     it('should render running badge', () => {
       wrapper = mountComponent({
         lastPipeline: mockPipelineData('running'),
-        hasPipelineFailed: false,
       });
 
       expect(wrapper.findByTestId('status_running_borderless-icon').exists()).toBe(true);
@@ -49,7 +46,6 @@ describe('project pipeline component', () => {
       lastPipeline.triggered_by = mockPipelineData('success');
       wrapper = mountComponent({
         lastPipeline,
-        hasPipelineFailed: false,
       });
 
       expect(
@@ -66,7 +62,6 @@ describe('project pipeline component', () => {
       lastPipeline.triggered = [mockPipelineData('success')];
       wrapper = mountComponent({
         lastPipeline,
-        hasPipelineFailed: false,
       });
 
       expect(
@@ -81,7 +76,6 @@ describe('project pipeline component', () => {
       lastPipeline.triggered = [mockPipelineData('failed')];
       wrapper = mountComponent({
         lastPipeline,
-        hasPipelineFailed: false,
       });
 
       expect(
@@ -96,7 +90,6 @@ describe('project pipeline component', () => {
       lastPipeline.triggered = [mockPipelineData('running')];
       wrapper = mountComponent({
         lastPipeline,
-        hasPipelineFailed: false,
       });
 
       expect(
@@ -114,7 +107,6 @@ describe('project pipeline component', () => {
       );
       wrapper = mountComponent({
         lastPipeline,
-        hasPipelineFailed: false,
       });
 
       expect(wrapper.find('.js-downstream-extra-icon').exists()).toBe(true);

@@ -57,9 +57,22 @@ module EE
 
       def check_membership_lock!
         return unless source.membership_locked?
+        return unless source.membership_locked_for?(current_user, service_account: service_account_invites?)
 
         @membership_locked = true # rubocop:disable Gitlab/ModuleWithInstanceVariables
-        raise ::Members::CreateService::MembershipLockedError
+        raise ::Members::CreateService::MembershipLockedError,
+          _('Members cannot be added because membership is locked')
+      end
+
+      def service_account_invites?
+        # `invites` can hold email strings (invitations path), and `User.id_in` casts a
+        # digit-leading email such as "42@example.com" to id 42. Require every entry to be a plain
+        # numeric id so an email cannot borrow a service account's id to slip past the lock.
+        return false unless invites.all? { |invite| invite.to_s.match?(/\A\d+\z/) }
+
+        invited_users = ::User.id_in(invites)
+
+        invited_users.size == invites.uniq.size && invited_users.all?(&:service_account?)
       end
 
       def check_seats!
@@ -74,7 +87,7 @@ module EE
           s_('AddMember|There are not enough available seats to invite this many users.')
         ]
 
-        unless current_user.can?(:change_seat_control, source.root_ancestor)
+        unless Ability.allowed?(current_user, :change_seat_control, source.root_ancestor)
           messages << s_('AddMember|Ask a user with the Owner role to purchase more seats.')
         end
 
@@ -111,18 +124,10 @@ module EE
       def after_add_hooks
         super
 
-        enqueue_onboarding_progress_action
-
         return unless execute_notification_worker?
 
         ::Namespaces::FreeUserCap::GroupOverLimitNotificationWorker
           .perform_async(source.id, added_member_ids_with_users)
-      end
-
-      def enqueue_onboarding_progress_action
-        return unless at_least_one_member_created?
-
-        ::Onboarding::ProgressService.async(member_created_namespace_id, 'user_added')
       end
 
       def execute_notification_worker?
@@ -180,24 +185,7 @@ module EE
       end
 
       def log_audit_event(member:)
-        audit_context = {
-          name: 'member_created',
-          author: current_user || ::Gitlab::Audit::UnauthenticatedAuthor.new(name: '(System)'),
-          scope: member.source,
-          target: member.user || ::Gitlab::Audit::NullTarget.new,
-          target_details: member.user&.name || 'Created Member',
-          message: 'Membership created',
-          additional_details: {
-            add: 'user_access',
-            as: member.human_access_labeled,
-            member_id: member.id,
-            member_role_id: member.member_role_id
-          }
-        }
-
-        audit_context[:additional_details][:expires_at] = member.expires_at
-
-        ::Gitlab::Audit::Auditor.audit(audit_context)
+        ::Members::MembershipAuditor.new(member, author: current_user).audit_created
       end
 
       override :process_result
@@ -206,14 +194,14 @@ module EE
           queued_users[member.user.username] = member.errors.delete(:base, :queued).first
         end
 
-        super(member)
+        super
       end
 
       override :result
       def result(pass_back = {})
         pass_back[:queued_users] = queued_users if queued_users.any?
 
-        super(pass_back)
+        super
       end
 
       override :publish_event!
@@ -226,9 +214,11 @@ module EE
           next unless member_eligible_for_admin_event?(member)
 
           ::Gitlab::EventStore.publish(
-            ::Members::MembershipModifiedByAdminEvent.new(data: {
-              member_user_id: member.user_id
-            })
+            ::Members::MembershipModifiedByAdminCloudEvent.build(
+              member: member,
+              current_user: current_user,
+              source: source
+            )
           )
         end
       end

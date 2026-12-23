@@ -3,12 +3,12 @@ import { GlButton, GlIcon, GlLink, GlSprintf, GlAlert } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 
-import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
+import IssuableList from '~/issuable/list/components/issuable_list_root.vue';
 import {
   issuableListTabs,
   availableSortOptions,
   DEFAULT_PAGE_SIZE,
-} from '~/vue_shared/issuable/list/constants';
+} from '~/issuable/list/constants';
 import { STATUS_ALL, STATUS_CLOSED, STATUS_OPEN } from '~/issues/constants';
 import { i18n } from '~/work_items/list/constants';
 import {
@@ -373,7 +373,12 @@ export default {
       </gl-button>
     </template>
     <template #reference="{ issuable }">
-      <span v-safe-html="externalIssuesLogo" class="gl-inline-flex gl-align-text-bottom"></span>
+      <img
+        :src="externalIssuesLogo"
+        :alt="''"
+        class="gl-h-5 gl-w-5 gl-align-text-bottom"
+        data-testid="external-issues-logo"
+      />
       <span v-if="issuable">
         {{ issuable.references ? issuable.references.relative : issuable.id }}
       </span>

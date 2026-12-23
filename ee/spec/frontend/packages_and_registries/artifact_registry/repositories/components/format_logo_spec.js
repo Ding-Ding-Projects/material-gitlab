@@ -18,6 +18,7 @@ describe('ArtifactRegistryFormatLogo', () => {
   };
 
   describe.each([
+    ['GO', 'go_logo'],
     ['MAVEN', 'maven'],
     ['NPM', 'npm'],
     ['DOCKER', 'docker'],

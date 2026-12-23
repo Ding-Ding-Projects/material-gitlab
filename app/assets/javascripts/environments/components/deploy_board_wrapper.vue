@@ -1,6 +1,6 @@
 <script>
 import { GlCollapse, GlButton } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { __ } from '~/locale';
 import setEnvironmentToChangeCanaryMutation from '../graphql/mutations/set_environment_to_change_canary.mutation.graphql';
 import DeployBoard from './deploy_board.vue';
 
@@ -29,7 +29,7 @@ export default {
       return this.visible ? 'chevron-lg-down' : 'chevron-lg-right';
     },
     label() {
-      return this.visible ? this.$options.i18n.collapse : this.$options.i18n.expand;
+      return this.visible ? __('Collapse') : __('Expand');
     },
     isLoading() {
       return this.rolloutStatus.status === 'loading';
@@ -52,11 +52,6 @@ export default {
       });
     },
   },
-  i18n: {
-    collapse: __('Collapse'),
-    expand: __('Expand'),
-    pods: s__('DeployBoard|Kubernetes Pods'),
-  },
 };
 </script>
 <template>
@@ -70,7 +65,7 @@ export default {
         category="tertiary"
         @click="toggleCollapse"
       />
-      <span>{{ $options.i18n.pods }}</span>
+      <span>{{ s__('DeployBoard|Kubernetes Pods') }}</span>
     </div>
     <gl-collapse :visible="visible">
       <deploy-board

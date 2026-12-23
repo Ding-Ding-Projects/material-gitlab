@@ -112,10 +112,38 @@ RSpec.shared_examples 'wiki model' do
         expect(wiki.has_home_page?).to be(true)
       end
 
-      it 'returns false when #find_page raise an error' do
-        allow(wiki)
-          .to receive(:find_page)
+      it 'does not load the page' do
+        expect(wiki).not_to receive(:find_page)
+
+        expect(wiki.has_home_page?).to be(true)
+      end
+
+      it 'returns false when the repository raises an error' do
+        allow(wiki.repository)
+          .to receive(:search_files_by_regexp)
           .and_raise(StandardError)
+
+        expect(wiki.has_home_page?).to be(false)
+      end
+
+      it 'memoizes the result' do
+        expect(wiki).to receive(:find_matched_file).once.and_call_original
+
+        2.times { expect(wiki.has_home_page?).to be(true) }
+      end
+
+      it 'is recomputed after the home page is renamed' do
+        expect(wiki.has_home_page?).to be(true)
+
+        wiki.update_page(wiki.find_page(Wiki::HOMEPAGE).page, content: 'home file', title: 'other')
+
+        expect(wiki.has_home_page?).to be(false)
+      end
+
+      it 'is recomputed after the home page is deleted' do
+        expect(wiki.has_home_page?).to be(true)
+
+        wiki.delete_page(wiki.find_page(Wiki::HOMEPAGE))
 
         expect(wiki.has_home_page?).to be(false)
       end
@@ -124,6 +152,25 @@ RSpec.shared_examples 'wiki model' do
     context 'when home page does not exist' do
       it 'returns false' do
         expect(wiki.has_home_page?).to be(false)
+      end
+
+      it 'is recomputed after the home page is created' do
+        expect(wiki.has_home_page?).to be(false)
+
+        wiki.create_page(Wiki::HOMEPAGE, 'home content')
+
+        expect(wiki.has_home_page?).to be(true)
+      end
+    end
+
+    context 'when the repository does not exist' do
+      let(:wiki_container) { wiki_container_without_repo }
+
+      it 'returns false and does not create the repo' do
+        expect(wiki.repository).not_to receive(:has_visible_content?)
+
+        expect(wiki.has_home_page?).to be(false)
+        expect(wiki.repository_exists?).to be(false)
       end
     end
   end
@@ -359,6 +406,45 @@ RSpec.shared_examples 'wiki model' do
     it_behaves_like 'wiki model #list_pages'
   end
 
+  describe '#preload_last_versions' do
+    before do
+      wiki.create_page('home', 'home content')
+      wiki.create_page('other', 'other content')
+    end
+
+    let(:pages) { wiki.list_pages }
+
+    it 'sets the last version of each page from one batch', :aggregate_failures do
+      expected_ids = wiki.list_pages.map { |page| page.last_version.id }
+
+      expect(wiki).to receive(:last_commits_for_pages).once.and_call_original
+      expect(wiki.repository).not_to receive(:last_commit_for_path)
+
+      wiki.preload_last_versions(pages)
+
+      expect(pages.map { |page| page.last_version.id }).to eq(expected_ids)
+    end
+
+    it 'skips pages whose last version was already looked up' do
+      pages.first.last_version
+
+      expect(wiki).to receive(:last_commits_for_pages)
+        .with([pages.second], window: Wiki::LAST_VERSIONS_PRELOAD_WINDOW).and_call_original
+
+      wiki.preload_last_versions(pages)
+    end
+
+    it 'leaves pages beyond the window to look up their last version on their own' do
+      stub_const('Wiki::LAST_VERSIONS_PRELOAD_WINDOW', 1)
+      expected_id = wiki.list_pages.second.last_version.id
+
+      wiki.preload_last_versions(pages)
+
+      expect(wiki.repository).to receive(:last_commit_for_path).once.and_call_original
+      expect(pages.second.last_version.id).to eq(expected_id)
+    end
+  end
+
   describe '#last_commits_for_pages' do
     def wiki_page_stub(path)
       instance_double(WikiPage, page: instance_double(Gitlab::Git::WikiPage, path: path))
@@ -410,6 +496,21 @@ RSpec.shared_examples 'wiki model' do
         expect(wiki.last_commits_for_pages(pages)).to eq('home.md' => home)
       end
 
+      it 'stops reading a directory when Gitaly returns no more entries' do
+        stub_const('Wiki::LAST_COMMITS_BATCH_SIZE', 2)
+        pages = [wiki_page_stub('missing.md')]
+
+        allow(fake_repository).to receive(:list_last_commits_for_tree)
+          .with('main', '', offset: 0, limit: 2, literal_pathspec: true)
+          .and_return('a.md' => instance_double(Commit), 'b.md' => instance_double(Commit))
+        allow(fake_repository).to receive(:list_last_commits_for_tree)
+          .with('main', '', offset: 2, limit: 2, literal_pathspec: true)
+          .and_return({})
+
+        expect(wiki.last_commits_for_pages(pages)).to eq({})
+        expect(fake_repository).to have_received(:list_last_commits_for_tree).twice
+      end
+
       it 'returns an empty hash when Gitaly raises an error' do
         allow(fake_repository).to receive(:list_last_commits_for_tree).and_raise(Gitlab::Git::CommandError)
 
@@ -428,6 +529,20 @@ RSpec.shared_examples 'wiki model' do
           .and_raise(Gitlab::Git::CommandError)
 
         expect(wiki.last_commits_for_pages(pages)).to eq('home.md' => home)
+      end
+
+      context 'with a window' do
+        it 'reads only the window at the start of each directory' do
+          pages = %w[a.md b.md c.md].map { |path| wiki_page_stub(path) }
+          commits = { 'a.md' => instance_double(Commit), 'b.md' => instance_double(Commit) }
+
+          allow(fake_repository).to receive(:list_last_commits_for_tree)
+            .with('main', '', offset: 0, limit: 2, literal_pathspec: true)
+            .and_return(commits)
+
+          expect(wiki.last_commits_for_pages(pages, window: 2)).to eq(commits)
+          expect(fake_repository).to have_received(:list_last_commits_for_tree).once
+        end
       end
 
       context 'when a directory holds more pages than one batch' do
@@ -505,10 +620,27 @@ RSpec.shared_examples 'wiki model' do
         expect(page.title).to eq('index page')
       end
 
+      it 'searches once for a missing page whose title is already a slug' do
+        expect(subject.repository).to receive(:search_files_by_regexp).once.and_call_original
+
+        expect(subject.find_page('non-existent')).to be_nil
+      end
+
       it 'returns a WikiPage instance' do
         page = subject.find_page('index page')
 
         expect(page).to be_a WikiPage
+      end
+
+      it 'preserves the saved source size without fetching the content', :aggregate_failures do
+        expect(subject.repository).to receive(:blob_at)
+          .with(subject.default_branch, 'index-page.md', limit: 0).once.and_call_original
+
+        page = subject.find_page('index page', load_content: false)
+
+        expect(page.page.size).to eq('This is an awesome Gollum Wiki'.bytesize)
+        expect(page.page.raw_data).to eq('')
+        expect(page).to be_collaborative_editing_eligible
       end
 
       context 'when the repository fails to find' do
@@ -713,7 +845,7 @@ RSpec.shared_examples 'wiki model' do
   end
 
   describe '#find_file' do
-    let(:image) { File.open(Rails.root.join('spec', 'fixtures', 'big-image.png')) }
+    let(:image) { File.open(Rails.root.join('spec/fixtures/big-image.png')) }
 
     before do
       subject.create_wiki_repository # Make sure the wiki repo exists
@@ -1007,7 +1139,7 @@ RSpec.shared_examples 'wiki model' do
 
         specify :aggregate_failures do
           expect(subject).to receive(:after_wiki_activity)
-          expect(update_page).to be true
+          expect(update_page).to match(/\A[0-9a-f]{40}\z/)
 
           page = subject.find_page(expected_title)
 
@@ -1039,10 +1171,10 @@ RSpec.shared_examples 'wiki model' do
         'test dir/test page'  | :markdown | 'new test page'         | :markdown | 'new test page'         | 'new-test-page.md'
         'test dir/test page'  | :markdown | 'test page'             | :markdown | 'test page'             | 'test-page.md'
 
-        'test page'           | :markdown | nil                     | :markdown | 'test page'             | 'test-page.md'
-        'test.page'           | :markdown | nil                     | :markdown | 'test.page'             | 'test.page.md'
+        'test page' | :markdown | nil | :markdown | 'test page' | 'test-page.md'
+        'test.page' | :markdown | nil | :markdown | 'test.page' | 'test.page.md'
 
-        'testpage'            | :markdown | './testpage'            | :markdown | 'testpage'              | 'testpage.md'
+        'testpage' | :markdown | './testpage' | :markdown | 'testpage' | 'testpage.md'
       end
     end
 
@@ -1107,7 +1239,7 @@ RSpec.shared_examples 'wiki model' do
         ])
 
         page = subject.find_page("folder with spaces/page with spaces in the path")
-        expect(subject.update_page(page.page, content: 'new content', format: :markdown)).to be true
+        expect(subject.update_page(page.page, content: 'new content', format: :markdown)).to match(/\A[0-9a-f]{40}\z/)
 
         pages_after_update = subject.list_pages
         expect(pages_after_update.map(&:title)).to match_array([
@@ -1116,6 +1248,25 @@ RSpec.shared_examples 'wiki model' do
         expect(pages_after_update.map(&:path)).to match_array([
           "folder with spaces.md", "folder-with-spaces/page-with-spaces-in-the-path.md"
         ])
+      end
+    end
+
+    context 'when the page sits at a placeholder path' do
+      let(:redirects) do
+        blob = subject.repository.blob_at(subject.default_branch, Wiki::REDIRECTS_YML)
+        blob ? YAML.safe_load(blob.data) : {}
+      end
+
+      before do
+        subject.create_page('home/{new_page_title}', 'content')
+      end
+
+      it 'does not record a redirect from the placeholder path when renaming' do
+        page = subject.find_page('home/{new_page_title}')
+
+        expect(subject.update_page(page.page, content: 'content', title: 'home/renamed')).to match(/\A[0-9a-f]{40}\z/)
+
+        expect(redirects).not_to include('home/{new_page_title}')
       end
     end
 
@@ -1340,6 +1491,27 @@ RSpec.shared_examples 'wiki model' do
       it 'raises an ArgumentError' do
         expect { subject.send(:update_redirection_actions, new_path, old_path) }
           .to raise_error(ArgumentError, 'Redirects file is too large')
+      end
+    end
+
+    context 'when the redirects file is not valid YAML' do
+      where(:data) do
+        ['old-page: [unclosed', 'old-page: !float ~', 'old-page: !float x', 'old-page: !str {str: [1], x: 1}', 'old-page']
+      end
+
+      with_them do
+        let(:blob) { instance_double(Gitlab::Git::Blob, truncated?: false, data: data) }
+
+        before do
+          allow(subject.repository).to receive(:blob_at)
+            .with(subject.default_branch, Wiki::REDIRECTS_YML, limit: Wiki::REDIRECTS_YML_SIZE_LIMIT)
+            .and_return(blob)
+        end
+
+        it 'raises an ArgumentError' do
+          expect { subject.send(:update_redirection_actions, new_path, old_path) }
+            .to raise_error(ArgumentError, 'Redirects file is not valid YAML')
+        end
       end
     end
 

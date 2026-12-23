@@ -14,10 +14,6 @@ module AlertManagement
 
       private
 
-      def allowed?
-        current_user&.can?(:admin_operations, project)
-      end
-
       def too_many_integrations?(integration)
         AlertManagement::HttpIntegration
           .for_project(integration.project_id)

@@ -1,9 +1,10 @@
 <script>
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { DUO_CORE, DUO_PRO, DUO_ENTERPRISE } from 'ee/constants/duo';
 import { GITLAB_CREDITS } from 'ee/constants/billings';
 import CodeSuggestionsUsage from 'ee/usage_quotas/code_suggestions/components/code_suggestions_usage.vue';
 import HealthCheckList from 'ee/usage_quotas/code_suggestions/components/health_check_list.vue';
+import FunctionalVerificationsCard from 'ee/ai/settings/components/functional_verifications/functional_verifications_card.vue';
 import DuoAgentPlatformBuyCreditsCard from 'ee/ai/settings/components/duo_agent_platform_buy_credits_card.vue';
 import DuoSeatUtilizationInfoCard from '../components/duo_seat_utilization_info_card.vue';
 import DuoConfigurationSettingsInfoCard from '../components/duo_configuration_settings_info_card.vue';
@@ -17,6 +18,7 @@ export default {
   components: {
     CodeSuggestionsUsage,
     HealthCheckList,
+    FunctionalVerificationsCard,
     DuoConfigurationSettingsInfoCard,
     DuoGovernanceInfoCard,
     DuoAgentPlatformBuyCreditsCard,
@@ -26,31 +28,25 @@ export default {
     SeedExternalAgents,
   },
   inject: {
-    canManageSelfHostedModels: { default: false },
-    canManageInstanceModelSelection: { default: false },
+    agenticChatVerificationCheckEnabled: { default: false },
+    canReadSelfHostedModels: { default: false },
+    canReadModelSelection: { default: false },
     duoInstanceModelSelectionPath: { default: '' },
     isSaaS: {},
     isAdminInstanceDuoHome: { default: false },
     modelSwitchingEnabled: { default: false },
     modelSwitchingPath: { default: '' },
     gitlabCreditsDashboardPath: { default: '' },
-    glFeatures: { default: () => ({}) },
-  },
-  i18n: {
-    gitlabDuoHomeTitle: __('GitLab Duo'),
-    gitlabDuoHomeSubtitle: s__(
-      'AiPowered|Monitor, manage, and customize AI-powered features to ensure efficient utilization and alignment.',
-    ),
   },
   computed: {
     isModelSwitchingEnabled() {
       return this.isSaaS && this.modelSwitchingEnabled;
     },
     isSelfHostedModelsEnabled() {
-      return !this.isSaaS && this.canManageSelfHostedModels;
+      return !this.isSaaS && this.canReadSelfHostedModels;
     },
     isInstanceModelSelectionEnabled() {
-      return this.canManageInstanceModelSelection;
+      return this.canReadModelSelection;
     },
     showDuoModelsConfigurationCard() {
       return (
@@ -104,6 +100,9 @@ export default {
        */
       return this.isSaaS && !this.isAdminInstanceDuoHome;
     },
+    showFunctionalVerifications() {
+      return this.isAdminInstanceDuoHome && this.agenticChatVerificationCheckEnabled;
+    },
   },
   methods: {
     isDuoCore(activeDuoTier) {
@@ -126,12 +125,17 @@ export default {
   <div class="gl-grid gl-gap-y-5 gl-pb-5">
     <code-suggestions-usage
       v-if="shouldShowCodeSuggestionsUsage"
-      :title="$options.i18n.gitlabDuoHomeTitle"
-      :subtitle="$options.i18n.gitlabDuoHomeSubtitle"
+      :title="__('GitLab Duo')"
+      :subtitle="
+        s__(
+          'AiPowered|Monitor, manage, and customize AI-powered features to ensure efficient utilization and alignment.',
+        )
+      "
       v-bind="$attrs"
     >
       <template #health-check>
         <health-check-list v-if="!isSaaS" />
+        <functional-verifications-card v-if="showFunctionalVerifications" />
       </template>
       <template #duo-card="{ totalValue, usageValue, activeDuoTier, addOnPurchases }">
         <div class="gl-grid gl-gap-y-5">
@@ -163,7 +167,7 @@ export default {
               :dashboard-path="gitlabCreditsDashboardPath"
             />
             <duo-governance-info-card
-              v-if="glFeatures.gitlabDuoGovernanceSettings && !isAdminInstanceDuoHome"
+              v-if="!isAdminInstanceDuoHome"
               data-testid="duo-governance-info-card"
             />
           </section>

@@ -22,7 +22,7 @@ RSpec.describe Gitlab::Backup::Cli::Metadata::Serializer do
 
     context 'when type is :time' do
       it 'delegates to .serialize_time' do
-        time = Time.now
+        time = Time.current
 
         expect(serializer).to receive(:serialize_time).with(time)
         serializer.serialize_value(type: :time, value: time)

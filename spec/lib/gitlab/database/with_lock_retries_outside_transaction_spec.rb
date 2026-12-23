@@ -3,9 +3,17 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_category: :database do
+  subject do
+    described_class.new(
+      connection: connection,
+      env: env,
+      logger: logger,
+      timing_configuration: timing_configuration
+    )
+  end
+
   let(:env) { {} }
   let(:logger) { Gitlab::Database::WithLockRetries::NULL_LOGGER }
-  let(:subject) { described_class.new(connection: connection, env: env, logger: logger, timing_configuration: timing_configuration) }
   let(:connection) { ActiveRecord::Base.retrieve_connection }
 
   let(:timing_configuration) do
@@ -104,7 +112,7 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
           end
 
           expect(lock_attempts).to eq(retry_count)
-          expect(lock_acquired).to eq(true)
+          expect(lock_acquired).to be(true)
         end
       end
 
@@ -122,7 +130,7 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
 
               expect(subject).not_to receive(:disable_idle_in_transaction_timeout)
 
-              subject.run {}
+              subject.run { nil }
             end
           end
 
@@ -138,7 +146,7 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
 
               expect(subject).to receive(:disable_idle_in_transaction_timeout).once
 
-              subject.run {}
+              subject.run { nil }
             end
           end
         end
@@ -156,7 +164,7 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
 
           expect(subject).to receive(:disable_lock_timeout)
 
-          subject.run {}
+          subject.run { nil }
         end
       end
 
@@ -193,13 +201,14 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
           end.to raise_error(described_class::AttemptsExhaustedError)
 
           expect(lock_attempts).to eq(retry_count - 1)
-          expect(lock_acquired).to eq(false)
+          expect(lock_acquired).to be(false)
         end
       end
 
       context 'when statement timeout is reached' do
         it 'raises StatementInvalid error' do
           lock_acquired = false
+          previous_timeout = connection.select_value('SHOW statement_timeout')
           connection.execute("SET statement_timeout='100ms'")
 
           expect do
@@ -209,21 +218,21 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
             end
           end.to raise_error(ActiveRecord::StatementInvalid)
 
-          expect(lock_acquired).to eq(false)
+          expect(lock_acquired).to be(false)
         ensure
-          connection.execute("RESET statement_timeout")
+          connection.execute("SET statement_timeout = #{connection.quote(previous_timeout)}") if previous_timeout
         end
       end
     end
   end
 
   context 'restore local database variables' do
-    it do
-      expect { subject.run {} }.not_to change { connection.execute("SHOW lock_timeout").to_a }
+    it 'restores lock_timeout' do
+      expect { subject.run { nil } }.not_to change { connection.execute("SHOW lock_timeout").to_a }
     end
 
-    it do
-      expect { subject.run {} }.not_to change { connection.execute("SHOW idle_in_transaction_session_timeout").to_a }
+    it 'restores idle_in_transaction_session_timeout' do
+      expect { subject.run { nil } }.not_to change { connection.execute("SHOW idle_in_transaction_session_timeout").to_a }
     end
   end
 
@@ -234,14 +243,14 @@ RSpec.describe Gitlab::Database::WithLockRetriesOutsideTransaction, feature_cate
       expect(connection).to receive(:execute).with('RESET idle_in_transaction_session_timeout; RESET lock_timeout').and_call_original
       expect(connection).to receive(:execute).with("SET lock_timeout TO '15ms'").and_call_original
 
-      subject.run {}
+      subject.run { nil }
     end
 
     it 'calls `sleep` after the first iteration fails, using the configured sleep time' do
       expect(subject).to receive(:run_block_with_lock_timeout).and_raise(ActiveRecord::LockWaitTimeout).twice
       expect(subject).to receive(:sleep).with(0.025)
 
-      subject.run {}
+      subject.run { nil }
     end
   end
 end

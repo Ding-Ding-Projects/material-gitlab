@@ -67,15 +67,6 @@ module Ci
     def array_mapping_scope
       ->(source) { Ci::BuildSource.where(Ci::BuildSource.arel_table[:source].eq(source)) }
     end
-
-    def get_source_ids_from_names(source_names)
-      source_ids = []
-      source_names.each do |source_name|
-        source_ids << Ci::BuildSource.sources[source_name] if Ci::BuildSource.sources.key?(source_name)
-      end
-
-      source_ids
-    end
     # rubocop: enable CodeReuse/ActiveRecord
   end
 end

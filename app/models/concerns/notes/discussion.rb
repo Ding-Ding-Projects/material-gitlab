@@ -21,6 +21,10 @@ module Notes
 
         ::Discussion.build(notes)
       end
+
+      def first_note_of_discussion(discussion_id)
+        with_discussion_ids(discussion_id).order_created_at_id_asc.first
+      end
     end
 
     def ensure_discussion_id
@@ -64,6 +68,16 @@ module Notes
 
     def start_of_discussion?
       discussion.first_note == self
+    end
+
+    # Keep in sync with `ResolvableDiscussion#resolved?`. Call it on the first note: it answers for the whole thread
+    # without loading it, because the first note often settles it and otherwise SQL checks the other notes.
+    def discussion_resolved?
+      return false unless potentially_resolvable?
+      return false if to_be_resolved?
+
+      thread = noteable.notes.with_discussion_ids(discussion_id)
+      (resolvable? || thread.resolvable.exists?) && !thread.unresolved.exists?
     end
 
     def part_of_discussion?

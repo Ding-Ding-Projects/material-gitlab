@@ -2,14 +2,19 @@
 
 const { statSync, existsSync } = require('fs');
 const path = require('path');
+const { styleText } = require('node:util');
 const glob = require('glob');
+const tailwindcss = require('tailwindcss/lib/plugin.js');
 const sass = require('sass');
 const webpack = require('webpack');
-const { red } = require('chalk');
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
+const { VueLoaderPlugin } = require('vue-loader');
 const IS_EE = require('../../config/helpers/is_ee_env');
 const IS_JH = require('../../config/helpers/is_jh_env');
-const gitlabWebpackConfig = require('../../config/webpack.config');
+
+const { resolve: gitlabResolve } = require('../../config/rspack/resolve');
+const { vueRule: gitlabVueRule } = require('../../config/rspack/vue');
+const tailwindConfig = require('../../config/tailwind.config.js');
 
 const ROOT_PATH = path.resolve(__dirname, '..', '..');
 const EMPTY_VUE_COMPONENT_PATH = path.join(
@@ -132,22 +137,38 @@ const sassLoaderOptions = {
   },
 };
 
-// Some dependencies need to be transpiled for webpack to be happy
-const transpileDependencyConfig = {
-  loader: 'babel-loader',
-  options: {
-    presets: [['@babel/preset-env', { targets: { esmodules: true } }]],
-  },
+// Run stories on @vue/compat with the GitLab compiler options, like the app.
+// Call after the GitLab aliases are merged, because they add the `vue` alias.
+const useGitLabVue3 = (config) => {
+  const isVueRule = (rule) => String(rule.test) === String(/\.vue$/);
+
+  // Replace the preset's vue-loader 16. The app's vue-loader-vue3 cannot be used here,
+  // because the root node_modules has no webpack for its plugin.
+  config.module.rules = [
+    ...config.module.rules.filter((rule) => !isVueRule(rule)),
+    { test: /\.vue$/, loader: require.resolve('vue-loader'), options: gitlabVueRule.options },
+  ];
+  config.plugins = [
+    ...config.plugins.filter((plugin) => plugin.constructor.name !== 'VueLoaderPlugin'),
+    new VueLoaderPlugin(),
+  ];
+
+  // The preset aliases `vue$` to plain Vue 3, which takes precedence over the GitLab `vue` alias.
+  delete config.resolve.alias.vue$;
+  // Stories and decorators use `template` strings, which need the build with the compiler.
+  config.resolve.alias['@vue/compat'] = path.resolve(
+    ROOT,
+    'node_modules/@vue/compat/dist/vue.esm-bundler.js',
+  );
 };
 
 module.exports = function storybookWebpackConfig({ config }) {
-  // Add any missing extensions from the main GitLab webpack config
+  // Add any missing extensions from the main GitLab Rspack config
   config.resolve.extensions = Array.from(
-    new Set([...config.resolve.extensions, ...gitlabWebpackConfig.resolve.extensions]),
+    new Set([...config.resolve.extensions, ...gitlabResolve.extensions]),
   );
   config.resolve.alias = {
     ...config.resolve.alias,
-    '@cubejs-client/core': require.resolve('@cubejs-client/core/dist/cubejs-client-core.js'),
     uuid: require.resolve('uuid'),
     '/assets': path.resolve(__dirname, '../../app/assets'),
   };
@@ -161,7 +182,13 @@ module.exports = function storybookWebpackConfig({ config }) {
       use: [
         'style-loader',
         'css-loader',
-        'postcss-loader',
+        {
+          loader: 'postcss-loader',
+          options: {
+            // Explicit plugins keep Storybook independent of the root postcss.config.js.
+            postcssOptions: { config: false, plugins: [tailwindcss(tailwindConfig)] },
+          },
+        },
         {
           loader: 'sass-loader',
           options: sassLoaderOptions,
@@ -181,8 +208,13 @@ module.exports = function storybookWebpackConfig({ config }) {
       },
     },
     {
-      test: /marked\/.*\.js?$/,
-      use: transpileDependencyConfig,
+      // Source Editor schema extensions import these as URLs for Monaco's YAML worker.
+      test: /editor\/schema\/.+\.json$/,
+      type: 'javascript/auto',
+      loader: 'file-loader',
+      options: {
+        name: '[name].[contenthash:8].[ext]',
+      },
     },
     {
       test: /\.mjs$/,
@@ -191,14 +223,6 @@ module.exports = function storybookWebpackConfig({ config }) {
       resolve: {
         fullySpecified: false,
       },
-    },
-    {
-      test: /\.(js|cjs)$/,
-      include: (modulePath) =>
-        /node_modules\/(jsonc-parser|monaco-editor|monaco-worker-manager|monaco-marker-data-provider)/.test(
-          modulePath,
-        ) || /node_modules\/yaml/.test(modulePath),
-      use: transpileDependencyConfig,
     },
   ];
 
@@ -250,14 +274,12 @@ module.exports = function storybookWebpackConfig({ config }) {
     );
   }
 
-  const baseIntegrationTestHelpersPath = 'spec/frontend_integration/test_helpers';
-
-  // Add any missing aliases from the main GitLab webpack config
-  Object.assign(config.resolve.alias, gitlabWebpackConfig.resolve.alias, {
-    test_helpers: path.resolve(ROOT, baseIntegrationTestHelpersPath),
-    ee_else_ce_test_helpers: path.resolve(ROOT, IS_EE ? 'ee' : '', baseIntegrationTestHelpersPath),
+  // Add any missing aliases from the main GitLab Rspack config
+  Object.assign(config.resolve.alias, gitlabResolve.alias, {
     test_fixtures: path.resolve(ROOT, 'tmp/tests/frontend', IS_EE ? 'fixtures-ee' : 'fixtures'),
   });
+  useGitLabVue3(config);
+
   // The main GitLab project aliases this `icons.svg` file to app/assets/javascripts/lib/utils/icons_path.js,
   // which depends on the existence of a global `gon` variable.
   // By deleting the alias, imports of this path will resolve as expected.
@@ -273,7 +295,9 @@ module.exports = function storybookWebpackConfig({ config }) {
         config.resolve.alias.test_fixtures,
       );
       if (!existsSync(filename)) {
-        console.error(red(`\nFixture '${filename}' wasn't found.\n`));
+        console.error(
+          styleText('red', `\nFixture '${filename}' wasn't found.\n`, { stream: process.stderr }),
+        );
         resource.request = path.join(ROOT, 'storybook', 'fixture_stub.js');
       }
     }),

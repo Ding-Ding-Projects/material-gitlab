@@ -31,7 +31,7 @@ RSpec.describe 'admin/dashboard/stats', feature_category: :seat_cost_management 
 
   describe 'billable users section' do
     it 'renders billable users section' do
-      expect(rendered).to have_selector('[data-testid="billable-users-table"]')
+      expect(rendered).to have_css('[data-testid="billable-users-table"]')
       expect(rendered).to have_content('Billable users')
     end
 
@@ -73,7 +73,7 @@ RSpec.describe 'admin/dashboard/stats', feature_category: :seat_cost_management 
 
   describe 'non-billable users section' do
     it 'renders non-billable users section' do
-      expect(rendered).to have_selector('[data-testid="non-billable-users-table"]')
+      expect(rendered).to have_css('[data-testid="non-billable-users-table"]')
       expect(rendered).to have_content('Non-Billable users')
     end
 
@@ -111,7 +111,7 @@ RSpec.describe 'admin/dashboard/stats', feature_category: :seat_cost_management 
 
     it 'does not render minimal_access users under billable users' do
       within('[data-testid="billable-users-table"]') do
-        expect(page).not_to have_content('Users with highest role Minimal access')
+        expect(page).to have_no_content('Users with highest role Minimal access')
       end
     end
 
@@ -123,8 +123,8 @@ RSpec.describe 'admin/dashboard/stats', feature_category: :seat_cost_management 
 
     it 'does not displays guest users within billable users table' do
       within('[data-testid="billable-users-table"]') do
-        expect(rendered).not_to have_content('Users with highest role Guest')
-        expect(rendered).not_to have_content('30')
+        expect(rendered).to have_no_content('Users with highest role Guest')
+        expect(rendered).to have_no_content('30')
       end
     end
 

@@ -7,6 +7,8 @@ module Types
       graphql_name 'SpdxLicense'
       description 'SPDX license entry from the SPDX licence catalogue.'
 
+      authorize_granular_token permissions: :read_metadata, boundary: :instance, boundary_type: :instance
+
       field :name, GraphQL::Types::String,
         null: false, description: 'Full name of the license.'
 

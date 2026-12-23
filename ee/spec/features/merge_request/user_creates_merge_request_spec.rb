@@ -16,16 +16,16 @@ RSpec.describe "User creates a merge request", :js, feature_category: :code_revi
   let(:user) { create(:user) }
   let(:user2) { create(:user) }
 
+  # Deliberately no sign_in/visit here: the SSO context signs in again, and doing that
+  # behind an already-rendered page rotates the CSRF token under that page's in-flight
+  # requests, which fails them with InvalidAuthenticityToken and resets the session.
   before do
     project.add_maintainer(user)
     project.add_maintainer(user2)
     project.add_maintainer(approver)
-    sign_in(user)
 
     stub_licensed_features(merge_request_approvers: true)
     create(:approval_project_rule, project: project, users: [approver])
-
-    visit(project_new_merge_request_path(project))
   end
 
   context 'when the user has branches in an SSO enforced group' do
@@ -45,12 +45,14 @@ RSpec.describe "User creates a merge request", :js, feature_category: :code_revi
         "To access the branches, select the group’s path to reauthenticate."
     end
 
-    before do
-      stub_licensed_features(group_saml: true)
-
+    before_all do
       create(:group_saml_identity, user: user, saml_provider: saml_provider)
 
       restricted_group.add_owner(user)
+    end
+
+    before do
+      stub_licensed_features(group_saml: true)
 
       sign_in(user)
     end
@@ -59,7 +61,7 @@ RSpec.describe "User creates a merge request", :js, feature_category: :code_revi
       it 'shows the user an alert', :aggregate_failures do
         visit project_new_merge_request_path(target_project)
 
-        expect(page).to have_content(s_(message))
+        expect(page).to have_text(s_(message))
       end
 
       it 'lets the user click the alert to sign in', :aggregate_failures, :js do
@@ -86,7 +88,7 @@ RSpec.describe "User creates a merge request", :js, feature_category: :code_revi
 
         visit project_new_merge_request_path(target_project)
 
-        expect(page).not_to have_content(s_(message))
+        expect(page).to have_no_text(s_(message))
       end
     end
   end
@@ -95,6 +97,10 @@ RSpec.describe "User creates a merge request", :js, feature_category: :code_revi
     allow_next_instance_of(Gitlab::AuthorityAnalyzer) do |instance|
       allow(instance).to receive(:calculate).and_return([user2])
     end
+
+    sign_in(user)
+
+    visit(project_new_merge_request_path(project))
 
     find(".js-source-branch").click
 
@@ -138,7 +144,7 @@ RSpec.describe "User creates a merge request", :js, feature_category: :code_revi
 
     wait_for_requests
 
-    page.within(".js-issuable-actions") do
+    page.within(".panel-header-inner-actions") do
       click_link("Edit", match: :first)
     end
 

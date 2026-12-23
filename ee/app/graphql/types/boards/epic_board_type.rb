@@ -4,6 +4,7 @@ module Types
   module Boards
     class EpicBoardType < BaseObject
       graphql_name 'EpicBoard'
+      feature_category :planning_views
       description 'Represents an epic board'
 
       accepts ::Boards::EpicBoard

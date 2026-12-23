@@ -22,7 +22,7 @@ module EE
         end
 
         def enqueue_group(group)
-          strategy.enqueue(group, ::Gitlab::GlRepository::WIKI)
+          strategy.enqueue(::Wiki.for_container(group), ::Gitlab::GlRepository::WIKI)
         end
 
         override :enqueue_consecutive

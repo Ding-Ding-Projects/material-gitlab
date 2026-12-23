@@ -24,7 +24,7 @@ RSpec.describe WebauthnRegistration, feature_category: :system_access do
     it { is_expected.to validate_length_of(:name).is_at_least(0) }
     it { is_expected.not_to allow_value(nil).for(:name) }
 
-    it do
+    it 'validates counter is an integer between 0 and 4294967295' do
       is_expected.to validate_numericality_of(:counter)
           .only_integer
           .is_greater_than_or_equal_to(0)

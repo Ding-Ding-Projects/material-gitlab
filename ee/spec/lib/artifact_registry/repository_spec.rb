@@ -67,27 +67,42 @@ RSpec.describe ArtifactRegistry::Repository, feature_category: :artifact_registr
     it 'exposes settings as an empty Hash when the response omits it' do
       expect(repository.settings).to eq({})
     end
+
+    it 'exposes settings as an empty Hash when the response sends something other than an object' do
+      expect(described_class.new('settings' => 'not-an-object').settings).to eq({})
+    end
   end
 
   describe 'timestamp coercion' do
-    it 'coerces ISO8601 timestamps to DateTime', :aggregate_failures do
-      expect(repository.created_at).to be_a(DateTime)
-      expect(repository.last_updated_at).to be_a(DateTime)
+    it 'coerces valid ISO8601 timestamps to DateTime for both readers', :aggregate_failures do
+      expect(repository.created_at).to eq(DateTime.iso8601('2026-07-01T10:00:00Z'))
+      expect(repository.last_updated_at).to eq(DateTime.iso8601('2026-07-02T11:30:00Z'))
     end
 
-    context 'when a timestamp is not parseable' do
-      let(:attributes) { super().merge('created_at' => 'not-a-timestamp') }
+    context 'when the timestamps are nil' do
+      let(:attributes) { super().merge('created_at' => nil, 'last_updated_at' => nil) }
 
-      it 'returns nil rather than raising' do
+      it 'returns nil for both readers', :aggregate_failures do
         expect(repository.created_at).to be_nil
+        expect(repository.last_updated_at).to be_nil
       end
     end
 
-    context 'when a timestamp is not a string' do
-      let(:attributes) { super().merge('created_at' => 12345) }
+    context 'when the timestamps are not parseable' do
+      let(:attributes) { super().merge('created_at' => 'not-a-timestamp', 'last_updated_at' => 'also-not-one') }
 
-      it 'returns nil rather than raising' do
+      it 'returns nil for both readers rather than raising', :aggregate_failures do
         expect(repository.created_at).to be_nil
+        expect(repository.last_updated_at).to be_nil
+      end
+    end
+
+    context 'when the timestamps are not strings' do
+      let(:attributes) { super().merge('created_at' => 12345, 'last_updated_at' => 67890) }
+
+      it 'returns nil for both readers rather than raising', :aggregate_failures do
+        expect(repository.created_at).to be_nil
+        expect(repository.last_updated_at).to be_nil
       end
     end
   end
@@ -98,6 +113,106 @@ RSpec.describe ArtifactRegistry::Repository, feature_category: :artifact_registr
     it 'treats it as an empty resource without raising', :aggregate_failures do
       expect(repository.name).to be_nil
       expect(repository.settings).to eq({})
+    end
+  end
+
+  describe '#permissions' do
+    it 'is nil when the client hands none in, even if the response carried a permissions object' do
+      expect(described_class.new(attributes.merge('permissions' => { 'update_repository' => true })).permissions)
+        .to be_nil
+    end
+
+    it 'exposes the verdicts the client hands in' do
+      verdicts = ArtifactRegistry::Permissions::Verdicts.absent(scope: :repository, read: :repository, slug: 'grp')
+
+      expect(described_class.new(attributes, verdicts).permissions).to be(verdicts)
+    end
+  end
+
+  describe 'format predicates' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:format, :packages, :images, :npm, :files, :rpm, :debian, :version_statistics) do
+      'maven'   | true  | false | false | true  | false | false | true
+      'npm'     | true  | false | true  | true  | false | false | true
+      'debian'  | true  | false | false | false | false | true  | false
+      'rpm'     | true  | false | false | false | true  | false | false
+      'go'      | true  | false | false | false | false | false | true
+      'docker'  | false | true  | false | false | false | false | false
+      'oci'     | false | true  | false | false | false | false | false
+      'unknown' | false | false | false | false | false | false | false
+      nil       | false | false | false | false | false | false | false
+    end
+
+    with_them do
+      subject(:repository) { described_class.new('format' => format) }
+
+      it 'reports the artifact family the format backs', :aggregate_failures do
+        expect(repository.packages?).to be(packages)
+        expect(repository.images?).to be(images)
+        expect(repository.npm?).to be(npm)
+        expect(repository.files?).to be(files)
+        expect(repository.rpm?).to be(rpm)
+        expect(repository.debian?).to be(debian)
+        expect(repository.version_statistics?).to be(version_statistics)
+      end
+    end
+  end
+
+  describe '#collection' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:repository) { described_class.new(attributes.merge('format' => format)) }
+
+    where(:format, :expected) do
+      'rpm'    | 'packages'
+      'docker' | 'images'
+      'pypi'   | nil
+    end
+
+    with_them do
+      it { expect(repository.collection).to eq(expected) }
+    end
+  end
+
+  describe '#artifact_filters' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:repository) { described_class.new(attributes.merge('format' => format, 'kind' => kind)) }
+
+    where(:format, :kind, :expected) do
+      'rpm'   | 'hosted'  | %i[search]
+      'rpm'   | 'virtual' | []
+      'maven' | 'remote'  | []
+      'pypi'  | 'hosted'  | []
+    end
+
+    with_them do
+      it 'returns the format list filters, and none on a virtual or unknown-format repository' do
+        expect(repository.artifact_filters).to eq(expected)
+      end
+    end
+  end
+
+  describe 'kind predicates' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:kind, :hosted, :remote, :virtual) do
+      'hosted'  | true  | false | false
+      'remote'  | false | true  | false
+      'virtual' | false | false | true
+      'unknown' | false | false | false
+      nil       | false | false | false
+    end
+
+    with_them do
+      subject(:repository) { described_class.new('kind' => kind) }
+
+      it 'reports true for exactly its own kind', :aggregate_failures do
+        expect(repository.hosted?).to be(hosted)
+        expect(repository.remote?).to be(remote)
+        expect(repository.virtual?).to be(virtual)
+      end
     end
   end
 end

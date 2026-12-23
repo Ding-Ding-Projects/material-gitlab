@@ -77,6 +77,21 @@ RSpec.describe Mutations::Ai::Catalog::McpServer::Update, :with_current_organiza
     it_behaves_like 'an authorization failure'
   end
 
+  context 'when the MCP server is in a different organization than the current organization' do
+    let_it_be(:other_organization) { create(:organization) }
+    let_it_be(:other_organization_owner) { create(:user, owner_of: other_organization) }
+    let_it_be_with_reload(:mcp_server) { create(:ai_catalog_mcp_server, organization: other_organization) }
+
+    let(:current_user) { other_organization_owner }
+
+    it 'updates the MCP server' do
+      execute
+
+      expect(graphql_mutation_response(:ai_catalog_mcp_server_update)['errors']).to be_empty
+      expect(mcp_server.reload.name).to eq(new_name)
+    end
+  end
+
   context 'when model params are invalid' do
     let(:new_name) { '' }
 
@@ -115,6 +130,17 @@ RSpec.describe Mutations::Ai::Catalog::McpServer::Update, :with_current_organiza
       'authType' => 'OAUTH',
       'oauthClientId' => new_oauth_client_id
     )
+  end
+
+  context 'when user is an admin', :enable_admin_mode do
+    let_it_be(:admin) { create(:admin) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_ai_catalog_mcp_server do
+      let(:user) { admin }
+      let(:boundary_object) { :instance }
+      let(:authz_mutation) { graphql_mutation(:ai_catalog_mcp_server_update, params, 'errors') }
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
   end
 
   context 'with partial update (only name)' do

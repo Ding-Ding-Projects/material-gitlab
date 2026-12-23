@@ -31,7 +31,7 @@ RSpec.describe Mutations::Boards::UpdateEpicUserPreferences, feature_category: :
     end
 
     context 'when user can access the board' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -40,7 +40,7 @@ RSpec.describe Mutations::Boards::UpdateEpicUserPreferences, feature_category: :
       end
 
       context 'when user can access the epic' do
-        before do
+        before_all do
           group.add_developer(current_user)
         end
 

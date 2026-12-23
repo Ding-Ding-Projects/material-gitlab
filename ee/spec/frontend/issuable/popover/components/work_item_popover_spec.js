@@ -2,7 +2,7 @@ import { GlPopover } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import issueQueryResponse from 'test_fixtures/ee/graphql/issuable/popover/queries/issue.query.graphql.json';
+import issueQueryResponse from 'test_fixtures/ee/graphql/issuable/popover/queries/issue.query.graphql_with_features.json';
 import issueQuery from 'ee_else_ce/issuable/popover/queries/issue.query.graphql';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -36,18 +36,6 @@ describe('Issue Popover', () => {
     });
   };
 
-  beforeAll(async () => {
-    // We're doing this Vue3-specific workaround because
-    // the first render of GlPopover under Vue3 is empty and only subsequent
-    // renders include fully mounted GlPopover.
-    if (process.env.VUE_VERSION === '3') {
-      mountComponent();
-      findGlPopover().vm.$emit('show');
-      await waitForPromises();
-      wrapper.destroy();
-    }
-  });
-
   describe('when loaded', () => {
     beforeEach(async () => {
       mountComponent();
@@ -63,9 +51,7 @@ describe('Issue Popover', () => {
     });
 
     it('shows status', () => {
-      const workItemStatus = issueQueryResponse.data.namespace.workItem.widgets.find(
-        (w) => w.type === 'STATUS',
-      );
+      const workItemStatus = issueQueryResponse.data.namespace.workItem.features.status;
       const component = wrapper.findComponent(IssueStatus);
 
       expect(component.exists()).toBe(true);

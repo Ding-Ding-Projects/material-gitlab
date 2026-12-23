@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate through a Git URL
 description: "Import repositories to GitLab by using a Git URL."
 ---
@@ -29,13 +29,13 @@ requests.
 
 To import a repository through the UI:
 
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
-1. Select **Import project**.
-1. Select **Repository by URL**.
-1. Enter a **Git repository URL**.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Import project" >}}.
+1. Select {{< ui text="Repository by URL" >}}.
+1. Enter a {{< ui text="Git repository URL" >}}.
 1. Complete the remaining fields. A username and password (or access token) is required for imports from private
    repositories.
-1. Select **Create project**.
+1. Select {{< ui text="Create project" >}}.
 
 Your newly created project is displayed.
 

@@ -23,8 +23,7 @@ module Ci
 
       private
 
-      attr_reader :pipeline
-      attr_reader :runners_availability
+      attr_reader :pipeline, :runners_availability
 
       delegate :project, to: :pipeline
 

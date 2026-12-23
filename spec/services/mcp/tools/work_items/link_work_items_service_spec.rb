@@ -11,9 +11,8 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
   let_it_be(:group_work_item) { create(:work_item, :epic, namespace: group, iid: 10) }
 
   let(:service) { described_class.new(name: 'link_work_items') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
   let(:target_gid) { target_work_item.to_global_id.to_s }
-  let(:group_work_item_gid) { group_work_item.to_global_id.to_s }
 
   before_all do
     project.add_developer(user)
@@ -22,6 +21,62 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
 
   before do
     service.set_cred(current_user: user)
+  end
+
+  describe '#governed_containers' do
+    let_it_be(:other_project) { create(:project, :private) }
+    let_it_be(:other_work_item) { create(:work_item, :issue, project: other_project) }
+
+    subject(:resolved) { service.governed_containers(arguments) }
+
+    context 'when a target is named by iid' do
+      let(:arguments) { { project_id: project.id.to_s, work_item_iid: 1, work_items_ids: [2] } }
+
+      it 'governs the source container only' do
+        expect(resolved.containers).to contain_exactly(project)
+        expect(resolved.named).to eq(resolved.containers.size)
+      end
+
+      it 'does not reach the project holding that primary key' do
+        arguments[:work_items_ids] = [other_work_item.id]
+
+        expect(resolved.containers).not_to include(other_project)
+      end
+    end
+
+    context 'when a target is named by global ID' do
+      let(:arguments) do
+        { project_id: project.id.to_s, work_item_iid: 1,
+          work_items_ids: [other_work_item.to_global_id.to_s] }
+      end
+
+      it 'governs the container the global ID names as well as the source' do
+        expect(resolved.containers).to contain_exactly(project, other_project)
+        expect(resolved.named).to eq(resolved.containers.size)
+      end
+    end
+
+    context 'when the same target is named twice' do
+      let(:arguments) do
+        { project_id: project.id.to_s, work_item_iid: 1,
+          work_items_ids: [other_work_item.to_global_id.to_s, other_work_item.to_global_id.to_s] }
+      end
+
+      it 'counts the repeat once, so the call is not refused as unresolved', :aggregate_failures do
+        expect(resolved.containers).to contain_exactly(project, other_project)
+        expect(resolved.named).to eq(resolved.containers.size)
+      end
+    end
+
+    context 'when the argument names more identifiers than are allowed' do
+      let(:arguments) do
+        { project_id: project.id.to_s, work_items_ids: Array.new(101) { |i| i + 1 } }
+      end
+
+      it 'rejects the call rather than resolving them' do
+        expect { resolved }.to raise_error(ArgumentError, /cannot name more than 100/)
+      end
+    end
   end
 
   describe 'class configuration' do
@@ -70,17 +125,17 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
             },
             work_items_ids: {
               type: 'array',
-              description: 'Global IDs of the work items to link to ' \
-                '(format: gid://gitlab/WorkItem/<id>). Maximum 10 items.',
-              items: { type: 'string' },
+              description: 'Work items to link to: plain iids (resolved in the same project or group as the ' \
+                'source) or global IDs (gid://gitlab/WorkItem/<id>) for work items in other ' \
+                'projects or groups. Maximum 10 items.',
+              items: { anyOf: [{ type: 'integer' }, { type: 'string' }] },
               minItems: 1,
               maxItems: 10
             },
             link_type: {
               type: 'string',
-              description: 'Type of relationship between the work items. Defaults to "relates_to".',
-              enum: ['relates_to'],
-              default: 'relates_to'
+              description: 'Type of relationship between the work items.',
+              enum: ['relates_to']
             }
           },
           required: ['work_items_ids']
@@ -89,45 +144,23 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
     end
   end
 
-  describe '#graphql_tool_class' do
-    it 'returns LinkWorkItemsTool class' do
-      expect(service.send(:graphql_tool_class)).to eq(Mcp::Tools::WorkItems::LinkWorkItemsTool)
-    end
-  end
-
-  describe '#perform_v0_1_0' do
-    let(:arguments) do
-      {
-        project_id: project.id.to_s,
-        work_item_iid: source_work_item.iid,
-        work_items_ids: [target_gid]
-      }
-    end
-
-    it 'executes graphql tool with arguments' do
-      expect(service).to receive(:execute_graphql_tool).with(arguments)
-
-      service.send(:perform_v0_1_0, arguments)
-    end
-  end
-
-  describe '#perform_default' do
-    let(:arguments) do
-      {
-        project_id: project.id.to_s,
-        work_item_iid: source_work_item.iid,
-        work_items_ids: [target_gid]
-      }
-    end
-
-    it 'delegates to perform_v0_1_0' do
-      expect(service).to receive(:perform_v0_1_0).with(arguments)
-
-      service.send(:perform_default, arguments)
-    end
-  end
-
   describe '#execute' do
+    context 'with version 0.1.0' do
+      let(:arguments) do
+        {
+          project_id: project.id.to_s,
+          work_item_iid: source_work_item.iid,
+          work_items_ids: [target_gid]
+        }
+      end
+
+      it 'executes graphql tool with arguments' do
+        expect(service).to receive(:execute_graphql_tool).with(arguments)
+
+        service.execute(params: { arguments: arguments })
+      end
+    end
+
     context 'when identifying source work item by project_id and iid' do
       let(:params) do
         {
@@ -217,7 +250,7 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
         result = service.execute(request: request, params: params)
 
         expect(result[:isError]).to be(true)
-        expect(result[:content].first[:text]).to include('Invalid work item ID format')
+        expect(result[:content].first[:text]).to include('Invalid target work item ID format')
       end
     end
 

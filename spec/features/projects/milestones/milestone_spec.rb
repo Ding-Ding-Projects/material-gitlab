@@ -8,43 +8,12 @@ RSpec.describe 'Project milestone', :js, feature_category: :team_planning do
   let(:milestone) { create(:milestone, project: project) }
   let(:active_tab_selector) { '[role="tab"][aria-selected="true"]' }
 
-  # Visits the milestone page and ensures the sidebar is in the desired state.
-  #
-  # The right sidebar may be auto-collapsed by JS after page load (either by
-  # `initRightSidebar` in main.js or by the `sidebarToggleClicked` handler
-  # being triggered during initialization). We wait up to 1s for any such
-  # auto-collapse to occur, then force the sidebar into the desired state via
-  # JavaScript so assertions run against a known, stable layout.
-  def visit_milestone(collapsed: false)
+  def visit_milestone
     visit project_milestone_path(project, milestone)
-
-    # Wait up to 1s to detect any post-load auto-collapse (initRightSidebar
-    # fires after ~300ms). This also serves as synchronisation before we force
-    # the final state below.
-    page.has_css?('aside.right-sidebar.right-sidebar-collapsed', wait: 1)
-
-    # Force the sidebar into the desired state regardless of what JS did.
-    execute_script(<<~JS)
-      const sidebar = document.querySelector('aside.right-sidebar');
-      const layoutPage = document.querySelector('.layout-page');
-      const isCollapsed = #{collapsed};
-      if (sidebar) {
-        sidebar.classList.toggle('right-sidebar-collapsed', isCollapsed);
-        sidebar.classList.toggle('right-sidebar-expanded', !isCollapsed);
-      }
-      if (layoutPage) {
-        layoutPage.classList.toggle('right-sidebar-collapsed', isCollapsed);
-        layoutPage.classList.toggle('right-sidebar-expanded', !isCollapsed);
-      }
-    JS
   end
 
   def sidebar_release_block
     find_by_testid('milestone-sidebar-releases')
-  end
-
-  def sidebar_release_block_collapsed_icon
-    find_by_testid('milestone-sidebar-releases-collapsed-icon')
   end
 
   before do
@@ -60,12 +29,12 @@ RSpec.describe 'Project milestone', :js, feature_category: :team_planning do
       within('#content-body') do
         expect(page).to have_link 'Work items', href: '#tab-issues'
         expect(page).to have_selector active_tab_selector, count: 1
-        expect(find(active_tab_selector)).to have_content 'Work items'
+        expect(find(active_tab_selector)).to have_text 'Work items'
       end
     end
 
     it 'shows Work item stats' do
-      expect(find('.milestone-sidebar')).to have_content 'Work items 0'
+      expect(find('.milestone-sidebar')).to have_text 'Work items 0'
     end
 
     it 'shows link to browse and add issues' do
@@ -80,10 +49,10 @@ RSpec.describe 'Project milestone', :js, feature_category: :team_planning do
   context 'when clicking on other tabs' do
     using RSpec::Parameterized::TableSyntax
 
-    where(:tab_text, :href, :panel_content) do
-      'Merge requests' | '#tab-merge-requests' | 'Work in progress'
-      'Participants'   | '#tab-participants'   | nil
-      'Labels'         | '#tab-labels'         | nil
+    where(:tab_text, :href) do
+      'Merge requests' | '#tab-merge-requests'
+      'Participants'   | '#tab-participants'
+      'Labels'         | '#tab-labels'
     end
 
     with_them do
@@ -94,14 +63,26 @@ RSpec.describe 'Project milestone', :js, feature_category: :team_planning do
 
       it 'shows the merge requests tab and panel' do
         within('#content-body') do
-          expect(find(active_tab_selector)).to have_content tab_text
+          expect(find(active_tab_selector)).to have_text tab_text
           expect(find(href)).to be_visible
-          expect(page).to have_text(panel_content) if panel_content
         end
       end
 
       it 'sets the location hash' do
         expect(current_url).to end_with(href)
+      end
+    end
+
+    context 'with the merge requests tab' do
+      before do
+        visit_milestone
+        click_link('Merge requests', href: '#tab-merge-requests')
+      end
+
+      it 'shows the merge requests panel content' do
+        within('#content-body') do
+          expect(page).to have_text('Work in progress')
+        end
       end
     end
   end
@@ -116,97 +97,68 @@ RSpec.describe 'Project milestone', :js, feature_category: :team_planning do
 
     it 'does not show any work items under the work items tab' do
       within('#content-body') do
-        expect(find(active_tab_selector)).to have_content 'Work items'
-        expect(page).not_to have_selector '.issuable-row'
+        expect(find(active_tab_selector)).to have_text 'Work items'
+        expect(page).to have_no_css '.issuable-row'
       end
     end
 
     it 'hides work items stats' do
-      expect(find('.milestone-sidebar')).not_to have_content 'Work items 0'
+      expect(find('.milestone-sidebar')).to have_no_text 'Work items 0'
     end
 
     it 'hides new issue button' do
       within('.milestone-sidebar') do
-        expect(page).not_to have_link 'New issue'
+        expect(page).to have_no_link 'New issue'
       end
     end
 
     it 'does not show an informative message' do
-      expect(page).not_to have_content('Assign some issues to this milestone.')
+      expect(page).to have_no_text('No work items in this milestone')
     end
   end
 
   context 'when project has an issue' do
-    describe 'the collapsed sidebar' do
-      before do
-        create(:issue, project: project, milestone: milestone)
-        visit_milestone(collapsed: true)
-      end
+    before do
+      create(:issue, project: project, milestone: milestone)
+      visit_milestone
+    end
 
-      it 'shows the total MR and issue counts' do
-        find('.milestone-sidebar .block', match: :first)
-
-        aggregate_failures 'MR and issue blocks' do
-          expect(find('.milestone-sidebar .block.issues')).to have_content '1'
-          expect(find('.milestone-sidebar .block.merge-requests')).to have_content '0'
-        end
+    it 'shows the total MR and issue counts in the sidebar' do
+      aggregate_failures 'MR and issue items' do
+        expect(find('.milestone-sidebar .issues')).to have_text 'Work items 1'
+        expect(find('.milestone-sidebar .merge-requests')).to have_text 'Merge requests 0'
       end
+    end
+
+    it 'hides and shows the sidebar with the panel header toggle' do
+      click_button 'Hide sidebar'
+
+      expect(page).to have_no_css('.milestone-sidebar')
+
+      click_button 'Show sidebar'
+
+      expect(page).to have_css('.milestone-sidebar')
     end
   end
 
   context 'when the milestone is not associated with a release' do
-    context 'with the sidebar collapsed' do
-      before do
-        visit_milestone(collapsed: true)
-      end
-
-      it 'shows "0" in the "Releases" section' do
-        expect(sidebar_release_block).to have_content '0'
-      end
-
-      it 'has a tooltip that reads "Releases"' do
-        expect(sidebar_release_block_collapsed_icon['title']).to eq 'Releases'
-      end
+    before do
+      visit_milestone
     end
 
-    context 'with the sidebar expanded' do
-      before do
-        visit_milestone
-      end
-
-      it 'shows "None" in the "Releases" section' do
-        expect(sidebar_release_block).to have_content 'Releases None'
-      end
+    it 'shows "None" in the "Releases" section' do
+      expect(sidebar_release_block).to have_text 'Releases None'
     end
   end
 
   context 'when the milestone is associated with one release' do
     before do
       create(:release, project: project, name: 'Version 5', milestones: [milestone])
+      visit_milestone
     end
 
-    context 'with the sidebar collapsed' do
-      before do
-        visit_milestone(collapsed: true)
-      end
-
-      it 'shows "1" in the "Releases" section' do
-        expect(sidebar_release_block).to have_content '1'
-      end
-
-      it 'has a tooltip that reads "1 release"' do
-        expect(sidebar_release_block_collapsed_icon['title']).to eq '1 release'
-      end
-    end
-
-    context 'with the sidebar expanded' do
-      before do
-        visit_milestone
-      end
-
-      it 'shows "Version 5" in the "Release" section' do
-        expect(sidebar_release_block).to have_content 'Release Version 5'
-      end
+    it 'shows "Version 5" in the "Release" section' do
+      expect(sidebar_release_block).to have_text 'Release Version 5'
     end
   end
 
@@ -216,30 +168,12 @@ RSpec.describe 'Project milestone', :js, feature_category: :team_planning do
         released_at = Time.zone.parse('2019-10-04') + num.months
         create(:release, project: project, name: "Version #{num}", milestones: [milestone], released_at: released_at)
       end
+
+      visit_milestone
     end
 
-    context 'with the sidebar collapsed' do
-      before do
-        visit_milestone(collapsed: true)
-      end
-
-      it 'shows "6" in the "Releases" section' do
-        expect(sidebar_release_block).to have_content '6'
-      end
-
-      it 'has a tooltip that reads "6 releases"' do
-        expect(sidebar_release_block_collapsed_icon['title']).to eq '6 releases'
-      end
-    end
-
-    context 'with the sidebar expanded' do
-      before do
-        visit_milestone
-      end
-
-      it 'shows a shortened list of releases in the "Releases" section' do
-        expect(sidebar_release_block).to have_content 'Releases Version 10 • Version 9 • Version 8 • 3 more releases'
-      end
+    it 'shows a shortened list of releases in the "Releases" section' do
+      expect(sidebar_release_block).to have_text 'Releases Version 10 • Version 9 • Version 8 • 3 more releases'
     end
   end
 end

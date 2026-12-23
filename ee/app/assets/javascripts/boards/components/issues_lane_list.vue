@@ -8,6 +8,7 @@ import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { STATUS_CLOSED } from '~/issues/constants';
 import {
   addItemToList,
+  evictWorkItemForIssue,
   removeItemFromList,
   updateIssueCountAndWeight,
   setError,
@@ -49,7 +50,7 @@ export default {
       required: false,
       default: false,
     },
-    canAdminEpic: {
+    canUpdateEpic: {
       type: Boolean,
       required: false,
       default: false,
@@ -101,11 +102,11 @@ export default {
   emits: ['issues-loaded', 'set-filters', 'toggle-new-form', 'update-page-info'],
   data() {
     return {
+      currentListWithUnassignedIssues: undefined,
       toListId: null,
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     currentListWithUnassignedIssues: {
       query: listsIssuesQuery,
       variables() {
@@ -158,7 +159,7 @@ export default {
     },
 
     treeRootWrapper() {
-      return this.canAdminList && (this.canAdminEpic || this.isUnassignedIssuesLane)
+      return this.canAdminList && (this.canUpdateEpic || this.isUnassignedIssuesLane)
         ? Draggable
         : 'ul';
     },
@@ -226,7 +227,7 @@ export default {
     handleDragOnEnd(params) {
       document.body.classList.remove('is-dragging');
       const { newIndex, oldIndex, from, to, item } = params;
-      const { itemIid } = item.dataset;
+      const { itemId, itemIid } = item.dataset;
       const { children } = to;
       let moveBeforeId;
       let moveAfterId;
@@ -256,6 +257,7 @@ export default {
 
       this.moveBoardItem(
         {
+          itemId,
           iid: itemIid,
           epicId: to.dataset.epicId,
           fromListId: from.dataset.listId,
@@ -272,9 +274,9 @@ export default {
       });
       this.$emit('issues-loaded');
     },
-    isItemInTheList(itemIid) {
+    isItemInTheList(itemId) {
       const items = this.toList?.issues?.nodes || [];
-      return items.some((item) => item.iid === itemIid);
+      return items.some((item) => item.id === itemId);
     },
     shouldCloneCard(epicId = null) {
       return shouldCloneCard(this.list.listType, this.toList.listType) && epicId === this.epicId;
@@ -300,12 +302,12 @@ export default {
       };
     },
     async moveBoardItem(variables, newIndex) {
-      const { fromListId, toListId, iid, epicId } = variables;
+      const { fromListId, toListId, itemId, epicId } = variables;
       this.toListId = toListId;
 
-      const itemToMove = this.issuesToUse.find((item) => item.iid === iid);
+      const itemToMove = this.issuesToUse.find((item) => item.id === itemId);
 
-      if (this.shouldCloneCard(epicId) && this.isItemInTheList(iid)) {
+      if (this.shouldCloneCard(epicId) && this.isItemInTheList(itemId)) {
         return;
       }
 
@@ -393,6 +395,8 @@ export default {
         shouldClone: this.shouldCloneCard(epicId),
         cache,
       });
+
+      evictWorkItemForIssue({ cache, issueId: issuable.id });
     },
     async addListItem(input) {
       this.$emit('toggle-new-form');
@@ -479,7 +483,7 @@ export default {
             :index="index"
             :list="list"
             :item="issue"
-            :can-admin="canAdminEpic"
+            :can-admin="canUpdateEpic"
             :row-index="rowIndex"
             :column-index="columnIndex"
             @set-filters="$emit('set-filters', $event)"

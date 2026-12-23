@@ -23,6 +23,9 @@ RSpec.describe Tasks::Gitlab::Openapi::V3Document, feature_category: :api do
 
   before do
     stub_const('Grape::API::Instance', Class.new)
+    # Stub the API namespace itself, otherwise stubbing the constants below autoloads the real ones
+    stub_const('API', Module.new)
+    stub_const('API::API', Class.new)
     stub_const('API::Base', Class.new { def self.descendants; end })
     allow(::API::Base).to receive(:descendants).and_return([])
 
@@ -39,12 +42,28 @@ RSpec.describe Tasks::Gitlab::Openapi::V3Document, feature_category: :api do
     rendered_tags.find { |tag| tag['name'] == name }
   end
 
+  describe '.render' do
+    before do
+      allow(::Docs::Api::TagContent).to receive(:new).and_return(tag_content)
+    end
+
+    it 'renders the generated OpenAPI document' do
+      expect(YAML.safe_load(described_class.render)).to eq(generated_spec)
+    end
+  end
+
   it 'prepends the generated-file header' do
     expect(document).to start_with(described_class::INTRODUCTION)
   end
 
   it 'renders the generated document below the header' do
     expect(rendered_tags).to eq(generated_spec['tags'])
+  end
+
+  it 'loads the root API so that every API class is registered as a descendant' do
+    hide_const('API::API')
+
+    expect { document }.to raise_error(NameError, /API::API/)
   end
 
   context 'when curated content matches a tag' do

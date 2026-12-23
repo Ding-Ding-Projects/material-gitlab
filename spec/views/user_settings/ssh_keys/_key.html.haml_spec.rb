@@ -6,8 +6,7 @@ RSpec.describe 'user_settings/ssh_keys/_key.html.haml', feature_category: :syste
   let_it_be(:user) { build_stubbed(:user) }
 
   before do
-    allow(view).to receive(:key).and_return(key)
-    allow(view).to receive(:is_admin).and_return(false)
+    allow(view).to receive_messages(key: key, is_admin: false)
   end
 
   context 'when the key partial is used' do
@@ -29,6 +28,22 @@ RSpec.describe 'user_settings/ssh_keys/_key.html.haml', feature_category: :syste
       expect(rendered).to have_text(l(key.created_at, format: "%b %d, %Y"))
       expect(rendered).to have_text(key.expires_at.to_date)
       expect(rendered).to have_button('Remove')
+    end
+
+    it 'displays the key type and size' do
+      render
+
+      expect(rendered).to have_css('[data-testid="type"]', text: "RSA #{key.public_key.bits}")
+    end
+
+    context 'when the key does not parse' do
+      let(:key) { build_stubbed(:key, user: user, key: 'ssh-rsa not-a-key') }
+
+      it 'renders "Unknown" for the type' do
+        render
+
+        expect(rendered).to have_css('[data-testid="type"]', text: _('Unknown'))
+      end
     end
 
     it 'displays the correct last used date' do
@@ -71,7 +86,7 @@ RSpec.describe 'user_settings/ssh_keys/_key.html.haml', feature_category: :syste
           end
 
           hidden_buttons.each do |button|
-            expect(rendered).not_to have_css("button[aria-label=#{button}]")
+            expect(rendered).to have_no_css("button[aria-label=#{button}]")
           end
         end
       end
@@ -107,8 +122,8 @@ RSpec.describe 'user_settings/ssh_keys/_key.html.haml', feature_category: :syste
       it 'does not render the partial' do
         render
 
-        expect(response).not_to have_text('Remove')
-        expect(response).not_to have_text('Revoke')
+        expect(response).to have_no_text('Remove')
+        expect(response).to have_no_text('Revoke')
       end
     end
 
@@ -116,7 +131,8 @@ RSpec.describe 'user_settings/ssh_keys/_key.html.haml', feature_category: :syste
       using RSpec::Parameterized::TableSyntax
 
       where(:valid, :expiry, :result) do
-        false | 2.days.from_now | 'Key type is forbidden. Must be DSA, ECDSA, ED25519, ECDSA_SK, or ED25519_SK'
+        false | 2.days.from_now | 'Key type is forbidden. Must be DSA, ECDSA, ED25519, ECDSA_SK, ' \
+          'ED25519_SK, or MLDSA44_ED25519'
         true  | 2.days.from_now | ''
       end
 
@@ -134,7 +150,7 @@ RSpec.describe 'user_settings/ssh_keys/_key.html.haml', feature_category: :syste
             expect(rendered).to have_css('[data-testid="key-icon"]')
           else
             expect(rendered).to have_css('[data-testid="warning-solid-icon"]')
-            expect(rendered).to have_selector("span.has-tooltip[title='#{result}']")
+            expect(rendered).to have_css("span.has-tooltip[title='#{result}']")
           end
         end
       end

@@ -29,7 +29,7 @@ RSpec.describe Organizations::PathValidator, feature_category: :organization do
     end
 
     it 'adds a message when the path is reserved when updating' do
-      organization = create(:organization)
+      organization = build_stubbed(:organization)
       organization.path = 'help'
 
       validator.validate_each(organization, :path, 'help')

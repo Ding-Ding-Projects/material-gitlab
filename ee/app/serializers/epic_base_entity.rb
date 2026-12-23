@@ -4,9 +4,9 @@ class EpicBaseEntity < Grape::Entity
   include RequestAwareEntity
   include EntityDateHelper
 
-  expose :id
+  expose :id, documentation: { type: 'Integer', format: 'int64' }
 
-  expose :iid do |epic|
+  expose :iid, documentation: { type: 'Integer' } do |epic|
     epic.work_item.iid
   end
 
@@ -18,7 +18,7 @@ class EpicBaseEntity < Grape::Entity
     group_epic_path(epic.group, epic)
   end
 
-  expose :group_id do |epic|
+  expose :group_id, documentation: { type: 'Integer', format: 'int64' } do |epic|
     epic.work_item.namespace_id
   end
 

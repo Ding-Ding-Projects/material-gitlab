@@ -21,12 +21,14 @@ query pathLastCommit($projectPath: ID!, $path: String, $ref: String!, $refType: 
         authorName
         authorEmail
         authorGravatar
+        hasAgentSession
         author {
           __typename
           id
           name
           avatarUrl
           webPath
+          bot
         }
         signature {
           __typename

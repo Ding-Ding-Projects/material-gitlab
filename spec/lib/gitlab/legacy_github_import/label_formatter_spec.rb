@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::LegacyGithubImport::LabelFormatter do
+RSpec.describe Gitlab::LegacyGithubImport::LabelFormatter, feature_category: :importers do
   let_it_be(:project) { create(:project, :with_import_url, :import_user_mapping_enabled) }
 
   let(:raw) { { name: 'improvements', color: 'e6e6e6' } }

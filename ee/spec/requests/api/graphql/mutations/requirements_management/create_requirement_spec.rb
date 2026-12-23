@@ -40,8 +40,8 @@ RSpec.describe 'Creating a Requirement', feature_category: :requirements_managem
       end
 
       it_behaves_like 'a mutation that returns top-level errors',
-        errors: ['The resource that you are attempting to access does not '\
-                 'exist or you don\'t have permission to perform this action']
+        errors: ['The resource that you are attempting to access does not ' \
+          'exist or you don\'t have permission to perform this action']
     end
 
     context 'when requirements are enabled' do
@@ -56,6 +56,17 @@ RSpec.describe 'Creating a Requirement', feature_category: :requirements_managem
         expect(requirement_hash['title']).to eq('title')
         expect(requirement_hash['state']).to eq('OPENED')
         expect(requirement_hash['author']['username']).to eq(current_user.username)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:create_requirement, :read_requirement] do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:mutation) do
+          graphql_mutation(:create_requirement, { project_path: project.full_path }.merge(attributes),
+            'requirement { id title } errors')
+        end
+
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
 
       context 'when there are ActiveRecord validation errors' do

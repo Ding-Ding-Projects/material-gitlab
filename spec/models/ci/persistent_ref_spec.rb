@@ -40,14 +40,14 @@ RSpec.describe Ci::PersistentRef, feature_category: :continuous_integration do
   end
 
   describe '#exist?' do
-    subject { pipeline.persistent_ref.exist? }
+    subject(:ref_exists) { pipeline.persistent_ref.exist? }
 
     let(:pipeline) { create(:ci_pipeline, sha: sha, project: project) }
     let(:project) { create(:project, :small_repo) }
     let(:sha) { project.repository.commit.sha }
 
     context 'when a persistent ref does not exist' do
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when a persistent ref exists' do
@@ -55,12 +55,12 @@ RSpec.describe Ci::PersistentRef, feature_category: :continuous_integration do
         pipeline.persistent_ref.create # rubocop: disable Rails/SaveBang
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
   describe '#create' do
-    subject { pipeline.persistent_ref.create } # rubocop: disable Rails/SaveBang
+    subject(:create_ref) { pipeline.persistent_ref.create } # rubocop: disable Rails/SaveBang -- Ci::PersistentRef#create writes a Git ref, not an ActiveRecord record
 
     let(:pipeline) { create(:ci_pipeline, sha: sha, project: project) }
     let(:project) { create(:project, :small_repo) }
@@ -68,7 +68,7 @@ RSpec.describe Ci::PersistentRef, feature_category: :continuous_integration do
 
     context 'when a persistent ref does not exist' do
       it 'creates a persistent ref' do
-        expect(subject).to be_truthy
+        expect(create_ref).to be_truthy
 
         expect(pipeline.persistent_ref).to be_exist
       end
@@ -77,7 +77,7 @@ RSpec.describe Ci::PersistentRef, feature_category: :continuous_integration do
         let(:sha) { 'not-exist' }
 
         it 'fails to create a persistent ref' do
-          expect(subject).to be_falsy
+          expect(create_ref).to be_falsy
 
           expect(pipeline.persistent_ref).not_to be_exist
         end
@@ -92,13 +92,13 @@ RSpec.describe Ci::PersistentRef, feature_category: :continuous_integration do
       it 'overwrites a persistent ref' do
         expect(project.repository).to receive(:create_ref).and_call_original
 
-        expect(subject).to be_truthy
+        expect(create_ref).to be_truthy
       end
     end
   end
 
   describe '#delete' do
-    subject { pipeline.persistent_ref.delete }
+    subject(:delete_ref) { pipeline.persistent_ref.delete }
 
     let(:pipeline) { create(:ci_pipeline, :success, sha: sha, project: project) }
     let(:project) { create(:project, :small_repo) }
@@ -110,14 +110,34 @@ RSpec.describe Ci::PersistentRef, feature_category: :continuous_integration do
       end
 
       it 'deletes the ref' do
-        expect { subject }.to change { pipeline.persistent_ref.exist? }
-                          .from(true).to(false)
+        expect { delete_ref }.to change { pipeline.persistent_ref.exist? }
+                             .from(true).to(false)
       end
     end
 
     context 'when a persistent ref does not exist' do
       it 'does not raise an error' do
-        expect { subject }.not_to raise_error
+        expect { delete_ref }.not_to raise_error
+      end
+    end
+
+    context 'when the ref is locked' do
+      before do
+        allow(project.repository).to receive(:delete_refs).and_raise(Gitlab::Git::ReferencesLockedError)
+      end
+
+      it 'tracks a CI error caused by the Gitaly one' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          an_instance_of(described_class::RefLockedError).and(
+            having_attributes(
+              message: 'Persistent ref is locked',
+              cause: an_instance_of(Gitlab::Git::ReferencesLockedError)
+            )
+          ),
+          pipeline_id: pipeline.id
+        )
+
+        expect { delete_ref }.not_to raise_error
       end
     end
   end

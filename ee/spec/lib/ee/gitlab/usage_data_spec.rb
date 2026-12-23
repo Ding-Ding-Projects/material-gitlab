@@ -24,7 +24,7 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
 
     let_it_be(:board) { create(:board, project: projects[0]) }
 
-    let(:count_data) { subject[:counts] }
+    let(:count_data) { usage_data[:counts] }
 
     before_all do
       projects.last.creator.block # to get at least one non-active User
@@ -67,10 +67,10 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
       create(:epic_issue, issue: issue_1, epic: epic_2)
     end
 
-    subject { described_class.data }
+    subject(:usage_data) { described_class.data }
 
     it 'gathers usage data', :fips_mode do
-      expect(subject.keys).to include(
+      expect(usage_data.keys).to include(
         *%i[
           elasticsearch_enabled
           geo_enabled
@@ -113,36 +113,41 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
     end
 
     it 'gathers group overview preferences usage data', :aggregate_failures do
-      expect(subject[:counts][:user_preferences_group_overview_details]).to eq(User.active.count - 2) # we have exactly 2 active users with security dashboard set
+      # we have exactly 2 active users with security dashboard set
+      expect(usage_data[:counts][:user_preferences_group_overview_details]).to eq(User.active.count - 2)
     end
 
     it 'includes a recording_ee_finished_at timestamp' do
-      expect(subject[:recording_ee_finished_at]).to be_a(Time)
+      expect(usage_data[:recording_ee_finished_at]).to be_a(Time)
     end
   end
 
   describe '.features_usage_data_ee' do
-    subject { described_class.features_usage_data_ee }
+    subject(:features_data) { described_class.features_usage_data_ee }
 
     it 'gathers feature usage data of EE' do
-      expect(subject[:elasticsearch_enabled]).to eq(Gitlab::CurrentSettings.elasticsearch_search?)
-      expect(subject[:geo_enabled]).to eq(Gitlab::Geo.enabled?)
-      expect(subject[:license_trial_ends_on]).to eq(License.trial_ends_on)
+      expect(features_data[:elasticsearch_enabled]).to eq(Gitlab::CurrentSettings.elasticsearch_search?)
+      expect(features_data[:geo_enabled]).to eq(Gitlab::Geo.enabled?)
+      expect(features_data[:license_trial_ends_on]).to eq(License.trial_ends_on)
     end
   end
 
   describe '.components_usage_data' do
-    subject { described_class.components_usage_data }
+    subject(:components_data) { described_class.components_usage_data }
 
     it 'gathers components usage data' do
       stub_ee_application_setting(elasticsearch_indexing: true)
+      server_info = { distribution: 'elasticsearch', version: '9.5.2', build_flavor: 'default',
+                      build_type: 'docker', lucene_version: '10.3.1' }
+      allow(Search::Elastic::Helper).to receive(:default)
+        .and_return(instance_double(Search::Elastic::Helper, server_info: server_info))
 
-      expect(subject[:advanced_search]).to eq(Search::Elastic::Helper.default.server_info.except(:build_flavor))
+      expect(components_data[:advanced_search]).to eq(server_info.except(:build_flavor))
     end
   end
 
   describe '.requirements_counts' do
-    subject { described_class.requirements_counts }
+    subject(:requirements_counts) { described_class.requirements_counts }
 
     let_it_be(:requirement1) { create(:work_item, :requirement) }
     let_it_be(:requirement2) { create(:work_item, :requirement) }
@@ -155,7 +160,7 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
       it 'returns empty hash' do
         stub_licensed_features(requirements: false)
 
-        expect(subject).to eq({})
+        expect(requirements_counts).to eq({})
       end
     end
 
@@ -163,7 +168,7 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
       it 'returns created requirements count' do
         stub_licensed_features(requirements: true)
 
-        expect(subject).to eq({
+        expect(requirements_counts).to eq({
           requirements_created: 3,
           requirement_test_reports_manual: 1,
           requirement_test_reports_ci: 2,
@@ -188,7 +193,7 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
   end
 
   describe '.operations_dashboard_usage' do
-    subject { described_class.operations_dashboard_usage }
+    subject(:dashboard_usage) { described_class.operations_dashboard_usage }
 
     before_all do
       blocked_user = create(:user, :blocked, dashboard: 'operations')
@@ -201,15 +206,15 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
     end
 
     it 'gathers data on operations dashboard' do
-      expect(subject.keys).to include(*%i[
+      expect(dashboard_usage.keys).to include(*%i[
         operations_dashboard_default_dashboard
         operations_dashboard_users_with_projects_added
       ])
     end
 
     it 'bases counts on active users', :aggregate_failures do
-      expect(subject[:operations_dashboard_default_dashboard]).to eq(1)
-      expect(subject[:operations_dashboard_users_with_projects_added]).to eq(2)
+      expect(dashboard_usage[:operations_dashboard_default_dashboard]).to eq(1)
+      expect(dashboard_usage[:operations_dashboard_users_with_projects_added]).to eq(2)
     end
   end
 
@@ -303,7 +308,7 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
       expect(described_class.usage_activity_by_stage_enablement({})).to eq({})
     end
 
-    context 'geo enabled' do
+    context 'when geo is enabled' do
       before do
         create_list(:geo_node, 2, :secondary).each do |node|
           for_defined_days_back do
@@ -314,26 +319,26 @@ RSpec.describe Gitlab::UsageData, feature_category: :service_ping do
         create(:geo_node, :secondary, enabled: false)
         create(:geo_node, :primary)
 
-        GeoNode.all.each do |node|
+        GeoNode.find_each do |node|
           create(:geo_node_status, geo_node: node)
         end
       end
 
-      subject do
+      subject(:usage_activity) do
         described_class.usage_activity_by_stage_enablement(described_class.monthly_time_range_db_params)
       end
 
       it 'excludes data outside of the date range' do
-        expect(subject).to include(geo_secondary_web_oauth_users: 2)
+        expect(usage_activity).to include(geo_secondary_web_oauth_users: 2)
       end
 
-      context 'node status fields' do
+      context 'for node status fields' do
         it 'only includes active secondary nodes' do
-          expect(subject[:geo_node_usage].size).to eq(2)
+          expect(usage_activity[:geo_node_usage].size).to eq(2)
         end
 
         it 'includes all resource status fields' do
-          expect(subject[:geo_node_usage].first.keys).to eq(GeoNodeStatus::RESOURCE_STATUS_FIELDS)
+          expect(usage_activity[:geo_node_usage].first.keys).to eq(GeoNodeStatus::RESOURCE_STATUS_FIELDS)
         end
       end
     end

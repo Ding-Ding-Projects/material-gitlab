@@ -13,8 +13,7 @@ module Mutations
         private
 
         def check_feature_access!
-          return if Ability.allowed?(current_user,
-            :manage_self_hosted_models_settings) || Ability.allowed?(current_user, :manage_instance_model_selection)
+          return if Ability.allowed?(current_user, :update_ai_feature_setting)
 
           raise_resource_not_available_error!
         end

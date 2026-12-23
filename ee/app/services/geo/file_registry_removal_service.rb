@@ -107,9 +107,7 @@ module Geo
       strong_memoize(:file_uploader) do
         next replicator.carrierwave_uploader if replicator
       rescue RuntimeError, NameError, ActiveRecord::RecordNotFound => err
-        unless @object_uploader_class.nil?
-          next @object_uploader_class.constantize.new(object_type)
-        end
+        next @object_uploader_class.constantize.new(object_type) unless @object_uploader_class.nil?
 
         # When cleaning up registries, there are some cases where
         # it's impossible to unlink the file:

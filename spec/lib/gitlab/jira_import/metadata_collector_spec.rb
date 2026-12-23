@@ -45,7 +45,7 @@ RSpec.describe Gitlab::JiraImport::MetadataCollector do
       )
     end
 
-    subject { described_class.new(jira_issue).execute }
+    subject(:execute) { described_class.new(jira_issue).execute }
 
     context 'when all metadata fields are present' do
       it 'writes all fields' do
@@ -62,7 +62,7 @@ RSpec.describe Gitlab::JiraImport::MetadataCollector do
           - Fix versions: 1.0, 1.1
         MD
 
-        expect(subject.strip).to eq(expected_result.strip)
+        expect(execute.strip).to eq(expected_result.strip)
       end
     end
 
@@ -85,7 +85,7 @@ RSpec.describe Gitlab::JiraImport::MetadataCollector do
             - Issue type: Task
           MD
 
-          expect(subject.strip).to eq(expected_result.strip)
+          expect(execute.strip).to eq(expected_result.strip)
         end
       end
 
@@ -102,7 +102,7 @@ RSpec.describe Gitlab::JiraImport::MetadataCollector do
             - Fix versions: 1.1
           MD
 
-          expect(subject.strip).to eq(expected_result.strip)
+          expect(execute.strip).to eq(expected_result.strip)
         end
       end
 
@@ -121,7 +121,7 @@ RSpec.describe Gitlab::JiraImport::MetadataCollector do
             - Parent issue: [FOO-2]
           MD
 
-          expect(subject.strip).to eq(expected_result.strip)
+          expect(execute.strip).to eq(expected_result.strip)
         end
       end
 
@@ -139,7 +139,7 @@ RSpec.describe Gitlab::JiraImport::MetadataCollector do
             - Issue type: Task
           MD
 
-          expect(subject.strip).to eq(expected_result.strip)
+          expect(execute.strip).to eq(expected_result.strip)
         end
       end
     end
@@ -160,7 +160,7 @@ RSpec.describe Gitlab::JiraImport::MetadataCollector do
           - Due date: 2020-03-01
         MD
 
-        expect(subject.strip).to eq(expected_result.strip)
+        expect(execute.strip).to eq(expected_result.strip)
       end
     end
 
@@ -173,7 +173,7 @@ RSpec.describe Gitlab::JiraImport::MetadataCollector do
       let(:duedate_field) { nil }
 
       it 'returns nil' do
-        expect(subject).to be_nil
+        expect(execute).to be_nil
       end
     end
   end

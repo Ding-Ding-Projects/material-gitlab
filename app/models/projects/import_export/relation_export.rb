@@ -3,6 +3,7 @@
 module Projects
   module ImportExport
     class RelationExport < ApplicationRecord
+      AVATAR_RELATION = 'avatar'
       COMMIT_NOTES_RELATION = 'commit_notes'
       DESIGN_REPOSITORY_RELATION = 'design_repository'
       LFS_OBJECTS_RELATION = 'lfs_objects'
@@ -13,10 +14,17 @@ module Projects
       WIKI_REPOSITORY_RELATION = 'wiki_repository'
 
       EXTRA_RELATION_LIST = [
-        DESIGN_REPOSITORY_RELATION, LFS_OBJECTS_RELATION, REPOSITORY_RELATION, ROOT_RELATION,
+        AVATAR_RELATION, DESIGN_REPOSITORY_RELATION, LFS_OBJECTS_RELATION, REPOSITORY_RELATION, ROOT_RELATION,
         SNIPPETS_REPOSITORY_RELATION, UPLOADS_RELATION, WIKI_REPOSITORY_RELATION
       ].freeze
       private_constant :EXTRA_RELATION_LIST
+
+      # The import fails without the root relation. Without the others it succeeds but leaves a broken project:
+      # no Git repository, or snippet and design records whose Git content is missing.
+      NON_EXCLUDABLE_RELATION_LIST = [
+        ROOT_RELATION, REPOSITORY_RELATION, SNIPPETS_REPOSITORY_RELATION, DESIGN_REPOSITORY_RELATION
+      ].freeze
+      private_constant :NON_EXCLUDABLE_RELATION_LIST
 
       self.table_name = 'project_relation_exports'
 
@@ -32,8 +40,6 @@ module Projects
       validates :project_export_job, presence: true
       validates :relation, presence: true, length: { maximum: 255 }, uniqueness: { scope: :project_export_job_id }
       validates :status, numericality: { only_integer: true }, presence: true
-
-      scope :by_relation, ->(relation) { where(relation: relation) }
 
       STATUS = {
         queued: 0,
@@ -69,6 +75,10 @@ module Projects
         project_tree_relation_names = ::Gitlab::ImportExport::Reader.new(shared: nil).project_relation_names.map(&:to_s)
 
         project_tree_relation_names + EXTRA_RELATION_LIST
+      end
+
+      def self.excludable_relation_names
+        relation_names_list - NON_EXCLUDABLE_RELATION_LIST
       end
 
       def mark_as_failed(export_error)

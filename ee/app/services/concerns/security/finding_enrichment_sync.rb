@@ -28,7 +28,7 @@ module Security
     end
 
     def load_enrichments_by_cve(cve_names)
-      PackageMetadata::CveEnrichment
+      PackageMetadata::CveEnrichment # rubocop:todo Gitlab/PackageMetadataBoundary -- Writes the association's cve_enrichment_id, removed in https://gitlab.com/gitlab-org/gitlab/-/work_items/642137
         .by_cves(cve_names)
         .index_by(&:cve)
     end

@@ -29,6 +29,8 @@ module Elastic
         indexes :project_id, type: :long
         indexes :author_id, type: :long
         indexes :traversal_ids, type: :keyword
+        indexes :organization_id, type: :long
+        indexes :organization_traversal_ids, type: :keyword
 
         indexes :target_branch, type: :keyword
         indexes :source_branch, type: :keyword

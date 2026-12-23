@@ -16,7 +16,7 @@ describe('MCP server — show page integration', () => {
 
   describe('renders server details', () => {
     it('displays server URL, transport, auth type, homepage, and metadata', async () => {
-      const { wrapper } = mountShowPage();
+      const { wrapper } = await mountShowPage();
       await waitForPromises();
 
       expect(wrapper.findByTestId('server-name').text()).toContain(mockMcpServer.name);
@@ -30,7 +30,7 @@ describe('MCP server — show page integration', () => {
 
   describe('RBAC', () => {
     it('shows Edit button to organization owners and admins', async () => {
-      const { wrapper } = mountShowPage({
+      const { wrapper } = await mountShowPage({
         glAbilities: { updateAiCatalogMcpServer: true },
       });
       await waitForPromises();
@@ -39,7 +39,7 @@ describe('MCP server — show page integration', () => {
     });
 
     it('hides Edit button from regular members', async () => {
-      const { wrapper } = mountShowPage({
+      const { wrapper } = await mountShowPage({
         glAbilities: { updateAiCatalogMcpServer: false },
       });
       await waitForPromises();

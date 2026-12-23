@@ -8,7 +8,7 @@ module Ai
 
       idempotent!
 
-      feature_category :duo_chat
+      feature_category :chat_engine
 
       def perform
         Ai::Conversation::CleanupService.new.execute

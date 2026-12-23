@@ -13,9 +13,14 @@ module Security
         strong_memoize_with(:related_pipeline_ids, pipeline) do
           break [] unless pipeline
 
-          Security::RelatedPipelinesFinder.new(pipeline, {
-            sources: related_pipeline_sources
+          ids = Security::RelatedPipelinesFinder.new(pipeline, {
+            sources: related_pipeline_sources,
+            merge_request: merge_request
           }).execute
+          # Include recognized agentic-analyzer workload pipelines at the same sha (the generic
+          # finder excludes them: duo_workflow is a dangling source on a synthetic ref).
+          # Looked up by the scanned commit, so a merged-results pipeline still finds the scan.
+          (ids + ::Security::AgenticAnalyzer.scan_pipeline_ids_for_pipeline(pipeline)).uniq
         end
       end
 
@@ -31,10 +36,13 @@ module Security
         target_pipeline = target_pipeline_for_merge_request(merge_request, report_type, approval_rule)
         return [] unless target_pipeline
 
-        Security::RelatedPipelinesFinder.new(target_pipeline, {
+        ids = Security::RelatedPipelinesFinder.new(target_pipeline, {
           sources: related_pipeline_sources,
           ref: merge_request.target_branch
         }).execute
+        # The finder keeps only the newest completed pipeline per source, which can drop the selected target pipeline.
+        ids |= target_pipeline.self_and_project_descendants.pluck_primary_key unless ids.include?(target_pipeline.id)
+        (ids + ::Security::AgenticAnalyzer.scan_pipeline_ids_for_pipeline(target_pipeline)).uniq
       end
 
       def related_pipeline_sources
@@ -82,6 +90,7 @@ module Security
             .ci_sources
             .created_after(time_window_start_time)
             .with_reports(reports_scope)
+            .order_id_desc
             .first
 
           break pipeline if pipeline.present?

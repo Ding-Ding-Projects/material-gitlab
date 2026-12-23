@@ -32,9 +32,10 @@ module DesignManagement
 
       @issue = issue
 
-      if stored_copy_state = get_stored_copy_state
-        @copy_state = stored_copy_state
-      end
+      stored_copy_state = get_stored_copy_state
+      return unless stored_copy_state
+
+      @copy_state = stored_copy_state
     end
 
     def ==(other)
@@ -51,7 +52,7 @@ module DesignManagement
     end
 
     def repository
-      project.design_repository
+      DesignManagement.repository_for(project)
     end
 
     def designs_by_filename(filenames)

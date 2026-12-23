@@ -1,5 +1,5 @@
 ---
-description: Unique users to perform exact code searches
+description: User views the exact code search results page with Zoekt
 internal_events: true
 status: active
 action: search_exact_code

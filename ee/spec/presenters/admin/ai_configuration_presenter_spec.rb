@@ -18,14 +18,18 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
       {
         disabled_direct_code_suggestions?: true,
         duo_availability: 'default_off',
+        duo_auto_mode_availability: 'default_off',
         duo_remote_flows_availability: true,
         duo_foundational_flows_availability: false,
+        duo_code_suggestions_availability: true,
+        duo_scheduled_automations_availability: false,
         duo_workflows_default_image_registry: nil,
         duo_chat_expiration_column: 'last_updated_at',
         duo_chat_expiration_days: '30',
         enabled_expanded_logging: true,
         gitlab_dedicated_instance?: false,
         instance_level_ai_beta_features_enabled: true,
+        auto_model_routing_enabled: nil,
         model_prompt_cache_enabled?: true,
         duo_template_project: nil
       }
@@ -107,11 +111,12 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
         .to receive(:has_accepted?)
         .and_return(beta_self_hosted_models_enabled)
 
-      allow(Ability).to receive(:allowed?).with(current_user, :manage_self_hosted_models_settings).and_return(true)
+      allow(Ability).to receive(:allowed?).with(current_user, :update_ai_self_hosted_model_setting).and_return(true)
       allow(Ability).to receive(:allowed?).with(current_user, :update_dap_self_hosted_model).and_return(true)
       allow(Ability).to receive(:allowed?).with(current_user, :update_ai_gateway_timeout).and_return(true)
+      allow(Ability).to receive(:allowed?).with(current_user, :read_namespace_duo_availability).and_return(true)
 
-      allow(Ai::FeatureAccessRule).to receive(:duo_root_namespace_access_rules).and_return namespace_access_rules
+      allow(Ai::FeatureAccessRule).to receive(:duo_namespace_access_rules).and_return namespace_access_rules
 
       stub_licensed_features(ai_features: true)
     end
@@ -119,13 +124,19 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
     specify do
       expect(settings).to include(
         ai_audit_events_streaming_enabled: 'false',
+        show_ai_audit_events_streaming_setting: 'false',
+        duo_token_usage_tracking_enabled: 'true',
+        duo_workflow_file_attachments_enabled: 'true',
         duo_agent_platform_enabled: 'true',
         duo_cli_enabled: 'true',
+        duo_project_memory_enabled: 'false',
+        duo_project_memory_available: 'true',
         expose_duo_agent_platform_service_url: 'true',
         are_experiment_settings_allowed: 'true',
         are_prompt_cache_settings_allowed: 'true',
         beta_self_hosted_models_enabled: 'true',
-        can_manage_self_hosted_models: 'true',
+        can_update_self_hosted_model_settings: 'true',
+        can_read_namespace_duo_availability: 'true',
         duo_instance_model_selection_path: '/admin/gitlab_duo/model_selection',
         can_configure_ai_logging: 'true',
         can_manage_aigw_timeout: 'true',
@@ -133,6 +144,8 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
         duo_availability: 'default_off',
         duo_remote_flows_availability: 'true',
         duo_foundational_flows_availability: 'false',
+        duo_code_suggestions_availability: 'true',
+        duo_scheduled_triggers_availability: 'false',
         duo_workflows_default_image_registry: '',
         duo_chat_expiration_column: 'last_updated_at',
         duo_chat_expiration_days: '30',
@@ -156,9 +169,43 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
         allow_all_unix_sockets: 'false',
         allow_project_extension: 'true',
         enforce_on_local_clients: 'false',
+        require_sandbox: 'false',
+        web_search_enabled: 'false',
         duo_template_project: '',
         show_duo_template_project: 'true'
       )
+    end
+
+    context 'when the ai_governance_settings_page feature flag is disabled' do
+      before do
+        stub_feature_flags(ai_governance_settings_page: false)
+      end
+
+      it { expect(settings).to include(show_ai_audit_events_streaming_setting: 'true') }
+    end
+
+    context 'when project_memory feature flag is off' do
+      before do
+        stub_feature_flags(project_memory: false)
+      end
+
+      it { expect(settings).to include(duo_project_memory_available: 'false') }
+    end
+
+    context 'with web_search_enabled true' do
+      before do
+        allow(ai_settings).to receive_messages(web_search_enabled: true)
+      end
+
+      it { expect(settings).to include(web_search_enabled: 'true') }
+    end
+
+    context 'with require_sandbox true' do
+      before do
+        allow(ai_settings).to receive_messages(require_sandbox: true)
+      end
+
+      it { expect(settings).to include(require_sandbox: 'true') }
     end
 
     context 'with foundational_agents_default_enabled false' do
@@ -182,24 +229,45 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
       it { expect(settings).to include(beta_self_hosted_models_enabled: 'false') }
     end
 
-    context 'when user cannot manage self-hosted models' do
+    context 'when user cannot update self-hosted model settings' do
       before do
-        allow(Ability).to receive(:allowed?).with(current_user, :manage_self_hosted_models_settings).and_return(false)
+        allow(Ability).to receive(:allowed?).with(current_user, :update_ai_self_hosted_model_setting).and_return(false)
         allow(Ability).to receive(:allowed?).with(current_user, :update_ai_gateway_timeout).and_return(false)
       end
 
-      it { expect(settings).to include(can_manage_self_hosted_models: 'false') }
+      it { expect(settings).to include(can_update_self_hosted_model_settings: 'false') }
       it { expect(settings).to include(can_manage_aigw_timeout: 'false') }
     end
 
-    context 'when user cannot manage self-hosted models but can update AIGW timeout' do
+    context 'when user cannot read namespace Duo availability' do
       before do
-        allow(Ability).to receive(:allowed?).with(current_user, :manage_self_hosted_models_settings).and_return(false)
+        allow(Ability).to receive(:allowed?).with(current_user, :read_namespace_duo_availability).and_return(false)
+      end
+
+      it { expect(settings).to include(can_read_namespace_duo_availability: 'false') }
+    end
+
+    context 'when user cannot update self-hosted model settings but can update AIGW timeout' do
+      before do
+        allow(Ability).to receive(:allowed?).with(current_user, :update_ai_self_hosted_model_setting).and_return(false)
         allow(Ability).to receive(:allowed?).with(current_user, :update_ai_gateway_timeout).and_return(true)
       end
 
-      it { expect(settings).to include(can_manage_self_hosted_models: 'false') }
+      it { expect(settings).to include(can_update_self_hosted_model_settings: 'false') }
       it { expect(settings).to include(can_manage_aigw_timeout: 'true') }
+    end
+
+    describe 'code_completions_self_hosted' do
+      it { expect(settings).to include(code_completions_self_hosted: 'false') }
+
+      context 'when code completions use a self-hosted model' do
+        before do
+          allow(::Ai::FeatureSetting).to receive(:find_by_feature).with(:code_completions)
+            .and_return(instance_double(::Ai::FeatureSetting, self_hosted?: true))
+        end
+
+        it { expect(settings).to include(code_completions_self_hosted: 'true') }
+      end
     end
 
     describe 'show_gitlab_managed_model_alert' do
@@ -238,10 +306,10 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
         it { expect(settings).to include(show_gitlab_managed_model_alert: 'false') }
       end
 
-      context 'when user cannot manage self-hosted models' do
+      context 'when user cannot update self-hosted model settings' do
         before do
           allow(Ability).to receive(:allowed?)
-            .with(current_user, :manage_self_hosted_models_settings).and_return(false)
+            .with(current_user, :update_ai_self_hosted_model_setting).and_return(false)
         end
 
         it { expect(settings).to include(show_gitlab_managed_model_alert: 'false') }
@@ -296,6 +364,22 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
       it { expect(settings).to include(ai_audit_events_streaming_enabled: 'true') }
     end
 
+    context 'with Duo token usage tracking turned off' do
+      before do
+        allow(ai_settings).to receive_messages(duo_token_usage_tracking_enabled: false)
+      end
+
+      it { expect(settings).to include(duo_token_usage_tracking_enabled: 'false') }
+    end
+
+    context 'with Duo Chat file attachments turned off' do
+      before do
+        allow(ai_settings).to receive_messages(duo_workflow_file_attachments_enabled: false)
+      end
+
+      it { expect(settings).to include(duo_workflow_file_attachments_enabled: 'false') }
+    end
+
     context 'when on SaaS' do
       before do
         allow(Gitlab::Saas).to receive(:feature_available?).with(:gitlab_com_subscriptions).and_return(true)
@@ -341,6 +425,16 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
       it { expect(settings).to include(enabled_expanded_logging: 'false') }
     end
 
+    context 'with auto model routing' do
+      it { expect(settings).to include(auto_model_routing_enabled: '') }
+
+      context 'when the setting is saved' do
+        let(:application_setting_attributes) { super().merge(auto_model_routing_enabled: true) }
+
+        it { expect(settings).to include(auto_model_routing_enabled: 'true') }
+      end
+    end
+
     context 'without experiment features enabled' do
       let(:application_setting_attributes) { super().merge(instance_level_ai_beta_features_enabled: false) }
 
@@ -373,6 +467,20 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
       it { expect(settings).to include(duo_workflows_default_image_registry: 'registry.example.com') }
     end
 
+    describe 'duo_auto_mode_availability' do
+      context 'when the duo_auto_mode feature flag is enabled' do
+        it { expect(settings).to include(duo_auto_mode_availability: 'default_off') }
+      end
+
+      context 'when the duo_auto_mode feature flag is disabled' do
+        before do
+          stub_feature_flags(duo_auto_mode: false)
+        end
+
+        it { expect(settings).not_to have_key(:duo_auto_mode_availability) }
+      end
+    end
+
     describe 'foundational_agent_statuses' do
       include_context 'with mocked Foundational Chat Agents'
 
@@ -383,6 +491,16 @@ RSpec.describe Admin::AiConfigurationPresenter, feature_category: :ai_abstractio
           { "description" => "First agent", "enabled" => nil, "name" => "Agent 1", "reference" => "agent_1" },
           { "description" => "Second agent", "enabled" => nil, "name" => "Agent 2", "reference" => "agent_2" }
         ])
+      end
+
+      context 'when the instance has no default organization' do
+        before do
+          allow(::Organizations::Organization).to receive(:default_organization).and_return(nil)
+        end
+
+        it 'returns no statuses' do
+          expect(settings.fetch(:foundational_agents_statuses)).to eq('null')
+        end
       end
 
       context 'when an ultimate_only agent is present' do

@@ -1,25 +1,21 @@
-import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import { pinia } from '~/pinia/instance';
 
 import { createAlert } from '~/alert';
 import { s__ } from '~/locale';
 import StatusChecks from './components/status_checks.vue';
-import createStore from './store';
-
-Vue.use(Vuex);
+import { useStatusChecks } from './store';
 
 export default function mountProjectSettingsApprovals(el) {
   if (!el) {
     return null;
   }
 
-  const store = createStore();
+  const store = useStatusChecks(pinia);
   const { projectId, statusChecksPath } = el.dataset;
 
-  store.dispatch('setSettings', { projectId, statusChecksPath });
-  store.dispatch('fetchStatusChecks').catch((error) => {
+  store.setSettings({ projectId, statusChecksPath });
+  store.fetchStatusChecks().catch((error) => {
     createAlert({
       message: s__('StatusCheck|An error occurred fetching the status checks.'),
       captureError: true,
@@ -27,5 +23,5 @@ export default function mountProjectSettingsApprovals(el) {
     });
   });
 
-  return initVueApp({ el, name: 'StatusChecksRoot', store, component: StatusChecks });
+  return initVueApp({ el, name: 'StatusChecksRoot', pinia, component: StatusChecks });
 }

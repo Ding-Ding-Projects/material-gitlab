@@ -132,6 +132,7 @@ export default {
 
   getElement(selector) {
     this.scopeEl = this.scopeEl || $('.content');
+    // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
     return this.scopeEl.find(selector);
   },
 };

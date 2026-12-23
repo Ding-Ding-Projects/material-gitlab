@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Tracking::IncidentManagement do
+RSpec.describe Gitlab::Tracking::IncidentManagement, feature_category: :incident_management do
   describe '.track_from_params' do
     shared_examples 'a tracked event' do |label, value = nil|
       it 'creates the tracking event with the correct details' do
@@ -23,7 +23,7 @@ RSpec.describe Gitlab::Tracking::IncidentManagement do
     context 'known params', :do_not_stub_snowplow_by_default do
       known_params = described_class.tracking_keys
 
-      known_params.each do |key, values|
+      known_params.each_key do |key|
         context "param #{key}" do
           let(:params) { { key => '1' } }
 

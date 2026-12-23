@@ -12,6 +12,7 @@ import {
   mockFindingReportsComparerSuccessResponse,
   mockFindingReportsComparerParsingResponse,
   mockFindingReportsComparerEmptyResponse,
+  mockFindingReportsComparerNotComparedResponse,
   createMockFindingReportsComparerResponse,
 } from 'ee_jest/vue_merge_request_widget/mock_data';
 
@@ -39,6 +40,7 @@ describe('SecurityScansProvider', () => {
       'enabledScans',
       'findingReports',
       'totalNewFindings',
+      'allReportsNotCompared',
       'highlights',
       'topLevelErrorMessage',
       'hasEnabledScans',
@@ -58,6 +60,7 @@ describe('SecurityScansProvider', () => {
         <span data-testid="status-message">{{ statusMessage }}</span>
         <span data-testid="status-icon-name">{{ statusIconName }}</span>
         <span data-testid="total-new-findings">{{ totalNewFindings }}</span>
+        <span data-testid="all-reports-not-compared">{{ allReportsNotCompared }}</span>
         <span data-testid="highlights">{{ JSON.stringify(highlights) }}</span>
         <span data-testid="has-enabled-scans">{{ hasEnabledScans }}</span>
         <span data-testid="top-level-error-message">{{ topLevelErrorMessage }}</span>
@@ -119,12 +122,16 @@ describe('SecurityScansProvider', () => {
 
   describe('provided values', () => {
     describe('loadingMessage', () => {
-      it('is set when enabledScans query is loading', () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockReturnValue(new Promise(() => {})),
+      describe('when enabledScans query is loading', () => {
+        beforeEach(() => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockReturnValue(new Promise(() => {})),
+          });
         });
 
-        expect(findLoadingMessage()).not.toBe('');
+        it('is set', () => {
+          expect(findLoadingMessage()).not.toBe('');
+        });
       });
 
       it('is set while scans are not ready', async () => {
@@ -152,17 +159,20 @@ describe('SecurityScansProvider', () => {
         expect(findLoadingMessage()).toBe('');
       });
 
-      it('is set when scans enabled but reports not yet loaded', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest.fn().mockReturnValue(new Promise(() => {})),
+      describe('when scans enabled but reports not yet loaded', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest.fn().mockReturnValue(new Promise(() => {})),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findLoadingMessage()).not.toBe('');
+        it('is set', () => {
+          expect(findLoadingMessage()).not.toBe('');
+        });
       });
 
       it('is empty after reports are loaded', async () => {
@@ -210,128 +220,159 @@ describe('SecurityScansProvider', () => {
         expect(findLoadingMessage()).toBe('');
       });
 
-      it('is empty when there is an error', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+      describe('when there is an error', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findLoadingMessage()).toBe('');
+        it('is empty', () => {
+          expect(findLoadingMessage()).toBe('');
+        });
       });
     });
 
     describe('statusMessage', () => {
-      it('shows correct message when pipelineIid is missing', () => {
-        createComponent({ mr: { pipeline: null } });
-
-        expect(findStatusMessage()).toContain(
-          'No security scan results. Either CI/CD is not configured or the pipeline is not yet complete.',
-        );
-      });
-
-      it('shows correct message when topLevelErrorMessage is set', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+      describe('when pipelineIid is missing', () => {
+        beforeEach(() => {
+          createComponent({ mr: { pipeline: null } });
         });
 
-        await waitForPromises();
-
-        expect(findStatusMessage()).toContain('Error while fetching enabled scans');
+        it('shows correct message', () => {
+          expect(findStatusMessage()).toContain(
+            'No security scan results. Either CI/CD is not configured or the pipeline is not yet complete.',
+          );
+        });
       });
 
-      it('shows correct message when no scans are enabled', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse()),
+      describe('when topLevelErrorMessage is set', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findStatusMessage()).toContain('No security scans enabled.');
+        it('shows correct message', () => {
+          expect(findStatusMessage()).toContain('Error while fetching enabled scans');
+        });
       });
 
-      it('is empty when scans are enabled and loaded', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
-            .mockResolvedValue(mockFindingReportsComparerSuccessResponse),
+      describe('when no scans are enabled', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse()),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
+        it('shows correct message', () => {
+          expect(findStatusMessage()).toContain('No security scans enabled.');
+        });
+      });
 
-        expect(findStatusMessage()).toBe('');
+      describe('when scans are enabled and loaded', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(mockFindingReportsComparerSuccessResponse),
+          });
+          await waitForPromises();
+        });
+
+        it('is empty', () => {
+          expect(findStatusMessage()).toBe('');
+        });
       });
     });
 
     describe('statusIconName', () => {
-      it('returns error when topLevelErrorMessage is set', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+      describe('when topLevelErrorMessage is set', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findStatusIconName()).toBe('error');
+        it('returns error', () => {
+          expect(findStatusIconName()).toBe('error');
+        });
       });
 
-      it('returns warning when no scans are enabled', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse()),
+      describe('when no scans are enabled', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse()),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findStatusIconName()).toBe('warning');
+        it('returns warning', () => {
+          expect(findStatusIconName()).toBe('warning');
+        });
       });
 
-      it('returns warning when there are new findings', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
-            .mockResolvedValue(mockFindingReportsComparerSuccessResponse),
+      describe('when there are new findings', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(mockFindingReportsComparerSuccessResponse),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findStatusIconName()).toBe('warning');
+        it('returns warning', () => {
+          expect(findStatusIconName()).toBe('warning');
+        });
       });
 
-      it('returns success when no findings and no errors', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
-            .mockResolvedValue(mockFindingReportsComparerEmptyResponse),
+      describe('when no findings and no errors', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(mockFindingReportsComparerEmptyResponse),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findStatusIconName()).toBe('success');
+        it('returns success', () => {
+          expect(findStatusIconName()).toBe('success');
+        });
       });
     });
 
     describe('totalNewFindings', () => {
-      it('returns 0 when no findings', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
-            .mockResolvedValue(mockFindingReportsComparerEmptyResponse),
+      describe('when no findings', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(mockFindingReportsComparerEmptyResponse),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('total-new-findings')).toBe('0');
+        it('returns 0', () => {
+          expect(getTextByTestId('total-new-findings')).toBe('0');
+        });
       });
 
       it('returns count from reports', async () => {
@@ -368,121 +409,212 @@ describe('SecurityScansProvider', () => {
     });
 
     describe('highlights', () => {
-      it('returns empty object when no findings', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
-            .mockResolvedValue(mockFindingReportsComparerEmptyResponse),
+      describe('when no findings', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(mockFindingReportsComparerEmptyResponse),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('highlights')).toBe('{}');
+        it('returns empty object', () => {
+          expect(getTextByTestId('highlights')).toBe('{}');
+        });
       });
 
-      it('returns severity counts when findings exist', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
-            .mockResolvedValue(mockFindingReportsComparerSuccessResponse),
+      describe('when findings exist', () => {
+        let highlights;
+
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(mockFindingReportsComparerSuccessResponse),
+          });
+          await waitForPromises();
+          highlights = JSON.parse(getTextByTestId('highlights'));
         });
 
-        await waitForPromises();
-
-        const highlights = JSON.parse(getTextByTestId('highlights'));
-        expect(highlights).toEqual({
-          critical: 0,
-          high: 1,
-          other: 0,
+        it('returns severity counts', () => {
+          expect(highlights).toEqual({
+            critical: 0,
+            high: 1,
+            other: 0,
+          });
         });
       });
     });
 
     describe('hasEnabledScans', () => {
-      it('is false when no scans enabled', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse()),
+      describe('when no scans enabled', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse()),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('has-enabled-scans')).toBe('false');
+        it('is false', () => {
+          expect(getTextByTestId('has-enabled-scans')).toBe('false');
+        });
       });
 
-      it('is true when scans are enabled', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+      describe('when scans are enabled', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('has-enabled-scans')).toBe('true');
+        it('is true', () => {
+          expect(getTextByTestId('has-enabled-scans')).toBe('true');
+        });
       });
 
-      it('is false when only clusterImageScanning is enabled', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(
-              createEnabledScansQueryResponse({ full: { clusterImageScanning: true } }),
-            ),
+      describe('when only clusterImageScanning is enabled', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(
+                createEnabledScansQueryResponse({ full: { clusterImageScanning: true } }),
+              ),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('has-enabled-scans')).toBe('false');
+        it('is false', () => {
+          expect(getTextByTestId('has-enabled-scans')).toBe('false');
+        });
       });
     });
 
     describe('hasAtLeastOneReportWithMaxNewVulnerabilities', () => {
-      it('is false when reports have fewer than 25 findings', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
-            .mockResolvedValue(mockFindingReportsComparerSuccessResponse),
+      describe('when reports have fewer than 25 findings', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(mockFindingReportsComparerSuccessResponse),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('has-at-least-one-report-with-max')).toBe('false');
+        it('is false', () => {
+          expect(getTextByTestId('has-at-least-one-report-with-max')).toBe('false');
+        });
       });
 
-      it('is true when a report has 25 findings', async () => {
-        const findings = Array(25)
-          .fill(null)
-          .map((_, i) => ({
-            title: `Finding ${i}`,
-            uuid: `uuid-${i}`,
-            severity: 'HIGH',
-            state: 'DETECTED',
-            foundByPipelineIid: '4',
-          }));
+      describe('when a report has 25 findings', () => {
+        beforeEach(async () => {
+          const findings = Array(25)
+            .fill(null)
+            .map((_, i) => ({
+              title: `Finding ${i}`,
+              uuid: `uuid-${i}`,
+              severity: 'HIGH',
+              state: 'DETECTED',
+              foundByPipelineIid: '4',
+            }));
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(
+                createMockFindingReportsComparerResponse('SAST', { added: findings, fixed: [] }),
+              ),
+          });
+          await waitForPromises();
+        });
 
+        it('is true', () => {
+          expect(getTextByTestId('has-at-least-one-report-with-max')).toBe('true');
+        });
+      });
+    });
+  });
+
+  describe('allReportsNotCompared', () => {
+    describe.each`
+      description                         | sastResponse                                     | expected
+      ${'no report has a base pipeline'}  | ${mockFindingReportsComparerNotComparedResponse} | ${'true'}
+      ${'one report has a base pipeline'} | ${mockFindingReportsComparerSuccessResponse}     | ${'false'}
+    `('when $description', ({ sastResponse, expected }) => {
+      beforeEach(async () => {
         createComponent({
           enabledScansHandler: jest
             .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
             .mockResolvedValue(
-              createMockFindingReportsComparerResponse('SAST', { added: findings, fixed: [] }),
+              createEnabledScansQueryResponse({ full: { sast: true, dast: true } }),
             ),
+          findingReportsHandler: jest.fn(({ reportType }) =>
+            Promise.resolve(
+              reportType === 'SAST' ? sastResponse : mockFindingReportsComparerNotComparedResponse,
+            ),
+          ),
         });
-
         await waitForPromises();
+      });
 
-        expect(getTextByTestId('has-at-least-one-report-with-max')).toBe('true');
+      it('reports whether all reports are not compared', () => {
+        expect(getTextByTestId('all-reports-not-compared')).toBe(expected);
+      });
+    });
+  });
+
+  describe('enabled-scans-change event', () => {
+    it.each`
+      scans                                     | expected     | description
+      ${{ full: { sast: true } }}               | ${[true]}    | ${'emits true when a scan is enabled'}
+      ${{}}                                     | ${[false]}   | ${'emits false when no scan is enabled'}
+      ${{ full: { ready: false } }}             | ${undefined} | ${'does not emit while the scans are not ready'}
+      ${{ full: { ready: false, sast: true } }} | ${[true]}    | ${'emits true before the scans are ready when a scan is enabled'}
+    `('$description', async ({ scans, expected }) => {
+      createComponent({
+        enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse(scans)),
+      });
+
+      await waitForPromises();
+
+      expect(wrapper.emitted('enabled-scans-change')?.at(-1)).toEqual(expected);
+    });
+
+    describe('when the query is skipped', () => {
+      beforeEach(() => {
+        createComponent({ mr: { pipeline: null } });
+      });
+
+      it('emits false', () => {
+        expect(wrapper.emitted('enabled-scans-change').at(-1)).toEqual([false]);
+      });
+    });
+
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+        });
+        await waitForPromises();
+      });
+
+      it('emits true so the error state stays reachable', () => {
+        expect(wrapper.emitted('enabled-scans-change').at(-1)).toEqual([true]);
       });
     });
   });
@@ -498,61 +630,83 @@ describe('SecurityScansProvider', () => {
       });
     });
 
-    it('skips query when pipelineIid is missing', () => {
-      const enabledScansHandler = jest.fn().mockResolvedValue(createEnabledScansQueryResponse());
-      createComponent({ mr: { pipeline: null }, enabledScansHandler });
+    describe('when pipelineIid is missing', () => {
+      let enabledScansHandler;
 
-      expect(enabledScansHandler).not.toHaveBeenCalled();
+      beforeEach(() => {
+        enabledScansHandler = jest.fn().mockResolvedValue(createEnabledScansQueryResponse());
+        createComponent({ mr: { pipeline: null }, enabledScansHandler });
+      });
+
+      it('skips query', () => {
+        expect(enabledScansHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('skips query when targetProjectFullPath is missing', () => {
-      const enabledScansHandler = jest.fn().mockResolvedValue(createEnabledScansQueryResponse());
-      createComponent({ mr: { targetProjectFullPath: null }, enabledScansHandler });
+    describe('when targetProjectFullPath is missing', () => {
+      let enabledScansHandler;
 
-      expect(enabledScansHandler).not.toHaveBeenCalled();
+      beforeEach(() => {
+        enabledScansHandler = jest.fn().mockResolvedValue(createEnabledScansQueryResponse());
+        createComponent({ mr: { targetProjectFullPath: null }, enabledScansHandler });
+      });
+
+      it('skips query', () => {
+        expect(enabledScansHandler).not.toHaveBeenCalled();
+      });
     });
 
     describe('polling', () => {
-      it('starts polling when scans are not ready', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockResolvedValue(
-            createEnabledScansQueryResponse({
-              full: { ready: false },
-              partial: { ready: false },
+      describe('when scans are not ready', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockResolvedValue(
+              createEnabledScansQueryResponse({
+                full: { ready: false },
+                partial: { ready: false },
+              }),
+            ),
+          });
+          await waitForPromises();
+        });
+
+        it('starts polling', () => {
+          expect(SmartInterval).toHaveBeenCalledWith(
+            expect.objectContaining({
+              callback: expect.any(Function),
+              startingInterval: 3000,
+              maxInterval: 30000,
+              incrementByFactorOf: 1.5,
+              immediateExecution: true,
             }),
-          ),
+          );
         });
-
-        await waitForPromises();
-
-        expect(SmartInterval).toHaveBeenCalledWith(
-          expect.objectContaining({
-            callback: expect.any(Function),
-            startingInterval: 3000,
-            incrementByFactorOf: 1,
-            immediateExecution: true,
-          }),
-        );
       });
 
-      it('does not start polling when scans are ready', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse()),
+      describe('when scans are ready', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockResolvedValue(createEnabledScansQueryResponse()),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(SmartInterval).not.toHaveBeenCalled();
+        it('does not start polling', () => {
+          expect(SmartInterval).not.toHaveBeenCalled();
+        });
       });
 
-      it('stops polling when scans become ready', async () => {
+      it('stops polling once the scans become ready', async () => {
         const destroy = jest.fn();
         SmartInterval.mockImplementation(() => ({ destroy }));
 
         const enabledScansHandler = jest
           .fn()
           .mockResolvedValueOnce(
-            createEnabledScansQueryResponse({ full: { ready: false }, partial: { ready: false } }),
+            createEnabledScansQueryResponse({
+              full: { ready: false },
+              partial: { ready: false },
+            }),
           )
           .mockResolvedValueOnce(createEnabledScansQueryResponse());
 
@@ -570,16 +724,19 @@ describe('SecurityScansProvider', () => {
     });
 
     describe('error handling', () => {
-      it('sets error message when query fails', async () => {
-        createComponent({
-          enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+      describe('when query fails', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('top-level-error-message')).toContain(
-          'Error while fetching enabled scans',
-        );
+        it('sets error message', () => {
+          expect(getTextByTestId('top-level-error-message')).toContain(
+            'Error while fetching enabled scans',
+          );
+        });
       });
     });
   });
@@ -589,39 +746,45 @@ describe('SecurityScansProvider', () => {
       jest.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
-    it.each`
+    describe.each`
       fullScans | partialScans | expectedScanModes
       ${false}  | ${false}     | ${[]}
       ${true}   | ${false}     | ${['FULL']}
       ${false}  | ${true}      | ${['PARTIAL']}
       ${true}   | ${true}      | ${['FULL', 'PARTIAL']}
     `(
-      'fetches $expectedScanModes when full=$fullScans, partial=$partialScans',
-      async ({ fullScans, partialScans, expectedScanModes }) => {
-        const findingReportsHandler = jest
-          .fn()
-          .mockResolvedValue(mockFindingReportsComparerSuccessResponse);
+      'when full=$fullScans, partial=$partialScans',
+      ({ fullScans, partialScans, expectedScanModes }) => {
+        let findingReportsHandler;
 
-        createComponent({
-          enabledScansHandler: jest.fn().mockResolvedValue(
-            createEnabledScansQueryResponse({
-              full: { sast: fullScans },
-              partial: { sast: partialScans },
-            }),
-          ),
-          findingReportsHandler,
+        beforeEach(async () => {
+          findingReportsHandler = jest
+            .fn()
+            .mockResolvedValue(mockFindingReportsComparerSuccessResponse);
+
+          createComponent({
+            enabledScansHandler: jest.fn().mockResolvedValue(
+              createEnabledScansQueryResponse({
+                full: { sast: fullScans },
+                partial: { sast: partialScans },
+              }),
+            ),
+            findingReportsHandler,
+          });
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
+        it('fetches the matching scan modes', () => {
+          expect(findingReportsHandler).toHaveBeenCalledTimes(expectedScanModes.length);
 
-        expect(findingReportsHandler).toHaveBeenCalledTimes(expectedScanModes.length);
-
-        expectedScanModes.forEach((scanMode) => {
-          expect(findingReportsHandler).toHaveBeenCalledWith({
-            fullPath: DEFAULT_MR_PROPS.targetProjectFullPath,
-            iid: String(DEFAULT_MR_PROPS.iid),
-            reportType: 'SAST',
-            scanMode,
+          expectedScanModes.forEach((scanMode) => {
+            expect(findingReportsHandler).toHaveBeenCalledWith({
+              fullPath: DEFAULT_MR_PROPS.targetProjectFullPath,
+              iid: String(DEFAULT_MR_PROPS.iid),
+              reportType: 'SAST',
+              scanMode,
+            });
           });
         });
       },
@@ -666,30 +829,33 @@ describe('SecurityScansProvider', () => {
     });
 
     describe('polling', () => {
-      it('starts polling when report status is PARSING', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest
-            .fn()
-            .mockResolvedValue(mockFindingReportsComparerParsingResponse),
+      describe('when report status is PARSING', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest
+              .fn()
+              .mockResolvedValue(mockFindingReportsComparerParsingResponse),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(SmartInterval).toHaveBeenCalledWith(
-          expect.objectContaining({
-            callback: expect.any(Function),
-            startingInterval: 3000,
-            maxInterval: 30000,
-            incrementByFactorOf: 1.5,
-            immediateExecution: false,
-          }),
-        );
+        it('starts polling', () => {
+          expect(SmartInterval).toHaveBeenCalledWith(
+            expect.objectContaining({
+              callback: expect.any(Function),
+              startingInterval: 3000,
+              maxInterval: 30000,
+              incrementByFactorOf: 1.5,
+              immediateExecution: false,
+            }),
+          );
+        });
       });
 
-      it('stops polling when report status becomes PARSED', async () => {
+      it('stops polling once the report status becomes PARSED', async () => {
         const destroy = jest.fn();
         SmartInterval.mockImplementation(() => ({ destroy }));
 
@@ -771,61 +937,68 @@ describe('SecurityScansProvider', () => {
     });
 
     describe('error handling', () => {
-      it('sets error message when all reports fail', async () => {
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+      describe('when all reports fail', () => {
+        beforeEach(async () => {
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest.fn().mockRejectedValue(new Error('Network error')),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('top-level-error-message')).toContain(
-          'Security reports failed loading results',
-        );
+        it('sets error message', () => {
+          expect(getTextByTestId('top-level-error-message')).toContain(
+            'Security reports failed loading results',
+          );
+        });
       });
 
-      it('does not set error message when some reports fail but not all', async () => {
-        const findingReportsHandler = jest
-          .fn()
-          .mockResolvedValueOnce(mockFindingReportsComparerSuccessResponse)
-          .mockRejectedValueOnce(new Error('Network error'));
-
-        createComponent({
-          enabledScansHandler: jest
+      describe('when some reports fail but not all', () => {
+        beforeEach(async () => {
+          const findingReportsHandler = jest
             .fn()
-            .mockResolvedValue(
-              createEnabledScansQueryResponse({ full: { sast: true, dast: true } }),
-            ),
-          findingReportsHandler,
+            .mockResolvedValueOnce(mockFindingReportsComparerSuccessResponse)
+            .mockRejectedValueOnce(new Error('Network error'));
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(
+                createEnabledScansQueryResponse({ full: { sast: true, dast: true } }),
+              ),
+            findingReportsHandler,
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('top-level-error-message')).toBe('');
-        expect(getTextByTestId('has-finding-report-errors')).toBe('true');
+        it('does not set error message', () => {
+          expect(getTextByTestId('top-level-error-message')).toBe('');
+          expect(getTextByTestId('has-finding-report-errors')).toBe('true');
+        });
       });
 
-      it('sets parsing error message when PARSING_ERROR is returned', async () => {
-        const parsingError = new Error('Parsing failed');
-        parsingError.graphQLErrors = [
-          {
-            extensions: { code: 'PARSING_ERROR' },
-            message: 'Schema parsing failed',
-          },
-        ];
-
-        createComponent({
-          enabledScansHandler: jest
-            .fn()
-            .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
-          findingReportsHandler: jest.fn().mockRejectedValue(parsingError),
+      describe('when PARSING_ERROR is returned', () => {
+        beforeEach(async () => {
+          const parsingError = new Error('Parsing failed');
+          parsingError.graphQLErrors = [
+            {
+              extensions: { code: 'PARSING_ERROR' },
+              message: 'Schema parsing failed',
+            },
+          ];
+          createComponent({
+            enabledScansHandler: jest
+              .fn()
+              .mockResolvedValue(createEnabledScansQueryResponse({ full: { sast: true } })),
+            findingReportsHandler: jest.fn().mockRejectedValue(parsingError),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(getTextByTestId('top-level-error-message')).toContain('Parsing schema failed');
+        it('sets parsing error message', () => {
+          expect(getTextByTestId('top-level-error-message')).toContain('Parsing schema failed');
+        });
       });
     });
   });

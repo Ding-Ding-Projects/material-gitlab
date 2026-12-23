@@ -4,10 +4,6 @@ RSpec.shared_examples 'lists list service' do
   context 'when the board has a backlog list' do
     let(:backlog_list) { board.lists.backlog.first }
 
-    it 'does not create a backlog list' do
-      expect { service.execute(board) }.not_to change { board.lists.count }
-    end
-
     it "returns board's lists" do
       expect(service.execute(board)).to eq [backlog_list, list, board.lists.closed.first]
     end
@@ -38,16 +34,12 @@ RSpec.shared_examples 'lists list service' do
       board.lists.backlog.delete_all
     end
 
-    it 'creates a backlog list' do
-      expect { service.execute(board) }.to change { board.lists.count }.by(1)
-    end
-
-    it 'does not create a backlog list when create_default_lists is false' do
-      expect { service.execute(board, create_default_lists: false) }.not_to change { board.lists.count }
+    it 'does not create a backlog list' do
+      expect { service.execute(board) }.not_to change { board.lists.count }
     end
 
     it "returns board's lists" do
-      expect(service.execute(board)).to eq [board.lists.backlog.first, list, board.lists.closed.first]
+      expect(service.execute(board)).to eq [list, board.lists.closed.first]
     end
   end
 
@@ -55,13 +47,13 @@ RSpec.shared_examples 'lists list service' do
     it 'returns list specified by id' do
       service = described_class.new(parent, user, list_id: list.id)
 
-      expect(service.execute(board, create_default_lists: false)).to eq [list]
+      expect(service.execute(board)).to eq [list]
     end
 
     it 'returns empty result when list is not found' do
       service = described_class.new(parent, user, list_id: unrelated_list.id)
 
-      expect(service.execute(board, create_default_lists: false)).to be_empty
+      expect(service.execute(board)).to be_empty
     end
   end
 end

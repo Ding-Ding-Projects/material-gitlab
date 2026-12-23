@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Currently we run CarrierWave 1.3.1 which means we can not whitelist files
+# Currently we run CarrierWave 1.3.1 which means we can not allowlist files
 # by their content type through magic header parsing.
 #
 # This is a patch to hold us over until we get to CarrierWave 2 :) It's a mashup of
@@ -12,7 +12,7 @@
 #
 # This is not an exact replacement as we don't override
 # SanitizedFile#content_type but we do set the content_type attribute when we
-# check the whitelist.
+# check the allowlist.
 #
 # Remove this after moving to CarrierWave 2, though on practical terms it shouldn't
 # break anything if left for a while.
@@ -26,17 +26,17 @@ module ContentTypeWhitelist
     # Here we override and extend CarrierWave's method that does not parse the
     # magic headers.
     def check_content_type_whitelist!(new_file)
-      if content_type_whitelist
-        content_type = mime_magic_content_type(new_file.path)
+      return unless content_type_whitelist
 
-        unless whitelisted_content_type?(content_type)
-          message = I18n.t(:"errors.messages.content_type_whitelist_error", allowed_types: Array(content_type_whitelist).join(", "))
-          raise CarrierWave::IntegrityError, message
-        end
-      end
+      content_type = mime_magic_content_type(new_file.path)
+
+      return if allowed_content_type?(content_type)
+
+      message = I18n.t(:"errors.messages.content_type_whitelist_error", allowed_types: Array(content_type_whitelist).join(", "))
+      raise CarrierWave::IntegrityError, message
     end
 
-    def whitelisted_content_type?(content_type)
+    def allowed_content_type?(content_type)
       Array(content_type_whitelist).any? { |item| content_type =~ /#{item}/ }
     end
 

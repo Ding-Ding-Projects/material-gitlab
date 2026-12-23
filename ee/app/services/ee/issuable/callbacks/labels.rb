@@ -18,20 +18,12 @@ module EE
         def filter_mutually_exclusive_labels(new_label_ids)
           return new_label_ids unless issuable.resource_parent.licensed_feature_available?(:scoped_labels)
 
-          added_label_ids = new_label_ids - issuable.label_ids
-          return new_label_ids if added_label_ids.empty?
-
-          label_sets = ScopedLabelSet.from_label_ids(new_label_ids)
-
-          label_sets.flat_map do |set|
-            if set.valid? || !set.contains_any?(added_label_ids)
-              set.label_ids
-            elsif issuable.supports_lock_on_merge? && set.lock_on_merge_labels?
-              set.label_ids - added_label_ids
-            else
-              set.last_id_by_order(@label_ids_ordered_by_selection) # rubocop:disable Gitlab/ModuleWithInstanceVariables -- only used within this module
-            end
-          end
+          ScopedLabelSet.filter_mutually_exclusive(
+            new_label_ids,
+            existing_label_ids: issuable.label_ids,
+            label_ids_ordered_by_selection: @label_ids_ordered_by_selection, # rubocop:disable Gitlab/ModuleWithInstanceVariables -- only used within this module
+            lock_on_merge: issuable.supports_lock_on_merge?
+          )
         end
       end
     end

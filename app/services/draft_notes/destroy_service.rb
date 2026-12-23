@@ -8,10 +8,13 @@ module DraftNotes
       drafts = draft || draft_notes
 
       clear_highlight_diffs_cache(Array.wrap(drafts))
+      draft_ids = drafts.is_a?(DraftNote) ? drafts.id : drafts.map(&:id)
 
       drafts.is_a?(DraftNote) ? drafts.destroy! : drafts.delete_all
 
       after_execute
+      MergeRequests::DraftNotesBroadcaster.new(merge_request)
+        .broadcast(current_user, action: 'deleted', draft_ids: draft_ids)
     end
 
     private

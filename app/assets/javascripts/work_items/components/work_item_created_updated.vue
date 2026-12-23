@@ -1,16 +1,17 @@
 <script>
-import { GlAvatarLink, GlSprintf, GlLoadingIcon } from '@gitlab/ui';
+import { GlAvatarLink, GlSprintf } from '@gitlab/ui';
+import WorkItemAgentPresence from 'ee_component/work_items/components/work_item_agent_presence.vue';
+import { TYPENAME_GROUP } from '~/graphql_shared/constants';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import HiddenBadge from '~/issuable/components/hidden_badge.vue';
 import LockedBadge from '~/issuable/components/locked_badge.vue';
-import { NAMESPACE_PROJECT } from '~/issues/constants';
-import { __ } from '~/locale';
+import { NAMESPACE_GROUP, NAMESPACE_PROJECT } from '~/issues/constants';
+import { __, s__ } from '~/locale';
 import ConfidentialityBadge from '~/vue_shared/components/confidentiality_badge.vue';
 import ImportedBadge from '~/vue_shared/components/imported_badge.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import workItemByIidQuery from '../graphql/work_item_by_iid.query.graphql';
-import { findNotesWidget } from '../utils';
+import { findNotesWidget, findRequesterWidget } from '../utils';
 import WorkItemStateBadge from './work_item_state_badge.vue';
 import WorkItemTypeIcon from './work_item_type_icon.vue';
 
@@ -26,9 +27,8 @@ export default {
     WorkItemStateBadge,
     WorkItemTypeIcon,
     ConfidentialityBadge,
-    GlLoadingIcon,
+    WorkItemAgentPresence,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     fullPath: {
       type: String,
@@ -56,6 +56,9 @@ export default {
       return this.workItem?.createdAt || '';
     },
     createdMessage() {
+      if (findRequesterWidget(this.workItem)) {
+        return s__('WorkItem|created %{timeAgo} via email');
+      }
       if (this.workItem.externalAuthor && this.author.name) {
         return __('created %{timeAgo} by %{email} via %{author}');
       }
@@ -88,6 +91,11 @@ export default {
     isWorkItemConfidential() {
       return this.workItem?.confidential;
     },
+    workspaceType() {
+      return this.workItem?.namespace?.id?.includes(TYPENAME_GROUP)
+        ? NAMESPACE_GROUP
+        : NAMESPACE_PROJECT;
+    },
     isLoading() {
       return this.$apollo.queries.workItem.loading;
     },
@@ -99,7 +107,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -110,15 +117,11 @@ export default {
       },
     },
   },
-  NAMESPACE_PROJECT,
 };
 </script>
 
 <template>
-  <div v-if="isLoading">
-    <gl-loading-icon inline />
-  </div>
-  <div v-else class="gl-text-subtle">
+  <div v-if="!isLoading" class="gl-text-subtle">
     <work-item-state-badge
       v-if="workItemState"
       :work-item-state="workItemState"
@@ -130,7 +133,7 @@ export default {
       v-if="isWorkItemConfidential"
       class="gl-align-middle"
       :issuable-type="workItemType"
-      :workspace-type="$options.NAMESPACE_PROJECT"
+      :workspace-type="workspaceType"
       hide-text-in-small-screens
     />
     <locked-badge v-if="isDiscussionLocked" class="gl-align-middle" :issuable-type="workItemType" />
@@ -157,7 +160,7 @@ export default {
             class="js-user-link gl-font-bold gl-text-default"
             :title="author.name"
             :data-user-id="authorId"
-            :href="author.webUrl"
+            :href="author.webPath"
             data-testid="work-item-author"
           >
             {{ author.name }}
@@ -165,5 +168,6 @@ export default {
         </template>
       </gl-sprintf>
     </span>
+    <work-item-agent-presence :full-path="fullPath" :work-item-iid="workItemIid" />
   </div>
 </template>

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe LicenseCompliance::CollapsedComparerEntity do
+RSpec.describe LicenseCompliance::CollapsedComparerEntity, feature_category: :software_composition_analysis do
   let(:entity) do
     described_class.new(
       ::Gitlab::Ci::Reports::LicenseScanning::ReportsComparer.new(
@@ -15,15 +15,15 @@ RSpec.describe LicenseCompliance::CollapsedComparerEntity do
 
   let_it_be(:project) { create_default(:project, :repository) }
 
-  let_it_be(:base_pipeline) do
-    create(:ci_pipeline, :success, project: project, builds: [create(:ee_ci_build, :license_scan_v2_1, :success)])
-  end
-
-  let_it_be(:head_pipeline) do
-    create(:ci_pipeline, :success, project: project, builds: [create(:ee_ci_build, :success)])
-  end
+  let_it_be(:base_pipeline) { create(:ci_pipeline, :success, project: project) }
+  let_it_be(:head_pipeline) { create(:ci_pipeline, :success, project: project) }
 
   let(:request) { EntityRequest.new(approval_required: false, has_denied_licenses: false) }
+
+  before_all do
+    create(:ee_ci_build, :license_scan_v2_1, :success, pipeline: base_pipeline)
+    create(:ee_ci_build, :success, pipeline: head_pipeline)
+  end
 
   describe '#as_json' do
     subject { entity.as_json }

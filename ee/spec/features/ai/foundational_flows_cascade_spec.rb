@@ -28,7 +28,7 @@ RSpec.describe 'Foundational flows cascading', feature_category: :ai_abstraction
 
   before_all do
     root_group.namespace_settings.update!(duo_foundational_flows_enabled: true)
-    root_group.sync_enabled_foundational_flows!([flow1.id, flow2.id])
+    Ai::Catalog::FoundationalFlows::SyncService.new(container: root_group, target_ids: [flow1.id, flow2.id]).execute!
 
     create(:ai_catalog_item_consumer, group: root_group, item: flow1)
     create(:ai_catalog_item_consumer, group: root_group, item: flow2)

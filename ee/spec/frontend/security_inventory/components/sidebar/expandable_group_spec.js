@@ -7,10 +7,6 @@ import ExpandableGroup from 'ee/security_inventory/components/sidebar/expandable
 import GroupList from 'ee/security_inventory/components/sidebar/group_list.vue';
 import { groupWithSubgroups } from '../../mock_data';
 
-jest.mock('ee/security_inventory/components/sidebar/group_list.vue', () => ({
-  name: 'GroupList',
-}));
-
 describe('ExpandableGroup', () => {
   let wrapper;
 
@@ -39,9 +35,7 @@ describe('ExpandableGroup', () => {
         ...propsData,
       },
       stubs: {
-        GroupList: stubComponent(GroupList, {
-          props: ['activeFullPath', 'groupFullPath', 'indentation'],
-        }),
+        GroupList: stubComponent(GroupList),
       },
     });
   };
@@ -119,47 +113,59 @@ describe('ExpandableGroup', () => {
   describe('expanded state', () => {
     const group = { fullPath: 'some-path/some-group', descendantGroupsCount: 1 };
 
-    it.each(['another-group', 'some-path/some-group', ''])(
-      'defaults to false when the active group is not a subgroup of this group',
-      async (activeFullPath) => {
-        createComponent({
-          group,
-          activeFullPath,
+    describe.each(['another-group', 'some-path/some-group', ''])(
+      'when the active group "%s" is not a subgroup of this group',
+      (activeFullPath) => {
+        beforeEach(async () => {
+          createComponent({
+            group,
+            activeFullPath,
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        expect(findExpandButtonIcon()).toBe('chevron-right');
+        it('defaults to false', () => {
+          expect(findExpandButtonIcon()).toBe('chevron-right');
+        });
       },
     );
 
-    it.each(['some-path/some-group/subgroup', 'some-path/some-group/another-subgroup'])(
-      'defaults to true when this group contains the active group',
-      async (activeFullPath) => {
+    describe.each(['some-path/some-group/subgroup', 'some-path/some-group/another-subgroup'])(
+      'when this group contains the active group "%s"',
+      (activeFullPath) => {
+        beforeEach(async () => {
+          createComponent({
+            group,
+            activeFullPath,
+          });
+          await nextTick();
+        });
+
+        it('defaults to true', () => {
+          expect(findExpandButtonIcon()).toBe('chevron-down');
+        });
+      },
+    );
+
+    describe('when navigating to a subgroup', () => {
+      beforeEach(async () => {
         createComponent({
           group,
-          activeFullPath,
+          activeFullPath: 'some-path/some-group',
+        });
+        await nextTick();
+      });
+
+      it('auto-expands', async () => {
+        expect(findExpandButtonIcon()).toBe('chevron-right');
+
+        wrapper.setProps({
+          activeFullPath: 'some-path/some-group/a-subgroup',
         });
         await nextTick();
 
         expect(findExpandButtonIcon()).toBe('chevron-down');
-      },
-    );
-
-    it('auto-expands when navigating to a subgroup', async () => {
-      createComponent({
-        group,
-        activeFullPath: 'some-path/some-group',
       });
-      await nextTick();
-
-      expect(findExpandButtonIcon()).toBe('chevron-right');
-
-      wrapper.setProps({
-        activeFullPath: 'some-path/some-group/a-subgroup',
-      });
-      await nextTick();
-
-      expect(findExpandButtonIcon()).toBe('chevron-down');
     });
   });
 

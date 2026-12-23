@@ -29,7 +29,7 @@ module Groups
         end
 
         def push_ability
-          push_frontend_ability(ability: :destroy_virtual_registry,
+          push_frontend_ability(ability: :delete_virtual_registry,
             resource: group.virtual_registry_policy_subject, user: current_user)
         end
 

@@ -1,36 +1,105 @@
-import { GlDisclosureDropdown, GlDisclosureDropdownItem } from '@gitlab/ui';
-import { nextTick } from 'vue';
+import { GlDisclosureDropdown, GlDisclosureDropdownItem, GlLoadingIcon } from '@gitlab/ui';
+import Vue, { nextTick } from 'vue';
+import VueApollo from 'vue-apollo';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import { RENDER_ALL_SLOTS_TEMPLATE, stubComponent } from 'helpers/stub_component';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { createAlert } from '~/alert';
+import { typePolicies as globalTypePolicies } from '~/lib/graphql';
 import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import ConfirmDangerModal from '~/vue_shared/components/confirm_danger/confirm_danger_modal.vue';
+import { typePolicies } from 'ee/packages_and_registries/artifact_registry/graphql/cache_config';
+import clearRepositoryCacheMutation from 'ee/packages_and_registries/artifact_registry/graphql/mutations/clear_repository_cache.mutation.graphql';
+import deleteRepositoryMutation from 'ee/packages_and_registries/artifact_registry/graphql/mutations/delete_repository.mutation.graphql';
 import DeleteRepositoryModal from 'ee/packages_and_registries/artifact_registry/repositories/components/delete_repository_modal.vue';
 import RepositoryActions from 'ee/packages_and_registries/artifact_registry/repositories/detail/repository_actions.vue';
-import SetupDrawer from 'ee/packages_and_registries/artifact_registry/repositories/detail/setup_instructions/setup_drawer.vue';
-import { CLIENT_BASE_URL, SLUG, mockRepository } from '../../mock_data';
+import {
+  CLIENT_BASE_URL,
+  ORGANIZATION_GID,
+  SLUG,
+  mockClearRepositoryCacheResponse,
+  mockDeleteRepositoryResponse,
+  mockDeniedRepositoryPermissions,
+  mockRepositoryPermissions,
+  mockRemoteSettings,
+  mockRepository,
+} from '../../mock_data';
 
+jest.mock('~/alert');
 jest.mock('~/lib/utils/copy_to_clipboard');
 jest.mock('~/sentry/sentry_browser_wrapper');
 
+Vue.use(VueApollo);
+
 describe('ArtifactRegistryRepositoryActions', () => {
   let wrapper;
+  let clearHandler;
+  let deleteHandler;
 
   const mockToast = { show: jest.fn() };
+  const closeAndFocus = jest.fn();
+
+  const remoteRepository = (overrides = {}) => ({
+    ...mockRepository,
+    kind: 'REMOTE',
+    settings: mockRemoteSettings,
+    ...overrides,
+  });
 
   const findDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findItems = () => wrapper.findAllComponents(GlDisclosureDropdownItem);
+  const findItemTexts = () => findItems().wrappers.map((item) => item.props('item').text);
   const findCopyItem = () => wrapper.findComponentByTestId('copy-repository-url');
-  const findSetupItem = () => wrapper.findComponentByTestId('view-setup-instructions');
+  const findManageAccessItem = () => wrapper.findComponentByTestId('manage-access');
+  const findRotateSigningKeyItem = () => wrapper.findComponentByTestId('rotate-signing-key');
+  const findClearCacheItem = () => wrapper.findComponentByTestId('clear-repository-cache');
+  const findClearCacheLoadingIcon = () => findClearCacheItem().findComponent(GlLoadingIcon);
   const findDeleteItem = () => wrapper.findComponentByTestId('delete-repository');
   const findDeleteModal = () => wrapper.findComponent(DeleteRepositoryModal);
-  const findSetupDrawer = () => wrapper.findComponent(SetupDrawer);
+  const findConfirmModal = () => wrapper.findComponent(ConfirmDangerModal);
 
-  const createComponent = (overrides = {}, provide = {}) => {
+  const createComponent = (overrides = {}, provide = {}, { props = {}, stubs = {} } = {}) => {
+    const repository = { ...mockRepository, ...overrides };
+
+    clearHandler = jest.fn().mockResolvedValue(mockClearRepositoryCacheResponse());
+    deleteHandler = jest.fn().mockResolvedValue(mockDeleteRepositoryResponse());
+
+    const mockApollo = createMockApollo(
+      [
+        [clearRepositoryCacheMutation, clearHandler],
+        [deleteRepositoryMutation, deleteHandler],
+      ],
+      {},
+      { typePolicies: { ...globalTypePolicies, ...typePolicies } },
+    );
+
     wrapper = shallowMountExtended(RepositoryActions, {
-      propsData: { repository: { ...mockRepository, ...overrides } },
-      provide: { slug: SLUG, clientBaseUrl: CLIENT_BASE_URL, ...provide },
+      apolloProvider: mockApollo,
+      propsData: { repository, permissions: mockRepositoryPermissions(), ...props },
+      provide: {
+        organizationGid: ORGANIZATION_GID,
+        slug: SLUG,
+        clientBaseUrl: CLIENT_BASE_URL,
+        ...provide,
+      },
       mocks: { $toast: mockToast },
+      stubs: {
+        GlDisclosureDropdown: stubComponent(GlDisclosureDropdown, {
+          methods: { closeAndFocus },
+        }),
+        GlDisclosureDropdownItem: stubComponent(GlDisclosureDropdownItem, {
+          template: RENDER_ALL_SLOTS_TEMPLATE,
+        }),
+        ...stubs,
+      },
     });
+  };
+
+  const clearCache = async () => {
+    findClearCacheItem().props('item').action();
+    await waitForPromises();
   };
 
   beforeEach(() => {
@@ -53,12 +122,12 @@ describe('ArtifactRegistryRepositoryActions', () => {
     });
   });
 
-  it('offers the read actions before the destructive one', () => {
-    expect(findItems().wrappers.map((item) => item.props('item').text)).toEqual([
-      'Copy repository URL',
-      'View setup instructions',
-      'Delete repository',
-    ]);
+  it('leaves closing the menu to each item', () => {
+    expect(findDropdown().props('autoClose')).toBe(false);
+  });
+
+  it('offers the read action before the destructive one', () => {
+    expect(findItemTexts()).toEqual(['Copy repository URL', 'Delete repository']);
   });
 
   // Copy reads and delete destroys, so copy comes first and delete is marked out.
@@ -77,6 +146,12 @@ describe('ArtifactRegistryRepositoryActions', () => {
       await waitForPromises();
 
       expect(copyToClipboard).toHaveBeenCalledWith(`${CLIENT_BASE_URL}/${SLUG}/npm/payment-core`);
+    });
+
+    it('closes the menu', () => {
+      findCopyItem().props('item').action();
+
+      expect(closeAndFocus).toHaveBeenCalledTimes(1);
     });
 
     // A menu item shows nothing once it is chosen, so the toast is the only report that
@@ -98,54 +173,486 @@ describe('ArtifactRegistryRepositoryActions', () => {
       await waitForPromises();
 
       expect(Sentry.captureException).toHaveBeenCalledWith(error);
-      expect(mockToast.show).not.toHaveBeenCalled();
+      expect(mockToast.show).toHaveBeenCalledWith(
+        'Failed to copy repository URL. Please try again.',
+      );
     });
 
     // Nothing composes a URL without the Artifact Registry origin, which an instance
     // that has not configured the service does not have.
-    it('is left out when no client base URL is provided', () => {
-      createComponent({}, { clientBaseUrl: null });
+    describe('when no client base URL is provided', () => {
+      beforeEach(() => {
+        createComponent({}, { clientBaseUrl: null });
+      });
 
-      expect(findCopyItem().exists()).toBe(false);
-      expect(findDeleteItem().exists()).toBe(true);
+      it('is left out', () => {
+        expect(findCopyItem().exists()).toBe(false);
+
+        expect(findDeleteItem().exists()).toBe(true);
+      });
     });
   });
 
-  describe('the setup drawer', () => {
-    it('hands the drawer the repository it instructs for', () => {
-      createComponent({ name: 'payment-core', format: 'NPM' });
+  describe('the Clear all cache item', () => {
+    it('renders on a remote repository, between the copy and delete items', () => {
+      createComponent(remoteRepository());
 
-      expect(findSetupDrawer().props()).toMatchObject({
-        name: 'payment-core',
-        format: 'NPM',
+      expect(findItemTexts()).toEqual([
+        'Copy repository URL',
+        'Clear all cache',
+        'Delete repository',
+      ]);
+    });
+
+    it('is marked destructive', () => {
+      createComponent(remoteRepository());
+
+      expect(findClearCacheItem().props('item')).toEqual({
+        text: 'Clear all cache',
+        variant: 'danger',
+        action: expect.any(Function),
       });
     });
 
-    it('stays closed until the action is chosen', () => {
-      expect(findSetupDrawer().props('open')).toBe(false);
+    it('shows its text with no loading icon while nothing is clearing', () => {
+      createComponent(remoteRepository());
+
+      expect(findClearCacheItem().text()).toBe('Clear all cache');
+      expect(findClearCacheLoadingIcon().exists()).toBe(false);
     });
 
-    it('opens when the action is chosen', async () => {
-      findSetupItem().props('item').action();
-      await nextTick();
+    it('is absent on a hosted repository', () => {
+      createComponent();
 
-      expect(findSetupDrawer().props('open')).toBe(true);
+      expect(findClearCacheItem().exists()).toBe(false);
     });
 
-    it('closes again when the drawer reports it was dismissed', async () => {
-      findSetupItem().props('item').action();
-      await nextTick();
+    it('is absent on a virtual repository, whose caches clear from its upstream rows', () => {
+      createComponent({ kind: 'VIRTUAL' });
 
-      findSetupDrawer().vm.$emit('close');
-      await nextTick();
+      expect(findItemTexts()).toEqual(['Copy repository URL', 'Delete repository']);
+    });
+  });
 
-      expect(findSetupDrawer().props('open')).toBe(false);
+  describe('the Manage access item', () => {
+    const withSliceFlag = { glFeatures: { artifactRegistryRepositoryRoleManagementUi: true } };
+
+    it.each`
+      kind         | overrides              | items
+      ${'hosted'}  | ${{}}                  | ${['Copy repository URL', 'Manage access', 'Delete repository']}
+      ${'remote'}  | ${remoteRepository()}  | ${['Copy repository URL', 'Manage access', 'Clear all cache', 'Delete repository']}
+      ${'virtual'} | ${{ kind: 'VIRTUAL' }} | ${['Copy repository URL', 'Manage access', 'Delete repository']}
+    `('renders on a $kind repository, right after Copy repository URL', ({ overrides, items }) => {
+      createComponent(overrides, withSliceFlag);
+
+      expect(findItemTexts()).toEqual(items);
     });
 
-    it('is left out when no client base URL is provided', () => {
-      createComponent({}, { clientBaseUrl: null });
+    it('is absent with the slice flag off', () => {
+      createComponent(remoteRepository());
 
-      expect(findSetupItem().exists()).toBe(false);
+      expect(findManageAccessItem().exists()).toBe(false);
+    });
+
+    describe('when the read role assignment verdict denies', () => {
+      beforeEach(() => {
+        createComponent(remoteRepository(), withSliceFlag, {
+          props: { permissions: mockRepositoryPermissions({ readRoleAssignment: false }) },
+        });
+      });
+
+      it('is absent', () => {
+        expect(findItemTexts()).toEqual([
+          'Copy repository URL',
+          'Clear all cache',
+          'Delete repository',
+        ]);
+      });
+    });
+
+    it('does not follow the delete repository verdict', () => {
+      createComponent({}, withSliceFlag, {
+        props: { permissions: mockRepositoryPermissions({ deleteRepository: false }) },
+      });
+
+      expect(findItemTexts()).toEqual(['Copy repository URL', 'Manage access']);
+    });
+
+    describe('when only the read role assignment verdict allows', () => {
+      beforeEach(() => {
+        createComponent(
+          {},
+          { ...withSliceFlag, clientBaseUrl: null },
+          { props: { permissions: mockDeniedRepositoryPermissions({ readRoleAssignment: true }) } },
+        );
+      });
+
+      it('renders the kebab with Manage access alone', () => {
+        expect(findDropdown().exists()).toBe(true);
+
+        expect(findItemTexts()).toEqual(['Manage access']);
+      });
+    });
+
+    describe('when chosen', () => {
+      beforeEach(() => {
+        createComponent({}, withSliceFlag);
+        findManageAccessItem().props('item').action();
+      });
+
+      it('asks the page to open the access panel', () => {
+        expect(wrapper.emitted('manage-access')).toEqual([[]]);
+      });
+
+      it('closes the menu', () => {
+        expect(closeAndFocus).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('the Rotate signing key item', () => {
+    const withSliceFlag = { glFeatures: { artifactRegistryRepositoryRoleManagementUi: true } };
+
+    describe('by default', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('is absent', () => {
+        expect(findRotateSigningKeyItem().exists()).toBe(false);
+      });
+    });
+
+    describe('with canRotateSigningKey', () => {
+      beforeEach(() => {
+        createComponent({}, withSliceFlag, { props: { canRotateSigningKey: true } });
+      });
+
+      it('renders right after Manage access', () => {
+        expect(findItemTexts()).toEqual([
+          'Copy repository URL',
+          'Manage access',
+          'Rotate signing key',
+          'Delete repository',
+        ]);
+      });
+
+      describe('and it is chosen', () => {
+        beforeEach(() => {
+          findRotateSigningKeyItem().props('item').action();
+        });
+
+        it('asks the page to open the rotation panel and closes the menu', () => {
+          expect(wrapper.emitted('rotate-signing-key')).toEqual([[]]);
+          expect(closeAndFocus).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
+    describe('as the only item', () => {
+      beforeEach(() => {
+        createComponent(
+          {},
+          { clientBaseUrl: null },
+          { props: { permissions: mockDeniedRepositoryPermissions(), canRotateSigningKey: true } },
+        );
+      });
+
+      it('still renders the menu', () => {
+        expect(findDropdown().exists()).toBe(true);
+        expect(findItemTexts()).toEqual(['Rotate signing key']);
+      });
+    });
+  });
+
+  describe('clearing the cache', () => {
+    describe('while the mutation is pending', () => {
+      let resolveClear;
+      let clearPromise;
+
+      beforeEach(async () => {
+        createComponent(remoteRepository());
+        clearHandler.mockReturnValue(
+          new Promise((resolve) => {
+            resolveClear = resolve;
+          }),
+        );
+
+        clearPromise = findClearCacheItem().props('item').action();
+        await nextTick();
+      });
+
+      it('shows an inline loading icon before the item text', () => {
+        expect(findClearCacheLoadingIcon().props('inline')).toBe(true);
+        expect(findClearCacheItem().text()).toBe('Clear all cache');
+      });
+
+      it('keeps the menu open', () => {
+        expect(closeAndFocus).not.toHaveBeenCalled();
+      });
+
+      it('ignores a second click', async () => {
+        findClearCacheItem().props('item').action();
+        await waitForPromises();
+
+        expect(clearHandler).toHaveBeenCalledTimes(1);
+      });
+
+      it('hides the loading icon and closes the menu once the mutation resolves', async () => {
+        resolveClear(mockClearRepositoryCacheResponse());
+        await waitForPromises();
+
+        expect(findClearCacheLoadingIcon().exists()).toBe(false);
+        expect(closeAndFocus).toHaveBeenCalledTimes(1);
+      });
+
+      describe('when the component is destroyed before the mutation resolves', () => {
+        beforeEach(() => {
+          wrapper.destroy();
+          resolveClear(mockClearRepositoryCacheResponse());
+        });
+
+        it('does not throw', async () => {
+          await expect(clearPromise).resolves.toBeUndefined();
+        });
+      });
+
+      it('accepts another clear once the first has ended', async () => {
+        resolveClear(mockClearRepositoryCacheResponse());
+        await waitForPromises();
+        await clearCache();
+
+        expect(clearHandler).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    describe('when the mutation resolves', () => {
+      beforeEach(async () => {
+        createComponent(remoteRepository());
+        await clearCache();
+      });
+
+      it('issues the mutation once, addressing the repository by name', () => {
+        expect(clearHandler).toHaveBeenCalledTimes(1);
+        expect(clearHandler).toHaveBeenCalledWith({ input: { name: mockRepository.name } });
+      });
+
+      it('reports the clear through the toast, with no count', () => {
+        expect(mockToast.show).toHaveBeenCalledTimes(1);
+        expect(mockToast.show).toHaveBeenCalledWith('Cache successfully cleared.');
+      });
+
+      it('reports the clear once, so the page refreshes its list', () => {
+        expect(wrapper.emitted('cache-cleared')).toHaveLength(1);
+      });
+
+      it('raises no alert', () => {
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the payload carries errors', () => {
+      beforeEach(async () => {
+        createComponent(remoteRepository());
+        clearHandler.mockResolvedValue(
+          mockClearRepositoryCacheResponse({ errors: ['Repository not found.'] }),
+        );
+        await clearCache();
+      });
+
+      it('surfaces the error and shows no success toast', () => {
+        expect(createAlert).toHaveBeenCalledWith({ message: 'Repository not found.' });
+        expect(mockToast.show).not.toHaveBeenCalled();
+      });
+
+      it('reports no clear', () => {
+        expect(wrapper.emitted('cache-cleared')).toBeUndefined();
+      });
+    });
+
+    describe('when the mutation fails outright', () => {
+      beforeEach(async () => {
+        createComponent(remoteRepository());
+        clearHandler.mockRejectedValue(new Error('Artifact Registry is down'));
+        await clearCache();
+      });
+
+      it('reports the failure as a page-level alert and shows no success toast', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong. Please try again.',
+          error: expect.any(Error),
+          captureError: true,
+        });
+        expect(mockToast.show).not.toHaveBeenCalled();
+      });
+
+      it('hides the loading icon and closes the menu', () => {
+        expect(findClearCacheLoadingIcon().exists()).toBe(false);
+        expect(closeAndFocus).toHaveBeenCalledTimes(1);
+      });
+
+      it('reports no clear', () => {
+        expect(wrapper.emitted('cache-cleared')).toBeUndefined();
+      });
+    });
+  });
+
+  describe('the verdicts', () => {
+    describe('when the delete repository verdict alone denies', () => {
+      beforeEach(() => {
+        createComponent(
+          remoteRepository(),
+          {},
+          { props: { permissions: mockRepositoryPermissions({ deleteRepository: false }) } },
+        );
+      });
+
+      it('renders no Delete repository item', () => {
+        expect(findDeleteItem().exists()).toBe(false);
+      });
+
+      it('keeps the Clear all cache item', () => {
+        expect(findItemTexts()).toEqual(['Copy repository URL', 'Clear all cache']);
+      });
+    });
+
+    describe('when the delete artifact verdict alone denies', () => {
+      beforeEach(() => {
+        createComponent(
+          remoteRepository(),
+          {},
+          { props: { permissions: mockRepositoryPermissions({ deleteArtifact: false }) } },
+        );
+      });
+
+      it('renders no Clear all cache item', () => {
+        expect(findClearCacheItem().exists()).toBe(false);
+      });
+
+      it('keeps the Delete repository item', () => {
+        expect(findItemTexts()).toEqual(['Copy repository URL', 'Delete repository']);
+      });
+    });
+
+    describe('when every verdict denies', () => {
+      describe('and a client base URL is configured', () => {
+        beforeEach(() => {
+          createComponent(
+            remoteRepository(),
+            {},
+            { props: { permissions: mockDeniedRepositoryPermissions() } },
+          );
+        });
+
+        it('still renders the kebab, with Copy repository URL as its only item', () => {
+          expect(findDropdown().exists()).toBe(true);
+          expect(findItemTexts()).toEqual(['Copy repository URL']);
+        });
+      });
+
+      describe('and no client base URL is configured', () => {
+        beforeEach(() => {
+          createComponent(
+            {},
+            { clientBaseUrl: null },
+            { props: { permissions: mockDeniedRepositoryPermissions() } },
+          );
+        });
+
+        it('renders no toggle, because no item remains behind it', () => {
+          expect(findDropdown().exists()).toBe(false);
+          expect(findItems()).toHaveLength(0);
+        });
+      });
+    });
+
+    describe('before the block has resolved', () => {
+      beforeEach(() => {
+        createComponent(remoteRepository(), {}, { props: { permissions: undefined } });
+      });
+
+      it('renders only the ungated Copy repository URL item', () => {
+        expect(findItemTexts()).toEqual(['Copy repository URL']);
+      });
+    });
+
+    describe('when every verdict allows but the registry is suspended', () => {
+      beforeEach(() => {
+        createComponent(remoteRepository(), {
+          isRegistryReadOnly: true,
+          isRegistryDeleteBlocked: true,
+          glFeatures: { artifactRegistryRepositoryRoleManagementUi: true },
+        });
+      });
+
+      it('renders only the items that do not write to the registry', () => {
+        expect(findItemTexts()).toEqual(['Copy repository URL', 'Manage access']);
+      });
+    });
+
+    describe('when every verdict allows and the registry is read-only but serves deletes', () => {
+      beforeEach(() => {
+        createComponent(remoteRepository(), {
+          isRegistryReadOnly: true,
+          glFeatures: { artifactRegistryRepositoryRoleManagementUi: true },
+        });
+      });
+
+      it('keeps the cache clear and delete items', () => {
+        expect(findItemTexts()).toEqual([
+          'Copy repository URL',
+          'Manage access',
+          'Clear all cache',
+          'Delete repository',
+        ]);
+      });
+    });
+  });
+
+  describe('a write the verdict allows and Artifact Registry denies', () => {
+    const denial = 'You are not allowed to perform this action.';
+
+    describe('clearing the cache', () => {
+      beforeEach(async () => {
+        createComponent(
+          remoteRepository(),
+          {},
+          { props: { permissions: mockDeniedRepositoryPermissions({ deleteArtifact: true }) } },
+        );
+        clearHandler.mockResolvedValue(mockClearRepositoryCacheResponse({ errors: [denial] }));
+        await clearCache();
+      });
+
+      it('dispatches the mutation and renders the error it returns', () => {
+        expect(clearHandler).toHaveBeenCalledWith({ input: { name: mockRepository.name } });
+        expect(createAlert).toHaveBeenCalledWith({ message: denial });
+        expect(mockToast.show).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('deleting the repository', () => {
+      beforeEach(async () => {
+        createComponent(
+          {},
+          {},
+          {
+            props: { permissions: mockDeniedRepositoryPermissions({ deleteRepository: true }) },
+            stubs: { DeleteRepositoryModal },
+          },
+        );
+        deleteHandler.mockResolvedValue(mockDeleteRepositoryResponse({ errors: [denial] }));
+
+        findDeleteItem().props('item').action();
+        await nextTick();
+        findConfirmModal().vm.$emit('confirm');
+        await waitForPromises();
+      });
+
+      it('dispatches the mutation and renders the error it returns', () => {
+        expect(deleteHandler).toHaveBeenCalledWith({ input: { name: mockRepository.name } });
+        expect(createAlert).toHaveBeenCalledWith({ message: denial });
+        expect(mockToast.show).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -158,21 +665,91 @@ describe('ArtifactRegistryRepositoryActions', () => {
       expect(findDeleteModal().props('visible')).toBe(false);
     });
 
-    it('opens when the action is chosen', async () => {
-      findDeleteItem().props('item').action();
-      await nextTick();
+    describe('when the action is chosen', () => {
+      beforeEach(async () => {
+        findDeleteItem().props('item').action();
+        await nextTick();
+      });
 
-      expect(findDeleteModal().props('visible')).toBe(true);
+      it('opens', () => {
+        expect(findDeleteModal().props('visible')).toBe(true);
+      });
+
+      it('closes the menu', () => {
+        expect(closeAndFocus).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('closes again when the modal reports it was dismissed', async () => {
-      findDeleteItem().props('item').action();
-      await nextTick();
+    describe('when the modal reports it was dismissed', () => {
+      beforeEach(async () => {
+        findDeleteItem().props('item').action();
+        await nextTick();
+        findDeleteModal().vm.$emit('change', false);
+        await nextTick();
+      });
 
-      findDeleteModal().vm.$emit('change', false);
-      await nextTick();
+      it('closes again', () => {
+        expect(findDeleteModal().props('visible')).toBe(false);
+      });
+    });
+  });
 
-      expect(findDeleteModal().props('visible')).toBe(false);
+  describe('the key rotation items', () => {
+    const findSwapItem = () => wrapper.findComponentByTestId('swap-signing-keys');
+    const findRemoveItem = () => wrapper.findComponentByTestId('remove-secondary-key');
+    const findRotateItem = () => wrapper.findComponentByTestId('rotate-signing-key');
+
+    describe('without a rotation to manage', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('offers neither swap nor remove', () => {
+        expect(findSwapItem().exists()).toBe(false);
+        expect(findRemoveItem().exists()).toBe(false);
+      });
+    });
+
+    describe('with a rotation to manage', () => {
+      beforeEach(() => {
+        createComponent({}, {}, { props: { canManageRotation: true } });
+      });
+
+      it('offers swap and remove, and no rotate', () => {
+        expect(findSwapItem().props('item').text).toBe('Swap signing keys');
+        expect(findRemoveItem().props('item').text).toBe('Remove secondary key');
+        expect(findRotateItem().exists()).toBe(false);
+      });
+
+      describe.each`
+        name                      | findItem          | event
+        ${'swap signing keys'}    | ${findSwapItem}   | ${'swap-signing-keys'}
+        ${'remove secondary key'} | ${findRemoveItem} | ${'remove-secondary-key'}
+      `('when $name is chosen', ({ findItem, event }) => {
+        beforeEach(() => {
+          findItem().props('item').action();
+        });
+
+        it(`closes the menu and emits ${event}`, () => {
+          expect(closeAndFocus).toHaveBeenCalled();
+          expect(wrapper.emitted(event)).toHaveLength(1);
+        });
+      });
+    });
+
+    describe('with only a rotation to manage and no other item', () => {
+      beforeEach(() => {
+        createComponent(
+          {},
+          { clientBaseUrl: '' },
+          { props: { canManageRotation: true, permissions: mockDeniedRepositoryPermissions() } },
+        );
+      });
+
+      it('still renders the menu, with the swap item', () => {
+        expect(findDropdown().exists()).toBe(true);
+        expect(findSwapItem().exists()).toBe(true);
+      });
     });
   });
 });

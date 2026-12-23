@@ -6,4 +6,4 @@ boundaries:
 available_for:
   - granular_access_token
 permissions:
-  - read_admin_member_role
+  - read_admin_role

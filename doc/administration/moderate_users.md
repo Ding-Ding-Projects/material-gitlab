@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
-group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Seat Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Block, deactivate, ban, or trust users to control instance access and activity.
 gitlab_dedicated: yes
 title: Moderate users
@@ -24,7 +24,7 @@ If you are an instance administrator, you have several options to moderate and c
 To view all the users in your instance:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 
 Select a user to view their account information.
 
@@ -42,15 +42,13 @@ to display only human or [bot users](internal_users.md).
 To view users by type:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the search box, enter a filter.
    - To display human users, enter **Type=Humans**.
    - To display bot users, enter **Type=Bots**.
 1. Press <kbd>Enter</kbd>.
 
 ## Billable users
-
-You can view and update the [billable users](../subscriptions/manage_seats.md#billable-users) in your instance through the Rails console.
 
 ### Check daily and historical billable users
 
@@ -105,13 +103,13 @@ When a user registers for an account while this setting is enabled:
 
 A user pending approval:
 
-- Is functionally identical to a [blocked](#block-a-user) user.
+- Is functionally identical to a blocked user.
 - Cannot sign in.
 - Cannot access Git repositories or the GitLab API.
 - Does not receive any notifications from GitLab.
 - Does not consume a [seat](../subscriptions/manage_seats.md#billable-users).
 
-An administrator must [approve the new user account](#approve-or-reject-a-new-user-account) to allow them to
+An administrator must approve the new user account to allow them to
 sign in.
 
 ### View new user accounts pending approval
@@ -125,7 +123,7 @@ sign in.
 To view new user accounts pending approval:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the search box, filter by **State=Pending approval**, and press <kbd>Enter</kbd>.
 
 ### Approve or reject a new user account
@@ -141,7 +139,7 @@ A new user account pending approval can be approved or rejected from the **Admin
 To approve or reject a new user account:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the search box, filter by **State=Pending approval** and press <kbd>Enter</kbd>.
 1. For the new user account you want to approve or reject, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then **Approve** or **Reject**.
 
@@ -163,7 +161,7 @@ If [administrator approval for role promotions](settings/sign_up_restrictions.md
 To view users pending role promotion:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Select **Role Promotions**.
 
 A list of users with the highest role requested is displayed.
@@ -185,14 +183,14 @@ A blocked user:
 
 Prerequisites:
 
-- You must be an administrator for the instance.
+- Administrator access.
 
 You can block a user's access to the instance.
 
 To block a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. For the user you want to block, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then **Block**.
 
 To report abuse from other users, see [report abuse](../user/report_abuse.md). For more information on abuse reports in the **Admin** area, see [resolving abuse reports](review_abuse_reports.md#resolving-abuse-reports).
@@ -210,7 +208,7 @@ You can unblock a user so they regain access to the instance.
 To unblock a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the search box, filter by **State=Blocked** and press <kbd>Enter</kbd>.
 1. For the user you want to unblock, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then **Unblock**.
 
@@ -220,15 +218,44 @@ The user's state is set to active and they consume a
 > [!note]
 > Users can also be unblocked using the [GitLab API](../api/user_moderation.md#unblock-access-to-a-user).
 
-The unblock option may be unavailable for LDAP users. To enable the unblock option,
-the LDAP identity first needs to be deleted:
+The unblock option is unavailable for users blocked by LDAP.
+You can resync a user blocked by LDAP, and unblock them only if the check passes.
+
+To unblock the user regardless of what LDAP says, delete the LDAP identity:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the search box, filter by **State=Blocked** and press <kbd>Enter</kbd>.
 1. Select a user.
 1. Select the **Identities** tab.
 1. Find the LDAP provider and select **Delete**.
+
+### Resync a user blocked by LDAP
+
+{{< history >}}
+
+- Resync a user blocked by LDAP [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/210576) in GitLab 19.5.
+
+{{< /history >}}
+
+Prerequisites:
+
+- Administrator access.
+- LDAP configured for the instance.
+
+You can resync a single user blocked by LDAP without waiting for the user to sign in or for the
+next scheduled LDAP user sync.
+
+To resync a user blocked by LDAP:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Instance overview** > **Users**.
+1. In the search box, filter by **State=Blocked** and press <kbd>Enter</kbd>.
+1. For the user you want to resync, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then **Resync with LDAP**.
+1. On the confirmation dialog, select **Resync with LDAP**.
+
+If the check passes, GitLab unblocks the user.
+If the check fails, the user stays blocked.
 
 ## Deactivate and reactivate users
 
@@ -261,14 +288,15 @@ Prerequisites:
 To deactivate a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. For the user you want to deactivate, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and then **Deactivate**.
 1. On the dialog, select **Deactivate**.
 
 The user receives an email notification that their account has been deactivated. After this email, they no longer receive notifications.
 For more information, see [user deactivation emails](settings/email.md#user-deactivation-emails).
 
-To deactivate users with the GitLab API, see [deactivate user](../api/user_moderation.md#deactivate-a-user). For information about permanent user restrictions, see [block and unblock users](#block-and-unblock-users).
+You can [deactivate users](../api/user_moderation.md#deactivate-a-user) with the GitLab API,
+or block and unblock users.
 
 To remove a user from a GitLab.com subscription, see
 [Remove users from your subscription](../subscriptions/manage_seats.md#remove-users-from-subscription).
@@ -310,7 +338,7 @@ You can disable [user deactivation emails](settings/email.md#user-deactivation-e
 
 Prerequisites:
 
-- You must be an administrator.
+- Administrator access.
 
 You can enable automatic deletion of users who both:
 
@@ -331,6 +359,8 @@ This job only runs when the `email_confirmation_setting` is set to `soft` or `ha
 
 A maximum of 240,000 users can be deleted per day.
 
+This job also deletes users with unconfirmed email addresses provisioned through SAML or SCIM.
+
 ### Reactivate a user
 
 {{< history >}}
@@ -342,7 +372,7 @@ A maximum of 240,000 users can be deleted per day.
 To reactivate a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the search box, filter by **State=Deactivated** and press <kbd>Enter</kbd>.
 1. For the user you want to reactivate, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then **Activate**.
 
@@ -383,7 +413,7 @@ You can ban a user to block them and hide their contributions.
 To ban a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Next to the member you want to ban, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
 1. From the dropdown list, select **Ban member**.
 
@@ -398,7 +428,7 @@ To ban a user:
 To unban a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the search box, filter by **State=Banned** and press <kbd>Enter</kbd>.
 1. Next to the member you want to ban, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
 1. From the dropdown list, select **Unban member**.
@@ -411,7 +441,7 @@ The user's state is set to active and they consume a
 To delete a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. For the user you want to delete, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then **Delete user**.
 1. Type the username.
 1. Select either:
@@ -436,7 +466,7 @@ By default, users are not trusted and are blocked from creating issues, notes, a
 To trust a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Select a user.
 1. From the **User administration** dropdown list, select **Trust user**.
 1. On the confirmation dialog, select **Trust user**.
@@ -446,7 +476,7 @@ To trust a user:
 To untrust a user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. In the search box, filter by **State=Trusted** and press <kbd>Enter</kbd>.
 1. Select a user.
 1. From the **User administration** dropdown list, select **Untrust user**.

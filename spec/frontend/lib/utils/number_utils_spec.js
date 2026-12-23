@@ -5,8 +5,6 @@ import {
   numberToHumanSizeSplit,
   numberToHumanSize,
   numberToMetricPrefix,
-  sum,
-  isOdd,
   median,
   changeInPercent,
   formattedChangeInPercent,
@@ -35,6 +33,7 @@ describe('Number Utils', () => {
     it('calculates GiB for the given bytes', () => {
       expect(bytesToGiB(1073741824)).toEqual(1);
       expect(bytesToGiB(10737418240)).toEqual(10);
+      expect(bytesToGiB(1000000000)).toEqual(0.9313225746154785);
     });
   });
 
@@ -98,6 +97,9 @@ describe('Number Utils', () => {
       ${1234}      | ${'1.2k'}
       ${12345}     | ${'12.3k'}
       ${123456}    | ${'123.5k'}
+      ${999949}    | ${'999.9k'}
+      ${999950}    | ${'1m'}
+      ${999999}    | ${'1m'}
       ${1000000}   | ${'1m'}
       ${1234567}   | ${'1.2m'}
       ${12345678}  | ${'12.3m'}
@@ -105,26 +107,6 @@ describe('Number Utils', () => {
     `('returns $expected given $number', ({ number, expected }) => {
       expect(numberToMetricPrefix(number)).toBe(expected);
       expect(numberToMetricPrefix(number, true)).toBe(expected.toUpperCase());
-    });
-  });
-
-  describe('sum', () => {
-    it('should add up two values', () => {
-      expect(sum(1, 2)).toEqual(3);
-    });
-
-    it('should add up all the values in an array when passed to a reducer', () => {
-      expect([1, 2, 3, 4, 5].reduce(sum)).toEqual(15);
-    });
-  });
-
-  describe('isOdd', () => {
-    it('should return 0 with a even number', () => {
-      expect(isOdd(2)).toEqual(0);
-    });
-
-    it('should return 1 with a odd number', () => {
-      expect(isOdd(1)).toEqual(1);
     });
   });
 
@@ -138,6 +120,10 @@ describe('Number Utils', () => {
       const items = [10, 27, 20, 5, 19, 4];
       expect(median(items)).toBe(14.5);
     });
+
+    it('returns NaN for an empty array', () => {
+      expect(median([])).toBeNaN();
+    });
   });
 
   describe('changeInPercent', () => {
@@ -147,6 +133,7 @@ describe('Number Utils', () => {
       ${100}     | ${99}       | ${-1}
       ${0}       | ${99}       | ${Infinity}
       ${2}       | ${2}        | ${0}
+      ${0}       | ${0}        | ${0}
       ${-100}    | ${-99}      | ${1}
     `(
       'computes the change between $firstValue and $secondValue in percent',
@@ -167,6 +154,10 @@ describe('Number Utils', () => {
 
     it('indicates if the change was an increase', () => {
       expect(formattedChangeInPercent(99, 100)).toContain('+1');
+    });
+
+    it('marks no change as an increase', () => {
+      expect(formattedChangeInPercent(5, 5)).toBe('+0%');
     });
 
     it('shows "-" per default if the change can not be expressed in an integer', () => {
@@ -199,10 +190,11 @@ describe('Number Utils', () => {
       ${undefined}  | ${false}
       ${null}       | ${false}
       ${'    '}     | ${false}
+      ${'Infinity'} | ${false}
       ${Infinity}   | ${false}
       ${-Infinity}  | ${false}
       ${NaN}        | ${false}
-    `('when called with $value it returns $outcome', ({ value, outcome }) => {
+    `('returns $outcome for $value', ({ value, outcome }) => {
       expect(isNumeric(value)).toBe(outcome);
     });
   });
@@ -221,13 +213,14 @@ describe('Number Utils', () => {
     ${'100abcd'} | ${false}
     ${'abcd100'} | ${false}
     ${''}        | ${false}
+    ${' 1 '}     | ${false}
     ${false}     | ${false}
     ${true}      | ${false}
     ${undefined} | ${false}
     ${null}      | ${false}
     ${Infinity}  | ${false}
   `('isPositiveInteger', ({ value, outcome }) => {
-    it(`when called with ${typeof value} ${value} it returns ${outcome}`, () => {
+    it(`returns ${outcome} for ${typeof value} ${value}`, () => {
       expect(isPositiveInteger(value)).toBe(outcome);
     });
   });
@@ -237,14 +230,12 @@ describe('Number Utils', () => {
       value          | integer   | decimal
       ${null}        | ${null}   | ${null}
       ${0}           | ${'0'}    | ${'0'}
+      ${'0'}         | ${'0'}    | ${null}
       ${'1.0'}       | ${'1'}    | ${'0'}
       ${'1024.1293'} | ${'1024'} | ${'1293'}
-    `(
-      'when called with $value it returns integer=$integer and decimal=$decimal',
-      ({ value, integer, decimal }) => {
-        expect(splitDecimalNumber(value)).toEqual({ integer, decimal });
-      },
-    );
+    `('returns integer=$integer and decimal=$decimal for $value', ({ value, integer, decimal }) => {
+      expect(splitDecimalNumber(value)).toEqual({ integer, decimal });
+    });
   });
 
   describe('countFloatingPointDigits', () => {
@@ -252,13 +243,16 @@ describe('Number Utils', () => {
       value          | digits
       ${null}        | ${0}
       ${0}           | ${0}
+      ${5}           | ${0}
+      ${12}          | ${0}
+      ${'7'}         | ${0}
       ${'1.0'}       | ${1}
       ${'5.3'}       | ${1}
       ${'3.20'}      | ${2}
       ${'3.04'}      | ${2}
       ${'14.123'}    | ${3}
       ${'1024.1293'} | ${4}
-    `('when called with $value it returns $digits', ({ value, digits }) => {
+    `('returns $digits for $value', ({ value, digits }) => {
       expect(countFloatingPointDigits(value)).toBe(digits);
     });
   });

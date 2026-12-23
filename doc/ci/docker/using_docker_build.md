@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use Docker to build Docker images
 description: Build and push container images in GitLab CI/CD using the shell executor, Docker-in-Docker, socket binding, or pipe binding.
 ---
@@ -124,7 +124,7 @@ To mount the Docker socket with the Docker executor, add `"/var/run/docker.sock:
    ```toml
    [[runners]]
      url = "https://gitlab.com/"
-     token = RUNNER_TOKEN
+     token = "<runner_authentication_token>"
      executor = "docker"
      [runners.docker]
        tls_verify = false
@@ -156,7 +156,7 @@ To mount the Docker socket with the Docker executor, add `"/var/run/docker.sock:
 ### Use the Kubernetes executor with Docker socket binding
 
 To mount the Docker socket with the Kubernetes executor, add `"/var/run/docker.sock"` to the
-[Volumes in the `[[runners.kubernetes.volumes.host_path]]` section](https://docs.gitlab.com/runner/executors/kubernetes/index/#hostpath-volume).
+[Volumes in the `[[runners.kubernetes.volumes.host_path]]` section](https://docs.gitlab.com/runner/executors/kubernetes/#hostpath-volume).
 
 1. To specify a volume mount, update the
    [`values.yml` file](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/blob/00c1a2098f303dffb910714752e9a981e119f5b5/values.yaml#L133-137)
@@ -232,9 +232,6 @@ build:
     - docker run my-docker-image /script/to/run/tests
 ```
 
-For complex Docker-in-Docker setups like [Code Quality scanning using CodeClimate](../testing/code_quality_codeclimate_scanning.md), you must match host and container paths for proper execution. For more details, see
-[Use private runners for CodeClimate-based scanning](../testing/code_quality_codeclimate_scanning.md#use-private-runners).
-
 ## Use Docker pipe binding
 
 Windows Containers run Windows executables compiled for the Windows Server kernel and userland
@@ -294,7 +291,7 @@ To mount the Docker pipe with the Docker executor, add `"\\\\.\\pipe\\docker_eng
    ```toml
    [[runners]]
      url = "https://gitlab.com/"
-     token = RUNNER_TOKEN
+     token = "<runner_authentication_token>"
      executor = "docker-windows"
      [runners.docker]
        tls_verify = false
@@ -332,7 +329,7 @@ For more information, see [Windows containers in Kubernetes](https://kubernetes.
 You can use [Runner operating in a Linux environment but targeting Windows nodes](https://docs.gitlab.com/runner/executors/kubernetes/#example-for-windowsamd64)
 
 To mount the Docker pipe with the Kubernetes executor, add `"\\.\pipe\docker_engine"` to the
-[Volumes in the `[[runners.kubernetes.volumes.host_path]]` section](https://docs.gitlab.com/runner/executors/kubernetes/index/#hostpath-volume).
+[Volumes in the `[[runners.kubernetes.volumes.host_path]]` section](https://docs.gitlab.com/runner/executors/kubernetes/#hostpath-volume).
 
 1. To specify a volume mount, update the
    [`values.yml` file](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/blob/00c1a2098f303dffb910714752e9a981e119f5b5/values.yaml#L133-137)
@@ -405,7 +402,7 @@ Docker pipe binding has the same set of security and isolation issues as the [Kn
 
 When the Docker daemon starts inside the service container, it uses
 the default configuration. You might want to configure a
-[registry mirror](https://docs.docker.com/docker-hub/mirror/) for
+[registry mirror](https://docs.docker.com/docker-hub/image-library/mirror/) for
 performance improvements and to ensure you do not exceed Docker Hub rate limits.
 
 ### The service in the `.gitlab-ci.yml` file
@@ -473,7 +470,7 @@ content:
 ```
 
 Update the `config.toml` file to mount the file to
-`/etc/docker/daemon.json`. This mounts the file for **every**
+`/etc/docker/daemon.json`. This mounts the file for every
 container created by GitLab Runner. The configuration is
 detected by the `dind` service.
 
@@ -517,7 +514,7 @@ kubectl create configmap docker-daemon --namespace gitlab-runner --from-file /tm
 
 After the ConfigMap is created, you can update the `config.toml`
 file to mount the file to `/etc/docker/daemon.json`. This update
-mounts the file for **every** container created by GitLab Runner.
+mounts the file for every container created by GitLab Runner.
 The `dind` service detects this configuration.
 
 ```toml

@@ -11,20 +11,33 @@ describe('ArtifactRegistrySetupToolSelector', () => {
       .props('items')
       .map(({ text }) => text);
 
-  const createComponent = ({ format = 'MAVEN', selected = 'maven' } = {}) => {
-    wrapper = mountExtended(ToolSelector, { propsData: { format, selected } });
+  const createComponent = ({ format = 'MAVEN', selected = 'maven', tools } = {}) => {
+    wrapper = mountExtended(ToolSelector, { propsData: { format, selected, tools } });
   };
 
   describe('the tools a format offers', () => {
     it.each([
       ['DOCKER', ['Docker CLI', 'Podman']],
-      ['OCI', ['Docker CLI', 'Podman']],
-      ['MAVEN', ['Maven', 'Gradle (Groovy)', 'Gradle (Kotlin)']],
+      ['OCI', ['Docker CLI', 'Podman', 'ORAS']],
+      ['MAVEN', ['Maven', 'Gradle (Groovy)', 'Gradle (Kotlin)', 'sbt']],
       ['NPM', ['npm', 'yarn', 'pnpm']],
     ])('gives a %s repository exactly %j', (format, tools) => {
       createComponent({ format });
 
       expect(findToolLabels()).toEqual(tools);
+    });
+
+    it('offers the tools the caller hands it instead of the format list', () => {
+      createComponent({
+        format: 'MAVEN',
+        selected: 'dnf5',
+        tools: [
+          { value: 'dnf5', text: 'dnf5' },
+          { value: 'dnf4', text: 'dnf4' },
+        ],
+      });
+
+      expect(findToolLabels()).toEqual(['dnf5', 'dnf4']);
     });
 
     it('renders nothing for a format it carries no tools for', () => {

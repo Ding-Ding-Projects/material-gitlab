@@ -10,27 +10,32 @@ module PackageMetadata
 
         def initialize(import_data)
           @import_data = import_data
-          @license_map = {}
+          @identifier_map = {}
+          @expression_map = {}
         end
 
+        # V3SyncService reads this as "was the slice persisted" to decide whether to
+        # advance a checkpoint, so return a Boolean rather than the transaction's value.
         def execute
           ApplicationRecord.transaction do
             ingest_licenses
             ingest_packages
           end
+
+          true
         end
 
         private
 
         def ingest_licenses
-          LicenseIngestionTask.execute(import_data, license_map)
+          LicenseIngestionTask.execute(import_data, identifier_map, expression_map)
         end
 
         def ingest_packages
-          PackageIngestionTask.execute(import_data, license_map)
+          PackageIngestionTask.execute(import_data, identifier_map, expression_map)
         end
 
-        attr_reader :import_data, :license_map
+        attr_reader :import_data, :identifier_map, :expression_map
       end
     end
   end

@@ -4,7 +4,7 @@ import {
   OPTIONS_NONE_ANY,
   OPTIONS_NONE_ANY_ME,
   OPERATORS_IS,
-  OPERATORS_IS_NOT,
+  OPERATORS_IS_NOT_OR,
   TOKEN_TITLE_ASSIGNEE,
   TOKEN_TITLE_AUTHOR,
   TOKEN_TITLE_CONFIDENTIAL,
@@ -232,7 +232,7 @@ export const mockMilestone = {
   due_date: '2019-12-31',
 };
 
-export const assignees = [
+const assignees = [
   {
     id: 'gid://gitlab/User/2',
     username: 'angelina.herman',
@@ -242,25 +242,8 @@ export const assignees = [
   },
 ];
 
-export const labels = [
-  {
-    id: 'gid://gitlab/GroupLabel/5',
-    title: 'Cosync',
-    color: '#34ebec',
-    description: null,
-  },
-  {
-    id: 'gid://gitlab/GroupLabel/6',
-    title: 'Brock',
-    color: '#e082b6',
-    description: null,
-  },
-];
-
 export const mockIssueFullPath = 'gitlab-org/test-subgroup/gitlab-test';
 export const mockIssueDirectNamespace = 'gitlab-test';
-export const mockEpicFullPath = 'gitlab-org/test-subgroup';
-
 export const rawIssue = {
   title: 'Issue 1',
   titleHtml: 'Issue 1',
@@ -289,15 +272,10 @@ export const rawIssue = {
   epic: {
     id: 'gid://gitlab/Epic/41',
   },
-  totalTimeSpent: 0,
-  humanTimeEstimate: null,
-  humanTotalTimeSpent: null,
-  emailsDisabled: false,
   hidden: false,
   webPath: `/${mockIssueFullPath}/-/issues/27`,
   webUrl: `http://127.0.0.1:3000/${mockIssueFullPath}/-/issues/27`,
   relativePosition: null,
-  severity: null,
   milestone: null,
   weight: null,
   blocked: false,
@@ -313,18 +291,33 @@ export const rawIssue = {
     iconName: 'work-item-issue',
     __typename: 'WorkItemType',
   },
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
   __typename: 'Issue',
+};
+
+export const mockEpic = {
+  id: 'gid://gitlab/Epic/41',
+  iid: '41',
+  title: 'Epic 1',
+  titleHtml: 'Epic 1',
+  confidential: false,
+  blocked: false,
+  blockedByCount: 0,
+  hasIssues: true,
+  referencePath: 'gitlab-org&41',
+  webPath: '/groups/gitlab-org/-/epics/41',
+  webUrl: '/groups/gitlab-org/-/epics/41',
+  labels: { nodes: [] },
+  color: '#ff0000',
+  descendantCounts: {
+    openedIssues: 3,
+    closedIssues: 2,
+    openedEpics: 0,
+    closedEpics: 0,
+  },
+  descendantWeightSum: {
+    openedIssues: 0,
+    closedIssues: 0,
+  },
 };
 
 export const mockIssue = {
@@ -353,15 +346,10 @@ export const mockIssue = {
   epic: {
     id: 'gid://gitlab/Epic/41',
   },
-  totalTimeSpent: 0,
-  humanTimeEstimate: null,
-  humanTotalTimeSpent: null,
-  emailsDisabled: false,
   hidden: false,
   webPath: `/${mockIssueFullPath}/-/issues/27`,
   webUrl: `http://127.0.0.1:3000/${mockIssueFullPath}/-/issues/27`,
   relativePosition: null,
-  severity: null,
   milestone: null,
   weight: null,
   blocked: false,
@@ -378,63 +366,6 @@ export const mockIssue = {
     __typename: 'WorkItemType',
   },
   __typename: 'Issue',
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
-};
-
-export const mockEpic = {
-  id: 'gid://gitlab/Epic/26',
-  iid: '1',
-  group: {
-    id: 'gid://gitlab/Group/33',
-    fullPath: 'twitter',
-    __typename: 'Group',
-  },
-  title: 'Eum animi debitis occaecati ad non odio repellat voluptatem similique.',
-  titleHtml: 'Eum animi debitis occaecati ad non odio repellat voluptatem similique.',
-  state: 'opened',
-  reference: '&1',
-  referencePath: `${mockEpicFullPath}&1`,
-  webPath: `/groups/${mockEpicFullPath}/-/epics/1`,
-  webUrl: `${mockEpicFullPath}/-/epics/1`,
-  createdAt: '2022-01-18T05:15:15Z',
-  closedAt: null,
-  __typename: 'Epic',
-  relativePosition: null,
-  confidential: false,
-  subscribed: true,
-  blocked: true,
-  blockedByCount: 1,
-  labels: {
-    nodes: [],
-    __typename: 'LabelConnection',
-  },
-  hasIssues: true,
-  descendantCounts: {
-    closedEpics: 0,
-    closedIssues: 0,
-    openedEpics: 0,
-    openedIssues: 2,
-    __typename: 'EpicDescendantCount',
-  },
-  descendantWeightSum: {
-    closedIssues: 0,
-    openedIssues: 0,
-    __typename: 'EpicDescendantWeights',
-  },
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
 export const mockIssue2 = {
@@ -452,13 +383,9 @@ export const mockIssue2 = {
   epic: {
     id: 'gid://gitlab/Epic/40',
   },
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
-export const mockIssue3 = {
+const mockIssue3 = {
   ...rawIssue,
   id: 'gid://gitlab/Issue/438',
   iid: 29,
@@ -470,13 +397,9 @@ export const mockIssue3 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/28',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
-export const mockIssue4 = {
+const mockIssue4 = {
   ...rawIssue,
   id: 'gid://gitlab/Issue/439',
   iid: 30,
@@ -488,13 +411,9 @@ export const mockIssue4 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/28',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
-export const mockIssue5 = {
+const mockIssue5 = {
   ...rawIssue,
   id: 'gid://gitlab/Issue/440',
   iid: 40,
@@ -506,13 +425,9 @@ export const mockIssue5 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/40',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
-export const mockIssue6 = {
+const mockIssue6 = {
   ...rawIssue,
   id: 'gid://gitlab/Issue/441',
   iid: 41,
@@ -524,13 +439,9 @@ export const mockIssue6 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/41',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
-export const mockIssue7 = {
+const mockIssue7 = {
   ...rawIssue,
   id: 'gid://gitlab/Issue/442',
   iid: 42,
@@ -542,10 +453,6 @@ export const mockIssue7 = {
   confidential: false,
   path: '/gitlab-org/gitlab-test/-/issues/42',
   epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [],
-  },
 };
 
 export const mockIssues = [mockIssue, mockIssue2];
@@ -675,31 +582,7 @@ export const mockLists = [mockList, mockLabelList];
 
 export const mockListsById = keyBy(mockLists, 'id');
 
-export const participants = [
-  {
-    id: '1',
-    username: 'test',
-    name: 'test',
-    avatar: '',
-    avatarUrl: '',
-  },
-  {
-    id: '2',
-    username: 'hello',
-    name: 'hello',
-    avatar: '',
-    avatarUrl: '',
-  },
-];
-
-export const issues = {
-  [mockIssue.id]: mockIssue,
-  [mockIssue2.id]: mockIssue2,
-  [mockIssue3.id]: mockIssue3,
-  [mockIssue4.id]: mockIssue4,
-};
-
-export const mockGroupProject1 = {
+const mockGroupProject1 = {
   id: 0,
   name: 'Example Project',
   nameWithNamespace: 'Awesome Group / Example Project',
@@ -707,7 +590,7 @@ export const mockGroupProject1 = {
   archived: false,
 };
 
-export const mockGroupProject2 = {
+const mockGroupProject2 = {
   id: 1,
   name: 'Foobar Project',
   nameWithNamespace: 'Awesome Group / Foobar Project',
@@ -717,166 +600,7 @@ export const mockGroupProject2 = {
 
 export const mockGroupProjects = [mockGroupProject1, mockGroupProject2];
 
-export const mockIssueGroupPath = 'gitlab-org';
-export const mockIssueProjectPath = `${mockIssueGroupPath}/gitlab-test`;
-
-export const mockBlockingIssue1 = {
-  id: 'gid://gitlab/Issue/525',
-  iid: '6',
-  title: 'blocking issue title 1',
-  titleHtml: 'blocking issue title 1',
-  reference: 'gitlab-org/my-project-1#6',
-  webUrl: 'http://gdk.test:3000/gitlab-org/my-project-1/-/issues/6',
-  __typename: 'Issue',
-};
-
-export const mockBlockingEpic1 = {
-  id: 'gid://gitlab/Epic/29',
-  iid: '4',
-  title: 'Sint nihil exercitationem aspernatur unde molestiae rem accusantium.',
-  titleHtml: 'Sint nihil exercitationem aspernatur unde molestiae rem accusantium.',
-  reference: 'twitter&4',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/test-subgroup/-/epics/4',
-  __typename: 'Epic',
-};
-
-export const mockBlockingIssue2 = {
-  id: 'gid://gitlab/Issue/524',
-  iid: '5',
-  title:
-    'blocking issue title 2 + blocking issue title 2 + blocking issue title 2 + blocking issue title 2',
-  titleHtml:
-    'blocking issue title 2 + blocking issue title 2 + blocking issue title 2 + blocking issue title 2',
-  reference: 'gitlab-org/my-project-1#5',
-  webUrl: 'http://gdk.test:3000/gitlab-org/my-project-1/-/issues/5',
-  __typename: 'Issue',
-};
-
-export const mockBlockingIssue3 = {
-  id: 'gid://gitlab/Issue/523',
-  iid: '4',
-  title: 'blocking issue title 3',
-  titleHtml: 'blocking issue title 3',
-  reference: 'gitlab-org/my-project-1#4',
-  webUrl: 'http://gdk.test:3000/gitlab-org/my-project-1/-/issues/4',
-  __typename: 'Issue',
-};
-
-export const mockBlockingIssue4 = {
-  id: 'gid://gitlab/Issue/522',
-  iid: '3',
-  title: 'blocking issue title 4',
-  titleHtml: 'blocking issue title 4',
-  reference: 'gitlab-org/my-project-1#3',
-  webUrl: 'http://gdk.test:3000/gitlab-org/my-project-1/-/issues/3',
-  __typename: 'Issue',
-};
-
-export const mockBlockingIssue5 = {
-  id: 'gid://gitlab/Issue/521',
-  iid: '7',
-  title: 'blocking issue title 7',
-  titleHtml: 'blocking issue title 7',
-  reference: 'gitlab-org/test-subgroup/my-project-1#7',
-  webUrl: 'http://gdk.test:3000/gitlab-org/test-subgroup/my-project-1/-/issues/7',
-  __typename: 'Issue',
-};
-
-export const mockBlockingIssuablesResponse1 = {
-  data: {
-    issuable: {
-      __typename: 'Issue',
-      id: 'gid://gitlab/Issue/527',
-      blockingIssuables: {
-        __typename: 'IssueConnection',
-        nodes: [mockBlockingIssue1],
-      },
-    },
-  },
-};
-
-export const mockBlockingEpicIssuablesResponse1 = {
-  data: {
-    group: {
-      __typename: 'Group',
-      id: 'gid://gitlab/Group/33',
-      issuable: {
-        __typename: 'Epic',
-        id: 'gid://gitlab/Epic/26',
-        blockingIssuables: {
-          __typename: 'EpicConnection',
-          nodes: [mockBlockingEpic1],
-        },
-      },
-    },
-  },
-};
-
-export const mockBlockingIssuablesResponse2 = {
-  data: {
-    issuable: {
-      __typename: 'Issue',
-      id: 'gid://gitlab/Issue/527',
-      blockingIssuables: {
-        __typename: 'IssueConnection',
-        nodes: [mockBlockingIssue2],
-      },
-    },
-  },
-};
-
-export const mockBlockingIssuablesResponse3 = {
-  data: {
-    issuable: {
-      __typename: 'Issue',
-      id: 'gid://gitlab/Issue/527',
-      blockingIssuables: {
-        __typename: 'IssueConnection',
-        nodes: [mockBlockingIssue1, mockBlockingIssue2, mockBlockingIssue3, mockBlockingIssue4],
-      },
-    },
-  },
-};
-
-export const mockBlockingIssuablesResponse4 = {
-  data: {
-    issuable: {
-      __typename: 'Issue',
-      id: 'gid://gitlab/Issue/527',
-      blockingIssuables: {
-        __typename: 'IssueConnection',
-        nodes: [mockBlockingIssue5],
-      },
-    },
-  },
-};
-
-export const mockBlockedIssue1 = {
-  id: '527',
-  blockedByCount: 1,
-};
-
-export const mockBlockedIssue2 = {
-  id: '527',
-  blockedByCount: 4,
-  webUrl: 'http://gdk.test:3000/gitlab-org/my-project-1/-/issues/0',
-};
-
-export const mockBlockedEpic1 = {
-  id: '26',
-  blockedByCount: 1,
-  webUrl: 'http://gdk.test:3000/gitlab-org/test-subgroup/-/epics/1',
-};
-
-export const mockMoveIssueParams = {
-  itemId: 1,
-  fromListId: 'gid://gitlab/List/1',
-  toListId: 'gid://gitlab/List/2',
-  moveBeforeId: undefined,
-  moveAfterId: undefined,
-};
-
-export const mockEmojiToken = {
+const mockEmojiToken = {
   type: TOKEN_TYPE_MY_REACTION,
   icon: 'thumb-up',
   title: TOKEN_TITLE_MY_REACTION,
@@ -885,7 +609,7 @@ export const mockEmojiToken = {
   fetchEmojis: typeof expect !== 'undefined' ? expect.any(Function) : () => {},
 };
 
-export const mockConfidentialToken = {
+const mockConfidentialToken = {
   type: TOKEN_TYPE_CONFIDENTIAL,
   icon: 'eye-slash',
   title: TOKEN_TITLE_CONFIDENTIAL,
@@ -903,10 +627,11 @@ export const mockTokens = (fetchLabels, isSignedIn) => [
     icon: 'user',
     title: TOKEN_TITLE_ASSIGNEE,
     type: TOKEN_TYPE_ASSIGNEE,
-    operators: OPERATORS_IS_NOT,
+    operators: OPERATORS_IS_NOT_OR,
     token: UserToken,
     dataType: 'user',
     unique: true,
+    multiSelect: true,
     fullPath: 'gitlab-org',
     isProject: false,
     preloadedUsers: [],
@@ -916,11 +641,12 @@ export const mockTokens = (fetchLabels, isSignedIn) => [
     icon: 'pencil',
     title: TOKEN_TITLE_AUTHOR,
     type: TOKEN_TYPE_AUTHOR,
-    operators: OPERATORS_IS_NOT,
+    operators: OPERATORS_IS_NOT_OR,
     symbol: '@',
     token: UserToken,
     dataType: 'user',
     unique: true,
+    multiSelect: true,
     fullPath: 'gitlab-org',
     isProject: false,
     preloadedUsers: [],
@@ -929,9 +655,10 @@ export const mockTokens = (fetchLabels, isSignedIn) => [
     icon: 'labels',
     title: TOKEN_TITLE_LABEL,
     type: TOKEN_TYPE_LABEL,
-    operators: OPERATORS_IS_NOT,
+    operators: OPERATORS_IS_NOT_OR,
     token: LabelToken,
     unique: false,
+    multiSelect: true,
     symbol: '~',
     fetchLabels,
     recentSuggestionsStorageKey: 'gitlab-org-board-recent-tokens-label',
@@ -953,6 +680,8 @@ export const mockTokens = (fetchLabels, isSignedIn) => [
     title: TOKEN_TITLE_TYPE,
     icon: 'work-item-issue',
     unique: true,
+    multiSelect: true,
+    operators: OPERATORS_IS_NOT_OR,
     token: WorkItemTypeToken,
     fullPath: 'gitlab-org',
     isFilterableBoardView: true,
@@ -975,7 +704,7 @@ export const mockLabel1 = {
   __typename: 'Label',
 };
 
-export const mockLabel2 = {
+const mockLabel2 = {
   id: 'gid://gitlab/GroupLabel/122',
   title: 'Doing',
   color: '#F0AD4E',
@@ -1164,8 +893,6 @@ export const mockGroupIssuesResponse = (
     },
   },
 });
-
-export const DEFAULT_COLOR = '#1068bf';
 
 export const mockMilestoneQueryResponse = {
   data: {

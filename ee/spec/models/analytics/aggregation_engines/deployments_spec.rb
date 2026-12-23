@@ -190,6 +190,48 @@ RSpec.describe Analytics::AggregationEngines::Deployments, :click_house, time_tr
       end
     end
 
+    describe 'user_id' do
+      let(:deployments_data) do
+        [
+          { id: 1, status: s[:success], environment_id: 1, user_id: 1, created_at: 10.days.ago,
+            finished_at: 10.days.ago },
+          { id: 2, status: s[:success], environment_id: 1, user_id: 1, created_at: 10.days.ago,
+            finished_at: 10.days.ago },
+          { id: 3, status: s[:success], environment_id: 1, user_id: 2, created_at: 10.days.ago,
+            finished_at: 10.days.ago },
+          # deployment with no user
+          { id: 4, status: s[:success], environment_id: 1, user_id: nil, created_at: 10.days.ago,
+            finished_at: 10.days.ago }
+        ]
+      end
+
+      it 'groups deployments by user_id' do
+        request = {
+          dimensions: [{ identifier: :user_id }],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { user_id: 1,   total_count: 2 },
+          { user_id: 2,   total_count: 1 },
+          { user_id: nil, total_count: 1 }
+        ]))
+      end
+
+      it 'groups deployments by user_id with user request' do
+        request = {
+          dimensions: [{ identifier: :user }],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { user_id: 1,   total_count: 2 },
+          { user_id: 2,   total_count: 1 },
+          { user_id: nil, total_count: 1 }
+        ]))
+      end
+    end
+
     describe 'finished_at' do
       let(:deployments_data) do
         [
@@ -218,8 +260,8 @@ RSpec.describe Analytics::AggregationEngines::Deployments, :click_house, time_tr
         }
 
         expect(engine).to execute_aggregation(request).and_return(match_array([
-          { finished_at_weekly: 10.days.ago.beginning_of_week,  total_count: 2 },
-          { finished_at_weekly: 100.days.ago.beginning_of_week, total_count: 1 }
+          { finished_at_granularity_weekly: 10.days.ago.beginning_of_week,  total_count: 2 },
+          { finished_at_granularity_weekly: 100.days.ago.beginning_of_week, total_count: 1 }
         ]))
       end
 
@@ -230,8 +272,8 @@ RSpec.describe Analytics::AggregationEngines::Deployments, :click_house, time_tr
         }
 
         expect(engine).to execute_aggregation(request).and_return(match_array([
-          { finished_at_daily: 10.days.ago.beginning_of_day,  total_count: 2 },
-          { finished_at_daily: 100.days.ago.beginning_of_day, total_count: 1 }
+          { finished_at_granularity_daily: 10.days.ago.beginning_of_day,  total_count: 2 },
+          { finished_at_granularity_daily: 100.days.ago.beginning_of_day, total_count: 1 }
         ]))
       end
     end
@@ -263,8 +305,8 @@ RSpec.describe Analytics::AggregationEngines::Deployments, :click_house, time_tr
         }
 
         expect(engine).to execute_aggregation(request).and_return(match_array([
-          { created_at_daily: 10.days.ago.beginning_of_day,  total_count: 1 },
-          { created_at_daily: 100.days.ago.beginning_of_day, total_count: 1 }
+          { created_at_granularity_daily: 10.days.ago.beginning_of_day,  total_count: 1 },
+          { created_at_granularity_daily: 100.days.ago.beginning_of_day, total_count: 1 }
         ]))
       end
     end
@@ -325,6 +367,41 @@ RSpec.describe Analytics::AggregationEngines::Deployments, :click_house, time_tr
             { deployment_duration_quantile_d2cba: nil }
           ])
         end
+      end
+    end
+
+    describe 'duration measurement' do
+      let(:deployments_data) do
+        [
+          { id: 1, status: s[:success], environment_id: 1, created_at: 10.days.ago,
+            finished_at: 10.days.ago + 100.seconds },
+          { id: 2, status: s[:success], environment_id: 1, created_at: 10.days.ago,
+            finished_at: 10.days.ago + 200.seconds },
+          { id: 3, status: s[:success], environment_id: 1, created_at: 10.days.ago,
+            finished_at: 10.days.ago + 300.seconds }
+        ]
+      end
+
+      it 'calculates all measurement aggregates in one request' do
+        request = {
+          metrics: [
+            { identifier: :"duration.min" },
+            { identifier: :"duration.max" },
+            { identifier: :"duration.mean" },
+            { identifier: :"duration.quantile", parameters: { quantile: 0.5 } },
+            { identifier: :"duration.sum" }
+          ]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          {
+            duration__min: 100,
+            duration__max: 300,
+            duration__mean: 200.0,
+            duration__quantile_d2cba: 200.0,
+            duration__sum: 600
+          }
+        ])
       end
     end
 
@@ -407,12 +484,12 @@ RSpec.describe Analytics::AggregationEngines::Deployments, :click_house, time_tr
   describe 'filters' do
     let(:deployments_data) do
       [
-        { id: 1, status: s[:success],  environment_id: 10, ref: 'main',    created_at: 10.days.ago,
-          finished_at: 10.days.ago },
-        { id: 2, status: s[:failed],   environment_id: 10, ref: 'develop', created_at: 100.days.ago,
-          finished_at: 100.days.ago },
-        { id: 3, status: s[:canceled], environment_id: 20, ref: 'main',    created_at: 10.days.ago,
-          finished_at: 10.days.ago }
+        { id: 1, status: s[:success],  environment_id: 10, ref: 'main',    user_id: 1,
+          created_at: 10.days.ago, finished_at: 10.days.ago },
+        { id: 2, status: s[:failed],   environment_id: 10, ref: 'develop', user_id: 1,
+          created_at: 100.days.ago, finished_at: 100.days.ago },
+        { id: 3, status: s[:canceled], environment_id: 20, ref: 'main',    user_id: 2,
+          created_at: 10.days.ago, finished_at: 10.days.ago }
       ]
     end
 
@@ -437,6 +514,16 @@ RSpec.describe Analytics::AggregationEngines::Deployments, :click_house, time_tr
         expect(engine).to execute_aggregation(request).and_return([
           { total_count: 2 }
         ])
+      end
+
+      it 'rejects unrecognized statuses' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :status, values: %w[success typo] }]
+        }
+
+        expect(engine).to execute_aggregation(request)
+          .with_errors(['Invalid values for filter `status`: typo'])
       end
     end
 
@@ -475,6 +562,116 @@ RSpec.describe Analytics::AggregationEngines::Deployments, :click_house, time_tr
         expect(engine).to execute_aggregation(request).and_return([
           { total_count: 2 }
         ])
+      end
+    end
+
+    describe 'user_id' do
+      it 'filters by single user Global ID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :user_id, values: 'gid://gitlab/User/1' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 2 }
+        ])
+      end
+
+      it 'filters by multiple user Global IDs' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :user_id, values: %w[gid://gitlab/User/1 gid://gitlab/User/2] }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 3 }
+        ])
+      end
+    end
+
+    describe 'status_not' do
+      it 'excludes the given status' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :status_not, values: 'success' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 2 }
+        ])
+      end
+
+      it 'rejects unrecognized statuses' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :status_not, values: 'typo' }]
+        }
+
+        expect(engine).to execute_aggregation(request)
+          .with_errors(['Invalid values for filter `status_not`: typo'])
+      end
+    end
+
+    describe 'environment_id_not' do
+      it 'excludes the given environment Global ID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :environment_id_not, values: 'gid://gitlab/Environment/10' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 1 }
+        ])
+      end
+    end
+
+    describe 'ref_not' do
+      it 'excludes the given ref' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :ref_not, values: 'main' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 1 }
+        ])
+      end
+    end
+
+    describe 'user_id_not' do
+      it 'excludes the given user Global ID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :user_id_not, values: 'gid://gitlab/User/1' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 1 }
+        ])
+      end
+
+      context 'with a deployment that has no user' do
+        let(:deployments_data) do
+          [
+            { id: 1, status: s[:success], environment_id: 10, ref: 'main', user_id: 1,
+              created_at: 10.days.ago, finished_at: 10.days.ago },
+            { id: 2, status: s[:success], environment_id: 10, ref: 'main', user_id: 2,
+              created_at: 10.days.ago, finished_at: 10.days.ago },
+            { id: 3, status: s[:success], environment_id: 10, ref: 'main', user_id: nil,
+              created_at: 10.days.ago, finished_at: 10.days.ago }
+          ]
+        end
+
+        it 'also excludes rows where the column is NULL' do
+          request = {
+            metrics: [{ identifier: :total_count }],
+            filters: [{ identifier: :user_id_not, values: 'gid://gitlab/User/1' }]
+          }
+
+          expect(engine).to execute_aggregation(request).and_return([
+            { total_count: 1 }
+          ])
+        end
       end
     end
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::IndexerResponseModifier, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Code::IndexerResponseModifier, feature_category: :semantic_code_search do
   let(:processed_ids) { [] }
   let(:block) { proc { |id| processed_ids << id } }
   let(:modifier) { described_class.new(&block) }

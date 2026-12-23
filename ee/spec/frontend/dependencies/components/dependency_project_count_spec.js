@@ -25,6 +25,7 @@ describe('Dependency Project Count component', () => {
         projects: {
           nodes: [
             {
+              __typename: 'Project',
               avatarUrl,
               fullPath,
               id: 2,
@@ -139,20 +140,37 @@ describe('Dependency Project Count component', () => {
         expect(findProjectList().props('searching')).toBe(false);
       });
 
-      it('sets searching when search term is updated', async () => {
-        await findProjectList().vm.$emit('search', 'a');
+      describe('when search term is updated', () => {
+        beforeEach(async () => {
+          await findProjectList().vm.$emit('search', 'a');
+        });
 
-        expect(findProjectList().props('searching')).toBe(true);
+        it('sets searching', async () => {
+          expect(findProjectList().props('searching')).toBe(true);
 
-        await waitForPromises();
+          await waitForPromises();
 
-        expect(findProjectList().props('searching')).toBe(false);
+          expect(findProjectList().props('searching')).toBe(false);
+        });
       });
 
       describe('after the click event', () => {
         beforeEach(async () => {
           findProjectList().vm.$emit('shown');
           await waitForPromises();
+        });
+
+        it('passes project identity and display data without GraphQL metadata', () => {
+          expect(findProjectList().props('items')).toEqual([
+            {
+              id: 2,
+              name: projectName,
+              avatarUrl,
+              fullPath,
+              value: 2,
+              text: projectName,
+            },
+          ]);
         });
 
         it('displays project avatar', () => {

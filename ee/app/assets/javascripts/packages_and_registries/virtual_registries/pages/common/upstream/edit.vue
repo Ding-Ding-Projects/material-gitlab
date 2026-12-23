@@ -1,9 +1,9 @@
 <script>
 import { GlButton, GlEmptyState, GlSkeletonLoader } from '@gitlab/ui';
 import emptySearchSvg from '@gitlab/svgs/dist/illustrations/empty-state/empty-search-md.svg';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import { s__, sprintf } from '~/locale';
-import { visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { createAlert } from '~/alert';
@@ -203,7 +203,7 @@ export default {
       <page-heading :heading="s__('VirtualRegistry|Edit upstream')" />
       <errors-alert :errors="errors" class="gl-mb-3" @dismiss="errors = []" />
       <upstream-form :upstream="upstream" :loading="loading" @submit="updateUpstream">
-        <template v-if="glAbilities.destroyVirtualRegistry" #actions>
+        <template v-if="glAbilities.deleteVirtualRegistry" #actions>
           <gl-button category="secondary" variant="danger" @click="showModal">
             {{ s__('VirtualRegistry|Delete upstream') }}
           </gl-button>
@@ -220,7 +220,7 @@ export default {
     </template>
     <template v-else>
       <gl-empty-state
-        :title="s__('Virtual registry|Upstream not found.')"
+        :title="s__('VirtualRegistry|Upstream not found.')"
         :svg-path="$options.emptySearchSvg"
       />
     </template>

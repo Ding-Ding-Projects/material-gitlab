@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CloudConnector::StatusChecks::Probes::HostProbe, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::Probes::HostProbe, feature_category: :duo_service_infra do
   describe '#execute' do
     subject(:probe) { described_class.new(uri) }
 

@@ -1,4 +1,12 @@
-import { GlAvatar, GlAvatarLink, GlBadge, GlCollapsibleListbox, GlButton } from '@gitlab/ui';
+import {
+  GlAvatar,
+  GlAvatarLink,
+  GlBadge,
+  GlCollapsibleListbox,
+  GlButton,
+  GlDisclosureDropdown,
+  GlLink,
+} from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import AbuseCategorySelector from '~/abuse_reports/components/abuse_category_selector.vue';
@@ -50,6 +58,8 @@ describe('CiResourceHeader', () => {
   const findArchiveBadge = () => wrapper.findByTestId('archive-badge');
   const findVersionDropdown = () => wrapper.findComponent(GlCollapsibleListbox);
   const findVersionButton = () => wrapper.findComponent(GlButton);
+  const findResourceName = () => wrapper.findByTestId('resource-name');
+  const findMoreActionsDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
 
   const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(CiResourceHeader, {
@@ -93,6 +103,42 @@ describe('CiResourceHeader', () => {
         entityId: getIdFromGraphQLId(id),
         entityName: name,
       });
+    });
+  });
+
+  describe('with a bundled resource', () => {
+    const bundledResource = {
+      id: '1',
+      name: 'SAST',
+      description: 'Static application security testing',
+      webPath: 'components/sast',
+      verificationLevel: 'GITLAB_MAINTAINED',
+      versions: { nodes: [{ id: 'gid://gitlab/Version/1', name: '1.1.0' }] },
+    };
+
+    beforeEach(() => {
+      createComponent({ props: { resource: bundledResource, isBundled: true } });
+    });
+
+    it('renders the path, name and verification badge', () => {
+      expect(wrapper.text()).toContain(bundledResource.webPath);
+      expect(findResourceName().text()).toBe(bundledResource.name);
+      expect(findVerificationBadge().props('verificationLevel')).toBe('GITLAB_MAINTAINED');
+    });
+
+    it('does not link to a source project', () => {
+      expect(findAvatar().exists()).toBe(true);
+      expect(findAvatarLink().exists()).toBe(false);
+      expect(wrapper.findComponent(GlLink).exists()).toBe(false);
+      expect(findVersionBadge().attributes('href')).toBeUndefined();
+    });
+
+    it('does not render the report abuse action', () => {
+      expect(findMoreActionsDropdown().exists()).toBe(false);
+    });
+
+    it('renders the version dropdown', () => {
+      expect(findVersionDropdown().exists()).toBe(true);
     });
   });
 
@@ -226,7 +272,7 @@ describe('CiResourceHeader', () => {
         createComponent();
       });
 
-      it('should report with an empty user', async () => {
+      it('reports with an empty user', async () => {
         const reportedUrl = window.location.href;
         await findReportAbuseButton().vm.$emit('action');
 
@@ -240,14 +286,24 @@ describe('CiResourceHeader', () => {
     });
 
     describe('archive badge', () => {
-      it('renders the archive badge when resource is archived', () => {
-        createComponent({ props: { resource: { ...resource, archived: true } } });
-        expect(findArchiveBadge().exists()).toBe(true);
+      describe('when resource is archived', () => {
+        beforeEach(() => {
+          createComponent({ props: { resource: { ...resource, archived: true } } });
+        });
+
+        it('renders the archive badge', () => {
+          expect(findArchiveBadge().exists()).toBe(true);
+        });
       });
 
-      it('does not render the archive badge when resource is not archived', () => {
-        createComponent({ props: { resource: { ...resource, archived: false } } });
-        expect(findArchiveBadge().exists()).toBe(false);
+      describe('when resource is not archived', () => {
+        beforeEach(() => {
+          createComponent({ props: { resource: { ...resource, archived: false } } });
+        });
+
+        it('does not render the archive badge', () => {
+          expect(findArchiveBadge().exists()).toBe(false);
+        });
       });
     });
   });
@@ -265,17 +321,27 @@ describe('CiResourceHeader', () => {
       expect(findVersionDropdown().props('items')).toEqual(versions);
     });
 
-    it('emits version-selected event when a version is selected', async () => {
-      await findVersionDropdown().vm.$emit('select', versions[0].value);
-
-      expect(wrapper.emitted('version-selected')).toEqual([['1.1.0']]);
+    it('marks the initial version as selected in the dropdown', () => {
+      expect(findVersionDropdown().props('selected')).toBe(initialVersionId);
     });
 
-    it('updates the URL query parameter when a version is selected', async () => {
-      await findVersionDropdown().vm.$emit('select', versions[0].value);
+    describe('when a version is selected', () => {
+      beforeEach(async () => {
+        await findVersionDropdown().vm.$emit('select', versions[0].value);
+      });
 
-      expect($router.push).toHaveBeenCalledWith({
-        query: { version: '1.1.0' },
+      it('moves the dropdown selection to the newly selected version', () => {
+        expect(findVersionDropdown().props('selected')).toBe(versions[0].value);
+      });
+
+      it('emits version-selected event', () => {
+        expect(wrapper.emitted('version-selected')).toEqual([['1.1.0']]);
+      });
+
+      it('updates the URL query parameter', () => {
+        expect($router.push).toHaveBeenCalledWith({
+          query: { version: '1.1.0' },
+        });
       });
     });
 
@@ -301,14 +367,22 @@ describe('CiResourceHeader', () => {
       it('shows "No versions available" text', () => {
         expect(findVersionButton().text()).toContain('No versions available');
       });
+
+      it('passes no selection to the dropdown', () => {
+        expect(findVersionDropdown().props('selected')).toBeNull();
+      });
     });
 
     describe('when searching versions', () => {
-      it('shows loading icon when isSearchingVersions is true', () => {
-        createComponent({ props: { isSearchingVersions: true } });
+      describe('when isSearchingVersions is true', () => {
+        beforeEach(() => {
+          createComponent({ props: { isSearchingVersions: true } });
+        });
 
-        expect(findVersionDropdown().props('loading')).toBe(true);
-        expect(findVersionButton().props('loading')).toBe(true);
+        it('shows loading icon', () => {
+          expect(findVersionDropdown().props('loading')).toBe(true);
+          expect(findVersionButton().props('loading')).toBe(true);
+        });
       });
 
       it('emits version-search event', () => {
@@ -319,54 +393,59 @@ describe('CiResourceHeader', () => {
         expect(wrapper.emitted('version-search')).toEqual([['1.0']]);
       });
 
-      it('preserves selected version when versions prop changes to filtered results', async () => {
-        createComponent();
+      describe('when versions prop changes to filtered results', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({
+            versions: [
+              {
+                value: 'gid://gitlab/Ci::Catalog::Resources::Version/3',
+                text: '2.0.0',
+                releasedAt: '2026-01-01',
+              },
+            ],
+          });
+        });
 
-        expect(findVersionButton().text()).toBe('1.0.0 (2023-01-01)');
-
-        const filteredVersions = [
-          {
-            value: 'gid://gitlab/Ci::Catalog::Resources::Version/3',
-            text: '2.0.0',
-            releasedAt: '2026-01-01',
-          },
-        ];
-
-        await wrapper.setProps({ versions: filteredVersions });
-
-        expect(findVersionButton().text()).toBe('1.0.0 (2023-01-01)');
+        it('preserves selected version', () => {
+          expect(findVersionButton().text()).toBe('1.0.0 (2023-01-01)');
+        });
       });
     });
   });
 
   describe.each`
-    versionId                                           | versionName | isLatest | expectedVariant
-    ${'gid://gitlab/Ci::Catalog::Resources::Version/2'} | ${'1.1.0'}  | ${true}  | ${'info'}
-    ${'gid://gitlab/Ci::Catalog::Resources::Version/1'} | ${'1.0.0'}  | ${false} | ${'neutral'}
-  `('version badge variant', ({ versionId, versionName, isLatest, expectedVariant }) => {
-    it(`shows ${expectedVariant} variant when viewing ${isLatest ? 'latest' : 'older'} version`, () => {
-      const versionResource = {
-        ...resource,
-        versions: {
-          nodes: [
-            {
-              id: versionId,
-              name: versionName,
-              path: '/path',
-              releasedAt: isLatest ? '2025-01-01' : '2023-01-01',
-              author: { id: 1, name: 'author', state: 'active', webPath: '/user/1' },
-            },
-          ],
-        },
-      };
-      createComponent({
-        props: {
-          resource: versionResource,
-          initialVersionId: versionId,
-        },
+    versionId                                           | versionName | isLatest | versionText | expectedVariant
+    ${'gid://gitlab/Ci::Catalog::Resources::Version/2'} | ${'1.1.0'}  | ${true}  | ${'latest'} | ${'info'}
+    ${'gid://gitlab/Ci::Catalog::Resources::Version/1'} | ${'1.0.0'}  | ${false} | ${'older'}  | ${'neutral'}
+  `(
+    'when viewing the $versionText version',
+    ({ versionId, versionName, isLatest, expectedVariant }) => {
+      beforeEach(() => {
+        const versionResource = {
+          ...resource,
+          versions: {
+            nodes: [
+              {
+                id: versionId,
+                name: versionName,
+                path: '/path',
+                releasedAt: isLatest ? '2025-01-01' : '2023-01-01',
+                author: { id: 1, name: 'author', state: 'active', webPath: '/user/1' },
+              },
+            ],
+          },
+        };
+        createComponent({
+          props: {
+            resource: versionResource,
+            initialVersionId: versionId,
+          },
+        });
       });
 
-      expect(findVersionBadge().props('variant')).toBe(expectedVariant);
-    });
-  });
+      it(`shows the ${expectedVariant} variant`, () => {
+        expect(findVersionBadge().props('variant')).toBe(expectedVariant);
+      });
+    },
+  );
 });

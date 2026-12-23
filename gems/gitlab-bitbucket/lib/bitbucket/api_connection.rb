@@ -25,10 +25,6 @@ module Bitbucket
       get_with_retry(path, extra_query).parsed_response
     end
 
-    def get_response_code(path, extra_query = {})
-      get_with_retry(path, extra_query).code.to_i
-    end
-
     # API token credentials don't expire, so there is nothing to refresh.
     def refresh_if_expired!
       nil
@@ -40,7 +36,27 @@ module Bitbucket
 
     def get_with_retry(path, extra_query = {})
       retry_with_exponential_backoff do
-        @http_client.get(build_url(path), basic_auth: basic_auth, headers: headers, query: extra_query)
+        response = @http_client.get(build_url(path), basic_auth: basic_auth, headers: headers, query: extra_query)
+        validate_response!(response)
+        response
+      end
+    end
+
+    def validate_response!(response)
+      return if response.success?
+
+      raise Bitbucket::Error::InvalidResponse.new(
+        error_message_from(response),
+        http_status: response.code
+      )
+    end
+
+    def error_message_from(response)
+      parsed = response.parsed_response
+      if parsed.is_a?(Hash)
+        parsed.dig('error', 'message') || "HTTP #{response.code}"
+      else
+        "HTTP #{response.code}: #{response.body.to_s.truncate(200)}"
       end
     end
 

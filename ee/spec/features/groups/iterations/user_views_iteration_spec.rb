@@ -14,7 +14,7 @@ RSpec.describe 'User views iteration', :js, feature_category: :team_planning do
   let_it_be(:guest_user) { create(:group_member, :guest, user: create(:user), group: group).user }
   let_it_be(:manual_cadence) { build(:iterations_cadence, group: group, automatic: false).tap { |cadence| cadence.save!(validate: false) } }
   let_it_be(:other_iteration) { create(:iteration, :with_due_date, iterations_cadence: manual_cadence, title: 'Wrong Iteration', start_date: 1.week.ago) }
-  let_it_be_with_reload(:iteration) { create(:iteration, :with_due_date, iterations_cadence: manual_cadence, title: 'Correct Iteration', description: 'iteration description', start_date: Date.today) }
+  let_it_be_with_reload(:iteration) { create(:iteration, :with_due_date, iterations_cadence: manual_cadence, title: 'Correct Iteration', description: 'iteration description', start_date: Date.current) }
   let_it_be(:sub_group_iteration) { create(:iteration, iterations_cadence: create(:iterations_cadence, group: sub_group)) }
   let_it_be_with_reload(:label1) { create(:label, project: project) }
   let_it_be(:issue) { create(:issue, project: project, iteration: iteration, labels: [label1]) }
@@ -32,46 +32,39 @@ RSpec.describe 'User views iteration', :js, feature_category: :team_planning do
       it 'shows iteration info' do
         aggregate_failures 'expect Iterations highlighted on left sidebar' do
           within_testid('super-sidebar') do
-            expect(page).to have_selector('a[aria-current="page"]', text: 'Iterations')
+            expect(page).to have_css('a[aria-current="page"]', text: 'Iterations')
           end
         end
 
         aggregate_failures 'expect title, description, and dates' do
-          expect(page).to have_content(iteration.title)
-          expect(page).to have_content(iteration.description)
-          expect(page).to have_content(iteration_period(iteration, use_thin_space: false))
+          expect(page).to have_text(iteration.title)
+          expect(page).to have_text(iteration.description)
+          expect(page).to have_text(iteration_period(iteration, use_thin_space: false))
         end
 
         aggregate_failures 'expect summary information' do
-          expect(page).to have_content("Completed 25%")
-          expect(page).to have_content("Incomplete 25%")
-          expect(page).to have_content("Unstarted 50%")
+          expect(page).to have_text("Completed 25%")
+          expect(page).to have_text("Incomplete 25%")
+          expect(page).to have_text("Unstarted 50%")
         end
 
         aggregate_failures 'expect burnup and burndown charts' do
-          expect(page).to have_content('Burndown chart')
-          expect(page).to have_content('Burnup chart')
+          expect(page).to have_text('Burndown chart')
+          expect(page).to have_text('Burnup chart')
         end
 
         aggregate_failures 'expect list of assigned issues' do
-          expect(page).to have_content(issue.title)
-          expect(page).to have_content(assigned_issue.title)
-          expect(page).to have_content(closed_issue.title)
-          expect(page).to have_content(sub_group_issue.title)
-          expect(page).not_to have_content(other_iteration_issue.title)
-        end
-
-        if shows_actions
-          expect(page).to have_button('Actions')
-        else
-          expect(page).not_to have_button('Actions')
+          expect(page).to have_text(issue.title)
+          expect(page).to have_text(assigned_issue.title)
+          expect(page).to have_text(closed_issue.title)
+          expect(page).to have_text(sub_group_issue.title)
+          expect(page).to have_no_text(other_iteration_issue.title)
         end
       end
     end
 
     context 'when user has edit permissions' do
       let(:current_user) { user }
-      let(:shows_actions) { true }
 
       before do
         sign_in(current_user)
@@ -81,7 +74,7 @@ RSpec.describe 'User views iteration', :js, feature_category: :team_planning do
 
       it 'shows iteration cadence title in the breadcrumb' do
         within_testid('breadcrumb-links') do
-          expect(page).to have_content(manual_cadence.title)
+          expect(page).to have_text(manual_cadence.title)
         end
       end
 
@@ -99,24 +92,23 @@ RSpec.describe 'User views iteration', :js, feature_category: :team_planning do
 
           click_button manual_cadence.title
 
-          expect(page).not_to have_content(iteration_period(iteration, use_thin_space: false))
+          expect(page).to have_no_text(iteration_period(iteration, use_thin_space: false))
         end
       end
 
       context 'when iteration cadence is automatically scheduled' do
         let_it_be(:auto_cadence) { create(:iterations_cadence, group: group) }
-        let_it_be_with_reload(:iteration) { create(:iteration, iterations_cadence: auto_cadence, description: 'iteration description', start_date: Date.today) }
+        let_it_be_with_reload(:iteration) { create(:iteration, iterations_cadence: auto_cadence, description: 'iteration description', start_date: Date.current) }
 
         it 'cannot delete iteration' do
           click_button 'Actions'
-          expect(page).not_to have_button('Delete')
+          expect(page).to have_no_button('Delete')
         end
       end
     end
 
     context 'when user does not have edit permissions' do
       let(:current_user) { guest_user }
-      let(:shows_actions) { false }
 
       before do
         sign_in(current_user)
@@ -128,7 +120,7 @@ RSpec.describe 'User views iteration', :js, feature_category: :team_planning do
 
       context 'when iteration cadence is manually scheduled' do
         it 'cannot edit iteration' do
-          expect(page).not_to have_button('Actions')
+          expect(page).to have_no_button('Actions')
         end
       end
     end
@@ -154,7 +146,7 @@ RSpec.describe 'User views iteration', :js, feature_category: :team_planning do
       visit_iteration(iteration)
 
       expect(page).to have_title('Not Found')
-      expect(page).to have_content('Page not found')
+      expect(page).to have_text('Page not found')
     end
   end
 

@@ -4,8 +4,6 @@ module Analytics
   module CycleAnalytics
     module ValueStreams
       class CreateService
-        include Gitlab::Allowable
-
         def initialize(namespace:, params:, current_user:, value_stream: ::Analytics::CycleAnalytics::ValueStream.new(namespace: namespace))
           @value_stream = value_stream
           @namespace = namespace
@@ -78,12 +76,15 @@ module Analytics
         end
 
         def authorize!
-          subject = Gitlab::Analytics::CycleAnalytics.subject_for_access_check(namespace)
-          can_modify_value_stream = can?(current_user, :admin_value_stream, subject)
+          forbidden unless Ability.allowed?(current_user, :create_value_stream, access_check_subject)
+        end
 
-          unless can_modify_value_stream
-            ServiceResponse.error(message: 'Forbidden', http_status: :forbidden, payload: { errors: nil })
-          end
+        def access_check_subject
+          Gitlab::Analytics::CycleAnalytics.subject_for_access_check(namespace)
+        end
+
+        def forbidden
+          ServiceResponse.error(message: 'Forbidden', http_status: :forbidden, payload: { errors: nil })
         end
 
         def set_relative_positions!(stages_attributes)

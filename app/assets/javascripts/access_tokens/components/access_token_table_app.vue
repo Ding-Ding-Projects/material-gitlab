@@ -1,12 +1,9 @@
 <script>
 import { GlButton, GlLink, GlModal, GlPagination, GlTable, GlTooltipDirective } from '@gitlab/ui';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import axios from '~/lib/utils/axios_utils';
-import {
-  convertObjectPropsToCamelCase,
-  normalizeHeaders,
-  parseIntPagination,
-} from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase, parseIntPagination } from '~/lib/utils/common_utils';
 import { scrollTo } from '~/lib/utils/scroll_utils';
 import { __, s__, sprintf } from '~/locale';
 import { resetCreatedTime, utcExpiredDate } from '~/vue_shared/access_tokens/utils';
@@ -53,9 +50,6 @@ export default {
       rotate: s__('AccessTokens|Rotate'),
     },
     emptyDateField: __('Never'),
-    expired: __('Expired'),
-    lastTimeUsed: s__('AccessTokens|The last time a token was used'),
-    tokenValidity: __('Token valid until revoked'),
     modal: {
       ariaLabel: s__('AccessTokens|Rotate access token'),
       message: {
@@ -284,7 +278,7 @@ export default {
             <span>{{ label }}</span>
             <gl-link :href="$options.lastUsedHelpLink"
               ><help-icon class="gl-ml-2" /><span class="gl-sr-only">{{
-                $options.i18n.lastTimeUsed
+                s__('AccessTokens|The last time a token was used')
               }}</span></gl-link
             >
           </template>
@@ -307,14 +301,14 @@ export default {
 
           <template #cell(expiresAt)="{ item: { expiresAt, expired, expiresSoon } }">
             <template v-if="expiresAt">
-              <span v-if="expired" class="gl-text-danger">{{ $options.i18n.expired }}</span>
+              <span v-if="expired" class="gl-text-danger">{{ __('Expired') }}</span>
               <time-ago-tooltip
                 v-else
                 :class="{ '!gl-text-warning': expiresSoon }"
                 :time="$options.utcExpiredDate(expiresAt)"
               />
             </template>
-            <span v-else v-gl-tooltip :title="$options.i18n.tokenValidity">{{
+            <span v-else v-gl-tooltip :title="__('Token valid until revoked')">{{
               $options.i18n.emptyDateField
             }}</span>
           </template>

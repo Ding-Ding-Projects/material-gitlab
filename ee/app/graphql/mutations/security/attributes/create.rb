@@ -6,6 +6,8 @@ module Mutations
       class Create < BaseMutation
         graphql_name 'SecurityAttributeCreate'
 
+        include Gitlab::InternalEventsTracking
+
         authorize :admin_security_attributes
         authorize_granular_token permissions: :create_security_attribute,
           boundary_argument: :namespace_id, boundary_type: :group
@@ -46,6 +48,10 @@ module Mutations
             current_user: current_user,
             params: { attributes: attributes }
           ).execute
+
+          if result.success?
+            track_internal_event('create_security_attribute', user: current_user, namespace: category.namespace)
+          end
 
           {
             security_attributes: result.success? ? result.payload[:attributes] : nil,

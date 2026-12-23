@@ -3,30 +3,37 @@
 module WorkItems
   module Types
     class UpdateService < BaseService
-      WorkItemTypeNotFoundError = ServiceResponse.error(
-        message: 'Work item type not found'
-      )
-      ArchivedItemNameIconUpdateError = ServiceResponse.error(
-        message: 'Cannot update name or icon of an archived work item type'
-      )
-      NonConfigurableTypeError = ServiceResponse.error(
-        message: 'Work item type is not configurable'
-      )
-      SystemTypeArchiveAndNameIconUpdateError = ServiceResponse.error(
-        message: 'Cannot update name or icon of a system defined work item type and archive it simultaneously'
-      )
-
       def execute
         return invalid_container_error unless valid_container?
-        return WorkItemTypeNotFoundError unless work_item_type
-        return NonConfigurableTypeError unless work_item_type.configurable?
-        return ArchivedItemNameIconUpdateError if archived_item_name_icon_update_attempted?
-        return SystemTypeArchiveAndNameIconUpdateError if system_type_archive_and_name_icon_update_attempted?
+        return work_item_type_not_found_error unless work_item_type
+        return non_configurable_type_error unless work_item_type.configurable?
+        return archived_item_name_icon_update_error if archived_item_name_icon_update_attempted?
+        return system_type_archive_and_name_icon_update_error if system_type_archive_and_name_icon_update_attempted?
 
         update_work_item_type
       end
 
       private
+
+      def work_item_type_not_found_error
+        ServiceResponse.error(message: s_('WorkItem|Work item type not found'))
+      end
+
+      def non_configurable_type_error
+        ServiceResponse.error(message: s_('WorkItem|Work item type is not configurable'))
+      end
+
+      def archived_item_name_icon_update_error
+        ServiceResponse.error(message: s_('WorkItem|Cannot update name or icon of an archived work item type'))
+      end
+
+      def system_type_archive_and_name_icon_update_error
+        ServiceResponse.error(
+          message: s_(
+            'WorkItem|Cannot update name or icon of a system defined work item type and archive it simultaneously'
+          )
+        )
+      end
 
       def work_item_type
         return unless params[:id]

@@ -28,7 +28,20 @@ describe('SecurityPolicyViolations merge checks component', () => {
     mockWarnSecurityPolicyViolation,
   ];
 
-  const getApolloProvider = (policies, allowBypass = false, bypassed = false) => {
+  const getApolloProvider = ({
+    policies,
+    allowBypass = false,
+    bypassed = false,
+    policyBypassStatuses = [
+      {
+        allowBypass,
+        automaticallyBypassed: false,
+        bypassed,
+        id: '2',
+        name: 'Prevent Critical Vulnerabilities',
+      },
+    ],
+  } = {}) => {
     resolver = jest.fn().mockResolvedValue({
       data: {
         project: {
@@ -44,14 +57,7 @@ describe('SecurityPolicyViolations merge checks component', () => {
               path: '/gitlab-org/security-reports/-/pipelines/101891',
               __typename: 'Pipeline',
             },
-            policyBypassStatuses: [
-              {
-                allowBypass,
-                bypassed,
-                id: '2',
-                name: 'Prevent Critical Vulnerabilities',
-              },
-            ],
+            policyBypassStatuses,
             policyViolations: {
               comparisonPipelines: [],
               anyMergeRequest: [],
@@ -81,9 +87,10 @@ describe('SecurityPolicyViolations merge checks component', () => {
     status = 'SUCCESS',
     securityPoliciesPath = null,
     policies = defaultPolicies,
+    policyBypassStatuses,
   } = {}) {
     wrapper = mountExtended(SecurityPolicyViolations, {
-      apolloProvider: getApolloProvider(policies, allowBypass, bypassed),
+      apolloProvider: getApolloProvider({ policies, allowBypass, bypassed, policyBypassStatuses }),
       propsData: {
         mr: {
           securityPoliciesPath,
@@ -108,9 +115,19 @@ describe('SecurityPolicyViolations merge checks component', () => {
     wrapper.findComponent(SecurityPolicyViolationsSelector);
   const findPopover = () => wrapper.findByTestId('security-policy-help-popover');
   const findViewPoliciesLink = () => wrapper.find('[href="/security-path"]');
+  const findAutomaticBypassButton = () => wrapper.findComponentByTestId('automatic-bypass-button');
+  const findAutomaticBypassHelpText = () => wrapper.findByTestId('automatic-bypass-help-text');
+
+  const automaticBypassStatus = {
+    allowBypass: false,
+    automaticallyBypassed: true,
+    bypassed: true,
+    id: '3',
+    name: 'Require security approval',
+  };
 
   describe('action buttons', () => {
-    it.each`
+    describe.each`
       status        | path            | exists   | rendersText
       ${'SUCCESS'}  | ${policiesPath} | ${true}  | ${'renders'}
       ${'SUCCESS'}  | ${''}           | ${false} | ${'does not render'}
@@ -121,64 +138,72 @@ describe('SecurityPolicyViolations merge checks component', () => {
       ${'INACTIVE'} | ${policiesPath} | ${false} | ${'does not render'}
       ${'INACTIVE'} | ${''}           | ${false} | ${'does not render'}
       ${'INACTIVE'} | ${null}         | ${false} | ${'does not render'}
-    `(
-      '$rendersText link to security policies when status is $status',
-      ({ status, path, exists }) => {
+    `('when status is $status and path is "$path"', ({ status, path, exists, rendersText }) => {
+      beforeEach(() => {
         createComponent({ status, securityPoliciesPath: path });
+      });
 
+      it(`${rendersText} link to security policies`, () => {
         expect(findActionLink().exists()).toBe(exists);
 
         if (exists) {
           expect(findActionLink().attributes('href')).toBe(path);
         }
-      },
-    );
+      });
+    });
 
-    it('renders View policies link when securityPoliciesPath is provided', () => {
-      createComponent({ securityPoliciesPath: policiesPath });
+    describe('when securityPoliciesPath is provided', () => {
+      beforeEach(() => {
+        createComponent({ securityPoliciesPath: policiesPath });
+      });
 
-      expect(findViewPoliciesLink().exists()).toBe(true);
-      expect(findViewPoliciesLink().attributes('href')).toBe(policiesPath);
-      expect(findViewPoliciesLink().text()).toBe('View policies');
+      it('renders View policies link', () => {
+        expect(findViewPoliciesLink().exists()).toBe(true);
+        expect(findViewPoliciesLink().attributes('href')).toBe(policiesPath);
+        expect(findViewPoliciesLink().text()).toBe('View policies');
+      });
     });
   });
 
   describe('bypass functionality', () => {
-    it.each`
+    describe.each`
       title                                                             | securityPoliciesPath | policies
       ${'there is not a security path and there are no policies'}       | ${''}                | ${[]}
       ${'there is not a security path and there are enforced policies'} | ${''}                | ${[mockEnforcedSecurityPolicyViolation]}
       ${'there is not a security path and there are warn policies'}     | ${''}                | ${[mockWarnSecurityPolicyViolation]}
       ${'there is a security path and there are no policies'}           | ${policiesPath}      | ${[]}
       ${'there is a security path and there are enforced policies'}     | ${policiesPath}      | ${[mockEnforcedSecurityPolicyViolation]}
-    `('does not show the bypass button when $title', async ({ securityPoliciesPath, policies }) => {
-      createComponent({ securityPoliciesPath, policies });
-      await waitForPromises();
+    `('when $title', ({ securityPoliciesPath, policies }) => {
+      beforeEach(async () => {
+        createComponent({ securityPoliciesPath, policies });
+        await waitForPromises();
+      });
 
-      expect(findBypassButton().exists()).toBe(false);
+      it('does not show the bypass button', () => {
+        expect(findBypassButton().exists()).toBe(false);
+      });
     });
 
-    it.each`
+    describe.each`
       policiesTitle                                             | policies
       ${'there are warn policies that have not been dismissed'} | ${[mockWarnSecurityPolicyViolation]}
       ${'there are warn policies that have been dismissed'}     | ${[{ ...mockWarnSecurityPolicyViolation, dismissed: true }]}
-    `(
-      'shows the bypass button when there is a security path and $policiesTitle',
-      async ({ warnModeEnabled, policies }) => {
+    `('when there is a security path and $policiesTitle', ({ policies }) => {
+      beforeEach(async () => {
         createComponent({
-          warnModeEnabled,
           securityPoliciesPath: policiesPath,
           policies,
         });
         await waitForPromises();
+      });
 
+      it('shows the bypass button', () => {
         expect(findBypassButton().exists()).toBe(true);
-      },
-    );
+      });
+    });
 
     it('does not disable the bypass button if all warn policies have been dismissed', async () => {
       createComponent({
-        warnModeEnabled: true,
         securityPoliciesPath: policiesPath,
         policies: [mockWarnSecurityPolicyViolation],
       });
@@ -189,7 +214,6 @@ describe('SecurityPolicyViolations merge checks component', () => {
 
     it('disables the bypass button if all warn policies have been dismissed', async () => {
       createComponent({
-        warnModeEnabled: true,
         securityPoliciesPath: policiesPath,
         policies: [{ ...mockWarnSecurityPolicyViolation, dismissed: true }],
       });
@@ -200,7 +224,6 @@ describe('SecurityPolicyViolations merge checks component', () => {
 
     it('shows info icon with popover', async () => {
       await createComponent({
-        warnModeEnabled: true,
         securityPoliciesPath: policiesPath,
       });
       await waitForPromises();
@@ -209,10 +232,9 @@ describe('SecurityPolicyViolations merge checks component', () => {
       expect(findPopover().exists()).toBe(true);
     });
 
-    it('opens modal when bypass button is clicked', async () => {
+    it('opens modal after the bypass button is clicked', async () => {
       const securityPoliciesPath = policiesPath;
       createComponent({
-        warnModeEnabled: true,
         securityPoliciesPath,
       });
       await waitForPromises();
@@ -240,9 +262,8 @@ describe('SecurityPolicyViolations merge checks component', () => {
       );
     });
 
-    it('closes modal when close event is emitted', async () => {
+    it('closes modal after the close event is emitted', async () => {
       createComponent({
-        warnModeEnabled: true,
         securityPoliciesPath: policiesPath,
       });
       await waitForPromises();
@@ -256,23 +277,25 @@ describe('SecurityPolicyViolations merge checks component', () => {
       expect(findWarnModeModal().exists()).toBe(false);
     });
 
-    it('does not show bypass button when a user cannot bypass a policy', async () => {
-      createComponent({
-        allowBypass: false,
-        securityPoliciesPath: policiesPath,
-        warnModeEnabled: true,
-        policies: [mockEnforcedSecurityPolicyViolation],
+    describe('when a user cannot bypass a policy', () => {
+      beforeEach(async () => {
+        createComponent({
+          allowBypass: false,
+          securityPoliciesPath: policiesPath,
+          policies: [mockEnforcedSecurityPolicyViolation],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findBypassButton().exists()).toBe(false);
+      it('does not show bypass button', () => {
+        expect(findBypassButton().exists()).toBe(false);
+      });
     });
 
     it('shows and enables the bypass button for bypass statuses', async () => {
       createComponent({
         allowBypass: true,
         securityPoliciesPath: policiesPath,
-        warnModeEnabled: true,
         policies: [mockEnforcedSecurityPolicyViolation],
       });
       await waitForPromises();
@@ -282,6 +305,7 @@ describe('SecurityPolicyViolations merge checks component', () => {
       expect(findBypassStatusesModal().props('policies')).toEqual([
         {
           allowBypass: true,
+          automaticallyBypassed: false,
           bypassed: false,
           id: '2',
           name: 'Prevent Critical Vulnerabilities',
@@ -291,12 +315,50 @@ describe('SecurityPolicyViolations merge checks component', () => {
       expect(findBypassButton().props('disabled')).toBe(false);
     });
 
-    it('refetches the policies when policies are bypassed', async () => {
+    it('deduplicates policy bypass statuses by id', async () => {
+      const duplicateBypassStatuses = [
+        {
+          allowBypass: true,
+          automaticallyBypassed: false,
+          bypassed: false,
+          id: '2',
+          name: 'Prevent Critical Vulnerabilities',
+        },
+        {
+          allowBypass: true,
+          automaticallyBypassed: false,
+          bypassed: false,
+          id: '2',
+          name: 'Prevent Critical Vulnerabilities',
+        },
+      ];
+
+      createComponent({
+        allowBypass: true,
+        securityPoliciesPath: policiesPath,
+        policies: [mockEnforcedSecurityPolicyViolation],
+        policyBypassStatuses: duplicateBypassStatuses,
+      });
+      await waitForPromises();
+
+      await findBypassButton().vm.$emit('click');
+
+      expect(findBypassStatusesModal().props('policies')).toEqual([
+        {
+          allowBypass: true,
+          automaticallyBypassed: false,
+          bypassed: false,
+          id: '2',
+          name: 'Prevent Critical Vulnerabilities',
+        },
+      ]);
+    });
+
+    it('refetches the policies after policies are bypassed', async () => {
       createComponent({
         allowBypass: true,
         bypassed: true,
         securityPoliciesPath: policiesPath,
-        warnModeEnabled: true,
       });
       await waitForPromises();
 
@@ -313,7 +375,6 @@ describe('SecurityPolicyViolations merge checks component', () => {
         securityPoliciesPath: policiesPath,
         allowBypass: true,
         policies: [],
-        warnModeEnabled: true,
       });
       await waitForPromises();
       expect(resolver).toHaveBeenCalledTimes(1);
@@ -327,10 +388,85 @@ describe('SecurityPolicyViolations merge checks component', () => {
       expect(resolver).toHaveBeenCalledTimes(2);
     });
 
-    describe('selector modal', () => {
-      it('shows the exception modal when selected from the selector modal', async () => {
+    describe('automatic bypass', () => {
+      describe('when no policy was bypassed automatically', () => {
+        beforeEach(async () => {
+          createComponent({ securityPoliciesPath: policiesPath, bypassed: true });
+          await waitForPromises();
+        });
+
+        it('does not render the automatic bypass button', () => {
+          expect(findAutomaticBypassButton().exists()).toBe(false);
+          expect(findAutomaticBypassHelpText().exists()).toBe(false);
+        });
+      });
+
+      it('renders a disabled automatic bypass button, even if the user cannot bypass', async () => {
         createComponent({
-          warnModeEnabled: true,
+          status: 'WARNING',
+          policies: [],
+          policyBypassStatuses: [automaticBypassStatus],
+        });
+        await waitForPromises();
+
+        expect(findAutomaticBypassButton().text()).toBe('Automatically bypassed');
+        expect(findAutomaticBypassButton().props('disabled')).toBe(true);
+      });
+
+      it('renders the help icon with the automatic bypass help text', async () => {
+        createComponent({
+          status: 'WARNING',
+          policies: [],
+          policyBypassStatuses: [automaticBypassStatus],
+        });
+        await waitForPromises();
+
+        expect(findIcon().exists()).toBe(true);
+        expect(findAutomaticBypassHelpText().text()).toBe(
+          'Policies are bypassed automatically for merge requests created by a service account or access token listed in the bypass settings of the policy.',
+        );
+      });
+
+      it('does not offer automatically bypassed policies for manual bypass', async () => {
+        createComponent({
+          securityPoliciesPath: policiesPath,
+          policies: [mockEnforcedSecurityPolicyViolation],
+          policyBypassStatuses: [{ ...automaticBypassStatus, allowBypass: true }],
+        });
+        await waitForPromises();
+
+        expect(findBypassButton().exists()).toBe(false);
+        expect(findAutomaticBypassButton().exists()).toBe(true);
+      });
+
+      it('offers only the manually bypassable policies with an automatic bypass', async () => {
+        const manualBypassStatus = {
+          allowBypass: true,
+          automaticallyBypassed: false,
+          bypassed: false,
+          id: '2',
+          name: 'Prevent Critical Vulnerabilities',
+        };
+
+        createComponent({
+          securityPoliciesPath: policiesPath,
+          policies: [mockEnforcedSecurityPolicyViolation],
+          policyBypassStatuses: [automaticBypassStatus, manualBypassStatus],
+        });
+        await waitForPromises();
+
+        expect(findAutomaticBypassButton().exists()).toBe(true);
+        expect(findBypassButton().props('disabled')).toBe(false);
+
+        await findBypassButton().vm.$emit('click');
+
+        expect(findBypassStatusesModal().props('policies')).toEqual([manualBypassStatus]);
+      });
+    });
+
+    describe('selector modal', () => {
+      it('shows the exception modal after it is selected from the selector modal', async () => {
+        createComponent({
           securityPoliciesPath: policiesPath,
           allowBypass: true,
         });
@@ -366,7 +502,6 @@ describe('SecurityPolicyViolations merge checks component', () => {
             bypassed: exceptionPolicyBypassed,
             policies,
             securityPoliciesPath: policiesPath,
-            warnModeEnabled: true,
           });
           await waitForPromises();
           await findBypassButton().vm.$emit('click');

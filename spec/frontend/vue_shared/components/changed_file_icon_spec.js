@@ -73,6 +73,12 @@ describe('Changed file icon', () => {
     });
   });
 
+  it('renders the modified icon for a renamed temporary file', () => {
+    factory({ file: { changed: true, tempFile: true, prevPath: 'old_name.js' } });
+
+    expect(findIconName()).toBe('file-modified');
+  });
+
   describe('with file unchanged', () => {
     beforeEach(() => {
       factory({

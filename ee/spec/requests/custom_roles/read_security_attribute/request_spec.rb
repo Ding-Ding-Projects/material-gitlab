@@ -17,8 +17,8 @@ RSpec.describe 'User with read_security_attribute custom role', feature_category
     stub_licensed_features(custom_roles: true, security_attributes: true)
 
     # Clear and stub GraphqlKnownOperations to avoid "undefined method `map' for String" error
-    Gitlab::Webpack::GraphqlKnownOperations.clear_memoization!
-    allow(Gitlab::Webpack::GraphqlKnownOperations).to receive(:load).and_return(['SubgroupsAndProjects'])
+    Gitlab::Rspack::GraphqlKnownOperations.clear_memoization!
+    allow(Gitlab::Rspack::GraphqlKnownOperations).to receive(:load).and_return(['SubgroupsAndProjects'])
   end
 
   describe "GraphQL queries" do
@@ -82,6 +82,24 @@ RSpec.describe 'User with read_security_attribute custom role', feature_category
     describe 'security attributes query for projects' do
       it 'can access security attributes for projects' do
         post_graphql(query, current_user: user, variables: variables)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(graphql_errors).to be_blank
+
+        projects_data = graphql_data.dig('group', 'projects', 'nodes')
+        expect(projects_data).to be_present
+        expect(projects_data.first.dig('securityAttributes', 'nodes')).not_to be_empty
+      end
+    end
+
+    context 'when the custom role is granted at the project only' do
+      let_it_be(:project_only_user) { create(:user) }
+      let_it_be(:project_only_membership) do
+        create(:project_member, :reporter, member_role: role, user: project_only_user, source: project)
+      end
+
+      it 'can access security attributes for the project' do
+        post_graphql(query, current_user: project_only_user, variables: variables)
 
         expect(response).to have_gitlab_http_status(:success)
         expect(graphql_errors).to be_blank

@@ -44,7 +44,7 @@ describe('AdminRunnersApp', () => {
   const findRunnerDashboardLink = () => wrapper.findComponent(RunnerDashboardLink);
   const findRunnerRows = () => wrapper.findComponent(RunnerList).findAll('tr');
 
-  const createComponent = ({ props = {}, provide, ...options } = {}) => {
+  const createComponent = ({ provide, ...options } = {}) => {
     ({ cacheConfig, localMutations } = createLocalState());
 
     const handlers = [
@@ -55,10 +55,7 @@ describe('AdminRunnersApp', () => {
 
     wrapper = mountExtended(AdminRunnersApp, {
       apolloProvider: createMockApollo(handlers, {}, cacheConfig),
-      propsData: {
-        ...defaultProps,
-        ...props,
-      },
+      propsData: defaultProps,
       provide: {
         localMutations,
         ...provide,
@@ -107,7 +104,7 @@ describe('AdminRunnersApp', () => {
       ${'15.1.0'} | ${'displays upgrade recommended'}          | ${'gl-text-warning'}  | ${2}
       ${'15.0.0'} | ${'displays upgrade available'}            | ${'gl-text-blue-500'} | ${3}
     `('with $version $description', ({ version, index, colorClass }) => {
-      const row = findRunnerRows().wrappers.map(extendedWrapper)[index];
+      const row = findRunnerRows().wrappers.map((rowWrapper) => extendedWrapper(rowWrapper))[index];
       const upgradeIcon = row.findComponent(RunnerUpgradeStatusIcon).find('svg');
 
       if (colorClass) {

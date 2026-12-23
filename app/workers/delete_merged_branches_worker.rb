@@ -1,13 +1,19 @@
 # frozen_string_literal: true
 
-class DeleteMergedBranchesWorker # rubocop:disable Scalability/IdempotentWorker
+class DeleteMergedBranchesWorker
   include ApplicationWorker
 
   data_consistency :sticky
 
   sidekiq_options retry: 3
 
-  feature_category :source_code_management
+  idempotent!
+  deduplicate :until_executing
+
+  # Each deleted branch fans out high-urgency PostReceive and ProjectCache jobs
+  concurrency_limit -> { 20 }
+
+  feature_category :repository_services
 
   def perform(project_id, user_id)
     begin
@@ -16,7 +22,8 @@ class DeleteMergedBranchesWorker # rubocop:disable Scalability/IdempotentWorker
       return
     end
 
-    user = User.find(user_id)
+    user = User.find_by_id(user_id)
+    return unless user
 
     begin
       ::Branches::DeleteMergedService.new(project, user).execute

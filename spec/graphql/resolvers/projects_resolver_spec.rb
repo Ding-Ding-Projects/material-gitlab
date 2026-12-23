@@ -290,4 +290,71 @@ RSpec.describe Resolvers::ProjectsResolver, feature_category: :source_code_manag
       end
     end
   end
+
+  describe '.preload_for_authorization' do
+    let_it_be(:user) { create(:user, :with_namespace) }
+    let_it_be(:upstream) { create(:project, :public, group: create(:group, :public)) }
+    let_it_be(:fork_network) { create(:fork_network, root_project: upstream) }
+    let_it_be(:project) do
+      create(:project, :public, group: create(:group, :public)).tap do |project|
+        create(:fork_network_member, project: project, fork_network: fork_network, forked_from_project: upstream)
+      end
+    end
+
+    let_it_be(:personal_project) { create(:project, :public, namespace: user.namespace) }
+
+    let(:projects) { Project.id_in([project.id, personal_project.id]).to_a }
+
+    it 'makes project.group and project.namespace the same group instance' do
+      described_class.preload_for_authorization(projects, user)
+
+      group_project = projects.find { |p| p.id == project.id }
+
+      expect(group_project.group).to equal(group_project.namespace)
+    end
+
+    it 'leaves the group of a personal project unset' do
+      described_class.preload_for_authorization(projects, user)
+
+      expect(projects.find { |p| p.id == personal_project.id }.group).to be_nil
+    end
+
+    context 'when forked_from_project is loaded' do
+      let(:projects) { Project.id_in(project.id).preload(:forked_from_project).to_a }
+
+      it 'also shares the group instance of the fork source' do
+        described_class.preload_for_authorization(projects, user)
+
+        source = projects.first.forked_from_project
+
+        expect(source.group).to equal(source.namespace)
+      end
+    end
+
+    context 'when forked_from_project is not loaded' do
+      it 'does not load it' do
+        described_class.preload_for_authorization(projects, user)
+
+        expect(projects.map { |p| p.association(:forked_from_project).loaded? }).to all(be(false))
+      end
+    end
+  end
+
+  describe '.before_connection_authorization_block' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project) { create(:project, :public, group: create(:group, :public)) }
+
+    it 'preloads the group policies' do
+      projects = Project.id_in(project.id).to_a
+
+      described_class.before_connection_authorization_block.call(projects, user, {})
+
+      expect(projects.first.group).to equal(projects.first.namespace)
+    end
+
+    it 'gives subclasses the parent block' do
+      expect(Resolvers::Organizations::ProjectsResolver.before_connection_authorization_block)
+        .to eq(described_class.before_connection_authorization_block)
+    end
+  end
 end

@@ -1,19 +1,19 @@
 <script>
 import { isEmpty, clamp, throttle } from 'lodash-es';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import MrWidgetApprovals from 'ee_else_ce/vue_merge_request_widget/components/approvals/approvals.vue';
 import MRWidgetService from 'ee_else_ce/vue_merge_request_widget/services/mr_widget_service';
 import MRWidgetStore from 'ee_else_ce/vue_merge_request_widget/stores/mr_widget_store';
 import getStateQuery from 'ee_else_ce/vue_merge_request_widget/queries/get_state.query.graphql';
+import getStateSubscription from 'ee_else_ce/vue_merge_request_widget/queries/get_state.subscription.graphql';
 import { stateToComponentMap as classState } from 'ee_else_ce/vue_merge_request_widget/stores/state_maps';
 import { createAlert } from '~/alert';
-import { STATUS_CLOSED, STATUS_MERGED } from '~/issues/constants';
+import { STATUS_CLOSED, STATUS_MERGED, STATUS_OPEN } from '~/issues/constants';
 import notify from '~/lib/utils/notify';
 import { sprintf, s__, __ } from '~/locale';
 import SmartInterval from '~/smart_interval';
 import { TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
-import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { setFaviconOverlay } from '~/lib/utils/favicon';
+import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { resetFavicon, setFaviconOverlay } from '~/lib/utils/favicon';
 import Loading from './components/loading.vue';
 import MrWidgetAlertMessage from './components/mr_widget_alert_message.vue';
 import MrWidgetPipelineContainer from './components/mr_widget_pipeline_container.vue';
@@ -21,15 +21,13 @@ import SourceBranchRemovalStatus from './components/source_branch_removal_status
 import ArchivedState from './components/states/mr_widget_archived.vue';
 import MrWidgetAutoMergeEnabled from './components/states/mr_widget_auto_merge_enabled.vue';
 import AutoMergeFailed from './components/states/mr_widget_auto_merge_failed.vue';
-import CheckingState from './components/states/mr_widget_checking.vue';
 import PreparingState from './components/states/mr_widget_preparing.vue';
 import ClosedState from './components/states/mr_widget_closed.vue';
-import FailedToMerge from './components/states/mr_widget_failed_to_merge.vue';
 import MergedState from './components/states/mr_widget_merged.vue';
 import MergingState from './components/states/mr_widget_merging.vue';
 import MissingBranchState from './components/states/mr_widget_missing_branch.vue';
 import NothingToMergeState from './components/states/nothing_to_merge.vue';
-import ReadyToMergeState from './components/states/ready_to_merge.vue';
+import ReadyToMergeState from './components/merge_widget.vue';
 import ShaMismatch from './components/states/sha_mismatch.vue';
 import WidgetContainer from './components/widget/app.vue';
 import {
@@ -38,22 +36,16 @@ import {
   STATE_QUERY_POLLING_INTERVAL_DEFAULT,
   STATE_QUERY_POLLING_INTERVAL_BACKOFF,
   FOUR_MINUTES_IN_MS,
+  EVENT_PIPELINE_STATUS_UPDATED,
 } from './constants';
 import eventHub from './event_hub';
 import mergeRequestQueryVariablesMixin from './mixins/merge_request_query_variables';
-import getStateSubscription from './queries/get_state.subscription.graphql';
 import mergeChecksQuery from './queries/merge_checks.query.graphql';
-import mergeChecksSubscription from './queries/merge_checks.subscription.graphql';
-import MrWidgetReadyToMerge from './components/states/new_ready_to_merge.vue';
+import MrWidgetReadyToMerge from './components/states/ready_to_merge.vue';
 import MergeChecks from './components/merge_checks.vue';
 
 export default {
-  // False positive i18n lint: https://gitlab.com/gitlab-org/frontend/eslint-plugin-i18n/issues/25
-  // eslint-disable-next-line @gitlab/require-i18n-strings
-  name: 'MRWidget',
-  directives: {
-    SafeHtml,
-  },
+  name: 'MRWidgetRoot',
   components: {
     Loading,
     WidgetContainer,
@@ -62,13 +54,11 @@ export default {
     MrWidgetMerged: MergedState,
     MrWidgetClosed: ClosedState,
     MrWidgetMerging: MergingState,
-    MrWidgetFailedToMerge: FailedToMerge,
     MrWidgetArchived: ArchivedState,
     MrWidgetNothingToMerge: NothingToMergeState,
     MrWidgetMissingBranch: MissingBranchState,
     MrWidgetReadyToMerge,
     ShaMismatch,
-    MrWidgetChecking: CheckingState,
     MrWidgetPreparing: PreparingState,
     MrWidgetAutoMergeEnabled,
     MrWidgetAutoMergeFailed: AutoMergeFailed,
@@ -82,6 +72,7 @@ export default {
       query: getStateQuery,
       notifyOnNetworkStatusChange: true,
       manual: true,
+      context: { batchKey: 'MRWidgetData' },
       skip() {
         return !this.mr;
       },
@@ -118,9 +109,13 @@ export default {
         skip() {
           return !this.mr?.id || this.loading;
         },
+        context() {
+          return { onSubscriptionConfirmed: () => this.refreshAfterSubscriptionConfirmed() };
+        },
         variables() {
           return {
             issuableId: convertToGraphQLId(TYPENAME_MERGE_REQUEST, this.mr?.id),
+            targetBranches: this.mergeRequestQueryVariables.targetBranches,
           };
         },
         updateQuery(
@@ -131,14 +126,30 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (mergeRequestMergeStatusUpdated) {
+            const { userPermissions, mergeabilityChecks, state, headPipeline } =
+              mergeRequestMergeStatusUpdated;
+            const stateChanged = state !== this.mr.mergeRequestState;
+            const headPipelineId = headPipeline?.id
+              ? getIdFromGraphQLId(headPipeline.id)
+              : undefined;
+            const headPipelineChanged = headPipelineId !== this.mr.pipeline?.id;
+
             this.mr.setGraphqlSubscriptionData(mergeRequestMergeStatusUpdated);
+            this.mergeChecksState = { userPermissions, mergeabilityChecks };
+
+            // The open/merged details and the displayed pipeline only come from REST,
+            // which a push never refreshes, so fetch them when either moves.
+            if (stateChanged || headPipelineChanged) this.checkStatus(undefined, undefined, false);
           }
         },
       },
     },
     mergeChecksState: {
       query: mergeChecksQuery,
+      context: { batchKey: 'MRWidgetData' },
       fetchPolicy: 'no-cache',
       skip() {
         return !this.mr;
@@ -147,33 +158,12 @@ export default {
         return this.mergeRequestQueryVariables;
       },
       update: (data) => data?.project?.mergeRequest,
+      result({ data }) {
+        this.mr.setMergeabilityChecks(data?.project?.mergeRequest?.mergeabilityChecks);
+      },
       error() {
         this.mergeChecksState = {};
-      },
-      subscribeToMore: {
-        document() {
-          return mergeChecksSubscription;
-        },
-        skip() {
-          return !this.mr?.id;
-        },
-        variables() {
-          return {
-            issuableId: convertToGraphQLId(TYPENAME_MERGE_REQUEST, this.mr?.id),
-          };
-        },
-        updateQuery(
-          _,
-          {
-            subscriptionData: {
-              data: { mergeRequestMergeStatusUpdated },
-            },
-          },
-        ) {
-          if (mergeRequestMergeStatusUpdated) {
-            this.mergeChecksState = mergeRequestMergeStatusUpdated;
-          }
-        },
+        this.mr.setMergeabilityChecks(null);
       },
     },
   },
@@ -197,12 +187,14 @@ export default {
       startingPollInterval: STATE_QUERY_POLLING_INTERVAL_DEFAULT,
       pollInterval: -1,
       initialRequest: true,
-      mergeChecksState: {},
+      mergeChecksState: null,
+      isRebasePending: false,
+      confirmedTargetBranch: null,
     };
   },
   computed: {
     isLoadingMergeChecks() {
-      return this.$apollo.queries.mergeChecksState.loading;
+      return this.mergeChecksState === null;
     },
     shouldRenderApprovals() {
       return !['preparing', 'nothingToMerge'].includes(this.mr.state);
@@ -256,7 +248,6 @@ export default {
     mergeBlockedComponentVisible() {
       return !(
         [
-          'checking',
           'preparing',
           'nothingToMerge',
           'archived',
@@ -316,7 +307,7 @@ export default {
         }),
       );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.unbindEventListeners();
 
     if (this.deploymentsInterval) {
@@ -353,14 +344,11 @@ export default {
       }
 
       this.bindEventHubListeners();
-      eventHub.$on('mr.discussion.updated', this.refetchState);
     },
     getServiceEndpoints(store) {
       return {
         mergePath: store.mergePath,
-        mergeCheckPath: store.mergeCheckPath,
         cancelAutoMergePath: store.cancelAutoMergePath,
-        removeWIPPath: store.removeWIPPath,
         sourceBranchPath: store.sourceBranchPath,
         ciEnvironmentsStatusPath: store.ciEnvironmentsStatusPath,
         mergeRequestBasicPath: store.mergeRequestBasicPath,
@@ -377,11 +365,17 @@ export default {
       return new MRWidgetService(this.getServiceEndpoints(store));
     },
     async refetchState(cb = () => {}) {
-      await this.$apollo.queries.state.refetch();
+      await Promise.all([
+        this.$apollo.queries.state.refetch(),
+        this.$apollo.queries.mergeChecksState.refetch(),
+      ]);
 
       cb();
     },
     checkStatus: throttle(function checkStatus(cb, isRebased, refetch = true) {
+      const rebased = isRebased || this.isRebasePending;
+      this.isRebasePending = false;
+
       if (refetch) {
         this.refetchState();
       }
@@ -391,7 +385,7 @@ export default {
         .then(({ data }) => {
           if (!Object.keys(data).length) return;
 
-          this.mr.setData(data, isRebased);
+          this.mr.setData(data, rebased);
           this.setFaviconHelper();
 
           if (cb) {
@@ -404,11 +398,39 @@ export default {
           }),
         );
     }, STATE_QUERY_POLLING_INTERVAL_DEFAULT),
+    refreshMergeStatus() {
+      // refetch=false: the strategies come from the REST checkStatus payload; the Apollo
+      // state refetch does not carry them, so skip that extra query (#629566).
+      this.checkStatus(undefined, undefined, false);
+    },
+    async refreshAfterReconnect() {
+      // Pushes sent while the websocket was down are lost, and without polling
+      // nothing else updates a stale tab (for example, one merged elsewhere).
+      // A failed poll sets pollInterval to null and stops polling, so refresh then too.
+      if (this.startingPollInterval > 0 && this.pollInterval > 0) return;
+      await this.refreshRestIfStale();
+    },
+    async refreshAfterSubscriptionConfirmed() {
+      if (this.startingPollInterval > 0) return;
+      // Repeat confirmations are reconnects, which refreshAfterReconnect handles.
+      if (this.confirmedTargetBranch === this.mr.targetBranch) return;
+      this.confirmedTargetBranch = this.mr.targetBranch;
+
+      await this.refreshRestIfStale();
+    },
+    async refreshRestIfStale() {
+      await this.refetchState();
+
+      // isOpen comes only from REST, so a mismatch means REST missed a state change.
+      if (this.mr.isOpen !== (this.mr.mergeRequestState === STATUS_OPEN)) {
+        this.checkStatus(undefined, undefined, false);
+      }
+    },
     setFaviconHelper() {
       if (this.mr.faviconOverlayPath) {
         return setFaviconOverlay(this.mr.faviconOverlayPath);
       }
-      return Promise.resolve();
+      return resetFavicon();
     },
     initDeploymentsPolling() {
       this.deploymentsInterval = this.deploymentsPoll(this.fetchPreMergeDeployments);
@@ -491,18 +513,18 @@ export default {
     },
     resumePolling: throttle(function resumePollingThrottled() {
       this.$apollo.queries.state.startPolling(this.pollInterval);
+      this.$apollo.queries.mergeChecksState.startPolling(this.pollInterval);
     }, STATE_QUERY_POLLING_INTERVAL_DEFAULT),
     stopPolling() {
       this.$apollo.queries.state.stopPolling();
+      this.$apollo.queries.mergeChecksState.stopPolling();
     },
     checkRebasedStatus(cb) {
+      // A later throttled checkStatus call replaces these args, so keep the rebase on the instance.
+      this.isRebasePending = true;
       this.checkStatus(cb, true);
     },
-    setIsRemovingSourceBranch([value]) {
-      this.mr.isRemovingSourceBranch = value;
-    },
     setMergeError(mergeError) {
-      this.mr.state = 'failedToMerge';
       this.mr.mergeError = mergeError;
     },
     setMrData(data) {
@@ -514,28 +536,37 @@ export default {
         this.fetchPostMergeDeployments();
       }
     },
+    onPipelineStatusUpdated({ pipeline, isPostMerge }) {
+      this.mr.setPipelineStatusData(pipeline, isPostMerge);
+
+      const favicon = pipeline.detailedStatus?.favicon;
+      if (favicon && !isPostMerge && !this.mr.isMergedState && this.mr.state !== STATUS_CLOSED) {
+        setFaviconOverlay(favicon);
+      }
+    },
     bindEventHubListeners() {
-      eventHub.$on('MRWidgetUpdateRequested', this.refetchState);
-      eventHub.$on('MRWidgetRebaseSuccess', this.checkRebasedStatus);
-      eventHub.$on('SetBranchRemoveFlag', this.setIsRemovingSourceBranch);
-      eventHub.$on('FailedToMerge', this.setMergeError);
+      eventHub.$on('mr-widget-update-requested', this.refetchState);
+      // Strategies are only delivered by the REST checkStatus poll (or the subscription),
+      // not by an Apollo state refetch, so approval triggers this to refresh them promptly.
+      eventHub.$on('mr-widget-check-status', this.refreshMergeStatus);
+      eventHub.$on('mr-widget-rebase-success', this.checkRebasedStatus);
+      eventHub.$on('failed-to-merge', this.setMergeError);
       eventHub.$on('UpdateWidgetData', this.setMrData);
-      eventHub.$on('FetchActionsContent', this.fetchActionsContent);
-      eventHub.$on('EnablePolling', this.resumePolling);
-      eventHub.$on('DisablePolling', this.stopPolling);
-      eventHub.$on('FetchDeployments', this.onFetchDeployments);
+      eventHub.$on('fetch-actions-content', this.fetchActionsContent);
+      eventHub.$on('fetch-deployments', this.onFetchDeployments);
+      eventHub.$on(EVENT_PIPELINE_STATUS_UPDATED, this.onPipelineStatusUpdated);
+      document.addEventListener('actioncable:reconnected', this.refreshAfterReconnect);
     },
     unbindEventListeners() {
-      eventHub.$off('MRWidgetUpdateRequested', this.refetchState);
-      eventHub.$off('MRWidgetRebaseSuccess', this.checkRebasedStatus);
-      eventHub.$off('SetBranchRemoveFlag', this.setIsRemovingSourceBranch);
-      eventHub.$off('FailedToMerge', this.setMergeError);
+      eventHub.$off('mr-widget-update-requested', this.refetchState);
+      eventHub.$off('mr-widget-check-status', this.refreshMergeStatus);
+      eventHub.$off('mr-widget-rebase-success', this.checkRebasedStatus);
+      eventHub.$off('failed-to-merge', this.setMergeError);
       eventHub.$off('UpdateWidgetData', this.setMrData);
-      eventHub.$off('FetchActionsContent', this.fetchActionsContent);
-      eventHub.$off('EnablePolling', this.resumePolling);
-      eventHub.$off('DisablePolling', this.stopPolling);
-      eventHub.$off('FetchDeployments', this.onFetchDeployments);
-      eventHub.$off('mr.discussion.updated', this.refetchState);
+      eventHub.$off('fetch-actions-content', this.fetchActionsContent);
+      eventHub.$off('fetch-deployments', this.onFetchDeployments);
+      eventHub.$off(EVENT_PIPELINE_STATUS_UPDATED, this.onPipelineStatusUpdated);
+      document.removeEventListener('actioncable:reconnected', this.refreshAfterReconnect);
     },
     apolloStateQueryMaxPollingInterval() {
       return (
@@ -563,11 +594,9 @@ export default {
 </script>
 <template>
   <div v-if="!loading" id="widget-state" class="mr-state-widget gl-mt-5">
-    <header v-if="shouldRenderCollaborationStatus" class="mr-section-container gl-overflow-hidden">
-      <mr-widget-alert-message type="info">
-        {{ s__('mrWidget|Members who can merge are allowed to add commits.') }}
-      </mr-widget-alert-message>
-    </header>
+    <mr-widget-alert-message v-if="shouldRenderCollaborationStatus" type="info">
+      {{ s__('mrWidget|Members who can merge are allowed to add commits.') }}
+    </mr-widget-alert-message>
     <mr-widget-pipeline-container
       v-if="shouldRenderPipelines"
       :mr="mr"
@@ -582,7 +611,7 @@ export default {
           type="danger"
           dismissible
           data-testid="merge-error"
-          class="mr-widget-section gl-rounded-b-none gl-border-b-section"
+          class="mr-widget-section gl-rounded-b-none"
         >
           <span>{{ mergeError }}</span>
         </mr-widget-alert-message>
@@ -590,7 +619,8 @@ export default {
           v-if="showMergePipelineForkWarning"
           type="warning"
           :help-path="mr.mergeRequestPipelinesHelpPath"
-          class="mr-widget-section gl-rounded-b-none gl-border-b-section"
+          class="mr-widget-section gl-rounded-b-none"
+          :class="{ 'gl-rounded-t-none': hasMergeError }"
           data-testid="merge-pipeline-fork-warning"
         >
           {{

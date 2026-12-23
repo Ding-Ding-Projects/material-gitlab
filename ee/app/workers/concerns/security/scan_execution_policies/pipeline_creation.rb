@@ -30,12 +30,21 @@ module Security
         return if actions.blank?
 
         policy_name = rule_schedule.policy[:name]
+
+        # Agentic actions start a Duo flow instead of a CI job. They run after the CI branch, so a
+        # CI error that makes Sidekiq retry cannot start a second flow.
+        agentic_actions, ci_actions = actions.partition do |action|
+          ::Security::ScanExecutionPolicy.agentic_scan_type?(action[:scan])
+        end
+
+        return run_agentic_scans(project, agentic_actions, branch, rule_schedule) if ci_actions.blank?
+
         service_result = ::Security::SecurityOrchestrationPolicies::CreatePipelineService
                   .new(project: project, current_user: user,
-                    params: { actions: actions, branch: branch, policy_name: policy_name })
+                    params: { actions: ci_actions, branch: branch, policy_name: policy_name })
                   .execute
 
-        track_creation_event(project, rule_schedule, actions.size, service_result[:status])
+        track_creation_event(project, rule_schedule, ci_actions.size, service_result[:status])
 
         if service_result[:status] == :success
           record_policy_pipelines(project, rule_schedule, service_result[:payload])
@@ -46,6 +55,21 @@ module Security
             project.id, user.id, rule_schedule.id, branch
           )
         end
+
+        run_agentic_scans(project, agentic_actions, branch, rule_schedule) if agentic_actions.any?
+      end
+
+      def run_agentic_scans(project, actions, branch, rule_schedule)
+        policy_name = rule_schedule.policy[:name]
+
+        ::Security::SecurityOrchestrationPolicies::RunScheduledAgenticScanService
+          .new(project: project,
+            params: { actions: actions, branch: branch, policy_name: policy_name, rule_schedule: rule_schedule })
+          .execute
+      rescue StandardError => e
+        ::Gitlab::ErrorTracking.track_and_raise_for_dev_exception(
+          e, project_id: project.id, branch: branch, policy_name: policy_name
+        )
       end
 
       def track_creation_event(project, rule_schedule, scans_count, result)

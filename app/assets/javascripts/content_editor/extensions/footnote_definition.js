@@ -2,8 +2,10 @@ import { mergeAttributes, Node } from '@tiptap/core';
 import { VueNodeViewRenderer } from '@tiptap/vue-2';
 import FootnoteDefinitionWrapper from '../components/wrappers/footnote_definition.vue';
 import { PARSE_HTML_PRIORITY_HIGHEST } from '../constants';
+import { decodeFootnoteName } from '../services/utils';
 
-const extractFootnoteIdentifier = (idAttribute) => /^fn-(\w+)-\d+$/.exec(idAttribute)?.[1];
+const extractFootnoteIdentifier = (idAttribute) =>
+  decodeFootnoteName(/^fn-(.+)-\d+$/.exec(idAttribute)?.[1]);
 
 export default Node.create({
   name: 'footnoteDefinition',

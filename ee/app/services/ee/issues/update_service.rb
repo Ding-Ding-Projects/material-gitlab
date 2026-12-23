@@ -18,15 +18,18 @@ module EE
 
       override :execute
       def execute(issue)
-        handle_promotion(issue)
-
         result = super
 
         if issue.previous_changes.include?(:milestone_id) && issue.epic
           Epics::UpdateDatesService.new([issue.epic]).execute
         end
 
-        ::Gitlab::StatusPage.trigger_publish(project, current_user, issue) if issue.valid?
+        valid_issue = issue.valid?
+        add_deferred_errors(issue)
+        ::Gitlab::StatusPage.trigger_publish(project, current_user, issue) if valid_issue
+
+        # Added last because validation clears earlier errors; result is the new issue after a move or clone.
+        result.errors.add(:base, promotion_error) if promotion_error
 
         result
       end
@@ -82,7 +85,7 @@ module EE
 
       def update_status_after_work_item_type_change(issue)
         lifecycle = lifecycle_for(issue)
-        return unless lifecycle
+        return remove_current_status(issue) unless lifecycle
         return unless lifecycle.custom?
         # Check here that current custom lifecycle has the value of the custom status in the current status.
         # If not we need to update it to have current status pointing to actual status value and reduce lookups in the
@@ -92,17 +95,34 @@ module EE
         ::WorkItems::Widgets::Statuses::UpdateService.new(issue, current_user, :default).execute
       end
 
+      def remove_current_status(issue)
+        issue.current_status.destroy! if issue.current_status&.persisted?
+        issue.association(:current_status).reset
+      end
+
+      attr_accessor :promotion_error
+
+      override :prepare_update
+      def prepare_update(issue)
+        super
+
+        self.promotion_error = handle_promotion(issue)
+      end
+
       def handle_promotion(issue)
         return unless params.delete(:promote_to_epic)
 
         ::WorkItems::LegacyEpics::IssuePromoteService.new(container: issue.project,
           current_user: current_user).execute(issue)
+        nil
+      rescue ::WorkItems::LegacyEpics::IssuePromoteService::PromoteError => e
+        e.message
       end
 
       def should_update_requirement_verification_status?(issuable)
         issuable.work_item_type.requirement? &&
           params[:last_test_report_state].present? &&
-          can?(current_user, :create_requirement_test_report, issuable.project)
+          Ability.allowed?(current_user, :create_requirement_test_report, issuable.project)
       end
 
       # Requirement verification status is being widgetized,

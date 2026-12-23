@@ -86,6 +86,7 @@ export default {
       :category="category"
       :size="size"
       :selected="showActiveState && isActive"
+      :aria-pressed="showActiveState ? String(Boolean(isActive)) : null"
       :aria-label="label"
       :title="label"
       :icon="iconName"

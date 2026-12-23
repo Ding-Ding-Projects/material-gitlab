@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :vulnerability_representation_information, class: 'Vulnerabilities::RepresentationInformation' do
-    association :vulnerability, factory: :vulnerability
+    vulnerability { association(:vulnerability, **@overrides.slice(:project).compact) }
     resolved_in_commit_sha { Digest::SHA256.hexdigest(SecureRandom.hex(50)) }
 
     after(:build) do |information, _|

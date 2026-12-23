@@ -24,12 +24,11 @@ import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue
 import WorkItemStateToggle from '~/work_items/components/work_item_state_toggle.vue';
 import {
   workItemByIidResponseFactory,
-  workItemEmailParticipantsResponse,
-  workItemEmailParticipantsEmptyResponse,
-  workItemBlockedByLinkedItemsResponse,
-  workItemNoBlockedByLinkedItemsResponse,
-  mockOpenChildrenCount,
-  mockNoOpenChildrenCount,
+  workItemEmailParticipantsFeaturesResponse,
+  workItemBlockedByLinkedItemsResponseWithFeatures,
+  workItemNoBlockedByLinkedItemsResponseWithFeatures,
+  mockOpenChildrenCountWithFeatures,
+  mockNoOpenChildrenCountWithFeatures,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 Vue.use(VueApollo);
@@ -63,16 +62,35 @@ describe('Work item comment form component', () => {
 
   const emailParticipantsSuccessHandler = jest
     .fn()
-    .mockResolvedValue(workItemEmailParticipantsResponse);
-  const emailParticipantsEmptyHandler = jest
-    .fn()
-    .mockResolvedValue(workItemEmailParticipantsEmptyResponse);
+    .mockResolvedValue(workItemEmailParticipantsFeaturesResponse);
+  const emailParticipantsEmptyHandler = jest.fn().mockResolvedValue({
+    data: {
+      namespace: {
+        ...workItemEmailParticipantsFeaturesResponse.data.namespace,
+        workItem: {
+          ...workItemEmailParticipantsFeaturesResponse.data.namespace.workItem,
+          features: {
+            __typename: 'WorkItemFeatures',
+            emailParticipants: {
+              type: 'EMAIL_PARTICIPANTS',
+              emailParticipants: { nodes: [], __typename: 'EmailParticipantTypeConnection' },
+              __typename: 'WorkItemWidgetEmailParticipants',
+            },
+          },
+        },
+      },
+    },
+  });
   const errorHandler = jest.fn().mockRejectedValue('Error');
 
-  const noBlockedByHandler = jest.fn().mockResolvedValue(workItemNoBlockedByLinkedItemsResponse);
-  const blockedByHandler = jest.fn().mockResolvedValue(workItemBlockedByLinkedItemsResponse);
-  const noOpenChildrenHandler = jest.fn().mockResolvedValue(mockNoOpenChildrenCount);
-  const openChildrenHandler = jest.fn().mockResolvedValue(mockOpenChildrenCount);
+  const noBlockedByHandler = jest
+    .fn()
+    .mockResolvedValue(workItemNoBlockedByLinkedItemsResponseWithFeatures);
+  const blockedByHandler = jest
+    .fn()
+    .mockResolvedValue(workItemBlockedByLinkedItemsResponseWithFeatures);
+  const noOpenChildrenHandler = jest.fn().mockResolvedValue(mockNoOpenChildrenCountWithFeatures);
+  const openChildrenHandler = jest.fn().mockResolvedValue(mockOpenChildrenCountWithFeatures);
 
   beforeEach(() => {
     detectAndConfirmSensitiveTokens.mockReturnValue(true);
@@ -99,6 +117,7 @@ describe('Work item comment form component', () => {
     workItemState = STATE_OPEN,
     workItemType = 'Task',
     hasReplies = false,
+    isReplyForm = false,
     isDiscussionResolved = false,
     isDiscussionResolvable = false,
     hasEmailParticipantsWidget = false,
@@ -110,6 +129,7 @@ describe('Work item comment form component', () => {
     isGroupWorkItem = false,
     workItemLinkedItemsHandler = noBlockedByHandler,
     workItemOpenChildCountHandler = noOpenChildrenHandler,
+    threadParticipants,
   } = {}) => {
     workItemResponse = workItemByIidResponseFactory({
       canMarkNoteAsInternal,
@@ -143,10 +163,12 @@ describe('Work item comment form component', () => {
         isDiscussionResolvable,
         isDiscussionResolved,
         hasReplies,
+        isReplyForm,
         hasEmailParticipantsWidget,
         parentId,
         hideFullscreenMarkdownButton,
         isGroupWorkItem,
+        threadParticipants,
       },
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
@@ -160,6 +182,12 @@ describe('Work item comment form component', () => {
     expect(findMarkdownEditor().props('renderMarkdownPath')).toBe(
       '/group/project/preview_markdown?target_type=WorkItem',
     );
+  });
+
+  it('passes the thread participants to markdown editor', () => {
+    createComponent({ threadParticipants: ['arlie'] });
+
+    expect(findMarkdownEditor().props('threadParticipants')).toEqual(['arlie']);
   });
 
   it('disables table of contents in markdown editor', () => {
@@ -179,10 +207,14 @@ describe('Work item comment form component', () => {
     });
   });
 
-  it('hides full screen button in markdown toolbar when hideFullscreenMarkdownButton is true', () => {
-    createComponent({ hideFullscreenMarkdownButton: true });
+  describe('when hideFullscreenMarkdownButton is true', () => {
+    beforeEach(() => {
+      createComponent({ hideFullscreenMarkdownButton: true });
+    });
 
-    expect(findMarkdownEditor().props('restrictedToolBarItems')).toEqual(['full-screen']);
+    it('hides full screen button in markdown toolbar', () => {
+      expect(findMarkdownEditor().props('restrictedToolBarItems')).toEqual(['full-screen']);
+    });
   });
 
   it('passes correct props to CommentFieldLayout component', () => {
@@ -231,12 +263,28 @@ describe('Work item comment form component', () => {
       expect(findWorkItemToggleStateButton().exists()).toBe(true);
     });
 
-    it('does not render state toggle button when canUpdate is false', async () => {
-      createComponent({ isNewDiscussion: true, canUpdate: false });
+    describe('when canUpdate is false', () => {
+      beforeEach(async () => {
+        createComponent({ isNewDiscussion: true, canUpdate: false });
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(findWorkItemToggleStateButton().exists()).toBe(false);
+      it('does not render state toggle button', () => {
+        expect(findWorkItemToggleStateButton().exists()).toBe(false);
+      });
+    });
+
+    describe.each([true, false])('when `isSubmitting` is %s', (isSubmitting) => {
+      beforeEach(async () => {
+        createComponent({ isNewDiscussion: true, isSubmitting });
+
+        await waitForPromises();
+      });
+
+      it('passes `isSubmitting` as `disabled`', () => {
+        expect(findWorkItemToggleStateButton().props('disabled')).toBe(isSubmitting);
+      });
     });
   });
 
@@ -267,9 +315,12 @@ describe('Work item comment form component', () => {
       it('calls the email participants query and passes participants to CommentFieldLayout', async () => {
         await createComponentWithEmailParticipantsWidget();
 
-        expect(emailParticipantsSuccessHandler).toHaveBeenCalled();
+        expect(emailParticipantsSuccessHandler).toHaveBeenCalledWith({
+          fullPath,
+          iid: '1',
+        });
         expect(findCommentFieldLayout().props('noteableData').issue_email_participants).toEqual([
-          { __typename: 'EmailParticipantType', email: 'user@example.com' },
+          { __typename: 'EmailParticipantType', email: 'feature-user@example.com' },
         ]);
       });
 
@@ -318,6 +369,68 @@ describe('Work item comment form component', () => {
     });
   });
 
+  describe('on markdown editor input while a comment is saving', () => {
+    describe('when the form did not submit the comment being saved', () => {
+      beforeEach(async () => {
+        createComponent({ isSubmitting: true });
+
+        findMarkdownEditor().vm.$emit('input', 'next comment');
+        await nextTick();
+      });
+
+      it('accepts the input', () => {
+        expect(findMarkdownEditor().props('value')).toBe('next comment');
+        expect(findConfirmButton().props('disabled')).toBe(false);
+      });
+    });
+
+    describe('when the form submitted the comment being saved', () => {
+      beforeEach(async () => {
+        createComponent();
+        findMarkdownEditor().vm.$emit('input', 'saved comment');
+        findConfirmButton().vm.$emit('click');
+        await waitForPromises();
+        await wrapper.setProps({ isSubmitting: true });
+
+        findMarkdownEditor().vm.$emit('input', 'late input');
+        await nextTick();
+      });
+
+      it('ignores the input', () => {
+        expect(findMarkdownEditor().props('value')).toBe('saved comment');
+        expect(autosave.updateDraft).not.toHaveBeenCalledWith(mockAutosaveKey, 'late input');
+      });
+    });
+  });
+
+  describe('when the same text is emitted after the submit shortcut', () => {
+    beforeEach(async () => {
+      createComponent();
+      findMarkdownEditor().vm.$emit('input', 'saved comment');
+      findMarkdownEditor().vm.$emit(
+        'keydown',
+        new KeyboardEvent('keydown', { key: ENTER_KEY, ctrlKey: true }),
+      );
+      await waitForPromises();
+      autosave.updateDraft.mockClear();
+
+      // GFM autocomplete turns the `change` fired on blur into an `input` event
+      findMarkdownEditor().vm.$emit('input', 'saved comment');
+      await nextTick();
+    });
+
+    it('does not write the submitted text back to the draft', () => {
+      expect(autosave.updateDraft).not.toHaveBeenCalledWith(mockAutosaveKey, 'saved comment');
+    });
+
+    it('still accepts different text', async () => {
+      findMarkdownEditor().vm.$emit('input', 'edited comment');
+      await nextTick();
+
+      expect(autosave.updateDraft).toHaveBeenCalledWith(mockAutosaveKey, 'edited comment');
+    });
+  });
+
   describe('on cancel editing', () => {
     beforeEach(() => {
       jest.spyOn(autosave, 'getDraft').mockImplementation(() => draftComment);
@@ -337,14 +450,18 @@ describe('Work item comment form component', () => {
     });
   });
 
-  it('does not open a second confirmation dialog when cancel is triggered multiple times rapidly', () => {
-    jest.spyOn(autosave, 'getDraft').mockImplementation(() => draftComment);
-    createComponent();
+  describe('when cancel is triggered multiple times rapidly', () => {
+    beforeEach(() => {
+      jest.spyOn(autosave, 'getDraft').mockImplementation(() => draftComment);
+      createComponent();
 
-    findMarkdownEditor().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ESC_KEY }));
-    findMarkdownEditor().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ESC_KEY }));
+      findMarkdownEditor().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ESC_KEY }));
+      findMarkdownEditor().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ESC_KEY }));
+    });
 
-    expect(confirmViaGlModal.confirmAction).toHaveBeenCalledTimes(1);
+    it('does not open a second confirmation dialog', () => {
+      expect(confirmViaGlModal.confirmAction).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('keydown with `Up` arrow key', () => {
@@ -362,22 +479,30 @@ describe('Work item comment form component', () => {
       jest.spyOn(gfmEventHub, '$emit').mockImplementation(jest.fn());
     });
 
-    it('emits edit-current-user-last-note on `up` keypress when comment body is empty', async () => {
-      await triggerKeydown('');
+    describe('when comment body is empty', () => {
+      beforeEach(async () => {
+        await triggerKeydown('');
+      });
 
-      expect(gfmEventHub.$emit).toHaveBeenCalledWith(
-        'edit-current-user-last-note',
-        expect.any(Object),
-      );
+      it('emits edit-current-user-last-note on `up` keypress', () => {
+        expect(gfmEventHub.$emit).toHaveBeenCalledWith(
+          'edit-current-user-last-note',
+          expect.any(Object),
+        );
+      });
     });
 
-    it('does not emit edit-current-user-last-note on `up` keypress when comment body not empty', async () => {
-      await triggerKeydown('comment text');
+    describe('when comment body not empty', () => {
+      beforeEach(async () => {
+        await triggerKeydown('comment text');
+      });
 
-      expect(gfmEventHub.$emit).not.toHaveBeenCalledWith(
-        'edit-current-user-last-note',
-        expect.any(Object),
-      );
+      it('does not emit edit-current-user-last-note on `up` keypress', () => {
+        expect(gfmEventHub.$emit).not.toHaveBeenCalledWith(
+          'edit-current-user-last-note',
+          expect.any(Object),
+        );
+      });
     });
   });
 
@@ -444,36 +569,120 @@ describe('Work item comment form component', () => {
     ]);
   });
 
-  it('does not emit `submit-form` when detectAndConfirmSensitiveTokens returns false', async () => {
-    detectAndConfirmSensitiveTokens.mockReturnValue(false);
+  describe('when the submit shortcut is pressed repeatedly', () => {
+    const pressShortcut = (modifier) =>
+      findMarkdownEditor().vm.$emit(
+        'keydown',
+        new KeyboardEvent('keydown', { key: ENTER_KEY, [modifier]: true }),
+      );
 
-    createComponent();
-    findConfirmButton().vm.$emit('click');
+    describe.each(['ctrlKey', 'metaKey'])(
+      'when %s+enter is pressed twice synchronously',
+      (modifier) => {
+        beforeEach(async () => {
+          createComponent();
 
-    await waitForPromises();
+          pressShortcut(modifier);
+          pressShortcut(modifier);
+          await waitForPromises();
+        });
 
-    expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledWith({ content: draftComment });
+        it('emits `submit-form` once', () => {
+          expect(wrapper.emitted('submit-form')).toHaveLength(1);
+        });
+      },
+    );
 
-    expect(wrapper.emitted('submit-form')).toBeUndefined();
+    it('emits `submit-form` once while the sensitive token confirmation is pending', async () => {
+      let resolveConfirm;
+      detectAndConfirmSensitiveTokens.mockReturnValue(
+        new Promise((resolve) => {
+          resolveConfirm = resolve;
+        }),
+      );
+      createComponent();
+
+      pressShortcut('ctrlKey');
+      await waitForPromises();
+      pressShortcut('ctrlKey');
+      resolveConfirm(true);
+      await waitForPromises();
+
+      expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledTimes(1);
+      expect(wrapper.emitted('submit-form')).toHaveLength(1);
+    });
+
+    it('can submit again after a confirmation was declined', async () => {
+      detectAndConfirmSensitiveTokens.mockReturnValueOnce(false);
+      createComponent();
+
+      pressShortcut('ctrlKey');
+      await waitForPromises();
+      pressShortcut('ctrlKey');
+      await waitForPromises();
+
+      expect(wrapper.emitted('submit-form')).toHaveLength(1);
+    });
+
+    describe('when the comment text is empty', () => {
+      beforeEach(() => {
+        jest.spyOn(autosave, 'getDraft').mockReturnValue('');
+      });
+
+      afterEach(() => {
+        jest.spyOn(autosave, 'getDraft').mockReturnValue(draftComment);
+      });
+
+      it('does not emit `submit-form`', async () => {
+        createComponent();
+
+        pressShortcut('ctrlKey');
+        await waitForPromises();
+
+        expect(detectAndConfirmSensitiveTokens).not.toHaveBeenCalled();
+        expect(wrapper.emitted('submit-form')).toBeUndefined();
+      });
+    });
+  });
+
+  describe('when detectAndConfirmSensitiveTokens returns false', () => {
+    beforeEach(async () => {
+      detectAndConfirmSensitiveTokens.mockReturnValue(false);
+
+      createComponent();
+      findConfirmButton().vm.$emit('click');
+
+      await waitForPromises();
+    });
+
+    it('does not emit `submit-form`', () => {
+      expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledWith({ content: draftComment });
+
+      expect(wrapper.emitted('submit-form')).toBeUndefined();
+    });
   });
 
   describe('when used as a top level/is a new discussion', () => {
-    it('emits an error message when the mutation was unsuccessful', async () => {
-      createComponent({
-        isNewDiscussion: true,
+    describe('when the mutation was unsuccessful', () => {
+      beforeEach(async () => {
+        createComponent({
+          isNewDiscussion: true,
+        });
+        await waitForPromises();
+
+        findWorkItemToggleStateButton().vm.$emit(
+          'error',
+          'Something went wrong while updating the task. Please try again.',
+        );
+
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findWorkItemToggleStateButton().vm.$emit(
-        'error',
-        'Something went wrong while updating the task. Please try again.',
-      );
-
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the task. Please try again.'],
-      ]);
+      it('emits an error message', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the task. Please try again.'],
+        ]);
+      });
     });
 
     it('emits `submit-form` event on closing of work item', async () => {
@@ -491,6 +700,124 @@ describe('Work item comment form component', () => {
         [{ commentText: draftComment, isNoteInternal: false }],
       ]);
     });
+
+    describe('when the state toggle submits without a guard and detection rejects', () => {
+      beforeEach(async () => {
+        detectAndConfirmSensitiveTokens.mockResolvedValue(false);
+        createComponent({
+          isNewDiscussion: true,
+        });
+        await waitForPromises();
+
+        findWorkItemToggleStateButton().vm.$emit('submit-comment');
+
+        await waitForPromises();
+      });
+
+      it('does not emit `submit-form`', () => {
+        expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledWith({ content: draftComment });
+        expect(wrapper.emitted('submit-form')).toBeUndefined();
+      });
+    });
+
+    describe('secret detection on the state toggle', () => {
+      beforeEach(async () => {
+        createComponent({ isNewDiscussion: true });
+        await waitForPromises();
+      });
+
+      it('passes a `beforeCommentSubmit` guard that runs secret detection', async () => {
+        const proceed = await findWorkItemToggleStateButton().props('beforeCommentSubmit')();
+
+        expect(proceed).toBe(true);
+        expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledTimes(1);
+        expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledWith({ content: draftComment });
+      });
+
+      describe('when the user cancels', () => {
+        let proceed;
+
+        beforeEach(async () => {
+          detectAndConfirmSensitiveTokens.mockResolvedValue(false);
+
+          proceed = await findWorkItemToggleStateButton().props('beforeCommentSubmit')();
+        });
+
+        it('resolves the guard to false', () => {
+          expect(proceed).toBe(false);
+        });
+      });
+
+      describe('when the state toggle submits the comment', () => {
+        beforeEach(async () => {
+          const toggle = findWorkItemToggleStateButton();
+
+          await toggle.props('beforeCommentSubmit')();
+          toggle.vm.$emit('submit-comment');
+          await waitForPromises();
+        });
+
+        it('does not prompt a second time', () => {
+          expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledTimes(1);
+          expect(wrapper.emitted('submit-form')).toHaveLength(1);
+        });
+      });
+
+      describe('when the comment text changes after the guard passed', () => {
+        let changedComment;
+
+        beforeEach(async () => {
+          const toggle = findWorkItemToggleStateButton();
+          changedComment = 'comment text changed after the check';
+
+          await toggle.props('beforeCommentSubmit')();
+          findMarkdownEditor().vm.$emit('input', changedComment);
+          await nextTick();
+          toggle.vm.$emit('submit-comment');
+          await waitForPromises();
+        });
+
+        it('runs secret detection again', () => {
+          expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledTimes(2);
+          expect(detectAndConfirmSensitiveTokens).toHaveBeenLastCalledWith({
+            content: changedComment,
+          });
+          expect(wrapper.emitted('submit-form')).toEqual([
+            [{ commentText: changedComment, isNoteInternal: false }],
+          ]);
+        });
+      });
+
+      describe('when the changed text is rejected by secret detection', () => {
+        beforeEach(async () => {
+          const toggle = findWorkItemToggleStateButton();
+
+          await toggle.props('beforeCommentSubmit')();
+          detectAndConfirmSensitiveTokens.mockResolvedValue(false);
+          findMarkdownEditor().vm.$emit('input', 'comment text changed after the check');
+          await nextTick();
+          toggle.vm.$emit('submit-comment');
+          await waitForPromises();
+        });
+
+        it('does not post the comment', () => {
+          expect(wrapper.emitted('submit-form')).toBeUndefined();
+        });
+      });
+
+      describe('when using the comment button', () => {
+        beforeEach(async () => {
+          findConfirmButton().vm.$emit('click');
+          await waitForPromises();
+        });
+
+        it('runs secret detection once', () => {
+          expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledTimes(1);
+          expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledWith({ content: draftComment });
+          expect(wrapper.emitted('submit-form')).toHaveLength(1);
+        });
+      });
+    });
   });
 
   describe('internal note', () => {
@@ -502,18 +829,27 @@ describe('Work item comment form component', () => {
 
     describe('when used as a new discussion', () => {
       describe('user permissions to mark note as internal', () => {
-        it('should have the ability to add internal note when permission exists', async () => {
-          createComponent({ canMarkNoteAsInternal: true, isNewDiscussion: true });
+        describe('when permission exists', () => {
+          beforeEach(async () => {
+            createComponent({ canMarkNoteAsInternal: true, isNewDiscussion: true });
 
-          await waitForPromises();
+            await waitForPromises();
+          });
 
-          expect(findInternalNoteCheckbox().exists()).toBe(true);
+          it('should have the ability to add internal note', () => {
+            expect(findInternalNoteCheckbox().exists()).toBe(true);
+          });
         });
 
-        it('should not have the ability to add internal note when permission does not exist', async () => {
-          createComponent({ canMarkNoteAsInternal: false, isNewDiscussion: true });
-          await waitForPromises();
-          expect(findInternalNoteCheckbox().exists()).toBe(false);
+        describe('when permission does not exist', () => {
+          beforeEach(async () => {
+            createComponent({ canMarkNoteAsInternal: false, isNewDiscussion: true });
+            await waitForPromises();
+          });
+
+          it('should not have the ability to add internal note', () => {
+            expect(findInternalNoteCheckbox().exists()).toBe(false);
+          });
         });
       });
 
@@ -529,7 +865,7 @@ describe('Work item comment form component', () => {
       it('should have the tooltip explaining the internal note capabilities', () => {
         expect(findInternalNoteTooltipIcon().exists()).toBe(true);
         expect(findInternalNoteTooltipIcon().attributes('title')).toBe(
-          WorkItemCommentForm.i18n.internalVisibility,
+          'Internal notes are only visible to members with the role of Planner or higher',
         );
       });
 
@@ -537,7 +873,7 @@ describe('Work item comment form component', () => {
         findInternalNoteCheckbox().vm.$emit('input', true);
         await nextTick();
 
-        expect(findConfirmButton().text()).toBe(WorkItemCommentForm.i18n.addInternalNote);
+        expect(findConfirmButton().text()).toBe('Add internal note');
       });
 
       it('calls `updateDraft` with correct parameters', () => {
@@ -549,7 +885,9 @@ describe('Work item comment form component', () => {
       it('emits `submit-form` event on closing of work item', async () => {
         findInternalNoteCheckbox().vm.$emit('input', true);
 
-        findWorkItemToggleStateButton().vm.$emit('submit-comment');
+        const toggle = findWorkItemToggleStateButton();
+        await toggle.props('beforeCommentSubmit')();
+        toggle.vm.$emit('submit-comment');
 
         await waitForPromises();
 
@@ -562,41 +900,94 @@ describe('Work item comment form component', () => {
   });
 
   describe('Toggle Resolve checkbox', () => {
-    it('does not render when used as a top level comment/discussion', () => {
-      createComponent({ isNewDiscussion: true });
-
-      expect(findToggleResolveCheckbox().exists()).toBe(false);
-    });
-
-    it('renders when used as a reply and the discussion is resolvable', () => {
-      createComponent({
-        hasReplies: true,
-        isDiscussionResolvable: true,
+    describe('when used as a top level comment/discussion', () => {
+      beforeEach(() => {
+        createComponent({ isNewDiscussion: true });
       });
 
-      expect(findToggleResolveCheckbox().exists()).toBe(true);
+      it('does not render', () => {
+        expect(findToggleResolveCheckbox().exists()).toBe(false);
+      });
     });
 
-    it('emits the `toggle-resolve-discussion` event on submit-form when resolved', async () => {
-      createComponent({
-        hasReplies: true,
-        isDiscussionResolvable: true,
-        isDiscussionResolved: false,
+    describe('when used as a reply and the discussion is resolvable', () => {
+      beforeEach(() => {
+        createComponent({
+          hasReplies: true,
+          isDiscussionResolvable: true,
+        });
       });
 
-      findToggleResolveCheckbox().vm.$emit('input', true);
-      findMarkdownEditor().vm.$emit('input', 'new comment');
+      it('renders', () => {
+        expect(findToggleResolveCheckbox().exists()).toBe(true);
+      });
+    });
 
-      findConfirmButton().vm.$emit('click');
+    describe('when replying to a resolvable discussion without replies', () => {
+      beforeEach(() => {
+        createComponent({
+          isReplyForm: true,
+          isDiscussionResolvable: true,
+        });
+      });
 
-      await waitForPromises();
+      it('renders', () => {
+        expect(findToggleResolveCheckbox().exists()).toBe(true);
+      });
+    });
 
-      expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledWith({ content: 'new comment' });
-      expect(wrapper.emitted('submit-form')).toEqual([
-        [{ commentText: 'new comment', isNoteInternal: false }],
-      ]);
+    describe.each`
+      description                                          | props
+      ${'editing a note in a thread without replies'}      | ${{ isDiscussionResolvable: true }}
+      ${'replying to a discussion that is not resolvable'} | ${{ isReplyForm: true }}
+    `('when $description', ({ props }) => {
+      beforeEach(() => {
+        createComponent(props);
+      });
 
-      expect(wrapper.emitted('toggle-resolve-discussion')).toEqual([[]]);
+      it('does not render', () => {
+        expect(findToggleResolveCheckbox().exists()).toBe(false);
+      });
+    });
+
+    describe('when replying to a resolved discussion', () => {
+      beforeEach(() => {
+        createComponent({
+          isReplyForm: true,
+          isDiscussionResolvable: true,
+          isDiscussionResolved: true,
+        });
+      });
+
+      it('renders "Reopen thread"', () => {
+        expect(findToggleResolveCheckbox().text()).toBe('Reopen thread');
+      });
+    });
+
+    describe('when the resolve checkbox is checked', () => {
+      beforeEach(async () => {
+        createComponent({
+          hasReplies: true,
+          isDiscussionResolvable: true,
+          isDiscussionResolved: false,
+        });
+
+        findToggleResolveCheckbox().vm.$emit('input', true);
+        findMarkdownEditor().vm.$emit('input', 'new comment');
+
+        findConfirmButton().vm.$emit('click');
+
+        await waitForPromises();
+      });
+
+      it('emits the `toggle-resolve-discussion` event on submit-form', () => {
+        expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledWith({ content: 'new comment' });
+        expect(wrapper.emitted('submit-form')).toEqual([
+          [{ commentText: 'new comment', isNoteInternal: false }],
+        ]);
+
+        expect(wrapper.emitted('toggle-resolve-discussion')).toEqual([[]]);
+      });
     });
   });
 
@@ -696,24 +1087,32 @@ describe('Work item comment form component', () => {
         expect(findCloseConfirmModal().props('blockerItems').length).toBeGreaterThan(0);
       });
 
-      it('submits the form when the modal proceed action is confirmed', async () => {
-        findConfirmButton().vm.$emit('click');
-        await waitForPromises();
+      describe('when the modal proceed action is confirmed', () => {
+        beforeEach(async () => {
+          findConfirmButton().vm.$emit('click');
+          await waitForPromises();
 
-        findCloseConfirmModal().vm.$emit('proceed');
-        await waitForPromises();
+          findCloseConfirmModal().vm.$emit('proceed');
+          await waitForPromises();
+        });
 
-        expect(wrapper.emitted('submit-form')).toHaveLength(1);
+        it('submits the form', () => {
+          expect(wrapper.emitted('submit-form')).toHaveLength(1);
+        });
       });
 
-      it('does not submit the form when the modal is cancelled', async () => {
-        findConfirmButton().vm.$emit('click');
-        await waitForPromises();
+      describe('when the modal is cancelled', () => {
+        beforeEach(async () => {
+          findConfirmButton().vm.$emit('click');
+          await waitForPromises();
 
-        findCloseConfirmModal().vm.$emit('hide');
-        await waitForPromises();
+          findCloseConfirmModal().vm.$emit('hide');
+          await waitForPromises();
+        });
 
-        expect(wrapper.emitted('submit-form')).toBeUndefined();
+        it('does not submit the form', () => {
+          expect(wrapper.emitted('submit-form')).toBeUndefined();
+        });
       });
     });
 
@@ -733,24 +1132,32 @@ describe('Work item comment form component', () => {
         expect(wrapper.emitted('submit-form')).toBeUndefined();
       });
 
-      it('submits the form when the modal proceed action is confirmed', async () => {
-        findConfirmButton().vm.$emit('click');
-        await waitForPromises();
+      describe('when the modal proceed action is confirmed', () => {
+        beforeEach(async () => {
+          findConfirmButton().vm.$emit('click');
+          await waitForPromises();
 
-        findCloseConfirmModal().vm.$emit('proceed');
-        await waitForPromises();
+          findCloseConfirmModal().vm.$emit('proceed');
+          await waitForPromises();
+        });
 
-        expect(wrapper.emitted('submit-form')).toHaveLength(1);
+        it('submits the form', () => {
+          expect(wrapper.emitted('submit-form')).toHaveLength(1);
+        });
       });
 
-      it('does not submit the form when the modal is cancelled', async () => {
-        findConfirmButton().vm.$emit('click');
-        await waitForPromises();
+      describe('when the modal is cancelled', () => {
+        beforeEach(async () => {
+          findConfirmButton().vm.$emit('click');
+          await waitForPromises();
 
-        findCloseConfirmModal().vm.$emit('hide');
-        await waitForPromises();
+          findCloseConfirmModal().vm.$emit('hide');
+          await waitForPromises();
+        });
 
-        expect(wrapper.emitted('submit-form')).toBeUndefined();
+        it('does not submit the form', () => {
+          expect(wrapper.emitted('submit-form')).toBeUndefined();
+        });
       });
     });
 

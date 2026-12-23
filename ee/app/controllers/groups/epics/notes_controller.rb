@@ -20,14 +20,18 @@ class Groups::Epics::NotesController < Groups::ApplicationController
     nil
   end
 
+  def note_lookup_params
+    params.permit(:id, :epic_id)
+  end
+
   def note
-    @note ||= noteable.notes.find(params[:id])
+    @note ||= noteable.notes.find(note_lookup_params[:id])
   end
   alias_method :awardable, :note
 
   # rubocop: disable CodeReuse/ActiveRecord
   def epic
-    @epic ||= @group.epics.find_by(iid: params[:epic_id])
+    @epic ||= @group.epics.find_by(iid: note_lookup_params[:epic_id])
 
     return render_404 unless can?(current_user, :read_epic, @epic)
 
@@ -37,7 +41,7 @@ class Groups::Epics::NotesController < Groups::ApplicationController
   alias_method :noteable, :epic
 
   def finder_params
-    params.merge(last_fetched_at: last_fetched_at, target_id: epic.id, target_type: 'epic', group_id: @group.id)
+    safe_params.merge(last_fetched_at: last_fetched_at, target_id: epic.id, target_type: 'epic', group_id: @group.id)
   end
 
   def authorize_create_note!
@@ -54,8 +58,10 @@ class Groups::Epics::NotesController < Groups::ApplicationController
 
   override :create_note_params
   def create_note_params
+    # rubocop:disable Rails/StrongParams -- prime the shared NotesActions#create_note_params with the epic target
     params[:target_type] = 'Epic'
     params[:target_id] = epic.id
+    # rubocop:enable Rails/StrongParams
 
     super
   end

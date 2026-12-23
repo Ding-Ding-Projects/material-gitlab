@@ -30,7 +30,7 @@ RSpec.describe 'Querying an Epic board list', feature_category: :planning_views 
     )
   end
 
-  subject { graphql_data['epicBoardList'] }
+  subject(:epic_board_list) { graphql_data['epicBoardList'] }
 
   before do
     stub_licensed_features(epics: true)
@@ -45,8 +45,22 @@ RSpec.describe 'Querying an Epic board list', feature_category: :planning_views 
     it_behaves_like 'a working graphql query'
 
     it 'returns list with number of matching epics', :aggregate_failures do
-      expect(subject).to include({ 'id' => list.to_global_id.to_s })
-      expect(subject['metadata']['epicsCount']).to eq(2)
+      expect(epic_board_list).to include({ 'id' => list.to_global_id.to_s })
+      expect(epic_board_list['metadata']['epicsCount']).to eq(2)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_epic_board_list do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_epic_board_list do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { %i[epic_board_list metadata epics_count] }
     end
   end
 

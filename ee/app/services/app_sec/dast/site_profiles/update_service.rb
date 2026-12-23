@@ -22,8 +22,13 @@ module AppSec
 
           return ServiceResponse.error(message: _('Insufficient permissions')) unless allowed_to_modify_profile?
 
-          return ServiceResponse.error(message: format(_('Cannot modify %{profile_name} referenced in security policy'), profile_name: dast_site_profile.name)) if referenced_in_security_policy?
-          return ServiceResponse.error(message: format(_('Cannot modify %{profile_name} referenced in scan'), profile_name: dast_site_profile.name)) unless dast_site_profile.can_edit_profile?(current_user)
+          if referenced_in_security_policy?
+            return ServiceResponse.error(message: format(_('Cannot modify %{profile_name} referenced in security policy'), profile_name: dast_site_profile.name))
+          end
+
+          unless dast_site_profile.can_edit_profile?(current_user)
+            return ServiceResponse.error(message: format(_('Cannot modify %{profile_name} referenced in scan'), profile_name: dast_site_profile.name))
+          end
 
           auditor = AppSec::Dast::SiteProfiles::Audit::UpdateService.new(project, current_user, {
             dast_site_profile: dast_site_profile,

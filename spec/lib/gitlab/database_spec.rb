@@ -7,6 +7,32 @@ RSpec.describe Gitlab::Database, feature_category: :database do
     stub_const('MigrationTest', Class.new { include Gitlab::Database })
   end
 
+  describe '.clear_memoization!' do
+    it 'clears memoized variables' do
+      memos = %i[
+        @all_database_connections
+        @all_gitlab_schemas
+        @database_base_models
+        @database_base_models_with_gitlab_shared
+        @database_base_models_using_load_balancing
+        @gitlab_base_models
+        @schemas_to_base_models
+        @db_config_names_memo
+        @gitlab_schemas_for_connection_memo
+      ]
+
+      memos.each do |m|
+        described_class.instance_variable_set(m, 'value')
+      end
+
+      described_class.clear_memoization!
+
+      memos.each do |m|
+        expect(described_class.instance_variable_get(m)).to be_nil
+      end
+    end
+  end
+
   describe 'EXTRA_SCHEMAS' do
     it 'contains only schemas starting with gitlab_ prefix' do
       described_class::EXTRA_SCHEMAS.each do |schema|
@@ -22,7 +48,22 @@ RSpec.describe Gitlab::Database, feature_category: :database do
 
     it 'contains as many entries as YAML files' do
       expect(described_class.all_database_connections.values.map(&:file_path))
-        .to contain_exactly(*described_class.all_database_connection_files)
+        .to match_array(described_class.all_database_connection_files)
+    end
+  end
+
+  describe '.sorted_database_names' do
+    it 'does not depend on the order in config/database.yml' do
+      allow(described_class).to receive(:all_database_names).and_return(%w[main ci sec mr_diff])
+      decomposed = described_class.sorted_database_names
+
+      allow(described_class).to receive(:all_database_names).and_return(%w[main ci mr_diff sec])
+
+      expect(described_class.sorted_database_names).to eq(decomposed)
+    end
+
+    it 'contains every database name' do
+      expect(described_class.sorted_database_names).to match_array(described_class.all_database_names)
     end
   end
 
@@ -49,7 +90,7 @@ RSpec.describe Gitlab::Database, feature_category: :database do
   describe '.all_gitlab_schemas' do
     it 'contains as many entries as YAML files' do
       expect(described_class.all_gitlab_schemas.values.map(&:file_path))
-        .to contain_exactly(*described_class.all_gitlab_schema_files)
+        .to match_array(described_class.all_gitlab_schema_files)
     end
   end
 
@@ -96,7 +137,7 @@ RSpec.describe Gitlab::Database, feature_category: :database do
   describe '.has_config?' do
     context 'three tier database config' do
       it 'returns true for main' do
-        expect(described_class.has_config?(:main)).to eq(true)
+        expect(described_class.has_config?(:main)).to be(true)
       end
 
       context 'ci' do
@@ -107,23 +148,23 @@ RSpec.describe Gitlab::Database, feature_category: :database do
             .and_return(ci_db_config)
         end
 
-        let(:ci_db_config) { instance_double('ActiveRecord::DatabaseConfigurations::HashConfig') }
+        let(:ci_db_config) { instance_double(ActiveRecord::DatabaseConfigurations::HashConfig) }
 
         it 'returns true for ci' do
-          expect(described_class.has_config?(:ci)).to eq(true)
+          expect(described_class.has_config?(:ci)).to be(true)
         end
 
         context 'ci database.yml not configured' do
           let(:ci_db_config) { nil }
 
           it 'returns false for ci' do
-            expect(described_class.has_config?(:ci)).to eq(false)
+            expect(described_class.has_config?(:ci)).to be(false)
           end
         end
       end
 
       it 'returns false for non-existent' do
-        expect(described_class.has_config?(:nonexistent)).to eq(false)
+        expect(described_class.has_config?(:nonexistent)).to be(false)
       end
     end
   end
@@ -131,18 +172,18 @@ RSpec.describe Gitlab::Database, feature_category: :database do
   describe '.has_database?' do
     context 'three tier database config' do
       it 'returns true for main' do
-        expect(described_class.has_database?(:main)).to eq(true)
+        expect(described_class.has_database?(:main)).to be(true)
       end
 
       it 'returns false for shared database' do
         skip_if_multiple_databases_not_setup(:ci)
         skip_if_database_exists(:ci)
 
-        expect(described_class.has_database?(:ci)).to eq(false)
+        expect(described_class.has_database?(:ci)).to be(false)
       end
 
       it 'returns false for non-existent' do
-        expect(described_class.has_database?(:nonexistent)).to eq(false)
+        expect(described_class.has_database?(:nonexistent)).to be(false)
       end
     end
   end
@@ -330,12 +371,18 @@ RSpec.describe Gitlab::Database, feature_category: :database do
 
     with_them do
       before do
+        described_class.clear_memoization!
+
         hash_configs = configs_for.map do |x|
           instance_double(ActiveRecord::DatabaseConfigurations::HashConfig, name: x)
         end
         allow(::ActiveRecord::Base).to receive(:configurations).and_return(
           instance_double(ActiveRecord::DatabaseConfigurations, configs_for: hash_configs)
         )
+      end
+
+      after do
+        described_class.clear_memoization!
       end
 
       if ::Gitlab::Database.has_config?(:ci)
@@ -349,6 +396,26 @@ RSpec.describe Gitlab::Database, feature_category: :database do
             .to eq(expected_main)
         end
       end
+    end
+  end
+
+  describe '.db_config_names memoization' do
+    before do
+      described_class.clear_memoization!
+    end
+
+    it 'computes the names once per schema' do
+      expect(described_class).to receive(:schemas_to_base_models).once.and_call_original
+
+      2.times { described_class.db_config_names(with_schema: :gitlab_shared) }
+      2.times { described_class.db_config_names(with_schema: nil) }
+    end
+
+    it 'computes the names for every schema' do
+      expect(described_class).to receive(:schemas_to_base_models).twice.and_call_original
+
+      described_class.db_config_names(with_schema: :gitlab_shared)
+      described_class.db_config_names(with_schema: :gitlab_main)
     end
   end
 
@@ -418,6 +485,12 @@ RSpec.describe Gitlab::Database, feature_category: :database do
     context "when there's CI connection" do
       before do
         skip_if_multiple_databases_not_setup(:ci)
+
+        described_class.clear_memoization!
+      end
+
+      after do
+        described_class.clear_memoization!
       end
 
       context 'when CI uses database_tasks: false does indicate that ci: is subset of main:' do
@@ -450,6 +523,14 @@ RSpec.describe Gitlab::Database, feature_category: :database do
           expect(described_class.gitlab_schemas_for_connection(Ci::Build.connection)).not_to include(:gitlab_main)
         end
       end
+    end
+
+    it 'computes the schemas once per database config' do
+      described_class.clear_memoization!
+
+      expect(described_class).to receive(:schemas_to_base_models).once.and_call_original
+
+      2.times { described_class.gitlab_schemas_for_connection(Project.connection) }
     end
 
     it 'does return empty for non-adopted connections' do
@@ -518,7 +599,7 @@ RSpec.describe Gitlab::Database, feature_category: :database do
   end
 
   describe '#sanitize_timestamp' do
-    let(:max_timestamp) { Time.at((1 << 31) - 1) }
+    let(:max_timestamp) { Time.zone.at((1 << 31) - 1) }
 
     subject { described_class.sanitize_timestamp(timestamp) }
 
@@ -548,6 +629,20 @@ RSpec.describe Gitlab::Database, feature_category: :database do
   describe '.quote_column_name' do
     it 'quotes the given column name' do
       expect(described_class.quote_column_name('column name')).to eq '"column name"'
+    end
+  end
+
+  describe '.fold_identifier' do
+    it 'downcases ASCII characters' do
+      expect(described_class.fold_identifier('Statement_TIMEOUT')).to eq('statement_timeout')
+    end
+
+    it 'accepts a symbol' do
+      expect(described_class.fold_identifier(:Statement_TIMEOUT)).to eq('statement_timeout')
+    end
+
+    it 'leaves a non-ASCII character that Unicode downcasing would fold onto ASCII' do
+      expect(described_class.fold_identifier("STATEMENT_TIME\u212AUT")).to eq("statement_time\u212Aut")
     end
   end
 
@@ -597,15 +692,33 @@ RSpec.describe Gitlab::Database, feature_category: :database do
     end
   end
 
+  describe '.inside_transaction?' do
+    it 'returns false when no transaction is open' do
+      expect(described_class.inside_transaction?).to be(false)
+    end
+
+    it 'returns true when a transaction is open on main' do
+      ApplicationRecord.transaction do
+        expect(described_class.inside_transaction?).to be(true)
+      end
+    end
+
+    it 'returns true when a transaction is open on another database' do
+      Ci::ApplicationRecord.transaction do
+        expect(described_class.inside_transaction?).to be(true)
+      end
+    end
+  end
+
   describe '.read_only?' do
     it 'returns false' do
-      expect(described_class.read_only?).to eq(false)
+      expect(described_class.read_only?).to be(false)
     end
   end
 
   describe '.read_write' do
     it 'returns true' do
-      expect(described_class.read_write?).to eq(true)
+      expect(described_class.read_write?).to be(true)
     end
   end
 

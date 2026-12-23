@@ -77,11 +77,11 @@ describe('LifecycleNameForm', () => {
       createWrapper();
     });
 
-    it('displays lifecycle name when not in editing mode', () => {
+    it('displays lifecycle name outside editing mode', () => {
       expect(findLifecycleName().text()).toBe(mockLifecycle.name);
     });
 
-    it('has the opacity class on rename button when cardHover is false', () => {
+    it('does not have the opacity class on rename button without cardHover', () => {
       expect(findRenameButton().classes()).not.toContain('!gl-opacity-10');
     });
 
@@ -96,11 +96,11 @@ describe('LifecycleNameForm', () => {
       createWrapper({ props: { cardHover: true } });
     });
 
-    it('has the opacity class on rename button when cardHover is true', () => {
+    it('has the opacity class on the rename button', () => {
       expect(findRenameButton().classes()).toContain('!gl-opacity-10');
     });
 
-    it('shows rename button and enters editing mode when button is clicked', async () => {
+    it('shows rename button and enters editing mode on button click', async () => {
       expect(findRenameButton().exists()).toBe(true);
       expect(findFormGroup().exists()).toBe(false);
       expect(findFormInput().exists()).toBe(false);
@@ -128,7 +128,7 @@ describe('LifecycleNameForm', () => {
     });
 
     describe('form validation', () => {
-      it('shows error state when form has validation errors', async () => {
+      it('shows error state for a blank name on save', async () => {
         await findFormInput().vm.$emit('input', '     ');
         await findSaveButton().vm.$emit('click');
         await nextTick();
@@ -136,7 +136,7 @@ describe('LifecycleNameForm', () => {
         expect(findFormGroup().props('invalidFeedback')).toBe('Lifecycle name cannot be empty');
       });
 
-      it('shows valid state when no validation errors', () => {
+      it('shows valid state initially', () => {
         expect(findFormGroup().props('state')).toBe(true);
         expect(findFormInput().props('state')).toBe(true);
       });
@@ -160,7 +160,7 @@ describe('LifecycleNameForm', () => {
     });
 
     describe('cancel action', () => {
-      it('closes form and resets data when cancel is clicked', async () => {
+      it('closes form and resets data on cancel click', async () => {
         await findFormInput().vm.$emit('input', 'Changed name');
 
         await findCancelButton().vm.$emit('click');
@@ -170,14 +170,14 @@ describe('LifecycleNameForm', () => {
     });
 
     describe('save action', () => {
-      it('closes form when name is same as current', async () => {
+      it('closes form on saving the unchanged name', async () => {
         // Input already has the current name, just click save
         await findSaveButton().vm.$emit('click');
 
         expect(findLifecycleName().text()).toBe(mockLifecycle.name);
       });
 
-      it('disables save button when mutation in progress', async () => {
+      it('disables save button while the mutation is in progress', async () => {
         await findFormInput().vm.$emit('input', 'Changed name');
 
         expect(findSaveButton().props('disabled')).toBe(false);

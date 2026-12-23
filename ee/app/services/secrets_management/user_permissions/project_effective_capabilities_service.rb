@@ -17,7 +17,8 @@ module SecretsManagement
           auth_namespace: secrets_manager.full_project_namespace_path,
           auth_mount: secrets_manager.user_auth_mount,
           namespace: secrets_manager.full_project_namespace_path,
-          use_cel_auth: true
+          use_cel_auth: true,
+          timeout: http_timeout
         )
       end
     end

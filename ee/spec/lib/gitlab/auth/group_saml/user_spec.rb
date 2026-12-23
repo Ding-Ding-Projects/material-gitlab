@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Auth::GroupSaml::User, :aggregate_failures, feature_category: :system_access do
   let_it_be(:organization) { create(:common_organization) }
-  let(:uid) { '1234' }
+  let_it_be(:uid) { '1234' }
   let_it_be(:saml_provider) { create(:saml_provider) }
   let(:group) { saml_provider.group }
   let(:raw_info_attributes) { { 'can_create_group' => %w[false], 'projects_limit' => %w[20] } }
@@ -29,7 +29,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::User, :aggregate_failures, feature_categ
 
   describe '#valid_sign_in?' do
     context 'with matching user for that group and uid' do
-      let!(:identity) { create_existing_identity }
+      let_it_be(:identity) { create_existing_identity }
 
       it 'returns true' do
         is_expected.to be_valid_sign_in
@@ -47,7 +47,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::User, :aggregate_failures, feature_categ
     subject(:find_and_update) { oauth_user.find_and_update! }
 
     context 'with matching user for that group and uid' do
-      let!(:identity) { create_existing_identity }
+      let_it_be_with_reload(:identity) { create_existing_identity }
 
       it 'updates group membership' do
         expect { find_and_update }.to change { group.members.count }.by(1)
@@ -55,18 +55,6 @@ RSpec.describe Gitlab::Auth::GroupSaml::User, :aggregate_failures, feature_categ
 
       it 'returns the user' do
         expect(find_and_update).to eq identity.user
-      end
-
-      context 'when identity has untrusted extern_uid' do
-        before do
-          identity.update_column(:trusted_extern_uid, false)
-        end
-
-        it 'raises IdentityWithUntrustedExternUidError' do
-          expect { find_and_update }.to raise_error(
-            Gitlab::Auth::OAuth::User::IdentityWithUntrustedExternUidError
-          )
-        end
       end
 
       it 'does not mark the user as provisioned' do
@@ -152,6 +140,35 @@ RSpec.describe Gitlab::Auth::GroupSaml::User, :aggregate_failures, feature_categ
     end
 
     context 'with no matching user identity' do
+      context 'when username is at the maximum length' do
+        let(:info_hash) do
+          {
+            nickname: 'a' * 255,
+            name: generate(:name),
+            email: generate(:email)
+          }
+        end
+
+        it 'creates the user' do
+          expect { find_and_update }.to change { User.count }.by(1)
+          expect(User.find_by(email: info_hash[:email]).username).to eq('a' * 255)
+        end
+      end
+
+      context 'when username exceeds the maximum length' do
+        let(:info_hash) do
+          {
+            nickname: 'a' * 256,
+            name: generate(:name),
+            email: generate(:email)
+          }
+        end
+
+        it 'raises UsernameTooLongError' do
+          expect { find_and_update }.to raise_error(Gitlab::Auth::OAuth::User::UsernameTooLongError)
+        end
+      end
+
       context 'when a user does not exist' do
         it 'creates the user' do
           expect { find_and_update }.to change { User.count }.by(1)
@@ -197,9 +214,11 @@ RSpec.describe Gitlab::Auth::GroupSaml::User, :aggregate_failures, feature_categ
         end
 
         context 'when a verified pages domain matches the user email domain', :saas do
+          let_it_be(:project_creator) { create(:user) }
+
           before do
             stub_licensed_features(domain_verification: true)
-            create(:pages_domain, project: create(:project, group: group), domain: info_hash[:email].split('@')[1])
+            create(:pages_domain, project: create(:project, group: group, creator: project_creator), domain: info_hash[:email].split('@')[1])
           end
 
           it 'confirms the user' do
@@ -283,8 +302,10 @@ RSpec.describe Gitlab::Auth::GroupSaml::User, :aggregate_failures, feature_categ
         end
 
         context 'when user is an enterprise user of another group' do
+          let_it_be(:other_group) { create(:group) }
+
           before do
-            user.user_detail.update!(enterprise_group: create(:group))
+            user.user_detail.update!(enterprise_group: other_group)
           end
 
           it 'does not update membership' do

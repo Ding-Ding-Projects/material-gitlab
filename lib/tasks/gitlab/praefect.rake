@@ -22,7 +22,7 @@ namespace :gitlab do
     end
 
     desc 'GitLab | Praefect | Check replicas'
-    task :replicas, [:project_id] => :gitlab_environment do |t, args|
+    task :replicas, [:project_id] => :gitlab_environment do |_t, args|
       warn_user_is_not_gitlab
 
       projects = if args.project_id.present?
@@ -48,11 +48,11 @@ namespace :gitlab do
 
           sorted_replicas = replicas_resp.replicas.sort_by { |r| r.repository.storage_name }
 
-          header = ['Project name'] << "#{replicas_resp.primary.repository.storage_name} (primary)"
+          header = ['Project ID', 'Project path'] << "#{replicas_resp.primary.repository.storage_name} (primary)"
           header.concat(sorted_replicas.map { |r| r.repository.storage_name })
 
-          row = [project.name] << replicas_resp.primary.checksum
-          row.concat(sorted_replicas.map { |r| r.checksum })
+          row = [project.id.to_s, project.full_path] << replicas_resp.primary.checksum
+          row.concat(sorted_replicas.map(&:checksum))
         rescue StandardError
           puts "Something went wrong when getting replicas for project #{project.id}."
           next

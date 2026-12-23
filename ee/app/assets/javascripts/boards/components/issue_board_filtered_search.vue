@@ -29,7 +29,7 @@ import {
 import namespaceCustomFieldsQuery from 'ee/vue_shared/components/filtered_search_bar/queries/custom_field_names.query.graphql';
 import EpicToken from 'ee/vue_shared/components/filtered_search_bar/tokens/epic_token.vue';
 import HealthToken from 'ee/vue_shared/components/filtered_search_bar/tokens/health_token.vue';
-import IterationToken from 'ee/vue_shared/components/filtered_search_bar/tokens/iteration_token.vue';
+import IterationToken from 'ee/iterations/components/filtered_search/iteration_token.vue';
 import WeightToken from 'ee/vue_shared/components/filtered_search_bar/tokens/weight_token.vue';
 import CustomFieldToken from 'ee/vue_shared/components/filtered_search_bar/tokens/custom_field_token.vue';
 import WorkItemStatusToken from 'ee/vue_shared/components/filtered_search_bar/tokens/work_item_status_token.vue';
@@ -115,7 +115,7 @@ export default {
               {
                 type: TOKEN_TYPE_EPIC,
                 title: TOKEN_TITLE_EPIC,
-                icon: 'epic',
+                icon: 'work-item-epic',
                 token: EpicToken,
                 unique: true,
                 symbol: '&',

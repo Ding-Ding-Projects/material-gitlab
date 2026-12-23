@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: マージリクエストの内容を確認したときに自動マージを設定すると、すべてのマージチェックに合格した場合、介入なしでマージできます。
 title: 自動マージ
 ---
@@ -86,7 +86,7 @@ GitLabユーザーインターフェースからこれを行うには、以下�
 - マージリクエストの作成者であるか、デベロッパー、メンテナー、またはオーナーロールを持つプロジェクトメンバーである必要があります。
 - マージリクエストのパイプラインがまだ進行中である必要があります。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. 左サイドバーで、**コード** > **マージリクエスト**を選択します。
@@ -160,7 +160,7 @@ GitLabユーザーインターフェースからこれを行うには、以下�
 
 - プロジェクトのデベロッパー、メンテナー、またはオーナーロールが必要です。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. 左サイドバーで、**コード** > **マージリクエスト**を選択します。

@@ -1,9 +1,8 @@
 <script>
 import { GlButton, GlIcon, GlLink } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { projectJobPath, projectSecurityConfigurationPath } from '~/lib/utils/path_helpers/project';
+import { __ } from '~/locale';
 import {
-  PROJECT_PIPELINE_JOB_PATH,
-  PROJECT_SECURITY_CONFIGURATION_PATH,
   SCANNER_POPOVER_LABELS,
   TOOL_STATUS_CONFIG,
   TOOL_NOT_ENABLED,
@@ -27,7 +26,7 @@ export default {
       default: () => [],
       validator: (value) => securityScannerOfProjectValidator(value),
     },
-    webUrl: {
+    fullPath: {
       type: String,
       required: false,
       default: '',
@@ -41,7 +40,7 @@ export default {
       }));
     },
     manageConfigurationPath() {
-      return this.webUrl ? `${this.webUrl}${PROJECT_SECURITY_CONFIGURATION_PATH}` : '#';
+      return this.fullPath ? projectSecurityConfigurationPath(this.fullPath) : '#';
     },
   },
   methods: {
@@ -54,14 +53,11 @@ export default {
     pipelineJobPath(currentBuildIdPath) {
       if (!currentBuildIdPath) return '#';
       const buildId = this.getBuildId(currentBuildIdPath);
-      return this.webUrl ? `${this.webUrl}${PROJECT_PIPELINE_JOB_PATH}/${buildId}` : '#';
+      return this.fullPath && buildId ? projectJobPath(this.fullPath, buildId) : '#';
     },
     getLastScan(lastCall) {
       return this.timeFormatted(lastCall);
     },
-  },
-  i18n: {
-    vulnerabilityReportButton: s__('ProjectToolCoverageDetails|Manage configuration'),
   },
 };
 </script>
@@ -111,7 +107,7 @@ export default {
       class="gl-my-3 gl-w-full"
       size="small"
       :href="manageConfigurationPath"
-      >{{ $options.i18n.vulnerabilityReportButton }}</gl-button
+      >{{ s__('ProjectToolCoverageDetails|Manage configuration') }}</gl-button
     >
 
     <div

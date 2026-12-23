@@ -66,5 +66,26 @@ RSpec.describe Gitlab::Database::HealthStatus::Indicators::AutovacuumActiveOnTab
         end
       end
     end
+
+    describe 'connection binding' do
+      it 'queries autovacuum activity on the connection from the context' do
+        expect(Gitlab::Database::SharedModel)
+          .to receive(:using_connection).with(connection).and_call_original
+
+        subject
+      end
+
+      context 'when the context has no connection' do
+        let(:context) do
+          Gitlab::Database::HealthStatus::Context.new(described_class, nil, tables)
+        end
+
+        it 'queries autovacuum activity without binding a connection' do
+          expect(Gitlab::Database::SharedModel).not_to receive(:using_connection)
+
+          expect(subject).to be_a(Gitlab::Database::HealthStatus::Signals::Normal)
+        end
+      end
+    end
   end
 end

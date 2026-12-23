@@ -43,7 +43,7 @@ class DashboardOperationsProjectEntity < Grape::Entity
   end
 
   def user_can_upgrade?
-    can?(current_user, :admin_namespace, project&.namespace)
+    Ability.allowed?(current_user, :admin_namespace, project.namespace)
   end
 
   def last_pipeline

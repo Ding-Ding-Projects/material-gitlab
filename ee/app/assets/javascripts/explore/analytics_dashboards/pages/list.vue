@@ -1,76 +1,121 @@
 <script>
-import { GlTabs, GlSearchBoxByType } from '@gitlab/ui';
-import { debounce } from 'lodash-es';
-import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
-import IndexLayout from '~/vue_shared/components/index_layout.vue';
-import DashboardListTab from '~/explore/analytics_dashboards/components/dashboard_list_tab.vue';
-import NewDashboardButton from '../components/new_dashboard_button.vue';
-
-const DEFAULT_ACTIVE_TAB_INDEX = 0; // Defaults to the 'All' tab
-const MIN_SEARCH_TEXT_LENGTH = 3;
+import { GlSkeletonLoader, GlAlert } from '@gitlab/ui';
+import { s__ } from '~/locale';
+import { joinPaths } from '~/lib/utils/url_utility';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import DashboardsList from '~/explore/analytics_dashboards/components/dashboards_list/dashboards_list.vue';
+import EmptyState from '~/explore/analytics_dashboards/components/dashboards_list/empty_state.vue';
+import PageHeading from '~/vue_shared/components/page_heading.vue';
+import { getDashboardIdFromGraphQLId } from '~/explore/analytics_dashboards/utils';
+import getDashboardsQuery from '~/explore/analytics_dashboards/graphql/get_dashboards.query.graphql';
+import getDuoAgentPlatformTopLevelGroupsQuery from 'ee/explore/analytics_dashboards/graphql/get_duo_agent_platform_top_level_groups.query.graphql';
+import IntroBanner from '../components/intro_banner.vue';
 
 export default {
   name: 'ExploreAnalyticsDashboardsListEE',
   components: {
-    DashboardListTab,
-    GlTabs,
-    GlSearchBoxByType,
-    IndexLayout,
-    NewDashboardButton,
+    PageHeading,
+    IntroBanner,
+    DashboardsList,
+    EmptyState,
+    GlSkeletonLoader,
+    GlAlert,
   },
-  props: {
-    currentUserId: {
-      type: String,
-      required: true,
-    },
-  },
+  inject: ['exploreAnalyticsDashboardsPath'],
   data() {
     return {
-      searchText: '',
-      activeTabIndex: DEFAULT_ACTIVE_TAB_INDEX,
+      dashboards: [],
+      duoAgentPlatformGroups: null,
+      errorText: '',
     };
   },
+  computed: {
+    isLoading() {
+      return Boolean(
+        this.$apollo.queries.dashboards?.loading ||
+        this.$apollo.queries.duoAgentPlatformGroups?.loading,
+      );
+    },
+    // A dashboard whose scope picker would have no group to offer is left out. Only a first page
+    // that is the whole list can prove that; anything less keeps it, for its page to explain.
+    visibleDashboards() {
+      const { nodes, pageInfo } = this.duoAgentPlatformGroups ?? {};
+      if (!nodes || pageInfo?.hasNextPage) return this.dashboards;
+
+      return this.dashboards.filter((dashboard) => {
+        if (!this.requiresDuoAgentPlatform(dashboard)) return true;
+
+        const permissions = dashboard.config.filters.scope.requirePermissions ?? [];
+        return nodes.some((group) =>
+          permissions.every((permission) => group.userPermissions?.[permission] !== false),
+        );
+      });
+    },
+    hasError() {
+      return this.errorText !== '';
+    },
+    hasDashboards() {
+      return Boolean(this.visibleDashboards.length);
+    },
+    enrichedDashboards() {
+      // Enriches the raw results with any FE computed fields we need
+      return this.visibleDashboards.map((data) => ({
+        ...data,
+        dashboardUrl: data.system
+          ? joinPaths(this.exploreAnalyticsDashboardsPath, data.slug)
+          : joinPaths(
+              this.exploreAnalyticsDashboardsPath,
+              String(getDashboardIdFromGraphQLId(data.id)),
+            ),
+      }));
+    },
+  },
+  apollo: {
+    dashboards: {
+      query: getDashboardsQuery,
+      update({ customDashboards }) {
+        // `customDashboards` is null when the query is unauthorized fall back to an
+        // empty list so the empty state renders instead of erroring.
+        return customDashboards?.nodes ?? [];
+      },
+      error(err) {
+        this.errorText = s__(
+          'AnalyticsDashboards|Failed to load dashboards list. Please try again.',
+        );
+        Sentry.captureException(err);
+      },
+    },
+    duoAgentPlatformGroups: {
+      query: getDuoAgentPlatformTopLevelGroupsQuery,
+      update: ({ organization }) => organization?.groups,
+      skip() {
+        return !this.dashboards.some(this.requiresDuoAgentPlatform);
+      },
+      error(err) {
+        Sentry.captureException(err);
+      },
+    },
+  },
   methods: {
-    handleSearchText: debounce(function debouncedSearch(searchText) {
-      const search = searchText.trim();
-      this.searchText = search.length >= MIN_SEARCH_TEXT_LENGTH ? search : '';
-    }, DEFAULT_DEBOUNCE_AND_THROTTLE_MS),
+    requiresDuoAgentPlatform(dashboard) {
+      return dashboard.config?.filters?.scope?.requireDuoAgentPlatform === true;
+    },
   },
 };
 </script>
 <template>
-  <index-layout
-    :heading="__('Analytics dashboards')"
-    :description="
-      s__('AnalyticsDashboards|Keep your teams aligned around the metrics that matter most.')
-    "
-  >
-    <template #actions>
-      <new-dashboard-button />
-    </template>
-    <gl-tabs v-model="activeTabIndex" content-class="gl-p-0">
-      <div class="gl-bg-subtle gl-p-5">
-        <gl-search-box-by-type @input="handleSearchText" />
-      </div>
+  <div>
+    <page-heading :heading="s__('Analytics|GitLab Intelligence')" class="gl-border-b gl-pb-5">
+      <template #description>
+        {{ s__('AnalyticsDashboards|Keep your teams aligned around the metrics that matter most') }}
+      </template>
+    </page-heading>
 
-      <dashboard-list-tab
-        :title="s__('AnalyticsDashboards|All')"
-        :sr-text="s__('AnalyticsDashboards|All available dashboards')"
-        :search="searchText"
-      />
-      <dashboard-list-tab
-        :title="s__('AnalyticsDashboards|Created by me')"
-        :sr-text="s__('AnalyticsDashboards|Dashboards created by me')"
-        scope="USER"
-        :user-id="currentUserId"
-        :search="searchText"
-      />
-      <dashboard-list-tab
-        :title="s__('AnalyticsDashboards|Created by GitLab')"
-        :sr-text="s__('AnalyticsDashboards|Dashboards created by GitLab')"
-        scope="GITLAB"
-        :search="searchText"
-      />
-    </gl-tabs>
-  </index-layout>
+    <intro-banner class="gl-my-5" />
+
+    <gl-skeleton-loader v-if="isLoading" />
+    <gl-alert v-else-if="hasError" variant="danger" :dismissible="false">{{ errorText }}</gl-alert>
+    <dashboards-list v-else-if="hasDashboards" :dashboards="enrichedDashboards" />
+    <empty-state v-else />
+  </div>
 </template>

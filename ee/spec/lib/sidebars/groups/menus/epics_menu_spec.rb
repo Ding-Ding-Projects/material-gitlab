@@ -15,7 +15,7 @@ RSpec.describe Sidebars::Groups::Menus::EpicsMenu, feature_category: :navigation
   let(:menu) { described_class.new(context) }
 
   describe 'Menu Items' do
-    subject { menu.renderable_items }
+    subject(:renderable_items) { menu.renderable_items }
 
     before do
       stub_licensed_features(epics: true)
@@ -23,7 +23,7 @@ RSpec.describe Sidebars::Groups::Menus::EpicsMenu, feature_category: :navigation
 
     describe 'when the user has access to epics' do
       it 'has all the menus' do
-        expect(subject.map(&:item_id)).to include(:epic_list, :boards, :roadmap)
+        expect(renderable_items.map(&:item_id)).to include(:epic_list, :boards, :roadmap)
       end
     end
 
@@ -44,6 +44,12 @@ RSpec.describe Sidebars::Groups::Menus::EpicsMenu, feature_category: :navigation
         super_sidebar_parent: Sidebars::Groups::SuperSidebarMenus::PlanMenu
       }
     end
+  end
+
+  describe '#sprite_icon' do
+    subject { menu.sprite_icon }
+
+    it { is_expected.to eq 'work-item-epic' }
   end
 
   describe '#pill_count_field' do

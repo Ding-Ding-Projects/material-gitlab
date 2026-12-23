@@ -93,6 +93,20 @@ RSpec.describe Issuables::CustomFieldsFinder, feature_category: :team_planning d
       end
     end
 
+    context 'with the ticket type' do
+      let!(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+      let!(:ticket_field) { create(:custom_field, namespace: group, name: 'Ticket field') }
+      let(:params) { { work_item_type_ids: [ticket_type.id] } }
+
+      before do
+        create(:work_item_type_custom_field, custom_field: ticket_field, work_item_type: ticket_type)
+      end
+
+      it 'returns custom fields associated with the ticket type' do
+        expect(custom_fields).to contain_exactly(ticket_field)
+      end
+    end
+
     context 'with an empty array' do
       let(:params) { { work_item_type_ids: [] } }
 

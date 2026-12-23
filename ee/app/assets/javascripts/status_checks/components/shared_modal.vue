@@ -1,9 +1,9 @@
 <script>
-import { GlModal, GlModalDirective } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState } from 'vuex';
+import { GlModal } from '@gitlab/ui';
+import { mapState } from 'pinia';
 import { __ } from '~/locale';
 import { ALL_BRANCHES } from 'ee/vue_shared/components/branches_selector/constants';
+import { useStatusChecks } from '../store';
 import { modalPrimaryActionProps } from '../utils';
 import StatusCheckForm from './status_check_form.vue';
 
@@ -14,9 +14,6 @@ export default {
   components: {
     GlModal,
     StatusCheckForm,
-  },
-  directives: {
-    GlModal: GlModalDirective,
   },
   props: {
     action: {
@@ -44,8 +41,8 @@ export default {
     };
   },
   computed: {
-    ...mapState({
-      projectId: ({ settings }) => settings.projectId,
+    ...mapState(useStatusChecks, {
+      projectId: (store) => store.settings.projectId,
     }),
     primaryActionProps() {
       return modalPrimaryActionProps(this.title, this.submitting);

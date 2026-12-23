@@ -10,7 +10,6 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
   let_it_be(:pipeline2) { create(:ci_pipeline, project: project2) }
   let_it_be(:pipeline3) { create(:ci_pipeline, project: project3) }
 
-  let(:project_ids) { [project1.id] }
   let(:user) { create(:user) }
 
   before do
@@ -19,7 +18,7 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
     user.security_dashboard_projects << [project1, project2, project3]
   end
 
-  subject(:instance_dashboard) { described_class.new(user, project_ids: project_ids) }
+  subject(:instance_dashboard) { described_class.new(user) }
 
   describe '#feature_available?' do
     subject { described_class.new(user).feature_available?(:security_dashboard) }
@@ -167,7 +166,7 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
 
     context 'when the user cannot read all resources' do
       it 'returns only vulnerability_reads from projects on their dashboard that they can read' do
-        expect(subject.vulnerability_reads).to contain_exactly(vulnerability1.vulnerability_read)
+        expect(instance_dashboard.vulnerability_reads).to contain_exactly(vulnerability1.vulnerability_read)
       end
     end
 
@@ -175,7 +174,10 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
       let(:user) { create(:auditor) }
 
       it "returns vulnerability_reads from all projects on the user's dashboard" do
-        expect(subject.vulnerability_reads).to contain_exactly(vulnerability1.vulnerability_read, vulnerability2.vulnerability_read)
+        expect(instance_dashboard.vulnerability_reads).to contain_exactly(
+          vulnerability1.vulnerability_read,
+          vulnerability2.vulnerability_read
+        )
       end
     end
   end
@@ -186,7 +188,7 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
 
     context 'when the user cannot read all resources' do
       it 'returns only vulnerability scanners from projects on their dashboard that they can read' do
-        expect(subject.vulnerability_scanners).to contain_exactly(vulnerability_scanner1)
+        expect(instance_dashboard.vulnerability_scanners).to contain_exactly(vulnerability_scanner1)
       end
     end
 
@@ -194,7 +196,10 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
       let(:user) { create(:auditor) }
 
       it "returns vulnerability scanners from all projects on the user's dashboard" do
-        expect(subject.vulnerability_scanners).to contain_exactly(vulnerability_scanner1, vulnerability_scanner2)
+        expect(instance_dashboard.vulnerability_scanners).to contain_exactly(
+          vulnerability_scanner1,
+          vulnerability_scanner2
+        )
       end
     end
   end
@@ -204,16 +209,21 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
     let_it_be(:vulnerability_historical_statistic_2) { create(:vulnerability_historical_statistic, project: project2) }
 
     context 'when the user cannot read all resources' do
-      it 'returns only vulnerability scanners from projects on their dashboard that they can read' do
-        expect(subject.vulnerability_historical_statistics).to contain_exactly(vulnerability_historical_statistic_1)
+      it 'returns only vulnerability historical statistics from projects on their dashboard that they can read' do
+        expect(instance_dashboard.vulnerability_historical_statistics).to contain_exactly(
+          vulnerability_historical_statistic_1
+        )
       end
     end
 
     context 'when the user can read all resources' do
       let(:user) { create(:auditor) }
 
-      it "returns vulnerability scanners from all projects on the user's dashboard" do
-        expect(subject.vulnerability_historical_statistics).to contain_exactly(vulnerability_historical_statistic_1, vulnerability_historical_statistic_2)
+      it "returns vulnerability historical statistics from all projects on the user's dashboard" do
+        expect(instance_dashboard.vulnerability_historical_statistics).to contain_exactly(
+          vulnerability_historical_statistic_1,
+          vulnerability_historical_statistic_2
+        )
       end
     end
   end
@@ -229,7 +239,7 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
     context 'when instance security dashboard does not have any projects added' do
       let_it_be(:other_user) { create(:user) }
 
-      subject(:instance_dashboard) { described_class.new(other_user, project_ids: []) }
+      subject(:instance_dashboard) { described_class.new(other_user) }
 
       it { expect(instance_dashboard.cluster_agents).to be_empty }
     end
@@ -239,7 +249,7 @@ RSpec.describe InstanceSecurityDashboard, feature_category: :vulnerability_manag
     let(:user) { create(:user) }
 
     it 'returns the full_path of the user' do
-      expect(subject.full_path).to eql(user.full_path)
+      expect(instance_dashboard.full_path).to eql(user.full_path)
     end
   end
 end

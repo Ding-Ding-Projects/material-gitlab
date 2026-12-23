@@ -1,21 +1,25 @@
 <script>
-import { GlCollapsibleListbox, GlDropdownDivider, GlDropdownItem, GlFormInput } from '@gitlab/ui';
+import {
+  GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+  GlFormInput,
+} from '@gitlab/ui';
 import { s__ } from '~/locale';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import { RULE_MODE_SCANNERS } from 'ee/security_orchestration/components/policy_editor/constants';
 import { OPTIONS } from './ci_variable_constants';
 
 export default {
+  name: 'CiVariableSelector',
   i18n: {
-    createKeyLabel: s__('ScanExecutionPolicy|Use a custom key'),
     keyLabel: s__('ScanExecutionPolicy|Key'),
-    selectLabel: s__('ScanExecutionPolicy|Select or Create a Key'),
     valueLabel: s__('ScanExecutionPolicy|Value'),
   },
   components: {
     GlCollapsibleListbox,
-    GlDropdownDivider,
-    GlDropdownItem,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
     GlFormInput,
     SectionLayout,
   },
@@ -84,7 +88,7 @@ export default {
       return OPTIONS[RULE_MODE_SCANNERS[this.scanType]]?.map((s) => ({ text: s, value: s })) || [];
     },
     toggleText() {
-      return this.variable || this.$options.i18n.selectLabel;
+      return this.variable || s__('ScanExecutionPolicy|Select or Create a Key');
     },
   },
   methods: {
@@ -138,10 +142,14 @@ export default {
           @select="selectVariable"
         >
           <template #footer>
-            <gl-dropdown-divider />
-            <gl-dropdown-item class="gl-list-none" @click="handleFooterClick">
-              {{ $options.i18n.createKeyLabel }}
-            </gl-dropdown-item>
+            <gl-collapsible-listbox-footer>
+              <gl-collapsible-listbox-footer-button
+                data-testid="custom-key-button"
+                @click="handleFooterClick"
+              >
+                {{ s__('ScanExecutionPolicy|Use a custom key') }}
+              </gl-collapsible-listbox-footer-button>
+            </gl-collapsible-listbox-footer>
           </template>
         </gl-collapsible-listbox>
         <gl-form-input

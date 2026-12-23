@@ -15,8 +15,8 @@ module Ci
       def execute
         return ServiceResponse.error(message: "Unable to find build") unless @build
 
-        unless @build.project.public?
-          return ServiceResponse.error(message: "Attestation is only enabled for public projects")
+        unless SupplyChain.attest_method_allowed?(@build)
+          return ServiceResponse.error(message: "SIGSTORE attestations are only enabled for public projects")
         end
 
         all_attestations = []

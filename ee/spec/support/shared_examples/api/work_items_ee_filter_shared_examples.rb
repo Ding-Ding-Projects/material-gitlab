@@ -2,6 +2,33 @@
 
 RSpec.shared_examples 'work item listing EE filters' do
   describe 'EE-specific filters' do
+    describe 'array filters above the size limit' do
+      let(:limit) { ::API::Helpers::WorkItems::ListParams::ARRAY_FILTER_LIMIT }
+      let(:too_many) { Array.new(limit + 1) { |i| i + 1 } }
+
+      {
+        'iteration_cadence_id' => -> { { iteration_cadence_id: too_many } },
+        'custom_field' => -> do
+          { custom_field: too_many.map { |id| { custom_field_id: id, selected_option_ids: 1 } } }
+        end,
+        'custom_field[0][selected_option_ids]' => -> do
+          { custom_field: [{ custom_field_id: 1, selected_option_ids: too_many }] }
+        end,
+        'custom_field[0][selected_option_values]' => -> do
+          { custom_field: [{ custom_field_id: 1, selected_option_values: too_many.map(&:to_s) }] }
+        end,
+        'not[health_status_filter]' => -> { { not: { health_status_filter: ['on_track'] * (limit + 1) } } }
+      }.each do |param_name, build_params|
+        it "returns a bad request error for #{param_name}", :aggregate_failures do
+          get api(api_request_path, user), params: instance_exec(&build_params)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error'])
+            .to include("#{param_name} must contain at most #{limit} items")
+        end
+      end
+    end
+
     describe 'custom_field filter' do
       let_it_be(:custom_field, freeze: false) { create(:custom_field, namespace: group) }
       let_it_be(:matching_option, freeze: false) { create(:custom_field_select_option, custom_field: custom_field) }
@@ -47,6 +74,42 @@ RSpec.shared_examples 'work item listing EE filters' do
 
         expect(response).to have_gitlab_http_status(:bad_request)
         expect(json_response['error']).to include('mutually exclusive')
+      end
+
+      it 'rejects a filter without custom_field_id or custom_field_name', :aggregate_failures do
+        get api(api_request_path, user), params: {
+          custom_field: [{ selected_option_ids: matching_option.id.to_s }]
+        }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to include('exactly one parameter must be provided')
+      end
+
+      it 'rejects a filter without selected_option_ids or selected_option_values', :aggregate_failures do
+        get api(api_request_path, user), params: {
+          custom_field: [{ custom_field_id: custom_field.id }]
+        }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to include('exactly one parameter must be provided')
+      end
+
+      it 'rejects a filter with a blank custom_field_id', :aggregate_failures do
+        get api(api_request_path, user), params: {
+          custom_field: [{ custom_field_id: '', selected_option_ids: matching_option.id.to_s }]
+        }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to include('custom_field[0][custom_field_id] is empty')
+      end
+
+      it 'rejects a filter with a blank custom_field_name', :aggregate_failures do
+        get api(api_request_path, user), params: {
+          custom_field: [{ custom_field_name: '', selected_option_ids: matching_option.id.to_s }]
+        }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to include('custom_field[0][custom_field_name] is empty')
       end
     end
 
@@ -148,6 +211,39 @@ RSpec.shared_examples 'work item listing EE filters' do
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response.pluck('id')).to include(other_requirement.id)
         expect(json_response.pluck('id')).not_to include(requirement_work_item.id)
+      end
+    end
+
+    describe 'progress_widget filter' do
+      let_it_be(:low_progress_item, freeze: false) { create(:work_item, :objective, project: project) }
+      let_it_be(:high_progress_item, freeze: false) { create(:work_item, :objective, project: project) }
+
+      before do
+        stub_licensed_features(epics: true, okrs: true)
+        create(:progress, work_item: low_progress_item, progress: 20)
+        create(:progress, work_item: high_progress_item, progress: 80)
+      end
+
+      it 'filters by progress range', :aggregate_failures do
+        get api(api_request_path, user), params: {
+          progress_widget: { greater_than_or_equal_to: 50, less_than_or_equal_to: 100 },
+          include_descendants: true
+        }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(high_progress_item.id)
+      end
+
+      it 'rejects a filter without bounds', :aggregate_failures do
+        get api(api_request_path, user), params: { progress_widget: { foo: 1 } }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+
+      it 'rejects a value out of range', :aggregate_failures do
+        get api(api_request_path, user), params: { progress_widget: { greater_than_or_equal_to: 101 } }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
       end
     end
   end

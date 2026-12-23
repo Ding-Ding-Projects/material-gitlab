@@ -49,21 +49,25 @@ describe('Role selector', () => {
       expect(description.find('span').classes('gl-text-subtle')).toBe(true);
     });
 
-    it('does not show description when custom role has no description', () => {
+    it('does not show a description for a custom role without one', () => {
       expect(findRoleDescription('role-custom-102').exists()).toBe(false);
     });
   });
 
   describe('manage roles link', () => {
-    it('shows manage role link when there is a manageMemberRolesPath', () => {
+    it('shows manage role link if there is a manageMemberRolesPath', () => {
       expect(findDropdown().props('resetButtonLabel')).toBe('Manage roles');
     });
 
-    it('opens manageMemberRolesPath in a new tab when the link is clicked', () => {
-      findDropdown().vm.$emit('reset');
+    describe('when the link is clicked', () => {
+      beforeEach(() => {
+        findDropdown().vm.$emit('reset');
+      });
 
-      expect(visitUrl).toHaveBeenCalledTimes(1);
-      expect(visitUrl).toHaveBeenCalledWith('path');
+      it('opens manageMemberRolesPath in a new tab', () => {
+        expect(visitUrl).toHaveBeenCalledTimes(1);
+        expect(visitUrl).toHaveBeenCalledWith('path');
+      });
     });
   });
 });

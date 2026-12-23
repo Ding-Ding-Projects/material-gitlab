@@ -31,6 +31,16 @@ RSpec.describe PackageMetadata::Ingestion::Advisory::AdvisoryIngestionTask, feat
           .to('updated advisory title')
       end
 
+      it 'stores the CVSS vectors' do
+        execute
+
+        expect(existing_advisory.reload).to have_attributes(
+          cvss_v2: have_attributes(vector: import_data.first.cvss_v2),
+          cvss_v3: have_attributes(vector: import_data.first.cvss_v3),
+          cvss_v4: have_attributes(vector: import_data.first.cvss_v4)
+        )
+      end
+
       it 'returns the advisory database id values as a map' do
         actual_advisory_map = execute
         expected_advisory_map = {}

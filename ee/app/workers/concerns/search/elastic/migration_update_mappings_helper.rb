@@ -20,11 +20,21 @@ module Search
 
         mappings = helper.get_mapping(index_name: index_name)
 
-        # Check if mappings include all new_mappings
-        new_mappings.keys.map(&:to_s).to_set.subset?(mappings.keys.to_set)
+        mapped?(new_mappings, mappings)
       end
 
       private
+
+      # @note Recurses into `properties` so that a sub-field added to an already mapped object is checked too.
+      def mapped?(expected, actual)
+        expected.all? do |name, definition|
+          current = actual[name.to_s]
+          next false unless current
+
+          properties = definition.with_indifferent_access[:properties]
+          properties.blank? || mapped?(properties, current['properties'] || {})
+        end
+      end
 
       def new_mappings
         raise NotImplementedError

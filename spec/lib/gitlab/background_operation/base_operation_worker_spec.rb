@@ -224,6 +224,28 @@ RSpec.describe Gitlab::BackgroundOperation::BaseOperationWorker, feature_categor
     end
   end
 
+  describe '.tables_to_check_for_vacuum' do
+    context 'when not specified' do
+      let(:job_class) { Class.new(described_class) }
+
+      it 'returns no health context tables' do
+        expect(job_class.health_context_tables).to be_empty
+      end
+    end
+
+    context 'when specified' do
+      let(:job_class) do
+        Class.new(described_class) do
+          tables_to_check_for_vacuum :foo, 'bar'
+        end
+      end
+
+      it 'returns the tables as strings' do
+        expect(job_class.health_context_tables).to match_array(%w[foo bar])
+      end
+    end
+  end
+
   describe '#perform' do
     let(:job_class) { Class.new(described_class) }
 

@@ -11,6 +11,7 @@ module EE
         super
 
         @license = License.current
+        @credits_only_license = @license&.credits_only?
       end
     end
   end

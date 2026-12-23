@@ -1,4 +1,4 @@
-- return if license&.paid? || ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+- return if license&.paid? || credits_only || ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
 
 .gl-mb-6.gl-mt-5.gl-flex.gl-flex-col{ class: "md:gl-flex-row" }
   .gl-border.gl-flex.gl-flex-1.gl-flex-col.gl-justify-between.gl-rounded-t-lg.gl-bg-default.gl-p-6{ class: "md:gl-rounded-l-lg md:gl-rounded-r-none" }

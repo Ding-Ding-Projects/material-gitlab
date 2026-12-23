@@ -11,6 +11,10 @@ module EE
           def wiki_resource_kinds
             [:groups, *super]
           end
+
+          def wiki_resource_tier(kind)
+            kind == :groups ? :premium : super
+          end
         end
 
         override :find_container

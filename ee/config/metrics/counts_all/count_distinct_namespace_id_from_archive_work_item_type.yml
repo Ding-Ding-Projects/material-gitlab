@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.count_distinct_namespace_id_from_archive_work_item_type
 description: Count of unique namespaces where custom work item types were archived or unarchived
-product_group: project_management
+product_group: work_items
 product_categories:
 - team_planning
 performance_indicator_type: []

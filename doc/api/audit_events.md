@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to retrieve GitLab audit events for instances, groups, and projects.
 title: Audit events API
 ---
@@ -12,6 +12,9 @@ title: Audit events API
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
+
+The `event_name` response attribute contains the [audit event type](../user/compliance/audit_event_types.md).
+Its value is `null` for events that GitLab recorded without an event type.
 
 ## Instance audit events
 
@@ -25,6 +28,9 @@ title: Audit events API
 Use this API to retrieve [instance audit events](../administration/compliance/audit_event_reports.md).
 
 To retrieve audit events using the API, you must [authenticate yourself](rest/authentication.md) as an Administrator.
+
+Requests to this API are subject to a
+[configurable per-user rate limit](../administration/settings/rate-limit-on-audit-events-api.md).
 
 ### List all instance audit events
 
@@ -66,6 +72,7 @@ Example response:
     "author_id": 1,
     "entity_id": 6,
     "entity_type": "Project",
+    "event_name": "project_archived",
     "details": {
       "custom_message": "Project archived",
       "author_name": "Administrator",
@@ -83,6 +90,7 @@ Example response:
     "author_id": 1,
     "entity_id": 60,
     "entity_type": "Group",
+    "event_name": null,
     "details": {
       "add": "group",
       "author_name": "Administrator",
@@ -100,6 +108,7 @@ Example response:
     "author_id": 51,
     "entity_id": 51,
     "entity_type": "User",
+    "event_name": "user_email_address_updated",
     "details": {
       "change": "email address",
       "from": "hello@flightjs.com",
@@ -119,6 +128,7 @@ Example response:
     "author_id": 43,
     "entity_id": 1,
     "entity_type": "Gitlab::Audit::InstanceScope",
+    "event_name": "audit_events_streaming_instance_headers_create",
     "details": {
       "author_name": "Administrator",
       "author_class": "User",
@@ -129,14 +139,7 @@ Example response:
       "ip_address": "127.0.0.1",
       "entity_path": "gitlab_instance"
     },
-    "ip_address": "127.0.0.1",
-    "author_name": "Administrator",
-    "entity_path": "gitlab_instance",
-    "target_details": "unknown",
-    "created_at": "2023-08-01T11:29:44.764Z",
-    "target_type": "AuditEvents::Streaming::InstanceHeader",
-    "target_id": 32,
-    "event_type": "audit_events_streaming_instance_headers_create"
+    "created_at": "2023-08-01T11:29:44.764Z"
   }
 ]
 ```
@@ -167,6 +170,7 @@ Example response:
   "author_id": 1,
   "entity_id": 6,
   "entity_type": "Project",
+  "event_name": "project_archived",
   "details": {
     "custom_message": "Project archived",
     "author_name": "Administrator",
@@ -189,6 +193,9 @@ A user with:
 
 - The Owner role can retrieve group audit events of all users.
 - The Developer or Maintainer role is limited to group audit events based on their individual actions.
+
+Requests to this API are subject to a
+[configurable per-user, per-group rate limit](../administration/settings/rate-limit-on-audit-events-api.md).
 
 > [!warning]
 > Offset-based pagination was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/186194) in GitLab 17.8
@@ -232,6 +239,7 @@ Example response:
     "author_id": 1,
     "entity_id": 60,
     "entity_type": "Group",
+    "event_name": "group_deletion_marked",
     "details": {
       "custom_message": "Group marked for deletion",
       "author_name": "Administrator",
@@ -249,6 +257,7 @@ Example response:
     "author_id": 1,
     "entity_id": 60,
     "entity_type": "Group",
+    "event_name": null,
     "details": {
       "add": "group",
       "author_name": "Administrator",
@@ -291,6 +300,7 @@ Example response:
   "author_id": 1,
   "entity_id": 60,
   "entity_type": "Group",
+  "event_name": "group_deletion_marked",
   "details": {
     "custom_message": "Group marked for deletion",
     "author_name": "Administrator",
@@ -311,6 +321,9 @@ Use this API to retrieve [project audit events](../user/compliance/audit_events.
 
 A user with a Maintainer role (or above) can retrieve project audit events of all users.
 A user with a Developer role is limited to project audit events based on their individual actions.
+
+Requests to this API are subject to a
+[configurable per-user, per-project rate limit](../administration/settings/rate-limit-on-audit-events-api.md).
 
 ### List all project audit events
 
@@ -351,6 +364,7 @@ Example response:
     "author_id": 1,
     "entity_id": 7,
     "entity_type": "Project",
+    "event_name": "project_merge_requests_disable_committers_approval_updated",
     "details": {
         "change": "prevent merge request approval from committers",
         "from": "",
@@ -370,6 +384,7 @@ Example response:
       "author_id": 1,
       "entity_id": 7,
       "entity_type": "Project",
+      "event_name": "project_merge_requests_author_approval_updated",
       "details": {
           "change": "prevent merge request approval from authors",
           "from": "false",
@@ -414,6 +429,7 @@ Example response:
   "author_id": 1,
   "entity_id": 7,
   "entity_type": "Project",
+  "event_name": "project_merge_requests_disable_committers_approval_updated",
   "details": {
       "change": "prevent merge request approval from committers",
       "from": "",

@@ -1,22 +1,21 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { DESIGN_MARK_APP_START, DESIGN_MEASURE_BEFORE_APP } from '~/performance/constants';
 import { performanceMarkAndMeasure } from '~/performance/utils';
 import { addShortcutsExtension } from '~/behaviors/shortcuts';
 import ShortcutsNavigation from '~/behaviors/shortcuts/shortcuts_navigation';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { apolloProvider } from '~/graphql_shared/issuable_client';
 import App from './components/app.vue';
 import WorkItemBreadcrumb from './components/work_item_breadcrumb.vue';
 import activeDiscussionQuery from './components/design_management/graphql/client/active_design_discussion.query.graphql';
-import workItemsGroupByVisibleGroupsQuery from './board/grouping/graphql/client/visible_groups.query.graphql';
-import { SHOW_ALL_GROUPS } from './board/grouping/visibility';
 import { createRouter } from './router';
 
 Vue.use(VueApollo);
 
-export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
+export const initWorkItemsRoot = ({ workItemType } = {}) => {
   const el = document.querySelector('#js-work-items');
 
   if (!el) {
@@ -29,8 +28,6 @@ export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
     fullPath,
     defaultBranch,
     routerPath,
-    // group work items list
-    isGroupIssuesList,
     // service desk list
     isServiceDeskEnabled,
     isServiceDeskSupported,
@@ -55,12 +52,7 @@ export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
     },
   });
 
-  apolloProvider.clients.defaultClient.cache.writeQuery({
-    query: workItemsGroupByVisibleGroupsQuery,
-    data: { workItemsGroupByVisibleGroups: SHOW_ALL_GROUPS },
-  });
-
-  return new Vue({
+  const app = initVueApp({
     el,
     name: 'WorkItemsRoot',
     router,
@@ -68,8 +60,6 @@ export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
     provide: {
       fullPath,
       workItemType,
-      // group work items list
-      isGroupIssuesList: parseBoolean(isGroupIssuesList),
       // service desk list
       isServiceDeskEnabled: parseBoolean(isServiceDeskEnabled),
       isServiceDeskSupported: parseBoolean(isServiceDeskSupported),
@@ -78,23 +68,20 @@ export const initWorkItemsRoot = ({ workItemType, withTabs } = {}) => {
       serviceDeskHelpPath,
       serviceDeskSettingsPath,
     },
-    mounted() {
-      performanceMarkAndMeasure({
-        mark: DESIGN_MARK_APP_START,
-        measures: [
-          {
-            name: DESIGN_MEASURE_BEFORE_APP,
-          },
-        ],
-      });
-    },
-    render(createElement) {
-      return createElement(App, {
-        props: {
-          rootPageFullPath: fullPath,
-          withTabs,
-        },
-      });
+    component: App,
+    props: {
+      rootPageFullPath: fullPath,
     },
   });
+
+  performanceMarkAndMeasure({
+    mark: DESIGN_MARK_APP_START,
+    measures: [
+      {
+        name: DESIGN_MEASURE_BEFORE_APP,
+      },
+    ],
+  });
+
+  return app;
 };

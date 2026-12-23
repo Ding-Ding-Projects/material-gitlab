@@ -10,15 +10,10 @@ FactoryBot.define do
     expected_user_behavior { 'Users authenticate with email and password' }
 
     trait :with_security_context do
-      # Security context requires the component to exist first (FK constraint)
-      # rubocop:disable RSpec/FactoryBot/StrategyInCallback -- requires parent record
-      after(:create) do |component, _evaluator|
-        create(:security_ascp_security_context,
-          component: component,
-          project: component.project,
-          scan: component.scan)
+      security_context do
+        association(:security_ascp_security_context,
+          strategy: :build, component: instance, project: project, scan: scan)
       end
-      # rubocop:enable RSpec/FactoryBot/StrategyInCallback
     end
   end
 end

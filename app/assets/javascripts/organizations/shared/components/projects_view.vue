@@ -5,9 +5,13 @@ import { s__ } from '~/locale';
 import ProjectsList from '~/vue_shared/components/projects_list/projects_list.vue';
 import { DEFAULT_PER_PAGE } from '~/api';
 import { createAlert } from '~/alert';
-import { timestampType, formatProjects } from '~/organizations/shared/utils';
+import { timestampType } from '~/organizations/shared/utils';
+import { formatGraphQLProjects } from '~/vue_shared/components/projects_list/formatter';
+import { editProjectPath } from '~/lib/utils/path_helpers/project';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { SORT_ITEM_NAME, SORT_DIRECTION_ASC } from '../constants';
 import projectsQuery from '../graphql/queries/projects.query.graphql';
+import projectsWithLinkedGroupQuery from '../graphql/queries/projects_with_linked_group.query.graphql';
 import NewProjectButton from './new_project_button.vue';
 import GroupsAndProjectsEmptyState from './groups_and_projects_empty_state.vue';
 
@@ -15,12 +19,6 @@ export default {
   name: 'ProjectsView',
   projectsEmptyStateSvgPath,
   i18n: {
-    errorMessage: s__(
-      'Organization|An error occurred loading the projects. Please refresh the page to try again.',
-    ),
-    deleteErrorMessage: s__(
-      'Organization|An error occurred deleting the project. Please refresh the page to try again.',
-    ),
     emptyState: {
       title: s__("Organization|You don't have any projects yet."),
       description: s__(
@@ -35,6 +33,7 @@ export default {
     NewProjectButton,
     GroupsAndProjectsEmptyState,
   },
+  mixins: [glFeatureFlagsMixin()],
   inject: {
     organizationGid: {},
   },
@@ -88,7 +87,9 @@ export default {
   },
   apollo: {
     projects: {
-      query: projectsQuery,
+      query() {
+        return this.glFeatures.orgLinkedGroup ? projectsWithLinkedGroupQuery : projectsQuery;
+      },
       variables() {
         return {
           id: this.organizationGid,
@@ -103,12 +104,20 @@ export default {
         },
       }) {
         return {
-          nodes: formatProjects(nodes),
+          nodes: formatGraphQLProjects(nodes, (project) => ({
+            editPath: editProjectPath(project.fullPath),
+          })),
           pageInfo,
         };
       },
       error(error) {
-        createAlert({ message: this.$options.i18n.errorMessage, error, captureError: true });
+        createAlert({
+          message: s__(
+            'Organization|An error occurred loading the projects. Please refresh the page to try again.',
+          ),
+          error,
+          captureError: true,
+        });
       },
     },
   },

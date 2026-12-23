@@ -4,22 +4,28 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::UsageDataMetrics, :with_license, feature_category: :service_ping do
   describe '.uncached_data' do
-    subject { described_class.uncached_data }
+    def build_uncached_data
+      RSpec::Mocks.with_temporary_scope do
+        allow_next_instance_of(Gitlab::Database::BatchCounter) do |batch_counter|
+          allow(batch_counter).to receive(:transaction_open?).and_return(false)
+        end
+
+        allow_next_instance_of(Gitlab::Database::BatchAverageCounter) do |instance|
+          allow(instance).to receive(:transaction_open?).and_return(false)
+        end
+
+        described_class.uncached_data
+      end
+    end
+
+    let_it_be(:uncached_data) { build_uncached_data }
+
+    subject { uncached_data }
 
     around do |example|
       described_class.instance_variable_set(:@definitions, nil)
       example.run
       described_class.instance_variable_set(:@definitions, nil)
-    end
-
-    before do
-      allow_next_instance_of(Gitlab::Database::BatchCounter) do |batch_counter|
-        allow(batch_counter).to receive(:transaction_open?).and_return(false)
-      end
-
-      allow_next_instance_of(Gitlab::Database::BatchAverageCounter) do |instance|
-        allow(instance).to receive(:transaction_open?).and_return(false)
-      end
     end
 
     context 'with instrumentation_class' do

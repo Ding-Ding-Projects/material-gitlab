@@ -7,11 +7,12 @@ RSpec.describe '(Group|Project|Organization).analytics.duoUsageEvents', :click_h
   include ClickHouseHelpers
 
   let_it_be(:organization) { create(:organization, :public) }
-  let_it_be(:group) { create(:group, organization: organization) }
+  let_it_be(:parent_group) { create(:group, organization: organization) }
+  let_it_be(:group) { create(:group, parent: parent_group, organization: organization) }
   let_it_be(:group2) { create(:group, organization: organization) }
   let_it_be(:project1) { create(:project, group: group) }
   let_it_be(:project2) { create(:project, group: group2) }
-  let_it_be(:current_user) { create(:user, reporter_of: [group, group2]) }
+  let_it_be(:current_user) { create(:user, organization: organization, reporter_of: [group, group2]) }
   let_it_be(:guest) { create(:user, guest_of: [group, group2]) }
 
   let_it_be(:user1) { create(:user) }
@@ -56,13 +57,12 @@ RSpec.describe '(Group|Project|Organization).analytics.duoUsageEvents', :click_h
     QUERY
   end
 
-  # Builds a single row for the ai_usage_events ClickHouse fixture.
   def event_row(user:, event:, timestamp:, project: project1)
     {
       user_id: user.id,
       event: event,
       timestamp: timestamp,
-      namespace_path: project.project_namespace.traversal_path(with_organization: false),
+      traversal_path: project.project_namespace.traversal_path(with_organization: true),
       extras: '{}'
     }
   end
@@ -78,6 +78,7 @@ RSpec.describe '(Group|Project|Organization).analytics.duoUsageEvents', :click_h
   end
 
   before do
+    stub_feature_flags(aggregation_engine_request_limits: false)
     stub_licensed_features(ai_analytics: true)
     allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
 
@@ -401,6 +402,127 @@ RSpec.describe '(Group|Project|Organization).analytics.duoUsageEvents', :click_h
         expect(aggregated_data).to be_nil
       end
     end
+
+    context 'when counting by event within a single query' do
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                duoUsageEvents#{field_arguments} {
+                  aggregated {
+                    nodes {
+                      totalCount
+                      chatCount: totalCount(event: "request_duo_chat_response")
+                      chatOrShownCount: totalCount(
+                        event: ["request_duo_chat_response", "code_suggestion_shown_in_ide"]
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      it 'returns total and per-event counts from a single field', :aggregate_failures do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+
+        expect(aggregated_data['nodes']).to eq([{
+          'totalCount' => 5,
+          'chatCount' => 2,
+          'chatOrShownCount' => 4
+        }])
+      end
+
+      context 'when the event is not a known event name' do
+        let(:query) do
+          <<~QUERY
+            query {
+              #{resource_query} {
+                analytics {
+                  duoUsageEvents#{field_arguments} {
+                    aggregated {
+                      nodes {
+                        totalCount(event: "nonexistent")
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          QUERY
+        end
+
+        it 'returns an error' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_errors).to match(
+            [hash_including(
+              'message' => a_string_matching(/Invalid values for parameter `event` of `total_count`: nonexistent/)
+            )]
+          )
+        end
+      end
+
+      context 'when the event list is empty' do
+        let(:query) do
+          <<~QUERY
+            query {
+              #{resource_query} {
+                analytics {
+                  duoUsageEvents#{field_arguments} {
+                    aggregated {
+                      nodes {
+                        totalCount(event: [])
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          QUERY
+        end
+
+        it 'returns an error instead of the unfiltered total' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_errors).to match(
+            [hash_including('message' => a_string_matching(/Parameter `event` of `\w+` is required/))]
+          )
+        end
+      end
+
+      context 'when the event list has duplicates' do
+        let(:query) do
+          <<~QUERY
+            query {
+              #{resource_query} {
+                analytics {
+                  duoUsageEvents#{field_arguments} {
+                    aggregated {
+                      nodes {
+                        totalCount(event: ["request_duo_chat_response", "request_duo_chat_response"])
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          QUERY
+        end
+
+        it 'counts the repeated event once' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(aggregated_data['nodes']).to eq([{ 'totalCount' => 2 }])
+        end
+      end
+    end
   end
 
   context 'for group' do
@@ -411,6 +533,103 @@ RSpec.describe '(Group|Project|Organization).analytics.duoUsageEvents', :click_h
 
     it_behaves_like 'duoUsageEvents query'
     it_behaves_like 'reports inaccessible sources'
+    it_behaves_like 'an aggregation engine that does not require Siphon' do
+      let(:siphon_query) { minimal_query }
+    end
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :duo_usage_events, :read_pro_ai_analytics, :read_group do
+      let(:boundary_object) { group }
+      let(:engine_query) { minimal_query }
+    end
+
+    context 'when grouping by group' do
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:subgroup_project) { create(:project, group: subgroup) }
+
+      let(:events_data) do
+        [
+          event_row(user: user1, event: chat_event, timestamp: 12.days.ago),
+          event_row(user: user2, event: chat_event, timestamp: 10.days.ago, project: subgroup_project),
+          event_row(user: user3, event: code_suggestion_event, timestamp: 8.days.ago, project: subgroup_project)
+        ]
+      end
+
+      let(:nodes) { graphql_data.dig(query_type, 'analytics', 'duoUsageEvents', 'aggregated', 'nodes') }
+
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                duoUsageEvents#{field_arguments} {
+                  aggregated {
+                    nodes {
+                      dimensions {
+                        group(depth: #{subgroup.traversal_ids.size}) { id fullPath }
+                      }
+                      usersCount
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      it 'returns distinct users per subgroup, with a null group for events tracked in projects at that depth' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(nodes).to match_array([
+          {
+            'dimensions' => { 'group' => { 'id' => subgroup.to_global_id.to_s, 'fullPath' => subgroup.full_path } },
+            'usersCount' => 2
+          },
+          { 'dimensions' => { 'group' => nil }, 'usersCount' => 1 }
+        ])
+      end
+
+      it 'does not run policy or route queries per group' do
+        # The first request warms request-independent caches, so it is not a fair baseline.
+        post_graphql(query, current_user: current_user)
+        control = ActiveRecord::QueryRecorder.new { post_graphql(query, current_user: current_user) }
+
+        subgroups = create_list(:group, 2, :private, parent: group)
+        clickhouse_fixture(:ai_usage_events, subgroups.map do |subgroup|
+          event_row(user: user1, event: chat_event, timestamp: 6.days.ago, project: create(:project, group: subgroup))
+        end)
+
+        expect { post_graphql(query, current_user: current_user) }.not_to exceed_query_limit(control)
+      end
+    end
+
+    context 'when filtering by the Global ID of an ancestor group' do
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                duoUsageEvents#{field_arguments(%(groupId: ["#{parent_group.to_global_id}"]))} {
+                  aggregated {
+                    nodes { totalCount usersCount }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      it 'returns the unfiltered counts, since every event in scope is inside the ancestor subtree' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data.dig(query_type, 'analytics', 'duoUsageEvents', 'aggregated', 'nodes'))
+          .to match_array([{ 'totalCount' => 5, 'usersCount' => 3 }])
+      end
+    end
   end
 
   context 'for project' do
@@ -421,6 +640,12 @@ RSpec.describe '(Group|Project|Organization).analytics.duoUsageEvents', :click_h
 
     it_behaves_like 'duoUsageEvents query'
     it_behaves_like 'reports inaccessible sources'
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :duo_usage_events, :read_pro_ai_analytics, :read_project do
+      let(:boundary_object) { project1 }
+      let(:engine_query) { minimal_query }
+    end
   end
 
   context 'for organization' do
@@ -442,6 +667,32 @@ RSpec.describe '(Group|Project|Organization).analytics.duoUsageEvents', :click_h
         expect(graphql_data.dig(query_type, 'analytics', 'duoUsageEvents', 'aggregated', 'nodes'))
           .to eq([{ 'totalCount' => 6 }])
       end
+
+      context 'when filtering by group Global ID' do
+        let(:query) do
+          <<~QUERY
+            query {
+              #{resource_query} {
+                analytics {
+                  duoUsageEvents#{field_arguments(%(groupId: ["#{group2.to_global_id}"]))} {
+                    aggregated {
+                      nodes { totalCount usersCount }
+                    }
+                  }
+                }
+              }
+            }
+          QUERY
+        end
+
+        it 'returns only events tracked in the group or its descendants' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data.dig(query_type, 'analytics', 'duoUsageEvents', 'aggregated', 'nodes'))
+            .to match_array([{ 'totalCount' => 1, 'usersCount' => 1 }])
+        end
+      end
     end
 
     context 'when requesting a mix of groups and projects' do
@@ -460,6 +711,63 @@ RSpec.describe '(Group|Project|Organization).analytics.duoUsageEvents', :click_h
         expect(graphql_errors).to be_nil
         expect(graphql_data.dig(query_type, 'analytics', 'duoUsageEvents', 'aggregated', 'nodes'))
           .to eq([{ 'totalCount' => 6 }])
+      end
+    end
+  end
+
+  describe 'negative filters' do
+    using RSpec::Parameterized::TableSyntax
+
+    def negative_filter_query(filters)
+      <<~QUERY
+        query {
+          group(fullPath: "#{group.full_path}") {
+            analytics {
+              duoUsageEvents(#{filters}) {
+                aggregated {
+                  nodes { totalCount }
+                }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    it 'excludes the given event' do
+      post_graphql(
+        negative_filter_query('eventNot: ["request_duo_chat_response"]'),
+        current_user: current_user
+      )
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('group', 'analytics', 'duoUsageEvents', 'aggregated', 'nodes'))
+        .to eq([{ 'totalCount' => 3 }])
+    end
+
+    it 'excludes the given user' do
+      post_graphql(
+        negative_filter_query(%(userIdNot: ["#{user1.to_global_id}"])),
+        current_user: current_user
+      )
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('group', 'analytics', 'duoUsageEvents', 'aggregated', 'nodes'))
+        .to eq([{ 'totalCount' => 3 }])
+    end
+
+    where(:filter, :identifier) do
+      'event'    | 'event'
+      'eventNot' | 'event_not'
+    end
+
+    with_them do
+      it 'returns an error for an unrecognized event' do
+        post_graphql(negative_filter_query(%(#{filter}: ["typo"])), current_user: current_user)
+
+        expect(graphql_errors).to match(
+          [hash_including('message' => a_string_including("Invalid values for filter `#{identifier}`: typo"))]
+        )
       end
     end
   end

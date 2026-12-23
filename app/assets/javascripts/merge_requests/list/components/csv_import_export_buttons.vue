@@ -33,10 +33,10 @@ export default {
     },
   },
   props: {
-    exportCsvPath: {
-      type: String,
+    exportVariables: {
+      type: Object,
       required: false,
-      default: '',
+      default: () => ({}),
     },
     issuableCount: {
       type: Number,
@@ -94,7 +94,7 @@ export default {
     <csv-export-modal
       v-if="showExportButton"
       :modal-id="exportModalId"
-      :export-csv-path="exportCsvPath"
+      :export-variables="exportVariables"
       :issuable-count="issuableCount"
     />
     <csv-import-modal v-if="showImportButton" :modal-id="importModalId" />

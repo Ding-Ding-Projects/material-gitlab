@@ -4,8 +4,11 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::DestroyBlockService, feature_category: :code_review_workflow do
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
-  let_it_be(:blocking_merge_request) { create(:merge_request, :unique_branches, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
+  let_it_be(:blocking_merge_request) do
+    create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project)
+  end
+
   let_it_be_with_refind(:block) do
     create(:merge_request_block,
       blocking_merge_request: blocking_merge_request,

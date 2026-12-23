@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Doctor::ResetTokens, feature_category: :fleet_visibility do
-  let(:logger) { instance_double('Logger') }
+  let(:logger) { instance_double(Logger) }
   let(:model_names) { %w[Project Group] }
   let(:token_names) { %w[runners_token] }
   let(:dry_run) { false }

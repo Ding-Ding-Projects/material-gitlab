@@ -3,38 +3,43 @@
 module API
   module WorkItems
     class LinkedResources < ::API::Base
-      include PaginationParams
+      include APIGuard
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       before { authenticate! }
+      before { check_work_item_rest_api_feature_flag! }
 
       feature_category :portfolio_management
       urgency :low
 
+      helpers ::API::Helpers::WorkItems::Authorization
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
 
       helpers do
         def render_linked_resources_for(parent_work_item)
-          check_work_item_rest_api_feature_flag!
-          authorize! :read_work_item, parent_work_item
+          authorize_work_item_feature!(parent_work_item)
+          check_pagination_param!
 
           widget = parent_work_item.get_widget(:linked_resources)
           resources = widget ? widget.zoom_meetings : ZoomMeeting.none
 
-          present paginate(resources), with: ::API::Entities::WorkItems::LinkedResource
+          present paginate_with_offset_cursor(resources.order_id_asc), with: ::API::Entities::WorkItems::LinkedResource
         end
       end
 
       resource :namespaces do
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded full path of the namespace'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
         end
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked resources of a work item.' do
-            detail 'Get a paginated list of resources linked to a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of resources linked to a work item in a namespace. ' \
               'Project and group namespaces are supported.'
-            hidden true
             success ::API::Entities::WorkItems::LinkedResource
             failure FAILURE_RESPONSES
             is_array true
@@ -42,20 +47,15 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
-            boundaries: [{ boundary_type: :group }, { boundary_type: :project }],
-            job_token_policies: :read_work_items
+            boundary: -> { namespace_path_boundary },
+            boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
           get ':work_item_iid/linked_resources' do
-            namespace = find_namespace_by_path!(params[:id].to_s, allow_project_namespaces: true)
-            not_found!('Namespace') if namespace.is_a?(::Namespaces::UserNamespace)
-            resource_parent = namespace.is_a?(::Namespaces::ProjectNamespace) ? namespace.project : namespace
-
-            parent_work_item = find_work_item_by_iid(resource_parent, params[:work_item_iid])
-            not_found!('Work Item') unless parent_work_item
+            parent_work_item = work_item_for_namespace!(params[:id], params[:work_item_iid])
 
             render_linked_resources_for(parent_work_item)
           end
@@ -69,8 +69,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked resources of a work item in a project.' do
-            detail 'Get a paginated list of resources linked to a work item in a project.'
-            hidden true
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of resources linked to a work item in a project.'
             success ::API::Entities::WorkItems::LinkedResource
             failure FAILURE_RESPONSES
             is_array true
@@ -78,18 +78,15 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project,
-            job_token_policies: :read_work_items
+            boundary_param: :id
           get ':work_item_iid/linked_resources' do
-            project = find_project!(params[:id])
-
-            parent_work_item = find_work_item_by_iid(project, params[:work_item_iid])
-            not_found!('Work Item') unless parent_work_item
+            parent_work_item = work_item_for!(user_project, params[:work_item_iid])
 
             render_linked_resources_for(parent_work_item)
           end
@@ -103,8 +100,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List linked resources of a work item in a group.' do
-            detail 'Get a paginated list of resources linked to a work item in a group.'
-            hidden true
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of resources linked to a work item in a group.'
             success ::API::Entities::WorkItems::LinkedResource
             failure FAILURE_RESPONSES
             is_array true
@@ -112,17 +109,15 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           get ':work_item_iid/linked_resources' do
-            group = find_group!(params[:id])
-
-            parent_work_item = find_work_item_by_iid(group, params[:work_item_iid])
-            not_found!('Work Item') unless parent_work_item
+            parent_work_item = work_item_for!(find_group!(params[:id]), params[:work_item_iid])
 
             render_linked_resources_for(parent_work_item)
           end

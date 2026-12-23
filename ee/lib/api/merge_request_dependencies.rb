@@ -13,18 +13,25 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all dependencies for a merge request' do
-        detail 'List all merge request dependencies for a specified merge request.'
+        detail 'List all merge request dependencies for a specified merge request. Dependencies must be resolved ' \
+          'before the merge request can merge. If the user does not have access to a blocking merge request, the ' \
+          '`blocking_merge_request` attribute is not returned.'
         success ::API::Entities::MergeRequestDependency
         tags %w[merge_requests]
         is_array true
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
 
       params do
-        requires :merge_request_iid, type: Integer, desc: 'The internal ID of the merge request'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_merge_request_dependency, boundary_type: :project
@@ -36,12 +43,18 @@ module API
       end
 
       params do
-        requires :merge_request_iid, type: Integer, desc: 'The internal ID of the merge request'
-        requires :block_id, type: Integer, desc: 'The ID of the merge request dependency'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
+        requires :block_id, type: Integer, desc: 'ID of the merge request block.'
       end
       desc 'Retrieve a merge request dependency' do
         detail 'Retrieves a specified merge request dependency.'
+        success ::API::Entities::MergeRequestDependency
         tags %w[merge_requests]
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       route_setting :authorization, permissions: :read_merge_request_dependency, boundary_type: :project
       get ":id/merge_requests/:merge_request_iid/blocks/:block_id", urgency: :low do
@@ -52,13 +65,18 @@ module API
       end
 
       params do
-        requires :merge_request_iid, type: Integer, desc: 'The internal ID of the merge request'
-        requires :block_id, type: Integer, desc: 'The ID of the merge request dependency'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
+        requires :block_id, type: Integer, desc: 'ID of the merge request block.'
       end
       desc 'Remove a merge request dependency' do
         detail 'Removes a merge request dependency.'
         success code: 204, message: 'Resource deleted'
         tags %w[merge_requests]
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       route_setting :authorization, permissions: :delete_merge_request_dependency, boundary_type: :project
       delete ":id/merge_requests/:merge_request_iid/blocks/:block_id", urgency: :low do
@@ -77,19 +95,30 @@ module API
       end
 
       params do
-        requires :merge_request_iid, type: Integer, desc: 'The internal IID of the blocked merge request'
-        optional :blocking_merge_request_id, type: Integer, desc: 'The global ID of the blocking merge request'
-        optional :blocking_merge_request_iid, type: Integer, desc: 'The IID of the blocking merge request'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request to be blocked.'
+        optional :blocking_merge_request_id, type: Integer, desc: 'Global ID of the blocking merge request. Required ' \
+                                                              'if `blocking_merge_request_iid` is not provided.'
+        optional :blocking_merge_request_iid, type: Integer, desc: 'Internal ID of the blocking merge request. ' \
+                                                               'Required if `blocking_merge_request_id` is not ' \
+                                                               'provided.'
         optional :blocking_project_id, types: [String, Integer],
-          desc: 'The ID or URL-encoded path of the project containing the blocking merge request ' \
-            '(defaults to current project)'
+          desc: 'ID or URL-encoded path of the project containing the blocking merge request. Required when ' \
+            '`blocking_merge_request_iid` refers to a merge request in a different project. Defaults to the ' \
+            'current project.'
         mutually_exclusive :blocking_merge_request_id, :blocking_merge_request_iid
         exactly_one_of :blocking_merge_request_id, :blocking_merge_request_iid
       end
       desc 'Create a merge request dependency' do
         detail 'Creates a merge request dependency between two merge requests. The merge request is blocked ' \
           'until the dependency merges.'
+        success code: 201, model: ::API::Entities::MergeRequestDependency
         tags %w[merge_requests]
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' },
+          { code: 409, message: 'Conflict' }
+        ]
       end
       route_setting :authorization, permissions: :create_merge_request_dependency, boundary_type: :project
       post ":id/merge_requests/:merge_request_iid/blocks", urgency: :low do
@@ -128,10 +157,15 @@ module API
         success ::API::Entities::MergeRequestDependency
         tags %w[merge_requests]
         is_array true
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
 
       params do
-        requires :merge_request_iid, type: Integer, desc: 'The internal ID of the merge request'
+        requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_merge_request_dependency, boundary_type: :project

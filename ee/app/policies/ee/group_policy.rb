@@ -5,9 +5,12 @@ module EE
     extend ActiveSupport::Concern
     extend ::Gitlab::Utils::Override
 
+    # Run after the role checks: these conditions call CustomersDot, and with a
+    # lower score DeclarativePolicy evaluates them even for non-members.
+    SECRETS_MANAGER_ENTITLEMENT_SCORE = 64
+
     prepended do
       include ::Gitlab::Utils::StrongMemoize
-      include RemoteDevelopment::GroupPolicy
       include Vulnerabilities::AdvancedVulnerabilityManagementPolicy
       include ::Sbom::AdvancedDependencyManagementPolicy
       include ::WorkItems::SharedPolicy
@@ -16,18 +19,21 @@ module EE
       include ::Ai::DuoAgentPlatform::AccessPolicy
 
       condition(:ldap_synced, scope: :subject) { @subject.ldap_synced? }
-      condition(:saml_group_links_exists, scope: :subject) do
-        @subject.root_ancestor.saml_group_links_exists?
-      end
 
-      condition(:has_maintainer_projects) do
-        group_projects_for(user: @user, group: @subject, min_access_level: ::ProjectMember::MAINTAINER).any?
+      # Reads all of the user's maintainer project authorizations, so cheaper rules run first.
+      # GroupProjectsFinder ignores min_access_level without a User, and returns the group's public projects.
+      condition(:has_maintainer_projects, score: 64) do
+        @user.is_a?(User) &&
+          group_projects_for(user: @user, group: @subject, min_access_level: ::ProjectMember::MAINTAINER).any?
       end
 
       condition(:epics_available, scope: :subject) { @subject.feature_available?(:epics) }
       condition(:iterations_available, scope: :subject) { @subject.feature_available?(:iterations) }
       condition(:subepics_available, scope: :subject) { @subject.feature_available?(:subepics) }
       condition(:custom_fields_available, scope: :subject) { @subject.feature_available?(:custom_fields) }
+      condition(:workday_integration_available, scope: :subject) do
+        ::Integrations::Workday.available_for_group?(@subject)
+      end
       condition(:external_audit_events_available, scope: :subject) do
         @subject.feature_available?(:external_audit_events)
       end
@@ -37,6 +43,20 @@ module EE
 
       condition(:group_analytics_dashboards_available, scope: :subject) do
         @subject.feature_available?(:group_level_analytics_dashboard)
+      end
+
+      # V1 runs on GitLab.com only; drop the SaaS check to open it to Self-Managed.
+      condition(:workforce_hierarchy_licensed, scope: :subject) do
+        ::Gitlab::Saas.feature_available?(:workforce_hierarchies) &&
+          @subject.licensed_feature_available?(:workforce_hierarchies)
+      end
+
+      condition(:workforce_unit_filter_enabled_for_user, scope: :user) do
+        ::Feature.enabled?(:workforce_unit_filter, @user)
+      end
+
+      condition(:workforce_unit_filter_enabled_for_group, scope: :subject) do
+        ::Feature.enabled?(:workforce_unit_filter, @subject.root_ancestor)
       end
 
       condition(:cycle_analytics_available, scope: :subject) do
@@ -72,6 +92,10 @@ module EE
         @subject.feature_available?(:group_level_devops_adoption)
       end
 
+      condition(:saas_group_credentials_inventory, scope: :global) do
+        ::Gitlab::Saas.feature_available?(:group_credentials_inventory)
+      end
+
       condition(:group_credentials_inventory_available, scope: :subject) do
         ::Gitlab::Saas.feature_available?(:group_credentials_inventory) &&
           @subject.licensed_feature_available?(:credentials_inventory)
@@ -83,6 +107,10 @@ module EE
 
       condition(:dora4_analytics_available, scope: :subject) do
         @subject.feature_available?(:dora4_analytics)
+      end
+
+      condition(:productivity_analytics_available, scope: :subject) do
+        @subject.licensed_feature_available?(:productivity_analytics)
       end
 
       condition(:group_membership_export_available, scope: :subject) do
@@ -125,6 +153,10 @@ module EE
 
       condition(:security_scan_profiles_available, scope: :subject) do
         @subject.licensed_feature_available?(:security_scan_profiles)
+      end
+
+      condition(:dependency_firewall_setting_available, scope: :subject) do
+        @subject.dependency_firewall_setting_available?
       end
 
       condition(:prevent_group_forking_available, scope: :subject) do
@@ -210,7 +242,7 @@ module EE
       end
 
       condition(:security_orchestration_policies_enabled, scope: :subject) do
-        @subject.feature_available?(:security_orchestration_policies)
+        ::Security::PolicyAvailability.any_available?(@subject)
       end
 
       condition(:group_level_compliance_dashboard_enabled, scope: :subject) do
@@ -236,6 +268,10 @@ module EE
       condition(:user_banned_from_namespace) do
         next unless @user.is_a?(User)
         next if @user.can_admin_all_resources?
+
+        # Loading the namespace_bans association is intentional because it is going to
+        # be used in the banned_from_namespace? check below
+        next if @user.namespace_bans.to_a.empty?
 
         root_namespace = @subject.root_ancestor
         next unless root_namespace.unique_project_download_limit_enabled?
@@ -337,13 +373,17 @@ module EE
       condition(:classic_chat_available_for_user) do
         next false unless @user
 
-        @user.allowed_to_use?(:chat, unit_primitive_name: :duo_classic_chat, root_namespace: @subject.root_ancestor)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(
+          :chat, unit_primitive_name: :duo_classic_chat, root_namespace: @subject.root_ancestor
+        )
       end
 
       condition(:agentic_chat_available_for_user) do
         next false unless @user
 
-        @user.allowed_to_use_for_resource?(:agentic_chat, unit_primitive_name: :duo_chat, resource: @subject)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use_for_resource?(
+          :agentic_chat, unit_primitive_name: :duo_chat, root_namespace: @subject.root_ancestor, resource: @subject
+        )
       end
 
       condition(:duo_features_enabled, scope: :subject) { @subject.namespace_settings&.duo_features_enabled }
@@ -374,11 +414,16 @@ module EE
 
       condition(:ai_catalog_available_for_user) do
         # When anonymous user, delegates to the other setting controls.
-        @user.nil? || @user.allowed_to_use_through_namespace?(:ai_catalog, @subject.root_ancestor)
+        @user.nil? ||
+          ::Ai::UserAuthorizer.for(@user).allowed_to_use_through_namespace?(:ai_catalog, @subject.root_ancestor)
       end
 
       condition(:ai_catalog_available) do
         @subject.duo_features_enabled && ::Gitlab::Llm::StageCheck.available?(@subject, :ai_catalog)
+      end
+
+      condition(:inherited_consumers_enabled, scope: :subject) do
+        ::Feature.enabled?(:ai_catalog_group_inherited_consumers, @subject.root_ancestor)
       end
 
       condition(:provision_ai_catalog_allowed, scope: :subject) do
@@ -421,12 +466,16 @@ module EE
         prevent :read_dora4_analytics
       end
 
+      rule { ~productivity_analytics_available }.prevent :read_productivity_analytics
+
       condition(:ai_review_mr_enabled) do
         @subject.duo_features_enabled
       end
 
       condition(:user_allowed_to_use_ai_review_mr) do
-        @user&.allowed_to_use?(
+        next false unless @user
+
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(
           :review_merge_request,
           licensed_feature: :review_merge_request,
           root_namespace: @subject.root_ancestor
@@ -444,6 +493,23 @@ module EE
 
       condition(:amazon_q_enabled) do
         ::Ai::AmazonQ.enabled?
+      end
+
+      rule { ~workforce_hierarchy_licensed }.policy do
+        prevent :read_workforce_hierarchy
+        prevent :read_workforce_sync
+        prevent :read_workforce_sync_defect
+        prevent :create_workforce_sync
+      end
+
+      rule { ~workforce_unit_filter_enabled_for_user & ~workforce_unit_filter_enabled_for_group }.policy do
+        prevent :read_workforce_hierarchy
+      end
+
+      rule { ~workday_integration_available }.policy do
+        prevent :read_workforce_sync
+        prevent :read_workforce_sync_defect
+        prevent :create_workforce_sync
       end
 
       rule { ~ai_analytics_available }.policy do
@@ -464,20 +530,23 @@ module EE
       end
 
       rule { ~cycle_analytics_available }.policy do
-        prevent :admin_value_stream
+        prevent :create_value_stream
+        prevent :update_value_stream
+        prevent :delete_value_stream
         prevent :read_cycle_analytics
         prevent :read_group_stage
-        prevent :view_type_of_work_charts
       end
 
       rule { ~group_devops_adoption_enabled }.policy do
-        prevent :manage_devops_adoption_namespaces
-        prevent :view_group_devops_adoption
+        prevent :create_devops_adoption_namespace
+        prevent :delete_devops_adoption
+        prevent :read_devops_adoption
       end
 
       rule { ~admin & ~group_devops_adoption_available }.policy do
-        prevent :manage_devops_adoption_namespaces
-        prevent :view_group_devops_adoption
+        prevent :create_devops_adoption_namespace
+        prevent :delete_devops_adoption
+        prevent :read_devops_adoption
       end
 
       rule { has_parent | ~prevent_group_forking_available }.prevent :change_prevent_group_forking
@@ -493,9 +562,16 @@ module EE
         enable :read_iteration_cadence
       end
 
+      # Lets the support bot run iteration quick actions on service desk tickets in private groups
+      rule { support_bot & iterations_available & has_project_with_service_desk_enabled }.policy do
+        enable :read_iteration
+        enable :read_iteration_cadence
+      end
+
       rule { ~iterations_available }.policy do
         prevent :create_iteration
-        prevent :admin_iteration
+        prevent :update_iteration
+        prevent :delete_iteration
         prevent :create_iteration_cadence
         prevent :admin_iteration_cadence
         prevent :rollover_issues
@@ -506,18 +582,24 @@ module EE
       rule { ~epics_available }.policy do
         prevent :create_epic
         prevent :admin_epic
+        prevent :bulk_admin_epic
         prevent :update_epic
         prevent :read_confidential_epic
         prevent :admin_epic_board
         prevent :admin_epic_board_list
-        prevent :destroy_epic
+        prevent :delete_epic
       end
 
       rule { can?(:read_group) & custom_fields_available }.policy do
         enable :read_custom_field
       end
 
-      rule { ~custom_fields_available }.prevent :admin_custom_field
+      rule { ~custom_fields_available }.policy do
+        prevent :create_custom_field
+        prevent :update_custom_field
+        prevent :archive_custom_field
+        prevent :unarchive_custom_field
+      end
 
       rule { ~can?(:read_cross_project) }.policy do
         prevent :read_group_contribution_analytics
@@ -526,46 +608,68 @@ module EE
         prevent :read_confidential_epic
         prevent :create_epic
         prevent :admin_epic
+        prevent :bulk_admin_epic
         prevent :update_epic
-        prevent :destroy_epic
+        prevent :delete_epic
         prevent :admin_epic_board_list
       end
 
-      rule { ~group_saml_globally_enabled | ~group_saml_available }.prevent :admin_group_saml
+      rule { ~group_saml_globally_enabled | ~group_saml_available }.policy do
+        prevent :read_saml_sso_setting
+        prevent :update_saml_sso_setting
+        prevent :reset_scim_token
+      end
 
       rule { ~saml_group_sync_available & ~(global_saml_enabled & global_saml_group_sync_enabled) }.policy do
         prevent :admin_saml_group_links
       end
 
-      rule { ~can_manage_ldap }.prevent :admin_ldap_group_links
+      rule { ~can_manage_ldap }.policy do
+        prevent :create_ldap_group_link
+        prevent :delete_ldap_group_link
+        prevent :read_ldap_group_link
+      end
 
       rule { ldap_synced }.policy do
         prevent :admin_group_member
+        prevent :create_group_member
+        prevent :read_group_member_invite
         prevent :activate_group_member
         prevent :admin_member_access_request
-        prevent :destroy_group_member
+        prevent :delete_group_member
         prevent :invite_group_members
         prevent :read_member_access_request
+        prevent :read_member_approval
+        prevent :request_access
       end
 
       rule { ~(ldap_synced & can_manage_ldap) }.prevent :override_group_member
 
       rule { memberships_locked_to_ldap & ~admin }.policy do
         prevent :admin_group_member
+        prevent :create_group_member
+        prevent :read_group_member_invite
+        prevent :delete_project_bot_member
         prevent :activate_group_member
         prevent :admin_member_access_request
         prevent :invite_group_members
         prevent :read_member_access_request
+        prevent :read_member_approval
         prevent :update_group_member
         prevent :override_group_member
       end
 
-      rule { memberships_locked_to_saml & saml_group_sync_available & saml_group_links_exists & ~admin }.policy do
+      rule { memberships_locked_to_saml & saml_group_sync_available & ~admin }.policy do
         prevent :admin_group_member
+        prevent :create_group_member
+        prevent :update_group_member
+        prevent :read_group_member_invite
+        prevent :delete_project_bot_member
         prevent :activate_group_member
         prevent :admin_member_access_request
         prevent :invite_group_members
         prevent :read_member_access_request
+        prevent :read_member_approval
       end
 
       rule { ~admin & ~allow_top_level_group_owners_to_create_service_accounts }.policy do
@@ -576,6 +680,12 @@ module EE
 
       rule { ~admin & ~trial_and_identity_verified }.policy do
         prevent :admin_service_accounts
+        prevent :update_service_account
+        prevent :create_service_account_personal_access_token
+        prevent :read_service_account_personal_access_token
+        prevent :revoke_service_account_personal_access_token
+        prevent :rotate_service_account_personal_access_token
+        prevent :update_service_account_setting
         prevent :admin_service_account_member
         prevent :create_service_account
         prevent :delete_service_account
@@ -604,6 +714,17 @@ module EE
         enable :update_security_orchestration_policy_project
       end
 
+      condition(:policy_store_experiment_active, scope: :subject) do
+        @subject.policy_store_experiment_active?
+      end
+
+      rule { ~policy_store_experiment_active }.policy do
+        prevent :create_govern_policy
+        prevent :read_govern_policy
+        prevent :update_govern_policy
+        prevent :delete_govern_policy
+      end
+
       rule { ~dependency_scanning_enabled }.prevent :read_dependency, :read_advanced_dependency_management
 
       rule { ~license_scanning_enabled }.prevent :read_licenses
@@ -616,32 +737,38 @@ module EE
         prevent :delete_security_scan_profiles
       end
 
+      rule { ~dependency_firewall_setting_available }.prevent :update_dependency_firewall_setting
+
       rule { ~security_inventory_available }.prevent :read_security_inventory
 
       rule { ~security_attributes_available }.policy do
         prevent :admin_security_attributes
         prevent :read_security_attribute
+        prevent :update_security_attribute
       end
 
       rule { ~security_dashboard_enabled }.policy do
         prevent :access_security_and_compliance
         prevent :admin_vulnerability
+        prevent :confirm_vulnerability
+        prevent :dismiss_vulnerability
+        prevent :resolve_vulnerability
+        prevent :revert_vulnerability
+        prevent :update_vulnerability_severity
         prevent :create_vulnerability_export
-        prevent :read_group_security_dashboard
         prevent :read_security_configuration
         prevent :read_security_resource
         prevent :read_vulnerability
-        prevent :read_vulnerability_statistics
       end
 
       rule { ~resource_access_token_feature_available }.policy do
-        prevent :read_resource_access_tokens
-        prevent :destroy_resource_access_tokens
+        prevent :read_resource_access_token
+        prevent :delete_resource_access_token
       end
 
       rule { ~resource_access_token_creation_allowed }.policy do
-        prevent :create_resource_access_tokens
-        prevent :manage_resource_access_tokens
+        prevent :create_resource_access_token
+        prevent :rotate_resource_access_token
       end
 
       rule { ~default_roles_assignees_allowed & ~custom_roles_allowed }.prevent :view_member_roles
@@ -659,12 +786,17 @@ module EE
       end
 
       rule { ~group_level_compliance_pipeline_available }.policy do
-        prevent :admin_compliance_pipeline_configuration
+        prevent :read_compliance_pipeline_configuration
+        prevent :update_compliance_pipeline_configuration
       end
 
       rule { ~group_level_compliance_dashboard_enabled }.policy do
         prevent :read_compliance_dashboard
         prevent :read_agent_artifacts
+        prevent :read_anthropic_compliance_integration
+        prevent :create_anthropic_compliance_integration
+        prevent :update_anthropic_compliance_integration
+        prevent :delete_anthropic_compliance_integration
       end
 
       rule { ~group_level_compliance_adherence_report_enabled }.policy do
@@ -680,15 +812,19 @@ module EE
         @subject.all_projects.non_archived.not_aimed_for_deletion.exists?
       end
 
-      rule { can?(:delete_subgroup) & has_parent }.policy do
+      rule { can?(:_delete_subgroup) & has_parent }.policy do
         enable :remove_group
+      end
+
+      rule { can?(:_archive_subgroup) & has_parent }.policy do
+        enable :archive_group
       end
 
       rule { ~admin & owner_cannot_destroy_project & any_projects_except_soft_deleted }.policy do
         prevent :remove_group
       end
 
-      rule { can?(:manage_deploy_tokens) | can?(:manage_merge_request_settings) }.policy do
+      rule { can?(:create_deploy_token) | can?(:update_merge_request_setting) }.policy do
         enable :view_edit_page
       end
 
@@ -698,11 +834,22 @@ module EE
 
       rule { ~group_credentials_inventory_available | has_parent }.policy do
         prevent :read_group_credentials_inventory
-        prevent :admin_group_credentials_inventory
+        prevent :revoke_personal_access_token
+      end
+
+      # Top-level groups only, with the compliance dashboard license, which also gates the sessions page.
+      # On GitLab.com, also needs the credentials inventory, which manages the group's enterprise users.
+      rule { ~group_level_compliance_dashboard_enabled | has_parent }.policy do
+        prevent :revoke_user_credential
+      end
+
+      rule { saas_group_credentials_inventory & ~group_credentials_inventory_available }.policy do
+        prevent :revoke_user_credential
       end
 
       rule { ~group_merge_request_approval_settings_enabled }.policy do
-        prevent :admin_merge_request_approval_settings
+        prevent :read_merge_request_approval_setting
+        prevent :update_merge_request_approval_setting
         prevent :update_approval_rule
       end
 
@@ -745,13 +892,17 @@ module EE
         prevent :read_wiki
         prevent :create_wiki
         prevent :update_wiki
+        prevent :delete_wiki
         prevent :admin_wiki
-        prevent :destroy_wiki
+        prevent :delete_wiki
         prevent :download_wiki_code
       end
 
       rule { ~push_rules_available }.policy do
-        prevent :change_push_rules
+        prevent :read_push_rule
+        prevent :create_push_rule
+        prevent :update_push_rule
+        prevent :delete_push_rule
       end
 
       rule { ~commit_committer_check_available }.policy do
@@ -780,7 +931,6 @@ module EE
         prevent :admin_pipeline
         prevent :register_group_runners
         prevent :create_runners
-        prevent :update_runner
         prevent :add_cluster
         prevent :create_cluster
         prevent :update_cluster
@@ -792,7 +942,10 @@ module EE
 
       rule { ~group_membership_export_available }.prevent :export_group_memberships
 
-      rule { ~external_audit_events_available }.prevent :admin_external_audit_events
+      rule { ~external_audit_events_available }.policy do
+        prevent :admin_external_audit_events
+        prevent :read_audit_event_streaming_destination
+      end
 
       # Special case to allow support bot assigning service desk
       # issues to epics in private groups using quick actions
@@ -818,6 +971,9 @@ module EE
           below_minimum_access_level_execute
       end.prevent :access_duo_agentic_chat
 
+      # A session that runs as the user, such as GitLab Duo in Slack, is available only where Agentic Chat is.
+      rule { ~can?(:access_duo_agentic_chat) }.prevent :create_duo_workflow
+
       condition(:check_customizable_ai_settings) do
         customizable_permissions_enabled? &&
           !can?(:update_organization, @subject.organization)
@@ -833,29 +989,29 @@ module EE
       rule { ai_features_banned }.policy do
         prevent :access_duo_classic_chat
         prevent :access_duo_agentic_chat
+        prevent :access_code_suggestions
       end
+
+      rule { can?(:read_group) & code_suggestions_enabled_for_user }.enable :access_code_suggestions
+
+      rule { ~code_suggestions_licensed }.prevent :access_code_suggestions
+      rule { ~duo_features_enabled }.prevent :access_code_suggestions
+      rule { ~duo_code_suggestions_enabled }.prevent :access_code_suggestions
 
       rule { can?(:read_group) & duo_features_enabled }.enable :access_duo_features
 
-      condition(:duo_governance_enabled) do
-        ::Feature.enabled?(:gitlab_duo_governance_settings, @subject)
-      end
-
-      # The external MCP server kill-switch is a Duo governance-edit action, gated the same way as
-      # tool rules: owners/maintainers hold it via their role, but it is withheld when Duo features
-      # or governance are unavailable. The `enable` comes from the role definitions
-      # (config/authz/roles/{owner,maintainer}.yml); this block only withholds it.
-      rule { ~(duo_features_enabled & duo_governance_enabled) }.policy do
+      # Grants live in the role YAMLs (config/authz/roles/), not here; this block only withholds.
+      rule { ~duo_features_enabled }.policy do
         prevent :read_ai_tool_rule
         prevent :update_ai_tool_rule
         prevent :block_ai_catalog_mcp_server
       end
 
       rule { ~supports_saved_replies }.policy do
-        prevent :read_saved_replies
-        prevent :create_saved_replies
-        prevent :destroy_saved_replies
-        prevent :update_saved_replies
+        prevent :read_saved_reply
+        prevent :create_saved_reply
+        prevent :delete_saved_reply
+        prevent :update_saved_reply
       end
 
       rule { ~google_cloud_support_available }.policy do
@@ -884,14 +1040,6 @@ module EE
 
       rule { ~validity_checks_available }.prevent :update_secret_detection_validity_check
 
-      condition(:bulk_edit_feature_available, scope: :subject) do
-        @subject.licensed_feature_available?(:group_bulk_edit)
-      end
-
-      rule { can?(:admin_epic) & bulk_edit_feature_available }.policy do
-        enable :bulk_admin_epic
-      end
-
       condition(:disable_invite_group_members, scope: :subject) do
         if ::Gitlab::Saas.feature_available?(:group_disable_invite_members)
           @subject.licensed_feature_available?(:disable_invite_members) &&
@@ -908,15 +1056,21 @@ module EE
       end
 
       rule { ~duo_workflow_available }.policy do
-        prevent :admin_duo_workflow
+        prevent :update_duo_workflow_setting
         prevent :create_duo_workflow_for_ci
         prevent :duo_workflow
+        prevent :read_ai_flow_trigger
+        prevent :create_ai_flow_trigger
+        prevent :update_ai_flow_trigger
+        prevent :delete_ai_flow_trigger
       end
 
       rule { ~duo_agent_platform_enabled }.policy do
         prevent :create_duo_workflow_for_ci
         prevent :duo_workflow
       end
+
+      rule { ~can?(:create_duo_workflow_for_ci) }.prevent :generate_work_item_agent_plan
 
       rule { duo_workflow_token & ~duo_features_enabled_for_self_or_descendants }.prevent_all
 
@@ -928,13 +1082,29 @@ module EE
         generate_description_enabled & can?(:create_work_item)
       end.enable :generate_description
 
-      condition(:knowledge_graph_enabled) do
-        ::Feature.enabled?(:knowledge_graph, @user)
+      condition(:orbit_setting_changeable, scope: :subject) do
+        @subject.root? && ::Analytics::Orbit::Billing.account_for(@subject).setting_changeable?(@subject)
       end
 
-      condition(:knowledge_graph_namespace_eligible, scope: :subject) do
-        @subject.root? && @subject.licensed_feature_available?(:orbit) &&
-          ::Analytics::KnowledgeGraph::OrbitLicense.namespace_enrollable_or_enrolled?(@subject)
+      condition(:orbit_trial_offered, scope: :subject) do
+        @subject.root? && ::Analytics::Orbit::Billing.account_for(@subject).trial_offered_to?(@subject)
+      end
+
+      condition(:orbit_trial_startable, scope: :subject) do
+        @subject.root? && ::Analytics::Orbit::Billing.account_for(@subject).trial_startable_by?(@subject)
+      end
+
+      condition(:claude_code_compliance_api_ingestion_enabled, scope: :subject) do
+        ::Feature.enabled?(:claude_code_compliance_api_ingestion, @subject)
+      end
+
+      condition(:ai_connector_management_enabled, scope: :subject) do
+        ::Feature.enabled?(:ai_connector_management, @subject)
+      end
+
+      condition(:vulnerability_management_bundle_trial_enabled, scope: :subject) do
+        ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) &&
+          ::Feature.enabled?(:vulnerability_management_bundle_trial, @subject)
       end
 
       with_scope :subject
@@ -948,12 +1118,16 @@ module EE
         subject.namespace_settings&.duo_features_enabled?
       end
 
+      condition(:ai_catalog_skills_enabled, scope: :subject) do
+        ::Feature.enabled?(:ai_catalog_skills, @subject)
+      end
+
       condition(:third_party_flows_enabled, scope: :user) do
         ::Feature.enabled?(:ai_catalog_third_party_flows, @user)
       end
 
       condition(:foundational_flows_available, scope: :subject) do
-        @subject.foundational_flows_available?
+        ::Ai::Catalog::FoundationalFlows::ContainerFlows.new(@subject).available?
       end
 
       condition(:flows_available, scope: :subject) do
@@ -972,14 +1146,29 @@ module EE
         @subject.root_ancestor.duo_custom_agents_enabled
       end
 
+      rule { ~inherited_consumers_enabled }.policy do
+        prevent :read_ai_flow_trigger
+        prevent :create_ai_flow_trigger
+        prevent :update_ai_flow_trigger
+        prevent :delete_ai_flow_trigger
+      end
+
       rule { ~ai_catalog_available_for_user | ~ai_catalog_available }.policy do
         prevent :create_ai_catalog_flow_item_consumer
         prevent :create_ai_catalog_third_party_flow_item_consumer
         prevent :admin_ai_catalog_item_consumer
+        prevent :read_ai_catalog_item_consumer_variable
         prevent :read_ai_catalog_item_consumer
+        prevent :read_ai_flow_trigger
+        prevent :create_ai_flow_trigger
+        prevent :update_ai_flow_trigger
+        prevent :delete_ai_flow_trigger
+        prevent :read_ai_catalog_item
+        prevent :execute_ai_catalog_item
         prevent :read_ai_catalog_flow
         prevent :read_ai_catalog_third_party_flow
         prevent :create_ai_catalog_agent_item_consumer
+        prevent :create_ai_catalog_skill_item_consumer
       end
 
       rule { ~provision_ai_catalog_allowed }.policy do
@@ -1005,6 +1194,8 @@ module EE
         prevent :create_ai_catalog_agent_item_consumer
       end
 
+      rule { ~ai_catalog_skills_enabled }.prevent :create_ai_catalog_skill_item_consumer
+
       rule { ~third_party_flows_enabled | ~third_party_flows_available }.policy do
         prevent :read_ai_catalog_third_party_flow
         prevent :create_ai_catalog_third_party_flow_item_consumer
@@ -1019,21 +1210,42 @@ module EE
       end
 
       rule { ~group_model_selection_enabled }.policy do
-        prevent :admin_group_model_selection
+        prevent :read_model_selection
+        prevent :update_model_selection
         prevent :read_model_selection_allowlist
         prevent :update_model_selection_allowlist
       end
 
-      rule do
-        ~knowledge_graph_namespace_eligible | ~knowledge_graph_enabled
-      end.prevent :update_knowledge_graph_setting
+      rule { ~orbit_setting_changeable }.prevent :update_knowledge_graph_setting
+
+      rule { ~is_root_namespace }.policy do
+        prevent :read_orbit_setting
+        prevent :update_duo_in_slack
+      end
+
+      rule { ~orbit_trial_offered }.policy do
+        prevent :read_orbit_trial
+        prevent :start_orbit_trial
+      end
+
+      rule { ~orbit_trial_startable }.prevent :start_orbit_trial
+
+      rule { has_parent | ~vulnerability_management_bundle_trial_enabled }.policy do
+        prevent :start_vulnerability_management_bundle_trial
+      end
 
       rule { has_parent }.prevent :update_ai_domain_settings
 
-      rule { archived & ~group_scheduled_for_deletion }.policy do
-        prevent :destroy_epic
-        prevent :destroy_saved_replies
-        prevent :destroy_wiki
+      rule { has_parent | ~ai_connector_management_enabled }.policy do
+        prevent :read_ai_connector_installation
+        prevent :update_ai_connector_installation
+      end
+
+      rule { has_parent | ~claude_code_compliance_api_ingestion_enabled }.policy do
+        prevent :read_anthropic_compliance_integration
+        prevent :create_anthropic_compliance_integration
+        prevent :update_anthropic_compliance_integration
+        prevent :delete_anthropic_compliance_integration
       end
 
       condition(:group_secrets_manager_enabled) do
@@ -1055,33 +1267,36 @@ module EE
         prevent :update_secrets_permission
       end
 
-      condition(:secrets_manager_entitlement_aware, scope: :subject) do
-        ::Feature.enabled?(:secrets_manager_paid_experience, @subject.root_ancestor)
+      condition(:group_secrets_manager_active, scope: :subject) do
+        @subject.secrets_manager&.active?
       end
 
-      condition(:secrets_manager_entitlement_denies_access) do
-        group_secrets_manager_enabled? && secrets_manager_entitlement_aware? &&
+      rule { ~group_secrets_manager_active }.prevent :read_secrets_manager_settings
+
+      condition(:secrets_manager_entitlement_denies_access, score: SECRETS_MANAGER_ENTITLEMENT_SCORE) do
+        group_secrets_manager_enabled? &&
           !secrets_manager_entitlement.permits_read?
       end
 
       # Narrower than `secrets_manager_entitlement_denies_access`: gates the
       # non-CI/CD REST access-token endpoint, which hands the client a JWT to
       # read straight from OpenBao (the same direct-access pattern CI uses).
-      condition(:secrets_manager_entitlement_denies_direct_read) do
-        group_secrets_manager_enabled? && secrets_manager_entitlement_aware? &&
+      condition(:secrets_manager_entitlement_denies_direct_read, score: SECRETS_MANAGER_ENTITLEMENT_SCORE) do
+        group_secrets_manager_enabled? &&
           !secrets_manager_entitlement.permits_direct_read?
       end
 
-      condition(:secrets_manager_entitlement_denies_writes) do
-        group_secrets_manager_enabled? && secrets_manager_entitlement_aware? &&
+      condition(:secrets_manager_entitlement_denies_writes, score: SECRETS_MANAGER_ENTITLEMENT_SCORE) do
+        group_secrets_manager_enabled? &&
           !secrets_manager_entitlement.permits_writes?
       end
 
       # Subgroups stay hidden until the top-level group's entitlement
-      # transitions past `trial_eligible`
-      condition(:secrets_manager_entitlement_trial_eligible_on_non_root_group) do
-        group_secrets_manager_enabled? && secrets_manager_entitlement_aware? &&
-          !@subject.root? && secrets_manager_entitlement.state == :trial_eligible
+      # transitions past `trial_eligible`, except for the free-beta cohort,
+      # which keeps visibility of the secrets it created during the beta.
+      condition(:secrets_manager_entitlement_trial_eligible_on_non_root_group,
+        score: SECRETS_MANAGER_ENTITLEMENT_SCORE) do
+        group_secrets_manager_enabled? && !@subject.root? && secrets_manager_entitlement.pre_trial?
       end
 
       rule { secrets_manager_entitlement_denies_access }.policy do
@@ -1098,10 +1313,12 @@ module EE
 
       rule { secrets_manager_entitlement_denies_direct_read }.prevent :create_secrets_manager_api_jwt
 
+      # Delete is not here on purpose: the billing entitlement only blocks deletes
+      # when it blocks reads (`secrets_manager_entitlement_denies_access`). Role
+      # and OpenBao ACL checks for delete are unaffected.
       rule { secrets_manager_entitlement_denies_writes }.policy do
         prevent :create_secret
         prevent :update_secret
-        prevent :delete_secret
         prevent :provision_secrets_manager
         prevent :deprovision_secrets_manager
         prevent :update_secrets_permission
@@ -1110,9 +1327,11 @@ module EE
 
       rule { secrets_manager_entitlement_trial_eligible_on_non_root_group }.policy do
         prevent :read_secret
+        prevent :delete_secret
         prevent :read_secrets_manager
         prevent :read_secrets_permission
         prevent :read_group_secrets_manager_status
+        prevent :create_secrets_manager_api_jwt
       end
 
       condition(:namespace_enrollment_allowed) do
@@ -1122,8 +1341,39 @@ module EE
       rule { ~namespace_enrollment_allowed }.policy do
         prevent :create_secrets_manager_enrollment
         prevent :delete_secrets_manager_enrollment
+        prevent :enable_secrets_manager_add_on
         prevent :read_secrets_manager_enrollment
+        # The trial flow enrolls the namespace first, so it shares the enrollment gate.
+        prevent :start_secrets_manager_trial
       end
+
+      # Below Maintainer, the entitlement is readable only in the states where its secrets are.
+      rule do
+        can?(:_read_secrets_manager_entitlement) &
+          ~secrets_manager_entitlement_denies_access &
+          ~secrets_manager_entitlement_trial_eligible_on_non_root_group
+      end.enable :read_secrets_manager_entitlement
+
+      # After an opt-out, only users who can re-enroll keep it, so group settings can offer re-enrollment.
+      rule { ~group_secrets_manager_enabled & ~can?(:read_secrets_manager_enrollment) }.policy do
+        prevent :read_secrets_manager_entitlement
+      end
+
+      condition(:dependency_firewall_entry_page_available, scope: :subject) do
+        ::Security::DependencyFirewall::Availability.entry_page_available?(@subject)
+      end
+
+      rule { ~dependency_firewall_entry_page_available }.policy do
+        prevent :read_dependency_firewall
+        prevent :enable_dependency_firewall
+      end
+
+      # Same check as OrganizationPolicy, so caps are never locked for both group and Organization owners.
+      condition(:organization_credits_active, scope: :subject) do
+        ::GitlabSubscriptions::OrganizationBilling.credits_active?(@subject.organization)
+      end
+
+      rule { organization_credits_active & ~admin }.prevent :update_subscription_usage_cap
     end
 
     override :lookup_access_level!

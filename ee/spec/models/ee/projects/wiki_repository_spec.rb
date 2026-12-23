@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Projects::WikiRepository, feature_category: :wiki do
   describe 'Geo', feature_category: :geo_replication do
     describe 'associations' do
-      it do
+      it 'has one wiki_repository_state that is not autosaved' do
         is_expected
           .to have_one(:wiki_repository_state)
           .class_name('Geo::WikiRepositoryState')

@@ -57,7 +57,7 @@ describe('DevopsAdoptionOverview', () => {
         expect(wrapper.findComponent(DevopsAdoptionOverviewChart).exists()).toBe(false);
       });
 
-      it('passes the correct event when the card title is clicked', () => {
+      it('emits card-selected on card title click', () => {
         const cards = wrapper
           .findAllComponents(DevopsAdoptionOverviewCard)
           .wrappers.filter((c) => c.props().displayMeta);

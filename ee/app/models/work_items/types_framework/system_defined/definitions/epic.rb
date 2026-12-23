@@ -24,6 +24,7 @@ module WorkItems
                 notifications
                 participants
                 start_and_due_date
+                status
                 verification_status
                 time_tracking
                 weight
@@ -50,6 +51,7 @@ module WorkItems
               [
                 { type: :epic, maximum_depth: 7 },
                 { type: :issue, maximum_depth: 1 },
+                { type: :test_case, maximum_depth: 1 },
                 { type: :ticket, maximum_depth: 1 }
               ]
             end
@@ -64,18 +66,14 @@ module WorkItems
               { 'epic' => :subepics }
             end
 
-            # This method adds a configuration for the children of the Type, and it coresponding license.
+            # This method adds a configuration for the children of the Type, and its corresponding license.
             # It should be a Hash with the format of: { child.base_type.to_s: license_name.to_sym }
             def licenses_for_child
-              { 'epic' => :subepics, 'issue' => :epics }
+              { 'epic' => :subepics, 'issue' => :epics, 'test_case' => :epics, 'ticket' => :epics }
             end
 
             def supports_roadmap_view?
               true
-            end
-
-            def show_project_selector?
-              false
             end
 
             def configurable?

@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Before you upgrade
 description: Steps to take before you upgrade.
 ---
@@ -33,6 +33,7 @@ When planning the upgrade:
 1. Determine the appropriate [upgrade path](upgrade_paths.md) for your instance, including any required upgrade stops.
    Upgrade stops might require you to perform multiple upgrades.
 1. Run [upgrade health checks](#run-upgrade-health-checks) to find and resolve potential issues early.
+   Include the database health checks, because some database problems take time to fix.
 1. Create an upgrade plan that documents:
    - The steps to take to upgrade your instance including, if possible and required, a
      [zero-downtime upgrade](zero_downtime.md).
@@ -63,7 +64,14 @@ To make it possible to roll back GitLab if there's a problem with the upgrade, e
   installation method and make sure to back up the
   [secrets and configuration files](../administration/backup_restore/backup_gitlab.md#storing-configuration-files).
 - Create a snapshot of your instance. If you instance is multi-node installation, you must snapshot every node.
-  **This process is out of scope for GitLab Support**.
+  This process is out of scope for GitLab Support.
+
+If you use [GitLab Secrets Manager](../ci/secrets/secrets_manager/_index.md), also
+[back up the OpenBao database](../administration/secrets_manager/maintenance.md#back-up-and-restore-openbao).
+OpenBao upgrades can change the data that OpenBao stores, and the earlier OpenBao version might not
+start on the changed data.
+To roll back, you must restore the OpenBao database backup, as described in
+[rolling back OpenBao upgrades](https://docs.gitlab.com/charts/charts/openbao/#rolling-back-openbao-upgrades).
 
 #### Roll back GitLab
 
@@ -78,13 +86,13 @@ To restore your GitLab backup:
 1. Confirm that the [secrets and configuration files](../administration/backup_restore/backup_gitlab.md#storing-configuration-files)
    are also restored.
 
-If restoring from a snapshot, you must already know how to do this. **This process is out of scope for GitLab Support**.
+If restoring from a snapshot, you must already know how to do this. This process is out of scope for GitLab Support.
 
 ## Perform pre-upgrade steps
 
 Shortly before you perform the upgrade:
 
-1. Rerun [upgrade health checks](#run-upgrade-health-checks).
+1. Rerun [upgrade health checks](#run-upgrade-health-checks), including the database health checks.
 1. Perform [upgrades for any optional features](#upgrades-for-optional-features) that you use.
 
 ### Run upgrade health checks
@@ -107,6 +115,7 @@ working:
    sudo gitlab-rake gitlab:doctor:secrets
    ```
 
+1. [Check database health](#check-database-health).
 1. In the GitLab UI, check that:
    - Users can sign in.
    - The project list is visible.
@@ -129,6 +138,58 @@ working:
 
 If something goes wrong, [get support](#get-support).
 
+### Check database health
+
+Database migrations run during the upgrade. They expect the database schema to match the schema of
+your current GitLab version, and they need locks on the tables they change. Use the
+database pre-upgrade checks and database diagnostics pages to find problems
+that can cause migrations to fail.
+
+Prerequisites:
+
+- You must have administrator access.
+
+To check database health:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Monitoring** > **Database pre-upgrade checks**.
+1. In the **Schema health check** section, select **Run schema check**. The check runs as a
+   background job, so Sidekiq must be running. The page shows the results when the job finishes.
+   Results stay available for one week. Rerun the check shortly before you upgrade.
+1. Review the results and take action before you upgrade:
+
+   | Section   | Problem   | Action   |
+   |-----------|-----------|----------|
+   | **Schema health check** | The check reports missing tables, indexes, foreign keys, or sequences, or wrong sequence owners. Migrations that depend on these objects can fail. | No automated repair tool is available. Contact GitLab Support before you upgrade. For more information, see [schema health check](../administration/postgresql/diagnostics.md#schema-health-check). |
+   | **Search path** | An error reports that more than one schema in the search path contains GitLab objects. Migrations can change objects in the wrong schema. | Before you upgrade, make sure only the main schema in the search path contains GitLab objects. For help, contact GitLab Support. For more information, see [search path check](../administration/postgresql/diagnostics.md#search-path-check). |
+
+1. In the left sidebar, select **Monitoring** > **Database diagnostics**.
+1. In the **Loose foreign keys cleanup backlog** section, select **Run backlog check**. The check
+   runs as a background job, so Sidekiq must be running. Review the results and take action before
+   you upgrade:
+
+   | Problem   | Action   |
+   |-----------|----------|
+   | A warning reports that cleanup of deleted records is more than a day behind. | Before you upgrade, contact GitLab Support. |
+   | A warning reports that the result is incomplete because backlog queries timed out. | Run the check again. If the queries keep timing out, contact GitLab Support. |
+
+1. In the **Vacuum information** section, look for a vacuum with the **Anti-wraparound** badge.
+   This vacuum does not cancel itself, so migrations can wait for its locks and fail.
+   If you find one, do not start the upgrade, and do not stop the vacuum. Wait for the vacuum to finish.
+   For more information, see [vacuum activity](../administration/postgresql/diagnostics.md#vacuum-activity).
+
+The **Vacuum information** section shows vacuums that run now.
+Check this section again immediately before you start the upgrade.
+
+If you have no access to the UI, use the [diagnostics Rake tasks](../administration/postgresql/diagnostics.md#run-diagnostics-with-rake-tasks).
+To check the search path from the console:
+
+```shell
+sudo gitlab-rake gitlab:db:diagnostics:search_path
+```
+
+The task exits with status `1` when it finds an error.
+
 ### Upgrades for optional features
 
 Depending on how your GitLab instance is configured, you might be required to perform these additional steps before
@@ -141,10 +202,13 @@ upgrading GitLab:
    match your new GitLab version.
 1. If you use advanced search (Elasticsearch), confirm advanced search migrations are complete
    by [checking for pending migrations](background_migrations.md#check-for-pending-advanced-search-migrations).
+   [The `gitlab:check` Rake task](../integration/advanced_search/elasticsearch.md#all-migrations-must-be-finished-before-doing-a-major-upgrade)
+   also reports whether any advanced search migrations are pending.
+   The check does not stop an upgrade, so you must read the output and act on the result.
 
    After upgrading GitLab, you might have to upgrade
    [Elasticsearch if the new version breaks compatibility](../integration/advanced_search/elasticsearch.md#version-compatibility).
-   Updating Elasticsearch is **out of scope for GitLab Support**.
+   Updating Elasticsearch is out of scope for GitLab Support.
 
 ## Pause CI/CD pipelines and jobs
 
@@ -192,6 +256,13 @@ upgrade plan, document and share it with the answers to the following questions:
   each secondary site.
 - What else might be unique or interesting in your setup that might be important?
 - Are you running into any known issues with your current version of GitLab?
+- What do the [database health checks](../administration/postgresql/diagnostics.md) report?
+  Save the database diagnostics report to a file and share the file with the results of the
+  **Schema health check**:
+
+  ```shell
+  sudo gitlab-rake gitlab:db:diagnostics > db_diagnostics.txt
+  ```
 
 ## Get support
 
@@ -201,6 +272,7 @@ If something goes wrong during your upgrade:
    - [`gitlabsos`](https://gitlab.com/gitlab-com/support/toolbox/gitlabsos) if you installed GitLab with the Linux
      package or Docker.
    - [`kubesos`](https://gitlab.com/gitlab-com/support/toolbox/kubesos/) if you installed GitLab using the Helm Charts.
+   - `sudo gitlab-rake gitlab:db:diagnostics > db_diagnostics.txt` if the problem concerns the database.
 1. Roll back to the last working version.
 
 For support:

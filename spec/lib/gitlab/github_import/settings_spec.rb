@@ -9,16 +9,15 @@ RSpec.describe Gitlab::GithubImport::Settings, feature_category: :importers do
 
   let(:optional_stages) do
     {
-      single_endpoint_notes_import: false,
       attachments_import: false,
-      collaborators_import: false
+      collaborators_import: false,
+      continuous_sync: false
     }
   end
 
   let(:data_input) do
     {
       optional_stages: {
-        single_endpoint_notes_import: 'false',
         attachments_import: nil,
         collaborators_import: false,
         foo: :bar
@@ -31,13 +30,6 @@ RSpec.describe Gitlab::GithubImport::Settings, feature_category: :importers do
   describe '.stages_array' do
     let(:expected_list) do
       [
-        {
-          name: 'single_endpoint_notes_import',
-          label: s_('GitHubImporter|Use alternative comments import method'),
-          selected: false,
-          details: s_('GitHubImporter|The default method can skip some comments in large ' \
-            'projects because of limitations of the GitHub API.')
-        },
         {
           name: 'attachments_import',
           label: s_('GitHubImporter|Import Markdown attachments (links)'),
@@ -87,15 +79,22 @@ RSpec.describe Gitlab::GithubImport::Settings, feature_category: :importers do
       expect(project.import_data.data['pagination_limit'])
         .to eq(50)
     end
+
+    it 'persists a checked continuous import stage' do
+      settings.write(optional_stages: { continuous_sync: 'true' })
+
+      expect(project.import_data.data['optional_stages']).to include('continuous_sync' => true)
+      expect(settings.enabled?(:continuous_sync)).to be(true)
+    end
   end
 
   describe '#enabled?' do
     it 'returns is enabled or not specific optional stage' do
       project.build_or_assign_import_data(data: { optional_stages: optional_stages })
 
-      expect(settings.enabled?(:single_endpoint_notes_import)).to eq false
-      expect(settings.enabled?(:attachments_import)).to eq false
-      expect(settings.enabled?(:collaborators_import)).to eq false
+      expect(settings.enabled?(:attachments_import)).to be false
+      expect(settings.enabled?(:collaborators_import)).to be false
+      expect(settings.enabled?(:continuous_sync)).to be false
     end
   end
 
@@ -103,18 +102,8 @@ RSpec.describe Gitlab::GithubImport::Settings, feature_category: :importers do
     it 'returns is disabled or not specific optional stage' do
       project.build_or_assign_import_data(data: { optional_stages: optional_stages })
 
-      expect(settings.disabled?(:single_endpoint_notes_import)).to eq true
-      expect(settings.disabled?(:attachments_import)).to eq true
-      expect(settings.disabled?(:collaborators_import)).to eq true
-    end
-  end
-
-  describe '#user_mapping_enabled?' do
-    it 'returns true after writing settings' do
-      project.build_or_assign_import_data(credentials: { user: 'token' })
-      settings.write(data_input)
-
-      expect(settings.user_mapping_enabled?).to be(true)
+      expect(settings.disabled?(:attachments_import)).to be true
+      expect(settings.disabled?(:collaborators_import)).to be true
     end
   end
 

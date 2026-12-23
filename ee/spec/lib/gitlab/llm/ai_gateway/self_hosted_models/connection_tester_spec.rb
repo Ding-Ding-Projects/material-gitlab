@@ -168,6 +168,20 @@ RSpec.describe Gitlab::Llm::AiGateway::SelfHostedModels::ConnectionTester, :with
     result
   end
 
+  it 'sends the organization of the governing namespace' do
+    group = build_stubbed(:group, organization: build_stubbed(:organization))
+
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:governing_namespace).and_return(group)
+    end
+    expect(Gitlab::AiGateway).to receive(:headers)
+      .with(hash_including(organization_id: group.organization_id))
+      .and_return(ai_gateway_headers)
+    stub_request(:post, endpoint).to_return(status: 200, body: '{}')
+
+    result
+  end
+
   it 'sends the model metadata to the AI gateway' do
     stub_request(:post, endpoint).to_return(status: 200, body: '{}', headers: { 'Content-Type' => 'application/json' })
 
@@ -177,7 +191,77 @@ RSpec.describe Gitlab::Llm::AiGateway::SelfHostedModels::ConnectionTester, :with
       metadata = ::Gitlab::Json.safe_parse(req.body)['model_metadata']
       metadata['name'] == self_hosted_model.model &&
         metadata['endpoint'] == self_hosted_model.endpoint &&
-        metadata['provider'] == 'openai'
+        metadata['provider'] == 'openai' &&
+        !metadata.key?('iam_role') &&
+        !metadata.key?('iam_role_external_id')
     end).to have_been_made
+  end
+
+  describe 'provider' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:provider, :expected_provider) do
+      :api       | 'openai'
+      :bedrock   | 'bedrock'
+      :vertex_ai | 'vertex_ai'
+    end
+
+    with_them do
+      let(:self_hosted_model) do
+        build_stubbed(:ai_self_hosted_model, provider: provider, endpoint: nil, api_token: nil,
+          identifier: "#{provider}/model")
+      end
+
+      it 'sends the AI Gateway provider name' do
+        stub_request(:post, endpoint)
+          .to_return(status: 200, body: '{}', headers: { 'Content-Type' => 'application/json' })
+
+        result
+
+        expect(a_request(:post, endpoint).with do |req|
+          ::Gitlab::Json.safe_parse(req.body)['model_metadata']['provider'] == expected_provider
+        end).to have_been_made
+      end
+    end
+  end
+
+  context 'when the model has an IAM role' do
+    let(:self_hosted_model) do
+      build_stubbed(:ai_self_hosted_model, provider: :bedrock, endpoint: nil, api_token: nil,
+        identifier: 'bedrock/model', iam_role: 'arn:aws:iam::123456789012:role/my-role')
+    end
+
+    it 'sends the IAM role in the model metadata' do
+      stub_request(:post, endpoint)
+        .to_return(status: 200, body: '{}', headers: { 'Content-Type' => 'application/json' })
+
+      result
+
+      expect(a_request(:post, endpoint).with do |req|
+        metadata = ::Gitlab::Json.safe_parse(req.body)['model_metadata']
+        metadata['iam_role'] == 'arn:aws:iam::123456789012:role/my-role' &&
+          !metadata.key?('iam_role_external_id') &&
+          metadata['api_key'].nil?
+      end).to have_been_made
+    end
+  end
+
+  context 'when a Bedrock model has an API key' do
+    let(:self_hosted_model) do
+      build_stubbed(:ai_self_hosted_model, provider: :bedrock, endpoint: nil, identifier: 'bedrock/model',
+        api_token: 'token', iam_role: 'arn:aws:iam::123456789012:role/my-role')
+    end
+
+    it 'does not send the IAM role' do
+      stub_request(:post, endpoint)
+        .to_return(status: 200, body: '{}', headers: { 'Content-Type' => 'application/json' })
+
+      result
+
+      expect(a_request(:post, endpoint).with do |req|
+        metadata = ::Gitlab::Json.safe_parse(req.body)['model_metadata']
+        !metadata.key?('iam_role') && !metadata.key?('iam_role_external_id')
+      end).to have_been_made
+    end
   end
 end

@@ -1,15 +1,15 @@
 <script>
 import {
   GlDisclosureDropdown,
+  GlDisclosureDropdownGroup,
   GlDisclosureDropdownItem,
   GlFormCheckbox,
-  GlDropdownDivider,
   GlToggle,
   GlTooltipDirective,
 } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { InternalEvents } from '~/tracking';
 import { getParameterByName, setUrlParams, visitUrl } from '~/lib/utils/url_utility';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import AccessorUtilities from '~/lib/utils/accessor';
@@ -34,9 +34,9 @@ export default {
   },
   components: {
     GlDisclosureDropdown,
+    GlDisclosureDropdownGroup,
     GlDisclosureDropdownItem,
     GlFormCheckbox,
-    GlDropdownDivider,
     GlToggle,
   },
   mixins: [InternalEvents.mixin()],
@@ -108,7 +108,7 @@ export default {
         {{ $options.i18n.blamePreferences }}
       </div>
     </template>
-    <template v-if="showAgeIndicatorToggle">
+    <gl-disclosure-dropdown-group v-if="showAgeIndicatorToggle" bordered border-position="bottom">
       <gl-disclosure-dropdown-item data-testid="age-indicator-toggle">
         <template #list-item>
           <gl-toggle
@@ -120,9 +120,7 @@ export default {
           />
         </template>
       </gl-disclosure-dropdown-item>
-
-      <gl-dropdown-divider />
-    </template>
+    </gl-disclosure-dropdown-group>
 
     <template v-if="!hasRevsFile">
       <div class="gl-m-3">
@@ -144,13 +142,14 @@ export default {
         </template>
       </gl-disclosure-dropdown-item>
 
-      <gl-dropdown-divider />
-      <gl-disclosure-dropdown-item
-        class="gl-p-4"
-        data-testid="learn-to-ignore-item"
-        @action="visitDocs"
-        >{{ $options.i18n.learnToIgnore }}</gl-disclosure-dropdown-item
-      >
+      <gl-disclosure-dropdown-group bordered>
+        <gl-disclosure-dropdown-item
+          class="gl-p-4"
+          data-testid="learn-to-ignore-item"
+          @action="visitDocs"
+          >{{ $options.i18n.learnToIgnore }}</gl-disclosure-dropdown-item
+        >
+      </gl-disclosure-dropdown-group>
     </template>
   </gl-disclosure-dropdown>
 </template>

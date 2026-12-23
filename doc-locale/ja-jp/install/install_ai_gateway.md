@@ -1,12 +1,12 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: GitLabと大規模言語モデル間のゲートウェイ。
-title: GitLab AIゲートウェイをインストールする
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: GitLabと言語モデルの間に配置する独自のAIゲートウェイです。
+title: セルフホストAIゲートウェイ
 ---
 
-[AIゲートウェイ](../administration/gitlab_duo/gateway.md)は、AIネイティブなGitLab Duo機能へのアクセスを提供する2つのサービスの組み合わせです:
+AIゲートウェイは、AIネイティブなGitLab Duo機能へのアクセスを提供する2つのサービスを組み合わせたものです:
 
 - AIゲートウェイサービス
 - [GitLab Duo Agent Platformサービス](../user/duo_agent_platform/_index.md)
@@ -29,13 +29,15 @@ GitLab Duo機能にアクセスするため、AIゲートウェイはJWTを使�
 
 キーペアの両方のキーは、PEM形式のRSA 2048ビット秘密キーである必要があります。これらのキーが不足している場合、サービスはトークンに署名できず、リクエストはトークン作成エラーで失敗します。
 
+AIゲートウェイは、GitLabインスタンスがCloud Connectorキーで署名したトークンも検証し、インスタンスの公開鍵をキャッシュします。認証に失敗せずにCloud Connectorキーをローテーションする方法については、[Cloud Connectorキーのローテーション](../administration/gitlab_duo_self_hosted/offline_deployment.md#rotate-the-cloud-connector-key)を参照してください。
+
 ## Dockerを使用してインストールする {#install-by-using-docker}
 
-GitLab AIゲートウェイDockerイメージには、必要なすべてのコードコンテナに格納されています。
+AIゲートウェイのDockerイメージには、必要なコードと依存関係がすべて1つのコンテナに含まれています。
 
 前提条件: 
 
-- [Docker](https://docs.docker.com/engine/install/#server)などのコンテナエンジンをインストールします。
+- [Docker](https://docs.docker.com/engine/install/)などのDockerコンテナエンジンをインストールします。
 - ネットワークでアクセス可能な有効なホスト名を使用します。`localhost`は使用しないでください。
 - `linux/amd64`アーキテクチャ用に約340 MB（圧縮済み）、および最低512 MBのRAMがあることを確認します。
 - コンテナが`ai_gateway`および`duo-workflow-service`サービス用に少なくとも2つのCPUにアクセスできることを確認します。
@@ -59,7 +61,7 @@ GitLab AIゲートウェイDockerイメージには、必要なすべてのコ�
 
 特にヘビーユースの場合、パフォーマンスを向上させるために、最小要件よりも多くのディスク領域、メモリ、およびリソースを割り当てることを検討してください。RAMとディスク容量が増えると、ピーク時のAIゲートウェイの効率性が向上します。
 
-GitLab AIゲートウェイにはGPUは必要ありません。
+AIゲートウェイにはGPUは不要です。
 
 ### AIゲートウェイイメージ {#ai-gateway-images}
 
@@ -70,10 +72,20 @@ GitLab AIゲートウェイにはGPUは必要ありません。
 - コンテナレジストリ: [Stable](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/container_registry/3809284?orderBy=PUBLISHED_AT&search%5B%5D=self-hosted)
 - DockerHub: [Stable](https://hub.docker.com/r/gitlab/model-gateway/tags)
 
+DockerHubはコンテナレジストリをミラーリングしています。制限されたネットワークではDockerHubにアクセスできない場合があるため、代わりにコンテナレジストリからプルしてください。
+
 GitLabバージョンが`vX.Y.*-ee`の場合、最新の`self-hosted-vX.Y.*-ee`タグが付いたAIゲートウェイイメージを使用します。例: 
 
 - GitLabが`v18.2.1-ee`で、AIゲートウェイイメージに`self-hosted-v18.2.0-ee`、`self-hosted-v18.2.1-ee`、`self-hosted-v18.2.2-ee`のバージョンがある場合は、`self-hosted-v18.2.2-ee`を使用します。
 - GitLabが`v18.2.1-ee`で、AIゲートウェイイメージにバージョン`self-hosted-v18.2.0-ee`のみがある場合は、`self-hosted-v18.2.0-ee`を使用します。
+
+`self-hosted-vX.Y.Z-ee`タグはすべて安定版リリースです。リリースの全一覧については、AIゲートウェイプロジェクトの[タグ](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/tags?search=self-hosted)、またはコンテナレジストリを参照してください。このプロジェクトには`v1.x.y`タグとリリースもあります。これらのタグは`main`ブランチから自動的に作成され、GitLabのバージョンには関連付けられていません。セルフホストインストールにはこれらを使用しないでください。
+
+AIゲートウェイのパッチバージョンはGitLabのパッチバージョンとは独立してリリースされるため、両コンポーネントのパッチ番号は関連していません。セキュリティ修正を含む一部のAIゲートウェイのリリースは、GitLabのパッチリリース投稿で発表されます。ほとんどのAIゲートウェイのリリースは発表されないため、コンテナレジストリにはリリース投稿で言及されているよりも多くのバージョンが含まれます。
+
+個々の`self-hosted-vX.Y.Z-ee`タグには変更履歴が存在しません。あるリリースに何が含まれているかを確認するには、そのタグを同じ`X.Y`バージョンの前のタグと比較してください。
+
+新しいリリースの通知を受け取るには、[タグフィード](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/tags?format=atom&search=self-hosted)をフィードリーダーに追加してください。
 
 詳細については、[セルフホスト型AIゲートウェイのリリースプロセス](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/docs/delivery/release.md)を参照してください。
 
@@ -96,6 +108,32 @@ FIPS検証済みコンテナを起動するには、[Docker実行コマンド](#
 ```shell
 registry.gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/model-gateway/self-hosted-fips:<ai-gateway-tag>
 ```
+
+#### イメージ署名の検証 {#verify-image-signatures}
+
+{{< history >}}
+
+- GitLab 19.3で[導入](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6439)されました。
+
+{{< /history >}}
+
+コンテナレジストリ内のタグ付けされた`self-hosted-fips`イメージは、[キーレス署名](../ci/yaml/signing_examples.md)を使用して[Cosign](https://docs.sigstore.dev/quickstart/quickstart-cosign/)で署名されています。署名の識別情報は、そのイメージを生成したCI/CD設定であるため、GitLabは署名キーを公開しません。
+
+イメージを検証するには、次のコマンドを実行します:
+
+```shell
+cosign verify \
+  --certificate-oidc-issuer https://gitlab.com \
+  --certificate-identity "https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist//.gitlab-ci.yml@refs/tags/<ai-gateway-tag>" \
+  registry.gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/model-gateway/self-hosted-fips:<ai-gateway-tag>
+```
+
+`.gitlab-ci.yml`の前の二重スラッシュが必要です。
+
+署名はイメージの隣に`sha256-<digest>.sig`タグとして保存されます。リリースタグのみをコピーするミラーは署名をコピーしません。イメージとその署名をコピーするには、`cosign copy`を使用してください。
+
+> [!note]
+> DockerHubミラーおよび標準イメージは署名されていません。
 
 ### イメージからコンテナを起動する {#start-a-container-from-the-image}
 
@@ -124,8 +162,11 @@ registry.gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/mo
 1. オフラインライセンスを使用するGitLabインスタンスの場合、AIGWコンテナで`-e DUO_WORKFLOW_AUTH__OIDC_CUSTOMER_PORTAL_URL=<your_gitlab_instance>`および`-e AIGW_CUSTOMER_PORTAL_URL=<your_gitlab_instance>`を設定します。この設定では:
    - GitLab Duo Workflow ServiceがローカルのGitLabインスタンスに対してのみ認証するように強制します。
    - 到達不能なCustomersDot呼び出しによって発生する20秒の遅延を解消します。
+
+   インスタンスでのGitLab Duoの使用状況を記録するには、[GitLabインスタンスへの課金イベントの送信](#send-billing-events-to-an-offline-gitlab-instance)も行ってください。
+
 1. [AIゲートウェイ](../administration/gitlab_duo_self_hosted/configure_duo_features.md#configure-access-to-the-local-ai-gateway) URLと[GitLab Duo Agent Platformサービス](../administration/gitlab_duo_self_hosted/configure_duo_features.md#configure-access-to-the-gitlab-duo-agent-platform) URLを構成します。
-1. オプション。オプション。GitLab Duo Agent PlatformエンドポイントでTLSを使用している場合:
+1. オプション。GitLab Duo Agent PlatformエンドポイントでTLSを使用している場合:
    1. 右上隅で、**管理者**を選択します。
    1. **GitLab Duo** > **設定の変更**を選択します。
    1. **GitLab Duo Agent PlatformサービスでTLSを使用する**チェックボックスを選択します。
@@ -151,7 +192,7 @@ Linuxホストでの送信アクセスを制限するには、`DOCKER-USER`チ�
 ## DockerとNGINXおよびSSLを設定する {#set-up-docker-with-nginx-and-ssl}
 
 > [!note]
-> NGINXまたはCaddyをリバースプロキシとしてデプロイするこの方法は、[イシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/455854) 455854が実装されるまでのSSLをサポートするための暫定的な回避策です。
+> NGINXまたはCaddyをリバースプロキシとしてデプロイするこの方法は、[イシュー455854](https://gitlab.com/gitlab-org/gitlab/-/issues/455854)が実装されるまでのSSLをサポートするための暫定的な回避策です。
 
 AIゲートウェイインスタンスでSSLを使用するには、以下を使用します:
 
@@ -407,15 +448,30 @@ https://gitlab.com/api/v4/projects/gitlab-org%2fcharts%2fai-gateway-helm-chart/p
    kubectl create namespace ai-gateway
    ```
 
-1. AIゲートウェイを公開する予定のドメインの証明書を生成します。
+1. AIゲートウェイとGitLab Duo Agent Platformサービスを公開する予定のドメイン用の証明書を生成します。
 1. 以前に作成したネームスペースにTLSシークレットを作成します:
 
    ```shell
    kubectl -n ai-gateway create secret tls ai-gateway-tls --cert="<path_to_cert>" --key="<path_to_cert_key>"
    ```
 
-1. [チャートのパッケージレジストリ](https://gitlab.com/gitlab-org/charts/ai-gateway-helm-chart/-/packages)で最新のパッケージのバージョン番号を取得します。
-1. AIゲートウェイがAPIにアクセスするには、GitLabインスタンスの場所を知っている必要があります。これを行うには、`gitlab.url`と`gitlab.apiUrl`を`ingress.hosts`と`ingress.tls`の値と共に次のように設定します:
+1. JWT署名キーを生成し、同じネームスペース内のシークレットに保存します:
+
+   ```shell
+   openssl genrsa -out aigw_signing.key 2048
+   openssl genrsa -out aigw_validation.key 2048
+   openssl genrsa -out duo_workflow_jwt.key 2048
+   openssl genrsa -out duo_workflow_validation.key 2048
+
+   kubectl -n ai-gateway create secret generic ai-gateway-jwt \
+     --from-file=aigw_signing.key \
+     --from-file=aigw_validation.key \
+     --from-file=duo_workflow_jwt.key \
+     --from-file=duo_workflow_validation.key
+   ```
+
+1. [チャートのパッケージレジストリ](https://gitlab.com/gitlab-org/charts/ai-gateway-helm-chart/-/packages)にある最新パッケージのバージョン番号を取得します。
+1. AIゲートウェイがAPIにアクセスするには、GitLabインスタンスの場所を知っている必要があります。Ingress、gRPC Ingress、JWTキーの値とともに`gitlab.url`と`gitlab.apiUrl`を次のように設定します:
 
    ```shell
    helm repo add ai-gateway \
@@ -436,24 +492,49 @@ https://gitlab.com/api/v4/projects/gitlab-org%2fcharts%2fai-gateway-helm-chart/p
      --set "ingress.tls[0].secretName=ai-gateway-tls" \
      --set "ingress.tls[0].hosts[0]=<your_gateway_domain>" \
      --set="ingress.className=nginx" \
-     --set "extraEnvironmentVariables[0].name=AIGW_SELF_SIGNED_JWT__SIGNING_KEY" \
-     --set "extraEnvironmentVariables[0].value=$(cat aigw_signing.key)" \
-     --set "extraEnvironmentVariables[1].name=AIGW_SELF_SIGNED_JWT__VALIDATION_KEY" \
-     --set "extraEnvironmentVariables[1].value=$(cat aigw_validation.key)" \
-     --set "extraEnvironmentVariables[2].name=DUO_WORKFLOW_SELF_SIGNED_JWT__SIGNING_KEY" \
-     --set "extraEnvironmentVariables[2].value=$(cat duo_workflow_jwt.key)" \
-     --set "extraEnvironmentVariables[3].name=DUO_WORKFLOW_SELF_SIGNED_JWT__VALIDATION_KEY" \
-     --set "extraEnvironmentVariables[3].value=$(cat duo_workflow_validation.key)" \
-     --set "extraEnvironmentVariables[4].name=DUO_WORKFLOW_AUTH__ENABLED" \
-     --set "extraEnvironmentVariables[4].value={{ true | quote }}" \
+     --set "ingress.gitlabIngressEnabled=false" \
+     --set "grpcIngress.hosts[0].host=<your_gateway_grpc_domain>" \
+     --set "grpcIngress.hosts[0].paths[0].path=/" \
+     --set "grpcIngress.hosts[0].paths[0].pathType=Prefix" \
+     --set "grpcIngress.tls[0].secretName=ai-gateway-tls" \
+     --set "grpcIngress.tls[0].hosts[0]=<your_gateway_grpc_domain>" \
+     --set "grpc-tls-proxy.enabled=true" \
+     --set "grpc-tls-proxy.tlsSecretName=ai-gateway-tls" \
+     --set "grpc-tls-proxy.upstream.host=ai-gateway" \
+     --set "aigwSigningKey.secret=ai-gateway-jwt" \
+     --set "aigwSigningKey.key=aigw_signing.key" \
+     --set "aigwValidationKey.secret=ai-gateway-jwt" \
+     --set "aigwValidationKey.key=aigw_validation.key" \
+     --set "duoWorkflowSigningKey.secret=ai-gateway-jwt" \
+     --set "duoWorkflowSigningKey.key=duo_workflow_jwt.key" \
+     --set "duoWorkflowValidationKey.secret=ai-gateway-jwt" \
+     --set "duoWorkflowValidationKey.key=duo_workflow_validation.key" \
      --timeout=300s --wait --wait-for-jobs
    ```
+
+   このチャートは、`ingress.gitlabIngressEnabled`が`false`の場合にのみIngressをレンダリングします。gRPC Ingressは、チャートのTLSプロキシを介してGitLab Duo Agent Platformサービスを提供します。`grpc-tls-proxy.upstream.host`は、AIゲートウェイサービスの名前である必要があり、このコマンドのリリース名では`ai-gateway`となります。
+
+   オフラインライセンスを使用し、インターネットアクセスのないオフライン環境の場合は、`--timeout=300s`の前に、次の値もコマンドに追加してください:
+
+   ```shell
+     --set "extraEnvironmentVariables[0].name=AIGW_CUSTOMER_PORTAL_URL" \
+     --set "extraEnvironmentVariables[0].value=https://<your_gitlab_domain>" \
+     --set "extraEnvironmentVariables[1].name=LITELLM_LOCAL_MODEL_COST_MAP" \
+     --set-string "extraEnvironmentVariables[1].value=True" \
+     --set "grpc-tls-proxy.image.repository=<your_internal_registry>/nginx" \
+   ```
+
+   このチャートはすでに`DUO_WORKFLOW_AUTH__OIDC_CUSTOMER_PORTAL_URL`を`gitlab.url`に設定しています。インターネットアクセスがない場合、`LITELLM_LOCAL_MODEL_COST_MAP`は`True`である必要があります。そうしないと、LiteLLMは起動時に`raw.githubusercontent.com`からのダウンロードを再試行し、AIゲートウェイが接続を受け入れる前にliveness probeがポッドを再起動します。
+
+   コマンドを実行する前に、TLSプロキシの`nginx:alpine`イメージを`<your_internal_registry>/nginx`にミラーリングしてください。
+
+   インスタンスでのGitLab Duoの使用状況を記録するには、[GitLabインスタンスへの課金イベントの送信](#send-billing-events-to-an-offline-gitlab-instance)も行ってください。
 
 `image.tag`として使用できるAIゲートウェイバージョンのリストは、[コンテナレジストリ](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/container_registry/3809284?orderBy=PUBLISHED_AT&search%5B%5D=self-hosted)で見つけることができます。
 
 このステップでは、すべてのリソースが割り当てられ、AIゲートウェイが起動するまでに数秒かかる場合があります。
 
-既存の`nginx` Ingressコントローラーが別のネームスペースでサービスを提供しない場合、AIゲートウェイ用に独自の**Ingress Controller**を設定する必要があるかもしれません。マルチネームスペースデプロイメント用にIngressが正しく設定されていることを確認してください。
+既存の`nginx` Ingressコントローラーが別のネームスペースでサービスを提供しない場合、AIゲートウェイ用に独自のIngressコントローラーを設定する必要があることがあります。マルチネームスペースデプロイメント用にIngressが正しく設定されていることを確認してください。
 
 `ai-gateway` Helmチャートのバージョンについては、`helm search repo ai-gateway --versions`を使用して適切なチャートバージョンを見つけます。
 
@@ -469,6 +550,48 @@ kubectl wait pod \
 
 ポッドが起動して実行されたら、IP IngressとDNSレコードを設定できます。
 
+## オフラインGitLabインスタンスへの課金イベントの送信 {#send-billing-events-to-an-offline-gitlab-instance}
+
+{{< history >}}
+
+- GitLab 19.5で`local_billing_persistence`[機能フラグ](../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259290)されました。デフォルトでは有効になっています。
+
+{{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
+オフライン環境では、AIゲートウェイはインターネット上のGitLab課金コレクターに到達できません。代わりに、GitLab Duoの課金イベントをGitLabインスタンスに送信するようAIゲートウェイを設定します。これにより、使用状況がローカルに記録されます。
+
+AIゲートウェイは、サービスアカウントに属するパーソナルアクセストークンを使用してGitLabインスタンスに対して認証します。通常のユーザーに属するトークンは拒否されます。
+
+前提条件: 
+
+- 管理者アクセス権があること。
+- オフラインライセンスを使用するGitLabインスタンス。
+
+GitLabインスタンスに課金イベントを送信するには、次の手順を実行します:
+
+1. [インスタンスサービスアカウントを作成します](../user/profile/service_accounts.md#create-a-service-account)。
+1. [`ai_features`スコープ](../security/tokens/access_token_scopes.md)を使用して[サービスアカウント用のパーソナルアクセストークンを作成します](../user/profile/service_accounts.md#create-a-personal-access-token-for-a-service-account)。
+1. AIゲートウェイで、次の環境変数を設定します:
+
+   - `AIGW_BILLING_EVENT__ENABLED`: `true`。
+   - `AIGW_BILLING_EVENT__ENDPOINT`: `https://<your_gitlab_domain>/api/v4/ai/billable_usage/events`。
+   - `AIGW_BILLING_EVENT__API_KEY`: サービスアカウントのパーソナルアクセストークン。
+
+   Dockerデプロイメントの場合は、`-e`を使用して変数を渡します:
+
+   ```shell
+   -e AIGW_BILLING_EVENT__ENABLED=true \
+   -e AIGW_BILLING_EVENT__ENDPOINT=https://<your_gitlab_domain>/api/v4/ai/billable_usage/events \
+   -e AIGW_BILLING_EVENT__API_KEY=<service_account_token> \
+   ```
+
+   GitLab Helmチャートデプロイメントの場合は、変数を`extraEnvironmentVariables`に追加します。トークンは、`values.yaml`ファイルにプレーンテキストで保存するのではなく、Kubernetes Secretsに保存してください。
+
+1. AIゲートウェイを再起動します。
+
 ## 自己署名SSL証明書を使用してGitLabインスタンスまたはモデルエンドポイントに接続する {#connect-to-a-gitlab-instance-or-model-endpoint-with-a-self-signed-ssl-certificate}
 
 GitLabインスタンスまたはモデルエンドポイントが自己署名証明書で構成されている場合、ルート認証局（CA）証明書をAIゲートウェイの証明書バンドルに追加する必要があります。
@@ -480,7 +603,7 @@ GitLabインスタンスまたはモデルエンドポイントが自己署名�
 
 ### ルートCA証明書をAIゲートウェイに渡す {#pass-the-root-ca-certificate-to-the-ai-gateway}
 
-ルートCA証明書をAIゲートウェイに渡し、認証が成功するようにするには、`REQUESTS_CA_BUNDLE`環境変数を設定します。GitLabはベースとなる信頼済みCAリストに[Certifi](https://pypi.org/project/certifi/)を使用するため、カスタムCAバンドルを次のように構成します:
+ルートCA証明書をAIゲートウェイに渡し、認証が確実に成功するようにするには、`REQUESTS_CA_BUNDLE`と`SSL_CERT_FILE`の環境変数を設定します。GitLabは基本の信頼済みCAリストに[Certifi](https://pypi.org/project/certifi/)を使用するため、次のようにカスタムCAバンドルを設定します:
 
 1. Certifi `cacert.pem`ファイルをダウンロードします:
 
@@ -494,76 +617,138 @@ GitLabインスタンスまたはモデルエンドポイントが自己署名�
    cat "$(mkcert -CAROOT)/rootCA.pem" >> path/to/your/cacert.pem
    ```
 
-1. `REQUESTS_CA_BUNDLE`をお使いの`cacert.pem`ファイルへのパスに設定します。たとえば、GDKでは、`$GDK_ROOT/env.runit`に以下を追加します:
+1. `REQUESTS_CA_BUNDLE`と`SSL_CERT_FILE`を`cacert.pem`ファイルのパスに設定します。たとえば、GDKの場合、`$GDK_ROOT/gdk.yml`の`env`セクションに次を追加し、`gdk restart`を実行します:
 
-   ```shell
-   export REQUESTS_CA_BUNDLE=/path/to/your/cacert.pem
+   ```yaml
+   env:
+     REQUESTS_CA_BUNDLE: "/path/to/your/cacert.pem"
+     SSL_CERT_FILE: "/path/to/your/cacert.pem"
    ```
 
 ### ルートCA証明書をAIゲートウェイコンテナのCAバンドルに追加する {#add-the-root-ca-certificate-to-the-ai-gateway-containers-ca-bundle}
 
-AIゲートウェイがカスタムCAによって署名されたGitLab Self-Managedインスタンスの証明書を信頼できるようにするには、ルートCA証明書をAIゲートウェイコンテナのCAバンドルに追加します。
+AIゲートウェイがカスタムCAによって署名されたGitLab Self-Managedインスタンスの証明書を信頼できるようにするには、ルートCA証明書をAIゲートウェイコンテナのCAバンドルに追加します。手順は、AIゲートウェイをどのようにデプロイしたかによって異なります。
 
-この方法では、チャートの以降のバージョンでルートCAバンドルに加えられた変更は許可されません。
+#### GitLab Helmチャートデプロイメントの場合 {#for-a-gitlab-helm-chart-deployment}
 
-AIゲートウェイのHelmチャートデプロイでこれを行うには:
+前提条件: 
 
-1. カスタムルートCA証明書をローカルファイルに追記します:
+- GitLabチャート10.1以降。
+
+GitLab HelmチャートでAIゲートウェイをデプロイした場合は、チャートの[カスタム認証局](https://docs.gitlab.com/charts/charts/globals/#custom-certificate-authorities)を使用します。このチャートは、ルートCA証明書をAIゲートウェイコンテナのシステムCAバンドルに追加します。AIゲートウェイはデフォルトでCertifiを使用するため、AIゲートウェイをシステムCAバンドルにも向ける必要があります。
+
+ルートCA証明書を追加するには:
+
+1. ルートCA証明書からシークレットを作成します。キー名には`.crt`拡張子を保持してください:
 
    ```shell
-   cat customCA-root.crt >> ca-certificates.crt
+   kubectl create secret generic custom-ca --namespace=<gitlab_namespace> \
+     --from-file=custom-ca.crt=<path_to_root_ca_certificate>
    ```
 
-1. `/etc/ssl/certs/ca-certificates.crt`バンドルファイルをAIゲートウェイコンテナからローカルファイルにコピーします:
+1. `values.yaml`ファイルで、シークレットを`global.certificates.customCAs`に追加します。AIゲートウェイ用の`REQUESTS_CA_BUNDLE`と`SSL_CERT_FILE`をシステムCAバンドルに向けます:
 
-   ```shell
-   kubectl cp -n gitlab ai-gateway-55d697ff9d-j9pc6:/etc/ssl/certs/ca-certificates.crt ca-certificates.crt.
+   ```yaml
+   global:
+     certificates:
+       customCAs:
+         - secret: custom-ca
+
+   ai-gateway:
+     extraEnvironmentVariables:
+       - name: REQUESTS_CA_BUNDLE
+         value: /etc/ssl/certs/ca-certificates.crt
+       - name: SSL_CERT_FILE
+         value: /etc/ssl/certs/ca-certificates.crt
    ```
 
-1. ローカルファイルから新しいシークレットを作成します:
+1. GitLab Helmチャートを再デプロイします。
+
+#### スタンドアロンのAIゲートウェイHelmチャートデプロイメントの場合 {#for-a-standalone-ai-gateway-helm-chart-deployment}
+
+AIゲートウェイHelmチャートを単独でデプロイする場合、`global.certificates.customCAs`は効果がありません。代わりに、ルートCA証明書を含むCAバンドルをマウントします:
+
+1. AIゲートウェイのポッドから`/etc/ssl/certs/ca-certificates.crt`バンドルをローカルファイルにコピーします。ポッド名を確認するには、`kubectl get pods --namespace=ai-gateway`を実行します。
 
    ```shell
-   kubectl create secret generic ca-certificates -n gitlab --from-file=cacertificates.crt=ca-certificates.crt
+   kubectl exec --namespace=ai-gateway <ai_gateway_pod_name> -- cat /etc/ssl/certs/ca-certificates.crt > ca-certificates.crt
    ```
 
-1. チャット`values.yml`のシークレットを使用して、`volume`および`volumeMount`を定義します。これにより、コンテナに`/tmp/ca-certificates.crt`ファイルが作成されます:
+   FIPS検証済みイメージを使用する場合は、代わりに`/etc/pki/tls/certs/ca-bundle.crt`をコピーしてください。
+
+1. ルートCA証明書をローカルファイルに追加します:
 
    ```shell
+   cat <path_to_root_ca_certificate> >> ca-certificates.crt
+   ```
+
+1. ローカルファイルからシークレットを作成します:
+
+   ```shell
+   kubectl create secret generic ai-gateway-ca-bundle --namespace=ai-gateway \
+     --from-file=ca-certificates.crt=ca-certificates.crt
+   ```
+
+1. `values.yaml`ファイルで、シークレットをマウントします。`REQUESTS_CA_BUNDLE`と`SSL_CERT_FILE`をマウントされたファイルに向けます:
+
+   ```yaml
    volumes:
-     - name: cacerts
+     - name: ca-bundle
        secret:
-         secretName: ca-certificates
+         secretName: ai-gateway-ca-bundle
          optional: false
 
    volumeMounts:
-     - name: cacerts
-       mountPath: "/tmp"
+     - name: ca-bundle
+       mountPath: /etc/ai-gateway/certs
        readOnly: true
-   ```
 
-1. マウントされたファイルを指すように`REQUESTS_CA_BUNDLE`と`SSL_CERT_FILE`環境変数を設定します:
-
-   ```shell
    extraEnvironmentVariables:
      - name: REQUESTS_CA_BUNDLE
-       value: /tmp/ca-certificates.crt
+       value: /etc/ai-gateway/certs/ca-certificates.crt
      - name: SSL_CERT_FILE
-       value: /tmp/ca-certificates.crt
+       value: /etc/ai-gateway/certs/ca-certificates.crt
    ```
 
-1. チャートを再デプロイします。
+1. チャートを再デプロイします。たとえば、`helm upgrade --install`コマンドに`--values values.yaml`を追加します。オフラインの例のように、`--set`で`extraEnvironmentVariables`も設定した場合は、それらのエントリを`values.yaml`内の`extraEnvironmentVariables`リストに移動してください。`--set`はインデックスによってリストエントリを上書きするため、`REQUESTS_CA_BUNDLE`と`SSL_CERT_FILE`が削除されてしまいます。
 
-[イシュー](https://gitlab.com/gitlab-org/charts/ai-gateway-helm-chart/-/issues/3) 3は、Helmチャートでこれをネイティブにサポートするために存在します。
+ローカルバンドルは、それ以降のAIゲートウェイイメージからのCA更新を受け取りません。AIゲートウェイイメージをアップグレードしたら、これらの手順を繰り返してください。
 
 #### Dockerデプロイの場合 {#for-a-docker-deployment}
 
-Dockerデプロイの場合も、同じ方法を使用します。唯一の違いは、ローカルファイルをコンテナにマウントするには、`--volume /root/ca-certificates.crt:/tmp/ca-certificates.crt`を使用することです。
+DockerデプロイメントにルートCA証明書を追加するには:
+
+1. AIゲートウェイイメージからCAバンドルをローカルファイルにコピーします:
+
+   ```shell
+   docker run --rm <ai_gateway_image> cat /etc/ssl/certs/ca-certificates.crt > ca-certificates.crt
+   ```
+
+   `<ai_gateway_image>`を、実行するAIゲートウェイのイメージとタグに置き換えます。FIPS検証済みイメージを使用する場合は、代わりに`/etc/pki/tls/certs/ca-bundle.crt`をコピーしてください。
+
+1. ルートCA証明書をローカルファイルに追加します:
+
+   ```shell
+   cat <path_to_root_ca_certificate> >> ca-certificates.crt
+   ```
+
+1. AIゲートウェイコンテナを起動する`docker run`コマンドに、次のオプションを追加します:
+
+   ```shell
+   --volume <path_to_ca_bundle>:/etc/ai-gateway/certs/ca-certificates.crt:ro \
+   -e REQUESTS_CA_BUNDLE=/etc/ai-gateway/certs/ca-certificates.crt \
+   -e SSL_CERT_FILE=/etc/ai-gateway/certs/ca-certificates.crt
+   ```
+
+   `<path_to_ca_bundle>`を、ローカルの`ca-certificates.crt`ファイルへの絶対パスに置き換えます。
+
+ローカルバンドルは、それ以降のAIゲートウェイイメージからのCA更新を受け取りません。AIゲートウェイイメージをアップグレードしたら、これらの手順を繰り返してください。
 
 ## 相互TLS（mTLS）を必要とするモデルエンドポイントに接続する {#connect-to-a-model-endpoint-that-requires-mutual-tls-mtls}
 
 {{< history >}}
 
-- GitLab 19.3で[導入](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6084)されました。
+- GitLab 19.2で[導入](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6084)されました。
 
 {{< /history >}}
 
@@ -583,22 +768,23 @@ mTLSを必要とするモデルエンドポイントに接続するには、AI�
 GitLab Helmチャートデプロイの場合、クライアント証明書をマウントし、変数を設定します:
 
 ```yaml
-volumes:
-  - name: mtls-client-cert
-    secret:
-      secretName: aigw-mtls-client-cert
-      optional: false
+ai-gateway:
+  volumes:
+    - name: mtls-client-cert
+      secret:
+        secretName: aigw-mtls-client-cert
+        optional: false
 
-volumeMounts:
-  - name: mtls-client-cert
-    mountPath: /certs
-    readOnly: true
+  volumeMounts:
+    - name: mtls-client-cert
+      mountPath: /certs
+      readOnly: true
 
-extraEnvironmentVariables:
-  - name: AIGW_MTLS__ENABLED
-    value: "true"
-  - name: AIGW_MTLS__CERT_FILE
-    value: /certs/client.pem
+  extraEnvironmentVariables:
+    - name: AIGW_MTLS__ENABLED
+      value: "true"
+    - name: AIGW_MTLS__CERT_FILE
+      value: /certs/client.pem
 ```
 
 Dockerデプロイの場合、同じ環境変数を使用し、`--volume /path/to/client.pem:/certs/client.pem`で証明書をマウントします。
@@ -607,7 +793,7 @@ AIゲートウェイは、アップストリームサーバーがTLSハンドシ
 
 ## AIゲートウェイDockerイメージをアップグレードする {#upgrade-the-ai-gateway-docker-image}
 
-AIゲートウェイをアップグレードするには、最新のDockerイメージタグをダウンロードします。
+AIゲートウェイをアップグレードするには、GitLabのバージョンに一致するタグが付いたDockerイメージをプルします。タグの選択方法については、[標準イメージ](#standard-images)を参照してください。AIゲートウェイがGitLabのバージョンよりも新しい場合、フローが失敗することがあります。詳細については、[フローの開始時に発生するエラー: `Forbidden by auth provider`](ai_gateway_troubleshooting.md#error-forbidden-by-auth-provider-when-a-flow-starts)を参照してください。
 
 1. 実行中のコンテナを停止します。
 
@@ -630,7 +816,7 @@ AIゲートウェイをアップグレードするには、最新のDockerイメ
 
 ### KubernetesまたはHelmデプロイメントの場合 {#for-kubernetes-or-helm-deployments}
 
-0.7.0より前の[チャート](https://gitlab.com/gitlab-org/charts/ai-gateway-helm-chart/-/packages)バージョンとKubernetesは、デフォルトで`imagePullPolicy: IfNotPresent`を使用します。これにより、タグが変更されていない場合、更新されたイメージはプルされません。これは、同じバージョンタグでリリースされたセキュリティパッチを見逃す可能性があることを意味します。
+0.7.0より前の[チャートバージョン](https://gitlab.com/gitlab-org/charts/ai-gateway-helm-chart/-/packages)とKubernetesは、デフォルトで`imagePullPolicy: IfNotPresent`を使用するため、タグが変更されていない場合は更新されたイメージをプルしません。これは、同じバージョンタグでリリースされたセキュリティパッチを見逃す可能性があることを意味します。
 
 イメージダイジェストを使用する次のアプローチを使用する必要があります:
 
@@ -646,7 +832,7 @@ helm upgrade --install ai-gateway \
 
 または、次のいずれかのアプローチで`imagePullPolicy`を使用できます:
 
-- `imagePullPolicy`を常に設定します:
+- `imagePullPolicy`を`Always`に設定します:
 
   ```shell
   helm upgrade --install ai-gateway \
@@ -698,7 +884,7 @@ docker run -d -p 5052:5052 -p 50052:50052 \
 
 ## 代替インストール方法 {#alternative-installation-methods}
 
-AIゲートウェイをインストールする代替方法については、[イシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/463773) 463773を参照してください。
+AIゲートウェイをインストールする代替方法については、[イシュー463773](https://gitlab.com/gitlab-org/gitlab/-/issues/463773)を参照してください。
 
 ## ヘルスチェックとデバッグ {#health-check-and-debugging}
 
@@ -710,21 +896,21 @@ sudo gitlab-rake gitlab:duo:verify_self_hosted_setup
 
 以下を確認してください:
 
-- AIゲートウェイのURLは正しく構成されています（`Ai::Setting.instance.ai_gateway_url`経由）。
+- AIゲートウェイのURLが正しく設定されている（`ApplicationSetting.current.ai_gateway_url`を通じて）。
 - GitLab Duoアクセスは、`/admin/code_suggestions`経由でルートユーザーに対して明示的に有効にされています。
 
-アクセスイシューが解決しない場合は、認証が正しく構成されており、ヘルスチェックが通過していることを確認します。
+アクセスの問題が解決しない場合は、認証が正しく構成されており、ヘルスチェックが通過していることを確認します。
 
-永続的なイシューがある場合、エラーメッセージは`AIGW_AUTH__BYPASS_EXTERNAL=true`で認証をバイパスすることを提案する可能性がありますが、これはトラブルシューティングの場合のみ行ってください。
+永続的な問題がある場合、エラーメッセージは`AIGW_AUTH__BYPASS_EXTERNAL=true`で認証をバイパスすることを提案する可能性がありますが、これはトラブルシューティングの場合のみ行ってください。
 
 **管理者** > **GitLab Duo**に移動して、[ヘルスチェック](../administration/gitlab_duo/configure/_index.md#run-a-health-check-for-gitlab-duo)を実行することもできます。
 
 これらのテストはオフライン環境で実行されます:
 
-| Test | 説明 |
+| テスト | 説明 |
 |-----------------|-------------|
-| ネットワーク | テスト対象:<br>\- AIゲートウェイURLが`ai_settings`テーブルを介してデータベースに適切に構成されているかどうか。<br> \- お使いのインスタンスが構成されたURLに接続できるかどうか。<br><br>インスタンスがURLに接続できない場合、ファイアウォールまたはプロキシサーバーの設定が[接続を許可](../administration/gitlab_duo/configure/_index.md)していることを確認してください。環境変数`AI_GATEWAY_URL`はレガシー互換性のためにまだサポートされていますが、管理性を向上させるためにはデータベースを介してURLを構成することをお勧めします。 |
-| ライセンス | お使いのライセンスがコード提案機能にアクセスする能力があるかどうかをテストします。 |
+| ネットワーク | テスト対象:<br>\- AIゲートウェイのURLが、`application_settings`テーブルを通じてデータベースに正しく設定されている。<br> \- お使いのインスタンスが構成されたURLに接続できるかどうか。<br><br>インスタンスがURLに接続できない場合、ファイアウォールまたはプロキシサーバーの設定が[接続を許可](../administration/gitlab_duo/configure/_index.md)していることを確認してください。環境変数`AI_GATEWAY_URL`はレガシー互換性のためにまだサポートされていますが、管理性を向上させるためにはデータベースを介してURLを構成することをお勧めします。 |
+| ライセンス | ライセンスにコード提案機能へアクセスする機能があるかどうかをテストします。 |
 | システム連携 | インスタンスでコード提案を使用できるかどうかをテストします。システム連携アセスメントが失敗した場合、ユーザーはGitLab Duo機能を使用できない可能性があります。 |
 
 ## AIゲートウェイを監視する {#monitor-the-ai-gateway}
@@ -800,8 +986,8 @@ scrape_configs:
 
 AIゲートウェイとGitLab Duo Workflowサービスのターゲットが収集されていることを検証するには:
 
-1. Prometheus UIで、**ステータス > Targets**に移動します。
-1. **アラート**または**グラフ**タブに移動してメトリクスをクエリします。AIゲートウェイとGitLab Duo Workflowサービスは、次のエンドポイントでメトリクスを公開します:
+1. Prometheus UIで、**Status > Targets**に移動します。
+1. **Alerts**または**Graph**タブに移動してメトリクスをクエリします。AIゲートウェイとGitLab Duo Workflowサービスは、次のエンドポイントでメトリクスを公開します:
 
    - AIゲートウェイ: `http://<your_AIGW_domain>:8082/metrics`
    - GitLab Duo Workflowサービス: `http://<your_duo_agent_platform_service_domain>:8083/metrics`
@@ -868,9 +1054,9 @@ AIゲートウェイは、次のリソース割り当てで効果的に動作し
 
 | デプロイサイズ | インスタンスタイプ      | リソース             | 容量（並行処理リクエスト） | スケーリングの推奨事項                     |
 |------------------|--------------------|------------------------|---------------------------------|---------------------------------------------|
-| S            | 2 vCPU、8 GB RAM | 単一インスタンス        | 40                              | 固定デプロイメント。オートスケールなし。           |
+| 小            | 2 vCPU、8 GB RAM | 単一インスタンス        | 40                              | 固定デプロイメント。オートスケールなし。           |
 | 中           | AWS t3.2xlarge    | 単一インスタンス     | 160                             | CPUまたはレイテンシーのしきい値に基づくHPA。     |
-| L            | 複数のt3.2xlarge | クラスター化されたインスタンス   | インスタンスあたり160               | 高需要のためのHPA + ノードオートスケール。     |
+| 大            | 複数のt3.2xlarge | クラスター化されたインスタンス   | インスタンスあたり160               | 高需要のためのHPA + ノードオートスケール。     |
 
 ## 複数のGitLabインスタンスをサポートする {#support-multiple-gitlab-instances}
 
@@ -889,126 +1075,3 @@ AIゲートウェイは、場所に関係なくユーザーに最適なパフォ
 - データ主権要件へのコンプライアンス。
 
 AIゲートウェイは、GitLabインスタンスと同じ地理的リージョンに配置し、特にレイテンシーに敏感なコード提案のような機能のために、スムーズなデベロッパーエクスペリエンスを提供する必要があります。
-
-## トラブルシューティング {#troubleshooting}
-
-AIゲートウェイを使用する際に、次のイシューに遭遇する可能性があります。
-
-### OpenShiftのパーミッションイシュー {#openshift-permission-issues}
-
-OpenShiftにAIゲートウェイをデプロイする際、OpenShiftのセキュリティモデルによりパーミッションエラーが発生する可能性があります。
-
-#### `/tmp`にある読み取り専用ファイルシステム {#read-only-filesystem-at-tmp}
-
-AIゲートウェイは`/tmp`への書き込みが必要です。ただし、セキュリティが制限されたOpenShift環境では、`/tmp`が読み取り専用である可能性があります。
-
-このイシューを解決するには、新しい`EmptyDir`ボリュームを作成し、`/tmp`にマウントします。これを行うには、次のいずれかの方法があります:
-
-- コマンドラインから:
-
-  ```shell
-  oc set volume <object_type>/<name> --add --name=tmpVol --type=emptyDir --mountPoint=/tmp
-  ```
-
-- お使いの`values.yaml`に追加:
-
-  ```yaml
-  volumes:
-  - name: tmp-volume
-    emptyDir: {}
-
-  volumeMounts:
-  - name: tmp-volume
-    mountPath: "/tmp"
-  ```
-
-#### HuggingFaceモデル {#huggingface-models}
-
-デフォルトでは、AIゲートウェイはHuggingFaceモデルのキャッシュに`/home/aigateway/.hf`を使用しますが、OpenShiftのセキュリティ制限された環境では書き込み可能でない場合があります。これにより、次のようなパーミッションエラーが発生する可能性があります:
-
-```shell
-[Errno 13] Permission denied: '/home/aigateway/.hf/...'
-```
-
-これを解決するには、`HF_HOME`環境変数を書き込み可能な場所に設定します。`/var/tmp/huggingface`またはコンテナによって書き込み可能な任意のディレクトリを使用できます。
-
-これは次のいずれかの方法で構成できます:
-
-- お使いの`values.yaml`に追加:
-
-  ```yaml
-  extraEnvironmentVariables:
-    - name: HF_HOME
-      value: /var/tmp/huggingface  # Use any writable directory
-  ```
-
-- または、Helmアップグレードコマンドに含めます:
-
-  ```shell
-  --set "extraEnvironmentVariables[0].name=HF_HOME" \
-  --set "extraEnvironmentVariables[0].value=/var/tmp/huggingface"  # Use any writable directory
-  ```
-
-この設定により、AIゲートウェイはOpenShiftのセキュリティ制約を尊重しながらHuggingFaceモデルを適切にキャッシュできます。選択する正確なディレクトリは、特定のOpenShift設定とセキュリティポリシーによって異なる場合があります。
-
-### ボリュームマウントによってシャドウされたトークナイザーキャッシュ {#tokenizer-cache-shadowed-by-a-volume-mount}
-
-AIゲートウェイイメージ内のプリキャッシュされたトークナイザーファイルは、次の場合にボリュームマウントによってシャドウされる可能性があります:
-
-- コード補完リクエストが`500`エラーを返す。
-- AIゲートウェイログに、`transformers/utils/hub.py`からの`OSError`が`huggingface.co`から`Salesforce/codegen2-16B`をダウンロードしようとしていることが表示される。
-
-セルフホスト型AIゲートウェイイメージ（`self-hosted-vX.Y.Z-ee`）は`HF_HUB_OFFLINE=true`を設定し、ビルド時にトークナイザーをプリキャッシュするため、ランタイム時に`huggingface.co`へのネットワークアクセスは発生しないはずです。ネットワークアクセスが発生した場合、Helm値の空のディレクトリが`/home/aigateway/.hf`にマウントされ、キャッシュされたファイルを上書きする可能性があります。
-
-`huggingface.co`へのエグレスアクセスを許可することで、このイシューを解決しようとしないでください。代わりに、イシューを診断するには、AIゲートウェイポッドで次を実行します:
-
-```shell
-ls -la /home/aigateway/.hf/hub/ 2>/dev/null || echo "NO_CACHE_DIR"
-env | grep -E '^(HF_|TRANSFORMERS_)'
-```
-
-キャッシュディレクトリが見つからないか空の場合は、次を実行します:
-
-1. `values.yaml`で、`/home/aigateway/.hf`または`HF_HOME`によって設定されたパスをターゲットとする`volumeMounts`があるかどうかを確認します。
-1. マウントを、イメージの組み込みキャッシュと重ならないディレクトリに削除または再マッピングします。
-
-### 自己署名証明書エラー {#self-signed-certificate-error}
-
-AIゲートウェイがカスタム認証局（CA）によって署名された証明書または自己署名証明書を使用してGitLabインスタンスまたはモデルエンドポイントに接続しようとすると、AIゲートウェイによって`[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain`エラーがログに記録されます。
-
-これを解決するには、[自己署名SSL証明書を使用してGitLabインスタンスまたはモデルエンドポイントに接続する](#connect-to-a-gitlab-instance-or-model-endpoint-with-a-self-signed-ssl-certificate)を参照してください。
-
-### トークン作成失敗 {#token-creation-failed}
-
-Duo Chatなどの機能を使用しているときに`Token creation failed`エラーが発生した場合、`AIGW_SELF_SIGNED_JWT__SIGNING_KEY`と`AIGW_SELF_SIGNED_JWT__VALIDATION_KEY`環境変数がAIゲートウェイに設定されていない可能性があります。
-
-これらのキーは、AIゲートウェイが短期間有効なユーザーJWTを発行するために必要です。これらのキーがないと、AIゲートウェイはトークンに署名できず、JWKの逆シリアル化失敗を引き起こします。
-
-この問題を解決するには、次の手順に従います:
-
-1. 必要なキーを生成します:
-
-   ```shell
-   openssl genrsa -out aigw_signing.key 2048
-   openssl genrsa -out aigw_validation.key 2048
-   ```
-
-1. キーを環境変数として渡すことにより、お使いのAIゲートウェイコンテナにキーを追加します:
-
-   ```shell
-   -e AIGW_SELF_SIGNED_JWT__SIGNING_KEY="$(cat aigw_signing.key)" \
-   -e AIGW_SELF_SIGNED_JWT__VALIDATION_KEY="$(cat aigw_validation.key)"
-   ```
-
-1. AIゲートウェイコンテナを再起動します。
-
-### PEMファイルの読み込み時のSSL証明書エラー {#ssl-certificate-errors-when-loading-pem-files}
-
-DockerコンテナにPEMファイルを読み込むときに`JWKError`というエラーが発生した場合、SSL証明書エラーを解決する必要があるかもしれません。
-
-このイシューを修正するには、次の環境変数を使用して、Dockerコンテナ内の適切な証明書バンドルパスを設定します:
-
-- `SSL_CERT_FILE=/path/to/ca-bundle.pem`
-- `REQUESTS_CA_BUNDLE=/path/to/ca-bundle.pem`
-
-`/path/to/ca-bundle.pem`をお使いの証明書バンドルへのパスに置き換えます。

@@ -9,7 +9,7 @@ RSpec.describe 'User activates Artifact Management', :js, :sidekiq_inline, featu
   let_it_be(:group) { create(:group, projects: [project], parent: parent_group) }
 
   let(:integration) { build_stubbed(:google_cloud_platform_artifact_registry_integration) }
-  let(:client_double) { instance_double('::GoogleCloud::ArtifactRegistry::Client') }
+  let(:client_double) { instance_double(::GoogleCloud::ArtifactRegistry::Client) }
 
   before_all do
     parent_group.add_owner(user)
@@ -32,7 +32,7 @@ RSpec.describe 'User activates Artifact Management', :js, :sidekiq_inline, featu
     it 'activates integration' do
       visit_page
 
-      expect(page).not_to have_link('View artifacts')
+      expect(page).to have_no_link('View artifacts')
 
       expect(page).to be_axe_clean.within_testid('integration-settings-form')
         .skipping :'link-in-text-block', :'color-contrast'
@@ -46,7 +46,7 @@ RSpec.describe 'User activates Artifact Management', :js, :sidekiq_inline, featu
 
       click_save_integration
 
-      expect(page).to have_content('Google Artifact Management settings saved and active.')
+      expect(page).to have_text('Google Artifact Management settings saved and active.')
 
       expect(page).to have_link('View artifacts',
         href: project_google_cloud_artifact_registry_index_path(project))
@@ -69,11 +69,11 @@ RSpec.describe 'User activates Artifact Management', :js, :sidekiq_inline, featu
 
       click_save_integration
 
-      expect(page).to have_content('Google Artifact Management settings saved and active.')
+      expect(page).to have_text('Google Artifact Management settings saved and active.')
 
       click_test_integration
 
-      expect(page).to have_content('Connection successful.')
+      expect(page).to have_text('Connection successful.')
 
       expect(page).to be_axe_clean.within_testid('integration-settings-form')
         .skipping :'link-in-text-block', :'color-contrast'

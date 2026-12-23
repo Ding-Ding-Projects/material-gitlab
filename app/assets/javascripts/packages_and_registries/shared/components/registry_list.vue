@@ -54,7 +54,7 @@ export default {
       return this.items.filter((item) => !this.unSelectableItemIds.includes(this.getItemId(item)));
     },
     selectedItems() {
-      return this.items.filter(this.isSelected);
+      return this.items.filter((item) => this.isSelected(item));
     },
     selectableItemIds() {
       return this.selectableItems.map((item) => item[this.idProperty]);
@@ -63,10 +63,10 @@ export default {
       return this.selectableItems.length === 0;
     },
     checked() {
-      return !this.disabled && this.selectableItems.every(this.isSelected);
+      return !this.disabled && this.selectableItems.every((item) => this.isSelected(item));
     },
     indeterminate() {
-      return !this.checked && this.items.some(this.isSelected);
+      return !this.checked && this.items.some((item) => this.isSelected(item));
     },
     selectAllLabel() {
       return this.checked ? __('Clear all') : __('Select all');
@@ -107,9 +107,6 @@ export default {
       return this.selectableItemIds.includes(this.getItemId(item));
     },
   },
-  i18n: {
-    deleteSelected: __('Delete selected'),
-  },
 };
 </script>
 
@@ -139,7 +136,7 @@ export default {
           </gl-sprintf>
         </span>
         <gl-button variant="danger" size="small" @click="$emit('delete', selectedItems)">
-          {{ $options.i18n.deleteSelected }}
+          {{ __('Delete selected') }}
         </gl-button>
       </div>
     </div>
@@ -152,7 +149,7 @@ export default {
           :is-selectable="isSelectable"
           :item="item"
           :first="!hiddenDelete && index === 0"
-        ></slot>
+        />
       </li>
     </ul>
 

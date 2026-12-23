@@ -5,6 +5,7 @@ import { GL_LIGHT } from '~/constants';
 import { getColors } from '../utils/chart';
 
 export default {
+  name: 'StatusChart',
   components: {
     GlBarChart,
   },
@@ -39,6 +40,10 @@ export default {
             value: [this.data.failed, s__('ComplianceReport|Failed')],
             itemStyle: { color: this.colors.magentaDataColor },
           },
+          {
+            value: [this.data.notApplicable ?? 0, s__('ComplianceReport|Not applicable')],
+            itemStyle: { color: this.colors.neutralDataColor },
+          },
         ],
       };
     },
@@ -61,6 +66,6 @@ export default {
     y-axis-title=""
     height="auto"
     :data="chartData"
-    @chartItemClicked="handleChartClick"
+    @chart-item-clicked="handleChartClick"
   />
 </template>

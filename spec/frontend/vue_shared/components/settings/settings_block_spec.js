@@ -1,9 +1,10 @@
 import { GlCollapse, GlAnimatedChevronLgRightDownIcon } from '@gitlab/ui';
 import { nextTick } from 'vue';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import SettingsBlock from '~/vue_shared/components/settings/settings_block.vue';
 import setWindowLocation from 'helpers/set_window_location_helper';
-import { parseBoolean, historyPushState } from '~/lib/utils/common_utils';
+import { historyPushState } from '~/lib/utils/common_utils';
 
 jest.mock('~/lib/utils/common_utils', () => ({
   historyPushState: jest.fn(),
@@ -14,8 +15,7 @@ describe('Settings Block', () => {
 
   const mountComponent = (propsData) => {
     wrapper = mountExtended(SettingsBlock, {
-      propsData,
-      title: 'Advanced',
+      propsData: { title: 'Advanced', ...propsData },
       slots: {
         description: '<div data-testid="description-slot"></div>',
         default: '<div data-testid="default-slot"></div>',
@@ -79,7 +79,7 @@ describe('Settings Block', () => {
     });
 
     it('renders button with `Expand` text', () => {
-      expect(findToggleButton().attributes('aria-label')).toContain('Expand');
+      expect(findToggleButton().attributes('aria-label')).toBe('Expand Advanced');
     });
 
     it('animates chevron', () => {
@@ -136,7 +136,7 @@ describe('Settings Block', () => {
     });
 
     it('renders button with `Collapse` text', () => {
-      expect(findToggleButton().attributes('aria-label')).toContain('Collapse');
+      expect(findToggleButton().attributes('aria-label')).toBe('Collapse Advanced');
     });
 
     it('animates chevron', () => {

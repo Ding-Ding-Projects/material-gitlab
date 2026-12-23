@@ -2,9 +2,8 @@
 
 require "spec_helper"
 
-RSpec.describe 'AI Catalog Enabling an agent', :js, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog Enabling an agent', :js, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
-  include ListboxHelpers
   include Spec::Support::Helpers::ModalHelpers
 
   let_it_be(:project) { create(:project, :with_duo_features_enabled, :in_group) }
@@ -29,9 +28,8 @@ RSpec.describe 'AI Catalog Enabling an agent', :js, feature_category: :workflow_
     sign_in(user)
   end
 
-  describe 'from Explore > show page - when ai_catalog_bulk_item_consumer_create feature flag is on' do
+  describe 'from Explore > show page' do
     before do
-      stub_feature_flags(ai_catalog_bulk_item_consumer_create: true)
       visit explore_ai_catalog_agent_path(agent)
     end
 
@@ -48,31 +46,7 @@ RSpec.describe 'AI Catalog Enabling an agent', :js, feature_category: :workflow_
             click_button 'Enable'
           end
 
-          expect(page).to have_content("Enabled in selected project(s).")
-        end
-      end
-    end
-  end
-
-  describe 'from Explore > show page' do
-    before do
-      stub_feature_flags(ai_catalog_bulk_item_consumer_create: false)
-      visit explore_ai_catalog_agent_path(agent)
-    end
-
-    context 'when user is a maintainer' do
-      let(:user) { maintainer }
-
-      context 'when agent is public' do
-        it 'enables directly in project' do
-          click_button 'Enable'
-
-          within_modal do
-            select_from_listbox(project.name_with_namespace, from: 'Select a project')
-            click_button 'Enable'
-          end
-
-          expect(page).to have_content("Agent enabled in #{project.name}.")
+          expect(page).to have_text("Enabled in selected project(s).")
         end
       end
 
@@ -83,12 +57,12 @@ RSpec.describe 'AI Catalog Enabling an agent', :js, feature_category: :workflow_
           click_button 'Enable'
 
           within_modal do
-            expect(page).to have_content(project.name_with_namespace)
+            expect(page).to have_text(project.name_with_namespace)
             click_button 'Enable'
           end
           wait_for_requests
 
-          expect(page).to have_content("Agent enabled in #{project.name}.")
+          expect(page).to have_text("Agent enabled in #{project.name}.")
         end
       end
     end
@@ -96,14 +70,9 @@ RSpec.describe 'AI Catalog Enabling an agent', :js, feature_category: :workflow_
     context 'when user is a developer' do
       let(:user) { developer }
 
-      it 'shows modal but disables Enable button' do
-        click_button 'Enable'
-        wait_for_requests # wait for projects in dropdown to load
-
-        within_modal do
-          expect(page).to have_content('You must have the Maintainer or Owner role to enable an agent in a project.')
-          expect(page).to have_button('Enable', disabled: true)
-        end
+      it 'shows disabled Enable button' do
+        expect(page).to have_text(agent.name)
+        expect(page).to have_button('Enable', disabled: true)
       end
     end
   end
@@ -131,7 +100,7 @@ RSpec.describe 'AI Catalog Enabling an agent', :js, feature_category: :workflow_
         end
         wait_for_requests
 
-        expect(page).to have_content("Agent enabled in #{project.name}.")
+        expect(page).to have_text("Agent enabled in #{project.name}.")
       end
     end
 
@@ -139,8 +108,8 @@ RSpec.describe 'AI Catalog Enabling an agent', :js, feature_category: :workflow_
       let(:user) { developer }
 
       it 'does not show Enabled button' do
-        expect(page).to have_content(agent.name)
-        expect(page).not_to have_button('Enable')
+        expect(page).to have_text(agent.name)
+        expect(page).to have_button('Enable', disabled: true)
       end
     end
   end

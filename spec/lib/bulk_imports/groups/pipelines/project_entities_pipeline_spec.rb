@@ -17,7 +17,7 @@ RSpec.describe BulkImports::Groups::Pipelines::ProjectEntitiesPipeline, feature_
   let_it_be(:tracker, freeze: false) { create(:bulk_import_tracker, entity: entity) }
   let_it_be(:context, freeze: false) { BulkImports::Pipeline::Context.new(tracker) }
 
-  subject { described_class.new(context) }
+  subject(:pipeline) { described_class.new(context) }
 
   describe '#run', :clean_gitlab_redis_shared_state do
     let(:extracted_data) do
@@ -34,11 +34,11 @@ RSpec.describe BulkImports::Groups::Pipelines::ProjectEntitiesPipeline, feature_
         allow(extractor).to receive(:extract).and_return(extracted_data)
       end
 
-      allow(subject).to receive(:set_source_objects_counter)
+      allow(pipeline).to receive(:set_source_objects_counter)
     end
 
     it 'creates project entity' do
-      expect { subject.run }.to change { BulkImports::Entity.count }.by(1)
+      expect { pipeline.run }.to change { BulkImports::Entity.count }.by(1)
 
       project_entity = BulkImports::Entity.last
 
@@ -52,8 +52,8 @@ RSpec.describe BulkImports::Groups::Pipelines::ProjectEntitiesPipeline, feature_
     end
 
     it 'does not create duplicate entities on rerun' do
-      expect { subject.run }.to change { BulkImports::Entity.count }.by(1)
-      expect { subject.run }.not_to change { BulkImports::Entity.count }
+      expect { pipeline.run }.to change { BulkImports::Entity.count }.by(1)
+      expect { pipeline.run }.not_to change { BulkImports::Entity.count }
     end
   end
 

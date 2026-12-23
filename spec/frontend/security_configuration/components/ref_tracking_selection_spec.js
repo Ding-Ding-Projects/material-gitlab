@@ -146,13 +146,17 @@ describe('RefTrackingSelection component', () => {
   });
 
   describe('REST API integration', () => {
-    it('fetches the most recently updated refs when the component is created', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when the component is created', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(fetchMostRecentlyUpdatedSpy).toHaveBeenCalledWith('gitlab-org/gitlab', { limit: 6 });
-      expect(fetchRefsSpy).not.toHaveBeenCalled();
-      expect(findAllCheckboxes()).toHaveLength(mockRefs.length);
+      it('fetches the most recently updated refs', () => {
+        expect(fetchMostRecentlyUpdatedSpy).toHaveBeenCalledWith('gitlab-org/gitlab', { limit: 6 });
+        expect(fetchRefsSpy).not.toHaveBeenCalled();
+        expect(findAllCheckboxes()).toHaveLength(mockRefs.length);
+      });
     });
 
     it('limits the displayed refs to "6" items', async () => {
@@ -268,7 +272,7 @@ describe('RefTrackingSelection component', () => {
         await waitForPromises();
       });
 
-      it('prevents selecting new refs when the max limit is reached', async () => {
+      it('prevents selecting new refs once the max limit is reached', async () => {
         await clickRefs([mockRefs[0], mockRefs[1]]);
         expect(getSelectedRefs()).toHaveLength(2);
 
@@ -280,7 +284,7 @@ describe('RefTrackingSelection component', () => {
         expect(getSelectedRefs()).toEqual([mockRefs[0].id, mockRefs[1].id]);
       });
 
-      it('allows deselecting refs when the max limit is reached', async () => {
+      it('allows deselecting refs at the max limit', async () => {
         const selectedRefs = [mockRefs[0], mockRefs[1]];
         await clickRefs(selectedRefs);
         expect(getSelectedRefs()).toHaveLength(selectedRefs.length);
@@ -305,7 +309,7 @@ describe('RefTrackingSelection component', () => {
         await waitForPromises();
       });
 
-      it('takes the tracked refs into account when checking if the max limit is reached', async () => {
+      it('counts the tracked refs towards the max limit', async () => {
         expect(findCheckboxForRef(mockRefs[2]).props('disabled')).toBe(false);
 
         await clickRefs([mockRefs[1], mockRefs[2]]);
@@ -340,20 +344,24 @@ describe('RefTrackingSelection component', () => {
       expect(fetchMostRecentlyUpdatedSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('triggers a search when more than "3" characters are entered', async () => {
-      await enterSearchTerm('main');
+    describe('when more than "3" characters are entered', () => {
+      beforeEach(async () => {
+        await enterSearchTerm('main');
+      });
 
-      expect(fetchRefsSpy).toHaveBeenCalledWith(
-        'gitlab-org/gitlab',
-        {
-          search: 'main',
-          limit: 6,
-        },
-        expect.objectContaining({
-          aborted: expect.any(Boolean),
-        }),
-      );
-      expect(fetchMostRecentlyUpdatedSpy).toHaveBeenCalledTimes(1); // Only initial fetch
+      it('triggers a search', () => {
+        expect(fetchRefsSpy).toHaveBeenCalledWith(
+          'gitlab-org/gitlab',
+          {
+            search: 'main',
+            limit: 6,
+          },
+          expect.objectContaining({
+            aborted: expect.any(Boolean),
+          }),
+        );
+        expect(fetchMostRecentlyUpdatedSpy).toHaveBeenCalledTimes(1); // Only initial fetch
+      });
     });
 
     it('displays the search results', async () => {
@@ -385,30 +393,38 @@ describe('RefTrackingSelection component', () => {
   });
 
   describe('empty state', () => {
-    it('shows the empty state when there are no refs on initial load', async () => {
-      createComponent({
-        mostRecentlyUpdatedHandler: jest.fn().mockResolvedValue([]),
+    describe('when there are no refs on initial load', () => {
+      beforeEach(async () => {
+        createComponent({
+          mostRecentlyUpdatedHandler: jest.fn().mockResolvedValue([]),
+        });
+        await waitForPromises();
+        await nextTick();
       });
-      await waitForPromises();
-      await nextTick();
 
-      expect(findListHeader().exists()).toBe(false);
-      expect(findEmptyState().exists()).toBe(true);
+      it('shows the empty state', () => {
+        expect(findListHeader().exists()).toBe(false);
+        expect(findEmptyState().exists()).toBe(true);
+      });
     });
 
-    it('shows the empty state when there are no refs after searching', async () => {
-      createComponent({
-        apiHandler: jest.fn().mockResolvedValue([]),
+    describe('with a search that returns no refs', () => {
+      beforeEach(async () => {
+        createComponent({
+          apiHandler: jest.fn().mockResolvedValue([]),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findListHeader().exists()).toBe(true);
-      expect(findEmptyState().exists()).toBe(false);
+      it('shows the empty state after searching', async () => {
+        expect(findListHeader().exists()).toBe(true);
+        expect(findEmptyState().exists()).toBe(false);
 
-      await enterSearchTerm('main');
+        await enterSearchTerm('main');
 
-      expect(findListHeader().exists()).toBe(false);
-      expect(findEmptyState().exists()).toBe(true);
+        expect(findListHeader().exists()).toBe(false);
+        expect(findEmptyState().exists()).toBe(true);
+      });
     });
   });
 
@@ -418,10 +434,14 @@ describe('RefTrackingSelection component', () => {
       await waitForPromises();
     });
 
-    it('emits cancel event when modal is hidden', async () => {
-      await findModal().vm.$emit('hidden');
+    describe('when modal is hidden', () => {
+      beforeEach(async () => {
+        await findModal().vm.$emit('hidden');
+      });
 
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      it('emits cancel event', () => {
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
+      });
     });
   });
 
@@ -488,17 +508,21 @@ describe('RefTrackingSelection component', () => {
       );
     });
 
-    it.each`
-      description                        | initialSearchTerm | subsequentSearchTerm
-      ${'new search is initiated'}       | ${'main'}         | ${'testing'}
-      ${'search term becomes too short'} | ${'main'}         | ${'te'}
-    `(
-      'aborts in-flight search when $description',
-      async ({ initialSearchTerm, subsequentSearchTerm }) => {
-        const { promise: searchPromise, resolve: resolveSearch } = mockInFlightRequest();
-        fetchRefsSpy.mockReturnValueOnce(searchPromise);
+    describe('with a search in flight', () => {
+      let resolveSearch;
+      let searchPromise;
 
-        await enterSearchTerm(initialSearchTerm);
+      beforeEach(async () => {
+        ({ promise: searchPromise, resolve: resolveSearch } = mockInFlightRequest());
+        fetchRefsSpy.mockReturnValueOnce(searchPromise);
+        await enterSearchTerm('main');
+      });
+
+      it.each`
+        description                            | subsequentSearchTerm
+        ${'a new search is initiated'}         | ${'testing'}
+        ${'the search term becomes too short'} | ${'te'}
+      `('aborts the in-flight search if $description', async ({ subsequentSearchTerm }) => {
         expect(abortSpy).not.toHaveBeenCalled();
 
         await enterSearchTerm(subsequentSearchTerm);
@@ -506,71 +530,72 @@ describe('RefTrackingSelection component', () => {
         expect(abortSpy).toHaveBeenCalledTimes(1);
 
         resolveSearch(mockRefs);
-      },
-    );
+      });
 
-    it('aborts in-flight search when the component is destroyed', async () => {
-      const { promise: searchPromise, resolve: resolveSearch } = mockInFlightRequest();
-      fetchRefsSpy.mockReturnValueOnce(searchPromise);
+      it('aborts the search on destroy', () => {
+        expect(abortSpy).not.toHaveBeenCalled();
 
-      await enterSearchTerm('main');
-      expect(abortSpy).not.toHaveBeenCalled();
+        wrapper.destroy();
 
-      wrapper.destroy();
+        expect(abortSpy).toHaveBeenCalledTimes(1);
 
-      expect(abortSpy).toHaveBeenCalledTimes(1);
-
-      resolveSearch(mockRefs);
+        resolveSearch(mockRefs);
+      });
     });
 
-    it.each`
+    describe.each`
       description                    | isCancelled | shouldShowError
       ${'the error is canceled'}     | ${true}     | ${false}
       ${'the error is not canceled'} | ${false}    | ${true}
-    `(
-      'when $description, does display the error message: $shouldShowError',
-      async ({ isCancelled, shouldShowError }) => {
+    `('when $description', ({ isCancelled, shouldShowError }) => {
+      beforeEach(async () => {
         fetchRefsSpy.mockRejectedValueOnce(new Error());
         axios.isCancel = jest.fn().mockReturnValueOnce(isCancelled);
 
         await enterSearchTerm('main');
-
-        expect(findErrorAlert().exists()).toBe(shouldShowError);
-      },
-    );
-
-    it('keeps loading state visible when search is cancelled and new search is pending', async () => {
-      await waitForPromises();
-
-      let rejectSearch1;
-      const searchPromise1 = new Promise((resolve, reject) => {
-        rejectSearch1 = reject;
       });
-      const { promise: searchPromise2, resolve: resolveSearch2 } = mockInFlightRequest();
 
-      fetchRefsSpy.mockReturnValueOnce(searchPromise1).mockReturnValueOnce(searchPromise2);
+      it(`does display the error message: ${shouldShowError}`, () => {
+        expect(findErrorAlert().exists()).toBe(shouldShowError);
+      });
+    });
 
-      enterSearchTerm('mai');
-      await nextTick();
+    describe('with a first search in flight', () => {
+      let rejectSearch1;
+      let resolveSearch2;
+      let searchPromise2;
 
-      expect(findLoadingSkeleton().exists()).toBe(true);
+      beforeEach(async () => {
+        await waitForPromises();
+        const searchPromise1 = new Promise((resolve, reject) => {
+          rejectSearch1 = reject;
+        });
+        ({ promise: searchPromise2, resolve: resolveSearch2 } = mockInFlightRequest());
+        fetchRefsSpy.mockReturnValueOnce(searchPromise1).mockReturnValueOnce(searchPromise2);
+        enterSearchTerm('mai');
+        await nextTick();
+      });
 
-      enterSearchTerm('main');
-      await nextTick();
+      it('keeps loading state visible', async () => {
+        expect(findLoadingSkeleton().exists()).toBe(true);
 
-      expect(findLoadingSkeleton().exists()).toBe(true);
+        enterSearchTerm('main');
+        await nextTick();
 
-      axios.isCancel = jest.fn().mockReturnValueOnce(true);
-      rejectSearch1(new Error('Search cancelled'));
-      await waitForPromises();
+        expect(findLoadingSkeleton().exists()).toBe(true);
 
-      expect(findLoadingSkeleton().exists()).toBe(true);
-      expect(findEmptyState().exists()).toBe(false);
+        axios.isCancel = jest.fn().mockReturnValueOnce(true);
+        rejectSearch1(new Error('Search cancelled'));
+        await waitForPromises();
 
-      resolveSearch2(mockRefs);
-      await waitForPromises();
+        expect(findLoadingSkeleton().exists()).toBe(true);
+        expect(findEmptyState().exists()).toBe(false);
 
-      expect(findLoadingSkeleton().exists()).toBe(false);
+        resolveSearch2(mockRefs);
+        await waitForPromises();
+
+        expect(findLoadingSkeleton().exists()).toBe(false);
+      });
     });
   });
 });

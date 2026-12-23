@@ -74,6 +74,32 @@ RSpec.describe PerTestCoverageArtifactDownloader, feature_category: :tooling do
       end
     end
 
+    context 'when target_pipeline_id is given explicitly' do
+      let(:given_pipeline_id) { 22222 }
+
+      subject(:downloader) do
+        described_class.new(job_name_pattern: pattern, output_dir: output_dir, target_pipeline_id: given_pipeline_id)
+      end
+
+      before do
+        stub_request(:get, "#{api_url}/projects/#{project_id}/pipelines/#{given_pipeline_id}/jobs?per_page=100&page=1")
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 200, body: [{ 'id' => 100, 'name' => 'rspec unit per-test-coverage' }].to_json)
+        stub_request(:get, "#{api_url}/projects/#{project_id}/jobs/100/artifacts")
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 200, body: 'fake-zip-bytes')
+        allow(downloader).to receive(:system).with('unzip', any_args).and_return(true)
+      end
+
+      it 'skips the bridge lookup and searches the given pipeline directly' do
+        expect(downloader.run).to eq(0)
+
+        expect(WebMock)
+          .not_to have_requested(:get, "#{api_url}/projects/#{project_id}/pipelines/#{pipeline_id}/bridges")
+        expect(WebMock).to have_requested(:get, "#{api_url}/projects/#{project_id}/jobs/100/artifacts").once
+      end
+    end
+
     context 'when no jobs in the child pipeline match the pattern' do
       before do
         stub_bridges([
@@ -126,6 +152,14 @@ RSpec.describe PerTestCoverageArtifactDownloader, feature_category: :tooling do
       it 'returns 0 when every download succeeds' do
         expect(downloader.run).to eq(0)
       end
+
+      it 'logs download timings without process timings when no process command is set', :aggregate_failures do
+        downloader.run
+
+        expect(downloader).to have_received(:puts)
+          .with(%r{batch 1/2: 1 shards, 0\.0 MB downloaded in \d+\.\ds \(unzip \d+\.\ds\)\z})
+        expect(downloader).not_to have_received(:puts).with(/process command/)
+      end
     end
 
     context 'when a download returns non-2xx' do
@@ -145,6 +179,123 @@ RSpec.describe PerTestCoverageArtifactDownloader, feature_category: :tooling do
       end
 
       it 'returns 1' do
+        expect(downloader.run).to eq(1)
+      end
+    end
+
+    context 'when the artifacts endpoint returns 404 for every shard' do
+      let(:matching_jobs) do
+        [
+          { 'id' => 100, 'name' => 'rspec unit per-test-coverage' },
+          { 'id' => 101, 'name' => 'rspec-ee unit per-test-coverage' }
+        ]
+      end
+
+      before do
+        stub_bridges([
+          { 'name' => described_class::BRIDGE_NAME,
+            'downstream_pipeline' => { 'id' => child_pipeline_id } }
+        ])
+        stub_jobs(matching_jobs)
+        stub_request(:get, %r{/projects/#{project_id}/jobs/(100|101)/artifacts})
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 404, body: '{"message":"404 Not Found"}')
+      end
+
+      it 'returns 0 because an empty shard is a valid outcome', :aggregate_failures do
+        expect(downloader.run).to eq(0)
+        expect(downloader).to have_received(:puts)
+          .with(/no artifacts for rspec unit per-test-coverage \(100\)/)
+        expect(downloader).to have_received(:puts)
+          .with(/no artifacts for rspec-ee unit per-test-coverage \(101\)/)
+      end
+
+      it 'reports the skipped shards in the summary line' do
+        downloader.run
+
+        expect(downloader).to have_received(:puts).with(%r{0/2 jobs \(2 skipped: no artifacts\)})
+      end
+    end
+
+    context 'when one shard downloads and another returns 404' do
+      let(:matching_jobs) do
+        [
+          { 'id' => 100, 'name' => 'rspec unit per-test-coverage' },
+          { 'id' => 101, 'name' => 'rspec-ee unit per-test-coverage' }
+        ]
+      end
+
+      before do
+        stub_bridges([
+          { 'name' => described_class::BRIDGE_NAME,
+            'downstream_pipeline' => { 'id' => child_pipeline_id } }
+        ])
+        stub_jobs(matching_jobs)
+
+        stub_request(:get, "#{api_url}/projects/#{project_id}/jobs/100/artifacts")
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 200, body: 'fake-zip-bytes')
+        stub_request(:get, "#{api_url}/projects/#{project_id}/jobs/101/artifacts")
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 404, body: '{"message":"404 Not Found"}')
+
+        allow(downloader).to receive(:system).with('unzip', any_args).and_return(true)
+      end
+
+      it 'returns 0 and counts the 404 shard as skipped, not failed' do
+        expect(downloader.run).to eq(0)
+      end
+    end
+
+    context 'when one shard returns 404 and another hits a real download error' do
+      let(:matching_jobs) do
+        [
+          { 'id' => 100, 'name' => 'rspec unit per-test-coverage' },
+          { 'id' => 101, 'name' => 'rspec-ee unit per-test-coverage' }
+        ]
+      end
+
+      before do
+        stub_bridges([
+          { 'name' => described_class::BRIDGE_NAME,
+            'downstream_pipeline' => { 'id' => child_pipeline_id } }
+        ])
+        stub_jobs(matching_jobs)
+
+        stub_request(:get, "#{api_url}/projects/#{project_id}/jobs/100/artifacts")
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 404, body: '{"message":"404 Not Found"}')
+        stub_request(:get, "#{api_url}/projects/#{project_id}/jobs/101/artifacts")
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 500, body: 'boom')
+      end
+
+      it 'returns 1 because the real error must still surface' do
+        expect(downloader.run).to eq(1)
+      end
+    end
+
+    context 'when a post-redirect host returns 404' do
+      let(:matching_jobs) do
+        [{ 'id' => 100, 'name' => 'rspec unit per-test-coverage' }]
+      end
+
+      let(:gcs_url) { 'https://storage.googleapis.com/gitlab-artifacts/100.zip' }
+
+      before do
+        stub_bridges([
+          { 'name' => described_class::BRIDGE_NAME,
+            'downstream_pipeline' => { 'id' => child_pipeline_id } }
+        ])
+        stub_jobs(matching_jobs)
+
+        stub_request(:get, "#{api_url}/projects/#{project_id}/jobs/100/artifacts")
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 302, headers: { 'Location' => gcs_url })
+        stub_request(:get, gcs_url).to_return(status: 404, body: 'NoSuchKey')
+      end
+
+      it 'returns 1 because only the API 404 means the job uploaded nothing' do
         expect(downloader.run).to eq(1)
       end
     end
@@ -385,10 +536,55 @@ RSpec.describe PerTestCoverageArtifactDownloader, feature_category: :tooling do
         expect(downloader.run).to eq(0)
       end
 
+      it 'logs download, unzip and process timings for each batch', :aggregate_failures do
+        # Fixed values so no real clock is read. They return in block completion
+        # order per batch: each unzip, then the download, then the process command.
+        elapsed = [1.0, 2.0, 10.0, 20.0, 4.0, 30.0, 40.0]
+        allow(downloader).to receive(:elapsed_seconds) do |&block|
+          block.call
+          elapsed.shift
+        end
+        allow(Process).to receive(:times).and_return(
+          Process::Tms.new(0, 0, 1.0, 1.0), Process::Tms.new(0, 0, 3.0, 1.5),
+          Process::Tms.new(0, 0, 3.0, 1.5), Process::Tms.new(0, 0, 4.0, 2.0)
+        )
+
+        downloader.run
+
+        expect(downloader).to have_received(:puts).with(
+          'Per-test coverage: node 1/1 batch 1/2: 2 shards, 0.0 MB downloaded in 10.0s (unzip 3.0s), ' \
+            'process command 20.0s wall, 2.5s CPU'
+        )
+        expect(downloader).to have_received(:puts).with(
+          'Per-test coverage: node 1/1 batch 2/2: 1 shards, 0.0 MB downloaded in 30.0s (unzip 4.0s), ' \
+            'process command 40.0s wall, 1.5s CPU'
+        )
+      end
+
+      it 'counts downloaded bytes separately for each batch', :aggregate_failures do
+        stub_request(:get, %r{/projects/#{project_id}/jobs/(100|101|102)/artifacts})
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 200, body: 'x' * 300_000)
+
+        downloader.run
+
+        expect(downloader).to have_received(:puts).with(%r{batch 1/2: 2 shards, 0\.6 MB downloaded})
+        expect(downloader).to have_received(:puts).with(%r{batch 2/2: 1 shards, 0\.3 MB downloaded})
+      end
+
       it 'returns 1 when the process command fails for a batch' do
         allow(downloader).to receive(:system).with(process_command).and_return(false)
 
         expect(downloader.run).to eq(1)
+      end
+
+      it 'still runs the process command when every shard in the batch was skipped (404)' do
+        stub_request(:get, %r{/projects/#{project_id}/jobs/(100|101|102)/artifacts})
+          .with(headers: { 'JOB-TOKEN' => job_token })
+          .to_return(status: 404, body: '{"message":"404 Not Found"}')
+
+        expect(downloader.run).to eq(0)
+        expect(downloader).to have_received(:system).with(process_command).twice
       end
 
       it 'clears each batch before the next, so disk never holds more than one batch' do

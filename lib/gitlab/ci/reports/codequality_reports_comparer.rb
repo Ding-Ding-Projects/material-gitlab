@@ -22,7 +22,10 @@ module Gitlab
           strong_memoize(:existing_errors) do
             next [] if not_found?
 
-            base_report.all_degradations & head_report.all_degradations
+            # Match on fingerprints like `new_errors` and `resolved_errors`. Comparing whole degradations never
+            # matches, because the parser adds a `web_url` that contains each pipeline's commit SHA.
+            fingerprints = head_report.degradations.keys & base_report.degradations.keys
+            head_report.degradations.fetch_values(*fingerprints)
           end
         end
 

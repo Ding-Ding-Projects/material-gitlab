@@ -8,7 +8,7 @@ FactoryBot.define do
 
     transient do
       fixture { 'rails_sample.jpg' }
-      path { File.join(Rails.root, 'spec/fixtures', fixture) }
+      path { Rails.root.join("spec/fixtures", fixture).to_s }
       file { Rack::Test::UploadedFile.new(path) }
     end
 

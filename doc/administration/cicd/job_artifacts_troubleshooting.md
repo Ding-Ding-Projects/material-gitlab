@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Job artifact troubleshooting for administrators
 ---
 
@@ -47,7 +47,7 @@ reasons are:
   [Rake task for orphaned artifact files](../raketasks/cleanup.md#remove-orphan-artifact-files)
   to remove these. This script should always find work to do because it also removes empty directories (see the previous reason).
 - Artifacts with `unknown` status might not be processed by automatic cleanup. You can [check for these artifacts](#check-for-artifacts-with-unknown-status) and clean them up to reclaim disk space.
-- The [keep latest artifacts from most recent success jobs](../../ci/jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)
+- The [keep latest artifacts from most recent successful jobs](../../ci/jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)
   feature is enabled.
 
 In these and other cases, identify the projects most responsible
@@ -205,7 +205,7 @@ kubectl exec -it -c toolbox <toolbox-pod-name> bash
 gitlab-rake gitlab:cleanup:list_orphan_job_artifact_final_objects
 ```
 
-When the command complete, copy the file out of the session onto persistent storage.
+When the command completes, copy the file out of the session onto persistent storage.
 
 {{< /tab >}}
 
@@ -274,7 +274,7 @@ kubectl exec -it -c toolbox <toolbox-pod-name> bash
 gitlab-rake gitlab:cleanup:delete_orphan_job_artifact_final_objects
 ```
 
-- When the command complete, copy the file out of the session onto persistent storage.
+- When the command completes, copy the file out of the session onto persistent storage.
 
 {{< /tab >}}
 
@@ -292,6 +292,37 @@ The following applies to all types of GitLab deployment:
     ```plaintext
     35/13/35135aaa6cc23891b40cb3f378c53a17a1127210ce60e125ccf03efcfdaec458/@final/1a/1a/5abfa4ec66f1cc3b681a4d430b8b04596cbd636f13cdff44277211778f26,201,1711616743796587
     ```
+
+### Object storage usage does not match reported artifact size
+
+The job artifact size that GitLab reports is calculated from database records,
+not from the contents of your object storage bucket. To retrieve the reported
+size, use the [projects API](../../api/projects.md) with `statistics=true`, or
+the `buildArtifactsSize` field in the GraphQL project statistics.
+
+Your artifacts bucket can use more storage than the reported total.
+Possible causes include:
+
+- Objects queued for deletion. Deleted artifact records are queued and their
+  objects removed asynchronously, so recently deleted artifacts might still be
+  in the bucket.
+- Non-current object versions. If bucket versioning is enabled, deleted objects
+  can be retained as non-current versions until a lifecycle policy removes them.
+- Orphaned objects:
+
+  - From expired artifacts that were not deleted in GitLab 16.1 and 16.2.
+  - From deleted projects.
+    In GitLab 19.2 and earlier, deleting a project could remove job artifact records
+    from the database without deleting the corresponding objects from object storage.
+    For more information, see [issue 604201](https://gitlab.com/gitlab-org/gitlab/-/issues/604201).
+    This issue is fixed in GitLab 19.3 and later,
+    but the fix does not remove orphaned objects that already exist.
+
+  In both cases, you can use the [orphaned job artifact Rake tasks](#final-artifacts-not-deleted-from-object-store).
+  These Rake tasks scan only objects stored under `@final` paths.
+  Artifacts stored under legacy date-based paths are not scanned,
+  and no supported tooling exists to identify orphaned objects under those paths.
+  If a large discrepancy remains after you run the Rake tasks, contact GitLab Support.
 
 ### List projects and builds with artifacts with a specific expiration (or no expiration)
 
@@ -424,7 +455,7 @@ builds.where("finished_at < ?", 1.year.ago).each_batch do |batch|
     print "Ci::Build ID #{build.id}... "
 
     if build.erasable?
-      Ci::BuildEraseService.new(build, admin_user).execute
+      Ci::BuildEraseService.new(build, admin_user, rate_limit: false).execute
       puts "Erased"
     else
       puts "Skipped (Nothing to erase or not erasable)"
@@ -443,7 +474,7 @@ builds.where("finished_at < ?", 1.year.ago).each_batch do |batch|
     print "Ci::Build ID #{build.id}... "
 
     if build.erasable?
-      Ci::BuildEraseService.new(build, admin_user).execute
+      Ci::BuildEraseService.new(build, admin_user, rate_limit: false).execute
       puts "Erased"
     else
       puts "Skipped (Nothing to erase or not erasable)"
@@ -579,6 +610,47 @@ FATAL: invalid argument
 
 If a job artifact fails to upload due to the previous error when using consolidated object storage, make sure you are [using separate buckets](../object_storage.md#use-separate-buckets) for each data type.
 
+## Job artifact upload fails with `409 Conflict (another artifact of the same type already exists)`
+
+{{< history >}}
+
+- Status code [changed](https://gitlab.com/gitlab-org/gitlab/-/issues/612866) from `400 Bad Request` to `409 Conflict` in GitLab 19.7.
+
+{{< /history >}}
+
+This error means that the job already has a stored artifact of the same type, and the uploaded file is different from it.
+In GitLab Runner 19.7 and later, the runner does not retry the upload, and the job fails:
+
+```plaintext
+ERROR: Uploading artifacts as "archive" to coordinator... POST https://gitlab.example.com/api/v4/jobs/<JOB_ID>/artifacts: 409 Conflict (another artifact of the same type already exists)
+FATAL: GitLab already has a different file stored for this job and artifact type (409 Conflict)
+```
+
+Earlier runner versions log the response as a `WARNING`, retry the upload, and then fail the job
+with `FATAL: upload failed with no response from coordinator`.
+
+If the uploaded file is identical to the stored artifact, GitLab returns `201 Created` instead.
+This error occurs when:
+
+- A job uploads a second artifact of the same type. For example, a job script uploads an artifact
+  with the job token through the API, and the runner then uploads the job's `artifacts` as well.
+- The runner retries an upload whose response it did not receive.
+  The runner creates the archive again for the retry.
+  When the runner compresses several files at once, the new archive can differ
+  from the stored one even when the files are the same.
+
+To resolve this issue:
+
+- Upload only one artifact of each type for each job.
+- If the error follows a retried upload, retry the job.
+- To prevent the error on retried uploads, upgrade GitLab Runner to 19.4.6, 19.5.5, 19.6.2, or later.
+  By default, these versions compress artifact files one at a time.
+  A retry of unchanged files then creates the same archive as the stored one, and GitLab accepts it.
+  If you set [`FASTZIP_ARCHIVER_CONCURRENCY`](../../ci/runners/configure_runners.md#configure-fastzip-to-improve-performance)
+  to more than 1, also enable the `FF_USE_FASTZIP_STABLE_FILE_ORDER`
+  [runner feature flag](https://docs.gitlab.com/runner/configuration/feature-flags/)
+  in GitLab Runner 19.7 and later.
+
 ## Job artifacts fail to upload with `FATAL: invalid argument` when using Windows mount
 
 If you are using a Windows mount with CIFS for job artifacts, you may see an
@@ -671,10 +743,15 @@ In this diagram:
 1. First, the runner attempts to fetch a job artifact by using the
    `GET /api/v4/jobs/:id/artifacts` endpoint. The runner attaches the
    `direct_download=true` query parameter on the first attempt to indicate
-   that it is capable of downloading from object storage directly. Direct
-   downloads can be disabled in the runner configuration via the
-   [`FF_USE_DIRECT_DOWNLOAD` feature flag](https://docs.gitlab.com/runner/configuration/feature-flags/).
-   This flag is set to `true` by default.
+   that it is capable of downloading from object storage directly. To turn off
+   direct downloads, set
+   [`direct_download = false`](https://docs.gitlab.com/runner/configuration/advanced-configuration/#the-runnersartifact-section)
+   in the `[runners.artifact]` section of the runner configuration.
+   In GitLab Runner 19.5 and earlier, set the `FF_USE_DIRECT_DOWNLOAD` feature flag
+   to `false` instead.
+   The flag was
+   [deprecated](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39682)
+   in GitLab Runner 19.6 and is planned for removal in GitLab Runner 19.9.
 
 1. The runner sends the GET request using HTTP Basic Authentication
    with the `gitlab-ci-token` username and an auto-generated
@@ -707,7 +784,7 @@ In this diagram:
 ### Proxy download enabled
 
 If `proxy_download` is `true`, GitLab always fetches the
-artifacts from object storage and send the data to the runner, even if
+artifacts from object storage and sends the data to the runner, even if
 the runner sends the `direct_download=true` query parameter. Proxy
 downloads might be desirable if runners have restricted network access.
 

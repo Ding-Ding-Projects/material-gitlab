@@ -2,11 +2,15 @@
 query getDuoWorkflowStatusCheck($projectPath: ID!) {
   project(fullPath: $projectPath) {
     id
+    webPath
+    repository {
+      empty
+    }
     duoWorkflowStatusCheck {
       enabled
       remoteFlowsEnabled
       foundationalFlowsEnabled
-      createDuoWorkflowForCiAllowed @gl_introduced(version: "18.9.0")
+      createDuoWorkflowForCiAllowed
     }
   }
 }

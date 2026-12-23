@@ -12,7 +12,7 @@ query complianceFrameworkPolicies(
       nodes {
         id
         name
-        securityPolicies(after: $after) @gl_introduced(version: "19.0.0") {
+        securityPolicies(after: $after) {
           nodes {
             name
             type

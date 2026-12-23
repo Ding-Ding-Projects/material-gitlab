@@ -20,12 +20,14 @@ module EE
           field :vulnerability_images,
             type: ::Types::Vulnerabilities::ContainerImageType.connection_type,
             null: true,
+            feature_category: :vulnerability_management,
             description: 'Container images reported on the agent vulnerabilities.',
             resolver: ::Resolvers::Vulnerabilities::ContainerImagesResolver
 
           field :workspaces,
             ::Types::RemoteDevelopment::WorkspaceType.connection_type,
             null: true,
+            feature_category: :workspaces,
             resolver: ::Resolvers::RemoteDevelopment::ClusterAgent::WorkspacesResolver,
             description: 'Workspaces associated with the agent.'
 
@@ -33,6 +35,7 @@ module EE
             ::Types::RemoteDevelopment::WorkspacesAgentConfigType,
             extras: [:lookahead],
             null: true,
+            feature_category: :workspaces,
             description: 'Workspaces agent config for the cluster agent.',
             resolver: ::Resolvers::RemoteDevelopment::ClusterAgent::WorkspacesAgentConfigResolver,
             experiment: { milestone: '17.4' }

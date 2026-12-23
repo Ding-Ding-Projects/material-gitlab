@@ -1,5 +1,5 @@
+import { HTTP_STATUS_NOT_FOUND } from '@gitlab/frontend-utils';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
-import { HTTP_STATUS_NOT_FOUND } from '~/lib/utils/http_status';
 import { X_TOTAL_HEADER } from '../constants';
 import * as types from './mutation_types';
 

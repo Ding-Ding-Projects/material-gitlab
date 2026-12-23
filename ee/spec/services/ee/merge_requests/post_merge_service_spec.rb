@@ -3,7 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_workflow do
-  let_it_be_with_refind(:project) { create(:project) }
+  let_it_be_with_reload(:root_group) { create(:group) }
+  let_it_be_with_refind(:project) { create(:project, group: root_group) }
   # Works around https://gitlab.com/gitlab-org/gitlab/-/issues/335054
   let_it_be_with_refind(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
@@ -26,12 +27,55 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
       end
     end
 
+    context 'when the merge request was merged by another process after it was loaded' do
+      let(:stale_merge_request) { MergeRequest.find(merge_request.id) }
+
+      before do
+        stale_merge_request
+        merge_request.mark_as_merged!
+      end
+
+      it 'returns early without running EE post-merge logic' do
+        expect(ApprovalRules::FinalizeService).not_to receive(:new)
+
+        service.execute(stale_merge_request)
+      end
+    end
+
+    it 'checks the primary for a state change once' do
+      expect(merge_request).to receive(:state_changed_since_load?).once.and_call_original
+
+      execute
+    end
+
     context 'merged event' do
-      it 'publishes to the MergedEvent' do
-        expect(::Gitlab::EventStore).to receive(:publish)
-        expect(MergeRequests::MergedEvent).to receive(:new)
+      it 'publishes MergedEvent' do
+        expect { execute }.to publish_event(MergeRequests::MergedEvent)
+      end
+    end
+
+    context 'merge webhook payload' do
+      let_it_be(:project_with_repository) { create(:project, :repository) }
+      let_it_be_with_refind(:merge_request) do
+        create(:merge_request, source_project: project_with_repository, target_project: project_with_repository)
+      end
+
+      let(:service) { described_class.new(project: project_with_repository, current_user: current_user, params: params) }
+
+      it 'includes the line counts stored on merge' do
+        payloads = []
+        allow(merge_request.project).to receive(:execute_hooks) do |data, hooks_scope|
+          payloads << data[:object_attributes] if hooks_scope == :merge_request_hooks
+        end
 
         execute
+
+        expect(payloads.sole).to include(
+          action: 'merge',
+          added_lines: a_kind_of(Integer),
+          deleted_lines: a_kind_of(Integer)
+        )
+        expect(payloads.sole[:changed_lines]).to eq(payloads.sole[:added_lines] + payloads.sole[:deleted_lines])
       end
     end
 
@@ -46,33 +90,13 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
       end
     end
 
-    context 'compliance violations' do
-      shared_examples 'does not call the compliance violations worker' do
-        it do
-          expect(ComplianceManagement::MergeRequests::ComplianceViolationsWorker).not_to receive(:perform_async)
-
-          execute
-        end
+    context 'with a code owner rule sync' do
+      before do
+        create(:merge_requests_code_owner_rule_sync, :synced, merge_request: merge_request)
       end
 
-      context 'when the compliance center feature is unlicensed' do
-        before do
-          stub_licensed_features(group_level_compliance_dashboard: false)
-        end
-
-        it_behaves_like 'does not call the compliance violations worker'
-      end
-
-      context 'when the compliance center feature is licensed' do
-        before do
-          stub_licensed_features(group_level_compliance_dashboard: true)
-        end
-
-        it 'calls the compliance violations worker asynchronously' do
-          expect(ComplianceManagement::MergeRequests::ComplianceViolationsWorker).to receive(:perform_async).with(merge_request.id)
-
-          execute
-        end
+      it 'deletes it' do
+        expect { execute }.to change { MergeRequests::CodeOwnerRuleSync.exists?(merge_request.id) }.to(false)
       end
     end
 
@@ -182,8 +206,8 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
       end
 
       it 'executes Security::SyncScanResultPolicyWorker for each configuration project' do
-        expect(Security::SyncScanPoliciesWorker).to receive(:perform_async).with(policy_configuration.id)
-        expect(Security::SyncScanPoliciesWorker).to receive(:perform_async).with(another_policy_configuration.id)
+        expect(Security::SyncScanPoliciesWorker).to receive(:perform_debounced).with(policy_configuration)
+        expect(Security::SyncScanPoliciesWorker).to receive(:perform_debounced).with(another_policy_configuration)
 
         execute
       end
@@ -194,11 +218,26 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         execute
       end
 
+      it 'does not query the source per configuration' do
+        allow(Security::SyncScanPoliciesWorker).to receive(:perform_debounced) do |config|
+          config.source.root_ancestor
+        end
+
+        service.send(:sync_security_scan_orchestration_policies, project)
+        control = ActiveRecord::QueryRecorder.new { service.send(:sync_security_scan_orchestration_policies, project) }
+
+        create(:security_orchestration_policy_configuration, project: create(:project),
+          security_policy_management_project: project)
+
+        expect { service.send(:sync_security_scan_orchestration_policies, project) }
+          .not_to exceed_query_limit(control)
+      end
+
       context 'without licensed feature' do
         let(:security_orchestration_enabled) { false }
 
         it 'does not execute Security::SyncScanResultPolicyWorker for each configuration project' do
-          expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_async)
+          expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_debounced)
 
           execute
         end
@@ -208,6 +247,27 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
 
           execute
         end
+
+        context 'when the dependency firewall is enforced' do
+          before do
+            stub_saas_features(dependency_firewall: true)
+            stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+            root_group.namespace_settings.update!(dependency_firewall_enabled: true)
+          end
+
+          it 'executes Security::ScanResultPolicies::FallbackBehaviorTrackingWorker' do
+            expect(Security::ScanResultPolicies::FallbackBehaviorTrackingWorker).to receive(:perform_async)
+              .with(merge_request.id)
+
+            execute
+          end
+
+          it 'does not execute Security::SyncScanPoliciesWorker, which stays licensed' do
+            expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_debounced)
+
+            execute
+          end
+        end
       end
 
       context 'with unrelated policy configurations' do
@@ -216,7 +276,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         let_it_be(:unrelated_project) { create(:project) }
 
         it 'does not execute Security::SyncScanResultPolicyWorker for each configuration project' do
-          expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_async).with(policy_configuration.id)
+          expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_debounced).with(policy_configuration)
 
           execute
         end
@@ -233,7 +293,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
       end
 
       it 'triggers GraphQL subscription mergeRequestMergeStatusUpdated for each blocked merge request' do
-        expect(GraphqlTriggers).not_to receive(:merge_request_merge_status_updated).with(merge_request)
+        expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(merge_request)
         expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(blocked_mr_1)
         expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(blocked_mr_2)
 
@@ -255,8 +315,10 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
           })
         end
 
-        it 'does send any additional unblocked events' do
-          expect(::Gitlab::EventStore).to receive(:publish).exactly(3).times
+        it 'sends exactly two unblocked state events' do
+          allow(::Gitlab::EventStore).to receive(:publish)
+          expect(::Gitlab::EventStore)
+            .to receive(:publish).with(instance_of(MergeRequests::UnblockedStateEvent)).twice
 
           execute
         end
@@ -282,7 +344,9 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
       include_examples 'audit event logging' do
         let(:operation) { execute }
         let(:event_type) { 'merge_request_merged_by_project_bot' }
-        let(:fail_condition!) { expect(merge_request.author).to receive(:project_bot?).and_return(false) }
+        def fail_condition!
+          expect(merge_request.author).to receive(:project_bot?).and_return(false)
+        end
         let(:attributes) do
           {
             author_id: project_bot.id,

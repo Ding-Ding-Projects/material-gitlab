@@ -5,3 +5,7 @@ export const addProjectToSlack = (url, projectId) => {
     params: { project_id: projectId },
   });
 };
+
+export const addToSlack = (url, params) => {
+  return axios.get(url, { params });
+};

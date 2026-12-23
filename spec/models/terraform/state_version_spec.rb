@@ -48,7 +48,7 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
       let(:terraform_state) { create(:terraform_state) }
       let(:versions) { [4, 2, 5, 1, 3] }
 
-      subject { described_class.ordered_by_version_desc }
+      subject(:ordered) { described_class.ordered_by_version_desc }
 
       before do
         versions.each do |version|
@@ -56,12 +56,12 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
         end
       end
 
-      it { expect(subject.map(&:version)).to eq(versions.sort.reverse) }
+      it { expect(ordered.map(&:version)).to eq(versions.sort.reverse) }
     end
   end
 
   context 'file storage' do
-    subject { create(:terraform_state_version) }
+    subject(:state_version) { create(:terraform_state_version) }
 
     before do
       stub_terraform_state_object_storage
@@ -71,21 +71,21 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
       let(:terraform_state_file) { fixture_file('terraform/terraform.tfstate') }
 
       before do
-        subject.file = CarrierWaveStringFile.new(terraform_state_file)
-        subject.save!
+        state_version.file = CarrierWaveStringFile.new(terraform_state_file)
+        state_version.save!
       end
 
       it 'returns the saved file' do
-        expect(subject.file.read).to eq(terraform_state_file)
+        expect(state_version.file.read).to eq(terraform_state_file)
       end
     end
 
     describe '#file_store' do
       it 'returns the value' do
         [ObjectStorage::Store::LOCAL, ObjectStorage::Store::REMOTE].each do |store|
-          subject.update!(file_store: store)
+          state_version.update!(file_store: store)
 
-          expect(subject.file_store).to eq(store)
+          expect(state_version.file_store).to eq(store)
         end
       end
     end
@@ -93,7 +93,7 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
     describe '#update_file_store' do
       context 'when file is stored in object storage' do
         it 'sets file_store to remote' do
-          expect(subject.file_store).to eq(ObjectStorage::Store::REMOTE)
+          expect(state_version.file_store).to eq(ObjectStorage::Store::REMOTE)
         end
       end
 
@@ -103,7 +103,7 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
         end
 
         it 'sets file_store to local' do
-          expect(subject.file_store).to eq(ObjectStorage::Store::LOCAL)
+          expect(state_version.file_store).to eq(ObjectStorage::Store::LOCAL)
         end
       end
     end
@@ -148,7 +148,7 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
     let_it_be(:project) { create(:project) }
     let(:terraform_state) { create(:terraform_state, project: project) }
 
-    subject { build(:terraform_state_version, terraform_state: terraform_state) }
+    subject(:state_version) { build(:terraform_state_version, terraform_state: terraform_state) }
 
     before do
       allow(ApplicationSetting).to receive(:current).and_return(ApplicationSetting.new)
@@ -159,8 +159,8 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
       let(:encryption_enabled) { true }
 
       it 'sets is_encrypted to true' do
-        subject.save!
-        expect(subject.is_encrypted).to be true
+        state_version.save!
+        expect(state_version.is_encrypted).to be true
       end
     end
 
@@ -168,8 +168,8 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
       let(:encryption_enabled) { false }
 
       it 'sets is_encrypted to false' do
-        subject.save!
-        expect(subject.is_encrypted).to be false
+        state_version.save!
+        expect(state_version.is_encrypted).to be false
       end
     end
 
@@ -177,15 +177,15 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
       let(:encryption_enabled) { false }
 
       it 'does not recalculate is_encrypted' do
-        subject.save!
-        expect(subject.is_encrypted).to be false
+        state_version.save!
+        expect(state_version.is_encrypted).to be false
 
         allow(ApplicationSetting).to receive(:current).and_return(
           ApplicationSetting.new(terraform_state_encryption_enabled: true)
         )
 
-        subject.update!(version: 999)
-        expect(subject.is_encrypted).to be false
+        state_version.update!(version: 999)
+        expect(state_version.is_encrypted).to be false
       end
     end
   end

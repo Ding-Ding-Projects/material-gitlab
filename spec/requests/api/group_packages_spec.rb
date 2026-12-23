@@ -4,12 +4,14 @@ require 'spec_helper'
 
 RSpec.describe API::GroupPackages, feature_category: :package_registry do
   let_it_be(:group) { create(:group, :public) }
-  let_it_be(:project) { create(:project, :public, namespace: group, name: 'project A', path: 'project-a') }
   let_it_be(:user) { create(:user) }
+  let_it_be(:project) do
+    create(:project, :public, namespace: group, name: 'project A', path: 'project-a', creator: user)
+  end
 
   let(:params) { {} }
 
-  subject { get api(url), params: params }
+  subject(:list_request) { get api(url), params: params }
 
   describe 'GET /groups/:id/packages' do
     let(:url) { "/groups/#{group.id}/packages" }
@@ -23,10 +25,16 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
     end
 
     context 'with sorting' do
-      let_it_be(:package1) { create(:npm_package, project: project, version: '3.1.0', name: "@#{project.root_namespace.path}/foo1") }
-      let_it_be(:package2) { create(:nuget_package, project: project, version: '2.0.4') }
+      let_it_be(:package1) do
+        create(:npm_package, without_package_files: true, project: project, version: '3.1.0',
+          name: "@#{project.root_namespace.path}/foo1")
+      end
 
-      let(:package3) { create(:maven_package, project: project, version: '1.1.1', name: 'zzz') }
+      let_it_be(:package2) { create(:nuget_package, without_package_files: true, project: project, version: '2.0.4') }
+
+      let(:package3) do
+        create(:maven_package, without_package_files: true, project: project, version: '1.1.1', name: 'zzz')
+      end
 
       before do
         travel_to(1.day.ago) do
@@ -38,9 +46,9 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
         let(:packages) { [package3, package1, package2] }
 
         it 'sorts by created_at asc' do
-          subject
+          list_request
 
-          expect(json_response.map { |package| package['id'] }).to eq(packages.map(&:id))
+          expect(json_response.pluck('id')).to eq(packages.map(&:id))
         end
       end
 
@@ -61,8 +69,14 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
       end
 
       it_behaves_like 'package sorting', 'project_path' do
-        let_it_be(:another_project) { create(:project, :public, namespace: group, name: 'project B', path: 'project-b') }
-        let_it_be(:package4) { create(:npm_package, project: another_project, version: '3.1.0', name: "@#{project.root_namespace.path}/bar") }
+        let_it_be(:another_project) do
+          create(:project, :public, namespace: group, name: 'project B', path: 'project-b', creator: user)
+        end
+
+        let_it_be(:package4) do
+          create(:npm_package, without_package_files: true, project: another_project, version: '3.1.0',
+            name: "@#{project.root_namespace.path}/bar")
+        end
 
         let(:packages) { [package3, package2, package1, package4] }
         let(:package_ids_desc) { [package4.id, package3.id, package2.id, package1.id] }
@@ -70,12 +84,12 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
     end
 
     context 'with private group' do
-      let!(:package1) { create(:generic_package, project: project) }
-      let!(:package2) { create(:generic_package, project: project) }
+      let_it_be(:group) { create(:group, :private) }
+      let_it_be(:project) { create(:project, :private, namespace: group, creator: user) }
+      let_it_be(:package1) { create(:generic_package, project: project) }
+      let_it_be(:package2) { create(:generic_package, project: project) }
 
-      let(:group) { create(:group, :private) }
       let(:subgroup) { create(:group, :private, parent: group) }
-      let(:project) { create(:project, :private, namespace: group) }
       let(:subproject) { create(:project, :private, namespace: subgroup) }
 
       context 'with unauthenticated user' do
@@ -83,7 +97,7 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
       end
 
       context 'with authenticated user' do
-        subject { get api(url, user) }
+        subject(:list_request) { get api(url, user) }
 
         it_behaves_like 'returns packages', :group, :owner
         it_behaves_like 'returns packages', :group, :maintainer
@@ -92,9 +106,9 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
         it_behaves_like 'returns packages', :group, :guest
 
         context 'with subgroup' do
-          let(:subgroup) { create(:group, :private, parent: group) }
-          let(:subproject) { create(:project, :private, namespace: subgroup) }
-          let!(:package3) { create(:npm_package, project: subproject) }
+          let_it_be(:subgroup) { create(:group, :private, parent: group) }
+          let_it_be(:subproject) { create(:project, :private, namespace: subgroup, creator: user) }
+          let_it_be(:package3) { create(:npm_package, without_package_files: true, project: subproject) }
 
           it_behaves_like 'returns packages with subgroups', :group, :owner
           it_behaves_like 'returns packages with subgroups', :group, :maintainer
@@ -102,7 +116,7 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
           it_behaves_like 'returns packages with subgroups', :group, :reporter
           it_behaves_like 'returns packages with subgroups', :group, :guest
 
-          context 'excluding subgroup' do
+          context 'when excluding subgroup' do
             let(:url) { "/groups/#{group.id}/packages?exclude_subgroups=true" }
 
             it_behaves_like 'returns packages', :group, :owner
@@ -123,11 +137,11 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
         it_behaves_like 'returns packages', :group, :no_type
 
         context 'with a private project alongside the public project' do
-          let_it_be(:private_project) { create(:project, :private, namespace: group) }
+          let_it_be(:private_project) { create(:project, :private, namespace: group, creator: user) }
           let_it_be(:private_package) { create(:generic_package, project: private_project) }
 
           it 'returns only packages from public projects' do
-            subject
+            list_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(json_response.pluck('id')).to contain_exactly(package1.id, package2.id)
@@ -136,7 +150,7 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
       end
 
       context 'with authenticated user' do
-        subject { get api(url, user) }
+        subject(:list_request) { get api(url, user) }
 
         it_behaves_like 'returns packages', :group, :owner
         it_behaves_like 'returns packages', :group, :maintainer
@@ -149,19 +163,19 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
     context 'with pagination params' do
       let_it_be(:package1) { create(:generic_package, project: project) }
       let_it_be(:package2) { create(:generic_package, project: project) }
-      let_it_be(:package3) { create(:npm_package, project: project) }
-      let_it_be(:package4) { create(:npm_package, project: project) }
+      let_it_be(:package3) { create(:npm_package, without_package_files: true, project: project) }
+      let_it_be(:package4) { create(:npm_package, without_package_files: true, project: project) }
 
       it_behaves_like 'returns paginated packages'
     end
 
     it_behaves_like 'filters on each package_type', is_project: false
 
-    context 'filtering on package_version' do
+    context 'when filtering on package_version' do
       include_context 'package filter context'
 
-      let!(:package1) { create(:nuget_package, project: project, version: '2.0.4') }
-      let!(:package2) { create(:nuget_package, project: project) }
+      let_it_be(:package1) { create(:nuget_package, without_package_files: true, project: project, version: '2.0.4') }
+      let_it_be(:package2) { create(:nuget_package, without_package_files: true, project: project) }
 
       it 'returns the versioned package' do
         url = group_filter_url(:version, '2.0.4')
@@ -180,7 +194,7 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
       end
     end
 
-    context 'does not accept non supported package_type value' do
+    context 'when package_type value is not supported' do
       include_context 'package filter context'
 
       let(:url) { group_filter_url(:type, 'foo') }
@@ -189,10 +203,10 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
     end
 
     context 'with build info' do
-      let_it_be(:package1) { create(:npm_package, :with_build, project: project) }
+      let_it_be(:package1) { create(:npm_package, :with_build, without_package_files: true, project: project) }
 
       it 'returns an empty array for the pipelines attribute' do
-        subject
+        list_request
 
         expect(json_response.first['pipelines']).to be_empty
       end
@@ -200,7 +214,7 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
 
     context 'without build info' do
       it 'does not include the pipeline attributes' do
-        subject
+        list_request
 
         expect(json_response).not_to include('pipeline', 'pipelines')
       end
@@ -212,24 +226,20 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
 
     context 'when a project has the package registry disabled', :aggregate_failures do
       let_it_be(:group) { create(:group, :private) }
-      let_it_be(:enabled_project) { create(:project, :private, group: group) }
+      let_it_be(:user) { create(:user, reporter_of: group) }
+      let_it_be(:enabled_project) { create(:project, :private, group: group, creator: user) }
       let_it_be(:disabled_project) do
-        create(:project, :private, group: group,
+        create(:project, :private, group: group, creator: user,
           package_registry_access_level: ProjectFeature::DISABLED, packages_enabled: false)
       end
 
       let_it_be(:visible_package) { create(:generic_package, project: enabled_project) }
       let_it_be(:hidden_package) { create(:generic_package, project: disabled_project) }
-      let_it_be(:user) { create(:user) }
 
-      before_all do
-        group.add_reporter(user)
-      end
-
-      subject { get api(url, user) }
+      subject(:list_request) { get api(url, user) }
 
       it 'does not return packages from the registry-disabled project' do
-        subject
+        list_request
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response.pluck('id')).to contain_exactly(visible_package.id)
@@ -238,7 +248,7 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
 
     context 'when group permission gates listing of descendant project packages' do
       let_it_be(:group) { create(:group, :private) }
-      let_it_be(:subproject) { create(:project, :private, group: group) }
+      let_it_be(:subproject) { create(:project, :private, group: group, creator: user) }
       let_it_be(:package) { create(:generic_package, project: subproject) }
 
       let_it_be(:granular_assignable_permission_name) do
@@ -288,7 +298,7 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
 
       context 'with a subgroup' do
         let_it_be(:subgroup) { create(:group, :private, parent: group) }
-        let_it_be(:subproject) { create(:project, :private, group: subgroup) }
+        let_it_be(:subproject) { create(:project, :private, group: subgroup, creator: user) }
         let_it_be(:package) { create(:generic_package, project: subproject) }
 
         context 'when caller is Guest on group + Reporter on the subgroup project' do
@@ -387,10 +397,13 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
 
           subject(:list_request) { get api(url, personal_access_token: pat) }
 
-          it 'returns 404 because the read_group check rejects non-members' do
+          # Matches the non-token request above: the user reaches the group through
+          # the subproject, so an in-scope token must not be treated differently.
+          it 'returns 200 with the subproject package' do
             list_request
 
-            expect(response).to have_gitlab_http_status(:not_found)
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.pluck('id')).to contain_exactly(package.id)
           end
         end
       end
@@ -457,10 +470,12 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
       end
 
       context 'when scaling with subprojects under the group' do
-        observed_delta = 5
+        # 5 -> 8: resolving project access checks each project's memberships and shares (!263759).
+        # 8 -> 13: the control no longer counts the user activity write (!267122).
+        observed_delta = 13
 
         def create_subproject_with_package(group, user)
-          subproject = create(:project, :private, group: group)
+          subproject = create(:project, :private, group: group, creator: user)
           subproject.add_reporter(user)
           create(:generic_package, project: subproject)
         end
@@ -484,11 +499,12 @@ RSpec.describe API::GroupPackages, feature_category: :package_registry do
 
       context 'with unrelated groups present' do
         let_it_be(:unrelated_group) { create(:group, :private) }
-        let_it_be(:unrelated_project) { create(:project, :private, group: unrelated_group) }
-        let_it_be(:unrelated_package) { create(:generic_package, project: unrelated_project) }
         let_it_be(:user) do
           create(:user).tap { |u| group.add_guest(u) }
         end
+
+        let_it_be(:unrelated_project) { create(:project, :private, group: unrelated_group, creator: user) }
+        let_it_be(:unrelated_package) { create(:generic_package, project: unrelated_project) }
 
         it 'does not include packages from unrelated groups' do
           list_request

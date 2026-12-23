@@ -5,8 +5,6 @@ module Gitlab
     module Reports
       module Security
         class ScannedResource
-          include Gitlab::Utils::StrongMemoize
-
           attr_reader :request_method, :request_uri
 
           delegate :scheme, :host, :port, :path, :query, to: :request_uri, prefix: :url

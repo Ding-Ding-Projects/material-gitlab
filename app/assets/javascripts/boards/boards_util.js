@@ -1,11 +1,11 @@
-import { sortBy, cloneDeep, find, inRange } from 'lodash-es';
+import { find, inRange } from 'lodash-es';
 import {
   TYPENAME_BOARD,
   TYPENAME_CUSTOM_FIELD,
   TYPENAME_CUSTOM_FIELD_SELECT_OPTION,
-  TYPENAME_ITERATION,
   TYPENAME_MILESTONE,
   TYPENAME_USER,
+  TYPENAME_WORK_ITEMS_TYPE,
 } from '~/graphql_shared/constants';
 import { isGid, convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
@@ -15,10 +15,6 @@ import {
   MilestoneFilterType,
   boardQuery,
 } from 'ee_else_ce/boards/constants';
-
-export function getMilestone() {
-  return null;
-}
 
 export function updateListPosition(listObj) {
   const { listType } = listObj;
@@ -52,54 +48,6 @@ export function formatBoardLists(lists) {
   }, {});
 }
 
-export function formatIssue(issue) {
-  return {
-    ...issue,
-    labels: issue.labels?.nodes || [],
-    assignees: issue.assignees?.nodes || [],
-  };
-}
-
-export function formatListIssues(listIssues) {
-  const boardItems = {};
-
-  const listData = listIssues.nodes.reduce((map, list) => {
-    let sortedIssues = list.issues.nodes;
-    if (list.listType !== ListType.closed) {
-      sortedIssues = sortBy(sortedIssues, 'relativePosition');
-    }
-
-    return {
-      ...map,
-      [list.id]: sortedIssues.map((i) => {
-        const { id } = i;
-
-        const listIssue = {
-          ...i,
-          labels: i.labels?.nodes || [],
-          assignees: i.assignees?.nodes || [],
-        };
-
-        boardItems[id] = listIssue;
-
-        return id;
-      }),
-    };
-  }, {});
-
-  return { listData, boardItems };
-}
-
-export function formatListsPageInfo(lists) {
-  const listData = lists.nodes.reduce((map, list) => {
-    return {
-      ...map,
-      [list.id]: list.issues.pageInfo,
-    };
-  }, {});
-  return listData;
-}
-
 export function fullBoardId(boardId) {
   if (!boardId) {
     return null;
@@ -107,15 +55,11 @@ export function fullBoardId(boardId) {
   return convertToGraphQLId(TYPENAME_BOARD, boardId);
 }
 
-export function fullIterationId(id) {
-  return convertToGraphQLId(TYPENAME_ITERATION, id);
-}
-
-export function fullUserId(id) {
+function fullUserId(id) {
   return convertToGraphQLId(TYPENAME_USER, id);
 }
 
-export function fullMilestoneId(id) {
+function fullMilestoneId(id) {
   return convertToGraphQLId(TYPENAME_MILESTONE, id);
 }
 
@@ -160,50 +104,6 @@ export function shouldCloneCard(fromListType, toListType) {
   return false;
 }
 
-export function getMoveData(state, params) {
-  const { boardItems, boardItemsByListId, boardLists } = state;
-  const { itemId, fromListId, toListId } = params;
-  const fromListType = boardLists[fromListId].listType;
-  const toListType = boardLists[toListId].listType;
-
-  return {
-    reordering: fromListId === toListId,
-    shouldClone: shouldCloneCard(fromListType, toListType),
-    itemNotInToList: !boardItemsByListId[toListId].includes(itemId),
-    originalIssue: cloneDeep(boardItems[itemId]),
-    originalIndex: boardItemsByListId[fromListId].indexOf(itemId),
-    ...params,
-  };
-}
-
-export function moveItemListHelper(item, fromList, toList) {
-  const updatedItem = cloneDeep(item);
-
-  if (
-    toList.listType === ListType.label &&
-    !updatedItem.labels.find((label) => label.id === toList.label.id)
-  ) {
-    updatedItem.labels.push(toList.label);
-  }
-  if (fromList?.label && fromList.listType === ListType.label) {
-    updatedItem.labels = updatedItem.labels.filter((label) => fromList.label.id !== label.id);
-  }
-
-  if (
-    toList.listType === ListType.assignee &&
-    !updatedItem.assignees.find((assignee) => assignee.id === toList.assignee.id)
-  ) {
-    updatedItem.assignees.push(toList.assignee);
-  }
-  if (fromList?.assignee && fromList.listType === ListType.assignee) {
-    updatedItem.assignees = updatedItem.assignees.filter(
-      (assignee) => assignee.id !== fromList.assignee.id,
-    );
-  }
-
-  return updatedItem;
-}
-
 export function moveItemVariables({
   iid,
   itemId,
@@ -245,6 +145,7 @@ export function isListDraggable(list) {
 export const FiltersInfo = {
   assigneeUsername: {
     negatedSupport: true,
+    unionedKey: 'assigneeUsernames',
     remap: (k, v) => (v === AssigneeFilterType.any ? 'assigneeWildcardId' : k),
   },
   assigneeId: {
@@ -258,9 +159,14 @@ export const FiltersInfo = {
   },
   authorUsername: {
     negatedSupport: true,
+    unionedKey: 'authorUsernames',
+  },
+  authorUsernames: {
+    negatedSupport: true,
   },
   labelName: {
     negatedSupport: true,
+    unionedKey: 'labelNames',
   },
   milestoneTitle: {
     negatedSupport: true,
@@ -276,8 +182,19 @@ export const FiltersInfo = {
   releaseTag: {
     negatedSupport: true,
   },
+  type: {
+    remap: () => 'workItemTypeIds',
+  },
+  // Legacy alias so bookmarked URLs using the old `types` param keep working.
   types: {
+    remap: () => 'workItemTypeIds',
+  },
+  workItemTypeIds: {
     negatedSupport: true,
+    transform: (val) =>
+      Array.isArray(val)
+        ? val.map((id) => convertToGraphQLId(TYPENAME_WORK_ITEMS_TYPE, id))
+        : convertToGraphQLId(TYPENAME_WORK_ITEMS_TYPE, val),
   },
   confidential: {
     negatedSupport: false,
@@ -294,18 +211,27 @@ export const FiltersInfo = {
 };
 
 /**
- * @param {Object} filters - ex. { search: "foobar", "not[authorUsername]": "root", }
- * @returns {Object} - ex. [ ["search", "foobar", false], ["authorUsername", "root", true], ]
+ * @param {Object} filters - ex. { search: "foobar", "not[authorUsername]": "root", "or[labelName]": ["a"] }
+ * @returns {Object} - ex. [ ["search", "foobar", { negated: false, unioned: false }], ... ]
  */
 const parseFilters = (filters) => {
   /* eslint-disable-next-line @gitlab/require-i18n-strings */
   const isNegated = (x) => x.startsWith('not[') && x.endsWith(']');
+  /* eslint-disable-next-line @gitlab/require-i18n-strings */
+  const isUnioned = (x) => x.startsWith('or[') && x.endsWith(']');
 
   return Object.entries(filters).map(([k, v]) => {
-    const isNot = isNegated(k);
-    const filterKey = isNot ? k.slice(4, -1) : k;
+    const negated = isNegated(k);
+    const unioned = isUnioned(k);
+    let filterKey = k;
 
-    return [filterKey, v, isNot];
+    if (negated) {
+      filterKey = k.slice(4, -1);
+    } else if (unioned) {
+      filterKey = k.slice(3, -1);
+    }
+
+    return [filterKey, v, { negated, unioned }];
   });
 };
 
@@ -322,34 +248,48 @@ export const filterVariables = ({ filters, issuableType, filterInfo, filterField
   const customFieldRegex = /^custom-field\[(\d*)\]$/;
 
   return parseFilters(filters)
-    .map(([k, v, negated]) => {
+    .map(([k, v, modifiers]) => {
+      // Unioned (OR) filters map to plural fields on UnionedIssueFilterInput.
+      if (modifiers.unioned) {
+        return [filterInfo[k]?.unionedKey ?? k, v, modifiers];
+      }
+
       // for legacy reasons, some filters need to be renamed to correct GraphQL fields.
       const remapAvailable = filterInfo[k]?.remap;
       const remappedKey = remapAvailable ? filterInfo[k].remap(k, v) : k;
 
-      return [remappedKey, v, negated];
+      return [remappedKey, v, modifiers];
     })
-    .filter(([k, , negated]) => {
+    .filter(([k, , modifiers]) => {
       if (k.match(customFieldRegex) && options.hasCustomFieldsFeature) {
         return true;
+      }
+
+      if (modifiers.unioned) {
+        return filterFields[issuableType].includes(k);
       }
 
       // remove unsupported filters (+ check if the filters support negation)
       const supported = filterFields[issuableType].includes(k);
       if (supported) {
-        return negated ? filterInfo[k].negatedSupport : true;
+        return modifiers.negated ? filterInfo[k].negatedSupport : true;
       }
 
       return false;
     })
-    .map(([k, v, negated]) => {
+    .map(([k, v, modifiers]) => {
+      // Unioned filters keep their raw array value; no per-field transform applies.
+      if (modifiers.unioned) {
+        return [k, v, modifiers];
+      }
+
       // if the filter value needs a special transformation, apply it (e.g., capitalization)
       const transform = filterInfo[k]?.transform;
       const newVal = transform ? transform(v) : v;
 
-      return [k, newVal, negated];
+      return [k, newVal, modifiers];
     })
-    .map(([k, v, negated]) => {
+    .map(([k, v, modifiers]) => {
       let newK = k;
       let newV = v;
       if (k.match(customFieldRegex) && options.hasCustomFieldsFeature) {
@@ -368,31 +308,21 @@ export const filterVariables = ({ filters, issuableType, filterInfo, filterField
         newK = 'customField';
       }
 
-      return [newK, newV, negated];
+      return [newK, newV, modifiers];
     })
     .reduce(
-      (acc, [k, v, negated]) => {
-        return negated
-          ? {
-              ...acc,
-              not: {
-                ...acc.not,
-                [k]: v,
-              },
-            }
-          : {
-              ...acc,
-              [k]: v,
-            };
+      (acc, [k, v, modifiers]) => {
+        if (modifiers.negated) {
+          return { ...acc, not: { ...acc.not, [k]: v } };
+        }
+        if (modifiers.unioned) {
+          return { ...acc, or: { ...acc.or, [k]: v } };
+        }
+        return { ...acc, [k]: v };
       },
       { not: {} },
     );
 };
-
-// EE-specific feature. Find the implementation in the `ee/`-folder
-export function transformBoardConfig() {
-  return '';
-}
 
 export function getBoardQuery(boardType) {
   return boardQuery[boardType].query;
@@ -409,13 +339,3 @@ export function getListByTypeId(lists, type, id) {
 
   return null;
 }
-
-export default {
-  getMilestone,
-  formatIssue,
-  formatListIssues,
-  fullBoardId,
-  fullLabelId,
-  fullIterationId,
-  isListDraggable,
-};

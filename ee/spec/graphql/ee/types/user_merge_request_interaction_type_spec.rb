@@ -7,7 +7,7 @@ RSpec.describe GitlabSchema.types['UserMergeRequestInteraction'], feature_catego
 
   let_it_be(:user) { create(:user) }
   let_it_be(:current_user) { create(:user) }
-  let_it_be(:project) { create(:project, :public, :repository) }
+  let_it_be(:project) { create(:project, :public) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
 
   let(:interaction) { ::Users::MergeRequestInteraction.new(user: user, merge_request: merge_request.reset) }
@@ -15,6 +15,7 @@ RSpec.describe GitlabSchema.types['UserMergeRequestInteraction'], feature_catego
   it 'has the expected fields' do
     expected_fields = %w[
       applicable_approval_rules
+      duo_code_review_last_level
     ]
 
     expect(described_class).to have_graphql_fields(*expected_fields).at_least

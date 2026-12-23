@@ -57,7 +57,7 @@ RSpec.describe 'Login', feature_category: :system_access do
       it 'shows LDAP login form' do
         visit_page
 
-        expect(page).to have_selector('#ldapmain.tab-pane form[data-testid=new_ldap_user]')
+        expect(page).to have_css('#ldapmain.tab-pane form[data-testid=new_ldap_user]')
       end
 
       it 'shows LDAP smartcard login form' do
@@ -80,7 +80,7 @@ RSpec.describe 'Login', feature_category: :system_access do
       it 'does not show LDAP login form' do
         visit_page
 
-        expect(page).not_to have_selector('#ldapmain.tab-pane form[data-testid=new_ldap_user]')
+        expect(page).to have_no_css('#ldapmain.tab-pane form[data-testid=new_ldap_user]')
       end
 
       it 'shows LDAP smartcard login form' do

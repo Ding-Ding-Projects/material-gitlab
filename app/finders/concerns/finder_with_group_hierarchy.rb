@@ -65,7 +65,7 @@ module FinderWithGroupHierarchy
   def groups_user_can_read_items(groups)
     # Because we are sure that all groups are in the same hierarchy tree
     # we can preset root group for all of them to optimize permission checks
-    Group.preset_root_ancestor_for(groups)
+    ::Namespaces::Preloaders::SameRootAncestorPreloader.new(groups).execute
 
     preload_associations(groups) if !skip_authorization && current_user
 

@@ -55,16 +55,9 @@ export default {
   },
   addOnErrorDictionary: ADD_ON_ERROR_DICTIONARY,
   i18n: {
-    currentSubscriptionsEntryName,
     subscriptionHistoryFailedTitle,
     subscriptionHistoryFailedMessage,
     subscriptionActivationFutureDatedNotificationTitle,
-    subscriptionActivationNotificationText: s__(
-      'CodeSuggestions|Your subscription was successfully activated.',
-    ),
-    subscriptionActivationFutureDatedNotificationMessage: s__(
-      'CodeSuggestions|You have successfully added a license that activates on %{date}.',
-    ),
   },
   props: {
     title: {
@@ -201,9 +194,12 @@ export default {
     createFutureDatedNotification(startsAt) {
       this.activationNotification = {
         title: this.$options.i18n.subscriptionActivationFutureDatedNotificationTitle,
-        message: sprintf(this.$options.i18n.subscriptionActivationFutureDatedNotificationMessage, {
-          date: startsAt,
-        }),
+        message: sprintf(
+          s__('CodeSuggestions|You have successfully added a license that activates on %{date}.'),
+          {
+            date: startsAt,
+          },
+        ),
       };
     },
     displayActivationNotification(license) {
@@ -211,7 +207,7 @@ export default {
         this.createFutureDatedNotification(license.startsAt);
       } else {
         this.activationNotification = {
-          title: this.$options.i18n.subscriptionActivationNotificationText,
+          title: s__('CodeSuggestions|Your subscription was successfully activated.'),
         };
       }
 
@@ -276,7 +272,7 @@ export default {
           </template>
         </page-heading>
 
-        <slot name="health-check"></slot>
+        <slot name="health-check" />
       </template>
 
       <duo-amazon-q-info-card v-if="isDuoTierAmazonQ" />

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'Admin updates metrics and profiling settings', :request_store, :enable_admin_mode,
-  feature_category: :observability do
+  feature_category: :scalability do
   include StubENV
   include UsageDataHelpers
   include Features::SettingsHelpers
@@ -50,6 +50,18 @@ RSpec.describe 'Admin updates metrics and profiling settings', :request_store, :
     expect_field_value(_('Allow access to members of the following group'), nil)
   end
 
+  it 'changes active session history settings', :aggregate_failures do
+    within_testid('pg-ash-settings') do
+      click_unchecked_field s_('AdminSettings|Turn on session sampling')
+      fill_field_with_new_value s_('AdminSettings|Sample interval (seconds)'), '5'
+
+      expect_save_settings(refresh: true)
+
+      expect_field_checked s_('AdminSettings|Turn on session sampling')
+      expect_field_value(s_('AdminSettings|Sample interval (seconds)'), '5')
+    end
+  end
+
   it 'changes logging field naming settings', :js, :aggregate_failures do
     latest_version_text = format(s_('AdminSettings|v%{version} (latest)'),
       version: ApplicationSetting::LOGGING_FIELD_LATEST_VERSION)
@@ -80,7 +92,7 @@ RSpec.describe 'Admin updates metrics and profiling settings', :request_store, :
         quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/449030' do
         expected_payload_content = /(?=.*"test")/m
 
-        expect(page).not_to have_content expected_payload_content
+        expect(page).to have_no_content expected_payload_content
 
         click_button('Preview payload')
 

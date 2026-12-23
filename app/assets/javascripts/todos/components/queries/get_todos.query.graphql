@@ -1,3 +1,4 @@
+# @feature_category: notifications
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 #import "ee_else_ce/todos/components/queries/todo.fragment.graphql"
 

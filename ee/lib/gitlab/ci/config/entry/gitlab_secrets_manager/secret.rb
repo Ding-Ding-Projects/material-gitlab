@@ -19,23 +19,8 @@ module Gitlab
                 format: { with: ::SecretsManagement::BaseSecret::SECRET_NAME_FORMAT,
                           message: ::SecretsManagement::BaseSecret::SECRET_NAME_FORMAT_MESSAGE }
               validates :source, type: String, allow_nil: true,
-                format: { with: %r{\A(project|group/[a-zA-Z0-9_\-\./]+)\z},
+                format: { with: %r{\A(project|group/[a-zA-Z0-9_\-./]+)\z},
                           message: "must follow the format group/group_full_path or 'project'" }
-
-              validate do
-                next unless source&.start_with?('group/')
-
-                project = opt(:project)
-                next unless project
-
-                group_full_path = source.delete_prefix('group/')
-                next if group_full_path.blank?
-
-                accessible_groups = project.group&.self_and_ancestors
-                accessing_group = accessible_groups&.find_by_full_path(group_full_path)
-
-                errors.add(:source, "group with path '#{group_full_path}' not found") unless accessing_group
-              end
             end
 
             def value
